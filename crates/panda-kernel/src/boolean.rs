@@ -157,6 +157,8 @@ struct FaceData {
     poly: FacePoly,
     /// Boundary edges (curve, t0, t1), for exact on-boundary tests.
     edges: Vec<(Curve, f64, f64)>,
+    /// Each of `edges`' local tolerance (`Edge::tol`, at least `TOL`): its tube.
+    edge_tol: Vec<f64>,
     /// Coedges: (source edge index, forward, pcurve).
     coedges: Vec<(usize, bool, PCurve)>,
     lo: Vec3,
@@ -175,6 +177,7 @@ impl FaceData {
         let poly = FacePoly::new(&loops, &surf);
         let cache = crate::uvpoly::contain_cache(&loops);
         let mut edges = Vec::new();
+        let mut edge_tol = Vec::new();
         let mut coedges = Vec::new();
         let (mut lo, mut hi) = (
             v3(f64::INFINITY, f64::INFINITY, f64::INFINITY),
@@ -185,6 +188,7 @@ impl FaceData {
                 let ce = &body.coedges[c.ix()];
                 let e = &body.edges[ce.edge.ix()];
                 edges.push((e.curve.clone(), e.t0, e.t1));
+                edge_tol.push(e.tol.max(TOL));
                 coedges.push((edge_offset + ce.edge.ix(), ce.forward, ce.pcurve.clone()));
                 let (a, b) = e.curve.bounds(e.t0, e.t1);
                 lo = lo.min(a);
@@ -219,6 +223,7 @@ impl FaceData {
             cache,
             poly,
             edges,
+            edge_tol,
             coedges,
             lo: lo - pad,
             hi: hi + pad,
@@ -249,13 +254,18 @@ impl FaceData {
             .fold(f64::INFINITY, f64::min)
     }
 
-    /// On the face, boundary included.
+    /// Within an edge's tube (its local tolerance) of the face's boundary.
+    fn on_boundary(&self, p: Vec3) -> bool {
+        self.edges.iter().zip(&self.edge_tol).any(|((c, t0, t1), &tol)| dist_to_edge(c, *t0, *t1, p) <= tol)
+    }
+
+    /// On the face, boundary included (within its edges' local tolerances).
     fn contains(&self, p: Vec3) -> bool {
         let uv = self.uv(p);
         if self.surf.eval(uv.x, uv.y).distance(p) > TOL {
-            return false;
+            return self.on_boundary(p);
         }
-        self.boundary_distance(p) <= TOL || crate::uvpoly::loops_contain_cached(&self.loops, &self.cache, uv) == Some(true)
+        self.on_boundary(p) || crate::uvpoly::loops_contain_cached(&self.loops, &self.cache, uv) == Some(true)
     }
 
     fn outward_normal(&self, p: Vec3) -> Vec3 {
@@ -422,6 +432,34 @@ fn rep_in(c: &Curve, t: f64, t0: f64, t1: f64, eps: f64) -> Option<f64> {
     best.map(|b| b.clamp(t0, t1))
 }
 
+/// A lower bound of a curve's length over [t0, t1] (chords through 9 points): the size of
+/// the feature an edge is, which bounds how wide its local tolerance may count.
+fn chord_length(c: &Curve, t0: f64, t1: f64) -> f64 {
+    (0..8).map(|k| c.eval(t0 + (t1 - t0) * k as f64 / 8.0).distance(c.eval(t0 + (t1 - t0) * (k + 1) as f64 / 8.0))).sum()
+}
+
+/// For each vertex of `b`: a quarter of its shortest edge, the most its local tolerance may
+/// count in a boolean (a vertex ball never swallows a neighbouring vertex).
+fn feature_caps(b: &Body) -> Vec<f64> {
+    let mut cap = vec![f64::INFINITY; b.vertices.len()];
+    for e in &b.edges {
+        let l = 0.25 * chord_length(&e.curve, e.t0, e.t1);
+        for v in [e.start, e.end] {
+            cap[v.ix()] = cap[v.ix()].min(l);
+        }
+    }
+    cap
+}
+
+/// How far a section curve may be from the exact intersection of its surfaces: a fitted
+/// (marched) curve's own tolerance, else `TOL`.
+fn section_tol(c: &Curve) -> f64 {
+    match c {
+        Curve::Spline(sp) => sp.tol.max(TOL),
+        _ => TOL,
+    }
+}
+
 fn dist_to_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
     match rep_in(c, c.project(p), t0, t1, 0.0) {
         Some(t) => c.eval(t).distance(p),
@@ -432,11 +470,21 @@ fn dist_to_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
 // ---------------------------------------------------------------------------------------
 // Shared vertices and edge pieces
 
+/// The shared vertices. Each is a tolerant vertex (Parasolid's, ACIS's TVERTEX): a ball of
+/// radius `tol` (at least `TOL`) round its point, and two points are one vertex when their
+/// balls overlap that far. A point merged from outside its vertex's ball grows the ball to
+/// reach it, bounded by the tolerance the point itself came with (its edge's or operand
+/// vertex's), so a vertex is never wider than the entities it stands for. The decision is
+/// made here once, and every later stage uses the vertex index.
 #[derive(Default)]
 struct Pool {
     pts: Vec<Vec3>,
+    /// Each point's local tolerance (at least `TOL`).
+    tol: Vec<f64>,
     /// The points by grid cell (`TOL` wide), so a lookup tries only the 27 cells round it.
     grid: std::collections::HashMap<[i64; 3], Vec<usize>>,
+    /// Points whose tolerance exceeds `TOL` (few): checked one by one.
+    wide: Vec<usize>,
 }
 
 impl Pool {
@@ -444,7 +492,13 @@ impl Pool {
         [(p.x / TOL).floor() as i64, (p.y / TOL).floor() as i64, (p.z / TOL).floor() as i64]
     }
     fn add(&mut self, p: Vec3) -> usize {
-        // The first point added within TOL (as a scan in order would find it).
+        self.add_tol(p, TOL)
+    }
+
+    /// The vertex for point `p`, which is good to `tol` (its entity's local tolerance): the
+    /// first vertex added whose ball or `p`'s own reaches the other point.
+    fn add_tol(&mut self, p: Vec3, tol: f64) -> usize {
+        let tol = tol.max(TOL);
         let c = Pool::cell(p);
         let mut found: Option<usize> = None;
         for dx in -1..=1 {
@@ -460,7 +514,22 @@ impl Pool {
                 }
             }
         }
+        // Wider balls: the pool's wide vertices, and every vertex when `p` itself is wide.
+        let wide: Box<dyn Iterator<Item = usize>> = if tol > TOL { Box::new(0..self.pts.len()) } else { Box::new(self.wide.clone().into_iter()) };
+        for i in wide {
+            if found.is_none_or(|f| i < f) && self.pts[i].distance(p) <= tol.max(self.tol[i]) {
+                found = Some(i);
+            }
+        }
         if let Some(i) = found {
+            // Merged from outside the vertex's ball (within `p`'s): the ball grows to reach it.
+            let d = self.pts[i].distance(p);
+            if d > self.tol[i] {
+                self.tol[i] = d;
+                if !self.wide.contains(&i) {
+                    self.wide.push(i);
+                }
+            }
             return i;
         }
         if let Ok(w) = std::env::var("PANDA_POOL_WATCH") {
@@ -470,7 +539,18 @@ impl Pool {
             }
         }
         self.pts.push(p);
+        self.tol.push(tol);
+        if tol > TOL {
+            self.wide.push(self.pts.len() - 1);
+        }
         self.grid.entry(c).or_default().push(self.pts.len() - 1);
+        self.pts.len() - 1
+    }
+
+    /// A copy of vertex `v` (a vertex split where solids touch at a point).
+    fn copy(&mut self, v: usize) -> usize {
+        self.pts.push(self.pts[v]);
+        self.tol.push(self.tol[v]);
         self.pts.len() - 1
     }
 }
@@ -483,6 +563,9 @@ struct SrcEdge {
     /// For a section: the box of the two faces it was trimmed to (it lies in both), for
     /// curves with no closed-form box.
     within: Option<(Vec3, Vec3)>,
+    /// Local tolerance: the operand edge's (`Edge::tol`), or how far a section curve may be
+    /// from the exact intersection (a fitted curve's own); at least `TOL`.
+    tol: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -492,6 +575,8 @@ struct Piece {
     t1: f64,
     v0: usize,
     v1: usize,
+    /// Local tolerance: the widest of the source edges that share the piece (at least `TOL`).
+    tol: f64,
 }
 
 impl Piece {
@@ -573,8 +658,11 @@ impl Fuse {
             faces.push(FaceData::new(b, 1, FaceId(i as u32), a.edges.len()));
         }
         let mut pool = Pool::default();
-        for v in a.vertices.iter().chain(&b.vertices) {
-            pool.add(v.point);
+        for body in [a, b] {
+            let caps = feature_caps(body);
+            for (v, cap) in body.vertices.iter().zip(caps) {
+                pool.add_tol(v.point, v.tol.min(cap));
+            }
         }
         // Each edge lies in the faces it bounds: in the box they share.
         let mut within: Vec<Option<(Vec3, Vec3)>> = vec![None; a.edges.len() + b.edges.len()];
@@ -601,6 +689,7 @@ impl Fuse {
                 t0: e.t0,
                 t1: e.t1,
                 within,
+                tol: e.tol.min(0.25 * chord_length(&e.curve, e.t0, e.t1)).max(TOL),
             })
             .collect();
         let nf = faces.len();
@@ -818,9 +907,10 @@ impl Fuse {
                     let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
                     let within = Some((fa.lo.max(fb.lo), fa.hi.min(fb.hi)));
                     for (c, t0, t1) in cs {
-                        self.pool.add(c.eval(t0));
-                        self.pool.add(c.eval(t1));
-                        self.src.push(SrcEdge { curve: c, t0, t1, within });
+                        let tol = section_tol(&c);
+                        self.pool.add_tol(c.eval(t0), tol);
+                        self.pool.add_tol(c.eval(t1), tol);
+                        self.src.push(SrcEdge { curve: c, t0, t1, within, tol });
                         self.sec_faces.push(Some((ia, ib)));
                         let k = self.src.len() - 1;
                         self.sections_on[ia].push(k);
@@ -981,14 +1071,21 @@ impl Fuse {
             let eps = param_eps(&s.curve);
             let mut ts = vec![s.t0, s.t1];
             let (lo, hi) = src_box(&s);
+            // A vertex lies on the edge where their tolerances overlap (the edge's tube and the
+            // vertex's ball): wider than `src_box`'s pad, the box grows to match.
+            let reach = s.tol.max(self.pool.wide.iter().map(|&i| self.pool.tol[i]).fold(TOL, f64::max));
+            let g = v3(reach, reach, reach);
+            let (lo, hi) = if reach > TOL { (lo - g, hi + g) } else { (lo, hi) };
             let first = by_x.partition_point(|&(x, _)| x < lo.x);
             let near: Vec<usize> = by_x[first..].iter().take_while(|&&(x, _)| x <= hi.x).map(|&(_, i)| i).chain(base..self.pool.pts.len()).collect();
-            for p in near.into_iter().map(|i| self.pool.pts[i]) {
+            for i in near {
+                let p = self.pool.pts[i];
                 if p.x < lo.x || p.y < lo.y || p.z < lo.z || p.x > hi.x || p.y > hi.y || p.z > hi.z {
                     continue;
                 }
-                if let Some(t) = rep_in(&s.curve, s.curve.project(p), s.t0, s.t1, eps)
-                    && s.curve.eval(t).distance(p) <= TOL
+                let on = s.tol.max(self.pool.tol[i]);
+                if let Some(t) = rep_in(&s.curve, s.curve.project(p), s.t0, s.t1, if on > TOL { on / s.curve.scale() } else { eps })
+                    && s.curve.eval(t).distance(p) <= on
                 {
                     ts.push(t);
                 }
@@ -998,8 +1095,8 @@ impl Fuse {
             let mut list = Vec::new();
             for w in ts.windows(2) {
                 let (t0, t1) = (w[0], w[1]);
-                let v0 = self.pool.add(s.curve.eval(t0));
-                let v1 = self.pool.add(s.curve.eval(t1));
+                let v0 = self.pool.add_tol(s.curve.eval(t0), s.tol);
+                let v1 = self.pool.add_tol(s.curve.eval(t1), s.tol);
                 let len = s.curve.length(t0, t1);
                 if len <= TOL {
                     continue;
@@ -1010,6 +1107,7 @@ impl Fuse {
                     t1,
                     v0,
                     v1,
+                    tol: s.tol,
                 };
                 let key = (v0.min(v1), v0.max(v1));
                 let found = by_ends.get(&key).and_then(|cands| {
@@ -1019,7 +1117,10 @@ impl Fuse {
                         .find(|&q| same_piece(&piece, &pieces[q]))
                 });
                 let id = match found {
-                    Some(q) => q,
+                    Some(q) => {
+                        pieces[q].tol = pieces[q].tol.max(s.tol);
+                        q
+                    }
                     None => {
                         pieces.push(piece);
                         by_ends.entry(key).or_default().push(pieces.len() - 1);
@@ -1616,10 +1717,7 @@ impl Fuse {
                 if r == root(&mut comp, 0) {
                     continue;
                 }
-                let nv = *fan_vertex.entry(r).or_insert_with(|| {
-                    self.pool.pts.push(self.pool.pts[v]);
-                    self.pool.pts.len() - 1
-                });
+                let nv = *fan_vertex.entry(r).or_insert_with(|| self.pool.copy(v));
                 for (p, end) in [corners[i].0, corners[i].1] {
                     if end {
                         pieces[p].v1 = nv;
@@ -1817,13 +1915,16 @@ impl Fuse {
                         Some(&e) => e,
                         None => {
                             let mut vid = |i: usize, body: &mut Body| {
-                                *vmap
-                                    .entry(i)
-                                    .or_insert_with(|| body.add_vertex(self.pool.pts[i]))
+                                *vmap.entry(i).or_insert_with(|| {
+                                    let v = body.add_vertex(self.pool.pts[i]);
+                                    body.vertices[v.ix()].tol = self.pool.tol[i];
+                                    v
+                                })
                             };
                             let a = vid(p.v0, &mut body);
                             let b = vid(p.v1, &mut body);
                             let e = body.add_edge(p.curve.clone(), p.t0, p.t1, a, b);
+                            body.edges[e.ix()].tol = p.tol;
                             emap.insert(h.piece, e);
                             e
                         }
@@ -1835,7 +1936,50 @@ impl Fuse {
             let fid = body.add_face(shell, sid, s.sense, f.tag.clone(), loops);
             body.faces[fid.ix()].merged = s.merged.clone();
         }
+        edge_tolerances(&mut body);
         body
+    }
+}
+
+/// Each edge's local tolerance made to cover how far its pcurves lie from it (Parasolid's
+/// tolerant edges): a pcurve by projection is exact only to the accuracy of the curve and
+/// surface it projects between (a fitted curve's or surface's own tolerance, `Spline*::tol`),
+/// which is what the projection accepts (`march::pcurve_projected_in`). The edge's tolerance
+/// grows to the gap measured, never past that accuracy: a pcurve further off still fails the
+/// checker. Exact pcurves (lines and circles in (u, v)) are not measured.
+fn edge_tolerances(b: &mut Body) {
+    // The checker samples 7 points per coedge; these include them.
+    const N: usize = 24;
+    let accuracy = |c: &Curve, s: &Surface| -> f64 {
+        let ct = match c {
+            Curve::Spline(sp) => sp.tol,
+            _ => 0.0,
+        };
+        let st = match s {
+            Surface::Spline(sp) => sp.tol,
+            _ => 0.0,
+        };
+        tol::LINEAR + 2.0 * ct + 2.0 * st
+    };
+    for ci in 0..b.coedges.len() {
+        let c = &b.coedges[ci];
+        if !matches!(c.pcurve, PCurve::OnSurface { .. }) {
+            continue;
+        }
+        let e = &b.edges[c.edge.ix()];
+        let s = b.surface_of(b.face_of_coedge(crate::topo::CoedgeId(ci as u32)));
+        let allowed = accuracy(&e.curve, s).max(e.tol);
+        let mut worst: f64 = 0.0;
+        for k in 0..=N {
+            let t = e.t0 + (e.t1 - e.t0) * k as f64 / N as f64;
+            let uv = c.pcurve.eval(t);
+            worst = worst.max(s.eval(uv.x, uv.y).distance(e.curve.eval(t)));
+        }
+        if worst > e.tol && worst <= allowed {
+            let grown = (1.25 * worst).min(allowed);
+            let ei = c.edge.ix();
+            b.edges[ei].tol = grown;
+        }
     }
 }
 
@@ -1898,10 +2042,13 @@ fn reversed(mut s: SubFace) -> SubFace {
     s
 }
 
+/// Two pieces between the same vertices are one edge where each runs within the other's
+/// tube (the wider of their local tolerances).
 fn same_piece(a: &Piece, b: &Piece) -> bool {
+    let tol = a.tol.max(b.tol);
     [1.0 / 3.0, 2.0 / 3.0].iter().all(|&f| {
         let p = a.curve.eval(a.t0 + (a.t1 - a.t0) * f);
-        dist_to_edge(&b.curve, b.t0, b.t1, p) <= TOL
+        dist_to_edge(&b.curve, b.t0, b.t1, p) <= tol
     })
 }
 
@@ -1918,10 +2065,11 @@ fn pcurve_of(p: &Piece, s: &Surface, hint: Vec2) -> Option<PCurve> {
     exact.or_else(|| {
         // No exact form (a piece shared by two curves that agree within tolerance, say a short
         // run where a curve grazes a surface): project it, if it does lie on the surface.
+        // Within the piece's tube: its local tolerance, which the result edge keeps.
         let on = (0..=8).all(|k| {
             let q = p.curve.eval(p.t0 + (p.t1 - p.t0) * k as f64 / 8.0);
             let uv = s.project(q);
-            s.eval(uv.x, uv.y).distance(q) <= TOL
+            s.eval(uv.x, uv.y).distance(q) <= p.tol
         });
         if !on {
             return None;
@@ -2858,6 +3006,7 @@ fn merge_collinear(
                 t1: a.distance(b),
                 v0: far_p,
                 v1: far_q,
+                tol: p.tol.max(q.tol),
             };
             pieces.push(r.clone());
             let rid = pieces.len() - 1;
