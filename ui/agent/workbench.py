@@ -111,6 +111,48 @@ def revision(root):
     return digest.hexdigest()
 
 
+# ------------------------------------------------------------ captured attempts
+
+
+def attempt_hash(named):
+    """FNV-1a (64 bits) of [(relative name, bytes)] in name order: the same folder name
+    `panda` gives an attempt (crates/panda-cli/src/validation/attempts.rs)."""
+    h = 0xCBF29CE484222325
+    for name, data in sorted(named, key=lambda x: x[0]):
+        for b in name.encode() + b"\0" + data + b"\0":
+            h ^= b
+            h = (h * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+def capture_attempt(dest, root, main, digest, source="workbench"):
+    """Keep a design that built with an error or refusal: its .panda files as built, its
+    digest and meta.tsv, in dest/<hash>/ (once per distinct design). `panda cluster` and
+    `panda dashboard` read the folder; `panda` classifies it there (record.tsv).
+    Returns the attempt's folder, or None when it was already kept or nothing could be."""
+    named = []
+    for f in files(root):
+        if f.suffix == ".panda":
+            data = (root / f).read_bytes()
+            if len(data) <= MAX_FILE:
+                named.append((f.as_posix(), data))
+    if not named:
+        return None
+    at = Path(dest) / attempt_hash(named)
+    if (at / "meta.tsv").exists():
+        return None
+    try:
+        for name, data in named:
+            (at / name).parent.mkdir(parents=True, exist_ok=True)
+            (at / name).write_bytes(data)
+        (at / "digest.txt").write_text(digest)
+        # Written last: an attempt with meta.tsv is complete.
+        (at / "meta.tsv").write_text(f"main\t{main}\nsource\t{source}\nwhen\t{time.strftime('%Y-%m-%d')}\n")
+    except OSError:
+        return None
+    return at
+
+
 # ------------------------------------------------------------ pure-stdlib PNG resize
 
 
@@ -378,13 +420,15 @@ def available(binary):
 
 
 class Session:
-    def __init__(self, binary, cwd, state, file=None, docs=None):
+    def __init__(self, binary, cwd, state, file=None, docs=None, capture=None):
         self.binary = Path(binary).resolve()
         self.root = Path(cwd).resolve()
         self.state = Path(state).resolve()
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.file = file or "design.panda"
         self.docs = str(Path(docs).resolve()) if docs and Path(docs).is_dir() else None
+        # Where every design built with an error or refusal is kept (None: not kept).
+        self.capture = str(Path(capture).resolve()) if capture else None
         self.path = self.root / self.file
         self.cfg = self.state / "turn.json"
         self.receipt = self.state / "receipt.json"
@@ -395,6 +439,8 @@ class Session:
         args = ["-I", str(Path(__file__).resolve()), str(self.binary), str(self.root), str(self.state), self.file]
         if self.docs:
             args += ["--docs", self.docs]
+        if self.capture:
+            args += ["--capture", self.capture]
         return {"command": sys.executable, "args": args}
 
     def start(self, request):
@@ -504,6 +550,9 @@ class Bridge:
             output = log.read().decode(errors="replace")
 
         errs, warns, _, built = extract_counts(output)
+        if built and errs and s.capture:
+            # An intermediate attempt that refused: kept, not only the final design.
+            capture_attempt(s.capture, s.mirror, s.file, output)
         if built:
             self.builds += 1
             self.last_err = errs
@@ -593,16 +642,20 @@ class Bridge:
 if __name__ == "__main__":
     argv = sys.argv[1:]
     docs = None
+    capture = None
     pos = []
     i = 0
     while i < len(argv):
         if argv[i] == "--docs" and i + 1 < len(argv):
             docs = argv[i + 1]
             i += 2
+        elif argv[i] == "--capture" and i + 1 < len(argv):
+            capture = argv[i + 1]
+            i += 2
         else:
             pos.append(argv[i])
             i += 1
-    bridge = Bridge(Session(*pos, docs=docs))
+    bridge = Bridge(Session(*pos, docs=docs, capture=capture))
     for line in sys.stdin:
         response = bridge.handle(json.loads(line))
         if response:

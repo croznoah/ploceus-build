@@ -5,12 +5,14 @@
 //! reproduced by those three numbers and kept as a regression test in
 //! `tests/fuzz_regressions.rs`.
 //!
-//! A case is a pair of bodies. Checking it runs union, intersect and subtract: each result
-//! must be a valid closed solid whose mesh is watertight and agrees with its exact volume,
-//! and the volumes must obey vol(A ∪ B) + vol(A ∩ B) = vol(A) + vol(B) and
-//! vol(A − B) = vol(A) − vol(A ∩ B). Families with an analytic twin (`Splines`) also compare
-//! with it. A refusal in plain words is counted, never a failure; an invalid body, a kernel
-//! bug message, a panic or a hang is a failure.
+//! A case is a pair of bodies. Checking it runs union, intersect and subtract, each recorded
+//! on its own (`check_ops`): each result must be a valid closed solid whose mesh is watertight
+//! and agrees with its exact volume, and the volumes of the operations that succeeded must
+//! obey vol(A ∪ B) + vol(A ∩ B) = vol(A) + vol(B), vol(A − B) = vol(A) − vol(A ∩ B) and
+//! vol(A ∪ B) = vol(A − B) + vol(B). Families with an analytic twin (`Splines`) also compare
+//! with it. In a random run a refusal in plain words is counted, never a failure; an invalid
+//! body, a kernel bug message, a panic or a hang is a failure. A recorded case must come to
+//! the one of four outcomes it is recorded as (`Expect`).
 
 #![allow(dead_code)]
 
@@ -397,48 +399,277 @@ pub fn op_vol(a: &Body, b: &Body, op: BoolOp) -> Result<Result<f64, String>, Str
     }
 }
 
-pub fn check_case(c: &Case) -> Outcome {
-    let run = || -> Result<Option<String>, String> {
-        // `b` as the kernel runs it (a coaxial side within its resolution snapped onto `a`'s):
-        // the results are exact for that operand.
-        let (va, vb) = (mass_props(&c.a).volume, mass_props(&panda_kernel::boolean_operand(&c.a, &c.b)).volume);
-        let mut v = [0.0; 3];
-        // Every operation runs even after one is refused: a refused union must not hide an
-        // invalid intersection.
-        let mut refused = None;
-        for (k, op) in [BoolOp::Union, BoolOp::Intersect, BoolOp::Subtract].into_iter().enumerate() {
-            match op_vol(&c.a, &c.b, op)? {
-                Ok(x) => v[k] = x,
-                Err(why) => {
-                    refused.get_or_insert(why);
-                    continue;
-                }
-            }
-            if let Some((ta, tb)) = &c.twin
-                && let Ok(Ok(want)) = op_vol(ta, tb, op)
-                && (want - v[k]).abs() > 1e-6 * (want.abs() + 1.0)
-            {
-                return Err(format!("{op:?}: spline {:.9} vs analytic {want:.9}", v[k]));
-            }
-        }
-        if refused.is_some() {
-            return Ok(refused);
-        }
-        let [u, i, s] = v;
-        let tol = 1e-6 * (va + vb);
-        if (u + i - va - vb).abs() > tol {
-            return Err(format!("union {u:.6} + intersect {i:.6} != {va:.6} + {vb:.6}"));
-        }
-        if (s - (va - i)).abs() > tol {
-            return Err(format!("subtract {s:.6} != {va:.6} - {i:.6}"));
-        }
-        Ok(None)
-    };
-    match run() {
-        Ok(None) => Outcome::Ok,
-        Ok(Some(why)) => Outcome::Refused(why),
-        Err(e) => Outcome::Failed(e),
+/// What one operation of a case came to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OpOutcome {
+    /// A valid solid (its volume; 0 when the result is empty).
+    Ok(f64),
+    /// Refused in plain words (the message).
+    Refused(String),
+    /// An invalid solid or mesh, a kernel bug message, or a result that disagrees with the
+    /// analytic twin.
+    Failed(String),
+}
+
+/// Every operation of one case, each on its own, and the volume identities checked on the
+/// operations that succeeded.
+#[derive(Debug, Clone)]
+pub struct CaseReport {
+    pub ops: Vec<(BoolOp, OpOutcome)>,
+    /// Volume identities that do not hold among the operations that succeeded.
+    pub identities: Vec<String>,
+}
+
+pub const OPS: [BoolOp; 3] = [BoolOp::Union, BoolOp::Intersect, BoolOp::Subtract];
+
+impl CaseReport {
+    pub fn op(&self, op: BoolOp) -> &OpOutcome {
+        &self.ops.iter().find(|(o, _)| *o == op).expect("every operation runs").1
     }
+
+    /// The failures: operations that failed, then identities that do not hold.
+    pub fn failures(&self) -> Vec<String> {
+        let mut f: Vec<String> = self.ops.iter().filter_map(|(op, o)| if let OpOutcome::Failed(e) = o { Some(format!("{op:?}: {e}")) } else { None }).collect();
+        f.extend(self.identities.iter().cloned());
+        f
+    }
+
+    /// The refusals, as "Op: message".
+    pub fn refusals(&self) -> Vec<String> {
+        self.ops.iter().filter_map(|(op, o)| if let OpOutcome::Refused(m) = o { Some(format!("{op:?}: {m}")) } else { None }).collect()
+    }
+
+    /// The case as one word: failed when anything failed, else refused when any operation
+    /// refused (every refusal listed), else ok.
+    pub fn outcome(&self) -> Outcome {
+        let f = self.failures();
+        if !f.is_empty() {
+            return Outcome::Failed(f.join("; "));
+        }
+        let r = self.refusals();
+        if !r.is_empty() {
+            return Outcome::Refused(r.join("; "));
+        }
+        Outcome::Ok
+    }
+}
+
+/// One operation of a case on its own: its result, valid and compared with the analytic twin
+/// when the case has one.
+pub fn check_op(c: &Case, op: BoolOp) -> OpOutcome {
+    let v = match op_vol(&c.a, &c.b, op) {
+        Err(e) => return OpOutcome::Failed(e.strip_prefix(&format!("{op:?}: ")).unwrap_or(&e).to_string()),
+        Ok(Err(why)) => return OpOutcome::Refused(why.strip_prefix(&format!("{op:?}: ")).unwrap_or(&why).to_string()),
+        Ok(Ok(v)) => v,
+    };
+    if let Some((ta, tb)) = &c.twin
+        && let Ok(Ok(want)) = op_vol(ta, tb, op)
+        && (want - v).abs() > 1e-6 * (want.abs() + 1.0)
+    {
+        return OpOutcome::Failed(format!("spline {v:.9} vs analytic {want:.9}"));
+    }
+    OpOutcome::Ok(v)
+}
+
+/// Every operation of the case, each recorded on its own (a refused or failed union does not
+/// hide what the intersection does), and every volume identity whose operations all
+/// succeeded: vol(A ∪ B) + vol(A ∩ B) = vol(A) + vol(B), vol(A − B) = vol(A) − vol(A ∩ B),
+/// and vol(A ∪ B) = vol(A − B) + vol(B).
+pub fn check_ops(c: &Case) -> CaseReport {
+    let ops: Vec<(BoolOp, OpOutcome)> = OPS.iter().map(|&op| (op, check_op(c, op))).collect();
+    let vol = |op: BoolOp| match &ops.iter().find(|(o, _)| *o == op).unwrap().1 {
+        OpOutcome::Ok(v) => Some(*v),
+        _ => None,
+    };
+    let mut identities = Vec::new();
+    // `b` as the kernel runs it (a coaxial side within its resolution snapped onto `a`'s):
+    // the results are exact for that operand.
+    let (va, vb) = (mass_props(&c.a).volume, mass_props(&panda_kernel::boolean_operand(&c.a, &c.b)).volume);
+    let tol = 1e-6 * (va + vb);
+    let (u, i, s) = (vol(BoolOp::Union), vol(BoolOp::Intersect), vol(BoolOp::Subtract));
+    if let (Some(u), Some(i)) = (u, i)
+        && (u + i - va - vb).abs() > tol
+    {
+        identities.push(format!("union {u:.6} + intersect {i:.6} != {va:.6} + {vb:.6}"));
+    }
+    if let (Some(s), Some(i)) = (s, i)
+        && (s - (va - i)).abs() > tol
+    {
+        identities.push(format!("subtract {s:.6} != {va:.6} - {i:.6}"));
+    }
+    // Only when the intersection refused: otherwise the two above already imply it.
+    if let (Some(u), Some(s), None) = (u, s, i)
+        && (u - (s + vb)).abs() > tol
+    {
+        identities.push(format!("union {u:.6} != subtract {s:.6} + {vb:.6}"));
+    }
+    CaseReport { ops, identities }
+}
+
+pub fn check_case(c: &Case) -> Outcome {
+    check_ops(c).outcome()
+}
+
+// ---------------------------------------------------------------------------------------
+// Recorded cases: what each is expected to come to
+
+/// What a recorded case (a regression test, a known failure) must come to. A case is
+/// recorded honestly as one of four, and the test fails when it comes to anything else, so
+/// a case that improves or gets worse is noticed and recorded again.
+#[derive(Clone, Copy, Debug)]
+pub enum Expect {
+    /// Every operation builds a valid solid and the identities hold. A refusal fails.
+    Succeed,
+    /// The listed operations must refuse, because their result would break the solid model
+    /// (true zero thickness, a gap under the linear tolerance); the others must succeed.
+    Refuse(&'static [BoolOp], &'static str),
+    /// Valid geometry the kernel does not build yet: the listed operations refuse in plain
+    /// words, the others succeed. Building it fails the test until it is recorded as
+    /// `Succeed`.
+    Unsupported(&'static [BoolOp], &'static str),
+    /// A wrong result or an internal failure, on record until fixed: some operation fails.
+    /// A case that no longer fails is recorded again as what it now is.
+    Defect(&'static str),
+}
+
+impl Expect {
+    pub fn word(&self) -> &'static str {
+        match self {
+            Expect::Succeed => "must-succeed",
+            Expect::Refuse(..) => "must-refuse",
+            Expect::Unsupported(..) => "known-unsupported",
+            Expect::Defect(_) => "known-defect",
+        }
+    }
+}
+
+/// A refusal that says the result would not be a solid: zero thickness, or a gap the kernel
+/// cannot tell from touching. What a must-refuse record must come to.
+pub fn solid_model_refusal(m: &str) -> bool {
+    m.starts_with("the result would have zero thickness") || m.starts_with("the shapes nearly touch")
+}
+
+/// `Ok` when the report is what the records say (one record per kind; an operation no
+/// record names must succeed), else what differs.
+pub fn judge(records: &[Expect], r: &CaseReport) -> Result<(), String> {
+    let failures = r.failures();
+    let now = match r.outcome() {
+        Outcome::Ok => "every operation valid".to_string(),
+        Outcome::Refused(m) => format!("refused: {m}"),
+        Outcome::Failed(e) => format!("failed: {e}"),
+    };
+    if records.iter().any(|e| matches!(e, Expect::Defect(_))) {
+        return if failures.is_empty() { Err(format!("known-defect no longer fails ({now}): record it as what it is now")) } else { Ok(()) };
+    }
+    if !failures.is_empty() {
+        return Err(format!("failed: {}", failures.join("; ")));
+    }
+    let mut wrong = Vec::new();
+    for (op, o) in &r.ops {
+        let rec = records.iter().find_map(|e| match e {
+            Expect::Refuse(ops, why) | Expect::Unsupported(ops, why) if ops.contains(op) => Some((e, *why)),
+            _ => None,
+        });
+        match (rec, o) {
+            (None, OpOutcome::Refused(m)) => wrong.push(format!("{op:?} must succeed, and refused: {m}")),
+            // A must-refuse is right only for the reason it is recorded for: the result would not
+            // be a solid. Refusing for another reason (a contact the kernel cannot settle) is a
+            // known-unsupported case, recorded as must-refuse by mistake.
+            (Some((Expect::Refuse(..), why)), OpOutcome::Refused(m)) if !solid_model_refusal(m) => {
+                wrong.push(format!("{op:?} must refuse because the result would not be a solid ({why}), and refused for another reason: {m}"))
+            }
+            (Some((Expect::Refuse(..), why)), OpOutcome::Ok(_)) => wrong.push(format!("{op:?} built a result that must be refused ({why})")),
+            (Some((_, why)), OpOutcome::Ok(_)) => wrong.push(format!("{op:?} was known-unsupported ({why}) and now builds: record it as must-succeed")),
+            _ => {}
+        }
+    }
+    if wrong.is_empty() { Ok(()) } else { Err(wrong.join("; ")) }
+}
+
+/// A recorded case: its name ("family seed index", what it once did), the two shapes, and,
+/// when set, the curve flags that put both operands in spline form and compare with the
+/// analytic twin.
+pub type TwinCase = (&'static str, Shape, Shape, Option<(bool, bool)>);
+
+/// The case's report, or why there is none (an operand no longer builds, a panic).
+pub fn report_of(sa: &Shape, sb: &Shape, curves: Option<(bool, bool)>) -> Result<(CaseReport, String), String> {
+    let (Some(a), Some(b)) = (sa.body("a"), sb.body("b")) else {
+        return Err("an operand no longer builds".into());
+    };
+    let (a, b, twin) = match curves {
+        Some((ca, cb)) => (as_splines(&a, ca), as_splines(&b, cb), Some((a, b))),
+        None => (a, b, None),
+    };
+    let c = Case { family: Family::Pairs, seed: 0, index: 0, a, b, twin, what: format!("{sa:?} with {sb:?}") };
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check_ops(&c))).map_err(|p| {
+        let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+        format!("panicked: {msg}")
+    })?;
+    Ok((r, c.what))
+}
+
+/// Checks each case (4 threads) against what it is recorded to come to: `default`, or its
+/// entry in `records` (by exact name). Returns what differs, one line per case, and a line for
+/// each record naming no case (a stale record is a lie too). `PANDA_CASE=text` runs only the
+/// cases whose name contains it.
+pub fn run_recorded(cases: &[TwinCase], default: Expect, records: &[(&str, Expect)]) -> Vec<String> {
+    // A record names a case exactly once per kind.
+    let only = std::env::var("PANDA_CASE").ok();
+    let mut wrong: Vec<String> = records.iter().filter(|(n, _)| !cases.iter().any(|c| c.0 == *n)).map(|(n, _)| format!("{n}: recorded, but no such case")).collect();
+    let found = std::sync::Mutex::new(Vec::new());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                while let Some((why, sa, sb, curves)) = cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    if only.as_deref().is_some_and(|o| !why.contains(o)) {
+                        continue;
+                    }
+                    let mut expect: Vec<Expect> = records.iter().filter(|(n, _)| n == why).map(|r| r.1).collect();
+                    if expect.is_empty() {
+                        expect.push(default);
+                    }
+                    let defect = expect.iter().any(|e| matches!(e, Expect::Defect(_)));
+                    let line = match report_of(sa, sb, *curves) {
+                        Err(e) if defect && e.starts_with("panicked") => None,
+                        Err(e) => Some(format!("{why}: {e}")),
+                        Ok((r, what)) => {
+                            for m in r.refusals() {
+                                eprintln!("refused {why}: {m}");
+                            }
+                            judge(&expect, &r).err().map(|e| format!("{why}: {}: {e}\n    {what}", expect.iter().map(Expect::word).collect::<Vec<_>>().join("+")))
+                        }
+                    };
+                    if let Some(l) = line {
+                        found.lock().unwrap().push(l);
+                    }
+                }
+            });
+        }
+    });
+    wrong.extend(found.into_inner().unwrap());
+    wrong.sort();
+    wrong
+}
+
+/// The kinds of surface a body has, sorted ("cone+plane"): the geometry a failure signature
+/// groups by.
+pub fn surface_kinds(b: &Body) -> String {
+    let mut k: Vec<&str> = b
+        .faces
+        .iter()
+        .map(|f| match &b.surfaces[f.surface.0 as usize] {
+            panda_geom::Surface::Plane { .. } => "plane",
+            panda_geom::Surface::Cylinder { .. } => "cyl",
+            panda_geom::Surface::Cone { .. } => "cone",
+            panda_geom::Surface::Sphere { .. } => "sphere",
+            panda_geom::Surface::Torus { .. } => "torus",
+            panda_geom::Surface::Spline(_) => "spline",
+        })
+        .collect();
+    k.sort();
+    k.dedup();
+    k.join("+")
 }
 
 /// Runs cases `0..n` of `family` from `seed`, panics caught; returns (checked, refused,

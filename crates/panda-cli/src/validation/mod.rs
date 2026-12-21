@@ -3,12 +3,17 @@
 //! physical test coupons (`panda physical`). Each build runs in its own `panda classify`
 //! process (see [`outcome`]).
 
+pub mod attempts;
+pub mod cluster;
 pub mod corpus;
+pub mod dashboard;
 pub mod history;
 pub mod manifest;
 pub mod outcome;
 pub mod physical;
 pub mod pool;
+pub mod results;
+pub mod signature;
 pub mod sweep;
 
 /// The value after `name` in `args`.
@@ -89,6 +94,8 @@ pub fn dispatch(args: &[String]) -> Option<std::process::ExitCode> {
         "sweep-all" => sweep::run(rest),
         "physical" => physical::run(rest),
         "classify" => outcome::run(rest),
+        "cluster" => cluster::run(rest),
+        "dashboard" => dashboard::run(rest),
         _ => return None,
     })
 }

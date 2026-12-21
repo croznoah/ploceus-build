@@ -97,3 +97,40 @@ fn a_crash_and_a_refusal_are_told_apart_from_a_valid_build() {
     assert!(r.starts_with("PANDA-CLASSIFY\trefused\t") && r.contains("\tE0520\t") && r.contains("fix:"), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The dashboard fails, deterministically, on a design or sweep point that built valid when
+/// recorded and now refuses; `panda cluster` groups the refusals and failures it is given.
+#[test]
+fn a_previously_supported_build_that_refuses_fails_the_dashboard_and_clusters() {
+    let dir = std::env::temp_dir().join(format!("panda-dashboard-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("corpus")).unwrap();
+    std::fs::write(dir.join("corpus/a.panda"), "design t\npart a {\n  b = box(10, 10, h: 5)\n  r = fillet b.top.edges 2\n}\n").unwrap();
+    let head = "# panda build results v1: runner\tname\tpath\tsample\texpect\tstatus\tcodes\twarnings\tfix\tms\tdetail\n";
+    let row = |runner: &str, sample: &str, expect: &str, status: &str, codes: &str, warnings: &str, fix: &str, detail: &str| format!("{runner}\ta\tcorpus/a.panda\t{sample}\t{expect}\t{status}\t{codes}\t{warnings}\t{fix}\t10.0\t{detail}\n");
+    let corpus = dir.join("corpus.tsv");
+    std::fs::write(&corpus, format!("{head}{}{}", row("corpus", "-", "refuse:E0514", "refused", "E0514", "-", "builds", "E0514 a.b: no face"), row("corpus", "-", "valid", "valid", "-", "W0524", "-", "-"))).unwrap();
+    let sweep = dir.join("sweep.tsv");
+    let ok_sweep = format!("{head}{}", row("sweep", "w=40", "new", "refused", "E0904", "-", "no", "E0904 a.r: only part of the outline could be rounded"));
+    std::fs::write(&sweep, &ok_sweep).unwrap();
+    let dash = |extra: &[&str]| {
+        let mut a = vec!["dashboard", "--corpus", corpus.to_str().unwrap(), "--sweep", sweep.to_str().unwrap(), "--attempts", "/nonexistent"];
+        a.extend_from_slice(extra);
+        let out = Command::new(env!("CARGO_BIN_EXE_panda")).args(&a).arg("--root").arg(&dir).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let (ok, text) = dash(&[]);
+    assert!(ok, "{text}");
+    assert!(text.contains("correct refusals                  1") && text.contains("unsupported valid geometry        1"), "{text}");
+    assert!(text.contains("partial results                   1") && text.contains("verified workarounds              1  50.0%"), "{text}");
+    assert!(text.contains("previously supported, now refusing or failing (deterministic): 0"), "{text}");
+    // A sweep point recorded valid that now refuses: one case fails it, whatever the rates.
+    std::fs::write(&sweep, format!("{ok_sweep}{}", row("sweep", "w=50", "valid", "refused", "E0520", "-", "-", "E0520 a.r: zero thickness"))).unwrap();
+    let (ok, text) = dash(&[]);
+    assert!(!ok && text.contains("REGRESSED sweep a [w=50]: refused:E0520"), "{text}");
+    let out = Command::new(env!("CARGO_BIN_EXE_panda")).args(["cluster", corpus.to_str().unwrap(), sweep.to_str().unwrap(), "--root"]).arg(&dir).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.starts_with("panda cluster: 3 cases (3 refused, 0 failed) in 3 families"), "{text}");
+    assert!(text.contains("fillet | E0520 thickness | - | E0520") && text.contains("repro: panda classify corpus/a.panda --set w=50"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

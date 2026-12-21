@@ -36,6 +36,9 @@ import workbench
 import panda_agent  # noqa: E402  the app's sidecar: its OpenRouter routing and pricing, shared
 _PRICES: dict | None = None
 WORK = Path(os.environ.get("PANDA_EVAL_WORK", "/tmp/panda-eval"))
+# Every design an agent builds with an error or refusal during a run, not only its final one,
+# kept once per distinct design with its digest (`panda cluster` and `panda dashboard` read it).
+ATTEMPTS = REPO / "corpus" / "attempts"
 
 
 def claude_bin() -> str:
@@ -92,6 +95,10 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         "DISABLE_ERROR_REPORTING": "1",
         "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
     }
+    capture = getattr(args, "capture", "")
+    if capture:
+        # `panda build` / `render` from Bash and the `panda mcp` tool keep failed attempts there.
+        env["PANDA_CAPTURE_ATTEMPTS"] = str(Path(capture).resolve())
     model = model or args.model
     orm = panda_agent.openrouter_model(model)
     if orm is not None:
@@ -124,9 +131,11 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         # The agent's `build` tool: digest and views in one result (`panda mcp`, the Rust port of
         # kit/panda_mcp.py; its results are the same bytes).
         cfg = {"mcpServers": {"panda": {"command": str(PANDA), "args": ["mcp"]}}}
+        if capture:
+            cfg["mcpServers"]["panda"]["env"] = {"PANDA_CAPTURE_ATTEMPTS": str(Path(capture).resolve())}
         if freehand:
             cfg["mcpServers"]["panda"] = workbench.Session(
-                PANDA, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills"
+                PANDA, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills", capture=capture or None
             ).server()
         cmd += ["--mcp-config", json.dumps(cfg)]
         if not freehand:
@@ -618,6 +627,9 @@ def main():
     ap.add_argument("--no-build-tool", dest="build_tool", action="store_false",
                     help="no MCP build tool: the agent builds and renders with the panda CLI only (and kit/system_cli.md)")
     ap.add_argument("--jobs", type=int, default=4, help="tasks run at the same time")
+    ap.add_argument("--capture", default=str(ATTEMPTS),
+                    help="keep every design built with an error or refusal during the run here, deduplicated, with its digest "
+                         "('' to keep none); `panda cluster` groups them")
     ap.add_argument("--interview", choices=["off", "fail", "all"], default="fail",
                     help="afterwards, resume the agent's session and ask why it did what it did (read-only)")
     args = ap.parse_args()

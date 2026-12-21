@@ -4,6 +4,11 @@
 //! `corpus/history.tsv` (runner `fuzz`, scope `sample`). Robustness must never come from
 //! refusing more. Re-record after a change meant to move the rates:
 //! `PANDA_RECORD=1 cargo test --release -p panda-kernel refusal_rate::`.
+//!
+//! Separately from that statistical allowance, the sample is deterministic: every operation
+//! of it that succeeded when it was recorded is previously supported, and any of them that
+//! now refuses fails `no_previously_supported_operation_refuses` outright. The operations
+//! that refuse today are listed in `REFUSING` (empty: the whole sample builds).
 
 #[path = "support/fuzzgen.rs"]
 #[allow(dead_code)]
@@ -15,6 +20,10 @@ use fuzzgen::*;
 
 const SEED: u64 = 0x5eed_0105;
 const PER_FAMILY: u64 = 16;
+
+/// The sample's operations that refuse ("family index Op"), each recorded as must-refuse or
+/// known-unsupported. Every other operation of the sample must succeed.
+const REFUSING: &[&str] = &[];
 
 fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -50,30 +59,43 @@ impl Drop for QuietPanics {
     }
 }
 
+/// Every case of the sample, run once for both tests: (family, index, its report; `Ok(None)`
+/// when an operand does not build, `Err` when it panicked).
+fn reports() -> &'static [(Family, u64, Result<Option<CaseReport>, ()>)] {
+    static R: std::sync::OnceLock<Vec<(Family, u64, Result<Option<CaseReport>, ()>)>> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let _quiet = QuietPanics::on();
+        let mut out = Vec::new();
+        for f in Family::ALL {
+            for index in 0..PER_FAMILY {
+                let r = std::panic::catch_unwind(|| make_case(f, SEED, index).map(|c| check_ops(&c))).map_err(|_| ());
+                out.push((f, index, r));
+            }
+        }
+        out
+    })
+}
+
 /// The sample's counts: (ok, refused, failed or crashed), with the failures' names.
 fn sample() -> (history::Tally, Vec<String>) {
     let mut t = history::Tally::default();
     let mut failures = Vec::new();
-    let _quiet = QuietPanics::on();
-    for f in Family::ALL {
-        for index in 0..PER_FAMILY {
-            let r = std::panic::catch_unwind(|| make_case(f, SEED, index).map(|c| check_case(&c)));
-            match r {
-                // An operand that does not build: skipped, as the nightly run skips it.
-                Ok(None) => continue,
-                Ok(Some(Outcome::Ok)) => t.valid += 1,
-                Ok(Some(Outcome::Refused(_))) => t.refused += 1,
-                Ok(Some(Outcome::Failed(e))) => {
-                    t.failed += 1;
-                    failures.push(format!("{} {SEED:#x} {index}: {e}", f.name()));
-                }
-                Err(_) => {
-                    t.failed += 1;
-                    failures.push(format!("{} {SEED:#x} {index}: panicked", f.name()));
-                }
+    for (f, index, r) in reports() {
+        match r.as_ref().map(|r| r.as_ref().map(CaseReport::outcome)) {
+            // An operand that does not build: skipped, as the nightly run skips it.
+            Ok(None) => continue,
+            Ok(Some(Outcome::Ok)) => t.valid += 1,
+            Ok(Some(Outcome::Refused(_))) => t.refused += 1,
+            Ok(Some(Outcome::Failed(e))) => {
+                t.failed += 1;
+                failures.push(format!("{} {SEED:#x} {index}: {e}", f.name()));
             }
-            t.total += 1;
+            Err(()) => {
+                t.failed += 1;
+                failures.push(format!("{} {SEED:#x} {index}: panicked", f.name()));
+            }
         }
+        t.total += 1;
     }
     (t, failures)
 }
@@ -97,4 +119,29 @@ fn fuzz_refusals_do_not_rise_over_the_recorded_baseline() {
         Ok(line) => println!("{line}"),
         Err(e) => panic!("{e}\n(baseline recorded {} at {})", base.date, base.commit),
     }
+}
+
+/// Every operation of the sample that is not in `REFUSING` was supported when it was recorded:
+/// one that refuses now fails this test, whatever the refusal rate does (a 2-point rise is
+/// allowed only to the statistical baseline above, never to a case that used to build).
+#[test]
+fn no_previously_supported_operation_refuses() {
+    let mut now_refusing = Vec::new();
+    let mut refusing_now = Vec::new();
+    for (f, index, r) in reports() {
+        let Ok(Some(r)) = r else { continue };
+        for (op, o) in &r.ops {
+            if let OpOutcome::Refused(m) = o {
+                let id = format!("{} {index} {op:?}", f.name());
+                if !REFUSING.contains(&id.as_str()) {
+                    now_refusing.push(format!("{id}: {m}"));
+                }
+                refusing_now.push(id);
+            }
+        }
+    }
+    // A listed operation that builds now is a stale record: take it off the list.
+    let stale: Vec<&&str> = REFUSING.iter().filter(|id| !refusing_now.iter().any(|n| n == *id)).collect();
+    assert!(stale.is_empty(), "REFUSING lists operations that no longer refuse (take them off): {stale:?}");
+    assert!(now_refusing.is_empty(), "previously supported operations now refuse (seed {SEED:#x}):\n{}", now_refusing.join("\n"));
 }

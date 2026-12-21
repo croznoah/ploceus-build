@@ -4,6 +4,7 @@
 //!
 //!     panda corpus [--root dir] [--jobs n] [--only text|CODE|status] [--sample] [--no-mesh] [--cap s]
 //!                  [--record] [--baseline] [--update] [--discover] [--quiet] [--codes [--build]]
+//!                  [--fixes] [--results file]
 //!
 //! - `--codes`: which designs come to which codes, from the manifest (nothing built); with
 //!   `--build`, as they build now (after the usual report).
@@ -18,6 +19,15 @@
 //!   line recorded there for the same scope.
 //! - `--update`: rewrite each line's expect, budget and params from this run (after a fix,
 //!   or for new designs). `--discover`: first add designs found on disk that have no line.
+//!   A refusal keeps the kind its line recorded (must-refuse or known-unsupported); a new one
+//!   is known-unsupported when its code is a kernel limit, else must-refuse. Review new lines.
+//! - `--fixes`: try each refused design's fix lines (`panda classify --verify-fixes`).
+//! - Every build is written to `target/validation/corpus-<scope>.tsv` (`--results file`), which
+//!   `panda dashboard` and `panda cluster` read.
+//!
+//! Every manifest line records one of four outcomes (see [`Expected`]). A design recorded
+//! valid that does not build valid was supported before: it fails the run whatever the
+//! refusal rate does.
 //!
 //! Exit status 1 when a design expected valid is not, is over its budget, or a known
 //! failure got worse (another status or other codes).
@@ -48,14 +58,87 @@ pub enum Verdict {
     Ok,
     /// Expected valid and it is, but slower than its budget.
     OverBudget,
-    /// Expected valid, and it is not.
+    /// Expected valid (previously supported), and it is not.
     Broke,
-    /// A known failure that now builds valid: update the manifest.
+    /// Known-unsupported or a known defect that now builds valid: update the manifest.
     Fixed,
+    /// Must refuse (what it asks for would break the solid model, or is wrong), and it built.
+    BuiltWhatMustRefuse,
     /// A known failure that changed (another status or other codes).
     Changed,
 }
 
+/// What a manifest line records a design to come to: one of four, as
+/// `valid` (must succeed), `refuse:E0514` (must refuse: what it asks for is wrong or would
+/// break the solid model), `unsupported:E0904` (valid geometry not built yet) or
+/// `defect:invalid` (a wrong result or an internal failure, with its status and codes).
+/// The older `refused:E…` reads as unsupported and a bare failure status as a defect.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Expected {
+    Succeed,
+    Refuse(String),
+    Unsupported(String),
+    /// The outcome word it comes to (`invalid`, `unexplained:E0520`).
+    Defect(String),
+    /// Not built yet (`--discover`).
+    New,
+}
+
+impl Expected {
+    pub fn parse(e: &str) -> Expected {
+        let (kind, rest) = e.split_once(':').unwrap_or((e, ""));
+        match kind {
+            "valid" => Expected::Succeed,
+            "new" => Expected::New,
+            "refuse" => Expected::Refuse(rest.into()),
+            "unsupported" | "refused" => Expected::Unsupported(rest.into()),
+            "defect" => Expected::Defect(rest.into()),
+            _ => Expected::Defect(e.into()),
+        }
+    }
+
+    /// The outcome word ([`expect_of`]) a design recorded so comes to.
+    pub fn outcome(&self) -> String {
+        match self {
+            Expected::Succeed => "valid".into(),
+            Expected::New => "new".into(),
+            Expected::Refuse(c) | Expected::Unsupported(c) if c.is_empty() => "refused".into(),
+            Expected::Refuse(c) | Expected::Unsupported(c) => format!("refused:{c}"),
+            Expected::Defect(d) => d.clone(),
+        }
+    }
+
+    pub fn word(&self) -> &'static str {
+        match self {
+            Expected::Succeed => "must-succeed",
+            Expected::Refuse(_) => "must-refuse",
+            Expected::Unsupported(_) => "known-unsupported",
+            Expected::Defect(_) => "known-defect",
+            Expected::New => "new",
+        }
+    }
+
+    /// The manifest's word for a design that came to `o`, keeping the kind recorded before
+    /// (`was`) for a refusal with the same codes: a refusal with other codes (or a new one) is
+    /// unsupported when its codes say the kernel could not build it
+    /// ([`panda_eval::codes::kernel_limit`]), else must-refuse.
+    pub fn recording(o: &Outcome, was: &Expected) -> String {
+        let codes = o.codes.join("+");
+        match o.status {
+            Status::Valid => "valid".into(),
+            Status::Refused => match was {
+                Expected::Refuse(c) if *c == codes => format!("refuse:{codes}"),
+                Expected::Unsupported(c) if *c == codes => format!("unsupported:{codes}"),
+                _ if o.codes.iter().any(|c| panda_eval::codes::kernel_limit(c)) => format!("unsupported:{codes}"),
+                _ => format!("refuse:{codes}"),
+            },
+            _ => format!("defect:{}", expect_of(o)),
+        }
+    }
+}
+
+/// What a build came to, as one word with its codes: `valid`, `refused:E0904+E0520`,
+/// `invalid`, `unexplained:E0520`.
 pub fn expect_of(o: &Outcome) -> String {
     match o.status {
         Status::Valid => "valid".into(),
@@ -65,20 +148,15 @@ pub fn expect_of(o: &Outcome) -> String {
 }
 
 pub fn verdict(e: &Entry, o: &Outcome) -> Verdict {
-    if e.expect == "valid" {
-        if o.status != Status::Valid {
-            Verdict::Broke
-        } else if o.ms > e.budget_ms {
-            Verdict::OverBudget
-        } else {
-            Verdict::Ok
-        }
-    } else if o.status == Status::Valid {
-        Verdict::Fixed
-    } else if expect_of(o) == e.expect {
-        Verdict::Ok
-    } else {
-        Verdict::Changed
+    let x = Expected::parse(&e.expect);
+    match x {
+        Expected::Succeed | Expected::New if o.status != Status::Valid => Verdict::Broke,
+        Expected::Succeed | Expected::New if o.ms > e.budget_ms => Verdict::OverBudget,
+        Expected::Succeed | Expected::New => Verdict::Ok,
+        Expected::Refuse(_) if o.status == Status::Valid => Verdict::BuiltWhatMustRefuse,
+        _ if o.status == Status::Valid => Verdict::Fixed,
+        _ if expect_of(o) == x.outcome() => Verdict::Ok,
+        _ => Verdict::Changed,
     }
 }
 
@@ -148,11 +226,12 @@ pub fn source_of(path: &str) -> String {
 /// (`invalid`, `timeout`) picks the designs the manifest expects to come to it.
 fn only(e: &Entry, o: &str) -> bool {
     let code = o.len() == 5 && o.starts_with(['E', 'W']) && o[1..].bytes().all(|b| b.is_ascii_digit());
+    let recorded = Expected::parse(&e.expect).outcome();
     if code {
-        return e.expect.split([':', '+']).any(|c| c == o);
+        return recorded.split([':', '+']).any(|c| c == o);
     }
     if Status::parse(o).is_some_and(|s| s != Status::Valid) {
-        return e.expect.split(':').next() == Some(o);
+        return recorded.split(':').next() == Some(o);
     }
     e.path.contains(o) || e.name.contains(o)
 }
@@ -217,7 +296,7 @@ pub fn run(args: &[String]) -> ExitCode {
     if has("--codes") && !has("--build") {
         // With `--only`, every design it picks, by its file (what `panda explain` and `panda reduce` take).
         let full = flag(args, "--only").is_some();
-        let recorded: Vec<(&str, String)> = picked.iter().map(|&i| (if full { entries[i].path.as_str() } else { entries[i].name.as_str() }, entries[i].expect.clone())).collect();
+        let recorded: Vec<(&str, String)> = picked.iter().map(|&i| (if full { entries[i].path.as_str() } else { entries[i].name.as_str() }, Expected::parse(&entries[i].expect).outcome())).collect();
         print!("{}", codes_table(&recorded, &format!("as recorded in {} ({} designs; --build to build them now)", manifest::FILE, picked.len()), full));
         return ExitCode::SUCCESS;
     }
@@ -226,6 +305,8 @@ pub fn run(args: &[String]) -> ExitCode {
     let exe = pool::exe();
     let jobs = pool::jobs(args);
     let quiet = has("--quiet");
+    // `--fixes`: a refused build's fix lines are tried, for the dashboard's verified workarounds.
+    let extra: Vec<&str> = if has("--fixes") { vec!["--verify-fixes"] } else { Vec::new() };
     eprintln!("panda corpus: {} designs, {jobs} at a time", picked.len());
     let mut results: Vec<(Outcome, f64)> = pool::map(
         &picked,
@@ -233,7 +314,7 @@ pub fn run(args: &[String]) -> ExitCode {
         |&i| {
             let e = &entries[i];
             let cap = cap_s.unwrap_or_else(|| if e.budget_ms > 0.0 { (e.budget_ms * 4.0 / 1e3).max(30.0) } else { 120.0 });
-            pool::build(&exe, &root.join(&e.path), &[], meshes, Duration::from_secs_f64(cap))
+            pool::build_with(&exe, &root.join(&e.path), &[], meshes, Duration::from_secs_f64(cap), &extra)
         },
         |n, _, _| {
             if !quiet && n % 50 == 0 {
@@ -259,7 +340,7 @@ pub fn run(args: &[String]) -> ExitCode {
     for k in again.into_iter().filter(|_| jobs > 1) {
         let e = &entries[picked[k]];
         let cap = cap_s.unwrap_or_else(|| if e.budget_ms > 0.0 { (e.budget_ms * 4.0 / 1e3).max(30.0) } else { 120.0 });
-        let r = pool::build(&exe, &root.join(&e.path), &[], meshes, Duration::from_secs_f64(cap));
+        let r = pool::build_with(&exe, &root.join(&e.path), &[], meshes, Duration::from_secs_f64(cap), &extra);
         let better = if e.expect == "new" || has("--update") { r.0.status == Status::Valid } else { verdict(e, &r.0) == Verdict::Ok };
         if better {
             sensitive.push(picked[k]);
@@ -297,7 +378,7 @@ pub fn run(args: &[String]) -> ExitCode {
             _ => format!("{} {}", expect_of(out), out.detail),
         };
         match v {
-            Verdict::Ok if e.expect != "valid" && e.expect != "new" => lines.push(format!("known    {}: {what}", e.name)),
+            Verdict::Ok if e.expect != "valid" && e.expect != "new" => lines.push(format!("known    {}: {} {what}", e.name, Expected::parse(&e.expect).word())),
             Verdict::Ok => {}
             Verdict::OverBudget => {
                 bad += 1;
@@ -308,6 +389,10 @@ pub fn run(args: &[String]) -> ExitCode {
                 lines.push(format!("BROKE    {}: {what}", e.name));
             }
             Verdict::Fixed => lines.push(format!("fixed    {}: was {}, now {what} (run --update)", e.name, e.expect)),
+            Verdict::BuiltWhatMustRefuse => {
+                bad += 1;
+                lines.push(format!("WRONG    {}: must refuse ({}), and built valid", e.name, e.expect));
+            }
             Verdict::Changed => {
                 bad += 1;
                 lines.push(format!("CHANGED  {}: was {}, now {what}", e.name, e.expect));
@@ -344,13 +429,22 @@ pub fn run(args: &[String]) -> ExitCode {
         let now: Vec<(&str, String)> = picked.iter().zip(&results).map(|(&i, (r, _))| (entries[i].name.as_str(), expect_of(r))).collect();
         o.push_str(&codes_table(&now, &format!("as built now ({} designs)", picked.len()), false));
     }
+    // Every build, for `panda dashboard` and `panda cluster`.
+    let rows: Vec<super::results::Row> = picked.iter().zip(&results).map(|(&i, (r, _))| super::results::Row { runner: "corpus".into(), name: entries[i].name.clone(), path: entries[i].path.clone(), sample: "-".into(), expect: entries[i].expect.clone(), outcome: r.clone() }).collect();
+    let rpath = super::results::path_for(&root, args, "corpus", scope);
+    match super::results::write(&rpath, &rows) {
+        Ok(()) => {
+            let _ = writeln!(o, "results: {} (panda dashboard, panda cluster)", rpath.display());
+        }
+        Err(e) => eprintln!("cannot write {}: {e}", rpath.display()),
+    }
     print!("{o}");
     let baseline_ok = super::baseline_and_record(&root, args, "corpus", scope, &tally);
     if has("--update") {
         for (&i, (out, _)) in picked.iter().zip(&results) {
             let e = &mut entries[i];
             e.params = std::fs::read_to_string(root.join(&e.path)).map(|s| manifest::params_field(&manifest::ranged(&s))).unwrap_or_else(|_| "-".into());
-            e.expect = expect_of(out);
+            e.expect = Expected::recording(out, &Expected::parse(&e.expect));
             // A timeout keeps the cap it ran into as its budget.
             e.budget_ms = budget_for(out.ms);
             if out.status != Status::Valid && e.note.is_empty() {
@@ -385,8 +479,25 @@ mod tests {
         assert_eq!(verdict(&entry("valid", 200.0), &valid), Verdict::OverBudget);
         assert_eq!(verdict(&entry("valid", 1000.0), &refused), Verdict::Broke);
         assert_eq!(verdict(&entry("refused:E0904", 1000.0), &refused), Verdict::Ok);
+        assert_eq!(verdict(&entry("unsupported:E0904", 1000.0), &refused), Verdict::Ok);
+        assert_eq!(verdict(&entry("refuse:E0904", 1000.0), &refused), Verdict::Ok);
         assert_eq!(verdict(&entry("refused:E0520", 1000.0), &refused), Verdict::Changed);
-        assert_eq!(verdict(&entry("refused:E0904", 1000.0), &valid), Verdict::Fixed);
+        assert_eq!(verdict(&entry("unsupported:E0904", 1000.0), &valid), Verdict::Fixed);
+        // Building what must be refused is wrong, not fixed.
+        assert_eq!(verdict(&entry("refuse:E0904", 1000.0), &valid), Verdict::BuiltWhatMustRefuse);
+        let invalid = Outcome::new(Status::Invalid, "broken mesh");
+        assert_eq!(verdict(&entry("defect:invalid", 1000.0), &invalid), Verdict::Ok);
+        assert_eq!(verdict(&entry("invalid", 1000.0), &invalid), Verdict::Ok);
+        assert_eq!(verdict(&entry("defect:invalid", 1000.0), &refused), Verdict::Changed);
+        assert_eq!(verdict(&entry("defect:invalid", 1000.0), &valid), Verdict::Fixed);
+        // Recording keeps a refusal's kind for the same codes; other codes, or a new one, are
+        // unsupported only for a kernel limit.
+        assert_eq!(Expected::recording(&refused, &Expected::Refuse("E0904".into())), "refuse:E0904");
+        assert_eq!(Expected::recording(&refused, &Expected::Refuse("E0514".into())), "unsupported:E0904");
+        assert_eq!(Expected::recording(&refused, &Expected::New), "unsupported:E0904");
+        let wrong_name = Outcome { codes: vec!["E0514".into()], ..Outcome::new(Status::Refused, "E0514 …") };
+        assert_eq!(Expected::recording(&wrong_name, &Expected::New), "refuse:E0514");
+        assert_eq!(Expected::recording(&invalid, &Expected::Succeed), "defect:invalid");
         assert_eq!(budget_for(10.0), 1000.0);
         assert_eq!(budget_for(1234.0), 2600.0);
     }

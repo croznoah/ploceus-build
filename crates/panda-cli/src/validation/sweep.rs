@@ -3,6 +3,7 @@
 //! with its code and fix), failed or out of time.
 //!
 //!     panda sweep-all [--root dir] [--jobs n] [--only text] [--sample] [--max n] [--record] [--baseline]
+//!                     [--fixes] [--results file] [--record-points]
 //!
 //! Samples per design: each param alone at its low end, its high end and halfway from the
 //! default to each end (the others at their defaults), then all low, all high, and three
@@ -13,6 +14,17 @@
 //!
 //! Exit status 1 when fewer than 99% of the builds are valid, or any build failed (an
 //! unexplained refusal, an invalid solid or mesh, a crash).
+//!
+//! Previously supported points, deterministically: `corpus/sweep_points.tsv` records, for each
+//! design swept with `--record-points`, every point it built and what it came to. A point
+//! recorded valid that now refuses or fails is listed as REGRESSED and the run fails, whatever
+//! the refusal rate does (the 2-point allowance is only for the statistical baseline). A point
+//! recorded as not valid that now builds valid is listed as fixed (`--record-points` again). A
+//! point never recorded (the design's ranges changed, another `--max`) says nothing either
+//! way. Out of time is load-dependent and never counted as a regression here.
+//!
+//! Every build is written to `target/validation/sweep-<scope>.tsv` (`--results file`) for
+//! `panda dashboard` and `panda cluster`; `--fixes` tries each refusal's fix lines.
 
 use super::history::Tally;
 use super::manifest::{self, Ranged};
@@ -93,6 +105,50 @@ struct Job {
     sample: Sample,
 }
 
+/// The file of points recorded per design (see the module docs).
+pub const POINTS: &str = "corpus/sweep_points.tsv";
+
+/// A point's key: every param with its value, in the design's order.
+pub fn point_key(s: &Sample) -> String {
+    s.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(" ")
+}
+
+/// The record: per design, every point built when it was recorded (key to what it came to).
+#[derive(Default, Debug, PartialEq)]
+pub struct Points {
+    pub designs: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+}
+
+impl Points {
+    pub fn parse(text: &str) -> Points {
+        let mut p = Points::default();
+        for l in text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
+            let f: Vec<&str> = l.split('\t').collect();
+            if f.len() < 3 {
+                continue;
+            }
+            p.designs.entry(f[0].to_string()).or_default().insert(f[1].to_string(), f[2].to_string());
+        }
+        p
+    }
+
+    pub fn format(&self) -> String {
+        let mut s = String::from("# Sweep points per design (`panda sweep-all --record-points`): `design\tparams\toutcome` for every point built. Each point recorded valid must stay so.\n");
+        for (d, points) in &self.designs {
+            for (k, v) in points {
+                s += &format!("{d}\t{k}\t{v}\n");
+            }
+        }
+        s
+    }
+
+    /// What this point was recorded as, `None` when it never was (a point not built when its
+    /// design was recorded is not presumed valid).
+    pub fn was(&self, design: &str, key: &str) -> Option<&str> {
+        self.designs.get(design)?.get(key).map(String::as_str)
+    }
+}
+
 pub fn run(args: &[String]) -> ExitCode {
     let root = PathBuf::from(flag(args, "--root").unwrap_or("."));
     let has = |a: &str| args.iter().any(|x| x == a);
@@ -121,6 +177,7 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     let exe = pool::exe();
     let n_jobs = pool::jobs(args);
+    let extra: Vec<&str> = if has("--fixes") { vec!["--verify-fixes"] } else { Vec::new() };
     eprintln!("panda sweep-all: {} designs with ranged params ({no_ranges} without), {} builds, {n_jobs} at a time", designs.len(), jobs.len());
     let quiet = has("--quiet");
     let results: Vec<(Outcome, f64)> = pool::map(
@@ -130,7 +187,7 @@ pub fn run(args: &[String]) -> ExitCode {
             let (_, path, _, budget) = &designs[j.design];
             // A sample may cost more than the default build; four budgets, at least 30 s.
             let cap = Duration::from_secs_f64((budget * 4.0 / 1e3).max(30.0));
-            pool::build(&exe, path, &j.sample, true, cap)
+            pool::build_with(&exe, path, &j.sample, true, cap, &extra)
         },
         |n, _, _| {
             if !quiet && n % 200 == 0 {
@@ -175,11 +232,58 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     o += &detail;
     let scope = if has("--sample") { "sample" } else { "full" };
+    // Previously supported points that no longer build: deterministic, apart from the rates.
+    let ppath = root.join(POINTS);
+    let mut points = Points::parse(&std::fs::read_to_string(&ppath).unwrap_or_default());
+    let mut regressed = 0usize;
+    for (j, (r, _)) in jobs.iter().zip(&results) {
+        let name = &designs[j.design].0;
+        let key = point_key(&j.sample);
+        match points.was(name, &key) {
+            Some("valid") if r.status != Status::Valid && r.status != Status::Timeout => {
+                regressed += 1;
+                let _ = writeln!(o, "REGRESSED {name} [{key}]: built valid when recorded, now {}", super::corpus::expect_of(r));
+            }
+            Some(was) if was != "valid" && r.status == Status::Valid => {
+                let _ = writeln!(o, "fixed    {name} [{key}]: was {was}, now valid (--record-points)");
+            }
+            _ => {}
+        }
+    }
+    if regressed > 0 {
+        let _ = writeln!(o, "{regressed} previously supported points refuse or fail now (see {POINTS})");
+    }
+    if has("--record-points") {
+        for (k, (name, _, _, _)) in designs.iter().enumerate() {
+            let mine: Vec<(&Job, &(Outcome, f64))> = jobs.iter().zip(&results).filter(|(j, _)| j.design == k).collect();
+            let all = mine.iter().map(|(j, (r, _))| (point_key(&j.sample), super::corpus::expect_of(r))).collect();
+            points.designs.insert(name.clone(), all);
+        }
+        match std::fs::write(&ppath, points.format()) {
+            Ok(()) => {
+                let _ = writeln!(o, "recorded the points of {} designs in {POINTS}", designs.len());
+            }
+            Err(e) => eprintln!("cannot write {}: {e}", ppath.display()),
+        }
+    }
+    let rows: Vec<super::results::Row> = jobs
+        .iter()
+        .zip(&results)
+        .map(|(j, (r, _))| {
+            let (name, path, ps, _) = &designs[j.design];
+            let rel = path.strip_prefix(&root).unwrap_or(path).to_string_lossy().into_owned();
+            super::results::Row { runner: "sweep".into(), name: name.clone(), path: rel, sample: label(&j.sample, ps), expect: points.was(name, &point_key(&j.sample)).unwrap_or("new").into(), outcome: r.clone() }
+        })
+        .collect();
+    let rpath = super::results::path_for(&root, args, "sweep", scope);
+    if let Err(e) = super::results::write(&rpath, &rows) {
+        eprintln!("cannot write {}: {e}", rpath.display());
+    }
     let _ = writeln!(o, "panda sweep-all ({scope}): {} designs, {}", designs.len(), tally.summary());
     let _ = writeln!(o, "  refused% {:.2}  failed% {:.2}  timeout% {:.2}  (target: at least {MIN_VALID_PCT}% valid, no failures)", tally.refused_pct(), tally.failed_pct(), tally.timeout_pct());
     print!("{o}");
     let baseline_ok = super::baseline_and_record(&root, args, "sweep", scope, &tally);
-    if !baseline_ok || (tally.total > 0 && (tally.valid_pct() < MIN_VALID_PCT || tally.failed > 0)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+    if !baseline_ok || regressed > 0 || (tally.total > 0 && (tally.valid_pct() < MIN_VALID_PCT || tally.failed > 0)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 #[cfg(test)]
@@ -207,5 +311,23 @@ mod tests {
         // The same design gives the same points.
         assert_eq!(s, samples("d", &ps, 40));
         assert_eq!(samples("d", &ps, 5).len(), 5);
+    }
+
+    #[test]
+    fn recorded_points_read_back_and_say_what_each_was() {
+        let mut p = Points::default();
+        let mut pts = std::collections::BTreeMap::new();
+        pts.insert("w=40 wall=1.6".to_string(), "refused:E0520".to_string());
+        pts.insert("w=80 wall=5".to_string(), "valid".to_string());
+        p.designs.insert("new/hook".into(), pts);
+        let back = Points::parse(&p.format());
+        assert_eq!(back, p);
+        assert_eq!(back.was("new/hook", "w=40 wall=1.6"), Some("refused:E0520"));
+        assert_eq!(back.was("new/hook", "w=80 wall=5"), Some("valid"));
+        // A point never built when the design was recorded (its ranges changed, another
+        // --max) is not presumed valid.
+        assert_eq!(back.was("new/hook", "w=60 wall=5"), None);
+        assert_eq!(back.was("new/other", "w=80"), None);
+        assert_eq!(point_key(&vec![("w".into(), 40.0), ("wall".into(), 1.6)]), "w=40 wall=1.6");
     }
 }

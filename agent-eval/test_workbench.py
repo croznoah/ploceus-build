@@ -194,5 +194,35 @@ part flipped print: flipped {
 """
 
 
+class CapturedAttemptsTests(unittest.TestCase):
+    """Designs that built with an error are kept once each, in the layout `panda` reads."""
+
+    def test_hash_matches_panda_and_a_design_is_kept_once(self):
+        # The same value crates/panda-cli/src/validation/attempts.rs gives.
+        self.assertEqual(wb.attempt_hash([("design.panda", b"x")]), "70d99d1d674c787b")
+        with tempfile.TemporaryDirectory() as d:
+            root, dest = Path(d) / "work", Path(d) / "attempts"
+            (root / "parts").mkdir(parents=True)
+            (root / "design.panda").write_text(BOX)
+            (root / "parts" / "lid.panda").write_text("part lid {\n  b = box(5, 5, h: 1)\n}\n")
+            (root / "notes.txt").write_text("scratch")
+            at = wb.capture_attempt(dest, root, "design.panda", "error[E0520] ...")
+            self.assertIsNotNone(at)
+            self.assertEqual(sorted(p.relative_to(at).as_posix() for p in at.rglob("*") if p.is_file()),
+                             ["design.panda", "digest.txt", "meta.tsv", "parts/lid.panda"])
+            self.assertIn("main\tdesign.panda", (at / "meta.tsv").read_text())
+            # Built again unchanged: not kept twice. Changed: a second attempt.
+            self.assertIsNone(wb.capture_attempt(dest, root, "design.panda", "again"))
+            (root / "design.panda").write_text(BOX.replace("12,12", "14,12"))
+            self.assertIsNotNone(wb.capture_attempt(dest, root, "design.panda", "x"))
+            self.assertEqual(len(list(dest.iterdir())), 2)
+
+    def test_server_passes_the_capture_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = wb.Session(run.PANDA, d, Path(d) / "state", capture=Path(d) / "attempts")
+            args = s.server()["args"]
+            self.assertEqual(args[args.index("--capture") + 1], str((Path(d) / "attempts").resolve()))
+
+
 if __name__ == "__main__":
     unittest.main()

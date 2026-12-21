@@ -3,6 +3,17 @@
 //! retired code is kept here so old transcripts still read. `panda docs codes` prints this list,
 //! and a test keeps it complete (every code written in the source is listed).
 
+/// Refusals that say the kernel could not build what was asked (valid geometry it does not
+/// make yet), as opposed to a request that is wrong or would break the solid model. A record
+/// of a refusal (the corpus manifest, the dashboard) counts these as known-unsupported unless
+/// it says otherwise.
+pub const KERNEL_LIMITS: &[&str] = &["E0520", "E0613", "E0662", "E0903", "E0904", "E0905", "E0906", "E0907"];
+
+/// Whether a refusal with this code is a kernel limit ([`KERNEL_LIMITS`]).
+pub fn kernel_limit(code: &str) -> bool {
+    KERNEL_LIMITS.contains(&code)
+}
+
 /// (code, what it means), in code order within each letter.
 pub const CODES: &[(&str, &str)] = &[
     ("E0001", "string is not closed on this line"),

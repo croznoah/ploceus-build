@@ -1,7 +1,8 @@
 //! Every fuzz case that once failed, kept as a regression test. Each entry is the pair of
 //! shapes exactly as the fuzz run printed it (paste the `Shape` debug text), with what it
-//! once did wrong. Each must now give valid solids obeying the volume identities, or a
-//! refusal in plain words.
+//! once did wrong. Each must now give valid solids obeying the volume identities (a refusal
+//! fails the test), unless `RECORDS` records it as must-refuse or known-unsupported with why
+//! (`fuzzgen::Expect`). Known defects are kept in `known_failures`, checked to still fail.
 
 #[path = "support/fuzzgen.rs"]
 mod fuzzgen;
@@ -9,25 +10,15 @@ use fuzzgen::Shape::*;
 use fuzzgen::*;
 use panda_geom::Vec3;
 
-fn check_pairs(cases: &[(&str, Shape, Shape)]) {
-    let mut failures = Vec::new();
-    let mut refused = Vec::new();
-    for (why, sa, sb) in cases {
-        let (Some(a), Some(b)) = (sa.body("a"), sb.body("b")) else {
-            failures.push(format!("{why}: an operand no longer builds"));
-            continue;
-        };
-        let c = Case { family: Family::Pairs, seed: 0, index: 0, a, b, twin: None, what: format!("{sa:?} with {sb:?}") };
-        match check_case(&c) {
-            Outcome::Ok => {}
-            Outcome::Refused(r) => refused.push(format!("{why}: {r}")),
-            Outcome::Failed(e) => failures.push(format!("{why}: {e}\n    {}", c.what)),
-        }
-    }
-    for r in &refused {
-        eprintln!("refused {r}");
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+/// Cases kept here that are not must-succeed, each with why: see `fuzzgen::Expect`.
+const RECORDS: &[(&str, Expect)] = &[];
+
+/// Each case must come to what it is recorded as: must-succeed unless `RECORDS` says
+/// otherwise (a refusal of a must-succeed case fails the test).
+fn check_pairs(cases: &[(&'static str, Shape, Shape)]) {
+    let cases: Vec<TwinCase> = cases.iter().map(|&(why, a, b)| (why, a, b, None)).collect();
+    let wrong = run_recorded(&cases, Expect::Succeed, RECORDS);
+    assert!(wrong.is_empty(), "{} of {} not as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
 /// Lofts against the grid shapes (`fuzz.rs` random_loft_booleans, PANDA_FUZZ=3000 and 20000).
@@ -231,58 +222,23 @@ fn family_regressions() {
         ("loft 0xd1ce 306", Rounded { at: Vec3 { x: 2.5, y: -2.5, z: -5.0 }, w: 10.0, d: 10.0, h: 10.0, r: 5.0 }, Loft { at: Vec3 { x: -7.5, y: -10.0, z: -5.0 }, h: 5.0, outlines: [(2, 30.0, 20.0), (0, 25.0, 5.0), (0, 10.0, 25.0)], n: 2, smooth: false }, None),
         // Union: mesh not watertight
         ("loftloft 0xd1ce 488", Loft { at: Vec3 { x: 0.0, y: 10.0, z: 0.0 }, h: 10.0, outlines: [(2, 30.0, 30.0), (2, 15.0, 30.0), (2, 20.0, 25.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 0.9928310341721023, y: 12.51684534083161, z: 2.794212503157322 }, h: 10.0, outlines: [(1, 25.0, 10.0), (1, 10.0, 10.0), (0, 25.0, 30.0)], n: 2, smooth: false }, None),
+        // A known failure from the 0xd1ce nightly run, valid since.
+        // Union: mesh not watertight
+        ("loftloft 0xd1ce 474", Loft { at: Vec3 { x: 9.097884156428304, y: 10.425863710755563, z: 0.8131747176904114 }, h: 10.0, outlines: [(1, 5.0, 15.0), (0, 30.0, 15.0), (2, 30.0, 30.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 4.855317371828562, y: 17.400109638379654, z: -0.3472126727129152 }, h: 15.0, outlines: [(2, 5.0, 25.0), (1, 25.0, 20.0), (2, 30.0, 10.0)], n: 3, smooth: false }, None),
     ];
-    let failures = run_cases(&cases);
-    assert!(failures.is_empty(), "{} failed:\n{}", failures.len(), failures.join("\n"));
+    let wrong = run_recorded(&cases, Expect::Succeed, RECORDS);
+    assert!(wrong.is_empty(), "{} of {} not as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
-type TwinCase = (&'static str, Shape, Shape, Option<(bool, bool)>);
-
-/// Checks each case on 4 threads; the last field, when set, puts both operands in spline
-/// form (with those curve flags) and compares with the analytic twin. Returns the failures.
-fn run_cases(cases: &[TwinCase]) -> Vec<String> {
-    let failures = std::sync::Mutex::new(Vec::new());
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    std::thread::scope(|s| {
-        for _ in 0..4 {
-            s.spawn(|| {
-                while let Some((why, sa, sb, curves)) = cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                    // `PANDA_CASE=name` runs only the cases whose name contains it.
-                    if std::env::var("PANDA_CASE").is_ok_and(|only| !why.contains(only.as_str())) {
-                        continue;
-                    }
-                    let (Some(a), Some(b)) = (sa.body("a"), sb.body("b")) else {
-                        failures.lock().unwrap().push(format!("{why}: an operand no longer builds"));
-                        continue;
-                    };
-                    let (a, b, twin) = match *curves {
-                        Some((ca, cb)) => (panda_kernel::as_splines(&a, ca), panda_kernel::as_splines(&b, cb), Some((a, b))),
-                        None => (a, b, None),
-                    };
-                    let c = Case { family: Family::Pairs, seed: 0, index: 0, a, b, twin, what: format!("{sa:?} with {sb:?}") };
-                    match check_case(&c) {
-                        Outcome::Ok => {}
-                        Outcome::Refused(r) => eprintln!("refused {why}: {r}"),
-                        Outcome::Failed(e) => failures.lock().unwrap().push(format!("{why}: {e}\n    {}", c.what)),
-                    }
-                }
-            });
-        }
-    });
-    failures.into_inner().unwrap()
-}
-
-/// Cases that still fail, kept so they are not lost: `cargo test --release -p panda-kernel
-/// fuzz_regressions:: -- --ignored`. Move each to the tests above once it passes.
+/// Known defects: cases that still fail, kept so they are not lost and checked on every run
+/// to still fail. One that no longer does fails this test: move it to the tests above as what
+/// it now is (must-succeed, or recorded in `RECORDS`).
 /// - loftloft 539: a hole in the mesh where a smooth loft's bottom cap meets the other loft's
 ///   side and a rounded corner (the B-rep is valid).
 /// - Cases from a nightly run at seed 0xd1ce: lofts and loft pairs (edges used once,
 ///   meshes not watertight) and blob extrusions whose edges cross.
 #[test]
-#[ignore]
 fn known_failures() {
-    let v = |x, y, z| Vec3 { x, y, z };
-    let loft = |at: Vec3, h: f64, o0: (u8, f64, f64), o1: (u8, f64, f64)| Loft { at, h, outlines: [o0, o1, (0, 0.0, 0.0)], n: 2, smooth: false };
     let cases: Vec<TwinCase> = vec![
         ("loftloft 539", Loft { at: Vec3 { x: -9.77550854627902, y: -1.7575369800298957, z: 14.021871883589947 }, h: 5.0, outlines: [(1, 20.0, 10.0), (2, 5.0, 30.0), (2, 20.0, 25.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: -6.422980147042443, y: 0.4039117128302807, z: 8.549415790401063 }, h: 10.0, outlines: [(2, 30.0, 30.0), (1, 25.0, 5.0), (1, 5.0, 10.0)], n: 3, smooth: true }, None),
         // From a fuzz_nightly run, --ops 9000 --seed 0xd1ce (replay with --case family:index).
@@ -290,9 +246,9 @@ fn known_failures() {
         ("splines 0xd1ce 42", Blob { at: Vec3 { x: -1.1919227650329107, y: 2.811208632726137, z: 0.48129889412135274 }, s: 0.7339480930182571, h: 8.081441750524403, k: 1 }, Blob { at: Vec3 { x: 4.583991038721777, y: 5.0185701995869465, z: 1.374854293159359 }, s: 1.2767469296485277, h: 16.80753855062665, k: 2 }, None),
         // Intersect: boolean produced an invalid body: edge 1 is used by 1 coedges (a closed solid needs 2); edge 2 is u
         ("loftloft 0xd1ce 224", Loft { at: Vec3 { x: 0.6065561399227146, y: -2.224549748951244, z: 21.0645824754374 }, h: 15.0, outlines: [(2, 25.0, 15.0), (2, 5.0, 15.0), (2, 20.0, 5.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 2.4166782628747576, y: -8.606494658518352, z: 16.654394968791294 }, h: 10.0, outlines: [(2, 20.0, 20.0), (2, 25.0, 5.0), (1, 5.0, 10.0)], n: 3, smooth: false }, None),
-        // Union: mesh not watertight
-        ("loftloft 0xd1ce 474", Loft { at: Vec3 { x: 9.097884156428304, y: 10.425863710755563, z: 0.8131747176904114 }, h: 10.0, outlines: [(1, 5.0, 15.0), (0, 30.0, 15.0), (2, 30.0, 30.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 4.855317371828562, y: 17.400109638379654, z: -0.3472126727129152 }, h: 15.0, outlines: [(2, 5.0, 25.0), (1, 25.0, 20.0), (2, 30.0, 10.0)], n: 3, smooth: false }, None),
     ];
-    let failures = run_cases(&cases);
-    assert!(failures.is_empty(), "{} of {} still fail:\n{}", failures.len(), cases.len(), failures.join("\n"));
+    // Each must still fail (a known defect); one that no longer does is listed, to be moved
+    // to the tests above as what it now is.
+    let wrong = run_recorded(&cases, Expect::Defect("a fuzz failure not fixed yet: the comment above it"), &[]);
+    assert!(wrong.is_empty(), "{} of {} no longer as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }

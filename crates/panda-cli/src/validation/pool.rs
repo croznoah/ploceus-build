@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 /// thread (`PANDA_THREADS=1`, so many run side by side), no rebuild history and no
 /// simulation cache on disk (every run is cold and repeats exactly). Stopped after
 /// `cap`. Returns the outcome and the wall time (ms).
-pub fn build(exe: &Path, design: &Path, sets: &[(String, f64)], meshes: bool, cap: Duration) -> (Outcome, f64) {
+/// `extra`: more `panda classify` options (`--verify-fixes`).
+pub fn build_with(exe: &Path, design: &Path, sets: &[(String, f64)], meshes: bool, cap: Duration, extra: &[&str]) -> (Outcome, f64) {
     let mut cmd = Command::new(exe);
-    cmd.arg("classify").arg(design);
+    cmd.arg("classify").arg(design).args(extra);
     for (n, v) in sets {
         cmd.arg("--set").arg(format!("{n}={v}"));
     }

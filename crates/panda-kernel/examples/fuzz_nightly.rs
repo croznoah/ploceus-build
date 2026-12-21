@@ -3,7 +3,7 @@
 //!
 //!     cargo run --release -p panda-kernel --example fuzz_nightly -- [--ops 100000]
 //!         [--seed 0x1234] [--families pairs,round,loft,near,splines,loftloft]
-//!         [--threads N] [--timeout 30] [--out failures.txt] [--history corpus/history.tsv]
+//!         [--threads N] [--timeout 30] [--out records.tsv] [--history corpus/history.tsv]
 //!     cargo run --release -p panda-kernel --example fuzz_nightly -- --seed 0x1234 --case loft:17
 //!
 //! Each case runs union, intersect and subtract on one pair of shapes (3 operations); the
@@ -15,7 +15,14 @@
 //! the run's counts (refused% beside failed%) to the refusal history the corpus runner and
 //! the parameter sweep also write (`corpus/history.tsv`, runner `fuzz`, scope `nightly:` and the
 //! families), first comparing it with the last line for the same families: exit status 1 when
-//! refused% or failed% rose more than 2 points over it. The run seed
+//! refused% or failed% rose more than 2 points over it.
+//!
+//! Every operation's outcome is kept, not only the case's: `--out` adds a failure record
+//! (`panda_cli` `validation::signature`: seed, family, index, operation, stage, surface kinds,
+//! message, the command that replays it) for every refused and failed operation, every crash
+//! and every hang to the file, merged with what it already holds: refusals deduplicated by
+//! signature (with a count), failures kept case by case. So long runs build a corpus of
+//! refusals; `panda cluster <file>` groups it into families. The run seed
 //! defaults to the date (a new set of cases each night). Exit status 1 when anything
 //! failed, crashed or hung.
 
@@ -23,6 +30,8 @@
 mod fuzzgen;
 #[path = "../../panda-cli/src/validation/history.rs"]
 mod history;
+#[path = "../../panda-cli/src/validation/signature.rs"]
+mod signature;
 
 use fuzzgen::*;
 use std::collections::BTreeMap;
@@ -42,7 +51,35 @@ struct Tally {
 
 enum Report {
     Started { worker: usize, family: Family, index: u64 },
-    Done { worker: usize, family: Family, index: u64, result: Result<Option<(Outcome, String)>, String> },
+    Done { worker: usize, family: Family, index: u64, result: Result<Option<Ran>, String> },
+}
+
+/// One case that ran: each operation's outcome, the shapes, and the kinds of surface of each
+/// operand (`cyl+plane|spline`).
+struct Ran {
+    report: CaseReport,
+    what: String,
+    surfaces: String,
+}
+
+fn ran(c: &Case) -> Ran {
+    Ran { report: check_ops(c), what: c.what.clone(), surfaces: format!("{}|{}", surface_kinds(&c.a), surface_kinds(&c.b)) }
+}
+
+/// A failure record for one case of this run.
+fn record(family: Family, seed: u64, index: u64, status: &str, op: &str, surfaces: &str, message: &str) -> signature::Record {
+    signature::Record {
+        source: "fuzz".into(),
+        id: format!("{} {seed:#x} {index}", family.name()),
+        status: status.into(),
+        op: op.into(),
+        stage: signature::stage(message).into(),
+        surfaces: surfaces.into(),
+        class: family.name().into(),
+        count: 1,
+        message: message.into(),
+        repro: format!("fuzz_nightly --seed {seed:#x} --case {}:{index}", family.name()),
+    }
 }
 
 fn arg<T: std::str::FromStr>(args: &[String], name: &str) -> Option<T> {
@@ -54,13 +91,6 @@ fn parse_seed(s: &str) -> Option<u64> {
         Some(h) => u64::from_str_radix(h, 16).ok(),
         None => s.parse().ok(),
     }
-}
-
-/// A short reason for grouping: the message without numbers.
-fn kind(m: &str) -> String {
-    let k: String = m.chars().filter(|c| !c.is_ascii_digit() && *c != '.' && *c != '-').collect();
-    let k = k.split(" near ").next().unwrap_or("").split(" (fix").next().unwrap_or("");
-    k.chars().take(100).collect()
 }
 
 fn main() {
@@ -87,7 +117,14 @@ fn main() {
             return;
         };
         println!("{f} {seed:#x} {index}: {}", c.what);
-        let outcome = check_case(&c);
+        let report = check_ops(&c);
+        for (op, o) in &report.ops {
+            println!("  {op:?}: {o:?}");
+        }
+        for i in &report.identities {
+            println!("  identity: {i}");
+        }
+        let outcome = report.outcome();
         println!("{outcome:?}");
         std::process::exit(if matches!(outcome, Outcome::Failed(_)) { 1 } else { 0 });
     }
@@ -119,7 +156,7 @@ fn main() {
                     if tx.send(Report::Started { worker, family, index }).is_err() {
                         break;
                     }
-                    let r = std::panic::catch_unwind(|| make_case(family, seed, index).map(|c| (check_case(&c), c.what)));
+                    let r = std::panic::catch_unwind(|| make_case(family, seed, index).map(|c| ran(&c)));
                     let result = r.map_err(|_| pm.lock().unwrap().remove(&std::thread::current().id()).unwrap_or_default());
                     if tx.send(Report::Done { worker, family, index, result }).is_err() {
                         break;
@@ -136,6 +173,9 @@ fn main() {
     let mut tally: BTreeMap<&'static str, Tally> = BTreeMap::new();
     let mut refusals: BTreeMap<String, usize> = BTreeMap::new();
     let mut failures: Vec<String> = Vec::new();
+    let mut records: Vec<signature::Record> = Vec::new();
+    // Operations (three a case): refused and failed, beside the cases' counts.
+    let (mut ops_ran, mut ops_refused, mut ops_failed) = (0usize, 0usize, 0usize);
     let mut running: BTreeMap<usize, (Family, u64, Instant)> = BTreeMap::new();
     let mut hung_workers = 0usize;
     let mut done = 0usize;
@@ -159,19 +199,41 @@ fn main() {
                     Err(msg) => {
                         t.crashed += 1;
                         failures.push(format!("CRASH {id}: panicked: {msg}"));
+                        records.push(record(family, seed, index, "crashed", "-", "-", &format!("panicked: {msg}")));
                     }
                     Ok(None) => t.skipped += 1,
-                    Ok(Some((Outcome::Ok, _))) => t.ok += 1,
-                    Ok(Some((Outcome::Refused(why), what))) => {
-                        t.refused += 1;
-                        if std::env::var_os("PANDA_FUZZ_WHY").is_some() {
-                            eprintln!("  refused {id}: {why}\n    ({what})");
+                    Ok(Some(r)) => {
+                        for (op, o) in &r.report.ops {
+                            ops_ran += 1;
+                            match o {
+                                OpOutcome::Ok(_) => {}
+                                OpOutcome::Refused(m) => {
+                                    ops_refused += 1;
+                                    *refusals.entry(format!("{}: {op:?}: {}", family.name(), signature::kind(m))).or_default() += 1;
+                                    records.push(record(family, seed, index, "refused", &format!("{op:?}"), &r.surfaces, m));
+                                }
+                                OpOutcome::Failed(e) => {
+                                    ops_failed += 1;
+                                    records.push(record(family, seed, index, "failed", &format!("{op:?}"), &r.surfaces, e));
+                                }
+                            }
                         }
-                        *refusals.entry(format!("{}: {}", family.name(), kind(&why))).or_default() += 1;
-                    }
-                    Ok(Some((Outcome::Failed(e), what))) => {
-                        t.failed += 1;
-                        failures.push(format!("FAIL {id}: {e}\n    ({what})"));
+                        for i in &r.report.identities {
+                            records.push(record(family, seed, index, "failed", "identity", &r.surfaces, i));
+                        }
+                        match r.report.outcome() {
+                            Outcome::Ok => t.ok += 1,
+                            Outcome::Refused(why) => {
+                                t.refused += 1;
+                                if std::env::var_os("PANDA_FUZZ_WHY").is_some() {
+                                    eprintln!("  refused {id}: {why}\n    ({})", r.what);
+                                }
+                            }
+                            Outcome::Failed(e) => {
+                                t.failed += 1;
+                                failures.push(format!("FAIL {id}: {e}\n    ({})", r.what));
+                            }
+                        }
                     }
                 }
             }
@@ -186,6 +248,7 @@ fn main() {
             done += 1;
             tally.entry(family.name()).or_default().hung += 1;
             failures.push(format!("HANG {} {seed:#x} {index}: still running after {:.0?}", family.name(), at.elapsed()));
+            records.push(record(family, seed, index, "hung", "-", "-", &format!("still running after {:.0?}", at.elapsed())));
             hung_workers += 1;
             if hung_workers <= 4 * threads {
                 spawn(next_worker);
@@ -216,8 +279,10 @@ fn main() {
         let ran = t.ok + t.refused + t.failed + t.crashed + t.hung;
         println!("{f:10} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8.2}% {:>8.3}%", t.ok, t.refused, t.skipped, t.failed, t.crashed, t.hung, pct(t.refused, ran), pct(t.failed + t.crashed + t.hung, ran));
     }
+    let opct = |k: usize| if ops_ran == 0 { 0.0 } else { 100.0 * k as f64 / ops_ran as f64 };
+    println!("operations: {ops_ran} ran, {ops_refused} refused ({:.2}%), {ops_failed} failed ({:.3}%), each counted on its own", opct(ops_refused), opct(ops_failed));
     if !refusals.is_empty() {
-        println!("refusals by reason:");
+        println!("refused operations by reason:");
         let mut r: Vec<_> = refusals.into_iter().collect();
         r.sort_by(|a, b| b.1.cmp(&a.1));
         for (k, c) in r.iter().take(20) {
@@ -260,8 +325,11 @@ fn main() {
         }
     }
     if let Some(path) = out {
-        let text: String = failures.iter().map(|f| format!("{f}\n")).collect();
-        std::fs::write(&path, text).unwrap_or_else(|e| eprintln!("could not write {path}: {e}"));
+        let n = records.len();
+        match signature::merge_into(std::path::Path::new(&path), records) {
+            Ok((all, fresh)) => println!("records: {n} from this run, {fresh} new signatures or failures; {path} now holds {all} (panda cluster {path})"),
+            Err(e) => eprintln!("could not write {path}: {e}"),
+        }
     }
     // Hung threads may still be running: leave without waiting for them.
     std::process::exit(if failures.is_empty() && !refusals_rose { 0 } else { 1 });

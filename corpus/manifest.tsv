@@ -1,5 +1,5 @@
 # The Panda corpus: real parametric designs, each built by `panda corpus` (see corpus/README.md).
-# expect: valid, or a known failure on record with its status and codes (refused:E0904).
+# expect: valid (must succeed), refuse:E0514 (must refuse), unsupported:E0904 (valid geometry not built yet) or defect:invalid (known defect).
 # budget_ms: cold one-thread build time it must stay within. params: name=default:lo..hi.
 # name	path	source	params	expect	budget_ms	note
 refs/bracket	agent-eval/refs/bracket.panda	agent-eval reference	-	valid	1000	
@@ -36,7 +36,7 @@ new/cable_comb	corpus/new/cable_comb.panda	written for the corpus	n=8:4..16,wire
 new/coaster	corpus/new/coaster.panda	written for the corpus	d=95:70..120,t=4:3..6,rim=2:1..3	valid	1000	
 new/cord_wrap	corpus/new/cord_wrap.panda	written for the corpus	l=70:50..100,w=30:20..40,t=3:2..5	valid	1000	
 new/corner_protector	corpus/new/corner_protector.panda	written for the corpus	s=30:20..45,t=3:2..5,board=18:12..30	valid	1000	
-new/cross_hole_pin	corpus/new/cross_hole_pin.panda	written for the corpus	pin_d=8:8..8.2,pin_l=60:50..70,flat_depth=1:0.5..1.5	invalid	1000	not exported: `pin` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (-4, 0.01, 53.5) (by 0 mm) (faces of `body`, `
+new/cross_hole_pin	corpus/new/cross_hole_pin.panda	written for the corpus	pin_d=8:8..8.2,pin_l=60:50..70,flat_depth=1:0.5..1.5	defect:invalid	1000	not exported: `pin` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (-4, 0.01, 53.5) (by 0 mm) (faces of `body`, `
 new/cup_holder	corpus/new/cup_holder.panda	written for the corpus	cup_d=80:60..100,wall=3:2..5,h=40:25..60	valid	1000	
 new/dice_box	corpus/new/dice_box.panda	written for the corpus	l=80:60..120,w=50:40..80,h=30:22..45	valid	1000	
 new/door_wedge	corpus/new/door_wedge.panda	written for the corpus	l=110:80..150,w=40:30..60,h=25:15..35	valid	1000	
@@ -124,7 +124,7 @@ runs/b5/h-mug	corpus/runs/b5/h-mug.panda	agent-eval/runs/b5/h-mug.panda (claude-
 runs/b5/h-pencilcup	corpus/runs/b5/h-pencilcup.panda	agent-eval/runs/b5/h-pencilcup.panda (claude-sonnet-5-5)	af=80:60..120,h=100:60..150,wall=3:1.6..6	valid	1000	
 runs/b5/h-planter	corpus/runs/b5/h-planter.panda	agent-eval/runs/b5/h-planter.panda (claude-sonnet-5-5)	pot_d=80:50..120,pot_h=70:40..120,wall=3:1.6..5	valid	1000	
 runs/b6/h-drawerpull	corpus/runs/b6/h-drawerpull.panda	agent-eval/runs/b6/h-drawerpull.panda (claude-sonnet-5-5)	spacing=96:64..192,post_h=32:28..50,bar_d=12:10..16	valid	1000	
-runs/b6/h-edit-organizer	corpus/runs/b6/h-edit-organizer.panda	agent-eval/runs/b6/h-edit-organizer.panda (claude-sonnet-5-5)	cw=37:25..60,cd=42:25..70,wall=2:1.6..4,floor_t=3:2..6,h=90:60..120	refused:E0520	3500	E0520 organizer.r: the result would have zero thickness along an edge near (0.000, -22.000, 90.000); fix: there, `body` and `mid_cell` are less than 3 mm apart
+runs/b6/h-edit-organizer	corpus/runs/b6/h-edit-organizer.panda	agent-eval/runs/b6/h-edit-organizer.panda (claude-sonnet-5-5)	cw=37:25..60,cd=42:25..70,wall=2:1.6..4,floor_t=3:2..6,h=90:60..120	refuse:E0520	3500	E0520 organizer.r: the result would have zero thickness along an edge near (0.000, -22.000, 90.000); fix: there, `body` and `mid_cell` are less than 3 mm apart
 runs/b6/h-funnel	corpus/runs/b6/h-funnel.panda	agent-eval/runs/b6/h-funnel.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/b6/h-hook	corpus/runs/b6/h-hook.panda	agent-eval/runs/b6/h-hook.panda (claude-sonnet-5-5)	plate_h=90:70..120,arm_len=55:40..80	valid	1000	
 runs/b6/h-pencilcup	corpus/runs/b6/h-pencilcup.panda	agent-eval/runs/b6/h-pencilcup.panda (claude-sonnet-5-5)	af=80:60..120,height=100:60..150,wall=3:1.6..6,floor_t=4:2..8	valid	1000	
@@ -151,7 +151,7 @@ runs/bench1-E/roller	corpus/runs/bench1-E/roller.panda	agent-eval/runs/bench1-E/
 runs/bench1-E/sail	corpus/runs/bench1-E/sail.panda	agent-eval/runs/bench1-E/sail.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-E/stopper	corpus/runs/bench1-E/stopper.panda	agent-eval/runs/bench1-E/stopper.panda (claude-sonnet-5-5)	height=34:30..40	valid	1000	
 runs/bench1-F/cellar	corpus/runs/bench1-F/cellar.panda	agent-eval/runs/bench1-F/cellar.panda (claude-sonnet-5-5)	-	valid	1000	
-runs/bench1-F/kettle	corpus/runs/bench1-F/kettle.panda	agent-eval/runs/bench1-F/kettle.panda (claude-sonnet-5-5)	-	invalid	2800	not exported: `k` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (2.16, -33.5, 54.05) (by 0.02 mm) (faces of `bod
+runs/bench1-F/kettle	corpus/runs/bench1-F/kettle.panda	agent-eval/runs/bench1-F/kettle.panda (claude-sonnet-5-5)	-	defect:invalid	2800	not exported: `k` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (2.16, -33.5, 54.05) (by 0.02 mm) (faces of `bod
 runs/bench1-F/napkin	corpus/runs/bench1-F/napkin.panda	agent-eval/runs/bench1-F/napkin.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-F/ray	corpus/runs/bench1-F/ray.panda	agent-eval/runs/bench1-F/ray.panda (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-F/reader	corpus/runs/bench1-F/reader.panda	agent-eval/runs/bench1-F/reader.panda (claude-sonnet-5-5)	-	valid	1000	
@@ -624,12 +624,12 @@ runs/nb23/n-vibe-cat-stand	corpus/runs/nb23/n-vibe-cat-stand.panda	agent-eval/ru
 runs/nb23/n-vibe-lamp	corpus/runs/nb23/n-vibe-lamp.panda	agent-eval/runs/nb23/n-vibe-lamp.panda (claude-sonnet-5-5)	shade_d=100:80..140,shade_h=90:80..140,wall=2:1.6..4	valid	57500	
 runs/nb23/n-vibe-toy	corpus/runs/nb23/n-vibe-toy.panda	agent-eval/runs/nb23/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	1500	
 runs/nb24/n-vibe-cat-stand	corpus/runs/nb24/n-vibe-cat-stand.panda	agent-eval/runs/nb24/n-vibe-cat-stand.panda (claude-sonnet-5-5)	lift=8:6..12	valid	1000	
-runs/nb24/n-vibe-succulent	corpus/runs/nb24/n-vibe-succulent.panda	agent-eval/runs/nb24/n-vibe-succulent.panda (claude-sonnet-5-5)	pot_d=84:70..90,pot_h=62:50..80,cav_d=62:60..70	invalid	3200	not exported: `pot` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (18.82, -37.55, 42.91) (by 0.03 mm) (faces of
+runs/nb24/n-vibe-succulent	corpus/runs/nb24/n-vibe-succulent.panda	agent-eval/runs/nb24/n-vibe-succulent.panda (claude-sonnet-5-5)	pot_d=84:70..90,pot_h=62:50..80,cav_d=62:60..70	defect:invalid	3200	not exported: `pot` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (18.82, -37.55, 42.91) (by 0.03 mm) (faces of
 runs/nb24/n-vibe-toy	corpus/runs/nb24/n-vibe-toy.panda	agent-eval/runs/nb24/n-vibe-toy.panda (claude-sonnet-5-5)	-	valid	2600	
 runs/nb25/n-charge-dock	corpus/runs/nb25/n-charge-dock.panda	agent-eval/runs/nb25/n-charge-dock.panda (claude-sonnet-5-5)	lean=20:10..30	valid	1000	
 runs/nb25/n-vibe-cat-stand	corpus/runs/nb25/n-vibe-cat-stand.panda	agent-eval/runs/nb25/n-vibe-cat-stand.panda (claude-sonnet-5-5)	lean=20:10..30	valid	1000	
 runs/nb25/n-vibe-tablet	corpus/runs/nb25/n-vibe-tablet.panda	agent-eval/runs/nb25/n-vibe-tablet.panda (claude-sonnet-5-5)	width=200:120..260	valid	4000	
-runs/nb26/n-charge-dock	corpus/runs/nb26/n-charge-dock.panda	agent-eval/runs/nb26/n-charge-dock.panda (claude-sonnet-5-5)	base_h=38:30..50	refused:E0323	3100	E0323 phone.usb: `plug: 10` is shorter than a plug and the first bend of its cable (about 30 mm); fix: leave `plug:` out (30 mm), or give a longer one; make roo
+runs/nb26/n-charge-dock	corpus/runs/nb26/n-charge-dock.panda	agent-eval/runs/nb26/n-charge-dock.panda (claude-sonnet-5-5)	base_h=38:30..50	refuse:E0323	3100	E0323 phone.usb: `plug: 10` is shorter than a plug and the first bend of its cable (about 30 mm); fix: leave `plug:` out (30 mm), or give a longer one; make roo
 runs/nb26/n-vibe-cat-stand	corpus/runs/nb26/n-vibe-cat-stand.panda	agent-eval/runs/nb26/n-vibe-cat-stand.panda (claude-sonnet-5-5)	head_w=124:110..150,head_d=60:50..80,head_h=45:35..60,slot_w=80:78..90,slot_t=11.6:10..14,slot_depth=28:20..35,lean=15:5..30	valid	1000	
 runs/nb26/n-vibe-headphone	corpus/runs/nb26/n-vibe-headphone.panda	agent-eval/runs/nb26/n-vibe-headphone.panda (claude-sonnet-5-5)	width=32:24..50	valid	10800	
 runs/nb27/n-charge-dock	corpus/runs/nb27/n-charge-dock.panda	agent-eval/runs/nb27/n-charge-dock.panda (claude-sonnet-5-5)	base_w=150:130..180,base_d=90:70..110,base_h=66:60..90	valid	1000	
@@ -676,7 +676,7 @@ runs/nb9/n-vibe-toy	corpus/runs/nb9/n-vibe-toy.panda	agent-eval/runs/nb9/n-vibe-
 runs/opus1-F/cellar	corpus/runs/opus1-F/cellar.panda	agent-eval/runs/opus1-F/cellar.panda (claude-opus-5-5)	-	valid	1000	
 runs/opus1-F/kettle	corpus/runs/opus1-F/kettle.panda	agent-eval/runs/opus1-F/kettle.panda (claude-opus-5-5)	belly_d=144:120..170,belly_h=70:55..85,rise=78:60..85	valid	8200	
 runs/opus1-F/napkin	corpus/runs/opus1-F/napkin.panda	agent-eval/runs/opus1-F/napkin.panda (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,len=24:10..50,wall=3.5:2..6,foot_w=24:10..30	valid	1300	
-runs/opus1-F/ray	corpus/runs/opus1-F/ray.panda	agent-eval/runs/opus1-F/ray.panda (claude-opus-5-5)	span=152:130..170,spine=17:12..24,wing_t=1.6:1.2..3	invalid	2800	not exported: `fairing` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (4, -50.39, 3.5) (by 0 mm) (faces of `plan
+runs/opus1-F/ray	corpus/runs/opus1-F/ray.panda	agent-eval/runs/opus1-F/ray.panda (claude-opus-5-5)	span=152:130..170,spine=17:12..24,wing_t=1.6:1.2..3	defect:invalid	2800	not exported: `fairing` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (4, -50.39, 3.5) (by 0 mm) (faces of `plan
 runs/opus1-F/reader	corpus/runs/opus1-F/reader.panda	agent-eval/runs/opus1-F/reader.panda (claude-opus-5-5)	tip_to_tip=100:80..130,thumb_d=23:18..28,wing_t=4:3..6,collar_h=6:3..10	valid	2600	
 runs/opus1-F/roller	corpus/runs/opus1-F/roller.panda	agent-eval/runs/opus1-F/roller.panda (claude-opus-5-5)	grip_len=105:90..140	valid	2100	
 runs/opus1-F/sail	corpus/runs/opus1-F/sail.panda	agent-eval/runs/opus1-F/sail.panda (claude-opus-5-5)	height=65:50..90,sail_t=6:5..10,base_d=24:18..32,base_h=4:3..8	valid	1000	
@@ -982,7 +982,7 @@ runs/x4/x-stand	corpus/runs/x4/x-stand.panda	agent-eval/runs/x4/x-stand.panda (c
 runs/x5/x-clip	corpus/runs/x5/x-clip.panda	agent-eval/runs/x5/x-clip.panda (claude-sonnet-5-5)	tab_l=30:20..60,tab_w=15:12..30,tab_t=3:2..6,cable_d=8:3..20,wall=2:1.5..4,ring_w=10:6..14	valid	1000	
 runs/x5/x-funnel	corpus/runs/x5/x-funnel.panda	agent-eval/runs/x5/x-funnel.panda (claude-sonnet-5-5)	top_d=80:40..120,spout_d=20:8..40,spout_l=30:10..60,cone_h=60:20..120,wall=1.5:1..3	valid	1000	
 runs/x5/x-gear	corpus/runs/x5/x-gear.panda	agent-eval/runs/x5/x-gear.panda (claude-sonnet-5-5)	thickness=8:2..30,bore_d=8:3..16,key_w=3:2..5,hole_d=8:2..10,hole_circle=24:16..34	valid	1000	
-runs/x5/x-hook	corpus/runs/x5/x-hook.panda	agent-eval/runs/x5/x-hook.panda (claude-sonnet-5-5)	plate_w=40:30..80,plate_h=60:40..100,plate_t=4:3..8,arm_w=10:6..20,arm_t=6:4..10,arm_len=35:15..80,lip_h=15:5..40,hole_gap=40:20..50,hole_z=12:8..20,corner_r=6:1..6	refused:E0514	1000	E0514 hook.lip: `arm` has no face `side(+y)`; fix: did you mean `arm.top`? (it faces +y)
+runs/x5/x-hook	corpus/runs/x5/x-hook.panda	agent-eval/runs/x5/x-hook.panda (claude-sonnet-5-5)	plate_w=40:30..80,plate_h=60:40..100,plate_t=4:3..8,arm_w=10:6..20,arm_t=6:4..10,arm_len=35:15..80,lip_h=15:5..40,hole_gap=40:20..50,hole_z=12:8..20,corner_r=6:1..6	refuse:E0514	1000	E0514 hook.lip: `arm` has no face `side(+y)`; fix: did you mean `arm.top`? (it faces +y)
 runs/x5/x-tray	corpus/runs/x5/x-tray.panda	agent-eval/runs/x5/x-tray.panda (claude-sonnet-5-5)	length=200:100..300,width=120:60..200,height=40:20..80,wall=2:1.5..4,corner=8:3..20	valid	1000	
 runs/x6/x-bracket	corpus/runs/x6/x-bracket.panda	agent-eval/runs/x6/x-bracket.panda (claude-sonnet-5-5)	width=60:40..100,depth=40:30..80,t=5:3..8,leg=40:20..40	valid	1000	
 runs/x6/x-heatsink	corpus/runs/x6/x-heatsink.panda	agent-eval/runs/x6/x-heatsink.panda (claude-sonnet-5-5)	size_xy=50:30..100,base_t=4:2..8,fin_t=1.5:1..3,fin_h=20:5..40	valid	1000	

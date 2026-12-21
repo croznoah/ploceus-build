@@ -1,0 +1,334 @@
+# Sweep points per design (`panda sweep-all --record-points`): `design	params	outcome` for every point built. Each point recorded valid must stay so.
+examples/designs/arc	width=20	valid
+examples/designs/arc	width=24	valid
+examples/designs/arc	width=37	valid
+examples/designs/arc	width=45	valid
+examples/designs/bridge	span=100	valid
+examples/designs/bridge	span=111	valid
+examples/designs/bridge	span=146	valid
+examples/designs/bridge	span=170	valid
+examples/designs/fin	depth=38	valid
+examples/designs/fin	depth=42	valid
+examples/designs/fin	depth=53	valid
+examples/designs/fin	depth=60	valid
+examples/designs/island	rise=45	valid
+examples/designs/island	rise=48	valid
+examples/designs/island	rise=56	valid
+examples/designs/island	rise=60	valid
+examples/designs/kitten	phone_w=68	valid
+examples/designs/kitten	phone_w=72	valid
+examples/designs/kitten	phone_w=77	valid
+examples/designs/kitten	phone_w=78	valid
+examples/designs/lantern	waist=52	valid
+examples/designs/lantern	waist=55	valid
+examples/designs/lantern	waist=65	valid
+examples/designs/lantern	waist=72	valid
+examples/designs/pebble	lip=38	valid
+examples/designs/pebble	lip=41	valid
+examples/designs/pebble	lip=46	valid
+examples/designs/pebble	lip=48	valid
+examples/designs/pod	width=110	valid
+examples/designs/pod	width=76	valid
+examples/designs/pod	width=82	valid
+examples/designs/pod	width=99	valid
+examples/designs/ribbon	width=54	valid
+examples/designs/ribbon	width=61	valid
+examples/designs/ribbon	width=74	valid
+examples/designs/ribbon	width=80	valid
+examples/designs/spool	radius=19	valid
+examples/designs/spool	radius=21	valid
+examples/designs/spool	radius=25	valid
+examples/designs/spool	radius=28	valid
+examples/designs/sprout	depth=60	valid
+examples/designs/sprout	depth=62	valid
+examples/designs/sprout	depth=71	valid
+examples/designs/sprout	depth=78	valid
+examples/designs/terrace	ph_w=72	valid
+examples/designs/terrace	ph_w=74	valid
+examples/designs/terrace	ph_w=76	valid
+examples/designs/vent	length=30	valid
+examples/designs/vent	length=37	valid
+examples/designs/vent	length=48	valid
+examples/designs/vent	length=52	valid
+examples/designs/vessel	height=127	valid
+examples/designs/vessel	height=145	valid
+examples/designs/vessel	height=90	valid
+examples/designs/vessel	height=99	valid
+examples/dice_tower	w=40 h=150 wall=2.5 slope=35	valid
+examples/dice_tower	w=46 h=131 wall=3.2864 slope=26	valid
+examples/dice_tower	w=50 h=125 wall=2.5 slope=35	valid
+examples/dice_tower	w=50 h=150 wall=2.5 slope=30	valid
+examples/dice_tower	w=50 h=150 wall=2.5 slope=50	valid
+examples/dice_tower	w=50 h=150 wall=3.25 slope=35	valid
+examples/dice_tower	w=50 h=200 wall=2.5 slope=35	valid
+examples/dice_tower	w=65 h=150 wall=2.5 slope=35	valid
+examples/gear_pair/gear_pair	z_small=12	valid
+examples/gear_pair/gear_pair	z_small=16	valid
+examples/gear_pair/gear_pair	z_small=40	valid
+examples/gear_pair/gear_pair	z_small=60	valid
+examples/loaded_bracket	width=20 reach=40 plate_t=3	valid
+examples/loaded_bracket	width=20 reach=60 plate_t=5	valid
+examples/loaded_bracket	width=30 reach=40 plate_t=5	valid
+examples/loaded_bracket	width=30 reach=60 plate_t=3	valid
+examples/loaded_bracket	width=30 reach=60 plate_t=7	valid
+examples/loaded_bracket	width=30 reach=90 plate_t=5	valid
+examples/loaded_bracket	width=45 reach=60 plate_t=5	valid
+examples/loaded_bracket	width=46 reach=51 plate_t=6	valid
+examples/optimize_hook	arm_t=3 arm_w=10	valid
+examples/optimize_hook	arm_t=3 arm_w=6	valid
+examples/optimize_hook	arm_t=5 arm_w=10	valid
+examples/optimize_hook	arm_t=6 arm_w=12	valid
+examples/optimize_hook	arm_t=6 arm_w=6	valid
+examples/optimize_hook	arm_t=8 arm_w=12	valid
+examples/optimize_hook	arm_t=9 arm_w=10	valid
+examples/optimize_hook	arm_t=9 arm_w=14	valid
+examples/pcb_enclosure	pcb_l=50 pcb_w=50 comp_h=20 wall=2.4 floor_t=2.4 lid_t=3.6 corner_r=4 standoff_h=6 clear_x=2.5 top_clear=2.6 boss=9.2 fit=0.3 vent_w=2.4 vent_pitch=6 side_vents=7 lid_vents=6 lip_t=1.8 lip_h=2 nut_roof=1.6	valid
+examples/pcb_enclosure	pcb_l=70 pcb_w=50 comp_h=20 wall=2.4 floor_t=2.4 lid_t=3.4 corner_r=4 standoff_h=6 clear_x=2.5 top_clear=2.6 boss=9.2 fit=0.3 vent_w=2.4 vent_pitch=6 side_vents=7 lid_vents=6 lip_t=1.8 lip_h=2 nut_roof=1.6	valid
+examples/pcb_enclosure	pcb_l=70 pcb_w=50 comp_h=20 wall=2.4 floor_t=2.4 lid_t=3.6 corner_r=4 standoff_h=6 clear_x=2.5 top_clear=2.6 boss=8.6 fit=0.3 vent_w=2.4 vent_pitch=6 side_vents=7 lid_vents=6 lip_t=1.8 lip_h=2 nut_roof=1.6	valid
+examples/pcb_enclosure	pcb_l=70 pcb_w=50 comp_h=20 wall=2.4 floor_t=2.4 lid_t=3.6 corner_r=4 standoff_h=6 clear_x=2.5 top_clear=2.6 boss=9.2 fit=0.3 vent_w=2.4 vent_pitch=6 side_vents=7 lid_vents=3 lip_t=1.8 lip_h=2 nut_roof=1.6	valid
+examples/pcb_enclosure	pcb_l=70 pcb_w=50 comp_h=20 wall=2.4 floor_t=2.4 lid_t=3.6 corner_r=4 standoff_h=6 clear_x=2.5 top_clear=2.6 boss=9.2 fit=0.3 vent_w=2.4 vent_pitch=6 side_vents=7 lid_vents=6 lip_t=1.8 lip_h=3 nut_roof=1.6	valid
+examples/pcb_enclosure	pcb_l=70 pcb_w=50 comp_h=20 wall=2.4 floor_t=2.4 lid_t=3.6 corner_r=4 standoff_h=6 clear_x=2.5 top_clear=2.6 boss=9.2 fit=0.3 vent_w=2.95 vent_pitch=6 side_vents=7 lid_vents=6 lip_t=1.8 lip_h=2 nut_roof=1.6	valid
+examples/pcb_enclosure	pcb_l=70 pcb_w=50 comp_h=20 wall=2.4 floor_t=2.4 lid_t=3.6 corner_r=4 standoff_h=8 clear_x=2.5 top_clear=2.6 boss=9.2 fit=0.3 vent_w=2.4 vent_pitch=6 side_vents=7 lid_vents=6 lip_t=1.8 lip_h=2 nut_roof=1.6	valid
+examples/pcb_enclosure	pcb_l=70 pcb_w=50 comp_h=30 wall=2.4 floor_t=2.4 lid_t=3.6 corner_r=4 standoff_h=6 clear_x=2.5 top_clear=2.6 boss=9.2 fit=0.3 vent_w=2.4 vent_pitch=6 side_vents=7 lid_vents=6 lip_t=1.8 lip_h=2 nut_roof=1.6	valid
+examples/pegboard_hook	board_t=3 hole_d=6.35 pitch=25.4	valid
+examples/pegboard_hook	board_t=4 hole_d=6.1822 pitch=25.0782	valid
+examples/pegboard_hook	board_t=6 hole_d=5.675 pitch=25.4	valid
+examples/pegboard_hook	board_t=6 hole_d=6.35 pitch=25.2	valid
+examples/pegboard_hook	board_t=6 hole_d=6.35 pitch=26	valid
+examples/pegboard_hook	board_t=6 hole_d=7 pitch=25.4	valid
+examples/pegboard_hook	board_t=7 hole_d=6.35 pitch=25.4	valid
+examples/pegboard_hook	board_t=7 hole_d=7 pitch=26	valid
+examples/rib_bracket	leg=40 width=20 t=3	valid
+examples/rib_bracket	leg=40 width=30 t=5	valid
+examples/rib_bracket	leg=59 width=26 t=4	valid
+examples/rib_bracket	leg=60 width=20 t=5	valid
+examples/rib_bracket	leg=60 width=30 t=3	valid
+examples/rib_bracket	leg=60 width=30 t=7	valid
+examples/rib_bracket	leg=60 width=45 t=5	valid
+examples/rib_bracket	leg=80 width=30 t=5	valid
+examples/sensor_box	board_l=30 board_w=20 wall=1.6 floor_t=1.6 height=10 corner_r=1 post_h=2	valid
+examples/sensor_box	board_l=30 board_w=30 wall=2 floor_t=2 height=18 corner_r=3 post_h=4	valid
+examples/sensor_box	board_l=40 board_w=20 wall=2 floor_t=2 height=18 corner_r=3 post_h=4	valid
+examples/sensor_box	board_l=40 board_w=30 wall=1.6 floor_t=2 height=18 corner_r=3 post_h=4	valid
+examples/sensor_box	board_l=40 board_w=30 wall=2 floor_t=1.6 height=18 corner_r=3 post_h=4	valid
+examples/sensor_box	board_l=40 board_w=30 wall=2 floor_t=2 height=10 corner_r=3 post_h=4	valid
+examples/sensor_box	board_l=40 board_w=30 wall=2 floor_t=2 height=18 corner_r=1 post_h=4	valid
+examples/sensor_box	board_l=40 board_w=30 wall=2 floor_t=2 height=18 corner_r=3 post_h=2	valid
+examples/shaft_bracket	shaft=10	valid
+examples/shaft_bracket	shaft=12	valid
+examples/shaft_bracket	shaft=5	valid
+examples/shaft_bracket	shaft=7	valid
+examples/soap_dish	hole_d=10	valid
+examples/soap_dish	hole_d=4	valid
+examples/soap_dish	hole_d=6	valid
+examples/soap_dish	hole_d=9	valid
+examples/vented_enclosure	wall=2 height=30	valid
+examples/vented_enclosure	wall=2 height=40	valid
+examples/vented_enclosure	wall=2.25 height=40	valid
+examples/vented_enclosure	wall=2.5 height=30	valid
+examples/vented_enclosure	wall=2.5 height=50	valid
+examples/vented_enclosure	wall=2.5201 height=50	valid
+examples/vented_enclosure	wall=4 height=40	valid
+examples/vented_enclosure	wall=4 height=60	valid
+examples/wall_shelf	pin_d=4 pin_l=35 span=120 depth=120	valid
+examples/wall_shelf	pin_d=6 pin_l=28 span=120 depth=120	valid
+examples/wall_shelf	pin_d=6 pin_l=35 span=120 depth=200	valid
+examples/wall_shelf	pin_d=6 pin_l=35 span=120 depth=90	valid
+examples/wall_shelf	pin_d=6 pin_l=35 span=160 depth=120	valid
+examples/wall_shelf	pin_d=6 pin_l=60 span=120 depth=120	valid
+examples/wall_shelf	pin_d=7 pin_l=58 span=97 depth=75	valid
+examples/wall_shelf	pin_d=8 pin_l=35 span=120 depth=120	valid
+new/cable_clip	cable_d=12 wall=2 tab_l=18	valid
+new/cable_clip	cable_d=12 wall=3.5 tab_l=30	valid
+new/cable_clip	cable_d=3 wall=1.6 tab_l=12	valid
+new/cable_clip	cable_d=3 wall=2 tab_l=18	valid
+new/cable_clip	cable_d=5 wall=2 tab_l=18	valid
+new/cable_clip	cable_d=5 wall=2.9443 tab_l=13	valid
+new/cable_clip	cable_d=6 wall=1.6 tab_l=18	valid
+new/cable_clip	cable_d=6 wall=1.8 tab_l=18	valid
+new/cable_clip	cable_d=6 wall=2 tab_l=12	valid
+new/cable_clip	cable_d=6 wall=2 tab_l=15	valid
+new/cable_clip	cable_d=6 wall=2 tab_l=24	valid
+new/cable_clip	cable_d=6 wall=2 tab_l=30	valid
+new/cable_clip	cable_d=6 wall=2.75 tab_l=18	valid
+new/cable_clip	cable_d=6 wall=3.1107 tab_l=14	valid
+new/cable_clip	cable_d=6 wall=3.5 tab_l=18	valid
+new/cable_clip	cable_d=8 wall=3.207 tab_l=25	valid
+new/cable_clip	cable_d=9 wall=2 tab_l=18	valid
+new/coaster	d=108 t=4 rim=2	valid
+new/coaster	d=113 t=5 rim=3	valid
+new/coaster	d=120 t=4 rim=2	valid
+new/coaster	d=120 t=6 rim=3	valid
+new/coaster	d=70 t=3 rim=1	valid
+new/coaster	d=70 t=4 rim=2	valid
+new/coaster	d=83 t=4 rim=2	valid
+new/coaster	d=89 t=4 rim=1	valid
+new/coaster	d=95 t=3 rim=2	valid
+new/coaster	d=95 t=4 rim=1	valid
+new/coaster	d=95 t=4 rim=3	valid
+new/coaster	d=95 t=5 rim=2	valid
+new/coaster	d=95 t=6 rim=2	valid
+new/coaster	d=96 t=4 rim=3	valid
+new/drawer_organizer	cols=1 rows=1 cell=25 h=20 wall=1.2	valid
+new/drawer_organizer	cols=1 rows=2 cell=40 h=35 wall=1.6	valid
+new/drawer_organizer	cols=2 rows=2 cell=40 h=35 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=1 cell=40 h=35 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=2 cell=25 h=35 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=2 cell=33 h=35 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=2 cell=40 h=20 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=2 cell=40 h=28 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=2 cell=40 h=35 wall=1.2	valid
+new/drawer_organizer	cols=3 rows=2 cell=40 h=35 wall=1.4	valid
+new/drawer_organizer	cols=3 rows=2 cell=40 h=35 wall=2.3	valid
+new/drawer_organizer	cols=3 rows=2 cell=40 h=35 wall=3	valid
+new/drawer_organizer	cols=3 rows=2 cell=40 h=48 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=2 cell=40 h=60 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=2 cell=46 h=31 wall=2.2252	valid
+new/drawer_organizer	cols=3 rows=2 cell=50 h=35 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=2 cell=60 h=35 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=3 cell=27 h=56 wall=2.6935	valid
+new/drawer_organizer	cols=3 rows=3 cell=40 h=35 wall=1.6	valid
+new/drawer_organizer	cols=3 rows=4 cell=40 h=35 wall=1.6	valid
+new/drawer_organizer	cols=4 rows=2 cell=40 h=35 wall=1.6	valid
+new/drawer_organizer	cols=4 rows=3 cell=46 h=34 wall=2.7189	valid
+new/drawer_organizer	cols=5 rows=2 cell=40 h=35 wall=1.6	valid
+new/drawer_organizer	cols=5 rows=4 cell=60 h=60 wall=3	valid
+new/magnet_holder	mag_d=10 mag_t=2 size_=30	valid
+new/magnet_holder	mag_d=10 mag_t=3 size_=22	valid
+new/magnet_holder	mag_d=10 mag_t=3 size_=26	valid
+new/magnet_holder	mag_d=10 mag_t=3 size_=38	valid
+new/magnet_holder	mag_d=10 mag_t=3 size_=45	valid
+new/magnet_holder	mag_d=10 mag_t=4 size_=30	valid
+new/magnet_holder	mag_d=10 mag_t=5 size_=30	valid
+new/magnet_holder	mag_d=15 mag_t=3 size_=30	valid
+new/magnet_holder	mag_d=16 mag_t=2 size_=43	valid
+new/magnet_holder	mag_d=16 mag_t=3 size_=27	valid
+new/magnet_holder	mag_d=20 mag_t=3 size_=30	valid
+new/magnet_holder	mag_d=20 mag_t=5 size_=45	valid
+new/magnet_holder	mag_d=6 mag_t=2 size_=22	valid
+new/magnet_holder	mag_d=6 mag_t=3 size_=30	valid
+new/magnet_holder	mag_d=7 mag_t=4 size_=33	valid
+new/magnet_holder	mag_d=8 mag_t=3 size_=30	valid
+new/pencil_cup	d=100 h=130 wall=4 floor=8	valid
+new/pencil_cup	d=100 h=95 wall=2 floor=4	valid
+new/pencil_cup	d=50 h=60 wall=1.6 floor=2	valid
+new/pencil_cup	d=50 h=95 wall=2 floor=4	valid
+new/pencil_cup	d=53 h=64 wall=2.9129 floor=3	valid
+new/pencil_cup	d=55 h=126 wall=3.6369 floor=7	valid
+new/pencil_cup	d=58 h=90 wall=2.7332 floor=7	valid
+new/pencil_cup	d=60 h=95 wall=2 floor=4	valid
+new/pencil_cup	d=70 h=113 wall=2 floor=4	valid
+new/pencil_cup	d=70 h=130 wall=2 floor=4	valid
+new/pencil_cup	d=70 h=60 wall=2 floor=4	valid
+new/pencil_cup	d=70 h=78 wall=2 floor=4	valid
+new/pencil_cup	d=70 h=95 wall=1.6 floor=4	valid
+new/pencil_cup	d=70 h=95 wall=1.8 floor=4	valid
+new/pencil_cup	d=70 h=95 wall=2 floor=2	valid
+new/pencil_cup	d=70 h=95 wall=2 floor=3	valid
+new/pencil_cup	d=70 h=95 wall=2 floor=6	valid
+new/pencil_cup	d=70 h=95 wall=2 floor=8	valid
+new/pencil_cup	d=70 h=95 wall=3 floor=4	valid
+new/pencil_cup	d=70 h=95 wall=4 floor=4	valid
+new/pencil_cup	d=85 h=95 wall=2 floor=4	valid
+new/pulley	d=25 bore=3 groove=2 w=7	valid
+new/pulley	d=25 bore=5 groove=4 w=10	valid
+new/pulley	d=33 bore=5 groove=4 w=10	valid
+new/pulley	d=34 bore=8 groove=3 w=11	valid
+new/pulley	d=37 bore=6 groove=2 w=8	valid
+new/pulley	d=40 bore=3 groove=4 w=10	valid
+new/pulley	d=40 bore=4 groove=4 w=10	valid
+new/pulley	d=40 bore=5 groove=2 w=10	valid
+new/pulley	d=40 bore=5 groove=3 w=10	valid
+new/pulley	d=40 bore=5 groove=4 w=13	valid
+new/pulley	d=40 bore=5 groove=4 w=16	valid
+new/pulley	d=40 bore=5 groove=4 w=7	valid
+new/pulley	d=40 bore=5 groove=4 w=9	valid
+new/pulley	d=40 bore=5 groove=5 w=10	valid
+new/pulley	d=40 bore=5 groove=6 w=10	valid
+new/pulley	d=40 bore=7 groove=4 w=10	valid
+new/pulley	d=40 bore=8 groove=4 w=10	valid
+new/pulley	d=41 bore=5 groove=2 w=9	valid
+new/pulley	d=55 bore=5 groove=4 w=10	valid
+new/pulley	d=70 bore=5 groove=4 w=10	valid
+new/pulley	d=70 bore=8 groove=6 w=16	valid
+new/ruler	n_cm=10 w=15 t=2.4	valid
+new/ruler	n_cm=10 w=15 t=2.8899	valid
+new/ruler	n_cm=10 w=18 t=2.4	valid
+new/ruler	n_cm=10 w=20 t=1.6	valid
+new/ruler	n_cm=10 w=20 t=2	valid
+new/ruler	n_cm=10 w=20 t=3.2	valid
+new/ruler	n_cm=10 w=20 t=4	valid
+new/ruler	n_cm=10 w=25 t=2.4	valid
+new/ruler	n_cm=10 w=30 t=2.4	valid
+new/ruler	n_cm=14 w=17 t=3.6168	valid
+new/ruler	n_cm=15 w=20 t=2.4	valid
+new/ruler	n_cm=20 w=20 t=2.4	valid
+new/ruler	n_cm=20 w=30 t=4	valid
+new/ruler	n_cm=5 w=15 t=1.6	valid
+new/ruler	n_cm=5 w=20 t=2.4	valid
+new/ruler	n_cm=6 w=20 t=2.7397	valid
+new/ruler	n_cm=8 w=20 t=2.4	valid
+new/washer_spacer	id=10.5 od=12 t=3	valid
+new/washer_spacer	id=10.5 od=24 t=10	valid
+new/washer_spacer	id=3.2 od=12 t=3	valid
+new/washer_spacer	id=3.2 od=8 t=1	valid
+new/washer_spacer	id=4.25 od=12 t=3	valid
+new/washer_spacer	id=5.3 od=10 t=3	valid
+new/washer_spacer	id=5.3 od=12 t=1	valid
+new/washer_spacer	id=5.3 od=12 t=10	valid
+new/washer_spacer	id=5.3 od=12 t=2	valid
+new/washer_spacer	id=5.3 od=12 t=7	valid
+new/washer_spacer	id=5.3 od=18 t=3	valid
+new/washer_spacer	id=5.3 od=24 t=3	valid
+new/washer_spacer	id=5.3 od=8 t=3	valid
+new/washer_spacer	id=7.9 od=12 t=3	valid
+new/washer_spacer	id=7.9509 od=17 t=8	valid
+new/washer_spacer	id=8.7604 od=14 t=3	valid
+new/washer_spacer	id=8.802 od=11 t=3	valid
+runs/hb1-opus/h-soapdish	soap_l=100 soap_w=60 wall=3 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=110 soap_w=60 wall=3 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=110 soap_w=75 wall=5 floor_t=5 height=30 foot_h=8	valid
+runs/hb1-opus/h-soapdish	soap_l=70 soap_w=45 wall=2 floor_t=2 height=14 foot_h=2	valid
+runs/hb1-opus/h-soapdish	soap_l=70 soap_w=60 wall=3 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=80 soap_w=51 wall=3 floor_t=2 height=19 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=80 soap_w=60 wall=3 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=45 wall=3 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=53 wall=3 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=2 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=2 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=3 height=14 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=3 height=17 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=3 height=20 foot_h=2	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=3 height=20 foot_h=3	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=3 height=20 foot_h=6	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=3 height=20 foot_h=8	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=3 height=25 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=3 height=30 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=4 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=3 floor_t=5 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=4 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=60 wall=5 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=68 wall=3 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=90 soap_w=75 wall=3 floor_t=3 height=20 foot_h=4	valid
+runs/hb1-opus/h-soapdish	soap_l=93 soap_w=56 wall=2 floor_t=4 height=17 foot_h=8	valid
+runs/hb1-opus/h-soapdish	soap_l=97 soap_w=47 wall=3 floor_t=2 height=22 foot_h=4	valid
+runs/v19-reg/plate	plate_l=110 plate_w=101 thick=6 inset=6	valid
+runs/v19-reg/plate	plate_l=130 plate_w=40 thick=4 inset=5	valid
+runs/v19-reg/plate	plate_l=20 plate_w=20 thick=2 inset=4	valid
+runs/v19-reg/plate	plate_l=20 plate_w=40 thick=4 inset=5	valid
+runs/v19-reg/plate	plate_l=200 plate_w=200 thick=10 inset=15	valid
+runs/v19-reg/plate	plate_l=200 plate_w=40 thick=4 inset=5	valid
+runs/v19-reg/plate	plate_l=31 plate_w=147 thick=10 inset=6	valid
+runs/v19-reg/plate	plate_l=40 plate_w=40 thick=4 inset=5	valid
+runs/v19-reg/plate	plate_l=42 plate_w=74 thick=4 inset=5	valid
+runs/v19-reg/plate	plate_l=60 plate_w=120 thick=4 inset=5	valid
+runs/v19-reg/plate	plate_l=60 plate_w=20 thick=4 inset=5	valid
+runs/v19-reg/plate	plate_l=60 plate_w=200 thick=4 inset=5	valid
+runs/v19-reg/plate	plate_l=60 plate_w=30 thick=4 inset=5	valid
+runs/v19-reg/plate	plate_l=60 plate_w=40 thick=10 inset=5	valid
+runs/v19-reg/plate	plate_l=60 plate_w=40 thick=2 inset=5	valid
+runs/v19-reg/plate	plate_l=60 plate_w=40 thick=3 inset=5	valid
+runs/v19-reg/plate	plate_l=60 plate_w=40 thick=4 inset=10	valid
+runs/v19-reg/plate	plate_l=60 plate_w=40 thick=4 inset=15	valid
+runs/v19-reg/plate	plate_l=60 plate_w=40 thick=4 inset=4	valid
+runs/v19-reg/plate	plate_l=60 plate_w=40 thick=7 inset=5	valid

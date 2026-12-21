@@ -398,6 +398,8 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
             } else {
                 let _ = write!(o, "{}", panda_eval::digest_with(&model, &src, &name, &digest_opts));
             }
+            // `PANDA_CAPTURE_ATTEMPTS`: a build with an error is kept with its digest.
+            validation::attempts::capture(path, &model, o);
             if args.iter().any(|a| a=="--strict") && !explore::valid(&model) {
                 return ExitCode::FAILURE;
             }
@@ -492,6 +494,7 @@ pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> Exi
                 history::after_build(path, &src, &mut model);
             }
             let _ = write!(o, "{}", panda_eval::digest_with(&model, &src, &name, &digest_opts));
+            validation::attempts::capture(path, &model, o);
             for jargs in jobs {
                 let Some(out) = jargs.first().filter(|a| !a.starts_with("--")) else {
                     let _ = writeln!(ew, "{usage}");
@@ -927,6 +930,11 @@ CLI COMMANDS
   panda reduce <file.panda> --keep CODE|panic|invalid|timeout|<regex> [-o out.panda] [--time 60s] [--jobs n]
                the smallest design that still shows the problem
   panda corpus --codes [--only <text|CODE>]   which designs give which codes (--only E0520: designs expecting it)
+  panda cluster [records|results|manifest|attempts-dir ...] [--top n]   refusals and failures from fuzz, corpus,
+               sweep and captured agent attempts grouped by signature (op, stage, surfaces, class), one repro each
+  panda dashboard [--corpus f] [--sweep f] [--eval results.json] [--attempts dir]   first-attempt success, successes by
+               feature, correct refusals, unsupported geometry, internal failures, partial results, verified fixes;
+               exit 1 when a previously supported design or sweep point now refuses
 ";
     const FEATURES: &str = "\
 EVERYDAY FEATURES
