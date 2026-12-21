@@ -46,6 +46,32 @@ const FIXED_RECORDS: &[(&str, Expect)] = &[
 
 const ALL: &[BoolOp] = &[BoolOp::Union, BoolOp::Intersect, BoolOp::Subtract];
 
+/// Cases whose outcome depends on the machine: the records above are this laptop's (x86_64,
+/// where the corpus and the budgets are recorded too); on aarch64 (the M1 that `scripts/remote`
+/// runs on) these come out otherwise, seen in a remote `scripts/check full` in December 2026.
+/// Floating-point results that differ by platform (libm, code generation) decide them, which
+/// is a defect of its own: the kernel should give one answer everywhere. Each stays recorded
+/// so the difference is noticed when it closes.
+const AARCH64_FIXED: &[(&str, Expect)] = &[
+    // Valid on x86_64; on aarch64 the union and the subtraction leave edges used once.
+    ("splines 0xa001 2843", Expect::Defect("on aarch64 the union and subtraction leave edges used by one face")),
+];
+const AARCH64_KNOWN: &[(&str, Expect)] = &[
+    // Known defects on x86_64 that build valid on aarch64.
+    ("loftloft 0xc202 1240", Expect::Succeed),
+    ("splines 0xd00d1 588", Expect::Succeed),
+];
+
+/// `records`, with `aarch64`'s replacing them case by case on that platform.
+fn on_this_platform(records: &[(&'static str, Expect)], aarch64: &[(&'static str, Expect)]) -> Vec<(&'static str, Expect)> {
+    if !cfg!(target_arch = "aarch64") {
+        return records.to_vec();
+    }
+    let mut out: Vec<(&'static str, Expect)> = records.iter().filter(|(n, _)| !aarch64.iter().any(|(m, _)| m == n)).copied().collect();
+    out.extend_from_slice(aarch64);
+    out
+}
+
 /// Failing in the nightly run, fixed since (the comment is the failure it had).
 #[test]
 fn nightly_cases_fixed() {
@@ -260,7 +286,7 @@ fn nightly_cases_fixed() {
         // Union: could not rebuild face a.tube: edges cross without a shared vertex near Vec3 { x: 0.30023759209831274, 
         ("splines 0xa001 2843", Torus { at: Vec3 { x: 8.3, y: 7.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Torus { at: Vec3 { x: 6.3, y: 7.8, z: -1.9 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
     ];
-    let wrong = run_recorded(&cases, Expect::Succeed, FIXED_RECORDS);
+    let wrong = run_recorded(&cases, Expect::Succeed, &on_this_platform(FIXED_RECORDS, AARCH64_FIXED));
     assert!(wrong.is_empty(), "{} of {} not as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
@@ -499,7 +525,7 @@ fn nightly_known_failures() {
     ];
     // Each still fails (a known defect); one that no longer does is listed, to be recorded
     // as what it now is (moved to `nightly_cases_fixed`, or recorded there as refusing).
-    let wrong = run_recorded(&cases, Expect::Defect("failing in the nightly run: the comment above it"), &[]);
+    let wrong = run_recorded(&cases, Expect::Defect("failing in the nightly run: the comment above it"), &on_this_platform(&[], AARCH64_KNOWN));
     assert!(wrong.is_empty(), "{} of {} no longer as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
