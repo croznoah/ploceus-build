@@ -9,6 +9,7 @@ pub mod manifest;
 pub mod outcome;
 pub mod physical;
 pub mod pool;
+pub mod seqfuzz;
 pub mod sweep;
 
 /// The value after `name` in `args`.
@@ -81,7 +82,7 @@ pub fn baseline_and_record(root: &std::path::Path, args: &[String], runner: &str
     ok
 }
 
-/// `panda corpus | sweep-all | physical | classify …`, or `None` for another command.
+/// `panda corpus | sweep-all | physical | classify | seqfuzz …`, or `None` for another command.
 pub fn dispatch(args: &[String]) -> Option<std::process::ExitCode> {
     let rest = args.get(1..).unwrap_or(&[]);
     Some(match args.first()?.as_str() {
@@ -89,6 +90,7 @@ pub fn dispatch(args: &[String]) -> Option<std::process::ExitCode> {
         "sweep-all" => sweep::run(rest),
         "physical" => physical::run(rest),
         "classify" => outcome::run(rest),
+        "seqfuzz" => seqfuzz::run(rest),
         _ => return None,
     })
 }
