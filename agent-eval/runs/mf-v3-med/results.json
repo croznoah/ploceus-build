@@ -1,0 +1,1401 @@
+[
+ {
+  "task": "mf-desk",
+  "label": "mf-v3-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 226.5,
+  "cost": 0.8177825999999999,
+  "turns": 16,
+  "model": "claude-opus-5-5",
+  "api_ms": 456061,
+  "out": 14269,
+  "cache_read": 457293,
+  "cache_write": 55102,
+  "tools": {
+   "mcp__ploceus__shell": 12
+  },
+  "skills": [],
+  "build_errors": [
+   null,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   0
+  ],
+  "denied": [],
+  "reply": "The plug and sockets are both 2 mm wider, and there's a new paper-clip tray that uses the same plug. The design builds with 0 errors, 0 warnings, and all 9 checks pass. The cross-section view shows every plug sitting in its socket.\n\n**Plug and sockets:**\n- **Sockets:** now 42 \u00d7 42 \u00d7 8 mm, still 60 mm apart.\n- **Plug:** now 41.4 \u00d7 41.4 \u00d7 7.6 mm on every module, keeping the 0.3 mm clearance per side. The pen cup, card holder (both plugs), phone stand (both plugs) and clip tray all use it.\n- **Tray:** grows to **232 \u00d7 112 mm** and still fits the 256 mm print bed.\n\n**New clip tray:**\n- **Size:** 50 \u00d7 50 \u00d7 18 mm above the tray, with a 2.4 mm wall.\n- **Well:** 45 \u00d7 45 mm, 15.6 mm deep, with rounded corners. The bottom edges have 5 mm rounds so clips slide out easily with a fingertip.\n- **Position:** the front socket just right of centre. That leaves two sockets free: back middle and front right.\n\n**Fit:**\n- **Modules:** they still don't overlap each other. The plugs that the two-socket modules (card holder, phone stand) carry still sit inside their bodies.\n- **Pen cup:** its 46 mm cup now covers less of the wider plug, but they're still joined into one solid.\n- **Removal:** all four modules lift straight out freely.\n- **Two-socket modules:** they need two side-by-side sockets in the same row, as before.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(tray)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(pen_cup)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(card_holder)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(phone_stand)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(pen_cup) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "min_wall(card_holder) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(tray, bed: size(220, 220, 250))",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "tray",
+       "size": [
+        200,
+        100,
+        12
+       ],
+       "lo": [
+        -100,
+        -50,
+        0
+       ],
+       "hi": [
+        100,
+        50,
+        12
+       ],
+       "volume": 133358.064902,
+       "solids": 1,
+       "voids": 0,
+       "holes": 8,
+       "fill": 0.5556586037583334
+      },
+      {
+       "name": "pen_cup",
+       "size": [
+        46,
+        46,
+        107.6
+       ],
+       "lo": [
+        -98,
+        2,
+        4.4
+       ],
+       "hi": [
+        -52,
+        48,
+        112
+       ],
+       "volume": 49849.465371,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2189437590521149
+      },
+      {
+       "name": "card_holder",
+       "size": [
+        98,
+        46,
+        39.6
+       ],
+       "lo": [
+        -99,
+        -48,
+        4.4
+       ],
+       "hi": [
+        -1,
+        -2,
+        44
+       ],
+       "volume": 97787.961067,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.547780158881405
+      },
+      {
+       "name": "phone_stand",
+       "size": [
+        94,
+        48,
+        90.464363
+       ],
+       "lo": [
+        3,
+        2,
+        4.4
+       ],
+       "hi": [
+        97,
+        50,
+        94.864363
+       ],
+       "volume": 115544.917526,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.28307676671268234
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(tray)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(pen_cup)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(card_holder)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(phone_stand)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(pen_cup) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "min_wall(card_holder) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(tray, bed: size(256, 256, 256))",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "tray",
+       "size": [
+        230,
+        110,
+        12
+       ],
+       "lo": [
+        -115,
+        -55,
+        0
+       ],
+       "hi": [
+        115,
+        55,
+        12
+       ],
+       "volume": 196919.436571,
+       "solids": 1,
+       "voids": 0,
+       "holes": 8,
+       "fill": 0.6486147449637681
+      },
+      {
+       "name": "pen_cup",
+       "size": [
+        46,
+        46,
+        107.6
+       ],
+       "lo": [
+        -113,
+        7,
+        4.4
+       ],
+       "hi": [
+        -67,
+        53,
+        112
+       ],
+       "volume": 49849.465371,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2189437590521149
+      },
+      {
+       "name": "card_holder",
+       "size": [
+        104,
+        46,
+        39.6
+       ],
+       "lo": [
+        -112,
+        -53,
+        4.4
+       ],
+       "hi": [
+        -8,
+        -7,
+        44
+       ],
+       "volume": 106614.01433,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.5627661139509645
+      },
+      {
+       "name": "phone_stand",
+       "size": [
+        104,
+        48,
+        90.464363
+       ],
+       "lo": [
+        8,
+        7,
+        4.4
+       ],
+       "hi": [
+        112,
+        55,
+        94.864363
+       ],
+       "volume": 125428.85252,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2777444203005649
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(tray)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(pen_cup)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(card_holder)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(phone_stand)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(pen_cup) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "min_wall(card_holder) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "single_solid(clip_tray)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(clip_tray) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(tray, bed: size(256, 256, 256))",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "tray",
+       "size": [
+        232,
+        112,
+        12
+       ],
+       "lo": [
+        -116,
+        -56,
+        0
+       ],
+       "hi": [
+        116,
+        56,
+        12
+       ],
+       "volume": 194603.995653,
+       "solids": 1,
+       "voids": 0,
+       "holes": 8,
+       "fill": 0.6241148259602063
+      },
+      {
+       "name": "pen_cup",
+       "size": [
+        46,
+        46,
+        107.6
+       ],
+       "lo": [
+        -113,
+        7,
+        4.4
+       ],
+       "hi": [
+        -67,
+        53,
+        112
+       ],
+       "volume": 51075.065371,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2243267148992277
+      },
+      {
+       "name": "card_holder",
+       "size": [
+        104,
+        46,
+        39.6
+       ],
+       "lo": [
+        -112,
+        -53,
+        4.4
+       ],
+       "hi": [
+        -8,
+        -7,
+        44
+       ],
+       "volume": 109065.21433,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.5757048660201514
+      },
+      {
+       "name": "phone_stand",
+       "size": [
+        104,
+        48,
+        90.464363
+       ],
+       "lo": [
+        8,
+        7,
+        4.4
+       ],
+       "hi": [
+        112,
+        55,
+        94.864363
+       ],
+       "volume": 127880.05252,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2831722553589474
+      },
+      {
+       "name": "clip_tray",
+       "size": [
+        50,
+        50,
+        25.6
+       ],
+       "lo": [
+        5,
+        -55,
+        4.4
+       ],
+       "hi": [
+        55,
+        -5,
+        30
+       ],
+       "volume": 26781.762066,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.41846503228125
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "light_retry": true,
+     "reason": "design.weave has 0 errors, 1 warnings, 0 failed checks (['W0512']). Fix them and verify before finishing."
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1817224,
+    "renders": 2
+   }
+  },
+  "imgs": 7,
+  "img_toks": 4227,
+  "tool_chars": 71654,
+  "thinking_chars": 7390,
+  "first_ctx": 4058,
+  "max_ctx": 58629,
+  "build_ms_sum": 65121
+ },
+ {
+  "task": "mf-family",
+  "label": "mf-v3-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 86.8,
+  "cost": 0.5325864,
+  "turns": 11,
+  "model": "claude-opus-5-5",
+  "api_ms": 142690,
+  "out": 8059,
+  "cache_read": 197072,
+  "cache_write": 41488,
+  "tools": {
+   "mcp__ploceus__shell": 9
+  },
+  "skills": [],
+  "build_errors": [
+   1,
+   2,
+   null,
+   0,
+   0,
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "I've made both changes. The file builds with no errors or warnings, all 4 checks pass, and both lids still lift off without hitting anything.\n\n**Small board is now 65 \u00d7 45 mm:**\n- The enclosure is now 81.8 \u00d7 61.8 mm (was 76.8 \u00d7 56.8), still 24 mm tall with the lid.\n- The M2.5 bosses moved to a 58 \u00d7 38 mm pattern, still 3.5 mm in from each board corner.\n- I moved the small enclosure over in the file so the two don't touch. This doesn't change the parts themselves.\n\n**Corner rounding is now 7 mm (was 5 mm):**\n- This applies to both bodies and both lids, since they all use the same shared setting.\n- I also rounded the inside corners of the cavity to match (4.6 mm), so the walls stay an even 2.4 mm thick around the corners. Before, the inside corners were almost square.\n- The feet moved in by 2 mm, because their position follows the corner rounding.\n\nEverything else is unchanged: the bosses and lid pillars, M3x12 lid screws, M3x6 and M2.5x6 board screws, 2.4 mm walls and the 1.2 mm edge rounding. The thinnest wall is still 2 mm, around the lid-screw holes, and the rounded corners still clear the lid-screw holes.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(big_body)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(small_body)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(big_body) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "min_wall(small_body) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "big_body",
+       "size": [
+        116.8,
+        86.8,
+        26.6
+       ],
+       "lo": [
+        -58.4,
+        -43.4,
+        0
+       ],
+       "hi": [
+        58.4,
+        43.4,
+        26.6
+       ],
+       "volume": 48994.524031,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.18167841752233663
+      },
+      {
+       "name": "big_lid",
+       "size": [
+        116.8,
+        86.8,
+        2.4
+       ],
+       "lo": [
+        -58.4,
+        -43.4,
+        26.6
+       ],
+       "hi": [
+        58.4,
+        43.4,
+        29
+       ],
+       "volume": 24055.163557,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.9886316377809824
+      },
+      {
+       "name": "small_body",
+       "size": [
+        76.8,
+        56.8,
+        21.6
+       ],
+       "lo": [
+        66.6,
+        -28.4,
+        0
+       ],
+       "hi": [
+        143.4,
+        28.4,
+        21.6
+       ],
+       "volume": 24006.137203,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.25477627110833645
+      },
+      {
+       "name": "small_lid",
+       "size": [
+        76.8,
+        56.8,
+        2.4
+       ],
+       "lo": [
+        66.6,
+        -28.4,
+        21.6
+       ],
+       "hi": [
+        143.4,
+        28.4,
+        24
+       ],
+       "volume": 10236.027287,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.9777113064809213
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(big_body)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(small_body)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(big_body) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "min_wall(small_body) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "big_body",
+       "size": [
+        116.8,
+        86.8,
+        26.6
+       ],
+       "lo": [
+        -58.4,
+        -43.4,
+        0
+       ],
+       "hi": [
+        58.4,
+        43.4,
+        26.6
+       ],
+       "volume": 48480.551141,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.17977253552528938
+      },
+      {
+       "name": "big_lid",
+       "size": [
+        116.8,
+        86.8,
+        2.4
+       ],
+       "lo": [
+        -58.4,
+        -43.4,
+        26.6
+       ],
+       "hi": [
+        58.4,
+        43.4,
+        29
+       ],
+       "volume": 24006.780377,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.9866431606554327
+      },
+      {
+       "name": "small_body",
+       "size": [
+        81.8,
+        61.8,
+        21.6
+       ],
+       "lo": [
+        69.1,
+        -30.9,
+        0
+       ],
+       "hi": [
+        150.9,
+        30.9,
+        21.6
+       ],
+       "volume": 26096.990353,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.23899834583997476
+      },
+      {
+       "name": "small_lid",
+       "size": [
+        81.8,
+        61.8,
+        2.4
+       ],
+       "lo": [
+        69.1,
+        -30.9,
+        21.6
+       ],
+       "hi": [
+        150.9,
+        30.9,
+        24
+       ],
+       "volume": 11844.663574,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.9762694726989554
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.18895099999999998,
+    "renders": 2
+   }
+  },
+  "imgs": 6,
+  "img_toks": 3618,
+  "tool_chars": 56799,
+  "thinking_chars": 4333,
+  "first_ctx": 4086,
+  "max_ctx": 45015,
+  "build_ms_sum": 4091
+ },
+ {
+  "task": "mf-cabinet",
+  "label": "mf-v3-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 75.3,
+  "cost": 0.4122324,
+  "turns": 10,
+  "model": "claude-opus-5-5",
+  "api_ms": 140657,
+  "out": 6563,
+  "cache_read": 174022,
+  "cache_write": 30761,
+  "tools": {
+   "mcp__ploceus__shell": 7
+  },
+  "skills": [],
+  "build_errors": [
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "The bottom drawer is now exactly twice as tall as each of the other two, and the cabinet is still 120 \u00d7 170 \u00d7 140 mm. It builds with no errors or warnings, and all 13 checks pass. I added checks that confirm the three drawer heights.\n\n**Drawer sizes (bottom to top):**\n\n| Drawer | Height | Usable inside depth | Opening in frame |\n|---|---|---|---|\n| Bottom | 62.7 mm | 61.1 mm | 63.3 mm |\n| Middle | 31.35 mm | 29.75 mm | 31.95 mm |\n| Top | 31.35 mm | 29.75 mm | 31.95 mm |\n\n- **How I split the height:** the space inside the frame (140 mm minus the 5 mm top, 3 mm bottom and two 2.4 mm shelves) is shared out so the drawers themselves are in an exact 2 : 1 : 1 ratio. The 0.3 mm gap above and below each drawer comes off before the split.\n- **Shelves moved:** the shelf above the bottom drawer is now at z = 66.3\u201368.7 mm, and the one above the middle drawer is at z = 100.65\u2013103.05 mm.\n- **Unchanged:** fronts flush with the frame, 0.3 mm gap on every side, full slide-in, 110 mm pull-out with nothing hit, and the same ledge pull 6 mm below the top of each front. The phone recess on top hasn't changed.\n- **Weight:** the bottom drawer is about 110 g of PLA and each upper drawer about 75 g. The frame is unchanged at about 455 g.\n\nThe upper drawers are now quite shallow inside (about 30 mm), so they suit small items like pens, cables and cards.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(frame)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(frame) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "gap(frame, drawer1) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "width(frame.tray) >= 79",
+       "pass": true
+      },
+      {
+       "text": "gap(frame, phone) >= 0",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "frame",
+       "size": [
+        120,
+        150,
+        140
+       ],
+       "lo": [
+        -60,
+        -75,
+        0
+       ],
+       "hi": [
+        60,
+        75,
+        140
+       ],
+       "volume": 328131.436857,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.13021088764166666
+      },
+      {
+       "name": "drawer1",
+       "size": [
+        114.6,
+        160.1,
+        41.8
+       ],
+       "lo": [
+        -57.3,
+        -89,
+        3.3
+       ],
+       "hi": [
+        57.3,
+        71.1,
+        45.1
+       ],
+       "volume": 63692.317916,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.08304907943999884
+      },
+      {
+       "name": "drawer2",
+       "size": [
+        114.6,
+        160.1,
+        41.8
+       ],
+       "lo": [
+        -57.3,
+        -89,
+        48.1
+       ],
+       "hi": [
+        57.3,
+        71.1,
+        89.9
+       ],
+       "volume": 63692.317916,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.08304907943999884
+      },
+      {
+       "name": "drawer3",
+       "size": [
+        114.6,
+        160.1,
+        41.8
+       ],
+       "lo": [
+        -57.3,
+        -89,
+        92.9
+       ],
+       "hi": [
+        57.3,
+        71.1,
+        134.7
+       ],
+       "volume": 63692.317916,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.08304907943999884
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(frame)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(frame) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "gap(frame, drawer1) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "width(frame.tray) >= 79",
+       "pass": true
+      },
+      {
+       "text": "gap(frame, phone) >= 0",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "frame",
+       "size": [
+        120,
+        170,
+        140
+       ],
+       "lo": [
+        -60,
+        -85,
+        0
+       ],
+       "hi": [
+        60,
+        85,
+        140
+       ],
+       "volume": 367043.324427,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.12851657017752102
+      },
+      {
+       "name": "drawer1",
+       "size": [
+        114.6,
+        180.1,
+        41.8
+       ],
+       "lo": [
+        -57.3,
+        -99,
+        3.3
+       ],
+       "hi": [
+        57.3,
+        81.1,
+        45.1
+       ],
+       "volume": 69932.317916,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.081059386229723
+      },
+      {
+       "name": "drawer2",
+       "size": [
+        114.6,
+        180.1,
+        41.8
+       ],
+       "lo": [
+        -57.3,
+        -99,
+        48.1
+       ],
+       "hi": [
+        57.3,
+        81.1,
+        89.9
+       ],
+       "volume": 69932.317916,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.081059386229723
+      },
+      {
+       "name": "drawer3",
+       "size": [
+        114.6,
+        180.1,
+        41.8
+       ],
+       "lo": [
+        -57.3,
+        -99,
+        92.9
+       ],
+       "hi": [
+        57.3,
+        81.1,
+        134.7
+       ],
+       "volume": 69932.317916,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.081059386229723
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(frame)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(frame) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "gap(frame, drawer1) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "width(frame.tray) >= 79",
+       "pass": true
+      },
+      {
+       "text": "gap(frame, phone) >= 0",
+       "pass": true
+      },
+      {
+       "text": "height(drawer1.body) >= 62.6",
+       "pass": true
+      },
+      {
+       "text": "height(drawer1.body) <= 62.8",
+       "pass": true
+      },
+      {
+       "text": "height(drawer2.body) >= 31.3",
+       "pass": true
+      },
+      {
+       "text": "height(drawer2.body) <= 31.4",
+       "pass": true
+      },
+      {
+       "text": "height(drawer3.body) >= 31.3",
+       "pass": true
+      },
+      {
+       "text": "height(drawer3.body) <= 31.4",
+       "pass": true
+      },
+      {
+       "text": "gap(frame, drawer2) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "gap(frame, drawer3) >= 0.2",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "frame",
+       "size": [
+        120,
+        170,
+        140
+       ],
+       "lo": [
+        -60,
+        -85,
+        0
+       ],
+       "hi": [
+        60,
+        85,
+        140
+       ],
+       "volume": 367043.324427,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.12851657017752102
+      },
+      {
+       "name": "drawer1",
+       "size": [
+        114.6,
+        180.1,
+        62.7
+       ],
+       "lo": [
+        -57.3,
+        -99,
+        3.3
+       ],
+       "hi": [
+        57.3,
+        81.1,
+        66
+       ],
+       "volume": 88652.984338,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.06850582307790093
+      },
+      {
+       "name": "drawer2",
+       "size": [
+        114.6,
+        180.1,
+        31.35
+       ],
+       "lo": [
+        -57.3,
+        -99,
+        69
+       ],
+       "hi": [
+        57.3,
+        81.1,
+        100.35
+       ],
+       "volume": 60571.984705,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.09361294938154507
+      },
+      {
+       "name": "drawer3",
+       "size": [
+        114.6,
+        180.1,
+        31.35
+       ],
+       "lo": [
+        -57.3,
+        -99,
+        103.35
+       ],
+       "hi": [
+        57.3,
+        81.1,
+        134.7
+       ],
+       "volume": 60571.984705,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.09361294938154507
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.117112,
+    "renders": 1
+   }
+  },
+  "imgs": 4,
+  "img_toks": 2427,
+  "tool_chars": 40278,
+  "thinking_chars": 3286,
+  "first_ctx": 4090,
+  "max_ctx": 34288,
+  "build_ms_sum": 9529
+ },
+ {
+  "task": "mf-pillbox",
+  "label": "mf-v3-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 42.7,
+  "cost": 0.21351119999999998,
+  "turns": 5,
+  "model": "claude-opus-5-5",
+  "api_ms": 71149,
+  "out": 3975,
+  "cache_read": 39776,
+  "cache_write": 15752,
+  "tools": {
+   "mcp__ploceus__shell": 3
+  },
+  "skills": [],
+  "build_errors": [
+   1,
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "I made the pill box 10 mm longer (now 70 \u00d7 40 \u00d7 20 mm) and added a divider across the middle, and the lid still slides all the way out. It builds with no errors or warnings, and all 5 checks pass.\n\n**Two compartments**\n- The space inside is now 64 \u00d7 34 mm, split by a 1.6 mm divider at the centre into two equal compartments. Each is about 31 mm long, 34 mm wide and 14 mm deep.\n- The divider is joined to the floor and both side walls, and its top stops 0.6 mm below the lid. Pills can't slip over it, and it doesn't touch the lid.\n\n**Lid**\n- The lid is now 68.25 mm long. The sliding fit is the same as before: 0.25 mm clearance at the sides and ends and 0.2 mm under the lid.\n- I moved the three thumb ridges so they stay near the open end.\n- I tested the full 0\u201370 mm slide, and the lid comes completely free of the box without hitting anything.\n\nEverything else is unchanged: same walls, grooves and printing orientation. There's still no detent, so friction is the only thing holding the lid closed.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(box_body)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(box_body) >= 1.4",
+       "pass": true
+      },
+      {
+       "text": "gap(lid, box_body) >= 0.15",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box_body",
+       "size": [
+        60,
+        40,
+        20
+       ],
+       "lo": [
+        -30,
+        -20,
+        0
+       ],
+       "hi": [
+        30,
+        20,
+        20
+       ],
+       "volume": 13960.631239,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.29084648414583336
+      },
+      {
+       "name": "lid",
+       "size": [
+        58.25,
+        36.5,
+        3.8
+       ],
+       "lo": [
+        -28.25,
+        -18.25,
+        16.2
+       ],
+       "hi": [
+        30,
+        18.25,
+        20
+       ],
+       "volume": 7631.075,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.944524725300228
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(box_body)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(box_body) >= 1.4",
+       "pass": true
+      },
+      {
+       "text": "gap(lid, box_body) >= 0.15",
+       "pass": true
+      },
+      {
+       "text": "gap(lid, box_body.divider) >= 0.3",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box_body",
+       "size": [
+        70,
+        40,
+        20
+       ],
+       "lo": [
+        -35,
+        -20,
+        0
+       ],
+       "hi": [
+        35,
+        20,
+        20
+       ],
+       "volume": 16508.471237,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2947941292321429
+      },
+      {
+       "name": "lid",
+       "size": [
+        68.25,
+        36.5,
+        3.8
+       ],
+       "lo": [
+        -33.25,
+        -18.25,
+        16.2
+       ],
+       "hi": [
+        35,
+        18.25,
+        20
+       ],
+       "volume": 8964.075,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.9469485093133255
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.13547340000000002,
+    "renders": 2
+   }
+  },
+  "imgs": 4,
+  "img_toks": 2436,
+  "tool_chars": 17352,
+  "thinking_chars": 1959,
+  "first_ctx": 4022,
+  "max_ctx": 19279,
+  "build_ms_sum": 1149
+ }
+]

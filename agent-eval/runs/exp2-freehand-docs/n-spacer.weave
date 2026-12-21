@@ -1,0 +1,8 @@
+design spacer "Round spacer 20x12 with 8.5 bore"
+part spacer material PETG {
+  body = cylinder(d: 20, h: 12)
+  bore = cut hole(d: 8.5) on body.top through
+  ch = chamfer edges(body.top, body) 1
+  ch2 = chamfer edges(body.bottom, body) 1
+}
+check single_solid(spacer)

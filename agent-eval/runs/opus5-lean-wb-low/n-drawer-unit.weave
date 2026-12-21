@@ -1,0 +1,30 @@
+design organiser "two-drawer desk organiser"
+// housing 120x100x90, front at -y; drawers 0.3 mm/side clearance
+// stop: rear tab on each drawer catches a lip under the bay ceiling at the front opening
+part housing material PLA {
+  shell = rounded_box(size(120,100), h: 90, r: 3)
+  bay1 = cut box(115.2, 98, h: 41.4) at {x:0, y:-1.5, z:2.4}
+  bay2 = cut box(115.2, 98, h: 41.4) at {x:0, y:-1.5, z:46.2}
+  lip1 = add box(16, 3, h: 10.2) at {x:0, y:-48.5, z:33.6}
+  lip2 = add box(16, 3, h: 10.2) at {x:0, y:-48.5, z:77.4}
+}
+part drawer1 material PLA color "#4a90d9" {
+  body = box(114.6, 74, h: 30.5) at {x:0, y:-13, z:2.7}
+  tray = cut pocket(inset: 1.8, depth: 28.7, r: 2) on body.top
+  tab = add snap_hook(w: 12, overlap: 2, l: 16, t: 1.2, release: 90) on body.side(+y) at {x:0, z:32.8} toward +z
+  pull = add box(40, 10, h: 6) at {x:0, y:-54, z:14}
+  grip = cut box(30, 6, h: 6) at {x:0, y:-55, z:14}
+}
+part drawer2 material PLA color "#d9904a" {
+  body = box(114.6, 74, h: 30.5) at {x:0, y:-13, z:46.5}
+  tray = cut pocket(inset: 1.8, depth: 28.7, r: 2) on body.top
+  tab = add snap_hook(w: 12, overlap: 2, l: 16, t: 1.2, release: 90) on body.side(+y) at {x:0, z:76.6} toward +z
+  pull = add box(40, 10, h: 6) at {x:0, y:-54, z:57.8}
+  grip = cut box(30, 6, h: 6) at {x:0, y:-55, z:57.8}
+}
+assembly {
+  drawer1 slide -y range [0, 86] "pull out"
+  drawer2 slide -y range [0, 86] "pull out"
+}
+check single_solid(drawer1)
+check gap(drawer1, housing) >= 0.2

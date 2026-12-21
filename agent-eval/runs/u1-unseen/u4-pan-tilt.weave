@@ -1,0 +1,72 @@
+design pan_tilt "Two-axis pan-tilt mount for a 35x35x20 camera module"
+
+param cam_w = 35          // camera width (x) and height (z)
+param cam_d = 20          // camera depth (y)
+param fit   = 0.3         // per side clearance in camera pocket
+param side_t = 5          // cradle side wall (holds M3 tilt thread)
+param wall  = 2.4
+param arm_t = 5.4
+
+let base_t = 5
+let disc_z = base_t + 1          // yoke rides on a 1 mm thrust boss
+let disc_h = 5
+let disc_top = disc_z + disc_h
+let pocket_w = cam_w + 2*fit
+let pocket_d = cam_d + fit
+let cr_x = pocket_w + 2*side_t
+let cr_y = pocket_d + wall
+let cr_z = pocket_w + 2*wall
+let axis_z = 36                  // tilt axis height
+let arm_in = cr_x/2 + 1.4 + 0.4  // boss 1.4 + 0.4 running gap
+let arm_cx = arm_in + arm_t/2
+
+part base material PETG {
+  plate   = rounded_box(70, 70, h: base_t, r: 6)
+  mounts  = cut hole(M3 clearance) on plate.top at corners(58, 58) through
+  thrust  = add cylinder(d: 16, h: 1) on plate.top
+  pan     = cut hole(d: 3.4, cbore: 6.5, cbore_depth: 3.3) on plate.bottom through
+  soft    = chamfer plate.top.edges 0.8
+}
+
+part yoke material PETG {
+  disc    = cylinder(d: 64, h: disc_h) at {x: 0, y: 0, z: disc_z}
+  arm_r   = add box(arm_t, 16, axis_z - disc_top) on disc.top at {x: arm_cx, y: 0}
+  arm_l   = add box(arm_t, 16, axis_z - disc_top) on disc.top at {x: -arm_cx, y: 0}
+  knob_r  = add cylinder(d: 16, h: arm_t) at {x: arm_in, y: 0, z: axis_z} along +x
+  knob_l  = add cylinder(d: 16, h: arm_t) at {x: -arm_in - arm_t, y: 0, z: axis_z} along +x
+  tilt_r  = cut hole(M3 clearance) on knob_r.top through wall
+  tilt_l  = cut hole(M3 clearance) on knob_l.bottom through wall
+  pivot   = cut hole(M3 clearance) on disc.top through
+  nut     = cut hex(M3 nut) on disc.top
+  soft    = chamfer disc.top.edges 0.6
+}
+
+part cradle material PETG {
+  shell   = box(cr_x, cr_y, cr_z) at {x: 0, y: 0, z: axis_z - cr_z/2}
+  pocket  = cut box(pocket_w, pocket_d + 1, pocket_w) at {x: 0, y: cr_y/2 - pocket_d + (pocket_d + 1)/2, z: axis_z - pocket_w/2}
+  boss_r  = add cylinder(d: 10, h: 1.4) on shell.side(+x) at {y: 0, z: axis_z}
+  boss_l  = add cylinder(d: 10, h: 1.4) on shell.side(-x) at {y: 0, z: axis_z}
+  tap_r   = cut hole(M3 tap printed) on boss_r.top through wall
+  tap_l   = cut hole(M3 tap printed) on boss_l.top through wall
+  cable   = cut hole(d: 8) on shell.side(-y) through wall
+}
+
+part camera reference {
+  body = box(cam_w, cam_d, cam_w) at {x: 0, y: cr_y/2 - pocket_d + fit/2 + cam_d/2, z: axis_z - cam_w/2}
+}
+
+assembly {
+  // pan is checked in the yoke frame: the base turns under the yoke+cradle
+  base   hinge +z at {x: 0, y: 0, z: 0} "pan 360 (relative)"
+  cradle hinge +x at {x: 0, y: 0, z: axis_z} range [-45, 45] "tilt"
+  camera with cradle
+}
+
+hardware M3x10 socket x1 at base.pan "pan pivot bolt + nylock nut in yoke trap"
+hardware M3x12 socket x1 at yoke.tilt_r "tilt pivot bolt right"
+hardware M3x12 socket x1 at yoke.tilt_l "tilt pivot bolt left"
+
+check single_solid(yoke)
+check single_solid(cradle)
+check min_wall(cradle) >= 1.6
+check gap(cradle, yoke) >= 0.3

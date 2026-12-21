@@ -1,0 +1,41 @@
+design seam_roller "Wallpaper seam roller: 38x30 wheel on removable 6 mm steel pin in printed fork+grip"
+
+param wheel_d = 38
+param wheel_w = 30
+param pin_d = 6
+param bore_clr = 0.3
+param side_clr = 0.6 in 0.5..1.5
+param arm_t = 6 in 4..8
+param grip_len = 110 in 90..140
+
+let axle_z = wheel_d / 2
+let arm_x = wheel_w / 2 + side_clr + arm_t / 2
+let span = wheel_w + 2 * side_clr + 2 * arm_t
+let bridge_z = wheel_d + 4
+
+part pin reference color "#b0b4b8" {
+  shaft = cylinder(d: pin_d, h: span + 4) at {x: -(span / 2) - 2, y: 0, z: axle_z} along +x
+  head  = add cylinder(d: 10, h: 2) at {x: -(span / 2) - 4, y: 0, z: axle_z} along +x
+}
+
+part wheel material TPU color "#333333" {
+  tyre = cylinder(d: wheel_d, h: wheel_w) at {x: -(wheel_w / 2), y: 0, z: axle_z} along +x
+  bore = cut cylinder(d: pin_d + 2 * bore_clr, h: wheel_w + 2) at {x: -(wheel_w / 2) - 1, y: 0, z: axle_z} along +x
+  edge = fillet outside 1.5
+}
+
+part fork material PETG color "#2a7fd4" {
+  bridge = rounded_box(span, 22, h: 8, r: 4) at {x: 0, y: 0, z: bridge_z}
+  arm_l  = add box(arm_t, 18, h: bridge_z - axle_z) at {x: -arm_x, y: 0, z: axle_z}
+  arm_r  = add box(arm_t, 18, h: bridge_z - axle_z) at {x: arm_x, y: 0, z: axle_z}
+  boss_l = add cylinder(d: 18, h: arm_t) at {x: -(span / 2), y: 0, z: axle_z} along +x
+  boss_r = add cylinder(d: 18, h: arm_t) at {x: span / 2 - arm_t, y: 0, z: axle_z} along +x
+  pin_h  = cut cylinder(d: pin_d + 0.2, h: span + 2) at {x: -(span / 2) - 1, y: 0, z: axle_z} along +x
+  grip   = add cylinder(d: 26, h: grip_len + 15) at {x: 0, y: 0, z: bridge_z + 15} tilt 35 toward +y
+  cap    = fillet grip.top.edges 6
+}
+
+check single_solid(fork)
+check single_solid(wheel)
+check gap(wheel, fork) >= 0.5
+check min_wall(fork) >= 1.6

@@ -1,0 +1,44 @@
+design dice_tower "Dice tower for 16 mm dice with front catch tray"
+
+param die = 16
+param wall = 3
+param in_x = 44            // inner tower width (> 16 mm die diagonal 27.7)
+param in_y = 50            // inner tower depth
+param tower_h = 190
+param tray_l = 90          // tray reach in front of tower
+param tray_h = 25
+param tray_w = 100
+param floor_t = 3
+param exit_h = 45
+param run = 26             // baffle horizontal run (gap left = in_y - run = 24)
+param bt = 4               // baffle thickness (vertical)
+
+let oy = in_y/2 + wall     // tower outer half depth
+let ty0 = -oy + wall       // tray back (overlaps tower front wall)
+let tyc = -oy + wall - tray_l/2
+
+part tower material PLA color "#7a4fb3" {
+  body  = box(in_x + 2*wall, 2*oy, h: tower_h) at {x: 0, y: 0, z: 0}
+  tray  = add rounded_box(tray_w, tray_l, h: tray_h, r: 8) at {x: 0, y: tyc, z: 0}
+  well  = cut rounded_box(tray_w - 2*wall, tray_l - 2*wall, h: tray_h, r: 5) at {x: 0, y: tyc, z: floor_t}
+  shaft = cut box(in_x, in_y, h: tower_h) at {x: 0, y: 0, z: floor_t}
+  exit  = cut box(in_x, wall + 2, h: exit_h - floor_t) at {x: 0, y: -oy + wall/2, z: floor_t}
+  b1    = add polygon([in_y/2 + 1, 160], [in_y/2 - run, 160 - run], [in_y/2 - run, 160 - run - bt], [in_y/2 + 1, 160 - bt], h: in_x + 1) at {x: -in_x/2 - 0.5, y: 0, z: 0} along +x
+  b2    = add polygon([-in_y/2 - 1, 120], [-in_y/2 + run, 120 - run], [-in_y/2 + run, 120 - run - bt], [-in_y/2 - 1, 120 - bt], h: in_x + 1) at {x: -in_x/2 - 0.5, y: 0, z: 0} along +x
+  b3    = add polygon([in_y/2 + 1, 80], [in_y/2 - run, 80 - run], [in_y/2 - run, 80 - run - bt], [in_y/2 + 1, 80 - bt], h: in_x + 1) at {x: -in_x/2 - 0.5, y: 0, z: 0} along +x
+  ramp  = add polygon([in_y/2 + 1, 26], [-in_y/2 - wall - 0.5, floor_t], [in_y/2 + 1, floor_t], h: in_x + 1) at {x: -in_x/2 - 0.5, y: 0, z: 0} along +x
+  lip   = chamfer edges(body.top, shaft) 2
+  soft  = fillet edges(tray.top, well) 1
+}
+
+part die1 reference color "#ffffff" {
+  cube = rounded_box(die, die, h: die, r: 2) at {x: 15, y: -80, z: floor_t}
+}
+
+check gap(die1, tower) >= 0
+check width(tower.shaft) >= 1.7*die
+check width(tower.exit) >= 1.7*die
+check height(tower.exit) >= 2.5*die
+check in_y - run >= 1.45*die   // baffle gap passes a tumbling die
+check single_solid(tower)
+check min_wall(tower) >= 1.6

@@ -1,0 +1,42 @@
+design frog_planter "Frog succulent planter on a lily-pad saucer"
+// Form: a chubby round frog body; its two eye domes perched on the front rim give the outline.
+// Use: soil + small succulent go in the top well (root ball ~50 mm); water drains through a
+// floor hole, runs between three feet into the lily-pad saucer, which catches it on the sill.
+// The planter lifts off the saucer freely (rim keeps it from sliding). Windowsill: footprint <= ~105 mm.
+// Looks: frog face from the front - two bulging eyes on top, pupils, wide smile.
+
+param pot_d  = 80 in 70..95
+param pot_h  = 62 in 50..75
+param well_d = 58 in 50..70
+param feet_h = 3
+let saucer_floor = 2.5
+
+part frog material PETG {
+  body  = cylinder(d: pot_d, h: pot_h) at {x: 0, y: 0, z: saucer_floor + feet_h}
+  eyes  = add sphere(d: 26) at {x: -18, y: -30, z: saucer_floor + feet_h + pot_h + 1},{x: 18, y: -30, z: saucer_floor + feet_h + pot_h + 1}
+  well  = cut cylinder(d: well_d, h: pot_h + 20) at {x: 0, y: 0, z: saucer_floor + feet_h + 6}
+  drain = cut hole(d: 8) on well.floor through
+  pupils = cut cylinder(d: 6, h: 2.5) at {x: -18, y: -43.5, z: saucer_floor + feet_h + pot_h + 3},{x: 18, y: -43.5, z: saucer_floor + feet_h + pot_h + 3} along +y
+  smile = cut polygon([-20,0,1],[-10,-6,3],[0,-8,3],[10,-6,3],[20,0,1],[20,2.5,1],[10,-3.5,3],[0,-5.5,3],[-10,-3.5,3],[-20,2.5,1], h: 7) at {y: -42, z: saucer_floor + feet_h + 44} along +y
+  base_r = fillet edges(body.bottom, body) 6
+  feet  = add cylinder(d: 10, h: feet_h) on body.bottom at {x: 0, y: 28},{x: -24, y: -14},{x: 24, y: -14}
+}
+
+part pad material PETG {
+  disc  = cylinder(d: 104, h: 8)
+  notch = cut polygon([0,0,1],[20,-20],[-20,-20], h: 8) at {x: 31, y: -31, z: 0}
+  basin = shell disc.top saucer_floor
+}
+
+part plant reference {
+  roots = cylinder(d: 50, h: 45) at {x: 0, y: 0, z: 12}
+}
+
+check single_solid(frog, pad)
+check volume(frog.well) >= 100 ml
+check min_wall(frog) >= 1.6
+check min_wall(pad) >= 1.6
+check width(pad) <= 106
+check width(pad.notch) >= 10
+check tip_angle(frog) >= 10 deg
+check looks("a frog from the front: round chubby body, two bulging eyes on top with pupils, wide smile, sitting on a lily pad", seen: "front: straight-sided round body with a soft rounded base, two round eye domes standing above the rim with dark pupils, a curved grin below; iso: eyes perch on the front rim, round well open behind, body sits in a shallow round tray with a V notch at the front-right; side: eye bulges forward past the body")

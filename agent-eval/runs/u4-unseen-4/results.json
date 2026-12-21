@@ -1,0 +1,554 @@
+[
+ {
+  "task": "u15-toothbrush-cup",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 284.9,
+  "model": "claude-opus-5-5",
+  "turns": 24,
+  "cost": 1.1567434,
+  "api_ms": 218965,
+  "in": 48,
+  "out": 21628,
+  "cache_read": 870437,
+  "cache_write": 68738,
+  "tools": {
+   "mcp__ploceus__shell": 23
+  },
+  "skills": [],
+  "builds": 38,
+  "build_errors": [
+   3,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   0,
+   0
+  ],
+  "renders": 6,
+  "probes": 0,
+  "looks": 4,
+  "denied": [],
+  "reply": "I've built the clover toothbrush holder in `design.weave`. It builds with 0 errors and 0 warnings, all 5 checks pass, and every outside edge is rounded.\n\n**Shape**\n- **Footprint:** three 40 mm lobes whose centres are 15 mm from the middle (26 mm apart). The outline is one smooth shape with concave 6 mm curves where the lobes meet, so the joins can be rounded too. Overall size is about 66.7 \u00d7 62.9 \u00d7 90 mm.\n- **Brush holes:** one 18 mm hole in each lobe, about 74 mm deep. That leaves walls of at least 8 mm between holes and 11 mm on the outside.\n- **Rounding:** 3 mm on the top outer edge, 1.5 mm on the hole rims, and 1.2 mm on everything else, including the bottom edge and the drain channel edges.\n\n**Drip-dry floor**\n- Each hole's floor is raised 16 mm above the counter. Below it is a 6 mm deep funnel that narrows to a 4 mm drain.\n- All three drains empty into a shallow round recess under the middle (38 mm wide, 3 mm deep).\n- Three 4 mm channels lead from that recess out through the curves between the lobes, so water runs off instead of being trapped under the base. The standing-water check says it holds 0 ml.\n\n**Stability**\n- I modelled three 12 mm \u00d7 190 mm brush handles leaning against the wall of their holes. With them in, the holder can be tilted 24.2\u00b0 before it falls over (the check requires at least 10\u00b0).\n- The holder weighs about 268 g in PETG, so it stays stable even if real brushes are a bit heavier than the modelled ones.\n\n**Assumptions and limits**\n- The lobe arcs are drawn with a 19.5 mm radius instead of exactly 20 mm, so the curves join cleanly. You can't see the difference.\n- The 3 mm recess ceiling on the underside has to be printed as a 38 mm bridge across open air. That's normally fine in PETG; if your printer struggles with it, print with supports for just that area.\n- Handles thicker than about 16 mm won't fit the 18 mm holes.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(holder)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(holder) >= 2",
+       "pass": true
+      },
+      {
+       "text": "height(holder) == 90",
+       "pass": true
+      },
+      {
+       "text": "water_held(holder) <= 0.5 ml",
+       "pass": true
+      },
+      {
+       "text": "tip_angle(holder, with: \u2026) >= 10 deg",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "holder",
+       "size": [
+        66.70895,
+        62.866047,
+        90
+       ],
+       "lo": [
+        -33.352517,
+        -27.866047,
+        0
+       ],
+       "hi": [
+        33.356433,
+        35,
+        90
+       ],
+       "volume": 211405.129801,
+       "solids": 1,
+       "voids": 0,
+       "holes": 3,
+       "fill": 0.5601092618566921
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "c5846ea20084de90a20519a20de7e24f18fdaf7d6cf8f265e5c317d7eea3caf0",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1654714,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   1.1567434
+  ]
+ },
+ {
+  "task": "u16-tablet-kickstand",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 285.8,
+  "model": "claude-opus-5-5",
+  "turns": 14,
+  "cost": 0.9697694000000001,
+  "api_ms": 281336,
+  "in": 28,
+  "out": 25969,
+  "cache_read": 363227,
+  "cache_write": 47204,
+  "tools": {
+   "mcp__ploceus__shell": 13
+  },
+  "skills": [],
+  "builds": 4,
+  "build_errors": [
+   0,
+   0
+  ],
+  "renders": 7,
+  "probes": 0,
+  "looks": 5,
+  "denied": [],
+  "reply": "I've modelled a stand in three printed parts: a back plate with a lip, a kickstand that folds into the back, and a 3 mm hinge pin. It builds with no errors or warnings, all 4 checks pass, and the kickstand swings through its whole range without hitting anything. I calculated the 65\u00b0 angle from the geometry but haven't printed or load-tested the stand.\n\n**How it works**\n- **Back plate:** 200 \u00d7 170 mm and 10 mm thick, with the tablet resting on the front face. Along the bottom is a ledge with a 10 mm slot for the 8 mm tablet and a 3 mm front lip. The underside of the ledge is cut at 65\u00b0 so it sits flat on the desk instead of standing on an edge.\n- **Kickstand:** 100 mm wide, 6.7 mm thick and about 144 mm long. It sits in a recess in the back of the plate, 0.3 mm below the back surface when folded, so the stand folds to 200 \u00d7 181 \u00d7 23 mm overall. The hinge is 60 mm above the plate's centre. A 30 mm finger notch by the kickstand's free end lets you pull it out.\n- **Why it can't collapse:** just beyond the hinge, the kickstand has a short block on its upper end. When the kickstand opens to about 41\u00b0, that block's end face presses flat against a matching sloped wall cut into the plate. It's a hard stop, and the tablet's weight pushes it harder into the stop. It doesn't depend on friction or a detent, so the stand can't slide flat at the desired angle.\n- **Kickstand foot:** the end is angled so it lands squarely on the desk at about 94 mm behind the front edge. The tablet's centre of gravity is about 26 mm behind the front edge, so the stand is stable.\n\n**Printing**\n- Plate: print it standing on its bottom edge, so the recess needs no long bridges.\n- Kickstand: print it flat.\n- Hinge pin: the bores in the plate and kickstand are 3.4 mm, sized for a 3 mm pin. A 198 mm length of 3 mm steel rod is stronger than the printed pin and is recommended. Slide it in from the side edge of the plate.\n\n**Limits**\n- **Nothing holds it shut:** when folded, the kickstand stays in place only by friction on the pin. There's no latch for carrying.\n- **Plate width:** the plate is 200 mm wide, so 25 mm of the 250 mm tablet overhangs on each side. Change `pw` if you want it full-width.\n- **Weight:** the plate is about 350 g of PETG. The floor of the recess is only 2.7 mm thick, so expect it to flex a little.\n- **Angle:** it's set by the stop geometry (pivot position, the kickstand's block and the sloped wall), not by a single parameter. Changing the angle means recalculating those points.\n\nEverything is in `design.weave`.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(plate)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(kickstand)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(plate) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "width(plate.notch) >= 25",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "plate",
+       "size": [
+        200,
+        180.75,
+        23
+       ],
+       "lo": [
+        -100,
+        -95.75,
+        -13
+       ],
+       "hi": [
+        100,
+        85,
+        10
+       ],
+       "volume": 275369.969507,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.33119245836430333
+      },
+      {
+       "name": "kickstand",
+       "size": [
+        100,
+        144.07,
+        6.7
+       ],
+       "lo": [
+        -50,
+        -79.57,
+        3
+       ],
+       "hi": [
+        50,
+        64.5,
+        9.7
+       ],
+       "volume": 94340.078323,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.9773449507132207
+      },
+      {
+       "name": "pin",
+       "size": [
+        198,
+        3,
+        3
+       ],
+       "lo": [
+        -99,
+        58.5,
+        4.85
+       ],
+       "hi": [
+        99,
+        61.5,
+        7.85
+       ],
+       "volume": 1399.579527,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7853981632996634
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "bc83723ce78fc9a8232cc8f84c48c61fc6d75b13c3106fe29c276913c96be6ef",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.2173078,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.9697694000000001
+  ]
+ },
+ {
+  "task": "u17-battery-door",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 101.8,
+  "model": "claude-opus-5-5",
+  "turns": 10,
+  "cost": 0.48340740000000004,
+  "api_ms": 97799,
+  "in": 20,
+  "out": 9340,
+  "cache_read": 170197,
+  "cache_write": 32811,
+  "tools": {
+   "mcp__ploceus__shell": 9
+  },
+  "skills": [],
+  "builds": 11,
+  "build_errors": [
+   0,
+   2,
+   0,
+   null,
+   0,
+   0
+  ],
+  "renders": 6,
+  "probes": 0,
+  "looks": 4,
+  "denied": [],
+  "reply": "I've built a 2\u00d7AA box in `design.weave`. The door is joined to the box by a hinge that prints already assembled, so the door can't get lost. At the other end, a hook on the door clicks into the front wall and you release it with a fingernail. It builds with no errors or warnings and all 3 checks pass. The geometry checks are clean, but nothing has been test-printed.\n\n**Box** (34 \u00d7 63 \u00d7 18 mm, plus a 4.5 mm hinge strip at the back)\n- **Battery space:** 30 \u00d7 57.5 \u00d7 16.5 deep. That fits two 14.5 mm cells side by side (+1 mm) and their 50.5 mm length plus 3 mm for contact springs at each end (+1 mm).\n- **Walls:** 2 mm floor and side walls. The front wall is 3.5 mm because it holds the catch.\n- **Wire holes:** two 2.5 mm holes in the floor, one at each contact end.\n- **Finger notches:** a 16 mm wide notch in the middle of each long side wall so you can lift the cells out.\n\n**Door**\n- A 2.5 mm plate on a five-section hinge (box\u2013door\u2013box\u2013door\u2013box), with a 3 mm pin and 0.4 mm gaps between moving parts.\n- It prints lying open on the bed next to the box and swings 180\u00b0 onto the rim.\n\n**Catch**\n- A springy hook (8 mm wide, 1.6 \u00d7 11 mm arm, 2% bend, so it should survive repeated use) hangs down outside the front wall.\n- It clicks over a 2.2 mm ridge and seats under it, about 1 mm deep.\n- The wall above the ridge is cut back so the hook only rubs at the last moment, not all the way down.\n- Below the hook tip there's a 4.8 mm deep pocket. Slip a fingernail in under the tip, flick it outward, and the door swings open.\n\n**Things to know:**\n- **Checking the click:** the motion check steps 5\u00b0 at a time and stepped right past the short ridge, so it reported no contact. I checked a cut-away view at 178.5\u00b0 by eye: the hook does ride over the ridge and click in as intended.\n- **Assumptions:** the catch has no sloped release face, so it won't pull open by tugging the door; only pushing the hook back opens it. Nothing stops the door at 180\u00b0 except it resting on the rim, which is normal for a lid.\n- **Not modelled:** the spring contacts themselves. There's just 3 mm of clear space at each end for them, plus the wire holes.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "gap(box, door) >= c",
+       "pass": true
+      },
+      {
+       "text": "single_solid(box)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(door)",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        34,
+        71.5,
+        18
+       ],
+       "lo": [
+        -17,
+        -63,
+        0
+       ],
+       "hi": [
+        17,
+        8.5,
+        18
+       ],
+       "volume": 12016.260797,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.2746071757621464
+      },
+      {
+       "name": "door",
+       "size": [
+        34,
+        73.3,
+        15.632051
+       ],
+       "lo": [
+        -17,
+        0.5,
+        0
+       ],
+       "hi": [
+        17,
+        73.8,
+        15.632051
+       ],
+       "volume": 6614.000372,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.1697717244650886
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "b7b23eef22a20b377617575015396df2171533e0253d11b106514f39a9e30f5c",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.20311080000000004,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.48340740000000004
+  ]
+ },
+ {
+  "task": "u18-spice-shaker",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 197.6,
+  "model": "claude-opus-5-5",
+  "turns": 12,
+  "cost": 0.6564914,
+  "api_ms": 153226,
+  "in": 24,
+  "out": 14273,
+  "cache_read": 216597,
+  "cache_write": 40952,
+  "tools": {
+   "mcp__ploceus__shell": 11
+  },
+  "skills": [],
+  "builds": 12,
+  "build_errors": [
+   null,
+   0,
+   0,
+   2,
+   0,
+   0
+  ],
+  "renders": 7,
+  "probes": 0,
+  "looks": 5,
+  "denied": [],
+  "reply": "I've modelled the shaker lid in `/work/design.weave`. It builds with no errors or warnings, all three checks pass, and the cap swings its full range without hitting anything except the catch it's meant to click past.\n\n**What it is**\n- **Lid** (white, polypropylene): 58 mm across and 15.5 mm tall, with a rounded top edge (3.5 mm radius) and 26 vertical grip grooves around the skirt.\n- **Thread:** a real printed internal thread, 48.6 mm \u00d7 4 mm pitch, about 13 mm deep. I used a real thread rather than a plain bore because the printed lid itself has to screw onto the jar. The build confirms it screws onto the 48 mm reference neck with 0.6 mm clearance on the diameter.\n- **Top (2.5 mm thick):**\n  - One half has twelve 3 mm sifter holes in two arcs, at 9 mm and 16 mm from the centre.\n  - The other half has a D-shaped pour opening, about 16 \u00d7 28 mm.\n- **Flip cap** (red): a 56 mm disc, 3 mm thick, that covers both openings. It's hinged at the back on three knuckles (two on the lid, one on the cap). The hinge pin is a 21 mm piece of 1.75 mm filament pushed through 2.0 mm bores.\n- **Snap shut:** a thumb tab at the front with a flexible lip (1.4 mm thick, 7 mm long). A bump on the lip clicks under a ridge on the lid, overlapping it by about 0.46 mm. Both have sloped faces, so it closes with a press and opens with a firm lift on the tab, without bending the plastic too far.\n- **Stays open:** flipped back to 180\u00b0, the cap lies flat on two stop ledges behind the hinge.\n\n**Assumptions**\n- **Jar thread:** I assumed a 48 mm major diameter with a 4 mm pitch, which is close to a common 48-400 spice-jar neck. Check this against your actual jar; the diameter and pitch are both parameters you can change.\n- **Material:** polypropylene, because it's food-safe and handles repeated snapping well. PETG would also work.\n\n**Limits**\n- There's no seal ring or plug under the cap, so it covers the openings but isn't airtight.\n- Grip strength, how well the printed thread holds up over time, and overhangs/supports for printing weren't checked.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(cap)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(lid) >= 1.2",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "lid",
+       "size": [
+        58,
+        67.1,
+        20
+       ],
+       "lo": [
+        -29,
+        -29.6,
+        1
+       ],
+       "hi": [
+        29,
+        37.5,
+        21
+       ],
+       "volume": 18220.962486,
+       "solids": 1,
+       "voids": 0,
+       "holes": 15,
+       "fill": 0.23409428138650495
+      },
+      {
+       "name": "cap",
+       "size": [
+        56,
+        68.5,
+        11.5
+       ],
+       "lo": [
+        -28,
+        -33,
+        9.5
+       ],
+       "hi": [
+        28,
+        35.5,
+        21
+       ],
+       "volume": 7866.092508,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.17831283737588974
+      },
+      {
+       "name": "pin",
+       "size": [
+        21,
+        1.75,
+        1.75
+       ],
+       "lo": [
+        -10.5,
+        31.625,
+        17.125
+       ],
+       "hi": [
+        10.5,
+        33.375,
+        18.875
+       ],
+       "volume": 50.510919,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7853981574344023
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "f1ed85aecaeeed2c4b78a7d25b878404e96e77b78b76ce631c67dd4312fc9839",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.20463900000000002,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.6564914
+  ]
+ }
+]

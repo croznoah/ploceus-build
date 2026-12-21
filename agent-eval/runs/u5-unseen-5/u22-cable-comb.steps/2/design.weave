@@ -1,0 +1,64 @@
+design cable_comb "two-piece clip-together 4 x 6 cable comb for 6 mm network cables"
+param cable_d = 6
+param t = 6 in 4..10          // comb thickness along the bundle
+param pitch_x = 9
+param slot_d = 6.5            // U slot, 0.25 mm/side play
+param fa = 8.5                // cradle finger height (U depth slot_d + 2 mm floor)
+param fb = 4                  // cap bar height
+param c = 0.2                 // vertical play cap bar <-> cradle finger
+param cx = 0.3                // end clearance between halves
+let row_p = fa + fb + 2*c     // 12.9 row pitch
+let blk_w = 5*pitch_x + slot_d + 7    // 58.5 finger length
+let spine_w = 10
+let top_a = 3*row_p + fa      // top of cradle's top finger (47.2)
+let top_b = top_a + c + fb + 2  // top of cap's top bar (thickened to take a latch window)
+let hook = snap_hook(w: t, overlap: 0.8, l: 12, release: 50)
+
+// Upright as used: bundle runs along y; both halves print lying flat.
+// Assembly: slide `cradle` in from -x under the fanned cable layers (cables drop into the U slots),
+// then slide `cap` in from +x: its bars fill the channels above each row and close the slots;
+// the two hooks click into windows on the other half.
+part cradle material PETG color "#2b6cb0" print: -y {
+  spine  = box(x: spine_w, y: t, z: top_b + cx + 1.6 + 0.6 + 2) at {x: -blk_w/2 - spine_w/2, y: 0, z: -2}
+  f0     = add box(x: blk_w, y: t, z: fa + 2) at {x: 0, y: 0, z: -2}
+  f1     = add box(x: blk_w, y: t, z: fa) at {x: 0, y: 0, z: row_p}
+  f2     = add box(x: blk_w, y: t, z: fa) at {x: 0, y: 0, z: 2*row_p}
+  f3     = add box(x: blk_w, y: t, z: fa) at {x: 0, y: 0, z: 3*row_p}
+  slots  = cut cylinder(d: slot_d, h: t + 2) at {x: -22.5, y: -t/2 - 1, z: 5.1}, {x: -13.5, y: -t/2 - 1, z: 5.1}, {x: -4.5, y: -t/2 - 1, z: 5.1}, {x: 4.5, y: -t/2 - 1, z: 5.1}, {x: 13.5, y: -t/2 - 1, z: 5.1}, {x: 22.5, y: -t/2 - 1, z: 5.1}, {x: -22.5, y: -t/2 - 1, z: 18}, {x: -13.5, y: -t/2 - 1, z: 18}, {x: -4.5, y: -t/2 - 1, z: 18}, {x: 4.5, y: -t/2 - 1, z: 18}, {x: 13.5, y: -t/2 - 1, z: 18}, {x: 22.5, y: -t/2 - 1, z: 18}, {x: -22.5, y: -t/2 - 1, z: 30.9}, {x: -13.5, y: -t/2 - 1, z: 30.9}, {x: -4.5, y: -t/2 - 1, z: 30.9}, {x: 4.5, y: -t/2 - 1, z: 30.9}, {x: 13.5, y: -t/2 - 1, z: 30.9}, {x: 22.5, y: -t/2 - 1, z: 30.9}, {x: -22.5, y: -t/2 - 1, z: 43.8}, {x: -13.5, y: -t/2 - 1, z: 43.8}, {x: -4.5, y: -t/2 - 1, z: 43.8}, {x: 4.5, y: -t/2 - 1, z: 43.8}, {x: 13.5, y: -t/2 - 1, z: 43.8}, {x: 22.5, y: -t/2 - 1, z: 43.8} along +y
+  mouths = cut box(x: slot_d, y: t + 2, z: 3.5) at {x: -22.5, y: 0, z: 5.1}, {x: -13.5, y: 0, z: 5.1}, {x: -4.5, y: 0, z: 5.1}, {x: 4.5, y: 0, z: 5.1}, {x: 13.5, y: 0, z: 5.1}, {x: 22.5, y: 0, z: 5.1}, {x: -22.5, y: 0, z: 18}, {x: -13.5, y: 0, z: 18}, {x: -4.5, y: 0, z: 18}, {x: 4.5, y: 0, z: 18}, {x: 13.5, y: 0, z: 18}, {x: 22.5, y: 0, z: 18}, {x: -22.5, y: 0, z: 30.9}, {x: -13.5, y: 0, z: 30.9}, {x: -4.5, y: 0, z: 30.9}, {x: 4.5, y: 0, z: 30.9}, {x: 13.5, y: 0, z: 30.9}, {x: 22.5, y: 0, z: 30.9}, {x: -22.5, y: 0, z: 43.8}, {x: -13.5, y: 0, z: 43.8}, {x: -4.5, y: 0, z: 43.8}, {x: 4.5, y: 0, z: 43.8}, {x: 13.5, y: 0, z: 43.8}, {x: 22.5, y: 0, z: 43.8}
+  soft   = chamfer outside 0.5
+  window = cut box(x: 3.1, y: t + 2, z: 2) at {x: 16.75, y: 0, z: -3}      // catch for cap.latch
+  latch  = add hook on spine.side(+x) at {y: 0, z: top_b + 0.15} toward -z
+  foot   = chamfer edges(spine.side(-y), window) 0.4
+  foot2  = chamfer edges(latch.side, latch) 0.4
+}
+
+part cap material PETG color "#e07b24" print: -y {
+  spine  = box(x: spine_w, y: t, z: top_b + 2 + cx + 1.6 + 0.6) at {x: blk_w/2 + cx + spine_w/2, y: 0, z: -2 - cx - 1.6 - 0.6}
+  b0     = add box(x: blk_w, y: t, z: fb) at {x: cx, y: 0, z: fa + c}
+  b1     = add box(x: blk_w, y: t, z: fb) at {x: cx, y: 0, z: row_p + fa + c}
+  b2     = add box(x: blk_w, y: t, z: fb) at {x: cx, y: 0, z: 2*row_p + fa + c}
+  b3     = add box(x: blk_w, y: t, z: fb + 2) at {x: cx, y: 0, z: top_a + c}
+  soft   = chamfer outside 0.5
+  window = cut box(x: 3.1, y: t + 2, z: 2) at {x: -16.45, y: 0, z: top_b - 1}   // catch for cradle.latch
+  latch  = add hook on spine.side(-x) at {y: 0, z: -2.15} toward +z
+  foot   = chamfer edges(spine.side(-y), window) 0.4
+  foot2  = chamfer edges(latch.side, latch) 0.4
+}
+
+part cables reference color "#888888" {
+  runs = cylinder(d: cable_d, h: 86) at {x: -22.5, y: -43, z: 4.85}, {x: -13.5, y: -43, z: 4.85}, {x: -4.5, y: -43, z: 4.85}, {x: 4.5, y: -43, z: 4.85}, {x: 13.5, y: -43, z: 4.85}, {x: 22.5, y: -43, z: 4.85}, {x: -22.5, y: -43, z: 17.75}, {x: -13.5, y: -43, z: 17.75}, {x: -4.5, y: -43, z: 17.75}, {x: 4.5, y: -43, z: 17.75}, {x: 13.5, y: -43, z: 17.75}, {x: 22.5, y: -43, z: 17.75}, {x: -22.5, y: -43, z: 30.65}, {x: -13.5, y: -43, z: 30.65}, {x: -4.5, y: -43, z: 30.65}, {x: 4.5, y: -43, z: 30.65}, {x: 13.5, y: -43, z: 30.65}, {x: 22.5, y: -43, z: 30.65}, {x: -22.5, y: -43, z: 43.55}, {x: -13.5, y: -43, z: 43.55}, {x: -4.5, y: -43, z: 43.55}, {x: 4.5, y: -43, z: 43.55}, {x: 13.5, y: -43, z: 43.55}, {x: 22.5, y: -43, z: 43.55} along +y
+}
+
+assembly {
+  cap slide +x range [0, 70] "slide cap off"
+}
+
+check single_solid(cradle)
+check single_solid(cap)
+check min_wall(cradle) >= 1.6
+check min_wall(cap) >= 1.6
+check gap(cradle, cap) >= 0.08
+check seated(cables, cradle)
+check latched(cradle.latch, cap)
+check latched(cap.latch, cradle)

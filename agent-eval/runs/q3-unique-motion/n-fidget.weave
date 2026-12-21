@@ -1,0 +1,32 @@
+design fidget_spinner "print-in-place tri-lobe fidget spinner: ring captured on a V-ridge hub"
+
+param h   = 8      // overall thickness
+param c   = 0.6    // radial clearance (0.42 mm normal gap on the 45-degree faces)
+param hr  = 10     // hub radius at the flats
+param v   = 3      // V-ridge depth (45 degrees)
+param arm = 24     // lobe centre radius
+
+let zc = h / 2
+
+part hub material PLA {
+  core  = revolve(polygon([0, 0], [hr, 0], [hr, zc - v], [hr + v, zc], [hr, zc + v], [hr, h], [0, h])) at {x: 0, y: 0, z: 0}
+  dish  = cut sphere(d: 40) at {x: 0, y: 0, z: h + 20 - 1.2}
+  ch    = chamfer core.top.edges 0.6
+}
+
+part ring material PLA color "#e8562a" {
+  disc  = cylinder(d: 2 * (hr + v + c) + 9, h: h)
+  lobes = add cylinder(d: 26, h: h) at [{x: arm, y: 0, z: 0}, {x: -arm / 2, y: arm * 0.866, z: 0}, {x: -arm / 2, y: -arm * 0.866, z: 0}]
+  holes = cut cylinder(d: 15, h: h + 2) at [{x: arm, y: 0, z: -1}, {x: -arm / 2, y: arm * 0.866, z: -1}, {x: -arm / 2, y: -arm * 0.866, z: -1}]
+  bore  = cut revolve(polygon([0, -1], [hr + c, -1], [hr + c, zc - v], [hr + v + c, zc], [hr + c, zc + v], [hr + c, h + 1], [0, h + 1])) at {x: 0, y: 0, z: 0}
+  soft  = fillet edges(disc.top, holes) 1.2
+  rim   = chamfer edges(disc.top, bore) 0.5
+}
+
+assembly {
+  ring hinge +z at {x: 0, y: 0, z: 0} range [0, 360] "spins on the hub"
+}
+
+check single_solid(ring)
+check gap(hub, ring) >= 0.35
+check min_wall(ring) >= 1.6

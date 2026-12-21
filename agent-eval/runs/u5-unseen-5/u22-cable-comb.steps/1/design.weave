@@ -1,0 +1,36 @@
+design cable_comb "4 x 6 snap-in cable comb for 6 mm network cables"
+param cable_d = 6
+param t = 6 in 4..10          // comb thickness along the bundle
+param pitch_x = 9
+param slot_d = 6.5            // cable slot, 0.25 mm/side play
+param neck = 4.8              // snap gap, narrower than cable
+param chan = 7                // feed channel between fingers
+let finger_h = 9.2
+let row_p = finger_h + chan   // 16.2 row pitch
+let slot_c = 4.0              // slot centre below finger top
+let blk_w = 5*pitch_x + slot_d + 7
+let blk_h = 3*row_p + finger_h
+let spine_w = 10
+
+// Stands as used: bundle runs horizontally along y, the comb hangs on the cables,
+// slots open upward (+z), feed channels open toward +x. Printed lying flat.
+part comb material PETG color "#2b6cb0" print: -y {
+  base   = box(x: blk_w + spine_w, y: t, z: blk_h) at {x: -spine_w/2, y: 0, z: 0}
+  ch1    = cut box(x: blk_w + 1, y: t + 2, z: chan) at {x: 0.5, y: 0, z: finger_h}
+  ch2    = cut box(x: blk_w + 1, y: t + 2, z: chan) at {x: 0.5, y: 0, z: row_p + finger_h}
+  ch3    = cut box(x: blk_w + 1, y: t + 2, z: chan) at {x: 0.5, y: 0, z: 2*row_p + finger_h}
+  slots  = cut cylinder(d: slot_d, h: t + 2) at {x: -22.5, y: -t/2 - 1, z: 5.2}, {x: -13.5, y: -t/2 - 1, z: 5.2}, {x: -4.5, y: -t/2 - 1, z: 5.2}, {x: 4.5, y: -t/2 - 1, z: 5.2}, {x: 13.5, y: -t/2 - 1, z: 5.2}, {x: 22.5, y: -t/2 - 1, z: 5.2}, {x: -22.5, y: -t/2 - 1, z: 21.4}, {x: -13.5, y: -t/2 - 1, z: 21.4}, {x: -4.5, y: -t/2 - 1, z: 21.4}, {x: 4.5, y: -t/2 - 1, z: 21.4}, {x: 13.5, y: -t/2 - 1, z: 21.4}, {x: 22.5, y: -t/2 - 1, z: 21.4}, {x: -22.5, y: -t/2 - 1, z: 37.6}, {x: -13.5, y: -t/2 - 1, z: 37.6}, {x: -4.5, y: -t/2 - 1, z: 37.6}, {x: 4.5, y: -t/2 - 1, z: 37.6}, {x: 13.5, y: -t/2 - 1, z: 37.6}, {x: 22.5, y: -t/2 - 1, z: 37.6}, {x: -22.5, y: -t/2 - 1, z: 53.8}, {x: -13.5, y: -t/2 - 1, z: 53.8}, {x: -4.5, y: -t/2 - 1, z: 53.8}, {x: 4.5, y: -t/2 - 1, z: 53.8}, {x: 13.5, y: -t/2 - 1, z: 53.8}, {x: 22.5, y: -t/2 - 1, z: 53.8} along +y
+  necks  = cut box(x: neck, y: t + 2, z: slot_c + 1) at {x: -22.5, y: 0, z: 5.2}, {x: -13.5, y: 0, z: 5.2}, {x: -4.5, y: 0, z: 5.2}, {x: 4.5, y: 0, z: 5.2}, {x: 13.5, y: 0, z: 5.2}, {x: 22.5, y: 0, z: 5.2}, {x: -22.5, y: 0, z: 21.4}, {x: -13.5, y: 0, z: 21.4}, {x: -4.5, y: 0, z: 21.4}, {x: 4.5, y: 0, z: 21.4}, {x: 13.5, y: 0, z: 21.4}, {x: 22.5, y: 0, z: 21.4}, {x: -22.5, y: 0, z: 37.6}, {x: -13.5, y: 0, z: 37.6}, {x: -4.5, y: 0, z: 37.6}, {x: 4.5, y: 0, z: 37.6}, {x: 13.5, y: 0, z: 37.6}, {x: 22.5, y: 0, z: 37.6}, {x: -22.5, y: 0, z: 53.8}, {x: -13.5, y: 0, z: 53.8}, {x: -4.5, y: 0, z: 53.8}, {x: 4.5, y: 0, z: 53.8}, {x: 13.5, y: 0, z: 53.8}, {x: 22.5, y: 0, z: 53.8}
+  soft   = chamfer outside 0.6
+}
+
+part cables reference color "#888888" {
+  runs = cylinder(d: cable_d, h: 86) at {x: -22.5, y: -43, z: 4.95}, {x: -13.5, y: -43, z: 4.95}, {x: -4.5, y: -43, z: 4.95}, {x: 4.5, y: -43, z: 4.95}, {x: 13.5, y: -43, z: 4.95}, {x: 22.5, y: -43, z: 4.95}, {x: -22.5, y: -43, z: 21.15}, {x: -13.5, y: -43, z: 21.15}, {x: -4.5, y: -43, z: 21.15}, {x: 4.5, y: -43, z: 21.15}, {x: 13.5, y: -43, z: 21.15}, {x: 22.5, y: -43, z: 21.15}, {x: -22.5, y: -43, z: 37.35}, {x: -13.5, y: -43, z: 37.35}, {x: -4.5, y: -43, z: 37.35}, {x: 4.5, y: -43, z: 37.35}, {x: 13.5, y: -43, z: 37.35}, {x: 22.5, y: -43, z: 37.35}, {x: -22.5, y: -43, z: 53.55}, {x: -13.5, y: -43, z: 53.55}, {x: -4.5, y: -43, z: 53.55}, {x: 4.5, y: -43, z: 53.55}, {x: 13.5, y: -43, z: 53.55}, {x: 22.5, y: -43, z: 53.55} along +y
+}
+
+check single_solid(comb)
+check min_wall(comb) >= 1.6
+check seated(cables, comb)
+check height(comb.ch1) >= cable_d + 0.8
+check height(comb.ch2) >= cable_d + 0.8
+check height(comb.ch3) >= cable_d + 0.8

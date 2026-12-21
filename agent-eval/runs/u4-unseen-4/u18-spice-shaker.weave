@@ -1,0 +1,54 @@
+design spice_shaker_lid "Screw-on shaker lid for a 48 mm jar neck: sifter holes + pour opening under a hinged snap flip cap"
+
+param neck_d   = 48      // jar thread major diameter
+param pitch    = 4
+param lid_r    = 29      // lid outer radius
+param deck_t   = 2.5
+let skirt_z = 1
+let deck_z  = 14              // underside of top deck
+let top_z   = deck_z + deck_t // 16.5
+let cap_t   = 3
+let ay      = lid_r + 3.5     // hinge axis
+let az      = top_z + cap_t / 2
+
+part jar reference color "#d8e8ee" {
+  shoulder = cylinder(d: 58, h: 17) at {x: 0, y: 0, z: -20}
+  neck     = add cylinder(d: 42, h: 15) on shoulder.top
+  thr      = add thread(d: neck_d, pitch: pitch, l: 12, real: true) on shoulder.top
+  mouth    = cut cylinder(d: 40, h: 40) at {x: 0, y: 0, z: -10}
+}
+
+part lid material PP color "#f4f1ea" {
+  body   = revolve(polygon([0, skirt_z], [lid_r, skirt_z, 0.8], [lid_r, top_z, 3.5], [0, top_z])) at {x: 0, y: 0, z: 0}
+  grip   = cut cylinder(d: 2.4, h: 11) at [{x: 29.20, y: 0.00}, {x: 28.76, y: 5.07}, {x: 27.44, y: 9.99}, {x: 25.29, y: 14.60}, {x: 22.37, y: 18.77}, {x: 18.77, y: 22.37}, {x: 14.60, y: 25.29}, {x: -14.60, y: 25.29}, {x: -18.77, y: 22.37}, {x: -22.37, y: 18.77}, {x: -25.29, y: 14.60}, {x: -27.44, y: 9.99}, {x: -28.76, y: 5.07}, {x: -29.20, y: 0.00}, {x: -28.76, y: -5.07}, {x: -27.44, y: -9.99}, {x: -25.29, y: -14.60}, {x: -22.37, y: -18.77}, {x: -18.77, y: -22.37}, {x: -14.60, y: -25.29}, {x: 14.60, y: -25.29}, {x: 18.77, y: -22.37}, {x: 22.37, y: -18.77}, {x: 25.29, y: -14.60}, {x: 27.44, y: -9.99}, {x: 28.76, y: -5.07}]
+  sift   = cut hole(d: 3) on body.top at [{x: -3.80, y: 8.16}, {x: -7.59, y: 4.84}, {x: -9.00, y: 0.00}, {x: -7.59, y: -4.84}, {x: -3.80, y: -8.16}, {x: -4.14, y: 15.45}, {x: -10.28, y: 12.26}, {x: -14.50, y: 6.76}, {x: -16.00, y: 0.00}, {x: -14.50, y: -6.76}, {x: -10.28, y: -12.26}, {x: -4.14, y: -15.45}] through
+  pour   = cut polygon([3, -14, 1.5], [12, -14, 2], [17, -8], [19, 0], [17, 8], [12, 14, 2], [3, 14, 1.5], h: 10) at {x: 0, y: 0, z: deck_z - 2}
+  ridge  = add polygon([0, 0], [-1.6, 0], [-1.6, 0.6], [0, 1.4], h: 10) at {x: -5, y: -(lid_r - 1), z: 10.9} along +x
+  posts  = add box(6, 9, h: 7) at [{x: -8, y: lid_r + 0.5, z: 9.5}, {x: 8, y: lid_r + 0.5, z: 9.5}]
+  ledge  = add box(6, 6, h: 2) at [{x: -8, y: ay + 2, z: top_z - 2}, {x: 8, y: ay + 2, z: top_z - 2}]
+  knuck  = add cylinder(d: 6, h: 6) at [{x: -11, y: ay, z: az}, {x: 5, y: ay, z: az}] along +x
+  bore   = cut hole(d: 2.0, depth: 30) at {x: -15, y: ay, z: az} along +x
+  thread_in = cut thread(d: neck_d + 0.6, pitch: pitch, depth: deck_z - skirt_z, real: true) on body.bottom
+}
+
+part cap material PP color "#c0392b" {
+  disc   = revolve(polygon([0, top_z], [28, top_z], [28, top_z + cap_t, 2], [0, top_z + cap_t])) at {x: 0, y: 0, z: 0}
+  tab    = add rounded_box(16, 6, h: cap_t, r: 2.5) at {x: 0, y: -(lid_r + 1), z: top_z}
+  lip    = add box(12, 1.4, h: top_z - 9.5) at {x: 0, y: -(lid_r + 0.9 + 0.7), z: 9.5}
+  bump   = add polygon([0, 0], [0.8, 0.7], [0.8, 1.1], [0, 1.4], h: 10) at {x: -5, y: -(lid_r + 0.9), z: 9.5} along +x
+  arm    = add box(8, 6, h: cap_t) at {x: 0, y: ay - 3, z: top_z}
+  knuck  = add cylinder(d: 6, h: 8) at {x: -4, y: ay, z: az} along +x
+  bore   = cut hole(d: 2.0, depth: 30) at {x: -15, y: ay, z: az} along +x
+}
+
+part pin material PP color "#888888" {
+  rod = cylinder(d: 1.75, h: 21) at {x: -10.5, y: ay, z: az} along +x
+}
+
+assembly {
+  cap hinge -x at {y: ay, z: az} range [0, 180] "flip open"
+}
+
+check single_solid(lid)
+check single_solid(cap)
+check min_wall(lid) >= 1.2

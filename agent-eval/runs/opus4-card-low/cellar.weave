@@ -1,0 +1,14 @@
+design salt_cellar "Salt cellar with captured sliding lid"
+part body material PETG color "#e8e2d4" {
+  shell = rounded_box(80, 70, h: 45, r: 4)
+  cavity = cut box(x: 72, y: 62, z: 42) at {x:0, y:0, z:4}
+  groove = cut box(x: 76, y: 66, z: 3) at {x:2, y:0, z:38}
+  exit = cut box(x: 6, y: 66, z: 8) at {x:38, y:0, z:38}
+}
+part lid material PETG color "#7a4b2a" {
+  plate = box(x: 75.5, y: 65.4, z: 2.4) at {x:2.25, y:0, z:38.3}
+  grip = add box(x: 4, y: 30, z: 5) at {x:34, y:0, z:40.7}
+  dimple = cut cylinder(d: 14, h: 1.2) at {x:20, y:0, z:39.5}
+}
+assembly { lid slide +x range [0,80] "slides out for cleaning" }
+check volume(body.cavity) >= 70 ml

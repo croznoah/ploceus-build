@@ -1,0 +1,79 @@
+design desk_organizer "Modular desk organizer: socket tray + plug-in pen cup, card holder, phone stand"
+
+param pitch    = 60          // socket grid pitch
+param sock     = 32          // socket square size
+param sock_d   = 6           // socket depth
+param clr      = 0.25        // fit clearance per side
+param tray_h   = 12
+param wall     = 2.4
+
+let plug_s = sock - 2*clr    // universal plug size (same on every module)
+let plug_h = sock_d - 0.4    // leaves a gap under the plug so the module seats on the tray top
+let top    = tray_h
+// socket centres: x = (i - 1.5)*pitch, y = ±pitch/2
+let pen_x  = -1.5*pitch
+let card_x = -0.5*pitch
+let ph_x   = 0.5*pitch
+let clip_x = 1.5*pitch
+let row_b  = pitch/2
+let row_f  = -pitch/2
+
+part tray material PLA color "#3a3f47" {
+  base    = rounded_box(size(4*pitch, 2*pitch), h: tray_h, r: 8)
+  sockets = cut rounded_box(size(sock, sock), h: sock_d, r: 3) on base.top at grid(4, 2, pitch, pitch)
+  soft    = fillet base.top.edges 2
+}
+
+// Pen cup in back-left socket
+part pen_cup material PLA color "#e8823a" {
+  body  = cylinder(d: 46, h: 100) at {x: pen_x, y: row_b, z: top}
+  well  = cut pocket(inset: wall, depth: 100 - 3, r: 4) on body.top
+  plug  = add rounded_box(size(plug_s, plug_s), h: plug_h, r: 3) on body.bottom
+  pch   = chamfer plug.top.edges 0.8
+  rim   = fillet edges(body.top, well) 1
+}
+
+// Business card holder (89 x 51 cards) in front socket 2
+part card_holder material PLA color "#4a8f6a" {
+  body  = rounded_box(size(96, 30), h: 32, r: 4) at {x: card_x, y: row_f, z: top}
+  slot  = cut rounded_box(size(92, 16), h: 26, r: 1.5) on body.top
+  thumb = cut cylinder(d: 34, h: 12) at {x: card_x, y: row_f - 20, z: top + 32} along +y
+  plug  = add rounded_box(size(plug_s, plug_s), h: plug_h, r: 3) on body.bottom
+  pch   = chamfer plug.top.edges 0.8
+}
+
+// Upright phone stand in back socket 3; phone faces -y, leans back ~10 deg
+param stand_w = 75
+part phone_stand material PLA color "#4a6fa1" {
+  body  = polygon([-24, 0], [24, 0], [24, 12], [16, 95], [6, 95], [-6, 28], [-18, 28], [-18, 36], [-24, 36], h: stand_w) at {x: ph_x + stand_w/2, y: row_b, z: top} along -x
+  cable = cut box(x: 14, y: 24, z: 40) at {x: ph_x, y: row_b - 16, z: top + 6}
+  plug  = add rounded_box(size(plug_s, plug_s), h: plug_h, r: 3) on body.side(-z)
+  pch   = chamfer plug.top.edges 0.8
+}
+
+// Paper-clip tray in front socket 4
+part clip_tray material PLA color "#c94f6d" {
+  body  = rounded_box(size(50, 50), h: 22, r: 6) at {x: clip_x, y: row_f, z: top}
+  well  = cut pocket(inset: wall, depth: 22 - 2.4, r: 8) on body.top
+  scoop = fillet well.floor.edges 6
+  plug  = add rounded_box(size(plug_s, plug_s), h: plug_h, r: 3) on body.bottom
+  pch   = chamfer plug.top.edges 0.8
+  rim   = fillet body.top.edges 1
+}
+
+check single_solid(tray)
+check single_solid(pen_cup)
+check single_solid(card_holder)
+check single_solid(phone_stand)
+check min_wall(pen_cup) >= 1.6
+check width(pen_cup.plug) == 31.5 mm
+check width(card_holder.plug) == 31.5 mm
+check width(phone_stand.plug) == 31.5 mm
+check width(pen_cup.well) >= 40
+check width(card_holder.slot) >= 91
+check depth(card_holder.slot) >= 12
+check width(phone_stand.cable) >= 12
+check single_solid(clip_tray)
+check width(clip_tray.plug) == 31.5 mm
+check width(clip_tray.well) >= 40
+check min_wall(clip_tray) >= 1.6

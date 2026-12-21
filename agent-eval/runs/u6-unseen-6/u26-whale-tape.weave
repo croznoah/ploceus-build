@@ -1,0 +1,61 @@
+design whale_tape "Whale-shaped desktop tape dispenser for 19 mm tape on a 25 mm core"
+
+param tape_w   = 19
+param core_d   = 25
+param roll_od  = 66 in 50..70      // largest roll accepted
+param body_w   = 50
+param ax_z     = 50                // roll axis height
+param lip_z    = 60                // tape exits over lower lip at this height
+param front_x  = 86
+
+let slot_w = tape_w + 4            // roll pocket width (2 mm each side)
+let pin_d  = 6
+
+part roll reference color "#d8c89a" {
+  tape = tube(od: roll_od, id: core_d, h: tape_w) at {x: 0, y: -tape_w/2, z: ax_z} along +y
+}
+
+part body material PETG color "#3f6f9f" {
+  // side profile (x, z): blunt head at +x, back rising to a curled-up tail at -x
+  shell  = polygon([-46, 0], [70, 0, 10], [front_x, 16, 8], [front_x, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: body_w) at {x: 0, y: -body_w/2, z: 0} along +y
+  // roll pocket: round well open at the top so a roll drops straight in
+  well   = cut cylinder(d: roll_od + 4, h: slot_w) at {x: 0, y: -slot_w/2, z: ax_z} along +y
+  well_o = cut box(x: roll_od + 4, y: slot_w, z: 80) at {x: 0, y: 0, z: ax_z}
+  // drop-in U-slots for the hub pins
+  pin_l  = cut box(x: pin_d + 0.5, y: slot_w + 4, z: 80) at {x: 0, y: 0, z: ax_z}
+  pin_r  = cut cylinder(d: pin_d + 0.5, h: slot_w + 4) at {x: 0, y: -(slot_w + 4)/2, z: ax_z} along +y
+  // mouth: tape channel from the well down to the lower lip
+  mouth  = cut polygon([30, ax_z + 2], [30, 92], [front_x + 2, lip_z + 7], [front_x + 2, lip_z], [60, lip_z], h: slot_w + 2) at {x: 0, y: -(slot_w + 2)/2, z: 0} along +y
+  // serrated cutter on the lip edge, teeth stand 1.5 above the lip
+  teeth  = add polygon([-13, lip_z - 6], [13, lip_z - 6], [13, lip_z], [12.2, lip_z + 1.6], [11.4, lip_z], [10.6, lip_z + 1.6], [9.8, lip_z], [9, lip_z + 1.6], [8.2, lip_z], [7.4, lip_z + 1.6], [6.6, lip_z], [5.8, lip_z + 1.6], [5, lip_z], [4.2, lip_z + 1.6], [3.4, lip_z], [2.6, lip_z + 1.6], [1.8, lip_z], [1, lip_z + 1.6], [0.2, lip_z], [-0.6, lip_z + 1.6], [-1.4, lip_z], [-2.2, lip_z + 1.6], [-3, lip_z], [-3.8, lip_z + 1.6], [-4.6, lip_z], [-5.4, lip_z + 1.6], [-6.2, lip_z], [-7, lip_z + 1.6], [-7.8, lip_z], [-8.6, lip_z + 1.6], [-9.4, lip_z], [-10.2, lip_z + 1.6], [-11, lip_z], [-11.8, lip_z + 1.6], [-12.6, lip_z + 0.5], [-13, lip_z], h: 1.6) at {x: front_x, y: 0, z: 0} along +x
+  // decorative smile line and eyes
+  smile_l = cut polygon([56, 68], [74, 63.5], [74, 65.5], [56, 70], h: 1.5) at {x: 0, y: -body_w/2, z: 0} along +y
+  smile_r = cut polygon([56, 68], [74, 63.5], [74, 65.5], [56, 70], h: 1.5) at {x: 0, y: body_w/2 - 1.5, z: 0} along +y
+  eye_l  = cut cylinder(d: 6, h: 1.5) on shell.bottom at {x: 58, z: 76}
+  eye_r  = cut cylinder(d: 6, h: 1.5) on shell.top at {x: 58, z: 76}
+  // ballast pocket under the belly (steel bar / coins glued in)
+  soft   = fillet outside 10
+  tail   = add polygon([-48, 72], spline([-66, 62], [-80, 74]), [-88, 101], [-98, 101], spline([-96, 70], [-80, 42]), [-55, 22], h: 26) at {x: 0, y: -13, z: 0} along +y
+  fluke  = add polygon([-6, 0], spline([-7, 15]), [-9, 30], [-2, 31], spline([5, 16]), [7, 0], spline([5, -16]), [-2, -31], [-9, -30], spline([-7, -15]), h: 6) at {x: -93, y: 0, z: 100}
+  fl_r   = fillet fluke.top.edges 2
+  ballast = cut box(x: 70, y: 34, z: 8) at {x: 10, y: 0, z: 0}
+}
+
+part weight reference material steel color "#777777" {
+  bar = box(x: 69, y: 33, z: 7.6) at {x: 10, y: 0, z: 0.2}
+}
+
+part hub material PETG color "#f2f2f2" {
+  drum = cylinder(d: core_d - 0.6, h: tape_w) at {x: 0, y: -tape_w/2, z: ax_z} along +y
+  pins = add cylinder(d: pin_d, h: slot_w + 3) at {x: 0, y: -(slot_w + 3)/2, z: ax_z} along +y
+}
+
+assembly {
+  hub slide +z range [0, 60] "lift hub out to change roll"
+  roll with hub
+}
+
+check single_solid(body)
+check looks("side: rounded whale body with blunt head, open mouth slit at the front, tail curling up at the back ending in a flat fluke; top: roll well in the back, fluke wider than the body", seen: "side: rounded whale with blunt head, eye and smile groove, toothed lip at the mouth slit, tail sweeping up at the back to a flat fluke; top: open roll well with hub, fluke wider than the body")
+check min_wall(body) >= 1.6
+accept W0524 body.soft "edges inside the 1.5 mm eye/smile grooves, the lip and the mouth slit are too small for a 10 mm round; left sharp on purpose"

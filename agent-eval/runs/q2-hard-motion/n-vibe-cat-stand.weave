@@ -1,0 +1,45 @@
+design cat_phone_stand "Phone stand shaped like a sitting cat: the cat's head peeks over the phone, front paws form the lip, tail curls around the base"
+
+param lean = 20 in 12..30          // backrest lean from vertical, degrees
+param back_t = 6                   // backrest thickness
+param seat_y = -23                 // where the backrest meets the seat
+param lip_h = 16
+param half_w = 40                  // half width of the cat body
+
+let ca = cos(lean)
+let sa = sin(lean)
+let L = 125
+let fy = seat_y + sa * L
+let fz = 6 + ca * L
+let by = fy + ca * back_t
+let bz = fz - sa * back_t
+let kz = 40
+let ky = by - (bz - kz) * sa / ca
+
+part cat material PLA color "#f2a65a" {
+  base = rounded_box(size(104, 92), h: 6, r: 14) at {x: 0, y: 0, z: 0}
+  soft = fillet base.top.edges 1
+  body = add polygon([-45, 0], [45, 0], [45, 6], [ky, kz, 6], [by, bz, 2], [fy, fz, 2], [seat_y, 6], [-37, 6, 1], [-37, lip_h, 2.5], [-45, lip_h, 2.5], h: 2 * half_w) at {x: -half_w, y: 0, z: 0} along +x
+  // front-view cat silhouette: trim everything outside head, ears and body
+  trim_r = cut polygon([half_w + 2, 22], [half_w + 2, 140], [0, 140], [0, 106], [10, 108], [28, 128], spline([36, 106], [38, 90]), [29, 74], spline([33, 52]), [half_w - 1, 22], h: 200) at {x: 0, y: -100, z: 0} along +y
+  trim_l = cut polygon([-half_w - 2, 22], [-half_w - 2, 140], [0, 140], [0, 106], [-10, 108], [-28, 128], spline([-36, 106], [-38, 90]), [-29, 74], spline([-33, 52]), [-half_w + 1, 22], h: 200) at {x: 0, y: -100, z: 0} along +y
+  // face, engraved on the sloped front of the head
+  eyes  = cut cylinder(d: 9, h: 1.6) on body.side(6) at [{x: -14, y: seat_y + (98 - 6) * sa / ca, z: 98}, {x: 14, y: seat_y + (98 - 6) * sa / ca, z: 98}]
+  nose  = cut polygon([-4, 0], [4, 0], [0, -4], h: 1.6) on body.side(6) at {x: 0, y: seat_y + (90 - 6) * sa / ca, z: 90}
+  ears_in = cut polygon([-5, -6], [5, -6], [0, 9], h: 1.2) on body.side(6) at [{x: -22, y: seat_y + (112 - 6) * sa / ca, z: 112}, {x: 22, y: seat_y + (112 - 6) * sa / ca, z: 112}]
+  whisk_r = cut slot(14, 1.6, depth: 1.2) on body.side(6) at [{x: 21, y: seat_y + (92 - 6) * sa / ca, z: 92}, {x: 21, y: seat_y + (86 - 6) * sa / ca, z: 86}] spin 8
+  whisk_l = cut slot(14, 1.6, depth: 1.2) on body.side(6) at [{x: -21, y: seat_y + (92 - 6) * sa / ca, z: 92}, {x: -21, y: seat_y + (86 - 6) * sa / ca, z: 86}] spin -8
+  // front paws hugging the lip
+  paws  = add rounded_box(size(22, 10), h: 12, r: 4.5) at [{x: -20, y: -47, z: 4}, {x: 20, y: -47, z: 4}]
+  toes  = cut box(1.4, 6, h: 6) at [{x: -23, y: -51, z: 10}, {x: -17, y: -51, z: 10}, {x: 17, y: -51, z: 10}, {x: 23, y: -51, z: 10}]
+  // tail curling along the right side of the base
+  tail  = add sweep(circle(d: 7), along: path([0, 0, 2.5], [1, -25, 2.5], [0, -45, 2.5], [-2, -58, 2.5], r: 10)) on base.top at {x: 46.5, y: 36}
+}
+
+part phone reference color "#222831" {
+  slab = box(75, 160, h: 9) on cat.body.side(6) at {x: 0, y: seat_y + 80.3 * sa, z: 6 + 80.3 * ca}
+}
+
+check single_solid(cat)
+check min_wall(cat) >= 1.6
+check tip_angle(cat, with: phone) >= 10 deg

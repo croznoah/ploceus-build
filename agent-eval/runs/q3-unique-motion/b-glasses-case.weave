@@ -1,0 +1,48 @@
+design glasses_case "Hinged glasses case, 160 x 65 x 40 mm, lid opens 110 deg"
+param L = 160
+param W = 65
+param hb = 27          // base height
+param hl = 13          // lid height (hb + hl = 40)
+param wall = 2.4
+param r = 14           // plan corner radius
+param kd = 8           // knuckle diameter
+param pin_d = 3
+let ay = W/2 + 4.6     // hinge axis behind back wall (0.6 mm clearance knuckle-to-wall)
+let az = hb            // axis on the parting line
+let kl = 30            // knuckle length
+
+part glasses reference {
+  folded = rounded_box(size(148, 50), h: 34, r: 12) at {x: 0, y: 0, z: 2.6}
+}
+
+part base material PETG {
+  body   = rounded_box(size(L, W), h: hb, r: r)
+  cavity = cut pocket(inset: wall, depth: hb - wall, r: r - wall) on body.top
+  arms   = add box(kl, 7, h: 6) at [{x: -L/2 + 20 + kl/2, y: W/2 + 1.5, z: az - 6}, {x: L/2 - 20 - kl/2, y: W/2 + 1.5, z: az - 6}]
+  knuckles = add cylinder(d: kd, h: kl) at [{x: -L/2 + 20, y: ay, z: az}, {x: L/2 - 20 - kl, y: ay, z: az}] along +x
+  bore   = cut hole(d: pin_d + 0.4, depth: L) at {x: -L/2, y: ay, z: az} along +x
+  notch  = cut cylinder(d: 24, h: 10) at {x: 0, y: -W/2 - 6, z: hb - 4}
+  soft   = fillet body.bottom.edges 3
+}
+
+part lid material PETG {
+  shell_ = rounded_box(size(L, W), h: hl, r: r) at {x: 0, y: 0, z: hb}
+  inside = cut pocket(inset: wall, depth: hl - wall, r: r - wall) on shell_.bottom
+  arm    = add box(L - 40 - 2*kl - 1.2, 7, h: 6) at {x: 0, y: W/2 + 1.5, z: az}
+  knuckle = add cylinder(d: kd, h: L - 40 - 2*kl - 1.2) at {x: -L/2 + 20 + kl + 0.6, y: ay, z: az} along +x
+  bore   = cut hole(d: pin_d + 0.4, depth: L) at {x: -L/2, y: ay, z: az} along +x
+  soft   = fillet shell_.top.edges 4
+}
+
+part pin material PETG {
+  body = cylinder(d: pin_d, h: L - 40 - 2) at {x: -L/2 + 21, y: ay, z: az} along +x
+}
+
+assembly {
+  lid hinge -x at {y: ay, z: az} range [0, 110] "lid opens backwards"
+}
+
+check single_solid(base)
+check single_solid(lid)
+check min_wall(base) >= 1.6
+check min_wall(lid) >= 1.6

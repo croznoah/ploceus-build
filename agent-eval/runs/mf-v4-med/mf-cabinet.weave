@@ -1,0 +1,67 @@
+design drawer_cabinet "Desktop 3-drawer cabinet with phone recess on top"
+param W = 120
+param D = 170
+param H = 140
+param wall = 3
+param top_t = 5
+param shelf_t = 2
+param clr = 0.3
+param phone_w = 80
+param phone_l = 162
+param recess = 2
+
+let open_h = (H - wall - top_t - 2*shelf_t) / 4   // unit bay height; bottom bay is 2 units
+let dw = W - 2*wall - 2*clr
+let dh = open_h - 2*clr
+let dh1 = 2*open_h - 2*clr
+let z2 = wall + 2*open_h + shelf_t
+let z3 = z2 + open_h + shelf_t
+let dd = D - wall - 2
+
+part frame material PETG {
+  body   = box(W, D, H) at {x: 0, y: 0, z: 0}
+  bay1   = cut box(W - 2*wall, D, 2*open_h) at {x: 0, y: -wall, z: wall}
+  bay2   = cut box(W - 2*wall, D, open_h) at {x: 0, y: -wall, z: z2}
+  bay3   = cut box(W - 2*wall, D, open_h) at {x: 0, y: -wall, z: z3}
+  phone  = cut box(phone_w, D, recess) at {x: 0, y: 4, z: H - recess}
+  scoop  = cut box(W, 24, recess) at {x: 0, y: -D/2 + 35, z: H - recess}
+  softp  = chamfer edges(body.top, phone) 0.6
+}
+
+part drawer1 material PETG color "#4a90d9" {
+  tray   = box(dw, dd, dh1) at {x: 0, y: -D/2 + dd/2, z: wall + clr}
+  bin    = cut pocket(inset: 1.8, depth: dh1 - 1.8, r: 2) on tray.top
+  pull   = add box(x: 50, y: 10, z: 12) on tray.side(-y) at {z: wall + clr + dh1/2}
+  grip   = cut box(40, 6, 14) at {x: 0, y: -D/2 - 3, z: wall + clr + dh1/2 - 7}
+  soft   = fillet pull.edges 1
+}
+part drawer2 material PETG color "#4a90d9" {
+  tray   = box(dw, dd, dh) at {x: 0, y: -D/2 + dd/2, z: z2 + clr}
+  bin    = cut pocket(inset: 1.8, depth: dh - 1.8, r: 2) on tray.top
+  pull   = add box(x: 50, y: 10, z: 12) on tray.side(-y) at {z: z2 + clr + dh/2}
+  grip   = cut box(40, 6, 14) at {x: 0, y: -D/2 - 3, z: z2 + clr + dh/2 - 7}
+  soft   = fillet pull.edges 1
+}
+part drawer3 material PETG color "#4a90d9" {
+  tray   = box(dw, dd, dh) at {x: 0, y: -D/2 + dd/2, z: z3 + clr}
+  bin    = cut pocket(inset: 1.8, depth: dh - 1.8, r: 2) on tray.top
+  pull   = add box(x: 50, y: 10, z: 12) on tray.side(-y) at {z: z3 + clr + dh/2}
+  grip   = cut box(40, 6, 14) at {x: 0, y: -D/2 - 3, z: z3 + clr + dh/2 - 7}
+  soft   = fillet pull.edges 1
+}
+part phone reference {
+  slab   = rounded_box(size(78, 160), h: 8, r: 8) at {x: 0, y: -D/2 + 4 + 80, z: H - recess}
+}
+assembly {
+  drawer1 slide -y range [0, 100] "open bottom drawer"
+  drawer2 slide -y range [0, 100] "open middle drawer"
+  drawer3 slide -y range [0, 100] "open top drawer"
+}
+check single_solid(frame)
+check min_wall(frame) >= 1.6
+check gap(drawer1, frame) >= 0.2
+check gap(phone, frame) >= 0
+check width(frame.phone) >= 79
+check gap(drawer2, frame) >= 0.2
+check gap(drawer3, frame) >= 0.2
+check height(frame.bay1) >= 2*open_h

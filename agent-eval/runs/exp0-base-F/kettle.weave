@@ -1,0 +1,13 @@
+design kettle "Scale study of a tea kettle, exterior mockup, ~130 mm tall"
+// Shape: a low full belly (spline shoulder) carries a rising spout on +x and an arched overhead handle over y with daylight beneath.
+// Needs: ~130 mm tall, one solid, no cavity/lid mechanism/bore; spout and handle legs must root in the belly.
+part kettle material PLA {
+ body = revolve(polygon([0,0],[38,0],spline([54,16],[52,36]),[30,58],[0,58]))
+ lid = add cylinder(d: 40, h: 6) on body.top
+ knob = add sphere(d: 12) on lid.top
+ spout = add sweep(circle(d: 20), along: path([40,0,25],[78,0,35],[94,0,92], r: 28))
+ handle = add sweep(rect(14,10,r: 4), along: path([0,-40,38],[0,-40,123],[0,40,123],[0,40,38], r: 26))
+}
+check single_solid(kettle)
+check height(kettle) >= 126
+check height(kettle) <= 134

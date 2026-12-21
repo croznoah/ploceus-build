@@ -1,0 +1,434 @@
+[
+ {
+  "task": "n-spacer",
+  "label": "core-v4-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 6.2,
+  "cost": 0.034479199999999995,
+  "turns": 2,
+  "model": "claude-opus-5-5",
+  "api_ms": 5753,
+  "out": 622,
+  "cache_read": 7676,
+  "cache_write": 2561,
+  "tools": {
+   "mcp__ploceus__shell": 1
+  },
+  "skills": [],
+  "build_errors": [
+   0
+  ],
+  "denied": [],
+  "reply": "I built the spacer in `design.weave`. It builds with no errors or warnings and passes its checks (one solid, wall at least 1.6 mm).\n\n- **Size:** 20 mm across and 12 mm tall.\n- **Hole:** 8.5 mm straight through the middle, leaving a 5.75 mm wall.\n- **Chamfers:** 1 mm on the top and bottom outer edges. The hole's edges are left square, as you asked for the outer edges only.\n\nThe outside size, height, hole size and chamfer are all settings you can change. I modelled the hole at exactly 8.5 mm. Printed holes usually come out a bit small, so if it needs to slide over an 8 mm bolt or shaft, the 0.25 mm gap on each side should be fine. If it needs to fit tighter or looser, adjust the `bore` setting.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(spacer)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(spacer) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "spacer",
+       "size": [
+        20,
+        20,
+        12
+       ],
+       "lo": [
+        -10,
+        -10,
+        0
+       ],
+       "hi": [
+        10,
+        10,
+        12
+       ],
+       "volume": 3028.233519,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.630881983125
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.07916279999999999,
+    "renders": 1
+   }
+  },
+  "imgs": 1,
+  "img_toks": 391,
+  "tool_chars": 2804,
+  "thinking_chars": 0,
+  "first_ctx": 4028,
+  "max_ctx": 6213,
+  "build_ms_sum": 28
+ },
+ {
+  "task": "cellar",
+  "label": "core-v4-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 39.5,
+  "cost": 0.1584886,
+  "turns": 3,
+  "model": "claude-opus-5-5",
+  "api_ms": 38121,
+  "out": 3900,
+  "cache_read": 15723,
+  "cache_write": 9665,
+  "tools": {
+   "mcp__ploceus__shell": 2
+  },
+  "skills": [],
+  "build_errors": [
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "I've modelled the salt cellar as two parts in `design.weave`, shown closed. It builds with no errors or warnings, and all 6 checks pass.\n\n**Body (72 \u00d7 72 \u00d7 48 mm, PETG)**\n- Rounded box (6 mm corner radius) with 5 mm walls and a 4 mm floor.\n- Inside it's 62 \u00d7 62 mm. The space below the lid holds about **138 ml** (62 \u00d7 62 \u00d7 36 mm), well over your 70 ml.\n- A 3 mm tall channel is cut 2.5 mm into the left, right and back walls (z 40\u201343). The strips of wall above it hold the lid down. The front wall is cut away at that height so the lid can come out the front, and the back end of the channel stops it when you close it.\n- The thinnest wall is 2.0 mm, at the front corners next to the channel.\n\n**Lid (66.4 \u00d7 69.2 \u00d7 7.1 mm)**\n- A 2.4 mm tongue runs in the side channels, so the lid can't lift off while it's in.\n- A raised panel sits in the top opening, 0.6 mm below the rim.\n- **Thumb grip:** a 26 \u00d7 13 mm slot, 2.75 mm deep, near the front edge.\n- There's 0.3 mm of clearance per side all round. The slide check runs the lid 0\u201380 mm toward the front; it moves freely and comes out completely.\n\n**Things to know**\n- The thumb grip is a closed recess, so after rinsing it holds about 0.8 ml of water. Dry it or shake it out.\n- There is no detent, so nothing holds the lid shut except friction. If the 0.3 mm clearance turns out loose or tight on your printer, change the `clr` parameter.\n- The lid prints flat. The body prints upright, and the strips of wall above the channel are 3 mm unsupported overhangs. That should be fine on most printers.\n- Size, wall thickness, groove depth and clearance are all parameters you can change.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(body)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(body) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "gap(lid, body) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "volume(body.cavity) >= 70000",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(body, bed: size(105, 105, 105))",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        72,
+        72,
+        48
+       ],
+       "lo": [
+        -36,
+        -36,
+        0
+       ],
+       "hi": [
+        36,
+        36,
+        48
+       ],
+       "volume": 74120.342928,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.29787303452932096
+      },
+      {
+       "name": "lid",
+       "size": [
+        66.4,
+        69.2,
+        7.1
+       ],
+       "lo": [
+        -33.2,
+        -33.2,
+        40.3
+       ],
+       "hi": [
+        33.2,
+        36,
+        47.4
+       ],
+       "volume": 29446.234204,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.902603970101688
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1402614,
+    "renders": 2
+   }
+  },
+  "imgs": 3,
+  "img_toks": 1190,
+  "tool_chars": 8850,
+  "thinking_chars": 2239,
+  "first_ctx": 4065,
+  "max_ctx": 13358,
+  "build_ms_sum": 545
+ },
+ {
+  "task": "kettle",
+  "label": "core-v4-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 26.2,
+  "cost": 0.0952904,
+  "turns": 3,
+  "model": "claude-opus-5-5",
+  "api_ms": 22947,
+  "out": 2316,
+  "cache_read": 14092,
+  "cache_write": 5766,
+  "tools": {
+   "mcp__ploceus__shell": 2
+  },
+  "skills": [],
+  "build_errors": [
+   1,
+   0
+  ],
+  "denied": [],
+  "reply": "I built the kettle mockup in `design.weave`. It's one solid part with no internal features. It builds with no errors or warnings, and both checks pass: it's a single solid and it's under 135 mm tall. I looked at the iso and front renders.\n\n**Form**\n- **Belly:** a squat, rounded body made by spinning a smooth outline around the vertical axis. It's 112 mm across at the base, 144 mm across at its widest point (about 30 mm up), and 82 mm tall.\n- **Lid:** a low dome that's part of the same body outline, about 66 mm across where it meets the shoulder. A \u00d816 mm ball knob sits on top, reaching 107 mm.\n- **Spout:** a straight, tapered cone running from \u00d828 mm where it meets the belly low on the +x side to a \u00d811 mm tip at 92 mm high. The tip reaches x = 113.5 mm.\n- **Handle:** a round \u00d811 mm bar that arches over the lid from front to back, along the spout's axis. Its legs land on the shoulder about \u00b130 mm from the centre, and its top is at 129.5 mm. There's about 17 mm of daylight between the top of the knob and the underside of the handle.\n\n**Overall size:** about 185 \u00d7 144 \u00d7 129.5 mm (the length includes the spout).\n\n**Parameters you can adjust:** `belly_r` (widest radius, 72), `body_h` (shoulder height, 82) and `grip_d` (handle thickness, 11). The handle, lid and knob positions follow `body_h`.\n\n**Limits**\n- The spout is a straight taper rather than an S-curve.\n- The bottom edge of the belly is a sharp corner, not rounded.\n\nEither can be refined if the review wants a softer look.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(kettle)",
+       "pass": true
+      },
+      {
+       "text": "height(kettle) <= 135",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "kettle",
+       "size": [
+        185.493391,
+        143.986782,
+        129.5
+       ],
+       "lo": [
+        -71.993391,
+        -71.993391,
+        0
+       ],
+       "hi": [
+        113.5,
+        71.993391,
+        129.5
+       ],
+       "volume": 1116983.964906,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.32294316991717137
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [
+     "Minor: the reply says there is ~17 mm between the knob and the handle; it is actually ~11.5 mm (knob top 107, handle underside ~118.5)"
+    ],
+    "cost": 0.081018,
+    "renders": 1
+   }
+  },
+  "imgs": 2,
+  "img_toks": 792,
+  "tool_chars": 5463,
+  "thinking_chars": 1169,
+  "first_ctx": 4058,
+  "max_ctx": 9452,
+  "build_ms_sum": 2312
+ },
+ {
+  "task": "n-drawer-unit",
+  "label": "core-v4-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 70.5,
+  "cost": 0.28269859999999997,
+  "turns": 6,
+  "model": "claude-opus-5-5",
+  "api_ms": 65916,
+  "out": 6228,
+  "cache_read": 59493,
+  "cache_write": 18274,
+  "tools": {
+   "mcp__ploceus__shell": 5
+  },
+  "skills": [],
+  "build_errors": [
+   0,
+   0,
+   null,
+   0
+  ],
+  "denied": [],
+  "reply": "I've built the organiser in `design.weave`. It builds with no errors or warnings, both checks pass, and both drawers slide their full travel without hitting anything.\n\n**What it is**\n- **Case:** 120 \u00d7 100 \u00d7 90 mm, open at the front, with 3 mm walls, a middle shelf and rounded top edges.\n- **Drawer bays:** two, each 114 mm wide and 40.5 mm tall inside.\n- **Drawers:** two, each 113 \u00d7 94 \u00d7 37.5 mm with 2 mm walls. That leaves 0.5 mm of clearance on each side, and the drawers rest on the bay floors.\n- **Pulls:** a round knob 14 mm across and 12 mm long on the middle of each drawer front.\n\n**How the stop works**\n- Each bay has a small lip (114 \u00d7 3 \u00d7 2.5 mm) hanging down along the top of its front opening.\n- Each drawer has a springy catch inside its back wall: a 14 mm wide, 1.6 mm thick arm whose hook sticks 0.9 mm above the drawer's top edge.\n- **Putting a drawer in:** the hook's sloped face slides under the lip and the arm bends down out of the way.\n- **Pulling it out:** after 74 mm the hook catches on the back of the lip. About 20 mm of drawer is still inside the case, so it stays level and doesn't drop.\n- **Taking it out completely:** the hook's catching face is angled (60\u00b0), so a firm pull bends the arm and the drawer comes out without tools.\n\n**Printing**\n- The case prints standing on its back (the closed back is defined as the side that goes on the bed), so the shelf doesn't have to span the opening unsupported.\n- The drawers print upright with no supports. The catch arm sticks out flat and unsupported from the inside of the back wall, but it's only about 13 mm long.\n\n**Limits**\n- The bend the catch has to make is fine for PLA. I didn't check its strength, though, and a hard yank on a fully loaded drawer could push it past the lip.\n- If the drawers come out too easily, a steeper catching face (`release:` on the `hook` line) or a deeper lip (`lip` parameter) will hold them more firmly.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(carcass)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(drawer_lo) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "carcass",
+       "size": [
+        120,
+        100,
+        90
+       ],
+       "lo": [
+        -60,
+        -50,
+        0
+       ],
+       "hi": [
+        60,
+        50,
+        90
+       ],
+       "volume": 185172.526856,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.1714560433851852
+      },
+      {
+       "name": "drawer_lo",
+       "size": [
+        113,
+        106,
+        38.9
+       ],
+       "lo": [
+        -56.5,
+        -62,
+        3
+       ],
+       "hi": [
+        56.5,
+        44,
+        41.9
+       ],
+       "volume": 52437.971388,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.11254131157336006
+      },
+      {
+       "name": "drawer_hi",
+       "size": [
+        113,
+        106,
+        38.9
+       ],
+       "lo": [
+        -56.5,
+        -62,
+        46.5
+       ],
+       "hi": [
+        56.5,
+        44,
+        85.4
+       ],
+       "volume": 52437.971388,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.11254131157336006
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.2145686,
+    "renders": 3
+   }
+  },
+  "imgs": 2,
+  "img_toks": 799,
+  "tool_chars": 24045,
+  "thinking_chars": 4754,
+  "first_ctx": 4047,
+  "max_ctx": 21939,
+  "build_ms_sum": 3159
+ }
+]

@@ -1,0 +1,40 @@
+design bar_cam_mount "25 mm handlebar clamp with two-prong action-camera mount, single M4 bolt"
+
+param bar_d   = 25
+param fit     = 0.4            // bore diametral clearance (tape/shim if loose)
+param wall    = 4.5
+param clamp_w = 18             // width along the bar
+param gap     = 2              // split width that the bolt closes
+param prong_t = 3              // GoPro prong thickness
+param prong_gap = 3.2          // gap between prongs
+param pivot_z = 29
+
+let bore   = bar_d + fit
+let ro     = bore / 2 + wall
+let bolt_z = -20.5
+let px     = prong_gap / 2
+
+part handlebar reference fixed color "#555555" {
+  tube_ = cylinder(d: bar_d, h: 80) at {x: -40, y: 0, z: 0} along +x
+}
+
+part clamp material PETG color "#e8823a" {
+  ring   = cylinder(d: 2 * ro, h: clamp_w) at {x: -clamp_w / 2, y: 0, z: 0} along +x
+  ears   = add box(x: clamp_w, y: 18, z: 17) at {x: 0, y: 0, z: -27}
+  base   = add box(x: clamp_w, y: 16, z: 8) at {x: 0, y: 0, z: ro - 4}
+  prongs = add box(x: prong_t, y: 15, z: pivot_z - (ro + 3)) at [{x: px + prong_t / 2, y: 0, z: ro + 3}, {x: -px - prong_t / 2, y: 0, z: ro + 3}]
+  tips   = add cylinder(d: 15, h: prong_t) at [{x: px, y: 0, z: pivot_z}, {x: -px - prong_t, y: 0, z: pivot_z}] along +x
+  pivot  = cut hole(d: 5.3, depth: 20) at {x: -10, y: 0, z: pivot_z} along +x
+  borec  = cut cylinder(d: bore, h: clamp_w + 2) at {x: -clamp_w / 2 - 1, y: 0, z: 0} along +x
+  split  = cut box(x: clamp_w + 2, y: gap, z: 20) at {x: 0, y: 0, z: -29}
+  bolt   = cut hole(M4 clearance) on ears.side(-y) at {x: 0, z: bolt_z} through
+  nut    = cut hex(M4 nut) on ears.side(+y) at {x: 0, z: bolt_z} through 3.5
+  soft   = fillet ears.edges(along: y) 2
+}
+
+hardware M4x20 socket x1 at clamp.bolt "clamp bolt + M4 nut in hex pocket"
+hardware M5x25 socket x1 at clamp.pivot "camera pivot thumb screw"
+
+check single_solid(clamp)
+check min_wall(clamp) >= 1.6
+check depth(clamp.split) >= 1.5   // split gap the bolt closes onto the bar

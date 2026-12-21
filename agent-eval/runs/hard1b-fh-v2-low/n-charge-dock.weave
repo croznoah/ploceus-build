@@ -1,0 +1,28 @@
+design charge_dock "Nightstand dock: phone + earbuds case, USB-C, rear cable exits"
+param wall = 3 in 2..5
+param phone_t = 13 in 9..16
+param phone_w = 82 in 70..90
+param bud_w = 64 in 50..70
+param bud_t = 26 in 20..32
+param h = 32 in 25..40
+
+part base material PETG {
+  body   = rounded_box(size(175, 80), h: h, r: 8)
+  phone  = cut box(x: phone_w, y: phone_t, z: 22) at {x: -38, y: 2, z: h - 22}
+  plug1  = cut box(x: 13, y: 8, z: 14) at {x: -38, y: 0, z: 0}
+  chan1  = cut box(x: 8, y: 42, z: 6) at {x: -38, y: 21, z: 0}
+  buds   = cut box(x: bud_w, y: bud_t, z: 16) at {x: 48, y: 0, z: h - 16}
+  plug2  = cut box(x: 13, y: 8, z: 18) at {x: 48, y: 0, z: 0}
+  chan2  = cut box(x: 8, y: 42, z: 6) at {x: 48, y: 21, z: 0}
+  soft   = fillet outside 1.2
+}
+check single_solid(base)
+check min_wall(base) >= 1.6
+check width(base.phone) >= 80
+check depth(base.phone) >= 12
+check width(base.plug1) >= 12
+check width(base.buds) >= 62
+check depth(base.buds) >= 25
+check width(base.chan1) >= 6
+check width(base.plug2) >= 12
+check width(base.chan2) >= 6

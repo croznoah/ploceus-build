@@ -1,0 +1,59 @@
+bike_telemetry_box: Downtube-mounted box for ESP32 + 600 mAh LiPo + IMU, with a sliding battery door
+built in 525 ms, 6 parts, 0 errors, 0 warnings; 7 checks pass
+untested: nothing is modelled in `box.usb` 3.4 x 16 x 10.5 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part tube (reference): 220 x 31.8 x 31.8 mm (x -110..110, y -15.9..15.9, z -36.6..-4.8), 174,729 mm³, 3 faces
+  body  cylinder d31.8 h220 at … along +x      +174,729 mm³  [x -110..110, y -15.9..15.9, z -36.6..-4.8]
+
+part battery (reference): 50 x 34 x 6 mm (x -58..-8, y -17..17, z 2.4..8.4), 10,200 mm³, 6 faces
+  cell  box 50x34x6 at …       +10,200 mm³  [x -58..-8, y -17..17, z 2.4..8.4]
+
+part esp32 (reference): 52 x 28 x 4.8 mm (x 12..64, y -14..14, z 6.4..11.2), 2,340.3 mm³, 22 faces, 3 SEPARATE SOLIDS (not joined)
+  pcb   box 52x28x1.6 at …                                  +2,329.6 mm³  [x 12..64, y -14..14, z 6.4..8]
+  conn  box 6x9x3.2 at …                                      +172.8 mm³  [x 58..64, y -4.5..4.5, z 8..11.2]
+  usb   port 9x3.2 plug 30 on conn.side(+x), also opens through conn.side(-x), pcb.top, conn.side(+y), conn.top, conn.side(-y)      −162.1 mm³  [x 58..64, y -4.5..4.5, z 8..11.2]
+
+part imu (reference): 16 x 21 x 1.6 mm (x -4.8..11.2, y -10.5..10.5, z 6.4..8), 537.6 mm³, 6 faces
+  pcb  box 16x21x1.6 at …        +537.6 mm³  [x -4.8..11.2, y -10.5..10.5, z 6.4..8]
+
+part box (PETG): 136.8 x 42.8 x 38.2 mm (x -68.4..68.4, y -21.4..21.4, z -12..26.2), 67,450.5 mm³, 72 faces, keeps 86.9 ml of water standing after a rinse (20 mm deep), 1 hole or loop through
+  body     box 136.8x42.8x26.2                                 +153,402 mm³  [x -68.4..68.4, y -21.4..21.4, z 0..26.2]
+  cavity   box 130x36x26.2 at …                                −111,384 mm³  [x -65..65, y -18..18, z 2.4..26.2]
+  groove   box 136.8x39.2x2 at …                               −1,184.8 mm³  [x -66.1..68.4, y -19.6..19.6, z 22.4..24.4]
+  slotend  box 10x36x26.2 at …                                   −220.3 mm³  [x 63.4..68.4, y -18..18, z 22.4..26.2]
+  block    box 6x36x20 at …                                      +4,320 mm³  [x -65..-59, y -18..18, z 2.4..22.4]
+  lock     hole d2.5 (M3 tap) on block.top at … through 10         −50.3 mm³  [x -63.25..-60.75, y -1.25..1.25, z 12.15..22.4]
+  divider  box 2x36x10 at …                                        +720 mm³  [x -7..-5, y -18..18, z 2.4..12.4]
+  posts    cylinder d5 h4 x4                                     +314.2 mm³  [x 12.5..63.5, y -13.5..13.5, z 2.4..6.4]
+  imupad   box 16.4x19x4 at …                                  +1,246.4 mm³  [x -5..11.4, y -9.5..9.5, z 2.4..6.4]
+  usb      rounded_box 5.4x16x10.5 r1.5 at …                     −570.6 mm³  [x 65..68.4, y -8..8, z 4.35..14.85]
+  saddle   box 110x36x12 at …                                   +47,520 mm³  [x -55..55, y -18..18, z -12..0]
+  cradle   cylinder d32.4 h240 at … along +x                  −15,902.3 mm³  [x -55..55, y -13.67..13.67, z -12..-4.5]
+  straps   box 24x40x10.1 at … mirror +x x2, mirrored         −10,513.6 mm³  [x -47..47, y -18..18, z -12..-1.9]
+  soft     fillet 1 on 5 edges                                      −69 mm³
+  corners  fillet 3 on 3 edges (2 of them: 25 mm each, part of the ? and ? outlines: 27 mm long each)      −177.2 mm³
+
+part door (PETG): 138.25 x 38.7 x 8 mm (x -65.85..72.4, y -19.35..19.35, z 19.8..27.8), 18,784.5 mm³, 19 faces, 1 hole or loop through
+  plate  box 134.25x38.7x1.7 at …                   +8,832.3 mm³  [x -65.85..68.4, y -19.35..19.35, z 22.55..24.25]
+  top    box 133.15x35.5x1.95 at …                  +9,217.3 mm³  [x -64.75..68.4, y -17.75..17.75, z 24.25..26.2]
+  pull   box 4x24x8 at …                                +768 mm³  [x 68.4..72.4, y -12..12, z 19.8..27.8]
+  screw  hole d3.4 (M3 clearance) at … through         −33.1 mm³  [x -63.7..-60.3, y -1.7..1.7, z 22.55..26.2]
+
+checks
+  pass  single_solid(box)
+  pass  min_wall(box) >= 1.6  (min_wall(box) is 1.751 mm, between `block.side(+x)` and `lock.bore` near (-59.9, 0.1, 19))
+  pass  gap(box, battery) >= 0  (gap(box, battery) is 0 mm)
+  pass  plugs_in(esp32.usb)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))
+  pass  height(box.usb) >= 9.2  (height(box.usb) is 10.5 mm)
+  pass  height(box.straps) >= 10  (height(box.straps) is 10.1 mm)
+  pass  width(box.straps) >= 20  (width(box.straps) is 94 mm)
+note: motion: `door` slide along +x, 0..60 mm: moves freely, hits nothing
+note: screws: M3 through `door.screw` x1 first bite into `box` 3.8 mm below the hole's face (through 3.65 mm of `door`, then a 0.15 mm gap)
+note: stands on the table (z -12) on: `box.saddle` within x -55..55, y -18..18; `box.cradle` within x -55..55, y -13.7..13.7; `box.straps` (2 copies) within x -47..47, y -18..18
+note: drops: `tube`, let go where it is modelled, does not stay: it falls clear of everything near x 0, y 0
+note: hardware: 1x M3x10 countersunk at `door.screw`: 10 mm long from the face (head sunk in); thread 6.2 mm into `box`
+note: bill of materials: make box (85.7 g PETG, 67.5 cm³), door (23.9 g PETG, 18.8 cm³); buy M3x10 countersunk (door lock screw); not made here (reference) tube, battery, esp32, imu
+note: sharp outside edges running into the rounds on `box`: 8 (4 along x [x -65.4..68.4, y -21.4, z 0] [x -65.4..68.4, y 21.4, z 0] [x -65..67.4, y -18, z 26.2] [x -65..67.4, y 18, z 26.2]; 4 along z [x 68.4, y -21.4, z 0..25.2] [x 68.4, y 21.4, z 0..25.2] [x 68.4, y 18, z 24.4..25.2] [x 68.4, y -18, z 24.4..25.2])
+note: gaps between parts: `tube` to `box` 0.29 mm at the closest, near (-54.3, -12.6, -10.7); `battery` touches `box` over x -58..-8, y -17..17, z 2.4; `esp32` touches `box` in 4 places: [x 12.5..17.5, y -13.5..-8.5, z 6.4], [x 12.5..17.5, y 8.5..13.5, z 6.4], [x 58.5..63.5, y -13.5..-8.5, z 6.4], [x 58.5..63.5, y 8.5..13.5, z 6.4]; `esp32` to `door` 9.66 mm at the closest, near (66.2, 4.5, 15.5); `imu` touches `box` over x -4.8..11.2, y -9.5..9.5, z 6.4; `box` touches `door` over x 68.4, y -12..12, z 19.8..22.4; 3 other pairs more than 10 mm apart
+note: hollows with nothing modelled in them: `box.usb` 3.4 x 16 x 10.5 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note: checked: the solids are valid and closed; 9 pairs of parts for overlap (0 overlap); 1 joint through its range of motion; walls at least 0.8 mm thick; standing water and tipping over, as modelled; 3 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength, overhangs and supports (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)

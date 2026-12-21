@@ -1,0 +1,13 @@
+design kettle "Tea kettle scale study - solid exterior mockup"
+param belly_r = 72 in 60..80
+param body_h = 82 in 70..95
+param grip_d = 11 in 8..14
+
+part kettle material PLA color "#c8553d" {
+  body  = revolve(polygon([0,0], [56,0], spline([66,8], [belly_r,30], [64,58], [40,body_h-4]), [34,body_h], [33,body_h+2], spline([26,body_h+8], [14,body_h+11]), [8,body_h+11.5], [0,body_h+11.5]))
+  knob  = add sphere(d: 16) at {x:0, y:0, z:body_h+17}
+  spout = add loft(circle(d: 28), circle(d: 11), at: [[50,0,14], [108,0,92]]) at {x:0, y:0, z:0}
+  posts = add sweep(circle(d: grip_d), along: path([-30,0,body_h-6], [-34,0,124], [34,0,124], [30,0,body_h-6], r: 26))
+}
+check single_solid(kettle)
+check height(kettle) <= 135

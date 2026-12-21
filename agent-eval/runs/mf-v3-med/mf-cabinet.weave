@@ -1,0 +1,75 @@
+design desk_drawers "Desktop 3-drawer cabinet with phone tray top"
+param W = 120
+param D = 170
+param H = 140
+param wall = 2.4 in 1.6..4
+param top_t = 5
+param bot_t = 3
+param shelf_t = 2.4
+param gap = 0.3
+param phone_w = 80
+param recess = 2.5
+// bottom drawer exactly 2x the height of each upper drawer
+let dh = (H - top_t - bot_t - 2*shelf_t - 3*2*gap) / 4
+let dh1 = 2*dh
+let bay = dh + 2*gap
+let bay1 = dh1 + 2*gap
+let z1 = bot_t + gap
+let z2 = bot_t + bay1 + shelf_t + gap
+let z3 = bot_t + bay1 + bay + 2*shelf_t + gap
+let dw = W - 2*wall - 2*gap
+let dd = D - wall - 1.5
+
+part frame material PLA {
+  shell  = box(W, D, h: H)
+  bays   = cut box(W - 2*wall, D - wall, h: H - top_t - bot_t) at {x: 0, y: -wall/2, z: bot_t}
+  s1     = add box(W - 2*wall, D - wall, h: shelf_t) at {x: 0, y: -wall/2, z: bot_t + bay1}
+  s2     = add box(W - 2*wall, D - wall, h: shelf_t) at {x: 0, y: -wall/2, z: bot_t + bay1 + bay + shelf_t}
+  tray   = cut box(phone_w, D - 6, h: recess + 1) at {x: 0, y: 3, z: H - recess}
+  edge   = fillet edges(shell.top, shell) 1.5
+}
+
+
+part phone reference {
+  body = rounded_box(78, 160, h: 8, r: 8) at {x: 0, y: -68 + 80, z: H - recess}
+}
+
+part drawer1 material PLA color "#d9a066" {
+  body   = box(dw, dd, h: dh1) at {x: 0, y: -D/2 + dd/2, z: z1}
+  bin    = cut pocket(inset: 1.6, depth: dh1 - 1.6, r: 3) on body.top
+  pull   = add box(x: 50, y: 14, z: 5) on body.side(-y) at {z: z1 + dh1 - 6}
+  round  = fillet pull.edges 1
+}
+
+part drawer2 material PLA color "#d9a066" {
+  body   = box(dw, dd, h: dh) at {x: 0, y: -D/2 + dd/2, z: z2}
+  bin    = cut pocket(inset: 1.6, depth: dh - 1.6, r: 3) on body.top
+  pull   = add box(x: 50, y: 14, z: 5) on body.side(-y) at {z: z2 + dh - 6}
+  round  = fillet pull.edges 1
+}
+
+part drawer3 material PLA color "#d9a066" {
+  body   = box(dw, dd, h: dh) at {x: 0, y: -D/2 + dd/2, z: z3}
+  bin    = cut pocket(inset: 1.6, depth: dh - 1.6, r: 3) on body.top
+  pull   = add box(x: 50, y: 14, z: 5) on body.side(-y) at {z: z3 + dh - 6}
+  round  = fillet pull.edges 1
+}
+
+assembly {
+  drawer1 slide -y range [0, 110] "open"
+  drawer2 slide -y range [0, 110] "open"
+  drawer3 slide -y range [0, 110] "open"
+}
+check single_solid(frame)
+check min_wall(frame) >= 1.6
+check gap(frame, drawer1) >= 0.2
+check width(frame.tray) >= 79
+check gap(frame, phone) >= 0
+check height(drawer1.body) >= 62.6
+check height(drawer1.body) <= 62.8
+check height(drawer2.body) >= 31.3
+check height(drawer2.body) <= 31.4
+check height(drawer3.body) >= 31.3
+check height(drawer3.body) <= 31.4
+check gap(frame, drawer2) >= 0.2
+check gap(frame, drawer3) >= 0.2

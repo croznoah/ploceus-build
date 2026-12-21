@@ -1,0 +1,38 @@
+design bag_clip "Two-piece hinged chip-bag clip with zig-zag jaws, pin hinge and snap latch"
+
+param W = 16          // clip width (y)
+param kd = 9          // knuckle diameter
+param pin_d = 3       // 3 mm steel rod (or printed pin)
+param kg = 0.4        // knuckle side gap
+let az = 7.5          // hinge axis height (mid-gap)
+let ki = 3            // half-width of middle (upper) knuckle
+
+// Lower jaw: side profile (x, z) extruded along +y, ribbed top
+part lower material PETG color "#e8823a" {
+  body   = polygon([0, 0], [110, 0], [110, 7], [106, 7], [105, 6], [103, 8], [101, 6], [99, 8], [97, 6], [95, 8], [93, 6], [91, 8], [89, 6], [87, 8], [85, 6], [83, 8], [81, 6], [79, 8], [77, 6], [75, 8], [73, 6], [71, 8], [69, 6], [67, 8], [65, 6], [63, 8], [61, 6], [59, 8], [57, 6], [55, 8], [53, 6], [51, 8], [49, 6], [47, 8], [45, 6], [43, 8], [41, 6], [39, 8], [37, 6], [35, 8], [33, 6], [31, 8], [29, 6], [27, 8], [25, 6], [23, 8], [21, 6], [19, 8], [17, 6], [15, 8], [13, 6], [11, 8], [10, 7], [0, 7], h: W) at {x: 0, y: -W/2, z: 0} along +y
+  knuck  = add cylinder(d: kd, h: W) at {x: 0, y: -W/2, z: az} along +y
+  slot   = cut cylinder(d: kd + 0.8, h: 2*ki + 2*kg) at {x: 0, y: -ki - kg, z: az} along +y
+  bore   = cut hole(d: pin_d + 0.1, depth: W) at {x: 0, y: -W/2, z: az} along +y
+}
+
+// Upper jaw: complementary ribs 1 mm higher (~0.7 mm normal gap), latch tab + snap hook
+part upper material PETG color "#3a7be8" {
+  body   = polygon([0, 8], [10, 8], [11, 9], [13, 7], [15, 9], [17, 7], [19, 9], [21, 7], [23, 9], [25, 7], [27, 9], [29, 7], [31, 9], [33, 7], [35, 9], [37, 7], [39, 9], [41, 7], [43, 9], [45, 7], [47, 9], [49, 7], [51, 9], [53, 7], [55, 9], [57, 7], [59, 9], [61, 7], [63, 9], [65, 7], [67, 9], [69, 7], [71, 9], [73, 7], [75, 9], [77, 7], [79, 9], [81, 7], [83, 9], [85, 7], [87, 9], [89, 7], [91, 9], [93, 7], [95, 9], [97, 7], [99, 9], [101, 7], [103, 9], [105, 7], [106, 8], [110, 8], [110, 10], [118, 10], [118, 15], [0, 15], h: W) at {x: 0, y: -W/2, z: 0} along +y
+  knuck  = add cylinder(d: kd, h: 2*ki) at {x: 0, y: -ki, z: az} along +y
+  slot1  = cut cylinder(d: kd + 0.8, h: W/2 - ki + kg + 1) at {x: 0, y: -W/2 - 1, z: az} along +y
+  slot2  = cut cylinder(d: kd + 0.8, h: W/2 - ki + kg + 1) at {x: 0, y: ki - kg, z: az} along +y
+  bore   = cut hole(d: pin_d + 0.4, depth: W) at {x: 0, y: -W/2, z: az} along +y
+  hook   = add snap_hook(w: 10, overlap: 0.8, l: 10.4, release: 55) on body.side(53) at {x: 110.3, y: 0} toward -x
+}
+
+part pin material steel color "#b0b0b0" {
+  rod = cylinder(d: pin_d, h: W) at {x: 0, y: -W/2, z: az} along +y
+}
+
+assembly {
+  upper hinge -y at {x: 0, z: az} range [0, 35] "open jaws"
+}
+
+check single_solid(lower)
+check single_solid(upper)
+check min_wall(upper) >= 1.2

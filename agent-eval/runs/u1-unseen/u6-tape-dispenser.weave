@@ -1,0 +1,68 @@
+design tape_dispenser "Desktop masking-tape dispenser: 25 mm roll, 76 mm core, 110 mm max OD"
+
+param tape_w   = 25
+param core_id  = 76
+param roll_od  = 110
+param base_h   = 14
+param plate_t  = 8
+param axle_d   = 10
+param slot_c   = 0.4          // radial clearance axle-in-cradle
+
+let zc      = base_h + 14 + roll_od / 2         // axle height (14 mm under a full roll)
+let gap_in  = tape_w + 2 * 1.5 + 2 * 0.5         // collars + running clearance
+let px      = gap_in / 2                          // inner face of a side plate
+let sw      = axle_d / 2 + slot_c                 // slot half width
+let ledge_z = 22      // tear edge sits below the axle line: tape pull always points forward-and-down
+let front_y = -66.5   // ledge front, 3.5 mm behind the base nose (room for the edge round)
+
+part roll reference color "#d9c48f" {
+  tape = tube(od: roll_od, id: core_id, h: tape_w) at {x: -tape_w / 2, y: 0, z: zc} along +x
+}
+
+part frame material PETG color "#3b4048" {
+  base   = rounded_box(size(px * 2 + 2 * plate_t + 16, 120), h: base_h, r: 10) at {x: 0, y: -10, z: 0}   // y -70..50
+  // side plates, drawn from the right (y, z)
+  plates = add polygon([-46, 6], [42, 6], [42, 26, 14], [18, zc + 14, 10], [-14, zc + 14, 10], [-34, 44, 16], h: plate_t) at [{x: px, y: 0, z: 0}, {x: -px - plate_t, y: 0, z: 0}] along +x
+  // open cradle: vertical slot; tape pull (forward + down) bears on the full-height front wall and the round seat
+  cradle = cut box(x: 2 * px + 2 * plate_t + 4, y: 2 * sw, z: 20) at {x: 0, y: 0, z: zc}
+  seat   = cut cylinder(d: 2 * sw, h: 2 * px + 2 * plate_t + 4) at {x: -px - plate_t - 2, y: 0, z: zc} along +x
+  mouth  = chamfer edges(plates.side(4), cradle) 1.5
+  // front tear-off ledge
+  ledge  = add polygon([front_y, 6], [front_y + 18, 6], [front_y + 18, ledge_z - 4, 4], [front_y + 12, ledge_z], [front_y, ledge_z], h: px * 2 + 2 * plate_t) at {x: -px - plate_t, y: 0, z: 0} along +x
+  blade_pk = cut box(x: 30.4, y: 12.4, z: 0.6) at {x: 0, y: front_y + 5.2, z: ledge_z - 0.6}
+  blade_sc = cut hole(M3 tap, depth: 10) on blade_pk.floor at [{x: -10, y: front_y + 6}, {x: 10, y: front_y + 6}]
+  weight = cut rounded_box(size(px * 2 + 2 * plate_t - 4, 70), h: 8, r: 6) at {x: 0, y: -10, z: 0}
+  soft   = fillet base.top.edges 1.5
+}
+
+part spool material PETG color "#e07a2e" {
+  hub    = cylinder(d: core_id - 0.6, h: tape_w + 1.5) at {x: -tape_w / 2, y: 0, z: zc} along +x
+  collar = add cylinder(d: core_id + 6, h: 1.5) at {x: -tape_w / 2 - 1.5, y: 0, z: zc} along +x   // one flange: roll slides on from +x
+  lighten = cut cylinder(d: core_id - 10, h: 11) at [{x: -tape_w / 2 - 1.5 - 0.01, y: 0, z: zc}, {x: tape_w / 2 + 1.5 - 11 + 0.01, y: 0, z: zc}] along +x
+  axle   = add cylinder(d: axle_d, h: 2 * px + 2 * plate_t + 1) at {x: -px - plate_t - 0.5, y: 0, z: zc} along +x
+  knob   = add cylinder(d: 18, h: 4) at [{x: px + plate_t + 0.5, y: 0, z: zc}, {x: -px - plate_t - 4.5, y: 0, z: zc}] along +x
+}
+
+part blade reference color "#b8bec6" {
+  strip = box(x: 30, y: 12, z: 0.5) at {x: 0, y: front_y + 5, z: ledge_z - 0.6}
+  holes = cut hole(d: 3.2) on strip.top at [{x: -10, y: front_y + 6}, {x: 10, y: front_y + 6}] through
+}
+
+assembly {
+  spool slide +z range [0, 60] "lift spool + roll out of the cradles"
+  roll with spool
+}
+
+part ballast reference fixed color "#7a7f86" {
+  // steel/lead-free ballast plate, glued into the underside pocket
+  slab = rounded_box(size(px * 2 + 2 * plate_t - 5, 69), h: 6, r: 5.5) at {x: 0, y: -10, z: 1}
+}
+
+
+hardware M3x8 pan x2 at frame.blade_sc "blade screws"
+
+check single_solid(frame)
+check single_solid(spool)
+check min_wall(frame) >= 1.6
+check gap(roll, frame) >= 1.5
+check gap(spool, frame) >= 0.3

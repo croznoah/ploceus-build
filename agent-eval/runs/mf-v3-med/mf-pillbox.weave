@@ -1,0 +1,41 @@
+design pillbox "Pill box 70x40x20, two compartments, lid sliding out along +x in side grooves"
+param L = 70
+param div_t = 1.6
+param W = 40
+param H = 20
+param wall = 3
+param floor_t = 2
+param lid_t = 2
+param g_depth = 1.5        // groove depth into walls
+param clr = 0.25
+
+let g_z0 = H - 4            // groove bottom
+let g_h = lid_t + 2*0.2     // groove height
+let gw = W - 2*wall + 2*g_depth   // groove width (y)
+
+part box_body fixed material PETG {
+  base   = box(L, W, h: H)
+  cavity = cut box(L - 2*wall, W - 2*wall, h: H) at {x: 0, y: 0, z: floor_t}
+  groove = cut box(L - wall + g_depth, gw, h: g_h) at {x: (wall - g_depth)/2, y: 0, z: g_z0}
+  endcut = cut box(wall + 1, gw, h: H) at {x: L/2 - wall/2 + 0.5, y: 0, z: g_z0}
+  divider = add box(div_t, W - 2*wall + 0.2, h: g_z0 - 0.4 - floor_t + 0.1) at {x: 0, y: 0, z: floor_t - 0.1}
+  soft   = fillet base.side(-x).edges 1
+}
+
+part lid material PETG color "#4fa3d9" {
+  plate = box(L - wall + g_depth - clr, gw - 2*clr, h: lid_t) at {x: (wall - g_depth + clr)/2, y: 0, z: g_z0 + 0.2}
+  band  = add box(L - wall - clr, W - 2*wall - 2*clr, h: H - g_z0 - 0.2 - lid_t) at {x: (wall + clr)/2, y: 0, z: g_z0 + 0.2 + lid_t}
+  grip1 = cut box(1.2, 20, h: 1) at {x: L/2 - 8, y: 0, z: H - 0.6}
+  grip2 = cut box(1.2, 20, h: 1) at {x: L/2 - 11, y: 0, z: H - 0.6}
+  grip3 = cut box(1.2, 20, h: 1) at {x: L/2 - 14, y: 0, z: H - 0.6}
+}
+
+assembly {
+  lid slide +x range [0, 70] "slide open"
+}
+
+check single_solid(box_body)
+check single_solid(lid)
+check min_wall(box_body) >= 1.4
+check gap(lid, box_body) >= 0.15
+check gap(lid, box_body.divider) >= 0.3

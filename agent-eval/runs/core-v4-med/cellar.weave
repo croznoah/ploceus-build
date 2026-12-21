@@ -1,0 +1,33 @@
+design salt_cellar "Salt cellar with captured sliding lid"
+param L = 72 in 60..104
+param H = 48 in 40..104
+param wall = 5 in 4..8
+param groove = 2.5 in 1.5..3
+param clr = 0.3 in 0.15..0.5
+param floor_t = 4
+let cav = L - 2*wall
+let ch_z = H - 8          // channel bottom
+let ch_h = 3              // channel height
+let lip_z = ch_z + ch_h
+
+part body material PETG {
+  base    = rounded_box(size(L, L), h: H, r: 6)
+  cavity  = cut box(cav, cav, h: H - floor_t) at {x: 0, y: 0, z: floor_t}
+  channel = cut box(cav + 2*groove, L/2 + cav/2 + groove, h: ch_h) at {x: 0, y: (L/2 - cav/2 - groove)/2, z: ch_z}
+  mouth   = cut box(cav + 2*groove, wall + 1, h: H - ch_z + 1) at {x: 0, y: L/2 - wall/2 + 0.5, z: ch_z}
+}
+
+part lid material PETG color "#c9a27a" {
+  plate = box(cav + 2*groove - 2*clr, L/2 + cav/2 + groove - clr, h: ch_h - 2*clr) at {x: 0, y: (L/2 - cav/2 - groove + clr)/2, z: ch_z + clr}
+  top   = add box(cav - 2*clr, L/2 + cav/2 - clr, h: H - lip_z - clr) at {x: 0, y: (L/2 - cav/2 + clr)/2, z: lip_z - clr}
+  grip  = cut slot(26, 13) on top.top at {y: L/2 - 14} through 2.5
+}
+assembly {
+  lid slide +y range [0, 80] "slide out for cleaning"
+}
+check single_solid(body)
+check single_solid(lid)
+check min_wall(body) >= 1.6
+check gap(lid, body) >= 0.2
+check volume(body.cavity) >= 70000
+check fits_bed(body, bed: size(105,105,105))

@@ -1,0 +1,13 @@
+design spacer "Round spacer 20 x 12 with 8.5 mm bore"
+// Shape: plain turned ring; chamfered outer edges only; bore fits an M8 bolt.
+param od = 20
+param h = 12
+param bore = 8.5
+part spacer material PETG {
+  body = cylinder(d: od, h: h)
+  hole = cut hole(d: bore) on body.top through
+  bevel = chamfer edges(body.top, body) 1
+  bevel2 = chamfer edges(body.bottom, body) 1
+}
+check single_solid(spacer)
+check height(spacer) <= 12

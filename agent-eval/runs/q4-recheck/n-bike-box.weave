@@ -1,0 +1,70 @@
+design bike_telemetry_box "Downtube sensor box (ESP32 + 600mAh LiPo + IMU) with sliding battery door"
+
+param wall    = 3.5 in 2.4..5
+param floor_t = 2.4 in 1.6..4
+param in_l    = 100 in 90..130      // along the tube (x)
+param in_w    = 54  in 50..70
+param in_h    = 22  in 16..30
+param tube_d  = 31.8                // downtube OD
+param gr_d    = 1.6                 // door groove depth into each side wall
+param gr_h    = 2.5                 // door groove height
+param clr     = 0.25                // sliding clearance per side
+param strap_w = 22                  // velcro / rubber strap width
+
+let out_l  = in_l + 2*wall
+let out_w  = in_w + 2*wall
+let zg     = floor_t + in_h          // groove floor
+let top_z  = zg + gr_h + 1.5         // top of the lips
+let tube_z = -6 - tube_d/2 - 0.3     // tube axis (tube top 6 mm under the box floor)
+let p_z    = floor_t - 0.5
+let lock   = {x: in_l/2 - 2.5, y: 0}
+
+part downtube reference fixed color "#555555" {
+  tube = cylinder(d: tube_d, h: 180) at {x: -90, y: 0, z: tube_z} along +x
+}
+
+part electronics reference color "#2e7d32" {
+  esp32 = box(52, 28, h: 1.6) at {x: -23, y: -11, z: floor_t + 4}
+  imu   = add box(21, 16, h: 1.6) at {x: -29, y: 16, z: floor_t + 4}
+  lipo  = add box(34, 50, h: 6.5) at {x: 24, y: 0, z: floor_t}
+}
+
+part body material PETG color "#e8823a" {
+  shell   = box(out_l, out_w, h: top_z)
+  cavity  = cut box(in_l, in_w, h: in_h + 10) at {x: 0, y: 0, z: floor_t}
+  // door grooves: both side walls + the -x end wall (end stop), open at +x
+  groove  = cut box(out_l/2 + 1 + in_l/2 + gr_d, in_w + 2*gr_d, h: gr_h) at {x: (out_l/2 + 1 - in_l/2 - gr_d)/2, y: 0, z: zg}
+  // +x end wall stops at the groove floor so the door slides out
+  endcut  = cut box(wall + 2, in_w + 2*gr_d, h: 10) at {x: in_l/2 + (wall + 2)/2, y: 0, z: zg}
+  // low divider keeps the LiPo off the board
+  divider = add box(2, in_w, h: 3.5) at {x: 3.6, y: 0, z: p_z}
+  posts   = add cylinder(d: 5, h: 4.5) at [{x: -46, y: -22, z: p_z}, {x: 0.5, y: -22, z: p_z}, {x: -46, y: 0, z: p_z}, {x: 0.5, y: 0, z: p_z}]
+  pilots  = cut hole(d: 2.5, depth: 4) on posts.top
+  imu_pst = add cylinder(d: 4, h: 4.5) at [{x: -37, y: 16, z: p_z}, {x: -21, y: 16, z: p_z}]
+  // door lock-screw boss at the +x end
+  boss    = add box(6, 10, h: zg - p_z) at {x: in_l/2 - 2.5, y: 0, z: p_z}
+  lock_h  = cut hole(M3 tap) on boss.top at lock through 14
+  // USB access for charging / flashing the ESP32
+  usb     = cut port(12, 7) on shell.side(-x) at {y: -11, z: floor_t + 5.5} through wall
+  // saddle onto the downtube + two strap slots
+  saddle  = add box(out_l, 38, h: 12) at {x: 0, y: 0, z: -12}
+  tubecut = cut cylinder(d: tube_d + 0.6, h: out_l + 10) at {x: -out_l/2 - 5, y: 0, z: tube_z} along +x
+  straps  = cut box(strap_w + 1, 3.5, h: 50) at [{x: -32, y: -25, z: -3.05}, {x: 32, y: -25, z: -3.05}] along +y
+}
+
+part door material PETG color "#37474f" {
+  plate  = box(out_l/2 + in_l/2 + gr_d - clr, in_w + 2*gr_d - 2*clr, h: gr_h - 2*clr) at {x: (out_l/2 - in_l/2 - gr_d + clr)/2, y: 0, z: zg + clr}
+  screw  = cut hole(M3 clearance) on plate.top at lock through
+  grip   = cut box(3, 30, h: 1) at [{x: out_l/2 - 12, y: 0, z: zg + gr_h - clr - 1}, {x: out_l/2 - 17, y: 0, z: zg + gr_h - clr - 1}]
+}
+
+assembly {
+  door slide +x range [0, 80] "slide door open"
+}
+
+hardware M3x10 pan x1 at door.screw "door lock screw"
+
+check single_solid(body)
+check min_wall(body) >= 1.2
+check gap(door, body) >= 0.2
+check width(body.endcut) >= 3

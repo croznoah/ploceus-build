@@ -1,0 +1,89 @@
+design board_box_family "Matching screw-lid enclosures for 100x70 and 65x45 boards"
+
+// ---- shared family style ----
+param wall    = 2.4 in 1.6..4
+param floor_t = 2.4 in 1.6..4
+param r_out   = 7 in 2..10         // corner rounding radius
+param gap     = 6 in 5..10         // board edge to inner wall (room for lid pillars)
+param stand_h = 5 in 3..10         // PCB standoff height
+param boss_d  = 7 in 6..9          // PCB boss diameter
+param pil_d   = 6.5 in 6..8        // lid screw pillar diameter
+param lid_t   = 2.4 in 2..4
+param foot_d  = 10 in 6..14
+param foot_h  = 1.6 in 1..3
+param soft    = 1.2 in 0.6..2
+
+// ---- big enclosure: 100 x 70 board, M3 holes 4 mm in ----
+let bL = 100
+let bW = 70
+let bH = 25                         // body height (headroom above board ~16 mm)
+let bx = 0
+let b_in  = size(bL + 2*gap, bW + 2*gap)
+let b_out = size(b_in.x + 2*wall, b_in.y + 2*wall)
+
+// ---- small enclosure: 65 x 45 board, M2.5 holes 3.5 mm in ----
+let sL = 65
+let sW = 45
+let sH = 20
+let sx = 110
+let s_in  = size(sL + 2*gap, sW + 2*gap)
+let s_out = size(s_in.x + 2*wall, s_in.y + 2*wall)
+
+part big_body material PETG color "#2f3b48" {
+  shell  = rounded_box(b_out, h: bH, r: r_out) at {x: bx, y: 0, z: foot_h}
+  cavity = cut pocket(inset: wall, depth: bH - floor_t, r: r_out - wall) on shell.top
+  bosses = add cylinder(d: boss_d, h: stand_h) on cavity.floor at corners(bL - 8, bW - 8)
+  pcb_sc = cut hole(M3 tap) on bosses.top through stand_h
+  pillars= add cylinder(d: pil_d, h: bH - floor_t) on cavity.floor at corners(b_in.x - pil_d + 1, b_in.y - pil_d + 1)
+  lid_sc = cut hole(M3 tap) on shell.top at corners(b_in.x - pil_d + 1, b_in.y - pil_d + 1) through 12
+  feet   = add cylinder(d: foot_d, h: foot_h) on shell.bottom at corners(b_out.x - 2*r_out - 4, b_out.y - 2*r_out - 4)
+  round  = fillet edges(shell.bottom, shell) soft
+}
+
+part big_lid material PETG color "#e8823a" {
+  plate  = rounded_box(b_out, h: lid_t, r: r_out) at {x: bx, y: 0, z: foot_h + bH}
+  screws = cut hole(M3 clearance) on plate.top at corners(b_in.x - pil_d + 1, b_in.y - pil_d + 1) through
+  round  = fillet plate.top.edges soft
+}
+
+part small_body material PETG color "#2f3b48" {
+  shell  = rounded_box(s_out, h: sH, r: r_out) at {x: sx, y: 0, z: foot_h}
+  cavity = cut pocket(inset: wall, depth: sH - floor_t, r: r_out - wall) on shell.top
+  bosses = add cylinder(d: boss_d, h: stand_h) on cavity.floor at corners(sL - 7, sW - 7)
+  pcb_sc = cut hole(M2.5 tap) on bosses.top through stand_h
+  pillars= add cylinder(d: pil_d, h: sH - floor_t) on cavity.floor at corners(s_in.x - pil_d + 1, s_in.y - pil_d + 1)
+  lid_sc = cut hole(M3 tap) on shell.top at corners(s_in.x - pil_d + 1, s_in.y - pil_d + 1) through 12
+  feet   = add cylinder(d: foot_d, h: foot_h) on shell.bottom at corners(s_out.x - 2*r_out - 4, s_out.y - 2*r_out - 4)
+  round  = fillet edges(shell.bottom, shell) soft
+}
+
+part small_lid material PETG color "#e8823a" {
+  plate  = rounded_box(s_out, h: lid_t, r: r_out) at {x: sx, y: 0, z: foot_h + sH}
+  screws = cut hole(M3 clearance) on plate.top at corners(s_in.x - pil_d + 1, s_in.y - pil_d + 1) through
+  round  = fillet plate.top.edges soft
+}
+
+part big_board reference color "#3c8d40" {
+  pcb   = box(bL, bW, h: 1.6) at {x: bx, y: 0, z: foot_h + floor_t + stand_h}
+  holes = cut hole(d: 3.2) on pcb.top at corners(bL - 8, bW - 8) through
+}
+
+part small_board reference color "#3c8d40" {
+  pcb   = box(sL, sW, h: 1.6) at {x: sx, y: 0, z: foot_h + floor_t + stand_h}
+  holes = cut hole(d: 2.7) on pcb.top at corners(sL - 7, sW - 7) through
+}
+
+assembly {
+  big_lid   slide +z range [0, 30] "lift big lid"
+  small_lid slide +z range [0, 30] "lift small lid"
+}
+
+hardware M3x6 x4 at big_body.pcb_sc "big board screws"
+hardware M2_5x6 x4 at small_body.pcb_sc "small board screws"
+hardware M3x12 x4 at big_lid.screws "big lid screws"
+hardware M3x12 x4 at small_lid.screws "small lid screws"
+
+check single_solid(big_body)
+check single_solid(small_body)
+check min_wall(big_body) >= 1.6
+check min_wall(small_body) >= 1.6

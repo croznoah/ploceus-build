@@ -1,0 +1,519 @@
+[
+ {
+  "task": "n-spacer",
+  "variant": "F",
+  "design_views": {},
+  "pass": true,
+  "secs": 5.7,
+  "model": "claude-sonnet-5-5",
+  "turns": 4,
+  "cost": 0.0955017,
+  "api_ms": 5385,
+  "in": 6,
+  "out": 602,
+  "cache_read": 33337,
+  "cache_write": 21534,
+  "tools": {
+   "Skill": 1,
+   "mcp__ploceus__shell": 1
+  },
+  "skills": [
+   "ploceus-edges"
+  ],
+  "builds": 1,
+  "build_errors": [],
+  "renders": 1,
+  "probes": 0,
+  "looks": 1,
+  "denied": [],
+  "reply": "I built the spacer in `design.weave`. It builds with 0 errors and 0 warnings, and both checks pass: it is a single solid and 12 mm tall.\n\n- **Size:** a 20 mm diameter cylinder, 12 mm tall, standing on z = 0.\n- **Bore:** an 8.5 mm hole straight through the middle. That leaves a 5.75 mm wall, and it clears an M8 bolt.\n- **Chamfers:** 1 mm on the outer edge at the top and at the bottom. The rim of the bore is left sharp, as you asked for outer edges only.\n- **Parameters:** the diameter, height and bore are named parameters at the top of the file, so you can change them easily.\n\nThe section view shows the bore running the full height and a 1 mm bevel at each end of the outside.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(spacer)",
+       "pass": true
+      },
+      {
+       "text": "height(spacer) <= 12",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "spacer",
+       "size": [
+        20,
+        20,
+        12
+       ],
+       "lo": [
+        -10,
+        -10,
+        0
+       ],
+       "hi": [
+        10,
+        10,
+        12
+       ],
+       "volume": 3028.233519,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.630881983125
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "level": 0,
+     "retry": false,
+     "references": false,
+     "unresolved": "",
+     "revision": "7a549ca90cdad8e7159b767a6339334455bac81af3ff5e5a1038a52cf5da43d4",
+     "clean": true,
+     "view": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0788548,
+    "renders": 1
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.0955017
+  ]
+ },
+ {
+  "task": "n-drawer-unit",
+  "variant": "F",
+  "design_views": {},
+  "pass": true,
+  "secs": 53.0,
+  "model": "claude-sonnet-5-5",
+  "turns": 6,
+  "cost": 0.2212584,
+  "api_ms": 51585,
+  "in": 10,
+  "out": 6041,
+  "cache_read": 102004,
+  "cache_write": 37657,
+  "tools": {
+   "Skill": 1,
+   "mcp__ploceus__shell": 3
+  },
+  "skills": [
+   "ploceus-assembly"
+  ],
+  "builds": 3,
+  "build_errors": [],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I built the organiser as four parts in `design.weave`. It builds with 0 errors and 0 warnings, and every check I wrote passes.\n\n- **Case:** 120 \u00d7 97.5 \u00d7 90 mm with a 3 mm floor and a 4 mm divider between two drawer bays. Together with the 2.5 mm back plate it is 120 \u00d7 100 \u00d7 90 mm overall.\n- **Back plate:** a separate part that closes the rear of the case. It is not clipped or screwed on yet, so you would need to glue it or add a rebate.\n- **Drawers:** each is a 111 \u00d7 91 mm tray, 33 mm deep, with a 3 mm front panel and a 36 \u00d7 9 mm bar pull that stands 8.5 mm proud of the front. They run in the case with 0.5 mm clearance a side, and each holds about 270 ml.\n- **Stop:** two small tabs on each drawer's side walls hit a lintel across the front opening. The build confirms the drawer slides freely for 51 mm and is stopped there, with about 43 mm of the drawer still inside the case. Pushing it past 51 mm gave the collision warning, which is why I set the range to 51.\n\nThe tabs sit under the lintel, so the drawers cannot go in from the front. Slide them in from the open back and then fit the back plate. That is also why the plate is a separate part.\n\nI did not put any real objects into the model as references, so the fit of pens, cards or other contents is not checked. I did not make separate concept scripts: the \"form studies\" and the A/B references were not used, and the drawer pulls are plain bars.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(box)",
+       "pass": true
+      },
+      {
+       "text": "gap(low_drawer, box) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "gap(up_drawer, box) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "min_wall(low_drawer) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        120,
+        97.5,
+        90
+       ],
+       "lo": [
+        -60,
+        -50,
+        0
+       ],
+       "hi": [
+        60,
+        47.5,
+        90
+       ],
+       "volume": 159680,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.1516429249762583
+      },
+      {
+       "name": "back",
+       "size": [
+        120,
+        2.5,
+        90
+       ],
+       "lo": [
+        -60,
+        47.5,
+        0
+       ],
+       "hi": [
+        60,
+        50,
+        90
+       ],
+       "volume": 27000,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 1.0
+      },
+      {
+       "name": "low_drawer",
+       "size": [
+        111,
+        102.5,
+        36.5
+       ],
+       "lo": [
+        -55.5,
+        -58.5,
+        3.5
+       ],
+       "hi": [
+        55.5,
+        44,
+        40
+       ],
+       "volume": 73301,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.17651035599582207
+      },
+      {
+       "name": "up_drawer",
+       "size": [
+        111,
+        102.5,
+        36.5
+       ],
+       "lo": [
+        -55.5,
+        -58.5,
+        47.5
+       ],
+       "hi": [
+        55.5,
+        44,
+        84
+       ],
+       "volume": 73301,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.17651035599582207
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "level": 1,
+     "retry": false,
+     "references": true,
+     "unresolved": "",
+     "revision": "b79457c69cf93a567f7bc727ffd4a4978cd89dff0749a467a1e78f8471cbf9c5",
+     "clean": true,
+     "view": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [
+     "back plate is a loose separate part with no fastening (designer disclosed; must be glued)",
+     "stop tabs overlap the lintel by only 1 mm vertically, a thin catch",
+     "pulls are solid blocks you grip with your fingertips, with no finger gap"
+    ],
+    "cost": 0.15885,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.2212584
+  ]
+ },
+ {
+  "task": "cellar",
+  "variant": "F",
+  "design_views": {},
+  "pass": true,
+  "secs": 48.5,
+  "model": "claude-sonnet-5-5",
+  "turns": 6,
+  "cost": 0.1933495,
+  "api_ms": 47452,
+  "in": 10,
+  "out": 5475,
+  "cache_read": 92355,
+  "cache_write": 32336,
+  "tools": {
+   "mcp__ploceus__shell": 4,
+   "mcp__ploceus__build": 1
+  },
+  "skills": [],
+  "builds": 5,
+  "build_errors": [
+   0
+  ],
+  "renders": 4,
+  "probes": 0,
+  "looks": 4,
+  "denied": [],
+  "reply": "I built the salt cellar as two parts, a box and a sliding lid, and the closed assembly is in `design.weave`. The build shows 0 errors, 0 warnings and 4 checks passing. I haven't rendered the lid mid-travel or alone, and I haven't probed the fit with `ploceus probe`. The closed-assembly views and section look right.\n\n- **Size:** the box is 80 \u00d7 66 \u00d7 31 mm, well under the 105 mm limit. The overall height including the thumb grip is 31.7 mm.\n- **Capacity:** the cavity is 74 \u00d7 58 mm and holds 120 ml up to the rim. The cavity runs from the floor (z = 3) up to the groove floor at z = 25, so about 94 ml sits below the lid.\n- **Lid capture:** the lid is a 2.9 mm plate with side tongues that slide in grooves cut into the inside of the two long walls. The wall above each groove overhangs the tongue by 1.2 mm, so the lid can't lift off.\n- **Sliding out:** the +x end wall is cut down to the groove floor, so the lid slides fully out in +x. In the other direction it stops against the -x wall.\n- **Fit:** the clearance between lid and box is 0.2 mm at the closest point, and the groove is 0.3 mm taller than the lid plate.\n- **Thumb grip:** a raised 10 \u00d7 24 \u00d7 3.5 mm pad with softened top edges sits near the +x end of the lid.\n\nNothing holds the lid shut except the 0.2 mm fit, since this is a fit prototype with no detent. You may want to adjust the clearance after a test print.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(cellar)",
+       "pass": true
+      },
+      {
+       "text": "volume(cellar.cavity) >= 70 ml",
+       "pass": true
+      },
+      {
+       "text": "gap(lid, cellar) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "height(cellar) <= 105",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "cellar",
+       "size": [
+        80,
+        66,
+        31
+       ],
+       "lo": [
+        -40,
+        -33,
+        0
+       ],
+       "hi": [
+        40,
+        33,
+        31
+       ],
+       "volume": 41197.454973,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2516951061400293
+      },
+      {
+       "name": "lid",
+       "size": [
+        76.6,
+        60.4,
+        6.4
+       ],
+       "lo": [
+        -36.8,
+        -30.2,
+        25.3
+       ],
+       "hi": [
+        39.8,
+        30.2,
+        31.7
+       ],
+       "volume": 14236.904812,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.4808060227022202
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "level": 1,
+     "retry": false,
+     "references": true,
+     "unresolved": "",
+     "revision": "19cfbc9e285cb5487941bf6bc6e5808c38a4fe724d0636500c25ee89aa13cca3",
+     "clean": true,
+     "view": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1236296,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.1933495
+  ]
+ },
+ {
+  "task": "kettle",
+  "variant": "F",
+  "design_views": {
+   "concepts": 1
+  },
+  "pass": true,
+  "secs": 27.4,
+  "model": "claude-sonnet-5-5",
+  "turns": 7,
+  "cost": 0.14875349999999998,
+  "api_ms": 24522,
+  "in": 8,
+  "out": 3017,
+  "cache_read": 63795,
+  "cache_write": 28047,
+  "tools": {
+   "Skill": 2,
+   "mcp__ploceus__build": 1,
+   "mcp__ploceus__shell": 1
+  },
+  "skills": [
+   "ploceus-freeform",
+   "ploceus-outlines"
+  ],
+  "builds": 1,
+  "build_errors": [],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I built the kettle mockup as one solid in `design.weave`. It is 128 mm tall, 159 mm long and 110 mm wide, with a low belly, a rising spout and an arched handle with clear space beneath.\n\n**Silhouettes compared.** Both concepts had a revolved belly, a spout and an overhead handle:\n- **A:** a rounder belly, a round-section spout that bends up steeply, and a handle that stands closer to the body.\n- **B:** a flatter, wider belly, a flat-section spout that stays low before rising, and a wider handle arch.\n\nI chose A. Its spout reads as clearly rising from the side, and the belly is full without looking like a flat disc.\n\n**Final form.**\n- **Belly:** a revolved profile 110 mm across and 58 mm high, with a smooth curved shoulder.\n- **Lid:** a flat 40 mm disc with a small 12 mm knob. It is solid and does not open.\n- **Spout:** a 20 mm round tube that starts inside the belly wall on +x, bends upward and ends at about z 95.\n- **Handle:** a 14 \u00d7 10 mm rounded-rectangle section arching over the top across y, rooted in the belly at z 38. Its top is at z 128, with clear daylight between the legs and the lid.\n\n**Checks.**\n- The build reports 0 errors and 0 warnings. The model is a single solid, with no water cavity, lid mechanism or working bore.\n- The height check passes at 128 mm, inside the 126\u2013134 mm band I set.\n- I looked at the iso, front and right views. The spout and handle legs run into the belly with no gaps, and the arch is open underneath.\n\nThe handle and spout meet the belly with sharp joins and no fillets at the roots. Nothing else here is modelled to fit, so there were no interfaces to check against.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(kettle)",
+       "pass": true
+      },
+      {
+       "text": "height(kettle) >= 126",
+       "pass": true
+      },
+      {
+       "text": "height(kettle) <= 134",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "kettle",
+       "size": [
+        158.712471,
+        110.169174,
+        128
+       ],
+       "lo": [
+        -55.084587,
+        -55.084587,
+        0
+       ],
+       "hi": [
+        103.627884,
+        55.084587,
+        128
+       ],
+       "volume": 489764.265157,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.2188295554931527
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "level": 2,
+     "retry": false,
+     "references": true,
+     "unresolved": "",
+     "alternatives": true,
+     "revision": "81ecf8d536451a49349b357b2d0252ebe6528ddb3f7653f7d22c66d07768ed8d",
+     "clean": true,
+     "view": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0901498,
+    "renders": 1
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.14875349999999998
+  ]
+ }
+]

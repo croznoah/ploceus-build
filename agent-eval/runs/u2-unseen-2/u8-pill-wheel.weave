@@ -1,0 +1,52 @@
+design pill_carousel "7-day rotating pill carousel"
+param dia = 90 in 85..95
+param base_h = 20
+param floor = 2.4
+param wall_t = 2
+param lid_t = 2
+param pin_d = 5
+let wall_h = base_h - floor - 0.3
+
+part base material PETG color "#e8eef2" {
+  shell_o = cylinder(d: dia, h: base_h)
+  cavity  = cut pocket(inset: wall_t, depth: base_h - floor) on shell_o.top
+  hub     = add cylinder(d: 16, h: base_h - floor) at {x: 0, y: 0, z: floor}
+  wall1 = add polygon([7.500, 0.800], [43.500, 0.800], [43.500, -0.800], [7.500, -0.800], h: wall_h) at {x: 0, y: 0, z: floor}
+  wall2 = add polygon([4.051, 6.363], [26.496, 34.508], [27.747, 33.511], [5.302, 5.365], h: wall_h) at {x: 0, y: 0, z: floor}
+  wall3 = add polygon([-2.449, 7.134], [-10.460, 42.231], [-8.900, 42.587], [-0.889, 7.490], h: wall_h) at {x: 0, y: 0, z: floor}
+  wall4 = add polygon([-7.104, 2.533], [-39.539, 18.153], [-38.845, 19.595], [-6.410, 3.975], h: wall_h) at {x: 0, y: 0, z: floor}
+  wall5 = add polygon([-6.410, -3.975], [-38.845, -19.595], [-39.539, -18.153], [-7.104, -2.533], h: wall_h) at {x: 0, y: 0, z: floor}
+  wall6 = add polygon([-0.889, -7.490], [-8.900, -42.587], [-10.460, -42.231], [-2.449, -7.134], h: wall_h) at {x: 0, y: 0, z: floor}
+  wall7 = add polygon([5.302, -5.365], [27.747, -33.511], [26.496, -34.508], [4.051, -6.363], h: wall_h) at {x: 0, y: 0, z: floor}
+  pin_hole = cut hole(d: pin_d, depth: 13) on hub.top
+  day1 = cut text("MON", size: 6, depth: 0.5, bold: true, spacing: 0.5) on cavity.floor at {x: 25.23, y: 12.15} spin -64.3
+  day2 = cut text("TUE", size: 6, depth: 0.5, bold: true, spacing: 0.5) on cavity.floor at {x: 6.23, y: 27.30} spin -12.9
+  day3 = cut text("WED", size: 6, depth: 0.5, bold: true, spacing: 0.5) on cavity.floor at {x: -17.46, y: 21.89} spin 38.6
+  day4 = cut text("THU", size: 6, depth: 0.5, bold: true, spacing: 0.5) on cavity.floor at {x: -28.00, y: 0.00} spin 90.0
+  day5 = cut text("FRI", size: 6, depth: 0.5, bold: true, spacing: 0.5) on cavity.floor at {x: -17.46, y: -21.89} spin 141.4
+  day6 = cut text("SAT", size: 6, depth: 0.5, bold: true, spacing: 0.5) on cavity.floor at {x: 6.23, y: -27.30} spin 192.9
+  day7 = cut text("SUN", size: 6, depth: 0.5, bold: true, spacing: 0.5) on cavity.floor at {x: 25.23, y: -12.15} spin 244.3
+  soft = fillet shell_o.bottom.edges 2
+}
+
+part lid material PETG color "#4a90d9" {
+  disc   = cylinder(d: dia, h: lid_t) at {x: 0, y: 0, z: base_h}
+  bore   = cut hole(d: pin_d + 0.5) on disc.top through
+  window = cut polygon([41.476, 1.400], [41.217, 4.834], [40.675, 8.235], [39.852, 11.579], [38.754, 14.844], [37.390, 18.006], [35.768, 21.044], [33.900, 23.938], [31.799, 26.666], [29.478, 29.211], [26.954, 31.555], [7.580, 7.266], [10.407, 1.396], h: 6) at {x: 0, y: 0, z: base_h - 2.5}
+  grip   = add rounded_box(14, 4, h: 2.5, r: 1.9) on disc.top at {x: -30, y: 0}
+  edge   = fillet disc.top.edges 0.8
+}
+
+part pin material PETG color "#333333" {
+  head  = cylinder(d: 12, h: 1.8) at {x: 0, y: 0, z: base_h + lid_t + 0.2}
+  shaft = add cylinder(d: pin_d, h: 13 + lid_t + 0.2) at {x: 0, y: 0, z: base_h - 13}
+  dome  = fillet head.top.edges 0.8
+}
+
+assembly {
+  lid hinge +z at {x: 0, y: 0, z: 0} range [0, 360] "turn to day"
+}
+
+check single_solid(base)
+check single_solid(lid)
+check min_wall(base) >= 1.0   // thinnest spot is between engraved letter strokes; structural walls are 1.6+

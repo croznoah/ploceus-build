@@ -1,0 +1,855 @@
+[
+ {
+  "task": "n-gearbox",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 137.1,
+  "model": "claude-opus-5-5",
+  "turns": 9,
+  "cost": 0.4035848,
+  "api_ms": 93028,
+  "in": 18,
+  "out": 9390,
+  "cache_read": 130044,
+  "cache_write": 23713,
+  "tools": {
+   "mcp__ploceus__shell": 8
+  },
+  "skills": [],
+  "builds": 6,
+  "build_errors": [
+   null,
+   null,
+   null
+  ],
+  "renders": 4,
+  "probes": 0,
+  "looks": 3,
+  "denied": [],
+  "reply": "I've built the gearbox in `/work/design.weave`. It builds with no errors or warnings, and I checked it in assembled, cross-section and exploded views.\n\n**Layout** (axes vertical, motor hanging below)\n- **Gears:** module 1, 8 mm wide. The 12T pinion and 36T gear sit at 24 mm centre distance, for a 3:1 reduction. The gear is offset half a tooth so the teeth mesh, and the build ran the pair through a full output turn with the pinion turning 3\u00d7 the other way, with no overlap.\n- **Pinion:** 5.1 mm bore with a 1.5 mm hub and a 2.5 mm hole to tap M3 for a set screw. It goes on the motor's 5 mm shaft.\n- **Gear:** 8.1 mm bore with an M3 set-screw hole drilled from the side. Small 11.5 mm hubs top and bottom bear only on the bearings' inner rings, which keeps the gear from sliding up or down the shaft.\n- **Output shaft:** 8 mm, held by two 608 bearings (22 \u00d7 7 mm, in 22.1 mm pockets). The lower one sits in the base floor and the upper one in the cover, 18 mm apart.\n- **Housing:** 90 \u00d7 66 mm, in two parts that meet at z = 20:\n  - **Base** (20 mm tall, 9 mm floor): has the lower bearing pocket, a 22.6 mm recess for the motor's centring boss, and 4 counterbored M3 holes on the 31 mm motor pattern.\n  - **Cover** (11 mm): has the upper bearing pocket, a 12 mm hole for the shaft to come out, and a 9 mm pocket for the tip of the motor shaft.\n  - **Screws:** the halves join with 4 \u00d7 M3\u00d716 socket screws through counterbores into tapped holes in the base. The motor uses 4 \u00d7 M3\u00d78.\n- **Clearances:** gear teeth to the housing walls 3 mm, gear to the floor 2 mm, pinion to the floor 0.5 mm.\n\n**Assumptions**\n- I used a NEMA 17 (40 mm body) as the motor with the 5 mm shaft. Any motor with a 5 mm shaft works if you change the 31 mm hole pattern and the centring-boss recess to match it.\n- The shaft and bearings are bought parts and aren't printed. The housing, gear and pinion are meant to be printed in PETG.\n\n**Not covered**\n- There's no seal or grease retention.\n- Tooth strength and backlash under load weren't analysed. A module-1 pinion printed in plastic is suited to light loads.\n- The housing has no mounting feet. It stands on the motor, or you can mount the gearbox by the motor's front face.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(base)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(cover)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(base) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "min_wall(cover) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "gap(gear, base) >= 0.5",
+       "pass": true
+      },
+      {
+       "text": "gap(pinion, base) >= 0.3",
+       "pass": true
+      },
+      {
+       "text": "width(base.pilot) >= 22.4",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "base",
+       "size": [
+        90,
+        66,
+        20
+       ],
+       "lo": [
+        -34,
+        -33,
+        0
+       ],
+       "hi": [
+        56,
+        33,
+        20
+       ],
+       "volume": 80663.981041,
+       "solids": 1,
+       "voids": 0,
+       "holes": 6,
+       "fill": 0.678989739402357
+      },
+      {
+       "name": "cover",
+       "size": [
+        90,
+        66,
+        11
+       ],
+       "lo": [
+        -34,
+        -33,
+        20
+       ],
+       "hi": [
+        56,
+        33,
+        31
+       ],
+       "volume": 60021.049231,
+       "solids": 1,
+       "voids": 0,
+       "holes": 5,
+       "fill": 0.9185957947811447
+      },
+      {
+       "name": "gear",
+       "size": [
+        38,
+        38,
+        11
+       ],
+       "lo": [
+        -19,
+        -19,
+        9
+       ],
+       "hi": [
+        19,
+        19,
+        20
+       ],
+       "volume": 7732.465843,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.4868084766431629
+      },
+      {
+       "name": "pinion",
+       "size": [
+        13.670312,
+        13.670312,
+        9.5
+       ],
+       "lo": [
+        17.164844,
+        -6.835156,
+        9.5
+       ],
+       "hi": [
+        30.835156,
+        6.835156,
+        19
+       ],
+       "volume": 826.394757,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.46548650474764375
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "24f302d941669972fea2923ee80ea790fc14b8f09da97c3c9d9b86745ba9a0e0",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.2460674,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.4035848
+  ]
+ },
+ {
+  "task": "n-desk-clamp",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 51.0,
+  "model": "claude-opus-5-5",
+  "turns": 6,
+  "cost": 0.24210840000000003,
+  "api_ms": 43975,
+  "in": 12,
+  "out": 4475,
+  "cache_read": 57762,
+  "cache_write": 17626,
+  "tools": {
+   "mcp__ploceus__shell": 5
+  },
+  "skills": [],
+  "builds": 8,
+  "build_errors": [
+   1,
+   0,
+   0,
+   0
+  ],
+  "renders": 8,
+  "probes": 0,
+  "looks": 4,
+  "denied": [],
+  "reply": "I've modelled a one-piece PETG C-clamp in `design.weave`. It builds with no errors or warnings, both checks pass (it's one solid, and the thinnest wall is 6.85 mm), and I checked cross-sections and rendered views. I didn't model the M8 bolt, so its length and reach are worked out by hand, not checked by the software. Strength wasn't checked either.\n\n**How it works**\n- **Frame:** it's 32 mm wide with 14 mm thick jaws, a 12 mm back wall, and jaws that reach 55 mm in over the desk. The opening between the jaws is 40 mm (`desk_max`, adjustable from 15 to 60), so it fits any desk top up to 40 mm thick.\n- **Rod holder:** a \u00d824 mm post 45 mm tall rises from the top jaw, right at the desk edge. It has a \u00d810.3 mm blind hole 40 mm deep for the 10 mm rod, plus a side hole sized to thread an M4 set screw (3.3 mm) to lock the rod.\n- **Tightening:** an M8 nut slides in from the open end of the bottom jaw through a 13.3 mm wide slot and sits in a hex pocket. The bolt goes up from underneath through a 9 mm clearance hole and pushes on the underside of the desk. The pushing force presses the nut down onto 7.3 mm of solid material, so tightening can't pull it loose.\n- **Finish:** outside edges are rounded to 1.5 mm. The part weighs about 113 g.\n\n**What you'll need to buy**\n- **Bolt:** one M8 bolt. An M8\u00d760 covers any desk from very thin up to 40 mm. For a desk close to 40 mm thick, a shorter M8\u00d725\u201330 hangs down less.\n- **Nut:** one standard M8 hex nut.\n- **Set screw:** one M4 set screw. Cut threads in the side hole with an M4 tap, or let the screw cut its own thread.\n- **Washer (recommended):** put a washer or small pad on the bolt tip so it doesn't dent the desk.\n\n**Printing:** print it lying on one side (the side facing \u00b1y in the model) so the layers run along the C. Printed standing up, the layers would run across the jaws, which is weak under bending.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(clamp)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(clamp) >= 2",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "clamp",
+       "size": [
+        67,
+        32,
+        113
+       ],
+       "lo": [
+        -12,
+        -16,
+        -54
+       ],
+       "hi": [
+        55,
+        16,
+        59
+       ],
+       "volume": 89249.98319,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.36838752802635055
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "e1c112a3a5a65ddf0d5f3afb3e31710b623f99c905f4889610587e49e307a46b",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.11775820000000001,
+    "renders": 1
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.24210840000000003
+  ]
+ },
+ {
+  "task": "n-enc-hinge",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 163.0,
+  "model": "claude-opus-5-5",
+  "turns": 15,
+  "cost": 0.7876770000000001,
+  "api_ms": 149114,
+  "in": 30,
+  "out": 15755,
+  "cache_read": 427285,
+  "cache_write": 48375,
+  "tools": {
+   "mcp__ploceus__shell": 14
+  },
+  "skills": [],
+  "builds": 16,
+  "build_errors": [
+   null,
+   null,
+   0,
+   null,
+   0,
+   0,
+   0,
+   0
+  ],
+  "renders": 9,
+  "probes": 0,
+  "looks": 6,
+  "denied": [],
+  "reply": "I replaced the four lid screws with a hinge along the back edge and two snap catches at the front. It builds clean: no errors, no warnings, and all 8 checks pass. The hinge was checked through its full 0\u2013110\u00b0 swing and doesn't hit anything.\n\n**Hinge (back edge)**\n- There are five knuckles, 7 mm across and 12 mm long with 1 mm gaps: three on the box and two on the lid, 64 mm long in total. The box knuckles sit on short arms off the back wall, below the lid and above the side vents.\n- The hinge axis is 1 mm behind the back wall. The knuckle tops are flush with the lid top, so the lid still prints flat upside down.\n- **Pin:** a 3 mm steel pin (or rod) 63 mm long, pushed in from one end. The box bores are 3.0 mm so the pin is held snug; the lid bores are 3.4 mm so the lid turns freely. The pin is listed as a bought part.\n\n**Snap catch (front)**\n- Two hooks hang down outside the front wall, 28 mm either side of centre, which keeps them clear of the vents. They are 8 mm wide and 1.6 mm thick, and the build reports 2% strain on the arms.\n- Each hook clicks into a 9 \u00d7 3 mm recess 0.8 mm deep in the wall face. The recess doesn't go through the wall, which stays 1.6 mm thick behind it. Each arm bends 0.57 mm as it passes.\n- The hook faces are angled at 50\u00b0, so a firm pull on the new 16 mm lift tab at the front opens the lid. You can also push the arms outward.\n- I put the hooks outside the wall rather than inside because the hinge is about 13 mm above the hooks. Opening the lid swings the hooks outward, so hooks inside the wall would have jammed against it.\n\n**Removed:** the corner screw bosses, the nut traps and their loading slots, the lid's countersunk holes and lip notches, the two steel nut parts, and the lid-screw and nut hardware lines.\n\n**Unchanged:** the box's outside size (79.8 \u00d7 76.2 mm, 31 mm tall), the lid, the lip fit and the vents. I kept the inside cavity size, so there is now spare room where the bosses used to be.\n\nThe shared hinge and catch sizes moved into `params.weave`, because the box file, the lid file and the hinge line in `design.weave` all use them.\n\n**Still open:** how well the hinge and snaps hold up over time hasn't been checked. The 0.2 mm gap between each hook arm and the wall and the 50\u00b0 hook angle may need tuning for your printer and material.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(box)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(box) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "top_clear >= 1.5",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(lid) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "fit >= 0.25",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(box, lid, bed: size(220, 220, 250))",
+       "pass": true
+      },
+      {
+       "text": "gap(pcb, lid) >= 1.5",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        79.8,
+        76.2,
+        31
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        0
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        31
+       ],
+       "volume": 44354.623489,
+       "solids": 1,
+       "voids": 0,
+       "holes": 19,
+       "fill": 0.23529859854636168
+      },
+      {
+       "name": "lid",
+       "size": [
+        79.8,
+        76.2,
+        5.6
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        29
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        34.6
+       ],
+       "volume": 20793.339406,
+       "solids": 1,
+       "voids": 0,
+       "holes": 10,
+       "fill": 0.6106303032022312
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(box)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(box) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "top_clear >= 1.5",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(lid) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "fit >= 0.25",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(box, lid, bed: size(220, 220, 250))",
+       "pass": true
+      },
+      {
+       "text": "gap(pcb, lid) >= 1.5",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        79.8,
+        84.2,
+        34.6
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        0
+       ],
+       "hi": [
+        39.9,
+        46.1,
+        34.6
+       ],
+       "volume": 35917.876579,
+       "solids": 1,
+       "voids": 0,
+       "holes": 18,
+       "fill": 0.15449682973291426
+      },
+      {
+       "name": "lid",
+       "size": [
+        79.8,
+        87.2,
+        16.058846
+       ],
+       "lo": [
+        -39.9,
+        -41.1,
+        18.541154
+       ],
+       "hi": [
+        39.9,
+        46.1,
+        34.6
+       ],
+       "volume": 22760.316058,
+       "solids": 1,
+       "voids": 0,
+       "holes": 8,
+       "fill": 0.20367821436693673
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "2f490151cd064d6fdad0811f6bb5a0d0f71c0a664600dc1ca2d5acae3b2d17dd",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1822584,
+    "renders": 2
+   }
+  },
+  "files": [
+   "params.weave",
+   "parts/box.weave",
+   "parts/lid.weave",
+   "parts/pcb.weave"
+  ],
+  "step_costs": [
+   0.7876770000000001
+  ]
+ },
+ {
+  "task": "n-vibe-toy",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 251.7,
+  "model": "claude-opus-5-5",
+  "turns": 16,
+  "cost": 0.9849882000000001,
+  "api_ms": 314192,
+  "in": 32,
+  "out": 16073,
+  "cache_read": 594601,
+  "cache_write": 68060,
+  "tools": {
+   "mcp__ploceus__shell": 14
+  },
+  "skills": [],
+  "builds": 17,
+  "build_errors": [
+   2,
+   0,
+   2,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "renders": 21,
+  "probes": 0,
+  "looks": 13,
+  "denied": [],
+  "reply": "I fixed the W0524 warning. `design.weave` now builds with **0 errors and 0 warnings, and all 3 checks pass**.\n\n**What I changed**\n- **The fix:** the general \"round every outside edge\" command was skipping every edge where the side of the body that lies on the print bed meets the rest of the car. I replaced it with two separate commands that round the outline of each side face by 2 mm. All 46 of those edges are now rounded.\n- I also gave the last sharp corner of the side outline (rear underside) a 5 mm radius like the others.\n\n**Verified after the change**\n- All four wheels still turn a full circle without hitting anything.\n- The print-in-place check still passes for every wheel: 0.38\u20130.40 mm from the body at the closest point, and nothing flat sits over a thin gap.\n- The studio renders look right.\n\n**Update to my earlier note on sharp edges:** the sides, roofline and the edge that touches the bed are now all rounded. Some edges are still sharp: the long edges along the underside and the rims of the wheel arches. They're mostly underneath or around the wheels, but you can still lightly sand them before giving the car to your child. The print settings and wheel-retention advice from my first reply haven't changed.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(body)",
+       "pass": true
+      },
+      {
+       "text": "gap(body, wheel_fl) >= 0.35",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(body, bed: size(220, 220, 250))",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        112,
+        58,
+        55
+       ],
+       "lo": [
+        -56,
+        -29,
+        5
+       ],
+       "hi": [
+        56,
+        29,
+        60
+       ],
+       "volume": 243173.739789,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.6806251113664353
+      },
+      {
+       "name": "wheel_fl",
+       "size": [
+        30,
+        19.1,
+        30
+       ],
+       "lo": [
+        20,
+        -29,
+        0
+       ],
+       "hi": [
+        50,
+        -9.9,
+        30
+       ],
+       "volume": 8136.706241,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.47333951372891214
+      },
+      {
+       "name": "wheel_rl",
+       "size": [
+        30,
+        19.1,
+        30
+       ],
+       "lo": [
+        -50,
+        -29,
+        0
+       ],
+       "hi": [
+        -20,
+        -9.9,
+        30
+       ],
+       "volume": 8136.706241,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.47333951372891214
+      },
+      {
+       "name": "wheel_fr",
+       "size": [
+        30,
+        19.1,
+        30
+       ],
+       "lo": [
+        20,
+        9.9,
+        0
+       ],
+       "hi": [
+        50,
+        29,
+        30
+       ],
+       "volume": 8136.706241,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.47333951372891214
+      },
+      {
+       "name": "wheel_rr",
+       "size": [
+        30,
+        19.1,
+        30
+       ],
+       "lo": [
+        -50,
+        9.9,
+        0
+       ],
+       "hi": [
+        -20,
+        29,
+        30
+       ],
+       "volume": 8136.706241,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.47333951372891214
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": true,
+     "unresolved": "",
+     "revision": "89f461afe28f11d036e154a1403dcb6e3ec23dd2eb6efee41f73fc599e65d4b1",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1735214,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.8463376,
+   0.9849882000000001
+  ]
+ },
+ {
+  "task": "n-bike-box",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 129.8,
+  "model": "claude-opus-5-5",
+  "turns": 8,
+  "cost": 0.554422,
+  "api_ms": 125023,
+  "in": 16,
+  "out": 13042,
+  "cache_read": 107990,
+  "cache_write": 33990,
+  "tools": {
+   "mcp__ploceus__shell": 7
+  },
+  "skills": [],
+  "builds": 8,
+  "build_errors": [
+   null,
+   1,
+   0,
+   0
+  ],
+  "renders": 10,
+  "probes": 0,
+  "looks": 7,
+  "denied": [],
+  "reply": "I've modelled the box in `design.weave`. It builds with no errors or warnings and passes all 4 checks: the body is one solid, walls are at least 1.2 mm, the door has 0.25 mm clearance, and the door slides 80 mm without hitting anything.\n\n**Body (PETG):** 107 \u00d7 61 \u00d7 40 mm overall.\n- **Inside space:** 100 \u00d7 54 \u00d7 22 mm.\n- **ESP32:** sits on four 4.5 mm standoffs with 2.5 mm pilot holes for small self-tapping screws. The board is placed at the back (\u2212x) end.\n- **USB opening:** 12 \u00d7 7 mm, in the back end wall and lined up with the ESP32's USB socket. You can charge and flash without opening the box.\n- **IMU:** sits beside the ESP32 on its own two standoffs. I sized the spot for a 21 \u00d7 16 mm board like an MPU-6050.\n- **Battery:** the LiPo (I assumed 34 \u00d7 50 \u00d7 6.5 mm, a typical 603450 size) lies flat at the front (+x) end. A low 3.5 mm wall keeps it away from the electronics.\n- **Tube mount:** the underside is curved to a 32.4 mm cradle for the 31.8 mm downtube (0.3 mm extra on the radius, so a thin rubber strip fits). Two 23 \u00d7 3.5 mm slots run across it, just above the tube, for 20\u201322 mm velcro or rubber straps.\n\n**Sliding door:** a 2 mm plate that runs in 1.6 mm deep grooves in both side walls.\n- The groove in the back end wall stops the door when it's closed.\n- It slides out through the front end, which opens the whole top so you can lift the battery out.\n- Two finger ridges are cut near the front edge.\n- One M3\u00d710 pan-head screw goes through the door into a post at the front end. It stops vibration from sliding the door open while you ride. Take it out, slide the door forward, and the battery is free.\n\n**Assumptions and limits:**\n- **Positions:** I guessed the USB socket's location and the standoff spacing, because ESP32 boards differ. Check them against your board: the standoffs are listed as `posts` and the USB opening as `usb` in the file.\n- **Weather:** there's no seal or gasket, and the door and USB opening will let in rain and spray. Add a cover over the USB opening, or tape the door joint, if you ride in the wet.\n- **Printing:** print the body upright. The lips over the grooves are only about 1.6 mm, which short overhangs handle fine. Print the door flat.\n- **Strength:** I haven't checked whether the strap mount holds under rough-road loads. Use two straps and a rubber pad under the cradle.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(body)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(body) >= 1.2",
+       "pass": true
+      },
+      {
+       "text": "gap(door, body) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "width(body.endcut) >= 3",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        107,
+        61,
+        40.4
+       ],
+       "lo": [
+        -53.5,
+        -30.5,
+        -12
+       ],
+       "hi": [
+        53.5,
+        30.5,
+        28.4
+       ],
+       "volume": 76094.539981,
+       "solids": 1,
+       "voids": 0,
+       "holes": 3,
+       "fill": 0.2885748762603777
+      },
+      {
+       "name": "door",
+       "size": [
+        104.85,
+        56.7,
+        2
+       ],
+       "lo": [
+        -51.35,
+        -28.35,
+        24.65
+       ],
+       "hi": [
+        53.5,
+        28.35,
+        26.65
+       ],
+       "volume": 11691.831594,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.9833340140740235
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "dcd7775af25863e428cfc8b0d9a99298795289d2e021ae47307a198e245b60f8",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.23376979999999997,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.554422
+  ]
+ }
+]

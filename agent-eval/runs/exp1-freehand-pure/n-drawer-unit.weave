@@ -1,0 +1,37 @@
+design organiser "Two-drawer desk organiser"
+param W = 120
+param D = 100
+param H = 90
+param t = 3
+
+part body material PETG color "#6b7f94" {
+  base  = box(W, D, t) at {x: 0, y: 0, z: 0}
+  top   = add box(W, D, t) at {x: 0, y: 0, z: H - t}
+  shelf = add box(W, D, t) at {x: 0, y: 0, z: 43.5}
+  left  = add box(t, D, H) at {x: -W/2 + t/2, y: 0, z: 0}
+  right = add box(t, D, H) at {x: W/2 - t/2, y: 0, z: 0}
+  back  = add box(W, t, H) at {x: 0, y: D/2 - t/2, z: 0}
+  stop1 = add box(30, 3, 3) at {x: 0, y: -48.5, z: 40.5}
+  stop2 = add box(30, 3, 3) at {x: 0, y: -48.5, z: 84.5}
+}
+
+part drawer1 material PETG color "#e8823a" {
+  tray  = box(112, 92, 36) at {x: 0, y: -4, z: 4}
+  cav   = cut pocket(inset: 2, depth: 34) on tray.top
+  front = add box(112, 3, 36) at {x: 0, y: -51.5, z: 4}
+  pull  = add cylinder(d: 8, h: 12) on front.side(-y) at {x: 0, z: 22}
+  tab   = add box(16, 4, 3) at {x: 0, y: 40, z: 40}
+}
+
+part drawer2 material PETG color "#4fa36b" {
+  tray  = box(112, 92, 36) at {x: 0, y: -4, z: 47.5}
+  cav   = cut pocket(inset: 2, depth: 34) on tray.top
+  front = add box(112, 3, 36) at {x: 0, y: -51.5, z: 47.5}
+  pull  = add cylinder(d: 8, h: 12) on front.side(-y) at {x: 0, z: 65.5}
+  tab   = add box(16, 4, 3) at {x: 0, y: 40, z: 83.5}
+}
+
+assembly {
+  drawer1 slide -y range [0, 85] "Lower drawer"
+  drawer2 slide -y range [0, 85] "Upper drawer"
+}

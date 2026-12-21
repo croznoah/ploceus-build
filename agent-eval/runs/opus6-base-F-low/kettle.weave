@@ -1,0 +1,15 @@
+design kettle "Tea kettle scale study"
+// Form: a low, wide belly with its fullest point near the bottom; the spout and the overhead arch rise out of it.
+// Needs: one solid; ~130 mm tall; open daylight under the handle; spout rises above the shoulder; stands flat.
+param belly_r = 75 in 60..90
+
+part kettle {
+  belly  = revolve(polygon([0,0],[66,0],[belly_r,10],[78,24],[72,40],[56,54],[34,62],[14,64],[0,64]))
+  knob   = add cylinder(d: 18, h: 9) on belly.top
+  spout  = add sweep(circle(d: 15), along: path([52,0,20],[82,0,34],[100,0,62],[108,0,80], r: 18))
+  handle = add sweep(rect(14,12,r: 5), along: path([-40,0,50],[-32,0,124],[32,0,124],[40,0,50], r: 30))
+}
+
+check single_solid(kettle)
+check height(kettle) <= 135
+check height(kettle) >= 125

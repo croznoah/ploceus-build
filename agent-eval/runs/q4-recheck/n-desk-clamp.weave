@@ -1,0 +1,30 @@
+design desk_rod_clamp "C-clamp holding a 10 mm rod upright at a desk edge, M8 bolt from below"
+param rod_d = 10
+param desk_max = 40 in 15..60
+param w = 32
+param jaw = 14
+param reach = 55
+param spine = 12
+
+part desk reference {
+  top = box(x: 120, y: 120, z: desk_max) at {x: 60, y: 0, z: -desk_max}
+}
+
+part clamp material PETG {
+  topjaw = box(x: reach + spine, y: w, z: jaw) at {x: (reach - spine) / 2, y: 0, z: 0}
+  back   = add box(x: spine, y: w, z: desk_max + 2 * jaw) at {x: -spine / 2, y: 0, z: -desk_max - jaw}
+  botjaw = add box(x: reach + spine, y: w, z: jaw) at {x: (reach - spine) / 2, y: 0, z: -desk_max - jaw}
+  boss   = add cylinder(d: rod_d + 14, h: 45) on topjaw.top at {x: 1, y: 0}
+  rod    = cut hole(d: rod_d + 0.3) on boss.top through 40
+  setscr = cut hole(M4 tap) on boss.side at {z: 35} through 12
+  nut    = cut hex(M8 nut) on botjaw.top at {x: reach - 18, y: 0}
+  nutway = cut box(x: 18, y: 13.3, z: 6.7) at {x: reach - 9, y: 0, z: -40 - 6.7}
+  bolt   = cut hole(M8 clearance) on botjaw.bottom at {x: reach - 18, y: 0} through jaw
+  soft   = fillet outside 1.5
+}
+
+part m8nut reference {
+  n = hex(af: 13, h: 6.5) at {x: reach - 18, y: 0, z: -40 - 6.7}
+}
+check single_solid(clamp)
+check min_wall(clamp) >= 2

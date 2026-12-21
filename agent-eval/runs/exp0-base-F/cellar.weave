@@ -1,0 +1,21 @@
+design salt_cellar "Salt cellar with sliding captured lid"
+// Form: a soft low box whose top is a T-slot rail seam; lid slides out +x, thumb bump on lid end.
+// Needs: >=70 ml below lid, lid captured vertically by overhanging side walls, slides fully out, <105 mm all round.
+param wall = 3
+let ox = 80
+let oy = 66
+part cellar material PETG {
+  body = rounded_box(size(ox, oy), h: 31, r: 4)
+  cavity = cut box(x: 74, y: 58, z: 30) at {x: 0, y: 0, z: 3}
+  groove = cut box(x: 77, y: 61, z: 3.5) at {x: 1.5, y: 0, z: 25}
+  exit = cut box(x: 6, y: 61, z: 7) at {x: 39, y: 0, z: 25}
+}
+part lid material PETG {
+  plate = box(76.6, 60.4, h: 2.9) at {x: 1.5, y: 0, z: 25.3}
+  grip = add box(10, 24, h: 3.5) on plate.top at {x: 30}
+  soft = fillet grip.top.edges 1.2
+}
+check single_solid(cellar)
+check volume(cellar.cavity) >= 70 ml
+check gap(lid, cellar) >= 0.2
+check height(cellar) <= 105

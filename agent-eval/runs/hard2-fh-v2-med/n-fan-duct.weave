@@ -1,0 +1,30 @@
+design fan_hose_adapter "120 mm PC fan to 50 mm push-on hose adapter"
+param wall = 2 in 1.6..4
+param fan = 120
+param pitch = 105
+param hose_id = 50
+param flange_t = 4
+param cone_h = 60
+param spigot_l = 40
+let top = flange_t + cone_h + spigot_l
+let cone_in = 2 * wall * sqrt(cone_h * cone_h + (fan - hose_id) * (fan - hose_id) / 4) / cone_h
+
+part fan_ref reference {
+  frame = box(fan, fan, h: 25) at {x: 0, y: 0, z: -25}
+}
+
+part adapter material PETG print: flipped {
+  flange = rounded_box(size(fan, fan), h: flange_t, r: 6)
+  shell  = add loft(circle(d: fan), circle(d: hose_id), at: [[0,0,flange_t], [0,0,flange_t + cone_h]]) at {x: 0, y: 0, z: 0}
+  spigot = add cylinder(d: hose_id, h: spigot_l) at {x: 0, y: 0, z: flange_t + cone_h}
+  barb1  = add cone(d1: hose_id + 2, d2: hose_id, h: 4) at {x: 0, y: 0, z: top - 16}
+  barb2  = add cone(d1: hose_id + 2, d2: hose_id, h: 4) at {x: 0, y: 0, z: top - 8}
+  bore_c = cut loft(circle(d: fan - cone_in), circle(d: hose_id - 2 * wall), at: [[0,0,-0.01], [0,0,flange_t + cone_h]]) at {x: 0, y: 0, z: 0}
+  bore_s = cut cylinder(d: hose_id - 2 * wall, h: spigot_l + 0.02) at {x: 0, y: 0, z: flange_t + cone_h}
+  screws = cut hole(M4 clearance) on flange.top at corners(pitch, pitch) through
+}
+check single_solid(adapter)
+check min_wall(adapter) >= 1.6
+check width(adapter.bore_s) >= 45
+check gap(fan_ref, adapter) >= 0
+check width(adapter.bore_c) >= 110

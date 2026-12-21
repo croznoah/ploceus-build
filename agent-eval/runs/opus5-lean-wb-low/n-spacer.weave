@@ -1,0 +1,7 @@
+design spacer "Round spacer 20x12, 8.5 bore, 1mm outer chamfers"
+part spacer {
+  body = revolve(polygon([4.25,0],[9,0],[10,1],[10,11],[9,12],[4.25,12])) at {x:0,y:0,z:0}
+}
+check single_solid(spacer)
+check width(spacer.body) == 20
+check height(spacer.body) == 12

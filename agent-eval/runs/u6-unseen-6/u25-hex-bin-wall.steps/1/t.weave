@@ -1,0 +1,6 @@
+design t "t"
+part a {
+  p = polygon([0,0],[20,0],[0,10], h: 5) at {x: 0, y: 0, z: 0} along +x
+  h = add cylinder(d: 4, h: 3) at {x: 0, y: 0, z: 0}
+  s = add snap_hook(w: 8, overlap: 0.8, release: 50) on p.side(+x) toward +z
+}

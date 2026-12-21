@@ -1,0 +1,35 @@
+design flower_spinner "Print-in-place flower spinner toy: knob hub, spinning middle ring, spinning petal ring"
+
+param h  = 16     // ring height
+param c  = 0.45   // clearance between printed-together parts
+param r1 = 15     // hub radius
+param r2 = 26     // middle ring outer radius
+param v  = 3      // V ridge depth (45 deg faces)
+let zm = h / 2
+let s  = c * 1.414     // horizontal offset giving c normal gap on 45 deg faces
+
+part hub material PLA color "#ffcc33" {
+  core = revolve(polygon([0, 0], [r1, 0], [r1, zm - v], [r1 + v, zm], [r1, zm + v], [r1, h + 4], [r1 - 3, h + 8], [0, h + 8]))
+  eyes = cut cylinder(d: 4, h: 1) at [{x: -5, y: 3, z: h + 7.2}, {x: 5, y: 3, z: h + 7.2}]
+}
+
+part middle material PLA color "#33aaff" {
+  ring = revolve(polygon([r1 + c, 0], [r2, 0], [r2, zm - v], [r2 + v, zm], [r2, zm + v], [r2, h], [r1 + c, h], [r1 + c, zm + v + s - c], [r1 + v + s, zm], [r1 + c, zm - v - s + c]))
+  dots = cut cylinder(d: 5, h: 2) on ring.top at [{x: 21, y: 0}, {x: -21, y: 0}, {x: 0, y: 21}, {x: 0, y: -21}]
+}
+
+part petals material PLA color "#ff5588" {
+  flower = spline([52.00, 0.00], [32.04, 18.50], [26.00, 45.03], [0.00, 37.00], [-26.00, 45.03], [-32.04, 18.50], [-52.00, 0.00], [-32.04, -18.50], [-26.00, -45.03], [-0.00, -37.00], [26.00, -45.03], [32.04, -18.50], h: h)
+  hollow = cut cylinder(d: 2 * (r2 + v + s) + 2, h: h + 2) at {x: 0, y: 0, z: -1}
+  disc   = add revolve(polygon([r2 + c, 0], [r2 + v + s + 2, 0], [r2 + v + s + 2, h], [r2 + c, h], [r2 + c, zm + v + s - c], [r2 + v + s, zm], [r2 + c, zm - v - s + c])) at {x: 0, y: 0, z: 0}
+  finger = cut cylinder(d: 10, h: h + 2) at [{x: 41.00, y: 0.00, z: -1}, {x: 20.50, y: 35.51, z: -1}, {x: -20.50, y: 35.51, z: -1}, {x: -41.00, y: 0.00, z: -1}, {x: -20.50, y: -35.51, z: -1}, {x: 20.50, y: -35.51, z: -1}]
+}
+
+assembly {
+  middle hinge +z at {x: 0, y: 0, z: 0} range [0, 360] "spins round the hub"
+  petals hinge +z at {x: 0, y: 0, z: 0} range [0, 360] "spins round the middle ring"
+}
+
+check gap(hub, middle) >= 0.4
+check gap(middle, petals) >= 0.4
+check min_wall(petals) >= 2

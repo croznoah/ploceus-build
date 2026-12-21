@@ -1,0 +1,34 @@
+design organiser "two-drawer desk organiser"
+param wall = 2.4
+let W = 120
+let D = 100
+let H = 90
+let bay = (H - 3*wall)/2
+let dw = W - 2*wall - 0.6
+let dh = bay - 2.6
+let dd = D - wall - 3
+part housing material PETG {
+  shell = box(W, D, h: H)
+  bay1 = cut box(W - 2*wall, D, h: bay) at {x: 0, y: -wall, z: wall}
+  bay2 = cut box(W - 2*wall, D, h: bay) at {x: 0, y: -wall, z: 2*wall + bay}
+  lip1 = add box(W - 2*wall, 2, h: 1.6) at {x: 0, y: -D/2 + 1, z: wall + bay - 1.6}
+  lip2 = add box(W - 2*wall, 2, h: 1.6) at {x: 0, y: -D/2 + 1, z: 2*wall + 2*bay - 1.6}
+}
+part drawer1 material PETG color "#4a90d9" {
+  body = rounded_box(size(dw, dd), h: dh, r: 2) at {x: 0, y: -D/2 + dd/2, z: wall + 0.3}
+  tray = cut pocket(inset: 1.6, depth: dh - 1.6, r: 1.5) on body.top
+  stop = add box(20, 2, h: 1.6) at {x: 0, y: -D/2 + dd - 2, z: wall + 0.3 + dh}
+  pull = add box(40, 10, h: 8) at {x: 0, y: -D/2 - 5, z: wall + dh/2 - 4}
+}
+part drawer2 material PETG color "#d98a4a" {
+  body = rounded_box(size(dw, dd), h: dh, r: 2) at {x: 0, y: -D/2 + dd/2, z: 2*wall + bay + 0.3}
+  tray = cut pocket(inset: 1.6, depth: dh - 1.6, r: 1.5) on body.top
+  stop = add box(20, 2, h: 1.6) at {x: 0, y: -D/2 + dd - 2, z: 2*wall + bay + 0.3 + dh}
+  pull = add box(40, 10, h: 8) at {x: 0, y: -D/2 - 5, z: 2*wall + bay + dh/2 - 4}
+}
+assembly {
+  drawer1 slide -y range [0, 85] "open bottom drawer"
+  drawer2 slide -y range [0, 85] "open top drawer"
+}
+check single_solid(housing)
+check min_wall(drawer1) >= 1.6

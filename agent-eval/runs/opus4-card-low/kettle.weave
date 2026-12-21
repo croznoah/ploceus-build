@@ -1,0 +1,8 @@
+design kettle "Tea kettle scale study"
+part body {
+  belly = revolve(polygon([0,0],[50,0],spline([62,15],[66,35],[58,58],[38,72]),[22,76],[22,80],[0,80])) at {x:0,y:0,z:0}
+  knob = add revolve(polygon([0,0],[20,0],spline([12,4],[5,9]),[3,12],[0,12])) at {x:0,y:0,z:79}
+  spout = add sweep(circle(d:14), along: path([45,0,30],[72,0,48],[92,0,84],r:25))
+  handle = add sweep(circle(d:10), along: path([-30,0,68],[-32,0,110],[0,0,126],[32,0,110],[30,0,68],r:22))
+}
+check height(body) <= 135

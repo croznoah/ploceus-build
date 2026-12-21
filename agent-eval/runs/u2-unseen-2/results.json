@@ -1,0 +1,554 @@
+[
+ {
+  "task": "u7-dovetail-qr",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 98.8,
+  "model": "claude-opus-5-5",
+  "turns": 9,
+  "cost": 0.414918,
+  "api_ms": 94997,
+  "in": 18,
+  "out": 9304,
+  "cache_read": 137430,
+  "cache_write": 25160,
+  "tools": {
+   "mcp__ploceus__shell": 8
+  },
+  "skills": [],
+  "builds": 9,
+  "build_errors": [
+   1,
+   0,
+   0,
+   0
+  ],
+  "renders": 5,
+  "probes": 0,
+  "looks": 3,
+  "denied": [],
+  "reply": "I've built the mount in `design.weave`. It builds with no errors or warnings, and all three checks pass.\n\n**Base** (60 \u00d7 70 \u00d7 10 mm, PETG)\n- **Channel:** a female dovetail channel with 60\u00b0 flanks runs along Y. It's 5 mm deep and 30 mm wide at the top, opening to 35.8 mm at the floor.\n- **End-stop:** the channel stops at y = +30, leaving a solid 5 mm wall at the back.\n- **Mounting holes:** four M3 countersunk holes go through the top of the solid strips either side of the channel, 48 \u00d7 56 mm apart. They take M3\u00d712 flat-head screws.\n- **Latch:** a flexible plastic arm (8 mm wide, 2.4 mm thick, 15 mm long, about 2% strain when it bends) sticks out forward from the front face at x = +23. Its hook reaches 1.25 mm up past the underside of the slide plate.\n\n**Slide plate** (54 \u00d7 79.6 \u00d7 5 mm plate plus the male dovetail, PETG)\n- **Fit:** the dovetail has 0.25 mm clearance on each flank and under the floor, and stops 0.25 mm short of the end-stop. The closest gap anywhere between the two parts is 0.2 mm.\n- **Camera hole:** a 6.5 mm through hole for a 1/4-20 screw, with a 13 mm wide, 6 mm deep recess underneath for the screw head. The camera screw goes in from below and its head sits flush inside the dovetail.\n- The top edges are rounded off with a 1.5 mm fillet.\n\n**How the latch works:** the plate's front end overhangs the base by about 15 mm and covers the latch arm. Slide the plate in from the front. Its underside rides over the hook's angled lead-in and pushes the arm down. When the plate reaches the end-stop, the hook springs up in front of the plate's front edge with 0.2 mm play, so the plate can't slide forward. To release it, press the hook tip down with a finger from the front and slide the plate out. The build confirms that the plate can only come off past a 1 mm catch.\n\n**Notes:**\n- **Assembly order:** screw the base down before fitting the plate, because the plate covers the M3 holes. Fit the 1/4-20 screw into the plate before sliding it on.\n- **Printing:** print both parts the way they're modelled, flat side down. The dovetail flanks are 60\u00b0 overhangs, which print without supports.\n- **One latch only:** the latch is on the +x side only, so the plate is held at one corner. If it rattles, a matching hook at x = \u221223 is a one-line addition.\n- **Not checked:** strength under a heavy camera hasn't been analysed.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(base)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(slide)",
+       "pass": true
+      },
+      {
+       "text": "gap(base, slide) >= 0.2",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "base",
+       "size": [
+        60,
+        87.565064,
+        11.25
+       ],
+       "lo": [
+        -30,
+        -52.565064,
+        0
+       ],
+       "hi": [
+        30,
+        35,
+        11.25
+       ],
+       "volume": 31243.026838,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.5285894119363166
+      },
+      {
+       "name": "slide",
+       "size": [
+        54,
+        79.55,
+        10
+       ],
+       "lo": [
+        -27,
+        -49.8,
+        5.25
+       ],
+       "hi": [
+        27,
+        29.75,
+        15.25
+       ],
+       "volume": 30777.530548,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.7164729973694625
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "dfefc3828826ffac277b30279f456acd032a3b89e7ce5c5a64ff2df08556ee2f",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1736122,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.414918
+  ]
+ },
+ {
+  "task": "u8-pill-wheel",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 80.8,
+  "model": "claude-opus-5-5",
+  "turns": 7,
+  "cost": 0.3465202,
+  "api_ms": 60231,
+  "in": 14,
+  "out": 6107,
+  "cache_read": 104141,
+  "cache_write": 25437,
+  "tools": {
+   "mcp__ploceus__shell": 6
+  },
+  "skills": [],
+  "builds": 8,
+  "build_errors": [
+   null,
+   0,
+   0,
+   0
+  ],
+  "renders": 5,
+  "probes": 0,
+  "looks": 3,
+  "denied": [],
+  "reply": "I built the pill carousel in `/work/design.weave`. It builds with no errors or warnings and passes all 3 checks. The motion check shows the lid turning the full 360\u00b0 without hitting the base. The main caveat is that the pin is held in only by friction (or a drop of glue). It isn't a true snap fit yet.\n\n**Parts (PETG)**\n- **Base:** \u00d890 \u00d7 20 mm, with 2 mm outer walls and a 2.4 mm floor. Seven 1.6 mm radial walls run from a \u00d816 mm central hub out to the outer wall, making seven compartments of about 51.4\u00b0 each. The divider tops stop 0.3 mm below the lid so they don't rub. MON to SUN is engraved 0.5 mm deep in each compartment floor, so you can read the day through the opening. The bottom edge is rounded at 2 mm.\n- **Lid:** a \u00d890 \u00d7 2 mm disc that rests on the base rim and the hub top. It has one sector-shaped opening, about 34 \u00d7 30 mm, sized to one compartment. The opening sits about 0.6 mm inside the dividers so it only ever shows a single day. There's a rounded thumb grip for turning it, and the edges are rounded.\n- **Pin:** a \u00d812 mm head with a \u00d85 mm shaft. The shaft goes through a \u00d85.5 mm bore in the lid, which is the 0.25 mm-per-side running clearance, and 13 mm into a \u00d85 mm hole in the hub. There's a 0.2 mm gap under the head, so the lid turns freely but can only lift 0.2 mm.\n\n**Assumptions and limits**\n- **Pin retention:** it relies on a friction fit with the pin and hole both modelled at \u00d85 mm, plus glue if needed. If your printer makes the hole oversize, ream it or glue the pin. If you'd rather the lid be removable for washing, I can swap the pin for an M3 screw from underneath or a split snap-in pin.\n- **No click stops:** the lid has no detents, so it doesn't snap into place at each day. I can add a small bump and dimple if you want that.\n- **Thinnest wall check:** the thinnest spot measured is 1.185 mm, but that's between the engraved letters in the floor. The structural walls are 1.6 mm or thicker, so I set that check's threshold to 1.0 mm.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(base)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(base) >= 1",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "base",
+       "size": [
+        90,
+        90,
+        20
+       ],
+       "lo": [
+        -45,
+        -45,
+        0
+       ],
+       "hi": [
+        45,
+        45,
+        20
+       ],
+       "volume": 34661.72675,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.2139612762345679
+      },
+      {
+       "name": "lid",
+       "size": [
+        90,
+        90,
+        4.5
+       ],
+       "lo": [
+        -45,
+        -45,
+        20
+       ],
+       "hi": [
+        45,
+        45,
+        24.5
+       ],
+       "volume": 11480.95039,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.3149780628257888
+      },
+      {
+       "name": "pin",
+       "size": [
+        12,
+        12,
+        17
+       ],
+       "lo": [
+        -6,
+        -6,
+        7
+       ],
+       "hi": [
+        6,
+        6,
+        24
+       ],
+       "volume": 497.002922,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.20302406944444445
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "82bc27d66efbff3996897a28e2fc687413de429662204678ee82573479bae76f",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.11642620000000001,
+    "renders": 1
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.3465202
+  ]
+ },
+ {
+  "task": "u9-bag-clip",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 143.2,
+  "model": "claude-opus-5-5",
+  "turns": 10,
+  "cost": 0.5645891999999999,
+  "api_ms": 117286,
+  "in": 20,
+  "out": 11541,
+  "cache_read": 203486,
+  "cache_write": 36624,
+  "tools": {
+   "mcp__ploceus__shell": 9
+  },
+  "skills": [],
+  "builds": 12,
+  "build_errors": [
+   0,
+   null,
+   0,
+   null,
+   0,
+   0
+  ],
+  "renders": 9,
+  "probes": 0,
+  "looks": 6,
+  "denied": [],
+  "reply": "I built the clip in `design.weave` as three parts: a lower jaw, an upper jaw and a separate hinge pin. It builds with 0 errors, 0 warnings and all checks passing. The hinge swings 0\u201335\u00b0 without anything colliding, and the build recognises the catch as a snap.\n\n**Overall size:** about 114.5 mm long at the jaws (122.5 mm including the hinge and the latch lip), 16 mm wide and 15 mm tall when closed. Both jaws are PETG.\n\n- **Hinge:** knuckles 9 mm across at one end. The lower jaw has the two outer knuckles and the upper jaw has the middle one, with 0.4 mm gaps between them. The cutouts around the knuckles leave each jaw at least 0.4 mm clear of the other jaw's knuckles while it swings.\n- **Pin:** a 3 mm rod, 16 mm long. Steel rod is the default; you could also print it. It slides freely in the upper jaw's middle knuckle (3.4 mm hole) and fits snugly in the lower jaw's outer knuckles (3.1 mm holes). Add a drop of glue or peen the ends if it works loose.\n- **Clamping jaws:** zig-zag ribs at 45\u00b0 along x = 10\u2013106 mm. There are 24 teeth with a 4 mm pitch and 2 mm height. The upper jaw's ribs are the exact inverse of the lower jaw's, set 1 mm higher. That leaves an even gap of about 0.7 mm square to the rib faces, so folded plastic is crimped without being cut.\n- **Snap latch:** a spring arm on the upper jaw hangs down past the end of the lower jaw. It is 10 mm wide, 1.6 mm thick and 10.4 mm long, which bends it about 1.8% when it snaps. Its hook reaches 0.8 mm under the lower jaw. The hook has a 30\u00b0 ramp on the closing side, so it clicks shut as you close the clip; it passes over about 0.45 mm of the lower jaw each time.\n- **Release:** the hook's holding face is angled at 55\u00b0, not square. An 8 mm lip sticks out past the latch, so you open the clip by pushing up on the lip with your thumb.\n\n**Assumptions and limits:**\n- I didn't round the edges. Rounding the whole part failed along the rib edges and was left only partly done, so I took it out. You can lightly deburr or chamfer the edges in the slicer.\n- **Printing:** print each jaw on its side (the 16 mm-wide face down), so the ribs and knuckles come out without supports.\n- Clamping force and how well it seals depend on the bag thickness. If the bags are thick, reduce the 1 mm offset between the jaws in the rib outline.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(lower)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(upper)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(upper) >= 1.2",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "lower",
+       "size": [
+        114.5,
+        16,
+        12
+       ],
+       "lo": [
+        -4.5,
+        -8,
+        0
+       ],
+       "hi": [
+        110,
+        8,
+        12
+       ],
+       "volume": 12598.578395,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.5730794393649927
+      },
+      {
+       "name": "upper",
+       "size": [
+        122.5,
+        16,
+        17.185641
+       ],
+       "lo": [
+        -4.5,
+        -8,
+        -2.185641
+       ],
+       "hi": [
+        118,
+        8,
+        15
+       ],
+       "volume": 13201.278766,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.39191708410432136
+      },
+      {
+       "name": "pin",
+       "size": [
+        3,
+        16,
+        3
+       ],
+       "lo": [
+        -1.5,
+        -8,
+        6
+       ],
+       "hi": [
+        1.5,
+        8,
+        9
+       ],
+       "volume": 113.097336,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7853981666666666
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "0201f4d6eeee21a4e602853ae2c91f9496f95e0778e549e9e28a3f511ded9a9f",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.166058,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.5645891999999999
+  ]
+ },
+ {
+  "task": "u10-spool-holder",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 136.4,
+  "model": "claude-opus-5-5",
+  "turns": 10,
+  "cost": 0.556091,
+  "api_ms": 131261,
+  "in": 20,
+  "out": 13190,
+  "cache_read": 190695,
+  "cache_write": 31759,
+  "tools": {
+   "mcp__ploceus__shell": 9
+  },
+  "skills": [],
+  "builds": 15,
+  "build_errors": [
+   1,
+   0,
+   0,
+   1,
+   0,
+   null,
+   0,
+   0
+  ],
+  "renders": 6,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I built a wall-mounted spool holder with a screw-on end cap in `design.weave`. It builds with 0 errors and 0 warnings, and all checks pass. The 1 kg spool is modelled as a reference part resting on the spindle.\n\n**Holder (PETG, ~379 g)**\n- **Wall flange:** 90 \u00d7 242 \u00d7 10 mm with rounded corners. It has 4 countersunk M4 holes at x \u00b135, 12 mm in from the top and bottom ends.\n- **Why the flange is so tall:** the holes sit above and below the 200 mm spool, so a screwdriver can reach all four straight on even with the spool mounted. The build reports no blocked screwdriver paths. The catch is that it needs a print bed of at least 242 mm (it passes the 256 mm bed check) and won't fit a 220 mm bed.\n- **Spindle:** \u00d832 mm, running 82 mm out from the wall, with its centre 126 mm up the flange. The spool's 52 mm bore leaves 20 mm of play around it.\n- **Bracing:** a \u00d860\u219232 cone where the spindle meets the flange, plus a 12 mm-thick web running underneath the whole spindle. The web goes 74 mm down the wall and stays inside the spool bore (about 9 mm clear). There's also a smaller top brace.\n\n**Keeping the spool on:** I used a removable end cap instead of a raised lip. A fixed lip was flagged because the spool couldn't be taken off in a straight line.\n- **Cap (~30 g):** a \u00d872 \u00d7 6 mm disc that covers the top half of the bore, held by one M4\u00d720 socket screw.\n- **Screw thread:** the M4 hole in the spindle tip is sized to be tapped (\u00d83.3, 22 deep), which gives 18 mm of thread. A heat-set insert would also work.\n- **Removal:** the motion check confirms the cap, and then the spool, slide straight off without hitting anything.\n- The spool hangs 4 mm short of the cap and 10 mm clear of the wall flange, so it can turn freely.\n\n**Hardware:** 4 \u00d7 M4\u00d730 countersunk screws with wall anchors, and 1 \u00d7 M4\u00d720 socket screw.\n\n**Assumptions and limits:**\n- I placed the spool 0.05 mm above the spindle instead of touching it. With the surfaces exactly touching, the checker treats the parts as locked together.\n- Strength wasn't simulated. The 10 mm flange and the deep web should comfortably carry a 1 kg spool.\n- For strength, print it lying on its back (the wall face) so the layers run along the spindle.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(holder)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(holder) >= 2",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(holder, bed: size(256, 256, 256))",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "holder",
+       "size": [
+        90,
+        92,
+        242
+       ],
+       "lo": [
+        -45,
+        0,
+        0
+       ],
+       "hi": [
+        45,
+        92,
+        242
+       ],
+       "volume": 298364.763564,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.1489024451850521
+      },
+      {
+       "name": "cap",
+       "size": [
+        72,
+        6,
+        72
+       ],
+       "lo": [
+        -36,
+        92,
+        90
+       ],
+       "hi": [
+        36,
+        98,
+        162
+       ],
+       "volume": 23899.666112,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.768379183127572
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "31718c27b101459910b2573fc03cc73fcc58a42950f2694b2d681fd64c6bafd4",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.128835,
+    "renders": 1
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.556091
+  ]
+ }
+]

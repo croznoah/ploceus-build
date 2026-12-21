@@ -1,0 +1,89 @@
+design gearbox "1:3 spur reduction, 12T pinion on 5 mm motor shaft to 36T gear on 8 mm shaft in two 608 bearings"
+
+param mod    = 1
+param zp     = 12
+param zg     = 36
+param face   = 8        // gear face width
+param wall   = 3
+
+let cd      = mod * (zp + zg) / 2      // 24 mm centre distance
+let split   = 20                     // base / cover joint plane
+let floor_t = 9                      // base floor: holds lower 608
+let lid_t   = 11                     // cover: holds upper 608
+let gz      = 11                     // gear face bottom
+let cx      = cd / 2 - 1             // housing centre in x
+let outer   = size(90, 66)
+let inner   = size(68, 44)
+let mh      = [{x: cd - 15.5, y: -15.5}, {x: cd + 15.5, y: -15.5}, {x: cd - 15.5, y: 15.5}, {x: cd + 15.5, y: 15.5}]
+let jpts    = corners(80, 56)
+
+part shaft reference {
+  rod = cylinder(d: 8, h: 45) at {x: 0, y: 0, z: 2}
+}
+
+part bearing_lo reference {
+  b = std.bearing_608() at {x: 0, y: 0, z: 2}
+}
+
+part bearing_hi reference {
+  b = std.bearing_608() at {x: 0, y: 0, z: split}
+}
+
+part base material PETG {
+  body   = rounded_box(outer, h: split, r: 5) at {x: cx, y: 0, z: 0}
+  cavity = cut rounded_box(inner, h: split - floor_t, r: 6) at {x: cx, y: 0, z: floor_t}
+  brg    = cut cylinder(d: 22.1, h: 7.2) at {x: 0, y: 0, z: 2}
+  sh     = cut cylinder(d: 12, h: 3) at {x: 0, y: 0, z: -0.5}
+  pilot  = cut cylinder(d: 22.6, h: 2.3) at {x: cd, y: 0, z: -0.1}
+  mshaft = cut cylinder(d: 8, h: floor_t + 1) at {x: cd, y: 0, z: -0.5}
+  mholes = cut hole(d: 3.4, cbore: 6.5, cbore_depth: 3.5) on cavity.floor at mh through
+  taps   = cut hole(M3 tap, depth: 12) on body.top at jpts
+  soft   = fillet body.bottom.edges 1
+}
+
+part cover material PETG {
+  body   = rounded_box(outer, h: lid_t, r: 5) at {x: cx, y: 0, z: split}
+  brg    = cut cylinder(d: 22.1, h: 7.2) at {x: 0, y: 0, z: split - 0.2}
+  sh     = cut cylinder(d: 12, h: lid_t) at {x: 0, y: 0, z: split + 5}
+  tip    = cut cylinder(d: 9, h: 7) at {x: cd, y: 0, z: split - 0.1}
+  relief = cut cylinder(d: 42, h: 0.8) at {x: 0, y: 0, z: split - 0.1}
+  screws = cut hole(M3 counterbore) on body.top at jpts through
+  soft   = fillet body.top.edges 1
+}
+
+part motor reference {
+  nema = std.nema17(length: 40) on base.body.bottom at {x: cd, y: 0}
+}
+
+part gear material PETG {
+  body  = gear(teeth: zg, module: mod, h: face) at {x: 0, y: 0, z: gz}
+  hub1  = add cylinder(d: 11.5, h: gz - floor_t) at {x: 0, y: 0, z: floor_t}
+  hub2  = add cylinder(d: 11.5, h: split - gz - face) at {x: 0, y: 0, z: gz + face}
+  bore  = cut cylinder(d: 8.1, h: 20) at {x: 0, y: 0, z: floor_t - 1}
+  set   = cut cylinder(d: 2.5, h: 20) at {x: 0, y: 0, z: gz + face / 2} along +x
+}
+
+part pinion material PETG {
+  body  = gear(teeth: zp, module: mod, h: face) at {x: cd, y: 0, z: gz} spin 180 / zp
+  hub   = add cylinder(d: 12, h: 1.5) at {x: cd, y: 0, z: gz - 1.5}
+  bore  = cut cylinder(d: 5.1, h: 12) at {x: cd, y: 0, z: gz - 2}
+  set   = cut cylinder(d: 2.5, h: 8) at {x: cd, y: 0, z: gz - 0.75} along +y
+}
+
+assembly {
+  gear   hinge +z at {x: 0, y: 0} range [0, 360] "output"
+  shaft  with gear
+  pinion hinge +z at {x: cd, y: 0} follows gear ratio -3
+  cover  slide +z range [0, 40] "open"
+}
+
+hardware M3x16 socket x4 at cover.screws "cover to base"
+hardware M3x8 socket x4 at base.mholes "motor mount"
+
+check single_solid(base)
+check single_solid(cover)
+check min_wall(base) >= 1.6
+check min_wall(cover) >= 1.6
+check gap(gear, base) >= 0.5
+check gap(pinion, base) >= 0.3
+check width(base.pilot) >= 22.4

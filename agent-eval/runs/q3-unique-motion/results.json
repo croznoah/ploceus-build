@@ -1,0 +1,877 @@
+[
+ {
+  "task": "n-marble-run",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 147.0,
+  "model": "claude-opus-5-5",
+  "turns": 6,
+  "cost": 0.5313306000000001,
+  "api_ms": 129633,
+  "in": 12,
+  "out": 11928,
+  "cache_read": 101053,
+  "cache_write": 34064,
+  "tools": {
+   "mcp__ploceus__shell": 5
+  },
+  "skills": [],
+  "builds": 6,
+  "build_errors": [
+   null,
+   3,
+   0
+  ],
+  "renders": 6,
+  "probes": 0,
+  "looks": 4,
+  "denied": [],
+  "reply": "I've built a 4-level zigzag marble run for 16 mm marbles in `design.weave`. It's one solid block that stands on a shelf. A simulated marble dropped into the top slot rolled through all four tracks and stopped at the bottom.\n\n**How it works**\n- You drop a marble into a 22 mm slot in the top-left corner. It rolls along a track cut into the front face, falls through a slot at the low end onto the track below, and the direction reverses each level.\n- The bottom track is the finish. Marbles roll to its low end and stop against the end wall, and about 9 can queue there.\n- A 3 mm lip along the front edge of each track keeps marbles from rolling out. The tracks are open at the front, so you can watch the marble the whole way.\n\n**Key dimensions**\n- **Overall size:** 180 wide \u00d7 40 deep \u00d7 144 tall mm, with rounded vertical corners.\n- **Tracks:** 160 mm long, 21 mm deep, 20 mm tall (16 mm marble plus 4 mm headroom).\n- **Slope:** 3.5\u00b0, which gives about 10 mm of fall per track.\n- **Drop between levels:** about 24 mm, through a slot 21 mm wide.\n- **Wall and floor thickness:** at least 2 mm (the front lips). The floors between levels are at least 4 mm, the end walls 10 mm and the back wall 19 mm.\n\nThe build has no errors or warnings, and the checks for one solid piece, minimum wall thickness and fitting a 220 \u00d7 220 mm bed all pass.\n\n**Printing**\n- Print it lying on its back. All the tracks and slots then open upward, so it needs no supports.\n- It fits a 220 \u00d7 220 mm bed.\n- Solid, the model is about 940 g of PLA. With normal 10\u201315% infill it will use far less plastic and still be sturdy.\n\n**Assumptions and limits**\n- I assumed standard 16 mm glass marbles.\n- The slope is a parameter (`slope`, 2.5\u20136\u00b0). Raise it if your marbles roll too slowly, for example on a rough print surface.\n- The marble lands on each track with a small clack.\n- To add levels, edit `gen.py`, the small script that writes the design file. `N` sets the number of levels, and the track spacing is calculated from the other settings.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(body)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(body) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "lands(ball, in: body)",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(body, bed: size(220, 220, 250))",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        180,
+        40,
+        144.144077
+       ],
+       "lo": [
+        -90,
+        -20,
+        0
+       ],
+       "hi": [
+        90,
+        20,
+        144.144077
+       ],
+       "volume": 758162.500701,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7305214998156554
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "effb5ce9e89a25fc6f027cfa356fa9b91533bd9bae3172ca3bc25864cd5c1555",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.21222180000000002,
+    "renders": 3
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.5313306000000001
+  ]
+ },
+ {
+  "task": "n-fidget",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 43.6,
+  "model": "claude-opus-5-5",
+  "turns": 8,
+  "cost": 0.2190402,
+  "api_ms": 38148,
+  "in": 16,
+  "out": 3920,
+  "cache_read": 82641,
+  "cache_write": 15506,
+  "tools": {
+   "mcp__ploceus__shell": 7
+  },
+  "skills": [],
+  "builds": 10,
+  "build_errors": [
+   0,
+   0,
+   null,
+   1,
+   0
+  ],
+  "renders": 5,
+  "probes": 0,
+  "looks": 3,
+  "denied": [],
+  "reply": "I made a print-in-place fidget spinner in `design.weave`. It has two pieces, an orange three-lobe ring and a central hub, and they come off the bed already locked together and spinning. No bearings, glue or assembly needed. The build passes with no errors or warnings.\n\n**How it works**\n- The hub is a 26 mm disc with a 45\u00b0 V-shaped ridge around its middle. Its top has a shallow 1.2 mm dish for your thumb.\n- The ring has a matching V-groove in its centre hole, so it's held on the hub without any flat ledges hanging over a gap. Every overhang is at 45\u00b0, so it prints **without supports**.\n- The gap between the two pieces is 0.41 mm at its closest. That's enough to keep them from fusing during printing while still holding the ring snugly.\n- The checks confirm the two pieces print together without touching, both stand on the bed, and the ring turns a full 360\u00b0 freely. Walls are at least 4.4 mm thick.\n\n**Size and material**\n- Overall it's 62 \u00d7 68 \u00d7 8 mm.\n- Each of the three lobes is 26 mm across with a 15 mm hole, which keeps the weight out at the edges so it spins longer.\n- It uses about 17 g of PLA in total.\n\n**Printing tips**\n- Print it flat, as modelled, at 0.2 mm layers or finer. Turn off supports and don't use a brim on the hub.\n- After printing, hold the hub and twist the ring firmly once to break it free, then it should spin.\n- If your printer tends to fuse parts together, increase `param c` (currently 0.6) to 0.7 or 0.8. A larger value gives a looser fit.\n\n**Limits**\n- It spins on plastic against plastic, so it won't spin as long as a spinner with a real ball bearing.\n- The outer edges are left square. Only the lobe-hole and centre-hole edges are rounded or bevelled.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(ring)",
+       "pass": true
+      },
+      {
+       "text": "gap(hub, ring) >= 0.35",
+       "pass": true
+      },
+      {
+       "text": "min_wall(ring) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "hub",
+       "size": [
+        26,
+        26,
+        8
+       ],
+       "lo": [
+        -13,
+        -13,
+        0
+       ],
+       "hi": [
+        13,
+        13,
+        8
+       ],
+       "volume": 3033.06674,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.5608481397928995
+      },
+      {
+       "name": "ring",
+       "size": [
+        62,
+        67.568,
+        8
+       ],
+       "lo": [
+        -25,
+        -33.784,
+        0
+       ],
+       "hi": [
+        37,
+        33.784,
+        8
+       ],
+       "volume": 10939.846091,
+       "solids": 1,
+       "voids": 0,
+       "holes": 4,
+       "fill": 0.32642880228066545
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "4e75b6f7854e6e63bfc40e1d00eb9f6f6bffc23677e21325e6b853aa75192156",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1113402,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.2190402
+  ]
+ },
+ {
+  "task": "n-desk-clamp",
+  "variant": "H",
+  "design_views": {},
+  "pass": false,
+  "secs": 61.6,
+  "model": "claude-opus-5-5",
+  "turns": 7,
+  "cost": 0.2802304,
+  "api_ms": 56992,
+  "in": 14,
+  "out": 5793,
+  "cache_read": 79852,
+  "cache_write": 18543,
+  "tools": {
+   "mcp__ploceus__shell": 6
+  },
+  "skills": [],
+  "builds": 8,
+  "build_errors": [
+   null,
+   0,
+   0,
+   0
+  ],
+  "renders": 5,
+  "probes": 0,
+  "looks": 3,
+  "denied": [],
+  "reply": "I've modelled a C-clamp in `design.weave` that grips the desk edge and holds the 10 mm rod upright in a socket just outside the edge. It builds with 0 errors and 0 warnings, and both checks pass: it's one solid, and the thinnest wall is 6.85 mm. I checked the cross-section view to confirm the jaws, nut trap and bolt line up. The desk, rod and bolt are only reference shapes and aren't printed.\n\n**How it works**\n- **Shape:** a C-shaped body, 30 mm wide along the desk edge. The upper jaw (10 mm thick) sits on top of the desk and reaches 50 mm in. A 12 mm upright joins it to the lower jaw (14 mm thick) under the desk.\n- **Desk thickness:** the gap between the jaws is 50 mm. That fits a 40 mm desk plus the pressure pad, with 4 mm to spare.\n- **Bolt:** an M8 bolt goes up from underneath, 30 mm in from the desk edge. It threads through a steel M8 nut held in a hex pocket in the bottom of the lower jaw. The hole through the jaw is 8.6 mm, so the bolt passes freely and only the nut holds it.\n- **Pad:** the bolt tip sits in a 4 mm deep seat in a separate printed pad (26 mm across, 6 mm thick). The pad spreads the force so the bolt doesn't dent the underside of the desk.\n- **Rod socket:** a 24 mm round post on the outside of the upright. The hole is 10.3 mm across and 70 mm deep, and the post rises 25 mm above the upper jaw. A 3.4 mm side hole takes an M4 set screw that cuts its own thread and locks the rod.\n\n**To buy**\n- M8\u00d750 socket-head bolt and an M8 nut. This length works for desks from about 10 to 40 mm thick.\n- M4 set screw or thumb screw, about 8\u201310 mm long.\n\n**Notes**\n- **Print orientation:** print it standing on its flat bottom, as modelled. The nut pocket then faces the bed, so you'll need supports inside it and under the upper jaw. Use PETG, and around 40% infill or more, because the upper jaw takes the bending load.\n- **Desk edge:** the inside face of the clamp sits flat against the desk edge. A desk with a thick or rounded edge lip may need more clearance there.\n- **Not checked:** I haven't calculated strength. The clamp is a solid 30 mm wide C, which should be generous for a 10 mm rod, but a long rod carrying a heavy load at the top is untested.",
+  "grade": {
+   "file": true,
+   "notes": [
+    "judge: The M8 nut pocket opens on the underside of the lower jaw, but tightening pulls the nut down, so it slides out of the pocket and the clamp can't tighten. The pocket should open into the gap between the jaws or hold the nut captive."
+   ],
+   "parts_ok": false,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(clamp)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(clamp) >= 2",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "clamp",
+       "size": [
+        84,
+        30,
+        99
+       ],
+       "lo": [
+        -34,
+        -15,
+        -24
+       ],
+       "hi": [
+        50,
+        15,
+        75
+       ],
+       "volume": 98589.586126,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.39518031956870286
+      },
+      {
+       "name": "pad",
+       "size": [
+        26,
+        26,
+        6
+       ],
+       "lo": [
+        17,
+        -13,
+        -6
+       ],
+       "hi": [
+        43,
+        13,
+        0
+       ],
+       "volume": 2932.821955,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7230823360453649
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "32e28721830f7a50866d5d3f97c5ec4b051c71ce8326d31a0c5ba111845cd616",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "fail",
+    "problems": [
+     "The M8 nut pocket opens on the underside of the lower jaw, but tightening pulls the nut down, so it slides out of the pocket and the clamp can't tighten. The pocket should open into the gap between the jaws or hold the nut captive."
+    ],
+    "cost": 0.17285240000000002,
+    "renders": 2
+   },
+   "interview": "1. **What I assumed:** I used the usual nut-trap habit: put the nut pocket on the far face from where the bolt goes in. That works when a screw head pulls the nut into its pocket. Here the bolt pushes up on the pad, so the pushback drives the bolt down and pulls the nut out of the open pocket. I never thought about which way the force on the nut points. I didn't consider putting the pocket on the top face of the lower jaw (opening into the gap between the jaws), a side-slot captive nut, or a threaded insert.\n\n2. **Did I see it?** It was visible, but I didn't recognise it. The section render clearly showed the hex pocket open at the bottom with the bolt head below it. The digest said `drops: bolt \u2026 falls clear of everything near x 30` and listed `clamp.nut` as a face the part stands on. I dismissed the bolt note as noise from a loose reference part. What would have made it visible: a note that names the load path, something like \"nut in `clamp.nut` is pulled toward its open side by tightening; nothing holds it.\" Or a way to pose the bolt as tightened and have the nut shown with it.\n\n3. **What was confusing or missing:**\n   - The shapes doc says `hex(M3 nut)` \"is a nut trap for `cut`: the nut's across-flats plus 0.3 clearance\". It doesn't say which face the pocket should open on for a given load, and it has no example of a pushing screw (like a clamp screw) versus a pulling one.\n   - The `hardware` checks only cover \"the length \u2026 against the material\" and thread engagement. They don't look at the nut at all, so `hardware M8x50 socket \u2026 \"M8 nut in the trap\"` passed silently.\n   - The \"drops: \u2026 does not stay\" note doesn't tell apart a reference part I simply didn't fix in place from a real sign that nothing holds the part. So I learned to ignore it.\n\n4. **Single most useful change:** a `hardware M8 nut at clamp.nut` line, plus a check that works out which way the screw's force acts (pulling into a head, or pushing against a face/pad) and warns when the nut pocket opens in the direction the nut gets pulled. Second choice: a worked clamp example in the docs with the nut pocket opening into the jaw gap."
+  },
+  "files": [],
+  "step_costs": [
+   0.2802304
+  ]
+ },
+ {
+  "task": "n-enc-hinge",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 239.6,
+  "model": "claude-opus-5-5",
+  "turns": 19,
+  "cost": 0.9568346000000001,
+  "api_ms": 223577,
+  "in": 38,
+  "out": 22765,
+  "cache_read": 609593,
+  "cache_write": 47433,
+  "tools": {
+   "mcp__ploceus__shell": 18
+  },
+  "skills": [],
+  "builds": 20,
+  "build_errors": [
+   0,
+   24,
+   null,
+   0,
+   0,
+   0,
+   0,
+   1,
+   0,
+   0
+  ],
+  "renders": 6,
+  "probes": 0,
+  "looks": 4,
+  "denied": [],
+  "reply": "The four lid screws are gone. The lid now opens on a hinge along the back edge and closes with a snap catch at the front. The build has 0 errors and 0 warnings, all 8 checks pass, and the lid swings open to 110\u00b0 without hitting anything.\n\n**Hinge (back edge)**\n- The box has two 16 mm knuckles on webs off the back wall. The lid has one 39 mm knuckle between them, with 0.4 mm end gaps.\n- Knuckles are 7 mm across. The hinge line sits 1 mm behind the back wall, and the knuckle tops are flush with the lid's top surface, so the lid still prints top-down.\n- The pin is a **3 mm steel rod about 72 mm long** (2.85 mm filament also works), pushed in from the end. Its hole is 3.2 mm in the box knuckles (snug) and 3.4 mm in the lid knuckle (free to turn).\n\n**Snap catch (front)**\n- There are two hooks, not one in the middle of the front wall. They hang inside the **side walls near the front corners**, 26 mm forward of centre, and spring into 12 \u00d7 4 mm windows.\n- I moved them because the lid swings on an arc. Hooks on the front wall were dragged about 1.2\u20131.4 mm into the wall as it opened, and the build flagged it as a collision.\n- On the side walls the hook flexes 0.5 mm (1.9% strain, within what printed PLA takes repeatedly). The 50\u00b0 holding face means a lift on the new 16 mm tab at the front pops it open by hand.\n- The lid's locating lip is cut back around each hook so the arm has room to flex.\n\n**Other changes**\n- **Box:** removed the corner bosses, screw holes, nut traps and their loading slots.\n- **Lid:** removed the screw holes and the lip notches around the bosses.\n- **Bill of materials:** removed the M3x14 screws, the M3 nuts and the two nut parts. The 4\u00d7 M3x8 screws holding the board to its posts stay.\n- **`design.weave`:** the lid's motion is now the hinge (0\u2013110\u00b0) instead of lifting off.\n- **`params.weave`:** the sizes that box and lid both use moved here (lid thickness, hinge position, catch position), since one part file can't read values defined in another.\n\n**Limits**\n- I kept the inside the same size even though the bosses are gone. The front-to-back space they used is now free.\n- The catch arm length can only be 10\u201311 mm. Shorter overstrains the arm, and longer brings back the drag on opening.\n- The pin isn't held in place. A drop of glue, or melting the box knuckle ends slightly, will keep it from sliding out.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(box)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(box) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "top_clear >= 1.5",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(lid) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "fit >= 0.25",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(box, lid, bed: size(220, 220, 250))",
+       "pass": true
+      },
+      {
+       "text": "gap(pcb, lid) >= 1.5",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        79.8,
+        76.2,
+        31
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        0
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        31
+       ],
+       "volume": 44354.623489,
+       "solids": 1,
+       "voids": 0,
+       "holes": 19,
+       "fill": 0.23529859854636168
+      },
+      {
+       "name": "lid",
+       "size": [
+        79.8,
+        76.2,
+        5.6
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        29
+       ],
+       "hi": [
+        39.9,
+        38.1,
+        34.6
+       ],
+       "volume": 20793.339406,
+       "solids": 1,
+       "voids": 0,
+       "holes": 10,
+       "fill": 0.6106303032022312
+      }
+     ],
+     "codes": []
+    },
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(box)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(box) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "top_clear >= 1.5",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(lid) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "fit >= 0.25",
+       "pass": true
+      },
+      {
+       "text": "fits_bed(box, lid, bed: size(220, 220, 250))",
+       "pass": true
+      },
+      {
+       "text": "gap(pcb, lid) >= 1.5",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "box",
+       "size": [
+        79.8,
+        84.2,
+        34.6
+       ],
+       "lo": [
+        -39.9,
+        -38.1,
+        0
+       ],
+       "hi": [
+        39.9,
+        46.1,
+        34.6
+       ],
+       "volume": 36266.132974,
+       "solids": 1,
+       "voids": 0,
+       "holes": 19,
+       "fill": 0.15599481664323095
+      },
+      {
+       "name": "lid",
+       "size": [
+        79.8,
+        87.2,
+        15.385641
+       ],
+       "lo": [
+        -39.9,
+        -41.1,
+        19.214359
+       ],
+       "hi": [
+        39.9,
+        46.1,
+        34.6
+       ],
+       "volume": 23060.658654,
+       "solids": 1,
+       "voids": 0,
+       "holes": 7,
+       "fill": 0.2153955548487898
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "b4abb5fbac3bef04eb720080bce19bad12fddbc58144cfd80fa110543ea82494",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.19381740000000003,
+    "renders": 2
+   }
+  },
+  "files": [
+   "params.weave",
+   "parts/box.weave",
+   "parts/lid.weave",
+   "parts/pcb.weave"
+  ],
+  "step_costs": [
+   0.9568346000000001
+  ]
+ },
+ {
+  "task": "n-snap-cover",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 40.3,
+  "model": "claude-opus-5-5",
+  "turns": 6,
+  "cost": 0.1875782,
+  "api_ms": 36755,
+  "in": 12,
+  "out": 3682,
+  "cache_read": 51851,
+  "cache_write": 12940,
+  "tools": {
+   "mcp__ploceus__shell": 5
+  },
+  "skills": [],
+  "builds": 8,
+  "build_errors": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "renders": 3,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I built the case in `design.weave`: a tray that holds the board and a flat cover with two springy hooks that clip into windows in the end walls. It builds with no errors or warnings, all three checks pass, and I looked at an exploded view and a cross-section. I haven't printed it, so the snap force is untested.\n\n**Size:** 50.6 \u00d7 29.6 \u00d7 15 mm overall (the tray is 13 mm tall and the cover is 2 mm thick). It's PETG, about 8 g for the tray and 4 g for the cover.\n\n**Tray**\n- 2 mm walls and floor, with rounded corners.\n- The board sits on two 2 mm ribs, with 0.3 mm of clearance on each side.\n- Four small corner blocks keep the board from sliding lengthwise. The tray is 6 mm longer inside than the board so the hooks have room to bend between the wall and the board.\n- There's an 8 \u00d7 4 mm cable slot in one long side, at the height of the board.\n- Each end wall has a 9 \u00d7 2.9 mm window for a hook to click into.\n\n**Cover**\n- Two hooks hang 8.5 mm down from the underside, one at each end. Each arm is 8 mm wide and 1.3 mm thick.\n- Each hook grips 0.5 mm into its window, and the arms stay well within what PETG can flex over and over.\n- **To put it on:** press it straight down. The sloped lead-in on each hook pushes the arm in, then it springs out into the window.\n- **To take it off:** pull up on the two 3 \u00d7 12 mm finger tabs at the ends. The hooks' holding faces are angled at 50\u00b0, so pulling bends the arms out of the windows without a tool.\n- There's 1 mm of space between the cover and the top of the board.\n\n**Assumptions:**\n- The 8 mm height includes the tallest part on the board.\n- The board has no particular connector positions. The only opening is the generic cable slot; real USB or header cutouts would need adding.\n- The board is held by its own weight and the cover rather than by screws.\n\n**Printing:** print both parts flat side down. On the cover that means the top face down, so the hooks point up.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(base)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(cover)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(base) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "base",
+       "size": [
+        50.6,
+        29.6,
+        13
+       ],
+       "lo": [
+        -25.3,
+        -14.8,
+        0
+       ],
+       "hi": [
+        25.3,
+        14.8,
+        13
+       ],
+       "volume": 6460.79608,
+       "solids": 1,
+       "voids": 0,
+       "holes": 3,
+       "fill": 0.3318183913618695
+      },
+      {
+       "name": "cover",
+       "size": [
+        56.6,
+        29.6,
+        12.112436
+       ],
+       "lo": [
+        -28.3,
+        -14.8,
+        2.887564
+       ],
+       "hi": [
+        28.3,
+        14.8,
+        15
+       ],
+       "volume": 3326.149556,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.16390874884746467
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "817da8f027a090a8809256a7aef17e779649cede2086d95ed9aa8dc981665ee3",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.13765739999999999,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.1875782
+  ]
+ },
+ {
+  "task": "b-glasses-case",
+  "variant": "H",
+  "design_views": {},
+  "pass": true,
+  "secs": 49.7,
+  "model": "claude-opus-5-5",
+  "turns": 6,
+  "cost": 0.24610780000000002,
+  "api_ms": 46204,
+  "in": 12,
+  "out": 4915,
+  "cache_read": 49439,
+  "cache_write": 17234,
+  "tools": {
+   "mcp__ploceus__shell": 5
+  },
+  "skills": [],
+  "builds": 6,
+  "build_errors": [
+   0,
+   2,
+   0
+  ],
+  "renders": 7,
+  "probes": 0,
+  "looks": 5,
+  "denied": [],
+  "reply": "I built the hinged glasses case in `design.weave`. It builds with no errors or warnings, and all checks pass. The motion check found that the lid swings from closed to **110\u00b0** without hitting anything, which beats your 95\u00b0 minimum. I also looked at it closed, opened to 110\u00b0 and in cross-section.\n\n**Size and parts**\n- **Outside:** 160 \u00d7 65 \u00d7 40 mm (the hinge sticks out about 8.6 mm at the back). Corners are rounded to a 14 mm radius in plan view. The bottom edges are rounded 3 mm and the lid's top edges 4 mm.\n- **Base:** 27 mm tall with 2.4 mm walls. There's a 24 mm-wide finger notch at the front rim so you can lift the lid.\n- **Lid:** 13 mm tall and hollow, so it adds to the space inside.\n- **Inside space:** about 155 \u00d7 60 \u00d7 35 mm.\n\n**Hinge**\n- It's a three-part hinge along the back edge: two 30 mm knuckles on the base and one 58.8 mm knuckle on the lid between them, with 0.6 mm gaps between knuckles.\n- The pivot is on the line where the lid meets the base, 4.6 mm behind the back wall, so the lid's knuckle clears the wall by 0.6 mm.\n- The pin is a separate 3 mm \u00d7 118 mm printed rod. You push it in from one end of the hinge; its holes are 3.4 mm.\n\n**Assumptions**\n- I used a block of 148 \u00d7 50 \u00d7 34 mm to stand in for a typical pair of folded glasses. It fits with at least 0.2 mm to spare at the closest point. Measure your own pair; if it's bigger, the case needs adjusting.\n- The material is PETG. The parts come to roughly 61 g for the base, 44 g for the lid and 1 g for the pin. Print the base open side up and the lid top-down.\n\n**Limits**\n- Nothing holds the lid shut except its weight. A magnet pocket or a snap catch at the front could be added.\n- Nothing physically stops the lid at 110\u00b0; it can swing further until it rests against the hinge or the table.\n- You may want to glue in the pin or cap its ends so it can't slide out.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(base)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(base) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "min_wall(lid) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "base",
+       "size": [
+        160,
+        73.6,
+        31
+       ],
+       "lo": [
+        -80,
+        -32.5,
+        0
+       ],
+       "hi": [
+        80,
+        41.1,
+        31
+       ],
+       "volume": 51683.212315,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.14157612069107206
+      },
+      {
+       "name": "lid",
+       "size": [
+        160,
+        73.6,
+        17
+       ],
+       "lo": [
+        -80,
+        -32.5,
+        23
+       ],
+       "hi": [
+        80,
+        41.1,
+        40
+       ],
+       "volume": 37110.530399,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.18537469229040124
+      },
+      {
+       "name": "pin",
+       "size": [
+        118,
+        3,
+        3
+       ],
+       "lo": [
+        -59,
+        35.6,
+        25.5
+       ],
+       "hi": [
+        59,
+        38.6,
+        28.5
+       ],
+       "volume": 834.09285,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.7853981638418079
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "retry": false,
+     "unresolved": "",
+     "revision": "f654cad6e77489602fa0d14720ba469dcac3d14302292b2ab79f31bb237a3bcb",
+     "clean": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1620048,
+    "renders": 2
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.24610780000000002
+  ]
+ }
+]

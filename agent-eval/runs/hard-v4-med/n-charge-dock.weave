@@ -1,0 +1,54 @@
+design charge_dock "Nightstand dock: upright phone + earbuds case, both USB-C, cables out the back"
+
+// devices (generic large phone in a case, AirPods-Pro-size case)
+param ph_w = 78
+param ph_t = 10
+param ph_h = 160
+param eb_w = 61
+param eb_t = 22
+param eb_h = 46
+param clr = 0.6
+
+param base_h = 50
+param plug_room = 34           // straight room under each port for the plug + bend
+let ph_x = -40
+let ph_y = -4
+let eb_x = 50
+let eb_y = -4
+let ph_floor = plug_room + 1
+let eb_floor = plug_room + 1
+
+part phone reference color "#333333" {
+  body = rounded_box(ph_w, ph_t, h: ph_h, r: 4) at {x: ph_x, y: ph_y, z: ph_floor}
+  usb  = cut port(9, 3.2) on body.bottom
+}
+
+part buds reference color "#f4f4f4" {
+  body = rounded_box(eb_w, eb_t, h: eb_h, r: 9) at {x: eb_x, y: eb_y, z: eb_floor}
+  usb  = cut port(9, 3.2) on body.bottom
+}
+
+part dock material PETG color "#6b7f8e" {
+  base   = rounded_box(180, 66, h: base_h, r: 10) at {x: 0, y: 0, z: 0}
+  back   = add rounded_box(ph_w + 12, 18, h: 70, r: 6) at {x: ph_x, y: ph_y + ph_t/2 + clr + 9, z: base_h - 2}
+  // phone cradle and earbud cup
+  cradle = cut rounded_box(ph_w + 2*clr, ph_t + 2*clr, h: base_h, r: 4) at {x: ph_x, y: ph_y, z: ph_floor}
+  cup    = cut rounded_box(eb_w + 2*clr, eb_t + 2*clr, h: base_h, r: 9) at {x: eb_x, y: eb_y, z: eb_floor}
+  // vertical plug wells, open to the underside
+  ph_well = cut rounded_box(20, ph_t + 2*clr, h: ph_floor + 1, r: 3) at {x: ph_x, y: ph_y, z: -1}
+  eb_well = cut rounded_box(20, 13, h: eb_floor + 1, r: 3) at {x: eb_x, y: eb_y, z: -1}
+  // cable grooves in the underside running out the back
+  ph_run = cut box(7, 40, h: 7) at {x: ph_x, y: ph_y + 20, z: -1}
+  eb_run = cut box(7, 40, h: 7) at {x: eb_x, y: eb_y + 20, z: -1}
+  soft   = fillet edges(base.top, base) 2
+  soft2  = fillet edges(back.top, back) 2
+}
+
+check single_solid(dock)
+check min_wall(dock) >= 1.6
+check plugs_in(phone.usb)
+check plugs_in(buds.usb)
+check width(dock.ph_well) >= 15
+check width(dock.eb_well) >= 15
+check width(dock.ph_run) >= 6
+check width(dock.eb_run) >= 6

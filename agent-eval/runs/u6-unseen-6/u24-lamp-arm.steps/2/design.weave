@@ -1,0 +1,124 @@
+design lamp_arm "Desk lamp arm for a 40 mm LED puck: weighted base, three M4 friction hinges"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+param base_d  = 150 in 120..200     // footprint
+param l1      = 150 in 100..200     // lower arm, pivot to pivot
+param l2      = 150 in 100..200     // upper arm, pivot to pivot
+param puck_d  = 40
+param puck_h  = 12
+
+let t      = 8                // arm tongue thickness (y)
+let c      = 0.3             // per side clearance at a hinge (friction washer space)
+let ck     = 6                // fork cheek thickness
+let cy     = t/2 + c + ck/2   // fork cheek centre offset in y
+let fw     = t + 2*c + 2*ck   // fork overall width
+let ah     = 18               // arm bar height (z)
+let bh     = 22               // base disc height
+let ct     = 5                // top plate over the steel slug
+let pz     = bh + ct + 23     // hinge axis height (arms level = worst-case reach)
+let x2     = l1               // elbow axis
+let x3     = l1 + l2          // head axis
+let cupx   = x3 + 40          // puck centre
+let bolt   = 4.4              // M4 clearance
+let cab    = 4                // cable diameter
+let gw     = cab + 0.4        // cable groove width
+let gd     = 4.6              // groove depth from the arm's underside
+let cz     = pz - ah/2 + gd/2 // cable centre height in the arm grooves
+let sl     = 10               // steel slug thickness (room above it for the cable)
+let cex    = -15              // cable exit y at the -x side of the base
+
+part base material PETG {
+  disc   = cylinder(d: base_d, h: bh)
+  well   = cut pocket(inset: 13, depth: 16) on disc.top
+  taps   = cut hole(M3 tap) on disc.top at circle(4, d: base_d - 14) through 14
+  exit   = cut box(x: 22, y: gw, z: bh - (bh - 16 + sl)) at {x: -base_d/2 + 8, y: cex, z: bh - 16 + sl}
+  foot   = chamfer disc.bottom.edges 0.6
+  soft   = fillet disc.top.edges 2
+}
+
+part weight reference material steel {
+  slug = cylinder(d: base_d - 30, h: sl) at {x: 0, y: 0, z: bh - 16}
+}
+
+part cover material PETG {
+  plate  = cylinder(d: base_d, h: ct) at {x: 0, y: 0, z: bh}
+  lug_l  = add box(x: 22, y: ck, z: pz - bh - ct) at {x: 0, y: -cy, z: bh + ct}
+  lug_r  = add box(x: 22, y: ck, z: pz - bh - ct) at {x: 0, y: cy, z: bh + ct}
+  eye_l  = add cylinder(d: 22, h: ck) at {x: 0, y: -cy - ck/2, z: pz} along +y
+  eye_r  = add cylinder(d: 22, h: ck) at {x: 0, y: cy - ck/2, z: pz} along +y
+  pivot  = cut hole(d: bolt) on eye_r.top at {x: 0, z: pz} through
+  nut    = cut hex(M4 nut) on eye_l.bottom at {x: 0, z: pz}
+  screws = cut hole(M3 clearance) on plate.top at circle(4, d: base_d - 14) through
+  feed   = cut box(x: 16, y: cab + 2.4, z: ct + 2) at {x: -9, y: 0, z: bh - 1}   // cable down between the lugs
+  rim    = chamfer edges(plate.top, plate) 1.5
+}
+
+part lower_arm material PETG print: -z {
+  bar    = box(x: l1, y: t, z: ah) at {x: l1/2, y: 0, z: pz - ah/2}
+  heel   = add box(x: l1 + 18, y: t, z: ah/2) at {x: l1/2, y: 0, z: pz - ah/2}
+  boss1  = add cylinder(d: 18, h: t) at {x: 0, y: -t/2, z: pz} along +y
+  boss2  = add cylinder(d: 18, h: t) at {x: x2, y: -t/2, z: pz} along +y
+  hole1  = cut hole(d: bolt) on boss1.top at {x: 0, z: pz} through
+  hole2  = cut hole(d: bolt) on boss2.top at {x: x2, z: pz} through
+  groove = cut box(x: l1 + 20, y: gw, z: gd + 1) at {x: l1/2, y: 0, z: pz - ah/2 - 1}
+}
+
+part upper_arm material PETG print: -z {
+  bar    = box(x: l2 + 18, y: fw, z: ah) at {x: x2 + l2/2, y: 0, z: pz - ah/2}
+  slot2  = cut box(x: 24, y: t + 2*c, z: 30) at {x: x2 + 2.5, y: 0, z: pz - 15}
+  slot3  = cut box(x: 25, y: t + 2*c, z: 30) at {x: x3 - 2, y: 0, z: pz - 15}
+  elbow  = cut hole(d: bolt) on bar.side(+y) at {x: x2, z: pz} through
+  nut2   = cut hex(M4 nut) on bar.side(-y) at {x: x2, z: pz}
+  tilt   = cut hole(d: bolt) on bar.side(+y) at {x: x3, z: pz} through
+  nut3   = cut hex(M4 nut) on bar.side(-y) at {x: x3, z: pz}
+  groove = cut box(x: l2 + 20, y: gw, z: gd + 1) at {x: x2 + l2/2, y: 0, z: pz - ah/2 - 1}
+}
+
+part head material PETG print: +z {
+  cup    = cylinder(d: puck_d + 14, h: puck_h + 9) at {x: cupx, y: 0, z: pz - puck_h}
+  seat   = cut cylinder(d: puck_d + 0.4, h: puck_h + 5) at {x: cupx, y: 0, z: pz - puck_h - 0.01}
+  tongue = add box(x: 27, y: t, z: 18) at {x: x3 + 4.5, y: 0, z: pz - 9}
+  pivot  = cut hole(d: bolt) on tongue.side(+y) at {x: x3, z: pz} through
+  foot   = chamfer edges(cup.top, tongue) 0.4
+  groove = cut box(x: cupx - puck_d/2 - x3 + 10, y: gw, z: ah/2 - gd + 9 + 0.6) at {x: (cupx - puck_d/2 + x3 - 10)/2, y: 0, z: pz - puck_h - 1}
+  riser  = cut box(x: gw + 1, y: gw, z: puck_h + 6) at {x: cupx - puck_d/2 - 0.2 - gw/2 + 1, y: 0, z: pz - puck_h - 1}
+}
+
+part puck reference material aluminium {
+  led = cylinder(d: puck_d, h: puck_h) at {x: cupx, y: 0, z: pz - puck_h}
+}
+
+// the 4 mm cable: rigid runs where it lies in a groove; it flexes across each hinge
+part cable_base reference color "#202020" {
+  run = sweep(circle(d: cab), along: path([-4, 0, pz - 16], [-4, 0, bh - 16 + sl + cab/2 + 0.6], [-50, cex, bh - 16 + sl + cab/2 + 0.6], [-base_d/2 - 15, cex, bh - 16 + sl + cab/2 + 0.6], r: 8))
+}
+part cable_lower reference color "#202020" {
+  run = cylinder(d: cab, h: l1 - 22) at {x: 11, y: 0, z: cz} along +x
+}
+part cable_upper reference color "#202020" {
+  run = cylinder(d: cab, h: l2 - 28) at {x: x2 + 12, y: 0, z: cz} along +x
+}
+part cable_head reference color "#202020" {
+  run = sweep(circle(d: cab), along: path([x3 + 10, 0, cz], [cupx - puck_d/2 - 2, 0, cz], [cupx - puck_d/2 - 2, 0, pz + 3], r: 3))
+}
+
+assembly {
+  lower_arm hinge -y at {x: 0, z: pz} range [-10, 90] "shoulder"
+  upper_arm hinge -y at {x: x2, z: pz} range [-95, 95] on lower_arm "elbow"
+  head      hinge -y at {x: x3, z: pz} range [-60, 60] on upper_arm "head tilt"
+  puck      with head
+  cable_lower with lower_arm
+  cable_upper with upper_arm
+  cable_head  with head
+}
+
+hardware M4x25 socket x1 at cover.pivot "shoulder friction bolt, nylock in trap"
+hardware M4x20 socket x1 at upper_arm.elbow "elbow friction bolt"
+hardware M4x20 socket x1 at upper_arm.tilt "head friction bolt"
+hardware M3x16 socket x4 at cover.screws "cover holds the steel slug"
+
+check single_solid(base, lower_arm, upper_arm, head, cover)
+check min_wall(base, lower_arm, upper_arm, head) >= 1.6
+check looks("front: round flat weighted base, two straight arms in a line, round lamp cup at the end; top: disc with a long thin arm", seen: "front: flat round base with a small clevis, green then purple straight bars level in one line, teal cup at the far end; posed: arms raised in an elbow, head tilted down")
+check tip_angle(base, with: [cover, weight, lower_arm, upper_arm, head, puck, cable_base, cable_lower, cable_upper, cable_head]) >= 5 deg

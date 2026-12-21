@@ -1,0 +1,19 @@
+design salt_cellar "Salt cellar with sliding captured lid"
+param clr = 0.3 in 0.1..0.6 @user "slide clearance"
+part body material PETG color "#d9d2c3" {
+  shell = box(x: 70, y: 70, z: 32) at {x: 0, y: 0, z: 0}
+  cav   = cut box(x: 62, y: 62, z: 28) at {x: 0, y: 0, z: 4}
+  grv   = cut box(x: 66 + 2*clr, y: 66, z: 4 + 2*clr) at {x: 0, y: -1, z: 26 - clr}
+  gate  = cut box(x: 66 + 2*clr, y: 10, z: 8) at {x: 0, y: 32, z: 26 - clr}
+}
+part lid material PETG color "#c0643c" {
+  plate = box(x: 66, y: 68, z: 4) at {x: 0, y: 1, z: 26}
+  grip  = add box(x: 30, y: 8, z: 3) at {x: 0, y: 24, z: 30}
+  r1 = cut box(x: 26, y: 1.2, z: 1.5) at {x: 0, y: 22.5, z: 31.5}
+  r2 = cut box(x: 26, y: 1.2, z: 1.5) at {x: 0, y: 25.5, z: 31.5}
+}
+assembly {
+  lid slide +y range [0, 80] "Lid removal"
+}
+check volume(body.cav) >= 70 ml
+check 62*62*(26-clr-4)/1000 >= 70

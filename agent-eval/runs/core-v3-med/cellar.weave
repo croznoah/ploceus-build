@@ -1,0 +1,30 @@
+design salt_cellar "Salt cellar with captured sliding lid"
+param wall = 5 in 4..6
+param clr = 0.3 in 0.2..0.5
+let L = 72
+let H = 42
+let lid_t = 3
+let gz = 36                    // groove floor / top of salt space
+let gw = L - 2*wall + 2*2      // groove spans 2 mm into each side wall
+
+part body material PETG {
+  base    = rounded_box(size(L, L), h: H, r: 4)
+  cavity  = cut pocket(inset: wall, depth: H - 3, r: 3) on base.top
+  groove  = cut box(gw + 2*clr, 69, h: lid_t + 2*clr) at {x: 0, y: 2.2, z: gz}
+  mouth   = cut box(gw + 2*clr, 12, h: H - gz + 1) at {x: 0, y: L/2, z: gz}
+  soft    = fillet edges(base.top, base) 0.5
+}
+
+part lid material PETG color "#c8a060" {
+  plate1  = box(gw, L/2 + 32 - clr, h: lid_t) at {x: 0, y: (L/2 - 32 + clr)/2, z: gz + clr}
+  grip    = add rounded_box(size(34, 6), h: 3, r: 2) at {x: 0, y: 30, z: gz + clr + lid_t}
+  dimple  = cut cylinder(d: 18, h: 1.2) at {x: 0, y: 20, z: gz + clr + lid_t - 1.2}
+}
+
+assembly {
+  lid slide +y range [0, 75] "slide out"
+}
+check single_solid(body)
+check single_solid(lid)
+check min_wall(body) >= 1.6
+check gap(body, lid) >= 0.2

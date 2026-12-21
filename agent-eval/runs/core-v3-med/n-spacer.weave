@@ -1,0 +1,14 @@
+design spacer "Round spacer 20 OD x 12 tall, 8.5 bore, 1 mm outer chamfers"
+param od = 20
+param h = 12
+param bore = 8.5
+param ch = 1
+
+part spacer material PETG {
+  body = cylinder(d: od, h: h)
+  hole = cut hole(d: bore) on body.top through
+  c_top = chamfer edges(body.top, body) ch
+  c_bot = chamfer edges(body.bottom, body) ch
+}
+check single_solid(spacer)
+check height(spacer.body) == 12

@@ -1,0 +1,25 @@
+design fan_hose_adapter "120 mm PC fan to 50 mm hose adapter"
+param wall = 2 in 1.6..4
+param flange_t = 4 in 3..6
+param fan = 120
+param hole_pitch = 105
+param hose_od = 50          // spigot OD = hose ID (hose pushes over)
+param transition_h = 60
+param spigot_l = 40
+let r_fan = fan/2 - 2       // 58: outer of transition at flange
+let r_sp = hose_od/2
+let top = flange_t + transition_h + spigot_l
+
+part adapter material PETG {
+  flange = rounded_box(size(fan, fan), h: flange_t, r: 6)
+  shell  = add revolve(polygon([r_fan, 0], [r_fan + wall, 0], [r_fan + wall, flange_t],
+             spline([r_fan - 6, flange_t + 18], [r_sp + 6, flange_t + 42]), [r_sp, flange_t + transition_h],
+             [r_sp, top], [r_sp - wall, top], [r_sp - wall, flange_t + transition_h],
+             spline([r_sp - wall + 6, flange_t + 41.5], [r_fan - wall - 6, flange_t + 17.5]), [r_fan, flange_t])) at {x:0, y:0, z:0}
+  barb   = add revolve(polygon([r_sp - 1.5, top - 14], [r_sp, top - 14], [r_sp + 1, top - 10], [r_sp + 1, top - 8], [r_sp - 1.5, top - 8])) at {x:0, y:0, z:0}
+  bore   = cut cylinder(d: 2*r_fan, h: flange_t + 1) at {x:0, y:0, z:-1}
+  screws = cut hole(M4 clearance) on flange.top at corners(hole_pitch, hole_pitch) through
+}
+check single_solid(adapter)
+check min_wall(adapter) >= 1.6
+check width(adapter.bore) >= 115

@@ -1,0 +1,47 @@
+design snap_case "Case for a 40x25x8 mm board with a tool-free snap-on cover"
+
+param bl = 40          // board length (x)
+param bw = 25          // board width (y)
+param bh = 8           // board height incl. components
+param wall = 2
+param floor_t = 2
+param standoff = 2     // board raised on ribs
+param fit = 0.3        // board clearance per side
+param c = 0.2          // arm-to-wall clearance
+param arm_room = 3     // extra cavity length per end for the snap arms
+param top_gap = 1
+
+let in_x = bl + 2*fit + 2*arm_room
+let in_y = bw + 2*fit
+let ox = in_x + 2*wall
+let oy = in_y + 2*wall
+let h = floor_t + standoff + bh + top_gap
+let hook = snap_hook(w: 8, overlap: 0.7, t: 1.3, release: 50)
+
+part board reference {
+  pcb = box(bl, bw, h: bh) at {x: 0, y: 0, z: floor_t + standoff}
+}
+
+part base material PETG {
+  body   = rounded_box(size(ox, oy), h: h, r: 3)
+  cavity = cut pocket(inset: wall, depth: h - floor_t, r: 1) on body.top
+  ribs   = add box(bl - 6, 2, h: standoff) at {x: 0, y: bw/2 - 3, z: floor_t} mirror y
+  stops  = add box(arm_room - 0.1 + fit, 3, h: standoff + 3) at {x: bl/2 + fit + (arm_room)/2, y: 9, z: floor_t} mirror x mirror y
+  window = cut box(wall + 2, 9, h: 2.9) at {x: ox/2 - wall/2, y: 0, z: floor_t + 0.4} mirror x
+  cable  = cut slot(8, 4) on body.side(-y) at {x: 0, z: floor_t + standoff + 4} through wall
+}
+
+part cover material PETG {
+  plate = rounded_box(size(ox, oy), h: 2, r: 3) at {x: 0, y: 0, z: h}
+  hooks = add hook on plate.bottom at {x: ox/2 - wall - c, y: 0} toward +x mirror x
+  tabs  = add box(3, 12, h: 2) at {x: ox/2 + 1.5, y: 0, z: h} mirror x
+  soft  = fillet plate.top.edges 0.8
+}
+
+assembly {
+  cover slide +z range [0, 30] "lift off"
+}
+
+check single_solid(base)
+check single_solid(cover)
+check min_wall(base) >= 1.6

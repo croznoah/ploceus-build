@@ -1,0 +1,55 @@
+design desk_drawers "Two-drawer desk organiser, 120 x 100 x 90"
+// Form: a plain shell with a deep front reveal; mass in the shell, air in the bays; the pulls are the only things that stand proud.
+// Use: case stands on the desk, bays open to the front (-y). Each drawer slides on its bay floor (0.5 mm side clearance),
+// is pulled out by a bar pull (finger room behind the bar), and a sprung hook on its back catches a ridge under
+// the bay roof at the front so it cannot fall out; a firm pull (60 deg release face) lets it come out for cleaning.
+// Walls >= 2 mm, drawers print open-top, case prints on its back or standing (bay roofs bridge 115 mm -> print on back).
+
+param W = 120
+param D = 100
+param H = 90
+param wall = 2.5
+param c = 0.5          // side clearance per side
+let bay_h = (H - 3*wall) / 2
+let bay_w = W - 2*wall
+let dr_h = 35
+let dr_d = 79
+let dr_w = bay_w - 2*c
+let z1 = wall
+let z2 = 2*wall + bay_h
+let ridge_h = 3
+let hook = snap_hook(w: 10, overlap: 1.5, release: 60)
+
+part case material PLA {
+  body  = box(W, D, h: H)
+  bay1  = cut box(x: bay_w, y: D - wall + 1, z: bay_h) at {x: 0, y: -wall/2 - 0.5, z: z1}
+  bay2  = cut box(x: bay_w, y: D - wall + 1, z: bay_h) at {x: 0, y: -wall/2 - 0.5, z: z2}
+  stop1 = add box(x: bay_w, y: 3, z: ridge_h) at {x: 0, y: -12.5, z: z1 + bay_h - ridge_h}
+  stop2 = add box(x: bay_w, y: 3, z: ridge_h) at {x: 0, y: -12.5, z: z2 + bay_h - ridge_h}
+  soft  = fillet body.edges(along: y) 3
+}
+
+part lower material PLA {
+  body   = box(dr_w, dr_d, h: dr_h) at {x: 0, y: -D/2 + dr_d/2, z: z1}
+  tray   = cut pocket(inset: 2, depth: dr_h - 2, r: 3) on body.top
+  tabs   = add box(x: 14, y: 2, z: 2.7) at [{x: -35, y: -D/2 + dr_d - 1, z: z1 + dr_h}, {x: 35, y: -D/2 + dr_d - 1, z: z1 + dr_h}]
+  hooks  = add hook on body.side(+y) at [{x: -35, z: z1 + 37.7}, {x: 35, z: z1 + 37.7}] toward +z
+  pull   = add sweep(rect(8, 8, r: 3), along: path([-25, -D/2 + 1, z1 + dr_h/2], [-25, -D/2 - 20, z1 + dr_h/2], [25, -D/2 - 20, z1 + dr_h/2], [25, -D/2 + 1, z1 + dr_h/2], r: 6))
+}
+
+part upper material PLA {
+  body   = box(dr_w, dr_d, h: dr_h) at {x: 0, y: -D/2 + dr_d/2, z: z2}
+  tray   = cut pocket(inset: 2, depth: dr_h - 2, r: 3) on body.top
+  tabs   = add box(x: 14, y: 2, z: 2.7) at [{x: -35, y: -D/2 + dr_d - 1, z: z2 + dr_h}, {x: 35, y: -D/2 + dr_d - 1, z: z2 + dr_h}]
+  hooks  = add hook on body.side(+y) at [{x: -35, z: z2 + 37.7}, {x: 35, z: z2 + 37.7}] toward +z
+  pull   = add sweep(rect(8, 8, r: 3), along: path([-25, -D/2 + 1, z2 + dr_h/2], [-25, -D/2 - 20, z2 + dr_h/2], [25, -D/2 - 20, z2 + dr_h/2], [25, -D/2 + 1, z2 + dr_h/2], r: 6))
+}
+
+assembly {
+  lower slide -y range [0, 43]
+  upper slide -y range [0, 43]
+}
+
+check gap(case, lower) >= 0
+check single_solid(case, lower, upper)
+check min_wall(lower) >= 1.6

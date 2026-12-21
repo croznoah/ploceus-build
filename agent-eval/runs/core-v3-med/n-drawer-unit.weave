@@ -1,0 +1,57 @@
+design drawer_organiser "Desk organiser, 120x100x90, two sliding drawers with pulls and snap stops"
+
+param W = 120
+param D = 100
+param H = 90
+param wall = 2.4
+param clr = 0.3
+param head = 1.5          // gap above drawer for the stop hook
+param dwall = 1.6
+param travel = 60
+
+let inW = W - 2*wall
+let bay = (H - 3*wall) / 2
+let z1 = wall                    // bottom bay floor
+let z2 = 2*wall + bay            // top bay floor
+let dw = inW - 2*clr
+let dh = bay - head
+let dl = 80                      // drawer box length (hook arm extends behind)
+let fy = -D/2                    // housing front plane
+let lipy = fy - clr + dl + 12 - travel - 0.6   // back face of stop lip
+let hook = snap_hook(w: 10, overlap: 1.0, t: 1.8, release: 70)
+
+part housing material PLA color "#d9d4c7" {
+  shell   = box(W, D, H) at {x: 0, y: 0, z: 0}
+  bay1    = cut box(inW, D - wall, bay) at {x: 0, y: -wall/2, z: z1}
+  bay2    = cut box(inW, D - wall, bay) at {x: 0, y: -wall/2, z: z2}
+  lip1    = add box(30, 3, head - clr) at {x: 0, y: lipy - 1.5, z: z1 + bay - head + clr}
+  lip2    = add box(30, 3, head - clr) at {x: 0, y: lipy - 1.5, z: z2 + bay - head + clr}
+  soft    = fillet shell.top.edges 2
+}
+
+part drawer1 material PLA color "#4f7cac" {
+  body    = rounded_box(dw, dl, h: dh, r: 2) at {x: 0, y: fy - clr + dl/2, z: z1}
+  tray    = cut pocket(inset: dwall, depth: dh - dwall, r: 1.5) on body.top
+  front   = add rounded_box(W - 2, 3, h: bay + wall - 0.8, r: 1.5) at {x: 0, y: fy - clr - 1.5, z: 0.4}
+  pull    = add box(40, 12, 6) at {x: 0, y: fy - clr - 3 - 6, z: 0.4 + (bay + wall - 0.8)/2 - 3}
+  grip    = cut box(36, 6, 4) at {x: 0, y: fy - clr - 3 - 5.5, z: 0.4 + (bay + wall - 0.8)/2 - 4}
+  stop    = add hook on body.side(+y) at {x: 0, z: z1 + dh} toward +z
+}
+
+part drawer2 material PLA color "#c8553d" {
+  body    = rounded_box(dw, dl, h: dh, r: 2) at {x: 0, y: fy - clr + dl/2, z: z2}
+  tray    = cut pocket(inset: dwall, depth: dh - dwall, r: 1.5) on body.top
+  front   = add rounded_box(W - 2, 3, h: bay + wall - 0.8, r: 1.5) at {x: 0, y: fy - clr - 1.5, z: z2 - wall/2 + 0.4}
+  pull    = add box(40, 12, 6) at {x: 0, y: fy - clr - 3 - 6, z: z2 - wall/2 + 0.4 + (bay + wall - 0.8)/2 - 3}
+  grip    = cut box(36, 6, 4) at {x: 0, y: fy - clr - 3 - 5.5, z: z2 - wall/2 + 0.4 + (bay + wall - 0.8)/2 - 4}
+  stop    = add hook on body.side(+y) at {x: 0, z: z2 + dh} toward +z
+}
+
+assembly {
+  drawer1 slide -y range [0, travel] "pull bottom drawer"
+  drawer2 slide -y range [0, travel] "pull top drawer"
+}
+
+check single_solid(housing)
+check single_solid(drawer1)
+check min_wall(drawer1) >= 1.2

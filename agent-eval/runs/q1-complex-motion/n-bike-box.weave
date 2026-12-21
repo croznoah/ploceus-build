@@ -1,0 +1,85 @@
+design bike_telemetry_box "Downtube-mounted box for ESP32 + 600 mAh LiPo + IMU, with a sliding battery door"
+
+param tube_d = 31.8          // downtube diameter
+param wall   = 3.4
+param floor  = 2.4
+param in_l   = 130           // inside length (along the tube)
+param in_w   = 36            // inside width
+param in_h   = 20            // floor top to underside of the door
+param gr     = 1.6           // groove depth into each side wall
+param gh     = 2.0           // groove height
+param lip    = 1.8           // wall lip above the groove
+param c      = 0.25          // sliding clearance per side
+param lockw  = 6             // lock-screw block at the -x end
+
+let L  = in_l + 2*wall
+let W  = in_w + 2*wall
+let gz = floor + in_h        // groove bottom
+let H  = gz + gh + lip       // overall box height
+let tz = -(tube_d/2 + 0.3) - 4.5      // tube axis: 0.3 for a rubber pad + 4.5 strap channel
+let x0 = -in_l/2 + lockw              // battery bay starts here
+let bx = x0 + 26                      // battery centre (bay 52 long)
+let ex = in_l/2 - 1 - 26              // ESP32 centre
+let ix = x0 + 62.2                 // IMU centre
+let lx = -in_l/2 + lockw/2            // lock screw x
+
+part tube reference color "#555555" {
+  body = cylinder(d: tube_d, h: 220) at {x: -110, y: 0, z: tz} along +x
+}
+
+part battery reference color "#3060c0" {
+  cell = box(50, 34, h: 6) at {x: bx, y: 0, z: floor}       // 603450-size 600 mAh LiPo
+}
+
+part esp32 reference color "#207040" {
+  pcb  = box(52, 28, h: 1.6) at {x: ex, y: 0, z: floor + 4}
+  conn = add box(6, 9, h: 3.2) at {x: ex + 23, y: 0, z: floor + 5.6}
+  usb  = cut port(9, 3.2) on conn.side(+x)
+}
+
+part imu reference color "#a03030" {
+  pcb = box(16, 21, h: 1.6) at {x: ix, y: 0, z: floor + 4}
+}
+
+part box material PETG {
+  body    = box(L, W, h: H)
+  cavity  = cut box(in_l, in_w, h: H) at {x: 0, y: 0, z: floor}
+  // door grooves: blind at -x, open through the +x end
+  groove  = cut box(L, in_w + 2*gr, h: gh) at {x: wall - gr + 0.5, y: 0, z: gz}
+  slotend = cut box(10, in_w, h: H) at {x: L/2, y: 0, z: gz}
+  // lock block at the -x end, tapped for a vertical M3 through the door
+  block   = add box(lockw, in_w, h: in_h) at {x: lx, y: 0, z: floor}
+  lock    = cut hole(M3 tap) on block.top at {x: lx, y: 0} through 10
+  // battery / electronics divider (low, wires pass over)
+  divider = add box(2, in_w, h: 10) at {x: x0 + 53, y: 0, z: floor}
+  posts   = add cylinder(d: 5, h: 4) at [{x: ex - 23, y: -11, z: floor}, {x: ex - 23, y: 11, z: floor}, {x: ex + 23, y: -11, z: floor}, {x: ex + 23, y: 11, z: floor}]
+  imupad  = add box(16.4, 19, h: 4) at {x: ix, y: 0, z: floor}   // solid pad: IMU taped down rigidly
+  usb     = cut rounded_box(size(wall + 2, 16), h: 10.5, r: 1.5) at {x: in_l/2 + wall/2, y: 0, z: floor + 7.2 - 5.25}
+  // saddle on the downtube with two strap slots
+  saddle  = add box(110, 36, h: 12) at {x: 0, y: 0, z: -12}
+  cradle  = cut cylinder(d: tube_d + 0.6, h: 240) at {x: -120, y: 0, z: tz} along +x
+  straps  = cut box(24, 40, h: 10.1) at {x: 35, y: 0, z: -12} mirror x
+  soft    = fillet edges(body.top, body) 1
+  corners = fillet edges(body.side(-x), body) 3
+}
+
+part door material PETG {
+  plate = box(in_l + wall + gr - 0.5 - c, in_w + 2*gr - 2*c, h: gh - 0.3) at {x: (wall - gr + 0.5 + c)/2, y: 0, z: gz + 0.15}
+  top   = add box(in_l + wall - c, in_w - 2*c, h: lip + 0.15) at {x: (wall + c)/2, y: 0, z: gz + gh - 0.15}
+  pull  = add box(4, 24, h: 8) at {x: L/2 + 2, y: 0, z: H - 6.4}
+  screw = cut hole(M3 clearance) at {x: lx, y: 0, z: H} through
+}
+
+assembly {
+  door slide +x range [0, 60] "slide open to swap the battery"
+}
+
+hardware M3x10 countersunk x1 at door.screw "door lock screw"
+
+check single_solid(box)
+check min_wall(box) >= 1.6
+check gap(box, battery) >= 0
+check plugs_in(esp32.usb)
+check height(box.usb) >= 9.2
+check height(box.straps) >= 10
+check width(box.straps) >= 20

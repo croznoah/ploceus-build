@@ -1,0 +1,49 @@
+design charge_dock "Nightstand dock: phone stands in a leaning slot on its USB-C cable, earbuds case stands upright beside it, cables run under and out the back"
+
+param lean    = 12 in 5..20        // phone lean back, degrees
+param ph_w    = 78                 // phone width incl. case
+param ph_t    = 10                 // phone thickness incl. case
+param ph_h    = 160
+param bud_w   = 45.2               // earbuds case (AirPods Pro 2 size)
+param bud_t   = 21.7
+param bud_h   = 60.6
+param base_h  = 46
+param clr     = 0.8
+
+let ph_x  = -38
+let bud_x = 50
+
+part dock material PLA {
+  base    = rounded_box(size(170, 80), h: base_h, r: 12)
+  // phone slot, leaning back
+  slot    = cut box(ph_w + 2*clr, ph_t + 2*clr, h: 12) on base.top at {x: ph_x, y: -8} tilt lean toward -y
+  // plug + cable passage straight down the phone's axis, open at the bottom
+  ph_plug = cut box(17, 11, h: 80) on slot.floor through
+  // earbuds pocket
+  bud     = cut rounded_box(size(bud_w + 2*clr, bud_t + 2*clr), h: 13, r: 3) on base.top at {x: bud_x, y: -6}
+  bud_plug = cut box(17, 11, h: 60) on bud.floor through
+  soft    = fillet base.top.edges 3
+  // back rest the phone leans on, flush with the slot's rear wall
+  rest    = add box(56, 8, h: 55) on base.top at {x: ph_x, y: 1.8} tilt lean toward +y
+  blend   = fillet edges(base.top, rest) 2
+  soft2   = fillet rest.top.edges 3
+  // cable grooves under the base, open from below, out the back
+  ph_grv  = cut box(x: 10, y: 60, z: 7) on base.bottom at {x: ph_x, y: 15}
+  bud_grv = cut box(x: 10, y: 60, z: 7) on base.bottom at {x: bud_x, y: 15}
+}
+
+part phone reference {
+  ph  = box(ph_w, ph_t, h: ph_h) on dock.slot.floor
+  usb = cut port(9, 3.2) on ph.bottom
+}
+
+part buds reference {
+  cs  = rounded_box(size(bud_w, bud_t), h: bud_h, r: 8) on dock.bud.floor
+  usb = cut port(9, 3.2) on cs.bottom
+}
+
+check single_solid(dock)
+check min_wall(dock) >= 1.6
+check plugs_in(phone.usb)
+check plugs_in(buds.usb)
+check tip_angle(dock, with: [phone, buds]) >= 10 deg

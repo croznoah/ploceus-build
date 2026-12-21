@@ -1,0 +1,28 @@
+// The enclosure's shared sizes: only what two or more files read (`use "params.weave"`).
+// Each part's own sizes are params in its own file. Value, range, and where the number came from.
+
+param pcb_l      = 70    in 50..120   @user                            // pcb, box, lid
+param pcb_w      = 50    in 35..100   @user                            // pcb, box, lid
+param comp_h     = 20    in 12..40    @user   "PCB + components height" // pcb, box
+param floor_t    = 2.4   in 1.8..4                                     // pcb (its height), box
+param standoff_h = 6     in 3..10                                      // pcb (its height), box
+param wall       = 2.4   in 1.8..4                                     // box, lid
+param corner_r   = 4     in 2..6                                       // box, lid
+param clear_x    = 2.5   in 2.2..6                                     // box, lid (inner)
+param boss       = 9.2   in 8.6..11   @"ISO 4032 M3 nut + wall"        // box, lid (its lip's notches)
+param vent_w     = 2.4   in 1.8..3.5                                   // box and lid vents
+param vent_pitch = 6     in 4.5..9                                     // box and lid vents
+
+let inner = size(pcb_l + 2*clear_x, pcb_w + 2*boss + 3)                // the box's cavity, the lid's lip
+let lift  = floor_t + standoff_h                                       // underside of the board
+
+// Hinge and catches: box, lid, pin, assembly
+param top_clear  = 2.6   in 1.5..8                    // over the tallest parts, under the lid
+let box_h      = lift + comp_h + top_clear
+param hinge_gap  = 1     in 0.6..2               // between knuckles along the pin
+param knuckle_d  = 7     in 6..9
+param catch_x    = 28    in 22..32               // snap catches either side of the vents
+let hinge_ax = inner.y/2 + wall + knuckle_d/2 + 1     // hinge axis y: knuckles 1 mm behind the back wall
+let hinge_az = box_h + 3.6 - knuckle_d/2              // knuckle tops flush with the lid top (lid prints flat, flipped)
+let kn_l     = 12                                     // knuckle length; 5 knuckles box/lid/box/lid/box
+let hinge_l  = 5*kn_l + 4*hinge_gap

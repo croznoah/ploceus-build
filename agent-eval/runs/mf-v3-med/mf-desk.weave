@@ -1,0 +1,84 @@
+design desk_organizer "Modular desk organizer: 232x112 socket tray + pen cup, card holder, phone stand, clip tray with a common plug"
+
+param pitch = 60
+param margin = 5       // tray rim outside the outer sockets
+param sock = 42          // socket opening (square)
+param sock_d = 8         // socket depth
+param clr = 0.3          // plug clearance per side
+param tray_h = 12
+param wall = 2.4
+
+let plug = sock - 2*clr
+let plug_h = sock_d - 0.4
+let ztop = tray_h
+let xo = 1.5*pitch     // outer socket column
+let xi = 0.5*pitch     // inner socket column
+let yr = 0.5*pitch     // socket row
+let pair_w = pitch + 44 // two-socket module width
+
+part tray material PLA color "#3b4252" {
+  base    = rounded_box(size(3*pitch + sock + 2*margin, pitch + sock + 2*margin), h: tray_h, r: 6)
+  sockets = cut rounded_box(size(sock, sock), h: sock_d, r: 3) on base.top at grid(4, 2, pitch, pitch)
+  pushout = cut hole(d: 12) on base.bottom at grid(4, 2, pitch, pitch) through
+  lead    = chamfer edges(base.top, sockets) 0.8
+  soft    = fillet base.top.edges 1.5
+}
+
+// Pen cup: one socket (back-left)
+part pen_cup material PLA color "#e8823a" {
+  cup    = cylinder(d: 46, h: 100) at {x: -xo, y: yr, z: ztop}
+  well   = cut pocket(inset: wall, depth: 96, r: 3) on cup.top
+  plug1  = add rounded_box(size(plug, plug), h: plug_h, r: 2.7) at {x: -xo, y: yr, z: ztop - plug_h}
+  lead   = chamfer plug1.bottom.edges 0.8
+  rim    = fillet cup.top.edges 1
+}
+
+// Business card holder: spans two sockets (front-left), two identical plugs
+part card_holder material PLA color "#88c0d0" {
+  body   = rounded_box(size(pair_w, 46), h: 32, r: 4) at {x: -pitch, y: -yr, z: ztop}
+  slot   = cut rounded_box(size(93, 24), h: 28, r: 2) on body.top at {x: -pitch, y: 1 - yr} tilt 8 toward +y
+  thumb  = cut cylinder(d: 34, h: 12) on body.side(-y) at {x: -pitch, z: ztop + 30} through wall
+  plugs  = add rounded_box(size(plug, plug), h: plug_h, r: 2.7) at [{x: -xo, y: -yr, z: ztop - plug_h}, {x: -xi, y: -yr, z: ztop - plug_h}]
+  lead   = chamfer plugs.bottom.edges 0.8
+  soft   = fillet body.top.edges 1.5
+}
+
+// Phone stand: spans two sockets (back-right), phone faces -y toward the user
+part phone_stand material PLA color "#a3be8c" {
+  body   = polygon([-23, 0], [23, 0], [23, 4], [2, 4], [25, 80], [19, 84, 2], [-4, 12], [-17, 12], [-17, 20], [-23, 20], h: pair_w) at {x: pitch - pair_w/2, y: yr, z: ztop} along +x
+  cable  = cut box(x: 16, y: 10, z: 10) at {x: pitch, y: yr - 20, z: ztop + 12}
+  plugs  = add rounded_box(size(plug, plug), h: plug_h, r: 2.7) at [{x: xi, y: yr, z: ztop - plug_h}, {x: xo, y: yr, z: ztop - plug_h}]
+  lead   = chamfer plugs.bottom.edges 0.8
+}
+
+part phone reference {
+  ph = box(75, 150, h: 9) on phone_stand.body.side(6) at {x: pitch, y: yr + 18.94389, z: ztop + 83.82435}
+}
+
+// Paper-clip tray: one socket (front, right of centre)
+part clip_tray material PLA color "#ebcb8b" {
+  dish   = rounded_box(size(50, 50), h: 18, r: 6) at {x: xi, y: -yr, z: ztop}
+  well   = cut pocket(inset: wall, depth: 15.6, r: 6) on dish.top
+  scoop  = fillet well.floor.edges 5
+  plug1  = add rounded_box(size(plug, plug), h: plug_h, r: 2.7) at {x: xi, y: -yr, z: ztop - plug_h}
+  lead   = chamfer plug1.bottom.edges 0.8
+  rim    = fillet dish.top.edges 1
+}
+
+assembly {
+  clip_tray   slide +z range [0, 30] "lift out"
+  pen_cup     slide +z range [0, 30] "lift out"
+  card_holder slide +z range [0, 30] "lift out"
+  phone_stand slide +z range [0, 30] "lift out"
+  phone       with phone_stand
+}
+
+check single_solid(tray)
+check single_solid(pen_cup)
+check single_solid(card_holder)
+check single_solid(phone_stand)
+check min_wall(pen_cup) >= 1.6
+check min_wall(card_holder) >= 1.6
+check single_solid(clip_tray)
+check min_wall(clip_tray) >= 1.6
+check fits_bed(tray, bed: size(256, 256, 256))

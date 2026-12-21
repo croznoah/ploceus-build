@@ -1,0 +1,40 @@
+design salt_cellar "Salt cellar with captured sliding lid (fit prototype)"
+param wall = 4.5 in 3..6
+param L = 84 in 70..100        // outer depth (slide direction y)
+param W = 92 in 70..100        // outer width
+param H = 32 in 25..45         // outer height
+param floor_t = 3
+param lid_t = 5.8
+param gw = 2                   // groove depth into each side wall
+param gh = 2.6                 // tongue thickness
+param clr = 0.3
+
+let inner_w = W - 2*wall
+let lid_z = H - lid_t          // underside of lid
+let gz = lid_z - 0.2           // groove bottom
+
+part body material PETG {
+  base   = rounded_box(size(W, L), h: H, r: 3)
+  cavity = cut box(inner_w, L - 2*wall, h: H - floor_t) at {x: 0, y: 0, z: floor_t}
+  // side grooves (T-slot) run out through the +y end, stop 2 mm short of back
+  groove = cut box(inner_w + 2*gw, L - 2, h: gh + 0.4) at {x: 0, y: 1, z: gz}
+  // lower the +y end wall so the lid can slide fully out
+  exit   = cut box(inner_w + 2*gw, wall + 1, h: H) at {x: 0, y: L/2 - wall/2 + 0.5, z: gz}
+  soft   = fillet base.bottom.edges 1.5
+}
+
+part lid material PETG color "#d9c7a0" {
+  plate  = box(inner_w - 2*clr, L - wall - 0.5, h: lid_t) at {x: 0, y: wall/2 + 0.25, z: lid_z}
+  tongue = add box(inner_w + 2*gw - 2*clr, L - 2 - 0.6, h: gh) at {x: 0, y: 1.3, z: lid_z}
+  thumb  = cut sphere(d: 44) at {x: 0, y: L/2 - 16, z: H + 19}
+}
+
+assembly {
+  lid slide +y range [0, 90] "slide out for cleaning"
+}
+
+check single_solid(body)
+check single_solid(lid)
+check min_wall(body) >= 1.6
+check gap(body, lid) >= 0.2
+check fits_bed(body, bed: size(105,105,105))

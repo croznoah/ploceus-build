@@ -1,0 +1,42 @@
+design desk_drawers "Two-drawer desk organiser 120x100x90"
+// Shape: a plain block with two flush drawer fronts; ledge pulls give the only relief.
+// Use: drawer slides out -y on the bay floor; sprung side tabs hit front corner lips = stop.
+// Stop: two rigid 2.5 mm tabs at each drawer's rear top corners meet 8 mm lips at the opening's top corners.
+// Drawer fronts match the bay opening so drawers pass through the case from the back.
+// Assembly: the case is open at the back; drawers go in from the back, then the back cap slides on (+y off):
+// two plugs press into the bays (0.2 mm a side) (friction fit).
+param wall = 2.5 in 2..4
+part case material PLA {
+  body = box(x: 120, y: 100, z: 90)
+  bay1 = cut box(x: 115, y: 100, z: 41.5) at {x: 0, y: 0, z: 2.5}
+  bay2 = cut box(x: 115, y: 100, z: 41.5) at {x: 0, y: 0, z: 46}
+  lip1 = add box(x: 8, y: 2, z: 3) at {x: -53.5, y: -49, z: 41}, {x: 53.5, y: -49, z: 41}
+  lip2 = add box(x: 8, y: 2, z: 3) at {x: -53.5, y: -49, z: 84.5}, {x: 53.5, y: -49, z: 84.5}
+}
+part back material PLA {
+  plate  = box(x: 120, y: 2.5, z: 90) at {x: 0, y: 51.25, z: 0}
+  plugs  = add box(x: 114.6, y: 3, z: 41.1) at {x: 0, y: 48.5, z: 2.7}, {x: 0, y: 48.5, z: 46.2}
+}
+part drawer1 material PLA {
+  body = box(x: 114.4, y: 94.9, z: 37.5) at {x: 0, y: -2.95, z: 2.8}
+  tray = cut box(x: 110.4, y: 90, z: 36) at {x: 0, y: -2.5, z: 4.8}
+  front = add box(x: 114.4, y: 3, z: 37.5) at {x: 0, y: -51.9, z: 2.8}
+  pull = add box(x: 50, y: 12, z: 5) at {x: 0, y: -59.4, z: 36}
+  stop = add box(x: 2, y: 4, z: 2.5) at {x: -56.2, y: 38, z: 40.3}, {x: 56.2, y: 38, z: 40.3}   // on the strip; pressed down past the lip to insert
+}
+part drawer2 material PLA {
+  body = box(x: 114.4, y: 94.9, z: 37.5) at {x: 0, y: -2.95, z: 46.3}
+  tray = cut box(x: 110.4, y: 90, z: 36) at {x: 0, y: -2.5, z: 48.3}
+  front = add box(x: 114.4, y: 3, z: 37.5) at {x: 0, y: -51.9, z: 46.3}
+  pull = add box(x: 50, y: 12, z: 5) at {x: 0, y: -59.4, z: 79.5}
+  stop = add box(x: 2, y: 4, z: 2.5) at {x: -56.2, y: 38, z: 83.8}, {x: 56.2, y: 38, z: 83.8}   // on the strip; pressed down past the lip to insert
+}
+assembly {
+  drawer1 slide -y range [0, 84]   // stops hit the lips at 84 mm
+  drawer2 slide -y range [0, 84]   // stops hit the lips at 84 mm
+}
+check single_solid(case, back, drawer1, drawer2)
+check gap(drawer1, back) >= 0.2
+check gap(drawer2, back) >= 0.2
+check gap(drawer1, case) >= 0.2
+check gap(drawer2, case) >= 0.2

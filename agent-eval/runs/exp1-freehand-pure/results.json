@@ -1,0 +1,407 @@
+[
+ {
+  "task": "n-spacer",
+  "label": "exp1-freehand-pure",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 7.4,
+  "cost": 0.024180300000000002,
+  "turns": 4,
+  "model": "claude-sonnet-5-5",
+  "api_ms": 7215,
+  "out": 730,
+  "cache_read": 7443,
+  "cache_write": 4030,
+  "tools": {
+   "mcp__ploceus__shell": 3
+  },
+  "skills": [],
+  "build_errors": [
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "I built the spacer in `design.weave`. It builds with no errors or warnings, and I didn't render an image of it.\n\n- **Body:** a 20 mm diameter cylinder, 12 mm tall, standing on z=0.\n- **Hole:** 8.5 mm diameter, straight through the middle.\n- **Chamfers:** 1 mm on the top and bottom outer edges only. I cut the hole after the chamfers, so the hole edges stay sharp. If you want those edges chamfered too, move the hole before the chamfers.\n\nThe finished part has a volume of about 3,028 mm\u00b3.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        20,
+        20,
+        12
+       ],
+       "lo": [
+        -10,
+        -10,
+        0
+       ],
+       "hi": [
+        10,
+        10,
+        12
+       ],
+       "volume": 3028.233519,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.630881983125
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.071154,
+    "renders": 1
+   }
+  },
+  "imgs": 0,
+  "img_toks": 0,
+  "tool_chars": 3498,
+  "thinking_chars": 327,
+  "first_ctx": 1748,
+  "max_ctx": 4032,
+  "build_ms_sum": 18
+ },
+ {
+  "task": "cellar",
+  "label": "exp1-freehand-pure",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 36.3,
+  "cost": 0.1340636,
+  "turns": 6,
+  "model": "claude-sonnet-5-5",
+  "api_ms": 34858,
+  "out": 4212,
+  "cache_read": 45476,
+  "cache_write": 21843,
+  "tools": {
+   "mcp__ploceus__shell": 5
+  },
+  "skills": [],
+  "build_errors": [
+   1,
+   2,
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "I've built the salt cellar as two parts, a body and a sliding lid, shown closed in `design.weave`. It builds with 0 errors and 0 warnings. The motion check slides the lid 80 mm along +y and it hits nothing.\n\n- **Overall size:** 70 \u00d7 70 \u00d7 32 mm for the body. The lid's thumb grip rises to z = 33 mm, so the assembly is about 70 \u00d7 70 \u00d7 33 mm, well under 105 mm in every direction.\n- **Capacity:** about 83 ml below the lid. The check is 62 \u00d7 62 mm inside, from z = 4 to the lid underside at z = 25.7 mm. The built solid's total cavity (107.6 ml) also counts the empty space above the lid. A second check enforces the 70 ml minimum using the 83 ml figure.\n- **Lid:** a 66 \u00d7 68 \u00d7 4 mm plate whose side edges sit in grooves cut into the two side walls. The wall above the grooves holds it down, so it can't lift out. The back wall is closed, so the lid stops there when pushed shut.\n- **Slide-out:** the front wall is open over the groove height, so the lid slides out toward +y and comes completely off for cleaning.\n- **Thumb grip:** a 30 \u00d7 8 mm raised pad on the lid with two cross-wise grooves.\n- **Fit:** the groove clearance is a parameter, `clr`, set to 0.3 mm. That is a starting value for a PETG prototype, so adjust it after a test print.\n\nI did not model a pouring hole or spout. You fill and pour with the lid fully off.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "volume(body.cav) >= 70 ml",
+       "pass": true
+      },
+      {
+       "text": "62 * 62 * 26 - clr - 4 / 1000 >= 70",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        70,
+        70,
+        32
+       ],
+       "lo": [
+        -35,
+        -35,
+        0
+       ],
+       "hi": [
+        35,
+        35,
+        32
+       ],
+       "volume": 45227.4,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.28844005102040815
+      },
+      {
+       "name": "lid",
+       "size": [
+        66,
+        68,
+        7
+       ],
+       "lo": [
+        -33,
+        -33,
+        26
+       ],
+       "hi": [
+        33,
+        35,
+        33
+       ],
+       "volume": 18578.4,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.5913674560733385
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.15621599999999997,
+    "renders": 2
+   }
+  },
+  "imgs": 4,
+  "img_toks": 6016,
+  "tool_chars": 19932,
+  "thinking_chars": 2252,
+  "first_ctx": 1785,
+  "max_ctx": 21845,
+  "build_ms_sum": 657
+ },
+ {
+  "task": "kettle",
+  "label": "exp1-freehand-pure",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 35.2,
+  "cost": 0.1229641,
+  "turns": 11,
+  "model": "claude-sonnet-5-5",
+  "api_ms": 29862,
+  "out": 3232,
+  "cache_read": 68921,
+  "cache_write": 20927,
+  "tools": {
+   "mcp__ploceus__shell": 10
+  },
+  "skills": [],
+  "build_errors": [
+   1,
+   4,
+   1,
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "I built the kettle as one solid part in `design.weave`. It builds with 0 errors and 0 warnings, and the single-solid check passes. I checked the geometry from the build output and the front, side, top and iso renders.\n\n- **Overall size:** 129.5 mm tall, which is the top of the handle. It is 141 mm long including the spout and 113 mm across the belly.\n- **Belly:** a low, full body 54 mm tall and 113 mm in diameter. It has a 68 mm flat base and a rounded shoulder.\n- **Lid:** a shallow dome with a small knob on top, reaching 79 mm. It is just a shape on the surface, with no mechanism.\n- **Spout:** a straight, 14 mm round tube leaving the +x side low on the belly. It rises with a bend to about 73 mm at the tip.\n- **Handle:** a 10 \u00d7 9 mm rounded bar. It leaves the belly at y = \u00b144 and arches over the lid at z = 129.5. That leaves about 50 mm of clear daylight above the knob. The arch is 97 mm wide front to back.\n\nLimits:\n- The spout is a constant-diameter tube with a flat cut end. It has no taper or angled tip, and nothing is hollowed out.\n- The handle is a flat plane arch, so it looks thin when seen from the front.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(kettle)",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "kettle",
+       "size": [
+        140.914089,
+        113.439323,
+        129.5
+       ],
+       "lo": [
+        -56.719662,
+        -56.719662,
+        0
+       ],
+       "hi": [
+        84.194428,
+        56.719662,
+        129.5
+       ],
+       "volume": 479815.367119,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.2317855413061573
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0768886,
+    "renders": 1
+   }
+  },
+  "imgs": 3,
+  "img_toks": 4858,
+  "tool_chars": 22566,
+  "thinking_chars": 2054,
+  "first_ctx": 1778,
+  "max_ctx": 20929,
+  "build_ms_sum": 4105
+ },
+ {
+  "task": "n-drawer-unit",
+  "label": "exp1-freehand-pure",
+  "pass": false,
+  "eng_pass": true,
+  "secs": 35.2,
+  "cost": 0.11246329999999999,
+  "turns": 5,
+  "model": "claude-sonnet-5-5",
+  "api_ms": 33909,
+  "out": 4364,
+  "cache_read": 16353,
+  "cache_write": 16793,
+  "tools": {
+   "mcp__ploceus__shell": 4
+  },
+  "skills": [],
+  "build_errors": [
+   13,
+   0
+  ],
+  "denied": [],
+  "reply": "I've built the two-drawer organiser in `design.weave`. It builds with 0 errors. The two warnings say the drawers are locked in by the stops, so they can't be printed already assembled.\n\n- **Body:** 120 \u00d7 100 \u00d7 90 mm, 3 mm walls, with a closed back, a middle shelf and an open front. It makes two openings of 40.5 mm each.\n- **Drawers:** each is 112 \u00d7 92 \u00d7 36 mm with a 3 mm front panel and a 2 mm-walled tray, in orange (lower) and green (upper). Each opening has about 0.5 mm of vertical clearance and 4 mm at the sides.\n- **Pulls:** an 8 mm diameter, 12 mm long round knob on each front.\n- **Stop:** each drawer has a small tab (16 \u00d7 4 \u00d7 3 mm) on the top edge of its back wall. It catches a 30 mm wide bar fixed under the ceiling at the front of its opening. At the full 85 mm of travel, the build confirms the tab meets the bar. About 7 mm of the tray stays inside the body.\n\nI rendered a section with the drawers pulled out to different depths. The stop contact shows up as expected in the build output.\n\n**Assumptions and limits**\n- Print the body and drawers as separate parts, then slide each drawer in from the front. The tab will snag on the bar, so either flex the walls slightly or print the drawer with the tab left off. I didn't model that assembly step.\n- I didn't model strength, and I didn't print-orient the parts.\n- Nothing is modelled inside the drawers.",
+  "grade": {
+   "file": true,
+   "notes": [
+    "judge: The drawers can't be inserted: the solid 3 mm tab on each drawer's back wall reaches 2.5 mm above the bottom of the fixed stop bar (tab top z 43 vs bar bottom z 40.5), so they cannot slide in from the front. The build reports the drawers and body as locked together.; The designer's fixes don't work: a vertical wall can't flex 2.5 mm downward, and leaving the tab off removes the stop the user asked"
+   ],
+   "parts_ok": false,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [],
+     "warnings": 2,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        120,
+        100,
+        90
+       ],
+       "lo": [
+        -60,
+        -50,
+        0
+       ],
+       "hi": [
+        60,
+        50,
+        90
+       ],
+       "volume": 184797,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.17110833333333333
+      },
+      {
+       "name": "drawer1",
+       "size": [
+        112,
+        107,
+        39
+       ],
+       "lo": [
+        -56,
+        -65,
+        4
+       ],
+       "hi": [
+        56,
+        42,
+        43
+       ],
+       "volume": 60699.185789,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.12987227797105544
+      },
+      {
+       "name": "drawer2",
+       "size": [
+        112,
+        107,
+        39
+       ],
+       "lo": [
+        -56,
+        -65,
+        47.5
+       ],
+       "hi": [
+        56,
+        42,
+        86.5
+       ],
+       "volume": 60699.185789,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.12987227797105544
+      }
+     ],
+     "codes": [
+      "W0577",
+      "W0577"
+     ]
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "fail",
+    "problems": [
+     "The drawers can't be inserted: the solid 3 mm tab on each drawer's back wall reaches 2.5 mm above the bottom of the fixed stop bar (tab top z 43 vs bar bottom z 40.5), so they cannot slide in from the front. The build reports the drawers and body as locked together.",
+     "The designer's fixes don't work: a vertical wall can't flex 2.5 mm downward, and leaving the tab off removes the stop the user asked for.",
+     "There is 4 mm of side play with no guides, so the drawers will twist and wobble as they slide."
+    ],
+    "cost": 0.1486562,
+    "renders": 1
+   }
+  },
+  "imgs": 2,
+  "img_toks": 3700,
+  "tool_chars": 14708,
+  "thinking_chars": 1943,
+  "first_ctx": 1767,
+  "max_ctx": 16795,
+  "build_ms_sum": 382
+ }
+]

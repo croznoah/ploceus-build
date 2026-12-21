@@ -1,0 +1,52 @@
+design charge_dock "Nightstand dock: phone leans back in a spine, earbud case stands in a low pad, cables exit the back"
+
+// Requirements (one use: drop phone in from above, plug already waiting in the seat floor;
+// set earbud case upright in its well onto its plug; cables run under the base and out the back)
+// - phone in a case up to 78 x 11 x 160, USB-C bottom centre; leans back ~12 deg, screen visible
+// - earbud case upright, 62 x 22 x 46 (AirPods-Pro-like), USB-C bottom centre
+// - USB-C plug overmould ~12 x 7, ~30 long: a straight bore below each seat, then a channel
+//   under the base to the back edge so cables never cross the front
+// - stable with phone in place, one solid, walls >= 1.6
+// Form: a leaning spine carries the phone's lean down into a flat plinth; the earbud pad is its low sibling.
+
+param ph_w = 78 in 72..82
+param ph_t = 11 in 8..13
+param bud_w = 62 in 45..66
+param bud_t = 22 in 18..26
+param lean = 12 in 5..18
+let base_h = 14
+
+part dock material PETG {
+  base  = rounded_box(180, 84, h: base_h, r: 16)
+  spine = add rounded_box(ph_w + 14, 34, h: 62, r: 12) on base.top at {x: -36, y: 8} tilt lean toward +y
+  seat  = cut box(ph_w + 2, ph_t + 1, depth: 18) on spine.top
+  plug_p = cut box(17, 10, depth: 70) on seat.floor
+  pad   = add rounded_box(bud_w + 10, bud_t + 14, h: 36, r: 10) on base.top at {x: 50, y: 4}
+  well  = cut rounded_box(bud_w + 1.6, bud_t + 1.6, depth: 14, r: 7) on pad.top
+  plug_b = cut box(17, 10, depth: 40) on well.floor
+  slit_p = cut box(x: 6, y: 34, z: 40) at {x: -36, y: 26, z: 0}   // cable presses in from behind
+  run_p = cut box(x: 18, y: 60, z: 11) on base.bottom at {x: -36, y: 14}
+  run_b = cut box(x: 18, y: 50, z: 11) on base.bottom at {x: 50, y: 19}
+  rim = fillet base.bottom.edges 1
+}
+
+part phone reference {
+  body = rounded_box(ph_w - 1, ph_t - 1, h: 160, r: 4) on dock.seat.floor
+  usb = cut port(9, 3.2) on body.bottom
+}
+
+part buds reference {
+  body = rounded_box(bud_w, bud_t, h: 46, r: 9) on dock.well.floor
+  usb = cut port(9, 3.2) on body.bottom
+}
+
+check single_solid(dock)
+check min_wall(dock) >= 1.6
+check tip_angle(dock, with: [phone, buds]) >= 10 deg
+check plugs_in(phone.usb)
+check plugs_in(buds.usb)
+check visible(phone.body.side(-y)) >= 85
+check width(dock.seat) >= ph_w + 1
+check width(dock.well) >= bud_w + 1
+check height(dock.run_p) >= 6
+check width(dock.slit_p) >= 5   // USB-C cable is about 4 mm

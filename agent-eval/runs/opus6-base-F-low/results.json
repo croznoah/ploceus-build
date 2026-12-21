@@ -1,0 +1,513 @@
+[
+ {
+  "task": "n-spacer",
+  "variant": "F",
+  "design_views": {},
+  "pass": true,
+  "secs": 6.5,
+  "model": "claude-opus-5-5",
+  "turns": 2,
+  "cost": 0.0568244,
+  "api_ms": 6239,
+  "in": 4,
+  "out": 599,
+  "cache_read": 25582,
+  "cache_write": 4964,
+  "tools": {
+   "mcp__ploceus__shell": 1
+  },
+  "skills": [],
+  "builds": 2,
+  "build_errors": [
+   0
+  ],
+  "renders": 1,
+  "probes": 0,
+  "looks": 1,
+  "denied": [],
+  "reply": "I built the spacer in `design.weave`. It builds cleanly with 0 errors and 0 warnings, and both checks pass.\n\n- **Size:** 20 mm across and 12 mm tall.\n- **Hole:** 8.5 mm, straight through the middle along the axis. That leaves a 5.75 mm wall around it.\n- **Chamfers:** 1 mm on the top and bottom outer edges. The hole edges are left sharp.\n- **Material:** set to PETG; change it if you print in something else.\n\nThe sizes are adjustable values at the top of the file (`od`, `h`, `bore`), so you can change any of them.\n\nThe 8.5 mm hole gives an M8 bolt about 0.25 mm of clearance on each side. That should slide through, but printed holes often come out a little small, so you may need to drill or ream it to size.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(spacer)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(spacer) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "spacer",
+       "size": [
+        20,
+        20,
+        12
+       ],
+       "lo": [
+        -10,
+        -10,
+        0
+       ],
+       "hi": [
+        10,
+        10,
+        12
+       ],
+       "volume": 3028.233519,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.630881983125
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "level": 0,
+     "retry": false,
+     "references": false,
+     "unresolved": "",
+     "revision": "3acf09c6cb9d39d9fd37e48efa42b7f01977b912272a0edcd1741a78abd85a15",
+     "clean": true,
+     "view": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0768036,
+    "renders": 1
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.0568244
+  ]
+ },
+ {
+  "task": "n-drawer-unit",
+  "variant": "F",
+  "design_views": {},
+  "pass": true,
+  "secs": 109.4,
+  "model": "claude-opus-5-5",
+  "turns": 9,
+  "cost": 0.623921,
+  "api_ms": 167311,
+  "in": 18,
+  "out": 10027,
+  "cache_read": 287945,
+  "cache_write": 45715,
+  "tools": {
+   "mcp__ploceus__shell": 7
+  },
+  "skills": [],
+  "builds": 7,
+  "build_errors": [],
+  "renders": 7,
+  "probes": 0,
+  "looks": 7,
+  "denied": [],
+  "reply": "The build is now clean: 0 errors, 0 warnings, and all 5 functional checks pass. I kept the original three checks and added two new ones for the gap between each drawer and the new back cap.\n\n**What I fixed**\n- **The drawers were locked in.** Last time the drawers could only go in if the stop tabs bent, and the build flagged that as two \"locked together\" warnings. Now:\n  - The case is open at the back.\n  - The drawers slide in from the back.\n  - A new back cap closes it: a 2.5 mm plate with two plugs that press into the bays (0.2 mm a side). The drawer stops can now be **rigid tabs**, so I removed the sprung-strip slots.\n  - The drawer fronts are now the size of the bay opening (114.4 \u00d7 37.5 mm), so a drawer can pass through the case from the back.\n- **A near-miss gap on the back cap.** My first version had a flange lapping over the case top, which left a small gap the build flagged. I removed the flange, so the cap is held by its plugs only.\n\n**Checks**\n- 0.3 mm clearance between each drawer and the case.\n- 2.5 mm between each drawer's back and the cap.\n- Both drawers slide 0\u201384 mm without hitting anything.\n- The stop tabs catch on the 8 mm corner lips at 86 mm, so a drawer can't fall out. The pulls (50 mm wide) pass between the lips.\n- The case, cap and drawers each print as one solid.\n\n**Still open**\n- **The cap is held by friction only.** If the 0.2 mm fit comes out loose on your printer, it needs a dab of glue or tape. There are no screws.\n- **The front has changed.** The drawer fronts no longer cover the case edges: they now sit inside the opening and stand 3.4 mm proud of the case front. There are also 1 mm gaps above each front, under the stop lips.\n- **One build note is harmless.** It says the back cap would fall over standing on its own. That only applies to the loose part; fitted, the plugs hold it.\n- **Not done yet:**\n  - The design is still plain boxes, with no rounding.\n  - There are no lead-in chamfers on the bay openings or the tabs.\n  - I haven't made the form studies or the studio and outline views you asked for.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(case, back, drawer1, drawer2)",
+       "pass": true
+      },
+      {
+       "text": "gap(drawer1, back) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "gap(drawer2, back) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "gap(drawer1, case) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "gap(drawer2, case) >= 0.2",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "case",
+       "size": [
+        120,
+        100,
+        90
+       ],
+       "lo": [
+        -60,
+        -50,
+        0
+       ],
+       "hi": [
+        60,
+        50,
+        90
+       ],
+       "volume": 125692,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.11638148148148147
+      },
+      {
+       "name": "back",
+       "size": [
+        120,
+        5.5,
+        90
+       ],
+       "lo": [
+        -60,
+        47,
+        0
+       ],
+       "hi": [
+        60,
+        52.5,
+        90
+       ],
+       "volume": 55260.36,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.930309090909091
+      },
+      {
+       "name": "drawer1",
+       "size": [
+        114.4,
+        109.9,
+        40
+       ],
+       "lo": [
+        -57.2,
+        -65.4,
+        2.8
+       ],
+       "hi": [
+        57.2,
+        44.5,
+        42.8
+       ],
+       "volume": 70303,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.13979452076585833
+      },
+      {
+       "name": "drawer2",
+       "size": [
+        114.4,
+        109.9,
+        40
+       ],
+       "lo": [
+        -57.2,
+        -65.4,
+        46.3
+       ],
+       "hi": [
+        57.2,
+        44.5,
+        86.3
+       ],
+       "volume": 70303,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.13979452076585833
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "level": 1,
+     "retry": true,
+     "references": true,
+     "unresolved": "",
+     "revision": "75ba4ca2ae75bd5adf24420e4d8c3dd7230af87227567f8feb8e04ed9415a7ea",
+     "clean": true,
+     "view": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.120709,
+    "renders": 1
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.4068742,
+   0.623921
+  ]
+ },
+ {
+  "task": "cellar",
+  "variant": "F",
+  "design_views": {},
+  "pass": true,
+  "secs": 23.2,
+  "model": "claude-opus-5-5",
+  "turns": 3,
+  "cost": 0.13560719999999998,
+  "api_ms": 22311,
+  "in": 6,
+  "out": 2049,
+  "cache_read": 46616,
+  "cache_write": 10660,
+  "tools": {
+   "mcp__ploceus__shell": 2
+  },
+  "skills": [],
+  "builds": 2,
+  "build_errors": [],
+  "renders": 2,
+  "probes": 0,
+  "looks": 2,
+  "denied": [],
+  "reply": "I've built the salt cellar in `design.weave` as two parts, shown closed. It builds with no errors or warnings and all four checks pass.\n\n- **Base:** a 90 \u00d7 70 \u00d7 40 mm block with 6 mm rounded corners. The salt cavity is 80 \u00d7 60 \u00d7 27 mm, which holds **129.6 ml** below the lid (you asked for at least 70). Walls are 5 mm and the floor is 8 mm.\n- **How the lid is held:** the base has a T-shaped slot along both long sides at the top. The lid has the same T shape: a 63.4 mm wide plate sits in the wider groove under 2 mm lips, and a narrower 57.4 mm strip comes up through the opening so the top sits flush. The lips stop the lid lifting off, so it only moves sideways.\n- **Sliding out:** the slot is closed at one end (\u2212x) and open at the other (+x), so the lid slides all the way out for cleaning. The build tested the full 95 mm of travel and the lid hits nothing.\n- **Fit:** the gap between lid and base is 0.2 mm at the closest point. That's at the tight end of a sliding fit, which is what this prototype is meant to test. If it binds after printing, open the groove a little.\n- **Thumb grip:** a raised bar 4 \u00d7 30 \u00d7 3 mm on top of the lid at the open end, to push and pull against.\n- **Overall size:** 90 \u00d7 70 \u00d7 43 mm including the grip, under your 105 mm limit in every direction.\n\nI only took the layout from the reference studies: a plain soft block, with the lid's edge as the visible seam line.\n\n**Before a final version:**\n- The slot and lid edges are square, with no rounding or bevel where the lid enters. That's fine for checking the fit, but it may catch at the open end.\n- I haven't added a stop or detent, so nothing holds the lid in a half-open position.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "volume(base.cavity) >= 70 ml",
+       "pass": true
+      },
+      {
+       "text": "gap(lid, base) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "width(base) <= 105",
+       "pass": true
+      },
+      {
+       "text": "single_solid(base, lid)",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "base",
+       "size": [
+        90,
+        70,
+        40
+       ],
+       "lo": [
+        -45,
+        -35,
+        0
+       ],
+       "hi": [
+        45,
+        35,
+        40
+       ],
+       "volume": 94417.140873,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.37467119394047615
+      },
+      {
+       "name": "lid",
+       "size": [
+        85.7,
+        63.4,
+        7.8
+       ],
+       "lo": [
+        -40.7,
+        -31.7,
+        35.2
+       ],
+       "hi": [
+        45,
+        31.7,
+        43
+       ],
+       "volume": 25308.984,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.5971865649856145
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "level": 1,
+     "retry": false,
+     "references": true,
+     "unresolved": "",
+     "revision": "1ec9957116e4ca680cd7718b986ba4875c8cfb02a075e88adae973485fc36e36",
+     "clean": true,
+     "view": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0985538,
+    "renders": 1
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.13560719999999998
+  ]
+ },
+ {
+  "task": "kettle",
+  "variant": "F",
+  "design_views": {
+   "concepts": 2,
+   "studio": 1
+  },
+  "pass": true,
+  "secs": 29.8,
+  "model": "claude-opus-5-5",
+  "turns": 6,
+  "cost": 0.19314040000000002,
+  "api_ms": 48267,
+  "in": 10,
+  "out": 2737,
+  "cache_read": 91602,
+  "cache_write": 15005,
+  "tools": {
+   "mcp__ploceus__build": 3,
+   "Write": 1
+  },
+  "skills": [],
+  "builds": 1,
+  "build_errors": [
+   0
+  ],
+  "renders": 3,
+  "probes": 0,
+  "looks": 3,
+  "denied": [],
+  "reply": "I'm keeping this revision as it is. It meets the brief, and the review sheet shows no problems that need fixing.\n\n- **Low, full belly:** the body is 156 mm across but only 64 mm tall, with its widest point low down at about z 10\u201324. Most of the volume sits low (centroid 23% up), so it reads as wide and heavy.\n- **Rising spout:** it starts low on the belly at about z 24 and curves up to about z 83, ending well above the shoulder and pointing up and out.\n- **Arched handle with daylight beneath:** the arch tops out at 131 mm. The front view shows a clear opening about 50 mm high under it, and the build counts one loop through the part.\n- **About 130 mm tall:** it's 131 mm, inside the 125\u2013135 mm check.\n- **One solid exterior mockup:** the cross-section is solid all the way through, with no water cavity, lid mechanism or spout bore. The `single_solid` check passes, so the handle, knob and spout are all fused to the body.\n- **Stands flat:** it sits on a 132 mm wide flat base.\n\nThe belly is still made of straight segments, so it shows visible bands. That's acceptable for a proportion study. If the review moves on to surface quality, the next step would be a smooth spline profile.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(kettle)",
+       "pass": true
+      },
+      {
+       "text": "height(kettle) <= 135",
+       "pass": true
+      },
+      {
+       "text": "height(kettle) >= 125",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "kettle",
+       "size": [
+        192.853587,
+        156,
+        131
+       ],
+       "lo": [
+        -78,
+        -78,
+        0
+       ],
+       "hi": [
+        114.853587,
+        78,
+        131
+       ],
+       "volume": 971692.98575,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.24655025313273307
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "level": 2,
+     "retry": true,
+     "references": true,
+     "unresolved": "",
+     "alternatives": true,
+     "revision": "95fd4969faf28df3bd3f7ed73114b1096d275dc0f226c7002258e386e5c6550f",
+     "clean": true,
+     "view": true
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.077557,
+    "renders": 1
+   }
+  },
+  "files": [],
+  "step_costs": [
+   0.1609472,
+   0.19314040000000002
+  ]
+ }
+]

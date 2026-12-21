@@ -1,0 +1,5 @@
+design t "t"
+part a {
+  b = box(40,40,h:5)
+  s = add snap_hook(w: 10, overlap: 1, t: 1.2) on b.top toward +y
+}

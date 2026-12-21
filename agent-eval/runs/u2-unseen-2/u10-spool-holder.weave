@@ -1,0 +1,43 @@
+design spool_holder "Heavy-duty wall-mounted 1 kg filament spool holder"
+param spindle_d = 32 in 30..35
+param flange_t = 10 in 8..14
+param cap_d = 72 in 62..80
+let fw = 90
+let fh = 242
+let az = 126                        // spindle axis height
+let arm_l = 82                      // spindle length from flange face
+let sy = flange_t + 10              // spool back face
+let spool_z = az + spindle_d/2 - 26 + 0.05 // spool bore resting on top of spindle
+let tip = flange_t + arm_l
+
+part spool reference color "#3b7dd8" {
+  body = cylinder(d: 200, h: 68) at {x: 0, y: sy, z: spool_z} along +y
+  bore = cut cylinder(d: 52, h: 68) at {x: 0, y: sy, z: spool_z} along +y
+}
+
+part holder material PETG {
+  flange  = polygon([-fw/2, 0], [fw/2, 0], [fw/2, fh], [-fw/2, fh], h: flange_t, r: 10) at {x: 0, y: 0, z: 0} along +y
+  root    = add cone(d1: 60, d2: spindle_d, h: 8) at {x: 0, y: flange_t, z: az} along +y
+  spindle = add cylinder(d: spindle_d, h: arm_l) at {x: 0, y: flange_t, z: az} along +y
+  web     = add polygon([flange_t - 1, az - 80], [flange_t - 1, az], [tip, az], [tip, az - 14], [sy + 12, az - 26], [sy - 2, az - 26], h: 12) at {x: -6, y: 0, z: 0} along +x
+  topg    = add polygon([flange_t - 1, az], [flange_t - 1, az + 60], [sy - 2, az + 24], [sy - 2, az], h: 12) at {x: -6, y: 0, z: 0} along +x
+  screws  = cut hole(M4 countersunk) on flange.top at [{x: -35, z: 12}, {x: 35, z: 12}, {x: -35, z: fh - 12}, {x: 35, z: fh - 12}] through
+  capscrew = cut hole(M4 tap, depth: 22) at {x: 0, y: tip, z: az} along -y
+}
+
+part cap material PETG {
+  disk = cylinder(d: cap_d, h: 6) at {x: 0, y: tip, z: az} along +y
+  bolt = cut hole(M4 counterbore) on disk.top through
+  rim  = chamfer edges(disk.top) 1.5
+}
+
+assembly {
+  cap slide +y range [0, 120] "unscrew the end cap and pull it off"
+  spool with cap
+}
+
+hardware M4x30 countersunk x4 at holder.screws "into wall anchors"
+hardware M4x20 socket x1 at cap.bolt "end cap into spindle"
+check single_solid(holder)
+check min_wall(holder) >= 2
+check fits_bed(holder, bed: size(256, 256, 256))

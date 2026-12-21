@@ -1,0 +1,32 @@
+design kettle "Tea kettle scale study - solid exterior mockup"
+// Form: a wide, low pebble belly; the spout and the overhead arch both carry the rise up from it.
+// Needs (form study only, no cavity / lid mechanism / bore):
+//  - about 130 mm tall overall, handle arch is the top
+//  - low full belly: wider than it is tall, fullest below mid-height
+//  - spout rises forward (+x) from low on the belly, tip below the handle top
+//  - arched handle over the lid, clear daylight between grip and lid/knob
+//  - lid reads as a separate ring with a shadow-line seam
+//  - one solid, stands flat on its base
+
+param belly_d   = 160 in 130..190
+param belly_h   = 72  in 60..90
+param grip_h    = 66  in 55..90    // handle rise above its feet
+param foot_x    = 46  in 40..60    // handle feet from centre (outside the lid)
+
+let r = belly_d / 2
+
+part kettle material PLA {
+  belly  = revolve(polygon([0, 0], [r - 20, 0], spline([r, 18], [r - 6, 50]), [32, belly_h], [0, belly_h]))
+  handle = add sweep(rect(14, 11, r: 5), along: path([0, 0, 0], [0, 0, grip_h], [2*foot_x, 0, grip_h], [2*foot_x, 0, 0], r: 30))
+             at {x: -foot_x, y: 0, z: belly_h - 14}
+  neck   = add cylinder(d: 56, h: 2) on belly.top
+  lid    = add cylinder(d: 62, h: 5) on neck.top
+  dome   = add dome(d: 62, h: 10) on lid.top
+  knob   = add sphere(d: 16) at {x: 0, y: 0, z: belly_h + 7 + 10 - 2}
+  spout  = add loft(circle(d: 32), circle(d: 14), at: [[0, 0, 0], [0, 0, 80]]) at {x: r - 24, y: 0, z: 18} tilt 48 toward +x
+}
+
+check single_solid(kettle)
+check height(kettle) >= 125
+check height(kettle) <= 135
+check looks("a kettle from the front: low full belly, spout rising forward, arched handle with daylight over the lid", seen: "front: wide oval belly about 160 wide by 72 tall, flat base; tapered spout leaves low on the +x side and rises at about 42 deg to z 77; square-cornered round arch from x -53 to 53 up to z 131 with open space over the low lid dome and knob; right: squat pebble with small stepped lid, handle seen as a thin post")

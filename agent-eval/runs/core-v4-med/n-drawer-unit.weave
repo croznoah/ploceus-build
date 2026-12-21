@@ -1,0 +1,52 @@
+design drawer_organiser "Desk organiser, two sliding drawers with knob pulls and snap stops"
+
+param W = 120
+param D = 100
+param H = 90
+param wall = 3
+param gap = 0.5            // clearance per side, drawer in bay
+param lip = 2.5            // stop lip hanging down at the top front of each bay
+param dd = 94              // drawer depth
+param dwall = 2
+
+let bay_h = (H - 3*wall) / 2
+let dw = W - 2*wall - 2*gap
+let dh = bay_h - lip - gap
+let z1 = wall                       // lower bay floor
+let z2 = wall + bay_h + wall        // upper bay floor
+let yf = -D/2
+let dy = yf + dd/2                  // drawer centre y
+let hook = snap_hook(w: 14, overlap: 1.4, t: 1.6, release: 60)
+
+part carcass material PLA print: +y {
+  shell  = box(W, D, H) at {x: 0, y: 0, z: 0}
+  bay1   = cut box(W - 2*wall, D - wall, bay_h) at {x: 0, y: -wall/2, z: z1}
+  bay2   = cut box(W - 2*wall, D - wall, bay_h) at {x: 0, y: -wall/2, z: z2}
+  lip1   = add box(W - 2*wall, wall, lip) at {x: 0, y: yf + wall/2, z: z1 + bay_h - lip}
+  lip2   = add box(W - 2*wall, wall, lip) at {x: 0, y: yf + wall/2, z: z2 + bay_h - lip}
+  soft   = fillet shell.top.edges 3
+}
+
+part drawer_lo material PLA color "#4a90d9" {
+  body   = box(dw, dd, dh) at {x: 0, y: dy, z: z1}
+  tray   = cut pocket(inset: dwall, depth: dh - dwall, r: 2) on body.top
+  pull   = add cylinder(d: 14, h: 12) on body.side(-y) at {z: z1 + dh/2}
+  stop   = add hook on tray.side(+y) at {z: z1 + dh} toward +z
+  soft   = fillet pull.edges 2
+}
+
+part drawer_hi material PLA color "#d9894a" {
+  body   = box(dw, dd, dh) at {x: 0, y: dy, z: z2}
+  tray   = cut pocket(inset: dwall, depth: dh - dwall, r: 2) on body.top
+  pull   = add cylinder(d: 14, h: 12) on body.side(-y) at {z: z2 + dh/2}
+  stop   = add hook on tray.side(+y) at {z: z2 + dh} toward +z
+  soft   = fillet pull.edges 2
+}
+
+assembly {
+  drawer_lo slide -y range [0, 74] "pull out"
+  drawer_hi slide -y range [0, 74] "pull out"
+}
+
+check single_solid(carcass)
+check min_wall(drawer_lo) >= 1.6

@@ -1,0 +1,13 @@
+manta_fairing: Manta-ray inspired upper camera fairing, solid styling mass
+built in 1251 ms, 1 part, 0 errors, 0 warnings; 3 checks pass
+
+part fairing (PETG): 153.207 x 118 x 17.5 mm (x -76.604..76.604, y -84..34, z 0..17.5), 60,522 mm³, 5 faces
+  rim    spline outline through 18 points h1                 +8,530.4 mm³  [x -76.6..76.6, y -84..34, z 0..1]
+  wings  loft spline outline through 18 points to spline outline through 18 points to spline outline through 18 points to spline outline through 18 points (smooth) h6.2 at …     +30,911.3 mm³  [x -76.6..76.6, y -84..34, z 1..7.2]
+  spine  loft spline outline through 14 points to spline outline through 14 points to spline outline through 14 points to spline outline through 14 points (smooth) h16.5 at …     +21,080.4 mm³  [x -26.79..26.79, y -65.97..29.22, z 3.36..17.5]
+
+checks
+  pass  single_solid(fairing)
+  pass  width(fairing) <= 155  (width(fairing) is 153.207 mm)
+  pass  height(fairing) <= 20  (height(fairing) is 17.5 mm)
+note: checked: the solids are valid and closed; walls at least 0.8 mm thick; standing water and tipping over, as modelled. Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength, overhangs and supports (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)

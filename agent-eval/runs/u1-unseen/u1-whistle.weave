@@ -1,0 +1,32 @@
+design whistle "Flat-sided pea-less emergency whistle, prints flat with no supports"
+
+param T         = 14    in 10..18    // overall thickness (z), print direction
+param chamber_d = 22    in 20..24    // resonance chamber inner diameter
+param wall      = 2.2   in 1.6..3
+param ww_h      = 1.5   in 1.0..2.0  // windway gap
+param ww_w      = 8     in 6..10     // windway width (z)
+param cord_d    = 5.2   in 4.5..6    // hole for 4 mm paracord
+
+let ri    = chamber_d / 2
+let ro    = ri + 3
+let jet_y = ri - 1.5 + ww_h / 2      // windway centreline
+let ww_z0 = (T - ww_w) / 2
+let win_x = -7.5                     // windway exit / window start
+let lab_x = -1.5                     // labium edge (cut-up = 6 mm)
+
+part whistle material PETG color "#ff6a00" {
+  body    = polygon([-36.000, 5.750, 2.5], [-12.765, 5.750, 2.0], [-13.681, 2.970], [-13.989, 0.550], [-13.872, -1.888], [-13.334, -4.268], [-12.390, -6.519], [-11.070, -8.571], [-9.413, -10.363], [-7.471, -11.840], [-5.301, -12.958], [-2.970, -13.681], [-0.550, -13.989], [1.888, -13.872], [4.268, -13.334], [6.519, -12.390], [8.571, -11.070], [10.363, -9.413], [12.649, -6.000, 1.5], [29.000, -6.000, 5.9], [29.000, 6.000, 5.9], [12.649, 6.000, 1.5], [11.691, 7.702], [10.176, 9.615], [8.352, 11.236], [6.274, 12.516], [4.005, 13.415], [1.615, 13.907], [0.000, 14.000], [-3.000, 14.750, 3], [-36.000, 14.750, 2.5], h: T)
+  cavity  = cut cylinder(d: chamber_d, h: T - 2*wall) at {x: 0, y: 0, z: wall}
+  windway = cut box(40, ww_h, h: ww_w) at {x: win_x - 20 + 0.01, y: jet_y, z: ww_z0}
+  window  = cut box(lab_x - win_x, 14, h: ww_w) at {x: (lab_x + win_x)/2, y: jet_y + 5, z: ww_z0}
+  bevel   = cut polygon([lab_x, jet_y], [lab_x + 12, jet_y + 6.5], [lab_x + 12, 22], [lab_x, 22], h: ww_w) at {x: 0, y: 0, z: ww_z0}
+  labium  = add polygon([lab_x, jet_y], [lab_x + 6, jet_y + 3.25], [lab_x + 6, jet_y - 1.2], h: T - 2*wall) at {x: 0, y: 0, z: wall}
+  cord    = cut cylinder(d: cord_d, h: T) at {x: 24, y: 0, z: 0}
+  edgesr  = fillet edges(body.top, body) 1.5
+  edgesb  = fillet edges(body.bottom, body) 1.5
+}
+
+check single_solid(whistle)
+check min_wall(whistle) >= 1.2
+check width(whistle.cavity) >= 20
+check height(whistle.windway) >= 1.0

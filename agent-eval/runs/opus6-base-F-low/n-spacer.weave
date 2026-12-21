@@ -1,0 +1,14 @@
+design spacer "Round spacer 20 x 12 mm, 8.5 mm bore"
+// Shape: plain turned cylinder; chamfers ease the outer rims.
+// Needs: OD 20, height 12, 8.5 mm through-bore, 1 mm chamfer top and bottom outer edges.
+param od = 20
+param h = 12
+param bore = 8.5
+part spacer material PETG {
+  body = cylinder(d: od, h: h)
+  hole = cut hole(d: bore) on body.top through
+  ch = chamfer edges(body.top, body) 1
+  cb = chamfer edges(body.bottom, body) 1
+}
+check single_solid(spacer)
+check min_wall(spacer) >= 1.6

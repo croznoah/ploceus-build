@@ -1,0 +1,10 @@
+design kettle "Tea kettle scale study"
+part kettle material PLA {
+  body = revolve(polygon([0,0],[55,0],spline([62,12],[66,30],[58,55],[40,70]),[22,76],[0,76])) at {x:0,y:0,z:0}
+  knob = add revolve(polygon([0,0],[14,0],spline([12,4],[7,9]),[5,12],[0,12])) at {x:0,y:0,z:75}
+  spout = add loft(circle(d: 22), circle(d: 9), at: [[50,0,20],[98,0,74]])
+  handle = add sweep(circle(d: 11), along: path([-34,0,62],[-30,0,124],[30,0,124],[34,0,62], r: 22))
+  soft = fillet outside 1
+}
+check single_solid(kettle)
+check height(kettle) >= 125

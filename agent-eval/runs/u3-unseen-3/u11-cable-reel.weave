@@ -1,0 +1,74 @@
+design cable_reel "Hand-crank reel for 5 m of 6 mm USB cable, folding crank, snap-in C stand"
+
+param cable_d  = 6
+param drum_d   = 30
+param flange_d = 80
+param flange_t = 4
+param drum_w   = 56          // ~50 mm needed for 5 m of 6 mm cable between r15 and r37
+param axle_d   = 12
+param neck_d   = 10          // groove where the stand clip grips
+param up_t     = 6           // stand upright thickness
+param base_t   = 5
+
+let za   = base_t + flange_d/2 + 6           // axle height
+let fx   = drum_w/2 + flange_t               // flange outer face x
+let rh   = 35                                // hinge radius on flange
+let hx   = fx + 7                            // hinge pin axis x
+let hz   = za + rh                           // hinge pin axis z
+let xl   = -(fx + 6)                         // -x upright inner face
+let xr   = 68                                // +x upright inner face
+let sxl  = xl - 0.3                          // stand faces, 0.3 axial play
+let sxr  = xr + 0.3
+
+part reel material PETG color "#e8823a" {
+  drum    = cylinder(d: drum_d, h: drum_w + 0.01) at {x: -drum_w/2, y: 0, z: za} along +x
+  fl_l    = add cylinder(d: flange_d, h: flange_t) at {x: -fx, y: 0, z: za} along +x
+  fl_r    = add cylinder(d: flange_d, h: flange_t) at {x: drum_w/2, y: 0, z: za} along +x
+  // left axle: collar beyond upright, neck through upright, shoulder to flange
+  sh_l    = add cylinder(d: axle_d, h: 6) at {x: xl, y: 0, z: za} along +x
+  neck_l  = add cylinder(d: neck_d, h: up_t + 0.6) at {x: xl - up_t - 0.6, y: 0, z: za} along +x
+  col_l   = add cylinder(d: axle_d, h: 4) at {x: xl - up_t - 4.6, y: 0, z: za} along +x
+  sh_r    = add cylinder(d: axle_d, h: xr - fx) at {x: fx, y: 0, z: za} along +x
+  neck_r  = add cylinder(d: neck_d, h: up_t + 0.6) at {x: xr, y: 0, z: za} along +x
+  col_r   = add cylinder(d: axle_d, h: 4) at {x: xr + up_t + 0.6, y: 0, z: za} along +x
+  // cable-end grip slot: 5.4 wide (squeezes 6 mm cable), radial into drum
+  grip    = cut box(x: 24, y: cable_d - 0.6, z: 13) at {x: 0, y: 0, z: za + drum_d/2 - 12}
+  // hinge lugs on right flange outer face
+  lugs    = add box(x: 11, y: 3, z: 10) at [{x: fx + 5.5, y: 5.8, z: hz - 5}, {x: fx + 5.5, y: -5.8, z: hz - 5}]
+  pin_h   = cut hole(d: 3.0, depth: 20) at {x: hx, y: -10, z: hz} along +y
+}
+
+part crank material PETG color "#3a6ea5" {
+  barrel  = cylinder(d: 9, h: 8) at {x: hx, y: -4, z: hz} along +y
+  arm     = add cylinder(d: 8, h: 19) at {x: hx + 2, y: 0, z: hz} along +x
+  knob    = add sphere(d: 10) at {x: hx + 21, y: 0, z: hz}
+  bore    = cut hole(d: 3.4, depth: 10) at {x: hx, y: -5, z: hz} along +y
+}
+
+part pin material steel color "#999999" {
+  shank = cylinder(d: 3, h: 15.6) at {x: hx, y: -7.8, z: hz} along +y
+}
+
+part stand material PETG color "#4a4a4a" {
+  base    = rounded_box(size(sxr + up_t - sxl + up_t + 16, 70), h: base_t, r: 6) at {x: (sxr + up_t + sxl - up_t)/2, y: 0, z: 0}
+  up_l    = add box(x: up_t, y: 24, z: za - base_t) at {x: sxl - up_t/2, y: 0, z: base_t}
+  up_r    = add box(x: up_t, y: 24, z: za - base_t) at {x: sxr + up_t/2, y: 0, z: base_t}
+  ring_l  = add cylinder(d: 24, h: up_t) at {x: sxl - up_t, y: 0, z: za} along +x
+  ring_r  = add cylinder(d: 24, h: up_t) at {x: sxr, y: 0, z: za} along +x
+  bore_l  = cut cylinder(d: neck_d + 0.5, h: up_t + 2) at {x: sxl - up_t - 1, y: 0, z: za} along +x
+  bore_r  = cut cylinder(d: neck_d + 0.5, h: up_t + 2) at {x: sxr - 1, y: 0, z: za} along +x
+  mouth_l = cut box(x: up_t + 2, y: neck_d - 1.6, z: 14) at {x: sxl - up_t/2, y: 0, z: za}
+  mouth_r = cut box(x: up_t + 2, y: neck_d - 1.6, z: 14) at {x: sxr + up_t/2, y: 0, z: za}
+  lead    = chamfer edges(ring_l.side, mouth_l) 1.5
+  lead2   = chamfer edges(ring_r.side, mouth_r) 1.5
+}
+
+assembly {
+  reel  hinge +x at {x: 0, y: 0, z: za} "spin to wind"
+  crank hinge +y at {x: hx, y: 0, z: hz} range [0, 90] on reel "fold flat against flange"
+  pin   with crank
+}
+
+check single_solid(reel)
+check single_solid(stand)
+check min_wall(stand) >= 1.6

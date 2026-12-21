@@ -1,0 +1,62 @@
+design desk_drawers "Desk organiser, 2 sliding drawers with snap stops"
+
+param W = 120
+param H = 90
+param wall = 2.4
+param c = 0.4          // side clearance per side
+param top_gap = 3      // room above drawer body for the stop hook
+param pt = 3           // drawer front thickness
+
+let D = 97             // carcass depth (fronts add the rest to ~100)
+let yf = -47           // carcass front face
+let yb = yf + D        // carcass back face
+let bay_h = (H - 3 * wall) / 2
+let z1 = wall                    // bottom bay floor
+let z2 = 2 * wall + bay_h        // top bay floor
+let dw = W - 2 * wall - 2 * c    // drawer body width
+let dh = bay_h - 0.3 - top_gap   // drawer body height
+let dy0 = yf - 0.3               // drawer body front (back of front panel)
+let dy1 = yb - wall - 14.5       // drawer body back (room for hook)
+let dd = dy1 - dy0
+let hook = snap_hook(w: 14, overlap: 0.9, lead: 30, release: 60)
+
+part carcass material PLA {
+  shell  = box(W, D, h: H) at {x: 0, y: yf + D / 2, z: 0}
+  bay_lo = cut box(W - 2 * wall, D - wall + 1, h: bay_h) at {x: 0, y: yf + (D - wall - 1) / 2, z: z1}
+  bay_hi = cut box(W - 2 * wall, D - wall + 1, h: bay_h) at {x: 0, y: yf + (D - wall - 1) / 2, z: z2}
+  stop_lo = add box(24, 4, h: top_gap - 0.3) at {x: 0, y: yf + 2, z: z1 + bay_h - top_gap + 0.3}
+  stop_hi = add box(24, 4, h: top_gap - 0.3) at {x: 0, y: yf + 2, z: z2 + bay_h - top_gap + 0.3}
+  feet   = cut box(W - 20, D - 20, h: 0.6) at {x: 0, y: yf + D / 2, z: 0}
+  soft   = fillet shell.side(+x).edges 2
+}
+
+part drawer_lo material PLA color "#d9a066" {
+  body   = box(dw, dd, h: dh) at {x: 0, y: dy0 + dd / 2, z: z1 + 0.3}
+  tray   = cut pocket(inset: 2, depth: dh - 2, r: 3) on body.top
+  front  = add box(W - 1, pt, h: bay_h + 1.5 * wall - 0.5) at {x: 0, y: dy0 - pt / 2, z: 0.25}
+  pull   = add box(50, 14, h: 5) at {x: 0, y: dy0 - pt - 7, z: z1 + bay_h - 12}
+  grip   = cut box(40, 10, h: 3) at {x: 0, y: dy0 - pt - 5, z: z1 + bay_h - 12}
+  stop   = add hook on body.side(+y) at {x: 0, z: z1 + 0.3 + dh} toward +z
+  round  = fillet pull.edges 1.5
+}
+
+part drawer_hi material PLA color "#d9a066" {
+  body   = box(dw, dd, h: dh) at {x: 0, y: dy0 + dd / 2, z: z2 + 0.3}
+  tray   = cut pocket(inset: 2, depth: dh - 2, r: 3) on body.top
+  front  = add box(W - 1, pt, h: bay_h + 1.5 * wall - 0.5) at {x: 0, y: dy0 - pt / 2, z: z2 - 0.5 * wall + 0.25}
+  pull   = add box(50, 14, h: 5) at {x: 0, y: dy0 - pt - 7, z: z2 + bay_h - 12}
+  grip   = cut box(40, 10, h: 3) at {x: 0, y: dy0 - pt - 5, z: z2 + bay_h - 12}
+  stop   = add hook on body.side(+y) at {x: 0, z: z2 + 0.3 + dh} toward +z
+  round  = fillet pull.edges 1.5
+}
+
+assembly {
+  drawer_lo slide -y range [0, 86] "pull out bottom drawer"
+  drawer_hi slide -y range [0, 86] "pull out top drawer"
+}
+
+check single_solid(carcass)
+check single_solid(drawer_lo)
+check min_wall(carcass) >= 1.6
+check min_wall(drawer_lo) >= 1.6
+check gap(carcass, drawer_lo) >= 0.2

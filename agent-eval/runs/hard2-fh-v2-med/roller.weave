@@ -1,0 +1,41 @@
+design seam_roller "Wallpaper seam roller: 38x30 wheel on removable 6 mm pin, one-piece fork + grip"
+param wheel_d = 38
+param wheel_w = 30
+param pin_d = 6
+param bore_c = 0.3            // radial clearance in wheel bore
+param side_c = 0.5            // axial clearance each side
+param arm_t = 5
+param grip_l = 100
+let az = wheel_d / 2          // axle height (wheel on wall/table)
+let gap = wheel_w + 2 * side_c
+let ax = gap / 2 + arm_t      // outer face of arms
+let pin_l = gap + 2 * arm_t + 2
+let top_z = wheel_d + 3       // bridge underside, 3 mm above wheel
+
+part pin reference material steel color "#b0b4b8" {
+  rod = cylinder(d: pin_d, h: pin_l) at {x: -pin_l / 2, y: 0, z: az} along +x
+}
+
+part wheel material PETG color "#e8823a" {
+  rim  = cylinder(d: wheel_d, h: wheel_w) at {x: -wheel_w / 2, y: 0, z: az} along +x
+  bore = cut cylinder(d: pin_d + 2 * bore_c, h: wheel_w + 2) at {x: -wheel_w / 2 - 1, y: 0, z: az} along +x
+  edge = fillet [edges(rim.top, rim), edges(rim.bottom, rim)] 1.5
+}
+
+part fork material PETG color "#3a5f8a" {
+  arm_l  = box(x: arm_t, y: 16, z: top_z + 6 - az) at {x: -gap / 2 - arm_t / 2, y: 0, z: az}
+  arm_r  = add box(x: arm_t, y: 16, z: top_z + 6 - az) at {x: gap / 2 + arm_t / 2, y: 0, z: az}
+  boss_l = add cylinder(d: 16, h: arm_t) at {x: -ax, y: 0, z: az} along +x
+  boss_r = add cylinder(d: 16, h: arm_t) at {x: gap / 2, y: 0, z: az} along +x
+  bridge = add box(x: 2 * ax, y: 16, z: 6) at {x: 0, y: 0, z: top_z}
+  neck   = add box(x: 18, y: 24, z: 6) at {x: 0, y: 16, z: top_z}
+  grip   = add cylinder(d: 26, h: grip_l) at {x: 0, y: 26, z: top_z + 3} along +y
+  cap    = add sphere(d: 26) at {x: 0, y: 26 + grip_l, z: top_z + 3}
+  pinbore = cut cylinder(d: pin_d + 0.1, h: 2 * ax + 2) at {x: -ax - 1, y: 0, z: az} along +x
+  soft   = fillet outside 1
+}
+
+check single_solid(fork)
+check single_solid(wheel)
+check min_wall(fork) >= 1.6
+check gap(wheel, fork) >= 0.5

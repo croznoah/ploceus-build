@@ -1,0 +1,37 @@
+design drawers "Two-drawer desk organiser"
+part case material PETG color "#d8d4cc" {
+  shell = box(x:120,y:100,z:90) at {x:0,y:0,z:0}
+  bay = cut box(x:114,y:98,z:84) at {x:0,y:-2,z:3}
+  shelf = add box(x:114,y:97,z:3) at {x:0,y:-1.5,z:43.5}
+  h1 = cut cylinder(d:4.4,h:4) at {x:0,y:-44,z:43}
+  r1 = cut cylinder(d:8.6,h:1.6) at {x:0,y:-44,z:45}
+  h2 = cut cylinder(d:8.6,h:4) at {x:0,y:-44,z:86.5}
+}
+part d1 material PETG color "#3a7bd5" {
+  tray = box(x:112,y:95.1,z:36) at {x:0,y:-2.55,z:4}
+  inner = cut box(x:108,y:90,z:34) at {x:0,y:-2,z:6}
+  face = add box(x:116,y:3,z:39) at {x:0,y:-51.5,z:3.5}
+  pull = add box(x:40,y:8,z:6) at {x:0,y:-57,z:20}
+  tab = add box(x:20,y:3,z:2.5) at {x:0,y:43.5,z:40}
+}
+part d2 material PETG color "#e0703a" {
+  tray = box(x:112,y:95.1,z:36) at {x:0,y:-2.55,z:47.5}
+  inner = cut box(x:108,y:90,z:34) at {x:0,y:-2,z:49.5}
+  face = add box(x:116,y:3,z:39) at {x:0,y:-51.5,z:47}
+  pull = add box(x:40,y:8,z:6) at {x:0,y:-57,z:63.5}
+  tab = add box(x:20,y:3,z:2.5) at {x:0,y:43.5,z:83.5}
+}
+part stop1 material PETG color "#222222" {
+  pin = cylinder(d:4,h:4.2) at {x:0,y:-44,z:41}
+  head = add cylinder(d:8,h:1.5) at {x:0,y:-44,z:45}
+}
+part stop2 material PETG color "#222222" {
+  pin = cylinder(d:8.2,h:5.6) at {x:0,y:-44,z:84.5}
+  head = add cylinder(d:12,h:1.5) at {x:0,y:-44,z:90}
+}
+assembly {
+  d1 slide -y range [0,84] "Lower drawer"
+  d2 slide -y range [0,81] "Upper drawer"
+}
+check gap(case,d1)
+check gap(case,d2)

@@ -1,0 +1,66 @@
+design flip_spout "Push-on pouring spout with hinged flip-cap for a 28 mm bottle neck"
+
+param neck_d = 28 in 20..40 "bottle neck outer diameter"
+param neck_h = 18 in 10..30 "bottle neck height"
+param fit = 0.1 in 0..0.3 "radial clearance on the neck (tight)"
+param wall = 2.4 in 1.6..4
+param deck = 3 in 2..5
+param lean = 15 in 0..25 "spout lean toward +y (deg)"
+param pin_d = 2 in 1.5..3
+
+let col_d = neck_d + 2*fit + 2*wall
+let zt = neck_h + deck                 // deck top
+let zs = zt - 1                        // spout loft base (sunk 1 mm into deck)
+let sh = 11                            // spout loft height
+let tn = tan(lean)
+let zp = zs + sh                       // spout tip height
+let yb = 2                             // spout base centre y
+let yp = yb + sh*tn                    // spout tip centre y
+// hinge placed so the closing arc is tangent to the spout axis at the tip
+let hy = -13
+let hl = (yp - hy) / cos(lean)
+let hz = zp + hl*sin(lean)
+let pl_t = 2.5
+let pl_z = hz - pl_t                   // cap plate underside
+let z_b0 = zt - deck - 1               // bore start (inside collar cavity)
+let z_b1 = zp + 0.5
+let z_g0 = zp - 3                      // plug bottom
+
+part bottle reference fixed color "#9ec9e8" {
+  neck = cylinder(d: neck_d, h: neck_h)
+  shoulder = add cone(d1: 60, d2: neck_d, h: 15) at {x: 0, y: 0, z: -15}
+  body = add cylinder(d: 60, h: 20) at {x: 0, y: 0, z: -35}
+}
+
+part collar material PETG color "#e8823a" {
+  shell = cylinder(d: col_d, h: zt)
+  socket = cut cylinder(d: neck_d + 2*fit, h: neck_h) at {x: 0, y: 0, z: 0}
+  spout = add loft(circle(d: 14), circle(d: 9.5), at: [[0, yb, zs], [0, yp, zp]]) at {x: 0, y: 0, z: 0}
+  bore = cut loft(circle(d: 8), circle(d: 6), at: [[0, yb + (z_b0 - zs)*tn, z_b0], [0, yb + (z_b1 - zs)*tn, z_b1]]) at {x: 0, y: 0, z: 0}
+  vent = cut hole(d: 1.6) on shell.top at {x: 0, y: -8} through 6
+  ears = add box(3.7, 4, h: hz - zt + 0.5) on shell.top at [{x: 5.15, y: hy}, {x: -5.15, y: hy}]
+  knuckles = add cylinder(d: 6, h: 3.7) at [{x: 3.3, y: hy, z: hz}, {x: -7, y: hy, z: hz}] along +x
+  pin_hole = cut hole(d: pin_d) at {x: -8, y: hy, z: hz} along +x through
+  ch = chamfer edges(shell.bottom, socket) 0.6
+}
+
+part cap material PETG color "#f2f2f2" {
+  plate = rounded_box(16, 21.5, h: pl_t, r: 4) at {x: 0, y: 1.25, z: pl_z}
+  tab = add rounded_box(10, 6, h: 1.6) at {x: 0, y: 13, z: hz - 1.6}
+  link = add box(5.6, 4.5, h: pl_t) at {x: 0, y: hy + 2.25, z: pl_z}
+  knuckle = add cylinder(d: 6, h: 5.6) at {x: -2.8, y: hy, z: hz} along +x
+  bore = cut hole(d: pin_d + 0.3) at {x: -4, y: hy, z: hz} along +x through
+  plug = add loft(circle(d: 5.5), circle(d: 6.3), at: [[0, yb + (z_g0 - zs)*tn, z_g0], [0, yb + (pl_z + 0.2 - zs)*tn, pl_z + 0.2]]) at {x: 0, y: 0, z: 0}
+}
+
+part pin reference color "#888888" {
+  rod = cylinder(d: pin_d, h: 14) at {x: -7, y: hy, z: hz} along +x
+}
+
+assembly {
+  cap hinge +x at {y: hy, z: hz} range [0, 130] "flip open"
+}
+
+check single_solid(collar)
+check single_solid(cap)
+check min_wall(collar) >= 1.2

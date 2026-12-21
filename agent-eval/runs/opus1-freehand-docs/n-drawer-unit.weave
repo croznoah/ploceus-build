@@ -1,0 +1,57 @@
+design desk_drawers "Two-drawer desk organiser with pulls and snap-latch stops"
+param W = 120
+param D = 100
+param H = 90
+param wall = 2.4 in 1.8..4
+param clr = 0.3
+param lip_h = 2.4
+param lip_d = 3
+
+let bay_h = (H - 3*wall) / 2
+let in_w = W - 2*wall
+let dr_w = in_w - 2*clr
+let dr_h = bay_h - lip_h - clr - 0.5
+let dr_d = D - wall - 1.0
+let div_y = 16
+let z1 = wall + clr
+let z2 = 2*wall + bay_h + clr
+
+part carcass material PLA color "#d8d4cc" {
+  shell  = box(W, D, h: H)
+  bay_lo = cut box(in_w, D - wall + 1, h: bay_h) at {x: 0, y: -wall/2 - 0.5, z: wall}
+  bay_hi = cut box(in_w, D - wall + 1, h: bay_h) at {x: 0, y: -wall/2 - 0.5, z: 2*wall + bay_h}
+  lip_lo = add box(in_w, lip_d, h: lip_h) at {x: 0, y: -D/2 + lip_d/2, z: wall + bay_h - lip_h}
+  lip_hi = add box(in_w, lip_d, h: lip_h) at {x: 0, y: -D/2 + lip_d/2, z: H - wall - lip_h}
+  soft   = fillet shell.top.edges 2
+  lead   = chamfer edges(lip_lo.bottom, lip_lo) 1.2
+  lead2  = chamfer edges(lip_hi.bottom, lip_hi) 1.2
+}
+
+part drawer_lo material PLA color "#6a8caf" {
+  body   = box(dr_w, dr_d, h: dr_h) at {x: 0, y: -D/2 - 0.5 + dr_d/2, z: z1}
+  tray   = cut pocket(inset: 1.6, depth: dr_h - 1.6, r: 2) on body.top
+  face   = add box(W - 4, 3, h: bay_h + wall - 1) at {x: 0, y: -D/2 - 2, z: z1 - clr - wall/2 + 0.5}
+  pull   = add rounded_box(size(50, 10), h: 5, r: 2) at {x: 0, y: -D/2 - 3.5 - 5, z: z1 + dr_h * 0.6}
+  divide = add box(x: dr_w - 3.2, y: 1.6, z: dr_h - 1.6) on tray.floor at {x: 0, y: div_y}
+  stop   = add snap_hook(w: 12, overlap: 2.4, release: 50, l: 20) on divide.side(+y) at {x: 0, z: z1 + dr_h - 0.8} toward +z
+}
+
+part drawer_hi material PLA color "#6a8caf" {
+  body   = box(dr_w, dr_d, h: dr_h) at {x: 0, y: -D/2 - 0.5 + dr_d/2, z: z2}
+  tray   = cut pocket(inset: 1.6, depth: dr_h - 1.6, r: 2) on body.top
+  face   = add box(W - 4, 3, h: bay_h + wall - 1) at {x: 0, y: -D/2 - 2, z: z2 - clr - wall/2 + 0.5}
+  pull   = add rounded_box(size(50, 10), h: 5, r: 2) at {x: 0, y: -D/2 - 3.5 - 5, z: z2 + dr_h * 0.6}
+  divide = add box(x: dr_w - 3.2, y: 1.6, z: dr_h - 1.6) on tray.floor at {x: 0, y: div_y}
+  stop   = add snap_hook(w: 12, overlap: 2.4, release: 50, l: 20) on divide.side(+y) at {x: 0, z: z2 + dr_h - 0.8} toward +z
+}
+
+assembly {
+  drawer_lo slide -y range [0, 83] "pull lower drawer"
+  drawer_hi slide -y range [0, 83] "pull upper drawer"
+}
+
+check single_solid(carcass, drawer_lo, drawer_hi)
+check min_wall(carcass) >= 1.6
+check gap(drawer_lo, carcass) >= 0.2
+check gap(drawer_hi, carcass) >= 0.2
+check fits_bed(carcass, bed: size(220, 220, 250))

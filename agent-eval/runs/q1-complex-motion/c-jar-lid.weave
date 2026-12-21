@@ -1,0 +1,28 @@
+design screw_jar "Small round screw jar with printed screw-on lid"
+param d_out = 60 in 50..80
+param body_h = 38 in 30..60
+param wall = 2.4 in 1.6..4
+param pitch = 3 in 2..4
+param thread_l = 9 in 6..12
+param clear = 0.6 in 0.4..0.8
+param lid_h = 11.5 in 9..16
+
+let thread_d = d_out - 4
+let bore_d = thread_d - 2*1.25*pitch*0.6 - 2*wall + 0.4
+
+part jar material PETG {
+  body  = cylinder(d: d_out, h: body_h)
+  neck  = add thread(d: thread_d, pitch: pitch, l: thread_l, real: true) on body.top
+  cavity = cut cylinder(d: bore_d, depth: body_h + thread_l - wall) on neck.top
+  soft  = fillet body.bottom.edges 1.5
+}
+
+part lid material PETG print: flipped {
+  cap   = cylinder(d: d_out, h: lid_h) at {x: 0, y: 0, z: body_h + 0.5}
+  inner = cut thread(d: thread_d + clear, pitch: pitch, depth: lid_h - 2, real: true) on cap.bottom
+  soft  = fillet cap.top.edges 1.5
+}
+
+check single_solid(jar)
+check single_solid(lid)
+check min_wall(jar) >= 1.6

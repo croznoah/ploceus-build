@@ -1,0 +1,36 @@
+design box "Enclosure base: posts under the board's holes, a cut for its USB plug, hinge knuckles at the back, catch windows at the front"
+use "../params.weave"
+include "pcb.weave"          // the board it holds
+
+param side_vents = 7     in 3..9
+let catch_z  = 13                                     // recess bottom below the rim (recess z: rim-12.5..rim-9.5, around the hook (l 10.5 + 0.75 sloped face))
+
+// Side vents run from 3.5 mm over the standoffs to 4.5 mm under the rim; the vent outline is
+// drawn about the side face's centre (half the box height), so it is moved up by vent_dz.
+let vent_lo = lift + 3.5
+let vent_hi = box_h - 4.5
+let vent_l  = vent_hi - vent_lo
+let vent_dz = (vent_lo + vent_hi)/2 - box_h/2
+
+part box material PLA {
+  body   = rounded_box(inner + 2*wall, h: box_h, r: corner_r)
+  cavity = cut pocket(inset: wall, depth: box_h - floor_t, r: corner_r - wall) on body.top
+  posts  = add cylinder(d: 7, h: standoff_h) on cavity.floor at pcb.mount
+  pilots = cut hole(M3 tap printed, depth: standoff_h + 0.6) on posts.top
+  usb    = cut slot(12.5, 7) on body.side(-x) at pcb.usb_c through wall
+  vents  = cut polygon([0, vent_dz - vent_l/2], [vent_w/2, vent_dz - vent_l/2 + vent_w/2],
+             [vent_w/2, vent_dz + vent_l/2 - vent_w/2], [0, vent_dz + vent_l/2],
+             [-vent_w/2, vent_dz + vent_l/2 - vent_w/2], [-vent_w/2, vent_dz - vent_l/2 + vent_w/2])
+             on body.side(+y, -y) at row(side_vents, vent_pitch) through wall
+  // Hinge: three knuckles on arms off the back wall, below the lid; the pin is a snug 3.0 bore here.
+  arms   = add box(kn_l, hinge_ax - inner.y/2 - wall + 1, h: 4.4) at [{x: -hinge_l/2 + kn_l/2, y: (hinge_ax + inner.y/2 + wall - 1)/2, z: box_h - 4.4}, {x: 0, y: (hinge_ax + inner.y/2 + wall - 1)/2, z: box_h - 4.4}, {x: hinge_l/2 - kn_l/2, y: (hinge_ax + inner.y/2 + wall - 1)/2, z: box_h - 4.4}]
+  knuckles = add cylinder(d: knuckle_d, h: kn_l) at [{x: -hinge_l/2, y: hinge_ax, z: hinge_az}, {x: -kn_l/2, y: hinge_ax, z: hinge_az}, {x: hinge_l/2 - kn_l, y: hinge_ax, z: hinge_az}] along +x
+  bore   = cut hole(d: 3, depth: hinge_l + 2) at {x: -hinge_l/2 - 1, y: hinge_ax, z: hinge_az} along +x
+  // Catch recesses in the outside of the front wall for the lid's two snap hooks (not through).
+  catches = cut box(9, 1.6, h: 3) at [{x: -catch_x, y: -inner.y/2 - wall, z: box_h - catch_z + 0.5}, {x: catch_x, y: -inner.y/2 - wall, z: box_h - catch_z + 0.5}]
+  foot   = chamfer body.bottom.edges 0.6
+}
+
+check single_solid(box)
+check min_wall(box) >= 1.6
+require top_clear >= 1.5 @user

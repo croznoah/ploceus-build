@@ -1,0 +1,8 @@
+design kettle "Tea kettle scale study, solid mockup"
+part kettle color "#b8c0c8" {
+  belly = revolve(polygon([0,0],[34,0],spline([48,4],[56,18]),spline([54,36],[40,48]),[26,54],[0,54]))
+  lid = add revolve(polygon([0,53],[26,53],spline([22,60],[12,66]),[5,68],[5,74],[3,78],[3,79],[0,79])) at {x:0,y:0,z:0}
+  spout = add sweep(circle(d: 14),along: path([40,0,16],[58,0,32],[78,0,70],r: 18))
+  handle = add sweep(rect(10,9,r: 3),along: path([0,-44,34],[0,-44,125],[0,44,125],[0,44,34],r: 26))
+}
+check single_solid(kettle)

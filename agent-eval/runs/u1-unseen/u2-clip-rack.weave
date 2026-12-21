@@ -1,0 +1,81 @@
+design clip_rack "Wall-mounted 4-clip tool rack for 14/16/18/20 mm handles"
+
+param w = 2.6 in 2..4 "clip spring wall"
+param t = 5 in 4..8 "back plate thickness"
+param ch = 24 in 15..35 "clip height"
+param gapH = 10 in 6..20 "clear gap between handles"
+param pl_h = 30 in 26..50 "plate height"
+
+let d1 = 14
+let d2 = 16
+let d3 = 18
+let d4 = 20
+// centres spaced so handles are gapH apart, row centred on x = 0
+let span = d1/2 + d2 + d3 + d4/2 + 3*gapH
+let x1 = -span/2
+let x2 = x1 + d1/2 + gapH + d2/2
+let x3 = x2 + d2/2 + gapH + d3/2
+let x4 = x3 + d3/2 + gapH + d4/2
+param snap = 0.8 in 0.3..1.0 "lip interference per side"
+let rc1 = d1/2 + 1.9
+let lx1 = d1/2 - snap + 1.7
+let ly1 = sqrt(rc1*rc1 - lx1*lx1)
+let rc2 = d2/2 + 1.9
+let lx2 = d2/2 - snap + 1.7
+let ly2 = sqrt(rc2*rc2 - lx2*lx2)
+let rc3 = d3/2 + 1.9
+let lx3 = d3/2 - snap + 1.7
+let ly3 = sqrt(rc3*rc3 - lx3*lx3)
+let rc4 = d4/2 + 1.9
+let lx4 = d4/2 - snap + 1.7
+let ly4 = sqrt(rc4*rc4 - lx4*lx4)
+let zc = (pl_h - ch)/2
+let pl_w = span + d1/2 + d4/2 + 2*w + 2*24
+let sx = pl_w/2 - 11
+
+part rack material PETG color "#e8823a" {
+  plate = polygon([-pl_w/2, 0], [pl_w/2, 0], [pl_w/2, pl_h], [-pl_w/2, pl_h], h: t, r: 6) at {x: 0, y: 0, z: 0} along +y
+  r1 = add revolve(polygon([d1/2, 0], [d1/2 + w, 0], [d1/2 + w, ch], [d1/2, ch]), angle: 220, start: -20) at {x: x1, y: -(d1/2 + w - 0.6), z: zc}
+  r2 = add revolve(polygon([d2/2, 0], [d2/2 + w, 0], [d2/2 + w, ch], [d2/2, ch]), angle: 220, start: -20) at {x: x2, y: -(d2/2 + w - 0.6), z: zc}
+  r3 = add revolve(polygon([d3/2, 0], [d3/2 + w, 0], [d3/2 + w, ch], [d3/2, ch]), angle: 220, start: -20) at {x: x3, y: -(d3/2 + w - 0.6), z: zc}
+  r4 = add revolve(polygon([d4/2, 0], [d4/2 + w, 0], [d4/2 + w, ch], [d4/2, ch]), angle: 220, start: -20) at {x: x4, y: -(d4/2 + w - 0.6), z: zc}
+  // webs tying each clip back to the plate
+  w1 = add box(x: 0.7*d1, y: d1/2 + w, z: ch) at {x: x1, y: -(d1/2 + w)/2 + 0.6, z: zc}
+  w2 = add box(x: 0.7*d2, y: d2/2 + w, z: ch) at {x: x2, y: -(d2/2 + w)/2 + 0.6, z: zc}
+  w3 = add box(x: 0.7*d3, y: d3/2 + w, z: ch) at {x: x3, y: -(d3/2 + w)/2 + 0.6, z: zc}
+  w4 = add box(x: 0.7*d4, y: d4/2 + w, z: ch) at {x: x4, y: -(d4/2 + w)/2 + 0.6, z: zc}
+  b1 = cut cylinder(d: d1, h: ch + 2) at {x: x1, y: -(d1/2 + w - 0.6), z: zc - 1}
+  b2 = cut cylinder(d: d2, h: ch + 2) at {x: x2, y: -(d2/2 + w - 0.6), z: zc - 1}
+  b3 = cut cylinder(d: d3, h: ch + 2) at {x: x3, y: -(d3/2 + w - 0.6), z: zc - 1}
+  b4 = cut cylinder(d: d4, h: ch + 2) at {x: x4, y: -(d4/2 + w - 0.6), z: zc - 1}
+  // rounded lead-in lips at the clip tips, bulging outward
+  l1a = add cylinder(d: 3.4, h: ch) at {x: x1 + lx1, y: -(d1/2 + w - 0.6) - ly1, z: zc}
+  l1b = add cylinder(d: 3.4, h: ch) at {x: x1 - lx1, y: -(d1/2 + w - 0.6) - ly1, z: zc}
+  l2a = add cylinder(d: 3.4, h: ch) at {x: x2 + lx2, y: -(d2/2 + w - 0.6) - ly2, z: zc}
+  l2b = add cylinder(d: 3.4, h: ch) at {x: x2 - lx2, y: -(d2/2 + w - 0.6) - ly2, z: zc}
+  l3a = add cylinder(d: 3.4, h: ch) at {x: x3 + lx3, y: -(d3/2 + w - 0.6) - ly3, z: zc}
+  l3b = add cylinder(d: 3.4, h: ch) at {x: x3 - lx3, y: -(d3/2 + w - 0.6) - ly3, z: zc}
+  l4a = add cylinder(d: 3.4, h: ch) at {x: x4 + lx4, y: -(d4/2 + w - 0.6) - ly4, z: zc}
+  l4b = add cylinder(d: 3.4, h: ch) at {x: x4 - lx4, y: -(d4/2 + w - 0.6) - ly4, z: zc}
+  screws = cut hole(M4 countersunk) on plate.bottom at [{x: -sx, z: pl_h/2}, {x: sx, z: pl_h/2}] through
+}
+
+part tool1 reference color "#888888" {
+  handle = cylinder(d: d1, h: 80) at {x: x1, y: -(d1/2 + w - 0.6), z: -20}
+}
+
+part tool2 reference color "#888888" {
+  handle = cylinder(d: d2, h: 80) at {x: x2, y: -(d2/2 + w - 0.6), z: -20}
+}
+
+part tool3 reference color "#888888" {
+  handle = cylinder(d: d3, h: 80) at {x: x3, y: -(d3/2 + w - 0.6), z: -20}
+}
+
+part tool4 reference color "#888888" {
+  handle = cylinder(d: d4, h: 80) at {x: x4, y: -(d4/2 + w - 0.6), z: -20}
+}
+
+hardware M4x25 countersunk x2 at rack.screws "wall screws + plugs"
+check single_solid(rack)
+check min_wall(rack) >= 1.6

@@ -1,0 +1,23 @@
+design fan_hose_adapter "120 mm fan to 50 mm hose adapter"
+param wall = 2 in 1.6..4
+param hose_id = 50
+let fan = 120
+let pitch = 105
+let flange_t = 4
+let trans_h = 60
+let spig_h = 40
+part adapter material PETG {
+  flange = rounded_box(size(fan, fan), h: flange_t, r: 6)
+  funnel = add loft(circle(d: fan - 4), circle(d: hose_id), at: [[0,0,0],[0,0,trans_h]]) at {x:0,y:0,z:flange_t}
+  spigot = add cylinder(d: hose_id, h: spig_h) at {x:0,y:0,z:flange_t + trans_h}
+  bore   = cut loft(circle(d: fan - 4 - 2.4*wall), circle(d: hose_id - 2.4*wall), at: [[0,0,0],[0,0,trans_h]]) at {x:0,y:0,z:flange_t}
+  fanhole = cut cylinder(d: fan - 4 - 2.4*wall, h: flange_t + 1) at {x:0,y:0,z:-0.5}
+  spbore = cut cylinder(d: hose_id - 2*wall, h: spig_h + 1) at {x:0,y:0,z:flange_t + trans_h - 0.5}
+  screws = cut hole(M4 clearance) on flange.top at corners(pitch, pitch) through
+  lead   = chamfer edges(spigot.top) 0.8
+}
+check single_solid(adapter)
+check min_wall(adapter) >= 1.6
+check width(adapter.spbore) >= 45
+check width(adapter.bore) >= 105
+check width(adapter.fanhole) >= 110

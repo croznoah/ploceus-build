@@ -1,0 +1,38 @@
+design tablet_stand "Fold-flat 10in tablet stand: back plate with lip + hinged kickstand with hard stop at 65 deg"
+
+param pw  = 200      // plate width (x)
+param kw  = 100      // kickstand width
+// plate frame: y up the plate, z = 0 front face (tablet side), z = 10 back face
+let P_y = 60         // pivot
+let P_z = 6.35
+let th  = 41.4       // opening angle where heel meets the stop wall (plate at 65 deg)
+
+part tablet reference color "#333333" {
+  slab = box(250, 170, h: 8) at {x: 0, y: 6, z: -8}
+}
+
+part plate material PETG print: -y {
+  body = polygon([85, 10], [85, 0], [-79, 0], [-79, -10], [-73, -10, 1], [-73, -13, 1], [-95.75, -13], [-85, 10], h: pw) at {x: pw/2, y: 0, z: 0} along -x
+  // kickstand recess with sloped stop wall behind the pivot
+  recess = cut polygon([-80.1, 11], [-80.1, 2.7], [63.376, 2.7], [63.376, 3.375], [65.591, 5.889], [66.01, 5.889], [66.01, 11], h: kw + 0.8) at {x: (kw + 0.8)/2, y: 0, z: 0} along -x
+  notch  = cut box(30, 3.5, h: 7) at {x: 0, y: -81.8, z: 4}
+  bore   = cut cylinder(d: 3.4, h: pw + 2) at {x: pw/2 + 1, y: P_y, z: P_z} along -x
+}
+
+part kickstand material PETG {
+  body = polygon([-77.6, 3.0], [63.35, 3.0, 3.3], [63.35, 6.35], [64.5, 6.35], [64.5, 9.7], [-79.57, 9.7], h: kw) at {x: kw/2, y: 0, z: 0} along -x
+  bore = cut cylinder(d: 3.4, h: kw + 2) at {x: kw/2 + 1, y: P_y, z: P_z} along -x
+}
+
+part pin material PETG {
+  rod = cylinder(d: 3, h: pw - 2) at {x: pw/2 - 1, y: P_y, z: P_z} along -x
+}
+
+assembly {
+  kickstand hinge -x at {y: 60, z: 6.35} range [0, 40.8] "swings out to the stop"
+}
+
+check single_solid(plate)
+check single_solid(kickstand)
+check min_wall(plate) >= 1.6
+check width(plate.notch) >= 25

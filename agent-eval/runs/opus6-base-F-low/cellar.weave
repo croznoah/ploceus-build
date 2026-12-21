@@ -1,0 +1,21 @@
+design salt_cellar "Salt cellar with captured sliding lid"
+// Form: a soft block whose top carries a T-slot; the lid is a T-section that slides out the +x end.
+// Use: salt goes in from the top with the lid slid out; lid lips sit under 2 mm retaining lips (captured vertically);
+// lid slides +x fully out for cleaning; thumb ridge at +x end; >=70 ml below lid; <105 mm all ways.
+part base material PETG {
+  body   = rounded_box(90, 70, h: 40, r: 6)
+  cavity = cut box(x: 80, y: 60, z: 27) at {x: 0, y: 0, z: 8}
+  groove = cut box(x: 88, y: 64, z: 3) at {x: 3, y: 0, z: 35}
+  mouth  = cut box(x: 88, y: 58, z: 2.1) at {x: 3, y: 0, z: 38}
+  feet   = fillet body.bottom.edges 2
+}
+part lid material PETG {
+  plate  = box(x: 85.7, y: 63.4, z: 2.6) at {x: 2.15, y: 0, z: 35.2}
+  tongue = add box(x: 85.7, y: 57.4, z: 2.2) at {x: 2.15, y: 0, z: 37.8}
+  grip   = add box(x: 4, y: 30, z: 3) at {x: 39, y: 0, z: 40}
+}
+assembly { lid slide +x range [0, 95] }
+check volume(base.cavity) >= 70 ml
+check gap(lid, base) >= 0.2
+check width(base) <= 105
+check single_solid(base, lid)

@@ -1,0 +1,15 @@
+design kettle "Scale study: low-belly tea kettle, rising spout, arched overhead handle"
+param belly_d = 150 in 120..180
+param belly_h = 78 in 60..95
+param overall_h = 130 in 110..150
+let r = belly_d/2
+
+part kettle material PLA color "#c8b89a" {
+  body = revolve(polygon([0,0], [r-14,0], spline([r-5,3], [r,belly_h*0.32], [r-9,belly_h*0.7], [r-26,belly_h*0.95], [r*0.47,belly_h]), [r*0.3,belly_h], [0,belly_h])) at {x:0,y:0,z:0}
+  lid = add revolve(polygon([0,0], [r*0.44,0], [r*0.44,2], spline([r*0.36,5], [r*0.2,8.5]), [r*0.1,9], [0,9])) at {x:0,y:0,z:belly_h-0.5}
+  knob = add revolve(polygon([0,0], [4,0], spline([5,4], [9,9], [7,13]), [4,14], [0,14])) at {x:0,y:0,z:belly_h+8}
+  spout = add loft(circle(d: 30), circle(d: 11), at: [[0,0,0], [0,0,82]]) at {x: r-26, y:0, z: 16} along +x tilt 52 toward +z
+  handle = add sweep(circle(d: 11), along: path([-r*0.42,0,belly_h-6], [-r*0.42,0,overall_h-6], [r*0.42,0,overall_h-6], [r*0.42,0,belly_h-6], r: 28))
+}
+check single_solid(kettle)
+check height(kettle) >= 125

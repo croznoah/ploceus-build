@@ -1,0 +1,13 @@
+design kettle "scale study tea kettle, solid mockup"
+// belly ~150 wide, ~75 tall; handle arch top ~130
+part kettle material PLA {
+  belly = revolve(polygon([0,0],[55,0],spline([68,12],[75,35],[66,60],[42,74]),[30,78],[0,78])) at {x:0,y:0,z:0}
+  lid = add revolve(polygon([0,0],[30,0],spline([26,5],[14,9]),[5,10],[0,10])) at {x:0,y:0,z:78}
+  knob = add sphere(d: 12) at {x:0,y:0,z:90}
+  spout = add sweep(circle(d:16), along: path([50,0,25],[78,0,45],[95,0,72],r:25))
+  tip = add sweep(circle(d:9), along: path([88,0,62],[100,0,80])) 
+  handle = add sweep(circle(d:11), along: path([-38,0,68],[-34,0,124],[34,0,124],[38,0,68],r:20))
+  soft = fillet outside 1
+}
+check single_solid(kettle)
+check height(kettle) <= 135

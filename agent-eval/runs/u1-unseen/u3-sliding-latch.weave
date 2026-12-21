@@ -1,0 +1,53 @@
+design sliding_latch "Cabinet sliding bolt latch with stops"
+param travel = 25
+param knob_d = 10
+param pt = 4            // plate thickness
+param bw = 12           // bolt width (y)
+param bh = 5            // bolt height (z)
+param clr = 0.3
+param gl = 14           // guide length (x)
+param gwall = 4
+
+let gin = (travel + knob_d) / 2 + clr          // guide inner face |x|
+let gc = gin + gl / 2                    // guide centre |x|
+let tw = bw + 2*clr
+let th = bh + 2*clr
+let gh = th + 2.4
+let gwid = tw + 2*gwall
+let pl = 92
+let bl = 87
+
+part base material PETG {
+  plate  = rounded_box(size(pl, 32), h: pt, r: 4)
+  guide_f = add box(gl, gwid, h: gh) at {x: gc, y: 0, z: pt}
+  guide_r = add box(gl, gwid, h: gh) at {x: -gc, y: 0, z: pt}
+  tun_f  = cut box(gl + 2, tw, h: th) at {x: gc, y: 0, z: pt}
+  tun_r  = cut box(gl + 2, tw, h: th) at {x: -gc, y: 0, z: pt}
+  screws = cut hole(M3 countersunk) on plate.top at corners(80, 20) through
+  lead   = chamfer edges(guide_f.side(-x), tun_f) 0.4
+  lead2  = chamfer edges(guide_r.side(+x), tun_r) 0.4
+}
+
+part bolt material PETG color "#c0392b" {
+  bar   = box(bl, bw, h: bh) at {x: -2.5, y: 0, z: pt + clr}
+  socket = cut hole(d: 5.1, depth: 4) on bar.top at {x: -12.5, y: 0}
+  soft  = fillet edges(bar.side(+x), bar) 1.5
+}
+
+part knob material PETG color "#c0392b" {
+  stem  = cylinder(d: knob_d, h: 8) at {x: -12.5, y: 0, z: pt + clr + bh}
+  cap   = add sphere(d: 13) at {x: -12.5, y: 0, z: pt + clr + bh + 8.5}
+  peg   = add cylinder(d: 5, h: 3.8) at {x: -12.5, y: 0, z: pt + clr + bh - 3.8}
+  base_r = fillet edges(stem.bottom, stem) 0.6
+}
+
+assembly {
+  bolt slide +x range [0, 25] "retracted -> extended"
+  knob with bolt
+}
+
+hardware M3x16 countersunk x4 at base.screws "into cabinet frame"
+check single_solid(base)
+check single_solid(bolt)
+check min_wall(base) >= 1.6
+check single_solid(knob)

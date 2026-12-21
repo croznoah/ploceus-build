@@ -1,0 +1,36 @@
+design salt_cellar "Salt cellar with captured sliding T-lid, slides out +x"
+param L = 84 in 70..100
+param W = 74 in 60..100
+param H = 38 in 30..60
+param wall = 3 in 2..5
+param clr = 0.3 in 0.15..0.5
+let lip = 2.5
+let chan_t = 3
+let chan_z = H - lip - chan_t
+let open_w = W - 2*wall - 2*lip - 2*clr - 2*1.5
+
+part body material PETG color "#e8e4da" {
+  shell  = rounded_box(L, W, h: H, r: 6)
+  cavity = cut box(L - 2*wall, W - 2*wall - 2*lip - 3, h: chan_z - wall) at {x: 0, y: 0, z: wall}
+  chan   = cut box(L - wall + 1, W - 2*wall, h: chan_t) at {x: wall/2 + 0.5, y: 0, z: chan_z}
+  slotop = cut box(L - wall + 1, open_w + 2*clr, h: lip + 1) at {x: wall/2 + 0.5, y: 0, z: H - lip}
+  soft   = fillet edges(shell.bottom, shell) 2
+}
+
+part lid material PETG color "#7a9cc6" {
+  flange = box(L - wall - clr - 0.8, W - 2*wall - 2*clr, h: chan_t - 2*clr) at {x: wall/2 + clr/2 - 0.4, y: 0, z: chan_z + clr}
+  top    = add box(L - wall - clr - 0.8, open_w, h: lip + clr) at {x: wall/2 + clr/2 - 0.4, y: 0, z: H - lip - clr}
+  thumb  = cut sphere(d: 60) at {x: L/2 - 16, y: 0, z: H + 28}
+  ribs   = cut box(1.2, 20, h: 0.8) at {x: L/2 - 4, y: 0, z: H - 0.8}
+}
+
+assembly {
+  lid slide +x range [0, 90] "slide out for cleaning"
+}
+
+check single_solid(body)
+check single_solid(lid)
+check min_wall(body) >= 1.6
+check min_wall(lid) >= 1.2
+check gap(body, lid) >= 0.2
+check volume(body.cavity) >= 70000

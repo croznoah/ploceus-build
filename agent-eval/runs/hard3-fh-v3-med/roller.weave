@@ -1,0 +1,40 @@
+design seam_roller "Wallpaper seam roller: 38x30 wheel on removable 6 mm steel pin, one-piece fork + grip"
+
+param wheel_d   = 38
+param wheel_w   = 30
+param pin_d     = 6
+param bore_clr  = 0.3          // radial clearance in wheel bore
+param side_gap  = 0.6          // per side, >= 0.5
+param arm_t     = 6
+param pin_fit   = 0.1          // pin hole diametral clearance in arms (snug, removable)
+
+let az     = wheel_d / 2                 // axle height (wheel rests on z=0)
+let inner  = wheel_w / 2 + side_gap      // inner face of each arm
+let outerx = inner + arm_t
+let pin_l  = 2 * outerx + 2
+
+part pin reference color "#b8bcc4" {
+  rod  = cylinder(d: pin_d, h: pin_l - 2) at {x: -outerx, y: 0, z: az} along +x
+  head = add cylinder(d: 10, h: 2) at {x: -outerx - 2, y: 0, z: az} along +x
+}
+
+part wheel material TPU color "#333333" {
+  tyre = cylinder(d: wheel_d, h: wheel_w) at {x: -wheel_w / 2, y: 0, z: az} along +x
+  bore = cut cylinder(d: pin_d + 2 * bore_clr, h: wheel_w + 2) at {x: -wheel_w / 2 - 1, y: 0, z: az} along +x
+  ease = fillet edges(tyre.side, tyre) 2
+}
+
+part fork material PETG color "#e07020" {
+  arm_l  = box(arm_t, 18, h: az + 14) at {x: -inner - arm_t / 2, y: 0, z: az - 9}
+  arm_r  = add box(arm_t, 18, h: az + 14) at {x: inner + arm_t / 2, y: 0, z: az - 9}
+  bridge = add box(2 * outerx, 18, h: 8) at {x: 0, y: 0, z: az + 23}
+  neck   = add sweep(circle(d: 20), along: path([0, 0, az + 31], [0, 30, az + 36], [0, 50, az + 42], [0, 155, az + 82], r: 25))
+  knob   = add sphere(d: 24) at {x: 0, y: 155, z: az + 82}
+  pinh   = cut cylinder(d: pin_d + pin_fit, h: pin_l + 4) at {x: -outerx - 2, y: 0, z: az} along +x
+  soft   = fillet edges(bridge.top, bridge) 3
+}
+
+check single_solid(fork)
+check single_solid(wheel)
+check gap(wheel, fork) >= 0.5
+check min_wall(fork) >= 1.6

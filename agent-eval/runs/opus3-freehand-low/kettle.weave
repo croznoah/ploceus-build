@@ -1,0 +1,10 @@
+design kettle "Scale study tea kettle, solid mockup"
+param belly_d = 150 in 120..180
+param belly_h = 75 in 60..90
+let r = belly_d/2
+part kettle material PLA {
+  body = revolve(polygon([0,0], [r-12,0], spline([r-4,6], [r,28], [r-8,55], [r-30,belly_h]), [24,belly_h], [24,belly_h+6], spline([18,belly_h+10], [8,belly_h+14]), [6,belly_h+20], [0,belly_h+20])) at {x:0,y:0,z:0}
+  spout = add sweep(circle(d: 16), along: path([45,0,22], [82,0,40], [104,0,76], r: 25))
+  post_l = add sweep(circle(d: 10), along: path([0,-34,belly_h-14], [0,-38,105], [0,-20,126], [0,20,126], [0,38,105], [0,34,belly_h-14], r: 18))
+}
+check single_solid(kettle)

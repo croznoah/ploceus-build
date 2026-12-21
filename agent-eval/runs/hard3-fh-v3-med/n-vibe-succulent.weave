@@ -1,0 +1,28 @@
+design kitty_planter "Small cat-eared succulent pot with drip saucer"
+
+param pot_d = 70 in 55..90
+param pot_h = 60 in 45..80
+param wall = 2.6 in 1.8..4
+param foot = 2 in 1..4
+let r = pot_d / 2
+let z0 = 1.6 + foot
+let er = r - 3.4
+
+part pot material PETG color "#f4c7c3" {
+  body  = revolve(polygon([0,0], [r - 6, 0], spline([r - 1, 6], [r, 20], [r - 1, pot_h - 8]), [r - 2, pot_h], [r - 2 - wall, pot_h], spline([r - 1 - wall, pot_h - 8], [r - wall, 20], [r - 1 - wall, 8]), [r - 6 - wall, wall], [0, wall])) at {x: 0, y: 0, z: z0}
+  ear_l = add cone(d1: 18, d2: 2.5, h: 15) at {x: -er * 0.87, y: -er * 0.5, z: z0 + pot_h - 4}
+  ear_rt = add cone(d1: 18, d2: 2.5, h: 15) at {x: er * 0.87, y: -er * 0.5, z: z0 + pot_h - 4}
+  drain = cut hole(d: 6) at {x: 0, y: 0, z: z0 - 1} through 6
+  feet  = add cylinder(d: 8, h: foot) on body.bottom at circle(3, d: 36)
+  eye_l = cut sphere(d: 9) at {x: -11, y: -36.7, z: z0 + pot_h * 0.5}
+  eye_r = cut sphere(d: 9) at {x: 11, y: -36.7, z: z0 + pot_h * 0.5}
+}
+
+part saucer material PETG color "#9fd3b5" {
+  dish = cylinder(d: pot_d + 10, h: 5)
+  well = cut pocket(inset: 2.4, depth: 3.4, r: 3) on dish.top
+}
+
+check single_solid(pot)
+check min_wall(pot) >= 1.6
+check water_held(saucer)

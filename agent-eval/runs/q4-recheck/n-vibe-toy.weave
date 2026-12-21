@@ -1,0 +1,64 @@
+design toy_car "Chunky print-in-place toy car with four free-rolling wheels, printed on its side"
+
+param W   = 58     // car width (across)
+param L   = 112    // car length
+param Rw  = 15     // wheel radius
+param T1  = 8      // flat tread width of the wheel
+param c   = 0.4    // print-in-place clearance
+param rp  = 3.5    // axle pin radius
+param ax  = 35     // axle distance from centre (x)
+
+let az  = Rw              // axle height: wheels touch the ground
+let h   = 1.5             // V-ridge height on the pin (45 deg faces)
+let a   = 2               // ridge starts this far in from the outer face
+let s   = c * 1.4142      // radial shift giving a c-wide gap across 45 deg faces
+let rb  = rp + c          // wheel bore radius
+let cone_end = T1 + Rw - rb               // wheel depth at the bore
+let well_end = T1 + Rw + s                // well depth on the axle
+let zb  = 5               // body underside (ground clearance)
+
+// wheel outline (r, u): u runs inward from the car's side
+let wheel_profile = polygon([rb, 0], [Rw, 0], [Rw, T1], [rb, cone_end], [rb, a + 2 * h + s - c], [rp + h + s, a + h], [rb, a - s + c], [rb, 0])
+// pocket the wheel turns in: the wheel grown by c, cone floor at 45 deg
+let well_profile  = polygon([0, -1], [Rw + c, -1], [Rw + c, T1 + s - c], [1, well_end - 1], [0, well_end - 1])
+// axle pin with a V ridge that holds the wheel on
+let pin_profile   = polygon([0, 0], [rp, 0], [rp, a], [rp + h, a + h], [rp, a + 2 * h], [rp, well_end + 1], [0, well_end + 1])
+
+part body material PLA print: -y color "#e8402e" {
+  shell_ = polygon([-L/2 + 6, zb, 5], [L/2 - 6, zb, 5], [L/2, zb + 6], [L/2, 30, 4], [L/2 - 10, 38, 4], [22, 40, 5], [8, 60, 4], [-30, 60, 4], [-42, 40, 5], [-L/2 + 4, 38, 4], [-L/2, 30, 4], [-L/2, zb + 6, 5], h: W) at {x: 0, y: W/2, z: 0} along -y
+  round_ = fillet shell_.top.edges 2
+  round2 = fillet shell_.bottom.edges 2
+  win_f  = cut polygon([17, 42], [7.5, 56], [-6, 56], [-6, 42], h: 2) at {x: 0, y: -W/2 - 1, z: 0} along +y
+  win_r  = cut polygon([-10, 42], [-10, 56], [-29, 56], [-37, 42], h: 2) at {x: 0, y: -W/2 - 1, z: 0} along +y
+  win_r2 = cut polygon([-10, 42], [-10, 56], [-29, 56], [-37, 42], h: 2) at {x: 0, y: W/2 + 1, z: 0} along -y
+  win_f2 = cut polygon([17, 42], [7.5, 56], [-6, 56], [-6, 42], h: 2) at {x: 0, y: W/2 + 1, z: 0} along -y
+  lamps  = cut cylinder(d: 9, h: 1) on shell_.side(3) at [{y: -17, z: 22}, {y: 17, z: 22}]
+  wells  = cut revolve(well_profile) at [{x: ax, y: -W/2, z: az}, {x: -ax, y: -W/2, z: az}] along +y
+  wells2 = cut revolve(well_profile) at [{x: ax, y: W/2, z: az}, {x: -ax, y: W/2, z: az}] along -y
+  pins   = add revolve(pin_profile) at [{x: ax, y: -W/2, z: az}, {x: -ax, y: -W/2, z: az}] along +y
+  pins2  = add revolve(pin_profile) at [{x: ax, y: W/2, z: az}, {x: -ax, y: W/2, z: az}] along -y
+}
+
+part wheel_fl material PLA print: -y color "#222222" {
+  w = revolve(wheel_profile) at {x: ax, y: -W/2, z: az} along +y
+}
+part wheel_rl material PLA print: -y color "#222222" {
+  w = revolve(wheel_profile) at {x: -ax, y: -W/2, z: az} along +y
+}
+part wheel_fr material PLA print: -y color "#222222" {
+  w = revolve(wheel_profile) at {x: ax, y: W/2, z: az} along -y
+}
+part wheel_rr material PLA print: -y color "#222222" {
+  w = revolve(wheel_profile) at {x: -ax, y: W/2, z: az} along -y
+}
+
+assembly {
+  wheel_fl hinge +y at {x: ax,  z: az} "rolls"
+  wheel_rl hinge +y at {x: -ax, z: az} "rolls"
+  wheel_fr hinge +y at {x: ax,  z: az} "rolls"
+  wheel_rr hinge +y at {x: -ax, z: az} "rolls"
+}
+
+check single_solid(body)
+check gap(body, wheel_fl) >= 0.35
+check fits_bed(body, bed: size(220, 220, 250))

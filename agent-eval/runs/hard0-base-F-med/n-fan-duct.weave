@@ -1,0 +1,39 @@
+design fan_hose_adapter "120 mm PC fan to 50 mm hose adapter"
+// Shape: a square screw flange that blends through a smooth cone into a round hose spigot.
+// Requirements:
+// - bolts to a 120 mm fan face: 4x M4 clearance holes on a 105 mm square, fan bore left open (~112 mm)
+// - air path: fan outlet -> cone -> 50 mm spigot, open all through, no steps that trap flow
+// - hose (50 mm inside) pushes over the spigot: spigot OD 50, ~30 mm long, lead-in chamfer at the tip
+// - walls 2 mm; flange 4 mm so the screw heads clamp firmly
+// - screwdriver reaches each screw head from above, outside the cone
+// - prints flange-down as one solid, cone at 45 deg or steeper-than-overhang from vertical
+
+param fan      = 120
+param hole_sp  = 105
+param wall     = 2 in 1.6..4
+param flange_t = 4
+param hose_d   = 50
+param spig_l   = 30
+param cone_h   = 45
+
+part fan_ref reference {
+  frame = box(fan, fan, h: 25) at {x: 0, y: 0, z: -25}
+}
+
+part hose reference {
+  tube = tube(od: hose_d + 6, id: hose_d, h: 25) at {x: 0, y: 0, z: flange_t + cone_h + spig_l - 25}
+}
+
+part adapter material PETG {
+  cone   = loft(circle(d: 116), circle(d: hose_d), h: cone_h) at {x: 0, y: 0, z: flange_t}
+  spigot = add cylinder(d: hose_d, h: spig_l) on cone.top
+  walls  = shell cone.bottom, spigot.top wall
+  flange = add rounded_box(fan, fan, h: flange_t, r: 5) at {x: 0, y: 0, z: 0}
+  bore   = cut cylinder(d: 116 - 2*wall, h: flange_t) on flange.bottom
+  screws = cut hole(M4 clearance) on flange.top at corners(hole_sp, hole_sp) through
+  lead   = chamfer edges(spigot.top, spigot.side) 1
+}
+
+check single_solid(adapter)
+check min_wall(adapter) >= 1.6
+check height(adapter) <= 90

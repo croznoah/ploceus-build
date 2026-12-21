@@ -1,0 +1,22 @@
+screw_jar: Small round screw jar with printed screw-on lid
+built in 1670 ms, 2 parts, 0 errors, 0 warnings; 3 checks pass
+
+part jar (PETG): 60 x 60 x 47 mm (x -30..30, y -30..30, z 0..47), 50,037.9 mm³, 15 faces, keeps 77.5 ml of water standing after a rinse (44.6 mm deep)
+  body    cylinder d60 h38                                   +107,442 mm³  [x -30..30, y -30..30, z 0..38]
+  neck    thread d56 pitch 3 (modelled helix) on body.top   +20,393.5 mm³  [x -28..28, y -28..28, z 38..47]
+  cavity  cylinder d47.1 h44.6 on neck.top                  −77,708.1 mm³  [x -23.55..23.55, y -23.55..23.55, z 2.4..47]
+  soft    fillet 1.5 on 1 edge                                    −90 mm³
+
+part lid (PETG): 60 x 60 x 11.5 mm (x -30..30, y -30..30, z 38.5..50), 10,212.4 mm³, 13 faces
+  cap    cylinder d60 h11.5 at …                            +32,515.5 mm³  [x -30..30, y -30..30, z 38.5..50]
+  inner  thread d56.6 pitch 3 (modelled helix) on cap.bottom   −22,213.1 mm³  [x -28.3..28.3, y -28.3..28.3, z 38.5..48]
+  soft   fillet 1.5 on 1 edge                                     −90 mm³
+
+checks
+  pass  single_solid(jar)
+  pass  single_solid(lid)
+  pass  min_wall(jar) >= 1.6  (min_wall(jar) is 2.4 mm, between `body.bottom` and `cavity.floor` near (-19.2, 13.3, 1.2))
+note: threads `jar.neck` and `lid.inner` screw together: 0.6 mm clearance on the diameter
+note: bill of materials: make jar (63.5 g PETG, 50 cm³), lid (13 g PETG, 10.2 cm³)
+note: gaps between parts: `jar` touches `lid` in 13 places within x -26.6..26.7, y -26.5..26.6, z 38.8..44.9
+note: checked: the solids are valid and closed; 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled. Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength, overhangs and supports (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)

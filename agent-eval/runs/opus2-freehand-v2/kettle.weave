@@ -1,0 +1,21 @@
+design kettle "Scale study of a low-bellied tea kettle, solid exterior mockup"
+param belly_d = 150 in 120..180
+param belly_h = 72 in 60..90
+param overall_h = 130 in 110..150
+let r = belly_d / 2
+
+part kettle material PLA color "#c9b79c" {
+  belly = revolve(polygon([0,0], [r*0.62,0], [r*0.70,2],
+            spline([r*0.92,12], [r,26], [r*0.94,44], [r*0.74,60], [r*0.48,belly_h-1]), [r*0.42,belly_h],
+            [r*0.40,belly_h+4], [0,belly_h+4])) at {x:0, y:0, z:0}
+  lid    = add revolve(polygon([0,0], [r*0.44,0], [r*0.44,2],
+            spline([r*0.36,6], [r*0.18,9]), [r*0.16,10], [0,10])) at {x:0, y:0, z:belly_h+4}
+  knob   = add revolve(polygon([0,0], [6,0], spline([5,4], [9,10]), [9,13], [0,13])) at {x:0, y:0, z:belly_h+13}
+  spout  = add loft(circle(d: 24), circle(d: 17), circle(d: 12), at: [[r*0.70,0,18], [r+14,0,46], [r+32,0,78]]) at {x:0, y:0, z:0}
+  tip    = add sweep(circle(d: 12), along: path([r+29,0,72], [r+33,0,80], [r+42,0,86], r: 12))
+  post_a = add sweep(circle(d: 14), along: path([-r*0.40,0,belly_h-4], [-r*0.42,0,belly_h+22], r: 4))
+  post_b = add sweep(circle(d: 14), along: path([r*0.40,0,belly_h-4], [r*0.42,0,belly_h+22], r: 4))
+  handle = add sweep(rect(18, 12, r: 5), along: path([-r*0.42,0,belly_h+18], [-r*0.36,0,overall_h-6], [r*0.36,0,overall_h-6], [r*0.42,0,belly_h+18], r: 24))
+}
+check single_solid(kettle)
+check height(kettle) >= 125

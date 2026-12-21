@@ -1,0 +1,456 @@
+[
+ {
+  "task": "n-fan-duct",
+  "label": "hard2-fh-v2-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 43.2,
+  "cost": 0.24203999999999998,
+  "turns": 4,
+  "model": "claude-opus-5-5",
+  "api_ms": 40906,
+  "out": 4190,
+  "cache_read": 38920,
+  "cache_write": 18803,
+  "tools": {
+   "mcp__ploceus__shell": 3
+  },
+  "skills": [],
+  "build_errors": [
+   4,
+   2,
+   0
+  ],
+  "denied": [],
+  "reply": "I've modelled the adapter in `design.weave`. It builds with no errors or warnings, and all 5 checks pass: it's a single solid, the thinnest wall is 2 mm, and it sits flush on a placeholder fan block I added for checking only (that block isn't printed).\n\n**Shape** (104 mm tall overall):\n- **Fan flange:** 120 \u00d7 120 \u00d7 4 mm plate with rounded corners. It has four M4 clearance holes (4.5 mm), 105 mm apart. The airflow opening is about 115.4 mm across, so the whole rotor area is clear.\n- **Cone:** goes from 120 mm across down to 50 mm over 60 mm of height. The wall stays 2 mm thick measured square to the sloped surface, not just measured sideways.\n- **Hose end:** 40 mm long, 50 mm outside diameter, 46 mm bore. Two sloped ridges (from 52 down to 50 mm, 4 mm long, near the tip) help grip the hose and keep it from pulling off.\n\n**Assumptions and limits:**\n- **Hose size:** I took \"50 mm\" to be the hose's inside diameter, so the hose end is 50 mm outside. If your hose is tight or loose on it, change the `hose_id` value; everything else resizes to match.\n- **Flange edges:** the cone's base is 120 mm across, the same as the flange, so at the middle of each flange edge the flat top is almost zero wide. The screw holes are well clear of the cone. I left the flange edges unchamfered for the same reason.\n- **Print orientation:** print it flange-down. The cone leans about 30\u00b0 off vertical, so it shouldn't need supports. It weighs about 104 g in PETG.\n- **Screws:** M4 screws pass through the 4 mm flange into the fan's mounting holes. Standard fan screws are usually M4 or self-tapping ones of a similar size, and you'll need ones about 4 mm longer than usual.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(adapter)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(adapter) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "width(adapter.bore_s) >= 45",
+       "pass": true
+      },
+      {
+       "text": "gap(fan_ref, adapter) >= 0",
+       "pass": true
+      },
+      {
+       "text": "width(adapter.bore_c) >= 110",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "adapter",
+       "size": [
+        120,
+        120,
+        104
+       ],
+       "lo": [
+        -60,
+        -60,
+        0
+       ],
+       "hi": [
+        60,
+        60,
+        104
+       ],
+       "volume": 82299.662959,
+       "solids": 1,
+       "voids": 0,
+       "holes": 5,
+       "fill": 0.054954368963007476
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1366272,
+    "renders": 2
+   }
+  },
+  "imgs": 4,
+  "img_toks": 2436,
+  "tool_chars": 25329,
+  "thinking_chars": 2428,
+  "first_ctx": 3773,
+  "max_ctx": 22191,
+  "build_ms_sum": 984
+ },
+ {
+  "task": "n-vibe-succulent",
+  "label": "hard2-fh-v2-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 110.8,
+  "cost": 0.4779106000000001,
+  "turns": 12,
+  "model": "claude-opus-5-5",
+  "api_ms": 72579,
+  "out": 7177,
+  "cache_read": 281693,
+  "cache_write": 34742,
+  "tools": {
+   "mcp__ploceus__shell": 11
+  },
+  "skills": [],
+  "build_errors": [
+   3,
+   1,
+   2,
+   1,
+   null,
+   null,
+   null,
+   null,
+   0
+  ],
+  "denied": [],
+  "reply": "I made a little cat-face pot in `design.weave`. It has a rounded belly, two pointy ears on the rim and two bead eyes on the front. It sits in a matching drip saucer. It builds with no errors and passes all checks (one solid piece, wall thickness, no overlap with the saucer).\n\n**Pot (white PETG)**\n- About 70 mm wide and 60 mm tall to the rim, or 71 mm including the ears. It holds roughly 150 ml of soil, which suits a 2\u20133\" nursery succulent.\n- The walls are 2.6 mm and the floor is 3 mm.\n- An 8 mm drainage hole in the middle of the floor.\n- Three small 1.6 mm feet underneath lift the pot off the saucer, so water can drain out and the roots don't sit in it.\n- The ears are rounded cones (16 mm at the base, 10 mm tall) on the front of the rim. The eyes are 6 mm beads at about mid-height.\n\n**Saucer (blush PETG)**\n- 82 mm across and 6 mm tall, with a 4 mm-deep well that catches about 19 ml of runoff. The edges are softly rounded.\n\n**Printing:** print both parts upright with no supports. Combined they use about 67 g of PETG. The ear bases stick out about 3 mm past the rim, which should print fine but may leave a slightly rough underside.\n\n**One change from the plan:** I couldn't add a nose. The modelling software couldn't join a small bump to the centre of the curved front wall, so I left it out. If you want one, you could paint a dot on, or I could try a different face detail.\n\n**To resize:** change `pot_d`, `pot_h`, `wall` or `floor_t` at the top of the file. The ears and face are placed by fixed numbers rather than tied to those settings, so they need adjusting by hand if you change the pot's width a lot.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(pot)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(pot) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "gap(pot, saucer) >= 0",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "saucer",
+       "size": [
+        82,
+        82,
+        6
+       ],
+       "lo": [
+        -41,
+        -41,
+        0
+       ],
+       "hi": [
+        41,
+        41,
+        6
+       ],
+       "volume": 12858.79455,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.31872879610350985
+      },
+      {
+       "name": "pot",
+       "size": [
+        70.001758,
+        72.400832,
+        71.1
+       ],
+       "lo": [
+        -35.000832,
+        -37.4,
+        2
+       ],
+       "hi": [
+        35.000925,
+        35.000832,
+        73.1
+       ],
+       "volume": 39797.731185,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.11044249512163969
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [
+     "Ear cone bases overhang ~5-6 mm unsupported into the pot interior (not ~3 mm as claimed); may sag when printed upright",
+     "Stated reason for omitting the nose is doubtful since eye beads join the same curved wall fine (nose was not a user requirement)"
+    ],
+    "cost": 0.1421388,
+    "renders": 2
+   }
+  },
+  "imgs": 9,
+  "img_toks": 5418,
+  "tool_chars": 44611,
+  "thinking_chars": 4746,
+  "first_ctx": 3724,
+  "max_ctx": 38077,
+  "build_ms_sum": 22915
+ },
+ {
+  "task": "roller",
+  "label": "hard2-fh-v2-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 33.1,
+  "cost": 0.16578700000000002,
+  "turns": 4,
+  "model": "claude-opus-5-5",
+  "api_ms": 31272,
+  "out": 3241,
+  "cache_read": 26835,
+  "cache_write": 11946,
+  "tools": {
+   "mcp__ploceus__shell": 3
+  },
+  "skills": [],
+  "build_errors": [
+   1,
+   0
+  ],
+  "denied": [],
+  "reply": "I built the seam roller in `/work/design.weave`. It has two printed PETG parts, the wheel and a one-piece fork with grip, plus the steel pin shown as a reference part. It builds with no errors or warnings and all 4 checks pass. I looked at an iso view and a cross-section through the axle.\n\n**Wheel**\n- 38 mm diameter and 30 mm wide, with 1.5 mm rounded rim edges.\n- The bore is 6.6 mm, which gives the **0.3 mm radial clearance** on the 6 mm pin. The build measured exactly 0.3 mm.\n\n**Fork with grip**\n- The inside gap between the arms is 31 mm, so there is **0.5 mm on each side** of the wheel. The `gap(wheel, fork) >= 0.5` check measured exactly 0.5 mm.\n- The arms are 5 mm thick, with 16 mm round bosses around the pin holes. The thinnest wall is 4.95 mm.\n- The bridge over the wheel sits 3 mm above its top.\n- The grip is a **100 mm long \u00d7 26 mm diameter** cylinder (more than your 90 mm) with a rounded end cap. Total length is about 147 mm.\n- All outside edges have a 1 mm round.\n\n**Pin (reference, not printed)**\n- Smooth steel, 6 mm diameter \u00d7 43 mm long. It sticks out 1 mm past each arm so you can grip it to push it out.\n- The arm holes are 6.1 mm, a snug slip fit. To assemble, put the wheel between the arms and push the pin through.\n\n**Things to know**\n- Nothing locks the pin in place; only friction holds it. If your printer prints holes oversize the pin may slide out. In that case, make the arm holes 6.0 mm or add an O-ring or e-clip groove.\n- No strength analysis has been done. The arms are short and thick, so they should easily handle hand pressure on a seam.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(fork)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(wheel)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(fork) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "gap(wheel, fork) >= 0.5",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "wheel",
+       "size": [
+        30,
+        38,
+        38
+       ],
+       "lo": [
+        -15,
+        -19,
+        0
+       ],
+       "hi": [
+        15,
+        19,
+        38
+       ],
+       "volume": 32883.836365,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.7590913288319484
+      },
+      {
+       "name": "fork",
+       "size": [
+        41,
+        147,
+        46
+       ],
+       "lo": [
+        -20.5,
+        -8,
+        11
+       ],
+       "hi": [
+        20.5,
+        139,
+        57
+       ],
+       "volume": 67662.997006,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.24405752738041137
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.1001544,
+    "renders": 1
+   }
+  },
+  "imgs": 2,
+  "img_toks": 1200,
+  "tool_chars": 15192,
+  "thinking_chars": 1683,
+  "first_ctx": 3848,
+  "max_ctx": 15419,
+  "build_ms_sum": 1193
+ },
+ {
+  "task": "n-charge-dock",
+  "label": "hard2-fh-v2-med",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 273.7,
+  "cost": 0.8108305999999998,
+  "turns": 14,
+  "model": "claude-opus-5-5",
+  "api_ms": 313104,
+  "out": 18048,
+  "cache_read": 368233,
+  "cache_write": 47014,
+  "tools": {
+   "mcp__ploceus__shell": 12
+  },
+  "skills": [],
+  "build_errors": [
+   1,
+   0,
+   1,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "Both warnings are fixed, and the build now has 0 errors, 0 warnings and 6 of 6 checks passing. A cut-through side view and the underside view look right.\n\n**W0524 (sharp edge):** the back rest's front face was 0.05 mm off the slot's back wall, leaving a sliver too thin to round. I moved the rest back 1.5 mm, so the edge now rounds properly.\n\n**W0549 (plug fit not checked):** I gave the phone and the earbuds case a USB-C port in their actual positions and added a check that a plug fits each one. Both pass, but only after two changes to the design:\n- **The base is taller: 42 mm instead of 30 mm.** A plug and the start of its cable need about 30 mm of straight room below each port, and the nightstand counts as an obstacle. The phone slot floor is now 32 mm above the table along the lean, and the earbuds pocket is 10 mm deep with its floor at 32 mm.\n- **The plug pockets are now open shafts with no shoulder.** They're 15.4 \u00d7 9.6 mm (about 3 mm of room around the port), running from each device's floor down to the cable grooves underneath. The phone's shaft follows the 15\u00b0 lean.\n\n**What changes for you:**\n- **Gluing the plugs in is now required, not optional.** Without the shoulder, nothing stops a plug sliding down. Push each cable up from below until the tip seats in the device, then fix the plug body with hot glue in the roughly 1.5 mm gap around it.\n- **It's heavier:** about 829 g of PETG instead of 600 g. That makes it steadier on the nightstand but uses more filament.\n\nThe rest is unchanged: the cables still run in the underside grooves out the back, and the four foot recesses are the same. The overall size is now 184 \u00d7 84 mm, and the back rest reaches 113 mm high.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(dock)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(dock) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "gap(dock, buds) >= 0",
+       "pass": true
+      },
+      {
+       "text": "gap(dock, phone) >= 0",
+       "pass": true
+      },
+      {
+       "text": "plugs_in(phone.usb)",
+       "pass": true
+      },
+      {
+       "text": "plugs_in(buds.usb)",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "dock",
+       "size": [
+        184,
+        84,
+        112.571061
+       ],
+       "lo": [
+        -92,
+        -42,
+        0
+       ],
+       "hi": [
+        92,
+        42,
+        112.571061
+       ],
+       "volume": 652815.581183,
+       "solids": 1,
+       "voids": 0,
+       "holes": 2,
+       "fill": 0.3752032944242631
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "workflow": [
+    {
+     "light_retry": true,
+     "reason": "design.weave has 0 errors, 2 warnings, 0 failed checks (['W0524', 'W0549']). Fix them and verify before finishing."
+    }
+   ],
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.18983339999999999,
+    "renders": 2
+   }
+  },
+  "imgs": 5,
+  "img_toks": 3018,
+  "tool_chars": 51626,
+  "thinking_chars": 12930,
+  "first_ctx": 3767,
+  "max_ctx": 50396,
+  "build_ms_sum": 79679
+ }
+]

@@ -1,0 +1,104 @@
+design board_enclosures "Two matching screw-lid enclosures: 100x70 (M3) and 65x45 (M2.5) boards"
+
+// ---------- shared family style ----------
+param wall    = 2.4 in 1.6..4
+param floor_t = 2.4 in 1.6..4
+param lid_t   = 3 in 2..5
+param r_out   = 7 in 2..10      "corner rounding of every box"
+param edge_r  = 1.2 in 0.4..2   "soft edge on top/bottom outlines"
+param post_d  = 7 in 6..10      "lid-screw corner posts"
+param gap     = 1.0 in 0.5..3   "board edge to post clearance"
+param so_d    = 6 in 5..8       "board standoff diameter"
+param so_h    = 5 in 3..10      "board standoff height"
+param foot_d  = 10 in 6..14
+param foot_h  = 2 in 1..4
+
+// ---------- board sizes ----------
+param big_l = 100
+param big_w = 70
+param big_in = 4                "M3 holes in from corners"
+param big_depth = 25 in 15..60  "inner height"
+param sm_l = 65
+param sm_w = 45
+param sm_in = 3.5               "M2.5 holes in from corners"
+param sm_depth = 18 in 12..40
+
+let big_x = -75
+let sm_x  = 60
+
+let big_inner = size(big_l + 2*(post_d + gap), big_w + 2*(post_d + gap))
+let big_outer = size(big_inner.x + 2*wall, big_inner.y + 2*wall)
+let big_h     = floor_t + big_depth
+let sm_inner  = size(sm_l + 2*(post_d + gap), sm_w + 2*(post_d + gap))
+let sm_outer  = size(sm_inner.x + 2*wall, sm_inner.y + 2*wall)
+let sm_h      = floor_t + sm_depth
+
+// ---------- shared components ----------
+component standoff(h, d, tap) {          // board standoff with tap bore
+  body = cylinder(d: d, h: h)
+  bore = cut hole(d: tap, depth: h) on body.top
+  lead = chamfer body.top.edges 0.4
+}
+component post(h, d) {                   // lid-screw corner post, M3 tap
+  body = cylinder(d: d, h: h)
+  bore = cut hole(M3 tap printed, depth: h - 1) on body.top
+}
+component foot(d, h) {
+  body = cylinder(d: d, h: h)
+  soft = chamfer body.top.edges 0.6
+}
+
+// ---------- large enclosure ----------
+part big_board reference color "#2e7d32" {
+  pcb   = box(big_l, big_w, h: 1.6) at {x: big_x, y: 0, z: foot_h + floor_t + so_h}
+  holes = cut hole(d: 3.2) on pcb.top at corners(big_l - 2*big_in, big_w - 2*big_in) through
+}
+part big_base material PETG color "#3b4a5a" {
+  base   = rounded_box(big_outer, h: big_h, r: r_out) at {x: big_x, y: 0, z: foot_h}
+  cavity = cut pocket(inset: wall, depth: big_depth, r: r_out - wall) on base.top
+  posts  = add post(h: big_depth, d: post_d) on cavity.floor at corners(big_inner.x - post_d + 1, big_inner.y - post_d + 1)
+  stand  = add standoff(h: so_h, d: so_d, tap: 2.5) on cavity.floor at corners(big_l - 2*big_in, big_w - 2*big_in)
+  feet   = add foot(d: foot_d, h: foot_h) on base.bottom at corners(big_outer.x - 2*foot_d, big_outer.y - 2*foot_d)
+  soft   = fillet base.bottom.edges edge_r
+  rim    = chamfer edges(base.top, cavity) 0.5
+}
+part big_lid material PETG color "#c9d3dc" {
+  plate  = rounded_box(big_outer, h: lid_t, r: r_out) at {x: big_x, y: 0, z: foot_h + big_h}
+  screws = cut hole(M3 countersunk) on plate.top at corners(big_inner.x - post_d + 1, big_inner.y - post_d + 1) through
+  soft   = fillet plate.top.edges edge_r
+}
+
+// ---------- small enclosure ----------
+part sm_board reference color "#2e7d32" {
+  pcb   = box(sm_l, sm_w, h: 1.6) at {x: sm_x, y: 0, z: foot_h + floor_t + so_h}
+  holes = cut hole(d: 2.7) on pcb.top at corners(sm_l - 2*sm_in, sm_w - 2*sm_in) through
+}
+part sm_base material PETG color "#3b4a5a" {
+  base   = rounded_box(sm_outer, h: sm_h, r: r_out) at {x: sm_x, y: 0, z: foot_h}
+  cavity = cut pocket(inset: wall, depth: sm_depth, r: r_out - wall) on base.top
+  posts  = add post(h: sm_depth, d: post_d) on cavity.floor at corners(sm_inner.x - post_d + 1, sm_inner.y - post_d + 1)
+  stand  = add standoff(h: so_h, d: so_d, tap: 2.05) on cavity.floor at corners(sm_l - 2*sm_in, sm_w - 2*sm_in)
+  feet   = add foot(d: foot_d, h: foot_h) on base.bottom at corners(sm_outer.x - 2*foot_d, sm_outer.y - 2*foot_d)
+  soft   = fillet base.bottom.edges edge_r
+  rim    = chamfer edges(base.top, cavity) 0.5
+}
+part sm_lid material PETG color "#c9d3dc" {
+  plate  = rounded_box(sm_outer, h: lid_t, r: r_out) at {x: sm_x, y: 0, z: foot_h + sm_h}
+  screws = cut hole(M3 countersunk) on plate.top at corners(sm_inner.x - post_d + 1, sm_inner.y - post_d + 1) through
+  soft   = fillet plate.top.edges edge_r
+}
+
+assembly {
+  big_lid slide +z range [0, 40] "unscrew lid"
+  sm_lid  slide +z range [0, 40] "unscrew lid"
+}
+
+hardware M3x10 countersunk x4 at big_lid.screws "big lid screws"
+hardware M3x10 countersunk x4 at sm_lid.screws "small lid screws"
+
+check single_solid(big_base)
+check single_solid(sm_base)
+check min_wall(big_base) >= 1.6
+check min_wall(sm_base) >= 1.6
+check gap(big_board, big_base) >= 0
+check gap(sm_board, sm_base) >= 0

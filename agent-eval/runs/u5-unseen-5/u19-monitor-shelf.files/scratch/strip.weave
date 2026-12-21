@@ -1,0 +1,42 @@
+design monitor_shelf "Clamp-on shelf for a monitor top edge: webcam + 300 g speaker"
+
+param bezel = 28          // monitor top thickness
+param slope = 25          // rear slope from vertical, degrees (typical 20-30)
+param t = 4               // shelf plate thickness
+param clr = 0.3           // fit clearance to the bezel
+let lip_t = 2.5
+let y_front = -clr - lip_t          // shelf front edge flush with the front lip
+let y_back = y_front + 70
+let s = tan(slope)
+let leg_h = 38
+let leg_t = 5
+let lip_h = 9
+let fence_h = 6
+let y0 = bezel + clr                // leg inner face at the top
+let foot_y = y0 + leg_h * s         // leg inner face at the bottom
+
+part monitor reference {
+  bez = polygon([0, 0], [bezel, 0], [bezel + 60 * s, -60], [0, -60], h: 300) at {x: -150, y: 0, z: 0} along +x
+}
+
+part shelf material PLA print: -x {
+  seat  = box(20, y0 - y_front, h: t) at {x: 0, y: (y_front + y0) / 2, z: 0}
+  deck  = add box(20, y_back - y0, h: t) at {x: 0, y: (y0 + y_back) / 2, z: 0}
+  // front lip hooks over the screen bezel
+  lip   = add polygon([y_front, 0], [-clr, 0], [-clr, -lip_h], [y_front + 1, -lip_h], [y_front, -lip_h + 1], h: 20) at {x: -10, y: 0, z: 0} along +x
+  // rear leg + diagonal brace: a full-width triangle truss resting on the sloped back
+  leg   = add polygon([y0, 0], [foot_y, -leg_h], [foot_y + leg_t, -leg_h], [y0 + leg_t + 2, 0], h: 20) at {x: -10, y: 0, z: 0} along +x
+  brace = add polygon([foot_y + 1, -leg_h + 4], [foot_y + leg_t, -leg_h], [y_back - 4, 0], [y_back - 10, 0], h: 20) at {x: -10, y: 0, z: 0} along +x
+  // front lip on top so the speaker can't slide off (sloped back face, prints without support on its side)
+  fence = add polygon([y_front, t], [y_front, t + fence_h], [y_front + 2, t + fence_h], [y_front + 4, t], h: 20) at {x: -10, y: 0, z: 0} along +x
+}
+
+check single_solid(shelf)
+check min_wall(shelf) >= 1.6
+fixed shelf.seat.bottom, shelf.leg.side(1)
+load 300 g at {x: 0, y: 66, z: 4}
+check deflection(shelf, at: {x: 0, y: 66, z: 4}) <= 1 mm
+check safety_factor(shelf) >= 3
+check fits_bed(shelf, bed: size(220, 220, 250))
+loadcase knock { load 5 N at {x: 0, y: -2.8, z: 9} toward +y }
+check safety_factor(shelf, case: knock) >= 3

@@ -1,0 +1,36 @@
+design salt_cellar "Tabletop salt cellar with captured sliding lid"
+// Form: a soft rounded block; the lid is a flush T-tongue riding in side grooves, seam shows as a shadow line.
+// Use: salt goes in from the top with the lid slid out (-y); lid slides back in grooves that hold it down;
+// thumb pushes a dimple near the front edge to slide it open; lid comes fully out for washing.
+// Needs: >=70 ml below lid; <105 mm every way; lid captured vertically by groove lips; 0.3 mm/side slide clearance;
+// walls >= 1.6; sits flat on table.
+param L = 72      // x
+param D = 60      // y
+param H = 36
+param wall = 6     // side walls (x), carry the grooves
+param wy = 4       // front/back walls
+param g = 2       // groove depth into side walls
+param c = 0.3     // slide clearance
+let cw = L - 2*wall
+let cd = D - 2*wy
+let zg = H - 5    // groove floor
+part base material PETG {
+  body   = rounded_box(L, D, h: H, r: 2.4)
+  cavity = cut box(x: cw, y: cd, z: H - 4) at {x: 0, y: 0, z: 4}
+  groove = cut box(x: cw + 2*g, y: D/2 + cd/2 + g + 1, z: 3) at {x: 0, y: -(D/2 + 1) + (D/2 + cd/2 + g + 1)/2, z: zg}
+  mouth  = cut box(x: cw, y: wy + 2, z: 5) at {x: 0, y: -D/2 + wy/2 - 1, z: zg}
+  heel   = fillet edges(body.bottom, body) 1.5
+}
+part lid material PETG {
+  plate  = box(x: cw + 2*g - 2*c, y: D/2 + cd/2 + g - c, z: 3 - c) at {x: 0, y: -D/2 + (D/2 + cd/2 + g - c)/2, z: zg}
+  tongue = add box(x: cw - 2*c, y: D/2 + cd/2 - c, z: 2 + c) on plate.top at {y: -D/2 + (D/2 + cd/2 - c)/2}
+  thumb  = cut slot(26, 14, depth: 1.4) on tongue.top at {y: -D/2 + 12}
+  lead   = chamfer plate.side(+y).edges 0.6   // lead-in where the lid enters the grooves
+}
+assembly { lid slide -y range [0, 70] }
+check volume(base.cavity) >= 70 ml
+check min_wall(base) >= 1.6
+check single_solid(base, lid)
+check width(base) <= 105
+check depth(base) <= 105
+check height(base) <= 105

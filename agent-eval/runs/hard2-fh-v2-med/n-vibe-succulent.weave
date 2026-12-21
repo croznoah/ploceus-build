@@ -1,0 +1,28 @@
+design kitty_pot "Cat-eared succulent pot with drip saucer"
+param pot_d = 70 in 55..100
+param pot_h = 60 in 45..90
+param wall = 2.6 in 1.8..4
+param floor_t = 3 in 2..5
+let r = pot_d / 2
+let z0 = 3.6
+let eye_z = z0 + pot_h * 0.52
+
+part saucer material PETG color "#f3d9c9" {
+  dish  = cylinder(d: pot_d + 12, h: 6)
+  well  = cut pocket(inset: 2.4, depth: 4, r: 2) on dish.top
+  soft  = fillet outside 0.8
+}
+
+part pot material PETG color "#ffffff" {
+  body   = revolve(polygon([0, 0], [r - 6, 0], spline([r - 3, 8], [r, 30], [r - 1, pot_h - 6], [r - 2.5, pot_h]), [r - 2.5 - wall, pot_h], spline([r - 1 - wall, pot_h - 6], [r - wall, 30], [r - 3 - wall, 9]), [r - 6 - wall, floor_t], [0, floor_t])) at {x: 0, y: 0, z: z0}
+  ear_l  = add cone(d1: 16, d2: 6, h: 10) at {x: -18, y: -25.6, z: z0 + pot_h - 0.5}
+  ear_r  = add cone(d1: 16, d2: 6, h: 10) at {x: 18, y: -25.6, z: z0 + pot_h - 0.5}
+  feet   = add cylinder(d: 6, h: 1.6) at [{x: 22, y: 0, z: 2}, {x: -11, y: 19.05, z: 2}, {x: -11, y: -19.05, z: 2}]
+  drain  = cut hole(d: 8) at {x: 0, y: 0, z: z0} through 10
+  eye_l  = add sphere(d: 6) at {x: -11, y: -r + 0.6, z: eye_z}
+  eye_r  = add sphere(d: 6) at {x: 11, y: -r + 0.6, z: eye_z}
+}
+
+check single_solid(pot)
+check min_wall(pot) >= 1.6
+check gap(pot, saucer) >= 0

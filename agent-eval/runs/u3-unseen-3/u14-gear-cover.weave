@@ -1,0 +1,58 @@
+design gear_cover "Peanut-shaped shroud over two meshing spur gears"
+
+param module   = 1.5
+param teeth_a  = 32            // pitch d 48
+param teeth_b  = 20            // pitch d 30
+param gear_t   = 10
+param gear_z   = 2             // gear bottom above motor plate
+param clear    = 3             // radial clearance beyond gear tips
+param wall     = 2
+param top_gap  = 3             // above gear top face
+param shaft_a  = 8
+param shaft_b  = 6
+param tab_t    = 3
+
+let cx    = module * (teeth_a + teeth_b) / 2          // 39
+let ri_a  = module * (teeth_a + 2) / 2 + clear        // cavity radius A
+let ri_b  = module * (teeth_b + 2) / 2 + clear
+let ro_a  = ri_a + wall
+let ro_b  = ri_b + wall
+let in_h  = gear_z + gear_t + top_gap
+let tot_h = in_h + wall
+let tr    = ro_a + 6                                   // tab hole radius on A
+let trb   = ro_b + 6
+
+part plate reference color "#888888" {
+  p = box(120, 90, h: 3) at {x: 20, y: 0, z: -3}
+  holes = cut hole(M3 clearance) on p.top at [{x: tr*cos(120), y: tr*sin(120)}, {x: tr*cos(240), y: tr*sin(240)}, {x: cx + trb, y: 0}] through
+}
+
+part gear_a reference color "#c08040" {
+  g  = gear(teeth: teeth_a, module: module, h: gear_t) at {x: 0, y: 0, z: gear_z}
+  sh = add cylinder(d: shaft_a, h: tot_h + 6) at {x: 0, y: 0, z: 0}
+}
+
+part gear_b reference color "#4080c0" {
+  g  = gear(teeth: teeth_b, module: module, h: gear_t) at {x: cx, y: 0, z: gear_z} spin 180 / teeth_b
+  sh = add cylinder(d: shaft_b, h: tot_h + 6) at {x: cx, y: 0, z: 0}
+}
+
+part cover material PETG {
+  lobe_a = cylinder(d: 2*ro_a, h: tot_h)
+  lobe_b = add cylinder(d: 2*ro_b, h: tot_h) at {x: cx, y: 0, z: 0}
+  tab1   = add slot(16, 10, h: tab_t) at {x: (tr-4)*cos(120), y: (tr-4)*sin(120), z: 0} spin 120
+  tab2   = add slot(16, 10, h: tab_t) at {x: (tr-4)*cos(240), y: (tr-4)*sin(240), z: 0} spin 240
+  tab3   = add slot(16, 10, h: tab_t) at {x: cx + trb - 4, y: 0, z: 0}
+  cav_a  = cut cylinder(d: 2*ri_a, h: in_h) at {x: 0, y: 0, z: 0}
+  cav_b  = cut cylinder(d: 2*ri_b, h: in_h) at {x: cx, y: 0, z: 0}
+  hole_a = cut hole(d: shaft_a + 4) on lobe_a.top at {x: 0, y: 0} through
+  hole_b = cut hole(d: shaft_b + 4) on lobe_a.top at {x: cx, y: 0} through
+  screws = cut hole(M3 clearance) on tab1.top at [{x: tr*cos(120), y: tr*sin(120)}, {x: tr*cos(240), y: tr*sin(240)}, {x: cx + trb, y: 0}] through
+}
+
+hardware M3x10 x3 at cover.screws "through tab and motor plate, M3 nut below"
+
+check single_solid(cover)
+check min_wall(cover) >= 1.6
+check gap(cover, gear_a) >= 1.8
+check gap(cover, gear_b) >= 1.8

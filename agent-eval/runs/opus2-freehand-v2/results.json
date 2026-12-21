@@ -1,0 +1,452 @@
+[
+ {
+  "task": "n-spacer",
+  "label": "opus2-freehand-v2",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 10.2,
+  "cost": 0.080193,
+  "turns": 3,
+  "model": "claude-opus-5-5",
+  "api_ms": 9675,
+  "out": 933,
+  "cache_read": 10185,
+  "cache_write": 7434,
+  "tools": {
+   "mcp__ploceus__shell": 2
+  },
+  "skills": [],
+  "build_errors": [
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "I built the spacer in `design.weave`. It builds with no errors or warnings, and both checks pass: it's one solid piece, and the wall is 5.75 mm thick.\n\n- **Size:** 20 mm across and 12 mm tall.\n- **Hole:** 8.5 mm straight through the middle.\n- **Chamfers:** 1 \u00d7 45\u00b0 on the top and bottom outer edges. The hole edges are left square.\n\nMy first try put the chamfers on the edges of the hole instead of the outside. I fixed it and checked a cut-through view to make sure both chamfers are on the outer edges.\n\n**If you print it:** it can lie flat in either direction with no supports. The 8.5 mm hole gives an M8 bolt about 0.25 mm of room on each side. Printed holes often come out a little small, so if the fit is tight, increase `bore` by 0.1\u20130.2 mm. The width, height, hole size and chamfer are all settings you can change.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(spacer)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(spacer) >= 1.6",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "spacer",
+       "size": [
+        20,
+        20,
+        12
+       ],
+       "lo": [
+        -10,
+        -10,
+        0
+       ],
+       "hi": [
+        10,
+        10,
+        12
+       ],
+       "volume": 3028.233519,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.630881983125
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.06410539999999999,
+    "renders": 0
+   }
+  },
+  "imgs": 2,
+  "img_toks": 1209,
+  "tool_chars": 4639,
+  "thinking_chars": 254,
+  "first_ctx": 3686,
+  "max_ctx": 7976,
+  "build_ms_sum": 51
+ },
+ {
+  "task": "cellar",
+  "label": "opus2-freehand-v2",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 44.5,
+  "cost": 0.2298566,
+  "turns": 6,
+  "model": "claude-opus-5-5",
+  "api_ms": 41697,
+  "out": 3905,
+  "cache_read": 40983,
+  "cache_write": 17940,
+  "tools": {
+   "mcp__ploceus__shell": 5
+  },
+  "skills": [],
+  "build_errors": [
+   0,
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "I built the salt cellar in `design.weave` and it's shown closed. It builds with no errors or warnings, and all 6 checks pass.\n\n**What it is**\n- **Body:** 84 \u00d7 74 \u00d7 38 mm. That's under 105 mm in every direction, even with the lid closed, because the lid sits flush with the top.\n- **Space below the lid:** 78 \u00d7 60 \u00d7 29.5 mm, about **138 ml**. The minimum was 70 ml.\n- **Lid:** a T-shaped slide. Its wide lower edge runs in a groove along both long sides of the body, under a 2.5 mm overhanging lip on each side. That stops it lifting off; it can only slide. The groove runs out through the +x end of the box, so the lid slides all the way out for cleaning. The motion check confirms it slides out cleanly over the full 90 mm, with nothing in the way.\n- **Gap between lid and body:** 0.3 mm on every side. The section view shows the lid captured in the groove.\n- **Thumb grip:** a shallow dish about 21 mm across and 2 mm deep near the lid's +x end, with a small ridge in front of it to push against.\n- **Walls:** 3 mm walls and floor. The thinnest spot in the body is 2.07 mm, at the corners next to the groove. The lid is 2.4 mm at its thinnest.\n- The +x end of the lid is cut short by 0.8 mm so its corners stay inside the body's rounded corners.\n\n**Assumptions and limits**\n- **Material:** PETG, about 86 g for the body and 33 g for the lid.\n- **Print orientation:** print the body upright. The lid prints best upside down, with its flat top on the bed.\n- **Grip:** a lid with nothing to hold it shut slides fairly freely at 0.3 mm. If it moves too easily or binds, change the `clr` setting (allowed range 0.15\u20130.5).\n- **Untested:** I haven't checked strength, how it feels to use, or how salt behaves in it, such as caking in the groove.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(body)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(lid)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(body) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "min_wall(lid) >= 1.2",
+       "pass": true
+      },
+      {
+       "text": "gap(body, lid) >= 0.2",
+       "pass": true
+      },
+      {
+       "text": "volume(body.cavity) >= 70000",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "body",
+       "size": [
+        84,
+        74,
+        38
+       ],
+       "lo": [
+        -42,
+        -37,
+        0
+       ],
+       "hi": [
+        42,
+        37,
+        38
+       ],
+       "volume": 68044.379832,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.28806975137167246
+      },
+      {
+       "name": "lid",
+       "size": [
+        79.9,
+        67.4,
+        5.2
+       ],
+       "lo": [
+        -38.7,
+        -33.7,
+        32.8
+       ],
+       "hi": [
+        41.2,
+        33.7,
+        38
+       ],
+       "volume": 25825.778462,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.9222388256234465
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [
+     "The reply calls the feature next to the thumb dish a ridge, but it is a 0.8 mm groove cut into the lid (minor)"
+    ],
+    "cost": 0.1474546,
+    "renders": 2
+   }
+  },
+  "imgs": 3,
+  "img_toks": 1809,
+  "tool_chars": 18823,
+  "thinking_chars": 2294,
+  "first_ctx": 3723,
+  "max_ctx": 18482,
+  "build_ms_sum": 2017
+ },
+ {
+  "task": "kettle",
+  "label": "opus2-freehand-v2",
+  "pass": true,
+  "eng_pass": true,
+  "secs": 34.9,
+  "cost": 0.17675780000000002,
+  "turns": 5,
+  "model": "claude-opus-5-5",
+  "api_ms": 28494,
+  "out": 3017,
+  "cache_read": 33489,
+  "cache_write": 13710,
+  "tools": {
+   "mcp__ploceus__shell": 4
+  },
+  "skills": [],
+  "build_errors": [
+   1,
+   2,
+   0
+  ],
+  "denied": [],
+  "reply": "I've modelled the kettle as one solid exterior mockup in `design.weave`. It builds with no errors or warnings, and both checks pass: it's a single solid, and it's at least 125 mm tall.\n\n**Overall size:** 195 \u00d7 150 \u00d7 133 mm (spout included). Height is close to your 130 mm target and is set by the `overall_h` parameter.\n\n- **Belly:** a squat revolved shape, \u00d8150 mm and 72 mm tall. It sits on a slightly narrower foot (about \u00d893 mm). The widest point is low, about 26 mm up, and the shoulder curves in to a short neck. Most of the mass sits low (the centre of volume is 28% of the way up), which gives the full, grounded look.\n- **Lid and knob:** a domed lid, \u00d866 mm, sits on the neck with a small knob on top. Both are fused into the solid, since there's no lid mechanism.\n- **Spout:** a tapered spout that narrows from \u00d824 to \u00d812 mm. It leaves the lower belly at about z 25 mm, rises at a steep angle and ends in a short upturned tip at about z 91 mm. It's solid, with no bore.\n- **Handle:** an arched handle with an 18 \u00d7 12 mm rounded-rectangle section. It runs front to back over the lid on two \u00d814 mm posts at the neck, and its top is at 133 mm. The gap between the knob top (98 mm) and the underside of the arch is about 20 mm, so light shows through clearly from the side.\n\n**Parameters you can adjust:** `belly_d` (120\u2013180 mm), `belly_h` (60\u201390 mm) and `overall_h` (110\u2013150 mm). The other proportions scale from these.\n\n**Limits:**\n- There's a slight visible break where the tapered spout meets its upturned tip.\n- The handle posts have plain flat ends where they meet the arch.\n- I didn't add fillets at the joins, which would be worth doing for a higher-fidelity review model.\n- Printing it solid at this size uses about 1,040 cm\u00b3 of material. Slice it with low infill.",
+  "grade": {
+   "file": true,
+   "notes": [],
+   "parts_ok": true,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(kettle)",
+       "pass": true
+      },
+      {
+       "text": "height(kettle) >= 125",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "kettle",
+       "size": [
+        195.423946,
+        150.19149,
+        133
+       ],
+       "lo": [
+        -75.095745,
+        -75.095745,
+        0
+       ],
+       "hi": [
+        120.328201,
+        75.095745,
+        133
+       ],
+       "volume": 1038970.300733,
+       "solids": 1,
+       "voids": 0,
+       "holes": 1,
+       "fill": 0.2661511752379899
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "pass",
+    "problems": [],
+    "cost": 0.0862514,
+    "renders": 1
+   }
+  },
+  "imgs": 4,
+  "img_toks": 2427,
+  "tool_chars": 10859,
+  "thinking_chars": 1277,
+  "first_ctx": 3716,
+  "max_ctx": 14252,
+  "build_ms_sum": 4855
+ },
+ {
+  "task": "n-drawer-unit",
+  "label": "opus2-freehand-v2",
+  "pass": false,
+  "eng_pass": true,
+  "secs": 86.5,
+  "cost": 0.3802866,
+  "turns": 7,
+  "model": "claude-opus-5-5",
+  "api_ms": 79153,
+  "out": 7878,
+  "cache_read": 70193,
+  "cache_write": 26080,
+  "tools": {
+   "mcp__ploceus__shell": 6
+  },
+  "skills": [],
+  "build_errors": [
+   0,
+   0,
+   0
+  ],
+  "denied": [],
+  "reply": "I've modelled the desk organiser in `design.weave`: an outer case plus two drawers, three printed parts in total. It builds with no errors or warnings and all 5 checks pass. In the renders, both drawers slide out freely, and at full pull-out the bottom drawer's stop sits right behind its catch.\n\n**Size**\n- About 120 wide \u00d7 100 deep \u00d7 90 tall. The case is 97 mm deep and the drawer fronts add about 3 mm.\n- The case has 2.4 mm walls and a 2.4 mm shelf between the two drawer spaces. Each space is 115.2 \u00d7 41.4 mm inside.\n- There's a shallow 0.6 mm recess under the case so it sits on its outer rim and doesn't rock.\n\n**Drawers**\n- Each is a tray 114.4 \u00d7 80 \u00d7 38 mm, which holds about 0.3 L.\n- There's 0.3\u20130.4 mm of clearance on each side so they slide without binding.\n- The fronts are 3 mm thick and sit in front of the case, with 0.5 mm gaps between them. They also stop the drawer when you push it closed.\n- **Pull:** a rounded lip on each front, 50 mm wide, sticking out 14 mm, with a groove underneath for your fingertips.\n\n**What stops a drawer falling out**\n- A springy arm, 14 mm wide, sticks out from the back of each drawer, with a small hook on its end pointing up.\n- Inside the case, a small ledge (24 \u00d7 4 mm) hangs from the roof of each drawer space, just behind the front edge.\n- When you push a drawer in the first time, the hook's sloped front rides under the ledge and clicks past it (0.6 mm overlap).\n- Pulled all the way out (about 86 mm of travel), the hook catches the back of the ledge and the drawer stops.\n\n**One choice to confirm:** I gave the hook's catching face a 60\u00b0 slope rather than a square edge. A normal pull stops the drawer, but a firm deliberate tug lets it come out completely for cleaning. A square edge would make the stop hold more firmly, but then the drawer could only come out by pushing the hook down by hand, and with the drawer front in the way you can barely reach it. It's one setting (`release:`) in the file if you'd rather have a firmer stop.\n\n**Not checked:** strength and how well the hook clicks after many uses. Those depend on how it's printed. The arm is 1.6 mm thick, and the hook is designed to bend only about 2%, which PLA handles fine. The case prints well standing on its back or its bottom, and the drawers print open side up.",
+  "grade": {
+   "file": true,
+   "notes": [
+    "judge: Drawer stop catches only after 86 mm of travel, while the drawer body is only 80.4 mm deep: at the stop the body is completely outside the case (back edge at y -52.9, case front at y -47), held only by the 1.6 mm hook arm about 6 mm inside, so the drawer tips or falls instead of being held"
+   ],
+   "parts_ok": false,
+   "measure": [
+    null,
+    {
+     "errors": 0,
+     "checks": [
+      {
+       "text": "single_solid(carcass)",
+       "pass": true
+      },
+      {
+       "text": "single_solid(drawer_lo)",
+       "pass": true
+      },
+      {
+       "text": "min_wall(carcass) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "min_wall(drawer_lo) >= 1.6",
+       "pass": true
+      },
+      {
+       "text": "gap(carcass, drawer_lo) >= 0.2",
+       "pass": true
+      }
+     ],
+     "warnings": 0,
+     "parts": [
+      {
+       "name": "carcass",
+       "size": [
+        120,
+        97,
+        90
+       ],
+       "lo": [
+        -60,
+        -47,
+        0
+       ],
+       "hi": [
+        60,
+        50,
+        90
+       ],
+       "volume": 140832.646759,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.13443360706281024
+      },
+      {
+       "name": "drawer_lo",
+       "size": [
+        119,
+        109.858846,
+        44.5
+       ],
+       "lo": [
+        -59.5,
+        -64.3,
+        0.25
+       ],
+       "hi": [
+        59.5,
+        45.558846,
+        44.75
+       ],
+       "volume": 64609.86246,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.11105978066572683
+      },
+      {
+       "name": "drawer_hi",
+       "size": [
+        119,
+        109.858846,
+        44.5
+       ],
+       "lo": [
+        -59.5,
+        -64.3,
+        45.25
+       ],
+       "hi": [
+        59.5,
+        45.558846,
+        89.75
+       ],
+       "volume": 64609.86246,
+       "solids": 1,
+       "voids": 0,
+       "holes": 0,
+       "fill": 0.11105978066572683
+      }
+     ],
+     "codes": []
+    }
+   ],
+   "engineering_pass": true,
+   "judge": {
+    "verdict": "fail",
+    "problems": [
+     "Drawer stop catches only after 86 mm of travel, while the drawer body is only 80.4 mm deep: at the stop the body is completely outside the case (back edge at y -52.9, case front at y -47), held only by the 1.6 mm hook arm about 6 mm inside, so the drawer tips or falls instead of being held"
+    ],
+    "cost": 0.1651254,
+    "renders": 2
+   }
+  },
+  "imgs": 2,
+  "img_toks": 1218,
+  "tool_chars": 29940,
+  "thinking_chars": 5670,
+  "first_ctx": 3705,
+  "max_ctx": 26622,
+  "build_ms_sum": 6583
+ }
+]

@@ -1,0 +1,55 @@
+design aa_box "2xAA battery box, print-in-place hinged door with fingernail snap"
+param cell_d = 14.5
+param cell_l = 50.5
+param spring = 3        // contact room each end
+param wall   = 2
+param fwall  = 3.5      // front wall, holds the catch recess
+param floor_t = 2
+param t      = 2.5      // door thickness
+param c      = 0.4      // print-in-place clearance
+param ca     = 0.2      // hook arm to front wall
+let cav_w = 2 * cell_d + 1
+let cav_l = cell_l + 2 * spring + 1
+let cav_h = cell_d + 1.5
+let w   = cav_w + 2 * wall
+let d   = cav_l + wall + fwall
+let h   = floor_t + cav_h
+let az  = (h + t) / 2
+let ay  = 4.5
+let kr  = 4
+let seg = w / 5
+let cy  = -d + fwall + cav_l / 2
+let dl  = d + ca + 1.6          // door overhangs the front wall to carry the hook outside
+let hook = snap_hook(w: 8, overlap: 1)
+
+part cells reference {
+  aa = cylinder(d: cell_d, h: cell_l) at [{x: -cell_d / 2 - 0.25, y: cy - cell_l / 2, z: floor_t + cell_d / 2}, {x: cell_d / 2 + 0.25, y: cy - cell_l / 2, z: floor_t + cell_d / 2}] along +y
+}
+
+part box material PLA {
+  body    = box(w, d, h) at {x: 0, y: -d / 2, z: 0}
+  cavity  = cut rounded_box(cav_w, cav_l, h: cav_h + 1, r: 1) at {x: 0, y: cy, z: floor_t}
+  wires   = cut hole(d: 2.5) on body.bottom at [{x: -8, y: cy - cav_l / 2 + 1.5}, {x: 8, y: cy + cav_l / 2 - 1.5}] through
+  webs    = add box(seg - c, ay, h: az + kr) at [{x: -2 * seg, y: ay / 2, z: 0}, {x: 0, y: ay / 2, z: 0}, {x: 2 * seg, y: ay / 2, z: 0}]
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at [{x: -2.5 * seg + c / 2, y: ay, z: az}, {x: -0.5 * seg + c / 2, y: ay, z: az}, {x: 1.5 * seg + c / 2, y: ay, z: az}] along +x
+  pin     = add cylinder(d: 3, h: w - c) at {x: -w / 2 + c / 2, y: ay, z: az} along +x
+  catch   = cut box(9.5, 3, h: h - 11 + 0.3 - 2.5) at {x: 0, y: -d, z: 2.5}   // hook seat + room below the tip for a fingernail
+  notch   = cut box(w + 2, 16, h: h - 9) at {x: 0, y: cy, z: 9}           // finger notches to lift the cells out
+  relief  = cut box(9.5, 2.6, h: h - 9.5 + 1) at {x: 0, y: -d, z: 9.5}   // hook rides free here, clicks over the 2.2 mm ridge below
+}
+
+part door material PLA {
+  plate   = box(w, dl, h: t) at {x: 0, y: 2 * ay + dl / 2, z: 0}
+  leaves  = add box(seg - c, ay, h: az) at [{x: -seg, y: 1.5 * ay, z: 0}, {x: seg, y: 1.5 * ay, z: 0}]
+  knuckle = add cylinder(d: 2 * kr, h: seg - c) at [{x: -1.5 * seg + c / 2, y: ay, z: az}, {x: 0.5 * seg + c / 2, y: ay, z: az}] along +x
+  bore    = cut cylinder(d: 3 + 2 * c, h: w) at {x: -w / 2, y: ay, z: az} along +x
+  hooks   = add hook on plate.top at {x: 0, y: 2 * ay + d + ca} toward -y
+}
+
+assembly {
+  door hinge +x at {y: ay, z: az} range [0, 180] "closes over the box"
+}
+
+check gap(box, door) >= c
+check single_solid(box)
+check single_solid(door)

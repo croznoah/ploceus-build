@@ -1,0 +1,40 @@
+design dovetail_qr "Quick-release 60deg dovetail mount with snap latch"
+param clr = 0.25       // clearance per sliding face
+param bw = 60          // base width (x)
+param bl = 70          // base length (y, slide direction)
+param bh = 10          // base height
+param cd = 5           // dovetail depth
+param cw = 30          // channel throat width at base top
+param pt = 5           // slide plate thickness
+param ov = 14.8         // slide plate overhang past base front (covers latch arm)
+let t60 = tan(60)
+let u = cd / t60                   // undercut per side
+let dx = clr / sin(60)             // horizontal offset giving clr normal to flank
+let stop = 5                       // back end-stop thickness
+let ch_end = bl/2 - stop
+let zf = bh - cd                   // channel floor
+let z0 = zf + clr                  // tongue bottom
+let z1 = bh + clr                  // plate bottom
+let fx = cw/2 - dx                 // tongue flank x at z = bh
+let yc = (-bl/2 - ov + ch_end - clr)/2   // slide plate centre y
+let holes = corners(bw - 12, bl - 14)
+
+part base material PETG color "#555a60" {
+  body = box(bw, bl, h: bh)
+  chan = cut polygon([-cw/2, bh + 1], [-cw/2, bh], [-cw/2 - u, zf], [cw/2 + u, zf], [cw/2, bh], [cw/2, bh + 1], h: bl - stop + 1) at {x: 0, y: -bl/2 - 1, z: 0} along +y
+  mnt  = cut hole(M3 countersunk) on body.top at holes through
+  latch = add snap_hook(w: 8, overlap: 1.25, t: 2.4) on body.side(-y) at {x: 23, z: bh} toward +z
+}
+
+part slide material PETG color "#c87a2a" {
+  plate  = box(bw - 6, bl - stop - clr + ov, h: pt) at {x: 0, y: yc, z: z1}
+  tongue = add polygon([-(fx - (z1 + 0.5 - bh)/t60), z1 + 0.5], [-fx - (bh - z0)/t60, z0], [fx + (bh - z0)/t60, z0], [fx - (z1 + 0.5 - bh)/t60, z1 + 0.5], h: bl - stop - clr) at {x: 0, y: -bl/2, z: 0} along +y
+  qtr    = cut hole(d: 6.5) on plate.top at {x: 0, y: yc} through   // 1/4-20 clearance
+  head   = cut cylinder(d: 13, h: 6) at {x: 0, y: yc, z: z0}   // recess for 1/4-20 screw head
+  soft   = fillet plate.top.edges 1.5
+}
+
+hardware M3x12 countersunk x4 at base.mnt "base to surface"
+check single_solid(base)
+check single_solid(slide)
+check gap(base, slide) >= 0.2

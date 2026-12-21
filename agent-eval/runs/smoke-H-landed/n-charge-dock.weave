@@ -1,0 +1,45 @@
+design charge_dock "Nightstand dock: phone standing on USB-C plus earbuds case, cables out the back"
+param base_h   = 44 in 40..60
+param lean     = 15 in 8..25
+param phone_w  = 78 in 65..90     // phone incl. thin case
+param phone_t  = 10 in 7..14
+param case_w   = 61 in 45..75     // earbuds case (AirPods Pro size)
+param case_t   = 22 in 18..30
+param fit      = 1.0
+let base_l = 160
+let base_d = 80
+let phone_x = -32
+let case_x  = 44
+let groove_w = 10
+let groove_h = 8
+
+part dock material PLA color "#3a3f47" {
+  body   = rounded_box(size(base_l, base_d), h: base_h, r: 10) at {x: 0, y: 0, z: 0}
+  pslot  = cut rounded_box(size(phone_w + 2*fit, phone_t + 2*fit), h: 12, r: 2) on body.top at {x: phone_x, y: -8} tilt lean toward -y
+  pplug  = cut rounded_box(size(20, 14), h: 60, r: 4) on pslot.floor
+  cpock  = cut rounded_box(size(case_w + 2*fit, case_t + 2*fit), h: 14, r: 8) on body.top at {x: case_x, y: -6}
+  cplug  = cut rounded_box(size(20, 14), h: 40, r: 4) on cpock.floor
+  pgroove = cut box(x: groove_w, y: 60, z: groove_h) at {x: phone_x, y: 12, z: 0}
+  cgroove = cut box(x: groove_w, y: 60, z: groove_h) at {x: case_x, y: 12, z: 0}
+  soft   = fillet edges(body.top, body) 4
+  rest   = add rounded_box(size(44, 8), h: 60, r: 3) on body.top at {x: phone_x, y: 2.8} tilt lean toward +y
+  rsoft  = fillet rest.top.edges 2.5
+}
+
+part phone reference dropped {
+  ph  = box(phone_w, phone_t, h: 160) on dock.pslot.floor
+  usb = cut port(9, 3.2) on ph.bottom
+}
+
+part buds reference dropped {
+  bc  = rounded_box(size(case_w, case_t), h: 48, r: 8) on dock.cpock.floor
+  usb = cut port(9, 3.2) on bc.bottom
+}
+
+check single_solid(dock)
+check min_wall(dock) >= 2
+check plugs_in(phone.usb)
+check plugs_in(buds.usb)
+check tip_angle(dock, with: [phone, buds]) >= 10 deg
+check width(dock.pgroove) >= 6
+check width(dock.cgroove) >= 6

@@ -1,0 +1,54 @@
+design charge_dock "Nightstand dock: leaning phone + upright earbuds case, USB-C plugs fitted from below, cables exit the back"
+
+param phone_w   = 82     // phone-in-case width (x)
+param phone_t   = 13     // phone-in-case thickness
+param lean      = 15     // phone lean back, degrees
+param buds_l    = 62     // earbuds case (upright) footprint length
+param buds_t    = 24     // earbuds case thickness
+param plug_w    = 15.4   // plug pocket: USB-C overmold + glue gap (3 mm round the port)
+param plug_t    = 9.6
+param cable_d   = 4.5
+param base_h    = 42
+param slot_d    = 11
+param buds_d    = 10
+
+let phone_x = -42
+let phone_y = -8
+let buds_x  = 48
+let buds_y  = -10
+let axis_len = base_h / cos(lean)            // slot axis length from top to table
+let y_bot    = phone_y - base_h * tan(lean)  // where the phone axis meets the table
+
+part dock material PETG {
+  base    = rounded_box(size(184, 84), h: base_h, r: 10)
+  // phone slot, leaning back, with a back rest
+  phone   = cut box(phone_w + 1, phone_t + 1, h: slot_d) on base.top at {x: phone_x, y: phone_y} tilt lean toward -y
+  rest    = add box(phone_w - 12, 10, h: 72) on base.top at {x: phone_x, y: phone_y + (phone_t + 1)/2 + 6.5} tilt lean toward +y
+  // phone cable plug pocket, aligned with the lean, open to the underside
+  plug_p  = cut box(plug_w, plug_t, h: axis_len + 6) on base.top at {x: phone_x, y: phone_y} tilt lean toward -y
+  // earbuds case pocket (stands upright, port down)
+  buds    = cut rounded_box(size(buds_l + 1, buds_t + 1), h: buds_d, r: 6) on base.top at {x: buds_x, y: buds_y}
+  plug_b  = cut box(plug_w, plug_t, h: base_h) on base.top at {x: buds_x, y: buds_y}
+  // underside cable channels out the back
+  ch_p    = cut box(x: 6, y: 42 - y_bot + 2, z: 7) on base.bottom at {x: phone_x, y: (42 + y_bot - 2)/2 + 1}
+  ch_b    = cut box(x: 6, y: 42 - buds_y + 2, z: 7) on base.bottom at {x: buds_x, y: (42 + buds_y - 2)/2 + 1}
+  // rubber foot recesses
+  feet    = cut cylinder(d: 10.5, h: 1) on base.bottom at corners(160, 64)
+  soft    = fillet outside 1.2
+}
+
+part phone reference {
+  body = box(78, 12, h: 160) at {x: -42, y: -10.43, z: base_h - 8.5} tilt 15 toward +y
+  usb  = cut port(9, 3.2) on body.bottom
+}
+part buds reference {
+  case = rounded_box(size(60.6, 21.7), h: 47, r: 8) at {x: 48, y: -10, z: base_h - buds_d}
+  usb  = cut port(9, 3.2) on case.bottom
+}
+
+check single_solid(dock)
+check min_wall(dock) >= 1.6
+check gap(dock, buds) >= 0
+check gap(dock, phone) >= 0
+check plugs_in(phone.usb)
+check plugs_in(buds.usb)

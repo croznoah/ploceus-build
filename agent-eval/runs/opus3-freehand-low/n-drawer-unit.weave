@@ -1,0 +1,32 @@
+design drawer_unit "two-drawer desk organiser"
+param w = 2.4 in 1.6..4
+let bay_h = (90 - 3*w)/2
+let dh = bay_h - 3 - 0.6
+part shell material PLA {
+  body = box(120, 97.6, h: 90) at {x: 0, y: 48.8, z: 0}
+  bay1 = cut box(120 - 2*w, 97.6, h: bay_h) at {x: 0, y: 48.8, z: w}
+  bay2 = cut box(120 - 2*w, 97.6, h: bay_h) at {x: 0, y: 48.8, z: 2*w + bay_h}
+  lip1 = add box(120 - 2*w, 3, h: 3) at {x: 0, y: 1.5, z: w + bay_h - 3}
+  lip2 = add box(120 - 2*w, 3, h: 3) at {x: 0, y: 1.5, z: 2*w + 2*bay_h - 3}
+}
+part back material PLA {
+  panel = box(120, w, h: 90) at {x: 0, y: 97.6 + w/2, z: 0}
+}
+part drawer1 material PLA color "#4a90d9" {
+  body = box(120 - 2*w - 0.6, 95, h: dh) at {x: 0, y: 48.5, z: w + 0.3}
+  tray = cut box(120 - 2*w - 0.6 - 3.2, 95 - 3.2, h: dh) at {x: 0, y: 48.5, z: w + 1.9}
+  stop = add box(40, 3, h: 3) at {x: 0, y: 94.5, z: w + 0.3 + dh - 0.5}
+  pull = add box(40, 8, h: 6) at {x: 0, y: -2.9, z: w + 0.3 + dh/2 - 3}
+}
+part drawer2 material PLA color "#d9904a" {
+  body = box(120 - 2*w - 0.6, 95, h: dh) at {x: 0, y: 48.5, z: 2*w + bay_h + 0.3}
+  tray = cut box(120 - 2*w - 0.6 - 3.2, 95 - 3.2, h: dh) at {x: 0, y: 48.5, z: 2*w + bay_h + 1.9}
+  stop = add box(40, 3, h: 3) at {x: 0, y: 94.5, z: 2*w + bay_h + 0.3 + dh - 0.5}
+  pull = add box(40, 8, h: 6) at {x: 0, y: -2.9, z: 2*w + bay_h + 0.3 + dh/2 - 3}
+}
+assembly {
+  drawer1 slide -y range [0, 80] "open lower drawer"
+  drawer2 slide -y range [0, 80] "open upper drawer"
+}
+check single_solid(shell)
+check gap(drawer1, shell) >= 0.2

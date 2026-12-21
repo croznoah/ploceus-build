@@ -1,0 +1,46 @@
+design drawers "Two-drawer desk organiser with pulls and snap-past stops"
+param wall = 2
+param c = 0.3
+let W = 120
+let D = 100
+let H = 90
+let bay = (H - 3*wall)/2          // 42
+let dw = W - 2*wall - 2*c         // drawer width
+let dh = 38                       // drawer wall height (room above for stop)
+let dd = 80                       // drawer box depth
+let y0 = -D/2
+let hook = snap_hook(w: 10, overlap: 0.9, release: 55)
+
+part shell material PLA {
+  body  = box(W, D, H) at {x: 0, y: 0, z: 0}
+  bay1  = cut box(W - 2*wall, D - wall + 1, h: bay) at {x: 0, y: -wall/2 - 0.5, z: wall}
+  bay2  = cut box(W - 2*wall, D - wall + 1, h: bay) at {x: 0, y: -wall/2 - 0.5, z: 2*wall + bay}
+  stop1 = add box(14, 3, h: bay - dh - 0.4) at {x: 0, y: -D/2 + 3.5, z: wall + dh + 0.4}
+  stop2 = add box(14, 3, h: bay - dh - 0.4) at {x: 0, y: -D/2 + 3.5, z: 2*wall + bay + dh + 0.4}
+  soft  = fillet edges(body.top, body) 2
+}
+
+part drawer1 material PLA color "#4a8fd9" {
+  tray  = box(dw, dd, h: dh) at {x: 0, y: y0 + dd/2, z: wall}
+  inner = cut pocket(inset: 1.6, depth: dh - 1.6, r: 2) on tray.top
+  front = add box(W - 2, 3, h: bay - 1) at {x: 0, y: -D/2 - 1.5, z: wall - 0.5 + 0.5}
+  pull  = add box(36, 10, h: 8) at {x: 0, y: -D/2 - 3 - 5, z: wall + bay/2 - 4}
+  grip  = cut box(30, 7, h: 6) at {x: 0, y: -D/2 - 3 - 3.5, z: wall + bay/2 - 6}
+  latch = add hook on tray.side(+y) at {x: 0, z: wall + dh - 0.8} toward +z
+}
+
+part drawer2 material PLA color "#d9894a" {
+  tray  = box(dw, dd, h: dh) at {x: 0, y: y0 + dd/2, z: 2*wall + bay}
+  inner = cut pocket(inset: 1.6, depth: dh - 1.6, r: 2) on tray.top
+  front = add box(W - 2, 3, h: bay - 1) at {x: 0, y: -D/2 - 1.5, z: 2*wall + bay}
+  pull  = add box(36, 10, h: 8) at {x: 0, y: -D/2 - 3 - 5, z: 2*wall + bay + bay/2 - 4}
+  grip  = cut box(30, 7, h: 6) at {x: 0, y: -D/2 - 3 - 3.5, z: 2*wall + bay + bay/2 - 6}
+  latch = add hook on tray.side(+y) at {x: 0, z: 2*wall + bay + dh - 0.8} toward +z
+}
+
+assembly {
+  drawer1 slide -y range [0, 75] "pull drawer 1"
+  drawer2 slide -y range [0, 75] "pull drawer 2"
+}
+check single_solid(shell)
+check min_wall(shell) >= 1.6

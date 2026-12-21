@@ -1,0 +1,38 @@
+design organiser "Desk organiser, 2 drawers, 120x100x90"
+// Shape: a compact stacked cabinet; mass in a solid shell + divider, air in two deep drawers; pull bars on the front.
+// Needs: drawers slide -y; stop tabs on drawer side walls hit the front lintel at 50 mm travel; drawers inserted from the open back, then back plate fitted.
+// Checks: clearance, single solid parts, size.
+param c = 1.0
+let dz = 44
+part box material PLA {
+  body = box(120, 97.5, h: 90) at {x: 0, y: -1.25, z: 0}
+  low  = cut box(115, 99, h: 40) at {x: 0, y: -1.25, z: 3}
+  up   = cut box(115, 99, h: 40) at {x: 0, y: -1.25, z: 47}
+  lint1 = add box(115, 4, h: 4) at {x: 0, y: -48, z: 39}
+  lint2 = add box(115, 4, h: 4) at {x: 0, y: -48, z: 83}
+}
+part back material PLA {
+  plate = box(120, 2.5, h: 90) at {x: 0, y: 48.75, z: 0}
+}
+part low_drawer material PLA {
+  tray  = box(111, 91, h: 33) at {x: 0, y: -1.5, z: 3.5}
+  hol   = cut pocket(inset: 2.5, depth: 30) on tray.top
+  front = add box(111, 3, h: 34) at {x: 0, y: -48.5, z: 3.5}
+  pull  = add box(36, 9, h: 6) at {x: 0, y: -54, z: 17}
+  tabs  = add box(8, 4, h: 5) at [{x: -51.5, y: 7, z: 35}, {x: 51.5, y: 7, z: 35}]
+}
+part up_drawer material PLA {
+  tray  = box(111, 91, h: 33) at {x: 0, y: -1.5, z: 47.5}
+  hol   = cut pocket(inset: 2.5, depth: 30) on tray.top
+  front = add box(111, 3, h: 34) at {x: 0, y: -48.5, z: 47.5}
+  pull  = add box(36, 9, h: 6) at {x: 0, y: -54, z: 61}
+  tabs  = add box(8, 4, h: 5) at [{x: -51.5, y: 7, z: 79}, {x: 51.5, y: 7, z: 79}]
+}
+assembly {
+  low_drawer slide -y range [0, 51]
+  up_drawer slide -y range [0, 51]
+}
+check single_solid(box)
+check gap(low_drawer, box) >= 0.2
+check gap(up_drawer, box) >= 0.2
+check min_wall(low_drawer) >= 1.6

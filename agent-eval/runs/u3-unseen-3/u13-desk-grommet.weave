@@ -1,0 +1,54 @@
+design desk_grommet "Two-piece 60 mm desk cable grommet with rotating quarter-notch cap"
+
+param hole_d     = 60       // desk hole
+param desk_t     = 25       // desktop thickness
+param interf     = 0.2      // diametral press-fit interference
+param wall       = 2.5 in 1.6..4
+param flange_d   = 76
+param flange_t   = 5
+param recess_d   = 66
+param recess_dep = 2.5
+param cap_clear  = 0.3      // radial clearance cap-to-recess
+param cap_t      = 2.4
+
+let sleeve_od = hole_d + interf
+let bore_d    = sleeve_od - 2 * wall
+let br        = bore_d / 2
+let floor_z   = flange_t - recess_dep
+let cap_d     = recess_d - 2 * cap_clear
+// quarter-circle sector (x>0, y>0) matching the bore
+let sector = [[0, 0], [br, 0], [br*cos(15), br*sin(15)], [br*cos(30), br*sin(30)], [br*cos(45), br*sin(45)], [br*cos(60), br*sin(60)], [br*cos(75), br*sin(75)], [0, br]]
+
+part desk reference color "#a08060" {
+  top  = box(140, 140, h: desk_t) at {x: 0, y: 0, z: -desk_t}
+  // shown as installed: the 60 mm hole is pressed open to the sleeve OD (0.2 mm interference)
+  hole = cut cylinder(d: sleeve_od, h: desk_t + 2) at {x: 0, y: 0, z: -desk_t - 1}
+}
+
+part sleeve material PETG color "#303030" {
+  flange = cylinder(d: flange_d, h: flange_t)
+  tube   = add cylinder(d: sleeve_od, h: desk_t - 1) at {x: 0, y: 0, z: -(desk_t - 1)}
+  bore   = cut cylinder(d: bore_d, h: desk_t) at {x: 0, y: 0, z: -desk_t}
+  recess = cut cylinder(d: recess_d, depth: recess_dep) on flange.top
+  window = cut polygon(sector, h: floor_z + 0.2) at {x: 0, y: 0, z: -0.1}
+  lead   = chamfer tube.bottom.edges 0.8
+  edge   = fillet flange.top.edges 1.2
+}
+
+part cap material PETG color "#505050" {
+  disc  = cylinder(d: cap_d, h: cap_t) at {x: 0, y: 0, z: floor_z}
+  notch = cut box(cap_d / 2 + 1, cap_d / 2 + 1, h: cap_t + 1) at {x: cap_d / 4 + 0.5, y: cap_d / 4 + 0.5, z: floor_z - 0.5}
+  grip  = add rounded_box(size(26, 5), h: 3, r: 2) on disc.top at {x: -16, y: -1}
+  soft  = fillet grip.top.edges 1
+}
+
+assembly {
+  cap hinge +z at {x: 0, y: 0, z: 0} range [0, 90] "turn 90 deg to close cable opening"
+}
+
+check single_solid(sleeve)
+check single_solid(cap)
+check min_wall(sleeve) >= 1.6
+check width(cap.disc) <= recess_d - 0.5
+check width(sleeve.window) >= 27
+check width(sleeve.tube) >= hole_d + interf   // press fit: 0.2 mm over the 60 mm desk hole

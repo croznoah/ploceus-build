@@ -1,0 +1,55 @@
+[
+  {
+    "id": "u23-plant-trellis",
+    "kind": "unseen-load",
+    "judge": true,
+    "steps": [
+      "A fan-shaped trellis that pushes into the soil of a 15 cm pot for a climbing plant: 300 mm tall above the soil with a 60 mm spike below, five ribs fanning out from the base to about 180 mm wide at the top, joined by three curved cross bars. It has to survive the plant pulling sideways with about 5 N at the top without snapping where it leaves the soil, printed in PETG, and print flat in one piece."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u24-lamp-arm",
+    "kind": "unseen-motion",
+    "judge": true,
+    "steps": [
+      "A small desk lamp arm for a 40 mm round LED puck (12 mm thick): a weighted round base, a lower arm on a hinge at the base, an upper arm on an elbow hinge, and a head that tilts on a third hinge. Each hinge should hold its angle by friction from an M4 bolt through it. The lamp must not tip over with both arms stretched out level.",
+      "Route a channel for a 4 mm cable along both arms so the cable stays hidden, and make sure the hinges still have their full range with the cable in place."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u25-hex-bin-wall",
+    "kind": "unseen-assembly",
+    "judge": true,
+    "steps": [
+      "Wall storage made of hexagonal bins, 70 mm across the flats and 60 mm deep, open at the front with a sloped scoop lip, that slot onto a wall plate and also lock to their neighbours on any of the six sides with a dovetail so I can build a honeycomb on the wall. Make the wall plate for three bins and two bins locked to it."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u26-whale-tape",
+    "kind": "unseen-looks",
+    "judge": true,
+    "steps": [
+      "A desktop tape dispenser shaped like a whale, for a standard 19 mm wide roll with a 25 mm core: the tape comes out of its mouth over a serrated cutting edge, the tail curls up at the back, and the body is heavy-feeling and stable enough to tear tape one-handed."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  }
+]

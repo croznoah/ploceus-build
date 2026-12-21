@@ -1,0 +1,15 @@
+design kitty_pot "Cat-eared mini succulent planter"
+param d = 70 in 50..100
+param h = 60 in 40..90
+param wall = 2.4 in 1.6..4
+let r = d/2
+part pot material PETG color "#f4b6c2" {
+  body  = revolve(polygon([0,0], [r-6,0], spline([r,8], [r+1,h*0.6]), [r-1,h], [r-1-wall,h], spline([r+1-wall,h*0.6], [r-wall,10], [r-6-wall/2,wall+1]), [r-12,wall+1], [0,wall+1]))
+  drain = cut hole(d: 6) on body.bottom through 5
+  ear_l = add cone(d1: 12, d2: 2, h: 13) at {x: -22, y: -24, z: h-2}
+  ear_r = add cone(d1: 12, d2: 2, h: 13) at {x: 22, y: -24, z: h-2}
+  eye_l = add sphere(d: 6) at {x: -11, y: -r+0.5, z: h*0.6}
+  eye_r = add sphere(d: 6) at {x: 11, y: -r+0.5, z: h*0.6}
+}
+check single_solid(pot)
+check min_wall(pot) >= 1.6

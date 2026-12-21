@@ -1,0 +1,44 @@
+design trinket_box "80x60x40 trinket box with lid on a printed pin hinge"
+
+param w    = 80     // width along the hinge
+param d    = 60     // depth
+param h    = 33     // box height
+param t    = 7      // lid thickness
+param wall = 2.4
+param c    = 0.5    // knuckle side gap
+param pin_d = 3.0
+let kd  = 8                 // knuckle diameter
+let ay  = d/2 + 5           // hinge axis behind back wall
+let az  = h + t/2           // axis at mid-lid height
+let seg = w / 5             // box, lid, box, lid, box
+
+part box material PLA {
+  body   = rounded_box(size(w, d), h: h, r: 5)
+  hollow = cut pocket(inset: wall, depth: h - 2, r: 3) on body.top
+  webs   = add box(seg - c, ay - d/2, h: az - h + 6) at [{x: -2*seg, y: (ay + d/2)/2, z: h - 6}, {x: 0, y: (ay + d/2)/2, z: h - 6}, {x: 2*seg, y: (ay + d/2)/2, z: h - 6}]
+  knuckles = add cylinder(d: kd, h: seg - c) at [{x: -2.5*seg + c/2, y: ay, z: az}, {x: -0.5*seg + c/2, y: ay, z: az}, {x: 1.5*seg + c/2, y: ay, z: az}] along +x
+  bore   = cut hole(d: pin_d + 0.15, depth: w + 2) at {x: -w/2 - 1, y: ay, z: az} along +x
+}
+
+part lid material PLA {
+  plate  = rounded_box(size(w, d), h: t, r: 5) at {x: 0, y: 0, z: h}
+  lip    = add rounded_box(size(w - 2*wall - 0.6, d - 2*wall - 0.6), h: 2.5, r: 2.7) at {x: 0, y: 0, z: h - 2.5}
+  recess = cut rounded_box(size(w - 2*wall - 4.6, d - 2*wall - 4.6), h: 2.5, r: 1) at {x: 0, y: 0, z: h - 2.5}
+  leaves = add box(seg - c, ay - d/2, h: t) at [{x: -seg, y: (ay + d/2)/2, z: h}, {x: seg, y: (ay + d/2)/2, z: h}]
+  knuckles = add cylinder(d: kd, h: seg - c) at [{x: -1.5*seg + c/2, y: ay, z: az}, {x: 0.5*seg + c/2, y: ay, z: az}] along +x
+  bore   = cut hole(d: pin_d + 0.4, depth: w + 2) at {x: -w/2 - 1, y: ay, z: az} along +x
+  thumb  = add box(20, 3, h: 2) at {x: 0, y: -d/2 - 1.5, z: h + t - 2}
+}
+
+part pin material PLA {
+  shaft = cylinder(d: pin_d, h: w - 0.5) at {x: -w/2, y: ay, z: az} along +x
+  head  = add cylinder(d: 6, h: 1.5) at {x: -w/2 - 1.5, y: ay, z: az} along +x
+}
+
+assembly {
+  lid hinge -x at {y: ay, z: az} range [0, 115] "lid opens"
+}
+
+check single_solid(box)
+check single_solid(lid)
+check min_wall(box) >= 1.6

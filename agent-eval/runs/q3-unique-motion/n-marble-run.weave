@@ -1,0 +1,53 @@
+design marble_run "4-level zigzag marble run for 16 mm marbles, shelf-standing block"
+param marble = 16
+param slope = 3.5 in 2.5..6
+param W = 180
+param D = 40
+param gd = 21          // groove depth into the front face
+param gh = 20          // groove height (marble 16 + 4 headroom)
+param slab = 4         // shelf between levels
+param endw = 10        // end walls
+param base_t = 6
+param top_t = 7
+param lip = 3          // front lip height that keeps marbles in
+param lip_t = 2
+param notch = 21       // drop hole width along x
+let xa = -W/2 + endw
+let xb = W/2 - endw
+let run = (xb - xa) * tan(slope)
+let pitch = run + gh + slab
+let H = base_t + run + 3*pitch + gh + top_t
+let fy = -D/2
+
+let zH1 = base_t + run + 3*pitch
+let zL1 = zH1 - run
+let zH2 = base_t + run + 2*pitch
+let zL2 = zH2 - run
+let zH3 = base_t + run + 1*pitch
+let zL3 = zH3 - run
+let zH4 = base_t + run + 0*pitch
+let zL4 = zH4 - run
+
+part body material PLA print: +y color "#3a7bd5" {
+  block = rounded_box(W, D, h: H, r: 5)
+  groove1 = cut polygon([xa, zH1], [xb, zL1], [xb, zL1 + gh], [xa, zH1 + gh], h: gd) at {x: 0, y: fy, z: 0} along +y
+  lip1 = add polygon([xa, zH1 - 1], [xb, zL1 - 1], [xb, zL1 + lip], [xa, zH1 + lip], h: lip_t) at {x: 0, y: fy, z: 0} along +y
+  groove2 = cut polygon([xa, zL2], [xb, zH2], [xb, zH2 + gh], [xa, zL2 + gh], h: gd) at {x: 0, y: fy, z: 0} along +y
+  lip2 = add polygon([xa, zL2 - 1], [xb, zH2 - 1], [xb, zH2 + lip], [xa, zL2 + lip], h: lip_t) at {x: 0, y: fy, z: 0} along +y
+  groove3 = cut polygon([xa, zH3], [xb, zL3], [xb, zL3 + gh], [xa, zH3 + gh], h: gd) at {x: 0, y: fy, z: 0} along +y
+  lip3 = add polygon([xa, zH3 - 1], [xb, zL3 - 1], [xb, zL3 + lip], [xa, zH3 + lip], h: lip_t) at {x: 0, y: fy, z: 0} along +y
+  groove4 = cut polygon([xa, zL4], [xb, zH4], [xb, zH4 + gh], [xa, zL4 + gh], h: gd) at {x: 0, y: fy, z: 0} along +y
+  lip4 = add polygon([xa, zL4 - 1], [xb, zH4 - 1], [xb, zH4 + lip], [xa, zL4 + lip], h: lip_t) at {x: 0, y: fy, z: 0} along +y
+  entry = cut polygon([xa - 1, zH1 + gh - 2], [xa + notch, zH1 + gh - 2], [xa + notch, H + 1], [xa - 1, H + 1], h: gd) at {x: 0, y: fy, z: 0} along +y
+  drop1 = cut polygon([xb - notch, zL1 - slab - 2], [xb + 1, zL1 - slab - 2], [xb + 1, zL1 + lip + 2], [xb - notch, zL1 + lip + 2], h: gd) at {x: 0, y: fy, z: 0} along +y
+  drop2 = cut polygon([xa - 1, zL2 - slab - 2], [xa + notch, zL2 - slab - 2], [xa + notch, zL2 + lip + 2], [xa - 1, zL2 + lip + 2], h: gd) at {x: 0, y: fy, z: 0} along +y
+  drop3 = cut polygon([xb - notch, zL3 - slab - 2], [xb + 1, zL3 - slab - 2], [xb + 1, zL3 + lip + 2], [xb - notch, zL3 + lip + 2], h: gd) at {x: 0, y: fy, z: 0} along +y
+}
+
+part ball reference color "#e04040" {
+  m = sphere(d: marble) at {x: xa + 10, y: fy + gd/2 + 1, z: zH1 + marble/2 + 1.5}
+}
+check single_solid(body)
+check min_wall(body) >= 1.6
+check lands(ball, in: body)
+check fits_bed(body, bed: size(220, 220, 250))

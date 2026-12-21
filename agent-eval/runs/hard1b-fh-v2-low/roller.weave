@@ -1,0 +1,31 @@
+design seam_roller "wallpaper seam roller, 38x30 wheel on 6mm pin"
+param wheel_d = 38
+param wheel_w = 30
+param pin_d = 6
+param side_gap = 0.6
+param arm_t = 4
+param grip_l = 100
+let ax = 25
+let gap_in = wheel_w + 2*side_gap
+let arm_x = gap_in/2 + arm_t/2
+let top = ax + wheel_d/2 + 3
+
+part pin reference {
+  rod = cylinder(d: pin_d, h: gap_in + 2*arm_t + 4) at {x: -(gap_in/2 + arm_t + 2), y: 0, z: ax} along +x
+}
+part wheel material TPU {
+  rim  = cylinder(d: wheel_d, h: wheel_w) at {x: -wheel_w/2, y: 0, z: ax} along +x
+  bore = cut cylinder(d: pin_d + 0.6, h: wheel_w + 2) at {x: -wheel_w/2 - 1, y: 0, z: ax} along +x
+}
+part fork material PETG {
+  arm_l  = box(arm_t, 16, h: top + 4 - (ax - 9)) at {x: -arm_x, y: 0, z: ax - 9}
+  arm_r  = add box(arm_t, 16, h: top + 4 - (ax - 9)) at {x: arm_x, y: 0, z: ax - 9}
+  bridge = add box(gap_in + 2*arm_t, 16, h: 6) at {x: 0, y: 0, z: top}
+  neck   = add cone(d1: 14, d2: 24, h: 12) at {x: 0, y: 0, z: top + 6}
+  grip   = add cylinder(d: 24, h: grip_l) at {x: 0, y: 0, z: top + 18}
+  pinh   = cut cylinder(d: pin_d + 0.15, h: 60) at {x: -30, y: 0, z: ax} along +x
+  soft   = fillet outside 1.5
+}
+check single_solid(fork)
+check gap(wheel, fork) >= 0.5
+check min_wall(fork) >= 1.6

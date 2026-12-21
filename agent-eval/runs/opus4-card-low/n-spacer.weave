@@ -1,0 +1,7 @@
+design spacer "Round spacer 20x12 with 8.5 bore"
+part spacer {
+  body = cylinder(d: 20, h: 12)
+  bore = cut hole(d: 8.5) on body.top through
+  ch = chamfer edges(body.side, body.top) 1
+  ch2 = chamfer edges(body.side, body.bottom) 1
+}

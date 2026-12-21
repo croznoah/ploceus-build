@@ -1,0 +1,101 @@
+pill_box: Weekly pill organiser: 7 compartments, each with a print-in-place hinged lid
+built in 6008 ms, 8 parts, 0 errors, 0 warnings; 4 checks pass
+untested: nothing is modelled in `box.wells` 180.4 x 30 x 20.4 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part box (PLA): 183.6 x 42.5 x 22 mm (x -91.8..91.8, y -34..8.5, z 0..22), 45,769.1 mm³, 198 faces, keeps 103.6 ml of water standing after a rinse (20.4 mm deep), 7 holes or loops through
+  body    rounded_box 183.6x34x22 r3 at …                 +137,162 mm³  [x -91.8..91.8, y -34..0, z 0..22]
+  wells   rounded_box 24.4x30x22 r3 x7                    −103,426 mm³  [x -90.2..90.2, y -31.6..-1.6, z 1.6..22]
+  webs    box 16.533x4.5x16.5 x6                          +7,365.6 mm³  [x -73.27..73.27, y 0..4.5, z 0..16.5]
+  knuck   cylinder d8 h16.533 along +x x6                 +2,493.2 mm³  [x -73.27..73.27, y 4.5..8.5, z 8.5..16.5]
+  ewebs   box 9.067x4.5x16.5 x2                           +1,346.4 mm³  [x -91.8..91.8, y 0..4.5, z 0..16.5]
+  eknuck  cylinder d8 h9.067 along +x x2                    +455.7 mm³  [x -91.8..91.8, y 4.5..8.5, z 8.5..16.5]
+  pin     cylinder d3 h183.6 at … along +x                  +468.4 mm³  [x -82.73..82.73, y 3..6, z 11..14]
+  day1    text "M" size 9 h0.6 on body.side(-y) at …         −18.6 mm³  [x -82.24..-73.76, y -34..-33.4, z 6.5..15.5]
+  day2    text "T" size 9 h0.6 on body.side(-y) at …          −9.2 mm³  [x -55.41..-48.59, y -34..-33.4, z 6.5..15.5]
+  day3    text "W" size 9 h0.6 on body.side(-y) at …         −21.8 mm³  [x -32.05..-19.95, y -34..-33.4, z 6.5..15.5]
+  day4    text "T" size 9 h0.6 on body.side(-y) at …          −9.2 mm³  [x -3.41..3.41, y -34..-33.4, z 6.5..15.5]
+  day5    text "F" size 9 h0.6 on body.side(-y) at …         −10.7 mm³  [x 23.33..28.67, y -34..-33.4, z 6.5..15.5]
+  day6    text "S" size 9 h0.6 on body.side(-y) at …         −13.6 mm³  [x 48.72..55.3, y -34..-33.4, z 6.35..15.65]
+  day7    text "S" size 9 h0.6 on body.side(-y) at …         −13.6 mm³  [x 74.72..81.3, y -34..-33.4, z 6.35..15.65]
+
+part lid1 (PLA): 25.6 x 48.5 x 16.5 mm (x -90.8..-65.2, y 0.5..49, z 0..16.5), 4,346.7 mm³, 33 faces, 1 hole or loop through
+  plate    rounded_box 25.6x34x3 r2 at …            +2,600.9 mm³  [x -90.8..-65.2, y 9..43, z 0..3]
+  lip      rounded_box 23.8x27.9x1.4 r2.7 at …        +920.9 mm³  [x -89.9..-66.1, y 12.4..40.3, z 3..4.4]
+  tab      rounded_box 12x10x1.6 r3 at …                +109 mm³  [x -84..-72, y 43..49, z 0..1.6]
+  leaf     box 8.667x4.5x12.5 at …                    +487.5 mm³  [x -82.33..-73.67, y 4.5..9, z 0..12.5]
+  knuckle  cylinder d8 h8.667 at … along +x           +326.7 mm³  [x -82.33..-73.67, y 0.5..8.5, z 8.5..16.5]
+  bore     cylinder d3.8 h10.667 at … along +x         −98.3 mm³  [x -82.33..-73.67, y 2.6..6.4, z 10.6..14.4]
+
+part lid2 (PLA): 25.6 x 48.5 x 16.5 mm (x -64.8..-39.2, y 0.5..49, z 0..16.5), 4,346.7 mm³, 33 faces, 1 hole or loop through
+  plate    rounded_box 25.6x34x3 r2 at …            +2,600.9 mm³  [x -64.8..-39.2, y 9..43, z 0..3]
+  lip      rounded_box 23.8x27.9x1.4 r2.7 at …        +920.9 mm³  [x -63.9..-40.1, y 12.4..40.3, z 3..4.4]
+  tab      rounded_box 12x10x1.6 r3 at …                +109 mm³  [x -58..-46, y 43..49, z 0..1.6]
+  leaf     box 8.667x4.5x12.5 at …                    +487.5 mm³  [x -56.33..-47.67, y 4.5..9, z 0..12.5]
+  knuckle  cylinder d8 h8.667 at … along +x           +326.7 mm³  [x -56.33..-47.67, y 0.5..8.5, z 8.5..16.5]
+  bore     cylinder d3.8 h10.667 at … along +x         −98.3 mm³  [x -56.33..-47.67, y 2.6..6.4, z 10.6..14.4]
+
+part lid3 (PLA): 25.6 x 48.5 x 16.5 mm (x -38.8..-13.2, y 0.5..49, z 0..16.5), 4,346.7 mm³, 33 faces, 1 hole or loop through
+  plate    rounded_box 25.6x34x3 r2 at …            +2,600.9 mm³  [x -38.8..-13.2, y 9..43, z 0..3]
+  lip      rounded_box 23.8x27.9x1.4 r2.7 at …        +920.9 mm³  [x -37.9..-14.1, y 12.4..40.3, z 3..4.4]
+  tab      rounded_box 12x10x1.6 r3 at …                +109 mm³  [x -32..-20, y 43..49, z 0..1.6]
+  leaf     box 8.667x4.5x12.5 at …                    +487.5 mm³  [x -30.33..-21.67, y 4.5..9, z 0..12.5]
+  knuckle  cylinder d8 h8.667 at … along +x           +326.7 mm³  [x -30.33..-21.67, y 0.5..8.5, z 8.5..16.5]
+  bore     cylinder d3.8 h10.667 at … along +x         −98.3 mm³  [x -30.33..-21.67, y 2.6..6.4, z 10.6..14.4]
+
+part lid4 (PLA): 25.6 x 48.5 x 16.5 mm (x -12.8..12.8, y 0.5..49, z 0..16.5), 4,346.7 mm³, 33 faces, 1 hole or loop through
+  plate    rounded_box 25.6x34x3 r2 at …            +2,600.9 mm³  [x -12.8..12.8, y 9..43, z 0..3]
+  lip      rounded_box 23.8x27.9x1.4 r2.7 at …        +920.9 mm³  [x -11.9..11.9, y 12.4..40.3, z 3..4.4]
+  tab      rounded_box 12x10x1.6 r3 at …                +109 mm³  [x -6..6, y 43..49, z 0..1.6]
+  leaf     box 8.667x4.5x12.5 at …                    +487.5 mm³  [x -4.33..4.33, y 4.5..9, z 0..12.5]
+  knuckle  cylinder d8 h8.667 at … along +x           +326.7 mm³  [x -4.33..4.33, y 0.5..8.5, z 8.5..16.5]
+  bore     cylinder d3.8 h10.667 at … along +x         −98.3 mm³  [x -4.33..4.33, y 2.6..6.4, z 10.6..14.4]
+
+part lid5 (PLA): 25.6 x 48.5 x 16.5 mm (x 13.2..38.8, y 0.5..49, z 0..16.5), 4,346.7 mm³, 33 faces, 1 hole or loop through
+  plate    rounded_box 25.6x34x3 r2 at …            +2,600.9 mm³  [x 13.2..38.8, y 9..43, z 0..3]
+  lip      rounded_box 23.8x27.9x1.4 r2.7 at …        +920.9 mm³  [x 14.1..37.9, y 12.4..40.3, z 3..4.4]
+  tab      rounded_box 12x10x1.6 r3 at …                +109 mm³  [x 20..32, y 43..49, z 0..1.6]
+  leaf     box 8.667x4.5x12.5 at …                    +487.5 mm³  [x 21.67..30.33, y 4.5..9, z 0..12.5]
+  knuckle  cylinder d8 h8.667 at … along +x           +326.7 mm³  [x 21.67..30.33, y 0.5..8.5, z 8.5..16.5]
+  bore     cylinder d3.8 h10.667 at … along +x         −98.3 mm³  [x 21.67..30.33, y 2.6..6.4, z 10.6..14.4]
+
+part lid6 (PLA): 25.6 x 48.5 x 16.5 mm (x 39.2..64.8, y 0.5..49, z 0..16.5), 4,346.7 mm³, 33 faces, 1 hole or loop through
+  plate    rounded_box 25.6x34x3 r2 at …            +2,600.9 mm³  [x 39.2..64.8, y 9..43, z 0..3]
+  lip      rounded_box 23.8x27.9x1.4 r2.7 at …        +920.9 mm³  [x 40.1..63.9, y 12.4..40.3, z 3..4.4]
+  tab      rounded_box 12x10x1.6 r3 at …                +109 mm³  [x 46..58, y 43..49, z 0..1.6]
+  leaf     box 8.667x4.5x12.5 at …                    +487.5 mm³  [x 47.67..56.33, y 4.5..9, z 0..12.5]
+  knuckle  cylinder d8 h8.667 at … along +x           +326.7 mm³  [x 47.67..56.33, y 0.5..8.5, z 8.5..16.5]
+  bore     cylinder d3.8 h10.667 at … along +x         −98.3 mm³  [x 47.67..56.33, y 2.6..6.4, z 10.6..14.4]
+
+part lid7 (PLA): 25.6 x 48.5 x 16.5 mm (x 65.2..90.8, y 0.5..49, z 0..16.5), 4,346.7 mm³, 33 faces, 1 hole or loop through
+  plate    rounded_box 25.6x34x3 r2 at …            +2,600.9 mm³  [x 65.2..90.8, y 9..43, z 0..3]
+  lip      rounded_box 23.8x27.9x1.4 r2.7 at …        +920.9 mm³  [x 66.1..89.9, y 12.4..40.3, z 3..4.4]
+  tab      rounded_box 12x10x1.6 r3 at …                +109 mm³  [x 72..84, y 43..49, z 0..1.6]
+  leaf     box 8.667x4.5x12.5 at …                    +487.5 mm³  [x 73.67..82.33, y 4.5..9, z 0..12.5]
+  knuckle  cylinder d8 h8.667 at … along +x           +326.7 mm³  [x 73.67..82.33, y 0.5..8.5, z 8.5..16.5]
+  bore     cylinder d3.8 h10.667 at … along +x         −98.3 mm³  [x 73.67..82.33, y 2.6..6.4, z 10.6..14.4]
+
+checks
+  pass  single_solid(box)
+  pass  min_wall(box) >= 1.2  (min_wall(box) is 1.471 mm, between `body.corner(+x+y)` and `wells.corner(+x+y)[7]` near (90.9, -4, 15.2))
+  pass  gap(box, lid1) >= c  (gap(box, lid1) is 0.4 mm)
+  pass  volume(box.wells) >= 80 ml  (volume(box.wells) is 103426 mm³ (103.4 ml))
+note: wheels: `lid1`, `lid2`, `lid3`, `lid4`, `lid5`, `lid6`, `lid7` turn on level axes and reach the floor (z = 0), but `box` reaches it too: it rests on that and slides. To roll, the wheels must reach lower than everything else (axles higher than the wheel radius above the underside)
+note: motion: `lid1` hinge about +x through (0, 4.5, 12.5), 0..180°: moves freely, hits nothing
+note: motion: `lid2` hinge about +x through (0, 4.5, 12.5), 0..180°: moves freely, hits nothing
+note: motion: `lid3` hinge about +x through (0, 4.5, 12.5), 0..180°: moves freely, hits nothing
+note: motion: `lid4` hinge about +x through (0, 4.5, 12.5), 0..180°: moves freely, hits nothing
+note: motion: `lid5` hinge about +x through (0, 4.5, 12.5), 0..180°: moves freely, hits nothing
+note: motion: `lid6` hinge about +x through (0, 4.5, 12.5), 0..180°: moves freely, hits nothing
+note: motion: `lid7` hinge about +x through (0, 4.5, 12.5), 0..180°: moves freely, hits nothing
+note: print in place: `lid1` and `box` interlock (around x -90.8..-65.2, y 0.5..8.5, z 0..16.5) and print together, already assembled: they are 0.4 mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together
+note: print in place: `lid2` and `box` interlock (around x -64.8..-39.2, y 0.5..8.5, z 0..16.5) and print together, already assembled: they are 0.4 mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together
+note: print in place: `lid3` and `box` interlock (around x -38.8..-13.2, y 0.5..8.5, z 0..16.5) and print together, already assembled: they are 0.4 mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together
+note: print in place: `lid4` and `box` interlock (around x -12.8..12.8, y 0.5..8.5, z 0..16.5) and print together, already assembled: they are 0.4 mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together
+note: print in place: `lid5` and `box` interlock (around x 13.2..38.8, y 0.5..8.5, z 0..16.5) and print together, already assembled: they are 0.4 mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together
+note: print in place: `lid6` and `box` interlock (around x 39.2..64.8, y 0.5..8.5, z 0..16.5) and print together, already assembled: they are 0.4 mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together
+note: print in place: `lid7` and `box` interlock (around x 65.2..90.8, y 0.5..8.5, z 0..16.5) and print together, already assembled: they are 0.4 mm apart at the closest, each stands on the bed or on the other, and nothing flat lies over a thin gap. Printed as separate parts they could not be put together
+note: stands on the table (z 0) on: `box.body` within x -91.8..91.8, y -34..4.5; `box.webs` (6 copies) within x -73.3..73.3, y 0..4.5; `box.ewebs` (2 copies) within x -91.8..91.8, y 0..4.5; `lid1.plate` within x -90.8..-65.2, y 4.5..49; `lid1.tab` within x -84..-72, y 43..49; `lid1.leaf` within x -82.3..-73.7, y 4.5..9; `lid2.plate` within x -64.8..-39.2, y 4.5..49; `lid2.tab` within x -58..-46, y 43..49; `lid2.leaf` within x -56.3..-47.7, y 4.5..9; `lid3.plate` within x -38.8..-13.2, y 4.5..49; `lid3.tab` within x -32..-20, y 43..49; `lid3.leaf` within x -30.3..-21.7, y 4.5..9; `lid4.plate` within x -12.8..12.8, y 4.5..49; `lid4.tab` within x -6..6, y 43..49; `lid4.leaf` within x -4.3..4.3, y 4.5..9; `lid5.plate` within x 13.2..38.8, y 4.5..49; `lid5.tab` within x 20..32, y 43..49; `lid5.leaf` within x 21.7..30.3, y 4.5..9; `lid6.plate` within x 39.2..64.8, y 4.5..49; `lid6.tab` within x 46..58, y 43..49; `lid6.leaf` within x 47.7..56.3, y 4.5..9; `lid7.plate` within x 65.2..90.8, y 4.5..49; `lid7.tab` within x 72..84, y 43..49; `lid7.leaf` within x 73.7..82.3, y 4.5..9
+note: bill of materials: make box (56.8 g PLA, 45.8 cm³), lid1 (5.4 g PLA, 4.3 cm³), lid2 (5.4 g PLA, 4.3 cm³), lid3 (5.4 g PLA, 4.3 cm³), lid4 (5.4 g PLA, 4.3 cm³), lid5 (5.4 g PLA, 4.3 cm³), lid6 (5.4 g PLA, 4.3 cm³), lid7 (5.4 g PLA, 4.3 cm³)
+note: gaps between parts: `box` to `lid1` 0.4 mm at the closest, near (-74.6, 5.1, 10.9); `box` to `lid2` 0.4 mm at the closest, near (-48.6, 5.1, 10.9); `box` to `lid3` 0.4 mm at the closest, near (-28.4, 3.5, 13.9); `box` to `lid4` 0.4 mm at the closest, near (3.4, 5.1, 10.9); `box` to `lid5` 0.4 mm at the closest, near (23.6, 3.5, 13.9); `box` to `lid6` 0.4 mm at the closest, near (55.4, 5.1, 10.9); `box` to `lid7` 0.4 mm at the closest, near (75.6, 3.5, 13.9); `lid1` to `lid2` 0.4 mm at the closest, near (-65, 11, 0); `lid2` to `lid3` 0.4 mm at the closest, near (-39, 11, 0); `lid3` to `lid4` 0.4 mm at the closest, near (-13, 11, 0); `lid4` to `lid5` 0.4 mm at the closest, near (13, 11, 0); `lid5` to `lid6` 0.4 mm at the closest, near (39, 11, 0); `lid6` to `lid7` 0.4 mm at the closest, near (65, 11, 0); 15 other pairs more than 10 mm apart
+note: hollows with nothing modelled in them: `box.wells` 180.4 x 30 x 20.4 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note: checked: the solids are valid and closed; 28 pairs of parts for overlap (0 overlap); 7 joints through their range of motion; walls at least 0.8 mm thick; standing water and tipping over, as modelled. Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength, overhangs and supports (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)

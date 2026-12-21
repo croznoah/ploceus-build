@@ -1,0 +1,55 @@
+design desk_rod_clamp "C-clamp holding a 10 mm rod upright at a desk edge, tightened by an M8 bolt from below"
+
+param desk_t   = 40 in 10..40 "desk top thickness shown"
+param rod_d    = 10
+param width    = 30   "clamp width along the edge"
+param reach    = 50   "how far the jaws reach over the desk"
+param spine_t  = 12
+param top_t    = 10
+param low_t    = 14
+param pad_h    = 6
+param boss_d   = 24
+
+let desk_top  = 40
+let low_top   = desk_top - 40 - pad_h - 4      // throat fits 40 mm desk + pad + 4 mm spare
+let low_bot   = low_top - low_t
+let bolt_x    = reach - 20
+let rod_x     = -spine_t - boss_d/2 + 2
+let pad_top   = desk_top - desk_t
+
+part desk reference fixed color "#b08b5a" {
+  slab = box(160, 140, h: desk_t) at {x: 80, y: 0, z: desk_top - desk_t}
+}
+
+part rod reference color "#c0c0c0" {
+  shaft = cylinder(d: rod_d, h: 200) at {x: rod_x, y: 0, z: 5}
+}
+
+part bolt reference color "#555555" {
+  head  = cylinder(d: 13, h: 8) at {x: bolt_x, y: 0, z: pad_top - 4 - 58}
+  shank = add cylinder(d: 8, h: 50) at {x: bolt_x, y: 0, z: pad_top - 4 - 50}
+}
+
+part clamp material PETG color "#e8823a" {
+  spine  = box(spine_t, width, h: desk_top + top_t - low_bot) at {x: -spine_t/2, y: 0, z: low_bot}
+  upper  = add box(reach + spine_t, width, h: top_t) at {x: (reach - spine_t)/2, y: 0, z: desk_top}
+  lower  = add box(reach + spine_t, width, h: low_t) at {x: (reach - spine_t)/2, y: 0, z: low_bot}
+  boss   = add cylinder(d: boss_d, h: desk_top + top_t + 25 - low_bot) at {x: rod_x, y: 0, z: low_bot}
+  socket = cut hole(d: rod_d + 0.3) on boss.top through 70
+  set_sc = cut cylinder(d: 3.4, h: 16) at {x: rod_x - boss_d/2 - 2, y: 0, z: desk_top + top_t + 15} along +x
+  nut    = cut hex(M8 nut) on lower.bottom at {x: bolt_x, y: 0}
+  bore   = cut hole(d: 8.6) on lower.bottom at {x: bolt_x, y: 0} through low_t
+  r_top  = fillet upper.side(+x).edges 2
+  r_low  = fillet lower.side(+x).edges 2
+}
+
+part pad material PETG color "#333333" {
+  disc  = cylinder(d: 26, h: pad_h) at {x: bolt_x, y: 0, z: pad_top - pad_h}
+  seat  = cut hole(d: 8.4) on disc.bottom at {x: bolt_x, y: 0} through 4
+  soft  = fillet disc.top.edges 1
+}
+
+hardware M8x50 socket x1 at clamp.bore "tightening bolt, M8 nut in the trap"
+
+check single_solid(clamp)
+check min_wall(clamp) >= 2
