@@ -5,6 +5,7 @@
 
 pub mod corpus;
 pub mod history;
+pub mod limits;
 pub mod manifest;
 pub mod outcome;
 pub mod physical;
@@ -82,7 +83,7 @@ pub fn baseline_and_record(root: &std::path::Path, args: &[String], runner: &str
     ok
 }
 
-/// `panda corpus | sweep-all | physical | classify | seqfuzz …`, or `None` for another command.
+/// `panda corpus | sweep-all | physical | classify | seqfuzz | limits …`, or `None` for another command.
 pub fn dispatch(args: &[String]) -> Option<std::process::ExitCode> {
     let rest = args.get(1..).unwrap_or(&[]);
     Some(match args.first()?.as_str() {
@@ -91,6 +92,7 @@ pub fn dispatch(args: &[String]) -> Option<std::process::ExitCode> {
         "physical" => physical::run(rest),
         "classify" => outcome::run(rest),
         "seqfuzz" => seqfuzz::run(rest),
+        "limits" => limits::run(rest),
         _ => return None,
     })
 }
