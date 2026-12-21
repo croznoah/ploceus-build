@@ -22,10 +22,10 @@ const SEED: u64 = 0x3e7a_1001;
 
 /// (family, index, relation): the findings of `relation` on the case, and the case's own
 /// outcome when it failed.
-fn run(family: &str, index: u64, relation: Option<Relation>) -> (Option<String>, Vec<Finding>) {
+fn run(seed: u64, family: &str, index: u64, relation: Option<Relation>) -> (Option<String>, Vec<Finding>) {
     let rels: Vec<Relation> = relation.into_iter().collect();
     if let Some(f) = Family::parse(family) {
-        let c = make_case(f, SEED, index).expect("case builds");
+        let c = make_case(f, seed, index).expect("case builds");
         let base = match check_case(&c) {
             Outcome::Failed(e) => Some(e),
             _ => None,
@@ -33,7 +33,7 @@ fn run(family: &str, index: u64, relation: Option<Relation>) -> (Option<String>,
         (base, check_relations(&c, &rels))
     } else {
         let f = BlendFamily::parse(family).expect("family");
-        let c = make_blend_case(f, SEED, index).expect("case builds");
+        let c = make_blend_case(f, seed, index).expect("case builds");
         let o = check_blend_case(&c, &rels);
         let base = match o.outcome {
             Outcome::Failed(e) => Some(e),
@@ -44,12 +44,16 @@ fn run(family: &str, index: u64, relation: Option<Relation>) -> (Option<String>,
 }
 
 fn failures_of(cases: &[(&str, u64, Option<Relation>)]) -> Vec<String> {
+    failures_at(SEED, cases)
+}
+
+fn failures_at(seed: u64, cases: &[(&str, u64, Option<Relation>)]) -> Vec<String> {
     let mut out = Vec::new();
     for &(family, index, rel) in cases {
         if std::env::var("PANDA_CASE").is_ok_and(|only| !format!("{family} {index}").contains(only.as_str())) {
             continue;
         }
-        match std::panic::catch_unwind(|| run(family, index, rel)) {
+        match std::panic::catch_unwind(|| run(seed, family, index, rel)) {
             Err(_) => out.push(format!("{family} {index}: panicked")),
             Ok((base, fs)) => {
                 if let Some(e) = base {
@@ -136,6 +140,30 @@ fn known_spline_form_blends() {
 fn known_spline_form_near() {
     let r = Some(Relation::Nurbs);
     let f = failures_of(&[("near", 4, r), ("near", 7, r), ("near", 36, r), ("near", 47, r), ("near", 154, r), ("near", 236, r), ("near", 300, r), ("near", 383, r), ("near", 436, r), ("near", 992, r)]);
+    assert!(f.is_empty(), "{}", f.join("\n"));
+}
+
+/// The plain cases that failed on the second unseen seed (`fuzz_nightly --ops 33000 --seed
+/// 0x3e7a2002 --relations none`): invalid booleans of lofts, of a ball and a torus, of blobs,
+/// meshes that are not watertight, and the near-equal sequential fillet again.
+#[test]
+#[ignore = "known failure: base cases of seed 0x3e7a2002"]
+fn known_unseen_seed_base_failures() {
+    let f = failures_at(
+        0x3e7a_2002,
+        &[
+            ("loft", 135, None),
+            ("loftloft", 15, None),
+            ("loftloft", 112, None),
+            ("loftloft", 394, None),
+            ("loftloft", 626, None),
+            ("round", 33, None),
+            ("round", 365, None),
+            ("splines", 755, None),
+            ("seqblend", 483, None),
+            ("seqblend", 736, None),
+        ],
+    );
     assert!(f.is_empty(), "{}", f.join("\n"));
 }
 

@@ -422,7 +422,14 @@ fn check_result(c: &BlendCase, r: &Res) -> Result<(), String> {
                 return Err(format!("volume {v0:.6} -> {vol:.6} goes the wrong way"));
             }
         }
-        Op::Shell { .. } => {
+        Op::Shell { thickness, .. } => {
+            // Past the limit the body is thinner than two walls (one for an open top), which
+            // the kernel documents as coming out solid, unchanged ("parts thinner than two
+            // walls have no inside"). Unchanged is right there; anything else past it is not.
+            let thin = c.limit.is_some_and(|l| *thickness > l + 1e-9);
+            if thin && (*vol - v0).abs() <= 1e-9 * v0 {
+                return Ok(());
+            }
             if *vol <= 0.0 || *vol >= v0 {
                 return Err(format!("shell volume {vol:.6} outside (0, {v0:.6})"));
             }
