@@ -462,23 +462,22 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             let found = on_cut.iter().find_map(|&e| {
                 let ed = &upper.edges[e.ix()];
                 let (a, z) = (upper.vertices[ed.start.ix()].point, upper.vertices[ed.end.ix()].point);
-                let m = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
-                if wall.as_ref().is_some_and(|w| {
-                    let uv = w.project(m);
-                    w.eval(uv.x, uv.y).distance(m) > 1e-6
-                }) {
-                    return None;
-                }
-                if n == 1 {
-                    return (ed.start == ed.end && a.distance(q0) < 1e-5).then_some((e, true));
-                }
-                if a.distance(q0) < 1e-5 && z.distance(q1) < 1e-5 {
+                let ends = if n == 1 {
+                    (ed.start == ed.end && a.distance(q0) < 1e-5).then_some((e, true))
+                } else if a.distance(q0) < 1e-5 && z.distance(q1) < 1e-5 {
                     Some((e, true))
                 } else if z.distance(q0) < 1e-5 && a.distance(q1) < 1e-5 {
                     Some((e, false))
                 } else {
                     None
-                }
+                };
+                let m = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+                ends.filter(|_| {
+                    wall.as_ref().is_none_or(|w| {
+                        let uv = w.project(m);
+                        w.eval(uv.x, uv.y).distance(m) <= 1e-6
+                    })
+                })
             });
             let Some((e, fwd)) = found else { return Err(refuse("the walls' line the size in could not be traced")) };
             let ed = &upper.edges[e.ix()];
