@@ -1,0 +1,96 @@
+//! `fillet outside` on an extruded profile rounds its outlines whole and lists what it leaves
+//! sharp, longest first; a round that would leave a fin is not kept.
+//! (Own test binary: it sets PANDA_ROUND_BUDGET_S, which every build in the process reads, so
+//! a loaded machine does not send these designs down the time-budget fallback.)
+
+use panda_eval::{DigestOpts, Model, evaluate};
+
+fn build(src: &str) -> Model {
+    // Generous: these tests are about what is rounded, not about time.
+    unsafe { std::env::set_var("PANDA_ROUND_BUDGET_S", "120") };
+    evaluate(src)
+}
+
+fn w0524(m: &Model) -> &panda_lang::Diag {
+    m.diags.iter().find(|d| d.code == "W0524").expect("W0524")
+}
+
+/// A side profile with a spline top extruded along +y (the u26 whale). All at once the rounds
+/// met in zero thickness at the near-flat corner [-52, 10], and that one failure set aside the
+/// whole -y cap outline, the upright edges and the spline's top edges: 11 edges left sharp, the
+/// part's silhouette among them, all labelled `between shell.side(1) and shell.bottom`. Both cap
+/// outlines round whole, as `fillet shell.top.edges 10` rounds one; only creases between two
+/// side faces may be left, each listed with its own faces.
+#[test]
+fn an_extruded_profile_rounds_both_cap_outlines() {
+    let src = "part body {\n  shell = polygon([-46, 0], [70, 0, 10], [86, 16, 8], [86, 70], spline([80, 88], [66, 96], [25, 101], [-20, 94], [-50, 70], [-62, 45], [-58, 22]), [-52, 10], h: 50) at {x: 0, y: -25, z: 0} along +y\n  soft  = fillet outside 10\n}\n";
+    let m = build(src);
+    let r = panda_eval::digest(&m, src, "whale.panda");
+    assert_eq!(m.errors(), 0, "{r}");
+    let b = m.parts[0].body.as_ref().expect("body");
+    let caps: Vec<String> = (0..b.edges.len() as u32)
+        .map(panda_kernel::EdgeId)
+        .filter(|&e| panda_kernel::edge_is_sharp_outside(b, e))
+        .map(|e| b.edge_faces(e).iter().map(|f| b.faces[f.ix()].tag.to_string()).collect::<Vec<_>>().join("/"))
+        .filter(|t| t.contains("shell.top") || t.contains("shell.bottom"))
+        .collect();
+    assert!(caps.is_empty(), "cap outline edges left sharp: {caps:?}\n{r}");
+    // Whatever is left sharp is listed, by its own two faces, all of them side faces.
+    if let Some(w) = m.diags.iter().find(|d| d.code == "W0524") {
+        assert!(!w.message.contains("shell.top") && !w.message.contains("shell.bottom"), "{}", w.message);
+        let n: usize = w.message.split(' ').next().and_then(|t| t.parse().ok()).expect("a count");
+        assert!(n <= 3, "{}", w.message);
+    }
+    // Symmetric part, symmetric result: as much taken off each side of y = 0.
+    let (lo, hi) = b.bounds().expect("bounds");
+    assert!((lo.y + hi.y).abs() < 1e-6, "{lo:?} {hi:?}");
+}
+
+/// A notch 3 mm past an open-top well, beside a curved top (the u26 pin slot). The notch's
+/// upright edges were rounded at 2.5, and the round's end ran out on the curved top in a strip
+/// 0.5 mm wide beside a slit: a 0 mm wall (W0530, min_wall 0 mm), and the round was kept. Now
+/// that round is refused: those edges are left sharp and listed, saying why and where, and no
+/// wall under the printable minimum is left.
+#[test]
+fn a_round_that_leaves_a_fin_is_not_kept() {
+    let src = "part body {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\ncheck min_wall(body) >= 1.6\n";
+    let m = build(src);
+    let r = panda_eval::digest(&m, src, "notch.panda");
+    assert_eq!(m.errors(), 0, "{r}");
+    assert!(!m.diags.iter().any(|d| d.code == "W0530"), "{r}");
+    assert!(m.checks.iter().all(|c| c.pass != Some(false)), "{r}");
+    assert!(r.contains("fillet 10 on outside"), "{r}");
+    let w = w0524(&m);
+    let all = format!("{}\n{}", w.message, w.detail.as_deref().unwrap_or(""));
+    assert!(all.contains("leaves a wall 0 mm thick"), "{all}");
+}
+
+/// W0524 with many groups: the longest edges lead the short form, its headline gives the
+/// longest, and the whole list is there on asking (`--detail W0524`, `--json`), not cut off at
+/// four with "…".
+#[test]
+fn edges_left_sharp_are_listed_longest_first_and_in_full_on_asking() {
+    let src = "part body {\n  shell  = polygon([-60, 0], [80, 0], [80, 70], spline([25, 101], [-20, 94]), [-60, 60], h: 50) at {x: 0, y: -25, z: 0} along +y\n  well_o = cut box(x: 70, y: 23, z: 80) at {x: 0, y: 0, z: 50}\n  pin_l  = cut box(x: 6.5, y: 29, z: 80) at {x: 0, y: 0, z: 50}\n  soft   = fillet outside 10\n}\n";
+    let m = build(src);
+    let w = w0524(&m);
+    let long = |t: &str| -> Vec<f64> { t.split(" mm long").filter_map(|a| a.rsplit(' ').next()?.parse::<f64>().ok()).collect() };
+    let shown = long(&w.message);
+    assert_eq!(shown.len(), 4, "{}", w.message);
+    assert!(shown.windows(2).all(|p| p[0] >= p[1]), "not longest first: {}", w.message);
+    assert!(w.message.contains("(the longest ") && w.message.contains("more group"), "{}", w.message);
+    let detail = w.detail.as_deref().expect("the whole list");
+    let all = long(detail);
+    assert!(all.len() > 4 && all.windows(2).all(|p| p[0] >= p[1]), "{detail}");
+    let left: usize = w.message.split(' ').next().and_then(|t| t.parse().ok()).expect("a count");
+    let counted: usize = detail.lines().filter_map(|l| l.split(' ').next()?.parse::<usize>().ok()).sum();
+    assert_eq!(counted, left, "{detail}");
+    // The digest: the list only when asked for.
+    let full = panda_eval::digest(&m, src, "notch.panda");
+    let short = panda_eval::budget::summarise(&full, &DigestOpts::default());
+    assert!(!short.contains("\n   - "), "{short}");
+    let asked = panda_eval::budget::summarise(&full, &DigestOpts { detail: vec!["W0524".into()], ..DigestOpts::default() });
+    assert_eq!(asked.matches("\n   - ").count(), detail.lines().count(), "{asked}");
+    // --json: the finding carries it.
+    let json = panda_eval::json_with(&m, src, "notch.panda");
+    assert!(json.contains("\"detail\":[\""), "{json}");
+}

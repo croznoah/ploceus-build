@@ -2332,35 +2332,6 @@ impl Ev {
             }
             Vec::new()
         };
-        // How far the faces turn across an edge, in radians (0 where they run on smoothly).
-        let turn = |b: &Body, e: EdgeId| -> f64 {
-            let p = mid(b, e);
-            let fs = b.edge_faces(e);
-            if fs.len() != 2 {
-                return 0.0;
-            }
-            let n: Vec<Vec3> = fs
-                .iter()
-                .map(|&f| {
-                    let s = b.surface_of(f);
-                    let uv = s.project(p);
-                    s.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 }
-                })
-                .collect();
-            n[0].dot(n[1]).clamp(-1.0, 1.0).acos()
-        };
-        // Two rounds meeting in zero thickness at a corner where an outline turns: of the edges
-        // there, the ones that barely turn (a near-flat crease between two side faces) are what
-        // to leave out, not the outline's edges; their round is a sliver nobody sees.
-        let shallowest = |b: &Body, hit: Vec<EdgeId>, msg: &str| -> Vec<EdgeId> {
-            if hit.len() < 2 || !msg.contains("zero thickness") {
-                return hit;
-            }
-            let a: Vec<f64> = hit.iter().map(|&e| turn(b, e)).collect();
-            let hi = a.iter().copied().fold(0.0, f64::max);
-            let low: Vec<EdgeId> = hit.iter().zip(&a).filter(|(_, t)| **t < 0.5 * hi).map(|(e, _)| *e).collect();
-            if low.is_empty() { hit } else { low }
-        };
         // Is `p` on edge `x` itself (not on its curve further along)?
         let on_edge = |b: &Body, x: EdgeId, p: Vec3| {
             let ed = &b.edges[x.ix()];
@@ -2543,7 +2514,7 @@ impl Ev {
                             }
                         }
                     }
-                    let hit = shallowest(&body0, locate(&body0, &c, &e.message), &e.message);
+                    let hit = locate(&body0, &c, &e.message);
                     if hit.is_empty() || hit.len() == c.len() {
                         // Not placeable: the upright edges first, then the rest, then give up
                         // on what is left.
@@ -2572,10 +2543,9 @@ impl Ev {
                     // the loop through it with the most edges to round (a cavity's rim is an
                     // inner loop of the top face; the outer outline is another).
                     let outline = |pool: &[EdgeId], hit: &[EdgeId], msg: &str| -> Vec<EdgeId> {
-                        // A failure at a point (two rounds meeting in zero thickness at one corner)
-                        // is about the edges there, not their whole outline: the rest of the
-                        // outline still rounds at full size.
-                        if msg.contains("zero thickness") || msg.contains(" leaves a wall ") {
+                        // A round refused for the fin it leaves is about the edges there, not
+                        // their whole outline: the rest of the outline still rounds at full size.
+                        if msg.contains(" leaves a wall ") {
                             return hit.to_vec();
                         }
                         let mut g: Vec<EdgeId> = Vec::new();
@@ -2736,19 +2706,13 @@ impl Ev {
                         // Only some of these edges are what the kernel cannot build: set those
                         // aside on their own, and try the rest again. (Where there is no room,
                         // the outline takes a smaller size together.)
-                        // Zero thickness is met at one place: the edges there are what has no
-                        // room, the rest of the group rounds without them (else, halve it).
-                        let room = e.message.contains(" is only ");
+                        let room = e.message.contains(" is only ") || e.message.contains("zero thickness");
                         let self_sliver = e.message.contains(&format!("{name}.")) && e.message.contains(" is only ");
-                        let mut hit = if room && !self_sliver { Vec::new() } else { shallowest(&body, locate(&body, &edges_here, &e.message), &e.message) };
-                        if e.message.contains("zero thickness") && (hit.is_empty() || hit.len() == edges_here.len()) && edges_here.len() > 1 {
-                            hit = edges_here[..edges_here.len() / 2].to_vec();
-                        }
+                        let hit = if room && !self_sliver { Vec::new() } else { locate(&body, &edges_here, &e.message) };
                         if f == 1.0 && !hit.is_empty() && hit.len() < edges_here.len() && splits < total.min(8) {
                             splits += 1;
                             aside.push(hit.iter().map(|&x| mid(&body, x)).collect());
                             aside.push(edges_here.iter().filter(|x| !hit.contains(x)).map(|&x| mid(&body, x)).collect());
-                            aside_no_full.resize(aside.len(), false);
                             split = true;
                             break;
                         }
