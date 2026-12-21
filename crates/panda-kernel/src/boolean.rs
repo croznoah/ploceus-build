@@ -1977,6 +1977,10 @@ fn edge_tolerances(b: &mut Body) {
         let e = &b.edges[c.edge.ix()];
         let s = b.surface_of(b.face_of_coedge(crate::topo::CoedgeId(ci as u32)));
         let allowed = accuracy(&e.curve, s).max(e.tol);
+        // Nothing could grow (exact curve and surface): not measured.
+        if allowed <= e.tol {
+            continue;
+        }
         let mut worst: f64 = 0.0;
         for k in 0..=N {
             let t = e.t0 + (e.t1 - e.t0) * k as f64 / N as f64;
@@ -2941,13 +2945,18 @@ fn pole_jump(
     Some((k, row.y.atan2(row.x)))
 }
 
+/// Whether `p` lies inside the polygon (even-odd). Which side of each crossing edge `p` is on
+/// decides which boundary a hole belongs to: an exact sign (`predicates::orient2d`), so a
+/// probe within round-off of an edge is never counted on both sides.
 fn poly_contains(poly: &[Vec2], p: Vec2) -> bool {
     let mut odd = false;
     for k in 0..poly.len() {
         let (a, c) = (poly[k], poly[(k + 1) % poly.len()]);
         if (a.y > p.y) != (c.y > p.y) {
-            let x = a.x + (p.y - a.y) / (c.y - a.y) * (c.x - a.x);
-            if x > p.x {
+            // The edge crosses p's row to the right of p: p is left of an upward edge, right
+            // of a downward one.
+            let side = panda_geom::predicates::orient2d(a, c, p);
+            if (c.y > a.y && side > 0) || (c.y < a.y && side < 0) {
                 odd = !odd;
             }
         }
