@@ -82,6 +82,32 @@ NO_OPENROUTER_KEY = (
 # status meter, and one-shot clean-gate retry.
 TOOLS: list[str] = []
 ALLOWED = [workbench.SHELL]
+
+# The app's own tools (ui/src/agent_tools.rs), served over HTTP on 127.0.0.1 when the app
+# started this sidecar: the research browser, pictures and the canvas plan.
+APP_SERVER = "app"
+APP_TOOLS = ["web_search", "browser_open", "browser_read", "browser_action", "download",
+             "view_image", "compare", "rectify", "plan_parts"]
+
+
+def app_server(env: dict[str, str], bench, cwd: str, file: str | None):
+    """The app's tool server for one connection, or None (run without the app, as in the tests).
+    Its token goes only into the server's headers: it is taken out of the CLI's environment."""
+    url, token = env.pop("PLOCEUS_TOOLS_URL", ""), env.pop("PLOCEUS_TOOLS_TOKEN", "")
+    if not url or not token:
+        return None
+    return {
+        "type": "http",
+        "url": url,
+        "headers": {
+            "Authorization": f"Bearer {token}",
+            "X-Ploceus-Design": str(Path(cwd).resolve()),
+            "X-Ploceus-File": file or "design.weave",
+            "X-Ploceus-Work": str(bench.mirror),
+            "X-Ploceus-Attachments": str(bench.attachments),
+            "X-Ploceus-Docs": bench.docs or "",
+        },
+    }
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
 NOT_SIGNED_IN = (
@@ -223,17 +249,35 @@ class Kit:
         self.kit, self.ploceus, self.home = kit, ploceus, home
         self.system = (kit / "system_freehand.md").read_text()
         self.docs = kit / "skills"
+        # The topic docs' names (what `check` reports as the agent's skills).
+        self.skills = sorted(p.name for p in self.docs.iterdir() if p.is_dir()) if self.docs.is_dir() else []
         self.bin = home / "bin"
 
     def stage(self) -> None:
         link(self.ploceus, self.bin / ("ploceus.exe" if os.name == "nt" else "ploceus"))
 
 
-def system_prompt(kit: Kit, file: str | None) -> str:
-    """The kit's system prompt, plus which file the user has open when it is not design.weave."""
+APP_PROMPT = """
+
+# Browser and pictures
+
+Besides the shell you have a web browser (web_search, browser_open, browser_read, browser_action,
+download) and picture tools (view_image, compare, rectify), and plan_parts to show your plan on the
+canvas. Look up the real sizes of anything a design must fit (a board, a phone, a connector, a
+standard part) from its datasheet or product page instead of remembering them, and say where each
+size came from. download keeps files in refs/, which the shell sees. Measure from pictures with
+view_image (grid), make photos true-scale with rectify, and check the design against a drawing or
+photo with compare.
+"""
+
+
+def system_prompt(kit: Kit, file: str | None, app: bool = False) -> str:
+    """The kit's system prompt, plus the app's tools when they are there, plus which file the user
+    has open when it is not design.weave."""
+    text = kit.system + (APP_PROMPT if app else "")
     if file and file != "design.weave":
-        return kit.system + f"\n\n# This design\n\nThe user has `{file}` open: it is the design file here.\n"
-    return kit.system
+        return text + f"\n\n# This design\n\nThe user has `{file}` open: it is the design file here.\n"
+    return text
 
 
 def options(kit: Kit, cfg: dict, env: dict[str, str], stderr: Callable[[str], None] | None = None):
@@ -252,12 +296,18 @@ def options(kit: Kit, cfg: dict, env: dict[str, str], stderr: Callable[[str], No
     effort = cfg.get("effort") or "medium"
     cfg["sandbox"] = tempfile.TemporaryDirectory(prefix="ploceus-workbench-")
     cfg["bench"] = workbench.Session(kit.ploceus, cfg["cwd"], cfg["sandbox"].name, cfg.get("file"), docs=kit.docs)
+    servers = {"ploceus": cfg["bench"].server()}
+    allowed = list(ALLOWED)
+    app = app_server(env, cfg["bench"], cfg["cwd"], cfg.get("file"))
+    if app:
+        servers[APP_SERVER] = app
+        allowed += [f"mcp__{APP_SERVER}__{t}" for t in APP_TOOLS]
     return ClaudeAgentOptions(
-        system_prompt=system_prompt(kit, cfg.get("file")),
+        system_prompt=system_prompt(kit, cfg.get("file"), bool(app)),
         tools=list(TOOLS),
-        allowed_tools=list(ALLOWED),
+        allowed_tools=allowed,
         permission_mode="dontAsk",
-        mcp_servers={"ploceus": cfg["bench"].server()},
+        mcp_servers=servers,
         strict_mcp_config=True,
         setting_sources=["project"],
         cwd=cfg["cwd"],

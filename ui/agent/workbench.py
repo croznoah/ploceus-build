@@ -101,6 +101,21 @@ def files(root):
                 yield f.relative_to(root)
 
 
+def copy_refs(root, mirror):
+    """The design's refs/ (pictures and PDFs the app's download tool keeps with the design) into
+    the mirror, where a file of that name is not there yet. One way: the shell's changes to them
+    stay scratch."""
+    refs = Path(root) / "refs"
+    if not refs.is_dir() or refs.is_symlink():
+        return
+    for f in refs.iterdir():
+        target = Path(mirror) / "refs" / f.name
+        if f.name.startswith(".") or f.is_symlink() or not f.is_file() or target.exists() or f.stat().st_size > MAX_IMAGE * 4:
+            continue
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(f, target)
+
+
 def revision(root):
     import hashlib
     digest = hashlib.sha256()
@@ -240,6 +255,30 @@ def _encode_png_rgb(w, h, rows):
 
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+
+
+def fit_png(png, binary, max_dim=FREEHAND_MAX_DIM):
+    """resize_png's result from `ploceus png-fit` (Rust: milliseconds instead of a few hundred);
+    resize_png itself when the binary cannot, or the picture already fits (exit 2)."""
+    try:
+        r = subprocess.run([str(binary), "png-fit", str(max_dim[0]), str(max_dim[1])], input=png,
+                           capture_output=True, timeout=20)
+        if r.returncode == 0 and r.stdout.startswith(b"\x89PNG"):
+            return r.stdout
+        if r.returncode == 2:
+            return resize_png(png, max_dim) if png.startswith(b"\x89PNG") and not _fits(png, max_dim) else png
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return resize_png(png, max_dim)
+
+
+def _fits(png, max_dim):
+    """True when the PNG's IHDR says it already fits max_dim (nothing to shrink)."""
+    try:
+        w, h = struct.unpack(">II", png[16:24])
+    except struct.error:
+        return False
+    return min(1.0, max_dim[0] / w, max_dim[1] / h) >= 0.99
 
 
 def resize_png(png, max_dim=FREEHAND_MAX_DIM):
@@ -546,6 +585,7 @@ class Bridge:
             if f.suffix == ".weave":
                 original[f] = target.read_bytes()
 
+        copy_refs(s.root, s.mirror)
         cmd = sandbox_args(s.mirror, s.binary, docs=s.docs, attachments=s.attachments) + [args["command"]]
         self.calls += 1
 
@@ -627,7 +667,7 @@ class Bridge:
                 if not png.startswith(b"\x89PNG\r\n\x1a\n"):
                     content.append(text(f"(not a PNG: {rel})"))
                     continue
-                content.append(image(png if args.get("full_res") else resize_png(png)))
+                content.append(image(png if args.get("full_res") else fit_png(png, s.binary)))
 
         content.append(self._meter())
         return content

@@ -29,6 +29,7 @@ mod gate;
 mod history;
 mod mcp;
 mod mcp_edit;
+mod png_fit;
 mod probe;
 mod split;
 mod explore;
@@ -56,6 +57,8 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("reduce") => return reduce::run(&args[1..]),
         Some("explain") => return explain::run(&args[1..]),
+        // The agent shell's picture shrink (ui/agent/workbench.py).
+        Some("png-fit") => return png_fit::run(&args[1..]),
         _ => {}
     }
     if let Some(code) = validation::dispatch(&args) {

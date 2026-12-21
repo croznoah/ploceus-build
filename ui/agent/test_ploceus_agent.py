@@ -451,3 +451,23 @@ class EnvTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AppToolsTest(unittest.TestCase):
+    """The app's tool server (ui/src/agent_tools.rs) joins the shell only when the app is there."""
+
+    def test_app_server_takes_the_token_out_of_the_environment(self):
+        bench = pa.workbench.Session(sys.executable, tempfile.mkdtemp(), tempfile.mkdtemp(), "box.weave", docs=str(KIT / "skills"))
+        env = {"PLOCEUS_TOOLS_URL": "http://127.0.0.1:9/mcp", "PLOCEUS_TOOLS_TOKEN": "t0k", "PATH": "/bin"}
+        server = pa.app_server(env, bench, bench.root, "box.weave")
+        self.assertEqual(env, {"PATH": "/bin"})
+        self.assertEqual(server["type"], "http")
+        self.assertEqual(server["headers"]["Authorization"], "Bearer t0k")
+        self.assertEqual(server["headers"]["X-Ploceus-Work"], str(bench.mirror))
+        self.assertEqual(server["headers"]["X-Ploceus-File"], "box.weave")
+        self.assertIsNone(pa.app_server({"PATH": "/bin"}, bench, bench.root, None))
+
+    def test_prompt_names_the_tools_only_with_the_app(self):
+        kit = pa.Kit(KIT, Path(sys.executable), Path(tempfile.mkdtemp()))
+        self.assertIn("web_search", pa.system_prompt(kit, None, True))
+        self.assertNotIn("web_search", pa.system_prompt(kit, None, False))

@@ -196,6 +196,10 @@ impl Session {
         let mut cmd = Command::new(venv_python());
         // The keys saved in Settings (never logged).
         crate::access::apply(&mut cmd);
+        // The app's own agent tools (browser, pictures, plan): `agent_tools.rs`.
+        if let Some(tools) = crate::agent_tools::server() {
+            cmd.env("PLOCEUS_TOOLS_URL", &tools.url).env("PLOCEUS_TOOLS_TOKEN", &tools.token);
+        }
         let mut child = cmd
             .arg("-u")
             .arg(&script)

@@ -6,6 +6,7 @@
 mod access;
 mod agent;
 mod agent_browser;
+mod agent_tools;
 mod app;
 mod assembly;
 mod backdrop;
@@ -50,6 +51,11 @@ fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--browse") {
         std::process::exit(agent_browser::cli(args.get(i + 1).map(String::as_str).unwrap_or("")));
+    }
+    // The agent's app tools without a window (for the sidecar and agent-eval): prints
+    // {"url", "token"} on one line and serves until stdin closes.
+    if args.iter().any(|a| a == "--tools-server") {
+        std::process::exit(agent_tools::serve_headless());
     }
     let icon = image::load_from_memory(include_bytes!("../assets/icon.png")).ok().map(|i| {
         let i = i.to_rgba8();

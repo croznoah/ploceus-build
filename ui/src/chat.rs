@@ -1041,6 +1041,37 @@ fn tool_view(name: &str, input: &serde_json::Value) -> (&'static str, String, St
             let detail = if extra.is_empty() { file.to_string() } else { format!("{file} · {}", extra.join(", ")) };
             ("build", "Building".into(), detail, None)
         }
+        // The app's own tools (agent_tools.rs).
+        n if n.starts_with("mcp__app__") => {
+            let short = |v: String| clip_text(&v, 80).replace('\n', " ");
+            match &n["mcp__app__".len()..] {
+                "web_search" => ("web_search", "Searching".into(), short(s("query")), None),
+                "browser_open" => ("browser_open", "Opening".into(), short(s("url").trim_start_matches("https://").trim_start_matches("http://").to_string()), None),
+                "browser_read" => ("browser_read", "Reading page".into(), String::new(), None),
+                "browser_action" => {
+                    let mut what = s("action");
+                    if let Some(id) = input["id"].as_u64() {
+                        what += &format!(" #{id}");
+                    }
+                    if !s("text").is_empty() {
+                        what += &format!(" \"{}\"", short(s("text")));
+                    }
+                    ("browser_action", "Using the browser".into(), what, None)
+                }
+                "download" => {
+                    let n = input["items"].as_array().map_or(0, Vec::len);
+                    ("download", "Downloading".into(), if n == 1 { "1 file".into() } else { format!("{n} files") }, None)
+                }
+                "view_image" => ("view_image", "Inspecting".into(), base_name(&s("path")), None),
+                "compare" => ("compare", "Comparing".into(), format!("{} · {}", base_name(&s("image")), s("view")), None),
+                "rectify" => ("rectify", "Measuring".into(), base_name(&s("image")), None),
+                "plan_parts" => {
+                    let parts: Vec<String> = input["parts"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str().map(String::from)).collect();
+                    ("plan_parts", "Planning".into(), parts.join(", "), None)
+                }
+                other => ("tool", "Using".into(), other.to_string(), Some(serde_json::to_string_pretty(input).unwrap_or_default())),
+            }
+        }
         _ => ("tool", "Using".into(), name.trim_start_matches("mcp__").replace("__", " ").to_string(), Some(serde_json::to_string_pretty(input).unwrap_or_default())),
     }
 }
@@ -3137,6 +3168,7 @@ fn action_icon(name: &str) -> &'static str {
         "render" => icons::BOX,
         "compare" => icons::SCAN_SEARCH,
         "rectify" => icons::RULER,
+        "plan_parts" => icons::BOX,
         "skill" => icons::BOOK_OPEN,
         "build" => icons::BOX,
         "glob" => icons::SEARCH,
@@ -3160,6 +3192,7 @@ fn verb(name: &str) -> &'static str {
         "render" => "Rendered",
         "compare" => "Compared",
         "rectify" => "Measured",
+        "plan_parts" => "Planned",
         "skill" => "Read skill",
         "build" => "Built",
         "glob" => "Listed",
@@ -3179,6 +3212,7 @@ fn phrase(name: &str, n: usize) -> String {
         "render" => ("rendered a view", "rendered {} views"),
         "compare" => ("made a comparison", "made {} comparisons"),
         "rectify" => ("took a measurement", "took {} measurements"),
+        "plan_parts" => ("planned the parts", "planned the parts {} times"),
         "skill" => ("read a skill", "read {} skills"),
         "build" => ("built the design", "built it {} times"),
         "glob" => ("listed files", "listed files {} times"),

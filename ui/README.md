@@ -69,6 +69,7 @@ cargo run --release
 | `browser_setup.rs` | Downloads and installs Chromium on first launch |
 | `browser_engine.rs` | Starts and stops the browser process, talks to it, reads its frames |
 | `agent_browser.rs` | The agent's browser tools: search, open, read, act, screenshot, download |
+| `agent_tools.rs`, `agent_tools/images.rs` | The agent's tools that live in the app, served to it as the MCP server `app` over HTTP on 127.0.0.1 (a random token per run): the browser tools, `download` (into `refs/`, in the shell's `/work` and the design folder), `view_image` (crop, pixel grid, PDF pages), `compare` (the design's edges over a reference image at its scale), `rectify` (a photo made true-scale) and `plan_parts` (boxes on the canvas until the parts are built) |
 | `browser/` | `ploceus-browser`, the Chromium (CEF) process; `browser/src/proto.rs` is shared with the app |
 | `agent.rs` | The agent: its venv setup, and the sidecar process each chat talks to |
 | `agent/` | `ploceus_agent.py`, the sidecar (Claude Agent SDK for Python), its tests and `requirements.txt` |
@@ -206,6 +207,8 @@ app uses that and downloads nothing. Hooks for testing:
 | `PLOCEUS_BROWSER_SETUP_FAKE=1` | Pretend to download, to see the setup states |
 | `ploceus-build --browse "open URL ;; type! 1 words ;; shot out.jpg"` | Run agent browser steps headless and print what the agent would read; steps are `open`, `read`, `search`, `click`, `type`, `type!` (type and submit), `enter`, `scroll`, `back`, `forward`, `download DIR REFS`, `shot FILE`, `wait S` |
 | `PLOCEUS_ACT=browse:URL` | In a screenshot run, open a page in the Browser tab (`PLOCEUS_SHOT_DELAY=s` waits for it) |
+| `ploceus-build --tools-server` | Serve the agent's app tools without a window: prints `{"url", "token"}` and serves until stdin closes. Give both to the sidecar as `PLOCEUS_TOOLS_URL` and `PLOCEUS_TOOLS_TOKEN` (the app does this itself) |
+| `PLOCEUS_ACT=plan:parts.json` | In a screenshot run, show a `plan_parts` list on the open design |
 
 Chromium's sandbox confines the page processes (renderers, GPU, utilities),
 so a hostile page cannot reach the user's files, on every platform:
