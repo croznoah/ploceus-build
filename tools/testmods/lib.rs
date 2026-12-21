@@ -40,9 +40,22 @@ pub mod timing {
     }
 
     /// How much slower than a core of its own this thread runs right now: wall time over CPU
-    /// time of a short fixed spin (about 2 ms of work), at least 1. 1.0 where CPU time cannot
-    /// be read.
+    /// time of a short fixed spin (about 2 ms of work), the largest of four spins spread over
+    /// ~20 ms (load comes in bursts); 1.0 under 1.05 (timer noise) and where CPU time cannot be
+    /// read.
     pub fn starved() -> f64 {
+        let mut worst = 1.0f64;
+        for i in 0..4 {
+            if i > 0 {
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            worst = worst.max(spin());
+        }
+        // Timer noise on a free core: exactly the quiet limit.
+        if worst < 1.05 { 1.0 } else { worst }
+    }
+
+    fn spin() -> f64 {
         let (Some(c0), t0) = (thread_cpu(), Instant::now()) else { return 1.0 };
         let mut x = 0x9e37_79b9_7f4a_7c15u64;
         for _ in 0..2_000_000 {
@@ -107,6 +120,7 @@ pub mod timing {
         #[test]
         fn a_free_core_is_not_starved_and_the_limit_is_kept() {
             let s = starved();
+            eprintln!("this thread is starved by {s:.2}x");
             assert!(s >= 1.0 && s.is_finite(), "{s}");
             // Never looser than asked when the thread has its core.
             assert!(limit(Duration::from_millis(10), 1.0) >= Duration::from_millis(10));
