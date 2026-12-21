@@ -2,6 +2,14 @@
 //! air it finds where nothing flows.
 
 use panda_sim::airflow_cfd::*;
+use panda_sim_testmods::timing;
+
+/// The default settings, the time budget scaled by this thread's share of a core (1 on a quiet
+/// machine): the crate's other tests run beside these.
+fn cfd() -> CfdSettings {
+    let d = CfdSettings::default();
+    CfdSettings { budget: d.budget.mul_f64(timing::starved()), ..d }
+}
 
 /// A box of air 100 x 60 x 40 mm in 2 mm cells.
 fn grid() -> AirGrid {
@@ -34,7 +42,7 @@ fn a_simple_box_matches_the_network_and_balances() {
         Opening { name: "end".into(), kind: OpeningKind::Vent { area_mm2: 200.0, cd: 0.61 }, cells: patch(&g, 0, true, (20.0, 40.0), (10.0, 30.0)), z_mm: 20.0 },
         Opening { name: "top".into(), kind: OpeningKind::Vent { area_mm2: 100.0, cd: 0.61 }, cells: patch(&g, 2, true, (70.0, 90.0), (20.0, 40.0)), z_mm: 40.0 },
     ];
-    let set = CfdSettings::default();
+    let set = cfd();
     let r = solve(&g, &op, &set).unwrap();
     let net = network_of(&op, &set).unwrap();
     let sum: f64 = r.flows.iter().map(|x| x.1).sum();
@@ -61,7 +69,7 @@ fn air_far_from_a_short_circuit_is_dead() {
         Opening { name: "fan".into(), kind: OpeningKind::Fan { curve: fan(), blows_in: true }, cells: patch(&g, 0, false, (2.0, 22.0), (5.0, 35.0)), z_mm: 20.0 },
         Opening { name: "out".into(), kind: OpeningKind::Vent { area_mm2: 300.0, cd: 0.61 }, cells: patch(&g, 0, false, (38.0, 58.0), (5.0, 35.0)), z_mm: 20.0 },
     ];
-    let r = solve(&g, &op, &CfdSettings::default()).unwrap();
+    let r = solve(&g, &op, &cfd()).unwrap();
     let (vol, at) = r.dead_zone.expect("a dead zone");
     assert!(at[0] > 50.0 && vol > 20.0, "dead zone {vol} ml at {at:?}");
     assert!(r.dead_share > 0.2, "{}", r.dead_share);
@@ -70,6 +78,6 @@ fn air_far_from_a_short_circuit_is_dead() {
         op[0].clone(),
         Opening { name: "out".into(), kind: OpeningKind::Vent { area_mm2: 300.0, cd: 0.61 }, cells: patch(&g, 0, true, (2.0, 58.0), (2.0, 38.0)), z_mm: 20.0 },
     ];
-    let r2 = solve(&g, &through, &CfdSettings::default()).unwrap();
+    let r2 = solve(&g, &through, &cfd()).unwrap();
     assert!(r2.dead_share < 0.5 * r.dead_share, "{} vs {}", r2.dead_share, r.dead_share);
 }

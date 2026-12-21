@@ -11,6 +11,13 @@ use panda_sim::water::{self, SpillTo, WaterOptions};
 use std::time::Duration;
 use panda_sim_testmods::timing;
 
+/// The default options, the time budget scaled by this thread's share of a core (1 on a quiet
+/// machine): the crate's other tests run beside these.
+fn opts() -> ThermalOptions {
+    let d = ThermalOptions::default();
+    ThermalOptions { budget: d.budget.mul_f64(timing::starved()), ..d }
+}
+
 fn near(a: f64, b: f64, rel: f64) -> bool {
     (a - b).abs() <= rel * b.abs().max(1e-12)
 }
@@ -62,7 +69,7 @@ fn thin_walled_triangle_mesh_enclosure_keeps_its_air_and_balances() {
     s.sources.push(HeatSource { name: "driver".into(), part: 1, watts: 3.0, region: Region::Whole });
     let slow = timing::starved();
     let t = std::time::Instant::now();
-    let r = solve(&s, &ThermalOptions::default()).unwrap();
+    let r = solve(&s, &opts()).unwrap();
     let ms = t.elapsed().as_millis();
     eprintln!("{}\n{ms} ms", r.facts().join("\n"));
     assert!(r.converged);
@@ -81,7 +88,7 @@ fn heat_balance_with_two_sources_and_a_film_face() {
     s.sources.push(HeatSource { name: "a".into(), part: 0, watts: 0.7, region: Region::Sphere { center: v3(10.0, 10.0, 1.5), radius: 3.0 } });
     s.sources.push(HeatSource { name: "b".into(), part: 0, watts: 1.3, region: Region::Sphere { center: v3(70.0, 40.0, 1.5), radius: 3.0 } });
     s.boundaries.push(Boundary::Film { region: Region::Box { lo: v3(-1.0, -1.0, 2.99), hi: v3(81.0, 51.0, 4.0) }, h: 60.0, air_c: 30.0 });
-    let r = solve(&s, &ThermalOptions::default()).unwrap();
+    let r = solve(&s, &opts()).unwrap();
     assert!(r.converged);
     assert!(near(r.watts_out, 2.0, 0.01), "{}", r.watts_out);
     // The hotter spot is at the bigger source.
@@ -282,7 +289,7 @@ fn big_enclosure_stays_inside_its_budget() {
     );
     s.sources.push(HeatSource { name: "reg".into(), part: 2, watts: 5.0, region: Region::Box { lo: v3(150.0, 100.0, 20.0), hi: v3(160.0, 110.0, 21.6) } });
     let t = std::time::Instant::now();
-    let r = solve(&s, &ThermalOptions::default()).unwrap();
+    let r = solve(&s, &opts()).unwrap();
     let ms = t.elapsed().as_millis();
     eprintln!("{}\n{ms} ms", r.facts().join("\n"));
     assert!(r.converged, "{:?}", r.notes);
@@ -308,7 +315,7 @@ fn a_turned_thin_walled_box_still_seals_its_air() {
     };
     let mut s = ThermalSetup::new(vec![ThermalPart::new("case", turn(outer.merged(&inner)), 0.2), ThermalPart::new("block", turn(block), 50.0)], 25.0);
     s.sources.push(HeatSource { name: "block".into(), part: 1, watts: 2.0, region: Region::Whole });
-    let r = solve(&s, &ThermalOptions::default()).unwrap();
+    let r = solve(&s, &opts()).unwrap();
     eprintln!("{}", r.facts().join("\n"));
     assert!(r.converged);
     assert_eq!(r.cavities.len(), 1, "air leaked out of the turned box at {:.2} mm cells", r.cell);
