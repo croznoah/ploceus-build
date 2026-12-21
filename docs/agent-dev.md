@@ -70,11 +70,33 @@ and it leaves the shared binary by itself. Today: `panda-eval` `rebuild_cache` a
 (reads the process-wide pair-cache counters), `panda-cli` `bench_budget` (times builds, so
 it runs alone). Run them with `--test <file>` as before.
 
-**Wall-clock tests** run next to every other test of the crate. Assert time against the work
-done in a quiet run, and make the measurement robust to a busy machine instead of loosening
-the limit: time the best of a few runs (`min` over 3), or hold a lock that keeps the file's own
-heavy tests out while timing. `scripts/check` retries a failed wall-clock test alone before it
-reports it.
+**Wall-clock tests** run next to every other test of the crate, and the machine is shared
+with other agents' builds. Keep the limit you would assert on a quiet machine and scale it by
+how starved the test's thread is, with the crate's test helper package
+(`panda_<crate>_testmods::timing`, from `tools/testmods/lib.rs`):
+
+```rust
+use panda_kernel_testmods::timing;
+
+let slow = timing::starved();           // 1.0 with a core free; 3.0 if this thread gets a third
+let t = std::time::Instant::now();
+let b = build_it();
+let ms = t.elapsed().as_secs_f64() * 1e3;
+assert!(ms < timing::scale(400.0, slow), "{ms} ms");          // or timing::limit(Duration, slow)
+
+// Work that can be repeated (a copy placed again): best of 3, scaled the same way.
+let (b, _) = timing::within(Duration::from_millis(50), 3, || place_copy()).unwrap_or_else(|e| panic!("{e}"));
+```
+
+`starved()` times a fixed ~2 ms spin and divides wall time by the thread's CPU time, so on a
+quiet machine the factor is 1 and the assertion is exactly the unscaled one. Ratios between
+two timings of the same test (`warm < cold / 3`) need no scaling.
+
+FEA tests in panda-eval hold `panda_eval::sim::fea::test_turn(timing::starved())`: one FEA
+test at a time, and the simulation budgets (2 s per build, 20 s fine) scaled the same way
+while the turn is held, so a budgeted solve does its quiet-machine work under load.
+
+`scripts/check` also retries a failed wall-clock test alone before it reports it.
 
 ## scripts/warm-worktree
 
