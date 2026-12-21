@@ -1,0 +1,60 @@
+sensor_box: Box for a 65 x 45 mm sensor board
+built in 256 ms, 4 parts, 1 error, 0 warnings; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part box (PETG): 99 x 55 x 18 mm (x -49.5..49.5, y -27.5..27.5, z 0..18), 18,374.8 mm³, 81 faces, 3 holes or loops through
+  body        rounded_box 75x55x18 r3                            +74,110.9 mm³  [x -37.5..37.5, y -27.5..27.5, z 0..18]
+  cavity      pocket inset 2 on body.top                         −57,922.3 mm³  [x -35.5..35.5, y -25.5..25.5, z 2..18]
+  posts       cylinder d6 h4 on cavity.floor x4                     +452.4 mm³  [x -32.5..32.5, y -22.5..22.5, z 2..6]
+  pilots      hole d1.6 (M2 tap) on posts.top x4                     −40.2 mm³  [x -30.3..30.3, y -20.3..20.3, z 1..6]
+  bosses      cylinder d4.5 h16 on cavity.floor x4                    +583 mm³  [x -35.5..35.5, y -25.5..25.5, z 2..18]
+  taps        hole d1.6 (M2 tap) on bosses.top x4                    −64.3 mm³  [x -35.3..35.3, y -25.3..25.3, z 10..18]
+  cable       slot 10x5 on body.side(-x) at … through wall           −89.3 mm³  [x -37.5..-35.5, y -5..5, z 7.5..12.5]
+  tab_l       box 20x4x12 on body.side(-x) at …                       +960 mm³  [x -49.5..-37.5, y -10..10, z 0..4]
+  tab_r       box 20x4x12 on body.side(+x) at …                       +960 mm³  [x 37.5..49.5, y -10..10, z 0..4]
+  wall_holes  hole d4.5 (M4 countersunk, d9.4) on … (facing +z) through x2, screw heads on the +z side, screws pointing -z        −242.9 mm³  [x -48.2..48.2, y -4.7..4.7, z 0..4]
+  tab_rnd     fillet                                            FAILED (see problems)
+  tab_top     chamfer                                           skipped: uses `tab_rnd`, which failed
+  base_r      fillet 2.5 on 10 edges                                −283.5 mm³
+  joint       chamfer 0.6 on 8 edges                                 −45.6 mm³
+  cable_e     chamfer 0.5 on 4 edges                                  −3.3 mm³
+
+part room_wall (reference): 160 x 120 x 10 mm (x -80..80, y -60..60, z -10..0), 192,000 mm³, 6 faces
+  surface  box 160x120x10 at …      +192,000 mm³  [x -80..80, y -60..60, z -10..0]
+
+part board (reference): 65 x 45 x 1.6 mm (x -32.5..32.5, y -22.5..22.5, z 6..7.6), 4,680 mm³, 6 faces
+  pcb  box 65x45x1.6 at …        +4,680 mm³  [x -32.5..32.5, y -22.5..22.5, z 6..7.6]
+
+part lid (PETG): 75 x 55 x 3 mm (x -37.5..37.5, y -27.5..27.5, z 18..21), 10,452 mm³, 62 faces, 11 holes or loops through
+  plate   rounded_plate 75x55x3 r3 at …                      +12,351.8 mm³  [x -37.5..37.5, y -27.5..27.5, z 18..21]
+  screws  hole d2.4 (M2 clearance) on plate.top through x4       −54.3 mm³  [x -35.7..35.7, y -25.7..25.7, z 18..21]
+  window  box 20x10 on plate.top through                          −600 mm³  [x -10..10, y -5..5, z 18..21]
+  vents   slot 30x2 on plate.top spin 90 through x6           −1,064.5 mm³  [x -26..26, y -15..15, z 18..21]
+  top_r   fillet 1.5 on 8 edges                                   −122 mm³
+  joint   chamfer 0.6 on 8 edges                                 −45.6 mm³
+  win_e   fillet 1 on 4 edges                                    −13.3 mm³
+
+checks
+  pass  single_solid(box, lid)  [C0101]
+  pass  fits_bed(box, lid, bed: size(220, 220, 250))  [C0102]
+  pass  wall >= 1.6  [C0001]
+note[N0200] screws: M4 through `box.wall_holes` x2 first bite into `room_wall` 4 mm below the hole's face
+note[N0200] screws: M2 through `lid.screws` x4 first bite into `box` 3 mm below the hole's face
+note[N0102] stands on the table (z 0) on: `box.body` within x -49.5..49.5, y -25..25; `box.tab_l` within x -49.5..-35, y -10..10; `box.tab_r` within x 35..49.5, y -10..10; `box.wall_holes` (2 copies) within x -45.7..45.8, y -2.2..2.2
+note[N0202] bill of materials: make box (23.3 g PETG, 18.4 cm³), lid (13.3 g PETG, 10.5 cm³); not made here (reference) room_wall, board
+note[N0111] sharp outside edges running into the rounds on `box`: 4 (4 along x [x -49.5..-35, y 10, z 0] [x 35..49.5, y 10, z 0] [x 35..49.5, y -10, z 0] [x -49.5..-35, y -10, z 0])
+note[N0110] gaps between parts: `box` touches `room_wall` over x -49.5..49.5, y -25.4..25.4, z 0; `box` touches `board` in 4 places: [x -32.5..-26.5, y -22.5..-16.5, z 6], [x -32.5..-26.5, y 16.5..22.5, z 6], [x 26.5..32.5, y -22.5..-16.5, z 6], [x 26.5..32.5, y 16.5..22.5, z 6]; `box` touches `lid` over x -36.9..36.9, y -26.9..26.9, z 18; 2 other pairs more than 10 mm apart
+note[N0610] print: `box` (269.9 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `box` lies on its -z side as modelled: 99 x 55 x 18 mm, 4049.6 mm² on the bed; needs support under 1 face (269.9 mm²): `base_r.face` overhangs at 70 deg from upright (45 prints), 269.9 mm² at [x -36.8..36.8, y -26.8..26.8, z 0.1..0.7]; bridges `cable.side(+z)` 5 mm (within the 10 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 75 x 55 x 3 mm, 3392.9 mm² on the bed; needs no support
+note[N0602] material: `box` PETG 23.3 g solid, about 20.1 g printed, 6.57 m of filament; `lid` PETG 13.3 g solid, about 9.9 g printed, 3.25 m of filament; in all PETG 30 g, 9.82 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 5 pairs of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0514] box.tab_rnd: `tab_l` has no face `side(-x)`
+  --> design.panda:51:20
+   |  tab_rnd = fillet [tab_l.side(-x).edges(along: z), tab_r.side(+x).edges(along: z)] 3
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `tab_l.top` (tried: as written it does not build here, so adapt it)? (it faces -x)
+   = downstream: skipped `box.tab_top`; everything else was built, so fixing this line is the whole fix for them

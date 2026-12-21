@@ -1,0 +1,15 @@
+// Landscape phone stand
+// - phone long edge ~160 mm, up to ~10 mm thick with case -> slot 12 mm wide (0.5 mm/side clearance... 1 mm total)
+// - leans back 25 deg from vertical (65 deg from desk): comfortable viewing
+// - slot 130 mm long, 25 mm deep, phone overhangs ends; cable hole in slot floor
+// - solid heavy base, 70 mm deep for stability, walls >= 1.6 mm
+design phone_stand "Landscape phone stand"
+
+param slot_w = 12 in 8..16
+param lean   = 25 in 10..40
+
+part stand material PETG {
+  body  = rounded_box(size(180, 70), h: 40, r: 6)
+  slot  = cut slot(130, slot_w) on body.top at {y: 2} tilt lean toward -y depth: 28
+  cable = cut hole(d: 14) on slot.floor through
+}

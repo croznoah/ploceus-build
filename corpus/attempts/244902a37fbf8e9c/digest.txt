@@ -1,0 +1,60 @@
+sensor_box: Box for a 65 x 45 mm sensor board
+built in 223 ms, 3 parts, 2 errors, 1 warning; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+
+part box (PETG): 75 x 55 x 18 mm (x -37.5..37.5, y -27.5..27.5, z 0..18), 16,493.4 mm³, 40 faces, 2 holes or loops through
+  body    rounded_box 75x55x18 r3                            +74,110.9 mm³  [x -37.5..37.5, y -27.5..27.5, z 0..18]
+  cavity  pocket inset 2 on body.top                         −57,922.3 mm³  [x -35.5..35.5, y -25.5..25.5, z 2..18]
+  posts   cylinder d6 h4 on cavity.floor x4                     +452.4 mm³  [x -32.5..32.5, y -22.5..22.5, z 2..6]
+  pilots  hole d1.6 (M2 tap) on posts.top x4                     −40.2 mm³  [x -30.3..30.3, y -20.3..20.3, z 1..6]
+  cable   slot 10x5 on body.side(-x) at … through wall           −89.3 mm³  [x -37.5..-35.5, y -5..5, z 7.5..12.5]
+  mount   hole d3.4 (M3 clearance) on cavity.floor at … through         −18.2 mm³  [x -1.7..1.7, y -1.7..1.7, z 0..2]
+  base_r  fillet                                            FAILED (see problems)
+
+part board (reference): 65 x 45 x 1.6 mm (x -32.5..32.5, y -22.5..22.5, z 6..7.6), 4,651 mm³, 10 faces, 4 holes or loops through
+  pcb        box 65x45x1.6 at …                                  +4,680 mm³  [x -32.5..32.5, y -22.5..22.5, z 6..7.6]
+  pcb_holes  hole d2.4 (M2 clearance) on pcb.top through x4         −29 mm³  [x -30.7..30.7, y -20.7..20.7, z 6..7.6]
+
+part lid (PETG): 75 x 55 x 12.4 mm (x -37.5..37.5, y -27.5..27.5, z 7.6..20), 15,168 mm³, 51 faces, 5 holes or loops through
+  plate   rounded_plate 75x55x2 r3 at …                       +8,234.5 mm³  [x -37.5..37.5, y -27.5..27.5, z 18..20]
+  lip     rounded_plate 70.5x50.5x2 r1.5 on plate.bottom      +7,116.6 mm³  [x -35.25..35.25, y -25.25..25.25, z 16..18]
+  ring    pocket inset 1.6                                  FAILED (see problems)
+  bosses  cylinder d6 h10.4 on plate.bottom x4                    +950 mm³  [x -32.5..32.5, y -22.5..22.5, z 7.6..16]
+  screws  hole d2.4 (M2 clearance) on plate.top through x4      −224.4 mm³  [x -30.7..30.7, y -20.7..20.7, z 7.6..20]
+  window  box 20x10 on plate.top through                          −800 mm³  [x -10..10, y -5..5, z 16..20]
+  top_r   fillet 1.2 on 16 edges (8 along `plate`, 4 along `screws`, 4 along `window`)      −108.8 mm³
+
+checks
+  pass  single_solid(box, lid)  [C0101]
+  pass  fits_bed(box, lid, bed: size(220, 220, 250))  [C0102]
+  pass  wall >= 1.6  [C0001]
+note[N0200] screws: M3 through `box.mount` x1 go into nothing in the design (as screws into a wall should); DRIVER BLOCKED for 1 of 1: straight out of the hole, `board` is in the way 3.95 mm out
+note[N0200] screws: M2 through `board.pcb_holes` x4 first bite into `box` 1.6 mm below the hole's face; driven through `lid.screws`
+note[N0200] screws: M2 through `lid.screws` x4 first bite into `box` 14 mm below the hole's face (through 4 mm of `lid`, then a 10 mm gap)
+note[N0102] stands on the table (z 0) on: `box.body` within x -37.5..37.5, y -27.5..27.5; `box.mount` within x -1.7..1.7, y -1.7..1.7
+note[N0202] bill of materials: make box (20.9 g PETG, 16.5 cm³), lid (19.3 g PETG, 15.2 cm³); not made here (reference) board
+note[N0110] gaps between parts: `box` touches `board` in 4 places: [x -32.5..-26.5, y -22.5..-16.5, z 6], [x -32.5..-26.5, y 16.5..22.5, z 6], [x 26.5..32.5, y -22.5..-16.5, z 6], [x 26.5..32.5, y 16.5..22.5, z 6]; `box` touches `lid` over x -37.5..37.5, y -27.5..27.5, z 18; `board` touches `lid` in 4 places: [x -32.5..-26.5, y -22.5..-16.5, z 7.6], [x -32.5..-26.5, y 16.5..22.5, z 7.6], [x 26.5..32.5, y -22.5..-16.5, z 7.6], [x 26.5..32.5, y 16.5..22.5, z 7.6]
+note[N0610] print: `lid` (3805.5 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `box` lies on its -z side as modelled: 75 x 55 x 18 mm, 4108 mm² on the bed; needs no support; bridges `cable.side(+z)` 5 mm (within the 10 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 75 x 55 x 12.4 mm, 93.6 mm² on the bed; needs support under 2 faces (3805.5 mm²): `lip.top` a flat underside sticking out 29.9 mm over nothing, 3246.8 mm² at [x -35.3..35.3, y -25.3..25.3, z 16]; `plate.bottom` a flat underside sticking out 2.6 mm over nothing, 558.7 mm² at [x -37.5..37.5, y -27.5..27.5, z 18]; lying on its +z side it needs 225.9 mm² (`print: +z`, or `print: auto` to pick)
+note[N0602] material: `box` PETG 20.9 g solid, about 18.8 g printed, 6.16 m of filament; `lid` PETG 19.3 g solid, about 11.6 g printed, 3.81 m of filament; in all PETG 30.5 g, 9.97 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 3 pairs of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] box.base_r: a fillet of 2.5 mm does not fit on the edge between mount.bore and body.bottom: mount.bore is only 2 mm wide there
+  --> design.panda:25:3
+   |  base_r = fillet body.bottom.edges 2.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `base_r = fillet body.bottom.edges 1.95` (tried: it builds): the largest of 1.95, 1.9, 1.25, 0.75 that does. Or: the largest fillet that fits there is just under 2 mm
+   = kernel: fillet, blend-size (face-too-narrow): mount.bore (cylinder), body.bottom (plane), edge 28 (circle); size 2.5; width 2; largest 2
+error[E0515] lid.ring: `lip.bottom` is the face `lip` stands on, so it is inside the part (`lip.bottom` faces +z)
+  --> design.panda:37:56
+   |  ring   = cut pocket(inset: 1.6, depth: 2, r: 0.5) on lip.bottom
+   |                                                       ^^^^^^^^^^
+   = fix: `lip.top` is its far end; to work on the face below it, use the face `lip` was placed on (`lip.top` faces -z)
+warning[W0521] lid.screws: the M2 screws through `lid.screws` cross a 10 mm gap before they reach `box`: nothing holds them there
+  --> design.panda:34:6
+   |  part lid material PETG {
+   |       ^^^
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it

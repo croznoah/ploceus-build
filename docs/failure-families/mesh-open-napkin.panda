@@ -1,0 +1,5 @@
+part ring material PLA {
+  body = cylinder(d: (50), h: 1) at {y: -1} along +y
+  flat = cut box(x: ((40 + 1*1) + 1*1) + 5, y: 2, z: 3) at {z: -10}
+  soft = fillet outside 1
+}

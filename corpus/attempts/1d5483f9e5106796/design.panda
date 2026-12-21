@@ -1,0 +1,41 @@
+design tea_mug "Tea mug, about 350 ml"
+
+// Requirements
+// - holds about 350 ml of tea filled to ~15 mm below the rim (room to carry without spilling)
+//   inner d 78: 350 ml needs pi*39^2*h = 350000 -> h = 73 mm; inner depth 90 -> ~430 ml to the brim
+// - wall 3.5 mm, floor 5 mm: sturdy, food-safe ceramic or thick print
+// - stands flat on a wide base (85 mm) - stable, centre of mass low
+// - handle on +x, finger gap 28 mm deep and ~46 mm tall (fits 2-3 fingers, >= 25 mm)
+// - rounded rim and handle edges for lips and hands
+// - one solid
+
+param inner_d = 78 in 60..95
+param depth   = 90 in 60..120
+param wall    = 3.5 in 2..6
+param floor_t = 5 in 3..8
+param gap     = 28 in 25..40      // finger room between mug and grip
+param grip_w  = 14 in 10..20      // handle width (along y)
+param grip_t  = 10 in 7..14       // handle bar thickness
+
+let outer_d = inner_d + 2*wall
+let height  = depth + floor_t
+let ro      = outer_d / 2
+let grip_x  = ro + gap            // inner face of the grip bar
+let arm_l   = grip_x + grip_t - (inner_d/2 + 1)
+let top_z   = height - 17
+let bot_z   = 17
+
+part mug material ceramic {
+  body   = cylinder(d: outer_d, h: height)
+  arm_up = add box(grip_w, grip_t, h: arm_l) at {x: inner_d/2 + 1, y: 0, z: top_z} along +x
+  arm_lo = add box(grip_w, grip_t, h: arm_l) at {x: inner_d/2 + 1, y: 0, z: bot_z} along +x
+  grip   = add box(grip_t, grip_w, h: top_z - bot_z + grip_t) at {x: grip_x + grip_t/2, y: 0, z: bot_z - grip_t/2}
+  cavity = cut pocket(inset: wall, depth: depth, r: 6) on body.top
+  rim    = fillet body.top.edges 1.5
+  foot   = fillet body.bottom.edges 2
+  grip_r = fillet grip.edges(along: z) 3
+  arms_r = fillet arm_up.edges(along: x) 3
+  arml_r = fillet arm_lo.edges(along: x) 3
+}
+
+check single_solid(mug)

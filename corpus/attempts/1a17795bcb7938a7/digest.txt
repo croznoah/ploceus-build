@@ -1,0 +1,45 @@
+pen_organizer: Desk organizer with three pen compartments and a phone slot at the front
+built in 197 ms, 2 parts, 1 error, 1 warning; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part organizer (PLA): 140 x 87.936 x 100 mm (x -70..70, y -65.436..22.5, z 0..100), 238,002 mm³, 87 faces, keeps 498.7 ml of water standing after a rinse (96 mm deep)
+  body           rounded_box 140x45x100 r5                           +627,854 mm³  [x -70..70, y -22.5..22.5, z 0..100]
+  middle         rounded_box 64x39x96 r3 on body.top                 −238,874 mm³  [x -32..32, y -19.5..19.5, z 4..100]
+  cells          rounded_box 32x39x96 r3 on body.top x2              −238,132 mm³  [x -67..67, y -19.5..19.5, z 4..100]
+  outer_rim      fillet 2 on 8 edges                                   −307.8 mm³
+  cell_rims      fillet 1 on 24 edges (8 along `middle`, 16 along `cells`)      −102.7 mm³
+  ledge          box 120x20x42.936 on body.side(-y) at …             +103,046 mm³  [x -60..60, y -65.44..-22.5, z 0..20]
+  phone_slot     box 86x12x15 on ledge.side(+z) at … tilt lean toward -y       −15,480 mm³  [x -43..43, y -61.11..-45.22, z 3.96..20]
+  ledge_corners  fillet 5 on 4 edges (2 along `body`, 2 along `ledge`)          ±0 mm³
+  ledge_top      fillet                                            FAILED (see problems)
+
+part phone (reference): 76 x 49.658 x 156.883 mm (x -38..38, y -58.268..-8.611, z 5.81..162.693), 103,582 mm³, 12 faces
+  foot  box 76x8.5x1 at …                                     +646 mm³  [x -38..38, y -58.12..-49.62, z 7.01..8.01]
+  slab  box 76x8.5x159 on foot.top tilt lean toward +y    +102,936 mm³  [x -38..38, y -58.27..-8.61, z 5.81..162.69]
+
+checks
+  pass  ledge_d > 0  [C0001]
+  pass  single_solid(organizer)  [C0101]
+note[N0102] stands on the table (z 0) on: `organizer.body` within x -70..70, y -65.4..22.5; `organizer.ledge` within x -60..60, y -65.4..-27.5
+note[N0303] drops: `phone`, let go where it is modelled, does not stay: it moves 2.3 mm and comes to rest on `organizer.phone_slot`, `organizer.outer_rim` with its centre at (0, -31.6, 82.8)
+note[N0202] bill of materials: make organizer (295.1 g PLA, 238 cm³); not made here (reference) phone
+note[N0111] sharp outside edges running into the rounds on `organizer`: 8 (2 curved [x 65..70, y -22.5..-17.5, z 0] [x -70..-65, y -22.5..-17.5, z 0]; 4 along y [x 60, y -60.4..-27.5, z 0] [x -60, y -60.4..-27.5, z 0] [x 60, y -60.4..-27.5, z 20] [x -60, y -60.4..-27.5, z 20]; 2 along x [x -55..55, y -65.4, z 0] [x -55..55, y -65.4, z 20])
+note[N0110] gaps between parts: `organizer` to `phone` 0.72 mm at the closest, near (-37, -58.2, 6.7)
+note[N0604] print: `organizer` lies on its -z side as modelled: 140 x 87.9 x 100 mm, 11430 mm² on the bed; needs no support
+note[N0602] material: `organizer` PLA 295.1 g solid, about 144.8 g printed, 48.55 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `organizer` holds 490.62 ml in 4 basin(s), 490.62 ml left after draining: basin 1 on `organizer.phone_slot.floor`: 12.95 ml, 16 mm deep, lowest at (-42.5, -49.6, 4); overflows at (42.6, -44.9, 20) off the part near (62.5, -22.8, 20) over `organizer.ledge.side(+z)`; no drain: it holds it all (a drain hole at (-42.5, -49.6, 4) or a floor sloping to an edge empties it); basin 2 on `organizer.cells.floor`: 119.15 ml, 96 mm deep, lowest at (-64.7, -19.3, 4); overflows at (-35.5, 19.2, 100) off the part near (-69.4, -18.1, 99.4) over `organizer.outer_rim.face`; no drain: it holds it all (a drain hole at (-64.7, -19.3, 4) or a floor sloping to an edge empties it); basin 3 on `organizer.middle.floor`: 239.39 ml, 96 mm deep, lowest at (-29.7, -19.3, 4); overflows at (32.1, 18.1, 100) off the part near (28.6, 21.6, 99.7) over `organizer.outer_rim.face`; no drain: it holds it all (a drain hole at (-29.7, -19.3, 4) or a floor sloping to an edge empties it); basin 4 on `organizer.cells.floor`: 119.13 ml, 96 mm deep, lowest at (38, -19.3, 4); overflows at (66, 19.2, 100) off the part near (69.5, -18.1, 99.2) over `organizer.outer_rim.face`; no drain: it holds it all (a drain hole at (38, -19.3, 4) or a floor sloping to an edge empties it); most rain (52%) leaves over the edge near (0, 0, 99.2) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] organizer.ledge_top: a fillet of 2 mm does not fit on the edge between ledge.side(+z) and ledge_corners.face: `ledge_corners` already cut into ledge.side(+z) at this corner, leaving it only 0.1 mm wide there
+  --> design.panda:63:3
+   |  ledge_top     = fillet ledge.side(+z).edges 2             // ledge top outline and slot rim
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `ledge_corners` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size (`ledge_corners`'s), in place of both lines: `ledge_corners = fillet [ledge.edges(along: +z), ledge.side(+z).edges] 5` (tried: it builds) (smaller sizes tried (1.5, 1, 0.6) do not build either)
+   = kernel: fillet, blend-size (face-too-narrow): ledge.side(+z) (plane), ledge_corners.face (cylinder), edge 180 (circle); size 2; width 0.098; largest 0.098
+warning[W0549] phone: `phone` is held by `organizer` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `organizer` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
+  --> design.panda:67:6
+   |  part phone reference {
+   |       ^^^^^
+   = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 76, h: 161.1, t: 8.6)` (tried: as written it does not build here, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time

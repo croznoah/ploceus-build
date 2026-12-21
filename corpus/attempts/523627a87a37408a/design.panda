@@ -1,0 +1,24 @@
+// Requirements:
+// - three compartments for pens/pencils; the middle one twice as wide (in x) as the sides
+// - side bores 36 mm round; middle is a 72 x 36 stadium slot (same 36 mm depth across y)
+// - walls >= 2 mm, divider 4 mm, floor 4 mm, flat stable base, one solid
+design desk_organizer "Three-compartment pen holder, wide middle"
+
+param bore   = 36 in 20..44
+param divider = 4 in 2..8
+param end_wall = 2 in 1.6..6
+param height = 90 in 60..120
+param floor_t = 4 in 2..8
+
+let mid_w   = 2 * bore
+let side_x  = mid_w / 2 + divider + bore / 2
+let total_w = mid_w + 2 * (divider + bore) + 2 * end_wall
+
+part organizer material PETG {
+  body = rounded_box(total_w, 50, h: height, r: 6)
+  ledge = add box(total_w, 40, 26) on body.side(-y) at {z: 20}
+  phone = cut slot(86, 12, depth: 25) on ledge.side(+z) at {y: -34} tilt 15 toward -y
+  mid  = cut slot(mid_w, bore, depth: height - floor_t) on body.top
+  sides = cut hole(d: bore, depth: height - floor_t) on body.top at [{x: -side_x}, {x: side_x}]
+  soft = fillet [body.edges, ledge.edges] 1
+}

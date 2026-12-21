@@ -1,0 +1,17 @@
+design soap_dish "Soap dish with drain slots"
+// Needs: fits a ~90x60x25 mm bar with clearance (inner 100x70), walls >=2.4,
+// floor 4 mm with drain slots through, small feet so water runs off, one solid.
+param wall = 2.5 in 1.6..5
+param inner_l = 100 in 80..130
+param inner_w = 70 in 55..90
+let outer = size(inner_l + 2*wall, inner_w + 2*wall)
+
+part dish material PETG {
+  body   = rounded_box(outer, h: 20, r: 10) at {x: 0, y: 0, z: 4}
+  cavity = cut pocket(inset: wall, depth: 16, r: 8) on body.top
+  slots  = cut slot(70, 5, 4) on cavity.floor at grid(1, 5, 0, 11) through
+  feet   = add cylinder(d: 12, h: 4) on body.bottom at corners(inner_l - 10, inner_w - 10)
+  round  = fillet body.bottom.edges 1.5
+}
+
+check single_solid(dish)

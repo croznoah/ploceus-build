@@ -1,0 +1,4 @@
+part pin material Steel {
+  body  = cylinder(d: 8, h: 10)
+  cross = cut hole(d: 3) at {z: 2} along +x through
+}

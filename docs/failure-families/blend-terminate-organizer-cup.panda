@@ -1,0 +1,7 @@
+part organizer material PLA {
+  body   = box(218, 67, h: 1)
+  right  = cut box(50, 62, h: 1) on body.top at {x: (81)}
+  vert    = fillet body.edges(along: z) 6
+  cup_r   = fillet right.opening.edges 1
+  rim     = fillet edges(body.top) 1
+}

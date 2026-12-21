@@ -1,0 +1,28 @@
+design hex_key_stand "Desk stand holding metric hex keys 1.5-10 mm upright"
+
+param clr     = 0.4 in 0.2..1     // diametral clearance over the key's across-corners size
+param depth   = 26  in 15..30     // how deep each key sits
+param block_h = 30  in 20..40     // height of the holder block above the base
+param base_t  = 6   in 4..10
+
+let k = 1.1547                    // across-corners / across-flats for a hexagon
+let base_d = 54
+let block_d = 24
+
+part stand material PLA {
+  base  = rounded_plate(124, base_d, t: base_t, r: 6)
+  block = add rounded_box(124, block_d, block_h, r: 4) on base.top
+  h1_5  = cut hole(d: 1.5*k + clr, depth: depth) on block.top at {x: -53.75}
+  h2    = cut hole(d: 2*k + clr,   depth: depth) on block.top at {x: -44.25}
+  h2_5  = cut hole(d: 2.5*k + clr, depth: depth) on block.top at {x: -34.25}
+  h3    = cut hole(d: 3*k + clr,   depth: depth) on block.top at {x: -23.75}
+  h4    = cut hole(d: 4*k + clr,   depth: depth) on block.top at {x: -12.25}
+  h5    = cut hole(d: 5*k + clr,   depth: depth) on block.top at {x: 0.25}
+  h6    = cut hole(d: 6*k + clr,   depth: depth) on block.top at {x: 14.25}
+  h8    = cut hole(d: 8*k + clr,   depth: depth) on block.top at {x: 29.75}
+  h10   = cut hole(d: 10*k + clr,  depth: depth) on block.top at {x: 47.75}
+  top_r = fillet block.top.edges 1.5
+  base_r = fillet base.top.edges 1.5
+}
+
+check single_solid(stand)

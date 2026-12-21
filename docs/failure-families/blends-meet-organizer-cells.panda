@@ -1,0 +1,7 @@
+part organizer material PETG {
+  body = box(100, 5, h: 10)
+  side_cells = cut box(29, 1, h: 2) on body.top at [{x: (46.5)}]
+  mid_cell = cut box(58, 1, h: 2) on body.top at {x: 0}
+  ledge = add box(5, 5, h: 2) on body.side(-y) at {z: 1}
+  soft = fillet [body.edges, ledge.edges] 1.5
+}

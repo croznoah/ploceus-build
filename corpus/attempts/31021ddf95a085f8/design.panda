@@ -1,0 +1,11 @@
+design drawer_pull "Drawer pull for 96 mm screw spacing, M4 screws from behind"
+
+param spacing = 96 in 64..160
+param leg_h   = 26 in 20..40
+param bar_t   = 12 in 10..16
+
+part pull material PETG {
+  bar  = rounded_box(spacing + 16, 14, h: bar_t, r: 5) at {z: leg_h}
+  legs = add cylinder(d: 12, h: leg_h) on bar.bottom at [{x: -spacing/2}, {x: spacing/2}]
+  tap  = cut hole(M4 tap, depth: 16) on legs.bottom
+}

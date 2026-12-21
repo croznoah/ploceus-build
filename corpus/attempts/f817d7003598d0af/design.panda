@@ -1,0 +1,24 @@
+design backpack_hook "Wall hook for a backpack, two countersunk wood screws"
+
+param width   = 40  in 30..60     // plate and arm width
+param plate_h = 110 in 90..150    // plate height on the wall
+param plate_t = 6   in 5..10      // plate thickness
+param reach   = 60  in 40..90     // how far the arm sticks out (fits a thick strap loop / handle)
+param arm_t   = 14  in 10..20     // arm thickness (vertical)
+param lip_h   = 20  in 12..30     // upturned lip at the tip, keeps the strap on
+param lip_t   = 8   in 6..12
+
+let arm_z   = arm_t / 2 + 4       // arm centre height above the plate's bottom
+let arm_w   = width - 12
+
+part hook material PETG {
+  plate   = box(width, plate_t, plate_h)                        // back at y = -plate_t/2 sits on the wall
+  arm     = add box(arm_w, arm_t, reach) on plate.side(+y) at {z: arm_z}
+  lip     = add box(arm_w, lip_t, lip_h) on arm.side(+z) at {y: plate_t/2 + reach - lip_t/2}
+  screws  = cut hole(d: 4.5, csk: 9.4) on plate.side(+y) at [{z: 55}, {z: plate_h - 15}] through
+  corners = fillet plate.edges(along: y) 8
+  root    = fillet edges(plate.side(+y), arm) 5
+  tip     = fillet lip.top.edges 3
+}
+
+check single_solid(hook)

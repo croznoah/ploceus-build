@@ -1,0 +1,32 @@
+design organizer "Desk organizer, three compartments"
+// Needs: 3 open compartments for pens/pencils (pens ~12 mm dia, 150 mm long, stand ~half out),
+// stable flat base, walls >= 1.6, prints as one solid.
+param cell_w = 29 in 20..40
+param cell_d = 34 in 20..50
+param wall   = 3 in 1.6..5
+param height = 85 in 50..120
+param floor_t = 5 in 2..10
+param phone_w = 78 in 60..90   // phone width incl. case
+param phone_t = 10 in 7..14    // phone thickness incl. case
+param ledge_w = 100 in 90..128
+param ledge_h = 30 in 20..40   // ledge height
+param ledge_d = 30 in 25..40   // ledge depth (y)
+let mid_w = 2*cell_w          // middle compartment is twice as wide
+let n_w = 2*cell_w + mid_w + 4*wall
+let side_x = mid_w/2 + wall + cell_w/2
+
+part organizer material PETG {
+  body = rounded_box(n_w, cell_d + 2*wall, h: height, r: 4)
+  side_cells = cut box(cell_w, cell_d, h: height - floor_t) on body.top at [{x: -side_x}, {x: side_x}]
+  mid_cell = cut box(mid_w, cell_d, h: height - floor_t) on body.top at {x: 0}
+  // front ledge holding a phone; slot leans back 15 deg against the compartments
+  ledge = add box(ledge_w, ledge_h, h: ledge_d) on body.side(-y) at {z: ledge_h/2}
+  phone_slot = cut slot(phone_w + 6, phone_t + 3, depth: 20) on ledge.top at {y: -34} tilt 15 toward -y
+}
+
+// phone with case, modelled to check the slot (not leaning: width/thickness check only)
+part phone reference {
+  body = box(phone_w, phone_t, h: 40) at {x: 0, y: -34, z: 15}
+}
+
+check single_solid(organizer)

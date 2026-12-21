@@ -1,0 +1,38 @@
+design rpi4_case_bottom "Bottom half of a Raspberry Pi 4 case"
+// Needs: board 85x56 (holes M2.5 at 3.5 from corners, 58x49 spacing), standoffs 5 high,
+// 1 mm clearance round board, walls 2, floor 2, openings: +x end (Ethernet, 2xUSB),
+// -y side (USB-C, 2xmicro HDMI, audio), -x end (SD card). Prints as one solid.
+
+param wall  = 2   in 1.6..4
+param floor_t = 2 in 1.6..4
+param gap   = 1   in 0.5..2
+param stand = 5   in 3..8
+param h     = 14  in 10..20
+
+let bx = 85
+let by = 56
+let pcb_z = floor_t + stand
+
+part box_case material PETG {
+  body  = rounded_box(bx + 2*gap + 2*wall, by + 2*gap + 2*wall, h: h, r: 3)
+  walls = shell body.top wall
+  posts = add cylinder(d: 6, h: stand) on walls.floor at corners(58, 49)
+  pilots = cut hole(M2.5 tap, depth: stand + 1) on posts.top
+  // +x end: Ethernet, USB3, USB2 (y measured from board -y edge, then minus 28)
+  eth  = cut box(16, 14, 6) on body.side(+x) at {y: 10.25 - 28, z: pcb_z + 1.4 + 6.5} through wall
+  usb3 = cut box(15, 17, 6) on body.side(+x) at {y: 29 - 28, z: pcb_z + 1.4 + 8} through wall
+  usb2 = cut box(15, 17, 6) on body.side(+x) at {y: 47 - 28, z: pcb_z + 1.4 + 8} through wall
+  // -y side: USB-C, 2 micro HDMI, audio (x from board -x edge, minus 42.5)
+  usbc = cut box(10, 5, 6) on body.side(-y) at {x: 11.2 - 42.5, z: pcb_z + 1.4 + 1.6} through wall
+  hdmi0 = cut box(8.5, 5, 6) on body.side(-y) at {x: 26 - 42.5, z: pcb_z + 1.4 + 1.6} through wall
+  hdmi1 = cut box(8.5, 5, 6) on body.side(-y) at {x: 39.5 - 42.5, z: pcb_z + 1.4 + 1.6} through wall
+  audio = cut box(8, 8, 6) on body.side(-y) at {x: 53.5 - 42.5, z: pcb_z + 1.4 + 3} through wall
+  // -x end: microSD slot below the board
+  sd = cut box(13, 3, 6) on body.side(-x) at {y: 0, z: pcb_z - 0.5} through wall
+}
+
+part pi reference material FR4 {
+  pcb = plate(bx, by, t: 1.4) at {x: 0, y: 0, z: pcb_z}
+}
+
+check single_solid(box_case)

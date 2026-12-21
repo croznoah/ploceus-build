@@ -1,0 +1,28 @@
+mug: Tea mug, about 350 ml
+built in 61 ms, 1 part, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part mug (ceramic): 88 x 88 x 80 mm (x -44..44, y -44..44, z 0..80), 90,493.6 mm³, 12 faces, keeps 395.6 ml of water standing after a rinse (75 mm deep)
+  body    cylinder d88 h80                  +486,569 mm³  [x -44..44, y -44..44, z 0..80]
+  cavity  pocket inset 3 on body.top        −396,076 mm³  [x -41..41, y -41..41, z 5..80]
+  handle  revolve polygon 4 points 180°   FAILED (see problems)
+
+checks
+  pass  single_solid(mug)  [C0101]
+note[N0604] print: `mug` lies on its -z side as modelled: 88 x 87.9 x 80 mm, 6072.9 mm² on the bed; needs no support
+note[N0702] water: `mug` holds 395.91 ml in 1 basin(s), 395.91 ml left after draining: basin 1 on `mug.cavity.floor`: 395.91 ml, 75 mm deep, lowest at (-4.7, -40.6, 5); overflows at (24.6, 33.5, 80) off the part near (24.6, 36.4, 80) over `mug.body.top`; no drain: it holds it all (a drain hole at (-4.7, -40.6, 5) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (0, 0.1, 80) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] mug.handle: the result would have zero thickness along an edge near (43.589, 6.000, 22.030)
+  --> design.panda:11:3
+   |  handle = add revolve(polygon([13, -6, 6], [27, -6, 6], [27, 6, 6], [13, 6, 6]), angle: 180, start: -90) at {x: od/2 - wall/2, y: 0, z: 42} along -y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+   = kernel: union, zero-thickness (zero-thickness): handle.side(1) (plane); the solids touch along an edge; at (43.589, 6, 22.03)
+warning[W0546] mug.cavity: `mug.cavity` (82 x 82 x 75 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:10:3
+   |  cavity = cut pocket(inset: wall, depth: h - floor_t) on body.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(mug.cavity) >= 82` (tried: it builds), `check depth(mug.cavity) >= 81.9` (tried: it builds), `check volume(mug.cavity) >= 396 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits

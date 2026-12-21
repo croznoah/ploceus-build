@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	25fa88a9c842bc00	refused	add	E0520 other	-	E0520	1	E0520 leaf.k1: extrude height must be positive (got -8 mm); fix: the height (or depth) works out at 0 or less for these values: change the params that set it, or keep it above 0 with `max(..., 0.4)`	panda explain corpus/attempts/25fa88a9c842bc00/design.panda

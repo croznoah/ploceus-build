@@ -1,0 +1,26 @@
+d_shaft_knob: Stove knob for a 6 mm D-shaft
+built in 42 ms, 1 part, 1 error, 0 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part knob (PETG): 34.889 x 35 x 18 mm (x -17.444..17.444, y -17.5..17.5, z 0..18), 16,416 mm³, 33 faces
+  body   cylinder d35 h18                                  +17,318 mm³  [x -17.5..17.5, y -17.5..17.5, z 0..18]
+  grip   cylinder d3 h18 on body.top through x14            −506.5 mm³  [x -17.44..17.44, y -17.32..17.32, z 0..18]
+  bore   hole d6.1 on body.bottom                           −409.1 mm³  [x -3.05..3.05, y -3.05..3.05, z 0..14]
+  dflat  box 2x3.2x14 on bore.floor (facing -z) at …         +13.6 mm³  [x 2.6..4.6, y -1.59..1.59, z 0..14]
+  top_r  fillet                                         not built yet (see problems)
+
+checks
+  pass  single_solid(knob)  [C0101]
+note[N0102] stands on the table (z 0) on: `knob.body` within x -17.4..17.4, y -17.5..17.5; `knob.grip` (14 copies) within x -17.4..17.4, y -17.3..17.3; `knob.bore` within x -3.1..2.6, y -3..3; `knob.dflat` within x 2.6..2.6, y -1.6..1.6
+note[N0604] print: `knob` lies on its -z side as modelled: 34.9 x 35 x 18 mm, 904.4 mm² on the bed; needs no support; bridges `bore.floor` 5.7 mm (within the 10 mm it spans)
+note[N0602] material: `knob` PETG 20.8 g solid, about 7.1 g printed, 2.33 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0904] knob.top_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (17.44, 1.39, 18.00), where body.side and grip.side[1] meet
+  --> design.panda:14:20
+   |  top_r   = fillet body.top.edges 1.5
+   |                   ^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (cylinder), grip.side[1] (cylinder); at (17.444, 1.393, 18)

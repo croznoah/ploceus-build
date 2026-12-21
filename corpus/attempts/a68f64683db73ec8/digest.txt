@@ -1,0 +1,43 @@
+desk_organizer: Three-compartment pen and pencil organizer
+built in 26 ms, 1 part, 1 error, 3 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part organizer (PETG): 156 x 76 x 90 mm (x -78..78, y -53..23, z 0..90), 315,561 mm³, 27 faces, keeps 540.6 ml of water standing after a rinse (87 mm deep)
+  body        box 156x46x90                            +645,840 mm³  [x -78..78, y -23..23, z 0..90]
+  side_cells  box 37x42x87 on body.top x2              −270,396 mm³  [x -76..76, y -21..21, z 3..90]
+  mid_cell    box 74x42x87 on body.top at …            −270,396 mm³  [x -37..37, y -21..21, z 3..90]
+  front       box 156x45x30 on body.side(-y) at …      +210,600 mm³  [x -78..78, y -53..-23, z 0..45]
+  phone_slot  slot 90x14                             FAILED (see problems)
+  r           fillet 1 on 4 edges                         −86.3 mm³
+
+checks
+  pass  single_solid(organizer)  [C0101]
+note[N0102] stands on the table (z 0) on: `organizer.body` within x -78..78, y -53..23; `organizer.front` within x -78..78, y -53..-53
+note[N0111] sharp outside edges running into the rounds on `organizer`: 4 (4 along z [x 78, y -23, z 45..89] [x -78, y -23, z 45..89] [x 78, y 23, z 0..89] [x -78, y 23, z 0..89])
+note[N0604] print: `organizer` lies on its -z side as modelled: 156 x 76 x 90 mm, 11856 mm² on the bed; needs no support
+note[N0602] material: `organizer` PETG 400.8 g solid, about 164.7 g printed, 53.92 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `organizer` holds 526.96 ml in 3 basin(s), 526.96 ml left after draining: basin 1 on `organizer.side_cells.floor`: 131.74 ml, 87 mm deep, lowest at (-74.7, -19.8, 3); overflows at (-39.6, 21.8, 90) off the part near (-39.6, 21.8, 90) over `organizer.body.top`; no drain: it holds it all (a drain hole at (-74.7, -19.8, 3) or a floor sloping to an edge empties it); basin 2 on `organizer.mid_cell.floor`: 263.48 ml, 87 mm deep, lowest at (-35.7, -19.8, 3); overflows at (35.8, 21.8, 90) off the part near (35.8, 21.8, 90) over `organizer.body.top`; no drain: it holds it all (a drain hole at (-35.7, -19.8, 3) or a floor sloping to an edge empties it); basin 3 on `organizer.side_cells.floor`: 131.74 ml, 87 mm deep, lowest at (39.7, -19.8, 3); overflows at (74.8, 21.8, 90) off the part near (74.8, 21.8, 90) over `organizer.body.top`; no drain: it holds it all (a drain hole at (39.7, -19.8, 3) or a floor sloping to an edge empties it); most rain (57%) leaves over the edge near (0, -0.3, 90) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0538] organizer.phone_slot: `toward` points straight out of the face it is placed on (that face faces -y), so it gives no way to lean
+  --> design.panda:18:84
+   |  phone_slot = cut slot(90, 14, depth: 30) on front.top at {y: -33} tilt 15 toward -y
+   |                                                                                   ^^
+   = fix: pick a direction along the face, square to -y; note that a feature's `top` is its far end, the way it grew, which need not be up
+warning[W0546] organizer.side_cells: `organizer.side_cells` (37 x 42 x 87 mm x2) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:15:3
+   |  side_cells = cut box(cw, cd, h: h - floor_t) on body.top at [{x: -pitch}, {x: pitch}]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(organizer.side_cells) >= 37` (tried: it builds), `check depth(organizer.side_cells) >= 42` (tried: it builds) (each of the 2 copies is measured, the smallest decides). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+warning[W0546] organizer.mid_cell: `organizer.mid_cell` (74 x 42 x 87 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.panda:16:3
+   |  mid_cell = cut box(mw, cd, h: h - floor_t) on body.top at {x: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: check what it must take: `check width(organizer.mid_cell) >= 74` (tried: it builds), `check depth(organizer.mid_cell) >= 42` (tried: it builds), `check volume(organizer.mid_cell) >= 270.3 ml` (tried: it builds). These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+warning[W0512] organizer.phone_slot: `at` puts this point -20 mm off the face it is placed on (it faces -y); the feature starts on the face instead
+  --> design.panda:18:60
+   |  phone_slot = cut slot(90, 14, depth: 30) on front.top at {y: -33} tilt 15 toward -y
+   |                                                           ^^^^^^^^
+   = fix: on a face, give only the coordinates across it (on a top face: x and y); to start away from a face, leave out `on` and give x, y and z

@@ -1,0 +1,7 @@
+part mug material ceramic {
+  arm_up = box(14, 1, h: ((((20 + 1*1) / 1) + 8) + 1 - (40/2 + 1))) at {x: 40, z: (40)} along +x
+  arm_lo = add box(14, 1, h: ((((1 + 1*1) / 1) + 1) + 1 - (1/1 + 1))) at {x: 40, z: 20} along +x
+  grip   = add box(3, 14, h: ((30 + 1) - 1) - 1 + 1) at {x: (((20 + 1*1) / 2) + 30) + 3/1, z: 10}
+  grip_r = fillet grip.edges(along: z) 3
+  arml_r = fillet arm_lo.edges(along: x) 3
+}

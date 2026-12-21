@@ -1,0 +1,26 @@
+design stove_knob "Replacement stove knob for a 6 mm D-shaft"
+
+param knob_d   = 35   in 25..50
+param knob_h   = 22   in 15..35
+param shaft_d  = 6    in 4..10      // nominal shaft
+param flat_w   = 4.6  in 3..9       // across the flat, incl. clearance (4.5 nominal)
+param fit      = 0.2  in 0..0.5     // diametral clearance on the shaft
+param bore_dp  = 14   in 8..25
+param ridges   = 18   in 8..40
+param flute_d  = 4    in 2..6
+
+let bore_d = shaft_d + fit
+let flat_x = flat_w - bore_d / 2              // flat face sits this far from the axis
+let fill_w = bore_d / 2 + 0.2 - flat_x        // solid that makes the flat
+
+part knob material PETG {
+  body    = cylinder(d: knob_d, h: knob_h)
+  pointer = cut slot(knob_d / 2 - 7, 1.6, depth: 1) on body.top at {x: knob_d / 4}
+  top_r   = fillet body.top.edges 2
+  bore    = cut hole(d: bore_d, depth: bore_dp) on body.bottom
+  d_flat  = add box(fill_w, bore_d + 0.4, h: bore_dp) on bore.floor at {x: flat_x + fill_w / 2}
+  flutes  = cut hole(d: flute_d, depth: knob_h - 3) on body.bottom at circle(ridges, d: knob_d + 1)
+  base_c  = chamfer bore.opening.edges 0.5
+}
+
+check single_solid(knob)

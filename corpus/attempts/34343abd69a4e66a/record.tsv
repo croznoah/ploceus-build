@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	34343abd69a4e66a	refused	fillet	E0306 other	-	E0306	1	E0306 organizer.rim: part `organizer` refers to itself; fix: name one of its features instead, e.g. `body.top` (`body.top` faces +z)	panda explain corpus/attempts/34343abd69a4e66a/design.panda

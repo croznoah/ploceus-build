@@ -1,0 +1,15 @@
+design phone_stand "Desk stand for a phone in landscape, leaning back 20 deg from vertical"
+
+param width    = 110 in 80..150
+param depth    = 75  in 60..100
+param height   = 45  in 35..60
+param slot_t   = 13  in 9..18     // phone plus a thin case
+param slot_dep = 30  in 15..40
+param lean     = 20  in 10..35
+
+part stand material PLA {
+  body  = rounded_box(size(width, depth), h: height, r: 6)
+  seat  = cut slot(width - 14, slot_t) on body.top at {y: 8} tilt lean toward -y depth: slot_dep
+  cable = cut hole(d: 12) on body.side(-y) at {z: 14} through
+  soft  = fillet body.bottom.edges 1
+}

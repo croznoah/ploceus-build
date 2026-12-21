@@ -1,0 +1,50 @@
+pi4_case: Raspberry Pi 4 case bottom
+built in 93 ms, 2 parts, 2 errors, 2 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+
+part pi (reference): 85 x 56 x 1.6 mm (x -42.5..42.5, y -28..28, z 6..7.6), 7,616 mm³, 6 faces
+  pcb  box 85x56x1.6 at …        +7,616 mm³  [x -42.5..42.5, y -28..28, z 6..7.6]
+
+part case (PETG): 90 x 61 x 14 mm (x -45..45, y -30.5..30.5, z 0..14), 17,929.9 mm³, 55 faces, keeps 16.8 ml of water standing after a rinse (5 mm deep), 5 holes or loops through
+  body    rounded_box 90x61x14 r4                          +76,667.7 mm³  [x -45..45, y -30.5..30.5, z 0..14]
+  cavity  pocket inset 2 on body.top                       −58,731.3 mm³  [x -43..43, y -28.5..28.5, z 2..14]
+  posts   cylinder d6 h4 on cavity.floor x4                   +452.4 mm³  [x -42..22, y -27.5..27.5, z 2..6]
+  pilots  hole d2.05 (M2.5 tap) on posts.top x4                  −66 mm³  [x -40.02..20.02, y -25.52..25.52, z 1..6]
+  usbc    slot 10x5 on body.side(-y) at … through wall         −89.3 mm³  [x -36.3..-26.3, y -30.5..-28.5, z 7.5..12.5]
+  hdmi0   slot 8x5 on body.side(-y) at … through wall          −69.3 mm³  [x -20.5..-12.5, y -30.5..-28.5, z 7.5..12.5]
+  hdmi1   slot 8x5 on body.side(-y) at … through wall          −69.3 mm³  [x -7..1, y -30.5..-28.5, z 7.5..12.5]
+  audio   slot 8x7 on body.side(-y) at … through wall            −91 mm³  [x 7..15, y -30.5..-28.5, z 6.5..13.5]
+  eth     slot 16x14                                      FAILED (see problems)
+  usb_a   slot(15, 17)                                    FAILED (see problems)
+  sd      slot 13x3 on body.side(-x) at … through wall         −74.1 mm³  [x -45..-43, y -6.5..6.5, z 5.5..8.5]
+
+checks
+  pass  single_solid(case)  [C0101]
+note[N0202] bill of materials: make case (22.8 g PETG, 17.9 cm³); not made here (reference) pi
+note[N0604] print: `case` lies on its -z side as modelled: 90 x 61 x 14 mm, 5475.7 mm² on the bed; needs no support; bridges `usbc.side(+z)` 5 mm, `hdmi0.side(+z)` 3 mm, `hdmi1.side(+z)` 3 mm (within the 10 mm it spans)
+note[N0602] material: `case` PETG 22.8 g solid, about 20.4 g printed, 6.68 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `case` holds 16.7 ml in 5 basin(s), 16.7 ml left after draining: basin 1 on `case.cavity.floor`: 16.64 ml, 3.5 mm deep, lowest at (-37.1, -27.1, 2); overflows at (-43.1, 4.4, 5.5) off the part near (-44.6, 4.4, 5.5) over `case.sd.side(-z)`; no drain: it holds it all (a drain hole at (-37.1, -27.1, 2) or a floor sloping to an edge empties it); basin 2 on `case.pilots.floor`: 0.01 ml, 5 mm deep, lowest at (-39.3, -24.8, 1); overflows at (-38.6, -23.3, 6) into basin 1; no drain: it holds it all (a drain hole at (-39.3, -24.8, 1) or a floor sloping to an edge empties it); basin 3 on `case.pilots.floor`: 0.02 ml, 5 mm deep, lowest at (18.4, -24.8, 1); overflows at (19.9, -23.3, 6) into basin 1; no drain: it holds it all (a drain hole at (18.4, -24.8, 1) or a floor sloping to an edge empties it); basin 4 on `case.pilots.floor`: 0.02 ml, 5 mm deep, lowest at (-39.3, 23.9, 1); overflows at (-38.6, 26.2, 6) into basin 1; no drain: it holds it all (a drain hole at (-39.3, 23.9, 1) or a floor sloping to an edge empties it); basin 5 on `case.pilots.floor`: 0.02 ml, 5 mm deep, lowest at (18.4, 23.9, 1); overflows at (19.2, 26.2, 6) into basin 1; no drain: it holds it all (a drain hole at (18.4, 23.9, 1) or a floor sloping to an edge empties it); most rain (94%) leaves underneath near (-44.6, 4.4, 5.5) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0519] case.eth: no wall behind this point: going into the face at (45, -17.75, 14) meets no material, so the point is off the face
+  --> design.panda:27:68
+   |  eth    = cut slot(16, 14) on body.side(+x) at {y: -17.75, z: 14} through wall
+   |                                                                   ^^^^^^^
+   = fix: move the point onto the face (the part spans x -45..45, y -30.5..30.5, z 0..14); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+error[E0325] case.usb_a: slot width 17 is more than its length 15
+  --> design.panda:28:16
+   |  usb_a  = cut slot(15, 17) on body.side(+x) at [{y: 1, z: 14}, {y: 19, z: 14}] through wall
+   |               ^^^^^^^^^^^^
+   = fix: write slot(length, width)
+warning[W0520] parts `pi` and `case` overlap: 1.964 mm³ of both, within x -42.5..42.5, y -28..28, z 6..7.6
+  --> design.panda:18:6
+   |  part case material PETG {
+   |       ^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0530] `case` has a wall 0.5 mm thick between `body.top` and `audio.side(+z)` near (11.2, -29.2, 13.8) (2 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.panda:18:6
+   |  part case material PETG {
+   |       ^^^^
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall

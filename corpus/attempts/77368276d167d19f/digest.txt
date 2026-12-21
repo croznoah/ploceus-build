@@ -1,0 +1,25 @@
+bracket
+built in 23 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part bracket: 50 x 30 x 30 mm (x -25..25, y -15..15, z 0..30), 13,481.9 mm³, 12 faces, 4 holes or loops through
+  base  box 50x30x4                                           +6,000 mm³  [x -25..25, y -15..15, z 0..4]
+  wall  box 50x6x26 on base.top at …                          +7,800 mm³  [x -25..25, y 9..15, z 4..30]
+  bh    hole d4.5 (M4 clearance) on base.top through x2       −127.2 mm³  [x -12.25..12.25, y -5.25..-0.75, z 0..4]
+  wh    hole d4.5 (M4 clearance) on wall.side(-y) through wall x2      −190.9 mm³  [x -12.25..12.25, y 9..15, z 17.75..22.25]
+  root  fillet                                            FAILED (see problems)
+note[N0200] screws: M4 through `bracket.bh` x2 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M4 through `bracket.wh` x2 go into nothing in the design (as screws into a wall should)
+note[N0102] stands on the table (z 0) on: `bracket.base` within x -25..25, y -15..15; `bracket.bh` (2 copies) within x -12.2..12.3, y -5.2..-0.8
+note[N0604] print: `bracket` lies on its -z side as modelled: 50 x 30 x 30 mm, 1468.7 mm² on the bed; needs no support
+note[N0602] material: `bracket` PLA 16.7 g solid, about 8.6 g printed, 2.87 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] bracket.root: a fillet of 5 mm does not fit on the edge between base.side(+x) and base.top: base.side(+x) is only 4 mm wide there
+  --> design.panda:7:3
+   |  root = fillet wall.bottom.edges 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `root = fillet wall.bottom.edges 3.95` (tried: it builds): the largest of 3.95, 3.75, 2.5, 1.5 that does. Or: the largest fillet that fits there is just under 4 mm
+   = kernel: fillet, blend-size (face-too-narrow): base.side(+x) (plane), base.top (plane), edge 8 (line); size 5; width 4; largest 4

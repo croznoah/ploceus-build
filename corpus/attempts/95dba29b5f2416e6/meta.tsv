@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:hb0-sonnet/h-knob.jsonl
+when	trace

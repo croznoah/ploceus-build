@@ -1,0 +1,3 @@
+main	design.panda
+source	trace:hb5-sonnet/h-rpi.jsonl
+when	trace

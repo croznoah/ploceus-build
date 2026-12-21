@@ -1,0 +1,30 @@
+control_knob: Control knob with domed top, grip ribs and D-shaft socket
+built in 71 ms, 1 part, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+
+part knob (PLA): 58 x 58 x 18 mm (x -29..29, y -29..29, z 0..18), 4,520.7 mm³, 71 faces
+  body    cylinder d30 h14                       +9,896 mm³  [x -15..15, y -15..15, z 0..14]
+  top     dome d30 h4 on body.top              +1,447.2 mm³  [x -15..15, y -15..15, z 14..18]
+  walls   shell 1.5 open body.bottom           −8,498.9 mm³
+  boss    cylinder d10 h13 on walls.ceiling    +1,003.8 mm³  [x -5..5, y -5..5, z 3.5..16.06]
+  socket  hole d6                            FAILED (see problems)
+  flat    box 2x6x12                         FAILED (see problems)
+  ribs    box 2x2x14 on body.side x12            +672.5 mm³  [x -29..29, y -29..29, z 6..8]
+note[N0102] stands on the table (z 0) on: `knob.body` within x -15..15, y -15..15; `knob.walls` within x -13.5..13.5, y -13.5..13.5
+note[N0610] print: `knob` (941.2 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `knob` lies on its -z side as modelled: 58 x 58 x 18 mm, 134 mm² on the bed; needs support under 14 faces (941.2 mm²): `walls.ceiling` overhangs at 80 deg from upright (45 prints), 526.8 mm² at [x -13.5..13.5, y -13.5..13.5, z 13.1..16.1]; `boss.top` starts in mid-air: nothing under it and no wall to grow from, 77.6 mm² at [x -5..5, y -5..5, z 3.5]; `ribs.side(-z)[5]` a flat underside sticking out 14 mm over nothing, 28.1 mm² at [x -15.4..-6.6, y 12.5..25.6, z 6]; and 11 more
+note[N0602] material: `knob` PLA 5.6 g solid, about 5.6 g printed, 1.88 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0515] knob.socket: `boss.bottom` is the face `boss` stands on, so it is inside the part (`boss.bottom` faces +z)
+  --> design.panda:18:53
+   |  socket = cut hole(d: shaft_d, depth: sock_dep) on boss.bottom
+   |                                                    ^^^^^^^^^^^
+   = fix: `boss.top` is its far end; to work on the face below it, use the face `boss` was placed on (`boss.top` faces -z)
+error[E0515] knob.flat: `boss.bottom` is the face `boss` stands on, so it is inside the part (`boss.bottom` faces +z)
+  --> design.panda:19:49
+   |  flat   = add box(rib_w, shaft_d, sock_dep) on boss.bottom at {x: shaft_d/2 - flat_in + rib_w/2}
+   |                                                ^^^^^^^^^^^
+   = fix: `boss.top` is its far end; to work on the face below it, use the face `boss` was placed on (`boss.top` faces -z)

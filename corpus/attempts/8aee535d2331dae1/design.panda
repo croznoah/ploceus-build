@@ -1,0 +1,77 @@
+design pen_organizer "Desk organizer with three compartments for pens and pencils"
+
+// Requirements
+// - Three compartments, each holding several pens/pencils upright (pen ~ 8-10 mm dia, 140-175 mm long).
+// - Pens stick out well above the rim so fingers can grab them: cup 95 mm tall leaves ~50-80 mm exposed.
+// - Side compartments roomy enough for ~10 pens and a hand to fish one out: 52 x 62 mm opening.
+// - Middle compartment twice as wide as the side ones: 104 x 62 mm.
+// - Stands stably with pens in it: footprint 218 x 67 mm, height 95 mm.
+// - Walls 2.5 mm, floor 3 mm; prints as one solid, open top, no overhangs.
+// - Phone stand at the front (-y): a phone in its case (up to 78 x 12 x 162 mm) stands in a slot in a
+//   22 mm ledge, leaning back 15 deg, screen toward the user, clear of the organizer's front wall.
+//   A 12 mm notch through the slot's front lip lets a charging cable reach the phone's bottom port.
+//   The ledge sits on the desk with the body, so the phone's weight cannot tip the organizer.
+// - Rounded outside corners and top rim for hand comfort; dividers left square (thin).
+
+param comp_w = 52  in 35..80    // compartment width (x)
+param comp_d = 62  in 40..90    // compartment depth (y)
+param height = 95  in 60..130
+param wall   = 2.5 in 1.6..4
+param floor_t = 3  in 2..5
+
+let mid_w   = 2*comp_w                // middle compartment is twice as wide
+let outer_w = 2*comp_w + mid_w + 4*wall
+let outer_d = comp_d + 2*wall
+let pitch   = mid_w/2 + wall + comp_w/2  // centre of middle to centre of a side compartment
+
+// phone (typical large phone in a case) and the stand ledge on the front
+param phone_w = 78  in 60..90      // phone width with case
+param phone_t = 12  in 7..14       // phone thickness with case
+param phone_l = 162 in 130..180
+param phone_lean = 15 in 10..25    // lean back from vertical, degrees
+let slot_w     = phone_t + 1.5     // a case slips in, little rocking
+let slot_l     = phone_w + 12      // room for wide cases
+let slot_depth = 13
+let ledge_w    = slot_l + 30
+let ledge_h    = 22
+let ledge_d    = 45
+let slot_y     = -outer_d/2 - 29   // slot centre at the ledge top, clear of the front wall
+let cable_w    = 12                // charging cable out of the front
+
+part organizer material PLA {
+  body   = box(outer_w, outer_d, h: height)
+  left   = cut box(comp_w, comp_d, h: height - floor_t) on body.top at {x: -pitch, y: 0}
+  middle = cut box(mid_w, comp_d, h: height - floor_t) on body.top at {x: 0, y: 0}
+  right  = cut box(comp_w, comp_d, h: height - floor_t) on body.top at {x: pitch, y: 0}
+  // phone stand: a low ledge on the front with a slot leaning the phone back 15 deg
+  ledge      = add box(ledge_w, ledge_h, h: ledge_d) on body.side(-y) at {x: 0, z: ledge_h/2}
+  phone_slot = cut box(slot_l, slot_w, depth: slot_depth) on ledge.facing(+z)
+                 at {x: 0, y: slot_y} tilt phone_lean toward -y
+  cable      = cut box(cable_w, ledge_d - 10, depth: slot_depth) on ledge.facing(+z)
+                 at {x: 0, y: -outer_d/2 - ledge_d/2 - 5}
+
+  // round last: upright corners first, then the outlines and rims
+  vert    = fillet body.edges(along: z) 6
+  ledge_v = fillet edges(ledge.facing(-y), [ledge.facing(+x), ledge.facing(-x)]) 5
+  cup_l   = fillet left.opening.edges 0.8
+  cup_m   = fillet middle.opening.edges 0.8
+  cup_r   = fillet right.opening.edges 0.8
+  rim     = fillet edges(body.top, [body, vert]) 1
+  ledge_t = fillet edges(ledge.facing(+z), [ledge, ledge_v]) 1.5
+  slot_r  = fillet [edges(phone_slot, ledge.facing(+z)), edges(cable, ledge)] 1
+  base    = fillet edges(body.bottom, [body, vert, ledge, ledge_v]) 0.8
+}
+
+part phone reference {
+  ph = box(phone_w, phone_t, h: phone_l) on organizer.phone_slot.floor
+}
+
+part pencil reference {
+  stick = cylinder(d: 7.5, h: 175) on organizer.left.floor at {x: -pitch + 10, y: 10}
+}
+
+part pen reference {
+  barrel = cylinder(d: 10, h: 145) on organizer.right.floor at {x: pitch - 10, y: -15}
+}
+
+check single_solid(organizer)

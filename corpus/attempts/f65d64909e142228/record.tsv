@@ -1,0 +1,2 @@
+# panda failure records v1: source	id	status	op	stage	surfaces	class	count	message	repro
+attempt	f65d64909e142228	refused	fillet	E0904 blend	-	E0904	1	E0904 mug.grip_f: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (40.56, 6.00, 79.91), where body.side and handle.corner(-x+y) meet; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp	panda explain corpus/attempts/f65d64909e142228/design.panda

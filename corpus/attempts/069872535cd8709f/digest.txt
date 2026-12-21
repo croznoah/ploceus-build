@@ -1,0 +1,27 @@
+pencil_cup: Pencil cup with a hexagonal outside
+built in 23 ms, 1 part, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part cup (PLA): 91.448 x 80 x 100 mm (x -45.724..45.724, y -40..40, z 0..100), 553,916 mm³, 26 faces
+  body   polygon 6 points h100      +553,965 mm³  [x -45.72..45.72, y -40..40, z 0..100]
+  base   chamfer 0.6 on 12 edges       −49.3 mm³
+  walls  shell                    FAILED (see problems)
+
+checks
+  pass  single_solid(cup)  [C0101]
+note[N0604] print: `cup` lies on its -z side as modelled: 91.4 x 80 x 100 mm, 5375.5 mm² on the bed; needs no support
+note[N0602] material: `cup` PLA 686.9 g solid, about 138.4 g printed, 46.4 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] cup.walls: could not offset the faces: a face turns inside out or vanishes
+  --> design.panda:22:3
+   |  walls = shell body.top wall
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `walls = shell body.top (wall) * 0.3` (tried: it builds): the largest of (wall) * 0.75, (wall) * 0.5, (wall) * 0.3 that does. Or: shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part
+warning[W0670] cup: `cup` is 686.856 g of solid PLA as modelled, and 68% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 143.225 g; printed solid it takes that much filament and time (with 15% infill, about 151.725 g)
+  --> design.panda:19:6
+   |  part cup material PLA {
+   |       ^^^
+   = fix: hollow it: add `void = shell 3` (tried: as written it does not build here, so adapt it) as the last line of `cup` (a sealed hollow; `shell <face> 3` leaves it open there), or if the weight is wanted (a base that must not tip), say so with `check mass(cup) >= 618 g` (tried: it builds)

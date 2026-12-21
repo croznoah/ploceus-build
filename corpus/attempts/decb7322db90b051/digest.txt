@@ -1,0 +1,18 @@
+phone_stand: Desk stand holding a phone in landscape, leaning back 25 deg
+built in 14 ms, 1 part, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part stand (PETG): 108.157 x 90 x 77.021 mm (x 0..108.157, y -45..45, z 0..77.021), 363,612 mm³, 18 faces
+  profile  polygon 8 points h90 at … along -y      +363,612 mm³  [x 0..108.16, y -45..45, z 0..77.02]
+note[N0610] print: `stand` (191.9 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `stand` lies on its -z side as modelled: 108.2 x 90 x 77 mm, 9374.1 mm² on the bed; needs support under 2 faces (191.9 mm²): `profile.round(2)` overhangs at 69 deg from upright (45 prints), 97.9 mm² at [x 106.7..107.6, y -45..45, z 0.1..0.6]; `profile.round(1)` overhangs at 70 deg from upright (45 prints), 94 mm² at [x 0.6..1.5, y -45..45, z 0.1..0.6]; lying on its -y side it needs 0 mm² (`print: -y`, or `print: auto` to pick)
+note[N0602] material: `stand` PETG 461.8 g solid, about 104 g printed, 34.04 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0202] `slot` is a built-in name
+  --> design.panda:5:7
+   |  param slot  = 15 in 11..20       // ledge depth for phone + case
+   |        ^^^^
+   = fix: choose another name, e.g. `slot_size`

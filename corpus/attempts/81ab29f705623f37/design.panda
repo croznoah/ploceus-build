@@ -1,0 +1,20 @@
+design wall_hook "Wall hook with countersunk M4 back plate"
+
+param plate_w   = 40 in 30..80
+param plate_h   = 60 in 40..100
+param plate_t   = 4  in 3..8
+param arm_w     = 10 in 6..20
+param arm_t     = 6  in 4..10
+param arm_len   = 35 in 15..80
+param lip_h     = 15 in 5..40
+param hole_gap  = 40 in 20..50
+param hole_z    = 12 in 8..20
+param corner_r  = 6  in 1..6
+
+part hook material PETG {
+  body   = box(plate_w, plate_t, plate_h)
+  screws = cut hole(M4 countersunk) on body.side(+y) at [{z: hole_z}, {z: hole_z + hole_gap}] through
+  arm    = add box(arm_w, arm_t, arm_len) on body.side(+y) at {z: arm_t / 2}
+  lip    = add box(arm_w, arm_t, lip_h) on arm.side(+y) at {y: plate_t / 2 + arm_len - arm_t / 2}
+  outer  = fillet edges(arm.side(-y), arm.top) corner_r
+}

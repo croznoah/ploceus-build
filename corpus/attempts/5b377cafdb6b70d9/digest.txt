@@ -1,0 +1,27 @@
+phone_stand: Landscape phone stand
+built in 12 ms, 2 parts, 1 error, 1 warning
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part phone (reference): 160 x 37.319 x 73.296 mm (x -80..80, y -10.642..26.678, z 14..87.296), 124,800 mm³, 6 faces
+  body  polygon 4 points h160 at … along -x      +124,800 mm³  [x -80..80, y -10.64..26.68, z 14..87.3]
+
+part stand (PETG): 110 x 100 x 80 mm (x -55..55, y -40..60, z 0..80), 141,938 mm³, 14 faces
+  body  polygon 12 points h110 at … along -x      +141,938 mm³  [x -55..55, y -40..60, z 0..80]
+note[N0202] bill of materials: make stand (180.3 g PETG, 141.9 cm³); not made here (reference) phone
+note[N0110] gaps between parts: `phone` touches `stand` over x -55..55, y -10.6..24, z 14..80
+note[N0604] print: `stand` lies on its -z side as modelled: 110 x 100 x 80 mm, 11000 mm² on the bed; needs no support
+note[N0602] material: `stand` PETG 180.3 g solid, about 68.6 g printed, 22.45 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0202] `slot` is a built-in name
+  --> design.panda:13:5
+   |  let slot = 15            // horizontal slot gap along the floor: (10 + ~1.5 case/clearance)/sin(70)
+   |      ^^^^
+   = fix: choose another name, e.g. `slot_size`
+warning[W0549] phone: `phone` is held by `stand` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `stand` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
+  --> design.panda:16:6
+   |  part phone reference {
+   |       ^^^^^
+   = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 160, h: 81.6, t: 10)` (tried: it builds, but then W0545 on phone.usb warns, so adapt it) (then `on`/`at`/`tilt` as before; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time

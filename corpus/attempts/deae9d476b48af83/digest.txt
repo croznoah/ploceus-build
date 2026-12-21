@@ -1,0 +1,40 @@
+rpi4_case_bottom: Bottom half of a Raspberry Pi 4 case
+built in 73 ms, 2 parts, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+
+part board (reference): 85 x 56 x 1.6 mm (x -42.5..42.5, y -28..28, z 6..7.6), 7,616 mm³, 6 faces
+  pcb  box 85x56x1.6 at …        +7,616 mm³  [x -42.5..42.5, y -28..28, z 6..7.6]
+
+part case (PETG): 91 x 62 x 14 mm (x -45.5..45.5, y -31..31, z 0..14), 17,918.8 mm³, 50 faces, keeps 17.3 ml of water standing after a rinse (6 mm deep), 4 holes or loops through
+  body    rounded_box 91x62x14 r3                            +78,879.8 mm³  [x -45.5..45.5, y -31..31, z 0..14]
+  cavity  pocket inset 2 on body.top                         −60,541.7 mm³  [x -43.5..43.5, y -29..29, z 2..14]
+  posts   cylinder d6 h4 on cavity.floor x4                     +452.4 mm³  [x -42..22, y -27.5..27.5, z 2..6]
+  pilots  hole d2.05 (M2.5 tap) on posts.top x4, also opens through body.bottom       −79.2 mm³  [x -40.02..20.02, y -25.52..25.52, z 0..6]
+  eth     box 16.5x15x2 on body.side(+x) at … through wall        −280.5 mm³  [x 43.5..45.5, y -26..-9.5, z 5.5..14]
+  usb_a   box 14.5x18x2                                     FAILED (see problems)
+  usb_c   box 9.5x14x2 on body.side(-y) at … through wall          −152 mm³  [x -36.05..-26.55, y -31..-29, z 6..14]
+  hdmi    box 7.5x14x2 on body.side(-y) through wall x2           −240 mm³  [x -20.35..0.75, y -31..-29, z 6..14]
+  audio   box 7.5x14x2 on body.side(-y) at … through wall          −120 mm³  [x 7.25..14.75, y -31..-29, z 6..14]
+
+checks
+  pass  single_solid(case)  [C0101]
+note[N0102] stands on the table (z 0) on: `case.body` within x -45.5..45.5, y -31..31; `case.pilots` (4 copies) within x -40..20, y -25.5..25.5
+note[N0202] bill of materials: make case (22.8 g PETG, 17.9 cm³); not made here (reference) board
+note[N0110] gaps between parts: `board` touches `case` in 4 places: [x -42..-36, y -27.5..-21.5, z 6], [x -42..-36, y 21.5..27.5, z 6], [x 16..22, y -27.5..-21.5, z 6], [x 16..22, y 21.5..27.5, z 6]
+note[N0604] print: `case` lies on its -z side as modelled: 91 x 62 x 14 mm, 5620.9 mm² on the bed; needs no support
+note[N0602] material: `case` PETG 22.8 g solid, about 20.4 g printed, 6.68 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `case` holds 17.05 ml in 1 basin(s), 17.05 ml left after draining: basin 1 on `case.cavity.floor`: 17.05 ml, 3.5 mm deep, lowest at (-42.8, -28.3, 2); overflows at (43.6, -10.1, 5.5) off the part near (45.1, -10.1, 5.5) over `case.eth.side(-z)`; no drain: it holds it all (a drain hole at (-42.8, -28.3, 2) or a floor sloping to an edge empties it); most rain (94%) leaves over the edge near (45.1, -17.7, 5.5) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0519] case.usb_a: no wall behind this point: going into the face at (45.5, 1, 15) meets no material, so the point is off the face
+  --> design.panda:22:96
+   |  usb_a  = cut box(14.5, 18, h: 2) on body.side(+x) at [{y: 1, z: bz + 9}, {y: 19, z: bz + 9}] through wall
+   |                                                                                               ^^^^^^^
+   = fix: move the point onto the face (the part spans x -45.5..45.5, y -31..31, z 0..14); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+warning[W0543] case.pilots: `pilots` (4 of 4) runs from the underside `case` stands on up to a reference part, and at the floor it is walled in all round: the table shuts it, so a cable through it is crushed under the part
+  --> design.panda:20:3
+   |  pilots = cut hole(M2.5 tap, depth: stand + 2) on posts.top
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: run a groove from it out to an edge of the underside (as wide as the cable, as deep as it is thick), stand the part on feet, or bring it out through a side wall instead
