@@ -455,7 +455,9 @@ Output: a summary line, what the result comes to, then the design:
 For a kernel refusal it also prints `same failure: E0520 fillet/junction-check/...` and writes
 the reproduction into `--emit` (default `.panda-reduce/<design>/`, git-ignored): `repro.panda`,
 the operands, `call.txt`, `failure.json` and `regression.rs` (a kernel test replaying it and
-checking the signature); promote it with `replay <dir> --promote <name>`.
+checking the signature); promote it with `replay <dir> --promote <name>`, which copies it to
+`crates/panda-kernel/tests/fixtures/<name>/` (the folder `regression.rs` reads; every fixture
+there is already replayed by `fixtures::every_fixture_replays_as_expected`).
 
 Exit 0 when reduced (or nothing could go); 2 when the design does not show the problem to
 begin with (`not reproduced: ... came to valid`) or on a usage error. When it stops at the
