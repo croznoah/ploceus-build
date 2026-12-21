@@ -2,7 +2,7 @@
 //! for a mesh that is not watertight the open triangle edges with their faces (tag and
 //! surface kind) and the B-rep edges nearest them.
 //!
-//!     cargo run --release -p panda-kernel --example fuzz_debug -- --seed 0xd1ce --case loft:74 [--op union]
+//!     cargo run --release -p panda-kernel --example fuzz_debug -- --seed 0xd1ce --case loft:74 [--op union] [--swap] [--turn]
 
 #[path = "../tests/support/fuzzgen.rs"]
 mod fuzzgen;
@@ -66,6 +66,17 @@ fn main() {
     } else {
         make_case(Family::parse(f).unwrap(), seed, i.parse().unwrap()).expect("operands build")
     };
+    let mut c = c;
+    // `--swap`: the operands the other way round; `--turn`: both turned about a tilted axis
+    // (as `fuzz_symmetry --rotate` runs them).
+    if args.iter().any(|a| a == "--turn") {
+        let z = Vec3 { x: 0.3, y: -0.2, z: 1.0 }.normalized();
+        let f = panda_geom::Frame::new(Vec3 { x: 0.37, y: -1.21, z: 0.83 }, z, Vec3::X);
+        (c.a, c.b) = (c.a.placed(&f), c.b.placed(&f));
+    }
+    if args.iter().any(|a| a == "--swap") {
+        std::mem::swap(&mut c.a, &mut c.b);
+    }
     println!("{}", c.what);
     if args.iter().any(|a| a == "--dump") {
         for (name, body) in [("a", &c.a), ("b", &c.b)] {
