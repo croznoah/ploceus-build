@@ -1060,7 +1060,6 @@ impl eframe::App for App {
                 let ready = match p.model {
                     data::ModelKind::Empty => false,
                     data::ModelKind::File { .. } => crate::real::get(p.model).is_some_and(|b| b.parts.iter().any(|q| !q.reference)),
-                    _ => true,
                 };
                 if ready && !crate::drive_thumbs::has(p.model, p.theme) {
                     let (target, size) = renderer.thumbnail(rs, p.model, p.theme, 166.0, ppp.max(1.0) * 1.5);

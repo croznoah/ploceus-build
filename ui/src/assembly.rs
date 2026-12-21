@@ -187,7 +187,7 @@ impl AssemblyState {
 }
 
 fn unit(j: &Joint) -> &'static str {
-    if j.kind == JointKind::Hinge { "°" } else { " mm" }
+    if j.kind == JointKind::Slide { " mm" } else { "°" }
 }
 
 fn span(j: &Joint) -> f32 {
@@ -199,7 +199,7 @@ fn span(j: &Joint) -> f32 {
 fn step_of(j: &Joint) -> f32 {
     let s = span(j).abs();
     match j.kind {
-        JointKind::Hinge => {
+        JointKind::Hinge | JointKind::Screw | JointKind::Ball => {
             if s > 20.0 {
                 1.0
             } else {

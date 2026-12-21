@@ -272,13 +272,16 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
     let (src_line, check) = match app.docs.get(&project.id) {
         Some(doc) => {
             let fits = doc.latest.as_ref().and_then(|b| b.checks.iter().find(|c| c.text.contains("fits_bed")).map(|c| (c.pass, c.detail.clone())));
-            match printer(&doc.text) {
-                Some(pr) => (format!("From `check fits_bed` on line {} of {}: the build checks the parts it lists fit this volume. A size typed here is written to that line.", pr.line, doc.file_name()), fits),
-                None => (
-                    format!("Assumed: {} × {} × {} mm. The design checks no part against a printer; a size typed here adds a `check fits_bed(…)` line for its printed parts.", ASSUMED[0], ASSUMED[1], ASSUMED[2]),
-                    None,
-                ),
+            let summary = doc.latest.as_ref().map(|b| b.printer.clone()).filter(|s| !s.is_empty());
+            let mut line = match printer(&doc.text) {
+                Some(pr) if pr.block => format!("From the `printer` block on line {} of {}: the build checks every made part fits this bed (W0620). A size typed here is written to that block.", pr.line, doc.file_name()),
+                Some(pr) => format!("From `check fits_bed` on line {} of {}: the build checks the parts it lists fit this volume. A size typed here is written to that line.", pr.line, doc.file_name()),
+                None => format!("Assumed: {} × {} × {} mm, the build's default bed. A size typed here writes a `printer {{ bed: size(…) }}` block.", ASSUMED[0], ASSUMED[1], ASSUMED[2]),
+            };
+            if let Some(sm) = summary {
+                line = format!("{line}\n{}", sm.split("; ").next().unwrap_or(&sm));
             }
+            (line, fits)
         }
         None => ("Assumed: the design has no file yet, so nothing checks its parts against a printer.".to_string(), None),
     };
@@ -410,13 +413,52 @@ pub struct Printer {
     pub range: std::ops::Range<usize>,
     pub dims: [f32; 3],
     pub line: usize,
+    /// From the design's `printer { bed: size(…) }` block (else a `fits_bed` line).
+    pub block: bool,
 }
 
 /// The printer every design is drawn with when it names none (labelled as assumed).
 pub const ASSUMED: [f32; 3] = [220.0, 220.0, 250.0];
 
-/// The design's `fits_bed` check, if it has one written as `bed: size(x, y, z)`.
+/// The `printer { … }` block: its `{` offset, its `}` offset and its line.
+fn printer_block(src: &str) -> Option<(usize, usize, usize)> {
+    let mut at = 0;
+    for line in src.split_inclusive('\n') {
+        let t = line.trim_start();
+        if let Some(rest) = t.strip_prefix("printer")
+            && rest.trim_start().starts_with('{')
+        {
+            let open = at + (line.len() - t.len()) + 7 + (rest.len() - rest.trim_start().len());
+            let close = open + src[open..].find('}')?;
+            return Some((open, close, src[..at].matches('\n').count() + 1));
+        }
+        at += line.len();
+    }
+    None
+}
+
+/// `size(x, y, z)` at the start of `s` (after `bed:`): the inner text's range and the numbers.
+fn size_at(s: &str) -> Option<(std::ops::Range<usize>, [f32; 3])> {
+    let lead = s.len() - s.trim_start().len();
+    let args = s.trim_start().strip_prefix("size(")?;
+    let close = args.find(')')?;
+    let nums: Vec<f32> = args[..close].split(',').filter_map(|a| a.trim().trim_end_matches("mm").trim().parse().ok()).collect();
+    if nums.len() != 3 || args[..close].split(',').count() != 3 {
+        return None;
+    }
+    Some((lead + 5..lead + 5 + close, [nums[0], nums[1], nums[2]]))
+}
+
+/// The design's printer: the `bed: size(x, y, z)` of its `printer` block, else of its
+/// `fits_bed` check.
 pub fn printer(src: &str) -> Option<Printer> {
+    if let Some((open, close, line)) = printer_block(src)
+        && let Some(b) = src[open..close].find("bed:")
+        && let Some((r, dims)) = size_at(&src[open + b + 4..close])
+    {
+        let base = open + b + 4;
+        return Some(Printer { range: base + r.start..base + r.end, dims, line, block: true });
+    }
     let mut from = 0;
     while let Some(k) = src[from..].find("fits_bed(") {
         let i = from + k;
@@ -437,7 +479,7 @@ pub fn printer(src: &str) -> Option<Printer> {
         if nums.len() != 3 || args[..close].split(',').count() != 3 {
             continue;
         }
-        return Some(Printer { range: start..start + close, dims: [nums[0], nums[1], nums[2]], line: src[..i].matches('\n').count() + 1 });
+        return Some(Printer { range: start..start + close, dims: [nums[0], nums[1], nums[2]], line: src[..i].matches('\n').count() + 1, block: false });
     }
     None
 }
@@ -460,16 +502,17 @@ fn write_printer(app: &mut App, id: u32, dims: [f32; 3], now: f64) {
     let r = match printer(&doc.text) {
         Some(p) if p.dims == dims => return,
         Some(p) => doc.apply_edit(p.range, &size, now),
-        None => {
-            let parts: Vec<&str> = doc.latest.as_ref().map(|b| b.parts.iter().filter(|p| !p.reference).map(|p| p.name).collect()).unwrap_or_default();
-            if parts.is_empty() {
-                return;
+        // A `printer` block without a bed gets one; otherwise a new block. The build checks
+        // every made part against the printer's bed (W0620).
+        None => match printer_block(&doc.text) {
+            Some((open, _, _)) => doc.apply_edit(open + 1..open + 1, &format!(" bed: size({size}),"), now),
+            None => {
+                let sep = if doc.text.ends_with('\n') || doc.text.is_empty() { "" } else { "\n" };
+                let line = format!("{sep}printer {{ bed: size({size}) }}\n");
+                let end = doc.text.len();
+                doc.apply_edit(end..end, &line, now)
             }
-            let sep = if doc.text.ends_with('\n') || doc.text.is_empty() { "" } else { "\n" };
-            let line = format!("{sep}check fits_bed({}, bed: size({size}))\n", parts.join(", "));
-            let end = doc.text.len();
-            doc.apply_edit(end..end, &line, now)
-        }
+        },
     };
     if let Err(e) = r {
         app.notify(format!("Could not save the printer size: {e}"));
@@ -694,5 +737,23 @@ fn dim_field(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, i: 
         }
         // Into the design's source, so the build checks it and the agent sees it.
         write_printer(app, project.id, next, widgets::now(ui));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::printer;
+
+    #[test]
+    fn printer_block_wins_over_fits_bed() {
+        let src = "part a = box(10, 10, 10)\nprinter { nozzle: 0.4 mm, bed: size(256, 256, 250) }\ncheck fits_bed(a, bed: size(100, 100, 100))\n";
+        let p = printer(src).unwrap();
+        assert!(p.block);
+        assert_eq!((p.dims, p.line), ([256.0, 256.0, 250.0], 2));
+        assert_eq!(&src[p.range], "256, 256, 250");
+        let p = printer("part a = box(10, 10, 10)\ncheck fits_bed(a, bed: size(100, 90, 80))\n").unwrap();
+        assert!(!p.block);
+        assert_eq!(p.dims, [100.0, 90.0, 80.0]);
+        assert!(printer("printer { nozzle: 0.6 mm }\n").is_none());
     }
 }

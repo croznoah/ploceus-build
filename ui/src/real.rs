@@ -156,6 +156,9 @@ pub struct Build {
     pub collisions: Vec<panda_eval::motion::Collision>,
     /// The design's `hardware` lines, in its own file and the files it reads.
     pub hardware: Vec<Hardware>,
+    /// The printer the build checked against (its `printer` block, or the defaults), as the
+    /// digest's one line says it.
+    pub printer: String,
 }
 
 impl Build {
@@ -190,6 +193,7 @@ impl Build {
             joints: vec![],
             collisions: vec![],
             hardware: vec![],
+            printer: String::new(),
         }
     }
 }
@@ -250,7 +254,8 @@ pub fn build(src: &str, path: &Path) -> Build {
     let errors = diags.iter().filter(|d| d.error).count();
     let mut texts: Vec<(Option<usize>, &str)> = vec![(None, src)];
     texts.extend(model.sources.files.iter().enumerate().map(|(i, f)| (Some(i), f.text.as_str())));
-    let hardware = hardware_lines(&texts, &diags, &model.notes);
+    let notes: Vec<String> = model.notes.iter().map(|n| n.text.clone()).collect();
+    let hardware = hardware_lines(&texts, &diags, &notes);
     Build {
         design: model.design.clone(),
         parts,
@@ -258,7 +263,7 @@ pub fn build(src: &str, path: &Path) -> Build {
         errors,
         diags,
         checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: c.detail.clone() }).collect(),
-        notes: model.notes.clone(),
+        notes,
         digest,
         eval_ms,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
@@ -267,6 +272,7 @@ pub fn build(src: &str, path: &Path) -> Build {
         joints: model.joints.clone(),
         collisions: model.collisions.clone(),
         hardware,
+        printer: model.printer.summary(),
     }
 }
 

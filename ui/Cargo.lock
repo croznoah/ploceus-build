@@ -3648,6 +3648,9 @@ dependencies = [
  "panda-geom",
  "panda-kernel",
  "panda-lang",
+ "panda-render",
+ "panda-sim",
+ "spade",
 ]
 
 [[package]]
@@ -3674,6 +3677,13 @@ dependencies = [
  "bytemuck",
  "pollster",
  "wgpu",
+]
+
+[[package]]
+name = "panda-sim"
+version = "0.1.0"
+dependencies = [
+ "panda-geom",
 ]
 
 [[package]]

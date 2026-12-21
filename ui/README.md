@@ -64,7 +64,7 @@ cargo run --release
 | `files.rs` | File icons, size labels and Panda syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
 | `export.rs` | Export ▸ STL, 3MF, STEP: what `panda build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
 | `viewer.rs` | wgpu renderer: lighting after the old three.js viewer, edges, bed, section, thumbnails |
-| `models.rs` | Meshes for the 3D view (the kernel's), plus leftover mock-up stand-ins |
+| `models.rs` | Meshes for the 3D view (the kernel's) and their feature edges |
 | `access.rs` | The agent's keys (0600 files in the config dir) and its model choice |
 | `browser_setup.rs` | Downloads and installs Chromium on first launch |
 | `browser_engine.rs` | Starts and stops the browser process, talks to it, reads its frames |
