@@ -1,8 +1,7 @@
 # Developing Panda as an agent: build and test tools
 
 The tools that keep an agent's edit-build-test loop short. Each section is one tool: what it
-is for, how to call it, what it prints, its exit codes. Times below are from the 8-core dev
-laptop while other agents were building (load 20-27), so treat them as upper bounds.
+is for, how to call it, what it prints, its exit codes.
 
 Start of every task in a fresh worktree:
 
@@ -95,7 +94,9 @@ two timings of the same test (`warm < cold / 3`) need no scaling.
 
 FEA tests in panda-eval hold `panda_eval::sim::fea::test_turn(timing::starved())`: one FEA
 test at a time, and the simulation budgets (2 s per build, 20 s fine) scaled the same way
-while the turn is held, so a budgeted solve does its quiet-machine work under load.
+while the turn is held, so a budgeted solve does its quiet-machine work under load. A time
+limit asserted under the turn must use at least that factor (the budget it bounds grew by it):
+`let slow = timing::starved(); let _t = test_turn(slow); ... timing::scale(6.0, slow)`.
 
 `scripts/check` also retries a failed wall-clock test alone before it reports it.
 
@@ -115,7 +116,9 @@ scripts/warm-worktree --force             # replace a profile already built here
 ```
 
 Prints one line per profile: `warmed iter: 814M by reflink in 0.6 s from ... (7 workspace
-units left to rebuild)`, or `skip ...` with the reason. It never hardlinks (cargo writes
+units left to rebuild)`, or `skip ...` with the reason. The main checkout's finished outputs
+(`target/<profile>/panda`, `lib*.rlib`, `examples/`) are not copied: build before you run
+`target/iter/panda`. It never hardlinks (cargo writes
 files in place, which would write into the main checkout's build); without reflink support it
 falls back to a plain copy. If the main checkout is building that profile it waits up to
 120 s (`WARM_LOCK_WAIT`), then skips it. Exit 0 when every profile is warm, 1 on a skip or a
@@ -134,13 +137,14 @@ scripts/check quick              # iter: crates your branch changed + the crates
 scripts/check crate kernel       # iter: one crate (panda-kernel or kernel)
 scripts/check full               # release, whole workspace: what a merge needs
 scripts/check bench              # release: the speed budget (bench_budget) alone
-scripts/check crate eval -- fits::      # anything after -- goes to every test binary
+scripts/check crate eval fits::         # a test filter (same as: -- fits::)
+scripts/check crate eval -- --ignored   # anything after -- goes to every test binary
 ```
 
 `quick` diffs against the merge base with the main checkout's branch (`--base REF` to pick
-another), counting uncommitted and untracked files. A change under `examples/` or `corpus/`
-tests panda-eval and panda-cli; a change to the root Cargo.toml or Cargo.lock tests everything;
-docs and scripts test nothing. `quick` and `crate` skip `bench_budget` (it must time the
+another), counting uncommitted and untracked files. A change under `examples/`, `corpus/` or
+`agent-eval/` tests panda-eval and panda-cli; `scripts/` tests panda-cli (its `dev_tools`
+test); the root Cargo.toml or Cargo.lock tests everything; `docs/` tests nothing. `quick` and `crate` skip `bench_budget` (it must time the
 release build: `scripts/check bench`).
 
 Output, failures first:
@@ -155,34 +159,39 @@ check quick (iter, 3 crates, 6 test binaries): FAIL — 1210 passed, 1 failed, 1
 A failed test whose body reads the clock (or whose message is about time) is run again
 alone; if it passes alone it is listed as `FLAKY under load` and does not fail the check.
 Every test binary has a timeout (`--timeout S`, default 900 s, `full` 1800 s; the build
-`--build-timeout`, 1800 s). The full output is in `target/check/<mode>.log` and the last
-lines also in `target/check/<mode>.summary`, so a caller whose shell call was cut short can
-read the result there.
+`--build-timeout`, 1800 s). The full output is in `target/check/<mode>.log` and the result
+in `target/check/<mode>.summary` (`crate-<name>.summary` for `crate`), which says `RUNNING`
+until this run ends. If check is killed (a tool-call timeout, a sandbox ending the shell), its
+cargo and test processes die with it.
 
 Exit: 0 passed, 1 a test failed or timed out, 2 bad usage, 3 the build failed (the first
 errors are printed, without warnings).
 
-`scripts/check full` takes longer than a 10-minute tool call: run it in the background and
-read `target/check/full.summary` when it ends.
+`scripts/check full` takes longer than a 10-minute tool call (about 11 minutes on a quiet
+machine). Start it so it outlives the call, then poll the summary:
+
+```sh
+setsid nohup scripts/check full > /dev/null 2>&1 &
+cat target/check/full.summary      # RUNNING ..., then the failures and the summary line
+```
+
+`RUNNING ... (pid N)` with no process N left means that run was killed: start it again.
 
 ## What these buy (measured, December 2026)
 
-On the 8-core laptop with other agents building (load 6-30; every number is noisy, pairs
-were run back to back or at the same time):
+8-core laptop, `CARGO_BUILD_JOBS=2`, load 2-14 from other agents; old layout (one binary per
+test file, d342bf4) and new run back to back:
 
-- Running a crate's tests (iter, already built): panda-kernel 262 s (39 binaries one after
-  another) to 99 s, panda-sim 244 s to 137 s, panda-eval 997 s to 376 s, panda-cli (without
-  the bench) 69 s to 47 s. Every file's tests now run in parallel with the others.
-- Rebuilding a crate's tests after a one-line change in its `src/` (iter): panda-eval 34 s to
-  19 s and 23 s to 15 s, panda-kernel 7.1 s to 3.3 s and 2.6 s to 1.1 s.
-- Release, the same change: panda-eval 120 s to 85 s in one pair, 81 s to 80 s in another;
-  panda-kernel no better (43-109 s either way). The crate's library rebuild dominates.
-- **Editing a test file costs more in release:** the whole crate's tests compile again
-  (panda-kernel ~25 s, panda-eval ~55 s, against ~1 s for one file's binary before). In iter
-  it is 1-2 s either way. Iterate on tests with `--profile iter`.
-- A fresh worktree's first `cargo build -p panda-cli`, cold against warmed, built at the same
-  time: iter 219 s to 167 s, release 137 s to 87 s (the copy itself: under 3 s). The
-  workspace's own seven crates are the rest of the first build.
+- Running a crate's tests (iter, already built): panda-kernel 72 s to 38 s, panda-sim 84 s to
+  55 s, panda-eval 256 s to 185 s. Every file's tests now run in parallel with the others.
+- Rebuilding a crate's tests after a one-line change in its `src/`: iter, panda-eval 16.4 s to
+  13.3 s, panda-kernel 3-5 s to 1.4-2.5 s, panda-sim 1.5-3.3 s to 0.6-1.2 s; release,
+  panda-eval 73.5 s to 63 s, panda-kernel 37 s to 33 s (the library rebuild dominates).
+- **Editing a test file costs more in release:** the crate's whole test binary compiles again
+  (panda-kernel 0.3 s to 15.5 s; panda-eval about 50 s). In iter it is 1-3 s either way.
+  Iterate on tests with `--profile iter`.
+- A fresh worktree's first `cargo build --profile iter -p panda-cli`: 134 s cold, 84 s after
+  `scripts/warm-worktree` (0.2 s). The rest is the workspace's own seven crates.
 
 ## Tests for these tools
 

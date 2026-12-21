@@ -110,14 +110,16 @@ fn the_column_matches_euler() {
 
 #[test]
 fn near_the_limit_fea_answers_and_agrees_and_is_cached() {
-    let _one = panda_eval::sim::fea::test_turn(timing::starved());
+    // The budgets are scaled by `budget_scale` while the turn is held: so is the time limit.
+    let budget_scale = timing::starved();
+    let _one = panda_eval::sim::fea::test_turn(budget_scale);
     let dir = std::env::temp_dir().join(format!("panda-sim-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     panda_eval::sim::fea::set_cache_dir(Some(dir.clone()));
     panda_eval::sim::fea::clear_memo();
     // 5.33 mm by beam theory against a 6 mm limit: within 30%, so FEA checks it.
     let src = "printer { material: PLA }\npart arm print: -z {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\nload 5 N at arm.bar.side(+x) toward -z\ncheck deflection(arm) <= 6 mm\n";
-    let slow = timing::starved();
+    let slow = timing::starved().max(budget_scale);
     let t0 = std::time::Instant::now();
     let m = evaluate(src);
     let first = t0.elapsed();
