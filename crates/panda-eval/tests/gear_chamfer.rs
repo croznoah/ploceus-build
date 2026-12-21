@@ -176,17 +176,22 @@ fn a_helical_gear_chamfered_edge_by_edge_is_quick_and_matches_the_gear_chamfer()
 }
 
 #[test]
-fn a_round_on_part_of_a_spur_gear_outline_offers_the_whole_outline_that_builds() {
-    // The tips alone: their rounds would end at the sharp corners with the flanks. The fix
-    // offers the whole outline (it builds), not a helical gear's refusal.
+fn a_round_on_part_of_a_spur_gear_outline_ends_on_the_flanks() {
+    // The tips alone: each round runs on past its corner and is cut by the flank it meets
+    // there (`blend_end`), so it ends where its surface leaves the tooth through the flank
+    // (it was refused as unbuilt, with the whole outline as the fix). It takes less than the
+    // whole outline's round and more than nothing; the whole outline still builds.
     let src = "part pinion {\n  g = gear(teeth: 18, module: 2, h: 8)\n  r = fillet edges(g.top, g.tip) 0.5\n}\n";
     let m = panda_eval::evaluate(src);
-    let d = m.diags.iter().find(|d| d.code == "E0904").unwrap_or_else(|| panic!("{}", panda_eval::digest(&m, src, "t.panda")));
-    let fix = d.fix.as_deref().unwrap();
-    assert!(fix.contains("`r = fillet g.top.edges 0.5`") && !fix.contains("helical"), "{fix}");
+    assert_eq!(m.errors(), 0, "{}", panda_eval::digest(&m, src, "t.panda"));
+    let v = panda_kernel::validate(m.parts[0].body.as_ref().unwrap());
+    assert!(v.problems.is_empty(), "{:?}", v.problems);
+    let bare = panda_eval::evaluate("part pinion {\n  g = gear(teeth: 18, module: 2, h: 8)\n}\n");
     let whole = src.replace("edges(g.top, g.tip)", "g.top.edges");
-    let m = panda_eval::evaluate(&whole);
-    assert_eq!(m.errors(), 0, "{}", panda_eval::digest(&m, &whole, "t.panda"));
+    let mw = panda_eval::evaluate(&whole);
+    assert_eq!(mw.errors(), 0, "{}", panda_eval::digest(&mw, &whole, "t.panda"));
+    let (v0, vt, vw) = (volume(&bare, "pinion"), volume(&m, "pinion"), volume(&mw, "pinion"));
+    assert!(vt < v0 && vt > vw, "tips {vt}, bare {v0}, whole outline {vw}");
 }
 
 #[test]
