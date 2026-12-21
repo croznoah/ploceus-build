@@ -189,3 +189,23 @@ fn swap_relation_finds_operand_order_asymmetry() {
         }
     }
 }
+
+/// `pair_cache::cold` covers the modelled-thread memo too: a cold thread is modelled again
+/// (not copied, not kept) and is the same solid as the kept one. (A size no other test uses,
+/// so the counts are this test's own.)
+#[test]
+fn cold_caches_model_threads_afresh() {
+    use panda_geom::Frame;
+    let (d, p, len) = (7.37, 1.0, 6.0);
+    let make = || panda_kernel::sweep::thread(&Frame::WORLD, d, p, (0.0, len), (p / 2.0, len - p / 2.0), 1e-7, "t").unwrap();
+    let built = || panda_kernel::thread_memo::times_built(d, p, (0.0, len), (p / 2.0, len - p / 2.0), 1e-7);
+    let warm = make();
+    assert_eq!(built(), 1);
+    let cold = panda_kernel::pair_cache::cold(make);
+    assert_eq!(built(), 2, "a cold thread is modelled, not copied");
+    let again = make();
+    assert_eq!(built(), 2, "the warm one is still kept (cold kept nothing in its place)");
+    let (vw, vc, va) = (panda_kernel::mass_props(&warm).volume, panda_kernel::mass_props(&cold).volume, panda_kernel::mass_props(&again).volume);
+    assert_eq!(vw.to_bits(), vc.to_bits(), "cold {vc} against warm {vw}");
+    assert_eq!(vw.to_bits(), va.to_bits());
+}

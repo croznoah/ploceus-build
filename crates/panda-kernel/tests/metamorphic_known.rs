@@ -204,3 +204,20 @@ fn asymmetries_stay_safe() {
     }
     assert!(unsafe_.is_empty(), "{}", unsafe_.join("\n"));
 }
+
+/// Found by the verifier on seeds no campaign had used (`metamorphic::fillet_junctions` with
+/// `PANDA_FUZZ_SEED=0x6d21c5 PANDA_FUZZ=900`, and `fuzz_nightly --ops 1500 --seed
+/// 0x4b1d0005`). Under the odd rotation (0.7 rad about (0.31, -0.57, 0.76)), a fillet on a
+/// mixed three-edge corner gives another valid solid than the case and the quarter, half and
+/// z turns (which agree with each other to 1e-12): junction 84 comes out with exactly the
+/// unfilleted volume (4125 mm^3) and one face fewer, junction 8 13 mm^3 more. The rotated
+/// result is the wrong one. And loft 0's intersection is an invalid body with the operands
+/// swapped.
+#[test]
+#[ignore = "known failure: mixed-corner fillets under an odd rotation, a swapped loft intersection"]
+fn known_unseen_seed_relation_failures() {
+    let r = Some(Relation::Rigid);
+    let mut f = failures_at(0x6d_21c5, &[("junction", 8, r), ("junction", 56, r), ("junction", 84, r)]);
+    f.extend(failures_at(0x4b1d_0005, &[("loft", 0, Some(Relation::Swap))]));
+    assert!(f.is_empty(), "{}", f.join("\n"));
+}

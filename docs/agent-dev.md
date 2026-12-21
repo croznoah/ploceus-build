@@ -516,7 +516,7 @@ of the differential (OCCT is installed on this laptop only).
 | `self` | union(a, a), intersect(a, a), subtract(a, a) | a, a, empty |
 | `nurbs` | both operands' analytic faces as exact NURBS (`as_splines`) | the same volumes |
 | `threads` | built with one worker thread (`par::with_threads(1, ..)`) | exactly the same |
-| `cache` | built with every result cache cold (`pair_cache::cold(..)`: pair cache, face integrals, interior points) | exactly the same |
+| `cache` | built with every result cache cold (`pair_cache::cold(..)`: pair cache, face integrals, interior points, section samples, modelled threads) | exactly the same |
 | `order` | a blend's edges reversed and started from the middle of the list (a closed chain from another edge) | the same result |
 
 What a relation finds, by class: `differs` (both valid, volumes apart by more than

@@ -69,7 +69,8 @@ thread_local! {
 }
 
 /// Runs `f` as if every result cache were empty: the pair cache, the face integrals
-/// (`memo`) and the face pieces' interior points (`uvpoly`) are neither read nor written by
+/// (`memo`), the face pieces' interior points (`uvpoly`), the sections' samples
+/// (`intersect`) and the modelled threads (`thread_memo`) are neither read nor written by
 /// the work it does on this thread (and the `par::map` workers it starts). Each cache claims
 /// to give exactly what working it out again gives; the metamorphic fuzz checks that claim by
 /// comparing a cold run with a warm one.
