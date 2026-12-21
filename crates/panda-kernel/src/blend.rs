@@ -234,7 +234,13 @@ fn blend_sized_once(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, fea
                 .hint("give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp"),
             )
         };
-        if let Some(c) = side_corner_near(e.fault.at) {
+        // Where a boolean lost track of the topology (edges crossing, a face it could not
+        // rebuild, an invalid result) is where its trace broke, which for a tool built along a
+        // whole outline need not be near the corner that broke it: such a place names no
+        // place, and any such corner of the outline is the cause (a mug's rim lost at its far
+        // side from the handle that pokes above it).
+        let at = if e.fault.kind.is_topology() { None } else { e.fault.at };
+        if let Some(c) = side_corner_near(at) {
             return c;
         }
         // The other places it failed, up to the first that this would say is such a corner.
