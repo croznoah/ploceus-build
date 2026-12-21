@@ -45,6 +45,12 @@ fn run_cases(cases: &[NightlyCase]) -> Vec<String> {
 #[test]
 fn nightly_cases_fixed() {
     let cases: Vec<NightlyCase> = vec![
+        // Already passing before the classification change (fixed by an earlier branch); moved
+        // here from the known failures by the classify verifier.
+        // Union: could not rebuild face a.tube: edges cross without a shared vertex near Vec3 { x: 0.30023759209831274, 
+        ("splines 0xa001 2843", Torus { at: Vec3 { x: 8.3, y: 7.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Torus { at: Vec3 { x: 6.3, y: 7.8, z: -1.9 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
+        // FAIL Subtract: could not rebuild face b.side(-x): edges cross without a shared vertex (three-surface tangency: the cylinder's top line lies in the loft's top plane and touches its top circle)
+        ("loft 0xd00d1 560", Lying { at: Vec3 { x: 0.0, y: -2.5, z: 2.5 }, r: 7.5, l: 30.0, along_y: true }, Loft { at: Vec3 { x: 10.0, y: -10.0, z: 0.0 }, h: 10.0, outlines: [(0, 30.0, 15.0), (2, 20.0, 20.0), (1, 5.0, 15.0)], n: 2, smooth: false }, None),
         // Fixed by probing each sub-face where it has the most room (classify_slivers.rs).
         // Union: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is used 
         ("loftloft 0xa002 1043", Loft { at: Vec3 { x: -8.77021980201118, y: 8.140690036224651, z: -0.08092514083843882 }, h: 10.0, outlines: [(0, 20.0, 5.0), (1, 20.0, 5.0), (1, 10.0, 10.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: -6.475263350257544, y: 4.244374523067343, z: -3.0870902645941243 }, h: 15.0, outlines: [(1, 30.0, 30.0), (2, 25.0, 15.0), (0, 30.0, 10.0)], n: 2, smooth: false }, None),
@@ -356,8 +362,6 @@ fn nightly_known_failures() {
         ("splines 0xa001 2222", Torus { at: Vec3 { x: 2.3, y: 3.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: -0.37964208654863796, y: 0.37964208654863796, z: 0.8436490812191956 } }, Cyl { at: Vec3 { x: 2.5, y: 2.5, z: -5.0 }, r: 5.0, h: 20.0 }, Some((false, false))),
         // Union: spline 1065.608606798 vs analytic 1065.634205586
         ("splines 0xa001 2573", Torus { at: Vec3 { x: -5.7, y: 1.8, z: 2.1 }, major: 10.0, minor: 1.5, tilt: Vec3 { x: 0.14673479641335554, y: 0.14673479641335554, z: 0.978231976089037 } }, Torus { at: Vec3 { x: 6.3, y: 3.8, z: -1.9 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
-        // Union: could not rebuild face a.tube: edges cross without a shared vertex near Vec3 { x: 0.30023759209831274, 
-        ("splines 0xa001 2843", Torus { at: Vec3 { x: 8.3, y: 7.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Torus { at: Vec3 { x: 6.3, y: 7.8, z: -1.9 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
         // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is u
         ("splines 0xa001 4079", Ball { at: Vec3 { x: 8.3, y: -0.2, z: 0.1 }, r: 6.0 }, Cyl { at: Vec3 { x: 5.0, y: -5.0, z: -5.0 }, r: 10.0, h: 5.0 }, Some((false, true))),
         // Union: could not rebuild face b.top: edges cross without a shared vertex near Vec3 { x: 1.0454160550767067, y:
@@ -460,8 +464,6 @@ fn nightly_known_failures() {
         // From the verifier's run at HEAD, --ops 12000 --seed 0xd00d1 (0 crashes, 0 hangs, 3 failed).
         // FAIL Intersect: mesh not watertight
         ("loft 0xd00d1 122", Block { at: Vec3 { x: 10.0, y: 10.0, z: 0.0 }, w: 25.0, d: 25.0, h: 15.0 }, Loft { at: Vec3 { x: 2.5, y: 10.0, z: 5.0 }, h: 15.0, outlines: [(1, 25.0, 20.0), (1, 20.0, 20.0), (1, 25.0, 15.0)], n: 2, smooth: false }, None),
-        // FAIL Subtract: could not rebuild face b.side(-x): edges cross without a shared vertex (three-surface tangency: the cylinder's top line lies in the loft's top plane and touches its top circle)
-        ("loft 0xd00d1 560", Lying { at: Vec3 { x: 0.0, y: -2.5, z: 2.5 }, r: 7.5, l: 30.0, along_y: true }, Loft { at: Vec3 { x: 10.0, y: -10.0, z: 0.0 }, h: 10.0, outlines: [(0, 30.0, 15.0), (2, 20.0, 20.0), (1, 5.0, 15.0)], n: 2, smooth: false }, None),
         // FAIL Union: mesh not watertight
         ("splines 0xd00d1 588", Blob { at: Vec3 { x: 4.058017246933385, y: 1.2839560178183742, z: -1.6440967780123756 }, s: 1.5335535192373597, h: 16.72628344362772, k: 0 }, Blob { at: Vec3 { x: 3.839457751716271, y: 4.614778699892993, z: 2.6408369154570996 }, s: 1.0017828817585244, h: 12.456151720325673, k: 2 }, None),
     ];
