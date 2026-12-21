@@ -24,6 +24,8 @@ mod beam;
 mod details;
 pub mod fea;
 pub(crate) mod mat;
+mod plate;
+mod root;
 mod section;
 mod shapes;
 
@@ -76,6 +78,19 @@ pub fn set_reduced_only(on: bool) {
     REDUCED_ONLY.store(on, Ordering::Relaxed);
 }
 
+static NO_FIRST_MESH: AtomicBool = AtomicBool::new(false);
+
+/// Let FEA answer with its first mesh when a refinement runs out of time (on by default; off
+/// for `panda optimize` and `panda sweep`, which compare samples and need every one answered
+/// by the same tier or not at all).
+pub fn set_first_mesh_answers(on: bool) {
+    NO_FIRST_MESH.store(!on, Ordering::Relaxed);
+}
+
+pub(crate) fn first_mesh_answers() -> bool {
+    !NO_FIRST_MESH.load(Ordering::Relaxed)
+}
+
 /// Whether [`set_reduced_only`] is on.
 pub fn reduced_only() -> bool {
     REDUCED_ONLY.load(Ordering::Relaxed)
@@ -123,6 +138,8 @@ pub(crate) enum Probe {
     Points(Vec<(Vec3, Vec3)>),
     /// Only the peak is known.
     Max,
+    /// The flat-plate model's deflections over its outline.
+    Plate(Box<plate::Field>),
 }
 
 /// An inside corner at a step in a beam's section (7.S5).
@@ -149,6 +166,8 @@ pub(crate) struct Corner {
 pub(crate) struct Answer {
     /// Which tier and model: "reduced: cantilever beam …", "FEA: 4,210 quadratic tets".
     pub tier: String,
+    /// FEA's first mesh standing in for a refinement out of time: its estimated error.
+    pub first_mesh: Option<f64>,
     pub fea: bool,
     pub max_defl: f64,
     pub defl_at: Vec3,
@@ -186,6 +205,10 @@ impl Answer {
                 Some((_, d)) if d.x.is_finite() => (d.length(), false),
                 _ => (self.max_defl, true),
             },
+            Probe::Plate(f) => match f.at(p) {
+                Some(d) => (d, false),
+                None => (self.max_defl, true),
+            },
             Probe::Max => (self.max_defl, true),
         }
     }
@@ -201,6 +224,8 @@ pub(crate) struct Sim {
     mats: HashMap<usize, Result<SimMat, String>>,
     meshes: HashMap<usize, panda_kernel::Mesh>,
     reduced: HashMap<(usize, String), Result<Answer, String>>,
+    /// The one-piece section all the load passes through, for parts no reduced model takes.
+    roots: HashMap<(usize, String), Option<root::Bound>>,
     fea: HashMap<String, Result<Answer, String>>,
     fea_left: Duration,
     fea_used_by: Vec<String>,
@@ -220,7 +245,7 @@ pub(crate) struct Sim {
 
 impl Sim {
     fn new(file: &File, ev: &Ev, cases: &[LoadCase]) -> Sim {
-        let mut s = Sim { mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), fea: HashMap::new(), fea_left: scaled(BUDGET), fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), pending: 1, diags: Vec::new() };
+        let mut s = Sim { mats: HashMap::new(), meshes: HashMap::new(), reduced: HashMap::new(), roots: HashMap::new(), fea: HashMap::new(), fea_left: scaled(BUDGET), fea_used_by: Vec::new(), case_extra: HashMap::new(), variant: ev.sim_variant, hardware: file.items.iter().filter(|i| matches!(i, Item::Hardware { .. })).cloned().collect(), probes: HashMap::new(), pending: 1, diags: Vec::new() };
         // `cycles:` and `for:` on load lines, by the case each line is in.
         let mut lines: Vec<(Span, &panda_lang::ast::LoadLine)> = Vec::new();
         for it in &file.items {
@@ -293,9 +318,29 @@ impl Sim {
             if let Ok(a) = shapes::plate(pm, &body, &mesh, case, &m) {
                 return Ok(a);
             }
+            // A flat part of one thickness loaded across it, whatever its outline.
+            if let Ok(a) = plate::solve(pm, &mesh, case, &m) {
+                return Ok(a);
+            }
             Err(format!("not a clean beam, plate or pressure vessel ({})", b.err().unwrap_or_default()))
         })();
         self.reduced.insert(key, r.clone());
+        r
+    }
+
+    /// The bound at the one-piece section between the supports and the loads (`root`).
+    fn root(&mut self, ev: &Ev, i: usize, case: &LoadCase) -> Option<root::Bound> {
+        let key = (i, case.name.clone());
+        if let Some(r) = self.roots.get(&key) {
+            return r.clone();
+        }
+        let m = self.mat(ev, i).ok();
+        let name = ev.parts[i].name.clone();
+        let r = match (m, self.mesh(ev, i).cloned()) {
+            (Some(m), Some(mesh)) => root::bound(&name, &mesh, case, &m),
+            _ => None,
+        };
+        self.roots.insert(key, r.clone());
         r
     }
 
@@ -449,7 +494,11 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                     Err(why) => format!("; FEA because it is {why}"),
                 }),
                 (Ok(r), None) => format!("structural: `{p}` case {}, {}: {}{lies}; FEA not run (a clean case; a check runs it when this is within 30% of its limit)", c.name, r.tier, facts(r)),
-                (Err(why), None) => format!("structural: `{p}` case {}: {why}, so no fast answer; FEA runs when a check reads it (`check stress({p}) <= {p}.material.yield / 2`){lies}", c.name),
+                (Err(why), None) => format!(
+                    "structural: `{p}` case {}: {why}, so no fast answer{}; FEA runs when a check reads it (`check stress({p}) <= {p}.material.yield / 2`){lies}",
+                    c.name,
+                    sim.root(ev, i, c).map(|b| format!(" but a bound: {}", b.text())).unwrap_or_default()
+                ),
             };
             model.notes.push(crate::Note::new("N0600", text));
             // Inside corners that concentrate stress.
@@ -544,8 +593,20 @@ fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckRepor
         "snap_strain" | "hinge_strain" | "pullout" | "strip_torque" | "bearing" => details::measure(ev, sim, n, args),
         _ => structural(ev, sim, cases, n, args, limit, less),
     };
+    // A run that needs more than the build's time: the check line that asks for it.
+    let longer = |why: &str| {
+        let line = with_fine(&text).map(|l| format!("for a run of up to 20 s (cached once done), write the check as `check {l}`")).unwrap_or_else(|| fea::LONGER.to_string());
+        why.replace(fea::LONGER, &line)
+    };
     let m = match got {
-        Ok(m) => m,
+        // A reduced answer standing in for FEA that did not finish says the same.
+        Ok(mut m) => {
+            if m.detail.contains(fea::LONGER) {
+                m.detail = longer(&m.detail);
+            }
+            m
+        }
+        Err(why) if why.contains(fea::LONGER) => return skip(longer(&why)),
         Err(why) => return skip(why),
     };
     let shown = format!("{} is {}{}", crate::expr::check_text(lhs), show_value(m.value, m.dim), m.detail);
@@ -560,6 +621,27 @@ fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckRepor
         Ok(_) => skip("a check compares with <, <=, >, >= or ==".into()),
         Err(_) => skip(format!("{shown}; compare it with {}", m.dim)),
     }
+}
+
+/// A check's text with `fine: true` in its measure's call: `stress(s) <= 20 MPa` ->
+/// `stress(s, fine: true) <= 20 MPa`.
+fn with_fine(text: &str) -> Option<String> {
+    let open = text.find('(')?;
+    let mut depth = 0;
+    for (k, c) in text[open..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    let at = open + k;
+                    return Some(format!("{}, fine: true{}", &text[..at], &text[at..]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn show_value(v: f64, d: Dim) -> String {
@@ -673,6 +755,24 @@ fn decide(ev: &Ev, sim: &mut Sim, i: usize, case: &LoadCase, limit: Option<f64>,
         }
     }
     let f = sim.fea(ev, i, case, probes, fine, buckling);
+    // FEA's first mesh standing in for a refinement out of time decides the check only when
+    // it is clearly to one side of the limit (beyond 30%, or twice its estimated error).
+    let f = match f {
+        Ok(a) if a.first_mesh.is_some() => {
+            let err = a.first_mesh.unwrap_or(1.0);
+            match (metric(&a), limit) {
+                (Some(v), Some(l)) if l != 0.0 && (v - l).abs() <= NEAR.max(2.0 * err) * l.abs() => Err(format!(
+                    "its refinement did not finish within its budget, and its first mesh ({}) gave {}, within {}% of the limit, too close to judge on that mesh; {}",
+                    a.tier.trim_start_matches("FEA: ").split(" (its refinement").next().unwrap_or_default(),
+                    g(v),
+                    g((100.0 * NEAR.max(2.0 * err)).round()),
+                    fea::LONGER
+                )),
+                _ => Ok(a),
+            }
+        }
+        o => o,
+    };
     // FEA that ran but could not give this measure (an eigen solve cut short): the reduced
     // answer stands, and says why.
     let f = match f {
@@ -737,7 +837,25 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
         };
         // Fatigue and creep decide the tier on the stress they read.
         let lim = if matches!(n, "fatigue" | "creep") { None } else { limit };
-        let (a, why) = decide(ev, sim, i, c, lim, metric.as_ref(), &probes, fine, n == "buckling")?;
+        let (a, why) = match decide(ev, sim, i, c, lim, metric.as_ref(), &probes, fine, n == "buckling") {
+            Ok(x) => x,
+            // No tier answered: the section all the load passes through still bounds the
+            // peak stress from below, which can fail the check for certain.
+            Err(why) => {
+                let Some(b) = matches!(n, "stress" | "safety_factor").then(|| sim.root(ev, i, c)).flatten() else { return Err(why) };
+                let sf = b.yield_ / b.stress.max(1e-12);
+                let fix = format!("make the section through {} deeper in the direction it bends (stress goes as 1/depth²) or wider, or shorten the reach from it to the load", fmt_pt(b.centre));
+                match (n, limit) {
+                    ("stress", Some(l)) if less && b.stress > l => {
+                        return Ok(Measured { value: b.stress, dim: Dim::PRESSURE, detail: format!(" at least, in case {} ({}) [bound at one section; {why}]", c.name, b.text()), fix: Some(fix) });
+                    }
+                    ("safety_factor", Some(l)) if !less && sf < l => {
+                        return Ok(Measured { value: sf, dim: Dim::NONE, detail: format!(" at most, in case {} ({}) [bound at one section; {why}]", c.name, b.text()), fix: Some(fix) });
+                    }
+                    _ => return Err(format!("{why}; {}, within the limit, so only FEA can pass it", b.text())),
+                }
+            }
+        };
         let (v, extra, fix): (f64, String, Option<String>) = match n {
             "deflection" => {
                 let (v, peak) = match at {
@@ -864,6 +982,10 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.contains("before converging") && residual(x) > 1e-4) {
         detail += &format!("; {}", n0.trim_start_matches("warning: "));
     }
+    // The plate model's sharp inside corner: the figure is away from it.
+    if let Some(n0) = a.notes.iter().find(|x| x.starts_with("warning: at a sharp inside corner of its outline")) {
+        detail += &format!("; {}", n0.trim_start_matches("warning: "));
+    }
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge") || x.starts_with("the peak is under the point load at")) {
         detail += &format!("; {n0}");
     }
@@ -889,4 +1011,13 @@ fn stiffen_fix(ev: &Ev, i: usize, a: &Answer, m: &SimMat, over: f64, power: f64,
         s += &format!("; it is strained across the layers: print it on its side, `part {} print: {side}` (the layers then run along it, {} → {} MPa)", pm.name, g(m.m.tensile_z), g(m.m.tensile_xy));
     }
     s
+}
+
+#[cfg(test)]
+mod fine_line_tests {
+    #[test]
+    fn fine_goes_inside_the_measure_call() {
+        assert_eq!(super::with_fine("stress(s) <= s.material.yield / 2").as_deref(), Some("stress(s, fine: true) <= s.material.yield / 2"));
+        assert_eq!(super::with_fine("deflection(arm, at: {x: 1, y: 2, z: 3}) <= 1 mm").as_deref(), Some("deflection(arm, at: {x: 1, y: 2, z: 3}, fine: true) <= 1 mm"));
+    }
 }

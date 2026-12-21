@@ -274,7 +274,10 @@ impl Run<'_> {
     fn build(&mut self, values: &[f64], full: bool) -> Result<Sample, String> {
         let text = self.text(values)?;
         panda_eval::sim::set_reduced_only(!full);
+        // Samples are compared: each answered by the same tier or not at all.
+        panda_eval::sim::set_first_mesh_answers(false);
         let m = panda_eval::evaluate_in(&text, self.dir);
+        panda_eval::sim::set_first_mesh_answers(true);
         panda_eval::sim::set_reduced_only(false);
         self.built += 1;
         let s = self.sample(values, &m, full);

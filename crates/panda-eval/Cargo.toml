@@ -13,6 +13,8 @@ panda-geom.workspace = true
 panda-kernel.workspace = true
 panda-lang.workspace = true
 panda-sim.workspace = true
+# Outline meshes for the flat-plate model (sim::plate).
+spade = "2.15"
 # Outline numbers for looks (rasterised on the CPU; the GPU is the CLI's).
 panda-render = { path = "../panda-render", default-features = false }
 

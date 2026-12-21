@@ -111,7 +111,7 @@ check strip_torque(lid.screws) >= 0.5 N*m
 check bearing(strap.holes, load: 300 N, toward: +x) >= 2
 ```
 
-Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, inside the build's 2 s budget, and is cached (the next build with the same shape and loads is instant); `fine: true` on a check asks for a fine run. A failed check carries a fix line.
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, inside the build's 2 s budget, and is cached (the next build with the same shape and loads is instant); `fine: true` on a check asks for a fine run (up to 20 s): use it when a check is skipped because FEA did not finish in the build's time, rather than deleting the check. A failed check carries a fix line.
 
 ## Parameters
 

@@ -590,6 +590,7 @@ dependencies = [
  "panda-lang",
  "panda-render",
  "panda-sim",
+ "spade",
 ]
 
 [[package]]

@@ -195,3 +195,92 @@ mod tests {
         assert!(b.skipped().is_empty());
     }
 }
+
+/// How much of the processor a run got: its wall time, the processor time the process used
+/// in it, and how long the calling thread sat ready but waiting for a core. Says whether a
+/// run that ran out of time did so because the machine was busy or because it was too large
+/// for its budget (Linux; elsewhere only the wall time is known).
+#[derive(Clone, Copy, Debug)]
+pub struct CpuClock {
+    wall: Instant,
+    cpu: Option<Duration>,
+    waited: Option<Duration>,
+}
+
+/// What [`CpuClock::used`] measured.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CpuUse {
+    pub wall: Duration,
+    pub cpu: Option<Duration>,
+    pub waited: Option<Duration>,
+    /// The machine's load (runnable threads, averaged over the last minute) and its cores.
+    pub load: Option<(f64, usize)>,
+}
+
+fn machine_load() -> Option<(f64, usize)> {
+    let s = std::fs::read_to_string("/proc/loadavg").ok()?;
+    let l: f64 = s.split_whitespace().next()?.parse().ok()?;
+    Some((l, std::thread::available_parallelism().ok()?.get()))
+}
+
+fn proc_cpu() -> Option<Duration> {
+    let s = std::fs::read_to_string("/proc/self/stat").ok()?;
+    // After the command name (which may hold spaces): state is field 3, utime 14, stime 15.
+    let rest = &s[s.rfind(')')? + 1..];
+    let f: Vec<&str> = rest.split_whitespace().collect();
+    let ticks: u64 = f.get(11)?.parse::<u64>().ok()? + f.get(12)?.parse::<u64>().ok()?;
+    // USER_HZ is 100 on every Linux ABI.
+    Some(Duration::from_millis(ticks * 10))
+}
+
+fn thread_waited() -> Option<Duration> {
+    let s = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    Some(Duration::from_nanos(s.split_whitespace().nth(1)?.parse().ok()?))
+}
+
+impl CpuClock {
+    pub fn start() -> CpuClock {
+        CpuClock { wall: Instant::now(), cpu: proc_cpu(), waited: thread_waited() }
+    }
+
+    pub fn used(&self) -> CpuUse {
+        CpuUse {
+            wall: self.wall.elapsed(),
+            cpu: self.cpu.and_then(|c0| proc_cpu().map(|c| c.saturating_sub(c0))),
+            waited: self.waited.and_then(|w0| thread_waited().map(|w| w.saturating_sub(w0))),
+            load: machine_load(),
+        }
+    }
+}
+
+impl CpuUse {
+    /// Starved of the processor: the process got well under one core over the run, its thread
+    /// waited a third of the run for a core, or the machine had a quarter more runnable
+    /// threads than cores. None when none of these could be measured.
+    pub fn busy(&self) -> Option<bool> {
+        let w = self.wall.as_secs_f64();
+        let starved = self.cpu.map(|c| c.as_secs_f64() < 0.5 * w);
+        let queued = self.waited.map(|q| q.as_secs_f64() > 0.3 * w);
+        let loaded = self.load.map(|(l, n)| l > 1.25 * n as f64);
+        match (starved, queued, loaded) {
+            (None, None, None) => None,
+            (a, b, c) => Some(a.unwrap_or(false) || b.unwrap_or(false) || c.unwrap_or(false)),
+        }
+    }
+
+    /// The figures, for a message: "1.3 s of processor time in 3.1 s, 1.2 s of it waiting for a core".
+    pub fn text(&self) -> String {
+        let s = |d: Duration| format!("{:.1} s", d.as_secs_f64());
+        let mut t = match self.cpu {
+            Some(c) => format!("{} of processor time in {}", s(c), s(self.wall)),
+            None => format!("{} of wall time", s(self.wall)),
+        };
+        if let Some(q) = self.waited.filter(|q| q.as_secs_f64() > 0.05) {
+            t += &format!(", {} of it waiting for a core", s(q));
+        }
+        if let Some((l, n)) = self.load {
+            t += &format!(", the machine's load {l:.0} on {n} cores");
+        }
+        t
+    }
+}

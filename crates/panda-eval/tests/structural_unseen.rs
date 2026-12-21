@@ -82,9 +82,10 @@ fn a_rod_under_its_own_weight_matches_the_uniform_load_formulas() {
 fn one_fea_run_answers_every_check_on_a_part() {
     let _g = one();
     panda_eval::sim::fea::clear_memo();
-    // A hole splits the section: not a clean beam, so FEA; a deflection at a point and a stress
-    // check on the same part and case must share one run (and so one budget).
-    let src = "printer { material: PETG }\npart arm print: -z {\n  bar = box(100, 20, h: 5)\n  holes = cut hole(d: 8) on bar.top at {x: 0, y: 0} through\n}\nfixed arm.bar.side(-x)\nload 10 N at arm.bar.side(+x) toward -z\ncheck stress(arm) <= 40 MPa\ncheck deflection(arm, at: {x: 0, y: 8, z: 5}) <= 20 mm\ncheck deflection(arm, at: arm.bar.side(+x)) <= 20 mm\n";
+    // A hole splits the section: not a clean beam; a pad near its tip makes it more than one
+    // thickness: not a flat plate. So FEA; a deflection at a point and a stress check on the
+    // same part and case must share one run (and so one budget).
+    let src = "printer { material: PETG }\npart arm print: -z {\n  bar = box(100, 20, h: 5)\n  holes = cut hole(d: 8) on bar.top at {x: 0, y: 0} through\n  pad = add box(6, 20, h: 2) on bar.top at {x: 40, y: 0}\n}\nfixed arm.bar.side(-x)\nload 10 N at arm.bar.side(+x) toward -z\ncheck stress(arm) <= 40 MPa\ncheck deflection(arm, at: {x: 0, y: 8, z: 5}) <= 20 mm\ncheck deflection(arm, at: arm.bar.side(+x)) <= 20 mm\n";
     let m = evaluate(src);
     let tier = |c: &panda_eval::CheckReport| c.detail.split("[FEA: ").nth(1).and_then(|t| t.split(';').next()).map(str::to_string).unwrap_or_else(|| panic!("not FEA: {}", c.detail));
     let (a, b, c) = (tier(&m.checks[0]), tier(&m.checks[1]), tier(&m.checks[2]));
