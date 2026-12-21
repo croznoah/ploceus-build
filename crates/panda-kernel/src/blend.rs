@@ -518,10 +518,12 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     // (a gear's bottom edges): one ruled loft (`outline_bevel`). Where the loft cannot be built
     // (a setback narrower than the size, as between a knurl's grooves), the edge-by-edge blend
     // below may still build it, as it did before the loft existed.
-    if kind == BlendKind::Chamfer
-        && let Some(Ok(r)) = crate::outline_bevel::bevel(b, edges, size, feature)
-    {
-        return Ok(r);
+    if kind == BlendKind::Chamfer {
+        match crate::outline_bevel::bevel(b, edges, size, feature) {
+            Some(Ok(r)) => return Ok(r),
+            Some(Err(e)) if std::env::var_os("PANDA_DEBUG_ROUND").is_some() => eprintln!("  outline bevel: {}", e.message),
+            _ => {}
+        }
     }
     // A fillet likewise, where the walls stand square to the face: one rounded band
     // (`outline_round`), each side's round meeting the next in the crease where their
@@ -569,7 +571,10 @@ fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: 
             continue;
         }
         for (k, v) in [ed.start, ed.end].into_iter().enumerate() {
-            if let Some(o) = crease_at(b, e, v, edges)
+            // Ending on the faces it runs into, the tool is cut by the crease's far face
+            // (`blend_end`): the blend ends where its surface meets that face.
+            if !crate::blend_end::on()
+                && let Some(o) = crease_at(b, e, v, edges)
                 && mitre_partner(b, e, k, v, edges, &[]).is_none()
             {
                 let p = b.vertices[v.ix()].point;

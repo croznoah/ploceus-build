@@ -125,3 +125,103 @@ fn agent_desk_tray_and_soap_dish_rims_build() {
                feet = add cylinder(d: 12, h: 5) on body.bottom at corners(105 - 36, 75 - 36)\n  rim = fillet body.top.edges 1.5\n}\n";
     clean(src);
 }
+
+// TERMINATE: a blend along an outline that turns sharp corners between curved walls (a knob's
+// grooves, a handle's rounded corners against a mug), or that ends where its side face meets
+// a curved wall in a crease. Removed by a round of radius r along convex edges of total length
+// L: at most (1 - pi/4) r^2 L (the mitres at the outline's outside corners take less, not
+// more), and here at least 90% of it (the corners are a small part of the outline).
+
+/// Total length of the edges lying in the plane z = `z` (the outline of a flat top or bottom).
+fn outline_at(b: &panda_kernel::Body, z: f64) -> f64 {
+    b.edges
+        .iter()
+        .filter(|e| [0.0, 0.25, 0.5, 0.75, 1.0].iter().all(|&k| (e.curve.eval(e.t0 + (e.t1 - e.t0) * k).z - z).abs() < 1e-7))
+        .map(|e| e.curve.length(e.t0, e.t1))
+        .sum()
+}
+fn knob(r: f64, extra: &str) -> String {
+    format!(
+        "part knob material PETG {{\n  body = cylinder(d: 35, h: 18){extra}\n  grip = cut cylinder(d: 3, h: 18) on body.top at circle(14, d: 36) through\n  \
+         bore = cut hole(d: 6.1, depth: 14) on body.bottom\n  top_r = fillet body.top.edges {r}\n}}\n"
+    )
+}
+fn knob_bare() -> Model {
+    let src = "part knob material PETG {\n  body = cylinder(d: 35, h: 18)\n  grip = cut cylinder(d: 3, h: 18) on body.top at circle(14, d: 36) through\n  \
+               bore = cut hole(d: 6.1, depth: 14) on body.bottom\n}\n";
+    clean(src)
+}
+
+#[test]
+fn knob_grooves_top_round_ends_each_groove_in_a_mitre() {
+    // corpus/attempts/95dba29b5f2416e6: the top outline alternates the disc's arcs and the
+    // grooves' (each groove's arc split where the cut met its cylinder's seam).
+    let bare = knob_bare();
+    let (v0, l) = (volume(&bare, "knob"), outline_at(body(&bare, "knob"), 18.0));
+    for r in [0.5, 1.0, 1.5] {
+        let m = clean(&knob(r, ""));
+        let removed = v0 - volume(&m, "knob");
+        let full = (1.0 - PI / 4.0) * r * r * l;
+        assert!(removed <= full && removed >= 0.9 * full, "r {r}: removed {removed}, the outline's round {full}");
+    }
+}
+
+#[test]
+fn knob_grooves_round_turned_and_built_on() {
+    let flat = volume(&clean(&knob(1.5, "")), "knob");
+    // Turned to lie along x: the same volume.
+    let turned = volume(&clean(&knob(1.5, " along +x")), "knob");
+    close(turned, flat, 1e-7);
+    // A later feature cut through the rounded top, and the bottom chamfered.
+    let src = knob(1.5, "").replace("}\n", "  mark = cut slot(10, 2.5, depth: 1) on body.top at {y: 10} spin 90\n  base = chamfer edges(body.bottom, body) 0.5\n}\n");
+    clean(&src);
+}
+
+#[test]
+fn knob_flutes_chamfer_ends_on_each_flute() {
+    // corpus/attempts/0728b0b72ca63369: the bottom's arcs between flutes chamfered; each
+    // chamfer ends where its cone meets the flute's cylinder (the crease between the disc's
+    // side and the flute), cut by that cylinder (`blend_end`).
+    let src = "param knob_d = 35\nparam knob_h = 20\nparam shaft_d = 6\nparam shaft_flat = 4.6\nparam engage = 12\nparam flutes = 24\nparam flute_d = 3\n\
+               part knob material PETG {\n  body = cylinder(d: knob_d, h: knob_h)\n  top_r = fillet body.top.edges 2\n  \
+               bore = cut hole(d: shaft_d + 0.2, flat: shaft_flat + 0.2, depth: engage) on body.bottom\n  \
+               ridges = cut hole(d: flute_d) on body.bottom at circle(flutes, d: knob_d - 0.6) through\n  \
+               pointer = cut slot(10, 2.5, depth: 1) on body.top at {y: 10} spin 90\n  base_c = chamfer edges(body.bottom, body) CH\n}\n";
+    let bare = clean(&src.replace("\n  base_c = chamfer edges(body.bottom, body) CH", ""));
+    let v0 = volume(&bare, "knob");
+    let arcs: f64 = body(&bare, "knob")
+        .edges
+        .iter()
+        .filter(|e| matches!(e.curve, panda_geom::Curve::Circle { radius, .. } if (radius - 17.5).abs() < 1e-9) && e.curve.eval(e.t0).z.abs() < 1e-9)
+        .map(|e| e.curve.length(e.t0, e.t1))
+        .sum();
+    for s in [0.4, 0.6, 0.8] {
+        let m = clean(&src.replace("CH", &s.to_string()));
+        let removed = v0 - volume(&m, "knob");
+        // The bevel along the disc's arcs between the flutes, less a little where it ends on them.
+        let rim = s * s / 2.0 * arcs;
+        assert!(removed > 0.9 * rim && removed < rim, "s {s}: removed {removed} of at most {rim}");
+    }
+}
+
+#[test]
+fn ledge_and_handle_rounds_end_on_the_body() {
+    // docs/failure-families/blend-terminate-organizer-ledge.panda: a rounded ledge's top
+    // round ends where its corner meets the body's rounded corner in a crease.
+    let src = "part organizer material PLA {\n  body = rounded_box(180, 60, h: 2, r: 1)\n  ledge = add rounded_box(180, 30, 1, r: 4) at {y: -(46 + 2*5)/2 - 14}\n  ledge_t = fillet edges(ledge.top, ledge) 1\n}\n";
+    let m = clean(src);
+    let v0 = volume(&clean(&src.replace("\n  ledge_t = fillet edges(ledge.top, ledge) 1", "")), "organizer");
+    let removed = v0 - volume(&m, "organizer");
+    // The ledge's exposed top outline: 172 mm along the front, two quarter circles of r4 and
+    // the two sides back to the body (23 mm each, less what the body's corner takes).
+    let most = (1.0 - PI / 4.0) * (172.0 + PI * 4.0 + 2.0 * 23.0);
+    assert!(removed > 0.95 * most && removed <= most, "removed {removed} of at most {most}");
+    // corpus/attempts/1c633a16fccdea11: a D handle's faces rounded where they run into the mug.
+    let src = "param mug_d = 82\nparam mug_h = 95\nparam wall = 3.5\nparam foot_r = 6\nparam grip_w = 12\nparam bar = 8\n\
+               let r = mug_d / 2\nlet hx0 = r - 3\nlet hx1 = r + 31\nlet hz = mug_h / 2 + 2\nlet hh = 70\n\
+               part mug material ceramic {\n  body = cylinder(d: mug_d, h: mug_h)\n  foot = fillet body.bottom.edges foot_r\n  cup = shell body.top wall\n  \
+               handle = add rounded_box(hx1 - hx0, hh, h: grip_w, r: 12) at {x: (hx0 + hx1)/2, y: -grip_w/2, z: hz} along +y\n  \
+               window = cut rounded_box(hx1 - bar - (r + 4), hh - 2*bar, h: grip_w + 2, r: 8) at {x: (r + 4 + hx1 - bar)/2, y: -grip_w/2 - 1, z: hz} along +y\n  \
+               grip = fillet edges([handle.top, handle.bottom], [handle, window]) 3\n}\n";
+    clean(src);
+}
