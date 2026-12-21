@@ -125,3 +125,25 @@ fn a_mirrored_drafted_rib_still_says_its_draft() {
     let got = fs[2].volume.unwrap() - fs[1].volume.unwrap();
     assert!((got - want).abs() < 1e-6 * want, "{got} against {want}");
 }
+
+#[test]
+fn a_diamond_knurl_inside_a_bore_cuts_grooves_into_the_wall() {
+    // Inside a bore the way out of the face is toward the axis: the grooves' roots go into the
+    // wall and their open tops stand in the hole (they stood the other way round, cutting a
+    // wedge as wide as the tops into the wall: about three and a half hands' worth).
+    let src = "part sleeve {\n  body = cylinder(d: 40, h: 15)\n  bore = cut hole(d: 24) on body.top through\n  k = cut knurl(pitch: 2, depth: 0.5, angle: 30 deg) on bore.bore\n}\n";
+    let m = built(src);
+    let s = summary(&m, "sleeve", "k");
+    let n: f64 = s.split(" each way").next().unwrap().rsplit(' ').next().unwrap().parse().unwrap();
+    let a = degrees_after(s, "diamond at").to_radians();
+    let fs = &part(&m, "sleeve").features;
+    let removed = fs[1].volume.unwrap() - fs[2].volume.unwrap();
+    let one = n * 15.0 / a.cos() * 0.25;
+    assert!(removed > 0.9 * one && removed < 2.0 * one, "{removed} against one hand {one}: {s}");
+    // The grooves reach the depth into the wall, no further.
+    let (lo, hi) = part(&m, "sleeve").body.as_ref().unwrap().bounds().unwrap();
+    assert!((hi.x - 20.0).abs() < 1e-6 && (lo.x + 20.0).abs() < 1e-6);
+    let b = part(&m, "sleeve").body.as_ref().unwrap();
+    let deepest = b.vertices.iter().map(|v| (v.point.x * v.point.x + v.point.y * v.point.y).sqrt()).filter(|r| *r < 19.0).fold(0.0, f64::max);
+    assert!(deepest > 12.45 && deepest < 12.53, "{deepest}");
+}

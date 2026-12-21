@@ -497,8 +497,8 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
             let gl = (1.0 + slope * slope).sqrt();
             let lift = sag(geom, depth + 0.5) + 0.3;
             if angle != 0.0 {
-                let FaceGeom::Round { axis, .. } = geom else { unreachable!() };
-                let mut h = Helical { axis: *axis, radius: *radius, slope: *slope, ha, hb, pitch, depth, angle, lift, lift2: lift, run, k: 1, place: (0.75, 0.5, 0.125), w: 0.0, n: 0 };
+                let FaceGeom::Round { axis, convex, .. } = geom else { unreachable!() };
+                let mut h = Helical { axis: *axis, radius: *radius, slope: *slope, ha, hb, pitch, depth, angle, lift, lift2: lift, run, k: 1, place: (0.75, 0.5, 0.125), w: 0.0, n: 0, out: if *convex { 1.0 } else { -1.0 } };
                 if h.fit().is_none() {
                     return Err(Fail::D(err(format!("a round face {} across has room for fewer than 3 grooves {} apart", trim(2.0 * rmin), trim(pitch)), span).fix("make `pitch` smaller")));
                 }
@@ -506,7 +506,9 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
                 shown = h.angle_at(0.5 * (h.r(ha) + h.r(hb)));
                 // The tops stand out of the face, but not so far that neighbours of a hand
                 // (side by side, not joined) overlap there: under half a groove spacing wide.
-                let perp = |r: f64| TAU * r * h.angle_at(r).cos() / h.n as f64;
+                // (Inside a bore the tops stand toward the axis, where the grooves crowd: their
+                // spacing taken a millimetre in.)
+                let perp = |r: f64| TAU * r * h.angle_at(r).cos() / h.n as f64 * if h.out < 0.0 { ((r - 1.0) / r).max(0.5) } else { 1.0 };
                 let cap = 0.5 * perp(h.r(ha)).min(perp(h.r(hb))) - depth - 0.03;
                 // How far the face falls away under a groove's top, at its widest (`cap` out).
                 let s = sag(geom, depth + cap.max(0.0) + 0.03);
@@ -607,6 +609,9 @@ struct Helical {
     /// Turn per unit height (0 until `fit` works it out) and grooves each way.
     w: f64,
     n: usize,
+    /// 1 on the outside of a cylinder or cone (a knob), -1 on the inside (a bore): the
+    /// way out of the face, away from the material.
+    out: f64,
 }
 
 /// How far a straight piece of a helical groove may stray from the helix (mm).
@@ -729,7 +734,7 @@ impl Helical {
         let r = self.r(h);
         let o = f.origin + f.z * h + radial * r;
         let up = f.z + radial * self.slope;
-        let n = (radial - f.z * self.slope).normalized();
+        let n = (radial - f.z * self.slope).normalized() * self.out;
         let t = (around * (r * sg * self.turn()) + up).normalized();
         let x = t.cross(n).normalized();
         let half = depth + self.lift;
@@ -746,7 +751,7 @@ impl Helical {
         let r = self.r(h);
         let o = f.origin + f.z * h + radial * r;
         let up = f.z + radial * self.slope;
-        let n = (radial - f.z * self.slope).normalized();
+        let n = (radial - f.z * self.slope).normalized() * self.out;
         let t = (around * (r * sg * self.turn()) + up).normalized();
         let x = t.cross(n).normalized();
         let half = depth + lift;
