@@ -4,6 +4,7 @@
 
 use panda_eval::{Model, digest, evaluate};
 use std::time::Instant;
+use panda_eval_testmods::timing;
 
 fn codes(m: &Model) -> Vec<&'static str> {
     m.diags.iter().map(|d| d.code).collect()
@@ -18,6 +19,7 @@ fn a_chamfered_gear_builds_valid_and_prints_without_support() {
     for gear in ["gear(teeth: 20, module: 2, h: 8, chamfer: 0.4)", "gear(teeth: 24, module: 1.5, h: 6, helix: 20 deg, chamfer: 0.3)", "gear(teeth: 30, module: 2, h: 8, helix: -15 deg, chamfer: 0.4)"] {
         let src = format!("printer {{ material: PETG }}\npart p {{\n  g = {gear}\n}}\n");
         let plain = src.replace(", chamfer: 0.4", "").replace(", chamfer: 0.3", "");
+        let slow = timing::starved();
         let t = Instant::now();
         let m = evaluate(&src);
         let ms = t.elapsed().as_millis();
@@ -30,7 +32,7 @@ fn a_chamfered_gear_builds_valid_and_prints_without_support() {
         // The chamfer takes about the outline's length times c²/2 (a few mm³).
         let cut = volume(&evaluate(&plain), "p") - volume(&m, "p");
         assert!(cut > 5.0 && cut < 40.0, "{gear}: took {cut} mm³");
-        assert!(ms < 8000, "{gear}: {ms} ms");
+        assert!((ms as f64) < timing::scale(8000.0, slow), "{gear}: {ms} ms");
     }
 }
 
@@ -63,6 +65,7 @@ fn meshing_gears_on_the_bed_are_told_to_chamfer_and_the_fix_clears_it() {
 #[test]
 fn a_spur_gear_bottom_chamfered_edge_by_edge_builds() {
     let src = "part p {\n  g = gear(teeth: 20, module: 2, h: 8)\n  foot = chamfer edges(g.bottom, g) 0.4\n}\n";
+    let slow = timing::starved();
     let t = Instant::now();
     let m = evaluate(src);
     let ms = t.elapsed().as_millis();
@@ -78,7 +81,7 @@ fn a_spur_gear_bottom_chamfered_edge_by_edge_builds() {
     let cut = mp.volume - volume(&m, "p");
     let want = len * 0.4 * 0.4 / 2.0;
     assert!((cut - want).abs() < 0.1 * want, "took {cut} mm³, L c²/2 = {want}");
-    assert!(ms < 8000, "{ms} ms");
+    assert!((ms as f64) < timing::scale(8000.0, slow), "{ms} ms");
 }
 
 #[test]
@@ -131,6 +134,7 @@ fn a_helical_gear_chamfered_edge_by_edge_is_quick_and_matches_the_gear_chamfer()
     // The band and the gear above meet on the cut's own outline: joined there without a
     // boolean, so the twisted flanks are not intersected again (8 s before, about 1 s now).
     let src = "part p {\n  g = gear(teeth: 12, module: 2, h: 8, helix: 20 deg)\n  ch = chamfer edges(g.bottom, g) 0.5\n}\n";
+    let slow = timing::starved();
     let t = Instant::now();
     let m = evaluate(src);
     let ms = t.elapsed().as_millis();
@@ -140,5 +144,5 @@ fn a_helical_gear_chamfered_edge_by_edge_is_quick_and_matches_the_gear_chamfer()
     let own = evaluate("part p {\n  g = gear(teeth: 12, module: 2, h: 8, helix: 20 deg, chamfer: 0.5)\n}\n");
     let (a, b) = (volume(&m, "p"), volume(&own, "p"));
     assert!((a - b).abs() < 0.05, "edge by edge {a} against the gear's own {b}");
-    assert!(ms < 4000, "{ms} ms");
+    assert!((ms as f64) < timing::scale(4000.0, slow), "{ms} ms");
 }

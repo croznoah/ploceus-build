@@ -7,6 +7,7 @@ use panda_sim::dynamics::*;
 use panda_sim::kinematics::{self as kin, FourBar, Grashof, Link, Load, Mechanism, SweepSettings};
 use std::f64::consts::{PI, TAU};
 use std::time::{Duration, Instant};
+use panda_sim_testmods::timing;
 
 fn long(duration: f64) -> Settings {
     Settings { duration, budget: Duration::from_secs(30), ..Settings::default() }
@@ -263,13 +264,14 @@ fn a_chain_of_linkages_solves_fast() {
         let next = first_rocker_joint[i].0;
         m.add_joint(kin::JointSpec::coupled(&format!("link{i}"), prev, next, 1.0, 0.0));
     }
+    let slow = timing::starved();
     let t = Instant::now();
     let sw = m.sweep(0, 0.0, TAU, &SweepSettings { steps: 90, ..Default::default() });
     let el = t.elapsed();
     assert_eq!(sw.mobility, 1, "{:?}", sw.lines());
     assert!(sw.full_turn && sw.closes, "{:?}", sw.lines());
     eprintln!("18 links, 90 steps: {el:?}");
-    assert!(el < Duration::from_millis(1500), "18 links took {el:?}");
+    assert!(el < timing::limit(Duration::from_millis(1500), slow), "18 links took {el:?}");
 }
 
 #[test]

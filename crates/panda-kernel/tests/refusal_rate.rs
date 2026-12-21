@@ -3,7 +3,7 @@
 //! must not refuse (or fail) more than 2 points over the line recorded for it in
 //! `corpus/history.tsv` (runner `fuzz`, scope `sample`). Robustness must never come from
 //! refusing more. Re-record after a change meant to move the rates:
-//! `PANDA_RECORD=1 cargo test --release -p panda-kernel --test refusal_rate`.
+//! `PANDA_RECORD=1 cargo test --release -p panda-kernel refusal_rate::`.
 
 #[path = "support/fuzzgen.rs"]
 #[allow(dead_code)]
@@ -20,12 +20,41 @@ fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+thread_local! {
+    static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Panics on this thread print nothing while it lives (a case that panics is counted, not
+/// shown). Only this thread: the other tests in the binary still print theirs.
+struct QuietPanics;
+
+impl QuietPanics {
+    fn on() -> QuietPanics {
+        static HOOK: std::sync::Once = std::sync::Once::new();
+        HOOK.call_once(|| {
+            let shown = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                if !QUIET.with(|q| q.get()) {
+                    shown(info);
+                }
+            }));
+        });
+        QUIET.with(|q| q.set(true));
+        QuietPanics
+    }
+}
+
+impl Drop for QuietPanics {
+    fn drop(&mut self) {
+        QUIET.with(|q| q.set(false));
+    }
+}
+
 /// The sample's counts: (ok, refused, failed or crashed), with the failures' names.
 fn sample() -> (history::Tally, Vec<String>) {
     let mut t = history::Tally::default();
     let mut failures = Vec::new();
-    let quiet = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
+    let _quiet = QuietPanics::on();
     for f in Family::ALL {
         for index in 0..PER_FAMILY {
             let r = std::panic::catch_unwind(|| make_case(f, SEED, index).map(|c| check_case(&c)));
@@ -46,7 +75,6 @@ fn sample() -> (history::Tally, Vec<String>) {
             t.total += 1;
         }
     }
-    std::panic::set_hook(quiet);
     (t, failures)
 }
 

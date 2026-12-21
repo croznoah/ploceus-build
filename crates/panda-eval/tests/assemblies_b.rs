@@ -4,6 +4,7 @@
 
 use panda_eval::{Model, evaluate, stdparts};
 use panda_geom::Vec3;
+use panda_eval_testmods::timing;
 
 fn codes(m: &Model) -> Vec<&str> {
     m.diags.iter().map(|d| d.code).collect()
@@ -373,11 +374,12 @@ fn a_catch_resting_right_on_its_ledge_is_latched() {
 fn a_rigid_plug_sweep_through_a_big_hollow_stops_without_guessing() {
     let src = tunnel(16.8).replace("plug = cut box(16, 12, depth: 32)", "plug = cut box(70, 40, depth: 32)").replace("box(80, 12, depth: 15)", "box(80, 40, depth: 15)")
         + "part cover material PLA {\n  c = box(100, 60, h: 3) at {x: 0, y: 0, z: 55}\n  gap = cut box(78, 11, depth: 3) on c.top\n}\n";
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     let m = evaluate(&src);
     let secs = t.elapsed().as_secs_f64();
     assert!(!codes(&m).contains(&"W0558"), "{:?}", msgs(&m));
     assert!(m.notes.iter().any(|n| n.starts_with("cable: the sweep of a rigid plug") && n.contains("it is not checked")), "{:?}", m.notes);
     // Generous for a loaded test machine: about 0.6 s alone.
-    assert!(secs < 6.0, "{secs} s");
+    assert!(secs < timing::scale(6.0, slow), "{secs} s");
 }

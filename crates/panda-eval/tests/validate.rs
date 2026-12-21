@@ -3,6 +3,7 @@
 
 use panda_eval::{Status, evaluate};
 use std::time::{Duration, Instant};
+use panda_eval_testmods::timing;
 
 fn rendered(m: &panda_eval::Model, src: &str) -> String {
     m.diags.iter().map(|d| d.render(src, "t.panda")).collect()
@@ -71,9 +72,10 @@ fn a_line_out_of_time_is_refused_and_the_part_kept_as_it_was() {
     // With no time at all, the first line (an extrusion, which never needs to stop) builds;
     // the cut after it is a boolean, which checks its budget, and is refused.
     let src = "part p {\n  body = box(60, 60, h: 10)\n  holes = cut hole(d: 3) on body.top at grid(8, 8, 6) through\n  mark = cut hole(d: 2, depth: 1) on body.top at {x: 25, y: 25}\n}\n";
+    let slow = timing::starved();
     let t = Instant::now();
     let m = panda_kernel::budget::with_feature_limit(Duration::ZERO, || evaluate(src));
-    assert!(t.elapsed() < Duration::from_secs(5));
+    assert!(t.elapsed() < timing::limit(Duration::from_secs(5), slow), "{:?}", t.elapsed());
     let r = rendered(&m, src);
     let p = &m.parts[0];
     assert_eq!(p.features[0].status, Status::Ok, "{r}");

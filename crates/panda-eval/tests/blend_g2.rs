@@ -8,6 +8,7 @@ use panda_eval::{Model, evaluate};
 use panda_geom::{SplineSurface, Surface, Vec3};
 use panda_kernel::{Body, FaceId};
 use std::f64::consts::PI;
+use panda_eval_testmods::timing;
 
 fn rendered(m: &Model, src: &str) -> String {
     m.diags.iter().map(|d| d.render(src, "t.panda")).collect()
@@ -230,6 +231,7 @@ fn g2_rounds_meet_in_a_mitre_at_a_sharp_corner() {
     // 2c short of the edge.
     for (w, d, h, r) in [(60.0, 40.0, 10.0, 3.0), (40.0, 30.0, 20.0, 2.0), (25.0, 25.0, 10.0, 4.5)] {
         let src = format!("part p {{\n  body = box({w}, {d}, h: {h})\n  r = fillet body.top.edges {r} continuity: G2\n}}\n");
+        let slow = timing::starved();
         let t = std::time::Instant::now();
         let m = clean(&src);
         let took = t.elapsed().as_secs_f64();
@@ -242,7 +244,7 @@ fn g2_rounds_meet_in_a_mitre_at_a_sharp_corner() {
         let v = panda_kernel::validate(b);
         assert!(v.problems.is_empty(), "{w}x{d} r {r}: {:?}", v.problems.iter().map(|p| &p.message).collect::<Vec<_>>());
         assert!(rendered(&m, &src).is_empty(), "{}", rendered(&m, &src));
-        assert!(took < 3.0, "{w}x{d} r {r}: {took:.2} s");
+        assert!(took < timing::scale(3.0, slow), "{w}x{d} r {r}: {took:.2} s");
         // The flats meet the rounds with no bend.
         for sp in blend_faces(b, "r") {
             for (k, p) in boundary_curvatures(sp) {

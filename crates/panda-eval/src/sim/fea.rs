@@ -63,6 +63,28 @@ pub fn clear_memo() {
     MEMO.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
+/// Held by every test that calls [`set_cache_dir`] or [`clear_memo`], or times FEA against the
+/// build's budget: the integration tests share one process, so they take turns here. `slow`:
+/// how starved of a core the test's thread is (1.0 on a quiet machine), which scales the
+/// simulation budgets while the turn is held (see [`super::set_test_budget_scale`]).
+pub fn test_turn(slow: f64) -> TestTurn {
+    static TURN: Mutex<()> = Mutex::new(());
+    let guard = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    super::set_test_budget_scale(slow);
+    TestTurn { _guard: guard }
+}
+
+/// A test's turn (from [`test_turn`]): the budgets go back to the build's when it ends.
+pub struct TestTurn {
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Drop for TestTurn {
+    fn drop(&mut self) {
+        super::set_test_budget_scale(1.0);
+    }
+}
+
 fn cache_dir() -> Option<PathBuf> {
     if let Some(d) = DIR.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return d;

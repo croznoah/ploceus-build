@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Seed this worktree's target/ from the main checkout's, so the first build here compiles only
+# the workspace's own crates, not every dependency from cold. See docs/agent-dev.md.
+#
+#   scripts/warm-worktree                 # iter and release, from the main checkout's target/
+#   scripts/warm-worktree --profiles iter # just one profile (comma-separated list)
+#   scripts/warm-worktree --from DIR      # another target/ to copy from
+#   scripts/warm-worktree --force         # replace a profile that is already here
+#
+# Copies are btrfs reflinks (cp --reflink=always): instant, and no space used until cargo
+# writes. Where reflinks are not possible (not btrfs/xfs, another filesystem) it falls back
+# to a plain copy; never hardlinks: cargo overwrites files in place and would write through
+# into the main checkout's build.
+#
+# The workspace's own crates are then marked stale (their fingerprints removed), so cargo
+# rebuilds them from this worktree's sources: the main checkout may have built other code.
+# A profile the main checkout is building right now is waited for (up to 120 s), then
+# skipped. Exit 0 when every profile asked for is warm (or already was), 1 on a skip or an
+# error, 2 on bad usage. Never interactive.
+set -euo pipefail
+
+profiles="iter,release"
+from=""
+force=0
+here="$(pwd)"
+lock_wait="${WARM_LOCK_WAIT:-120}"  # seconds to wait for a running build there
+
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --profiles) profiles="${2:?--profiles needs a list}"; shift 2 ;;
+        --from) from="${2:?--from needs a directory}"; shift 2 ;;
+        --force) force=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) if [ -d "$1" ]; then here="$1"; shift; else echo "warm-worktree: unknown argument $1" >&2; usage >&2; exit 2; fi ;;
+    esac
+done
+
+root="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)" || { echo "warm-worktree: $here is not in a git checkout" >&2; exit 2; }
+if [ -z "$from" ]; then
+    common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)"
+    from="$(dirname "$common")/target"
+fi
+from="$(cd "$from" 2>/dev/null && pwd)" || { echo "warm-worktree: no target directory at $from (build the main checkout first)" >&2; exit 1; }
+dest="${CARGO_TARGET_DIR:-$root/target}"
+mkdir -p "$dest"
+dest="$(cd "$dest" && pwd)"
+if [ "$from" = "$dest" ]; then
+    echo "warm-worktree: $dest is the main checkout's own target/; nothing to do"
+    exit 0
+fi
+
+# The workspace's own packages (their build here must come from this worktree's sources).
+mapfile -t own < <(find "$root/crates" -name Cargo.toml -exec sed -n 's/^name = "\(.*\)"/\1/p' {} + | sort -u)
+
+status=0
+IFS=',' read -ra want <<< "$profiles"
+for p in "${want[@]}"; do
+    src="$from/$p"
+    dst="$dest/$p"
+    if [ ! -d "$src" ]; then
+        echo "skip $p: the main checkout has no $p build" >&2
+        status=1
+        continue
+    fi
+    if [ -d "$dst" ] && [ -n "$(ls -A "$dst" 2>/dev/null)" ]; then
+        if [ "$force" = 0 ]; then
+            echo "skip $p: $dst already has a build (--force replaces it)"
+            continue
+        fi
+        rm -rf "$dst"
+    fi
+    lock="$src/.cargo-build-lock"
+    [ -e "$lock" ] || lock="$src/.cargo-lock"
+    start=$(date +%s%N)
+    tmp="$dest/.warm-$p.$$"
+    rm -rf "$tmp"
+    # A shared lock: waits for a build there to finish and keeps the next one out while
+    # copying (reflinks: a second or two).
+    copy() {
+        if cp -a --reflink=always "$src" "$tmp" 2>/dev/null; then echo reflink; return 0; fi
+        rm -rf "$tmp"
+        cp -a --reflink=auto "$src" "$tmp" && echo copy
+    }
+    if [ -e "$lock" ]; then
+        export src tmp
+        how="$(flock -s -w "$lock_wait" "$lock" bash -c "$(declare -f copy); copy")" || {
+            rm -rf "$tmp"
+            echo "skip $p: the main checkout's $p build stayed locked for $lock_wait s (a build is running); try again later" >&2
+            status=1
+            continue
+        }
+    else
+        how="$(copy)" || { rm -rf "$tmp"; echo "skip $p: the copy failed" >&2; status=1; continue; }
+    fi
+    # No lock files from the source (cargo makes its own), and none of the main checkout's
+    # finished outputs (target/<profile>/panda, lib*.rlib, examples/): until cargo builds here
+    # they would run the main checkout's code, not this worktree's.
+    find "$tmp" -mindepth 1 -maxdepth 1 -type f -delete
+    rm -rf "${tmp:?}/examples"
+    stale=0
+    for name in "${own[@]}"; do
+        # Cargo's layout since 1.9x: build/<package>/<hash>/ holds every unit of a package.
+        if [ -d "$tmp/build/$name" ]; then
+            stale=$((stale + $(find "$tmp/build/$name" -mindepth 1 -maxdepth 1 | wc -l)))
+            rm -rf "${tmp:?}/build/$name"
+        fi
+        # The older layout: .fingerprint/<package>-<hash>, build/<package>-<hash> (only this
+        # package's own units, not another package whose name starts the same).
+        for d in "$tmp/.fingerprint/$name"-* "$tmp/build/$name"-*; do
+            [ -e "$d" ] || continue
+            case "${d##*/}" in "$name"-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ;; *) continue ;; esac
+            rm -rf "$d"
+            stale=$((stale + 1))
+        done
+    done
+    # -T: if a build made $dst meanwhile, do not move the copy inside it.
+    if ! mv -T "$tmp" "$dst" 2>/dev/null; then
+        rm -rf "$tmp"
+        echo "skip $p: $dst appeared while copying (a build started here); left as it is" >&2
+        status=1
+        continue
+    fi
+    size="$(du -sh --apparent-size "$dst" 2>/dev/null | cut -f1)"
+    ms=$(( ($(date +%s%N) - start) / 1000000 ))
+    printf 'warmed %s: %s by %s in %d.%01d s from %s (%d workspace units left to rebuild)\n' "$p" "$size" "$how" $((ms / 1000)) $((ms % 1000 / 100)) "$src" "$stale"
+done
+exit $status

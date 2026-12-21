@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""Test tiers for Panda Build: build the tests, run them, print failures only.
+
+    scripts/check quick              iter profile: the crates the branch changed (diff against
+                                     the merge base, committed or not) and the crates above them
+    scripts/check crate <name>       iter profile: one crate (`panda-kernel` or `kernel`)
+    scripts/check full               release profile, the whole workspace: what a merge needs
+    scripts/check bench              release profile: the speed budget (bench_budget) alone
+
+Options:
+    --base REF        what `quick` diffs against (default: the main checkout's branch)
+    --timeout S       seconds each test binary may run (default 900; full 1800)
+    --build-timeout S seconds the build may take (default 1800)
+    --no-retry        report wall-clock failures without retrying them alone
+    -- ARGS           passed to every test binary (a filter, --ignored, --test-threads=2, ...)
+    FILTER            a bare word after the mode (and crate name) is a test filter, as after --
+
+Output: one line per failing test (its file and line, the panic message trimmed, the command
+that reruns it), then one summary line. The full output is kept in target/check/<mode>.log (crate: crate-<name>.log)
+and the summary also in target/check/<mode>.summary (for a caller whose shell was cut off).
+A failing test that reads the clock (or runs against a time budget) is run again alone first: if it then passes it is listed
+as "flaky under load" and does not fail the check.
+
+Exit: 0 all passed, 1 a test failed or timed out, 2 bad usage, 3 the build failed.
+Never interactive; every child process has a timeout.
+"""
+
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CHECK_DIR = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "check"
+
+MODES = ("quick", "crate", "full", "bench")
+PROFILE = {"quick": "iter", "crate": "iter", "full": "release", "bench": "release"}
+BENCH_TEST = ("panda-cli", "bench_budget")
+# Code that reads the clock: a test whose body (or failure message) shows it is a wall-clock test.
+CLOCK = re.compile(r"Instant::now|\.elapsed\(|elapsed_ms|as_millis\(\)|as_secs_f64\(\)|Duration::from_(secs|millis)|budget")
+CLOCK_MSG = re.compile(r"\d(\.\d+)?\s*(ms|s|µs|us)\b|\btook\b|budget|slower|faster|elapsed")
+
+
+class Log:
+    def __init__(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.f = open(path, "w", encoding="utf-8", errors="replace")
+
+    def write(self, text):
+        self.f.write(text)
+        self.f.flush()
+
+
+def say(line=""):
+    print(line, flush=True)
+
+
+def usage(msg):
+    print(f"check: {msg} (usage: scripts/check quick|crate <name>|full|bench [options] [-- test args]; scripts/check --help)", file=sys.stderr)
+    sys.exit(2)
+
+
+def _die_with_parent():
+    """In the child: SIGKILL it when check dies (a sandbox that kills the shell, a tool-call
+    timeout), so no test binary or cargo is left running in its own process group."""
+    try:
+        import ctypes
+        ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+    except Exception:
+        pass
+
+
+def run(cmd, timeout, log, cwd=ROOT, env=None):
+    """Run `cmd` in its own process group; (exit code or None on timeout, stdout, stderr)."""
+    log.write(f"\n$ {' '.join(map(str, cmd))}\n")
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, start_new_session=True, preexec_fn=_die_with_parent, text=True, errors="replace")
+    try:
+        out, err = p.communicate(timeout=timeout)
+        code = p.returncode
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        out, err = p.communicate()
+        code = None
+    log.write(out)
+    log.write(err)
+    return code, out, err
+
+
+def metadata(log):
+    code, out, err = run(["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], 120, log)
+    if code != 0:
+        code, out, err = run(["cargo", "metadata", "--format-version", "1", "--no-deps"], 300, log)
+    if code != 0:
+        say(err.strip().splitlines()[-1] if err.strip() else "check: cargo metadata failed")
+        sys.exit(3)
+    return json.loads(out)
+
+
+def tested_crates(meta):
+    """The workspace's crates (not the `*-testmods` helper packages): name -> package."""
+    return {p["name"]: p for p in meta["packages"] if not p["name"].endswith("-testmods")}
+
+
+def dependents(meta, names):
+    """`names` and every workspace crate that depends on one of them, transitively."""
+    crates = tested_crates(meta)
+    out = set(names)
+    while True:
+        more = {n for n, p in crates.items() if n not in out and any(d["name"] in out for d in p["dependencies"] if d.get("kind") in (None, "normal", "build"))}
+        if not more:
+            return out
+        out |= more
+
+
+def default_base():
+    """The branch the main checkout has out (the one a merge goes to), else master."""
+    try:
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT, capture_output=True, text=True, timeout=30).stdout.strip()
+        head = Path(common, "HEAD").read_text().strip()
+        if head.startswith("ref: refs/heads/"):
+            return head[len("ref: refs/heads/"):]
+    except Exception:
+        pass
+    return "master"
+
+
+def changed_files(base, log):
+    def git(*a):
+        code, out, err = run(["git", *a], 60, log)
+        if code != 0:
+            say(f"check: git {' '.join(a)} failed: {err.strip()}")
+            sys.exit(2)
+        return out
+    mb = git("merge-base", "HEAD", base).strip()
+    files = set(git("diff", "--name-only", mb).split())
+    files |= set(git("ls-files", "--others", "--exclude-standard").split())
+    return mb, sorted(files)
+
+
+def crates_for(files, meta):
+    """The crates whose tests a change to `files` can break (before adding dependents)."""
+    crates = tested_crates(meta)
+    by_dir = {Path(p["manifest_path"]).parent.relative_to(ROOT).as_posix(): n for n, p in crates.items()}
+    out = set()
+    for f in files:
+        if f in ("Cargo.toml", "Cargo.lock") or f.startswith("tools/testmods/"):
+            return set(crates)
+        # Designs, the agent kit and eval runs are read by panda-eval's and panda-cli's tests.
+        if f.startswith(("examples/", "corpus/", "agent-eval/")):
+            out |= {n for n in ("panda-eval", "panda-cli") if n in crates}
+            continue
+        # panda-cli's dev_tools test runs scripts/tests/test_dev_tools.py on scripts/check etc.
+        if f.startswith("scripts/"):
+            out |= {n for n in ("panda-cli",) if n in crates}
+            continue
+        parts = f.split("/")
+        if len(parts) >= 2 and parts[0] == "crates":
+            n = by_dir.get(f"crates/{parts[1]}")
+            if n:
+                out.add(n)
+    return out
+
+
+def build(profile, packages, timeout, log, summary_file=None):
+    """Build every test executable: [(package, target, kind, path)]."""
+    cmd = ["cargo", "test", "--profile", profile, "--no-run", "--message-format=json-render-diagnostics"]
+    for p in packages:
+        cmd += ["-p", p]
+    env = dict(os.environ)
+    say(f"building tests ({profile}): {', '.join(packages)}")
+    t = time.time()
+    code, out, err = run(cmd, timeout, log, env=env)
+    if code != 0:
+        if code is None:
+            say(f"BUILD TIMED OUT after {timeout} s (full log: {log.f.name})")
+        else:
+            # The rendered errors, without the warnings.
+            blocks, cur = [], []
+            for line in err.splitlines():
+                if re.match(r"^(error|warning)(\[\w+\])?:", line):
+                    if cur:
+                        blocks.append(cur)
+                    cur = [line]
+                elif cur:
+                    cur.append(line)
+            if cur:
+                blocks.append(cur)
+            errors = [b for b in blocks if b[0].startswith("error") and not b[0].startswith(("error: could not compile", "error: aborting"))]
+            for b in errors[:6]:
+                say("\n".join(b[:14]))
+            if not errors:
+                say("\n".join(err.strip().splitlines()[-20:]))
+            say(f"BUILD FAILED ({len(errors)} errors; full log: {log.f.name})")
+        if summary_file:
+            summary_file.write_text(f"check: BUILD {'TIMED OUT' if code is None else 'FAILED'} ({profile}: {', '.join(packages)}); log: {log.f.name}\n")
+        sys.exit(3)
+    exes = []
+    for line in out.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("reason") == "compiler-artifact" and m.get("profile", {}).get("test") and m.get("executable"):
+            exes.append({"package": pkg_from_manifest(m["manifest_path"]), "target": m["target"]["name"], "kind": m["target"]["kind"][0], "exe": m["executable"], "manifest": m["manifest_path"], "src": m["target"]["src_path"]})
+    say(f"built in {time.time() - t:.0f} s")
+    return exes
+
+
+def pkg_from_manifest(manifest):
+    for line in Path(manifest).read_text().splitlines():
+        m = re.match(r'^name\s*=\s*"([^"]+)"', line)
+        if m:
+            return m.group(1)
+    return Path(manifest).parent.name
+
+
+def parse_libtest(out):
+    """(results {name: ok|FAILED|ignored}, {name: captured failure text}, summary counts)."""
+    results = {}
+    for m in re.finditer(r"^test (\S+) \.\.\. (ok|FAILED|ignored)", out, re.M):
+        results[m.group(1)] = m.group(2)
+    failures = {}
+    for m in re.finditer(r"^---- (\S+) stdout ----\n(.*?)(?=^---- \S+ stdout ----|^failures:\n\s+\S|\Z)", out, re.M | re.S):
+        failures[m.group(1)] = m.group(2)
+    return results, failures
+
+
+def panic_of(text):
+    """(location, message) of the first panic in a test's captured output."""
+    m = re.search(r"panicked at ([^\n]+?):(\d+):\d+:\n(.*?)(?=\nnote: |\nstack backtrace:|\n---- |\Z)", text, re.S)
+    if not m:
+        line = next((l for l in text.splitlines() if l.strip()), "no panic message")
+        return None, line
+    msg = " ".join(m.group(3).split())
+    return f"{m.group(1)}:{m.group(2)}", msg
+
+
+def trim(s, n=220):
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def test_file(exe, name):
+    """The source file a test lives in (integration: tests/<module>.rs)."""
+    crate_dir = Path(exe["manifest"]).parent
+    if exe["kind"] == "test":
+        if exe["target"] == "integration":
+            return crate_dir / "tests" / (name.split("::")[0] + ".rs")
+        return Path(exe["src"])
+    return Path(exe["src"])
+
+
+def reads_clock(path, name, message):
+    if CLOCK_MSG.search(message or ""):
+        return True
+    try:
+        src = path.read_text()
+    except OSError:
+        return False
+    # A file whose tests take the FEA turn runs simulations against the build's time budget.
+    if "fea::test_turn(" in src:
+        return True
+    fn = name.split("::")[-1]
+    m = re.search(rf"\bfn {re.escape(fn)}\s*\(", src)
+    if not m:
+        return False
+    rest = src[m.end():]
+    end = re.search(r"\n(#\[test\]|#\[ignore|fn |pub fn |///)", rest)
+    return bool(CLOCK.search(rest[: end.start() if end else len(rest)]))
+
+
+def rerun_cmd(profile, exe, name):
+    sel = "--lib" if exe["kind"] == "lib" else f"--{exe['kind']} {exe['target']}"
+    prof = "--release" if profile == "release" else f"--profile {profile}"
+    return f"cargo test {prof} -p {exe['package']} {sel} -- --exact {name}"
+
+
+def run_binary(exe, args, timeout, log):
+    env = dict(os.environ)
+    crate_dir = Path(exe["manifest"]).parent
+    env.setdefault("CARGO_MANIFEST_DIR", str(crate_dir))
+    env.setdefault("CARGO_PKG_NAME", exe["package"])
+    env["RUST_BACKTRACE"] = env.get("RUST_BACKTRACE", "0")
+    return run([exe["exe"], *args], timeout, log, cwd=crate_dir, env=env)
+
+
+def main(argv):
+    args, extra = argv, []
+    if "--" in argv:
+        i = argv.index("--")
+        args, extra = argv[:i], argv[i + 1:]
+    if not args or "-h" in args or "--help" in args:
+        print(__doc__)
+        return 0 if args else 2
+    mode, rest = args[0], args[1:]
+    if mode not in MODES:
+        usage(f"unknown mode {mode!r}")
+    crate = None
+    base = None
+    filters = []
+    timeout = 1800 if mode == "full" else 900
+    build_timeout = 1800
+    retry = True
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--base" and i + 1 < len(rest):
+            base = rest[i + 1]; i += 2
+        elif a in ("--timeout", "--build-timeout") and i + 1 < len(rest):
+            if not rest[i + 1].isdigit() or int(rest[i + 1]) == 0:
+                usage(f"{a} needs a whole number of seconds, not {rest[i + 1]!r}")
+            if a == "--timeout":
+                timeout = int(rest[i + 1])
+            else:
+                build_timeout = int(rest[i + 1])
+            i += 2
+        elif a == "--no-retry":
+            retry = False; i += 1
+        elif mode == "crate" and crate is None and not a.startswith("-"):
+            crate = a; i += 1
+        elif not a.startswith("-"):
+            # A test filter given without `--` (`scripts/check crate eval fits::`).
+            filters.append(a); i += 1
+        else:
+            usage(f"unknown argument {a!r}")
+    extra = filters + extra
+    if mode == "crate" and not crate:
+        usage("crate needs a crate name")
+
+    started = time.time()
+    tag = f"crate-{crate}" if mode == "crate" else mode
+    log = Log(CHECK_DIR / f"{tag}.log")
+    summary_file = CHECK_DIR / f"{tag}.summary"
+    # Never leave the last run's verdict there while this one runs (or if it is killed).
+    summary_file.write_text(f"check {mode}: RUNNING since {time.strftime('%H:%M:%S')} (pid {os.getpid()}); no result yet\n")
+    profile = PROFILE[mode]
+    meta = metadata(log)
+    crates = tested_crates(meta)
+
+    if mode == "quick":
+        base = base or default_base()
+        mb, files = changed_files(base, log)
+        touched = crates_for(files, meta)
+        if not touched:
+            line = f"check quick: no crate changed since {base} ({mb[:9]}); nothing to test"
+            say(line)
+            summary_file.write_text(line + "\n")
+            return 0
+        packages = sorted(dependents(meta, touched))
+        say(f"changed since {base} ({mb[:9]}): {', '.join(sorted(touched))}; with the crates above them: {len(packages)} crates")
+    elif mode == "crate":
+        name = crate if crate in crates else f"panda-{crate}"
+        if name not in crates:
+            usage(f"no crate {crate!r} (one of {', '.join(sorted(crates))})")
+        packages = [name]
+    elif mode == "full":
+        packages = sorted(crates)
+    else:
+        packages = [BENCH_TEST[0]]
+
+    exes = build(profile, packages, build_timeout, log, summary_file)
+    if mode == "bench":
+        exes = [e for e in exes if (e["package"], e["target"]) == BENCH_TEST]
+    elif mode in ("quick", "crate"):
+        # The speed budget measures the release build: `scripts/check bench`.
+        exes = [e for e in exes if (e["package"], e["target"]) != BENCH_TEST]
+    exes = [e for e in exes if e["package"] in packages]
+
+    passed = failed = flaky = ignored = timeouts = 0
+    report = []
+    for exe in exes:
+        label = f"{exe['package']} {exe['kind']} {exe['target']}"
+        t = time.time()
+        code, out, err = run_binary(exe, extra, timeout, log)
+        results, failures = parse_libtest(out)
+        passed += sum(1 for r in results.values() if r == "ok")
+        ignored += sum(1 for r in results.values() if r == "ignored")
+        log.write(f"[{label}: {time.time() - t:.0f} s]\n")
+        bad = [n for n, r in results.items() if r == "FAILED"]
+        if code is None:
+            timeouts += 1
+            # The tests that never finished: the binary's list less the ones it reported.
+            _, listed, _ = run([exe["exe"], "--list", *extra], 60, log, cwd=Path(exe["manifest"]).parent)
+            names = [l.split(": test")[0] for l in (listed or "").splitlines() if l.endswith(": test")]
+            slow = re.findall(r"test (\S+) has been running for over", out + err)
+            done = set(results)
+            still = [s for s in dict.fromkeys(slow + names) if s not in done]
+            report.append(f"TIMEOUT {label}: still running after {timeout} s: {', '.join(still[:5]) or '(no test named)'}; rerun: {rerun_cmd(profile, exe, still[0]) if still else 'cargo test -p ' + exe['package']}")
+            say(report[-1])
+        elif code != 0 and not bad:
+            # The binary died (abort, signal, stack overflow) or did not start.
+            tail = trim(" ".join((err or out).strip().splitlines()[-3:]), 300)
+            sel = "--lib" if exe["kind"] == "lib" else f"--{exe['kind']} {exe['target']}"
+            report.append(f"CRASH {label} (exit {code}): {tail}; rerun: cargo test {'--release' if profile == 'release' else '--profile ' + profile} -p {exe['package']} {sel}")
+            say(report[-1])
+            failed += 1
+            continue
+        for name in bad:
+            loc, msg = panic_of(failures.get(name, ""))
+            if code is None and name not in failures:
+                msg = "failed (the binary timed out before printing why)"
+            path = test_file(exe, name)
+            where = loc or str(path)
+            # The shared test binary includes its files by absolute path: show them from the root.
+            where = where.replace(str(ROOT) + "/", "")
+            cmd = rerun_cmd(profile, exe, name)
+            if retry and len(results) > 1 and reads_clock(path, name, msg):
+                c2, o2, _ = run_binary(exe, ["--exact", name, "--test-threads=1"], timeout, log)
+                if c2 == 0 and re.search(r"test result: ok\. 1 passed", o2):
+                    flaky += 1
+                    passed += 1
+                    report.append(f"FLAKY under load (passed alone) {where} {name}: {trim(msg, 160)}; rerun: {cmd}")
+                    say(report[-1])
+                    continue
+            failed += 1
+            report.append(f"FAIL {where} {name}: {trim(msg)}; rerun: {cmd}")
+            say(report[-1])
+
+    secs = time.time() - started
+    ok = failed == 0 and timeouts == 0
+    summary = f"check {mode} ({profile}, {len(packages)} crates, {len(exes)} test binaries): {'PASS' if ok else 'FAIL'} — {passed} passed, {failed} failed, {timeouts} timed out, {flaky} flaky under load, {ignored} ignored, in {secs:.0f} s (log: {log.f.name})"
+    say(summary)
+    summary_file.write_text("\n".join(report + [summary]) + "\n")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)

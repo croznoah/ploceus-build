@@ -8,6 +8,7 @@ use panda_sim::fasteners::*;
 use panda_sim::fatigue::{fatigue_life_xy, MeanStress};
 use panda_sim::material::lookup;
 use panda_sim::reduced::*;
+use panda_sim_testmods::timing;
 
 fn close(got: f64, want: f64, rel: f64) {
     assert!((got - want).abs() <= rel * want.abs().max(1e-12), "got {got}, want {want} (rel {rel})");
@@ -224,6 +225,7 @@ fn elastica_respects_time_budget() {
 
 #[test]
 fn reduced_models_are_fast() {
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     for i in 0..1000 {
         Beam::new(80.0 + i as f64 * 0.01, sec(), E, Support::FixedFixed).uniform(0.1).point(30.0, 4.0).solve().unwrap();
@@ -235,7 +237,7 @@ fn reduced_models_are_fast() {
     }
     let plate = t.elapsed().as_secs_f64() / 100.0;
     eprintln!("beam {:.1} µs, plate {:.1} µs", beam * 1e6, plate * 1e6);
-    assert!(beam < 1e-3 && plate < 1e-3);
+    assert!(beam < timing::scale(1e-3, slow) && plate < timing::scale(1e-3, slow), "beam {beam} s, plate {plate} s");
 }
 
 #[test]

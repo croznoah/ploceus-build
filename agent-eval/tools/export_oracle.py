@@ -14,7 +14,7 @@ OCCT is only a test oracle, never a dependency of Panda. Python 3.15 has no whee
 
 Arguments are .panda files or directories (searched recursively; `*.files/` libraries are
 skipped). Bare .step files found there are checked too, against the volume in <name>.vol if
-present: `PANDA_EXPORT_DIR=/tmp/x cargo test --release -p panda-kernel --test export` writes
+present: `PANDA_EXPORT_DIR=/tmp/x cargo test --release -p panda-kernel export::` writes
 the kernel test bodies that way. Options: --panda PATH (default target/release/panda), --out DIR (default a temp
 dir), --rel TOL (volume tolerance, default 1e-4), -v (print every design).
 """
@@ -59,7 +59,7 @@ def designs(paths, ext=".panda"):
 
 
 def check_step_files(paths, rel):
-    """Bare .step files (from PANDA_EXPORT_DIR=... cargo test --test export): each one solid
+    """Bare .step files (from PANDA_EXPORT_DIR=... cargo test -p panda-kernel export::): each one solid
     per closed shell, expected total volume in <name>.vol next to it."""
     ok = bad = 0
     for f in designs(paths, ".step"):

@@ -6,10 +6,7 @@
 //! numbers compared with the textbook formulas they are named for.
 
 use panda_eval::{Model, evaluate};
-use std::sync::Mutex;
-
-/// FEA runs are timed against the build's budget: one at a time.
-static ONE: Mutex<()> = Mutex::new(());
+use panda_eval_testmods::timing;
 
 fn rendered(m: &Model, src: &str) -> String {
     m.diags.iter().map(|d| d.render(src, "t.panda")).collect()
@@ -36,8 +33,8 @@ fn near(got: f64, want: f64, rel: f64, what: &str) {
 }
 
 /// No disk cache (the tests run one at a time: the cache directory is the process's).
-fn no_cache() -> std::sync::MutexGuard<'static, ()> {
-    let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+fn no_cache() -> panda_eval::sim::fea::TestTurn {
+    let g = panda_eval::sim::fea::test_turn(timing::starved());
     panda_eval::sim::fea::set_cache_dir(None);
     g
 }
@@ -113,13 +110,16 @@ fn the_column_matches_euler() {
 
 #[test]
 fn near_the_limit_fea_answers_and_agrees_and_is_cached() {
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    // The budgets are scaled by `budget_scale` while the turn is held: so is the time limit.
+    let budget_scale = timing::starved();
+    let _one = panda_eval::sim::fea::test_turn(budget_scale);
     let dir = std::env::temp_dir().join(format!("panda-sim-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     panda_eval::sim::fea::set_cache_dir(Some(dir.clone()));
     panda_eval::sim::fea::clear_memo();
     // 5.33 mm by beam theory against a 6 mm limit: within 30%, so FEA checks it.
     let src = "printer { material: PLA }\npart arm print: -z {\n  bar = box(80, 10, h: 4)\n}\nfixed arm.bar.side(-x)\nload 5 N at arm.bar.side(+x) toward -z\ncheck deflection(arm) <= 6 mm\n";
+    let slow = timing::starved().max(budget_scale);
     let t0 = std::time::Instant::now();
     let m = evaluate(src);
     let first = t0.elapsed();
@@ -130,7 +130,7 @@ fn near_the_limit_fea_answers_and_agrees_and_is_cached() {
     let beam = 5.0 * 80f64.powi(3) / (3.0 * pla().e_xy * i);
     near(value(c), beam, 0.08, "FEA tip deflection");
     // The build's budget holds (with slack for a loaded machine).
-    assert!(first.as_secs_f64() < 6.0, "{first:?}");
+    assert!(first.as_secs_f64() < timing::scale(6.0, slow), "{first:?}");
     // Once on disk, a fresh process (memo cleared) answers from the cache in no time.
     panda_eval::sim::fea::clear_memo();
     // (A comment, so the build is not served whole from the rebuild cache.)

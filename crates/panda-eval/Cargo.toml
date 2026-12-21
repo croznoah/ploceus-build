@@ -5,6 +5,8 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 rust-version = "1.100"
+# One integration test binary (tests/harness/main.rs) instead of one per file: docs/agent-dev.md.
+autotests = false
 
 [dependencies]
 panda-geom.workspace = true
@@ -13,3 +15,20 @@ panda-lang.workspace = true
 panda-sim.workspace = true
 # Outline numbers for looks (rasterised on the CPU; the GPU is the CLI's).
 panda-render = { path = "../panda-render", default-features = false }
+
+[[test]]
+name = "integration"
+path = "tests/harness/main.rs"
+
+# Own binary: it sets PANDA_NO_CACHE, which every build in the process reads.
+[[test]]
+name = "rebuild_cache"
+path = "tests/rebuild_cache.rs"
+
+# Own binary: it sets PANDA_ROUND_BUDGET_S (down to a microsecond), which every build in the process reads.
+[[test]]
+name = "round_budget"
+path = "tests/round_budget.rs"
+
+[dev-dependencies]
+panda-eval-testmods = { path = "tests/harness" }

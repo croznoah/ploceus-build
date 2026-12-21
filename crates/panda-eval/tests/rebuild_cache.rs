@@ -1,6 +1,6 @@
 //! The rebuild cache gives the same results as building from scratch.
 //!
-//! `cargo test --release --test rebuild_cache -- --ignored` runs it over every design in
+//! `cargo test --release -p panda-eval --test rebuild_cache -- --ignored` runs it over every design in
 //! `examples/` and `agent-eval/runs/`.
 
 use std::path::{Path, PathBuf};

@@ -5,6 +5,8 @@
 use panda_geom::{Frame, PCurve, Surface, v3};
 use panda_kernel::mass::face_area;
 use panda_kernel::*;
+use panda_kernel_testmods::timing;
+use std::time::Duration;
 
 fn at(z: f64) -> Frame {
     Frame::WORLD.offset(v3(0.0, 0.0, z))
@@ -90,9 +92,10 @@ fn a_thread_is_modelled_once_and_copied_with_its_new_name() {
     assert!((mass_props(&a).volume - mass_props(&b).volume).abs() < 1e-9);
     assert!(b.faces.iter().all(|f| f.tag.feature == "screw" && f.merged.iter().all(|m| m.feature != "bolt")));
     assert!(a.faces.iter().all(|f| f.tag.feature == "bolt"));
-    // Another length is another thread.
+    // Another length is another thread (counted from now: the memo is the whole binary's).
+    let longer = built(len + 1.0);
     let _ = panda_kernel::sweep::thread(&Frame::WORLD, d, p, (0.0, len + 1.0), (p / 2.0, len + 0.5), 1e-7, "bolt").unwrap();
-    assert_eq!(built(len + 1.0), 1);
+    assert_eq!(built(len + 1.0), longer + 1);
     assert_eq!(built(len), before + 1);
 }
 
@@ -110,11 +113,10 @@ fn a_thread_is_modelled_once_per_size_and_placed_anywhere() {
     let moved = Frame::WORLD.offset(v3(30.0, -12.5, 4.0));
     let tilted = Frame::new(v3(5.0, 7.0, 3.0), v3(1.0, 0.5, 0.3), v3(0.0, 0.0, 1.0));
     for (axis, name) in [(moved, "studs"), (tilted, "side")] {
-        let t = std::time::Instant::now();
-        let b = panda_kernel::sweep::thread(&axis, d, p, core, ridge, 1e-7, name).unwrap();
-        let took = t.elapsed();
+        // 50 ms on a free core (best of 3, the limit scaled by this thread's share of a busy
+        // machine: the tests of the whole crate run beside it).
+        let (b, _) = timing::within(Duration::from_millis(50), 3, || panda_kernel::sweep::thread(&axis, d, p, core, ridge, 1e-7, name).unwrap()).unwrap_or_else(|e| panic!("placing a copy {e}"));
         assert_eq!(threads_built(), before + 1, "the thread was modelled again at {axis:?}");
-        assert!(took.as_secs_f64() < 0.05, "placing a copy took {took:?}");
         assert!(check(&b).is_valid(), "{:?}", check(&b));
         assert!(b.faces.iter().all(|f| f.tag.feature == name));
         let m = mass_props(&b);

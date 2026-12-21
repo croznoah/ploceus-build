@@ -5,6 +5,7 @@
 use panda_eval::{Model, evaluate};
 use panda_sim::kinematics::FourBar;
 use std::f64::consts::PI;
+use panda_eval_testmods::timing;
 
 fn note<'a>(m: &'a Model, start: &str) -> &'a str {
     m.notes.iter().find(|n| n.starts_with(start)).unwrap_or_else(|| panic!("no `{start}` note in {:#?}\n{:#?}", m.notes, m.diags))
@@ -56,6 +57,7 @@ fn rocker_swing(fb: &FourBar, crank0: f64, rocker0: f64) -> (f64, f64) {
 #[test]
 fn a_crank_rocker_four_bar_matches_its_closed_form() {
     let src = four_bar("", "");
+    let slow = timing::starved();
     let t = std::time::Instant::now();
     let m = evaluate(&src);
     let ms = t.elapsed().as_millis();
@@ -100,7 +102,7 @@ fn a_crank_rocker_four_bar_matches_its_closed_form() {
     assert!(!m.notes.iter().any(|x| x.starts_with("balance: `coupler`")), "{:#?}", m.notes);
     assert_eq!(m.loop_joints.len(), 1);
     eprintln!("four-bar traced in {ms} ms");
-    assert!(ms < 1500, "{ms} ms");
+    assert!((ms as f64) < timing::scale(1500.0, slow), "{ms} ms");
 }
 
 #[test]

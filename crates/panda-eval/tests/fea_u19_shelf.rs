@@ -4,16 +4,17 @@
 //! between 79 and 1237 on near-identical geometry.
 
 use panda_eval::evaluate;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use panda_eval_testmods::timing;
 
-static ONE: Mutex<()> = Mutex::new(());
-
-fn one() -> std::sync::MutexGuard<'static, ()> {
-    let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+/// The FEA test turn, and the factor it scaled the simulation budgets by: a time limit
+/// asserted under the turn must be scaled by at least that much (the budget it bounds was).
+fn one() -> (panda_eval::sim::fea::TestTurn, f64) {
+    let slow = timing::starved();
+    let g = panda_eval::sim::fea::test_turn(slow);
     panda_eval::sim::fea::set_cache_dir(None);
     panda_eval::sim::fea::clear_memo();
-    g
+    (g, slow)
 }
 
 /// The design as the agent left it: 160 mm wide, chamfered fence, a 300 g point load near the
@@ -131,13 +132,14 @@ fn mpa(detail: &str, what: &str) -> f64 {
 
 #[test]
 fn fine_fea_with_a_small_fillet_answers_or_refuses_inside_its_budget() {
-    let _g = one();
+    let (_g, budget_scale) = one();
+    let slow = timing::starved().max(budget_scale);
     let t0 = Instant::now();
     let m = evaluate(FILLET);
     let took = t0.elapsed();
     assert_eq!(m.errors(), 0);
     // 20 s of FEA, and what cannot be stopped mid-step (a solve's last iteration)
-    assert!(took < Duration::from_secs(30), "took {took:?}");
+    assert!(took < timing::limit(Duration::from_secs(30), slow), "took {took:?}");
     for start in ["deflection(shelf", "safety_factor(shelf"] {
         let c = check(&m, start);
         match c.pass {

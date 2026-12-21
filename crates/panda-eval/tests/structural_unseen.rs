@@ -5,14 +5,15 @@
 //! named by thread alone.
 
 use panda_eval::{Model, evaluate};
-use std::sync::Mutex;
+use panda_eval_testmods::timing;
 
-static ONE: Mutex<()> = Mutex::new(());
-
-fn one() -> std::sync::MutexGuard<'static, ()> {
-    let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+/// The FEA test turn, and the factor it scaled the simulation budgets by: a time limit
+/// asserted under the turn must be scaled by at least that much (the budget it bounds was).
+fn one() -> (panda_eval::sim::fea::TestTurn, f64) {
+    let slow = timing::starved();
+    let g = panda_eval::sim::fea::test_turn(slow);
     panda_eval::sim::fea::set_cache_dir(None);
-    g
+    (g, slow)
 }
 
 fn rendered(m: &Model, src: &str) -> String {
@@ -181,12 +182,13 @@ fn a_screw_fix_offers_an_insert_line_that_builds() {
 
 #[test]
 fn the_fea_budget_is_shared_so_every_part_gets_an_answer() {
-    let _g = one();
+    let (_g, budget_scale) = one();
     panda_eval::sim::fea::clear_memo();
     // Three L brackets: none is a clean beam, so each stress check needs FEA. The first run must
     // not take the whole 2 s and leave the others unanswered.
     let l = |n: &str, x: f64| format!("part {n} {{\n  up = box(10, 6, h: 50) at {{x: {x}}}\n  out = add box(10, 6, h: 30) on up.side(+y) at {{z: 47}}\n}}\nfixed {n}.up.bottom\nload 10 N at {n}.out.top toward -z\ncheck stress({n}) <= 30 MPa\n");
     let src = format!("printer {{ material: PETG }}\n{}{}{}", l("a", 0.0), l("b", 40.0), l("c", 80.0));
+    let slow = timing::starved().max(budget_scale);
     let t0 = std::time::Instant::now();
     let m = evaluate(&src);
     let took = t0.elapsed();
@@ -197,7 +199,7 @@ fn the_fea_budget_is_shared_so_every_part_gets_an_answer() {
     let (a, c) = (value(&m.checks[0]), value(&m.checks[2]));
     near(a, c, 0.02, "same bracket, same stress");
     // Inside the build's budget (with slack for a loaded machine).
-    assert!(took.as_secs_f64() < 6.0, "{took:?}");
+    assert!(took.as_secs_f64() < timing::scale(6.0, slow), "{took:?}");
 }
 
 #[test]
@@ -229,14 +231,15 @@ fn buckling_near_the_limit_never_reports_a_cut_short_eigen_solve() {
 
 #[test]
 fn a_part_too_thin_to_mesh_in_the_budget_is_refused_at_once() {
-    let _g = one();
+    let (_g, budget_scale) = one();
     panda_eval::sim::fea::clear_memo();
     // A 2 mm plate 100 mm across held by its whole bottom: not a clean case, and its first mesh
     // is far past what solves in 2 s. Refused before meshing, with `fine: true` to ask for it.
     let src = "printer { material: PLA }\npart lid {\n  p = box(100, 100, h: 2)\n}\nfixed lid.p.bottom\npressure 0.01 MPa on lid.p.top\ncheck deflection(lid) <= 1 mm\n";
+    let slow = timing::starved().max(budget_scale);
     let t0 = std::time::Instant::now();
     let m = evaluate(src);
-    assert!(t0.elapsed().as_secs_f64() < 1.5, "{:?}", t0.elapsed());
+    assert!(t0.elapsed().as_secs_f64() < timing::scale(1.5, slow), "{:?}", t0.elapsed());
     assert_eq!(m.checks[0].pass, None, "{}", m.checks[0].detail);
     assert!(m.checks[0].detail.contains("tetrahedra") && m.checks[0].detail.contains("`fine: true`"), "{}", m.checks[0].detail);
 }
