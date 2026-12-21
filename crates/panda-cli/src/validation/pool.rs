@@ -11,8 +11,19 @@ use std::time::{Duration, Instant};
 /// thread (`PANDA_THREADS=1`, so many run side by side), no rebuild history and no
 /// simulation cache on disk (every run is cold and repeats exactly). Stopped after
 /// `cap`. Returns the outcome and the wall time (ms).
-/// `extra`: more `panda classify` options (`--verify-fixes`).
+pub fn build(exe: &Path, design: &Path, sets: &[(String, f64)], meshes: bool, cap: Duration) -> (Outcome, f64) {
+    build_with(exe, design, sets, meshes, cap, &[])
+}
+
+/// As `build`, with more `panda classify` options (`--verify-fixes`).
 pub fn build_with(exe: &Path, design: &Path, sets: &[(String, f64)], meshes: bool, cap: Duration, extra: &[&str]) -> (Outcome, f64) {
+    let (o, wall, _) = build_full(exe, design, sets, meshes, cap, extra);
+    (o, wall)
+}
+
+/// As `build`, with more `panda classify` arguments (`--parts`, `--after <file>`,
+/// `--verify-fixes`); also returns the child's whole output.
+pub fn build_full<S: AsRef<std::ffi::OsStr>>(exe: &Path, design: &Path, sets: &[(String, f64)], meshes: bool, cap: Duration, extra: &[S]) -> (Outcome, f64, String) {
     let mut cmd = Command::new(exe);
     cmd.arg("classify").arg(design).args(extra);
     for (n, v) in sets {
@@ -25,7 +36,7 @@ pub fn build_with(exe: &Path, design: &Path, sets: &[(String, f64)], meshes: boo
     let t0 = Instant::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => return (Outcome::new(Status::Crashed, format!("cannot start {}: {e}", exe.display())), 0.0),
+        Err(e) => return (Outcome::new(Status::Crashed, format!("cannot start {}: {e}", exe.display())), 0.0, String::new()),
     };
     // Drain both pipes on their own threads so a chatty child never blocks on a full pipe.
     let mut so = child.stdout.take().unwrap();
@@ -57,15 +68,15 @@ pub fn build_with(exe: &Path, design: &Path, sets: &[(String, f64)], meshes: boo
     let Some(status) = status else {
         let mut o = Outcome::new(Status::Timeout, format!("still building after {:.0} s: stopped", cap.as_secs_f64()));
         o.ms = wall;
-        return (o, wall);
+        return (o, wall, out);
     };
     match Outcome::parse(&out) {
-        Some(o) => (o, wall),
+        Some(o) => (o, wall, out),
         None => {
             let why = err.lines().find(|l| l.contains("panicked")).map(str::to_string).unwrap_or_else(|| err.lines().last().unwrap_or("").to_string());
             let mut o = Outcome::new(Status::Crashed, one_line(&format!("exit {status}: {why}")));
             o.ms = wall;
-            (o, wall)
+            (o, wall, out)
         }
     }
 }

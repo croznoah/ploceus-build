@@ -15,7 +15,7 @@
 //!                                            change lines by name (replace, insert-after, insert-before,
 //!                                            append, delete, rename, set), then build
 //!   panda mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
-//!   panda corpus | sweep-all | physical      validation at scale (see `validation`)
+//!   panda corpus | sweep-all | physical | seqfuzz | limits   validation at scale (see `validation`)
 
 mod bench;
 mod design;
@@ -923,6 +923,10 @@ CLI COMMANDS
   panda corpus [--sample] [--record] [--baseline] [--update] [--jobs n]   build the corpus, valid/refused/failed/timeout
   panda sweep-all [--sample] [--record] [--baseline]   every ranged param of every corpus design, refusals with code + fix
   panda physical predict [--write] | check | compare <results.tsv>   test-coupon predictions against printed results
+  panda seqfuzz [--seed S] [--n 200] [--reduce 5] [--record] [--baseline]   generated programs of 3-20 features,
+               with parameter edits at face splits/merges, reversed selection lists and warm caches compared
+  panda limits [--only text] [--sample] [--jobs n]   per corpus design, the fillet radius / chamfer size / shell
+               thickness where it starts refusing, and whether that limit is geometric or a kernel limit
   panda bench   every bench design timed against crates/panda-cli/bench/budget.tsv (20% regression gate)
   Debugging the kernel and evaluator (docs/agent-dev.md):
   panda explain <file.panda> [--feature part.feature] [--out dir] [--radius mm] [--no-render] [--time 120s]

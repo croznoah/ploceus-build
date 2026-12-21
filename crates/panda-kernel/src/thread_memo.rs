@@ -71,6 +71,13 @@ static BUILT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::n
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn get_or_build(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f64, f64), tol: f64, feature: &str, build: impl FnOnce() -> Result<Body, KernelError>) -> Result<Body, KernelError> {
     let k = key(d, pitch, core, ridge, tol);
+    // `pair_cache::cold`: as if nothing were kept (modelled, and not kept either).
+    if crate::pair_cache::is_cold() {
+        let b = build()?;
+        BUILT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        *BUILT_BY_SIZE.lock().unwrap().entry(k).or_insert(0) += 1;
+        return Ok(b);
+    }
     let kept = TABLE.lock().unwrap().get(&k).cloned();
     if let Some((name, at, b)) = kept {
         if at == *axis {

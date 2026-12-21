@@ -30,7 +30,7 @@ static HITS: AtomicUsize = AtomicUsize::new(0);
 static MISSES: AtomicUsize = AtomicUsize::new(0);
 
 pub(crate) fn get(a: FaceKey, b: FaceKey) -> Option<Pieces> {
-    if off() {
+    if off() || is_cold() {
         return None;
     }
     let got = TABLE.lock().unwrap().get(&(a, b)).cloned();
@@ -43,7 +43,7 @@ pub(crate) fn get(a: FaceKey, b: FaceKey) -> Option<Pieces> {
 }
 
 pub(crate) fn put(a: FaceKey, b: FaceKey, pieces: &Pieces) {
-    if off() {
+    if off() || is_cold() {
         return;
     }
     let mut t = TABLE.lock().unwrap();
@@ -62,4 +62,34 @@ fn off() -> bool {
 /// (pairs answered from the cache, pairs marched) so far in this process.
 pub fn stats() -> (usize, usize) {
     (HITS.load(Ordering::Relaxed), MISSES.load(Ordering::Relaxed))
+}
+
+thread_local! {
+    static COLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` as if every result cache were empty: the pair cache, the face integrals
+/// (`memo`), the face pieces' interior points (`uvpoly`), the sections' samples
+/// (`intersect`) and the modelled threads (`thread_memo`) are neither read nor written by
+/// the work it does on this thread (and the `par::map` workers it starts). Each cache claims
+/// to give exactly what working it out again gives; the metamorphic fuzz checks that claim by
+/// comparing a cold run with a warm one.
+pub fn cold<R>(f: impl FnOnce() -> R) -> R {
+    let was = COLD.with(|c| c.replace(true));
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            COLD.with(|c| c.set(self.0));
+        }
+    }
+    let _back = Back(was);
+    f()
+}
+
+pub(crate) fn is_cold() -> bool {
+    COLD.with(std::cell::Cell::get)
+}
+
+pub(crate) fn set_cold(on: bool) {
+    COLD.with(|c| c.set(on));
 }

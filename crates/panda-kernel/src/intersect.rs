@@ -1377,13 +1377,18 @@ fn section_sampling(sec: &Section) -> std::sync::Arc<Sampled> {
         h.write_i8(sec.branch);
         h.finish()
     };
+    let fresh = || Arc::new(Sampled { chunks: (0..MEET_N / MEET_CHUNK).map(|_| Default::default()).collect(), ends: Mutex::new(Vec::new()) });
+    // `pair_cache::cold`: samples worked out afresh, and not kept.
+    if crate::pair_cache::is_cold() {
+        return fresh();
+    }
     let Ok(mut t) = TABLE.lock() else {
-        return Arc::new(Sampled { chunks: (0..MEET_N / MEET_CHUNK).map(|_| Default::default()).collect(), ends: Mutex::new(Vec::new()) });
+        return fresh();
     };
     if let Some((_, _, v)) = t.iter().find(|(k, s, _)| *k == key && s == sec) {
         return v.clone();
     }
-    let v = Arc::new(Sampled { chunks: (0..MEET_N / MEET_CHUNK).map(|_| Default::default()).collect(), ends: Mutex::new(Vec::new()) });
+    let v = fresh();
     if t.len() >= KEEP {
         t.remove(0);
     }

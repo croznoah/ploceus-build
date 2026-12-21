@@ -367,6 +367,9 @@ impl FacePoly {
         // A boolean classifies every piece of every face, most of them as they were in the
         // last boolean: the answer depends only on the polygons (and n), so it is kept by
         // their 128-bit fingerprint, as `memo` keeps face integrals.
+        if crate::pair_cache::is_cold() {
+            return self.interior_candidates_made(n);
+        }
         static KEYS: LazyLock<(RandomState, RandomState)> = LazyLock::new(|| (RandomState::new(), RandomState::new()));
         static TABLE: LazyLock<Mutex<HashMap<(u64, u64), Vec<Vec2>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
         let (mut h0, mut h1) = (KEYS.0.build_hasher(), KEYS.1.build_hasher());

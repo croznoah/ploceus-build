@@ -572,6 +572,112 @@ else fails, in either direction: a known defect that now builds must be recorded
 - `PANDA_CAPTURE_ATTEMPTS=<dir>`: `panda build`/`render`/`mcp` keep every build with an error,
   with its digest (the eval sets it to `corpus/attempts`).
 
+## Metamorphic fuzz, workload families, limits and the OCCT differential
+
+Four tools that look for wrong results and needless refusals the per-case checks cannot see.
+All are long runs: send them to the second machine (`scripts/remote`), except the OCCT side
+of the differential (OCCT is installed on this laptop only).
+
+### Relations on every fuzz case (fuzz_nightly --relations)
+
+`fuzz_nightly` runs each case again in forms whose answer follows from the case's own
+(`crates/panda-kernel/tests/support/metamorph.rs`):
+
+| relation | the variant | must give |
+|---|---|---|
+| `swap` | union(b, a), intersect(b, a) | the same result |
+| `rigid` | both operands moved by an odd rotation and a translation (or quarter, half turns; `PANDA_FUZZ_FRAME=k` picks one) | the result moved |
+| `scale` | the case rebuilt with every length x0.5, x2 or x3.7 (not the near family: its gaps are set against absolute tolerances) | volume x k^3, area x k^2 |
+| `self` | union(a, a), intersect(a, a), subtract(a, a) | a, a, empty |
+| `nurbs` | both operands' analytic faces as exact NURBS (`as_splines`) | the same volumes |
+| `threads` | built with one worker thread (`par::with_threads(1, ..)`) | exactly the same |
+| `cache` | built with every result cache cold (`pair_cache::cold(..)`: pair cache, face integrals, interior points, section samples, modelled threads) | exactly the same |
+| `order` | a blend's edges reversed and started from the middle of the list (a closed chain from another edge) | the same result |
+
+What a relation finds, by class: `differs` (both valid, volumes apart by more than
+2 x area x 1e-4 mm: one is wrong) and `failed` (the variant is invalid, a kernel-bug message,
+a panic) are failures; `asymmetric` (one form builds, the other refuses), `drift` (volumes
+apart within that resolution, an area changed at equal volume, a solid against empty where it
+is a sliver at the tolerance) and `topology` (other face, edge or vertex counts) are
+investigation cases. Each finding has a signature (relation, operation, class, message without
+numbers) and a short tag (`mm-xxxxxxxx`). `--investigate file.tsv` appends every finding with
+its signature and case, and prints each signature it had not seen before as `NEW`.
+
+```sh
+scripts/remote start --fetch target/mm -- sh -c 'mkdir -p target/mm && cargo build --release -p panda-kernel --example fuzz_nightly && target/release/examples/fuzz_nightly --ops 33000 --seed 0x3e7a1001 --investigate target/mm/inv.tsv --out target/mm/records.tsv > target/mm/run.txt'
+target/iter/examples/fuzz_nightly --seed 0x3e7a1001 --case junction:964 --relations rigid   # replay one, with its findings
+```
+
+The second unseen seed (`--ops 11000 --seed 0x3e7a2002`, all relations) took 6 min there;
+its failure-class findings are almost all in the exact NURBS form (blends past what fits fail
+with kernel-bug messages where the analytic form refuses precisely; near-coincident spline
+faces) plus placement-dependent results (`rigid`). `--relations none` runs the plain fuzz; `--relations swap,rigid` a subset. The default cap per
+case grows from 30 s to 120 s with relations on. 33000 operations over the 11 families with
+every relation took 18 min on the second machine.
+
+### Blend and shell families (fuzz_nightly --families fillet,junction,seqblend,interrupted,shell)
+
+`tests/support/blendgen.rs`: a base built from meaningful combinations and one operation on it.
+`fillet`: an edge set whose available material is known in closed form, blended at 0.3-2 x that
+limit (the tally is by size over limit). `junction`: every sharp edge at one vertex where 3-7
+edges meet, of flush blocks and bosses on a grid. `seqblend`: filleting filleted geometry
+(verticals then top at 0.5-1.5 x the first size, or the other way). `interrupted`: a tab's top
+outline cut by a hole, notch, pocket or boss, blended all round (the E0904 case). `shell`: box,
+cylinder, rounded box, ball, loft and spigot bodies, 0.1-1.02 x the thickness where walls
+meet, against closed forms where there is one.
+
+### Known failures and investigations
+
+`crates/panda-kernel/tests/metamorphic_known.rs` keeps what the campaigns found: known failures
+ignored until they pass (`cargo test --release -p panda-kernel metamorphic_known:: --
+--ignored`; move a passing one to a regression test), and the asymmetric cases, which run in
+CI: both forms must stay safe. CI-sized samples of every relation and family:
+`cargo test --profile iter -p panda-kernel metamorphic::` (about 10 s).
+
+### Feature sequences (panda seqfuzz)
+
+    panda seqfuzz [--seed S] [--n 200] [--out dir] [--jobs n] [--cap 30s] [--reduce 5] [--record] [--baseline]
+
+Generates .panda programs of 3-20 operations (bosses, blocks, holes, pockets, notches, side
+slots, patterns, a shell, fillets and chamfers on edge selections and lists, `fillet outside`)
+and builds them through `panda classify` children, so real feature semantics run. Each
+program has one parameter edit placed at a face transition (a hole reaching a side, two block
+tops meeting, a pocket floor reaching the bottom, a block flush with a side), built at the
+transition and 0.01 mm either side. Relations: `edit` (one of those three refusing while
+another builds is asymmetric), `order` (a blend's selection list reversed), `cache` (the edit
+built after the program in one process, rebuild cache warm, against cold: exactly equal;
+`panda classify --after <file> --parts`). The builds run with `PANDA_ROUND_BUDGET_S` at 0.6 x
+the cap: with the default 5 s, `fillet outside` changes strategy when a machine is loaded,
+and the same program gives another valid result from run to run. Every build must be valid or a registered refusal
+with a fix; failures are reduced (`panda reduce`) to `<name>.reduced.panda` beside the
+program. Counts can go to `corpus/history.tsv` (runner `seqfuzz`) with `--record`.
+
+### Size limits per design (panda limits)
+
+    panda limits [--only text] [--sample] [--jobs n] [--max-lines 4] [--steps 7] [--grow 32] [--out target/limits.tsv]
+
+For each fillet, chamfer and shell line of the corpus designs that build, doubles that line's
+size until it refuses, bisects to the limit, checks 1.5 x the limit still refuses, and classes
+the limit by the refusal at it: `geometric` (the material runs out: a face only so wide, a
+corner tighter, walls meeting, zero thickness; the size a fix line names is checked to build),
+`kernel` (not built yet, a tolerance limit, an invalid body inside the blend, a timeout),
+`non-monotonic`, `none` (builds at 32 x). The TSV has one line per feature; the summary lists
+the kernel limits with the smallest margin over the size written first.
+
+### OCCT differential (fuzz_nightly --occ, tools/occ_diff.py)
+
+    fuzz_nightly --occ DIR --ops 3000 --seed S --families pairs,round,loft,near,splines,loftloft
+    $PANDA_OCC_PYTHON -I tools/occ_diff.py DIR [--fuzzy 1e-5] [--timeout 20]
+
+The first writes every boolean case's operands as STEP with Panda's three results; the second
+reads them with OpenCascade, runs Fuse, Common and Cut, checks validity and compares volumes,
+per family: `agree`, `disagree`, `occt-wrong` (a disagreement where OCCT breaks the volume
+identities Panda's results obey), `panda-only`, `occt-only` (Panda refused, OCCT built: a
+refusal another kernel can do), `both-refuse`. OCCT is a test oracle only. On this laptop an
+OCP runtime is at `/home/me/Documents/panda-build/runtime/py/bin/python`
+(cadquery-ocp-novtk, OCCT 7.8); Python 3.15 has no OCP wheels, so elsewhere make one with
+`python3.13 -m venv /tmp/ocpvenv && /tmp/ocpvenv/bin/pip install cadquery-ocp`.
+
 ## Tests for these tools
 
 - `scripts/check`, `scripts/warm-worktree`: `python3 scripts/tests/test_dev_tools.py` (about a

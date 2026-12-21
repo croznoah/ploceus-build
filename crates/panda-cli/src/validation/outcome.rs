@@ -180,10 +180,44 @@ pub fn classify(m: &Model, meshes: bool) -> Outcome {
     out(Status::Valid, String::new())
 }
 
-/// `panda classify <file> [--set name=value]… [--no-mesh] [--digest] [--verify-fixes]`: build
-/// and print one line (what the runners read), after the digest with `--digest`. With
-/// `--verify-fixes`, a refused build's fix lines are tried (`panda_eval::fixes::verify`) and
-/// the line says whether the first one builds. Exit 0 whatever the outcome; a crash is a crash.
+/// The first field of the `--parts` line.
+pub const PARTS_TAG: &str = "PANDA-CLASSIFY-PARTS";
+
+/// Each made part's exact volume, area and face, edge and vertex counts, as one line
+/// (`--parts`): what the sequence fuzz compares between equivalent builds.
+pub fn parts_line(m: &Model) -> String {
+    let mut s = String::from(PARTS_TAG);
+    for p in m.parts.iter().filter(|p| !p.reference) {
+        let Some(b) = &p.body else { continue };
+        let mp = panda_kernel::mass_props(b);
+        let (v, e, f, _, _) = b.counts();
+        let _ = write!(s, "\t{} {:.9} {:.9} {f} {e} {v}", p.name, mp.volume, mp.area);
+    }
+    s
+}
+
+/// One part's numbers from a `--parts` line: (name, volume, area, faces, edges, vertices).
+pub type PartNumbers = (String, f64, f64, usize, usize, usize);
+
+/// Reads [`parts_line`] back (the last such line).
+pub fn parse_parts(out: &str) -> Option<Vec<PartNumbers>> {
+    let l = out.lines().rev().find(|l| l.starts_with(PARTS_TAG))?;
+    l.split('\t')
+        .skip(1)
+        .map(|f| {
+            let w: Vec<&str> = f.split(' ').collect();
+            Some((w.first()?.to_string(), w.get(1)?.parse().ok()?, w.get(2)?.parse().ok()?, w.get(3)?.parse().ok()?, w.get(4)?.parse().ok()?, w.get(5)?.parse().ok()?))
+        })
+        .collect()
+}
+
+/// `panda classify <file> [--set name=value]… [--no-mesh] [--digest] [--verify-fixes] [--parts]
+/// [--after <file>]`: build and print one line (what the runners read), after the digest with
+/// `--digest`. Exit 0 whatever the outcome; a crash is a crash. With `--verify-fixes`, a refused
+/// build's fix lines are tried (`panda_eval::fixes::verify`) and the line says whether the first
+/// one builds. `--parts` adds a line with each part's volume, area and counts; `--after <file>`
+/// builds that design first in the same process, so this build runs with the rebuild cache warm
+/// from it (the sequence fuzz compares it with a cold build).
 pub fn run(args: &[String]) -> std::process::ExitCode {
     stop_after_cap();
     let Some(path) = args.first() else {
@@ -197,6 +231,19 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
             return std::process::ExitCode::SUCCESS;
         }
     };
+    let mut rest: Vec<String> = args[1..].to_vec();
+    if let Some(i) = rest.iter().position(|a| a == "--after") {
+        rest.remove(i);
+        if i < rest.len() {
+            let before = rest.remove(i);
+            if let Ok(s) = std::fs::read_to_string(&before) {
+                let _ = panda_eval::evaluate_in(&s, std::path::Path::new(&before).parent());
+            }
+        }
+    }
+    let parts = rest.iter().any(|a| a == "--parts");
+    rest.retain(|a| a != "--parts");
+    let args = &std::iter::once(path.clone()).chain(rest).collect::<Vec<_>>()[..];
     let mut over = vec!["classify".to_string(), path.clone()];
     over.extend(args[1..].iter().cloned());
     let src = match crate::explore::overrides(&src, &over) {
@@ -230,6 +277,9 @@ pub fn run(args: &[String]) -> std::process::ExitCode {
     // budgets compare it); the wall clock where it cannot be read.
     if let (Some(a), Some(b)) = (c0, c1) {
         o.ms = b - a;
+    }
+    if parts {
+        println!("{}", parts_line(&model));
     }
     println!("{}", o.line());
     std::process::ExitCode::SUCCESS
