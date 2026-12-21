@@ -1269,7 +1269,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                     .face(b, f, "eaten")
                     .edge(b, e, "edge")
                     .edge(b, o, "edge")
-                    .num("width", p.distance(q))
+                    .num("width", narrowest(b, f, edges).unwrap_or(p.distance(q)))
                     .num("size", size)
                     .place(m)
                     .consequence(format!("the {}s eat {tag} whole", kind.name()));
@@ -1596,6 +1596,30 @@ pub(crate) fn edge_is_cusp(b: &Body, e: EdgeId) -> bool {
         Ok([s1, s2]) => s1.normal.dot(s2.normal) < -1.0 + 1e-6,
         Err(_) => false,
     }
+}
+
+/// The narrowest the face `f` is between two of the blended `edges` that bound it and do not
+/// share a vertex (a rib's top between its two long edges, not its length between its ends):
+/// the width a failure record gives for a face the blends eat whole.
+fn narrowest(b: &Body, f: FaceId, edges: &[EdgeId]) -> Option<f64> {
+    let on: Vec<EdgeId> = edges.iter().copied().filter(|&x| b.edge_faces(x).contains(&f)).collect();
+    let mut best: Option<f64> = None;
+    for &x in &on {
+        let xe = &b.edges[x.ix()];
+        let p = xe.curve.eval((xe.t0 + xe.t1) / 2.0);
+        for &o in &on {
+            let oe = &b.edges[o.ix()];
+            if o == x || [oe.start, oe.end].iter().any(|v| *v == xe.start || *v == xe.end) {
+                continue;
+            }
+            let t = oe.curve.project(p).clamp(oe.t0.min(oe.t1), oe.t0.max(oe.t1));
+            let d = oe.curve.eval(t).distance(p);
+            if best.is_none_or(|w| d < w) {
+                best = Some(d);
+            }
+        }
+    }
+    best
 }
 
 /// Round blends that meet at a sharp corner need the kernel's general intersector: say so

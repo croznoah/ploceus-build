@@ -212,3 +212,22 @@ fn an_edge_off_its_face_names_the_edge_its_tolerance_and_the_distance() {
     assert!(off > e.fault.number("tol").unwrap(), "{:?}", e.fault.numbers);
     assert!(e.fault.at.is_some(), "where");
 }
+
+/// Fillets on all four top edges of a thin rib eat its top whole: the record gives the top's
+/// width across the rib (1.5 mm), not the distance between its two short end edges (its length).
+#[test]
+fn a_face_eaten_whole_records_its_width_across_not_its_length() {
+    let b = block("rib", v3(0.0, 0.0, 0.0), 1.5, 36.0, 15.0);
+    let top: Vec<EdgeId> = (0..b.edges.len() as u32)
+        .map(EdgeId)
+        .filter(|&e| {
+            let ed = &b.edges[e.ix()];
+            (ed.curve.eval(ed.t0).z - 15.0).abs() < 1e-9 && (ed.curve.eval(ed.t1).z - 15.0).abs() < 1e-9
+        })
+        .collect();
+    assert_eq!(top.len(), 4);
+    let e = blend(&b, &top, BlendKind::Fillet, 1.0, "r").unwrap_err();
+    assert!(e.is(FaultKind::ZeroThickness), "{e}");
+    let w = e.fault.number("width").expect("the eaten face's width");
+    assert!((w - 1.5).abs() < 1e-6, "width {w}: {:?}", e.fault.numbers);
+}
