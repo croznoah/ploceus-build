@@ -11,8 +11,8 @@
 //! Each design keeps its chats here. Sending a message runs Panda's real agent
 //! (Claude through the Agent SDK sidecar, `agent.rs`) in the design's folder and
 //! streams its thinking, tool calls and reply into the chat; its builds refresh
-//! the model. The chats seeded for the sample designs are dummy history, and the
-//! screenshot scenes (`PANDA_SCENE`) still play a short fake run.
+//! the model. Screenshot scenes (`PANDA_SCENE`) play a short scripted run instead
+//! of the agent.
 
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -198,8 +198,8 @@ impl Default for ChatState {
             list: false,
             designs: HashMap::new(),
             text: String::new(),
-            model: 0,
-            effort: 1,
+            model: crate::access::choice().and_then(|(m, _)| MODELS.iter().position(|x| x.id == Some(m.as_str()))).unwrap_or(0),
+            effort: crate::access::choice().and_then(|(_, e)| EFFORT_IDS.iter().position(|x| *x == e)).unwrap_or(1),
             picking: false,
             had_focus: false,
             picker: None,
@@ -235,7 +235,7 @@ impl Default for ChatState {
 
 struct Model {
     label: &'static str,
-    /// The model's name for the agent; none for those not offered yet ("Coming soon").
+    /// The model's name for the agent (`None` would show it as not offered yet).
     id: Option<&'static str>,
     /// The company's logo (`brands`) and whether it is in colour (painted
     /// untinted) or a monochrome mark (tinted like text); none for Auto.
@@ -245,11 +245,10 @@ struct Model {
 }
 
 /// Claude's models run the agent on the user's Claude login; GPT, Gemini and Mistral go through
-/// OpenRouter (`openrouter:` ids, the sidecar's key file); Auto is not offered yet.
-const MODELS: [Model; 6] = [
+/// OpenRouter (`openrouter:` ids, the key saved in Settings or the sidecar's key file).
+const MODELS: [Model; 5] = [
     Model { label: "Sonnet", id: Some("sonnet"), logo: Some((crate::brands::CLAUDE_COLOR, true)), note: Some("Recommended"), window: 200_000.0 },
     Model { label: "Opus", id: Some("opus"), logo: Some((crate::brands::CLAUDE_COLOR, true)), note: Some("Most capable"), window: 200_000.0 },
-    Model { label: "Auto", id: None, logo: None, note: Some("Coming soon"), window: 1_048_576.0 },
     Model { label: "GPT-6.2 Sol", id: Some("openrouter:openai/gpt-6.2-sol"), logo: Some((crate::brands::OPENAI, false)), note: Some("Via OpenRouter"), window: 1_050_000.0 },
     Model { label: "Gemini Neon", id: Some("openrouter:google/gemini-4-neon"), logo: Some((crate::brands::GOOGLE_COLOR, true)), note: Some("Via OpenRouter"), window: 1_048_576.0 },
     Model { label: "Mistral 5 Flash", id: Some("openrouter:mistralai/mistral-5-flash"), logo: Some((crate::brands::MISTRAL_COLOR, true)), note: Some("Via OpenRouter"), window: 1_048_576.0 },
@@ -258,91 +257,40 @@ const EFFORTS: [(&str, Option<&str>); 4] = [("Low", None), ("Medium", Some("Reco
 /// The agent's names for the efforts above.
 const EFFORT_IDS: [&str; 4] = ["low", "medium", "high", "xhigh"];
 
-fn seed(design: u32) -> Design {
-    if design != 1 {
-        return Design::default();
-    }
-    let user = |id, text: &str| Item::User { id, text: text.into(), steer: None };
-    let assistant = |id, text: &str| Item::Assistant { id, text: text.into() };
-    let tool = |id, name, detail: &str, args: Option<&str>, output: Option<&str>| Item::Tool {
-        id,
-        name,
-        label: String::new(),
-        detail: detail.into(),
-        status: Status::Done,
-        args: args.map(String::from),
-        output: output.map(String::from),
-        error: false,
-    };
-    let first = Thread {
-        id: 1,
-        title: "I am making a box to hold sensors to gather…".into(),
-        period: "Previous 7 days".into(),
-        when: "Wednesday at 2:55 PM".into(),
-        stamp: 1.0,
-        session: None,
-        used: None,
-        items: vec![
-            user(10, "I am making a box to hold sensors to gather telemetry on my bike: an ESP32 board (52 × 28 mm), a 600 mAh LiPo and an IMU. It should sit on the 31.8 mm downtube and have a door I can slide open to swap the battery."),
-            Item::Thinking {
-                id: 11,
-                text: "**Planning the enclosure**\nThe board, battery and IMU stack to about 24 mm, so a 29 mm tall body with 2 mm walls leaves room for standoffs. A saddle cut to the tube's radius keeps it from rocking, and two strap slots hold it on.\n\n**Choosing the door**\nA sliding door in rails is easier to print than a hinge and needs no screws.".into(),
-                seconds: 9,
-                streaming: false,
-                started: 0.0,
-            },
-            tool(12, "skill", "panda-shell", None, Some("Hollow parts: shell() a solid with a wall thickness, then cut the openings.")),
-            tool(13, "write_file", "sensor_box.panda", Some("part body {\n  box(79, 31.8, 29) |> shell(2.0, open: top)\n  saddle(tube: 31.8) |> cut\n  strap_slot(x: -22) |> cut\n  strap_slot(x: 22) |> cut\n}\n\npart door {\n  plate(79, 31.8, 2.2) |> rails(1.2)\n  vents(count: 4, pitch: 3.2) |> cut\n}"), None),
-            tool(14, "render", "Assembled, iso view", None, None),
-            assistant(15, "The first render shows the door rails touching the lid lip; widening the slot by 0.4 mm."),
-            tool(16, "edit_file", "sensor_box.panda", Some("- rails(1.2)\n+ rails(1.2, clearance: 0.4)"), None),
-            tool(17, "render", "Front and top views", None, None),
-            assistant(
-                18,
-                "I modelled a two-part enclosure that saddles the 31.8 mm downtube:\n\n- **Sensor box body**: 79 × 31.8 × 29 mm with 2 mm walls, a curved underside that sits on the tube, and two slots for hook-and-loop straps.\n- **Sliding top door**: runs in 1.2 mm rails with 0.4 mm clearance, so you can swap the battery without tools.\n\nInside there is room for the ESP32 on four `M2` standoffs, the LiPo in a pocket under it, and the IMU at the front, where vibration is lowest. The vents on the door keep the board cool on long rides.\n\nPrint both parts in PETG with the door flat on the bed; neither needs supports. Want me to add a cable gland for an external sensor?",
-            ),
-            Item::Checks {
-                id: 19,
-                items: vec![
-                    Check { name: "Wall thickness", value: "2.0 mm", target: "≥ 1.6 mm" },
-                    Check { name: "Board clearance", value: "1.4 mm", target: "≥ 1 mm" },
-                    Check { name: "Door travel", value: "62 mm", target: "≥ 55 mm" },
-                    Check { name: "Saddle radius", value: "15.9 mm", target: "= 15.9 mm" },
-                    Check { name: "Overhangs", value: "38°", target: "≤ 45°" },
-                    Check { name: "Prints without supports", value: "yes", target: "" },
-                ],
-            },
-            Item::Turn { id: 20, seconds: 134, time: "2:58 PM".into(), model: "GPT-6.2 Sol", cost: None, others: String::new(), stopped: false },
-            user(21, "Make the strap slots a little wider, my straps are 15 mm."),
-            tool(22, "edit_file", "sensor_box.panda", Some("- strap_slot(x: -22)\n- strap_slot(x: 22)\n+ strap_slot(x: -22, width: 16)\n+ strap_slot(x: 22, width: 16)"), None),
-            tool(23, "render", "Underside view", None, None),
-            assistant(24, "Done: both strap slots are now **16 mm** wide, leaving 0.5 mm either side of a 15 mm strap. The walls around them are still 2 mm, so the body keeps its stiffness."),
-            Item::Turn { id: 25, seconds: 41, time: "3:01 PM".into(), model: "Mistral 5 Flash", cost: None, others: String::new(), stopped: false },
-        ],
-    };
-    let second = Thread {
-        id: 2,
-        title: "What are the weak points on this design? Run simulations. I'm printing with PLA, 50% infill".into(),
-        period: "Previous 7 days".into(),
-        when: "Wednesday at 3:07 PM".into(),
-        stamp: 2.0,
-        session: None,
-        used: None,
-        items: vec![
-            user(30, "What are the weak points on this design? Run simulations. I'm printing with PLA, 50% infill"),
-            tool(31, "bash", "simulate --load strap --material PLA", Some("$ panda simulate --load strap --material PLA --infill 0.5"), Some("Static: max stress 11.2 MPa at the strap slot corners\nSafety factor 2.9")),
-            tool(32, "bash", "simulate --load drop --height 1m", Some("$ panda simulate --load drop --height 1m"), Some("Drop: max stress 24.8 MPa at the door rails\nSafety factor 1.3")),
-            assistant(
-                33,
-                "Two places carry most of the load:\n\n1. **Strap slot corners**: the straps pull the body onto the tube, peaking at 11 MPa. That's a safety factor of about 2.9 in PLA, which is fine.\n2. **Door rails**: in a 1 m drop the rails see 25 MPa, a safety factor of only 1.3. A fillet at the rail roots would roughly halve that.\n\nPLA also softens in a hot car, so for summer rides PETG is the safer choice.",
-            ),
-            Item::Turn { id: 34, seconds: 96, time: "3:09 PM".into(), model: "GPT-6.2 Sol", cost: None, others: String::new(), stopped: false },
-        ],
-    };
-    Design { threads: vec![first, second], current: None }
+/// The models the agent runs on, as (label, agent id), for Settings.
+pub fn model_choices() -> Vec<(&'static str, &'static str)> {
+    MODELS.iter().filter_map(|m| m.id.map(|id| (m.label, id))).collect()
 }
 
+/// The efforts, as (label, agent id), for Settings.
+pub fn effort_choices() -> Vec<(&'static str, &'static str)> {
+    EFFORTS.iter().map(|e| e.0).zip(EFFORT_IDS).collect()
+}
+
+
 impl ChatState {
+    /// The model and effort new messages run on, as indices into `model_choices` and
+    /// `effort_choices`.
+    pub fn choice(&self) -> (usize, usize) {
+        (self.model, self.effort)
+    }
+
+    pub fn set_choice(&mut self, model: usize, effort: usize) {
+        self.model = model.min(MODELS.len() - 1);
+        self.effort = effort.min(EFFORTS.len() - 1);
+    }
+
+    /// The saved keys changed: sidecars that are not working end, so the next message
+    /// starts one that signs in with the new keys.
+    pub fn restart_idle(&mut self) {
+        let busy = self.run.as_ref().map(|r| (r.design, r.thread));
+        for (key, live) in self.live.iter_mut() {
+            if Some(*key) != busy && live.queue.is_empty() {
+                live.session = None;
+            }
+        }
+    }
+
     /// Panda is working on this design now (the builds strip's `live` step).
     pub fn running_on(&self, design: u32) -> bool {
         self.run.as_ref().is_some_and(|r| r.design == design)
@@ -360,7 +308,7 @@ impl ChatState {
     }
 
     fn design(&mut self, id: u32) -> &mut Design {
-        self.designs.entry(id).or_insert_with(|| seed(id))
+        self.designs.entry(id).or_default()
     }
 
     fn id(&mut self) -> u64 {
@@ -2150,7 +2098,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, recent: usize, born:
     let q = played(ui.ctx(), born, 0.5, EASE);
     p.multiply_opacity(q.clamp(0.0, 1.0));
     let pw = 310.0f32.min(area.width());
-    let para = lh(ui, "Describe a part, share a link, or attach a photo.", sans(14.5, 400), t.text2, pw, 21.75);
+    let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, pw, 21.75);
     let ph = para.size().y;
     let total = 30.0 + 6.0 + ph + if recent > 0 { 18.0 + 34.0 } else { 0.0 };
     let cx = area.center().x;
@@ -3285,18 +3233,11 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         let fg = tc(ui, resp.id.with("fg"), if active { t.on_accent } else if !enabled { t.muted } else if resp.hovered() { t.text } else { t.text2 }, 0.18, EASE);
         (resp, bg, fg)
     };
-    let attach_c = pos2(left + 14.0, cy);
-    let (aresp, abg, afg) = ghost(ui, attach_c, "attach", !steering, false);
-    let aresp = aresp.on_hover_text(if steering { "Attachments can be sent once Panda finishes" } else { "Attach images, CAD models (STEP, IGES, 3MF, STL, OBJ, FreeCAD…), DXF, SVG or PDFs" });
-    p.circle_filled(attach_c, 14.0, abg);
-    paint(&p, icons::PLUS, attach_c, 16.0, afg);
-    let mut notes = vec![];
-    if aresp.clicked() {
-        notes.push("Attaching files isn't wired up yet: this build shows dummy data.".to_string());
-    }
-    let mut hint_x = attach_c.x + 14.0 + 8.0;
+    // (No attach button: the agent takes no attachments yet.)
+    let notes: Vec<String> = vec![];
+    let mut hint_x = left;
     if let Some(born) = appear(&mut st.seen_c, "select".into(), can_select, now) {
-        let sc = pos2(attach_c.x + 14.0 + 4.0 + 14.0, cy);
+        let sc = pos2(left + 14.0, cy);
         let picking = st.picking;
         let (sresp, bg, fg) = ghost(ui, sc, "select", true, picking);
         let sresp = sresp.on_hover_text(if picking { "Stop selecting (Esc)" } else { "Select a face or edge on the model" });

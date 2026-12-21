@@ -142,7 +142,8 @@ impl App {
         crate::browser_engine::engine().set_context(ctx);
         let mut app = Self {
             mode: ThemeMode::Light,
-            projects: data::projects(),
+            // Designs come from `.panda` files only (Home's Open/New design, the recent list, the command line).
+            projects: vec![],
             tabs: vec![],
             active: None,
             home: Default::default(),
@@ -174,9 +175,6 @@ impl App {
         if let Ok(t) = std::env::var("PANDA_THEME") {
             app.mode = if t == "dark" { ThemeMode::Dark } else { ThemeMode::Light };
         }
-        if let Ok(scene) = std::env::var("PANDA_SCENE") {
-            app.scene(ctx, &scene);
-        }
         // `panda-build design.panda` opens the file; a folder adds its `.panda`
         // files to Drive. `PANDA_OPEN` does the same (comma separated).
         let mut paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
@@ -197,6 +195,10 @@ impl App {
                 app.notify(e);
             }
         }
+        // Scenes run on the designs opened above (the first is design 1).
+        if let Ok(scene) = std::env::var("PANDA_SCENE") {
+            app.scene(ctx, &scene);
+        }
         // The tour shows on first launch (`localStorage.tutorialSeen`), never in
         // screenshot runs; `PANDA_TOUR=1` forces it.
         let forced = std::env::var("PANDA_TOUR").is_ok_and(|v| v == "1");
@@ -212,19 +214,19 @@ impl App {
             "settings" => self.settings = Some(Default::default()),
             s if s.starts_with("tutorial") => self.tutorial = crate::tutorial::TutorialState::for_scene(s),
             s if s.starts_with("rename") => {
-                let p = &self.projects[0];
-                self.rename = crate::rename::RenameState::for_scene(s, p.id, &p.title.clone());
+                if let Some(p) = self.projects.first() {
+                    self.rename = crate::rename::RenameState::for_scene(s, p.id, &p.title.clone());
+                }
             }
             s if s.starts_with("editor") || s.starts_with("panel") || s.starts_with("model") || s.starts_with("menu") => {
                 // editor[-gearbox][-<side>] / panel-<tab> / model-<mode> / menu-<name>
+                // Designs 1, 2 and 3 are the first three opened (PANDA_OPEN); missing ones stay closed.
                 let gear = s.contains("gearbox");
-                self.open_design(1);
-                if gear {
-                    self.open_design(2);
-                }
-                // The PCB enclosure has two builds (the builds strip's dummy states).
-                if s.contains("enclosure") {
-                    self.open_design(3);
+                let ids: &[u32] = if s.contains("enclosure") { &[1, 2, 3] } else if gear { &[1, 2] } else { &[1] };
+                for &id in ids {
+                    if self.projects.iter().any(|p| p.id == id) {
+                        self.open_design(id);
+                    }
                 }
                 let e = &mut self.editor;
                 if s.ends_with("history") || s.contains("-history-") {
@@ -326,9 +328,6 @@ impl App {
             id,
             title,
             theme: crate::theme::hex(crate::theme::SWATCHES[id as usize % 8].1),
-            edited_min: 0,
-            created_rank: 0,
-            starred: false,
             working: false,
             model: doc.kind(),
             canvas: [220.0, 220.0, 250.0],
@@ -429,7 +428,6 @@ impl App {
                     let before = named(crate::real::get(old).and_then(|b| b.design.clone()));
                     if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
                         p.model = new;
-                        p.edited_min = 0;
                         // The design is named after its `design` line: on the first build, and
                         // whenever that line changes while the title still follows it (a title
                         // the user typed themself is kept).
@@ -483,19 +481,6 @@ impl App {
             for (_, m) in self.editor.models_mut() {
                 m.forget(kind, rs);
             }
-        }
-    }
-
-    pub fn copy_design(&mut self, id: u32) {
-        if self.docs.contains_key(&id) {
-            self.notify("Copy the .panda file to make a copy of a design opened from disk.".into());
-            return;
-        }
-        if let Some(p) = self.projects.iter().find(|p| p.id == id).cloned() {
-            let nid = self.projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
-            let title = format!("{} (copy)", p.title);
-            self.notify(format!("Saved a copy as “{title}”."));
-            self.projects.insert(0, Project { id: nid, title, edited_min: 0, starred: false, ..p });
         }
     }
 
@@ -861,15 +846,16 @@ impl App {
                 let _ = crate::browser_engine::engine().open(arg);
             }
             "rename" => {
-                let p = &self.projects[0];
-                self.rename = Some(crate::rename::RenameState::new(p.id, &p.title.clone()));
+                if let Some(p) = self.projects.first() {
+                    self.rename = Some(crate::rename::RenameState::new(p.id, &p.title.clone()));
+                }
             }
             "settings-close" => {
                 if let Some(s) = &mut self.settings {
                     s.close(ctx);
                 }
             }
-            "toast" => self.notify("Saved a copy as “Bike Telemetry Sensor Box (copy)”.".into()),
+            "toast" => self.notify("Settings saved.".into()),
             _ => editor::act(self, ctx, name, arg),
         }
     }
@@ -1183,7 +1169,8 @@ impl eframe::App for App {
                 crate::tutorial::TutorialOutcome::Saved => {
                     self.tutorial = None;
                     set_tutorial_seen();
-                    self.notify("Key saved in Settings".into());
+                    self.editor.chat.restart_idle();
+                    self.notify("Key saved. Settings can change it.".into());
                 }
             }
         }

@@ -1,22 +1,17 @@
-//! Dummy data standing in for the agent and project store while those are
-//! rebuilt in Rust. Shapes follow what the old app showed. Designs opened from
-//! `.panda` files (`ModelKind::File`) come from the kernel instead (`real.rs`).
+//! The designs open in the app and what the panels read of them. Every design is
+//! a `.panda` file (`ModelKind::File`, built by the kernel in `real.rs`); a design
+//! with no build yet is `Empty`. The other `ModelKind`s are the old mock-up's
+//! sample designs: nothing creates them any more, and they (with their dummy
+//! parts and builds below) go once the panels that still match on them are wired.
 
 use egui::Color32;
-
-use crate::theme::hex;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ModelKind {
     SensorBox,
     Gearbox,
     Enclosure,
-    BroomHolder,
     Latch,
-    SpurGear,
-    Tray,
-    Planter,
-    PhoneStand,
     Empty,
     /// A real `.panda` file: project `id`, build generation `rev` (see `real.rs`).
     File { id: u32, rev: u32 },
@@ -27,10 +22,7 @@ pub struct Project {
     pub id: u32,
     pub title: String,
     pub theme: Color32,
-    /// Minutes since the last edit.
-    pub edited_min: u32,
-    pub created_rank: u32,
-    pub starred: bool,
+    /// Panda is changing the design (params lock their fields). Nothing sets it yet.
     pub working: bool,
     pub model: ModelKind,
     /// Build volume w × d × h in mm.
@@ -40,31 +32,6 @@ pub struct Project {
     pub bed: bool,
     /// The `.panda` file this design is opened from (real kernel data).
     pub file: Option<std::path::PathBuf>,
-}
-
-pub fn projects() -> Vec<Project> {
-    let p = |id, title: &str, theme, edited_min, model| Project {
-        id,
-        title: title.into(),
-        theme: hex(theme),
-        edited_min,
-        created_rank: id,
-        starred: false,
-        working: false,
-        model,
-        canvas: [220.0, 220.0, 250.0],
-        bed: false,
-        file: None,
-    };
-    vec![
-        p(1, "Bike Telemetry Sensor Box for 31.8mm Downtube", 0x33a36b, 1500, ModelKind::SensorBox),
-        p(2, "Gearbox (live test)", 0x6b7a90, 1560, ModelKind::Gearbox),
-        p(3, "PCB enclosure", 0x33a36b, 1620, ModelKind::Enclosure),
-        p(4, "Broom holder", 0x33a36b, 1700, ModelKind::BroomHolder),
-        p(5, "National Hardware steel painted gate latch", 0x4f7fe0, 3000, ModelKind::Latch),
-        p(6, "20-Tooth Spur Gear with 12 mm Bore", 0x33a36b, 3100, ModelKind::SpurGear),
-        p(7, "Three-Compartment Desk Organizer Tray", 0x8b62d9, 3200, ModelKind::Tray),
-    ]
 }
 
 // ---------------------------------------------------------------- design content
@@ -127,15 +94,10 @@ pub fn parts(kind: ModelKind) -> Vec<Part> {
             part("base", "Enclosure base", [92.0, 66.0, 28.0], "PCB-001", 31.0),
             part("lid", "Lid", [92.0, 66.0, 6.0], "PCB-002", 12.4),
         ],
-        ModelKind::BroomHolder => vec![part("holder", "Broom holder", [90.0, 40.0, 52.0], "BRM-001", 22.0)],
         ModelKind::Latch => vec![
             part("keeper", "Keeper", [60.0, 30.0, 70.0], "LAT-001", 14.0),
             part("bar", "Latch bar", [140.0, 12.0, 20.0], "LAT-002", 9.0),
         ],
-        ModelKind::SpurGear => vec![part("gear", "Spur gear", [84.0, 84.0, 12.0], "GEAR-001", 48.0)],
-        ModelKind::Tray => vec![part("tray", "Organizer tray", [140.0, 86.0, 30.0], "TRAY-001", 61.0)],
-        ModelKind::Planter => vec![part("planter", "Fluted planter", [80.0, 80.0, 70.0], "PLT-001", 52.0)],
-        ModelKind::PhoneStand => vec![part("stand", "Phone stand", [68.0, 80.0, 90.0], "STD-001", 40.0)],
         ModelKind::Empty | ModelKind::File { .. } => vec![],
     }
 }

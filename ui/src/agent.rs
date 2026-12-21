@@ -193,7 +193,10 @@ impl Session {
         let panda = panda().ok_or("Panda's agent needs the `panda` program for its build tool: build it (cargo build --release) or set PANDA_BIN.")?;
         let home = root();
         let log = std::fs::OpenOptions::new().create(true).append(true).open(home.join("sidecar.log")).map(Stdio::from).unwrap_or_else(|_| Stdio::null());
-        let mut child = Command::new(venv_python())
+        let mut cmd = Command::new(venv_python());
+        // The keys saved in Settings (never logged).
+        crate::access::apply(&mut cmd);
+        let mut child = cmd
             .arg("-u")
             .arg(&script)
             .arg("--panda")

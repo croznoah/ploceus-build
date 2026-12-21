@@ -7,8 +7,8 @@ and Linux (Wayland and X11). Real pieces: `.panda` files open, build and
 rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Panda's
 agent, Claude through the Claude Agent SDK (see [Agent](#agent)); and the
 agent's research browser (see [Research browser](#research-browser)). The rest
-(simulation, hardware, history, the sample designs and their chats) is still
-**dummy data** (`src/data.rs` and each panel's own module).
+(simulation, hardware, …) is being wired panel by panel; designs only ever come
+from `.panda` files.
 
 This crate is its own cargo workspace (own `Cargo.lock` and `target/`), so it
 never touches the kernel/language crates in the repository root.
@@ -51,7 +51,8 @@ cargo run --release
 | `params.rs`, `assembly.rs` | Parameters panel and exploded-view card |
 | `simulation.rs`, `browser.rs`, `files.rs`, `hardware.rs` | The other stage tabs |
 | `viewer.rs` | wgpu renderer: lighting after the old three.js viewer, edges, bed, section, thumbnails |
-| `models.rs` | Procedural dummy meshes for each design |
+| `models.rs` | Meshes for the 3D view (the kernel's), plus leftover mock-up stand-ins |
+| `access.rs` | The agent's keys (0600 files in the config dir) and its model choice |
 | `browser_setup.rs` | Downloads and installs Chromium on first launch |
 | `browser_engine.rs` | Starts and stops the browser process, talks to it, reads its frames |
 | `agent_browser.rs` | The agent's browser tools: search, open, read, act, screenshot, download |
@@ -77,13 +78,18 @@ lines over stdin/stdout (the protocol is at the top of the script).
   Edit, Glob, Skill, and Bash for `panda` only). It works in the design's
   folder; a design with no file gets `~/Documents/Panda Build/<date>-<id>/` and
   takes the `design.panda` the agent writes.
-- **Models.** Sonnet (default) or Opus, with Low, Medium, High or Extra
-  (`xhigh`) effort. Auto and the other companies' models show as "Coming soon".
+- **Models.** Sonnet (default) or Opus, or GPT, Gemini and Mistral through
+  OpenRouter, with Low, Medium, High or Extra (`xhigh`) effort.
   The picker names the versions the aliases resolve to ("Sonnet 5.5"), asked of
   the first sidecar with no model call.
-- **Sign-in.** The Claude CLI's own login; else `CLAUDE_CODE_OAUTH_TOKEN` or
-  `ANTHROPIC_API_KEY`; else a token from `claude setup-token` saved in
-  `~/.config/panda-eval/oauth-token`. Tokens are never printed or logged.
+- **Sign-in.** A key saved in Settings › Model access (or the tour's last step):
+  a `claude setup-token` token or an Anthropic API key, kept in
+  `<config dir>/panda-build/claude-token`, and an OpenRouter key in
+  `openrouter-key` beside it, each 0600 (`src/access.rs`), handed to the sidecar
+  in its environment. Else `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`; else
+  `~/.config/panda-eval/oauth-token`; else the Claude CLI's own login. Keys are
+  never printed or logged. Settings' model and effort (`agent.json` there) are
+  what new messages run on.
 - **In the chat.** Thinking, replies and tool calls stream in; Enter while
   Panda works steers it, Esc or the stop button interrupts it. Each build or
   write of the design rebuilds the model at once. Tool calls with no text
@@ -205,12 +211,13 @@ PANDA_SCENE=editor-gearbox-properties PANDA_SHOT=/tmp/shot.png cargo run
 
 Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`,
 `editor-chat`, `editor-threads`, `editor-history`, `editor-properties`,
-`editor-gearbox[-properties]`, `editor-new`, `editor-new-nochat`,
+`editor-gearbox[-properties]` (opens the first two `PANDA_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-hardware`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `panel-params`, `model-measure`, `model-section`, `model-print`,
 `model-explode`, `menu-model-picker`, `menu-context`, `tutorial[-<step>[-<variant>]]`,
-`rename`, `rename-exit`. An editor scene containing `enclosure` opens the PCB
-enclosure (two builds).
+`rename`, `rename-exit`. Editor scenes open the designs given in `PANDA_OPEN`
+(design 1 is the first; a scene containing `enclosure` opens the first three);
+with none, the app stays on Home. There are no sample designs.
 
 Other hooks:
 
