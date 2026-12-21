@@ -109,8 +109,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.title = project.title.clone();
     }
     if !dim_ids.iter().any(|id| focus == Some(*id)) {
-        st.dims = project.canvas.map(|v| format!("{}", v.round() as i32));
+        st.dims = project.canvas.map(|v| format!("{v}"));
+        crate::properties::sync_printer(app, project.id);
     }
+    let st = &mut app.editor.properties;
     // The preview only follows in-range values, so a half-typed number keeps the box.
     for i in 0..3 {
         if let Some(v) = valid(&st.dims[i]) {
@@ -263,7 +265,46 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
     y += 38.0;
     section_end(&p, &mut y);
 
-    // ------------------------------------------------ Canvas
+    // ------------------------------------------------ Printer
+    y += 14.0;
+    h4(ui, &p, t, left, y, "Printer");
+    y += H4 + 4.0;
+    let (src_line, check) = match app.docs.get(&project.id) {
+        Some(doc) => {
+            let fits = doc.latest.as_ref().and_then(|b| b.checks.iter().find(|c| c.text.contains("fits_bed")).map(|c| (c.pass, c.detail.clone())));
+            match printer(&doc.text) {
+                Some(pr) => (format!("From `check fits_bed` on line {} of {}: the build checks the parts it lists fit this volume. A size typed here is written to that line.", pr.line, doc.file_name()), fits),
+                None => (
+                    format!("Assumed: {} × {} × {} mm. The design checks no part against a printer; a size typed here adds a `check fits_bed(…)` line for its printed parts.", ASSUMED[0], ASSUMED[1], ASSUMED[2]),
+                    None,
+                ),
+            }
+        }
+        None => ("Assumed: the design has no file yet, so nothing checks its parts against a printer.".to_string(), None),
+    };
+    let g = sub(ui, t, &src_line, w);
+    let gh = g.size().y;
+    put(&p, pos2(left, y), Align2::LEFT_TOP, g);
+    y += gh;
+    if let Some((pass, detail)) = check {
+        let (ic, col, txt) = match pass {
+            Some(true) => (icons::CIRCLE_CHECK, t.ok, "Every listed part fits".to_string()),
+            Some(false) => (icons::CIRCLE_X, t.bad, format!("Does not fit: {detail}")),
+            None => (icons::CIRCLE_ALERT, t.muted, format!("Not checked: {detail}")),
+        };
+        y += 6.0;
+        icons::paint(&p, ic, pos2(left + 7.0, y + 9.0), 14.0, col);
+        let g = galley_lh(ui, &txt, sans(12.5, 500), col, w - 22.0, SUB, 3);
+        let gh = g.size().y;
+        put(&p, pos2(left + 22.0, y), Align2::LEFT_TOP, g);
+        y += gh.max(18.0);
+    }
+    let full = 14.0 + card_height(w);
+    canvas_card(app, ui, t, project, pos2(left, y + 8.0), w, now);
+    y += full;
+    section_end(&p, &mut y);
+
+    // ------------------------------------------------ Bed in the view
     y += 14.0;
     let mut bed = project.bed;
     if switch_row(ui, t, Rect::from_min_size(pos2(left, y), vec2(w, H4)), "bed", "Show print bed", &mut bed)
@@ -272,27 +313,10 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
         pr.bed = bed;
     }
     y += H4 + 4.0;
-    let text = if bed {
-        "The build volume of your printer. Panda keeps every printed part inside it."
-    } else {
-        "Off by default. Turn on to show your printer's bed and build volume in the 3D view."
-    };
-    let g = sub(ui, t, text, w);
+    let g = sub(ui, t, "Draw the printer's bed and build volume in the 3D view.", w);
     let gh = g.size().y;
     put(&p, pos2(left, y), Align2::LEFT_TOP, g);
     y += gh;
-    // The build-volume card slides open and shut: its height and opacity, 280ms --ease.
-    let kb = motion::scalar(ui, ui.scope_id().with("bed-card"), if bed { 1.0 } else { 0.0 }, 0.28, motion::ease);
-    if kb > 0.0 {
-        let full = 14.0 + card_height(w);
-        let top = y;
-        let clip = Rect::from_min_max(pos2(left - 6.0, top), pos2(right + 6.0, top + full * kb));
-        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(left, top), vec2(w, full))).id_salt("bed-card-ui"));
-        cui.set_clip_rect(clip.intersect(ui.clip_rect()));
-        cui.multiply_opacity(kb);
-        canvas_card(app, &mut cui, t, project, pos2(left, top + 14.0 - 6.0 * (1.0 - kb)), w, now);
-        y += full * kb;
-    }
     section_end(&p, &mut y);
 
     // ------------------------------------------------ Appearance
@@ -376,6 +400,80 @@ fn body(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, pane: Re
     y += 18.0 + 20.0 - 3.0 * (1.0 - k);
 
     ui.allocate_rect(Rect::from_min_max(origin, pos2(pane.right() - bar, y)), Sense::hover());
+}
+
+// ---------------------------------------------------------------- printer
+
+/// The printer a design is checked against: its `check fits_bed(…, bed: size(x, y, z))` line.
+pub struct Printer {
+    /// The text inside `size(…)` (what an edit replaces).
+    pub range: std::ops::Range<usize>,
+    pub dims: [f32; 3],
+    pub line: usize,
+}
+
+/// The printer every design is drawn with when it names none (labelled as assumed).
+pub const ASSUMED: [f32; 3] = [220.0, 220.0, 250.0];
+
+/// The design's `fits_bed` check, if it has one written as `bed: size(x, y, z)`.
+pub fn printer(src: &str) -> Option<Printer> {
+    let mut from = 0;
+    while let Some(k) = src[from..].find("fits_bed(") {
+        let i = from + k;
+        from = i + 9;
+        let line_start = src[..i].rfind('\n').map_or(0, |j| j + 1);
+        if src[line_start..i].contains("//") {
+            continue;
+        }
+        let line_end = src[i..].find('\n').map_or(src.len(), |j| i + j);
+        let call = &src[i..line_end];
+        let Some(b) = call.find("bed:") else { continue };
+        let rest = &call[b + 4..];
+        let lead = rest.len() - rest.trim_start().len();
+        let Some(args) = rest.trim_start().strip_prefix("size(") else { continue };
+        let Some(close) = args.find(')') else { continue };
+        let start = i + b + 4 + lead + 5;
+        let nums: Vec<f32> = args[..close].split(',').filter_map(|a| a.trim().trim_end_matches("mm").trim().parse().ok()).collect();
+        if nums.len() != 3 || args[..close].split(',').count() != 3 {
+            continue;
+        }
+        return Some(Printer { range: start..start + close, dims: [nums[0], nums[1], nums[2]], line: src[..i].matches('\n').count() + 1 });
+    }
+    None
+}
+
+/// Draw the bed the design is checked against (or the assumed one) in the 3D view.
+pub fn sync_printer(app: &mut App, id: u32) {
+    let dims = app.docs.get(&id).map(|d| printer(&d.text).map_or(ASSUMED, |p| p.dims));
+    if let Some(dims) = dims
+        && let Some(pr) = app.projects.iter_mut().find(|p| p.id == id)
+    {
+        pr.canvas = dims;
+    }
+}
+
+/// A size typed in Properties, written into the design: its `fits_bed` line, or a new one
+/// checking every printed part.
+fn write_printer(app: &mut App, id: u32, dims: [f32; 3], now: f64) {
+    let Some(doc) = app.docs.get_mut(&id) else { return };
+    let size = format!("{}, {}, {}", dims[0], dims[1], dims[2]);
+    let r = match printer(&doc.text) {
+        Some(p) if p.dims == dims => return,
+        Some(p) => doc.apply_edit(p.range, &size, now),
+        None => {
+            let parts: Vec<&str> = doc.latest.as_ref().map(|b| b.parts.iter().filter(|p| !p.reference).map(|p| p.name).collect()).unwrap_or_default();
+            if parts.is_empty() {
+                return;
+            }
+            let sep = if doc.text.ends_with('\n') || doc.text.is_empty() { "" } else { "\n" };
+            let line = format!("{sep}check fits_bed({}, bed: size({size}))\n", parts.join(", "));
+            let end = doc.text.len();
+            doc.apply_edit(end..end, &line, now)
+        }
+    };
+    if let Err(e) = r {
+        app.notify(format!("Could not save the printer size: {e}"));
+    }
 }
 
 // ---------------------------------------------------------------- name
@@ -581,18 +679,20 @@ fn dim_field(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, i: 
         // Save in-range values as they are typed; anything else waits for blur.
         if let (Some(a), Some(b), Some(c)) = (valid(&st.dims[0]), valid(&st.dims[1]), valid(&st.dims[2])) {
             if let Some(pr) = app.projects.iter_mut().find(|p| p.id == project.id) {
-                pr.canvas = [a.round(), b.round(), c.round()];
+                pr.canvas = [a, b, c];
             }
         }
     }
     if resp.lost_focus() {
-        let fix = |s: &str, fallback: f32| s.trim().parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(20.0, 2000.0).round()).unwrap_or(fallback);
+        let fix = |s: &str, fallback: f32| s.trim().parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| (v.clamp(20.0, 2000.0) * 10.0).round() / 10.0).unwrap_or(fallback);
         let st = &mut app.editor.properties;
         let cur = app.projects.iter().find(|p| p.id == project.id).map(|p| p.canvas).unwrap_or(project.canvas);
         let next = [fix(&st.dims[0], cur[0]), fix(&st.dims[1], cur[1]), fix(&st.dims[2], cur[2])];
-        st.dims = next.map(|v| format!("{}", v as i32));
+        st.dims = next.map(|v| format!("{v}"));
         if let Some(pr) = app.projects.iter_mut().find(|p| p.id == project.id) {
             pr.canvas = next;
         }
+        // Into the design's source, so the build checks it and the agent sees it.
+        write_printer(app, project.id, next, widgets::now(ui));
     }
 }

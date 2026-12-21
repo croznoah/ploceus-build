@@ -24,6 +24,7 @@ mod home;
 mod vcs;
 mod drive_thumbs;
 mod editor;
+mod export;
 mod files;
 mod hardware;
 mod history;

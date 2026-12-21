@@ -97,10 +97,6 @@ pub struct ModelState {
     bar_measure: bool,
     /// The section as it was last shown, for the card's outro.
     section_last: Option<Section>,
-    /// Dummy builds added since the design opened (`PANDA_ACT=new-build`), and a
-    /// pretend run on the next one (`PANDA_ACT=live`).
-    extra_builds: u32,
-    live: bool,
 }
 
 impl ModelState {
@@ -169,11 +165,8 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "changes" => st.show_changes = !st.show_changes,
         "parts" => st.parts_expanded = Some(!st.parts_expanded.unwrap_or(true)),
         "build" => st.build_open = !st.build_open,
-        // The builds card with dummy states: an earlier build shown, a build
-        // landing now, Panda working on the next one.
+        // The builds card showing an earlier build of this session.
         "earlier" => st.viewing = Some(arg.parse().unwrap_or(1)),
-        "new-build" => st.extra_builds += 1,
-        "live" => st.live = !st.live,
         "layout" => st.layout = 1 - st.layout,
         "motion" => st.motion_open = !st.motion_open,
         "params" => st.params_open = !st.params_open,
@@ -241,19 +234,6 @@ enum Action {
     OpenCode,
 }
 
-/// Dummy feature lists (the parts list's per-part chevrons).
-fn dummy_features(name: &str) -> &'static [&'static str] {
-    match name {
-        "box" => &["shell", "tube_saddle", "cable_slots", "door_rails", "edge_fillets"],
-        "lid" => &["door_plate", "vent_slots", "finger_grip"],
-        "housing" => &["housing_shell", "bearing_bosses", "cooling_fins", "mount_feet", "cover_holes"],
-        "cover" => &["cover_plate", "screw_holes", "center_boss"],
-        "base" => &["tray", "standoffs", "vent_slots", "usb_cutout"],
-        "downtube" => &[],
-        _ => &["body", "holes", "fillets"],
-    }
-}
-
 /// `fmt` in ModelView: one decimal below 100.
 fn fmt(v: f32) -> String {
     if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") }
@@ -276,6 +256,10 @@ fn length_text(d: f32, unit: usize) -> String {
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
+    // The bed drawn is the printer the design is checked against (Properties).
+    if let Some(id) = app.current().map(|p| p.id) {
+        crate::properties::sync_printer(app, id);
+    }
     let Some(project) = app.current().cloned() else { return };
     let now = ui.input(|i| i.time);
     let kind = project.model;
@@ -289,6 +273,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let live = app.editor.chat.running_on(project.id);
     // A design opened from a file: its build on screen and the newest one.
     let real = crate::real::get(kind);
+    let doc_log = app.docs.get(&project.id).map(|d| d.log.clone()).unwrap_or_default();
     let doc_status = app.docs.get(&project.id).map(|d| DocStatus {
         latest: d.latest.clone(),
         building: d.building(),
@@ -305,10 +290,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         .iter()
         .map(|(name, reference, lo, hi)| {
             let d = dummy.iter().find(|p| p.name == *name);
-            let features = match real.as_ref().and_then(|b| b.part(name)) {
-                Some(p) => p.features.iter().map(|f| f.name.clone()).collect(),
-                None => dummy_features(name).iter().map(|f| f.to_string()).collect(),
-            };
+            let features = real.as_ref().and_then(|b| b.part(name)).map(|p| p.features.iter().map(|f| f.name.clone()).collect()).unwrap_or_default();
             PartRow {
                 name,
                 label: capitalized(&d.map(|d| d.label.to_string()).unwrap_or_else(|| name.replace('_', " "))),
@@ -323,14 +305,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let has_parts = !rows.is_empty();
     let printed = rows.iter().filter(|r| !r.reference).count();
     let refs = rows.len() - printed;
-    let mut builds = data::builds(kind);
-    // `PANDA_ACT=new-build`: a build that lands while the card shows (dummy).
-    if let Some(b) = builds.last().cloned() {
-        for k in 1..=st.extra_builds {
-            builds.push(data::Build { n: b.n + k, caption: "Rebuilt by Panda", change: "Same sizes, details changed", ..b.clone() });
-        }
-    }
-    let live = live || st.live;
+    // This session's builds of the open file, oldest first.
+    let builds: Vec<crate::real::BuildLog> = doc_log;
+    // Panda working, or a build running: the strip pulses its next step.
+    let live = live || doc_status.as_ref().is_some_and(|d| d.building.is_some());
     let latest = builds.last().cloned();
     let changed: Vec<&'static str> = latest.as_ref().map(|b| b.changed.iter().map(|c| c.0).collect()).unwrap_or_default();
 
@@ -1400,12 +1378,12 @@ fn changes_height(rows: &[PartRow]) -> f32 {
     6.0 + 28.0 + 4.0 + rows.iter().filter(|r| !r.reference).count() as f32 * 20.0 + 6.0
 }
 
-fn changes_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, st: &mut ModelState, b: &data::Build, rows: &[PartRow]) -> f32 {
+fn changes_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, st: &mut ModelState, b: &crate::real::BuildLog, rows: &[PartRow]) -> f32 {
     let lines: Vec<(String, String, bool)> = rows
         .iter()
         .filter(|r| !r.reference)
         .map(|r| match b.changed.iter().find(|c| c.0 == r.name) {
-            Some(c) => (r.label.clone(), c.1.to_string(), true),
+            Some(c) => (r.label.clone(), c.1.clone(), true),
             None => (r.label.clone(), "unchanged".into(), false),
         })
         .collect();
@@ -1518,7 +1496,7 @@ fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option
 
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
-fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[data::Build], rows: &[PartRow], parts_open: bool, project: &data::Project, changed: &[&str], live: bool) {
+fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[crate::real::BuildLog], rows: &[PartRow], parts_open: bool, project: &data::Project, changed: &[&str], live: bool) {
     let Some(latest) = builds.last() else { return };
     let shown = st.viewing.and_then(|n| builds.iter().find(|b| b.n == n)).unwrap_or(latest);
     let open = st.build_open;
@@ -1624,7 +1602,7 @@ fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[
         let cy2 = line_top + 7.5;
         let mut x = inner.left();
         let right = inner.left() + tw;
-        let lead = if shown.checks.is_some() { format!("{} · ", shown.change) } else { shown.change.to_string() };
+        let lead = if shown.checks.is_some() { format!("{} · ", shown.change) } else { shown.change.clone() };
         let g = galley_elide(ui, &lead, sans(11.5, 400), t.muted, right - x);
         let gw = g.size().x;
         put(&tp, pos2(x, cy2), Align2::LEFT_CENTER, g);

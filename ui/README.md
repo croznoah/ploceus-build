@@ -7,7 +7,7 @@ and Linux (Wayland and X11). Real pieces: `.panda` files open, build and
 rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Panda's
 agent, Claude through the Claude Agent SDK (see [Agent](#agent)); and the
 agent's research browser (see [Research browser](#research-browser)). The rest
-(hardware, history, the sample designs and their chats) is still
+(history, the sample designs and their chats) is still
 **dummy data** (`src/data.rs` and each panel's own module). The Simulation tab reads
 the real build: its checks, load tests (`check moves(…, load: …)`) and physics notes.
 
@@ -61,7 +61,9 @@ cargo run --release
 | `history.rs`, `properties.rs` | The other side panes |
 | `model_view.rs` | Model tab: toolbar, view cube, parts list, builds, measure, section |
 | `params.rs`, `assembly.rs` | Parameters panel (the source's `param` lines, edits written back, range check) and the motion card (the design's joints posed through `panda_eval::motion`, W0570 ranges marked) |
-| `simulation.rs`, `browser.rs`, `files.rs`, `hardware.rs` | The other stage tabs |
+| `simulation.rs`, `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
+| `files.rs` | File icons, size labels and Panda syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
+| `export.rs` | Export ▸ STL, 3MF, STEP: what `panda build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
 | `viewer.rs` | wgpu renderer: lighting after the old three.js viewer, edges, bed, section, thumbnails |
 | `models.rs` | Procedural dummy meshes for each design |
 | `browser_setup.rs` | Downloads and installs Chromium on first launch |
@@ -228,13 +230,11 @@ Other hooks:
 
 - `PANDA_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
   `theme`, `layout`, `measure`, `section`, `changes`, `build`, `params`,
-  `tutorial`, `rename`. The builds card has dummy states: `earlier[:n]` shows an
-  earlier build, `new-build` lands a build (its step scales in), `live` pulses
-  the next step. `focus:<PARAM>` acts as hovering a parameter (the parts it
+  `tutorial`, `rename`. The builds card lists this session's builds of the open file (what started each, what it changed, checks passed): `earlier[:n]` shows an earlier one. `focus:<PARAM>` acts as hovering a parameter (the parts it
   doesn't shape fade), `features:<part>` opens a part's feature list.
 - `PANDA_FREEZE=<s>`: every animation reports `s` seconds since it started, to
   capture motion mid-way. `PANDA_ANIM_FREEZE=<s>` is the per-module variant
-  used by the tour, Rename dialog, history, files, browser and parameters panel
+  used by the tour, Rename dialog, history, browser and parameters panel
   (see each module for details).
 - `PANDA_TOUR=1` shows the first-run tour even if it was seen (the flag is
   `tutorial-seen` in the config dir: `~/.config/panda-build`,

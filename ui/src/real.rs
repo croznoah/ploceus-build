@@ -101,6 +101,40 @@ pub struct Check {
     pub detail: String,
 }
 
+/// A `hardware` line (bought screws, nuts, inserts, magnets...), as written and as checked.
+pub struct Hardware {
+    pub count: u32,
+    /// `M3x14 countersunk`.
+    pub words: Vec<String>,
+    /// The quoted note after it.
+    pub note: Option<String>,
+    /// The `at` clause as written (`lid.screws`), if placed.
+    pub at: Option<String>,
+    /// Where the line is: its file (an index into `Build::files`; `None`: the design's own),
+    /// its 1-based line and its byte range in that file.
+    pub file: Option<usize>,
+    pub line: usize,
+    pub span: (usize, usize),
+    /// What the build found along it (its `hardware:` note, without the prefix).
+    pub found: Option<String>,
+    /// The problems on this line, as indices into `Build::diags`.
+    pub diags: Vec<usize>,
+}
+
+/// One build of an open file, for the builds strip: what started it and what it changed.
+#[derive(Clone)]
+pub struct BuildLog {
+    pub n: u32,
+    /// What started it ("Edited in the app", "File changed on disk", ...).
+    pub caption: String,
+    /// What it did to the model, in a few words.
+    pub change: String,
+    /// Checks passed / checks that ran (`None`: the design has none).
+    pub checks: Option<(u32, u32)>,
+    /// Parts this build changed, with a short note per part.
+    pub changed: Vec<(&'static str, String)>,
+}
+
 pub struct Build {
     /// `design name "description"`.
     pub design: Option<(String, Option<String>)>,
@@ -120,6 +154,8 @@ pub struct Build {
     /// Joints from `assembly` blocks, and what the motion check found them running into.
     pub joints: Vec<panda_eval::motion::Joint>,
     pub collisions: Vec<panda_eval::motion::Collision>,
+    /// The design's `hardware` lines, in its own file and the files it reads.
+    pub hardware: Vec<Hardware>,
 }
 
 impl Build {
@@ -153,6 +189,7 @@ impl Build {
             params: vec![],
             joints: vec![],
             collisions: vec![],
+            hardware: vec![],
         }
     }
 }
@@ -211,6 +248,9 @@ pub fn build(src: &str, path: &Path) -> Build {
         })
         .collect();
     let errors = diags.iter().filter(|d| d.error).count();
+    let mut texts: Vec<(Option<usize>, &str)> = vec![(None, src)];
+    texts.extend(model.sources.files.iter().enumerate().map(|(i, f)| (Some(i), f.text.as_str())));
+    let hardware = hardware_lines(&texts, &diags, &model.notes);
     Build {
         design: model.design.clone(),
         parts,
@@ -226,7 +266,107 @@ pub fn build(src: &str, path: &Path) -> Build {
         params: model.params.clone(),
         joints: model.joints.clone(),
         collisions: model.collisions.clone(),
+        hardware,
     }
+}
+
+/// The `hardware` lines of each file, with what the build found along each and the problems
+/// reported on it.
+fn hardware_lines(texts: &[(Option<usize>, &str)], diags: &[Diag], notes: &[String]) -> Vec<Hardware> {
+    let mut out = vec![];
+    for &(file, text) in texts {
+        let (ast, _) = panda_lang::parser::parse(text);
+        for item in &ast.items {
+            let panda_lang::ast::Item::Hardware { words, count, clauses, note, span } = item else { continue };
+            let (a, z) = (span.start as usize, (span.end as usize).min(text.len()));
+            let at = clauses
+                .iter()
+                .find(|c| c.kw.name == "at")
+                .and_then(|c| c.value.as_ref())
+                .and_then(|e| text.get(e.span.start as usize..e.span.end as usize))
+                .map(|s| s.trim().to_string());
+            let what = words.join(" ");
+            let head = format!("hardware: {count}x {what}");
+            // `hardware: 4x M3x8 at `pcb.mount`: 8 mm long ...`: the part after the place.
+            let found = notes.iter().find_map(|n| n.strip_prefix(&head)).map(|r| {
+                let r = r.trim_start();
+                let r = match r.strip_prefix("at `").and_then(|x| x.split_once('`')) {
+                    Some((_, after)) => after,
+                    None => r,
+                };
+                r.trim_start_matches(':').trim().trim_start_matches('(').trim_end_matches(')').to_string()
+            });
+            let found = found.filter(|f| !f.is_empty());
+            out.push(Hardware {
+                count: *count,
+                words: words.clone(),
+                note: note.clone(),
+                at,
+                file,
+                line: text[..floor_char(text, a)].matches('\n').count() + 1,
+                span: (a, z),
+                found,
+                diags: diags.iter().enumerate().filter(|(_, d)| d.file == file && d.start >= a && d.start <= z).map(|(i, _)| i).collect(),
+            });
+        }
+    }
+    out
+}
+
+impl Build {
+    /// Checks passed and checks that ran (`None`: no check ran).
+    pub fn check_tally(&self) -> Option<(u32, u32)> {
+        let ran = self.checks.iter().filter(|c| c.pass.is_some()).count() as u32;
+        let passed = self.checks.iter().filter(|c| c.pass == Some(true)).count() as u32;
+        (ran > 0).then_some((passed, ran))
+    }
+}
+
+/// What a build changed against the one before it (the last good one).
+fn log_entry(n: u32, caption: &str, prev: Option<&Build>, b: &Build) -> BuildLog {
+    let plural = |k: usize, w: &str| format!("{k} {w}{}", if k == 1 { "" } else { "s" });
+    let mut changed: Vec<(&'static str, String)> = vec![];
+    let mut resized = false;
+    if let Some(prev) = prev {
+        for p in &b.parts {
+            let note = match prev.part(p.name) {
+                None => Some("new part".to_string()),
+                Some(q) => {
+                    let (d, e) = (p.hi - p.lo, q.hi - q.lo);
+                    if (d - e).abs().max_element() > 1e-3 {
+                        resized = true;
+                        Some(format!("now {:.1} × {:.1} × {:.1} mm", d.x, d.y, d.z))
+                    } else if (p.volume - q.volume).abs() > 1e-6 * q.volume.abs().max(1.0) || p.faces.len() != q.faces.len() || (p.lo - q.lo).abs().max_element() > 1e-3 {
+                        Some("details changed".to_string())
+                    } else {
+                        None
+                    }
+                }
+            };
+            if let Some(note) = note {
+                changed.push((p.name, note));
+            }
+        }
+    }
+    let removed: Vec<&str> = prev.map(|q| q.parts.iter().filter(|p| b.part(p.name).is_none()).map(|p| p.name).collect()).unwrap_or_default();
+    let change = if b.errors > 0 && prev.is_some() {
+        format!("{}: the last good build stays shown", plural(b.errors, "error"))
+    } else if b.errors > 0 {
+        format!("{}: what failed is missing", plural(b.errors, "error"))
+    } else if prev.is_none() {
+        plural(b.parts.len(), "part")
+    } else if changed.is_empty() && removed.is_empty() {
+        "No change to the model".to_string()
+    } else if resized || !removed.is_empty() || changed.iter().any(|c| c.1 == "new part") {
+        let mut s = "Sizes changed".to_string();
+        if !removed.is_empty() {
+            s = format!("Removed {}", removed.join(", "));
+        }
+        s
+    } else {
+        "Same sizes, details changed".to_string()
+    };
+    BuildLog { n, caption: caption.to_string(), change, checks: b.check_tally(), changed: if b.errors > 0 { vec![] } else { changed } }
 }
 
 fn floor_char(s: &str, mut i: usize) -> usize {
@@ -420,6 +560,11 @@ pub struct Doc {
     /// The files the last build read besides this one, and when each last changed: a change
     /// to any of them builds the design again.
     deps: Vec<(PathBuf, Option<SystemTime>)>,
+    /// Every build this session, oldest first (the builds strip).
+    pub log: Vec<BuildLog>,
+    /// What will have started the next build (its caption in the log), and the running one.
+    cause: &'static str,
+    running_cause: &'static str,
 }
 
 impl Doc {
@@ -442,6 +587,9 @@ impl Doc {
             conflict: false,
             builds_done: 0,
             deps: Vec::new(),
+            log: Vec::new(),
+            cause: "Opened",
+            running_cause: "Opened",
         })
     }
 
@@ -470,6 +618,17 @@ impl Doc {
     /// The editor changed the text: rebuild once typing pauses.
     pub fn edited(&mut self, now: f64) {
         self.edited_at = Some(now);
+        self.cause = "Edited in the app";
+    }
+
+    /// A small edit made from a panel (a value, a printer size): replace `range` of the text
+    /// with `new`, rebuild, and write the file when it had no other unsaved edits, so the
+    /// file stays what the agent and the Code tab see.
+    pub fn apply_edit(&mut self, range: std::ops::Range<usize>, new: &str, now: f64) -> std::io::Result<()> {
+        let clean = !self.dirty();
+        self.text.replace_range(range, new);
+        self.edited(now);
+        if clean { self.save() } else { Ok(()) }
     }
 
     pub fn save(&mut self) -> std::io::Result<()> {
@@ -488,6 +647,7 @@ impl Doc {
         self.text = self.disk.clone();
         self.conflict = false;
         self.edited_at = Some(now - 1.0);
+        self.cause = "Reverted to the file";
     }
 
     fn start(&mut self, ctx: &egui::Context, now: f64) {
@@ -497,6 +657,7 @@ impl Doc {
         let c = ctx.clone();
         self.built = src.clone();
         self.pending = Some((rx, now));
+        self.running_cause = self.cause;
         std::thread::Builder::new()
             .name("panda-build".into())
             .spawn(move || {
@@ -524,6 +685,9 @@ impl Doc {
                 self.builds_done += 1;
                 // Watch the files it read (an assembly's part files, its shared params).
                 self.deps = b.files.iter().map(|(_, p)| (p.clone(), std::fs::metadata(p).and_then(|m| m.modified()).ok())).collect();
+                let prev = get(self.kind());
+                let entry = log_entry(self.builds_done, self.running_cause, prev.as_deref(), &b);
+                self.log.push(entry);
                 let b = Arc::new(b);
                 self.latest = Some(b.clone());
                 // Errors keep the last good model on screen (the first build shows anyway).
@@ -553,6 +717,7 @@ impl Doc {
                     } else {
                         self.text = t.clone();
                         self.edited_at = Some(now - 1.0);
+                        self.cause = "File changed on disk";
                     }
                     self.disk = t;
                 }
@@ -569,6 +734,7 @@ impl Doc {
             if stale && self.edited_at.is_none() {
                 self.built.clear();
                 self.edited_at = Some(now - 1.0);
+                self.cause = "A file it reads changed";
             }
         }
         let due = self.latest.is_none() && self.built.is_empty() || self.edited_at.is_some_and(|at| now - at >= 0.3);

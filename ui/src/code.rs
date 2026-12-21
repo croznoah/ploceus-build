@@ -30,6 +30,20 @@ pub struct CodeState {
     tree: Option<Tree>,
     /// Folders shown open in the tree.
     expanded: HashSet<PathBuf>,
+    /// An image file opened from the tree, decoded (None: it could not be read).
+    image: Option<(PathBuf, Option<egui::TextureHandle>)>,
+}
+
+impl CodeState {
+    /// Show byte `at` of the design's own file (`None`) or of another file it reads (the
+    /// Hardware tab's "Show in code").
+    pub fn show_at(&mut self, file: Option<PathBuf>, at: usize) {
+        if file != self.open {
+            self.open = file;
+            self.other = self.open.as_deref().map(Other::load);
+        }
+        self.jump = Some(at);
+    }
 }
 
 struct Other {
@@ -258,7 +272,26 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         scroll_to = Some((line as f32 * row_h - editor.height() * 0.35).max(0.0));
     }
     let mut changed = false;
-    if let Some(size) = binary {
+    let is_image = matches!(shown_path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref(), Some("png" | "jpg" | "jpeg" | "webp" | "gif"));
+    if binary.is_some() && is_image {
+        if st.image.as_ref().is_none_or(|(p, _)| *p != shown_path) {
+            let tex = image::open(&shown_path).ok().map(|img| {
+                let img = img.thumbnail(2048, 2048).to_rgba8();
+                let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+                ui.ctx().load_texture(format!("code-img-{}", shown_path.display()), ci, egui::TextureOptions::LINEAR)
+            });
+            st.image = Some((shown_path.clone(), tex));
+        }
+    }
+    let image = if is_image { st.image.as_ref().and_then(|(_, t)| t.clone()) } else { None };
+    if let (Some(_), Some(tex)) = (binary, image) {
+        // A picture in the design's folder (a reference photo, a render): shown fitted.
+        let area = editor.shrink(16.0);
+        let sz = { let [w, h] = tex.resolution(); vec2(w as f32, h as f32) };
+        let k = (area.width() / sz.x).min(area.height() / sz.y).min(1.0);
+        let r = Rect::from_center_size(area.center(), sz * k);
+        p.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    } else if let Some(size) = binary {
         let c = editor.center();
         icons::paint(&p, crate::files::entry_icon(&shown_name, false), pos2(c.x, c.y - 22.0), 22.0, t.muted);
         widgets::text(ui, &p, pos2(c.x, c.y + 4.0), Align2::CENTER_CENTER, "This file isn't text", sans(13.0, 600), t.text2);
