@@ -362,7 +362,8 @@ impl Sim {
         // A fair share of what is left, but never so little a run cannot finish its first mesh.
         let budget = if fine { scaled(FINE_BUDGET) } else { (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(scaled(MIN_SHARE))) };
         let r = if budget < Duration::from_millis(150) && !self.variant && !reduced_only() {
-            Err(format!("the build's {} s simulation budget was used by FEA of {}; ask for it with `fine: true` on the check, or build with `--sim fine`", trim(BUDGET.as_secs_f64()), self.fea_used_by.join(", ")))
+            let by = if self.fea_used_by.is_empty() { String::new() } else { format!(" by FEA of {}", self.fea_used_by.join(", ")) };
+            Err(format!("the build's {} s simulation budget was used{by}; {}, or build with `--sim fine`", trim(BUDGET.as_secs_f64()), fea::LONGER))
         } else {
             let m = self.mat(ev, i)?;
             let pm = &ev.parts[i];

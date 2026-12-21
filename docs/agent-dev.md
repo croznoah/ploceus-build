@@ -71,8 +71,8 @@ name = "<file>"
 path = "tests/<file>.rs"
 ```
 
-and it leaves the shared binary by itself. Today: `panda-eval` `rebuild_cache` and
-`round_budget` (set `PANDA_NO_CACHE` / `PANDA_ROUND_BUDGET_S`), `panda-kernel` `pair_cache`
+and it leaves the shared binary by itself. Today: `panda-eval` `rebuild_cache`,
+`round_budget` and `round_outside_outlines` (set `PANDA_NO_CACHE` / `PANDA_ROUND_BUDGET_S`), `panda-kernel` `pair_cache`
 (reads the process-wide pair-cache counters), `panda-cli` `bench_budget` (times builds, so
 it runs alone). Run them with `--test <file>` as before.
 

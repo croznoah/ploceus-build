@@ -302,8 +302,10 @@ fn the_assumed_bed_warning_fits_a_printer_without_a_bed_and_never_shrinks_the_be
 #[test]
 fn a_reduced_answer_standing_for_fea_out_of_time_gives_the_fine_line() {
     let src = SPIKE.replace("check stress(s) <= 100 MPa", "check stress(s) <= 12 MPa");
-    // FEA starved on purpose (its budgets times 0.1, 200 ms): it starts and cannot finish.
-    let _turn = panda_eval::sim::fea::test_turn(0.1);
+    // FEA starved on purpose (its budgets times 0.05: under what a first mesh needs, so it is
+    // not started; at 0.1 a quiet machine still solves the first mesh inside the wall-clock
+    // limit, budget and a second, and answers).
+    let _turn = panda_eval::sim::fea::test_turn(0.05);
     panda_eval::sim::fea::set_cache_dir(None);
     panda_eval::sim::fea::clear_memo();
     let m = evaluate(&src);
