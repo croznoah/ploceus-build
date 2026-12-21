@@ -619,7 +619,15 @@ impl Ev {
     /// The thinnest wall over every part `min_wall(a, b, …)` names: the part it is in, the
     /// wall, and each other part's own thinnest wall (name, mm).
     pub(crate) fn thinnest_wall(&self, args: &[Arg]) -> Result<(&PartModel, Wall, Vec<(String, f64)>), String> {
-        let pos: Vec<&Expr> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
+        // A list of parts, `min_wall([base, arm])`, is the same as giving them one by one.
+        let pos: Vec<&Expr> = args
+            .iter()
+            .filter(|a| a.name.is_none())
+            .flat_map(|a| match &a.value.kind {
+                ExprKind::List(items) => items.iter().collect::<Vec<_>>(),
+                _ => vec![&a.value],
+            })
+            .collect();
         if pos.is_empty() {
             return Err("`min_wall` needs a part: `min_wall(box)`, or several: `min_wall(base, arm)`".into());
         }
@@ -822,6 +830,10 @@ impl Ev {
             return self.measure_visible(args).map(|(v, _)| (v, Dim::NONE));
         }
         check_measure_args(name, args)?;
+        // Every part named, the thinnest of them (`measure_wall` says which part).
+        if name == "min_wall" {
+            return self.thinnest_wall(args).map(|(_, w, _)| (w.thick, Dim::LENGTH));
+        }
         let pos: Vec<&Expr> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
         let first = pos.first().ok_or_else(|| format!("`{name}` needs a part"))?;
         // Each copy of a feature made several times on its own (or the one picked).
@@ -884,8 +896,6 @@ impl Ev {
                     Dim::LENGTH,
                 ))
             }
-            // Every part named, the thinnest of them (`measure_wall` says which part).
-            "min_wall" => self.thinnest_wall(args).map(|(_, w, _)| (w.thick, Dim::LENGTH)),
             "gap" => {
                 let second = pos.get(1).ok_or("`gap` needs two parts: gap(lid, box)")?;
                 let (pb, feat_b) = self.measure_target(second)?;

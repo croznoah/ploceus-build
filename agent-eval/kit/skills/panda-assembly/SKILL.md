@@ -241,7 +241,7 @@ Words first (size `M3x12` = M3, 12 mm long; then the kind), then the count `x4`,
 - the count against the places of that feature (W0580);
 - for screws: the length from under the head (a countersunk screw's length counts from the face) against the material along the path: too long for a blind hole (W0581), too little thread in the part it holds (W0582: want about twice the diameter in plastic);
 - a bolt into a nut trap (`nut: arm.trap`, or a hex pocket found on its axis): whether it reaches through the nut (W0685, with the length that does); a bolt that ends inside the parts it passes with nothing to bite into (W0730);
-- a later cut that breaks into the wall of a hole a bolt, screw or hinge goes through (W0731).
+- a cut that breaks into the wall of a hole a bolt, screw or hinge goes through (W0731).
 
 The digest ends with `bill of materials: make … ; buy … ; not made here (reference) …`.
 

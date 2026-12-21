@@ -1,11 +1,12 @@
-//! A later cut that breaks into the wall of a hole something goes through (W0731).
+//! A cut that breaks into the wall of a hole something goes through (W0731).
 //!
-//! A bolt, a screw or a hinge pin bears on the wall of its hole. A cut made after the hole (a
-//! cable groove, a pocket, a slot) that opens into that wall, or leaves less than a millimetre
-//! of it, splits what clamps or turns there. Holes something goes through: those a `hardware`
+//! A bolt, a screw or a hinge pin bears on the wall of its hole. A cut (a cable groove, a
+//! pocket, a slot), before or after the hole in the part, that opens into that wall, or leaves
+//! less than a millimetre of it, splits what clamps or turns there. Holes something goes through: those a `hardware`
 //! screw is placed in or passes along, screw holes (`hole(M3 clearance)`), and holes on a
-//! hinge's axis. Cuts on the hole's own axis (a nut trap, a counterbore) and slits right across
-//! it (a clamp's slot the bolt pulls closed) are meant to meet it.
+//! hinge's axis. Cuts on the hole's own axis (a nut trap, a counterbore), slits right across
+//! it (a clamp's slot the bolt pulls closed) and mouths open along its whole length (a snap-in
+//! cradle, a collar's slit) are meant to meet it.
 
 use crate::{Ev, Model};
 use panda_geom::{Surface, Vec3};
@@ -16,6 +17,8 @@ use panda_lang::units::trim;
 
 /// The least wall left round a hole something bears on, mm.
 const WALL: f64 = 1.0;
+/// What a slot across a bore may leave of it and still be across it, mm.
+const SLIVER: f64 = 0.5;
 
 fn r1(x: f64) -> String {
     trim((x * 10.0).round() / 10.0)
@@ -68,18 +71,28 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
             .collect();
         let extent = |n: &str| pm.features.iter().find(|f| f.name == n).and_then(|f| f.extent);
         let mut mesh: Option<panda_kernel::Mesh> = None;
+        // Each cut's bore on a line something goes along, if it is one.
+        let bores: Vec<Option<(f64, Vec3, Vec3, String)>> = cuts
+            .iter()
+            .map(|(hole, _)| {
+                (0..b.faces.len()).find_map(|i| {
+                    if b.faces[i].tag.feature != *hole {
+                        return None;
+                    }
+                    let Surface::Cylinder { frame, radius } = b.surface_of(FaceId(i as u32)) else { return None };
+                    axes.iter().find(|(o, d, _)| frame.z.dot(*d).abs() > 0.999 && on_line(frame.origin, *o, *d, 0.3)).map(|a| (*radius, frame.z, frame.origin, a.2.clone()))
+                })
+            })
+            .collect();
         for (ih, (hole, _)) in cuts.iter().enumerate() {
-            // Its bore on a line something goes along.
-            let bore = (0..b.faces.len()).find_map(|i| {
-                if b.faces[i].tag.feature != *hole {
-                    return None;
-                }
-                let Surface::Cylinder { frame, radius } = b.surface_of(FaceId(i as u32)) else { return None };
-                axes.iter().find(|(o, d, _)| frame.z.dot(*d).abs() > 0.999 && on_line(frame.origin, *o, *d, 0.3)).map(|a| (*radius, frame.z, frame.origin, a.2.clone()))
-            });
-            let Some((_, ax, ao, what)) = bore else { continue };
+            let Some((_, ax, ao, what)) = bores[ih].clone() else { continue };
             let Some((hlo, hhi)) = extent(hole) else { continue };
-            for (cut, span) in &cuts[ih + 1..] {
+            // Every other cut, before or after it: the wall is split the same either way. One
+            // bore against another is said once, by the later.
+            for (jc, (cut, span)) in cuts.iter().enumerate() {
+                if jc == ih || (jc < ih && bores[jc].is_some()) {
+                    continue;
+                }
                 let Some((clo, chi)) = extent(cut) else { continue };
                 // Near enough to matter.
                 let w = Vec3 { x: WALL, y: WALL, z: WALL };
@@ -91,11 +104,13 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
                 if pm.feats.iter().filter(|f| f.name == *cut).flat_map(|f| &f.instances).any(|i| i.frame.z.dot(ax).abs() > 0.999 && on_line(i.frame.origin, ao, ax, 0.5)) {
                     continue;
                 }
-                // Right across the bore (a clamp's slit, a fork's slot): it closes on the bolt.
+                // Right across the bore (a clamp's slit, a fork's slot): it closes on the bolt. A
+                // slot ending within half a millimetre of the bore's far side leaves a sliver of it,
+                // not a wall anything bears on: across all the same.
                 let across = [(hlo.x, hhi.x, clo.x, chi.x, ax.x), (hlo.y, hhi.y, clo.y, chi.y, ax.y), (hlo.z, hhi.z, clo.z, chi.z, ax.z)]
                     .iter()
                     .filter(|t| t.4.abs() < 0.99)
-                    .all(|&(hl, hh, cl, ch, _)| cl <= hl + 1e-6 && ch >= hh - 1e-6);
+                    .all(|&(hl, hh, cl, ch, _)| cl <= hl + SLIVER && ch >= hh - SLIVER);
                 if across {
                     continue;
                 }
@@ -113,6 +128,15 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
                     continue;
                 }
                 let opens = d < 0.02;
+                // Open along the bore's whole length: a C-shaped seat on purpose (a snap-in
+                // cradle whose mouth is narrower than the shaft, a clamp collar's slit), not a
+                // window into a bearing that is meant to be whole. A thin wall there still counts.
+                let full_length = [(hlo.x, hhi.x, clo.x, chi.x, ax.x), (hlo.y, hhi.y, clo.y, chi.y, ax.y), (hlo.z, hhi.z, clo.z, chi.z, ax.z)]
+                    .iter()
+                    .any(|&(hl, hh, cl, ch, a)| a.abs() > 0.99 && cl <= hl + SLIVER && ch >= hh - SLIVER);
+                if opens && full_length {
+                    continue;
+                }
                 // A thin web is material between them, not air.
                 if !opens {
                     let solid = [(0.31, 0.52, 0.795), (0.31, 0.52, -0.795), (-0.62, 0.41, 0.3)]

@@ -98,7 +98,10 @@ pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64
 
 /// The nut traps on the axis of the screws, ahead of their heads, when no `nut:` is written:
 /// a hex pocket (`cut hex(M4 nut)`, `nut_trap(…)`) in any part. Its feature and its part.
-pub(crate) fn traps_on_axis(ev: &Ev, d: f64, screws: &[(usize, String, Vec<Frame>)]) -> Vec<(usize, String)> {
+/// `reach(entry, side, dir, near)`: whether the screw gets to a nut whose near face is `near`
+/// along its way (nothing closes its path, no wide gap of air on the way), so an unrelated trap
+/// further along the same line is not taken for its nut.
+pub(crate) fn traps_on_axis(ev: &Ev, d: f64, screws: &[(usize, String, Vec<Frame>)], reach: &dyn Fn(Vec3, Vec3, Vec3, f64) -> bool) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();
     for (qi, q) in ev.parts.iter().enumerate() {
         let mut names: Vec<&str> = q.mechs.iter().filter(|r| matches!(r.spec.as_ref(), MechSpec::NutTrap(_))).map(|r| r.feature.as_str()).collect();
@@ -112,7 +115,7 @@ pub(crate) fn traps_on_axis(ev: &Ev, d: f64, screws: &[(usize, String, Vec<Frame
                     let at = off.dot(dir);
                     // Not a recess for the head on the face it enters by.
                     let head_recess = n.open.is_some_and(|o| o.dot(-dir) > 0.99) && at < n.height + 0.5;
-                    (off - dir * at).length() < 0.5 && n.axis.dot(dir).abs() > 0.99 && at > 0.0 && !head_recess
+                    (off - dir * at).length() < 0.5 && n.axis.dot(dir).abs() > 0.99 && at > 0.0 && !head_recess && reach(fr.origin, fr.x, dir, at - n.height / 2.0)
                 })
             });
             if on && !out.iter().any(|(i, g)| *i == qi && g == f) {
