@@ -1,45 +1,50 @@
 //! Every case a 100k-operation nightly run found failing (`fuzz_nightly --ops 100000` at
 //! seeds 0xa001 and 0xa002, 33400 operations each at 0xc201, 0xc202 and 0xc203, and a 9000-operation run at 0x7e57; replay one with `--seed S --case family:index`), kept as a
-//! regression test. Those fixed since must stay fixed (a valid result or a plain refusal);
-//! the rest are listed, ignored, until they pass:
-//! `cargo test --release -p panda-kernel nightly_regressions:: -- --ignored`.
+//! regression test, recorded as one of four outcomes (`fuzzgen::Expect`). Those fixed since
+//! must succeed (a refusal fails the test) unless `FIXED_RECORDS` says they must refuse (the
+//! result would break the solid model) or are known-unsupported (valid geometry not built
+//! yet). The rest are known defects, checked on every run to still fail: one that no longer
+//! does fails `nightly_known_failures` until it is recorded as what it now is.
 //! `PANDA_CASE=name` runs only the cases whose name contains it.
 #[path = "support/fuzzgen.rs"]
 mod fuzzgen;
 use fuzzgen::*;
 use panda_geom::Vec3;
+use panda_kernel::BoolOp;
 use Shape::*;
 
-type NightlyCase = (&'static str, Shape, Shape, Option<(bool, bool)>);
+type NightlyCase = TwinCase;
 
-fn run_cases(cases: &[NightlyCase]) -> Vec<String> {
-    let failures = std::sync::Mutex::new(Vec::new());
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    std::thread::scope(|s| {
-        for _ in 0..4 {
-            s.spawn(|| {
-                while let Some((why, sa, sb, curves)) = cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                    if std::env::var("PANDA_CASE").is_ok_and(|only| !why.contains(only.as_str())) {
-                        continue;
-                    }
-                    let (Some(a), Some(b)) = (sa.body("a"), sb.body("b")) else {
-                        failures.lock().unwrap().push(format!("{why}: an operand no longer builds"));
-                        continue;
-                    };
-                    let (a, b, twin) = match *curves {
-                        Some((ca, cb)) => (panda_kernel::as_splines(&a, ca), panda_kernel::as_splines(&b, cb), Some((a, b))),
-                        None => (a, b, None),
-                    };
-                    let c = Case { family: Family::Pairs, seed: 0, index: 0, a, b, twin, what: format!("{sa:?} with {sb:?}") };
-                    if let Outcome::Failed(e) = check_case(&c) {
-                        failures.lock().unwrap().push(format!("{why}: {e}"));
-                    }
-                }
-            });
-        }
-    });
-    failures.into_inner().unwrap()
-}
+/// Fixed cases that are not must-succeed, each with why: see `fuzzgen::Expect`.
+/// Each was found refusing by the four-outcome check (it used to pass as "a plain refusal").
+const FIXED_RECORDS: &[(&str, Expect)] = &[
+    // The loft's rounded bottom corner starts exactly where the block's +y side meets the
+    // shared bottom plane: the corner face is tangent to that side at one point. The loft's
+    // -y side crosses the block at 63 degrees along the bottom edge, so every result is a
+    // valid solid with no thin part.
+    ("loft 0xa001 278", Expect::Unsupported(ALL, "a rounded corner tangent to a side at one point of a shared edge")),
+    // The lying cylinder's top line touches the loft's top circle at one point (plane z = 5
+    // tangent to the cylinder there), and its bottom line lies on the loft's bottom edge;
+    // elsewhere the two cross. Each result meets that point with a smooth (G1) edge or a
+    // right angle: valid solids.
+    ("loft 0xa001 480", Expect::Unsupported(ALL, "a cap tangent to a cylinder at one point, the shapes crossing elsewhere")),
+    // The loft's top rounded corner is the very arc of the slot's end at z = 5: an edge lying
+    // on the other body's face, with the faces crossing at an angle. Valid results.
+    ("loft 0xa002 1776", Expect::Unsupported(ALL, "a loft edge lying on the slot's end cylinder")),
+    // The loft's bottom circle (r 2.5) and its ruling down to the top rectangle's edge y = 2.5
+    // touch the cylinder (r 5) from inside along the line x = 10, y = 2.5. Cylinder minus loft
+    // leaves a crescent whose thickness falls to zero along that line: a true zero-thickness
+    // edge, which must be refused. The union and intersection meet it with tangent faces and
+    // no thin part: valid.
+    ("loft 0xa002 5476", Expect::Refuse(&[BoolOp::Subtract], "cylinder minus loft is a crescent of zero thickness along the line where they touch inside")),
+    ("loft 0xa002 5476", Expect::Unsupported(&[BoolOp::Union, BoolOp::Intersect], "a loft touching a cylinder from inside along a ruling")),
+    // b pokes 1e-4 mm out of a (ten times the linear tolerance) where their sides are nearly
+    // tangent: the union is a valid solid with a thin bump; intersection and subtraction build.
+    ("near 0xa001 1465", Expect::Unsupported(&[BoolOp::Union], "a cylinder poking 1e-4 mm out of another, nearly tangent inside")),
+    ("near 0xa001 4511", Expect::Unsupported(&[BoolOp::Union], "a cylinder poking 1e-4 mm out of another, nearly tangent inside")),
+];
+
+const ALL: &[BoolOp] = &[BoolOp::Union, BoolOp::Intersect, BoolOp::Subtract];
 
 /// Failing in the nightly run, fixed since (the comment is the failure it had).
 #[test]
@@ -250,16 +255,19 @@ fn nightly_cases_fixed() {
         ("splines 0xa002 3006", Blob { at: Vec3 { x: -2.1923208186004186, y: 2.8697086834047916, z: -3.080217873138647 }, s: 1.5265129789467031, h: 16.278079551710647, k: 0 }, Blob { at: Vec3 { x: 1.0096132123386212, y: 5.02251075171748, z: -2.866973895444235 }, s: 0.6825925234821858, h: 16.16869419940783, k: 0 }, None),
         // Subtract: mesh not watertight
         ("round 0x7e57 487", Ball { at: Vec3 { x: -1.7, y: -4.2, z: 0.1 }, r: 4.5 }, Torus { at: Vec3 { x: 2.3, y: 3.8, z: -3.9 }, major: 8.0, minor: 3.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, None),
+        // FAIL Subtract: could not rebuild face b.side(-x): edges cross without a shared vertex (three-surface tangency: the cylinder's top line lies in the loft's top plane and touches its top circle)
+        ("loft 0xd00d1 560", Lying { at: Vec3 { x: 0.0, y: -2.5, z: 2.5 }, r: 7.5, l: 30.0, along_y: true }, Loft { at: Vec3 { x: 10.0, y: -10.0, z: 0.0 }, h: 10.0, outlines: [(0, 30.0, 15.0), (2, 20.0, 20.0), (1, 5.0, 15.0)], n: 2, smooth: false }, None),
+        // Union: could not rebuild face a.tube: edges cross without a shared vertex near Vec3 { x: 0.30023759209831274, 
+        ("splines 0xa001 2843", Torus { at: Vec3 { x: 8.3, y: 7.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Torus { at: Vec3 { x: 6.3, y: 7.8, z: -1.9 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
     ];
-    let failures = run_cases(&cases);
-    assert!(failures.is_empty(), "{} of {} failed:\n{}", failures.len(), cases.len(), failures.join("\n"));
+    let wrong = run_recorded(&cases, Expect::Succeed, FIXED_RECORDS);
+    assert!(wrong.is_empty(), "{} of {} not as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
-/// Still failing (the comment is the failure in the nightly run): mostly lofts and loft
+/// Known defects, still failing (the comment is the failure in the nightly run): mostly lofts and loft
 /// pairs whose meshes are not watertight, and intersections of rounds and splines with
 /// edges used by one face.
 #[test]
-#[ignore]
 fn nightly_known_failures() {
     let cases: Vec<NightlyCase> = vec![
         // Intersect: mesh not watertight
@@ -355,8 +363,6 @@ fn nightly_known_failures() {
         ("splines 0xa001 2222", Torus { at: Vec3 { x: 2.3, y: 3.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: -0.37964208654863796, y: 0.37964208654863796, z: 0.8436490812191956 } }, Cyl { at: Vec3 { x: 2.5, y: 2.5, z: -5.0 }, r: 5.0, h: 20.0 }, Some((false, false))),
         // Union: spline 1065.608606798 vs analytic 1065.634205586
         ("splines 0xa001 2573", Torus { at: Vec3 { x: -5.7, y: 1.8, z: 2.1 }, major: 10.0, minor: 1.5, tilt: Vec3 { x: 0.14673479641335554, y: 0.14673479641335554, z: 0.978231976089037 } }, Torus { at: Vec3 { x: 6.3, y: 3.8, z: -1.9 }, major: 8.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
-        // Union: could not rebuild face a.tube: edges cross without a shared vertex near Vec3 { x: 0.30023759209831274, 
-        ("splines 0xa001 2843", Torus { at: Vec3 { x: 8.3, y: 7.8, z: 0.1 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Torus { at: Vec3 { x: 6.3, y: 7.8, z: -1.9 }, major: 6.0, minor: 2.0, tilt: Vec3 { x: 0.0, y: 0.0, z: 1.0 } }, Some((false, false))),
         // Intersect: boolean produced an invalid body: edge 0 is used by 1 coedges (a closed solid needs 2); edge 3 is u
         ("splines 0xa001 4079", Ball { at: Vec3 { x: 8.3, y: -0.2, z: 0.1 }, r: 6.0 }, Cyl { at: Vec3 { x: 5.0, y: -5.0, z: -5.0 }, r: 10.0, h: 5.0 }, Some((false, true))),
         // Union: could not rebuild face b.top: edges cross without a shared vertex near Vec3 { x: 1.0454160550767067, y:
@@ -459,12 +465,11 @@ fn nightly_known_failures() {
         // From the verifier's run at HEAD, --ops 12000 --seed 0xd00d1 (0 crashes, 0 hangs, 3 failed).
         // FAIL Intersect: mesh not watertight
         ("loft 0xd00d1 122", Block { at: Vec3 { x: 10.0, y: 10.0, z: 0.0 }, w: 25.0, d: 25.0, h: 15.0 }, Loft { at: Vec3 { x: 2.5, y: 10.0, z: 5.0 }, h: 15.0, outlines: [(1, 25.0, 20.0), (1, 20.0, 20.0), (1, 25.0, 15.0)], n: 2, smooth: false }, None),
-        // FAIL Subtract: could not rebuild face b.side(-x): edges cross without a shared vertex (three-surface tangency: the cylinder's top line lies in the loft's top plane and touches its top circle)
-        ("loft 0xd00d1 560", Lying { at: Vec3 { x: 0.0, y: -2.5, z: 2.5 }, r: 7.5, l: 30.0, along_y: true }, Loft { at: Vec3 { x: 10.0, y: -10.0, z: 0.0 }, h: 10.0, outlines: [(0, 30.0, 15.0), (2, 20.0, 20.0), (1, 5.0, 15.0)], n: 2, smooth: false }, None),
         // FAIL Union: mesh not watertight
         ("splines 0xd00d1 588", Blob { at: Vec3 { x: 4.058017246933385, y: 1.2839560178183742, z: -1.6440967780123756 }, s: 1.5335535192373597, h: 16.72628344362772, k: 0 }, Blob { at: Vec3 { x: 3.839457751716271, y: 4.614778699892993, z: 2.6408369154570996 }, s: 1.0017828817585244, h: 12.456151720325673, k: 2 }, None),
     ];
-    let failures = run_cases(&cases);
-    eprintln!("{} of {} still fail:\n{}", failures.len(), cases.len(), failures.join("\n"));
-    assert!(failures.is_empty());
+    // Each still fails (a known defect); one that no longer does is listed, to be recorded
+    // as what it now is (moved to `nightly_cases_fixed`, or recorded there as refusing).
+    let wrong = run_recorded(&cases, Expect::Defect("failing in the nightly run: the comment above it"), &[]);
+    assert!(wrong.is_empty(), "{} of {} no longer as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
