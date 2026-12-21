@@ -603,9 +603,58 @@ fn web(g: &Gusset, fa: &FacePlace, fb: &FacePlace, names: (&str, &str), sturdy: 
     Ok(GussetGeo { corner, profile, t, legs: (gap, h), line: (p, u), reach: (u0 - mid + t / 2.0, u1 - mid - t / 2.0), base, web: true })
 }
 
+/// A rib's draft, from the tangent `taper` asked for: the taper it is built with (`None` for
+/// none), the digest's words, and a warning when its tip comes out thinner than `wall`. `auto`
+/// eases off to the steepest draft that keeps the tip `wall` thick; an angle that leaves no
+/// tip at all is refused, with the steepest that builds as its fix.
+#[allow(clippy::type_complexity)]
+pub(crate) fn rib_draft(g: &GussetGeo, taper: f64, auto: bool, wall: f64, name: &str, part: &str, s: Span) -> R<(Option<f64>, (String, Option<Diag>))> {
+    let top = g.profile.outer.segs.iter().map(|x| x.start().y).fold(0.0, f64::max);
+    let root = if g.web { "bottom" } else { "floor" };
+    let r2 = |x: f64| (x * 100.0).round() / 100.0;
+    let deg = |t: f64| (t.atan().to_degrees() * 100.0).round() / 100.0;
+    // The steepest draft, to 0.1 degree, that leaves a tip `w` thick.
+    let most = |w: f64| ((((g.t - w) / (2.0 * top)).max(0.0)).atan().to_degrees() * 10.0).floor() / 10.0;
+    let tip = |t: f64| g.t - 2.0 * top * t;
+    let say = |t: f64, why: &str| format!(", draft {}°{why}: {} mm at the {root}, {} mm at the tip", trim(deg(t)), trim(r2(g.t)), trim(r2(tip(t))));
+    if tip(taper) >= wall - 1e-9 {
+        return Ok((Some(taper), (say(taper, ""), None)));
+    }
+    if auto {
+        let m = most(wall);
+        if m <= 0.0 {
+            return Ok((None, (format!(", no draft: at {} mm thick any draft leaves the tip under the {} mm minimum wall", trim(r2(g.t)), trim(wall)), None)));
+        }
+        let t = m.to_radians().tan();
+        return Ok((Some(t), (say(t, &format!(" (eased from {}° to keep the tip {} mm thick)", trim(deg(taper)), trim(wall))), None)));
+    }
+    if tip(taper) <= 0.05 * g.t {
+        let m = if most(wall) > 0.0 { most(wall) } else { most(0.1 * g.t) };
+        return Err(Fail::D(
+            Diag::error("E0657", format!("a {}° draft thins the {} mm rib to nothing {} mm above its {root}: its sides meet before its tip", trim(deg(taper)), trim(r2(g.t)), trim(r2(g.t / (2.0 * taper)))), s)
+                .path(format!("{part}.{name}"))
+                .fix(format!("`draft {}` (the steepest that leaves the tip printable), `draft auto`, or a thicker `t:`", trim(m))),
+        ));
+    }
+    let warn = Diag::warning("W0653", format!("`{name}`'s {}° draft leaves its tip {} mm thick, under the {} mm minimum wall: it prints ragged or not at all", trim(deg(taper)), trim(r2(tip(taper))), trim(wall)), s)
+        .path(format!("{part}.{name}"))
+        .fix(format!("`draft {}` (the steepest that keeps the tip {} mm thick), or a thicker `t:` (at least {} mm)", trim(most(wall)), trim(wall), trim(((wall + 2.0 * top * taper) * 10.0).ceil() / 10.0)));
+    Ok((Some(taper), (say(taper, ""), Some(warn))))
+}
+
 /// Name a rib's flat sides (the extrusion's ends) by the world direction they face when that
 /// is a main axis, else `side(1)` and `side(2)`.
 pub fn name_gusset_sides(tool: &mut panda_kernel::Body) {
+    name_sides(tool, None)
+}
+
+/// As `name_gusset_sides`, for a rib extruded along `z`: its ends are named by the way they
+/// face before any draft leans them (`side(+y)` stays `side(+y)` with `draft`).
+pub fn name_gusset_sides_along(tool: &mut panda_kernel::Body, z: Vec3) {
+    name_sides(tool, Some(z))
+}
+
+fn name_sides(tool: &mut panda_kernel::Body, z: Option<Vec3>) {
     let axes = [(Vec3::X, "x"), (Vec3::Y, "y"), (Vec3::Z, "z")];
     for i in 0..tool.faces.len() {
         let role = tool.faces[i].tag.role.clone();
@@ -616,6 +665,10 @@ pub fn name_gusset_sides(tool: &mut panda_kernel::Body) {
         };
         let panda_geom::Surface::Plane { frame } = *tool.surface_of(panda_kernel::FaceId(i as u32)) else { continue };
         let n = if tool.faces[i].sense { frame.z } else { -frame.z };
+        let n = match z {
+            Some(z) => if n.dot(z) > 0.0 { z } else { -z },
+            None => n,
+        };
         tool.faces[i].tag.role = match axes.iter().find(|(a, _)| n.dot(*a).abs() > 1.0 - 1e-9) {
             Some((a, name)) => format!("side({}{name})", if n.dot(*a) > 0.0 { "+" } else { "-" }),
             None => format!("side({k})"),

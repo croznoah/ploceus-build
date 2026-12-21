@@ -227,8 +227,12 @@ fn pieces(b: &Body) -> Vec<Vec<FaceId>> {
         }
         i
     }
-    for ei in 0..b.edges.len() {
-        let fs = b.edge_faces(crate::topo::EdgeId(ei as u32));
+    // The faces on each edge, in one pass over the coedges (as `edge_faces` gives them).
+    let mut on_edge: Vec<Vec<FaceId>> = vec![Vec::new(); b.edges.len()];
+    for (i, c) in b.coedges.iter().enumerate() {
+        on_edge[c.edge.ix()].push(b.face_of_coedge(crate::topo::CoedgeId(i as u32)));
+    }
+    for fs in &on_edge {
         for w in fs.windows(2) {
             let (a, c) = (root(&mut up, w[0].ix()), root(&mut up, w[1].ix()));
             if a != c {

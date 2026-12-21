@@ -199,7 +199,7 @@ impl FreePlace {
         if k < 1e-9 { f64::INFINITY } else { 1.0 / k }
     }
 
-    fn nearest_face(&self, b: &Body, p: Vec3) -> FaceId {
+    pub(crate) fn nearest_face(&self, b: &Body, p: Vec3) -> FaceId {
         *self
             .faces
             .iter()

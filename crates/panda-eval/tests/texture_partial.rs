@@ -54,10 +54,11 @@ fn half_a_cylinder_and_half_a_cone_take_dimples_bumps_and_grooves() {
 }
 
 #[test]
-fn a_diamond_knurl_on_a_round_face_is_still_refused_with_straight_grooves_that_build() {
+fn a_diamond_knurl_on_a_round_face_builds_as_straight_grooves_do() {
+    // Once refused (E0664): now two hands of helical grooves.
     let src = "part k {\n  c = cylinder(d: 20, h: 15)\n  grip = cut knurl(pitch: 2, depth: 0.4, angle: 30 deg) on c.side\n}\n";
-    let m = evaluate(src);
-    let d = m.diags.iter().find(|d| d.code == "E0664").unwrap_or_else(|| panic!("{}", digest(&m, src, "t.panda")));
-    assert!(d.message.contains("diamond"), "{}", d.message);
+    let m = ok(src);
+    assert!(m.diags.iter().all(|d| d.code != "E0664"), "{}", digest(&m, src, "t.panda"));
+    assert!(summary(&m, 0, "grip").contains("diamond"), "{}", summary(&m, 0, "grip"));
     ok(&src.replace(", angle: 30 deg", ""));
 }

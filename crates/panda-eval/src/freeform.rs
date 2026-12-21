@@ -584,10 +584,10 @@ pub(crate) fn draft_taper(v: &Value, s: Span, kind: &ShapeKind) -> R<f64> {
     if !(a > 0.0 && a <= 30f64.to_radians()) {
         return Err(Fail::D(Diag::error("E0577", format!("`draft` must be more than 0 and at most 30 degrees (got {})", trim(a.to_degrees())), s).fix("moulding drafts are usually 1 to 5 degrees")));
     }
-    // A boss is a round outline too.
-    let boss = matches!(kind, ShapeKind::Everyday(x) if matches!(x.as_ref(), crate::everyday::Spec::Boss { .. }));
+    // A boss is a round outline too; a rib, gusset or web drafts its two flat sides.
+    let boss = matches!(kind, ShapeKind::Everyday(x) if matches!(x.as_ref(), crate::everyday::Spec::Boss { .. } | crate::everyday::Spec::Gusset(_)));
     if !matches!(kind, ShapeKind::Prism(_)) && !boss {
-        return Err(Fail::D(Diag::warning("E0907", "only shapes with a flat outline (box, cylinder, slot, polygon, hex, rounded_box, spline) take a draft so far", s).fix("leave out `draft`, or build the shape as a loft between two outlines")));
+        return Err(Fail::D(Diag::warning("E0907", "only shapes with a flat outline (box, cylinder, slot, polygon, hex, rounded_box, spline), bosses and ribs take a draft so far", s).fix("leave out `draft`, or build the shape as a loft between two outlines")));
     }
     Ok(a.tan())
 }

@@ -1,0 +1,11 @@
+design vase_label "Spline vase with an engraved name and an embossed badge on its curved side"
+param r_base = 30 in 24..36
+param belly  = 36 in 30..42
+param h      = 90 in 70..110
+
+part vase material PLA {
+  body  = revolve(polygon([0, 0], [r_base, 0], spline([belly, h / 3], [belly - 10, h * 2 / 3]), [r_base, h], [0, h]))
+  name  = cut text("ROSE", size: 9, depth: 0.6) on body.side(2) at {angle: 90, z: h * 0.45}
+  badge = add text("2026", size: 6, h: 0.6) on body.side(2) at {angle: 270, z: h * 0.4}
+}
+check single_solid(vase)

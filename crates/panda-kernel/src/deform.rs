@@ -480,6 +480,7 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: Option<&[
             (r - q).abs() < 1e-9 && f.z.cross(g.z).length() < 1e-12 && (d - f.z * d.dot(f.z)).length() < 1e-9
         }
         (Surface::Sphere { frame: f, radius: r }, Surface::Sphere { frame: g, radius: q }) => (r - q).abs() < 1e-9 && f.origin.distance(g.origin) < 1e-9,
+        (Surface::Spline(x), Surface::Spline(y)) => panda_geom::SplineSurface::same_surface(x, y),
         _ => false,
     };
     let outward = |body: &Body, f: FaceId, p: Vec3| {
@@ -493,7 +494,7 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: Option<&[
     let mut contact: Vec<usize> = Vec::new();
     for (ti, tf) in tb.faces.iter().enumerate() {
         let ts = &tb.surfaces[tf.surface.ix()];
-        if !matches!(ts, Surface::Cylinder { .. } | Surface::Sphere { .. }) {
+        if !matches!(ts, Surface::Cylinder { .. } | Surface::Sphere { .. } | Surface::Spline(_)) {
             continue;
         }
         // A point of the tool's face, and the face of `b` it lies on (of those on the same
@@ -525,9 +526,13 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: Option<&[
             pts.push(e.curve.eval(e.t0 + (e.t1 - e.t0) * k as f64 / 8.0));
         }
     }
+    // (A free-form face: only faces on its own surface, or boxed clear of the tool, are
+    // out of the way; `free` keeps the round-face tests below from applying.)
+    let free = matches!(fs, Surface::Spline(_));
     let (axis, centre_only) = match &fs {
         Surface::Cylinder { frame, .. } => (*frame, false),
         Surface::Sphere { frame, .. } => (*frame, true),
+        Surface::Spline(_) => (Frame::WORLD, false),
         _ => return None,
     };
     let radial = |p: Vec3| {
@@ -547,6 +552,7 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: Option<&[
         // tool lies on this face only, whose edges are checked clear of it below.
         let clear = same(&b.surfaces[g.surface.ix()], &fs)
             || match &b.surfaces[g.surface.ix()] {
+            _ if free => false,
             Surface::Cylinder { frame, radius } if !centre_only => {
                 let d = frame.origin - axis.origin;
                 frame.z.cross(axis.z).length() < 1e-12 && (d - axis.z * d.dot(axis.z)).length() < 1e-9 && (*radius < rlo - EPS || *radius > rhi + EPS)
@@ -577,6 +583,7 @@ fn imprint_wrapped_in(b: &Body, tool: &Body, cut: bool, may_move_seam: Option<&[
                     // A whole cylinder's seam in the way: turned to the far side and tried again.
                     if let Some(all) = may_move_seam
                         && !centre_only
+                        && !free
                     {
                         let moved = move_seam(b, face, clear_angle(&axis, all))?;
                         return imprint_wrapped_in(&moved, tool, cut, None);
@@ -1325,12 +1332,99 @@ pub enum Wrap {
     Sphere { frame: Frame, centre: Vec3, radius: f64 },
     /// Straight down the placement's -z onto the surface, then out along its normal.
     Project { frame: Frame, surface: Surface, sense: bool },
+    /// As `Project`, with lengths kept out from the placement point: a point `r` from it in
+    /// the tangent plane is first moved out to tan(k r) / k, k the face's normal curvature
+    /// that way (`ii`: the second fundamental form in the frame's x, y as [xx, xy, yy]), so
+    /// it lands `r` along the face. Exact round a cylinder or ball; to second order on any
+    /// smooth face (`Wrap::chart` works the curvature out).
+    ///
+    /// `round`: the axis of a surface of revolution (a revolved spline). Then only the part of
+    /// a point's offset along the meridian is charted so; the part round the face turns it
+    /// round the axis by (that length) / (the placement's radius), as text is rolled round a
+    /// cylinder: the face's own symmetry carries it, however far round it goes.
+    /// `scale`: the shape's offsets from the placement point in the face are scaled by this
+    /// first (1 for as drawn; less to try the same shape smaller).
+    Chart { frame: Frame, surface: Surface, sense: bool, ii: [f64; 3], round: Option<Frame>, scale: f64 },
+}
+
+impl Wrap {
+    /// A `Chart` for placement `frame` (on the surface, z out of the face) on `surface`.
+    pub fn chart(frame: Frame, surface: Surface, sense: bool) -> Wrap {
+        let n_at = |p: Vec3| {
+            let uv = surface.project(p);
+            let n = surface.normal(uv.x, uv.y);
+            if n.dot(frame.z) < 0.0 { -n } else { n }
+        };
+        let h = 0.05;
+        // The normal's turn along x and y: dn = -S d, S the shape operator (positive bending
+        // away from the normal, as on the outside of a ball).
+        let dx = (n_at(frame.origin + frame.x * h) - n_at(frame.origin - frame.x * h)) * (0.5 / h);
+        let dy = (n_at(frame.origin + frame.y * h) - n_at(frame.origin - frame.y * h)) * (0.5 / h);
+        let ii = [dx.dot(frame.x), 0.5 * (dx.dot(frame.y) + dy.dot(frame.x)), dy.dot(frame.y)];
+        Wrap::Chart { frame, surface, sense, ii, round: None, scale: 1.0 }
+    }
+
+    /// The same `Chart` on a surface of revolution about `axis` (see `Chart`'s `round`).
+    pub fn round_about(self, axis: Frame) -> Wrap {
+        match self {
+            Wrap::Chart { frame, surface, sense, ii, scale, .. } => Wrap::Chart { frame, surface, sense, ii, round: Some(axis), scale },
+            w => w,
+        }
+    }
+
+    /// The same `Chart` with the shape's offsets in the face scaled by `k`.
+    pub fn scaled(self, k: f64) -> Wrap {
+        match self {
+            Wrap::Chart { frame, surface, sense, ii, round, .. } => Wrap::Chart { frame, surface, sense, ii, round, scale: k },
+            w => w,
+        }
+    }
+
+    /// How far the chart carries a point with offset `d` (in the placement's tangent plane)
+    /// along the face before the face's bend matters: all of it, or on a surface of
+    /// revolution only its part along the meridian (the rest goes round the axis). Scaled.
+    pub fn charted_reach(&self, d: Vec3) -> f64 {
+        match *self {
+            Wrap::Chart { frame, round: Some(axis), scale, .. } => {
+                let around = around_of(&axis, frame.origin);
+                let d = d - frame.z * d.dot(frame.z);
+                (d - around * d.dot(around)).length() * scale
+            }
+            Wrap::Chart { frame, scale, .. } => (d - frame.z * d.dot(frame.z)).length() * scale,
+            _ => (d - self.frame().z * d.dot(self.frame().z)).length(),
+        }
+    }
+
+    /// The largest normal curvature (1/mm) of a `Chart`'s face at its placement; 0 for others.
+    pub fn max_curvature(&self) -> f64 {
+        match *self {
+            Wrap::Chart { frame, ii: [a, b, c], round: Some(axis), .. } => {
+                // Along the meridian only.
+                let m = frame.z.cross(around_of(&axis, frame.origin));
+                let (mx, my) = (m.dot(frame.x), m.dot(frame.y));
+                (a * mx * mx + 2.0 * b * mx * my + c * my * my).abs()
+            }
+            Wrap::Chart { ii: [a, b, c], .. } => {
+                let m = 0.5 * (a + c);
+                let r = (0.25 * (a - c) * (a - c) + b * b).sqrt();
+                (m + r).abs().max((m - r).abs())
+            }
+            _ => 0.0,
+        }
+    }
+}
+
+/// The unit direction round `axis` at `p` (counter-clockwise about its z).
+fn around_of(axis: &Frame, p: Vec3) -> Vec3 {
+    let o = p - axis.origin;
+    let radial = (o - axis.z * o.dot(axis.z)).normalized();
+    axis.z.cross(radial)
 }
 
 impl Wrap {
     fn frame(&self) -> &Frame {
         match self {
-            Wrap::Cylinder { frame, .. } | Wrap::Cone { frame, .. } | Wrap::Sphere { frame, .. } | Wrap::Project { frame, .. } => frame,
+            Wrap::Cylinder { frame, .. } | Wrap::Cone { frame, .. } | Wrap::Sphere { frame, .. } | Wrap::Project { frame, .. } | Wrap::Chart { frame, .. } => frame,
         }
     }
 }
@@ -1391,6 +1485,46 @@ impl Warp for Wrap {
                 let a = rho / radius;
                 centre + (n0 * a.cos() + dir * a.sin()) * (radius + side * l.z)
             }
+            Wrap::Chart { ref surface, sense, ii: [a, b, c], round, scale, .. } => {
+                let d = d * scale;
+                // Round a surface of revolution: the part of the offset round the axis is left
+                // for the turn at the end, the rest (along the meridian) charted.
+                let (d, turn) = match round {
+                    Some(axis) => {
+                        let around = around_of(&axis, fr.origin);
+                        let o = fr.origin - axis.origin;
+                        let r0 = (o - axis.z * o.dot(axis.z)).length();
+                        let c = d.dot(around);
+                        (d - around * c, Some((axis, c / r0)))
+                    }
+                    None => (d, None),
+                };
+                let (lx, ly) = (d.dot(fr.x), d.dot(fr.y));
+                let r = (lx * lx + ly * ly).sqrt();
+                let q = if r > 1e-12 {
+                    let (cx, cy) = (lx / r, ly / r);
+                    let k = a * cx * cx + 2.0 * b * cx * cy + c * cy * cy;
+                    let kr = (k * r).clamp(-1.4, 1.4);
+                    let s = if kr.abs() < 1e-8 { r * (1.0 + kr * kr / 3.0) } else { r * kr.tan() / kr };
+                    fr.origin + d * (s / r)
+                } else {
+                    fr.origin + d
+                };
+                let uv = surface.project(q);
+                let on = surface.eval(uv.x, uv.y);
+                let n = surface.normal(uv.x, uv.y) * if sense { 1.0 } else { -1.0 };
+                let side = if fr.z.dot(n) >= 0.0 { 1.0 } else { -1.0 };
+                let p = on + n * (side * l.z);
+                match turn {
+                    Some((axis, psi)) => {
+                        let rel = p - axis.origin;
+                        let h = rel.dot(axis.z);
+                        let perp = rel - axis.z * h;
+                        axis.origin + axis.z * h + perp * psi.cos() + axis.z.cross(perp) * psi.sin()
+                    }
+                    None => p,
+                }
+            }
             Wrap::Project { ref surface, sense, .. } => {
                 let q = fr.origin + d;
                 let uv = surface.project(q);
@@ -1434,7 +1568,10 @@ impl Warp for Wrap {
                 let r = radius + nside * z * k;
                 Some(Surface::Cone { frame: axis, radius: r, half_angle: slope.atan() })
             }
+            // The layer on the face is the face's own surface (the same spline, so a join
+            // can tell it is); layers above or below it are fitted.
             Wrap::Project { .. } => None,
+            Wrap::Chart { ref surface, .. } => (z.abs() < 1e-12).then(|| surface.clone()),
         }
     }
 }

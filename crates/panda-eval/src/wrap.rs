@@ -32,6 +32,11 @@ pub(crate) enum FaceGeom {
     Round { axis: Frame, radius: f64, slope: f64, h0: f64, h1: f64, convex: bool, full: bool },
     /// A sphere (major 0) or torus: features stand out from its centre or tube.
     Ball { axis: Frame, major: f64, minor: f64, convex: bool, lat: (f64, f64), full: bool },
+    /// A free-form face (a spline side, a fillet's face): the surface under the placement,
+    /// whether the face's outward normal is the surface's own, and the tightest radius it
+    /// bends with under the feature (infinite where it is flat), and the axis when the face is
+    /// a surface of revolution (a revolved spline: features are rolled round it).
+    Free { surface: Surface, sense: bool, bend: f64, axis: Option<Frame> },
 }
 
 impl FaceGeom {
@@ -56,6 +61,8 @@ impl FaceGeom {
                 let origin = f.origin + radial * major + n * minor;
                 if convex { Frame { origin, x: east, y: north, z: n } } else { Frame { origin, x: -east, y: north, z: -n } }
             }
+            // No angle and height on a free-form face: placements come from `onfree`.
+            FaceGeom::Free { .. } => self.nearest(Vec3::ZERO),
         }
     }
 
@@ -77,6 +84,13 @@ impl FaceGeom {
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
                 self.frame_at(a, l.z.atan2(rho - major))
             }
+            FaceGeom::Free { ref surface, sense, .. } => {
+                let uv = surface.project(p);
+                let n = surface.normal(uv.x, uv.y) * if sense { 1.0 } else { -1.0 };
+                let x = if n.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
+                let x = (x - n * x.dot(n)).normalized();
+                Frame { origin: surface.eval(uv.x, uv.y), x, y: n.cross(x), z: n }
+            }
         }
     }
 
@@ -88,6 +102,13 @@ impl FaceGeom {
             FaceGeom::Round { axis, radius, slope, .. } => Some(Wrap::Cone { frame: *fr, axis, radius, slope }),
             FaceGeom::Ball { axis, major, minor, .. } if major == 0.0 => Some(Wrap::Sphere { frame: *fr, centre: axis.origin, radius: minor }),
             FaceGeom::Ball { axis, major, minor, convex, .. } => Some(Wrap::Project { frame: *fr, surface: Surface::Torus { frame: axis, major, minor }, sense: convex }),
+            FaceGeom::Free { ref surface, sense, axis, .. } => {
+                let w = Wrap::chart(*fr, surface.clone(), sense);
+                Some(match axis {
+                    Some(a) => w.round_about(a),
+                    None => w,
+                })
+            }
         }
     }
 
@@ -102,8 +123,57 @@ impl FaceGeom {
                 Some((r, 2.0 * PI * r))
             }
             FaceGeom::Ball { minor, .. } => Some((minor, PI * minor)),
+            // Projected, not rolled round: it cannot lap over itself, only fold where the face
+            // bends tighter than the feature is deep (checked after the wrap).
+            // Round a surface of revolution it is rolled, as on a cylinder.
+            FaceGeom::Free { bend, axis: Some(axis), .. } => {
+                let o = fr.origin - axis.origin;
+                Some((bend, 2.0 * PI * (o - axis.z * o.dot(axis.z)).length()))
+            }
+            FaceGeom::Free { bend, .. } => Some((bend, f64::INFINITY)),
         }
     }
+}
+
+/// The axis of a surface of revolution (a revolved spline side), when `s` is one: its lines
+/// of one parameter are circles, centred on one line square to them all.
+pub(crate) fn revolution_axis(s: &Surface) -> Option<Frame> {
+    let Surface::Spline(sp) = s else { return None };
+    let ((u0, u1), (v0, v1)) = (sp.domain_u(), sp.domain_v());
+    'way: for swap in [false, true] {
+        let ((a0, a1), (b0, b1)) = if swap { ((v0, v1), (u0, u1)) } else { ((u0, u1), (v0, v1)) };
+        let at = |a: f64, b: f64| if swap { s.eval(b, a) } else { s.eval(a, b) };
+        let mut found: Option<(Vec3, Vec3)> = None;
+        for t in [0.2, 0.5, 0.8] {
+            let b = b0 + (b1 - b0) * t;
+            let p: Vec<Vec3> = (0..5).map(|i| at(a0 + (a1 - a0) * (0.1 + 0.2 * i as f64), b)).collect();
+            let (ab, ac) = (p[2] - p[0], p[4] - p[0]);
+            let n = ab.cross(ac);
+            let size = ab.length().max(ac.length());
+            if n.length() < 1e-6 * size * size {
+                continue 'way;
+            }
+            let c = p[0] + (n.cross(ab) * ac.dot(ac) + ac.cross(n) * ab.dot(ab)) * (1.0 / (2.0 * n.dot(n)));
+            let n = n.normalized();
+            let r = c.distance(p[0]);
+            let tol = 1e-6 * (1.0 + r);
+            if [p[1], p[3]].iter().any(|q| (q.distance(c) - r).abs() > tol || (*q - c).dot(n).abs() > tol) {
+                continue 'way;
+            }
+            match found {
+                None => found = Some((c, n)),
+                Some((c0, n0)) => {
+                    if n.cross(n0).length() > 1e-6 || (c - c0).cross(n0).length() > tol {
+                        continue 'way;
+                    }
+                }
+            }
+        }
+        let (c, n) = found?;
+        let x = if n.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };
+        return Some(Frame::new(c, n, x));
+    }
+    None
 }
 
 /// Should this shape be wrapped onto the face? Text on any curved face, and anything with a
@@ -169,12 +239,73 @@ pub(crate) fn tool(sh: &Shape, profile: &Profile, geom: &FaceGeom, fr: &Frame, c
         let inward = if cutting { h } else { 0.0 };
         let outward = if cutting { 0.0 } else { h };
         let concave = matches!(geom, FaceGeom::Round { convex: false, .. } | FaceGeom::Ball { convex: false, .. });
-        if (!concave && inward >= r * 0.9) || (concave && outward >= r * 0.9) {
+        // (A free-form face may bend either way under the feature: both count.)
+        let free = matches!(geom, FaceGeom::Free { .. });
+        if (!concave && inward >= r * 0.9) || ((concave || free) && outward >= r * 0.9) {
             return Err(Fail::D(Diag::error("E0663", format!("`{name}` goes {} mm in or out of a face curved round {} mm: too deep to follow it", trim(h), trim((r * 10.0).round() / 10.0)), span).fix("make it shallower")));
         }
     }
-    let (body, _) = deform(&flat, &w, FIT_TOL).map_err(kernel)?;
-    Ok(body)
+    if !matches!(geom, FaceGeom::Free { .. }) {
+        let (body, _) = deform(&flat, &w, FIT_TOL).map_err(kernel)?;
+        return Ok(body);
+    }
+    // A free-form face. Lengths are kept out from the placement point by the face's bend
+    // there (round a surface of revolution, along its meridian): past about 70 degrees round
+    // it the chart no longer holds. Projected onto a face that bends hard under it, the shape
+    // can also fold over itself.
+    let corners = |f: &Body| {
+        f.bounds().map(|(lo, hi)| {
+            [lo, hi, panda_geom::v3(lo.x, hi.y, lo.z), panda_geom::v3(hi.x, lo.y, hi.z), panda_geom::v3(lo.x, lo.y, hi.z), panda_geom::v3(hi.x, hi.y, lo.z)]
+        })
+    };
+    let k = w.max_curvature();
+    let attempt = |w: &Wrap| -> Result<Body, String> {
+        let reach = corners(&flat).map_or(0.0, |cs| cs.iter().map(|p| w.charted_reach(*p - fr.origin)).fold(0.0, f64::max));
+        if reach * k > 1.2 {
+            return Err(format!("`{name}` reaches {} mm from its point, but the face bends round {} mm there: projected, it would not follow the face", trim((reach * 10.0).round() / 10.0), trim((1.0 / k * 10.0).round() / 10.0)));
+        }
+        match deform(&flat, w, FIT_TOL) {
+            Ok((body, report)) if report.min_stretch > 0.05 => Ok(body),
+            Ok(_) => Err(format!("`{name}` folds over itself projected onto this face: the face bends too hard under it")),
+            // (Its fix, for a bend or pinch of the whole part, is not this one's.)
+            Err(e) => Err(e.message),
+        }
+    };
+    let msg = match attempt(&w) {
+        Ok(body) => return Ok(body),
+        Err(e) => e,
+    };
+    // The fix: the size (or reach) at which it does follow the face, tried here.
+    let text = match &sh.kind {
+        ShapeKind::Freeform(spec) if let Spec::Text(t) = spec.as_ref() => Some(t.size),
+        _ => None,
+    };
+    let fix = (|| {
+        let reach = corners(&flat).map_or(0.0, |cs| cs.iter().map(|p| w.charted_reach(*p - fr.origin)).fold(0.0, f64::max)).max(1e-9);
+        let mut f = if reach * k > 1.2 { 1.2 / k / reach * 0.95 } else { 0.8 };
+        for _ in 0..5 {
+            // As written: a size to a tenth, a reach to a tenth of a mm.
+            let (f2, said) = match text {
+                Some(size) => {
+                    let sz = ((size * f) * 10.0).floor() / 10.0;
+                    (sz / size, format!("make it smaller: `size: {}` fits (built here to check); or put it where the face is gentler", trim(sz)))
+                }
+                None => {
+                    let r = ((reach * f) * 10.0).floor() / 10.0;
+                    (r / reach, format!("make it reach {} mm or less from its point (built here to check), or put it where the face is gentler", trim(r)))
+                }
+            };
+            if f2 <= 0.05 {
+                break;
+            }
+            if attempt(&w.clone().scaled(f2)).is_ok() {
+                return Some(said);
+            }
+            f = f2 * 0.8;
+        }
+        None
+    })();
+    Err(Fail::D(Diag::error("E0663", msg, span).fix(fix.unwrap_or_else(|| "put it where the face bends more gently".to_string()))))
 }
 
 /// The wrapped shape joined straight to a whole cylinder or ball face it lies inside, without
@@ -202,6 +333,7 @@ fn contact_tool(sh: &Shape, profile: &Profile, geom: &FaceGeom, fr: &Frame, cutt
     match geom {
         FaceGeom::Round { slope, .. } if slope.abs() < 1e-12 => {}
         FaceGeom::Ball { major, .. } if *major == 0.0 => {}
+        FaceGeom::Free { surface: Surface::Spline(_), .. } => {}
         _ => return None,
     }
     let h = sh.h.filter(|h| *h > 0.0)?;
@@ -233,5 +365,7 @@ pub(crate) fn describe(geom: &FaceGeom) -> &'static str {
         FaceGeom::Round { .. } => ", wrapped round the cone",
         FaceGeom::Ball { major, .. } if *major == 0.0 => ", wrapped over the ball",
         FaceGeom::Ball { .. } => ", projected onto the ring",
+        FaceGeom::Free { axis: Some(_), .. } => ", wrapped round the revolved free-form face",
+        FaceGeom::Free { .. } => ", projected onto the free-form face",
     }
 }

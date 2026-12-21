@@ -269,7 +269,7 @@ fn a_diamond_knurl_on_a_flat_face() {
 #[test]
 fn texture_mistakes_are_explained() {
     let cases = [
-        ("grip = cut knurl(pitch: 2, depth: 0.5, angle: 30 deg) on rod.side", "E0664"),
+        ("grip = cut knurl(pitch: 40, depth: 0.5, angle: 30 deg) on rod.side", "E0664"),
         ("grip = cut knurl(pitch: 1, depth: 0.5) on rod.side", "E0664"),
         ("grip = add knurl(pitch: 2, depth: 0.5) on rod.side", "E0664"),
         ("grip = cut knurl(pitch: 2, depth: 0.5)", "E0664"),

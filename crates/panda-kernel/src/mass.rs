@@ -10,7 +10,7 @@
 use crate::topo::{Body, FaceId};
 use crate::memo::FaceMemo;
 use panda_geom::{PCurve, Surface, Vec2, Vec3, gauss};
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
 /// Per face: [volume part, x, y, z moments, area, vector area x, y, z].
 const N: usize = 8;
@@ -161,6 +161,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
     // split into pieces of at most pi/4.
     let periodic_u = s.u_period().is_some();
     let flat = matches!(s, Surface::Plane { .. } | Surface::Cylinder { .. });
+    let revolved = matches!(s, Surface::Cylinder { .. } | Surface::Cone { .. } | Surface::Sphere { .. } | Surface::Torus { .. });
     // Q(u, v) = integral from 0 to u of f(s, v) ds, all five quantities at once.
     // On a spline face Q starts from a u in the middle of the face (any constant will do):
     // the integrals in u are then half as long.
@@ -215,6 +216,33 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                 };
                 for k in 0..N {
                     acc[k] += r[k];
+                }
+            }
+            return acc;
+        }
+        if revolved {
+            // On a surface of revolution (u the angle round its axis) the point is linear in
+            // cos u and sin u, the normal too and its length does not change with u: the
+            // integrand is a trigonometric polynomial of degree 2 in u, found exactly from
+            // five samples and integrated in closed form.
+            let mut f = [[0.0; N]; 5];
+            for (k, fk) in f.iter_mut().enumerate() {
+                *fk = integrand(TAU * k as f64 / 5.0, v);
+            }
+            let mut acc = [0.0; N];
+            for i in 0..N {
+                let c0 = f.iter().map(|x| x[i]).sum::<f64>() / 5.0;
+                acc[i] = c0 * u;
+                for m in 1..=2 {
+                    let mf = m as f64;
+                    let (mut cm, mut sm) = (0.0, 0.0);
+                    for (k, fk) in f.iter().enumerate() {
+                        let a = mf * TAU * k as f64 / 5.0;
+                        cm += fk[i] * a.cos();
+                        sm += fk[i] * a.sin();
+                    }
+                    let (cm, sm) = (0.4 * cm, 0.4 * sm);
+                    acc[i] += cm * (mf * u).sin() / mf + sm * (1.0 - (mf * u).cos()) / mf;
                 }
             }
             return acc;

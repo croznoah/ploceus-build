@@ -798,6 +798,20 @@ impl Ev {
             None => None,
             Some((v, ds)) => Some(crate::freeform::draft_taper(v, *ds, &sh.kind)?),
         };
+        // A rib's draft leans its two flat sides in going up from the floor (`t` is its
+        // thickness there): it thins toward its tip, which must stay printable.
+        let mut rib_note = String::new();
+        let taper = match (taper, &gusset_geo, &draft) {
+            (Some(tp), Some(g), Some((v, ds))) => {
+                let (tp, note) = crate::everyday::rib_draft(g, tp, matches!(v, Value::Words(w) if w.len() == 1 && w[0] == "auto"), crate::printer::current().min_wall(), name, &pm.name, *ds)?;
+                rib_note = note.0;
+                if let Some(w) = note.1 {
+                    self.diags.push(w);
+                }
+                tp
+            }
+            (t, _, _) => t,
+        };
         let mut tools: Vec<Body> = Vec::new();
         let mut insts: Vec<Inst> = Vec::new();
         // Where lettering stands, for joining it to its face without a general boolean.
@@ -879,8 +893,15 @@ impl Ev {
             let sag = sag + if lean > 0.0 { reach * lean + 1e-3 } else { 0.0 };
             // Text on a curved face, or a flat outline told to `wrap`: drawn flat and wrapped
             // onto the face, its depth along the face's normal everywhere.
-            if crate::wrap::wraps(sh, t.round.is_some() || t.ball.is_some(), wrap.is_some()) {
-                let geom = face_geom(t);
+            if crate::wrap::wraps(sh, t.round.is_some() || t.ball.is_some() || t.free.is_some(), wrap.is_some()) {
+                let geom = match (&t.free, pm.body.as_ref()) {
+                    // A free-form face: the surface under the placement, projected onto.
+                    (Some(fp), Some(b)) if t.round.is_none() && t.ball.is_none() => {
+                        let f = fp.nearest_face(b, fr.origin);
+                        crate::wrap::FaceGeom::Free { surface: b.surface_of(f).clone(), sense: b.faces[f.ix()].sense, bend: fp.bend(b, &fr), axis: crate::wrap::revolution_axis(b.surface_of(f)) }
+                    }
+                    _ => face_geom(t),
+                };
                 let mut tool = crate::wrap::tool(sh, &profile, &geom, &fr, cutting, name, span)?;
                 if multi {
                     for face in &mut tool.faces {
@@ -896,9 +917,6 @@ impl Ev {
                 continue;
             }
             if crate::text::is_text(sh) {
-                if t.free.is_some() {
-                    return Err(crate::text::free_face(span));
-                }
                 text_at.push(fr);
             }
             let tool = if let Some(cb) = &comp {
@@ -1039,6 +1057,7 @@ impl Ev {
                             .map_err(|e| kernel(e, span))?
                         } else {
                             match taper {
+                                Some(t) if gusset_geo.is_some() => panda_kernel::extrude_tilted_caps(&start, &profile, h + sag, t, &ExtrudeNames::new(name)),
                                 Some(t) => panda_kernel::extrude_drafted(&start, &profile, h + sag, t, sag, &ExtrudeNames::new(name)),
                                 None => extrude(&start, &profile, h + sag, &ExtrudeNames::new(name)),
                             }
@@ -1050,7 +1069,7 @@ impl Ev {
             let mut tool = tool;
             crate::everyday::split_named_roles(&mut tool);
             if gusset_geo.is_some() {
-                crate::everyday::name_gusset_sides(&mut tool);
+                crate::everyday::name_gusset_sides_along(&mut tool, fr.z);
             }
             world_sides(&mut tool, cutting);
             if multi {
@@ -1229,6 +1248,7 @@ impl Ev {
         // lies square to the cut's axis caps part of it.
         if matches!(mode, Mode::Add) && !pm.reference {
             let b = &new_body;
+            let by_edge = faces_by_edge(b);
             let mut capped: Vec<String> = Vec::new();
             for (fi, f) in b.faces.iter().enumerate() {
                 if f.tag.feature != name {
@@ -1241,7 +1261,7 @@ impl Ev {
                 }
                 for l in &f.loops {
                     for c in &b.loops[l.ix()].coedges {
-                        for g in b.edge_faces(b.coedges[c.ix()].edge) {
+                        for &g in &by_edge[b.coedges[c.ix()].edge.ix()] {
                             let t = &b.faces[g.ix()].tag;
                             if t.feature == name || capped.contains(&t.feature) {
                                 continue;
@@ -1296,6 +1316,7 @@ impl Ev {
         if matches!(mode, Mode::Cut) && on.is_some() {
             let starts: Vec<Vec3> = frames.iter().map(|(f, _)| f.origin).collect();
             let b = &new_body;
+            let by_edge = faces_by_edge(b);
             for (fi, f) in b.faces.iter().enumerate() {
                 if f.tag.feature != name {
                     continue;
@@ -1303,7 +1324,7 @@ impl Ev {
                 for l in &f.loops {
                     for c in &b.loops[l.ix()].coedges {
                         let e = b.coedges[c.ix()].edge;
-                        for g in b.edge_faces(e) {
+                        for &g in &by_edge[e.ix()] {
                             if g.ix() == fi {
                                 continue;
                             }
@@ -1312,7 +1333,15 @@ impl Ev {
                                 continue;
                             }
                             // The face it was cut into holds the start point of some instance.
-                            let entry = starts.iter().any(|p| b.surface_of(g).implicit(*p).is_some_and(|(v, gr)| v.abs() <= 1e-6 * gr.length().max(1.0)));
+                            // (A free-form surface has no implicit form: the point's distance to it.)
+                            let entry = starts.iter().any(|p| match b.surface_of(g).implicit(*p) {
+                                Some((v, gr)) => v.abs() <= 1e-6 * gr.length().max(1.0),
+                                None => {
+                                    let s = b.surface_of(g);
+                                    let uv = s.project(*p);
+                                    s.eval(uv.x, uv.y).distance(*p) <= 1e-6
+                                }
+                            });
                             let label = gf.tag.to_string();
                             if entry {
                                 if !entered.contains(&gf.tag.feature) {
@@ -1645,8 +1674,9 @@ impl Ev {
             }
             heads = format!(", screw heads on the {} side, screws pointing {}", dirs.join(" / "), dirs.iter().map(|d| lean_name(-dir_of(d))).collect::<Vec<_>>().join(" / "));
         }
-        let drafted = draft.as_ref().and(taper).map(|t| format!(", draft {}°", trim(t.atan().to_degrees()))).unwrap_or_default();
-        Ok(format!("{placed}{fit_note}{extra}{follows}{drafted}{breaks}{heads}{behind}{joins}"))
+        let drafted = draft.as_ref().and(taper).filter(|_| rib_note.is_empty()).map(|t| format!(", draft {}°", trim(t.atan().to_degrees()))).unwrap_or_default();
+        // (The rib's draft after `extra`, which a mirror writes afresh.)
+        Ok(format!("{placed}{fit_note}{extra}{rib_note}{follows}{drafted}{breaks}{heads}{behind}{joins}"))
     }
 
     /// `fillet <edges> <size>` / `chamfer <edges> <size>`.
@@ -4246,4 +4276,15 @@ fn axis_size(x: f64, y: f64, z: f64, v: Vec3, span: Span) -> R<f64> {
                 .fix("give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`"),
         ))
     }
+}
+
+/// The faces on each edge (as `Body::edge_faces` gives them), made once for a whole body:
+/// asked edge by edge on a body of thousands of faces (a knurl), the scan over every coedge
+/// each time adds up.
+fn faces_by_edge(b: &Body) -> Vec<Vec<FaceId>> {
+    let mut out = vec![Vec::new(); b.edges.len()];
+    for (i, c) in b.coedges.iter().enumerate() {
+        out[c.edge.ix()].push(b.face_of_coedge(panda_kernel::topo::CoedgeId(i as u32)));
+    }
+    out
 }

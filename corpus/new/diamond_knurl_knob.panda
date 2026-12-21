@@ -1,0 +1,18 @@
+design diamond_knurl_knob "Volume knob with a diamond-knurled grip, on a D-flat shaft"
+
+// Requirements
+// - A 28 mm knob, 16 mm tall, diamond knurled round its side for grip.
+// - A D-flat bore for a 6 mm potentiometer shaft, stopping 3 mm under the top.
+// - A pointer line on top.
+
+param d       = 28 in 20..40
+param h       = 16 in 12..24
+param shaft_d = 6  in 3..8
+
+part knob material PLA {
+  body    = cylinder(d: d, h: h)
+  bore    = cut hole(d: shaft_d + 0.2, flat: shaft_d * 0.75 + 0.1, depth: h - 3) on body.bottom
+  grip    = cut knurl(pitch: 2, depth: 0.5, angle: 30 deg) on body.side
+  pointer = cut slot(8, 1.2, depth: 0.8) on body.top at {y: d / 2 - 6}
+}
+check single_solid(knob)

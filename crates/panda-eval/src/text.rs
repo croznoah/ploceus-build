@@ -194,11 +194,6 @@ pub(crate) fn is_text(sh: &Shape) -> bool {
     matches!(&sh.kind, ShapeKind::Freeform(spec) if matches!(spec.as_ref(), Spec::Text(_)))
 }
 
-/// Refusal for lettering on a free-form (spline) face: flat, round and ball faces take it.
-pub(crate) fn free_face(span: Span) -> Fail {
-    Fail::D(Diag::warning("E0921", "text on a free-form face (a spline side, a fillet's face) is not built yet: flat, round and ball faces take it", span).fix("put the text on a flat, round or ball face, or cut a shallow flat pocket on this face first and put it there"))
-}
-
 /// Lettering joined to the flat face it stands on (or is cut into) directly, when it lies
 /// wholly inside that face with nothing else in the way; None to use the general boolean.
 pub(crate) fn imprint(body: &Body, sh: &Shape, fr: &Frame, feature: &str, op: panda_kernel::BoolOp) -> Option<Body> {

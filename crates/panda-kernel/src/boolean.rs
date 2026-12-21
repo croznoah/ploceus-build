@@ -435,12 +435,32 @@ fn dist_to_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
 #[derive(Default)]
 struct Pool {
     pts: Vec<Vec3>,
+    /// The points by grid cell (`TOL` wide), so a lookup tries only the 27 cells round it.
+    grid: std::collections::HashMap<[i64; 3], Vec<usize>>,
 }
 
 impl Pool {
+    fn cell(p: Vec3) -> [i64; 3] {
+        [(p.x / TOL).floor() as i64, (p.y / TOL).floor() as i64, (p.z / TOL).floor() as i64]
+    }
     fn add(&mut self, p: Vec3) -> usize {
-        // Linear scan: bodies here have hundreds of vertices. A grid goes here when that changes.
-        if let Some(i) = self.pts.iter().position(|q| q.distance(p) <= TOL) {
+        // The first point added within TOL (as a scan in order would find it).
+        let c = Pool::cell(p);
+        let mut found: Option<usize> = None;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(ids) = self.grid.get(&[c[0] + dx, c[1] + dy, c[2] + dz]) {
+                        for &i in ids {
+                            if self.pts[i].distance(p) <= TOL && found.is_none_or(|f| i < f) {
+                                found = Some(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(i) = found {
             return i;
         }
         if let Ok(w) = std::env::var("PANDA_POOL_WATCH") {
@@ -450,6 +470,7 @@ impl Pool {
             }
         }
         self.pts.push(p);
+        self.grid.entry(c).or_default().push(self.pts.len() - 1);
         self.pts.len() - 1
     }
 }
@@ -459,6 +480,9 @@ struct SrcEdge {
     curve: Curve,
     t0: f64,
     t1: f64,
+    /// For a section: the box of the two faces it was trimmed to (it lies in both), for
+    /// curves with no closed-form box.
+    within: Option<(Vec3, Vec3)>,
 }
 
 #[derive(Clone, Debug)]
@@ -549,14 +573,31 @@ impl Fuse {
         for v in a.vertices.iter().chain(&b.vertices) {
             pool.add(v.point);
         }
+        // Each edge lies in the faces it bounds: in the box they share.
+        let mut within: Vec<Option<(Vec3, Vec3)>> = vec![None; a.edges.len() + b.edges.len()];
+        for (fi, f) in faces.iter().enumerate() {
+            let (body, off) = if fi < n_a { (a, 0) } else { (b, a.edges.len()) };
+            let face = &body.faces[if fi < n_a { fi } else { fi - n_a }];
+            for &l in &face.loops {
+                for &c in &body.loops[l.ix()].coedges {
+                    let w = &mut within[off + body.coedges[c.ix()].edge.ix()];
+                    *w = Some(match *w {
+                        Some((lo, hi)) => (lo.max(f.lo), hi.min(f.hi)),
+                        None => (f.lo, f.hi),
+                    });
+                }
+            }
+        }
         let src: Vec<SrcEdge> = a
             .edges
             .iter()
             .chain(&b.edges)
-            .map(|e| SrcEdge {
+            .zip(within)
+            .map(|(e, within)| SrcEdge {
                 curve: e.curve.clone(),
                 t0: e.t0,
                 t1: e.t1,
+                within,
             })
             .collect();
         let nf = faces.len();
@@ -575,9 +616,10 @@ impl Fuse {
     }
 
     fn run(mut self, op: BoolOp) -> Result<Body, KernelError> {
-        self.intersect_faces()?;
         let prof = std::env::var_os("PANDA_PROF").is_some();
         let clock = std::time::Instant::now();
+        self.intersect_faces()?;
+        if prof { eprintln!("  intersect_faces {:?}", clock.elapsed()); }
         let (pieces, src_pieces) = self.split_edges();
         if prof { eprintln!("  split_edges {:?} pieces {}", clock.elapsed(), pieces.len()); }
         let mut subs = Vec::new();
@@ -769,10 +811,12 @@ impl Fuse {
                     self.same_domain[ib].push(ia);
                 }
                 PairCut::Curves(cs) => {
+                    let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
+                    let within = Some((fa.lo.max(fb.lo), fa.hi.min(fb.hi)));
                     for (c, t0, t1) in cs {
                         self.pool.add(c.eval(t0));
                         self.pool.add(c.eval(t1));
-                        self.src.push(SrcEdge { curve: c, t0, t1 });
+                        self.src.push(SrcEdge { curve: c, t0, t1, within });
                         let k = self.src.len() - 1;
                         self.sections_on[ia].push(k);
                         self.sections_on[ib].push(k);
@@ -918,11 +962,23 @@ impl Fuse {
         let mut pieces: Vec<Piece> = Vec::new();
         let mut by_ends: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
         let mut src_pieces = Vec::with_capacity(self.src.len());
+        // The points so far by x, so each edge looks only at those in its box (and at any
+        // added since, few).
+        let mut base = self.pool.pts.len();
+        let mut by_x: Vec<(f64, usize)> = self.pool.pts.iter().enumerate().map(|(i, p)| (p.x, i)).collect();
+        by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
         for s in self.src.clone() {
+            if self.pool.pts.len() > base + 256 {
+                base = self.pool.pts.len();
+                by_x = self.pool.pts.iter().enumerate().map(|(i, p)| (p.x, i)).collect();
+                by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
             let eps = param_eps(&s.curve);
             let mut ts = vec![s.t0, s.t1];
             let (lo, hi) = src_box(&s);
-            for &p in &self.pool.pts {
+            let first = by_x.partition_point(|&(x, _)| x < lo.x);
+            let near: Vec<usize> = by_x[first..].iter().take_while(|&&(x, _)| x <= hi.x).map(|&(_, i)| i).chain(base..self.pool.pts.len()).collect();
+            for p in near.into_iter().map(|i| self.pool.pts[i]) {
                 if p.x < lo.x || p.y < lo.y || p.z < lo.z || p.x > hi.x || p.y > hi.y || p.z > hi.z {
                     continue;
                 }
@@ -1633,10 +1689,14 @@ impl Fuse {
             .collect();
         used.sort_unstable();
         used.dedup();
+        // The used pieces by the x of their middles, so each face looks only at those in its box.
+        let mut by_x: Vec<(f64, usize)> = used.iter().map(|&p| (pieces[p].mid().x, p)).collect();
+        by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut piece_bounds: HashMap<usize, (Vec3, Vec3)> = HashMap::new();
         for s in kept {
             let f = &self.faces[s.gi];
-            let mine: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
+            let mut mine: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
+            mine.sort_unstable();
             let loops: Vec<UvLoop> = s
                 .loops
                 .iter()
@@ -1661,8 +1721,9 @@ impl Fuse {
                 lo = lo.min(a);
                 hi = hi.max(b);
             }
-            for &p in &used {
-                if mine.contains(&p) {
+            let first = by_x.partition_point(|&(x, _)| x < lo.x - TOL);
+            for &(_, p) in by_x[first..].iter().take_while(|&&(x, _)| x <= hi.x + TOL) {
+                if mine.binary_search(&p).is_ok() {
                     continue;
                 }
                 let m = pieces[p].mid();
@@ -2168,6 +2229,23 @@ fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
         let d = v3(d[0], d[1], d[2]).normalized();
         let mut hits = 0;
         for f in faces {
+            // The ray misses the face's box (a little grown): it misses the face.
+            let (mut t0, mut t1) = (-1.0f64, f64::INFINITY);
+            for (o, dd, lo, hi) in [(p.x, d.x, f.lo.x, f.hi.x), (p.y, d.y, f.lo.y, f.hi.y), (p.z, d.z, f.lo.z, f.hi.z)] {
+                let (lo, hi) = (lo - 20.0 * TOL, hi + 20.0 * TOL);
+                if dd.abs() < 1e-300 {
+                    if o < lo || o > hi {
+                        t1 = -2.0;
+                    }
+                } else {
+                    let (a, b) = ((lo - o) / dd, (hi - o) / dd);
+                    t0 = t0.max(a.min(b));
+                    t1 = t1.min(a.max(b));
+                }
+            }
+            if t1 < t0 || t1 < -TOL {
+                continue;
+            }
             for s in intersect::ray_surface(p, d, &f.surf) {
                 let q = p + d * s;
                 if s <= TOL {
@@ -2238,17 +2316,21 @@ fn trace(
     }
     // Nodes: a vertex at one (u, v) position (a seam vertex has two).
     let mut nodes: Vec<(usize, Vec2)> = Vec::new();
+    // The nodes of each vertex, in the order made (the first that matches is taken).
+    let mut of_vertex: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut node = |vid: usize, uv: Vec2| -> usize {
-        if let Some(i) = nodes
+        let mine = of_vertex.entry(vid).or_default();
+        if let Some(&i) = mine
             .iter()
             // One vertex reached along two curves can land a little apart in (u, v) where a
             // curve's parameter is ill-conditioned (a section's turning point); its copies
             // across a seam are a whole period apart.
-            .position(|&(v, q)| v == vid && (q - uv).length() < 1e-4)
+            .find(|&&i| (nodes[i].1 - uv).length() < 1e-4)
         {
             return i;
         }
         nodes.push((vid, uv));
+        mine.push(nodes.len() - 1);
         nodes.len() - 1
     };
     let mut ends = Vec::with_capacity(hes.len());
@@ -2419,10 +2501,14 @@ fn trace(
             used[cur] = true;
             cyc.push(cur);
             let n = ends[cur].1;
+            // One way on (besides straight back along the same piece), away from a singular
+            // point: no angles to compare.
+            let others: Vec<usize> = out_of[n].iter().copied().filter(|&o| twin[cur] != Some(o)).collect();
+            let only = (others.len() == 1 && !singular(nodes[n].1)).then(|| others[0]);
             // Turn as far clockwise as possible: smallest clockwise angle from the way back.
-            let (reference, k_ref, l_ref, lt_ref) = dir(&hes[cur], false);
-            let mut best: Option<((f64, f64, f64, f64), usize)> = None;
-            for &o in &out_of[n] {
+            let (reference, k_ref, l_ref, lt_ref) = if only.is_some() { (0.0, 0.0, 0.0, 0.0) } else { dir(&hes[cur], false) };
+            let mut best: Option<((f64, f64, f64, f64), usize)> = only.map(|o| ((0.0, 0.0, 0.0, 0.0), o));
+            for &o in if only.is_some() { &[][..] } else { &out_of[n][..] } {
                 let (a, k, l, lt) = dir(&hes[o], true);
                 let mut cw = (reference - a).rem_euclid(TAU);
                 // Near-tangent directions come out of tangent intersections only to ~1e-8 rad,
@@ -2494,7 +2580,9 @@ fn trace(
             // Along the row of a singular point (a cone's apex) to another copy of the vertex,
             // if that turns less far than every edge here; then on from that copy, turning as
             // far clockwise as possible from the way back along the row.
-            if let Some((pn, row_a)) = pole_jump(&nodes, &out_of, n, &hes[cur], &pieces[hes[cur].piece], &m, singular) {
+            if only.is_none()
+                && let Some((pn, row_a)) = pole_jump(&nodes, &out_of, n, &hes[cur], &pieces[hes[cur].piece], &m, singular)
+            {
                 let cw = (reference - row_a).rem_euclid(TAU);
                 if best.is_none_or(|(b, _)| cw < b.0 - 1e-9) {
                     let back = row_a + PI;
@@ -2814,7 +2902,10 @@ fn src_box(s: &SrcEdge) -> (Vec3, Vec3) {
     match &s.curve {
         Curve::Line { origin, dir } => bound(&mut [*origin + *dir * s.t0, *origin + *dir * s.t1].into_iter()),
         Curve::Circle { frame, radius } => {
-            let r = v3(*radius, *radius, *radius);
+            // The whole circle's box: r sqrt(1 - n_i^2) each way along axis i.
+            let n = frame.z;
+            let e = |c: f64| *radius * (1.0 - c * c).max(0.0).sqrt();
+            let r = v3(e(n.x), e(n.y), e(n.z));
             (frame.origin - r - pad, frame.origin + r + pad)
         }
         Curve::Spline(c) if !c.closed && s.t0 <= s.t1 && c.weights.iter().all(|w| *w > 0.0) => {
@@ -2825,7 +2916,10 @@ fn src_box(s: &SrcEdge) -> (Vec3, Vec3) {
             let (a, b) = (span(s.t0), span(s.t1));
             bound(&mut c.ctrl[a - p..=b.min(c.ctrl.len() - 1)].iter().copied())
         }
-        _ => all,
+        _ => match s.within {
+            Some((lo, hi)) => (lo - pad, hi + pad),
+            None => all,
+        },
     }
 }
 
