@@ -45,3 +45,29 @@ fn booleans_on_a_healed_import_build() {
     assert!((u + i - va - vb).abs() < tol, "union {u} + intersect {i} != {va} + {vb}");
     assert!((s - (va - i)).abs() < tol, "subtract {s} != {va} - {i}");
 }
+
+/// Two fillets the parameter sweep refused with E0520 "section does not lie on the surface"
+/// (`h-edit-enclosure` at `ear_t = 3`, `o-doorstop` at length 192, width 41, heel_h 39,
+/// ramp_l 130, tab_h 53, finger 27): a section split at a vertex another face pair found
+/// left a piece beyond the rounding tool's face, where its surface does not reach; it was
+/// kept on both faces and had no pcurve there. Kept only where it lies on both faces (one
+/// decision per piece), the rounds build valid and close.
+#[test]
+fn fillets_the_sweep_refused_with_e0520_build() {
+    let load = |p: &str| dump::load(&std::fs::read_to_string(format!("{}/tests/data/{p}", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+    let cases: [(&str, Vec<u32>, f64, &str); 2] = [
+        ("enclosure_ear3_base_r.brep", vec![0, 4, 7, 11, 14, 17, 20, 23, 27, 34], 2.0, "base_r"),
+        ("doorstop_soft.brep", vec![11, 16, 28, 29], 1.5, "soft"),
+    ];
+    for (file, edges, r, name) in cases {
+        let b = load(file);
+        let edges: Vec<EdgeId> = edges.into_iter().map(EdgeId).collect();
+        let out = blend_sized(&b, &edges, BlendKind::Fillet, Size::constant(r), name).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let ck = check(&out);
+        assert!(ck.is_valid(), "{file}: {:?}", ck.problems);
+        assert!(tessellate(&out, &MeshParams::default()).is_watertight(), "{file}: mesh not watertight");
+        // A fillet only takes material off a convex edge (these are), a little of it.
+        let (v0, v1) = (mass_props(&b).volume, mass_props(&out).volume);
+        assert!(v1 < v0 && v1 > 0.99 * v0, "{file}: volume {v0} -> {v1}");
+    }
+}
