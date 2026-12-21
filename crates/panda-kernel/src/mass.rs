@@ -161,7 +161,6 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
     // split into pieces of at most pi/4.
     let periodic_u = s.u_period().is_some();
     let flat = matches!(s, Surface::Plane { .. } | Surface::Cylinder { .. });
-    let plane = matches!(s, Surface::Plane { .. });
     let revolved = matches!(s, Surface::Cylinder { .. } | Surface::Cone { .. } | Surface::Sphere { .. } | Surface::Torus { .. });
     // Q(u, v) = integral from 0 to u of f(s, v) ds, all five quantities at once.
     // On a spline face Q starts from a u in the middle of the face (any constant will do):
@@ -247,10 +246,6 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                 }
             }
             return acc;
-        }
-        if plane {
-            // Polynomial of degree 2 in u: an 8-point rule is exact.
-            return integrate5_rule(0.0, u, 1, gauss::rule8(), |s| integrand(s, v));
         }
         let pieces = if periodic_u {
             ((u.abs() / FRAC_PI_4).ceil() as usize).clamp(1, 64)
@@ -418,10 +413,6 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                     }
                 }
                 acc
-            } else if plane && matches!(pc, PCurve::Line { .. }) {
-                // Q is a polynomial of degree 3 in (u, v), so along a straight line in (u, v)
-                // the integrand is one of degree 3: an 8-point rule is exact.
-                integrate5_rule(t0, t1, 1, gauss::rule8(), along)
             } else {
                 integrate5(t0, t1, pieces, along)
             };

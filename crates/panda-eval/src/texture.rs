@@ -502,16 +502,17 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
                 if h.fit().is_none() {
                     return Err(Fail::D(err(format!("a round face {} across has room for fewer than 3 grooves {} apart", trim(2.0 * rmin), trim(pitch)), span).fix("make `pitch` smaller")));
                 }
-                if slope.abs() <= 1e-9 {
-                    shown = h.angle_at(*radius);
-                }
+                // The angle at the face's middle radius (on a cone the digest adds how it runs).
+                shown = h.angle_at(0.5 * (h.r(ha) + h.r(hb)));
                 // The tops stand out of the face, but not so far that neighbours of a hand
                 // (side by side, not joined) overlap there: under half a groove spacing wide.
                 let perp = |r: f64| TAU * r * h.angle_at(r).cos() / h.n as f64;
                 let cap = 0.5 * perp(h.r(ha)).min(perp(h.r(hb))) - depth - 0.03;
-                let s = sag(geom, depth + 0.5);
+                // How far the face falls away under a groove's top, at its widest (`cap` out).
+                let s = sag(geom, depth + cap.max(0.0) + 0.03);
                 if cap < s + 0.06 {
-                    return Err(Fail::D(err(format!("grooves {} deep {} apart leave no ridge between them", trim(depth), trim(pitch)), span).fix(format!("make `pitch` larger (at least {}) or `depth` smaller", trim(((2.0 * (depth + s + 0.09)) * 10.0).ceil() / 10.0)))));
+                    let least = 2.0 * (depth + sag(geom, depth + 0.2) + 0.09);
+                    return Err(Fail::D(err(format!("grooves {} deep {} apart leave no ridge between them", trim(depth), trim(pitch)), span).fix(format!("make `pitch` larger (at least {}) or `depth` smaller", trim((least * 10.0).ceil() / 10.0)))));
                 }
                 h.lift2 = (1.5 * lift).min(cap);
                 h.lift = lift.min(h.lift2 - 0.3 * (h.lift2 - s));
@@ -671,18 +672,35 @@ impl Helical {
         let perp = |w: f64, r: f64| TAU * r * (r * w / self.gl()).atan().cos();
         let (r0, r1) = (self.r(self.ha), self.r(self.hb));
         let count = |w: f64| (perp(w, r0).min(perp(w, r1)) / self.pitch).floor() as usize;
-        let n = count(w0);
-        if n < 3 {
+        let n0 = count(w0);
+        if n0 < 3 {
             return None;
         }
         let tall = self.hb - self.ha;
-        let mut k = ((tall * n as f64 * w0 / PI).round() as usize).max(1);
-        let mut w = k as f64 * PI / (n as f64 * tall);
-        // Never closer than asked: a step less steep if the nudge made them so.
-        while k > 1 && count(w) < n {
-            k -= 1;
-            w = k as f64 * PI / (n as f64 * tall);
+        // The grooves each way (n, as many as fit or a few fewer) and whole crossing steps up
+        // the face (k) whose turn comes nearest the angle asked, never closer than `pitch`:
+        // on a short face one step more or less moves the angle a long way, one groove less
+        // only a little.
+        let at = |w: f64| (rm * w / self.gl()).atan();
+        let mut best: Option<(f64, usize, f64)> = None;
+        for n in (n0.saturating_sub(3).max(3)..=n0).rev() {
+            let k0 = (tall * n as f64 * w0 / PI).round() as usize;
+            for k in k0.saturating_sub(1).max(1)..=k0 + 1 {
+                let w = k as f64 * PI / (n as f64 * tall);
+                if count(w) < n {
+                    continue;
+                }
+                // Each groove fewer counts as two degrees off (the pitch asked for comes first).
+                let off = (at(w) - self.angle).abs() + (n0 - n) as f64 * 2f64.to_radians();
+                if best.is_none_or(|b| off < b.0 - 1e-12) {
+                    best = Some((off, n, w));
+                }
+            }
         }
+        let (_, n, w) = best.unwrap_or_else(|| {
+            let n = n0;
+            (0.0, n, PI / (n as f64 * tall))
+        });
         self.w = w;
         self.n = n;
         // Pieces of a groove span `cross / k`, short enough to stay within FACET of
@@ -849,13 +867,13 @@ impl Helical {
         let deg = |a: f64| trim((a.to_degrees() * 10.0).round() / 10.0);
         let mm = |x: f64| trim((x * 100.0).round() / 100.0);
         let rm = 0.5 * (r0 + r1);
-        let nudged = if (self.angle_at(rm) - self.angle).abs() > 0.05f64.to_radians() && self.slope.abs() <= 1e-9 {
+        let nudged = if (self.angle_at(rm) - self.angle).abs() > 0.05f64.to_radians() {
             format!(" (from {} deg, so the crossings fall clear of the face's ends)", deg(self.angle))
         } else {
             String::new()
         };
         let cone = if self.slope.abs() > 1e-9 {
-            format!("; on the cone the pitch runs {} to {} mm and the angle {} to {} deg from end to end (constant lead, {n} grooves each way)", mm(perp(r0) / n as f64), mm(perp(r1) / n as f64), deg(self.angle_at(r0)), deg(self.angle_at(r1)))
+            format!("{nudged}; on the cone the pitch runs {} to {} mm and the angle {} to {} deg from end to end (constant lead, {n} grooves each way)", mm(perp(r0) / n as f64), mm(perp(r1) / n as f64), deg(self.angle_at(r0)), deg(self.angle_at(r1)))
         } else {
             format!("{nudged}, {n} each way, {} mm apart", mm(perp(r0) / n as f64))
         };

@@ -1337,7 +1337,14 @@ pub enum Wrap {
     /// that way (`ii`: the second fundamental form in the frame's x, y as [xx, xy, yy]), so
     /// it lands `r` along the face. Exact round a cylinder or ball; to second order on any
     /// smooth face (`Wrap::chart` works the curvature out).
-    Chart { frame: Frame, surface: Surface, sense: bool, ii: [f64; 3] },
+    ///
+    /// `round`: the axis of a surface of revolution (a revolved spline). Then only the part of
+    /// a point's offset along the meridian is charted so; the part round the face turns it
+    /// round the axis by (that length) / (the placement's radius), as text is rolled round a
+    /// cylinder: the face's own symmetry carries it, however far round it goes.
+    /// `scale`: the shape's offsets from the placement point in the face are scaled by this
+    /// first (1 for as drawn; less to try the same shape smaller).
+    Chart { frame: Frame, surface: Surface, sense: bool, ii: [f64; 3], round: Option<Frame>, scale: f64 },
 }
 
 impl Wrap {
@@ -1354,12 +1361,49 @@ impl Wrap {
         let dx = (n_at(frame.origin + frame.x * h) - n_at(frame.origin - frame.x * h)) * (0.5 / h);
         let dy = (n_at(frame.origin + frame.y * h) - n_at(frame.origin - frame.y * h)) * (0.5 / h);
         let ii = [dx.dot(frame.x), 0.5 * (dx.dot(frame.y) + dy.dot(frame.x)), dy.dot(frame.y)];
-        Wrap::Chart { frame, surface, sense, ii }
+        Wrap::Chart { frame, surface, sense, ii, round: None, scale: 1.0 }
+    }
+
+    /// The same `Chart` on a surface of revolution about `axis` (see `Chart`'s `round`).
+    pub fn round_about(self, axis: Frame) -> Wrap {
+        match self {
+            Wrap::Chart { frame, surface, sense, ii, scale, .. } => Wrap::Chart { frame, surface, sense, ii, round: Some(axis), scale },
+            w => w,
+        }
+    }
+
+    /// The same `Chart` with the shape's offsets in the face scaled by `k`.
+    pub fn scaled(self, k: f64) -> Wrap {
+        match self {
+            Wrap::Chart { frame, surface, sense, ii, round, .. } => Wrap::Chart { frame, surface, sense, ii, round, scale: k },
+            w => w,
+        }
+    }
+
+    /// How far the chart carries a point with offset `d` (in the placement's tangent plane)
+    /// along the face before the face's bend matters: all of it, or on a surface of
+    /// revolution only its part along the meridian (the rest goes round the axis). Scaled.
+    pub fn charted_reach(&self, d: Vec3) -> f64 {
+        match *self {
+            Wrap::Chart { frame, round: Some(axis), scale, .. } => {
+                let around = around_of(&axis, frame.origin);
+                let d = d - frame.z * d.dot(frame.z);
+                (d - around * d.dot(around)).length() * scale
+            }
+            Wrap::Chart { frame, scale, .. } => (d - frame.z * d.dot(frame.z)).length() * scale,
+            _ => (d - self.frame().z * d.dot(self.frame().z)).length(),
+        }
     }
 
     /// The largest normal curvature (1/mm) of a `Chart`'s face at its placement; 0 for others.
     pub fn max_curvature(&self) -> f64 {
         match *self {
+            Wrap::Chart { frame, ii: [a, b, c], round: Some(axis), .. } => {
+                // Along the meridian only.
+                let m = frame.z.cross(around_of(&axis, frame.origin));
+                let (mx, my) = (m.dot(frame.x), m.dot(frame.y));
+                (a * mx * mx + 2.0 * b * mx * my + c * my * my).abs()
+            }
             Wrap::Chart { ii: [a, b, c], .. } => {
                 let m = 0.5 * (a + c);
                 let r = (0.25 * (a - c) * (a - c) + b * b).sqrt();
@@ -1368,6 +1412,13 @@ impl Wrap {
             _ => 0.0,
         }
     }
+}
+
+/// The unit direction round `axis` at `p` (counter-clockwise about its z).
+fn around_of(axis: &Frame, p: Vec3) -> Vec3 {
+    let o = p - axis.origin;
+    let radial = (o - axis.z * o.dot(axis.z)).normalized();
+    axis.z.cross(radial)
 }
 
 impl Wrap {
@@ -1434,10 +1485,24 @@ impl Warp for Wrap {
                 let a = rho / radius;
                 centre + (n0 * a.cos() + dir * a.sin()) * (radius + side * l.z)
             }
-            Wrap::Chart { ref surface, sense, ii: [a, b, c], .. } => {
-                let r = (l.x * l.x + l.y * l.y).sqrt();
+            Wrap::Chart { ref surface, sense, ii: [a, b, c], round, scale, .. } => {
+                let d = d * scale;
+                // Round a surface of revolution: the part of the offset round the axis is left
+                // for the turn at the end, the rest (along the meridian) charted.
+                let (d, turn) = match round {
+                    Some(axis) => {
+                        let around = around_of(&axis, fr.origin);
+                        let o = fr.origin - axis.origin;
+                        let r0 = (o - axis.z * o.dot(axis.z)).length();
+                        let c = d.dot(around);
+                        (d - around * c, Some((axis, c / r0)))
+                    }
+                    None => (d, None),
+                };
+                let (lx, ly) = (d.dot(fr.x), d.dot(fr.y));
+                let r = (lx * lx + ly * ly).sqrt();
                 let q = if r > 1e-12 {
-                    let (cx, cy) = (l.x / r, l.y / r);
+                    let (cx, cy) = (lx / r, ly / r);
                     let k = a * cx * cx + 2.0 * b * cx * cy + c * cy * cy;
                     let kr = (k * r).clamp(-1.4, 1.4);
                     let s = if kr.abs() < 1e-8 { r * (1.0 + kr * kr / 3.0) } else { r * kr.tan() / kr };
@@ -1449,7 +1514,16 @@ impl Warp for Wrap {
                 let on = surface.eval(uv.x, uv.y);
                 let n = surface.normal(uv.x, uv.y) * if sense { 1.0 } else { -1.0 };
                 let side = if fr.z.dot(n) >= 0.0 { 1.0 } else { -1.0 };
-                on + n * (side * l.z)
+                let p = on + n * (side * l.z);
+                match turn {
+                    Some((axis, psi)) => {
+                        let rel = p - axis.origin;
+                        let h = rel.dot(axis.z);
+                        let perp = rel - axis.z * h;
+                        axis.origin + axis.z * h + perp * psi.cos() + axis.z.cross(perp) * psi.sin()
+                    }
+                    None => p,
+                }
             }
             Wrap::Project { ref surface, sense, .. } => {
                 let q = fr.origin + d;

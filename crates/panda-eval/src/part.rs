@@ -898,7 +898,7 @@ impl Ev {
                     // A free-form face: the surface under the placement, projected onto.
                     (Some(fp), Some(b)) if t.round.is_none() && t.ball.is_none() => {
                         let f = fp.nearest_face(b, fr.origin);
-                        crate::wrap::FaceGeom::Free { surface: b.surface_of(f).clone(), sense: b.faces[f.ix()].sense, bend: fp.bend(b, &fr) }
+                        crate::wrap::FaceGeom::Free { surface: b.surface_of(f).clone(), sense: b.faces[f.ix()].sense, bend: fp.bend(b, &fr), axis: crate::wrap::revolution_axis(b.surface_of(f)) }
                     }
                     _ => face_geom(t),
                 };
@@ -1088,7 +1088,6 @@ impl Ev {
             extra = format!(" x{}", frames.len());
         }
         extra.push_str(&self.everyday_note(pm, name, sh, &frames, print_up.clone(), gusset_geo.as_ref(), span));
-        extra.push_str(&rib_note);
 
         // `mirror x` (or `[x, y]`, or a flat face): each plane adds the mirror image of every
         // copy so far. Axis planes go through the middle of the part's first shape.
@@ -1668,7 +1667,8 @@ impl Ev {
             heads = format!(", screw heads on the {} side, screws pointing {}", dirs.join(" / "), dirs.iter().map(|d| lean_name(-dir_of(d))).collect::<Vec<_>>().join(" / "));
         }
         let drafted = draft.as_ref().and(taper).filter(|_| rib_note.is_empty()).map(|t| format!(", draft {}°", trim(t.atan().to_degrees()))).unwrap_or_default();
-        Ok(format!("{placed}{fit_note}{extra}{follows}{drafted}{breaks}{heads}{behind}{joins}"))
+        // (The rib's draft after `extra`, which a mirror writes afresh.)
+        Ok(format!("{placed}{fit_note}{extra}{rib_note}{follows}{drafted}{breaks}{heads}{behind}{joins}"))
     }
 
     /// `fillet <edges> <size>` / `chamfer <edges> <size>`.

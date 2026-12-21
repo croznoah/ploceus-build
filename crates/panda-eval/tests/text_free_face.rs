@@ -44,7 +44,7 @@ fn text_is_engraved_and_embossed_on_a_revolved_spline_side() {
         assert!(m.diags.iter().all(|d| d.code != "E0921"), "{}", digest(&m, &src, "t.panda"));
         valid(&m);
         let line = summary(&m, "label").to_string();
-        assert!(line.contains("projected onto the free-form face"), "{line}");
+        assert!(line.contains("wrapped round the revolved free-form face"), "{line}");
         assert!(!line.contains("also opens through"), "{line}");
         // On a face curved round about 33 mm, 0.6 deep: the same as flat to within a few
         // percent (lengths are kept out from the point to second order; the floor's area
