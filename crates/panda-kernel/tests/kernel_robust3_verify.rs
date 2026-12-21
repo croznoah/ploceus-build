@@ -23,21 +23,18 @@ fn vol(b: &Body) -> f64 {
     mass_props(b).volume
 }
 
-/// Two blocks meeting exactly along one edge: the union is a contact of zero thickness and
-/// must stay refused (snapping only acts on gaps of 1e-8 mm and more, never on exact
-/// contact, so it must not pull them apart into two bodies).
+/// Two blocks meeting exactly along one edge: the union is the two blocks exactly, kept as
+/// two shells touching along the edge (no hidden move: snapping only acts on gaps of 1e-8 mm
+/// and more, never on exact contact), with the contact found again.
 #[test]
-fn exact_edge_contact_stays_refused() {
+fn exact_edge_contact_keeps_both_blocks_touching() {
     let a = block(v3(0.0, 0.0, 0.0), v3(10.0, 10.0, 10.0), "a");
     let b = block(v3(10.0, 10.0, 0.0), v3(20.0, 20.0, 10.0), "b");
-    match boolean(&a, &b, BoolOp::Union) {
-        Err(e) => assert!(e.message.contains("zero thickness") || e.message.contains("touch"), "{e}"),
-        Ok(u) => {
-            // If built, it must be the two blocks exactly, with no hidden move.
-            valid(&u).unwrap();
-            assert!((vol(&u) - 2000.0).abs() < 1e-6, "{}", vol(&u));
-        }
-    }
+    let u = boolean(&a, &b, BoolOp::Union).unwrap();
+    valid(&u).unwrap();
+    assert!((vol(&u) - 2000.0).abs() < 1e-6, "{}", vol(&u));
+    assert_eq!(u.shells.len(), 2);
+    assert!(panda_kernel::contacts(&u).iter().any(|c| c.line), "the blocks still touch along the edge");
 }
 
 /// A block standing 2e-6 mm above another (below the kernel's resolution): joined as one.
@@ -140,9 +137,6 @@ fn block_ending_on_a_loft_tangent_plane() {
         for (k, op) in [BoolOp::Union, BoolOp::Intersect, BoolOp::Subtract].into_iter().enumerate() {
             match op_vol(&l, &b, op) {
                 Ok(Ok(x)) => v[k] = x,
-                // Beside the loft, touching it only along the ruling: the union is a line
-                // contact of zero thickness, correctly refused.
-                Ok(Err(why)) if beside && op == BoolOp::Union && why.contains("zero thickness") => {}
                 Ok(Err(why)) => failures.push(format!("{lo:?}: refused {why}")),
                 Err(e) => failures.push(format!("{lo:?}: {e}")),
             }
@@ -162,8 +156,9 @@ fn block_ending_on_a_loft_tangent_plane() {
 }
 
 /// Parallel rods overlapping by 3e-6 mm, and a rod sunk 3e-6 mm into a block's top: the
-/// shapes overlap, so a union must never come back as two separate bodies (a snap that
-/// pulled them apart). Refused as zero thickness, or one body.
+/// shapes overlap, so a union must never come back as two separate bodies apart (a snap that
+/// pulled them apart). One body, or (snapped to touch, within the kernel's resolution) two
+/// that still touch along the line.
 #[test]
 fn shapes_overlapping_by_a_hair_are_never_pulled_apart() {
     let a = rod(v3(0.0, 0.0, 0.0), Vec3::X, 2.0, 20.0, "a");
@@ -173,9 +168,9 @@ fn shapes_overlapping_by_a_hair_are_never_pulled_apart() {
         match boolean(x, y, BoolOp::Union) {
             Ok(u) => {
                 valid(&u).unwrap();
-                assert_eq!(u.shells.len(), 1, "overlapping shapes came back as separate bodies");
+                assert!(u.shells.len() == 1 || (u.shells.len() == 2 && panda_kernel::contacts(&u).iter().any(|c| c.line)), "overlapping shapes came back as separate bodies apart");
             }
-            Err(e) => assert!(e.message.contains("zero thickness") || e.message.contains("nearly touch"), "{e}"),
+            Err(e) => panic!("{e}"),
         }
     }
 }

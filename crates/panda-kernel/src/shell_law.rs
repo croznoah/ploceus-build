@@ -7,7 +7,7 @@
 //! (`offset::offset_onto`), and the shell is the body less the inside.
 
 use crate::KernelError;
-use crate::boolean::{BoolOp, boolean};
+use crate::boolean::{BoolOp, boolean_strict as boolean};
 use crate::topo::{Body, FaceId, Tag};
 use panda_geom::{Frame, Surface, Vec3};
 

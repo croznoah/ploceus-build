@@ -103,6 +103,7 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
         .collect();
     // Shared edge samples: (t, mesh index) from t0 to t1 inclusive.
     let mut edge_ts: Vec<Vec<f64>> = b.edges.iter().map(|e| e.curve.sample_params(e.t0, e.t1, params.chord_tol, params.max_angle)).collect();
+    twin_samples(b, &mut edge_ts);
     match_cusp_samples(b, &mut edge_ts, params);
     crate::mesh_gap::refine_close_samples(b, &mut edge_ts, params);
     let edge_samples: Vec<Vec<(f64, u32)>> = b
@@ -149,6 +150,26 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
         }
     }
     mesh
+}
+
+/// Two edges between the same two vertices (where solids touch along a line, each keeps its
+/// own copy of the edge): a chord straight from one vertex to the other would be one mesh edge
+/// for both, shared by four triangles. Each gets a sample of its own in the middle.
+fn twin_samples(b: &Body, ts: &mut [Vec<f64>]) {
+    let mut ends: HashMap<(u32, u32), u32> = HashMap::new();
+    for e in &b.edges {
+        if e.start != e.end {
+            *ends.entry((e.start.0.min(e.end.0), e.start.0.max(e.end.0))).or_default() += 1;
+        }
+    }
+    if ends.values().all(|&n| n < 2) {
+        return;
+    }
+    for (e, t) in b.edges.iter().zip(ts.iter_mut()) {
+        if e.start != e.end && t.len() == 2 && ends[&(e.start.0.min(e.end.0), e.start.0.max(e.end.0))] > 1 {
+            t.insert(1, 0.5 * (t[0] + t[1]));
+        }
+    }
 }
 
 /// Where two edges of one face leave a vertex in the same direction (a cusp: curves tangent
@@ -618,13 +639,72 @@ fn tessellate_face(
             kept.push(vs);
         }
     }
+    let pinches = pinch_corners(&polys, face.sense);
     for vs in kept {
         // CDT triangles are counter-clockwise in uv, so they face along the natural normal.
-        let [a, bb, cc] = vs.map(|v| v.id);
+        let [mut a, mut bb, mut cc] = vs.map(|v| v.id);
+        if !pinches.is_empty() {
+            let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
+            for (v, id) in vs.iter().zip([&mut a, &mut bb, &mut cc]) {
+                if let Some(x) = pinches.iter().find(|x| (x.0 - v.uv).length() <= 1e-9) {
+                    let d = c - v.uv;
+                    let th = d.y.atan2(d.x);
+                    if let Some(k) = x.1.iter().find(|k| (th - k.1).rem_euclid(std::f64::consts::TAU) < k.2) {
+                        *id = k.0;
+                    }
+                }
+            }
+        }
         mesh.triangles
             .push(if face.sense { [a, bb, cc] } else { [a, cc, bb] });
         mesh.tri_face.push(f);
     }
+}
+
+/// Points where a face's boundary passes one (u, v) position as two different vertices (a
+/// face pinched there: where solids touch at a point each keeps its own vertex). The
+/// triangulation holds one point there; each triangle at it takes the vertex of the corner
+/// whose wedge it lies in. Per point: its (u, v) and the corners there as (vertex, angle the
+/// boundary leaves at, angle of the wedge counter-clockwise from that).
+fn pinch_corners(polys: &[Vec<(Vec2, u32)>], sense: bool) -> Vec<(Vec2, Vec<(u32, f64, f64)>)> {
+    let mut all: Vec<(Vec2, u32, usize, usize)> = Vec::new();
+    for (pi, poly) in polys.iter().enumerate() {
+        for (k, &(uv, id)) in poly.iter().enumerate() {
+            all.push((uv, id, pi, k));
+        }
+    }
+    all.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    let mut out: Vec<(Vec2, Vec<(u32, f64, f64)>)> = Vec::new();
+    for i in 0..all.len() {
+        for j in i + 1..all.len() {
+            if all[j].0.x - all[i].0.x > 1e-9 {
+                break;
+            }
+            if all[i].1 == all[j].1 || (all[i].0 - all[j].0).length() > 1e-9 || out.iter().any(|x| (x.0 - all[i].0).length() <= 1e-9) {
+                continue;
+            }
+            let x = all[i].0;
+            let mut corners = Vec::new();
+            for &(uv, id, pi, k) in &all {
+                if (uv - x).length() > 1e-9 {
+                    continue;
+                }
+                let poly = &polys[pi];
+                let n = poly.len();
+                let (mut prev, mut next) = (poly[(k + n - 1) % n].0, poly[(k + 1) % n].0);
+                // The face lies left of its boundary in (u, v) where its normal is the
+                // surface's, right of it where reversed.
+                if !sense {
+                    std::mem::swap(&mut prev, &mut next);
+                }
+                let (o, back) = (next - x, prev - x);
+                let a = o.y.atan2(o.x);
+                corners.push((id, a, (back.y.atan2(back.x) - a).rem_euclid(std::f64::consts::TAU)));
+            }
+            out.push((x, corners));
+        }
+    }
+    out
 }
 
 /// Grid steps in (u, v) on a spline surface: the parameter step over which the surface

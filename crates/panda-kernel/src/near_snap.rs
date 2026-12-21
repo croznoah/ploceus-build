@@ -244,15 +244,23 @@ mod tests {
         assert_eq!(u.shells.len(), 2);
     }
 
-    /// The same cylinder sunk 3e-6 mm into the top: snapped to touch, the union is refused
-    /// as a contact of zero thickness, with a move that builds.
+    /// The same cylinder sunk 3e-6 mm into the top: it builds, either joined along the
+    /// 0.0085 mm strip it overlaps or snapped to touch (the two side by side, touching along
+    /// the line, which the strict boolean refuses as a contact of zero thickness).
     #[test]
-    fn cylinder_a_hair_into_a_face_is_refused_as_a_touch() {
+    fn cylinder_a_hair_into_a_face_builds() {
         let a = block(Vec3::ZERO, 20.0, 15.0, 10.0, "a");
         let b = lying(v3(0.0, 0.0, 10.0 + 3.0 - 3e-6), 3.0, 10.0, "b");
-        match boolean(&a, &b, BoolOp::Union) {
-            Ok(u) => assert!(crate::check(&u).is_valid()),
-            Err(e) => assert!(e.message.starts_with("the result would have zero thickness") || e.message.starts_with("the shapes nearly touch"), "{e}"),
+        let u = boolean(&a, &b, BoolOp::Union).expect("the union builds");
+        assert!(crate::check(&u).is_valid());
+        let (va, vb) = (crate::mass_props(&a).volume, crate::mass_props(&b).volume);
+        assert!((crate::mass_props(&u).volume - va - vb).abs() < 1e-5 * (va + vb));
+        if u.shells.len() == 2 {
+            assert!(crate::contacts(&u).iter().any(|c| c.line));
+            let e = crate::boolean_strict(&a, &b, BoolOp::Union).unwrap_err();
+            assert!(e.message.starts_with("the result would have zero thickness") || e.message.starts_with("the shapes nearly touch"), "{e}");
+        } else {
+            assert_eq!(u.shells.len(), 1);
         }
     }
 }

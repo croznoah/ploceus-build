@@ -4,7 +4,7 @@
 //! 5.000003 mm round standing on a 5 mm post) have sides that coincide as far as the
 //! tolerance can tell, but not exactly: the boolean sees their edges on the other face at
 //! one place and off it at the next, and fails. The shapes as meant have one radius, so
-//! the second shape's side is snapped to the first's (moving under half the tolerance)
+//! the second shape's side is snapped to the first's (moving at most the tolerance)
 //! before the boolean runs, on surfaces that then coincide exactly. Every operation on the
 //! pair snaps the same way, so union, intersection and difference stay consistent.
 //!
@@ -15,13 +15,12 @@
 use crate::topo::Body;
 use panda_geom::{Curve, Frame, PCurve, Surface, Vec3, tol};
 
-/// The largest radius difference snapped (mm): half the tolerance, so every point of either
-/// side is within tolerance of the other already.
-const MAX: f64 = 0.5 * tol::LINEAR;
-/// And at most this fraction of the radius: the volume the snap moves (side area times the
-/// difference) is then at most a millionth of the cylinder's, below what any volume check
-/// can see.
-const MAX_REL: f64 = 5e-7;
+/// The largest radius difference snapped (mm): the kernel's resolution, at which it already
+/// takes two points for one (Parasolid's session precision; `boolean` merges vertices this
+/// close). Surfaces this close are one surface as far as the kernel can tell. The result is
+/// exactly the boolean with the snapped operand (`boolean::boolean_operand`), which checks
+/// of the result compare against.
+const MAX: f64 = tol::LINEAR * (1.0 + 1e-9);
 
 /// Distance from `p` to the line through `f.origin` along `f.z`.
 fn off_axis(f: &Frame, p: Vec3) -> f64 {
@@ -132,11 +131,83 @@ pub fn coaxial_cylinders(a: &Body, b: &Body) -> Option<Body> {
         let Surface::Cylinder { frame, radius: ra } = s else { continue };
         for rb in radii(b, frame) {
             let d = (rb - ra).abs();
-            if d == 0.0 || d > MAX || d > MAX_REL * ra {
+            if d == 0.0 || d > MAX {
                 continue;
             }
             return with_radius(b, frame, rb, *ra);
         }
     }
     None
+}
+
+/// `b` with its spheres concentric with one of `a`'s and a hair off its radius (within the
+/// resolution, as for cylinders) snapped to that radius: `b` scaled about the centre. Only for
+/// a `b` that scaling leaves exact: every face on one such sphere or on a plane through its
+/// centre, every edge a circle about the centre (a ball, a hemisphere). None otherwise.
+pub fn concentric_spheres(a: &Body, b: &Body) -> Option<Body> {
+    for s in &a.surfaces {
+        let Surface::Sphere { frame: fa, radius: ra } = s else { continue };
+        let c = fa.origin;
+        let Some(rb) = b.surfaces.iter().find_map(|s| match s {
+            Surface::Sphere { frame, radius } if frame.origin.distance(c) <= 1e-9 && (radius - ra).abs() > 0.0 && (radius - ra).abs() <= MAX => Some(*radius),
+            _ => None,
+        }) else {
+            continue;
+        };
+        return scaled_ball(b, c, rb, *ra);
+    }
+    None
+}
+
+fn scaled_ball(b: &Body, c: Vec3, from: f64, to: f64) -> Option<Body> {
+    let k = to / from;
+    let on = |r: f64| (r - from).abs() <= 1e-12 * (1.0 + from);
+    let mut out = b.clone();
+    for s in out.surfaces.iter_mut() {
+        match s {
+            Surface::Sphere { frame, radius } if frame.origin.distance(c) <= 1e-9 && on(*radius) => *radius = to,
+            Surface::Plane { frame } if (c - frame.origin).dot(frame.z).abs() <= 1e-9 => {}
+            _ => return None,
+        }
+    }
+    for e in out.edges.iter_mut() {
+        match &mut e.curve {
+            Curve::Circle { frame, radius } if frame.origin.distance(c) <= 1e-9 && on(*radius) => *radius = to,
+            _ => return None,
+        }
+    }
+    for v in out.vertices.iter_mut() {
+        v.point = c + (v.point - c) * k;
+    }
+    for (ci, co) in b.coedges.iter().enumerate() {
+        let face = b.loops[co.loop_.ix()].face;
+        let surf = &b.surfaces[b.faces[face.ix()].surface.ix()];
+        out.coedges[ci].pcurve = match (surf, &co.pcurve) {
+            // On a sphere (u, v are angles): only a pcurve holding the curve and surface moves.
+            (Surface::Sphere { .. }, PCurve::OnSurface { t_c, uv_c, slope, vslope, track, .. }) => PCurve::OnSurface {
+                curve: out.edges[co.edge.ix()].curve.clone(),
+                surf: out.surfaces[b.faces[face.ix()].surface.ix()].clone(),
+                t_c: *t_c,
+                uv_c: *uv_c,
+                slope: *slope,
+                vslope: *vslope,
+                track: track.clone(),
+            },
+            (Surface::Sphere { .. }, p @ (PCurve::Line { .. } | PCurve::Circle { .. })) => p.clone(),
+            // On a plane through the centre: a circle about the centre scales about its uv.
+            (Surface::Plane { frame }, PCurve::Circle { center, ax, ay }) => {
+                let d = c - frame.origin;
+                let uc = panda_geom::v2(d.dot(frame.x), d.dot(frame.y));
+                PCurve::Circle { center: uc + (*center - uc) * k, ax: *ax * k, ay: *ay * k }
+            }
+            _ => return None,
+        };
+    }
+    Some(out)
+}
+
+/// `b` as the boolean runs it against `a`: a coaxial cylinder or concentric sphere within the
+/// resolution of one of `a`'s snapped onto it. None when nothing is snapped.
+pub fn snapped(a: &Body, b: &Body) -> Option<Body> {
+    coaxial_cylinders(a, b).or_else(|| concentric_spheres(a, b))
 }

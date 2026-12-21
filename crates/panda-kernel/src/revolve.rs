@@ -99,7 +99,7 @@ pub fn revolve(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveName
             let part = revolve(&f, &profile, step, names)?;
             acc = Some(match acc {
                 None => part,
-                Some(b) => crate::boolean::boolean(&b, &part, crate::boolean::BoolOp::Union)?,
+                Some(b) => crate::boolean::boolean_strict(&b, &part, crate::boolean::BoolOp::Union)?,
             });
         }
         return Ok(acc.expect("two or more sectors"));

@@ -31,19 +31,36 @@ pub enum BoolOp {
     Intersect,
 }
 
+/// The boolean of two solids. Where the result's solids would only touch (along a line or
+/// at a point: zero thickness there), they are kept as separate closed shells that touch
+/// without sharing an edge or vertex (as OCCT's and Parasolid's general booleans give): a
+/// valid result, which `contact::contacts` finds again to report. Use `boolean_strict` where
+/// such a contact must be refused (a blend's or shell's own tools detect "no room" by it).
 pub fn boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
-    crate::capture::watch(&[a, b], || crate::capture::Call::Boolean { op }, || boolean_watched(a, b, op))
+    crate::capture::watch(&[a, b], || crate::capture::Call::Boolean { op }, || boolean_with(a, b, op, true))
 }
 
-fn boolean_watched(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
+/// `boolean`, refusing a result whose solids touch only along a line or at a point.
+pub fn boolean_strict(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
+    boolean_with(a, b, op, false)
+}
+
+/// The operand `boolean` runs on in place of `b`: `b` with a coaxial side or concentric ball a hair (within the
+/// kernel's resolution, `tol::LINEAR`) off one of `a`'s snapped onto it (`snap`). The result
+/// is the boolean of `a` and this body exactly.
+pub fn boolean_operand(a: &Body, b: &Body) -> Body {
+    crate::snap::snapped(a, b).unwrap_or_else(|| b.clone())
+}
+
+fn boolean_with(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, KernelError> {
     // Coaxial sides a hair apart in radius: snapped to one radius, they coincide exactly.
-    let snapped = crate::snap::coaxial_cylinders(a, b);
+    let snapped = crate::snap::snapped(a, b);
     let b0 = snapped.as_ref().unwrap_or(b);
-    run_on(a, b0, op).or_else(|e| {
+    run_on(a, b0, op, shells).or_else(|e| {
         // Faces a hair apart: snapped to exact coincidence, contact or a clear gap.
         if near_failure(&e) {
             for b1 in crate::near_snap::candidates(a, b0) {
-                match run_on(a, &b1, op) {
+                match run_on(a, &b1, op, shells) {
                     Ok(r) => return Ok(r),
                     // Snapped to touch: nothing in common is an answer too.
                     Err(e) if e.message == "the result is empty" => return Err(e),
@@ -72,11 +89,13 @@ pub fn feature_boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelErr
 }
 
 fn feature_boolean_watched(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
-    boolean(a, b, op).map_err(|e| crate::touch::refusal(a, b, &e, &|b: &Body| run_on(a, b, op)).unwrap_or(e))
+    boolean(a, b, op).map_err(|e| crate::touch::refusal(a, b, &e, &|b: &Body| run_on(a, b, op, true)).unwrap_or(e))
 }
 
-fn run_on(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
-    let r = Fuse::new(a, b)?.run(op)?;
+fn run_on(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, KernelError> {
+    let mut f = Fuse::new(a, b)?;
+    f.shells = shells;
+    let r = f.run(op)?;
     match crate::near::inside_out(a, b, &r) {
         Some(e) => Err(e),
         None => Ok(r),
@@ -511,6 +530,9 @@ struct Fuse {
     touching: Vec<(Surface, Surface)>,
     /// Keep every piece of the first body and none of the second (`split_by_plane`).
     imprint: bool,
+    /// Solids of the result touching only along a line or at a point are kept as separate
+    /// shells (`split_contacts`), not refused.
+    shells: bool,
 }
 
 impl Fuse {
@@ -548,6 +570,7 @@ impl Fuse {
             surfaces: [a.surfaces.clone(), b.surfaces.clone()],
             touching: Vec::new(),
             imprint: false,
+            shells: false,
         })
     }
 
@@ -559,26 +582,14 @@ impl Fuse {
         if prof { eprintln!("  split_edges {:?} pieces {}", clock.elapsed(), pieces.len()); }
         let mut subs = Vec::new();
         for gi in 0..self.faces.len() {
-            subs.extend(self.split_face(gi, &pieces, &src_pieces)?);
+            subs.extend(self.split_face(gi, &pieces, &src_pieces, &[])?);
         }
         if prof { eprintln!("  split_faces {:?}", clock.elapsed()); }
-        let mut kept = Vec::new();
+        let mut kept: Vec<SubFace> = Vec::new();
         // Each sub-face is classified on its own: on several threads, used in order.
         let classes = crate::par::map(&subs, |s| self.classify(s, &pieces));
         for (s, class) in subs.into_iter().zip(classes) {
-            let side = self.faces[s.gi].side;
-            let class = class?;
-            let keep = match (op, side, class) {
-                _ if self.imprint => (side == 0).then_some(false),
-                (BoolOp::Union, _, Class::Out) => Some(false),
-                (BoolOp::Union, 0, Class::OnSame) => Some(false),
-                (BoolOp::Subtract, 0, Class::Out | Class::OnOpposite) => Some(false),
-                (BoolOp::Subtract, 1, Class::In) => Some(true),
-                (BoolOp::Intersect, _, Class::In) => Some(false),
-                (BoolOp::Intersect, 0, Class::OnSame) => Some(false),
-                _ => None,
-            };
-            if let Some(reverse) = keep {
+            if let Some(reverse) = self.keep(op, &s, class?) {
                 kept.push(if reverse { reversed(s) } else { s });
             }
         }
@@ -595,10 +606,26 @@ impl Fuse {
         if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
             self.debug_dump(&kept, &pieces);
         }
+        // The refusal a contact split apart would have had (given if the split fails).
+        let mut contact: Option<KernelError> = None;
         // Before merging: merging coplanar faces would hide an edge both of them touch.
         if prof { eprintln!("  classify {:?}", clock.elapsed()); }
         if !self.imprint {
-            self.refuse_zero_thickness(&kept, &pieces, op)?;
+            if let Err(e) = self.refuse_zero_thickness(&kept, &pieces, op, false) {
+                if !self.shells {
+                    return Err(e);
+                }
+                // Solids touching along a line or at a point: kept apart as separate shells.
+                // An edge lying in a face splits it first (OCCT's edge/face interference);
+                // one that cannot (a contact ending inside the face) stays a contact of
+                // shells that share no topology there.
+                self.split_on_edges(&mut kept, &pieces, &src_pieces, op);
+                self.split_contacts(&mut kept, &mut pieces);
+                if self.refuse_zero_thickness(&kept, &pieces, op, true).is_err() {
+                    return Err(e);
+                }
+                contact = Some(e);
+            }
         }
         if prof { eprintln!("  zero_thickness {:?}", clock.elapsed()); }
         let kept = if self.imprint { kept } else { self.merge_coplanar(kept, &pieces)? };
@@ -607,7 +634,17 @@ impl Fuse {
         let body = self.build(&kept, &pieces);
         if prof { eprintln!("  build {:?}", clock.elapsed()); }
         if let Some(m) = crate::near::sliver_loop(&body) {
-            return Err(KernelError::new(format!("boolean produced an invalid body: {m}")));
+            return Err(contact.unwrap_or_else(|| KernelError::new(format!("boolean produced an invalid body: {m}"))));
+        }
+        // Shells split apart where they touch: valid only if they also mesh closed (a face
+        // touching itself on its seam can not yet), else the contact is refused as before.
+        if let Some(e) = contact
+            && (!crate::check::check(&body).is_valid() || !crate::mesh::tessellate(&body, &crate::mesh::MeshParams::default()).is_watertight())
+        {
+            if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                eprintln!("contact split failed: {:?}; watertight {}", crate::check::check(&body).problems, crate::mesh::tessellate(&body, &crate::mesh::MeshParams::default()).is_watertight());
+            }
+            return Err(e);
         }
         let report = crate::check::check(&body);
         if !report.is_valid() && std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
@@ -633,6 +670,61 @@ impl Fuse {
             )));
         }
         Ok(body)
+    }
+
+    /// Whether sub-face `s`, classified `class`, is kept by `op` (and whether reversed).
+    fn keep(&self, op: BoolOp, s: &SubFace, class: Class) -> Option<bool> {
+        let side = self.faces[s.gi].side;
+        match (op, side, class) {
+            _ if self.imprint => (side == 0).then_some(false),
+            (BoolOp::Union, _, Class::Out) => Some(false),
+            (BoolOp::Union, 0, Class::OnSame) => Some(false),
+            (BoolOp::Subtract, 0, Class::Out | Class::OnOpposite) => Some(false),
+            (BoolOp::Subtract, 1, Class::In) => Some(true),
+            (BoolOp::Intersect, _, Class::In) => Some(false),
+            (BoolOp::Intersect, 0, Class::OnSame) => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Kept faces with an edge of the other solid lying inside them, where the solids touch
+    /// along that edge without crossing (a cylinder tangent to a face along its seam, a block
+    /// resting on an edge): each such face is rebuilt with the edge as a section of it
+    /// (OCCT's edge/face interference), so the solids then share the edge and
+    /// `split_contacts` can keep them apart along it.
+    /// True when no edge is left lying in a face.
+    fn split_on_edges(&self, kept: &mut Vec<SubFace>, pieces: &[Piece], src_pieces: &[Vec<(usize, bool)>], op: BoolOp) -> bool {
+        for _ in 0..4 {
+            let found = self.edges_on_faces(kept, pieces);
+            if found.is_empty() {
+                return true;
+            }
+            let mut by_face: HashMap<usize, Vec<usize>> = HashMap::new();
+            for (p, gi) in found {
+                let e = by_face.entry(gi).or_default();
+                if !e.contains(&p) {
+                    e.push(p);
+                }
+            }
+            let mut gis: Vec<usize> = by_face.keys().copied().collect();
+            gis.sort_unstable();
+            for gi in gis {
+                // The face's sub-faces are rebuilt from scratch with the extra sections.
+                let mut extra = by_face[&gi].clone();
+                extra.sort_unstable();
+                let Ok(subs) = self.split_face(gi, pieces, src_pieces, &extra) else { return false };
+                let mut new = Vec::new();
+                for s in subs {
+                    let Ok(class) = self.classify(&s, pieces) else { return false };
+                    if let Some(reverse) = self.keep(op, &s, class) {
+                        new.push(if reverse { reversed(s) } else { s });
+                    }
+                }
+                kept.retain(|s| s.gi != gi);
+                kept.extend(new);
+            }
+        }
+        false
     }
 
     // ---- step 1: face/face intersections ----
@@ -892,6 +984,7 @@ impl Fuse {
         gi: usize,
         pieces: &[Piece],
         src_pieces: &[Vec<(usize, bool)>],
+        extra: &[usize],
     ) -> Result<Vec<SubFace>, KernelError> {
         crate::budget::guard("rebuilding faces in a boolean")?;
         let f = &self.faces[gi];
@@ -928,6 +1021,7 @@ impl Fuse {
                 }
             }
         }
+        interior.extend_from_slice(extra);
         interior.sort_unstable();
         interior.dedup();
         interior.retain(|p| !on_boundary.contains(p));
@@ -1325,6 +1419,7 @@ impl Fuse {
         kept: &[SubFace],
         pieces: &[Piece],
         op: BoolOp,
+        edges_clean: bool,
     ) -> Result<(), KernelError> {
         let mut uses: HashMap<usize, usize> = HashMap::new();
         for h in kept.iter().flat_map(|s| s.loops.iter().flatten()) {
@@ -1336,8 +1431,12 @@ impl Fuse {
             None => non_manifold_vertex(kept, pieces)
                 .map(|v| (self.pool.pts[v], "at a single point"))
                 .or_else(|| {
-                    self.edge_on_face(kept, pieces)
-                        .map(|p| (p, "along an edge"))
+                    if edges_clean {
+                        return None;
+                    }
+                    self.edges_on_faces(kept, pieces)
+                        .first()
+                        .map(|&(p, _)| (pieces[p].mid(), "along an edge"))
                 }),
         };
         let Some((p, what)) = at else { return Ok(()) };
@@ -1368,8 +1467,166 @@ impl Fuse {
         .hint(fix))
     }
 
-    /// An edge lying inside a kept face it does not bound: a wall of zero thickness along it.
-    fn edge_on_face(&self, kept: &[SubFace], pieces: &[Piece]) -> Option<Vec3> {
+    /// Solids of the result that touch only along a line or at a point, split apart: each
+    /// piece used by more than two kept faces is cloned so every solid wedge round it has its
+    /// own edge (the radial-edge rule: faces sorted round the piece, each paired with its
+    /// neighbour on the side its material lies), then each vertex whose face corners form
+    /// several fans gets a copy per fan. Nothing moves: the shells touch in space and share
+    /// no topology. A piece whose faces cannot be paired consistently is left as it is (and
+    /// refused as zero thickness).
+    fn split_contacts(&mut self, kept: &mut [SubFace], pieces: &mut Vec<Piece>) {
+        let mut uses: HashMap<usize, Vec<(usize, usize, usize)>> = HashMap::new();
+        for (k, s) in kept.iter().enumerate() {
+            for (li, l) in s.loops.iter().enumerate() {
+                for (i, h) in l.iter().enumerate() {
+                    uses.entry(h.piece).or_default().push((k, li, i));
+                }
+            }
+        }
+        let mut many: Vec<usize> = uses.iter().filter(|(_, u)| u.len() > 2).map(|(&p, _)| p).collect();
+        if many.is_empty() && non_manifold_vertex(kept, pieces).is_none() {
+            return;
+        }
+        many.sort_unstable();
+        for p in many {
+            let us = &uses[&p];
+            let Some(pairs) = self.radial_pairs(kept, &pieces[p], us) else { continue };
+            for (n, (x, y)) in pairs.into_iter().enumerate() {
+                if n == 0 {
+                    continue;
+                }
+                pieces.push(pieces[p].clone());
+                let q = pieces.len() - 1;
+                for (k, li, i) in [us[x], us[y]] {
+                    kept[k].loops[li][i].piece = q;
+                }
+            }
+        }
+        // Vertices: one copy per fan of face corners.
+        let mut at: HashMap<usize, Vec<((usize, bool), (usize, bool))>> = HashMap::new();
+        for l in kept.iter().flat_map(|s| s.loops.iter()) {
+            for k in 0..l.len() {
+                let (hi, ho) = (&l[k], &l[(k + 1) % l.len()]);
+                let v = pieces[hi.piece].ends(hi.fwd).1;
+                at.entry(v).or_default().push(((hi.piece, hi.fwd), (ho.piece, !ho.fwd)));
+            }
+        }
+        let mut vs: Vec<_> = at.into_iter().collect();
+        vs.sort_by_key(|(v, _)| *v);
+        for (v, corners) in vs {
+            let n = corners.len();
+            let mut comp: Vec<usize> = (0..n).collect();
+            fn root(c: &mut [usize], i: usize) -> usize {
+                let mut r = i;
+                while c[r] != r {
+                    r = c[r];
+                }
+                c[i] = r;
+                r
+            }
+            for a in 0..n {
+                for b in a + 1..n {
+                    let (ca, cb) = (corners[a], corners[b]);
+                    if ca.0 == cb.0 || ca.0 == cb.1 || ca.1 == cb.0 || ca.1 == cb.1 {
+                        let (ra, rb) = (root(&mut comp, a), root(&mut comp, b));
+                        comp[ra.max(rb)] = ra.min(rb);
+                    }
+                }
+            }
+            let mut fan_vertex: HashMap<usize, usize> = HashMap::new();
+            for i in 0..n {
+                let r = root(&mut comp, i);
+                if r == root(&mut comp, 0) {
+                    continue;
+                }
+                let nv = *fan_vertex.entry(r).or_insert_with(|| {
+                    self.pool.pts.push(self.pool.pts[v]);
+                    self.pool.pts.len() - 1
+                });
+                for (p, end) in [corners[i].0, corners[i].1] {
+                    if end {
+                        pieces[p].v1 = nv;
+                    } else {
+                        pieces[p].v0 = nv;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The uses `us` of piece `p` paired into solid wedges (indices into `us`), or None when
+    /// the faces round it cannot be paired consistently.
+    fn radial_pairs(&self, kept: &[SubFace], p: &Piece, us: &[(usize, usize, usize)]) -> Option<Vec<(usize, usize)>> {
+        let m = us.len();
+        if m % 2 != 0 {
+            return None;
+        }
+        let tm = 0.5 * (p.t0 + p.t1);
+        let at = p.curve.eval(tm);
+        let t = p.curve.deriv(tm).normalized();
+        let e1 = t.any_perpendicular().normalized();
+        let e2 = t.cross(e1);
+        // A step into each face, on its surface: faces leaving the piece in one direction
+        // (tangent there) are told apart by how they curve away.
+        let step = (0.02f64).min(0.25 * at.distance(p.curve.eval(p.t0)).max(1e-3));
+        // (angle round t, material on the side of increasing angle, forward)
+        let mut rad: Vec<(f64, bool, bool)> = Vec::with_capacity(m);
+        for &(k, li, i) in us {
+            let s = &kept[k];
+            let h = &s.loops[li][i];
+            let surf = &self.faces[s.gi].surf;
+            let uv = h.pc.eval(tm);
+            let n = if s.sense { surf.normal(uv.x, uv.y) } else { -surf.normal(uv.x, uv.y) };
+            let d = n.cross(if h.fwd { t } else { -t });
+            let q = at + d * step;
+            let uq = surf.project(q);
+            let w = surf.eval(uq.x, uq.y) - at;
+            let w = w - t * t.dot(w);
+            if w.length() < 1e-9 || d.length() < 0.5 {
+                return None;
+            }
+            let w = w.normalized();
+            rad.push((w.dot(e2).atan2(w.dot(e1)), t.cross(w).dot(-n) > 0.0, h.fwd));
+        }
+        let mut order: Vec<usize> = (0..m).collect();
+        order.sort_by(|&x, &y| rad[x].0.total_cmp(&rad[y].0));
+        if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+            for &x in &order {
+                let (k, _, _) = us[x];
+                eprintln!("radial at {at:?}: {} angle {:.9} material+ {} fwd {}", self.faces[kept[k].gi].tag, rad[x].0, rad[x].1, rad[x].2);
+            }
+        }
+        let partner = |a: usize| -> usize {
+            let x = order[a];
+            if rad[x].1 { (a + 1) % m } else { (a + m - 1) % m }
+        };
+        let mut pairs = Vec::new();
+        for a in 0..m {
+            let b = partner(a);
+            if partner(b) != a {
+                return None;
+            }
+            let (x, y) = (order[a], order[b]);
+            if rad[x].2 == rad[y].2 {
+                return None;
+            }
+            // Faces of different wedges in one direction: which wedge is which is not clear.
+            let c = if rad[x].1 { (a + m - 1) % m } else { (a + 1) % m };
+            let gap = (rad[x].0 - rad[order[c]].0).abs();
+            if gap < 1e-9 || (TAU - gap).abs() < 1e-9 {
+                return None;
+            }
+            if x < y {
+                pairs.push((x, y));
+            }
+        }
+        (pairs.len() * 2 == m).then_some(pairs)
+    }
+
+    /// Edges lying inside a kept face they do not bound (a wall of zero thickness along
+    /// each): (piece, the face's global index).
+    fn edges_on_faces(&self, kept: &[SubFace], pieces: &[Piece]) -> Vec<(usize, usize)> {
+        let mut found = Vec::new();
         let mut used: Vec<usize> = kept
             .iter()
             .flat_map(|s| s.loops.iter().flatten().map(|h| h.piece))
@@ -1425,11 +1682,11 @@ impl Fuse {
                 if poly.boundary_distance(uv) > 10.0 * TOL
                     && crate::uvpoly::loops_contain_cached(&loops, cache.get_or_init(|| crate::uvpoly::contain_cache(&loops)), uv) == Some(true)
                 {
-                    return Some(m);
+                    found.push((p, s.gi));
                 }
             }
         }
-        None
+        found
     }
 
     fn build(&self, kept: &[SubFace], pieces: &[Piece]) -> Body {
@@ -2172,6 +2429,8 @@ fn trace(
                 // and from chords near a section's singular end only to ~1e-6.
                 const ANG: f64 = 1e-5;
                 const NEAR: f64 = 1e-3;
+                // Chords a short way out this far apart (rad) are apart beyond round-off.
+                const SURE: f64 = 1e-4;
                 // Clockwise angle from the way back to `o`'s chord, `s` out.
                 let cw_chord = |o: usize, s: f64| (chord(&hes[cur], false, s) - chord(&hes[o], true, s)).rem_euclid(TAU);
                 // A twentieth of the shortest piece compared.
@@ -2180,7 +2439,15 @@ fn trace(
                     cw = if cw_chord(o, s_of(&[o])) < PI { 0.0 } else { TAU };
                 } else if cw < ANG || cw > TAU - ANG {
                     // Leaves along the way back: just clockwise of it if it bends left of it.
-                    let right = if (k_ref - k).abs() > 1e-9 {
+                    // Where the two stand clearly apart a short way out (a twentieth of the
+                    // shorter piece, or further where they stay close), that settles it: a
+                    // marched curve's derivatives at its end are good only to round-off, and a
+                    // curve touching an edge to high order (a section where a third face is
+                    // tangent to both) agrees with it near the node to within the tolerance.
+                    let apart = [1.0, 3.0, 8.0].into_iter().map(|f| cw_chord(o, f * s_of(&[o]))).find(|&c| c > SURE && c < TAU - SURE);
+                    let right = if let Some(c) = apart {
+                        c < PI
+                    } else if (k_ref - k).abs() > 1e-9 {
                         k_ref - k > 0.0
                     } else if (l_ref - l).abs() > lt_ref + lt {
                         l_ref - l > 0.0
@@ -2201,6 +2468,17 @@ fn trace(
                         cw_chord(o, s) < cw_chord(bo, s)
                     } else if (key.0 - b.0).abs() > ANG {
                         key.0 < b.0
+                    } else if let Some(x) = [1.0, 3.0, 8.0]
+                        .into_iter()
+                        .filter(|_| key.1.is_finite() && b.1.is_finite())
+                        .map(|f| {
+                            let s = f * s_of(&[o, bo]);
+                            (cw_chord(o, s), cw_chord(bo, s))
+                        })
+                        .find(|(x, y)| (x - y).abs() > SURE && (x - y).abs() < PI)
+                    {
+                        // Clearly apart a short way out (see above).
+                        x.0 < x.1
                     } else if (key.1 - b.1).abs() > 1e-9 || key.1.is_infinite() || b.1.is_infinite() {
                         key.1 < b.1 - 1e-9
                     } else if (key.2 - b.2).abs() > key.3 + b.3 {
@@ -2446,6 +2724,24 @@ fn merge_collinear(
             if far_p == far_q {
                 continue;
             }
+            // Only where every use of one runs on into the other (a vertex split where solids
+            // touch can leave the two pieces meeting there in different loops).
+            let joined = kept.iter().flat_map(|s| s.loops.iter()).all(|l| {
+                let n = l.len();
+                (0..n).all(|i| {
+                    let other = if l[i].piece == ps[0] {
+                        ps[1]
+                    } else if l[i].piece == ps[1] {
+                        ps[0]
+                    } else {
+                        return true;
+                    };
+                    l[(i + 1) % n].piece == other || l[(i + n - 1) % n].piece == other
+                })
+            });
+            if !joined {
+                continue;
+            }
             let (a, b) = (pool.pts[far_p], pool.pts[far_q]);
             let r = Piece {
                 curve: Curve::line_through(a, b),
@@ -2533,3 +2829,133 @@ fn src_box(s: &SrcEdge) -> (Vec3, Vec3) {
     }
 }
 
+
+/// Where two closed shells of a body touch without sharing topology: along a line or at a
+/// point (zero thickness there). `boolean` keeps solids that would only touch so (OCCT's and
+/// Parasolid's general booleans do the same); a later check reports them.
+#[derive(Clone, Debug)]
+pub struct Contact {
+    /// A point of the contact (the middle of a line contact).
+    pub at: Vec3,
+    /// Along a line (an edge of one shell lies on the other); else at a point.
+    pub line: bool,
+    /// A face of each shell through it.
+    pub faces: (Tag, Tag),
+}
+
+/// The contacts of `b`: where its solids touch with zero thickness between them. Twin edges
+/// (one curve, each solid its own copy) and vertex copies at one point, within a shell (a cut
+/// leaving a wall of zero thickness) or between shells; and, between separate shells, an
+/// edge of one lying on a face of the other.
+pub fn contacts(b: &Body) -> Vec<Contact> {
+    let mut out: Vec<Contact> = Vec::new();
+    // Vertex copies: distinct vertices at one point.
+    let mut order: Vec<usize> = (0..b.vertices.len()).collect();
+    order.sort_by(|&x, &y| b.vertices[x].point.x.total_cmp(&b.vertices[y].point.x));
+    let mut same: Vec<usize> = (0..b.vertices.len()).collect();
+    let mut any = false;
+    for i in 0..order.len() {
+        for j in i + 1..order.len() {
+            let (p, q) = (b.vertices[order[i]].point, b.vertices[order[j]].point);
+            if q.x - p.x > TOL {
+                break;
+            }
+            if p.distance(q) <= TOL {
+                same[order[j]] = same[order[i]];
+                any = true;
+            }
+        }
+    }
+    let face_tag = |e: usize| b.edge_faces(EdgeId(e as u32)).first().map(|f| b.faces[f.ix()].tag.clone()).unwrap_or_else(|| Tag::new("", ""));
+    if any {
+        let key = |e: &crate::topo::Edge| {
+            let (s, t) = (same[e.start.ix()], same[e.end.ix()]);
+            (s.min(t), s.max(t))
+        };
+        let mut lines: Vec<usize> = Vec::new();
+        for (i, e) in b.edges.iter().enumerate() {
+            for (j, f) in b.edges.iter().enumerate().skip(i + 1) {
+                if key(e) == key(f) && e.t0 == f.t0 && e.t1 == f.t1 && e.curve == f.curve && (e.start != f.start || e.end != f.end) {
+                    let at = e.curve.eval(0.5 * (e.t0 + e.t1));
+                    if !out.iter().any(|c| c.at.distance(at) < 1e-6) {
+                        // Two faces of different features where there are.
+                        let tags: Vec<Tag> = [i, j].iter().flat_map(|&k| b.edge_faces(EdgeId(k as u32))).map(|f| b.faces[f.ix()].tag.clone()).collect();
+                        let first = tags.first().cloned().unwrap_or_else(|| face_tag(i));
+                        let other = tags.iter().find(|t| t.feature != first.feature).cloned().unwrap_or_else(|| face_tag(j));
+                        out.push(Contact { at, line: true, faces: (first, other) });
+                    }
+                    lines.extend([e.start.ix(), e.end.ix(), f.start.ix(), f.end.ix()]);
+                }
+            }
+        }
+        for v in 0..b.vertices.len() {
+            if same[v] != v || lines.iter().any(|&l| same[l] == v) {
+                continue;
+            }
+            if let Some(w) = (0..b.vertices.len()).find(|&w| w != v && same[w] == v) {
+                let e = |x: usize| (0..b.edges.len()).find(|&i| b.edges[i].start.ix() == x || b.edges[i].end.ix() == x);
+                let (fa, fb) = (e(v).map(face_tag), e(w).map(face_tag));
+                if let (Some(fa), Some(fb)) = (fa, fb) {
+                    out.push(Contact { at: b.vertices[v].point, line: false, faces: (fa, fb) });
+                }
+            }
+        }
+    }
+    if b.shells.len() < 2 {
+        return out;
+    }
+    let ns = b.shells.len();
+    let faces: Vec<FaceData> = (0..b.faces.len()).map(|i| FaceData::new(b, 0, FaceId(i as u32), 0)).collect();
+    let shell_of = |f: usize| b.faces[f].shell.ix();
+    let mut boxes = vec![(v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)); ns];
+    for (i, f) in faces.iter().enumerate() {
+        let s = &mut boxes[shell_of(i)];
+        s.0 = s.0.min(f.lo);
+        s.1 = s.1.max(f.hi);
+    }
+    // Edges of each shell (once each).
+    let mut edges: Vec<Vec<usize>> = vec![Vec::new(); ns];
+    for (ci, c) in b.coedges.iter().enumerate() {
+        let f = b.face_of_coedge(crate::topo::CoedgeId(ci as u32));
+        let s = shell_of(f.ix());
+        if !edges[s].contains(&c.edge.ix()) {
+            edges[s].push(c.edge.ix());
+        }
+    }
+    let on = |p: Vec3, s: usize| -> Option<usize> {
+        (0..faces.len()).find(|&j| {
+            let f = &faces[j];
+            shell_of(j) == s && p.x >= f.lo.x && p.y >= f.lo.y && p.z >= f.lo.z && p.x <= f.hi.x && p.y <= f.hi.y && p.z <= f.hi.z && f.contains(p)
+        })
+    };
+    for i in 0..ns {
+        for j in 0..ns {
+            let ((li, hi_), (lj, hj)) = (boxes[i], boxes[j]);
+            if i == j || li.x > hj.x || li.y > hj.y || li.z > hj.z || lj.x > hi_.x || lj.y > hi_.y || lj.z > hi_.z {
+                continue;
+            }
+            for &e in &edges[i] {
+                let ed = &b.edges[e];
+                let ts = [0.0, 0.25, 0.5, 0.75, 1.0].map(|k| ed.t0 + (ed.t1 - ed.t0) * k);
+                let hits: Vec<Option<usize>> = ts.iter().map(|&t| on(ed.curve.eval(t), j)).collect();
+                let mine = face_tag(e);
+                let line = hits.iter().all(|h| h.is_some());
+                let found: Vec<(Vec3, usize)> = if line {
+                    vec![(ed.curve.eval(ts[2]), hits[2].unwrap())]
+                } else {
+                    [(0, hits[0]), (4, hits[4])].into_iter().filter_map(|(k, h)| h.map(|h| (ed.curve.eval(ts[k]), h))).collect()
+                };
+                for (p, fj) in found {
+                    match out.iter_mut().find(|c| c.at.distance(p) < 1e-3 || (c.line && line && c.faces.0 == mine && c.faces.1 == faces[fj].tag)) {
+                        Some(c) => c.line |= line,
+                        None => out.push(Contact { at: p, line, faces: (mine.clone(), faces[fj].tag.clone()) }),
+                    }
+                }
+            }
+        }
+    }
+    // A line contact holds its own end points.
+    let lines: Vec<Contact> = out.iter().filter(|c| c.line).cloned().collect();
+    out.retain(|c| c.line || !lines.iter().any(|l| l.faces.0 == c.faces.0 || l.faces.1 == c.faces.1 || l.faces.0 == c.faces.1 || l.faces.1 == c.faces.0));
+    out
+}
