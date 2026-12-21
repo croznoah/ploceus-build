@@ -165,6 +165,25 @@ errors are printed, without warnings).
 `scripts/check full` takes longer than a 10-minute tool call: run it in the background and
 read `target/check/full.summary` when it ends.
 
+## What these buy (measured, December 2026)
+
+On the 8-core laptop with other agents building (load 6-30; every number is noisy, pairs
+were run back to back or at the same time):
+
+- Running a crate's tests (iter, already built): panda-kernel 262 s (39 binaries one after
+  another) to 99 s, panda-sim 244 s to 137 s, panda-eval 997 s to 376 s, panda-cli (without
+  the bench) 69 s to 47 s. Every file's tests now run in parallel with the others.
+- Rebuilding a crate's tests after a one-line change in its `src/` (iter): panda-eval 34 s to
+  19 s and 23 s to 15 s, panda-kernel 7.1 s to 3.3 s and 2.6 s to 1.1 s.
+- Release, the same change: panda-eval 120 s to 85 s in one pair, 81 s to 80 s in another;
+  panda-kernel no better (43-109 s either way). The crate's library rebuild dominates.
+- **Editing a test file costs more in release:** the whole crate's tests compile again
+  (panda-kernel ~25 s, panda-eval ~55 s, against ~1 s for one file's binary before). In iter
+  it is 1-2 s either way. Iterate on tests with `--profile iter`.
+- A fresh worktree's first `cargo build -p panda-cli`, cold against warmed, built at the same
+  time: iter 219 s to 167 s, release 137 s to 87 s (the copy itself: under 3 s). The
+  workspace's own seven crates are the rest of the first build.
+
 ## Tests for these tools
 
 `python3 scripts/tests/test_dev_tools.py` (about a minute; builds throwaway workspaces under
