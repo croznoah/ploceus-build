@@ -76,10 +76,64 @@ pub fn ders_basis(i: usize, t: f64, p: usize, nd: usize, knots: &[f64]) -> [[f64
 
 #[inline(always)]
 fn ders_basis_n<const P: usize, const ND: usize>(i: usize, t: f64, knots: &[f64]) -> [[f64; MAX_DEG + 1]; 3] {
-    ders_basis_any(i, t, P, ND, knots)
+    // The same arithmetic as `ders_basis_any` (to the bit), without its full tables: the
+    // functions of the two degrees below are kept as the recurrence passes them.
+    let k = &knots[i + 1 - P..i + P + 1]; // k[P - j] = knots[i + 1 - j], k[P - 1 + j] = knots[i + j]
+    let left = |j: usize| t - k[P - j];
+    let right = |j: usize| k[P - 1 + j] - t;
+    let over = |x: f64, d: f64| if d != 0.0 { x / d } else { 0.0 };
+    let mut n = [0.0; MAX_DEG + 1];
+    let (mut n1, mut n2) = ([0.0; MAX_DEG + 1], [0.0; MAX_DEG + 1]);
+    n[0] = 1.0;
+    for j in 1..=P {
+        if ND >= 2 && j + 1 == P {
+            n2 = n;
+        }
+        if ND >= 1 && j == P {
+            n1 = n;
+        }
+        let mut saved = 0.0;
+        for r in 0..j {
+            let temp = over(n[r], right(r + 1) + left(j - r));
+            n[r] = saved + right(r + 1) * temp;
+            saved = left(j - r) * temp;
+        }
+        n[j] = saved;
+    }
+    let mut ders = [[0.0; MAX_DEG + 1]; 3];
+    ders[0] = n;
+    if ND == 0 {
+        return ders;
+    }
+    for r in 0..=P {
+        let a0 = if r >= 1 { over(1.0, right(r) + left(P + 1 - r)) } else { 0.0 };
+        let a1 = if r < P { over(-1.0, right(r + 1) + left(P - r)) } else { 0.0 };
+        let mut d = 0.0;
+        if r >= 1 {
+            d = a0 * n1[r - 1];
+        }
+        if r < P {
+            d += a1 * n1[r];
+        }
+        ders[1][r] = d * P as f64;
+        if ND >= 2 && P >= 2 {
+            // Widths of the degree below's spans.
+            let w = |q: usize| right(q + 1) + left(P - 1 - q);
+            let mut d = 0.0;
+            if r >= 2 {
+                d = over(a0, w(r - 2)) * n2[r - 2];
+            }
+            if r >= 1 && r < P {
+                d += over(a1 - a0, w(r - 1)) * n2[r - 1];
+            }
+            if r + 2 <= P {
+                d += over(-a1, w(r)) * n2[r];
+            }
+            ders[2][r] = d * (P as f64 * (P - 1) as f64);
+        }
+    }
+    ders
 }
-
-#[inline(always)]
 fn ders_basis_any(i: usize, t: f64, p: usize, nd: usize, knots: &[f64]) -> [[f64; MAX_DEG + 1]; 3] {
     let mut ndu = [[0.0; MAX_DEG + 1]; MAX_DEG + 1];
     let mut left = [0.0; MAX_DEG + 1];
@@ -311,7 +365,18 @@ impl SplineCurve {
     }
 
     fn eval_raw(&self, t: f64) -> Vec3 {
-        curve_derivs(self.degree, &self.knots, &self.ctrl, &self.weights, t)[0]
+        // As `curve_derivs(…)[0]`, without the derivatives.
+        let p = self.degree;
+        let span = find_span(p, &self.knots, self.ctrl.len(), t);
+        let d = ders_basis(span, t, p, 0, &self.knots)[0];
+        let (mut a, mut w) = (Vec3::ZERO, 0.0);
+        for (j, dj) in d.iter().enumerate().take(p + 1) {
+            let i = span - p + j;
+            let wi = if self.weights.is_empty() { 1.0 } else { self.weights[i] };
+            a = a + self.ctrl[i] * (dj * wi);
+            w += dj * wi;
+        }
+        if self.weights.is_empty() { a } else { a * (1.0 / w) }
     }
 
     pub fn eval(&self, t: f64) -> Vec3 {
@@ -1360,6 +1425,28 @@ impl SplineSurface {
 
 #[cfg(test)]
 mod tests {
+    /// The unrolled basis functions agree with the general ones to the bit, inside spans, at
+    /// knots and across repeated knots.
+    #[test]
+    fn unrolled_basis_is_the_general_one() {
+        for p in 1..=5usize {
+            let mut knots = vec![0.0; p + 1];
+            knots.extend([0.31, 0.5, 0.5, 0.92, 1.7]);
+            knots.extend(vec![2.3; p + 1]);
+            let n = knots.len() - p - 1;
+            for k in 0..=230 {
+                let t = k as f64 / 100.0;
+                let i = super::find_span(p, &knots, n, t);
+                for nd in 0..=2 {
+                    let (a, b) = (super::ders_basis(i, t, p, nd, &knots), super::ders_basis_any(i, t, p, nd, &knots));
+                    for (x, y) in a.iter().flatten().zip(b.iter().flatten()) {
+                        assert_eq!(x + 0.0, y + 0.0, "degree {p}, order {nd}, t {t}");
+                    }
+                }
+            }
+        }
+    }
+
     use super::*;
     use crate::vec::v3;
 

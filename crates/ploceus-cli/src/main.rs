@@ -243,6 +243,12 @@ fn stray_arg(args: &[String]) -> Option<String> {
 /// One command, its output written to `out` (stdout) and `err` (stderr). The MCP server
 /// calls this in its own process, so the rebuild cache carries over from build to build.
 pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
+    let status = command(std::mem::take(&mut args), o, ew);
+    ploceus_kernel::times::report();
+    status
+}
+
+fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
     use std::fmt::Write;
     split_eq(&mut args);
     if let Some(e) = unknown_flag(&args).or_else(|| stray_arg(&args)) {

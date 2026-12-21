@@ -132,7 +132,7 @@ pub fn on() -> bool {
 /// Runs `f`, an operation on `operands`; when it fails at the outermost level while keeping
 /// is on, keeps it (`call` is only worked out then).
 pub(crate) fn watch(operands: &[&Body], call: impl FnOnce() -> Call, f: impl FnOnce() -> Result<Body, KernelError>) -> Result<Body, KernelError> {
-    if !on() && crate::fault::dump_dir().is_none() {
+    if !on() && crate::fault::dump_dir().is_none() && crate::lab::record_dir().is_none() {
         // The failure record names the operation it was found inside.
         return f().map_err(|e| {
             let op = call().op();
@@ -153,8 +153,11 @@ pub(crate) fn watch(operands: &[&Body], call: impl FnOnce() -> Call, f: impl FnO
     let down = Down;
     let r = f();
     drop(down);
-    let Err(e) = r else { return r };
     let call = call();
+    if let (0, Some(dir)) = (depth, crate::lab::record_dir()) {
+        crate::lab::record(dir, &call, operands);
+    }
+    let Err(e) = r else { return r };
     let e = e.within(call.op());
     if depth == 0 {
         let fail = Failure { call, operands: operands.iter().map(|b| (*b).clone()).collect(), error: e.clone() };

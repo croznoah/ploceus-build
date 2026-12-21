@@ -190,6 +190,14 @@ pub(crate) fn meshes_may_overlap(ta: &Bvh, tb: &Bvh) -> bool {
 /// Avoids rebuilding BVHs or running exact B-rep booleans across motion sweeps where parts do not meet.
 pub(crate) fn meshes_may_overlap_posed(ta: &Bvh, xf_a: &Frame, tb: &Bvh, xf_b: &Frame) -> bool {
     let a_to_b = |p: Vec3| xf_b.to_local(xf_a.to_world(p));
+    // Boxes first: `a`'s box, as it lies in `b`'s coordinates, clear of `b`'s.
+    if let (Some((alo, ahi)), Some((blo, bhi))) = (crate::mesh_box(&ta.m), crate::mesh_box(&tb.m)) {
+        let corners = (0..8).map(|k| a_to_b(v3(if k & 1 == 0 { alo.x } else { ahi.x }, if k & 2 == 0 { alo.y } else { ahi.y }, if k & 4 == 0 { alo.z } else { ahi.z })));
+        let (lo, hi) = corners.fold((v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)), |(l, h), p| (l.min(p), h.max(p)));
+        if (0..3).any(|k| lo[k] > bhi[k] || blo[k] > hi[k]) {
+            return false;
+        }
+    }
     let b_to_a = |p: Vec3| xf_a.to_local(xf_b.to_world(p));
     let crosses = |m: &Mesh, other: &Bvh, map: &dyn Fn(Vec3) -> Vec3| {
         m.triangles.iter().any(|t| {
@@ -280,21 +288,20 @@ pub(crate) fn walls_from(b: &Body, skip: &[String], under: f64, from: &dyn Fn(Fa
     let m = &bvh.m;
     let skipped = |f: FaceId| skip.iter().any(|s| *s == b.faces[f.ix()].tag.feature);
     let mut groups: Vec<Wall> = Vec::new();
-    for (i, t) in m.triangles.iter().enumerate() {
-        let f = m.tri_face[i];
-        if skipped(f) || !from(f) {
-            continue;
-        }
+    // Each triangle's wall on its own (on all cores), then grouped in the triangles' order.
+    let todo: Vec<usize> = (0..m.triangles.len()).filter(|&i| !skipped(m.tri_face[i]) && from(m.tri_face[i])).collect();
+    let across = |i: usize| -> Option<Wall> {
+        let (f, t) = (m.tri_face[i], &m.triangles[i]);
         let [p, q, r] = t.map(|k| m.positions[k as usize]);
         let n = (q - p).cross(r - p);
         let area2 = n.length();
         if area2 < 1e-12 {
-            continue;
+            return None;
         }
         let n = n / area2;
         let g = (p + q + r) / 3.0;
         // Only a crossing nearer than `under` can make a thin wall.
-        let Some((s0, j0)) = bvh.first_hit_before(g, -n, 1e-4, under) else { continue };
+        let Some((s0, j0)) = bvh.first_hit_before(g, -n, 1e-4, under) else { return None };
         // Measured along the faces' own normals: a long thin facet (along the crease where
         // two rounds meet) can lean far off its face while staying within the chord
         // tolerance, and a ray straight in from it runs sideways into the face beside.
@@ -316,26 +323,30 @@ pub(crate) fn walls_from(b: &Body, skip: &[String], under: f64, from: &dyn Fn(Fa
         let (s, j) = if ne.dot(n) > 0.999 {
             (s0, j0)
         } else {
-            let Some(hit) = bvh.first_hit_before(g, -ne, 1e-4, under) else { continue };
+            let Some(hit) = bvh.first_hit_before(g, -ne, 1e-4, under) else { return None };
             hit
         };
         let fj = m.tri_face[j];
         let nj = own(fj, m.triangles[j].map(|k| m.positions[k as usize]), g - ne * s);
         if nj.dot(ne) > FACING || skipped(fj) || s >= under {
-            continue;
+            return None;
         }
         let n = ne;
         let key = if f.0 <= fj.0 { (f, fj) } else { (fj, f) };
-        let at = g - n * (s / 2.0);
-        match groups.iter_mut().find(|w| w.faces == key) {
+        Some(Wall { thick: s, at: g - n * (s / 2.0), faces: key, area: area2 / 2.0 })
+    };
+    let chunks: Vec<&[usize]> = todo.chunks(256).collect();
+    let found = ploceus_kernel::par::map(&chunks, |c| c.iter().filter_map(|&i| across(i)).collect::<Vec<Wall>>());
+    for one in found.into_iter().flatten() {
+        match groups.iter_mut().find(|w| w.faces == one.faces) {
             Some(w) => {
-                w.area += area2 / 2.0;
-                if s < w.thick {
-                    w.thick = s;
-                    w.at = at;
+                w.area += one.area;
+                if one.thick < w.thick {
+                    w.thick = one.thick;
+                    w.at = one.at;
                 }
             }
-            None => groups.push(Wall { thick: s, at, faces: key, area: area2 / 2.0 }),
+            None => groups.push(one),
         }
     }
     groups.retain(|w| w.area >= MIN_AREA);

@@ -669,6 +669,65 @@ fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Option<(f64, Vec3, f64, Body
     Some((vol, c, depth, common))
 }
 
+/// A run of steps of a sweep where two parts overlap: first and last step, the worst shared
+/// volume, its centre, the deepest catch along the run, and where they meet at the worst.
+type Run = (usize, usize, f64, Vec3, f64, String);
+
+/// One of the two parts of a sweep: its body and mesh as built, and its name.
+#[derive(Clone, Copy)]
+struct Swept<'a> {
+    body: &'a Body,
+    bvh: Option<&'a crate::checks::Bvh>,
+    name: &'a str,
+}
+
+/// A body where `pose` puts it (itself when that is where it was built).
+fn posed<'a>(b: &'a Body, pose: &Frame) -> std::borrow::Cow<'a, Body> {
+    if *pose == Frame::WORLD { std::borrow::Cow::Borrowed(b) } else { std::borrow::Cow::Owned(b.placed(pose)) }
+}
+
+/// Whether two placed parts overlap at all: their meshes first, then exactly.
+fn meet(a: Swept, pose_a: &Frame, b: Swept, pose_b: &Frame) -> bool {
+    match (a.bvh, b.bvh) {
+        (Some(ma), Some(mb)) => crate::checks::meshes_may_overlap_posed(ma, pose_a, mb, pose_b),
+        _ => true,
+    }
+}
+
+/// Every run of `vals` where the two parts overlap, each placed by its own pose at a value.
+/// The steps do not depend on each other, so they are worked out on all cores.
+fn sweep(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync)) -> Vec<Run> {
+    let found = ploceus_kernel::par::map(vals, |&v| {
+        let (pa, pb) = (pose_a(v), pose_b(v));
+        if !meet(a, &pa, b, &pb) {
+            return None;
+        }
+        overlap_moving(&posed(a.body, &pa), &posed(b.body, &pb), j)
+    });
+    let mut runs: Vec<Run> = Vec::new();
+    let mut k = 0;
+    while k < vals.len() {
+        if found[k].is_none() {
+            k += 1;
+            continue;
+        }
+        let from = k;
+        let (mut worst, mut thin) = (k, 0.0f64);
+        while let Some(Some(hit)) = found.get(k) {
+            thin = thin.max(hit.2);
+            if hit.0 > found[worst].as_ref().map_or(0.0, |w| w.0) {
+                worst = k;
+            }
+            k += 1;
+        }
+        let Some((vol, c, _, common)) = &found[worst] else { continue };
+        // Named only at the worst step of the run: it is the one reported.
+        let at = contacts(common, &posed(a.body, &pose_a(vals[worst])), &posed(b.body, &pose_b(vals[worst])), a.name, b.name);
+        runs.push((from, k - 1, *vol, *c, thin, at));
+    }
+    runs
+}
+
 /// Moved straight along each way out, how far `a` gets before it meets `b`: the way it gets
 /// furthest along, the distance, and what they share there. None if one way is free.
 fn first_block(a: &Body, b: &Body, dirs: &[Vec3]) -> Option<(Vec3, f64, Body)> {
@@ -959,30 +1018,8 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
         // Runs of steps where it overlaps: from, to, worst volume, where, thickest.
         let mut hits: Vec<(String, f64, f64, f64, Vec3, f64, String)> = Vec::new();
         for (name, ob, ob_bvh) in &others {
-            let mut runs: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
-            let mut open: Option<(usize, usize, f64, Vec3, f64, String)> = None;
-            for (k, &v) in vals.iter().enumerate() {
-                let pose = j.pose(v);
-                if let (Some(ba), Some(bb)) = (body_bvh, *ob_bvh)
-                    && !crate::checks::meshes_may_overlap_posed(ba, &pose, bb, &Frame::WORLD)
-                {
-                    runs.extend(open.take());
-                    continue;
-                }
-                let moved = body.placed(&pose);
-                match overlap_moving(&moved, ob, j) {
-                    Some((vol, c, thin, common)) => {
-                        let worse = open.as_ref().is_none_or(|o| vol > o.2);
-                        let at = if worse { contacts(&common, &moved, ob, &j.part, name) } else { String::new() };
-                        open = Some(match open {
-                            None => (k, k, vol, c, thin, at),
-                            Some((a, _, w, wc, t, wat)) => (a, k, w.max(vol), if worse { c } else { wc }, t.max(thin), if worse { at } else { wat }),
-                        });
-                    }
-                    None => runs.extend(open.take()),
-                }
-            }
-            runs.extend(open);
+            let (mover, still) = (Swept { body: &body, bvh: body_bvh, name: &j.part }, Swept { body: ob, bvh: *ob_bvh, name });
+            let runs = sweep(&vals, j, mover, &|v| j.pose(v), still, &|_| Frame::WORLD);
             for (ka, kb, w, c, thin, at) in runs {
                 let (mut a, b) = (vals[ka], vals[kb]);
                 // A catch passed near the modelled pose, free on both sides of it: a snap.
@@ -1017,14 +1054,15 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 // Find where it first touches, between the last free step and the first hit.
                 if ka > 0 {
                     let (mut lo, mut hi) = (vals[ka - 1], a);
-                    for _ in 0..6 {
-                        let m = (lo + hi) / 2.0;
-                        let mp = j.pose(m);
-                        let may = match (body_bvh, *ob_bvh) {
-                            (Some(ba), Some(bb)) => crate::checks::meshes_may_overlap_posed(ba, &mp, bb, &Frame::WORLD),
-                            _ => true,
-                        };
-                        if may && overlap(&body.placed(&mp), ob).is_some() { hi = m } else { lo = m }
+                    // Two rounds of eighths, each worked out on all cores: as fine as halving six times.
+                    for _ in 0..2 {
+                        let at: Vec<f64> = (1..8).map(|i| lo + (hi - lo) * i as f64 / 8.0).collect();
+                        let hit = ploceus_kernel::par::map(&at, |&m| {
+                            let mp = j.pose(m);
+                            meet(mover, &mp, still, &Frame::WORLD) && overlap(&body.placed(&mp), ob).is_some()
+                        });
+                        let first = hit.iter().position(|h| *h).unwrap_or(at.len());
+                        (lo, hi) = (if first > 0 { at[first - 1] } else { lo }, at.get(first).copied().unwrap_or(hi));
                     }
                     a = hi;
                 }
@@ -1043,64 +1081,19 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 Some((lj, _, lb, lbo, li)) => (lb, lbo.as_ref().or_else(|| part_bvhs[*li].as_ref()), lj.part.clone()),
                 None => (&body, body_bvh, j.part.clone()),
             };
-            let mut open_leader: Option<(usize, usize, f64, Vec3, f64, String)> = None;
-            let mut runs_leader: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
-            for (k, &v) in vals.iter().enumerate() {
-                let pose_l = match up {
-                    Some((lj, ..)) => follower_pose(lj, v),
-                    None => j.pose(v),
-                };
-                let pose_f = follower_pose(fj, v);
-                if let (Some(ba), Some(bb)) = (lbvh, fb_bvh)
-                    && !crate::checks::meshes_may_overlap_posed(ba, &pose_l, bb, &pose_f)
-                {
-                    runs_leader.extend(open_leader.take());
-                    continue;
-                }
-                let moved_l = lbody.placed(&pose_l);
-                let moved_f = fbody.placed(&pose_f);
-                match overlap_moving(&moved_l, &moved_f, j) {
-                    Some((vol, c, thin, common)) => {
-                        let worse = open_leader.as_ref().is_none_or(|o| vol > o.2);
-                        let at = if worse { contacts(&common, &moved_l, &moved_f, &lname, &fj.part) } else { String::new() };
-                        open_leader = Some(match open_leader {
-                            None => (k, k, vol, c, thin, at),
-                            Some((a, _, w, wc, t, wat)) => (a, k, w.max(vol), if worse { c } else { wc }, t.max(thin), if worse { at } else { wat }),
-                        });
-                    }
-                    None => runs_leader.extend(open_leader.take()),
-                }
-            }
-            runs_leader.extend(open_leader);
+            let pose_l = |v: f64| match up {
+                Some((lj, ..)) => follower_pose(lj, v),
+                None => j.pose(v),
+            };
+            let pose_f = |v: f64| follower_pose(fj, v);
+            let (leader, follower) = (Swept { body: lbody, bvh: lbvh, name: &lname }, Swept { body: fbody, bvh: fb_bvh, name: &fj.part });
+            let runs_leader = sweep(&vals, j, leader, &pose_l, follower, &pose_f);
             let fname = if lname == j.part { fj.part.clone() } else { format!("{} (turned by {})", fj.part, lname) };
             for (ka, kb, w, c, thin, at) in runs_leader {
                 hits.push((fname.clone(), vals[ka], vals[kb], w, c, thin, at));
             }
             for (name, ob, ob_bvh) in &others {
-                let mut open_f: Option<(usize, usize, f64, Vec3, f64, String)> = None;
-                let mut runs_f: Vec<(usize, usize, f64, Vec3, f64, String)> = Vec::new();
-                for (k, &v) in vals.iter().enumerate() {
-                    let pose_f = follower_pose(fj, v);
-                    if let (Some(ba), Some(bb)) = (fb_bvh, *ob_bvh)
-                        && !crate::checks::meshes_may_overlap_posed(ba, &pose_f, bb, &Frame::WORLD)
-                    {
-                        runs_f.extend(open_f.take());
-                        continue;
-                    }
-                    let moved_f = fbody.placed(&pose_f);
-                    match overlap_moving(&moved_f, ob, fj) {
-                        Some((vol, c, thin, common)) => {
-                            let worse = open_f.as_ref().is_none_or(|o| vol > o.2);
-                            let at = if worse { contacts(&common, &moved_f, ob, &fj.part, name) } else { String::new() };
-                            open_f = Some(match open_f {
-                                None => (k, k, vol, c, thin, at),
-                                Some((a, _, w, wc, t, wat)) => (a, k, w.max(vol), if worse { c } else { wc }, t.max(thin), if worse { at } else { wat }),
-                            });
-                        }
-                        None => runs_f.extend(open_f.take()),
-                    }
-                }
-                runs_f.extend(open_f);
+                let runs_f = sweep(&vals, fj, follower, &pose_f, Swept { body: ob, bvh: *ob_bvh, name }, &|_| Frame::WORLD);
                 for (ka, kb, w, c, thin, at) in runs_f {
                     hits.push((format!("{} (following {})", name, fj.part), vals[ka], vals[kb], w, c, thin, at));
                 }
@@ -1131,10 +1124,12 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 let partial = j.kind != JointKind::Ball && (j.kind == JointKind::Slide || r1 - r0 < 359.0);
                 let past: &[f64] = if j.turns() { &[2.0, 8.0, 20.0] } else { &[0.5, 2.0, 5.0] };
                 let free_past = |end: f64, sign: f64| {
-                    past.iter().all(|&x| {
+                    let hit = ploceus_kernel::par::map(past, |&x| {
                         let pose = j.pose(end + sign * x);
-                        others.iter().all(|(_, ob, _)| overlap(&body.placed(&pose), ob).is_none())
-                    })
+                        let mover = Swept { body: &body, bvh: body_bvh, name: &j.part };
+                        others.iter().any(|(name, ob, ob_bvh)| meet(mover, &pose, Swept { body: ob, bvh: *ob_bvh, name }, &Frame::WORLD) && overlap(&body.placed(&pose), ob).is_some())
+                    });
+                    !hit.contains(&true)
                 };
                 let open: Vec<String> = if partial {
                     [(r0, -1.0), (r1, 1.0)].into_iter().filter(|&(e, sg)| free_past(e, sg)).map(|(e, _)| format!("{}{u}", trim(r2(e)))).collect()
@@ -1263,8 +1258,8 @@ fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<P
 /// strain, which part: 0 for `a`, 1 for `b`.)
 fn snap_strain(a: &Body, b: &Body, s: &PushSnap) -> Option<(f64, f64, f64, usize)> {
     // The solid run through `q` along `e` in `body`: (back, forward) distances to its faces.
-    let run = |body: &Body, q: Vec3, e: Vec3| -> Option<(f64, f64)> {
-        let hits = |dir: Vec3| ploceus_kernel::ray_hits(body, q, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).collect::<Vec<f64>>();
+    let run = |body: &mut ploceus_kernel::Rays, q: Vec3, e: Vec3| -> Option<(f64, f64)> {
+        let mut hits = |dir: Vec3| body.hits(q, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).collect::<Vec<f64>>();
         let (f, k) = (hits(e), hits(-e));
         if f.len() % 2 == 0 || k.len() % 2 == 0 {
             return None;
@@ -1273,7 +1268,8 @@ fn snap_strain(a: &Body, b: &Body, s: &PushSnap) -> Option<(f64, f64, f64, usize
     };
     let mut best: Option<(f64, f64, f64, usize)> = None;
     for (which, body, p) in [(0, a, s.at - s.offset), (1, b, s.at)] {
-        let Some((back, fwd)) = run(body, p, s.across) else { continue };
+        let mut body = ploceus_kernel::Rays::new(body);
+        let Some((back, fwd)) = run(&mut body, p, s.across) else { continue };
         let t = back + fwd;
         // Along the wall's middle, both ways along the push: where it thickens (held there)
         // or ends (its free tip).
@@ -1284,7 +1280,7 @@ fn snap_strain(a: &Body, b: &Body, s: &PushSnap) -> Option<(f64, f64, f64, usize
         for (k, dir) in [s.d, -s.d].into_iter().enumerate() {
             for i in 1..=200 {
                 let x = step * i as f64;
-                match run(body, mid + dir * x, s.across) {
+                match run(&mut body, mid + dir * x, s.across) {
                     Some((bk, fw)) if bk + fw > 2.0 * t => {
                         held = Some(held.map_or(x, |h: f64| h.min(x)));
                         break;
@@ -1320,8 +1316,9 @@ fn catch_at(common: &Body, d: Vec3, limit: f64) -> (f64, Vec3, Vec3) {
     // Through a point inside the shared solid: from it to the faces on either side. A point
     // that came out outside (near the rim of a thin piece) is skipped: its rays would measure
     // across to another piece.
-    let chord = |p: Vec3, e: Vec3| -> f64 {
-        let hits = |dir: Vec3| ploceus_kernel::ray_hits(common, p, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).collect::<Vec<f64>>();
+    let mut rays = ploceus_kernel::Rays::new(common);
+    let mut chord = |p: Vec3, e: Vec3| -> f64 {
+        let mut hits = |dir: Vec3| rays.hits(p, dir).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).collect::<Vec<f64>>();
         let (fwd, back) = (hits(e), hits(-e));
         if fwd.len() % 2 == 0 || back.len() % 2 == 0 {
             return f64::INFINITY;

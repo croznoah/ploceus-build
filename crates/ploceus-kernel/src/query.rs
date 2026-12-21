@@ -1,7 +1,7 @@
 //! Geometric queries the language needs for placement: where a face is, how thick a wall is.
 
 use crate::topo::{Body, FaceId};
-use crate::uvpoly::{FacePoly, face_loops, loops_contain};
+use crate::uvpoly::{FacePoly, face_loops, loops_contain_cached};
 use ploceus_geom::{Curve, Frame, Surface, Vec2, Vec3, tol, v2, v3};
 
 /// A flat face as a placement target: frame at its area centroid with z along the outward
@@ -151,7 +151,6 @@ pub fn round_place(b: &Body, faces: &[FaceId]) -> Option<RoundPlace> {
     Some(RoundPlace { axis: frame, radius, slope, h0, h1, convex: b.faces[f0.ix()].sense, mid })
 }
 
-/// Every crossing of the ray o + s d (s > 0) with the body's faces, nearest first.
 /// A box round a flat, cylindrical or conical face's boundary curves (lines by their ends,
 /// circles whole, splines by their control points): None for other faces, or a boundary
 /// curve of another kind.
@@ -186,49 +185,84 @@ fn ruled_face_box(b: &Body, f: FaceId, s: &Surface) -> Option<(Vec3, Vec3)> {
     acc
 }
 
+/// A body made ready for many rays: what a ray needs of a face is worked out when a ray first
+/// meets its surface, and kept for the next one.
+pub struct Rays<'a> {
+    body: &'a Body,
+    faces: Vec<(Option<Option<(Vec3, Vec3)>>, Option<std::sync::Arc<RayFace>>)>,
+}
+
+/// A face's loops as rays test them, remembered by the face's content across bodies and calls.
+struct RayFace {
+    loops: Vec<crate::uvpoly::UvLoop>,
+    poly: FacePoly,
+    cache: crate::uvpoly::UvCache,
+}
+
+static RAY_FACES: crate::memo::FaceMemo<std::sync::Arc<RayFace>> = crate::memo::FaceMemo::new(8192);
+
+/// Every crossing of the ray o + s d (s > 0) with the body's faces, nearest first. (Many rays
+/// at one body: `Rays`.)
 pub fn ray_hits(b: &Body, o: Vec3, d: Vec3) -> Vec<(f64, FaceId)> {
-    let mut out = Vec::new();
-    for fi in 0..b.faces.len() {
-        let f = FaceId(fi as u32);
-        let s = b.surface_of(f).clone();
-        let mut hits = crate::intersect::ray_surface(o, d, &s);
-        // A flat, cylindrical or conical face lies inside its boundary's box (each of its
-        // points is on a ruling that leaves the face across the boundary both ways): hits
-        // outside that box miss without sampling the face's loops.
-        if let Some((lo, hi)) = ruled_face_box(b, f, &s) {
-            hits.retain(|&t| {
-                let p = o + d * t;
-                let m = 1e-5;
-                p.x >= lo.x - m && p.x <= hi.x + m && p.y >= lo.y - m && p.y <= hi.y + m && p.z >= lo.z - m && p.z <= hi.z + m
-            });
-        }
-        if hits.iter().all(|&t| t <= tol::LINEAR) {
-            continue;
-        }
-        let loops = face_loops(b, f);
-        let poly = FacePoly::new(&loops, &s);
-        for t in hits {
-            if t <= tol::LINEAR {
+    Rays::new(b).hits(o, d)
+}
+
+impl<'a> Rays<'a> {
+    pub fn new(body: &'a Body) -> Rays<'a> {
+        Rays { body, faces: (0..body.faces.len()).map(|_| (None, None)).collect() }
+    }
+
+    /// As `ray_hits`.
+    pub fn hits(&mut self, o: Vec3, d: Vec3) -> Vec<(f64, FaceId)> {
+        let b = self.body;
+        let mut out = Vec::new();
+        for fi in 0..b.faces.len() {
+            let f = FaceId(fi as u32);
+            let s = b.surface_of(f);
+            let mut hits = crate::intersect::ray_surface(o, d, s);
+            // A flat, cylindrical or conical face lies inside its boundary's box (each of its
+            // points is on a ruling that leaves the face across the boundary both ways): hits
+            // outside that box miss without sampling the face's loops.
+            if !hits.is_empty()
+                && let Some((lo, hi)) = *self.faces[fi].0.get_or_insert_with(|| ruled_face_box(b, f, s))
+            {
+                hits.retain(|&t| {
+                    let p = o + d * t;
+                    let m = 1e-5;
+                    p.x >= lo.x - m && p.x <= hi.x + m && p.y >= lo.y - m && p.y <= hi.y + m && p.z >= lo.z - m && p.z <= hi.z + m
+                });
+            }
+            if hits.iter().all(|&t| t <= tol::LINEAR) {
                 continue;
             }
-            let uv = poly.unwrap_u(&s, s.project(o + d * t));
-            // On a seam the point may sit at either end of the face's u range.
-            let period = s.u_period().unwrap_or(0.0);
-            // (Or exactly on the seam's line, where a cut across the seam leaves it inside the
-            // face: a hair either side too.)
-            let cands = if period > 0.0 {
-                let w = uv.x.rem_euclid(period);
-                let near_seam = w < 1e-6 || w > period - 1e-6;
-                let dus: &[f64] = if near_seam { &[0.0, 1e-7, -1e-7] } else { &[0.0] };
-                dus.iter().flat_map(|du| [-1.0, 0.0, 1.0].map(|k| v2(uv.x + du + k * period, uv.y))).collect()
-            } else {
-                vec![uv]
-            };
-            if cands.iter().any(|&q| loops_contain(&loops, q) != Some(false)) {
-                out.push((t, f));
+            let RayFace { loops, poly, cache } = &**self.faces[fi].1.get_or_insert_with(|| RAY_FACES.get(b, f, || {
+                let loops = face_loops(b, f);
+                let (poly, cache) = (FacePoly::new(&loops, s), crate::uvpoly::contain_cache(&loops));
+                std::sync::Arc::new(RayFace { loops, poly, cache })
+            }));
+            for t in hits {
+                if t <= tol::LINEAR {
+                    continue;
+                }
+                let uv = poly.unwrap_u(s, s.project(o + d * t));
+                // On a seam the point may sit at either end of the face's u range.
+                let period = s.u_period().unwrap_or(0.0);
+                // (Or exactly on the seam's line, where a cut across the seam leaves it inside the
+                // face: a hair either side too.)
+                let cands = if period > 0.0 {
+                    let w = uv.x.rem_euclid(period);
+                    let near_seam = w < 1e-6 || w > period - 1e-6;
+                    let dus: &[f64] = if near_seam { &[0.0, 1e-7, -1e-7] } else { &[0.0] };
+                    dus.iter().flat_map(|du| [-1.0, 0.0, 1.0].map(|k| v2(uv.x + du + k * period, uv.y))).collect()
+                } else {
+                    vec![uv]
+                };
+                if cands.iter().any(|&q| loops_contain_cached(loops, cache, q) != Some(false)) {
+                    out.push((t, f));
+                }
             }
         }
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
     }
-    out.sort_by(|a, b| a.0.total_cmp(&b.0));
-    out
 }

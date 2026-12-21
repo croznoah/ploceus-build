@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# The kernel lab: after a kernel edit, replay every kernel operation the corpus, the failed agent
+# attempts and the evals performed, and say what the edit fixed, broke, changed or slowed.
+#
+#   scripts/lab                    rebuild the kernel (iter), replay every case, compare with the base
+#   scripts/lab --quick            leave out the cases that take over 150 ms
+#   scripts/lab --failing          only what does not build today (what a robustness fix works on)
+#   scripts/lab --only TEXT        only cases whose id, design, call or outcome has TEXT (repeatable)
+#   scripts/lab --slowest          also list the slowest operations
+#   scripts/lab --accept           keep the last full run as the new base (only after reading it)
+#   scripts/lab --rebase           replay with the kernel as it is now, as the base (start of a task)
+#   scripts/lab --record F.weave...  build these designs, adding their kernel operations to the cases
+#   scripts/lab --record-corpus    record everything afresh (minutes; after changes to how the
+#                                  evaluator calls the kernel)
+# Everything else is passed on: --remesh (after a mesher change), --show N, --jobs N, --cap SECS.
+# One case on its own: scripts/lab --only <id>. Cases live in the main checkout's target/lab/cases
+# (git worktrees share them); base and results are per worktree, in target/lab/.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"; cd "$root"
+main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+cases="${PLOCEUS_LAB_CASES:-$main/target/lab/cases}"; dir=target/lab; mkdir -p "$dir" "$cases"
+jobs="$(getconf _NPROCESSORS_ONLN)"
+record() { PLOCEUS_RECORD="$cases" PLOCEUS_THREADS=1 PLOCEUS_NO_HISTORY=1 xargs -P "$jobs" -I{} sh -c 'timeout 60 target/iter/ploceus build "$1" >/dev/null 2>&1 || true' _ {}; echo "$(ls "$cases" | wc -l) cases"; }
+case "${1:-}" in
+  -h|--help) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+  --accept) [ -f "$dir/now.tsv" ] || { echo "lab: no full run to accept" >&2; exit 2; }; cp "$dir/now.tsv" "$dir/base.tsv"; echo "base updated"; exit 0 ;;
+  --record) shift; cargo build -q --profile iter -p ploceus-cli; printf '%s\n' "$@" | record; exit 0 ;;
+  --record-corpus) cargo build -q --profile iter -p ploceus-cli
+    PLOCEUS_RECORD="$cases" target/iter/ploceus corpus --no-mesh --cap 30 --quiet >/dev/null || true
+    find corpus/attempts docs/failure-families examples -name '*.weave' | record; exit 0 ;;
+esac
+cargo build -q --profile iter -p ploceus-kernel --example lab
+lab=target/iter/examples/lab
+if [ "${1:-}" = --rebase ]; then shift; exec "$lab" "$cases" --out "$dir/base.tsv" --remesh "$@"; fi
+[ -f "$dir/base.tsv" ] || { [ -f "$main/$dir/base.tsv" ] && cp "$main/$dir/base.tsv" "$dir/base.tsv"; } || { echo "lab: no base yet: run scripts/lab --rebase before editing" >&2; exit 2; }
+out="$dir/part.tsv"; [ $# -eq 0 ] && out="$dir/now.tsv"
+exec "$lab" "$cases" --base "$dir/base.tsv" --out "$out" "$@"

@@ -1,7 +1,7 @@
 //! Exact 3D curves that edges lie on.
 
 use crate::frame::Frame;
-use crate::surface::Surface;
+use crate::surface::{Moving, Surface};
 use crate::vec::{Vec3, v3};
 use crate::nurbs::SplineCurve;
 use std::f64::consts::TAU;
@@ -100,6 +100,10 @@ impl Section {
         Section { base, radius, slope, other, branch, tube, memo: PairMemo::default() }
     }
     /// The same section with its fields changed by `f` (its kept answers left behind).
+    /// Shared by a section's clones (which may since have been given other values).
+    pub(crate) fn origin_id(&self) -> usize {
+        Arc::as_ptr(&self.memo.0) as usize
+    }
     pub fn with(&self, f: impl FnOnce(&mut Section)) -> Section {
         let mut s = Section { memo: PairMemo::default(), ..self.clone() };
         f(&mut s);
@@ -413,14 +417,23 @@ impl Section {
 impl Curve {
     /// The same curve moved rigidly by `p` (parameters unchanged).
     pub fn placed(&self, p: &Frame) -> Curve {
+        self.placed_with(&mut Moving::new(*p))
+    }
+
+    /// `placed` as part of moving a whole body: a spline met before is not moved again.
+    pub fn placed_with(&self, m: &mut Moving) -> Curve {
+        let p = &m.to.clone();
         match self {
             &Curve::Line { origin, dir } => Curve::Line { origin: p.to_world(origin), dir: p.dir_to_world(dir) },
             &Curve::Circle { frame, radius } => Curve::Circle { frame: p.compose(&frame), radius },
-            Curve::Section(sec) => Curve::Section(sec.with(|s| {
-                s.base = p.compose(&sec.base);
-                s.other = sec.other.placed(p);
+            Curve::Section(sec) => Curve::Section(m.section(sec, |m| {
+                let other = sec.other.placed_with(m);
+                sec.with(|s| {
+                    s.base = p.compose(&sec.base);
+                    s.other = other;
+                })
             })),
-            Curve::Spline(s) => Curve::Spline(Arc::new(s.placed(p))),
+            Curve::Spline(s) => Curve::Spline(m.curve(s)),
         }
     }
 

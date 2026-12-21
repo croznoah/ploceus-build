@@ -7,7 +7,7 @@ use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 /// A loop of oriented pcurve pieces: (pcurve, t_from, t_to).
 pub type UvLoop = Vec<(PCurve, f64, f64)>;
@@ -241,37 +241,65 @@ pub fn point_on_face(s: &Surface, fp: &FacePoly, p: Vec3, tol: f64) -> bool {
 /// through a vertex or touch a curve tangentially are retried in another direction;
 /// `None` if every direction was degenerate.
 pub fn loops_contain(loops: &[UvLoop], p: Vec2) -> Option<bool> {
-    loops_contain_with(loops, None, p)
+    loops_contain_cached(loops, &contain_cache(loops), p)
 }
 
 /// The polylines `loops_contain` walks along curves without a closed form, per loop and
-/// pcurve: worth keeping for a face tested many times (each point is a root solve).
-pub type UvCache = Vec<Vec<Option<Vec<Vec2>>>>;
+/// pcurve, each made when a test first needs it: worth keeping for a face tested many times
+/// (each point is a projection onto the surface).
+#[derive(Debug, Default)]
+pub struct UvCache(Vec<Vec<OnceLock<Walk>>>);
+
+/// One curve's polyline, with the box of every `CHUNK` segments: a probe ray steps over the
+/// stretches it does not come near.
+#[derive(Debug)]
+struct Walk {
+    pts: Vec<Vec2>,
+    /// Centre and half size.
+    boxes: Vec<(Vec2, Vec2)>,
+}
 
 const CONTAIN_N: usize = 256;
+const CHUNK: usize = 16;
+
+impl Walk {
+    fn new(pc: &PCurve, lo: f64, hi: f64) -> Walk {
+        // In order: each projection onto a spline face starts from the last.
+        let mut last: Option<Vec2> = None;
+        let pts: Vec<Vec2> = (0..=CONTAIN_N)
+            .map(|k| {
+                let t = lo + (hi - lo) * k as f64 / CONTAIN_N as f64;
+                let uv = last.map_or_else(|| pc.eval(t), |near| pc.eval_near(t, near));
+                last = Some(uv);
+                uv
+            })
+            .collect();
+        let boxes = (0..CONTAIN_N / CHUNK)
+            .map(|c| {
+                let part = &pts[c * CHUNK..=(c + 1) * CHUNK];
+                let (l, h) = part.iter().fold((part[0], part[0]), |(l, h), p| (v2(l.x.min(p.x), l.y.min(p.y)), v2(h.x.max(p.x), h.y.max(p.y))));
+                ((l + h) * 0.5, (h - l) * 0.5)
+            })
+            .collect();
+        Walk { pts, boxes }
+    }
+
+    /// Could the ray from `p` along `d` meet (or graze an end of) a segment of chunk `c`?
+    fn near(&self, c: usize, p: Vec2, d: Vec2) -> bool {
+        let (m, h) = self.boxes[c];
+        let w = m - p;
+        let (across, along) = (d.x.abs() * h.y + d.y.abs() * h.x, d.x.abs() * h.x + d.y.abs() * h.y);
+        let slack = 1e-6 * (h.x + h.y) + 1e-12 * (m.x.abs() + m.y.abs() + p.x.abs() + p.y.abs());
+        // (Not `<=`: a point that is not a number must be walked, as without the boxes.)
+        !(d.cross(w).abs() > across + slack || d.dot(w) < -(along + slack))
+    }
+}
 
 pub fn contain_cache(loops: &[UvLoop]) -> UvCache {
-    loops
-        .iter()
-        .map(|l| {
-            l.iter()
-                .map(|(pc, a, b)| match pc {
-                    PCurve::OnSurface { .. } => {
-                        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
-                        Some((0..=CONTAIN_N).map(|k| pc.eval(lo + (hi - lo) * k as f64 / CONTAIN_N as f64)).collect())
-                    }
-                    _ => None,
-                })
-                .collect()
-        })
-        .collect()
+    UvCache(loops.iter().map(|l| l.iter().map(|_| OnceLock::new()).collect()).collect())
 }
 
 pub fn loops_contain_cached(loops: &[UvLoop], cache: &UvCache, p: Vec2) -> Option<bool> {
-    loops_contain_with(loops, Some(cache), p)
-}
-
-fn loops_contain_with(loops: &[UvLoop], cache: Option<&UvCache>, p: Vec2) -> Option<bool> {
     const DIRS: [f64; 6] = [0.3713, 1.9187, 2.7241, 4.0453, 5.4977, 3.3301];
     'dir: for &th in &DIRS {
         let d = v2(th.cos(), th.sin());
@@ -303,29 +331,27 @@ fn loops_contain_with(loops: &[UvLoop], cache: Option<&UvCache>, p: Vec2) -> Opt
                     }
                     PCurve::OnSurface { .. } => {
                         // A fine polyline; crossings near its ends or at a joint are retried.
-                        const N: usize = CONTAIN_N;
-                        let cached = cache.and_then(|c| c.get(li)).and_then(|c| c.get(pi)).and_then(|c| c.as_ref());
-                        let q = |k: usize| match cached {
-                            Some(pts) => pts[k],
-                            None => pc.eval(lo + (hi - lo) * k as f64 / N as f64),
-                        };
-                        let mut prev = q(0);
-                        for k in 1..=N {
-                            let cur = q(k);
-                            let e = cur - prev;
-                            let den = e.cross(d);
-                            if den.abs() > 1e-300 {
-                                let w = p - prev;
-                                let f = w.cross(d) / den; // position along the segment
-                                let s = w.cross(e) / den; // along the ray
-                                if s > 0.0 && (-1e-9..=1.0 + 1e-9).contains(&f) {
-                                    if f.abs() <= 1e-9 || (f - 1.0).abs() <= 1e-9 {
-                                        continue 'dir;
+                        let walk = cache.0[li][pi].get_or_init(|| Walk::new(pc, lo, hi));
+                        for c in 0..walk.boxes.len() {
+                            if !walk.near(c, p, d) {
+                                continue;
+                            }
+                            for q in walk.pts[c * CHUNK..=(c + 1) * CHUNK].windows(2) {
+                                let (prev, cur) = (q[0], q[1]);
+                                let e = cur - prev;
+                                let den = e.cross(d);
+                                if den.abs() > 1e-300 {
+                                    let w = p - prev;
+                                    let f = w.cross(d) / den; // position along the segment
+                                    let s = w.cross(e) / den; // along the ray
+                                    if s > 0.0 && (-1e-9..=1.0 + 1e-9).contains(&f) {
+                                        if f.abs() <= 1e-9 || (f - 1.0).abs() <= 1e-9 {
+                                            continue 'dir;
+                                        }
+                                        odd = !odd;
                                     }
-                                    odd = !odd;
                                 }
                             }
-                            prev = cur;
                         }
                     }
                     PCurve::Circle { center, ax, ay } => {

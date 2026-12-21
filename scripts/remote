@@ -19,11 +19,11 @@ budgets and the wall-clock test limits belong to this laptop. Use it for scripts
 cargo test, ploceus corpus, ploceus sweep-all, fuzz_nightly and other long runs.
 
 --fetch PATH copies a file or directory from the remote work tree back to the same path here when
-the job ends (e.g. --fetch corpus/last-run.tsv). The host is $PLOCEUS_REMOTE (default ploceus-mac).
+the job ends (e.g. --fetch corpus/last-run.tsv). The host is $PLOCEUS_REMOTE (default panda-mac).
 """
 import os, subprocess, sys, time, shlex, uuid
 
-HOST = os.environ.get("PLOCEUS_REMOTE", "ploceus-mac")
+HOST = os.environ.get("PLOCEUS_REMOTE", "panda-mac")
 BASE = "ploceus-remote"  # under the remote home
 ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or "."
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", HOST]

@@ -24,7 +24,10 @@ opt-level = 3
 # The edit-compile-test loop: optimised like release (timing tests stay meaningful) but
 # incremental and split into many codegen units, so a one-line change rebuilds in seconds.
 # `cargo build --profile iter` / `cargo test --profile iter`; release stays the shipped build.
+# `lto = "off"` also turns off the thin LTO rustc does between a crate's own codegen units, which
+# was half of every rebuild; the binary runs about 20% slower than release.
 [profile.iter]
 inherits = "release"
+lto = "off"
 incremental = true
 codegen-units = 256

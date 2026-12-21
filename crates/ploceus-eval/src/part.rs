@@ -210,6 +210,11 @@ impl Ev {
 
     /// Build one feature into the part. Returns the digest summary, or the summary and the failure.
     pub(crate) fn feature(&mut self, pm: &mut PartModel, f: &Feature) -> Result<String, (String, Fail)> {
+        let part = pm.name.clone();
+        ploceus_kernel::times::timed(|| format!("feature: {part}.{}", f.name.name), || self.feature_now(pm, f))
+    }
+
+    fn feature_now(&mut self, pm: &mut PartModel, f: &Feature) -> Result<String, (String, Fail)> {
         let name = f.name.name.as_str();
         match &f.op {
             FeatureOp::Dress { kind, edges, size, clauses } => {

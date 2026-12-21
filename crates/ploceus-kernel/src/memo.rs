@@ -8,26 +8,56 @@
 use crate::topo::{Body, FaceId};
 use ploceus_geom::Fingerprint;
 use std::collections::HashMap;
-use std::hash::{BuildHasher, Hasher, RandomState};
+use std::hash::Hasher;
 use std::sync::{LazyLock, Mutex};
 
 /// Two independently keyed hashes of a face: its surface and sense, and per coedge of each
 /// loop (in order) the parameter range, the pcurve and the edge's curve.
 pub(crate) type FaceKey = (u64, u64);
 
-pub(crate) fn face_key(b: &Body, f: FaceId) -> FaceKey {
-    static KEYS: LazyLock<(RandomState, RandomState)> = LazyLock::new(|| (RandomState::new(), RandomState::new()));
-    struct Both<A, B>(A, B);
-    impl<A: Hasher, B: Hasher> Hasher for Both<A, B> {
-        fn write(&mut self, bytes: &[u8]) {
-            self.0.write(bytes);
-            self.1.write(bytes);
-        }
-        fn finish(&self) -> u64 {
-            self.0.finish()
-        }
+/// Two independent 64-bit hashes made in one pass, a word at a time (a multiply each): a key
+/// is made for every face of every operation, and nobody chooses faces to collide.
+struct Both(u64, u64);
+
+impl Both {
+    fn word(&mut self, x: u64) {
+        let mix = |a: u64, k: u64| {
+            let m = a as u128 * k as u128;
+            (m as u64) ^ (m >> 64) as u64
+        };
+        self.0 = mix(self.0 ^ x, 0x9e37_79b9_7f4a_7c15).wrapping_add(0xa409_3822_299f_31d1);
+        self.1 = mix(self.1.rotate_left(29) ^ x, 0xd6e8_feb8_6659_fd93).wrapping_add(0x082e_fa98_ec4e_6c89);
     }
-    let mut h = Both(KEYS.0.build_hasher(), KEYS.1.build_hasher());
+}
+
+impl Hasher for Both {
+    fn write(&mut self, bytes: &[u8]) {
+        for c in bytes.chunks(8) {
+            let mut w = [0u8; 8];
+            w[..c.len()].copy_from_slice(c);
+            self.word(u64::from_le_bytes(w));
+        }
+        self.word(bytes.len() as u64);
+    }
+    fn write_u64(&mut self, x: u64) {
+        self.word(x);
+    }
+    fn write_usize(&mut self, x: usize) {
+        self.word(x as u64);
+    }
+    fn write_u8(&mut self, x: u8) {
+        self.word(x as u64);
+    }
+    fn write_u32(&mut self, x: u32) {
+        self.word(x as u64);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub(crate) fn face_key(b: &Body, f: FaceId) -> FaceKey {
+    let mut h = Both(0x243f_6a88_85a3_08d3, 0x1319_8a2e_0370_7344);
     let face = &b.faces[f.ix()];
     b.surface_of(f).fingerprint(&mut h);
     face.sense.fingerprint(&mut h);
@@ -43,7 +73,7 @@ pub(crate) fn face_key(b: &Body, f: FaceId) -> FaceKey {
             b.edges[b.coedges[c.ix()].edge.ix()].curve.fingerprint(&mut h);
         }
     }
-    (h.0.finish(), h.1.finish())
+    (h.0, h.1)
 }
 
 /// A table of per-face results, emptied when it grows past `max` entries.
@@ -86,10 +116,14 @@ impl<V: Clone> FaceMemo<V> {
 
     /// The remembered value for face `f` of `b`, or `make()` (then remembered).
     pub(crate) fn get(&self, b: &Body, f: FaceId, make: impl FnOnce() -> V) -> V {
+        self.get_at(face_key(b, f), make)
+    }
+
+    /// The same, for a face whose key is already known.
+    pub(crate) fn get_at(&self, key: FaceKey, make: impl FnOnce() -> V) -> V {
         if crate::pair_cache::is_cold() {
             return make();
         }
-        let key = face_key(b, f);
         if let Some(v) = self.table.lock().unwrap().get(&key) {
             return v.clone();
         }

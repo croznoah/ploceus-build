@@ -289,11 +289,12 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let rests = |j: usize| -> bool {
         let (Some(m), Some(b)) = (meshes[j].as_ref(), boxes[j]) else { return true };
         let mut under = false;
+        let mut rays: Vec<Option<ploceus_kernel::Rays>> = ev.parts.iter().map(|p| p.body.as_ref().map(ploceus_kernel::Rays::new)).collect();
         for &p in m.positions.iter().filter(|p| p.z <= b.0.z + 0.5) {
             for k in (0..n).filter(|&k| k != j) {
                 let Some(ob) = ev.parts[k].body.as_ref() else { continue };
                 let o = p + v3(0.0, 0.0, 0.01);
-                for (t, f) in ray_hits(ob, o, v3(0.0, 0.0, -1.0)) {
+                for (t, f) in rays[k].as_mut().map_or_else(Vec::new, |r| r.hits(o, v3(0.0, 0.0, -1.0))) {
                     if t > 0.8 {
                         continue;
                     }

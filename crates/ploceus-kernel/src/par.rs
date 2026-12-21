@@ -51,12 +51,15 @@ pub fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> 
     let next = AtomicUsize::new(0);
     // Workers spend the caller's time budget (hang protection).
     let budget = crate::budget::current();
+    // A map inside a worker shares its caller's threads instead of starting as many again.
+    let each = (threads() / n).max(1);
     // So do `pair_cache::cold` (each worker reads its own thread's flag).
     let cold = crate::pair_cache::is_cold();
     let mut parts: Vec<Vec<(usize, R)>> = std::thread::scope(|s| {
         let workers: Vec<_> = (0..n)
             .map(|_| {
                 s.spawn(|| {
+                    LOCAL.with(|l| l.set(Some(each)));
                     let _budget = crate::budget::Enter::new(budget.clone());
                     crate::pair_cache::set_cold(cold);
                     let mut out = Vec::new();

@@ -156,48 +156,80 @@ pub fn boolean_touching(a: &Body, b: &Body, op: BoolOp, touching: &[(Surface, Su
 // ---------------------------------------------------------------------------------------
 // Input faces
 
+/// One operand face: what it is called and which body's, and its geometry (reached through
+/// `Deref`), which it shares with every other use of the same face.
 struct FaceData {
     side: usize,
-    surf: Surface,
     surf_id: SurfId,
-    sense: bool,
     tag: Tag,
     /// Names of faces merged into this one by earlier booleans; they stay valid.
     merged: Vec<Tag>,
+    /// Coedges: (source edge index, forward, pcurve).
+    coedges: Vec<(usize, bool, PCurve)>,
+    /// The face's content fingerprint (`memo::face_key`), for the pair cache (`pair_cache`).
+    key: crate::memo::FaceKey,
+    geom: std::sync::Arc<FaceGeom>,
+}
+
+impl std::ops::Deref for FaceData {
+    type Target = FaceGeom;
+    fn deref(&self) -> &FaceGeom {
+        &self.geom
+    }
+}
+
+/// A face's geometry as the boolean reads it: all of it follows from the face's content
+/// (`memo::face_key`), so a face a feature left as it was is not worked out again.
+struct FaceGeom {
+    surf: Surface,
+    sense: bool,
     loops: Vec<UvLoop>,
     cache: crate::uvpoly::UvCache,
     poly: FacePoly,
     /// Boundary edges (curve, t0, t1), for exact on-boundary tests.
     edges: Vec<(Curve, f64, f64)>,
-    /// Coedges: (source edge index, forward, pcurve).
-    coedges: Vec<(usize, bool, PCurve)>,
     lo: Vec3,
     hi: Vec3,
     /// `quick_box` of each of `edges`, made when first needed.
     edge_boxes: std::sync::OnceLock<Vec<(Vec3, Vec3)>>,
-    /// The face's content fingerprint (`memo::face_key`), for the pair cache (`pair_cache`).
-    key: crate::memo::FaceKey,
 }
+
+static FACES: crate::memo::FaceMemo<std::sync::Arc<FaceGeom>> = crate::memo::FaceMemo::new(8192);
 
 impl FaceData {
     fn new(body: &Body, side: usize, f: FaceId, edge_offset: usize) -> FaceData {
+        let face = &body.faces[f.ix()];
+        let coedges = face
+            .loops
+            .iter()
+            .flat_map(|l| &body.loops[l.ix()].coedges)
+            .map(|c| {
+                let ce = &body.coedges[c.ix()];
+                (edge_offset + ce.edge.ix(), ce.forward, ce.pcurve.clone())
+            })
+            .collect();
+        let key = crate::memo::face_key(body, f);
+        let geom = FACES.get_at(key, || std::sync::Arc::new(FaceGeom::new(body, f)));
+        FaceData { side, surf_id: face.surface, tag: face.tag.clone(), merged: face.merged.clone(), coedges, key, geom }
+    }
+}
+
+impl FaceGeom {
+    fn new(body: &Body, f: FaceId) -> FaceGeom {
         let face = &body.faces[f.ix()];
         let surf = body.surface_of(f).clone();
         let loops = face_loops(body, f);
         let poly = FacePoly::new(&loops, &surf);
         let cache = crate::uvpoly::contain_cache(&loops);
         let mut edges = Vec::new();
-        let mut coedges = Vec::new();
         let (mut lo, mut hi) = (
             v3(f64::INFINITY, f64::INFINITY, f64::INFINITY),
             v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
         );
         for &l in &face.loops {
             for &c in &body.loops[l.ix()].coedges {
-                let ce = &body.coedges[c.ix()];
-                let e = &body.edges[ce.edge.ix()];
+                let e = &body.edges[body.coedges[c.ix()].edge.ix()];
                 edges.push((e.curve.clone(), e.t0, e.t1));
-                coedges.push((edge_offset + ce.edge.ix(), ce.forward, ce.pcurve.clone()));
                 let (a, b) = e.curve.bounds(e.t0, e.t1);
                 lo = lo.min(a);
                 hi = hi.max(b);
@@ -205,7 +237,7 @@ impl FaceData {
         }
         // Doubly curved faces can bulge past their edges.
         if !surf.ruled_in_v() {
-            let grid = grid_inside(&poly, &loops, 12);
+            let grid = grid_inside(&poly, &loops, &cache, 12);
             for uv in &grid {
                 let p = surf.eval(uv.x, uv.y);
                 lo = lo.min(p);
@@ -220,23 +252,7 @@ impl FaceData {
             }
         }
         let pad = v3(10.0 * TOL, 10.0 * TOL, 10.0 * TOL);
-        FaceData {
-            side,
-            surf,
-            surf_id: face.surface,
-            sense: face.sense,
-            tag: face.tag.clone(),
-            merged: face.merged.clone(),
-            loops,
-            cache,
-            poly,
-            edges,
-            coedges,
-            lo: lo - pad,
-            hi: hi + pad,
-            edge_boxes: std::sync::OnceLock::new(),
-            key: crate::memo::face_key(body, f),
-        }
+        FaceGeom { surf, sense: face.sense, loops, cache, poly, edges, lo: lo - pad, hi: hi + pad, edge_boxes: std::sync::OnceLock::new() }
     }
 
     fn edge_boxes(&self) -> &[(Vec3, Vec3)] {
@@ -279,7 +295,7 @@ impl FaceData {
         if self.sense { n } else { -n }
     }
 
-    fn boxes_overlap(&self, o: &FaceData) -> bool {
+    fn boxes_overlap(&self, o: &FaceGeom) -> bool {
         self.lo.x <= o.hi.x
             && o.lo.x <= self.hi.x
             && self.lo.y <= o.hi.y
@@ -298,8 +314,7 @@ enum PairCut {
 }
 
 /// Points of a uv grid over a face's box that lie inside its loops.
-fn grid_inside(poly: &FacePoly, loops: &[UvLoop], n: usize) -> Vec<Vec2> {
-    let cache = crate::uvpoly::contain_cache(loops);
+fn grid_inside(poly: &FacePoly, loops: &[UvLoop], cache: &crate::uvpoly::UvCache, n: usize) -> Vec<Vec2> {
     let mut out = Vec::new();
     for i in 0..n {
         for j in 0..n {
@@ -307,7 +322,7 @@ fn grid_inside(poly: &FacePoly, loops: &[UvLoop], n: usize) -> Vec<Vec2> {
                 poly.umin + (poly.umax - poly.umin) * (i as f64 + 0.5) / n as f64,
                 poly.vmin + (poly.vmax - poly.vmin) * (j as f64 + 0.5) / n as f64,
             );
-            if crate::uvpoly::loops_contain_cached(loops, &cache, uv) == Some(true) {
+            if crate::uvpoly::loops_contain_cached(loops, cache, uv) == Some(true) {
                 out.push(uv);
             }
         }
@@ -359,7 +374,7 @@ fn faces_cross(a: &FaceData, b: &FaceData) -> bool {
         // it) has samples on both sides of the plane's surface far from it.
         let near = 3.0 * (p.hi - p.lo).length() / 24.0 + TOL;
         let (mut pos, mut neg) = (Vec::new(), Vec::new());
-        for uv in grid_inside(&p.poly, &p.loops, 24) {
+        for uv in grid_inside(&p.poly, &p.loops, &p.cache, 24) {
             if p.poly.boundary_distance(uv) < 1e-3 {
                 continue;
             }

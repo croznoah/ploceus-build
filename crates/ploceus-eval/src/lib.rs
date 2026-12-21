@@ -523,12 +523,15 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
 }
 
 fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Model, over: files::Overrides) {
+    use ploceus_kernel::times::lap;
+    lap("");
     for (i, (name, _)) in plan.part_order().into_iter().enumerate() {
         ev.part_index.insert(name, i);
     }
     ev.scopes = vec![HashMap::new(); plan.units.len()];
     let given = over.clone();
     run_unit(ev, src, plan, 0, over, model);
+    lap("phase: parts and checks");
     if !given.is_empty() {
         let d = variant::unused(&given, file, plan);
         ev.diags.extend(d);
@@ -545,7 +548,9 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let file = merged.as_ref().map_or(file, |m| &m.0);
     let units: Vec<usize> = merged.as_ref().map_or_else(Vec::new, |m| m.1.clone());
     validate::parts(ev, file);
+    lap("phase: validate");
     let (pairs, clashes) = overlaps(ev, file);
+    lap("phase: overlaps");
     let joints = scoped(ev, file, &units, motion::joints);
     // A part's second joint line closes a loop: the loop's parts are traced together.
     let (joints, closing) = loops::split(joints);
@@ -553,20 +558,28 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let on_loops = loops::members(&found);
     let free: Vec<motion::Joint> = joints.iter().filter(|j| !on_loops.contains(&j.part)).cloned().collect();
     let (moving, snapped) = motion::check(ev, file, model, &free);
+    lap("phase: motion");
     let moving = moving + loops::check(ev, file, model, &joints, &found);
+    lap("phase: loops");
     model.loop_joints = found.iter().flat_map(|l| l.closing.iter().cloned()).collect();
     model.notes.extend(motion::locked(ev, file, &snapped));
+    lap("phase: locked");
     let hooks = snaps::facts(ev, file, model);
     model.notes.extend(hooks);
+    lap("phase: snap facts");
     checks::thin_walls(ev, file);
+    lap("phase: thin walls");
     model.notes.extend(checks::thread_pairs(ev, file));
     let (uses, meshes) = checks::use_notes(ev);
     model.notes.extend(uses);
+    lap("phase: use notes");
     model.joints = joints;
     let screwed = screw_paths(ev, file, model);
+    lap("phase: screw paths");
     blocked_openings(ev, file);
     floor_openings(ev, file);
     lift_out(ev, file);
+    lap("phase: openings and lift out");
     model.notes.extend(port_reach(ev, file));
     ev.diags.extend(looks::unstated(src, model, file));
     model.notes.extend(looks::outline_notes(ev, model));
@@ -574,7 +587,9 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     // The loads first: a part held up by another is let go with the loads written on it.
     let (cases, load_diags) = loads::read(ev, file);
     model.loads = cases;
+    lap("phase: looks, table, loads");
     let let_go = settle::settle(ev, file, model, &meshes, &screwed);
+    lap("phase: settle");
     ev.screwed = screwed.clone();
     let bom = if units.is_empty() {
         hardware::check(ev, file, model)
@@ -587,6 +602,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     // A cut into the wall of a hole a bolt, screw or hinge goes through (W0731).
     let bolts = scoped(ev, file, &units, hardware::bolt_axes);
     holewall::check(ev, file, model, &bolts);
+    lap("phase: hardware");
     if let Some(n) = hardware::note(&bom) {
         model.notes.push(n);
     }
@@ -684,6 +700,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
         model.notes.push(Note::new("N0111", format!("sharp outside edges running into the rounds on `{}`: {total} ({})", pm.name, text.join("; "))));
     }
     let near = gaps(ev);
+    lap("phase: sharp edges, gaps");
     if !near.is_empty() {
         model.notes.push(Note::new("N0110", format!("gaps between parts: {}", near.join("; "))));
     }
@@ -697,6 +714,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     // untested (`sockets`).
     let unported = sockets::unported(ev, file);
     ev.diags.extend(unported);
+    lap("phase: hollows, sockets");
     if !empty.is_empty() {
         let n = empty.len();
         empty.truncate(6);
@@ -714,10 +732,13 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     // Printing: how each part lies, what it needs, its mass; checks that read it, again with
     // the loads (before the simulations fill in the checks that waited for them).
     printing::finish(ev, file, model, &meshes);
+    lap("phase: printing");
     // The structural simulations read the loads: the checks that waited for them, and facts.
     sim::run(ev, file, model);
+    lap("phase: simulations");
     // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
     physics::run(ev, file, model);
+    lap("phase: physics");
     if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
         model.notes.push(Note::new("N0103", model.printer.summary()));
     }
@@ -725,6 +746,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
         model.notes.push(Note::new("N0100", format!("checked: {}. Not checked: {}", checked.join("; "), not.join(", "))));
     }
     facing::annotate(ev, file);
+    lap("phase: facing");
 }
 
 /// How close each pair of parts comes, for pairs within `REACH` of each other that do not
@@ -2329,7 +2351,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}
             Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
             Item::Check { expr, .. } | Item::Require { expr, .. } => {
-                let r = ev.check(expr);
+                let r = ploceus_kernel::times::timed(|| format!("check: {}", src.get(expr.span.start as usize..expr.span.end as usize).unwrap_or("?")), || ev.check(expr));
                 if sim::is_sim_check(expr) {
                     ev.sim_checks.push(sim::Deferred { index: model.checks.len(), expr: expr.clone(), vars: ev.vars.clone() });
                 }

@@ -130,17 +130,18 @@ impl Body {
     /// The body moved rigidly: `p` (orthonormal, right-handed) takes its coordinates to world.
     pub fn placed(&self, p: &ploceus_geom::Frame) -> Body {
         let mut b = self.clone();
+        let m = &mut ploceus_geom::Moving::new(*p);
         for s in &mut b.surfaces {
-            *s = s.placed(p);
+            *s = s.placed_with(m);
         }
         for v in &mut b.vertices {
             v.point = p.to_world(v.point);
         }
         for e in &mut b.edges {
-            e.curve = e.curve.placed(p);
+            e.curve = e.curve.placed_with(m);
         }
         for c in &mut b.coedges {
-            c.pcurve = c.pcurve.placed(p);
+            c.pcurve = c.pcurve.placed_with(m);
         }
         b
     }

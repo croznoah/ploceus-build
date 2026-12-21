@@ -5,7 +5,8 @@
 
 use crate::frame::Frame;
 use crate::vec::{Vec2, Vec3, v2};
-use crate::nurbs::SplineSurface;
+use crate::curve::Section;
+use crate::nurbs::{SplineCurve, SplineSurface};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -30,6 +31,13 @@ pub enum Surface {
 impl Surface {
     /// The same surface moved rigidly: `p` (right-handed) takes local coordinates to world.
     pub fn placed(&self, p: &Frame) -> Surface {
+        self.placed_with(&mut Moving::new(*p))
+    }
+
+    /// `placed` as part of moving a whole body: a spline surface met before (every curve on
+    /// it names it too) is moved once and shared, with its projections found so far.
+    pub fn placed_with(&self, m: &mut Moving) -> Surface {
+        let p = &m.to.clone();
         let mut s = self.clone();
         match &mut s {
             Surface::Plane { frame }
@@ -37,7 +45,7 @@ impl Surface {
             | Surface::Cone { frame, .. }
             | Surface::Sphere { frame, .. }
             | Surface::Torus { frame, .. } => *frame = p.compose(frame),
-            Surface::Spline(sp) => *sp = Arc::new(sp.placed_rigid(p)),
+            Surface::Spline(sp) => *sp = m.surface(sp),
         }
         s
     }
@@ -328,3 +336,36 @@ fn angle(x: f64, y: f64) -> f64 {
 
 #[allow(dead_code)]
 const _PI: f64 = PI;
+
+/// One rigid motion of many curves and surfaces: each shared spline is moved once.
+pub struct Moving {
+    pub to: Frame,
+    // The originals are kept, so an address is never another spline's.
+    surfaces: std::collections::HashMap<usize, (Arc<SplineSurface>, Arc<SplineSurface>)>,
+    curves: std::collections::HashMap<usize, (Arc<SplineCurve>, Arc<SplineCurve>)>,
+    sections: std::collections::HashMap<usize, (Section, Section)>,
+}
+
+impl Moving {
+    pub fn new(to: Frame) -> Moving {
+        Moving { to, surfaces: Default::default(), curves: Default::default(), sections: Default::default() }
+    }
+    pub(crate) fn surface(&mut self, s: &Arc<SplineSurface>) -> Arc<SplineSurface> {
+        let to = self.to;
+        self.surfaces.entry(Arc::as_ptr(s) as usize).or_insert_with(|| (s.clone(), Arc::new(s.placed_rigid(&to)))).1.clone()
+    }
+    /// A section curve moved by `make`, or as it was moved when met before (its clones then
+    /// share the points found on it).
+    pub(crate) fn section(&mut self, s: &Section, make: impl FnOnce(&mut Moving) -> Section) -> Section {
+        if let Some((_, moved)) = self.sections.get(&s.origin_id()).filter(|(from, _)| from == s) {
+            return moved.clone();
+        }
+        let moved = make(self);
+        self.sections.insert(s.origin_id(), (s.clone(), moved.clone()));
+        moved
+    }
+    pub(crate) fn curve(&mut self, c: &Arc<SplineCurve>) -> Arc<SplineCurve> {
+        let to = self.to;
+        self.curves.entry(Arc::as_ptr(c) as usize).or_insert_with(|| (c.clone(), Arc::new(c.placed(&to)))).1.clone()
+    }
+}

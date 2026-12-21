@@ -1,0 +1,82 @@
+[
+  {
+    "id": "u27-hose-manifold",
+    "kind": "unseen-curved",
+    "judge": true,
+    "steps": [
+      "An aquarium manifold that splits one 16 mm (inner diameter) hose into three 8 mm (inner diameter) hoses: a barbed inlet at one end, three barbed outlets along one side angled 60 degrees to the body, smooth open water passages all the way through, and two screw tabs to mount it under a shelf. It has to be watertight and print without supports inside the passages."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u28-cam-clamp",
+    "kind": "unseen-motion",
+    "judge": true,
+    "steps": [
+      "A hold-down clamp for a drill press table: an eccentric cam lever on an M6 bolt presses a pad down onto stock between 10 and 20 mm thick. The lever should lock past centre and have a comfortable rounded handle about 90 mm long. It bolts into a 6 mm T-slot style table with a printed base."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u29-screwdriver-handle",
+    "kind": "unseen-sculpt",
+    "judge": true,
+    "steps": [
+      "A comfortable screwdriver handle for standard 1/4 inch hex bits, about 100 mm long: a swelling palm end, a narrower waist for the fingers, six shallow flutes along the grip, a hex socket for the bit with a 6 x 3 mm magnet at the bottom of it.",
+      "Make it 15 mm longer, add a 6 mm hole through the butt end so I can hang it, and put a small flat on the grip with BITS raised on it."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u30-thermostat-case",
+    "kind": "unseen-enclosure",
+    "judge": true,
+    "steps": [
+      "A wall thermostat housing: a back plate that screws to a European round wall box (60 mm screw spacing), and a front cover that snaps onto it, 86 x 86 x 22 mm with generous rounded edges. The front has a window for a 1.3 inch OLED module, a hole for a rotary encoder with a round knob about 40 mm across, and vents on the top and bottom for the sensor. An ESP32-C3 mini board sits inside."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u31-geneva-drive",
+    "kind": "unseen-mechanism",
+    "judge": true,
+    "steps": [
+      "A hand-cranked Geneva drive desk toy: turning a crank wheel moves a four-slot star wheel one quarter turn at a time, both on a common base plate with printed axles and something to stop the wheels lifting off.",
+      "Change it to a six-slot star wheel, keeping the base the same size."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  },
+  {
+    "id": "u32-shelf-bracket-edit",
+    "kind": "unseen-load",
+    "judge": true,
+    "steps": [
+      "A corner shelf bracket pair for a 250 mm deep, 18 mm thick wooden shelf that carries 8 kg, screwed to the wall with two 5 mm wood screws each and to the shelf from below with two 4 mm ones. I want it to look elegant, with a curved brace, not a plain triangle. PETG."
+    ],
+    "checks": [
+      {
+        "what": "errors"
+      }
+    ]
+  }
+]

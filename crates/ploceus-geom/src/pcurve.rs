@@ -49,8 +49,13 @@ impl Track {
 impl PCurve {
     /// For a surface and curve moved rigidly by `p`: uv parameters are unchanged.
     pub fn placed(&self, p: &crate::Frame) -> PCurve {
+        self.placed_with(&mut crate::Moving::new(*p))
+    }
+
+    /// `placed` as part of moving a whole body (`Moving`).
+    pub fn placed_with(&self, m: &mut crate::Moving) -> PCurve {
         match self {
-            PCurve::OnSurface { curve, surf, t_c, uv_c, slope, vslope, track } => PCurve::OnSurface { curve: curve.placed(p), surf: surf.placed(p), t_c: *t_c, uv_c: *uv_c, slope: *slope, vslope: *vslope, track: track.clone() },
+            PCurve::OnSurface { curve, surf, t_c, uv_c, slope, vslope, track } => PCurve::OnSurface { curve: curve.placed_with(m), surf: surf.placed_with(m), t_c: *t_c, uv_c: *uv_c, slope: *slope, vslope: *vslope, track: track.clone() },
             other => other.clone(),
         }
     }

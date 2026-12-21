@@ -14,15 +14,16 @@ scripts/check quick            # build + test what your branch touched (iter pro
 Before you hand the branch back: `scripts/check full` (the release suite a merge needs).
 
 While you iterate on a kernel or evaluator change, `scripts/dev` reruns the designs and tests
-you registered after every save (below). When a design refuses and you do not know why,
+you registered after every save (below). For any kernel change, `scripts/lab` replays every
+kernel operation we have ever recorded and says what it fixed or broke (below). When a design refuses and you do not know why,
 `ploceus explain`, `ploceus reduce`, `ploceus corpus --only` and `tools/bisect-design.sh` (the
 last section).
 
 ## Build profiles
 
 - `--profile iter` (Cargo.toml `[profile.iter]`): release optimisation, but incremental and 256
-  codegen units. A one-line kernel change rebuilds in 5-10 s instead of ~60 s, and the binary
-  runs as fast as release within noise, so timing tests stay meaningful. Use it for all
+  codegen units, without link-time optimisation. A one-line kernel change rebuilds in 4-8 s
+  instead of ~60 s; the binary runs ~20% slower than release. Use it for all
   iteration: `cargo build --profile iter`, `cargo test --profile iter -p ploceus-kernel ...`.
   The binary is `target/iter/ploceus`.
 - `--release`: what ships and what merges are checked with (`scripts/check full`), and what the
@@ -200,6 +201,27 @@ test file, d342bf4) and new run back to back:
   Iterate on tests with `--profile iter`.
 - A fresh worktree's first `cargo build --profile iter -p ploceus-cli`: 134 s cold, 84 s after
   `scripts/warm-worktree` (0.2 s). The rest is the workspace's own seven crates.
+
+## scripts/lab: the whole kernel judged after every edit
+
+The fastest way to work on the kernel. Every boolean, fillet, chamfer, shell and offset the
+corpus, the failed agent attempts, the failure families and the eval designs ever asked for is
+stored with its exact operands (~9,400 distinct cases in `target/lab/cases`). The lab rebuilds
+only the kernel and replays them in parallel: no language, no evaluator, no designs to rebuild.
+
+    scripts/lab --rebase       # once, before you edit: the kernel as it is now is the base
+    scripts/lab --failing      # ~20 s: what does not build today; what did the edit fix?
+    scripts/lab --quick        # ~20 s: every case the base did in under 150 ms; anything worse?
+    scripts/lab                # ~90 s: every case, before you commit
+    scripts/lab --only <id|design|call|outcome text>      # one family or one case
+    scripts/lab --accept       # the last full run becomes the base, once you have read it
+
+It prints WORSE, SHAPE CHANGED (still valid, but another volume, area or face count), fixed,
+fails differently and slower, then one summary line; exit 1 if anything is worse or changed
+shape. Timings come from one loaded run: rerun a `slower` case with `--only` before believing it.
+Add new designs with `scripts/lab --record F.weave...`; `scripts/lab --help` has the rest. It is
+not a substitute for `scripts/check`: it knows nothing of the evaluator or of new operand shapes
+that an earlier operation now makes.
 
 ## scripts/dev: hot reload
 
@@ -544,7 +566,7 @@ classify`; older commits are read from `ploceus build`, which cannot see `invali
 
 ## scripts/remote: run heavy work on the second machine
 
-A second machine (an M1 Mac mini, `ssh ploceus-mac`; about 2x this laptop for compiling) takes
+A second machine (an M1 Mac mini, `ssh panda-mac`; about 2x this laptop for compiling) takes
 long runs so this laptop stays responsive for builds and the bench.
 
 ```bash

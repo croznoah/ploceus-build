@@ -18,7 +18,7 @@ pub use nurbs::{SplineCurve, SplineSurface, arc_nurbs, circle_nurbs};
 pub use fingerprint::Fingerprint;
 pub use frame::Frame;
 pub use pcurve::{PCurve, Track};
-pub use surface::Surface;
+pub use surface::{Moving, Surface};
 pub use vec::{Vec2, Vec3, v2, v3};
 
 /// Tolerances, in the spirit of Parasolid's: one global resolution, with local tolerances
