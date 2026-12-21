@@ -125,3 +125,101 @@ fn a_fillet_with_no_room_says_the_largest_that_fits() {
     let fix = d.fix.as_deref().unwrap_or_default();
     assert!(fix.contains("(just under 1 mm)"), "{fix}");
 }
+
+/// Closed-form-ish integral over [a, b] of `f`, for integrands with a square-root end
+/// (`x = c + h sin t` takes the singularity away): `f(x) dx` with x over [c - h, c + h].
+fn integral_round(c: f64, h: f64, f: impl Fn(f64) -> f64) -> f64 {
+    integral(-PI / 2.0, PI / 2.0, |t| f(c + h * t.sin()) * h * t.cos())
+}
+
+/// A filling round at a gusset's foot runs into a round boss: it reaches the boss all across
+/// (a flat cap there left a notch the checks did not see, 0.44 mm³ short).
+#[test]
+fn a_foot_fillet_fills_up_to_a_round_boss() {
+    let src = "part p {\n  base = box(80, 60, h: 5)\n  boss = add cylinder(d: 16, h: 25) at {z: 5}\n  gus = add box(4, 25, h: 15) at {x: 0, y: -15, z: 5}\n  r = fillet edges(gus.side(+x), base) 3\n}\n";
+    let m = evaluate(src);
+    clean(&m);
+    let plain = evaluate(&src.replace("  r = fillet edges(gus.side(+x), base) 3\n", ""));
+    // At x (2..5) the fill is 3 - sqrt(9 - (x - 5)^2) tall, from y = -27.5 to the boss.
+    let fill = integral(2.0, 5.0, |x| (3.0 - (9.0 - (x - 5.0).powi(2)).max(0.0).sqrt()) * (27.5 - (64.0 - x * x).sqrt()));
+    close(volume(&m, "p") - volume(&plain, "p"), fill, 1e-5);
+}
+
+/// A tab across a bore, its top edges rounded: the rounds end on the bore's wall all across
+/// (flat caps left a step 0.03 mm³ the checks did not see).
+#[test]
+fn a_tab_fillet_ends_on_the_bore_it_spans() {
+    let src = "part p {\n  body = box(60, 40, h: 30)\n  hole = cut cylinder(d: 20, h: 30) at {x: 0, y: 0, z: 0}\n  tab = add box(30, 6, h: 30) at {x: -15, y: 0, z: 0}\n  r = fillet edges(tab.top, tab) 1\n}\n";
+    let m = evaluate(src);
+    clean(&m);
+    let plain = evaluate(&src.replace("  r = fillet edges(tab.top, tab) 1\n", ""));
+    // Removed per y: past the round's start the whole run to the bore wall; the mitre with
+    // the round across the tab's end below that.
+    // |y| = 2 + sin t past the round's start (t from 0 to pi/2), where z0 = cos t.
+    let side = integral(0.0, PI / 2.0, |t| {
+        let (a, z0) = (t.sin(), t.cos());
+        let xb = (100.0 - (2.0 + a).powi(2)).sqrt();
+        (z0 - (z0 * a + (PI / 2.0 - t)) / 2.0 + (1.0 - z0) * xb) * t.cos()
+    });
+    let cut = 4.0 * (1.0 - PI / 4.0) + 2.0 * side;
+    close(volume(&plain, "p") - volume(&m, "p"), cut, 1e-5);
+}
+
+/// A rib's top rounded fully (`full`, and a fillet of half its width on its top edges) where
+/// it runs into a round body: the half round ends on the body exactly.
+#[test]
+fn a_full_round_ends_on_a_round_body() {
+    let base = "part p {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(4, 20, h: 10) at {x: 0, y: -25, z: 10}\n";
+    let plain = volume(&evaluate(&format!("{base}}}\n")), "p");
+    let full = evaluate(&format!("{base}  r = fillet rib.top full\n}}\n"));
+    clean(&full);
+    let len = |x: f64| 35.0 - (400.0 - x * x).sqrt();
+    let round = integral_round(0.0, 2.0, |x| (2.0 - (4.0 - x * x).max(0.0).sqrt()) * len(x));
+    close(plain - volume(&full, "p"), round, 1e-6);
+    // With the free end's edge too: mitred with the round across the end.
+    let all = evaluate(&format!("{base}  r = fillet edges(rib.top, rib) 2\n}}\n"));
+    clean(&all);
+    let end = integral_round(1.0, 1.0, |u| (2.0 - (4.0 - u * u).max(0.0).sqrt()) * 2.0 * (4.0 - u * u).max(0.0).sqrt());
+    close(plain - volume(&all, "p"), round + end, 1e-6);
+}
+
+/// Half a rib's width as a chamfer of its top edges, where it runs into a round body: a
+/// ridge that ends on the body, mitred with the free end's bevel.
+#[test]
+fn a_full_chamfer_ends_on_a_round_body() {
+    let base = "part p {\n  body = cylinder(d: 40, h: 30)\n  rib = add box(6, 20, h: 10) at {x: 0, y: -25, z: 10}\n";
+    let plain = volume(&evaluate(&format!("{base}}}\n")), "p");
+    let m = evaluate(&format!("{base}  r = chamfer edges(rib.top, rib) 3\n}}\n"));
+    clean(&m);
+    let cut = integral(-3.0, 3.0, |x| x.abs() * (35.0 - (400.0 - x * x).sqrt()) + (3.0 - x.abs()).powi(2) / 2.0);
+    close(plain - volume(&m, "p"), cut, 1e-6);
+}
+
+/// A rib bridging two round posts, its top rounded fully: both ends on the posts. Rounds
+/// ending on a cone and on a ball build valid too.
+#[test]
+fn full_rounds_end_on_posts_cones_and_balls() {
+    let src = "part p {\n  a = cylinder(d: 30, h: 30)\n  b2 = add cylinder(d: 30, h: 30) at {x: 50}\n  rib = add box(30, 4, h: 10) at {x: 25, y: 0, z: 15}\n  r = fillet rib.top full\n}\n";
+    let m = evaluate(src);
+    clean(&m);
+    let plain = evaluate(&src.replace("  r = fillet rib.top full\n", ""));
+    let round = integral_round(0.0, 2.0, |y| (2.0 - (4.0 - y * y).max(0.0).sqrt()) * (50.0 - 2.0 * (225.0 - y * y).sqrt()));
+    close(volume(&plain, "p") - volume(&m, "p"), round, 1e-6);
+    for src in [
+        "part p {\n  body = cone(d1: 60, d2: 30, h: 40)\n  rib = add box(4, 30, h: 8) at {x: 0, y: -35, z: 10}\n  r = fillet edges(rib.top, rib) 2\n}\n",
+        "part p {\n  body = sphere(d: 40)\n  rib = add box(4, 30, h: 8) at {x: 0, y: -25, z: -4}\n  r = fillet rib.top full\n}\n",
+    ] {
+        let m = evaluate(src);
+        clean(&m);
+        let plain = evaluate(&src.lines().filter(|l| !l.contains(" r = ")).map(|l| format!("{l}\n")).collect::<String>());
+        assert!(volume(&m, "p") < volume(&plain, "p") - 1.0, "{src}");
+    }
+}
+
+/// A face that is not a strip (a rib's top flush with the tops of the posts it joins, one
+/// face with them) is still no full round.
+#[test]
+fn a_full_round_of_a_wider_face_still_refuses() {
+    let m = evaluate("part p {\n  a = cylinder(d: 30, h: 30)\n  b2 = add cylinder(d: 30, h: 30) at {x: 50}\n  rib = add box(30, 4, h: 10) at {x: 25, y: 0, z: 20}\n  r = fillet rib.top full\n}\n");
+    assert!(m.diags.iter().any(|d| d.code == "E0544" && d.message.contains("four straight sides")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+}

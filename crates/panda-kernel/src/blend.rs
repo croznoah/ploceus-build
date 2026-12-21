@@ -119,7 +119,14 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
     // Ending on faces cannot widen a gap too narrow for the blend, and gets no time a budget
     // has already spent.
     let hopeless = first.as_ref().is_err_and(|e| e.message.contains("zero thickness") || e.message.contains("stopped after")) || crate::budget::over("ending blends on faces");
-    if crate::blend_end::on() || hopeless || first.as_ref().is_ok_and(|o| crate::junction::wrong(b, o).is_none()) || !ends_on_walls(b, edges, size) {
+    if crate::blend_end::on() || hopeless {
+        return first;
+    }
+    // Built and right by the checks, flat caps are still wrong where an open end meets a face
+    // at its vertex that the cap does not lie on: a filling round stops short of a round boss
+    // with a notch the checks do not see (`wrong` finds steps of cutting tools only).
+    let right = first.as_ref().is_ok_and(|o| crate::junction::wrong(b, o).is_none());
+    if if right { !ends_on_walls_at_vertex(b, edges, size) } else { !ends_on_walls(b, edges, size) } {
         return first;
     }
     let again = crate::blend_end::with(|| blend_sized_once(b, edges, kind, size, feature));
@@ -135,6 +142,17 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
 /// Does some open end of `edges` (a vertex no other of them meets) run into a face its flat
 /// cap would not lie on (`blend_end::walls`)? Only then can ending on faces change anything.
 fn ends_on_walls(b: &Body, edges: &[EdgeId], size: Size) -> bool {
+    end_walls_any(b, edges, size, |_, _| true)
+}
+
+/// As `ends_on_walls`, counting only faces at the end's own vertex that are in the way (not
+/// one that carries the blend on, not a wall short of it): there a flat cap is wrong even
+/// where the result passes the checks.
+fn ends_on_walls_at_vertex(b: &Body, edges: &[EdgeId], size: Size) -> bool {
+    end_walls_any(b, edges, size, |w, p| w.carries.is_none() && w.at.distance(p) <= 1e-9)
+}
+
+fn end_walls_any(b: &Body, edges: &[EdgeId], size: Size, counts: impl Fn(&crate::blend_end::Wall, Vec3) -> bool) -> bool {
     let s = size.start.min(size.end);
     crate::blend_end::with(|| {
         edges.iter().any(|&e| {
@@ -144,7 +162,8 @@ fn ends_on_walls(b: &Body, edges: &[EdgeId], size: Size) -> bool {
             }
             [(ed.start, ed.t0, -1.0), (ed.end, ed.t1, 1.0)].into_iter().any(|(v, t, sgn)| {
                 let Ok(sd) = sides(b, e, t) else { return false };
-                end_on_walls(b, v, &sd, ed.curve.deriv(t).normalized() * sgn, edges, s, ed.curve.length(ed.t0, ed.t1), true).is_some()
+                let p = b.vertices[v.ix()].point;
+                end_on_walls(b, v, &sd, ed.curve.deriv(t).normalized() * sgn, edges, s, ed.curve.length(ed.t0, ed.t1), true).is_some_and(|w| w.walls.iter().any(|w| counts(w, p)))
             })
         })
     })
@@ -262,12 +281,9 @@ fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body
                     let xe = &b.edges[x.ix()];
                     xe.curve.eval(xe.t0).distance(xe.curve.eval(xe.t1)) <= w + 1e-6
                 });
-                // Its ends stop on flat faces (a box's ends), so the round runs end to end; an
-                // end on an earlier round would leave a ledge where the full round stops.
-                let flat_ends = own.iter().filter(|x| **x != e && **x != o).all(|&x| {
-                    b.edge_faces(x).iter().filter(|&&g| g != f).all(|&g| matches!(b.surface_of(g), Surface::Plane { .. }))
-                });
-                if (w - 2.0 * r).abs() <= 1e-6 && short && flat_ends {
+                // Its ends may stop on any faces: the full round runs on past an end that is
+                // not one flat face square to it and is cut by the faces there (`fullround`).
+                if (w - 2.0 * r).abs() <= 1e-6 && short {
                     faces.push(f);
                     dirs.push(dir);
                     used.extend([e, o]);
@@ -358,7 +374,7 @@ fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body
 }
 
 /// As `eaten_whole` for chamfers of setback `s`, when the picked edges are just the long
-/// sides of such faces (exactly `2 s` across, flat ends): each face bevelled from both
+/// sides of such faces (exactly `2 s` across): each face bevelled from both
 /// sides to a ridge along its middle. None otherwise.
 fn bevelled_whole(b: &Body, edges: &[EdgeId], s: f64, feature: &str) -> Option<Body> {
     let (faces, dirs, used) = strips_across(b, edges, s);
@@ -386,7 +402,7 @@ fn bevelled_whole(b: &Body, edges: &[EdgeId], s: f64, feature: &str) -> Option<B
 }
 
 /// The flat four-sided faces with both long sides among `edges`, exactly `2 r` across, the
-/// narrower way, ending on flat faces: (faces, the direction each runs, the edges used).
+/// narrower way: (faces, the direction each runs, the edges used).
 fn strips_across(b: &Body, edges: &[EdgeId], r: f64) -> (Vec<FaceId>, Vec<Vec3>, Vec<EdgeId>) {
     let mut faces: Vec<FaceId> = Vec::new();
     let mut dirs: Vec<Vec3> = Vec::new();
@@ -417,10 +433,8 @@ fn strips_across(b: &Body, edges: &[EdgeId], r: f64) -> (Vec<FaceId>, Vec<Vec3>,
                     let xe = &b.edges[x.ix()];
                     xe.curve.eval(xe.t0).distance(xe.curve.eval(xe.t1)) <= w + 1e-6
                 });
-                let flat_ends = own.iter().filter(|x| **x != e && **x != o).all(|&x| {
-                    b.edge_faces(x).iter().filter(|&&g| g != f).all(|&g| matches!(b.surface_of(g), Surface::Plane { .. }))
-                });
-                if (w - 2.0 * r).abs() <= 1e-6 && short && flat_ends {
+                // Ends on any faces, as in `eaten_whole`.
+                if (w - 2.0 * r).abs() <= 1e-6 && short {
                     faces.push(f);
                     dirs.push(dir);
                     used.extend([e, o]);

@@ -7,6 +7,11 @@
 //! and both sides. Its tool is that section between the circle and the corners, run along
 //! the face, cut away where the corners are outside ones (a rib's top) and added where they
 //! are inside ones (a slot's end). The sides are those across the face's narrower width.
+//!
+//! The face's ends need not be straight or square to the sides (a rib's top running into a
+//! round body, a cone or a slanted wall): there the tool runs on past the end and is cut by
+//! the faces across it (`blend_end::side_solid`), so the round ends on them exactly, as a
+//! fillet of the long edges alone does (OCCT's blend ending on a face).
 
 use crate::KernelError;
 use crate::boolean::{BoolOp, boolean_touching};
@@ -79,11 +84,11 @@ fn tool_for(b: &Body, f: FaceId, along: Option<Vec3>, chamfer: bool, feature: &s
     };
     let edges: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| b.edge_faces(e).contains(&f)).collect();
     let four = || {
-        KernelError::new(format!("a full round takes a face with four straight sides; {name} has {} edges", edges.len()))
+        KernelError::new(format!("a full round takes a face with four straight sides (or two parallel ones with its ends across them); {name} has {} edges", edges.len()))
             .hint("a full round runs across a strip: a rib's top, a wall's top, a slot's end")
     };
-    if edges.len() != 4 {
-        return Err(four());
+    if edges.len() != 4 || edges.iter().any(|&e| !matches!(b.edges[e.ix()].curve, Curve::Line { .. })) {
+        return ends_on_faces(b, f, &name, &edges, chamfer, feature, &outward).ok_or_else(four)?;
     }
     let mut lines = Vec::new();
     for &e in &edges {
@@ -118,7 +123,8 @@ fn tool_for(b: &Body, f: FaceId, along: Option<Vec3>, chamfer: bool, feature: &s
     }
     let mut why: Option<KernelError> = None;
     for (d, [i, j], w) in pairs {
-        match section(b, f, &name, nf, d, &lines[i], &lines[j], w, chamfer, feature, &outward) {
+        let ends: Vec<EdgeId> = edges.iter().copied().filter(|&e| e != lines[i].0 && e != lines[j].0).collect();
+        match section(b, f, &name, nf, d, &lines[i], &lines[j], w, chamfer, feature, &outward, &ends) {
             Ok(t) => return Ok(t),
             Err(e) => {
                 why.get_or_insert(e);
@@ -141,6 +147,7 @@ fn section(
     chamfer: bool,
     feature: &str,
     outward: &dyn Fn(FaceId, Vec3) -> Vec3,
+    ends: &[EdgeId],
 ) -> Result<(Body, Vec<(Surface, Surface)>, FullRound), KernelError> {
     let side = |e: EdgeId| b.edge_faces(e).into_iter().find(|&g| g != f);
     let (Some(s1), Some(s2)) = (side(l1.0), side(l2.0)) else {
@@ -200,7 +207,7 @@ fn section(
             .hint("round each edge with its own fillet"));
     }
     if chamfer {
-        return bevel_tool(b, f, name, (p1, t1, len1, s1), (p2, t2, len2, s2), w, outside, (o, x, y, z), [l1.2, l1.3, l2.2, l2.3], feature);
+        return bevel_tool(b, f, name, (p1, t1, len1, s1), (p2, t2, len2, s2), w, outside, (o, x, y, z), [l1.2, l1.3, l2.2, l2.3], feature, ends);
     }
     // The circle touching the three lines: centre a radius behind them (outside corners)
     // or in front of them (inside ones): n . c + s r = n . p, with s = 1 behind.
@@ -279,11 +286,12 @@ fn section(
     }
     // Along the face: from its least reach along z to its most.
     let verts = [l1.2, l1.3, l2.2, l2.3];
-    let lo = verts.iter().map(|&v| (v - o).dot(z)).fold(f64::INFINITY, f64::min);
-    let hi = verts.iter().map(|&v| (v - o).dot(z)).fold(f64::NEG_INFINITY, f64::max);
+    let (lo, hi, walls) = span(b, f, name, ends, &verts, o, z, w + r + margin)?;
     let frame = Frame { origin: o + z * lo, x, y, z };
     let profile = Profile { outer: ProfileLoop { segs }, holes: vec![] };
     let tool = extrude(&frame, &profile, hi - lo, &ExtrudeNames { feature, top: "end", bottom: "start" })?;
+    let k = (tf + (out1 + out2) * 0.5) * 0.5;
+    let tool = cut_at_ends(b, tool, name, &walls, w + r + margin, o + x * k.x + y * k.y + z * halfway(&verts, o, z))?;
     // The round touches the face it replaces along one line, which would split it there;
     // the face lies wholly inside the tool (or outside it, for inside corners) but for that
     // line, so the two need no intersecting.
@@ -309,6 +317,7 @@ fn bevel_tool(
     (o, x, y, z): (Vec3, Vec3, Vec3, Vec3),
     verts: [Vec3; 4],
     feature: &str,
+    ends: &[EdgeId],
 ) -> Result<(Body, Vec<(Surface, Surface)>, FullRound), KernelError> {
     let s = 0.5 * w;
     for (len, side) in [(len1, s1), (len2, s2)] {
@@ -341,11 +350,12 @@ fn bevel_tool(
             })
             .collect();
     }
-    let lo = verts.iter().map(|&v| (v - o).dot(z)).fold(f64::INFINITY, f64::min);
-    let hi = verts.iter().map(|&v| (v - o).dot(z)).fold(f64::NEG_INFINITY, f64::max);
+    let (lo, hi, walls) = span(b, f, name, ends, &verts, o, z, w + s + margin)?;
     let frame = Frame { origin: o + z * lo, x, y, z };
     let profile = Profile { outer: ProfileLoop { segs }, holes: vec![] };
     let tool = extrude(&frame, &profile, hi - lo, &ExtrudeNames { feature, top: "end", bottom: "start" })?;
+    let k = (ridge + (out1 + out2) * 0.5) * 0.5;
+    let tool = cut_at_ends(b, tool, name, &walls, w + s + margin, o + x * k.x + y * k.y + z * halfway(&verts, o, z))?;
     // The bevels meet the face only along the ridge, which needs no intersecting.
     let touching: Vec<(Surface, Surface)> = (0..tool.faces.len() as u32)
         .map(FaceId)
@@ -358,4 +368,169 @@ fn bevel_tool(
 pub(crate) fn short(x: f64) -> String {
     let s = format!("{:.2}", x);
     s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// Halfway along the face between its long sides' ends.
+fn halfway(verts: &[Vec3; 4], o: Vec3, z: Vec3) -> f64 {
+    let lo = verts.iter().map(|&v| (v - o).dot(z)).fold(f64::INFINITY, f64::min);
+    let hi = verts.iter().map(|&v| (v - o).dot(z)).fold(f64::NEG_INFINITY, f64::max);
+    0.5 * (lo + hi)
+}
+
+/// A face whose two long sides are straight and parallel but whose ends are not (a rib's
+/// top running into a round body, or ending on a slanted face): the round (or bevel) across
+/// it, run on past each such end and cut by the faces there (`blend_end::side_solid`), so it
+/// ends on them exactly as a fillet of the long edges alone does. None where the face has no
+/// such pair of sides.
+#[allow(clippy::type_complexity)]
+fn ends_on_faces(
+    b: &Body,
+    f: FaceId,
+    name: &str,
+    edges: &[EdgeId],
+    chamfer: bool,
+    feature: &str,
+    outward: &dyn Fn(FaceId, Vec3) -> Vec3,
+) -> Option<Result<(Body, Vec<(Surface, Surface)>, FullRound), KernelError>> {
+    if b.faces[f.ix()].loops.len() != 1 {
+        return None;
+    }
+    let lines: Vec<(EdgeId, Vec3, Vec3, Vec3)> = edges
+        .iter()
+        .filter_map(|&e| {
+            let ed = &b.edges[e.ix()];
+            let Curve::Line { dir, .. } = ed.curve else { return None };
+            Some((e, dir.normalized(), ed.curve.eval(ed.t0), ed.curve.eval(ed.t1)))
+        })
+        .collect();
+    let pf = lines.first()?.2;
+    let nf = outward(f, pf);
+    // Parallel straight sides sharing no vertex, narrowest first.
+    let mut pairs: Vec<(Vec3, usize, usize, f64)> = Vec::new();
+    for i in 0..lines.len() {
+        for j in i + 1..lines.len() {
+            let (ei, ej) = (&b.edges[lines[i].0.ix()], &b.edges[lines[j].0.ix()]);
+            if lines[i].1.cross(lines[j].1).length() > 1e-9 || [ei.start, ei.end].iter().any(|v| *v == ej.start || *v == ej.end) {
+                continue;
+            }
+            let across = nf.cross(lines[i].1).normalized();
+            let w = (lines[j].2 - lines[i].2).dot(across).abs();
+            if w > 1e-6 {
+                pairs.push((lines[i].1, i, j, w));
+            }
+        }
+    }
+    pairs.sort_by(|a, c| a.3.total_cmp(&c.3));
+    let mut why: Option<KernelError> = None;
+    for (d, i, j, w) in pairs {
+        let ends: Vec<EdgeId> = edges.iter().copied().filter(|&e| e != lines[i].0 && e != lines[j].0).collect();
+        // The ends join the two sides: none of them runs along the face beside a side.
+        if ends.iter().any(|&e| matches!(b.edges[e.ix()].curve, Curve::Line { dir, .. } if dir.normalized().cross(d).length() < 1e-9)) {
+            continue;
+        }
+        // And lie across the strip between them: the face is a strip, not a wider face the
+        // two sides only run into (a rib's top flush with the tops it joins).
+        let across = nf.cross(d).normalized();
+        let sg = if (lines[j].2 - lines[i].2).dot(across) < 0.0 { -1.0 } else { 1.0 };
+        let in_strip = ends.iter().all(|&e| {
+            let ed = &b.edges[e.ix()];
+            (0..=8).all(|k| {
+                let c = (ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / 8.0) - lines[i].2).dot(across) * sg;
+                c > -1e-6 && c < w + 1e-6
+            })
+        });
+        if !in_strip {
+            continue;
+        }
+        match section(b, f, name, nf, d, &lines[i], &lines[j], w, chamfer, feature, outward, &ends) {
+            Ok(t) => return Some(Ok(t)),
+            Err(e) => {
+                why.get_or_insert(e);
+            }
+        }
+    }
+    why.map(Err)
+}
+
+/// The run of a tool along the face (`z` from `o`): from the face's long sides' ends, and
+/// for each end of the face that is not one flat face square to the run (`ends`, edges
+/// beyond either end of the sides), on past it by `reach`, with the faces across those
+/// edges to cut the tool by there.
+#[allow(clippy::too_many_arguments)]
+fn span(b: &Body, f: FaceId, name: &str, ends: &[EdgeId], verts: &[Vec3; 4], o: Vec3, z: Vec3, reach: f64) -> Result<(f64, f64, Vec<crate::blend_end::Wall>), KernelError> {
+    let at = |p: Vec3| (p - o).dot(z);
+    let mut lo = verts.iter().map(|&v| at(v)).fold(f64::INFINITY, f64::min);
+    let mut hi = verts.iter().map(|&v| at(v)).fold(f64::NEG_INFINITY, f64::max);
+    let middle = 0.5 * (lo + hi);
+    let mut walls = Vec::new();
+    for upper in [false, true] {
+        let mine: Vec<EdgeId> = ends
+            .iter()
+            .copied()
+            .filter(|&e| {
+                let ed = &b.edges[e.ix()];
+                (at(ed.curve.eval(0.5 * (ed.t0 + ed.t1))) > middle) == upper
+            })
+            .collect();
+        let mut faces: Vec<(FaceId, Vec3)> = Vec::new();
+        for &e in &mine {
+            let ed = &b.edges[e.ix()];
+            let m = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
+            for g in b.edge_faces(e) {
+                if g != f && !faces.iter().any(|x| x.0 == g) {
+                    faces.push((g, m));
+                }
+            }
+        }
+        let end_at = if upper { hi } else { lo };
+        let square = faces.iter().all(|&(g, m)| matches!(b.surface_of(g), Surface::Plane { .. }) && b.surface_of(g).normal(0.0, 0.0).cross(z).length() < 1e-9 && (at(m) - end_at).abs() < 1e-9);
+        if square {
+            continue;
+        }
+        for (g, m) in faces {
+            if matches!(b.surface_of(g), Surface::Spline(_)) {
+                return Err(KernelError::new(format!("a full round of {name} that ends on {}, a loft or sweep side, is not built yet", b.faces[g.ix()].tag))
+                    .hint("round its long edges with a fillet under half its width"));
+            }
+            // Which side of that face the tool must not reach: the one away from the face
+            // rounded (a point of it just back from the end).
+            let q = m - z * (if upper { 1.0 } else { -1.0 } * 1e-3 * reach.max(1.0));
+            let s = b.surface_of(g);
+            let uv = s.project(q);
+            let side = (q - s.eval(uv.x, uv.y)).dot(outward_of(b, g, q));
+            if side.abs() < 1e-12 {
+                return Err(KernelError::new(format!("a full round of {name} meets {} tangent at its end; it is not built yet there", b.faces[g.ix()].tag))
+                    .hint("round its long edges with a fillet under half its width"));
+            }
+            walls.push(crate::blend_end::Wall { face: g, at: m, air: side < 0.0, tangent: false, carries: None });
+        }
+        if upper {
+            hi += reach;
+        } else {
+            lo -= reach;
+        }
+    }
+    Ok((lo, hi, walls))
+}
+
+fn outward_of(b: &Body, g: FaceId, p: Vec3) -> Vec3 {
+    let s = b.surface_of(g);
+    let uv = s.project(p);
+    s.normal(uv.x, uv.y) * if b.faces[g.ix()].sense { 1.0 } else { -1.0 }
+}
+
+/// `tool` cut by the side of each of `walls` away from the face rounded, within `reach` of
+/// the run-on and the tool's width; refused where that is not built or takes the tool's
+/// middle (`keep`) away.
+fn cut_at_ends(b: &Body, tool: Body, name: &str, walls: &[crate::blend_end::Wall], reach: f64, keep: Vec3) -> Result<Body, KernelError> {
+    let mut tool = tool;
+    for w in walls {
+        let not_built = || KernelError::new(format!("a full round of {name} that ends on {} is not built yet", b.faces[w.face.ix()].tag)).hint("round its long edges with a fillet under half its width");
+        let h = crate::blend_end::side_solid(b, w, 2.0 * reach + 1.0).ok_or_else(not_built)?;
+        tool = crate::boolean::boolean(&tool, &h, BoolOp::Subtract).map_err(|_| not_built())?;
+    }
+    if !walls.is_empty() && (tool.shells.len() != 1 || !crate::blend_end::inside(&tool, keep)) {
+        return Err(KernelError::new(format!("a full round of {name} cut by the faces at its ends would not reach along it")).hint("round its long edges with a fillet under half its width"));
+    }
+    Ok(tool)
 }
