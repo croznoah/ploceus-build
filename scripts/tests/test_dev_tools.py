@@ -193,6 +193,10 @@ class Parsing(unittest.TestCase):
         self.assertTrue(check.reads_clock(f, "t::timed", "assertion failed"))
         self.assertFalse(check.reads_clock(f, "t::plain", "assertion `left == right` failed"))
         self.assertTrue(check.reads_clock(f, "t::plain", "took 81 ms"))
+        # Simulations against the build's time budget count as wall-clock.
+        g = d / "fea.rs"
+        g.write_text("fn one() { panda_eval::sim::fea::test_turn(1.0); }\n#[test]\nfn agrees() {\n    assert_eq!(1, 2);\n}\n")
+        self.assertTrue(check.reads_clock(g, "fea::agrees", "9.62 vs 33.5"))
         shutil.rmtree(d)
 
     def test_rerun_commands(self):

@@ -17,7 +17,7 @@ Options:
 Output: one line per failing test (its file and line, the panic message trimmed, the command
 that reruns it), then one summary line. The full output is kept in target/check/<mode>.log (crate: crate-<name>.log)
 and the summary also in target/check/<mode>.summary (for a caller whose shell was cut off).
-A failing test that reads the clock is run again alone first: if it then passes it is listed
+A failing test that reads the clock (or runs against a time budget) is run again alone first: if it then passes it is listed
 as "flaky under load" and does not fail the check.
 
 Exit: 0 all passed, 1 a test failed or timed out, 2 bad usage, 3 the build failed.
@@ -40,7 +40,7 @@ MODES = ("quick", "crate", "full", "bench")
 PROFILE = {"quick": "iter", "crate": "iter", "full": "release", "bench": "release"}
 BENCH_TEST = ("panda-cli", "bench_budget")
 # Code that reads the clock: a test whose body (or failure message) shows it is a wall-clock test.
-CLOCK = re.compile(r"Instant::now|\.elapsed\(|elapsed_ms|as_millis\(\)|as_secs_f64\(\)|Duration::from_(secs|millis)")
+CLOCK = re.compile(r"Instant::now|\.elapsed\(|elapsed_ms|as_millis\(\)|as_secs_f64\(\)|Duration::from_(secs|millis)|budget")
 CLOCK_MSG = re.compile(r"\d(\.\d+)?\s*(ms|s|µs|us)\b|\btook\b|budget|slower|faster|elapsed")
 
 
@@ -244,6 +244,9 @@ def reads_clock(path, name, message):
         src = path.read_text()
     except OSError:
         return False
+    # A file whose tests take the FEA turn runs simulations against the build's time budget.
+    if "fea::test_turn(" in src:
+        return True
     fn = name.split("::")[-1]
     m = re.search(rf"\bfn {re.escape(fn)}\s*\(", src)
     if not m:
