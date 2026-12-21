@@ -99,3 +99,17 @@ fn a_hole_through_a_rounded_blind_hole_rim_in_a_thin_disc() {
     let src = "part p {\n  base = cylinder(d: 50, h: 1)\n  f0 = cut hole(d: 6.5, depth: 1) on base.top at {x: -12.16, y: -4.56}\n  f1 = add cylinder(d: 3, h: 1) on base.top at {x: -11.91, y: -1.489}\n  f2 = fillet f0.opening.edges 0.7\n  f7 = cut hole(d: 3) on base.top at row(4, 8) through\n}\n";
     builds_valid(src).unwrap();
 }
+
+/// Found by the verifier with `panda limits` on a tray an agent would write: a 40 x 30 x 12
+/// box shelled 1.5 from the top, its outside bottom edges then rounded. The round reaches the
+/// cavity's inside corner only at r = 1.5 sqrt 2 / (sqrt 2 - 1) = 5.12 mm; it builds to 5.078,
+/// and from 5.086 the result fails its check with faces passing through each other (E0598,
+/// an invalid build by the corpus's rules, by 0.08-0.14 mm where the exact wall left is
+/// 0.01-0.03 mm thick). Right would be building, or a geometric refusal naming the wall the
+/// round breaks through.
+#[test]
+#[ignore = "known failure: a shelled tray's bottom round just under where it would break through"]
+fn a_shelled_trays_bottom_round_under_the_breakthrough() {
+    let src = "part p {\n  b = box(40, 30, h: 12)\n  s = shell b.top 1.5\n  r = fillet b.bottom.edges 5.09\n}\n";
+    builds_valid(src).unwrap();
+}
