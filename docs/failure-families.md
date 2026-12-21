@@ -1,5 +1,15 @@
 # Failure families (triage of todo-complete, December 2026)
 
+**Update, 21 December 2026.** Families 1 (MESH-CROSS) and 7 (MESH-OPEN) are fixed: every
+reproducer builds and exports, and none of the 9,485 recorded kernel cases in the lab gives a
+broken mesh. Meshes for export are made finer only where triangles pass through each other
+(`tessellate_clean`) and where a face's boundary chords cross; the flat spline revolve was not a
+meshing fault but the nearest-point search on splines, which could settle on another part of the
+surface and lose a face. Checks added so a wrong result cannot pass for a valid one: a feature's
+boolean whose volume the operands cannot give is refused, a flat face with holes larger than its
+outline is invalid, and `scripts/lab --laws` checks every recorded boolean's volumes against its
+other two operations' (5,982 of 5,983 checked, none wrong).
+
 Every distinct way the kernel and evaluator refuse or fail today, found by running the discovery
 tools on a release build of `todo-complete` (21acb8d, all five foundation branches merged),
 reduced to minimal reproducers, grouped by failure signature and ranked by real-world impact.

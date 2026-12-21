@@ -1626,6 +1626,31 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
             })
             .collect();
         let n = f.sts.len();
+        // Where the edge bends tighter than the size the blend's own edge runs backwards: the
+        // blend would fold over itself there.
+        for w in f.sts.windows(2) {
+            let along = w[1].q - w[0].q;
+            if w[0].t.min(w[1].t) < lo || w[0].t.max(w[1].t) > hi || along.length() < 1e-6 {
+                continue;
+            }
+            for (x, y) in [(w[0].p1, w[1].p1), (w[0].p2, w[1].p2)] {
+                if (y - x).dot(along) < -1e-9 * along.length() {
+                    return Err(KernelError::new(format!(
+                        "a {} of {} mm does not fit on the edge between {} and {}: the edge bends tighter than that near {}",
+                        kind_name(kind),
+                        short(w[0].r),
+                        b.faces[s.left.ix()].tag,
+                        b.faces[s.right.ix()].tag,
+                        show(w[0].q)
+                    )).at_stage(crate::FaultOp::of_blend(kind), crate::Stage::BlendTrace, crate::FaultKind::TooTight)
+                    .face(b, s.left, "one")
+                    .face(b, s.right, "other")
+                    .num("size", w[0].r)
+                    .place(w[0].q)
+                    .hint(format!("use a smaller {}, or widen the bend", kind_name(kind))));
+                }
+            }
+        }
         for (i, st) in f.sts.iter().enumerate() {
             // The ends may sit on the face's edge, a little past it where the next face is
             // not square to the edge: only check inside.

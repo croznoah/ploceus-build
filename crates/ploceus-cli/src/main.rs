@@ -436,7 +436,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                         continue;
                     }
                     // A lattice or gyroid core is carried in the mesh (the solid keeps the outside).
-                    let mesh = ploceus_eval::infill::with_core(p, ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams::default()), 4_000_000);
+                    let mesh = ploceus_eval::infill::with_core(p, ploceus_kernel::tessellate_clean(b, &ploceus_kernel::MeshParams::default()), 4_000_000);
                     // In its print pose, on the bed (`--as-modelled`: where it is in the assembly).
                     let solids = p.topology().map_or(1, |t| t.solids);
                     if let Err(e) = gate::single_ok(&p.name, solids, gate::allowed(&args)) {

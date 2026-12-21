@@ -109,6 +109,11 @@ impl PCurve {
                 // whole surface (taken when it lands on the curve's point).
                 if let (Surface::Spline(sp), Some(tr)) = (surf, track) {
                     let g = tr.at(t);
+                    // (Where the track is already on the point, it is the answer: at a point
+                    // where the surface folds, a search could land far off along it.)
+                    if sp.eval(g.x, g.y).distance(p) <= 1e-7 {
+                        return g;
+                    }
                     let (u, v) = sp.newton_project(p, g.x, g.y);
                     if sp.eval(u, v).distance(p) <= 1e-6 {
                         return v2(u, v);

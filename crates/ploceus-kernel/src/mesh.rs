@@ -91,7 +91,73 @@ impl HasPosition for V {
 }
 
 pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
-    tessellate_inner(b, params, None)
+    tessellate_inner(b, params, None, &Finer::default())
+}
+
+/// As `tessellate`, for a mesh that is written out: where triangles of the result pass through
+/// each other (two curved faces meeting at a sharp inside corner, each a chord's sag off its
+/// surface), the faces and edges there are meshed finer until they do not.
+pub fn tessellate_clean(b: &Body, params: &MeshParams) -> Mesh {
+    let mut finer = Finer::default();
+    let mut mesh = tessellate(b, params);
+    let mut left = usize::MAX;
+    for _ in 0..6 {
+        let found = crate::validate::crossings(&mesh, 1e-6, 64);
+        // (Not where finer meshing does not help: faces that do pass through each other.)
+        if found.is_empty() || (found.len() >= left && finer.near.len() > 256) {
+            break;
+        }
+        left = found.len();
+        for x in &found {
+            let size = |t: usize| {
+                let p = mesh.triangles[t].map(|i| mesh.positions[i as usize]);
+                p[0].distance(p[1]).max(p[1].distance(p[2])).max(p[2].distance(p[0]))
+            };
+            finer.near.push((x.at, 0.5 * size(x.a).min(size(x.b))));
+            for t in [x.a, x.b] {
+                finer.faces.entry(mesh.tri_face[t].0).or_default().push(finer.near.len() - 1);
+            }
+        }
+        mesh = tessellate_inner(b, params, None, &finer);
+    }
+    mesh
+}
+
+/// Where a mesh has to be finer than its parameters ask.
+#[derive(Default)]
+struct Finer {
+    /// Edges passing within the distance of a point are sampled in steps no longer than it.
+    near: Vec<(Vec3, f64)>,
+    /// The points of `near` each face has to be finer at.
+    faces: HashMap<u32, Vec<usize>>,
+}
+
+impl Finer {
+    fn sample(&self, b: &Body, ts: &mut [Vec<f64>]) {
+        for &(at, step) in &self.near {
+            for (e, ts) in b.edges.iter().zip(ts.iter_mut()) {
+                for _ in 0..12 {
+                    let mut out = Vec::with_capacity(ts.len() + 4);
+                    for w in ts.windows(2) {
+                        out.push(w[0]);
+                        let (p, q, m) = (e.curve.eval(w[0]), e.curve.eval(w[1]), 0.5 * (w[0] + w[1]));
+                        let l = p.distance(q).max(2.0 * p.distance(e.curve.eval(m)));
+                        let d = q - p;
+                        let t = if d.dot(d) > 0.0 { ((at - p).dot(d) / d.dot(d)).clamp(0.0, 1.0) } else { 0.0 };
+                        if l > step.max(1e-4) && (p + d * t).distance(at) < l.min(4.0 * step) {
+                            out.push(m);
+                        }
+                    }
+                    out.extend(ts.last());
+                    let grew = out.len() > ts.len();
+                    *ts = out;
+                    if !grew {
+                        break;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Tessellation for analysis meshing (FEA): each curved face in near-equilateral triangles
@@ -104,10 +170,10 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
 /// faces keep only their boundary samples: the analysis mesher fills them to its own size.
 /// Watertight and face-tagged like [`tessellate`].
 pub fn tessellate_for_analysis(b: &Body, params: &MeshParams, convex: &MeshParams, max_edge: f64) -> Mesh {
-    tessellate_inner(b, params, Some((*convex, max_edge.max(1e-3))))
+    tessellate_inner(b, params, Some((*convex, max_edge.max(1e-3))), &Finer::default())
 }
 
-fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams, f64)>) -> Mesh {
+fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams, f64)>, finer: &Finer) -> Mesh {
     let mut mesh = Mesh::default();
     // Shared vertices.
     let vert_ix: Vec<u32> = b
@@ -168,10 +234,60 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
     twin_samples(b, &mut edge_ts);
     match_cusp_samples(b, &mut edge_ts, params);
     crate::mesh_gap::refine_close_samples(b, &mut edge_ts, params);
+    finer.sample(b, &mut edge_ts);
+    // The faces on each edge.
+    let mut edge_faces: Vec<Vec<u32>> = vec![Vec::new(); b.edges.len()];
+    for ce in &b.coedges {
+        edge_faces[ce.edge.ix()].push(b.loops[ce.loop_.ix()].face.0);
+    }
+    let bare = mesh.clone();
+    // Boundary chords that cross each other in a face (two edges of it closer than their
+    // chords' sag) are halved and the body meshed again, until none do.
+    for round in 0.. {
+        let crossed = mesh_faces(b, params, &analysis, &face_h, finer, &vert_ix, &edge_ts, &edge_faces, &mut mesh);
+        if crossed.is_empty() || round == 10 {
+            break;
+        }
+        let mut split = false;
+        for (e, k) in crossed.into_iter().rev() {
+            let (ts, ed) = (&mut edge_ts[e as usize], &b.edges[e as usize]);
+            if ed.curve.eval(ts[k]).distance(ed.curve.eval(ts[k + 1])) > 1e-6 {
+                ts.insert(k + 1, 0.5 * (ts[k] + ts[k + 1]));
+                split = true;
+            }
+        }
+        if !split {
+            break;
+        }
+        mesh = bare.clone();
+    }
+    // A split can touch triangles of another crowded chord, which then waits a round.
+    for _ in 0..6 {
+        if !split_shared_chords(b, &mut mesh) {
+            break;
+        }
+    }
+    mesh
+}
+
+/// Every face meshed on the edges' samples `edge_ts`, into `mesh` (which holds the vertices).
+/// Returns the boundary stretches that cross (`tessellate_face`), in order, each once.
+#[allow(clippy::too_many_arguments)]
+fn mesh_faces(
+    b: &Body,
+    params: &MeshParams,
+    analysis: &Option<(MeshParams, f64)>,
+    face_h: &Option<Vec<(f64, bool)>>,
+    finer: &Finer,
+    vert_ix: &[u32],
+    edge_ts: &[Vec<f64>],
+    edge_faces: &[Vec<u32>],
+    mesh: &mut Mesh,
+) -> Vec<(u32, usize)> {
     let edge_samples: Vec<Vec<(f64, u32)>> = b
         .edges
         .iter()
-        .zip(&edge_ts)
+        .zip(edge_ts)
         .map(|(e, ts)| {
             let n = ts.len() - 1;
             (0..=n)
@@ -191,20 +307,17 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
         })
         .collect();
 
-    // The faces on each edge.
-    let mut edge_faces: Vec<Vec<u32>> = vec![Vec::new(); b.edges.len()];
-    for ce in &b.coedges {
-        edge_faces[ce.edge.ix()].push(b.loops[ce.loop_.ix()].face.0);
-    }
+    let mut crossed: Vec<(u32, usize)> = Vec::new();
     let prof = std::env::var_os("PLOCEUS_MESH_PROF").is_some();
     for fi in 0..b.faces.len() {
         let t = std::time::Instant::now();
         let n0 = mesh.triangles.len();
-        let (fp, h) = match (&face_h, &analysis) {
+        let near: Vec<(Vec3, f64)> = finer.faces.get(&(fi as u32)).map(|k| k.iter().map(|&k| finer.near[k]).collect()).unwrap_or_default();
+        let (fp, h) = match (face_h, analysis) {
             (Some(fh), Some((cx, _))) => (if fh[fi].1 { cx } else { params }, Some(fh[fi].0)),
             _ => (params, None),
         };
-        tessellate_face(b, FaceId(fi as u32), &edge_samples, &edge_faces, fp, h, &mut mesh);
+        crossed.extend(tessellate_face(b, FaceId(fi as u32), &edge_samples, edge_faces, fp, h, &near, mesh));
         if prof {
             let mut lo = ploceus_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
             let mut hi = -lo;
@@ -217,13 +330,9 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
             eprintln!("mesh face {} {}: {:?}, {} tris, box {lo:?} {hi:?}", fi, b.faces[fi].tag, t.elapsed(), mesh.triangles.len() - n0);
         }
     }
-    // A split can touch triangles of another crowded chord, which then waits a round.
-    for _ in 0..6 {
-        if !split_shared_chords(b, &mut mesh) {
-            break;
-        }
-    }
-    mesh
+    crossed.sort_unstable();
+    crossed.dedup();
+    crossed
 }
 
 /// Two edges between the same two vertices (where solids touch along a line, each keeps its
@@ -410,6 +519,10 @@ fn split_shared_chords(b: &Body, mesh: &mut Mesh) -> bool {
     left
 }
 
+/// Triangulate one face into `mesh`. Returns the boundary stretches, as (edge, the sample they
+/// start at), whose chords cross each other in the face: they are left out of its outline, so
+/// the mesh is only right where there are none.
+#[allow(clippy::too_many_arguments)]
 fn tessellate_face(
     b: &Body,
     f: FaceId,
@@ -417,8 +530,9 @@ fn tessellate_face(
     edge_faces: &[Vec<u32>],
     params: &MeshParams,
     max_edge: Option<f64>,
+    near: &[(Vec3, f64)],
     mesh: &mut Mesh,
-) {
+) -> Vec<(u32, usize)> {
     let face = &b.faces[f.ix()];
     let s = b.surface_of(f).clone();
     let (su, sv) = s.metric_scale();
@@ -498,6 +612,7 @@ fn tessellate_face(
         None => (su, sv),
     };
     let scale = |p: Vec2| Point2::new(flush(p.x * su), flush(p.y * sv));
+    let mut crossed: Vec<(u32, usize)> = Vec::new();
     let mut cdt: ConstrainedDelaunayTriangulation<V> = ConstrainedDelaunayTriangulation::new();
     for poly in &polys {
         let handles: Vec<_> = poly
@@ -515,6 +630,13 @@ fn tessellate_face(
             let (a, c) = (handles[k], handles[(k + 1) % handles.len()]);
             if a != c && cdt.can_add_constraint(a, c) {
                 cdt.add_constraint(a, c);
+            } else if a != c {
+                // Its chord crosses another boundary chord: both are sampled finer.
+                let other = cdt.get_conflicting_edges_between_vertices(a, c).filter(|e| e.is_constraint_edge()).map(|e| (e.from().data().id, e.to().data().id));
+                crossed.extend(other.chain([(poly[k].1, poly[(k + 1) % poly.len()].1)]).filter_map(|(p, q)| {
+                    let (lp, lq) = (along.get(&p)?, along.get(&q)?);
+                    lp.iter().find_map(|&(ea, ka)| lq.iter().find(|&&(eb, kb)| ea == eb && ka.abs_diff(kb) == 1).map(|&(_, kb)| (ea, ka.min(kb))))
+                }));
             }
         }
     }
@@ -658,6 +780,33 @@ fn tessellate_face(
         }
     }
 
+    // Finer near the points asked for: triangles there no longer than the step.
+    if !near.is_empty() && !matches!(s, Surface::Plane { .. }) {
+        for _round in 0..12 {
+            let mut adds = Vec::new();
+            for tri in cdt.inner_faces() {
+                let vs = tri.vertices().map(|h| *h.data());
+                let p = vs.map(|v| mesh.positions[v.id as usize]);
+                let longest = p[0].distance(p[1]).max(p[1].distance(p[2])).max(p[2].distance(p[0]));
+                let mid = (p[0] + p[1] + p[2]) / 3.0;
+                if near.iter().any(|&(at, step)| longest > 2.0 * step && mid.distance(at) < longest.min(6.0 * step)) {
+                    let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
+                    if bnd.inside(c) && bnd.clear_by(c, 1e-4) {
+                        adds.push(c);
+                    }
+                }
+            }
+            if adds.is_empty() {
+                break;
+            }
+            for uv in adds {
+                mesh.positions.push(s.eval(uv.x, uv.y));
+                let id = mesh.positions.len() as u32 - 1;
+                let _ = cdt.insert(V { p: scale(uv), id, uv });
+            }
+        }
+    }
+
     // Analysis: split what is still longer than the side length asked (cones, splines, grid
     // cells the CDT joined across), at the triangle's middle in (u, v), for a few rounds.
     if let Some(h) = max_edge
@@ -787,6 +936,7 @@ fn tessellate_face(
             .push(if face.sense { [a, bb, cc] } else { [a, cc, bb] });
         mesh.tri_face.push(f);
     }
+    crossed
 }
 
 /// Points where a face's boundary passes one (u, v) position as two different vertices (a

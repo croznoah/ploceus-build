@@ -171,7 +171,7 @@ pub fn classify(m: &Model, meshes: bool) -> Outcome {
     if meshes {
         for p in made {
             let b = p.body.as_ref().unwrap();
-            let mesh = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams::default());
+            let mesh = ploceus_kernel::tessellate_clean(b, &ploceus_kernel::MeshParams::default());
             if let Err(e) = crate::gate::mesh_ok(&p.name, b, &mesh, false) {
                 return out(Status::Invalid, e);
             }

@@ -127,3 +127,33 @@ fn offsets_and_blends_take_spline_faces() {
     valid(&r);
     assert!(mass_props(&r).volume < mass_props(&b).volume);
 }
+
+/// A disc turned from a smooth outline (its seam is a spline line of the surface), with a small
+/// block joined on: the search for the nearest point of the disc landed millimetres off on parts
+/// of the seam, so joining 1 mm³ took 1352 mm³ away and the mesh had holes.
+#[test]
+fn joining_a_block_to_a_smooth_turned_disc_adds_what_sticks_out() {
+    let p = polygon_smooth(&[(v2(0.0, 0.0), 0.0, false), (v2(1.0, 0.0), 0.0, false), (v2(1.0, 1.0), 0.0, true), (v2(50.0, 1.0), 0.0, true), (v2(1.0, 30.0), 0.0, false), (v2(0.0, 1.0), 0.0, false)]).unwrap();
+    let disc = revolve(&Frame::WORLD, &p, std::f64::consts::TAU, &RevolveNames::new("disc")).unwrap();
+    let block = extrude(&Frame { origin: v3(0.0, -1.0, 0.0), ..Frame::WORLD }, &Profile::rect(1.0, 1.0), 1.0, &ExtrudeNames::new("block")).unwrap();
+    let (a, b) = (mass_props(&disc).volume, mass_props(&block).volume);
+    let out = feature_boolean(&disc, &block, BoolOp::Union).unwrap();
+    let both = feature_boolean(&disc, &block, BoolOp::Intersect).unwrap();
+    let (v, c) = (mass_props(&out).volume, mass_props(&both).volume);
+    assert!((v + c - a - b).abs() < 1e-5 * a, "union {v} and overlap {c} of {a} and {b}");
+    assert!(v > a && v < a + b, "{v} from {a} and {b}");
+    let m = tessellate(&out, &MeshParams { chord_tol: 0.01, max_angle: 0.2 });
+    assert!(m.is_watertight());
+    // Every point of the surface is its own nearest point.
+    for i in 0..disc.faces.len() {
+        let ploceus_geom::Surface::Spline(s) = disc.surface_of(FaceId(i as u32)) else { continue };
+        let ((ua, ub), (va, vb)) = (s.domain_u(), s.domain_v());
+        for j in 0..=40 {
+            for k in 0..=400 {
+                let q = s.eval(ua + (ub - ua) * j as f64 / 40.0, va + (vb - va) * k as f64 / 400.0);
+                let uv = s.project(q);
+                assert!(s.eval(uv.x, uv.y).distance(q) < 1e-9, "({j}, {k}): {}", s.eval(uv.x, uv.y).distance(q));
+            }
+        }
+    }
+}

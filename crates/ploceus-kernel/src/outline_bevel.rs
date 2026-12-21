@@ -19,7 +19,7 @@ use crate::KernelError;
 use crate::boolean::{BoolOp, boolean_strict as boolean};
 use crate::profile::{Profile, ProfileLoop, Seg};
 use crate::sweep::{SweepNames, loft};
-use crate::topo::{Body, CoedgeId, EdgeId, FaceId, LoopId};
+use crate::topo::{Body, Coedge, CoedgeId, EdgeId, FaceId, LoopId};
 use ploceus_geom::{Curve, Frame, SplineCurve, Surface, Vec2, Vec3, v2, v3};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
@@ -117,7 +117,7 @@ fn seg_of(b: &Body, c: CoedgeId, fr: &Frame) -> Option<Seg> {
 
 /// A spline segment that is exactly a line or a circular arc (a swept outline's cap carries
 /// its lines and arcs as rational splines) as that line or arc; anything else as it is.
-fn recognised(s: Seg) -> Seg {
+pub(crate) fn recognised(s: Seg) -> Seg {
     let Seg::Spline { role, .. } = &s else { return s };
     let pts = s.sample(24);
     let (a, b) = (pts[0], pts[24]);
@@ -374,15 +374,74 @@ pub fn bevel(b: &Body, edges: &[EdgeId], size: f64, feature: &str) -> Option<Res
     Some(build(b, f, &loops, size, feature, false))
 }
 
-/// The fillet of radius `r` round every loop of one flat face that `edges` take whole, where
-/// an outline turns a sharp corner beside a curved wall, the walls standing square to the
-/// face (`outline_round`): else None. Some(Err) where this way does not build.
-pub fn round(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Result<Body, KernelError>> {
-    let (f, loops) = whole_loops(b, edges)?;
-    if !loops.iter().any(|&l| sharp_by_curved(b, f, l)) {
+/// The fillet of radius `r` round every loop that `edges` take whole of flat faces whose walls
+/// stand square to them (`outline_round`), one face after another: where an outline turns a
+/// sharp corner beside a curved wall, or (`any`) whatever it does; else None. Some(Err) where
+/// this way does not build.
+pub fn round(b: &Body, edges: &[EdgeId], r: f64, feature: &str, any: bool) -> Option<Result<Body, KernelError>> {
+    if let Some((f, loops)) = whole_loops(b, edges) {
+        if !any && !loops.iter().any(|&l| sharp_by_curved(b, f, l)) {
+            return None;
+        }
+        return Some(build(b, f, &loops, r, feature, true));
+    }
+    if !any {
         return None;
     }
-    Some(build(b, f, &loops, r, feature, true))
+    // The edges of a flat face they take whole, then the rest on the result.
+    let (first, rest) = (0..b.faces.len() as u32).map(FaceId).find_map(|f| {
+        let on: Vec<EdgeId> = b.faces[f.ix()].loops.iter().flat_map(|&l| &b.loops[l.ix()].coedges).map(|&c| b.coedges[c.ix()].edge).collect();
+        let (first, rest): (Vec<EdgeId>, Vec<EdgeId>) = edges.iter().partition(|e| on.contains(e));
+        (!first.is_empty() && !rest.is_empty() && whole_loops(b, &first).is_some()).then_some((first, rest))
+    })?;
+    let mid = match round(b, &first, r, feature, true)? {
+        Ok(m) => m,
+        Err(e) => return Some(Err(e)),
+    };
+    let next = crate::blend::follow(b, &rest, &mid, feature);
+    if next.is_empty() {
+        return Some(Err(KernelError::new("an outline's edges could not be found again after another was rounded")));
+    }
+    round(&mid, &next, r, feature, true)
+}
+
+/// `seg` cut at the fractions `at` along it (in order).
+fn cut_seg(seg: Seg, at: &[f64]) -> Vec<Seg> {
+    let Seg::Spline { curve, t0, t1, role } = &seg else { return vec![seg] };
+    let mut ts = vec![*t0];
+    ts.extend(at.iter().map(|s| t0 + (t1 - t0) * s));
+    ts.push(*t1);
+    ts.windows(2).map(|w| Seg::Spline { curve: curve.clone(), t0: w[0], t1: w[1], role: role.clone() }).collect()
+}
+
+/// Splits edge `e` at the point `p` on it.
+fn split_edge(b: &mut Body, e: EdgeId, p: Vec3) -> Result<EdgeId, KernelError> {
+    let ed = b.edges[e.ix()].clone();
+    let mut t = ed.curve.project(p);
+    if ed.curve.is_periodic() {
+        t = ed.t0 + (t - ed.t0).rem_euclid(TAU);
+    }
+    if !(t > ed.t0 && t < ed.t1) || ed.curve.eval(t).distance(p) > 1e-6 {
+        return Err(KernelError::new("a wall's line the size in could not be split where it bends"));
+    }
+    let v = b.add_vertex(ed.curve.eval(t));
+    let new = b.add_edge(ed.curve.clone(), t, ed.t1, v, ed.end);
+    b.edges[new.ix()].tol = ed.tol;
+    b.edges[e.ix()].t1 = t;
+    b.edges[e.ix()].end = v;
+    for i in 0..b.coedges.len() {
+        if b.coedges[i].edge != e {
+            continue;
+        }
+        let ce = Coedge { edge: new, ..b.coedges[i].clone() };
+        let (l, fwd) = (ce.loop_, ce.forward);
+        b.coedges.push(ce);
+        let id = CoedgeId(b.coedges.len() as u32 - 1);
+        let list = &mut b.loops[l.ix()].coedges;
+        let at = list.iter().position(|c| c.ix() == i).expect("in its loop");
+        list.insert(if fwd { at + 1 } else { at }, id);
+    }
+    Ok(new)
 }
 
 fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bool) -> Result<Body, KernelError> {
@@ -515,9 +574,9 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     let span = (hi - lo).length() + 10.0;
     let names = crate::extrude::ExtrudeNames { feature: "__bevel", top: "top", bottom: "cut" };
     let above = crate::extrude::extrude(&deep, &Profile::rect(2.0 * span, 2.0 * span), 2.0 * span, &names)?;
-    let upper = boolean(b, &above, BoolOp::Intersect)?;
+    let mut upper = boolean(b, &above, BoolOp::Intersect)?;
     let cut_face = (0..upper.faces.len()).map(|i| FaceId(i as u32)).find(|&g| upper.faces[g.ix()].tag.feature == "__bevel").ok_or_else(|| refuse("the cut the size in left no face"))?;
-    let on_cut: Vec<EdgeId> = upper.faces[cut_face.ix()].loops.iter().flat_map(|&l| upper.loops[l.ix()].coedges.iter().map(|&c| upper.coedges[c.ix()].edge)).collect();
+    let mut on_cut: Vec<EdgeId> = upper.faces[cut_face.ix()].loops.iter().flat_map(|&l| upper.loops[l.ix()].coedges.iter().map(|&c| upper.coedges[c.ix()].edge)).collect();
     let mut inner = Profile { outer: ProfileLoop { segs: vec![] }, holes: vec![] };
     let mut walls_at = Profile { outer: ProfileLoop { segs: vec![] }, holes: vec![] };
     let mut index = 0usize;
@@ -616,9 +675,35 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
                 }) => segs[k].clone(),
                 _ => seg,
             };
-            at.push(with_role(seg, tag(k)));
+            // A spline side bending tighter than the round is split there, and one that closes
+            // on itself in three (the band's rounds meet at the ends of sides). The face lies
+            // to the right of travel.
+            let mut cuts = if round { crate::outline_round::tight_points(&seg, s, false) } else { Vec::new() };
+            if round && n == 1 && matches!(seg, Seg::Spline { .. }) {
+                while cuts.len() < 2 {
+                    let mut ends = vec![0.0];
+                    ends.extend(&cuts);
+                    ends.push(1.0);
+                    let w = ends.windows(2).max_by(|x, y| (x[1] - x[0]).total_cmp(&(y[1] - y[0]))).expect("a side");
+                    cuts.push(0.5 * (w[0] + w[1]));
+                    cuts.sort_by(f64::total_cmp);
+                }
+            }
+            let mut last = e;
+            for (i, part) in cut_seg(seg, &cuts).into_iter().enumerate() {
+                if i > 0 {
+                    let q = part.start();
+                    let new = split_edge(&mut upper, last, deep.to_world(v3(q.x, q.y, 0.0)))?;
+                    on_cut.push(new);
+                    if fwd {
+                        last = new;
+                    }
+                }
+                let role = format!("bevel{}", index + at.len());
+                at.push(with_role(part, role));
+            }
         }
-        index += n;
+        index += at.len();
         if li == 0 && b.faces[f.ix()].loops.first() == Some(&l) {
             inner.outer = ProfileLoop { segs: off };
             walls_at.outer = ProfileLoop { segs: at };

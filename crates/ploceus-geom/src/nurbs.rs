@@ -410,6 +410,24 @@ impl SplineCurve {
                 out = (d, t);
             }
         }
+        // Not on the curve: the nearest samples may all lie on another part of it. Every
+        // sample nearer than its neighbours that could still lead closer starts a search too.
+        if out.0 > 1e-6 {
+            let n = self.samples.len();
+            for k in 0..n {
+                let q = self.samples[k].1;
+                let d = q.distance(p);
+                let (l, r) = (self.samples[k.saturating_sub(1)].1, self.samples[(k + 1).min(n - 1)].1);
+                if l.distance(p) < d || r.distance(p) < d || d - q.distance(l).max(q.distance(r)) >= out.0 || best.iter().any(|b| b.1 == k) {
+                    continue;
+                }
+                let t = self.newton_project(p, self.samples[k].0, a, b);
+                let e = self.eval(t).distance(p);
+                if e < out.0 {
+                    out = (e, t);
+                }
+            }
+        }
         let t = out.1;
         if self.closed { t.rem_euclid(TAU) } else { t }
     }
@@ -688,6 +706,10 @@ pub struct SplineSurface {
     pub tol: f64,
     /// Sample grid (u, v, point), for projection seeds and ray tests.
     grid: Vec<(f64, f64, Vec3)>,
+    /// Per grid sample, the farthest of its neighbours (mm): how far the surface it stands
+    /// for may lie from it; and the most of these.
+    reach: Vec<f64>,
+    reach_most: f64,
     gnu: usize,
     gnv: usize,
     /// Blocks of BLOCK x BLOCK grid samples: (centre, radius, first i, first j). A large
@@ -779,7 +801,7 @@ impl SplineSurface {
         assert_eq!(kv.len(), nv + dv + 1);
         assert_eq!(ctrl.len(), nu * nv);
         assert!(weights.is_empty() || weights.len() == ctrl.len());
-        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default() };
+        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default() };
         let us = sample_params(&s.ku, s.du, s.nu, 3);
         let vs = sample_params(&s.kv, s.dv, s.nv, 3);
         let mut g = Vec::with_capacity(us.len() * vs.len());
@@ -791,6 +813,19 @@ impl SplineSurface {
         s.gnu = us.len();
         s.gnv = vs.len();
         s.grid = g;
+        for i in 0..s.gnu {
+            for j in 0..s.gnv {
+                let p = s.grid[i * s.gnv + j].2;
+                let mut far: f64 = 0.0;
+                for a in i.saturating_sub(1)..=(i + 1).min(s.gnu - 1) {
+                    for b in j.saturating_sub(1)..=(j + 1).min(s.gnv - 1) {
+                        far = far.max(s.grid[a * s.gnv + b].2.distance(p));
+                    }
+                }
+                s.reach.push(far);
+                s.reach_most = s.reach_most.max(far);
+            }
+        }
         if s.grid.len() > 4 * BLOCK * BLOCK {
             for i0 in (0..s.gnu).step_by(BLOCK) {
                 for j0 in (0..s.gnv).step_by(BLOCK) {
@@ -983,17 +1018,145 @@ impl SplineSurface {
             }
         }
         let mut out = (f64::INFINITY, Vec2::ZERO);
-        for &(_, k) in &best {
-            let (u, v) = self.newton_project(p, self.grid[k].0, self.grid[k].1);
-            let d = self.eval(u, v).distance(p);
+        let polish = |start: f64, k: usize, out: &mut (f64, Vec2)| {
+            let (mut u, mut v) = self.newton_project(p, self.grid[k].0, self.grid[k].1);
+            let mut d = self.eval(u, v).distance(p);
+            // Newton's steps find any stationary point, or none: an answer farther than where
+            // it started, or not square to the surface, is no closest point.
+            if d > start * (1.0 + 1e-9) + 1e-12 || d > 1e-6 && !self.is_foot(p, u, v) {
+                let (a, b) = self.descend(p, k);
+                let e = self.eval(a, b).distance(p);
+                if e < d {
+                    (u, v, d) = (a, b, e);
+                }
+            }
             if d < out.0 {
-                out = (d, Vec2 { x: u, y: v });
+                *out = (d, Vec2 { x: u, y: v });
+            }
+        };
+        for &(start, k) in &best {
+            polish(start, k, &mut out);
+        }
+        // Not on the surface: the nearest samples may all lie on another part of it (the far
+        // side of a thin rim, where the samples stand millimetres apart). Every sample nearer
+        // than its neighbours, and within their spacing of the best, starts a search too, in
+        // steps no longer than the grid's (Newton's may leap over to the other part).
+        if out.0 > 1e-6 {
+            let dist = |i: usize, j: usize| self.grid[i * self.gnv + j].2.distance(p);
+            let near = out.0;
+            let mut from = |i: usize, j: usize| {
+                let (k, d) = (i * self.gnv + j, dist(i, j));
+                if d - self.reach[k] >= out.0 {
+                    return;
+                }
+                let least = (i.saturating_sub(1)..=(i + 1).min(self.gnu - 1)).all(|a| (j.saturating_sub(1)..=(j + 1).min(self.gnv - 1)).all(|b| dist(a, b) >= d));
+                if least {
+                    let (u, v) = self.descend(p, k);
+                    let d = self.eval(u, v).distance(p);
+                    if d < out.0 {
+                        out = (d, Vec2 { x: u, y: v });
+                    }
+                }
+            };
+            if self.blocks.is_empty() {
+                for i in 0..self.gnu {
+                    for j in 0..self.gnv {
+                        from(i, j);
+                    }
+                }
+            } else {
+                for &(c, r, i0, j0) in &self.blocks {
+                    let (i1, j1) = ((i0 + BLOCK).min(self.gnu), (j0 + BLOCK).min(self.gnv));
+                    if p.distance(c) - r - self.reach_most >= near {
+                        continue;
+                    }
+                    for i in i0..i1 {
+                        for j in j0..j1 {
+                            from(i, j);
+                        }
+                    }
+                }
             }
         }
         let (u, v) = self.wrap(out.1.x, out.1.y);
         Vec2 { x: u, y: v }
     }
 
+
+    /// Is the line from the surface at (u, v) to `p` square to the surface there (along each
+    /// direction the point is free to move in)?
+    fn is_foot(&self, p: Vec3, u: f64, v: f64) -> bool {
+        let (s, su, sv) = self.derivs1(u, v);
+        let r = s - p;
+        let rl = r.length();
+        let free = |t: Vec3, x: f64, (a, b): (f64, f64), closed: bool| {
+            let g = r.dot(t);
+            // (At an open end the distance may still fall outwards.)
+            if !closed && ((x <= a && g > 0.0) || (x >= b && g < 0.0)) {
+                return true;
+            }
+            g.abs() <= 1e-5 * rl * t.length() + 1e-12
+        };
+        free(su, u, self.domain_u(), self.closed_u) && free(sv, v, self.domain_v(), self.closed_v)
+    }
+
+    /// The closest point downhill from grid sample `k`: damped steps, none longer than the
+    /// grid's there, that only ever come nearer.
+    fn descend(&self, p: Vec3, k: usize) -> (f64, f64) {
+        let (mut u, mut v, _) = self.grid[k];
+        let (i, j) = (k / self.gnv, k % self.gnv);
+        let mu = self.grid[(i + 1).min(self.gnu - 1) * self.gnv + j].0 - self.grid[i.saturating_sub(1) * self.gnv + j].0;
+        let mv = self.grid[i * self.gnv + (j + 1).min(self.gnv - 1)].1 - self.grid[i * self.gnv + j.saturating_sub(1)].1;
+        let ((ua, ub), (va, vb)) = (self.domain_u(), self.domain_v());
+        let mut lam = 1e-3;
+        let (mut s, mut su, mut sv) = self.derivs1(u, v);
+        let mut d = s.distance(p);
+        for _ in 0..80 {
+            let r = s - p;
+            let (f, g) = (r.dot(su), r.dot(sv));
+            let (b11, b12, b22) = (su.dot(su), su.dot(sv), sv.dot(sv));
+            let hold = |x: f64, a: f64, b: f64, g: f64, closed: bool| !closed && ((x <= a && g > 0.0) || (x >= b && g < 0.0));
+            let (hu, hv) = (hold(u, ua, ub, f, self.closed_u), hold(v, va, vb, g, self.closed_v));
+            let mut moved = false;
+            while lam < 1e12 {
+                let (a11, a22) = (b11 * (1.0 + lam) + 1e-300, b22 * (1.0 + lam) + 1e-300);
+                let (du, dv) = match (hu, hv) {
+                    (true, true) => (0.0, 0.0),
+                    (true, false) => (0.0, -g / a22),
+                    (false, true) => (-f / a11, 0.0),
+                    (false, false) => {
+                        let det = a11 * a22 - b12 * b12;
+                        ((-f * a22 + g * b12) / det, (-g * a11 + f * b12) / det)
+                    }
+                };
+                let mut nu = u + du.clamp(-mu, mu);
+                let mut nv = v + dv.clamp(-mv, mv);
+                if !self.closed_u {
+                    nu = nu.clamp(ua, ub);
+                }
+                if !self.closed_v {
+                    nv = nv.clamp(va, vb);
+                }
+                let n = self.derivs1(nu, nv);
+                let nd = n.0.distance(p);
+                if nd < d {
+                    let small = d - nd < 1e-15 * (1.0 + d);
+                    (u, v, d) = (nu, nv, nd);
+                    (s, su, sv) = n;
+                    lam = (lam * 0.1).max(1e-12);
+                    moved = !small;
+                    break;
+                }
+                lam *= 8.0;
+            }
+            if !moved {
+                break;
+            }
+        }
+        // The last digits by Newton, where it stays.
+        let (a, b) = self.newton_project(p, u, v);
+        if self.eval(a, b).distance(p) <= d { (a, b) } else { (u, v) }
+    }
 
     pub fn newton_project(&self, p: Vec3, u: f64, v: f64) -> (f64, f64) {
         self.newton_project_past(p, u, v, 0.0)
@@ -1133,6 +1296,8 @@ impl SplineSurface {
             closed_v: self.closed_v,
             tol: self.tol,
             grid: self.grid.iter().map(|&(u, v, p)| (u, v, fr.to_world(p))).collect(),
+            reach: self.reach.clone(),
+            reach_most: self.reach_most,
             gnu: self.gnu,
             gnv: self.gnv,
             blocks: self.blocks.iter().map(|&(c, r, i, j)| (fr.to_world(c), r, i, j)).collect(),
@@ -1589,7 +1754,7 @@ impl Fingerprint for SplineCurve {
 impl Fingerprint for SplineSurface {
     fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
         // The sample grid and its blocks are derived from the rest.
-        let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, gnu: _, gnv: _, blocks: _, base: _, memo: _ } = self;
+        let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _ } = self;
         du.fingerprint(h);
         dv.fingerprint(h);
         ku.fingerprint(h);

@@ -56,7 +56,13 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
     if !profile.holes.is_empty() {
         return Err(KernelError::new("a revolved profile cannot have holes").hint("revolve the outline, then cut the hole as its own feature"));
     }
-    let profile = profile.clone().normalized();
+    let mut profile = profile.clone().normalized();
+    // A smooth side that runs straight (or round) turns a plane, cone, cylinder or torus: a
+    // fitted flat one would hold curves its own points cannot be told apart by.
+    for s in &mut profile.outer.segs {
+        *s = crate::outline_bevel::recognised(s.clone());
+    }
+    let profile = profile;
     profile.outer.check_closed(T).map_err(KernelError::new)?;
     let segs = &profile.outer.segs;
     for s in segs {

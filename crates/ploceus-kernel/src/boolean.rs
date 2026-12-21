@@ -98,7 +98,35 @@ pub fn feature_boolean(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelErr
 }
 
 fn feature_boolean_watched(a: &Body, b: &Body, op: BoolOp) -> Result<Body, KernelError> {
-    boolean(a, b, op).map_err(|e| crate::touch::refusal(a, b, &e, &|b: &Body| run_on(a, b, op, true)).unwrap_or(e))
+    let r = boolean(a, b, op).map_err(|e| crate::touch::refusal(a, b, &e, &|b: &Body| run_on(a, b, op, true)).unwrap_or(e))?;
+    match impossible_volume(a, b, &r, op) {
+        Some(m) => Err(KernelError::new(m).op(crate::FaultOp::of_bool(op)).kind(crate::FaultKind::InvalidBody).hint("move or resize this feature a little (0.01 mm is enough), or build the shape another way; this is a fault of the kernel, not of the design")),
+        None => Ok(r),
+    }
+}
+
+/// What is wrong with a result whose volume the operands cannot give: a union smaller than
+/// one of them, a cut that adds, more in common than one holds. The last guard on a result
+/// that is closed and consistent and still not the answer (a face lost where a search on a
+/// spline surface went astray). Costs little: a face's integrals are remembered.
+fn impossible_volume(a: &Body, b: &Body, r: &Body, op: BoolOp) -> Option<String> {
+    let v = |x: &Body| if x.faces.is_empty() { 0.0 } else { crate::mass_props(x).volume };
+    let (va, vb, vr) = (v(a), v(b), v(r));
+    let (lo, hi) = match op {
+        BoolOp::Union => (va.max(vb), va + vb),
+        BoolOp::Subtract => (va - vb, va),
+        BoolOp::Intersect => (0.0, va.min(vb)),
+    };
+    // Fitted edges and surfaces leave a volume known to about this.
+    let slack = 1e-4 + 1e-5 * (va.abs() + vb.abs());
+    if vr >= lo - slack && vr <= hi + slack {
+        return None;
+    }
+    Some(format!("this came out wrong: {} of {va:.3} mm³ and {vb:.3} mm³ gave {vr:.3} mm³", match op {
+        BoolOp::Union => "joining shapes",
+        BoolOp::Subtract => "cutting shapes",
+        BoolOp::Intersect => "the overlap of shapes",
+    }))
 }
 
 fn run_on(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, KernelError> {
@@ -1280,7 +1308,13 @@ impl Fuse {
                 let ts =
                     rep_in(&s.curve, s.curve.project(p.mid()), s.t0, s.t1, 1.0).unwrap_or(s.t0);
                 let hint = pc.eval(ts);
-                let pc = pcurve_of(p, &f.surf, hint).ok_or_else(|| {
+                // An edge traced along a spline face (a crease where a round folds: `Track`)
+                // keeps its trace, which a search of the face could not find again.
+                let traced = matches!(pc, PCurve::OnSurface { surf: Surface::Spline(_), track: Some(_), .. })
+                    && p.t0 >= s.t0
+                    && p.t1 <= s.t1
+                    && [p.t0, 0.5 * (p.t0 + p.t1), p.t1].iter().all(|&t| p.curve.eval(t).distance(s.curve.eval(t)) <= 1e-12 * (1.0 + s.curve.eval(t).length()));
+                let pc = if traced { Some(pc.clone()) } else { pcurve_of(p, &f.surf, hint) }.ok_or_else(|| {
                     // The face's own edge, how far off the surface it runs (the farthest of
                     // the samples the projection checks), against the edge's tolerance.
                     let (far, at) = (0..=8)

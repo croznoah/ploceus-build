@@ -248,3 +248,28 @@ fn three_mf_package() {
         assert!(zip.windows(name.len()).any(|w| w == name.as_bytes()), "{name}");
     }
 }
+
+fn round_bar(f: &Frame, r: f64, h: f64, name: &str) -> Body {
+    extrude(f, &Profile { outer: circle_loop(v2(0.0, 0.0), r, "side"), holes: vec![] }, h, &ExtrudeNames::new(name)).unwrap()
+}
+
+/// A hole across a bar and pins leaning out of it: two curved faces meeting at a sharp corner,
+/// whose triangles, each a sag off its own surface, passed through each other by hundredths of a
+/// millimetre. The mesh written out is made finer there until they do not.
+#[test]
+fn a_mesh_to_write_has_no_triangles_through_each_other() {
+    let bar = round_bar(&Frame::WORLD, 4.0, 10.0, "bar");
+    let mut needed = 0;
+    for k in 0..8 {
+        let r = 1.0 + 0.25 * k as f64;
+        let across = Frame::new(v3(-10.0, 0.0, 3.0), v3(1.0, 0.0, 0.1 * (k % 3) as f64), v3(0.0, 1.0, 0.0));
+        let b = boolean(&bar, &round_bar(&across, r, 24.0, "hole"), if k < 6 { BoolOp::Subtract } else { BoolOp::Union }).unwrap();
+        for (tol, max_angle) in [(0.01, 0.2), (0.02, 0.3), (0.05, 0.5), (0.1, 0.5)] {
+            let p = MeshParams { chord_tol: tol, max_angle };
+            needed += usize::from(!validate_mesh(&tessellate(&b, &p), Some(&b)).is_valid());
+            let v = validate_mesh(&tessellate_clean(&b, &p), Some(&b));
+            assert!(v.is_valid(), "hole {r} at {tol}: {:?}", v.problems);
+        }
+    }
+    assert!(needed > 0, "no mesh here crosses itself before it is made finer: the test shows nothing");
+}

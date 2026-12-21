@@ -532,16 +532,17 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
     // (Where the round does not fit the outline, that is the answer: the edges one by one
     // fare no better.)
     if kind == BlendKind::Fillet && !crate::rollball::g2() && crate::outline_bevel::curved_corner(b, edges) {
-        return match outline_round(b, edges, size, feature) {
+        return match outline_round(b, edges, size, feature, false) {
             Some(Ok(r)) => Ok(r),
             Some(Err(e)) if e.is(crate::FaultKind::OutlineTooSmall) => Err(e),
             _ => blend_edges(b, edges, kind, size, feature),
         };
     }
     blend_edges(b, edges, kind, size, feature).or_else(|e| match kind {
-        BlendKind::Fillet if !crate::rollball::g2() => match outline_round(b, edges, size, feature) {
-            Some(Ok(r)) => Ok(r),
-            Some(Err(r)) if r.is(crate::FaultKind::OutlineTooSmall) => Err(r),
+        BlendKind::Fillet if !crate::rollball::g2() && !crate::budget::over("rounding an outline") => match outline_round(b, edges, size, feature, true) {
+            Some(Ok(r)) if crate::check::check(&r).is_valid() => Ok(r),
+            // (Where the edges one by one left nothing between two rounds, that is the reason.)
+            Some(Err(r)) if r.is(crate::FaultKind::OutlineTooSmall) && !e.is(crate::FaultKind::ZeroThickness) => Err(r),
             _ => Err(e),
         },
         _ => Err(e),
@@ -550,8 +551,8 @@ fn blend_kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: 
 
 /// The fillet as one rounded band round a flat face's whole outline (`outline_round`), if
 /// it applies.
-fn outline_round(b: &Body, edges: &[EdgeId], size: f64, feature: &str) -> Option<Result<Body, KernelError>> {
-    let r = crate::outline_bevel::round(b, edges, size, feature)?;
+fn outline_round(b: &Body, edges: &[EdgeId], size: f64, feature: &str, any: bool) -> Option<Result<Body, KernelError>> {
+    let r = crate::outline_bevel::round(b, edges, size, feature, any)?;
     if let Err(e) = &r
         && std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some()
     {

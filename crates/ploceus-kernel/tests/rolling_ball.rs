@@ -459,9 +459,11 @@ fn upright_fillet_runs_through_the_mitre_of_a_rounded_top() {
     assert!((vol(&rounded) - vol(&out) - cut).abs() < 1e-3);
 }
 
-/// Rounding the inside of a corner tighter than the fillet: refused, saying so.
+/// Rounding an outline whose corners are tighter than the fillet: the round's two sides meet in
+/// a crease there. At depth z the section is the outline moved in by the round's d(z), whose
+/// corners have radius 2 - d until they are sharp.
 #[test]
-fn fillet_round_a_corner_tighter_than_itself_is_refused_plainly() {
+fn fillet_round_a_corner_tighter_than_itself_meets_in_a_crease() {
     let b = block("box", Vec3::ZERO, 40.0, 30.0, 20.0);
     let ups: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| {
         let ed = &b.edges[e.ix()];
@@ -472,8 +474,19 @@ fn fillet_round_a_corner_tighter_than_itself_is_refused_plainly() {
         let ed = &r.edges[e.ix()];
         ed.curve.eval(0.5 * (ed.t0 + ed.t1)).z > 19.99 && ed.curve.eval(ed.t0).z > 19.99
     }).collect();
-    let err = blend(&r, &top, BlendKind::Fillet, 5.0, "top").unwrap_err();
-    assert!(err.message.contains("corner of radius 2 mm"), "{}", err.message);
+    let out = blend(&r, &top, BlendKind::Fillet, 5.0, "top").unwrap();
+    let c = check(&out);
+    assert!(c.is_valid(), "{:?}", c.problems);
+    let area = |d: f64| (40.0 - 2.0 * d) * (30.0 - 2.0 * d) - (4.0 - std::f64::consts::PI) * (2.0 - d).max(0.0).powi(2);
+    // Over the round's angle, so the integrand is smooth but for the kink at d = 2.
+    let n = 200_000;
+    let mut want = 15.0 * area(0.0);
+    for k in 0..n {
+        let a = (k as f64 + 0.5) / n as f64 * std::f64::consts::FRAC_PI_2;
+        want += area(5.0 - 5.0 * a.cos()) * 5.0 * a.cos() * std::f64::consts::FRAC_PI_2 / n as f64;
+    }
+    let got = mass_props(&out).volume;
+    assert!((got - want).abs() < 1e-3, "{got} for {want}");
 }
 
 // --- Across the lines between a loft's or sweep's side faces ------------------------------

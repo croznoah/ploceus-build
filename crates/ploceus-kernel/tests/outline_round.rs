@@ -363,3 +363,96 @@ fn polygons_with_spline_runs_round_by_the_law() {
         check_round_any(&p, 12.0, *r, role, &format!("case {k}"));
     }
 }
+
+/// What the round of radius `r` takes off the rim of a prism of the star-shaped outline `p`
+/// about `o`, by the law, where the outline may bend tighter than `r`: at move d the section is
+/// every point at least d from the outline (found along rays from `o`).
+fn round_takes_star(p: &Profile, o: ploceus_geom::Vec2, r: f64) -> f64 {
+    let p = p.clone().normalized();
+    let poly: Vec<ploceus_geom::Vec2> = p.outer.segs.iter().flat_map(|s| {
+        let mut q = s.sample(1500);
+        q.pop();
+        q
+    }).collect();
+    let n = poly.len();
+    let dist = |q: ploceus_geom::Vec2| (0..n).map(|i| {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        let t = ((q - a).dot(b - a) / (b - a).dot(b - a)).clamp(0.0, 1.0);
+        (a + (b - a) * t).distance(q)
+    }).fold(f64::INFINITY, f64::min);
+    const RAYS: usize = 720;
+    const DEEP: usize = 24;
+    let mut s = 0.0;
+    for k in 0..RAYS {
+        let th = k as f64 / RAYS as f64 * 2.0 * PI;
+        let dir = v2(th.cos(), th.sin());
+        // Out from `o` to the outline.
+        let edge = (0..n).filter_map(|i| {
+            let (a, b) = (poly[i] - o, poly[(i + 1) % n] - o);
+            let (x, y) = (dir.cross(a), dir.cross(b));
+            (x * y <= 0.0 && x != y).then(|| (a + (b - a) * (x / (x - y))).dot(dir)).filter(|&t| t > 0.0)
+        }).fold(0.0, f64::max);
+        for j in 0..DEEP {
+            let psi = (j as f64 + 0.5) / DEEP as f64 * FRAC_PI_2;
+            let d = r * (1.0 - psi.sin());
+            let (mut lo, mut hi) = (0.0, edge);
+            for _ in 0..22 {
+                let m = 0.5 * (lo + hi);
+                if dist(o + dir * m) > d { lo = m } else { hi = m }
+            }
+            s += 0.5 * (edge * edge - lo * lo) * (2.0 * PI / RAYS as f64) * r * psi.sin() * FRAC_PI_2 / DEEP as f64;
+        }
+    }
+    s
+}
+
+/// A closed spline outline whose tip bends tighter than the fillet (radius about 2.6 mm at the
+/// tip): its rounds meet in a crease there. (It came out with its edge folded over itself: a
+/// part that built and could not be printed.)
+#[test]
+fn a_round_wider_than_a_spline_tip_meets_in_a_crease() {
+    let p = Profile { outer: ploceus_kernel::profile::spline_loop(&[v2(20.0, 0.0), v2(14.0, 6.0), v2(0.0, 9.0), v2(-16.0, 7.0), v2(-20.0, 0.0), v2(-16.0, -7.0), v2(0.0, -8.0), v2(14.0, -5.0)], "side").unwrap(), holes: vec![] };
+    let g = extrude(&Frame::WORLD, &p, 14.0, &ExtrudeNames::new("g")).unwrap();
+    let plain = mass_props(&g).volume;
+    for r in [2.0, 3.0, 4.0, 5.0] {
+        let want = round_takes_star(&p, v2(0.0, 0.0), r);
+        for role in ["top", "bottom"] {
+            let out = blend(&g, &face_edges(&g, role), BlendKind::Fillet, r, "f").unwrap_or_else(|e| panic!("{role} {r}: {}", e.message));
+            let v = validate(&out);
+            assert!(v.problems.is_empty(), "{role} {r}: {:?}", v.problems);
+            let m = tessellate(&out, &MeshParams { chord_tol: 0.02, max_angle: 0.2 });
+            assert!(validate_mesh(&m, Some(&out)).problems.is_empty(), "{role} {r}: {:?}", validate_mesh(&m, Some(&out)).problems);
+            let got = plain - mass_props(&out).volume;
+            eprintln!("{role} {r}: takes {got:.4}, the law {want:.4}, {} faces", out.faces.len());
+            assert!((got - want).abs() < 2e-3 * want, "{role} {r}: takes {got} mm³, the law says {want}");
+        }
+    }
+    // Both rims at once.
+    let both: Vec<EdgeId> = face_edges(&g, "top").into_iter().chain(face_edges(&g, "bottom")).collect();
+    let out = blend(&g, &both, BlendKind::Fillet, 4.0, "f").unwrap();
+    let got = plain - mass_props(&out).volume;
+    let want = 2.0 * round_takes_star(&p, v2(0.0, 0.0), 4.0);
+    assert!((got - want).abs() < 2e-3 * want, "both: takes {got}, the law says {want}");
+}
+
+/// A box with a pocket, its 2 mm rim rounded along both outlines: 0.9 mm leaves a flat strip and
+/// builds; 1.2 mm takes the two rounds past each other, and must be refused, not built with the
+/// strip inside out.
+#[test]
+fn rounds_that_pass_each_other_on_a_narrow_rim_are_refused() {
+    let outer = polygon(&[(v2(-20.0, -15.0), 0.0), (v2(20.0, -15.0), 0.0), (v2(20.0, 15.0), 0.0), (v2(-20.0, 15.0), 0.0)]).unwrap();
+    let hole = polygon(&[(v2(-18.0, -13.0), 0.0), (v2(18.0, -13.0), 0.0), (v2(18.0, 13.0), 0.0), (v2(-18.0, 13.0), 0.0)]).unwrap();
+    let b = extrude(&Frame::WORLD, &Profile { outer: outer.outer, holes: vec![hole.outer.reversed()] }, 20.0, &ExtrudeNames::new("box")).unwrap();
+    let rim: Vec<EdgeId> = (0..b.edges.len() as u32)
+        .map(EdgeId)
+        .filter(|&e| {
+            let ed = &b.edges[e.ix()];
+            ed.curve.eval(ed.t0).z > 19.99 && ed.curve.eval(ed.t1).z > 19.99
+        })
+        .collect();
+    assert_eq!(rim.len(), 8);
+    let ok = blend(&b, &rim, BlendKind::Fillet, 0.9, "r").unwrap();
+    assert!(check(&ok).is_valid());
+    assert!(tessellate(&ok, &MeshParams { chord_tol: 0.01, max_angle: 0.2 }).is_watertight());
+    assert!(blend(&b, &rim, BlendKind::Fillet, 1.2, "r").is_err());
+}

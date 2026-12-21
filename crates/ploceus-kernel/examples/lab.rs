@@ -2,14 +2,15 @@
 //! kernel change fixed, broke, changed or slowed, in seconds. Use it through `scripts/lab`.
 //!
 //!     lab <cases-dir> --out now.tsv [--base base.tsv] [--only TEXT]... [--failing] [--quick] [--no-mesh | --remesh] [--slowest]
-//!                     [--cap SECS] [--jobs N] [--show N]
+//!                     [--laws] [--cap SECS] [--jobs N] [--show N]
 //!
 //! Each case comes to one of: `valid` (built, topology valid, mesh closed and not crossing
 //! itself; or two bodies that rightly do not overlap), `mesh:<why>` (built, but its mesh is broken), `invalid` (built, body invalid),
 //! `refused:<signature>`, `timeout`, `panic`. `--only` keeps cases whose id, design, call or base
 //! outcome contains TEXT; `--failing` keeps those that are not `valid` in the base.
 //! A result identical to the base's keeps the base's mesh verdict; after a change to the mesher
-//! itself pass `--remesh`. `--quick` leaves out cases the base took over 150 ms on.
+//! itself pass `--remesh`. `--laws` checks each boolean's volumes against its other two operations'
+//! (`wrong-volume:` where they do not add up) instead of meshing. `--quick` leaves out cases the base took over 150 ms on.
 //! Exit 1 when a case got worse or a valid result changed shape against the base.
 
 use ploceus_kernel::snapshot::Replay;
@@ -66,6 +67,35 @@ enum Meshes {
     No,
     Changed,
     All,
+    /// None: each boolean's volumes are checked against its other two operations' instead.
+    Laws,
+}
+
+/// Booleans with none, one or both of their volume laws checked.
+static LAWS: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+
+/// The volume law a boolean's operands break, if one is: what the union and the overlap hold is
+/// what the two bodies hold, and a cut takes away exactly the overlap. (An operation refused
+/// leaves its law unchecked.) Catches a result that is closed, valid and wrong.
+fn broken_law(fx: &ploceus_kernel::snapshot::Fixture) -> Option<String> {
+    use ploceus_kernel::{BoolOp, boolean, capture::Call};
+    let (Call::Boolean { .. } | Call::FeatureBoolean { .. }) = &fx.call else { return None };
+    let [a, b] = &fx.operands[..] else { return None };
+    let v = |op| match boolean(a, b, op) {
+        Ok(r) => Some(mass::mass_props(&r).volume),
+        Err(e) if e.fault.signature().ends_with("/empty[]") => Some(0.0),
+        Err(_) => None,
+    };
+    let (va, vb) = (mass::mass_props(a).volume, mass::mass_props(b).volume);
+    let (u, s, i) = (v(BoolOp::Union), v(BoolOp::Subtract), v(BoolOp::Intersect));
+    let slack = 1e-3 + 1e-5 * (va + vb);
+    let off = |x: Option<f64>, want: f64| x.filter(|x| (x - want).abs() > slack);
+    LAWS[usize::from(i.is_some() && u.is_some()) + usize::from(i.is_some() && s.is_some())].fetch_add(1, Ordering::Relaxed);
+    let i = i?;
+    if off(u.map(|u| u + i), va + vb).is_some() || off(s.map(|s| s + i), va).is_some() {
+        return Some(format!("wrong-volume:A={va:.4},B={vb:.4},union={u:.4?},cut={s:.4?},overlap={i:.4}").replace(' ', ""));
+    }
+    None
 }
 
 fn run(path: &std::path::Path, meshes: Meshes, base: &HashMap<String, Row>, cap: Duration) -> Result<Row, String> {
@@ -89,11 +119,13 @@ fn run(path: &std::path::Path, meshes: Meshes, base: &HashMap<String, Row>, cap:
             // rest_of_outline answers yes or no: its body is its operand.
             if !ok {
                 "invalid".into()
+            } else if meshes == Meshes::Laws {
+                broken_law(&fx).unwrap_or_else(|| "valid".into())
             } else if let Some(k) = known {
                 k.outcome.clone()
             } else if meshes != Meshes::No && !matches!(fx.call, ploceus_kernel::capture::Call::RestOfOutline { .. }) {
                 let m = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let m = mesh::tessellate(&b, &MeshParams { chord_tol: 0.02, max_angle: 0.3 });
+                    let m = mesh::tessellate_clean(&b, &MeshParams { chord_tol: 0.02, max_angle: 0.3 });
                     validate::validate_mesh(&m, Some(&b)).problems.into_iter().find(|p| p.kind.breaks_solid()).map(|p| p.kind.name())
                 }));
                 match m {
@@ -148,7 +180,7 @@ fn main() -> ExitCode {
     let cost = |p: &PathBuf| p.file_stem().and_then(|s| s.to_str()).and_then(|id| base.get(id)).map_or(1e9, |b| b.ms);
     cases.sort_by(|a, b| cost(b).total_cmp(&cost(a)).then_with(|| a.cmp(b)));
 
-    let meshes = if has("--no-mesh") { Meshes::No } else if has("--remesh") { Meshes::All } else { Meshes::Changed };
+    let meshes = if has("--no-mesh") { Meshes::No } else if has("--laws") { Meshes::Laws } else if has("--remesh") { Meshes::All } else { Meshes::Changed };
     let cap = Duration::from_secs_f64(value("--cap").and_then(|s| s.parse().ok()).unwrap_or(20.0));
     let jobs = value("--jobs").and_then(|s| s.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
     let show: usize = value("--show").and_then(|s| s.parse().ok()).unwrap_or(15);
@@ -223,6 +255,10 @@ fn main() -> ExitCode {
         v.iter().take(show).for_each(|r| println!("  {:7.0} ms  {}  {}", r.ms, r.outcome, r.short()));
     }
     let ok = rows.iter().filter(|r| r.rank() == 0).count();
+    if meshes == Meshes::Laws {
+        let n = |k: usize| LAWS[k].load(Ordering::Relaxed);
+        println!("laws: {} booleans with both volume laws checked, {} with one, {} with none (the overlap, or both others, refused)", n(2), n(1), n(0));
+    }
     println!(
         "lab: {} cases, {ok} valid, {} not; against base: {} fixed, {} worse, {} changed shape, {} fail differently; kernel time {:.1} -> {:.1} s; {:.1} s",
         rows.len(),

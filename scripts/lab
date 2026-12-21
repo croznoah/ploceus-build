@@ -13,6 +13,9 @@
 #   scripts/lab --record-corpus    record everything afresh (minutes; after changes to how the
 #                                  evaluator calls the kernel)
 # Everything else is passed on: --remesh (after a mesher change), --show N, --jobs N, --cap SECS.
+# --laws checks every boolean against its volume laws (union + overlap = A + B, cut + overlap = A):
+# finds results that are closed, valid and wrong. Minutes, not seconds; run it after changing
+# booleans, intersection curves or projections.
 # One case on its own: scripts/lab --only <id>. Cases live in the main checkout's target/lab/cases
 # (git worktrees share them); base and results are per worktree, in target/lab/.
 set -euo pipefail

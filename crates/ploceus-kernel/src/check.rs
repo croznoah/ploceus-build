@@ -147,8 +147,10 @@ pub fn check_located(b: &Body) -> (Vec<Located>, Option<i64>) {
 
     // 5. Loops are oriented: outer loops wind with the face sense in (u, v), holes against it.
     for (fi, f) in b.faces.iter().enumerate() {
+        let mut left = 0.0;
         for (k, &l) in f.loops.iter().enumerate() {
             let a = loop_uv_area(b, l);
+            left += if f.sense { a } else { -a };
             let expect_positive = f.sense == (k == 0);
             if a.abs() < 1e-14 || (a > 0.0) != expect_positive {
                 push(&mut p, Defect::Orientation, format!(
@@ -156,6 +158,11 @@ pub fn check_located(b: &Body) -> (Vec<Located>, Option<i64>) {
                     name(FaceId(fi as u32))
                 ), vec![FaceId(fi as u32)]);
             }
+        }
+        // (Two rounds moved past each other on a narrow rim: each loop winds as it should, but
+        // the hole is the larger.)
+        if f.loops.len() > 1 && left <= 0.0 && matches!(b.surface_of(FaceId(fi as u32)), ploceus_geom::Surface::Plane { .. }) {
+            push(&mut p, Defect::Orientation, format!("{} is inside out: its holes are larger than its outline", name(FaceId(fi as u32))), vec![FaceId(fi as u32)]);
         }
     }
 

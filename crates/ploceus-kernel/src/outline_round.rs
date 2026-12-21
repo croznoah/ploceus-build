@@ -21,8 +21,12 @@
 //! A side shorter than its neighbours' moves allow (a narrow tooth tip) rounds away part way
 //! up: its two creases end at one point, and a crease between its neighbours runs on from
 //! there to the face (an offset curve's edge event). Where the moved outline crosses itself
-//! instead (a side bending tighter than the radius, a gap narrower than twice it) the fillet is
-//! refused as too big.
+//! instead (a gap narrower than twice the radius) the fillet is refused as too big.
+//!
+//! A spline side that bends tighter than the radius (a lever's tip) is split where it bends
+//! tightest (`tight_points`). The rounds of its two halves run on smoothly into each other up to
+//! the move that brings the bend to a point, and from there meet in a crease along the points
+//! as far from the one half as from the other (`Meet::fold`).
 
 use crate::KernelError;
 use crate::draft::{conic, corner_rate, off};
@@ -44,7 +48,10 @@ fn corner_from(prev: &Seg, cur: &Seg, d: f64, g: (f64, f64)) -> Option<(f64, f64
     if t_in.cross(t_out).abs() < 1e-9 && t_in.dot(t_out) > 0.0 {
         return Some((1.0, 0.0));
     }
-    let (mut a, mut b) = g;
+    newton_meet(prev, cur, d, g)
+}
+
+fn newton_meet(prev: &Seg, cur: &Seg, d: f64, (mut a, mut b): (f64, f64)) -> Option<(f64, f64)> {
     for _ in 0..60 {
         let (pa, da, ..) = off(prev, a, d);
         let (pb, db, ..) = off(cur, b, d);
@@ -122,6 +129,83 @@ fn crossing(lines: &[Vec<Vec2>]) -> Option<Vec2> {
     None
 }
 
+/// Is `p` inside the closed polyline?
+fn encloses(line: &[Vec2], p: Vec2) -> bool {
+    line.windows(2).filter(|w| (w[0].y > p.y) != (w[1].y > p.y) && p.x < w[0].x + (p.y - w[0].y) / (w[1].y - w[0].y) * (w[1].x - w[0].x)).count() % 2 == 1
+}
+
+/// A point where two polylines cross or come nearer than `gap`, if any.
+fn too_close(p: &[Vec2], q: &[Vec2], gap: f64) -> Option<Vec2> {
+    let to_seg = |x: Vec2, a: Vec2, b: Vec2| {
+        let l2 = (b - a).dot(b - a);
+        let t = if l2 > 0.0 { ((x - a).dot(b - a) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        (a + (b - a) * t).distance(x)
+    };
+    for w in p.windows(2) {
+        for x in q.windows(2) {
+            if w[0].x.min(w[1].x) > x[0].x.max(x[1].x) + gap || x[0].x.min(x[1].x) > w[0].x.max(w[1].x) + gap || w[0].y.min(w[1].y) > x[0].y.max(x[1].y) + gap || x[0].y.min(x[1].y) > w[0].y.max(w[1].y) + gap {
+                continue;
+            }
+            let crosses = (w[1] - w[0]).cross(x[0] - w[0]) * (w[1] - w[0]).cross(x[1] - w[0]) < 0.0 && (x[1] - x[0]).cross(w[0] - x[0]) * (x[1] - x[0]).cross(w[1] - x[0]) < 0.0;
+            if crosses || to_seg(w[0], x[0], x[1]).min(to_seg(w[1], x[0], x[1])).min(to_seg(x[0], w[0], w[1])).min(to_seg(x[1], w[0], w[1])) < gap {
+                return Some(w[0]);
+            }
+        }
+    }
+    None
+}
+
+/// The move at which `seg` folds back at fraction `s`: its radius there, where it bends towards
+/// the material (left); infinite elsewhere.
+fn folds_at(seg: &Seg, s: f64) -> f64 {
+    let (_, c1, _, dn) = off_end(seg, s, 0.0);
+    let shrink = -dn.dot(c1) / c1.dot(c1);
+    if shrink > 0.0 { 1.0 / shrink } else { f64::INFINITY }
+}
+
+/// The fractions inside a spline side at which it bends tightest towards the material (to the
+/// left of travel, or to the right), where that is tighter than `r`.
+pub(crate) fn tight_points(seg: &Seg, r: f64, to_left: bool) -> Vec<f64> {
+    let rev;
+    let seg = if to_left {
+        seg
+    } else {
+        rev = seg.reversed();
+        &rev
+    };
+    let Seg::Spline { curve, t0, t1, .. } = seg else { return Vec::new() };
+    let mut nodes: Vec<f64> = curve.breaks(*t0, *t1).iter().map(|k| (k - t0) / (t1 - t0)).filter(|&x| x > 1e-9 && x < 1.0 - 1e-9).collect();
+    nodes.extend([0.0, 1.0]);
+    nodes.sort_by(f64::total_cmp);
+    let mut ss: Vec<f64> = nodes.windows(2).flat_map(|w| (0..12).map(move |k| w[0] + (w[1] - w[0]) * k as f64 / 12.0)).collect();
+    ss.push(1.0);
+    let at: Vec<f64> = ss.iter().map(|&s| folds_at(seg, s)).collect();
+    let mut out: Vec<f64> = Vec::new();
+    for k in 1..ss.len() - 1 {
+        if !(at[k] < at[k - 1] && at[k] <= at[k + 1]) || at[k] > 1.5 * r {
+            continue;
+        }
+        // The least by golden section (a knot, where the bending turns sharply, included).
+        let (mut lo, mut hi) = (ss[k - 1], ss[k + 1]);
+        const G: f64 = 0.618_033_988_749_894_9;
+        for _ in 0..80 {
+            let (x, y) = (hi - G * (hi - lo), lo + G * (hi - lo));
+            if folds_at(seg, x) < folds_at(seg, y) { hi = y } else { lo = x }
+        }
+        let mut s = 0.5 * (lo + hi);
+        for &n in &nodes {
+            if (n - s).abs() < 1e-6 {
+                s = n;
+            }
+        }
+        if s > 1e-6 && s < 1.0 - 1e-6 && folds_at(seg, s) < r * (1.0 - 1e-6) {
+            out.push(if to_left { s } else { 1.0 - s });
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out
+}
+
 fn left(d: Vec2) -> Vec2 {
     v2(-d.y, d.x)
 }
@@ -145,9 +229,50 @@ pub(crate) fn round_band(frame: &Frame, profile: &Profile, r: f64, names: &Extru
         bottom_loops.push(ring.iter().rev().filter_map(|x| x.0.map(|e| (e, !x.2, pcurve_on_plane(&b.edges[e.ix()].curve, frame)))).collect::<Vec<_>>());
         top_loops.push(ring.iter().map(|x| (x.1, x.2, pcurve_on_plane(&b.edges[x.1.ix()].curve, &top_frame))).collect());
     }
+    // The rounds of two outlines (a slot beside the rim, two holes) must leave some of the face
+    // between them.
+    let lines: Vec<Vec<Vec2>> = bottom_loops
+        .iter()
+        .map(|l| {
+            let mut pts: Vec<Vec2> = Vec::new();
+            for (e, fwd, pc) in l {
+                let ed = &b.edges[e.ix()];
+                let n = if matches!(ed.curve, Curve::Line { .. }) { 1 } else { 32 };
+                pts.extend((0..n).map(|k| if *fwd { k } else { n - k }).map(|k| pc.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / n as f64)));
+            }
+            pts.extend(pts.first().copied());
+            pts
+        })
+        .collect();
+    for i in 0..lines.len() {
+        for j in 0..i {
+            // (Moved right past each other, they lie clear again, the wrong way about: a hole's
+            // line belongs inside the outer one, which comes first, and outside another hole's.)
+            let passed = |a: &[Vec2], b: &[Vec2], inside: bool| (!a.is_empty() && encloses(b, a[0]) != inside).then(|| a[0]);
+            let swapped = if j == 0 { passed(&lines[i], &lines[0], true) } else { passed(&lines[i], &lines[j], false).or_else(|| passed(&lines[j], &lines[i], false)) };
+            if let Some(q) = swapped.or_else(|| too_close(&lines[i], &lines[j], 1e-5)) {
+                let q = band.at(q, 0.0);
+                return Err(KernelError::new(format!("a fillet of {r} mm does not fit round these outlines: it leaves nothing of the face between two of them near ({:.2}, {:.2}, {:.2})", q.x, q.y, q.z))
+                    .place(q)
+                    .kind(crate::FaultKind::OutlineTooSmall)
+                    .hint("use a smaller radius"));
+            }
+        }
+    }
     b.add_face(shell, bottom_surf, false, Tag::new(names.feature, names.bottom), bottom_loops);
     b.add_face(shell, top_surf, true, Tag::new(names.feature, names.top), top_loops);
     Ok(b)
+}
+
+/// The parameter across a canal surface at angle psi from the face.
+fn quarter_v(psi: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..52 {
+        let v: f64 = 0.5 * (lo + hi);
+        let m = SQRT_2 * v * (1.0 - v);
+        if (v * v + m).atan2((1.0 - v) * (1.0 - v) + m) < psi { lo = v } else { hi = v }
+    }
+    0.5 * (lo + hi)
 }
 
 struct Band<'a> {
@@ -161,15 +286,91 @@ struct Meet<'s> {
     prev: &'s Seg,
     cur: &'s Seg,
     solved: RefCell<Vec<(f64, f64, f64)>>,
+    /// Where the sides run on smoothly into each other in a bend that folds within the round:
+    /// the move from which on their rounds meet in a crease.
+    fold: Option<f64>,
 }
 
 impl<'s> Meet<'s> {
     fn new(prev: &'s Seg, cur: &'s Seg, d: f64, a: f64, b: f64) -> Self {
-        Meet { prev, cur, solved: RefCell::new(vec![(d, a, b)]) }
+        let (t_in, t_out) = (off(prev, 1.0, 0.0).1.normalized(), off(cur, 0.0, 0.0).1.normalized());
+        let smooth = d == 0.0 && t_in.cross(t_out).abs() < 1e-9 && t_in.dot(t_out) > 0.0;
+        // (An arc folds all along at once: it rounds away as a side.)
+        let of = |s: &Seg, x: f64| if matches!(s, Seg::Spline { .. }) { folds_at(s, x) } else { f64::INFINITY };
+        let fold = Some(of(prev, 1.0).min(of(cur, 0.0))).filter(|f| smooth && f.is_finite());
+        Meet { prev, cur, solved: RefCell::new(vec![(d, a, b)]), fold }
+    }
+
+    /// Past `fold`: the point `d` from both sides (the fractions of its feet on them).
+    fn folded(&self, d: f64) -> Result<(f64, f64, Vec2), KernelError> {
+        let f = self.fold.expect("folds");
+        let joint = (1.0, 0.0, off(self.cur, 0.0, d).0);
+        // Barely past it the crease is on the joint's own normal, to well under rounding.
+        if d - f < 1e-6 * f {
+            return Ok(joint);
+        }
+        let good = |g: (f64, f64)| g.0 < 1.0 && g.1 > 0.0 && g.0 > -1.0 && g.1 < 2.0;
+        let near = self.solved.borrow().iter().copied().filter(|x| x.0 > f && x.2 > 0.0).min_by(|x, y| (x.0 - d).abs().total_cmp(&(y.0 - d).abs()));
+        if let Some(n) = near
+            && (n.0 - d).abs() < 0.25 * (n.0 - f).min(d - f)
+            && let Some(g) = newton_meet(self.prev, self.cur, d, (n.1, n.2))
+            && good(g)
+            && g.1 > 0.3 * n.2
+        {
+            self.solved.borrow_mut().push((d, g.0, g.1));
+            return Ok((g.0, g.1, off(self.cur, g.1, d).0));
+        }
+        // The nearest point of `prev` to p: its fraction and how far.
+        let foot = |p: Vec2| -> (f64, f64) {
+            let dist = |s: f64| off(self.prev, s, 0.0).0.distance(p);
+            const N: usize = 96;
+            // (Closer together towards the joint.)
+            let at = |k: usize| 1.0 - 2.0 * (k as f64 / N as f64).powi(3);
+            let k = (0..=N).min_by(|&x, &y| dist(at(x)).total_cmp(&dist(at(y)))).expect("samples");
+            let (mut lo, mut hi) = (at((k + 1).min(N)), at(k.saturating_sub(1)));
+            const G: f64 = 0.618_033_988_749_894_9;
+            for _ in 0..50 {
+                let (x, y) = (hi - G * (hi - lo), lo + G * (hi - lo));
+                if dist(x) < dist(y) { hi = y } else { lo = x }
+            }
+            let s = 0.5 * (lo + hi);
+            (s, dist(s))
+        };
+        // Moved d, `cur` starts out nearer than d to `prev`; the crease is where it no longer is.
+        let gap = |b: f64| foot(off(self.cur, b, d).0).1 - d;
+        let mut lo = None;
+        let mut hi = None;
+        for k in 0..=68 {
+            let b = 2f64.powf(-16.0 + 0.25 * k as f64);
+            let g = gap(b);
+            if g < -1e-12 * (1.0 + d) {
+                lo = Some(b);
+            } else if lo.is_some() {
+                hi = Some(b);
+                break;
+            } else if g > 1e-10 * (1.0 + d) {
+                // It leaves the joint by less than this can tell.
+                return Ok(joint);
+            }
+        }
+        let Some(mut lo) = lo else { return Ok(joint) };
+        let mut hi = hi.ok_or_else(|| KernelError::new("the crease in a bend tighter than the round could not be followed"))?;
+        for _ in 0..40 {
+            let m = 0.5 * (lo + hi);
+            if gap(m) < 0.0 { lo = m } else { hi = m }
+        }
+        let b = 0.5 * (lo + hi);
+        let g = (foot(off(self.cur, b, d).0).0, b);
+        let g = newton_meet(self.prev, self.cur, d, g).filter(|x| good(*x) && (x.1 - b).abs() < 0.1 * b).unwrap_or(g);
+        self.solved.borrow_mut().push((d, g.0, g.1));
+        Ok((g.0, g.1, off(self.cur, g.1, d).0))
     }
 
     /// The fractions along `prev` and `cur` where the two meet moved `d`, and the point.
     fn at(&self, d: f64) -> Result<(f64, f64, Vec2), KernelError> {
+        if let Some(f) = self.fold {
+            return if d <= f { Ok((1.0, 0.0, off(self.cur, 0.0, d).0)) } else { self.folded(d) };
+        }
         let near = self.solved.borrow().iter().copied().min_by(|x, y| (x.0 - d).abs().total_cmp(&(y.0 - d).abs())).expect("one solution");
         for m in [1usize, 8, 64] {
             let mut g = Some((near.1, near.2));
@@ -224,14 +425,23 @@ impl Band<'_> {
         let point = |psi: f64| -> Result<(Vec3, Vec3), KernelError> {
             let d = self.d(psi);
             let (sp, sc, pt) = m.at(d)?;
-            let rate = corner_rate(prev, cur, sp, sc, d) * (-self.r * psi.cos());
+            // (In a bend: as far from the one side as from the other.)
+            let rate = if m.fold.is_some() {
+                let (na, nb) = (off(prev, sp, 0.0).2, off(cur, sc, 0.0).2);
+                (na + nb) * (1.0 / (1.0 + na.dot(nb)))
+            } else {
+                corner_rate(prev, cur, sp, sc, d)
+            } * (-self.r * psi.cos());
             Ok((self.at(pt, self.z(psi)), self.dir(rate, self.r * psi.sin())))
         };
         let (pa, pz) = (self.psi(c.hi), self.psi(c.lo));
         let (p, q) = (b.vertices[va.ix()].point, b.vertices[vz.ix()].point);
         let scale = p.length().max(q.length()).max(1.0);
         let shifted = |x: f64| point(pa + x);
-        if let Some(cv) = conic(&shifted, pz - pa, scale)? {
+        let bent = m.fold.filter(|&f| f > c.lo && f < c.hi);
+        if bent.is_none()
+            && let Some(cv) = conic(&shifted, pz - pa, scale)?
+        {
             return Ok(b.add_edge(Curve::Spline(Arc::new(cv)), 0.0, 1.0, va, vz));
         }
         // The path in t = tan(psi / 2), where the depth and the move are rational quadratics
@@ -268,6 +478,9 @@ impl Band<'_> {
         let (ta, tz) = ((pa / 2.0).tan(), (pz / 2.0).tan());
         let mut done = vec![node(ta, Some(p))?];
         let mut todo = vec![node(tz, Some(q))?];
+        if let Some(f) = bent {
+            todo.push(node((self.psi(f) / 2.0).tan(), None)?);
+        }
         while let Some(z) = todo.last().copied() {
             let a = *done.last().expect("a start");
             let mut err: f64 = 0.0;
@@ -566,7 +779,16 @@ impl Band<'_> {
                     }
                     // As far in as the face reaches (a side that rounds away goes no further).
                     let d_top = right.iter().chain(&lft).map(|c| c.hi).fold(if face_s.is_some() { r } else { 0.0 }, f64::max);
-                    let sp = self.canal(seg, lo, hi, d_top)?;
+                    // How far in the face reaches at a fraction along the side: less beside a
+                    // crease in a bend, which leaves out what would fold.
+                    let mut folds: Vec<Vec<(f64, f64)>> = Vec::new();
+                    for (c, on_right) in right.iter().map(|c| (c, true)).chain(lft.iter().map(|c| (c, false))) {
+                        if let Some(f) = c.m.fold.filter(|&f| f < c.hi) {
+                            folds.push((0..=48).map(|k| f + (c.hi - f) * (k as f64 / 48.0).powi(2)).map(|d| s_on(c, d, on_right).map(|s| (s, d))).collect::<Result<_, _>>()?);
+                        }
+                    }
+                    let reach = |s: f64| folds.iter().flat_map(|p| p.windows(2)).filter(|w| (w[0].0.min(w[1].0)..=w[0].0.max(w[1].0)).contains(&s)).fold(d_top, |d, w| d.min(w[0].1));
+                    let sp = self.canal(seg, lo, hi, &reach)?;
                     let surf = Surface::Spline(Arc::new(sp.clone()));
                     let bottom = face_s.map(|(s0, s1, va, vz)| b.add_edge(Curve::Spline(Arc::new(sp.iso(false, 0.0))), s0, s1, va, vz));
                     let top = b.add_edge(Curve::Spline(Arc::new(sp.iso(false, 1.0))), st0, st1, vti, vtj);
@@ -606,6 +828,23 @@ impl Band<'_> {
             let crease_pc = |b: &Body, c: &Crease, on_right: bool| -> Result<PCurve, KernelError> {
                 let e = c.edge.expect("an edge");
                 let dm = 0.5 * (c.lo + c.hi);
+                // Where the crease leaves a bend the surface comes to a point: its place on the
+                // face is given all along, not searched for.
+                if let (Surface::Spline(_), Some(f)) = (&surf, c.m.fold)
+                    && f < c.hi
+                {
+                    let ed = &b.edges[e.ix()];
+                    const N: usize = 256;
+                    let uv = (0..=N)
+                        .map(|k| {
+                            let psi = 2.0 * (ed.t0 + (ed.t1 - ed.t0) * k as f64 / N as f64).atan();
+                            Ok(v2(s_on(c, self.d(psi).clamp(c.lo, c.hi), on_right)?, quarter_v(psi)))
+                        })
+                        .collect::<Result<Vec<_>, KernelError>>()?;
+                    let track = ploceus_geom::Track { t0: ed.t0, t1: ed.t1, uv };
+                    let t_c = 0.5 * (ed.t0 + ed.t1);
+                    return Ok(PCurve::OnSurface { curve: ed.curve.clone(), surf: surf.clone(), t_c, uv_c: track.at(t_c), slope: 0.0, vslope: 0.0, track: Some(Arc::new(track)) });
+                }
                 pc(b, e, hint(s_on(c, dm, on_right)?, self.psi(dm), mid(b, e)))
             };
             // Outward is from the ball's centre: the cylinder's and torus's own normal; the
@@ -641,7 +880,7 @@ impl Band<'_> {
     /// circle (rational quadratic) through the side moved r on the face, the outline's own
     /// corner and the side at depth r. Its rows are cubic pieces in u, halved until within
     /// tolerance.
-    fn canal(&self, seg: &Seg, lo: f64, hi: f64, d_top: f64) -> Result<SplineSurface, KernelError> {
+    fn canal(&self, seg: &Seg, lo: f64, hi: f64, reach: &dyn Fn(f64) -> f64) -> Result<SplineSurface, KernelError> {
         let r = self.r;
         let mut nodes = vec![lo, hi, 0.0, 1.0];
         if let Seg::Spline { curve, t0, t1, .. } = seg {
@@ -684,11 +923,10 @@ impl Band<'_> {
         // The side moved as far as the face reaches must stay regular (not fold back where it
         // bends tighter than that). (Its rows run on to the side moved r, which may fold:
         // that part is not on the face.)
-        let d_top = d_top.min(r) * (1.0 - 1e-9);
         for w in nodes.windows(2) {
             for k in 0..=16 {
                 let s = w[0] + (w[1] - w[0]) * k as f64 / 16.0;
-                let (_, dp, ..) = off(seg, s, d_top);
+                let (_, dp, ..) = off(seg, s, reach(s).min(r) * (1.0 - 1e-9));
                 if dp.dot(off(seg, s, 0.0).1) <= 0.0 {
                     if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
                         eprintln!("    fold at s {s} in {lo}..{hi}: {:?} {:?}", dp, off(seg, s, 0.0));

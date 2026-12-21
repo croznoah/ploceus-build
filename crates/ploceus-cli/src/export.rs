@@ -12,7 +12,7 @@ use ploceus_eval::{Model, PartModel};
 use ploceus_geom::{Vec3, v3};
 use ploceus_kernel::step::{StepPart, write_step};
 use ploceus_kernel::threemf::{ThreeMfPart, write_3mf_with};
-use ploceus_kernel::{Mesh, MeshParams, tessellate};
+use ploceus_kernel::{Mesh, MeshParams, tessellate_clean};
 
 /// The app's colour for a part without `color "#…"` (#4a6fa1), so a part has the same colour
 /// in the app, a STEP file and a 3MF.
@@ -145,7 +145,7 @@ pub fn run(model: &Model, args: &[String]) -> Result<bool, String> {
     if let Some(path) = three {
         // A part with a lattice or gyroid core carries it in its mesh (the B-rep keeps only
         // the outside).
-        let meshes: Vec<_> = parts.iter().map(|(i, _, b, _)| ploceus_eval::infill::with_core(&model.parts[*i], tessellate(b, &PRINT_MESH), 4_000_000)).collect();
+        let meshes: Vec<_> = parts.iter().map(|(i, _, b, _)| ploceus_eval::infill::with_core(&model.parts[*i], tessellate_clean(b, &PRINT_MESH), 4_000_000)).collect();
         let mut ok: Vec<(usize, Mesh, [f64; 3])> = Vec::new();
         for (&(i, name, body, colour), mesh) in parts.iter().zip(meshes) {
             let solids = model.parts[i].topology().map_or(1, |t| t.solids);

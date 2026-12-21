@@ -7,7 +7,7 @@ use std::sync::mpsc;
 
 use ploceus_kernel::step::{StepPart, write_step};
 use ploceus_kernel::threemf::{ThreeMfPart, write_3mf};
-use ploceus_kernel::{MeshParams, tessellate};
+use ploceus_kernel::{MeshParams, tessellate_clean};
 
 /// The formats the kernel writes: name, icon and what it is for.
 pub const FORMATS: [(&str, &str, &str); 3] = [
@@ -76,7 +76,7 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
             let folder = out.join(format!("{stem}-stl"));
             std::fs::create_dir_all(&folder).map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
             for (name, body, _) in &parts {
-                let mesh = tessellate(body, &MeshParams::default());
+                let mesh = tessellate_clean(body, &MeshParams::default());
                 let f = folder.join(format!("{name}.stl"));
                 std::fs::File::create(&f).and_then(|mut w| ploceus_kernel::stl::write_stl(&mesh, name, &mut w)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
             }
@@ -86,7 +86,7 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
             let f = out.join(format!("{stem}.3mf"));
             // Finer than the display mesh: what the printer gets.
             let params = MeshParams { chord_tol: 0.005, max_angle: 0.1 };
-            let meshes: Vec<_> = parts.iter().map(|(_, b, _)| tessellate(b, &params)).collect();
+            let meshes: Vec<_> = parts.iter().map(|(_, b, _)| tessellate_clean(b, &params)).collect();
             let tp: Vec<ThreeMfPart> = parts.iter().zip(&meshes).map(|(&(name, _, colour), mesh)| ThreeMfPart { name, mesh, colour }).collect();
             std::fs::File::create(&f).and_then(|mut w| write_3mf(&tp, &mut w)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
             Ok(format!("Exported {n} part{s} to {}", f.display()))
