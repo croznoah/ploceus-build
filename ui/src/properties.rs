@@ -553,7 +553,12 @@ fn title_field(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, r
             st.title = next.clone();
             if next != project.title {
                 if let Some(pr) = app.projects.iter_mut().find(|p| p.id == project.id) {
-                    pr.title = next;
+                    pr.title = next.clone();
+                }
+                // Into the file's `design` line, so the title is the file's.
+                let now = ui.input(|i| i.time);
+                if let Some(doc) = app.docs.get_mut(&project.id) {
+                    let _ = doc.set_description(&next, now);
                 }
             }
         }

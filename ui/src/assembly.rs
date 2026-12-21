@@ -98,6 +98,29 @@ pub fn poses(st: &AssemblyState, kind: ModelKind, weight: f32) -> Vec<(&'static 
             }
         }
     }
+    // Closed loops: the joints the card moved, solved through the loop by panda_eval (the same
+    // solver as `panda render --pose`); the rest of the loop follows. Cached per pose.
+    let mut solved: HashMap<String, f64> = HashMap::new();
+    if let Some(m) = &b.loops {
+        let mut given: Vec<(String, f64)> = vals.iter().filter(|(_, v)| v.abs() > 1e-9).map(|(k, v)| (k.to_string(), *v)).collect();
+        given.sort_by(|a, b| a.0.cmp(&b.0));
+        let key = format!("{kind:?} {given:?}");
+        solved = LOOP_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.0 != key {
+                // A pose the loop cannot reach (it locks, or two joints disagree) keeps the last one.
+                if let Ok(p) = panda_eval::loops::pose(m, &given) {
+                    *c = (key, p);
+                }
+            }
+            c.1.clone()
+        });
+    }
+    for (k, v) in &solved {
+        if let Some(j) = b.joints.iter().find(|j| &j.part == k) {
+            vals.insert(j.part.as_str(), *v);
+        }
+    }
     let v3 = |p: panda_geom::Vec3| Vec3::new(p.x as f32, p.y as f32, p.z as f32);
     let mut out = vec![];
     for p in &b.parts {
@@ -117,6 +140,10 @@ pub fn poses(st: &AssemblyState, kind: ModelKind, weight: f32) -> Vec<(&'static 
         out.push((p.name, q, t));
     }
     out
+}
+
+thread_local! {
+    static LOOP_CACHE: std::cell::RefCell<(String, HashMap<String, f64>)> = Default::default();
 }
 
 #[derive(Default)]
@@ -337,6 +364,13 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
         }
         if let Some(p) = &j.parent {
             out.push((false, format!("Mounted on {p}"), 6));
+        }
+        // On a closed loop moved from another of its joints: where the loop puts it.
+        if v.abs() < 1e-6
+            && let Some(x) = LOOP_CACHE.with(|c| c.borrow().1.get(j.name).copied())
+            && x.abs() > 1e-6
+        {
+            out.push((false, format!("The closed loop puts it at {}{}", fixed1(x as f32), unit(j)), 7));
         }
         out
     };

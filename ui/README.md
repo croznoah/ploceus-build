@@ -256,7 +256,7 @@ Other hooks:
   on for every design; it is off by default).
 - Opened files: acts wait until they have built. `param:w=48` sets a parameter as
   typing it would (rewrites the source and rebuilds), `param:ranges` runs the range
-  check, `joint:lid=60` opens the motion card with that joint moved.
+  check, `joint:lid=60` opens the motion card with that joint moved. `tab:hardware` (or `simulation`, `code`, `history`) switches the stage tab.
 
 ## Backdrop blur
 

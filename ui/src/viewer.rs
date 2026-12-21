@@ -42,7 +42,7 @@ struct Uniforms {
     offset: [f32; 4],
     /// rgb mixed over the part's colour by `a`.
     tint: [f32; 4],
-    /// x: draw reference parts opaque, y: stress colouring, z/w: stress z range.
+    /// x: draw reference parts opaque; y, z, w: unused.
     extra: [f32; 4],
     /// x: this part's opacity (faces), y: its edges' opacity.
     fade: [f32; 4],
@@ -98,25 +98,6 @@ fn qrot(v: vec3<f32>) -> vec3<f32> {
     return o;
 }
 
-// A smooth fake stress field over the part, through a turbo-like colormap.
-fn stress(p: vec3<f32>) -> vec3<f32> {
-    let h = clamp((p.z - u.extra.z) / max(u.extra.w - u.extra.z, 1.0), 0.0, 1.0);
-    // Mostly low, with a mottled field and hot spots along the top rim (where a
-    // pulled-off lid would load the rails).
-    let ripple = 0.5 + 0.5 * sin(p.x * 0.21 + cos(p.y * 0.3) * 2.0) * cos(p.y * 0.17 + p.z * 0.13);
-    let rim = smoothstep(0.82, 1.0, h) * (0.55 + 0.45 * sin(p.x * 0.35));
-    let s = clamp(0.06 + ripple * 0.16 + rim * 0.5, 0.0, 1.0);
-    let c0 = vec3<f32>(0.19, 0.29, 0.86);
-    let c1 = vec3<f32>(0.10, 0.75, 0.88);
-    let c2 = vec3<f32>(0.36, 0.85, 0.34);
-    let c3 = vec3<f32>(0.98, 0.80, 0.18);
-    let c4 = vec3<f32>(0.90, 0.22, 0.16);
-    var c = mix(c0, c1, clamp(s * 4.0, 0.0, 1.0));
-    c = mix(c, c2, clamp(s * 4.0 - 1.0, 0.0, 1.0));
-    c = mix(c, c3, clamp(s * 4.0 - 2.0, 0.0, 1.0));
-    c = mix(c, c4, clamp(s * 4.0 - 3.0, 0.0, 1.0));
-    return pow(c, vec3<f32>(2.2));
-}
 
 fn clipped(p: vec3<f32>) -> bool {
     return u.params.w > 0.5 && dot(p, u.clip.xyz) > u.clip.w;
@@ -133,7 +114,6 @@ fn clipped(p: vec3<f32>) -> bool {
     var alpha = i.color.a;
     if (u.extra.x > 0.5) { alpha = 1.0; }
     alpha *= u.fade.x;
-    if (u.extra.y > 0.5) { base = stress(i.world); }
     let ground = vec3<f32>(0.0578, 0.0685, 0.0908);
     let hemi = mix(ground, vec3<f32>(1.0), 0.5 * n.z + 0.5) * 1.6;
     let lk = normalize(vec3<f32>(1.0, -1.4, 2.0));
@@ -506,8 +486,6 @@ pub struct RenderOpts {
     pub tints: Vec<(&'static str, Color32, f32)>,
     /// Draw reference parts solid (part previews).
     pub opaque_refs: bool,
-    /// Colour by a (fake) stress field instead of the theme.
-    pub stress: bool,
     /// Build volume w × d × h (mm).
     pub bed: (f32, f32, f32),
     /// Where the bed sits (x, y centre and z); by default under every part.
@@ -536,7 +514,6 @@ impl Default for RenderOpts {
             rotations: vec![],
             tints: vec![],
             opaque_refs: false,
-            stress: false,
             bed: (220.0, 220.0, 250.0),
             bed_at: None,
             opacity: vec![],
@@ -767,7 +744,7 @@ impl Renderer {
             clip: o.clip.map(|(n, d)| n.extend(d).to_array()).unwrap_or_default(),
             offset: [0.0; 4],
             tint: [0.0; 4],
-            extra: [if o.opaque_refs { 1.0 } else { 0.0 }, if o.stress { 1.0 } else { 0.0 }, model.lo.z, model.hi.z],
+            extra: [if o.opaque_refs { 1.0 } else { 0.0 }, 0.0, model.lo.z, model.hi.z],
             fade: [1.0, 1.0, 0.0, 0.0],
         };
         let mut slots = vec![0u8; (SLOT as usize) * SLOTS];

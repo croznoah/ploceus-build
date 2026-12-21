@@ -37,7 +37,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Chat",
         icon: icons::MESSAGE_SQUARE,
         title: "Build a roller arm with Panda",
-        text: "Choose New design and tell Panda what needs to fit. Attach a sketch, a photo or a supplier’s STEP file. Panda writes the CAD model and checks it against your dimensions.",
+        text: "Choose New design and tell Panda what needs to fit. Panda writes the design as a .panda file, builds it and checks it against your dimensions.",
         prompt: "Design an aluminum roller arm with a 608 bearing, four M4 mounting holes and cutouts to save weight.",
     },
     Lesson {
@@ -61,7 +61,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Hardware",
         icon: icons::WRENCH,
         title: "Know what to buy and where it fits",
-        text: "Select a hardware type to lift those parts out of the arm. When Panda lists hardware, open Hardware for quantities, sizes and installation notes. Use Show on model to locate each mount.",
+        text: "Select a hardware type to lift those parts out of the arm. When the design lists hardware, open Hardware for quantities, sizes and what the build found about each one. Use Show in code to jump to its line.",
         prompt: "Use M4 × 16 socket screws. Check the hole count, shank clearance and room for each screw head.",
     },
     Lesson {
@@ -77,7 +77,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Simulation",
         icon: icons::ACTIVITY,
         title: "See where the arm bends",
-        text: "Tell Panda the material, supports and load in chat. It builds a mesh and runs the study. Switch fields here. In a live project, click a point in Simulation to ask Panda about a hot spot.",
+        text: "Tell Panda the material, supports and load in chat. Every build solves the loads with beam and plate models; stress and deflection checks run FEA near their limits. Simulation lists each case, the numbers and the tier that answered.",
         prompt: "Fix the left end face of the 8 mm 6061 aluminum arm. Apply 100 N downward across the right end face.",
     },
     Lesson {
@@ -85,7 +85,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "History",
         icon: icons::HISTORY,
         title: "Compare weight and stiffness",
-        text: "Switch between two thicknesses under the same load. In your design, press P for Parameters or ask Panda to rebuild and rerun. Compare runs in Simulation and restore an earlier version in History.",
+        text: "Switch between two thicknesses under the same load. In your design, press P for Parameters or ask Panda to change it; the checks run again on every build. Restore an earlier version in History.",
         prompt: "Thicken the arm to 12 mm. How much deflection do we save for the extra mass?",
     },
     Lesson {
@@ -93,7 +93,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Export",
         icon: icons::DOWNLOAD,
         title: "From model to workshop",
-        text: "Press M and pick two points to check a distance. Review the checks in chat, then use Export for parts, drawings or a bill of materials. Save the study’s PDF separately in Simulation.",
+        text: "Press M and pick two points to check a distance. Review the checks in chat, then use Export for STL, 3MF or STEP files.",
         prompt: "Add tolerances for the bearing seat and put the mounting hole dimensions on the drawing.",
     },
 ];
@@ -102,11 +102,10 @@ const REFERENCES: [&str; 3] = ["Search", "Drawing", "3D view"];
 const HARDWARE: [&str; 2] = ["Bearing", "Screws"];
 const FIELDS: [&str; 2] = ["Displacement", "Stress"];
 const THICKNESS: [&str; 2] = ["8 mm", "12 mm"];
-const FORMATS: [(&str, &str); 4] = [
-    ("Drawings", "PDF sheets and full-scale DXF views"),
-    ("STEP", "Editable solids for another CAD tool"),
+const FORMATS: [(&str, &str); 3] = [
+    ("STL", "For printing, one file per part"),
     ("3MF", "All parts on one slicer plate"),
-    ("BOM", "CSV parts list with quantities and revisions"),
+    ("STEP", "Exact solids for another CAD tool"),
 ];
 
 /// `simulation-view.js` palette, low to high.
@@ -294,7 +293,7 @@ pub fn show(ctx: &Context, st: &mut TutorialState) -> TutorialOutcome {
             Pending::Selected(i) => st.selected = i,
             Pending::Field(i) => st.field = i,
             Pending::Thickness(i) => st.thickness = i,
-            Pending::Format(i) => st.format = i,
+            Pending::Format(i) => st.format = i.min(FORMATS.len() - 1),
             Pending::Reference(i) => st.reference = i,
             Pending::Step(i) => st.go(i),
         }

@@ -1,8 +1,6 @@
 //! The designs open in the app and what the panels read of them. Every design is
 //! a `.panda` file (`ModelKind::File`, built by the kernel in `real.rs`); a design
-//! with no build yet is `Empty`. The other `ModelKind`s are the old mock-up's
-//! sample designs: nothing creates them any more, and they (with their dummy
-//! parts and builds below) go once the panels that still match on them are wired.
+//! with no build yet is `Empty`.
 
 use egui::Color32;
 

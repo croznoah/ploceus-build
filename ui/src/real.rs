@@ -133,6 +133,8 @@ pub struct BuildLog {
     pub checks: Option<(u32, u32)>,
     /// Parts this build changed, with a short note per part.
     pub changed: Vec<(&'static str, String)>,
+    /// Its errors and warnings (count, and the first few as `warning[W0751] line 12: …`).
+    pub problems: (usize, Vec<String>),
 }
 
 pub struct Build {
@@ -159,6 +161,21 @@ pub struct Build {
     /// The printer the build checked against (its `printer` block, or the defaults), as the
     /// digest's one line says it.
     pub printer: String,
+    /// Load cases (`load`, `fixed`, `gravity`, `loadcase`), as the digest's `loads` block says
+    /// them, with each load's point, direction and size for the 3D view.
+    pub loads: Vec<LoadCase>,
+    /// The evaluated model, kept only when the design has closed loops (`coupler hinge … on
+    /// rocker`), so the motion card can solve them (`panda_eval::loops::pose`).
+    pub loops: Option<std::sync::Arc<panda_eval::Model>>,
+}
+
+/// One load case: its digest head line (`case main: 1 load, 1 support; …`), its lines, and
+/// an arrow per load (point, direction, label).
+pub struct LoadCase {
+    pub name: String,
+    pub head: String,
+    pub lines: Vec<String>,
+    pub arrows: Vec<(Vec3, Vec3, String)>,
 }
 
 impl Build {
@@ -194,6 +211,8 @@ impl Build {
             collisions: vec![],
             hardware: vec![],
             printer: String::new(),
+            loads: vec![],
+            loops: None,
         }
     }
 }
@@ -273,7 +292,51 @@ pub fn build(src: &str, path: &Path) -> Build {
         collisions: model.collisions.clone(),
         hardware,
         printer: model.printer.summary(),
+        loads: load_cases(&model),
+        loops: (!model.loop_joints.is_empty()).then(|| std::sync::Arc::new(model.clone())),
     }
+}
+
+/// The design's load cases: the digest's `loads` block split by case, with the arrows.
+fn load_cases(model: &panda_eval::Model) -> Vec<LoadCase> {
+    let text = panda_eval::loads::digest_lines(model);
+    let mut heads: Vec<(String, Vec<String>)> = vec![];
+    for l in text.lines() {
+        if let Some(h) = l.strip_prefix("  case ") {
+            heads.push((h.to_string(), vec![]));
+        } else if let (Some(t), Some(last)) = (l.strip_prefix("    "), heads.last_mut()) {
+            last.1.push(t.to_string());
+        }
+    }
+    model
+        .loads
+        .iter()
+        .zip(heads)
+        .map(|(c, (head, lines))| LoadCase {
+            name: c.name.clone(),
+            head,
+            lines,
+            arrows: c
+                .loads
+                .iter()
+                .filter(|l| l.kind != panda_eval::loads::LoadKind::Torque)
+                .map(|l| {
+                    let r = l.resultant();
+                    let d = if r.length() > 1e-9 { r.normalized() } else { l.direction };
+                    let size = match l.kind {
+                        panda_eval::loads::LoadKind::Pressure => format!("{} MPa", trim_num(l.magnitude)),
+                        _ => format!("{} N", trim_num(l.magnitude)),
+                    };
+                    (v(l.point), v(d), size)
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+fn trim_num(x: f64) -> String {
+    let s = format!("{x:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// The `hardware` lines of each file, with what the build found along each and the problems
@@ -372,7 +435,8 @@ fn log_entry(n: u32, caption: &str, prev: Option<&Build>, b: &Build) -> BuildLog
     } else {
         "Same sizes, details changed".to_string()
     };
-    BuildLog { n, caption: caption.to_string(), change, checks: b.check_tally(), changed: if b.errors > 0 { vec![] } else { changed } }
+    let problems = b.diags.iter().take(3).map(|d| format!("{}[{}] line {}: {}", if d.error { "error" } else { "warning" }, d.code, d.line, d.message)).collect();
+    BuildLog { n, caption: caption.to_string(), change, checks: b.check_tally(), changed: if b.errors > 0 { vec![] } else { changed }, problems: (b.diags.len(), problems) }
 }
 
 fn floor_char(s: &str, mut i: usize) -> usize {
@@ -637,6 +701,32 @@ impl Doc {
         if clean { self.save() } else { Ok(()) }
     }
 
+    /// A title typed in the app (Properties, Rename): written as the quoted description of
+    /// the `design` line, so the file keeps it (`design name "Title"`; a file with no
+    /// `design` line gets one at the top).
+    pub fn set_description(&mut self, title: &str, now: f64) -> std::io::Result<()> {
+        let q = format!("\"{}\"", title.replace('"', "'"));
+        let mut at = 0;
+        for line in self.text.split_inclusive('\n') {
+            let body = line.trim_end_matches(['\n', '\r']);
+            if let Some(rest) = body.strip_prefix("design ") {
+                let start = at + "design ".len();
+                let name_len = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
+                let after = start + name_len;
+                let tail = &self.text[after..at + body.len()];
+                let range = match (tail.find('"'), tail.rfind('"')) {
+                    (Some(a), Some(b)) if b > a => after + a..after + b + 1,
+                    _ => after..after,
+                };
+                let new = if range.is_empty() { format!(" {q}") } else { q };
+                return self.apply_edit(range, &new, now);
+            }
+            at += line.len();
+        }
+        let stem = self.path.file_stem().map(|s| s.to_string_lossy().replace(|c: char| !c.is_alphanumeric(), "_")).unwrap_or_else(|| "design".into());
+        self.apply_edit(0..0, &format!("design {stem} {q}\n"), now)
+    }
+
     pub fn save(&mut self) -> std::io::Result<()> {
         std::fs::write(&self.path, &self.text)?;
         self.disk = self.text.clone();
@@ -768,4 +858,27 @@ impl Doc {
 #[allow(dead_code)]
 pub fn agent_renderer(rs: &egui_wgpu::RenderState) -> Result<panda_render::gpu::Gpu, String> {
     panda_render::gpu::Gpu::from_device(rs.device.clone(), rs.queue.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_typed_title_goes_into_the_design_line() {
+        let dir = std::env::temp_dir().join(format!("panda-title-{}", crate::agent::uuid()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("hook.panda");
+        let cases = [
+            ("design hook \"Old\"\npart a { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a { b = box(1, 1, h: 1) }\n"),
+            ("design hook\npart a { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a { b = box(1, 1, h: 1) }\n"),
+            ("part a { b = box(1, 1, h: 1) }\n", "design hook \"New 'one'\"\npart a { b = box(1, 1, h: 1) }\n"),
+        ];
+        for (src, want) in cases {
+            std::fs::write(&p, src).unwrap();
+            let mut d = super::Doc::open(1, p.clone()).unwrap();
+            d.set_description("New \"one\"", 0.0).unwrap();
+            assert_eq!(d.text, want);
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), want);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -249,7 +249,7 @@ impl App {
                 let e = &mut self.editor;
                 if s.ends_with("history-origin") {
                     e.tab = "history";
-                    crate::history::edit_origin(self, "git@github.com:croznoah/sensor-box");
+                    crate::history::edit_origin(self, "git@example.com:you/design");
                 }
                 let e = &mut self.editor;
                 if s.ends_with("nochat") {
@@ -837,6 +837,12 @@ impl App {
                 let m = if self.theme(ctx).dark { ThemeMode::Light } else { ThemeMode::Dark };
                 self.navigate(ctx, Nav::Theme(m));
             }
+            // `tab:hardware`: switch the stage tab once the opened files have built.
+            "tab" => {
+                if let Some(t) = ["model", "code", "hardware", "simulation", "history", "browser"].into_iter().find(|t| *t == arg) {
+                    self.editor.tab = t;
+                }
+            }
             "settings" => self.settings = Some(Default::default()),
             "tutorial" => self.tutorial = Some(Default::default()),
             "maximize" => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)),
@@ -1150,6 +1156,9 @@ impl eframe::App for App {
             match crate::rename::show(ctx, st, &t) {
                 Some(crate::rename::RenameResult::Save(title)) => {
                     let id = st.project;
+                    if let Some(doc) = self.docs.get_mut(&id) {
+                        let _ = doc.set_description(&title, ctx.input(|i| i.time));
+                    }
                     if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
                         p.title = title;
                     }

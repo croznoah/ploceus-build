@@ -277,7 +277,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let doc_status = app.docs.get(&project.id).map(|d| DocStatus {
         latest: d.latest.clone(),
         building: d.building(),
-        shown: d.shown.is_some(),
+        // A good build on screen that is not the latest (a first build with errors has none).
+        shown: d.shown.and_then(|rev| crate::real::get(ModelKind::File { id: d.id, rev })).is_some_and(|b| b.errors == 0 && d.latest.as_ref().is_none_or(|l| !std::sync::Arc::ptr_eq(l, &b))),
         conflict: d.conflict,
     });
     let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) else { return };
@@ -285,11 +286,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let mut actions = vec![];
 
     let infos = renderer.parts_info(&rs.device, kind, project.theme);
-    let dummy = data::parts(kind);
+    let listed = data::parts(kind);
     let rows: Vec<PartRow> = infos
         .iter()
         .map(|(name, reference, lo, hi)| {
-            let d = dummy.iter().find(|p| p.name == *name);
+            let d = listed.iter().find(|p| p.name == *name);
             let features = real.as_ref().and_then(|b| b.part(name)).map(|p| p.features.iter().map(|f| f.name.clone()).collect()).unwrap_or_default();
             PartRow {
                 name,
@@ -630,8 +631,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 Cube::Idle => {}
             }
         });
-    } else {
-        // Blank canvas hint.
+    } else if builds.is_empty() {
+        // Blank canvas hint (a file that built with nothing to show has the builds card and
+        // the error card instead).
         let (mut hui, tf) = rise_ui(ui, "hint", 0.5);
         hui.with_visual_transform(tf, |ui| {
             let text = if project.bed { format!("Blank canvas · {} × {} × {} mm", project.canvas[0], project.canvas[1], project.canvas[2]) } else { "Blank canvas".to_string() };
@@ -1719,6 +1721,26 @@ fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[
             widgets::text(ui, &pp, pos2(x, pic.bottom() + 6.0 + 18.0 + 8.0), Align2::LEFT_CENTER, what, sans(12.0, 400), t.text2);
             x += 150.0;
         }
+        if shown.changed.is_empty() {
+            // No part pictures (the first build, an error, nothing changed): what it did and
+            // the problems it reported, in the same space.
+            let (n, first) = &shown.problems;
+            let mut lines = vec![(shown.change.clone(), t.text, sans(13.0, 650))];
+            lines.push((if *n == 0 { "No errors or warnings".to_string() } else { format!("{n} problem{}", if *n == 1 { "" } else { "s" }) }, t.text2, sans(12.0, 500)));
+            for l in first {
+                lines.push((l.clone(), if l.starts_with("error") { t.bad } else { t.warn }, sans(12.0, 400)));
+            }
+            let mut ly = y;
+            for (s, c, f) in lines {
+                let g = ui.painter().layout(s, f, c, inner.width());
+                let gh = g.size().y;
+                if ly + gh > y + 150.0 {
+                    break;
+                }
+                p.galley(pos2(inner.left(), ly), g, c);
+                ly += gh + 4.0;
+            }
+        }
         y += 100.0 + 6.0 + 18.0 + 16.0 + 10.0;
         widgets::hline(&p, inner.left(), inner.right(), y + 0.5, t.line);
         y += 10.0;
@@ -2003,7 +2025,7 @@ fn status_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, ds: &DocStatus, actio
             Some(k) => format!("{}:{}: {}", b.files[k].0, d.line, d.message),
             None => format!("line {}: {}", d.line, d.message),
         }).unwrap_or_default();
-        let title = format!("{errors} error{}{}", if errors == 1 { "" } else { "s" }, if ds.shown { " · showing the last good build" } else { "" });
+        let title = format!("{errors} error{}{}", if errors == 1 { "" } else { "s" }, if ds.shown { " · showing the last good build" } else { " · nothing built yet" });
         (icons::TRIANGLE_ALERT, t.bad, title, first)
     } else if ds.conflict {
         (icons::CIRCLE_ALERT, t.warn, "File changed on disk".to_string(), "Your unsaved edits are kept; revert in the Code tab to take the file.".to_string())

@@ -771,7 +771,7 @@ impl ChatState {
             finish(&mut th.items);
             th.items.push(Item::Assistant {
                 id: ids[3],
-                text: "This build of Panda runs on **dummy data**, so nothing in the model changed. A real reply would:\n\n- describe what changed and why,\n- list the parts it rebuilt, and\n- run the design's checks again.\n\nAsk for another change to see the next reply.".into(),
+                text: "This is a scripted reply for screenshots (`PANDA_SCENE`): no agent ran and the design did not change. The agent's own replies say what changed, which parts rebuilt and how the checks came out.".into(),
             });
             th.items.push(Item::Turn { id: ids[4], seconds: age.round() as u32, time: clock(now), model: "Mistral 5 Flash", cost: None, others: String::new(), stopped: false });
             self.run = None;

@@ -97,7 +97,7 @@ fn dir(word: &str) -> Option<Vec3> {
 fn read(c: &Check, b: &Build) -> Read {
     let part = c.text.split_once('(').and_then(|(_, r)| r.split([',', ')']).next()).map(str::trim).and_then(|n| b.part(n)).map(|p| p.name);
     let value = c.detail.split_once(" is ").map(|(_, r)| {
-        let end = r.find([':', ',', '(']).unwrap_or(r.len()).min(r.find(" under ").unwrap_or(r.len()));
+        let end = r.find([':', ',', '(']).unwrap_or(r.len()).min(r.find(" under ").unwrap_or(r.len())).min(r.find(" at ").unwrap_or(r.len())).min(r.find(" after ").unwrap_or(r.len()));
         r[..end].trim().to_string()
     });
     let load = c.detail.split_once("under ").and_then(|(_, r)| {
@@ -237,6 +237,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
         }
     }
+    for c in &b.loads {
+        for (p, d, size) in &c.arrows {
+            let proj = |p: Vec3| sim.view.cam.project(p, rect.size()).map(|s| rect.min + s.to_vec2());
+            if let (Some(a), Some(tip)) = (proj(*p - *d * 18.0), proj(*p)) {
+                arrow(&painter, a, tip, t.accent, 2.0);
+                let name = if b.loads.len() > 1 { format!("{size} ({})", c.name) } else { size.clone() };
+                label(&painter, &t, a + vec2(8.0, -10.0), &name, t.accent);
+            }
+        }
+    }
     if let Some(i) = clicked_pin {
         sim.selected = Some(i);
     }
@@ -250,8 +260,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let mut pui = widgets::child(ui, inner, ("sim-panel-ui", project.id));
     pui.spacing_mut().item_spacing = vec2(6.0, 6.0);
     let mut write: Option<String> = None;
+    let mut fine: Option<(String, String)> = None;
     egui::ScrollArea::vertical().id_salt(("sim-scroll", project.id)).auto_shrink([false, false]).show(&mut pui, |ui| {
-        ui.set_width(inner.width());
+        ui.set_width(inner.width() - 10.0);
         let (pass, fail, open) = b.checks.iter().fold((0, 0, 0), |a, c| match c.pass {
             Some(true) => (a.0 + 1, a.1, a.2),
             Some(false) => (a.0, a.1 + 1, a.2),
@@ -286,9 +297,53 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             });
         }
 
+        // Loads and supports, what the tiered structural solve found, and the checks that read it.
+        let structural: Vec<usize> = (0..b.checks.len()).filter(|&i| is_structural(&b.checks[i].text)).collect();
+        section(ui, &t, "Loads and strength");
+        if b.loads.is_empty() {
+            ui.label(RichText::new("No loads. A `load 5 N at part.face toward -z` line with a `fixed part.face` line makes a load case: every build solves it with the reduced models (beam, plate), and `check stress(...)`, `deflection(...)` or `safety_factor(...)` lines run FEA when it is close to the limit.").font(sans(12.0, 400)).color(t.muted));
+        }
+        for c in &b.loads {
+            box_frame(ui, t.bg2, |ui| {
+                ui.label(RichText::new(format!("case {}", c.head)).font(sans(12.5, 650)).color(t.text));
+                for l in &c.lines {
+                    ui.label(RichText::new(l).font(sans(12.0, 400)).color(t.text2));
+                }
+            });
+            let tag = format!(" case {}", c.name);
+            for n in b.notes.iter().filter(|n| (n.starts_with("structural: ") || n.starts_with("stress concentration: ")) && (n.contains(&format!("{tag},")) || n.contains(&format!("{tag}:")))) {
+                ui.label(RichText::new(n).font(sans(12.0, 400)).color(t.text2));
+            }
+        }
+        for n in b.notes.iter().filter(|n| n.starts_with("structural: ") && !b.loads.iter().any(|c| n.contains(&format!(" case {}", c.name)))) {
+            ui.label(RichText::new(n).font(sans(12.0, 400)).color(t.text2));
+        }
+        for d in b.diags.iter().filter(|d| d.code.starts_with("W064") || d.code.starts_with("E064")) {
+            box_frame(ui, if d.error { t.bad_bg } else { t.warn_bg }, |ui| {
+                ui.label(RichText::new(format!("{}[{}] line {}", if d.error { "error" } else { "warning" }, d.code, d.line)).font(mono(11.5, 650)).color(if d.error { t.bad } else { t.warn }));
+                ui.label(RichText::new(&d.message).font(sans(12.5, 500)).color(t.text));
+                if let Some(f) = &d.fix {
+                    ui.label(RichText::new(format!("fix: {f}")).font(sans(12.0, 400)).color(t.text2));
+                }
+            });
+        }
+        for &i in &structural {
+            if check_row(ui, &t, &b.checks[i], &reads[i], i, sim.selected == Some(i)) {
+                sim.selected = if sim.selected == Some(i) { None } else { Some(i) };
+            }
+            let c = &b.checks[i].text;
+            let (word, to) = if c.contains("fine: true") { ("Back to the automatic tier", without_fine(c)) } else { ("Run fine FEA (up to 20 s)", with_fine(c)) };
+            if let Some(to) = to
+                && !building
+                && ui.add(egui::Label::new(RichText::new(word).font(sans(12.0, 600)).color(t.accent)).sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).clicked()
+            {
+                fine = Some((c.clone(), to));
+            }
+        }
+
         // Load tests, then the other checks.
         let loads: Vec<usize> = (0..b.checks.len()).filter(|&i| b.checks[i].text.starts_with("moves(")).collect();
-        let others: Vec<usize> = (0..b.checks.len()).filter(|i| !loads.contains(i)).collect();
+        let others: Vec<usize> = (0..b.checks.len()).filter(|i| !loads.contains(i) && !structural.contains(i)).collect();
         section(ui, &t, "Load tests");
         if loads.is_empty() {
             ui.label(RichText::new("None yet. A load test is a `check moves(part, load: …, at: …) <= … mm`: the build settles the part on what holds it, pushes it with the load and reports how far it goes and what stops it.").font(sans(12.0, 400)).color(t.muted));
@@ -338,7 +393,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 ui.horizontal_top(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(14.0, 16.0), Sense::hover());
                     icons::paint(ui.painter(), icons::CIRCLE_CHECK, r.center(), 12.0, t.ok);
-                    ui.label(RichText::new(item).font(sans(12.0, 400)).color(t.text2));
+                    ui.add(egui::Label::new(RichText::new(item).font(sans(12.0, 400)).color(t.text2)).wrap());
                 });
             }
             if !no.is_empty() {
@@ -347,10 +402,23 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
         }
         ui.add_space(4.0);
-        ui.label(RichText::new("No stress, strain, thermal or airflow solver exists yet, so there is no result field: markers show where a check measured, and a red part failed one.").font(sans(11.5, 400)).color(t.muted));
+        ui.label(RichText::new("Markers show where a check measured, arrows the loads, and a red part failed a check. The structural solve reports numbers and where they peak, not a field, so the view draws no stress colours; there is no thermal or airflow solver.").font(sans(11.5, 400)).color(t.muted));
         ui.add_space(8.0);
     });
 
+    // Fine FEA on a structural check: `fine: true` in its call, written into the source.
+    if let Some((text, to)) = fine
+        && let Some(doc) = app.docs.get_mut(&id)
+    {
+        let at = doc.text.match_indices(&format!("check {text}")).map(|(k, _)| k + "check ".len()).next().or_else(|| doc.text.find(&text));
+        match at {
+            Some(k) => {
+                let r = doc.apply_edit(k..k + text.len(), &to, now);
+                app.notify(format!("Wrote `check {to}`{}", if r.is_ok() { "; rebuilding" } else { " (not saved: could not write the file)" }));
+            }
+            None => app.notify(format!("Could not find `check {text}` in the source: edit it in Code")),
+        }
+    }
     // A new load test goes into the source; the design rebuilds from it.
     if let Some(line) = write
         && let Some(doc) = app.docs.get_mut(&id)
@@ -366,6 +434,35 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         app.notify(format!("Added `{line}`{saved}"));
     }
     app.editor.simulation = st;
+}
+
+/// A check the tiered structural solve answers (reduced models, then FEA).
+fn is_structural(text: &str) -> bool {
+    ["deflection(", "stress(", "safety_factor(", "buckling(", "fatigue(", "creep("].iter().any(|m| text.starts_with(m))
+}
+
+/// `stress(s) <= 20 MPa` -> `stress(s, fine: true) <= 20 MPa` (as panda-eval's own fix line writes it).
+fn with_fine(text: &str) -> Option<String> {
+    let open = text.find('(')?;
+    let mut depth = 0;
+    for (k, c) in text[open..].char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    let at = open + k;
+                    return Some(format!("{}, fine: true{}", &text[..at], &text[at..]));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn without_fine(text: &str) -> Option<String> {
+    text.contains(", fine: true").then(|| text.replacen(", fine: true", "", 1))
 }
 
 /// The face a ray hits first: (part, face).
@@ -830,6 +927,17 @@ mod tests {
         }
         assert_eq!(EASE.at(0.0), 0.0);
         assert_eq!(EASE.at(1.0), 1.0);
+    }
+
+    #[test]
+    fn fine_fea_is_written_into_the_check() {
+        assert!(is_structural("stress(hook) <= 20 MPa") && !is_structural("moves(hook, load: 5 N, at: hook.tip) <= 1 mm"));
+        assert_eq!(with_fine("stress(hook) <= hook.material.yield / 2").as_deref(), Some("stress(hook, fine: true) <= hook.material.yield / 2"));
+        assert_eq!(with_fine("deflection(hook, at: hook.arm.top) <= 8 mm").as_deref(), Some("deflection(hook, at: hook.arm.top, fine: true) <= 8 mm"));
+        assert_eq!(without_fine("stress(hook, fine: true) <= 20 MPa").as_deref(), Some("stress(hook) <= 20 MPa"));
+        let b = Build::crashed(String::new());
+        let c = Check { text: "stress(hook) <= 20 MPa".into(), pass: Some(true), detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main [reduced: …]".into() };
+        assert_eq!(read(&c, &b).value.as_deref(), Some("14.9 MPa"));
     }
 
     #[test]

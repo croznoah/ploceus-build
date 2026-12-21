@@ -677,7 +677,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
 
 /// The digest's `loads` block: each case, each load with where it acts and its total, each
 /// support, the self-weight, and what the loads add up to.
-pub(crate) fn digest_lines(m: &crate::Model) -> String {
+pub fn digest_lines(m: &crate::Model) -> String {
     if m.loads.is_empty() {
         return String::new();
     }
