@@ -459,26 +459,33 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
             // On this side's own wall (two sides between the same two corners, as round a D,
             // are told apart by their middles).
             let wall = other_face(b, b.coedges[cs[k].ix()].edge, f).map(|w| b.surface_of(w).clone());
-            let found = on_cut.iter().find_map(|&e| {
-                let ed = &upper.edges[e.ix()];
-                let (a, z) = (upper.vertices[ed.start.ix()].point, upper.vertices[ed.end.ix()].point);
-                let ends = if n == 1 {
-                    (ed.start == ed.end && a.distance(q0) < 1e-5).then_some((e, true))
-                } else if a.distance(q0) < 1e-5 && z.distance(q1) < 1e-5 {
-                    Some((e, true))
-                } else if z.distance(q0) < 1e-5 && a.distance(q1) < 1e-5 {
-                    Some((e, false))
-                } else {
-                    None
-                };
-                let m = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
-                ends.filter(|_| {
+            let ends: Vec<(EdgeId, bool)> = on_cut
+                .iter()
+                .filter_map(|&e| {
+                    let ed = &upper.edges[e.ix()];
+                    let (a, z) = (upper.vertices[ed.start.ix()].point, upper.vertices[ed.end.ix()].point);
+                    if n == 1 {
+                        (ed.start == ed.end && a.distance(q0) < 1e-5).then_some((e, true))
+                    } else if a.distance(q0) < 1e-5 && z.distance(q1) < 1e-5 {
+                        Some((e, true))
+                    } else if z.distance(q0) < 1e-5 && a.distance(q1) < 1e-5 {
+                        Some((e, false))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            let found = match ends.as_slice() {
+                [one] => Some(*one),
+                _ => ends.iter().copied().find(|&(e, _)| {
+                    let ed = &upper.edges[e.ix()];
+                    let m = ed.curve.eval(0.5 * (ed.t0 + ed.t1));
                     wall.as_ref().is_none_or(|w| {
                         let uv = w.project(m);
                         w.eval(uv.x, uv.y).distance(m) <= 1e-6
                     })
-                })
-            });
+                }),
+            };
             let Some((e, fwd)) = found else { return Err(refuse("the walls' line the size in could not be traced")) };
             let ed = &upper.edges[e.ix()];
             let seg = edge_seg(&ed.curve, ed.t0, ed.t1, fwd, &deep).ok_or_else(|| refuse("a wall's line the size in is not a line, arc or spline in the plane"))?;
