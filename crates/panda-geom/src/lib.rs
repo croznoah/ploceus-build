@@ -8,6 +8,7 @@ pub mod frame;
 pub mod gauss;
 pub mod nurbs;
 pub mod pcurve;
+pub mod predicates;
 pub mod strip;
 pub mod surface;
 pub mod vec;
