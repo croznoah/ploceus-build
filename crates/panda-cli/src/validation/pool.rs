@@ -97,7 +97,13 @@ pub fn jobs(args: &[String]) -> usize {
     super::flag(args, "--jobs").and_then(|s| s.parse().ok()).unwrap_or_else(|| std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(1)))
 }
 
-/// The `panda` executable to start builds with: this one.
+/// The `panda` executable to start builds with: this one. On Linux `/proc/self/exe`, which
+/// stays this very binary when `cargo build` replaces the file mid-run (every build of a run
+/// is by the same code).
 pub fn exe() -> std::path::PathBuf {
+    let own = std::path::Path::new("/proc/self/exe");
+    if own.exists() {
+        return own.to_path_buf();
+    }
     std::env::current_exe().unwrap_or_else(|_| "panda".into())
 }
