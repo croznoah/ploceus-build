@@ -69,9 +69,11 @@ draft, full round) shows as an evaluator refusal with the part before it.
 
 `--keep` is the problem that must stay:
 
-- a code: `E0520` (an error or warning code). By default the message must stay the same too,
-  numbers aside (`the result would have zero thickness along an edge near (#, #, #)`), so it
-  does not wander off to another refusal with the same code; `--loose` takes any message.
+- a code: `E0520` (an error or warning code). By default its message and fix line must stay
+  the same too, numbers aside (`the result would have zero thickness along an edge near
+  (#, #, #) | there, `body` and `pocket` are less than # mm apart ...`), so it does not wander
+  off to another refusal with the same code (a tiny box too small for its fillet); `--loose`
+  takes any message with the code.
 - `panic`: the build panics at the same `file.rs:line` as the original.
 - `invalid`: a part's solid or mesh is broken (what `panda corpus` counts as invalid).
 - `timeout`: the build runs past the cap.
