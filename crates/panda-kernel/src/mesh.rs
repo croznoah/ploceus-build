@@ -570,13 +570,18 @@ fn tessellate_face(
             }
         }
     } else if let Some((lo, hi, nu, nv)) = grid {
+        // Grid points kept a chord tolerance clear of the boundary: the face across an edge
+        // meshes it with flat triangles on the edge's chords, which lie up to the tolerance off
+        // the curve, and a point of this face nearer the boundary than that can lie past those
+        // triangles (a round ending on a wall, where its edge runs into the wall's other edge
+        // at a cusp and the wall's triangles there are slivers: they crossed by 5e-4 mm).
         for i in 1..nu {
             for j in 1..nv {
                 let uv = v2(
                     lo.x + (hi.x - lo.x) * i as f64 / nu as f64,
                     lo.y + (hi.y - lo.y) * j as f64 / nv as f64,
                 );
-                if bnd.inside(uv) && bnd.clear_by(uv, max_edge.map_or(1e-3, |h| 0.35 * h)) {
+                if bnd.inside(uv) && bnd.clear_by(uv, max_edge.map_or(params.chord_tol, |h| 0.35 * h)) {
                     mesh.positions.push(s.eval(uv.x, uv.y));
                     let id = mesh.positions.len() as u32 - 1;
                     let _ = cdt.insert(V {

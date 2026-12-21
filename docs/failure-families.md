@@ -118,6 +118,21 @@ triangles near sections costs meshing time).
 
 ## 2. TERMINATE: a blend through a sharp corner between curved faces
 
+**Status (todo/fnd-blends): partly fixed.** (1) Outline rounds refused "a corner of it has
+no wall edge" where a boolean split a side at a curved wall's seam: `outline_bevel` joins such
+sides back (knob grooves). (2) A curved edge running into a crease between two curved faces is
+no longer refused up front when ending on faces: its tool is cut by the crease's far face
+(knob chamfer 0728b0b7, organizer ledge 45f321b1, mugs 1c633a16/a2427edc, knob 95dba29b, gear
+tips alone). Closed-form volume bounds in `panda-eval` `blend_families::knob_*`, `ledge_*`.
+Still refused: crease of two earlier rounds (8aee535d), the mug-handle reproducer. New: two
+seqfuzz `fillet outside` meshes cross at such ends (MESH-CROSS, `seqfuzz_known`).
+Verified: a third such end (a small boss's top round ending on an overlapping larger boss,
+seed 0x9c4d0e16 program 54, refused E0904 before) made a mesh crossing by 5e-4 mm: mesh grid
+points within 1e-3 mm of a boundary lay past the end face's cusp slivers. Grid points now stay
+a chord tolerance clear of face boundaries (`mesh.rs`): that case and five earlier seqfuzz
+known failures pass (`seqfuzz_known`); seqfuzz failed is back to the base counts on two unseen
+seeds. The two cases above still cross.
+
 **Counts.** Agent attempts: 10 in 8 sessions (`h-knob`, `h-mug`, `h-edit-organizer`). Sweep:
 37 points in 19 designs (`flange` in 5 runs, `x-flange`, `h-edit-enclosure` in 5 runs,
 `h-edit-organizer` in 4, `battery_holder`, `h-hook`, `h-mug.1`, `opus1-F/kettle`). Seqfuzz: 84
@@ -205,6 +220,17 @@ attempts with "already cut into" (10) build valid; refusals with "X is only W mm
 stay where the next face also cannot carry the ball, each with a fix that builds.
 
 ## 4. TOUCH-BLEND: blend tools that only touch the body or each other
+
+**Status (todo/fnd-blends): rim case fixed.** Cause: the two per-loop tools touch along the
+rim's mid-line, so their union is non-manifold. `fullband::band_whole` builds one tool for a
+flat face whose two loops are exactly 2s apart with square walls (lines and coaxial arcs):
+full round or ridge chamfer, the face eaten. Tests: `panda-eval` `blend_families::tray_rim_*`,
+`cup_rim_*`. Still refused: dividers flush with the rim (dc1616f5), r = wall boxes (sharp
+inner corners, correctly not a band).
+Verified: both end faces of one wall rounded in one fillet (a ring's top and bottom) were
+each checked alone, so a 1.8 mm ring with r 1 built a lens-shaped ring whose rounds cross
+in a crease (valid, but no fillet). Two bands sharing a wall now need parallel faces at
+least 2 s apart (`blend_families::ring_rounded_top_and_bottom_*`; at exactly 2 s a torus).
 
 **Counts.** Agent attempts: 7 in 6 sessions (`x-tray`, `h-soapdish`, `h-edit-organizer` x3).
 Sweep: 15 points in 10 designs (among them `h-mug`, `h-edit-organizer` x3, `h-soapdish`,
@@ -526,6 +552,16 @@ fillet 3 on verticals then 2.97 on 2 of the top edges), `seqblend:544`.
 0.03 mm strip; the boolean splits that strip at the global tolerance and drops an edge.
 **Acceptance:** the 49 cases build valid or refuse with a fix (0 failed in seqblend on all
 three seeds).
+
+**Status (todo/fnd-blends): fixed.** Cause found at body - tool: point_inside classified
+base.bottom inside the tool. The corner's round is a spindle torus (major radius r1 - r2 =
+0.01-0.03 mm, minor ~3): a ray crosses the torus and its inner lemon about 2R apart, under the
+ray-torus root grid's step (0.05 minor), so the two sign changes of the quartic cancelled in one
+step and both roots were lost, flipping the parity. `intersect::torus_ray` now solves the two
+factors (w - 2R rho)(w + 2R rho) separately (the lemon only when R < r). Seqblend failed: 7 -> 0
+(seed 0x7b1e0d01), 13 -> 0 (0x7b1e0d02); the known test is now a regression test
+(`metamorphic_known::sequential_fillet_just_under_the_first`), with
+`panda-kernel` `blend_families::` (closed-form ray roots, volumes monotone to the ball corner).
 
 ### F4. JUNCTION-RIGID: corner results that depend on placement
 

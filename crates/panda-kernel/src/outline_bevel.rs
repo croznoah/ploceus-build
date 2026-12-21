@@ -60,6 +60,51 @@ fn other_face(b: &Body, e: EdgeId, f: FaceId) -> Option<FaceId> {
     (fs.len() == 2).then(|| if fs[0] == f { fs[1] } else { fs[0] })
 }
 
+/// The loop's coedges `cs` (their segments `segs`) with each run that meets at vertices of no
+/// other edge, on one wall and one line or circle (a side split where a boolean met a curved
+/// wall's seam), joined into one segment: the first coedge of each run, and the joined
+/// segments. Unchanged where nothing joins (or a whole loop would).
+fn join_split_sides(b: &Body, f: FaceId, cs: &[CoedgeId], segs: Vec<Seg>) -> (Vec<CoedgeId>, Vec<Seg>) {
+    let n = cs.len();
+    // Does coedge k run on smoothly into coedge k + 1?
+    let joins = |k: usize| -> bool {
+        let (a, c) = (cs[k], cs[(k + 1) % n]);
+        let v = b.coedge_start(c);
+        let (ea, ec) = (b.coedges[a.ix()].edge, b.coedges[c.ix()].edge);
+        let only_two = (0..b.edges.len() as u32).map(EdgeId).filter(|&o| b.edges[o.ix()].start == v || b.edges[o.ix()].end == v).all(|o| o == ea || o == ec);
+        let same_wall = matches!((other_face(b, ea, f), other_face(b, ec, f)), (Some(x), Some(y)) if x == y);
+        let same_curve = match (&segs[k], &segs[(k + 1) % n]) {
+            (Seg::Line { a: a0, b: b0, .. }, Seg::Line { a: a1, b: b1, .. }) => (*b0 - *a0).normalized().cross((*b1 - *a1).normalized()).abs() < 1e-9 && (*b0 - *a1).length() < 1e-7,
+            (Seg::Arc { c: c0, r: r0, sweep: s0, .. }, Seg::Arc { c: c1, r: r1, sweep: s1, .. }) => (*c0 - *c1).length() < 1e-7 && (r0 - r1).abs() < 1e-7 && s0 * s1 > 0.0,
+            _ => false,
+        };
+        only_two && same_wall && same_curve
+    };
+    if n < 2 || (0..n).all(joins) || !(0..n).any(joins) {
+        return (cs.to_vec(), segs);
+    }
+    // Start at a true corner, so no run wraps past the end.
+    let first = (0..n).find(|&k| !joins((k + n - 1) % n)).unwrap_or(0);
+    let mut out_cs: Vec<CoedgeId> = Vec::new();
+    let mut out_segs: Vec<Seg> = Vec::new();
+    for i in 0..n {
+        let k = (first + i) % n;
+        let starts_run = !joins((k + n - 1) % n);
+        if starts_run {
+            out_cs.push(cs[k]);
+            out_segs.push(segs[k].clone());
+            continue;
+        }
+        let last = out_segs.pop().expect("a run has a start");
+        out_segs.push(match (last, &segs[k]) {
+            (Seg::Line { a, role, .. }, Seg::Line { b: e, .. }) => Seg::Line { a, b: *e, role },
+            (Seg::Arc { c, r, a0, sweep, role }, Seg::Arc { sweep: s1, .. }) => Seg::Arc { c, r, a0, sweep: sweep + s1, role },
+            (other, _) => other,
+        });
+    }
+    (out_cs, out_segs)
+}
+
 /// One coedge as a segment in `fr`'s (x, y), in its traversal direction.
 fn seg_of(b: &Body, c: CoedgeId, fr: &Frame) -> Option<Seg> {
     let ce = &b.coedges[c.ix()];
@@ -477,10 +522,14 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
     let mut walls_at = Profile { outer: ProfileLoop { segs: vec![] }, holes: vec![] };
     let mut index = 0usize;
     for (li, &l) in loops.iter().enumerate() {
-        let cs = &b.loops[l.ix()].coedges;
+        let raw = &b.loops[l.ix()].coedges;
+        let raw_segs: Vec<Seg> = raw.iter().map(|&c| seg_of(b, c, &fr)).collect::<Option<_>>().ok_or_else(|| refuse("an edge of it is not a line or an arc in the face"))?;
+        // A side split in two at a vertex no wall edge leaves (where a boolean met a curved
+        // wall's seam) is one side: its pieces are joined, so only true corners are corners.
+        let (cs, segs) = join_split_sides(b, f, raw, raw_segs);
+        let cs = &cs;
         let n = cs.len();
         let tag = |k: usize| format!("bevel{}", index + k);
-        let segs: Vec<Seg> = cs.iter().map(|&c| seg_of(b, c, &fr)).collect::<Option<_>>().ok_or_else(|| refuse("an edge of it is not a line or an arc in the face"))?;
         // (A round's band moves the sides itself, letting a side round away where its
         // neighbours meet beyond it: `outline_round`.)
         let off = if round { Some(Vec::new()) } else { offset_loop(&segs, s) };

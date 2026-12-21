@@ -26,6 +26,7 @@ pub mod extrude;
 pub mod fault;
 pub mod fit;
 pub mod font;
+mod fullband;
 pub mod fullround;
 pub mod gearing;
 mod junction;
