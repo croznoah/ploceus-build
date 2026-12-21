@@ -129,7 +129,13 @@ pub(crate) fn bound(pname: &str, mesh: &Mesh, case: &LoadCase, mat: &SimMat) -> 
                 stress: top.0,
                 at: c + u * top.1.0 + v * top.1.1,
                 centre: c,
-                size: format!("{} x {} mm, {} mm²", g(sl.depth_along((1.0, 0.0))), g(sl.depth_along((0.0, 1.0))), g(sl.area)),
+                size: {
+                    // Its own sizes (the narrowest way across it, and across that), not along the
+                    // load: a 24 x 6 stem loaded on the diagonal is still 24 x 6.
+                    let (w, k) = (0..180).map(|k| (sl.depth_along(((k as f64).to_radians().cos(), (k as f64).to_radians().sin())), k)).fold((f64::INFINITY, 0), |a, c| if c.0 < a.0 { c } else { a });
+                    let r = ((k + 90) as f64).to_radians();
+                    format!("{} x {} mm, {} mm²", g(w), g(sl.depth_along((r.cos(), r.sin()))), g(sl.area))
+                },
                 yield_: mat.yield_along(e),
             });
         }

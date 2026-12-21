@@ -272,16 +272,21 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
         if assumed {
             // The smallest common bed it fits on as it prints: the agent writes its own.
             let need = |k: usize| [180.0, 220.0, 256.0, 300.0, 350.0, 400.0, 500.0, 1000.0].into_iter().find(|b| *b >= pose[k] - 1e-6).unwrap_or(pose[k].ceil());
-            let (bx, by) = (need(0).max(need(1)), need(2).max(p.bed[2]));
+            // Never smaller than the bed assumed: only the sizes it does not fit grow.
+            let (bx, by) = (need(0).max(need(1)).max(p.bed[0]).max(p.bed[1]), need(2).max(p.bed[2]));
             let bed = format!("printer {{ bed: size({}, {}, {}) }}", trim(bx), trim(bx), trim(by));
             out.push(
                 Diag::warning(
                     "W0630",
-                    format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed Panda assumed (no printer given), even turned a quarter turn", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text()),
+                    format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed Panda assumed ({}), even turned a quarter turn", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text(), if p.written { "the printer gives no `bed:`" } else { "no printer given" }),
                     span,
                 )
                 .path(pm.name.clone())
-                .fix(format!("if your printer's bed is larger, write it: `{bed}` (a bed it fits on as it prints); otherwise {fix}")),
+                .fix(if p.written {
+                    format!("if your printer's bed is larger, give it in the design's one `printer` block, keeping its other fields: `{bed}` (a bed it fits on as it prints); otherwise {fix}")
+                } else {
+                    format!("if your printer's bed is larger, write it: `{bed}` (a bed it fits on as it prints); otherwise {fix}")
+                }),
             );
             continue;
         }

@@ -247,7 +247,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0661", "a texture's detail is finer than the printer draws: under two layers deep, or ridges and gaps under the nozzle's line width"),
     ("W0620", "`…` does not fit the printer's bed, even turned a quarter turn"),
     ("W0621", "a layer more than 80% of the nozzle: layers that thick do not bond"),
-    ("W0630", "`…` does not fit the bed Panda assumed (no printer given), even turned a quarter turn: write your printer's `bed:`"),
+    ("W0630", "`…` does not fit the bed Panda assumed (no `bed:` given), even turned a quarter turn: write your printer's `bed:`"),
     ("W0750", "a part, lying the way it prints, has an island that starts in mid-air (nothing under it, no wall to grow from)"),
     ("W0751", "a part, lying the way it prints, has faces that overhang past 45 degrees or ledges over nothing: they need support"),
     ("W0752", "a part, lying the way it prints, has a flat underside bridging further than its material spans"),

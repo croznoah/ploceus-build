@@ -206,3 +206,110 @@ check stress(p) <= 30 MPa
     assert_eq!(c.pass, Some(true), "{}", c.detail);
     assert!(c.detail.contains("flat plate") && c.detail.contains("sharp inside corner of its outline near (90, 80, 1.5)") && c.detail.contains("round that corner"), "{}", c.detail);
 }
+
+// Verification round: the same class in other shapes.
+
+/// The u23 trellis pushed sideways, in its own plane (wind along the fence): before, the plate
+/// model refused a load in its plane and FEA of the thin part ran out of the build's time, so
+/// the check was skipped every build.
+#[test]
+fn a_flat_part_loaded_in_its_own_plane_answers_in_the_reduced_tier() {
+    let src = TRELLIS.replace("toward +y", "toward +x");
+    let m = evaluate(&src);
+    assert_eq!(m.errors(), 0);
+    let c = check(&m, "stress(trellis");
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.detail.contains("reduced: flat plate 6 mm thick"), "{}", c.detail);
+    let note = m.notes.iter().find(|n| n.text.starts_with("structural: `trellis`")).expect("structural note");
+    assert!(note.text.contains("plane stress in its plane") && !note.text.contains("FEA:"), "{}", note.text);
+}
+
+/// A 24 x 6 strip on a spike, pushed along its width (in its plane): beam theory on the strip,
+/// bending about its 6 mm side: 6 M / (t w²) with M = 5 N × 294 mm (judged 6 mm above the
+/// clamp's end) is 2.55 MPa; P L³ / (3 E I) with I = 6 × 24³ / 12 is 3.26 mm at the tip.
+#[test]
+fn in_its_plane_the_plate_model_matches_beam_theory() {
+    let src = SPIKE.replace("toward +y", "toward +x");
+    let m = evaluate(&src);
+    let c = check(&m, "stress(s");
+    assert!(c.detail.contains("flat plate"), "{}", c.detail);
+    let s = value(&c.detail);
+    assert!((2.4..=3.0).contains(&s), "{s} MPa: {}", c.detail);
+    let c = check(&m, "deflection(s");
+    let d = value(&c.detail);
+    assert!((3.1..=3.6).contains(&d), "{d} mm: {}", c.detail);
+    // Pushed on the diagonal, the two add: the stress is at least the across-only one (and the
+    // deflection the vector sum, about the across-only one times 1/√2 across).
+    let across = value(&check(&evaluate(SPIKE), "stress(s").detail);
+    let diag = SPIKE.replace("toward +y", "toward {x: 1, y: 1, z: 0}");
+    let s2 = value(&check(&evaluate(&diag), "stress(s").detail);
+    assert!(s2 > 0.70 * across && s2 < 0.71 * across + 3.0, "{s2} vs {across}");
+}
+
+/// A flat sign bracket screwed to a wall through two holes: the round hole walls are faceted
+/// differently in the held face's mesh and the part's, and the plate model refused it ("its
+/// supports are not on its edges") and left it to FEA.
+#[test]
+fn a_flat_plate_held_at_its_screw_holes_is_a_plate() {
+    let src = r#"design sign "flat sign bracket screwed to a wall at two holes"
+part b material PETG print: -z {
+  plate = box(160, 60, h: 4)
+  holes = cut hole(d: 5) on plate.top at {x: -70, y: -20}, {x: -70, y: 20} through
+}
+fixed b.holes
+load 3 N at {x: 78, y: 0, z: 4} toward -z
+check stress(b) <= 40 MPa
+"#;
+    let m = evaluate(src);
+    let c = check(&m, "stress(b)");
+    assert!(c.detail.contains("reduced: flat plate 4 mm thick"), "{}", c.detail);
+    let note = m.notes.iter().find(|n| n.text.starts_with("structural: `b`")).expect("structural note");
+    assert!(note.text.contains("clamped along `b.holes`"), "{}", note.text);
+    // At least the nominal bending across the plate at the holes: 6 M / (w t²) with
+    // M = 3 N × 148 mm, w = 60 mm, t = 4 mm is 2.8 MPa; the screw holes concentrate it.
+    assert!(value(&c.detail) > 2.8, "{}", c.detail);
+}
+
+/// The bound at the section all the load passes through names that section's own sizes, not
+/// its extent along the load: the 24 x 6 stem pushed on the diagonal said "21.2 x 21.2 mm".
+#[test]
+fn the_bound_section_is_named_by_its_own_sizes_whatever_the_load_direction() {
+    let src = BRANCH.replace("toward +y", "toward {x: 1, y: 1, z: 0}");
+    let m = evaluate(&src);
+    let note = m.notes.iter().find(|n| n.text.starts_with("structural: `s`")).expect("structural note");
+    assert!(note.text.contains("(6 x 24 mm, 144 mm²) carries all the load"), "{}", note.text);
+}
+
+/// With a printer block that gives no bed, the assumed bed is still a guess: W0630 says the
+/// printer gives no `bed:`, the line is to go in that block (one per design), and the bed it
+/// offers never shrinks a size of the assumed one.
+#[test]
+fn the_assumed_bed_warning_fits_a_printer_without_a_bed_and_never_shrinks_the_bed() {
+    let src = "printer { material: PETG, nozzle: 0.6 mm }\npart r {\n  b = box(40, 40, h: 300)\n}\n";
+    let mut m = evaluate(src);
+    let d = m.diags.iter().find(|d| d.code == "W0630").unwrap_or_else(|| panic!("no W0630: {}", digest(&m, src, "t.panda")));
+    assert!(d.message.contains("the printer gives no `bed:`"), "{}", d.message);
+    let fix = d.fix.as_deref().unwrap();
+    assert!(fix.contains("`printer { bed: size(220, 220, 300) }`") && fix.contains("one `printer` block"), "{fix}");
+    fixes::verify(&mut m, src, None, Duration::from_secs(120));
+    let fix = m.diags.iter().find(|d| d.code == "W0630").unwrap().fix.clone().unwrap();
+    assert!(fix.contains(&format!("`printer {{ bed: size(220, 220, 300) }}`{}", fixes::BUILDS)), "{fix}");
+}
+
+/// A reduced answer that stands because FEA did not finish (within 30% of the limit) gives the
+/// same check line with `fine: true` as a skip does, not the generic "put `fine: true` on the
+/// check".
+#[test]
+fn a_reduced_answer_standing_for_fea_out_of_time_gives_the_fine_line() {
+    let src = SPIKE.replace("check stress(s) <= 100 MPa", "check stress(s) <= 12 MPa");
+    // FEA starved on purpose (its budgets times 0.1, 200 ms): it starts and cannot finish.
+    let _turn = panda_eval::sim::fea::test_turn(0.1);
+    panda_eval::sim::fea::set_cache_dir(None);
+    panda_eval::sim::fea::clear_memo();
+    let m = evaluate(&src);
+    let c = check(&m, "stress(s)");
+    assert!(c.detail.contains("flat plate"), "{}", c.detail);
+    assert!(c.detail.contains("FEA did not run"), "{}", c.detail);
+    assert!(c.detail.contains("write the check as `check stress(s, fine: true) <= 12 MPa`"), "{}", c.detail);
+    assert!(!c.detail.contains("put `fine: true` on the check"), "{}", c.detail);
+}

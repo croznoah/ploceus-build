@@ -1,22 +1,25 @@
-//! Flat parts of one thickness loaded across it (a trellis, a fan of ribs, a bracket plate, a
-//! lid held by a tab): Kirchhoff plate elements on the part's outline, in milliseconds, so a
-//! 2.5D part answers in the reduced tier whatever its outline (branching, holes, held along any
-//! of its edges). A tetrahedral mesh of such a part needs elements no larger than its thickness
-//! all over its area, which is what made FEA of a 360 mm, 6 mm thick fan run past the build's
-//! budget; a plate model meshes only the outline.
+//! Flat parts of one thickness loaded across it or in its own plane (a trellis, a fan of ribs,
+//! a bracket plate, a lid held by a tab): plate elements on the part's outline, in
+//! milliseconds, so a 2.5D part answers in the reduced tier whatever its outline (branching,
+//! holes, held along any of its edges). A tetrahedral mesh of such a part needs elements no
+//! larger than its thickness all over its area, which is what made FEA of a 360 mm, 6 mm thick
+//! fan run past the build's budget; a plate model meshes only the outline.
 //!
 //! The part must be a prism: every face lies in one of two parallel planes (its two flat sides)
 //! or runs straight across between them (its edges, holes, rounded corners), and it must be
-//! at least ten times as long as thick. Supports on its edge faces clamp that run of edge; on a
-//! flat side, the area under them. Forces across it (at points, spread over faces, pressures,
-//! its own weight) bend it; forces in its own plane are refused (they stretch it, which a plate
-//! in bending does not model). The outline is triangulated to elements about half the thickness
-//! across (Morley elements: deflection at the corners, slope across each edge's middle, constant
-//! moments in each), solved directly (a banded Cholesky factor, the same answer on any machine).
-//! Stress is 6M/t² on the faces, as von Mises of the two in-plane stresses. Within two
-//! thicknesses of a point load the moment grows without limit as the elements shrink, and at the
-//! ends of a clamped edge a perfectly rigid clamp makes a spike a real mount spreads: both are
-//! set aside from the peak (said in the notes), as FEA does.
+//! at least ten times as long as thick. Supports on its edge faces (round ones too: screw
+//! holes) clamp that run of edge; on a flat side, the area under them. Forces across it (at
+//! points, spread over faces, pressures, its own weight) bend it: Morley elements (deflection at
+//! the corners, slope across each edge's middle, constant moments in each), stress 6M/t² on the
+//! faces. Forces in its own plane stretch and bend it in that plane: plane stress on quadratic
+//! triangles on the same nodes; one acting on a face, off the mid-plane, also bends it across
+//! by its moment. The two are independent in a flat plate (linear, small deflection) and their
+//! stresses add on each face, as von Mises of the in-plane stresses. The outline is triangulated
+//! to elements about half the thickness across and solved directly (a banded Cholesky factor,
+//! the same answer on any machine). Within two thicknesses of a point load the stress grows
+//! without limit as the elements shrink, and at the ends of a clamped edge a perfectly rigid
+//! clamp makes a spike a real mount spreads: both are set aside from the peak (said in the
+//! notes).
 
 use super::{Answer, Probe, SimMat, fmt_pt, g};
 use crate::loads::{LoadCase, LoadKind};
@@ -34,6 +37,8 @@ pub(crate) struct Field {
     pub pts: Vec<(f64, f64)>,
     pub tris: Vec<[usize; 3]>,
     pub w: Vec<f64>,
+    /// In-plane displacement at the corners (along `u`, `v`), when it is loaded in its plane.
+    pub uv: Vec<(f64, f64)>,
 }
 
 impl Field {
@@ -52,10 +57,13 @@ impl Field {
             let l3 = 1.0 - l1 - l2;
             let out = (-l1).max(-l2).max(-l3).max(0.0);
             if best.is_none_or(|bb| out < bb.0) {
-                best = Some((out, l1 * self.w[t[0]] + l2 * self.w[t[1]] + l3 * self.w[t[2]]));
+                let lerp = |f: &dyn Fn(usize) -> f64| l1 * f(t[0]) + l2 * f(t[1]) + l3 * f(t[2]);
+                let w = lerp(&|i| self.w[i]);
+                let (du, dv) = if self.uv.is_empty() { (0.0, 0.0) } else { (lerp(&|i| self.uv[i].0), lerp(&|i| self.uv[i].1)) };
+                best = Some((out, (w * w + du * du + dv * dv).sqrt()));
             }
         }
-        best.filter(|b| b.0 < 0.05).map(|b| b.1.abs())
+        best.filter(|b| b.0 < 0.05).map(|b| b.1)
     }
 }
 
@@ -304,6 +312,117 @@ impl Skyline {
     }
 }
 
+/// A quadratic (6-node) triangle's geometry: corner coordinates, area, and the gradients of its
+/// area coordinates.
+struct Lst {
+    p: [(f64, f64); 3],
+    area: f64,
+    /// d L_i / dx, d L_i / dy.
+    dl: [(f64, f64); 3],
+}
+
+fn lst_geom(el: &Elem, pts: &[(f64, f64)]) -> Lst {
+    let p = [pts[el.v[0]], pts[el.v[1]], pts[el.v[2]]];
+    let a2 = (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[1].1 - p[0].1) * (p[2].0 - p[0].0);
+    let mut dl = [(0.0, 0.0); 3];
+    for i in 0..3 {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        dl[i] = ((p[j].1 - p[k].1) / a2, (p[k].0 - p[j].0) / a2);
+    }
+    Lst { p, area: 0.5 * a2, dl }
+}
+
+/// Area coordinates of `q` in the triangle.
+fn lst_l(g3: &Lst, q: (f64, f64)) -> (f64, f64, f64) {
+    let l = |i: usize| {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        let (a, b) = (g3.p[j], g3.p[k]);
+        0.5 * ((a.0 - q.0) * (b.1 - q.1) - (a.1 - q.1) * (b.0 - q.0)) / g3.area
+    };
+    (l(0), l(1), l(2))
+}
+
+/// Shape functions at `q`, in the element's dof order: corners 0..3, then the middles of the
+/// edges opposite each corner.
+fn lst_shape(g3: &Lst, q: (f64, f64)) -> [f64; 6] {
+    let (a, b, c) = lst_l(g3, q);
+    let l = [a, b, c];
+    let mut n = [0.0; 6];
+    for i in 0..3 {
+        n[i] = l[i] * (2.0 * l[i] - 1.0);
+        n[3 + i] = 4.0 * l[(i + 1) % 3] * l[(i + 2) % 3];
+    }
+    n
+}
+
+/// Shape-function gradients at area coordinates `l`, in the element's dof order.
+fn lst_grad(g3: &Lst, l: [f64; 3]) -> [(f64, f64); 6] {
+    let mut d = [(0.0, 0.0); 6];
+    for i in 0..3 {
+        let s = 4.0 * l[i] - 1.0;
+        d[i] = (s * g3.dl[i].0, s * g3.dl[i].1);
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        d[3 + i] = (4.0 * (l[j] * g3.dl[k].0 + l[k] * g3.dl[j].0), 4.0 * (l[j] * g3.dl[k].1 + l[k] * g3.dl[j].1));
+    }
+    d
+}
+
+/// Plane stress in an isotropic sheet.
+struct PlaneStress {
+    e: f64,
+    nu: f64,
+}
+
+impl PlaneStress {
+    fn d(&self) -> [[f64; 3]; 3] {
+        let c = self.e / (1.0 - self.nu * self.nu);
+        [[c, c * self.nu, 0.0], [c * self.nu, c, 0.0], [0.0, 0.0, c * (1.0 - self.nu) / 2.0]]
+    }
+    /// Strain (exx, eyy, gxy) per dof (12: u, v of each node) at area coordinates `l`.
+    fn b(g3: &Lst, l: [f64; 3]) -> [[f64; 12]; 3] {
+        let d = lst_grad(g3, l);
+        let mut b = [[0.0; 12]; 3];
+        for a in 0..6 {
+            b[0][2 * a] = d[a].0;
+            b[1][2 * a + 1] = d[a].1;
+            b[2][2 * a] = d[a].1;
+            b[2][2 * a + 1] = d[a].0;
+        }
+        b
+    }
+    /// Element stiffness for thickness `t` (three-point rule: exact for this element).
+    fn stiffness(&self, g3: &Lst, t: f64) -> [[f64; 12]; 12] {
+        let dm = self.d();
+        let mut k = [[0.0; 12]; 12];
+        for gp in [[2.0 / 3.0, 1.0 / 6.0, 1.0 / 6.0], [1.0 / 6.0, 2.0 / 3.0, 1.0 / 6.0], [1.0 / 6.0, 1.0 / 6.0, 2.0 / 3.0]] {
+            let b = Self::b(g3, gp);
+            let w = t * g3.area.abs() / 3.0;
+            let mut db = [[0.0; 12]; 3];
+            for p in 0..3 {
+                for j in 0..12 {
+                    db[p][j] = (0..3).map(|q| dm[p][q] * b[q][j]).sum();
+                }
+            }
+            for i in 0..12 {
+                for j in 0..12 {
+                    k[i][j] += w * (0..3).map(|p| b[p][i] * db[p][j]).sum::<f64>();
+                }
+            }
+        }
+        k
+    }
+    /// Stress (sx, sy, txy) at area coordinates `l` from the nodes' displacements.
+    fn stress(&self, g3: &Lst, l: (f64, f64, f64), un: &[(f64, f64); 6]) -> [f64; 3] {
+        let b = Self::b(g3, [l.0, l.1, l.2]);
+        let mut e = [0.0; 3];
+        for (p, ep) in e.iter_mut().enumerate() {
+            *ep = (0..6).map(|a| b[p][2 * a] * un[a].0 + b[p][2 * a + 1] * un[a].1).sum();
+        }
+        let dm = self.d();
+        [0, 1, 2].map(|p| (0..3).map(|q| dm[p][q] * e[q]).sum())
+    }
+}
+
 /// Reverse Cuthill-McKee order of a graph given as sorted neighbour lists.
 fn rcm(adj: &[Vec<usize>]) -> Vec<usize> {
     let n = adj.len();
@@ -386,21 +505,30 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
     }
     let pr = prism(mesh)?;
     let Prism { n, u, v, origin, t, ref segs, area } = pr;
-    // Forces across it, not in its plane.
-    let (mut across, mut inplane, mut total) = (0.0f64, Vec3::ZERO, 0.0f64);
+    // Forces across it bend it (plate bending); forces in its own plane stretch and bend it in
+    // that plane (plane stress). The two do not interact in a flat plate (linear, small
+    // deflection), so each is solved when there is any of it and their stresses add on the faces.
+    let (mut across, mut inplane, mut total) = (0.0f64, 0.0f64, 0.0f64);
     for p in &pf {
         across += p.f.dot(n).abs();
-        inplane = inplane + (p.f - n * p.f.dot(n));
+        inplane += (p.f - n * p.f.dot(n)).length();
         total += p.f.length();
     }
     if let Some(a) = weight {
         let m = mat.density() * area * t;
         across += (a * m).dot(n).abs();
-        inplane = inplane + (a * m - n * (a * m).dot(n));
+        inplane += (a * m - n * (a * m).dot(n)).length();
         total += (a * m).length();
     }
-    if inplane.length() > 0.05 * total || across < 1e-9 {
-        return Err("it is loaded in its own plane, which stretches it rather than bending it across: a plate model takes loads across it".into());
+    // A force in its plane acting off the mid-plane (on a face) also bends it across: its
+    // moment about the mid-plane.
+    let mid = origin.dot(n);
+    let ecc = |p: &super::beam::PF| p.at.dot(n) - mid;
+    let off: f64 = pf.iter().map(|p| ecc(p).abs() * (p.f - n * p.f.dot(n)).length()).sum();
+    let bend = across > 1e-6 * total || off > 1e-6 * total * t;
+    let memb = inplane > 1e-6 * total;
+    if !bend && !memb {
+        return Err("nothing loads it in this case".into());
     }
     let q2 = |p: Vec3| ((p - origin).dot(u), (p - origin).dot(v));
     // Outline mesh: the boundary as constraints, refined to elements about half the thickness.
@@ -488,6 +616,19 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
     let ndof = nv + edge_v.len();
     // Held: boundary edges on a held face (an edge face) or under one (a flat side).
     let boundary: Vec<usize> = (0..edge_v.len()).filter(|&i| edge_count[i] == 1).collect();
+    // Each boundary edge's outline segment (the part's own facet, before the mesh cut it). A
+    // segment is held when its ends lie on a held face and its middle does to within a chord's
+    // sag: a round face (a screw hole, a rounded end) is faceted one way in the part's mesh and
+    // another in the held face's, and a coarse chord's middle sits inside the round by up to a
+    // few hundredths of its length, while its ends are on it.
+    let seg_of: Vec<usize> = boundary
+        .iter()
+        .map(|&bi| {
+            let (a, b) = edge_v[bi];
+            let m = ((pts[a].0 + pts[b].0) / 2.0, (pts[a].1 + pts[b].1) / 2.0);
+            (0..segs.len()).min_by(|&i, &j| seg_dist(m, segs[i].0, segs[i].1).total_cmp(&seg_dist(m, segs[j].0, segs[j].1))).unwrap_or(0)
+        })
+        .collect();
     let mut fixed = vec![false; ndof];
     let mut held_v = vec![false; nv];
     let mut held_e = vec![false; edge_v.len()];
@@ -507,13 +648,19 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
                 wall.extend(ls.iter().max_by(|a, b| len(a).total_cmp(&len(b))).copied());
             }
         }
-        let tol = 1e-3 * t + 1e-6;
         let mut held_here = false;
-        for &bi in &boundary {
+        let on = |p: (f64, f64), tol: f64| wall.iter().any(|(x, y)| seg_dist(p, *x, *y) <= tol);
+        let seg_held: Vec<bool> = segs
+            .iter()
+            .map(|(a, b)| {
+                let len = (a.0 - b.0).hypot(a.1 - b.1);
+                let base = 1e-3 * t + 1e-6;
+                on(*a, base.max(0.02 * len)) && on(*b, base.max(0.02 * len)) && on(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), base.max(0.08 * len))
+            })
+            .collect();
+        for (bk, &bi) in boundary.iter().enumerate() {
             let (a, b) = edge_v[bi];
-            let m = ((pts[a].0 + pts[b].0) / 2.0, (pts[a].1 + pts[b].1) / 2.0);
-            let on = |p: (f64, f64)| wall.iter().any(|(x, y)| seg_dist(p, *x, *y) <= tol);
-            if on(m) && on(pts[a]) && on(pts[b]) {
+            if seg_held[seg_of[bk]] {
                 held_e[bi] = true;
                 held_v[a] = true;
                 held_v[b] = true;
@@ -590,19 +737,26 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
             }
         }
     }
-    let work: f64 = first.iter().enumerate().map(|(i, f)| ((i - f) as f64).powi(2)).sum::<f64>() / 2.0;
-    if work > MAX_FACTOR_WORK && coarser < 8.0 {
-        return solve_at(pm, mesh, case, mat, coarser * (work / MAX_FACTOR_WORK).powf(0.25).clamp(1.2, 2.0));
+    let bend_work: f64 = first.iter().enumerate().map(|(i, f)| ((i - f) as f64).powi(2)).sum::<f64>() / 2.0;
+    // In-plane: the same nodes (corners and edge middles), two displacements each, so a band
+    // twice as wide over twice the rows (about 8 times the work), allowed twice the work.
+    let (work, allowed) = match (bend, memb) {
+        (true, false) => (bend_work, MAX_FACTOR_WORK),
+        (false, true) => (8.0 * bend_work, 2.0 * MAX_FACTOR_WORK),
+        _ => (9.0 * bend_work, 2.0 * MAX_FACTOR_WORK),
+    };
+    if work > allowed && coarser < 8.0 {
+        return solve_at(pm, mesh, case, mat, coarser * (work / allowed).powf(0.25).clamp(1.2, 2.0));
     }
-    let mut k = Skyline::new(first);
+    let first_m: Vec<usize> = if memb { first.iter().flat_map(|&f| [2 * f, 2 * f]).collect() } else { Vec::new() };
+    let mut k = Skyline::new(if bend { first } else { vec![0; 0] });
     // Material: bending stiffness in the plate's plane.
     let e_mod = mat.e_along(u).min(mat.e_along(v));
     let nu = mat.m.poisson;
     let dd = e_mod * t.powi(3) / (12.0 * (1.0 - nu * nu));
     let dmat = [[dd, dd * nu, 0.0], [dd * nu, dd, 0.0], [0.0, 0.0, dd * (1.0 - nu) / 2.0]];
-    let mut f = vec![0.0; nf];
     let row = |d: usize| if fid[d] == usize::MAX { None } else { Some(pos[fid[d]]) };
-    for el in &elems {
+    for el in elems.iter().filter(|_| bend) {
         let b = el.b();
         let ds = dofs_of(el);
         for i in 0..6 {
@@ -668,26 +822,110 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         }
         true
     };
+    // A force (fu, fv) in its plane at height z0 above the mid-plane: a point there moves
+    // -z0 ∇w in the plane, so its work is -z0 (fu, fv) · ∇w.
+    let apply_couple = |p: (f64, f64), z0: f64, fu: f64, fv: f64, f: &mut Vec<f64>| {
+        let Some(ei) = find(p) else { return };
+        let el = &elems[ei];
+        let (x, y) = ((p.0 - el.c.0) / el.l, (p.1 - el.c.1) / el.l);
+        let dx = [0.0, 1.0, 0.0, 2.0 * x, y, 0.0];
+        let dy = [0.0, 0.0, 1.0, 0.0, x, 2.0 * y];
+        for (j, d) in dofs_of(el).into_iter().enumerate() {
+            if let Some(r) = row(d) {
+                let gx: f64 = (0..6).map(|i| dx[i] * el.ginv[i][j]).sum::<f64>() / el.l;
+                let gy: f64 = (0..6).map(|i| dy[i] * el.ginv[i][j]).sum::<f64>() / el.l;
+                f[r] -= z0 * (fu * gx + fv * gy);
+            }
+        }
+    };
     for p in &pf {
-        if !apply(q2(p.at), p.f.dot(n), &mut f) {
+        if find(q2(p.at)).is_none() {
             return Err(format!("a load acts at {}, off the plate's outline", fmt_pt(p.at)));
         }
     }
-    if let Some(a) = weight {
-        let rho = mat.density();
-        for el in &elems {
-            let fz = (a * (rho * t * el.area.abs())).dot(n);
-            apply(el.c, fz, &mut f);
+    let mut x = vec![0.0; ndof];
+    if bend {
+        let mut f = vec![0.0; nf];
+        for p in &pf {
+            apply(q2(p.at), p.f.dot(n), &mut f);
+            if ecc(p).abs() > 1e-9 {
+                apply_couple(q2(p.at), ecc(p), p.f.dot(u), p.f.dot(v), &mut f);
+            }
+        }
+        if let Some(a) = weight {
+            let rho = mat.density();
+            for el in &elems {
+                let fz = (a * (rho * t * el.area.abs())).dot(n);
+                apply(el.c, fz, &mut f);
+            }
+        }
+        if k.factor().is_none() {
+            return Err("its supports leave it free to tip across its thickness (held along one straight line only at a point or two)".into());
+        }
+        k.solve(&mut f);
+        for (d, &kf) in fid.iter().enumerate() {
+            if kf != usize::MAX {
+                x[d] = f[pos[kf]];
+            }
         }
     }
-    if k.factor().is_none() {
-        return Err("its supports leave it free to tip across its thickness (held along one straight line only at a point or two)".into());
-    }
-    k.solve(&mut f);
-    let mut x = vec![0.0; ndof];
-    for (d, &kf) in fid.iter().enumerate() {
-        if kf != usize::MAX {
-            x[d] = f[pos[kf]];
+    // In its plane: plane stress on quadratic triangles (6 nodes: the corners and the edge
+    // middles, the same nodes as the bending dofs), solved the same way. `um[2 node + c]`.
+    let mut um = vec![0.0; 2 * ndof];
+    let plane = PlaneStress { e: e_mod, nu };
+    if memb {
+        let mut km = Skyline::new(first_m);
+        let mut fm = vec![0.0; 2 * nf];
+        let mrow = |d: usize, c: usize| if fid[d] == usize::MAX { None } else { Some(2 * pos[fid[d]] + c) };
+        for el in &elems {
+            let ke = plane.stiffness(&lst_geom(el, &pts), t);
+            let ds = dofs_of(el);
+            for i in 0..12 {
+                let Some(ri) = mrow(ds[i / 2], i % 2) else { continue };
+                for j in 0..12 {
+                    let Some(rj) = mrow(ds[j / 2], j % 2) else { continue };
+                    if rj <= ri {
+                        km.add(ri, rj, ke[i][j]);
+                    }
+                }
+            }
+        }
+        let put = |p: (f64, f64), fu: f64, fv: f64, fm: &mut Vec<f64>| {
+            let Some(ei) = find(p) else { return };
+            let el = &elems[ei];
+            let sh = lst_shape(&lst_geom(el, &pts), p);
+            for (j, d) in dofs_of(el).into_iter().enumerate() {
+                if let Some(r) = mrow(d, 0) {
+                    fm[r] += fu * sh[j];
+                    fm[r + 1] += fv * sh[j];
+                }
+            }
+        };
+        for p in &pf {
+            put(q2(p.at), p.f.dot(u), p.f.dot(v), &mut fm);
+        }
+        if let Some(a) = weight {
+            // A uniform load on a quadratic triangle goes to its edge middles, a third each.
+            let rho = mat.density();
+            for el in &elems {
+                let w = a * (rho * t * el.area.abs());
+                for k3 in 0..3 {
+                    if let Some(r) = mrow(nv + el.e[k3], 0) {
+                        fm[r] += w.dot(u) / 3.0;
+                        fm[r + 1] += w.dot(v) / 3.0;
+                    }
+                }
+            }
+        }
+        if km.factor().is_none() {
+            return Err("its supports leave it free to slide or turn in its own plane (held at one point only)".into());
+        }
+        km.solve(&mut fm);
+        for (d, &kf) in fid.iter().enumerate() {
+            if kf != usize::MAX {
+                um[2 * d] = fm[2 * pos[kf]];
+                um[2 * d + 1] = fm[2 * pos[kf] + 1];
+            }
         }
     }
     // Stresses per element: 6 M / t² on the faces.
@@ -742,8 +980,26 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         }
         let m: Vec<f64> = (0..3).map(|p| (0..3).map(|q| dmat[p][q] * kap[q]).sum()).collect();
         let s = 6.0 / (t * t);
-        let (sx, sy, txy) = (s * m[0], s * m[1], s * m[2]);
-        let vm = (sx * sx + sy * sy - sx * sy + 3.0 * txy * txy).sqrt();
+        let (bx, by, bxy) = (s * m[0], s * m[1], s * m[2]);
+        // The faces' stress: the bending stress on each face plus the in-plane stress (largest at
+        // the element's corners or middle).
+        let mut top = (0.0f64, (bx, by, bxy));
+        let samples: Vec<[f64; 3]> = if memb {
+            let gm = lst_geom(el, &pts);
+            [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)].iter().map(|l| plane.stress(&gm, *l, &ds.map(|d| (um[2 * d], um[2 * d + 1])))).collect()
+        } else {
+            vec![[0.0; 3]]
+        };
+        for sm in &samples {
+            for side in [1.0, -1.0] {
+                let (a, b, c) = (sm[0] + side * bx, sm[1] + side * by, sm[2] + side * bxy);
+                let q = (a * a + b * b - a * b + 3.0 * c * c).sqrt();
+                if q > top.0 {
+                    top = (q, (a, b, c));
+                }
+            }
+        }
+        let (vm, (sx, sy, txy)) = top;
         let c = el.c;
         let dist_to = |ps: &[(f64, f64)]| ps.iter().map(|p| ((p.0 - c.0).powi(2) + (p.1 - c.1).powi(2)).sqrt()).fold(f64::INFINITY, f64::min);
         if dist_to(&point_loads) < near_load {
@@ -816,24 +1072,36 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
             g(near_clamp)
         ));
     }
+    // Each corner's movement: across it, and in its plane.
+    let disp = |i: usize| n * x[i] + u * um[2 * i] + v * um[2 * i + 1];
     let (mut dmax, mut dv) = (0.0f64, 0usize);
     for i in 0..nv {
-        if x[i].abs() > dmax {
-            dmax = x[i].abs();
+        if disp(i).length() > dmax {
+            dmax = disp(i).length();
             dv = i;
         }
     }
-    if dmax > 0.5 * t {
-        notes.push(format!("deflection {} mm is over half its {} mm thickness: linear theory is off (it stiffens as it bends, a membrane), so the figures are a sign, not a size", g(dmax), g(t)));
+    let wmax = x[..nv].iter().fold(0.0f64, |a, w| a.max(w.abs()));
+    if wmax > 0.5 * t {
+        notes.push(format!("deflection {} mm is over half its {} mm thickness: linear theory is off (it stiffens as it bends, a membrane), so the figures are a sign, not a size", g(wmax), g(t)));
     }
     let yld = mat.yield_along(dir);
-    let field = Field { origin, u, v, pts: pts.clone(), tris: tris.clone(), w: x[..nv].to_vec() };
+    let field = Field { origin, u, v, pts: pts.clone(), tris: tris.clone(), w: x[..nv].to_vec(), uv: if memb { (0..nv).map(|i| (um[2 * i], um[2 * i + 1])).collect() } else { Vec::new() } };
     let tier = format!("reduced: flat plate {} mm thick, {} plate elements on its outline", g(t), crate::digest::thousands(elems.len() as f64));
+    let hs = g((h * 10.0).round() / 10.0);
     let assumptions = vec![
-        format!("Kirchhoff plate bending (Morley elements about {} mm across), one thickness {} mm across {}", g((h * 10.0).round() / 10.0), g(t), super::mat::side_name(n)),
+        match (bend, memb) {
+            (true, false) => format!("Kirchhoff plate bending (Morley elements about {hs} mm across), one thickness {} mm across {}", g(t), super::mat::side_name(n)),
+            (false, true) => format!("plane stress in its plane (quadratic triangles about {hs} mm across), one thickness {} mm across {}", g(t), super::mat::side_name(n)),
+            _ => format!("Kirchhoff plate bending for the forces across it plus plane stress for those in its plane, added on its faces (elements about {hs} mm across), one thickness {} mm across {}", g(t), super::mat::side_name(n)),
+        },
         format!("E {} MPa in its plane ({})", g(e_mod), mat.m.name),
         format!("clamped along {}", held_names.join(", ")),
-        "linear elastic, small deflection; forces across it only (none in its plane)".into(),
+        match (bend, memb) {
+            (true, false) => "linear elastic, small deflection; forces across it only (none in its plane)".into(),
+            (false, true) => "linear elastic, small deflection; forces in its plane only (a thin part loaded on edge can also buckle sideways, which this does not model)".into(),
+            _ => "linear elastic, small deflection (a thin part loaded on edge can also buckle sideways, which this does not model)".into(),
+        },
     ];
     Ok(Answer {
         tier,
@@ -841,7 +1109,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         fea: false,
         max_defl: dmax,
         defl_at: at3(pts[dv]),
-        defl_dir: n * x[dv].signum(),
+        defl_dir: disp(dv).try_normalized().unwrap_or(n),
         stress: vm,
         stress_at: at3(elems[pe].c),
         stress_dir: dir,

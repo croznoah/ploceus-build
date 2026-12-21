@@ -593,13 +593,20 @@ fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckRepor
         "snap_strain" | "hinge_strain" | "pullout" | "strip_torque" | "bearing" => details::measure(ev, sim, n, args),
         _ => structural(ev, sim, cases, n, args, limit, less),
     };
+    // A run that needs more than the build's time: the check line that asks for it.
+    let longer = |why: &str| {
+        let line = with_fine(&text).map(|l| format!("for a run of up to 20 s (cached once done), write the check as `check {l}`")).unwrap_or_else(|| fea::LONGER.to_string());
+        why.replace(fea::LONGER, &line)
+    };
     let m = match got {
-        Ok(m) => m,
-        // A run that needs more than the build's time: the check line that asks for it.
-        Err(why) if why.contains(fea::LONGER) => {
-            let line = with_fine(&text).map(|l| format!("for a run of up to 20 s (cached once done), write the check as `check {l}`")).unwrap_or_else(|| fea::LONGER.to_string());
-            return skip(why.replace(fea::LONGER, &line));
+        // A reduced answer standing in for FEA that did not finish says the same.
+        Ok(mut m) => {
+            if m.detail.contains(fea::LONGER) {
+                m.detail = longer(&m.detail);
+            }
+            m
         }
+        Err(why) if why.contains(fea::LONGER) => return skip(longer(&why)),
         Err(why) => return skip(why),
     };
     let shown = format!("{} is {}{}", crate::expr::check_text(lhs), show_value(m.value, m.dim), m.detail);
