@@ -9,7 +9,7 @@ now refuse, gained a code or changed time, tests that now pass or fail.
     dev add <file.panda | test:<cargo test args> | fuzz:<family>:<seed>:<index>>...
     dev rm <target>...          dev list
     dev watch [--idle SECS]     start the per-worktree daemon (idempotent)
-    dev wait [--timeout SECS]   block until results reflect the tree as it is now, print them
+    dev wait [--timeout SECS]   block until results reflect the tree as it is now (default 100 s)
     dev run                     one rebuild + rerun now, in this process (no daemon needed)
     dev status                  the last results, without waiting
     dev stop                    stop the daemon
@@ -17,7 +17,7 @@ now refuse, gained a code or changed time, tests that now pass or fail.
 
 Exit status (wait, run, status): 0 the build succeeded and every target is ok; 1 the build
 failed or some target is not ok (refused, failing checks, test failure, crash, timeout);
-2 usage error; 124 `wait` timed out. State lives in <worktree>/target/dev/.
+2 usage error; 124 `wait` timed out (the build goes on: wait again). State lives in <worktree>/target/dev/.
 
 Only the Python standard library is used (no inotify: the tree is polled, which costs a few
 milliseconds per poll for the ~600 files under crates/).
@@ -38,7 +38,25 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-ROOT = os.path.realpath(os.environ.get("DEV_ROOT") or os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+def find_root():
+    """The worktree you are in (the nearest directory above the cwd with Cargo.toml and
+    crates/panda-cli), not the one this script lives in: running the main checkout's
+    scripts/dev by its absolute path from a worktree must not build in the main checkout."""
+    if os.environ.get("DEV_ROOT"):
+        return os.path.realpath(os.environ["DEV_ROOT"])
+    with contextlib.suppress(OSError):
+        d = os.path.realpath(os.getcwd())
+        while True:
+            if os.path.isfile(os.path.join(d, "Cargo.toml")) and os.path.isdir(os.path.join(d, "crates", "panda-cli")):
+                return d
+            parent = os.path.dirname(d)
+            if parent == d:
+                break
+            d = parent
+    return os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+
+
+ROOT = find_root()
 STATE_DIR = os.environ.get("DEV_STATE_DIR") or os.path.join(ROOT, "target", "dev")
 PROFILE = os.environ.get("DEV_PROFILE", "iter")
 CARGO = shlex.split(os.environ.get("DEV_CARGO", "cargo"))
@@ -49,6 +67,11 @@ DESIGN_TIMEOUT = float(os.environ.get("DEV_DESIGN_TIMEOUT", "120"))
 TEST_TIMEOUT = float(os.environ.get("DEV_TEST_TIMEOUT", "900"))
 FUZZ_TIMEOUT = float(os.environ.get("DEV_FUZZ_TIMEOUT", "120"))
 JOBS = max(1, int(os.environ.get("DEV_JOBS", "3")))
+# Under an agent's shell tool's own limit (often 120 s), so `wait` reports instead of being killed.
+WAIT_TIMEOUT = float(os.environ.get("DEV_WAIT_TIMEOUT", "100"))
+# Child process groups being run, killed when the daemon is told to stop.
+CHILDREN = set()
+STOPPING = threading.Event()
 
 TARGETS = os.path.join(STATE_DIR, "targets.json")
 STATE = os.path.join(STATE_DIR, "state.json")
@@ -200,6 +223,7 @@ def run_child(cmd, cwd, timeout, env=None, abort=None, out_path=None):
             p = subprocess.Popen(cmd, cwd=cwd, env=e, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         except OSError as err:
             return {"code": 127, "wall": 0.0, "cpu": 0.0, "out": f"cannot run {cmd[0]}: {err}", "timeout": False, "aborted": False}
+    CHILDREN.add(p.pid)
     code, cpu, timed_out, aborted = None, 0.0, False, False
     last_abort_check = now()
     while True:
@@ -208,7 +232,9 @@ def run_child(cmd, cwd, timeout, env=None, abort=None, out_path=None):
             code = os.waitstatus_to_exitcode(status)
             cpu = ru.ru_utime + ru.ru_stime
             break
-        if now() - t0 > timeout:
+        if STOPPING.is_set():
+            aborted = True
+        elif now() - t0 > timeout:
             timed_out = True
         elif abort and now() - last_abort_check > 1.0:
             last_abort_check = now()
@@ -221,6 +247,8 @@ def run_child(cmd, cwd, timeout, env=None, abort=None, out_path=None):
             cpu = ru.ru_utime + ru.ru_stime
             break
         time.sleep(0.02)
+    CHILDREN.discard(p.pid)
+    aborted = aborted or STOPPING.is_set()  # killed by the stop handler, not a real result
     p.returncode = code
     with open(out_path, "rb") as f:
         text = f.read().decode("utf-8", "replace")
@@ -424,6 +452,10 @@ def run_once(daemon=False):
         if any(kind(t) == "fuzz" for t in targets):
             cmd += ["-p", "panda-kernel", "--example", "fuzz_nightly"]
         r = run_child(cmd, ROOT, BUILD_TIMEOUT, {"CARGO_TERM_COLOR": "never"})
+        if r["aborted"]:
+            set_phase("idle")
+            log("build abandoned: stopping")
+            return read_json(STATE, {})
         errors, warnings, exes, rest = parse_cargo(r["out"])
         ok = r["code"] == 0 and not r["timeout"]
         if not ok and not errors:
@@ -588,15 +620,18 @@ def report(state, seen, full=None):
         entry = [f"  {t}: {short(r)}" + (f"  [{'; '.join(ch)}]" if ch else "")]
         if r.get("detail") and r.get("status") != "ok":
             entry += ["    " + x for x in r["detail"].splitlines()[:6]]
+        d = []
         if r.get("kind") == "design" and (ch or full == t) and (full == t or "new target" not in ch):
             d = digest_diff(t, r, seen_res.get(t), limit=10_000 if full == t else 14)
             entry += ["    " + x for x in d]
-        elif full == t and r.get("digest"):
+        if full == t and not d and r.get("digest"):
             entry += ["    " + x for x in r["digest"].splitlines()]
         if r.get("status") not in ("ok",):
             bad.append(entry)
         elif ch:
             changed.append(entry)
+        elif full == t:
+            lines.extend(entry)
         else:
             same.append(f"{t} {short(r)}")
     if bad:
@@ -619,14 +654,17 @@ def report(state, seen, full=None):
 def daemon_pid():
     """The live daemon's pid for this worktree, or None."""
     try:
-        pid = int(open(PIDFILE).read().split()[0])
+        with open(PIDFILE) as f:
+            pid = int(f.read().split()[0])
     except (OSError, ValueError, IndexError):
         return None
     try:
-        cmd = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="replace")
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            argv = f.read().decode(errors="replace").split("\0")
     except OSError:
         return None
-    return pid if "__daemon" in cmd and STATE_DIR in cmd else None
+    # Exactly this worktree's daemon (a reused pid, or another worktree's, does not count).
+    return pid if "__daemon" in argv and argv[argv.index("__daemon") + 1:][:1] == [STATE_DIR] else None
 
 
 def daemon_main(idle):
@@ -635,7 +673,14 @@ def daemon_main(idle):
         f.write(f"{os.getpid()}\n")
     log(f"daemon {os.getpid()} watching {ROOT} (profile {PROFILE}, idle exit {idle:.0f} s)")
     stop = {"flag": False}
-    signal.signal(signal.SIGTERM, lambda *_: stop.update(flag=True))
+    def on_term(*_):
+        stop.update(flag=True)
+        STOPPING.set()
+        for pid in list(CHILDREN):
+            with contextlib.suppress(OSError):
+                os.killpg(pid, signal.SIGKILL)
+
+    signal.signal(signal.SIGTERM, on_term)
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     last_change = now()
     last_seen = None
@@ -680,10 +725,11 @@ def daemon_main(idle):
     log(f"daemon {os.getpid()} stopped")
 
 
-def start_daemon(idle):
+def start_daemon(idle, quiet=False):
     pid = daemon_pid()
     if pid:
-        print(f"dev: already watching {ROOT} (pid {pid})")
+        if not quiet:
+            print(f"dev: already watching {ROOT} (pid {pid})")
         return 0
     os.makedirs(STATE_DIR, exist_ok=True)
     with contextlib.suppress(OSError):
@@ -708,7 +754,8 @@ def start_daemon(idle):
     for _ in range(50):
         pid = daemon_pid()
         if pid:
-            print(f"dev: watching {ROOT} (pid {pid}); `dev wait` for results, `dev stop` to end")
+            if not quiet:
+                print(f"dev: watching {ROOT} (pid {pid}); `dev wait` for results, `dev stop` to end")
             return 0
         time.sleep(0.1)
     print("dev: the daemon did not start (see `dev log`); `dev run` works without it", file=sys.stderr)
@@ -744,6 +791,10 @@ def cmd_add(items):
                 print("dev: test: needs cargo test arguments, e.g. test:-p panda-kernel --test fillet edge", file=sys.stderr)
                 return 2
             tid = "test:" + it[5:].strip()
+            words = shlex.split(it[5:])
+            if not {"-p", "--package"} & set(words) and not any(w.startswith(("-p", "--package=")) for w in words):
+                print(f"dev: note: {tid} has no -p <crate>: it builds every test binary in the workspace "
+                      "(minutes); e.g. test:-p panda-kernel --test fillet <name>", file=sys.stderr)
         elif it.startswith("fuzz:"):
             parts = it.split(":")
             if len(parts) != 4 or not parts[3].isdigit():
@@ -751,6 +802,10 @@ def cmd_add(items):
                 return 2
             tid = it
         else:
+            if not it.endswith(".panda"):
+                print(f"dev: {it}: a target is a .panda design, test:<cargo test args> or fuzz:<family>:<seed>:<index> "
+                      "(the crates are always watched; no need to add source files)", file=sys.stderr)
+                return 2
             if not os.path.isfile(it):
                 print(f"dev: {it}: no such file", file=sys.stderr)
                 return 2
@@ -773,6 +828,9 @@ def cmd_rm(items):
         else:
             keep.append(t)
     write_json(TARGETS, keep)
+    if len(keep) == len(targets):
+        print(f"dev: none of {' '.join(items)} is registered (dev list)", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -804,18 +862,22 @@ def cmd_wait(timeout):
         if now() - t0 > timeout:
             break
         if not daemon_pid():
-            # No daemon (never started, or a sandbox killed it): do the run here.
-            try:
-                with run_lock(timeout=max(1.0, timeout - (now() - t0))):
-                    state = read_json(STATE, {})
-                    if not is_current(state, *current()):
-                        run_once()
-            except TimeoutError:
-                break
-            continue
+            # No daemon (never started, or a sandbox killed it). Start one, so the build goes
+            # on if this call times out; it exits after 15 idle minutes. If it cannot start,
+            # do the run here (then the timeout cannot cut a build short).
+            if start_daemon(900, quiet=True) != 0:
+                print("dev: no daemon could start: running here (this ignores --timeout)", file=sys.stderr)
+                try:
+                    with run_lock(timeout=max(1.0, timeout - (now() - t0))):
+                        if not is_current(read_json(STATE, {}), *current()):
+                            run_once()
+                except TimeoutError:
+                    break
+                continue
         time.sleep(0.2)
     state = read_json(STATE, {})
-    print(f"dev: timed out after {timeout:.0f} s; now: {state.get('phase', '?')} (since {fmt_secs(now() - state.get('phase_at', now()))}). Last results:")
+    print(f"dev: timed out after {timeout:.0f} s; now: {state.get('phase', '?')} (since {fmt_secs(now() - state.get('phase_at', now()))}); "
+          "the daemon goes on: `dev wait` again. Last results:")
     print_results(state, mark_seen=False)
     return 124
 
@@ -843,47 +905,65 @@ def main(argv):
         return 0 if argv else 2
     cmd, rest = argv[0], argv[1:]
 
-    def opt(name, default):
+    def usage(msg):
+        print(f"dev: {msg}\n(dev --help for usage)", file=sys.stderr)
+        return 2
+
+    def secs(name, default):
+        """`--name SECS`, or (for a hurried `dev wait 60`) a bare number."""
+        v = default
         if name in rest:
             i = rest.index(name)
-            try:
-                v = float(rest[i + 1])
-            except (IndexError, ValueError):
-                raise SystemExit(f"dev: {name} needs a number of seconds")
+            v = rest[i + 1] if i + 1 < len(rest) else ""
             del rest[i:i + 2]
-            return v
-        return default
+        elif len(rest) == 1 and re.fullmatch(r"\d+(\.\d+)?", rest[0]):
+            v = rest.pop()
+        try:
+            v = float(v)
+        except ValueError:
+            return None
+        return v if v > 0 else None
 
-    if cmd == "add" and rest:
-        return cmd_add(rest)
-    if cmd == "rm" and rest:
-        return cmd_rm(rest)
-    if cmd == "list":
-        for t in load_targets():
-            print(t)
-        return 0
-    if cmd == "watch":
-        return start_daemon(opt("--idle", 4 * 3600))
-    if cmd == "stop":
-        return stop_daemon()
-    if cmd == "run":
-        return cmd_run()
-    if cmd == "wait":
-        return cmd_wait(opt("--timeout", 900))
+    if cmd == "add":
+        return cmd_add(rest) if rest else usage("add what? <file.panda | test:<args> | fuzz:<family>:<seed>:<index>>")
+    if cmd == "rm":
+        return cmd_rm(rest) if rest else usage("rm what? (dev list)")
+    if cmd in ("watch", "wait"):
+        v = secs("--idle" if cmd == "watch" else "--timeout", 4 * 3600 if cmd == "watch" else WAIT_TIMEOUT)
+        if v is None:
+            return usage(f"{cmd}: {'--idle' if cmd == 'watch' else '--timeout'} needs a positive number of seconds")
+        if rest:
+            return usage(f"{cmd}: unexpected {' '.join(rest)}")
+        return start_daemon(v) if cmd == "watch" else cmd_wait(v)
     if cmd == "status":
         full = None
         if "--full" in rest:
             i = rest.index("--full")
-            full = rest[i + 1] if i + 1 < len(rest) else None
+            if i + 1 >= len(rest):
+                return usage("status --full needs a target (dev list)")
+            full = rest[i + 1]
+            del rest[i:i + 2]
+            if kind(full) == "design" and os.path.isfile(full):
+                full = rel(full)
+        if rest:
+            return usage(f"status: unexpected {' '.join(rest)}")
         return cmd_status(full)
     if cmd == "log":
+        if len(rest) > 1 or (rest and not rest[0].isdigit()):
+            return usage("log [N]: N is a number of lines")
         n = int(rest[0]) if rest else 30
         with contextlib.suppress(OSError):
             print("".join(open(LOG).readlines()[-n:]), end="")
         return 0
-    print(__doc__.strip(), file=sys.stderr)
-    return 2
-
+    if cmd in ("list", "stop", "run"):
+        if rest:
+            return usage(f"{cmd} takes no arguments (unexpected {' '.join(rest)})")
+        if cmd == "list":
+            for t in load_targets():
+                print(t)
+            return 0
+        return stop_daemon() if cmd == "stop" else cmd_run()
+    return usage(f"unknown command {cmd!r}")
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

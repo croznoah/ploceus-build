@@ -22,6 +22,8 @@ FAKE_CARGO = r'''
 import json, os, sys, time
 root = os.getcwd()
 lib = open(os.path.join(root, "crates/k/src/lib.rs")).read()
+with open(os.path.join(root, "cargo_pids.txt"), "a") as f:
+    f.write(f"{os.getpid()}\n")
 time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
 with open(os.path.join(root, "cargo_calls.txt"), "a") as f:
     f.write(" ".join(sys.argv[1:]) + "\n")
@@ -79,10 +81,19 @@ sys.exit(1 if sys.argv[-1].endswith(":13") else 0)
 '''
 
 
+def alive(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().split(") ")[1][0] != "Z"
+    except OSError:
+        return False
+
+
 class DevTest(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="devtest-")
         os.makedirs(os.path.join(self.root, "crates/k/src"))
+        os.makedirs(os.path.join(self.root, "crates/panda-cli"))
         os.makedirs(os.path.join(self.root, "designs/a"))
         os.makedirs(os.path.join(self.root, "designs/b"))
         os.makedirs(os.path.join(self.root, "bin"))
@@ -98,7 +109,8 @@ class DevTest(unittest.TestCase):
         self.env = dict(os.environ, DEV_ROOT=self.root, DEV_CARGO=os.path.join(self.root, "bin/cargo"),
                         FAKE_PANDA=os.path.join(self.root, "bin/panda"), FAKE_FUZZ=os.path.join(self.root, "bin/fuzz"),
                         DEV_POLL="0.05", DEV_DEBOUNCE="0.05")
-        self.env.pop("DEV_STATE_DIR", None)
+        for k in [k for k in self.env if k.startswith("DEV_") and k not in ("DEV_ROOT", "DEV_CARGO", "DEV_POLL", "DEV_DEBOUNCE")]:
+            self.env.pop(k)  # the caller's DEV_PROFILE, DEV_STATE_DIR, ... must not leak in
 
     def tearDown(self):
         self.dev("stop")
@@ -119,6 +131,13 @@ class DevTest(unittest.TestCase):
     def state(self):
         with open(os.path.join(self.root, "target/dev/state.json")) as f:
             return json.load(f)
+
+    def cargo_pids(self):
+        try:
+            with open(os.path.join(self.root, "cargo_pids.txt")) as f:
+                return [int(x) for x in f.read().split()]
+        except OSError:
+            return []
 
     def cargo_calls(self):
         try:
@@ -237,7 +256,7 @@ class DevTest(unittest.TestCase):
         self.assertNotIn("time", out.split("\n", 1)[1])
         self.assertIn("unchanged: test:-p k edge ok: 4 passed", out)
 
-    def test_wait_without_daemon_runs_inline(self):
+    def test_wait_without_daemon_starts_one(self):
         self.dev("add", "designs/b/two.panda")
         code, out = self.dev("wait", "--timeout", "30")
         self.assertEqual(code, 0, out)
@@ -247,6 +266,107 @@ class DevTest(unittest.TestCase):
         code, out = self.dev("wait")
         self.assertEqual(code, 0)
         self.assertEqual(len(self.cargo_calls()), n)
+        self.assertIn("watching (pid", self.dev("status")[1])
+
+    def test_wait_timeout_holds_without_daemon(self):
+        # No daemon and a slow build: wait still returns at its timeout (the build goes on in
+        # the daemon it started) and a later wait gets the result.
+        self.dev("add", "designs/b/two.panda")
+        env = dict(self.env, FAKE_SLEEP="4")
+        t = time.time()
+        code, out = self.dev("wait", "1", env=env)
+        self.assertEqual(code, 124, out)
+        self.assertLess(time.time() - t, 4)
+        code, out = self.dev("wait", "--timeout", "30", env=env)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.cargo_calls()), 1)
+
+    def test_bad_arguments_are_usage_errors(self):
+        self.dev("add", "designs/b/two.panda")
+        for args in (["wait", "--timeout"], ["wait", "soon"], ["wait", "0"], ["log", "abc"], ["run", "--release"],
+                     ["status", "bogus"], ["status", "--full"], ["rm", "nothing"], ["add"], ["rm"],
+                     ["add", "crates/k/src/lib.rs"], ["watch", "--idle", "x"], ["stop", "now"]):
+            code, out = self.dev(*args)
+            self.assertEqual(code, 2, f"{args}: {out}")
+            self.assertNotIn("Traceback", out)
+        code, out = self.dev("add", "test:edge")
+        self.assertEqual(code, 0)
+        self.assertIn("no -p", out)
+        self.assertEqual(self.cargo_calls(), [])
+
+    def test_status_full_prints_the_digest(self):
+        self.dev("add", "designs/b/two.panda")
+        self.dev("run")
+        code, out = self.dev("status", "--full", "./designs/b/two.panda")
+        self.assertEqual(code, 0, out)
+        self.assertIn("part p (PLA): box 20", out)
+
+    def test_hung_build_times_out(self):
+        self.dev("add", "designs/b/two.panda")
+        t = time.time()
+        code, out = self.dev("run", env=dict(self.env, FAKE_SLEEP="30", DEV_BUILD_TIMEOUT="1"))
+        self.assertEqual(code, 1, out)
+        self.assertLess(time.time() - t, 10)
+        self.assertIn("cargo timed out after 1 s", out)
+        self.assertFalse(any(alive(p) for p in self.cargo_pids()))
+
+    def test_stop_kills_the_build_and_records_nothing(self):
+        self.dev("add", "designs/b/two.panda")
+        env = dict(self.env, FAKE_SLEEP="30")
+        self.dev("watch", env=env)
+        for _ in range(100):
+            if self.cargo_pids():
+                break
+            time.sleep(0.05)
+        t = time.time()
+        code, out = self.dev("stop")
+        self.assertIn("stopped", out)
+        self.assertLess(time.time() - t, 5)
+        time.sleep(0.2)
+        self.assertFalse(any(alive(p) for p in self.cargo_pids()), "cargo outlived the daemon")
+        # The cut-off build is not a result: the next wait builds again and succeeds.
+        code, out = self.dev("wait", "--timeout", "30")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("BUILD FAILED", out)
+
+    def test_two_worktrees_at_once(self):
+        other = tempfile.mkdtemp(prefix="devtest2-")
+        try:
+            shutil.copytree(self.root, other, dirs_exist_ok=True)
+            env2 = dict(self.env, DEV_ROOT=other)
+            for env in (self.env, env2):
+                subprocess.run([DEV, "add", "designs/a/one.panda"], cwd=env["DEV_ROOT"], env=env, capture_output=True)
+                self.assertEqual(subprocess.run([DEV, "watch"], cwd=env["DEV_ROOT"], env=env, capture_output=True).returncode, 0)
+            pids = []
+            for r in (self.root, other):
+                with open(os.path.join(r, "target/dev/daemon.pid")) as f:
+                    pids.append(f.read().split()[0])
+            self.assertNotEqual(pids[0], pids[1])
+            self.write("crates/k/src/lib.rs", "REFUSE\n")
+            self.assertEqual(self.dev("wait", "--timeout", "30")[0], 1)
+            r = subprocess.run([DEV, "wait", "--timeout", "30"], cwd=other, env=env2, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            subprocess.run([DEV, "stop"], cwd=other, env=env2, capture_output=True)
+            self.assertIn("watching (pid", self.dev("status")[1])
+        finally:
+            subprocess.run([DEV, "stop"], cwd=other, env=dict(self.env, DEV_ROOT=other), capture_output=True)
+            shutil.rmtree(other, ignore_errors=True)
+
+    def test_root_is_the_worktree_you_are_in(self):
+        # Another checkout's scripts/dev run from inside this worktree works on this worktree.
+        other = tempfile.mkdtemp(prefix="devtest-script-")
+        try:
+            os.makedirs(os.path.join(other, "scripts"))
+            shutil.copy(DEV, os.path.join(other, "scripts/dev"))
+            env = dict(self.env)
+            env.pop("DEV_ROOT")
+            r = subprocess.run([os.path.join(other, "scripts/dev"), "add", "b/two.panda"], cwd=os.path.join(self.root, "designs"),
+                               env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertTrue(os.path.exists(os.path.join(self.root, "target/dev/targets.json")))
+            self.assertFalse(os.path.exists(os.path.join(other, "target")))
+        finally:
+            shutil.rmtree(other, ignore_errors=True)
 
     def test_watch_wait_stop(self):
         self.dev("add", "designs/a/one.panda")
@@ -287,6 +407,7 @@ class DevTest(unittest.TestCase):
         time.sleep(0.3)
         os.killpg(sh.pid, signal.SIGKILL)
         sh.wait()
+        sh.stdout.close()
         time.sleep(0.3)
         code, out = self.dev("status")
         self.assertIn("watching (pid", out)
