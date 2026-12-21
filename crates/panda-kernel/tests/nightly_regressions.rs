@@ -473,3 +473,26 @@ fn nightly_known_failures() {
     let wrong = run_recorded(&cases, Expect::Defect("failing in the nightly run: the comment above it"), &[]);
     assert!(wrong.is_empty(), "{} of {} no longer as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
+
+/// The four outcomes are judged as recorded: a refusal of a must-succeed operation fails, a
+/// must-refuse must refuse because the result would not be a solid (not for a contact the
+/// kernel cannot settle), a known-unsupported operation that builds is reported, and a known
+/// defect must still fail.
+#[test]
+fn recorded_outcomes_are_judged_strictly() {
+    let rep = |u: OpOutcome, i: OpOutcome, s: OpOutcome| CaseReport { ops: vec![(BoolOp::Union, u), (BoolOp::Intersect, i), (BoolOp::Subtract, s)], identities: Vec::new() };
+    let thin = || OpOutcome::Refused("the result would have zero thickness along an edge near (0, 0, 0)".into());
+    let touch = || OpOutcome::Refused("the shapes touch near (0, 0, 0) (a.side, b.top) without crossing: faces tangent there, which the kernel cannot settle exactly".into());
+    let ok = || OpOutcome::Ok(1.0);
+    let sub = &[BoolOp::Subtract][..];
+    assert!(judge(&[Expect::Succeed], &rep(ok(), ok(), ok())).is_ok());
+    assert!(judge(&[Expect::Succeed], &rep(ok(), ok(), thin())).is_err(), "a must-succeed that refuses fails");
+    assert!(judge(&[Expect::Refuse(sub, "thin")], &rep(ok(), ok(), thin())).is_ok());
+    assert!(judge(&[Expect::Refuse(sub, "thin")], &rep(ok(), ok(), touch())).is_err(), "a must-refuse refusing for another reason is not as recorded");
+    assert!(judge(&[Expect::Refuse(sub, "thin")], &rep(ok(), ok(), ok())).is_err(), "building what must be refused fails");
+    assert!(judge(&[Expect::Unsupported(sub, "touch")], &rep(ok(), ok(), touch())).is_ok());
+    assert!(judge(&[Expect::Unsupported(sub, "touch")], &rep(ok(), ok(), ok())).is_err(), "an unsupported case that builds is reported");
+    assert!(judge(&[Expect::Unsupported(sub, "touch")], &rep(touch(), ok(), touch())).is_err(), "an op no record names must succeed");
+    assert!(judge(&[Expect::Defect("bad")], &rep(ok(), OpOutcome::Failed("mesh not watertight".into()), ok())).is_ok());
+    assert!(judge(&[Expect::Defect("bad")], &rep(ok(), ok(), thin())).is_err(), "a defect that no longer fails is reported");
+}

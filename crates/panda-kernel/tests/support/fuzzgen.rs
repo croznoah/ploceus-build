@@ -543,6 +543,12 @@ impl Expect {
     }
 }
 
+/// A refusal that says the result would not be a solid: zero thickness, or a gap the kernel
+/// cannot tell from touching. What a must-refuse record must come to.
+pub fn solid_model_refusal(m: &str) -> bool {
+    m.starts_with("the result would have zero thickness") || m.starts_with("the shapes nearly touch")
+}
+
 /// `Ok` when the report is what the records say (one record per kind; an operation no
 /// record names must succeed), else what differs.
 pub fn judge(records: &[Expect], r: &CaseReport) -> Result<(), String> {
@@ -566,6 +572,12 @@ pub fn judge(records: &[Expect], r: &CaseReport) -> Result<(), String> {
         });
         match (rec, o) {
             (None, OpOutcome::Refused(m)) => wrong.push(format!("{op:?} must succeed, and refused: {m}")),
+            // A must-refuse is right only for the reason it is recorded for: the result would not
+            // be a solid. Refusing for another reason (a contact the kernel cannot settle) is a
+            // known-unsupported case, recorded as must-refuse by mistake.
+            (Some((Expect::Refuse(..), why)), OpOutcome::Refused(m)) if !solid_model_refusal(m) => {
+                wrong.push(format!("{op:?} must refuse because the result would not be a solid ({why}), and refused for another reason: {m}"))
+            }
             (Some((Expect::Refuse(..), why)), OpOutcome::Ok(_)) => wrong.push(format!("{op:?} built a result that must be refused ({why})")),
             (Some((_, why)), OpOutcome::Ok(_)) => wrong.push(format!("{op:?} was known-unsupported ({why}) and now builds: record it as must-succeed")),
             _ => {}
@@ -621,7 +633,12 @@ pub fn run_recorded(cases: &[TwinCase], default: Expect, records: &[(&str, Expec
                     let line = match report_of(sa, sb, *curves) {
                         Err(e) if defect && e.starts_with("panicked") => None,
                         Err(e) => Some(format!("{why}: {e}")),
-                        Ok((r, what)) => judge(&expect, &r).err().map(|e| format!("{why}: {}: {e}\n    {what}", expect.iter().map(Expect::word).collect::<Vec<_>>().join("+"))),
+                        Ok((r, what)) => {
+                            for m in r.refusals() {
+                                eprintln!("refused {why}: {m}");
+                            }
+                            judge(&expect, &r).err().map(|e| format!("{why}: {}: {e}\n    {what}", expect.iter().map(Expect::word).collect::<Vec<_>>().join("+")))
+                        }
                     };
                     if let Some(l) = line {
                         found.lock().unwrap().push(l);

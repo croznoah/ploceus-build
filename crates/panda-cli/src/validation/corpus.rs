@@ -119,15 +119,16 @@ impl Expected {
     }
 
     /// The manifest's word for a design that came to `o`, keeping the kind recorded before
-    /// (`was`) for a refusal: a new refusal is unsupported when its codes say the kernel could
-    /// not build it ([`panda_eval::codes::kernel_limit`]), else must-refuse.
+    /// (`was`) for a refusal with the same codes: a refusal with other codes (or a new one) is
+    /// unsupported when its codes say the kernel could not build it
+    /// ([`panda_eval::codes::kernel_limit`]), else must-refuse.
     pub fn recording(o: &Outcome, was: &Expected) -> String {
         let codes = o.codes.join("+");
         match o.status {
             Status::Valid => "valid".into(),
             Status::Refused => match was {
-                Expected::Refuse(_) => format!("refuse:{codes}"),
-                Expected::Unsupported(_) => format!("unsupported:{codes}"),
+                Expected::Refuse(c) if *c == codes => format!("refuse:{codes}"),
+                Expected::Unsupported(c) if *c == codes => format!("unsupported:{codes}"),
                 _ if o.codes.iter().any(|c| panda_eval::codes::kernel_limit(c)) => format!("unsupported:{codes}"),
                 _ => format!("refuse:{codes}"),
             },
@@ -489,8 +490,10 @@ mod tests {
         assert_eq!(verdict(&entry("invalid", 1000.0), &invalid), Verdict::Ok);
         assert_eq!(verdict(&entry("defect:invalid", 1000.0), &refused), Verdict::Changed);
         assert_eq!(verdict(&entry("defect:invalid", 1000.0), &valid), Verdict::Fixed);
-        // Recording keeps a refusal's kind; a new one is unsupported only for a kernel limit.
-        assert_eq!(Expected::recording(&refused, &Expected::Refuse("E0520".into())), "refuse:E0904");
+        // Recording keeps a refusal's kind for the same codes; other codes, or a new one, are
+        // unsupported only for a kernel limit.
+        assert_eq!(Expected::recording(&refused, &Expected::Refuse("E0904".into())), "refuse:E0904");
+        assert_eq!(Expected::recording(&refused, &Expected::Refuse("E0514".into())), "unsupported:E0904");
         assert_eq!(Expected::recording(&refused, &Expected::New), "unsupported:E0904");
         let wrong_name = Outcome { codes: vec!["E0514".into()], ..Outcome::new(Status::Refused, "E0514 …") };
         assert_eq!(Expected::recording(&wrong_name, &Expected::New), "refuse:E0514");

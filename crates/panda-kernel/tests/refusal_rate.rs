@@ -59,30 +59,43 @@ impl Drop for QuietPanics {
     }
 }
 
+/// Every case of the sample, run once for both tests: (family, index, its report; `Ok(None)`
+/// when an operand does not build, `Err` when it panicked).
+fn reports() -> &'static [(Family, u64, Result<Option<CaseReport>, ()>)] {
+    static R: std::sync::OnceLock<Vec<(Family, u64, Result<Option<CaseReport>, ()>)>> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let _quiet = QuietPanics::on();
+        let mut out = Vec::new();
+        for f in Family::ALL {
+            for index in 0..PER_FAMILY {
+                let r = std::panic::catch_unwind(|| make_case(f, SEED, index).map(|c| check_ops(&c))).map_err(|_| ());
+                out.push((f, index, r));
+            }
+        }
+        out
+    })
+}
+
 /// The sample's counts: (ok, refused, failed or crashed), with the failures' names.
 fn sample() -> (history::Tally, Vec<String>) {
     let mut t = history::Tally::default();
     let mut failures = Vec::new();
-    let _quiet = QuietPanics::on();
-    for f in Family::ALL {
-        for index in 0..PER_FAMILY {
-            let r = std::panic::catch_unwind(|| make_case(f, SEED, index).map(|c| check_case(&c)));
-            match r {
-                // An operand that does not build: skipped, as the nightly run skips it.
-                Ok(None) => continue,
-                Ok(Some(Outcome::Ok)) => t.valid += 1,
-                Ok(Some(Outcome::Refused(_))) => t.refused += 1,
-                Ok(Some(Outcome::Failed(e))) => {
-                    t.failed += 1;
-                    failures.push(format!("{} {SEED:#x} {index}: {e}", f.name()));
-                }
-                Err(_) => {
-                    t.failed += 1;
-                    failures.push(format!("{} {SEED:#x} {index}: panicked", f.name()));
-                }
+    for (f, index, r) in reports() {
+        match r.as_ref().map(|r| r.as_ref().map(CaseReport::outcome)) {
+            // An operand that does not build: skipped, as the nightly run skips it.
+            Ok(None) => continue,
+            Ok(Some(Outcome::Ok)) => t.valid += 1,
+            Ok(Some(Outcome::Refused(_))) => t.refused += 1,
+            Ok(Some(Outcome::Failed(e))) => {
+                t.failed += 1;
+                failures.push(format!("{} {SEED:#x} {index}: {e}", f.name()));
             }
-            t.total += 1;
+            Err(()) => {
+                t.failed += 1;
+                failures.push(format!("{} {SEED:#x} {index}: panicked", f.name()));
+            }
         }
+        t.total += 1;
     }
     (t, failures)
 }
@@ -113,20 +126,22 @@ fn fuzz_refusals_do_not_rise_over_the_recorded_baseline() {
 /// allowed only to the statistical baseline above, never to a case that used to build).
 #[test]
 fn no_previously_supported_operation_refuses() {
-    let _quiet = QuietPanics::on();
     let mut now_refusing = Vec::new();
-    for f in Family::ALL {
-        for index in 0..PER_FAMILY {
-            let Ok(Some(r)) = std::panic::catch_unwind(|| make_case(f, SEED, index).map(|c| check_ops(&c))) else { continue };
-            for (op, o) in &r.ops {
-                if let OpOutcome::Refused(m) = o {
-                    let id = format!("{} {index} {op:?}", f.name());
-                    if !REFUSING.contains(&id.as_str()) {
-                        now_refusing.push(format!("{id}: {m}"));
-                    }
+    let mut refusing_now = Vec::new();
+    for (f, index, r) in reports() {
+        let Ok(Some(r)) = r else { continue };
+        for (op, o) in &r.ops {
+            if let OpOutcome::Refused(m) = o {
+                let id = format!("{} {index} {op:?}", f.name());
+                if !REFUSING.contains(&id.as_str()) {
+                    now_refusing.push(format!("{id}: {m}"));
                 }
+                refusing_now.push(id);
             }
         }
     }
+    // A listed operation that builds now is a stale record: take it off the list.
+    let stale: Vec<&&str> = REFUSING.iter().filter(|id| !refusing_now.iter().any(|n| n == *id)).collect();
+    assert!(stale.is_empty(), "REFUSING lists operations that no longer refuse (take them off): {stale:?}");
     assert!(now_refusing.is_empty(), "previously supported operations now refuse (seed {SEED:#x}):\n{}", now_refusing.join("\n"));
 }

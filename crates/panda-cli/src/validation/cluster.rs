@@ -130,6 +130,7 @@ pub fn run(args: &[String]) -> ExitCode {
             }
         }
     }
+    let mut all = distinct_cases(all);
     if has("--refusals") {
         all.retain(Record::is_refusal);
     } else if has("--failures") {
@@ -137,6 +138,23 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     print!("{}", report(&all, &o, top));
     ExitCode::SUCCESS
+}
+
+/// Each case once, however many sources hold it: a design (corpus, sweep point, attempt) by
+/// its source, name and status (a sample run's results repeat the full run's, the manifest
+/// repeats a corpus run's), a fuzz failure by its case, operation and message. Fuzz refusals
+/// are kept as they are: a record file already merged them by signature with a count.
+pub fn distinct_cases(all: Vec<Record>) -> Vec<Record> {
+    let mut seen = std::collections::HashSet::new();
+    all.into_iter()
+        .filter(|r| {
+            if r.source == "fuzz" && r.is_refusal() {
+                return true;
+            }
+            let key = if r.source == "fuzz" { format!("fuzz\t{}\t{}\t{}\t{}", r.id, r.status, r.op, r.message) } else { format!("{}\t{}\t{}", r.source, r.id, r.status) };
+            seen.insert(key)
+        })
+        .collect()
 }
 
 /// The report: a summary line, the sources, then the families.
@@ -187,6 +205,29 @@ mod tests {
         assert!(first.contains("x1 ") && first.contains("Intersect | validation | cyl|spline | loft"), "{t}");
         assert!(t.contains("x3     0 failed, 3 refused   Union | contact | cyl|spline | loft"), "{t}");
         assert!(t.contains("repro: replay loft 0x1 1"), "{t}");
+    }
+
+    #[test]
+    fn a_case_held_by_two_sources_counts_once() {
+        let design = |status: &str| Record { source: "corpus".into(), id: "runs/x5/x-hook".into(), status: status.into(), op: "add".into(), stage: "E0514 other".into(), surfaces: "-".into(), class: "E0514".into(), count: 1, message: "E0514 hook.lip: no face".into(), repro: "-".into() };
+        let fail = rec("fuzz", "loft 0x1 4", "failed", "Intersect", "mesh not watertight");
+        let refusal = rec("fuzz", "loft 0x1 1", "refused", "Union", "the shapes touch near (1, 2, 3)");
+        // corpus-full.tsv and corpus-sample.tsv both hold x-hook; two record files the same failure.
+        let all = distinct_cases(vec![design("refused"), design("refused"), fail.clone(), fail, refusal.clone(), refusal]);
+        assert_eq!(all.len(), 4, "{all:?}");
+        let t = report(&all, "", 10);
+        assert!(t.contains("x1     0 failed, 1 refused   add | E0514 other"), "{t}");
+    }
+
+    #[test]
+    fn stages_read_what_went_wrong_not_the_fix() {
+        // "change" holds "hang", "around" holds "round": neither is a hang or a blend.
+        assert_eq!(signature::stage("`a` has no face `side`; fix: change it to `top`"), "other");
+        assert_eq!(signature::stage("only 1 mm of material is left around screw hole `h`"), "other");
+        assert_eq!(signature::stage("a fillet of 8 mm does not fit; fix: a smaller round"), "blend");
+        assert_eq!(signature::stage("the shapes touch near (1, 2, 3) without crossing"), "contact");
+        assert_eq!(signature::stage("HANG loft 1: still running after 30s"), "time");
+        assert_eq!(signature::stage("boolean produced an invalid body: edge 0 is used by 1 coedges"), "validation");
     }
 
     #[test]

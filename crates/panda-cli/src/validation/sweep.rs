@@ -16,12 +16,12 @@
 //! unexplained refusal, an invalid solid or mesh, a crash).
 //!
 //! Previously supported points, deterministically: `corpus/sweep_points.tsv` records, for each
-//! design swept with `--record-points`, how many points it had and every point that was not
-//! valid then. A point of a recorded design that is not listed built valid when it was
-//! recorded: if it now refuses or fails, it is listed as REGRESSED and the run fails, whatever
-//! the refusal rate does (the 2-point allowance is only for the statistical baseline). A
-//! listed point that now builds valid is listed as fixed (`--record-points` again). Out of
-//! time is load-dependent and never counted as a regression here.
+//! design swept with `--record-points`, every point it built and what it came to. A point
+//! recorded valid that now refuses or fails is listed as REGRESSED and the run fails, whatever
+//! the refusal rate does (the 2-point allowance is only for the statistical baseline). A point
+//! recorded as not valid that now builds valid is listed as fixed (`--record-points` again). A
+//! point never recorded (the design's ranges changed, another `--max`) says nothing either
+//! way. Out of time is load-dependent and never counted as a regression here.
 //!
 //! Every build is written to `target/validation/sweep-<scope>.tsv` (`--results file`) for
 //! `panda dashboard` and `panda cluster`; `--fixes` tries each refusal's fix lines.
@@ -113,11 +113,10 @@ pub fn point_key(s: &Sample) -> String {
     s.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(" ")
 }
 
-/// The record: per design, how many points it had and the points that were not valid (key to
-/// what they came to).
+/// The record: per design, every point built when it was recorded (key to what it came to).
 #[derive(Default, Debug, PartialEq)]
 pub struct Points {
-    pub designs: std::collections::BTreeMap<String, (usize, std::collections::BTreeMap<String, String>)>,
+    pub designs: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
 }
 
 impl Points {
@@ -128,32 +127,25 @@ impl Points {
             if f.len() < 3 {
                 continue;
             }
-            let e = p.designs.entry(f[0].to_string()).or_default();
-            if f[1] == "*" {
-                e.0 = f[2].parse().unwrap_or(0);
-            } else {
-                e.1.insert(f[1].to_string(), f[2].to_string());
-            }
+            p.designs.entry(f[0].to_string()).or_default().insert(f[1].to_string(), f[2].to_string());
         }
         p
     }
 
     pub fn format(&self) -> String {
-        let mut s = String::from("# Sweep points per design (`panda sweep-all --record-points`): `design\t*\tpoints`, then each point that was not valid (`design\tparams\toutcome`). Every other point built valid and must stay so.\n");
-        for (d, (n, bad)) in &self.designs {
-            s += &format!("{d}\t*\t{n}\n");
-            for (k, v) in bad {
+        let mut s = String::from("# Sweep points per design (`panda sweep-all --record-points`): `design\tparams\toutcome` for every point built. Each point recorded valid must stay so.\n");
+        for (d, points) in &self.designs {
+            for (k, v) in points {
                 s += &format!("{d}\t{k}\t{v}\n");
             }
         }
         s
     }
 
-    /// What this point was recorded as: `Some("valid")` for a point of a recorded design not
-    /// listed, its outcome when listed, `None` when its design was never recorded.
+    /// What this point was recorded as, `None` when it never was (a point not built when its
+    /// design was recorded is not presumed valid).
     pub fn was(&self, design: &str, key: &str) -> Option<&str> {
-        let (_, bad) = self.designs.get(design)?;
-        Some(bad.get(key).map_or("valid", String::as_str))
+        self.designs.get(design)?.get(key).map(String::as_str)
     }
 }
 
@@ -264,8 +256,8 @@ pub fn run(args: &[String]) -> ExitCode {
     if has("--record-points") {
         for (k, (name, _, _, _)) in designs.iter().enumerate() {
             let mine: Vec<(&Job, &(Outcome, f64))> = jobs.iter().zip(&results).filter(|(j, _)| j.design == k).collect();
-            let bad = mine.iter().filter(|(_, (r, _))| r.status != Status::Valid).map(|(j, (r, _))| (point_key(&j.sample), super::corpus::expect_of(r))).collect();
-            points.designs.insert(name.clone(), (mine.len(), bad));
+            let all = mine.iter().map(|(j, (r, _))| (point_key(&j.sample), super::corpus::expect_of(r))).collect();
+            points.designs.insert(name.clone(), all);
         }
         match std::fs::write(&ppath, points.format()) {
             Ok(()) => {
@@ -324,13 +316,17 @@ mod tests {
     #[test]
     fn recorded_points_read_back_and_say_what_each_was() {
         let mut p = Points::default();
-        let mut bad = std::collections::BTreeMap::new();
-        bad.insert("w=40 wall=1.6".to_string(), "refused:E0520".to_string());
-        p.designs.insert("new/hook".into(), (13, bad));
+        let mut pts = std::collections::BTreeMap::new();
+        pts.insert("w=40 wall=1.6".to_string(), "refused:E0520".to_string());
+        pts.insert("w=80 wall=5".to_string(), "valid".to_string());
+        p.designs.insert("new/hook".into(), pts);
         let back = Points::parse(&p.format());
         assert_eq!(back, p);
         assert_eq!(back.was("new/hook", "w=40 wall=1.6"), Some("refused:E0520"));
         assert_eq!(back.was("new/hook", "w=80 wall=5"), Some("valid"));
+        // A point never built when the design was recorded (its ranges changed, another
+        // --max) is not presumed valid.
+        assert_eq!(back.was("new/hook", "w=60 wall=5"), None);
         assert_eq!(back.was("new/other", "w=80"), None);
         assert_eq!(point_key(&vec![("w".into(), 40.0), ("wall".into(), 1.6)]), "w=40 wall=1.6");
     }

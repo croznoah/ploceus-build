@@ -169,12 +169,16 @@ pub fn kind(message: &str) -> String {
 }
 
 /// The stage a kernel message says it failed at, in a word or two.
+/// Only what went wrong is read, not the fix after it (a fix that says "change" or "round" is
+/// no hang or blend), and single words match whole words ("around" is not "round").
 pub fn stage(message: &str) -> &'static str {
-    let m = message.to_ascii_lowercase();
-    let has = |k: &str| m.contains(k);
+    let what = message.split("; fix:").next().unwrap_or("").split(" (fix:").next().unwrap_or("");
+    let m = what.to_ascii_lowercase();
+    let words: Vec<&str> = m.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let has = |k: &str| if k.contains(' ') || k.contains('!') { m.contains(k) } else { words.iter().any(|w| *w == k || (w.starts_with(k) && matches!(&w[k.len()..], "s" | "ed" | "ing" | "es"))) };
     if has("panicked") {
         "panic"
-    } else if has("still running") || has("hang") || has("budget") {
+    } else if has("still running") || has("hung") || has("budget") {
         "time"
     } else if has("vs analytic") || (has("union") && has(" != ")) || (has("subtract") && has(" != ")) {
         "volume identity"
@@ -184,7 +188,7 @@ pub fn stage(message: &str) -> &'static str {
         "contact"
     } else if has("rebuild face") || has("edges cross") {
         "face rebuild"
-    } else if has("does not lie on") || has("pcurve") || has("strays") {
+    } else if has("does not lie on") || has("pcurve") || has("stray") {
         "pcurve"
     } else if has("coedges") || has("invalid") || has("closed solid") {
         "validation"

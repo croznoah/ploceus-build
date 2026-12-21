@@ -18,8 +18,9 @@ refusing more.
   are listed in place, not copied.
 - `manifest.tsv`: one line per design: name, path, source, its ranged params, what it is
   expected to come to (one of four outcomes, below), its time budget in ms and a note.
-- `sweep_points.tsv`: per swept design, its number of sweep points and every point that was
-  not valid when recorded (`panda sweep-all --record-points`). Every other point built valid.
+- `sweep_points.tsv`: per swept design, every sweep point built when it was recorded and what
+  it came to (`panda sweep-all --record-points`). A point recorded valid must stay valid; a
+  point never recorded is not presumed either way.
 - `refusals/`: failure records kept from long fuzz runs (`fuzz_nightly --out
   corpus/refusals/fuzz.tsv`): every refused operation deduplicated by signature with a count,
   every failure case by case.
