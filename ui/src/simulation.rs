@@ -1,14 +1,9 @@
-//! Simulation stage tab: what the build simulated for the open design, read from
-//! its last build (`real::Build`): every `check` with pass, fail or not measured
-//! and why, the load tests (`check moves(part, load: …, at: …)`) with where the
-//! load pushes and how far the part goes, the physics problems the build found
-//! (parts that come loose or fall, with their fixes) and the build's own list of
-//! what it checked and what it did not. The 3D view marks where each result is.
-//!
-//! The kernel has no stress solver yet (no FEA, plate or beam models, no thermal
-//! or airflow), so there is no result field and nothing here pretends there is.
-//! "Add a load test" writes a `check moves(…)` line to the `.weave` source, the
-//! same text the Code tab and the agent edit, and the design rebuilds.
+//! Native simulation workspace. Design checks come from the build. The
+//! interactive surface study runs independently and never modifies the source.
+mod field;
+mod panel;
+mod runs;
+mod viewport;
 
 use std::collections::HashMap;
 
@@ -23,16 +18,59 @@ use crate::theme::{Theme, hex, mix, mono, sans};
 use crate::viewer::{Camera, RenderOpts, View};
 use crate::widgets::{self, lerp_color};
 
-const PANEL_W: f32 = 380.0;
-
 #[derive(Default)]
 struct Sim {
     view: View,
+    framed_part: Option<&'static str>,
     /// The check whose marker is picked out in the view.
     selected: Option<usize>,
     form: Form,
-    /// The first framing was moved left of the panel.
-    shifted: bool,
+    width: Option<f32>,
+    height: Option<f32>,
+    mode: usize,
+    wire: bool,
+    axis: Option<usize>,
+    cut: f32,
+    build: Option<u32>,
+    choice: usize,
+    case: usize,
+    metric: usize,
+    probe: Option<(usize, u32)>,
+    study: field::Study,
+    archive: runs::Archive,
+    sample: Option<(Vec3, f32)>,
+    fraction: f32,
+    amplification: f32,
+    phase: f32,
+    playing: bool,
+    cube_drag: Option<(Pos2, bool)>,
+    tween: Option<(f64, Camera, Camera)>,
+}
+impl Sim {
+    fn historical(&self) -> bool {
+        self.study.current.as_ref().is_some_and(|r| r.revision != self.archive.revision)
+    }
+    fn open_run(&mut self, run: runs::Run, frame: &Frame<'_>, ctx: &egui::Context) {
+        if let Some(m) = &frame.build.analysis
+            && let Some(index) = frame.choices.iter().position(|(i, p)| run.part == *p && run.case == m.loads[*i].name)
+        {
+            self.choice = index;
+        }
+        self.reset_field();
+        self.mode = 1;
+        self.probe = None;
+        self.view.fitted = false;
+        self.study.restore(run, &self.archive, ctx.clone());
+        ctx.request_repaint();
+    }
+    fn reset_field(&mut self) {
+        self.study = Default::default();
+        self.sample = None;
+        self.fraction = 1.;
+        self.amplification = 1.;
+        self.playing = false;
+        self.selected = None;
+    }
 }
 
 struct Form {
@@ -57,8 +95,6 @@ const TOWARD: [&str; 7] = ["-z (weight)", "+z", "+x", "-x", "+y", "-y", ""];
 #[derive(Default)]
 pub struct SimulationState {
     sims: HashMap<u32, Sim>,
-    cube_drag: Option<(Pos2, bool)>,
-    tween: Option<(f64, Camera, Camera)>,
 }
 
 // ---------------------------------------------------------------- reading the build
@@ -97,7 +133,12 @@ fn dir(word: &str) -> Option<Vec3> {
 fn read(c: &Check, b: &Build) -> Read {
     let part = c.text.split_once('(').and_then(|(_, r)| r.split([',', ')']).next()).map(str::trim).and_then(|n| b.part(n)).map(|p| p.name);
     let value = c.detail.split_once(" is ").map(|(_, r)| {
-        let end = r.find([':', ',', '(']).unwrap_or(r.len()).min(r.find(" under ").unwrap_or(r.len())).min(r.find(" at ").unwrap_or(r.len())).min(r.find(" after ").unwrap_or(r.len()));
+        let end = r
+            .find([':', ',', '('])
+            .unwrap_or(r.len())
+            .min(r.find(" under ").unwrap_or(r.len()))
+            .min(r.find(" at ").unwrap_or(r.len()))
+            .min(r.find(" after ").unwrap_or(r.len()));
         r[..end].trim().to_string()
     });
     let load = c.detail.split_once("under ").and_then(|(_, r)| {
@@ -106,7 +147,8 @@ fn read(c: &Check, b: &Build) -> Read {
         let toward = c.text.split_once("toward:").and_then(|(_, r)| r.split_whitespace().next()).and_then(dir).unwrap_or(-Vec3::Z);
         Some((p, force.to_string(), toward))
     });
-    let at = c.detail.split_once("near ").and_then(|(_, r)| triple(r));
+    let at =
+        c.detail.split_once("near ").and_then(|(_, r)| triple(r)).or_else(|| c.detail.split_once(" is ")?.1.split_once(" at ").and_then(|(_, r)| triple(r)));
     Read { part, value: value.filter(|v| !v.is_empty() && v.len() < 24), load, at }
 }
 
@@ -115,12 +157,29 @@ fn physics(d: &Diag) -> bool {
     d.code.starts_with("W054") || d.code.starts_with("E054")
 }
 
-/// Notes on how the design stands and holds up, as modelled.
-fn physics_note(n: &str) -> bool {
-    !n.starts_with("checked: ") && (n.starts_with("stands on the table") || n.contains("tips over") || n.contains("water") || n.contains("let go"))
+// ---------------------------------------------------------------- the tab
+
+type Case = ploceus_eval::loads::LoadCase;
+
+/// Data shared by the viewport and panel during one frame.
+struct Frame<'a> {
+    project: &'a crate::data::Project,
+    build: &'a Build,
+    reads: &'a [Read],
+    valid: bool,
+    building: bool,
+    case: Option<&'a Case>,
+    choices: &'a [(usize, &'static str)],
 }
 
-// ---------------------------------------------------------------- the tab
+#[derive(Default)]
+struct Actions {
+    run: Option<runs::Run>,
+    ask: Option<String>,
+    write: Option<String>,
+    fine: Option<(String, String)>,
+    export: bool,
+}
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = widgets::theme(ui.ctx());
@@ -139,273 +198,84 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         return;
     };
     let shown = crate::real::get(project.model);
+
     let mut st = std::mem::take(&mut app.editor.simulation);
     let sim = st.sims.entry(project.id).or_default();
-    if sim.selected.is_some_and(|i| i >= b.checks.len()) {
+    let reads: Vec<_> = b.checks.iter().map(|c| read(c, &b)).collect();
+    let valid = b.errors == 0 && shown.as_ref().is_some_and(|model| std::sync::Arc::ptr_eq(model, &b));
+    let cases = b.analysis.as_ref().map(|m| m.loads.as_slice()).unwrap_or_default();
+    let choices: Vec<_> = cases
+        .iter()
+        .enumerate()
+        .flat_map(|(index, c)| {
+            b.parts
+                .iter()
+                .filter(move |p| {
+                    !p.reference
+                        && c.supports.iter().any(|s| s.part == p.name)
+                        && (c.loads.iter().any(|l| l.part == p.name) || c.gravity.as_ref().is_some_and(|g| g.parts.iter().any(|x| x.0 == p.name)))
+                })
+                .map(move |p| (index, p.name))
+        })
+        .collect();
+    if sim.build != Some(doc.builds_done) {
+        if sim.build.is_none() {
+            sim.mode = usize::from(!b.checks.is_empty() || !choices.is_empty());
+        }
+        sim.build = Some(doc.builds_done);
+        sim.archive = runs::Archive::open(&doc.path, &b.revision);
         sim.selected = None;
+        sim.probe = None;
+        sim.case = sim.case.min(cases.len().saturating_sub(1));
+        sim.choice = sim.choice.min(choices.len().saturating_sub(1));
+        sim.reset_field();
     }
-    let reads: Vec<Read> = b.checks.iter().map(|c| read(c, &b)).collect();
-
-    // ---- the 3D view, with the result markers
-    let aside = widgets::floating_rect(rect, PANEL_W.min(rect.width() * 0.5));
-    let resp = ui.interact(rect, ui.scope_id().with("sim-viewport"), Sense::click_and_drag());
-    let mut tints = vec![];
-    for (c, r) in b.checks.iter().zip(&reads) {
-        if let (Some(false), Some(p)) = (c.pass, r.part) {
-            tints.push((p, t.bad, 0.35));
-        }
-    }
-    let mut highlights = vec![];
-    if sim.form.open
-        && let Some(sb) = &shown
-        && let Some((pn, feat)) = sim.form.at.split_once('.')
-        && let Some(p) = sb.part(pn)
+    let choice = choices.get(sim.choice).copied();
+    if valid
+        && sim.mode == 1
+        && !building
+        && !sim.study.busy()
+        && sim.study.result.is_none()
+        && sim.study.error.is_none()
+        && let Some((i, part)) = choice
     {
-        for (i, f) in p.faces.iter().enumerate() {
-            if f.feature == feat {
-                highlights.push((p.name, i as u32, t.accent, 0.55));
-            }
+        if let Some(run) = sim.archive.latest(part, &cases[i].name) {
+            sim.study.restore(run.clone(), &sim.archive, ui.ctx().clone());
+        } else {
+            sim.study.start(b.analysis.clone().unwrap(), part.into(), cases[i].name.clone(), false, &sim.archive, ui.ctx().clone());
         }
     }
-    if let (Some(renderer), Some(rs)) = (app.renderer.as_mut(), app.rs.clone()) {
-        let o = RenderOpts { background: Some(t.viewer), dark: t.dark, edges: true, tints, highlights, ..Default::default() };
-        sim.view.show(ui, renderer, &rs, rect, &resp, project.model, project.theme, o);
-    }
-    // The view frames the design in the whole stage: move it left of the panel, a little further out.
-    if !sim.shifted && sim.view.fitted {
-        sim.shifted = true;
-        let right = rect.right() - aside.left();
-        let cam = &mut sim.view.cam;
-        cam.dist *= (rect.width() / (rect.width() - right).max(100.0)).min(1.8);
-        let per_px = 2.0 * cam.dist * (cam.fov / 2.0).to_radians().tan() / rect.height();
-        let side = (-cam.dir()).cross(Vec3::Z).normalize_or_zero();
-        cam.target += side * (right / 2.0) * per_px;
-        ui.ctx().request_repaint();
-    }
-    if let Some(face) = view_cube(ui, &mut sim.view.cam, pos2(rect.left() + 70.0, rect.top() + 66.0), &t, &mut st.cube_drag, &mut st.tween) {
-        sim.view.stop_tween();
-        sim.view.cam.face(face);
-    }
-    // Picking where a new load pushes: click a face.
-    let was_picking = sim.form.picking;
-    if sim.form.picking {
-        ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
-        if resp.clicked()
-            && let (Some(p), Some(sb)) = (resp.interact_pointer_pos(), &shown)
-        {
-            let (o, d) = sim.view.cam.ray(pos2(p.x - rect.left(), p.y - rect.top()), rect.size());
-            if let Some((part, face)) = pick(sb, o, d) {
-                let f = &sb.parts[part].faces[face as usize];
-                if !sb.parts[part].reference && !f.feature.is_empty() {
-                    sim.form.part = sb.parts[part].name.to_string();
-                    sim.form.at = format!("{}.{}", sb.parts[part].name, f.feature);
-                    sim.form.picking = false;
-                }
-            }
+    let busy = sim.study.busy();
+    sim.study.poll(&mut sim.archive);
+    if busy && !sim.study.busy() {
+        sim.sample = None;
+        if sim.historical() {
+            sim.view.fitted = false;
         }
     }
-    let painter = ui.painter().clone().with_clip_rect(Rect::from_min_max(rect.min, pos2(aside.left() - 4.0, rect.bottom())));
-    let mut clicked_pin = None;
-    for (i, (c, r)) in b.checks.iter().zip(&reads).enumerate() {
-        let col = match c.pass {
-            Some(true) => t.ok,
-            Some(false) => t.bad,
-            None => t.muted,
-        };
-        let sel = sim.selected == Some(i);
-        let proj = |p: Vec3| sim.view.cam.project(p, rect.size()).map(|s| rect.min + s.to_vec2());
-        let mut spot = None;
-        if let Some((p, force, toward)) = &r.load
-            && let (Some(a), Some(tip)) = (proj(*p - *toward * 18.0), proj(*p))
-        {
-            arrow(&painter, a, tip, if sel { t.text } else { t.text2 }, if sel { 2.4 } else { 1.6 });
-            label(&painter, &t, a + vec2(8.0, -10.0), force, t.text2);
-            spot = Some(tip);
-        }
-        if spot.is_none()
-            && let Some(p) = r.at
-        {
-            spot = proj(p);
-        }
-        if let Some(s) = spot {
-            let rad = if sel { 7.5 } else { 5.5 };
-            painter.circle(s, rad, col, Stroke::new(2.0, t.surface));
-            let text = r.value.clone().unwrap_or_else(|| format!("{}", i + 1));
-            label(&painter, &t, s + vec2(10.0, 4.0), &text, if sel { t.text } else { col });
-            if resp.clicked() && !was_picking && resp.interact_pointer_pos().is_some_and(|q| q.distance(s) < 12.0) {
-                clicked_pin = Some(i);
-            }
-        }
-    }
-    for c in &b.loads {
-        for (p, d, size) in &c.arrows {
-            let proj = |p: Vec3| sim.view.cam.project(p, rect.size()).map(|s| rect.min + s.to_vec2());
-            if let (Some(a), Some(tip)) = (proj(*p - *d * 18.0), proj(*p)) {
-                arrow(&painter, a, tip, t.accent, 2.0);
-                let name = if b.loads.len() > 1 { format!("{size} ({})", c.name) } else { size.clone() };
-                label(&painter, &t, a + vec2(8.0, -10.0), &name, t.accent);
-            }
-        }
-    }
-    if let Some(i) = clicked_pin {
-        sim.selected = Some(i);
-    }
-    if resp.dragged() || resp.is_pointer_button_down_on() {
-        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-    }
+    let (stage, aside, grip, color) = split(ui, rect, sim, &t);
+    let mut actions = Actions::default();
 
-    // ---- the details panel
-    widgets::floating_panel(ui, aside, &t, "sim-panel");
-    let inner = aside.shrink2(vec2(18.0, 16.0));
-    let mut pui = widgets::child(ui, inner, ("sim-panel-ui", project.id));
-    pui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-    let mut write: Option<String> = None;
-    let mut fine: Option<(String, String)> = None;
-    egui::ScrollArea::vertical().id_salt(("sim-scroll", project.id)).auto_shrink([false, false]).show(&mut pui, |ui| {
-        ui.set_width(inner.width() - 10.0);
-        let (pass, fail, open) = b.checks.iter().fold((0, 0, 0), |a, c| match c.pass {
-            Some(true) => (a.0 + 1, a.1, a.2),
-            Some(false) => (a.0, a.1 + 1, a.2),
-            None => (a.0, a.1, a.2 + 1),
-        });
-        ui.label(RichText::new("Simulation").font(sans(17.0, 700)).color(t.text));
-        let mut head = vec![];
-        if !b.checks.is_empty() {
-            head.push(format!("{pass} passed"));
-            if fail > 0 {
-                head.push(format!("{fail} failed"));
-            }
-            if open > 0 {
-                head.push(format!("{open} not measured"));
-            }
-        }
-        head.push(if building { "building…".to_string() } else { format!("built in {:.0} ms", b.total_ms) });
-        ui.label(RichText::new(head.join(" · ")).font(sans(12.5, 500)).color(t.muted));
-        if building {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-        }
-        // A build with errors: say so, with the first error and its fix.
-        if b.errors > 0 {
-            box_frame(ui, t.bad_bg, |ui| {
-                ui.label(RichText::new(format!("The last build has {} error{}; the view shows the last good one.", b.errors, if b.errors == 1 { "" } else { "s" })).font(sans(12.5, 600)).color(t.bad));
-                for d in b.diags.iter().filter(|d| d.error).take(2) {
-                    ui.label(RichText::new(format!("error[{}] line {}: {}", d.code, d.line, d.message)).font(sans(12.0, 500)).color(t.text));
-                    if let Some(f) = &d.fix {
-                        ui.label(RichText::new(format!("fix: {f}")).font(sans(12.0, 400)).color(t.text2));
-                    }
-                }
-            });
-        }
+    let mut stage_ui = widgets::child(ui, stage, ("simulation-view", project.id));
+    let case = cases.get(choice.map_or(sim.case, |c| c.0));
+    let frame = Frame { project: &project, build: &b, reads: &reads, valid, building, case, choices: &choices };
+    viewport::show(app, &mut stage_ui, stage, sim, &t, &frame, shown.as_deref(), &mut actions.ask);
+    let doc = &app.docs[&id];
 
-        // Loads and supports, what the tiered structural solve found, and the checks that read it.
-        let structural: Vec<usize> = (0..b.checks.len()).filter(|&i| is_structural(&b.checks[i].text)).collect();
-        section(ui, &t, "Loads and strength");
-        if b.loads.is_empty() {
-            ui.label(RichText::new("No loads. A `load 5 N at part.face toward -z` line with a `fixed part.face` line makes a load case: every build solves it with the reduced models (beam, plate), and `check stress(...)`, `deflection(...)` or `safety_factor(...)` lines run FEA when it is close to the limit.").font(sans(12.0, 400)).color(t.muted));
-        }
-        for c in &b.loads {
-            box_frame(ui, t.bg2, |ui| {
-                ui.label(RichText::new(format!("case {}", c.head)).font(sans(12.5, 650)).color(t.text));
-                for l in &c.lines {
-                    ui.label(RichText::new(l).font(sans(12.0, 400)).color(t.text2));
-                }
-            });
-            let tag = format!(" case {}", c.name);
-            for n in b.notes.iter().filter(|n| (n.starts_with("structural: ") || n.starts_with("stress concentration: ")) && (n.contains(&format!("{tag},")) || n.contains(&format!("{tag}:")))) {
-                ui.label(RichText::new(n).font(sans(12.0, 400)).color(t.text2));
-            }
-        }
-        for n in b.notes.iter().filter(|n| n.starts_with("structural: ") && !b.loads.iter().any(|c| n.contains(&format!(" case {}", c.name)))) {
-            ui.label(RichText::new(n).font(sans(12.0, 400)).color(t.text2));
-        }
-        for d in b.diags.iter().filter(|d| d.code.starts_with("W064") || d.code.starts_with("E064")) {
-            box_frame(ui, if d.error { t.bad_bg } else { t.warn_bg }, |ui| {
-                ui.label(RichText::new(format!("{}[{}] line {}", if d.error { "error" } else { "warning" }, d.code, d.line)).font(mono(11.5, 650)).color(if d.error { t.bad } else { t.warn }));
-                ui.label(RichText::new(&d.message).font(sans(12.5, 500)).color(t.text));
-                if let Some(f) = &d.fix {
-                    ui.label(RichText::new(format!("fix: {f}")).font(sans(12.0, 400)).color(t.text2));
-                }
-            });
-        }
-        for &i in &structural {
-            if check_row(ui, &t, &b.checks[i], &reads[i], i, sim.selected == Some(i)) {
-                sim.selected = if sim.selected == Some(i) { None } else { Some(i) };
-            }
-            let c = &b.checks[i].text;
-            let (word, to) = if c.contains("fine: true") { ("Back to the automatic tier", without_fine(c)) } else { ("Run fine FEA (up to 20 s)", with_fine(c)) };
-            if let Some(to) = to
-                && !building
-                && ui.add(egui::Label::new(RichText::new(word).font(sans(12.0, 600)).color(t.accent)).sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand).clicked()
-            {
-                fine = Some((c.clone(), to));
-            }
-        }
-
-        // Load tests, then the other checks.
-        let loads: Vec<usize> = (0..b.checks.len()).filter(|&i| b.checks[i].text.starts_with("moves(")).collect();
-        let others: Vec<usize> = (0..b.checks.len()).filter(|i| !loads.contains(i) && !structural.contains(i)).collect();
-        section(ui, &t, "Load tests");
-        if loads.is_empty() {
-            ui.label(RichText::new("None yet. A load test is a `check moves(part, load: …, at: …) <= … mm`: the build settles the part on what holds it, pushes it with the load and reports how far it goes and what stops it.").font(sans(12.0, 400)).color(t.muted));
-        }
-        for &i in &loads {
-            if check_row(ui, &t, &b.checks[i], &reads[i], i, sim.selected == Some(i)) {
-                sim.selected = if sim.selected == Some(i) { None } else { Some(i) };
-            }
-        }
-        form(ui, &t, &mut sim.form, &b, &mut write);
-
-        section(ui, &t, "Other checks");
-        if others.is_empty() {
-            ui.label(RichText::new("No other `check` lines in this design.").font(sans(12.0, 400)).color(t.muted));
-        }
-        for &i in &others {
-            if check_row(ui, &t, &b.checks[i], &reads[i], i, sim.selected == Some(i)) {
-                sim.selected = if sim.selected == Some(i) { None } else { Some(i) };
-            }
-        }
-
-        // What the settling and standing found without being asked.
-        let probs: Vec<&Diag> = b.diags.iter().filter(|d| physics(d)).collect();
-        let notes: Vec<&String> = b.notes.iter().filter(|n| physics_note(n)).collect();
-        section(ui, &t, "Standing and holding");
-        if probs.is_empty() && notes.is_empty() {
-            ui.label(RichText::new("Nothing to report.").font(sans(12.0, 400)).color(t.muted));
-        }
-        for d in probs {
-            box_frame(ui, if d.error { t.bad_bg } else { t.warn_bg }, |ui| {
-                ui.label(RichText::new(format!("{}[{}] line {}", if d.error { "error" } else { "warning" }, d.code, d.line)).font(mono(11.5, 650)).color(if d.error { t.bad } else { t.warn }));
-                ui.label(RichText::new(&d.message).font(sans(12.5, 500)).color(t.text));
-                if let Some(f) = &d.fix {
-                    ui.label(RichText::new(format!("fix: {f}")).font(sans(12.0, 400)).color(t.text2));
-                }
-            });
-        }
-        for n in notes {
-            ui.label(RichText::new(n).font(sans(12.0, 400)).color(t.text2));
-        }
-
-        // The build's own account of what it checked and what it did not.
-        if let Some(n) = b.notes.iter().find(|n| n.starts_with("checked: ")) {
-            section(ui, &t, "What the build checked");
-            let (yes, no) = n["checked: ".len()..].split_once(". Not checked: ").unwrap_or((&n["checked: ".len()..], ""));
-            for item in yes.split("; ") {
-                ui.horizontal_top(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(14.0, 16.0), Sense::hover());
-                    icons::paint(ui.painter(), icons::CIRCLE_CHECK, r.center(), 12.0, t.ok);
-                    ui.add(egui::Label::new(RichText::new(item).font(sans(12.0, 400)).color(t.text2)).wrap());
-                });
-            }
-            if !no.is_empty() {
-                ui.add_space(2.0);
-                ui.label(RichText::new(format!("Not checked: {no}")).font(sans(12.0, 400)).color(t.muted));
-            }
-        }
-        ui.add_space(4.0);
-        ui.label(RichText::new("Markers show where a check measured, arrows the loads, and a red part failed a check. The structural solve reports numbers and where they peak, not a field, so the view draws no stress colours; there is no thermal or airflow solver.").font(sans(11.5, 400)).color(t.muted));
-        ui.add_space(8.0);
-    });
-
+    panel::show(ui, aside, sim, &t, &frame, &doc.log, &mut actions);
+    ui.painter().rect_filled(grip, 2., color);
+    let Actions { ask, write, fine, export, run } = actions;
+    if let Some(run) = run {
+        sim.open_run(run, &frame, ui.ctx());
+    }
+    if export {
+        let result = report(&doc.path, &b, sim);
+        app.notify(result.unwrap_or_else(|e| format!("Report export failed · {e}")));
+    }
+    if let Some(prompt) = ask {
+        app.editor.side_open = true;
+        app.editor.chat.suggest(&prompt);
+    }
     // Fine FEA on a structural check: `fine: true` in its call, written into the source.
     if let Some((text, to)) = fine
         && let Some(doc) = app.docs.get_mut(&id)
@@ -430,7 +300,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         doc.text.push_str(&line);
         doc.text.push('\n');
         doc.edited(now);
-        let saved = if clean { doc.save().map(|_| " and saved").unwrap_or(" (not saved: could not write the file)") } else { " (unsaved, with your other edits)" };
+        let saved =
+            if clean { doc.save().map(|_| " and saved").unwrap_or(" (not saved: could not write the file)") } else { " (unsaved, with your other edits)" };
         app.notify(format!("Added `{line}`{saved}"));
     }
     app.editor.simulation = st;
@@ -465,50 +336,70 @@ fn without_fine(text: &str) -> Option<String> {
     text.contains(", fine: true").then(|| text.replacen(", fine: true", "", 1))
 }
 
-/// The face a ray hits first: (part, face).
-fn pick(b: &Build, o: Vec3, d: Vec3) -> Option<(usize, u32)> {
-    let mut best: Option<(f32, usize, u32)> = None;
-    for (pi, p) in b.parts.iter().enumerate() {
-        for (ti, [a, bb, c]) in p.tris.iter().enumerate() {
-            let (e1, e2) = (*bb - *a, *c - *a);
-            let h = d.cross(e2);
-            let det = e1.dot(h);
-            if det.abs() < 1e-9 {
-                continue;
-            }
-            let s = o - *a;
-            let u = s.dot(h) / det;
-            if !(0.0..=1.0).contains(&u) {
-                continue;
-            }
-            let q = s.cross(e1);
-            let v = d.dot(q) / det;
-            if v < 0.0 || u + v > 1.0 {
-                continue;
-            }
-            let dist = e2.dot(q) / det;
-            if dist > 0.0 && best.is_none_or(|x| dist < x.0) {
-                best = Some((dist, pi, p.tri_face.get(ti).copied().unwrap_or(0)));
-            }
-        }
+fn split(ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme) -> (Rect, Rect, Rect, Color32) {
+    let stacked = rect.width() < 620.;
+    let size = if stacked { &mut sim.height } else { &mut sim.width };
+    let (extent, default, min, max) = if stacked {
+        (rect.height(), rect.height() * 0.58, 200f32.min(rect.height() / 2.), rect.height() - 270.)
+    } else {
+        (rect.width(), 340f32.min(rect.width() * 0.32), 286., rect.width() - 330.)
+    };
+    let d = size.unwrap_or(default).clamp(min, max.max(min));
+    let mut view = rect;
+    let mut panel = rect;
+    let mut bar = rect;
+    if stacked {
+        view.max.y -= d;
+        panel.min.y = view.bottom();
+        bar.min.y = panel.top() - 5.;
+        bar.max.y = panel.top() + 5.;
+    } else {
+        view.max.x -= d;
+        panel.min.x = view.right();
+        bar.min.x = panel.left() - 5.;
+        bar.max.x = panel.left() + 5.;
     }
-    best.map(|x| (x.1, x.2))
+    let drag = ui.interact(bar, ui.scope_id().with("resize-simulation"), Sense::click_and_drag()).on_hover_cursor(if stacked {
+        CursorIcon::ResizeVertical
+    } else {
+        CursorIcon::ResizeHorizontal
+    });
+    if drag.double_clicked() {
+        *size = None;
+    } else if drag.dragged()
+        && let Some(p) = drag.interact_pointer_pos()
+    {
+        *size = Some((extent - if stacked { p.y - rect.top() } else { p.x - rect.left() }).clamp(min, max.max(min)));
+    }
+    ui.painter().rect_filled(bar, 0., t.line);
+    let grip = Rect::from_center_size(bar.center(), if stacked { vec2(38., 4.) } else { vec2(4., 38.) });
+
+    if stacked {
+        view.max.y -= 1.;
+    } else {
+        view.max.x -= 1.;
+    }
+    (view, panel, grip, if drag.hovered() || drag.dragged() { t.text2 } else { t.line2 })
 }
 
-fn arrow(p: &egui::Painter, from: Pos2, to: Pos2, col: Color32, w: f32) {
-    p.line_segment([from, to], Stroke::new(w, col));
-    let d = (to - from).normalized();
-    let n = vec2(-d.y, d.x);
-    p.add(Shape::convex_polygon(vec![to, to - d * 9.0 + n * 4.5, to - d * 9.0 - n * 4.5], col, Stroke::NONE));
+fn number(v: f32) -> String {
+    if v != 0. && v.abs() < 0.001 { format!("{v:.2e}") } else { trim(v as f64) }
 }
 
-fn label(p: &egui::Painter, t: &Theme, at: Pos2, text: &str, col: Color32) {
-    let g = p.layout_no_wrap(text.to_string(), mono(11.5, 650), col);
-    let r = Rect::from_min_size(at, g.size() + vec2(10.0, 6.0));
-    p.rect_filled(r, widgets::cr(6.0), t.surface.gamma_multiply(0.92));
-    p.galley(r.min + vec2(5.0, 3.0), g, col);
+fn intersection([a, b, c]: [Vec3; 3], o: Vec3, d: Vec3, clip: Option<(Vec3, f32)>) -> Option<(f32, f32, f32)> {
+    let (e1, e2) = (b - a, c - a);
+    let h = d.cross(e2);
+    let det = e1.dot(h);
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let s = o - a;
+    let u = s.dot(h) / det;
+    let q = s.cross(e1);
+    let v = d.dot(q) / det;
+    let dist = e2.dot(q) / det;
+    (u >= 0. && v >= 0. && u + v <= 1. && dist > 0. && clip.is_none_or(|(n, k)| (o + d * dist).dot(n) <= k)).then_some((dist, u, v))
 }
-
 fn empty(ui: &mut Ui, rect: Rect, t: &Theme, title: &str, body: &str) {
     let p = ui.painter();
     let c = rect.center();
@@ -519,125 +410,55 @@ fn empty(ui: &mut Ui, rect: Rect, t: &Theme, title: &str, body: &str) {
     p.galley(pos2(c.x - w / 2.0, c.y + 8.0), g, t.muted);
 }
 
-fn section(ui: &mut Ui, t: &Theme, title: &str) {
-    ui.add_space(10.0);
-    ui.label(RichText::new(title).font(sans(13.5, 680)).color(t.text));
-}
-
-fn box_frame(ui: &mut Ui, fill: Color32, add: impl FnOnce(&mut Ui)) {
-    egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(10, 8)).corner_radius(widgets::cr(10.0)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        add(ui);
-    });
-}
-
-/// One check: its status, the line as written, the value and the build's words. Returns
-/// whether it was clicked.
-fn check_row(ui: &mut Ui, t: &Theme, c: &Check, r: &Read, i: usize, sel: bool) -> bool {
-    let (ic, col, word) = match c.pass {
-        Some(true) => (icons::CIRCLE_CHECK, t.ok, "pass"),
-        Some(false) => (icons::CIRCLE_X, t.bad, "FAIL"),
-        None => (icons::CIRCLE_HELP, t.muted, "not measured"),
-    };
-    let id = Id::NULL.with(("sim-check", i));
-    let hovered = ui.ctx().data(|m| m.get_temp::<bool>(id)).unwrap_or(false);
-    let fill = if sel { t.accent_bg } else if hovered { mix(t.surface, 0.5, t.bg2) } else { Color32::TRANSPARENT };
-    let out = egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(8, 6)).corner_radius(widgets::cr(10.0)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal_top(|ui| {
-            let (rr, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
-            icons::paint(ui.painter(), ic, rr.center(), 14.0, col);
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(word).font(sans(11.5, 700)).color(col));
-                    if let Some(v) = &r.value {
-                        ui.label(RichText::new(v).font(mono(12.5, 700)).color(t.text));
-                    }
-                    if let Some((_, f, _)) = &r.load {
-                        ui.label(RichText::new(format!("under {f}")).font(sans(11.5, 500)).color(t.muted));
-                    }
-                });
-                ui.label(RichText::new(&c.text).font(mono(11.5, 600)).color(t.text));
-                if !c.detail.is_empty() {
-                    ui.label(RichText::new(&c.detail).font(sans(12.0, 400)).color(t.text2));
-                }
-            });
-        });
-    });
-    let resp = ui.interact(out.response.rect, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    ui.ctx().data_mut(|m| m.insert_temp(id, resp.hovered()));
-    resp.clicked()
-}
-
-/// "Add a load test": part, load, where and which way it pushes, and the limit, written
-/// as a `check moves(…)` line.
-fn form(ui: &mut Ui, t: &Theme, f: &mut Form, b: &Build, write: &mut Option<String>) {
-    let parts: Vec<&str> = b.parts.iter().filter(|p| !p.reference).map(|p| p.name).collect();
-    if parts.is_empty() {
-        return;
+fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<String> {
+    use std::io::Write;
+    let dir = path.with_file_name("exports");
+    std::fs::create_dir_all(&dir)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let file = dir.join(format!("{}-simulation-{stamp}.md", path.file_stem().unwrap_or_default().to_string_lossy()));
+    let mut w = std::fs::File::create_new(&file)?;
+    writeln!(w, "# Simulation report\n\n{}\n", path.display())?;
+    if sim.historical() {
+        writeln!(w, "Earlier revision · saved surface results only.\n")?;
+    } else {
+        writeln!(w, "{} errors · {} warnings\n", b.errors, b.warnings)?;
     }
-    if !f.open {
-        if ui.add(egui::Button::new(RichText::new("+ Add a load test").font(sans(12.5, 600)).color(t.text))).clicked() {
-            f.open = true;
-            if !parts.contains(&f.part.as_str()) {
-                f.part = parts[0].to_string();
-            }
+    if let (Some(f), Some(run)) = (&sim.study.result, &sim.study.current) {
+        let (case, part) = (&run.case, &run.part);
+        writeln!(w, "## {part} · {case} · {} FEA\n\n{}\n", if f.fine { "Fine" } else { "Standard" }, f.stats)?;
+        for (i, (name, unit)) in field::METRICS.iter().enumerate() {
+            writeln!(w, "- {name} (surface) from {} to {} {unit}", number(f.range[i].0), number(f.range[i].1))?;
         }
-        return;
+        for (label, v) in &f.forces {
+            writeln!(w, "- {label} force (N) · X {} · Y {} · Z {}", trim(v[0]), trim(v[1]), trim(v[2]))?;
+        }
+        for n in &f.notes {
+            writeln!(w, "- {n}")?;
+        }
     }
-    box_frame(ui, mix(t.surface, 0.5, t.bg2), |ui| {
-        ui.label(RichText::new("New load test").font(sans(12.5, 650)).color(t.text));
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("part").font(sans(12.0, 500)).color(t.muted));
-            for p in &parts {
-                if ui.selectable_label(f.part == *p, RichText::new(*p).font(mono(11.5, 600))).clicked() && f.part != *p {
-                    f.part = p.to_string();
-                    f.at.clear();
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("load").font(sans(12.0, 500)).color(t.muted));
-            ui.add(egui::TextEdit::singleline(&mut f.load).desired_width(80.0).font(mono(12.0, 500)).hint_text("2 kg or 20 N"));
-            ui.label(RichText::new("moves at most").font(sans(12.0, 500)).color(t.muted));
-            ui.add(egui::TextEdit::singleline(&mut f.limit).desired_width(40.0).font(mono(12.0, 500)));
-            ui.label(RichText::new("mm").font(sans(12.0, 500)).color(t.muted));
-        });
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("at").font(sans(12.0, 500)).color(t.muted));
-            ui.add(egui::TextEdit::singleline(&mut f.at).desired_width(150.0).font(mono(12.0, 500)).hint_text("part.feature"));
-            let pick = if f.picking { "click a face…" } else { "pick in view" };
-            if ui.selectable_label(f.picking, RichText::new(pick).font(sans(12.0, 500))).clicked() {
-                f.picking = !f.picking;
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("toward").font(sans(12.0, 500)).color(t.muted));
-            for (k, w) in TOWARD.iter().enumerate().take(6) {
-                if ui.selectable_label(f.toward == k, RichText::new(*w).font(mono(11.5, 500))).clicked() {
-                    f.toward = k;
-                }
-            }
-        });
-        let line = load_line(f);
-        match &line {
-            Ok(l) => ui.label(RichText::new(l).font(mono(11.5, 500)).color(t.text2)),
-            Err(e) => ui.label(RichText::new(e).font(sans(12.0, 500)).color(t.warn)),
-        };
-        ui.horizontal(|ui| {
-            if ui.add_enabled(line.is_ok(), egui::Button::new(RichText::new("Add to the design").font(sans(12.5, 650)))).clicked() {
-                *write = line.ok();
-                f.open = false;
-                f.picking = false;
-            }
-            if ui.button(RichText::new("Cancel").font(sans(12.5, 500))).clicked() {
-                f.open = false;
-                f.picking = false;
-            }
-        });
-    });
+    if sim.historical() {
+        return Ok(format!("Exported {}", file.display()));
+    }
+    writeln!(w, "\n## Design checks\n")?;
+    for c in &b.checks {
+        writeln!(
+            w,
+            "- {} · `{}` — {}",
+            match c.pass {
+                Some(true) => "Passed",
+                Some(false) => "Failed",
+                None => "Not measured",
+            },
+            c.text,
+            c.detail
+        )?;
+    }
+    if let Some(e) = &sim.study.error {
+        writeln!(w, "\nField solve failed · {e}")?;
+    }
+    writeln!(w, "\n## Build details\n\n```text\n{}\n```", b.digest)?;
+    Ok(format!("Exported {}", file.display()))
 }
-
 /// The `check` line the form writes, or what is missing.
 fn load_line(f: &Form) -> Result<String, String> {
     let load = f.load.trim();
@@ -663,7 +484,6 @@ fn trim(x: f64) -> String {
 }
 
 // ---------------------------------------------------------------- easing and transitions (view cube)
-
 
 /// `cubic-bezier(x1, y1, x2, y2)`, solved for x the way browsers do (Newton, then bisection).
 #[derive(Clone, Copy)]
@@ -791,7 +611,14 @@ fn trc(ui: &Ui, id: Id, target: Color32, dur: f32, curve: Bezier) -> Color32 {
 
 /// `ViewCube.svelte`: a 60px CSS cube turned with the camera; drag to orbit. Returns
 /// the face clicked (lowercase), which the caller turns to with `viewOrbit`'s tween.
-pub(crate) fn view_cube(ui: &mut Ui, cam: &mut Camera, c: Pos2, t: &Theme, drag: &mut Option<(Pos2, bool)>, tween: &mut Option<(f64, Camera, Camera)>) -> Option<&'static str> {
+pub(crate) fn view_cube(
+    ui: &mut Ui,
+    cam: &mut Camera,
+    c: Pos2,
+    t: &Theme,
+    drag: &mut Option<(Pos2, bool)>,
+    tween: &mut Option<(f64, Camera, Camera)>,
+) -> Option<&'static str> {
     let dir = cam.dir();
     let fwd = -dir;
     let right = fwd.cross(Vec3::Z).normalize_or(Vec3::X);
@@ -876,7 +703,19 @@ pub(crate) fn view_cube(ui: &mut Ui, cam: &mut Camera, c: Pos2, t: &Theme, drag:
         // the Top face's surface) to the hover colour. So a gradient face clears and fills
         // in on hover, and snaps back on leave; Top fades both ways. Text colour snaps.
         let on = hovered == Some(i);
-        let fill = trc(ui, id.with(("bg", i)), if on { hover_bg } else if f.4 == 2 { t.surface } else { Color32::TRANSPARENT }, 0.12, CSS_EASE);
+        let fill = trc(
+            ui,
+            id.with(("bg", i)),
+            if on {
+                hover_bg
+            } else if f.4 == 2 {
+                t.surface
+            } else {
+                Color32::TRANSPARENT
+            },
+            0.12,
+            CSS_EASE,
+        );
         // linear-gradient(145deg) in face-local px.
         let grad = |x: f32, y: f32| {
             if on || f.4 == 2 {
@@ -902,7 +741,11 @@ pub(crate) fn view_cube(ui: &mut Ui, cam: &mut Camera, c: Pos2, t: &Theme, drag:
             let base = tm.vertices.len() as u32;
             for v in &row.row.visuals.mesh.vertices {
                 let lp = origin + row.pos.to_vec2() + v.pos.to_vec2();
-                tm.vertices.push(egui::epaint::Vertex { pos: corner(i, lp.x, lp.y), uv: pos2(v.uv.x / font_px[0] as f32, v.uv.y / font_px[1] as f32), color: v.color });
+                tm.vertices.push(egui::epaint::Vertex {
+                    pos: corner(i, lp.x, lp.y),
+                    uv: pos2(v.uv.x / font_px[0] as f32, v.uv.y / font_px[1] as f32),
+                    color: v.color,
+                });
             }
             tm.indices.extend(row.row.visuals.mesh.indices.iter().map(|ix| ix + base));
         }
@@ -910,7 +753,6 @@ pub(crate) fn view_cube(ui: &mut Ui, cam: &mut Camera, c: Pos2, t: &Theme, drag:
     }
     clicked
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -936,19 +778,31 @@ mod tests {
         assert_eq!(with_fine("deflection(hook, at: hook.arm.top) <= 8 mm").as_deref(), Some("deflection(hook, at: hook.arm.top, fine: true) <= 8 mm"));
         assert_eq!(without_fine("stress(hook, fine: true) <= 20 MPa").as_deref(), Some("stress(hook) <= 20 MPa"));
         let b = Build::crashed(String::new());
-        let c = Check { text: "stress(hook) <= 20 MPa".into(), pass: Some(true), detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main [reduced: …]".into() };
+        let c = Check {
+            text: "stress(hook) <= 20 MPa".into(),
+            pass: Some(true),
+            detail: "stress(hook) is 14.9 MPa at (2.5, 5, 13) in case main [reduced: …]".into(),
+        };
         assert_eq!(read(&c, &b).value.as_deref(), Some("14.9 MPa"));
     }
 
     #[test]
     fn reads_a_load_test() {
         let b = Build::crashed(String::new());
-        let c = Check { text: "moves(hook, load: bag, at: hook.tip) <= 1 mm".into(), pass: Some(true), detail: "moves(hook, load: bag, at: hook.tip) is 0.91 mm under 19.6 N at (-25.4, -58.5, 31.4): it settles".into() };
+        let c = Check {
+            text: "moves(hook, load: bag, at: hook.tip) <= 1 mm".into(),
+            pass: Some(true),
+            detail: "moves(hook, load: bag, at: hook.tip) is 0.91 mm under 19.6 N at (-25.4, -58.5, 31.4): it settles".into(),
+        };
         let r = read(&c, &b);
         assert_eq!(r.value.as_deref(), Some("0.91 mm"));
         let (p, f, d) = r.load.unwrap();
         assert_eq!((p, f.as_str(), d), (Vec3::new(-25.4, -58.5, 31.4), "19.6 N", -Vec3::Z));
-        let c = Check { text: "min_wall(hook) >= 1.6".into(), pass: Some(true), detail: "min_wall(hook) is 4 mm, between `a` and `b` near (-21.8, -2, 21.3)".into() };
+        let c = Check {
+            text: "min_wall(hook) >= 1.6".into(),
+            pass: Some(true),
+            detail: "min_wall(hook) is 4 mm, between `a` and `b` near (-21.8, -2, 21.3)".into(),
+        };
         let r = read(&c, &b);
         assert_eq!(r.value.as_deref(), Some("4 mm"));
         assert_eq!(r.at, Some(Vec3::new(-21.8, -2.0, 21.3)));

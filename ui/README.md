@@ -73,6 +73,35 @@ cargo run --release
 | `agent.rs` | The agent: its venv setup, and the sidecar process each chat talks to |
 | `agent/` | `ploceus_agent.py`, the sidecar (Claude Agent SDK for Python), its tests and `requirements.txt` |
 
+## Simulation
+
+Open `examples/cantilever_hook.weave` or `examples/loaded_bracket.weave` from
+the repository root and select **Simulation**. Drag the divider to resize the
+panel and double-click to reset it. **Setup** shows loads, supports and materials.
+Click a face to inspect it or prefill the load test form. **Review in chat**
+prepares a draft. **Add to the design** writes a movement check to the source.
+
+**Results** shows the build's checks. Select a check to see its details and
+location when available. For a supported, loaded part, opening Results also
+runs a separate standard FEA study on a worker. Select surface stress or
+displacement, hover to sample, click to pin a reading, or use the mesh and
+section controls. Playback scales the static displacement vectors. The
+legend and probe always report the solved values at full load.
+
+Surface maxima include sharp-edge peaks. A design check can use a reduced
+model, a different case or a filtered peak. Expand the check for its basis.
+The fine study button leaves the design unchanged. **Runs** lists saved
+structural results by part. Choose **Current setup** to return to the current
+design. The title below the part switches between available load cases.
+Earlier revisions show the saved surface without the current design's checks.
+**Compare runs** compares the selected field with the latest other run for
+that part. **Export report** saves Markdown in the design's `exports` folder.
+
+Completed studies are stored under `simulation-v1` in the app configuration
+directory, grouped by the design's file path. Reopening Results restores the
+latest matching study for the part, case and source revision. Moving a design
+to a new path starts a separate history.
+
 ## Agent
 
 The chat's agent is Claude, run through the official Claude Agent SDK for

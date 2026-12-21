@@ -164,6 +164,10 @@ pub struct Build {
     /// Load cases (`load`, `fixed`, `gravity`, `loadcase`), as the digest's `loads` block says
     /// them, with each load's point, direction and size for the 3D view.
     pub loads: Vec<LoadCase>,
+    /// Retained for on-demand field solves, shared with the motion card.
+    pub analysis: Option<Arc<ploceus_eval::Model>>,
+    /// Fingerprint of all sources read by this build for simulation history.
+    pub revision: String,
     /// The evaluated model, kept only when the design has closed loops (`coupler hinge … on
     /// rocker`), so the motion card can solve them (`ploceus_eval::loops::pose`).
     pub loops: Option<std::sync::Arc<ploceus_eval::Model>>,
@@ -212,6 +216,8 @@ impl Build {
             hardware: vec![],
             printer: String::new(),
             loads: vec![],
+            analysis: None,
+            revision: String::new(),
             loops: None,
         }
     }
@@ -275,6 +281,12 @@ pub fn build(src: &str, path: &Path) -> Build {
     texts.extend(model.sources.files.iter().enumerate().map(|(i, f)| (Some(i), f.text.as_str())));
     let notes: Vec<String> = model.notes.iter().map(|n| n.text.clone()).collect();
     let hardware = hardware_lines(&texts, &diags, &notes);
+    let mut revision = sha1_smol::Sha1::new();
+    for (_, text) in texts {
+        revision.update(&(text.len() as u64).to_le_bytes());
+        revision.update(text.as_bytes());
+    }
+    let model = Arc::new(model);
     Build {
         design: model.design.clone(),
         parts,
@@ -293,7 +305,9 @@ pub fn build(src: &str, path: &Path) -> Build {
         hardware,
         printer: model.printer.summary(),
         loads: load_cases(&model),
-        loops: (!model.loop_joints.is_empty()).then(|| std::sync::Arc::new(model.clone())),
+        loops: (!model.loop_joints.is_empty()).then(|| model.clone()),
+        analysis: (!model.loads.is_empty()).then_some(model),
+        revision: revision.digest().to_string(),
     }
 }
 

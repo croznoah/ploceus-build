@@ -80,7 +80,7 @@ struct U {
 @group(0) @binding(0) var<uniform> u: U;
 
 struct MIn { @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) color: vec4<f32> };
-struct MOut { @builtin(position) clip: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) world: vec3<f32> };
+struct MOut { @builtin(position) clip: vec4<f32>, @location(0) normal: vec3<f32>, @location(1) color: vec4<f32>, @location(2) world: vec3<f32>, @location(3) bary: vec3<f32> };
 
 // Rotate by the part's quaternion (zero: unchanged).
 fn qrot(v: vec3<f32>) -> vec3<f32> {
@@ -88,9 +88,12 @@ fn qrot(v: vec3<f32>) -> vec3<f32> {
     return v + u.rot.w * t + cross(u.rot.xyz, t);
 }
 
-@vertex fn vs_mesh(v: MIn) -> MOut {
+@vertex fn vs_mesh(v: MIn, @builtin(vertex_index) idx: u32) -> MOut {
     var o: MOut;
-    let p = qrot(v.pos) + u.offset.xyz;
+    o.bary = vec3<f32>(0.0);
+    o.bary[idx % 3u] = 1.0;
+    // Field buffers use the normal slot for nodal displacement in mm.
+    let p = qrot(v.pos) + u.offset.xyz + v.normal * u.extra.y;
     o.clip = u.view_proj * vec4<f32>(p, 1.0);
     o.normal = qrot(v.normal);
     o.color = v.color;
@@ -105,6 +108,16 @@ fn clipped(p: vec3<f32>) -> bool {
 
 @fragment fn fs_mesh(i: MOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     if (clipped(i.world)) { discard; }
+    var wire = 1.0;
+    if (u.fade.z > 0.5) {
+        let px = i.bary / max(fwidth(i.bary), vec3<f32>(0.000001));
+        wire = mix(0.32, 1.0, smoothstep(0.0, 1.2, min(px.x, min(px.y, px.z))));
+    }
+    if (u.fade.w > 0.5) {
+        let n = normalize(cross(dpdx(i.world), dpdy(i.world)));
+        let light = 0.72 + 0.28 * abs(dot(n, normalize(vec3<f32>(-2.0, -4.0, 6.0))));
+        return vec4<f32>(i.color.rgb * light * wire, 1.0);
+    }
     if (!front) {
         // Interior exposed by a section cut shows as gray.
         return vec4<f32>(0.254, 0.266, 0.296, 1.0) * select(i.color.a, 1.0, u.extra.x > 0.5) * u.fade.x;
@@ -124,7 +137,7 @@ fn clipped(p: vec3<f32>) -> bool {
     let v = normalize(u.eye.xyz - i.world);
     let h = normalize(lk + v);
     c += vec3<f32>(pow(max(dot(n, h), 0.0), 9.0) * 0.16 * nk);
-    return vec4<f32>(c * alpha, alpha);
+    return vec4<f32>(c * alpha * wire, alpha);
 }
 
 @fragment fn fs_flat(i: MOut) -> @location(0) vec4<f32> {
@@ -466,8 +479,24 @@ impl Target {
 
 // ---------------------------------------------------------------- renderer
 
+/// An unindexed analysis surface. Camera motion and playback reuse the same buffer.
+#[derive(Clone, PartialEq, Debug)]
+pub struct FieldSurface {
+    vertices: wgpu::Buffer,
+    count: u32,
+}
+
+impl FieldSurface {
+    pub fn new(device: &wgpu::Device, nodes: impl Iterator<Item = (Vec3, Vec3, Color32)>) -> Self {
+        let vertices: Vec<_> = nodes.map(|(p, d, c)| TriVertex { pos: p.to_array(), normal: d.to_array(), color: lin(c, 1.0) }).collect();
+        Self { vertices: buffer(device, &vertices), count: vertices.len() as u32 }
+    }
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct RenderOpts {
+    pub wire: bool,
+    pub field: Option<(FieldSurface, f32)>,
     /// Paint the viewer background colour (otherwise transparent).
     pub background: Option<Color32>,
     pub grid: bool,
@@ -518,6 +547,8 @@ impl Default for RenderOpts {
             bed_at: None,
             opacity: vec![],
             highlights: vec![],
+            wire: false,
+            field: None,
         }
     }
 }
@@ -752,7 +783,13 @@ impl Renderer {
             let b = bytemuck::bytes_of(u);
             slots[i * SLOT as usize..i * SLOT as usize + b.len()].copy_from_slice(b);
         };
-        put(&mut slots, 0, &base);
+        let mut surface = base;
+        if let Some((_, scale)) = &o.field {
+            surface.extra[1] = *scale;
+            surface.fade[2] = o.wire as u8 as f32;
+            surface.fade[3] = 1.0;
+        }
+        put(&mut slots, 0, &surface);
         if let Some((dy, blur)) = o.shadow {
             // A soft silhouette: jittered copies on a disc, together ~14% opaque.
             let a = 1.0 - (1.0f32 - 0.14).powf(1.0 / SHADOW_TAPS as f32);
@@ -780,7 +817,7 @@ impl Renderer {
             }
             let f = part_opacity(o, gp.name);
             // Edges dim a little less than faces (`setFocus`: 0.15 vs 0.12).
-            u.fade = [f, if f < 1.0 { 1.0 - (1.0 - f) * (0.85 / 0.88) } else { 1.0 }, 0.0, 0.0];
+            u.fade = [f, if f < 1.0 { 1.0 - (1.0 - f) * (0.85 / 0.88) } else { 1.0 }, o.wire as u8 as f32, 0.0];
             put(&mut slots, 1 + SHADOW_TAPS + i, &u);
         }
         // The bed, moved to where it sits.
@@ -859,6 +896,11 @@ impl Renderer {
             // behind it: it goes with the see-through pass.
             let solid = |p: &GpuPart| (!p.reference || o.opaque_refs) && part_opacity(o, p.name) >= 1.0;
             pass.set_pipeline(&self.mesh);
+            if let Some((field, _)) = &o.field {
+                pass.set_bind_group(0, &self.bind, &[0]);
+                pass.set_vertex_buffer(0, field.vertices.slice(..));
+                pass.draw(0..field.count, 0..1);
+            }
             for (i, p) in parts.iter().filter(|(_, p)| solid(p)) {
                 pass.set_bind_group(0, &self.bind, &[part_slot(*i)]);
                 pass.set_vertex_buffer(0, p.tris.slice(..));

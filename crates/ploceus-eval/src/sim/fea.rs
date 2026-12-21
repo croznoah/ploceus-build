@@ -169,7 +169,7 @@ enum Failed {
 /// Solve part `pm` under `case`, or say why it cannot be solved.
 pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort) -> Result<FeaOut, String> {
     let t0 = std::time::Instant::now();
-    let r = run_fine_or_coarser(pm, body, case, mat, probes, eff, t0);
+    let r = run_fine_or_coarser(pm, body, case, mat, probes, eff, t0, None);
     if eff.fine && !r.as_ref().is_ok_and(|o| o.cached) && !r.as_ref().is_err_and(|e| e == NOT_CACHED) {
         let took = g((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0);
         match &r {
@@ -180,8 +180,25 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
     r
 }
 
-fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, t0: std::time::Instant) -> Result<FeaOut, String> {
-    match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0) {
+/// Solve one case for interactive inspection. Summary caches omit nodal values,
+/// so this path always runs the solver and leaves the build caches untouched.
+pub fn field(model: &crate::Model, part: &str, case: &str, fine: bool) -> Result<ploceus_sim::fea::FeaResult, String> {
+    let pm = model.parts.iter().find(|p| p.name == part).ok_or("Part unavailable")?;
+    let body = pm.body.as_ref().ok_or("Part did not build")?;
+    let case = model.loads.iter().find(|c| c.name == case).ok_or("Load case unavailable")?;
+    let mat = super::mat::of(pm, &model.printer)?;
+    let budget = if fine { super::FINE_BUDGET } else { super::BUDGET };
+    let effort = Effort { budget, fine, buckling: false, cache_only: false };
+    let mut result = None;
+    let out = run_fine_or_coarser(pm, body, case, &mat, &[], effort, std::time::Instant::now(), Some(&mut result))?;
+    let mut field = result.ok_or("Missing nodal results")?;
+    field.notes = out.notes;
+    Ok(field)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, t0: std::time::Instant, mut field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, String> {
+    match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0, field.as_deref_mut()) {
         Ok(o) => Ok(o),
         Err(Failed::Msg(m)) => Err(m),
         // Fine FEA on a part whose small rounds are faceted finely (a 0.8 mm fillet in 0.16 mm
@@ -199,7 +216,7 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
             for _ in 0..4 {
                 start = (start * 0.5 * cap as f64 / est as f64).max(1.0 / 8.0);
                 let left = Effort { budget: eff.budget.saturating_sub(t0.elapsed()), ..eff };
-                match run_with(pm, body, case, mat, probes, left, false, start, 0.6) {
+                match run_with(pm, body, case, mat, probes, left, false, start, 0.6, field.as_deref_mut()) {
                     Ok(mut o) => {
                         o.notes.push(format!(
                             "fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra, more than mesh and solve in its {} s",
@@ -352,7 +369,7 @@ fn spread_line(pm: &crate::PartModel, body: &Body, mesh: &ploceus_kernel::Mesh, 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64) -> Result<FeaOut, Failed> {
+fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
     // Curved faces in near-equilateral triangles (fine: inside rounds and holes four to a
     // quarter turn), no longer than the first mesh's elements: a small round then sets small
     // elements only near it, not in strips all along it. The elements are curved onto the
@@ -481,12 +498,12 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         h.v(*p);
     }
     let key = h.key();
-    if let Some(mut o) = MEMO.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
+    if field.is_none() && let Some(mut o) = MEMO.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
         o.cached = true;
         return Ok(o);
     }
     let file = cache_dir().map(|d| d.join(format!("{key:032x}.fea")));
-    if let Some(o) = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| decode(&t)) {
+    if field.is_none() && let Some(o) = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| decode(&t)) {
         MEMO.lock().unwrap_or_else(|e| e.into_inner()).insert(key, o.clone());
         return Ok(FeaOut { cached: true, ..o });
     }
@@ -605,6 +622,10 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         cached: false,
         first_mesh: r.first_mesh_only.clone().map(|st| (st, r.error_estimate)),
     };
+    if let Some(slot) = field {
+        *slot = Some(r);
+        return Ok(out);
+    }
     if eff.buckling {
         let left = eff.budget.saturating_sub(t0.elapsed()).max(Duration::from_millis(200));
         let opts = ploceus_sim::buckling::BucklingOptions { budget: Some(left), ..Default::default() };

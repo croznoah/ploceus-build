@@ -269,6 +269,14 @@ pub fn effort_choices() -> Vec<(&'static str, &'static str)> {
 
 
 impl ChatState {
+    pub fn suggest(&mut self, prompt: &str) {
+        self.list = false;
+        if !self.text.is_empty() {
+            self.text.push('\n');
+        }
+        self.text.push_str(prompt);
+    }
+
     /// The model and effort new messages run on, as indices into `model_choices` and
     /// `effort_choices`.
     pub fn choice(&self) -> (usize, usize) {
