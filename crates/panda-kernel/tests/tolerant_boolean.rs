@@ -5,7 +5,11 @@
 //! it now cuts, joins and intersects as a valid solid, and the result keeps those tolerances
 //! where the healed edges survive, never wider.
 
-use panda_geom::{Frame, v3};
+#[path = "support/fuzzgen.rs"]
+mod fuzzgen;
+use fuzzgen::Shape::*;
+use fuzzgen::{Shape, op_vol};
+use panda_geom::{Frame, Vec3, v3};
 use panda_kernel::*;
 
 fn healed_box() -> Body {
@@ -70,4 +74,54 @@ fn fillets_the_sweep_refused_with_e0520_build() {
         let (v0, v1) = (mass_props(&b).volume, mass_props(&out).volume);
         assert!(v1 < v0 && v1 > 0.99 * v0, "{file}: volume {v0} -> {v1}");
     }
+}
+
+/// Operands whose every vertex and edge carries a local tolerance of 1e-4 mm (an import
+/// healed that far), placed a gap at or under it from touching (the near fuzz family, seed
+/// 0x9c42, cases 32, 44, 60, 117 and 133). With the boolean ignoring tolerances they built
+/// exactly; reading them, they failed: a face counted a section within an edge's tube
+/// outside its boundary as on it ("a hole lies outside every boundary"), and two pieces
+/// merged as one edge within the tolerance ran a little further apart than it, so the
+/// merged edge's tube did not reach the face it lies on ("section does not lie on the
+/// surface"). A face's interior stays exact (as `trim` decides it), and an edge merged
+/// from two curves grows its tube to the gap measured between them. Each order of the
+/// operands builds, valid, and the volume identities hold within the tolerance.
+#[test]
+fn tolerant_operands_a_gap_within_their_tolerance_apart() {
+    const TAU: f64 = 1e-4;
+    let widen = |s: &Shape, name: &str| -> Body {
+        let mut b = s.body(name).unwrap();
+        b.vertices.iter_mut().for_each(|v| v.tol = v.tol.max(TAU));
+        b.edges.iter_mut().for_each(|e| e.tol = e.tol.max(TAU));
+        b
+    };
+    let block = |x: f64, y: f64| Block { at: Vec3 { x, y, z: 0.0 }, w: 20.0, d: 15.0, h: 10.0 };
+    let cases = [
+        ("near 0x9c42 32", Cyl { at: Vec3 { x: -2.5, y: 0.0, z: 0.0 }, r: 3.0, h: 10.0 }, Cyl { at: Vec3 { x: -2.5, y: 0.0, z: 5.0 }, r: 3.0001, h: 10.0 }),
+        ("near 0x9c42 44", Cyl { at: Vec3 { x: 2.5, y: 2.5, z: 0.0 }, r: 3.0, h: 10.0 }, Cyl { at: Vec3 { x: 1.9951034107896826, y: 3.3632956875855387, z: -2.5 }, r: 2.0, h: 10.0 }),
+        ("near 0x9c42 60", block(0.0, 0.0), Cyl { at: Vec3 { x: 14.0001, y: 3.2019869200208984, z: -2.5 }, r: 4.0, h: 5.0 }),
+        ("near 0x9c42 117", block(5.0, 2.5), Cyl { at: Vec3 { x: 19.0001, y: -0.8045210935244329, z: 0.0 }, r: 4.0, h: 5.0 }),
+        ("near 0x9c42 133", block(5.0, 2.5), Cyl { at: Vec3 { x: 19.00003, y: 2.734591608614039, z: -2.5 }, r: 4.0, h: 10.0 }),
+    ];
+    let mut failures = Vec::new();
+    for (id, sa, sb) in &cases {
+        for (x, y) in [(sa, sb), (sb, sa)] {
+            let (a, b) = (widen(x, "a"), widen(y, "b"));
+            let (va, vb) = (mass_props(&a).volume, mass_props(&b).volume);
+            let slack = 4.0 * TAU * (mass_props(&a).area + mass_props(&b).area);
+            let mut v = [0.0; 3];
+            for (k, op) in [BoolOp::Union, BoolOp::Intersect, BoolOp::Subtract].into_iter().enumerate() {
+                match op_vol(&a, &b, op) {
+                    Ok(Ok(x)) => v[k] = x,
+                    Ok(Err(why)) => failures.push(format!("{id} ({x:?} first): refused {why}")),
+                    Err(e) => failures.push(format!("{id} ({x:?} first): {e}")),
+                }
+            }
+            let [u, i, s] = v;
+            if (u + i - va - vb).abs() > slack || (s - (va - i)).abs() > slack {
+                failures.push(format!("{id}: union {u} intersect {i} subtract {s} from {va} and {vb}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

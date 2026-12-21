@@ -263,9 +263,9 @@ impl FaceData {
     fn contains(&self, p: Vec3) -> bool {
         let uv = self.uv(p);
         if self.surf.eval(uv.x, uv.y).distance(p) > TOL {
-            return self.on_boundary(p);
+            return false;
         }
-        self.on_boundary(p) || crate::uvpoly::loops_contain_cached(&self.loops, &self.cache, uv) == Some(true)
+        self.boundary_distance(p) <= TOL || crate::uvpoly::loops_contain_cached(&self.loops, &self.cache, uv) == Some(true)
     }
 
     fn outward_normal(&self, p: Vec3) -> Vec3 {
@@ -1118,7 +1118,18 @@ impl Fuse {
                 });
                 let id = match found {
                     Some(q) => {
-                        pieces[q].tol = pieces[q].tol.max(s.tol);
+                        // One edge now stands for both curves: its tube covers how far apart
+                        // they run (measured, at most twice the tolerance they were merged
+                        // within; further apart they are not one edge, and the pcurve check
+                        // still refuses them).
+                        let tol = pieces[q].tol.max(s.tol);
+                        let gap = (1..8)
+                            .map(|k| {
+                                let p = piece.curve.eval(piece.t0 + (piece.t1 - piece.t0) * k as f64 / 8.0);
+                                dist_to_edge(&pieces[q].curve, pieces[q].t0, pieces[q].t1, p)
+                            })
+                            .fold(0.0, f64::max);
+                        pieces[q].tol = if gap > tol && gap <= 2.0 * tol { gap } else { tol };
                         q
                     }
                     None => {
