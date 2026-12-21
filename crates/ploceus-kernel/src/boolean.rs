@@ -369,7 +369,11 @@ fn grid_inside(poly: &FacePoly, loops: &[UvLoop], cache: &crate::uvpoly::UvCache
 /// looked for between samples of opposite sides: a crossing has one inside both faces. Where
 /// none is found (the samples between left the other face), the faces cross only if each has
 /// samples on both sides of the other; the leaning face lies on one side of the other.
-fn faces_cross(a: &FaceData, b: &FaceData) -> bool {
+///
+/// `traced`: curves were found where the surfaces meet, all of them off one face or the other
+/// (a strap through a slot in a plate it also dips under). Samples on both sides are then no
+/// sign of a crossing: only one inside both faces is.
+fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
     // Signed distance from p's point at `uv` to q, and q's point, where p's point lies over q.
     // q's points all lie in its box (its sampled box, give or take a bulge between samples
     // on a doubly curved face): a point further than `near` from that box has none of q
@@ -443,6 +447,9 @@ fn faces_cross(a: &FaceData, b: &FaceData) -> bool {
                 && d.abs() <= 10.0 * TOL
                 && p.poly.boundary_distance(m) > 1e-3
                 && q.boundary_distance(y) > 1e-3
+                // (Between two samples of p may lie a hole in it: q passing through a slot in p
+                // does not cross it.)
+                && crate::uvpoly::loops_contain_cached(&p.loops, &p.cache, m) == Some(true)
             {
                 return (true, true);
             }
@@ -454,7 +461,7 @@ fn faces_cross(a: &FaceData, b: &FaceData) -> bool {
         return true;
     }
     let (c2, b2) = sides(b, a);
-    c2 || (b1 && b2)
+    c2 || (b1 && b2 && !traced)
 }
 
 fn param_eps(c: &Curve) -> f64 {
@@ -1093,6 +1100,7 @@ impl Fuse {
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user")
                 })?;
                 let mut found = false;
+                let traced = !cs.is_empty();
                 // Faces meeting along an edge both already have (a loft stacked on a
                 // loft): the march retraces it; that edge is there already.
                 let on_edge = |f: &FaceData, p: Vec3| {
@@ -1144,7 +1152,7 @@ impl Fuse {
                         }
                     }
                 }
-                if !found && faces_cross(fa, fb) {
+                if !found && faces_cross(fa, fb, traced) {
                     return Err(KernelError::new(format!("cannot intersect {} with {}: {why} (no intersection curve found where they cross)", fa.tag, fb.tag)).kind(crate::FaultKind::CannotIntersect)
                         .hint("this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user"));
                 }
