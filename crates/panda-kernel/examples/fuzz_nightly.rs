@@ -227,6 +227,12 @@ fn main() {
     for f in &failures {
         println!("{f}");
     }
+    // Sub-faces whose class disagreed with their patch's (`Fuse::settle`): not a failure
+    // by itself (the result is still checked), but each is a kernel bug upstream of
+    // classification (a face split that lost a section). Counted for every boolean with
+    // PANDA_CLASSIFY_CHECK=1, else only for those with a sliver; `fuzz_debug` with it set
+    // prints them per case.
+    println!("classification disagreements: {}", panda_kernel::boolean::classify_disagreements());
     let mut refusals_rose = false;
     if let Some(path) = args.iter().position(|a| a == "--history").and_then(|i| args.get(i + 1)) {
         let mut all = history::Tally::default();

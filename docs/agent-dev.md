@@ -473,6 +473,24 @@ classify`; older commits are read from `panda build`, which cannot see `invalid`
 - `BISECT_STATE` (default `target/bisect`), `BUILD_TIMEOUT` (1800 s), `RUN_TIMEOUT` (300 s),
   `CARGO_BUILD_JOBS` (2). Clean up with `git worktree remove --force target/bisect/worktree`.
 
+### Boolean classification: symmetry and consistency (fuzz_symmetry, PANDA_CLASSIFY_CHECK)
+
+    cargo run --profile iter -p panda-kernel --example fuzz_symmetry -- --seed 0x5e11 [--families near,pairs] [--n 1000] [--rotate] [--list]
+    cargo run --profile iter -p panda-kernel --example fuzz_debug -- --seed 0xa001 --case near:1465 [--op union] [--swap] [--turn]
+    PANDA_CLASSIFY_CHECK=1 target/iter/examples/fuzz_debug --seed S --case family:i
+
+- `fuzz_symmetry` runs every case's union and intersection as (a, b) and (b, a), with
+  `--rotate` both turned about a tilted axis first, and prints per family: refused or failed in
+  either order, asymmetric (one order refused, the other valid) and wrong (both valid, volumes
+  more than 1e-4 apart; a feature boolean snaps the second operand, so a hair is expected).
+  `--list` names each case that differs. Exit 1 when any is wrong or failed.
+- `fuzz_debug --swap` swaps the operands, `--turn` turns both as `--rotate` does.
+- The boolean settles a sliver's in/out class by the patch of sub-faces it joins across edges
+  that do not touch the other body (`Fuse::settle`). `PANDA_CLASSIFY_CHECK=1` checks every
+  boolean that way and prints `classify: BUG: ...` where two clearly decided members of one
+  patch disagree (a face split that lost a section upstream); `fuzz_nightly` and
+  `fuzz_symmetry` print the count (`classification disagreements: N`).
+
 ## scripts/remote: run heavy work on the second machine
 
 A second machine (an M1 Mac mini, `ssh panda-mac`; about 2x this laptop for compiling) takes

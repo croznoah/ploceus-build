@@ -8,7 +8,10 @@
 //! 3. rebuild each face in its (u, v) space from its boundary pieces and the section pieces
 //!    lying on it, giving sub-faces;
 //! 4. classify each sub-face against the other body (in, out, or on with the same or the
-//!    opposite orientation) and keep the ones the operation needs;
+//!    opposite orientation) at the interior point with the most room from its edges, by a
+//!    ray whose signed crossings must sum to 0 or 1; a sliver too thin for a sure probe takes
+//!    the class of the patch it joins across edges that do not touch the other body (flood
+//!    fill), and keep the ones the operation needs;
 //! 5. merge kept faces that lie on one plane, merge collinear edges, and sew the result.
 //!
 //! Every intersection is closed-form. A surface pair without one is refused with a reason.
@@ -23,6 +26,12 @@ use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
 const TOL: f64 = tol::LINEAR;
+/// A probe this far (mm) from every boundary of its sub-face is clear of every tolerance
+/// band the classification tests use (`contains`: `TOL`; the ray test's grazing: `10 TOL`).
+const WELL_CLEAR: f64 = 100.0 * TOL;
+/// A sub-face classified at a probe this clear of its boundaries decides alone; one decided
+/// closer (a sliver) takes its patch's class where the patch has a reliable member (`settle`).
+const RELIABLE: f64 = 10.0 * TOL;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoolOp {
@@ -530,6 +539,14 @@ enum Class {
     OnOpposite,
 }
 
+/// A sub-face's class, with how far from its boundaries the point that decided it lay (mm;
+/// 0 when it was decided by the nearest face's side, not by a ray).
+#[derive(Clone, Copy, Debug)]
+struct Probe {
+    class: Class,
+    clear: f64,
+}
+
 struct SubFace {
     gi: usize,
     sense: bool,
@@ -618,6 +635,8 @@ impl Fuse {
     fn run(mut self, op: BoolOp) -> Result<Body, KernelError> {
         let prof = std::env::var_os("PANDA_PROF").is_some();
         let clock = std::time::Instant::now();
+        // The source edges past these are sections (curves where the faces meet).
+        let n_edges = self.src.len();
         self.intersect_faces()?;
         if prof { eprintln!("  intersect_faces {:?}", clock.elapsed()); }
         let (pieces, src_pieces) = self.split_edges();
@@ -628,8 +647,16 @@ impl Fuse {
         }
         if prof { eprintln!("  split_faces {:?}", clock.elapsed()); }
         let mut kept: Vec<SubFace> = Vec::new();
-        // Each sub-face is classified on its own: on several threads, used in order.
-        let classes = crate::par::map(&subs, |s| self.classify(s, &pieces));
+        // Each sub-face is classified on its own (on several threads, used in order), then
+        // slivers take the class of the patch they belong to.
+        let probes = crate::par::map(&subs, |s| self.classify(s, &pieces));
+        let mut section = vec![false; pieces.len()];
+        for list in &src_pieces[n_edges..] {
+            for &(pid, _) in list {
+                section[pid] = true;
+            }
+        }
+        let classes = self.settle(&subs, &pieces, &section, probes);
         for (s, class) in subs.into_iter().zip(classes) {
             if let Some(reverse) = self.keep(op, &s, class?) {
                 kept.push(if reverse { reversed(s) } else { s });
@@ -757,7 +784,7 @@ impl Fuse {
                 let Ok(subs) = self.split_face(gi, pieces, src_pieces, &extra) else { return false };
                 let mut new = Vec::new();
                 for s in subs {
-                    let Ok(class) = self.classify(&s, pieces) else { return false };
+                    let Ok(Probe { class, .. }) = self.classify(&s, pieces) else { return false };
                     if let Some(reverse) = self.keep(op, &s, class) {
                         new.push(if reverse { reversed(s) } else { s });
                     }
@@ -1132,7 +1159,16 @@ impl Fuse {
 
     // ---- step 4: classify ----
 
-    fn classify(&self, s: &SubFace, pieces: &[Piece]) -> Result<Class, KernelError> {
+    /// The sub-face's class against the other body, and how clear of every boundary the
+    /// point that decided it lies (its reliability, see `settle`).
+    ///
+    /// The probe point matters: within `TOL` of a boundary, a same-surface face's `contains`
+    /// counts the point as on that face, and the ray test counts it as grazing. A thin strip
+    /// (a crescent where a cylinder stands 1e-4 mm proud of another) has every centroid of its
+    /// sampled triangulation within `TOL` of one side. So points are taken by their clearance:
+    /// the first candidate when it is well clear (most faces), else every candidate, each
+    /// pushed to the middle of its strip, best first.
+    fn classify(&self, s: &SubFace, pieces: &[Piece]) -> Result<Probe, KernelError> {
         crate::budget::guard("sorting faces inside and outside in a boolean")?;
         let f = &self.faces[s.gi];
         let loops: Vec<UvLoop> = s
@@ -1149,54 +1185,64 @@ impl Fuse {
             .collect();
         let loops = crate::uvpoly::close_singular_gaps(loops, &f.surf);
         let cache = crate::uvpoly::contain_cache(&loops);
+        let inside = |uv: Vec2| crate::uvpoly::loops_contain_cached(&loops, &cache, uv) == Some(true);
+        let clear = |uv: Vec2| self.clearance(s, pieces, f.surf.eval(uv.x, uv.y));
         // Points inside the sampled polygon, kept where they are inside the exact loops. A
         // face narrower than the polygon's chords sag (a strip along a big arc, a tool's
         // run-out) may have none: sample its curves finer until it does.
-        let mut candidates: Vec<Vec2> = Vec::new();
+        let mut candidates: Vec<(Vec2, f64)> = Vec::new();
+        let mut first_clear = false;
         for fine in [1, 8, 64] {
-            candidates = FacePoly::new_fine(&loops, &f.surf, fine)
-                .interior_candidates(8)
-                .into_iter()
-                .filter(|uv| crate::uvpoly::loops_contain_cached(&loops, &cache, *uv) == Some(true))
-                .collect();
-            if !candidates.is_empty() {
-                break;
+            let found: Vec<Vec2> = FacePoly::new_fine(&loops, &f.surf, fine).interior_candidates(8).into_iter().filter(|uv| inside(*uv)).collect();
+            if found.is_empty() {
+                continue;
             }
+            if candidates.is_empty() {
+                let c0 = clear(found[0]).0;
+                if c0 >= WELL_CLEAR {
+                    // The usual face: its biggest triangle's centroid is far from every edge.
+                    candidates = found.iter().enumerate().map(|(k, &uv)| (uv, if k == 0 { c0 } else { f64::NAN })).collect();
+                    first_clear = true;
+                    break;
+                }
+            }
+            candidates.extend(found.into_iter().map(|uv| (uv, f64::NAN)));
         }
         if candidates.is_empty() {
-            return Err(KernelError::new(format!(
-                "face {} has no interior (sliver)",
-                f.tag
-            )));
+            return Err(KernelError::new(format!("face {} has no interior (sliver)", f.tag)));
+        }
+        if !first_clear {
+            // Every candidate measured, the best few moved to the middle of their strip.
+            for c in &mut candidates {
+                c.1 = clear(c.0).0;
+            }
+            candidates.sort_by(|a, b| b.1.total_cmp(&a.1));
+            let widened: Vec<(Vec2, f64)> = candidates.iter().take(3).map(|&(uv, c)| self.widen(s, pieces, &inside, uv, c)).collect();
+            candidates.extend(widened);
+            candidates.sort_by(|a, b| b.1.total_cmp(&a.1));
+            candidates.dedup_by(|a, b| (a.0 - b.0).length() < 1e-12);
         }
         let mut last = None;
+        let other = if f.side == 0 { &self.faces[self.n_a..] } else { &self.faces[..self.n_a] };
         // A probe can land where the other body only touches this face (a tangent line):
         // then another interior point decides.
-        for uv in candidates {
+        for &(uv, c) in &candidates {
             let p = f.surf.eval(uv.x, uv.y);
+            let clear = if c.is_nan() { self.clearance(s, pieces, p).0 } else { c };
             for &gj in &self.same_domain[s.gi] {
                 let g = &self.faces[gj];
                 if g.contains(p) {
                     let same = f.outward_normal(p).dot(g.outward_normal(p)) > 0.0;
-                    return Ok(if same {
-                        Class::OnSame
-                    } else {
-                        Class::OnOpposite
-                    });
+                    return Ok(Probe { class: if same { Class::OnSame } else { Class::OnOpposite }, clear });
                 }
             }
-            let other = if f.side == 0 {
-                &self.faces[self.n_a..]
-            } else {
-                &self.faces[..self.n_a]
-            };
             match point_inside(other, p) {
                 Ok(inside) => {
                     if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
                         let ps: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
-                        eprintln!("classify {} at {p:?}: inside {inside}; pieces {ps:?}", f.tag);
+                        eprintln!("classify {} at {p:?} (clear {clear:.3e}): inside {inside}; pieces {ps:?}", f.tag);
                     }
-                    return Ok(if inside { Class::In } else { Class::Out });
+                    return Ok(Probe { class: if inside { Class::In } else { Class::Out }, clear });
                 }
                 Err(e) => {
                     if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
@@ -1210,18 +1256,259 @@ impl Fuse {
         // Every probe lies within tolerance of the other body (a strip beside a line where
         // the other body touches this face tangentially, everywhere closer to it than the
         // tolerance): which side of the nearest face of the other body it is on decides,
-        // where that is clear of round-off.
-        let other = if f.side == 0 { &self.faces[self.n_a..] } else { &self.faces[..self.n_a] };
-        for uv in FacePoly::new_fine(&loops, &f.surf, 8).interior_candidates(8) {
-            if crate::uvpoly::loops_contain_cached(&loops, &cache, uv) != Some(true) {
-                continue;
-            }
+        // where that is clear of round-off. Not reliable: the patch the strip belongs to
+        // decides instead where it can (`settle`).
+        for &(uv, _) in &candidates {
             let p = f.surf.eval(uv.x, uv.y);
             if let Some(inside) = side_of_nearest(other, p) {
-                return Ok(if inside { Class::In } else { Class::Out });
+                return Ok(Probe { class: if inside { Class::In } else { Class::Out }, clear: 0.0 });
             }
         }
         Err(last.unwrap())
+    }
+
+    /// The sub-faces' classes, with slivers settled by their patch (flood fill across
+    /// non-section edges, as production kernels propagate in/out).
+    ///
+    /// Two sub-faces of one body sharing an edge piece that does not touch the other body's
+    /// boundary (not a section, `section`, nor lying on any of its faces) are on the same side of it: a
+    /// small ball round any point of the piece is wholly inside or wholly outside. So each
+    /// patch of sub-faces joined by such pieces has one class. A member decided at a probe
+    /// closer than `RELIABLE` to its boundary (a sliver), or not decided at all, takes the
+    /// class of the patch's most clearly decided member when that one is reliable (and no
+    /// reliable member of the patch says otherwise).
+    ///
+    /// Reliable members that disagree mean the faces were split wrong upstream (a section
+    /// lost, so one sub-face spans both sides). They keep their own classes and are counted
+    /// (`classify_disagreements`) and printed under `PANDA_BOOL_DEBUG` or
+    /// `PANDA_CLASSIFY_CHECK`; they are not refused here, since the result is still checked
+    /// for validity and some such results are right but for a sliver below tolerance (nightly
+    /// loft 0xa002 5476: a march gap of 3e-3 mm at a tangent point). The patches are worked out
+    /// only where a member needs them (the classes are the same either way), or always under
+    /// `PANDA_CLASSIFY_CHECK` (the fuzz runners' consistency check).
+    fn settle(&self, subs: &[SubFace], pieces: &[Piece], section: &[bool], probes: Vec<Result<Probe, KernelError>>) -> Vec<Result<Class, KernelError>> {
+        let solid = |c: Class| matches!(c, Class::In | Class::Out);
+        let weak = |p: &Result<Probe, KernelError>| match p {
+            Ok(p) => solid(p.class) && p.clear < RELIABLE,
+            Err(_) => true,
+        };
+        let checking = std::env::var_os("PANDA_CLASSIFY_CHECK").is_some();
+        if !checking && !probes.iter().any(weak) {
+            return probes.into_iter().map(|p| p.map(|p| p.class)).collect();
+        }
+        let n = subs.len();
+        let mut parent: Vec<usize> = (0..n).collect();
+        fn find(p: &mut [usize], i: usize) -> usize {
+            let mut r = i;
+            while p[r] != r {
+                r = p[r];
+            }
+            let mut j = i;
+            while p[j] != r {
+                (p[j], j) = (r, p[j]);
+            }
+            r
+        }
+        // The pieces each in/out (or undecided) sub-face uses, by piece.
+        let mut uses: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+        for (k, s) in subs.iter().enumerate() {
+            if matches!(&probes[k], Ok(p) if !solid(p.class)) {
+                continue;
+            }
+            for h in s.loops.iter().flatten() {
+                let u = uses.entry(h.piece).or_default();
+                if !u.contains(&k) {
+                    u.push(k);
+                }
+            }
+        }
+        for (&pid, us) in &uses {
+            for side in 0..2 {
+                let mine: Vec<usize> = us.iter().copied().filter(|&k| self.faces[subs[k].gi].side == side).collect();
+                if mine.len() < 2 || section[pid] || self.barrier(side, &pieces[pid]) {
+                    continue;
+                }
+                for w in mine.windows(2) {
+                    let (ra, rb) = (find(&mut parent, w[0]), find(&mut parent, w[1]));
+                    if ra != rb {
+                        parent[ra.max(rb)] = ra.min(rb);
+                    }
+                }
+            }
+        }
+        // Each patch's most clearly decided in/out member, and the classes its reliable
+        // members have (both: the patch is split wrong and settles nothing).
+        let mut best: HashMap<usize, (f64, Class, usize)> = HashMap::new();
+        let mut sure: HashMap<usize, (bool, bool)> = HashMap::new();
+        for k in 0..n {
+            if let Ok(p) = &probes[k]
+                && solid(p.class)
+            {
+                let r = find(&mut parent, k);
+                if best.get(&r).is_none_or(|b| p.clear > b.0) {
+                    best.insert(r, (p.clear, p.class, k));
+                }
+                if p.clear >= RELIABLE {
+                    let e = sure.entry(r).or_default();
+                    if p.class == Class::In { e.0 = true } else { e.1 = true }
+                }
+            }
+        }
+        let debug = checking || std::env::var_os("PANDA_BOOL_DEBUG").is_some();
+        let mut out = Vec::with_capacity(n);
+        for (k, p) in probes.into_iter().enumerate() {
+            let r = find(&mut parent, k);
+            let top = best.get(&r).copied();
+            // A reliable member against the patch's best: the patch was split wrong.
+            if let (Ok(p), Some((c, class, from))) = (&p, top)
+                && solid(p.class)
+                && p.clear >= RELIABLE
+                && p.class != class
+            {
+                DISAGREE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if debug {
+                    eprintln!(
+                        "classify: BUG: {} (sub-face {k}) is {:?} at clearance {:.3e} but its patch's {} (sub-face {from}) is {class:?} at {c:.3e}",
+                        self.faces[subs[k].gi].tag, p.class, p.clear, self.faces[subs[from].gi].tag
+                    );
+                }
+            }
+            let patch = top.filter(|b| b.0 >= RELIABLE && sure.get(&r) != Some(&(true, true)));
+            out.push(match (p, patch) {
+                (Ok(p), _) if !solid(p.class) || p.clear >= RELIABLE => Ok(p.class),
+                (Ok(p), Some((c, class, from))) => {
+                    if debug && p.class != class {
+                        eprintln!(
+                            "classify: sliver {} (sub-face {k}, {:?} at clearance {:.3e}) takes {class:?} from {} (sub-face {from}, clearance {c:.3e})",
+                            self.faces[subs[k].gi].tag, p.class, p.clear, self.faces[subs[from].gi].tag
+                        );
+                    }
+                    Ok(class)
+                }
+                (Ok(p), None) => Ok(p.class),
+                (Err(_), Some((_, class, from))) => {
+                    if debug {
+                        eprintln!("classify: undecided {} (sub-face {k}) takes {class:?} from {} (sub-face {from})", self.faces[subs[k].gi].tag, self.faces[subs[from].gi].tag);
+                    }
+                    Ok(class)
+                }
+                (Err(e), None) => Err(e),
+            });
+        }
+        out
+    }
+
+    /// Whether piece `p` may separate sub-faces of body `side` of different classes: some
+    /// point along it lies on (within `2 TOL` of) a face of the other body. Sampled inside the
+    /// piece (its ends are shared vertices, which often lie on the other body where a section
+    /// meets an edge).
+    fn barrier(&self, side: usize, p: &Piece) -> bool {
+        let other = if side == 0 { &self.faces[self.n_a..] } else { &self.faces[..self.n_a] };
+        let tol = 2.0 * TOL;
+        (1..8).any(|k| {
+            let q = p.curve.eval(p.t0 + (p.t1 - p.t0) * k as f64 / 8.0);
+            other.iter().any(|g| {
+                if q.x < g.lo.x - tol || q.y < g.lo.y - tol || q.z < g.lo.z - tol || q.x > g.hi.x + tol || q.y > g.hi.y + tol || q.z > g.hi.z + tol {
+                    return false;
+                }
+                let uv = g.uv(q);
+                g.surf.eval(uv.x, uv.y).distance(q) <= tol
+                    && (g.boundary_distance(q) <= tol || crate::uvpoly::loops_contain_cached(&g.loops, &g.cache, uv) != Some(false))
+            })
+        })
+    }
+
+    /// How far `p` (on sub-face `s`) is from the sub-face's boundary and from the boundaries
+    /// of the faces lying on its surface, with the nearest boundary point: a lower bound on
+    /// the room a probe there has (each distance is to the nearest of the curve's projection
+    /// and a few samples along it, so a projection landing on the wrong branch cannot
+    /// overstate it by more than the sample spacing).
+    fn clearance(&self, s: &SubFace, pieces: &[Piece], p: Vec3) -> (f64, Vec3) {
+        let mut best = (f64::INFINITY, p);
+        let mut near = |c: &Curve, t0: f64, t1: f64| {
+            let mut try_at = |t: f64| {
+                let q = c.eval(t);
+                let d = q.distance(p);
+                if d < best.0 {
+                    best = (d, q);
+                }
+            };
+            if let Some(t) = rep_in(c, c.project(p), t0.min(t1), t0.max(t1), 0.0) {
+                try_at(t);
+            }
+            for k in 0..=8 {
+                try_at(t0 + (t1 - t0) * k as f64 / 8.0);
+            }
+        };
+        let mut seen: Vec<usize> = Vec::new();
+        for h in s.loops.iter().flatten() {
+            if seen.contains(&h.piece) {
+                continue;
+            }
+            seen.push(h.piece);
+            let pc = &pieces[h.piece];
+            near(&pc.curve, pc.t0, pc.t1);
+        }
+        for &gj in &self.same_domain[s.gi] {
+            for (c, t0, t1) in &self.faces[gj].edges {
+                near(c, *t0, *t1);
+            }
+        }
+        best
+    }
+
+    /// From an interior point of a sub-face with clearance `c`, the middle of the chord
+    /// across the face through it and its nearest boundary point, repeated a few times: in a
+    /// thin strip, the point on the strip's midline (its largest inscribed distance).
+    fn widen(&self, s: &SubFace, pieces: &[Piece], inside: &dyn Fn(Vec2) -> bool, uv: Vec2, c: f64) -> (Vec2, f64) {
+        let f = &self.faces[s.gi];
+        let (mut best, mut best_c) = (uv, c);
+        for _ in 0..4 {
+            let (_, q) = self.clearance(s, pieces, f.surf.eval(best.x, best.y));
+            // The boundary point's (u, v), taken in the same turn as the probe's.
+            let mut uq = f.surf.project(q);
+            if let Some(per) = f.surf.u_period() {
+                uq.x += ((best.x - uq.x) / per).round() * per;
+            }
+            if let Some(per) = f.surf.v_period() {
+                uq.y += ((best.y - uq.y) / per).round() * per;
+            }
+            let d = best - uq;
+            if d.length() < 1e-14 {
+                break;
+            }
+            // Out along the chord until outside the face, then back to its edge by halving.
+            let reach = 2.0 * ((f.poly.umax - f.poly.umin).hypot(f.poly.vmax - f.poly.vmin)).max(d.length());
+            let (mut lo, mut hi) = (1.0, 2.0);
+            while inside(uq + d * hi) {
+                lo = hi;
+                hi *= 2.0;
+                if d.length() * hi > reach {
+                    break;
+                }
+            }
+            if inside(uq + d * hi) {
+                break;
+            }
+            for _ in 0..40 {
+                let mid = 0.5 * (lo + hi);
+                if inside(uq + d * mid) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let m = uq + d * (0.5 * lo);
+            if !inside(m) {
+                break;
+            }
+            let cm = self.clearance(s, pieces, f.surf.eval(m.x, m.y)).0;
+            if cm <= best_c * (1.0 + 1e-9) {
+                break;
+            }
+            (best, best_c) = (m, cm);
+        }
+        (best, best_c)
     }
 
     // ---- step 5: merge and sew ----
@@ -2214,7 +2501,24 @@ const GRAZING: f64 = 0.05;
 /// A grazing break this close (mm) to a square one is taken for it.
 const GRAZING_GAP: f64 = 1e-3;
 
-/// Point-in-solid by ray parity against the faces of one body.
+/// Sub-faces whose own probe and their patch's reliable member disagreed (`Fuse::settle`):
+/// each one a kernel bug. Process-wide; read by the fuzz runners.
+static DISAGREE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many classification disagreements (`Fuse::settle`) this process has met: 0 unless the
+/// kernel has a bug. Every boolean is checked under `PANDA_CLASSIFY_CHECK=1`, else only those
+/// with a sliver to settle.
+pub fn classify_disagreements() -> usize {
+    DISAGREE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Point-in-solid by a ray against the faces of one body, counting crossings by their sign:
+/// leaving the solid (the outward normal along the ray) +1, entering -1. Along a ray from a
+/// point of a closed solid the sum is 1 inside and 0 outside; any other sum means a hit was
+/// missed or counted twice (a seam, a face boundary the loop test put on both faces), which
+/// parity alone would turn silently into the wrong answer: that direction is not trusted and
+/// the next one decides. Each crossing's sign is taken only where the ray is clearly not
+/// tangent, so it is free of round-off.
 fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
     const DIRS: [[f64; 3]; 7] = [
         [0.5773, 0.6251, 0.5254],
@@ -2227,7 +2531,7 @@ fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
     ];
     'dir: for d in DIRS {
         let d = v3(d[0], d[1], d[2]).normalized();
-        let mut hits = 0;
+        let mut wind = 0i32;
         for f in faces {
             // The ray misses the face's box (a little grown): it misses the face.
             let (mut t0, mut t1) = (-1.0f64, f64::INFINITY);
@@ -2257,7 +2561,8 @@ fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
                 if f.boundary_distance(q) <= 10.0 * TOL {
                     continue 'dir; // grazes an edge
                 }
-                if f.outward_normal(q).dot(d).abs() < 1e-6 {
+                let along = f.outward_normal(q).dot(d);
+                if along.abs() < 1e-6 {
                     continue 'dir; // tangent
                 }
                 // A hit on a sheet of the surface the face's (u, v) do not reach (the inner
@@ -2268,13 +2573,22 @@ fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
                     continue;
                 }
                 match crate::uvpoly::loops_contain_cached(&f.loops, &f.cache, uv) {
-                    Some(true) => hits += 1,
+                    Some(true) => wind += if along > 0.0 { 1 } else { -1 },
                     Some(false) => {}
                     None => continue 'dir,
                 }
             }
         }
-        return Ok(hits % 2 == 1);
+        match wind {
+            0 => return Ok(false),
+            1 => return Ok(true),
+            _ => {
+                if std::env::var_os("PANDA_BOOL_DEBUG").is_some() {
+                    eprintln!("point_inside {p:?}: crossings along {d:?} sum to {wind}: another direction decides");
+                }
+                continue 'dir;
+            }
+        }
     }
     Err(KernelError::new(
         "could not decide whether a face is inside the other body",
