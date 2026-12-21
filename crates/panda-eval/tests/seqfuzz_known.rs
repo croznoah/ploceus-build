@@ -123,3 +123,29 @@ fn a_hole_through_a_small_holes_rounded_rim() {
     let src = "part p {\n  base = box(20, 50, h: 30)\n  f3 = cut hole(d: 1) on base.top at {x: 4.625, y: 3} through\n  f8 = fillet f3.opening.edges 0.2\n  f9 = cut hole(d: 4) on base.top at {x: 2.188, y: 2.812} through\n}\n";
     builds_valid(src).unwrap();
 }
+
+/// Seed 0x7b1e0d05 program 80 (e = 3): `fillet outside` of a disc with bosses over a through
+/// pocket. The round at a boss's foot now runs on into the pocket's wall and is cut there
+/// (blend_end at a crease between curved faces; before, that edge was left sharp). The B-rep is
+/// valid; its mesh crosses (by 0.008 mm at the default chord tolerance, 0.004 at 0.0003) where
+/// the round's end face on the pocket wall narrows to a cusp against the boss's side, the round
+/// being tangent to that side (MESH-CROSS).
+#[test]
+#[ignore = "known failure: mesh of a round's cusp end face on a pocket wall crosses (MESH-CROSS)"]
+fn fillet_outside_round_ending_on_a_pocket_wall_at_a_boss() {
+    let src = "part p {\n  base = cylinder(d: 40, h: 1)\n  f2a = add box(10, 5, h: 3) on base.top at {x: -2}\n  f2 = add box(10, 5, h: 3) on base.top at {x: 6.874}\n  f3 = add cylinder(d: 12, h: 3) on base.top at {x: -5.357, y: -5.357}\n  f4 = chamfer [f2a.top.edges] 0.7\n  f5 = cut pocket(inset: 8, depth: 6) on base.top\n  soft = fillet outside 1\n}\n";
+    builds_valid(src).unwrap();
+}
+
+/// Seed 0x7b1e0d05 program 76: `fillet outside` of a rounded block with holes, bosses and a
+/// pocket. As generated, it broke only once rounds ended on the curved faces they run into
+/// (blend_end): valid B-rep, mesh crossing by 6e-4 mm where a round meets its end face, gone
+/// at a chord tolerance of 0.003. Reduced (below), it crosses where the pocket's side meets a
+/// round, with or without that change (MESH-CROSS: the two faces' triangles are placed
+/// independently near their section).
+#[test]
+#[ignore = "known failure: mesh of a round meeting its end face crosses (MESH-CROSS)"]
+fn fillet_outside_rounds_ending_on_curved_faces_in_a_pocket() {
+    let src = "part p {\n  base = rounded_box(size(30, 40), h: 20)\n  f0 = cut hole(d: 8) on base.top at {x: 10, y: 4} through\n  f2 = chamfer f0.opening.edges 0.4\n  f7 = add cylinder(d: 3, h: 1) on base.top at {x: 11, y: -1}\n  f8 = fillet edges(base.top, base) 0.2\n  f9 = cut hole(d: 1) on base.top at {x: 1, y: 1} through\n  f10 = cut hole(d: 7) on base.top at {x: 11.25, y: -6.094} through\n  f12 = cut pocket(inset: 3, depth: 6) on base.top\n  soft = fillet outside 1\n}\n";
+    builds_valid(src).unwrap();
+}
