@@ -80,6 +80,8 @@ pub struct Finding {
     pub at: Where,
     pub message: String,
     pub fix: Option<String>,
+    /// The whole list the message shows only the start of (one item per line), when it has one.
+    pub detail: Option<String>,
 }
 
 impl Finding {
@@ -146,6 +148,7 @@ pub fn from_diag(m: &Model, d: &Diag, src: &str, file: &str) -> Finding {
         at: Where { part, feature, face: face_in(&d.message), file: Some(fname), line: Some(line), col: Some(col + 1), point: point_in(&d.message) },
         message: d.message.clone(),
         fix: d.fix.clone(),
+        detail: d.detail.clone(),
     }
 }
 
@@ -168,14 +171,14 @@ pub fn from_check(c: &CheckReport) -> Finding {
         Some((p, f)) => (Some(p.to_string()), Some(f.split('.').next().unwrap_or(f).to_string())),
         None => (target, None),
     };
-    Finding { code: check_code(&c.text), level, at: Where { part, feature, point: point_in(&c.detail), ..Where::default() }, message, fix }
+    Finding { code: check_code(&c.text), level, at: Where { part, feature, point: point_in(&c.detail), ..Where::default() }, message, fix, detail: None }
 }
 
 /// A fact (a note) as a finding: its code is the one it was given where it was found, and the
 /// point it names is picked out. (The part it is about is filled in by [`findings`], which knows
 /// the parts' names.)
 pub fn from_note(n: &crate::Note) -> Finding {
-    Finding { code: n.code, level: Level::Note, at: Where { point: point_in(n), ..Where::default() }, message: n.text.clone(), fix: None }
+    Finding { code: n.code, level: Level::Note, at: Where { point: point_in(n), ..Where::default() }, message: n.text.clone(), fix: None, detail: None }
 }
 
 /// The names in backticks in a text.
@@ -297,7 +300,7 @@ pub fn json(fs: &[Finding]) -> String {
         .iter()
         .map(|f| {
             format!(
-                "{{\"code\":{},\"level\":{},\"part\":{},\"feature\":{},\"face\":{},\"file\":{},\"line\":{},\"col\":{},\"at\":{},\"message\":{},\"fix\":{}}}",
+                "{{\"code\":{},\"level\":{},\"part\":{},\"feature\":{},\"face\":{},\"file\":{},\"line\":{},\"col\":{},\"at\":{},\"message\":{},\"fix\":{}",
                 s(f.code),
                 s(f.level.as_str()),
                 opt(&f.at.part),
@@ -309,7 +312,7 @@ pub fn json(fs: &[Finding]) -> String {
                 f.at.point.map_or("null".into(), |p| format!("[{},{},{}]", p[0], p[1], p[2])),
                 s(&f.message),
                 opt(&f.fix)
-            )
+            ) + &f.detail.as_ref().map(|d| format!(",\"detail\":[{}]}}", d.lines().map(s).collect::<Vec<_>>().join(","))).unwrap_or_else(|| "}".into())
         })
         .collect();
     format!("[{}]", items.join(","))

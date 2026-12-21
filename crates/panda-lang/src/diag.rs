@@ -41,11 +41,15 @@ pub struct Diag {
     /// The failure's signature (operation/stage/kind[entity kinds]): what `panda reduce`
     /// keeps the same.
     pub signature: Option<String>,
+    /// The whole list a long message shows only the start of, one item per line: printed as
+    /// `   - …` lines under the fix, which the digest keeps only when asked for
+    /// (`--detail <code or path>`), and given whole in `--json`.
+    pub detail: Option<String>,
 }
 
 impl Diag {
     pub fn error(code: &'static str, message: impl Into<String>, span: Span) -> Diag {
-        Diag { severity: Severity::Error, code, path: None, message: message.into(), span, label: None, fix: None, kernel: None, signature: None }
+        Diag { severity: Severity::Error, code, path: None, message: message.into(), span, label: None, fix: None, kernel: None, signature: None, detail: None }
     }
     pub fn warning(code: &'static str, message: impl Into<String>, span: Span) -> Diag {
         Diag { severity: Severity::Warning, ..Diag::error(code, message, span) }
@@ -62,6 +66,10 @@ impl Diag {
     pub fn kernel(mut self, summary: impl Into<String>, signature: impl Into<String>) -> Diag {
         self.kernel = Some(summary.into());
         self.signature = Some(signature.into());
+        self
+    }
+    pub fn detail(mut self, d: impl Into<String>) -> Diag {
+        self.detail = Some(d.into());
         self
     }
     pub fn path(mut self, p: impl Into<String>) -> Diag {
@@ -103,6 +111,9 @@ impl Diag {
         }
         if let Some(k) = &self.kernel {
             out += &format!("   = kernel: {k}\n");
+        }
+        for l in self.detail.iter().flat_map(|d| d.lines()) {
+            out += &format!("   - {l}\n");
         }
         out
     }

@@ -270,6 +270,11 @@ pub(crate) struct Wall {
 /// grouped by face pair: the thinnest spot of each pair and the area thinner than `under`.
 /// Faces of `skip` features (threads) are left out.
 pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
+    walls_from(b, skip, under, &|_| true)
+}
+
+/// [`walls`], measured only from the faces `from` takes (the rest are still what they meet).
+pub(crate) fn walls_from(b: &Body, skip: &[String], under: f64, from: &dyn Fn(FaceId) -> bool) -> Vec<Wall> {
     const CHORD: f64 = 0.02;
     let bvh = Bvh::new(panda_kernel::tessellate(b, &MeshParams { chord_tol: CHORD, max_angle: 0.25 }));
     let m = &bvh.m;
@@ -277,7 +282,7 @@ pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
     let mut groups: Vec<Wall> = Vec::new();
     for (i, t) in m.triangles.iter().enumerate() {
         let f = m.tri_face[i];
-        if skipped(f) {
+        if skipped(f) || !from(f) {
             continue;
         }
         let [p, q, r] = t.map(|k| m.positions[k as usize]);

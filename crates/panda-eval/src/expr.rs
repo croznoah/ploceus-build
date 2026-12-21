@@ -1969,6 +1969,8 @@ pub(crate) fn polygon_fix(why: &str) -> &'static str {
         "make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets"
     } else if why.contains("are the same") {
         "two points land on the same place for these values: move one apart, or leave it out (a param that can shrink a side to 0 can start its range above 0)"
+    } else if why.contains("next to a smooth run") {
+        "a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp"
     } else if why.contains("crosses itself") {
         "for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)"
     } else {

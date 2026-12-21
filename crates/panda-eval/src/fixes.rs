@@ -70,6 +70,9 @@ pub struct Candidate {
     pub shown: String,
     /// For a smaller-size repair: its size as written, largest first within a diagnostic.
     pub size: Option<String>,
+    /// For a repair of another kind made here: what it changes (shown before the line when it
+    /// builds, never when it does not).
+    pub repair: Option<String>,
 }
 
 /// Every candidate fix for the model's problems, in the order they are tried: refusals before
@@ -88,6 +91,7 @@ pub fn candidates(model: &Model, src: &str) -> Vec<Candidate> {
         }
         if parsed && d.severity == Severity::Error {
             out.extend(smaller(i, d, src, &file));
+            out.extend(smooth_point(i, d, src, &file));
         }
         let Some(fix) = &d.fix else { continue };
         for (a, b) in snippets(fix) {
@@ -98,7 +102,7 @@ pub fn candidates(model: &Model, src: &str) -> Vec<Candidate> {
             let before = &fix[..a];
             if let Some(new) = apply_snippet(code, before, d, src, &file, parsed) {
                 if new != src {
-                    out.push(Candidate { diag: i, snippet: Some((a, b)), src: new, shown: code.to_string(), size: None });
+                    out.push(Candidate { diag: i, snippet: Some((a, b)), src: new, shown: code.to_string(), size: None, repair: None });
                 }
             }
         }
@@ -270,7 +274,7 @@ pub fn apply_snippet(code: &str, before: &str, d: &panda_lang::Diag, src: &str, 
 }
 
 /// Codes of refusals a smaller size may cure.
-const SIZED: &[&str] = &["E0520", "E0904", "E0597", "E0598"];
+const SIZED: &[&str] = &["E0520", "E0904", "E0597", "E0598", "E0700"];
 
 /// A refused fillet, chamfer or shell: the same line at three smaller sizes.
 fn smaller(i: usize, d: &panda_lang::Diag, src: &str, file: &File) -> Vec<Candidate> {
@@ -310,9 +314,94 @@ fn smaller(i: usize, d: &panda_lang::Diag, src: &str, file: &File) -> Vec<Candid
         .map(|s| {
             let line = format!("{}{}{}", &src[f.span.start as usize..size.span.start as usize], s, &src[size.span.end as usize..f.span.end as usize]);
             let new = format!("{}{}{}", &src[..f.span.start as usize], line, &src[f.span.end as usize..]);
-            Candidate { diag: i, snippet: None, src: new, shown: line, size: Some(s) }
+            Candidate { diag: i, snippet: None, src: new, shown: line, size: Some(s), repair: None }
         })
         .collect()
+}
+
+/// A polygon corner refused a radius because a `spline(…)` run is beside it (E0341): the same
+/// line with that point listed inside the run, without its radius, so the outline runs through
+/// it smoothly.
+fn smooth_point(i: usize, d: &panda_lang::Diag, src: &str, file: &File) -> Vec<Candidate> {
+    if d.code != "E0341" || !d.message.contains("next to a smooth run") {
+        return Vec::new();
+    }
+    let Some(n) = d.message.split_once("the corner at point ").and_then(|(_, r)| r.split(' ').next()).and_then(|t| t.parse::<usize>().ok()) else { return Vec::new() };
+    let Some((part, feat)) = d.path.as_deref().and_then(|p| p.split_once('.')) else { return Vec::new() };
+    let Some(f) = file.items.iter().find_map(|it| match it {
+        Item::Part(p) if p.name.name == part => p.features.iter().find(|f| f.name.name == feat),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    let FeatureOp::Shape { shape, .. } = &f.op else { return Vec::new() };
+    // The polygon refused: the call the problem points at.
+    fn find(e: &Expr, at: Span) -> Option<&Expr> {
+        if e.span == at && matches!(&e.kind, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if n == "polygon")) {
+            return Some(e);
+        }
+        match &e.kind {
+            ExprKind::Call { callee, args } => find(callee, at).or_else(|| args.iter().find_map(|a| find(&a.value, at))),
+            ExprKind::Field { base, .. } | ExprKind::Neg(base) => find(base, at),
+            ExprKind::Binary { lhs, rhs, .. } => find(lhs, at).or_else(|| find(rhs, at)),
+            ExprKind::List(xs) => xs.iter().find_map(|x| find(x, at)),
+            _ => None,
+        }
+    }
+    let Some(call) = find(shape, d.span) else { return Vec::new() };
+    let ExprKind::Call { args, .. } = &call.kind else { return Vec::new() };
+    let text = |e: &Expr| &src[e.span.start as usize..e.span.end as usize];
+    let run = |e: &Expr| matches!(&e.kind, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if n == "spline"));
+    let pos: Vec<&Expr> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
+    // Point `n`, counting the points of each run, as the outline counts them.
+    let mut k = 0;
+    let mut at = None;
+    for (ix, e) in pos.iter().enumerate() {
+        let here = match &e.kind {
+            ExprKind::Call { args, .. } if run(e) => args.len(),
+            _ => 1,
+        };
+        if n > k && n <= k + here {
+            at = (!run(e)).then_some(ix);
+            break;
+        }
+        k += here;
+    }
+    let Some(ix) = at else { return Vec::new() };
+    let ExprKind::List(xy) = &pos[ix].kind else { return Vec::new() };
+    if xy.len() < 2 {
+        return Vec::new();
+    }
+    let point = format!("[{}, {}]", text(&xy[0]), text(&xy[1]));
+    let m = pos.len();
+    let (prev, next) = ((ix + m - 1) % m, (ix + 1) % m);
+    let run_args = |e: &Expr| -> Vec<String> {
+        match &e.kind {
+            ExprKind::Call { args, .. } => args.iter().map(|a| text(&a.value).to_string()).collect(),
+            _ => Vec::new(),
+        }
+    };
+    // Into the run after it (at the run's start), else the run before it (at its end).
+    let mut items: Vec<Option<String>> = pos.iter().map(|e| Some(text(e).to_string())).collect();
+    if run(pos[next]) {
+        let mut a = run_args(pos[next]);
+        a.insert(0, point);
+        items[next] = Some(format!("spline({})", a.join(", ")));
+    } else if run(pos[prev]) {
+        let mut a = run_args(pos[prev]);
+        a.push(point);
+        items[prev] = Some(format!("spline({})", a.join(", ")));
+    } else {
+        return Vec::new();
+    }
+    items[ix] = None;
+    let named: Vec<String> = args.iter().filter_map(|a| a.name.as_ref().map(|nm| format!("{}: {}", nm.name, text(&a.value)))).collect();
+    let all: Vec<String> = items.into_iter().flatten().chain(named).collect();
+    let new_call = format!("polygon({})", all.join(", "));
+    let (c0, c1) = (call.span.start as usize, call.span.end as usize);
+    let line = format!("{}{}{}", &src[f.span.start as usize..c0], new_call, &src[c1..f.span.end as usize]);
+    let new = format!("{}{}{}", &src[..f.span.start as usize], line, &src[f.span.end as usize..]);
+    vec![Candidate { diag: i, snippet: None, src: new, shown: line, size: None, repair: Some(format!("point {n} listed inside the smooth run beside it, so the outline runs through it smoothly")) }]
 }
 
 /// `full` and other word sizes.
@@ -464,6 +553,8 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
     let mut marks: Vec<Vec<(usize, String)>> = vec![Vec::new(); model.diags.len()];
     // Smaller sizes: the largest that builds leads the fix.
     let mut sized: Vec<Vec<(String, String, Outcome)>> = vec![Vec::new(); model.diags.len()];
+    // Other repairs made here: what each changes, the line, how it went.
+    let mut rewrites: Vec<Vec<(String, String, Outcome)>> = vec![Vec::new(); model.diags.len()];
     for (c, o) in cands.iter().zip(&outcomes) {
         match c.snippet {
             Some((_, b)) => marks[c.diag].push((
@@ -477,6 +568,7 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
                     Outcome::Reveals(w) => format!("{REVEALS_START}{w}{REVEALS_END}"),
                 },
             )),
+            None if c.repair.is_some() => rewrites[c.diag].push((c.repair.clone().unwrap_or_default(), c.shown.clone(), o.clone())),
             None => sized[c.diag].push((c.size.clone().unwrap_or_default(), c.shown.clone(), o.clone())),
         }
     }
@@ -507,6 +599,10 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
                 let said = format!("smaller sizes tried ({}) do not build either", all.join(", "));
                 fix = if fix.is_empty() { said } else { format!("{fix} ({said})") };
             }
+        }
+        // A repair that builds leads, with what it changes; one that does not is not offered.
+        if let Some((what, line, _)) = rewrites[i].iter().find(|x| x.2 == Outcome::Builds) {
+            fix = if fix.is_empty() { format!("`{line}`{BUILDS}: {what}") } else { format!("`{line}`{BUILDS}: {what}. Or: {fix}") };
         }
         if !fix.is_empty() {
             d.fix = Some(fix);

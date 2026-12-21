@@ -256,6 +256,10 @@ pub enum Kind {
     Sliver,
     /// No probe could decide whether a sub-face is inside the other body.
     Unclassified,
+    /// A blend's result is closed and valid but leaves a wall far thinner than prints (a fin
+    /// or slit where its end runs out on a curved face beside a notch): found by the caller's
+    /// wall check, not by the blend itself.
+    LeavesFin,
 }
 
 impl Kind {
@@ -294,6 +298,7 @@ impl Kind {
             Kind::NotClosed => "not-closed",
             Kind::Sliver => "sliver",
             Kind::Unclassified => "unclassified",
+            Kind::LeavesFin => "leaves-fin",
         }
     }
 

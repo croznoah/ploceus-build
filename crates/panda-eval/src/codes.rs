@@ -285,6 +285,8 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0730", "a screw that ends inside the stack it passes through with nothing to bite into (no thread, nut or part): it holds nothing"),
     ("W0731", "a cut (before or after the hole) that breaks into, or leaves under 1 mm of, the wall of a hole a bolt, screw or hinge goes through"),
     ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
+    // Added with the round-diagnostics work.
+    ("E0700", "a round of … leaves a wall … mm thick between … and … near …: a fin or slit, refused"),
     // Added with the stable-references work.
     ("E0750", "a fit that cannot be used: an unknown fit class, or a fit on a screw hole, head or flat, or with a `print:` shape"),
     ("E0545", "a face a feature is placed on was split by a later feature: pick one of its pieces"),

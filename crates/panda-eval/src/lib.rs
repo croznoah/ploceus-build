@@ -14,6 +14,7 @@ pub mod codes;
 pub mod finding;
 mod recover;
 mod round_budget;
+mod blend_walls;
 mod refs;
 pub mod budget;
 mod joint;
@@ -602,7 +603,8 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     if moving > 0 {
         checked.push(format!("{moving} joint{} through {} range of motion", if moving == 1 { "" } else { "s" }, if moving == 1 { "its" } else { "their" }));
     }
-    checked.push(format!("walls at least {} mm thick", panda_lang::units::trim(model.printer.min_wall())));
+    let thin = if ev.diags.iter().any(|d| d.code == "W0530") { ": not everywhere, see W0530" } else { "" };
+    checked.push(format!("walls at least {} mm thick{thin}", panda_lang::units::trim(model.printer.min_wall())));
     checked.push("standing water and tipping over, as modelled".to_string());
     checked.push("how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints)".to_string());
     if let_go > 0 {

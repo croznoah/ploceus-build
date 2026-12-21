@@ -32,5 +32,10 @@ path = "tests/rebuild_cache.rs"
 name = "round_budget"
 path = "tests/round_budget.rs"
 
+# Own binary: it sets PANDA_ROUND_BUDGET_S (generous), which every build in the process reads.
+[[test]]
+name = "round_outside_outlines"
+path = "tests/round_outside_outlines.rs"
+
 [dev-dependencies]
 panda-eval-testmods = { path = "tests/harness" }

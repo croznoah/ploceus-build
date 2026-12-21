@@ -147,8 +147,22 @@ fn cut(line: &str, n: usize, ask: &str) -> String {
 
 /// The digest text summarised to fit `opts.budget`.
 pub fn summarise(text: &str, opts: &DigestOpts) -> String {
+    if opts.budget == 0 || opts.detail.iter().any(|d| d == "all") {
+        return text.to_string();
+    }
+    // A problem's whole list (`   - …` lines under its fix) only when asked for by its code or path.
+    let text = &{
+        let mut bs = blocks(text);
+        let mut cut = false;
+        for b in bs.iter_mut().filter(|b| matches!(b.kind, Kind::Problem(..)) && !named(b, &opts.detail)) {
+            let n = b.lines.len();
+            b.lines.retain(|l| !l.starts_with("   - "));
+            cut |= b.lines.len() < n;
+        }
+        if cut { bs.iter().flat_map(|b| b.lines.iter().map(|l| format!("{l}\n"))).collect::<String>() } else { text.to_string() }
+    };
     let full = text.chars().count();
-    if opts.budget == 0 || full <= opts.budget || opts.detail.iter().any(|d| d == "all") {
+    if full <= opts.budget {
         return text.to_string();
     }
     let terms = &opts.detail;
