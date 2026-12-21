@@ -83,10 +83,13 @@ registered designs (column, perforated_plate, shaft_bracket; 1.5-3.5 s to rerun 
 | `dev wait` 5 s after the edit (the agent thinking) | 12.1, 14.8, 18.7, 23.7 s, of which waiting 7-19 s |
 | re-measured by a verifier at load average 33-38: `dev wait` right after the edit | 32, 62, 30, 21 s |
 | same time and load: `cargo build --profile iter` + 3 `panda build` by hand | 34, 32, 33, 25 s |
+| verifier, load average 12-15: `dev wait` right after the edit | 11.6, 9.6, 7.9, 6.3 s |
+| same time and load: by hand | 5.2, 7.4, 5.0 s |
 
 So the daemon does not make rustc faster: it removes the cargo and sleep management, and
-gains time only when the agent is still thinking while it builds. Under heavy load the
-15 s target is not met; nothing here has been measured on a quiet machine. An edit made
+gains time only when the agent is still thinking while it builds. At load 12-15 an edit
+gives results in 6-12 s, under the 15 s target; at load 33-38 it is 20-60 s, all rustc.
+Nothing here was measured on a quiet machine. An edit made
 while a build runs waits for that build to finish first (its incremental work is kept), so
 a second quick edit can cost one extra build.
 
