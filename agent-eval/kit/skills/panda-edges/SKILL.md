@@ -60,7 +60,7 @@ top   = fillet body.top.edges 4
 
 - The other order works too, but the corner is not smooth: rounding the top loop first and the vertical edges after runs each vertical round up through the crease where two top rounds meet. Round the vertical edges first for a smooth corner.
 - Different sizes in turn: `fillet body.top.edges(along: x) 4` then `fillet body.top.edges(along: y) 2` builds; a later round runs on into the earlier ones. A fillet bigger than the corner it runs round (vertical edges rounded 2, then the top loop 5) is refused with the largest size that fits.
-- A fillet exactly half as big as a strip is wide (`fillet rib.top.edges 2` on a 4 mm rib) eats the face between its two long edges: that is built as the strip's full round, and the rounds across its ends mitre into it as on a wider strip. On a narrower strip the error says so and gives the `fillet <face> full` line that builds.
+- A fillet exactly half as big as a strip is wide (`fillet rib.top.edges 2` on a 4 mm rib) eats the face between its two long edges: that is built as the strip's full round, and the rounds across its ends mitre into it as on a wider strip. On a narrower strip the error says so and gives the `fillet <face> full` line that builds. The strip may end on a round body, a cone or a slanted face (a rib's top against a cylinder): the full round ends on it.
 - Chamfers the same: half the strip's width bevels it to a ridge (all round a rib's top: a hip roof), half a square post's width to a point, and a chamfer as big as a cylinder end's radius to a pointed cone. A post rounded on every edge (top and uprights) at half its width is refused (`outside` rounds it smaller and says so); round it a hair smaller.
 - Rounds crossing earlier rounds: a groove or slot cut across a rounded edge has a rim that runs over the round; `fillet edges(groove, [body, round]) 0.5` rounds it all the way round. A boss on a plate with `fillet [plate.edges, boss.edges] 1` (outside edges and the boss's foot together) builds too.
 - Not built yet: corners where three bars cross with every edge rounded (six rounded edges at an inside corner). The error (E0904) names the corner and says which edges to leave out for the rest to build; a fillet is never built as a solid that reaches outside the part, comes apart, or gains a hole.
@@ -142,6 +142,7 @@ Each of these gives E0904 or E0520 naming the edge; `fillet outside` leaves them
 - A gear's bottom edges: `chamfer edges(g.bottom, g) 0.4` builds (slowly on a helical gear), but give the gear `chamfer: 0.4` instead: exact, fast, and it prints without support.
 - Chamfers along any of these loft and sweep outlines: use a fillet, or build a tapered box as `rounded_box(110, 80, h: 25, r: 12) draft 11`, whose edges take chamfers and fillets.
 - One fillet along an edge that turns from outside (convex) to inside (concave) part way along: round the two parts in two features.
+- Edges that end where they run into a loft or sweep side (a tab's top edges against a lofted body): E0904. Where they run into a flat, round or cone face (a rib against a cylinder, a chamfer ending in a hole's bore, a ledge into a rounded corner) the round is built, cut by that face.
 
 ## Rounding a part made of several blocks
 

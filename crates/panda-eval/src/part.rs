@@ -1897,15 +1897,17 @@ impl Ev {
                 // Two blends (or a blend and another feature) meet in a gap narrower than the
                 // blend needs: a thin wall, or a boss close to a wall.
                 Fail::D(Diag::error("E0520", readable_points(&e.message), span).fix(format!(
-                    "there, `{}` and `{other}` are less than {} mm apart (twice the {kind}), so the {kind} has no room: use a {kind} under half that gap, leave out the edges along `{other}` (`edges(face, feature)` picks edges between two features), or {kind} before `{other}` is made",
+                    "there, `{}` and `{other}` are less than {} mm apart (twice the {kind}), so the {kind} has no room: use a {kind} under half that gap{}, leave out the edges along `{other}` (`edges(face, feature)` picks edges between two features), or {kind} before `{other}` is made",
                     mine.first().copied().unwrap_or("the part"),
-                    trim(2.0 * size_mm)
+                    trim(2.0 * size_mm),
+                    largest_there(&e)
                 )))
             } else if e.message.contains("zero thickness") {
                 // Blends on both sides of a thin wall (or rib) meet in the middle.
                 let mut fix = format!(
-                    "a wall or rib there is no more than twice the {kind} ({} mm) thick, so the {kind}s on its two sides meet: use a {kind} under half the wall's thickness, or {kind} only the outer edges",
-                    trim(size_mm)
+                    "a wall or rib there is no more than twice the {kind} ({} mm) thick, so the {kind}s on its two sides meet: use a {kind} under half the wall's thickness{}, or {kind} only the outer edges",
+                    trim(size_mm),
+                    largest_there(&e)
                 );
                 // The face they eat, rounded whole instead (tried: it builds).
                 if kind == "fillet"
@@ -4111,6 +4113,13 @@ fn narrowed_by_feature(b: &Body, face: &str, ids: &[panda_kernel::EdgeId], blend
 }
 
 /// What an E0520 that `narrowed_by` blamed on an earlier blend at the same corner says.
+/// From a blend's refusal, "(just under N mm)": the largest size whose blends leave some of
+/// the face they eat (the kernel works it out from the face's width and the angles). Empty
+/// where it does not say. A fix tries the size just below (`fixes::smaller`).
+fn largest_there(e: &panda_kernel::KernelError) -> String {
+    e.hint.as_deref().and_then(|h| h.split_once("just under ")).and_then(|(_, t)| t.split_once(" mm")).map_or(String::new(), |(n, _)| format!(" (just under {n} mm)"))
+}
+
 const MEET_AT_CORNER: &str = "meet at the corner, and made one after the other the second has no room";
 
 /// For an E0520 that `narrowed_by` blamed on an earlier blend at the same corner: the one line

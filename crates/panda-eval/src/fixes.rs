@@ -255,12 +255,16 @@ fn smaller(i: usize, d: &panda_lang::Diag, src: &str, file: &File) -> Vec<Candid
     let sizes: Vec<String> = match &size.kind {
         ExprKind::Num { value, unit } if *value > 0.0 => {
             let unit = unit.as_deref().map_or(String::new(), |u| format!(" {u}"));
-            let mut v: Vec<String> = [0.75, 0.5, 0.3]
+            // The largest size the refusal says fits ("just under N mm"), a step below it,
+            // before the fixed ladder.
+            let most = [d.fix.as_deref().unwrap_or(""), d.message.as_str()]
                 .iter()
-                .map(|k| (value * k * 20.0).round() / 20.0)
-                .filter(|x| *x > 0.0 && *x < *value)
-                .map(|x| format!("{}{unit}", panda_lang::units::trim(x)))
-                .collect();
+                .find_map(|t| t.split_once("just under ").and_then(|(_, r)| r.split_once(" mm")).and_then(|(n, _)| n.parse::<f64>().ok()))
+                .map(|n| ((n * 20.0).ceil() - 1.0) / 20.0);
+            let mut x: Vec<f64> = most.into_iter().chain([0.75, 0.5, 0.3].iter().map(|k| (value * k * 20.0).round() / 20.0)).filter(|x| *x > 0.0 && *x < *value).collect();
+            // Largest first: the first that builds is the largest that does.
+            x.sort_by(|a, c| c.total_cmp(a));
+            let mut v: Vec<String> = x.into_iter().map(|x| format!("{}{unit}", panda_lang::units::trim(x))).collect();
             v.dedup();
             v
         }
