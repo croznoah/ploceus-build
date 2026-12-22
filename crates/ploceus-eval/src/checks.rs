@@ -9,6 +9,7 @@
 //!   every build (`check volume(mug.cavity) >= 350 ml`).
 //! - Motion when let go (`moves`, `lands`), followed by the quasi-static engine in `rigid`.
 
+use crate::reads::{Fp, body_key};
 use crate::value::Value;
 use crate::{Ev, PartModel};
 use ploceus_geom::{Frame, Vec3, v3};
@@ -172,15 +173,19 @@ impl Bvh {
         }
         let inv = v3(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
         let mut n = 0;
-        let mut stack = vec![0u32];
-        while let Some(k) = stack.pop() {
-            let nd = &self.nodes[k as usize];
+        // (As deep as `first_hit_where`'s at most.)
+        let mut stack = [0u32; 64];
+        let mut top = 1;
+        while top > 0 {
+            top -= 1;
+            let nd = &self.nodes[stack[top] as usize];
             if !slab(o, inv, nd.lo, nd.hi, f64::INFINITY) {
                 continue;
             }
             if nd.n == 0 {
-                stack.push(nd.a);
-                stack.push(nd.b);
+                stack[top] = nd.a;
+                stack[top + 1] = nd.b;
+                top += 2;
                 continue;
             }
             for &t in &self.order[nd.a as usize..(nd.a + nd.n) as usize] {
@@ -300,7 +305,7 @@ pub(crate) struct Wall {
 /// grouped by face pair: the thinnest spot of each pair and the area thinner than `under`.
 /// Faces of `skip` features (threads) are left out.
 pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
-    walls_from(b, skip, under, &|_| true)
+    crate::cache::memo(|| Fp::new("walls").key(body_key(b)).debug(&skip).num(under).end(), || walls_from(b, skip, under, &|_| true))
 }
 
 /// [`walls`], measured only from the faces `from` takes (the rest are still what they meet).
@@ -398,13 +403,19 @@ pub(crate) fn walls_from(b: &Body, skip: &[String], under: f64, from: &dyn Fn(Fa
     groups
 }
 
-fn non_text_walls(pm: &PartModel, b: &Body, under: f64) -> Vec<Wall> {
+/// What [`non_text_walls`] leaves out: the features thin on purpose, and the texts.
+fn not_walls(pm: &PartModel) -> (Vec<String>, Vec<&str>) {
     // A living hinge's strip and a flexure's blade are thin on purpose (their own notes size them).
     let mut skip = thread_features(pm);
     skip.extend(crate::mech::thin_on_purpose(pm));
-    let mut ws = walls(b, &skip, under);
     // Strokes of lettering and the gaps between them are W0600, said once per text.
-    let text: Vec<&str> = pm.features.iter().filter(|f| f.summary.starts_with("text \"")).map(|f| f.name.as_str()).collect();
+    let text = pm.features.iter().filter(|f| f.summary.starts_with("text \"")).map(|f| f.name.as_str()).collect();
+    (skip, text)
+}
+
+fn non_text_walls(pm: &PartModel, b: &Body, under: f64) -> Vec<Wall> {
+    let (skip, text) = not_walls(pm);
+    let mut ws = walls(b, &skip, under);
     if !text.is_empty() {
         ws.retain(|w| !(text.contains(&b.faces[w.faces.0.ix()].tag.feature.as_str()) && text.contains(&b.faces[w.faces.1.ix()].tag.feature.as_str())));
     }
@@ -428,18 +439,23 @@ pub(crate) fn pt(p: Vec3) -> String {
 pub(crate) fn thin_walls(ev: &mut Ev, file: &File) {
     let spans = part_spans(file);
     let mut out = Vec::new();
-    let todo: Vec<(&PartModel, &Body, Span)> = ev
+    let todo: Vec<(&PartModel, &Body, Span, usize)> = ev
         .parts
         .iter()
-        .filter(|p| !p.reference)
-        .filter_map(|pm| Some((pm, pm.body.as_ref()?, spans.iter().find(|(n, _)| *n == pm.name)?.1)))
+        .enumerate()
+        .filter(|(_, p)| !p.reference)
+        .filter_map(|(i, pm)| Some((pm, pm.body.as_ref()?, spans.iter().find(|(n, _)| *n == pm.name)?.1, i)))
         .collect();
     // Each part's walls on its own thread; reported in part order. Two lines of the printer's
     // nozzle (`printer { nozzle: … }`, 0.4 mm when none is given).
     let printer = crate::printer::current();
     let min_wall = printer.min_wall();
-    let found = ploceus_kernel::par::map(&todo, |(pm, b, _)| non_text_walls(pm, b, min_wall));
-    for (&(pm, b, span), ws) in todo.iter().zip(found) {
+    let key = |&(pm, _, _, i): &(&PartModel, &Body, Span, usize)| {
+        let (skip, text) = not_walls(pm);
+        Fp::new("thin walls").key(ev.parts.body(i)).debug(&skip).debug(&text).num(min_wall).end()
+    };
+    let found = crate::cache::memo_all(&todo, key, |(pm, b, ..)| non_text_walls(pm, b, min_wall));
+    for (&(pm, b, span, _), ws) in todo.iter().zip(found) {
         for w in ws.iter().take(3) {
             let (fa, fb) = (&b.faces[w.faces.0.ix()].tag, &b.faces[w.faces.1.ix()].tag);
             let between = if fa == fb { format!("across `{fa}`") } else { format!("between `{fa}` and `{fb}`") };
@@ -1115,8 +1131,13 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
         if (0..3).any(|k| a.0[k] > b.1[k] + 1.0 || b.0[k] > a.1[k] + 1.0) {
             return false;
         }
-        let mut t = Vec::new();
-        crate::nearest(meshes[i].as_ref().unwrap(), meshes[j].as_ref().unwrap(), 1.0, &mut t).0 <= 0.8
+        crate::cache::memo(
+            || Fp::new("touching").key(ev.parts.body(i)).key(ev.parts.body(j)).end(),
+            || {
+                let mut t = Vec::new();
+                crate::nearest(meshes[i].as_ref().unwrap(), meshes[j].as_ref().unwrap(), 1.0, &mut t).0 <= 0.8
+            },
+        )
     };
     let mut tippy = Vec::new();
     let mut wet: Vec<(usize, f64, f64)> = Vec::new();
@@ -1129,7 +1150,7 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
         // Held up by another part (a shelf on a bracket, a dish on a sink rim): not standing.
         let floor = bx.0.z;
         let held = (0..n).any(|j| j != i && boxes[j].is_some_and(|o| o.0.z < floor - 0.1) && touching(i, j));
-        let pools = water_held_mesh(meshes[i].clone().unwrap(), !held);
+        let pools = crate::cache::memo(|| pools_key(ev.parts.body(i), !held), || water_held_mesh(meshes[i].clone().unwrap(), !held));
         // Under a lid or cover (another part over the whole pool, starting at or above its
         // top): no water falls in.
         let covered = (0..n).any(|j| {
@@ -1219,6 +1240,7 @@ pub(crate) fn convex_hull(pts: &mut [(f64, f64)]) -> Vec<(f64, f64)> {
 
 /// Water left standing on a part after it is rinsed from above, as it sits (on its lowest
 /// point, on a flat counter): mm³, the area it covers and where.
+#[derive(Clone)]
 pub(crate) struct Pools {
     pub volume: f64,
     pub deepest: f64,
@@ -1231,7 +1253,12 @@ pub(crate) struct Pools {
 /// reach the counter: water there gets away only if there is a gap under the part to run
 /// out through (feet, a raised base); a part flat on the counter keeps it.
 pub(crate) fn water_held(b: &Body) -> Pools {
-    water_held_mesh(ploceus_kernel::tessellate(b, &MeshParams { chord_tol: 0.05, max_angle: 0.3 }), true)
+    crate::cache::memo(|| pools_key(body_key(b), true), || water_held_mesh(ploceus_kernel::tessellate(b, &MeshParams { chord_tol: 0.05, max_angle: 0.3 }), true))
+}
+
+/// Pools on a body meshed as [`water_held`] and [`use_notes`] both do.
+fn pools_key(body: crate::reads::Key, on_counter: bool) -> crate::reads::Key {
+    Fp::new("pools").key(body).int(on_counter as usize).end()
 }
 
 /// `water_held` on a mesh of the part; `on_counter` false for a part held up by another (hung

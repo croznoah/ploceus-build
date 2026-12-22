@@ -1,29 +1,35 @@
-//! The rebuild cache: parts built earlier in this process, kept by a key of everything their
-//! result can depend on, so an edit rebuilds only the part it touches and the parts after it.
+//! The rebuild cache: what the steps of earlier builds in this process made, so an edit works
+//! out again only what it reaches.
 //!
-//! A part sees the lines above it (parameters, `let`s, earlier parts it refers to), the
-//! design's components and `use`d files wherever they are written, and files in the design's
-//! folder (`import("….step")`, fonts). The key is a hash of the file's text up to the end of
-//! the part, the text of every component, sketch and `use` line, and the name, size and time of
-//! every other file in the folder. Text up to the end of the part also keeps the cached
-//! problems' line numbers right. The cache lives as long as the process: the app and
-//! `ploceus mcp` keep it between builds; a single `ploceus build` starts empty.
+//! A step is one feature line, one check, or a part from the standard library. It is kept by
+//! a key of what it starts from (its own text, the part as built up to it, the printer, the
+//! design's folder) with the notes of everything it looked up on the way and what that gave
+//! (`reads`). A later build takes it when the key is the same and every lookup would give the
+//! same again. So a line that reads nothing an edit changed is not built again wherever it
+//! stands in the file, and when a line that was built again makes exactly the part it made
+//! before, the lines after it are taken from here too.
+//!
+//! Problems are kept with their place counted from the step's first character, so they are
+//! told at the right line when the text above has moved. A step with a problem anywhere else
+//! is only used again while the whole text is the same.
+//!
+//! Later in a build, results about whole bodies (is it valid, where is it thin, do two
+//! overlap) are kept the same way by the bodies' exact content ([`memo`]).
+//!
+//! The cache lives as long as the process: the app and `ploceus mcp` keep it between builds; a
+//! single `ploceus build` starts empty.
 
-use crate::{Model, PartModel};
-use ploceus_lang::ast::{File, Item};
+use crate::reads::{Dep, Fp};
+use crate::{CheckReport, Ev, Model, PartModel};
+use ploceus_lang::Span;
+use ploceus_lang::ast::Part;
 use ploceus_lang::diag::Diag;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::sync::{LazyLock, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
-pub(crate) type Key = (u64, u64);
-
-/// A part's key, and one per feature line: the part as built up to that line.
-#[derive(Clone)]
-pub(crate) struct PartKeys {
-    pub whole: Key,
-    pub features: Vec<Key>,
-}
+pub(crate) use crate::reads::Key;
 
 struct Both(std::hash::DefaultHasher, std::hash::DefaultHasher);
 
@@ -38,6 +44,20 @@ impl Both {
         self.0.write_usize(b.len());
         self.1.write_usize(b.len());
     }
+}
+
+thread_local! {
+    /// `uncached` on this thread.
+    static UNCACHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with the rebuild cache neither read nor written by the builds it starts on this
+/// thread: what checks that a rebuild gives what a fresh build does.
+pub fn uncached<R>(f: impl FnOnce() -> R) -> R {
+    let was = UNCACHED.with(|c| c.replace(true));
+    let r = f();
+    UNCACHED.with(|c| c.set(was));
+    r
 }
 
 thread_local! {
@@ -70,55 +90,34 @@ pub(crate) fn trace(what: &str) {
 /// Folders with more files than this are not listed (and their designs not cached).
 const MAX_FILES: usize = 500;
 
-/// The keys of every part item, in file order.
-pub(crate) fn part_keys(src: &str, file: &File, dir: Option<&std::path::Path>) -> Vec<Option<PartKeys>> {
-    part_keys_at(src, 0, file, dir, &[])
-}
-
-/// The keys of the parts of a file whose spans start at `base` (a file the design includes),
-/// with `extra`: what else they depend on (the values the `include` line gives, their names).
-pub(crate) fn part_keys_at(src: &str, base: u32, file: &File, dir: Option<&std::path::Path>, extra: &[u8]) -> Vec<Option<PartKeys>> {
-    let n = file.items.iter().filter(|i| matches!(i, Item::Part(_))).count();
-    let Some(mut common) = common(src, base, file, dir) else { return vec![None; n] };
-    if !extra.is_empty() {
-        common.write(b"extra");
-        common.write(extra);
-    }
-    let upto = |tag: &[u8], end: u32| {
-        let mut h = Both(common.0.clone(), common.1.clone());
-        h.write(tag);
-        h.write(src.get(..end.saturating_sub(base) as usize).unwrap_or(src).as_bytes());
-        (h.0.finish(), h.1.finish())
-    };
-    file.items
-        .iter()
-        .filter_map(|i| match i {
-            Item::Part(p) => Some(p),
-            _ => None,
-        })
-        .map(|p| Some(PartKeys { whole: upto(b"part", p.span.end), features: p.features.iter().map(|f| upto(b"feature", f.span.end)).collect() }))
-        .collect()
-}
-
 /// The key of the whole design: all its text and everything it reads (the files it uses and
 /// includes, and the folders of the files it includes).
-pub(crate) fn design_key(src: &str, file: &File, dir: Option<&std::path::Path>, sources: &crate::files::Sources, dirs: &[std::path::PathBuf]) -> Option<Key> {
-    let mut h = common(src, 0, file, dir)?;
-    h.write(b"whole design");
-    h.write(src.as_bytes());
-    for f in &sources.files {
-        h.write(f.path.as_bytes());
-        h.write(f.text.as_bytes());
-    }
+pub(crate) fn design_key(src: &str, dir: Option<&std::path::Path>, sources: &crate::files::Sources, dirs: &[std::path::PathBuf]) -> Option<Key> {
+    let mut texts = vec![src];
+    texts.extend(sources.files.iter().map(|f| f.text.as_str()));
+    let mut h = Fp::new("whole design");
+    h.key(surroundings(&texts, dir)?).key(text_key(src, sources));
+    let mut files = Both::new();
     for d in dirs {
-        if !listing(&mut h, Some(d)) {
+        if !listing(&mut files, Some(d)) {
             return None;
         }
     }
-    Some((h.0.finish(), h.1.finish()))
+    h.key((files.0.finish(), files.1.finish()));
+    Some(h.end())
 }
 
-/// A key and the keys of what it depends on besides (parts of other files that it names).
+/// The key of all the design's text: its own and that of the files it uses and includes.
+pub(crate) fn text_key(src: &str, sources: &crate::files::Sources) -> Key {
+    let mut h = Fp::new("text");
+    h.str(src);
+    for f in &sources.files {
+        h.str(&f.path).str(&f.text).int(f.base as usize);
+    }
+    h.end()
+}
+
+/// A key and what else it depends on.
 pub(crate) fn mix(k: Key, with: &[Key], tag: &[u8]) -> Key {
     if with.is_empty() && tag.is_empty() {
         return k;
@@ -130,85 +129,6 @@ pub(crate) fn mix(k: Key, with: &[Key], tag: &[u8]) -> Key {
     for w in with {
         h.write(&w.0.to_le_bytes());
         h.write(&w.1.to_le_bytes());
-    }
-    (h.0.finish(), h.1.finish())
-}
-
-/// What every part may read besides the lines above it: components, sketches, `use`d files
-/// and the other files in the design's folder. `None`: not cached.
-fn common(src: &str, base: u32, file: &File, dir: Option<&std::path::Path>) -> Option<Both> {
-    if std::env::var_os("PLOCEUS_NO_CACHE").is_some() {
-        return None;
-    }
-    let text = |i: &Item| {
-        let sp = i.span();
-        src.get(sp.start.saturating_sub(base) as usize..sp.end.saturating_sub(base) as usize).unwrap_or("")
-    };
-    let mut common = Both::new();
-    for it in &file.items {
-        match it {
-            // Parts are known by name before any is built (a part may name a later one).
-            Item::Part(p) => common.write(p.name.name.as_bytes()),
-            Item::Component(_) | Item::Sketch { .. } => common.write(text(it).as_bytes()),
-            // The printer: lettering is checked against its nozzle and layer as it is built.
-            Item::Settings { kind, .. } if kind.name == "printer" => common.write(text(it).as_bytes()),
-            Item::Use { path, .. } => {
-                common.write(text(it).as_bytes());
-                let p = dir.map(|d| d.join(path)).unwrap_or_else(|| path.into());
-                used_shape(&p, &mut common, 0);
-            }
-            _ => {}
-        }
-    }
-    if !listing(&mut common, dir) {
-        return None;
-    }
-    Some(common)
-}
-
-/// What a part may read from a `use`d file besides values: its components and the files it
-/// uses in turn. Its params and lets are not hashed here: a part is keyed by the values of
-/// the names it reads (`values_key`), so a change to one shared size rebuilds only the parts
-/// that read it.
-fn used_shape(path: &std::path::Path, h: &mut Both, depth: u32) {
-    let Ok(src) = std::fs::read_to_string(path) else {
-        h.write(b"missing");
-        return;
-    };
-    if depth > 16 {
-        h.write(src.as_bytes());
-        return;
-    }
-    let (file, diags) = ploceus_lang::parser::parse(&src);
-    if !diags.is_empty() {
-        h.write(src.as_bytes());
-        return;
-    }
-    let dir = path.parent();
-    for it in &file.items {
-        let sp = it.span();
-        let t = src.get(sp.start as usize..sp.end as usize).unwrap_or("");
-        match it {
-            Item::Param(_) | Item::Let { .. } => {}
-            Item::Use { path: q, .. } => {
-                h.write(t.as_bytes());
-                let q = dir.map(|d| d.join(q)).unwrap_or_else(|| q.into());
-                used_shape(&q, h, depth + 1);
-            }
-            _ => h.write(t.as_bytes()),
-        }
-    }
-}
-
-/// The values of the names a part reads (those defined in the scope it is built in), as one
-/// key to mix into its keys.
-pub(crate) fn values_key(names: &[String], vars: &HashMap<String, crate::value::Value>) -> Key {
-    let mut h = Both::new();
-    for n in names {
-        if let Some(v) = vars.get(n) {
-            h.write(n.as_bytes());
-            h.write(format!("{v:?}").as_bytes());
-        }
     }
     (h.0.finish(), h.1.finish())
 }
@@ -247,50 +167,6 @@ fn listing(common: &mut Both, dir: Option<&std::path::Path>) -> bool {
     true
 }
 
-thread_local! {
-    /// The spans of the file whose parts are being built: (base, length). Problems are kept
-    /// with spans from its start, so a part of an included file is taken from the cache
-    /// wherever the other files put that file's spans.
-    static REGION: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, u32::MAX)) };
-}
-
-/// Build the parts of the file at `base` (of `len` bytes) from now on; returns the previous.
-pub(crate) fn set_region(r: (u32, u32)) -> (u32, u32) {
-    REGION.with(|c| c.replace(r))
-}
-
-/// Problems as kept: spans in the file being built counted from its start (and marked so).
-fn keep(diags: &[Diag]) -> Vec<(Diag, bool)> {
-    let (base, len) = REGION.with(|c| c.get());
-    diags
-        .iter()
-        .map(|d| {
-            let inside = d.span.start >= base && d.span.start <= base.saturating_add(len);
-            let mut d = d.clone();
-            if inside && base > 0 {
-                d.span.start -= base;
-                d.span.end = d.span.end.saturating_sub(base);
-            }
-            (d, inside)
-        })
-        .collect()
-}
-
-fn restore(kept: &[(Diag, bool)]) -> Vec<Diag> {
-    let base = REGION.with(|c| c.get()).0;
-    kept.iter()
-        .map(|(d, inside)| {
-            let mut d = d.clone();
-            if *inside && base > 0 {
-                d.span.start += base;
-                d.span.end += base;
-            }
-            d
-        })
-        .collect()
-}
-
-static CACHE: LazyLock<Mutex<HashMap<Key, (PartModel, Vec<(Diag, bool)>)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static MODELS: LazyLock<Mutex<Vec<(Key, Model)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 /// Whole designs kept, most recent last (the agent and the app go back and forth between a
@@ -316,46 +192,293 @@ pub(crate) fn put_model(k: Key, model: &Model) {
     }
 }
 
-/// Parts kept; past this the cache starts again (a design has a few dozen parts at most).
-const MAX_PARTS: usize = 256;
+// ---------------------------------------------------------------------------------------
+// Steps
 
-static FEATURES: LazyLock<Mutex<HashMap<Key, (PartModel, Vec<(Diag, bool)>)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// Parts kept as they were after a feature line; past this the table starts again (each holds
-/// a body, so fewer than whole parts).
-const MAX_FEATURES: usize = 96;
-
-/// The part as built up to a feature line, and the problems found in it so far.
-pub(crate) fn get_feature(k: Key) -> Option<(PartModel, Vec<Diag>)> {
-    FEATURES.lock().ok()?.get(&k).map(|(pm, d)| (pm.clone(), restore(d)))
+/// Whether results are kept and used at all on this thread.
+pub(crate) fn on() -> bool {
+    std::env::var_os("PLOCEUS_NO_CACHE").is_none() && !UNCACHED.with(|c| c.get()) && !ploceus_kernel::pair_cache::is_cold()
 }
 
-pub(crate) fn put_feature(k: Key, pm: &PartModel, diags: &[Diag]) {
+/// `uncached` as it is on this thread, to hand on to a worker.
+pub(crate) fn is_uncached() -> bool {
+    UNCACHED.with(|c| c.get())
+}
+
+pub(crate) fn set_uncached(on: bool) {
+    UNCACHED.with(|c| c.set(on));
+}
+
+/// What a step made.
+pub(crate) enum Made {
+    /// The part as it is after the step, and where in the part's lines each of its mechanisms
+    /// was written: the line, and the span from that line's start.
+    Part(PartModel, Vec<(usize, Span)>),
+    Check(CheckReport),
+}
+
+/// A step as kept.
+pub(crate) struct Step {
+    /// What it looked up and what that gave.
+    read: Vec<(Dep, Key)>,
+    pub made: Made,
+    /// Its problems; `true`: placed from the step's first character.
+    diags: Vec<(Diag, bool)>,
+    /// The key of the part it left.
+    pub after: Key,
+    bytes: usize,
+    used: AtomicU64,
+}
+
+impl Step {
+    /// Its problems, for the step standing at `at` now.
+    pub fn diags(&self, at: Span) -> impl Iterator<Item = Diag> + '_ {
+        self.diags.iter().map(move |(d, inside)| {
+            let mut d = d.clone();
+            if *inside {
+                d.span.start += at.start;
+                d.span.end += at.start;
+            }
+            d
+        })
+    }
+    /// The part it left, its mechanisms placed in the lines of `p` as they are now.
+    pub fn part(&self, p: &Part) -> Option<PartModel> {
+        let Made::Part(pm, at) = &self.made else { return None };
+        let mut pm = pm.clone();
+        for (m, (line, sp)) in pm.mechs.iter_mut().zip(at) {
+            let from = p.features.get(*line)?.span.start;
+            m.span = Span { start: from + sp.start, end: from + sp.end };
+        }
+        Some(pm)
+    }
+}
+
+/// Where each of the part's mechanisms was written, from the start of its line (`None`: one is
+/// not from these lines). Two parts that differ in this alone are different steps' ends.
+pub(crate) fn mech_lines(pm: &PartModel, p: &Part) -> Option<Vec<(usize, Span)>> {
+    pm.mechs
+        .iter()
+        .map(|m| {
+            let k = p.features.iter().position(|f| m.span.start >= f.span.start && m.span.end <= f.span.end)?;
+            let from = p.features[k].span.start;
+            Some((k, Span { start: m.span.start - from, end: m.span.end - from }))
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct Steps {
+    by: HashMap<Key, Vec<Arc<Step>>>,
+    bytes: usize,
+}
+
+static STEPS: LazyLock<Mutex<Steps>> = LazyLock::new(Default::default);
+static CLOCK: AtomicU64 = AtomicU64::new(0);
+
+/// Kept at most, about (each feature line holds a body): past it, those not used for longest go.
+const MOST: usize = 384 << 20;
+/// Steps kept with one key (they start the same and differ in what they looked up).
+const ALIKE: usize = 8;
+
+/// The step kept under `k` whose every lookup would give now what it gave then.
+pub(crate) fn find(k: Key, ev: &Ev) -> Option<Arc<Step>> {
+    let kept = STEPS.lock().ok()?.by.get(&k)?.clone();
+    let s = kept.into_iter().rev().find(|s| s.read.iter().all(|(d, was)| ev.now(d) == *was))?;
+    s.used.store(CLOCK.fetch_add(1, Ordering::Relaxed), Ordering::Relaxed);
+    // A step around this one reads what this one read.
+    if ev.reads.on() {
+        s.read.iter().for_each(|(d, _)| ev.reads.note(|| d.clone()));
+    }
+    Some(s)
+}
+
+/// Keep a step: what it made and its problems, from the text at `at`, having read `read`.
+pub(crate) fn keep(k: Key, ev: &Ev, mut read: Vec<Dep>, made: Made, diags: &[Diag], at: Span, after: Key) {
     // A line refused for running out of time is not remembered: the next build tries again.
     if crate::validate::timed_out() {
         return;
     }
-    if let Ok(mut c) = FEATURES.lock() {
-        if c.len() >= MAX_FEATURES {
-            c.clear();
+    let diags: Vec<(Diag, bool)> = diags
+        .iter()
+        .map(|d| {
+            let inside = d.span.start >= at.start && d.span.end <= at.end;
+            let mut d = d.clone();
+            if inside {
+                d.span.start -= at.start;
+                d.span.end -= at.start;
+            }
+            (d, inside)
+        })
+        .collect();
+    if diags.iter().any(|d| !d.1) {
+        read.push(Dep::Text);
+    }
+    let bytes = 512 + match &made {
+        Made::Part(pm, _) => part_bytes(pm),
+        Made::Check(_) => 0,
+    };
+    let read = read.into_iter().map(|d| (ev.now(&d), d)).map(|(k, d)| (d, k)).collect();
+    let step = Arc::new(Step { read, made, diags, after, bytes, used: AtomicU64::new(CLOCK.fetch_add(1, Ordering::Relaxed)) });
+    let Ok(mut t) = STEPS.lock() else { return };
+    let t = &mut *t;
+    let alike = t.by.entry(k).or_default();
+    if let Some(i) = alike.iter().position(|s| s.read == step.read) {
+        t.bytes -= alike.remove(i).bytes;
+    }
+    if alike.len() >= ALIKE {
+        t.bytes -= alike.remove(0).bytes;
+    }
+    alike.push(step);
+    t.bytes += bytes;
+    if t.bytes > MOST {
+        let mut ages: Vec<(u64, usize)> = t.by.values().flatten().map(|s| (s.used.load(Ordering::Relaxed), s.bytes)).collect();
+        ages.sort_unstable();
+        let mut over = t.bytes - MOST / 4 * 3;
+        let mut until = 0;
+        for (age, b) in ages {
+            if over == 0 {
+                break;
+            }
+            over = over.saturating_sub(b);
+            until = age;
         }
-        c.insert(k, (pm.clone(), keep(diags)));
+        t.by.retain(|_, v| {
+            v.retain(|s| s.used.load(Ordering::Relaxed) > until);
+            !v.is_empty()
+        });
+        t.bytes = t.by.values().flatten().map(|s| s.bytes).sum();
     }
 }
 
-pub(crate) fn get(k: Key) -> Option<(PartModel, Vec<Diag>)> {
-    CACHE.lock().ok()?.get(&k).map(|(pm, d)| (pm.clone(), restore(d)))
+/// About how much memory a part takes.
+fn part_bytes(pm: &PartModel) -> usize {
+    use std::mem::size_of_val as of;
+    let body = pm.body.as_ref().map_or(0, |b| {
+        let splines: usize = b.surfaces.iter().map(|s| if matches!(s, ploceus_geom::Surface::Spline(_)) { 20_000 } else { 0 }).sum::<usize>()
+            + b.edges.iter().map(|e| if matches!(e.curve, ploceus_geom::Curve::Line { .. } | ploceus_geom::Curve::Circle { .. }) { 0 } else { 2_000 }).sum::<usize>();
+        of(&b.surfaces[..]) + of(&b.vertices[..]) + of(&b.edges[..]) + of(&b.coedges[..]) + of(&b.loops[..]) + of(&b.faces[..]) + 100 * b.faces.len() + splines
+    });
+    body + pm.feats.iter().flat_map(|f| &f.instances).map(|i| of(i) + i.faces.len() * 300).sum::<usize>() + 200 * pm.features.len()
 }
 
-pub(crate) fn put(k: Key, pm: &PartModel, diags: &[Diag]) {
-    // A line refused for running out of time is not remembered: the next build tries again.
-    if crate::validate::timed_out() {
+/// What every step of a file may read that no lookup notes: the printer and the files beside the
+/// design. `None`: nothing is kept (caching is off, or the folder has too many files).
+pub(crate) fn surroundings(texts: &[&str], dir: Option<&std::path::Path>) -> Option<Key> {
+    if !on() {
+        return None;
+    }
+    let mut files = Both::new();
+    if !listing(&mut files, dir) {
+        return None;
+    }
+    // Files named in the design that are not in its folder (`import("parts/clip.step")`). Not
+    // the design files it uses and includes: what a step takes from those it has looked up.
+    for t in texts {
+        let pieces: Vec<&str> = t.split('"').collect();
+        for (i, name) in pieces.iter().enumerate().filter(|(_, n)| !n.is_empty() && n.len() < 300 && !n.contains('\n')) {
+            if name.ends_with(".weave") && i > 0 && ["use", "include"].contains(&pieces[i - 1].trim_end().rsplit(char::is_whitespace).next().unwrap_or("")) {
+                continue;
+            }
+            let p = dir.map(|d| d.join(name)).unwrap_or_else(|| name.into());
+            if let Ok(m) = std::fs::metadata(&p)
+                && m.is_file()
+            {
+                files.write(name.as_bytes());
+                files.write(&m.len().to_le_bytes());
+                files.write(&m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos()).to_le_bytes());
+            }
+        }
+    }
+    let printer = crate::printer::Printer { span: None, ..crate::printer::current() };
+    Some(Fp::new("surroundings").debug(&dir).debug(&printer).key((files.0.finish(), files.1.finish())).end())
+}
+
+// ---------------------------------------------------------------------------------------
+// Results about finished bodies
+
+type Any = Arc<dyn std::any::Any + Send + Sync>;
+
+/// Two halves: a result not asked for while a whole new half filled up is forgotten.
+#[derive(Default)]
+struct Memo {
+    new: HashMap<Key, (Any, usize)>,
+    old: HashMap<Key, (Any, usize)>,
+    bytes: usize,
+}
+
+static MEMO: LazyLock<Mutex<Memo>> = LazyLock::new(Default::default);
+
+/// What one half of the memo holds at most, about.
+const HALF: usize = 96 << 20;
+
+fn recall<T: Clone + 'static>(k: &Key) -> Option<T> {
+    let mut m = MEMO.lock().ok()?;
+    if let Some((v, _)) = m.new.get(k) {
+        return v.downcast_ref::<T>().cloned();
+    }
+    let (v, bytes) = m.old.remove(k)?;
+    let got = v.downcast_ref::<T>().cloned();
+    m.bytes += bytes;
+    m.new.insert(*k, (v, bytes));
+    got
+}
+
+fn remember<T: Clone + Send + Sync + 'static>(k: Key, v: &T, bytes: usize) {
+    // (A result cut short by the clock is not one to keep.)
+    if ploceus_kernel::budget::spent() {
         return;
     }
-    if let Ok(mut c) = CACHE.lock() {
-        if c.len() >= MAX_PARTS {
-            c.clear();
-        }
-        c.insert(k, (pm.clone(), keep(diags)));
+    let Ok(mut m) = MEMO.lock() else { return };
+    let bytes = bytes + 128;
+    if let Some((_, was)) = m.new.insert(k, (Arc::new(v.clone()), bytes)) {
+        m.bytes -= was;
     }
+    m.bytes += bytes;
+    if m.bytes > HALF {
+        m.old = std::mem::take(&mut m.new);
+        m.bytes = 0;
+    }
+}
+
+/// `make()`, or what it gave before under the same key. The key names the question and holds
+/// everything the answer is worked out from (whole bodies by [`crate::reads::body_key`]), so
+/// the answer is the same either way.
+pub(crate) fn memo<T: Clone + Send + Sync + 'static>(key: impl FnOnce() -> Key, make: impl FnOnce() -> T) -> T {
+    memo_if(key, |_| true, make)
+}
+
+/// [`memo`], for answers `keep` accepts (not one that depends on how far a clock let it get).
+pub(crate) fn memo_if<T: Clone + Send + Sync + 'static>(key: impl FnOnce() -> Key, keep: impl FnOnce(&T) -> bool, make: impl FnOnce() -> T) -> T {
+    if !on() {
+        return make();
+    }
+    let k = key();
+    if let Some(v) = recall::<T>(&k) {
+        return v;
+    }
+    let v = make();
+    if keep(&v) {
+        remember(k, &v, std::mem::size_of::<T>() + 256);
+    }
+    v
+}
+
+/// `items.iter().map(make)`, each as [`memo`]: those not known yet are worked out on all cores.
+pub(crate) fn memo_all<I: Sync, T: Clone + Send + Sync + 'static>(items: &[I], key: impl Fn(&I) -> Key, make: impl Fn(&I) -> T + Sync) -> Vec<T> {
+    if !on() {
+        let was = is_uncached();
+        return ploceus_kernel::par::map(items, |i| {
+            set_uncached(was);
+            make(i)
+        });
+    }
+    let keys: Vec<Key> = items.iter().map(key).collect();
+    let mut got: Vec<Option<T>> = keys.iter().map(recall).collect();
+    let todo: Vec<usize> = (0..items.len()).filter(|&i| got[i].is_none()).collect();
+    for (&i, v) in todo.iter().zip(ploceus_kernel::par::map(&todo, |&i| make(&items[i]))) {
+        remember(keys[i], &v, std::mem::size_of::<T>() + 256);
+        got[i] = Some(v);
+    }
+    got.into_iter().map(|v| v.expect("every item made")).collect()
 }

@@ -152,16 +152,13 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
     let face = &b.faces[f.ix()];
     let s = b.surface_of(f).clone();
     let sign = if face.sense { 1.0 } else { -1.0 };
-    let integrand = |u: f64, v: f64| -> [f64; N] {
-        let (p, su, sv) = s.eval_derivs(u, v);
-        g(p, su.cross(sv), sign)
-    };
     // Integrands are polynomial along straight (u, v) directions of planes and along the
     // axis of cylinders, so one 20-point Gauss piece is exact there; angular directions are
     // split into pieces of at most pi/4.
-    let periodic_u = s.u_period().is_some();
+    let frame = *s.frame();
     let flat = matches!(s, Surface::Plane { .. } | Surface::Cylinder { .. });
-    let revolved = matches!(s, Surface::Cylinder { .. } | Surface::Cone { .. } | Surface::Sphere { .. } | Surface::Torus { .. });
+    let ring = Ring::new(&s);
+    let last_u = std::cell::Cell::new(None::<(f64, [(f64, f64); 2])>);
     // Q(u, v) = integral from 0 to u of f(s, v) ds, all five quantities at once.
     // On a spline face Q starts from a u in the middle of the face (any constant will do):
     // the integrals in u are then half as long.
@@ -220,39 +217,43 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
             }
             return acc;
         }
-        if revolved {
+        if let Some(ring) = &ring {
             // On a surface of revolution (u the angle round its axis) the point is linear in
             // cos u and sin u, the normal too and its length does not change with u: the
             // integrand is a trigonometric polynomial of degree 2 in u, found exactly from
             // five samples and integrated in closed form.
-            let mut f = [[0.0; N]; 5];
-            for (k, fk) in f.iter_mut().enumerate() {
-                *fk = integrand(TAU * k as f64 / 5.0, v);
-            }
+            let f = ring.at(v).map(|(p, su, sv)| g(p, su.cross(sv), sign));
+            // (An edge along the axis asks at one u all its way.)
+            let turn = match last_u.get() {
+                Some((at, turn)) if at == u => turn,
+                _ => {
+                    let turn = [1.0, 2.0].map(|mf: f64| ((mf * u).sin(), (mf * u).cos()));
+                    last_u.set(Some((u, turn)));
+                    turn
+                }
+            };
             let mut acc = [0.0; N];
             for i in 0..N {
-                let c0 = f.iter().map(|x| x[i]).sum::<f64>() / 5.0;
-                acc[i] = c0 * u;
-                for m in 1..=2 {
-                    let mf = m as f64;
-                    let (mut cm, mut sm) = (0.0, 0.0);
-                    for (k, fk) in f.iter().enumerate() {
-                        let a = mf * TAU * k as f64 / 5.0;
-                        cm += fk[i] * a.cos();
-                        sm += fk[i] * a.sin();
+                acc[i] = (f[0][i] + f[1][i] + f[2][i] + f[3][i] + f[4][i]) / 5.0 * u;
+            }
+            for (m, (sin, cos)) in turn.into_iter().enumerate() {
+                let mf = (m + 1) as f64;
+                let (mut cm, mut sm) = ([0.0; N], [0.0; N]);
+                for (fk, (s, c)) in f.iter().zip(&fifths()[m]) {
+                    for i in 0..N {
+                        cm[i] += fk[i] * c;
+                        sm[i] += fk[i] * s;
                     }
-                    let (cm, sm) = (0.4 * cm, 0.4 * sm);
-                    acc[i] += cm * (mf * u).sin() / mf + sm * (1.0 - (mf * u).cos()) / mf;
+                }
+                for i in 0..N {
+                    acc[i] += 0.4 * cm[i] * sin / mf + 0.4 * sm[i] * (1.0 - cos) / mf;
                 }
             }
             return acc;
         }
-        let pieces = if periodic_u {
-            ((u.abs() / FRAC_PI_4).ceil() as usize).clamp(1, 64)
-        } else {
-            1
-        };
-        integrate5(0.0, u, pieces, |s| integrand(s, v))
+        // A plane: one normal all over, and the row at v offset once.
+        let (n, row) = (frame.x.cross(frame.y), frame.y * v);
+        integrate5(0.0, u, 1, |s| g(frame.origin + frame.x * s + row, n, sign))
     };
     let mut acc = [0.0; N];
     for &l in &face.loops {
@@ -422,6 +423,57 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
         }
     }
     acc
+}
+
+/// A surface of revolution at five even angles round its axis: the directions there, worked
+/// out once per face (they are asked for at every height an integral visits).
+struct Ring<'a> {
+    s: &'a Surface,
+    /// Unit vectors out from the axis and round it, at each angle.
+    round: [(Vec3, Vec3); 5],
+}
+
+impl Ring<'_> {
+    fn new(s: &Surface) -> Option<Ring<'_>> {
+        let (Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } | Surface::Sphere { frame, .. } | Surface::Torus { frame, .. }) = s else { return None };
+        let round = fifths()[0].map(|(s, c)| (frame.x * c + frame.y * s, frame.x * -s + frame.y * c));
+        Some(Ring { s, round })
+    }
+
+    /// `Surface::eval_derivs` at each of the angles and `v`, to the bit.
+    fn at(&self, v: f64) -> [(Vec3, Vec3, Vec3); 5] {
+        match *self.s {
+            Surface::Cylinder { frame, radius } => self.round.map(|(out, on)| (frame.origin + out * radius + frame.z * v, on * radius, frame.z)),
+            Surface::Cone { frame, radius, half_angle } => {
+                let t = half_angle.tan();
+                let r = radius + v * t;
+                self.round.map(|(out, on)| (frame.origin + out * r + frame.z * v, on * r, out * t + frame.z))
+            }
+            Surface::Sphere { frame, radius } => {
+                let (sin, cos) = (v.sin(), v.cos());
+                self.round.map(|(out, on)| (frame.origin + (out * cos + frame.z * sin) * radius, on * (radius * cos), (out * -sin + frame.z * cos) * radius))
+            }
+            Surface::Torus { frame, major, minor } => {
+                let (sin, cos) = (v.sin(), v.cos());
+                let r = major + minor * cos;
+                self.round.map(|(out, on)| (frame.origin + out * r + frame.z * (minor * sin), on * r, out * (-minor * sin) + frame.z * (minor * cos)))
+            }
+            Surface::Plane { .. } | Surface::Spline(_) => unreachable!("not a surface of revolution"),
+        }
+    }
+}
+
+/// (sin, cos) of one and two times the five angles k 2pi/5.
+fn fifths() -> &'static [[(f64, f64); 5]; 2] {
+    static F: std::sync::OnceLock<[[(f64, f64); 5]; 2]> = std::sync::OnceLock::new();
+    F.get_or_init(|| {
+        [1.0, 2.0].map(|mf: f64| {
+            std::array::from_fn(|k| {
+                let a = mf * TAU * k as f64 / 5.0;
+                (a.sin(), a.cos())
+            })
+        })
+    })
 }
 
 /// Where `f` (continuous, f(l) = fl and f(h) = fh of opposite signs) crosses zero in [l, h],

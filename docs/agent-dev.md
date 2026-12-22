@@ -150,6 +150,15 @@ scripts/check crate eval fits::         # a test filter (same as: -- fits::)
 scripts/check crate eval -- --ignored   # anything after -- goes to every test binary
 ```
 
+One-line edits, as the app and `ploceus mcp` rebuild them (one process, caches kept), have a
+benchmark of their own; `--verify` also builds each edited design cold and compares the two
+digests. Run it after touching a cache, or anything a feature line can read (`eval/src/reads.rs`
+records what each step looked up; a lookup that bypasses it would give a stale part):
+
+```sh
+cargo run --release -p ploceus-eval --example edits -- --per 4 --verify examples/*.weave
+```
+
 `quick` diffs against the merge base with the main checkout's branch (`--base REF` to pick
 another), counting uncommitted and untracked files. A change under `examples/`, `corpus/` or
 `agent-eval/` tests ploceus-eval and ploceus-cli; `scripts/` tests ploceus-cli (its `dev_tools`
@@ -344,7 +353,7 @@ or Dioxus subsecond's binary patching) was considered and not done:
   builds in 40 ms end to end). The 8-24 s is rustc recompiling the edited crate and its
   dependents, which a reloader needs just the same.
 - Nothing worth keeping survives a kernel change: the evaluator's rebuild cache is keyed on
-  the design's text, not the kernel's code, so a reloaded kernel would serve stale parts;
+  the design's content, not the kernel's code, so a reloaded kernel would serve stale parts;
   parsing a design takes milliseconds.
 - Rust has no stable ABI: a changed struct layout, a `LazyLock`/`thread_local` cache or a
   trait object across the boundary breaks or silently misbehaves after a reload; subsecond

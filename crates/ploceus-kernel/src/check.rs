@@ -3,6 +3,7 @@
 
 use crate::topo::{Body, CoedgeId, FaceId, LoopId};
 use ploceus_geom::Vec2;
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct CheckReport {
@@ -46,6 +47,37 @@ pub struct Located {
     pub defect: Defect,
     pub message: String,
     pub faces: Vec<FaceId>,
+}
+
+/// What the check measures on one face: how far each coedge's pcurve strays from its edge,
+/// loop by loop, and each loop's area in (u, v).
+struct Measured {
+    strays: Vec<f64>,
+    areas: Vec<f64>,
+}
+
+/// Every feature's result is checked whole, and most of its faces are the last one's.
+static MEASURED: crate::memo::FaceMemo<Arc<Measured>> = crate::memo::FaceMemo::new(50_000);
+
+fn measure(b: &Body, f: FaceId) -> Measured {
+    let (loops, s) = (&b.faces[f.ix()].loops, b.surface_of(f));
+    Measured {
+        strays: loops.iter().flat_map(|l| &b.loops[l.ix()].coedges).map(|&c| stray(b, c, s)).collect(),
+        areas: loops.iter().map(|&l| loop_uv_area_on(b, l, s)).collect(),
+    }
+}
+
+/// The farthest a coedge's pcurve on `s` is from its edge's curve, at `SAMPLES` points.
+fn stray(b: &Body, c: CoedgeId, s: &ploceus_geom::Surface) -> f64 {
+    let c = &b.coedges[c.ix()];
+    let e = &b.edges[c.edge.ix()];
+    let mut worst: f64 = 0.0;
+    for k in 0..SAMPLES {
+        let t = e.t0 + (e.t1 - e.t0) * k as f64 / (SAMPLES - 1) as f64;
+        let uv = c.pcurve.eval(t);
+        worst = worst.max(s.eval(uv.x, uv.y).distance(e.curve.eval(t)));
+    }
+    worst
 }
 
 /// [`check`], with each problem's kind and faces.
@@ -119,16 +151,22 @@ pub fn check_located(b: &Body) -> (Vec<Located>, Option<i64>) {
             push(&mut p, Defect::Geometry, format!("edge {ei} does not end at its end vertex"), edge_faces(ei));
         }
     }
+    let measured = MEASURED.get_all(b, |f| Arc::new(measure(b, f)));
+    let mut strays: Vec<Option<f64>> = vec![None; b.coedges.len()];
+    for (f, m) in b.faces.iter().zip(&measured) {
+        let cs = f.loops.iter().flat_map(|&l| b.loops[l.ix()].coedges.iter().map(move |&c| (l, c)));
+        for ((l, c), &w) in cs.zip(&m.strays) {
+            // (A coedge of a broken body may say it is another loop's.)
+            if b.coedges[c.ix()].loop_ == l && std::ptr::eq(&b.faces[b.loops[l.ix()].face.ix()], f) {
+                strays[c.ix()] = Some(w);
+            }
+        }
+    }
     for (ci, c) in b.coedges.iter().enumerate() {
         let e = &b.edges[c.edge.ix()];
         let face = b.face_of_coedge(CoedgeId(ci as u32));
         let s = b.surface_of(face);
-        let mut worst: f64 = 0.0;
-        for k in 0..SAMPLES {
-            let t = e.t0 + (e.t1 - e.t0) * k as f64 / (SAMPLES - 1) as f64;
-            let uv = c.pcurve.eval(t);
-            worst = worst.max(s.eval(uv.x, uv.y).distance(e.curve.eval(t)));
-        }
+        let worst = strays[ci].unwrap_or_else(|| stray(b, CoedgeId(ci as u32), s));
         if worst > e.tol {
             if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
                 eprintln!("stray: edge {} t {}..{} curve {:?}\n  pcurve {:?}", c.edge.0, e.t0, e.t1, e.curve, c.pcurve);
@@ -149,8 +187,8 @@ pub fn check_located(b: &Body) -> (Vec<Located>, Option<i64>) {
     // 5. Loops are oriented: outer loops wind with the face sense in (u, v), holes against it.
     for (fi, f) in b.faces.iter().enumerate() {
         let mut left = 0.0;
-        for (k, &l) in f.loops.iter().enumerate() {
-            let a = loop_uv_area(b, l);
+        for k in 0..f.loops.len() {
+            let a = measured[fi].areas[k];
             left += if f.sense { a } else { -a };
             let expect_positive = f.sense == (k == 0);
             if a.abs() < 1e-14 || (a > 0.0) != expect_positive {
@@ -192,13 +230,16 @@ pub fn check_located(b: &Body) -> (Vec<Located>, Option<i64>) {
 /// error of those large terms. The end-to-start term keeps the value of a loop that is
 /// not closed in (u, v) exactly as before.
 pub fn loop_uv_area(b: &Body, l: LoopId) -> f64 {
+    loop_uv_area_on(b, l, b.surface_of(b.loops[l.ix()].face))
+}
+
+fn loop_uv_area_on(b: &Body, l: LoopId, surf: &ploceus_geom::Surface) -> f64 {
     let cs = &b.loops[l.ix()].coedges;
     let Some(&first) = cs.first() else { return 0.0 };
     let o = {
         let (t0, _) = b.coedge_range(first);
         b.coedges[first.ix()].pcurve.eval(t0)
     };
-    let surf = b.surface_of(b.loops[l.ix()].face);
     let mut a = 0.0;
     let mut span = ploceus_geom::v2(0.0, 0.0);
     // Gaps between one coedge's end and the next one's start at a point where the surface's

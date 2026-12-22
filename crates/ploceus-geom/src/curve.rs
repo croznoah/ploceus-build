@@ -493,6 +493,12 @@ impl Curve {
         }
     }
 
+    /// Is the whole curve certain to be farther than `d` from `p`? Quick to answer on a spline,
+    /// where `project` is not; elsewhere it never says so.
+    pub fn clear_of(&self, p: Vec3, d: f64) -> bool {
+        matches!(self, Curve::Spline(s) if s.clear_of(p, d))
+    }
+
     pub fn is_periodic(&self) -> bool {
         match self {
             Curve::Circle { .. } | Curve::Section(_) => true,

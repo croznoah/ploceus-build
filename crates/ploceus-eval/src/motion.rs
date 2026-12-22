@@ -12,6 +12,7 @@
 //! Parts are built where they are assembled (the joint's 0); the range is in degrees for a
 //! hinge and millimetres for a slide, measured from there.
 
+use crate::reads::{Fp, Key, body_key};
 use crate::value::{PartRef, Value};
 use crate::{Ev, Fail, Model};
 use ploceus_geom::{Frame, Vec3, v3};
@@ -685,11 +686,30 @@ fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Option<(f64, Vec3, f64, Body
 /// volume, its centre, the deepest catch along the run, and where they meet at the worst.
 type Run = (usize, usize, f64, Vec3, f64, String);
 
-/// One of the two parts of a sweep: its body and mesh as built, and its name.
+/// A body with its key and its mesh, each made when first asked for: a sweep whose answer is
+/// known from an earlier build needs no mesh.
+struct Solid<'a> {
+    body: std::borrow::Cow<'a, Body>,
+    key: std::sync::OnceLock<Key>,
+    bvh: std::sync::OnceLock<crate::checks::Bvh>,
+}
+
+impl<'a> Solid<'a> {
+    fn new(body: std::borrow::Cow<'a, Body>) -> Solid<'a> {
+        Solid { body, key: Default::default(), bvh: Default::default() }
+    }
+    fn key(&self) -> Key {
+        *self.key.get_or_init(|| body_key(&self.body))
+    }
+    fn bvh(&self) -> &crate::checks::Bvh {
+        self.bvh.get_or_init(|| crate::checks::Bvh::new(ploceus_kernel::tessellate(&self.body, &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 })))
+    }
+}
+
+/// One of the two parts of a sweep, and its name.
 #[derive(Clone, Copy)]
 struct Swept<'a> {
-    body: &'a Body,
-    bvh: Option<&'a crate::checks::Bvh>,
+    solid: &'a Solid<'a>,
     name: &'a str,
 }
 
@@ -700,21 +720,34 @@ fn posed<'a>(b: &'a Body, pose: &Frame) -> std::borrow::Cow<'a, Body> {
 
 /// Whether two placed parts overlap at all: their meshes first, then exactly.
 fn meet(a: Swept, pose_a: &Frame, b: Swept, pose_b: &Frame) -> bool {
-    match (a.bvh, b.bvh) {
-        (Some(ma), Some(mb)) => crate::checks::meshes_may_overlap_posed(ma, pose_a, mb, pose_b),
-        _ => true,
-    }
+    crate::checks::meshes_may_overlap_posed(a.solid.bvh(), pose_a, b.solid.bvh(), pose_b)
 }
 
 /// Every run of `vals` where the two parts overlap, each placed by its own pose at a value.
-/// The steps do not depend on each other, so they are worked out on all cores.
 fn sweep(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync)) -> Vec<Run> {
+    // Everything `runs` reads: the two solids and their names, where each step puts them, and
+    // of the joint what `overlap_moving` measures a catch by.
+    let key = || {
+        let Joint { part: _, kind, axis, point, range: _, label: _, carries: _, follows: _, parent: _, lead, cam: _, coupling: _, roller: _, tilt, cone, span: _ } = j;
+        let mut h = Fp::new("sweep");
+        h.key(a.solid.key()).key(b.solid.key()).str(a.name).str(b.name);
+        h.debug(kind).of(axis).of(point).num(*lead).of(tilt).int(cone.is_some() as usize);
+        for &v in vals {
+            h.num(v).of(&pose_a(v)).of(&pose_b(v));
+        }
+        h.end()
+    };
+    crate::cache::memo(key, || runs(vals, j, a, pose_a, b, pose_b))
+}
+
+/// The steps of a [`sweep`] do not depend on each other, so they are worked out on all cores.
+fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync)) -> Vec<Run> {
     let found = ploceus_kernel::par::map(vals, |&v| {
         let (pa, pb) = (pose_a(v), pose_b(v));
         if !meet(a, &pa, b, &pb) {
             return None;
         }
-        overlap_moving(&posed(a.body, &pa), &posed(b.body, &pb), j)
+        overlap_moving(&posed(&a.solid.body, &pa), &posed(&b.solid.body, &pb), j)
     });
     let mut runs: Vec<Run> = Vec::new();
     let mut k = 0;
@@ -734,10 +767,16 @@ fn sweep(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Syn
         }
         let Some((vol, c, _, common)) = &found[worst] else { continue };
         // Named only at the worst step of the run: it is the one reported.
-        let at = contacts(common, &posed(a.body, &pose_a(vals[worst])), &posed(b.body, &pose_b(vals[worst])), a.name, b.name);
+        let at = contacts(common, &posed(&a.solid.body, &pose_a(vals[worst])), &posed(&b.solid.body, &pose_b(vals[worst])), a.name, b.name);
         runs.push((from, k - 1, *vol, *c, thin, at));
     }
     runs
+}
+
+/// Whether the mover placed at each pose overlaps the one that stays.
+fn meets_at(mover: Swept, still: Swept, poses: &[Frame]) -> Vec<bool> {
+    let key = |p: &Frame| Fp::new("meets").key(mover.solid.key()).key(still.solid.key()).of(p).end();
+    crate::cache::memo_all(poses, key, |p| meet(mover, p, still, &Frame::WORLD) && overlap(&mover.solid.body.placed(p), &still.solid.body).is_some())
 }
 
 /// Moved straight along each way out, how far `a` gets before it meets `b`: the way it gets
@@ -903,18 +942,18 @@ const FINE: f64 = 0.375;
 /// level). If a part that does not turn reaches it too, the thing rests on that part and
 /// slides; the wheels carry it only when they lift everything else clear.
 fn wheels_note(ev: &Ev, joints: &[Joint]) -> Option<crate::Note> {
-    let low = |b: &Body| b.bounds().map(|x| x.0.z);
-    let floor = ev.parts.iter().filter(|p| !p.reference).filter_map(|p| p.body.as_ref().and_then(low)).fold(f64::INFINITY, f64::min);
+    let low = |i: usize| ev.parts.bounds(i).map(|x| x.0.z);
+    let floor = ev.lowest_made();
     if !floor.is_finite() {
         return None;
     }
     let turning: Vec<&str> = joints.iter().filter(|j| j.kind == JointKind::Hinge && j.axis.z.abs() < 0.1).map(|j| j.part.as_str()).collect();
-    let wheels: Vec<&str> = turning.iter().copied().filter(|n| ev.part_index.get(*n).and_then(|&i| ev.parts[i].body.as_ref()).and_then(low).is_some_and(|z| z <= floor + 0.1)).collect();
+    let wheels: Vec<&str> = turning.iter().copied().filter(|n| ev.part_index.get(*n).and_then(|&i| low(i)).is_some_and(|z| z <= floor + 0.1)).collect();
     if wheels.len() < 2 {
         return None;
     }
     let jointed: Vec<&str> = joints.iter().map(|j| j.part.as_str()).collect();
-    let dragging: Vec<String> = ev.parts.iter().filter(|p| !p.reference && !jointed.contains(&p.name.as_str())).filter(|p| p.body.as_ref().and_then(low).is_some_and(|z| z <= floor + 0.3)).map(|p| format!("`{}`", p.name)).collect();
+    let dragging: Vec<String> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference && !jointed.contains(&p.name.as_str())).filter(|(i, _)| low(*i).is_some_and(|z| z <= floor + 0.3)).map(|(_, p)| format!("`{}`", p.name)).collect();
     if dragging.is_empty() {
         return Some(crate::Note::new("N0306", format!("wheels: {} turn on level axes and carry it on the floor (z = {}); nothing else reaches it", wheels.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", "), trim(r2(floor)))));
     }
@@ -937,9 +976,8 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
         .collect();
     let mut checked = 0;
     let mut snapped: Vec<(String, String)> = Vec::new();
-    let mesh_params = ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 };
-    let build_bvh = |b: &Body| crate::checks::Bvh::new(ploceus_kernel::tessellate(b, &mesh_params));
-    let part_bvhs: Vec<Option<crate::checks::Bvh>> = ev.parts.iter().map(|p| p.body.as_ref().map(build_bvh)).collect();
+    let parts = ev.parts.clone();
+    let solids: Vec<Option<Solid>> = parts.iter().map(|p| p.body.as_ref().map(|b| Solid::new(std::borrow::Cow::Borrowed(b)))).collect();
     model.notes.extend(wheels_note(ev, joints));
     // The mechanism as a whole, traced from each driving joint (couplings, cams, screws).
     let (mech_notes, mech_diags) = crate::kin::mechanism(ev, joints, &spans);
@@ -973,10 +1011,11 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 body_carried = true;
             }
         }
-        let body_bvh_owned = body_carried.then(|| build_bvh(&body));
-        let body_bvh = body_bvh_owned.as_ref().or_else(|| part_bvhs[pi].as_ref());
+        let carried = body_carried.then(|| Solid::new(std::borrow::Cow::Owned(body)));
+        let Some(solid) = carried.as_ref().or(solids[pi].as_ref()) else { continue };
+        let body = &solid.body;
         // Coupled joints following this leader (e.g., meshing gears).
-        let followers: Vec<(&Joint, f64, Body, Option<crate::checks::Bvh>, usize)> = joints
+        let followers: Vec<(&Joint, f64, Option<Solid>, usize)> = joints
             .iter()
             .filter_map(|f| {
                 let (_, ratio) = f.follows.as_ref()?;
@@ -993,22 +1032,21 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                         f_carried = true;
                     }
                 }
-                let fb_bvh = f_carried.then(|| build_bvh(&fb));
-                Some((f, *ratio, fb, fb_bvh, fi))
+                Some((f, *ratio, f_carried.then(|| Solid::new(std::borrow::Cow::Owned(fb))), fi))
             })
             .collect();
+        let follower_solid = |k: usize| followers[k].2.as_ref().or(solids[followers[k].3].as_ref()).expect("a follower has a body");
         let follower_names: Vec<String> = followers
             .iter()
-            .flat_map(|(f, _, _, _, _)| std::iter::once(f.part.clone()).chain(f.carries.iter().cloned()).chain(descendants(joints, &f.part, &turned_by_it)))
+            .flat_map(|(f, ..)| std::iter::once(f.part.clone()).chain(f.carries.iter().cloned()).chain(descendants(joints, &f.part, &turned_by_it)))
             .collect();
         let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_else(|| spans.get(ji).map(|s| s.1).unwrap_or_default());
         // Stationary parts checked against the leader (followers are checked at their coupled pose).
-        let others: Vec<(String, Body, Option<&crate::checks::Bvh>)> = ev
-            .parts
+        let others: Vec<(String, &Solid)> = parts
             .iter()
             .enumerate()
             .filter(|(k, p)| *k != pi && !j.carries.contains(&p.name) && !desc.contains(&p.name) && !follower_names.contains(&p.name))
-            .filter_map(|(k, p)| Some((p.name.clone(), p.body.clone()?, part_bvhs[k].as_ref())))
+            .filter_map(|(k, p)| Some((p.name.clone(), solids[k].as_ref()?)))
             .collect();
         let steps = if j.turns() { 36 } else { 24 };
         let (r0, r1) = j.range;
@@ -1016,7 +1054,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
         // The whole range in steps, and finely near the modelled pose (0, or the end of the
         // range nearest it), where a hook that rides over a ridge passes within a step.
         let home = 0.0f64.clamp(r0, r1);
-        let du = FINE / travel_per_unit(j, &body);
+        let du = FINE / travel_per_unit(j, body);
         let mut vals: Vec<f64> = (0..=steps).map(|k| r0 + coarse * k as f64).collect();
         let n_fine = (NEAR / FINE).ceil() as usize;
         for k in 1..=n_fine {
@@ -1031,8 +1069,8 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
         let near_end = |v: f64| (v - home).abs() <= du * n_fine as f64 + 1e-9;
         // Runs of steps where it overlaps: from, to, worst volume, where, thickest.
         let mut hits: Vec<(String, f64, f64, f64, Vec3, f64, String)> = Vec::new();
-        for (name, ob, ob_bvh) in &others {
-            let (mover, still) = (Swept { body: &body, bvh: body_bvh, name: &j.part }, Swept { body: ob, bvh: *ob_bvh, name });
+        for (name, ob) in &others {
+            let (mover, still) = (Swept { solid, name: &j.part }, Swept { solid: ob, name });
             let runs = sweep(&vals, j, mover, &|v| j.pose(v), still, &|_| Frame::WORLD);
             for (ka, kb, w, c, thin, at) in runs {
                 let (mut a, b) = (vals[ka], vals[kb]);
@@ -1071,10 +1109,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                     // Two rounds of eighths, each worked out on all cores: as fine as halving six times.
                     for _ in 0..2 {
                         let at: Vec<f64> = (1..8).map(|i| lo + (hi - lo) * i as f64 / 8.0).collect();
-                        let hit = ploceus_kernel::par::map(&at, |&m| {
-                            let mp = j.pose(m);
-                            meet(mover, &mp, still, &Frame::WORLD) && overlap(&body.placed(&mp), ob).is_some()
-                        });
+                        let hit = meets_at(mover, still, &at.iter().map(|&m| j.pose(m)).collect::<Vec<_>>());
                         let first = hit.iter().position(|h| *h).unwrap_or(at.len());
                         (lo, hi) = (if first > 0 { at[first - 1] } else { lo }, at.get(first).copied().unwrap_or(hi));
                     }
@@ -1089,24 +1124,23 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
             followers.iter().map(|(f, ..)| (f.part.as_str(), chained_value(joints, f, &j.part, v))).chain([(j.part.as_str(), v)]).collect()
         };
         let follower_pose = |fj: &Joint, v: f64| world_pose(joints, &fj.part, &values_at(v));
-        for (n, (fj, _ratio, fbody, fb_bvh_owned, fi)) in followers.iter().enumerate() {
-            let fb_bvh = fb_bvh_owned.as_ref().or_else(|| part_bvhs[*fi].as_ref());
+        for (n, (fj, ..)) in followers.iter().enumerate() {
             let pose_f = |v: f64| follower_pose(fj, v);
-            let follower = Swept { body: fbody, bvh: fb_bvh, name: &fj.part };
+            let follower = Swept { solid: follower_solid(n), name: &fj.part };
             // Against the driving part, and against every follower before it.
-            let runs_leader = sweep(&vals, j, Swept { body: &body, bvh: body_bvh, name: &j.part }, &|v| j.pose(v), follower, &pose_f);
+            let runs_leader = sweep(&vals, j, Swept { solid, name: &j.part }, &|v| j.pose(v), follower, &pose_f);
             for (ka, kb, w, c, thin, at) in runs_leader {
                 hits.push((fj.part.clone(), vals[ka], vals[kb], w, c, thin, at));
             }
-            for (oj, _, obody, obo, oi) in &followers[..n] {
-                let other = Swept { body: obody, bvh: obo.as_ref().or_else(|| part_bvhs[*oi].as_ref()), name: &oj.part };
+            for (o, (oj, ..)) in followers[..n].iter().enumerate() {
+                let other = Swept { solid: follower_solid(o), name: &oj.part };
                 for (ka, kb, w, c, thin, at) in sweep(&vals, fj, other, &|v| follower_pose(oj, v), follower, &pose_f) {
                     let turned = fj.follows.as_ref().is_some_and(|f| f.0 == oj.part);
                     hits.push((format!("{} ({} {})", fj.part, if turned { "turned by" } else { "moving against" }, oj.part), vals[ka], vals[kb], w, c, thin, at));
                 }
             }
-            for (name, ob, ob_bvh) in &others {
-                let runs_f = sweep(&vals, fj, follower, &pose_f, Swept { body: ob, bvh: *ob_bvh, name }, &|_| Frame::WORLD);
+            for (name, ob) in &others {
+                let runs_f = sweep(&vals, fj, follower, &pose_f, Swept { solid: ob, name }, &|_| Frame::WORLD);
                 for (ka, kb, w, c, thin, at) in runs_f {
                     hits.push((format!("{} (following {})", name, fj.part), vals[ka], vals[kb], w, c, thin, at));
                 }
@@ -1119,7 +1153,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
         } else {
             let list = followers
                 .iter()
-                .map(|(f, r, _, _, _)| match &f.cam {
+                .map(|(f, r, ..)| match &f.cam {
                     Some(t) => {
                         let (lo, hi) = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x.1), h.max(x.1)));
                         format!("`{}` pushed by it as a cam, {}..{} mm", f.part, trim(r2(lo)), trim(r2(hi)))
@@ -1137,12 +1171,9 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 let partial = j.kind != JointKind::Ball && (j.kind == JointKind::Slide || r1 - r0 < 359.0);
                 let past: &[f64] = if j.turns() { &[2.0, 8.0, 20.0] } else { &[0.5, 2.0, 5.0] };
                 let free_past = |end: f64, sign: f64| {
-                    let hit = ploceus_kernel::par::map(past, |&x| {
-                        let pose = j.pose(end + sign * x);
-                        let mover = Swept { body: &body, bvh: body_bvh, name: &j.part };
-                        others.iter().any(|(name, ob, ob_bvh)| meet(mover, &pose, Swept { body: ob, bvh: *ob_bvh, name }, &Frame::WORLD) && overlap(&body.placed(&pose), ob).is_some())
-                    });
-                    !hit.contains(&true)
+                    let poses: Vec<Frame> = past.iter().map(|&x| j.pose(end + sign * x)).collect();
+                    let mover = Swept { solid, name: &j.part };
+                    !others.iter().any(|(name, ob)| meets_at(mover, Swept { solid: ob, name }, &poses).contains(&true))
                 };
                 let open: Vec<String> = if partial {
                     [(r0, -1.0), (r1, 1.0)].into_iter().filter(|&(e, sg)| free_past(e, sg)).map(|(e, _)| format!("{}{u}", trim(r2(e)))).collect()
@@ -1221,6 +1252,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
 /// catch: the direction and how deep the catch is (`catch_depth`).
 /// A snap: the push off, the catch's depth, a point inside the catch (where `b` is, and `a`
 /// once moved by the offset given) and the axis across the push it reaches along.
+#[derive(Clone)]
 struct PushSnap {
     d: Vec3,
     depth: f64,
@@ -1497,7 +1529,8 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
         .filter_map(|i| if let Item::Part(p) = i { Some(p.modifiers.iter().find(|(k, _)| k.name == "print").and_then(|(_, v)| v.as_ref()).map_or("-z".to_string(), |v| v.name.clone())) } else { None })
         .collect();
     let n = ev.parts.len().min(spans.len());
-    let mut cache: Vec<Option<(crate::checks::Bvh, Vec<Vec3>)>> = (0..n).map(|_| None).collect();
+    // Each part's mesh and points, made when a pair not looked at before needs them.
+    let made: Vec<std::cell::OnceCell<(crate::checks::Bvh, Vec<Vec3>)>> = (0..n).map(|_| Default::default()).collect();
     let dirs = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0)];
     for i in 0..n {
         for j in i + 1..n {
@@ -1505,7 +1538,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 continue;
             }
             let (Some(a), Some(b)) = (&ev.parts[i].body, &ev.parts[j].body) else { continue };
-            let (Some(ba), Some(bb)) = (a.bounds(), b.bounds()) else { continue };
+            let (Some(ba), Some(bb)) = (ev.parts.bounds(i), ev.parts.bounds(j)) else { continue };
             // Only parts whose boxes meet (one inside, around or against the other).
             let gap = (0..3).map(|k| (ba.0[k] - bb.1[k]).max(bb.0[k] - ba.1[k])).fold(f64::MIN, f64::max);
             if gap > 0.5 {
@@ -1524,13 +1557,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             if ev.diags.iter().any(|g| g.code == "W0520" && g.message.contains(&format!("`{na}`")) && g.message.contains(&format!("`{nb}`"))) {
                 continue;
             }
-            if cache[i].is_none() {
-                cache[i] = Some(samples(a));
-            }
-            if cache[j].is_none() {
-                cache[j] = Some(samples(b));
-            }
-            let ((ta, sa), (tb, sb)) = (cache[i].as_ref().unwrap(), cache[j].as_ref().unwrap());
+            let meshed = || (made[i].get_or_init(|| samples(a)), made[j].get_or_init(|| samples(b)));
             // Straight out along x, y or z, or along the axes of either part's features (a phone
             // leaning in a slot cut tilted comes out along the slot).
             let own = |k: usize| -> Vec<Vec3> {
@@ -1545,12 +1572,35 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                     tries.push(d.normalized());
                 }
             }
-            if tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
+            // Every question about the two asks it of their bodies alone (and the ways tried).
+            let ask = |what: &str| {
+                let mut h = Fp::new(what);
+                h.key(ev.parts.body(i)).key(ev.parts.body(j)).int(tries.len());
+                tries.iter().for_each(|d| {
+                    h.of(d);
+                });
+                h.end()
+            };
+            let free = crate::cache::memo(
+                || ask("free"),
+                || {
+                    let ((ta, sa), (tb, sb)) = meshed();
+                    tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb))
+                },
+            );
+            if free {
                 continue;
             }
             // Two straight moves: slid along, then out (or, going in, dropped, then slid).
             let reach = (ba.1 - ba.0).length() + (bb.1 - bb.0).length();
-            if let Some((d1, t, d2)) = crate::removal::two_step(tb, sb, ta, sa, &tries, reach) {
+            let two = crate::cache::memo(
+                || ask("two moves"),
+                || {
+                    let ((ta, sa), (tb, sb)) = meshed();
+                    crate::removal::two_step(tb, sb, ta, sa, &tries, reach)
+                },
+            );
+            if let Some((d1, t, d2)) = two {
                 notes.push(crate::Note::new("N0655", format!(
                     "comes apart: `{nb}` comes off `{na}` in two moves: {} {} mm, then {} (it goes on the other way round: {}, then {} {} mm)",
                     crate::checks::heading(d1), trim((t * 10.0).round() / 10.0), crate::checks::heading(d2), crate::checks::heading(-d2), crate::checks::heading(-d1), trim((t * 10.0).round() / 10.0)
@@ -1559,10 +1609,9 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             }
             // Pushed off in a straight line past only a thin catch (a cover's ridge in a
             // groove): a snap fit, which comes apart by bending.
-            if let Some(snap) = push_snap(a, b, ba, bb) {
+            if let Some((snap, strain)) = crate::cache::memo(|| ask("push past a catch"), || push_snap(a, b, ba, bb).map(|s| (s.clone(), snap_strain(a, b, &s)))) {
                 let (d, depth) = (snap.d, snap.depth);
                 // How hard that bend is, on the part that gives more.
-                let strain = snap_strain(a, b, &snap);
                 let bend = strain.map_or(String::new(), |(t, l, e, k)| {
                     format!(
                         "; the likelier part to give, `{}`, is {} mm thick there and runs {} mm along the push before it joins thicker material: bending it {} mm strains it about {}% (printed PLA and PETG take 2 to 5% each time; thinner or longer bends easier: strain goes with thickness over length squared)",
@@ -1607,21 +1656,32 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             } else {
                 // Turned so the side named lies down, then the pair's lowest point is the bed.
                 let f = on_bed(&side);
-                let (pa, pb) = (a.placed(&f), b.placed(&f));
-                let bed = pa.bounds().map_or(0.0, |x| x.0.z).min(pb.bounds().map_or(0.0, |x| x.0.z));
-                in_place_faults(&[(&na, &pa), (&nb, &pb)], bed)
+                crate::cache::memo(
+                    || Fp::new("print in place").key(ask("")).str(&side).str(&na).str(&nb).end(),
+                    || {
+                        let (pa, pb) = (a.placed(&f), b.placed(&f));
+                        let bed = pa.bounds().map_or(0.0, |x| x.0.z).min(pb.bounds().map_or(0.0, |x| x.0.z));
+                        in_place_faults(&[(&na, &pa), (&nb, &pb)], bed)
+                    },
+                )
             };
             let printed = if side == "-z" { String::new() } else { format!(" (printed on its {side} side)") };
             // Printed together, every gap must print open.
             let mut closest = f64::INFINITY;
             if bought.is_none() {
-                let params = ploceus_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.25 };
-                let (ma, mb) = (ploceus_kernel::tessellate(a, &params), ploceus_kernel::tessellate(b, &params));
-                let mut touch = Vec::new();
-                let (d1, m1) = crate::nearest(&ma, &mb, 2.0, &mut touch);
-                let (d2, m2) = crate::nearest(&mb, &ma, 2.0, &mut touch);
-                let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
-                closest = crate::exact_gap(a, &ma, b, &mb, m, d);
+                let m;
+                (closest, m) = crate::cache::memo(
+                    || ask("how close"),
+                    || {
+                        let params = ploceus_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.25 };
+                        let (ma, mb) = (ploceus_kernel::tessellate(a, &params), ploceus_kernel::tessellate(b, &params));
+                        let mut touch = Vec::new();
+                        let (d1, m1) = crate::nearest(&ma, &mb, 2.0, &mut touch);
+                        let (d2, m2) = crate::nearest(&mb, &ma, 2.0, &mut touch);
+                        let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
+                        (crate::exact_gap(a, &ma, b, &mb, m, d), m)
+                    },
+                );
                 if closest < 0.3 - 1e-6 {
                     faults.insert(0, format!("they come within {} mm of each other near ({}, {}, {}), and under 0.3 mm the gap fuses", trim(r2(closest)), trim(r2(m.x)), trim(r2(m.y)), trim(r2(m.z))));
                 }
@@ -1639,10 +1699,15 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             let say = |(d, t, common): (Vec3, f64, Body)| {
                 format!(" Moved {} it stops after {} mm: {}.", crate::checks::heading(d), trim(r2(t)), contacts(&common, &mover.0.placed(&Frame { origin: d * t, ..Frame::WORLD }), mover.1, mover.2, mover.3))
             };
-            let best = first_block(mover.0, mover.1, &tries);
-            // A bought part is put in from above, so say what stops it lifting out too.
-            let up = if bought.is_some() && best.as_ref().is_some_and(|b| b.0.z < 0.99) { first_block(mover.0, mover.1, &[Vec3::Z]) } else { None };
-            let stop = format!("{}{}", up.map(say).unwrap_or_default(), best.map(say).unwrap_or_default());
+            let stop = crate::cache::memo(
+                || Fp::new("what stops it").key(ask("")).str(mover.2).str(mover.3).int(bought.is_some() as usize).int((mover.2 == &na) as usize).end(),
+                || {
+                    let best = first_block(mover.0, mover.1, &tries);
+                    // A bought part is put in from above, so say what stops it lifting out too.
+                    let up = if bought.is_some() && best.as_ref().is_some_and(|b| b.0.z < 0.99) { first_block(mover.0, mover.1, &[Vec3::Z]) } else { None };
+                    format!("{}{}", up.map(say).unwrap_or_default(), best.map(say).unwrap_or_default())
+                },
+            );
             let tail = if let Some(r) = &bought {
                 // A bought part is not printed: it has to go in or on, so this is a fit problem.
                 format!("`{r}` cannot be put in place or taken out as modelled.{stop}")

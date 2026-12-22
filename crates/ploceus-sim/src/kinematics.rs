@@ -1126,13 +1126,20 @@ impl Mechanism {
                 }
             }
         }
-        let mut c: Vec<Collision> = coll.into_values().collect();
+        // (Each in the order of its key first: ties would else come out in a hash map's order,
+        // different from run to run.)
+        fn ordered<K: Ord + Copy, V>(m: HashMap<K, V>) -> Vec<(K, V)> {
+            let mut v: Vec<(K, V)> = m.into_iter().collect();
+            v.sort_unstable_by_key(|e| e.0);
+            v
+        }
+        let mut c: Vec<Collision> = ordered(coll).into_iter().map(|e| e.1).collect();
         c.sort_by(|a, b| b.depth.total_cmp(&a.depth));
         out.collisions = c;
-        let mut n: Vec<Clearance> = near.into_iter().filter(|(k, _)| !out.collisions.iter().any(|c| c.a == parts[k.0].2 && c.b == parts[k.1].2)).map(|(_, v)| v).collect();
+        let mut n: Vec<Clearance> = ordered(near).into_iter().filter(|(k, _)| !out.collisions.iter().any(|c| c.a == parts[k.0].2 && c.b == parts[k.1].2)).map(|(_, v)| v).collect();
         n.sort_by(|a, b| a.gap.total_cmp(&b.gap));
         out.clearances = n;
-        let mut r: Vec<Rub> = rub.into_iter().map(|((x, y, _), (sl, at))| Rub { a: parts[x].2.clone(), b: parts[y].2.clone(), at, sliding: sl }).filter(|r| r.sliding > 1e-6).collect();
+        let mut r: Vec<Rub> = ordered(rub).into_iter().map(|((x, y, _), (sl, at))| Rub { a: parts[x].2.clone(), b: parts[y].2.clone(), at, sliding: sl }).filter(|r| r.sliding > 1e-6).collect();
         r.sort_by(|a, b| b.sliding.total_cmp(&a.sliding));
         out.rubbing = r;
     }

@@ -497,30 +497,36 @@ fn match_cusp_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams) {
 /// pair is split at a point of its own surface, so the faces part there.
 /// Returns whether a crowded chord was left for another round.
 fn split_shared_chords(b: &Body, mesh: &mut Mesh) -> bool {
-    // Every side of every triangle as (its two ends, the triangle), sorted: the sides a chord
-    // is shared by are then a run (a flat sort is several times cheaper than a map of lists,
-    // and this runs over every triangle of every mesh).
-    let mut sides: Vec<(u64, u32)> = Vec::with_capacity(3 * mesh.triangles.len());
+    // Every side of every triangle as (its later end, the triangle), those with one earlier end
+    // together: the sides a chord is shared by are then a run of a short sorted list (this
+    // looks at every triangle of every mesh, and sorting them all at once is several times
+    // dearer).
+    let mut from = vec![0u32; mesh.positions.len() + 1];
+    let ends = |t: &[u32; 3], i: usize| (t[i].min(t[(i + 1) % 3]), t[i].max(t[(i + 1) % 3]));
+    for t in &mesh.triangles {
+        (0..3).for_each(|i| from[ends(t, i).0 as usize + 1] += 1);
+    }
+    for k in 1..from.len() {
+        from[k] += from[k - 1];
+    }
+    let mut sides = vec![(0u32, 0u32); 3 * mesh.triangles.len()];
+    let mut next = from.clone();
     for (k, t) in mesh.triangles.iter().enumerate() {
         for i in 0..3 {
-            let (a, c) = (t[i], t[(i + 1) % 3]);
-            sides.push(((u64::from(a.min(c)) << 32) | u64::from(a.max(c)), k as u32));
+            let (a, c) = ends(t, i);
+            let at = &mut next[a as usize];
+            sides[*at as usize] = (c, k as u32);
+            *at += 1;
         }
     }
-    sides.sort_unstable();
     // Chords on more than two triangles, in chord order, each with its triangles in order.
     let mut crowded: Vec<((u32, u32), Vec<usize>)> = Vec::new();
-    let mut i = 0;
-    while i < sides.len() {
-        let key = sides[i].0;
-        let mut j = i + 1;
-        while j < sides.len() && sides[j].0 == key {
-            j += 1;
+    for a in 0..mesh.positions.len() {
+        let own = &mut sides[from[a] as usize..from[a + 1] as usize];
+        own.sort_unstable();
+        for run in own.chunk_by(|x, y| x.0 == y.0).filter(|r| r.len() > 2) {
+            crowded.push(((a as u32, run[0].0), run.iter().map(|s| s.1 as usize).collect()));
         }
-        if j - i > 2 {
-            crowded.push((((key >> 32) as u32, key as u32), sides[i..j].iter().map(|s| s.1 as usize).collect()));
-        }
-        i = j;
     }
     if crowded.is_empty() {
         return false;
@@ -602,50 +608,223 @@ fn tessellate_face(
     mesh: &mut Patch,
 ) -> Vec<(u32, usize)> {
     let face = &b.faces[f.ix()];
-    let s = b.surface_of(f).clone();
-    let (su, sv) = s.metric_scale();
-    // (spade refuses coordinates so tiny they are almost denormal: flush them.)
-    let flush = |x: f64| if x.abs() < 1e-30 { 0.0 } else { x };
 
     // Boundary polygons in uv, each point tagged with its mesh vertex.
-    let mut polys: Vec<Vec<(Vec2, u32)>> = Vec::new();
-    // One uv position per vertex (two for a seam vertex, a period apart): pcurves meeting at
-    // a vertex agree only to round-off.
-    let mut seen: HashMap<u32, Vec<Vec2>> = HashMap::new();
-    let mut snap = |uv: Vec2, id: u32| -> Vec2 {
-        let list = seen.entry(id).or_default();
-        if let Some(&q) = list.iter().find(|q| (**q - uv).length() < 1e-4) {
-            return q;
-        }
-        list.push(uv);
-        uv
-    };
-    // Where each boundary point sits along its edge's samples.
-    let mut along: HashMap<u32, Vec<(u32, usize)>> = HashMap::new();
+    let mut polys: Vec<Vec<(Vec2, u32)>> = Vec::with_capacity(face.loops.len());
+    let mut snap = Snap::default();
     for &l in &face.loops {
         let mut poly = Vec::new();
         for &c in &b.loops[l.ix()].coedges {
             let ce = &b.coedges[c.ix()];
-            let smp: &Vec<(f64, u32)> = &samples[ce.edge.ix()];
-            for (k, &(_, id)) in smp.iter().enumerate() {
-                along.entry(id).or_default().push((ce.edge.0, k));
-            }
-            let ordered: Box<dyn Iterator<Item = &(f64, u32)>> = if ce.forward {
-                Box::new(smp.iter())
-            } else {
-                Box::new(smp.iter().rev())
-            };
+            let smp: &[(f64, u32)] = &samples[ce.edge.ix()];
             // Skip the last point: it starts the next coedge.
             let count = smp.len() - 1;
-            for &(t, id) in ordered.take(count) {
-                poly.push((snap(ce.pcurve.eval(t), id), id));
+            poly.reserve(count);
+            for k in 0..count {
+                let (t, id) = smp[if ce.forward { k } else { count - k }];
+                poly.push((snap.at(ce.pcurve.eval(t), id), id));
             }
         }
         polys.push(poly);
     }
+    // The same face meshed before (`FaceMesh`), its own vertices and triangles brought here.
+    let key = (near.is_empty() && !crate::pair_cache::is_cold()).then(|| face_mesh_key(b, f, samples, edge_faces, params, max_edge, grade, &polys, &snap, mesh));
+    if let Some(m) = key.and_then(|k| FACE_MESHES.lock().ok()?.0.get(&k).cloned()) {
+        let base = mesh.shared.len() as u32;
+        let edge = snap.ids.len() as u32;
+        mesh.positions.extend_from_slice(&m.positions);
+        mesh.triangles.extend(m.triangles.iter().map(|t| t.map(|k| if k < edge { snap.ids[k as usize] } else { k - edge + base })));
+        mesh.tri_face.resize(mesh.triangles.len(), f);
+        return Vec::new();
+    }
+    let crossed = triangulate_face(b, f, samples, edge_faces, params, max_edge, near, grade, &polys, mesh);
+    if let Some(k) = key
+        && crossed.is_empty()
+        && !crate::budget::spent()
+        && let Ok(mut kept) = FACE_MESHES.lock()
+    {
+        let base = mesh.shared.len() as u32;
+        let edge = snap.ids.len() as u32;
+        let triangles: Vec<[u32; 3]> = mesh.triangles.iter().map(|t| t.map(|k| if k < base { snap.local[&k] } else { k - base + edge })).collect();
+        let size = triangles.len() + mesh.positions.len() + 8;
+        if kept.1 + size > FACE_MESHES_MOST {
+            *kept = Default::default();
+        }
+        kept.1 += size;
+        kept.0.insert(k, Arc::new(FaceMesh { positions: mesh.positions.clone(), triangles }));
+    }
+    crossed
+}
 
-    let bnd = Boundary::new(&polys, su, sv);
+/// One (u, v) position per vertex of a face's outline (two for a seam vertex, a period apart):
+/// pcurves meeting at a vertex agree only to round-off. Numbers the vertices as they come.
+#[derive(Default)]
+struct Snap {
+    /// Each mesh vertex's number in the face, and back.
+    local: HashMap<u32, u32, std::hash::BuildHasherDefault<IdHasher>>,
+    ids: Vec<u32>,
+    /// Per vertex, its first position; the others (few) by vertex.
+    first: Vec<Vec2>,
+    more: Vec<(u32, Vec2)>,
+}
+
+impl Snap {
+    fn at(&mut self, uv: Vec2, id: u32) -> Vec2 {
+        let k = match self.local.entry(id) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(self.ids.len() as u32);
+                self.ids.push(id);
+                self.first.push(uv);
+                return uv;
+            }
+            std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+        };
+        let near = |q: Vec2| (q - uv).length() < 1e-4;
+        if near(self.first[k as usize]) {
+            return self.first[k as usize];
+        }
+        if let Some(&(_, q)) = self.more.iter().find(|x| x.0 == k && near(x.1)) {
+            return q;
+        }
+        self.more.push((k, uv));
+        uv
+    }
+}
+
+/// Vertex numbers spread by one multiply (they are small, dense and nobody's choice).
+#[derive(Default)]
+struct IdHasher(u64);
+
+impl std::hash::Hasher for IdHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &x in bytes {
+            self.write_u32(u32::from(x));
+        }
+    }
+    fn write_u32(&mut self, x: u32) {
+        self.0 = (self.0 ^ u64::from(x)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 32)
+    }
+}
+
+/// A face's triangles and the vertices inside it, by content: a body is meshed at several
+/// tolerances (a flat face with straight sides comes out the same at all of them), and an edit
+/// or a feature leaves most faces of it as they were. Vertices are numbered in the face: its
+/// outline's in the order they come (`Snap`), then its own.
+struct FaceMesh {
+    positions: Vec<Vec3>,
+    triangles: Vec<[u32; 3]>,
+}
+
+type FaceMeshes = (HashMap<(u64, u64), Arc<FaceMesh>>, usize);
+static FACE_MESHES: std::sync::LazyLock<Mutex<FaceMeshes>> = std::sync::LazyLock::new(Default::default);
+/// Triangles and vertices kept at most (about 50 MB); the table starts over past this.
+const FACE_MESHES_MOST: usize = 2_500_000;
+
+/// Everything `triangulate_face` reads, as a key: the outline in (u, v) with which points are
+/// one vertex, and on a curved face its surface, the outline in space and the steps asked for
+/// (on one curved both ways also which edges its points are samples of, and which of those
+/// edges share a face across).
+#[allow(clippy::too_many_arguments)]
+fn face_mesh_key(b: &Body, f: FaceId, samples: &[Vec<(f64, u32)>], edge_faces: &[Vec<u32>], params: &MeshParams, max_edge: Option<f64>, grade: bool, polys: &[Vec<(Vec2, u32)>], snap: &Snap, mesh: &Patch) -> (u64, u64) {
+    use std::hash::Hasher;
+    let (face, s) = (&b.faces[f.ix()], b.surface_of(f));
+    crate::memo::key_of(|h| {
+        h.write_u8(face.sense as u8);
+        let flat = matches!(s, Surface::Plane { .. });
+        h.write_u8(flat as u8);
+        if !flat {
+            ploceus_geom::Fingerprint::fingerprint(s, h);
+            for x in [params.chord_tol, params.max_angle, max_edge.unwrap_or(-1.0)] {
+                h.write_u64(x.to_bits());
+            }
+            h.write_u8(grade as u8);
+            h.write_usize(snap.ids.len());
+            for &id in &snap.ids {
+                let p = mesh.at(id);
+                for x in [p.x, p.y, p.z] {
+                    h.write_u64(x.to_bits());
+                }
+            }
+        }
+        for poly in polys {
+            h.write_usize(poly.len());
+            for (uv, id) in poly {
+                h.write_u64(uv.x.to_bits());
+                h.write_u64(uv.y.to_bits());
+                h.write_u32(snap.local[id]);
+            }
+        }
+        if !s.ruled_in_v() {
+            let mut edges: Vec<u32> = Vec::new();
+            let mut across: Vec<u32> = Vec::new();
+            for &c in face.loops.iter().flat_map(|l| &b.loops[l.ix()].coedges) {
+                let ce = &b.coedges[c.ix()];
+                let e = edges.iter().position(|&x| x == ce.edge.0).unwrap_or_else(|| {
+                    edges.push(ce.edge.0);
+                    edges.len() - 1
+                });
+                h.write_usize(e);
+                h.write_u8(ce.forward as u8);
+                h.write_usize(samples[ce.edge.ix()].len());
+                // (The last sample starts the next coedge, or is its own vertex where it does not.)
+                for x in [samples[ce.edge.ix()].first(), samples[ce.edge.ix()].last()].into_iter().flatten() {
+                    h.write_u32(snap.local.get(&x.1).copied().unwrap_or(u32::MAX));
+                }
+                for &g in &edge_faces[ce.edge.ix()] {
+                    h.write_usize(if g == f.0 {
+                        usize::MAX
+                    } else {
+                        across.iter().position(|&x| x == g).unwrap_or_else(|| {
+                            across.push(g);
+                            across.len() - 1
+                        })
+                    });
+                }
+            }
+        }
+    })
+}
+
+/// Triangulates a face whose outline in (u, v) is `polys` (see `tessellate_face`).
+#[allow(clippy::too_many_arguments)]
+fn triangulate_face(
+    b: &Body,
+    f: FaceId,
+    samples: &[Vec<(f64, u32)>],
+    edge_faces: &[Vec<u32>],
+    params: &MeshParams,
+    max_edge: Option<f64>,
+    near: &[(Vec3, f64)],
+    grade: bool,
+    polys: &[Vec<(Vec2, u32)>],
+    mesh: &mut Patch,
+) -> Vec<(u32, usize)> {
+    let face = &b.faces[f.ix()];
+    let s = b.surface_of(f).clone();
+    let (su, sv) = s.metric_scale();
+    // (spade refuses coordinates so tiny they are almost denormal: flush them.)
+    let flush = |x: f64| if x.abs() < 1e-30 { 0.0 } else { x };
+    // Where each boundary point sits along its edge's samples (few faces ask).
+    let along_made = std::cell::OnceCell::new();
+    let along = || {
+        along_made.get_or_init(|| {
+            let mut along: HashMap<u32, Vec<(u32, usize)>> = HashMap::new();
+            for &c in face.loops.iter().flat_map(|l| &b.loops[l.ix()].coedges) {
+                let e = b.coedges[c.ix()].edge;
+                for (k, &(_, id)) in samples[e.ix()].iter().enumerate() {
+                    along.entry(id).or_default().push((e.0, k));
+                }
+            }
+            along
+        })
+    };
+
     let metric = (su, sv);
+    // (A flat face meshed from its outline alone never asks.)
+    let bnd = std::cell::LazyCell::new(|| Boundary::new(polys, metric.0, metric.1));
     // A surface curved both ways gets a grid of interior points, its steps set per direction
     // by the tolerance and the angle limit, so a cell can be several times longer one way
     // than the other (a fillet torus: chord-limited round the axis, angle-limited round the
@@ -656,7 +835,7 @@ fn tessellate_face(
     let grid = if s.ruled_in_v() {
         None
     } else {
-        let (lo, hi) = uv_bounds(&polys);
+        let (lo, hi) = uv_bounds(polys);
         let (mut step_u, mut step_v) = match &s {
             Surface::Spline(sp) => spline_steps(sp, params),
             _ => (grid_step(su, params), grid_step(sv, params)),
@@ -709,7 +888,7 @@ fn tessellate_face(
     // How often the outline runs along each side of it (by the triangulation's points).
     let mut sides: HashMap<(usize, usize), u32> = HashMap::new();
     let mut cdt: ConstrainedDelaunayTriangulation<V> = ConstrainedDelaunayTriangulation::new();
-    for poly in &polys {
+    for poly in polys {
         let handles: Vec<_> = poly
             .iter()
             .map(|&(uv, id)| {
@@ -730,7 +909,7 @@ fn tessellate_face(
                 // Its chord crosses another boundary chord: both are sampled finer.
                 let other = cdt.get_conflicting_edges_between_vertices(a, c).filter(|e| e.is_constraint_edge()).map(|e| (e.from().data().id, e.to().data().id));
                 crossed.extend(other.chain([(poly[k].1, poly[(k + 1) % poly.len()].1)]).filter_map(|(p, q)| {
-                    let (lp, lq) = (along.get(&p)?, along.get(&q)?);
+                    let (lp, lq) = (along().get(&p)?, along().get(&q)?);
                     lp.iter().find_map(|&(ea, ka)| lq.iter().find(|&&(eb, kb)| ea == eb && ka.abs_diff(kb) == 1).map(|&(_, kb)| (ea, ka.min(kb))))
                 }));
             }
@@ -741,7 +920,7 @@ fn tessellate_face(
     // at the heights of its boundary vertices, so no triangle spans a wide angle; a surface
     // curved both ways needs a grid.
     if s.ruled_in_v() && s.u_period().is_some() {
-        let (lo, hi) = uv_bounds(&polys);
+        let (lo, hi) = uv_bounds(polys);
         let step_u = match max_edge {
             Some(h) => grid_step(su, params).min(h / su.max(1e-12)),
             None => grid_step(su, params),
@@ -854,7 +1033,7 @@ fn tessellate_face(
             let mut mids = Vec::new();
             for e in cdt.undirected_edges() {
                 let [va, vb] = e.vertices().map(|h| *h.data());
-                let (Some(la), Some(lb)) = (along.get(&va.id), along.get(&vb.id)) else { continue };
+                let (Some(la), Some(lb)) = (along().get(&va.id), along().get(&vb.id)) else { continue };
                 // Two boundary points the face across shares too (on one edge, or on edges
                 // with a common neighbour), and not neighbours along the boundary.
                 let across = |e: u32| edge_faces[e as usize].iter().copied().filter(move |&g| g != f.0);
@@ -911,11 +1090,25 @@ fn tessellate_face(
     // The same on a sphere or torus (a mug's handle where it runs into the wall: triangles
     // from its foot reached rows into the grid, 0.13 mm off at a tolerance of 0.01).
     if matches!(s, Surface::Sphere { .. } | Surface::Torus { .. }) {
+        // How far a point is off the surface, to round-off, without finding its (u, v): most
+        // triangles are plainly near enough.
+        let off = |p: Vec3| match s {
+            Surface::Sphere { frame, radius } => Some((p.distance(frame.origin) - radius).abs()),
+            Surface::Torus { frame, major, minor } if major > minor => {
+                let l = p - frame.origin;
+                let z = l.dot(frame.z);
+                Some((((l - frame.z * z).length() - major).hypot(z) - minor).abs())
+            }
+            _ => None,
+        };
         for _round in 0..6 {
             let mut adds = Vec::new();
             for tri in cdt.inner_faces() {
                 let vs = tri.vertices().map(|h| *h.data());
                 let g = (mesh.at(vs[0].id) + mesh.at(vs[1].id) + mesh.at(vs[2].id)) / 3.0;
+                if off(g).is_some_and(|d| d < 1.9 * params.chord_tol) {
+                    continue;
+                }
                 let on = s.project(g);
                 if s.eval(on.x, on.y).distance(g) > 2.0 * params.chord_tol {
                     let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
@@ -1038,7 +1231,7 @@ fn tessellate_face(
             }
         }
     }
-    let pinches = pinch_corners(&polys, face.sense);
+    let pinches = pinch_corners(polys, face.sense);
     for vs in kept {
         // CDT triangles are counter-clockwise in uv, so they face along the natural normal.
         let [mut a, mut bb, mut cc] = vs.map(|v| v.id);

@@ -169,7 +169,7 @@ fn samples(b: &Body) -> Vec<Vec3> {
 /// Points over the body's edges and faces, closely spaced: for the extent of the material in
 /// a slab across it.
 fn dense_samples(b: &Body) -> Vec<Vec3> {
-    use ploceus_kernel::uvpoly::{face_loops, loops_contain};
+    use ploceus_kernel::uvpoly::{contain_cache, face_loops, loops_contain_cached};
     let mut out: Vec<Vec3> = b.vertices.iter().map(|v| v.point).collect();
     for e in &b.edges {
         for k in 1..64 {
@@ -189,10 +189,11 @@ fn dense_samples(b: &Body) -> Vec<Vec3> {
         if !(hi.x >= lo.x && hi.y >= lo.y) {
             continue;
         }
+        let cache = contain_cache(&loops);
         for i in 0..=24 {
             for j in 0..=24 {
                 let uv = ploceus_geom::v2(lo.x + (hi.x - lo.x) * i as f64 / 24.0, lo.y + (hi.y - lo.y) * j as f64 / 24.0);
-                if loops_contain(&loops, uv) == Some(true) {
+                if loops_contain_cached(&loops, &cache, uv) == Some(true) {
                     out.push(s.eval(uv.x, uv.y));
                 }
             }

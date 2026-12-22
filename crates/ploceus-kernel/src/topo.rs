@@ -4,8 +4,10 @@
 //! (same input, same topology, same names: caching and naming depend on it).
 //! Every coedge carries a pcurve: the exact image of its edge in the face's (u, v) space.
 
+use crate::arena::{Arena, Under};
 use ploceus_geom::{Curve, PCurve, Surface, Vec3};
 use std::fmt;
+use std::sync::{Mutex, OnceLock};
 
 macro_rules! id {
     ($name:ident) => {
@@ -117,13 +119,33 @@ pub struct Shell {
 pub struct Body {
     /// Surfaces are shared between faces: faces built "on" another face reference the same
     /// surface, so the kernel knows they are coplanar by identity, not by an epsilon test.
-    pub surfaces: Vec<Surface>,
-    pub vertices: Vec<Vertex>,
-    pub edges: Vec<Edge>,
-    pub coedges: Vec<Coedge>,
-    pub loops: Vec<Loop>,
-    pub faces: Vec<Face>,
-    pub shells: Vec<Shell>,
+    pub surfaces: Arena<Surface>,
+    pub vertices: Arena<Vertex>,
+    /// (With the edges at each vertex, and the edges' box.)
+    pub edges: Arena<Edge, (Under<EdgeId>, OnceLock<Option<Box3>>)>,
+    /// (With the coedges on each edge.)
+    pub coedges: Arena<Coedge, Under<CoedgeId>>,
+    pub loops: Arena<Loop>,
+    pub faces: Arena<Face>,
+    pub shells: Arena<Shell>,
+    /// The body's box, and the content it was worked out for. (Public so that code hashing a
+    /// body can name every field: this one says nothing the others do not.)
+    #[doc(hidden)]
+    pub boxed: Boxed,
+}
+
+/// A box, by its lowest and highest corners.
+type Box3 = (Vec3, Vec3);
+
+/// The last answer of `Body::bounds` with the stamps of the arenas it depends on.
+#[doc(hidden)]
+#[derive(Debug, Default)]
+pub struct Boxed(Mutex<Option<([u64; 6], Option<Box3>)>>);
+
+impl Clone for Boxed {
+    fn clone(&self) -> Boxed {
+        Boxed(Mutex::new(*self.0.lock().unwrap()))
+    }
 }
 
 impl Body {
@@ -297,12 +319,34 @@ impl Body {
     }
     /// Faces on either side of an edge (two entries for a manifold edge; the same face twice for a seam).
     pub fn edge_faces(&self, e: EdgeId) -> Vec<FaceId> {
-        self.coedges
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.edge == e)
-            .map(|(i, _)| self.face_of_coedge(CoedgeId(i as u32)))
-            .collect()
+        self.coedges_on(e).iter().map(|&c| self.face_of_coedge(c)).collect()
+    }
+    /// The coedges using an edge, in the order they are stored.
+    pub fn coedges_on(&self, e: EdgeId) -> &[CoedgeId] {
+        let uses = self.coedges.derived(|cs| Under::new(|| cs.iter().enumerate().map(|(i, c)| (c.edge.ix(), CoedgeId(i as u32)))));
+        uses.of(e.ix())
+    }
+    /// The edges that start or end at a vertex, in the order they are stored (a closed edge once).
+    pub fn edges_at(&self, v: VertexId) -> &[EdgeId] {
+        self.edge_facts().0.of(v.ix())
+    }
+    fn edge_facts(&self) -> &(Under<EdgeId>, OnceLock<Option<Box3>>) {
+        self.edges.derived(|es| {
+            let ends = || {
+                es.iter().enumerate().flat_map(|(i, e)| {
+                    let again = (e.end != e.start).then_some((e.end.ix(), EdgeId(i as u32)));
+                    std::iter::once((e.start.ix(), EdgeId(i as u32))).chain(again)
+                })
+            };
+            (Under::new(ends), OnceLock::new())
+        })
+    }
+    /// The edges round a face, in the order they are stored, each once.
+    pub fn edges_of_face(&self, f: FaceId) -> Vec<EdgeId> {
+        let mut out: Vec<EdgeId> = self.faces[f.ix()].loops.iter().flat_map(|l| &self.loops[l.ix()].coedges).map(|c| self.coedges[c.ix()].edge).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     }
     /// The unit outward normal of a face at parameters (u, v).
     pub fn face_normal(&self, f: FaceId, u: f64, v: f64) -> Vec3 {
@@ -329,16 +373,27 @@ impl Body {
     }
 
     /// Exact axis-aligned bounds (exact for faces on planes, cylinders and cones, whose extremes lie on their edges).
+    /// Kept until the body changes: every feature and every check of a finished design asks.
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
-        let mut acc: Option<(Vec3, Vec3)> = None;
+        let of = [self.surfaces.stamp(), self.vertices.stamp(), self.edges.stamp(), self.coedges.stamp(), self.loops.stamp(), self.faces.stamp()];
+        let kept = *self.boxed.0.lock().unwrap();
+        if let Some((_, b)) = kept.filter(|k| k.0 == of && !crate::pair_cache::is_cold()) {
+            return b;
+        }
+        let b = self.work_out_bounds();
+        *self.boxed.0.lock().unwrap() = Some((of, b));
+        b
+    }
+
+    fn work_out_bounds(&self) -> Option<Box3> {
+        let mut acc: Option<Box3> = None;
         let mut grow = |lo: Vec3, hi: Vec3| {
             acc = Some(match acc {
                 None => (lo, hi),
                 Some((a, b)) => (a.min(lo), b.max(hi)),
             });
         };
-        for e in &self.edges {
-            let (lo, hi) = e.curve.bounds(e.t0, e.t1);
+        if let Some((lo, hi)) = *self.edge_facts().1.get_or_init(|| self.edges.iter().map(edge_box).reduce(|(a, b), (lo, hi)| (a.min(lo), b.max(hi)))) {
             grow(lo, hi);
         }
         for v in &self.vertices {
@@ -356,10 +411,20 @@ impl Body {
     /// Where a face reaches past its edges: a sphere's or torus's extreme points in each axis
     /// direction that lie on the face, a spline face's sampled box. None for faces whose
     /// extremes lie on their edges (planes, cylinders, cones) or that reach no further.
-    pub fn bulge_bounds(&self, f: FaceId) -> Option<(Vec3, Vec3)> {
-        let s = self.surface_of(f).clone();
+    /// Remembered by the face's content (see `memo`): every feature boxes the whole body.
+    pub fn bulge_bounds(&self, f: FaceId) -> Option<Box3> {
+        static MEMO: crate::memo::FaceMemo<Option<Box3>> = crate::memo::FaceMemo::new(100_000);
+        match self.surface_of(f) {
+            Surface::Sphere { .. } | Surface::Torus { .. } => MEMO.get(self, f, || self.round_face_bounds(f)),
+            Surface::Spline(_) => MEMO.get(self, f, || self.sample_spline_face_bounds(f)),
+            _ => None,
+        }
+    }
+
+    fn round_face_bounds(&self, f: FaceId) -> Option<Box3> {
+        let s = self.surface_of(f);
         let axes = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z];
-        let cands: Vec<Vec3> = match s {
+        let cands: Vec<Vec3> = match *s {
             Surface::Sphere { frame, radius } => axes.iter().map(|&d| frame.origin + d * radius).collect(),
             Surface::Torus { frame, major, minor } => axes
                 .iter()
@@ -371,14 +436,13 @@ impl Body {
                     Some(frame.origin + radial * (major + minor * v.cos()) + frame.z * (minor * v.sin()))
                 })
                 .collect(),
-            Surface::Spline(_) => return self.spline_face_bounds(f),
             _ => return None,
         };
         let loops = crate::uvpoly::face_loops(self, f);
-        let poly = crate::uvpoly::FacePoly::new(&loops, &s);
-        let mut acc: Option<(Vec3, Vec3)> = None;
+        let poly = crate::uvpoly::FacePoly::new(&loops, s);
+        let mut acc: Option<Box3> = None;
         for p in cands {
-            if crate::uvpoly::point_on_face(&s, &poly, p, 1e-6) {
+            if crate::uvpoly::point_on_face(s, &poly, p, 1e-6) {
                 acc = Some(acc.map_or((p, p), |(a, b)| (a.min(p), b.max(p))));
             }
         }
@@ -386,37 +450,30 @@ impl Body {
     }
 
     /// A spline face's box, from samples a few to a knot span inside it (its edges alone
-    /// miss where it bulges between them). None for other surfaces.
-    pub fn spline_face_bounds(&self, f: FaceId) -> Option<(Vec3, Vec3)> {
-        if !matches!(self.surface_of(f), Surface::Spline(_)) {
-            return None;
-        }
-        // Remembered by the face's content (see `memo`): every feature boxes the whole body.
-        static MEMO: crate::memo::FaceMemo<Option<(Vec3, Vec3)>> = crate::memo::FaceMemo::new(100_000);
-        MEMO.get(self, f, || self.sample_spline_face_bounds(f))
-    }
-
-    fn sample_spline_face_bounds(&self, f: FaceId) -> Option<(Vec3, Vec3)> {
-        let s = self.surface_of(f).clone();
-        let Surface::Spline(sp) = &s else { return None };
+    /// miss where it bulges between them).
+    fn sample_spline_face_bounds(&self, f: FaceId) -> Option<Box3> {
+        let s = self.surface_of(f);
+        let Surface::Spline(sp) = s else { return None };
         let loops = crate::uvpoly::face_loops(self, f);
-        let poly = crate::uvpoly::FacePoly::new(&loops, &s);
+        let poly = crate::uvpoly::FacePoly::new(&loops, s);
         let n = |k: usize| (8 * k).clamp(8, 64);
         let (nu, nv) = (n(sp.breaks(true, poly.umin, poly.umax).len() + 1), n(sp.breaks(false, poly.vmin, poly.vmax).len() + 1));
-        let mut acc: Option<(Vec3, Vec3)> = None;
-        let mut uvs = Vec::new();
+        let rows: Vec<crate::uvpoly::Row> = (0..=nv).map(|b| poly.row(poly.vmin + (poly.vmax - poly.vmin) * b as f64 / nv as f64)).collect();
+        let mut acc: Option<Box3> = None;
+        let mut on = Vec::new();
         for a in 0..=nu {
-            for b in 0..=nv {
-                let uv = ploceus_geom::v2(poly.umin + (poly.umax - poly.umin) * a as f64 / nu as f64, poly.vmin + (poly.vmax - poly.vmin) * b as f64 / nv as f64);
-                if poly.contains(uv) {
+            let u = poly.umin + (poly.umax - poly.umin) * a as f64 / nu as f64;
+            for row in &rows {
+                if row.contains(u) {
+                    let uv = ploceus_geom::v2(u, row.v);
                     let p = sp.eval(uv.x, uv.y);
                     acc = Some(acc.map_or((p, p), |(lo, hi)| (lo.min(p), hi.max(p))));
-                    uvs.push(uv);
+                    on.push((uv, p));
                 }
             }
         }
         // The crests between the samples (see `bulge`).
-        for (lo, hi) in crate::bulge::crests(&s, &uvs, |uv| poly.contains(uv)) {
+        for (lo, hi) in crate::bulge::crests_from(s, &on, |uv| poly.contains(uv)) {
             acc = acc.map(|(a, z)| (a.min(lo), z.max(hi)));
         }
         acc
@@ -431,4 +488,15 @@ impl Body {
             self.shells.len(),
         )
     }
+}
+
+/// An edge's box. Where a cylinder or cone meets another surface it takes hundreds of root
+/// solves, so it is remembered by the curve and its range (see `memo`): a cut leaves most
+/// edges as they were.
+pub(crate) fn edge_box(e: &Edge) -> Box3 {
+    static MEMO: crate::memo::FaceMemo<Box3> = crate::memo::FaceMemo::new(100_000);
+    if !matches!(e.curve, Curve::Section(_)) {
+        return e.curve.bounds(e.t0, e.t1);
+    }
+    MEMO.get_at(crate::memo::curve_key(&e.curve, e.t0, e.t1), || e.curve.bounds(e.t0, e.t1))
 }

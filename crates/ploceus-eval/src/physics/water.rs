@@ -3,6 +3,7 @@
 //! and where rain runs off. `drain_time(part)` and `water_left(part)` make them checks.
 
 use super::{Answer, Cx, Res, face_near, positional, pt, r1};
+use crate::kept::{Kept, Key};
 use ploceus_lang::units::{Dim, trim};
 use ploceus_sim::water::{self, SpillTo, WaterOptions, WaterResult};
 
@@ -15,28 +16,12 @@ pub(crate) fn analyse_mesh(m: &ploceus_kernel::Mesh, on_counter: bool) -> WaterR
 /// The water on a mesh, kept between builds by its geometry (a few dozen at most): the same
 /// part rebuilt answers at once.
 fn analyse_at(m: &ploceus_kernel::Mesh, on_counter: bool, cell: Option<f64>) -> WaterResult {
-    use std::collections::HashMap;
-    use std::hash::{Hash, Hasher};
-    use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<u64, WaterResult>>> = OnceLock::new();
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    for p in &m.positions {
-        [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()].hash(&mut h);
-    }
-    m.triangles.hash(&mut h);
-    (on_counter, cell.map(f64::to_bits)).hash(&mut h);
-    let key = h.finish();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(r) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-        return r.clone();
-    }
-    let r = water::analyse(&super::solid_mesh(m), &WaterOptions { on_counter, cell, ..WaterOptions::default() });
-    let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
-    if c.len() >= 48 {
-        c.clear();
-    }
-    c.insert(key, r.clone());
-    r
+    static WATER: Kept<WaterResult> = Kept::new(48);
+    let mut key = Key::new(3);
+    key.mesh(&m.positions, &m.triangles);
+    key.word(on_counter as u64);
+    key.word(cell.map_or(u64::MAX, f64::to_bits));
+    (*WATER.get(key, || water::analyse(&super::solid_mesh(m), &WaterOptions { on_counter, cell, ..WaterOptions::default() }), |_| true)).clone()
 }
 
 /// The facts' coarser grid: about 1/120 of the footprint (the checks use the finer default).

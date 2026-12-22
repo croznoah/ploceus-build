@@ -168,7 +168,7 @@ pub(crate) fn offset_onto(b: &Body, moved: Vec<Surface>) -> Result<Body, KernelE
             .hint("shell the main shape first and add ribs, bosses and other small outside details after the shell; the walls must also be thinner than half the narrowest part")
     };
     let mut nb = b.clone();
-    nb.surfaces = moved.clone();
+    nb.surfaces = moved.clone().into();
     for (i, f) in nb.faces.iter_mut().enumerate() {
         f.surface = crate::topo::SurfId(i as u32);
     }
@@ -1095,10 +1095,11 @@ fn fill_corner(b: &Body, f: FaceId, group: &[FaceId]) -> Option<Body> {
                 hi = hi.max(p);
             }
             for v in [ed.start, ed.end] {
-                for (k, c2) in b.coedges.iter().enumerate() {
-                    let e2 = &b.edges[c2.edge.ix()];
-                    let g = b.face_of_coedge(crate::topo::CoedgeId(k as u32));
-                    if (e2.start == v || e2.end == v) && g != f && !group.contains(&g) && !nbrs.contains(&g) {
+                let mut uses: Vec<crate::topo::CoedgeId> = b.edges_at(v).iter().flat_map(|&e2| b.coedges_on(e2)).copied().collect();
+                uses.sort_unstable();
+                for k in uses {
+                    let g = b.face_of_coedge(k);
+                    if g != f && !group.contains(&g) && !nbrs.contains(&g) {
                         nbrs.push(g);
                     }
                 }
@@ -1925,7 +1926,7 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         moved.push(ns);
     }
     let mut nb = b.clone();
-    nb.surfaces = moved.clone();
+    nb.surfaces = moved.clone().into();
     for (i, f) in nb.faces.iter_mut().enumerate() {
         f.surface = crate::topo::SurfId(i as u32);
     }

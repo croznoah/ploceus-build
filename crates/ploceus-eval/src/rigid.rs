@@ -18,6 +18,9 @@
 //! ball slides down a slope instead of rolling, and ends up in the same place).
 
 use crate::TriTree;
+use crate::neartree::{NearTree, slack};
+use crate::kept::{Kept, Key};
+use crate::nnls::{W6, dot6, nnls, norm6};
 use ploceus_geom::{Vec3, v3};
 use ploceus_kernel::{Body, Mesh, MeshParams};
 use std::collections::HashMap;
@@ -29,7 +32,6 @@ const SLOP: f64 = 0.02;
 const MAX_STEPS: usize = 4000;
 
 type M3 = [[f64; 3]; 3];
-type W6 = [f64; 6];
 
 fn mv(m: &M3, v: Vec3) -> Vec3 {
     v3(m[0][0] * v.x + m[0][1] * v.y + m[0][2] * v.z, m[1][0] * v.x + m[1][1] * v.y + m[1][2] * v.z, m[2][0] * v.x + m[2][1] * v.y + m[2][2] * v.z)
@@ -161,117 +163,6 @@ impl Metric {
     }
 }
 
-fn dot6(a: &W6, b: &W6) -> f64 {
-    (0..6).map(|i| a[i] * b[i]).sum()
-}
-fn norm6(a: &W6) -> f64 {
-    dot6(a, a).sqrt()
-}
-
-/// min |A x - t| over x >= 0 (Lawson and Hanson), A's columns 6-vectors: returns A x - t.
-fn nnls(cols: &[W6], t: &W6) -> W6 {
-    let k = cols.len();
-    let mut x = vec![0.0; k];
-    let mut passive: Vec<usize> = Vec::new();
-    let mut in_p = vec![false; k];
-    let resid = |x: &[f64]| {
-        let mut r = *t;
-        for (j, c) in cols.iter().enumerate() {
-            if x[j] != 0.0 {
-                for i in 0..6 {
-                    r[i] -= x[j] * c[i];
-                }
-            }
-        }
-        r
-    };
-    let tol = 1e-11 * norm6(t).max(1e-300);
-    let mut r = *t;
-    for _ in 0..(3 * k + 30) {
-        let mut best = (tol, usize::MAX);
-        for (j, c) in cols.iter().enumerate() {
-            if !in_p[j] {
-                let w = dot6(c, &r);
-                if w > best.0 {
-                    best = (w, j);
-                }
-            }
-        }
-        if best.1 == usize::MAX {
-            break;
-        }
-        passive.push(best.1);
-        in_p[best.1] = true;
-        for _ in 0..40 {
-            let z = least_squares(cols, &passive, t);
-            if z.iter().all(|&v| v > 1e-14) {
-                for (n, &j) in passive.iter().enumerate() {
-                    x[j] = z[n];
-                }
-                break;
-            }
-            let mut alpha = 1.0f64;
-            for (n, &j) in passive.iter().enumerate() {
-                if z[n] <= 1e-14 {
-                    let d = x[j] - z[n];
-                    if d > 0.0 {
-                        alpha = alpha.min(x[j] / d);
-                    }
-                }
-            }
-            for (n, &j) in passive.iter().enumerate() {
-                x[j] += alpha * (z[n] - x[j]);
-            }
-            let keep: Vec<usize> = passive.iter().copied().filter(|&j| x[j] > 1e-14).collect();
-            for &j in &passive {
-                if x[j] <= 1e-14 {
-                    x[j] = 0.0;
-                    in_p[j] = false;
-                }
-            }
-            passive = keep;
-            if passive.is_empty() {
-                break;
-            }
-        }
-        r = resid(&x);
-    }
-    let r = resid(&x);
-    [-r[0], -r[1], -r[2], -r[3], -r[4], -r[5]]
-}
-
-/// Least squares on the chosen columns (normal equations, a touch of damping).
-fn least_squares(cols: &[W6], idx: &[usize], t: &W6) -> Vec<f64> {
-    let n = idx.len();
-    let mut a = vec![vec![0.0; n + 1]; n];
-    for i in 0..n {
-        for j in 0..n {
-            a[i][j] = dot6(&cols[idx[i]], &cols[idx[j]]);
-        }
-        a[i][i] += 1e-12;
-        a[i][n] = dot6(&cols[idx[i]], t);
-    }
-    for c in 0..n {
-        let p = (c..n).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs())).unwrap();
-        a.swap(c, p);
-        let d = a[c][c];
-        if d.abs() < 1e-300 {
-            continue;
-        }
-        for r in 0..n {
-            if r != c {
-                let f = a[r][c] / d;
-                if f != 0.0 {
-                    for k in c..=n {
-                        a[r][k] -= f * a[c][k];
-                    }
-                }
-            }
-        }
-    }
-    (0..n).map(|i| if a[i][i].abs() > 1e-300 { a[i][n] / a[i][i] } else { 0.0 }).collect()
-}
-
 /// The nearest point to `y0` with b·y >= s for every (b, s) (Hildreth's method).
 fn project(y0: W6, rows: &[(W6, f64)]) -> W6 {
     let mut y = y0;
@@ -342,6 +233,7 @@ pub(crate) struct Owner {
     pub feature: String,
 }
 
+#[derive(Clone)]
 pub(crate) struct Outcome {
     pub end: End,
     /// The most any point of it moved (mm).
@@ -366,6 +258,7 @@ pub(crate) struct Outcome {
 }
 
 /// Contacts close together: what they are on (most points first) and their middle.
+#[derive(Clone)]
 pub(crate) struct Patch {
     pub owners: Vec<usize>,
     pub at: Vec3,
@@ -435,54 +328,88 @@ struct Contact {
     owner: usize,
 }
 
-/// A point on a mesh's edges, the triangle it came from and the normals of the faces it lies
-/// on (several at a vertex or an edge).
+/// A point on a mesh's edges and the triangle it came from.
 struct Sample {
     p: Vec3,
     tri: usize,
-    normals: Vec<Vec3>,
+    /// The normals of the faces it lies on (several at a vertex or an edge): a list in
+    /// `Samples::normals`.
+    normals: u32,
+}
+
+/// Points spread over a mesh's edges.
+struct Samples {
+    list: Vec<Sample>,
+    /// Lists of normals: each, and the place of the next of its list.
+    normals: Vec<(Vec3, u32)>,
+}
+
+/// The end of a list, or an empty one.
+const END: u32 = u32::MAX;
+
+/// Adds `n` to the list at `head`, unless one like it is there.
+fn push_normal(normals: &mut Vec<(Vec3, u32)>, head: &mut u32, n: Vec3) {
+    let (mut at, mut last) = (*head, END);
+    while at != END {
+        let (x, next) = normals[at as usize];
+        if x.dot(n) > 0.999 {
+            return;
+        }
+        (last, at) = (at, next);
+    }
+    let new = normals.len() as u32;
+    normals.push((n, END));
+    if last == END { *head = new } else { normals[last as usize].1 = new }
 }
 
 /// Points along every edge of a mesh (and its vertices), about `step` apart.
-fn samples(m: &Mesh, normals: &[Vec3], step: f64) -> Vec<Sample> {
-    let push = |list: &mut Vec<Vec3>, n: Vec3| {
-        if !list.iter().any(|x| x.dot(n) > 0.999) {
-            list.push(n);
-        }
-    };
-    let mut at_vertex: Vec<Vec<Vec3>> = vec![Vec::new(); m.positions.len()];
-    let mut edges: HashMap<(u32, u32), (usize, Vec<Vec3>)> = HashMap::new();
-    let mut order: Vec<(u32, u32)> = Vec::new();
+fn samples(m: &Mesh, tri_normals: &[Vec3], step: f64) -> Samples {
+    struct Edge {
+        ends: (u32, u32),
+        tri: usize,
+        normals: u32,
+        /// The next edge from the same lower vertex.
+        next: u32,
+    }
+    let mut normals = Vec::new();
+    let mut at_vertex = vec![END; m.positions.len()];
+    // Edges in the order they are met, found again by their lower vertex.
+    let mut edges: Vec<Edge> = Vec::new();
+    let mut from = vec![END; m.positions.len()];
     for (ti, t) in m.triangles.iter().enumerate() {
         for k in 0..3 {
-            push(&mut at_vertex[t[k] as usize], normals[ti]);
-            let e = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
-            let entry = edges.entry(e).or_insert_with(|| {
-                order.push(e);
-                (ti, Vec::new())
-            });
-            push(&mut entry.1, normals[ti]);
+            push_normal(&mut normals, &mut at_vertex[t[k] as usize], tri_normals[ti]);
+            let ends = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
+            let mut e = from[ends.0 as usize];
+            while e != END && edges[e as usize].ends != ends {
+                e = edges[e as usize].next;
+            }
+            if e == END {
+                e = edges.len() as u32;
+                edges.push(Edge { ends, tri: ti, normals: END, next: from[ends.0 as usize] });
+                from[ends.0 as usize] = e;
+            }
+            push_normal(&mut normals, &mut edges[e as usize].normals, tri_normals[ti]);
         }
     }
-    let mut out: Vec<Sample> = Vec::new();
+    let mut list: Vec<Sample> = Vec::new();
     let mut done = vec![false; m.positions.len()];
     for (ti, t) in m.triangles.iter().enumerate() {
         for &v in t {
             if !done[v as usize] {
                 done[v as usize] = true;
-                out.push(Sample { p: m.positions[v as usize], tri: ti, normals: at_vertex[v as usize].clone() });
+                list.push(Sample { p: m.positions[v as usize], tri: ti, normals: at_vertex[v as usize] });
             }
         }
     }
-    for e in order {
-        let (ti, ns) = &edges[&e];
-        let (p, q) = (m.positions[e.0 as usize], m.positions[e.1 as usize]);
+    for e in &edges {
+        let (p, q) = (m.positions[e.ends.0 as usize], m.positions[e.ends.1 as usize]);
         let n = (p.distance(q) / step).floor() as usize;
         for s in 1..=n {
-            out.push(Sample { p: p + (q - p) * (s as f64 / (n + 1) as f64), tri: *ti, normals: ns.clone() });
+            list.push(Sample { p: p + (q - p) * (s as f64 / (n + 1) as f64), tri: e.tri, normals: e.normals });
         }
     }
-    out
+    Samples { list, normals }
 }
 
 /// Which side of a surface a point is, `off` from its nearest point there (`d` away, on a
@@ -501,10 +428,45 @@ fn side(off: Vec3, d: f64, n: Vec3) -> Option<(f64, Vec3)> {
     Some(if along < 0.0 { (-d, n) } else { (d, n) })
 }
 
-/// Whether the other surface, `to` away from a sample, is in front of one of the faces the
-/// sample lies on (not off to the side, in the plane of the face it slides along).
-fn facing(normals: &[Vec3], to: Vec3) -> bool {
-    normals.iter().any(|n| n.dot(to) > 0.2)
+impl Samples {
+    /// Whether the other surface, `to` away from a sample, is in front of one of the faces the
+    /// sample lies on (not off to the side, in the plane of the face it slides along).
+    fn facing(&self, sample: &Sample, to: Vec3) -> bool {
+        let mut at = sample.normals;
+        while at != END {
+            let (n, next) = self.normals[at as usize];
+            if n.dot(to) > 0.2 {
+                return true;
+            }
+            at = next;
+        }
+        false
+    }
+}
+
+/// How far a sample was from the other side (or a distance it was no nearer than) when last
+/// measured, and where it was then.
+#[derive(Clone, Copy)]
+struct Seen {
+    d: f64,
+    at: Vec3,
+    /// The travel then (see `release_now`).
+    travel: f64,
+    /// The triangle it was nearest to (`END`: none yet).
+    tri: u32,
+}
+
+impl Seen {
+    const NEVER: Seen = Seen { d: f64::NEG_INFINITY, at: Vec3::ZERO, travel: 0.0, tri: END };
+    /// Still further than `reach` after the part has travelled to `travel`.
+    fn beyond(&self, travel: f64, reach: f64) -> bool {
+        self.d - (travel - self.travel) > reach
+    }
+    /// Still further than `reach` at `p`: it cannot have come nearer by more than it moved. (A
+    /// part shaking into place travels far and goes nowhere.)
+    fn beyond_at(&self, p: Vec3, reach: f64) -> bool {
+        self.d - (p - self.at).length() > reach + 1e-9
+    }
 }
 
 fn tri_normals(m: &Mesh) -> Vec<Vec3> {
@@ -527,8 +489,107 @@ pub(crate) fn release(moving: &Body, mass_g: f64, com: Vec3, fixed: &[Fixed], m:
     release_mesh(mesh_of(moving), mass_g, com, fixed, m)
 }
 
+/// Hashes grid cells: small whole numbers nobody chooses to collide, looked up at every contact
+/// of every step.
+#[derive(Default)]
+struct CellHasher(u64);
+
+impl std::hash::Hasher for CellHasher {
+    fn finish(&self) -> u64 {
+        self.0 ^ self.0 >> 32
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_i64(*b as i64);
+        }
+    }
+    fn write_i64(&mut self, x: i64) {
+        self.0 = (self.0.rotate_left(23) ^ x as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+type CellMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<CellHasher>>;
+
+/// A mesh asked for its nearest triangle at every sample and step.
+struct Surface {
+    plain: TriTree,
+    /// Made once more has been asked than it has triangles: making it costs about a question a
+    /// triangle, and a part held where it is asks few.
+    fast: Option<NearTree>,
+    asked: usize,
+    /// The triangle last found: samples follow edges, so the next one's is mostly close by.
+    last: usize,
+    found: Vec<crate::neartree::Found>,
+}
+
+impl Surface {
+    fn new(m: &Mesh) -> Surface {
+        Surface { plain: TriTree::new(m), fast: None, asked: 0, last: 0, found: Vec::new() }
+    }
+
+    /// How far the surface is from `p` (`far`: at least that), and where it is within `reach`:
+    /// the nearest point and its triangle, as `TriTree::nearest_tri` gives them. `near`: the
+    /// triangle last nearest this sample.
+    fn nearest(&mut self, p: Vec3, reach: f64, far: f64, near: &mut u32) -> (f64, Option<(Vec3, usize)>) {
+        let hint = if *near == END { self.last } else { *near as usize };
+        self.asked += 1;
+        if self.fast.is_none() && self.asked > self.plain.tris.len() {
+            self.fast = Some(NearTree::new(&self.plain.tris));
+        }
+        let Some(fast) = &self.fast else {
+            let Some((d, q, t)) = self.plain.nearest_tri(p, far) else { return (far, None) };
+            (*near, self.last) = (t as u32, t);
+            return (d, (d <= reach).then_some((q, t)));
+        };
+        fast.nearest(&self.plain.tris, p, far, hint, &mut self.found);
+        let Some(&(d, q, t)) = self.found.first() else { return (far, None) };
+        (*near, self.last) = (t as u32, t);
+        // (Any within a few nanometres of the nearest are found with it.)
+        let least = d - 1e-8;
+        if least > reach {
+            return (least, None);
+        }
+        // Several as near (an edge's two sides): the one the plain tree meets first.
+        let (d, q, t) = if self.found.len() == 1 { (d, q, t) } else { self.plain.first_met(p, far.min(d + slack(d)), &self.found).unwrap_or((d, q, t)) };
+        (least, (d <= reach).then_some((q, t)))
+    }
+}
+
+/// Releases already followed (`kept`).
+static RELEASED: Kept<Outcome> = Kept::new(256);
+
 /// `release` with a mesh of the moving part already made.
-pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixed], m: &Motion) -> Outcome {
+pub(crate) fn release_mesh(mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixed], m: &Motion) -> Outcome {
+    let made: Vec<Option<Mesh>> = fixed.iter().map(|f| f.mesh.is_none().then(|| mesh_of(f.body))).collect();
+    let meshes: Vec<&Mesh> = fixed.iter().zip(&made).map(|(f, own)| f.mesh.or(own.as_ref()).expect("given or made")).collect();
+    let mut key = Key::new(1);
+    key.mesh(&mesh.positions, &mesh.triangles);
+    key.num(mass_g);
+    key.point(com);
+    key.word(fixed.len() as u64);
+    for (f, fm) in fixed.iter().zip(&meshes) {
+        key.text(f.name);
+        key.mesh(&fm.positions, &fm.triangles);
+        fm.tri_face.iter().for_each(|t| key.word(t.ix() as u64));
+        key.word(f.body.faces.len() as u64);
+        f.body.faces.iter().for_each(|x| key.text(&x.tag.feature));
+    }
+    key.num(m.friction);
+    key.word(m.loads.len() as u64);
+    for (f, p) in &m.loads {
+        key.point(*f);
+        key.point(*p);
+    }
+    key.num(m.limit);
+    key.word(m.within.is_some() as u64);
+    if let Some((lo, hi)) = m.within {
+        key.point(lo);
+        key.point(hi);
+    }
+    (*RELEASED.get(key, || release_now(mesh, mass_g, com, fixed, &meshes, m), |_| true)).clone()
+}
+
+fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixed], meshes: &[&Mesh], m: &Motion) -> Outcome {
     // The moving part, about its centre of mass.
     for p in mesh.positions.iter_mut() {
         *p -= com;
@@ -539,7 +600,7 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
     let diag = (hi - lo).length().max(1.0);
     let radius = mesh.positions.iter().map(|p| p.length()).fold(0.0, f64::max).max(0.5);
     let spacing = (diag / 30.0).clamp(0.3, 2.0);
-    let mov_tree = TriTree::new(&mesh);
+    let mut mov_surface = Surface::new(&mesh);
     let mov_normals = tri_normals(&mesh);
     let mov_samples = samples(&mesh, &mov_normals, spacing);
 
@@ -548,15 +609,7 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
     let mut owner_of: HashMap<(usize, String), usize> = HashMap::new();
     let mut world = Mesh { positions: Vec::new(), triangles: Vec::new(), tri_face: Vec::new() };
     let mut tri_owner: Vec<usize> = Vec::new();
-    for (fi, f) in fixed.iter().enumerate() {
-        let own;
-        let fm = match f.mesh {
-            Some(m) => m,
-            None => {
-                own = mesh_of(f.body);
-                &own
-            }
-        };
+    for (fi, (f, fm)) in fixed.iter().zip(meshes).enumerate() {
         let base = world.positions.len() as u32;
         world.positions.extend(&fm.positions);
         for (t, face) in fm.triangles.iter().zip(&fm.tri_face) {
@@ -577,7 +630,7 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
             tri_owner.push(o);
         }
     }
-    let fix_tree = TriTree::new(&world);
+    let mut fix_surface = Surface::new(&world);
     let fix_normals = tri_normals(&world);
     let fix_samples = samples(&world, &fix_normals, spacing);
     let (flo, fhi) = crate::mesh_box(&world).unwrap_or((v3(0.0, 0.0, f64::NEG_INFINITY), v3(0.0, 0.0, f64::NEG_INFINITY)));
@@ -587,9 +640,21 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
     let reach = h_free + TOUCH;
     let cell = (2.0 * reach).max(diag / 3.0);
     let key = |p: Vec3| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64, (p.z / cell).floor() as i64);
-    let mut grid: HashMap<(i64, i64, i64), Vec<u32>> = HashMap::new();
-    for (i, sm) in fix_samples.iter().enumerate() {
-        grid.entry(key(sm.p)).or_default().push(i as u32);
+    let mut grid: CellMap<(i64, i64, i64), usize> = CellMap::default();
+    let mut cells: Vec<Vec<u32>> = Vec::new();
+    // Samples follow edges: the next is mostly in the same cell.
+    let mut last = None;
+    for (i, sm) in fix_samples.list.iter().enumerate() {
+        let k = key(sm.p);
+        let at = match last {
+            Some((l, at)) if l == k => at,
+            _ => *grid.entry(k).or_insert_with(|| {
+                cells.push(Vec::new());
+                cells.len() - 1
+            }),
+        };
+        last = Some((k, at));
+        cells[at].push(i as u32);
     }
 
     // Weight and loads, in newtons, at points of the part (relative to its centre of mass).
@@ -598,11 +663,11 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
     forces.extend(m.loads.iter().map(|(f, p)| (*f, *p - com)));
 
     let (mut c, mut r) = (com, IDENT);
-    // Lower bounds on each sample's distance to the other side, good until `travel` grows
-    // past what it was when measured.
+    // How far any point of the part has gone, step by step, at most: a sample is no nearer the
+    // other side than it was, less what was travelled since.
     let mut travel = 0.0f64;
-    let mut mov_lb = vec![f64::NEG_INFINITY; mov_samples.len()];
-    let mut fix_lb = vec![f64::NEG_INFINITY; fix_samples.len()];
+    let mut mov_seen = vec![Seen::NEVER; mov_samples.list.len()];
+    let mut fix_seen = vec![Seen::NEVER; fix_samples.list.len()];
     let far = 2.0 * reach;
 
     let mut out = Outcome { end: End::Steps, moved: 0.0, turned: 0.0, shift: Vec3::ZERO, center: com, rests: Vec::new(), path: Vec::new(), pivot: None, overlap: None, owners: Vec::new(), steps: 0, placed: ploceus_geom::Frame::WORLD };
@@ -610,11 +675,12 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
     let mut still = 0;
     let mut mark = (c, r);
     let mut last_active: Vec<Contact> = Vec::new();
+    let mut seen: CellMap<(i64, i64, i64, i64, i64, i64), usize> = CellMap::default();
     for step in 0..MAX_STEPS {
         out.steps = step;
         // Contacts.
         let mut cts: Vec<Contact> = Vec::new();
-        let mut seen: HashMap<(i64, i64, i64, i64, i64, i64), usize> = HashMap::new();
+        seen.clear();
         let mut add = |ct: Contact, cts: &mut Vec<Contact>| {
             let q = |x: f64| (x / spacing).round() as i64;
             let k = (q(ct.p.x), q(ct.p.y), q(ct.p.z), (ct.n.x * 4.0).round() as i64, (ct.n.y * 4.0).round() as i64, (ct.n.z * 4.0).round() as i64);
@@ -631,26 +697,24 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
             }
         };
         let (blo, bhi) = (flo - v3(reach, reach, reach), fhi + v3(reach, reach, reach));
-        for (i, sm) in mov_samples.iter().enumerate() {
-            if mov_lb[i] - travel > reach {
+        for (sm, seen) in mov_samples.list.iter().zip(&mut mov_seen) {
+            if seen.beyond(travel, reach) {
                 continue;
             }
             let p = c + mv(&r, sm.p);
+            if seen.beyond_at(p, reach) {
+                continue;
+            }
             if p.x < blo.x || p.y < blo.y || p.z < blo.z || p.x > bhi.x || p.y > bhi.y || p.z > bhi.z {
-                mov_lb[i] = travel + reach + (p - p.max(blo).min(bhi)).length();
+                *seen = Seen { d: reach + (p - p.max(blo).min(bhi)).length(), at: p, travel, ..*seen };
                 continue;
             }
-            let Some((d, q, t)) = fix_tree.nearest_tri(p, far) else {
-                mov_lb[i] = travel + far;
-                continue;
-            };
-            mov_lb[i] = travel + d;
-            if d > reach {
-                continue;
-            }
+            let (d, found) = fix_surface.nearest(p, reach, far, &mut seen.tri);
+            *seen = Seen { d, at: p, travel, ..*seen };
+            let Some((q, t)) = found else { continue };
             let nt = fix_normals[t];
-            let Some((gap, n)) = side(p - q, d, nt) else { continue };
-            if gap > 1e-6 && !facing(&sm.normals, mtv(&r, -n)) {
+            let Some((gap, n)) = side(p - q, p.distance(q), nt) else { continue };
+            if gap > 1e-6 && !mov_samples.facing(sm, mtv(&r, -n)) {
                 continue;
             }
             add(Contact { p, n, gap, owner: tri_owner[t] }, &mut cts);
@@ -668,28 +732,27 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
             for gx in k0.0..=k1.0 {
                 for gy in k0.1..=k1.1 {
                     for gz in k0.2..=k1.2 {
-                        let Some(list) = grid.get(&(gx, gy, gz)) else { continue };
-                        for &i in list {
+                        let Some(&list) = grid.get(&(gx, gy, gz)) else { continue };
+                        for &i in &cells[list] {
                             let i = i as usize;
-                            if fix_lb[i] - travel > reach {
+                            let seen = &mut fix_seen[i];
+                            if seen.beyond(travel, reach) {
                                 continue;
                             }
-                            let (f, t0) = (fix_samples[i].p, fix_samples[i].tri);
-                            let fl = mtv(&r, f - c);
-                            let Some((d, ql, t)) = mov_tree.nearest_tri(fl, far) else {
-                                fix_lb[i] = travel + far;
-                                continue;
-                            };
-                            fix_lb[i] = travel + d;
-                            if d > reach {
+                            let sm = &fix_samples.list[i];
+                            let fl = mtv(&r, sm.p - c);
+                            if seen.beyond_at(fl, reach) {
                                 continue;
                             }
+                            let (d, found) = mov_surface.nearest(fl, reach, far, &mut seen.tri);
+                            *seen = Seen { d, at: fl, travel, ..*seen };
+                            let Some((ql, t)) = found else { continue };
                             let nl = mov_normals[t];
-                            let Some((gap, nloc)) = side(fl - ql, d, nl) else { continue };
-                            if gap > 1e-6 && !facing(&fix_samples[i].normals, -mv(&r, nloc)) {
+                            let Some((gap, nloc)) = side(fl - ql, fl.distance(ql), nl) else { continue };
+                            if gap > 1e-6 && !fix_samples.facing(sm, -mv(&r, nloc)) {
                                 continue;
                             }
-                            add(Contact { p: c + mv(&r, ql), n: -mv(&r, nloc), gap, owner: tri_owner[t0] }, &mut cts);
+                            add(Contact { p: c + mv(&r, ql), n: -mv(&r, nloc), gap, owner: tri_owner[sm.tri] }, &mut cts);
                         }
                     }
                 }
@@ -725,8 +788,16 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
             let l = norm6(&b).max(1e-300);
             b.map(|x| x / l)
         };
-        let mut held = false;
-        if !active.is_empty() && m.friction > 0.0 {
+        let normals: Vec<W6> = active.iter().map(|k| col(k.p, k.n)).collect();
+        let y = if active.is_empty() { g } else { nnls(&normals, &neg) };
+        // What the contacts leave unbalanced: under a thousandth of the load (a slope of
+        // 0.06 deg) is balanced.
+        let (fr, tr) = metric.force(&y);
+        let fl = ft.length();
+        let mut held = fr.length() < 1e-3 * fl && tr.length() < 1e-3 * fl * radius;
+        // Friction is asked only where the normals alone do not hold it (eight times the
+        // columns).
+        if !held && !active.is_empty() && m.friction > 0.0 {
             let mut gens = Vec::with_capacity(active.len() * 8);
             for k in &active {
                 let t1 = k.n.any_perpendicular().normalized();
@@ -738,13 +809,7 @@ pub(crate) fn release_mesh(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixe
             }
             held = norm6(&nnls(&gens, &neg)) < 1e-6 * gn;
         }
-        let normals: Vec<W6> = active.iter().map(|k| col(k.p, k.n)).collect();
-        let y = if active.is_empty() { g } else { nnls(&normals, &neg) };
-        // What the contacts leave unbalanced: under a thousandth of the load (a slope of
-        // 0.06 deg) is balanced.
-        let (fr, tr) = metric.force(&y);
-        let fl = ft.length();
-        if held || fr.length() < 1e-3 * fl && tr.length() < 1e-3 * fl * radius {
+        if held {
             out.end = End::Held;
             last_active = cts.into_iter().filter(|k| k.gap <= TOUCH).collect();
             break;
@@ -947,19 +1012,6 @@ mod tests {
             assert_eq!(a, b);
             eprintln!("{} triangles, {} queries within {limit}: {new:?} against {old:?}", m.triangles.len(), qs.len());
         }
-    }
-
-    #[test]
-    fn nnls_balances_and_projects() {
-        // Two opposite unit columns along x: anything along x is balanced.
-        let cols = [[1.0, 0.0, 0.0, 0.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0, 0.0, 0.0]];
-        let r = nnls(&cols, &[3.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-        assert!(norm6(&r) < 1e-9, "{r:?}");
-        // One column along +x: a target with -x and +y parts leaves both... only +y unbalanced.
-        let r = nnls(&cols[..1], &[2.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
-        assert!((r[1] + 1.0).abs() < 1e-9 && r[0].abs() < 1e-9, "{r:?}");
-        let r = nnls(&cols[..1], &[-2.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
-        assert!((r[0] - 2.0).abs() < 1e-9 && (r[1] + 1.0).abs() < 1e-9, "{r:?}");
     }
 
     #[test]

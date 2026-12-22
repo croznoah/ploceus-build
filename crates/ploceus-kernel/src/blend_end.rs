@@ -15,7 +15,7 @@ use crate::extrude::{ExtrudeNames, extrude};
 use crate::profile::{Profile, ProfileLoop, Seg};
 use crate::revolve::{RevolveNames, revolve};
 use crate::topo::{Body, EdgeId, FaceId, VertexId};
-use ploceus_geom::{Frame, Surface, Vec2, Vec3, v2};
+use ploceus_geom::{Curve, Frame, Surface, Vec2, Vec3, v2};
 use std::cell::Cell;
 use std::f64::consts::{PI, TAU};
 
@@ -54,6 +54,28 @@ pub(crate) struct Wall {
     pub carries: Option<FaceId>,
 }
 
+/// Is a stretch of a curve certain to stay `r` or more from `p`? (False: it may not.) Read
+/// from the curve's own numbers, without a point of it.
+fn clear_of(c: &Curve, t0: f64, t1: f64, p: Vec3, r: f64) -> bool {
+    match c {
+        Curve::Line { .. } => {
+            let (a, b) = (c.eval(t0), c.eval(t1));
+            let ab = b - a;
+            let k = (p - a).dot(ab) / ab.dot(ab);
+            a.distance(p) > r && b.distance(p) > r && (a + ab * k.clamp(0.0, 1.0)).distance(p) > r
+        }
+        Curve::Circle { frame, radius } => (frame.origin.distance(p) - radius).abs() > r,
+        Curve::Spline(s) if s.weights.iter().all(|w| *w > 0.0) => {
+            let mut at = s.ctrl.iter();
+            let Some(&first) = at.next() else { return false };
+            let (lo, hi) = at.fold((first, first), |(lo, hi), &q| (lo.min(q), hi.max(q)));
+            let off = (lo - p).max(p - hi);
+            off.x.max(off.y).max(off.z) > r
+        }
+        _ => false,
+    }
+}
+
 /// The faces at vertex `v` (other than the blend's own two, `sup`) that a blend heading `out`
 /// of its edge there runs into and whose surface its flat cap would not lie on. Empty where
 /// the cap lies on the face (a flat face square to the edge) or nothing is in the way. Each
@@ -67,9 +89,9 @@ pub(crate) struct Wall {
 /// (`convex`), its open side from a filling one.
 pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: Vec3, near: f64, convex: bool) -> Vec<Wall> {
     let p = b.vertices[v.ix()].point;
-    let at_v: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| b.edges[e.ix()].start == v || b.edges[e.ix()].end == v).collect();
+    let at_v = b.edges_at(v);
     let mut faces: Vec<FaceId> = Vec::new();
-    for &e in &at_v {
+    for &e in at_v {
         let fs = b.edge_faces(e);
         if !fs.iter().any(|f| sup.contains(f)) {
             continue;
@@ -128,7 +150,10 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         out_walls.push(Wall { face: f, at: p, air, tangent: d.abs() < 0.05, carries: None });
     }
     // Walls rising from the blend's faces just short of the end.
-    for e in (0..b.edges.len() as u32).map(EdgeId) {
+    let mut round_sup: Vec<EdgeId> = sup.iter().flat_map(|&f| b.edges_of_face(f)).collect();
+    round_sup.sort_unstable();
+    round_sup.dedup();
+    for e in round_sup {
         let ed = &b.edges[e.ix()];
         if at_v.contains(&e) || ed.start == ed.end && !ed.curve.is_periodic() {
             continue;
@@ -139,6 +164,11 @@ pub(crate) fn walls(b: &Body, v: VertexId, sup: [FaceId; 2], out: Vec3, ahead: V
         }
         let f = *fs.iter().find(|f| !sup.contains(f)).unwrap();
         if out_walls.iter().any(|w| w.face == f) || faces.contains(&f) {
+            continue;
+        }
+        // (Past the strip's corners, 1.25 `near` from the end, nothing is in it: a gear's top
+        // has hundreds of edges, and few come near.)
+        if clear_of(&ed.curve, ed.t0, ed.t1, p, 1.26 * near + 1e-6) {
             continue;
         }
         // Within the strip the blend covers near its end: across its edge no further than
@@ -259,4 +289,33 @@ pub(crate) fn inside(b: &Body, p: Vec3) -> bool {
     let dirs = [Vec3 { x: 0.5773, y: 0.5774, z: 0.5775 }, Vec3 { x: -0.6, y: 0.37, z: 0.71 }, Vec3 { x: 0.31, y: -0.82, z: 0.48 }];
     let odd = dirs.iter().filter(|&&d| crate::query::ray_hits(b, p, d.normalized()).len() % 2 == 1).count();
     odd >= 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ploceus_geom::{SplineCurve, v3};
+
+    /// A curve called clear of a point has no point of it nearer.
+    #[test]
+    fn clear_curves_are_clear() {
+        let f = Frame::new(v3(3.0, 0.0, 1.0), v3(0.2, 0.1, 1.0), Vec3::X);
+        let ctrl = vec![v3(0.0, 0.0, 0.0), v3(2.0, 5.0, 0.0), v3(6.0, -4.0, 2.0), v3(9.0, 1.0, 0.0)];
+        let spline = SplineCurve::new(3, vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], ctrl, vec![1.0, 0.5, 2.0, 1.0], false, 1e-6);
+        let curves = [
+            (Curve::Line { origin: v3(1.0, 2.0, 3.0), dir: v3(0.6, 0.0, 0.8) }, -4.0, 5.0),
+            (Curve::Circle { frame: f, radius: 4.0 }, 0.5, 3.0),
+            (Curve::Spline(std::sync::Arc::new(spline)), 0.0, 1.0),
+        ];
+        let mut clear = 0;
+        for (c, t0, t1) in &curves {
+            for k in 0..1000 {
+                let p = v3((k % 10) as f64 - 2.0, (k / 10 % 10) as f64 - 5.0, (k / 100) as f64 - 5.0);
+                let d = (0..=400).map(|j| c.eval(t0 + (t1 - t0) * j as f64 / 400.0).distance(p)).fold(f64::INFINITY, f64::min);
+                assert!(!clear_of(c, *t0, *t1, p, d * 1.0001 + 1e-9));
+                clear += clear_of(c, *t0, *t1, p, 0.5 * d) as usize;
+            }
+        }
+        assert!(clear > 1000, "{clear}");
+    }
 }

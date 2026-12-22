@@ -22,6 +22,7 @@ impl Pt for Vec3 {}
 
 pub const MAX_DEG: usize = 7;
 
+
 /// The span i with knots[i] <= t < knots[i + 1], kept inside [p, n - 1] (n control points).
 pub fn find_span(p: usize, knots: &[f64], n: usize, t: f64) -> usize {
     if t >= knots[n] {
@@ -575,6 +576,34 @@ impl SplineCurve {
         (lo, hi)
     }
 
+    /// Is every point of the curve certain to be farther than `d` from `p`? Each span lies in
+    /// the box of its control points; they are tried a few spans at a time.
+    pub fn clear_of(&self, p: Vec3, d: f64) -> bool {
+        const RUN: usize = 8;
+        if self.weights.iter().any(|&w| w <= 0.0) {
+            return false;
+        }
+        let d = d * (1.0 + 1e-9) + 1e-12 * (1.0 + p.length());
+        (0..self.ctrl.len() - self.degree).step_by(RUN).all(|i| {
+            let q = &self.ctrl[i..(i + RUN + self.degree).min(self.ctrl.len())];
+            let (lo, hi) = q.iter().fold((q[0], q[0]), |(l, h), &c| (l.min(c), h.max(c)));
+            (lo - p).max(p - hi).max(Vec3::ZERO).length() > d
+        })
+    }
+
+    /// A box holding the curve over [t0, t1]: the control points of the spans there. `None`
+    /// where the range runs past the domain (round a closed curve's seam).
+    pub fn hull_box_over(&self, t0: f64, t1: f64) -> Option<(Vec3, Vec3)> {
+        let ((a, b), (lo, hi)) = (self.domain(), (t0.min(t1), t0.max(t1)));
+        if !(lo >= a && hi <= b) {
+            return None;
+        }
+        let (p, n) = (self.degree, self.ctrl.len());
+        let (i, j) = (find_span(p, &self.knots, n, lo), find_span(p, &self.knots, n, hi));
+        let pts = &self.ctrl[i - p..=j];
+        Some(pts.iter().fold((pts[0], pts[0]), |(l, h), &q| (l.min(q), h.max(q))))
+    }
+
     /// Parameters splitting [t0, t1] so chords stay within `chord_tol` and turn at most `max_angle`.
     pub fn segment_params(&self, t0: f64, t1: f64, chord_tol: f64, max_angle: f64) -> Vec<f64> {
         let mut cuts = vec![t0];
@@ -767,6 +796,8 @@ pub struct SplineSurface {
     pub base: Option<Arc<SplineSurface>>,
     /// Results of `project`, by the point's bits.
     memo: ProjMemo,
+    speeds: EdgeSpeeds,
+    cells: Cells,
     pub(crate) bu: Basis,
     pub(crate) bv: Basis,
 }
@@ -820,6 +851,49 @@ impl std::fmt::Debug for ProjMemo {
     }
 }
 
+/// How the surface's point can move along each of its four sides (u at its start and end, v at
+/// its start and end), per interval of the sample grid. Made when first asked for; not part of
+/// the surface's value.
+#[derive(Clone, Debug, Default)]
+struct EdgeSpeeds(std::sync::OnceLock<[Vec<EdgeSpeed>; 4]>);
+
+/// Lengths the first and second derivatives over the span there do not exceed.
+#[derive(Clone, Copy, Debug)]
+struct EdgeSpeed {
+    first: f64,
+    second: f64,
+    /// Whether the first derivative carries on unbroken from the interval before.
+    smooth: bool,
+}
+
+impl PartialEq for EdgeSpeeds {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// Boxes round the pieces of the surface over the sample grid's cells (row by row), and round
+/// blocks of BLOCK x BLOCK of them: for rays. Made when first asked for; not part of the
+/// surface's value.
+#[derive(Default)]
+struct Cells(std::sync::OnceLock<[Vec<(Vec3, Vec3)>; 2]>);
+
+impl Clone for Cells {
+    fn clone(&self) -> Self {
+        Cells::default()
+    }
+}
+impl PartialEq for Cells {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl std::fmt::Debug for Cells {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Cells")
+    }
+}
+
 /// A cheap hasher for float bit patterns (multiply and rotate per word).
 #[derive(Default)]
 pub(crate) struct BitsHasher(u64);
@@ -842,6 +916,28 @@ impl std::hash::Hasher for BitsHasher {
 
 const BLOCK: usize = 8;
 
+/// A nearest point of the surface to some p, for `side`.
+#[derive(Clone, Copy, Debug)]
+struct Foot {
+    u: f64,
+    v: f64,
+    /// The distance to p, and p's height along the normal (0 where there is none).
+    d: f64,
+    h: f64,
+    /// `is_foot` there.
+    square: bool,
+}
+
+/// One of Newton's steps of a projection (`newton_step`).
+struct Step {
+    u: f64,
+    v: f64,
+    /// Held in a corner of the domain: no step was made.
+    corner: bool,
+    /// A full step towards a well-defined minimum.
+    sure: bool,
+}
+
 impl SplineSurface {
     #[allow(clippy::too_many_arguments)]
     pub fn new(du: usize, dv: usize, ku: Vec<f64>, kv: Vec<f64>, nu: usize, nv: usize, ctrl: Vec<Vec3>, weights: Vec<f64>, closed_u: bool, closed_v: bool, tol: f64) -> SplineSurface {
@@ -851,7 +947,7 @@ impl SplineSurface {
         assert_eq!(ctrl.len(), nu * nv);
         assert!(weights.is_empty() || weights.len() == ctrl.len());
         let (bu, bv) = (Basis::new(du, &ku, nu), Basis::new(dv, &kv, nv));
-        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), bu, bv };
+        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), speeds: EdgeSpeeds::default(), cells: Cells::default(), bu, bv };
         let us = sample_params(&s.ku, s.du, s.nu, 3);
         let vs = sample_params(&s.kv, s.dv, s.nv, 3);
         let mut g = Vec::with_capacity(us.len() * vs.len());
@@ -914,33 +1010,21 @@ impl SplineSurface {
         let (su, bu) = self.bu.at::<ND>(u, &self.ku);
         let (sv, bv) = self.bv.at::<ND>(v, &self.kv);
         let mut rows = [([Vec3::ZERO; 3], [0.0; 3]); R];
-        for (i, r) in rows.iter_mut().enumerate().take(self.du + 1) {
-            let at = (su - self.du + i) * self.nv + sv - self.dv;
-            let ctrl = &self.ctrl[at..=at + self.dv];
-            if self.weights.is_empty() {
-                // (Cubics, nearly all there are: a fixed count, unrolled.)
-                if let Ok(c) = <&[Vec3; 4]>::try_from(ctrl) {
-                    for l in 0..=ND {
-                        let b = &bv[l];
-                        r.0[l] = v3(
-                            c[0].x * b[0] + c[1].x * b[1] + c[2].x * b[2] + c[3].x * b[3],
-                            c[0].y * b[0] + c[1].y * b[1] + c[2].y * b[2] + c[3].y * b[3],
-                            c[0].z * b[0] + c[1].z * b[1] + c[2].z * b[2] + c[3].z * b[3],
-                        );
-                    }
-                    continue;
-                }
-                for (j, &p) in ctrl.iter().enumerate() {
-                    for l in 0..=ND {
-                        r.0[l] = r.0[l] + p * bv[l][j];
-                    }
-                }
-            } else {
-                for (j, (&p, &w)) in ctrl.iter().zip(&self.weights[at..]).enumerate() {
-                    for l in 0..=ND {
-                        let f = w * bv[l][j];
-                        r.0[l] = r.0[l] + p * f;
-                        r.1[l] += f;
+        // (The usual degrees: a fixed count, unrolled.)
+        let at = |i: usize| (su - self.du + i) * self.nv + sv - self.dv;
+        match self.dv {
+            2 => self.sum_rows::<ND, 3>(&mut rows[..self.du + 1], at, &bv),
+            3 => self.sum_rows::<ND, 4>(&mut rows[..self.du + 1], at, &bv),
+            5 => self.sum_rows::<ND, 6>(&mut rows[..self.du + 1], at, &bv),
+            _ => {
+                for (i, r) in rows.iter_mut().enumerate().take(self.du + 1) {
+                    for j in 0..=self.dv {
+                        let w = if self.weights.is_empty() { 1.0 } else { self.weights[at(i) + j] };
+                        for l in 0..=ND {
+                            let f = w * bv[l][j];
+                            r.0[l] = r.0[l] + self.ctrl[at(i) + j] * f;
+                            r.1[l] += f;
+                        }
                     }
                 }
             }
@@ -948,9 +1032,43 @@ impl SplineSurface {
         (rows, bu)
     }
 
+    /// The sums of `rows`, for rows of `C` control points starting at `at(i)`.
+    #[inline(always)]
+    fn sum_rows<const ND: usize, const C: usize>(&self, rows: &mut [([Vec3; 3], [f64; 3])], at: impl Fn(usize) -> usize, bv: &crate::basis::Ders) {
+        for (i, r) in rows.iter_mut().enumerate() {
+            let c: &[Vec3; C] = self.ctrl[at(i)..at(i) + C].try_into().expect("a row");
+            if self.weights.is_empty() {
+                for l in 0..=ND {
+                    let b: &[f64] = &bv[l][..C];
+                    let mut s = c[0] * b[0];
+                    for j in 1..C {
+                        s = s + c[j] * b[j];
+                    }
+                    r.0[l] = s;
+                }
+            } else {
+                let w: &[f64; C] = self.weights[at(i)..at(i) + C].try_into().expect("a row");
+                for l in 0..=ND {
+                    let f = w[0] * bv[l][0];
+                    let (mut s, mut g) = (c[0] * f, f);
+                    for j in 1..C {
+                        let f = w[j] * bv[l][j];
+                        s = s + c[j] * f;
+                        g += f;
+                    }
+                    (r.0[l], r.1[l]) = (s, g);
+                }
+            }
+        }
+    }
+
     /// S and its partial derivatives: d[k][l] = d^(k+l) S / du^k dv^l for k + l <= 2.
     pub fn derivs(&self, u: f64, v: f64) -> [[Vec3; 3]; 3] {
-        if self.du == 3 { self.derivs_n::<4>(u, v) } else { self.derivs_n::<{ MAX_DEG + 1 }>(u, v) }
+        match self.du {
+            3 => self.derivs_n::<4>(u, v),
+            5 => self.derivs_n::<6>(u, v),
+            _ => self.derivs_n::<{ MAX_DEG + 1 }>(u, v),
+        }
     }
 
     fn derivs_n<const R: usize>(&self, u: f64, v: f64) -> [[Vec3; 3]; 3] {
@@ -993,7 +1111,11 @@ impl SplineSurface {
 
     /// S and its first partial derivatives (S_u, S_v): cheaper than `derivs`.
     pub fn derivs1(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
-        if self.du == 3 { self.derivs1_n::<4>(u, v) } else { self.derivs1_n::<{ MAX_DEG + 1 }>(u, v) }
+        match self.du {
+            3 => self.derivs1_n::<4>(u, v),
+            5 => self.derivs1_n::<6>(u, v),
+            _ => self.derivs1_n::<{ MAX_DEG + 1 }>(u, v),
+        }
     }
 
     fn derivs1_n<const R: usize>(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
@@ -1018,7 +1140,11 @@ impl SplineSurface {
     }
 
     pub fn eval(&self, u: f64, v: f64) -> Vec3 {
-        if self.du == 3 { self.eval_n::<4>(u, v) } else { self.eval_n::<{ MAX_DEG + 1 }>(u, v) }
+        match self.du {
+            3 => self.eval_n::<4>(u, v),
+            5 => self.eval_n::<6>(u, v),
+            _ => self.eval_n::<{ MAX_DEG + 1 }>(u, v),
+        }
     }
 
     fn eval_n<const R: usize>(&self, u: f64, v: f64) -> Vec3 {
@@ -1044,7 +1170,8 @@ impl SplineSurface {
         uv
     }
 
-    fn project_search(&self, p: Vec3) -> Vec2 {
+    /// The three grid samples nearest to `p` (all, if fewer), nearest first: (distance, sample).
+    fn nearest_samples(&self, p: Vec3) -> Vec<(f64, usize)> {
         let mut best: Vec<(f64, usize)> = Vec::with_capacity(4);
         let consider = |k: usize, best: &mut Vec<(f64, usize)>| {
             let d = self.grid[k].2.distance(p);
@@ -1088,6 +1215,11 @@ impl SplineSurface {
                 }
             }
         }
+        best
+    }
+
+    fn project_search(&self, p: Vec3) -> Vec2 {
+        let best = self.nearest_samples(p);
         let mut out = (f64::INFINITY, Vec2::ZERO);
         let polish = |start: f64, k: usize, out: &mut (f64, Vec2)| {
             let (mut u, mut v) = self.newton_project(p, self.grid[k].0, self.grid[k].1);
@@ -1108,60 +1240,265 @@ impl SplineSurface {
         for &(start, k) in &best {
             polish(start, k, &mut out);
         }
-        // Not on the surface: the nearest samples may all lie on another part of it (the far
-        // side of a thin rim, where the samples stand millimetres apart). Every sample nearer
-        // than its neighbours, and within their spacing of the best, starts a search too, in
-        // steps no longer than the grid's (Newton's may leap over to the other part).
         if out.0 > 1e-6 {
-            let dist = |i: usize, j: usize| self.grid[i * self.gnv + j].2.distance(p);
-            let near = out.0;
-            let mut from = |i: usize, j: usize| {
-                let (k, d) = (i * self.gnv + j, dist(i, j));
-                if d - self.reach[k] >= out.0 {
-                    return;
+            self.low_samples(p, out.0, |k| {
+                let (u, v) = self.descend(p, k);
+                let d = self.eval(u, v).distance(p);
+                if d < out.0 {
+                    out = (d, Vec2 { x: u, y: v });
                 }
-                let least = (i.saturating_sub(1)..=(i + 1).min(self.gnu - 1)).all(|a| (j.saturating_sub(1)..=(j + 1).min(self.gnv - 1)).all(|b| dist(a, b) >= d));
-                if least {
-                    let (u, v) = self.descend(p, k);
-                    let d = self.eval(u, v).distance(p);
-                    if d < out.0 {
-                        out = (d, Vec2 { x: u, y: v });
-                    }
-                }
-            };
-            if self.blocks.is_empty() {
-                for i in 0..self.gnu {
-                    for j in 0..self.gnv {
-                        from(i, j);
-                    }
-                }
-            } else {
-                for &(c, r, i0, j0) in &self.blocks {
-                    let (i1, j1) = ((i0 + BLOCK).min(self.gnu), (j0 + BLOCK).min(self.gnv));
-                    if p.distance(c) - r - self.reach_most >= near {
-                        continue;
-                    }
-                    for i in i0..i1 {
-                        for j in j0..j1 {
-                            from(i, j);
-                        }
-                    }
-                }
-            }
+                out.0
+            });
         }
         if out.0 > 1e-6 {
-            self.nearest_on_edges(p, &mut out);
+            self.nearest_on_edges(p, 1e-15, &[], &mut out);
         }
         let (u, v) = self.wrap(out.1.x, out.1.y);
         Vec2 { x: u, y: v }
     }
 
+    /// For a point off the surface, `near` from the best place found so far: the nearest
+    /// samples may all lie on another part of it (the far side of a thin rim, where the
+    /// samples stand millimetres apart). Every sample nearer than its neighbours, and within
+    /// their spacing of the best, starts a search too, in steps no longer than the grid's
+    /// (Newton's may leap over to the other part). `start` searches from a sample and returns
+    /// the best distance so far.
+    fn low_samples(&self, p: Vec3, near: f64, mut start: impl FnMut(usize) -> f64) {
+        let dist = |i: usize, j: usize| self.grid[i * self.gnv + j].2.distance(p);
+        let mut best = near;
+        let mut from = |i: usize, j: usize| {
+            let (k, d) = (i * self.gnv + j, dist(i, j));
+            if d - self.reach[k] >= best {
+                return;
+            }
+            let least = (i.saturating_sub(1)..=(i + 1).min(self.gnu - 1)).all(|a| (j.saturating_sub(1)..=(j + 1).min(self.gnv - 1)).all(|b| dist(a, b) >= d));
+            if least {
+                best = start(k);
+            }
+        };
+        if self.blocks.is_empty() {
+            for i in 0..self.gnu {
+                for j in 0..self.gnv {
+                    from(i, j);
+                }
+            }
+        } else {
+            for &(c, r, i0, j0) in &self.blocks {
+                let (i1, j1) = ((i0 + BLOCK).min(self.gnu), (j0 + BLOCK).min(self.gnv));
+                if p.distance(c) - r - self.reach_most >= near {
+                    continue;
+                }
+                for i in i0..i1 {
+                    for j in j0..j1 {
+                        from(i, j);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The side of the surface `p` is on, as the distance to the nearest point times the sign
+    /// of its height along the normal there (0 on the surface; the distance alone where there
+    /// is no normal). Marching asks for the sign at thousands of points, so the nearest point
+    /// is placed only as well as the sign needs (`side_quickly`): the distance is good to
+    /// about 1e-9, the sign (and 0) is as from `project`.
+    pub fn side(&self, p: Vec3) -> f64 {
+        // (Whether `project` remembers `p` is not asked: the answer would hang on what was
+        // projected before.)
+        if let Some(d) = self.side_quickly(p) {
+            return d;
+        }
+        let uv = self.project(p);
+        let (s, su, sv) = self.derivs1(uv.x, uv.y);
+        let r = p - s;
+        let dist = r.length();
+        if dist < 1e-14 {
+            return 0.0;
+        }
+        match su.cross(sv).try_normalized() {
+            Some(n) => dist * r.dot(n).signum(),
+            None => dist,
+        }
+    }
+
+    /// `side` from the feet of `feet_quickly`. `None` where that leaves any doubt, and `project`
+    /// has to decide: a point nearly on the surface, one level with it (past its edge), or two
+    /// nearest points, as far as can be told, that see it on different sides.
+    fn side_quickly(&self, p: Vec3) -> Option<f64> {
+        let feet = self.feet_quickly(p)?;
+        let clear = 1e-11 * (1.0 + p.length());
+        let mut sign = 0.0;
+        for f in &feet {
+            if !(f.h.abs() > clear + 1e-8 * f.d) || sign * f.h < 0.0 {
+                return None;
+            }
+            sign = f.h.signum();
+        }
+        (sign != 0.0).then_some(feet.iter().map(|f| f.d).fold(f64::INFINITY, f64::min) * sign)
+    }
+
+    /// `project`, its answer placed only to about 1e-12 of the domain: for a test that such a
+    /// distance cannot sway, at a fraction of the work.
+    pub fn project_nearly(&self, p: Vec3) -> Vec2 {
+        if let Some(feet) = self.feet_quickly(p) {
+            let ((ua, ub), (va, vb)) = (self.domain_u(), self.domain_v());
+            let f = feet[0];
+            if feet.iter().all(|g| (f.u - g.u).abs() < 1e-7 * (ub - ua) && (f.v - g.v).abs() < 1e-7 * (vb - va)) {
+                let (u, v) = self.wrap(f.u, f.v);
+                return Vec2 { x: u, y: v };
+            }
+        }
+        self.project(p)
+    }
+
+    /// The search `project` makes, each start followed only until Newton's steps are shrinking
+    /// quadratically and short: every place that may be the nearest, as far as that can tell.
+    /// `None` where a start does not settle.
+    fn feet_quickly(&self, p: Vec3) -> Option<Vec<Foot>> {
+        let mut feet: Vec<Foot> = Vec::with_capacity(8);
+        let mut out = f64::INFINITY;
+        for (start, k) in self.nearest_samples(p) {
+            let f = self.foot(p, self.grid[k].0, self.grid[k].1, &feet)?;
+            out = out.min(f.d);
+            if f.d > start * (1.0 + 1e-9) + 1e-12 || f.d > 1e-6 && !f.square {
+                let g = self.foot_below(p, k, &feet)?;
+                out = out.min(g.d);
+                feet.push(g);
+            }
+            feet.push(f);
+        }
+        if out > 1e-6 {
+            let mut lost = false;
+            self.low_samples(p, out, |k| {
+                match self.foot_below(p, k, &feet) {
+                    Some(f) => {
+                        out = out.min(f.d);
+                        feet.push(f);
+                    }
+                    None => lost = true,
+                }
+                out
+            });
+            if lost {
+                return None;
+            }
+            let mut edge = (out, Vec2::ZERO);
+            self.nearest_on_edges(p, 1e-10, &feet, &mut edge);
+            if edge.0 < out {
+                out = edge.0;
+                feet.push(self.foot(p, edge.1.x, edge.1.y, &feet)?);
+            }
+        }
+        feet.retain(|f| f.d <= out + 1e-8 * (1.0 + out));
+        (!feet.is_empty()).then_some(feet)
+    }
+
+    /// The point at (u, v) as a nearest point to `p`.
+    fn foot_at(&self, p: Vec3, u: f64, v: f64) -> Foot {
+        let (s, su, sv) = self.derivs1(u, v);
+        let r = p - s;
+        Foot { u, v, d: r.length(), h: su.cross(sv).try_normalized().map_or(0.0, |n| r.dot(n)), square: self.is_foot_at(p, u, v, (s, su, sv)) }
+    }
+
+    /// Where Newton's steps from (u, v) lead (as `newton_project`), to about 1e-12: one of
+    /// `known`, if they come within reach of it. `None` where they do not settle quickly onto
+    /// a well-defined minimum.
+    fn foot(&self, p: Vec3, mut u: f64, mut v: f64, known: &[Foot]) -> Option<Foot> {
+        const SETTLED: f64 = 1e-7;
+        const HOME: f64 = 1e-4;
+        let dom = (self.domain_u(), self.domain_v());
+        let (wu, wv) = (dom.0.1 - dom.0.0, dom.1.1 - dom.1.0);
+        for _ in 0..16 {
+            let step = self.newton_step(p, u, v, dom)?;
+            if step.corner {
+                return Some(self.foot_at(p, u, v));
+            }
+            let (du, dv) = ((step.u - u).abs() / wu, (step.v - v).abs() / wv);
+            (u, v) = (step.u, step.v);
+            if step.sure {
+                if du.max(dv) < 1e-2
+                    && let Some(f) = known.iter().find(|f| (f.u - u).abs() < HOME * wu && (f.v - v).abs() < HOME * wv)
+                {
+                    return Some(*f);
+                }
+                if du.max(dv) < SETTLED {
+                    return Some(self.foot_at(p, u, v));
+                }
+            }
+        }
+        None
+    }
+
+    /// The nearest point downhill from grid sample `k` (as `descend`), as closely as `foot`.
+    fn foot_below(&self, p: Vec3, k: usize, known: &[Foot]) -> Option<Foot> {
+        let (u, v, d) = self.descend_to(p, k, 1e-2);
+        let f = self.foot(p, u, v, known)?;
+        (f.d <= d * (1.0 + 1e-9) + 1e-12).then_some(f)
+    }
+
+    /// `EdgeSpeeds`, made now if they were not yet.
+    fn edge_speeds(&self) -> &[Vec<EdgeSpeed>; 4] {
+        self.speeds.0.get_or_init(|| {
+            let side = |along_v: bool, end: bool| -> Vec<EdgeSpeed> {
+                // d, k, n: along the edge; across it, the span at that end.
+                let (d, k, n) = if along_v { (self.dv, &self.kv, self.nv) } else { (self.du, &self.ku, self.nu) };
+                let (dc, kc, nc) = if along_v { (self.du, &self.ku, self.nu) } else { (self.dv, &self.kv, self.nv) };
+                let at = find_span(dc, kc, nc, if end { kc[nc] } else { kc[dc] });
+                let ctrl = |i: usize, j: usize| if along_v { self.ctrl[i * self.nv + j] } else { self.ctrl[j * self.nv + i] };
+                let weight = |i: usize, j: usize| if self.weights.is_empty() { 1.0 } else if along_v { self.weights[i * self.nv + j] } else { self.weights[j * self.nv + i] };
+                let par = |m: usize| if along_v { self.grid[m].1 } else { self.grid[m * self.gnv].0 };
+                (0..(if along_v { self.gnv } else { self.gnu }) - 1)
+                    .map(|m| {
+                        let span = find_span(d, k, n, 0.5 * (par(m) + par(m + 1)));
+                        // About a point `o` amid the control points there the edge is
+                        // S = o + B / w, B's control points w_i (P_i - o). A derivative is no
+                        // longer than its longest control vector: b[0], b[1] for B' and B'',
+                        // g[0], g[1] for w' and w''. S' = (B' - (S - o) w') / w, and so on.
+                        let (mut lo, mut hi, mut least) = (ctrl(at, span), ctrl(at, span), f64::INFINITY);
+                        for i in at - dc..=at {
+                            for j in span - d..=span {
+                                (lo, hi, least) = (lo.min(ctrl(i, j)), hi.max(ctrl(i, j)), least.min(weight(i, j)));
+                            }
+                        }
+                        let (o, r) = ((lo + hi) * 0.5, (hi - lo).length() * 0.5);
+                        if !(least > 0.0) {
+                            return EdgeSpeed { first: f64::INFINITY, second: f64::INFINITY, smooth: false };
+                        }
+                        let (mut b, mut g) = ([0.0f64; 2], [0.0f64; 2]);
+                        for i in at - dc..=at {
+                            let q = |j: usize| {
+                                let f = d as f64 / (k[j + d + 1] - k[j + 1]);
+                                let (w0, w1) = (weight(i, j), weight(i, j + 1));
+                                (((ctrl(i, j + 1) - o) * w1 - (ctrl(i, j) - o) * w0) * f, (w1 - w0) * f)
+                            };
+                            for j in span - d..span {
+                                let (v, w) = q(j);
+                                (b[0], g[0]) = (b[0].max(v.length()), g[0].max(w.abs()));
+                                if j + 1 < span {
+                                    let f = (d - 1) as f64 / (k[j + d + 1] - k[j + 2]);
+                                    let (v2, w2) = q(j + 1);
+                                    (b[1], g[1]) = (b[1].max((v2 - v).length() * f), g[1].max((w2 - w).abs() * f));
+                                }
+                            }
+                        }
+                        let first = (b[0] + r * g[0]) / least;
+                        let second = (b[1] + 2.0 * first * g[0] + r * g[1]) / least;
+                        EdgeSpeed { first, second, smooth: k.iter().filter(|&&x| x == par(m)).count() < d }
+                    })
+                    .collect()
+            };
+            [side(true, false), side(true, true), side(false, false), side(false, true)]
+        })
+    }
+
     /// A point of the surface's open edges nearer to `p` than `out`, if any. A search from a
     /// sample beside such a point may slide inwards, down to a nearest point further off (a
     /// loft's bottom edge under a side that leans over it): along the edge itself it cannot.
-    fn nearest_on_edges(&self, p: Vec3, out: &mut (f64, Vec2)) {
+    /// `eps`: how closely the point is placed, relative to the parameter. A point of an edge
+    /// that is one of `known` is not looked for again.
+    fn nearest_on_edges(&self, p: Vec3, eps: f64, known: &[Foot], out: &mut (f64, Vec2)) {
         let sides = [(self.closed_u, 0, true), (self.closed_u, self.gnu - 1, true), (self.closed_v, 0, false), (self.closed_v, self.gnv - 1, false)];
-        for (closed, at, along_v) in sides {
+        for (side, (closed, at, along_v)) in sides.into_iter().enumerate() {
             if closed {
                 continue;
             }
@@ -1176,25 +1513,61 @@ impl SplineSurface {
                 let (gu, gv, _) = self.grid[k(m)];
                 let uv = |t: f64| if along_v { (gu, t) } else { (t, gv) };
                 let par = |m: usize| if along_v { self.grid[k(m)].1 } else { self.grid[k(m)].0 };
-                // Half the slope of the squared distance along the edge.
+                // Half the slope of the squared distance along the edge, and the distance.
                 let slope = |t: f64| {
                     let (u, v) = uv(t);
                     let (s, su, sv) = self.derivs1(u, v);
-                    (s - p).dot(if along_v { sv } else { su })
+                    let along = if along_v { sv } else { su };
+                    ((s - p).dot(along), s.distance(p), along)
                 };
-                let (mut a, mut b) = (par(m.saturating_sub(1)), par((m + 1).min(n - 1)));
+                let (lo, hi) = (m.saturating_sub(1), (m + 1).min(n - 1));
+                let (mut a, mut b) = (par(lo), par(hi));
+                // The point found lies between a and b, no farther along from either than the
+                // edge can run in that stretch: once that cannot bring it nearer than `out`
+                // (nearly always after a few halvings), the rest is not worked out.
+                let there = &self.edge_speeds()[side][lo..hi];
+                let speed = there.iter().fold(0.0, |x: f64, y| x.max(y.first));
+                let beyond = |d: f64, a: f64, b: f64| d - speed * (b - a) > out.0 + 1e-6;
+                // (From the sample itself, as far as the farther end.)
+                if beyond(d, 0.0, (par(m) - a).max(b - par(m))) {
+                    continue;
+                }
                 // The nearest point is an end of the edge, or where the slope turns upwards.
-                let t = if slope(a) >= 0.0 {
+                let (ga, da, along) = slope(a);
+                if beyond(da, a, b) {
+                    continue;
+                }
+                if !known.is_empty() && there[1..].iter().all(|x| x.smooth) {
+                    // Where the slope only rises, the edge has one nearest point there.
+                    let second = there.iter().fold(0.0, |x: f64, y| x.max(y.second));
+                    let least = along.length() - second * (b - a);
+                    let rises = least > 0.0 && least * least > 1.01 * second * (da + speed * (b - a));
+                    let (gu, gv, _) = self.grid[k(m)];
+                    let on = |f: &Foot| if along_v { f.u == gu && f.v > a && f.v < b } else { f.v == gv && f.u > a && f.u < b };
+                    if rises && known.iter().any(on) {
+                        continue;
+                    }
+                }
+                let t = if ga >= 0.0 {
                     a
-                } else if slope(b) <= 0.0 {
+                } else if slope(b).0 <= 0.0 {
                     b
                 } else {
-                    while b - a > 1e-15 * (1.0 + b.abs()) {
+                    let mut lost = false;
+                    while b - a > eps * (1.0 + b.abs()) {
                         let c = 0.5 * (a + b);
                         if c <= a || c >= b {
                             break;
                         }
-                        if slope(c) < 0.0 { a = c } else { b = c }
+                        let (g, d, _) = slope(c);
+                        if g < 0.0 { a = c } else { b = c }
+                        lost = beyond(d, a, b);
+                        if lost {
+                            break;
+                        }
+                    }
+                    if lost {
+                        continue;
                     }
                     0.5 * (a + b)
                 };
@@ -1210,7 +1583,11 @@ impl SplineSurface {
     /// Is the line from the surface at (u, v) to `p` square to the surface there (along each
     /// direction the point is free to move in)?
     fn is_foot(&self, p: Vec3, u: f64, v: f64) -> bool {
-        let (s, su, sv) = self.derivs1(u, v);
+        self.is_foot_at(p, u, v, self.derivs1(u, v))
+    }
+
+    /// `is_foot`, where the surface at (u, v) is known.
+    fn is_foot_at(&self, p: Vec3, u: f64, v: f64, (s, su, sv): (Vec3, Vec3, Vec3)) -> bool {
         let r = s - p;
         let rl = r.length();
         let free = |t: Vec3, x: f64, (a, b): (f64, f64), closed: bool| {
@@ -1227,6 +1604,15 @@ impl SplineSurface {
     /// The closest point downhill from grid sample `k`: damped steps, none longer than the
     /// grid's there, that only ever come nearer.
     fn descend(&self, p: Vec3, k: usize) -> (f64, f64) {
+        let (u, v, d) = self.descend_to(p, k, 0.0);
+        // The last digits by Newton, where it stays.
+        let (a, b) = self.newton_project(p, u, v);
+        if self.eval(a, b).distance(p) <= d { (a, b) } else { (u, v) }
+    }
+
+    /// `descend`'s steps, until one is shorter than `short` of the domain (or none comes
+    /// nearer): where they end, and the distance there.
+    fn descend_to(&self, p: Vec3, k: usize, short: f64) -> (f64, f64, f64) {
         let (mut u, mut v, _) = self.grid[k];
         let (i, j) = (k / self.gnv, k % self.gnv);
         let mu = self.grid[(i + 1).min(self.gnu - 1) * self.gnv + j].0 - self.grid[i.saturating_sub(1) * self.gnv + j].0;
@@ -1264,7 +1650,7 @@ impl SplineSurface {
                 let n = self.derivs1(nu, nv);
                 let nd = n.0.distance(p);
                 if nd < d {
-                    let small = d - nd < 1e-15 * (1.0 + d);
+                    let small = d - nd < 1e-15 * (1.0 + d) || (nu - u).abs() < short * (ub - ua) && (nv - v).abs() < short * (vb - va);
                     (u, v, d) = (nu, nv, nd);
                     (s, su, sv) = n;
                     lam = (lam * 0.1).max(1e-12);
@@ -1277,9 +1663,7 @@ impl SplineSurface {
                 break;
             }
         }
-        // The last digits by Newton, where it stays.
-        let (a, b) = self.newton_project(p, u, v);
-        if self.eval(a, b).distance(p) <= d { (a, b) } else { (u, v) }
+        (u, v, d)
     }
 
     pub fn newton_project(&self, p: Vec3, u: f64, v: f64) -> (f64, f64) {
@@ -1307,50 +1691,11 @@ impl SplineSurface {
                 return (f64::from_bits(bu), f64::from_bits(bv));
             }
             seen[it] = key;
-            let d = self.derivs(u, v);
-            let r = d[0][0] - p;
-            let (su, sv) = (d[1][0], d[0][1]);
-            let (f, g) = (r.dot(su), r.dot(sv));
-            let a11 = su.dot(su) + r.dot(d[2][0]);
-            let a12 = su.dot(sv) + r.dot(d[1][1]);
-            let a22 = sv.dot(sv) + r.dot(d[0][2]);
-            let det = a11 * a22 - a12 * a12;
-            let (mut du, mut dv) = if det > 1e-300 && a11 > 0.0 {
-                ((-f * a22 + g * a12) / det, (-g * a11 + f * a12) / det)
-            } else {
-                // Gradient step (Gauss-Newton without second derivatives).
-                let (b11, b12, b22) = (su.dot(su), su.dot(sv), sv.dot(sv));
-                let det2 = b11 * b22 - b12 * b12;
-                if det2.abs() < 1e-300 {
-                    break;
-                }
-                ((-f * b22 + g * b12) / det2, (-g * b11 + f * b12) / det2)
-            };
-            // On an open edge of the domain with the step pointing out of it, the closest
-            // point is along that edge: a one-dimensional step there. (The coupled step's
-            // other half assumes the parameter that is held could move, and can stall
-            // millimetres from the point, e.g. along a loft's top edge.)
-            let out_u = !self.closed_u && ((u <= ua && du < 0.0) || (u >= ub && du > 0.0));
-            let out_v = !self.closed_v && ((v <= va && dv < 0.0) || (v >= vb && dv > 0.0));
-            if out_u && out_v {
+            let Some(step) = self.newton_step(p, u, v, ((ua, ub), (va, vb))) else { break };
+            if step.corner {
                 break;
-            } else if out_v {
-                dv = 0.0;
-                du = -f / if a11 > 0.0 { a11 } else { su.dot(su).max(1e-300) };
-            } else if out_u {
-                du = 0.0;
-                dv = -g / if a22 > 0.0 { a22 } else { sv.dot(sv).max(1e-300) };
             }
-            let (lu, lv) = ((ub - ua) * 0.25, (vb - va) * 0.25);
-            du = du.clamp(-lu, lu);
-            dv = dv.clamp(-lv, lv);
-            let (mut nu, mut nv) = (u + du, v + dv);
-            if !self.closed_u {
-                nu = nu.clamp(ua, ub);
-            }
-            if !self.closed_v {
-                nv = nv.clamp(va, vb);
-            }
+            let (nu, nv) = (step.u, step.v);
             let done = (nu - u).abs() < 1e-15 * (1.0 + u.abs()) && (nv - v).abs() < 1e-15 * (1.0 + v.abs());
             u = nu;
             v = nv;
@@ -1361,12 +1706,117 @@ impl SplineSurface {
         (u, v)
     }
 
+    /// One of `newton_project_past`'s steps from (u, v), over the domain ((ua, ub), (va, vb)).
+    /// `None` where the surface is degenerate.
+    #[inline(always)]
+    fn newton_step(&self, p: Vec3, u: f64, v: f64, ((ua, ub), (va, vb)): ((f64, f64), (f64, f64))) -> Option<Step> {
+        let d = self.derivs(u, v);
+        let r = d[0][0] - p;
+        let (su, sv) = (d[1][0], d[0][1]);
+        let (f, g) = (r.dot(su), r.dot(sv));
+        let a11 = su.dot(su) + r.dot(d[2][0]);
+        let a12 = su.dot(sv) + r.dot(d[1][1]);
+        let a22 = sv.dot(sv) + r.dot(d[0][2]);
+        let det = a11 * a22 - a12 * a12;
+        let (mut du, mut dv) = if det > 1e-300 && a11 > 0.0 {
+            ((-f * a22 + g * a12) / det, (-g * a11 + f * a12) / det)
+        } else {
+            // Gradient step (Gauss-Newton without second derivatives).
+            let (b11, b12, b22) = (su.dot(su), su.dot(sv), sv.dot(sv));
+            let det2 = b11 * b22 - b12 * b12;
+            if det2.abs() < 1e-300 {
+                return None;
+            }
+            ((-f * b22 + g * b12) / det2, (-g * b11 + f * b12) / det2)
+        };
+        // On an open edge of the domain with the step pointing out of it, the closest
+        // point is along that edge: a one-dimensional step there. (The coupled step's
+        // other half assumes the parameter that is held could move, and can stall
+        // millimetres from the point, e.g. along a loft's top edge.)
+        let out_u = !self.closed_u && ((u <= ua && du < 0.0) || (u >= ub && du > 0.0));
+        let out_v = !self.closed_v && ((v <= va && dv < 0.0) || (v >= vb && dv > 0.0));
+        if out_u && out_v {
+            return Some(Step { u, v, corner: true, sure: false });
+        } else if out_v {
+            dv = 0.0;
+            du = -f / if a11 > 0.0 { a11 } else { su.dot(su).max(1e-300) };
+        } else if out_u {
+            du = 0.0;
+            dv = -g / if a22 > 0.0 { a22 } else { sv.dot(sv).max(1e-300) };
+        }
+        let (lu, lv) = ((ub - ua) * 0.25, (vb - va) * 0.25);
+        du = du.clamp(-lu, lu);
+        dv = dv.clamp(-lv, lv);
+        let (mut nu, mut nv) = (u + du, v + dv);
+        if !self.closed_u {
+            nu = nu.clamp(ua, ub);
+        }
+        if !self.closed_v {
+            nv = nv.clamp(va, vb);
+        }
+        // (Along a held edge only the other direction counts.)
+        let sure = match (out_u, out_v) {
+            (false, false) => a11 > 0.1 * su.dot(su) && a22 > 0.1 * sv.dot(sv) && det > 1e-3 * a11 * a22,
+            (false, true) => a11 > 0.1 * su.dot(su),
+            _ => a22 > 0.1 * sv.dot(sv),
+        };
+        Some(Step { u: nu, v: nv, corner: false, sure })
+    }
+
     /// The sample grid as quads (corner indices into `grid_point`), for ray seeds and boxes.
     pub fn grid_dims(&self) -> (usize, usize) {
         (self.gnu, self.gnv)
     }
     pub fn grid_point(&self, i: usize, j: usize) -> (f64, f64, Vec3) {
         self.grid[i * self.gnv + j]
+    }
+
+    /// The sample grid's cells (i, j) whose box `meets` accepts, in order. A cell's box holds
+    /// its corners and middle, grown by twice how far the middle lies off the corners' mean.
+    pub fn cells_met(&self, meets: impl Fn(Vec3, Vec3) -> bool) -> Vec<(usize, usize)> {
+        let (nu, nv) = (self.gnu.saturating_sub(1), self.gnv.saturating_sub(1));
+        let across = nv.div_ceil(BLOCK);
+        let [cells, blocks] = self.cells.0.get_or_init(|| {
+            let none = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+            let (mut cells, mut blocks) = (Vec::with_capacity(nu * nv), vec![none; nu.div_ceil(BLOCK) * across]);
+            for i in 0..nu {
+                for j in 0..nv {
+                    let c = [self.grid_point(i, j), self.grid_point(i + 1, j), self.grid_point(i, j + 1), self.grid_point(i + 1, j + 1)];
+                    let (mut lo, mut hi) = (c[0].2, c[0].2);
+                    for k in &c {
+                        lo = lo.min(k.2);
+                        hi = hi.max(k.2);
+                    }
+                    let mid = self.eval((c[0].0 + c[3].0) / 2.0, (c[0].1 + c[3].1) / 2.0);
+                    let bil = (c[0].2 + c[1].2 + c[2].2 + c[3].2) * 0.25;
+                    let g = 2.0 * mid.distance(bil) + 1e-6 * (1.0 + (hi - lo).length());
+                    let (lo, hi) = (lo.min(mid) - v3(g, g, g), hi.max(mid) + v3(g, g, g));
+                    cells.push((lo, hi));
+                    let b = &mut blocks[i / BLOCK * across + j / BLOCK];
+                    // (A hair wider, for round-off where a box only touches.)
+                    let e = 1e-9 * (1.0 + lo.length() + hi.length());
+                    *b = (b.0.min(lo - v3(e, e, e)), b.1.max(hi + v3(e, e, e)));
+                }
+            }
+            [cells, blocks]
+        });
+        let mut out = Vec::new();
+        for (b, x) in blocks.iter().enumerate() {
+            if !meets(x.0, x.1) {
+                continue;
+            }
+            let (i0, j0) = (b / across * BLOCK, b % across * BLOCK);
+            for i in i0..(i0 + BLOCK).min(nu) {
+                for j in j0..(j0 + BLOCK).min(nv) {
+                    let x = &cells[i * nv + j];
+                    if meets(x.0, x.1) {
+                        out.push((i, j));
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out
     }
 
     pub fn hull_box(&self) -> (Vec3, Vec3) {
@@ -1427,6 +1877,8 @@ impl SplineSurface {
             blocks: self.blocks.iter().map(|&(c, r, i, j)| (fr.to_world(c), r, i, j)).collect(),
             base: None,
             memo: ProjMemo::default(),
+            speeds: self.speeds.clone(),
+            cells: Cells::default(),
             bu: self.bu.clone(),
             bv: self.bv.clone(),
         }
@@ -1741,6 +2193,117 @@ mod tests {
     use super::*;
     use crate::vec::v3;
 
+    /// Wavy surfaces of the kinds lofts, fits and fillets make: degrees, and rational or not.
+    fn wavy() -> Vec<SplineSurface> {
+        [(3, 3, false), (5, 5, false), (5, 2, true), (2, 3, true), (3, 1, false)]
+            .map(|(du, dv, rational)| {
+                let (nu, nv) = (du + 4, dv + 4);
+                let mut ctrl = Vec::new();
+                let mut w = Vec::new();
+                for i in 0..nu {
+                    for j in 0..nv {
+                        let (x, y) = (i as f64, j as f64);
+                        ctrl.push(v3(5.0 * x + (y * 0.7).sin(), 4.0 * y, 3.0 * (0.8 * x).sin() * (0.6 * y).cos()));
+                        w.push(1.0 + 0.3 * ((3 * i + 2 * j) % 4) as f64);
+                    }
+                }
+                let knots = |d: usize| clamped_knots(d, 0.0, 1.0, &[0.2, 0.45, 0.8]);
+                SplineSurface::new(du, dv, knots(du), knots(dv), nu, nv, ctrl, if rational { w } else { Vec::new() }, false, false, 0.0)
+            })
+            .into()
+    }
+
+    /// Points over, under, on and past the edges of `s`.
+    fn around(s: &SplineSurface) -> Vec<Vec3> {
+        let mut out = Vec::new();
+        for k in 0..400 {
+            let f = |a: f64| (k as f64 * a + 0.31).fract();
+            let (q, su, sv) = s.derivs1(f(0.618_033_988), f(0.754_877_666));
+            let h = [0.0, 1e-12, 1e-9, 1e-6, 1e-3, 0.2, 2.0, 15.0][k % 8] * if k % 3 == 0 { -1.0 } else { 1.0 };
+            let past = if k % 5 == 0 { v3(30.0 * f(0.37) - 15.0, 30.0 * f(0.71) - 15.0, 0.0) } else { Vec3::ZERO };
+            out.push(q + su.cross(sv).try_normalized().unwrap() * h + past);
+        }
+        out
+    }
+
+    /// `side` has the sign a full projection gives, and `project_nearly` finds as near a point.
+    #[test]
+    fn quick_projections_agree_with_the_full_one() {
+        for s in wavy() {
+            let mut quick = 0;
+            for p in around(&s) {
+                quick += s.side_quickly(p).is_some() as usize;
+                let (side, near) = (s.side(p), s.project_nearly(p));
+                let uv = s.project(p);
+                let (q, su, sv) = s.derivs1(uv.x, uv.y);
+                let (r, d) = (p - q, (p - q).length());
+                let want = if d < 1e-14 { 0.0 } else { d * r.dot(su.cross(sv).try_normalized().unwrap()).signum() };
+                assert!((side - want).abs() < 1e-9 && (side > 0.0, side < 0.0) == (want > 0.0, want < 0.0), "{}x{} {p:?}: {side} for {want}", s.du, s.dv);
+                assert!((s.eval(near.x, near.y).distance(p) - d).abs() < 1e-9, "{}x{} {p:?}: {near:?} for {uv:?}", s.du, s.dv);
+            }
+            assert!(quick > 200, "only {quick} settled quickly");
+        }
+    }
+
+    /// The bounds that let edges and curves be passed over hold.
+    #[test]
+    fn bounds_hold() {
+        for s in wavy() {
+            for (side, speeds) in s.edge_speeds().iter().enumerate() {
+                let (along_v, end) = (side < 2, side % 2 == 1);
+                for (m, x) in speeds.iter().enumerate() {
+                    let par = |m: usize| if along_v { s.grid[m].1 } else { s.grid[m * s.gnv].0 };
+                    for k in 1..10 {
+                        let t = par(m) + (par(m + 1) - par(m)) * k as f64 / 10.0;
+                        let e = if end { 1.0 } else { 0.0 };
+                        let d = if along_v { s.derivs(e, t) } else { s.derivs(t, e) };
+                        let (d1, d2) = if along_v { (d[0][1], d[0][2]) } else { (d[1][0], d[2][0]) };
+                        assert!(d1.length() <= x.first * (1.0 + 1e-9) && d2.length() <= x.second * (1.0 + 1e-9) + 1e-9, "side {side}, {m}");
+                    }
+                }
+            }
+            let c = s.iso(true, 0.4);
+            for p in around(&s) {
+                let d = c.eval(c.project(p)).distance(p);
+                assert!(!c.clear_of(p, d), "{p:?} at {d}");
+            }
+        }
+    }
+
+    /// The search along the open edges gives up on a stretch only when nothing nearer is there:
+    /// it finds the same point from nothing known and from a distance hardly farther known.
+    #[test]
+    fn a_nearer_point_on_an_edge_is_never_passed_by() {
+        for s in wavy() {
+            for p in around(&s) {
+                let find = |known: f64| {
+                    let mut out = (known, Vec2::ZERO);
+                    s.nearest_on_edges(p, 1e-15, &[], &mut out);
+                    out
+                };
+                let all = find(f64::INFINITY);
+                for known in [all.0 + 1e-5, all.0 + 0.1, 1.5 * all.0 + 1e-5] {
+                    assert_eq!(find(known).0, all.0, "{p:?} from {known}");
+                }
+            }
+        }
+    }
+
+    /// The blocks a ray misses hold no cell it meets, and cells come in order.
+    #[test]
+    fn cells_met_are_all_of_them() {
+        for s in wavy() {
+            for k in 0..40 {
+                let x = k as f64;
+                let meets = |lo: Vec3, hi: Vec3| lo.x <= x && x <= hi.x && lo.y <= 0.5 * x && 0.5 * x <= hi.y;
+                let got = s.cells_met(meets);
+                let cells = &s.cells.0.get().unwrap()[0];
+                let want: Vec<(usize, usize)> = (0..cells.len()).filter(|&i| meets(cells[i].0, cells[i].1)).map(|i| (i / (s.gnv - 1), i % (s.gnv - 1))).collect();
+                assert_eq!(got, want);
+            }
+        }
+    }
+
     #[test]
     fn hermite_chain_passes_through_points() {
         let ps: Vec<Vec3> = (0..5).map(|i| v3(i as f64, (i as f64).sin(), 0.0)).collect();
@@ -1880,7 +2443,7 @@ impl Fingerprint for SplineCurve {
 impl Fingerprint for SplineSurface {
     fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
         // The sample grid and its blocks are derived from the rest.
-        let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _, bu: _, bv: _ } = self;
+        let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _, speeds: _, cells: _, bu: _, bv: _ } = self;
         du.fingerprint(h);
         dv.fingerprint(h);
         ku.fingerprint(h);

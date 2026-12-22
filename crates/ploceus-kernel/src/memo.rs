@@ -17,7 +17,7 @@ pub(crate) type FaceKey = (u64, u64);
 
 /// Two independent 64-bit hashes made in one pass, a word at a time (a multiply each): a key
 /// is made for every face of every operation, and nobody chooses faces to collide.
-struct Both(u64, u64);
+pub(crate) struct Both(u64, u64);
 
 impl Both {
     fn word(&mut self, x: u64) {
@@ -56,6 +56,13 @@ impl Hasher for Both {
     }
 }
 
+/// A key for whatever `put` feeds to the hasher.
+pub(crate) fn key_of(put: impl FnOnce(&mut Both)) -> FaceKey {
+    let mut h = Both(0x4528_21e6_38d0_1377, 0x1319_8a2e_0370_7344);
+    put(&mut h);
+    (h.0, h.1)
+}
+
 pub(crate) fn face_key(b: &Body, f: FaceId) -> FaceKey {
     let mut h = Both(0x243f_6a88_85a3_08d3, 0x1319_8a2e_0370_7344);
     let face = &b.faces[f.ix()];
@@ -73,6 +80,15 @@ pub(crate) fn face_key(b: &Body, f: FaceId) -> FaceKey {
             b.edges[b.coedges[c.ix()].edge.ix()].curve.fingerprint(&mut h);
         }
     }
+    (h.0, h.1)
+}
+
+/// A key for a stretch of a curve.
+pub(crate) fn curve_key(c: &ploceus_geom::Curve, t0: f64, t1: f64) -> FaceKey {
+    let mut h = Both(0xc0ac_29b7_c97c_50dd, 0x3f84_d5b5_b547_0917);
+    c.fingerprint(&mut h);
+    t0.fingerprint(&mut h);
+    t1.fingerprint(&mut h);
     (h.0, h.1)
 }
 

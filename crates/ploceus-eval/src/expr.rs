@@ -43,6 +43,39 @@ impl Ev {
         Some(r)
     }
 
+    /// `check`, taken from the rebuild cache when nothing it reads has changed. `written`: its
+    /// text.
+    pub(crate) fn check_kept(&mut self, e: &Expr, written: &str) -> CheckReport {
+        let Some(k) = self.check_key(written) else { return self.check(e) };
+        if let Some(s) = crate::cache::find(k, self)
+            && let crate::cache::Made::Check(r) = &s.made
+        {
+            self.diags.extend(s.diags(e.span));
+            return r.clone();
+        }
+        let mark = self.diags.len();
+        self.reads.begin();
+        let r = self.check(e);
+        let read = self.reads.end();
+        crate::cache::keep(k, self, read, crate::cache::Made::Check(r.clone()), &self.diags[mark..], e.span, (0, 0));
+        r
+    }
+
+    /// Whether `check_kept` would take it from the cache.
+    pub(crate) fn check_known(&self, _: &Expr, written: &str) -> bool {
+        self.check_key(written).is_some_and(|k| crate::cache::find(k, self).is_some())
+    }
+
+    /// What a check starts from: its text and what is around it.
+    fn check_key(&self, written: &str) -> Option<crate::reads::Key> {
+        let around = self.around?;
+        let mut h = crate::reads::Fp::new("check");
+        h.key(around).str(written).debug(&crate::printing::loads()).debug(&self.held_loads).debug(&self.screwed);
+        let mut endless: Vec<_> = self.endless.iter().collect();
+        endless.sort();
+        Some(h.debug(&endless).end())
+    }
+
     pub fn check(&mut self, e: &Expr) -> CheckReport {
         let text = check_text(e);
         // Structural checks wait for the loads, read after every part is built (`sim`).
@@ -120,7 +153,7 @@ impl Ev {
                 }
                 // Each thing given is a part these check, never silently dropped.
                 if matches!(n.as_str(), "single_solid" | "printable" | "fits_bed")
-                    && let Some(a) = args.iter().filter(|a| a.name.is_none()).find(|a| !matches!(&a.value.kind, ExprKind::Name(p) if self.part_index.get(p).is_some_and(|&i| i < self.parts.len())))
+                    && let Some(a) = args.iter().filter(|a| a.name.is_none()).find(|a| !matches!(&a.value.kind, ExprKind::Name(p) if self.part_index.get(p).is_some_and(|&i| self.parts.built(i))))
                 {
                     let what = crate::expr::render(&a.value);
                     let near = match &a.value.kind {
@@ -456,7 +489,7 @@ impl Ev {
             }
         }
         if let Some(&i) = self.part_index.get(n) {
-            if i < self.parts.len() {
+            if self.parts.built(i) {
                 return Ok(Value::Part(i));
             }
             if cur.is_some_and(|c| c.name == n) {
@@ -1061,8 +1094,14 @@ impl Ev {
                 Value::Shape(Box::new(sh))
             }
             _ if crate::freeform::NAMES.contains(&n) => crate::freeform::call(n, &mut a, s)?,
-            _ if crate::text::NAMES.contains(&n) => crate::text::call(self.base_dir.as_deref(), &mut a, s)?,
-            _ if crate::import::NAMES.contains(&n) => crate::import::call(self.base_dir.as_deref(), &mut a, s)?,
+            _ if crate::text::NAMES.contains(&n) || crate::import::NAMES.contains(&n) => {
+                // What the file it reads (a font, a STEP file) says is part of the answer.
+                let dir = self.base_dir.as_deref();
+                for f in a.strings() {
+                    self.reads.note(|| crate::reads::Dep::File(dir.map_or_else(|| f.into(), |d| d.join(f))));
+                }
+                if crate::text::NAMES.contains(&n) { crate::text::call(dir, &mut a, s)? } else { crate::import::call(dir, &mut a, s)? }
+            }
             _ if crate::sculpt::NAMES.contains(&n) => crate::sculpt::call(n, &mut a, s)?,
             _ if crate::texture::NAMES.contains(&n) => crate::texture::call(n, &mut a, s)?,
             _ => {
@@ -1434,6 +1473,10 @@ pub(crate) struct Args {
 }
 
 impl Args {
+    /// Every argument that is a piece of text.
+    fn strings(&self) -> impl Iterator<Item = &str> {
+        self.pos.iter().flatten().map(|x| &x.0).chain(self.named.iter().flatten().map(|x| &x.1)).filter_map(|v| if let Value::Str(t) = v { Some(t.as_str()) } else { None })
+    }
     /// Whether an argument of this name was given.
     pub fn has(&self, name: &str) -> bool {
         self.named.iter().flatten().any(|x| x.0 == name)

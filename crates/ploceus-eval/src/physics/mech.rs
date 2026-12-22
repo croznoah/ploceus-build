@@ -257,7 +257,7 @@ fn value_of(j: &Joint, f: &ploceus_geom::Frame) -> f64 {
 
 /// A run with momentum of one jointed part from value `v0`, with its joint's springs, friction
 /// and motor: (where it ends, top speed of its farthest point m/s, the report).
-fn joint_run(cx: &Cx, j: &Joint, v0: f64, friction: f64, spring: Option<(f64, f64)>, motor: Option<Motor>, secs: f64) -> Res<(f64, f64, dynamics::Report, f64)> {
+fn joint_run(cx: &Cx, j: &Joint, v0: f64, friction: f64, spring: Option<(f64, f64)>, motor: Option<Motor>, secs: f64) -> Res<(f64, f64, std::sync::Arc<dynamics::Report>, f64)> {
     if matches!(j.kind, JointKind::Screw | JointKind::Ball) {
         return Err(format!("`{}` moves on a {} joint: runs with momentum are simulated for hinges and slides only for now", j.part, if j.kind == JointKind::Screw { "screw" } else { "ball" }));
     }
@@ -284,7 +284,7 @@ fn joint_run(cx: &Cx, j: &Joint, v0: f64, friction: f64, spring: Option<(f64, f6
     js.spring = spring.map(|(k, rest)| JointSpring { k, rest: (rest - v0) * s, damping: 0.0 });
     js.motor = motor;
     world.joints.push(js);
-    let r = dynamics::simulate(&world, &Settings { duration: secs, budget: std::time::Duration::from_millis(900), trace_every: 20, ..Settings::default() });
+    let r = super::dynamic::run(&world, &Settings { duration: secs, budget: std::time::Duration::from_millis(900), trace_every: 20, ..Settings::default() });
     let end = v0 + value_of(j, &r.bodies[0].placement);
     let top = if hinge { r.bodies[0].max_spin * reach / 1000.0 } else { r.bodies[0].max_speed / 1000.0 };
     Ok((end, top, r, reach))

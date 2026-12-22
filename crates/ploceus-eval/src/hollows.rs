@@ -16,8 +16,8 @@ type Box3 = (Vec3, Vec3);
 /// those open to the top with no check on them. `moving` names the parts that move on a joint.
 pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> (Vec<String>, Vec<Diag>) {
     // Filled by any other part: a bought one, or a made one (a lid in its groove).
-    let all: Vec<(String, Box3)> = ev.parts.iter().filter_map(|p| Some((p.name.clone(), p.body.as_ref()?.bounds()?))).collect();
-    let refs_all: Vec<(String, Box3)> = ev.parts.iter().filter(|p| p.reference).filter_map(|p| Some((p.name.clone(), p.body.as_ref()?.bounds()?))).collect();
+    let all: Vec<(String, Box3)> = ev.parts.iter().enumerate().filter_map(|(i, p)| Some((p.name.clone(), ev.parts.bounds(i)?))).collect();
+    let refs_all: Vec<(String, Box3)> = ev.parts.iter().enumerate().filter(|(_, p)| p.reference).filter_map(|(i, p)| Some((p.name.clone(), ev.parts.bounds(i)?))).collect();
     let checks = check_texts(ev, file, src);
     let mut empty: Vec<String> = Vec::new();
     let mut holders: Vec<Diag> = Vec::new();

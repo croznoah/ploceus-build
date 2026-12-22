@@ -206,7 +206,7 @@ pub(crate) fn outline_notes(ev: &crate::Ev, model: &Model) -> Vec<crate::note::N
     if !wanted {
         return vec![];
     }
-    let mut parts: Vec<(&crate::PartModel, f64)> = ev.parts.iter().filter(|p| !p.reference).filter_map(|p| Some((p, p.body.as_ref()?.bounds().map(|(lo, hi)| (hi - lo).length())?))).collect();
+    let mut parts: Vec<(&crate::PartModel, f64)> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference).filter_map(|(i, p)| Some((p, ev.parts.bounds(i).map(|(lo, hi)| (hi - lo).length())?))).collect();
     parts.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut out = Vec::new();
     for (p, _) in parts.into_iter().take(3) {

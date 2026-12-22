@@ -9,15 +9,20 @@ use ploceus_geom::{Surface, Vec2, Vec3, v2};
 /// Newton climbing from the best sample in `uvs` while `inside` holds; as a box (lo, hi) per
 /// crest found.
 pub(crate) fn crests(s: &Surface, uvs: &[Vec2], inside: impl Fn(Vec2) -> bool) -> Vec<(Vec3, Vec3)> {
-    if uvs.is_empty() {
+    let on: Vec<(Vec2, Vec3)> = uvs.iter().map(|&uv| (uv, s.eval(uv.x, uv.y))).collect();
+    crests_from(s, &on, inside)
+}
+
+/// As `crests`, from samples whose points are already known.
+pub(crate) fn crests_from(s: &Surface, on: &[(Vec2, Vec3)], inside: impl Fn(Vec2) -> bool) -> Vec<(Vec3, Vec3)> {
+    if on.is_empty() {
         return Vec::new();
     }
     let axes = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z];
-    let pts: Vec<Vec3> = uvs.iter().map(|uv| s.eval(uv.x, uv.y)).collect();
     let mut out = Vec::new();
     for d in axes {
-        let (k, _) = pts.iter().enumerate().fold((0, f64::NEG_INFINITY), |(bk, bv), (i, p)| if p.dot(d) > bv { (i, p.dot(d)) } else { (bk, bv) });
-        let p = climb(s, uvs[k], d, &inside);
+        let (k, _) = on.iter().enumerate().fold((0, f64::NEG_INFINITY), |(bk, bv), (i, (_, p))| if p.dot(d) > bv { (i, p.dot(d)) } else { (bk, bv) });
+        let p = climb(s, on[k].0, d, &inside);
         out.push((p, p));
     }
     out

@@ -596,20 +596,23 @@ pub(crate) fn every_crossing(m: &Mesh, eps: f64, max: usize) -> Vec<Crossing> {
     all
 }
 
-/// The crossing pairs of triangles, the deepest first (each chunk of triangles stops looking
-/// soon after `4 * max`).
+/// The crossing pairs of triangles, the deepest first (where there are many, each chunk of
+/// triangles stops looking soon after `4 * max`).
 fn deepest_first(m: &Mesh, eps: f64, max: usize) -> Vec<Crossing> {
+    let mut all = match crate::tri_pairs::crossing_pairs(m, eps, 4 * max) {
+        Some(every) => every,
+        None => many_crossings(m, eps, max),
+    };
+    all.sort_by(|x, y| y.depth.total_cmp(&x.depth).then(x.a.cmp(&y.a)).then(x.b.cmp(&y.b)));
+    all
+}
+
+/// Crossings of a mesh with more than `4 * max` of them: up to about that many from each
+/// chunk of triangles, in triangle order.
+pub(crate) fn many_crossings(m: &Mesh, eps: f64, max: usize) -> Vec<Crossing> {
     let n = m.triangles.len();
-    if n < 2 {
-        return Vec::new();
-    }
-    let tri = |t: usize| m.triangles[t].map(|i| m.positions[i as usize]);
-    let boxes: Vec<(Vec3, Vec3)> = (0..n)
-        .map(|t| {
-            let [a, b, c] = tri(t);
-            (a.min(b).min(c), a.max(b).max(c))
-        })
-        .collect();
+    let flats: Vec<Flat> = m.triangles.iter().map(|t| Flat::new(t.map(|i| m.positions[i as usize]))).collect();
+    let boxes: Vec<(Vec3, Vec3)> = flats.iter().map(Flat::bounds).collect();
     let bvh = Bvh::new(&boxes);
     // Chunks of triangles on several threads; results in triangle order.
     let chunks: Vec<(usize, usize)> = (0..n).step_by(2048).map(|s| (s, (s + 2048).min(n))).collect();
@@ -619,17 +622,14 @@ fn deepest_first(m: &Mesh, eps: f64, max: usize) -> Vec<Crossing> {
         for i in s..e {
             let (lo, hi) = boxes[i];
             hits.clear();
-            bvh.query(lo, hi, &mut hits);
+            bvh.query(i + 1, lo, hi, &mut hits);
             let ti = m.triangles[i];
             for &j in &hits {
-                if j <= i {
-                    continue;
-                }
                 let tj = m.triangles[j];
                 if ti.iter().any(|v| tj.contains(v)) {
                     continue;
                 }
-                if let Some((at, depth)) = tri_cross(tri(i), tri(j), eps) {
+                if let Some((at, depth)) = tri_cross(&flats[i], &flats[j], eps) {
                     out.push(Crossing { a: i, b: j, at, depth });
                 }
             }
@@ -639,26 +639,49 @@ fn deepest_first(m: &Mesh, eps: f64, max: usize) -> Vec<Crossing> {
         }
         out
     });
-    let mut all: Vec<Crossing> = found.into_iter().flatten().collect();
-    all.sort_by(|x, y| y.depth.total_cmp(&x.depth).then(x.a.cmp(&y.a)).then(x.b.cmp(&y.b)));
-    all
+    found.into_iter().flatten().collect()
+}
+
+/// A triangle ready to be tested against many others: its corners, its unit normal, and the
+/// length of its normal before that (twice its area).
+pub(crate) struct Flat {
+    p: [Vec3; 3],
+    n: Vec3,
+    size: f64,
+}
+
+impl Flat {
+    pub(crate) fn new(p: [Vec3; 3]) -> Flat {
+        let n = (p[1] - p[0]).cross(p[2] - p[0]);
+        let size = n.length();
+        Flat { p, n: n * (1.0 / size), size }
+    }
+    pub(crate) fn bounds(&self) -> (Vec3, Vec3) {
+        let [a, b, c] = self.p;
+        (a.min(b).min(c), a.max(b).max(c))
+    }
+    pub(crate) fn boxes_meet(&self, o: &Flat) -> bool {
+        let ((lo, hi), (l, h)) = (self.bounds(), o.bounds());
+        !(l.x > hi.x || l.y > hi.y || l.z > hi.z || h.x < lo.x || h.y < lo.y || h.z < lo.z)
+    }
 }
 
 /// Whether triangles `p` and `q` pass through each other by more than `eps`: a point on both
 /// and the depth, or `None`.
-fn tri_cross(p: [Vec3; 3], q: [Vec3; 3], eps: f64) -> Option<(Vec3, f64)> {
-    let np = (p[1] - p[0]).cross(p[2] - p[0]);
-    let nq = (q[1] - q[0]).cross(q[2] - q[0]);
-    let (lp, lq) = (np.length(), nq.length());
-    if lp < 1e-300 || lq < 1e-300 {
+pub(crate) fn tri_cross(p: &Flat, q: &Flat, eps: f64) -> Option<(Vec3, f64)> {
+    if p.size < 1e-300 || q.size < 1e-300 {
         return None;
     }
-    let (np, nq) = (np * (1.0 / lp), nq * (1.0 / lq));
+    let (np, nq) = (p.n, q.n);
+    let (p, q) = (p.p, q.p);
     // Corners of each against the other's plane.
     let dq: [f64; 3] = q.map(|x| np.dot(x - p[0]));
-    let dp: [f64; 3] = p.map(|x| nq.dot(x - q[0]));
     let straddles = |d: &[f64; 3]| d.iter().any(|&x| x > eps) && d.iter().any(|&x| x < -eps);
-    if !straddles(&dq) || !straddles(&dp) {
+    if !straddles(&dq) {
+        return None;
+    }
+    let dp: [f64; 3] = p.map(|x| nq.dot(x - q[0]));
+    if !straddles(&dp) {
         return None;
     }
     // Each triangle's stretch of the line where the planes meet.
@@ -670,20 +693,21 @@ fn tri_cross(p: [Vec3; 3], q: [Vec3; 3], eps: f64) -> Option<(Vec3, f64)> {
     let dir = dir * (1.0 / dl);
     let interval = |t: &[Vec3; 3], d: &[f64; 3]| -> Option<(f64, f64, Vec3, Vec3)> {
         // Points where the triangle's edges cross the other plane (d changes sign).
-        let mut pts: Vec<Vec3> = Vec::new();
+        let (mut pts, mut n) = ([Vec3::ZERO; 3], 0);
         for k in 0..3 {
             let (a, b) = (k, (k + 1) % 3);
             if (d[a] > 0.0) != (d[b] > 0.0) {
                 let s = d[a] / (d[a] - d[b]);
-                pts.push(t[a] + (t[b] - t[a]) * s);
+                pts[n] = t[a] + (t[b] - t[a]) * s;
+                n += 1;
             }
         }
-        if pts.len() < 2 {
+        if n < 2 {
             return None;
         }
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         let (mut plo, mut phi) = (pts[0], pts[0]);
-        for x in pts {
+        for &x in &pts[..n] {
             let s = x.dot(dir);
             if s < lo {
                 lo = s;
@@ -714,10 +738,12 @@ fn tri_cross(p: [Vec3; 3], q: [Vec3; 3], eps: f64) -> Option<(Vec3, f64)> {
     Some((pt, depth(&dq).min(depth(&dp)).min(hi - lo)))
 }
 
-/// A bounding-volume tree over boxes, for finding the ones that meet a query box.
+/// A bounding-volume tree over boxes, for finding the ones that meet a query box (see
+/// `many_crossings`; `tri_pairs` for the ordinary case).
 struct Bvh {
     nodes: Vec<Node>,
     order: Vec<usize>,
+    /// In `order`'s order, once built.
     boxes: Vec<(Vec3, Vec3)>,
 }
 
@@ -728,6 +754,8 @@ struct Node {
     a: usize,
     b: usize,
     leaf: bool,
+    /// The last box under it, as given.
+    last: usize,
 }
 
 impl Bvh {
@@ -735,16 +763,19 @@ impl Bvh {
         let mut t = Bvh { nodes: Vec::new(), order: (0..boxes.len()).collect(), boxes: boxes.to_vec() };
         let n = boxes.len();
         t.build(0, n);
+        t.boxes = t.order.iter().map(|&i| boxes[i]).collect();
         t
     }
     fn build(&mut self, s: usize, e: usize) -> usize {
         let (mut lo, mut hi) = (ploceus_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), ploceus_geom::v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        let mut last = 0;
         for &i in &self.order[s..e] {
             lo = lo.min(self.boxes[i].0);
             hi = hi.max(self.boxes[i].1);
+            last = last.max(i);
         }
         let id = self.nodes.len();
-        self.nodes.push(Node { lo, hi, a: s, b: e - s, leaf: true });
+        self.nodes.push(Node { lo, hi, a: s, b: e - s, leaf: true, last });
         if e - s <= 8 {
             return id;
         }
@@ -756,20 +787,20 @@ impl Bvh {
         self.order[s..e].select_nth_unstable_by(mid - s, |&x, &y| c(x, boxes).total_cmp(&c(y, boxes)));
         let l = self.build(s, mid);
         let r = self.build(mid, e);
-        self.nodes[id] = Node { lo, hi, a: l, b: r, leaf: false };
+        self.nodes[id] = Node { lo, hi, a: l, b: r, leaf: false, last };
         id
     }
-    fn query(&self, lo: Vec3, hi: Vec3, out: &mut Vec<usize>) {
+    /// The boxes from `first` on that meet (`lo`, `hi`).
+    fn query(&self, first: usize, lo: Vec3, hi: Vec3, out: &mut Vec<usize>) {
         let mut stack = vec![0usize];
         while let Some(k) = stack.pop() {
             let n = &self.nodes[k];
-            if n.lo.x > hi.x || n.lo.y > hi.y || n.lo.z > hi.z || n.hi.x < lo.x || n.hi.y < lo.y || n.hi.z < lo.z {
+            if n.last < first || n.lo.x > hi.x || n.lo.y > hi.y || n.lo.z > hi.z || n.hi.x < lo.x || n.hi.y < lo.y || n.hi.z < lo.z {
                 continue;
             }
             if n.leaf {
-                for &i in &self.order[n.a..n.a + n.b] {
-                    let (bl, bh) = self.boxes[i];
-                    if !(bl.x > hi.x || bl.y > hi.y || bl.z > hi.z || bh.x < lo.x || bh.y < lo.y || bh.z < lo.z) {
+                for (&i, &(bl, bh)) in self.order[n.a..n.a + n.b].iter().zip(&self.boxes[n.a..n.a + n.b]) {
+                    if i >= first && !(bl.x > hi.x || bl.y > hi.y || bl.z > hi.z || bh.x < lo.x || bh.y < lo.y || bh.z < lo.z) {
                         out.push(i);
                     }
                 }

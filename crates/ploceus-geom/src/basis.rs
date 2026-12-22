@@ -33,6 +33,29 @@ struct Table {
     first: usize,
     last: usize,
     spans: Vec<Span>,
+    /// This table's own number, for `KEPT`.
+    id: u64,
+}
+
+/// A parameter's functions as `at` last found them.
+#[derive(Clone, Copy)]
+struct Kept {
+    id: u64,
+    t: u64,
+    nd: u8,
+    i: u32,
+    d: Ders,
+}
+
+/// How many `KEPT` holds.
+const KEEP: usize = 256;
+
+thread_local! {
+    /// The recurrence's last answers on this thread, each in the place its parameter's bits
+    /// give. An integral's points along each of its lines, and the points of a surface's
+    /// edge, share a parameter: where there is no table of polynomials, dividing through the
+    /// recurrence is most of the work of such a point.
+    static KEPT: std::cell::RefCell<[Kept; KEEP]> = const { std::cell::RefCell::new([Kept { id: 0, t: 0, nd: 0, i: 0, d: [[0.0; MAX_DEG + 1]; 3] }; KEEP]) };
 }
 
 /// Worked out from the knots, which are compared themselves.
@@ -45,17 +68,23 @@ impl PartialEq for Basis {
 impl Basis {
     /// For `n` control points of degree `p`.
     pub fn new(p: usize, knots: &[f64], n: usize) -> Basis {
+        // (From 1: 0 marks an empty place in `KEPT`.)
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let (lo, hi) = (knots[p], knots[n]);
         let spans = if (1..=3).contains(&p) { (p..n).map(|i| span(p, knots, i)).collect() } else { Vec::new() };
-        Basis(Arc::new(Table { p, n, lo, per: if hi > lo { (n - p) as f64 / (hi - lo) } else { 0.0 }, first: find_span(p, knots, n, lo), last: find_span(p, knots, n, hi), spans }))
+        Basis(Arc::new(Table { p, n, lo, per: if hi > lo { (n - p) as f64 / (hi - lo) } else { 0.0 }, first: find_span(p, knots, n, lo), last: find_span(p, knots, n, hi), spans, id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }))
     }
 
-    /// The span of `t` and the functions there, with derivatives up to `ND` (the rest zero).
-    /// `knots` is the vector this was made for.
+    /// The span of `t` and the functions there, with derivatives up to `ND` (higher ones are
+    /// not to be read). `knots` is the vector this was made for.
     #[inline(always)]
     pub fn at<const ND: usize>(&self, t: f64, knots: &[f64]) -> (usize, Ders) {
         let b = &*self.0;
         if b.spans.is_empty() {
+            // (Points asked for with first derivatives alone are those that come along lines.)
+            if ND == 1 {
+                return b.recurred::<ND>(t, knots);
+            }
             let i = find_span(b.p, knots, b.n, t);
             return (i, ders_basis(i, t, b.p, ND, knots));
         }
@@ -83,6 +112,22 @@ impl Basis {
 }
 
 impl Table {
+    /// By the recurrence, or as it was found before (`KEPT`).
+    fn recurred<const ND: usize>(&self, t: f64, knots: &[f64]) -> (usize, Ders) {
+        let bits = t.to_bits();
+        let at = ((bits ^ self.id.rotate_left(32)).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56) as usize % KEEP;
+        KEPT.with_borrow_mut(|kept| {
+            let k = &mut kept[at];
+            if k.id == self.id && k.t == bits && k.nd as usize >= ND {
+                return (k.i as usize, k.d);
+            }
+            let i = find_span(self.p, knots, self.n, t);
+            let d = ders_basis(i, t, self.p, ND, knots);
+            *k = Kept { id: self.id, t: bits, nd: ND as u8, i: i as u32, d };
+            (i, d)
+        })
+    }
+
     /// As `find_span`, trying first where evenly spaced knots would put it.
     #[inline(always)]
     fn span_of(&self, t: f64, knots: &[f64]) -> usize {
@@ -170,6 +215,24 @@ mod tests {
                     for q in 0..=p {
                         assert!((want[d][q] - got[d][q]).abs() <= 1e-13 * size, "degree {p} at {t}, derivative {d}: {} for {}", got[d][q], want[d][q]);
                     }
+                }
+            }
+        }
+    }
+
+    /// Functions kept from before (`KEPT`) are those of the same knots and parameter, to the
+    /// bit: two knot vectors asked in turn, more parameters than there are places, twice over.
+    #[test]
+    fn kept_functions_are_the_recurrences() {
+        let ks = [0.5, 0.3].map(|x| vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, x, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+        let bs = [Basis::new(5, &ks[0], 7), Basis::new(5, &ks[1], 7)];
+        for q in 0..4000 {
+            let t = (q % 1000) as f64 / 1000.0;
+            for _ in 0..2 {
+                for (k, b) in ks.iter().zip(&bs) {
+                    let i = find_span(5, k, 7, t);
+                    let (j, got) = b.at::<1>(t, k);
+                    assert_eq!((i, ders_basis(i, t, 5, 1, k)), (j, got));
                 }
             }
         }

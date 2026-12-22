@@ -334,7 +334,7 @@ pub struct Report {
     pub bodies: Vec<BodyReport>,
     /// Largest first.
     pub impacts: Vec<Impact>,
-    /// Longest sliding first.
+    /// Longest sliding first, then the most worn.
     pub wear: Vec<Wear>,
     pub simulated: f64,
     pub steps: usize,
@@ -482,7 +482,46 @@ impl Body {
 
 const FLOOR: usize = usize::MAX;
 
-#[derive(Clone, Debug)]
+/// A body's motion while one step is solved. Its pose does not change until the velocities are
+/// settled, so its inertia in the world is worked out once. A body that does not move has no
+/// speed, and zero for its inverse mass and inertia.
+#[derive(Clone, Copy)]
+struct Vel {
+    v: Vec3,
+    w: Vec3,
+    inv_m: f64,
+    inv_i: Mat3,
+    moves: bool,
+}
+
+impl Vel {
+    fn of(b: &Body) -> Vel {
+        Vel { v: b.v, w: b.w, inv_m: b.inv_mass(), inv_i: b.inv_inertia(), moves: b.dynamic() }
+    }
+    #[inline]
+    fn at(&self, r: Vec3) -> Vec3 {
+        self.v + self.w.cross(r)
+    }
+    #[inline]
+    fn push(&mut self, r: Vec3, p: Vec3) {
+        if self.moves {
+            self.v += p * self.inv_m;
+            self.w += self.inv_i.mul_vec(r.cross(p));
+        }
+    }
+    #[inline]
+    fn push_back(&mut self, r: Vec3, p: Vec3) {
+        if self.moves {
+            self.v -= p * self.inv_m;
+            self.w -= self.inv_i.mul_vec(r.cross(p));
+        }
+    }
+    /// Whether a part of its speed is -0, which adding a zero would turn into 0.
+    fn minus_zero(&self) -> bool {
+        [self.v, self.w].iter().any(|a| a.to_array().iter().any(|x| x.to_bits() == 1 << 63))
+    }
+}
+
 struct Contact {
     a: usize,
     /// FLOOR for the floor.
@@ -495,8 +534,19 @@ struct Contact {
     /// Normal in b's shape coordinates, to follow b's turning in the position pass.
     nb: Vec3,
     sep: f64,
+    /// Which sample point of `a` it is: with `a` and `b`, the same contact from step to step.
+    sample: u32,
+}
+
+/// What the velocity solver reads of a contact, and the impulses it finds.
+struct Push {
+    a: usize,
+    b: usize,
+    /// `b` can move (not the floor, not fixed or asleep).
+    b_moves: bool,
     ra: Vec3,
     rb: Vec3,
+    n: Vec3,
     t1: Vec3,
     t2: Vec3,
     mn: f64,
@@ -507,7 +557,110 @@ struct Contact {
     approach: f64,
     ln: f64,
     lt: [f64; 2],
+}
+
+impl Push {
+    /// How fast `a` moves past `b` here.
+    #[inline]
+    fn rel(&self, vel: &[Vel]) -> Vec3 {
+        let va = vel[self.a].at(self.ra);
+        if self.b_moves { va - vel[self.b].at(self.rb) } else { va }
+    }
+    #[inline]
+    fn apply(&self, vel: &mut [Vel], p: Vec3) {
+        vel[self.a].push(self.ra, p);
+        if self.b_moves {
+            vel[self.b].push_back(self.rb, p);
+        }
+    }
+    /// One turn of the solver: friction first, bounded by the last normal impulse, then the
+    /// normal. Most turns on a body at rest change nothing: with `skip` they leave the speeds
+    /// alone (which is what adding nothing to them gives), so the next contact need not wait for
+    /// them. Returns whether an impulse changed.
+    #[inline]
+    fn solve(&mut self, vel: &mut [Vel], skip: bool) -> bool {
+        let mut rel = self.rel(vel);
+        let max = self.mu * self.ln;
+        let d1 = -self.mt1 * rel.dot(self.t1);
+        let d2 = -self.mt2 * rel.dot(self.t2);
+        let (o1, o2) = (self.lt[0], self.lt[1]);
+        let (mut n1, mut n2) = (o1 + d1, o2 + d2);
+        let len = (n1 * n1 + n2 * n2).sqrt();
+        if len > max {
+            let k = if len > 0.0 { max / len } else { 0.0 };
+            n1 *= k;
+            n2 *= k;
+        }
+        self.lt = [n1, n2];
+        if !(skip && n1 == o1 && n2 == o2) {
+            self.apply(vel, self.t1 * (n1 - o1) + self.t2 * (n2 - o2));
+            rel = self.rel(vel);
+        }
+        let vn = rel.dot(self.n);
+        let d = self.mn * (self.target - vn);
+        let old = self.ln;
+        self.ln = (old + d).max(0.0);
+        if !(skip && self.ln == old) {
+            self.apply(vel, self.n * (self.ln - old));
+        }
+        self.ln.to_bits() != old.to_bits() || n1.to_bits() != o1.to_bits() || n2.to_bits() != o2.to_bits()
+    }
+}
+
+/// Last step's impulse at a contact, to start this step's from.
+struct Warm {
     key: (usize, usize, u32),
+    ln: f64,
+    /// Friction, in the world.
+    ft: Vec3,
+    /// Its region's place in the wear table (`u32::MAX`: not looked up yet).
+    region: u32,
+}
+
+/// Last step's contacts. A body at rest finds the same ones in the same order every step, so
+/// the one after the last found is looked at first; only when it is another are they sorted
+/// and searched.
+#[derive(Default)]
+struct WarmList {
+    list: Vec<Warm>,
+    /// Places in `list`, by key; made when first needed.
+    sorted: Vec<u32>,
+    next: usize,
+}
+
+impl WarmList {
+    fn clear(&mut self) {
+        self.list.clear();
+        self.sorted.clear();
+        self.next = 0;
+    }
+    fn find(&mut self, key: (usize, usize, u32)) -> Option<&Warm> {
+        if self.list.get(self.next).is_none_or(|w| w.key != key) {
+            let list = &self.list;
+            if self.sorted.len() != list.len() {
+                self.sorted = (0..list.len() as u32).collect();
+                self.sorted.sort_unstable_by_key(|&i| list[i as usize].key);
+            }
+            let at = self.sorted.binary_search_by_key(&key, |&i| list[i as usize].key).ok()?;
+            self.next = self.sorted[at] as usize;
+        }
+        self.next += 1;
+        self.list.get(self.next - 1)
+    }
+}
+
+/// A patch of a body (a cell of `wear_cell`) rubbing on another body.
+type Region = (usize, usize, [i64; 3]);
+
+/// The wear table: the regions in the order they first bore on anything, and what this step
+/// adds to them.
+#[derive(Default)]
+struct WearTable {
+    of: HashMap<Region, u32>,
+    all: Vec<Wear>,
+    /// By region, this step's furthest slide and its force; `now` lists those with any.
+    step: Vec<(f64, f64)>,
+    now: Vec<u32>,
 }
 
 struct Row {
@@ -544,48 +697,48 @@ struct JointState {
     prev_raw: f64,
 }
 
-fn solve_mass(bodies: &[Body], a: Option<usize>, b: usize, la: Vec3, aa: Vec3, lb: Vec3, ab: Vec3) -> f64 {
+fn solve_mass(vel: &[Vel], a: Option<usize>, b: usize, la: Vec3, aa: Vec3, lb: Vec3, ab: Vec3) -> f64 {
     let mut k = 0.0;
     if let Some(a) = a {
-        let ba = &bodies[a];
-        k += la.length_sq() * ba.inv_mass() + aa.dot(ba.inv_inertia().mul_vec(aa));
+        let ba = &vel[a];
+        k += la.length_sq() * ba.inv_m + aa.dot(ba.inv_i.mul_vec(aa));
     }
-    let bb = &bodies[b];
-    k += lb.length_sq() * bb.inv_mass() + ab.dot(bb.inv_inertia().mul_vec(ab));
+    let bb = &vel[b];
+    k += lb.length_sq() * bb.inv_m + ab.dot(bb.inv_i.mul_vec(ab));
     if k > 1e-300 { 1.0 / k } else { 0.0 }
 }
 
-fn apply_impulse(bodies: &mut [Body], i: usize, lin: Vec3, ang: Vec3, lambda: f64) {
-    let b = &mut bodies[i];
-    if !b.dynamic() {
-        return;
+fn apply_impulse(b: &mut Vel, lin: Vec3, ang: Vec3, lambda: f64) {
+    if b.moves {
+        b.v += lin * (lambda * b.inv_m);
+        b.w += b.inv_i.mul_vec(ang * lambda);
     }
-    let ii = b.inv_inertia();
-    b.v += lin * (lambda * b.inv_m);
-    b.w += ii.mul_vec(ang * lambda);
 }
 
-fn row_vel(bodies: &[Body], r: &Row) -> f64 {
-    let mut v = r.lb.dot(bodies[r.b].v) + r.ab.dot(bodies[r.b].w);
-    if let Some(a) = r.a {
-        v += r.la.dot(bodies[a].v) + r.aa.dot(bodies[a].w);
+impl Row {
+    fn apply(&self, vel: &mut [Vel], d: f64) {
+        if let Some(a) = self.a {
+            apply_impulse(&mut vel[a], self.la, self.aa, d);
+        }
+        apply_impulse(&mut vel[self.b], self.lb, self.ab, d);
     }
-    v
-}
-
-fn solve_row(bodies: &mut [Body], r: &mut Row) {
-    if r.m == 0.0 {
-        return;
+    /// One turn of the solver; `skip` and the answer are as for `Push::solve`.
+    fn solve(&mut self, vel: &mut [Vel], skip: bool) -> bool {
+        if self.m == 0.0 {
+            return false;
+        }
+        let mut jv = self.lb.dot(vel[self.b].v) + self.ab.dot(vel[self.b].w);
+        if let Some(a) = self.a {
+            jv += self.la.dot(vel[a].v) + self.aa.dot(vel[a].w);
+        }
+        let d = if self.soft > 0.0 { -(jv + self.bias + self.soft * self.acc) / (1.0 / self.m + self.soft) } else { -self.m * (jv + self.bias) };
+        let old = self.acc;
+        self.acc = (old + d).clamp(self.lo, self.hi);
+        if !(skip && self.acc == old) {
+            self.apply(vel, self.acc - old);
+        }
+        self.acc.to_bits() != old.to_bits()
     }
-    let jv = row_vel(bodies, r);
-    let d = if r.soft > 0.0 { -(jv + r.bias + r.soft * r.acc) / (1.0 / r.m + r.soft) } else { -r.m * (jv + r.bias) };
-    let old = r.acc;
-    r.acc = (old + d).clamp(r.lo, r.hi);
-    let d = r.acc - old;
-    if let Some(a) = r.a {
-        apply_impulse(bodies, a, r.la, r.aa, d);
-    }
-    apply_impulse(bodies, r.b, r.lb, r.ab, d);
 }
 
 /// Runs a dynamic simulation.
@@ -687,10 +840,11 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
     ties.extend(world.springs.iter().map(|sp| (sp.a, sp.b)));
 
     let dt = s.dt.max(1e-6);
-    let mut warm: HashMap<(usize, usize, u32), (f64, Vec3)> = HashMap::new();
-    let mut warm_rows: HashMap<(usize, u8), f64> = HashMap::new();
+    let mut warm = WarmList::default();
+    // Last step's joint rows, in the order they are made (by key), and their impulses.
+    let mut warm_rows: Vec<((usize, u8), f64)> = Vec::new();
     let mut impacts: Vec<Impact> = Vec::new();
-    let mut wear: HashMap<(usize, usize, [i64; 3]), Wear> = HashMap::new();
+    let mut wear = WearTable::default();
     let mut touching: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
     let mut started_on: Option<Vec<Vec<usize>>> = None;
     let mut t = 0.0;
@@ -703,13 +857,22 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
     let n_steps = (s.duration / dt).ceil() as usize;
     let rest_speed = s.impact_speed.max(2.0 * G * dt);
 
+    // Kept from step to step to be filled again.
+    let mut force: Vec<(Vec3, Vec3)> = Vec::new();
+    let mut contacts: Vec<Contact> = Vec::new();
+    let mut pushes: Vec<Push> = Vec::new();
+    let mut regions: Vec<u32> = Vec::new();
+    let mut vel: Vec<Vel> = Vec::new();
+    let mut found: Vec<u32> = Vec::new();
+
     for step in 0..n_steps {
         if step % 32 == 0 && started.elapsed() > s.budget {
             stop = Stop::Budget { simulated: t, requested: s.duration };
             break;
         }
         // 1. Forces → velocities.
-        let mut force = vec![(Vec3::ZERO, Vec3::ZERO); bodies.len()];
+        force.clear();
+        force.resize(bodies.len(), (Vec3::ZERO, Vec3::ZERO));
         for (i, b) in bodies.iter().enumerate() {
             if b.dynamic() {
                 force[i].0 += world.gravity * b.m;
@@ -792,7 +955,7 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
         for b in bodies.iter_mut() {
             b.world_box = b.collider.bounds.transformed(|p| b.pose.to_world(p));
         }
-        let mut contacts: Vec<Contact> = Vec::new();
+        contacts.clear();
         for i in 0..bodies.len() {
             if !bodies[i].dynamic() {
                 continue;
@@ -800,7 +963,7 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
             let speed = bodies[i].v.length() + bodies[i].w.length() * bodies[i].collider.bounds.diagonal() * 0.5;
             let margin = s.margin + speed * dt * 1.5;
             if let Some(z) = world.floor {
-                find_floor(&bodies, i, z, margin, &mut contacts);
+                find_floor(&bodies, i, z, margin, &mut found, &mut contacts);
             }
             for j in 0..bodies.len() {
                 if j == i || bodies[j].fell_out {
@@ -818,8 +981,8 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
                 }
                 let speed_j = bodies[j].v.length() + bodies[j].w.length() * bodies[j].collider.bounds.diagonal() * 0.5;
                 let m = margin + speed_j * dt * 1.5;
-                find_pair(&bodies, i, j, m, &mut contacts);
-                find_pair(&bodies, j, i, m, &mut contacts);
+                find_pair(&bodies, i, j, m, &mut found, &mut contacts);
+                find_pair(&bodies, j, i, m, &mut found, &mut contacts);
             }
         }
         // Wake sleepers touched by fast-moving bodies.
@@ -838,41 +1001,56 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
             list.clear();
         }
         // Prepare contacts.
-        for c in contacts.iter_mut() {
-            let ba = &bodies[c.a];
-            c.ra = ba.pose.dir_to_world(c.la);
-            let (vb, ib, ivb) = if c.b == FLOOR {
-                c.rb = Vec3::ZERO;
-                (Vec3::ZERO, Mat3::ZERO, 0.0)
+        vel.clear();
+        vel.extend(bodies.iter().map(Vel::of));
+        pushes.clear();
+        regions.clear();
+        for c in &contacts {
+            let (ba, va) = (&bodies[c.a], &vel[c.a]);
+            let ra = ba.pose.dir_to_world(c.la);
+            let (rb, vb, ib, ivb) = if c.b == FLOOR {
+                (Vec3::ZERO, Vec3::ZERO, Mat3::ZERO, 0.0)
             } else {
-                let bb = &bodies[c.b];
-                c.rb = bb.pose.dir_to_world(c.lb);
-                (bb.vel_at(c.rb), bb.inv_inertia(), bb.inv_mass())
+                let bb = &vel[c.b];
+                let rb = bodies[c.b].pose.dir_to_world(c.lb);
+                (rb, bb.at(rb), bb.inv_i, bb.inv_m)
             };
-            let rel = ba.vel_at(c.ra) - vb;
+            let rel = va.at(ra) - vb;
             let vn = rel.dot(c.n);
-            c.approach = vn;
             let vt = rel - c.n * vn;
-            c.t1 = vt.try_normalized().filter(|_| vt.length() > 1e-6).unwrap_or_else(|| c.n.any_perpendicular().normalized());
-            c.t2 = c.n.cross(c.t1);
-            let ia = ba.inv_inertia();
+            let t1 = vt.try_normalized().filter(|_| vt.length() > 1e-6).unwrap_or_else(|| c.n.any_perpendicular().normalized());
+            let t2 = c.n.cross(t1);
             let kk = |d: Vec3| {
-                let (xa, xb) = (c.ra.cross(d), c.rb.cross(d));
-                let k = ba.inv_mass() + ivb + xa.dot(ia.mul_vec(xa)) + xb.dot(ib.mul_vec(xb));
+                let (xa, xb) = (ra.cross(d), rb.cross(d));
+                let k = va.inv_m + ivb + xa.dot(va.inv_i.mul_vec(xa)) + xb.dot(ib.mul_vec(xb));
                 if k > 1e-300 { 1.0 / k } else { 0.0 }
             };
-            c.mn = kk(c.n);
-            c.mt1 = kk(c.t1);
-            c.mt2 = kk(c.t2);
             let (mu_b, e_b) = if c.b == FLOOR { (world.floor_friction, world.floor_restitution) } else { (bodies[c.b].friction, bodies[c.b].restitution) };
-            c.mu = (ba.friction * mu_b).max(0.0).sqrt();
             let e = ba.restitution.max(e_b);
             let hits = vn * dt + c.sep < 0.0;
-            c.target = if vn < -rest_speed && hits { -e * vn } else if c.sep > 0.0 { -c.sep / dt } else { 0.0 };
-            if let Some(&(ln, ft)) = warm.get(&c.key) {
-                c.ln = ln;
-                c.lt = [ft.dot(c.t1), ft.dot(c.t2)];
-            }
+            let (ln, lt, region) = match warm.find((c.a, c.b, c.sample)) {
+                Some(w) => (w.ln, [w.ft.dot(t1), w.ft.dot(t2)], w.region),
+                None => (0.0, [0.0; 2], u32::MAX),
+            };
+            regions.push(region);
+            pushes.push(Push {
+                a: c.a,
+                b: c.b,
+                b_moves: c.b != FLOOR && vel[c.b].moves,
+                ra,
+                rb,
+                n: c.n,
+                t1,
+                t2,
+                mn: kk(c.n),
+                mt1: kk(t1),
+                mt2: kk(t2),
+                mu: (ba.friction * mu_b).max(0.0).sqrt(),
+                target: if vn < -rest_speed && hits { -e * vn } else if c.sep > 0.0 { -c.sep / dt } else { 0.0 },
+                approach: vn,
+                ln,
+                lt,
+            });
             if c.sep < s.margin * 0.5 {
                 if c.b != FLOOR {
                     if !touching[c.a].contains(&c.b) {
@@ -890,87 +1068,62 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
             started_on = Some(touching.clone());
         }
         // Joint rows.
-        let mut rows = joint_rows(&bodies, &mut joints, dt);
+        let mut rows = joint_rows(&bodies, &vel, &mut joints, dt);
+        let mut last = warm_rows.iter().peekable();
         for r in rows.iter_mut() {
-            if let Some(&acc) = warm_rows.get(&r.key) {
+            while last.next_if(|w| w.0 < r.key).is_some() {}
+            if let Some(&(_, acc)) = last.next_if(|w| w.0 == r.key) {
                 r.acc = acc.clamp(r.lo, r.hi);
             }
         }
-        // Speeds before the contacts act (to name who hit whom).
-        let pre_speed: Vec<f64> = bodies.iter().map(|b| b.v.length()).collect();
+        // Adding a zero changes nothing but a -0, and a sum is only -0 when both its terms are:
+        // with none to start from, impulses of zero can be left out.
+        let skip = !vel.iter().any(Vel::minus_zero);
         // Warm start.
-        for c in &contacts {
-            let p = c.n * c.ln + c.t1 * c.lt[0] + c.t2 * c.lt[1];
-            push(&mut bodies, c, p);
+        for c in &pushes {
+            if !(skip && c.ln == 0.0 && c.lt == [0.0; 2]) {
+                c.apply(&mut vel, c.n * c.ln + c.t1 * c.lt[0] + c.t2 * c.lt[1]);
+            }
         }
         for r in &rows {
-            if let Some(a) = r.a {
-                apply_impulse(&mut bodies, a, r.la, r.aa, r.acc);
-            }
-            apply_impulse(&mut bodies, r.b, r.lb, r.ab, r.acc);
+            r.apply(&mut vel, r.acc);
         }
-        // 3. Velocity iterations.
+        // 3. Velocity iterations. One that changes no impulse changes no speed either, and all
+        // after it would do the same.
         for _ in 0..s.iterations {
+            let mut changed = false;
             for r in rows.iter_mut() {
-                solve_row(&mut bodies, r);
+                changed |= r.solve(&mut vel, skip);
             }
-            for c in contacts.iter_mut() {
-                // Friction first, bounded by the last normal impulse.
-                let rel = rel_vel(&bodies, c);
-                let max = c.mu * c.ln;
-                let d1 = -c.mt1 * rel.dot(c.t1);
-                let d2 = -c.mt2 * rel.dot(c.t2);
-                let (o1, o2) = (c.lt[0], c.lt[1]);
-                let (mut n1, mut n2) = (o1 + d1, o2 + d2);
-                let len = (n1 * n1 + n2 * n2).sqrt();
-                if len > max {
-                    let k = if len > 0.0 { max / len } else { 0.0 };
-                    n1 *= k;
-                    n2 *= k;
-                }
-                c.lt = [n1, n2];
-                let p = c.t1 * (n1 - o1) + c.t2 * (n2 - o2);
-                push(&mut bodies, c, p);
-                let vn = rel_vel(&bodies, c).dot(c.n);
-                let d = c.mn * (c.target - vn);
-                let old = c.ln;
-                c.ln = (old + d).max(0.0);
-                push(&mut bodies, c, c.n * (c.ln - old));
+            for c in pushes.iter_mut() {
+                changed |= c.solve(&mut vel, skip);
             }
-        }
-        warm.clear();
-        for c in &contacts {
-            warm.insert(c.key, (c.ln, c.t1 * c.lt[0] + c.t2 * c.lt[1]));
+            if skip && !changed {
+                break;
+            }
         }
         warm_rows.clear();
-        for r in &rows {
-            warm_rows.insert(r.key, r.acc);
-        }
+        warm_rows.extend(rows.iter().map(|r| (r.key, r.acc)));
 
-        // Impacts and wear.
-        record_impacts(&bodies, &pre_speed, &contacts, t, s, dt, &mut impacts);
-        let mut cell_step: HashMap<(usize, usize, [i64; 3]), (f64, f64, Vec3)> = HashMap::new();
-        for c in &contacts {
-            if c.ln <= 0.0 {
-                continue;
+        // Impacts and wear (`bodies` still holds the speeds before the contacts acted, to name
+        // who hit whom).
+        record_impacts(&bodies, &pushes, t, s, dt, &contacts, &mut impacts);
+        warm.clear();
+        for ((c, p), region) in contacts.iter().zip(&pushes).zip(&mut regions) {
+            if p.ln > 0.0 {
+                let rel = p.rel(&vel);
+                let slide = (rel - p.n * rel.dot(p.n)).length() * dt;
+                let fnorm = p.ln / dt / N;
+                if *region == u32::MAX {
+                    *region = wear.region(&bodies, c, s.wear_cell);
+                }
+                wear.add(*region, slide, fnorm);
             }
-            let rel = rel_vel(&bodies, c);
-            let slide = (rel - c.n * rel.dot(c.n)).length() * dt;
-            let fnorm = c.ln / dt / N;
-            // Region on a (in its starting coordinates); the floor rubs back at the same place.
-            let at = bodies[c.a].c0 + c.la;
-            let cell = |p: Vec3| [(p.x / s.wear_cell).floor() as i64, (p.y / s.wear_cell).floor() as i64, (p.z / s.wear_cell).floor() as i64];
-            let e = cell_step.entry((c.a, c.b, cell(at))).or_insert((0.0, 0.0, at));
-            e.0 = e.0.max(slide);
-            e.1 += fnorm;
+            warm.list.push(Warm { key: (c.a, c.b, c.sample), ln: p.ln, ft: p.t1 * p.lt[0] + p.t2 * p.lt[1], region: *region });
         }
-        for (k, (slide, f, at)) in cell_step {
-            let other = if k.1 == FLOOR { "the floor".to_string() } else { format!("`{}`", bodies[k.1].name) };
-            let w = wear.entry(k).or_insert(Wear { body: bodies[k.0].name.clone(), other, at, sliding: 0.0, peak_force: 0.0, contact_time: 0.0, force_slide: 0.0 });
-            w.sliding += slide;
-            w.force_slide += f * slide;
-            w.peak_force = w.peak_force.max(f);
-            w.contact_time += dt;
+        wear.end_step(dt);
+        for (b, u) in bodies.iter_mut().zip(&vel) {
+            (b.v, b.w) = (u.v, u.w);
         }
 
         // 4. Integrate positions.
@@ -992,6 +1145,7 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
         }
         // 5. Position pass: push out of penetration without adding velocity.
         for _ in 0..3 {
+            let mut moved = false;
             for c in &contacts {
                 let pa = bodies[c.a].pose.to_world(c.la);
                 let (pb, n) = if c.b == FLOOR { (c.lb, c.n) } else { (bodies[c.b].pose.to_world(c.lb), bodies[c.b].pose.dir_to_world(c.nb)) };
@@ -1014,6 +1168,11 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
                 if c.b != FLOOR {
                     nudge(&mut bodies, c.b, n * -lam, rb);
                 }
+                moved = true;
+            }
+            // Nothing moved: the next pass would find the same.
+            if !moved {
+                break;
             }
         }
         t += dt;
@@ -1167,8 +1326,9 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
         stop = Stop::Settled(t);
     }
     impacts.sort_by(|a, b| b.speed.total_cmp(&a.speed));
-    let mut wear: Vec<Wear> = wear.into_values().collect();
-    wear.sort_by(|a, b| b.sliding.total_cmp(&a.sliding));
+    let mut wear = wear.all;
+    // Of regions that slid as far, the one that wears most.
+    wear.sort_by(|a, b| b.sliding.total_cmp(&a.sliding).then(b.force_slide.total_cmp(&a.force_slide)));
     for j in &joints {
         if let Some(sp) = j.spec.spring {
             let (a, b) = (j.spec.base, j.spec.body);
@@ -1188,24 +1348,37 @@ fn tied(ties: &[(usize, Option<usize>)], i: usize, j: usize) -> bool {
     ties.iter().any(|&(a, b)| (a == i && b == Some(j)) || (a == j && b == Some(i)))
 }
 
-fn rel_vel(bodies: &[Body], c: &Contact) -> Vec3 {
-    let va = bodies[c.a].vel_at(c.ra);
-    if c.b == FLOOR { va } else { va - bodies[c.b].vel_at(c.rb) }
-}
-
-fn push(bodies: &mut [Body], c: &Contact, p: Vec3) {
-    let a = &mut bodies[c.a];
-    if a.dynamic() {
-        let ii = a.inv_inertia();
-        a.v += p * a.inv_m;
-        a.w += ii.mul_vec(c.ra.cross(p));
+impl WearTable {
+    /// The region a contact is in: a cell on `a` in its starting coordinates (the floor rubs
+    /// back at the same place).
+    fn region(&mut self, bodies: &[Body], c: &Contact, cell: f64) -> u32 {
+        let at = bodies[c.a].c0 + c.la;
+        let key = (c.a, c.b, [(at.x / cell).floor() as i64, (at.y / cell).floor() as i64, (at.z / cell).floor() as i64]);
+        *self.of.entry(key).or_insert_with(|| {
+            let other = if c.b == FLOOR { "the floor".to_string() } else { format!("`{}`", bodies[c.b].name) };
+            self.all.push(Wear { body: bodies[c.a].name.clone(), other, at, sliding: 0.0, peak_force: 0.0, contact_time: 0.0, force_slide: 0.0 });
+            self.step.push((0.0, -1.0));
+            self.all.len() as u32 - 1
+        })
     }
-    if c.b != FLOOR {
-        let b = &mut bodies[c.b];
-        if b.dynamic() {
-            let ii = b.inv_inertia();
-            b.v -= p * b.inv_m;
-            b.w -= ii.mul_vec(c.rb.cross(p));
+    fn add(&mut self, region: u32, slide: f64, force: f64) {
+        let e = &mut self.step[region as usize];
+        // A force below zero: nothing yet this step.
+        if e.1 < 0.0 {
+            *e = (0.0, 0.0);
+            self.now.push(region);
+        }
+        e.0 = e.0.max(slide);
+        e.1 += force;
+    }
+    fn end_step(&mut self, dt: f64) {
+        for i in self.now.drain(..) {
+            let (slide, f) = std::mem::replace(&mut self.step[i as usize], (0.0, -1.0));
+            let w = &mut self.all[i as usize];
+            w.sliding += slide;
+            w.force_slide += f * slide;
+            w.peak_force = w.peak_force.max(f);
+            w.contact_time += dt;
         }
     }
 }
@@ -1222,7 +1395,7 @@ fn nudge(bodies: &mut [Body], i: usize, p: Vec3, r: Vec3) {
     b.pose.rot = Quat::from_rotvec(dth).mul(&b.pose.rot).normalized();
 }
 
-fn find_floor(bodies: &[Body], i: usize, z: f64, margin: f64, out: &mut Vec<Contact>) {
+fn find_floor(bodies: &[Body], i: usize, z: f64, margin: f64, idx: &mut Vec<u32>, out: &mut Vec<Contact>) {
     let b = &bodies[i];
     if b.world_box.lo.z > z + margin {
         return;
@@ -1230,9 +1403,9 @@ fn find_floor(bodies: &[Body], i: usize, z: f64, margin: f64, out: &mut Vec<Cont
     // Samples whose world z is low: query the sample tree with the slab under z + margin.
     let slab = Aabb { lo: v3(b.world_box.lo.x - 1.0, b.world_box.lo.y - 1.0, f64::NEG_INFINITY), hi: v3(b.world_box.hi.x + 1.0, b.world_box.hi.y + 1.0, z + margin) };
     let local = slab_to_local(&b.pose, &slab, &b.collider.bounds);
-    let mut idx = Vec::new();
-    b.collider.samples_in(&local, &mut idx);
-    for k in idx {
+    idx.clear();
+    b.collider.samples_in(&local, idx);
+    for &k in idx.iter() {
         let lp = b.collider.samples[k as usize];
         let p = b.pose.to_world(lp);
         let sep = p.z - z;
@@ -1245,19 +1418,7 @@ fn find_floor(bodies: &[Body], i: usize, z: f64, margin: f64, out: &mut Vec<Cont
                 n: Vec3::Z,
                 nb: Vec3::Z,
                 sep,
-                ra: Vec3::ZERO,
-                rb: Vec3::ZERO,
-                t1: Vec3::X,
-                t2: Vec3::Y,
-                mn: 0.0,
-                mt1: 0.0,
-                mt2: 0.0,
-                mu: 0.0,
-                target: 0.0,
-                approach: 0.0,
-                ln: 0.0,
-                lt: [0.0; 2],
-                key: (i, FLOOR, k),
+                sample: k,
             });
         }
     }
@@ -1275,13 +1436,13 @@ fn slab_to_local(pose: &Pose, q: &Aabb, own: &Aabb) -> Aabb {
 }
 
 /// Contacts from `i`'s sample points against `j`'s surface. The normal points from j to i.
-fn find_pair(bodies: &[Body], i: usize, j: usize, margin: f64, out: &mut Vec<Contact>) {
+fn find_pair(bodies: &[Body], i: usize, j: usize, margin: f64, idx: &mut Vec<u32>, out: &mut Vec<Contact>) {
     let (bi, bj) = (&bodies[i], &bodies[j]);
     let q = bj.world_box.grow(margin);
     let local = slab_to_local(&bi.pose, &q, &bi.collider.bounds.grow(1e-6));
-    let mut idx = Vec::new();
-    bi.collider.samples_in(&local, &mut idx);
-    for k in idx {
+    idx.clear();
+    bi.collider.samples_in(&local, idx);
+    for &k in idx.iter() {
         let lp = bi.collider.samples[k as usize];
         let p = bi.pose.to_world(lp);
         let pj = bj.pose.to_local(p);
@@ -1309,34 +1470,26 @@ fn find_pair(bodies: &[Body], i: usize, j: usize, margin: f64, out: &mut Vec<Con
             n,
             nb: sp.normal,
             sep: sp.dist,
-            ra: Vec3::ZERO,
-            rb: Vec3::ZERO,
-            t1: Vec3::X,
-            t2: Vec3::Y,
-            mn: 0.0,
-            mt1: 0.0,
-            mt2: 0.0,
-            mu: 0.0,
-            target: 0.0,
-            approach: 0.0,
-            ln: 0.0,
-            lt: [0.0; 2],
-            key: (i, j, k),
+            sample: k,
         });
     }
 }
 
-fn record_impacts(bodies: &[Body], pre_speed: &[f64], contacts: &[Contact], t: f64, s: &Settings, dt: f64, impacts: &mut Vec<Impact>) {
+fn record_impacts(bodies: &[Body], pushes: &[Push], t: f64, s: &Settings, dt: f64, contacts: &[Contact], impacts: &mut Vec<Impact>) {
     // Per pair: the fastest approach this step, impulse-weighted point. Contacts are found from
     // both sides of a pair; they are one impact, named from the faster-moving body.
-    let mut per: HashMap<(usize, usize), (f64, f64, Vec3)> = HashMap::new();
-    for c in contacts {
-        if -c.approach < s.impact_speed || c.ln <= 0.0 || c.approach * dt + c.sep > 0.0 {
+    let mut per: Vec<((usize, usize), (f64, f64, Vec3))> = Vec::new();
+    for (c, at) in pushes.iter().zip(contacts) {
+        if -c.approach < s.impact_speed || c.ln <= 0.0 || c.approach * dt + at.sep > 0.0 {
             continue;
         }
         let p = bodies[c.a].pose.pos + c.ra;
-        let key = if c.b == FLOOR || pre_speed[c.a] >= pre_speed[c.b] { (c.a, c.b) } else { (c.b, c.a) };
-        let e = per.entry(key).or_insert((0.0, 0.0, Vec3::ZERO));
+        let key = if c.b == FLOOR || bodies[c.a].v.length() >= bodies[c.b].v.length() { (c.a, c.b) } else { (c.b, c.a) };
+        let i = per.iter().position(|e| e.0 == key).unwrap_or_else(|| {
+            per.push((key, (0.0, 0.0, Vec3::ZERO)));
+            per.len() - 1
+        });
+        let e = &mut per[i].1;
         e.0 = e.0.max(-c.approach);
         e.1 += c.ln;
         e.2 += p * c.ln;
@@ -1404,12 +1557,13 @@ fn motion_rows(bodies: &[Body], js: &JointState) -> (Vec3, Vec3, Vec3, Vec3) {
     }
 }
 
-fn joint_rows(bodies: &[Body], joints: &mut [JointState], dt: f64) -> Vec<Row> {
+fn joint_rows(bodies: &[Body], vel: &[Vel], joints: &mut [JointState], dt: f64) -> Vec<Row> {
     const BETA: f64 = 0.2;
     let mut rows = Vec::new();
     for (ji, js) in joints.iter_mut().enumerate() {
         let (q, _, axis, _) = joint_value(bodies, js);
-        let spec = js.spec.clone();
+        let js = &*js;
+        let spec = &js.spec;
         let a = spec.base;
         let b = spec.body;
         let (pose_a, xa) = match a {
@@ -1422,7 +1576,7 @@ fn joint_rows(bodies: &[Body], joints: &mut [JointState], dt: f64) -> Vec<Row> {
         let ra = pa_w - xa;
         let mut k = 0u8;
         let mut add = |rows: &mut Vec<Row>, la: Vec3, aa: Vec3, lb: Vec3, ab: Vec3, bias: f64, lo: f64, hi: f64| {
-            let m = solve_mass(bodies, a, b, la, aa, lb, ab);
+            let m = solve_mass(vel, a, b, la, aa, lb, ab);
             rows.push(Row { a, b, la, aa, lb, ab, m, bias, lo, hi, acc: 0.0, soft: 0.0, key: (ji, k) });
             k += 1;
         };

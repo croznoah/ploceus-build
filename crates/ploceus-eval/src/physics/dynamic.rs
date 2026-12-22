@@ -6,10 +6,84 @@
 //! energy the material round that point can take).
 
 use super::{Answer, Cx, Res, named, positional, pt, r1};
+use crate::kept::{Kept, Key};
 use ploceus_geom::{Vec3, v3};
 use ploceus_lang::ast::{Arg, ExprKind};
 use ploceus_lang::units::{Dim, G, show, trim};
 use ploceus_sim::dynamics::{self, BodySpec, LoadSpec, Settings, Stop, World};
+use std::sync::Arc;
+
+/// Runs with momentum already made (`kept`).
+static RUNS: Kept<dynamics::Report> = Kept::new(64);
+
+/// `dynamics::simulate`, kept by everything a run reads. One its time budget cut short is not
+/// kept: how far it got is a matter of the moment.
+pub(crate) fn run(world: &World, s: &Settings) -> Arc<dynamics::Report> {
+    let mut key = Key::new(2);
+    // Taken apart field by field, so that a new one cannot be left out unseen.
+    let World { bodies, floor, floor_friction, floor_restitution, gravity, joints, springs, loads } = world;
+    let Settings { dt, duration, budget, iterations, sleep, sleep_speed, sleep_time, impact_speed, wear_cell, margin, trace_every } = s;
+    key.word(bodies.len() as u64);
+    for b in bodies {
+        let BodySpec { name, mesh, density, fixed, velocity, spin, friction, restitution, sample_spacing } = b;
+        key.text(name);
+        key.mesh(&mesh.positions, &mesh.triangles);
+        [*density, *friction, *restitution, *sample_spacing].into_iter().for_each(|x| key.num(x));
+        key.word(*fixed as u64);
+        key.point(*velocity);
+        key.point(*spin);
+    }
+    let maybe = |key: &mut Key, x: Option<&[f64]>| {
+        key.word(x.is_some() as u64);
+        x.unwrap_or_default().iter().for_each(|x| key.num(*x));
+    };
+    maybe(&mut key, floor.map(|z| [z]).as_ref().map(|x| &x[..]));
+    key.num(*floor_friction);
+    key.num(*floor_restitution);
+    key.point(*gravity);
+    key.word(joints.len() as u64);
+    for j in joints {
+        let dynamics::JointSpec { name, body, base, point, kind, limits, spring, motor, friction } = j;
+        key.text(name);
+        key.word(*body as u64);
+        key.word(base.map_or(u64::MAX, |b| b as u64));
+        key.point(*point);
+        let (kind, axis) = match kind {
+            dynamics::JointKind::Ball => (0, Vec3::ZERO),
+            dynamics::JointKind::Hinge { axis } => (1, *axis),
+            dynamics::JointKind::Slide { axis } => (2, *axis),
+        };
+        key.word(kind);
+        key.point(axis);
+        maybe(&mut key, limits.map(|(a, b)| [a, b]).as_ref().map(|x| &x[..]));
+        maybe(&mut key, spring.map(|dynamics::JointSpring { k, rest, damping }| [k, rest, damping]).as_ref().map(|x| &x[..]));
+        maybe(&mut key, motor.map(|dynamics::Motor { stall, free_speed }| [stall, free_speed]).as_ref().map(|x| &x[..]));
+        let dynamics::JointFriction { coulomb, viscous } = friction;
+        key.num(*coulomb);
+        key.num(*viscous);
+    }
+    key.word(springs.len() as u64);
+    for x in springs {
+        let dynamics::SpringSpec { name, a, a_point, b, b_point, k, damping, rest } = x;
+        key.text(name);
+        key.word(*a as u64);
+        key.point(*a_point);
+        key.word(b.map_or(u64::MAX, |b| b as u64));
+        key.point(*b_point);
+        key.num(*k);
+        key.num(*damping);
+        maybe(&mut key, rest.map(|x| [x]).as_ref().map(|x| &x[..]));
+    }
+    key.word(loads.len() as u64);
+    for LoadSpec { body, point, force } in loads {
+        key.word(*body as u64);
+        key.point(*point);
+        key.point(*force);
+    }
+    [*dt, *duration, *sleep_speed, *sleep_time, *impact_speed, *wear_cell, *margin].into_iter().for_each(|x| key.num(x));
+    [budget.as_nanos() as u64, *iterations as u64, *sleep as u64, *trace_every as u64].into_iter().for_each(|x| key.word(x));
+    RUNS.get(key, || dynamics::simulate(world, s), |r| !matches!(r.stop, Stop::Budget { .. }))
+}
 
 /// The parts that stand together (the part and `with:`), merged into one body.
 struct Group {
@@ -164,7 +238,7 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         world.floor_friction = g.mu;
         let b = world.add(g.body("it"));
         world.loads.push(LoadSpec { body: b, point: at, force: d * f });
-        let r = dynamics::simulate(&world, &Settings { duration: 1.0, budget: std::time::Duration::from_millis(800), ..Settings::default() });
+        let r = run(&world, &Settings { duration: 1.0, budget: std::time::Duration::from_millis(800), ..Settings::default() });
         let br = &r.bodies[0];
         let tipped = br.tipped || br.tilt > 25.0;
         pass = !tipped;
@@ -216,14 +290,18 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     if g.hull.len() >= 3 && slope >= tip {
         return Ok(Answer::Verdict(false, format!("{detail}: it TIPS OVER. Widen the footprint {}, or lower the weight [tier: reduced (statics)]", crate::checks::heading(d))));
     }
-    // Rolling and sliding need momentum: tilt gravity down the slope, the easy way first.
-    let mut worst: Option<(f64, String, dynamics::Report)> = None;
-    for d in [d, -d, v3(-d.y, d.x, 0.0), v3(d.y, -d.x, 0.0)] {
+    // Rolling and sliding need momentum: tilt gravity down the slope, the easy way first (each
+    // way a run of its own, so on as many threads as there are).
+    let ways = [d, -d, v3(-d.y, d.x, 0.0), v3(d.y, -d.x, 0.0)];
+    let runs = ploceus_kernel::par::map(&ways, |&d| {
         let mut world = World::new().with_floor(g.floor);
         world.floor_friction = g.mu;
         world.gravity = (d * slope.sin() - Vec3::Z * slope.cos()) * dynamics::G;
         world.add(g.body("it"));
-        let r = dynamics::simulate(&world, &Settings { duration: 1.5, budget: std::time::Duration::from_millis(400), ..Settings::default() });
+        run(&world, &Settings { duration: 1.5, budget: std::time::Duration::from_millis(400), ..Settings::default() })
+    });
+    let mut worst: Option<(f64, String, Arc<dynamics::Report>)> = None;
+    for (d, r) in ways.into_iter().zip(runs) {
         let moved = r.bodies[0].moved;
         if worst.as_ref().is_none_or(|w| moved > w.0) {
             worst = Some((moved, crate::checks::heading(d), r));
@@ -305,7 +383,7 @@ pub(crate) fn survives_drop(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         let mut world = World::new().with_floor(low - 0.05);
         world.floor_restitution = 0.3;
         world.add(BodySpec::new("it", mesh).density(g.density).friction(g.mu).velocity(v3(0.0, 0.0, -v)));
-        let r = dynamics::simulate(&world, &Settings { duration: 0.05, budget: std::time::Duration::from_millis(250), sleep: false, impact_speed: 10.0, ..Settings::default() });
+        let r = run(&world, &Settings { duration: 0.05, budget: std::time::Duration::from_millis(250), sleep: false, impact_speed: 10.0, ..Settings::default() });
         if let Some(imp) = r.impacts.first() {
             // Back to the part as modelled, to name the corner.
             let (s2, c2) = (-ay).to_radians().sin_cos();

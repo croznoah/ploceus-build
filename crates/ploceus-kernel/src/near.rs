@@ -69,7 +69,7 @@ fn face_box(b: &Body, f: FaceId) -> (Vec3, Vec3) {
     for &l in &b.faces[f.ix()].loops {
         for &c in &b.loops[l.ix()].coedges {
             let e = &b.edges[b.coedges[c.ix()].edge.ix()];
-            let (p, q) = e.curve.bounds(e.t0, e.t1);
+            let (p, q) = crate::topo::edge_box(e);
             lo = lo.min(p);
             hi = hi.max(q);
         }
@@ -162,14 +162,14 @@ fn grazing_edge(x: &Body, y: &Body) -> Option<(String, FaceId, f64, crate::topo:
 /// Every straight edge of `x` nearly grazing a face of `y`: (edge, face of y, gap).
 pub(crate) fn grazing_edges(x: &Body, y: &Body) -> Vec<(crate::topo::EdgeId, FaceId, f64)> {
     let mut out = Vec::new();
+    let boxes: Vec<(Vec3, Vec3)> = (0..y.faces.len() as u32).map(|j| face_box(y, FaceId(j))).collect();
     for (ei, e) in x.edges.iter().enumerate() {
         let ploceus_geom::Curve::Line { origin, dir } = &e.curve else { continue };
         let (p, q) = (e.curve.eval(e.t0), e.curve.eval(e.t1));
         let pad = Vec3 { x: HI, y: HI, z: HI };
         let (lo, hi) = (p.min(q) - pad, p.max(q) + pad);
-        for j in 0..y.faces.len() as u32 {
-            let f = FaceId(j);
-            let (flo, fhi) = face_box(y, f);
+        for (j, &(flo, fhi)) in boxes.iter().enumerate() {
+            let f = FaceId(j as u32);
             let meet = lo.x <= fhi.x && flo.x <= hi.x && lo.y <= fhi.y && flo.y <= hi.y && lo.z <= fhi.z && flo.z <= hi.z;
             if !meet {
                 continue;

@@ -26,12 +26,14 @@ const MAX_POSES: usize = 100_000;
 const MAX_POINTS: usize = 150_000;
 
 /// Where a rigid plug stops: the corner it cannot turn, and how far along the passage it got.
+#[derive(Clone)]
 pub(crate) struct Stuck {
     pub at: Vec3,
     pub along: f64,
 }
 
 /// What the sweep found.
+#[derive(Clone)]
 pub(crate) enum Turn {
     /// It gets out (or there was no pose to start from).
     Through,

@@ -243,6 +243,23 @@ struct FaceGeom {
     hi: Vec3,
     /// `quick_box` of each of `edges`, made when first needed.
     edge_boxes: std::sync::OnceLock<Vec<(Vec3, Vec3)>>,
+    /// The face rebuilt with nothing cutting it.
+    whole: std::sync::OnceLock<Whole>,
+}
+
+/// A face as `Fuse::split_face` rebuilds it where the other body leaves it alone: every edge
+/// one piece, no section on it. That depends on the face alone, given which of its edges' ends
+/// are one vertex, so each later boolean the face goes through takes it from here.
+struct Whole {
+    /// Per coedge, the (start, end) vertices of its edge, numbered as they come.
+    ends: Vec<(u32, u32)>,
+    /// Per coedge, its pcurve.
+    pcs: Vec<PCurve>,
+    /// The sub-faces' loops, as coedges.
+    faces: Vec<Vec<Vec<usize>>>,
+    /// The point that stands for the face in `Fuse::classify` and its room, where the first
+    /// one tried does.
+    probe: std::sync::OnceLock<Option<(Vec2, f64)>>,
 }
 
 static FACES: crate::memo::FaceMemo<std::sync::Arc<FaceGeom>> = crate::memo::FaceMemo::new(8192);
@@ -303,7 +320,7 @@ impl FaceGeom {
             }
         }
         let pad = v3(10.0 * TOL, 10.0 * TOL, 10.0 * TOL);
-        FaceGeom { surf, sense: face.sense, loops, cache, poly, edges, lo: lo - pad, hi: hi + pad, edge_boxes: std::sync::OnceLock::new() }
+        FaceGeom { surf, sense: face.sense, loops, cache, poly, edges, lo: lo - pad, hi: hi + pad, edge_boxes: std::sync::OnceLock::new(), whole: std::sync::OnceLock::new() }
     }
 
     /// The face as the marching takes it.
@@ -333,6 +350,14 @@ impl FaceGeom {
         self.poly.unwrap_u(&self.surf, self.surf.project(p))
     }
 
+    /// `uv`, placed to about 1e-12 of a spline's domain: for tests by sampling.
+    fn uv_nearly(&self, p: Vec3) -> Vec2 {
+        match &self.surf {
+            Surface::Spline(sp) => self.poly.unwrap_u(&self.surf, sp.project_nearly(p)),
+            _ => self.uv(p),
+        }
+    }
+
     fn boundary_distance(&self, p: Vec3) -> f64 {
         self.edges
             .iter()
@@ -356,15 +381,6 @@ impl FaceGeom {
         let uv = self.surf.project(p);
         let n = self.surf.normal(uv.x, uv.y);
         if self.sense { n } else { -n }
-    }
-
-    fn boxes_overlap(&self, o: &FaceGeom) -> bool {
-        self.lo.x <= o.hi.x
-            && o.lo.x <= self.hi.x
-            && self.lo.y <= o.hi.y
-            && o.lo.y <= self.hi.y
-            && self.lo.z <= o.hi.z
-            && o.lo.z <= self.hi.z
     }
 }
 
@@ -426,7 +442,7 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
         if clear.borrow().iter().rev().any(|c| c.0.distance(x) < c.1) {
             return None;
         }
-        let quv = q.uv(x);
+        let quv = q.uv_nearly(x);
         if matches!(q.surf, Surface::Spline(_)) {
             let free = q.surf.eval(quv.x, quv.y).distance(x) - near - 1e-3;
             if free > 0.0 {
@@ -580,20 +596,68 @@ fn dist_to_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
 /// reach it, bounded by the tolerance the point itself came with (its edge's or operand
 /// vertex's), so a vertex is never wider than the entities it stands for. The decision is
 /// made here once, and every later stage uses the vertex index.
-#[derive(Default)]
 struct Pool {
     pts: Vec<Vec3>,
     /// Each point's local tolerance (at least `TOL`).
     tol: Vec<f64>,
-    /// The points by grid cell (`TOL` wide), so a lookup tries only the 27 cells round it.
-    grid: std::collections::HashMap<[i64; 3], Vec<usize>>,
+    /// The points by grid cell (`CELL` wide), so a lookup tries only the cells `TOL` round it.
+    grid: HashMap<[i64; 3], Vec<usize>, std::hash::BuildHasherDefault<CellHasher>>,
     /// Points whose tolerance exceeds `TOL` (few): checked one by one.
     wide: Vec<usize>,
+    /// `PLOCEUS_POOL_WATCH` (under `PLOCEUS_BOOL_DEBUG`): points added next to this one are
+    /// printed with where they came from.
+    watch: Option<Vec3>,
+}
+
+/// The pool's grid: many times `TOL`, so that most lookups are of one cell.
+const CELL: f64 = 16.0 * TOL;
+
+/// Spreads an index with one multiply.
+#[derive(Default)]
+struct IdHasher(u64);
+
+impl std::hash::Hasher for IdHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_usize(b as usize));
+    }
+    fn write_usize(&mut self, x: usize) {
+        self.0 = (self.0 ^ x as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 32)
+    }
+}
+
+/// Mixes a cell's three numbers with a multiply each.
+#[derive(Default)]
+struct CellHasher(u64);
+
+impl std::hash::Hasher for CellHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for c in bytes.chunks(8) {
+            let mut w = [0u8; 8];
+            w[..c.len()].copy_from_slice(c);
+            let m = u128::from(self.0 ^ u64::from_le_bytes(w)) * 0x9e37_79b9_7f4a_7c15_u128;
+            self.0 = (m as u64) ^ (m >> 64) as u64 ^ 0xa409_3822_299f_31d1;
+        }
+    }
+    fn write_usize(&mut self, _: usize) {}
+    fn finish(&self) -> u64 {
+        self.0
+    }
 }
 
 impl Pool {
+    fn new(debug: bool) -> Pool {
+        let watch = if debug { std::env::var("PLOCEUS_POOL_WATCH").ok() } else { None };
+        let watch = watch.and_then(|w| {
+            let c: Vec<f64> = w.split(',').filter_map(|x| x.parse().ok()).collect();
+            (c.len() == 3).then(|| v3(c[0], c[1], c[2]))
+        });
+        Pool { pts: Vec::new(), tol: Vec::new(), grid: HashMap::default(), wide: Vec::new(), watch }
+    }
     fn cell(p: Vec3) -> [i64; 3] {
-        [(p.x / TOL).floor() as i64, (p.y / TOL).floor() as i64, (p.z / TOL).floor() as i64]
+        [p.x, p.y, p.z].map(|x| (x / CELL).floor() as i64)
     }
     fn add(&mut self, p: Vec3) -> usize {
         self.add_tol(p, TOL)
@@ -603,14 +667,16 @@ impl Pool {
     /// first vertex added whose ball or `p`'s own reaches the other point.
     fn add_tol(&mut self, p: Vec3, tol: f64) -> usize {
         let tol = tol.max(TOL);
-        let c = Pool::cell(p);
         let mut found: Option<usize> = None;
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    if let Some(ids) = self.grid.get(&[c[0] + dx, c[1] + dy, c[2] + dz]) {
+        // (A little over `TOL`, for round-off.)
+        let g = v3(1.01 * TOL, 1.01 * TOL, 1.01 * TOL);
+        let (c0, c1) = (Pool::cell(p - g), Pool::cell(p + g));
+        for x in c0[0]..=c1[0] {
+            for y in c0[1]..=c1[1] {
+                for z in c0[2]..=c1[2] {
+                    if let Some(ids) = self.grid.get(&[x, y, z]) {
                         for &i in ids {
-                            if self.pts[i].distance(p) <= TOL && found.is_none_or(|f| i < f) {
+                            if found.is_none_or(|f| i < f) && self.pts[i].distance(p) <= TOL {
                                 found = Some(i);
                             }
                         }
@@ -619,11 +685,15 @@ impl Pool {
             }
         }
         // Wider balls: the pool's wide vertices, and every vertex when `p` itself is wide.
-        let wide: Box<dyn Iterator<Item = usize>> = if tol > TOL { Box::new(0..self.pts.len()) } else { Box::new(self.wide.clone().into_iter()) };
-        for i in wide {
+        let mut try_wide = |i: usize| {
             if found.is_none_or(|f| i < f) && self.pts[i].distance(p) <= tol.max(self.tol[i]) {
                 found = Some(i);
             }
+        };
+        if tol > TOL {
+            (0..self.pts.len()).for_each(&mut try_wide);
+        } else {
+            self.wide.iter().copied().for_each(&mut try_wide);
         }
         if let Some(i) = found {
             // Merged from outside the vertex's ball (within `p`'s): the ball grows to reach it.
@@ -636,18 +706,15 @@ impl Pool {
             }
             return i;
         }
-        if let Ok(w) = std::env::var("PLOCEUS_POOL_WATCH") {
-            let c: Vec<f64> = w.split(',').filter_map(|x| x.parse().ok()).collect();
-            if c.len() == 3 && std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() && p.distance(Vec3 { x: c[0], y: c[1], z: c[2] }) < 1e-2 {
-                eprintln!("pool add {p:?}\n{}", std::backtrace::Backtrace::force_capture());
-            }
+        if self.watch.is_some_and(|w| p.distance(w) < 1e-2) {
+            eprintln!("pool add {p:?}\n{}", std::backtrace::Backtrace::force_capture());
         }
         self.pts.push(p);
         self.tol.push(tol);
         if tol > TOL {
             self.wide.push(self.pts.len() - 1);
         }
-        self.grid.entry(c).or_default().push(self.pts.len() - 1);
+        self.grid.entry(Pool::cell(p)).or_default().push(self.pts.len() - 1);
         self.pts.len() - 1
     }
 
@@ -684,6 +751,8 @@ struct Piece {
     v1: usize,
     /// Local tolerance: the widest of the source edges that share the piece (at least `TOL`).
     tol: f64,
+    /// The source edge it was cut from first (its curve is that edge's).
+    from: usize,
 }
 
 impl Piece {
@@ -736,6 +805,8 @@ struct SubFace {
     loops: Vec<Vec<He>>,
     /// Names of other faces merged into this one.
     merged: Vec<Tag>,
+    /// It is the operand's face itself, untouched and in one part, as its `Whole` has it.
+    whole: bool,
 }
 
 // ---------------------------------------------------------------------------------------
@@ -762,6 +833,10 @@ struct Fuse {
     shells: bool,
     /// Look for pieces of sections missing between loose ends (`mend`).
     mending: bool,
+    /// `PLOCEUS_BOOL_DEBUG`: say what is done on stderr.
+    debug: bool,
+    /// Each operand's faces by where they are.
+    trees: [FaceTree; 2],
 }
 
 impl Fuse {
@@ -809,7 +884,8 @@ impl Fuse {
         for i in 0..b.faces.len() {
             faces.push(FaceData::new(b, 1, FaceId(i as u32), a.edges.len()));
         }
-        let mut pool = Pool::default();
+        let debug = std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some();
+        let mut pool = Pool::new(debug);
         for body in [a, b] {
             let caps = feature_caps(body);
             for (v, cap) in body.vertices.iter().zip(caps) {
@@ -848,6 +924,7 @@ impl Fuse {
             })
             .collect();
         let nf = faces.len();
+        let trees = [FaceTree::new(&faces[..n_a]), FaceTree::new(&faces[n_a..])];
         Ok(Fuse {
             faces,
             n_a,
@@ -856,11 +933,13 @@ impl Fuse {
             sections_on: vec![Vec::new(); nf],
             sec_faces: vec![None; a.edges.len() + b.edges.len()],
             same_domain: vec![Vec::new(); nf],
-            surfaces: [a.surfaces.clone(), b.surfaces.clone()],
+            surfaces: [a.surfaces.to_vec(), b.surfaces.to_vec()],
             touching: Vec::new(),
             imprint: false,
             shells: false,
             mending: false,
+            debug,
+            trees,
         })
     }
 
@@ -886,7 +965,7 @@ impl Fuse {
             }
         }
         if prof { eprintln!("  split_edges {:?} pieces {}", clock.elapsed(), pieces.len()); }
-        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+        if self.debug {
             self.debug_loose_ends(&pieces, &src_pieces[..n_edges], &src_pieces[n_edges..]);
         }
         let mut subs = Vec::new();
@@ -920,7 +999,7 @@ impl Fuse {
             }));
         }
         let mut pieces = pieces;
-        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+        if self.debug {
             self.debug_dump(&kept, &pieces);
         }
         // The refusal a contact split apart would have had (given if the split fails).
@@ -958,13 +1037,13 @@ impl Fuse {
         if let Some(e) = contact
             && (!crate::check::check(&body).is_valid() || !crate::mesh::tessellate(&body, &crate::mesh::MeshParams::default()).is_watertight())
         {
-            if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+            if self.debug {
                 eprintln!("contact split failed: {:?}; watertight {}", crate::check::check(&body).problems, crate::mesh::tessellate(&body, &crate::mesh::MeshParams::default()).is_watertight());
             }
             return Err(e);
         }
         let report = crate::check::check(&body);
-        if !report.is_valid() && std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+        if !report.is_valid() && self.debug {
             for (i, e) in body.edges.iter().enumerate() {
                 let n = body.coedges.iter().filter(|c| c.edge.0 as usize == i).count();
                 if n != 2 {
@@ -1099,12 +1178,13 @@ impl Fuse {
         // Face pairs whose boxes meet, worked out independently (on several threads), then
         // recorded in pair order: the result does not depend on the threads.
         let mut pairs = Vec::new();
+        let mut near: Vec<u32> = Vec::new();
         for ia in 0..self.n_a {
-            for ib in self.n_a..self.faces.len() {
-                let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
-                if !fa.boxes_overlap(fb) {
-                    continue;
-                }
+            let fa = &self.faces[ia];
+            self.trees[1].find(|lo, hi| fa.lo.x <= hi.x && lo.x <= fa.hi.x && fa.lo.y <= hi.y && lo.y <= fa.hi.y && fa.lo.z <= hi.z && lo.z <= fa.hi.z, &mut near);
+            near.sort_unstable();
+            for ib in near.iter().map(|&k| self.n_a + k as usize) {
+                let fb = &self.faces[ib];
                 if self.touching.iter().any(|(x, y)| {
                     (x.same_domain(&fa.surf, TOL) && y.same_domain(&fb.surf, TOL)) || (x.same_domain(&fb.surf, TOL) && y.same_domain(&fa.surf, TOL))
                 }) {
@@ -1175,7 +1255,7 @@ impl Fuse {
         let mut found: Vec<(usize, usize, Curve, f64, f64)> = Vec::new();
         let loose: Vec<usize> = Self::loose_ends(pieces, sections).into_iter().map(|x| x.0).collect();
         let points: Vec<Vec3> = loose.iter().map(|&v| self.pool.pts[v]).collect();
-        let debug = std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some();
+        let debug = self.debug;
         for &p in &points {
             if crate::budget::spent() {
                 break;
@@ -1220,7 +1300,7 @@ impl Fuse {
             }
         }
         for (ia, ib, c, t0, t1) in &found {
-            if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+            if self.debug {
                 eprintln!("mended {} x {}: {:?} -> {:?}, {:.3e} long", self.faces[*ia].tag, self.faces[*ib].tag, c.eval(*t0), c.eval(*t1), c.length(*t0, *t1));
             }
             let (fa, fb) = (&self.faces[*ia], &self.faces[*ib]);
@@ -1282,6 +1362,8 @@ impl Fuse {
             // Marched before for faces with exactly this content (an earlier boolean of this
             // build, or of the build before an edit): the same curves, without marching.
             Ssi::Unsupported(_) if let Some(cs) = crate::pair_cache::get(fa.key, fb.key) => return Ok(PairCut::Curves(cs)),
+            // Faces that keep clear of each other: nothing to march for.
+            Ssi::Unsupported(_) if crate::apart::apart(&fa.domain(), &fb.domain()) => crate::pair_cache::put(fa.key, fb.key, &out),
             Ssi::Unsupported(why) => {
                 // No closed form: march along the intersection inside the faces.
                 let tm = std::time::Instant::now();
@@ -1315,7 +1397,7 @@ impl Fuse {
                         }) {
                             continue;
                         }
-                        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+                        if self.debug {
                             eprintln!("march {} x {}: t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, c.eval(t0), c.eval(t1));
                         }
                         out.push((c.clone(), t0, t1));
@@ -1339,7 +1421,7 @@ impl Fuse {
                             }) {
                                 continue;
                             }
-                            if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+                            if self.debug {
                                 eprintln!("ruling {} x {}: t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, line.eval(t0), line.eval(t1));
                             }
                             found = true;
@@ -1361,7 +1443,7 @@ impl Fuse {
                 let cross = intersect::self_crossings(&fa.surf, &fb.surf);
                 for c in cs {
                     for (t0, t1) in split_at(&c, trim(&c, fa, fb), &cross) {
-                        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+                        if self.debug {
                             eprintln!("ssi {} x {}: {:?} t {t0}..{t1} -> {:?} {:?}", fa.tag, fb.tag, c, c.eval(t0), c.eval(t1));
                         }
                         out.push((c.clone(), t0, t1));
@@ -1383,7 +1465,8 @@ impl Fuse {
         let mut base = self.pool.pts.len();
         let mut by_x: Vec<(f64, usize)> = self.pool.pts.iter().enumerate().map(|(i, p)| (p.x, i)).collect();
         by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for s in self.src.clone() {
+        let src = std::mem::take(&mut self.src);
+        for (from, s) in src.iter().enumerate() {
             if self.pool.pts.len() > base + 256 {
                 base = self.pool.pts.len();
                 by_x = self.pool.pts.iter().enumerate().map(|(i, p)| (p.x, i)).collect();
@@ -1391,7 +1474,7 @@ impl Fuse {
             }
             let eps = param_eps(&s.curve);
             let mut ts = vec![s.t0, s.t1];
-            let (lo, hi) = src_box(&s);
+            let (lo, hi) = src_box(s);
             // A vertex lies on the edge where their tolerances overlap (the edge's tube and the
             // vertex's ball): wider than `src_box`'s pad, the box grows to match.
             let reach = s.tol.max(self.pool.wide.iter().map(|&i| self.pool.tol[i]).fold(TOL, f64::max));
@@ -1430,6 +1513,7 @@ impl Fuse {
                     v0,
                     v1,
                     tol: s.tol,
+                    from,
                 };
                 let key = (v0.min(v1), v0.max(v1));
                 let found = by_ends.get(&key).and_then(|cands| {
@@ -1469,6 +1553,7 @@ impl Fuse {
             }
             src_pieces.push(list);
         }
+        self.src = src;
         (pieces, src_pieces)
     }
 
@@ -1498,6 +1583,17 @@ impl Fuse {
     ) -> Result<Vec<SubFace>, KernelError> {
         crate::budget::guard("rebuilding faces in a boolean")?;
         let f = &self.faces[gi];
+        let whole = self.untouched(gi, pieces, src_pieces, extra);
+        if let Some((pids, ends)) = &whole
+            && let Some(w) = f.whole.get().filter(|w| w.ends == *ends)
+        {
+            let he = |&k: &usize| He { piece: pids[k], fwd: f.coedges[k].1, pc: w.pcs[k].clone() };
+            return Ok(w
+                .faces
+                .iter()
+                .map(|loops| SubFace { gi, sense: f.sense, loops: loops.iter().map(|l| l.iter().map(he).collect()).collect(), merged: f.merged.clone(), whole: w.faces.len() == 1 })
+                .collect());
+        }
         let fail = |m: String| {
             KernelError::new(format!("could not rebuild face {}: {m}", f.tag))
                 .at_stage(crate::FaultOp::Unknown, Stage::BuildSubfaces, crate::FaultKind::RebuildFace)
@@ -1580,7 +1676,7 @@ impl Fuse {
                 let p = &pieces[pid];
                 let m = p.curve.eval((p.t0 + p.t1) / 2.0);
                 let uv = f.surf.project(m);
-                if std::env::var("PLOCEUS_BOOL_DEBUG").is_ok() {
+                if self.debug {
                     eprintln!("piece {pid} {:?} t {}..{} mid {:?} off surface by {:e}", p.curve, p.t0, p.t1, m, f.surf.eval(uv.x, uv.y).distance(m));
                 }
                 let mut e = fail("section does not lie on the surface".into()).num("distance", f.surf.eval(uv.x, uv.y).distance(m)).place(m);
@@ -1597,7 +1693,7 @@ impl Fuse {
                 pc,
             });
         }
-        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+        if self.debug {
             eprintln!("split {} sense {}", f.tag, f.sense);
             for (k, h) in boundary.iter().chain(&inner).enumerate() {
                 let p = &pieces[h.piece];
@@ -1619,7 +1715,7 @@ impl Fuse {
             let (su, sv) = f.surf.derivs(uv.x, uv.y);
             su.length().min(sv.length())
         };
-        let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense, &singular, &metric).map_err(|t| {
+        let faces = trace(pieces, &self.pool, &boundary, &inner, f.sense, &singular, &metric, self.debug).map_err(|t| {
             let mut e = fail(t.why).kind(t.kind).num("pieces", (boundary.len() + inner.len()) as f64);
             if let Some(p) = t.at {
                 e = e.place(p);
@@ -1629,6 +1725,20 @@ impl Fuse {
             }
             e
         })?;
+        if let Some((pids, ends)) = &whole {
+            // (A seam's two coedges are told apart by their directions.)
+            let of: HashMap<(usize, bool), usize> = pids.iter().zip(&f.coedges).enumerate().map(|(k, (&p, c))| ((p, c.1), k)).collect();
+            let coedge = |h: &He| of.get(&(h.piece, h.fwd)).copied();
+            let faces: Option<Vec<Vec<Vec<usize>>>> = faces.iter().map(|ls| ls.iter().map(|l| l.iter().map(coedge).collect()).collect()).collect();
+            if let Some(faces) = faces
+                && of.len() == pids.len()
+            {
+                let _ = f.whole.set(Whole { ends: ends.clone(), pcs: boundary.iter().map(|h| h.pc.clone()).collect(), faces, probe: std::sync::OnceLock::new() });
+            }
+        }
+        // (The one kept may be of other ends, and a face in several parts has no one point that
+        // stands for it.)
+        let whole = faces.len() == 1 && whole.is_some_and(|(_, ends)| f.whole.get().is_some_and(|w| w.ends == ends));
         Ok(faces
             .into_iter()
             .map(|loops| SubFace {
@@ -1636,8 +1746,35 @@ impl Fuse {
                 sense: f.sense,
                 loops,
                 merged: f.merged.clone(),
+                whole,
             })
             .collect())
+    }
+
+    /// The pieces of face `gi`'s coedges where the other body leaves it alone: each edge one
+    /// piece, its own, with ends no wider than the resolution, and nothing lying on the face.
+    /// With them, their ends' vertices numbered as they come.
+    fn untouched(&self, gi: usize, pieces: &[Piece], src_pieces: &[Vec<(usize, bool)>], extra: &[usize]) -> Option<(Vec<usize>, Vec<(u32, u32)>)> {
+        if self.debug || !extra.is_empty() || !self.sections_on[gi].is_empty() || !self.same_domain[gi].is_empty() {
+            return None;
+        }
+        let mut seen: HashMap<usize, u32, std::hash::BuildHasherDefault<IdHasher>> = HashMap::default();
+        let mut number = |v: usize| {
+            let next = seen.len() as u32;
+            *seen.entry(v).or_insert(next)
+        };
+        let coedges = &self.faces[gi].coedges;
+        let (mut pids, mut ends) = (Vec::with_capacity(coedges.len()), Vec::with_capacity(coedges.len()));
+        for &(src, _, _) in coedges {
+            let &[(pid, true)] = src_pieces[src].as_slice() else { return None };
+            let (p, s) = (&pieces[pid], &self.src[src]);
+            if p.from != src || p.t0 != s.t0 || p.t1 != s.t1 || [p.tol, self.pool.tol[p.v0], self.pool.tol[p.v1]].iter().any(|&t| t != TOL) {
+                return None;
+            }
+            pids.push(pid);
+            ends.push((number(p.v0), number(p.v1)));
+        }
+        Some((pids, ends))
     }
 
     // ---- step 4: classify ----
@@ -1654,6 +1791,13 @@ impl Fuse {
     fn classify(&self, s: &SubFace, pieces: &[Piece]) -> Result<Probe, KernelError> {
         crate::budget::guard("sorting faces inside and outside in a boolean")?;
         let f = &self.faces[s.gi];
+        let known = if s.whole { f.whole.get() } else { None };
+        // An untouched face stands on the same point every time.
+        if let Some(&Some((uv, clear))) = known.and_then(|w| w.probe.get())
+            && let Ok(inside) = self.point_inside(1 - f.side, f.surf.eval(uv.x, uv.y))
+        {
+            return Ok(Probe { class: if inside { Class::In } else { Class::Out }, clear });
+        }
         let loops: Vec<UvLoop> = s
             .loops
             .iter()
@@ -1681,8 +1825,8 @@ impl Fuse {
                     return Ok(Probe { class: if same { Class::OnSame } else { Class::OnOpposite }, clear });
                 }
             }
-            let r = point_inside(other, p);
-            if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+            let r = self.point_inside(1 - f.side, p);
+            if self.debug {
                 let ps: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
                 eprintln!("classify {} at {p:?} (clear {clear:.3e}): inside {:?}; pieces {ps:?}", f.tag, r.as_ref().ok());
             }
@@ -1691,10 +1835,11 @@ impl Fuse {
         // The usual face has room: a point well inside it, far from every edge, decides.
         // (Triangulating it to find its biggest triangle cost more than the rest of the
         // boolean on faces with long sampled outlines.)
-        if let Some(uv) = FacePoly::new(&loops, &f.surf).deep_point()
-            && inside(uv)
-            && let c = clear(uv).0
-            && c >= WELL_CLEAR
+        let deep = FacePoly::new(&loops, &f.surf).deep_point().filter(|&uv| inside(uv)).map(|uv| (uv, clear(uv).0)).filter(|&(_, c)| c >= WELL_CLEAR);
+        if let Some(w) = known {
+            let _ = w.probe.set(deep);
+        }
+        if let Some((uv, c)) = deep
             && let Ok(p) = probe(uv, c)
         {
             return Ok(p);
@@ -1852,7 +1997,7 @@ impl Fuse {
                 }
             }
         }
-        let debug = checking || std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some();
+        let debug = checking || self.debug;
         let mut out = Vec::with_capacity(n);
         for (k, p) in probes.into_iter().enumerate() {
             let r = find(&mut parent, k);
@@ -1914,6 +2059,12 @@ impl Fuse {
                     && (g.boundary_distance(q) <= tol || crate::uvpoly::loops_contain_cached(&g.loops, &g.cache, uv) != Some(false))
             })
         })
+    }
+
+    /// Whether `p` is inside operand `side`.
+    fn point_inside(&self, side: usize, p: Vec3) -> Result<bool, KernelError> {
+        let faces = if side == 0 { &self.faces[..self.n_a] } else { &self.faces[self.n_a..] };
+        point_inside(faces, &self.trees[side], p)
     }
 
     /// How far `p` (on sub-face `s`) is from the sub-face's boundary and from the boundaries
@@ -2143,7 +2294,7 @@ impl Fuse {
                     }
                 }
                 // Senses are relative to each member's own plane frame; re-express on the rep's.
-                trace(pieces, &self.pool, &boundary, &[], sense, &|_| false, &|_| 1.0).map_err(|t| {
+                trace(pieces, &self.pool, &boundary, &[], sense, &|_| false, &|_| 1.0, self.debug).map_err(|t| {
                     let mut e = KernelError::new(format!(
                         "could not merge faces of {}: {}",
                         self.faces[rep_gi].tag, t.why
@@ -2208,7 +2359,7 @@ impl Fuse {
                     let (su, sv) = rep.surf.derivs(uv.x, uv.y);
                     su.length().min(sv.length())
                 };
-                match boundary.map(|b| trace(pieces, &self.pool, &b, &[], sense, &|uv| surface_singular_at(&rep.surf, uv), &metric)) {
+                match boundary.map(|b| trace(pieces, &self.pool, &b, &[], sense, &|uv| surface_singular_at(&rep.surf, uv), &metric, self.debug)) {
                     Some(Ok(faces)) if simple(&faces) => faces,
                     _ => {
                         for &m in &members {
@@ -2234,6 +2385,7 @@ impl Fuse {
                     sense: rep_sense,
                     loops,
                     merged: merged.clone(),
+                    whole: false,
                 });
             }
             for &m in &members {
@@ -2302,7 +2454,7 @@ impl Fuse {
                 }),
         };
         let Some((p, what)) = at else { return Ok(()) };
-        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+        if self.debug {
             eprintln!("zero thickness: edge {edge:?} uses {:?}", edge.map(|e| uses[&e]));
             for s in kept {
                 for h in s.loops.iter().flatten() {
@@ -2460,7 +2612,7 @@ impl Fuse {
         }
         let mut order: Vec<usize> = (0..m).collect();
         order.sort_by(|&x, &y| rad[x].0.total_cmp(&rad[y].0));
-        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+        if self.debug {
             for &x in &order {
                 let (k, _, _) = us[x];
                 eprintln!("radial at {at:?}: {} angle {:.9} material+ {} fwd {}", self.faces[kept[k].gi].tag, rad[x].0, rad[x].1, rad[x].2);
@@ -2923,7 +3075,7 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
             let along = matches!(c, Curve::Spline(_))
                 && [0.2, 0.5, 0.8].iter().all(|k| {
                     let p = ec.eval(e0 + (e1 - e0) * k);
-                    c.eval(c.project(p)).distance(p) <= TOL
+                    !c.clear_of(p, TOL) && c.eval(c.project(p)).distance(p) <= TOL
                 });
             for (s, t) in if along { Vec::new() } else { intersect::curves_near(c, ec, eb) } {
                 if rep_in(&ec, t, e0, e1, param_eps(&ec)).is_some() {
@@ -2936,6 +3088,9 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
                 }
             }
             for p in [ec.eval(e0), ec.eval(e1)] {
+                if c.clear_of(p, TOL) {
+                    continue;
+                }
                 let s = c.project(p);
                 if c.eval(s).distance(p) <= TOL {
                     ts.push(s);
@@ -3063,7 +3218,8 @@ fn split_at(c: &Curve, pieces: Vec<(f64, f64)>, pts: &[Vec3]) -> Vec<(f64, f64)>
     for (t0, t1) in pieces {
         let mut ts = vec![t0, t1];
         for &p in pts {
-            if let Some(t) = rep_in(c, c.project(p), t0, t1, eps)
+            if !c.clear_of(p, TOL)
+                && let Some(t) = rep_in(c, c.project(p), t0, t1, eps)
                 && c.eval(t).distance(p) <= TOL
                 && (t - t0).abs() > eps
                 && (t - t1).abs() > eps
@@ -3093,6 +3249,79 @@ pub fn classify_disagreements() -> usize {
     DISAGREE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The boxes of one operand's faces in a tree, so that a ray or a box looks only at the faces
+/// near it. A node's box holds its children's.
+struct FaceTree {
+    nodes: Vec<TreeNode>,
+    order: Vec<u32>,
+    boxes: Vec<(Vec3, Vec3)>,
+}
+
+struct TreeNode {
+    lo: Vec3,
+    hi: Vec3,
+    /// The faces under it, in `order`.
+    from: u32,
+    to: u32,
+    /// Its second child (the first follows it); 0 for a leaf.
+    second: u32,
+}
+
+impl FaceTree {
+    fn new(faces: &[FaceData]) -> FaceTree {
+        let mut t = FaceTree { nodes: Vec::new(), order: (0..faces.len() as u32).collect(), boxes: faces.iter().map(|f| (f.lo, f.hi)).collect() };
+        if !faces.is_empty() {
+            t.build(0, faces.len());
+        }
+        t
+    }
+
+    fn build(&mut self, from: usize, to: usize) {
+        let (mut lo, mut hi) = self.boxes[self.order[from] as usize];
+        for &i in &self.order[from + 1..to] {
+            let b = self.boxes[i as usize];
+            lo = lo.min(b.0);
+            hi = hi.max(b.1);
+        }
+        let id = self.nodes.len();
+        self.nodes.push(TreeNode { lo, hi, from: from as u32, to: to as u32, second: 0 });
+        if to - from <= 4 {
+            return;
+        }
+        let e = hi - lo;
+        let axis = if e.x >= e.y && e.x >= e.z { 0 } else if e.y >= e.z { 1 } else { 2 };
+        let boxes = &self.boxes;
+        let mid = |i: u32| boxes[i as usize].0[axis] + boxes[i as usize].1[axis];
+        let half = (to - from) / 2;
+        self.order[from..to].select_nth_unstable_by(half, |&a, &b| mid(a).total_cmp(&mid(b)));
+        self.build(from, from + half);
+        self.nodes[id].second = self.nodes.len() as u32;
+        self.build(from + half, to);
+    }
+
+    /// The faces whose boxes `meets` takes (a box in a box it takes must not be needed where
+    /// the outer one is refused), into `out`.
+    fn find(&self, meets: impl Fn(Vec3, Vec3) -> bool, out: &mut Vec<u32>) {
+        out.clear();
+        let mut stack = [0u32; 64];
+        let mut n = usize::from(!self.nodes.is_empty());
+        while n > 0 {
+            n -= 1;
+            let k = stack[n] as usize;
+            let node = &self.nodes[k];
+            if !meets(node.lo, node.hi) {
+                continue;
+            }
+            if node.second == 0 {
+                out.extend(self.order[node.from as usize..node.to as usize].iter().filter(|&&i| meets(self.boxes[i as usize].0, self.boxes[i as usize].1)));
+            } else {
+                (stack[n], stack[n + 1]) = (node.second, k as u32 + 1);
+                n += 2;
+            }
+        }
+    }
+}
+
 /// Point-in-solid by a ray against the faces of one body, counting crossings by their sign:
 /// leaving the solid (the outward normal along the ray) +1, entering -1. Along a ray from a
 /// point of a closed solid the sum is 1 inside and 0 outside; any other sum means a hit was
@@ -3100,7 +3329,7 @@ pub fn classify_disagreements() -> usize {
 /// parity alone would turn silently into the wrong answer: that direction is not trusted and
 /// the next one decides. Each crossing's sign is taken only where the ray is clearly not
 /// tangent, so it is free of round-off.
-fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
+fn point_inside(faces: &[FaceData], tree: &FaceTree, p: Vec3) -> Result<bool, KernelError> {
     const DIRS: [[f64; 3]; 7] = [
         [0.5773, 0.6251, 0.5254],
         [-0.3013, 0.8412, 0.4489],
@@ -3110,27 +3339,24 @@ fn point_inside(faces: &[FaceData], p: Vec3) -> Result<bool, KernelError> {
         [0.9013, 0.4012, 0.1634],
         [-0.2718, -0.9134, -0.3029],
     ];
+    let mut hits = Vec::new();
     'dir: for d in DIRS {
         let d = v3(d[0], d[1], d[2]).normalized();
         let mut wind = 0i32;
-        for f in faces {
-            // The ray misses the face's box (a little grown): it misses the face.
+        // Where the ray misses a face's box (a little grown), it misses the face.
+        let meets = |flo: Vec3, fhi: Vec3| {
             let (mut t0, mut t1) = (-1.0f64, f64::INFINITY);
-            for (o, dd, lo, hi) in [(p.x, d.x, f.lo.x, f.hi.x), (p.y, d.y, f.lo.y, f.hi.y), (p.z, d.z, f.lo.z, f.hi.z)] {
+            for (o, dd, lo, hi) in [(p.x, d.x, flo.x, fhi.x), (p.y, d.y, flo.y, fhi.y), (p.z, d.z, flo.z, fhi.z)] {
                 let (lo, hi) = (lo - 20.0 * TOL, hi + 20.0 * TOL);
-                if dd.abs() < 1e-300 {
-                    if o < lo || o > hi {
-                        t1 = -2.0;
-                    }
-                } else {
-                    let (a, b) = ((lo - o) / dd, (hi - o) / dd);
-                    t0 = t0.max(a.min(b));
-                    t1 = t1.min(a.max(b));
-                }
+                let (a, b) = ((lo - o) / dd, (hi - o) / dd);
+                t0 = t0.max(a.min(b));
+                t1 = t1.min(a.max(b));
             }
-            if t1 < t0 || t1 < -TOL {
-                continue;
-            }
+            !(t1 < t0 || t1 < -TOL)
+        };
+        // (In any order: a direction is given up at any doubtful face, else the crossings add up.)
+        tree.find(meets, &mut hits);
+        for f in hits.iter().map(|&k| &faces[k as usize]) {
             for s in intersect::ray_surface(p, d, &f.surf) {
                 let q = p + d * s;
                 if s <= TOL {
@@ -3215,6 +3441,7 @@ fn trace(
     sense: bool,
     singular: &dyn Fn(Vec2) -> bool,
     metric: &dyn Fn(Vec2) -> f64,
+    debug: bool,
 ) -> Result<Vec<Vec<Vec<He>>>, TraceErr> {
     let sigma = if sense { 1.0 } else { -1.0 };
     let m = |v: Vec2| v2(sigma * v.x, v.y);
@@ -3256,7 +3483,7 @@ fn trace(
         let (ta, tb) = p.range(h.fwd);
         let (va, vb) = p.ends(h.fwd);
         ends.push((node(va, h.pc.eval(ta)), node(vb, h.pc.eval(tb))));
-        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+        if debug {
             eprintln!("    he piece {} t {ta}..{tb} uv {:?} -> {:?}", h.piece, h.pc.eval(ta), h.pc.eval(tb));
         }
     }
@@ -3302,7 +3529,7 @@ fn trace(
     // along the same tangent, as tangent curves do.
     // The third value is a curvature estimate from a short chord, which still tells apart
     // curves that touch to higher order (curvatures equal); the fourth is its round-off.
-    let dir = |h: &He, at_start: bool| -> (f64, f64, f64, f64) {
+    let dir_made = |h: &He, at_start: bool| -> (f64, f64, f64, f64) {
         let p = &pieces[h.piece];
         let (ta, tb) = p.range(h.fwd);
         let (t, sgn) = if at_start {
@@ -3353,6 +3580,43 @@ fn trace(
         let e = c2 - c1;
         let k = 2.0 * c1.cross(e) / (c1.length() * e.length() * c2.length()).max(1e-300);
         (a1, k, lat, lat_tol)
+    };
+    // Each is asked for at every turn past its node, and a section's two half-edges run along
+    // one curve: worked out once per curve and end.
+    let dirs = std::cell::RefCell::new(vec![[None::<(f64, f64, f64, f64)>; 2]; hes.len()]);
+    let dir = |i: usize, at_start: bool| -> (f64, f64, f64, f64) {
+        let (k, end) = (twin[i].map_or(i, |t| t.min(i)), usize::from(at_start == hes[i].fwd));
+        if let Some(d) = dirs.borrow()[k][end] {
+            return d;
+        }
+        let d = dir_made(&hes[i], at_start);
+        dirs.borrow_mut()[k][end] = Some(d);
+        d
+    };
+    // `dir`'s angle alone, where it is plainly the derivative's: a step of `dir`'s first
+    // chord's length along the tangent stays by the curve (two evaluations, not a hundred).
+    let angles = std::cell::RefCell::new(vec![[None::<Option<f64>>; 2]; hes.len()]);
+    let plain_angle = |i: usize, at_start: bool| -> Option<f64> {
+        let (k, end) = (twin[i].map_or(i, |t| t.min(i)), usize::from(at_start == hes[i].fwd));
+        if let Some(a) = angles.borrow()[k][end] {
+            return a;
+        }
+        let h = &hes[i];
+        let (ta, tb) = pieces[h.piece].range(h.fwd);
+        let (t, sgn) = if at_start { (ta, (tb - ta).signum()) } else { (tb, (ta - tb).signum()) };
+        let d1 = m(h.pc.deriv_toward(t, sgn) * sgn);
+        let span = uv_span(&h.pc, ta, tb);
+        let (len, s) = (d1.length(), 1e-4 * span);
+        let straight = match h.pc {
+            PCurve::Line { .. } => len > 1e-6,
+            _ => {
+                let c = m(h.pc.eval(t + sgn * (s / len)) - h.pc.eval(t));
+                (c.length() - s).abs() < 0.1 * s && d1.cross(c).abs() < 1e-3 * len * s && d1.dot(c) > 0.0
+            }
+        };
+        let a = (straight && span > 1e-6).then(|| d1.y.atan2(d1.x));
+        angles.borrow_mut()[k][end] = Some(a);
+        a
     };
     // Curves touching to fourth order or more (a section touching a rim where a third face
     // is tangent to both) agree even on short chords: a curvature estimate from a chord a
@@ -3408,6 +3672,7 @@ fn trace(
 
     let mut used = vec![false; hes.len()];
     let mut cycles: Vec<Vec<usize>> = Vec::new();
+    let mut cws: Vec<(f64, usize)> = Vec::new();
     for start in 0..hes.len() {
         if !alive[start] || used[start] {
             continue;
@@ -3423,10 +3688,34 @@ fn trace(
             let others: Vec<usize> = out_of[n].iter().copied().filter(|&o| twin[cur] != Some(o)).collect();
             let only = (others.len() == 1 && !singular(nodes[n].1)).then(|| others[0]);
             // Turn as far clockwise as possible: smallest clockwise angle from the way back.
-            let (reference, k_ref, l_ref, lt_ref) = if only.is_some() { (0.0, 0.0, 0.0, 0.0) } else { dir(&hes[cur], false) };
-            let mut best: Option<((f64, f64, f64, f64), usize)> = only.map(|o| ((0.0, 0.0, 0.0, 0.0), o));
-            for &o in if only.is_some() { &[][..] } else { &out_of[n][..] } {
-                let (a, k, l, lt) = dir(&hes[o], true);
+            // Where every way on leaves in a direction of its own (none within `APART` of
+            // another or of the way back: past all that is told apart below by more than its
+            // angle), the angles settle it.
+            const APART: f64 = 3e-2;
+            // (At a singular point the way along its row is weighed against `dir`'s own angle.)
+            let plain = if only.is_some() || singular(nodes[n].1) {
+                None
+            } else {
+                (|| {
+                    let reference = plain_angle(cur, false)?;
+                    cws.clear();
+                    for &o in &others {
+                        cws.push(((reference - plain_angle(o, true)?).rem_euclid(TAU), o));
+                    }
+                    cws.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+                    let clear = cws.first()?.0 > APART && cws.last()?.0 < TAU - APART && cws.windows(2).all(|w| w[1].0 - w[0].0 > APART);
+                    clear.then(|| (reference, cws[0]))
+                })()
+            };
+            let settled = only.is_some() || plain.is_some();
+            let (reference, k_ref, l_ref, lt_ref) = match plain {
+                Some((r, _)) => (r, 0.0, 0.0, 0.0),
+                None if only.is_some() => (0.0, 0.0, 0.0, 0.0),
+                None => dir(cur, false),
+            };
+            let mut best: Option<((f64, f64, f64, f64), usize)> = only.map(|o| ((0.0, 0.0, 0.0, 0.0), o)).or(plain.map(|(_, (cw, o))| ((cw, 0.0, 0.0, 0.0), o)));
+            for &o in if settled { &[][..] } else { &out_of[n][..] } {
+                let (a, k, l, lt) = dir(o, true);
                 let mut cw = (reference - a).rem_euclid(TAU);
                 // Near-tangent directions come out of tangent intersections only to ~1e-8 rad,
                 // and from chords near a section's singular end only to ~1e-6.
@@ -3510,7 +3799,7 @@ fn trace(
                     let pick = out_of[pn]
                         .iter()
                         .map(|&o| {
-                            let c = (back - dir(&hes[o], true).0).rem_euclid(TAU);
+                            let c = (back - dir(o, true).0).rem_euclid(TAU);
                             (if c < 1e-9 { TAU } else { c }, o)
                         })
                         .min_by(|x, y| x.0.total_cmp(&y.0));
@@ -3527,7 +3816,7 @@ fn trace(
                 break;
             }
             if used[next] {
-                if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+                if debug {
                     for &c in &cyc {
                         eprintln!(
                             "  cyc he {c} piece {} fwd {} nodes {:?}",
@@ -3542,10 +3831,10 @@ fn trace(
                         eprintln!(
                             "    cand he {o} piece {} dir {:?}",
                             hes[o].piece,
-                            dir(&hes[o], true)
+                            dir(o, true)
                         );
                     }
-                    eprintln!("    ref {:?}", dir(&hes[cur], false));
+                    eprintln!("    ref {:?}", dir(cur, false));
                 }
                 let at = pool.pts[nodes[n].0];
                 return Err(TraceErr { why: format!("edges cross without a shared vertex near {at:?}"), kind: crate::FaultKind::CrossingEdges, at: Some(at), uv: Some(nodes[n].1) });
@@ -3555,7 +3844,7 @@ fn trace(
             }
             cur = next;
         }
-        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+        if debug {
             eprintln!(
                 "  cycle {:?}",
                 cyc.iter()
@@ -3763,6 +4052,7 @@ fn merge_collinear(
                 v0: far_p,
                 v1: far_q,
                 tol: p.tol.max(q.tol),
+                from: usize::MAX,
             };
             pieces.push(r.clone());
             let rid = pieces.len() - 1;

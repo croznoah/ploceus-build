@@ -7,6 +7,7 @@
 use crate::KernelError;
 use crate::topo::{Body, EdgeId, FaceId, VertexId};
 use ploceus_geom::PCurve;
+use std::f64::consts::TAU;
 
 const MATCH: f64 = 1e-7;
 
@@ -23,6 +24,15 @@ pub fn glue(a: &Body, fa: FaceId, b: &Body, fb: FaceId) -> Result<Body, KernelEr
     let mid = |body: &Body, e: EdgeId| {
         let ed = &body.edges[e.ix()];
         ed.curve.eval(0.5 * (ed.t0 + ed.t1))
+    };
+    // The point of an edge nearest `q`. (An arc's own range may lie a turn past where
+    // `project` counts from.)
+    let nearest = |ed: &crate::topo::Edge, q: ploceus_geom::Vec3| -> f64 {
+        let mut t = ed.curve.project(q);
+        if ed.curve.is_periodic() {
+            t += ((0.5 * (ed.t0 + ed.t1) - t) / TAU).round() * TAU;
+        }
+        t.clamp(ed.t0.min(ed.t1), ed.t0.max(ed.t1))
     };
     let pt = |body: &Body, v: VertexId| body.vertices[v.ix()].point;
     // Each edge of b's face: the edge of a's it lies on, and whether it runs the same way.
@@ -43,7 +53,7 @@ pub fn glue(a: &Body, fa: FaceId, b: &Body, fb: FaceId) -> Result<Body, KernelEr
             };
             // The middle on the other edge: at its own middle, or (the same curve made another
             // way, as a fitted section of an exact side) elsewhere along it.
-            let on = mid(a, o).distance(m) <= MATCH * (1.0 + m.length()) || od.curve.eval(od.curve.project(m).clamp(od.t0.min(od.t1), od.t0.max(od.t1))).distance(m) <= MATCH * (1.0 + m.length());
+            let on = mid(a, o).distance(m) <= MATCH * (1.0 + m.length()) || od.curve.eval(nearest(od, m)).distance(m) <= MATCH * (1.0 + m.length());
             on.then_some((o, same))
         });
         let Some((o, same)) = found else { return Err(fail("an edge of one face is not on the other")) };
@@ -51,7 +61,7 @@ pub fn glue(a: &Body, fa: FaceId, b: &Body, fb: FaceId) -> Result<Body, KernelEr
         for k in 1..8 {
             let q = ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / 8.0);
             let od = &a.edges[o.ix()];
-            if od.curve.eval(od.curve.project(q).clamp(od.t0.min(od.t1), od.t0.max(od.t1))).distance(q) > MATCH * (1.0 + q.length()) {
+            if od.curve.eval(nearest(od, q)).distance(q) > MATCH * (1.0 + q.length()) {
                 return Err(fail("an edge of one face leaves the other's"));
             }
         }
@@ -127,7 +137,7 @@ pub fn glue(a: &Body, fa: FaceId, b: &Body, fb: FaceId) -> Result<Body, KernelEr
                         let od = &a.edges[o.ix()];
                         let tm = 0.5 * (od.t0 + od.t1);
                         let ed = &b.edges[ce.edge.ix()];
-                        let hint = ce.pcurve.eval(ed.curve.project(od.curve.eval(tm)).clamp(ed.t0.min(ed.t1), ed.t0.max(ed.t1)));
+                        let hint = ce.pcurve.eval(nearest(ed, od.curve.eval(tm)));
                         let pc = crate::intersect::pcurve_for(&od.curve, surf, tm, hint).ok_or_else(|| fail("no pcurve for a shared edge"))?;
                         uses.push((o, ce.forward == same, pc));
                     }

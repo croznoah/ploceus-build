@@ -20,6 +20,7 @@ pub mod pose;
 
 use crate::loads::LoadCase;
 use crate::printer::Printer;
+use crate::reads::{Fp, Key, body_key};
 use crate::{CheckReport, Ev, Model, PartModel};
 use analyse::{Analysis, Kind, Prepared, Settings};
 use ploceus_geom::{Vec3, v3};
@@ -30,7 +31,7 @@ use ploceus_lang::units::trim;
 use pose::{Rot, SIDES};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 
 /// The mesh the analysis works on (the same as the other per-part checks).
 pub const MESH: MeshParams = MeshParams { chord_tol: 0.05, max_angle: 0.3 };
@@ -76,7 +77,9 @@ impl PartPrint {
 }
 
 thread_local! {
-    static CACHE: RefCell<HashMap<String, (Rc<Prepared>, Vec<Option<Analysis>>)>> = RefCell::new(HashMap::new());
+    /// By the body and what limits its printing ([`print_key`]): a part moved or changed after a
+    /// check looked at it is looked at again.
+    static CACHE: RefCell<HashMap<Key, Kept>> = RefCell::new(HashMap::new());
     /// The load cases, once read (checks run before then see none).
     static LOADS: RefCell<Vec<LoadCase>> = const { RefCell::new(Vec::new()) };
 }
@@ -84,6 +87,11 @@ thread_local! {
 /// The load cases known so far in this build.
 pub(crate) fn loads() -> Vec<LoadCase> {
     LOADS.with(|l| l.borrow().clone())
+}
+
+/// The load cases of the build this thread works for.
+pub(crate) fn set_loads(l: Vec<LoadCase>) {
+    LOADS.with(|x| *x.borrow_mut() = l);
 }
 
 /// Forget the parts of the last build (called as a build starts).
@@ -111,27 +119,62 @@ pub fn settings(p: &Printer, material: &str) -> Settings {
     Settings { nozzle: p.nozzle, layer: p.layer, max_bridge, max_hole }
 }
 
-/// The analysis of `pm` lying on `side`, worked out once per build.
+/// What one body was worked out as in this build: its mesh with its neighbours (made when
+/// first needed), and lying on each of [`SIDES`].
+#[derive(Default)]
+struct Kept {
+    prepared: OnceLock<Arc<Prepared>>,
+    sides: [Option<Analysis>; 6],
+}
+
+/// The key of everything an analysis reads: the body, and the printer's and material's limits.
+fn print_key(pm: &PartModel) -> Option<Key> {
+    let p = crate::printer::current();
+    Some(Fp::new("lying").key(body_key(pm.body.as_ref()?)).debug(&settings(&p, &material_of(pm, &p))).end())
+}
+
+/// The analysis of `pm` lying on `side`, worked out once per build. `seed`: its mesh, when the
+/// caller has it.
 fn analysis(pm: &PartModel, side: &str, seed: Option<&Mesh>) -> Option<Analysis> {
-    let body = pm.body.as_ref()?;
+    let key = print_key(pm)?;
+    analyses(pm, key, &[side], seed);
+    known(key, side)
+}
+
+/// The analysis `analyses` has made.
+fn known(key: Key, side: &str) -> Option<Analysis> {
     let k = SIDES.iter().position(|s| *s == side)?;
+    CACHE.with(|c| c.borrow().get(&key)?.sides[k].clone())
+}
+
+/// Makes the analyses of `pm` lying on `sides` that are not made yet, on all cores.
+fn analyses(pm: &PartModel, key: Key, sides: &[&str], seed: Option<&Mesh>) {
+    let Some(body) = pm.body.as_ref() else { return };
     let p = crate::printer::current();
     let s = settings(&p, &material_of(pm, &p));
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
-        let entry = c.entry(pm.name.clone()).or_insert_with(|| {
-            let mesh = seed.cloned().unwrap_or_else(|| ploceus_kernel::tessellate(body, &MESH));
-            (Rc::new(Prepared::new(body, mesh)), vec![None; SIDES.len()])
-        });
-        if entry.1[k].is_none() {
-            entry.1[k] = Some(analyse::analyse(&entry.0, side, &s));
+        let Kept { prepared, sides: done } = c.entry(key).or_default();
+        let todo: Vec<usize> = (0..SIDES.len()).filter(|&k| sides.contains(&SIDES[k]) && done[k].is_none()).collect();
+        let made = crate::cache::memo_all(
+            &todo,
+            |&k| Fp::new("side").key(key).int(k).end(),
+            |&k| analyse::analyse(prepared.get_or_init(|| Arc::new(Prepared::new(body, seed.cloned().unwrap_or_else(|| ploceus_kernel::tessellate(body, &MESH))))), SIDES[k], &s),
+        );
+        for (k, a) in todo.into_iter().zip(made) {
+            done[k] = Some(a);
         }
-        entry.1[k].clone()
     })
 }
 
-fn prepared(pm: &PartModel) -> Option<Rc<Prepared>> {
-    CACHE.with(|c| c.borrow().get(&pm.name).map(|e| e.0.clone()))
+/// The part's mesh with its neighbours, as its analyses use it.
+fn prepared(pm: &PartModel, seed: Option<&Mesh>) -> Option<Arc<Prepared>> {
+    let (key, body) = (print_key(pm)?, pm.body.as_ref()?);
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        let kept = c.entry(key).or_default();
+        Some(kept.prepared.get_or_init(|| Arc::new(Prepared::new(body, seed.cloned().unwrap_or_else(|| ploceus_kernel::tessellate(body, &MESH))))).clone())
+    })
 }
 
 /// The load paths through `part`: from each thing that holds it to where each load acts, unit
@@ -180,9 +223,13 @@ pub(crate) fn side_for(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>) 
         None => ("-z".into(), How::Modelled),
         Some("auto") => {
             let ps = paths(&pm.name, loads);
+            let key = print_key(pm);
+            if let Some(k) = key {
+                analyses(pm, k, &SIDES, seed);
+            }
             let best = SIDES
                 .iter()
-                .filter_map(|s| analysis(pm, s, seed).map(|a| (s.to_string(), score(&a, &ps, &p.bed))))
+                .filter_map(|s| known(key?, s).map(|a| (s.to_string(), score(&a, &ps, &p.bed))))
                 // As modelled wins a near tie, so the part is not turned for nothing.
                 .min_by(|x, y| (x.1 - if x.0 == "-z" { 5.0 } else { 0.0 }).total_cmp(&(y.1 - if y.0 == "-z" { 5.0 } else { 0.0 })));
             (best.map_or("-z".into(), |b| b.0), How::Auto)
@@ -195,12 +242,14 @@ pub(crate) fn side_for(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>) 
 pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>) -> Option<PartPrint> {
     pm.body.as_ref()?;
     let p = crate::printer::current();
+    let key = print_key(pm)?;
+    analyses(pm, key, &SIDES, seed);
     let (side, how) = side_for(pm, loads, seed);
-    let analysis = analysis(pm, &side, seed)?;
+    let analysis = known(key, &side)?;
     let mut sides = Vec::new();
     let mut small_feet = Vec::new();
     for s in SIDES {
-        if let Some(a) = self::analysis(pm, s, seed) {
+        if let Some(a) = known(key, s) {
             if small_foot(&a) {
                 small_feet.push(s.to_string());
             }
@@ -976,7 +1025,7 @@ fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&ploceus_lang
 /// gap, or a fit hole) the fit binds.
 fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], span: Span, p: &Printer, strict: bool, loads: &[LoadCase], ast: Option<&ploceus_lang::ast::Part>) -> Vec<Diag> {
     let mut out = Vec::new();
-    let Some(prep) = prepared(&ev.parts[i]) else { return out };
+    let Some(prep) = prepared(&ev.parts[i], meshes.get(i).and_then(|m| m.as_ref())) else { return out };
     let m = &prep.mesh;
     let rot = pp.rot();
     let up = rot.up();

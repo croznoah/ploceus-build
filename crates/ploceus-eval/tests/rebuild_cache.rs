@@ -194,3 +194,30 @@ fn several_files() {
     all(&["pinion", "wheel"], warm_and_fresh(&gears), "editing the gear file");
     let _ = std::fs::remove_dir_all(&work);
 }
+
+/// What a step made is used again only while everything it read is the same: a file it reads by
+/// way of a component in another file, and (its problems) where its own lines stand.
+#[test]
+fn what_a_step_read() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let work = std::env::temp_dir().join(format!("ploceus-steps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(work.join("fonts")).unwrap();
+    let main = work.join("tag.weave");
+    std::fs::write(work.join("badge.weave"), "component badge(t: 1) {\n  word = text(\"AB\", size: 10, h: t, font: \"fonts/f.ttf\")\n}\n").unwrap();
+    let design = "design tag \"a tag\"\nuse \"badge.weave\"\n\npart tag {\n  base = plate(40, 20, t: 3)\n  mark = add badge(t: 1) on base.top\n}\n\npart foot {\n  base = plate(10, 10, t: 3) at {x: 60}\n  thin = add block(0.3, 5, h: 6) on base.top\n}\n";
+    std::fs::write(&main, design).unwrap();
+    // No font there: the badge fails. Then it is there, and it builds; then it is gone again.
+    let built = |src: &str| ploceus_eval::evaluate_in(src, Some(&work));
+    let failed = |m: &ploceus_eval::Model| m.diags.iter().any(|d| d.code == "E0563");
+    assert!(failed(&built(design)));
+    let font = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ploceus-cli/assets/fonts/Figtree-400.ttf");
+    std::fs::copy(&font, work.join("fonts/f.ttf")).unwrap();
+    assert!(!failed(&built(design)), "the font is there now");
+    std::fs::remove_file(work.join("fonts/f.ttf")).unwrap();
+    assert!(failed(&built(design)), "the font is gone");
+    // Lines put in above: every problem is told at its line.
+    std::fs::write(&main, design.replacen("part tag", "// one\n// two\npart tag", 1)).unwrap();
+    assert!(!warm_and_fresh(&main).contains(&"foot".to_string()), "nothing the foot reads changed");
+    let _ = std::fs::remove_dir_all(&work);
+}

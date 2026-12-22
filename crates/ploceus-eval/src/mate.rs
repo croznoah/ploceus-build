@@ -901,10 +901,6 @@ fn solve_part(ev: &mut Ev, p: Pending, model: &mut Model) {
     let moved = (pose.t).length() > 1e-9 || turned > 1e-6;
     if moved {
         ev.parts[mover].place(&frame);
-        let tag = format!("mate {frame:?}");
-        if let Some(k) = ev.final_keys.get_mut(mover) {
-            *k = k.map(|k| crate::cache::mix(k, &[], tag.as_bytes()));
-        }
     }
     let how: Vec<String> = used.iter().map(|&i| lines[i].text.clone()).collect();
     let motion = if !moved {

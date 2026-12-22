@@ -3,6 +3,8 @@
 
 use crate::expr::{R, as_len};
 use crate::value::{EdgeSel, FaceSel, Head, PartRef, ShapeKind, Value};
+use crate::cache::{self, Made};
+use crate::reads::{Dep, Fp, Key, part_key};
 use crate::{Ev, FeatInfo, FeatureReport, Fail, Inst, PartModel, Status};
 use ploceus_geom::{Frame, Vec3, v2, v3};
 use ploceus_kernel::FaultKind;
@@ -11,6 +13,7 @@ use ploceus_lang::Diag;
 use ploceus_lang::ast::{Clause, ExprKind, Feature, FeatureOp, Mode, Part};
 use ploceus_lang::diag::{Span, suggest};
 use ploceus_lang::units::trim;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// How far a cutter starts outside the face it cuts into, so its top never lies in the face.
@@ -90,58 +93,107 @@ impl BallPlace {
 }
 
 impl Ev {
+    /// Build a part from its lines, whatever was built before.
     pub fn part(&mut self, p: &Part) -> PartModel {
-        self.part_from(p, None)
-    }
-
-    /// Build a part; with `keys` (one per feature line, see `cache`), start after the last line
-    /// whose part-so-far is in the rebuild cache, and keep the part after each line built.
-    pub(crate) fn part_from(&mut self, p: &Part, keys: Option<&[crate::cache::Key]>) -> PartModel {
         // `body = std.raspberry_pi_4b(…)`: a part from the standard library (see `stdparts`).
         if let Some(pm) = self.std_part(p) {
             return pm;
         }
-        let mut pm = PartModel {
-            name: p.name.name.clone(),
-            reference: p.modifiers.iter().any(|(k, _)| k.name == "reference"),
-            fixed: p.modifiers.iter().any(|(k, _)| k.name == "fixed"),
-            material: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), color: p.modifiers.iter().find(|(k, _)| k.name == "color").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())),
-            body: None,
-            features: Vec::new(),
-            feats: Vec::new(),
-            failed: Vec::new(),
-            screws: Vec::new(),
-            last_extent: None,
-            last_volume: None,
-            added: Vec::new(),
-            threads: Vec::new(),
-        water: None,
-            settles: None,
-            measured: std::sync::OnceLock::new(),
-            mechs: Vec::new(),
-        };
-        let mark = self.diags.len();
-        let keys = keys.filter(|k| k.len() == p.features.len());
-        let mut start = 0;
-        if let Some(keys) = keys
-            && let Some((i, (done, diags))) = keys.iter().enumerate().rev().find_map(|(i, k)| crate::cache::get_feature(*k).map(|c| (i, c)))
-        {
-            pm = done;
-            self.diags.extend(diags);
-            start = i + 1;
-        }
-        for (i, f) in p.features.iter().enumerate().skip(start) {
-            self.run_feature(&mut pm, &p.name.name, f);
-            if self.diags.len() > mark
-                && let Some(d) = self.diags.last_mut()
-            {
-                merge_blend_fix(d, p, i);
-            }
-            if let Some(keys) = keys {
-                crate::cache::put_feature(keys[i], &pm, &self.diags[mark..]);
-            }
+        let mut pm = PartModel::empty(p);
+        for i in 0..p.features.len() {
+            self.line(&mut pm, p, i);
         }
         pm
+    }
+
+    /// Build line `i` of a part.
+    fn line(&mut self, pm: &mut PartModel, p: &Part, i: usize) {
+        let mark = self.diags.len();
+        self.run_feature(pm, &p.name.name, &p.features[i]);
+        self.merge_last(p, i, mark);
+    }
+
+    /// The fix of line `i`'s last problem, when an earlier line and it are better made as one.
+    fn merge_last(&mut self, p: &Part, i: usize, mark: usize) {
+        if self.diags.len() > mark
+            && let Some(d) = self.diags.last_mut()
+        {
+            merge_blend_fix(d, p, i);
+        }
+    }
+
+    /// Build a part, taking from the rebuild cache the lines nothing has changed for (`cache`).
+    /// `text`: the file it is written in and where that file's spans start. Returns the part,
+    /// its key, and whether any of it was built.
+    pub(crate) fn part_kept(&mut self, p: &Part, text: (&str, u32)) -> (PartModel, Option<Key>, bool) {
+        let Some(around) = self.around else { return (self.part(p), None, true) };
+        let written = |sp: Span| text.0.get(sp.start.saturating_sub(text.1) as usize..sp.end.saturating_sub(text.1) as usize).unwrap_or(text.0);
+        let empty = PartModel::empty(p);
+        let mut key = part_key(&empty);
+        if crate::stdparts::is_std(p) {
+            // Built whole: its first line's features come from the library's file.
+            let k = Fp::new("library part").key(around).key(key).str(written(p.span)).end();
+            if let Some(s) = cache::find(k, self)
+                && let Some(pm) = s.part(p)
+            {
+                self.diags.extend(s.diags(p.span));
+                return (pm, Some(s.after), false);
+            }
+            let mark = self.diags.len();
+            self.reads.begin();
+            let pm = self.part(p);
+            if !pm.mechs.is_empty() {
+                // (Placed in the library's text, or this one's.)
+                self.reads.note(|| Dep::Text);
+            }
+            let read = self.reads.end();
+            key = part_key(&pm);
+            cache::keep(k, self, read, Made::Part(pm.clone(), Vec::new()), &self.diags[mark..], p.span, key);
+            return (pm, Some(key), true);
+        }
+        // The part so far: as built here, or as the last line taken from the cache left it.
+        let mut pm = Some(empty);
+        let mut kept: Option<Arc<cache::Step>> = None;
+        let mut any = false;
+        // Where its mechanisms were written, counted from their lines.
+        let mut lines = Fp::new("lines").end();
+        for (i, f) in p.features.iter().enumerate() {
+            let k = Fp::new("line").key(around).key(key).key(lines).str(written(f.span)).end();
+            let mark = self.diags.len();
+            if let Some(s) = cache::find(k, self)
+                && let Made::Part(_, at) = &s.made
+            {
+                self.diags.extend(s.diags(f.span));
+                self.merge_last(p, i, mark);
+                key = s.after;
+                lines = Fp::new("lines").debug(at).end();
+                kept = Some(s);
+                continue;
+            }
+            any = true;
+            let mut now = match kept.take() {
+                Some(s) => s.part(p).unwrap_or_else(|| PartModel::empty(p)),
+                None => pm.take().unwrap_or_else(|| PartModel::empty(p)),
+            };
+            self.reads.begin();
+            self.run_feature(&mut now, &p.name.name, f);
+            let at = cache::mech_lines(&now, p);
+            if at.is_none() {
+                self.reads.note(|| Dep::Text);
+            }
+            let read = self.reads.end();
+            key = part_key(&now);
+            let at = at.unwrap_or_default();
+            lines = Fp::new("lines").debug(&at).end();
+            cache::keep(k, self, read, Made::Part(now.clone(), at), &self.diags[mark..], f.span, key);
+            self.merge_last(p, i, mark);
+            pm = Some(now);
+        }
+        let pm = match kept {
+            Some(s) => s.part(p),
+            None => pm,
+        };
+        (pm.unwrap_or_else(|| PartModel::empty(p)), Some(key), any)
     }
 
     /// Build one feature line into the part and record its report.
@@ -1932,8 +1984,14 @@ impl Ev {
         // and slots later cut into it, which is easy to miss.
         let mine: Vec<&str> = sels.iter().flat_map(|s| s.a.iter().chain(s.b.iter().flatten())).map(|f| f.feature.as_str()).collect();
         let mut groups: Vec<(String, usize)> = Vec::new();
+        // (One pass over the body for the faces of all its edges: each edge asked on its own
+        // looks through the whole body.)
+        let mut sides: Vec<Vec<FaceId>> = vec![Vec::new(); body.edges.len()];
+        for (c, co) in body.coedges.iter().enumerate() {
+            sides[co.edge.ix()].push(body.face_of_coedge(ploceus_kernel::topo::CoedgeId(c as u32)));
+        }
         for &id in &ids {
-            let fs = body.edge_faces(id);
+            let fs = &sides[id.ix()];
             let feats: Vec<&str> = fs.iter().map(|f| body.faces[f.ix()].tag.feature.as_str()).collect();
             let other = feats.iter().find(|f| !mine.contains(f)).or(feats.last()).copied().unwrap_or("?").to_string();
             match groups.iter_mut().find(|(g, _)| *g == other) {
@@ -1950,7 +2008,7 @@ impl Ev {
         // thin wall, not something in its way.
         let mut adjacent: Vec<&str> = mine.clone();
         for &id in &ids {
-            for f in body.edge_faces(id) {
+            for f in &sides[id.ix()] {
                 let feat = body.faces[f.ix()].tag.feature.as_str();
                 if !adjacent.contains(&feat) {
                     adjacent.push(feat);
@@ -2203,64 +2261,28 @@ impl Ev {
     fn component_body(&mut self, cn: &str, args: &[(String, Value)], feature: &str, span: Span) -> R<Body> {
         let key = format!("{cn}{args:?}");
         let built = match self.comp_cache.get(&key) {
-            Some(r) => r.clone(),
+            Some((r, read)) => {
+                // What it was made from, this feature is made from too.
+                read.iter().for_each(|d| self.reads.note(|| d.clone()));
+                r.clone()
+            }
             None => {
                 if self.building.iter().any(|b| b == cn) {
                     return Err(Fail::D(Diag::error("E0561", format!("component `{cn}` uses itself"), span)));
                 }
-                let c = self.components.get(cn).cloned().expect("dispatched only for components");
                 let saved = self.vars.clone();
-                for (p, def) in &c.params {
-                    let v = match args.iter().find(|(k, _)| *k == p.name) {
-                        Some((_, v)) => v.clone(),
-                        None => match def {
-                            Some(e) => self.eval(e, None, true)?,
-                            None => unreachable!("checked when called"),
-                        },
-                    };
-                    self.vars.insert(p.name.clone(), v);
-                }
-                self.building.push(cn.to_string());
                 let n0 = self.diags.len();
-                let errs0 = self.diags.iter().filter(|d| d.severity == ploceus_lang::diag::Severity::Error).count();
-                let part = Part { name: c.name.clone(), modifiers: Vec::new(), features: c.features.clone(), span: c.span };
-                let pm = self.part(&part);
-                self.building.pop();
+                self.reads.begin();
+                let r = self.component_built(cn, args);
                 self.vars = saved;
-                let errs = self.diags.iter().filter(|d| d.severity == ploceus_lang::diag::Severity::Error).count() - errs0;
-                // From another file: its spans are in that file. Say it once, at the `use` line.
-                if let Some((file, _, at)) = self.comp_origin.get(cn).cloned() {
-                    let new = self.diags.split_off(n0);
-                    if let Some(d) = new.iter().find(|d| d.severity == ploceus_lang::diag::Severity::Error) {
-                        let line = self.sources.line_of(d.span, "", &file);
-                        let mut e = Diag::error("E0563", format!("component `{cn}` from `{file}` failed at {line}: {}", d.message), at);
-                        if let Some(f) = &d.fix {
-                            e = e.fix(f.clone());
-                        }
-                        self.diags.push(e);
-                    }
+                if self.diags.len() > n0 {
+                    // Its problems are told once, where it is used first: which use that is
+                    // depends on the lines above.
+                    self.reads.note(|| crate::reads::Dep::Text);
                 }
-                let r = match pm.body {
-                    Some(mut b) if errs == 0 && pm.failed.is_empty() => {
-                        let first = c.features.first().map(|f| f.name.name.clone()).unwrap_or_default();
-                        let rename = |t: &mut Tag| {
-                            if t.feature != first {
-                                t.role = format!("{}.{}", t.feature, t.role);
-                            }
-                            t.instance = 0;
-                        };
-                        for f in &mut b.faces {
-                            rename(&mut f.tag);
-                            for m in &mut f.merged {
-                                rename(m);
-                            }
-                        }
-                        Ok(b)
-                    }
-                    _ if self.comp_origin.contains_key(cn) => Err(format!("component `{cn}` did not build: the error is shown at the `use` line")),
-                    _ => Err(format!("component `{cn}` did not build: its errors are shown on its own lines")),
-                };
-                self.comp_cache.insert(key, r.clone());
+                let read = self.reads.end();
+                let r = r?;
+                self.comp_cache.insert(key, (r.clone(), read));
                 r
             }
         };
@@ -2275,6 +2297,62 @@ impl Ev {
                 b
             })
             .map_err(|m| Fail::D(Diag::error("E0562", m, span)))
+    }
+
+    /// The body a component makes for these arguments, or why there is none; its params are left
+    /// among the values (the caller puts them back).
+    fn component_built(&mut self, cn: &str, args: &[(String, Value)]) -> R<Result<Body, String>> {
+        self.vars.enter();
+        let c = self.components.get(cn).cloned().expect("dispatched only for components");
+        for (p, def) in &c.params {
+            let v = match args.iter().find(|(k, _)| *k == p.name) {
+                Some((_, v)) => v.clone(),
+                None => match def {
+                    Some(e) => self.eval(e, None, true)?,
+                    None => unreachable!("checked when called"),
+                },
+            };
+            self.vars.insert(p.name.clone(), v);
+        }
+        self.building.push(cn.to_string());
+        let n0 = self.diags.len();
+        let errs0 = self.diags.iter().filter(|d| d.severity == ploceus_lang::diag::Severity::Error).count();
+        let part = Part { name: c.name.clone(), modifiers: Vec::new(), features: c.features.clone(), span: c.span };
+        let pm = self.part(&part);
+        self.building.pop();
+        let errs = self.diags.iter().filter(|d| d.severity == ploceus_lang::diag::Severity::Error).count() - errs0;
+        // From another file: its spans are in that file. Say it once, at the `use` line.
+        if let Some((file, _, at)) = self.comp_origin.get(cn).cloned() {
+            let new = self.diags.split_off(n0);
+            if let Some(d) = new.iter().find(|d| d.severity == ploceus_lang::diag::Severity::Error) {
+                let line = self.sources.line_of(d.span, "", &file);
+                let mut e = Diag::error("E0563", format!("component `{cn}` from `{file}` failed at {line}: {}", d.message), at);
+                if let Some(f) = &d.fix {
+                    e = e.fix(f.clone());
+                }
+                self.diags.push(e);
+            }
+        }
+        Ok(match pm.body {
+            Some(mut b) if errs == 0 && pm.failed.is_empty() => {
+                let first = c.features.first().map(|f| f.name.name.clone()).unwrap_or_default();
+                let rename = |t: &mut Tag| {
+                    if t.feature != first {
+                        t.role = format!("{}.{}", t.feature, t.role);
+                    }
+                    t.instance = 0;
+                };
+                for f in &mut b.faces {
+                    rename(&mut f.tag);
+                    for m in &mut f.merged {
+                        rename(m);
+                    }
+                }
+                Ok(b)
+            }
+            _ if self.comp_origin.contains_key(cn) => Err(format!("component `{cn}` did not build: the error is shown at the `use` line")),
+            _ => Err(format!("component `{cn}` did not build: its errors are shown on its own lines")),
+        })
     }
 
     /// `fillet outside <size>`: every sharp outside edge of the part but hole rims, in whatever

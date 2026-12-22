@@ -41,11 +41,9 @@ impl BlendKind {
 /// A sharp crease between two curved faces (where two earlier blends meet in a mitre) that
 /// edge `e` runs into at its vertex `v`.
 fn crease_at(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId]) -> Option<EdgeId> {
-    (0..b.edges.len() as u32).map(EdgeId).find(|&o| {
-        let oe = &b.edges[o.ix()];
+    b.edges_at(v).iter().copied().find(|&o| {
         o != e
             && !picked.contains(&o)
-            && (oe.start == v || oe.end == v)
             && !edge_is_smooth(b, o)
             && b.edge_faces(o).iter().all(|&f| !flat(b.surface_of(f)))
     })
@@ -62,9 +60,9 @@ fn side_corner(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId]) -> Option<Ed
     let fs = b.edge_faces(e);
     let at_v = |o: EdgeId| {
         let oe = &b.edges[o.ix()];
-        o != e && oe.start != oe.end && (oe.start == v || oe.end == v)
+        o != e && oe.start != oe.end
     };
-    (0..b.edges.len() as u32).map(EdgeId).filter(|&o| at_v(o)).find(|&o| {
+    b.edges_at(v).iter().copied().filter(|&o| at_v(o)).find(|&o| {
         let ofs = b.edge_faces(o);
         let shared: Vec<FaceId> = ofs.iter().copied().filter(|f| fs.contains(f)).collect();
         if ofs.len() != 2 || shared.len() != 1 || edge_is_smooth(b, o) || picked.contains(&o) {
@@ -75,7 +73,7 @@ fn side_corner(b: &Body, e: EdgeId, v: VertexId, picked: &[EdgeId]) -> Option<Ed
         if flat(b.surface_of(a)) && flat(b.surface_of(g)) {
             return false;
         }
-        (0..b.edges.len() as u32).map(EdgeId).filter(|&n| at_v(n) && n != o).any(|n| {
+        b.edges_at(v).iter().copied().filter(|&n| at_v(n) && n != o).any(|n| {
             let nf = b.edge_faces(n);
             nf.contains(&c) && nf.contains(&g) && !edge_is_smooth(b, n)
         })
@@ -109,7 +107,53 @@ pub fn blend(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: &s
 /// passes (see `junction`).
 pub fn blend_sized(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let call = || crate::capture::Call::Blend { edges: edges.to_vec(), kind, size, feature: feature.to_string() };
-    crate::capture::watch(&[b], call, || crate::junction::guarded(b, edges, kind, size, feature))
+    crate::capture::watch(&[b], call, || kept(b, edges, kind, size, feature, || crate::junction::guarded(b, edges, kind, size, feature)))
+}
+
+/// A blend's fingerprint, and its result.
+type Kept = (crate::memo::FaceKey, Result<Body, KernelError>);
+
+/// `make()`, or its answer from the last few blends of exactly the same edges of the same
+/// body: `fillet outside` tries all edges at once, and may come back to the same ones after
+/// setting others aside. A result the time budget had a part in is not kept.
+fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, make: impl FnOnce() -> Result<Body, KernelError>) -> Result<Body, KernelError> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    const MOST: usize = 16;
+    static LAST: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());
+    if crate::pair_cache::is_cold() || crate::budget::over("rounding edges (a blend)") {
+        return make();
+    }
+    // The body key leaves names and the numbering of loops out; both reach the result.
+    let named = |salt: u64| {
+        let mut h = DefaultHasher::new();
+        salt.hash(&mut h);
+        for f in &b.faces {
+            (&f.tag, &f.merged, &f.loops).hash(&mut h);
+        }
+        for l in &b.loops {
+            (l.face, &l.coedges).hash(&mut h);
+        }
+        for s in &b.shells {
+            s.faces.hash(&mut h);
+        }
+        (feature, edges, kind == BlendKind::Chamfer, crate::rollball::g2(), crate::blend_end::on()).hash(&mut h);
+        let along = size.along.map(|(d, l, r)| [d.x, d.y, d.z, l, r].map(f64::to_bits));
+        (size.start.to_bits(), size.end.to_bits(), along, crate::rollball::fit_tol().to_bits()).hash(&mut h);
+        h.finish()
+    };
+    let key = crate::memo::body_key(b, &[named(1), named(2)]);
+    if let Some((_, r)) = LAST.lock().unwrap().iter().find(|x| x.0 == key) {
+        return r.clone();
+    }
+    let r = make();
+    if !crate::budget::spent() {
+        let mut last = LAST.lock().unwrap();
+        if last.len() >= MOST {
+            drop(last.remove(0));
+        }
+        last.push((key, r.clone()));
+    }
+    r
 }
 
 /// `blend_sized` without the result checks. Where the blend with flat caps at its open ends
@@ -275,7 +319,7 @@ fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body
             if faces.contains(&f) || !matches!(b.surface_of(f), Surface::Plane { .. }) {
                 continue;
             }
-            let own: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&x| b.edge_faces(x).contains(&f)).collect();
+            let own: Vec<EdgeId> = b.edges_of_face(f);
             if own.len() != 4 || b.faces[f.ix()].loops.len() != 1 {
                 continue;
             }
@@ -315,7 +359,7 @@ fn eaten_whole(b: &Body, edges: &[EdgeId], r: f64, feature: &str) -> Option<Body
     // rounds and mitres would leave creases where the rounds cross instead, a shape that is
     // not the limit of smaller sizes: leave those to the ordinary blend, which says why.
     for &f in &faces {
-        let own: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&x| b.edge_faces(x).contains(&f)).collect();
+        let own: Vec<EdgeId> = b.edges_of_face(f);
         for &x in &own {
             for v in [b.edges[x.ix()].start, b.edges[x.ix()].end] {
                 if edges.iter().filter(|&&y| b.edges[y.ix()].start == v || b.edges[y.ix()].end == v).count() >= 3 {
@@ -429,7 +473,7 @@ fn strips_across(b: &Body, edges: &[EdgeId], r: f64) -> (Vec<FaceId>, Vec<Vec3>,
             if faces.contains(&f) || !matches!(b.surface_of(f), Surface::Plane { .. }) {
                 continue;
             }
-            let own: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&x| b.edge_faces(x).contains(&f)).collect();
+            let own: Vec<EdgeId> = b.edges_of_face(f);
             if own.len() != 4 || b.faces[f.ix()].loops.len() != 1 {
                 continue;
             }
@@ -631,9 +675,9 @@ fn blend_edges(b: &Body, edges: &[EdgeId], kind: BlendKind, size: f64, feature: 
         let open_corner = edges.iter().any(|&e| {
             let ed = &b.edges[e.ix()];
             [ed.start, ed.end].iter().any(|&v| {
-                (0..b.edges.len() as u32).map(EdgeId).any(|o| {
+                b.edges_at(v).iter().any(|&o| {
                     let oe = &b.edges[o.ix()];
-                    !edges.contains(&o) && oe.start != oe.end && (oe.start == v || oe.end == v) && !edge_is_smooth(b, o)
+                    !edges.contains(&o) && oe.start != oe.end && !edge_is_smooth(b, o)
                 })
             })
         });
@@ -805,9 +849,9 @@ fn analytic(b: &Body, e: EdgeId) -> bool {
     // may touch that next face, which only the general blend follows.
     for (v, t) in [(edge.start, edge.t0), (edge.end, edge.t1)] {
         let along = edge.curve.deriv(t).normalized();
-        let leans = (0..b.edges.len() as u32).map(EdgeId).any(|o| {
+        let leans = b.edges_at(v).iter().any(|&o| {
             let oe = &b.edges[o.ix()];
-            if o == e || (oe.start != v && oe.end != v) || !edge_is_smooth(b, o) {
+            if o == e || !edge_is_smooth(b, o) {
                 return false;
             }
             let fs = b.edge_faces(o);
@@ -1685,7 +1729,7 @@ pub(crate) struct Side {
 }
 
 fn sides(b: &Body, e: EdgeId, at: f64) -> Result<[Side; 2], KernelError> {
-    let uses: Vec<_> = b.coedges.iter().enumerate().filter(|(_, c)| c.edge == e).map(|(i, _)| i).collect();
+    let uses: Vec<_> = b.coedges_on(e).iter().map(|c| c.ix()).collect();
     if uses.len() != 2 {
         return Err(KernelError::new(format!("edge {} is not between two faces", e.ix())));
     }

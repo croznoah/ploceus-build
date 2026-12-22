@@ -2,12 +2,12 @@
 //! Pcurves are sampled finely; this is only used to *locate* points, never to build geometry.
 
 use crate::topo::{Body, FaceId};
-use ploceus_geom::{PCurve, Surface, Vec2, Vec3, v2};
+use ploceus_geom::{Fingerprint, PCurve, Surface, Vec2, Vec3, v2};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 /// A loop of oriented pcurve pieces: (pcurve, t_from, t_to).
 pub type UvLoop = Vec<(PCurve, f64, f64)>;
@@ -26,19 +26,48 @@ fn sample_loop_fine(l: &UvLoop, fine: usize) -> Vec<Vec2> {
             PCurve::Circle { .. } => ((b - a).abs() / (TAU / 48.0)).ceil().max(2.0) as usize * fine,
             PCurve::OnSurface { .. } => ((b - a).abs() / (TAU / 96.0)).ceil().max(8.0) as usize * fine,
         };
-        // In order along the curve: each projection onto a spline face starts from the last.
-        let mut last: Option<Vec2> = None;
-        for k in 0..n {
-            let t = a + (b - a) * k as f64 / n as f64;
-            let uv = match last {
-                Some(near) => pc.eval_near(t, near),
-                None => pc.eval(t),
-            };
-            last = Some(uv);
-            out.push(uv);
-        }
+        out.extend_from_slice(&samples(pc, a, b, n)[..n]);
     }
     out
+}
+
+/// Points of a pcurve at n + 1 even steps from `a` to `b`, in order: each projection onto a
+/// spline face starts from the last. Every operation on a body asks for the same ones again
+/// (its faces' polygons, boxes and inside tests), and each is a projection, so those of
+/// projected pcurves are kept by the pcurve's content, as `memo` keeps face integrals.
+fn samples(pc: &PCurve, a: f64, b: f64, n: usize) -> Arc<[Vec2]> {
+    let make = || -> Arc<[Vec2]> {
+        let mut last: Option<Vec2> = None;
+        (0..=n)
+            .map(|k| {
+                let t = a + (b - a) * k as f64 / n as f64;
+                let uv = last.map_or_else(|| pc.eval(t), |near| pc.eval_near(t, near));
+                last = Some(uv);
+                uv
+            })
+            .collect()
+    };
+    if !matches!(pc, PCurve::OnSurface { .. }) || crate::pair_cache::is_cold() {
+        return make();
+    }
+    static TABLE: LazyLock<Mutex<HashMap<crate::memo::FaceKey, Arc<[Vec2]>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    let key = crate::memo::key_of(|h| {
+        pc.fingerprint(h);
+        a.fingerprint(h);
+        b.fingerprint(h);
+        n.fingerprint(h);
+    });
+    if let Some(v) = TABLE.lock().ok().and_then(|t| t.get(&key).cloned()) {
+        return v;
+    }
+    let v = make();
+    if let Ok(mut t) = TABLE.lock() {
+        if t.len() >= 8192 {
+            t.clear();
+        }
+        t.insert(key, v.clone());
+    }
+    v
 }
 
 pub fn face_loops(b: &Body, f: FaceId) -> Vec<UvLoop> {
@@ -115,6 +144,19 @@ struct Run {
 }
 const RUN: usize = 12;
 
+/// The crossings of a face's polygons with one line of constant v (see `FacePoly::row`).
+pub(crate) struct Row {
+    pub v: f64,
+    at: Vec<f64>,
+}
+
+impl Row {
+    /// What `FacePoly::contains` answers for (u, v).
+    pub fn contains(&self, u: f64) -> bool {
+        self.at.iter().filter(|&&x| x > u).count() % 2 == 1
+    }
+}
+
 impl FacePoly {
     pub fn new(loops: &[UvLoop], s: &Surface) -> FacePoly {
         Self::new_fine(loops, s, 1)
@@ -179,6 +221,21 @@ impl FacePoly {
         odd
     }
 
+    /// Where the boundary crosses the line at this v, to test many points on it.
+    pub(crate) fn row(&self, v: f64) -> Row {
+        let mut at = Vec::new();
+        for poly in &self.polys {
+            let n = poly.len();
+            for k in 0..n {
+                let (a, c) = (poly[k], poly[(k + 1) % n]);
+                if (a.y > v) != (c.y > v) {
+                    at.push(a.x + (v - a.y) / (c.y - a.y) * (c.x - a.x));
+                }
+            }
+        }
+        Row { v, at }
+    }
+
     /// Distance to the boundary in metric-scaled uv (≈ mm).
     pub fn boundary_distance(&self, p: Vec2) -> f64 {
         let (su, sv) = self.scale;
@@ -200,7 +257,7 @@ impl FacePoly {
             }
             out
         });
-        let far = |r: &Run| (r.lo.x - ps.x).max(ps.x - r.hi.x).max(0.0).hypot((r.lo.y - ps.y).max(ps.y - r.hi.y).max(0.0));
+        let far = |r: &Run| v2((r.lo.x - ps.x).max(ps.x - r.hi.x).max(0.0), (r.lo.y - ps.y).max(ps.y - r.hi.y).max(0.0)).length();
         let within = |r: &Run, best: f64| {
             let poly = &self.polys[r.poly as usize];
             let n = poly.len();
@@ -295,7 +352,7 @@ pub struct UvCache(Vec<Vec<OnceLock<Walk>>>);
 /// stretches it does not come near.
 #[derive(Debug)]
 struct Walk {
-    pts: Vec<Vec2>,
+    pts: Arc<[Vec2]>,
     /// Centre and half size.
     boxes: Vec<(Vec2, Vec2)>,
 }
@@ -305,16 +362,7 @@ const CHUNK: usize = 16;
 
 impl Walk {
     fn new(pc: &PCurve, lo: f64, hi: f64) -> Walk {
-        // In order: each projection onto a spline face starts from the last.
-        let mut last: Option<Vec2> = None;
-        let pts: Vec<Vec2> = (0..=CONTAIN_N)
-            .map(|k| {
-                let t = lo + (hi - lo) * k as f64 / CONTAIN_N as f64;
-                let uv = last.map_or_else(|| pc.eval(t), |near| pc.eval_near(t, near));
-                last = Some(uv);
-                uv
-            })
-            .collect();
+        let pts = samples(pc, lo, hi, CONTAIN_N);
         let boxes = (0..CONTAIN_N / CHUNK)
             .map(|c| {
                 let part = &pts[c * CHUNK..=(c + 1) * CHUNK];

@@ -21,6 +21,7 @@ use ploceus_kernel::{Mesh, ray_hits};
 use ploceus_lang::Diag;
 use ploceus_lang::ast::File;
 use ploceus_lang::units::trim;
+use std::cell::OnceCell;
 
 /// Drops and held parts followed per build, at most.
 const MAX_DROPS: usize = 3;
@@ -141,6 +142,41 @@ fn mounted_refs(ev: &Ev, file: &File, boxes: &[Option<(Vec3, Vec3)>]) -> Vec<boo
         .collect()
 }
 
+/// A part's mesh as `near` reads it: made once a build, for every pair the part is in.
+struct Surface<'a> {
+    mesh: &'a Mesh,
+    tree: OnceCell<crate::TriTree>,
+    points: OnceCell<Vec<Vec3>>,
+}
+
+impl Surface<'_> {
+    fn tree(&self) -> &crate::TriTree {
+        self.tree.get_or_init(|| crate::TriTree::new(self.mesh))
+    }
+    /// The points `crate::nearest` measures from: the vertices, and every millimetre along the
+    /// edges.
+    fn points(&self) -> &[Vec3] {
+        self.points.get_or_init(|| crate::edge_points(self.mesh))
+    }
+    /// `crate::nearest(self, other, 1.0) <= 0.8`: whether a point of this part is that near
+    /// the other's surface (`bb`: its box). The first one found settles it.
+    fn near(&self, other: &Surface, bb: (Vec3, Vec3)) -> bool {
+        let mut best = 1.0;
+        for &p in self.points() {
+            if (0..3).any(|k| p[k] < bb.0[k] - 1.0 || p[k] > bb.1[k] + 1.0) {
+                continue;
+            }
+            if let Some((d, _, _)) = other.tree().nearest_tri(p, best) && d < best {
+                best = d;
+                if best <= 0.8 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
 /// Returns how many parts it let go.
 pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Option<Mesh>], screwed: &[(String, String)]) -> usize {
     let n = ev.parts.len();
@@ -150,6 +186,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     }
     let boxes: Vec<Option<(Vec3, Vec3)>> = meshes.iter().map(|m| m.as_ref().and_then(crate::mesh_box)).collect();
     // Touching, or as close as a printed fit's play (as for the tipping note).
+    let surfaces: Vec<Option<Surface>> = meshes.iter().map(|m| m.as_ref().map(|mesh| Surface { mesh, tree: OnceCell::new(), points: OnceCell::new() })).collect();
     let mut touch: Vec<Option<bool>> = vec![None; n * n];
     let mut touching = |i: usize, j: usize| -> bool {
         if i == j {
@@ -163,9 +200,8 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             (Some(a), Some(b)) if !(0..3).any(|k| a.0[k] > b.1[k] + 1.0 || b.0[k] > a.1[k] + 1.0) => {
                 // Both ways: a big wall's corners are far from a small clip on it, and the
                 // answer must not hang on which was asked first.
-                let mut tmp = Vec::new();
-                let (a, b) = (meshes[i].as_ref().unwrap(), meshes[j].as_ref().unwrap());
-                crate::nearest(a, b, 1.0, &mut tmp).0 <= 0.8 || crate::nearest(b, a, 1.0, &mut tmp).0 <= 0.8
+                let (sa, sb) = (surfaces[i].as_ref().unwrap(), surfaces[j].as_ref().unwrap());
+                sa.near(sb, *b) || sb.near(sa, *a)
             }
             _ => false,
         };
@@ -291,7 +327,9 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         let mut under = false;
         let mut rays: Vec<Option<ploceus_kernel::Rays>> = ev.parts.iter().map(|p| p.body.as_ref().map(ploceus_kernel::Rays::new)).collect();
         for &p in m.positions.iter().filter(|p| p.z <= b.0.z + 0.5) {
-            for k in (0..n).filter(|&k| k != j) {
+            // Parts whose box is well clear of the point (a mesh is within a hair of its part)
+            // have nothing this close under it.
+            for k in (0..n).filter(|&k| k != j && boxes[k].is_none_or(|(lo, hi)| p.x > lo.x - 1.0 && p.x < hi.x + 1.0 && p.y > lo.y - 1.0 && p.y < hi.y + 1.0 && p.z < hi.z + 2.0)) {
                 let Some(ob) = ev.parts[k].body.as_ref() else { continue };
                 let o = p + v3(0.0, 0.0, 0.01);
                 for (t, f) in rays[k].as_mut().map_or_else(Vec::new, |r| r.hits(o, v3(0.0, 0.0, -1.0))) {

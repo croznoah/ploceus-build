@@ -220,6 +220,13 @@ pub(crate) fn move_part(pm: &mut PartModel, by: &Frame) {
     pm.last_extent = None;
 }
 
+/// Whether the part's first line is from the library.
+pub(crate) fn is_std(p: &Part) -> bool {
+    p.features.first().is_some_and(|f| matches!(&f.op, FeatureOp::Shape { mode: Mode::Base, shape, .. }
+        if matches!(&shape.kind, ExprKind::Call { callee, .. }
+            if matches!(&callee.kind, ExprKind::Field { base, .. } if matches!(&base.kind, ExprKind::Name(n) if n == "std")))))
+}
+
 impl Ev {
     /// A part whose first line is `name = std.<part>(…) [on …] [at …] [spin …]`: build it from
     /// the library, then the part's other lines. None for any other part.
@@ -359,6 +366,7 @@ impl Ev {
             }
         }
         let saved = self.vars.clone();
+        self.vars.enter();
         for file in &library().files {
             for item in &file.items {
                 if let Item::Let { name, value, .. } = item

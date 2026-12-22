@@ -58,7 +58,7 @@ pub fn g2() -> bool {
     G2.with(|c| c.get())
 }
 
-fn fit_tol() -> f64 {
+pub(crate) fn fit_tol() -> f64 {
     FIT_NOW.with(|f| f.get())
 }
 
@@ -1422,12 +1422,9 @@ fn crossing(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize, kind: Bl
         }
     };
     // The seam from the vertex.
-    let seam = (0..b.edges.len() as u32).map(EdgeId).find(|&o| {
-        let oe = &b.edges[o.ix()];
-        (oe.start == v || oe.end == v) && {
-            let fs = b.edge_faces(o);
-            fs.contains(&fp) && fs.contains(&fnx)
-        }
+    let seam = b.edges_at(v).iter().copied().find(|&o| {
+        let fs = b.edge_faces(o);
+        fs.contains(&fp) && fs.contains(&fnx)
     })?;
     let se = &b.edges[seam.ix()];
     let cx = &cxs[k];
@@ -1665,8 +1662,7 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
                     // Past a smooth edge of the face onto the face it runs on into (a ball's
                     // two halves): the blend would have to roll across it, which it does not
                     // yet; a smaller size only helps if it keeps clear of that edge.
-                    let across = b.edges.iter().enumerate().find_map(|(i, _)| {
-                        let e = EdgeId(i as u32);
+                    let across = b.edges_of_face(fa).into_iter().find_map(|e| {
                         let fs = b.edge_faces(e);
                         if fs.len() != 2 || !fs.contains(&fa) || fs.contains(&fb) || !crate::blend::edge_is_smooth(b, e) {
                             return None;
@@ -2054,9 +2050,9 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
         let chain_edges: Vec<EdgeId> = (0..m).filter(|&i| cxs[i].vertex.is_none()).map(|i| segs[i].edge).collect();
         let own = |face: FaceId, other: FaceId, p: Vec3| -> Option<(Curve, f64, f64)> {
             let v = end_vertex?;
-            (0..b.edges.len() as u32).map(EdgeId).find_map(|o| {
+            b.edges_at(v).iter().find_map(|&o| {
                 let oe = &b.edges[o.ix()];
-                if (oe.start != v && oe.end != v) || chain_edges.contains(&o) {
+                if chain_edges.contains(&o) {
                     return None;
                 }
                 let fs = b.edge_faces(o);
@@ -2269,12 +2265,10 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
 /// Faces round vertex `v`.
 fn faces_at(b: &Body, v: VertexId) -> Vec<FaceId> {
     let mut out = Vec::new();
-    for (i, e) in b.edges.iter().enumerate() {
-        if e.start == v || e.end == v {
-            for f in b.edge_faces(EdgeId(i as u32)) {
-                if !out.contains(&f) {
-                    out.push(f);
-                }
+    for &e in b.edges_at(v) {
+        for f in b.edge_faces(e) {
+            if !out.contains(&f) {
+                out.push(f);
             }
         }
     }

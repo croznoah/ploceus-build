@@ -3,6 +3,8 @@
 //! Solids are exact: faces lie on planes, cylinders, cones, spheres and tori (NURBS later),
 //! bounded by exact edge curves. Meshes are produced only for display and export.
 
+mod apart;
+pub mod arena;
 pub mod blend;
 mod blend_end;
 mod blend_join;
@@ -65,6 +67,7 @@ pub mod thread_memo;
 pub mod times;
 pub mod topo;
 pub mod touch;
+mod tri_pairs;
 pub mod uvpoly;
 pub mod validate;
 

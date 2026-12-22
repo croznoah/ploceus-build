@@ -18,7 +18,7 @@
 
 use crate::KernelError;
 use crate::topo::{Body, FaceId};
-use crate::uvpoly::{face_loops, loops_contain, sample_loop};
+use crate::uvpoly::{contain_cache, face_loops, loops_contain_cached, sample_loop};
 use ploceus_geom::{Curve, Frame, PCurve, SplineCurve, SplineSurface, Surface, Track, Vec2, Vec3, v2, v3};
 use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -113,10 +113,12 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
         let loops = face_loops(b, f);
         let mut uvs: Vec<Vec2> = loops.iter().flat_map(sample_loop).collect();
         if let Some((lo, hi)) = uv_box(&uvs) {
+            // (One set of polylines for all the tests: making them is nearly all of a test.)
+            let cache = contain_cache(&loops);
             for i in 1..8 {
                 for j in 1..8 {
                     let uv = v2(lo.x + (hi.x - lo.x) * i as f64 / 8.0, lo.y + (hi.y - lo.y) * j as f64 / 8.0);
-                    if loops_contain(&loops, uv) == Some(true) {
+                    if loops_contain_cached(&loops, &cache, uv) == Some(true) {
                         uvs.push(uv);
                     }
                 }
@@ -215,7 +217,7 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
     // Edges.
     let uses = b.edge_uses();
     let mut out = b.clone();
-    out.surfaces = Vec::new();
+    out.surfaces = Vec::new().into();
     for g in &groups {
         out.surfaces.push(g.new.clone());
     }
@@ -692,10 +694,11 @@ fn body_samples(b: &Body) -> Vec<Vec3> {
             let loops = face_loops(b, FaceId(f as u32));
             let uvs: Vec<Vec2> = loops.iter().flat_map(sample_loop).collect();
             if let Some((lo, hi)) = uv_box(&uvs) {
+                let cache = contain_cache(&loops);
                 for i in 0..=6 {
                     for j in 0..=6 {
                         let uv = v2(lo.x + (hi.x - lo.x) * i as f64 / 6.0, lo.y + (hi.y - lo.y) * j as f64 / 6.0);
-                        if loops_contain(&loops, uv) != Some(false) {
+                        if loops_contain_cached(&loops, &cache, uv) != Some(false) {
                             out.push(s.eval(uv.x, uv.y));
                         }
                     }

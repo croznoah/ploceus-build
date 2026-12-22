@@ -248,8 +248,8 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Printer, Vec<Diag>) {
 pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
     let assumed = !p.given.contains(&"bed");
     let mut out = Vec::new();
-    for pm in ev.parts.iter().filter(|x| !x.reference && !x.fixed) {
-        let Some((lo, hi)) = pm.body.as_ref().and_then(|b| b.bounds()) else { continue };
+    for (i, pm) in ev.parts.iter().enumerate().filter(|(_, x)| !x.reference && !x.fixed) {
+        let Some((lo, hi)) = ev.parts.bounds(i) else { continue };
         let d = hi - lo;
         let part = file.items.iter().find_map(|i| if let Item::Part(q) = i && q.name.name == pm.name { Some(q) } else { None });
         let side = crate::printing::side_for(pm, &[], None).0;

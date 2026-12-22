@@ -188,3 +188,31 @@ fn overlapping_copies_are_joined_and_apart_ones_kept_apart() {
     assert!((mass_props(&one).volume - mass_props(&seq).volume).abs() < 1e-9 * mass_props(&seq).volume);
     assert_eq!(topology(&one).solids, 2);
 }
+
+#[test]
+fn faces_remembered_from_earlier_booleans_and_meshes_change_nothing() {
+    // A block that takes one tool after another: most faces go through each boolean untouched
+    // and are answered from what was kept of them. Moving a tool cuts other faces, and leaves
+    // alone some that were cut before.
+    let build = |x: f64| {
+        let block = extrude(&Frame::WORLD, &Profile::rounded_rect(60.0, 30.0, 4.0), 8.0, &ExtrudeNames::new("block")).unwrap();
+        let mut b = block;
+        for k in 0..4 {
+            b = boolean(&b, &cyl(-21.0 + 14.0 * k as f64, x, 5.0, 12.0, "holes"), BoolOp::Subtract).unwrap();
+        }
+        // A bump on the top, a slot through two holes, and one across the whole block (in two
+        // parts, its long faces cut apart).
+        b = boolean(&b, &cyl(0.0, -x, 6.0, 14.0, "bump"), BoolOp::Union).unwrap();
+        b = boolean(&b, &extrude(&Frame::WORLD.offset(v3(-14.0, x, 5.0)), &Profile::rect(16.0, 3.0), 9.0, &ExtrudeNames::new("slot")).unwrap(), BoolOp::Subtract).unwrap();
+        b = boolean(&b, &extrude(&Frame::WORLD.offset(v3(14.0, 0.0, -1.0)), &Profile::rect(2.0, 40.0), 20.0, &ExtrudeNames::new("saw")).unwrap(), BoolOp::Subtract).unwrap();
+        let meshes = [0.05, 0.01].map(|chord_tol| tessellate(&b, &MeshParams { chord_tol, max_angle: 0.3 }));
+        let m = mass_props(&b);
+        (format!("{b:?}"), meshes.map(|m| format!("{:?} {:?}", m.positions, m.triangles)), m.volume.to_bits())
+    };
+    let cold: Vec<_> = [5.0, 6.0].map(|x| pair_cache::cold(|| build(x))).into();
+    for _ in 0..2 {
+        for (x, want) in [5.0, 6.0].into_iter().zip(&cold) {
+            assert!(build(x) == *want, "a build at {x} after others differs from one from nothing");
+        }
+    }
+}

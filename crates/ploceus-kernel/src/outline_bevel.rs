@@ -71,7 +71,7 @@ fn join_split_sides(b: &Body, f: FaceId, cs: &[CoedgeId], segs: Vec<Seg>) -> (Ve
         let (a, c) = (cs[k], cs[(k + 1) % n]);
         let v = b.coedge_start(c);
         let (ea, ec) = (b.coedges[a.ix()].edge, b.coedges[c.ix()].edge);
-        let only_two = (0..b.edges.len() as u32).map(EdgeId).filter(|&o| b.edges[o.ix()].start == v || b.edges[o.ix()].end == v).all(|o| o == ea || o == ec);
+        let only_two = b.edges_at(v).iter().all(|&o| o == ea || o == ec);
         let same_wall = matches!((other_face(b, ea, f), other_face(b, ec, f)), (Some(x), Some(y)) if x == y);
         let same_curve = match (&segs[k], &segs[(k + 1) % n]) {
             (Seg::Line { a: a0, b: b0, .. }, Seg::Line { a: a1, b: b1, .. }) => (*b0 - *a0).normalized().cross((*b1 - *a1).normalized()).abs() < 1e-9 && (*b0 - *a1).length() < 1e-7,
@@ -337,9 +337,8 @@ fn sharp_by_curved_at(b: &Body, f: FaceId, ca: CoedgeId, cb: CoedgeId) -> bool {
         }
         let v = b.coedge_start(cb);
         // The edge between the two walls at the corner, if sharp.
-        (0..b.edges.len() as u32).map(EdgeId).any(|o| {
-            let oe = &b.edges[o.ix()];
-            (oe.start == v || oe.end == v) && o != ea && o != eb && {
+        b.edges_at(v).iter().any(|&o| {
+            o != ea && o != eb && {
                 let fs = b.edge_faces(o);
                 fs.contains(&wa) && fs.contains(&wb) && wa != wb && !crate::blend::edge_is_smooth(b, o)
             }
@@ -599,9 +598,9 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
         for &c in cs {
             let v = b.coedge_start(c);
             let p = b.vertices[v.ix()].point;
-            let up = (0..b.edges.len() as u32).map(EdgeId).find(|&o| {
+            let up = b.edges_at(v).iter().copied().find(|&o| {
                 let oe = &b.edges[o.ix()];
-                (oe.start == v || oe.end == v) && !b.edge_faces(o).contains(&f) && oe.start != oe.end
+                !b.edge_faces(o).contains(&f) && oe.start != oe.end
             });
             let q = match up {
                 Some(o) => {

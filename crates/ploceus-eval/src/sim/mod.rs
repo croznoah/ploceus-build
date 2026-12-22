@@ -452,7 +452,7 @@ fn probe_of(ev: &Ev, e: &Expr) -> Option<(usize, Vec3)> {
 pub(crate) struct Deferred {
     pub index: usize,
     pub expr: Expr,
-    pub vars: HashMap<String, Value>,
+    pub vars: crate::reads::Vars,
 }
 
 /// Run the simulations once the parts are built and the loads read: the checks that wait for

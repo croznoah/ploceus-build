@@ -86,7 +86,8 @@ pub fn cold<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-pub(crate) fn is_cold() -> bool {
+/// Whether this thread is working as if every result cache were empty (`cold`).
+pub fn is_cold() -> bool {
     COLD.with(std::cell::Cell::get)
 }
 

@@ -22,6 +22,8 @@ pub mod looks;
 mod rigid;
 mod settle;
 mod cache;
+mod ahead;
+mod reads;
 mod digest;
 mod expr;
 mod files;
@@ -73,6 +75,9 @@ pub use sockets::device_by_name;
 pub mod loops;
 pub mod sim;
 pub mod physics;
+mod kept;
+mod neartree;
+mod nnls;
 mod note;
 pub mod fixes;
 pub use note::Note;
@@ -81,7 +86,7 @@ use ploceus_geom::{Frame, Vec3};
 use ploceus_kernel::{Body, FacePlace};
 use ploceus_lang::ast::{File, Item};
 use ploceus_lang::{Diag, Severity};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Instant;
 pub use value::Value;
 
@@ -89,7 +94,7 @@ pub use digest::{digest, json, json_with};
 pub use budget::{DigestOpts, digest_with};
 pub use recover::{chains, recover};
 pub use files::{SourceFile, Sources};
-pub use cache::last_built;
+pub use cache::{last_built, uncached};
 
 #[derive(Clone)]
 pub struct Model {
@@ -202,6 +207,31 @@ pub struct PartModel {
 }
 
 impl PartModel {
+    /// The part before its first line.
+    pub(crate) fn empty(p: &ploceus_lang::ast::Part) -> PartModel {
+        let said = |w: &str| p.modifiers.iter().find(|(k, _)| k.name == w);
+        let value = |w: &str| said(w).and_then(|(_, v)| v.as_ref().map(|v| v.name.clone()));
+        PartModel {
+            name: p.name.name.clone(),
+            reference: said("reference").is_some(),
+            fixed: said("fixed").is_some(),
+            material: value("material"),
+            color: value("color"),
+            body: None,
+            features: Vec::new(),
+            feats: Vec::new(),
+            failed: Vec::new(),
+            screws: Vec::new(),
+            last_extent: None,
+            last_volume: None,
+            added: Vec::new(),
+            threads: Vec::new(),
+            water: None,
+            settles: None,
+            measured: std::sync::OnceLock::new(),
+            mechs: Vec::new(),
+        }
+    }
     pub(crate) fn measured(&self) -> Option<&(ploceus_kernel::MassProps, ploceus_kernel::Topology)> {
         let b = self.body.as_ref()?;
         Some(self.measured.get_or_init(|| ploceus_kernel::mass_and_topology(b)))
@@ -338,29 +368,32 @@ pub(crate) fn placed_box(f: &Frame, (lo, hi): (Vec3, Vec3)) -> (Vec3, Vec3) {
 }
 
 pub(crate) struct Ev {
-    pub vars: HashMap<String, Value>,
-    pub parts: Vec<PartModel>,
-    pub part_index: HashMap<String, usize>,
+    pub vars: reads::Vars,
+    pub parts: reads::Parts,
+    pub part_index: reads::Names,
     pub diags: Vec<Diag>,
-    /// `component` items by name, and bodies already built for a set of arguments.
-    pub components: HashMap<String, ploceus_lang::ast::Component>,
-    pub comp_cache: HashMap<String, Result<ploceus_kernel::Body, String>>,
+    /// What the step being built looks up in the four around this line (see `reads`).
+    pub reads: std::sync::Arc<reads::Reads>,
+    /// `component` items by name, and bodies already built for a set of arguments (each with
+    /// what building it read).
+    pub components: reads::Comps,
+    pub comp_cache: HashMap<String, (Result<ploceus_kernel::Body, String>, Vec<reads::Dep>)>,
     pub building: Vec<String>,
     /// The design file's folder, for `use "…"`.
     pub base_dir: Option<std::path::PathBuf>,
     /// Components from other files: the file's name, its text and the `use` line.
     pub comp_origin: HashMap<String, (String, String, ploceus_lang::diag::Span)>,
-    /// Each part's key in the rebuild cache, in file order (`None`: do not cache).
-    pub part_keys: Vec<Option<cache::PartKeys>>,
+    /// The rebuild cache's key of what every step of the file being built may read (`None`: do
+    /// not cache), and of all the design's text.
+    pub around: Option<cache::Key>,
+    pub text_key: cache::Key,
     /// The other files of the design (for naming a file and line in messages).
     pub sources: Sources,
     /// Each unit's values once its items are built (its assembly and hardware lines are read
     /// with them at the end).
-    pub scopes: Vec<HashMap<String, Value>>,
-    /// The unit that built each part, and the part's key with where it was placed (what parts
-    /// of other files that name it depend on).
+    pub scopes: Vec<reads::Vars>,
+    /// The unit that built each part.
     pub part_unit: Vec<usize>,
-    pub final_keys: Vec<Option<cache::Key>>,
     /// The values and placement each included unit was built with.
     pub unit_built: HashMap<usize, (Vec<String>, Option<Frame>)>,
     /// Structural checks waiting for the loads (`sim`).
@@ -405,7 +438,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         files::Plan::alone(&file, dir)
     };
     // The same text and folder as a build earlier in this process: that build's model.
-    let whole = if syntax_errors { None } else { cache::design_key(src, &file, dir, &plan.sources, &plan.dirs()) };
+    let whole = if syntax_errors { None } else { cache::design_key(src, dir, &plan.sources, &plan.dirs()) };
     let whole = whole.map(|k| match variant {
         Some(v) => cache::mix(k, &[], v.key().as_bytes()),
         None => k,
@@ -415,21 +448,23 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     if let Some(m) = whole.and_then(cache::get_model) {
         return Model { elapsed_ms: t0.elapsed().as_secs_f64() * 1e3, ..m };
     }
+    let reads = reads::Reads::new();
     let mut ev = Ev {
-        vars: HashMap::new(),
-        parts: Vec::new(),
-        part_index: HashMap::new(),
+        vars: reads::Vars::new(&reads),
+        parts: reads::Parts::new(&reads),
+        part_index: reads::Names::new(&reads),
         diags,
-        components: HashMap::new(),
+        components: reads::Comps::new(&reads),
+        reads,
         comp_cache: HashMap::new(),
         building: Vec::new(),
         base_dir: dir.map(|d| d.to_path_buf()),
         comp_origin: HashMap::new(),
-        part_keys: if syntax_errors { Vec::new() } else { cache::part_keys(src, &file, dir) },
+        around: None,
+        text_key: cache::mix(cache::text_key(src, &plan.sources), &[], variant.map(|v| v.key()).unwrap_or_default().as_bytes()),
         sources: plan.sources.clone(),
         scopes: Vec::new(),
         part_unit: Vec::new(),
-        final_keys: Vec::new(),
         unit_built: HashMap::new(),
         sim_checks: Vec::new(),
         endless: HashMap::new(),
@@ -491,7 +526,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     }
     model.diags = ev.diags;
     model.part_files = ev.part_unit.iter().map(|&u| plan.units[u].file).collect();
-    model.parts = ev.parts;
+    model.parts = ev.parts.into_vec();
     // Every variant, built and checked like the design (each on its own thread).
     if !todo.is_empty() {
         model.variants = variant::build_all(src, dir, &todo, &model);
@@ -531,7 +566,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     for (i, (name, _)) in plan.part_order().into_iter().enumerate() {
         ev.part_index.insert(name, i);
     }
-    ev.scopes = vec![HashMap::new(); plan.units.len()];
+    ev.scopes = vec![reads::Vars::new(&ev.reads); plan.units.len()];
     let given = over.clone();
     run_unit(ev, src, plan, 0, over, model);
     lap("phase: parts and checks");
@@ -550,6 +585,8 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let merged = (!plan.single()).then(|| plan.merged());
     let file = merged.as_ref().map_or(file, |m| &m.0);
     let units: Vec<usize> = merged.as_ref().map_or_else(Vec::new, |m| m.1.clone());
+    ahead::phases(ev, file);
+    lap("phase: ahead");
     validate::parts(ev, file);
     lap("phase: validate");
     let (pairs, clashes) = overlaps(ev, file);
@@ -761,15 +798,17 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
 fn gaps(ev: &Ev) -> Vec<String> {
     const REACH: f64 = 10.0;
     let params = ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.1 };
-    // Every part in a pair is meshed (on several threads); a part on its own, or with only
-    // other reference parts when it is one, is not.
     let n = ev.parts.len();
-    let paired: Vec<usize> = (0..n).filter(|&k| (0..n).any(|j| j != k && !(ev.parts[k].reference && ev.parts[j].reference))).collect();
-    let mut meshes: Vec<Option<ploceus_kernel::Mesh>> = (0..n).map(|_| None).collect();
-    for (k, m) in paired.iter().zip(ploceus_kernel::par::map(&paired, |&k| ev.parts[k].body.as_ref().map(|b| ploceus_kernel::tessellate(b, &params)))) {
-        meshes[*k] = m;
+    // Each part's mesh, made when a question about it was not answered before.
+    let meshes: Vec<std::sync::OnceLock<Option<ploceus_kernel::Mesh>>> = (0..n).map(|_| Default::default()).collect();
+    let mesh = |k: usize| meshes[k].get_or_init(|| ev.parts[k].body.as_ref().map(|b| ploceus_kernel::tessellate(b, &params))).as_ref();
+    // The box of every part in a pair (a part on its own, or with only other reference parts
+    // when it is one, is not looked at).
+    let paired: Vec<usize> = (0..n).filter(|&k| ev.parts[k].body.is_some() && (0..n).any(|j| j != k && !(ev.parts[k].reference && ev.parts[j].reference))).collect();
+    let mut boxes: Vec<Option<(Vec3, Vec3)>> = vec![None; n];
+    for (&k, b) in paired.iter().zip(cache::memo_all(&paired, |&k| reads::Fp::new("mesh box").key(ev.parts.body(k)).end(), |&k| mesh(k).and_then(mesh_box))) {
+        boxes[k] = b;
     }
-    let mesh = |k: usize| meshes[k].as_ref();
     let mut far = 0;
     // Pairs to measure, each with how far to look; measured on all cores, told in order.
     let mut pairs: Vec<(usize, usize, f64)> = Vec::new();
@@ -778,8 +817,7 @@ fn gaps(ev: &Ev) -> Vec<String> {
             if ev.parts[i].reference && ev.parts[j].reference {
                 continue;
             }
-            let (Some(a), Some(b)) = (mesh(i), mesh(j)) else { continue };
-            let (Some(ba), Some(bb)) = (mesh_box(a), mesh_box(b)) else { continue };
+            let (Some(ba), Some(bb)) = (boxes[i], boxes[j]) else { continue };
             if box_gap(&ba, &bb) > REACH {
                 far += 1;
                 continue;
@@ -805,15 +843,18 @@ fn gaps(ev: &Ev) -> Vec<String> {
             pairs.push((i, j, reach));
         }
     }
-    let found = ploceus_kernel::par::map(&pairs, |&(i, j, reach)| {
-        let (a, b) = (mesh(i).unwrap(), mesh(j).unwrap());
+    let key = |&(i, j, reach): &(usize, usize, f64)| reads::Fp::new("gap").key(ev.parts.body(i)).key(ev.parts.body(j)).num(reach).end();
+    // The distance, where it is, and where they touch in words.
+    let found = cache::memo_all(&pairs, key, |&(i, j, reach)| -> (f64, Vec3, String) {
+        let (Some(a), Some(b)) = (mesh(i), mesh(j)) else { return (f64::INFINITY, Vec3::ZERO, String::new()) };
         let mut touch: Vec<Vec3> = Vec::new();
         let (d1, p1) = nearest(a, b, reach, &mut touch);
         let (d2, p2) = nearest(b, a, reach, &mut touch);
-        if d1 <= d2 { (d1, p1, touch) } else { (d2, p2, touch) }
+        let (d, p) = if d1 <= d2 { (d1, p1) } else { (d2, p2) };
+        (d, p, if d < TOUCH { contact_areas(&touch) } else { String::new() })
     });
     let mut out = Vec::new();
-    for (&(i, j, _), (d, p, touch)) in pairs.iter().zip(&found) {
+    for (&(i, j, _), (d, p, areas)) in pairs.iter().zip(&found) {
         let (d, p) = (*d, *p);
         if !d.is_finite() {
             far += 1;
@@ -822,7 +863,7 @@ fn gaps(ev: &Ev) -> Vec<String> {
         let at = format!("({}, {}, {})", trim1(p.x), trim1(p.y), trim1(p.z));
         let (na, nb) = (&ev.parts[i].name, &ev.parts[j].name);
         if d < TOUCH {
-            out.push(format!("`{na}` touches `{nb}` {}", contact_areas(touch)));
+            out.push(format!("`{na}` touches `{nb}` {areas}"));
         } else {
             out.push(format!("`{na}` to `{nb}` {} mm at the closest, near {at}", trim2(d)));
         }
@@ -848,27 +889,25 @@ fn contact_areas(pts: &[Vec3]) -> String {
         }
         i
     }
-    let cell = |p: Vec3| ((p.x / LINK).floor() as i64, (p.y / LINK).floor() as i64, (p.z / LINK).floor() as i64);
-    let mut grid: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::new();
+    // Cells small enough that all the points in one are linked: only cells two apart or less
+    // can hold another point to link to, and only cells not joined yet are looked into.
+    const CELL: f64 = LINK * 0.57;
+    let cell = |p: Vec3| [(p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64, (p.z / CELL).floor() as i64];
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
     for (i, &p) in pts.iter().enumerate() {
         grid.entry(cell(p)).or_default().push(i);
     }
-    for (i, &p) in pts.iter().enumerate() {
-        let c = cell(p);
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    if let Some(v) = grid.get(&(c.0 + dx, c.1 + dy, c.2 + dz)) {
-                        for &j in v {
-                            if j > i && pts[j].distance(p) < LINK {
-                                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-                                if a != b {
-                                    parent[a] = b;
-                                }
-                            }
-                        }
-                    }
-                }
+    let mut cells: Vec<(&[i64; 3], &Vec<usize>)> = grid.iter().collect();
+    cells.sort_unstable();
+    for (_, v) in &cells {
+        v.iter().for_each(|&i| parent[i] = v[0]);
+    }
+    for (c, v) in &cells {
+        for (dx, dy, dz) in (0..125).map(|k| (k / 25 - 2, k / 5 % 5 - 2, k % 5 - 2)).filter(|d| *d > (0, 0, 0)) {
+            let Some(w) = grid.get(&[c[0] + dx, c[1] + dy, c[2] + dz]) else { continue };
+            let (a, b) = (root(&mut parent, v[0]), root(&mut parent, w[0]));
+            if a != b && v.iter().any(|&i| w.iter().any(|&j| pts[j].distance(pts[i]) < LINK)) {
+                parent[a] = b;
             }
         }
     }
@@ -1040,24 +1079,7 @@ pub(crate) fn nearest(a: &ploceus_kernel::Mesh, b: &ploceus_kernel::Mesh, reach:
     let (lo, hi) = (bb.0 - pad, bb.1 + pad);
     let tree = TriTree::new(b);
     let mut best = (reach, Vec3::default(), false);
-    // Vertices, and points every millimetre along edges: a straight edge has vertices only at
-    // its ends, and a lid on a rim or a phone on a lip touches along it.
-    let mut samples: Vec<Vec3> = a.positions.clone();
-    let mut seen = std::collections::HashSet::new();
-    for t in &a.triangles {
-        for k in 0..3 {
-            let (i, j) = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
-            if !seen.insert((i, j)) {
-                continue;
-            }
-            let (p, q) = (a.positions[i as usize], a.positions[j as usize]);
-            let n = (p.distance(q) / 1.0).floor() as usize;
-            for s in 1..=n {
-                samples.push(p + (q - p) * (s as f64 / (n + 1) as f64));
-            }
-        }
-    }
-    for &p in &samples {
+    for p in edge_points(a) {
         if p.x < lo.x || p.y < lo.y || p.z < lo.z || p.x > hi.x || p.y > hi.y || p.z > hi.z {
             continue;
         }
@@ -1073,6 +1095,27 @@ pub(crate) fn nearest(a: &ploceus_kernel::Mesh, b: &ploceus_kernel::Mesh, reach:
     if best.2 { (best.0, best.1) } else { (f64::INFINITY, Vec3::default()) }
 }
 
+/// A mesh's vertices, and points every millimetre along its edges: a straight edge has vertices
+/// only at its ends, and a lid on a rim or a phone on a lip touches along it.
+fn edge_points(a: &ploceus_kernel::Mesh) -> Vec<Vec3> {
+    let mut samples: Vec<Vec3> = a.positions.clone();
+    let mut seen = std::collections::HashSet::new();
+    for t in &a.triangles {
+        for k in 0..3 {
+            let (i, j) = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
+            if !seen.insert((i, j)) {
+                continue;
+            }
+            let (p, q) = (a.positions[i as usize], a.positions[j as usize]);
+            let n = (p.distance(q) / 1.0).floor() as usize;
+            for s in 1..=n {
+                samples.push(p + (q - p) * (s as f64 / (n + 1) as f64));
+            }
+        }
+    }
+    samples
+}
+
 /// A bounding-volume tree over a mesh's triangles, for nearest-point queries.
 pub(crate) struct TriTree {
     tris: Vec<[Vec3; 3]>,
@@ -1081,6 +1124,18 @@ pub(crate) struct TriTree {
     /// Each inner node's right child.
     right: Vec<usize>,
     order: Vec<usize>,
+    /// The triangles as `order` has them, each with its box.
+    placed: Vec<([Vec3; 3], Vec3, Vec3)>,
+    /// Where each triangle is in `order`.
+    place: Vec<u32>,
+}
+
+/// The squared distance from a point to a box.
+fn box_d2(p: Vec3, lo: &Vec3, hi: &Vec3) -> f64 {
+    let dx = (lo.x - p.x).max(p.x - hi.x).max(0.0);
+    let dy = (lo.y - p.y).max(p.y - hi.y).max(0.0);
+    let dz = (lo.z - p.z).max(p.z - hi.z).max(0.0);
+    dx * dx + dy * dy + dz * dz
 }
 
 impl TriTree {
@@ -1090,9 +1145,20 @@ impl TriTree {
             .iter()
             .map(|t| [m.positions[t[0] as usize], m.positions[t[1] as usize], m.positions[t[2] as usize]])
             .collect();
-        let mut t = TriTree { tris, nodes: Vec::new(), right: Vec::new(), order: (0..m.triangles.len()).collect() };
+        let mut t = TriTree { tris, nodes: Vec::new(), right: Vec::new(), order: (0..m.triangles.len()).collect(), placed: Vec::new(), place: vec![0; m.triangles.len()] };
         if !t.order.is_empty() {
             t.build(0, t.order.len());
+        }
+        t.placed = t
+            .order
+            .iter()
+            .map(|&k| {
+                let v = t.tris[k];
+                (v, v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]))
+            })
+            .collect();
+        for (at, &k) in t.order.iter().enumerate() {
+            t.place[k] = at as u32;
         }
         t
     }
@@ -1148,67 +1214,124 @@ impl TriTree {
         if self.nodes.is_empty() {
             return None;
         }
-        let box_d2 = |n: usize| {
-            let (lo, hi, _, _) = self.nodes[n];
-            let dx = (lo.x - p.x).max(p.x - hi.x).max(0.0);
-            let dy = (lo.y - p.y).max(p.y - hi.y).max(0.0);
-            let dz = (lo.z - p.z).max(p.z - hi.z).max(0.0);
-            dx * dx + dy * dy + dz * dz
-        };
-        // (distance, point, triangle, its place in `order`)
-        let mut best: Option<(f64, Vec3, usize, usize)> = None;
+        let node_d2 = |n: usize| box_d2(p, &self.nodes[n].0, &self.nodes[n].1);
+        // (distance, point, place in `order`)
+        let mut best: Option<(f64, Vec3, usize)> = None;
         let mut lim = limit;
-        let mut stack = [(0usize, 0.0f64); 128];
-        let mut top = 1;
-        stack[0] = (0, box_d2(0));
-        while top > 0 {
-            top -= 1;
-            let (n, d2) = stack[top];
-            if d2 > lim * lim || (best.is_none() && d2 >= lim * lim) {
-                continue;
-            }
-            let (_, _, c, cnt) = self.nodes[n];
-            if c < 0 {
+        // The further children passed by, to come back to: at most one a level, and halving
+        // leaves no more than 61 levels in anything that fits in memory.
+        let mut stack = [(0u32, 0.0f64); 64];
+        let mut top = 0;
+        let (mut n, mut d2) = (0, node_d2(0));
+        loop {
+            if !(d2 > lim * lim || (best.is_none() && d2 >= lim * lim)) {
+                let (_, _, c, cnt) = self.nodes[n];
+                if c >= 0 {
+                    // The nearer child next.
+                    let (l, r) = (c as usize, self.right[n]);
+                    let (dl, dr) = (node_d2(l), node_d2(r));
+                    let far;
+                    ((n, d2), far) = if dl <= dr { ((l, dl), (r, dr)) } else { ((r, dr), (l, dl)) };
+                    stack[top] = (far.0 as u32, far.1);
+                    top += 1;
+                    continue;
+                }
                 let a = (-c - 1) as usize;
-                for (at, &k) in self.order[a..a + cnt].iter().enumerate() {
+                for (at, (v, lo, hi)) in self.placed[a..a + cnt].iter().enumerate() {
                     let at = a + at;
-                    let v = &self.tris[k];
                     // The triangle's box first: no nearer than that.
-                    let lo = v[0].min(v[1]).min(v[2]);
-                    let hi = v[0].max(v[1]).max(v[2]);
-                    let dx = (lo.x - p.x).max(p.x - hi.x).max(0.0);
-                    let dy = (lo.y - p.y).max(p.y - hi.y).max(0.0);
-                    let dz = (lo.z - p.z).max(p.z - hi.z).max(0.0);
-                    if dx * dx + dy * dy + dz * dz > lim * lim {
+                    if box_d2(p, lo, hi) > lim * lim {
                         continue;
                     }
                     let q = closest_on_triangle(p, v[0], v[1], v[2]);
                     let d = p.distance(q);
-                    let take = match best {
-                        None => d < lim,
-                        Some((_, _, _, bat)) if d < 1e-9 && lim <= 1e-9 => at > bat,
-                        Some((bd, _, _, bat)) => d < bd || (d == bd && at < bat),
-                    };
-                    if take {
+                    if TriTree::better(d, at, best.map(|b| (b.0, b.2)), lim) {
                         lim = d.max(1e-9);
-                        best = Some((d, q, k, at));
+                        best = Some((d, q, at));
                     }
                 }
-            } else {
-                let (l, r) = (c as usize, self.right[n]);
-                let (dl, dr) = (box_d2(l), box_d2(r));
-                // The nearer child on top of the stack.
-                if dl <= dr {
-                    stack[top] = (r, dr);
-                    stack[top + 1] = (l, dl);
-                } else {
-                    stack[top] = (l, dl);
-                    stack[top + 1] = (r, dr);
+            }
+            if top == 0 {
+                break;
+            }
+            top -= 1;
+            (n, d2) = (stack[top].0 as usize, stack[top].1);
+        }
+        best.map(|(d, q, at)| (d, q, self.order[at]))
+    }
+
+    /// Whether a triangle `d` away, at `at` in the order, goes before the best so far.
+    fn better(d: f64, at: usize, best: Option<(f64, usize)>, lim: f64) -> bool {
+        match best {
+            None => d < lim,
+            Some((_, bat)) if d < 1e-9 && lim <= 1e-9 => at > bat,
+            Some((bd, bat)) => d < bd || (d == bd && at < bat),
+        }
+    }
+
+    /// Which of `found` is `nearest_tri(p, limit)`, given that every triangle closer than
+    /// `limit` is among them: the same search, going only where they are. (No other triangle
+    /// is ever taken, so none moves the bound.)
+    pub(crate) fn first_met(&self, p: Vec3, limit: f64, found: &[(f64, Vec3, usize)]) -> Option<(f64, Vec3, usize)> {
+        let mut places = [(0u32, 0u32); 16];
+        if found.len() > places.len() {
+            return self.nearest_tri(p, limit);
+        }
+        for (i, f) in found.iter().enumerate() {
+            places[i] = (self.place[f.2], i as u32);
+        }
+        let places = &mut places[..found.len()];
+        places.sort_unstable();
+        let node_d2 = |n: usize| box_d2(p, &self.nodes[n].0, &self.nodes[n].1);
+        let mut best: Option<(f64, usize, usize)> = None;
+        let mut lim = limit;
+        // Nodes to come back to: which, its distance, its run of `order` and of `places`.
+        // (Each holds one of `found` at least.)
+        let mut stack = [(0usize, 0.0f64, 0usize, 0usize, 0usize, 0usize); 16];
+        let mut top = 1;
+        stack[0] = (0, node_d2(0), 0, self.order.len(), 0, places.len());
+        while top > 0 {
+            top -= 1;
+            let (n, d2, a, b, i, j) = stack[top];
+            if i == j || d2 > lim * lim || (best.is_none() && d2 >= lim * lim) {
+                continue;
+            }
+            let c = self.nodes[n].2;
+            if c < 0 {
+                for &(at, k) in &places[i..j] {
+                    let (at, d) = (at as usize, found[k as usize].0);
+                    let (_, lo, hi) = &self.placed[at];
+                    if box_d2(p, lo, hi) <= lim * lim && TriTree::better(d, at, best.map(|b| (b.0, b.1)), lim) {
+                        lim = d.max(1e-9);
+                        best = Some((d, at, k as usize));
+                    }
                 }
-                top += 2;
+                continue;
+            }
+            let (l, r, mid) = (c as usize, self.right[n], (a + b) / 2);
+            let m = i + places[i..j].partition_point(|x| (x.0 as usize) < mid);
+            let (left, right) = ((l, a, mid, i, m), (r, mid, b, m, j));
+            let mut push = |(n, a, b, i, j): (usize, usize, usize, usize, usize), d2: f64| {
+                stack[top] = (n, d2, a, b, i, j);
+                top += 1;
+            };
+            if m == i {
+                push(right, node_d2(r));
+            } else if m == j {
+                push(left, node_d2(l));
+            } else {
+                // The nearer child next.
+                let (dl, dr) = (node_d2(l), node_d2(r));
+                if dl <= dr {
+                    push(right, dr);
+                    push(left, dl);
+                } else {
+                    push(left, dl);
+                    push(right, dr);
+                }
             }
         }
-        best.map(|(d, q, k, _)| (d, q, k))
+        best.map(|b| found[b.2])
     }
 }
 
@@ -1317,7 +1440,7 @@ impl Ev {
         let (w, h) = (it.next()?, it.next()?);
         let fi = pm.feats.iter().find(|f| f.name == feat)?;
         // The table the design stands on (its lowest made point) is in the way too.
-        let table = self.parts.iter().filter(|o| !o.reference).filter_map(|o| o.body.as_ref()?.bounds()).map(|b| b.0.z).fold(f64::INFINITY, f64::min);
+        let table = self.lowest_made();
         let mut out = Vec::new();
         for inst in &fi.instances {
             let f = &inst.frame;
@@ -1349,12 +1472,25 @@ impl Ev {
     }
 }
 
+impl Ev {
+    /// The lowest level any made part reaches: the table it stands on.
+    fn lowest_made(&self) -> f64 {
+        (0..self.parts.len()).filter(|&i| !self.parts[i].reference).filter_map(|i| self.parts.bounds(i)).map(|b| b.0.z).fold(f64::INFINITY, f64::min)
+    }
+
+    /// `ray_hits` at part `i`.
+    fn rays(&self, i: usize, o: Vec3, d: Vec3) -> Vec<(f64, ploceus_kernel::FaceId)> {
+        let Some(b) = &self.parts[i].body else { return Vec::new() };
+        cache::memo(|| reads::Fp::new("ray").key(self.parts.body(i)).of(&o).of(&d).end(), || ploceus_kernel::ray_hits(b, o, d))
+    }
+}
+
 /// What the design stands on the table with: the features of made parts at its lowest point.
 /// Said when more than one feature touches, so a toy whose body rests on the floor beside its
 /// wheels, or a stand rocking on two feet and a screw head, shows it.
 fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
-    let made: Vec<&PartModel> = ev.parts.iter().filter(|p| !p.reference && p.body.is_some()).collect();
-    let ground = made.iter().filter_map(|p| p.body.as_ref()?.bounds()).map(|b| b.0.z).fold(f64::INFINITY, f64::min);
+    let made: Vec<(usize, &PartModel)> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference && p.body.is_some()).collect();
+    let ground = ev.lowest_made();
     if !ground.is_finite() {
         return None;
     }
@@ -1362,9 +1498,9 @@ fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
     let mut touch: Vec<(String, std::collections::BTreeSet<u32>, Vec3, Vec3)> = Vec::new();
     // Each copy's contact: (part, feature, copy) -> extent.
     let mut each: Vec<((String, String, u32), Vec3, Vec3)> = Vec::new();
-    for p in &made {
+    for (i, p) in &made {
         let b = p.body.as_ref().unwrap();
-        if b.bounds().is_none_or(|(lo, _)| lo.z > ground + 0.05) {
+        if ev.parts.bounds(*i).is_none_or(|(lo, _)| lo.z > ground + 0.05) {
             continue;
         }
         let m = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.3 });
@@ -1443,7 +1579,7 @@ fn cable_route(ev: &Ev, start: Vec3, turn: &mut Option<plugturn::Turn>) -> Optio
     const H: f64 = 2.0;
     const CABLE: f64 = 2.0;
     const PLUG: f64 = 4.5;
-    let made: Vec<(&Body, (Vec3, Vec3))> = ev.parts.iter().filter(|p| !p.reference).filter_map(|p| Some((p.body.as_ref()?, p.body.as_ref()?.bounds()?))).collect();
+    let made: Vec<(&Body, (Vec3, Vec3))> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference).filter_map(|(i, p)| Some((p.body.as_ref()?, ev.parts.bounds(i)?))).collect();
     if made.is_empty() {
         return None;
     }
@@ -1461,7 +1597,7 @@ fn cable_route(ev: &Ev, start: Vec3, turn: &mut Option<plugturn::Turn>) -> Optio
     // through the phone standing in its slot).
     // Tested on meshes (exact faces are slow for a body of many rounds), each part once.
     let mesh = |b: &Body| checks::Bvh::new(ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.3 }));
-    let all: Vec<(checks::Bvh, (Vec3, Vec3))> = ev.parts.iter().filter_map(|p| Some((mesh(p.body.as_ref()?), p.body.as_ref()?.bounds()?))).collect();
+    let all: Vec<(checks::Bvh, (Vec3, Vec3))> = ev.parts.iter().enumerate().filter_map(|(i, p)| Some((mesh(p.body.as_ref()?), ev.parts.bounds(i)?))).collect();
     let made_m: Vec<checks::Bvh> = made.iter().map(|(b, _)| mesh(b)).collect();
     let (d1, d2) = (v3(0.31, 0.57, 0.76).normalized(), v3(-0.62, 0.23, -0.75).normalized());
     let solid = |q: Vec3| {
@@ -1583,8 +1719,20 @@ fn port_reach(ev: &mut Ev, file: &File) -> Vec<Note> {
                 for inst in &fi.instances {
                     let end = inst.frame.origin + inst.frame.z * reach;
                     let which = if n > 1 { format!(" [{}]", inst.number) } else { String::new() };
-                    let mut turn = None;
-                    let route = cable_route(ev, end, &mut turn);
+                    let turn;
+                    let key = || {
+                        let mut h = reads::Fp::new("cable route");
+                        h.of(&end);
+                        (0..ev.parts.len()).for_each(|i| {
+                            h.key(ev.parts.body(i)).int(ev.parts[i].reference as usize);
+                        });
+                        h.end()
+                    };
+                    let route;
+                    (route, turn) = cache::memo_if(key, |x: &(Option<Result<Option<(f64, Vec3)>, ()>>, Option<plugturn::Turn>)| !matches!(x.1, Some(plugturn::Turn::Unsure(_))), || {
+                        let mut turn = None;
+                        (cable_route(ev, end, &mut turn), turn)
+                    });
                     if let Some(plugturn::Turn::Unsure(n)) = turn {
                         cable_notes.push(Note::new("N0308", format!("cable: the sweep of a rigid plug out through the passage from `{}.{}`{which} stopped after {n} poses without finding a way out or a corner it jams at: it is not checked", pm.name, r.name)));
                     }
@@ -1640,21 +1788,21 @@ fn lift_out(ev: &mut Ev, file: &File) {
     const PINCH: f64 = 10.0;
     let span_of = |n: &str| file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == n { Some(p.name.span) } else { None }).unwrap_or_default();
     let mut warns: Vec<Diag> = Vec::new();
-    for r in ev.parts.iter().filter(|p| p.reference) {
-        let Some((lo, hi)) = r.body.as_ref().and_then(|b| b.bounds()) else { continue };
+    for (ri, r) in ev.parts.iter().enumerate().filter(|(_, p)| p.reference) {
+        let Some((lo, hi)) = ev.parts.bounds(ri) else { continue };
         // Held by screws through its mounting holes: it comes out by unscrewing.
         if r.feats.iter().any(|f| f.name.contains("hole") || f.name.contains("mount")) {
             continue;
         }
         let c = ploceus_geom::v3((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0, hi.z - 1.0);
-        let made: Vec<&PartModel> = ev.parts.iter().filter(|p| !p.reference && p.body.is_some()).collect();
+        let made: Vec<(usize, &PartModel)> = ev.parts.iter().enumerate().filter(|(_, p)| !p.reference && p.body.is_some()).collect();
         let up = |b: &Body, q: Vec3| ploceus_kernel::ray_hits(b, q, Vec3::Z).iter().any(|(t, _)| *t > 1e-6);
-        if made.iter().any(|p| up(p.body.as_ref().unwrap(), ploceus_geom::v3(c.x, c.y, hi.z + 0.1))) {
+        if made.iter().any(|(_, p)| up(p.body.as_ref().unwrap(), ploceus_geom::v3(c.x, c.y, hi.z + 0.1))) {
             continue;
         }
-        for p in &made {
+        for (i, p) in &made {
             let b = p.body.as_ref().unwrap();
-            let Some((plo, phi)) = b.bounds() else { continue };
+            let Some((plo, phi)) = ev.parts.bounds(*i) else { continue };
             if !(plo.x < c.x && phi.x > c.x && plo.y < c.y && phi.y > c.y && plo.z <= lo.z + 1.0 && phi.z > c.z) {
                 continue;
             }
@@ -1722,14 +1870,14 @@ fn feat_span(file: &File, part: &str, feat: &str) -> ploceus_lang::Span {
 /// (no groove out to an edge): the table shuts it. A cable through it is crushed under the
 /// part, water through it cannot drain.
 fn floor_openings(ev: &mut Ev, file: &File) {
-    let floor = ev.parts.iter().filter(|p| !p.reference).filter_map(|p| p.body.as_ref()?.bounds()).map(|b| b.0.z).fold(f64::INFINITY, f64::min);
+    let floor = ev.lowest_made();
     if !floor.is_finite() {
         return;
     }
     let mut warns: Vec<Diag> = Vec::new();
-    for pm in ev.parts.iter().filter(|p| !p.reference) {
+    for (i, pm) in ev.parts.iter().enumerate().filter(|(_, p)| !p.reference) {
         let Some(b) = pm.body.as_ref() else { continue };
-        if b.bounds().is_none_or(|bb| bb.0.z > floor + 0.05) {
+        if ev.parts.bounds(i).is_none_or(|bb| bb.0.z > floor + 0.05) {
             continue;
         }
         for r in &pm.features {
@@ -1749,7 +1897,7 @@ fn floor_openings(ev: &mut Ev, file: &File) {
                 // It leads to a bought object (a cable route up to a phone's port): something
                 // has to come out of it at the floor. A part reaching down through it is what it
                 // is for (a shaft through a bore).
-                let refs: Vec<_> = ev.parts.iter().filter(|o| o.reference).filter_map(|o| Some((o.body.as_ref()?, o.body.as_ref()?.bounds()?))).collect();
+                let refs: Vec<_> = ev.parts.iter().enumerate().filter(|(_, o)| o.reference).filter_map(|(i, o)| Some((o.body.as_ref()?, ev.parts.bounds(i)?))).collect();
                 let near = |(a, z): &(Vec3, Vec3)| a.x <= hi.x + 2.0 && z.x >= lo.x - 2.0 && a.y <= hi.y + 2.0 && z.y >= lo.y - 2.0 && a.z <= hi.z + 2.0 && z.z >= lo.z - 2.0;
                 if !refs.iter().any(|(_, bb)| near(bb)) || refs.iter().any(|(_, bb)| bb.0.z <= floor + 1.0 && near(bb)) {
                     continue;
@@ -1902,9 +2050,8 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                     let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.3;
                     let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * (0.5 * d + 0.03);
                     let mut first: Option<(f64, String)> = None;
-                    for q in ev.parts.iter() {
-                        let Some(b) = &q.body else { continue };
-                        for (t, _) in ploceus_kernel::ray_hits(b, o, dir) {
+                    for (qi, q) in ev.parts.iter().enumerate() {
+                        for (t, _) in ev.rays(qi, o, dir) {
                             if t > 0.05 && t <= REACH && first.as_ref().is_none_or(|(ft, _)| t < *ft) {
                                 first = Some((t, q.name.clone()));
                             }
@@ -1967,7 +2114,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 // a flat surface there would run into it, so the heads are on the wrong side.
                 let headed = pm.features.iter().any(|f| f.name == *feat && (f.summary.contains("countersunk") || f.summary.contains("counterbore")));
                 let fr = frames.first();
-                let past = match (headed, fr, own, pm.body.as_ref().and_then(|b| b.bounds())) {
+                let past = match (headed, fr, own, ev.parts.bounds(pi)) {
                     (true, Some(fr), Some(th), Some((lo, hi))) => {
                         let dir = -fr.z;
                         let exit = fr.origin + dir * th;
@@ -2072,9 +2219,8 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                         let a = std::f64::consts::FRAC_PI_2 * k as f64;
                         fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * head
                     } + fr.z * 0.05;
-                    for q in ev.parts.iter() {
-                        let Some(b) = &q.body else { continue };
-                        for (t, _) in ploceus_kernel::ray_hits(b, o, fr.z) {
+                    for (qi, q) in ev.parts.iter().enumerate() {
+                        for (t, _) in ev.rays(qi, o, fr.z) {
                             if t > 0.5 && t <= 150.0 && first.as_ref().is_none_or(|(ft, _)| t < *ft) {
                                 first = Some((t, q.name.clone()));
                             }
@@ -2135,7 +2281,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
     let spans: Vec<ploceus_lang::Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
     let n = ev.parts.len().min(spans.len());
     let mut near: Vec<(usize, usize, (Vec3, Vec3), (Vec3, Vec3))> = Vec::new();
-    let boxes: Vec<Option<(Vec3, Vec3)>> = ev.parts[..n].iter().map(|p| p.body.as_ref().and_then(|b| b.bounds())).collect();
+    let boxes: Vec<Option<(Vec3, Vec3)>> = (0..n).map(|k| ev.parts.bounds(k)).collect();
     for i in 0..n {
         for j in i + 1..n {
             // Bought objects touching each other are not this design's business.
@@ -2151,15 +2297,16 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
             near.push((i, j, (alo, ahi), (blo, bhi)));
         }
     }
-    let meshed: Vec<usize> = (0..n).filter(|k| near.iter().any(|p| p.0 == *k || p.1 == *k)).collect();
-    let made = ploceus_kernel::par::map(&meshed, |&k| ev.parts[k].body.as_ref().map(|b| checks::Bvh::new(ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 }))));
-    let mut meshes: Vec<Option<checks::Bvh>> = (0..n).map(|_| None).collect();
-    for (k, m) in meshed.into_iter().zip(made) {
-        meshes[k] = m;
-    }
     let parts = &ev.parts;
-    let found = ploceus_kernel::par::map(&near, |&(i, j, (alo, ahi), (blo, bhi))| -> Option<(f64, Vec3, Vec3)> {
-        let (ma, mb) = (meshes[i].as_ref()?, meshes[j].as_ref()?);
+    // Each part's mesh, made when a pair not measured before needs it.
+    let meshes: Vec<std::sync::OnceLock<checks::Bvh>> = (0..n).map(|_| Default::default()).collect();
+    let mesh = |k: usize| Some(meshes[k].get_or_init(|| checks::Bvh::new(ploceus_kernel::tessellate(parts[k].body.as_ref().expect("a near pair has bodies"), &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 }))));
+    let key = |&(i, j, ..): &(usize, usize, (Vec3, Vec3), (Vec3, Vec3))| {
+        let curved = mech::curved_teeth(&parts[i]) || mech::curved_teeth(&parts[j]);
+        reads::Fp::new("overlap").key(parts.body(i)).key(parts.body(j)).int(curved as usize).end()
+    };
+    let found = cache::memo_all(&near, key, |&(i, j, (alo, ahi), (blo, bhi))| -> Option<(f64, Vec3, Vec3)> {
+        let (ma, mb) = (mesh(i)?, mesh(j)?);
         // Apart or only touching by their meshes: no exact intersection to compute.
         if !checks::meshes_may_overlap(ma, mb) {
             return None;
@@ -2237,7 +2384,8 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
     let main = u == 0;
     // An included file has values, components and a folder of its own.
     let saved = (!main).then(|| {
-        let s = (std::mem::take(&mut ev.vars), std::mem::take(&mut ev.components), std::mem::take(&mut ev.comp_cache), std::mem::take(&mut ev.comp_origin), ev.base_dir.clone());
+        let (vars, comps) = (reads::Vars::new(&ev.reads), reads::Comps::new(&ev.reads));
+        let s = (std::mem::replace(&mut ev.vars, vars), std::mem::replace(&mut ev.components, comps), std::mem::take(&mut ev.comp_cache), std::mem::take(&mut ev.comp_origin), ev.base_dir.clone(), ev.around);
         ev.base_dir = unit.dir.clone();
         s
     });
@@ -2245,7 +2393,11 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
         Some(i) => (plan.sources.files[i].base, plan.sources.files[i].text.as_str()),
         None => (0, src),
     };
-    let region = cache::set_region((base, text.len() as u32));
+    // What its steps read besides what they look up: the printer, the folder, and (an included
+    // file is built with its parts renamed) which names were changed.
+    let renamed = if main { String::new() } else { format!("{:?}", unit.renamed) };
+    ev.around = cache::surroundings(&[text], ev.base_dir.as_deref()).map(|k| cache::mix(k, &[], renamed.as_bytes()));
+    let written = |sp: ploceus_lang::Span| text.get(sp.start.saturating_sub(base) as usize..sp.end.saturating_sub(base) as usize).unwrap_or(text);
     let mut seen = Vec::new();
     for it in &unit.ast.items {
         if let Item::Use { span, .. } = it
@@ -2256,25 +2408,13 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
     }
     for it in &unit.ast.items {
         if let Item::Component(c) = it {
-            ev.components.insert(c.name.name.clone(), c.clone());
+            ev.components.insert(c.name.name.clone(), c.clone(), written(c.span), &renamed);
         }
     }
-    let keys = if main {
-        ev.part_keys.clone()
-    } else {
-        // What its parts depend on besides its text: the values given, its parts' names, and
-        // the files it uses (and they use).
-        // (The values of the files it uses are mixed in per part: see `values_key`.)
-        let mut extra = format!("{:?}", over.iter().map(|o| (&o.0, &o.1)).collect::<Vec<_>>());
-        extra += &format!("{:?}", unit.renamed);
-        cache::part_keys_at(text, base, &unit.ast, unit.dir.as_deref(), extra.as_bytes())
-    };
-    // Parts of other files its lines name: a part here is built again when one of them changes.
-    let named = if plan.single() { HashSet::new() } else { files::names_in(&unit.ast) };
     let mut uses_seen = Vec::new();
-    let mut k = 0;
     let mut mates_later = mate::Deferred::default();
-    for item in &unit.ast.items {
+    let mut ahead = ahead::Ahead::default();
+    for (at, item) in unit.ast.items.iter().enumerate() {
         match item {
             Item::Design { name, title, .. } => {
                 if main {
@@ -2301,63 +2441,29 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             },
             Item::Part(p) => {
                 let mark = ev.diags.len();
-                // A part whose text, and everything above it, is as it was last build is taken
-                // from the rebuild cache with its problems.
-                let mut keys = keys.get(k).cloned().flatten();
-                k += 1;
-                if !named.is_empty() && keys.is_some() {
-                    let mut others: Vec<usize> = named.iter().filter_map(|n| ev.part_index.get(n).copied()).filter(|&i| i < ev.parts.len() && ev.part_unit[i] != u).collect();
-                    others.sort();
-                    let ext: Option<Vec<cache::Key>> = others.iter().map(|&i| ev.final_keys[i]).collect();
-                    keys = match (keys, ext) {
-                        (Some(pk), Some(ext)) => Some(cache::PartKeys { whole: cache::mix(pk.whole, &ext, b""), features: pk.features.iter().map(|f| cache::mix(*f, &ext, b"")).collect() }),
-                        _ => None,
-                    };
-                }
-                // The values it reads (shared sizes from a used file, its own params and lets):
-                // a change to a value it does not read leaves it as it was.
-                // And the parts it is placed on or reads, as they were built this time (one above
-                // it in the same file may have changed through a value alone).
-                if let Some(pk) = keys.take() {
-                    let mut names: Vec<String> = files::names_in_part(p, ev.components.values()).into_iter().collect();
-                    names.sort();
-                    let vk = cache::values_key(&names, &ev.vars);
-                    let mut read: Vec<usize> = names.iter().filter_map(|n| ev.part_index.get(n).copied()).filter(|&i| i < ev.parts.len()).collect();
-                    read.sort();
-                    read.dedup();
-                    let built: Option<Vec<cache::Key>> = read.iter().map(|&i| ev.final_keys[i]).collect();
-                    keys = built.map(|bk| {
-                        let mut mixed = vec![vk];
-                        mixed.extend(bk);
-                        cache::PartKeys { whole: cache::mix(pk.whole, &mixed, b"values"), features: pk.features.iter().map(|f| cache::mix(*f, &mixed, b"values")).collect() }
-                    });
-                }
+                // The lines nothing has changed for are taken from the rebuild cache, with their
+                // problems.
                 let t = Instant::now();
-                let pm = match keys.as_ref().and_then(|k| cache::get(k.whole)) {
-                    Some((pm, diags)) => {
-                        ev.diags.extend(diags);
-                        cache::trace(&format!("part {}: from the cache", p.name.name));
-                        pm
-                    }
-                    None => {
-                        let pm = ev.part_from(p, keys.as_ref().map(|k| k.features.as_slice()));
-                        if let Some(k) = &keys {
-                            cache::put(k.whole, &pm, &ev.diags[mark..]);
-                        }
-                        cache::trace(&format!("part {}: built in {:.0} ms", p.name.name, t.elapsed().as_secs_f64() * 1e3));
-                        cache::built(&p.name.name);
-                        pm
-                    }
+                ahead.parts(ev, &unit.ast.items, at, (text, base));
+                let (pm, mut key, built) = match ahead.late(ev, at) {
+                    Some(pm) => (pm, None, true),
+                    None => ev.part_kept(p, (text, base)),
                 };
+                if built || ahead.built(at) {
+                    cache::trace(&format!("part {}: built in {:.0} ms", p.name.name, t.elapsed().as_secs_f64() * 1e3));
+                    cache::built(&p.name.name);
+                } else {
+                    cache::trace(&format!("part {}: from the cache", p.name.name));
+                }
                 joined_later(ev, &pm, mark);
                 let mut pm = pm;
                 if p.modifiers.iter().any(|(k, _)| k.name == "dropped") {
                     settle::drop_in_place(ev, &mut pm, p, model);
+                    key = None;
                 }
                 plan::read_endless(ev, p, &pm);
-                ev.parts.push(pm);
+                ev.parts.push(pm, key);
                 ev.part_unit.push(u);
-                ev.final_keys.push(keys.map(|k| k.whole));
             }
             // Registered before the items are run: built where they are used.
             Item::Component(_) => {}
@@ -2370,7 +2476,8 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } => {}
             Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
             Item::Check { expr, .. } | Item::Require { expr, .. } => {
-                let r = ploceus_kernel::times::timed(|| format!("check: {}", src.get(expr.span.start as usize..expr.span.end as usize).unwrap_or("?")), || ev.check(expr));
+                ahead.checks(ev, &unit.ast.items, at, (text, base));
+                let r = ploceus_kernel::times::timed(|| format!("check: {}", src.get(expr.span.start as usize..expr.span.end as usize).unwrap_or("?")), || ev.check_kept(expr, written(expr.span)));
                 if sim::is_sim_check(expr) {
                     ev.sim_checks.push(sim::Deferred { index: model.checks.len(), expr: expr.clone(), vars: ev.vars.clone() });
                 }
@@ -2393,8 +2500,8 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
         ev.diags.extend(d);
     }
     ev.scopes[u] = ev.vars.clone();
-    cache::set_region(region);
-    if let Some((vars, comps, cache_c, origin, dir)) = saved {
+    if let Some((vars, comps, cache_c, origin, dir, around)) = saved {
+        ev.around = around;
         ev.vars = vars;
         ev.components = comps;
         ev.comp_cache = cache_c;
@@ -2409,12 +2516,10 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             }
         };
         if let Some(fr) = &frame {
-            let tag = format!("{fr:?}");
             for i in 0..ev.parts.len() {
                 if ev.part_unit[i] == u {
                     stdparts::move_part(&mut ev.parts[i], fr);
                     ev.parts[i].measured = std::sync::OnceLock::new();
-                    ev.final_keys[i] = ev.final_keys[i].map(|k| cache::mix(k, &[], tag.as_bytes()));
                 }
             }
         }

@@ -87,7 +87,7 @@ fn tool_for(b: &Body, f: FaceId, along: Option<Vec3>, chamfer: bool, feature: &s
         return Err(KernelError::new(format!("a full round takes a flat face; {name} is {}", b.surface_of(f).kind()))
             .hint("pick the flat face between the two sides to round across (a rib's `top`, a slot's `end`)"));
     };
-    let edges: Vec<EdgeId> = (0..b.edges.len() as u32).map(EdgeId).filter(|&e| b.edge_faces(e).contains(&f)).collect();
+    let edges: Vec<EdgeId> = b.edges_of_face(f);
     let four = || {
         KernelError::new(format!("a full round takes a face with four straight sides (or two parallel ones with its ends across them); {name} has {} edges", edges.len()))
             .hint("a full round runs across a strip: a rib's top, a wall's top, a slot's end")
@@ -193,9 +193,9 @@ fn section(
             .ok_or_else(|| KernelError::new(format!("{name} has an edge on no other face")))?;
         let inward = outward(s, pm).cross(if ce.forward { d } else { -d });
         let t = dir2(inward).normalized();
-        let verts: Vec<Vec3> = (0..b.edges.len() as u32)
-            .map(EdgeId)
-            .filter(|&e| b.edge_faces(e).contains(&s))
+        let verts: Vec<Vec3> = b
+            .edges_of_face(s)
+            .into_iter()
             .flat_map(|e| {
                 let ed = &b.edges[e.ix()];
                 [ed.curve.eval(ed.t0), ed.curve.eval(ed.t1)]

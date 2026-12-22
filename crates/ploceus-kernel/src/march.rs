@@ -16,7 +16,7 @@
 //!    length, checked at every piece's middle against the true intersection and split until
 //!    within `FIT_TOL`; the worst deviation is stored on the curve.
 
-use ploceus_geom::{Curve, PCurve, SplineCurve, SplineSurface, Surface, Vec2, Vec3, nurbs::solve_dense, tol, v2, v3};
+use ploceus_geom::{Curve, PCurve, SplineCurve, SplineSurface, Surface, Vec2, Vec3, tol, v2, v3};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
@@ -42,10 +42,9 @@ struct Pt {
     t: Vec3,
 }
 
-/// Natural normal (unnormalised) and the partials at (u, v).
+/// The point, the partials and the natural normal (unnormalised) at (u, v).
 fn frame_at(s: &Surface, uv: Vec2) -> (Vec3, Vec3, Vec3, Vec3) {
-    let p = s.eval(uv.x, uv.y);
-    let (su, sv) = s.derivs(uv.x, uv.y);
+    let (p, su, sv) = s.eval_derivs(uv.x, uv.y);
     (p, su, sv, su.cross(sv))
 }
 
@@ -53,20 +52,7 @@ fn frame_at(s: &Surface, uv: Vec2) -> (Vec3, Vec3, Vec3, Vec3) {
 /// equation for analytic surfaces, the signed distance to the closest point on a spline.
 fn side(s: &Surface, p: Vec3) -> f64 {
     match s {
-        Surface::Spline(sp) => {
-            let uv = sp.project(p);
-            let d = sp.derivs(uv.x, uv.y);
-            let n = d[1][0].cross(d[0][1]);
-            let r = p - d[0][0];
-            let dist = r.length();
-            if dist < 1e-14 {
-                return 0.0;
-            }
-            match n.try_normalized() {
-                Some(n) => dist * r.dot(n).signum(),
-                None => dist,
-            }
-        }
+        Surface::Spline(sp) => sp.side(p),
         _ => s.implicit(p).map_or(0.0, |x| x.0),
     }
 }
@@ -77,6 +63,38 @@ fn tangent(na: Vec3, nb: Vec3) -> Option<Vec3> {
     let (a, b) = (na.try_normalized()?, nb.try_normalized()?);
     let t = a.cross(b);
     (t.length() > 1e-7).then(|| t.normalized())
+}
+
+/// `solve_dense` for a few unknowns, without its vectors.
+fn solve<const N: usize>(mut a: [[f64; N]; N], mut b: [f64; N]) -> [f64; N] {
+    for c in 0..N {
+        let piv = (c..N).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs())).unwrap();
+        a.swap(c, piv);
+        b.swap(c, piv);
+        let d = a[c][c];
+        if d.abs() < 1e-300 {
+            continue;
+        }
+        for r in c + 1..N {
+            let f = a[r][c] / d;
+            if f == 0.0 {
+                continue;
+            }
+            for k in c..N {
+                a[r][k] -= f * a[c][k];
+            }
+            b[r] -= f * b[c];
+        }
+    }
+    let mut x = [0.0; N];
+    for r in (0..N).rev() {
+        let mut s = b[r];
+        for k in r + 1..N {
+            s -= a[r][k] * x[k];
+        }
+        x[r] = if a[r][r].abs() > 1e-300 { s / a[r][r] } else { 0.0 };
+    }
+    x
 }
 
 /// Newton onto both surfaces, in the plane through `q` with normal `n`.
@@ -91,12 +109,12 @@ fn correct(sa: &Surface, sb: &Surface, mut a: Vec2, mut b: Vec2, q: Vec3, n: Vec
             return Some((a, b, (pa + pb) * 0.5));
         }
         let rows = [
-            vec![sua.x, sva.x, -sub.x, -svb.x],
-            vec![sua.y, sva.y, -sub.y, -svb.y],
-            vec![sua.z, sva.z, -sub.z, -svb.z],
-            vec![n.dot(sua), n.dot(sva), 0.0, 0.0],
+            [sua.x, sva.x, -sub.x, -svb.x],
+            [sua.y, sva.y, -sub.y, -svb.y],
+            [sua.z, sva.z, -sub.z, -svb.z],
+            [n.dot(sua), n.dot(sva), 0.0, 0.0],
         ];
-        let x = solve_dense(rows.to_vec(), f.iter().map(|v| -v).collect());
+        let x = solve(rows, f.map(|v| -v));
         if x.iter().any(|v| !v.is_finite()) {
             return None;
         }
@@ -420,6 +438,24 @@ fn snap_ends(ctx: &Ctx, fa: &FaceDomain, fb: &FaceDomain, pts: &mut [Pt], bounda
     }
 }
 
+/// Is the curve over [t0, t1] certain to lie outside the box marched in?
+fn apart(c: &Curve, t0: f64, t1: f64, ctx: &Ctx) -> bool {
+    let chord = |g: f64| {
+        let (p, q) = (c.eval(t0), c.eval(t1));
+        Some((p.min(q) - v3(g, g, g), p.max(q) + v3(g, g, g)))
+    };
+    let held = match c {
+        Curve::Line { .. } => chord(0.0),
+        // (An arc leaves its chord by no more than r (dt / 2)^2 / 2.)
+        &Curve::Circle { radius, .. } => chord(radius * (t1 - t0).powi(2) / 8.0),
+        Curve::Spline(s) => s.hull_box_over(t0, t1),
+        Curve::Section(_) => None,
+    };
+    let Some((lo, hi)) = held else { return false };
+    let e = 1e-9 * (1.0 + ctx.lo.length() + ctx.hi.length());
+    lo.x > ctx.hi.x + e || lo.y > ctx.hi.y + e || lo.z > ctx.hi.z + e || hi.x < ctx.lo.x - e || hi.y < ctx.lo.y - e || hi.z < ctx.lo.z - e
+}
+
 /// Points of the curves traced so far, for skipping seeds already on one.
 fn near_traced(traced: &[Vec<Vec3>], p: Vec3, tol: f64) -> bool {
     traced.iter().any(|poly| {
@@ -432,34 +468,62 @@ fn near_traced(traced: &[Vec<Vec3>], p: Vec3, tol: f64) -> bool {
     })
 }
 
-/// Parameter values where `f` changes sign along samples `xs` (refined by bisection).
-fn sign_roots(xs: &[f64], vals: &[f64], f: &dyn Fn(f64) -> f64) -> Vec<f64> {
-    let mut out = Vec::new();
-    for k in 0..xs.len().saturating_sub(1) {
-        let (fa, fb) = (vals[k], vals[k + 1]);
-        if !(fa.is_finite() && fb.is_finite()) {
-            continue;
-        }
-        if fa == 0.0 {
-            out.push(xs[k]);
-            continue;
-        }
-        if (fa < 0.0) == (fb < 0.0) || fb == 0.0 {
-            continue;
-        }
-        let (mut lo, mut hi) = (xs[k], xs[k + 1]);
-        for _ in 0..60 {
-            let m = 0.5 * (lo + hi);
-            let fm = f(m);
-            if (fm < 0.0) == (fa < 0.0) {
-                lo = m;
-            } else {
-                hi = m;
-            }
-        }
-        out.push(0.5 * (lo + hi));
+/// Where `f` changes sign between `s0` and `s1` (where it is `ends`), found by halving; or
+/// `None` where it does not, or where `idle` finds the crossing of no use. `idle` is asked once
+/// the stretch is short, and says no where it is still too long or not sure (its last argument:
+/// whether it is asked for the last time).
+fn crossing((s0, s1): (f64, f64), ends: (f64, f64), f: &dyn Fn(f64) -> f64, idle: &dyn Fn(f64, f64, bool) -> bool) -> Option<f64> {
+    let (fa, fb) = ends;
+    if !(fa.is_finite() && fb.is_finite()) {
+        return None;
     }
-    out
+    if fa == 0.0 {
+        return Some(s0);
+    }
+    if (fa < 0.0) == (fb < 0.0) || fb == 0.0 {
+        return None;
+    }
+    const LAST: usize = 24;
+    let (mut lo, mut hi) = (s0, s1);
+    for k in 1..=60 {
+        let m = 0.5 * (lo + hi);
+        // (No number left between them: the rest of the halvings change nothing.)
+        if m == lo || m == hi {
+            break;
+        }
+        if (f(m) < 0.0) == (fa < 0.0) { lo = m } else { hi = m }
+        if (12..=LAST).contains(&k) && k % 4 == 0 && idle(lo, hi, k == LAST) {
+            return None;
+        }
+    }
+    Some(0.5 * (lo + hi))
+}
+
+/// Past the edge of `other` the side a point is on changes with no crossing there: the
+/// surfaces are apart. Such a change of side between two points a hair apart (`p` and `q`)
+/// seldom leads Newton to a place where they do meet; `seed` tells, from either point and
+/// from halfway.
+fn no_seed(other: &Surface, p: Vec3, q: Vec3, seed: &dyn Fn(f64) -> Option<Pt>, lo: f64, hi: f64) -> bool {
+    gap(other, p).min(gap(other, q)) > 100.0 * p.distance(q) && [lo, 0.5 * (lo + hi), hi].iter().all(|&s| seed(s).is_none())
+}
+
+/// The point of a surface nearest to `p`, for a test that 1e-12 of its domain cannot sway.
+fn project_nearly(s: &Surface, p: Vec3) -> Vec2 {
+    match s {
+        Surface::Spline(sp) => sp.project_nearly(p),
+        _ => s.project(p),
+    }
+}
+
+/// About how far `p` is from the surface.
+fn gap(s: &Surface, p: Vec3) -> f64 {
+    match s {
+        Surface::Spline(sp) => {
+            let uv = sp.project_nearly(p);
+            sp.eval(uv.x, uv.y).distance(p)
+        }
+        _ => s.implicit(p).map_or(f64::INFINITY, |(g, d)| g.abs() / d.length().max(1e-300)),
+    }
 }
 
 /// The intersection curves of two faces' surfaces inside the faces' common box. Curves may
@@ -483,68 +547,28 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
             let n = c.sample_params(*t0, *t1, 0.05 * diag.max(1e-3), 0.15).len().max(2) * 4;
             let xs: Vec<f64> = (0..=n).map(|k| t0 + (t1 - t0) * k as f64 / n as f64).collect();
             let f = |t: f64| side(other.surf, c.eval(t));
-            let vals: Vec<f64> = xs.iter().map(|&t| f(t)).collect();
-            for t in sign_roots(&xs, &vals, &f) {
+            // Only crossings in the box count: a stretch all outside it needs no looking at.
+            let near: Vec<bool> = xs.windows(2).map(|w| !apart(c, w[0], w[1], &ctx)).collect();
+            let vals: Vec<f64> = (0..=n).map(|k| if (k > 0 && near[k - 1]) || (k < n && near[k]) { f(xs[k]) } else { f64::NAN }).collect();
+            let seed = |t: f64, project: &dyn Fn(&Surface, Vec3) -> Vec2| {
                 let x = c.eval(t);
                 if !in_box(x) {
-                    continue;
+                    return None;
                 }
-                let (ua, ub) = (me.surf.project(x), other.surf.project(x));
+                let (ua, ub) = (project(me.surf, x), project(other.surf, x));
                 let (a, b) = if mine_is_a { (ua, ub) } else { (ub, ua) };
-                if let Some(s) = ctx.seed(a, b, x) {
-                    seeds.push(s);
-                }
+                ctx.seed(a, b, x)
+            };
+            let idle = |t0: f64, t1: f64, last: bool| last && no_seed(other.surf, c.eval(t0), c.eval(t1), &|t| seed(t, &project_nearly), t0, t1);
+            for k in (0..n).filter(|&k| near[k]) {
+                let root = crossing((xs[k], xs[k + 1]), (vals[k], vals[k + 1]), &f, &idle);
+                seeds.extend(root.and_then(|t| seed(t, &|s, x| s.project(x))));
             }
         }
     }
     // Where curves cross the faces' boundaries, found exactly (a sign change along an
     // edge): a trace ending next to one ends there.
     let boundary: Vec<Pt> = seeds.clone();
-    // Grids over each face's (u, v) window, for loops inside both faces.
-    for (me, other, mine_is_a) in [(fa, fb, true), (fb, fa, false)] {
-        const N: usize = 24;
-        let at = |i: usize, j: usize| {
-            v2(me.uv_lo.x + (me.uv_hi.x - me.uv_lo.x) * i as f64 / N as f64, me.uv_lo.y + (me.uv_hi.y - me.uv_lo.y) * j as f64 / N as f64)
-        };
-        let mut val = vec![vec![f64::NAN; N + 1]; N + 1];
-        for i in 0..=N {
-            for j in 0..=N {
-                let uv = clamp_domain(me.surf, at(i, j));
-                let p = me.surf.eval(uv.x, uv.y);
-                if in_box(p) {
-                    val[i][j] = side(other.surf, p);
-                }
-            }
-        }
-        for i in 0..=N {
-            for j in 0..=N {
-                for (di, dj) in [(1usize, 0usize), (0, 1)] {
-                    let (i2, j2) = (i + di, j + dj);
-                    if i2 > N || j2 > N {
-                        continue;
-                    }
-                    let (va, vb) = (val[i][j], val[i2][j2]);
-                    if !(va.is_finite() && vb.is_finite()) || (va < 0.0) == (vb < 0.0) {
-                        continue;
-                    }
-                    let (pa, pb) = (at(i, j), at(i2, j2));
-                    let g = |s: f64| {
-                        let uv = clamp_domain(me.surf, pa + (pb - pa) * s);
-                        side(other.surf, me.surf.eval(uv.x, uv.y))
-                    };
-                    for s in sign_roots(&[0.0, 1.0], &[va, vb], &g) {
-                        let uv = clamp_domain(me.surf, pa + (pb - pa) * s);
-                        let x = me.surf.eval(uv.x, uv.y);
-                        let ub = other.surf.project(x);
-                        let (a, b) = if mine_is_a { (uv, ub) } else { (ub, uv) };
-                        if let Some(sd) = ctx.seed(a, b, x) {
-                            seeds.push(sd);
-                        }
-                    }
-                }
-            }
-        }
-    }
     // Trace, skipping seeds on curves already traced.
     let mut traced: Vec<Vec<Vec3>> = Vec::new();
     // The curve in `out` each traced polyline became, if it fitted.
@@ -553,11 +577,11 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
     let skip_tol = 1e-4 * (1.0 + diag);
     let dbg = std::env::var_os("PLOCEUS_MARCH_DEBUG").is_some();
     if dbg {
-        eprintln!("march: {} seeds", seeds.len());
+        eprintln!("march: {} seeds on the boundaries", seeds.len());
     }
-    for s in seeds {
-        if !ctx.inside(s.p) || near_traced(&traced, s.p, skip_tol) {
-            continue;
+    let mut take = |s: Pt, traced: &mut Vec<Vec<Vec3>>| {
+        if !ctx.inside(s.p) || near_traced(traced, s.p, skip_tol) {
+            return;
         }
         let (fwd, closed) = ctx.trace(&s, 1.0);
         if dbg {
@@ -574,7 +598,7 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
             v
         };
         if pts.len() < 2 {
-            continue;
+            return;
         }
         let mut pts = pts;
         if !closed {
@@ -591,7 +615,7 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
         if let Some(j) = again
             && len(&raw) <= len(&traced[j]) + skip_tol
         {
-            continue;
+            return;
         }
         match fit(&ctx, pts, closed) {
             Some(c) => {
@@ -630,6 +654,72 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
                 if again.is_none() {
                     traced.push(raw);
                     curve_of.push(None);
+                }
+            }
+        }
+    };
+    for s in seeds {
+        take(s, &mut traced);
+    }
+    // Grids over each face's (u, v) window, for loops inside both faces. Their seeds are traced
+    // as they are found, so most need not be placed: they lie on a curve traced already.
+    for (me, other, mine_is_a) in [(fa, fb, true), (fb, fa, false)] {
+        const N: usize = 24;
+        let at = |i: usize, j: usize| {
+            v2(me.uv_lo.x + (me.uv_hi.x - me.uv_lo.x) * i as f64 / N as f64, me.uv_lo.y + (me.uv_hi.y - me.uv_lo.y) * j as f64 / N as f64)
+        };
+        let mut val = vec![vec![f64::NAN; N + 1]; N + 1];
+        for i in 0..=N {
+            for j in 0..=N {
+                let uv = clamp_domain(me.surf, at(i, j));
+                let p = me.surf.eval(uv.x, uv.y);
+                if in_box(p) {
+                    val[i][j] = side(other.surf, p);
+                }
+            }
+        }
+        for i in 0..=N {
+            for j in 0..=N {
+                for (di, dj) in [(1usize, 0usize), (0, 1)] {
+                    let (i2, j2) = (i + di, j + dj);
+                    if i2 > N || j2 > N {
+                        continue;
+                    }
+                    let (va, vb) = (val[i][j], val[i2][j2]);
+                    if !(va.is_finite() && vb.is_finite()) || (va < 0.0) == (vb < 0.0) {
+                        continue;
+                    }
+                    let (pa, pb) = (at(i, j), at(i2, j2));
+                    let g = |s: f64| {
+                        let uv = clamp_domain(me.surf, pa + (pb - pa) * s);
+                        side(other.surf, me.surf.eval(uv.x, uv.y))
+                    };
+                    let on_me = |s: f64| {
+                        let uv = clamp_domain(me.surf, pa + (pb - pa) * s);
+                        (uv, me.surf.eval(uv.x, uv.y))
+                    };
+                    let seed = |uv: Vec2, x: Vec3, ub: Vec2| {
+                        let (a, b) = if mine_is_a { (uv, ub) } else { (ub, uv) };
+                        ctx.seed(a, b, x)
+                    };
+                    let about = |s: f64| {
+                        let (uv, x) = on_me(s);
+                        seed(uv, x, project_nearly(other.surf, x))
+                    };
+                    let idle = |s0: f64, s1: f64, last: bool| {
+                        let (p, q) = (on_me(s0).1, on_me(s1).1);
+                        let step = p.distance(q);
+                        if step <= 0.01 * skip_tol && near_traced(&traced, p, 0.9 * skip_tol) && gap(other.surf, p).max(gap(other.surf, q)) <= 3.0 * step {
+                            return true;
+                        }
+                        last && no_seed(other.surf, p, q, &about, s0, s1)
+                    };
+                    if let Some(s) = crossing((0.0, 1.0), (va, vb), &g, &idle) {
+                        let (uv, x) = on_me(s);
+                        if let Some(sd) = seed(uv, x, other.surf.project(x)) {
+                            take(sd, &mut traced);
+                        }
+                    }
                 }
             }
         }
@@ -893,7 +983,15 @@ fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
                         x1 = x1.min(da1);
                     }
                     let foot = |p: Vec3, mut tt: f64| {
-                        for _ in 0..8 {
+                        const STEPS: usize = 8;
+                        let mut before = [f64::NAN; 2];
+                        for it in 0..STEPS {
+                            // Settled, or going to and fro between two values: the rest of
+                            // the steps are known.
+                            if tt == before[0] || (tt == before[1] && (STEPS - it) % 2 == 0) {
+                                break;
+                            }
+                            before = [tt, before[0]];
                             let [q, d1, d2] = b.derivs(tt);
                             let r = q - p;
                             let den = d1.dot(d1) + r.dot(d2);
@@ -1000,62 +1098,47 @@ fn touch_end(a: &SplineCurve, b: &SplineCurve, s: f64, t: f64) -> (f64, f64) {
 /// Ray parameters s where o + d s meets a spline surface: grid cells whose (padded) box the
 /// ray passes through, each polished by Newton on S(u, v) = o + d s.
 pub fn ray_spline(sp: &SplineSurface, o: Vec3, d: Vec3) -> Vec<f64> {
-    let (gu, gv) = sp.grid_dims();
     let mut out: Vec<f64> = Vec::new();
     let ((ua, ub), (va, vb)) = (sp.domain_u(), sp.domain_v());
-    for i in 0..gu.saturating_sub(1) {
-        for j in 0..gv.saturating_sub(1) {
-            let c = [sp.grid_point(i, j), sp.grid_point(i + 1, j), sp.grid_point(i, j + 1), sp.grid_point(i + 1, j + 1)];
-            let (mut lo, mut hi) = (c[0].2, c[0].2);
-            for k in &c {
-                lo = lo.min(k.2);
-                hi = hi.max(k.2);
+    for (i, j) in sp.cells_met(|lo, hi| ray_hits_box(o, d, lo, hi)) {
+        let c = [sp.grid_point(i, j), sp.grid_point(i + 1, j + 1)];
+        let (um, vm) = ((c[0].0 + c[1].0) / 2.0, (c[0].1 + c[1].1) / 2.0);
+        // Newton from the cell's middle and its quarter points: a cell can hold two roots
+        // (a ray in and out through a curved corner of a loft) and Newton from the middle
+        // can run off to a root in another cell.
+        let (du, dv) = ((c[1].0 - c[0].0).abs(), (c[1].1 - c[0].1).abs());
+        for (fu, fv) in [(0.0, 0.0), (-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
+            let (mut u, mut v) = (um + fu * du, vm + fv * dv);
+            let start = sp.eval(u, v);
+            let mut s = (start - o).dot(d) / d.dot(d);
+            let mut conv = false;
+            for _ in 0..30 {
+                let dd = sp.derivs(u, v);
+                let f = dd[0][0] - (o + d * s);
+                if f.length() < 1e-12 * (1.0 + o.length()) {
+                    conv = true;
+                    break;
+                }
+                let rows = [
+                    [dd[1][0].x, dd[0][1].x, -d.x],
+                    [dd[1][0].y, dd[0][1].y, -d.y],
+                    [dd[1][0].z, dd[0][1].z, -d.z],
+                ];
+                let x = solve(rows, [-f.x, -f.y, -f.z]);
+                if x.iter().any(|v| !v.is_finite()) {
+                    break;
+                }
+                u += x[0].clamp(-(ub - ua), ub - ua);
+                v += x[1].clamp(-(vb - va), vb - va);
+                s += x[2];
             }
-            let (um, vm) = ((c[0].0 + c[3].0) / 2.0, (c[0].1 + c[3].1) / 2.0);
-            let mid = sp.eval(um, vm);
-            let bil = (c[0].2 + c[1].2 + c[2].2 + c[3].2) * 0.25;
-            let g = 2.0 * mid.distance(bil) + 1e-6 * (1.0 + (hi - lo).length());
-            let (lo, hi) = (lo.min(mid) - v3(g, g, g), hi.max(mid) + v3(g, g, g));
-            if !ray_hits_box(o, d, lo, hi) {
+            if !conv {
                 continue;
             }
-            // Newton from the cell's middle and its quarter points: a cell can hold two roots
-            // (a ray in and out through a curved corner of a loft) and Newton from the middle
-            // can run off to a root in another cell.
-            let (du, dv) = ((c[3].0 - c[0].0).abs(), (c[3].1 - c[0].1).abs());
-            for (fu, fv) in [(0.0, 0.0), (-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
-                let (mut u, mut v) = (um + fu * du, vm + fv * dv);
-                let start = sp.eval(u, v);
-                let mut s = (start - o).dot(d) / d.dot(d);
-                let mut conv = false;
-                for _ in 0..30 {
-                    let dd = sp.derivs(u, v);
-                    let f = dd[0][0] - (o + d * s);
-                    if f.length() < 1e-12 * (1.0 + o.length()) {
-                        conv = true;
-                        break;
-                    }
-                    let rows = vec![
-                        vec![dd[1][0].x, dd[0][1].x, -d.x],
-                        vec![dd[1][0].y, dd[0][1].y, -d.y],
-                        vec![dd[1][0].z, dd[0][1].z, -d.z],
-                    ];
-                    let x = solve_dense(rows, vec![-f.x, -f.y, -f.z]);
-                    if x.iter().any(|v| !v.is_finite()) {
-                        break;
-                    }
-                    u += x[0].clamp(-(ub - ua), ub - ua);
-                    v += x[1].clamp(-(vb - va), vb - va);
-                    s += x[2];
-                }
-                if !conv {
-                    continue;
-                }
-                let inu = sp.closed_u || (u >= ua - 1e-10 && u <= ub + 1e-10);
-                let inv = sp.closed_v || (v >= va - 1e-10 && v <= vb + 1e-10);
-                if inu && inv && !out.iter().any(|&x| (x - s).abs() < 1e-9 * (1.0 + s.abs())) {
-                    out.push(s);
-                }
+            let inu = sp.closed_u || (u >= ua - 1e-10 && u <= ub + 1e-10);
+            let inv = sp.closed_v || (v >= va - 1e-10 && v <= vb + 1e-10);
+            if inu && inv && !out.iter().any(|&x| (x - s).abs() < 1e-9 * (1.0 + s.abs())) {
+                out.push(s);
             }
         }
     }
@@ -1208,6 +1291,18 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `solve` is `solve_dense`, to the bit.
+    #[test]
+    fn small_systems_solve_alike() {
+        for k in 0..200 {
+            let f = |i: usize| ((k * 31 + i * 17) as f64 * 0.618).sin() * if (k + i) % 7 == 0 { 0.0 } else { 3.0 };
+            let a: [[f64; 4]; 4] = std::array::from_fn(|i| std::array::from_fn(|j| f(4 * i + j)));
+            let b = std::array::from_fn(|i| f(16 + i));
+            let x = ploceus_geom::nurbs::solve_dense(a.iter().map(|r| r.to_vec()).collect(), b.to_vec());
+            assert!(solve(a, b).iter().zip(&x).all(|(p, q)| p.to_bits() == q.to_bits()));
+        }
+    }
 
     /// A long oval crossed by another whose few spans each cross it more than once: every
     /// crossing is found, whichever curve is asked about first.

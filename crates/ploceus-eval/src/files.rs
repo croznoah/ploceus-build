@@ -621,77 +621,6 @@ fn rename_expr(e: &mut Expr, map: &HashMap<String, String>) {
     }
 }
 
-/// Every name a part mentions, and every name the components it may call mention (they see
-/// the scope they are called in).
-pub(crate) fn names_in_part<'a>(p: &Part, comps: impl Iterator<Item = &'a ploceus_lang::ast::Component>) -> HashSet<String> {
-    let mut items = vec![Item::Part(p.clone())];
-    for c in comps {
-        items.push(Item::Part(Part { name: c.name.clone(), modifiers: Vec::new(), features: c.features.clone(), span: c.span }));
-        for (_, d) in &c.params {
-            if let Some(d) = d {
-                items.push(Item::Let { name: c.name.clone(), value: d.clone(), span: c.span });
-            }
-        }
-    }
-    names_in(&File { items })
-}
-
-/// Every name a file's items mention (for which other files' parts its parts may depend on).
-pub(crate) fn names_in(f: &File) -> HashSet<String> {
-    fn expr(e: &Expr, out: &mut HashSet<String>) {
-        match &e.kind {
-            ExprKind::Name(n) => {
-                out.insert(n.clone());
-            }
-            ExprKind::Field { base, .. } => expr(base, out),
-            ExprKind::Call { callee, args } => {
-                expr(callee, out);
-                args.iter().for_each(|a| expr(&a.value, out));
-            }
-            ExprKind::Index { base, index } => {
-                expr(base, out);
-                expr(index, out);
-            }
-            ExprKind::Binary { lhs, rhs, .. } | ExprKind::Range { lo: lhs, hi: rhs } => {
-                expr(lhs, out);
-                expr(rhs, out);
-            }
-            ExprKind::Neg(x) => expr(x, out),
-            ExprKind::Record(fs) => fs.iter().for_each(|(_, x)| expr(x, out)),
-            ExprKind::List(xs) => xs.iter().for_each(|x| expr(x, out)),
-            ExprKind::For { lo, hi, body, .. } => [lo, hi, body].into_iter().for_each(|x| expr(x, out)),
-            ExprKind::Words(ws) => out.extend(ws.iter().cloned()),
-            ExprKind::Num { .. } | ExprKind::Str(_) | ExprKind::Bool(_) => {}
-        }
-    }
-    let clauses = |cs: &[Clause], out: &mut HashSet<String>| cs.iter().filter_map(|c| c.value.as_ref()).for_each(|v| expr(v, out));
-    let mut out = HashSet::new();
-    for it in &f.items {
-        match it {
-            Item::Part(p) => {
-                for feat in &p.features {
-                    match &feat.op {
-                        FeatureOp::Shape { shape, clauses: cs, .. } => {
-                            expr(shape, &mut out);
-                            clauses(cs, &mut out);
-                        }
-                        FeatureOp::Dress { edges, size, clauses: cs, .. } => {
-                            expr(edges, &mut out);
-                            expr(size, &mut out);
-                            clauses(cs, &mut out);
-                        }
-                    }
-                }
-            }
-            Item::Param(p) => expr(&p.value, &mut out),
-            Item::Let { value, .. } => expr(value, &mut out),
-            Item::Sketch { lines, .. } => lines.iter().for_each(|(_, e)| expr(e, &mut out)),
-            _ => {}
-        }
-    }
-    out
-}
-
 // ---------------------------------------------------------------------------------------
 // Building the units
 
@@ -716,7 +645,9 @@ impl Ev {
                     }
                 }
                 Item::Component(c) => {
-                    self.components.insert(c.name.name.clone(), c.clone());
+                    let base = plan.sources.files[i].base;
+                    let written = text.get(c.span.start.saturating_sub(base) as usize..c.span.end.saturating_sub(base) as usize).unwrap_or(&text);
+                    self.components.insert(c.name.name.clone(), c.clone(), written, &path);
                     self.comp_origin.insert(c.name.name.clone(), (path.clone(), text.clone(), at));
                 }
                 _ => {}

@@ -4,6 +4,7 @@
 //! it is about (the latest such feature in the part), with what to change. Also the refusal
 //! for a feature line that ran out of its time budget (hang protection).
 
+use crate::reads::Fp;
 use crate::{Ev, Status};
 use ploceus_kernel::validate::{Kind, Problem};
 use ploceus_lang::ast::File;
@@ -16,6 +17,11 @@ thread_local! {
 
 pub(crate) fn timed_out() -> bool {
     TIMED_OUT.with(|t| t.get())
+}
+
+/// A line that ran out of time on a worker thread is taken into the build on this one.
+pub(crate) fn set_timed_out() {
+    TIMED_OUT.with(|t| t.set(true));
 }
 
 /// At the start of a build.
@@ -43,7 +49,7 @@ pub(crate) fn over_budget(name: &str, stop: &ploceus_kernel::budget::Stop, span:
 pub(crate) fn parts(ev: &mut Ev, file: &File) {
     let t0 = std::time::Instant::now();
     let todo: Vec<usize> = (0..ev.parts.len()).filter(|&i| ev.parts[i].body.is_some()).collect();
-    let found = ploceus_kernel::par::map(&todo, |&i| ploceus_kernel::validate(ev.parts[i].body.as_ref().unwrap()));
+    let found = crate::cache::memo_all(&todo, |&i| Fp::new("valid").key(ev.parts.body(i)).end(), |&i| ploceus_kernel::validate(ev.parts[i].body.as_ref().unwrap()));
     if std::env::var_os("PLOCEUS_PROF").is_some() {
         eprintln!("validate {:?}", t0.elapsed());
     }
