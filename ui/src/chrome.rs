@@ -46,38 +46,11 @@ pub fn window_controls(ui: &mut Ui, right: f32, cy: f32) -> f32 {
             (lerp_color(t.bg3, crate::theme::mix(t.text, 0.14, t.bg3), h), t.text)
         };
         p.rect_filled(rect, cr(13.0), bg);
-        match *kind {
-            "close" => icons::paint(p, icons::X, c, 14.0, fg),
-            "min" => icons::paint(p, icons::MINUS, c, 14.0, fg),
-            _ => {
-                // The old inline SVG: 12px box, 16-unit viewBox, stroke 1.6 (scaled with it).
-                let k = 12.0 / 16.0;
-                let at = |x: f32, y: f32| c + vec2((x - 8.0) * k, (y - 8.0) * k);
-                let s = egui::Stroke::new(1.5, fg);
-                if maximized {
-                    // <rect x=2 y=5 width=9 height=9 rx=2/>
-                    p.rect_stroke(Rect::from_min_max(at(2.0, 5.0), at(11.0, 14.0)), cr(2.0 * k), s, egui::StrokeKind::Middle);
-                    // M5 5V4a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-1
-                    let mut pts = vec![at(5.0, 5.0), at(5.0, 4.0)];
-                    let arc = |pts: &mut Vec<Pos2>, cx: f32, cy: f32, from: f32| {
-                        for i in 1..=8 {
-                            let a = (from + 90.0 * i as f32 / 8.0).to_radians();
-                            pts.push(at(cx + 2.0 * a.cos(), cy + 2.0 * a.sin()));
-                        }
-                    };
-                    arc(&mut pts, 7.0, 4.0, 180.0); // to (7, 2)
-                    pts.push(at(12.0, 2.0));
-                    arc(&mut pts, 12.0, 4.0, 270.0); // to (14, 4)
-                    pts.push(at(14.0, 9.0));
-                    arc(&mut pts, 12.0, 9.0, 0.0); // to (12, 11)
-                    pts.push(at(11.0, 11.0));
-                    p.add(egui::Shape::line(pts, s));
-                } else {
-                    // <rect x=2.5 y=2.5 width=11 height=11 rx=2.5/>
-                    p.rect_stroke(Rect::from_min_max(at(2.5, 2.5), at(13.5, 13.5)), cr(2.5 * k), s, egui::StrokeKind::Middle);
-                }
-            }
-        }
+        let glyph = match *kind {
+            "max" if maximized => "restore",
+            k => k,
+        };
+        control_glyph(p, glyph, c, fg);
         if resp.clicked() {
             match *kind {
                 "close" => ui.ctx().send_viewport_cmd(ViewportCommand::Close),
@@ -88,6 +61,48 @@ pub fn window_controls(ui: &mut Ui, right: f32, cy: f32) -> f32 {
         x -= 32.0;
     }
     x + 32.0 - 13.0 - 4.0
+}
+
+/// A window control's icon. All of them fill the same box with the same line, measured in whole
+/// device pixels, so they look like one set and stay sharp at any scale.
+fn control_glyph(p: &egui::Painter, kind: &str, c: Pos2, color: egui::Color32) {
+    let ppp = p.ctx().pixels_per_point();
+    let line = (1.4 * ppp).round().max(1.0);
+    // (Odd or even like the line, so that one through the middle covers whole pixels too.)
+    let mut n = (9.0 * ppp).round();
+    if (n - line) % 2.0 != 0.0 {
+        n += 1.0;
+    }
+    let (lo, hi, mid) = (line / 2.0, n - line / 2.0, n / 2.0);
+    let r = 1.5 * ppp;
+    let shape = match kind {
+        "close" => format!("M{lo} {lo}L{hi} {hi}M{hi} {lo}L{lo} {hi}"),
+        "min" => format!("M{lo} {mid}H{hi}"),
+        "restore" => {
+            // A window in front, and what shows of the one behind it.
+            let d = (2.25 * ppp).round().max(line + 1.0);
+            let (top, right) = (lo + d, hi - d);
+            format!(
+                "M{x0} {top}H{x1}A{r} {r} 0 0 1 {right} {y0}V{y1}A{r} {r} 0 0 1 {x1} {hi}H{x0}A{r} {r} 0 0 1 {lo} {y1}V{y0}A{r} {r} 0 0 1 {x0} {top}Z\
+                 M{d0} {lo}H{x2}A{r} {r} 0 0 1 {hi} {x0}V{d1}",
+                x0 = lo + r,
+                x1 = right - r,
+                y0 = top + r,
+                y1 = hi - r,
+                x2 = hi - r,
+                d0 = lo + d,
+                d1 = hi - d,
+            )
+        }
+        _ => format!("M{a} {lo}H{b}A{r} {r} 0 0 1 {hi} {a}V{b}A{r} {r} 0 0 1 {b} {hi}H{a}A{r} {r} 0 0 1 {lo} {b}V{a}A{r} {r} 0 0 1 {a} {lo}Z", a = lo + r, b = hi - r),
+    };
+    // (A hair over: the renderer draws lines of up to one pixel another way, with uneven corners.)
+    let width = line + 0.01;
+    let doc = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{n}" height="{n}"><path d="{shape}" fill="none" stroke="#fff" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"/></svg>"##
+    );
+    let min = (c.to_vec2() * ppp - vec2(mid, mid)).round() / ppp;
+    icons::paint_svg(p, &format!("window-{kind}-{ppp}"), &doc, Rect::from_min_size(min.to_pos2(), vec2(n, n) / ppp), color);
 }
 
 /// Edge and corner grips so the undecorated window still resizes (Windows, Linux).
