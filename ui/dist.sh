@@ -4,7 +4,7 @@
 #   dist/ploceus-build        the app
 #   dist/ploceus              the kernel's CLI (build, render, mcp) the agent drives
 #   dist/ploceus-browser      the research browser, if it was built (cargo build -p ploceus-browser)
-#   dist/agent/             the agent sidecar (ploceus_agent.py, requirements.txt)
+#   dist/agent/             the agent sidecar (ploceus_agent.py, providers/, requirements.txt)
 #   dist/kit/               the agent's system prompt and skills
 #
 # The app looks for these beside itself before the source tree, so the folder runs
@@ -33,6 +33,8 @@ else
   echo "note: no ploceus-browser build (cargo build --release -p ploceus-browser in ui/); the app runs without the research browser" >&2
 fi
 cp "$ui/agent/ploceus_agent.py" "$ui/agent/workbench.py" "$ui/agent/requirements.txt" "$out/agent/"
+mkdir -p "$out/agent/providers"
+cp "$ui"/agent/providers/*.py "$out/agent/providers/"
 cp "$repo/LICENSE" "$out/"
 cp -R "$repo/licenses" "$out/licenses"
 cp "$ui"/assets/fonts/*-OFL.txt "$out/licenses/"

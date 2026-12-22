@@ -1,4 +1,4 @@
-//! Ploceus's agent: Claude through the Claude Agent SDK for Python, run as a sidecar
+//! Ploceus's agent: the user's own Claude Code, Codex or Antigravity, run by a sidecar
 //! process (`ui/agent/ploceus_agent.py`) that the app talks to in JSON lines over its
 //! stdin and stdout. The chat (`chat.rs`) starts one per chat and turns its stream
 //! into the transcript.
@@ -6,15 +6,15 @@
 //! Setup: the SDK lives in a venv of the app's own, made on first use under the
 //! app's data folder (`~/.local/share/Ploceus/agent/venv`, `~/Library/Application
 //! Support/Ploceus/agent/venv`, `%LOCALAPPDATA%\Ploceus\agent\venv`) from
-//! `ui/agent/requirements.txt`, never in the system Python. The SDK brings its own
-//! Claude Code CLI.
+//! `ui/agent/requirements.txt`, never in the system Python. The CLIs are the ones the
+//! user installed (`providers.rs`).
 //!
 //! Where things are found (each can be overridden for a packaged app):
 //! - the sidecar script: `PLOCEUS_AGENT_SCRIPT`, else `agent/ploceus_agent.py` beside the
 //!   executable, else this source tree's `ui/agent/`;
 //! - the kit (system prompt and skills the agent is tested with): `PLOCEUS_KIT`, else
 //!   `kit/` beside the executable, else the source tree's `agent-eval/kit`;
-//! - `ploceus` (its `ploceus mcp` is the agent's build tool): `PLOCEUS_BIN`, else beside the
+//! - `ploceus` (for the agent's shell): `PLOCEUS_BIN`, else beside the
 //!   executable, else the source tree's `target/release/ploceus`, else on PATH;
 //! - Python for the venv: `PLOCEUS_PYTHON`, else `python3` (or `python`).
 
@@ -145,7 +145,7 @@ fn install() -> Result<(), String> {
     }
     run(
         Command::new(venv_python()).args(["-m", "pip", "install", "--disable-pip-version-check", "-q", "-r"]).arg(&req),
-        "install the Claude Agent SDK",
+        "set up the agent's Python packages",
     )?;
     std::fs::copy(&req, marker()).map_err(|e| e.to_string())?;
     Ok(())
@@ -190,12 +190,13 @@ impl Session {
     pub fn start(ctx: &egui::Context) -> Result<Session, String> {
         let script = script().ok_or("Ploceus's agent is missing: ploceus_agent.py was not found (set PLOCEUS_AGENT_SCRIPT).")?;
         let kit = kit().ok_or("Ploceus's agent is missing its kit (system prompt and skills): set PLOCEUS_KIT to agent-eval/kit.")?;
-        let ploceus = ploceus().ok_or("Ploceus's agent needs the `ploceus` program for its build tool: build it (cargo build --release) or set PLOCEUS_BIN.")?;
+        let ploceus = ploceus().ok_or("Ploceus's agent needs the `ploceus` program: build it (cargo build --release) or set PLOCEUS_BIN.")?;
         let home = root();
         let log = std::fs::OpenOptions::new().create(true).append(true).open(home.join("sidecar.log")).map(Stdio::from).unwrap_or_else(|_| Stdio::null());
         let mut cmd = Command::new(venv_python());
-        // The keys saved in Settings (never logged).
-        crate::access::apply(&mut cmd);
+        if let Some(f) = crate::endpoint::file() {
+            cmd.env("PLOCEUS_ENDPOINT", f);
+        }
         // The app's own agent tools (browser, pictures, plan): `agent_tools.rs`.
         if let Some(tools) = crate::agent_tools::server() {
             cmd.env("PLOCEUS_TOOLS_URL", &tools.url).env("PLOCEUS_TOOLS_TOKEN", &tools.token);
@@ -267,7 +268,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        // Ask it to disconnect (which ends Claude's CLI), then make sure it is gone.
+        // Ask it to disconnect (which ends the CLI), then make sure it is gone.
         self.send(&serde_json::json!({"type": "quit"}));
         self.stdin = None;
         let Some(mut child) = self.child.take() else { return };

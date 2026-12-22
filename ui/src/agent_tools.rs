@@ -4,17 +4,17 @@
 //! `plan_parts`, the boxes drawn on the model canvas before the parts exist.
 //!
 //! The agent (Claude Code, run by the sidecar in `ui/agent/`) reaches them as the
-//! MCP server `app` (tools `mcp__app__<name>`) over HTTP on 127.0.0.1, beside its sandboxed shell. The app starts
+//! MCP server `app` (tools `mcp__app__<name>`) over HTTP on 127.0.0.1, beside its shell. The app starts
 //! the server once, on a free port, with a random token; `agent::Session::start`
 //! hands both to the sidecar (`PLOCEUS_TOOLS_URL`, `PLOCEUS_TOOLS_TOKEN`), and the
 //! sidecar gives them to Claude Code only as the server's URL and headers. Every
 //! request must carry the token. The sidecar also names, in headers, the chat's
-//! design folder and file and the shell's folders (its `/work` mirror,
-//! `/attachments`, `/docs`), so paths the agent gives mean what they mean in its
+//! design folder and file and the shell's folders (its working copy
+//! of the design, attachments, `$PLOCEUS_DOCS`), so paths the agent gives mean what they mean in its
 //! shell.
 //!
 //! Only the browser and pictures are here: files, builds and renders stay in the
-//! shell (`ploceus` in `/work`), as the agent evaluations settled on.
+//! shell (`ploceus` in its working copy), as the agent evaluations settled on.
 //!
 //! Each connection has its own thread and a call blocks it; the one browser is
 //! shared, so browser calls take turns.
@@ -187,7 +187,7 @@ fn respond(w: &mut TcpStream, status: u16, mime: &str, body: &[u8]) -> bool {
 
 /// Where one chat's agent works, as its sidecar says in the request headers.
 pub struct Ctx {
-    /// The shell's `/work`: the design mirror, with the agent's scratch files.
+    /// The shell's working copy of the design, with the agent's scratch files.
     work: Option<PathBuf>,
     /// The real design folder, and the design file in it.
     design: Option<PathBuf>,
@@ -208,9 +208,9 @@ impl Ctx {
         }
     }
 
-    /// A path as the agent's shell sees it (`/work/a.png`, `a.png`, `/attachments/…`,
-    /// `/docs/…`) on this computer. Relative paths are looked for in `/work`, then
-    /// in the design folder (a `refs/` file from an earlier chat).
+    /// A path as the agent's shell sees it (`a.png`, `$PLOCEUS_DOCS/…`, or a whole path inside
+    /// one of this chat's folders) on this computer. Relative paths are looked for in the
+    /// working copy, then in the design folder (a `refs/` file from an earlier chat).
     fn resolve(&self, p: &str) -> Result<PathBuf, String> {
         let p = p.trim();
         let rel = |s: &str| -> Result<PathBuf, String> {
@@ -224,12 +224,13 @@ impl Ctx {
             let base = base.as_ref().ok_or(format!("No {what} in this chat."))?;
             Ok(base.join(rel(rest)?))
         };
-        let found = if let Some(rest) = p.strip_prefix("/work/") {
-            under(&self.work, rest, "workspace")?
-        } else if let Some(rest) = p.strip_prefix("/attachments/") {
-            under(&self.attachments, rest, "attachments")?
-        } else if let Some(rest) = p.strip_prefix("/docs/") {
+        let found = if let Some(rest) = p.strip_prefix("$PLOCEUS_DOCS/") {
             under(&self.docs, rest, "docs")?
+        } else if Path::new(p).is_absolute() {
+            let whole = Path::new(p);
+            let base = [&self.work, &self.attachments, &self.docs, &self.design].into_iter().flatten().find(|b| whole.starts_with(b));
+            let base = base.ok_or(format!("{p} is outside this chat's folders."))?;
+            base.join(rel(&whole.strip_prefix(base).unwrap_or(whole).to_string_lossy())?)
         } else {
             let r = rel(p.trim_start_matches("./"))?;
             let in_work = self.work.as_ref().map(|w| w.join(&r));
@@ -248,7 +249,7 @@ impl Ctx {
         Ok(found)
     }
 
-    /// Where a new file the agent should see in its shell goes: `/work/<rel>`, and
+    /// Where a new file the agent should see in its shell goes: its working copy, and
     /// for `refs/` also the design folder, so references stay with the design.
     fn save(&self, rel: &str, data: &[u8]) -> Result<(), String> {
         let rel_path = Path::new(rel);
@@ -268,7 +269,7 @@ impl Ctx {
 
     /// `rel` as a shell path, for messages.
     fn shell_path(&self, file: &Path) -> String {
-        for (base, prefix) in [(&self.work, ""), (&self.design, ""), (&self.attachments, "/attachments/"), (&self.docs, "/docs/")] {
+        for (base, prefix) in [(&self.work, ""), (&self.design, ""), (&self.docs, "$PLOCEUS_DOCS/")] {
             if let Some(rest) = base.as_ref().and_then(|b| file.strip_prefix(b).ok()) {
                 return format!("{prefix}{}", rest.to_string_lossy());
             }
@@ -363,7 +364,7 @@ fn download(ctx: &Ctx, a: &Value) -> Reply {
     if items.is_empty() {
         return Reply::error("download needs items: image indexes from the page's IMAGES list, or URLs.");
     }
-    // Into a folder of our own first; then each file to /work/refs and the design's refs/.
+    // Into a folder of our own first; then each file to the working copy's refs/ and the design's refs/.
     let Ok(tmp) = tempfile::tempdir() else { return Reply::error("Could not make a folder to download into.") };
     let (saved, failures) = browser().download(&items, tmp.path());
     let mut lines = vec![];
@@ -528,13 +529,13 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "download",
-            "Download images (an index from the current page's IMAGES list, or a full URL) and PDFs with your browser's session into refs/ (in /work, and kept with the design). Images are shown to you. At most 8 per call.",
+            "Download images (an index from the current page's IMAGES list, or a full URL) and PDFs with your browser's session into refs/ (in your shell's folder, and kept with the design). Images are shown to you. At most 8 per call.",
             json!({"items": {"type": "array", "items": {"type": "string"}, "maxItems": 8}}),
             &["items"],
         ),
         tool(
             "view_image",
-            "Look at an image in the workspace (a path as in your shell: refs/photo.jpg, /attachments/…, look.png): PNG, JPEG, WebP, GIF, or a page of a PDF. Optionally crop to a pixel region [x, y, width, height] of the original and overlay a labelled pixel grid, to read positions and measure.",
+            "Look at an image in the workspace (a path as in your shell: refs/photo.jpg, an attached file's path, look.png): PNG, JPEG, WebP, GIF, or a page of a PDF. Optionally crop to a pixel region [x, y, width, height] of the original and overlay a labelled pixel grid, to read positions and measure.",
             json!({
                 "path": {"type": "string"},
                 "crop": rect,
@@ -632,10 +633,12 @@ mod tests {
         std::fs::write(design.path().join("refs/a.png"), b"x").unwrap();
         let ctx = Ctx { work: Some(work.path().into()), design: Some(design.path().into()), file: "design.weave".into(), attachments: None, docs: None };
         assert_eq!(ctx.resolve("refs/a.png").unwrap(), design.path().join("refs/a.png"));
-        assert_eq!(ctx.resolve("/work/b.png").unwrap(), work.path().join("b.png"));
+        let whole = work.path().join("b.png");
+        assert_eq!(ctx.resolve(&whole.to_string_lossy()).unwrap(), whole);
+        assert!(ctx.resolve(&work.path().join("../b.png").to_string_lossy()).is_err());
         assert!(ctx.resolve("../etc/passwd").is_err());
         assert!(ctx.resolve("/etc/passwd").is_err());
-        assert!(ctx.resolve("/attachments/x.png").is_err());
+        assert!(ctx.resolve("$PLOCEUS_DOCS/x.png").is_err());
         ctx.save("refs/c.jpg", b"y").unwrap();
         assert!(work.path().join("refs/c.jpg").is_file() && design.path().join("refs/c.jpg").is_file());
         assert_eq!(unique_name(&ctx, "c.jpg".into()), "c-2.jpg");

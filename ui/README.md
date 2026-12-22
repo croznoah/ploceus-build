@@ -5,7 +5,7 @@ control custom-painted (it began as a port of a web app, so its sizes and motion
 as CSS values). It runs on macOS (Apple silicon), Windows
 and Linux (Wayland and X11). Real pieces: `.weave` files open, build and
 rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Ploceus's
-agent, Claude through the Claude Agent SDK (see [Agent](#agent)); and the
+agent, your own Claude Code, Codex or Antigravity (see [Agent](#agent)); and the
 agent's research browser (see [Research browser](#research-browser)). The stage
 panels (Checks, Parameters, motion, Hardware, builds, export, printer) read the
 real build; designs only ever come from `.weave` files.
@@ -44,7 +44,9 @@ cargo run --release
 | `icons.rs`, `lucide.rs` | Lucide icons rasterised with resvg at device resolution and tinted |
 | `chrome.rs` | Window drag regions, window controls, resize edges |
 | `drive.rs`, `drive_thumbs.rs` | Home screen and its design thumbnails |
-| `settings.rs` | Settings dialog |
+| `settings.rs` | Settings: General, Agents and About |
+| `prefs.rs` | What Settings › General keeps (`preferences.json` in the settings folder) |
+| `alerts.rs`, `awake.rs` | Desktop notifications and chimes; keeping the computer from sleeping |
 | `tutorial.rs`, `rename.rs` | The first-run tour and the Rename dialog |
 | `blur.rs` | GPU gaussian blur (downsample + separable gaussian) for CSS `backdrop-filter` |
 | `backdrop.rs` | Blurred backdrops: cards over the 3D view, and the page behind modals |
@@ -58,14 +60,16 @@ cargo run --release
 | `export.rs` | Export ▸ STL, 3MF, STEP: what `ploceus build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
 | `viewer.rs` | wgpu renderer: lighting, edges, bed, section, thumbnails |
 | `models.rs` | Meshes for the 3D view (the kernel's) and their feature edges |
-| `access.rs` | The agent's keys (0600 files in the config dir) and its model choice |
+| `access.rs` | The model and effort new messages run on |
+| `endpoint.rs` | The custom endpoint: its address, key and models |
+| `providers.rs` | Claude Code, Codex and Antigravity: which are installed and signed in, their models, and the sign-in rows Settings and the tour share |
 | `browser_setup.rs` | Downloads and installs Chromium on first launch |
 | `browser_engine.rs` | Starts and stops the browser process, talks to it, reads its frames |
 | `agent_browser.rs` | The agent's browser tools: search, open, read, act, screenshot, download |
-| `agent_tools.rs`, `agent_tools/images.rs` | The agent's tools that live in the app, served to it as the MCP server `app` over HTTP on 127.0.0.1 (a random token per run): the browser tools, `download` (into `refs/`, in the shell's `/work` and the design folder), `view_image` (crop, pixel grid, PDF pages), `compare` (the design's edges over a reference image at its scale), `rectify` (a photo made true-scale) and `plan_parts` (boxes on the canvas until the parts are built) |
+| `agent_tools.rs`, `agent_tools/images.rs` | The agent's tools that live in the app, served to it as the MCP server `app` over HTTP on 127.0.0.1 (a random token per run): the browser tools, `download` (into `refs/`, in the shell's folder and the design's), `view_image` (crop, pixel grid, PDF pages), `compare` (the design's edges over a reference image at its scale), `rectify` (a photo made true-scale) and `plan_parts` (boxes on the canvas until the parts are built) |
 | `browser/` | `ploceus-browser`, the Chromium (CEF) process; `browser/src/proto.rs` is shared with the app |
 | `agent.rs` | The agent: its venv setup, and the sidecar process each chat talks to |
-| `agent/` | `ploceus_agent.py`, the sidecar (Claude Agent SDK for Python), its tests and `requirements.txt` |
+| `agent/` | `ploceus_agent.py`, the sidecar, `providers/` (one file per agent), `workbench.py` (its shell), its tests and `requirements.txt` |
 
 ## Checks
 
@@ -98,46 +102,63 @@ to a new path starts a separate history.
 
 ## Agent
 
-The chat's agent is Claude, run through the official Claude Agent SDK for
-Python as a sidecar: `agent/ploceus_agent.py`, one process per chat, speaking JSON
-lines over stdin/stdout (the protocol is at the top of the script).
+The chat's agent is the user's own Claude Code, Codex or Antigravity: Ploceus runs the program
+installed on the computer, unmodified, on its own sign-in, and gives it Ploceus's prompt and tools.
+`agent/ploceus_agent.py` is the sidecar between them, one process per chat, speaking JSON lines
+over stdin/stdout (the protocol is at the top of the script). Each has a file in `agent/providers/`:
 
-- **Setup.** When a chat first opens, the app makes a venv of its own
-  (`~/.local/share/Ploceus/agent/venv`, or the macOS/Windows equivalents)
-  and installs `agent/requirements.txt` into it; the SDK brings its own Claude
-  Code CLI. Nothing goes into the system Python. It needs Python 3.10+
-  (`PLOCEUS_PYTHON` picks one).
-- **The agent is the one the tests use.** `agent-eval/kit/system.md` is its
-  system prompt and `agent-eval/kit/skills/` its skills (loaded from a staged
-  folder, so nothing is added to the design's folder), `ploceus mcp` its `build`
-  tool, with the tools and permissions of `agent-eval/run.py` (Read, Write,
-  Edit, Glob, Skill, and Bash for `ploceus` only). It works in the design's
-  folder; a design with no file gets `~/Documents/Ploceus/<date>-<id>/` and
-  takes the `design.weave` the agent writes.
-- **Models.** Sonnet (default) or Opus, or GPT, Gemini and Mistral through
-  OpenRouter, with Low, Medium, High or Extra (`xhigh`) effort.
-  The picker names the versions the aliases resolve to ("Sonnet 5.5"), asked of
-  the first sidecar with no model call.
-- **Sign-in.** A key saved in Settings › Model access (or the tour's last step):
-  a `claude setup-token` token or an Anthropic API key, kept in
-  `<config dir>/ploceus-build/claude-token`, and an OpenRouter key in
-  `openrouter-key` beside it, each 0600 (`src/access.rs`), handed to the sidecar
-  in its environment. Else `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`; else
-  `~/.config/ploceus-eval/oauth-token`; else the Claude CLI's own login. Keys are
-  never printed or logged. Settings' model and effort (`agent.json` there) are
-  what new messages run on.
-- **In the chat.** Thinking, replies and tool calls stream in; Enter while
-  Ploceus works steers it, Esc or the stop button interrupts it. Each build or
+| Agent | How it is run | Install |
+|---|---|---|
+| Claude | `claude`, through the Claude Agent SDK for Python | [Claude Code](https://code.claude.com/docs/en/setup) |
+| Codex | `codex app-server` (JSON-RPC) | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) |
+| Antigravity | `agy acp` (Agent Client Protocol), 1.5.26 or newer | [Antigravity CLI](https://antigravity.google/docs/getting-started) |
+
+- **Sign-in.** Settings › Agents (or the tour's last step) shows which are installed and signed in.
+  **Sign in** runs that program's own sign-in, in the browser (`claude auth login`, Codex's
+  `account/login/start`, `agy login`); one done in a terminal counts too. Ploceus never sees a
+  password, and never reads, keeps or passes on their tokens. The one thing it relays is the one-time
+  code Claude's page may show, to Claude Code.
+- **Custom endpoint.** Settings › Agents › Custom endpoint takes an address, a key and model names,
+  for OpenRouter (**Use OpenRouter** fills in its address), a company gateway, or a model server on
+  this computer or network. Claude Code or Codex does the work, so one of them must be installed
+  (not signed in): Claude Code for an endpoint that speaks Anthropic's Messages API, Codex for
+  OpenAI's Responses API. The program runs with settings of its own
+  (`<agent folder>/endpoint/`), so your Claude or ChatGPT sign-in is never sent there. The key is
+  kept in `<config dir>/ploceus-build/endpoint.json`, readable only by you, and goes only to that
+  address. Plain `http://` works for this computer and its network only. How well another
+  company's model works in these programs varies.
+- **Setup.** The first time, the app makes a venv of its own (`~/.local/share/Ploceus/agent/venv`,
+  or the macOS/Windows equivalents) and installs `agent/requirements.txt` into it. Nothing goes
+  into the system Python. It needs Python 3.10+ (`PLOCEUS_PYTHON` picks one).
+- **Tools.** All three work through the same `shell` (`agent/workbench.py`) and the app's tools,
+  both MCP servers. Their own commands, file edits and the user's other MCP servers are off or
+  turned down, so a design is always changed, built and checked the same way. The prompt is
+  `agent-eval/kit/system_freehand.md`, and the topic docs `agent-eval/kit/skills/`.
+- **The shell is not a sandbox.** Commands run as you, without asking, in a copy of the design
+  folder; changed `.weave` files are saved back. They have time, CPU and memory limits, and API
+  keys are kept out of their environment, but they can reach your files and the network. The agent
+  reads web pages, and a page could try to talk it into something: keep that in mind with pages
+  you do not trust. It needs Bash (on Windows, Git for Windows').
+- **Folder.** It works on the design's folder; a design with no file gets
+  `~/Documents/Ploceus/<date>-<id>/` and takes the `design.weave` the agent writes.
+- **Models.** The picker lists what each program offers your account, with Low, Medium, High or
+  Extra effort. Changing to another agent in a chat starts a new session there, told what was said
+  so far.
+- **In the chat.** Thinking, replies and tool calls stream in. A message sent while
+  Ploceus works steers it or waits until it finishes, as Settings › General says;
+  Ctrl+Enter does the other. A waiting message can be sent at once or removed, and
+  goes by itself after a turn that ended well or was stopped, not after an error.
+  Esc or the stop button interrupts it. Each build or
   write of the design rebuilds the model at once. Tool calls with no text
   between them fold into one line ("Edited design.weave, built it 3 times")
   that opens to each call. A turn ends with its time, its cost at API prices
-  (not charged on a subscription), the model Claude reported and the clock.
+  (Claude only; not charged on a subscription), the model that ran and the clock.
   The sidecar's stderr goes to `sidecar.log` beside the venv
   (`PLOCEUS_AGENT_TRACE=1` prints the events to the app's stderr).
-- **Saved chats.** A design's chats, with Claude's session id, are kept beside
+- **Saved chats.** A design's chats, with the agent's session id, are kept beside
   its file in `.ploceus/<file>.chats.json` and come back when it opens; the next
-  message resumes the session. If Claude's session store no longer has it, a new
-  session starts and the chat says so.
+  message resumes the session. If that session is gone, a new
+  one starts, told what was said, and the chat says so.
 - **Packaging.** `ui/dist.sh [dir]` builds both workspaces in release and
   assembles `dist/`: `ploceus-build`, `ploceus` (and `ploceus-browser` if built),
   `agent/` and `kit/`. The app finds them beside itself first, so the folder runs
@@ -147,6 +168,7 @@ lines over stdin/stdout (the protocol is at the top of the script).
 |---|---|
 | `PLOCEUS_AGENT_HOME=dir` | The agent's data folder (venv, staged kit, log) |
 | `PLOCEUS_AGENT_SCRIPT`, `PLOCEUS_KIT`, `PLOCEUS_BIN` | Where the sidecar, the kit and `ploceus` are (default: beside the executable, else this source tree; build `ploceus` with `cargo build --release` at the root) |
+| `PLOCEUS_CLAUDE`, `PLOCEUS_CODEX`, `PLOCEUS_AGY` | The programs to run (default: on PATH, else where their installers put them) |
 | `PLOCEUS_DESIGNS=dir` | Where folders for new designs go |
 
 ```bash
@@ -246,7 +268,7 @@ In shot mode the window is zoomed to 1560 points wide, so shots line up with eac
 PLOCEUS_SCENE=editor-gearbox-properties PLOCEUS_SHOT=/tmp/shot.png cargo run
 ```
 
-Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`,
+Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `settings-agents`, `settings-about`,
 `editor-chat`, `editor-threads`, `editor-history`, `editor-properties`,
 `editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-hardware`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
@@ -259,7 +281,7 @@ with none, the app stays on Home. There are no sample designs.
 Other hooks:
 
 - `PLOCEUS_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
-  `theme`, `layout` (assembled / exploded), `explode`, `measure`, `measure-faces:<part>.<face>+…`, `section`, `build`, `params`,
+  `theme`, `settings[:agents|about]`, `layout` (assembled / exploded), `explode`, `measure`, `measure-faces:<part>.<face>+…`, `section`, `build`, `params`,
   `tutorial`, `rename`. The builds card lists this session's builds of the open file (what started each, what it changed, checks passed): `earlier[:n]` shows an earlier one. `focus:<PARAM>` acts as hovering a parameter (the parts it
   doesn't shape fade), `features:<part>` opens a part's feature list.
 - `PLOCEUS_FREEZE=<s>`: every animation reports `s` seconds since it started, to

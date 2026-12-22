@@ -63,7 +63,8 @@ cd ui
 cargo run --release
 ```
 
-It needs Python 3.10 or newer for the agent, and your own model access. See
+The agent is your own Claude Code, Codex or Antigravity, on your own plan: install one and sign in
+from Settings, or give it OpenRouter or another endpoint there. It also needs Python 3.10 or newer. See
 [ui/README.md](ui/README.md).
 
 ### With your own AI agent
@@ -75,7 +76,7 @@ prompt and skills the app's agent uses are in [agent-eval/kit](agent-eval/kit).
 
 The command-line program sends nothing. The app, when it first runs, downloads Chromium for its
 research browser, two ad-block lists and the agent's Python packages. When you use the agent, your
-messages, the design and any pictures you attach go to the model provider you chose, and its
+messages, the design and any pictures you attach go to the provider you chose, through its own program, and the agent's
 browser visits the pages it looks up. Nothing goes to the Ploceus project.
 
 ## What is where

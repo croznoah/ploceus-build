@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="920" height="420" viewBox="0 0 920 420" preserveAspectRatio="xMidYMid slice">
+<title>Ploceus drafting background</title>
+<style>
+svg{--paper:#f6f8fb;--grid:#bfcbd7;--edge:#839ab0;--top:#e8eff6;--wall:#dee7f0;--cut:#d3dfea;--alpha:.76}
+@media (prefers-color-scheme:dark){
+svg{--paper:#0d141c;--grid:#34414d;--edge:#8097ae;--top:#202d3a;--wall:#18222e;--cut:#101923;--alpha:.72}
+}
+.model{stroke:var(--edge);stroke-width:.8;stroke-linejoin:round;fill:var(--wall);opacity:var(--alpha)}
+.top{fill:var(--top)}
+.cut{fill:var(--cut)}
+.bore{fill:var(--paper)}
+</style>
+<defs>
+<pattern id="grid" patternUnits="userSpaceOnUse" width="18" height="18">
+<circle cx="9" cy="9" r=".73" fill="var(--grid)"/>
+</pattern>
+<clipPath id="card"><rect width="920" height="420" rx="29"/></clipPath>
+<g id="bolt">
+<ellipse class="cut" rx="15" ry="7.5"/>
+<path d="M-14.46 2a15 7.5 0 0 1 28.92 0" fill="none" opacity=".65"/>
+</g>
+<clipPath id="window"><ellipse rx="30" ry="38"/></clipPath>
+</defs>
+<g clip-path="url(#card)">
+<rect width="920" height="420" fill="var(--paper)"/>
+<rect width="920" height="420" fill="url(#grid)"/>
+<!-- Angle bracket -->
+<g class="model">
+<path class="top" d="M-90 315L140 200 210 235Q230 245 210 255L20 350Q0 360-20 350Z"/>
+<path d="M-20 350Q0 360 20 350L210 255Q220 250 220 245V273Q220 278 210 283L20 378Q0 388-20 378Z"/>
+<path class="top" d="M-90 160L80 75Q91.84 69.08 99.01 71.42L129.01 86.42Q121.84 84.08 110 90L-60 175Z"/>
+<path d="M-60 175L110 90Q140 75 140 113V180Q140 200 160 210L-40 310Q-60 300-60 280Z"/>
+<path d="M-60 280Q-60 300-40 310L160 210Q140 200 140 180Z" class="cut" stroke="none"/>
+<path d="M-40 310L160 210Q140 200 140 180" fill="none"/>
+<g transform="matrix(1 -.5 0 1 87 162)">
+<ellipse class="cut" rx="30" ry="38"/>
+<ellipse class="bore" cx="-30" cy="-30" rx="30" ry="38" clip-path="url(#window)"/>
+</g>
+<use xlink:href="#bolt" x="44" y="311"/>
+<use xlink:href="#bolt" x="168" y="249"/>
+</g>
+<!-- Eight-hole flange and concentric hub -->
+<g class="model" transform="translate(872 237)">
+<path d="M-160 0V30A160 80 0 0 0 160 30V0Z"/>
+<ellipse class="top" rx="160" ry="80"/>
+<use xlink:href="#bolt" x="-128"/>
+<use xlink:href="#bolt" x="-90.51" y="-45.255"/>
+<use xlink:href="#bolt" x="-90.51" y="45.255"/>
+<use xlink:href="#bolt" y="64"/>
+<path d="M-92 -12V0A92 46 0 0 0 92 0V-12Z"/>
+<ellipse class="top" cy="-12" rx="92" ry="46"/>
+<path d="M-80 -83V-12A80 40 0 0 0 80 -12V-83Z"/>
+<ellipse class="top" cy="-83" rx="80" ry="40"/>
+<ellipse class="cut" cy="-83" rx="56" ry="28"/>
+<path d="M-55.55 -79.5A56 28 0 0 1 55.55 -79.5" fill="none"/>
+</g>
+<g fill="none" stroke="#feca1f" stroke-width="1.35" stroke-linecap="round">
+<path d="M59 67.61L72.84 60.69Q91 51 106 57L136.16 72.12Q156 81 156 113V133"/>
+<path d="M236 255V273Q236 287 217.16 297.31L115 348.39M106 352.89L97 357.39"/>
+<path d="M907 101.85A96 56 0 0 0 776 154"/>
+<path d="M696 239V267A176 96 0 0 0 814 357.64M824 359.36A176 96 0 0 0 834 360.74"/>
+</g>
+</g></svg>

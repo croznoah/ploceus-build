@@ -6,9 +6,11 @@ use egui::{Align2, Color32, Context, Id, Rect, Sense, TextureHandle, pos2, vec2}
 use crate::data::{self, Project};
 use crate::theme::{Theme, sans};
 use crate::widgets::{self, MenuItem, MenuOutcome, MenuState, theme};
+use crate::prefs::KeepAwake;
 use crate::{chrome, editor, home, settings};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ThemeMode {
     Light,
     Dark,
@@ -90,6 +92,7 @@ pub struct App {
     pub home: home::HomeState,
     pub menu: Option<(MenuState, MenuFor)>,
     pub settings: Option<settings::SettingsState>,
+    awake: crate::awake::Awake,
     /// The design's Properties, in a window of their own (File ▸ Properties…).
     pub props_window: Option<crate::properties::Window>,
     pub tutorial: Option<crate::tutorial::TutorialState>,
@@ -142,7 +145,7 @@ impl App {
         crate::browser_engine::engine().set_context(ctx);
         crate::agent_tools::set_context(ctx);
         let mut app = Self {
-            mode: ThemeMode::Light,
+            mode: crate::prefs::get().theme,
             // Designs come from `.weave` files only (Home's Open/New design, the recent list, the command line).
             projects: vec![],
             tabs: vec![],
@@ -150,6 +153,7 @@ impl App {
             home: Default::default(),
             menu: None,
             settings: None,
+            awake: Default::default(),
             props_window: None,
             tutorial: None,
             rename: None,
@@ -212,7 +216,7 @@ impl App {
     /// Put the UI in a named state (for screenshots and tests).
     fn scene(&mut self, _ctx: &Context, scene: &str) {
         match scene {
-            "settings" => self.settings = Some(Default::default()),
+            s if s.starts_with("settings") => self.settings = Some(settings::SettingsState::named(s.trim_start_matches("settings").trim_start_matches('-'))),
             s if s.starts_with("tutorial") => self.tutorial = crate::tutorial::TutorialState::for_scene(s),
             s if s.starts_with("rename") => {
                 if let Some(p) = self.projects.first() {
@@ -369,6 +373,34 @@ impl App {
         }
         // Its chats are saved beside it from now on.
         self.editor.chat.mark_dirty(id);
+    }
+
+    /// An agent finished, or needs the user: a chime, and a notification when its chat is not
+    /// what they are looking at.
+    fn alert(&mut self, ctx: &Context, a: crate::chat::Alert) {
+        use crate::alerts::{self, Chime};
+        let p = crate::prefs::get();
+        if p.sounds {
+            alerts::play(a.chime);
+        }
+        let looking = ctx.input(|i| i.viewport().focused.unwrap_or(true))
+            && self.active == Some(a.design)
+            && self.editor.side_open
+            && self.editor.chat.shows(a.design, a.thread)
+            && self.settings.is_none();
+        if looking || !p.notify {
+            return;
+        }
+        let design = self.projects.iter().find(|p| p.id == a.design).map(|p| p.title.clone()).unwrap_or_default();
+        let title = match a.chime {
+            Chime::Done => format!("{design} is ready"),
+            Chime::Needed => format!("{design} needs you"),
+            Chime::Error => format!("{design} ran into a problem"),
+        };
+        alerts::notify(&title, &alerts::summary(&a.said));
+        if !ctx.input(|i| i.viewport().focused.unwrap_or(true)) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+        }
     }
 
     /// Save what an agent turn changed as a version: the prompt as its subject,
@@ -843,7 +875,8 @@ impl App {
                     self.editor.tab = t;
                 }
             }
-            "settings" => self.settings = Some(Default::default()),
+            // `settings:about`: a page of Settings.
+            "settings" => self.settings = Some(settings::SettingsState::named(arg)),
             "tutorial" => self.tutorial = Some(Default::default()),
             "maximize" => ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true)),
             "bed" => self.projects.iter_mut().for_each(|p| p.bed = true),
@@ -877,6 +910,7 @@ impl App {
     /// Switch theme (Settings): a root cross-fade like the old `setTheme`.
     pub fn set_theme(&mut self, ctx: &Context, mode: ThemeMode) {
         if mode != self.target_mode() {
+            crate::prefs::set(|p| p.theme = mode);
             self.navigate(ctx, Nav::Theme(mode));
         }
     }
@@ -1081,8 +1115,22 @@ impl eframe::App for App {
         crate::home::pump_thumbs(self, ctx);
         self.poll_docs(ctx);
         self.editor.chat.poll(ctx);
+        if std::mem::take(&mut self.editor.chat.open_settings) {
+            self.settings = Some(settings::SettingsState::at(settings::Tab::Agents));
+        }
         for (id, path) in std::mem::take(&mut self.editor.chat.files) {
             self.agent_file(id, &path);
+        }
+        for a in std::mem::take(&mut self.editor.chat.alerts) {
+            self.alert(ctx, a);
+        }
+        let awake = match crate::prefs::get().keep_awake {
+            KeepAwake::Off => false,
+            KeepAwake::Working => self.editor.chat.working(),
+            KeepAwake::Always => true,
+        };
+        if let Err(e) = self.awake.set(awake) {
+            self.notify(e);
         }
         // Every agent turn ends in a version of the design's folder.
         for turn in std::mem::take(&mut self.editor.chat.turns_done) {
@@ -1172,17 +1220,11 @@ impl eframe::App for App {
             }
         }
         if let Some(st) = &mut self.tutorial {
-            match crate::tutorial::show(ctx, st) {
+            match crate::tutorial::show(ctx, st, &mut self.editor.chat.providers) {
                 crate::tutorial::TutorialOutcome::None => {}
                 crate::tutorial::TutorialOutcome::Closed => {
                     self.tutorial = None;
                     set_tutorial_seen();
-                }
-                crate::tutorial::TutorialOutcome::Saved => {
-                    self.tutorial = None;
-                    set_tutorial_seen();
-                    self.editor.chat.restart_idle();
-                    self.notify("Key saved. Settings can change it.".into());
                 }
             }
         }

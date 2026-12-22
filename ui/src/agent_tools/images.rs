@@ -409,10 +409,10 @@ pub fn rectify(ctx: &Ctx, a: &Value) -> Reply {
     });
     let origin_px = (-lo.0 * ppm, -lo.1 * ppm);
 
-    // Beside the image (or in /work for a read-only attachment).
+    // Beside the image (or in the working copy, for an attachment).
     let shell = ctx.shell_path(&path);
     let stem = Path::new(&shell).with_extension("");
-    let out_rel = if shell.starts_with('/') {
+    let out_rel = if Path::new(&shell).is_absolute() || shell.starts_with('$') {
         format!("{}-true.png", stem.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "photo".into()))
     } else {
         format!("{}-true.png", stem.to_string_lossy())

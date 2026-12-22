@@ -5,4 +5,5 @@ repository's Security tab, which only the maintainers can see. Say what is affec
 show it.
 
 Most worth reporting: a design or STEP file that does more than build a model, a web page that
-gets out of the research browser, and anything that exposes the keys the app stores.
+gets out of the research browser, and anything that exposes a user's sign-in to
+Claude Code, Codex or Antigravity, or the key of their custom endpoint.

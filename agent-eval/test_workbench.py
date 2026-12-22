@@ -1,10 +1,13 @@
 """Offline Freehand harness integration tests. Run after cargo build --release."""
 import base64
+import os
 import struct
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 import run
 import workbench as wb
 
@@ -84,15 +87,14 @@ class WorkbenchTests(unittest.TestCase):
         self.assertIsNotNone(dec)
         self.assertEqual(dec[2][0][:3], bytearray([100, 150, 200]))
 
-    @unittest.skipUnless(wb.available(str(run.PLOCEUS)), "requires Linux and Bubblewrap")
-    def test_freehand_shell_sandbox_docs_and_gate(self):
+    @unittest.skipUnless(wb.bash(), "requires Bash")
+    def test_freehand_shell_docs_and_gate(self):
         (self.root / "secret.txt").write_text("private")
         r1 = self.b.shell({
             "command": f"""set -e
 test ! -e secret.txt
-test ! -e {self.root}/secret.txt
 test -z "$CLAUDE_CODE_OAUTH_TOKEN"
-test -f /docs/ploceus-assembly/SKILL.md
+test -f "$PLOCEUS_DOCS"/ploceus-assembly/SKILL.md
 python3 -c 'print("hello")' | tr a-z A-Z > scratch
 cat >design.weave <<'END'
 {BOX}
@@ -154,7 +156,7 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
         self.assertIn(f"ran out of memory (exit 134): the per-call limit is {wb.MEMORY_LIMIT_GB} GB", said)
         self.assertIsNone(wb.limit_message("python3 a.py", 1, False, "ValueError: no\n"))
 
-    @unittest.skipUnless(wb.available(str(run.PLOCEUS)), "requires Linux and Bubblewrap")
+    @unittest.skipUnless(wb.bash(), "requires Bash")
     def test_shell_timeout_returns_a_message(self):
         old = wb.WALL_LIMIT
         wb.WALL_LIMIT = 1
@@ -166,6 +168,25 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
         self.assertTrue(txt.startswith("Shell killed after 1 s"), txt)
         self.assertIn("it was running: echo started; sleep 5", txt)
         self.assertIn("started", txt)
+
+    @unittest.skipUnless(wb.bash() and os.name != "nt", "requires POSIX")
+    def test_background_jobs_end_with_the_call(self):
+        t = time.monotonic()
+        out = self.b.shell({"command": "sleep 60 & echo $!"})[0]["text"]
+        self.assertLess(time.monotonic() - t, 10)
+        pid = int(out.split()[-1])
+        for _ in range(50):
+            if not Path(f"/proc/{pid}").exists() and subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode:
+                return
+            time.sleep(0.05)
+        self.fail("the background job outlived its call")
+
+    @unittest.skipUnless(wb.bash(), "requires Bash")
+    def test_keys_stay_out_of_the_shell(self):
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k1", "PLOCEUS_TOOLS_TOKEN": "k2"}):
+            out = self.b.shell({"command": "env"})[0]["text"]
+        self.assertNotIn("k1", out)
+        self.assertNotIn("PLOCEUS_TOOLS_TOKEN", out)
 
     def test_clean_gate_keeps_the_request_binding_and_counts_no_accepted_warning(self):
         self.s.path.write_text(SLOT)

@@ -1,2 +1,5 @@
 # Ploceus agent sidecar (ploceus_agent.py). The app installs this into its own venv.
-claude-agent-sdk==0.2.200
+# From source: the wheels bring a Claude Code of their own (about 160 MB), and Ploceus runs the
+# one the user installed.
+--no-binary claude-agent-sdk
+claude-agent-sdk==0.2.203

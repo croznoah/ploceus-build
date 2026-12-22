@@ -5,6 +5,7 @@
 
 use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use crate::prefs::ChatPosition;
 use crate::app::App;
 use crate::icons;
 use crate::theme::{alpha, mix, sans};
@@ -52,6 +53,8 @@ pub struct EditorState {
     pub stage_rect: Option<Rect>,
     /// The chat list toggled (the chat column's slide-in restarts).
     chat_list: Option<(bool, f64)>,
+    /// The floating chat while it is moved or sized (kept once let go of).
+    float_moved: Option<[f32; 4]>,
     /// The divider is being dragged (no width transitions meanwhile).
     dragging: bool,
     /// The Simulation pane has been opened in this editor (it mounts shown, so
@@ -135,6 +138,7 @@ impl Default for EditorState {
             stage_rect: None,
             chat_list: None,
             dragging: false,
+            float_moved: None,
             sim_opened: false,
             shown_tab: "model",
             for_design: None,
@@ -174,15 +178,31 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     } else {
         widgets::tween(ui.ctx(), oid, target, 0.28, widgets::ease)
     };
-    let side_w = app.editor.side_width * open;
-    let side = Rect::from_min_size(body.min, vec2(side_w, body.height()));
-    let split = SPLIT * open;
-    let stage = Rect::from_min_max(pos2(side.right() + split, body.top()), body.max);
+    // Floating, the chat is over the stage and takes none of its width.
+    let position = crate::prefs::get().chat;
+    let floating = position == ChatPosition::Floating;
+    let right = position == ChatPosition::Right;
+    let side_w = if floating { 0.0 } else { app.editor.side_width * open };
+    let split = if floating { 0.0 } else { SPLIT * open };
+    let (side, gap, stage) = if right {
+        let side = Rect::from_min_max(pos2(body.right() - side_w, body.top()), body.max);
+        let gap = Rect::from_min_max(pos2(side.left() - split, body.top()), pos2(side.left(), body.bottom()));
+        (side, gap, Rect::from_min_max(body.min, pos2(gap.left(), body.bottom())))
+    } else {
+        let side = Rect::from_min_size(body.min, vec2(side_w, body.height()));
+        let gap = Rect::from_min_max(pos2(side.right(), body.top()), pos2(side.right() + split, body.bottom()));
+        (side, gap, Rect::from_min_max(pos2(gap.right(), body.top()), body.max))
+    };
 
     if side_w > 0.5 {
-        side_panel(app, ui, side);
+        // The inner column keeps its width, against the stage, while the panel slides shut.
+        let width = app.editor.side_width;
+        let x = if right { side.left() } else { side.right() - width };
+        side_panel(app, ui, side, Rect::from_min_size(pos2(x, side.top()), vec2(width, side.height())), false);
     }
-    divider(app, ui, Rect::from_min_max(pos2(side.right(), body.top()), pos2(side.right() + split, body.bottom())), body.left());
+    if !floating {
+        divider(app, ui, gap, body, right);
+    }
     app.editor.stage_rect = Some(stage);
     // During a page transition the stage is the `design-hero`: painted in the
     // transition's layer, flying between the Drive card and its place.
@@ -197,6 +217,94 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             let mut hui = ui.new_child(egui::UiBuilder::new().max_rect(stage).id_salt("stage-hero"));
             stage_card(app, &mut hui, stage, true);
         }
+    }
+    if floating && open > 0.0 {
+        floating_chat(app, ui.ctx(), body, open);
+    }
+}
+
+/// The floating chat's room: this much of the card shows round the chat inside it.
+const FLOAT_PAD: f32 = 8.0;
+const FLOAT_MIN: egui::Vec2 = vec2(340.0, 320.0);
+
+/// Where the floating chat is: as it was left, kept whole inside `body`; at first on the right,
+/// clear of the view cube above it and the builds strip below.
+fn float_rect(kept: Option<[f32; 4]>, body: Rect) -> Rect {
+    let [x, y, w, h] = kept.unwrap_or_else(|| {
+        let h = (body.height() - 270.0).clamp(FLOAT_MIN.y, 640.0);
+        [body.width() - 400.0 - 16.0, (body.height() - 86.0 - h).max(66.0), 400.0, h]
+    });
+    let size = vec2(w.clamp(FLOAT_MIN.x, (body.width() - 16.0).max(FLOAT_MIN.x)), h.clamp(FLOAT_MIN.y, (body.height() - 16.0).max(FLOAT_MIN.y)));
+    let at = vec2(x.min(body.width() - size.x - 8.0).max(8.0), y.min(body.height() - size.y - 8.0).max(8.0));
+    Rect::from_min_size(body.min + at, size)
+}
+
+/// The chat as a card over the design: its header moves it, its edges and corners size it.
+fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32) {
+    let t = theme(ctx);
+    let rect = float_rect(crate::prefs::get().chat_float, body);
+    let mut to = rect;
+    // Above the stage and its cards, under menus and dialogs.
+    egui::Area::new(egui::Id::NULL.with("floating-chat")).order(egui::Order::Middle).fixed_pos(rect.min).constrain(false).show(ctx, |ui| {
+        ui.set_opacity(open);
+        ui.set_clip_rect(ctx.content_rect());
+        ui.allocate_rect(rect, Sense::click());
+        let p = ui.painter().clone();
+        widgets::card(&p, rect, 24.0, t.bg1, Some(t.line2), &t.shadow_lg());
+        let id = ui.scope_id().with("float");
+        // The header (under the chat's own buttons there, which come after and win).
+        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), FLOAT_PAD + 56.0));
+        let held = ui.interact(bar, id.with("move"), Sense::drag());
+        if held.dragged() {
+            to = to.translate(held.drag_delta());
+            ctx.set_cursor_icon(CursorIcon::Grabbing);
+        } else if held.hovered() {
+            ctx.set_cursor_icon(CursorIcon::Grab);
+        }
+        let inner = rect.shrink(FLOAT_PAD);
+        side_panel(app, ui, inner, inner, true);
+        // Edges and corners, half inside the card and half out.
+        for (dx, dy, icon) in [
+            (0, -1, CursorIcon::ResizeVertical), (0, 1, CursorIcon::ResizeVertical), (-1, 0, CursorIcon::ResizeHorizontal), (1, 0, CursorIcon::ResizeHorizontal),
+            (-1, -1, CursorIcon::ResizeNwSe), (1, 1, CursorIcon::ResizeNwSe), (1, -1, CursorIcon::ResizeNeSw), (-1, 1, CursorIcon::ResizeNeSw),
+        ] {
+            let span = |d: i32, lo: f32, hi: f32| match d {
+                -1 => (lo - 5.0, lo + 5.0),
+                1 => (hi - 5.0, hi + 5.0),
+                _ => (lo + 14.0, hi - 14.0),
+            };
+            let grow = if dx != 0 && dy != 0 { 5.0 } else { 0.0 };
+            let ((x0, x1), (y0, y1)) = (span(dx, rect.left(), rect.right()), span(dy, rect.top(), rect.bottom()));
+            let grip = Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)).expand(grow);
+            let resp = ui.interact(grip, id.with((dx, dy)), Sense::drag());
+            if resp.hovered() || resp.dragged() {
+                ctx.set_cursor_icon(icon);
+            }
+            if resp.dragged()
+                && let Some(at) = resp.interact_pointer_pos()
+            {
+                // (Not past the smallest size, so the far edge stays where it is.)
+                match dx {
+                    -1 => to.min.x = at.x.clamp(body.left() + 8.0, rect.right() - FLOAT_MIN.x),
+                    1 => to.max.x = at.x.clamp(rect.left() + FLOAT_MIN.x, body.right() - 8.0),
+                    _ => {}
+                }
+                match dy {
+                    -1 => to.min.y = at.y.clamp(body.top() + 8.0, rect.bottom() - FLOAT_MIN.y),
+                    1 => to.max.y = at.y.clamp(rect.top() + FLOAT_MIN.y, body.bottom() - 8.0),
+                    _ => {}
+                }
+            }
+        }
+    });
+    if to != rect {
+        let at = to.min - body.min;
+        app.editor.float_moved = Some([at.x, at.y, to.width(), to.height()]);
+        crate::prefs::hold(|p| p.chat_float = app.editor.float_moved);
+    } else if app.editor.float_moved.is_some() && !ctx.input(|i| i.pointer.any_down()) {
+        // Written once it is let go of, not at every step on the way.
+        app.editor.float_moved = None;
+        crate::prefs::keep();
     }
 }
 
@@ -501,8 +609,7 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
     match app.take_pick(MENUS[3].0) {
         Some(0) => app.tutorial = Some(Default::default()),
         Some(1) => app.notify("Ctrl+N new design · Ctrl+O open · Ctrl+W close tab · Ctrl+B chat · Ctrl+, settings · Shift+drag pan".into()),
-        // Settings' About card has the version, commit and folders.
-        Some(3) => app.settings = Some(Default::default()),
+        Some(3) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
         _ => {}
     }
 }
@@ -648,12 +755,11 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
 
 // ---------------------------------------------------------------- side
 
-fn side_panel(app: &mut App, ui: &mut Ui, side: Rect) {
+/// The chat and its composer in `inner`, as much of them as `side` shows.
+fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: bool) {
     let t = theme(ui.ctx());
     let ctx = ui.ctx().clone();
-    let width = app.editor.side_width;
-    // The inner column keeps its width while the panel slides shut (`justify-content: flex-end`).
-    let inner = Rect::from_min_size(pos2(side.right() - width, side.top()), vec2(width, side.height()));
+    let width = inner.width();
     let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
     sui.set_clip_rect(side.intersect(ui.clip_rect()));
 
@@ -680,7 +786,7 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect) {
 
     let card = Rect::from_min_max(inner.min, pos2(inner.right(), inner.bottom() - composer_h));
     let p = sui.painter().clone();
-    p.rect(card, cr(20.0), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    p.rect(card, cr(if floating { 17.0 } else { 20.0 }), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
 
     // The panel holds only the chat; its own header lines up with the stage's tabs.
     let body = card.shrink(1.0);
@@ -703,16 +809,23 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect) {
     let _ = mix;
 }
 
-fn divider(app: &mut App, ui: &mut Ui, rect: Rect, body_left: f32) {
+/// The gap between the chat and the stage, dragged to size the chat (`right`: the chat is there).
+fn divider(app: &mut App, ui: &mut Ui, rect: Rect, body: Rect, right: bool) {
     let t = theme(ui.ctx());
     // The gap is narrow, so the grab area reaches a few px over each card's edge;
     // with the panel hidden it covers the window's edge inset.
-    let grab = if app.editor.side_open { rect.expand2(vec2(4.0, 0.0)) } else { Rect::from_min_max(pos2(body_left - INSET, rect.top()), pos2(rect.right().max(body_left), rect.bottom())) };
+    let grab = if app.editor.side_open {
+        rect.expand2(vec2(4.0, 0.0))
+    } else if right {
+        Rect::from_min_max(pos2(rect.left().min(body.right()), rect.top()), pos2(body.right() + INSET, rect.bottom()))
+    } else {
+        Rect::from_min_max(pos2(body.left() - INSET, rect.top()), pos2(rect.right().max(body.left()), rect.bottom()))
+    };
     let id = ui.scope_id().with("divider");
     let resp = ui.interact(grab, id, Sense::drag()).on_hover_cursor(CursorIcon::ResizeColumn).on_hover_text("Drag to resize");
     if resp.dragged() {
         if let Some(pos) = resp.interact_pointer_pos() {
-            let w = pos.x - body_left;
+            let w = if right { body.right() - pos.x } else { pos.x - body.left() };
             if !app.editor.side_open && w > 120.0 {
                 app.editor.side_open = true;
             }
@@ -729,7 +842,7 @@ fn divider(app: &mut App, ui: &mut Ui, rect: Rect, body_left: f32) {
     let grow = anim(ui, id.with("grip-h"), lit, 0.2);
     if op > 0.0 {
         let h = 40.0 + 24.0 * grow;
-        let cx = if app.editor.side_open { rect.center().x } else { body_left - INSET / 2.0 };
+        let cx = if app.editor.side_open { rect.center().x } else if right { body.right() + INSET / 2.0 } else { body.left() - INSET / 2.0 };
         let r = Rect::from_center_size(pos2(cx, rect.center().y), vec2(4.0, h));
         let c = if lit { t.muted } else { mix(t.muted, 0.55, Color32::TRANSPARENT) };
         ui.painter().rect_filled(r, cr(4.0), alpha(c, op));
@@ -871,5 +984,24 @@ pub fn round_corners(p: &egui::Painter, rect: Rect, r: f32, page: Color32) {
             }
         }
         p.add(mesh);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_floating_chat_stays_whole_inside() {
+        for (w, h) in [(1536.0, 870.0), (876.0, 500.0), (400.0, 340.0)] {
+            let body = Rect::from_min_size(pos2(12.0, 86.0), vec2(w, h));
+            for kept in [None, Some([-500.0, -500.0, 400.0, 500.0]), Some([9e3, 9e3, 9e3, 9e3]), Some([10.0, 10.0, 1.0, 1.0])] {
+                let r = float_rect(kept, body);
+                assert!(r.width() >= FLOAT_MIN.x && r.height() >= FLOAT_MIN.y);
+                assert!(body.contains_rect(r), "{kept:?} in {body:?}: {r:?}");
+            }
+        }
+        let body = Rect::from_min_size(pos2(12.0, 86.0), vec2(1500.0, 850.0));
+        assert_eq!(float_rect(Some([30.0, 40.0, 420.0, 500.0]), body), Rect::from_min_size(pos2(42.0, 126.0), vec2(420.0, 500.0)));
     }
 }

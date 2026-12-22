@@ -865,6 +865,27 @@ impl<'a> SegOpt<'a> {
     }
 }
 
+/// An option's height, side padding, font and icon size.
+fn seg_size(sm: bool) -> (f32, f32, FontId, f32) {
+    if sm { (26.0, 11.0, sans(12.5, 560), 14.0) } else { (30.0, 14.0, sans(13.0, 560), 15.0) }
+}
+
+fn seg_widths(ui: &Ui, opts: &[SegOpt], sm: bool) -> Vec<f32> {
+    let (_, pad, font, isz) = seg_size(sm);
+    opts.iter()
+        .map(|o| {
+            let icon = if o.icon.is_some() { isz } else { 0.0 };
+            let label = if o.label.is_empty() { 0.0 } else { text_width(ui, o.label, font.clone()) };
+            pad * 2.0 + icon + label + if icon > 0.0 && label > 0.0 { 7.0 } else { 0.0 }
+        })
+        .collect()
+}
+
+/// How wide `segmented` will be, to lay out what is beside it.
+pub fn segmented_width(ui: &Ui, opts: &[SegOpt], sm: bool) -> f32 {
+    seg_widths(ui, opts, sm).iter().sum::<f32>() + 6.0 + 2.0
+}
+
 /// `Segmented.svelte`: a pill track with a sliding thumb. Returns the control's rect.
 pub fn segmented(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, sm: bool) -> Rect {
     segmented_with(ui, pos, align, id_salt, opts, selected, sm, false)
@@ -874,23 +895,8 @@ pub fn segmented(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[S
 #[allow(clippy::too_many_arguments)]
 pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, sm: bool, float: bool) -> Rect {
     let t = theme(ui.ctx());
-    let (h, pad, font, isz) = if sm { (26.0, 11.0, sans(12.5, 560), 14.0) } else { (30.0, 14.0, sans(13.0, 560), 15.0) };
-    let widths: Vec<f32> = opts
-        .iter()
-        .map(|o| {
-            let mut w = pad * 2.0;
-            if o.icon.is_some() {
-                w += isz;
-            }
-            if !o.label.is_empty() {
-                w += text_width(ui, o.label, font.clone());
-                if o.icon.is_some() {
-                    w += 7.0;
-                }
-            }
-            w
-        })
-        .collect();
+    let (h, pad, font, isz) = seg_size(sm);
+    let widths = seg_widths(ui, opts, sm);
     let total = widths.iter().sum::<f32>() + 6.0 + 2.0;
     let rect = align.anchor_size(pos, vec2(total, h + 8.0));
     let p = ui.painter().clone();
@@ -954,6 +960,30 @@ fn badge(ui: &Ui, p: &Painter, id: Id, on: bool, c: Pos2, color: Color32) {
 }
 
 // ---------------------------------------------------------------- toggle
+
+pub const TOGGLE: Vec2 = vec2(38.0, 22.0);
+
+/// An on/off switch. True when it was flipped.
+pub fn toggle(ui: &mut Ui, right_center: Pos2, label: &str, on: &mut bool) -> bool {
+    let t = theme(ui.ctx());
+    let r = Align2::RIGHT_CENTER.anchor_size(right_center, TOGGLE);
+    let id = ui.scope_id().with(("toggle", label));
+    let resp = ui.interact(r.expand(4.0), id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let flipped = resp.clicked();
+    if flipped {
+        *on = !*on;
+    }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, label));
+    let k = anim(ui, id.with("on"), *on, 0.2);
+    let h = hover(ui, &resp);
+    let off = lerp_color(t.line2, t.muted, 0.35 + 0.25 * h);
+    let p = ui.painter();
+    p.rect_filled(r, cr(r.height() / 2.0), lerp_color(off, lerp_color(t.accent, t.accent_hover, h), k));
+    let knob = pos2(r.left() + 11.0 + (r.width() - 22.0) * k, r.center().y);
+    p.circle_filled(knob + vec2(0.0, 0.5), 8.5, alpha(Color32::BLACK, 0.12));
+    p.circle_filled(knob, 8.0, lerp_color(Color32::WHITE, t.on_accent, k));
+    flipped
+}
 
 // ---------------------------------------------------------------- fields
 

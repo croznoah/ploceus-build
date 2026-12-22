@@ -1,10 +1,9 @@
-"""Ploceus's Freehand agent harness and sandboxed MCP transport.
+"""Ploceus's shell for the agent: one MCP tool, `shell`, served over stdio.
 
-One private directory per connection. The shell can read attached files and
-write to the design mirror. Receipts, credentials and the real design folder stay outside it.
-
-Platform sandboxes plug in through `sandbox_args()` and `available()`:
-currently implemented on Linux using Bubblewrap (`bwrap`).
+Each connection has a private copy of the design folder (the mirror) that commands run in. Changed
+`.weave` files are saved back to the design; everything else stays there as scratch. Commands run as
+the user, with no sandbox: time, CPU and memory limits stop runaway builds, and the environment is
+cut down to the basics so that API keys and sign-in tokens do not reach the shell.
 """
 from __future__ import annotations
 
@@ -29,7 +28,7 @@ MAX_IMAGE = 6 << 20
 FREEHAND_MAX_DIM = (672, 476)
 INPUTS = {".weave", ".step", ".stp", ".ttf", ".otf"}
 
-# Per-call limits of the sandboxed shell (named in the tool description and the kill message).
+# Per-call limits of the shell (named in the tool description and the kill message).
 WALL_LIMIT = 100
 CPU_LIMIT = 90
 MEMORY_LIMIT_GB = 4
@@ -37,8 +36,8 @@ MEMORY_LIMIT_GB = 4
 SHELL_TOOL = {
     "name": "shell",
     "description": (
-        "Run Bash/Python in /work (private sandbox, no network). Only .weave files outside ideas/ are saved; "
-        "other files persist as scratch. `ploceus` CLI is in PATH; topic docs are at /docs/ploceus-*/SKILL.md. "
+        "Run Bash/Python in a working copy of the design folder. Only .weave files outside ideas/ are saved; "
+        "other files persist as scratch. `ploceus` CLI is in PATH; topic docs are at $PLOCEUS_DOCS/ploceus-*/SKILL.md. "
         "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result. "
         f"Each call is limited to {WALL_LIMIT} s wall clock, {CPU_LIMIT} s CPU (all threads of a process count) and {MEMORY_LIMIT_GB} GB of memory, "
         "and is killed past any of them; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
@@ -386,6 +385,10 @@ def extract_counts(output):
     return int(m.group(1)), int(m.group(2)), fails, 1
 
 
+# Exit codes of a command the kernel killed for its CPU time (SIGXCPU is 24 on Linux and macOS).
+KILLED = (-24, -9, 128 + 24, 128 + 9)
+
+
 def limit_message(command, returncode, timed_out, output=""):
     """What to say when a call was killed by a limit (None when it was not): which limit, what was
     running, and what to do instead."""
@@ -393,7 +396,7 @@ def limit_message(command, returncode, timed_out, output=""):
         why = f"killed after {WALL_LIMIT} s (the per-call wall-clock limit)"
     elif returncode and re.search(r"memory allocation of \d+ bytes failed|MemoryError|Cannot allocate memory|std::bad_alloc", output or ""):
         why = f"ran out of memory (exit {returncode}): the per-call limit is {MEMORY_LIMIT_GB} GB"
-    elif returncode in (-signal.SIGXCPU, -signal.SIGKILL, 128 + signal.SIGXCPU, 128 + signal.SIGKILL):
+    elif returncode in KILLED:
         why = f"killed by a limit (exit {returncode}): most likely the {CPU_LIMIT} s CPU limit, which counts every thread"
     else:
         return None
@@ -410,53 +413,76 @@ def limit_message(command, returncode, timed_out, output=""):
     return f"Shell {why}; it was running: {running}. Output so far is below. {advice}{bg}"
 
 
-# ------------------------------------------------------------ platform sandbox seam
+# ------------------------------------------------------------ running commands
 
 
-def sandbox_args(mirror, binary, docs=None, attachments=None):
-    """Return the sandboxed shell command prefix for the current OS.
-
-    Linux uses Bubblewrap (`bwrap`). macOS (`sandbox-exec`) and Windows
-    (Job Object / AppContainer or WSL2+bwrap) can plug in here.
-    """
-    if not sys.platform.startswith("linux"):
-        raise RuntimeError(
-            f"Ploceus's sandboxed Freehand shell is currently implemented on Linux (bwrap); "
-            f"not yet implemented on {sys.platform}."
-        )
-    args = [
-        "/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
-        "--clearenv", "--setenv", "PATH", "/tools:/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8",
-        "--setenv", "HOME", "/tmp", "--ro-bind", "/usr", "/usr",
-        "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", str(binary), "/tools/ploceus",
-    ]
-    if attachments and Path(attachments).is_dir():
-        args += ["--ro-bind", str(attachments), "/attachments"]
-    if docs and Path(docs).is_dir():
-        args += ["--ro-bind", str(docs), "/docs"]
-    args += ["--bind", str(mirror), "/work", "--chdir", "/work", "/bin/bash", "--noprofile", "--norc", "-c"]
-    return args
+# What a command gets of our environment. Everything else (keys, tokens) stays out.
+ENV_KEPT = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TZ",
+            "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP")
 
 
-def unavailable_reason():
-    if not sys.platform.startswith("linux"):
-        return f"Ploceus's Freehand shell sandbox requires Linux Bubblewrap (`bwrap`); {sys.platform} sandbox is not implemented yet."
-    if not Path("/usr/bin/bwrap").is_file():
-        return "Ploceus's Freehand shell requires Bubblewrap (`/usr/bin/bwrap`). Install the `bubblewrap` package and try again."
-    return "Ploceus's Freehand shell sandbox (`bwrap`) failed to start. Ensure unprivileged user namespaces are enabled."
+@functools.lru_cache(maxsize=1)
+def bash():
+    """Bash on this computer, or None. On Windows, Git's: the `bash` on PATH there can be WSL's,
+    which sees other paths."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    git = shutil.which("git")
+    roots = [Path(git).resolve().parent.parent] if git else []
+    roots += [Path(os.environ[k]) / d for k, d in (("ProgramFiles", "Git"), ("LOCALAPPDATA", "Programs/Git")) if os.environ.get(k)]
+    return next((str(r / "bin" / "bash.exe") for r in roots if (r / "bin" / "bash.exe").is_file()), None)
 
 
-@functools.lru_cache(maxsize=4)
-def available(binary):
-    if not sys.platform.startswith("linux") or not Path("/usr/bin/bwrap").is_file():
-        return False
+NO_BASH = ("Ploceus's agent needs Bash, and none was found. "
+           + ("Install Git for Windows, which includes it, and try again." if os.name == "nt" else "Install the `bash` package and try again."))
+
+
+def shell_env(binary, docs=None):
+    env = {k: os.environ[k] for k in ENV_KEPT if os.environ.get(k)}
+    env["PATH"] = str(Path(binary).parent) + os.pathsep + os.environ.get("PATH", os.defpath)
+    env.update({
+        # A graphics driver's shared memory counts towards the limits below. The CPU draws the same frame.
+        "PLOCEUS_RENDER": "cpu",
+        # A helper started here would live on under one call's limits.
+        "PLOCEUS_WARM": "off",
+        # The working copy's folder is new each time: nothing worth remembering about it.
+        "PLOCEUS_NO_HISTORY": "1",
+    })
+    if docs:
+        env["PLOCEUS_DOCS"] = Path(docs).as_posix()
+    return env
+
+
+def limits():
+    """Set in the child before the command starts (POSIX only)."""
+    import resource
+    for key, n in (("RLIMIT_FSIZE", 64 << 20), ("RLIMIT_CPU", CPU_LIMIT), ("RLIMIT_NOFILE", 256), ("RLIMIT_AS", MEMORY_LIMIT_GB << 30)):
+        try:
+            resource.setrlimit(getattr(resource, key), (n, n))
+        except (AttributeError, OSError, ValueError):
+            pass  # macOS does not limit address space
+
+
+def run_command(command, cwd, env, log):
+    """Run `command` in Bash with its output in `log`: (exit code, whether it ran out of time).
+    Whatever it left running is stopped too."""
+    own = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True, "preexec_fn": limits}
+    p = subprocess.Popen([bash(), "--noprofile", "--norc", "-c", command], cwd=cwd, env=env,
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **own)
     try:
-        with tempfile.TemporaryDirectory() as d:
-            r = subprocess.run(sandbox_args(d, binary) + ["python3 -V"], env={}, capture_output=True, timeout=5)
-            return r.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+        return p.wait(WALL_LIMIT), False
+    except subprocess.TimeoutExpired:
+        return None, True
+    finally:
+        if os.name == "nt":
+            if p.poll() is None:
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        else:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        p.wait()
 
 
 # ------------------------------------------------------------ session & MCP bridge
@@ -492,8 +518,8 @@ class Session:
         save(self.receipt, {})
         if not attachments:
             return request
-        # Never mount the sender's directory. Each upload gets a distinct,
-        # read-only shell path even when multiple files have the same name.
+        # Copies, so the agent never works on the sender's own files. Each gets a folder of its
+        # own, so files of the same name stay apart.
         self.attachments.mkdir(exist_ok=True)
         blocks = [text(request)] if request.strip() else []
         for item in attachments:
@@ -502,8 +528,8 @@ class Session:
                 raise ValueError("Invalid attachment name")
             folder = Path(tempfile.mkdtemp(dir=self.attachments, prefix="file-"))
             shutil.copyfile(item["path"], folder / name)
-            path = f"/attachments/{folder.name}/{name}"
-            blocks.append(text(f"Attached file (read-only in shell) {json.dumps(path, ensure_ascii=False)}"))
+            path = (folder / name).as_posix()
+            blocks.append(text(f"Attached file {json.dumps(path, ensure_ascii=False)}"))
             if item.get("camera"):
                 blocks.append(text(item["camera"]))
             if item.get("preview"):
@@ -565,10 +591,9 @@ class Bridge:
         return text(f"[meter: call {self.calls} | {elapsed:.1f}s elapsed | {self.builds} builds | last: {self.last_err} err, {self.last_warn} warn{note}]")
 
     def shell(self, args):
-        import resource
         s = self.s
-        if not available(str(s.binary)):
-            raise ValueError(unavailable_reason())
+        if bash() is None:
+            raise ValueError(NO_BASH)
         # Refresh mirror from project so scripts cannot write through stale symlinks.
         src = set(files(s.root))
         for f in set(files(s.mirror)) - src:
@@ -586,27 +611,9 @@ class Bridge:
                 original[f] = target.read_bytes()
 
         copy_refs(s.root, s.mirror)
-        cmd = sandbox_args(s.mirror, s.binary, docs=s.docs, attachments=s.attachments) + [args["command"]]
         self.calls += 1
-
-        def limits():
-            for key, n in [
-                (resource.RLIMIT_FSIZE, 64 << 20),
-                (resource.RLIMIT_CPU, CPU_LIMIT),
-                (resource.RLIMIT_NOFILE, 256),
-                (resource.RLIMIT_AS, MEMORY_LIMIT_GB << 30),
-            ]:
-                resource.setrlimit(key, (n, n))
-
-        timed_out = False
         with tempfile.TemporaryFile() as log:
-            try:
-                returncode = subprocess.run(
-                    cmd, env={}, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                    preexec_fn=limits, timeout=WALL_LIMIT,
-                ).returncode
-            except subprocess.TimeoutExpired:
-                timed_out, returncode = True, None
+            returncode, timed_out = run_command(args["command"], s.mirror, shell_env(s.binary, s.docs), log)
             log.seek(0, 2)
             size = log.tell()
             log.seek(max(0, size - 14000))
@@ -683,7 +690,7 @@ class Bridge:
                 "result": {
                     "protocolVersion": pv,
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "ploceus", "version": "0.2-freehand"},
+                    "serverInfo": {"name": "ploceus", "version": "0.3"},
                 },
             }
         if method == "tools/list":

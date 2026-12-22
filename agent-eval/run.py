@@ -33,7 +33,7 @@ REPO = ROOT.parent
 PLOCEUS = REPO / "target" / "release" / "ploceus"
 sys.path.insert(0, str(REPO / "ui" / "agent"))
 import workbench
-import ploceus_agent  # noqa: E402  the app's sidecar: its OpenRouter routing and pricing, shared
+import openrouter  # noqa: E402
 _PRICES: dict | None = None
 WORK = Path(os.environ.get("PLOCEUS_EVAL_WORK", "/tmp/ploceus-eval"))
 # Every design an agent builds with an error or refusal during a run, not only its final one,
@@ -100,11 +100,11 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         # `ploceus build` / `render` from Bash and the `ploceus mcp` tool keep failed attempts there.
         env["PLOCEUS_CAPTURE_ATTEMPTS"] = str(Path(capture).resolve())
     model = model or args.model
-    orm = ploceus_agent.openrouter_model(model)
+    orm = openrouter.model(model)
     if orm is not None:
-        # Another model through OpenRouter, as the app runs it: its key, never the Claude login.
-        if not ploceus_agent.openrouter_env(env, orm):
-            sys.exit(ploceus_agent.NO_OPENROUTER_KEY)
+        # Another model through OpenRouter: its key, never the Claude login.
+        if not openrouter.env(env, orm):
+            sys.exit(openrouter.NO_KEY)
         model = orm
     prompt_path = system or ROOT / "kit" / ("system.md" if args.build_tool else "system_cli.md")
     freehand = system is None and args.variant == "H" and args.build_tool
@@ -171,7 +171,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         global _PRICES
         if _PRICES is None:
             try:
-                _PRICES = ploceus_agent.openrouter_prices()
+                _PRICES = openrouter.prices()
             except Exception:
                 _PRICES = {}
         for e in events:
@@ -180,7 +180,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
                 prices = [_PRICES.get(mid.split("[")[0]) for mid in usage]
                 e["cli_cost_usd"] = e.get("total_cost_usd")
                 e["total_cost_usd"] = None if None in prices else sum(
-                    ploceus_agent.openrouter_cost(u or {}, pr) for u, pr in zip(usage.values(), prices))
+                    openrouter.cost(u or {}, pr) for u, pr in zip(usage.values(), prices))
     if p.returncode != 0 and not any(e.get("type") == "result" for e in events):
         events.append({"type": "harness_error", "code": p.returncode, "stderr": p.stderr[-2000:]})
     return events, secs
@@ -613,7 +613,7 @@ def run_one(task, rep, args, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--variant", choices=["E", "H"], default="H", help="H: Freehand v4 (default; single sandboxed shell, /docs mount, diff digests, 672x476 PNGs, clean-gate); E: kit prompt + ploceus-only Bash")
+    ap.add_argument("--variant", choices=["E", "H"], default="H", help="H: Freehand v4 (default; single shell, topic docs, diff digests, 672x476 PNGs, clean-gate); E: kit prompt + ploceus-only Bash")
     ap.add_argument("--tasks", default="")
     ap.add_argument("--tasks-file", default="tasks.json", help="task list, relative to agent-eval/ (explore.json: ungraded probes)")
     ap.add_argument("--tier", type=int, default=0, help="only tasks of this tier")

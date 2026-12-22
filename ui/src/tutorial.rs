@@ -2,10 +2,8 @@
 //! `tour-gears.js` and the `roller-arm.json` samples): a modal with eight lessons,
 //! each with a small interactive demo, then the sign-in step.
 //!
-//! The sign-in step shows only when nothing signs the agent in to Claude
-//! (`access::claude_source`): a token from `claude setup-token` or an API key typed
-//! there is saved where Settings keeps it (`access::save`), and the agent's next
-//! sidecar signs in with it.
+//! The sign-in step shows only when no agent is signed in yet, and is the same list as
+//! Settings' (`providers.rs`).
 //!
 //! TourModel was a three.js canvas. Here a small CPU rasteriser draws the same
 //! meshes (the arm samples, the 608 bearing, M4 socket screws and the involute
@@ -16,6 +14,7 @@ use std::sync::OnceLock;
 use egui::{Align2, Color32, ColorImage, Context, CornerRadius, CursorIcon, Id, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use glam::{Vec3, vec3};
 
+use crate::providers::Providers;
 use crate::icons::{self, Icon};
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
 use crate::widgets::{self, IconBtn, Pill, cr, ease, galley, galley_lh, galley_ls, put, theme};
@@ -118,15 +117,15 @@ pub enum TutorialOutcome {
     None,
     /// Closed (Esc, Skip tour, Set up later, Finish tour). The caller drops the state.
     Closed,
-    /// "Save and finish" with a well-formed key: show the "Key saved in Settings" toast and close.
-    Saved,
 }
 
 pub struct TutorialState {
     /// The topic shown: 0..8 are lessons, 8 is the key step.
     pub step: usize,
-    /// The agent can already sign in to Claude: there is no sign-in step.
-    pub has_key: bool,
+    /// An agent is signed in already: there is no sign-in step. (Settled once that step shows.)
+    pub signed_in: bool,
+    /// A screenshot scene: every step is there.
+    scene: bool,
     angle: i32,
     separation: i32,
     selected: usize,
@@ -134,8 +133,6 @@ pub struct TutorialState {
     thickness: usize,
     reference: usize,
     format: usize,
-    key: String,
-    error: String,
     orbit: Orbit,
     /// What the camera was last reset for: (mode, sample, plot). `None` while TourModel is unmounted.
     orbit_for: Option<(usize, usize, usize)>,
@@ -173,7 +170,8 @@ impl Default for TutorialState {
     fn default() -> Self {
         Self {
             step: 0,
-            has_key: crate::access::claude_source().is_some(),
+            signed_in: false,
+            scene: false,
             angle: 90,
             separation: 22,
             selected: 0,
@@ -181,8 +179,6 @@ impl Default for TutorialState {
             thickness: 1,
             reference: 0,
             format: 0,
-            key: String::new(),
-            error: String::new(),
             orbit: Orbit::reset("welcome"),
             orbit_for: None,
             tex: None,
@@ -205,7 +201,7 @@ impl TutorialState {
     /// `PLOCEUS_SCENE` = `tutorial`, `tutorial-<n>` (topic n) or `tutorial-<n>-<variant>`.
     pub fn for_scene(scene: &str) -> Option<Self> {
         let rest = scene.strip_prefix("tutorial")?;
-        let mut st = Self { has_key: false, ..Self::default() };
+        let mut st = Self { scene: true, ..Self::default() };
         let mut parts = rest.trim_start_matches('-').split('-');
         if let Some(n) = parts.next().and_then(|n| n.parse::<usize>().ok()) {
             st.step = n.min(8);
@@ -222,19 +218,12 @@ impl TutorialState {
             Some("next") => st.pending = later(Pending::Step(st.step + 1)),
             Some("32") => st.separation = 32,
             Some("200") => st.angle = 200,
-            Some("typed") => st.key = "sk-ant-oat01".into(),
-            Some("error") => {
-                st.key = "abc def".into();
-                st.error = crate::access::check(&st.key).err().unwrap_or_default().to_string();
-            }
-            Some("haskey") => st.has_key = true,
             _ => {}
         }
         Some(st)
     }
 
     fn go(&mut self, next: usize) {
-        self.error.clear();
         if next != self.step {
             self.changed_at = f64::NAN;
         }
@@ -283,7 +272,7 @@ fn tween(ctx: &Context, id: Id, target: f32, secs: f32) -> f32 {
 
 // ---------------------------------------------------------------- dialog
 
-pub fn show(ctx: &Context, st: &mut TutorialState) -> TutorialOutcome {
+pub fn show(ctx: &Context, st: &mut TutorialState, providers: &mut Providers) -> TutorialOutcome {
     st.frame += 1;
     if let Some((at, p)) = st.pending
         && st.frame >= at
@@ -330,7 +319,7 @@ pub fn show(ctx: &Context, st: &mut TutorialState) -> TutorialOutcome {
         let tf = egui::emath::TSTransform::new(c * (1.0 - scale) + vec2(0.0, dy * scale), scale);
         ui.with_visual_transform(tf, |ui| {
             ui.set_opacity(op.clamp(0.0, 1.0));
-            out = dialog(ui, st, &t, screen);
+            out = dialog(ui, st, providers, &t, screen);
         });
     });
     if out == TutorialOutcome::None && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -392,11 +381,16 @@ fn body(size: f32) -> egui::FontId {
     sans(size, 400)
 }
 
-fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> TutorialOutcome {
+fn dialog(ui: &mut Ui, st: &mut TutorialState, providers: &mut Providers, t: &Theme, screen: Rect) -> TutorialOutcome {
+    // Asked for while the lessons run, so the answer is there by the last step.
+    providers.want();
+    if st.step < LESSONS.len() {
+        st.signed_in = !st.scene && providers.any_ready();
+    }
     let mut out = TutorialOutcome::None;
     let w = 1010f32.min(screen.width() * 0.94);
     let inner_w = w - 2.0 - 56.0;
-    let topics = LESSONS.len() + usize::from(!st.has_key);
+    let topics = LESSONS.len() + usize::from(!st.signed_in);
     let last = topics - 1;
     st.step = st.step.min(last);
     let lesson = LESSONS.get(st.step);
@@ -407,18 +401,18 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
     // ---- measure the lesson row
     let title = match lesson {
         Some(l) => l.title.to_string(),
-        None => "Sign in to Claude".to_string(),
+        None => "Choose your AI".to_string(),
     };
     let h2 = galley_ls(ui, &title, sans(27.0, 700), t.text, -0.8 / 27.0);
     let para_text = match lesson {
         Some(l) => l.text.to_string(),
-        None => "Ploceus's agent is Claude. Paste a token from claude setup-token (your Claude subscription) or an Anthropic API key. It stays on this computer, readable only by you, and Settings can change it later.".to_string(),
+        None => "Ploceus works with the coding agents you already have, on your own plan. Sign in to one or more. Each signs in on its own site and keeps its own sign-in. You can do this later in Settings.".to_string(),
     };
     let p = para(ui, &para_text, body(15.0), t.text2, copy_w, 22.5);
     // U+2236 RATIO is in neither bundled font: show a colon, as the old fallback font looked.
     let prompt = lesson.map(|l| para(ui, &l.prompt.replace('\u{2236}', ":"), body(14.0), t.text, copy_w - 32.0, 21.0));
     let quote_h = prompt.as_ref().map(|g| 14.0 + 18.0 + 6.0 + g.size().y + 14.0).unwrap_or(0.0);
-    let form_h = 21.0 + 8.0 + 40.0 + if st.error.is_empty() { 0.0 } else { 8.0 + 18.0 };
+    let form_h = crate::providers::height(providers);
     let copy_h = 30.24 + 10.0 + p.size().y + if lesson.is_some() { 18.0 + quote_h } else { 22.0 + form_h };
 
     let tools_content = match mode {
@@ -461,7 +455,7 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
     let hx = x0 + inner_w + 12.0;
     if st.step < last {
         if Pill::new("Skip tour").ghost().show_at(ui, pos2(hx, hy), Align2::RIGHT_CENTER).clicked() {
-            if st.has_key {
+            if st.signed_in {
                 out = TutorialOutcome::Closed;
             } else {
                 st.go(last);
@@ -475,7 +469,7 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
     let ny = y0 + 34.0 + 12.0;
     let nav_font = sans(13.0, 560);
     let mut items: Vec<(&str, &str)> = LESSONS.iter().map(|l| (l.tab, l.icon)).collect();
-    if !st.has_key {
+    if !st.signed_in {
         items.push(("Sign in", icons::KEY_ROUND));
     }
     let widths: Vec<f32> = items.iter().map(|(l, _)| 16.0 + 15.0 + 6.0 + widgets::text_width(ui, l, nav_font.clone()) + 16.0).collect();
@@ -579,9 +573,7 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
         cy += 22.0;
         let mut kui = widgets::child(ui, Rect::from_min_size(pos2(cx, cy), vec2(copy_w, form_h)).expand(6.0), "tour-key");
         kui.multiply_opacity(k_c);
-        if key_form(&mut kui, st, Rect::from_min_size(pos2(cx, cy), vec2(copy_w, form_h)), t) {
-            out = save(st);
-        }
+        crate::providers::rows(&mut kui, Rect::from_min_size(pos2(cx, cy), vec2(copy_w, form_h)), providers, t);
     }
 
     // ---- footer
@@ -591,9 +583,8 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
     }
     let right = pos2(x0 + inner_w, fy);
     if lesson.is_none() {
-        let ok = !st.key.trim().is_empty();
-        if Pill::new("Save and finish").primary().enabled(ok).show_at(ui, right, Align2::RIGHT_CENTER).clicked() {
-            out = save(st);
+        if Pill::new("Finish").primary().enabled(providers.any_ready()).show_at(ui, right, Align2::RIGHT_CENTER).clicked() {
+            out = TutorialOutcome::Closed;
         }
     } else if st.step == last {
         if Pill::new("Finish tour").primary().show_at(ui, right, Align2::RIGHT_CENTER).clicked() {
@@ -606,24 +597,6 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, t: &Theme, screen: Rect) -> Tutor
         }
     }
     out
-}
-
-/// Save the key where Settings keeps it (`access::save`); a bad key or a failed
-/// write shows under the field.
-fn save(st: &mut TutorialState) -> TutorialOutcome {
-    if st.key.trim().is_empty() {
-        return TutorialOutcome::None;
-    }
-    match crate::access::save(crate::access::Key::Claude, &st.key) {
-        Ok(()) => {
-            st.key.clear();
-            TutorialOutcome::Saved
-        }
-        Err(e) => {
-            st.error = e;
-            TutorialOutcome::None
-        }
-    }
 }
 
 // ---------------------------------------------------------------- stage
@@ -1052,61 +1025,6 @@ fn range(ui: &mut Ui, rect: Rect, salt: &str, value: &mut i32, min: i32, max: i3
     p.rect(track, cr(4.0), fill, Stroke::new(1.0, border), StrokeKind::Inside);
     p.rect_filled(Rect::from_min_max(track.min, pos2(tx, track.bottom())), cr(4.0), t.accent);
     p.circle_filled(pos2(tx, cy), 8.0, t.accent);
-}
-
-// ---------------------------------------------------------------- key form
-
-/// The access form: label (+ "Get a key"), the password field and the error.
-/// Returns true when Enter submits it.
-fn key_form(ui: &mut Ui, st: &mut TutorialState, r: Rect, t: &Theme) -> bool {
-    let p = ui.painter().clone();
-    let ry = r.top() + 10.5;
-    put(&p, pos2(r.left(), ry), Align2::LEFT_CENTER, galley(ui, "Claude token or API key", sans(14.0, 560), t.text));
-    {
-        let g = galley(ui, "Get a key", sans(13.0, 560), t.text2);
-        let gw = g.size().x;
-        let lr = Rect::from_min_max(pos2(r.right() - 13.0 - 4.0 - gw, ry - 9.75), pos2(r.right(), ry + 9.75));
-        let tr = put(&p, pos2(lr.left(), ry), Align2::LEFT_CENTER, g);
-        p.hline(tr.left()..=tr.right(), tr.bottom() - 2.5, Stroke::new(1.0, t.text2));
-        icons::paint(&p, icons::EXTERNAL_LINK, pos2(r.right() - 6.5, ry), 13.0, t.text2);
-        let resp = ui.interact(lr, Id::NULL.with("tour-get-key"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        if resp.clicked() {
-            ui.ctx().open_url(egui::OpenUrl::new_tab("https://console.anthropic.com/settings/keys"));
-        }
-    }
-    let field = Rect::from_min_size(pos2(r.left(), r.top() + 21.0 + 8.0), vec2(r.width(), 40.0));
-    let hint = "sk-ant-…";
-    let submit = key_field(ui, field, &mut st.key, hint, t);
-    if !st.error.is_empty() {
-        put(&p, pos2(r.left(), field.bottom() + 8.0 + 9.0), Align2::LEFT_CENTER, galley(ui, &st.error, sans(12.0, 560), t.bad));
-    }
-    submit
-}
-
-/// `.field` (40px pill, 16px padding, 14px text) as a password input; focus fades
-/// the border to `--muted` and a 3px `--accent-bg` ring in over 0.18s.
-fn key_field(ui: &mut Ui, rect: Rect, value: &mut String, hint: &str, t: &Theme) -> bool {
-    let id = Id::NULL.with("tour-key-field");
-    let focused = ui.ctx().memory(|m| m.has_focus(id));
-    let f = tween(ui.ctx(), id.with("focus"), if focused { 1.0 } else { 0.0 }, 0.18);
-    let p = ui.painter().clone();
-    if f > 0.0 {
-        p.rect_filled(rect.expand(3.0), cr(rect.height() / 2.0 + 3.0), alpha(t.accent_bg, f));
-    }
-    p.rect(rect, cr(rect.height() / 2.0), t.surface, Stroke::new(1.0, widgets::lerp_color(t.line2, t.muted, f)), StrokeKind::Inside);
-    let inner = rect.shrink2(vec2(16.0, 0.0));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).id_salt("tour-key-child"));
-    let edit = egui::TextEdit::singleline(value)
-        .id(id)
-        .password(true)
-        .frame(egui::Frame::NONE)
-        .font(body(14.0))
-        .text_color(t.text)
-        .hint_text(egui::RichText::new(hint).color(hex(0x757575)).font(body(14.0)))
-        .align(egui::Align2::LEFT_CENTER)
-        .margin(egui::Margin::ZERO);
-    let resp = child.put(inner, edit);
-    resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
 
 // ---------------------------------------------------------------- TourModel

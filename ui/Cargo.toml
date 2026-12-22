@@ -52,7 +52,7 @@ gix = { version = "0.91.0", default-features = false, features = ["sha1", "index
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Power", "Win32_System_SystemInformation"] }
 
 [profile.dev]
 opt-level = 1
