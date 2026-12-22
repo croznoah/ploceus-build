@@ -51,7 +51,7 @@ mod tween;
 mod viewer;
 mod widgets;
 
-fn main() -> eframe::Result {
+fn main() {
     // Test hook: run the agent's browser tools without a window.
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--browse") {
@@ -88,5 +88,28 @@ fn main() -> eframe::Result {
         depth_buffer: 0,
         ..Default::default()
     };
-    eframe::run_native("Ploceus", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+    // (Returns once the window is closed and the app, with what it runs, is dropped.)
+    let ran = eframe::run_native("Ploceus", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))));
+    if let Err(e) = &ran {
+        eprintln!("Error: {e:?}");
+    }
+    quit(ran.is_err() as i32)
+}
+
+/// Ends the process without the C library's exit handlers. Those take the graphics drivers
+/// (EGL, Mesa, LLVM) apart while other threads still run, and one of them may be in the drivers:
+/// egui's screenshot thread holds the GPU device too, nobody waits for it, and when it is the last
+/// to let go it closes the drivers itself. Both at once corrupted the heap. Nothing is
+/// saved by exit handlers: chats, settings and files are written as they change.
+fn quit(code: i32) -> ! {
+    use std::io::Write as _;
+    let _ = std::io::stdout().flush();
+    // SAFETY: ends the process; nothing runs after it.
+    #[cfg(unix)]
+    unsafe {
+        libc::_exit(code)
+    }
+    // (Windows ends the other threads before it takes libraries apart.)
+    #[cfg(not(unix))]
+    std::process::exit(code)
 }
