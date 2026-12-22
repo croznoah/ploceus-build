@@ -33,7 +33,7 @@ struct Uniforms {
     bg: [f32; 4],
     /// Per-part rotation (a quaternion xyzw; all zero draws unrotated), applied before `offset`.
     rot: [f32; 4],
-    /// x: unused, y: width px, z: height px, w: clip plane enabled
+    /// x: light undersides like tops, y: width px, z: height px, w: clip plane enabled
     params: [f32; 4],
     /// xy: clip-space shadow offset (px), z: alpha per tap
     jitter: [f32; 4],
@@ -42,7 +42,7 @@ struct Uniforms {
     offset: [f32; 4],
     /// rgb mixed over the part's colour by `a`.
     tint: [f32; 4],
-    /// x: draw reference parts opaque; y, z, w: unused.
+    /// x: draw reference parts opaque; y: how far faces are pushed out along their normals (mm); z, w: the part's heights.
     extra: [f32; 4],
     /// x: this part's opacity (faces), y: its edges' opacity.
     fade: [f32; 4],
@@ -122,7 +122,9 @@ fn clipped(p: vec3<f32>) -> bool {
         // Interior exposed by a section cut shows as gray.
         return vec4<f32>(0.254, 0.266, 0.296, 1.0) * select(i.color.a, 1.0, u.extra.x > 0.5) * u.fade.x;
     }
-    let n = normalize(i.normal);
+    var n = normalize(i.normal);
+    // Lit from below as from above, to show an underside.
+    if (u.params.x > 0.5) { n.z = abs(n.z); }
     var base = mix(i.color.rgb, u.tint.rgb, u.tint.a);
     var alpha = i.color.a;
     if (u.extra.x > 0.5) { alpha = 1.0; }
@@ -546,6 +548,8 @@ pub struct RenderOpts {
     pub tints: Vec<(&'static str, Color32, f32)>,
     /// Draw reference parts solid (part previews).
     pub opaque_refs: bool,
+    /// Light undersides as brightly as tops (a view from below).
+    pub light_below: bool,
     /// Build volume w × d × h (mm).
     pub bed: (f32, f32, f32),
     /// Where the bed sits (x, y centre and z); by default under every part.
@@ -574,6 +578,7 @@ impl Default for RenderOpts {
             rotations: vec![],
             tints: vec![],
             opaque_refs: false,
+            light_below: false,
             bed: (220.0, 220.0, 250.0),
             bed_at: None,
             opacity: vec![],
@@ -801,7 +806,7 @@ impl Renderer {
             eye: cam.eye().extend(1.0).to_array(),
             bg: o.background.map(srgb).unwrap_or_default(),
             rot: [0.0; 4],
-            params: [0.0, size[0] as f32, size[1] as f32, if o.clip.is_some() { 1.0 } else { 0.0 }],
+            params: [if o.light_below { 1.0 } else { 0.0 }, size[0] as f32, size[1] as f32, if o.clip.is_some() { 1.0 } else { 0.0 }],
             jitter: [0.0; 4],
             clip: o.clip.map(|(n, d)| n.extend(d).to_array()).unwrap_or_default(),
             offset: [0.0; 4],

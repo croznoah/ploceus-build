@@ -496,7 +496,7 @@ pub fn sync_printer(app: &mut App, id: u32) {
 
 /// A size typed in Properties, written into the design: its `fits_bed` line, or a new one
 /// checking every printed part.
-fn write_printer(app: &mut App, id: u32, dims: [f32; 3], now: f64) {
+pub(crate) fn write_printer(app: &mut App, id: u32, dims: [f32; 3], now: f64) {
     let Some(doc) = app.docs.get_mut(&id) else { return };
     let size = format!("{}, {}, {}", dims[0], dims[1], dims[2]);
     let r = match printer(&doc.text) {

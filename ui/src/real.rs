@@ -159,6 +159,12 @@ pub struct Build {
     /// The printer the build checked against (its `printer` block, or the defaults), as the
     /// digest's one line says it.
     pub printer: String,
+    /// The same printer as values.
+    pub machine: ploceus_eval::printer::Printer,
+    /// Each made part as it prints: the side down, what needs support there, its mass.
+    pub prints: Vec<ploceus_eval::printing::PartPrint>,
+    /// Each loaded part's strength in each load case, as numbers.
+    pub strength: Vec<ploceus_eval::sim::Strength>,
     /// Load cases (`load`, `fixed`, `gravity`, `loadcase`), as the digest's `loads` block says
     /// them, with each load's point, direction and size for the 3D view.
     pub loads: Vec<LoadCase>,
@@ -213,6 +219,9 @@ impl Build {
             collisions: vec![],
             hardware: vec![],
             printer: String::new(),
+            machine: Default::default(),
+            prints: vec![],
+            strength: vec![],
             loads: vec![],
             analysis: None,
             revision: String::new(),
@@ -302,6 +311,9 @@ pub fn build(src: &str, path: &Path) -> Build {
         collisions: model.collisions.clone(),
         hardware,
         printer: model.printer.summary(),
+        machine: model.printer.clone(),
+        prints: model.prints.clone(),
+        strength: model.strength.clone(),
         loads: load_cases(&model),
         loops: (!model.loop_joints.is_empty()).then(|| model.clone()),
         analysis: (!model.loads.is_empty()).then_some(model),

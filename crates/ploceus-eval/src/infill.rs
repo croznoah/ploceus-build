@@ -284,6 +284,11 @@ fn core_measured(sp: &InfillSpec, b: &ploceus_kernel::Body, lo: Vec3, hi: Vec3) 
     Some(Core { solid_fraction: fill_fraction(sp), core_volume: core * cell, void_volume: void * cell })
 }
 
+/// Whether the part has a gyroid or lattice core.
+pub fn has_core(pm: &PartModel) -> bool {
+    spec_of(pm).is_some()
+}
+
 fn spec_of(pm: &PartModel) -> Option<&InfillSpec> {
     pm.mechs.iter().rev().find_map(|r| match r.spec.as_ref() {
         MechSpec::Infill(s) => Some(s),

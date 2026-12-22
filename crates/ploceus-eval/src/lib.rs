@@ -125,6 +125,8 @@ pub struct Model {
     pub variants: Vec<variant::VariantReport>,
     /// Each made part as it prints: its side down, what it needs there, its mass.
     pub prints: Vec<printing::PartPrint>,
+    /// Each loaded, held part's strength, by load case (empty when nothing is loaded).
+    pub strength: Vec<sim::Strength>,
     /// Warnings an `accept` line took out of the count, each with its reason (listed as notes).
     pub accepted: Vec<accept::Accepted>,
 }
@@ -453,6 +455,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         loads: Vec::new(),
         variants: Vec::new(),
         prints: Vec::new(),
+        strength: Vec::new(),
         accepted: Vec::new(),
     };
     // The printer is read first: the checks made while parts are built read it.
@@ -564,6 +567,12 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     model.loop_joints = found.iter().flat_map(|l| l.closing.iter().cloned()).collect();
     model.notes.extend(motion::locked(ev, file, &snapped));
     lap("phase: locked");
+    // The loads before what reads them: `print: auto` weighs the load paths (snap hooks, springs
+    // and the printing pick the same side), and a part held up by another is let go with the
+    // loads written on it.
+    let (cases, load_diags) = loads::read(ev, file);
+    model.loads = cases;
+    lap("phase: loads");
     let hooks = snaps::facts(ev, file, model);
     model.notes.extend(hooks);
     lap("phase: snap facts");
@@ -584,10 +593,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     ev.diags.extend(looks::unstated(src, model, file));
     model.notes.extend(looks::outline_notes(ev, model));
     model.notes.extend(on_the_table(ev, file));
-    // The loads first: a part held up by another is let go with the loads written on it.
-    let (cases, load_diags) = loads::read(ev, file);
-    model.loads = cases;
-    lap("phase: looks, table, loads");
+    lap("phase: looks, table");
     let let_go = settle::settle(ev, file, model, &meshes, &screwed);
     lap("phase: settle");
     ev.screwed = screwed.clone();

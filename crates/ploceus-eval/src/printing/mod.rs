@@ -1181,7 +1181,7 @@ pub(crate) fn measure_note(name: &str, pm: &PartModel) -> String {
 fn uses_printing(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Call { callee, args } => {
-            matches!(&callee.kind, ExprKind::Name(n) if n == "printable" || n == "fits_bed" || MEASURES.contains(&n.as_str())) || args.iter().any(|a| uses_printing(&a.value))
+            matches!(&callee.kind, ExprKind::Name(n) if n == "printable" || n == "fits_bed" || n == "stackup" || n == "stackup_rss" || MEASURES.contains(&n.as_str())) || args.iter().any(|a| uses_printing(&a.value))
         }
         ExprKind::Binary { lhs, rhs, .. } => uses_printing(lhs) || uses_printing(rhs),
         _ => false,

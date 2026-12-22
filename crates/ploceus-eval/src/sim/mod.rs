@@ -187,6 +187,36 @@ pub(crate) struct Answer {
     pub corners: Vec<Corner>,
 }
 
+/// A loaded, held part in one load case, as numbers: what its `structural:` note (N0600) says
+/// in words, for the app.
+#[derive(Clone, Debug)]
+pub struct Strength {
+    pub part: String,
+    pub case: String,
+    /// `None` when no quick model fits it and no check asked for FEA.
+    pub answer: Option<StrengthAnswer>,
+    /// What the numbers leave out, for a printed part ("solid plastic …").
+    pub solid: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct StrengthAnswer {
+    /// Peak deflection, mm.
+    pub deflection: f64,
+    /// Peak stress, MPa.
+    pub stress: f64,
+    /// Where it peaks.
+    pub stress_at: Vec3,
+    /// The material's yield the way that stress pulls, as printed, MPa.
+    pub yields: f64,
+    /// Yield over stress.
+    pub safety: f64,
+    /// Whether FEA gave it (else a beam, plate or vessel formula).
+    pub fea: bool,
+    /// The model that answered, in the digest's words.
+    pub tier: String,
+}
+
 impl Answer {
     /// Deflection at `p` (mm), and whether it is the peak instead (the tier knows no more).
     fn deflection_at(&self, p: Vec3) -> (f64, bool) {
@@ -283,7 +313,10 @@ impl Sim {
 
     fn mat(&mut self, ev: &Ev, i: usize) -> Result<SimMat, String> {
         if !self.mats.contains_key(&i) {
-            let m = mat::of(&ev.parts[i], &crate::printer::current());
+            // (The loads are known by now, so `print: auto` picks the side the printing did.)
+            let pm = &ev.parts[i];
+            let (side, how) = crate::printing::side_for(pm, &crate::printing::loads(), None);
+            let m = mat::of(pm, &crate::printer::current(), &side, how);
             self.mats.insert(i, m);
         }
         self.mats[&i].clone()
@@ -516,7 +549,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
             // a plain solve before a buckling one).
             let ran: Option<Answer> = [("true", "false"), ("false", "false"), ("true", "true"), ("false", "true")].iter().find_map(|(fine, buck)| sim.fea.get(&format!("{i} {} {fine} {buck}", c.name)).and_then(|v| v.clone().ok()));
             let m = sim.mat(ev, i);
-            let lies = m.as_ref().map(|m| format!("; {} {}", m.name, m.lies)).unwrap_or_default();
+            let lies = m.as_ref().map(|m| format!("; {} {}{}", m.name, m.lies, mat::solid_note(&ev.parts[i], m).map(|n| format!("; {n}")).unwrap_or_default())).unwrap_or_default();
             let text = match (&red, &ran) {
                 (_, Some(f)) => format!("structural: `{p}` case {}, {}: {}{lies}{}", c.name, f.tier, facts(f), match &red {
                     Ok(r) => format!("; the reduced model ({}) gave {} mm and {} MPa", r.tier.trim_start_matches("reduced: "), g(r.max_defl), g(r.stress)),
@@ -530,6 +563,20 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
                 ),
             };
             model.notes.push(crate::Note::new("N0600", text));
+            model.strength.push(Strength {
+                part: p.clone(),
+                case: c.name.clone(),
+                answer: ran.as_ref().or(red.as_ref().ok()).map(|a| StrengthAnswer {
+                    deflection: a.max_defl,
+                    stress: a.stress,
+                    stress_at: a.stress_at,
+                    yields: m.as_ref().map_or(0.0, |m| m.yield_along(a.stress_dir)),
+                    safety: a.safety,
+                    fea: a.fea,
+                    tier: a.tier.clone(),
+                }),
+                solid: m.as_ref().ok().and_then(|m| mat::solid_note(&ev.parts[i], m)),
+            });
             // Inside corners that concentrate stress.
             if let Ok(r) = &red {
                 let yld = m.as_ref().map(|m| m.yield_along(r.stress_dir)).unwrap_or(0.0);
@@ -1017,6 +1064,9 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
     }
     if a.fea && let Some(n0) = a.notes.iter().find(|x| x.starts_with("at a sharp inside edge") || x.starts_with("the peak is under the point load at")) {
         detail += &format!("; {n0}");
+    }
+    if let Some(n0) = mat::solid_note(&ev.parts[i], &m) {
+        detail += &format!("; assumes {n0}");
     }
     Ok(Measured { value: v, dim, detail, fix })
 }

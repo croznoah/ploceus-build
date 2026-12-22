@@ -7,7 +7,7 @@ and Linux (Wayland and X11). Real pieces: `.weave` files open, build and
 rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Ploceus's
 agent, Claude through the Claude Agent SDK (see [Agent](#agent)); and the
 agent's research browser (see [Research browser](#research-browser)). The stage
-panels (Simulation, Parameters, motion, Hardware, builds, export, printer) read the
+panels (Checks, Parameters, motion, Hardware, builds, export, printer) read the
 real build; designs only ever come from `.weave` files.
 
 This crate is its own cargo workspace (own `Cargo.lock` and `target/`), so it
@@ -60,7 +60,7 @@ cargo run --release
 | `history.rs`, `properties.rs` | The other side panes |
 | `model_view.rs` | Model tab: toolbar, view cube, parts list, builds, measure, section |
 | `params.rs`, `assembly.rs` | Parameters panel (the source's `param` lines, edits written back, range check) and the motion card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
-| `simulation.rs`, `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
+| `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
 | `export.rs` | Export ▸ STL, 3MF, STEP: what `ploceus build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
 | `viewer.rs` | wgpu renderer: lighting after the old three.js viewer, edges, bed, section, thumbnails |
@@ -74,33 +74,33 @@ cargo run --release
 | `agent.rs` | The agent: its venv setup, and the sidecar process each chat talks to |
 | `agent/` | `ploceus_agent.py`, the sidecar (Claude Agent SDK for Python), its tests and `requirements.txt` |
 
-## Simulation
+## Checks
 
-Open `examples/cantilever_hook.weave` or `examples/loaded_bracket.weave` from
-the repository root and select **Simulation**. Drag the divider to resize the
-panel and double-click to reset it. **Setup** shows loads, supports and materials.
-Click a face to inspect it or prefill the load test form. **Review in chat**
-prepares a draft. **Add to the design** writes a movement check to the source.
+Open `examples/loaded_bracket.weave` from the repository root and select
+**Checks**. The panel leads with one answer, then a row for each question:
+Strength, Heat, Printability, Size and weight, Stability, Water and Motion
+(Fit and assembly, and Other, when the design has such checks). Each is
+**Pass**, **Fail**, **Warning** or **Not tested**; failures move to the top.
+`simulation/answers.rs` sorts every check and warning into its row and words the
+answers. Its test fails when a check in `ploceus_eval::codes` has no row.
 
-**Results** shows the build's checks. Select a check to see its details and
-location when available. For a supported, loaded part, opening Results also
-runs a separate standard FEA study on a worker. Select surface stress or
-displacement, hover to sample, click to pin a reading, or use the mesh and
-section controls. Playback scales the static displacement vectors. The
-legend and probe always report the solved values at full load.
+Click a row for its page. **Strength** shows the margin for each load case and
+colours the model by a standard 3D solve run on a worker. The load, the face it
+pushes on and the face that holds the part are edited in place: click one, then
+type or click a face on the model. The margin comes from the build
+(`Model::strength`), which can use a formula; the 3D solve's highest stress is
+under **Show details**, with why the two differ, the displacement and stress
+readings, playback, forces, **Run finer solve**, **Compare runs** and **Export
+report** (Markdown in the design's `exports` folder). **Printability** turns the
+model to show what needs support.
 
-Surface maxima include sharp-edge peaks. A design check can use a reduced
-model, a different case or a filtered peak. Expand the check for its basis.
-The fine study button leaves the design unchanged. **Runs** lists saved
-structural results by part. Choose **Current setup** to return to the current
-design. The title below the part switches between available load cases.
-Earlier revisions show the saved surface without the current design's checks.
-**Compare runs** compares the selected field with the latest other run for
-that part. **Export report** saves Markdown in the design's `exports` folder.
+**Print setup** holds material, side on the bed, infill, walls and bed size. All
+of these edits are written to the `.weave` source (`simulation/source.rs`) and
+the design rebuilds. Infill and walls change weight and filament, not strength.
 
-Completed studies are stored under `simulation-v1` in the app configuration
-directory, grouped by the design's file path. Reopening Results restores the
-latest matching study for the part, case and source revision. Moving a design
+Completed solves are stored under `simulation-v1` in the app configuration
+directory, grouped by the design's file path. Reopening Strength restores the
+latest matching solve for the part, case and source revision. Moving a design
 to a new path starts a separate history.
 
 ## Agent

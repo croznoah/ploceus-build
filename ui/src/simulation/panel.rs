@@ -1,37 +1,39 @@
-//! Resizable study panel. Queue edits until the borrowed build has been drawn.
+//! The Checks panel: the list of questions, a page for each, and Print setup. Edits are
+//! queued until the borrowed build has been drawn.
+use super::answers::{self, Answer, Group, Status};
 use super::*;
 
 pub(super) fn show(ui: &mut Ui, aside: Rect, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, log: &[crate::real::BuildLog], actions: &mut Actions) {
-    let project = frame.project;
     let b = frame.build;
-    let choices = frame.choices;
-
-    let (valid, building) = (frame.valid, frame.building);
-    let title = b.design.as_ref().map(|d| d.0.as_str()).unwrap_or(&project.title);
-    let mut panel = widgets::child(ui, aside, ("simulation-panel", project.id));
+    let mut panel = widgets::child(ui, aside, ("simulation-panel", frame.project.id));
     let ui = &mut panel;
     ui.painter().rect_filled(aside, 0., t.bg);
-    let inner = aside.shrink2(vec2(16., 16.));
-    let top = header(ui, inner, sim, t, frame, title);
-    widgets::hline(ui.painter(), aside.left(), aside.right(), top, t.line);
-    widgets::hline(ui.painter(), aside.left(), aside.right(), inner.bottom() - 54., t.line);
-    let body = Rect::from_min_max(pos2(inner.left() - 5., top + 1.), pos2(inner.right() + 5., inner.bottom() - 55.));
+    let mut body = aside.shrink2(vec2(11., 0.));
+    if sim.page == Page::List {
+        let card = Rect::from_min_max(pos2(body.left() + 5., body.bottom() - 76.), pos2(body.right() - 5., body.bottom() - 16.));
+        body.max.y = card.top() - 8.;
+        if print_card(ui, t, card, b) {
+            sim.go(Page::Print);
+        }
+    }
     let mut content = widgets::child(ui, body, "body");
     content.spacing_mut().item_spacing = vec2(8., 10.);
-    egui::ScrollArea::vertical().id_salt(("sim-scroll", sim.mode)).auto_shrink([false, false]).show(&mut content, |ui| {
+    egui::ScrollArea::vertical().id_salt(("sim-scroll", sim.page)).auto_shrink([false, false]).show(&mut content, |ui| {
         ui.set_width(ui.available_width());
         ui.add_space(16.);
         egui::Frame::NONE.inner_margin(egui::Margin::symmetric(5, 0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            if sim.historical() {
-                box_frame(ui, t.warn_bg, |ui| note(ui, t, "Earlier revision. This run shows its saved geometry and results."));
-                surface(ui, t, sim, frame, actions);
-                return;
-            }
-            if building {
+            if frame.building {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
-            if !valid {
+            if sim.page != Page::List && back(ui, t, "All checks") {
+                if sim.historical() {
+                    sim.reset_field();
+                    sim.view.fitted = false;
+                }
+                sim.go(Page::List);
+            }
+            if !frame.valid && !sim.historical() {
                 box_frame(ui, t.bad_bg, |ui| {
                     ui.label(RichText::new("Build failed · showing last good geometry").font(sans(12.5, 600)).color(t.bad));
                     for d in b.diags.iter().filter(|d| d.error) {
@@ -42,106 +44,947 @@ pub(super) fn show(ui: &mut Ui, aside: Rect, sim: &mut Sim, t: &Theme, frame: &F
                     }
                 });
             }
-            if sim.mode == 0 {
-                setup(ui, t, frame, sim, title, actions);
-            } else {
-                verdict(ui, t, b);
-                if !choices.is_empty() && valid {
-                    surface(ui, t, sim, frame, actions);
-                }
-                checks(ui, t, frame, sim, actions);
-                if log.len() > 1 {
-                    details(ui, t, "Compare builds", |ui| {
-                        for l in log.iter().rev().take(6) {
-                            note(ui, t, &format!("#{}  {}  ·  {}", l.n, l.change, l.checks.map(|(p, n)| format!("{p}/{n} passed")).unwrap_or_default()));
-                        }
-                    });
-                }
+            match sim.page {
+                Page::List => list(ui, t, sim, frame),
+                Page::Group(Group::Strength) => strength(ui, t, sim, frame, log, actions),
+                Page::Group(g) => other(ui, t, sim, frame, g, log, actions),
+                Page::Print => print_setup(ui, t, sim, frame, actions),
             }
-            let warnings: Vec<_> = b.diags.iter().filter(|d| !d.error && (physics(d) || d.code.starts_with("W064"))).collect();
-            if !warnings.is_empty() {
-                details(ui, t, &format!("Warnings ({})", warnings.len()), |ui| {
-                    for d in warnings {
-                        note(ui, t, &d.message);
-                        if let Some(f) = &d.fix {
-                            note(ui, t, f);
-                        }
-                    }
-                });
-            }
-            details(ui, t, "Assumptions", |ui| {
-                for c in &b.loads {
-                    note(ui, t, &c.head);
-                    for l in &c.lines {
-                        note(ui, t, l);
-                    }
-                }
-                for n in &b.notes {
-                    note(ui, t, n);
-                }
-                note(ui, t, &format!("Built in {:.0} ms", b.total_ms));
-            });
         });
-        ui.add_space(12.);
+        ui.add_space(18.);
     });
-    let footer = Rect::from_min_size(pos2(inner.left() + 4., inner.bottom() - 38.), vec2(inner.width() - 8., 36.));
-    let results = sim.mode == 1;
-    let waiting = results && (sim.study.busy() || building);
-    let action = ui.interact(footer, ui.scope_id().with("action"), if waiting { Sense::hover() } else { Sense::click() }).on_hover_cursor(if waiting {
-        CursorIcon::Wait
-    } else {
-        CursorIcon::PointingHand
-    });
-    ui.painter().rect_filled(
-        footer,
-        18.,
-        if waiting {
-            t.muted
-        } else if action.hovered() {
-            t.text2
-        } else {
-            t.text
-        },
-    );
-    let word = if results { "Export report" } else { "Review in chat" };
-    icons::paint(ui.painter(), if results { icons::DOWNLOAD } else { icons::ARROW_UP_RIGHT }, footer.center() - vec2(51., 0.), 15., t.surface);
-    ui.painter().text(footer.center() + vec2(10., 0.), Align2::CENTER_CENTER, word, sans(13., 600), t.surface);
-    if action.clicked() {
-        if results {
-            actions.export = true;
-        } else {
-            actions.ask = Some(format!("Review the simulation setup for {title}. Suggest loads, supports and checks, and explain the assumptions."));
+}
+
+// ---------------------------------------------------------------- the list
+
+fn heading(ui: &mut Ui, t: &Theme, title: &str, sub: &str) {
+    ui.add(egui::Label::new(RichText::new(title).font(sans(20., 650)).color(t.text)).wrap());
+    if !sub.is_empty() {
+        ui.add_space(-5.);
+        ui.add(egui::Label::new(RichText::new(sub).font(sans(13., 400)).color(t.text2)).wrap());
+    }
+}
+
+/// A status colour dark enough (light on a dark theme) to read as small text on its own tint.
+fn ink(t: &Theme, c: Color32) -> Color32 {
+    mix(c, 0.62, t.text)
+}
+
+fn tone(t: &Theme, s: Status) -> (Color32, Color32) {
+    match s {
+        Status::Pass => (ink(t, t.ok), t.ok_bg),
+        Status::Fail => (ink(t, t.bad), t.bad_bg),
+        Status::Warning => (ink(t, t.warn), t.warn_bg),
+        Status::NotTested => (t.text2, t.bg2),
+    }
+}
+
+fn list(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
+    heading(ui, t, &frame.summary.title, if frame.building { "Building…" } else { &frame.summary.sub });
+    ui.add_space(6.);
+    ui.spacing_mut().item_spacing.y = 0.;
+    for a in &frame.summary.groups {
+        if row(ui, t, a) {
+            sim.go(Page::Group(a.group));
         }
     }
 }
 
-fn setup(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, sim: &mut Sim, title: &str, actions: &mut Actions) {
+fn row(ui: &mut Ui, t: &Theme, a: &Answer) -> bool {
+    let word = widgets::galley(ui, a.status.word(), sans(12., 600), tone(t, a.status).0);
+    let width = ui.available_width();
+    let pill = vec2(word.size().x + 18., 23.);
+    let line = widgets::galley_lh(ui, &a.line, sans(12.5, 400), t.text2, width - pill.x - 12., 17., 3);
+    let (r, resp) = ui.allocate_exact_size(vec2(width, (line.size().y + 40.).max(60.)), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(r.expand2(vec2(7., 0.)), 11., t.bg1);
+    }
+    widgets::hline(p, r.left(), r.right(), r.top(), t.line);
+    p.text(r.min + vec2(0., 11.), Align2::LEFT_TOP, a.group.name(), sans(13.5, 650), t.text);
+    widgets::put(p, r.min + vec2(0., 30.), Align2::LEFT_TOP, line);
+    let at = Rect::from_center_size(pos2(r.right() - pill.x / 2., r.center().y), pill);
+    p.rect_filled(at, 11.5, tone(t, a.status).1);
+    widgets::put(p, at.center(), Align2::CENTER_CENTER, word);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {}", a.group.name(), a.status.word())));
+    resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+fn print_card(ui: &mut Ui, t: &Theme, r: Rect, b: &Build) -> bool {
+    let resp = ui.interact(r, ui.scope_id().with("print-setup"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let p = ui.painter();
+    p.rect(r, 14., if resp.hovered() { t.bg1 } else { t.surface }, Stroke::new(1., t.line2), egui::StrokeKind::Inside);
+    let edit = p.text(r.right_center() - vec2(14., 0.), Align2::RIGHT_CENTER, "Edit", sans(13., 650), t.text);
+    let left = r.left_center() + vec2(14., 0.);
+    p.text(left - vec2(0., 9.), Align2::LEFT_CENTER, "Print setup", sans(13.5, 650), t.text);
+    widgets::put(
+        p,
+        left + vec2(0., 10.),
+        Align2::LEFT_CENTER,
+        widgets::galley_elide(ui, &answers::print_line(b), sans(12.5, 400), t.text2, edit.left() - left.x - 10.),
+    );
+    resp.clicked()
+}
+
+fn back(ui: &mut Ui, t: &Theme, text: &str) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(100., 22.), Sense::click());
+    let color = if resp.hovered() { t.text } else { t.text2 };
+    icons::paint(ui.painter(), icons::ARROW_LEFT, r.left_center() + vec2(7., 0.), 14., color);
+    ui.painter().text(r.left_center() + vec2(21., 0.), Align2::LEFT_CENTER, text, sans(13., 560), color);
+    resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+// ---------------------------------------------------------------- strength
+
+fn strength(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, log: &[crate::real::BuildLog], actions: &mut Actions) {
     let b = frame.build;
-    card(ui, t, "Loads & supports", |ui| {
-        let Some(c) = frame.case else {
-            note(ui, t, "Select a face to start a load test or ask for a structural study in chat.");
-            return;
+    let a = frame.summary.get(Group::Strength);
+    if sim.historical() {
+        let title = sim.study.current.as_ref().map(|r| r.title()).unwrap_or_default();
+        heading(ui, t, &title, "An earlier version of this design, with the shape and results saved then.");
+        solve(ui, t, sim, frame, None, actions);
+        return;
+    }
+    let Some(&(case_index, part)) = frame.choices.get(sim.choice) else {
+        heading(ui, t, a.map_or("Strength is not tested", |a| &a.title), Group::Strength.about());
+        loading(ui, t, sim, frame, actions);
+        chat_button(ui, t, Group::Strength, frame, actions);
+        if let Some(a) = a {
+            rows(ui, t, frame, sim, a, actions);
+            warnings(ui, t, b, a);
+        }
+        common(ui, t, sim, frame, log, actions);
+        return;
+    };
+    let case = &frame.build.analysis.as_ref().unwrap().loads[case_index];
+    cases(ui, t, sim, frame);
+    let found = b.strength.iter().find(|s| s.part == part && s.case == case.name);
+    if let Some(s) = found {
+        let (title, bend) = answers::holds(b, s);
+        heading(ui, t, &title, &bend);
+    }
+    if sim.study.busy() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            note(ui, t, "Working out where it is stressed…");
+        });
+    }
+    if let Some(e) = &sim.study.error {
+        box_frame(ui, t.warn_bg, |ui| note(ui, t, e));
+    }
+    if let Some(solid) = found.and_then(|s| s.solid.as_deref()) {
+        let core = solid.contains("lattice");
+        let text = if core {
+            "Assumes solid plastic. The lattice inside makes it weaker than this.".to_string()
+        } else {
+            format!("Assumes solid plastic. A print at {}% infill is weaker than this.", trim(b.machine.infill * 100.))
         };
-        let target = |name: &str, index: Option<&usize>| index.and_then(|f| b.parts.iter().position(|p| p.name == name).map(|i| (i, *f as u32)));
-        for support in &c.supports {
-            let face = target(&support.part, support.faces.face_of.first());
-            condition(ui, t, "Fixed", &support.what, "", face, sim);
+        amber(ui, t, &text);
+    }
+
+    // What pushes and what holds, written back to the design.
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.;
+        let loads: Vec<_> = case.loads.iter().filter(|l| l.part == part).collect();
+        for (n, l) in loads.iter().enumerate() {
+            let start = l.span.start as usize;
+            let ranges = source::load_ranges(&l.text).filter(|_| source::still_there(frame.text, start, &l.text));
+            let nth = if loads.len() > 1 { format!(" {}", n + 1) } else { String::new() };
+            let amount = answers::amount(l);
+            let way = way(l.direction);
+            let place = answers::place(&l.what, part);
+            match ranges {
+                Some((v, on)) => {
+                    let raw = l.text[v.clone()].to_string();
+                    let shown = if l.kind == ploceus_eval::loads::LoadKind::Force { format!("{amount}, {way}") } else { amount };
+                    if let Some(new) = field_row(ui, t, sim, &format!("Load{nth}"), &shown, &raw, Slot::Amount(l.span.start), None) {
+                        actions.replace(frame.text, start + v.start..start + v.end, new, &mut sim.slip);
+                    }
+                    let raw = l.text[on.clone()].to_string();
+                    if let Some(new) = field_row(ui, t, sim, &format!("Pushes on{nth}"), &place, &raw, Slot::Place(l.span.start), Some(b)) {
+                        actions.replace(frame.text, start + on.start..start + on.end, new, &mut sim.slip);
+                    }
+                }
+                // Written in another file, or from a value the tab cannot find in the text.
+                None => {
+                    fact_row(ui, t, &format!("Load{nth}"), &format!("{amount}, {way}"));
+                    fact_row(ui, t, &format!("Pushes on{nth}"), &place);
+                }
+            }
         }
-        for load in &c.loads {
-            use ploceus_eval::loads::LoadKind;
-            let (kind, unit) = match load.kind {
-                LoadKind::Force => ("Force", "N"),
-                LoadKind::Pressure => ("Pressure", "MPa"),
-                LoadKind::Torque => ("Torque", "N·mm"),
-            };
-            let face = target(&load.part, load.faces.as_ref().and_then(|f| f.face_of.first()));
-            let direction = load.text.split_once("toward ").map(|(_, d)| format!("{}  ", d.trim())).unwrap_or_default();
-            condition(ui, t, kind, &load.what, &format!("{direction}{} {unit}", trim(load.magnitude)), face, sim);
+        if let Some(g) = &case.gravity {
+            let g = g.accel.length() / ploceus_lang::units::G_MM;
+            fact_row(ui, t, "Its own weight", if (g - 1.).abs() < 1e-3 { "Counted" } else { "Counted, scaled" });
         }
-        if let Some(g) = &c.gravity {
-            condition(ui, t, "Gravity", "Whole model", &format!("{} g", trim(g.accel.length() / ploceus_lang::units::G_MM)), None, sim);
+        let held: Vec<_> = case.supports.iter().filter(|s| s.part == part).collect();
+        for (n, s) in held.iter().enumerate() {
+            let label = if held.len() > 1 { format!("Held by {}", n + 1) } else { "Held by".into() };
+            let line = frame.text.get(s.span.start as usize..s.span.end as usize).unwrap_or_default();
+            let place = answers::place(&s.what, part);
+            match line.find(&s.what) {
+                Some(k) => {
+                    if let Some(new) = field_row(ui, t, sim, &label, &place, &s.what, Slot::Held(s.span.start, n), Some(b)) {
+                        let at = s.span.start as usize + k;
+                        actions.replace(frame.text, at..at + s.what.len(), new, &mut sim.slip);
+                    }
+                }
+                None => fact_row(ui, t, &label, &place),
+            }
+        }
+        if let Some(p) = b.prints.iter().find(|p| p.part == part) {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.), Sense::hover());
+            widgets::hline(ui.painter(), r.left(), r.right(), r.top(), t.line);
+            widgets::hline(ui.painter(), r.left(), r.right(), r.bottom(), t.line);
+            ui.painter().text(r.left_center(), Align2::LEFT_CENTER, "Printed in", sans(13., 400), t.text);
+            let text = format!("{}, {}", p.material, answers::lies(p));
+            let g = widgets::galley(ui, text, sans(13., 560), t.text);
+            let at = Align2::RIGHT_CENTER.anchor_size(r.right_center(), g.size());
+            let resp = ui.interact(at.expand(4.), ui.scope_id().with("printed-in"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            widgets::hline(ui.painter(), at.left(), at.right(), at.bottom(), if resp.hovered() { t.text } else { t.muted });
+            widgets::put(ui.painter(), r.right_center(), Align2::RIGHT_CENTER, g);
+            if resp.clicked() {
+                sim.go(Page::Print);
+            }
         }
     });
+    if let Some(slip) = &sim.slip {
+        amber(ui, t, slip);
+    }
+    if sim.pick.is_some() {
+        note(ui, t, "Click a face on the model, or type its name and press Enter.");
+    }
+    if let Some(a) = a {
+        rows(ui, t, frame, sim, a, actions);
+        warnings(ui, t, b, a);
+    }
+    loading(ui, t, sim, frame, actions);
+    if disclose(ui, t, sim) {
+        if let Some(answer) = found.and_then(|s| s.answer.as_ref()) {
+            let material = b.prints.iter().find(|p| p.part == part).map_or("It", |p| &p.material);
+            figure(ui, t, "Stress used for the margin", &format!("{} MPa", answers::figures(answer.stress)));
+            figure(ui, t, &format!("{material} yields at"), &format!("{} MPa", answers::figures(answer.yields)));
+        }
+        let (peak, mesh) = match &sim.study.result {
+            Some(f) => (format!("{} MPa", number(f.range[0].1)), f.stats.split(" · ").next().unwrap_or_default().to_string()),
+            None => ("Not run".into(), "Not run".into()),
+        };
+        figure(ui, t, "Highest stress in the 3D solve", &peak);
+        figure(ui, t, "3D mesh", &mesh);
+        if let Some(why) = differ(sim, found) {
+            note(ui, t, &why);
+        }
+        solve(ui, t, sim, frame, Some((case_index, part)), actions);
+        common_parts(ui, t, frame, log);
+    }
+}
+
+/// Why the margin's stress and the 3D solve's highest stress are two numbers.
+fn differ(sim: &Sim, s: Option<&ploceus_eval::sim::Strength>) -> Option<String> {
+    let f = sim.study.result.as_ref()?;
+    let a = s?.answer.as_ref()?;
+    let used = if a.fea { "the stress away from that edge" } else { "the stress along the part" };
+    if f.notes.iter().any(|n| n.contains("sharp edge")) {
+        return Some(format!("The 3D peak sits on a sharp inside edge, where it keeps rising as the mesh gets finer. The margin uses {used} instead."));
+    }
+    ((f.range[0].1 as f64 - a.stress).abs() > 0.05 * a.stress).then(|| {
+        if a.fea {
+            "The two come from different meshes. The margin uses the one the build refined.".into()
+        } else {
+            "The margin comes from a formula for this shape, far enough from its limit that the build did not need a 3D solve. The 3D solve also sees corners and edges.".into()
+        }
+    })
+}
+
+fn way(d: ploceus_geom::Vec3) -> &'static str {
+    let (x, y, z) = (d.x.abs(), d.y.abs(), d.z.abs());
+    if x.max(y).max(z) < 0.99 {
+        "at an angle"
+    } else if z > x.max(y) {
+        if d.z < 0. { "down" } else { "up" }
+    } else if x > y {
+        if d.x < 0. { "to the left" } else { "to the right" }
+    } else if d.y < 0. {
+        "to the front"
+    } else {
+        "to the back"
+    }
+}
+
+/// The load case shown: side by side when few, a menu when many.
+fn cases(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
+    let choices = frame.choices;
+    if choices.len() < 2 {
+        return;
+    }
+    let loads = &frame.build.analysis.as_ref().unwrap().loads;
+    let several = choices.iter().any(|c| c.1 != choices[0].1);
+    let names: Vec<String> = choices
+        .iter()
+        .map(|&(i, part)| {
+            let case = runs::pretty(&loads[i].name);
+            if several { format!("{} · {case}", runs::pretty(part)) } else { case }
+        })
+        .collect();
+    let old = sim.choice;
+    let width = ui.available_width();
+    let wide = names.iter().map(|n| widgets::text_width(ui, n, sans(13., 560)) + 22.).fold(0., f32::max) * names.len() as f32 + 8.;
+    if names.len() <= 4 && wide <= width {
+        let (r, _) = ui.allocate_exact_size(vec2(width, 40.), Sense::hover());
+        ui.painter().rect_filled(r, 12., t.bg2);
+        let w = (width - 8.) / names.len() as f32;
+        for (k, name) in names.iter().enumerate() {
+            let one = Rect::from_min_size(r.min + vec2(4. + w * k as f32, 4.), vec2(w, 32.));
+            let resp = ui.interact(one, ui.scope_id().with(("case", k)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            if k == sim.choice {
+                widgets::shadows(ui.painter(), one, widgets::cr(9.), &t.shadow_sm());
+                ui.painter().rect_filled(one, 9., t.surface);
+            }
+            ui.painter().text(one.center(), Align2::CENTER_CENTER, name, sans(13., 560), if k == sim.choice || resp.hovered() { t.text } else { t.text2 });
+            if resp.clicked() {
+                sim.choice = k;
+            }
+        }
+    } else {
+        combo(ui, t, "case-menu", &names[sim.choice.min(names.len() - 1)], width, |ui| {
+            for (k, name) in names.iter().enumerate() {
+                if menu_item(ui, t, name, k == sim.choice) {
+                    sim.choice = k;
+                }
+            }
+        });
+    }
+    if old != sim.choice {
+        sim.reset_field();
+        sim.probe = None;
+        sim.edit = None;
+        sim.pick = None;
+        ui.ctx().request_repaint();
+    }
+}
+
+/// The 3D solve: its readings, its forces, and the buttons that run, compare and save it.
+fn solve(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, choice: Option<(usize, &str)>, actions: &mut Actions) {
+    fields(ui, t, sim);
+    if let Some(f) = &sim.study.result {
+        details(ui, t, "3D solve", |ui| {
+            ui.horizontal(|ui| {
+                note(ui, t, "Exaggerate bending");
+                ui.add(egui::DragValue::new(&mut sim.amplification).range(1.0..=100.).speed(0.1).suffix("×"));
+            });
+            note(ui, t, &f.stats);
+            for n in f.notes.iter().filter(|n| !n.starts_with("Assumes ")) {
+                note(ui, t, n);
+            }
+        });
+        details(ui, t, "Forces & reactions", |ui| {
+            for (name, v) in &f.forces {
+                note(ui, t, name);
+                ui.columns(3, |cols| {
+                    for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
+                        let (r, _) = cols[i].allocate_exact_size(vec2(cols[i].available_width(), 42.), Sense::hover());
+                        let p = cols[i].painter();
+                        p.rect_filled(r, 9., t.bg1);
+                        p.text(r.center() - vec2(0., 9.), Align2::CENTER_CENTER, axis, sans(10., 500), t.muted);
+                        p.text(r.center() + vec2(0., 8.), Align2::CENTER_CENTER, format!("{} N", trim(v[i])), sans(12., 600), t.text);
+                    }
+                });
+            }
+        });
+        if let Some(current) = &sim.study.current
+            && let Some(other) = sim.archive.entries.iter().find(|r| r.id != current.id && r.part == current.part)
+        {
+            details(ui, t, "Compared with the last run", |ui| {
+                note(ui, t, &format!("{} → {}", other.title(), current.title()));
+                if other.revision != current.revision {
+                    note(ui, t, "These runs use different versions of the design.");
+                }
+                for (j, (name, unit)) in field::METRICS.iter().enumerate() {
+                    note(ui, t, &format!("{name}   {} → {} {unit}", number(other.peaks[j]), number(current.peaks[j])));
+                }
+                if link(ui, t, "Show that run") {
+                    actions.run = Some(other.clone());
+                }
+            });
+        }
+    }
+    let idle = !sim.study.busy() && !frame.building;
+    let fine = !sim.study.result.as_ref().is_some_and(|f| f.fine);
+    let word = if fine { "Run finer solve" } else { "Run quick solve" };
+    let runs = 140.;
+    let gap = 8.;
+    let run_width = widgets::Pill::new(word).icon(icons::PLAY).width(ui);
+    let inline = choice.is_some() && run_width + gap + runs <= ui.available_width();
+    let (first, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
+    let mut x = first.left();
+    if let Some((case, part)) = choice
+        && let Some(model) = &frame.build.analysis
+    {
+        let r = Rect::from_min_size(first.min, vec2(run_width, 34.));
+        let pill = widgets::Pill::new(word).icon(icons::PLAY).enabled(idle).show_in(ui, r);
+        if pill.on_hover_text(if fine { "Up to 20 seconds" } else { "Up to 2 seconds" }).clicked() {
+            sim.study.start(model.clone(), part.into(), model.loads[case].name.clone(), fine, &sim.archive, ui.ctx().clone());
+        }
+        x = r.right() + gap;
+    }
+    if inline || choice.is_none() {
+        picker(ui, Rect::from_min_size(pos2(x, first.top()), vec2(runs, 34.)), t, sim, frame);
+    }
+    let (second, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
+    let mut x = second.left();
+    if !inline && choice.is_some() {
+        picker(ui, Rect::from_min_size(second.min, vec2(runs, 34.)), t, sim, frame);
+        x += runs + gap;
+    }
+    export(ui, pos2(x, second.center().y), actions);
+}
+
+fn export(ui: &mut Ui, at: Pos2, actions: &mut Actions) {
+    if widgets::Pill::new("Export report").icon(icons::DOWNLOAD).show_at(ui, at, Align2::LEFT_CENTER).clicked() {
+        actions.export = true;
+    }
+}
+
+// ---------------------------------------------------------------- the other pages
+
+fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log: &[crate::real::BuildLog], actions: &mut Actions) {
+    let b = frame.build;
+    let Some(a) = frame.summary.get(g) else {
+        sim.go(Page::List);
+        return;
+    };
+    let mut text = g.about().to_string();
+    if g == Group::Printability
+        && let Some(under) = support_text(b)
+    {
+        text = under;
+    }
+    heading(ui, t, &a.title, &text);
+    rows(ui, t, frame, sim, a, actions);
+    if g == Group::Printability {
+        for p in b.prints.iter().filter(|_| b.prints.len() > 1) {
+            let need = if p.analysis.support > 0.5 { format!("{} mm² of support", answers::figures(p.analysis.support)) } else { "no support".into() };
+            figure(ui, t, &runs::pretty(&p.part), &need);
+        }
+    }
+    if g == Group::Size {
+        for p in &b.prints {
+            if let Some(e) = &p.estimate {
+                let name = if b.prints.len() > 1 { format!("{} as printed", runs::pretty(&p.part)) } else { "As printed".into() };
+                figure(ui, t, &name, &format!("about {} g, {} m of filament", answers::figures(e.printed), answers::figures(e.length)));
+            }
+        }
+    }
+    warnings(ui, t, b, a);
+    if g == Group::Stability {
+        push_test(ui, t, sim, b, actions);
+    }
+    chat_button(ui, t, g, frame, actions);
+    common(ui, t, sim, frame, log, actions);
+}
+
+/// What needs support, said plainly (the faces are marked on the model).
+fn support_text(b: &Build) -> Option<String> {
+    let mut need: Vec<_> = b.prints.iter().filter(|p| p.analysis.support > 0.5 && !p.analysis.issues.is_empty()).collect();
+    need.sort_by(|x, y| y.analysis.support.total_cmp(&x.analysis.support));
+    let p = need.first()?;
+    let mut places: Vec<String> = Vec::new();
+    for i in &p.analysis.issues {
+        let name = i.face.split('.').next().unwrap_or_default().replace('_', " ");
+        if !places.contains(&name) {
+            places.push(name);
+        }
+    }
+    let more = places.len().saturating_sub(2);
+    places.truncate(2);
+    let mut of = places.join(" and the ");
+    if more > 0 {
+        of.push_str(&format!(" and {more} more"));
+    }
+    let big = b.diags.iter().any(|d| matches!(d.code.as_str(), "W0620" | "W0630"));
+    let bed = if big { "It is too big for the bed." } else { "It fits the bed." };
+    let on = if b.prints.len() > 1 { format!(" on {}", runs::pretty(&p.part).to_lowercase()) } else { String::new() };
+    Some(format!("{bed} The underside of the {of}{on} hangs over nothing, so the slicer has to add support there. It is marked on the model."))
+}
+
+/// The design's own checks on this page: a sentence each, opening to what the build said.
+fn rows(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, sim: &mut Sim, a: &Answer, actions: &mut Actions) {
+    if a.checks.is_empty() {
+        return;
+    }
+    let b = frame.build;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.;
+        for &i in &a.checks {
+            let c = &b.checks[i];
+            let mut text = answers::sentence(c, &frame.reads[i]);
+            if let Some((_, tail)) = c.text.split_once("case:") {
+                text.push_str(&format!(" · {}", runs::pretty(tail.split([',', ')']).next().unwrap_or_default().trim())));
+            } else if b.parts.iter().filter(|p| !p.reference).count() > 1
+                && let Some(part) = frame.reads[i].part
+            {
+                text.push_str(&format!(" · {}", runs::pretty(part)));
+            }
+            let selected = sim.selected == Some(i);
+            if check_row(ui, t, &text, c.pass, selected) {
+                sim.selected = (!selected).then_some(i);
+            }
+            if selected {
+                box_frame(ui, t.bg1, |ui| {
+                    ui.add(egui::Label::new(RichText::new(&c.text).font(mono(11.5, 600)).color(t.text)).wrap());
+                    note(ui, t, &c.detail);
+                    if is_structural(&c.text) && !frame.building {
+                        let (word, to) = if c.text.contains("fine: true") {
+                            ("Let the build choose the solve", without_fine(&c.text))
+                        } else {
+                            ("Always use the finer solve here", with_fine(&c.text))
+                        };
+                        if let Some(to) = to
+                            && link(ui, t, word)
+                        {
+                            actions.fine = Some((c.text.clone(), to));
+                        }
+                    }
+                });
+            }
+        }
+    });
+}
+
+fn warnings(ui: &mut Ui, t: &Theme, b: &Build, a: &Answer) {
+    if a.warnings.is_empty() {
+        return;
+    }
+    let title = if a.warnings.len() == 1 { "Warning from the build".into() } else { format!("{} warnings from the build", a.warnings.len()) };
+    details(ui, t, &title, |ui| {
+        for &i in &a.warnings {
+            note(ui, t, &b.diags[i].message);
+            if let Some(f) = &b.diags[i].fix {
+                note(ui, t, &format!("To fix: {f}"));
+            }
+        }
+    });
+}
+
+fn chat_button(ui: &mut Ui, t: &Theme, g: Group, frame: &Frame<'_>, actions: &mut Actions) {
+    let b = frame.build;
+    let title = b.design.as_ref().map(|d| d.0.replace('_', " ")).unwrap_or_else(|| frame.project.title.clone());
+    let a = frame.summary.get(g);
+    let trouble = a.filter(|a| matches!(a.status, Status::Fail | Status::Warning));
+    let (word, prompt) = match trouble {
+        Some(a) => ("Ask for a fix in chat", format!("The {} check of {title} says: {}. {}. Fix it, and keep everything else as it is.", g.name().to_lowercase(), a.title, a.line)),
+        None => {
+            let (word, prompt) = g.ask();
+            (word, format!("{prompt} for {title}. Ask me first for anything you need to know."))
+        }
+    };
+    let _ = t;
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.), Sense::hover());
+    let pill = widgets::Pill::new(word).primary().height(38.).pad(18.);
+    if pill.show_at(ui, r.left_center(), Align2::LEFT_CENTER).clicked() {
+        actions.ask = Some(prompt);
+    }
+}
+
+/// "Show details": the same switch on every page.
+fn disclose(ui: &mut Ui, t: &Theme, sim: &mut Sim) -> bool {
+    let word = if sim.details { "Hide details" } else { "Show details" };
+    let resp = ui.add(egui::Label::new(RichText::new(word).font(sans(13., 650)).color(t.text)).sense(Sense::click())).on_hover_cursor(CursorIcon::PointingHand);
+    if resp.clicked() {
+        sim.details = !sim.details;
+        ui.ctx().request_repaint();
+    }
+    sim.details
+}
+
+fn common(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, log: &[crate::real::BuildLog], actions: &mut Actions) {
+    if disclose(ui, t, sim) {
+        common_parts(ui, t, frame, log);
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
+        export(ui, r.left_center(), actions);
+    }
+}
+
+fn common_parts(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, log: &[crate::real::BuildLog]) {
+    let b = frame.build;
+    if log.len() > 1 {
+        details(ui, t, "Compare builds", |ui| {
+            for l in log.iter().rev().take(6) {
+                note(ui, t, &format!("#{}  {}  ·  {}", l.n, l.change, l.checks.map(|(p, n)| format!("{p}/{n} passed")).unwrap_or_default()));
+            }
+        });
+    }
+    details(ui, t, "Assumptions", |ui| {
+        for c in &b.loads {
+            note(ui, t, &c.head);
+            for l in &c.lines {
+                note(ui, t, l);
+            }
+        }
+        for n in &b.notes {
+            note(ui, t, n);
+        }
+        note(ui, t, &format!("Built in {:.0} ms", b.total_ms));
+    });
+}
+
+// ---------------------------------------------------------------- print setup
+
+const SIDES: [(&str, Option<&str>); 7] = [
+    ("As modelled", None),
+    ("Pick for me", Some("auto")),
+    ("Upside down", Some("flipped")),
+    ("Left side", Some("-x")),
+    ("Right side", Some("+x")),
+    ("Front", Some("-y")),
+    ("Back", Some("+y")),
+];
+
+fn print_setup(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut Actions) {
+    let b = frame.build;
+    let sub = if frame.building { "Building…" } else { "" };
+    heading(ui, t, "Print setup", sub);
+    let parts: Vec<&str> = b.prints.iter().map(|p| p.part.as_str()).collect();
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.;
+        if parts.len() > 1 {
+            sim.print.part = sim.print.part.min(parts.len() - 1);
+            let shown = runs::pretty(parts[sim.print.part]);
+            setting(ui, t, "Part", |ui| {
+                combo(ui, t, "print-part", &shown, 150., |ui| {
+                    for (k, p) in parts.iter().enumerate() {
+                        if menu_item(ui, t, &runs::pretty(p), k == sim.print.part) {
+                            sim.print.part = k;
+                        }
+                    }
+                });
+            });
+        }
+        if let Some(p) = b.prints.get(sim.print.part.min(parts.len().saturating_sub(1))) {
+            let here = source::has_part(frame.text, &p.part);
+            if here {
+                setting(ui, t, "Material", |ui| {
+                    combo(ui, t, "print-material", &p.material, 150., |ui| {
+                        for m in ploceus_eval::material::MATERIALS.iter() {
+                            if menu_item(ui, t, m.name, m.name == p.material)
+                                && let Some((r, new)) = source::part_word(frame.text, &p.part, "material", Some(source::material_word(m)))
+                            {
+                                actions.replace(frame.text, r, new, &mut sim.slip);
+                            }
+                        }
+                    });
+                });
+            } else {
+                fact_row(ui, t, "Material", &p.material);
+            }
+            let now = match p.how {
+                ploceus_eval::printing::How::Modelled => None,
+                ploceus_eval::printing::How::Auto => Some("auto"),
+                ploceus_eval::printing::How::Written if p.side == "+z" => Some("flipped"),
+                ploceus_eval::printing::How::Written => Some(p.side.as_str()).filter(|s| *s != "-z"),
+            };
+            let shown = SIDES.iter().find(|s| s.1 == now).map_or("As modelled", |s| s.0);
+            if here {
+                setting(ui, t, "Side on the bed", |ui| {
+                    combo(ui, t, "print-side", shown, 150., |ui| {
+                        for (name, side) in SIDES {
+                            if menu_item(ui, t, name, side == now)
+                                && let Some((r, new)) = source::part_word(frame.text, &p.part, "print", side)
+                            {
+                                actions.replace(frame.text, r, new, &mut sim.slip);
+                            }
+                        }
+                    });
+                });
+            } else {
+                fact_row(ui, t, "Side on the bed", shown);
+            }
+            if now == Some("auto") {
+                fact_row(ui, t, "Picked", answers::side_words(&p.side));
+            }
+        }
+        let infill = sim.print.infill.unwrap_or((b.machine.infill * 100.) as f32);
+        setting(ui, t, &format!("Infill, {}%", trim(infill as f64)), |ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(150., 24.), Sense::hover());
+            let mut v = infill;
+            let resp = viewport::track(ui, t, r.shrink2(vec2(7., 0.)), "infill", &mut v, 0., 100., &mut false);
+            if resp.dragged() || resp.clicked() {
+                sim.print.infill = Some((v / 5.).round() * 5.);
+            }
+            if (resp.drag_stopped() || resp.clicked())
+                && let Some(v) = sim.print.infill
+            {
+                let (r, new) = source::printer_value(frame.text, "infill", &trim(v as f64));
+                actions.replace(frame.text, r, new, &mut sim.slip);
+            }
+        });
+        let walls = b.machine.walls;
+        setting(ui, t, "Walls", |ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(150., 34.), Sense::hover());
+            ui.painter().rect(r, 9., t.surface, Stroke::new(1., t.line2), egui::StrokeKind::Inside);
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, trim(walls), sans(13., 560), t.text);
+            for (icon, x, to) in [(icons::MINUS, r.left() + 17., walls - 1.), (icons::PLUS, r.right() - 17., walls + 1.)] {
+                let ok = (1. ..=20.).contains(&to) && !frame.building;
+                if widgets::IconBtn::new(icon).size(26.).icon_size(14.).enabled(ok).show(ui, pos2(x, r.center().y), ("walls", to > walls)).clicked() && ok {
+                    let (r, new) = source::printer_value(frame.text, "walls", &trim(to));
+                    actions.replace(frame.text, r, new, &mut sim.slip);
+                }
+            }
+        });
+        let [x, y, z] = b.machine.bed;
+        let bed = if z.is_finite() { format!("{} × {} × {} mm", trim(x), trim(y), trim(z)) } else { format!("{} × {} mm", trim(x), trim(y)) };
+        if let Some(new) = field_row(ui, t, sim, "Printer bed", &bed, &bed, Slot::Bed, None) {
+            match bed_size(&new) {
+                Some(d) => actions.bed = Some(d),
+                None => sim.slip = Some("A bed is three sizes in mm, like 256 × 256 × 256.".into()),
+            }
+        }
+        let y = ui.cursor().top();
+        widgets::hline(ui.painter(), ui.cursor().left(), ui.cursor().left() + ui.available_width(), y, t.line);
+    });
+    if let Some(slip) = &sim.slip {
+        amber(ui, t, slip);
+    }
+    let printed: Vec<_> = b.prints.iter().filter_map(|p| p.estimate.as_ref()).collect();
+    if !printed.is_empty() {
+        let (g, m) = printed.iter().fold((0., 0.), |(g, m), e| (g + e.printed, m + e.length));
+        note(ui, t, &format!("Prints at about {} g, with {} m of filament.", answers::figures(g), answers::figures(m)));
+    }
+    note(ui, t, "Supports, export and strength all use the same side on the bed.");
+    amber(ui, t, "Infill and walls change weight and filament only. Strength still assumes solid plastic.");
+}
+
+fn bed_size(s: &str) -> Option<[f32; 3]> {
+    let v: Vec<f32> = s.split(['×', 'x', ',', '*']).map(|p| p.trim().trim_end_matches("mm").trim().parse().ok()).collect::<Option<_>>()?;
+    let v: [f32; 3] = v.try_into().ok()?;
+    v.iter().all(|x| (20. ..=2000.).contains(x)).then_some(v)
+}
+
+// ---------------------------------------------------------------- rows and fields
+
+/// A label on the left and a control on the right.
+fn setting(ui: &mut Ui, t: &Theme, label: &str, add: impl FnOnce(&mut Ui)) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.), Sense::hover());
+    widgets::hline(ui.painter(), r.left(), r.right(), r.top(), t.line);
+    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, label, sans(13., 400), t.text);
+    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt(("setting", label.split(',').next())).layout(egui::Layout::right_to_left(egui::Align::Center)));
+    add(&mut c);
+}
+
+fn fact_row(ui: &mut Ui, t: &Theme, label: &str, value: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.), Sense::hover());
+    let p = ui.painter();
+    widgets::hline(p, r.left(), r.right(), r.top(), t.line);
+    let l = p.text(r.left_center(), Align2::LEFT_CENTER, label, sans(13., 400), t.text);
+    widgets::put(p, r.right_center(), Align2::RIGHT_CENTER, widgets::galley_elide(ui, value, sans(13., 560), t.text, r.right() - l.right() - 12.));
+}
+
+fn figure(ui: &mut Ui, t: &Theme, label: &str, value: &str) {
+    let v = widgets::galley(ui, value, sans(12.5, 560), t.text);
+    let l = widgets::galley_lh(ui, label, sans(12.5, 400), t.text2, ui.available_width() - v.size().x - 12., 17., 2);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), l.size().y.max(18.)), Sense::hover());
+    widgets::put(ui.painter(), r.left_top(), Align2::LEFT_TOP, l);
+    widgets::put(ui.painter(), r.right_top(), Align2::RIGHT_TOP, v);
+}
+
+fn amber(ui: &mut Ui, t: &Theme, text: &str) {
+    box_frame(ui, t.warn_bg, |ui| {
+        ui.add(egui::Label::new(RichText::new(text).font(sans(12.5, 500)).color(ink(t, t.warn))).wrap());
+    });
+}
+
+/// A value that reads plainly until it is clicked, then takes what the design's source says.
+/// With `faces`, a click on the model fills it in. Returns the new text once it is entered.
+#[allow(clippy::too_many_arguments)]
+fn field_row(ui: &mut Ui, t: &Theme, sim: &mut Sim, label: &str, shown: &str, raw: &str, slot: Slot, faces: Option<&Build>) -> Option<String> {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.), Sense::hover());
+    widgets::hline(ui.painter(), r.left(), r.right(), r.top(), t.line);
+    let l = ui.painter().text(r.left_center(), Align2::LEFT_CENTER, label, sans(13., 400), t.text);
+    let w = 178f32.min(r.right() - l.right() - 12.);
+    input(ui, t, sim, Rect::from_center_size(pos2(r.right() - w / 2., r.center().y), vec2(w, 34.)), shown, raw, slot, faces)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn input(ui: &mut Ui, t: &Theme, sim: &mut Sim, r: Rect, shown: &str, raw: &str, slot: Slot, faces: Option<&Build>) -> Option<String> {
+    let id = ui.scope_id().with(("slot", slot));
+    let open = sim.edit.as_ref().is_some_and(|e| e.0 == slot);
+    let hover = ui.interact(r, id.with("open"), if open { Sense::hover() } else { Sense::click() });
+    let border = if open { t.text } else if hover.hovered() { t.muted } else { t.line2 };
+    ui.painter().rect(r, 9., t.surface, Stroke::new(1., border), egui::StrokeKind::Inside);
+    if !open {
+        let g = widgets::galley_elide(ui, shown, sans(13., 560), t.text, r.width() - 22.);
+        widgets::put(ui.painter(), r.right_center() - vec2(11., 0.), Align2::RIGHT_CENTER, g);
+        hover.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, shown));
+        if hover.on_hover_cursor(CursorIcon::Text).clicked() {
+            sim.edit = Some((slot, raw.into()));
+            sim.pick = faces.is_some().then_some(slot);
+            sim.slip = None;
+            sim.selected = None;
+            ui.ctx().memory_mut(|m| m.request_focus(id));
+            ui.ctx().request_repaint();
+        }
+        return None;
+    }
+    let (_, text) = sim.edit.as_mut()?;
+    let font = if faces.is_some() { mono(12., 500) } else { sans(13., 560) };
+    let edit = egui::TextEdit::singleline(text).id(id).frame(egui::Frame::NONE).font(font).text_color(t.text).align(Align2::RIGHT_CENTER).margin(egui::Margin::ZERO);
+    let inner = r.shrink2(vec2(11., 8.));
+    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).id_salt(id));
+    c.set_clip_rect(inner.intersect(ui.clip_rect()));
+    let resp = c.put(inner, edit);
+    let picked = std::mem::take(&mut sim.picked);
+    if !(resp.lost_focus() || picked) {
+        return None;
+    }
+    let (_, new) = sim.edit.take()?;
+    sim.pick = None;
+    let new = new.trim().to_string();
+    if new.is_empty() || new == raw || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        return None;
+    }
+    if let Some(b) = faces
+        && !names_a_face(b, &new)
+    {
+        sim.slip = Some(format!("The model has no face called {new}. Click one on the model instead."));
+        return None;
+    }
+    Some(new)
+}
+
+/// Whether `part.feature`, `part.feature.role` or a list of them is on the model.
+fn names_a_face(b: &Build, path: &str) -> bool {
+    path.split(',').map(|p| p.trim()).all(|path| {
+        path.split_once('.').and_then(|(part, _)| b.part(part)).is_some_and(|p| {
+            let on = |name: &str| name == path || name.strip_prefix(path).is_some_and(|r| r.starts_with(['.', '(']));
+            (0..p.faces.len() as u32).any(|f| on(&p.face_name(f))) || p.faces.iter().flat_map(|f| &f.merged).any(|m| on(&format!("{}.{m}", p.name))) || p.features.iter().any(|f| format!("{}.{}.tip", p.name, f.name) == path)
+        })
+    })
+}
+
+fn popup_frame(t: &Theme) -> egui::Frame {
+    egui::Frame::NONE.fill(t.surface).stroke(Stroke::new(1., t.line2)).inner_margin(6).corner_radius(13.).shadow(t.shadow()[0])
+}
+
+/// A button that opens a menu of choices, showing the one in use.
+fn combo(ui: &mut Ui, t: &Theme, salt: &str, shown: &str, width: f32, add: impl FnOnce(&mut Ui)) {
+    let (r, _) = ui.allocate_exact_size(vec2(width, 34.), Sense::hover());
+    let resp = ui.interact(r, ui.scope_id().with(salt), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, shown));
+    let popup = egui::Popup::menu(&resp).width(width).gap(4.).frame(popup_frame(t));
+    let p = ui.painter();
+    p.rect(r, 9., t.surface, Stroke::new(1., if popup.is_open() { t.text } else if resp.hovered() { t.muted } else { t.line2 }), egui::StrokeKind::Inside);
+    widgets::put(p, r.left_center() + vec2(11., 0.), Align2::LEFT_CENTER, widgets::galley_elide(ui, shown, sans(13., 560), t.text, r.width() - 38.));
+    icons::paint(p, icons::CHEVRON_DOWN, r.right_center() - vec2(15., 0.), 14., t.text2);
+    popup.show(|ui| {
+        ui.set_width((width - 12.).max(150.));
+        egui::ScrollArea::vertical().max_height(300.).show(ui, add);
+    });
+}
+
+fn menu_item(ui: &mut Ui, t: &Theme, name: &str, on: bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(r, 8., t.bg2);
+    }
+    widgets::put(p, r.left_center() + vec2(9., 0.), Align2::LEFT_CENTER, widgets::galley_elide(ui, name, sans(13., if on { 650 } else { 500 }), t.text, r.width() - 34.));
+    if on {
+        icons::paint(p, icons::CHECK, r.right_center() - vec2(13., 0.), 13., t.text);
+    }
+    resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on
+}
+
+// ---------------------------------------------------------------- adding tests
+
+/// "Add a load": how much, on what, held by what, and the margin wanted, written as the
+/// design's own `load`, `fixed` and `check safety_factor` lines.
+fn loading(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut Actions) {
+    let b = frame.build;
+    if !frame.valid || b.prints.is_empty() {
+        return;
+    }
+    if !sim.loading.open {
+        let word = if frame.choices.is_empty() { "Add a load" } else { "Add another load" };
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
+        if widgets::Pill::new(word).icon(icons::PLUS).show_at(ui, r.left_center(), Align2::LEFT_CENTER).clicked() {
+            sim.loading = Loading { open: true, ..Default::default() };
+            // The face already picked in the view is where it pushes.
+            if let Some((i, face)) = sim.probe
+                && let Some(p) = b.parts.get(i).filter(|p| !p.reference)
+            {
+                sim.loading.on = p.face_name(face);
+            }
+        }
+        return;
+    }
+    box_frame(ui, t.bg1, |ui| {
+        ui.spacing_mut().item_spacing.y = 4.;
+        ui.label(RichText::new("New load").font(sans(13., 650)).color(t.text));
+        let row = |ui: &mut Ui, sim: &mut Sim, label: &str, value: &str, slot: Slot, faces: Option<&Build>| {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.), Sense::hover());
+            let l = ui.painter().text(r.left_center(), Align2::LEFT_CENTER, label, sans(12.5, 400), t.text);
+            let w = 168f32.min(r.right() - l.right() - 10.);
+            let part = value.split('.').next().unwrap_or_default();
+            let shown = if value.is_empty() {
+                "Click to pick a face".into()
+            } else if faces.is_some() {
+                answers::place(value, part)
+            } else {
+                value.to_string()
+            };
+            input(ui, t, sim, Rect::from_center_size(pos2(r.right() - w / 2., r.center().y), vec2(w, 32.)), &shown, value, slot, faces)
+        };
+        let l = sim.loading.clone();
+        if let Some(v) = row(ui, sim, "Load", &l.load, Slot::NewLoad, None) {
+            sim.loading.load = v;
+        }
+        if let Some(v) = row(ui, sim, "Pushes on", &l.on, Slot::NewPlace, Some(b)) {
+            sim.loading.on = v;
+        }
+        let part = l.on.split('.').next().unwrap_or_default();
+        let held = frame.build.analysis.as_ref().is_some_and(|m| m.loads.iter().any(|c| c.name == "main" && c.supports.iter().any(|s| s.part == part)));
+        if !held && let Some(v) = row(ui, sim, "Held by", &l.held, Slot::NewHeld, Some(b)) {
+            sim.loading.held = v;
+        }
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.), Sense::hover());
+        ui.painter().text(r.left_center(), Align2::LEFT_CENTER, "Pushes", sans(12.5, 400), t.text);
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("new-way").layout(egui::Layout::right_to_left(egui::Align::Center)));
+        combo(&mut c, t, "new-way-menu", WAYS[l.way].0, 168f32.min(r.width() - 60.), |ui| {
+            for (k, (name, _)) in WAYS.iter().enumerate() {
+                if menu_item(ui, t, name, k == l.way) {
+                    sim.loading.way = k;
+                }
+            }
+        });
+        if let Some(v) = row(ui, sim, "Margin at least", &l.margin, Slot::NewMargin, None) {
+            sim.loading.margin = v.trim_end_matches(['x', '×']).to_string();
+        }
+        if sim.pick.is_some() {
+            note(ui, t, "Click a face on the model.");
+        }
+        let line = new_load(&sim.loading, held, b);
+        if let Err(e) = &line
+            && !sim.loading.on.is_empty()
+        {
+            note(ui, t, e);
+        }
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.), Sense::hover());
+        let add = widgets::Pill::new("Add to the design").primary().enabled(line.is_ok());
+        let x = r.left() + add.width(ui) + 8.;
+        if add.show_at(ui, r.left_center(), Align2::LEFT_CENTER).clicked()
+            && let Ok(line) = line
+        {
+            actions.write = Some(line);
+            sim.loading = Default::default();
+        }
+        if widgets::Pill::new("Cancel").ghost().show_at(ui, pos2(x, r.center().y), Align2::LEFT_CENTER).clicked() {
+            sim.loading = Default::default();
+            sim.edit = None;
+            sim.pick = None;
+        }
+    });
+}
+
+fn push_test(ui: &mut Ui, t: &Theme, sim: &mut Sim, b: &Build, actions: &mut Actions) {
     let opening = !sim.form.open;
     form(ui, t, &mut sim.form, b, &mut actions.write);
     if opening
@@ -155,131 +998,9 @@ fn setup(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, sim: &mut Sim, title: &str, 
         sim.form.part = p.name.into();
         sim.form.at = format!("{}.{}", p.name, f.feature);
     }
-    if frame.case.is_none() && !sim.form.open {
-        section(ui, t, "Suggested simulations");
-        for (name, prompt) in [
-            ("Strength under load", "Identify the likely supports and loads, then propose a stress and displacement study"),
-            ("Stability", "Check whether this design can tip, slide or come loose"),
-            ("Heat & airflow", "Review heat sources and cooling assumptions and suggest thermal checks"),
-        ] {
-            if link(ui, t, name) {
-                actions.ask = Some(format!("{prompt} for {title}. Ask for any missing operating conditions first."));
-            }
-        }
-    }
-    card(ui, t, "Material", |ui| {
-        for part in b.parts.iter().filter(|p| !p.reference) {
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.), Sense::hover());
-            icons::paint(ui.painter(), icons::BOX, r.left_center() + vec2(8., 0.), 16., t.text2);
-            let mat = ui.painter().text(
-                r.left_center() + vec2(24., 0.),
-                Align2::LEFT_CENTER,
-                part.material.as_deref().unwrap_or("Printer default"),
-                sans(13., 600),
-                t.text,
-            );
-            widgets::put(
-                ui.painter(),
-                r.right_center(),
-                Align2::RIGHT_CENTER,
-                widgets::galley_elide(ui, part.name, sans(12., 500), t.text2, (r.right() - mat.right() - 8.).max(0.)),
-            );
-        }
-        note(ui, t, &b.printer);
-    });
-    card(ui, t, "Mesh", |ui| {
-        note(ui, t, &format!("{} surface triangles", b.parts.iter().map(|p| p.tris.len()).sum::<usize>()));
-        if let Some(f) = &sim.study.result {
-            note(ui, t, &f.stats);
-        }
-    });
-    if let Some((_, Some(description))) = &b.design {
-        card(ui, t, "Description", |ui| note(ui, t, description));
-    }
 }
 
-fn card(ui: &mut Ui, t: &Theme, title: &str, add: impl FnOnce(&mut Ui)) {
-    egui::Frame::NONE.fill(t.surface).stroke(Stroke::new(1., t.line)).corner_radius(16.).shadow(t.shadow_sm()[0]).inner_margin(13).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 7.;
-        ui.label(RichText::new(title).font(sans(13., 650)).color(t.text));
-        add(ui);
-    });
-}
-
-fn header(ui: &mut Ui, inner: Rect, sim: &mut Sim, t: &Theme, frame: &Frame<'_>, title: &str) -> f32 {
-    let project = frame.project;
-    let p = ui.painter().clone();
-    let art = Rect::from_min_size(inner.min, vec2(46., 46.));
-    if let Some((tex, size)) = crate::drive_thumbs::get(project).filter(|_| !sim.historical()) {
-        let r = Rect::from_center_size(art.center(), size * (46. / size.x.max(size.y)));
-        p.image(tex, r, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE);
-    } else {
-        crate::home::placeholder(&p, project.theme, art, 30.);
-    }
-    let runs = Rect::from_center_size(inner.right_top() + vec2(-39., 23.), vec2(78., 34.));
-    let part = sim.study.current.as_ref().map(|r| r.part.as_str()).or_else(|| frame.choices.get(sim.choice).map(|c| c.1)).unwrap_or(title);
-    let label = runs::pretty(part);
-    let x = art.right() + 10.;
-    let width = runs.left() - x - 8.;
-    widgets::put(&p, pos2(x, art.center().y - 10.), Align2::LEFT_CENTER, widgets::galley_elide(ui, &label, sans(18., 650), t.text, width));
-    let subtitle = if frame.building {
-        "Building…"
-    } else if sim.historical() || !frame.choices.is_empty() {
-        "Static structural"
-    } else {
-        "Design checks"
-    };
-    widgets::put(&p, pos2(x, art.center().y + 12.), Align2::LEFT_CENTER, widgets::galley_elide(ui, subtitle, sans(12., 500), t.text2, width));
-    let run_title = if sim.mode == 0 {
-        frame.case.map(|c| format!("{} · Setup", runs::pretty(&c.name))).unwrap_or_else(|| "Current setup".into())
-    } else if let Some(r) = &sim.study.current {
-        r.title()
-    } else if let Some(c) = frame.case {
-        format!("{} · Standard FEA", runs::pretty(&c.name))
-    } else {
-        "Current build".into()
-    };
-    let cases = frame.build.analysis.as_ref().map(|m| m.loads.as_slice()).unwrap_or_default();
-    let choices = frame.choices;
-    let can_pick = !sim.historical() && (choices.len() > 1 || (choices.is_empty() && cases.len() > 1));
-    let g = widgets::galley_lh(ui, &run_title, sans(15., 600), t.text, inner.width() - if can_pick { 24. } else { 0. }, 20., 2);
-    let title_rect = widgets::put(&p, art.left_bottom() + vec2(0., 10.), Align2::LEFT_TOP, g);
-    let bottom = title_rect.bottom() + 15.;
-    if can_pick {
-        let rect = Rect::from_min_max(title_rect.min - vec2(0., 5.), pos2(inner.right(), bottom - 10.));
-        let pick = ui
-            .interact(rect, ui.scope_id().with("load-case"), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text("Select part and load case");
-        let popup = egui::Popup::from_toggle_button_response(&pick)
-            .width(inner.width())
-            .gap(5.)
-            .frame(egui::Frame::NONE.fill(t.surface).stroke(Stroke::new(1., t.line2)).inner_margin(7).corner_radius(16.).shadow(t.shadow()[0]));
-        icons::paint(&p, if popup.is_open() { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, rect.right_center() - vec2(10., 0.), 16., t.text2);
-        popup.show(|ui| {
-            ui.set_width(inner.width() - 16.);
-            egui::ScrollArea::vertical().max_height(320.).show(ui, |ui| {
-                let count = if choices.is_empty() { cases.len() } else { choices.len() };
-                for j in 0..count {
-                    let (i, name) = choices.get(j).copied().unwrap_or((j, title));
-                    let selected = if choices.is_empty() { sim.case } else { sim.choice };
-                    if option(ui, t, &runs::pretty(&cases[i].name), &runs::pretty(name), selected == j) && selected != j {
-                        sim.case = i;
-                        if !choices.is_empty() {
-                            sim.choice = j;
-                        }
-                        sim.reset_field();
-                        sim.probe = None;
-                        ui.ctx().request_repaint();
-                    }
-                }
-            });
-        });
-    }
-    picker(ui, runs, t, sim, frame);
-    bottom
-}
+// ---------------------------------------------------------------- shared pieces
 
 fn option(ui: &mut Ui, t: &Theme, title: &str, sub: &str, on: bool) -> bool {
     let (r, response) = ui.allocate_exact_size(vec2(ui.available_width(), 64.), Sense::click());
@@ -299,6 +1020,7 @@ fn option(ui: &mut Ui, t: &Theme, title: &str, sub: &str, on: bool) -> bool {
     response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
+/// "Compare runs": every saved solve of this design, to open one in the view.
 fn picker(ui: &mut Ui, r: Rect, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
     let response = ui.interact(r, ui.scope_id().with("runs"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     let popup = egui::Popup::from_toggle_button_response(&response)
@@ -307,22 +1029,18 @@ fn picker(ui: &mut Ui, r: Rect, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
         .frame(egui::Frame::NONE.fill(t.surface).stroke(Stroke::new(1., t.line2)).corner_radius(16.).inner_margin(8).shadow(t.shadow_lg()[0]));
     let open = popup.is_open();
     let p = ui.painter();
-    p.rect(r, 17., if open || response.hovered() { t.bg2 } else { t.bg1 }, Stroke::new(1., t.line), egui::StrokeKind::Inside);
-    p.text(r.left_center() + vec2(13., 0.), Align2::LEFT_CENTER, "Runs", sans(13., 600), t.text);
+    p.rect(r, 17., if open || response.hovered() { t.bg2 } else { t.surface }, Stroke::new(1., t.line2), egui::StrokeKind::Inside);
+    p.text(r.left_center() + vec2(15., 0.), Align2::LEFT_CENTER, "Compare runs", sans(13., 560), t.text);
     icons::paint(p, if open { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, r.right_center() - vec2(17., 0.), 15., t.text);
     let screen = ui.ctx().content_rect();
     let mut chosen = None;
-    let mut setup = false;
     popup.width((screen.width() * 0.9).min(380.)).show(|ui| {
         ui.set_width((screen.width() * 0.9).min(380.) - 18.);
         ui.spacing_mut().item_spacing.y = 4.;
         egui::ScrollArea::vertical().max_height((screen.height() * 0.64).min(550.)).show(ui, |ui| {
-            if option(ui, t, "Current setup", "Loads, supports and materials", sim.mode == 0) {
-                setup = true;
-            }
             if sim.archive.entries.is_empty() {
                 ui.add_space(6.);
-                note(ui, t, if sim.study.busy() { "Solving the first run…" } else { "Completed structural runs will appear here." });
+                note(ui, t, if sim.study.busy() { "Solving the first run…" } else { "Finished 3D solves will appear here." });
             }
             let mut groups = Vec::new();
             for run in &sim.archive.entries {
@@ -346,8 +1064,8 @@ fn picker(ui: &mut Ui, r: Rect, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
                         1 => "Previous".into(),
                         _ => format!("{i} runs ago"),
                     };
-                    let state = if run.revision != sim.archive.revision { "Earlier revision" } else { "Static structural" };
-                    let on = sim.mode == 1 && sim.study.current.as_ref().is_some_and(|r| r.id == run.id);
+                    let state = if run.revision != sim.archive.revision { "Earlier revision" } else { "This design" };
+                    let on = sim.study.current.as_ref().is_some_and(|r| r.id == run.id);
                     if option(ui, t, &run.title(), &format!("{state}  ·  {age}  ·  {} MPa", number(run.peaks[0])), on) {
                         chosen = Some(run.clone());
                     }
@@ -355,44 +1073,12 @@ fn picker(ui: &mut Ui, r: Rect, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
             }
         });
     });
-    if setup {
-        if sim.historical() {
-            sim.reset_field();
-            sim.view.fitted = false;
-        }
-        sim.mode = 0;
-        sim.selected = None;
-    } else if let Some(run) = chosen {
+    if let Some(run) = chosen {
         sim.open_run(run, frame, ui.ctx());
     }
 }
-fn verdict(ui: &mut Ui, t: &Theme, b: &Build) {
-    if b.checks.is_empty() {
-        return;
-    }
-    let failed = b.checks.iter().filter(|c| c.pass == Some(false)).count();
-    let passed = b.checks.iter().filter(|c| c.pass == Some(true)).count();
-    let open = b.checks.len() - failed - passed;
-    let (color, bg, word) = if failed > 0 {
-        (t.bad, t.bad_bg, format!("{failed} check{} failed", if failed == 1 { "" } else { "s" }))
-    } else if open > 0 {
-        (t.warn, t.warn_bg, format!("{open} unmeasured"))
-    } else {
-        (t.ok, t.ok_bg, "All checks passed".into())
-    };
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 68.), Sense::hover());
-    let p = ui.painter();
-    p.rect(r, 16., bg, Stroke::new(1., t.line), egui::StrokeKind::Inside);
-    let center = r.left_center() + vec2(34., 0.);
-    p.circle_filled(center, 20., t.surface);
-    icons::paint(p, if failed + open > 0 { icons::TRIANGLE_ALERT } else { icons::CIRCLE_CHECK }, center, 20., color);
-    p.text(center + vec2(33., -10.), Align2::LEFT_CENTER, word, sans(14.5, 650), t.text);
-    p.text(center + vec2(33., 11.), Align2::LEFT_CENTER, format!("{passed} of {} design checks passed", b.checks.len()), sans(11.5, 560), color);
-}
-
 fn fields(ui: &mut Ui, t: &Theme, sim: &mut Sim) {
     let Some(f) = &sim.study.result else { return };
-    section(ui, t, "Results");
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 102.), Sense::hover());
     let p = ui.painter();
     p.rect_filled(r, 19., t.bg1);
@@ -439,151 +1125,6 @@ fn fields(ui: &mut Ui, t: &Theme, sim: &mut Sim) {
     }
 }
 
-fn surface(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut Actions) {
-    if sim.study.busy() {
-        ui.horizontal(|ui| {
-            ui.spinner();
-            note(ui, t, "Solving displacement and stress…");
-        });
-    }
-    if let Some(e) = &sim.study.error {
-        box_frame(ui, t.warn_bg, |ui| note(ui, t, e));
-    }
-    fields(ui, t, sim);
-    if let Some(f) = &sim.study.result {
-        if let Some(n) = f.notes.first() {
-            ui.horizontal_top(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(18., 17.), Sense::hover());
-                icons::paint(ui.painter(), icons::INFO, r.center(), 15., t.text2);
-                note(ui, t, n);
-            });
-        }
-        details(ui, t, "Solver checks", |ui| {
-            ui.horizontal(|ui| {
-                note(ui, t, "Deformation scale");
-                ui.add(egui::DragValue::new(&mut sim.amplification).range(1.0..=100.).speed(0.1).suffix("×"));
-            });
-            note(ui, t, &f.stats);
-            for n in f.notes.iter().skip(1) {
-                note(ui, t, n);
-            }
-        });
-        details(ui, t, "Forces & reactions", |ui| {
-            for (name, v) in &f.forces {
-                note(ui, t, name);
-                ui.columns(3, |cols| {
-                    for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
-                        let (r, _) = cols[i].allocate_exact_size(vec2(cols[i].available_width(), 42.), Sense::hover());
-                        let p = cols[i].painter();
-                        p.rect_filled(r, 9., t.bg1);
-                        p.text(r.center() - vec2(0., 9.), Align2::CENTER_CENTER, axis, sans(10., 500), t.muted);
-                        p.text(r.center() + vec2(0., 8.), Align2::CENTER_CENTER, format!("{} N", trim(v[i])), sans(12., 600), t.text);
-                    }
-                });
-            }
-        });
-        if let Some(current) = &sim.study.current
-            && let Some(other) = sim.archive.entries.iter().find(|r| r.id != current.id && r.part == current.part)
-        {
-            details(ui, t, "Compare runs", |ui| {
-                note(ui, t, &format!("{} → {}", other.title(), current.title()));
-                if other.revision != current.revision {
-                    note(ui, t, "These runs use different design revisions.");
-                }
-                for (j, (name, unit)) in field::METRICS.iter().enumerate() {
-                    note(ui, t, &format!("{name}   {} → {} {unit}", number(other.peaks[j]), number(current.peaks[j])));
-                }
-                if link(ui, t, "View comparison run") {
-                    actions.run = Some(other.clone());
-                }
-            });
-        }
-    }
-    if !sim.historical()
-        && !sim.study.busy()
-        && !frame.building
-        && let Some(&(i, part)) = frame.choices.get(sim.choice)
-        && let Some(model) = &frame.build.analysis
-    {
-        let fine = !sim.study.result.as_ref().is_some_and(|f| f.fine);
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
-        if widgets::Pill::new(if fine { "Run fine FEA" } else { "Run standard FEA" })
-            .icon(icons::PLAY)
-            .font(sans(12.5, 600))
-            .show_in(ui, r)
-            .on_hover_text(if fine { "Up to 20 seconds" } else { "Up to 2 seconds" })
-            .clicked()
-        {
-            sim.study.start(model.clone(), part.into(), model.loads[i].name.clone(), fine, &sim.archive, ui.ctx().clone());
-        }
-    }
-}
-fn checks(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, sim: &mut Sim, actions: &mut Actions) {
-    let b = frame.build;
-    let reads = frame.reads;
-    let building = frame.building;
-    let choices = frame.choices;
-    if b.checks.is_empty() && choices.is_empty() {
-        section(ui, t, "No results yet");
-        note(ui, t, "Add a load test in Setup or define a check in Code.");
-    }
-    if b.checks.is_empty() {
-        return;
-    }
-    card(ui, t, "Design checks", |ui| {
-        ui.spacing_mut().item_spacing.y = 2.;
-        for (i, c) in b.checks.iter().enumerate() {
-            if i > 0 {
-                widgets::hline(ui.painter(), ui.cursor().left(), ui.cursor().left() + ui.available_width(), ui.cursor().top() - 1., t.line);
-            }
-            let r = &reads[i];
-            let mut name = c.text.split('(').next().unwrap_or_default().replace('_', " ");
-            if let Some(first) = name.get_mut(..1) {
-                first.make_ascii_uppercase();
-            }
-            if let Some((_, tail)) = c.text.split_once("case:") {
-                name.push_str(&format!(" · {}", tail.split([',', ')']).next().unwrap_or_default().trim()));
-            } else if b.parts.len() > 1
-                && let Some(part) = r.part
-            {
-                name.push_str(&format!(" · {part}"));
-            }
-            let status = match c.pass {
-                Some(true) => "Pass",
-                Some(false) => "Fail",
-                None => "Unknown",
-            };
-            let value = r.value.as_deref().unwrap_or(status);
-            let selected = sim.selected == Some(i);
-            if check_row(ui, t, &name, value, c.pass, selected) {
-                sim.selected = (!selected).then_some(i);
-            }
-            if selected {
-                box_frame(ui, t.bg1, |ui| {
-                    ui.label(RichText::new(&c.text).font(mono(11.5, 600)).color(t.text));
-                    note(ui, t, &c.detail);
-                    if is_structural(&c.text) && !building {
-                        let (word, to) = if c.text.contains("fine: true") {
-                            ("Use automatic tier in design", without_fine(&c.text))
-                        } else {
-                            ("Set fine FEA in design", with_fine(&c.text))
-                        };
-                        if let Some(to) = to
-                            && link(ui, t, word)
-                        {
-                            actions.fine = Some((c.text.clone(), to));
-                        }
-                    }
-                });
-            }
-        }
-    });
-}
-fn section(ui: &mut Ui, t: &Theme, title: &str) {
-    ui.add_space(2.);
-    ui.label(RichText::new(title).font(sans(13., 650)).color(t.text));
-}
-
 fn box_frame(ui: &mut Ui, fill: Color32, add: impl FnOnce(&mut Ui)) {
     egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(10, 8)).corner_radius(widgets::cr(10.0)).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -603,11 +1144,10 @@ fn details(ui: &mut Ui, t: &Theme, title: &str, add: impl FnOnce(&mut Ui)) {
     let id = ui.make_persistent_id(("study-details", title));
     let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
     let icon = match title {
-        "Solver checks" => icons::SLIDERS_HORIZONTAL,
+        "3D solve" => icons::SLIDERS_HORIZONTAL,
         "Forces & reactions" => icons::ACTIVITY,
-        "Compare runs" | "Compare builds" => icons::GIT_COMPARE,
+        "Compared with the last run" | "Compare builds" => icons::GIT_COMPARE,
         "Assumptions" => icons::INFO,
-        "Design checks" => icons::LIST_CHECKS,
         _ => icons::TRIANGLE_ALERT,
     };
     egui::Frame::NONE
@@ -639,49 +1179,25 @@ fn details(ui: &mut Ui, t: &Theme, title: &str, add: impl FnOnce(&mut Ui)) {
             });
         });
 }
-fn condition(ui: &mut Ui, t: &Theme, name: &str, what: &str, value: &str, face: Option<(usize, u32)>, sim: &mut Sim) {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 58.), if face.is_some() { Sense::click() } else { Sense::hover() });
-    let p = ui.painter();
-    let selected = face.is_some() && sim.probe == face;
-    p.rect(
-        r,
-        15.,
-        if face.is_some() && resp.hovered() { t.bg2 } else { t.bg1 },
-        if selected { Stroke::new(1.5, t.text) } else { Stroke::NONE },
-        egui::StrokeKind::Inside,
-    );
-    let left = r.left_center() + vec2(14., -10.);
-    p.circle_filled(left + vec2(4.5, 0.), 4.5, if name == "Fixed" { hex(0x1baf83) } else { hex(0xf38b38) });
-    p.text(left + vec2(19., 0.), Align2::LEFT_CENTER, name, sans(13., 600), t.text);
-    let val = p.text(r.right_center() - vec2(14., 0.), Align2::RIGHT_CENTER, value, sans(12., 500), t.text2);
-    widgets::put(p, left + vec2(19., 20.), Align2::LEFT_CENTER, widgets::galley_elide(ui, what, sans(12., 400), t.text2, (val.left() - left.x - 23.).max(1.)));
-    if face.is_some() && resp.on_hover_text(what).on_hover_cursor(CursorIcon::PointingHand).clicked() {
-        sim.probe = if selected { None } else { face };
-    }
-}
-
-fn check_row(ui: &mut Ui, t: &Theme, name: &str, value: &str, pass: Option<bool>, selected: bool) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::click());
+/// A check as a sentence, wrapping, with its mark.
+fn check_row(ui: &mut Ui, t: &Theme, text: &str, pass: Option<bool>, selected: bool) -> bool {
+    let g = widgets::galley_lh(ui, text, sans(12.5, if selected { 650 } else { 500 }), t.text, ui.available_width() - 44., 17., 3);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 16.), Sense::click());
     let p = ui.painter();
     if selected || resp.hovered() {
-        p.rect_filled(r, 9., t.bg1);
+        p.rect_filled(r.expand2(vec2(5., 0.)), 9., t.bg1);
     }
     let (icon, color) = match pass {
         Some(true) => (icons::CIRCLE_CHECK, t.ok),
         Some(false) => (icons::CIRCLE_ALERT, t.bad),
         None => (icons::INFO, t.muted),
     };
-    icons::paint(p, icon, r.left_center() + vec2(10., 0.), 14., color);
-    let val = p.text(r.right_center() - vec2(4., 0.), Align2::RIGHT_CENTER, value, sans(13., 600), t.text);
-    widgets::put(
-        p,
-        r.left_center() + vec2(25., 0.),
-        Align2::LEFT_CENTER,
-        widgets::galley_elide(ui, name, sans(12.5, if selected { 650 } else { 500 }), t.text2, (val.left() - r.left() - 32.).max(0.)),
-    );
+    icons::paint(p, icon, r.left_center() + vec2(7., 0.), 14., color);
+    widgets::put(p, r.left_center() + vec2(23., 0.), Align2::LEFT_CENTER, g);
+    icons::paint(p, if selected { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, r.right_center() - vec2(8., 0.), 14., t.muted);
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
-/// "Add a load test": part, load, where and which way it pushes, and the limit, written
+/// "Add a push test" (does it come loose, not does it break): part, load, where and which way it pushes, and the limit, written
 /// as a `check moves(…)` line.
 fn form(ui: &mut Ui, t: &Theme, f: &mut Form, b: &Build, write: &mut Option<String>) {
     let parts: Vec<&str> = b.parts.iter().filter(|p| !p.reference).map(|p| p.name).collect();
@@ -690,7 +1206,7 @@ fn form(ui: &mut Ui, t: &Theme, f: &mut Form, b: &Build, write: &mut Option<Stri
     }
     if !f.open {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
-        if widgets::Pill::new("Add a load test").icon(icons::PLUS).show_in(ui, r).clicked() {
+        if widgets::Pill::new("Add a push test").icon(icons::PLUS).show_in(ui, r).clicked() {
             f.open = true;
             if !parts.contains(&f.part.as_str()) {
                 f.part = parts[0].to_string();
@@ -699,7 +1215,7 @@ fn form(ui: &mut Ui, t: &Theme, f: &mut Form, b: &Build, write: &mut Option<Stri
         return;
     }
     box_frame(ui, mix(t.surface, 0.5, t.bg2), |ui| {
-        ui.label(RichText::new("New load test").font(sans(12.5, 650)).color(t.text));
+        ui.label(RichText::new("New push test").font(sans(12.5, 650)).color(t.text));
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("part").font(sans(12.0, 500)).color(t.muted));
             for p in &parts {

@@ -6,20 +6,33 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
     let (kind, theme) = (frame.project.model, frame.project.theme);
     let (case, valid, reads) = (frame.case, frame.valid, frame.reads);
     let resp = ui.interact(rect.shrink(5.), ui.scope_id().with("viewport"), Sense::click_and_drag());
-    let field_on = sim.mode == 1 && sim.study.result.is_some() && (valid || sim.historical()) && sim.selected.is_none();
+    let on_strength = sim.page == Page::Group(answers::Group::Strength);
+    let field_on = on_strength && sim.study.result.is_some() && (valid || sim.historical()) && sim.selected.is_none() && !sim.picking();
+    let group = match sim.page {
+        Page::Group(g) => frame.summary.get(g),
+        _ => None,
+    };
     // Keep the model centered above playback. Projection, picking and rendering
     // all use the same inset, including after a panel resize.
     let stage = rect;
+    ui.painter().rect_filled(stage, 0., t.viewer);
     let mut rect = stage;
     if field_on {
-        rect.max.y -= (stage.height() * 0.35).min(116.);
+        rect.max.y -= if sim.details { (stage.height() * 0.35).min(116.) } else { (stage.height() * 0.2).min(56.) };
     }
     let focus_part = frame.choices.get(sim.choice).filter(|_| field_on).map(|c| c.1);
     if sim.framed_part != focus_part && b.is_some_and(|b| b.parts.len() > 1) {
         sim.view.fitted = false;
     }
     sim.framed_part = focus_part;
+    // Undersides that need support cannot be seen from above: look from below on that page.
+    let below = sim.page == Page::Group(answers::Group::Printability) && frame.build.prints.iter().any(|p| !p.analysis.issues.is_empty());
+    if sim.below != below {
+        sim.below = below;
+        sim.view.fitted = false;
+    }
     let mut opts = RenderOpts { background: Some(t.viewer), dark: t.dark, wire: sim.wire, edges: !field_on && !sim.wire, ..Default::default() };
+    opts.light_below = below;
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = -lo;
     if let Some(b) = b {
@@ -28,8 +41,11 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
                 lo = lo.min(p.lo);
                 hi = hi.max(p.hi);
             }
-            let focus = sim.mode == 1 && valid && sim.selected.and_then(|i| reads[i].part) == Some(p.name);
-            let failed = sim.mode == 1 && valid && reads.iter().zip(&b.checks).any(|(r, c)| r.part == Some(p.name) && c.pass == Some(false));
+            let focus = valid && sim.selected.and_then(|i| reads[i].part) == Some(p.name);
+            let failed = valid
+                && reads.iter().zip(&b.checks).enumerate().any(|(i, (r, c))| {
+                    r.part == Some(p.name) && c.pass == Some(false) && group.is_none_or(|g| g.checks.contains(&i)) && sim.page != Page::Print
+                });
             opts.tints.push((
                 p.name,
                 if failed {
@@ -59,7 +75,24 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
             }
             opts.clip = sim.section.and_then(crate::model_view::section_clip);
         }
+        // What needs support, on the page that says so.
+        if valid && below {
+            for print in &b.prints {
+                let Some(p) = b.part(&print.part) else { continue };
+                for issue in &print.analysis.issues {
+                    let (name, copy) = issue.face.split_once('[').map_or((issue.face.as_str(), None), |(n, c)| (n, c.trim_end_matches(']').parse::<u32>().ok()));
+                    for (f, face) in p.faces.iter().enumerate() {
+                        if name.strip_prefix(face.feature.as_str()).and_then(|r| r.strip_prefix('.')) == Some(face.role.as_str())
+                            && copy.is_none_or(|c| c == face.instance)
+                        {
+                            opts.highlights.push((p.name, f as u32, hex(0xe0a03c), 0.8));
+                        }
+                    }
+                }
+            }
+        }
         if !field_on
+            && on_strength
             && valid
             && let Some(c) = case
         {
@@ -118,6 +151,9 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
         if !sim.view.fitted && lo.is_finite() && lo != hi {
             sim.view.cam = Camera::iso();
             sim.view.cam.fov = 9.;
+            if below {
+                sim.view.cam.pitch = -sim.view.cam.pitch;
+            }
             sim.view.cam.fit(lo, hi, rect.aspect_ratio(), 1.30);
             sim.view.fitted = true;
         }
@@ -127,15 +163,42 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
     let project = |p: Vec3| sim.view.cam.project(p, rect.size()).map(|s| rect.min + s.to_vec2()).filter(|_| clip.is_none_or(|(n, d)| n.dot(p) <= d));
     let hovered = resp.hovered() && !resp.dragged();
     if hovered {
-        ui.ctx().set_cursor_icon(if sim.form.picking { CursorIcon::Crosshair } else { CursorIcon::Grab });
+        ui.ctx().set_cursor_icon(if sim.picking() { CursorIcon::Crosshair } else { CursorIcon::Grab });
     }
     if resp.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
     }
+    if let Some(b) = b
+        && valid
+        && on_strength
+        && sim.selected.is_none()
+        && !sim.historical()
+        && let Some(c) = case
+        && let Some(load) = b.loads.iter().find(|l| l.name == c.name)
+    {
+        let pushes = c.loads.iter().filter(|l| l.kind != ploceus_eval::loads::LoadKind::Torque);
+        for ((p, d, _), l) in load.arrows.iter().zip(pushes) {
+            if let Some(tip) = project(*p) {
+                let dir = sim.view.cam.project(*p - *d, rect.size()).map(|a| (rect.min + a.to_vec2() - tip).normalized()).unwrap_or_default();
+                let a = tip + dir * 57.;
+                arrow(&painter, a, tip, hex(0xf38b38), 3.);
+                label(&painter, t, a + vec2(6., -12.), &answers::amount(l), t.text);
+            }
+        }
+        for s in c.supports.iter().filter(|_| !field_on) {
+            let v = s.faces.centroid;
+            if let Some(pt) = project(Vec3::new(v.x as f32, v.y as f32, v.z as f32)) {
+                painter.circle(pt, 5., hex(0x269e92), Stroke::new(2., t.surface));
+                label(&painter, t, pt - vec2(52., 12.), "Held here", t.text);
+            }
+        }
+    }
     if field_on && let Some(f) = &sim.study.result {
         let (name, unit) = field::METRICS[k];
         let (min, max) = f.range[k];
-        if let Some(pt) = project(f.peak(k, scale)).filter(|p| rect.contains(*p)) {
+        if sim.details
+            && let Some(pt) = project(f.peak(k, scale)).filter(|p| rect.contains(*p))
+        {
             painter.circle(pt, 5., field::palette(1.), Stroke::new(2., t.surface));
             label(&painter, t, pt, &format!("Peak  {} {unit}", number(max)), t.text);
         }
@@ -176,6 +239,14 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
         {
             let (o, d) = sim.view.cam.ray((p - rect.min).to_pos2(), rect.size());
             sim.probe = pick(b, o, d, clip);
+            if let Some(slot) = sim.pick
+                && let Some((i, face)) = sim.probe
+                && !b.parts[i].reference
+            {
+                sim.edit = Some((slot, b.parts[i].face_name(face)));
+                sim.picked = true;
+                sim.probe = None;
+            }
             if sim.form.picking
                 && let Some((i, face)) = sim.probe
             {
@@ -188,28 +259,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
                 }
             }
         }
-        if valid
-            && let Some(c) = case
-            && let Some(load) = b.loads.iter().find(|l| l.name == c.name)
-        {
-            for (p, d, size) in &load.arrows {
-                if let Some(tip) = project(*p) {
-                    let dir = sim.view.cam.project(*p - *d, rect.size()).map(|a| (rect.min + a.to_vec2() - tip).normalized()).unwrap_or_default();
-                    let a = tip + dir * 57.;
-                    arrow(&painter, a, tip, hex(0xf38b38), 3.);
-                    label(&painter, t, a + vec2(6., -12.), size, t.text);
-                }
-            }
-            for s in &c.supports {
-                let v = s.faces.centroid;
-                if let Some(pt) = project(Vec3::new(v.x as f32, v.y as f32, v.z as f32)) {
-                    painter.circle(pt, 5., hex(0x269e92), Stroke::new(2., t.surface));
-                    label(&painter, t, pt - vec2(52., 12.), "Fixed", t.text);
-                }
-            }
-        }
-        if valid && sim.mode == 1 {
-            for (i, r) in reads.iter().enumerate() {
+        if valid && let Some(g) = group {
+            for (i, r) in reads.iter().enumerate().filter(|(i, _)| g.checks.contains(i)) {
                 if sim.selected.is_some_and(|s| s != i) || (sim.selected.is_none() && r.load.is_none() && reads.len() > 1) {
                     continue;
                 }
@@ -244,17 +295,46 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
                     .on_hover_cursor(CursorIcon::PointingHand)
                     .clicked()
                 {
-                    *ask = Some(format!("Use {} in the simulation setup. ", part.face_name(face)));
+                    *ask = Some(format!("About {} on this design: ", part.face_name(face)));
                 }
             });
         }
     }
-    toolbar(ui, stage, sim, t, (lo, hi));
+    toolbar(ui, stage, sim, t, (lo, hi), &picture(sim, frame, field_on));
+}
+
+/// What the picture shows, in the corner.
+fn picture(sim: &Sim, frame: &Frame<'_>, field_on: bool) -> String {
+    let part = sim.study.current.as_ref().map(|r| r.part.as_str()).or_else(|| frame.choices.get(sim.choice).map(|c| c.1));
+    let it = part.filter(|_| frame.build.parts.len() > 1).map_or("it".into(), |p| format!("the {}", p.replace('_', " ")));
+    if sim.picking() {
+        return "Click a face".into();
+    }
+    if field_on {
+        return if sim.metric == 0 { format!("Where {it} is stressed") } else { format!("How far {it} bends") };
+    }
+    match sim.page {
+        Page::Group(answers::Group::Strength) if sim.study.busy() => "Solving…".into(),
+        Page::Group(answers::Group::Printability) if sim.below => "Where it needs support".into(),
+        _ => runs::pretty(frame.build.design.as_ref().map(|d| d.0.as_str()).unwrap_or(&frame.project.title)),
+    }
 }
 
 fn legend(ui: &mut Ui, rect: Rect, t: &Theme, sim: &mut Sim, min: f32, max: f32) {
     let (name, unit) = field::METRICS[sim.metric];
     let p = ui.painter().clone();
+    if !sim.details {
+        let card = Rect::from_center_size(rect.center_bottom() - vec2(0., 48.), vec2((rect.width() - 32.).min(280.), 58.));
+        widgets::shadows(&p, card, widgets::cr(14.), &t.shadow_sm());
+        widgets::backdrop_blur(&p, card, 14., 14.);
+        p.rect(card, 14., t.raised, Stroke::new(1., t.line), egui::StrokeKind::Inside);
+        let inner = card.shrink2(vec2(16., 13.));
+        ramp(&p, Rect::from_min_size(inner.min, vec2(inner.width(), 8.)));
+        let (low, high) = if sim.metric == 0 { ("Barely stressed", "Most stressed") } else { ("Barely moves", "Moves most") };
+        p.text(inner.left_bottom(), Align2::LEFT_BOTTOM, low, sans(12., 500), t.text2);
+        p.text(inner.right_bottom(), Align2::RIGHT_BOTTOM, high, sans(12., 500), t.text2);
+        return;
+    }
     let card = Rect::from_center_size(rect.center_bottom() - vec2(0., 85.), vec2((rect.width() - 32.).min(330.), 130.));
     widgets::shadows(&p, card, widgets::cr(14.), &t.shadow_sm());
     widgets::backdrop_blur(&p, card, 14., 14.);
@@ -263,23 +343,7 @@ fn legend(ui: &mut Ui, rect: Rect, t: &Theme, sim: &mut Sim, min: f32, max: f32)
     p.text(inner.min, Align2::LEFT_TOP, name, sans(13., 650), t.text);
     p.text(inner.right_top(), Align2::RIGHT_TOP, unit, sans(12., 500), t.text2);
     let bar = Rect::from_min_size(inner.min + vec2(0., 25.), vec2(inner.width(), 9.));
-    let mut ramp = Mesh::default();
-    for i in 0..=5 {
-        let x = i as f32 / 5.;
-        let pos = bar.left_center() + vec2(4.5 + x * (bar.width() - 9.), 0.);
-        let color = field::palette(x);
-        ramp.colored_vertex(pos - vec2(0., 4.5), color);
-        ramp.colored_vertex(pos + vec2(0., 4.5), color);
-        if i == 0 || i == 5 {
-            p.circle_filled(pos, 4.5, color);
-        }
-        if i > 0 {
-            let j = i * 2;
-            ramp.add_triangle(j - 2, j - 1, j);
-            ramp.add_triangle(j, j - 1, j + 1);
-        }
-    }
-    p.add(Shape::mesh(ramp));
+    ramp(&p, bar);
     for (a, align) in [(0., Align2::LEFT_TOP), (0.5, Align2::CENTER_TOP), (1., Align2::RIGHT_TOP)] {
         let value = min + (max - min) * a;
         let value = if value.abs() < (max - min) * 0.0001 { 0. } else { value };
@@ -310,7 +374,28 @@ fn legend(ui: &mut Ui, rect: Rect, t: &Theme, sim: &mut Sim, min: f32, max: f32)
     }
 }
 
-fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, min: f32, max: f32, playing: &mut bool) {
+/// The palette as a bar, low to high.
+fn ramp(p: &egui::Painter, bar: Rect) {
+    let mut mesh = Mesh::default();
+    for i in 0..=5 {
+        let x = i as f32 / 5.;
+        let pos = bar.left_center() + vec2(4.5 + x * (bar.width() - 9.), 0.);
+        let color = field::palette(x);
+        mesh.colored_vertex(pos - vec2(0., 4.5), color);
+        mesh.colored_vertex(pos + vec2(0., 4.5), color);
+        if i == 0 || i == 5 {
+            p.circle_filled(pos, 4.5, color);
+        }
+        if i > 0 {
+            let j = i * 2;
+            mesh.add_triangle(j - 2, j - 1, j);
+            mesh.add_triangle(j, j - 1, j + 1);
+        }
+    }
+    p.add(Shape::mesh(mesh));
+}
+
+pub(super) fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, min: f32, max: f32, playing: &mut bool) -> egui::Response {
     let drag = ui.interact(r, ui.scope_id().with(id), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
     if (drag.dragged() || drag.clicked())
         && let Some(pos) = drag.interact_pointer_pos()
@@ -323,37 +408,26 @@ fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, min: f32, m
     p.line_segment([r.left_center(), r.right_center()], Stroke::new(5., t.line2));
     p.line_segment([r.left_center(), thumb], Stroke::new(5., t.text));
     p.circle(thumb, 7., t.surface, Stroke::new(2., t.text));
-    drag.on_hover_text(format!("{:.0}%", *value * 100.));
+    let percent = (*value - min) / (max - min) * 100.;
+    drag.on_hover_text(format!("{percent:.0}%"))
 }
 
-fn toolbar(ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme, bounds: (Vec3, Vec3)) {
+fn toolbar(ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme, bounds: (Vec3, Vec3), picture: &str) {
     let top = rect.min + vec2(16., 16.);
-    let old = sim.mode;
-    let tabs = widgets::segmented_with(
-        ui,
-        top,
-        Align2::LEFT_TOP,
-        "sim-mode",
-        &[widgets::SegOpt::label("Setup"), widgets::SegOpt::label("Results")],
-        &mut sim.mode,
-        true,
-        true,
-    );
-    if old != sim.mode {
-        if sim.historical() {
-            sim.reset_field();
-            sim.view.fitted = false;
-        }
-        sim.selected = None;
-        sim.form.picking = false;
-        ui.ctx().request_repaint();
-    }
-    // The same tools pill as the model view's, beside the tabs.
+    // The tools and the view cube keep their room; the words give way.
+    let g = widgets::galley_elide(ui, picture, sans(13., 560), t.text, (rect.width() - 260.).max(60.));
+    let words = Rect::from_min_size(top, vec2(g.size().x + 26., 34.));
+    let p = ui.painter().clone();
+    widgets::shadows(&p, words, widgets::cr(14.), &t.shadow_sm());
+    widgets::backdrop_blur(&p, words, 14., 12.);
+    p.rect(words, 14., t.raised, Stroke::new(1., t.line), egui::StrokeKind::Inside);
+    widgets::put(&p, words.center(), Align2::CENTER_CENTER, g);
+    // The same tools pill as the model view's, beside the words.
     let tools = [
         Some((icons::GRID3_X3, sim.wire, if sim.wire { "Hide mesh" } else { "Show mesh" })),
         Some((icons::SCISSORS, sim.section.is_some(), if sim.section.is_some() { "Remove section" } else { "Section view" })),
     ];
-    let at = pos2(tabs.right() + 8., tabs.center().y - 17.);
+    let at = pos2(words.right() + 8., words.center().y - 17.);
     match crate::model_view::tools_pill(ui, t, at, &tools, "sim-tools").1 {
         Some(0) => sim.wire = !sim.wire,
         Some(1) => sim.section = if sim.section.is_some() { None } else { Some(crate::model_view::Section::default()) },
