@@ -719,6 +719,41 @@ impl<'a> Solid<'a> {
     }
 }
 
+/// A part joined with what it carries into one solid (those that do not join are left out);
+/// `None` when nothing joined. Kept by the parts' keys: most edits leave these parts as they were.
+fn with_carried<'a>(own: &Solid, on_it: &[&Solid]) -> Option<Solid<'a>> {
+    static JOINED: crate::kept::Kept<Option<(Body, Key)>> = crate::kept::Kept::new(64);
+    if on_it.is_empty() {
+        return None;
+    }
+    let mut k = crate::kept::Key::new(5);
+    for s in std::iter::once(&own).chain(on_it) {
+        let (a, b) = s.key();
+        k.word(a);
+        k.word(b);
+    }
+    let joined = JOINED.get(
+        k,
+        || {
+            let mut body: Option<Body> = None;
+            for c in on_it {
+                if let Ok(u) = boolean(body.as_ref().unwrap_or(&own.body), &c.body, BoolOp::Union) {
+                    body = Some(u);
+                }
+            }
+            body.map(|b| {
+                let key = body_key(&b);
+                (b, key)
+            })
+        },
+        |_| true,
+    );
+    let (body, key) = joined.as_ref().as_ref()?;
+    let s = Solid::new(std::borrow::Cow::Owned(body.clone()));
+    let _ = s.key.set(*key);
+    Some(s)
+}
+
 /// One of the two parts of a sweep, and its name.
 #[derive(Clone, Copy)]
 struct Swept<'a> {
@@ -1010,21 +1045,12 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
             continue;
         }
         let Some(&pi) = ev.part_index.get(&j.part) else { continue };
-        let Some(mut body) = ev.parts.get(pi).and_then(|p| p.body.clone()) else { continue };
         // What it carries (and any nested child joints at home pose 0) moves with it, as one piece.
         // Not what turns as this one does (a planet on its carrier): each is posed for itself.
         let turned_by_it = |x: &Joint| follow_chain(joints, x, &j.part).is_some();
         let desc = descendants(joints, &j.part, &turned_by_it);
-        let mut body_carried = false;
-        for c in j.carries.iter().chain(&desc) {
-            if let Some(cb) = ev.part_index.get(c).and_then(|&k| ev.parts[k].body.as_ref())
-                && let Ok(u) = boolean(&body, cb, BoolOp::Union)
-            {
-                body = u;
-                body_carried = true;
-            }
-        }
-        let carried = body_carried.then(|| Solid::new(std::borrow::Cow::Owned(body)));
+        let on_it: Vec<&Solid> = j.carries.iter().chain(&desc).filter_map(|c| solids[*ev.part_index.get(c)?].as_ref()).collect();
+        let carried = solids[pi].as_ref().and_then(|s| with_carried(s, &on_it));
         let Some(solid) = carried.as_ref().or(solids[pi].as_ref()) else { continue };
         let body = &solid.body;
         // Coupled joints following this leader (e.g., meshing gears).
@@ -1035,17 +1061,10 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 // Followers of followers too (a gear train), each at its chained pose.
                 follow_chain(joints, f, &j.part)?;
                 let &fi = ev.part_index.get(&f.part)?;
-                let mut fb = ev.parts.get(fi)?.body.clone()?;
-                let mut f_carried = false;
-                for c in f.carries.iter().chain(&descendants(joints, &f.part, &turned_by_it)) {
-                    if let Some(cb) = ev.part_index.get(c).and_then(|&k| ev.parts[k].body.as_ref())
-                        && let Ok(u) = boolean(&fb, cb, BoolOp::Union)
-                    {
-                        fb = u;
-                        f_carried = true;
-                    }
-                }
-                Some((f, *ratio, f_carried.then(|| Solid::new(std::borrow::Cow::Owned(fb))), fi))
+                let own = solids.get(fi)?.as_ref()?;
+                let desc = descendants(joints, &f.part, &turned_by_it);
+                let on_it: Vec<&Solid> = f.carries.iter().chain(&desc).filter_map(|c| solids[*ev.part_index.get(c)?].as_ref()).collect();
+                Some((f, *ratio, with_carried(own, &on_it), fi))
             })
             .collect();
         let follower_solid = |k: usize| followers[k].2.as_ref().or(solids[followers[k].3].as_ref()).expect("a follower has a body");

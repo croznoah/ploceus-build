@@ -23,6 +23,8 @@ pub struct State {
     tripped: AtomicBool,
     stage: Mutex<Option<&'static str>>,
     steps: AtomicU64,
+    /// Set from outside when nobody wants the result any more ([`crate::par::offer`]).
+    stop: Option<Arc<AtomicBool>>,
 }
 
 thread_local! {
@@ -76,7 +78,8 @@ pub fn within<R>(limit: Duration, f: impl FnOnce() -> R) -> (R, Option<Stop>) {
         None => start + limit,
     };
     let limit = deadline.saturating_duration_since(start);
-    let state = Arc::new(State { deadline, limit, tripped: AtomicBool::new(false), stage: Mutex::new(None), steps: AtomicU64::new(0) });
+    let stop = outer.as_ref().and_then(|o| o.stop.clone());
+    let state = Arc::new(State { deadline, limit, tripped: AtomicBool::new(false), stage: Mutex::new(None), steps: AtomicU64::new(0), stop });
     let _guard = Enter::new(Some(state.clone()));
     let r = f();
     let stop = state.tripped.load(Ordering::Relaxed).then(|| Stop {
@@ -97,6 +100,11 @@ pub fn within<R>(limit: Duration, f: impl FnOnce() -> R) -> (R, Option<Stop>) {
 /// The budget of this thread, to hand to worker threads ([`Enter`]).
 pub fn current() -> Option<Arc<State>> {
     CURRENT.with(|c| c.borrow().clone())
+}
+
+/// Puts a budget on this thread (a worker's: see [`crate::par`]).
+pub(crate) fn set(s: Option<Arc<State>>) {
+    CURRENT.with(|c| *c.borrow_mut() = s);
 }
 
 /// Puts a budget on this thread until dropped (and restores the one before).
@@ -125,8 +133,20 @@ impl State {
             *s = Some(stage);
         }
     }
+    /// A budget of no time limit (a day) that ends when `stop` is set.
+    pub(crate) fn until(stop: Arc<AtomicBool>) -> State {
+        let limit = Duration::from_secs(86_400);
+        State { deadline: Instant::now() + limit, limit, tripped: AtomicBool::new(false), stage: Mutex::new(None), steps: AtomicU64::new(0), stop: Some(stop) }
+    }
+    fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed))
+    }
     fn check(&self, stage: &'static str) -> bool {
         if self.tripped.load(Ordering::Relaxed) {
+            return true;
+        }
+        if self.stopped() {
+            self.trip(stage);
             return true;
         }
         // The clock is read every 16 steps: cheap enough for inner loops.
@@ -159,7 +179,7 @@ pub fn guard(stage: &'static str) -> Result<(), crate::KernelError> {
 
 /// Whether the current budget has run out, without counting a step.
 pub fn spent() -> bool {
-    CURRENT.with(|c| c.borrow().as_ref().is_some_and(|s| s.tripped.load(Ordering::Relaxed)))
+    CURRENT.with(|c| c.borrow().as_ref().is_some_and(|s| s.tripped.load(Ordering::Relaxed) || s.stopped()))
 }
 
 thread_local! {

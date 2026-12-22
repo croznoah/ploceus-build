@@ -2168,51 +2168,6 @@ impl SplineSurface {
         self.newton_project_past(p, u, v, 0.0)
     }
 
-    /// Fast first-derivative Gauss-Newton projection for a point known to lie on (or very
-    /// close to) the surface, seeded near the solution. Returns `(u, v, Su, Sv)` if it
-    /// converged within `1e-6` mm of `p`, or `None` so the caller can fall back to full
-    /// projection. Uses `derivs1` (~3x cheaper than 2nd-derivative `derivs`).
-    pub fn newton_project_on(&self, p: Vec3, mut u: f64, mut v: f64) -> Option<(f64, f64, Vec3, Vec3)> {
-        let (ua, ub) = self.domain_u();
-        let (va, vb) = self.domain_v();
-        let (lu, lv) = ((ub - ua) * 0.25, (vb - va) * 0.25);
-        for _ in 0..20 {
-            let (s, su, sv) = self.derivs1(u, v);
-            let r = s - p;
-            let r2 = r.dot(r);
-            if r2 <= 1e-30 {
-                return Some((u, v, su, sv));
-            }
-            let (f, g) = (r.dot(su), r.dot(sv));
-            let a11 = su.dot(su);
-            let a12 = su.dot(sv);
-            let a22 = sv.dot(sv);
-            let det = a11 * a22 - a12 * a12;
-            if det <= 1e-300 {
-                return None;
-            }
-            let du = ((-f * a22 + g * a12) / det).clamp(-lu, lu);
-            let dv = ((-g * a11 + f * a12) / det).clamp(-lv, lv);
-            let mut nu = u + du;
-            let mut nv = v + dv;
-            if !self.closed_u {
-                nu = nu.clamp(ua, ub);
-            }
-            if !self.closed_v {
-                nv = nv.clamp(va, vb);
-            }
-            let done = (nu - u).abs() < 1e-15 * (1.0 + u.abs()) && (nv - v).abs() < 1e-15 * (1.0 + v.abs());
-            u = nu;
-            v = nv;
-            if done {
-                return if r2 <= 1e-12 { Some((u, v, su, sv)) } else { None };
-            }
-        }
-        let (s, su, sv) = self.derivs1(u, v);
-        let r = s - p;
-        if r.dot(r) <= 1e-12 { Some((u, v, su, sv)) } else { None }
-    }
-
     /// Newton projection that may run past an open edge of the domain by `margin` (a fraction
     /// of the domain), on the end spans' polynomials carried on.
     pub fn newton_project_past(&self, p: Vec3, mut u: f64, mut v: f64, margin: f64) -> (f64, f64) {
@@ -2220,44 +2175,6 @@ impl SplineSurface {
         let (va, vb) = self.domain_v();
         let (mu, mv) = ((ub - ua) * margin, (vb - va) * margin);
         let (ua, ub, va, vb) = (ua - mu, ub + mu, va - mv, vb + mv);
-        // Fast Gauss-Newton preamble using `derivs1` when projecting on-surface points
-        // (`margin == 0.0`): quadratic convergence at zero residual without 2nd derivatives.
-        // Only accepts if the point lands strictly on the surface (`r^2 <= 1e-28`); otherwise
-        // falls through untouched to exact 2nd-derivative Newton from the original seed.
-        if margin == 0.0 {
-            let (lu, lv) = ((ub - ua) * 0.25, (vb - va) * 0.25);
-            let (mut gu, mut gv) = (u, v);
-            let mut prev_r2 = f64::INFINITY;
-            for _ in 0..8 {
-                let (s, su, sv) = self.derivs1(gu, gv);
-                let r = s - p;
-                let r2 = r.dot(r);
-                if r2 <= 1e-28 {
-                    return (gu, gv);
-                }
-                if r2 >= prev_r2 * 0.25 {
-                    break;
-                }
-                prev_r2 = r2;
-                let (f, g) = (r.dot(su), r.dot(sv));
-                let a11 = su.dot(su);
-                let a12 = su.dot(sv);
-                let a22 = sv.dot(sv);
-                let det = a11 * a22 - a12 * a12;
-                if det <= 1e-300 {
-                    break;
-                }
-                let du = ((-f * a22 + g * a12) / det).clamp(-lu, lu);
-                let dv = ((-g * a11 + f * a12) / det).clamp(-lv, lv);
-                let nu = gu + du;
-                let nv = gv + dv;
-                if (!self.closed_u && (nu < ua || nu > ub)) || (!self.closed_v && (nv < va || nv > vb)) {
-                    break;
-                }
-                gu = nu;
-                gv = nv;
-            }
-        }
         // Each step depends only on (u, v): a state seen before means the steps go round
         // a cycle (round-off keeping them from settling) until the 40 run out. The state
         // they end on is then known without taking them.

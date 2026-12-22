@@ -62,29 +62,31 @@ impl Key {
 pub(crate) struct Kept<V> {
     table: LazyLock<Mutex<HashMap<(u64, u64), Arc<V>>>>,
     max: usize,
+    doing: ploceus_kernel::par::Doing,
 }
 
 impl<V> Kept<V> {
     pub(crate) const fn new(max: usize) -> Kept<V> {
-        Kept { table: LazyLock::new(|| Mutex::new(HashMap::new())), max }
+        Kept { table: LazyLock::new(|| Mutex::new(HashMap::new())), max, doing: ploceus_kernel::par::Doing::new() }
     }
 
     /// The result kept for `key`, or `make()`: then kept if `whole` says it is one to keep (not
     /// one a time budget cut short). `pair_cache::cold` neither reads nor writes the table.
     pub(crate) fn get(&self, key: Key, make: impl FnOnce() -> V, whole: impl FnOnce(&V) -> bool) -> Arc<V> {
-        let cold = ploceus_kernel::pair_cache::is_cold();
+        if ploceus_kernel::pair_cache::is_cold() {
+            return Arc::new(make());
+        }
         let key = (key.0, key.1);
-        if !cold && let Some(v) = self.table.lock().unwrap().get(&key) {
-            return v.clone();
-        }
-        let v = Arc::new(make());
-        if !cold && whole(&v) {
-            let mut t = self.table.lock().unwrap();
-            if t.len() >= self.max {
-                t.clear();
+        self.doing.once(key, || self.table.lock().unwrap().get(&key).cloned(), || {
+            let v = Arc::new(make());
+            if whole(&v) && !ploceus_kernel::budget::spent() {
+                let mut t = self.table.lock().unwrap();
+                if t.len() >= self.max {
+                    t.clear();
+                }
+                t.insert(key, v.clone());
             }
-            t.insert(key, v.clone());
-        }
-        v
+            v
+        })
     }
 }

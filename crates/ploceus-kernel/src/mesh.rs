@@ -108,21 +108,23 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
         k.push_back(hit.clone());
         Some(hit.1)
     };
-    if let Some(m) = KEPT.lock().ok().and_then(|mut k| find(&mut k)) {
-        return (*m).clone();
-    }
-    let m = tessellate_inner(b, params, None, &Finer::default(), None);
-    // (Not one a time budget may have cut short.)
-    if !crate::budget::spent()
-        && m.triangles.len() < MOST / 4
-        && let Ok(mut k) = KEPT.lock()
-    {
-        k.push_back((key, Arc::new(m.clone())));
-        while k.iter().map(|x| x.1.triangles.len()).sum::<usize>() > MOST {
-            k.pop_front();
+    static DOING: crate::par::Doing = crate::par::Doing::new();
+    let make = || {
+        let m = Arc::new(tessellate_inner(b, params, None, &Finer::default(), None));
+        // (Not one a time budget may have cut short.)
+        if !crate::budget::spent()
+            && m.triangles.len() < MOST / 4
+            && let Ok(mut k) = KEPT.lock()
+        {
+            k.push_back((key, m.clone()));
+            while k.iter().map(|x| x.1.triangles.len()).sum::<usize>() > MOST {
+                k.pop_front();
+            }
         }
-    }
-    m
+        m
+    };
+    let m = DOING.once(key, || KEPT.lock().ok().and_then(|mut k| find(&mut k)), make);
+    Arc::try_unwrap(m).unwrap_or_else(|m| (*m).clone())
 }
 
 /// As `tessellate`, for a mesh that is written out: where triangles of the result pass through

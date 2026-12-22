@@ -145,13 +145,13 @@ fn mounted_refs(ev: &Ev, file: &File, boxes: &[Option<(Vec3, Vec3)>]) -> Vec<boo
 /// A part's mesh as `near` reads it: made once a build, for every pair the part is in.
 struct Surface<'a> {
     mesh: &'a Mesh,
-    tree: OnceCell<crate::TriTree>,
+    tree: OnceCell<std::sync::Arc<crate::KeptTree>>,
     points: OnceCell<Vec<Vec3>>,
 }
 
 impl Surface<'_> {
     fn tree(&self) -> &crate::TriTree {
-        self.tree.get_or_init(|| crate::TriTree::new(self.mesh))
+        self.tree.get_or_init(|| crate::tree_of(self.mesh))
     }
     /// The points `crate::nearest` measures from: the vertices, and every millimetre along the
     /// edges.
@@ -233,17 +233,25 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 && !(0..n).any(|k| touching(j, k))
         })
         .collect();
+    // Each of these parts let go alone among the others (the ones floating left out): where it
+    // ends, and where its centre of mass was. None: nothing to follow.
+    let let_go = |parts: &[usize]| -> Vec<Option<(Outcome, Vec3)>> {
+        crate::ahead::each(&parts[..parts.len().min(MAX_DROPS)], |&j| {
+            let pm = &ev.parts[j];
+            let fixed: Vec<Fixed> = (0..n).filter(|k| *k != j && !floating.contains(k)).filter_map(|k| Some(Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref()?, mesh: meshes[k].as_ref() })).collect();
+            let (mesh, mp) = (meshes[j].as_ref()?, pm.mass_props()?);
+            if fixed.is_empty() {
+                return None;
+            }
+            let mass = crate::material::mass_of(pm).map_or(1.0, |m| m.0);
+            let motion = Motion { friction: crate::checks::friction_for(pm), loads: Vec::new(), limit: 4.0 * (scene.1 - scene.0).length() + 100.0, within: None };
+            Some((release_mesh(mesh.clone(), mass, mp.centroid, &fixed, &motion), mp.centroid))
+        })
+    };
     let mut warns: Vec<Diag> = Vec::new();
-    for &j in floating.iter().take(MAX_DROPS) {
+    for (&j, o) in floating.iter().zip(let_go(&floating)) {
         let pm = &ev.parts[j];
-        let fixed: Vec<Fixed> = (0..n).filter(|k| *k != j && !floating.contains(k)).filter_map(|k| Some(Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref()?, mesh: meshes[k].as_ref() })).collect();
-        let (Some(mesh), Some(mp)) = (meshes[j].as_ref(), pm.mass_props()) else { continue };
-        if fixed.is_empty() {
-            continue;
-        }
-        let mass = crate::material::mass_of(pm).map_or(1.0, |m| m.0);
-        let motion = Motion { friction: crate::checks::friction_for(pm), loads: Vec::new(), limit: 4.0 * (scene.1 - scene.0).length() + 100.0, within: None };
-        let o = release_mesh(mesh.clone(), mass, mp.centroid, &fixed, &motion);
+        let Some((o, start)) = o else { continue };
         count += usize::from(o.end != End::Overlaps);
         let name = &pm.name;
         let resting: Vec<usize> = o.rests.iter().flat_map(|p| p.owners.iter().copied()).collect();
@@ -259,7 +267,6 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 // inside, so ending up inside is said as a note.
                 let (lo, hi) = boxes[j].unwrap();
                 let size = (hi - lo).x.max((hi - lo).y).max((hi - lo).z);
-                let start = mp.centroid;
                 let inside = ev.parts.iter().enumerate().find(|(k, q)| {
                     *k != j
                         && !q.reference
@@ -309,19 +316,13 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     // Made parts too: one touching nothing, over another part, not screwed or jointed, modelled
     // a little above where it would come to rest (a lid 2 mm over its box), is not where it
     // will be, so its fit, gaps and screws are all checked off by that much (W0556).
-    for j in crate::hover::hovering(ev, &boxes, meshes, &floating, &fastened).into_iter().take(MAX_DROPS) {
+    let hovering = crate::hover::hovering(ev, &boxes, meshes, &floating, &fastened);
+    for (&j, o) in hovering.iter().zip(let_go(&hovering)) {
         let pm = &ev.parts[j];
-        let fixed: Vec<Fixed> = (0..n).filter(|k| *k != j && !floating.contains(k)).filter_map(|k| Some(Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref()?, mesh: meshes[k].as_ref() })).collect();
-        let (Some(mesh), Some(mp)) = (meshes[j].as_ref(), pm.mass_props()) else { continue };
-        if fixed.is_empty() {
-            continue;
-        }
-        let mass = crate::material::mass_of(pm).map_or(1.0, |m| m.0);
-        let motion = Motion { friction: crate::checks::friction_for(pm), loads: Vec::new(), limit: 4.0 * (scene.1 - scene.0).length() + 100.0, within: None };
-        let o = release_mesh(mesh.clone(), mass, mp.centroid, &fixed, &motion);
+        let Some((o, start)) = o else { continue };
         count += usize::from(o.end != End::Overlaps);
         let on = owners_of(&o, o.rests.iter().flat_map(|p| p.owners.iter().copied()));
-        if let Some(d) = crate::hover::warning(pm, &o, mp.centroid, boxes[j].map(|b| b.0.z), &list(&on, 3), span_of(&pm.name)) {
+        if let Some(d) = crate::hover::warning(pm, &o, start, boxes[j].map(|b| b.0.z), &list(&on, 3), span_of(&pm.name)) {
             warns.push(d);
         }
     }
@@ -400,18 +401,11 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         })
         .collect();
     let mut moved_notes: Vec<String> = Vec::new();
-    for &j in propped.iter().take(MAX_DROPS) {
+    for (&j, o) in propped.iter().zip(let_go(&propped)) {
         let pm = &ev.parts[j];
-        let fixed: Vec<Fixed> = (0..n).filter(|k| *k != j && !floating.contains(k)).filter_map(|k| Some(Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref()?, mesh: meshes[k].as_ref() })).collect();
-        let (Some(mesh), Some(mp)) = (meshes[j].as_ref(), pm.mass_props()) else { continue };
-        if fixed.is_empty() {
-            continue;
-        }
-        let mass = crate::material::mass_of(pm).map_or(1.0, |m| m.0);
-        let motion = Motion { friction: crate::checks::friction_for(pm), loads: Vec::new(), limit: 4.0 * (scene.1 - scene.0).length() + 100.0, within: None };
-        let o = release_mesh(mesh.clone(), mass, mp.centroid, &fixed, &motion);
+        let Some((o, start)) = o else { continue };
         count += usize::from(o.end != End::Overlaps);
-        let gone = o.center.distance(mp.centroid);
+        let gone = o.center.distance(start);
         if gone < 2.0 {
             continue;
         }
@@ -559,7 +553,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     }
 
     // Run independent held-part rigid-body simulations in parallel across cores.
-    let held_runs: Vec<(usize, Vec<(Option<usize>, Outcome, Option<Tally>)>)> = ploceus_kernel::par::map(&held_jobs, |job| {
+    let held_runs: Vec<(usize, Vec<(Option<usize>, Outcome, Option<Tally>)>)> = crate::ahead::each(&held_jobs, |job| {
         let fixed: Vec<Fixed> = job
             .fixed_ix
             .iter()
@@ -575,10 +569,11 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         };
         let mut local_count = 0usize;
         let mut runs: Vec<(Option<usize>, Outcome, Option<Tally>)> = Vec::new();
-        for case_ix in std::iter::once(None).chain((0..job.cases.len()).map(Some)) {
+        // Alone, then with each load case; past one it comes loose in, nothing is asked.
+        let all: Vec<Option<usize>> = std::iter::once(None).chain((0..job.cases.len()).map(Some)).collect();
+        let followed = crate::ahead::each(&all, |case_ix| {
             let extra: &[(Vec3, Vec3)] = case_ix.map_or(&[], |ci| job.cases[ci].1.as_slice());
             let o = release_mesh(job.mesh_i.clone(), job.mass, job.centroid, &fixed, &motion(extra, LOOSE));
-            local_count += usize::from(o.end != End::Overlaps);
             let t = if job.holds.is_empty() || matches!(o.end, End::Held | End::Wedged | End::Overlaps) {
                 None
             } else {
@@ -592,6 +587,10 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let cap = job.holds.iter().zip(&s).map(|((h, _), s)| h.force * s).sum();
                 Some(Tally { base, user, cap, pulled: s.iter().sum(), own })
             };
+            (*case_ix, o, t)
+        });
+        for (case_ix, o, t) in followed {
+            local_count += usize::from(o.end != End::Overlaps);
             let hooked = t.as_ref().is_some_and(|t| t.pulled > 1e-6 && t.cap >= t.drive());
             let loose = matches!(o.end, End::FellOut | End::TooFar | End::Steps) && !hooked;
             runs.push((case_ix, o, t));

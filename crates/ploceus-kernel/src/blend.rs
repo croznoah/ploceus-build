@@ -160,7 +160,16 @@ fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, 
 /// fails or comes out wrong, it is built again with those ends cut by the faces they run into
 /// (`blend_end`).
 pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
-    let first = blend_sized_once(b, edges, kind, size, feature);
+    let once = || blend_sized_once(b, edges, kind, size, feature);
+    // An open end that runs into a wall at its vertex needs the second whichever way the first
+    // goes (unless that is hopeless): both at once, where a thread is free for it.
+    let ahead = crate::par::threads() > 1 && !crate::blend_end::on() && ends_on_walls_at_vertex(b, edges, size);
+    let (first, ahead) = if ahead {
+        let (a, b) = crate::par::both(once, || crate::blend_end::with(once));
+        (a, Some(b))
+    } else {
+        (once(), None)
+    };
     // Ending on faces cannot widen a face/gap too narrow for the blend or loosen a corner
     // tighter than the radius, and gets no time a budget has already spent.
     let hopeless = first.as_ref().is_err_and(|e| {
@@ -179,7 +188,7 @@ pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size:
     if if right { !ends_on_walls_at_vertex(b, edges, size) } else { !ends_on_walls(b, edges, size) } {
         return first;
     }
-    let again = crate::blend_end::with(|| blend_sized_once(b, edges, kind, size, feature));
+    let again = ahead.unwrap_or_else(|| crate::blend_end::with(once));
     if std::env::var_os("PLOCEUS_DEBUG_ROUND").is_some() {
         eprintln!("  ends on faces: {}", match &again { Ok(o) => crate::junction::wrong(b, o).map_or_else(|| "right".into(), |w| w.text), Err(e) => e.message.clone() });
     }
@@ -1021,7 +1030,10 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
     let mut apart: Vec<Body> = Vec::new();
     // Corners where G2 rounds meet in a mitre already taken by a tool in `cut_tools`.
     let mut g2_taken: Vec<VertexId> = Vec::new();
-    for ch in &general {
+    // The tools of one chain, with the ends it meets others at in a G2 mitre and what they
+    // only touch.
+    type Made = (Vec<(Body, bool, Vec<(Surface, Surface)>)>, Vec<VertexId>);
+    let chain = |ch: &crate::rollball::Chain| -> Result<Made, KernelError> {
         let mut g2_mitres: Vec<VertexId> = Vec::new();
         // Chain ends meeting another picked edge in a mitre: run on past the corner (where
         // the edge and faces carry on) and trim on the plane halving the corner.
@@ -1093,6 +1105,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             .hint(hint));
         }
         let tools = crate::rollball::chain_tools(b, ch, kind, size, feature, ext, &holds)?;
+        let mut made = Vec::new();
         for tool in tools {
             let mut tool = tool;
             for &(vp, nb) in &trims {
@@ -1104,30 +1117,56 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 tool.body = boolean(&tool.body, &half, BoolOp::Subtract).map_err(|e| corner(e, kind))?;
             }
             tool.body = cut_by_walls(b, tool.body, &walls, size.start.max(size.end), kind)?;
-            touching.extend(end_touching(b, &walls));
+            let mut touching = end_touching(b, &walls);
             touching.extend(tool.touching.iter().cloned());
+            made.push((tool.body, tool.convex, touching));
+        }
+        Ok((made, g2_mitres))
+    };
+    for (tools, g2_mitres) in crate::par::try_map(&general, chain)? {
+        for (body, convex, touches) in tools {
+            touching.extend(touches);
             // Two cutting tools that cross where their contact lines on a common face meet
             // (the rounds of two edges into a sharp corner, run on past it) may not join; each
             // is cut from the part in turn instead.
             // Two G2 rounds mitred at one corner meet along the same crease, made twice (once
             // on each one's cut): joined, those two copies leave slivers between them. One of
             // each such pair is cut from the part on its own, after the rest.
-            if tool.convex && g2_mitres.iter().any(|v| g2_taken.contains(v)) {
-                apart.push(tool.body);
+            if convex && g2_mitres.iter().any(|v| g2_taken.contains(v)) {
+                apart.push(body);
                 continue;
             }
             g2_taken.extend(g2_mitres.iter().copied());
-            let acc = if tool.convex { &mut cut_tools } else { &mut add_tools };
-            acc.push(crate::blend_join::Piece { body: tool.body, apart_ok: tool.convex });
+            let acc = if convex { &mut cut_tools } else { &mut add_tools };
+            acc.push(crate::blend_join::Piece { body, apart_ok: convex });
         }
     }
     // Sharp corners where two round edges' cutting tools would run on into each other (the
     // outline of two overlapping cylinders): (corner, edge, which end of it, how far short of
     // the corner its own tool stops).
-    let mut round_corners: Vec<(VertexId, EdgeId, usize, f64)> = Vec::new();
+    type RoundCorner = (VertexId, EdgeId, usize, f64);
+    let mut round_corners: Vec<RoundCorner> = Vec::new();
 
     let mut tool_surfaces: Vec<(EdgeId, Vec<Surface>)> = Vec::new();
-    for e in chain_order(b, edges) {
+    let order = chain_order(b, edges);
+    // The first edge (in `order`) with a corner built with curved creases.
+    let curved_at = std::sync::atomic::AtomicUsize::new(usize::MAX);
+    // The tool of one edge: whether it cuts, whether it is trimmed at an end, what it only
+    // touches, and its round corners.
+    struct EdgeTool {
+        body: Body,
+        convex: bool,
+        trimmed: bool,
+        is_circle: bool,
+        touching: Vec<(Surface, Surface)>,
+        corners: Vec<RoundCorner>,
+    }
+    let edge_tool = |&e: &EdgeId| -> Result<EdgeTool, KernelError> {
+        let mut round_corners: Vec<RoundCorner> = Vec::new();
+        let curved = || {
+            let at = order.iter().position(|o| *o == e).unwrap_or(0);
+            curved_at.fetch_min(at, std::sync::atomic::Ordering::Relaxed);
+        };
         let size = sz;
         let ed = &b.edges[e.ix()];
         // Where the next picked edge round a corner turns back across the tools' side (the
@@ -1146,7 +1185,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                         // Filling rounds into a corner: each fill stands where it is the
                         // higher, so their union alone has the true (curved) crease.
                         filled_corner = true;
-                        CURVED_CREASE_USED.with(|c| c.set(true));
+                        curved();
                         continue;
                     }
                     if curved_creases && extend && round_meets_round(b, e, o, edges, true) {
@@ -1156,7 +1195,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                         let gap = clear_of_partner(b, e, k, o, if kind == BlendKind::Fillet { WIDE } else { 0.0 });
                         ext[k] = -gap;
                         round_corners.push((v, e, k, gap));
-                        CURVED_CREASE_USED.with(|c| c.set(true));
+                        curved();
                         continue;
                     }
                     if extend {
@@ -1178,7 +1217,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 }
             }
         }
-        let at_round_corner = round_corners.iter().any(|c| c.1 == e);
+        let at_round_corner = !round_corners.is_empty();
         let trimmed = !trims.is_empty() || !walls.is_empty() || at_round_corner || filled_corner;
         let (mut tool, convex) = edge_tool_span(b, e, ext, None, trimmed, at_round_corner || filled_corner, None, kind, size, feature)?;
         for (vp, nb) in trims {
@@ -1202,7 +1241,7 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
             }
         }
         let tool = cut_by_walls(b, tool, &walls, size, kind)?;
-        touching.extend(end_touching(b, &walls));
+        let mut touching = end_touching(b, &walls);
         for (_, f) in end_touching(b, &walls) {
             for g in &tool.faces {
                 if !matches!(g.tag.role.as_str(), "start" | "end") {
@@ -1210,6 +1249,17 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 }
             }
         }
+        Ok(EdgeTool { body: tool, convex, trimmed, is_circle, touching, corners: round_corners })
+    };
+    let made = crate::par::try_map(&(0..order.len()).collect::<Vec<_>>(), |&i| edge_tool(&order[i]).map_err(|e| (i, e)));
+    let upto = made.as_ref().map_or_else(|e| e.0, |_| order.len());
+    if curved_at.into_inner() <= upto {
+        CURVED_CREASE_USED.with(|c| c.set(true));
+    }
+    for (&e, t) in order.iter().zip(made.map_err(|e| e.1)?) {
+        let EdgeTool { body: tool, convex, trimmed, is_circle, touching: touches, corners } = t;
+        touching.extend(touches);
+        round_corners.extend(corners);
         // A tool run out past its faces (a fillet's margin) has faces off them, square to
         // the faces; only plain tools pair up at a smooth joint.
         if !trimmed || kind != BlendKind::Fillet {

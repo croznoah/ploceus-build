@@ -1007,18 +1007,19 @@ impl Mechanism {
 
     fn mesh_checks(&self, s: &Solver, set: &SweepSettings, out: &mut Sweep) {
         // Participants: ground (None) and links with meshes.
-        let mut parts: Vec<(Option<usize>, Collider, String)> = Vec::new();
+        let mut solids: Vec<(Option<usize>, &TriMesh, &String)> = Vec::new();
         if let Some(m) = &self.ground_mesh {
-            parts.push((None, Collider::new(m.clone(), 0.0), self.ground_name.clone()));
+            solids.push((None, m, &self.ground_name));
         }
         for (i, l) in self.links.iter().enumerate() {
             if let Some(m) = &l.mesh {
-                parts.push((Some(i), Collider::new(m.clone(), 0.0), l.name.clone()));
+                solids.push((Some(i), m, &l.name));
             }
         }
-        if parts.len() < 2 || out.samples.is_empty() {
+        if solids.len() < 2 || out.samples.is_empty() {
             return;
         }
+        let parts: Vec<(Option<usize>, Collider, String)> = crate::pool::map(solids.len(), |i| (solids[i].0, Collider::new(solids[i].1.clone(), 0.0), solids[i].2.clone()));
         // Joints between two parts: (point, axis) zones where their overlap is the joint's own
         // fit (a pin in its hole), or None when they slide along each other everywhere.
         let zones = |a: Option<usize>, b: Option<usize>, poses: &[Pose]| -> Option<Vec<(Vec3, Option<Vec3>)>> {
@@ -1052,10 +1053,24 @@ impl Mechanism {
         let mut last: HashMap<(usize, usize, u32), (usize, Vec3)> = HashMap::new();
         let every = set.mesh_every.max(1);
         let reach = set.near.max(set.touch);
-        for (si, smp) in out.samples.iter().enumerate() {
-            if si % every != 0 && si + 1 != out.samples.len() {
-                continue;
-            }
+        // One position's near pairs, each with the deepest point outside its joints and the points
+        // that touch: worked out on their own, then followed from one position to the next.
+        struct Touch {
+            sample: u32,
+            local: Vec3,
+            other: Vec3,
+            normal: Vec3,
+        }
+        struct Near {
+            x: usize,
+            y: usize,
+            deepest: Option<(f64, Vec3)>,
+            touches: Vec<Touch>,
+        }
+        let at: Vec<usize> = (0..out.samples.len()).filter(|si| si % every == 0 || si + 1 == out.samples.len()).collect();
+        let look = |at: usize| -> Vec<Near> {
+            let smp = &out.samples[at];
+            let mut found = Vec::new();
             let pose = |l: Option<usize>| Solver::pose(&smp.poses, l);
             let boxes: Vec<Aabb> = parts.iter().map(|(l, c, _)| c.bounds.transformed(|p| pose(*l).to_world(p))).collect();
             for x in 0..parts.len() {
@@ -1072,7 +1087,7 @@ impl Mechanism {
                     cx.samples_in(&local, &mut idx);
                     let zone = if set.joined_collisions { Some(Vec::new()) } else { zones(*lx, *ly, &smp.poses) };
                     let mut deepest: Option<(f64, Vec3)> = None;
-                    let mut step_rub: HashMap<[i64; 3], (f64, Vec3)> = HashMap::new();
+                    let mut touches = Vec::new();
                     for k in idx {
                         let lp = cx.samples[k as usize];
                         let w = px.to_world(lp);
@@ -1087,47 +1102,57 @@ impl Mechanism {
                             deepest = Some((sp.dist, w));
                         }
                         if sp.dist.abs() <= set.touch {
-                            if let Some((prev_si, prev)) = last.get(&(x, y, k)) {
-                                if *prev_si + every >= si {
-                                    let d = ly_p - *prev;
-                                    let n = sp.normal;
-                                    let slide = (d - n * d.dot(n)).length();
-                                    let cell = [(lp.x / set.cell).floor() as i64, (lp.y / set.cell).floor() as i64, (lp.z / set.cell).floor() as i64];
-                                    // Points in one cell slide together: count the cell once.
-                                    let e = step_rub.entry(cell).or_insert((0.0, lp));
-                                    e.0 = e.0.max(slide);
-                                }
-                            }
-                            last.insert((x, y, k), (si, ly_p));
+                            touches.push(Touch { sample: k, local: lp, other: ly_p, normal: sp.normal });
                         }
                     }
-                    for (cell, (sl, at)) in step_rub {
-                        rub.entry((x, y, cell)).or_insert((0.0, at)).0 += sl;
+                    if deepest.is_some() || !touches.is_empty() {
+                        found.push(Near { x, y, deepest, touches });
                     }
-                    let Some((d, w)) = deepest else { continue };
-                    let key = (x.min(y), x.max(y));
-                    let (a, b) = (parts[key.0].2.clone(), parts[key.1].2.clone());
-                    if d < -set.touch {
-                        let e = coll.entry(key).or_insert(Collision { a, b, first: smp.drive, last: smp.drive, depth: 0.0, point: w, drive_at_deepest: smp.drive });
-                        e.last = smp.drive;
-                        if -d > e.depth {
-                            e.depth = -d;
-                            e.point = w;
-                            e.drive_at_deepest = smp.drive;
+                }
+            }
+            found
+        };
+        for (&si, found) in at.iter().zip(crate::pool::map(at.len(), |i| look(at[i]))) {
+            let smp = &out.samples[si];
+            for Near { x, y, deepest, touches } in found {
+                let mut step_rub: HashMap<[i64; 3], (f64, Vec3)> = HashMap::new();
+                for Touch { sample: k, local: lp, other: ly_p, normal: n } in touches {
+                    if let Some((prev_si, prev)) = last.get(&(x, y, k)) {
+                        if *prev_si + every >= si {
+                            let d = ly_p - *prev;
+                            let slide = (d - n * d.dot(n)).length();
+                            let cell = [(lp.x / set.cell).floor() as i64, (lp.y / set.cell).floor() as i64, (lp.z / set.cell).floor() as i64];
+                            // Points in one cell slide together: count the cell once.
+                            let e = step_rub.entry(cell).or_insert((0.0, lp));
+                            e.0 = e.0.max(slide);
                         }
-                    } else if d > set.touch {
-                        let e = near.entry(key).or_insert(Clearance { a, b, gap: f64::INFINITY, drive_at: smp.drive, point: w });
-                        if d < e.gap {
-                            e.gap = d;
-                            e.drive_at = smp.drive;
-                            e.point = w;
-                        }
+                    }
+                    last.insert((x, y, k), (si, ly_p));
+                }
+                for (cell, (sl, at)) in step_rub {
+                    rub.entry((x, y, cell)).or_insert((0.0, at)).0 += sl;
+                }
+                let Some((d, w)) = deepest else { continue };
+                let key = (x.min(y), x.max(y));
+                let (a, b) = (parts[key.0].2.clone(), parts[key.1].2.clone());
+                if d < -set.touch {
+                    let e = coll.entry(key).or_insert(Collision { a, b, first: smp.drive, last: smp.drive, depth: 0.0, point: w, drive_at_deepest: smp.drive });
+                    e.last = smp.drive;
+                    if -d > e.depth {
+                        e.depth = -d;
+                        e.point = w;
+                        e.drive_at_deepest = smp.drive;
+                    }
+                } else if d > set.touch {
+                    let e = near.entry(key).or_insert(Clearance { a, b, gap: f64::INFINITY, drive_at: smp.drive, point: w });
+                    if d < e.gap {
+                        e.gap = d;
+                        e.drive_at = smp.drive;
+                        e.point = w;
                     }
                 }
             }
         }
-        // (Each in the order of its key first: ties would else come out in a hash map's order,
-        // different from run to run.)
         fn ordered<K: Ord + Copy, V>(m: HashMap<K, V>) -> Vec<(K, V)> {
             let mut v: Vec<(K, V)> = m.into_iter().collect();
             v.sort_unstable_by_key(|e| e.0);

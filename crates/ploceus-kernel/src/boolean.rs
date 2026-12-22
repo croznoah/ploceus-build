@@ -1203,29 +1203,39 @@ impl Fuse {
         if self.debug {
             self.debug_loose_ends(&pieces, &src_pieces[..n_edges], &src_pieces[n_edges..]);
         }
-        let mut subs = Vec::new();
-        let mut known_out: Vec<bool> = Vec::new();
-        for gi in 0..self.faces.len() {
-            if discard_face[gi] {
-                continue;
-            }
+        // The faces to rebuild, each with whether it is known to lie outside the other body.
+        let mut todo: Vec<(usize, bool)> = Vec::new();
+        for gi in (0..self.faces.len()).filter(|&gi| !discard_face[gi]) {
             let f = &self.faces[gi];
             let disjoint = other_box[f.side].is_some_and(|ob| boxes_disjoint_tol((f.lo, f.hi), ob, 20.0 * TOL));
-            if disjoint && self.untouched(gi, &pieces, &src_pieces, &[]).is_some() {
-                let keep_out = if self.imprint {
-                    f.side == 0
-                } else {
-                    matches!((op, f.side), (BoolOp::Union, _) | (BoolOp::Subtract, 0))
-                };
-                if !keep_out {
-                    continue;
-                }
-                subs.extend(self.split_face(gi, &pieces, &src_pieces, &[])?);
-                known_out.resize(subs.len(), true);
-                continue;
+            let out = disjoint && self.untouched(gi, &pieces, &src_pieces, &[]).is_some();
+            let keep_out = if self.imprint {
+                f.side == 0
+            } else {
+                matches!((op, f.side), (BoolOp::Union, _) | (BoolOp::Subtract, 0))
+            };
+            if !out || keep_out {
+                todo.push((gi, out));
             }
-            subs.extend(self.split_face(gi, &pieces, &src_pieces, &[])?);
-            known_out.resize(subs.len(), false);
+        }
+        // Those the other body cuts are worked out on several threads; the rest are quick.
+        let cut: Vec<usize> = todo.iter().map(|t| t.0).filter(|&gi| !(self.sections_on[gi].is_empty() && self.same_domain[gi].is_empty())).collect();
+        let (mut ready, mut failed) = match crate::par::try_map(&cut, |&gi| self.split_face(gi, &pieces, &src_pieces, &[]).map_err(|e| (gi, e))) {
+            Ok(r) => (r, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        let mut subs = Vec::new();
+        let mut known_out: Vec<bool> = Vec::new();
+        for (gi, out) in todo {
+            let made = match (cut.binary_search(&gi), &failed) {
+                (Ok(k), None) => std::mem::take(&mut ready[k]),
+                // (Told when the faces before it are found to be right.)
+                (Ok(_), Some((bad, _))) if *bad != gi => continue,
+                (Ok(_), Some(_)) => return Err(failed.take().expect("a face failed").1),
+                _ => self.split_face(gi, &pieces, &src_pieces, &[])?,
+            };
+            subs.extend(made);
+            known_out.resize(subs.len(), out);
         }
         if prof { eprintln!("  split_faces {:?}", clock.elapsed()); }
         let mut kept: Vec<SubFace> = Vec::new();
@@ -1598,6 +1608,11 @@ impl Fuse {
     /// their intersection curves lying on both.
     fn intersect_pair(&self, fa: &FaceData, fb: &FaceData) -> Result<PairCut, KernelError> {
         crate::budget::guard("intersecting face pairs in a boolean")?;
+        // Surfaces that meet in a curve with no simple form take long to intersect, and most
+        // such faces keep clear of each other.
+        if costly(&fa.surf, &fb.surf) && crate::apart::apart_within(&fa.domain(), &fb.domain(), 64) {
+            return Ok(PairCut::Curves(Vec::new()));
+        }
         let ts = std::time::Instant::now();
         let ssi = intersect::surfaces(&fa.surf, &fb.surf);
         intersect::prof_add(3, ts);
@@ -1607,8 +1622,11 @@ impl Fuse {
             Ssi::SameDomain => {
                 // Boundaries of coplanar faces cross each other: shared vertices there.
                 let mut pts = Vec::new();
-                for (c1, a0, a1) in &fa.edges {
-                    for (c2, b0, b1) in &fb.edges {
+                for ((c1, a0, a1), ea) in fa.edges.iter().zip(fa.edge_boxes()) {
+                    for ((c2, b0, b1), eb) in fb.edges.iter().zip(fb.edge_boxes()) {
+                        if !boxes_meet(ea, eb) {
+                            continue;
+                        }
                         let (a0, a1, b0, b1) = (*a0, *a1, *b0, *b1);
                         for (s, t) in intersect::curves(c1, c2) {
                             if rep_in(c1, s, a0, a1, param_eps(c1)).is_some()
@@ -3367,21 +3385,53 @@ fn boxes_meet(a: &(Vec3, Vec3), b: &(Vec3, Vec3)) -> bool {
     a.0.x <= b.1.x && b.0.x <= a.1.x && a.0.y <= b.1.y && b.0.y <= a.1.y && a.0.z <= b.1.z && b.0.z <= a.1.z
 }
 
+/// Whether the two surfaces are of kinds that meet in a [`Curve::Section`] or in several curves
+/// (never one surface: those are told apart by `intersect::surfaces`).
+fn costly(a: &Surface, b: &Surface) -> bool {
+    use Surface::{Cone, Cylinder, Plane, Sphere, Torus};
+    matches!(
+        (a, b),
+        (Cylinder { .. } | Cone { .. } | Plane { .. }, Torus { .. })
+            | (Torus { .. }, Cylinder { .. } | Cone { .. } | Plane { .. })
+            | (Cylinder { .. }, Cone { .. } | Sphere { .. })
+            | (Cone { .. } | Sphere { .. }, Cylinder { .. })
+            | (Cone { .. }, Sphere { .. })
+            | (Sphere { .. }, Cone { .. })
+    ) || match (a, b) {
+        // (Round one axis, they may be one surface.)
+        (Cylinder { frame: f, .. }, Cylinder { frame: g, .. }) | (Cone { frame: f, .. }, Cone { frame: g, .. }) => f.z.cross(g.z).length() > 1e-6,
+        _ => false,
+    }
+}
+
+/// The stretch of a line inside a box, as the box of that stretch; `None` when it misses it.
+fn in_box(origin: Vec3, dir: Vec3, b: &(Vec3, Vec3)) -> Option<(Vec3, Vec3)> {
+    let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
+    for (o, d, lo, hi) in [(origin.x, dir.x, b.0.x, b.1.x), (origin.y, dir.y, b.0.y, b.1.y), (origin.z, dir.z, b.0.z, b.1.z)] {
+        if d.abs() < 1e-12 {
+            if o < lo - 1e-6 || o > hi + 1e-6 {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((lo - o) / d, (hi - o) / d);
+        t0 = t0.max(a.min(b));
+        t1 = t1.min(a.max(b));
+    }
+    if t0 > t1 + 1e-6 || !(t0.is_finite() && t1.is_finite()) {
+        return if t0 > t1 + 1e-6 { None } else { Some(*b) };
+    }
+    let (p, q) = (origin + dir * t0, origin + dir * t1);
+    let g = v3(1e-4, 1e-4, 1e-4);
+    Some((p.min(q) - g, p.max(q) + g))
+}
+
 /// Intervals of curve `c` lying on both faces.
 fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
     let mut ts = Vec::new();
     // Breaks where the curve grazes an edge: placed badly along the curve (a curve tangent
     // to an edge meets it within round-off of the surfaces over a long stretch).
     let mut grazing: Vec<f64> = Vec::new();
-    let cbox = match c {
-        Curve::Section(_) => Some(quick_box(c, 0.0, TAU)),
-        Curve::Spline(sp) => {
-            let (lo, hi) = sp.hull_box();
-            let g = v3(1e-4, 1e-4, 1e-4);
-            Some((lo - g, hi + g))
-        }
-        _ => None,
-    };
     // The pieces kept lie on both faces, so within both faces' boxes: an edge outside
     // either can only split the curve where it is off a face, and the pieces there are
     // dropped whether split or not.
@@ -3393,6 +3443,33 @@ fn trim(c: &Curve, fa: &FaceData, fb: &FaceData) -> Vec<(f64, f64)> {
                 None => (lo, hi),
             });
         }
+    }
+    let cbox = match c {
+        Curve::Section(sec) => Some(intersect::section_box(sec, || quick_box(c, 0.0, TAU))),
+        Curve::Spline(sp) => {
+            let (lo, hi) = sp.hull_box();
+            let g = v3(1e-4, 1e-4, 1e-4);
+            Some((lo - g, hi + g))
+        }
+        Curve::Circle { .. } => {
+            let (lo, hi) = c.bounds(0.0, TAU);
+            let g = v3(1e-4, 1e-4, 1e-4);
+            Some((lo - g, hi + g))
+        }
+        &Curve::Line { origin, dir } => match &sure {
+            // (It leaves the box once: past there it is on neither face.)
+            Some(sb) => match in_box(origin, dir, sb) {
+                Some(b) => Some(b),
+                None => return Vec::new(),
+            },
+            None => None,
+        },
+    };
+    // A curve that keeps out of the faces' common box has no piece on both.
+    if let (Some(cb), Some(sb)) = (&cbox, &sure)
+        && !boxes_meet(cb, sb)
+    {
+        return Vec::new();
     }
     for f in [fa, fb] {
         for ((ec, e0, e1), eb) in f.edges.iter().zip(f.edge_boxes()) {

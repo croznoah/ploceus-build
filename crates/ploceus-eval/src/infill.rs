@@ -188,32 +188,37 @@ const BIG: f64 = 1e20;
 /// surface lies between them): the depth inside the part. Outside points get 0.
 fn depth_grid(inside: &[bool], g: &Grid) -> Vec<f64> {
     let mut d: Vec<f64> = inside.iter().map(|&i| if i { BIG } else { 0.0 }).collect();
-    let nmax = g.n.iter().copied().max().unwrap_or(1);
-    let (mut f, mut v, mut z, mut out) = (vec![0.0; nmax], vec![0usize; nmax], vec![0.0; nmax + 1], vec![0.0; nmax]);
-    for axis in 0..3 {
-        let n = g.n[axis];
-        let (a, b) = match axis {
-            0 => (1, 2),
-            1 => (0, 2),
-            _ => (0, 1),
-        };
-        for u in 0..g.n[a] {
-            for w in 0..g.n[b] {
-                let ix = |t: usize| -> usize {
-                    let mut c = [0usize; 3];
-                    c[axis] = t;
-                    c[a] = u;
-                    c[b] = w;
-                    g.idx(c[0], c[1], c[2])
-                };
-                for t in 0..n {
-                    f[t] = d[ix(t)];
-                }
-                edt_1d(&mut f[..n], &mut v[..n], &mut z[..n + 1], &mut out[..n]);
-                for t in 0..n {
-                    d[ix(t)] = f[t];
-                }
+    let [nx, ny, nz] = g.n;
+    let nmax = nx.max(ny).max(nz).max(1);
+    // Every line along one axis: `lines` of them, line `l`'s point `t` at `at(l, t)` of `d`.
+    let along = |d: &mut [f64], n: usize, lines: usize, at: &dyn Fn(usize, usize) -> usize| {
+        let (mut f, mut v, mut z, mut out) = (vec![0.0; nmax], vec![0usize; nmax], vec![0.0; nmax + 1], vec![0.0; nmax]);
+        for l in 0..lines {
+            for t in 0..n {
+                f[t] = d[at(l, t)];
             }
+            edt_1d(&mut f[..n], &mut v[..n], &mut z[..n + 1], &mut out[..n]);
+            for t in 0..n {
+                d[at(l, t)] = f[t];
+            }
+        }
+    };
+    // Along x and y a layer at a time, then along z a sheet (one y) at a time.
+    let layers: Vec<std::sync::Mutex<&mut [f64]>> = d.chunks_mut((nx * ny).max(1)).map(std::sync::Mutex::new).collect();
+    ploceus_kernel::par::map(&layers, |layer| {
+        let layer = &mut **layer.lock().unwrap();
+        along(layer, nx, ny, &|j, i| j * nx + i);
+        along(layer, ny, nx, &|i, j| j * nx + i);
+    });
+    drop(layers);
+    let sheets = ploceus_kernel::par::map(&(0..ny).collect::<Vec<_>>(), |&j| {
+        let mut sheet: Vec<f64> = (0..nz).flat_map(|k| &d[(k * ny + j) * nx..][..nx]).copied().collect();
+        along(&mut sheet, nz, nx, &|i, k| k * nx + i);
+        sheet
+    });
+    for (j, sheet) in sheets.iter().enumerate() {
+        for k in 0..nz {
+            d[(k * ny + j) * nx..][..nx].copy_from_slice(&sheet[k * nx..][..nx]);
         }
     }
     d.iter().zip(inside).map(|(&s, &i)| if i { (s.sqrt() - 0.5) * g.h } else { 0.0 }).collect()
@@ -233,22 +238,10 @@ pub fn core_of(pm: &PartModel) -> Option<Core> {
     let b = pm.body.as_ref()?;
     let (lo, hi) = b.bounds()?;
     // Asked for by the note and the bill of materials: worked out once per part and pattern.
-    thread_local! {
-        static SEEN: std::cell::RefCell<Vec<(String, Core)>> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-    let key = format!("{}|{:?}|{:?}|{:?}|{}|{}", pm.name, sp, lo, hi, b.faces.len(), pm.mass_props().map_or(0.0, |m| m.volume));
-    if let Some(c) = SEEN.with(|s| s.borrow().iter().find(|(k, _)| *k == key).map(|(_, c)| c.clone())) {
-        return Some(c);
-    }
-    let c = core_measured(sp, b, lo, hi)?;
-    SEEN.with(|s| {
-        let mut s = s.borrow_mut();
-        if s.len() > 16 {
-            s.remove(0);
-        }
-        s.push((key, c.clone()));
-    });
-    Some(c)
+    static CORES: crate::kept::Kept<Option<Core>> = crate::kept::Kept::new(64);
+    let mut key = crate::kept::Key::new(7);
+    key.text(&format!("{}|{:?}|{:?}|{:?}|{}|{}", pm.name, sp, lo, hi, b.faces.len(), pm.mass_props().map_or(0.0, |m| m.volume)));
+    CORES.get(key, || core_measured(sp, b, lo, hi), |_| true).as_ref().clone()
 }
 
 fn core_measured(sp: &InfillSpec, b: &ploceus_kernel::Body, lo: Vec3, hi: Vec3) -> Option<Core> {
@@ -262,7 +255,10 @@ fn core_measured(sp: &InfillSpec, b: &ploceus_kernel::Body, lo: Vec3, hi: Vec3) 
     // Each point stands for a cell of h³; a smooth step across the skin's edge.
     let step = |x: f64| (x / h + 0.5).clamp(0.0, 1.0);
     let (mut core, mut void) = (0.0, 0.0);
-    for k in 0..g.n[2] {
+    // (Each layer's terms found apart, then summed point by point in order.)
+    let layers: Vec<usize> = (0..g.n[2]).collect();
+    for (cores, voids) in ploceus_kernel::par::map(&layers, |&k| {
+        let (mut core, mut void) = (Vec::new(), Vec::new());
         for j in 0..g.n[1] {
             for i in 0..g.n[0] {
                 let ix = g.idx(i, j, k);
@@ -270,15 +266,19 @@ fn core_measured(sp: &InfillSpec, b: &ploceus_kernel::Body, lo: Vec3, hi: Vec3) 
                     continue;
                 }
                 let a = sp.skin - depth[ix];
-                core += step(-a);
+                core.push(step(-a));
                 // The void is the field the export meshes: in the core and empty in the pattern
                 // (the pattern lines up with the core's edge however it falls, so this is
                 // summed, not the core times the cell's emptiness).
                 if a < h {
-                    void += step(-a.max(pattern(sp, g.at(i, j, k))));
+                    void.push(step(-a.max(pattern(sp, g.at(i, j, k)))));
                 }
             }
         }
+        (core, void)
+    }) {
+        cores.iter().for_each(|x| core += x);
+        voids.iter().for_each(|x| void += x);
     }
     let cell = h * h * h;
     Some(Core { solid_fraction: fill_fraction(sp), core_volume: core * cell, void_volume: void * cell })

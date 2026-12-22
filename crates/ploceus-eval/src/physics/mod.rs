@@ -186,6 +186,18 @@ pub(crate) struct Cx<'a> {
 }
 
 impl<'a> Cx<'a> {
+    fn new(ev: &'a Ev, model: &'a Model) -> Cx<'a> {
+        Cx {
+            ev,
+            model,
+            climates: Vec::new(),
+            meshes: RefCell::new(HashMap::new()),
+            heat_runs: RefCell::new(HashMap::new()),
+            air_runs: RefCell::new(HashMap::new()),
+            diags: RefCell::new(Vec::new()),
+        }
+    }
+
     /// A part's mesh in place (made once per build).
     pub fn mesh(&self, i: usize) -> Option<std::rc::Rc<Mesh>> {
         if let Some(m) = self.meshes.borrow().get(&i) {
@@ -557,29 +569,20 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     let t0 = std::time::Instant::now();
     let (answers, notes, diags) = {
         let snapshot: &Model = model;
-        let mut cx = Cx {
-            ev,
-            model: snapshot,
-            climates: Vec::new(),
-            meshes: RefCell::new(HashMap::new()),
-            heat_runs: RefCell::new(HashMap::new()),
-            air_runs: RefCell::new(HashMap::new()),
-            diags: RefCell::new(Vec::new()),
-        };
+        let mut cx = Cx::new(ev, snapshot);
         let mut d = Vec::new();
         let cl = climates(ev, file, &mut d, &cx);
         cx.climates = cl;
         cx.diags.borrow_mut().extend(d);
         // The deferred checks, in the order they are written.
-        let mut answers: Vec<(String, CheckReport)> = Vec::new();
-        for it in &file.items {
-            let (Item::Check { expr, .. } | Item::Require { expr, .. }) = it else { continue };
-            let text = crate::expr::check_text(expr);
-            if defer(&text, expr).is_none() {
-                continue;
-            }
-            answers.push((text.clone(), answer(&cx, expr, text)));
-        }
+        let asked: Vec<(&Expr, String)> = file
+            .items
+            .iter()
+            .filter_map(|it| if let Item::Check { expr, .. } | Item::Require { expr, .. } = it { Some((expr, crate::expr::check_text(expr))) } else { None })
+            .filter(|(expr, text)| defer(text, expr).is_some())
+            .collect();
+        crate::ahead::physics(ev, snapshot, &cx.climates, &asked);
+        let answers: Vec<(String, CheckReport)> = asked.iter().map(|(expr, text)| (text.clone(), answer(&cx, expr, text.clone()))).collect();
         let mut notes = Vec::new();
         if !answers.is_empty() {
             let pass = answers.iter().filter(|a| a.1.pass == Some(true)).count();
@@ -615,6 +618,23 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     model.notes.extend(notes);
     ev.diags.extend(diags);
     crate::cache::trace(&format!("simulations: {:.1} ms", t0.elapsed().as_secs_f64() * 1e3));
+}
+
+/// Works out a deferred check, or the facts given on every build (`None`), for what it leaves
+/// in the solvers' caches.
+pub(crate) fn rehearse(ev: &Ev, model: &Model, climates: &[(String, Climate)], check: Option<&(&Expr, String)>) {
+    let mut cx = Cx::new(ev, model);
+    cx.climates = climates.to_vec();
+    match check {
+        Some((expr, text)) => {
+            answer(&cx, expr, text.clone());
+        }
+        None => {
+            heat::facts(&cx);
+            air::facts(&cx);
+            water::facts(&cx);
+        }
+    }
 }
 
 /// One deferred check.

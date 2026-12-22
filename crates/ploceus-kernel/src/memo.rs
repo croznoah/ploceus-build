@@ -155,12 +155,16 @@ impl<V: Clone> FaceMemo<V> {
         };
         let missing: Vec<usize> = (0..keys.len()).filter(|&i| out[i].is_none()).collect();
         let made = crate::par::map(&missing, |&i| make(FaceId(i as u32)));
+        // (Not what a time budget may have cut short.)
+        let keep = !crate::budget::spent();
         let mut t = self.table.lock().unwrap();
         for (&i, v) in missing.iter().zip(made) {
-            if t.len() >= self.max {
-                t.clear();
+            if keep {
+                if t.len() >= self.max {
+                    t.clear();
+                }
+                t.insert(keys[i], v.clone());
             }
-            t.insert(keys[i], v.clone());
             out[i] = Some(v);
         }
         out.into_iter().map(|v| v.expect("every face measured")).collect()
@@ -193,6 +197,9 @@ impl<V: Clone> FaceMemo<V> {
             return v.clone();
         }
         let v = make();
+        if crate::budget::spent() {
+            return v;
+        }
         let mut t = self.table.lock().unwrap();
         if t.len() >= self.max {
             t.clear();

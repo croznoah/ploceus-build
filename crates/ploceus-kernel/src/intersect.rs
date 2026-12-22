@@ -1288,6 +1288,15 @@ pub trait SectionExt {
 /// Angles in [0, 2pi) where a section's two branches meet: where the discriminant crosses
 /// zero (the curve turns there) or touches it (two loops cross, as for equal cylinders).
 pub fn section_breaks(sec: &Section) -> Vec<f64> {
+    section_sampling(sec).breaks.get_or_init(|| breaks_of(sec)).clone()
+}
+
+/// [`crate::boolean`]'s box round the whole of a section, made by `make` once.
+pub(crate) fn section_box(sec: &Section, make: impl FnOnce() -> (Vec3, Vec3)) -> (Vec3, Vec3) {
+    *section_sampling(sec).whole.get_or_init(make)
+}
+
+fn breaks_of(sec: &Section) -> Vec<f64> {
     if sec.branch == 0 {
         return section_poles(sec);
     }
@@ -1344,6 +1353,9 @@ const MEET_CHUNK: usize = 32;
 struct Sampled {
     chunks: Vec<std::sync::OnceLock<Vec<Option<Vec3>>>>,
     ends: std::sync::Mutex<Vec<(usize, bool, f64, Vec3)>>,
+    /// Its [`section_breaks`], and a box round it.
+    breaks: std::sync::OnceLock<Vec<f64>>,
+    whole: std::sync::OnceLock<(Vec3, Vec3)>,
 }
 
 impl Sampled {
@@ -1396,7 +1408,7 @@ fn section_sampling(sec: &Section) -> std::sync::Arc<Sampled> {
         h.write_i8(sec.branch);
         h.finish()
     };
-    let fresh = || Arc::new(Sampled { chunks: (0..MEET_N / MEET_CHUNK).map(|_| Default::default()).collect(), ends: Mutex::new(Vec::new()) });
+    let fresh = || Arc::new(Sampled { chunks: (0..MEET_N / MEET_CHUNK).map(|_| Default::default()).collect(), ends: Mutex::new(Vec::new()), breaks: Default::default(), whole: Default::default() });
     // `pair_cache::cold`: samples worked out afresh, and not kept.
     if crate::pair_cache::is_cold() {
         return fresh();

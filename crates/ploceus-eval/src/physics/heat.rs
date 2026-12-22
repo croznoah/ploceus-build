@@ -10,8 +10,6 @@ use ploceus_lang::units::{Dim, ZERO_C, trim};
 use ploceus_lang::Diag;
 use ploceus_sim::softening::{self, Load};
 use ploceus_sim::thermal::{self, Boundary, HeatSource, Region, ThermalOptions, ThermalPart, ThermalResult, ThermalSetup};
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
 
 /// Fans by frame size: free-air flow (m³/h) and shut-off pressure (Pa), typical 5 V / 12 V
 /// axial fans from makers' datasheets (Sunon, Noctua, Delta, GDStime).
@@ -182,13 +180,6 @@ impl HeatRun {
     }
 }
 
-type Cache = Mutex<HashMap<u64, (ThermalResult, Vec<usize>)>>;
-
-fn cache() -> &'static Cache {
-    static C: OnceLock<Cache> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 fn hash_setup(s: &ThermalSetup, opts: &ThermalOptions) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -272,16 +263,11 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     }
     let opts = ThermalOptions { max_cells: 120_000, budget: std::time::Duration::from_millis(1500), ..ThermalOptions::default() };
     let key = hash_setup(&setup, &opts);
-    if let Some((r, idx)) = cache().lock().ok().and_then(|m| m.get(&key).cloned()) {
-        return Ok(HeatRun { r, parts: idx, assumed, ambient: (amb_c, amb_what) });
-    }
-    let r = thermal::solve(&setup, &opts).map_err(|e| format!("the heat solve refused: {e}"))?;
-    if let Ok(mut m) = cache().lock() {
-        if m.len() > 64 {
-            m.clear();
-        }
-        m.insert(key, (r.clone(), index.clone()));
-    }
+    static HEAT: crate::kept::Kept<Res<ThermalResult>> = crate::kept::Kept::new(64);
+    let mut k = crate::kept::Key::new(6);
+    k.word(key);
+    let r = HEAT.get(k, || thermal::solve(&setup, &opts).map_err(|e| format!("the heat solve refused: {e}")), |r| r.is_ok());
+    let r = r.as_ref().as_ref().map_err(String::clone)?.clone();
     Ok(HeatRun { r, parts: index, assumed, ambient: (amb_c, amb_what) })
 }
 

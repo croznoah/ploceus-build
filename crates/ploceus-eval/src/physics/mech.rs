@@ -190,7 +190,7 @@ fn sweep_settings() -> SweepSettings {
 pub(crate) fn cycle(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (k, _, (a, b)) = driven(cx, args, "cycle")?;
     let (mech, index, held) = mechanism(cx, Some(k))?;
-    let sw = mech.sweep(index[k], a, b, &sweep_settings());
+    let sw = crate::kin::sweep(&mech, index[k], a, b, &sweep_settings());
     let pass = sw.lock.is_none() && sw.collisions.is_empty();
     let lines = sw.lines();
     Ok(Answer::Verdict(pass, format!("{}{} [tier: kinematic sweep, {} steps (parts checked every 3rd)]", lines.join("; "), held_text(&held), sw.samples.len())))
@@ -201,7 +201,7 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (k, j, (a, b)) = driven(cx, args, "drive_torque")?;
     let (mech, index, held) = mechanism(cx, Some(k))?;
     let (loads, text) = loads_for(cx, args, &mech)?;
-    let sw = mech.sweep(index[k], a, b, &SweepSettings { steps: 90, mesh_every: 1000, ..SweepSettings::default() });
+    let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: 90, mesh_every: 1000, ..SweepSettings::default() });
     if sw.samples.is_empty() {
         return Err("the mechanism could not be assembled at its start".into());
     }

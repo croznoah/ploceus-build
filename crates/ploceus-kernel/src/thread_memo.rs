@@ -87,7 +87,29 @@ pub(crate) fn get_or_build(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), r
             return Ok(renamed(b.placed(&m), &name, feature));
         }
     }
-    let b = build()?;
+    // Which thread of a size is modelled and which are copies follows from the order of the
+    // design's lines, and a copy differs from a modelled one in the last bits: work done early
+    // (`par::offer`) is kept by its exact place, and counts once the build gets there.
+    let at = (k, axis_bits(axis));
+    if crate::par::is_spare() {
+        if let Some((name, b)) = EARLY.lock().unwrap().get(&at) {
+            return Ok(renamed(b.clone(), name, feature));
+        }
+        let b = build()?;
+        if !crate::budget::spent() {
+            let mut t = EARLY.lock().unwrap();
+            if t.len() >= MAX {
+                t.clear();
+            }
+            t.insert(at, (feature.to_string(), b.clone()));
+        }
+        return Ok(b);
+    }
+    let early = EARLY.lock().unwrap().remove(&at);
+    let b = match early {
+        Some((name, b)) => renamed(b, &name, feature),
+        None => build()?,
+    };
     BUILT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     *BUILT_BY_SIZE.lock().unwrap().entry(k).or_insert(0) += 1;
     // A build the time budget cut into is not kept (a march in it may have stopped short).
@@ -100,6 +122,14 @@ pub(crate) fn get_or_build(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), r
     }
     t.insert(k, (feature.to_string(), *axis, b.clone()));
     Ok(b)
+}
+
+type Early = HashMap<(Key, [u64; 12]), (String, Body)>;
+/// Threads modelled by spare work, by size and exact place.
+static EARLY: LazyLock<Mutex<Early>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn axis_bits(f: &Frame) -> [u64; 12] {
+    [f.origin.x, f.origin.y, f.origin.z, f.x.x, f.x.y, f.x.z, f.y.x, f.y.y, f.y.z, f.z.x, f.z.y, f.z.z].map(f64::to_bits)
 }
 
 /// Threads modelled (rather than copied) so far in this process.

@@ -396,7 +396,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
         let back = |v: f64| if dj.turns() { v.to_degrees() } else { v };
         let u = dj.unit();
         let set = SweepSettings { steps: 120, mesh_every: 2, ..SweepSettings::default() };
-        let sw = built.mech.sweep(built.drive, conv(dj.range.0), conv(dj.range.1), &set);
+        let sw = crate::kin::sweep(&built.mech, built.drive, conv(dj.range.0), conv(dj.range.1), &set);
         checked += l.members.len() + l.closing.len();
         let cyc: Vec<String> = l.members.iter().filter(|m| on_cycle(tree, l, m)).map(|m| format!("`{m}`")).collect();
         let closes: Vec<String> = l.closing.iter().map(|c| format!("`{}` to {}", c.part, c.parent.as_deref().map_or("the frame".to_string(), |p| format!("`{p}`")))).collect();
@@ -456,7 +456,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
             // Stuck where it starts: how far it goes the other way.
             let (lo, hi) = if (lk.at - conv(dj.range.0)).abs() < 1e-6 * (1.0 + lk.at.abs()) {
                 let span = conv(dj.range.1) - conv(dj.range.0);
-                let rev = built.mech.sweep(built.drive, conv(dj.range.0), conv(dj.range.0) - span, &SweepSettings { steps: 120, mesh_every: 1000, ..SweepSettings::default() });
+                let rev = crate::kin::sweep(&built.mech, built.drive, conv(dj.range.0), conv(dj.range.0) - span, &SweepSettings { steps: 120, mesh_every: 1000, ..SweepSettings::default() });
                 (back(rev.reached.1).ceil(), dj.range.0)
             } else {
                 (dj.range.0, at.floor())

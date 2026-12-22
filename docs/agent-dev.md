@@ -250,6 +250,45 @@ try (`Fuse::mend`): the curve followed from each loose end in every pair of face
 samples builds on the Mac (about a minute for three designs) and lists the hottest functions,
 with their callers under `--stacks`.
 
+`PLOCEUS_TIMES=1 ploceus build F.weave` prints how long each stage of one build took, on any machine.
+
+### How a build is spread over the cores (ploceus_kernel::par)
+
+The threads are started once and kept. `par::map` (and `try_map`, `both`) puts its items up for
+them; a thread that waits for the last of its own items helps with work those items made and with
+nothing else. Results come back in input order, and must not depend on the number of threads: the
+`threads` relation above and `PLOCEUS_THREADS=1` check that.
+
+- **Spare work.** What a build will need later is offered to idle threads early: each part's mesh
+  and checks as soon as its body is done, the late phases (printing, physics, looks) while the parts
+  still build (`ploceus-eval/src/ahead.rs`). Spare work is dropped when its answer is no longer
+  wanted, never holds up a thread that has real work, and leaves its answer in the same memo the
+  build itself reads. Two threads that want the same answer share one run of it (`par::Doing`).
+- **Remembered answers.** Meshes, mass integrals (per face, and per edge of a face), sweeps,
+  pairs of faces, nearest points between meshes, joined parts of a mechanism, airflow solves and
+  FEA's volume meshes are kept by a fingerprint of all they depend on. A remembered answer must be the
+  answer bit for bit, so anything it reads (a tolerance, a flag, a budget) belongs in the key.
+- The simulation crate knows nothing of the kernel: `ploceus_sim::pool` takes the pool from it.
+
+### Speeding up numerical code without losing digits
+
+Four shortcuts once went into the geometry in one commit, looked harmless on every example, and
+broke eleven tests: they are written down here so they are not tried again.
+
+- **A cheaper Gauss rule.** Volume is polynomial along a spline's span; area is a square root and is
+  not. Six points in place of twenty put the area of a small loft 0.1 mm^2 off
+  (`mass.rs`, `span_rules`).
+- **Integrating along the other parameter.** Correct only where the outline closes in it. At a round
+  that shrinks to a point it does not (`closes_in_u`): one face was 800 mm^3 off.
+- **A first-derivative Newton to put a point on a surface.** It converges as fast, and near a fold
+  onto the other sheet. A pcurve's own track is the answer wherever it is already on the point.
+- **Closed forms for polynomial roots.** Where two surfaces touch, the roots are double and the sign
+  of the discriminant is round-off. The bracketing solver in `curve.rs` finds them.
+
+So: compare volume and area of every part at full precision with the commit before (they agree to
+1e-9 when nothing is wrong; mirrored faces should agree with each other), and run `scripts/check
+full`, not just the examples. The printed digits will not show it.
+
 ## scripts/dev: hot reload
 
 Register the designs, tests and fuzz cases your change is about once. After each edit to the

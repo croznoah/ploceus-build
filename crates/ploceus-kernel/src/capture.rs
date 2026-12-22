@@ -20,6 +20,15 @@ thread_local! {
     static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
+/// How deep in captured operations this thread is, to hand on to a worker.
+pub(crate) fn depth() -> u32 {
+    DEPTH.with(Cell::get)
+}
+
+pub(crate) fn set_depth(d: u32) {
+    DEPTH.with(|c| c.set(d));
+}
+
 /// A kernel operation and its arguments other than the bodies.
 #[derive(Clone, Debug)]
 pub enum Call {

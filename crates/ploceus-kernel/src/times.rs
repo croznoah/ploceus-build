@@ -19,7 +19,7 @@ fn add(name: String, from: Instant) {
 
 /// Runs `f`, counted under `name`.
 pub fn timed<R>(name: impl FnOnce() -> String, f: impl FnOnce() -> R) -> R {
-    if !*ON {
+    if !*ON || crate::par::is_spare() {
         return f();
     }
     let start = Instant::now();
@@ -31,7 +31,7 @@ pub fn timed<R>(name: impl FnOnce() -> String, f: impl FnOnce() -> R) -> R {
 /// Ends a phase: the time since this thread's last `lap` is counted under `name` (the first
 /// call, with an empty name, only starts the clock).
 pub fn lap(name: &str) {
-    if !*ON {
+    if !*ON || crate::par::is_spare() {
         return;
     }
     let now = Instant::now();
@@ -40,12 +40,17 @@ pub fn lap(name: &str) {
     }
 }
 
+/// What was counted so far (name, ms), forgotten here.
+pub fn take() -> Vec<(String, f64)> {
+    std::mem::take(&mut *ROWS.lock().unwrap())
+}
+
 /// Prints what was counted so far, and forgets it.
 pub fn report() {
     if !*ON {
         return;
     }
-    let mut rows = std::mem::take(&mut *ROWS.lock().unwrap());
+    let mut rows = take();
     rows.sort_by(|a, b| b.1.total_cmp(&a.1));
     eprintln!("times (ms; phases contain their features and checks):");
     for (name, ms) in rows.iter().filter(|r| r.1 >= 1.0) {

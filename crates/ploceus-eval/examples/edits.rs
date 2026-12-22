@@ -1,10 +1,12 @@
 //! How long a rebuild takes after a one-line edit, as the app and `ploceus mcp` do it: the
 //! design built once, then one number on one line changed and built again in the same process.
 //!
-//!     cargo run --release -p ploceus-eval --example edits -- [--per N] [--verify] F.weave...
+//!     cargo run --release -p ploceus-eval --example edits -- [--per N] [--verify] [--phases] F.weave...
 //!
 //! `--per N`: lines edited per design (spread over the file, default 6). `--verify`: each edited
 //! design is built again with every result cache cold, and must give the same digest.
+//! `--phases` (with `PLOCEUS_TIMES=1`): also the time of each phase, summed over the cold builds
+//! and over the mean rebuild of each design.
 //! One line per design: cold ms, then the median and slowest rebuild and the slowest's line.
 
 use std::time::Instant;
@@ -47,12 +49,14 @@ fn scrubbed(m: &ploceus_eval::Model) -> String {
 
 fn main() {
     let mut files = Vec::new();
-    let (mut per, mut verify) = (6usize, false);
+    let (mut per, mut verify, mut phases) = (6usize, false, false);
+    let mut spent: std::collections::BTreeMap<String, (f64, f64)> = Default::default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--per" => per = args.next().and_then(|n| n.parse().ok()).expect("--per N"),
             "--verify" => verify = true,
+            "--phases" => phases = true,
             _ => files.push(a),
         }
     }
@@ -66,6 +70,10 @@ fn main() {
             (t.elapsed().as_secs_f64() * 1e3, m)
         };
         let cold = build(&src).0;
+        let kind = |name: &str| if let Some(p) = name.strip_prefix("phase: ") { p.to_string() } else { format!("({})", name.split(':').next().unwrap_or(name)) };
+        for (name, ms) in ploceus_kernel::times::take() {
+            spent.entry(kind(&name)).or_default().0 += ms;
+        }
         let can: Vec<(usize, String)> = (0..src.lines().count()).filter_map(|k| edited(&src, k).map(|s| (k + 1, s))).collect();
         let step = (can.len() as f64 / per as f64).max(1.0);
         let mut times = Vec::new();
@@ -73,11 +81,15 @@ fn main() {
             let (line, s) = &can[(i as f64 * step) as usize];
             let (ms, m) = build(s);
             times.push((ms, *line));
+            for (name, ms) in ploceus_kernel::times::take() {
+                spent.entry(kind(&name)).or_default().1 += ms / per.min(can.len()) as f64;
+            }
             if verify {
                 let c = ploceus_kernel::pair_cache::cold(|| {
                     // A comment at the top moves every key: nothing of the rebuild cache fits.
                     ploceus_eval::uncached(|| ploceus_eval::evaluate_in(s, dir.as_deref()))
                 });
+                ploceus_kernel::times::take();
                 if scrubbed(&m) != scrubbed(&c) {
                     wrong += 1;
                     println!("  DIFFERS from a cold build: {f} with line {line} edited");
@@ -95,6 +107,14 @@ fn main() {
         println!("{cold:8.1} cold {mean:8.1} mean {mid:8.1} median {:8.1} worst (line {})  {f}", worst.0, worst.1);
     }
     println!("{colds:8.1} cold {all:8.1} mean rebuild, TOTAL{}", if verify { format!("; {wrong} differ from a cold build") } else { String::new() });
+    if phases {
+        let mut rows: Vec<_> = spent.into_iter().collect();
+        rows.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
+        println!("    cold  rebuild  phase (ms; `(feature)` and `(check)` are inside `parts and checks`)");
+        for (name, (c, e)) in rows.iter().filter(|r| r.1.0 + r.1.1 > 1.0) {
+            println!("{c:8.0} {e:8.0}  {name}");
+        }
+    }
     if wrong > 0 {
         std::process::exit(1);
     }

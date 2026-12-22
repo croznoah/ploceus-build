@@ -57,6 +57,11 @@ type Stretch = (usize, f64, f64);
 
 /// Are the two faces certain to be `GAP` or more apart? (False: they may meet.)
 pub(crate) fn apart(a: &FaceDomain, b: &FaceDomain) -> bool {
+    apart_within(a, b, MOST)
+}
+
+/// [`apart`], looking at no more than `most` pairs of pieces.
+pub(crate) fn apart_within(a: &FaceDomain, b: &FaceDomain, most: usize) -> bool {
     let (Some(mut a), Some(mut b)) = (Pieces::new(a), Pieces::new(b)) else { return false };
     let mut todo: Vec<(usize, usize)> = a.roots.iter().flat_map(|&i| b.roots.iter().map(move |&j| (i, j))).collect();
     let mut looked = 0;
@@ -66,7 +71,7 @@ pub(crate) fn apart(a: &FaceDomain, b: &FaceDomain) -> bool {
             continue;
         }
         looked += 1;
-        if looked > MOST {
+        if looked > most {
             return false;
         }
         let (dx, dy) = ((x.hi - x.lo).length(), (y.hi - y.lo).length());
@@ -292,8 +297,9 @@ fn outline(fr: &Frame, edges: &[(Curve, f64, f64)]) -> Option<Vec<Vec3>> {
             _ => return None,
         }
     }
-    // Their convex hull, by its lower and upper chains.
-    let mut flat: Vec<Vec2> = pts.iter().map(|&p| fr.to_local(p)).map(|p| v2(p.x, p.y)).collect();
+    // Their convex hull, by its lower and upper chains. (Adding zero makes a -0 a 0: sorted
+    // before it, it would put points of one x out of order, and lose a corner.)
+    let mut flat: Vec<Vec2> = pts.iter().map(|&p| fr.to_local(p)).map(|p| v2(p.x + 0.0, p.y + 0.0)).collect();
     if flat.iter().any(|p| !(p.x + p.y).is_finite()) {
         return None;
     }

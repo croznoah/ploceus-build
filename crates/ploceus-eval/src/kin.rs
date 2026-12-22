@@ -443,7 +443,7 @@ pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> 
         let Some(d) = spec_of[i] else { continue };
         let conv = |v: f64| if j.turns() { v.to_radians() } else { v };
         let set = SweepSettings { steps: 90, ..SweepSettings::default() };
-        let sw = m.sweep(d, conv(j.range.0), conv(j.range.1), &set);
+        let sw = sweep(&m, d, conv(j.range.0), conv(j.range.1), &set);
         let lines = sw.lines();
         let span = spans.iter().find(|s| s.0 == j.part).map_or(Span::default(), |s| s.1);
         let mut parts: Vec<String> = Vec::new();
@@ -507,4 +507,29 @@ fn axis_word(d: Vec3) -> String {
         }
     }
     format!("({}, {}, {})", trim(r2(d.x)), trim(r2(d.y)), trim(r2(d.z)))
+}
+
+/// `mech.sweep(…)`, remembered: most edits leave a mechanism and the parts on it as they were.
+pub(crate) fn sweep(mech: &Mechanism, drive: usize, from: f64, to: f64, set: &SweepSettings) -> std::sync::Arc<ploceus_sim::kinematics::Sweep> {
+    static SWEPT: crate::kept::Kept<ploceus_sim::kinematics::Sweep> = crate::kept::Kept::new(64);
+    let mut k = crate::kept::Key::new(3);
+    let mesh = |k: &mut crate::kept::Key, m: &Option<ploceus_sim::dynamics::TriMesh>| match m {
+        Some(m) => k.mesh(&m.positions, &m.triangles),
+        None => k.word(u64::MAX),
+    };
+    k.word(mech.links.len() as u64);
+    for l in &mech.links {
+        k.text(&l.name);
+        k.num(l.mass);
+        k.point(l.center);
+        mesh(&mut k, &l.mesh);
+    }
+    mesh(&mut k, &mech.ground_mesh);
+    k.text(&mech.ground_name);
+    // (Printed numbers read back as they were.)
+    k.text(&format!("{:?} {set:?}", mech.joints));
+    k.word(drive as u64);
+    k.num(from);
+    k.num(to);
+    SWEPT.get(k, || mech.sweep(drive, from, to, set), |_| true)
 }

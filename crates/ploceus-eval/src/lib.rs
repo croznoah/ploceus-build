@@ -422,6 +422,9 @@ pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
 /// Build a design, or one of its variants (`variant`: its name and param values).
 pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&variant::Given>) -> Model {
     let t0 = Instant::now();
+    ploceus_sim::pool::lend(|n, piece| {
+        ploceus_kernel::par::map(&(0..n).collect::<Vec<_>>(), |&i| piece(i));
+    });
     if variant.is_none() {
         cache::built_clear();
     }
@@ -585,66 +588,105 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let merged = (!plan.single()).then(|| plan.merged());
     let file = merged.as_ref().map_or(file, |m| &m.0);
     let units: Vec<usize> = merged.as_ref().map_or_else(Vec::new, |m| m.1.clone());
-    ahead::phases(ev, file);
-    lap("phase: ahead");
-    validate::parts(ev, file);
+    let ahead = ahead::Phases::new(ev, src, file, &units, model);
+    after(ev, src, file, &units, model, &|p| ahead.at(p));
+}
+
+/// The parts of [`after`] that take time, in the order they come.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum Phase {
+    Validate,
+    Overlaps,
+    Motion,
+    Loops,
+    Locked,
+    Loads,
+    Walls,
+    Uses,
+    Openings,
+    Settle,
+    Hardware,
+    Gaps,
+    Hollows,
+    Printing,
+    Simulations,
+    Physics,
+}
+
+/// The phases that look at the finished parts. `go`: whether to do one, asked as it is
+/// reached ([`ahead::Phases`] does some on their own, for what they leave remembered).
+pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model: &mut Model, go: &dyn Fn(Phase) -> bool) {
+    use ploceus_kernel::times::lap;
+    if go(Phase::Validate) {
+        validate::parts(ev, file);
+    }
     lap("phase: validate");
-    let (pairs, clashes) = overlaps(ev, file);
+    let (pairs, clashes) = if go(Phase::Overlaps) { overlaps(ev, file) } else { (0, 0) };
     lap("phase: overlaps");
-    let joints = scoped(ev, file, &units, motion::joints);
+    let joints = scoped(ev, file, units, motion::joints);
     // A part's second joint line closes a loop: the loop's parts are traced together.
     let (joints, closing) = loops::split(joints);
     let found = loops::find(ev, file, &joints, closing);
     let on_loops = loops::members(&found);
     let free: Vec<motion::Joint> = joints.iter().filter(|j| !on_loops.contains(&j.part)).cloned().collect();
-    let (moving, snapped) = motion::check(ev, file, model, &free);
+    let (moving, snapped) = if go(Phase::Motion) { motion::check(ev, file, model, &free) } else { (0, Vec::new()) };
     lap("phase: motion");
-    let moving = moving + loops::check(ev, file, model, &joints, &found);
+    let moving = moving + if go(Phase::Loops) { loops::check(ev, file, model, &joints, &found) } else { 0 };
     lap("phase: loops");
     model.loop_joints = found.iter().flat_map(|l| l.closing.iter().cloned()).collect();
-    model.notes.extend(motion::locked(ev, file, &snapped));
+    if go(Phase::Locked) {
+        model.notes.extend(motion::locked(ev, file, &snapped));
+    }
     lap("phase: locked");
     // The loads before what reads them: `print: auto` weighs the load paths (snap hooks, springs
     // and the printing pick the same side), and a part held up by another is let go with the
     // loads written on it.
-    let (cases, load_diags) = loads::read(ev, file);
+    let (cases, load_diags) = if go(Phase::Loads) { loads::read(ev, file) } else { Default::default() };
     model.loads = cases;
     lap("phase: loads");
-    let hooks = snaps::facts(ev, file, model);
-    model.notes.extend(hooks);
-    lap("phase: snap facts");
-    checks::thin_walls(ev, file);
-    lap("phase: thin walls");
-    model.notes.extend(checks::thread_pairs(ev, file));
-    let (uses, meshes) = checks::use_notes(ev);
+    if go(Phase::Walls) {
+        let hooks = snaps::facts(ev, file, model);
+        model.notes.extend(hooks);
+        lap("phase: snap facts");
+        checks::thin_walls(ev, file);
+        lap("phase: thin walls");
+        model.notes.extend(checks::thread_pairs(ev, file));
+    }
+    let (uses, meshes) = if go(Phase::Uses) { checks::use_notes(ev) } else { (Vec::new(), ev.parts.iter().map(|_| None).collect()) };
     model.notes.extend(uses);
     lap("phase: use notes");
     model.joints = joints;
     let screwed = screw_paths(ev, file, model);
     lap("phase: screw paths");
-    blocked_openings(ev, file);
-    floor_openings(ev, file);
-    lift_out(ev, file);
-    lap("phase: openings and lift out");
-    model.notes.extend(port_reach(ev, file));
-    ev.diags.extend(looks::unstated(src, model, file));
-    model.notes.extend(looks::outline_notes(ev, model));
-    model.notes.extend(on_the_table(ev, file));
-    lap("phase: looks, table");
-    let let_go = settle::settle(ev, file, model, &meshes, &screwed);
+    if go(Phase::Openings) {
+        blocked_openings(ev, file);
+        floor_openings(ev, file);
+        lift_out(ev, file);
+        lap("phase: openings and lift out");
+        model.notes.extend(port_reach(ev, file));
+        ev.diags.extend(looks::unstated(src, model, file));
+        model.notes.extend(looks::outline_notes(ev, model));
+        model.notes.extend(on_the_table(ev, file));
+        lap("phase: looks, table");
+    }
+    let let_go = if go(Phase::Settle) { settle::settle(ev, file, model, &meshes, &screwed) } else { 0 };
     lap("phase: settle");
     ev.screwed = screwed.clone();
-    let bom = if units.is_empty() {
+    let bom = if !go(Phase::Hardware) {
+        Vec::new()
+    } else if units.is_empty() {
         hardware::check(ev, file, model)
     } else {
-        let mut bought = scoped(ev, file, &units, |ev, f| hardware::check_lines(ev, f, model));
+        let mut bought = scoped(ev, file, units, |ev, f| hardware::check_lines(ev, f, model));
         let mut all = hardware::part_lines(ev);
         all.append(&mut bought);
         all
     };
     // A cut into the wall of a hole a bolt, screw or hinge goes through (W0731).
-    let bolts = scoped(ev, file, &units, hardware::bolt_axes);
-    holewall::check(ev, file, model, &bolts);
+    if go(Phase::Hardware) {
+        let bolts = scoped(ev, file, units, hardware::bolt_axes);
+        holewall::check(ev, file, model, &bolts);
+    }
     lap("phase: hardware");
     if let Some(n) = hardware::note(&bom) {
         model.notes.push(n);
@@ -742,7 +784,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
             .collect();
         model.notes.push(Note::new("N0111", format!("sharp outside edges running into the rounds on `{}`: {total} ({})", pm.name, text.join("; "))));
     }
-    let near = gaps(ev);
+    let near = if go(Phase::Gaps) { gaps(ev) } else { Vec::new() };
     lap("phase: sharp edges, gaps");
     if !near.is_empty() {
         model.notes.push(Note::new("N0110", format!("gaps between parts: {}", near.join("; "))));
@@ -751,7 +793,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     // in them: their fit is unchecked. Listed with their sizes, to compare with what goes in.
     // A part that moves on a joint is not modelled the way it is used (a lid printed open).
     let moving: Vec<String> = model.joints.iter().map(|j| j.part.clone()).collect();
-    let (mut empty, holders) = hollows::find(ev, file, src, &moving);
+    let (mut empty, holders) = if go(Phase::Hollows) { hollows::find(ev, file, src, &moving) } else { Default::default() };
     ev.diags.extend(holders);
     // A held device (a phone in a stand) whose socket is not modelled: charging in place is
     // untested (`sockets`).
@@ -774,13 +816,19 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     ev.diags.extend(load_diags);
     // Printing: how each part lies, what it needs, its mass; checks that read it, again with
     // the loads (before the simulations fill in the checks that waited for them).
-    printing::finish(ev, file, model, &meshes);
+    if go(Phase::Printing) {
+        printing::finish(ev, file, model, &meshes);
+    }
     lap("phase: printing");
     // The structural simulations read the loads: the checks that waited for them, and facts.
-    sim::run(ev, file, model);
+    if go(Phase::Simulations) {
+        sim::run(ev, file, model);
+    }
     lap("phase: simulations");
     // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
-    physics::run(ev, file, model);
+    if go(Phase::Physics) {
+        physics::run(ev, file, model);
+    }
     lap("phase: physics");
     if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
         model.notes.push(Note::new("N0103", model.printer.summary()));
@@ -843,9 +891,9 @@ fn gaps(ev: &Ev) -> Vec<String> {
             pairs.push((i, j, reach));
         }
     }
-    let trees: Vec<std::sync::OnceLock<Option<TriTree>>> = (0..n).map(|_| Default::default()).collect();
+    let trees: Vec<std::sync::OnceLock<Option<std::sync::Arc<KeptTree>>>> = (0..n).map(|_| Default::default()).collect();
     let pts: Vec<std::sync::OnceLock<Vec<Vec3>>> = (0..n).map(|_| Default::default()).collect();
-    let tree = |k: usize| trees[k].get_or_init(|| mesh(k).map(TriTree::new)).as_ref();
+    let tree = |k: usize| trees[k].get_or_init(|| mesh(k).map(tree_of)).as_ref();
     let points = |k: usize| pts[k].get_or_init(|| mesh(k).map_or_else(Vec::new, edge_points)).as_slice();
     let key = |&(i, j, reach): &(usize, usize, f64)| reads::Fp::new("gap").key(ev.parts.body(i)).key(ev.parts.body(j)).num(reach).end();
     // The distance, where it is, and where they touch in words.
@@ -1080,10 +1128,23 @@ pub(crate) fn web_around(body: &Body, name: &str, axis: Vec3, reach: f64) -> Opt
 /// The smallest distance from a vertex of `a` to a triangle of `b` (within `reach`), and the
 /// midpoint of that shortest segment.
 pub(crate) fn nearest(a: &ploceus_kernel::Mesh, b: &ploceus_kernel::Mesh, reach: f64, touch: &mut Vec<Vec3>) -> (f64, Vec3) {
+    static FOUND: kept::Kept<(f64, Vec3, Vec<Vec3>)> = kept::Kept::new(512);
     let Some(bb) = mesh_box(b) else { return (f64::INFINITY, Vec3::default()) };
-    let tree = TriTree::new(b);
-    let pts = edge_points(a);
-    nearest_with(&pts, &tree, bb, reach, touch)
+    let mut k = kept::Key::new(6);
+    k.mesh(&a.positions, &a.triangles);
+    k.mesh(&b.positions, &b.triangles);
+    k.num(reach);
+    let found = FOUND.get(
+        k,
+        || {
+            let mut touch = Vec::new();
+            let (d, m) = nearest_with(&edge_points(a), &tree_of(b), bb, reach, &mut touch);
+            (d, m, touch)
+        },
+        |_| true,
+    );
+    touch.extend_from_slice(&found.2);
+    (found.0, found.1)
 }
 
 fn nearest_with(pts: &[Vec3], tree: &TriTree, bb: (Vec3, Vec3), reach: f64, touch: &mut Vec<Vec3>) -> (f64, Vec3) {
@@ -1139,6 +1200,34 @@ struct TriNode {
     a: i32,
     b: u32,
     mid: u32,
+}
+
+/// The tree of a mesh, kept by the mesh's content: the phases that look at the parts ask for the
+/// same ones, and an edit leaves most parts as they were.
+pub(crate) fn tree_of(m: &ploceus_kernel::Mesh) -> std::sync::Arc<KeptTree> {
+    static TREES: kept::Kept<KeptTree> = kept::Kept::new(192);
+    let mut k = kept::Key::new(4);
+    k.mesh(&m.positions, &m.triangles);
+    TREES.get(k, || KeptTree { tree: TriTree::new(m), near: Default::default() }, |_| true)
+}
+
+/// A `TriTree`, and the faster one for many questions (`neartree`) once someone needs it.
+pub(crate) struct KeptTree {
+    tree: TriTree,
+    near: std::sync::OnceLock<neartree::NearTree>,
+}
+
+impl KeptTree {
+    pub(crate) fn near(&self) -> &neartree::NearTree {
+        self.near.get_or_init(|| neartree::NearTree::new(&self.tree.tris))
+    }
+}
+
+impl std::ops::Deref for KeptTree {
+    type Target = TriTree;
+    fn deref(&self) -> &TriTree {
+        &self.tree
+    }
 }
 
 pub(crate) struct TriTree {

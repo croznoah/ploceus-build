@@ -29,6 +29,10 @@ pub(crate) fn on() -> bool {
     ON.with(|c| c.get())
 }
 
+pub(crate) fn set(on: bool) {
+    ON.with(|c| c.set(on));
+}
+
 /// `f` with blends' open ends cut by the faces they run into.
 pub(crate) fn with<R>(f: impl FnOnce() -> R) -> R {
     let was = ON.with(|c| c.replace(true));

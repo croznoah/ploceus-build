@@ -12,7 +12,7 @@
 //!   outside). Either may name a feature (`clearance(lid.skirt, box.cavity)`).
 
 use crate::checks::pt;
-use crate::{Ev, PartModel, TriTree};
+use crate::{Ev, PartModel};
 use ploceus_geom::Vec3;
 use ploceus_kernel::{Body, Mesh, MeshParams};
 use ploceus_lang::ast::{Arg, Expr};
@@ -113,7 +113,7 @@ fn side(sa: &[Sample], ba: &Body, mb: &Mesh, bb: &Body, reach: f64) -> Side {
     let Some((mb_lo, mb_hi)) = crate::mesh_box(mb) else {
         return Side::default();
     };
-    let tree = TriTree::new(mb);
+    let tree = crate::tree_of(mb);
     let rays = crate::checks::Bvh::new(mb.clone());
     let inside = |p: Vec3| {
         let odd = |d: Vec3| rays.count_hits(p, d, 1e-6) % 2 == 1;

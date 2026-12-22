@@ -6,6 +6,7 @@
 //! Each module is owned by one workstream; keep cross-module edits small.
 
 pub mod budget;     // time/step budgets shared by every solver
+pub mod pool;       // threads lent to the solvers
 pub mod material;   // printed-material table (orthotropic, S-N, creep, thermal)
 pub mod tetmesh;    // tetrahedral mesher from a closed triangle mesh
 pub mod fea;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement

@@ -11,10 +11,12 @@
 //! With one thread, or with the cache off, nothing is done ahead.
 
 use crate::reads::{Dep, Key, Reads};
-use crate::{Ev, PartModel};
+use crate::{Ev, Model, PartModel, Phase};
 use ploceus_lang::Diag;
 use ploceus_lang::ast::{File, Item, Part};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 /// Lines whose answer depends on how much gets done in a stretch of wall-clock time: they are
 /// left to run on their own, as they would otherwise share the cores.
@@ -44,22 +46,45 @@ fn on() -> bool {
 }
 
 /// Runs `f` on every item at once, each on a thread set up as this one: the same printer and
-/// loads. The threads share the cores (a long one gets them all once the others are done).
-fn each<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let (printer, loads, all) = (crate::printer::current(), crate::printing::loads(), ploceus_kernel::par::threads());
-    let limit = ploceus_kernel::budget::feature_limit();
-    ploceus_kernel::par::map(items, |x| {
-        crate::printer::set(printer.clone());
-        crate::printing::set_loads(loads.clone());
+/// loads. The thread is left as it was: it may be this one, or one in the middle of another
+/// item.
+pub(crate) fn each<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let setup = Setup::here();
+    ploceus_kernel::par::map(items, |x| setup.run(|| f(x)))
+}
+
+/// What the evaluator keeps per thread and work done elsewhere needs.
+struct Setup {
+    printer: crate::printer::Printer,
+    loads: Vec<crate::loads::LoadCase>,
+    limit: std::time::Duration,
+}
+
+impl Setup {
+    fn here() -> Setup {
+        Setup { printer: crate::printer::current(), loads: crate::printing::loads(), limit: ploceus_kernel::budget::feature_limit() }
+    }
+    /// Runs `f` on this thread set up so, and leaves the thread as it was.
+    fn run<R>(&self, f: impl FnOnce() -> R) -> R {
+        let was = (crate::printer::set(self.printer.clone()), crate::printing::loads(), crate::validate::timed_out(), crate::cache::last_built());
+        crate::printing::set_loads(self.loads.clone());
         crate::validate::reset();
-        ploceus_kernel::budget::with_feature_limit(limit, || ploceus_kernel::par::with_threads(all, || f(x)))
-    })
+        let r = ploceus_kernel::budget::with_feature_limit(self.limit, f);
+        crate::printer::set(was.0);
+        crate::printing::set_loads(was.1);
+        crate::validate::reset();
+        if was.2 {
+            crate::validate::set_timed_out();
+        }
+        crate::cache::set_built(was.3);
+        r
+    }
 }
 
 impl Ev {
     /// A copy to work on another thread with: all that is built and named so far, its own notes,
     /// and no problems.
-    fn copy(&self) -> Ev {
+    pub(crate) fn copy(&self) -> Ev {
         let reads = Reads::new();
         Ev {
             vars: self.vars.with(&reads),
@@ -194,29 +219,77 @@ impl Ahead {
     }
 }
 
-/// Before the phases that look at the finished parts: runs those that read nothing but the
-/// parts and the file, all at once, for what they remember about each body and pair.
-pub(crate) fn phases(ev: &Ev, file: &File) {
-    if !on() {
-        return;
+/// Before the deferred checks are answered in order: works them all out at once, for what each
+/// leaves in the solvers' caches.
+pub(crate) fn physics(ev: &Ev, model: &Model, climates: &[(String, crate::physics::Climate)], checks: &[(&ploceus_lang::ast::Expr, String)]) {
+    if on() && !checks.is_empty() {
+        let all: Vec<_> = checks.iter().map(Some).chain([None]).collect();
+        each(&all, |c| crate::physics::rehearse(&ev.copy(), model, climates, *c));
     }
-    type Job<'a> = Box<dyn Fn(&mut Ev) + Sync + 'a>;
-    let jobs: Vec<Job> = vec![
-        Box::new(|ev| crate::validate::parts(ev, file)),
-        Box::new(|ev| crate::checks::thin_walls(ev, file)),
-        Box::new(|ev| {
-            crate::overlaps(ev, file);
-        }),
-        Box::new(|ev| {
-            crate::gaps(ev);
-        }),
-        // The mesh of the one is the other's.
-        Box::new(|ev| {
-            let (_, meshes) = crate::checks::use_notes(ev);
-            for (i, m) in meshes.iter().enumerate().filter(|(i, _)| !ev.parts[*i].reference && !ev.parts[*i].fixed) {
-                crate::printing::part_print(&ev.parts[i], &[], m.as_ref());
+}
+
+/// The phases that look at the finished parts ([`crate::after`]), done by idle threads while
+/// the build goes through them in order: each on a copy of its own, for what it leaves in the
+/// caches. The build meets a result there, or one being worked out (it then waits for it, and
+/// helps), or works it out itself.
+pub(crate) struct Phases {
+    /// The phase the build is at.
+    at: Arc<AtomicUsize>,
+    _offer: Option<ploceus_kernel::par::Offer>,
+}
+
+/// What is done as one piece: the phase it is for, and those it needs something of.
+const PIECES: [(Phase, &[Phase]); 11] = [
+    (Phase::Walls, &[]),
+    (Phase::Overlaps, &[]),
+    (Phase::Uses, &[]),
+    (Phase::Motion, &[]),
+    (Phase::Settle, &[Phase::Loads, Phase::Uses]),
+    (Phase::Gaps, &[]),
+    (Phase::Loops, &[]),
+    (Phase::Locked, &[]),
+    (Phase::Physics, &[Phase::Loads, Phase::Uses, Phase::Settle]),
+    (Phase::Hardware, &[Phase::Loads]),
+    (Phase::Openings, &[Phase::Loads, Phase::Uses]),
+];
+
+impl Phases {
+    pub fn new(ev: &Ev, src: &str, file: &File, units: &[usize], model: &Model) -> Phases {
+        let at = Arc::new(AtomicUsize::new(0));
+        if !on() || ploceus_kernel::par::is_spare() {
+            return Phases { at, _offer: None };
+        }
+        let given = Arc::new((ev.copy(), src.to_string(), file.clone(), units.to_vec(), model.clone(), Setup::here()));
+        let (now, next) = (at.clone(), AtomicUsize::new(0));
+        let _offer = ploceus_kernel::par::offer(move || {
+            loop {
+                let (phase, with) = *PIECES.get(next.fetch_add(1, Ordering::Relaxed))?;
+                if phase as usize <= now.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let given = given.clone();
+                return Some(Box::new(move || {
+                    let (ev, src, file, units, model, setup) = &*given;
+                    setup.run(|| {
+                        let mut ev = ev.copy();
+                        crate::after(&mut ev, src, file, units, &mut model.clone(), &|p| p == phase || with.contains(&p));
+                        if phase == Phase::Uses {
+                            // Printing starts from the mesh made here.
+                            let (_, meshes) = crate::checks::use_notes(&mut ev);
+                            for (i, m) in meshes.iter().enumerate().filter(|(i, _)| !ev.parts[*i].reference && !ev.parts[*i].fixed) {
+                                crate::printing::part_print(&ev.parts[i], &[], m.as_ref());
+                            }
+                        }
+                    });
+                }));
             }
-        }),
-    ];
-    each(&jobs, |job| job(&mut ev.copy()));
+        });
+        Phases { at, _offer }
+    }
+
+    /// The build has come to phase `p`.
+    pub fn at(&self, p: Phase) -> bool {
+        self.at.store(p as usize, Ordering::Relaxed);
+        true
+    }
 }

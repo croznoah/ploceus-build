@@ -1237,7 +1237,50 @@ fn free_rigid_motions(nodes: &[P3], proj: &[[f64; 9]]) -> Vec<String> {
     out
 }
 
-pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<(Model, TetMesh), FeaError> {
+/// Meshes made lately, by all they were made from: every load case of a part starts from the same.
+static MESHES: std::sync::Mutex<Vec<([u64; 2], std::sync::Arc<TetMesh>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Tetrahedra kept in `MESHES` in all (some 30 bytes each).
+const MESHES_TETS: usize = 500_000;
+
+/// `tetrahedralize`, or the mesh it gave for the same surface, sizes and caps. The deadline is no
+/// part of that: it decides only whether a mesh is finished, never which.
+fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Result<std::sync::Arc<TetMesh>, MeshError> {
+    let mut key = [0x243f_6a88_85a3_08d3u64, 0x1319_8a2e_0370_7344];
+    let mut word = |x: u64| {
+        let mix = |a: u64, k: u64| {
+            let m = a as u128 * k as u128;
+            (m as u64) ^ (m >> 64) as u64
+        };
+        key = [
+            mix(key[0] ^ x, 0x9e37_79b9_7f4a_7c15).wrapping_add(0xa409_3822_299f_31d1),
+            mix(key[1].rotate_left(29) ^ x, 0xd6e8_feb8_6659_fd93).wrapping_add(0x082e_fa98_ec4e_6c89),
+        ];
+    };
+    word(problem.vertices.len() as u64);
+    problem.vertices.iter().flatten().for_each(|x| word(x.to_bits()));
+    word(problem.triangles.len() as u64);
+    problem.triangles.iter().flatten().for_each(|&i| word(i as u64));
+    let SizeGrid { origin, cell, dims, vals } = size;
+    origin.iter().chain([cell]).chain(vals).for_each(|x| word(x.to_bits()));
+    dims.iter().for_each(|&n| word(n as u64));
+    let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap } = opts;
+    [*max_tets, *max_rounds, *strict_cap as usize].iter().for_each(|&n| word(n as u64));
+
+    let kept = || MESHES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, m)) = kept().iter().find(|m| m.0 == key) {
+        return Ok(m.clone());
+    }
+    let made = std::sync::Arc::new(tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, opts)?);
+    let mut all = kept();
+    all.push((key, made.clone()));
+    while all.iter().map(|m| m.1.tets.len()).sum::<usize>() > MESHES_TETS {
+        all.remove(0);
+    }
+    Ok(made)
+}
+
+pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<(Model, std::sync::Arc<TetMesh>), FeaError> {
     problem.material.validate().map_err(FeaError::Material)?;
     if problem.supports.is_empty() {
         return Err(FeaError::NoSupports);
@@ -1258,7 +1301,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
             }
         }
     }
-    let lin = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, ..Default::default() })?;
+    let lin = mesh_of(problem, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, ..Default::default() })?;
     let mut mesh = QuadMesh::from_linear(&lin);
     let curved = match &problem.options.surface {
         Some(sf) => curve_to_surface(&mut mesh, sf.0.as_ref()),
@@ -2113,7 +2156,7 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
     let mut u = vec![0.0; dim];
     let cg = solve_system(&model, &model.f, &mut u, problem.options.solver_tolerance, deadline);
     let solve_time = t1.elapsed();
-    Ok(StaticSolve { model, u, cg, mesh_stats: lin.stats, mesh_time, solve_time })
+    Ok(StaticSolve { model, u, cg, mesh_stats: lin.stats.clone(), mesh_time, solve_time })
 }
 
 /// Solve K u = f with AMG-preconditioned CG (block-Jacobi CG as a fallback).
@@ -2632,6 +2675,34 @@ fn estimate_next(old: &SizeGrid, new: &SizeGrid, last_tets: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_mesh_is_the_mesh_a_fresh_run_makes() {
+        let (l, w) = (20.0, 4.0);
+        let vertices: Vec<P3> = (0..8).map(|i| [if i & 1 != 0 { l } else { 0.0 }, if i & 2 != 0 { w } else { 0.0 }, if i & 4 != 0 { w } else { 0.0 }]).collect();
+        let triangles = vec![[0, 2, 3], [0, 3, 1], [4, 5, 7], [4, 7, 6], [0, 1, 5], [0, 5, 4], [2, 6, 7], [2, 7, 3], [0, 4, 6], [0, 6, 2], [1, 3, 7], [1, 7, 5]];
+        let material = Elastic::isotropic(2000.0, 0.35, 1270.0);
+        let supports = vec![Support::fixed("wall", vec![8, 9])];
+        let case = |f: P3| FeaProblem {
+            vertices: vertices.clone(),
+            triangles: triangles.clone(),
+            material: material.clone(),
+            supports: supports.clone(),
+            loads: vec![Load::force("tip", vec![10, 11], f)],
+            options: FeaOptions { adaptive: false, ..Default::default() },
+        };
+        let (lo, hi) = bbox(&vertices);
+        let size = SizeGrid::uniform(lo, hi, 1.7, 24);
+        let opts = TetMeshOptions::default();
+        let (down, side) = (case([0.0, 0.0, -5.0]), case([0.0, 3.0, 0.0]));
+        let one = mesh_of(&down, &size, &opts).unwrap();
+        let two = mesh_of(&side, &size, &TetMeshOptions { deadline: Some(Instant::now() + Duration::from_secs(60)), ..opts.clone() }).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&one, &two), "another load case shares the mesh");
+        let fresh = tetmesh::tetrahedralize(&vertices, &triangles, &size, &opts).unwrap();
+        assert!(one.points == fresh.points && one.tets == fresh.tets, "and it is the one a fresh run makes");
+        let finer = mesh_of(&down, &SizeGrid::uniform(lo, hi, 1.2, 24), &opts).unwrap();
+        assert!(finer.tets.len() > one.tets.len(), "other sizes make their own");
+    }
 
     #[test]
     fn element_stiffness_is_symmetric_with_rigid_null_space() {

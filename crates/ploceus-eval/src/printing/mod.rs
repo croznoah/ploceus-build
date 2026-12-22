@@ -133,6 +133,15 @@ fn print_key(pm: &PartModel) -> Option<Key> {
     Some(Fp::new("lying").key(body_key(pm.body.as_ref()?)).debug(&settings(&p, &material_of(pm, &p))).end())
 }
 
+/// What every side's analysis starts from, for the body with this [`print_key`].
+fn prepare(key: Key, body: &ploceus_kernel::Body, seed: Option<&Mesh>) -> Arc<Prepared> {
+    static KEPT: crate::kept::Kept<Prepared> = crate::kept::Kept::new(48);
+    let mut k = crate::kept::Key::new(0x7072_696e);
+    k.word(key.0);
+    k.word(key.1);
+    KEPT.get(k, || Prepared::new(body, seed.cloned().unwrap_or_else(|| ploceus_kernel::tessellate(body, &MESH))), |_| true)
+}
+
 /// The analysis of `pm` lying on `side`, worked out once per build. `seed`: its mesh, when the
 /// caller has it.
 fn analysis(pm: &PartModel, side: &str, seed: Option<&Mesh>) -> Option<Analysis> {
@@ -159,7 +168,7 @@ fn analyses(pm: &PartModel, key: Key, sides: &[&str], seed: Option<&Mesh>) {
         let made = crate::cache::memo_all(
             &todo,
             |&k| Fp::new("side").key(key).int(k).end(),
-            |&k| analyse::analyse(prepared.get_or_init(|| Arc::new(Prepared::new(body, seed.cloned().unwrap_or_else(|| ploceus_kernel::tessellate(body, &MESH))))), SIDES[k], &s),
+            |&k| analyse::analyse(prepared.get_or_init(|| prepare(key, body, seed)), SIDES[k], &s),
         );
         for (k, a) in todo.into_iter().zip(made) {
             done[k] = Some(a);
@@ -173,7 +182,7 @@ fn prepared(pm: &PartModel, seed: Option<&Mesh>) -> Option<Arc<Prepared>> {
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
         let kept = c.entry(key).or_default();
-        Some(kept.prepared.get_or_init(|| Arc::new(Prepared::new(body, seed.cloned().unwrap_or_else(|| ploceus_kernel::tessellate(body, &MESH))))).clone())
+        Some(kept.prepared.get_or_init(|| prepare(key, body, seed)).clone())
     })
 }
 
@@ -734,7 +743,7 @@ fn slot_bridge_fix(ev: &Ev, i: usize, pp: &PartPrint, issue: &analyse::Issue, jo
 /// normal's height under `steep` (0.5: steeper than 60 degrees, a sharp edge; 0.8: a 45 degree
 /// chamfer too, whose bed edge still flares, only further in). Each as (end, end, the bed face,
 /// the feature of the face beside).
-fn sharp_bed_edges(body: &ploceus_kernel::Body, m: &Mesh, rot: Rot, steep: f64) -> Vec<(Vec3, Vec3, String, String)> {
+fn sharp_bed_edges(body: &ploceus_kernel::Body, m: &Mesh, rot: Rot, steep: f64) -> Vec<BedEdge> {
     let q: Vec<Vec3> = m.positions.iter().map(|&x| rot.apply(x)).collect();
     let bed = q.iter().map(|v| v.z).fold(f64::MAX, f64::min);
     let on_bed = |t: &[u32; 3]| t.iter().all(|&v| q[v as usize].z < bed + 1e-3);
@@ -760,15 +769,20 @@ fn sharp_bed_edges(body: &ploceus_kernel::Body, m: &Mesh, rot: Rot, steep: f64) 
             if on_bed(to) && normal(to).z < -0.999 {
                 continue;
             }
-            if normal(to).z.abs() < steep {
+            let rise = normal(to).z.abs();
+            if rise < steep {
                 let fa = &body.faces[m.tri_face[k].ix()].tag;
                 let fb = &body.faces[m.tri_face[o].ix()].tag;
-                sharp.push((m.positions[a as usize], m.positions[b as usize], fa.to_string(), fb.feature.clone()));
+                sharp.push((m.positions[a as usize], m.positions[b as usize], fa.to_string(), fb.feature.clone(), rise));
             }
         }
     }
     sharp
 }
+
+/// A mesh edge where the bed face ends: its ends, the bed face, the feature beside it, and how
+/// level the face beside it is (0: a wall).
+type BedEdge = (Vec3, Vec3, String, String, f64);
 
 /// The bed edges W0755 measures from: the face beside rises steeper than about 37 degrees (a
 /// wall, or a chamfer, which moves the edge in but leaves it flaring).
@@ -789,9 +803,9 @@ struct FootHit {
 
 /// The sharp bed edges with another part (one of `trees`) closer beside them than `reach`, the
 /// nearest point for each bed face and feature beside it, in the order first met.
-fn foot_hits(sharp: &[(Vec3, Vec3, String, String)], trees: &[(usize, crate::TriTree)], reach: f64, up: Vec3, skip: &[String]) -> Vec<FootHit> {
+fn foot_hits(sharp: &[BedEdge], trees: &[(usize, std::sync::Arc<crate::KeptTree>)], reach: f64, up: Vec3, skip: &[String]) -> Vec<FootHit> {
     let mut out: Vec<FootHit> = Vec::new();
-    for (a, b, face, feat) in sharp {
+    for (a, b, face, feat, _) in sharp {
         if skip.contains(feat) {
             continue;
         }
@@ -834,7 +848,7 @@ enum Judged {
 
 /// Judge a chamfered copy (`body`) of part `pp`: lying as before (or, for `print: auto`, on the
 /// side picked again for the copy), its support, islands and binding edges.
-fn judge(pm: &PartModel, pp: &PartPrint, body: &ploceus_kernel::Body, trees: &[(usize, crate::TriTree)], reach: f64, faces: &[String], before: &[FootHit], loads: &[LoadCase]) -> Judged {
+fn judge(pm: &PartModel, pp: &PartPrint, body: &ploceus_kernel::Body, trees: &[(usize, std::sync::Arc<crate::KeptTree>)], reach: f64, faces: &[String], before: &[FootHit], loads: &[LoadCase]) -> Judged {
     let p = crate::printer::current();
     let s = settings(&p, &pp.material);
     let prep = Prepared::new(body, ploceus_kernel::tessellate(body, &MESH));
@@ -898,7 +912,7 @@ enum Foot {
 /// sizes. A part whose side is picked (`print: auto`) is picked again on the copy: where the
 /// chamfer turns it onto a side whose edges bind, those edges are chamfered with it.
 #[allow(clippy::too_many_arguments)]
-fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&ploceus_lang::ast::Part>, name: &str, face: &str, names: &[String], feats: &[String], sizes: &[f64], trees: &[(usize, crate::TriTree)], reach: f64, before: &[FootHit], loads: &[LoadCase]) -> Foot {
+fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&ploceus_lang::ast::Part>, name: &str, face: &str, names: &[String], feats: &[String], sizes: &[f64], trees: &[(usize, std::sync::Arc<crate::KeptTree>)], reach: f64, before: &[FootHit], loads: &[LoadCase]) -> Foot {
     let list = |v: &[String]| if v.len() == 1 { v[0].clone() } else { format!("[{}]", v.join(", ")) };
     let t0 = std::time::Instant::now();
     // Trials are a chamfer on a copy and a fresh mesh, a few tens of ms each: a budget for all.
@@ -1029,13 +1043,13 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
     let m = &prep.mesh;
     let rot = pp.rot();
     let up = rot.up();
-    let sharp = sharp_bed_edges(ev.parts[i].body.as_ref().unwrap(), m, rot, 0.5);
     // Beside another part, a chamfered bed edge flares too, from where the chamfer leaves it:
     // the gap is measured from there, so a chamfer too small to clear it still warns.
     let flares = sharp_bed_edges(ev.parts[i].body.as_ref().unwrap(), m, rot, FLARES);
     if flares.is_empty() {
         return out;
     }
+    let sharp: Vec<&BedEdge> = flares.iter().filter(|s| s.4 < 0.5).collect();
     let size = (2.0 * p.layer).max(0.4);
     // Fit holes whose bore meets the bed.
     let pm = ev.parts[i].clone();
@@ -1048,7 +1062,7 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
             done.push(f.name.clone());
             continue;
         }
-        if let Some((_, _, face, _)) = sharp.iter().find(|s| s.3 == f.name)
+        if let Some((_, _, face, _, _)) = sharp.iter().find(|s| s.3 == f.name)
             && !done.contains(&f.name)
         {
             done.push(f.name.clone());
@@ -1068,7 +1082,7 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
     // a snug and a sliding fit) still works once the first layer flares into it.
     let margin = 0.1 * p.nozzle / 0.4;
     let reach = squash + margin - 1e-3;
-    let mut trees: Vec<(usize, crate::TriTree)> = Vec::new();
+    let mut trees: Vec<(usize, std::sync::Arc<crate::KeptTree>)> = Vec::new();
     // Boxes from the meshes: a B-rep's exact box is slow on curved faces (a gear's flanks, a
     // spring's coil), and the 1 mm margin below covers the meshes' sag.
     let mesh_box = |m: &Mesh| -> Option<(Vec3, Vec3)> {
@@ -1085,7 +1099,7 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
         if (0..3).any(|k| bj.0[k] > bi.1[k] + 1.0 || bi.0[k] > bj.1[k] + 1.0) {
             continue;
         }
-        trees.push((j, crate::TriTree::new(mj)));
+        trees.push((j, crate::tree_of(mj)));
     }
     let hits = foot_hits(&flares, &trees, reach, up, &done);
     let mut faces: Vec<String> = Vec::new();

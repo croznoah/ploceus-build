@@ -112,7 +112,7 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
         },
         None => 1e5,
     };
-    let sw = mech.sweep(index[k], a, b, &SweepSettings { steps: 120, mesh_every: 2, ..SweepSettings::default() });
+    let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: 120, mesh_every: 2, ..SweepSettings::default() });
     if sw.samples.len() < 2 {
         return Err("the mechanism could not be moved from where it is built".into());
     }

@@ -18,7 +18,6 @@ use ploceus_geom::{Vec3, v3};
 use ploceus_lang::units::{Dim, trim};
 use ploceus_sim::airflow::{self, BranchKind, Network};
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
 
 /// Openings up to twice this across (mm) count as vents.
 const CLOSE: f64 = 8.0;
@@ -90,13 +89,6 @@ pub(crate) struct Geometry {
     n: [usize; 3],
     lo: Vec3,
     cells: Vec<Vec<usize>>,
-}
-
-type GeoCache = Mutex<HashMap<u64, Geometry>>;
-
-fn geo_cache() -> &'static GeoCache {
-    static C: OnceLock<GeoCache> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 struct Grid {
@@ -275,11 +267,15 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)], close: f64) -> Option<Geometry> {
         close.to_bits().hash(&mut h);
         h.finish()
     };
-    if let Some(g) = geo_cache().lock().ok().and_then(|c| c.get(&key).cloned()) {
-        return Some(g);
-    }
+    static GEO: crate::kept::Kept<Geometry> = crate::kept::Kept::new(64);
+    let mut k = crate::kept::Key::new(5);
+    k.word(key);
+    Some((*GEO.get(k, || geometry_now(cx, &made, &meshes, plugs, close), |_| true)).clone())
+}
+
+fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], plugs: &[(Vec3, Vec3)], close: f64) -> Geometry {
     let (mut lo, mut hi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
-    for (_, m) in &meshes {
+    for (_, m) in meshes {
         for p in &m.positions {
             lo = lo.min(*p);
             hi = hi.max(*p);
@@ -514,14 +510,7 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)], close: f64) -> Option<Geometry> {
         enclosures.push((part, *l, *h, volume, vs));
     }
     let inner = inner_raw.into_iter().filter_map(|(a, b, v)| Some((*index_of.get(&(a as usize))?, *index_of.get(&(b as usize))?, v))).collect();
-    let geo = Geometry { enclosures, cell, inner, n: g.n, lo: g.lo, cells: space_cells };
-    if let Ok(mut c) = geo_cache().lock() {
-        if c.len() > 64 {
-            c.clear();
-        }
-        c.insert(key, geo.clone());
-    }
-    Some(geo)
+    Geometry { enclosures, cell, inner, n: g.n, lo: g.lo, cells: space_cells }
 }
 
 /// Where a source's heat is (for which enclosure it warms).
@@ -572,6 +561,46 @@ fn fan_plugs(cx: &Cx, c: &Climate, geo: &Geometry) -> Vec<(Vec3, Vec3)> {
         plugs.push((l - g, h + g));
     }
     plugs
+}
+
+/// `airflow::solve`, its answer kept by the whole network: finding how warm an enclosure gets
+/// solves some forty of them, and an edit seldom moves an opening.
+fn flow(net: &Network) -> Result<airflow::AirflowResult, airflow::AirflowError> {
+    use airflow::{Branch, Node, NodeKind};
+    static SOLVED: crate::kept::Kept<Result<airflow::AirflowResult, airflow::AirflowError>> = crate::kept::Kept::new(4096);
+    let mut k = crate::kept::Key::new(8);
+    let Network { nodes, branches } = net;
+    k.word(nodes.len() as u64);
+    for Node { name, kind } in nodes {
+        k.text(name);
+        let (tag, a, b) = match kind {
+            NodeKind::Room { pressure_pa, temp_c } => (0, *pressure_pa, *temp_c),
+            NodeKind::Inside { heat_w } => (1, *heat_w, 0.0),
+        };
+        k.word(tag);
+        k.num(a);
+        k.num(b);
+    }
+    k.word(branches.len() as u64);
+    for Branch { name, from, to, kind, z_from_mm, z_to_mm } in branches {
+        k.text(name);
+        k.word(*from as u64);
+        k.word(*to as u64);
+        k.num(*z_from_mm);
+        k.num(*z_to_mm);
+        let mut all = |tag: u64, xs: &[f64]| {
+            k.word(tag);
+            k.word(xs.len() as u64);
+            xs.iter().for_each(|x| k.num(*x));
+        };
+        match kind {
+            BranchKind::Orifice { area_mm2, cd } => all(0, &[*area_mm2, *cd]),
+            BranchKind::Duct { length_mm, diameter_mm, roughness_mm, k_fittings } => all(1, &[*length_mm, *diameter_mm, *roughness_mm, *k_fittings]),
+            BranchKind::PowerLaw { pa, at_m3h, n } => all(2, &[*pa, *at_m3h, *n]),
+            BranchKind::Fan { curve } => all(3, &curve.iter().flat_map(|c| [c.0, c.1]).collect::<Vec<f64>>()),
+        }
+    }
+    (*SOLVED.get(k, || airflow::solve(net), |_| true)).clone()
 }
 
 fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
@@ -693,7 +722,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
             }
             net
         };
-        let rise_of = |q: f64| airflow::solve(&net_for(q)).ok().and_then(|r| r.node("inside").map(|n| n.temp_c - amb)).unwrap_or(0.0);
+        let rise_of = |q: f64| flow(&net_for(q)).ok().and_then(|r| r.node("inside").map(|n| n.temp_c - amb)).unwrap_or(0.0);
         let mut q_vent = heat_w;
         if heat_w > 0.0 && ua > 0.0 {
             let (mut a, mut b) = (0.0f64, rise_of(heat_w).max(0.0).min(heat_w / ua));
@@ -713,7 +742,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
         if heat_w > 0.0 {
             e.lines.push(format!("{} W leaves through the walls ({} W/K), {} W with the air", trim((e.wall_w * 100.0).round() / 100.0), trim((ua * 1000.0).round() / 1000.0), trim((q_vent * 100.0).round() / 100.0)));
         }
-        match airflow::solve(&net) {
+        match flow(&net) {
             Ok(r) => {
                 let node = r.node("inside").cloned();
                 if let Some(n) = node {
@@ -818,7 +847,7 @@ fn solve_system(cx: &Cx, amb: f64, out: &mut [Enclosure], members: &[usize], inn
         net
     };
     let mut q = heat.clone();
-    let mut result = airflow::solve(&build(&q));
+    let mut result = flow(&build(&q));
     for _ in 0..30 {
         let Ok(r) = result.as_ref() else { break };
         let mut change = 0.0f64;
@@ -829,7 +858,7 @@ fn solve_system(cx: &Cx, amb: f64, out: &mut [Enclosure], members: &[usize], inn
             change = change.max((next - q[m]).abs());
             q[m] = next;
         }
-        result = airflow::solve(&build(&q));
+        result = flow(&build(&q));
         if change < 1e-4 * heat.iter().sum::<f64>().max(1e-9) {
             break;
         }

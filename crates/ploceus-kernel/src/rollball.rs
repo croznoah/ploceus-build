@@ -62,6 +62,20 @@ pub(crate) fn fit_tol() -> f64 {
     FIT_NOW.with(|f| f.get())
 }
 
+/// How blends are made on this thread now (`fit_tol`, `PAST`, `g2`), to hand on to a worker.
+#[derive(Clone, Copy)]
+pub(crate) struct Flags(f64, bool, bool);
+
+pub(crate) fn flags() -> Flags {
+    Flags(fit_tol(), PAST.with(|p| p.get()), g2())
+}
+
+pub(crate) fn set_flags(f: Flags) {
+    FIT_NOW.with(|c| c.set(f.0));
+    PAST.with(|c| c.set(f.1));
+    G2.with(|c| c.set(f.2));
+}
+
 /// Run `f` with blends fitted to `tol` instead of `FIT` (to watch a blend converge). At most
 /// 2e-6: contact curves must lie on their faces well within the kernel's edge tolerance.
 pub fn with_fit<R>(tol: f64, f: impl FnOnce() -> R) -> R {

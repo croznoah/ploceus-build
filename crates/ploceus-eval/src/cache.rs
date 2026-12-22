@@ -78,6 +78,10 @@ pub fn last_built() -> Vec<String> {
     BUILT.with(|b| b.borrow().clone())
 }
 
+pub(crate) fn set_built(names: Vec<String>) {
+    BUILT.with(|b| *b.borrow_mut() = names);
+}
+
 /// With `PLOCEUS_CACHE_TRACE` set, say on stderr which parts were built and which came from
 /// the cache.
 pub(crate) fn trace(what: &str) {
@@ -454,30 +458,41 @@ pub(crate) fn memo_if<T: Clone + Send + Sync + 'static>(key: impl FnOnce() -> Ke
         return make();
     }
     let k = key();
-    if let Some(v) = recall::<T>(&k) {
-        return v;
-    }
-    let v = make();
-    if keep(&v) {
-        remember(k, &v, std::mem::size_of::<T>() + 256);
-    }
-    v
+    DOING.once(k, || recall::<T>(&k), || {
+        let v = make();
+        if keep(&v) {
+            remember(k, &v, std::mem::size_of::<T>() + 256);
+        }
+        v
+    })
 }
+
+/// Answers being worked out.
+static DOING: ploceus_kernel::par::Doing = ploceus_kernel::par::Doing::new();
 
 /// `items.iter().map(make)`, each as [`memo`]: those not known yet are worked out on all cores.
 pub(crate) fn memo_all<I: Sync, T: Clone + Send + Sync + 'static>(items: &[I], key: impl Fn(&I) -> Key, make: impl Fn(&I) -> T + Sync) -> Vec<T> {
     if !on() {
         let was = is_uncached();
         return ploceus_kernel::par::map(items, |i| {
+            let own = is_uncached();
             set_uncached(was);
-            make(i)
+            let v = make(i);
+            set_uncached(own);
+            v
         });
     }
     let keys: Vec<Key> = items.iter().map(key).collect();
     let mut got: Vec<Option<T>> = keys.iter().map(recall).collect();
     let todo: Vec<usize> = (0..items.len()).filter(|&i| got[i].is_none()).collect();
-    for (&i, v) in todo.iter().zip(ploceus_kernel::par::map(&todo, |&i| make(&items[i]))) {
-        remember(keys[i], &v, std::mem::size_of::<T>() + 256);
+    let made = ploceus_kernel::par::map(&todo, |&i| {
+        DOING.once(keys[i], || recall::<T>(&keys[i]), || {
+            let v = make(&items[i]);
+            remember(keys[i], &v, std::mem::size_of::<T>() + 256);
+            v
+        })
+    });
+    for (&i, v) in todo.iter().zip(made) {
         got[i] = Some(v);
     }
     got.into_iter().map(|v| v.expect("every item made")).collect()

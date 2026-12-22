@@ -17,8 +17,7 @@
 //! Friction only decides whether it is held: once it moves, it slides as if frictionless (a
 //! ball slides down a slope instead of rolling, and ends up in the same place).
 
-use crate::TriTree;
-use crate::neartree::{NearTree, slack};
+use crate::neartree::slack;
 use crate::kept::Key;
 use crate::nnls::{W6, dot6, nnls, norm6};
 use ploceus_geom::{Vec3, v3};
@@ -512,10 +511,10 @@ type CellMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<CellHasher>>;
 
 /// A mesh asked for its nearest triangle at every sample and step.
 struct Surface {
-    plain: TriTree,
+    plain: std::sync::Arc<crate::KeptTree>,
     /// Made once more has been asked than it has triangles: making it costs about a question a
     /// triangle, and a part held where it is asks few.
-    fast: Option<NearTree>,
+    fast: bool,
     asked: usize,
     /// The triangle last found: samples follow edges, so the next one's is mostly close by.
     last: usize,
@@ -524,7 +523,7 @@ struct Surface {
 
 impl Surface {
     fn new(m: &Mesh) -> Surface {
-        Surface { plain: TriTree::new(m), fast: None, asked: 0, last: 0, found: Vec::new() }
+        Surface { plain: crate::tree_of(m), fast: false, asked: 0, last: 0, found: Vec::new() }
     }
 
     /// How far the surface is from `p` (`far`: at least that), and where it is within `reach`:
@@ -533,15 +532,13 @@ impl Surface {
     fn nearest(&mut self, p: Vec3, reach: f64, far: f64, near: &mut u32) -> (f64, Option<(Vec3, usize)>) {
         let hint = if *near == END { self.last } else { *near as usize };
         self.asked += 1;
-        if self.fast.is_none() && self.asked > (self.plain.tris.len() / 8).max(64) {
-            self.fast = Some(NearTree::new(&self.plain.tris));
-        }
-        let Some(fast) = &self.fast else {
+        self.fast |= self.asked > (self.plain.tris.len() / 8).max(64);
+        if !self.fast {
             let Some((d, q, t)) = self.plain.nearest_tri_hint(p, far, hint) else { return (far, None) };
             (*near, self.last) = (t as u32, t);
             return (d, (d <= reach).then_some((q, t)));
-        };
-        fast.nearest(&self.plain.tris, p, far, hint, &mut self.found);
+        }
+        self.plain.near().nearest(&self.plain.tris, p, far, hint, &mut self.found);
         let Some(&(d, q, t)) = self.found.first() else { return (far, None) };
         (*near, self.last) = (t as u32, t);
         // (Any within a few nanometres of the nearest are found with it.)
