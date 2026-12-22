@@ -1,8 +1,8 @@
 //! The helper that keeps builds warm between commands (`src/warm.rs`): the same output as a
 //! build by itself, nothing lost when it is busy, killed or interrupted, and no more than one.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -102,6 +102,24 @@ fn an_edited_import_and_a_finer_sim_are_not_answered_from_before() {
     let fine = p.run(&["build", "c.weave", "--sim", "fine"], false);
     assert!(!coarse.1.contains("fine FEA") && fine.1.contains("fine FEA"), "{}\n{}", coarse.1, fine.1);
     assert!(!p.run(&["build", "c.weave"], false).1.contains("fine FEA"));
+}
+
+#[test]
+fn an_unchanged_design_is_answered_by_the_helper() {
+    // The helper answers and closes faster than the command can look: still its answer is used.
+    // (Built in the command itself it would take as long as the first time.)
+    let p = Place::new("quick");
+    std::fs::write(p.0.join("slow.weave"), "part bolt {\n  head = cylinder(d: 30, h: 5)\n  thread = add thread(d: 20, pitch: 1.5, l: 40, real: true) on head.top\n}\n").unwrap();
+    let time = || {
+        let t = Instant::now();
+        assert_eq!(p.run(&["build", "slow.weave"], false).0, Some(0));
+        t.elapsed()
+    };
+    let first = time();
+    for _ in 0..20 {
+        let again = time();
+        assert!(again < first / 3, "{again:?} after {first:?}");
+    }
 }
 
 #[test]

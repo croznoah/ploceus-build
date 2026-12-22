@@ -21,6 +21,10 @@ ploceus-render.workspace = true
 miniz_oxide = "0.8"
 regex = "1"
 
+# The warm helper asks the system who runs it and how much memory it holds (src/warm/sys_unix.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [[test]]
 name = "integration"
 path = "tests/harness/main.rs"

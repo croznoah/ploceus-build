@@ -162,11 +162,15 @@ cargo run --release -p ploceus-eval --example edits -- --per 4 --verify examples
 ### The warm helper: timing a cold build
 
 `ploceus build`, `render`, `probe`, `drawing` and `edit` hand their work to a helper process the
-first of them starts (`ploceus-cli/src/warm.rs`), so a second build is not a cold one. To time or
+first of them starts (`ploceus-cli/src/warm.rs`; Linux and macOS, elsewhere every build is
+cold), so a second build is not a cold one. To time or
 debug a build by itself set `PLOCEUS_WARM=off` (`PLOCEUS_NO_CACHE=1`, `PLOCEUS_TIMES=1` and every
 other debugging variable do it too; the scripts here set it). Each newly built binary gets a
 helper of its own, and an old one ends after 15 idle minutes, or with `ploceus warm stop`.
-`tests/warm.rs` checks that warm and cold print the same. What a design's folder holds is part
+`tests/warm.rs` checks that warm and cold print the same. After a change to it run that
+file on both systems (`scripts/remote run -- cargo test --profile iter -p ploceus-cli --test
+integration -- warm::` is the Mac; `git add` new files first, the snapshot leaves out untracked
+ones). What it asks of the system is in `warm/sys_unix.rs`; a port is another such file. What a design's folder holds is part
 of a step's key except for files no design reads (`cache::NEVER_READ`): a new kind of file that
 designs can read must not be in that list. A process-wide switch that changes results (as
 `--sim fine`) must be in `cache::surroundings`.
