@@ -216,6 +216,9 @@ class Antigravity(Agent):
                 self.take([steer[0]])
         self.open_prompts -= 1
         if self.open_prompts > 0:
+            if why:  # what was sent since has joined the turn
+                waiting = [m for m, _ in self.later]
+                self.take([p for p in self.pending if p not in waiting])
             return
         self.flush()
         error = error or {"refusal": "Antigravity declined to continue with this.",

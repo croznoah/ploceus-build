@@ -8,10 +8,13 @@ cut down to the basics so that API keys and sign-in tokens do not reach the shel
 from __future__ import annotations
 
 import base64
+import codecs
+import contextlib
 import functools
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import shutil
 import signal
@@ -19,6 +22,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zlib
 
@@ -447,6 +451,8 @@ def shell_env(binary, docs=None):
         "PLOCEUS_WARM": "off",
         # The working copy's folder is new each time: nothing worth remembering about it.
         "PLOCEUS_NO_HISTORY": "1",
+        # What a script prints shows as it prints it, not when it ends.
+        "PYTHONUNBUFFERED": "1",
     })
     if docs:
         env["PLOCEUS_DOCS"] = Path(docs).as_posix()
@@ -463,16 +469,22 @@ def limits():
             pass  # macOS does not limit address space
 
 
-def run_command(command, cwd, env, log):
+def run_command(command, cwd, env, log, stopped=lambda: False):
     """Run `command` in Bash with its output in `log`: (exit code, whether it ran out of time).
-    Whatever it left running is stopped too."""
+    It ends early, with no exit code, once `stopped()`. Whatever it left running is stopped too."""
     own = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True, "preexec_fn": limits}
     p = subprocess.Popen([bash(), "--noprofile", "--norc", "-c", command], cwd=cwd, env=env,
                          stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **own)
+    end = time.monotonic() + WALL_LIMIT
     try:
-        return p.wait(WALL_LIMIT), False
-    except subprocess.TimeoutExpired:
-        return None, True
+        while True:
+            try:
+                return p.wait(max(0, min(0.1, end - time.monotonic()))), False
+            except subprocess.TimeoutExpired:
+                if stopped():
+                    return None, False
+                if time.monotonic() >= end:
+                    return None, True
     finally:
         if os.name == "nt":
             if p.poll() is None:
@@ -504,6 +516,42 @@ class Session:
         self.attachments = self.state / "attachments"
         self.mirror = self.state / "work"
         self.mirror.mkdir(exist_ok=True)
+        # The command that runs now and the file its output goes to, for `running`.
+        self.now = self.state / "running.json"
+        # When the user last stopped the agent, for `stopped`.
+        self.halt = self.state / "stop.json"
+
+    def stop(self):
+        """End the shell command that runs now, and turn down those that wait behind it. The CLIs
+        only stop listening to a call; its command would go on, and hold up the next one."""
+        for _ in range(5):
+            try:
+                return save(self.halt, time.time())
+            except OSError:  # Windows: the other process is reading it
+                time.sleep(0.02)
+
+    def stopped(self, since):
+        """Whether the user stopped the agent after `since`."""
+        try:
+            return json.loads(self.halt.read_text()) >= since
+        except (OSError, ValueError):
+            return False
+
+    def running(self, tail=4000):
+        """The shell command that runs now and the end of its output so far, or None. (Another
+        process runs it: the one `server` starts.)"""
+        try:
+            now = json.loads(self.now.read_text())
+            with (self.state / now["log"]).open("rb") as log:
+                size = log.seek(0, 2)
+                log.seek(max(0, size - tail))
+                output = log.read(tail)
+        except (OSError, ValueError, KeyError):
+            return None
+        if size > tail:  # from the start of a line, or at least of a character
+            output = output.partition(b"\n")[2] or output.lstrip(bytes(range(0x80, 0xC0)))
+        # (A character may be half written.)
+        return now["command"], codecs.getincrementaldecoder("utf-8")("replace").decode(output)
 
     def server(self):
         args = ["-I", str(Path(__file__).resolve()), str(self.binary), str(self.root), str(self.state), self.file]
@@ -584,14 +632,38 @@ class Bridge:
         self.last_err = 0
         self.last_warn = 0
         self.last_stale = False
+        self.closed = False  # the CLI has gone: nobody waits for an answer
 
     def _meter(self):
         elapsed = time.monotonic() - self.t0
         note = " (stale: piped build hid summary)" if self.last_stale else ""
         return text(f"[meter: call {self.calls} | {elapsed:.1f}s elapsed | {self.builds} builds | last: {self.last_err} err, {self.last_warn} warn{note}]")
 
-    def shell(self, args):
+    @contextlib.contextmanager
+    def log(self, command):
+        """The file for a command's output, which `Session.running` can read meanwhile. (A file of
+        its own for each call, so one call's output is never taken for another's. Windows refuses
+        to replace or remove a file while it is read: then the output is not shown live.)"""
+        path = self.s.state / f"output-{self.calls}.log"
+        try:
+            with path.open("w+b") as f:
+                with contextlib.suppress(OSError):
+                    save(self.s.now, {"command": command, "log": path.name})
+                yield f
+        finally:
+            for p in (self.s.now, path):
+                with contextlib.suppress(OSError):
+                    p.unlink()
+
+    def shell(self, args, arrived=None):
         s = self.s
+        since = arrived or time.time()
+
+        def stopped():
+            return self.closed or s.stopped(since)
+
+        if stopped():
+            raise ValueError("The user stopped this before it ran.")
         if bash() is None:
             raise ValueError(NO_BASH)
         # Refresh mirror from project so scripts cannot write through stale symlinks.
@@ -612,8 +684,8 @@ class Bridge:
 
         copy_refs(s.root, s.mirror)
         self.calls += 1
-        with tempfile.TemporaryFile() as log:
-            returncode, timed_out = run_command(args["command"], s.mirror, shell_env(s.binary, s.docs), log)
+        with self.log(args["command"]) as log:
+            returncode, timed_out = run_command(args["command"], s.mirror, shell_env(s.binary, s.docs), log, stopped)
             log.seek(0, 2)
             size = log.tell()
             log.seek(max(0, size - 14000))
@@ -637,6 +709,8 @@ class Bridge:
             self.last_stale = True
 
         killed = limit_message(args.get("command", ""), returncode, timed_out, output)
+        if returncode is None and not timed_out:
+            killed = "The user stopped this command. Output so far is below."
         head = killed if killed else f"Shell exit {returncode}"
         content = [text(head + "\n" + ("…truncated…\n" if size > 14000 else "") + output)]
 
@@ -679,7 +753,7 @@ class Bridge:
         content.append(self._meter())
         return content
 
-    def handle(self, req):
+    def handle(self, req, arrived=None):
         if "id" not in req:
             return None
         method = req["method"]
@@ -700,7 +774,7 @@ class Bridge:
             try:
                 if call["name"] != "shell":
                     raise ValueError(f"Unknown tool: {call['name']}")
-                result = {"content": self.shell(call.get("arguments", {}))}
+                result = {"content": self.shell(call.get("arguments", {}), arrived)}
             except Exception as e:
                 result = {"content": [text(str(e))], "isError": True}
             return {"jsonrpc": "2.0", "id": req["id"], "result": result}
@@ -726,7 +800,17 @@ if __name__ == "__main__":
             pos.append(argv[i])
             i += 1
     bridge = Bridge(Session(*pos, docs=docs, capture=capture))
-    for line in sys.stdin:
-        response = bridge.handle(json.loads(line))
+    # Read on while a command runs, to know when each call came and when the CLI goes away.
+    lines = queue.SimpleQueue()
+
+    def read():
+        for line in sys.stdin:
+            lines.put((line, time.time()))
+        bridge.closed = True
+        lines.put(None)
+
+    threading.Thread(target=read, daemon=True).start()
+    while got := lines.get():
+        response = bridge.handle(json.loads(got[0]), got[1])
         if response:
             print(json.dumps(response), flush=True)

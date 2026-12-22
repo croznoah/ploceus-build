@@ -347,6 +347,38 @@ def result_text(content: Any) -> tuple[str, int]:
     return "\n".join(texts), images
 
 
+def partial_json(s: str) -> dict | None:
+    """The object that the start of a JSON text gives so far, or None if it cannot be told."""
+    closers, quoted, i = [], False, 0
+    while i < len(s):
+        c = s[i]
+        if quoted:
+            if c == "\\":
+                n = 6 if s[i + 1:i + 2] == "u" else 2
+                # Half an escape, or half of a character made of two.
+                if i + n > len(s) or (n == 6 and s[i + 2:i + 4].lower() in ("d8", "d9", "da", "db") and i + 12 > len(s)):
+                    s = s[:i]
+                    break
+                i += n
+                continue
+            quoted = c != '"'
+        elif c == '"':
+            quoted = True
+        elif c in "{[":
+            closers.append("}" if c == "{" else "]")
+        elif c in "}]" and closers:
+            closers.pop()
+        i += 1
+    end = "".join(reversed(closers))
+    for t in (s + '"',) if quoted else (s, s + "null", s.rstrip().rstrip(",")):
+        try:
+            got = json.loads(t + end)
+        except ValueError:
+            continue
+        return got if isinstance(got, dict) else None
+    return None
+
+
 # ------------------------------------------------------------------ one chat
 
 
@@ -375,6 +407,8 @@ class Agent:
         self.warning = ""
         self.taken: set[str] = set()
         self.tools: dict[str, tuple[str, dict]] = {}
+        self.shells: dict[str, str] = {}  # shell calls without a result yet: their commands
+        self.follower: asyncio.Task | None = None
         self.started = 0.0
         self.said = ""
 
@@ -419,10 +453,13 @@ class Agent:
             return
         self.stopped = True
         self.later.clear()
+        self.cfg["bench"].stop()
         try:
             await self.cancel()
         except Exception as e:  # the turn may have just ended
             self.out("error", kind="interrupt", message=f"Couldn't stop the agent: {e}")
+        finally:
+            self.cfg["bench"].stop()  # (and one it began before it heard)
 
     async def user(self, msg: dict) -> None:
         text = msg.get("text") or ""
@@ -512,6 +549,17 @@ class Agent:
 
     async def disconnect(self) -> None:
         self.connected = self.running = False
+        self.shells.clear()
+        if self.follower:
+            self.follower.cancel()
+            self.follower = None
+        if "bench" in self.cfg and self.cfg["bench"].running():
+            # Before its CLI goes, which may take the shell tool along but not the command.
+            self.cfg["bench"].stop()
+            for _ in range(20):
+                await asyncio.sleep(0.05)
+                if not self.cfg["bench"].running():
+                    break
         try:
             await self.close()
         except Exception:
@@ -550,8 +598,27 @@ class Agent:
     def tool_use(self, id_: str, name: str, args: dict) -> None:
         self.tools[id_] = (name, args)
         self.out("tool_use", id=id_, name=name, input=args)
+        if name == workbench.SHELL:
+            self.shells[id_] = str(args.get("command", ""))
+            if self.follower is None or self.follower.done():
+                self.follower = asyncio.create_task(self.follow())
+
+    async def follow(self) -> None:
+        """Pass on what the shell prints while it runs. No CLI does, but the shell is Ploceus's
+        own, so this works the same for all of them."""
+        said = None
+        while self.shells:
+            now = self.cfg["bench"].running()
+            if now and now[1].strip():
+                # Calls sent together run one after another.
+                id_ = next((i for i, command in self.shells.items() if command == now[0]), None)
+                if id_ and (id_, now[1]) != said:
+                    said = (id_, now[1])
+                    self.out("tool_output", id=id_, text=now[1])
+            await asyncio.sleep(0.1)
 
     def tool_result(self, id_: str, text: str, images: int = 0, error: bool = False) -> None:
+        self.shells.pop(id_, None)
         self.out("tool_result", id=id_, is_error=error, text=text, images=images)
         if self.tools.get(id_, ("",))[0] == workbench.SHELL and not error and "\nSaved " in text:
             path = str(self.cfg["bench"].path)
@@ -608,6 +675,7 @@ class Agent:
             self.out("text", text=self.warning)
             text += "\n\n" + self.warning
         self.warning = ""
+        self.shells.clear()  # (a stopped turn's calls get no result)
         fields = dict(cost_usd=None, duration_ms=int((time.monotonic() - self.started) * 1000), num_turns=1, session_id=f"{self.id}:{self.session_id}")
         fields.update(more)
         self.out("result", subtype=subtype, is_error=error, text=text, models=models or [], terminal_reason=reason,

@@ -10,12 +10,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 import uuid as uuidlib
 from typing import Any, Callable
 
 import workbench
 
-from .common import APP_SERVER, APP_TOOLS, Agent, CliLogin, Refused, cli_env, find_cli, result_text, run, version
+from .common import APP_SERVER, APP_TOOLS, Agent, CliLogin, Refused, cli_env, find_cli, partial_json, result_text, run, version
 
 ID, NAME = "claude", "Claude"
 INSTALL = "https://code.claude.com/docs/en/setup"
@@ -94,6 +95,11 @@ class Claude(Agent):
         self.cost_seen = 0.0
         self.model_seen: dict[str, float] = {}
         self.model_seen_any = False
+        self.writing: dict[int, dict] = {}  # calls whose input is being written, by their place in the message
+        self.halted: list[str] = []  # the messages the last stop was for
+        self.unread: list[str] = []  # those of them it had not read: it would answer them next
+        self.muted = False  # it does, and was stopped again
+        self.due: list[str] = []  # messages that were waiting when a step's results came
 
     def plain(self, text: str) -> str:
         low = (text + " " + " ".join(self.stderr_tail)).lower()
@@ -154,6 +160,8 @@ class Claude(Agent):
         if acct.get("tokenSource") == "none" and acct.get("apiProvider", "firstParty") == "firstParty" and not acct.get("apiKeySource"):
             raise Refused("not_signed_in", self.signed_out)
         self.cost_seen, self.model_seen, self.model_seen_any = 0.0, {}, False
+        self.writing.clear()
+        self.halted, self.unread, self.due, self.muted = [], [], [], False
         self.pump_task = asyncio.create_task(self.pump(self.client))
 
     async def close(self) -> None:
@@ -193,6 +201,7 @@ class Claude(Agent):
     steer = begin
 
     async def cancel(self) -> None:
+        self.halted = list(self.pending)
         await self.client.interrupt()
 
     # -------------------------------------------------- messages from Claude
@@ -201,6 +210,8 @@ class Claude(Agent):
         why = "The agent stopped unexpectedly."
         try:
             async for m in client.receive_messages():
+                if self.goes_on(m):
+                    continue
                 if type(m).__name__ == "ResultMessage" and await self.sent_back(m):
                     continue
                 self.emit(m)
@@ -210,6 +221,26 @@ class Claude(Agent):
             why = self.plain(f"The agent stopped: {e}")
         if self.client is client:
             await self.died(why)
+
+    def goes_on(self, m) -> bool:
+        """Whether this is of a turn that should not be. After a stop Claude Code goes on to the
+        messages it had not read by then, and they were stopped too: that turn is stopped as it
+        begins, before it does anything, and stays out of the chat."""
+        if self.unread and type(m).__name__ == "StreamEvent" and (m.event or {}).get("type") == "message_start" and (got := self.answers(m)):
+            self.muted = set(got) <= set(self.unread)  # (else a new message is among them)
+            self.unread = []
+            if self.muted:
+                asyncio.create_task(self.hush(self.client))
+        if self.muted and type(m).__name__ == "ResultMessage":
+            self.muted = False
+            return True
+        return self.muted
+
+    async def hush(self, client) -> None:
+        try:
+            await client.interrupt()
+        except Exception:
+            pass  # it just ended
 
     @staticmethod
     def answers(m) -> list[str] | None:
@@ -248,13 +279,30 @@ class Claude(Agent):
             return  # a sub-agent's
         if name == "StreamEvent":
             self.take(getattr(m, "user_message_uuids", None))
-            d = (m.event or {}).get("delta") or {}
-            if (m.event or {}).get("type") != "content_block_delta":
+            e = m.event or {}
+            d = e.get("delta") or {}
+            if e.get("type") == "message_start":
+                self.drop_unwritten()  # (the message before broke off, and is written again)
+                # A message sent meanwhile goes along with a step's results. Claude Code names it
+                # only when the turn is over.
+                self.take(self.due)
+                self.due = []
+            elif e.get("type") == "content_block_start" and (e.get("content_block") or {}).get("type") == "tool_use":
+                b = e["content_block"]
+                self.writing[e.get("index")] = {"id": b["id"], "name": b["name"], "json": "", "shown": time.monotonic()}
+                self.out("tool_use", id=b["id"], name=b["name"], input={}, partial=True)
+            if e.get("type") != "content_block_delta":
                 return
             if d.get("type") == "text_delta" and d.get("text"):
                 self.out("text_delta", text=d["text"])
             elif d.get("type") == "thinking_delta" and d.get("thinking"):
                 self.out("thinking_delta", text=d["thinking"])
+            elif d.get("type") == "input_json_delta" and (w := self.writing.get(e.get("index"))):
+                w["json"] += d.get("partial_json") or ""
+                # A few times a second: each says all of the input so far.
+                if time.monotonic() - w["shown"] >= 0.08 and (got := partial_json(w["json"])):
+                    w["shown"] = time.monotonic()
+                    self.out("tool_use", id=w["id"], name=w["name"], input=got, partial=True)
         elif name == "AssistantMessage":
             if getattr(m, "error", None):
                 self.out("error", kind=m.error, message=self.signed_out if m.error == "authentication_failed" else
@@ -266,17 +314,26 @@ class Claude(Agent):
                 elif bn == "ThinkingBlock":
                     self.out("thinking", text=b.thinking)
                 elif bn in ("ToolUseBlock", "ServerToolUseBlock"):
+                    self.writing = {i: w for i, w in self.writing.items() if w["id"] != b.id}
                     self.tool_use(b.id, b.name, b.input or {})
         elif name == "UserMessage":
             for b in m.content if not isinstance(m.content, str) else []:
                 if type(b).__name__ == "ToolResultBlock":
+                    self.due = list(self.pending)
                     self.tool_result(b.tool_use_id, *result_text(b.content), bool(b.is_error))
         elif name == "ResultMessage":
+            self.drop_unwritten()
             self.session_id = m.session_id or self.session_id
             got = self.answers(m)
             self.take(got)
             if m.terminal_reason in ("aborted_streaming", "aborted_tools"):
-                self.pending.clear()
+                # One sent since the stop is answered next.
+                halted = self.halted or self.pending
+                self.unread = [p for p in halted if p not in (got or [])]
+                self.pending = [p for p in self.pending if p not in halted]
+                self.halted, self.due = [], []
+                if self.pending:
+                    self.stopped = self.retry = False
             elif got:
                 self.pending = [p for p in self.pending if p not in got]
             elif self.pending:
@@ -290,6 +347,11 @@ class Claude(Agent):
             data = m.data or {}
             self.session_id = data.get("session_id") or self.session_id
             self.session(data.get("model"))
+
+    def drop_unwritten(self) -> None:
+        for w in self.writing.values():
+            self.out("tool_dropped", id=w["id"])
+        self.writing.clear()
 
     def turn_usage(self, m) -> tuple[float | None, list[str]]:
         """This turn's cost and the models it used, most costly first. The SDK's figures add up

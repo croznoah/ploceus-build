@@ -235,6 +235,34 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((r["cost_usd"], r["session_id"]), (0.0123, "claude:sess-1"))
         self.assertNotIn("inner", [l.get("text") for l in self.lines()])
 
+    async def test_a_calls_input_streams_in(self):
+        await self.send("a cube", "u1")
+        c = self.clients[0]
+
+        async def event(**e):
+            await c.inbox.put(StreamEvent(uuid="e", session_id="sess-1", event=e))
+            await self.settle()
+
+        async def write(id_, *pieces):
+            await event(type="message_start")
+            await event(type="content_block_start", index=1, content_block={"type": "tool_use", "id": id_, "name": workbench.SHELL, "input": {}})
+            for p in pieces:
+                await asyncio.sleep(0.08)
+                await event(type="content_block_delta", index=1, delta={"type": "input_json_delta", "partial_json": p})
+
+        # The first message breaks off and is written again.
+        await write("t1", '{"command": "ec')
+        await write("t2", '{"command": "echo', ' \\"a\\"\\', 'necho b"}')
+        await c.inbox.put(AssistantMessage(content=[ToolUseBlock(id="t2", name=workbench.SHELL, input={"command": 'echo "a"\necho b'})], model="m"))
+        await self.settle()
+        self.assertEqual([(l["id"], l.get("partial"), l["input"].get("command")) for l in self.of("tool_use")],
+                         [("t1", True, None), ("t1", True, "ec"), ("t2", True, None), ("t2", True, "echo"), ("t2", True, 'echo "a"'),
+                          ("t2", True, 'echo "a"\necho b'), ("t2", None, 'echo "a"\necho b')])
+        self.assertEqual([l["id"] for l in self.of("tool_dropped")], ["t1"])
+        await c.inbox.put(result(["u1"]))
+        await self.settle()
+        self.assertEqual(len(self.of("tool_dropped")), 1)
+
     async def test_steering_and_stop(self):
         await self.send("make a box", "u1")
         c = self.clients[0]
@@ -259,6 +287,48 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         # Idle: stop does nothing.
         await self.agent.interrupt()
         self.assertEqual(c.calls.count("interrupt"), 1)
+
+    async def test_a_stop_is_for_what_was_sent_before_it(self):
+        aborted = dict(reason="aborted_tools", subtype="error_during_execution", is_error=True)
+
+        def starts(*uuids):
+            return StreamEvent(uuid="e", session_id="sess-1", event={"type": "message_start"}, user_message_uuids=list(uuids) or None)
+
+        await self.send("make a box", "u1")
+        c = self.clients[0]
+        # Steered while a tool ran: read with the tool's result.
+        await self.send("taller", "u2")
+        for m in (starts("u1"), UserMessage(content=[ToolResultBlock(tool_use_id="t", content="ok")]), starts()):
+            await c.inbox.put(m)
+        await self.settle()
+        self.assertEqual([l["uuids"] for l in self.of("taken")], [["u1"], ["u2"]])
+        # Not read when the stop came: Claude Code goes on to it, and is stopped again unseen.
+        await self.send("wider", "u3")
+        await self.agent.interrupt()
+        await c.inbox.put(result(["u1", "u2"], **aborted))
+        await self.settle()
+        self.assertTrue(self.of("result")[-1]["idle"])
+        for m in (starts("u3"), AssistantMessage(content=[TextBlock(text="unseen")], model="m")):
+            await c.inbox.put(m)
+        await self.settle()
+        self.assertEqual(c.calls.count("interrupt"), 2)
+        await c.inbox.put(result(["u3"], **aborted))
+        await self.settle()
+        self.assertEqual(len(self.of("result")), 1)
+        self.assertNotIn("unseen", self.buf.getvalue())
+        # Sent right after a stop, before the stopped turn's end is heard: it is answered, and
+        # can be stopped too.
+        await self.send("a ball", "u4")
+        await self.agent.interrupt()
+        await self.send("a cone", "u5")
+        await c.inbox.put(result(["u4"], **aborted))
+        await self.settle()
+        self.assertFalse(self.of("result")[-1]["idle"])
+        self.assertTrue(self.agent.busy and not self.agent.stopped)
+        for m in (starts("u5"), AssistantMessage(content=[TextBlock(text="A cone.")], model="m"), result(["u5"])):
+            await c.inbox.put(m)
+        await self.settle()
+        self.assertEqual((self.of("text")[-1]["text"], self.of("result")[-1]["idle"]), ("A cone.", True))
 
     async def test_model_and_effort_changes(self):
         await self.send("one", "u1")
@@ -386,6 +456,18 @@ class EnvTest(unittest.TestCase):
         self.assertEqual(common.sign_in_url(said, claude.HOSTS), "https://claude.ai/oauth?a=1&b=2")
         self.assertIsNone(common.sign_in_url("http://claude.ai/x https://notgoogle.com", ("claude.ai", "google.com")))
 
+    def test_the_start_of_a_json_object(self):
+        whole = {"command": 'a "b" \\ \n é 😀 {[', "image": ["x.png", "y.png"], "full_res": True, "o": {"n": 1.5, "z": None}}
+        for ascii_ in (True, False):
+            s = json.dumps(whole, ensure_ascii=ascii_)
+            told = [got for i in range(1, len(s) + 1) if (got := common.partial_json(s[:i])) is not None]
+            self.assertEqual(told[-1], whole)
+            for got in told:
+                self.assertTrue(whole["command"].startswith(got.get("command") or ""), got)
+                json.dumps(got, ensure_ascii=False).encode()  # no half characters
+        self.assertIsNone(common.partial_json(""))
+        self.assertIsNone(common.partial_json("[1"))
+
     def test_models_by_family(self):
         got = antigravity.families("Fetching available models...\ngem-x-high\tGem X (High)\ngem-x-low\tGem X (Low)\nother\tOther One\n")
         self.assertEqual([(m["id"], m["label"], m["default"], m["efforts"]) for m in got], [("gem-x", "Gem X", True, ["high", "low"]), ("other", "Other One", False, [])])
@@ -464,6 +546,71 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
             {"method": "turn/completed", "params": {"threadId": "T", "turn": {"id": "R", "status": "completed"}}},
         ],
     }
+
+    @unittest.skipIf(workbench.bash() is None, "needs Bash")
+    async def test_what_the_shell_prints_streams_in(self):
+        """The same for every provider: here Codex, whose shell call the test runs itself."""
+        calls = [{"method": "item/started", "params": {"threadId": "T", "item": {"type": "mcpToolCall", "id": id_, "server": "ploceus", "tool": "shell",
+                                                                                "arguments": {"command": command}}}}
+                 for id_, command in (("i1", "echo one; sleep 0.5; echo two; sleep 0.5"), ("i2", "echo three; sleep 0.5"))]
+        a = self.agent(codex, codex.Codex, {**self.CODEX, "turn/start": [*self.CODEX["turn/start"][:2], *calls]})
+        await self.send(a, "a box", "u1")
+        await self.until("tool_use", 2)
+        bridge = workbench.Bridge(a.cfg["bench"])
+        for id_, (_, args) in list(a.tools.items()):
+            got = await asyncio.to_thread(bridge.shell, args)
+            a.tool_result(id_, got[0]["text"])
+        self.assertEqual([(l["id"], l["text"]) for l in self.lines("tool_output")], [("i1", "one\n"), ("i1", "one\ntwo\n"), ("i2", "three\n")])
+        self.assertEqual([l["text"] for l in self.lines("tool_result")], ["Shell exit 0\none\ntwo\n", "Shell exit 0\nthree\n"])
+        await asyncio.sleep(0.15)
+        self.assertTrue(a.follower.done())
+        self.assertFalse([f.name for f in a.cfg["bench"].state.iterdir() if f.name.startswith(("output", "running"))])
+
+    @unittest.skipIf(workbench.bash() is None, "needs Bash")
+    async def test_stop_ends_the_command_and_those_behind_it(self):
+        a = self.agent(codex, codex.Codex, {**self.CODEX, "turn/start": self.CODEX["turn/start"][:2]})
+        await self.send(a, "a box", "u1")
+        await self.until("taken")
+        bench, home = a.cfg["bench"], self.dir / "design"
+        s = bench.server()
+        tool = await common.start([s["command"], *s["args"]], dict(os.environ))
+        self.addAsyncCleanup(common.stop, tool, 0)
+
+        def call(n, command):
+            tool.stdin.write((json.dumps({"jsonrpc": "2.0", "id": n, "method": "tools/call",
+                                          "params": {"name": "shell", "arguments": {"command": command}}}) + "\n").encode())
+
+        async def answer():
+            r = json.loads(await asyncio.wait_for(tool.stdout.readline(), 10))
+            return r["id"], r["result"]["content"][0]["text"], r["result"].get("isError", False)
+
+        async def runs():
+            for _ in range(200):
+                if (now := bench.running()) and now[1]:
+                    return now[1].strip()
+                await asyncio.sleep(0.02)
+            self.fail("it did not start")
+
+        # (The command's own child goes too: `sleep` is given a length no other has.)
+        call(1, "echo 'part a {}' > a.weave; echo on; sleep 61.25; echo late > b.weave")
+        call(2, "echo 'part c {}' > c.weave")
+        await runs()
+        await a.interrupt()
+        n, text, _ = await answer()
+        self.assertEqual((n, text), (1, "The user stopped this command. Output so far is below.\non\n"))
+        n, text, error = await answer()
+        self.assertEqual((n, text, error), (2, "The user stopped this before it ran.", True))
+        self.assertEqual([f.name for f in home.iterdir()], ["a.weave"])
+        # What comes after the stop runs as ever.
+        call(3, "echo again")
+        self.assertIn("Shell exit 0\nagain", (await answer())[1])
+        # And a command ends when its CLI goes away.
+        call(4, "echo $$; sleep 61.25")
+        pid = int(await runs())
+        tool.stdin.close()
+        await asyncio.wait_for(tool.wait(), 5)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
 
     async def test_codex_turn(self):
         a = self.agent(codex, codex.Codex, self.CODEX)

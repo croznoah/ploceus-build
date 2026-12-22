@@ -56,8 +56,10 @@ enum Item {
     User { id: u64, text: String, attachments: Arc<[Sent]>, steer: Option<&'static str> },
     Assistant { id: u64, text: String },
     Thinking { id: u64, text: String, seconds: u32, streaming: bool, started: f64 },
-    /// `error`: the call failed (its group's summary line shows a mark).
-    Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, args: Option<String>, output: Option<String>, error: bool },
+    /// `writing`: the agent is still writing its input (`args` is what there is so far). While it
+    /// runs, `output` is the end of what it has printed. `error`: the call failed (its group's
+    /// summary line shows a mark).
+    Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, writing: bool, args: Option<String>, output: Option<String>, error: bool },
     Checks { id: u64, items: Vec<Check> },
     /// `cost`: what the turn cost (API-equivalent), for real runs; `others`: other
     /// models it used, for the hover text.
@@ -849,9 +851,30 @@ impl ChatState {
                     live.text = None;
                     close_thinking(items, &mut live.thinking, now);
                     let (name, label, detail, args) = tool_view(ev["name"].as_str().unwrap_or(""), &ev["input"]);
-                    items.push(Item::Tool { id: new_id, name, label, detail, status: Status::Running, args, output: None, error: false });
-                    live.tools.insert(ev["id"].as_str().unwrap_or("").to_string(), new_id);
+                    let writing = ev["partial"].as_bool() == Some(true);
+                    let call = ev["id"].as_str().unwrap_or("");
+                    // (The same call again: more of its input, or the whole of it.)
+                    let there = live.tools.get(call).and_then(|&id| idx(items, id));
+                    let id = there.map_or(new_id, |i| item_id(&items[i]));
+                    let item = Item::Tool { id, name, label, detail, status: Status::Running, writing, args, output: None, error: false };
+                    match there {
+                        Some(i) => items[i] = item,
+                        None => items.push(item),
+                    }
+                    live.tools.insert(call.to_string(), id);
                     start = true;
+                }
+                "tool_dropped" => {
+                    if let Some(id) = ev["id"].as_str().and_then(|t| live.tools.remove(t)) {
+                        items.retain(|i| item_id(i) != id);
+                    }
+                }
+                "tool_output" => {
+                    if let Some(i) = ev["id"].as_str().and_then(|t| live.tools.get(t)).and_then(|&id| idx(items, id))
+                        && let Item::Tool { status: Status::Running, output, .. } = &mut items[i]
+                    {
+                        *output = Some(text);
+                    }
                 }
                 "tool_result" => {
                     if let Some(i) = ev["id"].as_str().and_then(|t| live.tools.get(t)).and_then(|&id| idx(items, id))
@@ -904,6 +927,7 @@ impl ChatState {
                     }
                 }
                 "exit" => {
+                    items.retain(|i| !matches!(i, Item::Tool { writing: true, .. }));
                     live.session = None;
                     live.text = None;
                     live.thinking = None;
@@ -978,6 +1002,7 @@ impl ChatState {
                 label: "Reading".into(),
                 detail: "sensor_box.weave".into(),
                 status: Status::Running,
+                writing: false,
                 args: None,
                 output: Some("part body {\n  box(79, 31.8, 29) |> shell(2.0, open: top)\n  …\n}".into()),
                 error: false,
@@ -985,7 +1010,7 @@ impl ChatState {
             next = 2;
         } else if stage == 2 && age > 4.2 {
             finish(&mut th.items);
-            th.items.push(Item::Tool { id: ids[2], name: "render", label: "Rendering".into(), detail: "Assembled, iso view".into(), status: Status::Running, args: None, output: None, error: false });
+            th.items.push(Item::Tool { id: ids[2], name: "render", label: "Rendering".into(), detail: "Assembled, iso view".into(), status: Status::Running, writing: false, args: None, output: None, error: false });
             next = 3;
         } else if stage == 3 && age > 5.8 {
             finish(&mut th.items);
@@ -1104,6 +1129,7 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
                     label: text(&i["label"]),
                     detail: text(&i["detail"]),
                     status: Status::Done,
+                    writing: false,
                     args: opt(&i["args"]),
                     output: opt(&i["output"]),
                     error: i["error"].as_bool().unwrap_or(false),
@@ -3244,19 +3270,7 @@ fn thinking(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
         if plain.is_empty() {
             return LINE;
         }
-        let line = 19.0;
-        let cw = w - 14.0;
-        let g = lh(ui, &plain, sans(12.5, 400), t.text2, cw, line);
-        let full = g.size().y;
-        let win = full.min(line * 3.0);
-        let top = pos.y + LINE + 2.0;
-        p.rect_filled(Rect::from_min_size(pos2(pos.x + 2.0, top), vec2(1.5, win)), 1.0, t.line2);
-        let clip = Rect::from_min_size(pos2(pos.x + 14.0, top), vec2(cw, win)).intersect(ui.clip_rect());
-        let cp = p.with_clip_rect(clip);
-        cp.galley(pos2(pos.x + 14.0, top + win - full), g, t.text2);
-        // Older lines fade into the panel as new ones push them up.
-        fade(&cp, Rect::from_min_size(pos2(pos.x + 14.0, top), vec2(cw, win * 0.7)), t.bg, true);
-        return LINE + 2.0 + win;
+        return LINE + newest_lines(ui, t, &plain, sans(12.5, 400), 3, pos2(pos.x, pos.y + LINE), w);
     }
     if text.trim().is_empty() {
         return 0.0;
@@ -3290,6 +3304,28 @@ fn thinking(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
         h += shown;
     }
     h
+}
+
+/// The last `n` lines of a text that is still growing, under a row. Returns their height.
+fn newest_lines(ui: &Ui, t: &Theme, text: &str, font: FontId, n: usize, pos: Pos2, w: f32) -> f32 {
+    let line = 19.0;
+    let cw = w - 14.0;
+    // (A few more than fit, for the fade; not all of a long text, which is laid out anew as it grows.)
+    let from = text.trim_end().rmatch_indices('\n').nth(n + 2).map_or(0, |(i, _)| i + 1);
+    let g = lh(ui, text[from..].trim_end(), font, t.text2, cw, line);
+    let full = g.size().y;
+    let win = full.min(line * n as f32);
+    let top = pos.y + 2.0;
+    let p = ui.painter();
+    p.rect_filled(Rect::from_min_size(pos2(pos.x + 2.0, top), vec2(1.5, win)), 1.0, t.line2);
+    let area = Rect::from_min_size(pos2(pos.x + 14.0, top), vec2(cw, win));
+    let cp = p.with_clip_rect(area.intersect(ui.clip_rect()));
+    cp.galley(pos2(pos.x + 14.0, top + win - full), g, t.text2);
+    // Older lines fade into the panel as new ones push them up.
+    if full > win {
+        fade(&cp, Rect::from_min_size(area.min, vec2(cw, win * 0.7)), t.bg, true);
+    }
+    2.0 + win
 }
 
 /// The body without its heading lines, for the live window.
@@ -3472,7 +3508,8 @@ fn summary(items: &[Item], tools: &[usize]) -> String {
 /// A run of calls with no prose between them. One call shows as itself
 /// ("Rendered Front view"); several fold into a summary line ("Read 2 files,
 /// edited design.weave") that opens to the list, each call still openable. While
-/// one runs, the line shows it, shimmering. A failed call marks the line.
+/// one runs, the line shows it, shimmering, and a command shows itself as it is written, then what
+/// it prints. A failed call marks the line.
 #[allow(clippy::too_many_arguments)]
 fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u64, tools: &[usize], pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
@@ -3481,13 +3518,20 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
     let ui = &mut rui;
     let p = ui.painter().clone();
     let cy = pos.y + LINE / 2.0;
-    if let Some(Item::Tool { id: rid, label, detail, .. }) = tools.iter().map(|&i| &items[i]).find(|i| matches!(i, Item::Tool { status: Status::Running, .. })) {
+    if let Some(Item::Tool { id: rid, name, label, detail, writing, args, output, .. }) = tools.iter().map(|&i| &items[i]).find(|i| matches!(i, Item::Tool { status: Status::Running, .. })) {
         let sb = appear(&mut st.seen, format!("spin-{rid}"), true, ctx.now).unwrap_or(ctx.now);
         spinner(ui, &p, pos2(pos.x + 7.0, cy), 14.0, t.text2, sb);
         let age = (ctx.now - sb) as f32;
-        let g = shimmer(ui, &format!("{} {detail}", if label.is_empty() { "Working on" } else { label }), sans(13.5, 500), t.text2, t.text, age, w - 24.0);
-        put(&p, pos2(pos.x + 20.0, cy), Align2::LEFT_CENTER, g);
-        return LINE;
+        let command = *name == "bash";
+        let line = match (command && *writing, label.as_str()) {
+            (true, _) => "Writing a command".to_string(),
+            (_, "") => format!("Working on {detail}"),
+            _ => format!("{label} {}", detail.lines().next().unwrap_or("")),
+        };
+        put(&p, pos2(pos.x + 20.0, cy), Align2::LEFT_CENTER, shimmer(ui, &line, sans(13.5, 500), t.text2, t.text, age, w - 24.0));
+        // (The command stays until it prints something.)
+        let body = output.as_deref().or(args.as_deref().map(|a| a.trim_start_matches("$ "))).filter(|b| command && !b.trim().is_empty());
+        return LINE + body.map_or(0.0, |b| newest_lines(ui, t, b, mono(12.0, 400), 5, pos2(pos.x, pos.y + LINE), w));
     }
     if let [one] = tools {
         return action_line(st, ui, ctx, &items[*one], pos, w);
@@ -4863,7 +4907,7 @@ mod tests {
     #[test]
     fn tool_runs_group() {
         use super::{Item, Seg, Status};
-        let tool = |id, name: &'static str, detail: &str| Item::Tool { id, name, label: String::new(), detail: detail.into(), status: Status::Done, args: None, output: None, error: false };
+        let tool = |id, name: &'static str, detail: &str| Item::Tool { id, name, label: String::new(), detail: detail.into(), status: Status::Done, writing: false, args: None, output: None, error: false };
         let items = vec![
             tool(1, "read_file", "a.weave"),
             tool(2, "read_file", "b.md"),
@@ -4931,5 +4975,39 @@ mod md_tests {
         let i = md_job("see [the **guide**](https://x.io/a) or https://y.io/b.", 14.0, 20.0, Color32::WHITE, Color32::RED, 400, 650, f32::INFINITY);
         assert_eq!(i.job.text, "see the guide or https://y.io/b.");
         assert_eq!(i.links, [(4, 13, "https://x.io/a".to_string()), (17, 31, "https://y.io/b".to_string())]);
+    }
+
+    #[test]
+    fn a_call_streams_in() {
+        use serde_json::json;
+        let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
+        let key = (1, 7);
+        let th = super::Thread { id: 7, title: String::new(), period: String::new(), when: String::new(), stamp: 0.0, items: vec![], session: None, used: None };
+        st.designs.insert(1, super::Design { threads: vec![th], current: Some(7) });
+        st.live.insert(key, Default::default());
+        let shell = |command: &str| json!({"type": "tool_use", "id": "t", "name": "mcp__ploceus__shell", "input": {"command": command}});
+        let part = |command: &str| {
+            let mut e = shell(command);
+            e["partial"] = json!(true);
+            e
+        };
+        // Each step: is it being written, its input and its output so far.
+        let mut step = |ev| {
+            st.apply(key, ev, 1.0);
+            let items = &st.designs[&1].threads[0].items;
+            items.iter().filter_map(|i| if let super::Item::Tool { writing, args, output, .. } = i { Some((*writing, args.clone().unwrap_or_default(), output.clone())) } else { None }).collect::<Vec<_>>()
+        };
+        assert_eq!(step(json!({"type": "tool_use", "id": "t", "name": "mcp__ploceus__shell", "input": {}, "partial": true})), [(true, "$ ".into(), None)]);
+        assert_eq!(step(part("echo a")), [(true, "$ echo a".into(), None)]);
+        assert_eq!(step(shell("echo a; echo b")), [(false, "$ echo a; echo b".into(), None)]);
+        assert_eq!(step(json!({"type": "tool_output", "id": "t", "text": "a"})), [(false, "$ echo a; echo b".into(), Some("a".into()))]);
+        let done = (false, "$ echo a; echo b".to_string(), Some("Shell exit 0\na\nb".to_string()));
+        assert_eq!(step(json!({"type": "tool_result", "id": "t", "text": "Shell exit 0\na\nb"})), [done.clone()]);
+        // Late output does not replace the result, and a call given up while written goes.
+        assert_eq!(step(json!({"type": "tool_output", "id": "t", "text": "a"})), [done.clone()]);
+        let mut other = part("ls");
+        other["id"] = json!("u");
+        assert_eq!(step(other).len(), 2);
+        assert_eq!(step(json!({"type": "tool_dropped", "id": "u"})), [done]);
     }
 }

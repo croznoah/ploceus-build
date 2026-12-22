@@ -146,11 +146,14 @@ over stdin/stdout (the protocol is at the top of the script). Each has a file in
   agent, a search over all of them (arrows and Enter work), and the effort levels the picked model
   itself lists. A level it does not have falls back to its usual one. Changing to another agent in a chat starts a new session there, told what was said
   so far.
-- **In the chat.** Thinking, replies and tool calls stream in. A message sent while
+- **In the chat.** Thinking and replies stream in, and so does what a shell command prints,
+  with every agent. With Claude (and a custom endpoint through it) a command also shows while it
+  is being written; Codex and Antigravity hand theirs over whole. A message sent while
   Ploceus works steers it or waits until it finishes, as Settings › General says;
   Ctrl+Enter does the other. A waiting message can be sent at once or removed, and
   goes by itself after a turn that ended well or was stopped, not after an error.
-  Esc or the stop button interrupts it. Each build or
+  Esc or the stop button interrupts it, and ends the command it is running (what that saved
+  so far stays). Each build or
   write of the design rebuilds the model at once. Tool calls with no text
   between them fold into one line ("Edited design.weave, built it 3 times")
   that opens to each call. A turn ends with its time, its cost at API prices
