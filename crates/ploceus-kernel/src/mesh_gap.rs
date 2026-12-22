@@ -27,11 +27,10 @@ fn dist_to_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
     inside.min(c.eval(t0).distance(p)).min(c.eval(t1).distance(p))
 }
 
-fn sample_box(c: &Curve, ts: &[f64], pad: f64) -> (Vec3, Vec3) {
+fn pts_box(pts: &[Vec3], pad: f64) -> (Vec3, Vec3) {
     let mut lo = Vec3 { x: f64::INFINITY, y: f64::INFINITY, z: f64::INFINITY };
     let mut hi = -lo;
-    for &t in ts {
-        let p = c.eval(t);
+    for &p in pts {
         lo = lo.min(p);
         hi = hi.max(p);
     }
@@ -51,25 +50,39 @@ fn boxes_meet(a: &(Vec3, Vec3), b: &(Vec3, Vec3)) -> bool {
 
 /// Refine `ts` (each edge's sample parameters, in its own direction) where edges of one face
 /// pass within twice the chord tolerance of each other.
-pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams) {
+pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams, keep: Option<&[bool]>) {
     let near = 2.0 * params.chord_tol;
     let mut edges_of: Vec<Vec<usize>> = vec![Vec::new(); b.faces.len()];
     // Each edge's coedges, as (face, coedge index).
     let mut uses: Vec<Vec<(usize, usize)>> = vec![Vec::new(); b.edges.len()];
+    let mut edge_used = vec![keep.is_none(); b.edges.len()];
     for (ci, ce) in b.coedges.iter().enumerate() {
-        uses[ce.edge.ix()].push((b.loops[ce.loop_.ix()].face.ix(), ci));
-    }
-    let metric: Vec<(f64, f64)> = (0..b.faces.len()).map(|f| b.surfaces[b.faces[f].surface.ix()].metric_scale()).collect();
-    for ce in &b.coedges {
         let f = b.loops[ce.loop_.ix()].face.ix();
-        if !edges_of[f].contains(&ce.edge.ix()) {
-            edges_of[f].push(ce.edge.ix());
+        if keep.is_some_and(|k| !k[f]) {
+            continue;
+        }
+        let ei = ce.edge.ix();
+        edge_used[ei] = true;
+        uses[ei].push((f, ci));
+        if !edges_of[f].contains(&ei) {
+            edges_of[f].push(ei);
         }
     }
-    let boxes: Vec<(Vec3, Vec3)> = b.edges.iter().zip(ts.iter()).map(|(e, t)| sample_box(&e.curve, t, near)).collect();
+    let metric: Vec<(f64, f64)> = (0..b.faces.len()).map(|f| {
+        if keep.is_some_and(|k| !k[f]) { (1.0, 1.0) } else { b.surfaces[b.faces[f].surface.ix()].metric_scale() }
+    }).collect();
+    // Each edge's sample points evaluated once (skipped edges stay empty).
+    let mut pts: Vec<Vec<Vec3>> = b
+        .edges
+        .iter()
+        .zip(ts.iter())
+        .enumerate()
+        .map(|(i, (e, t))| if edge_used[i] { t.iter().map(|&t| e.curve.eval(t)).collect() } else { Vec::new() })
+        .collect();
+    let boxes: Vec<(Vec3, Vec3)> = pts.iter().map(|p| pts_box(p, near)).collect();
     // Unpadded sample boxes widened by the chord sag only, for a cheap reject per stretch
     // before projecting onto the other edge (projection onto splines is costly).
-    let tight: Vec<(Vec3, Vec3)> = b.edges.iter().zip(ts.iter()).map(|(e, t)| sample_box(&e.curve, t, params.chord_tol)).collect();
+    let tight: Vec<(Vec3, Vec3)> = pts.iter().map(|p| pts_box(p, params.chord_tol)).collect();
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     for es in &edges_of {
         for (x, &ea) in es.iter().enumerate() {
@@ -83,9 +96,6 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
     pairs.sort_unstable();
     pairs.dedup();
     let mut added = vec![0usize; b.edges.len()];
-    // Each edge's sample points, kept in step with `ts` (a stretch's ends are read from here,
-    // and the other edge's polyline bounds how close it can come).
-    let mut pts: Vec<Vec<Vec3>> = b.edges.iter().zip(ts.iter()).map(|(e, t)| t.iter().map(|&t| e.curve.eval(t)).collect()).collect();
     for (ea, eb) in pairs {
         // Edges that meet (one's end lying on the other: a cusp, or a shared vertex) close in
         // on each other towards that point; only edges that pass by without meeting have

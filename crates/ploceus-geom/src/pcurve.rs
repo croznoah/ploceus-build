@@ -111,8 +111,8 @@ impl PCurve {
                     let g = tr.at(t);
                     // (Where the track is already on the point, it is the answer: at a point
                     // where the surface folds, a search could land far off along it.)
-                    if sp.eval(g.x, g.y).distance(p) <= 1e-7 {
-                        return g;
+                    if let Some((u, v, _, _)) = sp.newton_project_on(p, g.x, g.y) {
+                        return v2(u, v);
                     }
                     let (u, v) = sp.newton_project(p, g.x, g.y);
                     if sp.eval(u, v).distance(p) <= 1e-6 {
@@ -135,19 +135,35 @@ impl PCurve {
         }
     }
     /// As `eval`, where the curve is known to pass close to `near` in (u, v) (the point found
-    /// for a nearby t): on a spline face with no track, the projection starts there instead
-    /// of searching the whole surface. The branch of a periodic parameter is chosen as `eval`
-    /// chooses it; where the start does not lead onto the curve's point, this is `eval`.
+    /// for a nearby t): on a spline face, the projection starts there instead of searching the
+    /// whole surface. The branch of a periodic parameter is chosen as `eval` chooses it; where
+    /// the start does not lead onto the curve's point, this is `eval`.
     pub fn eval_near(&self, t: f64, near: Vec2) -> Vec2 {
-        if let PCurve::OnSurface { curve, surf: Surface::Spline(sp), t_c, uv_c, slope, vslope, track: None } = self
+        if let PCurve::OnSurface { curve, surf: Surface::Spline(sp), t_c, uv_c, slope, vslope, track } = self
             && near.x.is_finite()
             && near.y.is_finite()
         {
             let p = curve.eval(t);
-            let (u, v) = sp.newton_project(p, near.x, near.y);
-            if sp.eval(u, v).distance(p) <= 1e-6 {
+            let start = match track {
+                Some(tr) => tr.at(t),
+                None => near,
+            };
+            let hit = sp.newton_project_on(p, start.x, start.y).map(|(u, v, _, _)| (u, v)).or_else(|| {
+                if track.is_some() {
+                    sp.newton_project_on(p, near.x, near.y).map(|(u, v, _, _)| (u, v))
+                } else {
+                    None
+                }
+            }).or_else(|| {
+                let (u, v) = sp.newton_project(p, start.x, start.y);
+                (sp.eval(u, v).distance(p) <= 1e-6).then_some((u, v))
+            });
+            if let Some((u, v)) = hit {
                 let mut uv = v2(u, v);
-                let want = v2(uv_c.x + slope * (t - t_c), uv_c.y + vslope * (t - t_c));
+                let want = match track {
+                    Some(_) => start,
+                    None => v2(uv_c.x + slope * (t - t_c), uv_c.y + vslope * (t - t_c)),
+                };
                 if sp.closed_u {
                     uv.x += ((want.x - uv.x) / TAU).round() * TAU;
                 }
@@ -162,6 +178,33 @@ impl PCurve {
     /// `eval_deriv` with the projection started from `near` (see `eval_near`).
     pub fn eval_deriv_near(&self, t: f64, near: Vec2) -> (Vec2, Vec2) {
         match self {
+            PCurve::OnSurface { curve, surf: Surface::Spline(sp), t_c, uv_c, slope, vslope, .. } => {
+                let (p, d) = match curve {
+                    Curve::Spline(sc) => sc.derivs1(t),
+                    _ => (curve.eval(t), curve.deriv(t)),
+                };
+                if let Some((u, v, su, sv)) = sp.newton_project_on(p, near.x, near.y) {
+                    let mut uv = v2(u, v);
+                    let want = v2(uv_c.x + slope * (t - t_c), uv_c.y + vslope * (t - t_c));
+                    if sp.closed_u {
+                        uv.x += ((want.x - uv.x) / TAU).round() * TAU;
+                    }
+                    if sp.closed_v {
+                        uv.y += ((want.y - uv.y) / TAU).round() * TAU;
+                    }
+                    let (a, b, c) = (su.dot(su), su.dot(sv), sv.dot(sv));
+                    let (r1, r2) = (su.dot(d), sv.dot(d));
+                    let det = a * c - b * b;
+                    let duv = if det.abs() < 1e-300 {
+                        v2(0.0, 0.0)
+                    } else {
+                        v2((c * r1 - b * r2) / det, (a * r2 - b * r1) / det)
+                    };
+                    return (uv, duv);
+                }
+                let uv = self.eval_near(t, near);
+                (uv, self.deriv_at(t, uv))
+            }
             PCurve::OnSurface { .. } => {
                 let uv = self.eval_near(t, near);
                 (uv, self.deriv_at(t, uv))

@@ -99,7 +99,7 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
     type Kept = std::collections::VecDeque<((u64, u64), Arc<Mesh>)>;
     static KEPT: Mutex<Kept> = Mutex::new(std::collections::VecDeque::new());
     if crate::pair_cache::is_cold() {
-        return tessellate_inner(b, params, None, &Finer::default());
+        return tessellate_inner(b, params, None, &Finer::default(), None);
     }
     let key = crate::memo::body_key(b, &[params.chord_tol.to_bits(), params.max_angle.to_bits()]);
     let find = |k: &mut Kept| {
@@ -111,7 +111,7 @@ pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
     if let Some(m) = KEPT.lock().ok().and_then(|mut k| find(&mut k)) {
         return (*m).clone();
     }
-    let m = tessellate_inner(b, params, None, &Finer::default());
+    let m = tessellate_inner(b, params, None, &Finer::default(), None);
     // (Not one a time budget may have cut short.)
     if !crate::budget::spent()
         && m.triangles.len() < MOST / 4
@@ -150,9 +150,18 @@ pub fn tessellate_clean(b: &Body, params: &MeshParams) -> Mesh {
                 finer.faces.entry(mesh.tri_face[t].0).or_default().push(finer.near.len() - 1);
             }
         }
-        mesh = tessellate_inner(b, params, None, &finer);
+        mesh = tessellate_inner(b, params, None, &finer, None);
     }
     mesh
+}
+
+/// As [`tessellate`], meshing only the faces where `keep[f.ix()]` is true (and sampling only
+/// the edges incident to them). Uses the same per-face cache and edge sampling as `tessellate`.
+pub fn tessellate_faces(b: &Body, params: &MeshParams, keep: &[bool]) -> Mesh {
+    if keep.len() == b.faces.len() && keep.iter().all(|&k| k) {
+        return tessellate(b, params);
+    }
+    tessellate_inner(b, params, None, &Finer::default(), Some(keep))
 }
 
 /// Where a mesh has to be finer than its parameters ask.
@@ -202,10 +211,10 @@ impl Finer {
 /// faces keep only their boundary samples: the analysis mesher fills them to its own size.
 /// Watertight and face-tagged like [`tessellate`].
 pub fn tessellate_for_analysis(b: &Body, params: &MeshParams, convex: &MeshParams, max_edge: f64) -> Mesh {
-    tessellate_inner(b, params, Some((*convex, max_edge.max(1e-3))), &Finer::default())
+    tessellate_inner(b, params, Some((*convex, max_edge.max(1e-3))), &Finer::default(), None)
 }
 
-fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams, f64)>, finer: &Finer) -> Mesh {
+fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams, f64)>, finer: &Finer, keep: Option<&[bool]>) -> Mesh {
     let mut mesh = Mesh::default();
     // Shared vertices.
     let vert_ix: Vec<u32> = b
@@ -216,8 +225,25 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
             mesh.positions.len() as u32 - 1
         })
         .collect();
-    // Shared edge samples: (t, mesh index) from t0 to t1 inclusive.
-    let mut edge_ts: Vec<Vec<f64>> = b.edges.iter().map(|e| e.curve.sample_params(e.t0, e.t1, params.chord_tol, params.max_angle)).collect();
+    // The faces on each edge.
+    let mut edge_faces: Vec<Vec<u32>> = vec![Vec::new(); b.edges.len()];
+    for ce in &b.coedges {
+        edge_faces[ce.edge.ix()].push(b.loops[ce.loop_.ix()].face.0);
+    }
+    let edge_keep: Option<Vec<bool>> = keep.map(|k| edge_faces.iter().map(|fs| fs.iter().any(|&fi| k[fi as usize])).collect());
+    // Shared edge samples: (t, mesh index) from t0 to t1 inclusive (unused edges skipped).
+    let mut edge_ts: Vec<Vec<f64>> = b
+        .edges
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            if edge_keep.as_ref().is_some_and(|ek| !ek[i]) {
+                vec![e.t0, e.t1]
+            } else {
+                e.curve.sample_params(e.t0, e.t1, params.chord_tol, params.max_angle)
+            }
+        })
+        .collect();
     // Analysis: the side length each face wants, and every edge sampled at least that finely
     // (both faces on an edge share its samples, so the finer one sets them).
     // Each face: its side length, and whether it is curved only outward (then `convex` sets
@@ -265,18 +291,13 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
     }
     twin_samples(b, &mut edge_ts);
     match_cusp_samples(b, &mut edge_ts, params);
-    crate::mesh_gap::refine_close_samples(b, &mut edge_ts, params);
+    crate::mesh_gap::refine_close_samples(b, &mut edge_ts, params, keep);
     finer.sample(b, &mut edge_ts);
-    // The faces on each edge.
-    let mut edge_faces: Vec<Vec<u32>> = vec![Vec::new(); b.edges.len()];
-    for ce in &b.coedges {
-        edge_faces[ce.edge.ix()].push(b.loops[ce.loop_.ix()].face.0);
-    }
     let bare = mesh.clone();
     // Boundary chords that cross each other in a face (two edges of it closer than their
     // chords' sag) are halved and the body meshed again, until none do.
     for round in 0.. {
-        let crossed = mesh_faces(b, params, &analysis, &face_h, finer, &vert_ix, &edge_ts, &edge_faces, round < 4, &mut mesh);
+        let crossed = mesh_faces(b, params, &analysis, &face_h, finer, &vert_ix, &edge_ts, &edge_faces, keep, edge_keep.as_deref(), round < 4, &mut mesh);
         if crossed.is_empty() || round == 10 {
             break;
         }
@@ -314,6 +335,8 @@ fn mesh_faces(
     vert_ix: &[u32],
     edge_ts: &[Vec<f64>],
     edge_faces: &[Vec<u32>],
+    keep: Option<&[bool]>,
+    edge_keep: Option<&[bool]>,
     grade: bool,
     mesh: &mut Mesh,
 ) -> Vec<(u32, usize)> {
@@ -321,7 +344,11 @@ fn mesh_faces(
         .edges
         .iter()
         .zip(edge_ts)
-        .map(|(e, ts)| {
+        .enumerate()
+        .map(|(ei, (e, ts))| {
+            if edge_keep.is_some_and(|ek| !ek[ei]) {
+                return Vec::new();
+            }
             let n = ts.len() - 1;
             (0..=n)
                 .map(|k| {
@@ -362,7 +389,10 @@ fn mesh_faces(
         }
         (patch.positions, patch.triangles, patch.tri_face, crossed)
     };
-    let faces: Vec<usize> = (0..b.faces.len()).collect();
+    let faces: Vec<usize> = match keep {
+        Some(k) => (0..b.faces.len()).filter(|&fi| k[fi]).collect(),
+        None => (0..b.faces.len()).collect(),
+    };
     // (Threads cost more to start than a small body takes to mesh.)
     let made = if shared.len() > 1500 || b.surfaces.iter().any(|s| matches!(s, Surface::Spline(_))) { crate::par::map(&faces, one) } else { faces.iter().map(one).collect() };
     let base = shared.len() as u32;

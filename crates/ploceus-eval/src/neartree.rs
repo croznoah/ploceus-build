@@ -120,6 +120,7 @@ pub(crate) fn slack(d: f64) -> f64 {
 
 /// Measures triangle `t` and puts it with those found if it is as near. True if it is nearer
 /// than any before.
+#[inline]
 fn meet(tris: &[[Vec3; 3]], p: Vec3, limit: f64, t: usize, out: &mut Vec<Found>) -> bool {
     // (A triangle cut in pieces is met more than once.)
     if out.iter().any(|x| x.2 == t) {
@@ -127,8 +128,14 @@ fn meet(tris: &[[Vec3; 3]], p: Vec3, limit: f64, t: usize, out: &mut Vec<Found>)
     }
     let v = &tris[t];
     let q = closest_on_triangle(p, v[0], v[1], v[2]);
-    let d = p.distance(q);
+    let d2 = (p - q).length_sq();
     let best = out.first().map_or(f64::INFINITY, |b| b.0);
+    let cap = limit.min(best + slack(best));
+    // Early squared-distance reject avoids `sqrt` on ~99% of tested triangles.
+    if d2 > cap * cap * (1.0 + 1e-13) {
+        return false;
+    }
+    let d = d2.sqrt();
     if !(d < limit && d <= best + slack(best)) {
         return false;
     }
@@ -153,18 +160,44 @@ impl Four {
         self.child[i] = child;
     }
 
-    /// The squared distance of a point to each box.
+    /// The squared distance of a point to each of the four boxes (4-wide SSE2 on x86_64).
     #[inline(always)]
     fn distances(&self, p: [f32; 3]) -> [f32; 4] {
-        let max = |a: f32, b: f32| if a > b { a } else { b };
-        let mut d2 = [0.0f32; 4];
-        for k in 0..3 {
-            for i in 0..4 {
-                let d = max(max(self.lo[k][i] - p[k], p[k] - self.hi[k][i]), 0.0);
-                d2[i] += d * d;
-            }
+        #[cfg(target_arch = "x86_64")]
+        unsafe {
+            use std::arch::x86_64::*;
+            let zero = _mm_setzero_ps();
+            let px = _mm_set1_ps(p[0]);
+            let dx = _mm_max_ps(
+                _mm_max_ps(_mm_sub_ps(_mm_loadu_ps(self.lo[0].as_ptr()), px), _mm_sub_ps(px, _mm_loadu_ps(self.hi[0].as_ptr()))),
+                zero,
+            );
+            let py = _mm_set1_ps(p[1]);
+            let dy = _mm_max_ps(
+                _mm_max_ps(_mm_sub_ps(_mm_loadu_ps(self.lo[1].as_ptr()), py), _mm_sub_ps(py, _mm_loadu_ps(self.hi[1].as_ptr()))),
+                zero,
+            );
+            let pz = _mm_set1_ps(p[2]);
+            let dz = _mm_max_ps(
+                _mm_max_ps(_mm_sub_ps(_mm_loadu_ps(self.lo[2].as_ptr()), pz), _mm_sub_ps(pz, _mm_loadu_ps(self.hi[2].as_ptr()))),
+                zero,
+            );
+            let sum = _mm_add_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)), _mm_mul_ps(dz, dz));
+            let mut out = [0.0f32; 4];
+            _mm_storeu_ps(out.as_mut_ptr(), sum);
+            out
         }
-        d2
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            let mut d2 = [0.0f32; 4];
+            for k in 0..3 {
+                for i in 0..4 {
+                    let d = (self.lo[k][i] - p[k]).max(p[k] - self.hi[k][i]).max(0.0);
+                    d2[i] += d * d;
+                }
+            }
+            d2
+        }
     }
 }
 

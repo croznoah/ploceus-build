@@ -408,6 +408,32 @@ impl Body {
         acc
     }
 
+    /// Exact axis-aligned bounds of each face (computing every edge's box once).
+    pub fn all_face_bounds(&self) -> Vec<Option<Box3>> {
+        let edge_boxes: Vec<Box3> = self.edges.iter().map(edge_box).collect();
+        let mut out = Vec::with_capacity(self.faces.len());
+        for (i, face) in self.faces.iter().enumerate() {
+            let mut acc: Option<Box3> = None;
+            let mut grow = |lo: Vec3, hi: Vec3| {
+                acc = Some(match acc {
+                    None => (lo, hi),
+                    Some((a, b)) => (a.min(lo), b.max(hi)),
+                });
+            };
+            for &l in &face.loops {
+                for &c in &self.loops[l.ix()].coedges {
+                    let (lo, hi) = edge_boxes[self.coedges[c.ix()].edge.ix()];
+                    grow(lo, hi);
+                }
+            }
+            if let Some((lo, hi)) = self.bulge_bounds(FaceId(i as u32)) {
+                grow(lo, hi);
+            }
+            out.push(acc);
+        }
+        out
+    }
+
     /// Where a face reaches past its edges: a sphere's or torus's extreme points in each axis
     /// direction that lie on the face, a spline face's sampled box. None for faces whose
     /// extremes lie on their edges (planes, cylinders, cones) or that reach no further.

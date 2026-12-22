@@ -276,62 +276,152 @@ fn free_turn(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f64
     stop
 }
 
+/// Conservative cylindrical annulus `(z_min, z_max, r_min, r_max)` of AABB `(lo, hi)` about axis `(pivot, k)`.
+fn box_annulus(lo: Vec3, hi: Vec3, pivot: Vec3, k: Vec3) -> (f64, f64, f64, f64) {
+    let (mut zmin, mut zmax, mut rmax2) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
+    for c in 0..8 {
+        let q = v3(
+            if c & 1 == 0 { lo.x } else { hi.x },
+            if c & 2 == 0 { lo.y } else { hi.y },
+            if c & 4 == 0 { lo.z } else { hi.z },
+        ) - pivot;
+        let z = q.dot(k);
+        zmin = zmin.min(z);
+        zmax = zmax.max(z);
+        let rad2 = (q - k * z).length_sq();
+        if rad2 > rmax2 {
+            rmax2 = rad2;
+        }
+    }
+    let center = (lo + hi) * 0.5 - pivot;
+    let cz = center.dot(k);
+    let cr = (center - k * cz).length();
+    let half_diag = (hi - lo).length() * 0.5;
+    let rmin = (cr - half_diag).max(0.0);
+    (zmin, zmax, rmin, rmax2.sqrt())
+}
+
 fn free_turn_n(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f64, rays: &mut u64) -> Stop {
     let (blo, bhi) = m.posed_box(p);
-    let reach = (0..8)
-        .map(|c| v3(if c & 1 == 0 { blo.x } else { bhi.x }, if c & 2 == 0 { blo.y } else { bhi.y }, if c & 4 == 0 { blo.z } else { bhi.z }) - pivot)
-        .map(|q| (q - k * q.dot(k)).length())
-        .fold(0.0, f64::max)
-        .max(1.0);
+    let (mz_min, mz_max, mr_min, mr_max) = box_annulus(blo, bhi, pivot, k);
+    let reach = mr_max.max(1.0);
     let step = (0.5 / reach).min(2f64.to_radians());
     let n = (max.abs() / step).ceil().max(1.0) as usize;
     let step = max / n as f64;
+    let cos_half = (0.5 * step).cos();
+
+    // Every eighth point first: a turn that is blocked is usually blocked at once, and
+    // a few points find that as surely as all of them.
+    let m_order: Vec<usize> = (0..m.samples.len()).step_by(8).chain((0..m.samples.len()).filter(|i| i % 8 != 0)).collect();
+    // Precompute each m sample's constant (z, r) under rotation about (pivot, k).
+    let m_zr: Vec<(f64, f64)> = m.samples.iter().map(|s| {
+        let q = p.point(*s) - pivot;
+        let z = q.dot(k);
+        (z, (q - k * z).length())
+    }).collect();
+
+    // Per obstacle: pre-filter m.samples and o.samples to those whose swept circular arcs can
+    // intersect the other body's cylindrical annulus (invariant across all `n` angular steps).
+    let obs_cand: Vec<(Vec<usize>, Vec<Vec3>)> = obs.iter().map(|o| {
+        let (oz_min, oz_max, or_min, or_max) = box_annulus(o.lo, o.hi, pivot, k);
+        if mz_max < oz_min - 1e-6 || oz_max < mz_min - 1e-6 || mr_max < or_min - 1e-6 || or_max < mr_min - 1e-6 {
+            return (Vec::new(), Vec::new());
+        }
+        let m_cands: Vec<usize> = m_order
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let (z, r) = m_zr[i];
+                z >= oz_min - 1e-6 && z <= oz_max + 1e-6 && r >= or_min - 1e-6 && r * cos_half <= or_max + 1e-6
+            })
+            .collect();
+        let o_cands: Vec<Vec3> = (0..o.samples.len())
+            .step_by(8)
+            .chain((0..o.samples.len()).filter(|i| i % 8 != 0))
+            .map(|i| o.samples[i])
+            .filter(|&q| {
+                let v = q - pivot;
+                let z = v.dot(k);
+                if z < mz_min - 1e-6 || z > mz_max + 1e-6 {
+                    return false;
+                }
+                let r = (v - k * z).length();
+                r >= mr_min - 1e-6 && r * cos_half <= mr_max + 1e-6
+            })
+            .collect();
+        (m_cands, o_cands)
+    }).collect();
+
     let mut prev = *p;
+    let (mut lo0, mut hi0) = (blo, bhi);
     for i in 1..=n {
         let next = turned(p, k, pivot, step * i as f64);
-        let (lo0, hi0) = m.posed_box(&prev);
         let (lo1, hi1) = m.posed_box(&next);
         let mbox = (lo0.min(lo1), hi0.max(hi1));
-        for o in obs {
+        for (oi, o) in obs.iter().enumerate() {
+            let (m_cands, o_cands) = &obs_cand[oi];
+            if m_cands.is_empty() && o_cands.is_empty() {
+                continue;
+            }
             let obox = (o.lo, o.hi);
             // Boxes apart: nothing to test this step.
             if (0..3).any(|a| mbox.0[a] > obox.1[a] + 1e-6 || obox.0[a] > mbox.1[a] + 1e-6) {
                 continue;
             }
-            // Every eighth point first: a turn that is blocked is usually blocked at once, and
-            // a few points find that as surely as all of them.
-            let coarse_first = |n: usize| (0..n).step_by(8).chain((0..n).filter(|i| i % 8 != 0));
-            for s in coarse_first(m.samples.len()).map(|i| &m.samples[i]) {
+            for &si in m_cands {
+                let s = &m.samples[si];
                 let (a, b) = (prev.point(*s), next.point(*s));
-                let d = b - a;
-                let len = d.length();
-                if len < 1e-12 || !reaches(a, d / len, obox, len) {
+                if a.x.max(b.x) < obox.0.x - 1e-6
+                    || a.x.min(b.x) > obox.1.x + 1e-6
+                    || a.y.max(b.y) < obox.0.y - 1e-6
+                    || a.y.min(b.y) > obox.1.y + 1e-6
+                    || a.z.max(b.z) < obox.0.z - 1e-6
+                    || a.z.min(b.z) > obox.1.z + 1e-6
+                {
                     continue;
                 }
-                let dir = d / len;
+                let d = b - a;
+                let len2 = d.length_sq();
+                if len2 < 1e-24 {
+                    continue;
+                }
+                let len = len2.sqrt();
+                let dir = d * (1.0 / len);
+                if !reaches(a, dir, obox, len) {
+                    continue;
+                }
                 *rays += 1;
-                if let Some((_, tri)) = o.bvh.first_hit_where(a, dir, 1e-7, len, |tri| o.normals[tri].dot(dir) < 0.0) {
+                if let Some((_, tri)) = o.bvh.first_hit_segment(a, b, dir, len, 1e-7, |tri| o.normals[tri].dot(dir) < 0.0) {
                     return Stop { t: step * (i - 1) as f64, what: Some((o.tri_feature[tri].clone(), a)), own: None };
                 }
             }
-            for q in coarse_first(o.samples.len()).map(|i| &o.samples[i]) {
-                if (0..3).any(|a| q[a] < mbox.0[a] - 1e-6 || q[a] > mbox.1[a] + 1e-6) {
+            for &q in o_cands {
+                if q.x < mbox.0.x - 1e-6
+                    || q.x > mbox.1.x + 1e-6
+                    || q.y < mbox.0.y - 1e-6
+                    || q.y > mbox.1.y + 1e-6
+                    || q.z < mbox.0.z - 1e-6
+                    || q.z > mbox.1.z + 1e-6
+                {
                     continue;
                 }
-                let (a, b) = (inverse_point(&prev, *q), inverse_point(&next, *q));
+                let (a, b) = (inverse_point(&prev, q), inverse_point(&next, q));
                 let d = b - a;
-                let len = d.length();
-                if len < 1e-12 {
+                let len2 = d.length_sq();
+                if len2 < 1e-24 {
                     continue;
                 }
-                let dir = d / len;
+                let len = len2.sqrt();
+                let dir = d * (1.0 / len);
                 *rays += 1;
-                if m.bvh.first_hit_where(a, dir, 1e-7, len, |tri| m.normals[tri].dot(dir) < 0.0).is_some() {
-                    return Stop { t: step * (i - 1) as f64, what: nearest_feature(o, *q).map(|f| (f, *q)), own: None };
+                if m.bvh.first_hit_segment(a, b, dir, len, 1e-7, |tri| m.normals[tri].dot(dir) < 0.0).is_some() {
+                    return Stop { t: step * (i - 1) as f64, what: nearest_feature(o, q).map(|f| (f, q)), own: None };
                 }
             }
         }
         prev = next;
+        lo0 = lo1;
+        hi0 = hi1;
     }
     Stop { t: max, what: None, own: None }
 }
@@ -466,6 +556,12 @@ fn opening_stops(m: &Solid, pose: &Pose, obs: &[&Solid], d: Vec3, s: f64) -> Vec
     }
     out.truncate(8);
     out
+}
+
+/// Find a straight-out way (depth 0, slides only) for `m` out from among `obs`.
+pub(crate) fn plan_straight(m: &Solid, obs: &[&Solid], budget_ms: f64) -> Plan {
+    let work = AtomicU64::new(0);
+    plan_with(m, obs, 0, &work, budget_ms * RAYS_PER_MS, false)
 }
 
 /// Find a way for `m` out from among `obs`: up to `depth` moves and then straight out.

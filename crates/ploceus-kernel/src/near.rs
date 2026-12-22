@@ -223,7 +223,7 @@ pub fn refusal(a: &Body, b: &Body) -> Option<KernelError> {
 /// ordinary booleans.
 pub fn inside_out(a: &Body, b: &Body, r: &Body) -> Option<KernelError> {
     nearly_touching(a, b)?;
-    if crate::mass_props(r).volume > 0.0 {
+    if crate::mass::body_volume(r) > 0.0 {
         return None;
     }
     refusal(a, b)

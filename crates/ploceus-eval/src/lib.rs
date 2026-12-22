@@ -843,13 +843,19 @@ fn gaps(ev: &Ev) -> Vec<String> {
             pairs.push((i, j, reach));
         }
     }
+    let trees: Vec<std::sync::OnceLock<Option<TriTree>>> = (0..n).map(|_| Default::default()).collect();
+    let pts: Vec<std::sync::OnceLock<Vec<Vec3>>> = (0..n).map(|_| Default::default()).collect();
+    let tree = |k: usize| trees[k].get_or_init(|| mesh(k).map(TriTree::new)).as_ref();
+    let points = |k: usize| pts[k].get_or_init(|| mesh(k).map_or_else(Vec::new, edge_points)).as_slice();
     let key = |&(i, j, reach): &(usize, usize, f64)| reads::Fp::new("gap").key(ev.parts.body(i)).key(ev.parts.body(j)).num(reach).end();
     // The distance, where it is, and where they touch in words.
     let found = cache::memo_all(&pairs, key, |&(i, j, reach)| -> (f64, Vec3, String) {
-        let (Some(a), Some(b)) = (mesh(i), mesh(j)) else { return (f64::INFINITY, Vec3::ZERO, String::new()) };
+        let (Some(ta), Some(tb), Some(ba), Some(bb)) = (tree(i), tree(j), boxes[i], boxes[j]) else {
+            return (f64::INFINITY, Vec3::ZERO, String::new());
+        };
         let mut touch: Vec<Vec3> = Vec::new();
-        let (d1, p1) = nearest(a, b, reach, &mut touch);
-        let (d2, p2) = nearest(b, a, reach, &mut touch);
+        let (d1, p1) = nearest_with(points(i), tb, bb, reach, &mut touch);
+        let (d2, p2) = nearest_with(points(j), ta, ba, reach, &mut touch);
         let (d, p) = if d1 <= d2 { (d1, p1) } else { (d2, p2) };
         (d, p, if d < TOUCH { contact_areas(&touch) } else { String::new() })
     });
@@ -1075,15 +1081,22 @@ pub(crate) fn web_around(body: &Body, name: &str, axis: Vec3, reach: f64) -> Opt
 /// midpoint of that shortest segment.
 pub(crate) fn nearest(a: &ploceus_kernel::Mesh, b: &ploceus_kernel::Mesh, reach: f64, touch: &mut Vec<Vec3>) -> (f64, Vec3) {
     let Some(bb) = mesh_box(b) else { return (f64::INFINITY, Vec3::default()) };
+    let tree = TriTree::new(b);
+    let pts = edge_points(a);
+    nearest_with(&pts, &tree, bb, reach, touch)
+}
+
+fn nearest_with(pts: &[Vec3], tree: &TriTree, bb: (Vec3, Vec3), reach: f64, touch: &mut Vec<Vec3>) -> (f64, Vec3) {
     let pad = ploceus_geom::v3(reach, reach, reach);
     let (lo, hi) = (bb.0 - pad, bb.1 + pad);
-    let tree = TriTree::new(b);
     let mut best = (reach, Vec3::default(), false);
-    for p in edge_points(a) {
+    let mut hint = usize::MAX;
+    for &p in pts {
         if p.x < lo.x || p.y < lo.y || p.z < lo.z || p.x > hi.x || p.y > hi.y || p.z > hi.z {
             continue;
         }
-        if let Some((d, q)) = tree.nearest(p, best.0.max(TOUCH)) {
+        if let Some((d, q, t)) = tree.nearest_tri_hint(p, best.0.max(TOUCH), hint) {
+            hint = t;
             if d < TOUCH {
                 touch.push(p);
             }
@@ -1117,12 +1130,20 @@ fn edge_points(a: &ploceus_kernel::Mesh) -> Vec<Vec3> {
 }
 
 /// A bounding-volume tree over a mesh's triangles, for nearest-point queries.
+/// Compact 60-byte BVH node (fits in one 64-byte cache line).
+struct TriNode {
+    lo: Vec3,
+    hi: Vec3,
+    /// >= 0: left child index (`b` is right child, `mid` is split index in `order`);
+    /// < 0: leaf start `-a - 1` (`b` is count).
+    a: i32,
+    b: u32,
+    mid: u32,
+}
+
 pub(crate) struct TriTree {
     tris: Vec<[Vec3; 3]>,
-    /// (lo, hi, first child or -(first triangle) - 1, count): leaves hold a run of `order`.
-    nodes: Vec<(Vec3, Vec3, i64, usize)>,
-    /// Each inner node's right child.
-    right: Vec<usize>,
+    nodes: Vec<TriNode>,
     order: Vec<usize>,
     /// The triangles as `order` has them, each with its box.
     placed: Vec<([Vec3; 3], Vec3, Vec3)>,
@@ -1130,12 +1151,32 @@ pub(crate) struct TriTree {
     place: Vec<u32>,
 }
 
-/// The squared distance from a point to a box.
-fn box_d2(p: Vec3, lo: &Vec3, hi: &Vec3) -> f64 {
-    let dx = (lo.x - p.x).max(p.x - hi.x).max(0.0);
-    let dy = (lo.y - p.y).max(p.y - hi.y).max(0.0);
-    let dz = (lo.z - p.z).max(p.z - hi.z).max(0.0);
+/// Branchless `max(x, 0.0)` without NaN checks (compiles to a single `maxsd` on x86_64).
+#[inline(always)]
+fn max0(x: f64) -> f64 {
+    if x > 0.0 { x } else { 0.0 }
+}
+
+/// The squared distance from a point to a box (branchless `maxsd` per axis).
+#[inline(always)]
+pub(crate) fn box_d2(p: Vec3, lo: &Vec3, hi: &Vec3) -> f64 {
+    let dx = max0(lo.x - p.x) + max0(p.x - hi.x);
+    let dy = max0(lo.y - p.y) + max0(p.y - hi.y);
+    let dz = max0(lo.z - p.z) + max0(p.z - hi.z);
     dx * dx + dy * dy + dz * dz
+}
+
+struct TriBuildItem {
+    lo: Vec3,
+    hi: Vec3,
+    c: [f64; 3],
+    idx: usize,
+}
+
+#[inline(always)]
+fn half_area_v3(lo: Vec3, hi: Vec3) -> f64 {
+    let d = hi - lo;
+    d.x * (d.y + d.z) + d.y * d.z
 }
 
 impl TriTree {
@@ -1145,65 +1186,130 @@ impl TriTree {
             .iter()
             .map(|t| [m.positions[t[0] as usize], m.positions[t[1] as usize], m.positions[t[2] as usize]])
             .collect();
-        let mut t = TriTree { tris, nodes: Vec::new(), right: Vec::new(), order: (0..m.triangles.len()).collect(), placed: Vec::new(), place: vec![0; m.triangles.len()] };
-        if !t.order.is_empty() {
-            t.build(0, t.order.len());
-        }
-        t.placed = t
-            .order
+        let mut items: Vec<TriBuildItem> = tris
             .iter()
-            .map(|&k| {
-                let v = t.tris[k];
-                (v, v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]))
+            .enumerate()
+            .map(|(idx, v)| {
+                let lo = v[0].min(v[1]).min(v[2]);
+                let hi = v[0].max(v[1]).max(v[2]);
+                let c = (lo + hi) * 0.5;
+                TriBuildItem { lo, hi, c: [c.x, c.y, c.z], idx }
             })
             .collect();
-        for (at, &k) in t.order.iter().enumerate() {
-            t.place[k] = at as u32;
+        let mut nodes = Vec::with_capacity(items.len().saturating_mul(2).min(1 << 20));
+        if !items.is_empty() {
+            Self::build_sah(&mut items, 0, &mut nodes, 0);
         }
-        t
+        let mut order = Vec::with_capacity(items.len());
+        let mut placed = Vec::with_capacity(items.len());
+        let mut place = vec![0u32; items.len()];
+        for (at, it) in items.iter().enumerate() {
+            order.push(it.idx);
+            placed.push((tris[it.idx], it.lo, it.hi));
+            place[it.idx] = at as u32;
+        }
+        TriTree { tris, nodes, order, placed, place }
     }
 
-    fn bounds(&self, a: usize, b: usize) -> (Vec3, Vec3) {
-        let v = &self.tris[self.order[a]];
-        let mut lo = v[0].min(v[1]).min(v[2]);
-        let mut hi = v[0].max(v[1]).max(v[2]);
-        for &k in &self.order[a + 1..b] {
-            let v = &self.tris[k];
-            lo = lo.min(v[0]).min(v[1]).min(v[2]);
-            hi = hi.max(v[0]).max(v[1]).max(v[2]);
+    fn build_sah(items: &mut [TriBuildItem], base: usize, nodes: &mut Vec<TriNode>, depth: usize) -> usize {
+        let mut lo = items[0].lo;
+        let mut hi = items[0].hi;
+        let mut clo = items[0].c;
+        let mut chi = items[0].c;
+        for it in &items[1..] {
+            lo = lo.min(it.lo);
+            hi = hi.max(it.hi);
+            for k in 0..3 {
+                if it.c[k] < clo[k] { clo[k] = it.c[k]; }
+                if it.c[k] > chi[k] { chi[k] = it.c[k]; }
+            }
         }
-        (lo, hi)
-    }
-
-    fn build(&mut self, a: usize, b: usize) -> usize {
-        let (lo, hi) = self.bounds(a, b);
-        let me = self.nodes.len();
-        self.nodes.push((lo, hi, 0, 0));
-        self.right.push(0);
-        if b - a <= 8 {
-            self.nodes[me].2 = -(a as i64) - 1;
-            self.nodes[me].3 = b - a;
+        let me = nodes.len();
+        let len = items.len();
+        nodes.push(TriNode { lo, hi, a: -(base as i32) - 1, b: len as u32, mid: 0 });
+        if len <= 8 || depth >= 60 {
             return me;
         }
-        let ext = hi - lo;
-        let axis = if ext.x >= ext.y && ext.x >= ext.z { 0 } else if ext.y >= ext.z { 1 } else { 2 };
-        let key = |v: &[Vec3; 3]| {
-            let c = v[0] + v[1] + v[2];
-            [c.x, c.y, c.z][axis]
+        const BINS: usize = 8;
+        let inf = ploceus_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+        let ninf = ploceus_geom::v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        let mut best_cost = f64::INFINITY;
+        let mut best_axis = 0usize;
+        let mut best_split = 0.0f64;
+        for axis in 0..3 {
+            let ext = chi[axis] - clo[axis];
+            if ext <= 1e-12 {
+                continue;
+            }
+            let mut count = [0u32; BINS];
+            let mut blo = [inf; BINS];
+            let mut bhi = [ninf; BINS];
+            let scale = BINS as f64 / ext;
+            let origin = clo[axis];
+            for it in items.iter() {
+                let b = (((it.c[axis] - origin) * scale) as usize).min(BINS - 1);
+                count[b] += 1;
+                blo[b] = blo[b].min(it.lo);
+                bhi[b] = bhi[b].max(it.hi);
+            }
+            let mut r_area = [0.0f64; BINS - 1];
+            let mut r_cnt = [0u32; BINS - 1];
+            let (mut rlo, mut rhi) = (inf, ninf);
+            let mut rc = 0u32;
+            for i in (1..BINS).rev() {
+                rc += count[i];
+                if count[i] > 0 {
+                    rlo = rlo.min(blo[i]);
+                    rhi = rhi.max(bhi[i]);
+                }
+                r_cnt[i - 1] = rc;
+                r_area[i - 1] = if rc > 0 { half_area_v3(rlo, rhi) } else { 0.0 };
+            }
+            let (mut llo, mut lhi) = (inf, ninf);
+            let mut lc = 0u32;
+            for i in 0..BINS - 1 {
+                lc += count[i];
+                if count[i] > 0 {
+                    llo = llo.min(blo[i]);
+                    lhi = lhi.max(bhi[i]);
+                }
+                let rc = r_cnt[i];
+                if lc > 0 && rc > 0 {
+                    let cost = lc as f64 * half_area_v3(llo, lhi) + rc as f64 * r_area[i];
+                    if cost < best_cost {
+                        best_cost = cost;
+                        best_axis = axis;
+                        best_split = origin + ext * ((i + 1) as f64 / BINS as f64);
+                    }
+                }
+            }
+        }
+        let mid_off = if best_cost.is_finite() {
+            let mut i = 0usize;
+            let mut j = len;
+            while i < j {
+                if items[i].c[best_axis] < best_split {
+                    i += 1;
+                } else {
+                    j -= 1;
+                    items.swap(i, j);
+                }
+            }
+            if i == 0 || i == len { len / 2 } else { i }
+        } else {
+            let ext = hi - lo;
+            let axis = if ext.x >= ext.y && ext.x >= ext.z { 0 } else if ext.y >= ext.z { 1 } else { 2 };
+            let m = len / 2;
+            items.select_nth_unstable_by(m, |p, q| p.c[axis].total_cmp(&q.c[axis]));
+            m
         };
-        let tris = &self.tris;
-        let mid = (a + b) / 2;
-        self.order[a..b].select_nth_unstable_by(mid - a, |&i, &j| key(&tris[i]).partial_cmp(&key(&tris[j])).unwrap_or(std::cmp::Ordering::Equal));
-        let l = self.build(a, mid);
-        let r = self.build(mid, b);
-        self.nodes[me].2 = l as i64;
-        self.right[me] = r;
+        let (left, right) = items.split_at_mut(mid_off);
+        let l = Self::build_sah(left, base, nodes, depth + 1);
+        let r = Self::build_sah(right, base + mid_off, nodes, depth + 1);
+        nodes[me].a = l as i32;
+        nodes[me].b = r as u32;
+        nodes[me].mid = (base + mid_off) as u32;
         me
-    }
-
-    /// The nearest point of the mesh to `p`, if closer than `limit`.
-    fn nearest(&self, p: Vec3, limit: f64) -> Option<(f64, Vec3)> {
-        self.nearest_tri(p, limit).map(|(d, q, _)| (d, q))
     }
 
     /// The nearest point of the mesh to `p`, if closer than `limit`, and its triangle.
@@ -1211,42 +1317,74 @@ impl TriTree {
     /// point on the mesh), the last. Nearer children are searched first, so the bound
     /// tightens early.
     pub(crate) fn nearest_tri(&self, p: Vec3, limit: f64) -> Option<(f64, Vec3, usize)> {
+        self.nearest_tri_hint(p, limit, usize::MAX)
+    }
+
+    /// As `nearest_tri`, testing triangle `hint` first to tighten the search radius before
+    /// traversing the BVH (bit-exact with `nearest_tri`, including tie-breaking by `order`).
+    pub(crate) fn nearest_tri_hint(&self, p: Vec3, limit: f64, hint: usize) -> Option<(f64, Vec3, usize)> {
         if self.nodes.is_empty() {
             return None;
         }
-        let node_d2 = |n: usize| box_d2(p, &self.nodes[n].0, &self.nodes[n].1);
+        let nodes = &self.nodes;
         // (distance, point, place in `order`)
         let mut best: Option<(f64, Vec3, usize)> = None;
         let mut lim = limit;
-        // The further children passed by, to come back to: at most one a level, and halving
-        // leaves no more than 61 levels in anything that fits in memory.
-        let mut stack = [(0u32, 0.0f64); 64];
+        if hint < self.tris.len() {
+            let v = &self.tris[hint];
+            let q = closest_on_triangle(p, v[0], v[1], v[2]);
+            let d = p.distance(q);
+            if d < lim {
+                lim = d.max(1e-9);
+                best = Some((d, q, self.place[hint] as usize));
+            }
+        }
+        let mut lim2 = lim * lim;
+        let mut lim2_hi = lim2 * (1.0 + 1e-14);
+        let mut stack = [(0u32, 0.0f64); 128];
         let mut top = 0;
-        let (mut n, mut d2) = (0, node_d2(0));
+        let (mut n, mut d2) = (0usize, box_d2(p, &nodes[0].lo, &nodes[0].hi));
         loop {
-            if !(d2 > lim * lim || (best.is_none() && d2 >= lim * lim)) {
-                let (_, _, c, cnt) = self.nodes[n];
-                if c >= 0 {
-                    // The nearer child next.
-                    let (l, r) = (c as usize, self.right[n]);
-                    let (dl, dr) = (node_d2(l), node_d2(r));
-                    let far;
-                    ((n, d2), far) = if dl <= dr { ((l, dl), (r, dr)) } else { ((r, dr), (l, dl)) };
-                    stack[top] = (far.0 as u32, far.1);
-                    top += 1;
+            if !(d2 > lim2_hi || (best.is_none() && d2 >= lim2)) {
+                let nd = &nodes[n];
+                if nd.a >= 0 {
+                    // The nearer child next; skip pushing the farther child if already beyond lim2_hi.
+                    let (l, r) = (nd.a as usize, nd.b as usize);
+                    let dl = box_d2(p, &nodes[l].lo, &nodes[l].hi);
+                    let dr = box_d2(p, &nodes[r].lo, &nodes[r].hi);
+                    if dl <= dr {
+                        if dr <= lim2_hi {
+                            stack[top] = (r as u32, dr);
+                            top += 1;
+                        }
+                        (n, d2) = (l, dl);
+                    } else {
+                        if dl <= lim2_hi {
+                            stack[top] = (l as u32, dl);
+                            top += 1;
+                        }
+                        (n, d2) = (r, dr);
+                    }
                     continue;
                 }
-                let a = (-c - 1) as usize;
-                for (at, (v, lo, hi)) in self.placed[a..a + cnt].iter().enumerate() {
-                    let at = a + at;
+                let a = (-nd.a - 1) as usize;
+                let cnt = nd.b as usize;
+                for (off, (v, lo, hi)) in self.placed[a..a + cnt].iter().enumerate() {
                     // The triangle's box first: no nearer than that.
-                    if box_d2(p, lo, hi) > lim * lim {
+                    if box_d2(p, lo, hi) > lim2_hi {
                         continue;
                     }
                     let q = closest_on_triangle(p, v[0], v[1], v[2]);
-                    let d = p.distance(q);
+                    let qd2 = (p - q).length_sq();
+                    if qd2 > lim2_hi {
+                        continue;
+                    }
+                    let d = qd2.sqrt();
+                    let at = a + off;
                     if TriTree::better(d, at, best.map(|b| (b.0, b.2)), lim) {
                         lim = d.max(1e-9);
+                        lim2 = lim * lim;
+                        lim2_hi = lim2 * (1.0 + 1e-14);
                         best = Some((d, q, at));
                     }
                 }
@@ -1282,7 +1420,7 @@ impl TriTree {
         }
         let places = &mut places[..found.len()];
         places.sort_unstable();
-        let node_d2 = |n: usize| box_d2(p, &self.nodes[n].0, &self.nodes[n].1);
+        let node_d2 = |n: usize| box_d2(p, &self.nodes[n].lo, &self.nodes[n].hi);
         let mut best: Option<(f64, usize, usize)> = None;
         let mut lim = limit;
         // Nodes to come back to: which, its distance, its run of `order` and of `places`.
@@ -1296,7 +1434,7 @@ impl TriTree {
             if i == j || d2 > lim * lim || (best.is_none() && d2 >= lim * lim) {
                 continue;
             }
-            let c = self.nodes[n].2;
+            let c = self.nodes[n].a;
             if c < 0 {
                 for &(at, k) in &places[i..j] {
                     let (at, d) = (at as usize, found[k as usize].0);
@@ -1308,7 +1446,7 @@ impl TriTree {
                 }
                 continue;
             }
-            let (l, r, mid) = (c as usize, self.right[n], (a + b) / 2);
+            let (l, r, mid) = (c as usize, self.nodes[n].b as usize, self.nodes[n].mid as usize);
             let m = i + places[i..j].partition_point(|x| (x.0 as usize) < mid);
             let (left, right) = ((l, a, mid, i, m), (r, mid, b, m, j));
             let mut push = |(n, a, b, i, j): (usize, usize, usize, usize, usize), d2: f64| {
@@ -2298,9 +2436,11 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         }
     }
     let parts = &ev.parts;
-    // Each part's mesh, made when a pair not measured before needs it.
-    let meshes: Vec<std::sync::OnceLock<checks::Bvh>> = (0..n).map(|_| Default::default()).collect();
-    let mesh = |k: usize| Some(meshes[k].get_or_init(|| checks::Bvh::new(ploceus_kernel::tessellate(parts[k].body.as_ref().expect("a near pair has bodies"), &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 }))));
+    // Each part's mesh+BVH, cached by body fingerprint across phases (overlaps <-> motion)
+    // and across one-line edit rebuilds for unchanged parts.
+    let bvh_params = ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 };
+    let meshes: Vec<std::sync::OnceLock<std::sync::Arc<checks::Bvh>>> = (0..n).map(|_| Default::default()).collect();
+    let mesh = |k: usize| Some(meshes[k].get_or_init(|| checks::cached_bvh(parts[k].body.as_ref().expect("a near pair has bodies"), parts.body(k), &bvh_params)));
     let key = |&(i, j, ..): &(usize, usize, (Vec3, Vec3), (Vec3, Vec3))| {
         let curved = mech::curved_teeth(&parts[i]) || mech::curved_teeth(&parts[j]);
         reads::Fp::new("overlap").key(parts.body(i)).key(parts.body(j)).int(curved as usize).end()

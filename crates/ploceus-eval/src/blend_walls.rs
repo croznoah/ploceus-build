@@ -31,7 +31,14 @@ pub(crate) fn fin(before: &Body, after: &Body, name: &str) -> Option<Fin> {
     let found: Vec<_> = walls_from(after, &[], under, &|f| mine(after, f)).into_iter().filter(|w| w.thick < under).collect();
     let w = found.first()?;
     // Already that thin before the round, near there: the round did not make it.
-    let near = |f: ploceus_kernel::FaceId| before.faces[f.ix()].tag.feature != name;
+    // Only faces within `2.0 + under + pad` of `w.at` can produce a wall midpoint within `2.0 + under`.
+    let before_boxes = before.all_face_bounds();
+    let rad = 2.0 + under + 0.05;
+    let rad2 = rad * rad;
+    let near = |f: ploceus_kernel::FaceId| {
+        before.faces[f.ix()].tag.feature != name
+            && before_boxes[f.ix()].is_none_or(|(lo, hi)| crate::box_d2(w.at, &lo, &hi) <= rad2)
+    };
     if walls_from(before, &[], under, &near).iter().any(|o| o.thick < under && o.at.distance(w.at) < 2.0 + under) {
         return None;
     }

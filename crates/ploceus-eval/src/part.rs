@@ -1303,7 +1303,7 @@ impl Ev {
             _ => (lo, hi),
         });
         let known = pm.features.iter().rev().find(|f| matches!(f.status, Status::Ok)).and_then(|f| f.volume);
-        let before = pm.body.as_ref().map(|b| (known.unwrap_or_else(|| mass_props(b).volume), b.shells.len()));
+        let before = pm.body.as_ref().map(|b| (known.unwrap_or_else(|| ploceus_kernel::body_volume(b)), b.shells.len()));
         // The added shape's size, to judge how well it joins (W0516).
         // (Not for a texture: each bump stands on the face by construction.)
         // (Nor for a shape wrapped onto a face: it lies on the face along all of its outline.)
@@ -1348,7 +1348,7 @@ impl Ev {
         let (new_body, root_note) = self.gusset_root(pm, name, sh, &between, &on, &insts, gusset_geo.as_ref().map(|g| g.t), new_body, span)?;
         extra.push_str(&root_note);
         if let Some((v0, shells0)) = before {
-            let v1 = mass_props(&new_body).volume;
+            let v1 = ploceus_kernel::body_volume(&new_body);
             pm.last_volume = Some(v1);
             if (v1 - v0).abs() < 1e-9 * v0.abs().max(1.0) {
                 self.diags.push(
@@ -2432,11 +2432,33 @@ impl Ev {
                 .filter(|&e| !b.edge_faces(e).iter().any(|f| holes.contains(&b.faces[f.ix()].tag.feature)))
                 .filter(|&e| !on_thread(b, e))
                 .filter(|&e| {
+                    if skipped.is_empty() {
+                        return true;
+                    }
                     let ed = &b.edges[e.ix()];
-                    !skipped.iter().any(|(p, _, _)| ed.curve.eval(ed.curve.project(*p)).distance(*p) < 1e-4 && {
+                    let (a, z) = if ed.t0 < ed.t1 { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
+                    let (elo, ehi) = match &ed.curve {
+                        ploceus_geom::Curve::Line { .. } => {
+                            let (p0, p1) = (ed.curve.eval(a), ed.curve.eval(z));
+                            (p0.min(p1), p0.max(p1))
+                        }
+                        ploceus_geom::Curve::Spline(sp) if !sp.weights.iter().any(|&w| w <= 0.0) => {
+                            sp.hull_box_over(a, z).unwrap_or_else(|| sp.hull_box())
+                        }
+                        _ => ed.curve.bounds(a, z),
+                    };
+                    !skipped.iter().any(|(p, _, _)| {
+                        if p.x < elo.x - 1e-3
+                            || p.x > ehi.x + 1e-3
+                            || p.y < elo.y - 1e-3
+                            || p.y > ehi.y + 1e-3
+                            || p.z < elo.z - 1e-3
+                            || p.z > ehi.z + 1e-3
+                        {
+                            return false;
+                        }
                         let t = ed.curve.project(*p);
-                        let (a, z) = if ed.t0 < ed.t1 { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
-                        t >= a - 1e-6 && t <= z + 1e-6
+                        t >= a - 1e-6 && t <= z + 1e-6 && ed.curve.eval(t).distance(*p) < 1e-4
                     })
                 })
                 .collect()
@@ -2515,6 +2537,25 @@ impl Ev {
         let on_edge = |b: &Body, x: EdgeId, p: Vec3| {
             let ed = &b.edges[x.ix()];
             let (a, z) = if ed.t0 < ed.t1 { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
+            let (elo, ehi) = match &ed.curve {
+                ploceus_geom::Curve::Line { .. } => {
+                    let (p0, p1) = (ed.curve.eval(a), ed.curve.eval(z));
+                    (p0.min(p1), p0.max(p1))
+                }
+                ploceus_geom::Curve::Spline(sp) if !sp.weights.iter().any(|&w| w <= 0.0) => {
+                    sp.hull_box_over(a, z).unwrap_or_else(|| sp.hull_box())
+                }
+                _ => ed.curve.bounds(a, z),
+            };
+            if p.x < elo.x - 1e-3
+                || p.x > ehi.x + 1e-3
+                || p.y < elo.y - 1e-3
+                || p.y > ehi.y + 1e-3
+                || p.z < elo.z - 1e-3
+                || p.z > ehi.z + 1e-3
+            {
+                return false;
+            }
             ed.curve.eval(ed.curve.project(p).clamp(a, z)).distance(p) < 1e-4
         };
         // The outlines of the part, as points on their edges: face loops of at least 3 edges,
@@ -2864,12 +2905,7 @@ impl Ev {
             let find = |b: &Body| -> Vec<EdgeId> {
                 cands(b, &skipped)
                     .into_iter()
-                    .filter(|&x| {
-                        let ed = &b.edges[x.ix()];
-                        let (a, z) = if ed.t0 < ed.t1 { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
-                        // On the edge itself, not on the line or circle it lies on further along.
-                        pts.iter().any(|p| ed.curve.eval(ed.curve.project(*p).clamp(a, z)).distance(*p) < 1e-4)
-                    })
+                    .filter(|&x| pts.iter().any(|p| on_edge(b, x, *p)))
                     .collect()
             };
             let mut edges_here = find(&body);

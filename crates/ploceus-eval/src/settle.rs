@@ -162,11 +162,13 @@ impl Surface<'_> {
     /// the other's surface (`bb`: its box). The first one found settles it.
     fn near(&self, other: &Surface, bb: (Vec3, Vec3)) -> bool {
         let mut best = 1.0;
+        let mut hint = usize::MAX;
         for &p in self.points() {
             if (0..3).any(|k| p[k] < bb.0[k] - 1.0 || p[k] > bb.1[k] + 1.0) {
                 continue;
             }
-            if let Some((d, _, _)) = other.tree().nearest_tri(p, best) && d < best {
+            if let Some((d, _, t)) = other.tree().nearest_tri_hint(p, best, hint) && d < best {
+                hint = t;
                 best = d;
                 if best <= 0.8 {
                     return true;
@@ -192,16 +194,22 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         if i == j {
             return false;
         }
-        let k = i.min(j) * n + i.max(j);
+        let (lo_i, hi_i) = (i.min(j), i.max(j));
+        let k = lo_i * n + hi_i;
         if let Some(t) = touch[k] {
             return t;
         }
         let t = match (&boxes[i], &boxes[j]) {
             (Some(a), Some(b)) if !(0..3).any(|k| a.0[k] > b.1[k] + 1.0 || b.0[k] > a.1[k] + 1.0) => {
-                // Both ways: a big wall's corners are far from a small clip on it, and the
-                // answer must not hang on which was asked first.
-                let (sa, sb) = (surfaces[i].as_ref().unwrap(), surfaces[j].as_ref().unwrap());
-                sa.near(sb, *b) || sb.near(sa, *a)
+                crate::cache::memo(
+                    || crate::reads::Fp::new("settle touching").key(ev.parts.body(lo_i)).key(ev.parts.body(hi_i)).end(),
+                    || {
+                        // Both ways: a big wall's corners are far from a small clip on it, and the
+                        // answer must not hang on which was asked first.
+                        let (sa, sb) = (surfaces[i].as_ref().unwrap(), surfaces[j].as_ref().unwrap());
+                        sa.near(sb, *b) || sb.near(sa, *a)
+                    },
+                )
             }
             _ => false,
         };
@@ -453,15 +461,24 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let mut facts: Vec<(usize, String)> = Vec::new();
     // (part, load case) let go with that case's loads.
     let mut judged: Vec<(String, String)> = Vec::new();
+    struct HeldJob {
+        i: usize,
+        bi: (Vec3, Vec3),
+        carried: Vec<usize>,
+        fixed_ix: Vec<usize>,
+        holds: Vec<(crate::snaps::Holding, bool)>,
+        stripped: Vec<Option<Mesh>>,
+        mesh_i: Mesh,
+        mass: f64,
+        centroid: Vec3,
+        loads: Vec<(Vec3, Vec3)>,
+        load_mass: f64,
+        cases: Vec<(String, Vec<(Vec3, Vec3)>, String)>,
+    }
+    let mut held_jobs: Vec<HeldJob> = Vec::new();
     for &i in held.iter().take(MAX_HELD) {
         let bi = boxes[i].unwrap();
-        // Reference parts resting on it alone (touching it, on top of it, with nothing else
-        // under them and not set into anything else: a book against the wall behind the shelf
-        // is carried, a pin in the wall is not, nor the rim a caddy straddles): carried, as
-        // loads.
         let overlap3 = |a: (Vec3, Vec3), b: (Vec3, Vec3)| (0..3).all(|k| a.1[k].min(b.1[k]) - a.0[k].max(b.0[k]) > 1.0);
-        // Straight down from under it, the first thing met is this part (for most of five
-        // points across its underside: a slot in a basket's floor lets one through).
         let on_it = |j: usize, bj: (Vec3, Vec3)| -> bool {
             let c = (bj.0 + bj.1) * 0.5;
             let (dx, dy) = ((bj.1.x - bj.0.x) * 0.25, (bj.1.y - bj.0.y) * 0.25);
@@ -489,12 +506,8 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
         let pm = &ev.parts[i];
         let (Some(body_i), Some(mp), Some((mass, _))) = (pm.body.as_ref(), pm.mass_props(), crate::material::mass_of(pm)) else { continue };
         let near = |k: usize| boxes[k].is_some_and(|bk| (0..3).all(|a| bk.0[a] <= bi.1[a] + LOOSE + 1.0 && bk.1[a] >= bi.0[a] - LOOSE - 1.0));
-        // Other parts hanging on the same wall part hang on their own: not held still for it.
         let mut sibling = |k: usize| held.contains(&k) && !hung[k] && (0..n).any(|w| hung[w] && touching(i, w) && touching(k, w));
         let fixed_ix: Vec<usize> = (0..n).filter(|&k| k != i && !carried.contains(&k) && !floating.contains(&k) && near(k) && ev.parts[k].body.is_some() && !sibling(k)).collect();
-        // Snap hooks with a sloped holding face, latched between it and a part it hangs on (on
-        // either): rigid in the geometry they would hold anything, but they pull off at a few
-        // newtons. Taken out of the geometry and counted by their pull-off force.
         let mut holds: Vec<(crate::snaps::Holding, bool)> = Vec::new();
         for &k in &fixed_ix {
             let kb = ev.parts[k].body.as_ref().unwrap();
@@ -521,7 +534,6 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 strip(k, &f)
             })
             .collect();
-        let fixed: Vec<Fixed> = fixed_ix.iter().zip(&stripped).map(|(&k, s)| Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref().unwrap(), mesh: s.as_ref().or(meshes[k].as_ref()) }).collect();
         let own: Vec<&str> = holds.iter().filter(|(_, own)| *own).map(|(h, _)| h.feature.as_str()).collect();
         let mesh_i = strip(i, &own).unwrap_or_else(|| meshes[i].clone().unwrap());
         let mut loads = Vec::new();
@@ -533,7 +545,6 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 load_mass += g;
             }
         }
-        // The loads written on it (`load …`), by case: let go with those too.
         let cases: Vec<(String, Vec<(Vec3, Vec3)>, String)> = model
             .loads
             .iter()
@@ -544,28 +555,70 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             })
             .take(2)
             .collect();
+        held_jobs.push(HeldJob { i, bi, carried, fixed_ix, holds, stripped, mesh_i, mass, centroid: mp.centroid, loads, load_mass, cases });
+    }
+
+    // Run independent held-part rigid-body simulations in parallel across cores.
+    let held_runs: Vec<(usize, Vec<(Option<usize>, Outcome, Option<Tally>)>)> = ploceus_kernel::par::map(&held_jobs, |job| {
+        let fixed: Vec<Fixed> = job
+            .fixed_ix
+            .iter()
+            .zip(&job.stripped)
+            .map(|(&k, s)| Fixed { name: &ev.parts[k].name, body: ev.parts[k].body.as_ref().unwrap(), mesh: s.as_ref().or(meshes[k].as_ref()) })
+            .collect();
         let pad = v3(LOOSE + 2.0, LOOSE + 2.0, LOOSE + 2.0);
-        let motion = |extra: &[(Vec3, Vec3)], limit: f64| Motion { friction: FRICTION, loads: loads.iter().chain(extra).copied().collect(), limit, within: Some((bi.0 - pad, bi.1 + pad)) };
-        // Let go (with `extra` loads on top of its weight and what it carries); where it comes
-        // loose without the sloped hooks, whether they hold it: by virtual work over its first
-        // millimetre of coming loose, the work its loads do against the work the hooks take
-        // before they pull off.
-        let judge = |extra: &[(Vec3, Vec3)], count: &mut usize| -> (Outcome, Option<Tally>) {
-            let o = release_mesh(mesh_i.clone(), mass, mp.centroid, &fixed, &motion(extra, LOOSE));
-            *count += usize::from(o.end != End::Overlaps);
-            if holds.is_empty() || matches!(o.end, End::Held | End::Wedged | End::Overlaps) {
-                return (o, None);
-            }
-            let probe = release_mesh(mesh_i.clone(), mass, mp.centroid, &fixed, &motion(extra, 1.0));
-            let d = |p: Vec3| probe.placed.to_world(p) - p;
-            let weight = v3(0.0, 0.0, -mass / 1000.0 * ploceus_lang::units::G);
-            let own = weight.dot(d(mp.centroid));
-            let base = own + loads.iter().map(|(f, p)| f.dot(d(*p))).sum::<f64>();
-            let user = extra.iter().map(|(f, p)| f.dot(d(*p))).sum::<f64>();
-            let s: Vec<f64> = holds.iter().map(|(h, own)| if *own { -d(h.at).dot(h.pull) } else { d(h.at).dot(h.pull) }.max(0.0)).collect();
-            let cap = holds.iter().zip(&s).map(|((h, _), s)| h.force * s).sum();
-            (o, Some(Tally { base, user, cap, pulled: s.iter().sum(), own }))
+        let motion = |extra: &[(Vec3, Vec3)], limit: f64| Motion {
+            friction: FRICTION,
+            loads: job.loads.iter().chain(extra).copied().collect(),
+            limit,
+            within: Some((job.bi.0 - pad, job.bi.1 + pad)),
         };
+        let mut local_count = 0usize;
+        let mut runs: Vec<(Option<usize>, Outcome, Option<Tally>)> = Vec::new();
+        for case_ix in std::iter::once(None).chain((0..job.cases.len()).map(Some)) {
+            let extra: &[(Vec3, Vec3)] = case_ix.map_or(&[], |ci| job.cases[ci].1.as_slice());
+            let o = release_mesh(job.mesh_i.clone(), job.mass, job.centroid, &fixed, &motion(extra, LOOSE));
+            local_count += usize::from(o.end != End::Overlaps);
+            let t = if job.holds.is_empty() || matches!(o.end, End::Held | End::Wedged | End::Overlaps) {
+                None
+            } else {
+                let probe = release_mesh(job.mesh_i.clone(), job.mass, job.centroid, &fixed, &motion(extra, 1.0));
+                let d = |p: Vec3| probe.placed.to_world(p) - p;
+                let weight = v3(0.0, 0.0, -job.mass / 1000.0 * ploceus_lang::units::G);
+                let own = weight.dot(d(job.centroid));
+                let base = own + job.loads.iter().map(|(f, p)| f.dot(d(*p))).sum::<f64>();
+                let user = extra.iter().map(|(f, p)| f.dot(d(*p))).sum::<f64>();
+                let s: Vec<f64> = job.holds.iter().map(|(h, own)| if *own { -d(h.at).dot(h.pull) } else { d(h.at).dot(h.pull) }.max(0.0)).collect();
+                let cap = job.holds.iter().zip(&s).map(|((h, _), s)| h.force * s).sum();
+                Some(Tally { base, user, cap, pulled: s.iter().sum(), own })
+            };
+            let hooked = t.as_ref().is_some_and(|t| t.pulled > 1e-6 && t.cap >= t.drive());
+            let loose = matches!(o.end, End::FellOut | End::TooFar | End::Steps) && !hooked;
+            runs.push((case_ix, o, t));
+            if loose {
+                break;
+            }
+        }
+        (local_count, runs)
+    });
+
+    for (job, (local_count, runs)) in held_jobs.iter().zip(&held_runs) {
+        count += local_count;
+        let i = job.i;
+        let bi = job.bi;
+        let pm = &ev.parts[i];
+        let carried = &job.carried;
+        let holds = &job.holds;
+        let mass = job.mass;
+        let load_mass = job.load_mass;
+        let cases = &job.cases;
+        for (case_ix, o, _) in runs {
+            if let Some(ci) = case_ix
+                && o.end != End::Overlaps
+            {
+                judged.push((pm.name.clone(), cases[*ci].0.clone()));
+            }
+        }
         let names: Vec<String> = carried.iter().map(|&j| format!("`{}`", ev.parts[j].name)).collect();
         let kg = |g: f64| if g >= 1000.0 { format!("{} kg", r1(g / 1000.0)) } else { format!("{} g", trim(g.round())) };
         let with = if names.is_empty() { String::new() } else { format!(" with {} ({}) on it", list(&names, 3), kg(load_mass)) };
@@ -585,24 +638,9 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             }
             out
         };
-        let mut runs: Vec<(Option<&(String, Vec<(Vec3, Vec3)>, String)>, Outcome, Option<Tally>)> = Vec::new();
-        for case in std::iter::once(None).chain(cases.iter().map(Some)) {
-            let extra: &[(Vec3, Vec3)] = case.map_or(&[], |c| c.1.as_slice());
-            let (o, t) = judge(extra, &mut count);
-            if let Some(c) = case
-                && o.end != End::Overlaps
-            {
-                judged.push((pm.name.clone(), c.0.clone()));
-            }
-            let hooked = t.as_ref().is_some_and(|t| t.pulled > 1e-6 && t.cap >= t.drive());
-            let loose = matches!(o.end, End::FellOut | End::TooFar | End::Steps) && !hooked;
-            runs.push((case, o, t));
-            if loose {
-                break;
-            }
-        }
         let user_text = |c: &(String, Vec<(Vec3, Vec3)>, String)| format!(" and the loads of case `{}` ({})", c.0, c.2);
-        let (case, o, t) = runs.last().unwrap();
+        let (case_ix, o, t) = runs.last().unwrap();
+        let case = case_ix.map(|ci| &cases[ci]);
         let extra: &[(Vec3, Vec3)] = case.map_or(&[], |c| c.1.as_slice());
         let hooked = t.as_ref().is_some_and(|t| t.pulled > 1e-6 && t.cap >= t.drive());
         match o.end {
@@ -614,7 +652,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let loaded = if cases.is_empty() { String::new() } else { format!(" and under the loads of case{} {}", if cases.len() == 1 { "" } else { "s" }, list(&cases.iter().map(|c| format!("`{}`", c.0)).collect::<Vec<_>>(), 2)) };
                 let by_hooks = match t.as_ref().filter(|_| hooked) {
                     Some(t) => {
-                        for (h, _) in &holds {
+                        for (h, _) in holds {
                             let p = format!("`{}`", ev.parts[h.part].name);
                             if h.part != i && !holders.contains(&p) {
                                 holders.push(p);

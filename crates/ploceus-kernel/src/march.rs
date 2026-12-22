@@ -895,19 +895,25 @@ fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
             .collect()
     };
     let (ba, bb) = (boxes(a), boxes(b));
-    // Each span as a run of chords, with how far the curve bulges off each.
+    // Each span as a run of chords, with how far the curve bulges off each (computed lazily
+    // only for spans whose box overlaps a span of the other curve, sharing adjacent endpoints).
     const CHORDS: usize = 8;
-    let runs = |s: &SplineCurve, spans: &[(f64, f64, Vec3, Vec3)]| -> Vec<Vec<(Vec3, Vec3, f64)>> {
-        spans
-            .iter()
-            .map(|&(t0, t1, _, _)| {
-                let at = |k: usize| s.eval(t0 + (t1 - t0) * k as f64 / (2 * CHORDS) as f64);
-                (0..CHORDS).map(|k| (at(2 * k), at(2 * k + 2), at(2 * k + 1))).map(|(p, q, m)| (p, q, m.distance((p + q) * 0.5))).collect()
-            })
-            .collect()
+    let span_chords = |s: &SplineCurve, t0: f64, t1: f64| -> Vec<(Vec3, Vec3, f64)> {
+        let dt = (t1 - t0) / (2 * CHORDS) as f64;
+        let mut p = s.eval(t0);
+        let mut v = Vec::with_capacity(CHORDS);
+        for k in 0..CHORDS {
+            let m = s.eval(t0 + dt * (2 * k + 1) as f64);
+            let q = s.eval(t0 + dt * (2 * k + 2) as f64);
+            v.push((p, q, m.distance((p + q) * 0.5)));
+            p = q;
+        }
+        v
     };
-    let (ra, rb) = (std::cell::OnceCell::new(), std::cell::OnceCell::new());
+    let mut ra: Vec<Option<Vec<(Vec3, Vec3, f64)>>> = vec![None; ba.len()];
+    let mut rb: Vec<Option<Vec<(Vec3, Vec3, f64)>>> = vec![None; bb.len()];
     let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut out_pts: Vec<(Vec3, Vec3)> = Vec::new();
     for (ia, &(a0, a1, alo, ahi)) in ba.iter().enumerate() {
         for (ib, &(b0, b1, blo, bhi)) in bb.iter().enumerate() {
             if alo.x > bhi.x || blo.x > ahi.x || alo.y > bhi.y || blo.y > ahi.y || alo.z > bhi.z || blo.z > ahi.z {
@@ -918,7 +924,8 @@ fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
             // the curves. (Only chords well across each other: where the curves run along each
             // other every chord passes one, and they meet at no one point.)
             let mut starts = vec![((a0 + a1) / 2.0, (b0 + b1) / 2.0, false)];
-            let (ca, cb) = (&ra.get_or_init(|| runs(a, &ba))[ia], &rb.get_or_init(|| runs(b, &bb))[ib]);
+            let ca = ra[ia].get_or_insert_with(|| span_chords(a, a0, a1));
+            let cb = rb[ib].get_or_insert_with(|| span_chords(b, b0, b1));
             for (i, &(p, p1, sag)) in ca.iter().enumerate() {
                 for (j, &(q, q1, sbg)) in cb.iter().enumerate() {
                     let (d, e, w) = (p1 - p, q1 - q, p - q);
@@ -935,10 +942,11 @@ fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
                 }
             }
             for (s, t, across) in starts {
-                let (from_s, from_t) = (s, t);
-                let known = |o: &(f64, f64)| a.eval(o.0).distance(a.eval(from_s)) < 1e-6 && b.eval(o.1).distance(b.eval(from_t)) < 1e-6;
-                if across && out.iter().any(known) {
-                    continue;
+                if across && !out_pts.is_empty() {
+                    let (pa_s, pb_t) = (a.eval(s), b.eval(t));
+                    if out_pts.iter().any(|&(oa, ob)| (oa - pa_s).length_sq() < 1e-12 && (ob - pb_t).length_sq() < 1e-12) {
+                        continue;
+                    }
                 }
                 let (mut s, mut t) = (s, t);
                 // Newton on min |A(s) - B(t)|^2.
@@ -1005,23 +1013,39 @@ fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
                         }
                         tt
                     };
-                    let gap = |x: f64| {
+                    let gap = |x: f64, seed: f64| {
                         let p = a.eval(x);
-                        let tt = foot(p, t);
+                        let tt = foot(p, seed);
                         (b.eval(tt).distance(p), tt)
                     };
+                    const G: f64 = 0.618_033_988_749_894_9;
                     let (mut lo, mut hi) = (x0.min(x1), x0.max(x1));
+                    let mut c = hi - G * (hi - lo);
+                    let mut d = lo + G * (hi - lo);
+                    let (mut fc, mut tc) = gap(c, t);
+                    let (mut fd, mut td) = gap(d, tc);
                     for _ in 0..60 {
-                        let m1 = lo + (hi - lo) * 0.382;
-                        let m2 = lo + (hi - lo) * 0.618;
-                        if gap(m1).0 < gap(m2).0 {
-                            hi = m2;
+                        if hi - lo <= 1e-13 * (1.0 + lo.abs()) || fc.min(fd) <= 1e-14 {
+                            break;
+                        }
+                        if fc < fd {
+                            hi = d;
+                            d = c;
+                            fd = fc;
+                            td = tc;
+                            c = hi - G * (hi - lo);
+                            (fc, tc) = gap(c, td);
                         } else {
-                            lo = m1;
+                            lo = c;
+                            c = d;
+                            fc = fd;
+                            tc = td;
+                            d = lo + G * (hi - lo);
+                            (fd, td) = gap(d, tc);
                         }
                     }
                     let m = 0.5 * (lo + hi);
-                    let (g, tt) = gap(m);
+                    let (g, tt) = gap(m, 0.5 * (tc + td));
                     if g <= pa.distance(pb) {
                         s = m;
                         t = tt;
@@ -1046,6 +1070,7 @@ fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
                 let (s, t) = touch_end(a, b, s, t);
                 if !out.iter().any(|o| (o.0 - s).abs() < 1e-7) {
                     out.push((s, t));
+                    out_pts.push((a.eval(s), b.eval(t)));
                 }
             }
         }

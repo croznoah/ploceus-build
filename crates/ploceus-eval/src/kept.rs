@@ -44,6 +44,9 @@ impl Key {
             self.word(u64::from_le_bytes(w));
         }
     }
+    pub(crate) fn bits(&self) -> (u64, u64) {
+        (self.0, self.1)
+    }
     pub(crate) fn mesh(&mut self, positions: &[Vec3], triangles: &[[u32; 3]]) {
         self.word(positions.len() as u64);
         positions.iter().for_each(|p| self.point(*p));

@@ -166,10 +166,13 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
             break;
         }
         // A part no screw left holds, that comes out past the rest. Smaller parts first.
+        // Try parts that come straight out (depth 0, slides only) before running multi-step
+        // searches with turns on a part currently blocked by another part that lifts right off.
         let mut order = movable.clone();
         order.sort_by(|&a, &b| ev.parts[a].mass_props().map_or(0.0, |m| m.volume).total_cmp(&ev.parts[b].mass_props().map_or(0.0, |m| m.volume)));
         let mut removed = None;
         let mut reasons: Vec<String> = Vec::new();
+        let mut unheld: Vec<usize> = Vec::new();
         for &i in &order {
             if let Some(&g) = screws_left.iter().find(|&&g| screws[g].part == i || screws[g].into.contains(&i)) {
                 let s = &screws[g];
@@ -184,19 +187,41 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
                 ));
                 continue;
             }
-            let Some(m) = solids[i].as_ref() else { continue };
-            let obs: Vec<&Solid> = left.iter().filter(|&&j| j != i).filter_map(|&j| solids[j].as_ref()).collect();
+            if solids[i].is_some() {
+                unheld.push(i);
+            }
+        }
+        // Pass 1: fast straight-out check (depth 0, no turns).
+        for &i in &unheld {
             if spent_ms > budget {
                 break;
             }
-            let p = plan(m, &obs, 3, per_part);
+            let Some(m) = solids[i].as_ref() else { continue };
+            let obs: Vec<&Solid> = left.iter().filter(|&&j| j != i).filter_map(|&j| solids[j].as_ref()).collect();
+            let p = crate::plan::plan_straight(m, &obs, per_part * 0.2);
             spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
-            match p.way_in() {
-                Some(w) => {
-                    removed = Some((i, w));
+            if let Some(w) = p.way_in() {
+                removed = Some((i, w));
+                break;
+            }
+        }
+        // Pass 2: full multi-step planner with turns only when no unheld part comes straight out.
+        if removed.is_none() {
+            for &i in &unheld {
+                if spent_ms > budget {
                     break;
                 }
-                None => reasons.push(format!("`{}` finds no way out past the rest{}", ev.parts[i].name, if p.out_of_time { " within its share of the budget" } else { "" })),
+                let Some(m) = solids[i].as_ref() else { continue };
+                let obs: Vec<&Solid> = left.iter().filter(|&&j| j != i).filter_map(|&j| solids[j].as_ref()).collect();
+                let p = plan(m, &obs, 3, per_part);
+                spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
+                match p.way_in() {
+                    Some(w) => {
+                        removed = Some((i, w));
+                        break;
+                    }
+                    None => reasons.push(format!("`{}` finds no way out past the rest{}", ev.parts[i].name, if p.out_of_time { " within its share of the budget" } else { "" })),
+                }
             }
         }
         match removed {

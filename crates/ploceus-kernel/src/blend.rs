@@ -161,9 +161,14 @@ fn kept(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str, 
 /// (`blend_end`).
 pub(crate) fn blend_sized_raw(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feature: &str) -> Result<Body, KernelError> {
     let first = blend_sized_once(b, edges, kind, size, feature);
-    // Ending on faces cannot widen a gap too narrow for the blend, and gets no time a budget
-    // has already spent.
-    let hopeless = first.as_ref().is_err_and(|e| e.is(crate::FaultKind::ZeroThickness) || e.is(crate::FaultKind::Budget)) || crate::budget::over("ending blends on faces");
+    // Ending on faces cannot widen a face/gap too narrow for the blend or loosen a corner
+    // tighter than the radius, and gets no time a budget has already spent.
+    let hopeless = first.as_ref().is_err_and(|e| {
+        e.is(crate::FaultKind::ZeroThickness)
+            || e.is(crate::FaultKind::FaceTooNarrow)
+            || e.is(crate::FaultKind::TooTight)
+            || e.is(crate::FaultKind::Budget)
+    }) || crate::budget::over("ending blends on faces");
     if crate::blend_end::on() || hopeless {
         return first;
     }

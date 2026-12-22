@@ -95,9 +95,9 @@ pub fn face_area(b: &Body, f: FaceId) -> f64 {
 
 /// Area and area centroid of one face.
 pub fn face_area_centroid(b: &Body, f: FaceId) -> (f64, Vec3) {
-    let r = integrate_face(b, f, |p, n, sign| {
+    let r = integrate_face::<4>(b, f, false, |p, n, sign| {
         let a = n.length() * sign;
-        [a, p.x * a, p.y * a, p.z * a, 0.0, 0.0, 0.0, 0.0]
+        [a, p.x * a, p.y * a, p.z * a]
     });
     let c = if r[0].abs() > 0.0 {
         Vec3 {
@@ -111,13 +111,36 @@ pub fn face_area_centroid(b: &Body, f: FaceId) -> (f64, Vec3) {
     (r[0], c)
 }
 
-/// [volume part, x moment, y moment, z moment, area] contributed by one face.
+/// [volume part, x moment, y moment, z moment, area, vector area x, y, z] contributed by one face.
 ///
 /// Remembered by the face's content (see `memo`).
 static FACE_INTEGRALS: FaceMemo<[f64; N]> = FaceMemo::new(100_000);
 
+/// Volume-only face integrals [volume part, vector area x, y, z], for callers (like boolean
+/// sanity checks) that only need volume without area (`sqrt`) or moments.
+static FACE_VOLUMES: FaceMemo<[f64; 4]> = FaceMemo::new(100_000);
+
 fn face_integrals(b: &Body, f: FaceId) -> [f64; N] {
     FACE_INTEGRALS.get(b, f, || integrate_face_integrals(b, f))
+}
+
+/// Exact volume of `b`, computing only the 4 volume/vector-area components when a face is not
+/// already in `FACE_INTEGRALS`.
+pub fn body_volume(b: &Body) -> f64 {
+    let mut acc = [0.0; 4];
+    for r in FACE_VOLUMES.get_all(b, |f| {
+        if let Some(full) = FACE_INTEGRALS.peek_face(b, f) {
+            [full[0], full[5], full[6], full[7]]
+        } else {
+            integrate_face_volume(b, f)
+        }
+    }) {
+        for k in 0..4 {
+            acc[k] += r[k];
+        }
+    }
+    let c = reference_point(b);
+    acc[0] - c.dot(Vec3 { x: acc[1], y: acc[2], z: acc[3] }) / 3.0
 }
 
 /// `face_integrals` of every face, in order (new faces integrated in parallel).
@@ -132,7 +155,7 @@ fn all_face_integrals(b: &Body) -> Vec<[f64; N]> {
 }
 
 fn integrate_face_integrals(b: &Body, f: FaceId) -> [f64; N] {
-    integrate_face(b, f, |p, n, sign| {
+    integrate_face::<N>(b, f, false, |p, n, sign| {
         let pn = p.dot(n);
         [
             pn / 3.0,
@@ -147,19 +170,190 @@ fn integrate_face_integrals(b: &Body, f: FaceId) -> [f64; N] {
     })
 }
 
+fn integrate_face_volume(b: &Body, f: FaceId) -> [f64; 4] {
+    integrate_face::<4>(b, f, true, |p, n, _| {
+        let pn = p.dot(n);
+        [pn / 3.0, n.x, n.y, n.z]
+    })
+}
+
 /// Surface integral over a face of g(p, S_u x S_v, sense sign) du dv, via Green's theorem in (u, v).
-fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) -> [f64; N] {
+fn integrate_face<const M: usize>(b: &Body, f: FaceId, vol_only: bool, g: impl Fn(Vec3, Vec3, f64) -> [f64; M]) -> [f64; M] {
     let face = &b.faces[f.ix()];
     let s = b.surface_of(f).clone();
     let sign = if face.sense { 1.0 } else { -1.0 };
+    // Spline with significantly fewer v-spans than u-spans (extruded profiles, rollball fillets,
+    // and lofts): Green's theorem along v (`-∮ Q_v(u, v) du`) integrates across the few v-spans
+    // instead of integrating across all u-spans at every v-sample.
+    if let Surface::Spline(sp) = &s
+        && !sp.closed_v
+        && sp.nu > sp.du + 2
+        && (sp.nv - sp.dv) * 2 <= (sp.nu - sp.du)
+    {
+        return integrate_spline_along_v::<M>(b, face, sp, s.metric_scale(), sign, vol_only, &g);
+    }
     // Integrands are polynomial along straight (u, v) directions of planes and along the
     // axis of cylinders, so one 20-point Gauss piece is exact there; angular directions are
     // split into pieces of at most pi/4.
     let frame = *s.frame();
     let flat = matches!(s, Surface::Plane { .. } | Surface::Cylinder { .. });
     let ring = Ring::new(&s);
-    let last_u = std::cell::Cell::new(None::<(f64, [(f64, f64); 2])>);
-    // Q(u, v) = integral from 0 to u of f(s, v) ds, all five quantities at once.
+    let last_u = std::cell::Cell::new(None::<(f64, [f64; 5])>);
+    // A spline polynomial along u (or v) (weights only across it, as a fitted blend's): along
+    // that direction the volume integrand has degree at most 3 d - 1 and moments at most 4 d - 1
+    // per span, so degree-matched Gauss rules integrate them to machine precision.
+    let poly_rule = |d: usize| {
+        if vol_only {
+            match d {
+                1 | 2 => gauss::rule4(),
+                3 => gauss::rule5(),
+                4 => gauss::rule6(),
+                _ => gauss::rule8(),
+            }
+        } else {
+            match d {
+                1 => gauss::rule4(),
+                2 => gauss::rule5(),
+                3 => gauss::rule6(),
+                _ => gauss::rule10(),
+            }
+        }
+    };
+    let poly_u = match &s {
+        Surface::Spline(sp) if sp.du <= 5 && (sp.weights.is_empty() || (0..sp.nv).all(|j| (0..sp.nu).all(|i| sp.weights[i * sp.nv + j] == sp.weights[j]))) => {
+            Some(poly_rule(sp.du))
+        }
+        Surface::Spline(sp) if sp.du <= 3 => Some(gauss::rule10()),
+        _ => None,
+    };
+    let poly_v = match &s {
+        Surface::Spline(sp) if sp.dv <= 5 && (sp.weights.is_empty() || (0..sp.nu).all(|i| (0..sp.nv).all(|j| sp.weights[i * sp.nv + j] == sp.weights[i * sp.nv]))) => {
+            Some(poly_rule(sp.dv))
+        }
+        Surface::Spline(sp) if sp.dv <= 3 => Some(gauss::rule10()),
+        _ => None,
+    };
+
+    // Precomputed u-quadrature samples for integrating along u from `u0` to `u1` at many `v`s.
+    struct UPlan {
+        /// (u span, basis N_j(u), basis N'_j(u), signed quadrature weight)
+        nodes: Vec<(usize, [f64; ploceus_geom::nurbs::MAX_DEG + 1], [f64; ploceus_geom::nurbs::MAX_DEG + 1], f64)>,
+        col_lo: usize,
+        col_hi: usize,
+    }
+    let build_u_plan = |sp: &ploceus_geom::SplineSurface, u0: f64, u1: f64| -> UPlan {
+        let mut ts = vec![u0];
+        ts.extend(sp.breaks(true, u0, u1));
+        if u1 < u0 {
+            ts[1..].reverse();
+        }
+        ts.push(u1);
+        let mut nodes = Vec::new();
+        let (mut col_lo, mut col_hi) = (sp.nu, 0usize);
+        for w in ts.windows(2) {
+            let (a, z) = (w[0], w[1]);
+            if a == z {
+                continue;
+            }
+            let (pieces, rule) = match poly_u {
+                Some(r) => (1usize, r),
+                None => ((((z - a).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64), gauss::rule20()),
+            };
+            let h = (z - a) / pieces as f64;
+            let half = h * 0.5;
+            let (xs, ws) = rule;
+            for k in 0..pieces {
+                let mid = a + h * (k as f64 + 0.5);
+                for (&xi, &wi) in xs.iter().zip(ws) {
+                    let x = mid + xi * half;
+                    let (su, bu0, bu1) = sp.basis_u_at1(x);
+                    col_lo = col_lo.min(su - sp.du);
+                    col_hi = col_hi.max(su + 1);
+                    nodes.push((su, bu0, bu1, wi * half));
+                }
+            }
+        }
+        if col_lo > col_hi {
+            (col_lo, col_hi) = (0, 0);
+        }
+        UPlan { nodes, col_lo, col_hi }
+    };
+
+    // Fast path: a rectangular spline face (1 loop of straight iso-parametric edges, 2 vertical
+    // sides covering the same v range) integrates directly over [u_b, u_a] x [v_0, v_1], calling
+    // `VRowBuf::fill` once per v instead of twice and precomputing the u-basis once.
+    if let Surface::Spline(sp) = &s
+        && face.loops.len() == 1
+    {
+        let cs = &b.loops[face.loops[0].ix()].coedges;
+        let mut verts: Vec<(f64, f64, f64)> = Vec::new();
+        let mut all_iso_lines = true;
+        for &c in cs {
+            let pc = &b.coedges[c.ix()].pcurve;
+            let (t0, t1) = b.coedge_range(c);
+            match *pc {
+                PCurve::Line { origin: _, dir } if dir.y == 0.0 => {}
+                PCurve::Line { origin, dir } if dir.x == 0.0 => {
+                    verts.push((origin.x, origin.y + dir.y * t0, origin.y + dir.y * t1));
+                }
+                _ => {
+                    all_iso_lines = false;
+                    break;
+                }
+            }
+        }
+        if all_iso_lines && verts.len() == 2 {
+            let (ua, va0, va1) = verts[0];
+            let (ub, vb0, vb1) = verts[1];
+            if (va0 - vb1).abs() <= 1e-13 && (va1 - vb0).abs() <= 1e-13 {
+                let uplan = build_u_plan(sp, ub, ua);
+                let mut vts = vec![va0];
+                vts.extend(sp.breaks(false, va0, va1));
+                if va1 < va0 {
+                    vts[1..].reverse();
+                }
+                vts.push(va1);
+                let mut row = ploceus_geom::strip::VRowBuf::new(sp);
+                let du = sp.du;
+                let mut acc = [0.0; M];
+                for w in vts.windows(2) {
+                    let (a, z) = (w[0], w[1]);
+                    if a == z {
+                        continue;
+                    }
+                    let (pieces, rule) = match poly_v {
+                        Some(r) => (1usize, r),
+                        None => ((((z - a).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64), gauss::rule20()),
+                    };
+                    let h = (z - a) / pieces as f64;
+                    let half = h * 0.5;
+                    let (xs, ws) = rule;
+                    for k in 0..pieces {
+                        let mid = a + h * (k as f64 + 0.5);
+                        for (&xi, &wi) in xs.iter().zip(ws) {
+                            let v = mid + xi * half;
+                            row.fill(sp, v, uplan.col_lo, uplan.col_hi);
+                            let mut inner = [0.0; M];
+                            for &(su, ref bu0, ref bu1, uwt) in &uplan.nodes {
+                                let (p, su_v, sv_v) = row.derivs1_with_basis(du, su, bu0, bu1);
+                                let val = g(p, su_v.cross(sv_v), sign);
+                                for c in 0..M {
+                                    inner[c] += val[c] * uwt;
+                                }
+                            }
+                            let vwt = wi * half;
+                            for c in 0..M {
+                                acc[c] += inner[c] * vwt;
+                            }
+                        }
+                    }
+                }
+                return acc;
+            }
+        }
+    }
+
+    // Q(u, v) = integral from u_base to u of f(s, v) ds, all quantities at once.
     // On a spline face Q starts from a u in the middle of the face (any constant will do):
     // the integrals in u are then half as long.
     let u_base = if matches!(s, Surface::Spline(_)) {
@@ -178,84 +372,189 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
     } else {
         0.0
     };
-    // A spline polynomial along u (weights only across it, as a fitted blend's): along u the
-    // volume and moment integrands are polynomials of degree under 4 du per span, which
-    // an 8-point (du up to 3) or 10-point (du up to 5) rule integrates exactly, and the
-    // area's square root very nearly.
-    let poly_u = match &s {
-        Surface::Spline(sp) if sp.du <= 5 && (sp.weights.is_empty() || (0..sp.nv).all(|j| (0..sp.nu).all(|i| sp.weights[i * sp.nv + j] == sp.weights[j]))) => {
-            Some(if sp.du <= 3 { gauss::rule8() } else { gauss::rule10() })
-        }
+    let row_buf = std::cell::RefCell::new(match &s {
+        Surface::Spline(sp) => Some(ploceus_geom::strip::VRowBuf::new(sp)),
         _ => None,
+    });
+    // Precompute Gauss nodes + u-basis for every full u-span of a non-closed spline face, so
+    // `q(u, v)` avoids recomputing `bu` basis and heap-allocating `breaks` on interior spans.
+    struct FullUSpan {
+        su: usize,
+        t0: f64,
+        t1: f64,
+        nodes: Vec<([f64; ploceus_geom::nurbs::MAX_DEG + 1], [f64; ploceus_geom::nurbs::MAX_DEG + 1], f64)>,
+    }
+    let full_u_spans: Vec<FullUSpan> = match &s {
+        Surface::Spline(sp) if !sp.closed_u => {
+            let mut out = Vec::with_capacity(sp.nu - sp.du);
+            for su in sp.du..sp.nu {
+                let (a, z) = (sp.ku[su], sp.ku[su + 1]);
+                if z <= a {
+                    continue;
+                }
+                let (pieces, rule) = match poly_u {
+                    Some(r) => (1usize, r),
+                    None => ((((z - a).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64), gauss::rule20()),
+                };
+                let h = (z - a) / pieces as f64;
+                let half = h * 0.5;
+                let (xs, ws) = rule;
+                let mut nodes = Vec::with_capacity(pieces * xs.len());
+                for k in 0..pieces {
+                    let mid = a + h * (k as f64 + 0.5);
+                    for (&xi, &wi) in xs.iter().zip(ws) {
+                        let x = mid + xi * half;
+                        let (_, bu0, bu1) = sp.basis_u_at1(x);
+                        nodes.push((bu0, bu1, wi * half));
+                    }
+                }
+                out.push(FullUSpan { su, t0: a, t1: z, nodes });
+            }
+            out
+        }
+        _ => Vec::new(),
     };
-    let q = |u: f64, v: f64| -> [f64; N] {
+    let q = |u: f64, v: f64| -> [f64; M] {
         if let Surface::Spline(sp) = &s {
-            // One rule (two on spans over a right angle) per knot span.
             let u0 = u_base;
+            if u == u0 {
+                return [0.0; M];
+            }
+            if !sp.closed_u && !full_u_spans.is_empty() {
+                let dir = if u >= u0 { 1.0 } else { -1.0 };
+                let (ulo, uhi) = if u >= u0 { (u0, u) } else { (u, u0) };
+                let s0 = ploceus_geom::nurbs::find_span(sp.du, &sp.ku, sp.nu, ulo);
+                let s1 = ploceus_geom::nurbs::find_span(sp.du, &sp.ku, sp.nu, uhi);
+                let mut guard = row_buf.borrow_mut();
+                let row = guard.as_mut().unwrap();
+                row.fill(sp, v, s0 - sp.du, s1 + 1);
+                let du = sp.du;
+                let mut acc = [0.0; M];
+                for sp_u in &full_u_spans {
+                    if sp_u.t1 <= ulo {
+                        continue;
+                    }
+                    if sp_u.t0 >= uhi {
+                        break;
+                    }
+                    if sp_u.t0 >= ulo && sp_u.t1 <= uhi {
+                        for &(ref bu0, ref bu1, uwt) in &sp_u.nodes {
+                            let (p, su_v, sv_v) = row.derivs1_with_basis(du, sp_u.su, bu0, bu1);
+                            let val = g(p, su_v.cross(sv_v), sign);
+                            for k in 0..M {
+                                acc[k] += val[k] * uwt;
+                            }
+                        }
+                    } else {
+                        let (a, z) = (sp_u.t0.max(ulo), sp_u.t1.min(uhi));
+                        if z > a {
+                            let su = sp_u.su;
+                            let along_u = |x: f64| {
+                                let (p, su_v, sv_v) = row.derivs1_in_span(sp, su, x);
+                                g(p, su_v.cross(sv_v), sign)
+                            };
+                            let r = match poly_u {
+                                Some(rule) => integrate5_rule(a, z, 1, rule, along_u),
+                                None => {
+                                    let n = (((z - a).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64);
+                                    integrate5(a, z, n, along_u)
+                                }
+                            };
+                            for k in 0..M {
+                                acc[k] += r[k];
+                            }
+                        }
+                    }
+                }
+                if dir < 0.0 {
+                    for x in &mut acc {
+                        *x = -*x;
+                    }
+                }
+                return acc;
+            }
+            // One rule (two on spans over a right angle) per knot span.
             let mut ts = vec![u0];
             ts.extend(sp.breaks(true, u0, u));
             if u < u0 {
                 ts[1..].reverse();
             }
             ts.push(u);
-            // Every point of this integral is at the same v: the v basis is summed once.
-            let row = sp.row_at_v(v);
-            let along_u = |x: f64| {
-                let (p, su, sv) = row.derivs1(x);
-                g(p, su.cross(sv), sign)
-            };
-            let mut acc = [0.0; N];
+            let (col_lo, col_hi) = (0, sp.nu);
+            let mut guard = row_buf.borrow_mut();
+            let row = guard.as_mut().unwrap();
+            row.fill(sp, v, col_lo, col_hi);
+            let mut acc = [0.0; M];
             for w in ts.windows(2) {
+                if w[0] == w[1] {
+                    continue;
+                }
                 let n = (((w[1] - w[0]).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64);
+                let along_u = |x: f64| {
+                    let (p, su, sv) = row.derivs1(sp, x);
+                    g(p, su.cross(sv), sign)
+                };
                 let r = match poly_u {
                     Some(rule) => integrate5_rule(w[0], w[1], 1, rule, along_u),
                     None => integrate5(w[0], w[1], n, along_u),
                 };
-                for k in 0..N {
+                for k in 0..M {
                     acc[k] += r[k];
                 }
             }
             return acc;
         }
         if let Some(ring) = &ring {
+            if u == 0.0 {
+                return [0.0; M];
+            }
             // On a surface of revolution (u the angle round its axis) the point is linear in
             // cos u and sin u, the normal too and its length does not change with u: the
             // integrand is a trigonometric polynomial of degree 2 in u, found exactly from
-            // five samples and integrated in closed form.
-            let f = ring.at(v).map(|(p, su, sv)| g(p, su.cross(sv), sign));
-            // (An edge along the axis asks at one u all its way.)
-            let turn = match last_u.get() {
-                Some((at, turn)) if at == u => turn,
+            // five samples and integrated in closed form via 5 scalar weights `w[k]` of `u`.
+            let w = match last_u.get() {
+                Some((at, w)) if at == u => w,
                 _ => {
-                    let turn = [1.0, 2.0].map(|mf: f64| ((mf * u).sin(), (mf * u).cos()));
-                    last_u.set(Some((u, turn)));
-                    turn
+                    let (s1, c1) = u.sin_cos();
+                    let (s2, c2) = (2.0 * s1 * c1, 2.0 * c1 * c1 - 1.0);
+                    let (omc1, omc2) = (1.0 - c1, 1.0 - c2);
+                    let f = fifths();
+                    let base = 0.2 * u;
+                    let mut w = [0.0; 5];
+                    for k in 0..5 {
+                        w[k] = base
+                            + 0.4 * (f[0][k].1 * s1 + f[0][k].0 * omc1)
+                            + 0.2 * (f[1][k].1 * s2 + f[1][k].0 * omc2);
+                    }
+                    last_u.set(Some((u, w)));
+                    w
                 }
             };
-            let mut acc = [0.0; N];
-            for i in 0..N {
-                acc[i] = (f[0][i] + f[1][i] + f[2][i] + f[3][i] + f[4][i]) / 5.0 * u;
-            }
-            for (m, (sin, cos)) in turn.into_iter().enumerate() {
-                let mf = (m + 1) as f64;
-                let (mut cm, mut sm) = ([0.0; N], [0.0; N]);
-                for (fk, (s, c)) in f.iter().zip(&fifths()[m]) {
-                    for i in 0..N {
-                        cm[i] += fk[i] * c;
-                        sm[i] += fk[i] * s;
-                    }
-                }
-                for i in 0..N {
-                    acc[i] += 0.4 * cm[i] * sin / mf + 0.4 * sm[i] * (1.0 - cos) / mf;
+            let pts = ring.at(v);
+            let mut acc = [0.0; M];
+            for k in 0..5 {
+                let (p, su, sv) = pts[k];
+                let fk = g(p, su.cross(sv), sign);
+                let wk = w[k];
+                for i in 0..M {
+                    acc[i] += fk[i] * wk;
                 }
             }
             return acc;
         }
-        // A plane: one normal all over, and the row at v offset once.
+        // A plane: p(s) is linear in s while n = x × y and p · n are constant in s, so every
+        // integrand g(p, n, sign) is at most degree 1 in s: midpoint rule is exact to round-off.
+        if u == 0.0 {
+            return [0.0; M];
+        }
         let (n, row) = (frame.x.cross(frame.y), frame.y * v);
-        integrate5(0.0, u, 1, |s| g(frame.origin + frame.x * s + row, n, sign))
+        let mut val = g(frame.origin + frame.x * (0.5 * u) + row, n, sign);
+        for x in &mut val {
+            *x *= u;
+        }
+        val
     };
-    let mut acc = [0.0; N];
+    let mut acc = [0.0; M];
     for &l in &face.loops {
         // Green's theorem wants a closed loop. A fitted (marched) curve may end within
         // tolerance of its vertex rather than on it, where it runs into a tangency; the gap
@@ -284,7 +583,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                     }
                     v
                 });
-                for i in 0..N {
+                for i in 0..M {
                     acc[i] += r[i];
                 }
             }
@@ -297,6 +596,56 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                 PCurve::Line { .. } if flat => 1,
                 _ => (((t1 - t0).abs() / FRAC_PI_4).ceil() as usize).clamp(1, 64),
             };
+            // Iso-u line on a spline face: u is fixed along the whole edge, so precompute the
+            // u-basis once and integrate v with `poly_v` where polynomial.
+            if let (Surface::Spline(sp), &PCurve::Line { origin, dir }) = (&s, pc)
+                && dir.x == 0.0
+            {
+                let uplan = build_u_plan(sp, u_base, origin.x);
+                let (v0, v1) = (origin.y + dir.y * t0, origin.y + dir.y * t1);
+                let mut vts = vec![v0];
+                vts.extend(sp.breaks(false, v0, v1));
+                if v1 < v0 {
+                    vts[1..].reverse();
+                }
+                vts.push(v1);
+                let mut guard = row_buf.borrow_mut();
+                let row = guard.as_mut().unwrap();
+                let du = sp.du;
+                for w in vts.windows(2) {
+                    let (a, z) = (w[0], w[1]);
+                    if a == z {
+                        continue;
+                    }
+                    let (vpieces, rule) = match poly_v {
+                        Some(r) => (1usize, r),
+                        None => (1usize, gauss::rule20()),
+                    };
+                    let h = (z - a) / vpieces as f64;
+                    let half = h * 0.5;
+                    let (xs, ws) = rule;
+                    for k in 0..vpieces {
+                        let mid = a + h * (k as f64 + 0.5);
+                        for (&xi, &wi) in xs.iter().zip(ws) {
+                            let v = mid + xi * half;
+                            row.fill(sp, v, uplan.col_lo, uplan.col_hi);
+                            let mut inner = [0.0; M];
+                            for &(su, ref bu0, ref bu1, uwt) in &uplan.nodes {
+                                let (p, su_v, sv_v) = row.derivs1_with_basis(du, su, bu0, bu1);
+                                let val = g(p, su_v.cross(sv_v), sign);
+                                for j in 0..M {
+                                    inner[j] += val[j] * uwt;
+                                }
+                            }
+                            let vwt = wi * half;
+                            for j in 0..M {
+                                acc[j] += inner[j] * vwt;
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             // Points along an edge come in order: each projection onto a spline face starts
             // from the last one's (u, v).
             let last = std::cell::Cell::new(None::<ploceus_geom::Vec2>);
@@ -325,8 +674,6 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                 // knots was 6e-5 mm^2 off round a torus: one shorter rule per span instead.
                 let many = inner.len() > 48 && !matches!(pc, PCurve::Line { .. });
                 if let Surface::Spline(sp) = &s {
-                    // Where the pcurve crosses the face's knot lines, found on a sampling.
-                    let n = 64;
                     // Only where knots are few (exact rational faces, whose spans join with a
                     // kink in the integrand): a fitted face's many knots join smoothly enough,
                     // except where they are repeated to the degree (its speed jumps there).
@@ -335,22 +682,43 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                     };
                     let ku = few(sp.breaks(true, f64::NEG_INFINITY, f64::INFINITY), &sp.ku, sp.du);
                     let kv = few(sp.breaks(false, f64::NEG_INFINITY, f64::INFINITY), &sp.kv, sp.dv);
-                    let mut prev = pc.eval(lo);
-                    for k in 1..=n {
-                        let t = lo + (hi - lo) * k as f64 / n as f64;
-                        let uv = pc.eval_near(t, prev);
-                        for (ks, a, z) in [(&ku, prev.x, uv.x), (&kv, prev.y, uv.y)] {
-                            for &x in ks.iter() {
-                                if (a - x) * (z - x) < 0.0 {
-                                    let at = |m: f64| {
-                                        let w = pc.eval_near(m, uv);
-                                        (if std::ptr::eq(ks, &ku) { w.x } else { w.y }) - x
-                                    };
-                                    inner.push(crossing(t - (hi - lo) / n as f64, a - x, t, z - x, at));
+                    if let &PCurve::Line { origin, dir } = pc {
+                        if dir.x != 0.0 {
+                            for &x in &ku {
+                                let t = (x - origin.x) / dir.x;
+                                if t > lo && t < hi {
+                                    inner.push(t);
                                 }
                             }
                         }
-                        prev = uv;
+                        if dir.y != 0.0 {
+                            for &x in &kv {
+                                let t = (x - origin.y) / dir.y;
+                                if t > lo && t < hi {
+                                    inner.push(t);
+                                }
+                            }
+                        }
+                    } else {
+                        // Where the pcurve crosses the face's knot lines, found on a sampling.
+                        let n = 64;
+                        let mut prev = pc.eval(lo);
+                        for k in 1..=n {
+                            let t = lo + (hi - lo) * k as f64 / n as f64;
+                            let uv = pc.eval_near(t, prev);
+                            for (ks, a, z) in [(&ku, prev.x, uv.x), (&kv, prev.y, uv.y)] {
+                                for &x in ks.iter() {
+                                    if (a - x) * (z - x) < 0.0 {
+                                        let at = |m: f64| {
+                                            let w = pc.eval_near(m, uv);
+                                            (if std::ptr::eq(ks, &ku) { w.x } else { w.y }) - x
+                                        };
+                                        inner.push(crossing(t - (hi - lo) / n as f64, a - x, t, z - x, at));
+                                    }
+                                }
+                            }
+                            prev = uv;
+                        }
                     }
                     inner.sort_by(f64::total_cmp);
                 }
@@ -359,22 +727,32 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                 }
                 ts.extend(inner);
                 ts.push(t1);
-                let mut acc = [0.0; N];
+                let mut acc = [0.0; M];
+                let mut prev_uv: Option<Vec2> = None;
                 for w in ts.windows(2) {
                     // Long spans across a spline face (a circle over a NURBS sphere) turn a
-                    // long way in (u, v): more rules there.
+                    // long way in (u, v): more rules there. Scale by domain extent so large
+                    // arc-length-parameterized splines (e.g. 100 mm lofts) don't saturate `16`.
                     let n = if matches!(pc, PCurve::Line { dir, .. } if dir.x == 0.0) {
                         // Straight across v at one u (a blend's cross-section): smooth in each
                         // knot span (the edge's breaks are the surface's v knots).
                         1
-                    } else if matches!(s, Surface::Spline(_)) {
-                        let (a, z) = (pc.eval(w[0]), pc.eval(w[1]));
-                        (((a - z).length() / 0.4).ceil() as usize).clamp(1, 16)
+                    } else if let Surface::Spline(sp) = &s {
+                        let a = match prev_uv {
+                            Some(p) => p,
+                            None => pc.eval(w[0]),
+                        };
+                        let z = pc.eval_near(w[1], a);
+                        prev_uv = Some(z);
+                        let ((ua, ub), (va, vb)) = (sp.domain_u(), sp.domain_v());
+                        let du_step = 0.4f64.max((ub - ua) / 16.0);
+                        let dv_step = 0.4f64.max((vb - va) / 16.0);
+                        (((a.x - z.x) / du_step).hypot((a.y - z.y) / dv_step).ceil() as usize).clamp(1, 16)
                     } else {
                         1
                     };
                     let r = if many && n == 1 { integrate5_rule(w[0], w[1], 1, gauss::rule8(), &along) } else { integrate5(w[0], w[1], n, &along) };
-                    for k in 0..N {
+                    for k in 0..M {
                         acc[k] += r[k];
                     }
                 }
@@ -386,7 +764,7 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                 // before it) has the same steep rise just past it: the substitution is then
                 // centred on the turn itself, w running from where the edge ends.
                 let tm = (t0 + t1) / 2.0;
-                let mut acc = [0.0; N];
+                let mut acc = [0.0; M];
                 for (e, m, sign) in [(t0, tm, 1.0), (t1, tm, -1.0)] {
                     let turn = match edge_curve {
                         ploceus_geom::Curve::Section(sec) => turn_beyond(sec, e, m),
@@ -409,15 +787,33 @@ fn integrate_face(b: &Body, f: FaceId, g: impl Fn(Vec3, Vec3, f64) -> [f64; N]) 
                     // cross), and a difference quotient there picks up the root solves'
                     // round-off.
                     let half = integrate_spectral(w0, 1.0, pieces.max(8), &mut |w| pc.eval(t_of(w)), &q);
-                    for k in 0..N {
+                    for k in 0..M {
                         acc[k] += sign * half[k];
                     }
                 }
                 acc
             } else {
-                integrate5(t0, t1, pieces, along)
+                match (&s, pc) {
+                    // Plane + Line: q(u(t), v(t)) * v'(t) is degree <= 2 in t -> 2-pt Gauss exact.
+                    (Surface::Plane { .. }, PCurve::Line { .. }) => integrate5_rule(t0, t1, 1, gauss::rule2(), along),
+                    // Cylinder + iso-u Line: q(u, v(t)) is degree <= 2 in v -> 2-pt Gauss exact.
+                    (Surface::Cylinder { .. }, PCurve::Line { dir, .. }) if dir.x == 0.0 => {
+                        integrate5_rule(t0, t1, 1, gauss::rule2(), along)
+                    }
+                    // Cone + iso-u Line: r(v) is linear so p*(p·n) is degree <= 4 in v -> 4-pt Gauss exact.
+                    (Surface::Cone { .. }, PCurve::Line { dir, .. }) if dir.x == 0.0 => {
+                        integrate5_rule(t0, t1, 1, gauss::rule4(), along)
+                    }
+                    // Plane + Circle: trig polynomial of degree <= 3 on each <= pi/4 piece -> 8-pt Gauss exact.
+                    (Surface::Plane { .. }, PCurve::Circle { .. }) => integrate5_rule(t0, t1, pieces, gauss::rule8(), along),
+                    // Sphere/Torus + iso-u Line: degree <= 4 trig polynomial on each <= pi/4 piece -> 8-pt Gauss exact.
+                    (Surface::Sphere { .. } | Surface::Torus { .. }, PCurve::Line { dir, .. }) if dir.x == 0.0 => {
+                        integrate5_rule(t0, t1, pieces, gauss::rule8(), along)
+                    }
+                    _ => integrate5(t0, t1, pieces, along),
+                }
             };
-            for k in 0..N {
+            for k in 0..M {
                 acc[k] += r[k];
             }
         }
@@ -450,11 +846,11 @@ impl Ring<'_> {
                 self.round.map(|(out, on)| (frame.origin + out * r + frame.z * v, on * r, out * t + frame.z))
             }
             Surface::Sphere { frame, radius } => {
-                let (sin, cos) = (v.sin(), v.cos());
+                let (sin, cos) = v.sin_cos();
                 self.round.map(|(out, on)| (frame.origin + (out * cos + frame.z * sin) * radius, on * (radius * cos), (out * -sin + frame.z * cos) * radius))
             }
             Surface::Torus { frame, major, minor } => {
-                let (sin, cos) = (v.sin(), v.cos());
+                let (sin, cos) = v.sin_cos();
                 let r = major + minor * cos;
                 self.round.map(|(out, on)| (frame.origin + out * r + frame.z * (minor * sin), on * r, out * (-minor * sin) + frame.z * (minor * cos)))
             }
@@ -527,11 +923,11 @@ fn crossing(mut l: f64, mut fl: f64, mut h: f64, mut fh: f64, f: impl Fn(f64) ->
 /// the 20-point rule on `pieces` equal parts, with dv/dw at each node from the derivative of
 /// the degree-19 polynomial through the 20 nodes (exact for polynomials, and not swayed by
 /// round-off in the points the way a difference quotient is).
-fn integrate_spectral(a: f64, b: f64, pieces: usize, uv: &mut dyn FnMut(f64) -> Vec2, q: &dyn Fn(f64, f64) -> [f64; N]) -> [f64; N] {
+fn integrate_spectral<const M: usize>(a: f64, b: f64, pieces: usize, uv: &mut dyn FnMut(f64) -> Vec2, q: &dyn Fn(f64, f64) -> [f64; M]) -> [f64; M] {
     let (x, wts) = gauss::rule20();
     let d = spectral_matrix();
     let h = (b - a) / pieces as f64;
-    let mut sum = [0.0; N];
+    let mut sum = [0.0; M];
     let n = x.len();
     let mut pts = vec![Vec2 { x: 0.0, y: 0.0 }; n];
     for k in 0..pieces {
@@ -543,7 +939,7 @@ fn integrate_spectral(a: f64, b: f64, pieces: usize, uv: &mut dyn FnMut(f64) -> 
             // dv/dx on [-1, 1]; dx/dw = 2 / h and dw = h / 2 dx cancel.
             let dv: f64 = (0..n).map(|j| d[i * n + j] * pts[j].y).sum();
             let v = q(pts[i].x, pts[i].y);
-            for c in 0..N {
+            for c in 0..M {
                 sum[c] += wts[i] * v[c] * dv;
             }
         }
@@ -621,21 +1017,21 @@ fn turn_beyond(sec: &ploceus_geom::Section, e: f64, m: f64) -> Option<f64> {
     None
 }
 
-/// 20-point Gauss–Legendre on `pieces` equal sub-intervals, for five integrands at once.
-fn integrate5(a: f64, b: f64, pieces: usize, f: impl FnMut(f64) -> [f64; N]) -> [f64; N] {
+/// 20-point Gauss–Legendre on `pieces` equal sub-intervals, for `M` integrands at once.
+fn integrate5<const M: usize>(a: f64, b: f64, pieces: usize, f: impl FnMut(f64) -> [f64; M]) -> [f64; M] {
     integrate5_rule(a, b, pieces, gauss::rule20(), f)
 }
 
 /// As `integrate5`, with the given rule.
-fn integrate5_rule(a: f64, b: f64, pieces: usize, rule: &(Vec<f64>, Vec<f64>), mut f: impl FnMut(f64) -> [f64; N]) -> [f64; N] {
+fn integrate5_rule<const M: usize>(a: f64, b: f64, pieces: usize, rule: &(Vec<f64>, Vec<f64>), mut f: impl FnMut(f64) -> [f64; M]) -> [f64; M] {
     let (x, w) = rule;
     let h = (b - a) / pieces as f64;
-    let mut sum = [0.0; N];
+    let mut sum = [0.0; M];
     for k in 0..pieces {
         let mid = a + h * (k as f64 + 0.5);
         for (xi, wi) in x.iter().zip(w) {
             let v = f(mid + xi * h / 2.0);
-            for j in 0..N {
+            for j in 0..M {
                 sum[j] += wi * v[j];
             }
         }
@@ -656,13 +1052,328 @@ pub struct Topology {
     pub through_holes: i64,
 }
 
+/// Green's theorem along `v` (`∬ f du dv = -∮ (∫_{va}^v f(u, t) dt) du`) for spline faces with
+/// fewer `v`-spans than `u`-spans (rollball fillets, extruded spline walls, lofts — both
+/// rational and non-rational): each `(u, v)` collapses the `u` rows once into `UColBuf` and
+/// integrates across the few `v`-spans using precomputed `FullVSpan` nodes.
+fn integrate_spline_along_v<const M: usize>(
+    b: &Body,
+    face: &crate::topo::Face,
+    sp: &ploceus_geom::SplineSurface,
+    (su_scale, sv_scale): (f64, f64),
+    sign: f64,
+    vol_only: bool,
+    g: &impl Fn(Vec3, Vec3, f64) -> [f64; M],
+) -> [f64; M] {
+    let (va, vb) = sp.domain_v();
+    let dv_span = vb - va;
+    if dv_span.abs() < 1e-30 {
+        return [0.0; M];
+    }
+    let poly_rule = |d: usize| {
+        if vol_only {
+            match d {
+                1 | 2 => gauss::rule4(),
+                3 => gauss::rule5(),
+                4 => gauss::rule6(),
+                _ => gauss::rule8(),
+            }
+        } else {
+            match d {
+                1 => gauss::rule4(),
+                2 => gauss::rule5(),
+                3 => gauss::rule6(),
+                _ => gauss::rule10(),
+            }
+        }
+    };
+    let poly_u = if sp.du <= 5 && (sp.weights.is_empty() || (0..sp.nv).all(|j| (0..sp.nu).all(|i| sp.weights[i * sp.nv + j] == sp.weights[j]))) {
+        Some(poly_rule(sp.du))
+    } else if sp.du <= 3 {
+        Some(gauss::rule10())
+    } else {
+        None
+    };
+    let poly_v = if sp.dv <= 5 && (sp.weights.is_empty() || (0..sp.nu).all(|i| (0..sp.nv).all(|j| sp.weights[i * sp.nv + j] == sp.weights[i * sp.nv]))) {
+        Some(poly_rule(sp.dv))
+    } else if sp.dv <= 3 {
+        Some(gauss::rule10())
+    } else {
+        None
+    };
+    struct FullVSpan {
+        sv: usize,
+        t0: f64,
+        t1: f64,
+        nodes: Vec<([f64; ploceus_geom::nurbs::MAX_DEG + 1], [f64; ploceus_geom::nurbs::MAX_DEG + 1], f64)>,
+    }
+    let mut full_v_spans: Vec<FullVSpan> = Vec::with_capacity(sp.nv - sp.dv);
+    for sv in sp.dv..sp.nv {
+        let (a, z) = (sp.kv[sv], sp.kv[sv + 1]);
+        if z <= a {
+            continue;
+        }
+        let (pieces, rule) = match poly_v {
+            Some(r) => (1usize, r),
+            None => ((((z - a).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64), gauss::rule20()),
+        };
+        let h = (z - a) / pieces as f64;
+        let half = h * 0.5;
+        let (xs, ws) = rule;
+        let mut nodes = Vec::with_capacity(pieces * xs.len());
+        for k in 0..pieces {
+            let mid = a + h * (k as f64 + 0.5);
+            for (&xi, &wi) in xs.iter().zip(ws) {
+                let x = mid + xi * half;
+                let (_, bv0, bv1) = sp.basis_v_at1(x);
+                nodes.push((bv0, bv1, wi * half));
+            }
+        }
+        full_v_spans.push(FullVSpan { sv, t0: a, t1: z, nodes });
+    }
+    let col_buf = std::cell::RefCell::new(ploceus_geom::strip::UColBuf::new(sp));
+    let dv = sp.dv;
+    let v0 = va;
+    let qv = |u: f64, v: f64| -> [f64; M] {
+        if v == v0 {
+            return [0.0; M];
+        }
+        let dir = if v >= v0 { 1.0 } else { -1.0 };
+        let (vlo, vhi) = if v >= v0 { (v0, v) } else { (v, v0) };
+        let s0 = ploceus_geom::nurbs::find_span(dv, &sp.kv, sp.nv, vlo);
+        let s1 = ploceus_geom::nurbs::find_span(dv, &sp.kv, sp.nv, vhi);
+        let mut col = col_buf.borrow_mut();
+        col.fill(sp, u, s0 - dv, s1 + 1);
+        let mut acc = [0.0; M];
+        for sp_v in &full_v_spans {
+            if sp_v.t1 <= vlo {
+                continue;
+            }
+            if sp_v.t0 >= vhi {
+                break;
+            }
+            if sp_v.t0 >= vlo && sp_v.t1 <= vhi {
+                for &(ref bv0, ref bv1, vwt) in &sp_v.nodes {
+                    let (p, su_v, sv_v) = col.derivs1_with_basis(dv, sp_v.sv, bv0, bv1);
+                    let val = g(p, su_v.cross(sv_v), sign);
+                    for k in 0..M {
+                        acc[k] += val[k] * vwt;
+                    }
+                }
+            } else {
+                let (a, z) = (sp_v.t0.max(vlo), sp_v.t1.min(vhi));
+                if z > a {
+                    let sv = sp_v.sv;
+                    let along_v = |x: f64| {
+                        let (p, su_v, sv_v) = col.derivs1_in_span(sp, sv, x);
+                        g(p, su_v.cross(sv_v), sign)
+                    };
+                    let r = match poly_v {
+                        Some(rule) => integrate5_rule(a, z, 1, rule, along_v),
+                        None => {
+                            let n = (((z - a).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64);
+                            integrate5(a, z, n, along_v)
+                        }
+                    };
+                    for k in 0..M {
+                        acc[k] += r[k];
+                    }
+                }
+            }
+        }
+        if dir < 0.0 {
+            for x in &mut acc {
+                *x = -*x;
+            }
+        }
+        acc
+    };
+    let few = |k: Vec<f64>, kn: &[f64], d: usize| {
+        if k.len() <= 64 {
+            k
+        } else {
+            k.into_iter().filter(|x| kn.iter().filter(|y| *y == x).count() >= d).collect()
+        }
+    };
+    let ku_all = few(sp.breaks(true, f64::NEG_INFINITY, f64::INFINITY), &sp.ku, sp.du);
+    let kv_all = few(sp.breaks(false, f64::NEG_INFINITY, f64::INFINITY), &sp.kv, sp.dv);
+    let mut acc = [0.0; M];
+    for &l in &face.loops {
+        let cs = &b.loops[l.ix()].coedges;
+        let fitted = |c: crate::topo::CoedgeId| matches!(b.edges[b.coedges[c.ix()].edge.ix()].curve, ploceus_geom::Curve::Spline(_));
+        for k in 0..cs.len() {
+            let (c0, c1) = (cs[k], cs[(k + 1) % cs.len()]);
+            if !fitted(c0) && !fitted(c1) {
+                continue;
+            }
+            let a = b.coedges[c0.ix()].pcurve.eval(b.coedge_range(c0).1);
+            let z = b.coedges[c1.ix()].pcurve.eval(b.coedge_range(c1).0);
+            let gap = z - a;
+            let mm = (gap.x * su_scale).hypot(gap.y * sv_scale);
+            if gap.x != 0.0 && mm > 0.0 && mm < 1e-3 {
+                let r = integrate5(0.0, 1.0, 1, |w| {
+                    let uv = a + gap * w;
+                    let mut val = qv(uv.x, uv.y);
+                    for x in &mut val {
+                        *x *= -gap.x;
+                    }
+                    val
+                });
+                for i in 0..M {
+                    acc[i] += r[i];
+                }
+            }
+        }
+        for &c in cs {
+            let pc = &b.coedges[c.ix()].pcurve;
+            let (t0, t1) = b.coedge_range(c);
+            if let &PCurve::Line { origin, dir } = pc {
+                if dir.x == 0.0 {
+                    continue;
+                }
+                if dir.y == 0.0 && origin.y == v0 {
+                    continue;
+                }
+                let (u0, u1) = (origin.x + dir.x * t0, origin.x + dir.x * t1);
+                let mut uts = vec![u0];
+                uts.extend(sp.breaks(true, u0, u1));
+                if dir.y != 0.0 {
+                    let (lo_u, hi_u) = (u0.min(u1), u0.max(u1));
+                    for &vy in &kv_all {
+                        let u = origin.x + dir.x * ((vy - origin.y) / dir.y);
+                        if u > lo_u && u < hi_u {
+                            uts.push(u);
+                        }
+                    }
+                    uts[1..].sort_by(f64::total_cmp);
+                }
+                if u1 < u0 {
+                    uts[1..].reverse();
+                }
+                uts.push(u1);
+                let v_at_u = |u: f64| origin.y + dir.y * ((u - origin.x) / dir.x);
+                for w in uts.windows(2) {
+                    if w[0] == w[1] {
+                        continue;
+                    }
+                    let (a, z) = (w[0], w[1]);
+                    let r = match poly_u {
+                        Some(rule) if dir.y == 0.0 => integrate5_rule(a, z, 1, rule, |u| {
+                            let mut val = qv(u, origin.y);
+                            for x in &mut val {
+                                *x = -*x;
+                            }
+                            val
+                        }),
+                        _ => {
+                            let n = (((z - a).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64);
+                            integrate5(a, z, n, |u| {
+                                let mut val = qv(u, v_at_u(u));
+                                for x in &mut val {
+                                    *x = -*x;
+                                }
+                                val
+                            })
+                        }
+                    };
+                    for i in 0..M {
+                        acc[i] += r[i];
+                    }
+                }
+                continue;
+            }
+            let last = std::cell::Cell::new(None::<ploceus_geom::Vec2>);
+            let along = |t: f64| {
+                let (uv, d) = match last.get() {
+                    Some(near) => pc.eval_deriv_near(t, near),
+                    None => pc.eval_deriv(t),
+                };
+                last.set(Some(uv));
+                let du = d.x;
+                let mut val = qv(uv.x, uv.y);
+                for x in &mut val {
+                    *x *= -du;
+                }
+                val
+            };
+            let edge_curve = &b.edges[b.coedges[c.ix()].edge.ix()].curve;
+            let (lo, hi) = (t0.min(t1), t0.max(t1));
+            let mut inner = edge_curve.breaks(lo, hi);
+            let many = inner.len() > 48;
+            if !ku_all.is_empty() || !kv_all.is_empty() {
+                let n = 64;
+                let mut prev = pc.eval(lo);
+                for k in 1..=n {
+                    let t = lo + (hi - lo) * k as f64 / n as f64;
+                    let uv = pc.eval_near(t, prev);
+                    for (ks, a, z) in [(&ku_all, prev.x, uv.x), (&kv_all, prev.y, uv.y)] {
+                        for &x in ks.iter() {
+                            if (a - x) * (z - x) < 0.0 {
+                                let at = |m: f64| {
+                                    let w = pc.eval_near(m, uv);
+                                    (if std::ptr::eq(ks, &ku_all) { w.x } else { w.y }) - x
+                                };
+                                inner.push(crossing(t - (hi - lo) / n as f64, a - x, t, z - x, at));
+                            }
+                        }
+                    }
+                    prev = uv;
+                }
+                inner.sort_by(f64::total_cmp);
+            }
+            if t1 < t0 {
+                inner.reverse();
+            }
+            let mut ts = Vec::with_capacity(inner.len() + 2);
+            ts.push(t0);
+            ts.extend(inner);
+            ts.push(t1);
+            let ((ua, ub), _) = (sp.domain_u(), sp.domain_v());
+            let du_step = 0.4f64.max((ub - ua) / 16.0);
+            let dv_step = 0.4f64.max(dv_span.abs() / 16.0);
+            let mut prev_uv: Option<Vec2> = None;
+            for w in ts.windows(2) {
+                if w[0] == w[1] {
+                    continue;
+                }
+                let a = match prev_uv {
+                    Some(p) => p,
+                    None => pc.eval(w[0]),
+                };
+                let z = pc.eval_near(w[1], a);
+                prev_uv = Some(z);
+                let n = (((a.x - z.x) / du_step).hypot((a.y - z.y) / dv_step).ceil() as usize).clamp(1, 16);
+                let r = if many && n == 1 {
+                    integrate5_rule(w[0], w[1], 1, gauss::rule8(), &along)
+                } else {
+                    integrate5(w[0], w[1], n, &along)
+                };
+                for i in 0..M {
+                    acc[i] += r[i];
+                }
+            }
+        }
+    }
+    acc
+}
+
 /// Each shell's enclosed volume: positive for a solid's outside, negative for a void.
 pub fn shell_volumes(b: &Body) -> Vec<f64> {
     let mut vol = vec![0.0; b.shells.len()];
     let c = reference_point(b);
-    for f in 0..b.faces.len() {
+    for (f, r) in FACE_VOLUMES
+        .get_all(b, |f| {
+            if let Some(full) = FACE_INTEGRALS.peek_face(b, f) {
+                [full[0], full[5], full[6], full[7]]
+            } else {
+                integrate_face_volume(b, f)
+            }
+        })
+        .into_iter()
+        .enumerate()
+    {
         let s = b.faces[f].shell.ix();
-        vol[s] += volume_from(&face_integrals(b, FaceId(f as u32)), c);
+        vol[s] += r[0] - c.dot(Vec3 { x: r[1], y: r[2], z: r[3] }) / 3.0;
     }
     vol
 }

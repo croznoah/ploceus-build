@@ -254,6 +254,7 @@ pub struct SplineCurve {
     /// to a neighbour). A nearest-point search looks only into those near enough.
     lumps: Vec<(Vec3, f64, f64)>,
     basis: Basis,
+    fp: FpCache,
 }
 
 const LUMP: usize = 12;
@@ -280,7 +281,7 @@ impl SplineCurve {
         assert_eq!(knots.len(), ctrl.len() + degree + 1, "knot count");
         assert!(weights.is_empty() || weights.len() == ctrl.len());
         let basis = Basis::new(degree, &knots, ctrl.len());
-        let mut c = SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: Vec::new(), lumps: Vec::new(), basis };
+        let mut c = SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: Vec::new(), lumps: Vec::new(), basis, fp: FpCache::default() };
         if closed {
             let (a, b) = c.domain();
             assert!(a.abs() < 1e-12 && (b - TAU).abs() < 1e-9, "a closed spline runs over [0, 2pi]");
@@ -418,35 +419,90 @@ impl SplineCurve {
         let (span, d) = self.basis.at::<2>(self.wrap(t), &self.knots);
         combine(self.degree, span, &d, &self.ctrl, &self.weights)
     }
+    /// Position and first derivative `(C(t), C'(t))` without computing 2nd derivatives.
+    pub fn derivs1(&self, t: f64) -> (Vec3, Vec3) {
+        let p = self.degree;
+        let (span, d) = self.basis.at::<1>(self.wrap(t), &self.knots);
+        let (d0, d1) = (&d[0], &d[1]);
+        if self.weights.is_empty() {
+            let (mut a0, mut a1) = (Vec3::ZERO, Vec3::ZERO);
+            for j in 0..=p {
+                let c = self.ctrl[span - p + j];
+                a0 = a0 + c * d0[j];
+                a1 = a1 + c * d1[j];
+            }
+            return (a0, a1);
+        }
+        let (mut a0, mut a1) = (Vec3::ZERO, Vec3::ZERO);
+        let (mut w0, mut w1) = (0.0, 0.0);
+        for j in 0..=p {
+            let i = span - p + j;
+            let wi = self.weights[i];
+            let c = self.ctrl[i];
+            let f0 = wi * d0[j];
+            let f1 = wi * d1[j];
+            a0 = a0 + c * f0;
+            a1 = a1 + c * f1;
+            w0 += f0;
+            w1 += f1;
+        }
+        let iw = 1.0 / w0;
+        let c0 = a0 * iw;
+        (c0, (a1 - c0 * w1) * iw)
+    }
     pub fn deriv(&self, t: f64) -> Vec3 {
-        self.derivs(t)[1]
+        self.derivs1(t).1
     }
 
     /// Parameter of the closest point (in [0, 2pi) for a closed curve).
     pub fn project(&self, p: Vec3) -> f64 {
         // Best few samples, each polished by Newton on (C - p) . C' = 0.
-        let mut best: Vec<(f64, usize)> = Vec::with_capacity(4);
+        // Stack-allocated top-3 and lump distances (avoids heap allocs per project call).
+        let mut best: [(f64, usize); 3] = [(f64::INFINITY, 0); 3];
+        let mut best_n = 0usize;
         // (A full ball has at least three samples, so the nearest three lie no farther than
         // its far side.)
         let n = self.samples.len();
-        let away: Vec<f64> = self.lumps.iter().map(|l| l.0.distance(p)).collect();
-        let reach = self.lumps.iter().zip(&away).take(n / LUMP).map(|(l, a)| a + l.1).fold(f64::INFINITY, f64::min);
+        let nl = self.lumps.len();
+        let mut away_stack = [0.0f64; 64];
+        let mut away_heap = Vec::new();
+        let away: &mut [f64] = if nl <= away_stack.len() {
+            &mut away_stack[..nl]
+        } else {
+            away_heap.resize(nl, 0.0);
+            &mut away_heap[..]
+        };
+        let full = n / LUMP;
+        let mut reach = f64::INFINITY;
+        for (i, l) in self.lumps.iter().enumerate() {
+            let a = l.0.distance(p);
+            away[i] = a;
+            if i < full {
+                reach = reach.min(a + l.1);
+            }
+        }
         for (i, l) in self.lumps.iter().enumerate() {
             if away[i] - l.1 > reach {
                 continue;
             }
             for k in i * LUMP..((i + 1) * LUMP).min(n) {
                 let d = self.samples[k].1.distance(p);
-                if best.len() < 3 || d < best[best.len() - 1].0 {
-                    best.push((d, k));
-                    best.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    best.truncate(3);
+                if best_n < 3 || d < best[2].0 {
+                    let mut pos = best_n.min(2);
+                    if best_n < 3 {
+                        best_n += 1;
+                    }
+                    while pos > 0 && d < best[pos - 1].0 {
+                        best[pos] = best[pos - 1];
+                        pos -= 1;
+                    }
+                    best[pos] = (d, k);
                 }
             }
         }
         let (a, b) = self.domain();
         let mut out = (f64::INFINITY, self.samples[0].0);
-        for &(_, k) in &best {
+        for &(_, k) in &best[..best_n] {
             let t = self.newton_project(p, self.samples[k].0, a, b);
             let d = self.eval(t).distance(p);
             if d < out.0 {
@@ -456,21 +512,22 @@ impl SplineCurve {
         // Not on the curve: the nearest samples may all lie on another part of it. Every
         // sample nearer than its neighbours that could still lead closer starts a search too.
         if out.0 > 1e-6 {
-            for k in 0..n {
-                let l = &self.lumps[k / LUMP];
-                if away[k / LUMP] - l.1 - l.2 >= out.0 {
+            for (i, l) in self.lumps.iter().enumerate() {
+                if away[i] - l.1 - l.2 >= out.0 {
                     continue;
                 }
-                let q = self.samples[k].1;
-                let d = q.distance(p);
-                let (l, r) = (self.samples[k.saturating_sub(1)].1, self.samples[(k + 1).min(n - 1)].1);
-                if l.distance(p) < d || r.distance(p) < d || d - q.distance(l).max(q.distance(r)) >= out.0 || best.iter().any(|b| b.1 == k) {
-                    continue;
-                }
-                let t = self.newton_project(p, self.samples[k].0, a, b);
-                let e = self.eval(t).distance(p);
-                if e < out.0 {
-                    out = (e, t);
+                for k in i * LUMP..((i + 1) * LUMP).min(n) {
+                    let q = self.samples[k].1;
+                    let d = q.distance(p);
+                    let (ql, qr) = (self.samples[k.saturating_sub(1)].1, self.samples[(k + 1).min(n - 1)].1);
+                    if ql.distance(p) < d || qr.distance(p) < d || d - q.distance(ql).max(q.distance(qr)) >= out.0 || best[..best_n].iter().any(|x| x.1 == k) {
+                        continue;
+                    }
+                    let t = self.newton_project(p, self.samples[k].0, a, b);
+                    let e = self.eval(t).distance(p);
+                    if e < out.0 {
+                        out = (e, t);
+                    }
                 }
             }
         }
@@ -519,11 +576,129 @@ impl SplineCurve {
     }
 
     /// Axis-aligned bounds over [t0, t1]: samples, then each extreme polished.
+    /// For positive-weight splines, each knot span lies inside the convex hull of its
+    /// `degree + 1` active control points, so spans whose hull cannot exceed the current
+    /// bound along `(axis, sign)` need not be densely sampled.
     pub fn bounds(&self, t0: f64, t1: f64) -> (Vec3, Vec3) {
-        let mut ts: Vec<f64> = vec![t0];
         let mut cuts = vec![t0];
         cuts.extend(self.breaks(t0, t1));
         cuts.push(t1);
+        let pos_weights = self.weights.is_empty() || self.weights.iter().all(|&w| w > 0.0);
+        if pos_weights && cuts.len() >= 2 {
+            let d = self.degree;
+            let nc = self.ctrl.len();
+            let mut lo = Vec3 { x: f64::INFINITY, y: f64::INFINITY, z: f64::INFINITY };
+            let mut hi = Vec3 { x: f64::NEG_INFINITY, y: f64::NEG_INFINITY, z: f64::NEG_INFINITY };
+            for &t in &cuts {
+                let p = self.eval(t);
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+            // Control-point bounding box for each span in `cuts.windows(2)`.
+            let mut span_hulls: Vec<(Vec3, Vec3)> = Vec::with_capacity(cuts.len() - 1);
+            for w in cuts.windows(2) {
+                let mid = self.wrap(0.5 * (w[0] + w[1]));
+                let s = find_span(d, &self.knots, nc, mid);
+                let mut slo = self.ctrl[s - d];
+                let mut shi = slo;
+                for &c in &self.ctrl[s - d + 1..=s] {
+                    slo = slo.min(c);
+                    shi = shi.max(c);
+                }
+                span_hulls.push((slo, shi));
+            }
+            const G: f64 = 0.618_033_988_749_894_9;
+            for axis in 0..3 {
+                for sign in [1.0, -1.0] {
+                    let mut best_val = if sign > 0.0 { hi[axis] } else { -lo[axis] };
+                    let mut best_bracket: Option<(f64, f64)> = None;
+                    for (si, w) in cuts.windows(2).enumerate() {
+                        let (slo, shi) = span_hulls[si];
+                        let hull_max = if sign > 0.0 { shi[axis] } else { -slo[axis] };
+                        if hull_max <= best_val + 1e-12 {
+                            continue;
+                        }
+                        let (s0, s1) = (w[0], w[1]);
+                        let dt = (s1 - s0) / 8.0;
+                        let mut span_best_j = 0usize;
+                        let mut span_best_v = f64::NEG_INFINITY;
+                        for j in 0..=8 {
+                            let t = if j == 0 { s0 } else if j == 8 { s1 } else { s0 + dt * j as f64 };
+                            let p = self.eval(t);
+                            lo = lo.min(p);
+                            hi = hi.max(p);
+                            let v = sign * p[axis];
+                            if v > span_best_v {
+                                span_best_v = v;
+                                span_best_j = j;
+                            }
+                        }
+                        let cur_best = if sign > 0.0 { hi[axis] } else { -lo[axis] };
+                        if cur_best > best_val {
+                            best_val = cur_best;
+                        }
+                        // Only need to polish if this span's hull can beat the updated bound.
+                        if hull_max > best_val + 1e-12 && span_best_v >= best_val - 1e-12 {
+                            let a = if span_best_j == 0 { s0 } else { s0 + dt * (span_best_j - 1) as f64 };
+                            let b = if span_best_j == 8 { s1 } else { s0 + dt * (span_best_j + 1) as f64 };
+                            best_bracket = Some((a, b));
+                        } else if hull_max > best_val + 1e-12 {
+                            let a = if span_best_j == 0 { s0 } else { s0 + dt * (span_best_j - 1) as f64 };
+                            let b = if span_best_j == 8 { s1 } else { s0 + dt * (span_best_j + 1) as f64 };
+                            // Polish this candidate span too in case the interior peak beats `best_val`.
+                            let (mut pa, mut pb) = (a, b);
+                            let f = |t: f64| sign * self.eval(t)[axis];
+                            let (mut c, mut d) = (pb - G * (pb - pa), pa + G * (pb - pa));
+                            let (mut fc, mut fd) = (f(c), f(d));
+                            for _ in 0..40 {
+                                if fc < fd {
+                                    pa = c;
+                                    c = d;
+                                    fc = fd;
+                                    d = pa + G * (pb - pa);
+                                    fd = f(d);
+                                } else {
+                                    pb = d;
+                                    d = c;
+                                    fd = fc;
+                                    c = pb - G * (pb - pa);
+                                    fc = f(c);
+                                }
+                            }
+                            let p = self.eval((pa + pb) / 2.0);
+                            lo = lo.min(p);
+                            hi = hi.max(p);
+                            best_val = if sign > 0.0 { hi[axis] } else { -lo[axis] };
+                        }
+                    }
+                    if let Some((mut a, mut b)) = best_bracket {
+                        let f = |t: f64| sign * self.eval(t)[axis];
+                        let (mut c, mut d) = (b - G * (b - a), a + G * (b - a));
+                        let (mut fc, mut fd) = (f(c), f(d));
+                        for _ in 0..40 {
+                            if fc < fd {
+                                a = c;
+                                c = d;
+                                fc = fd;
+                                d = a + G * (b - a);
+                                fd = f(d);
+                            } else {
+                                b = d;
+                                d = c;
+                                fd = fc;
+                                c = b - G * (b - a);
+                                fc = f(c);
+                            }
+                        }
+                        let p = self.eval((a + b) / 2.0);
+                        lo = lo.min(p);
+                        hi = hi.max(p);
+                    }
+                }
+            }
+            return (lo, hi);
+        }
+        let mut ts: Vec<f64> = vec![t0];
         for w in cuts.windows(2) {
             for j in 1..=8 {
                 ts.push(w[0] + (w[1] - w[0]) * j as f64 / 8.0);
@@ -664,6 +839,7 @@ impl SplineCurve {
             samples: self.samples.iter().map(|&(t, p)| (t, fr.to_world(p))).collect(),
             lumps: self.lumps.iter().map(|&(c, r, step)| (fr.to_world(c), r, step)).collect(),
             basis: self.basis.clone(),
+            fp: FpCache::default(),
         }
     }
     pub fn mirrored(&self, m: &Mirror) -> SplineCurve {
@@ -800,6 +976,9 @@ pub struct SplineSurface {
     cells: Cells,
     pub(crate) bu: Basis,
     pub(crate) bv: Basis,
+    fp: FpCache,
+    block_tree: BlockTree,
+    edge_accel: EdgeAccel,
 }
 
 /// `project` is a pure function of the surface and the point, and the same points come back
@@ -894,6 +1073,75 @@ impl std::fmt::Debug for Cells {
     }
 }
 
+/// Cached 128-bit fingerprint of a spline's value (derived data, excluded from equality).
+#[derive(Default)]
+struct FpCache(std::sync::OnceLock<(u64, u64)>);
+
+impl Clone for FpCache {
+    fn clone(&self) -> Self {
+        FpCache::default()
+    }
+}
+impl PartialEq for FpCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl std::fmt::Debug for FpCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FpCache")
+    }
+}
+
+/// Flat binary BVH over `SplineSurface::blocks` (lazily built on first query).
+#[derive(Clone, Copy)]
+struct BlockNode {
+    center: Vec3,
+    radius: f64,
+    /// `left == usize::MAX` => leaf with block index `right`; otherwise internal node with children `left` and `right`.
+    left: usize,
+    right: usize,
+}
+
+#[derive(Default)]
+struct BlockTree(std::sync::OnceLock<Vec<BlockNode>>);
+
+impl Clone for BlockTree {
+    fn clone(&self) -> Self {
+        BlockTree::default()
+    }
+}
+impl PartialEq for BlockTree {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl std::fmt::Debug for BlockTree {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BlockTree")
+    }
+}
+
+/// Per-edge coarse chunk bounds for `nearest_on_edges`: (center, radius, max_reach, start_m, end_m).
+#[derive(Default)]
+struct EdgeAccel(std::sync::OnceLock<[Vec<(Vec3, f64, f64, usize, usize)>; 4]>);
+
+impl Clone for EdgeAccel {
+    fn clone(&self) -> Self {
+        EdgeAccel::default()
+    }
+}
+impl PartialEq for EdgeAccel {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl std::fmt::Debug for EdgeAccel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EdgeAccel")
+    }
+}
+
 /// A cheap hasher for float bit patterns (multiply and rotate per word).
 #[derive(Default)]
 pub(crate) struct BitsHasher(u64);
@@ -947,7 +1195,7 @@ impl SplineSurface {
         assert_eq!(ctrl.len(), nu * nv);
         assert!(weights.is_empty() || weights.len() == ctrl.len());
         let (bu, bv) = (Basis::new(du, &ku, nu), Basis::new(dv, &kv, nv));
-        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), speeds: EdgeSpeeds::default(), cells: Cells::default(), bu, bv };
+        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), speeds: EdgeSpeeds::default(), cells: Cells::default(), bu, bv, fp: FpCache::default(), block_tree: BlockTree::default(), edge_accel: EdgeAccel::default() };
         let us = sample_params(&s.ku, s.du, s.nu, 3);
         let vs = sample_params(&s.kv, s.dv, s.nv, 3);
         let mut g = Vec::with_capacity(us.len() * vs.len());
@@ -1088,40 +1336,103 @@ impl SplineSurface {
         if !rational {
             return a;
         }
-        // S = A / w and its derivatives (NURBS Book eq. 4.20).
-        let mut s = [[Vec3::ZERO; 3]; 3];
-        let binom = |n: usize, k: usize| -> f64 { if k == 0 || k == n { 1.0 } else { n as f64 } };
-        for k in 0..3 {
-            for l in 0..3 - k {
-                let mut v = a[k][l];
-                for j in 1..=l {
-                    v = v - s[k][l - j] * (binom(l, j) * w[0][j]);
-                }
-                for i in 1..=k {
-                    v = v - s[k - i][l] * (binom(k, i) * w[i][0]);
-                    for j in 1..=l {
-                        v = v - s[k - i][l - j] * (binom(k, i) * binom(l, j) * w[i][j]);
-                    }
-                }
-                s[k][l] = v * (1.0 / w[0][0]);
-            }
-        }
-        s
+        // S = A / w and its derivatives (NURBS Book eq. 4.20), unrolled for orders <= 2.
+        let iw = 1.0 / w[0][0];
+        let s00 = a[0][0] * iw;
+        let s01 = (a[0][1] - s00 * w[0][1]) * iw;
+        let s10 = (a[1][0] - s00 * w[1][0]) * iw;
+        let s02 = (a[0][2] - s01 * (2.0 * w[0][1]) - s00 * w[0][2]) * iw;
+        let s11 = (a[1][1] - s10 * w[0][1] - s01 * w[1][0] - s00 * w[1][1]) * iw;
+        let s20 = (a[2][0] - s10 * (2.0 * w[1][0]) - s00 * w[2][0]) * iw;
+        [
+            [s00, s01, s02],
+            [s10, s11, Vec3::ZERO],
+            [s20, Vec3::ZERO, Vec3::ZERO],
+        ]
     }
 
     /// S and its first partial derivatives (S_u, S_v): cheaper than `derivs`.
+    /// Single-pass fused over rows (eliminates the intermediate `rows` stack array).
     pub fn derivs1(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
-        match self.du {
-            3 => self.derivs1_n::<4>(u, v),
-            5 => self.derivs1_n::<6>(u, v),
-            _ => self.derivs1_n::<{ MAX_DEG + 1 }>(u, v),
+        match self.dv {
+            1 => self.derivs1_c::<2>(u, v),
+            2 => self.derivs1_c::<3>(u, v),
+            3 => self.derivs1_c::<4>(u, v),
+            4 => self.derivs1_c::<5>(u, v),
+            5 => self.derivs1_c::<6>(u, v),
+            _ => self.derivs1_generic(u, v),
         }
     }
 
-    fn derivs1_n<const R: usize>(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
+    #[inline(always)]
+    fn derivs1_c<const C: usize>(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
+        let (u, v) = self.wrap(u, v);
+        let (su, bu) = self.bu.at::<1>(u, &self.ku);
+        let (sv, bv) = self.bv.at::<1>(v, &self.kv);
+        let bu0 = &bu[0];
+        let bu1 = &bu[1];
+        let bv0 = &bv[0];
+        let bv1 = &bv[1];
+        let row0 = su - self.du;
+        let col0 = sv - self.dv;
+        let nv = self.nv;
+        let (mut a, mut au, mut av) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
+        if self.weights.is_empty() {
+            for i in 0..=self.du {
+                let base = (row0 + i) * nv + col0;
+                let pts = &self.ctrl[base..base + C];
+                let mut r0 = Vec3::ZERO;
+                let mut r1 = Vec3::ZERO;
+                for j in 0..C {
+                    let p = pts[j];
+                    r0 = r0 + p * bv0[j];
+                    r1 = r1 + p * bv1[j];
+                }
+                let ui0 = bu0[i];
+                let ui1 = bu1[i];
+                a = a + r0 * ui0;
+                au = au + r0 * ui1;
+                av = av + r1 * ui0;
+            }
+            return (a, au, av);
+        }
+        let (mut w, mut wu, mut wv) = (0.0, 0.0, 0.0);
+        for i in 0..=self.du {
+            let base = (row0 + i) * nv + col0;
+            let pts = &self.ctrl[base..base + C];
+            let ws = &self.weights[base..base + C];
+            let mut r0 = Vec3::ZERO;
+            let mut r1 = Vec3::ZERO;
+            let mut rw0 = 0.0;
+            let mut rw1 = 0.0;
+            for j in 0..C {
+                let wij = ws[j];
+                let p = pts[j];
+                let f0 = wij * bv0[j];
+                let f1 = wij * bv1[j];
+                r0 = r0 + p * f0;
+                r1 = r1 + p * f1;
+                rw0 += f0;
+                rw1 += f1;
+            }
+            let ui0 = bu0[i];
+            let ui1 = bu1[i];
+            a = a + r0 * ui0;
+            au = au + r0 * ui1;
+            av = av + r1 * ui0;
+            w += rw0 * ui0;
+            wu += rw0 * ui1;
+            wv += rw1 * ui0;
+        }
+        let iw = 1.0 / w;
+        let s = a * iw;
+        (s, (au - s * wu) * iw, (av - s * wv) * iw)
+    }
+
+    fn derivs1_generic(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
         let (u, v) = self.wrap(u, v);
         let rational = !self.weights.is_empty();
-        let (rows, bu) = self.rows::<1, R>(u, v);
+        let (rows, bu) = self.rows::<1, { MAX_DEG + 1 }>(u, v);
         let (mut a, mut au, mut av) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
         let (mut w, mut wu, mut wv) = (0.0, 0.0, 0.0);
         for (i, r) in rows.iter().enumerate().take(self.du + 1) {
@@ -1135,22 +1446,68 @@ impl SplineSurface {
         if !rational {
             return (a, au, av);
         }
-        let s = a * (1.0 / w);
-        (s, (au - s * wu) * (1.0 / w), (av - s * wv) * (1.0 / w))
+        let iw = 1.0 / w;
+        let s = a * iw;
+        (s, (au - s * wu) * iw, (av - s * wv) * iw)
     }
 
     pub fn eval(&self, u: f64, v: f64) -> Vec3 {
-        match self.du {
-            3 => self.eval_n::<4>(u, v),
-            5 => self.eval_n::<6>(u, v),
-            _ => self.eval_n::<{ MAX_DEG + 1 }>(u, v),
+        match self.dv {
+            1 => self.eval_c::<2>(u, v),
+            2 => self.eval_c::<3>(u, v),
+            3 => self.eval_c::<4>(u, v),
+            4 => self.eval_c::<5>(u, v),
+            5 => self.eval_c::<6>(u, v),
+            _ => self.eval_generic(u, v),
         }
     }
 
-    fn eval_n<const R: usize>(&self, u: f64, v: f64) -> Vec3 {
+    #[inline(always)]
+    fn eval_c<const C: usize>(&self, u: f64, v: f64) -> Vec3 {
+        let (u, v) = self.wrap(u, v);
+        let (su, bu) = self.bu.at::<0>(u, &self.ku);
+        let (sv, bv) = self.bv.at::<0>(v, &self.kv);
+        let bu0 = &bu[0];
+        let bv0 = &bv[0];
+        let row0 = su - self.du;
+        let col0 = sv - self.dv;
+        let nv = self.nv;
+        let mut a = Vec3::ZERO;
+        if self.weights.is_empty() {
+            for i in 0..=self.du {
+                let base = (row0 + i) * nv + col0;
+                let pts = &self.ctrl[base..base + C];
+                let mut r0 = Vec3::ZERO;
+                for j in 0..C {
+                    r0 = r0 + pts[j] * bv0[j];
+                }
+                a = a + r0 * bu0[i];
+            }
+            return a;
+        }
+        let mut w = 0.0;
+        for i in 0..=self.du {
+            let base = (row0 + i) * nv + col0;
+            let pts = &self.ctrl[base..base + C];
+            let ws = &self.weights[base..base + C];
+            let mut r0 = Vec3::ZERO;
+            let mut rw0 = 0.0;
+            for j in 0..C {
+                let f = ws[j] * bv0[j];
+                r0 = r0 + pts[j] * f;
+                rw0 += f;
+            }
+            let ui = bu0[i];
+            a = a + r0 * ui;
+            w += rw0 * ui;
+        }
+        a * (1.0 / w)
+    }
+
+    fn eval_generic(&self, u: f64, v: f64) -> Vec3 {
         let (u, v) = self.wrap(u, v);
         let rational = !self.weights.is_empty();
-        let (rows, bu) = self.rows::<0, R>(u, v);
+        let (rows, bu) = self.rows::<0, { MAX_DEG + 1 }>(u, v);
         let (mut a, mut w) = (Vec3::ZERO, 0.0);
         for (i, r) in rows.iter().enumerate().take(self.du + 1) {
             a = a + r.0[0] * bu[0][i];
@@ -1170,52 +1527,134 @@ impl SplineSurface {
         uv
     }
 
+    fn block_bvh(&self) -> &[BlockNode] {
+        self.block_tree.0.get_or_init(|| {
+            fn build(blocks: &[(Vec3, f64, usize, usize)], idx: &mut [usize], nodes: &mut Vec<BlockNode>) -> usize {
+                let my = nodes.len();
+                if idx.len() == 1 {
+                    let b = idx[0];
+                    nodes.push(BlockNode { center: blocks[b].0, radius: blocks[b].1, left: usize::MAX, right: b });
+                    return my;
+                }
+                let mut lo = Vec3 { x: f64::INFINITY, y: f64::INFINITY, z: f64::INFINITY };
+                let mut hi = Vec3 { x: f64::NEG_INFINITY, y: f64::NEG_INFINITY, z: f64::NEG_INFINITY };
+                for &b in idx.iter() {
+                    let c = blocks[b].0;
+                    lo = lo.min(c);
+                    hi = hi.max(c);
+                }
+                let ext = hi - lo;
+                let axis = if ext.x >= ext.y && ext.x >= ext.z {
+                    0
+                } else if ext.y >= ext.z {
+                    1
+                } else {
+                    2
+                };
+                let mid = idx.len() / 2;
+                idx.select_nth_unstable_by(mid, |&a, &b| blocks[a].0[axis].total_cmp(&blocks[b].0[axis]));
+                let (l_idx, r_idx) = idx.split_at_mut(mid);
+                nodes.push(BlockNode { center: Vec3::ZERO, radius: 0.0, left: 0, right: 0 });
+                let left = build(blocks, l_idx, nodes);
+                let right = build(blocks, r_idx, nodes);
+                let (cl, rl) = (nodes[left].center, nodes[left].radius);
+                let (cr, rr) = (nodes[right].center, nodes[right].radius);
+                let d = cl.distance(cr);
+                let (center, radius) = if d + rr <= rl {
+                    (cl, rl)
+                } else if d + rl <= rr {
+                    (cr, rr)
+                } else {
+                    let nr = 0.5 * (d + rl + rr);
+                    let t = if d > 0.0 { (nr - rl) / d } else { 0.5 };
+                    (cl + (cr - cl) * t, nr)
+                };
+                nodes[my] = BlockNode { center, radius, left, right };
+                my
+            }
+            let mut idx: Vec<usize> = (0..self.blocks.len()).collect();
+            let mut nodes = Vec::with_capacity(self.blocks.len() * 2);
+            if !idx.is_empty() {
+                build(&self.blocks, &mut idx, &mut nodes);
+            }
+            nodes
+        })
+    }
+
     /// The three grid samples nearest to `p` (all, if fewer), nearest first: (distance, sample).
     fn nearest_samples(&self, p: Vec3) -> Vec<(f64, usize)> {
-        let mut best: Vec<(f64, usize)> = Vec::with_capacity(4);
-        let consider = |k: usize, best: &mut Vec<(f64, usize)>| {
+        let mut best = [(f64::INFINITY, usize::MAX); 3];
+        let mut len = 0usize;
+        let consider = |k: usize, best: &mut [(f64, usize); 3], len: &mut usize| {
             let d = self.grid[k].2.distance(p);
-            if best.len() < 3 || d < best[best.len() - 1].0 {
-                best.push((d, k));
-                best.sort_by(|a, b| a.0.total_cmp(&b.0));
-                best.truncate(3);
+            if *len < 3 || d < best[2].0 {
+                let mut pos = (*len).min(2);
+                if *len < 3 {
+                    *len += 1;
+                }
+                while pos > 0 && (d < best[pos - 1].0 || (d == best[pos - 1].0 && k < best[pos - 1].1)) {
+                    best[pos] = best[pos - 1];
+                    pos -= 1;
+                }
+                best[pos] = (d, k);
             }
         };
         if self.blocks.is_empty() {
             for k in 0..self.grid.len() {
-                consider(k, &mut best);
+                consider(k, &mut best, &mut len);
             }
         } else {
-            // Blocks nearest first (equal distances in block order); usually only the first
-            // few are visited, so they come off a heap rather than a full sort.
-            #[derive(PartialEq)]
-            struct Near(f64, usize);
-            impl Eq for Near {}
-            impl PartialOrd for Near {
-                fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
-                    Some(self.cmp(o))
-                }
+            let nodes = self.block_bvh();
+            let mut stack: [(f64, usize); 64] = [(0.0, 0); 64];
+            let mut sp = 0usize;
+            if !nodes.is_empty() {
+                let lb = (p.distance(nodes[0].center) - nodes[0].radius).max(0.0);
+                stack[sp] = (lb, 0);
+                sp += 1;
             }
-            impl Ord for Near {
-                fn cmp(&self, o: &Self) -> std::cmp::Ordering {
-                    // Reversed: BinaryHeap pops its greatest.
-                    o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
+            while sp > 0 {
+                sp -= 1;
+                let (lb, ni) = stack[sp];
+                if len == 3 && lb > best[2].0 {
+                    continue;
                 }
-            }
-            let mut order: std::collections::BinaryHeap<Near> = self.blocks.iter().enumerate().map(|(b, x)| Near((p.distance(x.0) - x.1).max(0.0), b)).collect();
-            while let Some(Near(lb, b)) = order.pop() {
-                if best.len() == 3 && lb > best[2].0 {
-                    break;
-                }
-                let (_, _, i0, j0) = self.blocks[b];
-                for i in i0..(i0 + BLOCK).min(self.gnu) {
-                    for j in j0..(j0 + BLOCK).min(self.gnv) {
-                        consider(i * self.gnv + j, &mut best);
+                let node = nodes[ni];
+                if node.left == usize::MAX {
+                    let (_, _, i0, j0) = self.blocks[node.right];
+                    for i in i0..(i0 + BLOCK).min(self.gnu) {
+                        for j in j0..(j0 + BLOCK).min(self.gnv) {
+                            consider(i * self.gnv + j, &mut best, &mut len);
+                        }
+                    }
+                } else {
+                    let l = nodes[node.left];
+                    let r = nodes[node.right];
+                    let dl = (p.distance(l.center) - l.radius).max(0.0);
+                    let dr = (p.distance(r.center) - r.radius).max(0.0);
+                    // Push farther child first so nearer child is visited first (tightens bound faster).
+                    if dl <= dr {
+                        if len < 3 || dr <= best[2].0 {
+                            stack[sp] = (dr, node.right);
+                            sp += 1;
+                        }
+                        if len < 3 || dl <= best[2].0 {
+                            stack[sp] = (dl, node.left);
+                            sp += 1;
+                        }
+                    } else {
+                        if len < 3 || dl <= best[2].0 {
+                            stack[sp] = (dl, node.left);
+                            sp += 1;
+                        }
+                        if len < 3 || dr <= best[2].0 {
+                            stack[sp] = (dr, node.right);
+                            sp += 1;
+                        }
                     }
                 }
             }
         }
-        best
+        best[..len].to_vec()
     }
 
     fn project_search(&self, p: Vec3) -> Vec2 {
@@ -1266,32 +1705,49 @@ impl SplineSurface {
     fn low_samples(&self, p: Vec3, near: f64, mut start: impl FnMut(usize) -> f64) {
         let dist = |i: usize, j: usize| self.grid[i * self.gnv + j].2.distance(p);
         let mut best = near;
-        let mut from = |i: usize, j: usize| {
+        let mut from = |i: usize, j: usize, best: &mut f64| {
             let (k, d) = (i * self.gnv + j, dist(i, j));
-            if d - self.reach[k] >= best {
+            if d - self.reach[k] >= *best {
                 return;
             }
             let least = (i.saturating_sub(1)..=(i + 1).min(self.gnu - 1)).all(|a| (j.saturating_sub(1)..=(j + 1).min(self.gnv - 1)).all(|b| dist(a, b) >= d));
             if least {
-                best = start(k);
+                *best = start(k);
             }
         };
         if self.blocks.is_empty() {
             for i in 0..self.gnu {
                 for j in 0..self.gnv {
-                    from(i, j);
+                    from(i, j, &mut best);
                 }
             }
         } else {
-            for &(c, r, i0, j0) in &self.blocks {
-                let (i1, j1) = ((i0 + BLOCK).min(self.gnu), (j0 + BLOCK).min(self.gnv));
-                if p.distance(c) - r - self.reach_most >= near {
+            let nodes = self.block_bvh();
+            let mut stack = [0usize; 64];
+            let mut sp = 0usize;
+            if !nodes.is_empty() {
+                stack[sp] = 0;
+                sp += 1;
+            }
+            while sp > 0 {
+                sp -= 1;
+                let node = nodes[stack[sp]];
+                if p.distance(node.center) - node.radius - self.reach_most >= best {
                     continue;
                 }
-                for i in i0..i1 {
-                    for j in j0..j1 {
-                        from(i, j);
+                if node.left == usize::MAX {
+                    let (_, _, i0, j0) = self.blocks[node.right];
+                    let (i1, j1) = ((i0 + BLOCK).min(self.gnu), (j0 + BLOCK).min(self.gnv));
+                    for i in i0..i1 {
+                        for j in j0..j1 {
+                            from(i, j, &mut best);
+                        }
                     }
+                } else {
+                    stack[sp] = node.right;
+                    sp += 1;
+                    stack[sp] = node.left;
+                    sp += 1;
                 }
             }
         }
@@ -1496,8 +1952,45 @@ impl SplineSurface {
     /// loft's bottom edge under a side that leans over it): along the edge itself it cannot.
     /// `eps`: how closely the point is placed, relative to the parameter. A point of an edge
     /// that is one of `known` is not looked for again.
+    fn edge_chunks(&self) -> &[Vec<(Vec3, f64, f64, usize, usize)>; 4] {
+        self.edge_accel.0.get_or_init(|| {
+            const CHUNK: usize = 8;
+            let sides = [(self.closed_u, 0, true), (self.closed_u, self.gnu - 1, true), (self.closed_v, 0, false), (self.closed_v, self.gnv - 1, false)];
+            std::array::from_fn(|side| {
+                let (closed, at, along_v) = sides[side];
+                if closed {
+                    return Vec::new();
+                }
+                let n = if along_v { self.gnv } else { self.gnu };
+                let k = |m: usize| if along_v { at * self.gnv + m } else { m * self.gnv + at };
+                let mut chunks = Vec::with_capacity(n.div_ceil(CHUNK));
+                for m0 in (0..n).step_by(CHUNK) {
+                    let m1 = (m0 + CHUNK).min(n);
+                    let mut lo = self.grid[k(m0)].2;
+                    let mut hi = lo;
+                    let mut max_reach = 0.0f64;
+                    for m in m0..m1 {
+                        let idx = k(m);
+                        let pt = self.grid[idx].2;
+                        lo = lo.min(pt);
+                        hi = hi.max(pt);
+                        max_reach = max_reach.max(self.reach[idx]);
+                    }
+                    let c = (lo + hi) * 0.5;
+                    let mut r = 0.0f64;
+                    for m in m0..m1 {
+                        r = r.max(self.grid[k(m)].2.distance(c));
+                    }
+                    chunks.push((c, r, max_reach, m0, m1));
+                }
+                chunks
+            })
+        })
+    }
+
     fn nearest_on_edges(&self, p: Vec3, eps: f64, known: &[Foot], out: &mut (f64, Vec2)) {
         let sides = [(self.closed_u, 0, true), (self.closed_u, self.gnu - 1, true), (self.closed_v, 0, false), (self.closed_v, self.gnv - 1, false)];
+        let chunks = self.edge_chunks();
         for (side, (closed, at, along_v)) in sides.into_iter().enumerate() {
             if closed {
                 continue;
@@ -1505,76 +1998,81 @@ impl SplineSurface {
             let n = if along_v { self.gnv } else { self.gnu };
             let k = |m: usize| if along_v { at * self.gnv + m } else { m * self.gnv + at };
             let dist = |m: usize| self.grid[k(m)].2.distance(p);
-            for m in 0..n {
-                let d = dist(m);
-                if d - self.reach[k(m)] >= out.0 || (m > 0 && dist(m - 1) < d) || (m + 1 < n && dist(m + 1) < d) {
+            for &(cc, cr, max_reach, m0, m1) in &chunks[side] {
+                if p.distance(cc) - cr - max_reach >= out.0 {
                     continue;
                 }
-                let (gu, gv, _) = self.grid[k(m)];
-                let uv = |t: f64| if along_v { (gu, t) } else { (t, gv) };
-                let par = |m: usize| if along_v { self.grid[k(m)].1 } else { self.grid[k(m)].0 };
-                // Half the slope of the squared distance along the edge, and the distance.
-                let slope = |t: f64| {
-                    let (u, v) = uv(t);
-                    let (s, su, sv) = self.derivs1(u, v);
-                    let along = if along_v { sv } else { su };
-                    ((s - p).dot(along), s.distance(p), along)
-                };
-                let (lo, hi) = (m.saturating_sub(1), (m + 1).min(n - 1));
-                let (mut a, mut b) = (par(lo), par(hi));
-                // The point found lies between a and b, no farther along from either than the
-                // edge can run in that stretch: once that cannot bring it nearer than `out`
-                // (nearly always after a few halvings), the rest is not worked out.
-                let there = &self.edge_speeds()[side][lo..hi];
-                let speed = there.iter().fold(0.0, |x: f64, y| x.max(y.first));
-                let beyond = |d: f64, a: f64, b: f64| d - speed * (b - a) > out.0 + 1e-6;
-                // (From the sample itself, as far as the farther end.)
-                if beyond(d, 0.0, (par(m) - a).max(b - par(m))) {
-                    continue;
-                }
-                // The nearest point is an end of the edge, or where the slope turns upwards.
-                let (ga, da, along) = slope(a);
-                if beyond(da, a, b) {
-                    continue;
-                }
-                if !known.is_empty() && there[1..].iter().all(|x| x.smooth) {
-                    // Where the slope only rises, the edge has one nearest point there.
-                    let second = there.iter().fold(0.0, |x: f64, y| x.max(y.second));
-                    let least = along.length() - second * (b - a);
-                    let rises = least > 0.0 && least * least > 1.01 * second * (da + speed * (b - a));
+                for m in m0..m1 {
+                    let d = dist(m);
+                    if d - self.reach[k(m)] >= out.0 || (m > 0 && dist(m - 1) < d) || (m + 1 < n && dist(m + 1) < d) {
+                        continue;
+                    }
                     let (gu, gv, _) = self.grid[k(m)];
-                    let on = |f: &Foot| if along_v { f.u == gu && f.v > a && f.v < b } else { f.v == gv && f.u > a && f.u < b };
-                    if rises && known.iter().any(on) {
+                    let uv = |t: f64| if along_v { (gu, t) } else { (t, gv) };
+                    let par = |m: usize| if along_v { self.grid[k(m)].1 } else { self.grid[k(m)].0 };
+                    // Half the slope of the squared distance along the edge, and the distance.
+                    let slope = |t: f64| {
+                        let (u, v) = uv(t);
+                        let (s, su, sv) = self.derivs1(u, v);
+                        let along = if along_v { sv } else { su };
+                        ((s - p).dot(along), s.distance(p), along)
+                    };
+                    let (lo, hi) = (m.saturating_sub(1), (m + 1).min(n - 1));
+                    let (mut a, mut b) = (par(lo), par(hi));
+                    // The point found lies between a and b, no farther along from either than the
+                    // edge can run in that stretch: once that cannot bring it nearer than `out`
+                    // (nearly always after a few halvings), the rest is not worked out.
+                    let there = &self.edge_speeds()[side][lo..hi];
+                    let speed = there.iter().fold(0.0, |x: f64, y| x.max(y.first));
+                    let beyond = |d: f64, a: f64, b: f64| d - speed * (b - a) > out.0 + 1e-6;
+                    // (From the sample itself, as far as the farther end.)
+                    if beyond(d, 0.0, (par(m) - a).max(b - par(m))) {
                         continue;
                     }
-                }
-                let t = if ga >= 0.0 {
-                    a
-                } else if slope(b).0 <= 0.0 {
-                    b
-                } else {
-                    let mut lost = false;
-                    while b - a > eps * (1.0 + b.abs()) {
-                        let c = 0.5 * (a + b);
-                        if c <= a || c >= b {
-                            break;
+                    // The nearest point is an end of the edge, or where the slope turns upwards.
+                    let (ga, da, along) = slope(a);
+                    if beyond(da, a, b) {
+                        continue;
+                    }
+                    if !known.is_empty() && there[1..].iter().all(|x| x.smooth) {
+                        // Where the slope only rises, the edge has one nearest point there.
+                        let second = there.iter().fold(0.0, |x: f64, y| x.max(y.second));
+                        let least = along.length() - second * (b - a);
+                        let rises = least > 0.0 && least * least > 1.01 * second * (da + speed * (b - a));
+                        let (gu, gv, _) = self.grid[k(m)];
+                        let on = |f: &Foot| if along_v { f.u == gu && f.v > a && f.v < b } else { f.v == gv && f.u > a && f.u < b };
+                        if rises && known.iter().any(on) {
+                            continue;
                         }
-                        let (g, d, _) = slope(c);
-                        if g < 0.0 { a = c } else { b = c }
-                        lost = beyond(d, a, b);
+                    }
+                    let t = if ga >= 0.0 {
+                        a
+                    } else if slope(b).0 <= 0.0 {
+                        b
+                    } else {
+                        let mut lost = false;
+                        while b - a > eps * (1.0 + b.abs()) {
+                            let c = 0.5 * (a + b);
+                            if c <= a || c >= b {
+                                break;
+                            }
+                            let (g, d, _) = slope(c);
+                            if g < 0.0 { a = c } else { b = c }
+                            lost = beyond(d, a, b);
+                            if lost {
+                                break;
+                            }
+                        }
                         if lost {
-                            break;
+                            continue;
                         }
+                        0.5 * (a + b)
+                    };
+                    let (u, v) = uv(t);
+                    let d = self.eval(u, v).distance(p);
+                    if d < out.0 {
+                        *out = (d, Vec2 { x: u, y: v });
                     }
-                    if lost {
-                        continue;
-                    }
-                    0.5 * (a + b)
-                };
-                let (u, v) = uv(t);
-                let d = self.eval(u, v).distance(p);
-                if d < out.0 {
-                    *out = (d, Vec2 { x: u, y: v });
                 }
             }
         }
@@ -1670,6 +2168,51 @@ impl SplineSurface {
         self.newton_project_past(p, u, v, 0.0)
     }
 
+    /// Fast first-derivative Gauss-Newton projection for a point known to lie on (or very
+    /// close to) the surface, seeded near the solution. Returns `(u, v, Su, Sv)` if it
+    /// converged within `1e-6` mm of `p`, or `None` so the caller can fall back to full
+    /// projection. Uses `derivs1` (~3x cheaper than 2nd-derivative `derivs`).
+    pub fn newton_project_on(&self, p: Vec3, mut u: f64, mut v: f64) -> Option<(f64, f64, Vec3, Vec3)> {
+        let (ua, ub) = self.domain_u();
+        let (va, vb) = self.domain_v();
+        let (lu, lv) = ((ub - ua) * 0.25, (vb - va) * 0.25);
+        for _ in 0..20 {
+            let (s, su, sv) = self.derivs1(u, v);
+            let r = s - p;
+            let r2 = r.dot(r);
+            if r2 <= 1e-30 {
+                return Some((u, v, su, sv));
+            }
+            let (f, g) = (r.dot(su), r.dot(sv));
+            let a11 = su.dot(su);
+            let a12 = su.dot(sv);
+            let a22 = sv.dot(sv);
+            let det = a11 * a22 - a12 * a12;
+            if det <= 1e-300 {
+                return None;
+            }
+            let du = ((-f * a22 + g * a12) / det).clamp(-lu, lu);
+            let dv = ((-g * a11 + f * a12) / det).clamp(-lv, lv);
+            let mut nu = u + du;
+            let mut nv = v + dv;
+            if !self.closed_u {
+                nu = nu.clamp(ua, ub);
+            }
+            if !self.closed_v {
+                nv = nv.clamp(va, vb);
+            }
+            let done = (nu - u).abs() < 1e-15 * (1.0 + u.abs()) && (nv - v).abs() < 1e-15 * (1.0 + v.abs());
+            u = nu;
+            v = nv;
+            if done {
+                return if r2 <= 1e-12 { Some((u, v, su, sv)) } else { None };
+            }
+        }
+        let (s, su, sv) = self.derivs1(u, v);
+        let r = s - p;
+        if r.dot(r) <= 1e-12 { Some((u, v, su, sv)) } else { None }
+    }
+
     /// Newton projection that may run past an open edge of the domain by `margin` (a fraction
     /// of the domain), on the end spans' polynomials carried on.
     pub fn newton_project_past(&self, p: Vec3, mut u: f64, mut v: f64, margin: f64) -> (f64, f64) {
@@ -1677,6 +2220,44 @@ impl SplineSurface {
         let (va, vb) = self.domain_v();
         let (mu, mv) = ((ub - ua) * margin, (vb - va) * margin);
         let (ua, ub, va, vb) = (ua - mu, ub + mu, va - mv, vb + mv);
+        // Fast Gauss-Newton preamble using `derivs1` when projecting on-surface points
+        // (`margin == 0.0`): quadratic convergence at zero residual without 2nd derivatives.
+        // Only accepts if the point lands strictly on the surface (`r^2 <= 1e-28`); otherwise
+        // falls through untouched to exact 2nd-derivative Newton from the original seed.
+        if margin == 0.0 {
+            let (lu, lv) = ((ub - ua) * 0.25, (vb - va) * 0.25);
+            let (mut gu, mut gv) = (u, v);
+            let mut prev_r2 = f64::INFINITY;
+            for _ in 0..8 {
+                let (s, su, sv) = self.derivs1(gu, gv);
+                let r = s - p;
+                let r2 = r.dot(r);
+                if r2 <= 1e-28 {
+                    return (gu, gv);
+                }
+                if r2 >= prev_r2 * 0.25 {
+                    break;
+                }
+                prev_r2 = r2;
+                let (f, g) = (r.dot(su), r.dot(sv));
+                let a11 = su.dot(su);
+                let a12 = su.dot(sv);
+                let a22 = sv.dot(sv);
+                let det = a11 * a22 - a12 * a12;
+                if det <= 1e-300 {
+                    break;
+                }
+                let du = ((-f * a22 + g * a12) / det).clamp(-lu, lu);
+                let dv = ((-g * a11 + f * a12) / det).clamp(-lv, lv);
+                let nu = gu + du;
+                let nv = gv + dv;
+                if (!self.closed_u && (nu < ua || nu > ub)) || (!self.closed_v && (nv < va || nv > vb)) {
+                    break;
+                }
+                gu = nu;
+                gv = nv;
+            }
+        }
         // Each step depends only on (u, v): a state seen before means the steps go round
         // a cycle (round-off keeping them from settling) until the 40 run out. The state
         // they end on is then known without taking them.
@@ -1881,6 +2462,9 @@ impl SplineSurface {
             cells: Cells::default(),
             bu: self.bu.clone(),
             bv: self.bv.clone(),
+            fp: FpCache::default(),
+            block_tree: BlockTree::default(),
+            edge_accel: EdgeAccel::default(),
         }
     }
 
@@ -2429,31 +3013,62 @@ mod tests {
 
 impl Fingerprint for SplineCurve {
     fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
-        // `samples` are derived from the rest.
-        let SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: _, lumps: _, basis: _ } = self;
-        degree.fingerprint(h);
-        knots.fingerprint(h);
-        ctrl.fingerprint(h);
-        weights.fingerprint(h);
-        closed.fingerprint(h);
-        tol.fingerprint(h);
+        let &(h1, h2) = self.fp.0.get_or_init(|| {
+            // `samples` are derived from the rest.
+            let SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: _, lumps: _, basis: _, fp: _ } = self;
+            let mut a = std::collections::hash_map::DefaultHasher::new();
+            let mut b = BitsHasher(0x9e37_79b9_7f4a_7c15);
+            degree.fingerprint(&mut a);
+            knots.fingerprint(&mut a);
+            ctrl.fingerprint(&mut a);
+            weights.fingerprint(&mut a);
+            closed.fingerprint(&mut a);
+            tol.fingerprint(&mut a);
+            degree.fingerprint(&mut b);
+            knots.fingerprint(&mut b);
+            ctrl.fingerprint(&mut b);
+            weights.fingerprint(&mut b);
+            closed.fingerprint(&mut b);
+            tol.fingerprint(&mut b);
+            (std::hash::Hasher::finish(&a), std::hash::Hasher::finish(&b))
+        });
+        h.write_u64(h1);
+        h.write_u64(h2);
     }
 }
 
 impl Fingerprint for SplineSurface {
     fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
-        // The sample grid and its blocks are derived from the rest.
-        let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _, speeds: _, cells: _, bu: _, bv: _ } = self;
-        du.fingerprint(h);
-        dv.fingerprint(h);
-        ku.fingerprint(h);
-        kv.fingerprint(h);
-        nu.fingerprint(h);
-        nv.fingerprint(h);
-        ctrl.fingerprint(h);
-        weights.fingerprint(h);
-        closed_u.fingerprint(h);
-        closed_v.fingerprint(h);
-        tol.fingerprint(h);
+        let &(h1, h2) = self.fp.0.get_or_init(|| {
+            // The sample grid and its blocks are derived from the rest.
+            let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _, speeds: _, cells: _, bu: _, bv: _, fp: _, block_tree: _, edge_accel: _ } = self;
+            let mut a = std::collections::hash_map::DefaultHasher::new();
+            let mut b = BitsHasher(0x9e37_79b9_7f4a_7c15);
+            du.fingerprint(&mut a);
+            dv.fingerprint(&mut a);
+            ku.fingerprint(&mut a);
+            kv.fingerprint(&mut a);
+            nu.fingerprint(&mut a);
+            nv.fingerprint(&mut a);
+            ctrl.fingerprint(&mut a);
+            weights.fingerprint(&mut a);
+            closed_u.fingerprint(&mut a);
+            closed_v.fingerprint(&mut a);
+            tol.fingerprint(&mut a);
+            du.fingerprint(&mut b);
+            dv.fingerprint(&mut b);
+            ku.fingerprint(&mut b);
+            kv.fingerprint(&mut b);
+            nu.fingerprint(&mut b);
+            nv.fingerprint(&mut b);
+            ctrl.fingerprint(&mut b);
+            weights.fingerprint(&mut b);
+            closed_u.fingerprint(&mut b);
+            closed_v.fingerprint(&mut b);
+            tol.fingerprint(&mut b);
+            (std::hash::Hasher::finish(&a), std::hash::Hasher::finish(&b))
+        });
+        h.write_u64(h1);
+        h.write_u64(h2);
     }
 }

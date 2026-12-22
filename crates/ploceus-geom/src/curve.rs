@@ -63,16 +63,72 @@ struct PairTable {
 /// Entries kept per section before the table starts over.
 const PAIR_MEMO_MAX: usize = 1 << 16;
 
+#[inline]
+fn hash_pair_key(k: &PairKey) -> (u64, u64) {
+    // 4-wide unrolled multiply-xor hash over all 31 u64 lanes for instruction-level parallelism.
+    let (mut a, mut b, mut c, mut d) = (
+        0x243f_6a88_85a3_08d3u64,
+        0x1319_8a2e_0370_7344u64,
+        0xa409_3822_299f_31d0u64,
+        0x082e_fa98_ec4e_6c89u64,
+    );
+    let mut i = 0;
+    while i + 4 <= 31 {
+        a = (a ^ k[i]).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        b = (b ^ k[i + 1]).wrapping_mul(0xd6e8_feb8_6659_fd93);
+        c = (c ^ k[i + 2]).wrapping_mul(0xa076_1d64_78bd_642f);
+        d = (d ^ k[i + 3]).wrapping_mul(0xe703_7ed1_a0b4_28db);
+        i += 4;
+    }
+    a = (a ^ k[28]).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    b = (b ^ k[29]).wrapping_mul(0xd6e8_feb8_6659_fd93);
+    c = (c ^ k[30]).wrapping_mul(0xa076_1d64_78bd_642f);
+    let h0 = (a ^ c.rotate_left(23)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let h1 = (b ^ d.rotate_left(29)).wrapping_mul(0xd6e8_feb8_6659_fd93);
+    (h0 ^ (h0 >> 32), h1 ^ (h1 >> 32))
+}
+
+#[derive(Clone, Copy)]
+struct TlPair {
+    h0: u64,
+    h1: u64,
+    t: u64,
+    r: (f64, f64, f64),
+}
+
+const TL_PAIR_N: usize = 1024;
+
+thread_local! {
+    static TL_PAIRS: std::cell::RefCell<[TlPair; TL_PAIR_N]> = const {
+        std::cell::RefCell::new([TlPair { h0: 0, h1: 0, t: 0, r: (0.0, 0.0, 0.0) }; TL_PAIR_N])
+    };
+}
+
 impl PairMemo {
     fn get(&self, key: &PairKey, t: f64) -> Option<(f64, f64, f64)> {
+        let (h0, h1) = hash_pair_key(key);
+        let tb = t.to_bits();
+        let slot = ((h0 ^ tb.rotate_left(29)).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95) >> 54) as usize & (TL_PAIR_N - 1);
+        if let Some(r) = TL_PAIRS.with_borrow(|arr| {
+            let e = &arr[slot];
+            (e.h0 == h0 && e.h1 == h1 && e.t == tb).then_some(e.r)
+        }) {
+            return Some(r);
+        }
         let g = self.0.lock().ok()?;
         let tab = g.as_ref()?;
         if tab.key != *key {
             return None;
         }
-        tab.map.get(&t.to_bits()).copied()
+        let r = tab.map.get(&tb).copied()?;
+        TL_PAIRS.with_borrow_mut(|arr| arr[slot] = TlPair { h0, h1, t: tb, r });
+        Some(r)
     }
     fn put(&self, key: &PairKey, t: f64, r: (f64, f64, f64)) {
+        let (h0, h1) = hash_pair_key(key);
+        let tb = t.to_bits();
+        let slot = ((h0 ^ tb.rotate_left(29)).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95) >> 54) as usize & (TL_PAIR_N - 1);
+        TL_PAIRS.with_borrow_mut(|arr| arr[slot] = TlPair { h0, h1, t: tb, r });
         let Ok(mut g) = self.0.lock() else { return };
         let tab = g.get_or_insert_with(|| PairTable { key: *key, map: Default::default() });
         if tab.key != *key {
@@ -81,7 +137,7 @@ impl PairMemo {
         if tab.map.len() >= PAIR_MEMO_MAX {
             tab.map.clear();
         }
-        tab.map.insert(t.to_bits(), r);
+        tab.map.insert(tb, r);
     }
 }
 impl PartialEq for PairMemo {
@@ -260,15 +316,17 @@ impl Section {
         }
     }
     /// The first steps of `quartic_pair`: the pair's well and its depth, with the quartic's
-    /// coefficients and the range the pair lies in; or the whole answer where the pair does
-    /// not exist (`Err`).
-    fn quartic_well(&self, t: f64) -> Result<(f64, [f64; 5], f64, f64, f64), (f64, f64, f64)> {
+    /// coefficients and its derivative and the range the pair lies in; or the whole answer
+    /// where the pair does not exist (`Err`).
+    fn quartic_well(&self, t: f64) -> Result<(f64, [f64; 5], [f64; 4], f64, f64, f64), (f64, f64, f64)> {
         let c = self.quartic(t);
         let p = |v: f64| poly_eval(&c, v);
         let d1 = [c[1], 2.0 * c[2], 3.0 * c[3], 4.0 * c[4]];
         let d2 = [2.0 * c[2], 6.0 * c[3], 12.0 * c[4]];
         let bound = 1.0 + c[..4].iter().fold(0.0f64, |m, x| m.max((x / c[4]).abs()));
-        let crit = real_roots(&d1, -bound, bound);
+        let mut crit_buf = Small::default();
+        small_roots(&d1, -bound, bound, &mut crit_buf);
+        let crit = &crit_buf.v[..crit_buf.n];
         // The upper pair lives above the middle turning point (a local maximum), the lower
         // pair below it; with a single turning point there is one pair, called upper.
         let (lo, hi) = if crit.len() == 3 {
@@ -279,7 +337,7 @@ impl Section {
             return Err((-1.0, 0.0, 0.0));
         };
         // The well: the local minimum in (lo, hi).
-        let well = crit.iter().copied().filter(|&x| x > lo && x < hi && poly_eval(&d2, x) > 0.0).next().unwrap_or((lo + hi) / 2.0);
+        let well = crit.iter().copied().find(|&x| x > lo && x < hi && poly_eval(&d2, x) > 0.0).unwrap_or((lo + hi) / 2.0);
         let mut depth = -p(well) * poly_eval(&d2, well);
         // The pair's inner root (the upper pair's low one, the lower pair's high one) lies
         // between the well and the middle maximum: it exists only while that maximum is above
@@ -299,17 +357,18 @@ impl Section {
         if depth < 0.0 {
             return Err((depth, well, well));
         }
-        Ok((depth, c, lo, hi, well))
+        Ok((depth, c, d1, lo, hi, well))
     }
     fn quartic_pair_solve(&self, t: f64) -> (f64, f64, f64) {
-        let (depth, c, lo, hi, well) = match self.quartic_well(t) {
+        let (depth, c, _d1, lo, hi, well) = match self.quartic_well(t) {
             Ok(w) => w,
             Err(done) => return done,
         };
         let p = |v: f64| poly_eval(&c, v);
-        let roots = real_roots(&c, lo, hi);
-        let lo_r = roots.iter().copied().filter(|&r| r <= well).fold(f64::NAN, f64::max);
-        let hi_r = roots.iter().copied().filter(|&r| r >= well).fold(f64::NAN, f64::min);
+        // `c` is strictly monotone on [lo, well] and on [well, hi] (well is the sole local
+        // minimum in (lo, hi)), so each root is found directly without re-solving d1 and d2.
+        let lo_r = monotone_root(&c, lo, well, None);
+        let hi_r = monotone_root(&c, well, hi, None);
         // A root right at the middle maximum (where this pair is about to hand over to the
         // other) can slip past the root finder: bisect the monotonic stretch for it.
         let bisect = |mut a: f64, mut b: f64| -> f64 {
@@ -326,8 +385,8 @@ impl Section {
             }
             0.5 * (a + b)
         };
-        let lo_r = if lo_r.is_nan() { bisect(lo, well) } else { lo_r };
-        let hi_r = if hi_r.is_nan() { bisect(well, hi) } else { hi_r };
+        let lo_r = lo_r.unwrap_or_else(|| bisect(lo, well));
+        let hi_r = hi_r.unwrap_or_else(|| bisect(well, hi));
         (depth, lo_r, hi_r)
     }
     pub fn height(&self, t: f64) -> f64 {
@@ -627,22 +686,60 @@ impl Curve {
             return s.bounds(t0, t1);
         }
         if let Curve::Section(_) = self {
-            // Sampled, then each extreme refined by golden-section search.
-            // Each curve point costs a root solve: sample once, and reuse one interior point
-            // per golden-section step.
-            const N: usize = 256;
-            let ts: Vec<f64> = (0..=N).map(|k| t0 + (t1 - t0) * k as f64 / N as f64).collect();
-            let ps: Vec<Vec3> = ts.iter().map(|&t| self.eval(t)).collect();
+            // Sampled on a stack buffer, then each non-endpoint extreme refined by golden-section.
+            let n = (((t1 - t0).abs() * 12.0).ceil() as usize).clamp(16, 64);
+            let mut ts = [0.0f64; 65];
+            let mut ps = [Vec3::ZERO; 65];
+            let dt = (t1 - t0) / n as f64;
+            ts[0] = t0;
+            ps[0] = a;
+            ts[n] = t1;
+            ps[n] = b;
+            for k in 1..n {
+                let t = t0 + dt * k as f64;
+                ts[k] = t;
+                let p = self.eval(t);
+                ps[k] = p;
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+            let dir = if t1 >= t0 { 1.0 } else { -1.0 };
+            let mut d_start: Option<Vec3> = None;
+            let mut d_end: Option<Vec3> = None;
             const G: f64 = 0.618_033_988_749_894_9;
             for axis in 0..3 {
+                if hi[axis] - lo[axis] <= 1e-14 {
+                    continue;
+                }
                 for sign in [1.0, -1.0] {
+                    let mut best_k = 0usize;
+                    let mut best_v = sign * ps[0][axis];
+                    for k in 1..=n {
+                        let v = sign * ps[k][axis];
+                        if v > best_v {
+                            best_v = v;
+                            best_k = k;
+                        }
+                    }
+                    // If the sampled extremum is at an endpoint and the curve moves strictly
+                    // inward from it (both by derivative and at the half-step), skip search.
+                    if best_k == 0 {
+                        let d0 = *d_start.get_or_insert_with(|| self.deriv(t0));
+                        if sign * d0[axis] * dir <= 0.0 && sign * self.eval(0.5 * (ts[0] + ts[1]))[axis] <= best_v {
+                            continue;
+                        }
+                    } else if best_k == n {
+                        let d1 = *d_end.get_or_insert_with(|| self.deriv(t1));
+                        if sign * d1[axis] * dir >= 0.0 && sign * self.eval(0.5 * (ts[n - 1] + ts[n]))[axis] <= best_v {
+                            continue;
+                        }
+                    }
                     let f = |t: f64| sign * self.eval(t)[axis];
-                    let k = (0..=N).max_by(|&i, &j| (sign * ps[i][axis]).total_cmp(&(sign * ps[j][axis]))).unwrap();
-                    let (mut a, mut b) = (ts[k.saturating_sub(1)], ts[(k + 1).min(N)]);
+                    let (mut a, mut b) = (ts[best_k.saturating_sub(1)], ts[(best_k + 1).min(n)]);
                     let (mut c, mut d) = (b - G * (b - a), a + G * (b - a));
                     let (mut fc, mut fd) = (f(c), f(d));
-                    // The bracket is 2/256 of the range; 45 steps shrink it by 1e-9.
-                    for _ in 0..45 {
+                    // 42 golden-section steps shrink the bracket by ~1.7e-9 (machine precision in f near a smooth extremum).
+                    for _ in 0..42 {
                         if fc < fd {
                             a = c;
                             c = d;
@@ -658,11 +755,12 @@ impl Curve {
                         }
                     }
                     let p = self.eval((a + b) / 2.0);
-                    lo = lo.min(p).min(ps[k]);
-                    hi = hi.max(p).max(ps[k]);
+                    lo = lo.min(p);
+                    hi = hi.max(p);
                 }
             }
             let _ = v3;
+            return (lo, hi);
         }
         if let &Curve::Circle { frame, radius } = self {
             // Extremes of c + r cos t x + r sin t y along world axis k occur at tan t = y_k / x_k.
@@ -694,9 +792,17 @@ pub fn angle_in_range(a: f64, t0: f64, t1: f64) -> Option<f64> {
 }
 
 /// c[0] + c[1] x + c[2] x^2 + ...
-#[inline]
+#[inline(always)]
 fn poly_eval(c: &[f64], x: f64) -> f64 {
-    c.iter().rev().fold(0.0, |acc, &k| acc * x + k)
+    match c.len() {
+        0 => 0.0,
+        1 => c[0],
+        2 => c[1] * x + c[0],
+        3 => (c[2] * x + c[1]) * x + c[0],
+        4 => ((c[3] * x + c[2]) * x + c[1]) * x + c[0],
+        5 => (((c[4] * x + c[3]) * x + c[2]) * x + c[1]) * x + c[0],
+        _ => c.iter().rev().fold(0.0, |acc, &k| acc * x + k),
+    }
 }
 
 /// Real roots of the polynomial c (lowest power first) in [lo, hi], sorted: split at the
@@ -726,7 +832,7 @@ pub fn real_roots(c: &[f64], lo: f64, hi: f64) -> Vec<f64> {
     cuts.push(hi);
     let mut out: Vec<f64> = Vec::new();
     for w in cuts.windows(2) {
-        if let Some(x) = monotone_root(c, &d, w[0], w[1], out.last().copied()) {
+        if let Some(x) = monotone_root(c, w[0], w[1], out.last().copied()) {
             out.push(x);
         }
     }
@@ -762,6 +868,112 @@ fn small_roots(c: &[f64], lo: f64, hi: f64, out: &mut Small) {
         }
         return;
     }
+    if n == 3 {
+        // Closed-form quadratic c[2] x^2 + c[1] x + c[0] = 0 (Citardauq for stability).
+        let (c0, b, a) = (c[0], c[1], c[2]);
+        let disc = b * b - 4.0 * a * c0;
+        if disc < 0.0 {
+            return;
+        }
+        if disc == 0.0 {
+            let r = -0.5 * b / a;
+            if r >= lo && r <= hi {
+                out.v[out.n] = r;
+                out.n += 1;
+            }
+            return;
+        }
+        let sd = disc.sqrt();
+        let q = -0.5 * (b + if b >= 0.0 { sd } else { -sd });
+        let (mut r0, mut r1) = if q != 0.0 { (q / a, c0 / q) } else { (-sd / (2.0 * a), sd / (2.0 * a)) };
+        if r0 > r1 {
+            std::mem::swap(&mut r0, &mut r1);
+        }
+        if r0 >= lo && r0 <= hi {
+            out.v[out.n] = r0;
+            out.n += 1;
+        }
+        if r1 >= lo && r1 <= hi && (out.n == 0 || (r1 - out.v[out.n - 1]).abs() > 1e-12 * (1.0 + r1.abs())) {
+            out.v[out.n] = r1;
+            out.n += 1;
+        }
+        return;
+    }
+    if n == 4 {
+        // Closed-form depressed cubic c[3] x^3 + c[2] x^2 + c[1] x + c[0] = 0 (Cardano / Viète
+        // + Newton polish on the original coefficients), skipping recursive monotone_root calls
+        // on well-conditioned cubics (including every cubic derivative of a quartic!).
+        let inv = 1.0 / c[3];
+        let (d, c1, b) = (c[0] * inv, c[1] * inv, c[2] * inv);
+        if b.abs() < 1e6 && c1.abs() < 1e12 && d.abs() < 1e18 {
+            let b3 = b / 3.0;
+            let p = c1 - b * b3;
+            let q = (2.0 * b3 * b3 - c1) * b3 + d;
+            let p3 = p / 3.0;
+            let disc = 0.25 * q * q + p3 * p3 * p3;
+            let mut raw = [0.0f64; 3];
+            let nr: usize;
+            if disc > 0.0 {
+                let sd = disc.sqrt();
+                let s = if q >= 0.0 { -0.5 * q - sd } else { -0.5 * q + sd };
+                let u = s.cbrt();
+                let v = if u != 0.0 { -p3 / u } else { 0.0 };
+                raw[0] = u + v - b3;
+                nr = 1;
+            } else if p >= 0.0 {
+                raw[0] = -b3;
+                nr = 1;
+            } else {
+                let m = 2.0 * (-p3).sqrt();
+                let cos3 = (3.0 * q / (p * m)).clamp(-1.0, 1.0);
+                let th = cos3.acos() / 3.0;
+                const T23: f64 = 2.0 * std::f64::consts::PI / 3.0;
+                raw[0] = m * (th - T23).cos() - b3;
+                raw[1] = m * (th + T23).cos() - b3;
+                raw[2] = m * th.cos() - b3;
+                if raw[0] > raw[1] {
+                    raw.swap(0, 1);
+                }
+                if raw[1] > raw[2] {
+                    raw.swap(1, 2);
+                }
+                if raw[0] > raw[1] {
+                    raw.swap(0, 1);
+                }
+                nr = 3;
+            }
+            for &r0 in &raw[..nr] {
+                let mut r = r0;
+                let margin = 1e-4 * (1.0 + (hi - lo).abs() + r.abs());
+                if r < lo - margin || r > hi + margin {
+                    continue;
+                }
+                // Newton polish on the un-normalized polynomial for full machine precision.
+                for _ in 0..3 {
+                    let (fv, dv) = poly_eval_deriv(c, r);
+                    if dv == 0.0 || fv == 0.0 {
+                        break;
+                    }
+                    let step = fv / dv;
+                    r -= step;
+                    if step.abs() <= 2.0 * f64::EPSILON * r.abs().max(1e-16) {
+                        break;
+                    }
+                }
+                if r >= lo && r <= hi && (out.n == 0 || (r - out.v[out.n - 1]).abs() > 1e-12 * (1.0 + r.abs())) {
+                    if out.n > 0 && r < out.v[out.n - 1] {
+                        let prev = out.v[out.n - 1];
+                        out.v[out.n - 1] = r;
+                        out.v[out.n] = prev;
+                    } else {
+                        out.v[out.n] = r;
+                    }
+                    out.n += 1;
+                }
+            }
+            return;
+        }
+    }
     let mut d = [0.0; SMALL];
     for i in 1..n {
         d[i - 1] = c[i] * i as f64;
@@ -780,20 +992,60 @@ fn small_roots(c: &[f64], lo: f64, hi: f64, out: &mut Small) {
     cuts.n += 1;
     for w in cuts.v[..cuts.n].windows(2) {
         let last = if out.n > 0 { Some(out.v[out.n - 1]) } else { None };
-        if let Some(x) = monotone_root(c, d, w[0], w[1], last) {
+        if let Some(x) = monotone_root(c, w[0], w[1], last) {
             out.v[out.n] = x;
             out.n += 1;
         }
     }
 }
 
-/// The root of c (derivative d) on the piece [w0, w1] where it is monotone, if its ends
+/// Evaluate `c(x)` and `c'(x)` together in a single Horner pass.
+#[inline]
+fn poly_eval_deriv(c: &[f64], x: f64) -> (f64, f64) {
+    match c.len() {
+        0 => (0.0, 0.0),
+        1 => (c[0], 0.0),
+        2 => (c[1] * x + c[0], c[1]),
+        3 => {
+            let v1 = c[2] * x + c[1];
+            (v1 * x + c[0], c[2] * x + v1)
+        }
+        4 => {
+            let v2 = c[3] * x + c[2];
+            let d2 = c[3];
+            let v1 = v2 * x + c[1];
+            let d1 = d2 * x + v2;
+            (v1 * x + c[0], d1 * x + v1)
+        }
+        5 => {
+            let v3 = c[4] * x + c[3];
+            let d3 = c[4];
+            let v2 = v3 * x + c[2];
+            let d2 = d3 * x + v3;
+            let v1 = v2 * x + c[1];
+            let d1 = d2 * x + v2;
+            (v1 * x + c[0], d1 * x + v1)
+        }
+        n => {
+            let mut v = c[n - 1];
+            let mut dv = 0.0;
+            let mut i = n - 1;
+            while i > 0 {
+                i -= 1;
+                dv = dv * x + v;
+                v = v * x + c[i];
+            }
+            (v, dv)
+        }
+    }
+}
+
+/// The root of c on the piece [w0, w1] where it is monotone, if its ends
 /// differ in sign (or the root at w0 itself, unless it repeats `last`).
 #[inline]
-fn monotone_root(c: &[f64], d: &[f64], w0: f64, w1: f64, last: Option<f64>) -> Option<f64> {
-    let f = |x: f64| poly_eval(c, x);
+fn monotone_root(c: &[f64], w0: f64, w1: f64, last: Option<f64>) -> Option<f64> {
     let (mut a, mut b) = (w0, w1);
-    let (fa, fb) = (f(a), f(b));
+    let (fa, fb) = (poly_eval(c, a), poly_eval(c, b));
     if fa == 0.0 {
         return last.is_none_or(|l| (l - a).abs() > 1e-12 * (1.0 + a.abs())).then_some(a);
     }
@@ -809,8 +1061,9 @@ fn monotone_root(c: &[f64], d: &[f64], w0: f64, w1: f64, last: Option<f64>) -> O
         if s > a && s < b { s } else { 0.5 * (a + b) }
     };
     let mut f_prev = f64::INFINITY;
+    let mut converged = false;
     for _ in 0..200 {
-        let fx = f(x);
+        let (fx, dx) = poly_eval_deriv(c, x);
         if fx == 0.0 {
             return Some(x);
         }
@@ -823,7 +1076,6 @@ fn monotone_root(c: &[f64], d: &[f64], w0: f64, w1: f64, last: Option<f64>) -> O
         if mid <= a || mid >= b {
             break;
         }
-        let dx = poly_eval(d, x);
         let nx = if dx != 0.0 { x - fx / dx } else { f64::NAN };
         let slow = fx.abs() > 0.5 * f_prev;
         f_prev = fx.abs();
@@ -831,6 +1083,7 @@ fn monotone_root(c: &[f64], d: &[f64], w0: f64, w1: f64, last: Option<f64>) -> O
             // Converged: the step is down at round-off.
             if (nx - x).abs() <= 4.0 * f64::EPSILON * x.abs().max(1e-6 * (w1 - w0).abs()) {
                 x = nx;
+                converged = true;
                 break;
             }
             x = nx;
@@ -839,15 +1092,22 @@ fn monotone_root(c: &[f64], d: &[f64], w0: f64, w1: f64, last: Option<f64>) -> O
         }
     }
     let mut x = if x >= a && x <= b { x } else { 0.5 * (a + b) };
-    // Newton polish, kept inside the bracket.
-    for _ in 0..3 {
-        let dx = poly_eval(d, x);
-        if dx == 0.0 {
+    // Newton polish, kept inside the bracket (at most 1 step when already converged).
+    let polish_iters = if converged { 1 } else { 3 };
+    for _ in 0..polish_iters {
+        let (fx, dx) = poly_eval_deriv(c, x);
+        if dx == 0.0 || fx == 0.0 {
             break;
         }
-        let nx = x - f(x) / dx;
+        let step = fx / dx;
+        let nx = x - step;
         if nx >= w0 && nx <= w1 {
             x = nx;
+            if step.abs() <= 2.0 * f64::EPSILON * x.abs().max(1e-16) {
+                break;
+            }
+        } else {
+            break;
         }
     }
     Some(x)

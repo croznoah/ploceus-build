@@ -171,6 +171,19 @@ impl<V: Clone> FaceMemo<V> {
         self.get_at(face_key(b, f), make)
     }
 
+    /// Return a remembered value if already present, without computing or inserting.
+    pub(crate) fn peek(&self, key: FaceKey) -> Option<V> {
+        if crate::pair_cache::is_cold() {
+            return None;
+        }
+        self.table.lock().unwrap().get(&key).cloned()
+    }
+
+    /// Return a remembered value for face `f` of `b` if already present.
+    pub(crate) fn peek_face(&self, b: &Body, f: FaceId) -> Option<V> {
+        self.peek(face_key(b, f))
+    }
+
     /// The same, for a face whose key is already known.
     pub(crate) fn get_at(&self, key: FaceKey, make: impl FnOnce() -> V) -> V {
         if crate::pair_cache::is_cold() {

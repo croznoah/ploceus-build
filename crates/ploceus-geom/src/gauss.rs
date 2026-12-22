@@ -42,6 +42,30 @@ pub fn rule20() -> &'static (Vec<f64>, Vec<f64>) {
     R.get_or_init(|| rule(20))
 }
 
+/// The 2-point rule, computed once: exact for polynomials up to degree 3.
+pub fn rule2() -> &'static (Vec<f64>, Vec<f64>) {
+    static R: OnceLock<(Vec<f64>, Vec<f64>)> = OnceLock::new();
+    R.get_or_init(|| rule(2))
+}
+
+/// The 4-point rule, computed once: exact for polynomials up to degree 7.
+pub fn rule4() -> &'static (Vec<f64>, Vec<f64>) {
+    static R: OnceLock<(Vec<f64>, Vec<f64>)> = OnceLock::new();
+    R.get_or_init(|| rule(4))
+}
+
+/// The 5-point rule, computed once: exact for polynomials up to degree 9.
+pub fn rule5() -> &'static (Vec<f64>, Vec<f64>) {
+    static R: OnceLock<(Vec<f64>, Vec<f64>)> = OnceLock::new();
+    R.get_or_init(|| rule(5))
+}
+
+/// The 6-point rule, computed once: exact for polynomials up to degree 11.
+pub fn rule6() -> &'static (Vec<f64>, Vec<f64>) {
+    static R: OnceLock<(Vec<f64>, Vec<f64>)> = OnceLock::new();
+    R.get_or_init(|| rule(6))
+}
+
 /// The 8-point rule, computed once: exact for polynomials up to degree 15.
 pub fn rule8() -> &'static (Vec<f64>, Vec<f64>) {
     static R: OnceLock<(Vec<f64>, Vec<f64>)> = OnceLock::new();

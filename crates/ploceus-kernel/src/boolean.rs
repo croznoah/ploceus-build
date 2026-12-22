@@ -110,7 +110,7 @@ fn feature_boolean_watched(a: &Body, b: &Body, op: BoolOp) -> Result<Body, Kerne
 /// that is closed and consistent and still not the answer (a face lost where a search on a
 /// spline surface went astray). Costs little: a face's integrals are remembered.
 fn impossible_volume(a: &Body, b: &Body, r: &Body, op: BoolOp) -> Option<String> {
-    let v = |x: &Body| if x.faces.is_empty() { 0.0 } else { crate::mass_props(x).volume };
+    let v = |x: &Body| if x.faces.is_empty() { 0.0 } else { crate::mass::body_volume(x) };
     let (va, vb, vr) = (v(a), v(b), v(r));
     let (lo, hi) = match op {
         BoolOp::Union => (va.max(vb), va + vb),
@@ -149,7 +149,7 @@ fn run_mended(op: BoolOp, make: impl Fn() -> Result<Fuse, KernelError>) -> Resul
 
 fn run_on(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, KernelError> {
     let r = run_mended(op, || {
-        let mut f = Fuse::new(a, b)?;
+        let mut f = Fuse::new(a, b, Some(op))?;
         f.shells = shells;
         Ok(f)
     })?;
@@ -173,7 +173,7 @@ pub fn split_by_plane(a: &Body, origin: Vec3, normal: Vec3) -> Result<Body, Kern
     let fr = ploceus_geom::Frame::new(base - n * n.dot(base - origin), n, n.any_perpendicular());
     let names = crate::extrude::ExtrudeNames { feature: "__split", top: "top", bottom: "bottom" };
     let block = crate::extrude::extrude(&fr, &crate::profile::Profile::rect(2.0 * reach, 2.0 * reach), reach, &names)?;
-    let mut f = Fuse::new(a, &block)?;
+    let mut f = Fuse::new(a, &block, None)?;
     f.imprint = true;
     f.run(BoolOp::Union).map_err(|e| e.op(crate::FaultOp::Imprint))
 }
@@ -197,7 +197,7 @@ fn near_touch_or(e: KernelError, a: &Body, b: &Body) -> KernelError {
 /// intersected. The two surfaces touch tangentially there, which marching cannot follow.
 pub fn boolean_touching(a: &Body, b: &Body, op: BoolOp, touching: &[(Surface, Surface)]) -> Result<Body, KernelError> {
     run_mended(op, || {
-        let mut f = Fuse::new(a, b)?;
+        let mut f = Fuse::new(a, b, Some(op))?;
         f.touching = touching.to_vec();
         Ok(f)
     })
@@ -217,6 +217,8 @@ struct FaceData {
     merged: Vec<Tag>,
     /// Coedges: (source edge index, forward, pcurve).
     coedges: Vec<(usize, bool, PCurve)>,
+    /// Number of coedges in each original loop of the input face (sum == coedges.len()).
+    loop_lens: Vec<usize>,
     /// The face's content fingerprint (`memo::face_key`), for the pair cache (`pair_cache`).
     key: crate::memo::FaceKey,
     geom: std::sync::Arc<FaceGeom>,
@@ -229,14 +231,19 @@ impl std::ops::Deref for FaceData {
     }
 }
 
+/// Heavy UV acceleration structures for a face, built lazily on first use.
+struct FaceTrim {
+    cache: crate::uvpoly::UvCache,
+    poly: FacePoly,
+}
+
 /// A face's geometry as the boolean reads it: all of it follows from the face's content
 /// (`memo::face_key`), so a face a feature left as it was is not worked out again.
 struct FaceGeom {
     surf: Surface,
     sense: bool,
     loops: Vec<UvLoop>,
-    cache: crate::uvpoly::UvCache,
-    poly: FacePoly,
+    trim: std::sync::OnceLock<FaceTrim>,
     /// Boundary edges (curve, t0, t1), for exact on-boundary tests.
     edges: Vec<(Curve, f64, f64)>,
     lo: Vec3,
@@ -264,9 +271,133 @@ struct Whole {
 
 static FACES: crate::memo::FaceMemo<std::sync::Arc<FaceGeom>> = crate::memo::FaceMemo::new(8192);
 
+/// Fast conservative 3D box for a single face without `FacePoly`, `grid_inside`, `crests`, or
+/// Exact edge bounds cached per edge index within a single `Fuse::new` call so shared edges
+/// (and `quick_face_box` -> `FaceGeom::new`) never recompute `Section`/`Spline`/`Circle` bounds.
+#[inline]
+fn exact_edge_box(body: &Body, ei: usize, cache: &mut [Option<(Vec3, Vec3)>]) -> (Vec3, Vec3) {
+    if let Some(b) = cache[ei] {
+        return b;
+    }
+    let e = &body.edges[ei];
+    let b = e.curve.bounds(e.t0, e.t1);
+    cache[ei] = Some(b);
+    b
+}
+
+/// Fast conservative 3D box for a face without running `FaceGeom::new`'s `face_loops` or
+/// `SplineCurve::bounds`. Uses `edge_exact` cache for `Line`/`Circle`/`Section` edges so each
+/// edge is bounded at most once per `Fuse::new`.
+fn quick_face_box(body: &Body, f: FaceId, edge_exact: &mut [Option<(Vec3, Vec3)>]) -> Option<(Vec3, Vec3)> {
+    let face = &body.faces[f.ix()];
+    let surf = body.surface_of(f);
+    let pad = v3(10.0 * TOL, 10.0 * TOL, 10.0 * TOL);
+    match surf {
+        Surface::Plane { .. } | Surface::Cylinder { .. } | Surface::Cone { .. } => {
+            let (mut lo, mut hi) = (
+                v3(f64::INFINITY, f64::INFINITY, f64::INFINITY),
+                v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
+            );
+            for &l in &face.loops {
+                for &c in &body.loops[l.ix()].coedges {
+                    let ei = body.coedges[c.ix()].edge.ix();
+                    let e = &body.edges[ei];
+                    let (a, b) = match &e.curve {
+                        Curve::Line { .. } => {
+                            let (p0, p1) = (e.curve.eval(e.t0), e.curve.eval(e.t1));
+                            (p0.min(p1), p0.max(p1))
+                        }
+                        Curve::Circle { .. } | Curve::Section(_) => exact_edge_box(body, ei, edge_exact),
+                        Curve::Spline(sp) => {
+                            if let Some(b) = edge_exact[ei] {
+                                b
+                            } else {
+                                if sp.weights.iter().any(|&w| w <= 0.0) {
+                                    return None;
+                                }
+                                sp.hull_box_over(e.t0, e.t1).unwrap_or_else(|| sp.hull_box())
+                            }
+                        }
+                    };
+                    lo = lo.min(a);
+                    hi = hi.max(b);
+                }
+            }
+            if !lo.x.is_finite() {
+                return None;
+            }
+            Some((lo - pad, hi + pad))
+        }
+        Surface::Sphere { frame, radius } => {
+            let r = v3(*radius, *radius, *radius);
+            Some((frame.origin - r - pad, frame.origin + r + pad))
+        }
+        Surface::Torus { frame, major, minor } => {
+            let r = v3(*major + *minor, *major + *minor, *major + *minor);
+            Some((frame.origin - r - pad, frame.origin + r + pad))
+        }
+        Surface::Spline(sp) => {
+            if sp.weights.iter().any(|&w| w <= 0.0) || sp.ctrl.is_empty() {
+                return None;
+            }
+            let (mut lo, mut hi) = (sp.ctrl[0], sp.ctrl[0]);
+            for &p in &sp.ctrl[1..] {
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+            Some((lo - pad, hi + pad))
+        }
+    }
+}
+
+/// Fast conservative 3D box for an entire body (`None` if any face cannot be quickly boxed),
+/// returning per-face boxes so `FaceData::new` reuses them without re-scanning edges.
+fn body_quick_box(body: &Body, edge_exact: &mut [Option<(Vec3, Vec3)>]) -> (Option<(Vec3, Vec3)>, Vec<Option<(Vec3, Vec3)>>) {
+    let (mut lo, mut hi) = (
+        v3(f64::INFINITY, f64::INFINITY, f64::INFINITY),
+        v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
+    );
+    let mut fboxes = vec![None; body.faces.len()];
+    let mut ok = true;
+    for i in 0..body.faces.len() {
+        match quick_face_box(body, FaceId(i as u32), edge_exact) {
+            Some((a, b)) => {
+                fboxes[i] = Some((a, b));
+                lo = lo.min(a);
+                hi = hi.max(b);
+            }
+            None => {
+                ok = false;
+                break;
+            }
+        }
+    }
+    (if ok && lo.x.is_finite() { Some((lo, hi)) } else { None }, fboxes)
+}
+
+#[inline(always)]
+fn boxes_disjoint_tol((alo, ahi): (Vec3, Vec3), (blo, bhi): (Vec3, Vec3), tol: f64) -> bool {
+    ahi.x + tol < blo.x
+        || bhi.x + tol < alo.x
+        || ahi.y + tol < blo.y
+        || bhi.y + tol < alo.y
+        || ahi.z + tol < blo.z
+        || bhi.z + tol < alo.z
+}
+
 impl FaceData {
-    fn new(body: &Body, side: usize, f: FaceId, edge_offset: usize) -> FaceData {
+    fn new(
+        body: &Body,
+        side: usize,
+        f: FaceId,
+        edge_offset: usize,
+        other_box: Option<(Vec3, Vec3)>,
+        discard_disjoint: bool,
+        quick_box: Option<(Vec3, Vec3)>,
+        edge_exact: &mut [Option<(Vec3, Vec3)>],
+    ) -> FaceData {
         let face = &body.faces[f.ix()];
+        let loop_lens: Vec<usize> = face.loops.iter().map(|l| body.loops[l.ix()].coedges.len()).collect();
         let coedges = face
             .loops
             .iter()
@@ -277,18 +408,50 @@ impl FaceData {
             })
             .collect();
         let key = crate::memo::face_key(body, f);
-        let geom = FACES.get_at(key, || std::sync::Arc::new(FaceGeom::new(body, f)));
-        FaceData { side, surf_id: face.surface, tag: face.tag.clone(), merged: face.merged.clone(), coedges, key, geom }
+        let geom = if let Some(g) = FACES.peek(key) {
+            g
+        } else if discard_disjoint
+            && let Some(ob) = other_box
+            && let Some((qlo, qhi)) = quick_box.or_else(|| quick_face_box(body, f, edge_exact))
+            && boxes_disjoint_tol((qlo, qhi), ob, 20.0 * TOL)
+        {
+            std::sync::Arc::new(FaceGeom::new_lazy(body, f, qlo, qhi))
+        } else {
+            FACES.get_at(key, || std::sync::Arc::new(FaceGeom::new(body, f, edge_exact)))
+        };
+        FaceData { side, surf_id: face.surface, tag: face.tag.clone(), merged: face.merged.clone(), coedges, loop_lens, key, geom }
     }
 }
 
 impl FaceGeom {
-    fn new(body: &Body, f: FaceId) -> FaceGeom {
+    fn new_lazy(body: &Body, f: FaceId, lo: Vec3, hi: Vec3) -> FaceGeom {
         let face = &body.faces[f.ix()];
         let surf = body.surface_of(f).clone();
         let loops = face_loops(body, f);
-        let poly = FacePoly::new(&loops, &surf);
-        let cache = crate::uvpoly::contain_cache(&loops);
+        let mut edges = Vec::new();
+        for &l in &face.loops {
+            for &c in &body.loops[l.ix()].coedges {
+                let e = &body.edges[body.coedges[c.ix()].edge.ix()];
+                edges.push((e.curve.clone(), e.t0, e.t1));
+            }
+        }
+        FaceGeom {
+            surf,
+            sense: face.sense,
+            loops,
+            trim: std::sync::OnceLock::new(),
+            edges,
+            lo,
+            hi,
+            edge_boxes: std::sync::OnceLock::new(),
+            whole: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn new(body: &Body, f: FaceId, edge_exact: &mut [Option<(Vec3, Vec3)>]) -> FaceGeom {
+        let face = &body.faces[f.ix()];
+        let surf = body.surface_of(f).clone();
+        let loops = face_loops(body, f);
         let mut edges = Vec::new();
         let (mut lo, mut hi) = (
             v3(f64::INFINITY, f64::INFINITY, f64::INFINITY),
@@ -296,15 +459,19 @@ impl FaceGeom {
         );
         for &l in &face.loops {
             for &c in &body.loops[l.ix()].coedges {
-                let e = &body.edges[body.coedges[c.ix()].edge.ix()];
+                let ei = body.coedges[c.ix()].edge.ix();
+                let e = &body.edges[ei];
                 edges.push((e.curve.clone(), e.t0, e.t1));
-                let (a, b) = e.curve.bounds(e.t0, e.t1);
+                let (a, b) = exact_edge_box(body, ei, edge_exact);
                 lo = lo.min(a);
                 hi = hi.max(b);
             }
         }
+        let trim = std::sync::OnceLock::new();
         // Doubly curved faces can bulge past their edges.
         if !surf.ruled_in_v() {
+            let poly = FacePoly::new(&loops, &surf);
+            let cache = crate::uvpoly::contain_cache(&loops);
             let grid = grid_inside(&poly, &loops, &cache, 12);
             for uv in &grid {
                 let p = surf.eval(uv.x, uv.y);
@@ -318,17 +485,37 @@ impl FaceGeom {
                 lo = lo.min(a);
                 hi = hi.max(b);
             }
+            let _ = trim.set(FaceTrim { cache, poly });
         }
         let pad = v3(10.0 * TOL, 10.0 * TOL, 10.0 * TOL);
-        FaceGeom { surf, sense: face.sense, loops, cache, poly, edges, lo: lo - pad, hi: hi + pad, edge_boxes: std::sync::OnceLock::new(), whole: std::sync::OnceLock::new() }
+        FaceGeom { surf, sense: face.sense, loops, trim, edges, lo: lo - pad, hi: hi + pad, edge_boxes: std::sync::OnceLock::new(), whole: std::sync::OnceLock::new() }
+    }
+
+    #[inline]
+    fn trim(&self) -> &FaceTrim {
+        self.trim.get_or_init(|| FaceTrim {
+            cache: crate::uvpoly::contain_cache(&self.loops),
+            poly: FacePoly::new(&self.loops, &self.surf),
+        })
+    }
+
+    #[inline]
+    fn poly(&self) -> &FacePoly {
+        &self.trim().poly
+    }
+
+    #[inline]
+    fn cache(&self) -> &crate::uvpoly::UvCache {
+        &self.trim().cache
     }
 
     /// The face as the marching takes it.
     fn domain(&self) -> crate::march::FaceDomain<'_> {
+        let poly = self.poly();
         crate::march::FaceDomain {
             surf: &self.surf,
-            uv_lo: v2(self.poly.umin, self.poly.vmin),
-            uv_hi: v2(self.poly.umax, self.poly.vmax),
+            uv_lo: v2(poly.umin, poly.vmin),
+            uv_hi: v2(poly.umax, poly.vmax),
             lo: self.lo,
             hi: self.hi,
             edges: &self.edges,
@@ -347,13 +534,13 @@ impl FaceGeom {
     }
 
     fn uv(&self, p: Vec3) -> Vec2 {
-        self.poly.unwrap_u(&self.surf, self.surf.project(p))
+        self.poly().unwrap_u(&self.surf, self.surf.project(p))
     }
 
     /// `uv`, placed to about 1e-12 of a spline's domain: for tests by sampling.
     fn uv_nearly(&self, p: Vec3) -> Vec2 {
         match &self.surf {
-            Surface::Spline(sp) => self.poly.unwrap_u(&self.surf, sp.project_nearly(p)),
+            Surface::Spline(sp) => self.poly().unwrap_u(&self.surf, sp.project_nearly(p)),
             _ => self.uv(p),
         }
     }
@@ -374,7 +561,7 @@ impl FaceGeom {
         if self.surf.eval(uv.x, uv.y).distance(p) > TOL {
             return false;
         }
-        self.boundary_distance(p) <= TOL || crate::uvpoly::loops_contain_cached(&self.loops, &self.cache, uv) == Some(true)
+        self.boundary_distance(p) <= TOL || crate::uvpoly::loops_contain_cached(&self.loops, self.cache(), uv) == Some(true)
     }
 
     fn outward_normal(&self, p: Vec3) -> Vec3 {
@@ -450,7 +637,7 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
                 return None;
             }
         }
-        if crate::uvpoly::loops_contain_cached(&q.loops, &q.cache, quv) != Some(true) {
+        if crate::uvpoly::loops_contain_cached(&q.loops, q.cache(), quv) != Some(true) {
             return None;
         }
         let y = q.surf.eval(quv.x, quv.y);
@@ -471,8 +658,8 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
         let near = 3.0 * (p.hi - p.lo).length() / 24.0 + TOL;
         clear.borrow_mut().clear();
         let (mut pos, mut neg) = (Vec::new(), Vec::new());
-        for uv in grid_inside(&p.poly, &p.loops, &p.cache, 24) {
-            if p.poly.boundary_distance(uv) < 1e-3 {
+        for uv in grid_inside(p.poly(), &p.loops, p.cache(), 24) {
+            if p.poly().boundary_distance(uv) < 1e-3 {
                 continue;
             }
             let Some((d, y)) = over(p, q, uv, near) else { continue };
@@ -489,7 +676,7 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
         }
         // From each sample of the rarer side, bisect towards the nearest of the other.
         let (few, many, few_pos) = if pos.len() <= neg.len() { (&pos, &neg, true) } else { (&neg, &pos, false) };
-        let (su, sv) = p.poly.scale;
+        let (su, sv) = p.poly().scale;
         let dist2 = |s: Vec2, t: Vec2| ((s.x - t.x) * su).powi(2) + ((s.y - t.y) * sv).powi(2);
         for &s in few.iter().take(64) {
             let t = many.iter().copied().min_by(|&x, &y| dist2(s, x).total_cmp(&dist2(s, y))).unwrap();
@@ -510,11 +697,11 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
             }
             if let Some((d, m, y)) = last
                 && d.abs() <= 10.0 * TOL
-                && p.poly.boundary_distance(m) > 1e-3
+                && p.poly().boundary_distance(m) > 1e-3
                 && q.boundary_distance(y) > 1e-3
                 // (Between two samples of p may lie a hole in it: q passing through a slot in p
                 // does not cross it.)
-                && crate::uvpoly::loops_contain_cached(&p.loops, &p.cache, m) == Some(true)
+                && crate::uvpoly::loops_contain_cached(&p.loops, p.cache(), m) == Some(true)
             {
                 return (true, true);
             }
@@ -875,14 +1062,22 @@ impl Fuse {
         }
     }
 
-    fn new(a: &Body, b: &Body) -> Result<Fuse, KernelError> {
-        let mut faces = Vec::new();
+    fn new(a: &Body, b: &Body, op: Option<BoolOp>) -> Result<Fuse, KernelError> {
+        let discard_a = matches!(op, Some(BoolOp::Intersect));
+        let discard_b = matches!(op, Some(BoolOp::Intersect | BoolOp::Subtract) | None);
+        let mut edge_exact_a: Vec<Option<(Vec3, Vec3)>> = vec![None; a.edges.len()];
+        let mut edge_exact_b: Vec<Option<(Vec3, Vec3)>> = vec![None; b.edges.len()];
+        let (box_b, fboxes_b) = if discard_a { body_quick_box(b, &mut edge_exact_b) } else { (None, Vec::new()) };
+        let (box_a, fboxes_a) = if discard_b { body_quick_box(a, &mut edge_exact_a) } else { (None, Vec::new()) };
+        let mut faces = Vec::with_capacity(a.faces.len() + b.faces.len());
         for i in 0..a.faces.len() {
-            faces.push(FaceData::new(a, 0, FaceId(i as u32), 0));
+            let qb = fboxes_a.get(i).copied().flatten();
+            faces.push(FaceData::new(a, 0, FaceId(i as u32), 0, box_b, discard_a, qb, &mut edge_exact_a));
         }
         let n_a = faces.len();
         for i in 0..b.faces.len() {
-            faces.push(FaceData::new(b, 1, FaceId(i as u32), a.edges.len()));
+            let qb = fboxes_b.get(i).copied().flatten();
+            faces.push(FaceData::new(b, 1, FaceId(i as u32), a.edges.len(), box_a, discard_b, qb, &mut edge_exact_b));
         }
         let debug = std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some();
         let mut pool = Pool::new(debug);
@@ -920,7 +1115,7 @@ impl Fuse {
                 t1: e.t1,
                 within,
                 owner: Some(if i < n_ea { (0, EdgeId(i as u32), e.tol) } else { (1, EdgeId((i - n_ea) as u32), e.tol) }),
-                tol: e.tol.min(0.25 * chord_length(&e.curve, e.t0, e.t1)).max(TOL),
+                tol: if e.tol <= TOL { TOL } else { e.tol.min(0.25 * chord_length(&e.curve, e.t0, e.t1)).max(TOL) },
             })
             .collect();
         let nf = faces.len();
@@ -950,7 +1145,47 @@ impl Fuse {
         let n_edges = self.src.len();
         self.intersect_faces()?;
         if prof { eprintln!("  intersect_faces {:?}", clock.elapsed()); }
-        let (mut pieces, mut src_pieces) = self.split_edges();
+        let other_box = [self.trees[1].root_box(), self.trees[0].root_box()];
+        // Faces provably outside the other body that `op` discards (e.g. `Intersect`, or
+        // `Subtract` on side 1) need neither `split_face` nor their exclusive source edges split.
+        let max_wide = self.pool.wide.iter().map(|&i| self.pool.tol[i]).fold(0.0f64, f64::max);
+        let discard_margin = 20.0 * TOL + max_wide;
+        let mut discard_face = vec![false; self.faces.len()];
+        let mut edge_needed: Option<Vec<bool>> = None;
+        if !self.mending && !self.debug {
+            let mut any_discard = false;
+            for gi in 0..self.faces.len() {
+                let f = &self.faces[gi];
+                let keep_out = if self.imprint {
+                    f.side == 0
+                } else {
+                    matches!((op, f.side), (BoolOp::Union, _) | (BoolOp::Subtract, 0))
+                };
+                if !keep_out
+                    && self.sections_on[gi].is_empty()
+                    && self.same_domain[gi].is_empty()
+                    && other_box[f.side].is_some_and(|ob| boxes_disjoint_tol((f.lo, f.hi), ob, discard_margin))
+                {
+                    discard_face[gi] = true;
+                    any_discard = true;
+                }
+            }
+            if any_discard {
+                let mut needed = vec![false; self.src.len()];
+                for (gi, f) in self.faces.iter().enumerate() {
+                    if !discard_face[gi] {
+                        for &(e, _, _) in &f.coedges {
+                            needed[e] = true;
+                        }
+                    }
+                }
+                for n in &mut needed[n_edges..] {
+                    *n = true;
+                }
+                edge_needed = Some(needed);
+            }
+        }
+        let (mut pieces, mut src_pieces) = self.split_edges(edge_needed.as_deref());
         if self.mending {
             let mut mended = false;
             for _ in 0..8 {
@@ -958,7 +1193,7 @@ impl Fuse {
                     break;
                 }
                 mended = true;
-                (pieces, src_pieces) = self.split_edges();
+                (pieces, src_pieces) = self.split_edges(None);
             }
             if !mended {
                 return Err(KernelError::new("no section is missing a piece"));
@@ -969,14 +1204,41 @@ impl Fuse {
             self.debug_loose_ends(&pieces, &src_pieces[..n_edges], &src_pieces[n_edges..]);
         }
         let mut subs = Vec::new();
+        let mut known_out: Vec<bool> = Vec::new();
         for gi in 0..self.faces.len() {
+            if discard_face[gi] {
+                continue;
+            }
+            let f = &self.faces[gi];
+            let disjoint = other_box[f.side].is_some_and(|ob| boxes_disjoint_tol((f.lo, f.hi), ob, 20.0 * TOL));
+            if disjoint && self.untouched(gi, &pieces, &src_pieces, &[]).is_some() {
+                let keep_out = if self.imprint {
+                    f.side == 0
+                } else {
+                    matches!((op, f.side), (BoolOp::Union, _) | (BoolOp::Subtract, 0))
+                };
+                if !keep_out {
+                    continue;
+                }
+                subs.extend(self.split_face(gi, &pieces, &src_pieces, &[])?);
+                known_out.resize(subs.len(), true);
+                continue;
+            }
             subs.extend(self.split_face(gi, &pieces, &src_pieces, &[])?);
+            known_out.resize(subs.len(), false);
         }
         if prof { eprintln!("  split_faces {:?}", clock.elapsed()); }
         let mut kept: Vec<SubFace> = Vec::new();
         // Each sub-face is classified on its own (on several threads, used in order), then
         // slivers take the class of the patch they belong to.
-        let probes = crate::par::map(&subs, |s| self.classify(s, &pieces));
+        let sub_idx: Vec<usize> = (0..subs.len()).collect();
+        let probes = crate::par::map(&sub_idx, |&i| {
+            if known_out[i] {
+                Ok(Probe { class: Class::Out, clear: f64::INFINITY })
+            } else {
+                self.classify(&subs[i], &pieces)
+            }
+        });
         let mut section = vec![false; pieces.len()];
         for list in &src_pieces[n_edges..] {
             for &(pid, _) in list {
@@ -1265,7 +1527,7 @@ impl Fuse {
                     return false;
                 }
                 let uv = f.uv(p);
-                f.surf.eval(uv.x, uv.y).distance(p) <= AT && (crate::uvpoly::loops_contain_cached(&f.loops, &f.cache, uv) != Some(false) || f.boundary_distance(p) <= AT)
+                f.surf.eval(uv.x, uv.y).distance(p) <= AT && (crate::uvpoly::loops_contain_cached(&f.loops, f.cache(), uv) != Some(false) || f.boundary_distance(p) <= AT)
             };
             let here: Vec<usize> = (0..self.faces.len()).filter(|&g| at(&self.faces[g])).collect();
             // Where faces of both lie in one surface, their edges carry on what sections begin.
@@ -1407,7 +1669,7 @@ impl Fuse {
                 // follows crossings, not touches, so the line is found directly.
                 for (an, sf) in [(fa, fb), (fb, fa)] {
                     let Surface::Spline(sp) = &sf.surf else { continue };
-                    for (p0, p1) in crate::ruling::tangent_rulings(&an.surf, sp, sf.poly.umin, sf.poly.umax) {
+                    for (p0, p1) in crate::ruling::tangent_rulings(&an.surf, sp, sf.poly().umin, sf.poly().umax) {
                         let (line, _, _) = crate::ruling::line_on(p0, p1, &[&fa.edges, &fb.edges]);
                         for (t0, t1) in trim(&line, fa, fb) {
                             let mid = line.eval(0.5 * (t0 + t1));
@@ -1456,7 +1718,7 @@ impl Fuse {
 
     // ---- step 2: split edges at shared vertices ----
 
-    fn split_edges(&mut self) -> (Vec<Piece>, Vec<Vec<(usize, bool)>>) {
+    fn split_edges(&mut self, needed: Option<&[bool]>) -> (Vec<Piece>, Vec<Vec<(usize, bool)>>) {
         let mut pieces: Vec<Piece> = Vec::new();
         let mut by_ends: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
         let mut src_pieces = Vec::with_capacity(self.src.len());
@@ -1465,8 +1727,13 @@ impl Fuse {
         let mut base = self.pool.pts.len();
         let mut by_x: Vec<(f64, usize)> = self.pool.pts.iter().enumerate().map(|(i, p)| (p.x, i)).collect();
         by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let max_wide_tol = self.pool.wide.iter().map(|&i| self.pool.tol[i]).fold(TOL, f64::max);
         let src = std::mem::take(&mut self.src);
         for (from, s) in src.iter().enumerate() {
+            if needed.is_some_and(|n| !n[from]) {
+                src_pieces.push(Vec::new());
+                continue;
+            }
             if self.pool.pts.len() > base + 256 {
                 base = self.pool.pts.len();
                 by_x = self.pool.pts.iter().enumerate().map(|(i, p)| (p.x, i)).collect();
@@ -1477,7 +1744,7 @@ impl Fuse {
             let (lo, hi) = src_box(s);
             // A vertex lies on the edge where their tolerances overlap (the edge's tube and the
             // vertex's ball): wider than `src_box`'s pad, the box grows to match.
-            let reach = s.tol.max(self.pool.wide.iter().map(|&i| self.pool.tol[i]).fold(TOL, f64::max));
+            let reach = s.tol.max(max_wide_tol);
             let g = v3(reach, reach, reach);
             let (lo, hi) = if reach > TOL { (lo - g, hi + g) } else { (lo, hi) };
             let first = by_x.partition_point(|&(x, _)| x < lo.x);
@@ -1499,11 +1766,18 @@ impl Fuse {
             let mut list = Vec::new();
             for w in ts.windows(2) {
                 let (t0, t1) = (w[0], w[1]);
-                let v0 = self.pool.add_tol(s.curve.eval(t0), s.tol);
-                let v1 = self.pool.add_tol(s.curve.eval(t1), s.tol);
-                let len = s.curve.length(t0, t1);
-                // (A stretch inside one wide vertex's ball is part of that vertex.)
-                if len <= TOL || (v0 == v1 && len <= 2.0 * self.pool.tol[v0]) {
+                let (p0, p1) = (s.curve.eval(t0), s.curve.eval(t1));
+                let v0 = self.pool.add_tol(p0, s.tol);
+                let v1 = self.pool.add_tol(p1, s.tol);
+                // Arc length >= chord length: skip expensive quadrature when endpoints already
+                // differ and sit farther apart than TOL.
+                let too_short = if v0 != v1 && p0.distance(p1) > TOL {
+                    false
+                } else {
+                    let len = s.curve.length(t0, t1);
+                    len <= TOL || (v0 == v1 && len <= 2.0 * self.pool.tol[v0])
+                };
+                if too_short {
                     continue;
                 }
                 let piece = Piece {
@@ -1570,7 +1844,7 @@ impl Fuse {
         [ia, ib].iter().all(|&gi| {
             let f = &self.faces[gi];
             let uv = f.uv(m);
-            crate::uvpoly::loops_contain_cached(&f.loops, &f.cache, uv) != Some(false) || f.boundary_distance(m) <= 10.0 * TOL
+            crate::uvpoly::loops_contain_cached(&f.loops, f.cache(), uv) != Some(false) || f.boundary_distance(m) <= 10.0 * TOL
         })
     }
 
@@ -1584,15 +1858,57 @@ impl Fuse {
         crate::budget::guard("rebuilding faces in a boolean")?;
         let f = &self.faces[gi];
         let whole = self.untouched(gi, pieces, src_pieces, extra);
-        if let Some((pids, ends)) = &whole
-            && let Some(w) = f.whole.get().filter(|w| w.ends == *ends)
-        {
-            let he = |&k: &usize| He { piece: pids[k], fwd: f.coedges[k].1, pc: w.pcs[k].clone() };
-            return Ok(w
-                .faces
-                .iter()
-                .map(|loops| SubFace { gi, sense: f.sense, loops: loops.iter().map(|l| l.iter().map(he).collect()).collect(), merged: f.merged.clone(), whole: w.faces.len() == 1 })
-                .collect());
+        if let Some((pids, ends)) = &whole {
+            if let Some(w) = f.whole.get().filter(|w| w.ends == *ends) {
+                let he = |&k: &usize| He { piece: pids[k], fwd: f.coedges[k].1, pc: w.pcs[k].clone() };
+                return Ok(w
+                    .faces
+                    .iter()
+                    .map(|loops| SubFace { gi, sense: f.sense, loops: loops.iter().map(|l| l.iter().map(he).collect()).collect(), merged: f.merged.clone(), whole: w.faces.len() == 1 })
+                    .collect());
+            }
+            // Fast path for simple untouched faces: if every original loop is a closed cycle of
+            // distinct vertices (in-degree 1, out-degree 1, no seams or merged vertices), the
+            // topology and pcurves are unchanged and we can skip pcurve_of + 2D UV trace.
+            if !f.loop_lens.is_empty() && f.loop_lens.iter().all(|&len| len >= 1) {
+                let mut seen_starts: std::collections::HashSet<usize, std::hash::BuildHasherDefault<IdHasher>> = std::collections::HashSet::with_capacity_and_hasher(f.coedges.len(), Default::default());
+                let mut simple = true;
+                let mut off = 0usize;
+                for &len in &f.loop_lens {
+                    for j in 0..len {
+                        let k = off + j;
+                        let k_next = off + (j + 1) % len;
+                        let (v0, v1) = pieces[pids[k]].ends(f.coedges[k].1);
+                        let (next_v0, _) = pieces[pids[k_next]].ends(f.coedges[k_next].1);
+                        if v1 != next_v0 || (len > 1 && v0 == v1) || !seen_starts.insert(v0) {
+                            simple = false;
+                            break;
+                        }
+                    }
+                    if !simple {
+                        break;
+                    }
+                    off += len;
+                }
+                if simple && off == f.coedges.len() {
+                    let mut orig_loops: Vec<Vec<usize>> = Vec::with_capacity(f.loop_lens.len());
+                    let mut loops: Vec<Vec<He>> = Vec::with_capacity(f.loop_lens.len());
+                    let mut o = 0usize;
+                    for &len in &f.loop_lens {
+                        orig_loops.push((o..o + len).collect());
+                        loops.push((o..o + len).map(|k| He { piece: pids[k], fwd: f.coedges[k].1, pc: f.coedges[k].2.clone() }).collect());
+                        o += len;
+                    }
+                    let _ = f.whole.set(Whole {
+                        ends: ends.clone(),
+                        pcs: f.coedges.iter().map(|c| c.2.clone()).collect(),
+                        faces: vec![orig_loops],
+                        probe: std::sync::OnceLock::new(),
+                    });
+                    let is_whole = f.whole.get().is_some_and(|w| w.ends == *ends);
+                    return Ok(vec![SubFace { gi, sense: f.sense, loops, merged: f.merged.clone(), whole: is_whole }]);
+                }
+            }
         }
         let fail = |m: String| {
             KernelError::new(format!("could not rebuild face {}: {m}", f.tag))
@@ -1797,6 +2113,27 @@ impl Fuse {
             && let Ok(inside) = self.point_inside(1 - f.side, f.surf.eval(uv.x, uv.y))
         {
             return Ok(Probe { class: if inside { Class::In } else { Class::Out }, clear });
+        }
+        // An untouched face whose box clears every face box of the other body by 20*TOL cannot
+        // meet or graze the other body anywhere: any vertex of the face has the same Inside/Out
+        // class as every interior point, without building UV loops, FacePoly, or contain_cache.
+        if s.whole
+            && self.sections_on[s.gi].is_empty()
+            && self.same_domain[s.gi].is_empty()
+            && {
+                let pad = v3(20.0 * TOL, 20.0 * TOL, 20.0 * TOL);
+                let fb = (f.lo - pad, f.hi + pad);
+                !self.trees[1 - f.side].any_overlap(|lo, hi| boxes_meet(&(lo, hi), &fb))
+            }
+            && let Some(h) = s.loops.first().and_then(|l| l.first())
+        {
+            let p = self.pool.pts[pieces[h.piece].v0];
+            if let Ok(inside) = self.point_inside(1 - f.side, p) {
+                if self.debug {
+                    eprintln!("classify {} (clear-box) at {p:?}: inside {inside}", f.tag);
+                }
+                return Ok(Probe { class: if inside { Class::In } else { Class::Out }, clear: f64::INFINITY });
+            }
         }
         let loops: Vec<UvLoop> = s
             .loops
@@ -2056,7 +2393,7 @@ impl Fuse {
                 }
                 let uv = g.uv(q);
                 g.surf.eval(uv.x, uv.y).distance(q) <= tol
-                    && (g.boundary_distance(q) <= tol || crate::uvpoly::loops_contain_cached(&g.loops, &g.cache, uv) != Some(false))
+                    && (g.boundary_distance(q) <= tol || crate::uvpoly::loops_contain_cached(&g.loops, g.cache(), uv) != Some(false))
             })
         })
     }
@@ -2127,7 +2464,7 @@ impl Fuse {
                 break;
             }
             // Out along the chord until outside the face, then back to its edge by halving.
-            let reach = 2.0 * ((f.poly.umax - f.poly.umin).hypot(f.poly.vmax - f.poly.vmin)).max(d.length());
+            let reach = 2.0 * ((f.poly().umax - f.poly().umin).hypot(f.poly().vmax - f.poly().vmin)).max(d.length());
             let (mut lo, mut hi) = (1.0, 2.0);
             while inside(uq + d * hi) {
                 lo = hi;
@@ -3299,6 +3636,36 @@ impl FaceTree {
         self.build(from + half, to);
     }
 
+    fn root_box(&self) -> Option<(Vec3, Vec3)> {
+        self.nodes.first().map(|n| (n.lo, n.hi))
+    }
+
+    /// Whether any face box in the tree satisfies `meets` (stops on the first hit, zero alloc).
+    fn any_overlap(&self, meets: impl Fn(Vec3, Vec3) -> bool) -> bool {
+        let mut stack = [0u32; 64];
+        let mut n = usize::from(!self.nodes.is_empty());
+        while n > 0 {
+            n -= 1;
+            let k = stack[n] as usize;
+            let node = &self.nodes[k];
+            if !meets(node.lo, node.hi) {
+                continue;
+            }
+            if node.second == 0 {
+                if self.order[node.from as usize..node.to as usize]
+                    .iter()
+                    .any(|&i| meets(self.boxes[i as usize].0, self.boxes[i as usize].1))
+                {
+                    return true;
+                }
+            } else {
+                (stack[n], stack[n + 1]) = (node.second, k as u32 + 1);
+                n += 2;
+            }
+        }
+        false
+    }
+
     /// The faces whose boxes `meets` takes (a box in a box it takes must not be needed where
     /// the outer one is refused), into `out`.
     fn find(&self, meets: impl Fn(Vec3, Vec3) -> bool, out: &mut Vec<u32>) {
@@ -3379,7 +3746,7 @@ fn point_inside(faces: &[FaceData], tree: &FaceTree, p: Vec3) -> Result<bool, Ke
                 if f.surf.eval(uv.x, uv.y).distance(q) > 10.0 * TOL {
                     continue;
                 }
-                match crate::uvpoly::loops_contain_cached(&f.loops, &f.cache, uv) {
+                match crate::uvpoly::loops_contain_cached(&f.loops, f.cache(), uv) {
                     Some(true) => wind += if along > 0.0 { 1 } else { -1 },
                     Some(false) => {}
                     None => continue 'dir,
@@ -4215,7 +4582,8 @@ pub fn contacts(b: &Body) -> Vec<Contact> {
         return out;
     }
     let ns = b.shells.len();
-    let faces: Vec<FaceData> = (0..b.faces.len()).map(|i| FaceData::new(b, 0, FaceId(i as u32), 0)).collect();
+    let mut edge_exact: Vec<Option<(Vec3, Vec3)>> = vec![None; b.edges.len()];
+    let faces: Vec<FaceData> = (0..b.faces.len()).map(|i| FaceData::new(b, 0, FaceId(i as u32), 0, None, false, None, &mut edge_exact)).collect();
     let shell_of = |f: usize| b.faces[f].shell.ix();
     let mut boxes = vec![(v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)); ns];
     for (i, f) in faces.iter().enumerate() {

@@ -52,55 +52,237 @@ impl ThreadRec {
 // ---------------------------------------------------------------------------------------
 // Rays against a mesh
 
+/// Pre-packed triangle vertices in BVH leaf order (a, b - a, c - a, original triangle index).
+#[derive(Clone, Copy)]
+struct PackedTri {
+    a: Vec3,
+    e1: Vec3,
+    e2: Vec3,
+    idx: u32,
+}
+
 /// Triangles of a mesh in a bounding-volume tree, for rays.
 pub(crate) struct Bvh {
     pub m: Mesh,
     nodes: Vec<Node>,
-    order: Vec<u32>,
+    tris: Vec<PackedTri>,
 }
 
+static PART_BVHS: crate::kept::Kept<Bvh> = crate::kept::Kept::new(256);
+
+/// Tessellate `b` with `params` and build its `Bvh`, reusing a cached `Arc<Bvh>` keyed by
+/// `(body_key, chord_tol, max_angle)` across phases (`overlaps` <-> `motion`) and across
+/// one-line edit rebuilds for unchanged parts.
+pub(crate) fn cached_bvh(b: &Body, bk: crate::reads::Key, params: &MeshParams) -> std::sync::Arc<Bvh> {
+    let mut k = crate::kept::Key::new(0x4256_4831);
+    k.word(bk.0);
+    k.word(bk.1);
+    k.num(params.chord_tol);
+    k.num(params.max_angle);
+    PART_BVHS.get(k, || Bvh::new(ploceus_kernel::tessellate(b, params)), |_| true)
+}
+
+/// Compact 32-byte BVH node (2 nodes per 64-byte cache line) with conservative outward-rounded
+/// single-precision bounds. Left child of inner node `k` is always `k + 1`; right child is `a`.
+#[derive(Clone, Copy)]
 struct Node {
-    lo: Vec3,
-    hi: Vec3,
-    /// A leaf holds `n` triangles from `order[a..]`; an inner node (n = 0) has children `a`, `b`.
+    lo: [f32; 3],
+    hi: [f32; 3],
+    /// A leaf holds `n` triangles from `tris[a..]`; an inner node (`n == 0`) has children `k + 1` and `a`.
     a: u32,
-    b: u32,
     n: u32,
+}
+
+#[inline(always)]
+fn lo_f32(p: Vec3) -> [f32; 3] {
+    [(p.x as f32).next_down(), (p.y as f32).next_down(), (p.z as f32).next_down()]
+}
+
+#[inline(always)]
+fn hi_f32(p: Vec3) -> [f32; 3] {
+    [(p.x as f32).next_up(), (p.y as f32).next_up(), (p.z as f32).next_up()]
+}
+
+impl Node {
+    #[inline(always)]
+    fn lo_v3(&self) -> Vec3 {
+        v3(self.lo[0] as f64, self.lo[1] as f64, self.lo[2] as f64)
+    }
+    #[inline(always)]
+    fn hi_v3(&self) -> Vec3 {
+        v3(self.hi[0] as f64, self.hi[1] as f64, self.hi[2] as f64)
+    }
+}
+
+#[inline(always)]
+fn safe_inv(x: f64) -> f64 {
+    if x.abs() < 1e-150 {
+        if x.is_sign_negative() { -1e150 } else { 1e150 }
+    } else {
+        1.0 / x
+    }
+}
+
+/// Precomputed per-triangle bounds & centroid for fast O(N) SAH-binned BVH construction.
+struct BuildTri {
+    lo: [f32; 3],
+    hi: [f32; 3],
+    c: [f32; 3],
+    idx: u32,
+}
+
+#[inline(always)]
+fn half_area_f32(lo: [f32; 3], hi: [f32; 3]) -> f32 {
+    let dx = hi[0] - lo[0];
+    let dy = hi[1] - lo[1];
+    let dz = hi[2] - lo[2];
+    dx * (dy + dz) + dy * dz
 }
 
 impl Bvh {
     pub(crate) fn new(m: Mesh) -> Bvh {
-        let mut order: Vec<u32> = (0..m.triangles.len() as u32).collect();
-        let cent: Vec<Vec3> = m.triangles.iter().map(|t| (m.positions[t[0] as usize] + m.positions[t[1] as usize] + m.positions[t[2] as usize]) / 3.0).collect();
-        let mut nodes = Vec::new();
-        if !order.is_empty() {
-            let n = order.len();
-            Self::build(&m, &cent, &mut order, 0, n, &mut nodes);
+        let mut items: Vec<BuildTri> = m
+            .triangles
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let p0 = m.positions[t[0] as usize];
+                let p1 = m.positions[t[1] as usize];
+                let p2 = m.positions[t[2] as usize];
+                let lo = p0.min(p1).min(p2);
+                let hi = p0.max(p1).max(p2);
+                let pad = v3(1e-9, 1e-9, 1e-9);
+                let c = (lo + hi) * 0.5;
+                BuildTri {
+                    lo: lo_f32(lo - pad),
+                    hi: hi_f32(hi + pad),
+                    c: [c.x as f32, c.y as f32, c.z as f32],
+                    idx: i as u32,
+                }
+            })
+            .collect();
+        let mut nodes = Vec::with_capacity(items.len().saturating_mul(2).min(1 << 20));
+        if !items.is_empty() {
+            Self::build(&mut items, 0, &mut nodes, 0);
         }
-        Bvh { m, nodes, order }
+        let tris: Vec<PackedTri> = items
+            .iter()
+            .map(|bt| {
+                let tri = m.triangles[bt.idx as usize];
+                let a = m.positions[tri[0] as usize];
+                let b = m.positions[tri[1] as usize];
+                let c = m.positions[tri[2] as usize];
+                PackedTri { a, e1: b - a, e2: c - a, idx: bt.idx }
+            })
+            .collect();
+        Bvh { m, nodes, tris }
     }
 
-    fn build(m: &Mesh, cent: &[Vec3], order: &mut [u32], start: usize, end: usize, nodes: &mut Vec<Node>) -> u32 {
-        let (mut lo, mut hi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
-        for &t in &order[start..end] {
-            for &i in &m.triangles[t as usize] {
-                let p = m.positions[i as usize];
-                lo = lo.min(p);
-                hi = hi.max(p);
+    fn build(items: &mut [BuildTri], base: usize, nodes: &mut Vec<Node>, depth: usize) -> u32 {
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        let mut clo = [f32::INFINITY; 3];
+        let mut chi = [f32::NEG_INFINITY; 3];
+        for bt in items.iter() {
+            for k in 0..3 {
+                if bt.lo[k] < lo[k] { lo[k] = bt.lo[k]; }
+                if bt.hi[k] > hi[k] { hi[k] = bt.hi[k]; }
+                if bt.c[k] < clo[k] { clo[k] = bt.c[k]; }
+                if bt.c[k] > chi[k] { chi[k] = bt.c[k]; }
             }
         }
         let id = nodes.len() as u32;
-        nodes.push(Node { lo, hi, a: start as u32, b: 0, n: (end - start) as u32 });
-        if end - start <= 4 {
+        let len = items.len();
+        nodes.push(Node { lo, hi, a: base as u32, n: len as u32 });
+        if len <= 4 || depth >= 60 {
             return id;
         }
-        let ext = hi - lo;
-        let axis = if ext.x >= ext.y && ext.x >= ext.z { 0 } else if ext.y >= ext.z { 1 } else { 2 };
-        let mid = (start + end) / 2;
-        order[start..end].select_nth_unstable_by(mid - start, |&p, &q| cent[p as usize][axis].total_cmp(&cent[q as usize][axis]));
-        let a = Self::build(m, cent, order, start, mid, nodes);
-        let b = Self::build(m, cent, order, mid, end, nodes);
-        nodes[id as usize] = Node { lo, hi, a, b, n: 0 };
+        // 8-bin Surface Area Heuristic split across all 3 axes for tight CAD BVH boxes
+        // (separating giant planar triangles from dense small fillet triangles).
+        const BINS: usize = 8;
+        let mut best_cost = f32::INFINITY;
+        let mut best_axis = 0usize;
+        let mut best_split = 0.0f32;
+        for axis in 0..3 {
+            let ext = chi[axis] - clo[axis];
+            if ext <= 1e-12 {
+                continue;
+            }
+            let mut count = [0u32; BINS];
+            let mut blo = [[f32::INFINITY; 3]; BINS];
+            let mut bhi = [[f32::NEG_INFINITY; 3]; BINS];
+            let scale = BINS as f32 / ext;
+            let origin = clo[axis];
+            for bt in items.iter() {
+                let b = (((bt.c[axis] - origin) * scale) as usize).min(BINS - 1);
+                count[b] += 1;
+                for k in 0..3 {
+                    if bt.lo[k] < blo[b][k] { blo[b][k] = bt.lo[k]; }
+                    if bt.hi[k] > bhi[b][k] { bhi[b][k] = bt.hi[k]; }
+                }
+            }
+            // Prefix from right (BINS-1 down to 1).
+            let mut r_area = [0.0f32; BINS - 1];
+            let mut r_cnt = [0u32; BINS - 1];
+            let mut rlo = [f32::INFINITY; 3];
+            let mut rhi = [f32::NEG_INFINITY; 3];
+            let mut rc = 0u32;
+            for i in (1..BINS).rev() {
+                rc += count[i];
+                if count[i] > 0 {
+                    for k in 0..3 {
+                        if blo[i][k] < rlo[k] { rlo[k] = blo[i][k]; }
+                        if bhi[i][k] > rhi[k] { rhi[k] = bhi[i][k]; }
+                    }
+                }
+                r_cnt[i - 1] = rc;
+                r_area[i - 1] = if rc > 0 { half_area_f32(rlo, rhi) } else { 0.0 };
+            }
+            let mut llo = [f32::INFINITY; 3];
+            let mut lhi = [f32::NEG_INFINITY; 3];
+            let mut lc = 0u32;
+            for i in 0..BINS - 1 {
+                lc += count[i];
+                if count[i] > 0 {
+                    for k in 0..3 {
+                        if blo[i][k] < llo[k] { llo[k] = blo[i][k]; }
+                        if bhi[i][k] > lhi[k] { lhi[k] = bhi[i][k]; }
+                    }
+                }
+                let rc = r_cnt[i];
+                if lc > 0 && rc > 0 {
+                    let cost = lc as f32 * half_area_f32(llo, lhi) + rc as f32 * r_area[i];
+                    if cost < best_cost {
+                        best_cost = cost;
+                        best_axis = axis;
+                        best_split = origin + ext * ((i + 1) as f32 / BINS as f32);
+                    }
+                }
+            }
+        }
+        let mid = if best_cost.is_finite() {
+            let mut i = 0usize;
+            let mut j = len;
+            while i < j {
+                if items[i].c[best_axis] < best_split {
+                    i += 1;
+                } else {
+                    j -= 1;
+                    items.swap(i, j);
+                }
+            }
+            if i == 0 || i == len { len / 2 } else { i }
+        } else {
+            let ext = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+            let axis = if ext[0] >= ext[1] && ext[0] >= ext[2] { 0 } else if ext[1] >= ext[2] { 1 } else { 2 };
+            let m = len / 2;
+            items.select_nth_unstable_by(m, |p, q| p.c[axis].total_cmp(&q.c[axis]));
+            m
+        };
+        let (left, right) = items.split_at_mut(mid);
+        let _left_id = Self::build(left, base, nodes, depth + 1);
+        let right_id = Self::build(right, base + mid, nodes, depth + 1);
+        nodes[id as usize] = Node { lo, hi, a: right_id, n: 0 };
         id
     }
 
@@ -116,48 +298,156 @@ impl Bvh {
 
     /// As `first_hit_before`, for triangles `keep` accepts only (those the ray enters, say).
     pub(crate) fn first_hit_where(&self, o: Vec3, d: Vec3, tmin: f64, tmax: f64, keep: impl Fn(usize) -> bool) -> Option<(f64, usize)> {
-        let mut best: Option<(f64, usize)> = None;
         if self.nodes.is_empty() {
             return None;
         }
-        let inv = v3(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
-        // The nearer child first, so a hit there spares opening the farther one. (The tree is
-        // split at the middle, so its depth is at most 32 and the stack never fills.)
-        let mut stack = [(0u32, 0.0f64); 64];
+        let mut best: Option<(f64, usize)> = None;
+        let mut limit = tmax;
+        let inv = v3(safe_inv(d.x), safe_inv(d.y), safe_inv(d.z));
+        let mut stack = [(0u32, 0.0f64); 128];
         let mut top = 0;
-        if let Some(t) = slab_at(o, inv, self.nodes[0].lo, self.nodes[0].hi, tmax) {
+        let root = &self.nodes[0];
+        if let Some(t) = slab_at(o, inv, root.lo, root.hi, limit) {
             stack[0] = (0, t);
             top = 1;
         }
         while top > 0 {
             top -= 1;
             let (k, t0) = stack[top];
-            let limit = best.map_or(tmax, |b| b.0);
             if t0 > limit {
                 continue;
             }
             let nd = &self.nodes[k as usize];
             if nd.n == 0 {
-                let at = |c: u32| slab_at(o, inv, self.nodes[c as usize].lo, self.nodes[c as usize].hi, limit).map(|t| (c, t));
-                let (near, far) = match (at(nd.a), at(nd.b)) {
-                    (Some(a), Some(b)) if a.1 <= b.1 => (Some(a), Some(b)),
-                    (a, b) => (b, a),
-                };
-                for c in [far, near].into_iter().flatten() {
-                    stack[top] = c;
-                    top += 1;
+                let left = k + 1;
+                let right = nd.a;
+                let na = &self.nodes[left as usize];
+                let nb = &self.nodes[right as usize];
+                let ta = slab_at(o, inv, na.lo, na.hi, limit);
+                let tb = slab_at(o, inv, nb.lo, nb.hi, limit);
+                match (ta, tb) {
+                    (Some(a), Some(b)) => {
+                        if a <= b {
+                            stack[top] = (right, b);
+                            stack[top + 1] = (left, a);
+                        } else {
+                            stack[top] = (left, a);
+                            stack[top + 1] = (right, b);
+                        }
+                        top += 2;
+                    }
+                    (Some(a), None) => {
+                        stack[top] = (left, a);
+                        top += 1;
+                    }
+                    (None, Some(b)) => {
+                        stack[top] = (right, b);
+                        top += 1;
+                    }
+                    (None, None) => {}
                 }
                 continue;
             }
-            for &t in &self.order[nd.a as usize..(nd.a + nd.n) as usize] {
-                let tri = self.m.triangles[t as usize].map(|i| self.m.positions[i as usize]);
-                if let Some(s) = ray_triangle(o, d, tri)
+            let start = nd.a as usize;
+            let end = start + nd.n as usize;
+            for tri in &self.tris[start..end] {
+                if let Some(s) = ray_packed(o, d, tri)
                     && s > tmin
-                    && s < tmax
-                    && best.is_none_or(|b| s < b.0)
-                    && keep(t as usize)
+                    && s < limit
+                    && keep(tri.idx as usize)
                 {
-                    best = Some((s, t as usize));
+                    limit = s;
+                    best = Some((s, tri.idx as usize));
+                }
+            }
+        }
+        best
+    }
+
+    /// Segment query `a -> b` (`dir = (b - a) / len`, `len > 0`): returns the earliest hit in
+    /// `(tmin, len)` accepted by `keep`, using a fast segment AABB pre-filter before `slab_at`.
+    pub(crate) fn first_hit_segment(
+        &self,
+        a: Vec3,
+        b: Vec3,
+        dir: Vec3,
+        len: f64,
+        tmin: f64,
+        keep: impl Fn(usize) -> bool,
+    ) -> Option<(f64, usize)> {
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let slo = lo_f32(a.min(b));
+        let shi = hi_f32(a.max(b));
+        let root = &self.nodes[0];
+        if shi[0] < root.lo[0] || slo[0] > root.hi[0] || shi[1] < root.lo[1] || slo[1] > root.hi[1] || shi[2] < root.lo[2] || slo[2] > root.hi[2] {
+            return None;
+        }
+        let mut best: Option<(f64, usize)> = None;
+        let mut limit = len;
+        let inv = v3(safe_inv(dir.x), safe_inv(dir.y), safe_inv(dir.z));
+        let mut stack = [(0u32, 0.0f64); 128];
+        let mut top = 0;
+        if let Some(t) = slab_at(a, inv, root.lo, root.hi, limit) {
+            stack[0] = (0, t);
+            top = 1;
+        }
+        while top > 0 {
+            top -= 1;
+            let (k, t0) = stack[top];
+            if t0 > limit {
+                continue;
+            }
+            let nd = &self.nodes[k as usize];
+            if nd.n == 0 {
+                let left = k + 1;
+                let right = nd.a;
+                let na = &self.nodes[left as usize];
+                let nb = &self.nodes[right as usize];
+                let ta = if shi[0] >= na.lo[0] && slo[0] <= na.hi[0] && shi[1] >= na.lo[1] && slo[1] <= na.hi[1] && shi[2] >= na.lo[2] && slo[2] <= na.hi[2] {
+                    slab_at(a, inv, na.lo, na.hi, limit)
+                } else {
+                    None
+                };
+                let tb = if shi[0] >= nb.lo[0] && slo[0] <= nb.hi[0] && shi[1] >= nb.lo[1] && slo[1] <= nb.hi[1] && shi[2] >= nb.lo[2] && slo[2] <= nb.hi[2] {
+                    slab_at(a, inv, nb.lo, nb.hi, limit)
+                } else {
+                    None
+                };
+                match (ta, tb) {
+                    (Some(ta), Some(tb)) => {
+                        if ta <= tb {
+                            stack[top] = (right, tb);
+                            stack[top + 1] = (left, ta);
+                        } else {
+                            stack[top] = (left, ta);
+                            stack[top + 1] = (right, tb);
+                        }
+                        top += 2;
+                    }
+                    (Some(ta), None) => {
+                        stack[top] = (left, ta);
+                        top += 1;
+                    }
+                    (None, Some(tb)) => {
+                        stack[top] = (right, tb);
+                        top += 1;
+                    }
+                    (None, None) => {}
+                }
+                continue;
+            }
+            let start = nd.a as usize;
+            let end = start + nd.n as usize;
+            for tri in &self.tris[start..end] {
+                if let Some(s) = ray_packed(a, dir, tri)
+                    && s > tmin
+                    && s < limit
+                    && keep(tri.idx as usize)
+                {
+                    limit = s;
+                    best = Some((s, tri.idx as usize));
                 }
             }
         }
@@ -171,32 +461,47 @@ impl Bvh {
         if self.nodes.is_empty() {
             return 0;
         }
-        let inv = v3(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
+        let inv = v3(safe_inv(d.x), safe_inv(d.y), safe_inv(d.z));
         let mut n = 0;
-        // (As deep as `first_hit_where`'s at most.)
-        let mut stack = [0u32; 64];
+        let mut stack = [0u32; 128];
         let mut top = 1;
         while top > 0 {
             top -= 1;
-            let nd = &self.nodes[stack[top] as usize];
+            let k = stack[top];
+            let nd = &self.nodes[k as usize];
             if !slab(o, inv, nd.lo, nd.hi, f64::INFINITY) {
                 continue;
             }
             if nd.n == 0 {
-                stack[top] = nd.a;
-                stack[top + 1] = nd.b;
+                stack[top] = k + 1;
+                stack[top + 1] = nd.a;
                 top += 2;
                 continue;
             }
-            for &t in &self.order[nd.a as usize..(nd.a + nd.n) as usize] {
-                let tri = self.m.triangles[t as usize].map(|i| self.m.positions[i as usize]);
-                if ray_triangle(o, d, tri).is_some_and(|s| s > tmin) {
+            let start = nd.a as usize;
+            let end = start + nd.n as usize;
+            for tri in &self.tris[start..end] {
+                if ray_packed(o, d, tri).is_some_and(|s| s > tmin) {
                     n += 1;
                 }
             }
         }
         n
     }
+}
+
+/// Transform an AABB `[lo, hi]` by rigid map `map` (origin + 3 basis columns) into an AABB.
+#[inline]
+fn xform_box(lo: Vec3, hi: Vec3, orig: Vec3, ax: Vec3, ay: Vec3, az: Vec3) -> (Vec3, Vec3) {
+    let c = (lo + hi) * 0.5;
+    let e = (hi - lo) * 0.5;
+    let nc = orig + ax * c.x + ay * c.y + az * c.z;
+    let ne = v3(
+        ax.x.abs() * e.x + ay.x.abs() * e.y + az.x.abs() * e.z,
+        ax.y.abs() * e.x + ay.y.abs() * e.y + az.y.abs() * e.z,
+        ax.z.abs() * e.x + ay.z.abs() * e.y + az.z.abs() * e.z,
+    );
+    (nc - ne, nc + ne)
 }
 
 /// Whether two bodies may share space: some edge of one mesh crosses a triangle of the
@@ -210,83 +515,120 @@ pub(crate) fn meshes_may_overlap(ta: &Bvh, tb: &Bvh) -> bool {
 /// As `meshes_may_overlap`, with `xf_a` and `xf_b` placing each mesh's local frame in world space.
 /// Avoids rebuilding BVHs or running exact B-rep booleans across motion sweeps where parts do not meet.
 pub(crate) fn meshes_may_overlap_posed(ta: &Bvh, xf_a: &Frame, tb: &Bvh, xf_b: &Frame) -> bool {
-    let a_to_b = |p: Vec3| xf_b.to_local(xf_a.to_world(p));
-    // Boxes first: `a`'s box, as it lies in `b`'s coordinates, clear of `b`'s.
-    if let (Some((alo, ahi)), Some((blo, bhi))) = (crate::mesh_box(&ta.m), crate::mesh_box(&tb.m)) {
-        let corners = (0..8).map(|k| a_to_b(v3(if k & 1 == 0 { alo.x } else { ahi.x }, if k & 2 == 0 { alo.y } else { ahi.y }, if k & 4 == 0 { alo.z } else { ahi.z })));
-        let (lo, hi) = corners.fold((v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)), |(l, h), p| (l.min(p), h.max(p)));
-        if (0..3).any(|k| lo[k] > bhi[k] || blo[k] > hi[k]) {
-            return false;
-        }
+    if ta.nodes.is_empty() || tb.nodes.is_empty() {
+        return false;
     }
-    let b_to_a = |p: Vec3| xf_a.to_local(xf_b.to_world(p));
-    let crosses = |m: &Mesh, other: &Bvh, map: &dyn Fn(Vec3) -> Vec3| {
-        m.triangles.iter().any(|t| {
-            (0..3).any(|k| {
-                let (u, v) = (t[k], t[(k + 1) % 3]);
-                // Each edge is shared by two triangles: test it once.
-                if u >= v {
-                    return false;
+    let compose = |src: &Frame, dst: &Frame| -> (Vec3, Vec3, Vec3, Vec3) {
+        let orig = dst.to_local(src.origin);
+        let ax = v3(src.x.dot(dst.x), src.x.dot(dst.y), src.x.dot(dst.z));
+        let ay = v3(src.y.dot(dst.x), src.y.dot(dst.y), src.y.dot(dst.z));
+        let az = v3(src.z.dot(dst.x), src.z.dot(dst.y), src.z.dot(dst.z));
+        (orig, ax, ay, az)
+    };
+    let (ab_o, ab_x, ab_y, ab_z) = compose(xf_a, xf_b);
+    let (alo, ahi) = xform_box(ta.nodes[0].lo_v3(), ta.nodes[0].hi_v3(), ab_o, ab_x, ab_y, ab_z);
+    let (blo, bhi) = (tb.nodes[0].lo_v3(), tb.nodes[0].hi_v3());
+    if alo.x > bhi.x || blo.x > ahi.x || alo.y > bhi.y || blo.y > ahi.y || alo.z > bhi.z || blo.z > ahi.z {
+        return false;
+    }
+    let (ba_o, ba_x, ba_y, ba_z) = compose(xf_b, xf_a);
+    let crosses = |src: &Bvh, dst: &Bvh, o: Vec3, ax: Vec3, ay: Vec3, az: Vec3| -> bool {
+        let (dlo, dhi) = (dst.nodes[0].lo_v3(), dst.nodes[0].hi_v3());
+        let map = |p: Vec3| o + ax * p.x + ay * p.y + az * p.z;
+        let mut stack = [0u32; 128];
+        let mut top = 1usize;
+        while top > 0 {
+            top -= 1;
+            let k = stack[top];
+            let nd = &src.nodes[k as usize];
+            let (nlo, nhi) = xform_box(nd.lo_v3(), nd.hi_v3(), o, ax, ay, az);
+            if nlo.x > dhi.x || dlo.x > nhi.x || nlo.y > dhi.y || dlo.y > nhi.y || nlo.z > dhi.z || dlo.z > nhi.z {
+                continue;
+            }
+            if nd.n == 0 {
+                stack[top] = k + 1;
+                stack[top + 1] = nd.a;
+                top += 2;
+                continue;
+            }
+            let start = nd.a as usize;
+            let end = start + nd.n as usize;
+            for pt in &src.tris[start..end] {
+                let t = src.m.triangles[pt.idx as usize];
+                for k in 0..3 {
+                    let (u, v) = (t[k], t[(k + 1) % 3]);
+                    // Each edge is shared by two triangles: test it once.
+                    if u >= v {
+                        continue;
+                    }
+                    let (p, q) = (map(src.m.positions[u as usize]), map(src.m.positions[v as usize]));
+                    if p.x.max(q.x) < dlo.x || p.x.min(q.x) > dhi.x || p.y.max(q.y) < dlo.y || p.y.min(q.y) > dhi.y || p.z.max(q.z) < dlo.z || p.z.min(q.z) > dhi.z {
+                        continue;
+                    }
+                    if dst.first_hit_segment(p, q, q - p, 1.0 - 1e-9, 1e-9, |_| true).is_some() {
+                        return true;
+                    }
                 }
-                let (p, q) = (map(m.positions[u as usize]), map(m.positions[v as usize]));
-                other.first_hit_before(p, q - p, 1e-9, 1.0 - 1e-9).is_some()
-            })
-        })
+            }
+        }
+        false
     };
     // A point just inside one, tested against the other by ray parity (an odd direction, so
     // the ray does not run along edges).
-    let inside = |m: &Mesh, other: &Bvh, map: &dyn Fn(Vec3) -> Vec3| {
-        let Some(t) = m.triangles.first() else { return false };
-        let [p, q, r] = t.map(|i| map(m.positions[i as usize]));
+    let inside = |src: &Bvh, dst: &Bvh, o: Vec3, ax: Vec3, ay: Vec3, az: Vec3| {
+        let Some(t) = src.m.triangles.first() else { return false };
+        let map = |p: Vec3| o + ax * p.x + ay * p.y + az * p.z;
+        let [p, q, r] = t.map(|i| map(src.m.positions[i as usize]));
         let Some(n) = (q - p).cross(r - p).try_normalized() else { return false };
-        let o = (p + q + r) / 3.0 - n * 1e-3;
-        other.count_hits(o, v3(0.5773, 0.5774, 0.5775), 0.0) % 2 == 1
+        let pt = (p + q + r) / 3.0 - n * 1e-3;
+        dst.count_hits(pt, v3(0.5773, 0.5774, 0.5775), 0.0) % 2 == 1
     };
-    crosses(&ta.m, tb, &a_to_b) || crosses(&tb.m, ta, &b_to_a) || inside(&ta.m, tb, &a_to_b) || inside(&tb.m, ta, &b_to_a)
+    crosses(ta, tb, ab_o, ab_x, ab_y, ab_z)
+        || crosses(tb, ta, ba_o, ba_x, ba_y, ba_z)
+        || inside(ta, tb, ab_o, ab_x, ab_y, ab_z)
+        || inside(tb, ta, ba_o, ba_x, ba_y, ba_z)
 }
 
-fn slab(o: Vec3, inv: Vec3, lo: Vec3, hi: Vec3, limit: f64) -> bool {
+#[inline(always)]
+fn slab(o: Vec3, inv: Vec3, lo: [f32; 3], hi: [f32; 3], limit: f64) -> bool {
     slab_at(o, inv, lo, hi, limit).is_some()
 }
 
 /// Where the ray enters the box (0 from inside), when that is before `limit`.
+/// Boxes are pre-padded and outward-rounded at build time, and `inv` is finite, so branchless
+/// `min`/`max` produces exact, NaN-free slab bounds.
 #[inline(always)]
-fn slab_at(o: Vec3, inv: Vec3, lo: Vec3, hi: Vec3, limit: f64) -> Option<f64> {
-    // Axis by axis (written out: this is the inner loop of every ray test).
-    #[inline(always)]
-    fn axis(t0: &mut f64, t1: &mut f64, lo: f64, hi: f64, o: f64, inv: f64) -> bool {
-        let (a, b) = ((lo - 1e-9 - o) * inv, (hi + 1e-9 - o) * inv);
-        let (a, b) = if a <= b { (a, b) } else { (b, a) };
-        if a.is_nan() || b.is_nan() {
-            return true;
-        }
-        *t0 = t0.max(a);
-        *t1 = t1.min(b);
-        *t0 <= *t1
-    }
-    let (mut t0, mut t1) = (0.0f64, limit);
-    (axis(&mut t0, &mut t1, lo.x, hi.x, o.x, inv.x) && axis(&mut t0, &mut t1, lo.y, hi.y, o.y, inv.y) && axis(&mut t0, &mut t1, lo.z, hi.z, o.z, inv.z)).then_some(t0)
+fn slab_at(o: Vec3, inv: Vec3, lo: [f32; 3], hi: [f32; 3], limit: f64) -> Option<f64> {
+    let ax = (lo[0] as f64 - o.x) * inv.x;
+    let bx = (hi[0] as f64 - o.x) * inv.x;
+    let ay = (lo[1] as f64 - o.y) * inv.y;
+    let by = (hi[1] as f64 - o.y) * inv.y;
+    let az = (lo[2] as f64 - o.z) * inv.z;
+    let bz = (hi[2] as f64 - o.z) * inv.z;
+    let t0 = 0.0f64.max(ax.min(bx)).max(ay.min(by)).max(az.min(bz));
+    let t1 = limit.min(ax.max(bx)).min(ay.max(by)).min(az.max(bz));
+    (t0 <= t1).then_some(t0)
 }
 
-fn ray_triangle(o: Vec3, d: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f64> {
-    let (e1, e2) = (b - a, c - a);
-    let p = d.cross(e2);
-    let det = e1.dot(p);
+#[inline(always)]
+fn ray_packed(o: Vec3, d: Vec3, tri: &PackedTri) -> Option<f64> {
+    let p = d.cross(tri.e2);
+    let det = tri.e1.dot(p);
     if det.abs() < 1e-14 {
         return None;
     }
     let inv = 1.0 / det;
-    let s = o - a;
+    let s = o - tri.a;
     let u = s.dot(p) * inv;
-    if !(-1e-9..=1.0 + 1e-9).contains(&u) {
+    if u < -1e-9 || u > 1.0 + 1e-9 {
         return None;
     }
-    let q = s.cross(e1);
+    let q = s.cross(tri.e1);
     let v = d.dot(q) * inv;
     if v < -1e-9 || u + v > 1.0 + 1e-9 {
         return None;
     }
-    Some(e2.dot(q) * inv)
+    Some(tri.e2.dot(q) * inv)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -311,12 +653,64 @@ pub(crate) fn walls(b: &Body, skip: &[String], under: f64) -> Vec<Wall> {
 /// [`walls`], measured only from the faces `from` takes (the rest are still what they meet).
 pub(crate) fn walls_from(b: &Body, skip: &[String], under: f64, from: &dyn Fn(FaceId) -> bool) -> Vec<Wall> {
     const CHORD: f64 = 0.02;
-    let bvh = Bvh::new(ploceus_kernel::tessellate(b, &MeshParams { chord_tol: CHORD, max_angle: 0.25 }));
-    let m = &bvh.m;
     let skipped = |f: FaceId| skip.iter().any(|s| *s == b.faces[f.ix()].tag.feature);
+    let nf = b.faces.len();
+    let mut is_from = vec![false; nf];
+    let mut n_from = 0usize;
+    for i in 0..nf {
+        let f = FaceId(i as u32);
+        if !skipped(f) && from(f) {
+            is_from[i] = true;
+            n_from += 1;
+        }
+    }
+    if n_from == 0 {
+        return Vec::new();
+    }
+    let params = MeshParams { chord_tol: CHORD, max_angle: 0.25 };
+    let mesh = if n_from == nf {
+        ploceus_kernel::tessellate(b, &params)
+    } else {
+        // Only faces within `under + pad` of some `from` face can be hit by a ray of length
+        // `< under` from a `from` face; skip tessellating the rest of the body.
+        let fboxes = b.all_face_bounds();
+        let pad = v3(under + 0.05, under + 0.05, under + 0.05);
+        let mut from_boxes: Vec<(Vec3, Vec3)> = Vec::with_capacity(n_from);
+        let mut any_unknown = false;
+        for i in 0..nf {
+            if is_from[i] {
+                match fboxes[i] {
+                    Some((lo, hi)) => from_boxes.push((lo - pad, hi + pad)),
+                    None => {
+                        any_unknown = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if any_unknown {
+            ploceus_kernel::tessellate(b, &params)
+        } else {
+            let mut keep = vec![false; nf];
+            for i in 0..nf {
+                if is_from[i] {
+                    keep[i] = true;
+                } else if let Some((lo, hi)) = fboxes[i] {
+                    keep[i] = from_boxes.iter().any(|&(flo, fhi)| {
+                        lo.x <= fhi.x && hi.x >= flo.x && lo.y <= fhi.y && hi.y >= flo.y && lo.z <= fhi.z && hi.z >= flo.z
+                    });
+                } else {
+                    keep[i] = true;
+                }
+            }
+            ploceus_kernel::tessellate_faces(b, &params, &keep)
+        }
+    };
+    let bvh = Bvh::new(mesh);
+    let m = &bvh.m;
     let mut groups: Vec<Wall> = Vec::new();
     // Each triangle's wall on its own (on all cores), then grouped in the triangles' order.
-    let todo: Vec<usize> = (0..m.triangles.len()).filter(|&i| !skipped(m.tri_face[i]) && from(m.tri_face[i])).collect();
+    let todo: Vec<usize> = (0..m.triangles.len()).filter(|&i| is_from[m.tri_face[i].ix()]).collect();
     let across = |i: usize| -> Option<Wall> {
         let (f, t) = (m.tri_face[i], &m.triangles[i]);
         let [p, q, r] = t.map(|k| m.positions[k as usize]);
@@ -328,13 +722,16 @@ pub(crate) fn walls_from(b: &Body, skip: &[String], under: f64, from: &dyn Fn(Fa
         let n = n / area2;
         let g = (p + q + r) / 3.0;
         // Only a crossing nearer than `under` can make a thin wall.
-        let Some((s0, j0)) = bvh.first_hit_before(g, -n, 1e-4, under) else { return None };
+        let Some((s0, j0)) = bvh.first_hit_segment(g, g - n * under, -n, under, 1e-4, |_| true) else { return None };
         // Measured along the faces' own normals: a long thin facet (along the crease where
         // two rounds meet) can lean far off its face while staying within the chord
         // tolerance, and a ray straight in from it runs sideways into the face beside.
         let normal_at = |f: FaceId, x: Vec3| {
             let sf = b.surface_of(f);
-            let uv = sf.project(x);
+            let uv = match sf {
+                ploceus_geom::Surface::Spline(sp) => sp.project_nearly(x),
+                _ => sf.project(x),
+            };
             sf.normal(uv.x, uv.y) * if b.faces[f.ix()].sense { 1.0 } else { -1.0 }
         };
         // (Only a facet thin across can lean that far: its corners lie on the face, so it
@@ -350,12 +747,15 @@ pub(crate) fn walls_from(b: &Body, skip: &[String], under: f64, from: &dyn Fn(Fa
         let (s, j) = if ne.dot(n) > 0.999 {
             (s0, j0)
         } else {
-            let Some(hit) = bvh.first_hit_before(g, -ne, 1e-4, under) else { return None };
+            let Some(hit) = bvh.first_hit_segment(g, g - ne * under, -ne, under, 1e-4, |_| true) else { return None };
             hit
         };
         let fj = m.tri_face[j];
+        if skipped(fj) || s >= under {
+            return None;
+        }
         let nj = own(fj, m.triangles[j].map(|k| m.positions[k as usize]), g - ne * s);
-        if nj.dot(ne) > FACING || skipped(fj) || s >= under {
+        if nj.dot(ne) > FACING {
             return None;
         }
         let n = ne;
@@ -1123,7 +1523,7 @@ pub(crate) fn tip_meshes(bodies: &[(&Body, &Mesh, f64)]) -> Result<Tip, String> 
 pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
     let params = MeshParams { chord_tol: 0.05, max_angle: 0.3 };
     let n = ev.parts.len();
-    let meshes: Vec<Option<Mesh>> = ev.parts.iter().map(|p| p.body.as_ref().map(|b| ploceus_kernel::tessellate(b, &params))).collect();
+    let meshes: Vec<Option<Mesh>> = ploceus_kernel::par::map(&ev.parts, |p| p.body.as_ref().map(|b| ploceus_kernel::tessellate(b, &params)));
     let boxes: Vec<Option<(Vec3, Vec3)>> = meshes.iter().map(|m| m.as_ref().and_then(crate::mesh_box)).collect();
     // Touching, or as close as a printed fit's play (a clip on a rim with 0.5 mm a side).
     let touching = |i: usize, j: usize| -> bool {

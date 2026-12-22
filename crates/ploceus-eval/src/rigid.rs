@@ -19,7 +19,7 @@
 
 use crate::TriTree;
 use crate::neartree::{NearTree, slack};
-use crate::kept::{Kept, Key};
+use crate::kept::Key;
 use crate::nnls::{W6, dot6, nnls, norm6};
 use ploceus_geom::{Vec3, v3};
 use ploceus_kernel::{Body, Mesh, MeshParams};
@@ -533,11 +533,11 @@ impl Surface {
     fn nearest(&mut self, p: Vec3, reach: f64, far: f64, near: &mut u32) -> (f64, Option<(Vec3, usize)>) {
         let hint = if *near == END { self.last } else { *near as usize };
         self.asked += 1;
-        if self.fast.is_none() && self.asked > self.plain.tris.len() {
+        if self.fast.is_none() && self.asked > (self.plain.tris.len() / 8).max(64) {
             self.fast = Some(NearTree::new(&self.plain.tris));
         }
         let Some(fast) = &self.fast else {
-            let Some((d, q, t)) = self.plain.nearest_tri(p, far) else { return (far, None) };
+            let Some((d, q, t)) = self.plain.nearest_tri_hint(p, far, hint) else { return (far, None) };
             (*near, self.last) = (t as u32, t);
             return (d, (d <= reach).then_some((q, t)));
         };
@@ -555,41 +555,158 @@ impl Surface {
     }
 }
 
-/// Releases already followed (`kept`).
-static RELEASED: Kept<Outcome> = Kept::new(256);
+/// Releases already followed, indexed by base key and the swept bounding box actually reached
+/// so editing a fixed part outside the moving part's swept volume still hits the cache exactly.
+struct SweptEntry {
+    base_key: (u64, u64),
+    limit: f64,
+    swept_lo: Vec3,
+    swept_hi: Vec3,
+    min_whi_z: f64,
+    h_free: f64,
+    flo_z: f64,
+    relevant: Vec<(String, (u64, u64))>,
+    outcome: Outcome,
+}
+
+static SWEPT_RELEASED: std::sync::LazyLock<std::sync::Mutex<std::collections::VecDeque<SweptEntry>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::VecDeque::new()));
+
+struct SweptInfo {
+    swept_lo: Vec3,
+    swept_hi: Vec3,
+    min_whi_z: f64,
+    h_free: f64,
+    flo_z: f64,
+}
 
 /// `release` with a mesh of the moving part already made.
 pub(crate) fn release_mesh(mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixed], m: &Motion) -> Outcome {
     let made: Vec<Option<Mesh>> = fixed.iter().map(|f| f.mesh.is_none().then(|| mesh_of(f.body))).collect();
-    let meshes: Vec<&Mesh> = fixed.iter().zip(&made).map(|(f, own)| f.mesh.or(own.as_ref()).expect("given or made")).collect();
-    let mut key = Key::new(1);
-    key.mesh(&mesh.positions, &mesh.triangles);
-    key.num(mass_g);
-    key.point(com);
-    key.word(fixed.len() as u64);
-    for (f, fm) in fixed.iter().zip(&meshes) {
-        key.text(f.name);
-        key.mesh(&fm.positions, &fm.triangles);
-        fm.tri_face.iter().for_each(|t| key.word(t.ix() as u64));
-        key.word(f.body.faces.len() as u64);
-        f.body.faces.iter().for_each(|x| key.text(&x.tag.feature));
+    let all_meshes: Vec<&Mesh> = fixed.iter().zip(&made).map(|(f, own)| f.mesh.or(own.as_ref()).expect("given or made")).collect();
+    // Pre-filter fixed parts by `m.within` (a fixed part whose box does not meet `m.within`
+    // contributes zero triangles to `world`), and compute each active fixed part's box.
+    let mut active_idx: Vec<usize> = Vec::with_capacity(fixed.len());
+    let mut active_boxes: Vec<Option<(Vec3, Vec3)>> = Vec::with_capacity(fixed.len());
+    for (idx, fm) in all_meshes.iter().enumerate() {
+        let bx = crate::mesh_box(fm);
+        if let Some((wlo, whi)) = m.within {
+            let Some((lo, hi)) = bx else { continue };
+            if hi.x < wlo.x || lo.x > whi.x || hi.y < wlo.y || lo.y > whi.y || hi.z < wlo.z || lo.z > whi.z {
+                continue;
+            }
+        }
+        active_idx.push(idx);
+        active_boxes.push(bx);
     }
-    key.num(m.friction);
-    key.word(m.loads.len() as u64);
+    let active_fixed: Vec<&Fixed> = active_idx.iter().map(|&i| &fixed[i]).collect();
+    let active_meshes: Vec<&Mesh> = active_idx.iter().map(|&i| all_meshes[i]).collect();
+
+    let use_cache = crate::cache::on() && !ploceus_kernel::pair_cache::is_cold();
+    let mut base = Key::new(1);
+    base.mesh(&mesh.positions, &mesh.triangles);
+    base.num(mass_g);
+    base.point(com);
+    base.num(m.friction);
+    base.word(m.loads.len() as u64);
     for (f, p) in &m.loads {
-        key.point(*f);
-        key.point(*p);
+        base.point(*f);
+        base.point(*p);
     }
-    key.num(m.limit);
-    key.word(m.within.is_some() as u64);
+    base.word(m.within.is_some() as u64);
     if let Some((lo, hi)) = m.within {
-        key.point(lo);
-        key.point(hi);
+        base.point(lo);
+        base.point(hi);
     }
-    (*RELEASED.get(key, || release_now(mesh, mass_g, com, fixed, &meshes, m), |_| true)).clone()
+    let base_key = base.bits();
+
+    let fixed_key = |f: &Fixed, fm: &Mesh| -> (u64, u64) {
+        let mut k = Key::new(2);
+        k.text(f.name);
+        k.mesh(&fm.positions, &fm.triangles);
+        fm.tri_face.iter().for_each(|t| k.word(t.ix() as u64));
+        k.word(f.body.faces.len() as u64);
+        f.body.faces.iter().for_each(|x| k.text(&x.tag.feature));
+        k.bits()
+    };
+
+    let cur_flo_z = active_boxes.iter().flatten().map(|(lo, _)| lo.z).fold(f64::INFINITY, f64::min);
+    let boxes_meet = |a: (Vec3, Vec3), b: (Vec3, Vec3)| {
+        a.0.x <= b.1.x && a.1.x >= b.0.x && a.0.y <= b.1.y && a.1.y >= b.0.y && a.0.z <= b.1.z && a.1.z >= b.0.z
+    };
+
+    let mut fixed_keys: Vec<Option<(u64, u64)>> = vec![None; active_fixed.len()];
+    if use_cache && let Ok(mut table) = SWEPT_RELEASED.lock() {
+        let hit_pos = table.iter().position(|e| {
+            if e.base_key != base_key {
+                return false;
+            }
+            let limit_ok = (e.outcome.end != End::TooFar && m.limit >= e.outcome.moved)
+                || m.limit.to_bits() == e.limit.to_bits();
+            if !limit_ok {
+                return false;
+            }
+            let floor_ok = e.flo_z.to_bits() == cur_flo_z.to_bits()
+                || (e.outcome.end != End::FellOut && e.min_whi_z > cur_flo_z + e.h_free);
+            if !floor_ok {
+                return false;
+            }
+            let swept = (e.swept_lo, e.swept_hi);
+            let mut matched = 0usize;
+            for (k, bx) in active_boxes.iter().enumerate() {
+                let Some(bx) = *bx else { continue };
+                if !boxes_meet(bx, swept) {
+                    continue;
+                }
+                if matched >= e.relevant.len() || e.relevant[matched].0 != active_fixed[k].name {
+                    return false;
+                }
+                let fk = *fixed_keys[k].get_or_insert_with(|| fixed_key(active_fixed[k], active_meshes[k]));
+                if e.relevant[matched].1 != fk {
+                    return false;
+                }
+                matched += 1;
+            }
+            matched == e.relevant.len()
+        });
+        if let Some(pos) = hit_pos {
+            let entry = table.remove(pos).unwrap();
+            let out = entry.outcome.clone();
+            table.push_back(entry);
+            return out;
+        }
+    }
+
+    let (out, info) = release_now(mesh, mass_g, com, &active_fixed, &active_meshes, m);
+    if use_cache && !ploceus_kernel::budget::spent() && let Ok(mut table) = SWEPT_RELEASED.lock() {
+        let swept = (info.swept_lo, info.swept_hi);
+        let mut relevant = Vec::new();
+        for (k, bx) in active_boxes.iter().enumerate() {
+            let Some(bx) = *bx else { continue };
+            if boxes_meet(bx, swept) {
+                let fk = *fixed_keys[k].get_or_insert_with(|| fixed_key(active_fixed[k], active_meshes[k]));
+                relevant.push((active_fixed[k].name.to_string(), fk));
+            }
+        }
+        if table.len() >= 256 {
+            table.pop_front();
+        }
+        table.push_back(SweptEntry {
+            base_key,
+            limit: m.limit,
+            swept_lo: info.swept_lo,
+            swept_hi: info.swept_hi,
+            min_whi_z: info.min_whi_z,
+            h_free: info.h_free,
+            flo_z: info.flo_z,
+            relevant,
+            outcome: out.clone(),
+        });
+    }
+    out
 }
 
-fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixed], meshes: &[&Mesh], m: &Motion) -> Outcome {
+fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes: &[&Mesh], m: &Motion) -> (Outcome, SweptInfo) {
     // The moving part, about its centre of mass.
     for p in mesh.positions.iter_mut() {
         *p -= com;
@@ -676,6 +793,10 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixed], meshes: 
     let mut mark = (c, r);
     let mut last_active: Vec<Contact> = Vec::new();
     let mut seen: CellMap<(i64, i64, i64, i64, i64, i64), usize> = CellMap::default();
+    let swept_pad = far + 1.0;
+    let mut swept_lo = v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+    let mut swept_hi = v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut min_whi_z = f64::INFINITY;
     for step in 0..MAX_STEPS {
         out.steps = step;
         // Contacts.
@@ -726,6 +847,11 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixed], meshes: 
             let p = c + mv(&r, k);
             wlo = wlo.min(p);
             whi = whi.max(p);
+        }
+        swept_lo = swept_lo.min(wlo - v3(swept_pad, swept_pad, swept_pad));
+        swept_hi = swept_hi.max(whi + v3(swept_pad, swept_pad, swept_pad));
+        if whi.z < min_whi_z {
+            min_whi_z = whi.z;
         }
         let (k0, k1) = (key(wlo - v3(reach, reach, reach)), key(whi + v3(reach, reach, reach)));
         if (k1.0 - k0.0 + 1) * (k1.1 - k0.1 + 1) * (k1.2 - k0.2 + 1) <= 1_000_000 {
@@ -881,7 +1007,14 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[Fixed], meshes: 
     out.rests = patches(&last_active.iter().map(|k| (k.owner, k.p, k.n)).collect::<Vec<_>>(), link, diag / 2.0);
     out.pivot = patches(&pivots, link, diag / 2.0).into_iter().next();
     out.owners = owners;
-    out
+    let info = SweptInfo {
+        swept_lo,
+        swept_hi,
+        min_whi_z,
+        h_free,
+        flo_z: flo.z,
+    };
+    (out, info)
 }
 
 #[cfg(test)]
@@ -953,16 +1086,16 @@ mod tests {
         let mut lim = limit;
         let mut stack = vec![0usize];
         while let Some(n) = stack.pop() {
-            let (lo, hi, c, cnt) = t.nodes[n];
-            let dx = (lo.x - p.x).max(p.x - hi.x).max(0.0);
-            let dy = (lo.y - p.y).max(p.y - hi.y).max(0.0);
-            let dz = (lo.z - p.z).max(p.z - hi.z).max(0.0);
+            let nd = &t.nodes[n];
+            let dx = (nd.lo.x - p.x).max(p.x - nd.hi.x).max(0.0);
+            let dy = (nd.lo.y - p.y).max(p.y - nd.hi.y).max(0.0);
+            let dz = (nd.lo.z - p.z).max(p.z - nd.hi.z).max(0.0);
             if dx * dx + dy * dy + dz * dz >= lim * lim {
                 continue;
             }
-            if c < 0 {
-                let a = (-c - 1) as usize;
-                for &k in &t.order[a..a + cnt] {
+            if nd.a < 0 {
+                let a = (-nd.a - 1) as usize;
+                for &k in &t.order[a..a + nd.b as usize] {
                     let v = &t.tris[k];
                     let q = crate::closest_on_triangle(p, v[0], v[1], v[2]);
                     let d = p.distance(q);
@@ -972,8 +1105,8 @@ mod tests {
                     }
                 }
             } else {
-                stack.push(t.right[n]);
-                stack.push(c as usize);
+                stack.push(nd.b as usize);
+                stack.push(nd.a as usize);
             }
         }
         best

@@ -668,9 +668,16 @@ fn overlap(a: &Body, b: &Body) -> Option<(f64, Vec3, Body)> {
     (mp.volume > 1e-2).then_some((mp.volume, mp.centroid, common))
 }
 
+/// As `overlap`, when the caller has already confirmed AABB/mesh overlap (`meet`).
+fn overlap_checked(a: &Body, b: &Body) -> Option<(f64, Vec3, Body)> {
+    let common = boolean(a, b, BoolOp::Intersect).ok()?;
+    let mp = mass_props(&common);
+    (mp.volume > 1e-2).then_some((mp.volume, mp.centroid, common))
+}
+
 /// The same, with how deep the catch is across the motion there (`catch_depth`).
 fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Option<(f64, Vec3, f64, Body)> {
-    let (vol, c, common) = overlap(a, b)?;
+    let (vol, c, common) = overlap_checked(a, b)?;
     let d = match j.kind {
         JointKind::Slide => j.axis,
         JointKind::Hinge => j.axis.cross(c - j.point),
@@ -691,7 +698,7 @@ type Run = (usize, usize, f64, Vec3, f64, String);
 struct Solid<'a> {
     body: std::borrow::Cow<'a, Body>,
     key: std::sync::OnceLock<Key>,
-    bvh: std::sync::OnceLock<crate::checks::Bvh>,
+    bvh: std::sync::OnceLock<std::sync::Arc<crate::checks::Bvh>>,
 }
 
 impl<'a> Solid<'a> {
@@ -702,7 +709,13 @@ impl<'a> Solid<'a> {
         *self.key.get_or_init(|| body_key(&self.body))
     }
     fn bvh(&self) -> &crate::checks::Bvh {
-        self.bvh.get_or_init(|| crate::checks::Bvh::new(ploceus_kernel::tessellate(&self.body, &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 })))
+        self.bvh.get_or_init(|| {
+            crate::checks::cached_bvh(
+                &self.body,
+                self.key(),
+                &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 },
+            )
+        })
     }
 }
 
