@@ -17,10 +17,10 @@ refs/tower	agent-eval/refs/tower.weave	agent-eval reference	-	valid	1000
 refs2/barmount	agent-eval/refs2/barmount/design.weave	agent-eval reference	-	valid	1000	
 refs2/dice	agent-eval/refs2/dice/design.weave	agent-eval reference	w=50:40..80,h=150:100..200,wall=2.5:1.6..4,slope=35:25..50	valid	1000	
 refs2/drawer	agent-eval/refs2/drawer/design.weave	agent-eval reference	-	valid	1000	
-refs2/enc	agent-eval/refs2/enc/design.weave	agent-eval reference	-	valid	2200	
-refs2/gearbox	agent-eval/refs2/gearbox/design.weave	agent-eval reference	-	valid	2400	
+refs2/enc	agent-eval/refs2/enc/design.weave	agent-eval reference	-	valid	1000	
+refs2/gearbox	agent-eval/refs2/gearbox/design.weave	agent-eval reference	-	valid	1000	
 refs2/hook	agent-eval/refs2/hook/design.weave	agent-eval reference	-	valid	1000	
-refs2/junk	agent-eval/refs2/junk/design.weave	agent-eval reference	w=200:160..240,d=130:110..160,h=70:50..90	valid	5600	
+refs2/junk	agent-eval/refs2/junk/design.weave	agent-eval reference	w=200:160..240,d=130:110..160,h=70:50..90	valid	3100	
 refs2/rod	agent-eval/refs2/rod/design.weave	agent-eval reference	rod_d=25:10..40,reach=60:30..120	valid	1000	
 refs2/spice	agent-eval/refs2/spice/design.weave	agent-eval reference	width=200:150..300,depth=70:55..100,lip_h=12:8..20	valid	1000	
 refs2/toy	agent-eval/refs2/toy/design.weave	agent-eval reference	-	valid	1000	
@@ -36,7 +36,7 @@ new/cable_comb	corpus/new/cable_comb.weave	written for the corpus	n=8:4..16,wire
 new/coaster	corpus/new/coaster.weave	written for the corpus	d=95:70..120,t=4:3..6,rim=2:1..3	valid	1000	
 new/cord_wrap	corpus/new/cord_wrap.weave	written for the corpus	l=70:50..100,w=30:20..40,t=3:2..5	valid	1000	
 new/corner_protector	corpus/new/corner_protector.weave	written for the corpus	s=30:20..45,t=3:2..5,board=18:12..30	valid	1000	
-new/cross_hole_pin	corpus/new/cross_hole_pin.weave	written for the corpus	pin_d=8:8..8.2,pin_l=60:50..70,flat_depth=1:0.5..1.5	defect:invalid	1000	not exported: `pin` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (-4, 0.01, 53.5) (by 0 mm) (faces of `body`, `
+new/cross_hole_pin	corpus/new/cross_hole_pin.weave	written for the corpus	pin_d=8:8..8.2,pin_l=60:50..70,flat_depth=1:0.5..1.5	valid	1000	
 new/cup_holder	corpus/new/cup_holder.weave	written for the corpus	cup_d=80:60..100,wall=3:2..5,h=40:25..60	valid	1000	
 new/dice_box	corpus/new/dice_box.weave	written for the corpus	l=80:60..120,w=50:40..80,h=30:22..45	valid	1000	
 new/door_wedge	corpus/new/door_wedge.weave	written for the corpus	l=110:80..150,w=40:30..60,h=25:15..35	valid	1000	
@@ -49,13 +49,13 @@ new/gear_pair2	corpus/new/gear_pair2.weave	written for the corpus	m=1.5:1..2.5,z
 new/headphone_hook	corpus/new/headphone_hook.weave	written for the corpus	desk_t=25:15..40,w=30:20..40,depth=50:35..70	valid	1000	
 new/hex_key_holder	corpus/new/hex_key_holder.weave	written for the corpus	n=7:4..9,pitch=11:9..15,h=25:15..40	valid	1000	
 new/hinge_pin	corpus/new/hinge_pin.weave	written for the corpus	leaf_w=30:20..45,leaf_h=40:30..60,t=3:2..5,pin_d=3:2..5	valid	1000	
-new/hook_wall	corpus/new/hook_wall.weave	written for the corpus	plate_h=60:40..90,reach=35:20..60,arm_t=6:4..10,width=18:12..30	valid	2400	
+new/hook_wall	corpus/new/hook_wall.weave	written for the corpus	plate_h=60:40..90,reach=35:20..60,arm_t=6:4..10,width=18:12..30	valid	2600	
 new/hose_adapter	corpus/new/hose_adapter.weave	written for the corpus	d_big=35:25..50,d_small=25:15..35,wall=2:1.6..3.5,l=30:20..50	valid	1000	
 new/key_hook_rack	corpus/new/key_hook_rack.weave	written for the corpus	n=5:3..8,pitch=30:22..40	valid	1000	
 new/drafted_rib_bracket	corpus/new/drafted_rib_bracket.weave	written for the corpus	w=60:40..90,wall_h=35:25..50,t=3:2.4..4	valid	1000	
-new/diamond_knurl_knob	corpus/new/diamond_knurl_knob.weave	written for the corpus	d=28:20..40,h=16:12..24,shaft_d=6:3..8	valid	10000	
-new/knob_d_shaft	corpus/new/knob_d_shaft.weave	written for the corpus	d=30:18..50,h=16:10..28,shaft_d=6:3..8	valid	2200	
-new/vase_label	corpus/new/vase_label.weave	written for the corpus	r_base=30:24..36,belly=36:30..42,h=90:70..110	valid	3000	
+new/diamond_knurl_knob	corpus/new/diamond_knurl_knob.weave	written for the corpus	d=28:20..40,h=16:12..24,shaft_d=6:3..8	valid	8600	
+new/knob_d_shaft	corpus/new/knob_d_shaft.weave	written for the corpus	d=30:18..50,h=16:10..28,shaft_d=6:3..8	valid	1400	
+new/vase_label	corpus/new/vase_label.weave	written for the corpus	r_base=30:24..36,belly=36:30..42,h=90:70..110	valid	1500	
 new/l_bracket	corpus/new/l_bracket.weave	written for the corpus	w=30:20..60,leg=50:30..90,t=4:3..8	valid	1000	
 new/lens_cap	corpus/new/lens_cap.weave	written for the corpus	d=52:30..80,h=8:6..14,wall=1.6:1.2..2.5	valid	1000	
 new/light_switch_plate	corpus/new/light_switch_plate.weave	written for the corpus	w=86:70..120,h=86:70..120,t=3:2..5	valid	1000	
@@ -71,7 +71,7 @@ new/pulley	corpus/new/pulley.weave	written for the corpus	d=40:25..70,bore=5:3..
 new/rod_end_cap	corpus/new/rod_end_cap.weave	written for the corpus	tube_id=22:12..40,depth=15:8..25	valid	1000	
 new/ruler	corpus/new/ruler.weave	written for the corpus	n_cm=10:5..20,w=20:15..30,t=2.4:1.6..4	valid	1000	
 new/sd_card_box	corpus/new/sd_card_box.weave	written for the corpus	n=6:2..12,pitch=5:4..8	valid	1000	
-new/shelf_bracket	corpus/new/shelf_bracket.weave	written for the corpus	arm_l=120:80..200,plate_h=100:70..160,w=25:18..40,t=6:4..10	valid	19100	
+new/shelf_bracket	corpus/new/shelf_bracket.weave	written for the corpus	arm_l=120:80..200,plate_h=100:70..160,w=25:18..40,t=6:4..10	valid	5900	
 new/soap_holder	corpus/new/soap_holder.weave	written for the corpus	l=110:80..140,w=75:55..100	valid	1000	
 new/spool_holder	corpus/new/spool_holder.weave	written for the corpus	bore=8:6..12,axle_d=30:20..55,length=75:50..100,flange_d=70:50..90	valid	1000	
 new/spray_nozzle	corpus/new/spray_nozzle.weave	written for the corpus	d_in=16:12..20,d_out=4:2..8,l=50:35..80	valid	1000	
@@ -115,7 +115,7 @@ runs/b3/h-knob	corpus/runs/b3/h-knob.weave	agent-eval/runs/b3/h-knob.weave (clau
 runs/b3/h-sdbox	corpus/runs/b3/h-sdbox.weave	agent-eval/runs/b3/h-sdbox.weave (claude-sonnet-5-5)	wall=2:1.6..4,cav_w=33:30..60,cav_d=25:22..50,cav_h=11:9..30	valid	1000	
 runs/b4-opus/h-cableclip	corpus/runs/b4-opus/h-cableclip.weave	agent-eval/runs/b4-opus/h-cableclip.weave (claude-opus-5-5)	cable_d=5.5:3.5..8,mouth=3.6:2.5..6,pitch=10:8..16,plate_t=2.5:2..4,wall=1.5:1.2..2.5	valid	1000	
 runs/b4-opus/h-edit-enclosure	corpus/runs/b4-opus/h-edit-enclosure.weave	agent-eval/runs/b4-opus/h-edit-enclosure.weave (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=4:1..6,foot_r=2.5:0.5..3,lid_r=1.2:0.5..1.3,vent_w=2:1.5..3,vent_l=30:10..40,seam=0.6:0.2..1,post_h=4:2..8,ear_w=24:16..40,ear_l=12:10..20,ear_t=4:3..6	valid	1000	
-runs/b4-opus/h-knob	corpus/runs/b4-opus/h-knob.weave	agent-eval/runs/b4-opus/h-knob.weave (claude-opus-5-5)	knob_d=35:25..50,knob_h=20:14..30,engage=12:8..16,flutes=24:12..36,flute_d=3:2..4	valid	3300	
+runs/b4-opus/h-knob	corpus/runs/b4-opus/h-knob.weave	agent-eval/runs/b4-opus/h-knob.weave (claude-opus-5-5)	knob_d=35:25..50,knob_h=20:14..30,engage=12:8..16,flutes=24:12..36,flute_d=3:2..4	valid	1500	
 runs/b4-opus/h-phonestand	corpus/runs/b4-opus/h-phonestand.weave	agent-eval/runs/b4-opus/h-phonestand.weave (claude-opus-5-5)	width=80:50..120,base_t=6:4..10	valid	1000	
 runs/b4-opus/h-rpi	corpus/runs/b4-opus/h-rpi.weave	agent-eval/runs/b4-opus/h-rpi.weave (claude-opus-5-5)	wall=2:1.6..4,clear=1:0.5..2,wall_h=18:12..30	valid	1000	
 runs/b5/h-funnel	corpus/runs/b5/h-funnel.weave	agent-eval/runs/b5/h-funnel.weave (claude-sonnet-5-5)	spout_d=28:15..40,top_d=90:50..140,wall=1.6:1.6..4	valid	1000	
@@ -124,7 +124,7 @@ runs/b5/h-mug	corpus/runs/b5/h-mug.weave	agent-eval/runs/b5/h-mug.weave (claude-
 runs/b5/h-pencilcup	corpus/runs/b5/h-pencilcup.weave	agent-eval/runs/b5/h-pencilcup.weave (claude-sonnet-5-5)	af=80:60..120,h=100:60..150,wall=3:1.6..6	valid	1000	
 runs/b5/h-planter	corpus/runs/b5/h-planter.weave	agent-eval/runs/b5/h-planter.weave (claude-sonnet-5-5)	pot_d=80:50..120,pot_h=70:40..120,wall=3:1.6..5	valid	1000	
 runs/b6/h-drawerpull	corpus/runs/b6/h-drawerpull.weave	agent-eval/runs/b6/h-drawerpull.weave (claude-sonnet-5-5)	spacing=96:64..192,post_h=32:28..50,bar_d=12:10..16	valid	1000	
-runs/b6/h-edit-organizer	corpus/runs/b6/h-edit-organizer.weave	agent-eval/runs/b6/h-edit-organizer.weave (claude-sonnet-5-5)	cw=37:25..60,cd=42:25..70,wall=2:1.6..4,floor_t=3:2..6,h=90:60..120	refuse:E0520	3500	E0520 organizer.r: the result would have zero thickness along an edge near (0.000, -22.000, 90.000); fix: there, `body` and `mid_cell` are less than 3 mm apart
+runs/b6/h-edit-organizer	corpus/runs/b6/h-edit-organizer.weave	agent-eval/runs/b6/h-edit-organizer.weave (claude-sonnet-5-5)	cw=37:25..60,cd=42:25..70,wall=2:1.6..4,floor_t=3:2..6,h=90:60..120	refuse:E0520	2100	E0520 organizer.r: the result would have zero thickness along an edge near (0.000, -22.000, 90.000); fix: there, `body` and `mid_cell` are less than 3 mm apart
 runs/b6/h-funnel	corpus/runs/b6/h-funnel.weave	agent-eval/runs/b6/h-funnel.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/b6/h-hook	corpus/runs/b6/h-hook.weave	agent-eval/runs/b6/h-hook.weave (claude-sonnet-5-5)	plate_h=90:70..120,arm_len=55:40..80	valid	1000	
 runs/b6/h-pencilcup	corpus/runs/b6/h-pencilcup.weave	agent-eval/runs/b6/h-pencilcup.weave (claude-sonnet-5-5)	af=80:60..120,height=100:60..150,wall=3:1.6..6,floor_t=4:2..8	valid	1000	
@@ -134,7 +134,7 @@ runs/b7/h-edit-organizer	corpus/runs/b7/h-edit-organizer.weave	agent-eval/runs/b
 runs/b7/h-phonestand	corpus/runs/b7/h-phonestand.weave	agent-eval/runs/b7/h-phonestand.weave (claude-sonnet-5-5)	width=120:100..160	valid	1000	
 runs/b7/h-rpi	corpus/runs/b7/h-rpi.weave	agent-eval/runs/b7/h-rpi.weave (claude-sonnet-5-5)	wall=2:1.6..4,stand=4:3..8,floor_t=2:1.6..4	valid	1000	
 runs/b8/h-edit-bracket	corpus/runs/b8/h-edit-bracket.weave	agent-eval/runs/b8/h-edit-bracket.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/b8/h-edit-enclosure	corpus/runs/b8/h-edit-enclosure.weave	agent-eval/runs/b8/h-edit-enclosure.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1600	
+runs/b8/h-edit-enclosure	corpus/runs/b8/h-edit-enclosure.weave	agent-eval/runs/b8/h-edit-enclosure.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1100	
 runs/b8/h-edit-organizer	corpus/runs/b8/h-edit-organizer.weave	agent-eval/runs/b8/h-edit-organizer.weave (claude-sonnet-5-5)	cell_w=40:25..60,cell_d=50:25..70,wall=2.4:1.6..4,height=90:50..130	valid	1000	
 runs/bb0/n-bike-box	corpus/runs/bb0/n-bike-box.weave	agent-eval/runs/bb0/n-bike-box.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bb1/n-bike-box	corpus/runs/bb1/n-bike-box.weave	agent-eval/runs/bb1/n-bike-box.weave (claude-sonnet-5-5)	-	valid	1000	
@@ -143,15 +143,15 @@ runs/bb2/n-bike-box.2	corpus/runs/bb2/n-bike-box.2.weave	agent-eval/runs/bb2/n-b
 runs/bb3/n-bike-box.1	corpus/runs/bb3/n-bike-box.1.weave	agent-eval/runs/bb3/n-bike-box.1.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bb3/n-bike-box.2	corpus/runs/bb3/n-bike-box.2.weave	agent-eval/runs/bb3/n-bike-box.2.weave (claude-sonnet-5-5)	inner_x=40:38..50,inner_y=76:70..90	valid	1000	
 runs/bench1-E/cellar	corpus/runs/bench1-E/cellar.weave	agent-eval/runs/bench1-E/cellar.weave (claude-sonnet-5-5)	w=66:50..100,d=60:50..100,h=34:30..100	valid	1000	
-runs/bench1-E/kettle	corpus/runs/bench1-E/kettle.weave	agent-eval/runs/bench1-E/kettle.weave (claude-sonnet-5-5)	-	valid	4500	
+runs/bench1-E/kettle	corpus/runs/bench1-E/kettle.weave	agent-eval/runs/bench1-E/kettle.weave (claude-sonnet-5-5)	-	valid	5000	
 runs/bench1-E/napkin	corpus/runs/bench1-E/napkin.weave	agent-eval/runs/bench1-E/napkin.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/bench1-E/ray	corpus/runs/bench1-E/ray.weave	agent-eval/runs/bench1-E/ray.weave (claude-sonnet-5-5)	span=150:120..180	valid	1700	
+runs/bench1-E/ray	corpus/runs/bench1-E/ray.weave	agent-eval/runs/bench1-E/ray.weave (claude-sonnet-5-5)	span=150:120..180	valid	2000	
 runs/bench1-E/reader	corpus/runs/bench1-E/reader.weave	agent-eval/runs/bench1-E/reader.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-E/roller	corpus/runs/bench1-E/roller.weave	agent-eval/runs/bench1-E/roller.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-E/sail	corpus/runs/bench1-E/sail.weave	agent-eval/runs/bench1-E/sail.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-E/stopper	corpus/runs/bench1-E/stopper.weave	agent-eval/runs/bench1-E/stopper.weave (claude-sonnet-5-5)	height=34:30..40	valid	1000	
 runs/bench1-F/cellar	corpus/runs/bench1-F/cellar.weave	agent-eval/runs/bench1-F/cellar.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/bench1-F/kettle	corpus/runs/bench1-F/kettle.weave	agent-eval/runs/bench1-F/kettle.weave (claude-sonnet-5-5)	-	defect:invalid	2800	not exported: `k` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (2.16, -33.5, 54.05) (by 0.02 mm) (faces of `bod
+runs/bench1-F/kettle	corpus/runs/bench1-F/kettle.weave	agent-eval/runs/bench1-F/kettle.weave (claude-sonnet-5-5)	-	valid	2800	
 runs/bench1-F/napkin	corpus/runs/bench1-F/napkin.weave	agent-eval/runs/bench1-F/napkin.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-F/ray	corpus/runs/bench1-F/ray.weave	agent-eval/runs/bench1-F/ray.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-F/reader	corpus/runs/bench1-F/reader.weave	agent-eval/runs/bench1-F/reader.weave (claude-sonnet-5-5)	-	valid	1000	
@@ -159,15 +159,15 @@ runs/bench1-F/roller	corpus/runs/bench1-F/roller.weave	agent-eval/runs/bench1-F/
 runs/bench1-F/sail	corpus/runs/bench1-F/sail.weave	agent-eval/runs/bench1-F/sail.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench1-F/stopper	corpus/runs/bench1-F/stopper.weave	agent-eval/runs/bench1-F/stopper.weave (claude-sonnet-5-5)	height=34:30..40	valid	1000	
 runs/bench2-E/cellar	corpus/runs/bench2-E/cellar.weave	agent-eval/runs/bench2-E/cellar.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/bench2-E/kettle	corpus/runs/bench2-E/kettle.weave	agent-eval/runs/bench2-E/kettle.weave (claude-sonnet-5-5)	-	valid	5400	
+runs/bench2-E/kettle	corpus/runs/bench2-E/kettle.weave	agent-eval/runs/bench2-E/kettle.weave (claude-sonnet-5-5)	-	valid	5700	
 runs/bench2-E/napkin	corpus/runs/bench2-E/napkin.weave	agent-eval/runs/bench2-E/napkin.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/bench2-E/ray	corpus/runs/bench2-E/ray.weave	agent-eval/runs/bench2-E/ray.weave (claude-sonnet-5-5)	-	valid	2100	
+runs/bench2-E/ray	corpus/runs/bench2-E/ray.weave	agent-eval/runs/bench2-E/ray.weave (claude-sonnet-5-5)	-	valid	3700	
 runs/bench2-E/reader	corpus/runs/bench2-E/reader.weave	agent-eval/runs/bench2-E/reader.weave (claude-sonnet-5-5)	hole_d=23:20..28	valid	1000	
 runs/bench2-E/roller	corpus/runs/bench2-E/roller.weave	agent-eval/runs/bench2-E/roller.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-E/sail	corpus/runs/bench2-E/sail.weave	agent-eval/runs/bench2-E/sail.weave (claude-sonnet-5-5)	height=65:55..80	valid	1000	
 runs/bench2-E/stopper	corpus/runs/bench2-E/stopper.weave	agent-eval/runs/bench2-E/stopper.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-F/cellar	corpus/runs/bench2-F/cellar.weave	agent-eval/runs/bench2-F/cellar.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/bench2-F/kettle	corpus/runs/bench2-F/kettle.weave	agent-eval/runs/bench2-F/kettle.weave (claude-sonnet-5-5)	-	valid	2400	
+runs/bench2-F/kettle	corpus/runs/bench2-F/kettle.weave	agent-eval/runs/bench2-F/kettle.weave (claude-sonnet-5-5)	-	valid	5000	
 runs/bench2-F/napkin	corpus/runs/bench2-F/napkin.weave	agent-eval/runs/bench2-F/napkin.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-F/ray	corpus/runs/bench2-F/ray.weave	agent-eval/runs/bench2-F/ray.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-F/reader	corpus/runs/bench2-F/reader.weave	agent-eval/runs/bench2-F/reader.weave (claude-sonnet-5-5)	-	valid	1000	
@@ -175,28 +175,28 @@ runs/bench2-F/roller	corpus/runs/bench2-F/roller.weave	agent-eval/runs/bench2-F/
 runs/bench2-F/sail	corpus/runs/bench2-F/sail.weave	agent-eval/runs/bench2-F/sail.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/bench2-F/stopper	corpus/runs/bench2-F/stopper.weave	agent-eval/runs/bench2-F/stopper.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/big1/m-brackets	corpus/runs/big1/m-brackets.weave	agent-eval/runs/big1/m-brackets.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/big1/m-desk-system	corpus/runs/big1/m-desk-system.weave	agent-eval/runs/big1/m-desk-system.weave (claude-sonnet-5-5)	plug_d=14:10..20,plug_h=8:5..12,fit=0.3:0.2..0.5,base_t=10:8..16	valid	1000	
+runs/big1/m-desk-system	corpus/runs/big1/m-desk-system.weave	agent-eval/runs/big1/m-desk-system.weave (claude-sonnet-5-5)	plug_d=14:10..20,plug_h=8:5..12,fit=0.3:0.2..0.5,base_t=10:8..16	valid	1300	
 runs/big1/m-library	corpus/runs/big1/m-library/design.weave	agent-eval/runs/big1/m-library.weave (claude-sonnet-5-5)	board=50:30..80,wall=2:1.6..4,gap=11:8..20,depth=20:12..40	valid	1000	
 runs/big1/m-quad-frame	corpus/runs/big1/m-quad-frame.weave	agent-eval/runs/big1/m-quad-frame.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/big1/m-two-boxes	corpus/runs/big1/m-two-boxes.weave	agent-eval/runs/big1/m-two-boxes.weave (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2.4:1.6..4,post_h=5:3..10,free=7:5..12,foot_h=1.5:1..3,cav_h=20:12..30,corner_r=3:2..6	valid	1000	
+runs/big1/m-two-boxes	corpus/runs/big1/m-two-boxes.weave	agent-eval/runs/big1/m-two-boxes.weave (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2.4:1.6..4,post_h=5:3..10,free=7:5..12,foot_h=1.5:1..3,cav_h=20:12..30,corner_r=3:2..6	valid	1300	
 runs/big2/m-brackets	corpus/runs/big2/m-brackets.weave	agent-eval/runs/big2/m-brackets.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/big2/m-desk-system	corpus/runs/big2/m-desk-system.weave	agent-eval/runs/big2/m-desk-system.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/big2/m-library	corpus/runs/big2/m-library/design.weave	agent-eval/runs/big2/m-library.weave (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2:1.6..4,post_h=5:3..10,boxh=22:18..40	valid	1000	
 runs/big2/m-quad-frame	corpus/runs/big2/m-quad-frame.weave	agent-eval/runs/big2/m-quad-frame.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/big2/m-two-boxes	corpus/runs/big2/m-two-boxes.weave	agent-eval/runs/big2/m-two-boxes.weave (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2:1.6..4,foot_h=2:1..4,margin=6:5.5..10,standoff=5:3..10,cav_depth=16:10..30,corner_r=3:2..6	valid	1000	
 runs/big3/m-brackets	corpus/runs/big3/m-brackets.weave	agent-eval/runs/big3/m-brackets.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/big3/m-desk-system	corpus/runs/big3/m-desk-system.weave	agent-eval/runs/big3/m-desk-system.weave (claude-sonnet-5-5)	base_h=12:10..20,plug_d=20:12..24,plug_h=8:5..10	valid	1000	
+runs/big3/m-desk-system	corpus/runs/big3/m-desk-system.weave	agent-eval/runs/big3/m-desk-system.weave (claude-sonnet-5-5)	base_h=12:10..20,plug_d=20:12..24,plug_h=8:5..10	valid	1500	
 runs/big3/m-library	corpus/runs/big3/m-library/design.weave	agent-eval/runs/big3/m-library.weave (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2.5:2..4,height=20:15..40,post_h=5:3..10,lid_t=2:1.6..4	valid	1000	
 runs/big3/m-quad-frame	corpus/runs/big3/m-quad-frame.weave	agent-eval/runs/big3/m-quad-frame.weave (claude-sonnet-5-5)	t=4:3..6,diag=150:100..250,arm_w=10:8..14	valid	1000	
 runs/big3/m-two-boxes	corpus/runs/big3/m-two-boxes.weave	agent-eval/runs/big3/m-two-boxes.weave (claude-sonnet-5-5)	wall=2.4:1.6..4,floor_t=2.4:1.6..4,cav_h=14:10..30,lid_t=2.4:1.6..4,corner_r=4:2..8	valid	1000	
 runs/big4/m-brackets	corpus/runs/big4/m-brackets.weave	agent-eval/runs/big4/m-brackets.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/big4/m-desk-system	corpus/runs/big4/m-desk-system.weave	agent-eval/runs/big4/m-desk-system.weave (claude-sonnet-5-5)	tray_h=12:10..20,pitch=48:40..60,sock_d=20:15..30,sock_depth=8:5..10	valid	1500	
+runs/big4/m-desk-system	corpus/runs/big4/m-desk-system.weave	agent-eval/runs/big4/m-desk-system.weave (claude-sonnet-5-5)	tray_h=12:10..20,pitch=48:40..60,sock_d=20:15..30,sock_depth=8:5..10	valid	1300	
 runs/big4/m-library	corpus/runs/big4/m-library/design.weave	agent-eval/runs/big4/m-library.weave (claude-sonnet-5-5)	wall=2:1.6..4,floor_t=2.5:2..4,cav_h=18:12..30,post_h=5:3..8	valid	1000	
 runs/big4/m-quad-frame	corpus/runs/big4/m-quad-frame.weave	agent-eval/runs/big4/m-quad-frame.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/big4/m-two-boxes	corpus/runs/big4/m-two-boxes.weave	agent-eval/runs/big4/m-two-boxes.weave (claude-sonnet-5-5)	wall=2:1.6..4,gap=8:6..12,foot_h=3:2..5,standoff=5:3..8,corner_r=4:3..6,cav_depth=18:14..30	valid	1500	
+runs/big4/m-two-boxes	corpus/runs/big4/m-two-boxes.weave	agent-eval/runs/big4/m-two-boxes.weave (claude-sonnet-5-5)	wall=2:1.6..4,gap=8:6..12,foot_h=3:2..5,standoff=5:3..8,corner_r=4:3..6,cav_depth=18:14..30	valid	1200	
 runs/ck1/d-pen-cup	corpus/runs/ck1/d-pen-cup.weave	agent-eval/runs/ck1/d-pen-cup.weave (claude-sonnet-5-5)	af=80:60..120,height=100:60..160,wall=3:1.6..6,floor_t=3:2..8	valid	1000	
 runs/ck1/d-sd-tray	corpus/runs/ck1/d-sd-tray.weave	agent-eval/runs/ck1/d-sd-tray.weave (claude-sonnet-5-5)	n=12:1..24,wall=1.6:1.2..3	valid	1000	
-runs/ck1/d-spice-jar	corpus/runs/ck1/d-spice-jar.weave	agent-eval/runs/ck1/d-spice-jar.weave (claude-sonnet-5-5)	dia=45:40..60,height=65:40..90,wall=2:1.6..4	valid	8100	
+runs/ck1/d-spice-jar	corpus/runs/ck1/d-spice-jar.weave	agent-eval/runs/ck1/d-spice-jar.weave (claude-sonnet-5-5)	dia=45:40..60,height=65:40..90,wall=2:1.6..4	valid	13300	
 runs/ed1/e-bracket-slot	corpus/runs/ed1/e-bracket-slot.weave	agent-eval/runs/ed1/e-bracket-slot.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/ed1/e-plate-grid	corpus/runs/ed1/e-plate-grid.weave	agent-eval/runs/ed1/e-plate-grid.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/ed1/e-ports	corpus/runs/ed1/e-ports.weave	agent-eval/runs/ed1/e-ports.weave (claude-sonnet-5-5)	-	valid	1000	
@@ -227,47 +227,47 @@ runs/ed5/e-sensor-rework	corpus/runs/ed5/e-sensor-rework.weave	agent-eval/runs/e
 runs/ed5/e-shelf	corpus/runs/ed5/e-shelf.weave	agent-eval/runs/ed5/e-shelf.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/ed5/e-standoffs	corpus/runs/ed5/e-standoffs.weave	agent-eval/runs/ed5/e-standoffs.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/ed5/e-tower-strong	corpus/runs/ed5/e-tower-strong.weave	agent-eval/runs/ed5/e-tower-strong.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/ff1/c-bottle	corpus/runs/ff1/c-bottle.weave	agent-eval/runs/ff1/c-bottle.weave (claude-sonnet-5-5)	base_w=40:30..60,wall=2:1.6..4	valid	2400	
-runs/ff1/c-mug	corpus/runs/ff1/c-mug.weave	agent-eval/runs/ff1/c-mug.weave (claude-sonnet-5-5)	od=86:70..100,h=80:60..100	valid	1000	
+runs/ff1/c-bottle	corpus/runs/ff1/c-bottle.weave	agent-eval/runs/ff1/c-bottle.weave (claude-sonnet-5-5)	base_w=40:30..60,wall=2:1.6..4	valid	3600	
+runs/ff1/c-mug	corpus/runs/ff1/c-mug.weave	agent-eval/runs/ff1/c-mug.weave (claude-sonnet-5-5)	od=86:70..100,h=80:60..100	valid	1100	
 runs/ff1/c-soap-edit	corpus/runs/ff1/c-soap-edit.weave	agent-eval/runs/ff1/c-soap-edit.weave (claude-sonnet-5-5)	wall=2.4:1.6..4,rib_h=5:3..8	valid	1000	
 runs/ff1/c-vase	corpus/runs/ff1/c-vase.weave	agent-eval/runs/ff1/c-vase.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/ff2/c-bottle	corpus/runs/ff2/c-bottle.weave	agent-eval/runs/ff2/c-bottle.weave (claude-sonnet-5-5)	base_w=40:30..60,wall=2:1.6..3	valid	4800	
-runs/ff2/c-jar-lid	corpus/runs/ff2/c-jar-lid.weave	agent-eval/runs/ff2/c-jar-lid.weave (claude-sonnet-5-5)	jar_d=60:50..80,body_h=38:25..60,neck_l=10:8..14,pitch=4:3..5	valid	7900	
+runs/ff2/c-bottle	corpus/runs/ff2/c-bottle.weave	agent-eval/runs/ff2/c-bottle.weave (claude-sonnet-5-5)	base_w=40:30..60,wall=2:1.6..3	valid	7600	
+runs/ff2/c-jar-lid	corpus/runs/ff2/c-jar-lid.weave	agent-eval/runs/ff2/c-jar-lid.weave (claude-sonnet-5-5)	jar_d=60:50..80,body_h=38:25..60,neck_l=10:8..14,pitch=4:3..5	valid	10400	
 runs/fi1/x-gears-edit	corpus/runs/fi1/x-gears-edit/design.weave	agent-eval/runs/fi1/x-gears-edit.weave (claude-sonnet-5-5)	z_small=14:12..60,z_large=40:12..120	valid	1000	
-runs/fi1/x-split-edit	corpus/runs/fi1/x-split-edit/design.weave	agent-eval/runs/fi1/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1100	
+runs/fi1/x-split-edit	corpus/runs/fi1/x-split-edit/design.weave	agent-eval/runs/fi1/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1700	
 runs/fi2/x-desk-files	corpus/runs/fi2/x-desk-files/design.weave	agent-eval/runs/fi2/x-desk-files.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/fi2/x-split-edit	corpus/runs/fi2/x-split-edit/design.weave	agent-eval/runs/fi2/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1000	
+runs/fi2/x-split-edit	corpus/runs/fi2/x-split-edit/design.weave	agent-eval/runs/fi2/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1700	
 runs/fi3/x-desk-files	corpus/runs/fi3/x-desk-files/design.weave	agent-eval/runs/fi3/x-desk-files.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/fi3/x-gears-edit	corpus/runs/fi3/x-gears-edit/design.weave	agent-eval/runs/fi3/x-gears-edit.weave (claude-sonnet-5-5)	z_small=14:12..60,z_large=40:20..120	valid	1000	
-runs/fi3/x-split-edit	corpus/runs/fi3/x-split-edit/design.weave	agent-eval/runs/fi3/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1800	
-runs/fi4/x-split-edit	corpus/runs/fi4/x-split-edit/design.weave	agent-eval/runs/fi4/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/fi5/x-split-edit	corpus/runs/fi5/x-split-edit/design.weave	agent-eval/runs/fi5/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1000	
+runs/fi3/x-split-edit	corpus/runs/fi3/x-split-edit/design.weave	agent-eval/runs/fi3/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1700	
+runs/fi4/x-split-edit	corpus/runs/fi4/x-split-edit/design.weave	agent-eval/runs/fi4/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1600	
+runs/fi5/x-split-edit	corpus/runs/fi5/x-split-edit/design.weave	agent-eval/runs/fi5/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1300	
 runs/fi6/x-desk-files	corpus/runs/fi6/x-desk-files/design.weave	agent-eval/runs/fi6/x-desk-files.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/fi6/x-gears-edit	corpus/runs/fi6/x-gears-edit/design.weave	agent-eval/runs/fi6/x-gears-edit.weave (claude-sonnet-5-5)	z_small=14:12..60,z_large=40:12..120	valid	1000	
-runs/fi6/x-split-edit	corpus/runs/fi6/x-split-edit/design.weave	agent-eval/runs/fi6/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1600	
+runs/fi6/x-split-edit	corpus/runs/fi6/x-split-edit/design.weave	agent-eval/runs/fi6/x-split-edit.weave (claude-sonnet-5-5)	-	valid	1200	
 runs/fl1/f-bracket-edit	corpus/runs/fl1/f-bracket-edit.weave	agent-eval/runs/fl1/f-bracket-edit.weave (claude-sonnet-5-5)	leg=60:40..100,w=30:20..60,t=5:3..8	valid	1000	
 runs/fl1/f-lamp-base	corpus/runs/fl1/f-lamp-base.weave	agent-eval/runs/fl1/f-lamp-base.weave (claude-sonnet-5-5)	bottom_d=90:60..120,top_d=40:20..80,height=60:30..100,cord_d=10:6..14	valid	1000	
-runs/fl1/f-soap-dish	corpus/runs/fl1/f-soap-dish.weave	agent-eval/runs/fl1/f-soap-dish.weave (claude-sonnet-5-5)	-	valid	3200	
+runs/fl1/f-soap-dish	corpus/runs/fl1/f-soap-dish.weave	agent-eval/runs/fl1/f-soap-dish.weave (claude-sonnet-5-5)	-	valid	5000	
 runs/fl2/f-bracket-edit	corpus/runs/fl2/f-bracket-edit.weave	agent-eval/runs/fl2/f-bracket-edit.weave (claude-sonnet-5-5)	leg=60:40..100,w=30:20..60,t=5:3..8	valid	1000	
 runs/fl2/f-lamp-base	corpus/runs/fl2/f-lamp-base.weave	agent-eval/runs/fl2/f-lamp-base.weave (claude-sonnet-5-5)	d_bottom=90:60..120,d_top=40:20..80,height=60:30..100,cord_d=10:6..14,rim_r=4:1..6	valid	1000	
-runs/fl2/f-soap-dish	corpus/runs/fl2/f-soap-dish.weave	agent-eval/runs/fl2/f-soap-dish.weave (claude-sonnet-5-5)	-	valid	1000	
+runs/fl2/f-soap-dish	corpus/runs/fl2/f-soap-dish.weave	agent-eval/runs/fl2/f-soap-dish.weave (claude-sonnet-5-5)	-	valid	1700	
 runs/fl3/f-bracket-edit	corpus/runs/fl3/f-bracket-edit.weave	agent-eval/runs/fl3/f-bracket-edit.weave (claude-sonnet-5-5)	leg=60:40..100,w=30:20..50,t=5:3..8	valid	1000	
 runs/fl3/f-lamp-base	corpus/runs/fl3/f-lamp-base.weave	agent-eval/runs/fl3/f-lamp-base.weave (claude-sonnet-5-5)	d_bot=90:60..120,d_top=40:20..80,height=60:30..100,cord_d=10:6..16,rim_r=4:1..8	valid	1000	
-runs/fl3/f-soap-dish	corpus/runs/fl3/f-soap-dish.weave	agent-eval/runs/fl3/f-soap-dish.weave (claude-sonnet-5-5)	pocket_depth=5:3..8	valid	2500	
+runs/fl3/f-soap-dish	corpus/runs/fl3/f-soap-dish.weave	agent-eval/runs/fl3/f-soap-dish.weave (claude-sonnet-5-5)	pocket_depth=5:3..8	valid	4400	
 runs/fl4/f-bracket-edit	corpus/runs/fl4/f-bracket-edit.weave	agent-eval/runs/fl4/f-bracket-edit.weave (claude-sonnet-5-5)	leg=60:40..100,w=30:20..50,t=5:3..8	valid	1000	
 runs/fl4/f-lamp-base	corpus/runs/fl4/f-lamp-base.weave	agent-eval/runs/fl4/f-lamp-base.weave (claude-sonnet-5-5)	d_bottom=90:60..120,d_top=40:20..80,height=60:30..100,cord_d=10:6..16,rim_r=4:1..8	valid	1000	
-runs/fl4/f-soap-dish	corpus/runs/fl4/f-soap-dish.weave	agent-eval/runs/fl4/f-soap-dish.weave (claude-sonnet-5-5)	depth=4:2..8	valid	2700	
+runs/fl4/f-soap-dish	corpus/runs/fl4/f-soap-dish.weave	agent-eval/runs/fl4/f-soap-dish.weave (claude-sonnet-5-5)	depth=4:2..8	valid	4500	
 runs/hb-pilot/h-edit-bracket	corpus/runs/hb-pilot/h-edit-bracket.weave	agent-eval/runs/hb-pilot/h-edit-bracket.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/hb0-opus/h-cableclip	corpus/runs/hb0-opus/h-cableclip.weave	agent-eval/runs/hb0-opus/h-cableclip.weave (claude-opus-5-5)	cable_d=4.5:3..7,mouth=3.6:2..6,pitch=14:9..25,clip_l=16:8..30,base_t=3:2..5,roof=2:1.2..4	valid	1000	
 runs/hb0-opus/h-drawerpull	corpus/runs/hb0-opus/h-drawerpull.weave	agent-eval/runs/hb0-opus/h-drawerpull.weave (claude-opus-5-5)	spacing=96:64..192,grip_w=12:8..20,grip_t=10:6..16,overhang=12:4..30,post_d=12:8..20,clearance=25:18..40,screw_depth=10:6..20	valid	1000	
 runs/hb0-opus/h-edit-bracket	corpus/runs/hb0-opus/h-edit-bracket.weave	agent-eval/runs/hb0-opus/h-edit-bracket.weave (claude-opus-5-5)	t=4:3..6,gusset=3:2..5,g_leg=18:10..22,wall_pitch=30:20..40	valid	1000	
-runs/hb0-opus/h-edit-enclosure	corpus/runs/hb0-opus/h-edit-enclosure.weave	agent-eval/runs/hb0-opus/h-edit-enclosure.weave (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,ear_l=12:10..20,ear_w=20:14..40,ear_t=4:3..6,vent_l=14:6..20,vent_w=3:2..5,vent_pitch=6:4..10,vent_x=19:14..24	valid	2600	
-runs/hb0-opus/h-edit-organizer	corpus/runs/hb0-opus/h-edit-organizer.weave	agent-eval/runs/hb0-opus/h-edit-organizer.weave (claude-opus-5-5)	comp_w=55:40..80,comp_d=60:40..90,height=100:60..140,wall=3:2..5,floor_t=3:2..5,corner_r=6:2..10,ledge_d=30:20..50,ledge_h=22:15..40,phone_t=13:8..20,phone_len=100:60..200,phone_depth=14:8..20,phone_lean=15:0..30,edge_r=1.5:0.5..4,foot_r=1:0.5..3	valid	1200	
+runs/hb0-opus/h-edit-enclosure	corpus/runs/hb0-opus/h-edit-enclosure.weave	agent-eval/runs/hb0-opus/h-edit-enclosure.weave (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,ear_l=12:10..20,ear_w=20:14..40,ear_t=4:3..6,vent_l=14:6..20,vent_w=3:2..5,vent_pitch=6:4..10,vent_x=19:14..24	valid	3500	
+runs/hb0-opus/h-edit-organizer	corpus/runs/hb0-opus/h-edit-organizer.weave	agent-eval/runs/hb0-opus/h-edit-organizer.weave (claude-opus-5-5)	comp_w=55:40..80,comp_d=60:40..90,height=100:60..140,wall=3:2..5,floor_t=3:2..5,corner_r=6:2..10,ledge_d=30:20..50,ledge_h=22:15..40,phone_t=13:8..20,phone_len=100:60..200,phone_depth=14:8..20,phone_lean=15:0..30,edge_r=1.5:0.5..4,foot_r=1:0.5..3	valid	1000	
 runs/hb0-opus/h-funnel	corpus/runs/hb0-opus/h-funnel.weave	agent-eval/runs/hb0-opus/h-funnel.weave (claude-opus-5-5)	mouth_d=90:50..150,spout_d=16:10..24,spout_l=25:10..50,cone_h=35:20..80,rim_h=5:2..15,wall=1.5:1..3	valid	1000	
 runs/hb0-opus/h-gears	corpus/runs/hb0-opus/h-gears.weave	agent-eval/runs/hb0-opus/h-gears.weave (claude-opus-5-5)	module=1.5:0.5..4,pinion_teeth=20:12..60,ratio=2:1..6,face_width=8:3..30,bore_d=5:2..20	valid	1000	
 runs/hb0-opus/h-hexkeys	corpus/runs/hb0-opus/h-hexkeys.weave	agent-eval/runs/hb0-opus/h-hexkeys.weave (claude-opus-5-5)	pitch=15:13..25,depth=25:12..40,fit=0.3:0.1..0.6,h=32:20..50,d=30:20..50	valid	1000	
 runs/hb0-opus/h-hook	corpus/runs/hb0-opus/h-hook.weave	agent-eval/runs/hb0-opus/h-hook.weave (claude-opus-5-5)	width=40:25..60,plate_h=100:70..150,plate_t=6:4..10,reach=50:30..80,arm_t=14:8..20,arm_w=24:15..40,arm_z=22:15..40,lip_h=18:8..30,lip_t=7:4..12	valid	1000	
-runs/hb0-opus/h-knob	corpus/runs/hb0-opus/h-knob.weave	agent-eval/runs/hb0-opus/h-knob.weave (claude-opus-5-5)	knob_d=35:25..50,knob_h=18:12..30,shaft_d=6.1:5.8..6.6,flat_w=4.6:4..5.5,bore_dep=13:8..16,ridges=20:12..36,flute_d=3.5:2..5	valid	1600	
+runs/hb0-opus/h-knob	corpus/runs/hb0-opus/h-knob.weave	agent-eval/runs/hb0-opus/h-knob.weave (claude-opus-5-5)	knob_d=35:25..50,knob_h=18:12..30,shaft_d=6.1:5.8..6.6,flat_w=4.6:4..5.5,bore_dep=13:8..16,ridges=20:12..36,flute_d=3.5:2..5	valid	1000	
 runs/hb0-opus/h-lego	corpus/runs/hb0-opus/h-lego.weave	agent-eval/runs/hb0-opus/h-lego.weave (claude-opus-5-5)	pitch=8:7.8..8.2,play=0.1:0..0.3,height=9.6:3.2..9.6,wall=1.2:1..2,top_t=1:0.8..2,stud_d=4.8:4.7..4.9,stud_h=1.7:1.6..1.9,tube_od=6.51:6.4..6.6,tube_id=4.8:4.6..5	valid	1000	
 runs/hb0-opus/h-mug	corpus/runs/hb0-opus/h-mug.weave	agent-eval/runs/hb0-opus/h-mug.weave (claude-opus-5-5)	mug_d=82:60..110,mug_h=95:60..140,wall=3.5:2.5..6,foot_r=6:4..12,grip_w=12:8..20,bar=8:6..12	valid	1000	
 runs/hb0-opus/h-pencilcup	corpus/runs/hb0-opus/h-pencilcup.weave	agent-eval/runs/hb0-opus/h-pencilcup.weave (claude-opus-5-5)	flats=75:50..120,height=100:60..150,wall=2.5:1.6..5,corner=4:1..10	valid	1000	
@@ -287,7 +287,7 @@ runs/hb0-sonnet/h-hexkeys	corpus/runs/hb0-sonnet/h-hexkeys.weave	agent-eval/runs
 runs/hb0-sonnet/h-hook	corpus/runs/hb0-sonnet/h-hook.weave	agent-eval/runs/hb0-sonnet/h-hook.weave (claude-sonnet-5-5)	width=30:20..50,height=90:60..140,plate_t=6:4..10,reach=40:25..70,arm_t=12:8..20,lip_h=20:10..40	valid	1000	
 runs/hb0-sonnet/h-knob	corpus/runs/hb0-sonnet/h-knob.weave	agent-eval/runs/hb0-sonnet/h-knob.weave (claude-sonnet-5-5)	knob_d=35:30..45,knob_h=18:12..25,shaft_d=6.1:5.9..6.6,flat_x=2.6:2..3,shaft_depth=14:8..16	valid	1000	
 runs/hb0-sonnet/h-lego	corpus/runs/hb0-sonnet/h-lego.weave	agent-eval/runs/hb0-sonnet/h-lego.weave (claude-sonnet-5-5)	pitch=8:7..9,wall=1.2:1..2	valid	1000	
-runs/hb0-sonnet/h-mug	corpus/runs/hb0-sonnet/h-mug.weave	agent-eval/runs/hb0-sonnet/h-mug.weave (claude-sonnet-5-5)	dia=80:60..100,height=95:70..120,wall=3:2..5,grip=10:8..14	valid	1900	
+runs/hb0-sonnet/h-mug	corpus/runs/hb0-sonnet/h-mug.weave	agent-eval/runs/hb0-sonnet/h-mug.weave (claude-sonnet-5-5)	dia=80:60..100,height=95:70..120,wall=3:2..5,grip=10:8..14	valid	1000	
 runs/hb0-sonnet/h-pencilcup	corpus/runs/hb0-sonnet/h-pencilcup.weave	agent-eval/runs/hb0-sonnet/h-pencilcup.weave (claude-sonnet-5-5)	r=40:25..60,h=100:60..150,wall=3:2..6	valid	1000	
 runs/hb0-sonnet/h-phonestand	corpus/runs/hb0-sonnet/h-phonestand.weave	agent-eval/runs/hb0-sonnet/h-phonestand.weave (claude-sonnet-5-5)	width=130:100..180,depth=70:50..100,base_t=6:4..10,slot_gap=14:10..20,lip_h=16:10..25,back_h=75:50..110,lean=20:10..35	valid	1000	
 runs/hb0-sonnet/h-planter	corpus/runs/hb0-sonnet/h-planter.weave	agent-eval/runs/hb0-sonnet/h-planter.weave (claude-sonnet-5-5)	top_d=80:50..120,bot_d=60:40..100,pot_h=70:40..120,wall=3:2..5,drain_d=8:4..15	valid	1000	
@@ -297,11 +297,11 @@ runs/hb0-sonnet/h-soapdish	corpus/runs/hb0-sonnet/h-soapdish.weave	agent-eval/ru
 runs/hb1-opus/h-cableclip	corpus/runs/hb1-opus/h-cableclip.weave	agent-eval/runs/hb1-opus/h-cableclip.weave (claude-opus-5-5)	cable_d=4.5:3..7,pitch=14:9..25,len=20:12..40,h=10:8..16	valid	1000	
 runs/hb1-opus/h-drawerpull	corpus/runs/hb1-opus/h-drawerpull.weave	agent-eval/runs/hb1-opus/h-drawerpull.weave (claude-opus-5-5)	pitch=96:64..192,grip_h=25:20..35,bar_t=10:8..14,bar_w=14:10..20,leg_d=13:10..18,overhang=12:0..30,front_t=18:12..25	valid	1000	
 runs/hb1-opus/h-edit-bracket	corpus/runs/hb1-opus/h-edit-bracket.weave	agent-eval/runs/hb1-opus/h-edit-bracket.weave (claude-opus-5-5)	t=5:3..8,gusset=4:2..6,root_r=4:1..6,wall_pitch=30:20..32	valid	1000	
-runs/hb1-opus/h-edit-enclosure	corpus/runs/hb1-opus/h-edit-enclosure.weave	agent-eval/runs/hb1-opus/h-edit-enclosure.weave (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=6:1..6,post_h=4:2..8,mount_s=40:20..44,vent_l=40:10..48,vent_w=2.5:1.5..3	valid	2700	
-runs/hb1-opus/h-edit-organizer	corpus/runs/hb1-opus/h-edit-organizer.weave	agent-eval/runs/hb1-opus/h-edit-organizer.weave (claude-opus-5-5)	comp_w=60:40..90,comp_d=60:40..90,height=100:70..140,wall=3:2..5,floor_t=3:2..5,phone_w=80:65..95,phone_t=10:7..14,phone_h=160:120..180,lean=15:8..25,ledge_h=25:18..40	valid	1600	
+runs/hb1-opus/h-edit-enclosure	corpus/runs/hb1-opus/h-edit-enclosure.weave	agent-eval/runs/hb1-opus/h-edit-enclosure.weave (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=6:1..6,post_h=4:2..8,mount_s=40:20..44,vent_l=40:10..48,vent_w=2.5:1.5..3	valid	3100	
+runs/hb1-opus/h-edit-organizer	corpus/runs/hb1-opus/h-edit-organizer.weave	agent-eval/runs/hb1-opus/h-edit-organizer.weave (claude-opus-5-5)	comp_w=60:40..90,comp_d=60:40..90,height=100:70..140,wall=3:2..5,floor_t=3:2..5,phone_w=80:65..95,phone_t=10:7..14,phone_h=160:120..180,lean=15:8..25,ledge_h=25:18..40	valid	1200	
 runs/hb1-opus/h-funnel	corpus/runs/hb1-opus/h-funnel.weave	agent-eval/runs/hb1-opus/h-funnel.weave (claude-opus-5-5)	mouth_d=80:50..120,spout_d=18:12..20,spout_l=25:15..40,cone_h=35:20..60,rim_h=6:3..12,wall=1.6:1.2..3	valid	1000	
 runs/hb1-opus/h-gears	corpus/runs/hb1-opus/h-gears.weave	agent-eval/runs/hb1-opus/h-gears.weave (claude-opus-5-5)	m=1.5:0.5..4,z_small=20:12..60,face=8:3..30,bore=5:2..20	valid	1000	
-runs/hb1-opus/h-hexkeys	corpus/runs/hb1-opus/h-hexkeys.weave	agent-eval/runs/hb1-opus/h-hexkeys.weave (claude-opus-5-5)	clear=0.3:0.1..0.6,depth=20:12..24,floor=5:3..8,stand_d=30:24..50	valid	4200	
+runs/hb1-opus/h-hexkeys	corpus/runs/hb1-opus/h-hexkeys.weave	agent-eval/runs/hb1-opus/h-hexkeys.weave (claude-opus-5-5)	clear=0.3:0.1..0.6,depth=20:12..24,floor=5:3..8,stand_d=30:24..50	valid	2000	
 runs/hb1-opus/h-hook	corpus/runs/hb1-opus/h-hook.weave	agent-eval/runs/hb1-opus/h-hook.weave (claude-opus-5-5)	width=40:30..60,plate_h=110:90..150,plate_t=6:5..10,reach=60:40..90,arm_t=14:10..20,lip_h=20:12..30,lip_t=8:6..12	valid	1000	
 runs/hb1-opus/h-knob	corpus/runs/hb1-opus/h-knob.weave	agent-eval/runs/hb1-opus/h-knob.weave (claude-opus-5-5)	knob_d=35:25..50,knob_h=22:15..35,shaft_d=6:4..10,flat_w=4.6:3..9,fit=0.2:0..0.5,bore_dp=14:8..25,ridges=18:8..40,flute_d=4:2..6	valid	1000	
 runs/hb1-opus/h-lego	corpus/runs/hb1-opus/h-lego.weave	agent-eval/runs/hb1-opus/h-lego.weave (claude-opus-5-5)	pitch=8:7.9..8.1,play=0.1:0..0.2,height=9.6:3.2..9.6,wall=1.2:1..2,top_t=1:0.8..1.6,stud_d=4.8:4.7..4.9,stud_h=1.7:1.6..1.8,tube_od=6.51:6.4..6.6,tube_id=4.8:4.6..5	valid	1000	
@@ -316,7 +316,7 @@ runs/hb1-sonnet/h-cableclip	corpus/runs/hb1-sonnet/h-cableclip.weave	agent-eval/
 runs/hb1-sonnet/h-drawerpull	corpus/runs/hb1-sonnet/h-drawerpull.weave	agent-eval/runs/hb1-sonnet/h-drawerpull.weave (claude-sonnet-5-5)	spacing=96:64..160,grip_d=12:8..20,height=25:18..40	valid	1000	
 runs/hb1-sonnet/h-edit-bracket	corpus/runs/hb1-sonnet/h-edit-bracket.weave	agent-eval/runs/hb1-sonnet/h-edit-bracket.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/hb1-sonnet/h-edit-enclosure	corpus/runs/hb1-sonnet/h-edit-enclosure.weave	agent-eval/runs/hb1-sonnet/h-edit-enclosure.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=6:1..8,post_h=4:2..8	valid	1000	
-runs/hb1-sonnet/h-edit-organizer	corpus/runs/hb1-sonnet/h-edit-organizer.weave	agent-eval/runs/hb1-sonnet/h-edit-organizer.weave (claude-sonnet-5-5)	cell=34:25..50,wall=3:2..5,depth=40:30..60,h=95:60..130,floor_t=6:3..10	valid	1300	
+runs/hb1-sonnet/h-edit-organizer	corpus/runs/hb1-sonnet/h-edit-organizer.weave	agent-eval/runs/hb1-sonnet/h-edit-organizer.weave (claude-sonnet-5-5)	cell=34:25..50,wall=3:2..5,depth=40:30..60,h=95:60..130,floor_t=6:3..10	valid	1700	
 runs/hb1-sonnet/h-funnel	corpus/runs/hb1-sonnet/h-funnel.weave	agent-eval/runs/hb1-sonnet/h-funnel.weave (claude-sonnet-5-5)	top_d=90:60..120,spout_d=24:15..28,spout_l=25:15..40,cone_h=40:25..60,wall=1.5:1..3	valid	1000	
 runs/hb1-sonnet/h-gears	corpus/runs/hb1-sonnet/h-gears.weave	agent-eval/runs/hb1-sonnet/h-gears.weave (claude-sonnet-5-5)	module_mm=1.5:0.5..4,pinion_teeth=16:8..40,width=8:3..20,bore=5:2..10	valid	1000	
 runs/hb1-sonnet/h-hexkeys	corpus/runs/hb1-sonnet/h-hexkeys.weave	agent-eval/runs/hb1-sonnet/h-hexkeys.weave (claude-sonnet-5-5)	height=35:25..60,depth_y=25:20..40	valid	1000	
@@ -334,14 +334,14 @@ runs/hb2-opus/h-cableclip	corpus/runs/hb2-opus/h-cableclip.weave	agent-eval/runs
 runs/hb2-opus/h-drawerpull	corpus/runs/hb2-opus/h-drawerpull.weave	agent-eval/runs/hb2-opus/h-drawerpull.weave (claude-opus-5-5)	spacing=96:64..192,clearance=25:20..35,bar_t=9:6..14,bar_w=12:8..20,post_d=12:10..16,overhang=10:0..25	valid	1000	
 runs/hb2-opus/h-edit-bracket	corpus/runs/hb2-opus/h-edit-bracket.weave	agent-eval/runs/hb2-opus/h-edit-bracket.weave (claude-opus-5-5)	t=5:3..6,gusset_t=4:3..6,gusset_l=16:8..20,wall_hole_pitch=30:20..36	valid	1000	
 runs/hb2-opus/h-edit-enclosure	corpus/runs/hb2-opus/h-edit-enclosure.weave	agent-eval/runs/hb2-opus/h-edit-enclosure.weave (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8,ear_l=14:10..20,ear_w=20:14..40,ear_t=4:3..6,vent_l=40:10..50,vent_w=2.5:1.5..4	valid	1000	
-runs/hb2-opus/h-edit-organizer	corpus/runs/hb2-opus/h-edit-organizer.weave	agent-eval/runs/hb2-opus/h-edit-organizer.weave (claude-opus-5-5)	n_wall=3:2..5,floor_t=3:2..5,comp_w=66:40..90,comp_d=74:50..100,height=100:60..140,ledge_d=40:30..60,ledge_h=22:18..40,phone_gap=13:10..16,phone_len=180:90..250,slot_depth=15:10..20,lean=15:5..25	valid	1200	
+runs/hb2-opus/h-edit-organizer	corpus/runs/hb2-opus/h-edit-organizer.weave	agent-eval/runs/hb2-opus/h-edit-organizer.weave (claude-opus-5-5)	n_wall=3:2..5,floor_t=3:2..5,comp_w=66:40..90,comp_d=74:50..100,height=100:60..140,ledge_d=40:30..60,ledge_h=22:18..40,phone_gap=13:10..16,phone_len=180:90..250,slot_depth=15:10..20,lean=15:5..25	valid	1100	
 runs/hb2-opus/h-funnel	corpus/runs/hb2-opus/h-funnel.weave	agent-eval/runs/hb2-opus/h-funnel.weave (claude-opus-5-5)	mouth_d=75:50..120,spout_d=15:10..20,spout_l=25:15..40,cone_h=40:25..60,rim_h=6:3..12,wall=1.6:1.2..3	valid	1000	
 runs/hb2-opus/h-gears	corpus/runs/hb2-opus/h-gears.weave	agent-eval/runs/hb2-opus/h-gears.weave (claude-opus-5-5)	m=1.5:0.5..4,z_pinion=20:12..40,face=8:3..20,bore=5:2..12	valid	1000	
 runs/hb2-opus/h-hexkeys	corpus/runs/hb2-opus/h-hexkeys.weave	agent-eval/runs/hb2-opus/h-hexkeys.weave (claude-opus-5-5)	clr=0.4:0.2..1,depth=26:15..30,block_h=30:20..40,base_t=6:4..10	valid	1000	
 runs/hb2-opus/h-hook	corpus/runs/hb2-opus/h-hook.weave	agent-eval/runs/hb2-opus/h-hook.weave (claude-opus-5-5)	width=30:20..50,plate_h=110:80..150,plate_t=6:4..10,arm_len=45:30..70,arm_t=12:8..16,arm_z=40:30..60,arm_rise=15:0..30,lip_h=22:12..35,screw_off=12:8..20	valid	1000	
 runs/hb2-opus/h-knob	corpus/runs/hb2-opus/h-knob.weave	agent-eval/runs/hb2-opus/h-knob.weave (claude-opus-5-5)	knob_d=35:25..50,knob_h=20:14..30,shaft_d=6:5..8,flat_w=4.6:3.5..6,fit=0.15:0..0.4,bore_dp=13:8..18,ridges=30:12..48,skirt=3:2..5	valid	1000	
 runs/hb2-opus/h-lego	corpus/runs/hb2-opus/h-lego.weave	agent-eval/runs/hb2-opus/h-lego.weave (claude-opus-5-5)	pitch=8:7.8..8.2,play=0.1:0..0.2,wall=1.2:1..1.6,top_t=1:0.8..1.5,stud_d=4.8:4.7..4.9,stud_h=1.8:1.6..1.8,tube_od=6.51:6.4..6.6,tube_id=4.8:4.6..5	valid	1000	
-runs/hb2-opus/h-mug	corpus/runs/hb2-opus/h-mug.weave	agent-eval/runs/hb2-opus/h-mug.weave (claude-opus-5-5)	outer_d=84:70..100,height=95:70..120,wall=3.5:2.5..6,floor_t=6:4..10,grip_d=13:10..16,finger=26:20..35	valid	1300	
+runs/hb2-opus/h-mug	corpus/runs/hb2-opus/h-mug.weave	agent-eval/runs/hb2-opus/h-mug.weave (claude-opus-5-5)	outer_d=84:70..100,height=95:70..120,wall=3.5:2.5..6,floor_t=6:4..10,grip_d=13:10..16,finger=26:20..35	valid	1000	
 runs/hb2-opus/h-pencilcup	corpus/runs/hb2-opus/h-pencilcup.weave	agent-eval/runs/hb2-opus/h-pencilcup.weave (claude-opus-5-5)	across_flats=80:60..120,height=100:70..140,wall=2.5:1.6..4,corner_r=4:1..10,base_r=4:3..8	valid	1000	
 runs/hb2-opus/h-phonestand	corpus/runs/hb2-opus/h-phonestand.weave	agent-eval/runs/hb2-opus/h-phonestand.weave (claude-opus-5-5)	width=80:50..120	valid	1000	
 runs/hb2-opus/h-planter	corpus/runs/hb2-opus/h-planter.weave	agent-eval/runs/hb2-opus/h-planter.weave (claude-opus-5-5)	pot_top_d=100:60..160,pot_base_d=75:40..140,pot_h=90:50..160,wall=2.5:1.6..4,drain_d=12:6..25,foot_h=3:2..6,saucer_gap=8:4..20,saucer_h=18:10..30,saucer_wall=2:1.6..4	valid	1000	
@@ -370,12 +370,12 @@ runs/hb3-opus/h-cableclip	corpus/runs/hb3-opus/h-cableclip.weave	agent-eval/runs
 runs/hb3-opus/h-drawerpull	corpus/runs/hb3-opus/h-drawerpull.weave	agent-eval/runs/hb3-opus/h-drawerpull.weave (claude-opus-5-5)	spacing=96:64..192,gap=28:25..40,post_d=12:10..16,bar_w=14:10..20,bar_t=10:8..14,overhang=10:4..20,screw_depth=12:8..16	valid	1000	
 runs/hb3-opus/h-edit-bracket	corpus/runs/hb3-opus/h-edit-bracket.weave	agent-eval/runs/hb3-opus/h-edit-bracket.weave (claude-opus-5-5)	t=5:3..6,rib_t=4:3..6,corner_r=4:1..6,wall_hole_sp=30:20..34	valid	1000	
 runs/hb3-opus/h-edit-enclosure	corpus/runs/hb3-opus/h-edit-enclosure.weave	agent-eval/runs/hb3-opus/h-edit-enclosure.weave (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:3..8,post_h=4:2..8,vent_l=40:10..48,edge_r=1.5:0.5..1.8,ear_t=4:3..6,ear_w=24:16..40,ear_out=12:10..20,wall_screw_d=4.5:3.5..5.5	valid	1000	
-runs/hb3-opus/h-edit-organizer	corpus/runs/hb3-opus/h-edit-organizer.weave	agent-eval/runs/hb3-opus/h-edit-organizer.weave (claude-opus-5-5)	cell_w=32:20..60,cell_d=39:25..60,height=100:60..140,wall=3:1.6..5,floor=4:2..8,phone_w=76:60..90,phone_t=8.5:6..12,phone_h=160:120..180,slot_len=86:70..110,slot_w=12:8..16,slot_dep=15:8..25,lean=15:0..30,ledge_h=20:12..40,ledge_w=120:90..140	valid	1600	
+runs/hb3-opus/h-edit-organizer	corpus/runs/hb3-opus/h-edit-organizer.weave	agent-eval/runs/hb3-opus/h-edit-organizer.weave (claude-opus-5-5)	cell_w=32:20..60,cell_d=39:25..60,height=100:60..140,wall=3:1.6..5,floor=4:2..8,phone_w=76:60..90,phone_t=8.5:6..12,phone_h=160:120..180,slot_len=86:70..110,slot_w=12:8..16,slot_dep=15:8..25,lean=15:0..30,ledge_h=20:12..40,ledge_w=120:90..140	valid	1100	
 runs/hb3-opus/h-funnel	corpus/runs/hb3-opus/h-funnel.weave	agent-eval/runs/hb3-opus/h-funnel.weave (claude-opus-5-5)	mouth_d=80:50..120,spout_d=16:10..20,tip_d=14:8..20,spout_l=30:15..50,lip_h=6:2..15,wall=1.6:1.2..3	valid	1000	
 runs/hb3-opus/h-gears	corpus/runs/hb3-opus/h-gears.weave	agent-eval/runs/hb3-opus/h-gears.weave (claude-opus-5-5)	m=1.5:0.5..4,z_small=20:12..60,face=8:3..30,bore_d=5:2..12	valid	1000	
-runs/hb3-opus/h-hexkeys	corpus/runs/hb3-opus/h-hexkeys.weave	agent-eval/runs/hb3-opus/h-hexkeys.weave (claude-opus-5-5)	h=40:30..60,depth=45:35..70	valid	1300	
+runs/hb3-opus/h-hexkeys	corpus/runs/hb3-opus/h-hexkeys.weave	agent-eval/runs/hb3-opus/h-hexkeys.weave (claude-opus-5-5)	h=40:30..60,depth=45:35..70	valid	1000	
 runs/hb3-opus/h-hook	corpus/runs/hb3-opus/h-hook.weave	agent-eval/runs/hb3-opus/h-hook.weave (claude-opus-5-5)	width=30:20..50,plate_t=8:6..12,plate_h=110:80..160,reach=55:40..80,arm_t=14:10..20,lip_t=10:6..15,lip_h=20:12..35,screw_lo=50:40..80,screw_hi=95:70..150	valid	1000	
-runs/hb3-opus/h-knob	corpus/runs/hb3-opus/h-knob.weave	agent-eval/runs/hb3-opus/h-knob.weave (claude-opus-5-5)	knob_d=35:25..50,knob_h=22:15..30,flat_to=4.5:4..5.5,engage=14:8..18,ridges=24:12..40	valid	1700	
+runs/hb3-opus/h-knob	corpus/runs/hb3-opus/h-knob.weave	agent-eval/runs/hb3-opus/h-knob.weave (claude-opus-5-5)	knob_d=35:25..50,knob_h=22:15..30,flat_to=4.5:4..5.5,engage=14:8..18,ridges=24:12..40	valid	1000	
 runs/hb3-opus/h-lego	corpus/runs/hb3-opus/h-lego.weave	agent-eval/runs/hb3-opus/h-lego.weave (claude-opus-5-5)	pitch=8:7.8..8.2,play=0.2:0..0.4,height=9.6:3.2..11.4,wall=1.2:1..2,top_t=1:0.8..2,stud_d=4.8:4.6..5,stud_h=1.7:1.5..1.9,tube_od=6.51:6.3..6.7,tube_id=4.8:4..5.2	valid	1000	
 runs/hb3-opus/h-mug	corpus/runs/hb3-opus/h-mug.weave	agent-eval/runs/hb3-opus/h-mug.weave (claude-opus-5-5)	outer_d=84:70..100,height=95:70..130,wall=3.5:2..6,bar=12:8..16,loop_r=28:18..40,handle_z=50:35..70	valid	1000	
 runs/hb3-opus/h-pencilcup	corpus/runs/hb3-opus/h-pencilcup.weave	agent-eval/runs/hb3-opus/h-pencilcup.weave (claude-opus-5-5)	flats=80:50..120,height=100:60..140,wall=2.4:1.6..4,corner=3:0.5..8	valid	1000	
@@ -383,7 +383,7 @@ runs/hb3-opus/h-phonestand	corpus/runs/hb3-opus/h-phonestand.weave	agent-eval/ru
 runs/hb3-opus/h-planter	corpus/runs/hb3-opus/h-planter.weave	agent-eval/runs/hb3-opus/h-planter.weave (claude-opus-5-5)	pot_bottom_d=80:50..150,pot_top_d=100:60..180,pot_h=90:50..200,wall=2:1.6..4,drain_d=12:6..20,foot_h=3:2..6,saucer_d=120:70..220,saucer_h=15:8..30,saucer_floor=2:1.6..4	valid	1000	
 runs/hb3-opus/h-rpi	corpus/runs/hb3-opus/h-rpi.weave	agent-eval/runs/hb3-opus/h-rpi.weave (claude-opus-5-5)	wall=2:1.6..4,floor=2:1.6..4,gap=1:0.5..3,stand=5:3..10,case_h=20:15..30	valid	1000	
 runs/hb3-opus/h-sdbox	corpus/runs/hb3-opus/h-sdbox.weave	agent-eval/runs/hb3-opus/h-sdbox.weave (claude-opus-5-5)	cards=6:2..10,pitch=5:4.4..8,slot_deep=14:8..18,wall=2:1.6..4	valid	1000	
-runs/hb3-opus/h-soapdish	corpus/runs/hb3-opus/h-soapdish.weave	agent-eval/runs/hb3-opus/h-soapdish.weave (claude-opus-5-5)	len=125:100..160,wid=90:70..120,height=18:12..30,wall=3:1.6..5,floor=3:2..5,rib_h=4:2..8,foot_h=3:2..6	valid	1300	
+runs/hb3-opus/h-soapdish	corpus/runs/hb3-opus/h-soapdish.weave	agent-eval/runs/hb3-opus/h-soapdish.weave (claude-opus-5-5)	len=125:100..160,wid=90:70..120,height=18:12..30,wall=3:1.6..5,floor=3:2..5,rib_h=4:2..8,foot_h=3:2..6	valid	1500	
 runs/hb3-sonnet/h-cableclip.1	corpus/runs/hb3-sonnet/h-cableclip.1.weave	agent-eval/runs/hb3-sonnet/h-cableclip.1.weave (claude-sonnet-5-5)	pitch=12:9..16,bore_d=5:4..7,slot_w=3.6:2.5..5	valid	1000	
 runs/hb3-sonnet/h-cableclip.2	corpus/runs/hb3-sonnet/h-cableclip.2.weave	agent-eval/runs/hb3-sonnet/h-cableclip.2.weave (claude-sonnet-5-5)	pitch=15:12..25,bore=4.8:3.5..6,mouth=3.4:2..4.5	valid	1000	
 runs/hb3-sonnet/h-drawerpull.1	corpus/runs/hb3-sonnet/h-drawerpull.1.weave	agent-eval/runs/hb3-sonnet/h-drawerpull.1.weave (claude-sonnet-5-5)	spacing=96:64..160,post_d=14:10..20,grip_d=12:10..16,gap=26:25..40	valid	1000	
@@ -391,9 +391,9 @@ runs/hb3-sonnet/h-drawerpull.2	corpus/runs/hb3-sonnet/h-drawerpull.2.weave	agent
 runs/hb3-sonnet/h-edit-bracket.1	corpus/runs/hb3-sonnet/h-edit-bracket.1.weave	agent-eval/runs/hb3-sonnet/h-edit-bracket.1.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/hb3-sonnet/h-edit-bracket.2	corpus/runs/hb3-sonnet/h-edit-bracket.2.weave	agent-eval/runs/hb3-sonnet/h-edit-bracket.2.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/hb3-sonnet/h-edit-enclosure.1	corpus/runs/hb3-sonnet/h-edit-enclosure.1.weave	agent-eval/runs/hb3-sonnet/h-edit-enclosure.1.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
-runs/hb3-sonnet/h-edit-enclosure.2	corpus/runs/hb3-sonnet/h-edit-enclosure.2.weave	agent-eval/runs/hb3-sonnet/h-edit-enclosure.2.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1100	
+runs/hb3-sonnet/h-edit-enclosure.2	corpus/runs/hb3-sonnet/h-edit-enclosure.2.weave	agent-eval/runs/hb3-sonnet/h-edit-enclosure.2.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1000	
 runs/hb3-sonnet/h-edit-organizer.1	corpus/runs/hb3-sonnet/h-edit-organizer.1.weave	agent-eval/runs/hb3-sonnet/h-edit-organizer.1.weave (claude-sonnet-5-5)	bore=34:20..40,wall=6:3..10,h=90:60..120	valid	1000	
-runs/hb3-sonnet/h-edit-organizer.2	corpus/runs/hb3-sonnet/h-edit-organizer.2.weave	agent-eval/runs/hb3-sonnet/h-edit-organizer.2.weave (claude-sonnet-5-5)	cell_w=30:20..45,cell_d=36:20..60,wall=2.4:1.6..4,depth=85:40..120	valid	1600	
+runs/hb3-sonnet/h-edit-organizer.2	corpus/runs/hb3-sonnet/h-edit-organizer.2.weave	agent-eval/runs/hb3-sonnet/h-edit-organizer.2.weave (claude-sonnet-5-5)	cell_w=30:20..45,cell_d=36:20..60,wall=2.4:1.6..4,depth=85:40..120	valid	1000	
 runs/hb3-sonnet/h-funnel.1	corpus/runs/hb3-sonnet/h-funnel.1.weave	agent-eval/runs/hb3-sonnet/h-funnel.1.weave (claude-sonnet-5-5)	spout_d=19:12..21,mouth_d=80:40..120,wall=1.6:1.6..3	valid	1000	
 runs/hb3-sonnet/h-funnel.2	corpus/runs/hb3-sonnet/h-funnel.2.weave	agent-eval/runs/hb3-sonnet/h-funnel.2.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/hb3-sonnet/h-gears.1	corpus/runs/hb3-sonnet/h-gears.1.weave	agent-eval/runs/hb3-sonnet/h-gears.1.weave (claude-sonnet-5-5)	-	valid	1000	
@@ -426,8 +426,8 @@ runs/hb4-sonnet-review/h-drawerpull.1	corpus/runs/hb4-sonnet-review/h-drawerpull
 runs/hb4-sonnet-review/h-drawerpull.2	corpus/runs/hb4-sonnet-review/h-drawerpull.2.weave	agent-eval/runs/hb4-sonnet-review/h-drawerpull.2.weave (claude-sonnet-5-5)	spacing=96:64..160,gap=25:20..40,bar_d=12:10..16	valid	1000	
 runs/hb4-sonnet-review/h-edit-bracket.1	corpus/runs/hb4-sonnet-review/h-edit-bracket.1.weave	agent-eval/runs/hb4-sonnet-review/h-edit-bracket.1.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/hb4-sonnet-review/h-edit-bracket.2	corpus/runs/hb4-sonnet-review/h-edit-bracket.2.weave	agent-eval/runs/hb4-sonnet-review/h-edit-bracket.2.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/hb4-sonnet-review/h-edit-enclosure.1	corpus/runs/hb4-sonnet-review/h-edit-enclosure.1.weave	agent-eval/runs/hb4-sonnet-review/h-edit-enclosure.1.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1700	
-runs/hb4-sonnet-review/h-edit-enclosure.2	corpus/runs/hb4-sonnet-review/h-edit-enclosure.2.weave	agent-eval/runs/hb4-sonnet-review/h-edit-enclosure.2.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,board_t=1.6:0.8..2.4	valid	1300	
+runs/hb4-sonnet-review/h-edit-enclosure.1	corpus/runs/hb4-sonnet-review/h-edit-enclosure.1.weave	agent-eval/runs/hb4-sonnet-review/h-edit-enclosure.1.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=5:1..6,post_h=4:2..8	valid	1000	
+runs/hb4-sonnet-review/h-edit-enclosure.2	corpus/runs/hb4-sonnet-review/h-edit-enclosure.2.weave	agent-eval/runs/hb4-sonnet-review/h-edit-enclosure.2.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,board_t=1.6:0.8..2.4	valid	1100	
 runs/hb4-sonnet-review/h-edit-organizer.1	corpus/runs/hb4-sonnet-review/h-edit-organizer.1.weave	agent-eval/runs/hb4-sonnet-review/h-edit-organizer.1.weave (claude-sonnet-5-5)	bore=36:20..44,divider=4:2..8,end_wall=2:1.6..6,height=90:60..120,floor_t=4:2..8	valid	1000	
 runs/hb4-sonnet-review/h-edit-organizer.2	corpus/runs/hb4-sonnet-review/h-edit-organizer.2.weave	agent-eval/runs/hb4-sonnet-review/h-edit-organizer.2.weave (claude-sonnet-5-5)	side_w=30:22..40,wall=2.4:1.6..4,pocket_d=40:25..60,height=90:60..120	valid	1000	
 runs/hb4-sonnet-review/h-funnel.1	corpus/runs/hb4-sonnet-review/h-funnel.1.weave	agent-eval/runs/hb4-sonnet-review/h-funnel.1.weave (claude-sonnet-5-5)	spout_d=20:12..21,mouth_d=80:40..120,wall=1.6:1.6..3	valid	1000	
@@ -460,7 +460,7 @@ runs/hb5-sonnet/h-cableclip	corpus/runs/hb5-sonnet/h-cableclip.weave	agent-eval/
 runs/hb5-sonnet/h-drawerpull	corpus/runs/hb5-sonnet/h-drawerpull.weave	agent-eval/runs/hb5-sonnet/h-drawerpull.weave (claude-sonnet-5-5)	spacing=96:64..160,leg_d=12:10..16,gap=28:25..40,screw_depth=14:8..20	valid	1000	
 runs/hb5-sonnet/h-edit-bracket	corpus/runs/hb5-sonnet/h-edit-bracket.weave	agent-eval/runs/hb5-sonnet/h-edit-bracket.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/hb5-sonnet/h-edit-enclosure	corpus/runs/hb5-sonnet/h-edit-enclosure.weave	agent-eval/runs/hb5-sonnet/h-edit-enclosure.weave (claude-sonnet-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=4:1..6,post_h=4:2..8,ear_t=3:2..5,ear_out=12:8..20	valid	1000	
-runs/hb5-sonnet/h-edit-organizer	corpus/runs/hb5-sonnet/h-edit-organizer.weave	agent-eval/runs/hb5-sonnet/h-edit-organizer.weave (claude-sonnet-5-5)	cell_w=29:20..40,cell_d=34:20..50,wall=3:1.6..5,height=85:50..120,floor_t=5:2..10,phone_w=78:60..90,phone_t=10:7..14,ledge_w=100:90..128,ledge_h=30:20..40,ledge_d=36:30..45	valid	1100	
+runs/hb5-sonnet/h-edit-organizer	corpus/runs/hb5-sonnet/h-edit-organizer.weave	agent-eval/runs/hb5-sonnet/h-edit-organizer.weave (claude-sonnet-5-5)	cell_w=29:20..40,cell_d=34:20..50,wall=3:1.6..5,height=85:50..120,floor_t=5:2..10,phone_w=78:60..90,phone_t=10:7..14,ledge_w=100:90..128,ledge_h=30:20..40,ledge_d=36:30..45	valid	1000	
 runs/hb5-sonnet/h-funnel	corpus/runs/hb5-sonnet/h-funnel.weave	agent-eval/runs/hb5-sonnet/h-funnel.weave (claude-sonnet-5-5)	wall=1.6:1.6..3	valid	1000	
 runs/hb5-sonnet/h-gears	corpus/runs/hb5-sonnet/h-gears.weave	agent-eval/runs/hb5-sonnet/h-gears.weave (claude-sonnet-5-5)	module_=1.5:1..3,bore=5:3..8	valid	1000	
 runs/hb5-sonnet/h-hexkeys	corpus/runs/hb5-sonnet/h-hexkeys.weave	agent-eval/runs/hb5-sonnet/h-hexkeys.weave (claude-sonnet-5-5)	depth_y=22:16..40,height=30:25..50,sock=22:10..28	valid	1000	
@@ -477,7 +477,7 @@ runs/hb5-sonnet/h-soapdish	corpus/runs/hb5-sonnet/h-soapdish.weave	agent-eval/ru
 runs/hb6-opus/h-cableclip	corpus/runs/hb6-opus/h-cableclip.weave	agent-eval/runs/hb6-opus/h-cableclip.weave (claude-opus-5-5)	cable_d=4.5:3..6,pitch=11:8..16,depth=25:15..40,tape_t=1:0.5..2	valid	1000	
 runs/hb6-opus/h-drawerpull	corpus/runs/hb6-opus/h-drawerpull.weave	agent-eval/runs/hb6-opus/h-drawerpull.weave (claude-opus-5-5)	spacing=96:64..192,gap=28:25..40,bar_t=10:8..14,bar_w=16:14..22,board=18:12..25,screw_l=25:20..35	valid	1000	
 runs/hb6-opus/h-edit-bracket	corpus/runs/hb6-opus/h-edit-bracket.weave	agent-eval/runs/hb6-opus/h-edit-bracket.weave (claude-opus-5-5)	t=5:3..8,rib=4:2.5..6,wall_pitch=30:20..32	valid	1000	
-runs/hb6-opus/h-edit-enclosure	corpus/runs/hb6-opus/h-edit-enclosure.weave	agent-eval/runs/hb6-opus/h-edit-enclosure.weave (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,lid_t=3:2..5,lid_round=1.5:0..1.7,base_round=2.5:0..3,reveal=0.6:0..1,vent_w=2:1.5..3,vent_l=30:10..40,tab_out=12:10..20,tab_w=20:14..40,tab_t=4:3..6	valid	1700	
+runs/hb6-opus/h-edit-enclosure	corpus/runs/hb6-opus/h-edit-enclosure.weave	agent-eval/runs/hb6-opus/h-edit-enclosure.weave (claude-opus-5-5)	board_l=65:30..80,board_w=45:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8,lid_t=3:2..5,lid_round=1.5:0..1.7,base_round=2.5:0..3,reveal=0.6:0..1,vent_w=2:1.5..3,vent_l=30:10..40,tab_out=12:10..20,tab_w=20:14..40,tab_t=4:3..6	valid	1100	
 runs/hb6-opus/h-edit-organizer	corpus/runs/hb6-opus/h-edit-organizer.weave	agent-eval/runs/hb6-opus/h-edit-organizer.weave (claude-opus-5-5)	comp_w=52:35..80,comp_d=62:40..90,height=95:60..130,wall=2.5:1.6..4,floor_t=3:2..5,phone_w=78:60..90,phone_t=12:7..14,phone_l=162:130..180,phone_lean=15:10..25	valid	1600	
 runs/hb6-opus/h-funnel	corpus/runs/hb6-opus/h-funnel.weave	agent-eval/runs/hb6-opus/h-funnel.weave (claude-opus-5-5)	bore=21.7:15..40,lip_od=27.4:20..50,spout_od=18:10..36,mouth_d=90:50..150,wall=2:1.6..3,vent_gap=3:2..6,spout_len=22:10..40	valid	1000	
 runs/hb6-opus/h-gears	corpus/runs/hb6-opus/h-gears.weave	agent-eval/runs/hb6-opus/h-gears.weave (claude-opus-5-5)	m=1.5:0.5..4,z_pin=20:12..40,face_w=8:3..20,bore_d=5:2..12	valid	1000	
@@ -513,15 +513,15 @@ runs/hb6-sonnet/h-soapdish	corpus/runs/hb6-sonnet/h-soapdish.weave	agent-eval/ru
 runs/ho-opus/o-bookend	corpus/runs/ho-opus/o-bookend.weave	agent-eval/runs/ho-opus/o-bookend.weave (claude-opus-5-5)	height=150:100..220,width=120:80..160,reach=130:80..180,base_t=4:3..8,wall_t=6:4..10,tail=15:10..30	valid	1000	
 runs/ho-opus/o-dicetower	corpus/runs/ho-opus/o-dicetower.weave	agent-eval/runs/ho-opus/o-dicetower.weave (claude-opus-5-5)	inner=64:50..90,wall=3:2..5,tower_h=180:120..250,tray_l=70:50..120,tray_h=20:12..35,exit_h=40:35..60,baffle_l=40:30..50,baffle_a=35:25..45	valid	1000	
 runs/ho-opus/o-doorstop	corpus/runs/ho-opus/o-doorstop.weave	agent-eval/runs/ho-opus/o-doorstop.weave (claude-opus-5-5)	length=140:100..200,width=40:25..60,tip_h=3:2..6,heel_h=30:20..45,ramp_l=100:70..150,tab_h=64:50..80,finger=24:22..30	valid	1000	
-runs/ho-opus/o-edit-mug	corpus/runs/ho-opus/o-edit-mug.weave	agent-eval/runs/ho-opus/o-edit-mug.weave (claude-opus-5-5)	inner_d=78:60..95,depth=90:60..120,wall=3.5:2..6,floor_t=5:3..8,gap=30:25..40,finger_h=66:45..75,grip_w=14:10..20,grip_t=10:7..14,lid_t=3:2..5,lid_gap=0.5:0.2..1,lip_h=6:3..10,knob_d=22:16..30	valid	1700	
+runs/ho-opus/o-edit-mug	corpus/runs/ho-opus/o-edit-mug.weave	agent-eval/runs/ho-opus/o-edit-mug.weave (claude-opus-5-5)	inner_d=78:60..95,depth=90:60..120,wall=3.5:2..6,floor_t=5:3..8,gap=30:25..40,finger_h=66:45..75,grip_w=14:10..20,grip_t=10:7..14,lid_t=3:2..5,lid_gap=0.5:0.2..1,lip_h=6:3..10,knob_d=22:16..30	valid	1500	
 runs/ho-opus/o-headphones	corpus/runs/ho-opus/o-headphones.weave	agent-eval/runs/ho-opus/o-headphones.weave (claude-opus-5-5)	height=250:200..300,base_w=150:120..200,base_d=120:100..160,base_t=10:6..15,column=30:20..40,saddle_d=44:30..60,saddle_l=100:70..140	valid	1000	
-runs/ho-opus/o-pegboard	corpus/runs/ho-opus/o-pegboard.weave	agent-eval/runs/ho-opus/o-pegboard.weave (claude-opus-5-5)	pitch=25:25..25.4,hole_d=6:5..7,board_t=5:3..6.5,arm_d=9:7..12,arm_l=50:35..80,tip_h=12:8..20	valid	1200	
+runs/ho-opus/o-pegboard	corpus/runs/ho-opus/o-pegboard.weave	agent-eval/runs/ho-opus/o-pegboard.weave (claude-opus-5-5)	pitch=25:25..25.4,hole_d=6:5..7,board_t=5:3..6.5,arm_d=9:7..12,arm_l=50:35..80,tip_h=12:8..20	valid	1000	
 runs/ho-opus/o-router	corpus/runs/ho-opus/o-router.weave	agent-eval/runs/ho-opus/o-router.weave (claude-opus-5-5)	router_l=180:100..300,router_t=30:15..60,router_h=120:60..250,clear=0.5:0.2..1.5,wall=4:2.5..6,floor_t=4:2.5..6,cradle_l=160:60..300,back_h=60:30..150,lip_h=20:8..40	valid	1000	
 runs/ho-opus/o-toothbrush	corpus/runs/ho-opus/o-toothbrush.weave	agent-eval/runs/ho-opus/o-toothbrush.weave (claude-opus-5-5)	bore_d=20:16..26,pitch=30:24..40,height=75:50..110,floor_t=5:3..10,edge=8:4..15,drain_d=6:3..10	valid	1000	
 runs/ho-sonnet/o-bookend	corpus/runs/ho-sonnet/o-bookend.weave	agent-eval/runs/ho-sonnet/o-bookend.weave (claude-sonnet-5-5)	width=110:80..160,depth=100:70..150,height=120:80..180,t=4:3..8	valid	1000	
 runs/ho-sonnet/o-dicetower	corpus/runs/ho-sonnet/o-dicetower.weave	agent-eval/runs/ho-sonnet/o-dicetower.weave (claude-sonnet-5-5)	w=56:50..80,h=130:90..180,wall=2.4:1.6..4	valid	1000	
 runs/ho-sonnet/o-doorstop	corpus/runs/ho-sonnet/o-doorstop.weave	agent-eval/runs/ho-sonnet/o-doorstop.weave (claude-sonnet-5-5)	len=100:60..140,wid=40:25..60,hgt=30:15..45	valid	1000	
-runs/ho-sonnet/o-edit-mug	corpus/runs/ho-sonnet/o-edit-mug.weave	agent-eval/runs/ho-sonnet/o-edit-mug.weave (claude-sonnet-5-5)	od=84:70..95,wall=3:2..5,height=86:70..110	valid	1700	
+runs/ho-sonnet/o-edit-mug	corpus/runs/ho-sonnet/o-edit-mug.weave	agent-eval/runs/ho-sonnet/o-edit-mug.weave (claude-sonnet-5-5)	od=84:70..95,wall=3:2..5,height=86:70..110	valid	1000	
 runs/ho-sonnet/o-headphones	corpus/runs/ho-sonnet/o-headphones.weave	agent-eval/runs/ho-sonnet/o-headphones.weave (claude-sonnet-5-5)	base_w=130:100..180,base_d=160:120..220,post_h=250:200..300	valid	1000	
 runs/ho-sonnet/o-pegboard	corpus/runs/ho-sonnet/o-pegboard.weave	agent-eval/runs/ho-sonnet/o-pegboard.weave (claude-sonnet-5-5)	peg_d=5.6:5..5.9	valid	1000	
 runs/ho-sonnet/o-router	corpus/runs/ho-sonnet/o-router.weave	agent-eval/runs/ho-sonnet/o-router.weave (claude-sonnet-5-5)	-	valid	1000	
@@ -538,17 +538,17 @@ runs/holdout3/o-bookend	corpus/runs/holdout3/o-bookend.weave	agent-eval/runs/hol
 runs/holdout3/o-dicetower	corpus/runs/holdout3/o-dicetower.weave	agent-eval/runs/holdout3/o-dicetower.weave (claude-sonnet-5-5)	w=70:50..100,h=150:100..220	valid	1000	
 runs/holdout3/o-doorstop	corpus/runs/holdout3/o-doorstop.weave	agent-eval/runs/holdout3/o-doorstop.weave (claude-sonnet-5-5)	width=40:30..60,length=100:70..140,height=35:25..45	valid	1000	
 runs/holdout3/o-edit-mug	corpus/runs/holdout3/o-edit-mug.weave	agent-eval/runs/holdout3/o-edit-mug.weave (claude-sonnet-5-5)	d=85:70..100,h=83:60..100,wall=3.5:2..5	valid	1000	
-runs/holdout3/o-headphones	corpus/runs/holdout3/o-headphones.weave	agent-eval/runs/holdout3/o-headphones.weave (claude-sonnet-5-5)	base_w=150:100..220,base_d=130:90..200,post_h=250:200..320	valid	1300	
+runs/holdout3/o-headphones	corpus/runs/holdout3/o-headphones.weave	agent-eval/runs/holdout3/o-headphones.weave (claude-sonnet-5-5)	base_w=150:100..220,base_d=130:90..200,post_h=250:200..320	valid	1000	
 runs/holdout3/o-pegboard	corpus/runs/holdout3/o-pegboard.weave	agent-eval/runs/holdout3/o-pegboard.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/holdout3/o-router	corpus/runs/holdout3/o-router.weave	agent-eval/runs/holdout3/o-router.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/holdout3/o-toothbrush	corpus/runs/holdout3/o-toothbrush.weave	agent-eval/runs/holdout3/o-toothbrush.weave (claude-sonnet-5-5)	hole_d=18:14..24,pitch=28:22..40,height=60:40..90,floor_t=8:4..15	valid	1000	
 runs/mcp1/e-shelf	corpus/runs/mcp1/e-shelf.weave	agent-eval/runs/mcp1/e-shelf.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/mf-X/mf-cabinet.1	corpus/runs/mf-X/mf-cabinet.1/design.weave	agent-eval/runs/mf-X/mf-cabinet.1.weave (claude-opus-5-5)	-	valid	10400	
-runs/mf-X/mf-cabinet.2	corpus/runs/mf-X/mf-cabinet.2/design.weave	agent-eval/runs/mf-X/mf-cabinet.2.weave (claude-opus-5-5)	-	valid	8400	
-runs/mf-X/mf-desk.1	corpus/runs/mf-X/mf-desk.1/design.weave	agent-eval/runs/mf-X/mf-desk.1.weave (claude-opus-5-5)	-	valid	29300	
-runs/mf-X/mf-desk.2	corpus/runs/mf-X/mf-desk.2/design.weave	agent-eval/runs/mf-X/mf-desk.2.weave (claude-opus-5-5)	-	valid	2300	
-runs/mf-X/mf-family.1	corpus/runs/mf-X/mf-family.1/design.weave	agent-eval/runs/mf-X/mf-family.1.weave (claude-opus-5-5)	-	valid	2900	
-runs/mf-X/mf-family.2	corpus/runs/mf-X/mf-family.2/design.weave	agent-eval/runs/mf-X/mf-family.2.weave (claude-opus-5-5)	-	valid	1600	
+runs/mf-X/mf-cabinet.1	corpus/runs/mf-X/mf-cabinet.1/design.weave	agent-eval/runs/mf-X/mf-cabinet.1.weave (claude-opus-5-5)	-	valid	8200	
+runs/mf-X/mf-cabinet.2	corpus/runs/mf-X/mf-cabinet.2/design.weave	agent-eval/runs/mf-X/mf-cabinet.2.weave (claude-opus-5-5)	-	valid	5800	
+runs/mf-X/mf-desk.1	corpus/runs/mf-X/mf-desk.1/design.weave	agent-eval/runs/mf-X/mf-desk.1.weave (claude-opus-5-5)	-	valid	11600	
+runs/mf-X/mf-desk.2	corpus/runs/mf-X/mf-desk.2/design.weave	agent-eval/runs/mf-X/mf-desk.2.weave (claude-opus-5-5)	-	valid	2700	
+runs/mf-X/mf-family.1	corpus/runs/mf-X/mf-family.1/design.weave	agent-eval/runs/mf-X/mf-family.1.weave (claude-opus-5-5)	-	valid	3800	
+runs/mf-X/mf-family.2	corpus/runs/mf-X/mf-family.2/design.weave	agent-eval/runs/mf-X/mf-family.2.weave (claude-opus-5-5)	-	valid	2000	
 runs/mf-X/mf-pillbox.1	corpus/runs/mf-X/mf-pillbox.1/design.weave	agent-eval/runs/mf-X/mf-pillbox.1.weave (claude-opus-5-5)	-	valid	1000	
 runs/mf-X/mf-pillbox.2	corpus/runs/mf-X/mf-pillbox.2/design.weave	agent-eval/runs/mf-X/mf-pillbox.2.weave (claude-opus-5-5)	-	valid	1000	
 runs/mo1/m-dice-tower	corpus/runs/mo1/m-dice-tower.weave	agent-eval/runs/mo1/m-dice-tower.weave (claude-sonnet-5-5)	die=16:10..25	valid	1000	
@@ -560,159 +560,159 @@ runs/mo2/m-tub-caddy	corpus/runs/mo2/m-tub-caddy.weave	agent-eval/runs/mo2/m-tub
 runs/mo2/u-soap-dish	corpus/runs/mo2/u-soap-dish.weave	agent-eval/runs/mo2/u-soap-dish.weave (claude-sonnet-5-5)	rim=25:15..40,w=90:70..120,dish_d=70:60..100	valid	1000	
 runs/mo2/u-sponge	corpus/runs/mo2/u-sponge.weave	agent-eval/runs/mo2/u-sponge.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/mo2/u-tablet-stand	corpus/runs/mo2/u-tablet-stand.weave	agent-eval/runs/mo2/u-tablet-stand.weave (claude-sonnet-5-5)	width=220:150..260	valid	1000	
-runs/nb1/n-fan-duct	corpus/runs/nb1/n-fan-duct.weave	agent-eval/runs/nb1/n-fan-duct.weave (claude-sonnet-5-5)	wall=2:1.6..4,hose_d=50:30..80,spigot_l=30:20..60	valid	15000	
+runs/nb1/n-fan-duct	corpus/runs/nb1/n-fan-duct.weave	agent-eval/runs/nb1/n-fan-duct.weave (claude-sonnet-5-5)	wall=2:1.6..4,hose_d=50:30..80,spigot_l=30:20..60	valid	10500	
 runs/nb1/n-rod-edit	corpus/runs/nb1/n-rod-edit.weave	agent-eval/runs/nb1/n-rod-edit.weave (claude-sonnet-5-5)	rod_d=32:10..40,reach=45:30..120	valid	1000	
 runs/nb1/n-spacer	corpus/runs/nb1/n-spacer.weave	agent-eval/runs/nb1/n-spacer.weave (claude-sonnet-5-5)	od=20:10..40,h=12:4..30,bore=8.5:3..15,ch=1:0.2..3	valid	1000	
-runs/nb1/n-vibe-succulent	corpus/runs/nb1/n-vibe-succulent.weave	agent-eval/runs/nb1/n-vibe-succulent.weave (claude-sonnet-5-5)	pot_d=50:40..60	valid	1400	
-runs/nb10/n-enc-hinge	corpus/runs/nb10/n-enc-hinge/design.weave	agent-eval/runs/nb10/n-enc-hinge.weave (claude-sonnet-5-5)	-	valid	2700	
-runs/nb10/n-enc-snap	corpus/runs/nb10/n-enc-snap/design.weave	agent-eval/runs/nb10/n-enc-snap.weave (claude-sonnet-5-5)	-	valid	3000	
+runs/nb1/n-vibe-succulent	corpus/runs/nb1/n-vibe-succulent.weave	agent-eval/runs/nb1/n-vibe-succulent.weave (claude-sonnet-5-5)	pot_d=50:40..60	valid	1000	
+runs/nb10/n-enc-hinge	corpus/runs/nb10/n-enc-hinge/design.weave	agent-eval/runs/nb10/n-enc-hinge.weave (claude-sonnet-5-5)	-	valid	2600	
+runs/nb10/n-enc-snap	corpus/runs/nb10/n-enc-snap/design.weave	agent-eval/runs/nb10/n-enc-snap.weave (claude-sonnet-5-5)	-	valid	2100	
 runs/nb10/n-magnet-box	corpus/runs/nb10/n-magnet-box.weave	agent-eval/runs/nb10/n-magnet-box.weave (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
 runs/nb10/n-snap-cover	corpus/runs/nb10/n-snap-cover.weave	agent-eval/runs/nb10/n-snap-cover.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb10/n-vibe-toy	corpus/runs/nb10/n-vibe-toy.weave	agent-eval/runs/nb10/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb11/n-enc-snap	corpus/runs/nb11/n-enc-snap/design.weave	agent-eval/runs/nb11/n-enc-snap.weave (claude-sonnet-5-5)	-	valid	3200	
+runs/nb10/n-vibe-toy	corpus/runs/nb10/n-vibe-toy.weave	agent-eval/runs/nb10/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	1300	
+runs/nb11/n-enc-snap	corpus/runs/nb11/n-enc-snap/design.weave	agent-eval/runs/nb11/n-enc-snap.weave (claude-sonnet-5-5)	-	valid	1700	
 runs/nb11/n-snap-cover	corpus/runs/nb11/n-snap-cover.weave	agent-eval/runs/nb11/n-snap-cover.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/nb11/n-soap-dish	corpus/runs/nb11/n-soap-dish.weave	agent-eval/runs/nb11/n-soap-dish.weave (claude-sonnet-5-5)	w=110:90..130,d=80:60..100	valid	1000	
 runs/nb11/n-toy-roll-edit	corpus/runs/nb11/n-toy-roll-edit.weave	agent-eval/runs/nb11/n-toy-roll-edit.weave (claude-sonnet-5-5)	-	valid	1500	
-runs/nb11/n-vibe-rocket	corpus/runs/nb11/n-vibe-rocket.weave	agent-eval/runs/nb11/n-vibe-rocket.weave (claude-sonnet-5-5)	body_d=70:60..90,body_h=70:50..100,bore_d=46:40..80	valid	1500	
+runs/nb11/n-vibe-rocket	corpus/runs/nb11/n-vibe-rocket.weave	agent-eval/runs/nb11/n-vibe-rocket.weave (claude-sonnet-5-5)	body_d=70:60..90,body_h=70:50..100,bore_d=46:40..80	valid	1000	
 runs/nb12/n-drawer-unit	corpus/runs/nb12/n-drawer-unit.weave	agent-eval/runs/nb12/n-drawer-unit.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb12/n-enc-fan	corpus/runs/nb12/n-enc-fan/design.weave	agent-eval/runs/nb12/n-enc-fan.weave (claude-sonnet-5-5)	-	valid	1700	
-runs/nb12/n-toy-roll-edit	corpus/runs/nb12/n-toy-roll-edit.weave	agent-eval/runs/nb12/n-toy-roll-edit.weave (claude-sonnet-5-5)	-	valid	2000	
-runs/nb12/n-vibe-feeder	corpus/runs/nb12/n-vibe-feeder.weave	agent-eval/runs/nb12/n-vibe-feeder.weave (claude-sonnet-5-5)	tray_d=110:80..140,post_h=46:35..60	valid	1700	
+runs/nb12/n-enc-fan	corpus/runs/nb12/n-enc-fan/design.weave	agent-eval/runs/nb12/n-enc-fan.weave (claude-sonnet-5-5)	-	valid	2200	
+runs/nb12/n-toy-roll-edit	corpus/runs/nb12/n-toy-roll-edit.weave	agent-eval/runs/nb12/n-toy-roll-edit.weave (claude-sonnet-5-5)	-	valid	1600	
+runs/nb12/n-vibe-feeder	corpus/runs/nb12/n-vibe-feeder.weave	agent-eval/runs/nb12/n-vibe-feeder.weave (claude-sonnet-5-5)	tray_d=110:80..140,post_h=46:35..60	valid	2000	
 runs/nb13/n-drawer-deeper	corpus/runs/nb13/n-drawer-deeper.weave	agent-eval/runs/nb13/n-drawer-deeper.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb13/n-enc-fan	corpus/runs/nb13/n-enc-fan/design.weave	agent-eval/runs/nb13/n-enc-fan.weave (claude-sonnet-5-5)	-	valid	3400	
-runs/nb13/n-toy-roll-edit	corpus/runs/nb13/n-toy-roll-edit.weave	agent-eval/runs/nb13/n-toy-roll-edit.weave (claude-sonnet-5-5)	-	valid	1200	
+runs/nb13/n-enc-fan	corpus/runs/nb13/n-enc-fan/design.weave	agent-eval/runs/nb13/n-enc-fan.weave (claude-sonnet-5-5)	-	valid	2700	
+runs/nb13/n-toy-roll-edit	corpus/runs/nb13/n-toy-roll-edit.weave	agent-eval/runs/nb13/n-toy-roll-edit.weave (claude-sonnet-5-5)	-	valid	1600	
 runs/nb13/n-vibe-bookend	corpus/runs/nb13/n-vibe-bookend.weave	agent-eval/runs/nb13/n-vibe-bookend.weave (claude-sonnet-5-5)	thick=12:8..20,base_d=110:80..140	valid	1000	
 runs/nb14/n-bar-mount	corpus/runs/nb14/n-bar-mount.weave	agent-eval/runs/nb14/n-bar-mount.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/nb14/n-coat-hook	corpus/runs/nb14/n-coat-hook.weave	agent-eval/runs/nb14/n-coat-hook.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb14/n-enc-fan	corpus/runs/nb14/n-enc-fan/design.weave	agent-eval/runs/nb14/n-enc-fan.weave (claude-sonnet-5-5)	-	valid	2900	
+runs/nb14/n-enc-fan	corpus/runs/nb14/n-enc-fan/design.weave	agent-eval/runs/nb14/n-enc-fan.weave (claude-sonnet-5-5)	-	valid	2000	
 runs/nb14/n-vibe-cat-stand	corpus/runs/nb14/n-vibe-cat-stand.weave	agent-eval/runs/nb14/n-vibe-cat-stand.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/nb15/n-cable-grommet	corpus/runs/nb15/n-cable-grommet.weave	agent-eval/runs/nb15/n-cable-grommet.weave (claude-sonnet-5-5)	hole_d=60:40..100,desk_t=25:10..50,wall=4.3:1.6..6	valid	1000	
 runs/nb15/n-hook-double	corpus/runs/nb15/n-hook-double.weave	agent-eval/runs/nb15/n-hook-double.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/nb15/n-vibe-cat-stand	corpus/runs/nb15/n-vibe-cat-stand.weave	agent-eval/runs/nb15/n-vibe-cat-stand.weave (claude-sonnet-5-5)	phone_w=80:60..95,phone_t=10:6..16,lean=22:10..35	valid	1000	
-runs/nb15/n-vibe-tablet	corpus/runs/nb15/n-vibe-tablet.weave	agent-eval/runs/nb15/n-vibe-tablet.weave (claude-sonnet-5-5)	width=220:150..280	valid	2000	
+runs/nb15/n-vibe-tablet	corpus/runs/nb15/n-vibe-tablet.weave	agent-eval/runs/nb15/n-vibe-tablet.weave (claude-sonnet-5-5)	width=220:150..280	valid	1900	
 runs/nb16/n-bar-shim	corpus/runs/nb16/n-bar-shim.weave	agent-eval/runs/nb16/n-bar-shim.weave (claude-sonnet-5-5)	bar_d=31.8:25..40,small_d=25:20..30	valid	1000	
 runs/nb16/n-spice-shelf	corpus/runs/nb16/n-spice-shelf.weave	agent-eval/runs/nb16/n-spice-shelf.weave (claude-sonnet-5-5)	width=200:150..300,depth=70:55..100,lip_h=12:8..20	valid	1000	
 runs/nb16/n-vibe-cat-stand	corpus/runs/nb16/n-vibe-cat-stand.weave	agent-eval/runs/nb16/n-vibe-cat-stand.weave (claude-sonnet-5-5)	slot_w=12:10..16,head_w=120:100..140	valid	1000	
-runs/nb16/n-vibe-planter	corpus/runs/nb16/n-vibe-planter.weave	agent-eval/runs/nb16/n-vibe-planter.weave (claude-sonnet-5-5)	res_d=120:100..140,wall=2.5:1.6..4,res_h=120:90..150,pot_d=96:80..105,overflow_z=42:20..60	valid	2200	
-runs/nb17/n-key-holder	corpus/runs/nb17/n-key-holder.weave	agent-eval/runs/nb17/n-key-holder.weave (claude-sonnet-5-5)	w=160:120..220,h=90:70..120,shelf_d=105:95..140	valid	1300	
+runs/nb16/n-vibe-planter	corpus/runs/nb16/n-vibe-planter.weave	agent-eval/runs/nb16/n-vibe-planter.weave (claude-sonnet-5-5)	res_d=120:100..140,wall=2.5:1.6..4,res_h=120:90..150,pot_d=96:80..105,overflow_z=42:20..60	valid	1300	
+runs/nb17/n-key-holder	corpus/runs/nb17/n-key-holder.weave	agent-eval/runs/nb17/n-key-holder.weave (claude-sonnet-5-5)	w=160:120..220,h=90:70..120,shelf_d=105:95..140	valid	1000	
 runs/nb17/n-spice-rail-edit	corpus/runs/nb17/n-spice-rail-edit.weave	agent-eval/runs/nb17/n-spice-rail-edit.weave (claude-sonnet-5-5)	width=200:150..300,depth=115:100..140,lip_h=22:8..30	valid	1000	
 runs/nb17/n-vibe-cat-stand	corpus/runs/nb17/n-vibe-cat-stand.weave	agent-eval/runs/nb17/n-vibe-cat-stand.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb17/n-vibe-junk	corpus/runs/nb17/n-vibe-junk.weave	agent-eval/runs/nb17/n-vibe-junk.weave (claude-sonnet-5-5)	len=180:150..220,dep=130:110..160,ht=60:50..80	valid	2100	
+runs/nb17/n-vibe-junk	corpus/runs/nb17/n-vibe-junk.weave	agent-eval/runs/nb17/n-vibe-junk.weave (claude-sonnet-5-5)	len=180:150..220,dep=130:110..160,ht=60:50..80	valid	1200	
 runs/nb18/n-charge-dock	corpus/runs/nb18/n-charge-dock.weave	agent-eval/runs/nb18/n-charge-dock.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/nb18/n-vibe-cat-stand	corpus/runs/nb18/n-vibe-cat-stand.weave	agent-eval/runs/nb18/n-vibe-cat-stand.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb18/n-vibe-junk	corpus/runs/nb18/n-vibe-junk.weave	agent-eval/runs/nb18/n-vibe-junk.weave (claude-sonnet-5-5)	h=70:50..90	valid	2400	
+runs/nb18/n-vibe-junk	corpus/runs/nb18/n-vibe-junk.weave	agent-eval/runs/nb18/n-vibe-junk.weave (claude-sonnet-5-5)	h=70:50..90	valid	1200	
 runs/nb19/n-charge-dock	corpus/runs/nb19/n-charge-dock.weave	agent-eval/runs/nb19/n-charge-dock.weave (claude-sonnet-5-5)	base_w=190:170..220,base_d=90:70..110,base_h=40:36..50	valid	1000	
-runs/nb19/n-vibe-cat-stand	corpus/runs/nb19/n-vibe-cat-stand.weave	agent-eval/runs/nb19/n-vibe-cat-stand.weave (claude-sonnet-5-5)	-	valid	1300	
-runs/nb19/n-vibe-junk	corpus/runs/nb19/n-vibe-junk.weave	agent-eval/runs/nb19/n-vibe-junk.weave (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	5600	
+runs/nb19/n-vibe-cat-stand	corpus/runs/nb19/n-vibe-cat-stand.weave	agent-eval/runs/nb19/n-vibe-cat-stand.weave (claude-sonnet-5-5)	-	valid	1500	
+runs/nb19/n-vibe-junk	corpus/runs/nb19/n-vibe-junk.weave	agent-eval/runs/nb19/n-vibe-junk.weave (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	4400	
 runs/nb2/n-battery-box	corpus/runs/nb2/n-battery-box.weave	agent-eval/runs/nb2/n-battery-box.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb2/n-fan-duct	corpus/runs/nb2/n-fan-duct.weave	agent-eval/runs/nb2/n-fan-duct.weave (claude-sonnet-5-5)	-	valid	10500	
+runs/nb2/n-fan-duct	corpus/runs/nb2/n-fan-duct.weave	agent-eval/runs/nb2/n-fan-duct.weave (claude-sonnet-5-5)	-	valid	9700	
 runs/nb2/n-rod-edit	corpus/runs/nb2/n-rod-edit.weave	agent-eval/runs/nb2/n-rod-edit.weave (claude-sonnet-5-5)	rod_d=32:10..40,reach=45:30..120	valid	1000	
 runs/nb2/n-tray-edit	corpus/runs/nb2/n-tray-edit.weave	agent-eval/runs/nb2/n-tray-edit.weave (claude-sonnet-5-5)	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4,foot_h=3:2..6,fit=0.3:0.2..0.5	valid	1000	
-runs/nb2/n-vibe-desk	corpus/runs/nb2/n-vibe-desk.weave	agent-eval/runs/nb2/n-vibe-desk.weave (claude-sonnet-5-5)	pad=80:78..90,lean=12:5..30	valid	5600	
+runs/nb2/n-vibe-desk	corpus/runs/nb2/n-vibe-desk.weave	agent-eval/runs/nb2/n-vibe-desk.weave (claude-sonnet-5-5)	pad=80:78..90,lean=12:5..30	valid	10300	
 runs/nb2/n-vibe-succulent	corpus/runs/nb2/n-vibe-succulent.weave	agent-eval/runs/nb2/n-vibe-succulent.weave (claude-sonnet-5-5)	-	valid	1300	
 runs/nb2/n-wallplate	corpus/runs/nb2/n-wallplate.weave	agent-eval/runs/nb2/n-wallplate.weave (claude-sonnet-5-5)	w=120:60..200,d=80:40..150,t=3:2..6,spacing=100:40..110	valid	1000	
-runs/nb20/n-charge-dock	corpus/runs/nb20/n-charge-dock.weave	agent-eval/runs/nb20/n-charge-dock.weave (claude-sonnet-5-5)	base_w=170:150..200,base_d=76:60..100,base_h=40:30..50	valid	1700	
-runs/nb20/n-junk-phone-edit	corpus/runs/nb20/n-junk-phone-edit.weave	agent-eval/runs/nb20/n-junk-phone-edit.weave (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	6500	
-runs/nb20/n-vibe-cat-stand	corpus/runs/nb20/n-vibe-cat-stand.weave	agent-eval/runs/nb20/n-vibe-cat-stand.weave (claude-sonnet-5-5)	w=120:100..140,d=60:50..80,h=45:35..60,lean=20:10..30	valid	9600	
+runs/nb20/n-charge-dock	corpus/runs/nb20/n-charge-dock.weave	agent-eval/runs/nb20/n-charge-dock.weave (claude-sonnet-5-5)	base_w=170:150..200,base_d=76:60..100,base_h=40:30..50	valid	1400	
+runs/nb20/n-junk-phone-edit	corpus/runs/nb20/n-junk-phone-edit.weave	agent-eval/runs/nb20/n-junk-phone-edit.weave (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	4900	
+runs/nb20/n-vibe-cat-stand	corpus/runs/nb20/n-vibe-cat-stand.weave	agent-eval/runs/nb20/n-vibe-cat-stand.weave (claude-sonnet-5-5)	w=120:100..140,d=60:50..80,h=45:35..60,lean=20:10..30	valid	4800	
 runs/nb21/n-charge-dock	corpus/runs/nb21/n-charge-dock.weave	agent-eval/runs/nb21/n-charge-dock.weave (claude-sonnet-5-5)	base_w=184:160..220,base_d=90:70..120,base_h=56:35..60,lean=12:5..20	valid	1000	
-runs/nb21/n-junk-phone-edit	corpus/runs/nb21/n-junk-phone-edit.weave	agent-eval/runs/nb21/n-junk-phone-edit.weave (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	8400	
-runs/nb21/n-vibe-cat-stand	corpus/runs/nb21/n-vibe-cat-stand.weave	agent-eval/runs/nb21/n-vibe-cat-stand.weave (claude-sonnet-5-5)	-	valid	2600	
+runs/nb21/n-junk-phone-edit	corpus/runs/nb21/n-junk-phone-edit.weave	agent-eval/runs/nb21/n-junk-phone-edit.weave (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	6700	
+runs/nb21/n-vibe-cat-stand	corpus/runs/nb21/n-vibe-cat-stand.weave	agent-eval/runs/nb21/n-vibe-cat-stand.weave (claude-sonnet-5-5)	-	valid	5700	
 runs/nb22/n-vibe-cat-stand	corpus/runs/nb22/n-vibe-cat-stand.weave	agent-eval/runs/nb22/n-vibe-cat-stand.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/nb22/n-vibe-rocket	corpus/runs/nb22/n-vibe-rocket.weave	agent-eval/runs/nb22/n-vibe-rocket.weave (claude-sonnet-5-5)	body_d=76:60..90,body_h=80:60..110,hole_d=9:8..12	valid	1000	
-runs/nb22/n-vibe-toy	corpus/runs/nb22/n-vibe-toy.weave	agent-eval/runs/nb22/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	5800	
-runs/nb23/n-vibe-cat-stand	corpus/runs/nb23/n-vibe-cat-stand.weave	agent-eval/runs/nb23/n-vibe-cat-stand.weave (claude-sonnet-5-5)	slot_w=11:9..14	valid	1400	
-runs/nb23/n-vibe-lamp	corpus/runs/nb23/n-vibe-lamp.weave	agent-eval/runs/nb23/n-vibe-lamp.weave (claude-sonnet-5-5)	shade_d=100:80..140,shade_h=90:80..140,wall=2:1.6..4	valid	57500	
-runs/nb23/n-vibe-toy	corpus/runs/nb23/n-vibe-toy.weave	agent-eval/runs/nb23/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	1500	
+runs/nb22/n-vibe-toy	corpus/runs/nb22/n-vibe-toy.weave	agent-eval/runs/nb22/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	3700	
+runs/nb23/n-vibe-cat-stand	corpus/runs/nb23/n-vibe-cat-stand.weave	agent-eval/runs/nb23/n-vibe-cat-stand.weave (claude-sonnet-5-5)	slot_w=11:9..14	valid	1000	
+runs/nb23/n-vibe-lamp	corpus/runs/nb23/n-vibe-lamp.weave	agent-eval/runs/nb23/n-vibe-lamp.weave (claude-sonnet-5-5)	shade_d=100:80..140,shade_h=90:80..140,wall=2:1.6..4	valid	5800	
+runs/nb23/n-vibe-toy	corpus/runs/nb23/n-vibe-toy.weave	agent-eval/runs/nb23/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	1400	
 runs/nb24/n-vibe-cat-stand	corpus/runs/nb24/n-vibe-cat-stand.weave	agent-eval/runs/nb24/n-vibe-cat-stand.weave (claude-sonnet-5-5)	lift=8:6..12	valid	1000	
-runs/nb24/n-vibe-succulent	corpus/runs/nb24/n-vibe-succulent.weave	agent-eval/runs/nb24/n-vibe-succulent.weave (claude-sonnet-5-5)	pot_d=84:70..90,pot_h=62:50..80,cav_d=62:60..70	defect:invalid	3200	not exported: `pot` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (18.82, -37.55, 42.91) (by 0.03 mm) (faces of
-runs/nb24/n-vibe-toy	corpus/runs/nb24/n-vibe-toy.weave	agent-eval/runs/nb24/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	2600	
+runs/nb24/n-vibe-succulent	corpus/runs/nb24/n-vibe-succulent.weave	agent-eval/runs/nb24/n-vibe-succulent.weave (claude-sonnet-5-5)	pot_d=84:70..90,pot_h=62:50..80,cav_d=62:60..70	valid	1900	
+runs/nb24/n-vibe-toy	corpus/runs/nb24/n-vibe-toy.weave	agent-eval/runs/nb24/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	3300	
 runs/nb25/n-charge-dock	corpus/runs/nb25/n-charge-dock.weave	agent-eval/runs/nb25/n-charge-dock.weave (claude-sonnet-5-5)	lean=20:10..30	valid	1000	
 runs/nb25/n-vibe-cat-stand	corpus/runs/nb25/n-vibe-cat-stand.weave	agent-eval/runs/nb25/n-vibe-cat-stand.weave (claude-sonnet-5-5)	lean=20:10..30	valid	1000	
-runs/nb25/n-vibe-tablet	corpus/runs/nb25/n-vibe-tablet.weave	agent-eval/runs/nb25/n-vibe-tablet.weave (claude-sonnet-5-5)	width=200:120..260	valid	4000	
+runs/nb25/n-vibe-tablet	corpus/runs/nb25/n-vibe-tablet.weave	agent-eval/runs/nb25/n-vibe-tablet.weave (claude-sonnet-5-5)	width=200:120..260	valid	2600	
 runs/nb26/n-charge-dock	corpus/runs/nb26/n-charge-dock.weave	agent-eval/runs/nb26/n-charge-dock.weave (claude-sonnet-5-5)	base_h=38:30..50	refuse:E0323	3100	E0323 phone.usb: `plug: 10` is shorter than a plug and the first bend of its cable (about 30 mm); fix: leave `plug:` out (30 mm), or give a longer one; make roo
 runs/nb26/n-vibe-cat-stand	corpus/runs/nb26/n-vibe-cat-stand.weave	agent-eval/runs/nb26/n-vibe-cat-stand.weave (claude-sonnet-5-5)	head_w=124:110..150,head_d=60:50..80,head_h=45:35..60,slot_w=80:78..90,slot_t=11.6:10..14,slot_depth=28:20..35,lean=15:5..30	valid	1000	
-runs/nb26/n-vibe-headphone	corpus/runs/nb26/n-vibe-headphone.weave	agent-eval/runs/nb26/n-vibe-headphone.weave (claude-sonnet-5-5)	width=32:24..50	valid	10800	
+runs/nb26/n-vibe-headphone	corpus/runs/nb26/n-vibe-headphone.weave	agent-eval/runs/nb26/n-vibe-headphone.weave (claude-sonnet-5-5)	width=32:24..50	valid	10300	
 runs/nb27/n-charge-dock	corpus/runs/nb27/n-charge-dock.weave	agent-eval/runs/nb27/n-charge-dock.weave (claude-sonnet-5-5)	base_w=150:130..180,base_d=90:70..110,base_h=66:60..90	valid	1000	
-runs/nb27/n-junk-phone-edit	corpus/runs/nb27/n-junk-phone-edit.weave	agent-eval/runs/nb27/n-junk-phone-edit.weave (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	6800	
+runs/nb27/n-junk-phone-edit	corpus/runs/nb27/n-junk-phone-edit.weave	agent-eval/runs/nb27/n-junk-phone-edit.weave (claude-sonnet-5-5)	w=200:160..240,d=130:110..160,h=70:50..90	valid	4800	
 runs/nb27/n-vibe-cat-stand	corpus/runs/nb27/n-vibe-cat-stand.weave	agent-eval/runs/nb27/n-vibe-cat-stand.weave (claude-sonnet-5-5)	width=104:90..130	valid	1000	
 runs/nb3/n-coasters	corpus/runs/nb3/n-coasters.weave	agent-eval/runs/nb3/n-coasters.weave (claude-sonnet-5-5)	coaster_d=90:60..120,coaster_t=5:3..8,clr=1:0.5..2,wall=2.5:1.6..4,floor_t=3:2..6	valid	1000	
 runs/nb3/n-holder-edit	corpus/runs/nb3/n-holder-edit.weave	agent-eval/runs/nb3/n-holder-edit.weave (claude-sonnet-5-5)	pitch=18:16..22,pocket_d=15.2:15..17,aaa_pitch=14:12..18,aaa_d=11.2:11..13,depth=30:20..45,floor_t=4:2..8,edge=3:2..6,plate_t=4:3..8,plate_h=50:45..70,screw_x=34:28..36	valid	1000	
-runs/nb3/n-pen-chain	corpus/runs/nb3/n-pen-chain.weave	agent-eval/runs/nb3/n-pen-chain.weave (claude-sonnet-5-5)	af=80:60..110,h=100:70..130,wall=2.4:1.6..4,base_h=26:22..40	valid	4500	
+runs/nb3/n-pen-chain	corpus/runs/nb3/n-pen-chain.weave	agent-eval/runs/nb3/n-pen-chain.weave (claude-sonnet-5-5)	af=80:60..110,h=100:70..130,wall=2.4:1.6..4,base_h=26:22..40	valid	3000	
 runs/nb3/n-rod-strong	corpus/runs/nb3/n-rod-strong.weave	agent-eval/runs/nb3/n-rod-strong.weave (claude-sonnet-5-5)	rod_d=25:10..40,reach=60:30..120	valid	1000	
 runs/nb3/n-screwdriver-rack	corpus/runs/nb3/n-screwdriver-rack.weave	agent-eval/runs/nb3/n-screwdriver-rack.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/nb3/n-vent-mount	corpus/runs/nb3/n-vent-mount.weave	agent-eval/runs/nb3/n-vent-mount.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/nb3/n-vibe-coffee	corpus/runs/nb3/n-vibe-coffee.weave	agent-eval/runs/nb3/n-vibe-coffee.weave (claude-sonnet-5-5)	od=80:70..95,h=90:70..110,wall=3:2.4..5	valid	1000	
-runs/nb3/n-vibe-lamp	corpus/runs/nb3/n-vibe-lamp.weave	agent-eval/runs/nb3/n-vibe-lamp.weave (claude-sonnet-5-5)	shade_d=100:80..140,shade_h=100:80..140,wall=2:1.6..4	valid	15400	
+runs/nb3/n-vibe-lamp	corpus/runs/nb3/n-vibe-lamp.weave	agent-eval/runs/nb3/n-vibe-lamp.weave (claude-sonnet-5-5)	shade_d=100:80..140,shade_h=100:80..140,wall=2:1.6..4	valid	5900	
 runs/nb4/n-dice-tall	corpus/runs/nb4/n-dice-tall.weave	agent-eval/runs/nb4/n-dice-tall.weave (claude-sonnet-5-5)	w=50:40..80,h=300:100..320,wall=2.5:1.6..4,slope=35:25..50	valid	1000	
-runs/nb4/n-enc-led	corpus/runs/nb4/n-enc-led/design.weave	agent-eval/runs/nb4/n-enc-led.weave (claude-sonnet-5-5)	-	valid	2200	
+runs/nb4/n-enc-led	corpus/runs/nb4/n-enc-led/design.weave	agent-eval/runs/nb4/n-enc-led.weave (claude-sonnet-5-5)	-	valid	2000	
 runs/nb4/n-fidget	corpus/runs/nb4/n-fidget.weave	agent-eval/runs/nb4/n-fidget.weave (claude-sonnet-5-5)	gap=0.35:0.2..0.5	valid	1000	
 runs/nb4/n-magnet-box	corpus/runs/nb4/n-magnet-box.weave	agent-eval/runs/nb4/n-magnet-box.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb4/n-marble-run	corpus/runs/nb4/n-marble-run.weave	agent-eval/runs/nb4/n-marble-run.weave (claude-sonnet-5-5)	-	valid	2500	
-runs/nb4/n-vibe-lamp	corpus/runs/nb4/n-vibe-lamp.weave	agent-eval/runs/nb4/n-vibe-lamp.weave (claude-sonnet-5-5)	od=100:80..140,h=110:90..160,wall=2:1.6..4	valid	59100	
-runs/nb5/n-fidget	corpus/runs/nb5/n-fidget.weave	agent-eval/runs/nb5/n-fidget.weave (claude-sonnet-5-5)	clr=0.4:0.3..0.6	valid	4900	
+runs/nb4/n-marble-run	corpus/runs/nb4/n-marble-run.weave	agent-eval/runs/nb4/n-marble-run.weave (claude-sonnet-5-5)	-	valid	3400	
+runs/nb4/n-vibe-lamp	corpus/runs/nb4/n-vibe-lamp.weave	agent-eval/runs/nb4/n-vibe-lamp.weave (claude-sonnet-5-5)	od=100:80..140,h=110:90..160,wall=2:1.6..4	valid	6900	
+runs/nb5/n-fidget	corpus/runs/nb5/n-fidget.weave	agent-eval/runs/nb5/n-fidget.weave (claude-sonnet-5-5)	clr=0.4:0.3..0.6	valid	1800	
 runs/nb5/n-magnet-box	corpus/runs/nb5/n-magnet-box.weave	agent-eval/runs/nb5/n-magnet-box.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb5/n-marble-run	corpus/runs/nb5/n-marble-run.weave	agent-eval/runs/nb5/n-marble-run.weave (claude-sonnet-5-5)	-	valid	2100	
+runs/nb5/n-marble-run	corpus/runs/nb5/n-marble-run.weave	agent-eval/runs/nb5/n-marble-run.weave (claude-sonnet-5-5)	-	valid	3100	
 runs/nb5/n-tray-drawer	corpus/runs/nb5/n-tray-drawer.weave	agent-eval/runs/nb5/n-tray-drawer.weave (claude-sonnet-5-5)	len=119:80..250,wid=79:50..150,ht=24:15..60,wall=2:1.2..4	valid	1000	
-runs/nb5/n-tray-lid	corpus/runs/nb5/n-tray-lid.weave	agent-eval/runs/nb5/n-tray-lid.weave (claude-sonnet-5-5)	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4	valid	1000	
-runs/nb5/n-vent-mount	corpus/runs/nb5/n-vent-mount.weave	agent-eval/runs/nb5/n-vent-mount.weave (claude-sonnet-5-5)	-	valid	71800	
-runs/nb6/n-desk-clamp	corpus/runs/nb6/n-desk-clamp.weave	agent-eval/runs/nb6/n-desk-clamp.weave (claude-sonnet-5-5)	width=40:30..60,gap=45:42..60	valid	1900	
-runs/nb6/n-enc-hinge	corpus/runs/nb6/n-enc-hinge/design.weave	agent-eval/runs/nb6/n-enc-hinge.weave (claude-sonnet-5-5)	-	valid	1700	
+runs/nb5/n-tray-lid	corpus/runs/nb5/n-tray-lid.weave	agent-eval/runs/nb5/n-tray-lid.weave (claude-sonnet-5-5)	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4	valid	1100	
+runs/nb5/n-vent-mount	corpus/runs/nb5/n-vent-mount.weave	agent-eval/runs/nb5/n-vent-mount.weave (claude-sonnet-5-5)	-	valid	49100	
+runs/nb6/n-desk-clamp	corpus/runs/nb6/n-desk-clamp.weave	agent-eval/runs/nb6/n-desk-clamp.weave (claude-sonnet-5-5)	width=40:30..60,gap=45:42..60	valid	2000	
+runs/nb6/n-enc-hinge	corpus/runs/nb6/n-enc-hinge/design.weave	agent-eval/runs/nb6/n-enc-hinge.weave (claude-sonnet-5-5)	-	valid	2200	
 runs/nb6/n-fidget	corpus/runs/nb6/n-fidget.weave	agent-eval/runs/nb6/n-fidget.weave (claude-sonnet-5-5)	post_d=8:6..12,clr=0.4:0.3..0.6,th=4:3..6	valid	1000	
-runs/nb6/n-gearbox	corpus/runs/nb6/n-gearbox.weave	agent-eval/runs/nb6/n-gearbox.weave (claude-sonnet-5-5)	-	valid	1500	
-runs/nb6/n-keys-chain	corpus/runs/nb6/n-keys-chain.weave	agent-eval/runs/nb6/n-keys-chain.weave (claude-sonnet-5-5)	-	valid	7000	
-runs/nb7/n-enc-hinge	corpus/runs/nb7/n-enc-hinge/design.weave	agent-eval/runs/nb7/n-enc-hinge.weave (claude-sonnet-5-5)	-	valid	1600	
+runs/nb6/n-gearbox	corpus/runs/nb6/n-gearbox.weave	agent-eval/runs/nb6/n-gearbox.weave (claude-sonnet-5-5)	-	valid	1600	
+runs/nb6/n-keys-chain	corpus/runs/nb6/n-keys-chain.weave	agent-eval/runs/nb6/n-keys-chain.weave (claude-sonnet-5-5)	-	valid	3900	
+runs/nb7/n-enc-hinge	corpus/runs/nb7/n-enc-hinge/design.weave	agent-eval/runs/nb7/n-enc-hinge.weave (claude-sonnet-5-5)	-	valid	1900	
 runs/nb7/n-fidget	corpus/runs/nb7/n-fidget.weave	agent-eval/runs/nb7/n-fidget.weave (claude-sonnet-5-5)	gap=0.4:0.3..0.6	valid	1000	
 runs/nb7/n-snap-cover	corpus/runs/nb7/n-snap-cover.weave	agent-eval/runs/nb7/n-snap-cover.weave (claude-sonnet-5-5)	-	valid	1000	
-runs/nb7/n-vibe-headphone	corpus/runs/nb7/n-vibe-headphone.weave	agent-eval/runs/nb7/n-vibe-headphone.weave (claude-sonnet-5-5)	blade_t=24:16..40,height=250:200..300	valid	2100	
+runs/nb7/n-vibe-headphone	corpus/runs/nb7/n-vibe-headphone.weave	agent-eval/runs/nb7/n-vibe-headphone.weave (claude-sonnet-5-5)	blade_t=24:16..40,height=250:200..300	valid	1300	
 runs/nb8/n-gear-ratio	corpus/runs/nb8/n-gear-ratio.weave	agent-eval/runs/nb8/n-gear-ratio.weave (claude-sonnet-5-5)	-	valid	1600	
 runs/nb8/n-pill-box	corpus/runs/nb8/n-pill-box.weave	agent-eval/runs/nb8/n-pill-box.weave (claude-sonnet-5-5)	-	valid	2400	
 runs/nb8/n-snap-cover	corpus/runs/nb8/n-snap-cover.weave	agent-eval/runs/nb8/n-snap-cover.weave (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
 runs/nb8/n-vibe-cables	corpus/runs/nb8/n-vibe-cables.weave	agent-eval/runs/nb8/n-vibe-cables.weave (claude-sonnet-5-5)	n_pitch=14:11..20,cable_d=8:5..12,neck=5.5:3..9	valid	1000	
-runs/nb9/n-enc-snap	corpus/runs/nb9/n-enc-snap/design.weave	agent-eval/runs/nb9/n-enc-snap.weave (claude-sonnet-5-5)	-	valid	1700	
-runs/nb9/n-pill-box	corpus/runs/nb9/n-pill-box.weave	agent-eval/runs/nb9/n-pill-box.weave (claude-sonnet-5-5)	-	valid	4600	
+runs/nb9/n-enc-snap	corpus/runs/nb9/n-enc-snap/design.weave	agent-eval/runs/nb9/n-enc-snap.weave (claude-sonnet-5-5)	-	valid	1500	
+runs/nb9/n-pill-box	corpus/runs/nb9/n-pill-box.weave	agent-eval/runs/nb9/n-pill-box.weave (claude-sonnet-5-5)	-	valid	4000	
 runs/nb9/n-snap-cover	corpus/runs/nb9/n-snap-cover.weave	agent-eval/runs/nb9/n-snap-cover.weave (claude-sonnet-5-5)	wall=2:1.6..3,cw=2.6:2..4	valid	1000	
 runs/nb9/n-tray-lid	corpus/runs/nb9/n-tray-lid.weave	agent-eval/runs/nb9/n-tray-lid.weave (claude-sonnet-5-5)	len=150:80..250,wid=90:50..150,ht=30:15..60,wall=2:1.2..4	valid	1000	
-runs/nb9/n-vibe-toy	corpus/runs/nb9/n-vibe-toy.weave	agent-eval/runs/nb9/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	1400	
+runs/nb9/n-vibe-toy	corpus/runs/nb9/n-vibe-toy.weave	agent-eval/runs/nb9/n-vibe-toy.weave (claude-sonnet-5-5)	-	valid	1200	
 runs/opus1-F/cellar	corpus/runs/opus1-F/cellar.weave	agent-eval/runs/opus1-F/cellar.weave (claude-opus-5-5)	-	valid	1000	
-runs/opus1-F/kettle	corpus/runs/opus1-F/kettle.weave	agent-eval/runs/opus1-F/kettle.weave (claude-opus-5-5)	belly_d=144:120..170,belly_h=70:55..85,rise=78:60..85	valid	8200	
-runs/opus1-F/napkin	corpus/runs/opus1-F/napkin.weave	agent-eval/runs/opus1-F/napkin.weave (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,len=24:10..50,wall=3.5:2..6,foot_w=24:10..30	valid	1300	
-runs/opus1-F/ray	corpus/runs/opus1-F/ray.weave	agent-eval/runs/opus1-F/ray.weave (claude-opus-5-5)	span=152:130..170,spine=17:12..24,wing_t=1.6:1.2..3	defect:invalid	2800	not exported: `fairing` has a broken mesh: faces pass through each other: mesh triangles pass through each other near (4, -50.39, 3.5) (by 0 mm) (faces of `plan
-runs/opus1-F/reader	corpus/runs/opus1-F/reader.weave	agent-eval/runs/opus1-F/reader.weave (claude-opus-5-5)	tip_to_tip=100:80..130,thumb_d=23:18..28,wing_t=4:3..6,collar_h=6:3..10	valid	2600	
-runs/opus1-F/roller	corpus/runs/opus1-F/roller.weave	agent-eval/runs/opus1-F/roller.weave (claude-opus-5-5)	grip_len=105:90..140	valid	2100	
+runs/opus1-F/kettle	corpus/runs/opus1-F/kettle.weave	agent-eval/runs/opus1-F/kettle.weave (claude-opus-5-5)	belly_d=144:120..170,belly_h=70:55..85,rise=78:60..85	valid	16300	
+runs/opus1-F/napkin	corpus/runs/opus1-F/napkin.weave	agent-eval/runs/opus1-F/napkin.weave (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,len=24:10..50,wall=3.5:2..6,foot_w=24:10..30	valid	1600	
+runs/opus1-F/ray	corpus/runs/opus1-F/ray.weave	agent-eval/runs/opus1-F/ray.weave (claude-opus-5-5)	span=152:130..170,spine=17:12..24,wing_t=1.6:1.2..3	valid	3400	
+runs/opus1-F/reader	corpus/runs/opus1-F/reader.weave	agent-eval/runs/opus1-F/reader.weave (claude-opus-5-5)	tip_to_tip=100:80..130,thumb_d=23:18..28,wing_t=4:3..6,collar_h=6:3..10	valid	2900	
+runs/opus1-F/roller	corpus/runs/opus1-F/roller.weave	agent-eval/runs/opus1-F/roller.weave (claude-opus-5-5)	grip_len=105:90..140	valid	2800	
 runs/opus1-F/sail	corpus/runs/opus1-F/sail.weave	agent-eval/runs/opus1-F/sail.weave (claude-opus-5-5)	height=65:50..90,sail_t=6:5..10,base_d=24:18..32,base_h=4:3..8	valid	1000	
 runs/opus1-F/stopper	corpus/runs/opus1-F/stopper.weave	agent-eval/runs/opus1-F/stopper.weave (claude-opus-5-5)	height=34:28..40,crown_r=16.5:13..19,waist_r=4:3..6,foot_r=10:8..12	valid	1000	
 runs/opus1-G/cellar	corpus/runs/opus1-G/cellar.weave	agent-eval/runs/opus1-G/cellar.weave (claude-opus-5-5)	-	valid	1000	
-runs/opus1-G/kettle	corpus/runs/opus1-G/kettle.weave	agent-eval/runs/opus1-G/kettle.weave (claude-opus-5-5)	belly_d=160:120..200,body_h=78:60..100,handle_rise=56:30..60	valid	4800	
+runs/opus1-G/kettle	corpus/runs/opus1-G/kettle.weave	agent-eval/runs/opus1-G/kettle.weave (claude-opus-5-5)	belly_d=160:120..200,body_h=78:60..100,handle_rise=56:30..60	valid	4000	
 runs/opus1-G/napkin	corpus/runs/opus1-G/napkin.weave	agent-eval/runs/opus1-G/napkin.weave (claude-opus-5-5)	-	valid	1000	
-runs/opus1-G/ray	corpus/runs/opus1-G/ray.weave	agent-eval/runs/opus1-G/ray.weave (claude-opus-5-5)	span=150:120..200,spine_h=24:14..35	valid	2400	
-runs/opus1-G/reader	corpus/runs/opus1-G/reader.weave	agent-eval/runs/opus1-G/reader.weave (claude-opus-5-5)	span=100:80..130,hole_d=23:18..28,wing_t=3.5:2.5..5,ring_h=9:6..14,ring_w=4:3..6	valid	1100	
-runs/opus1-G/roller	corpus/runs/opus1-G/roller.weave	agent-eval/runs/opus1-G/roller.weave (claude-opus-5-5)	-	valid	2300	
+runs/opus1-G/ray	corpus/runs/opus1-G/ray.weave	agent-eval/runs/opus1-G/ray.weave (claude-opus-5-5)	span=150:120..200,spine_h=24:14..35	valid	2200	
+runs/opus1-G/reader	corpus/runs/opus1-G/reader.weave	agent-eval/runs/opus1-G/reader.weave (claude-opus-5-5)	span=100:80..130,hole_d=23:18..28,wing_t=3.5:2.5..5,ring_h=9:6..14,ring_w=4:3..6	valid	1000	
+runs/opus1-G/roller	corpus/runs/opus1-G/roller.weave	agent-eval/runs/opus1-G/roller.weave (claude-opus-5-5)	-	valid	3300	
 runs/opus1-G/sail	corpus/runs/opus1-G/sail.weave	agent-eval/runs/opus1-G/sail.weave (claude-opus-5-5)	-	valid	1000	
 runs/opus1-G/stopper	corpus/runs/opus1-G/stopper.weave	agent-eval/runs/opus1-G/stopper.weave (claude-opus-5-5)	height=34:25..50,crown_r=15:10..20,waist_r=4:3..7,foot_r=9:6..12	valid	1000	
 runs/opus2-F/cellar	corpus/runs/opus2-F/cellar.weave	agent-eval/runs/opus2-F/cellar.weave (claude-opus-5-5)	L=90:80..105,W=70:60..105,H=40:30..105,wall=5:4..8	valid	1000	
-runs/opus2-F/kettle	corpus/runs/opus2-F/kettle.weave	agent-eval/runs/opus2-F/kettle.weave (claude-opus-5-5)	belly_d=152:130..180,belly_h=72:60..85,arch_rise=64:50..80,arch_span=80:60..100	valid	3700	
-runs/opus2-F/napkin	corpus/runs/opus2-F/napkin.weave	agent-eval/runs/opus2-F/napkin.weave (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,length=24:10..60,wall=5:3..8,flat_drop=2:1..4	valid	1800	
-runs/opus2-F/ray	corpus/runs/opus2-F/ray.weave	agent-eval/runs/opus2-F/ray.weave (claude-opus-5-5)	span_w=150:130..170,spine_h=20:14..28,wing_t=1.6:1.2..3	valid	4000	
-runs/opus2-F/reader	corpus/runs/opus2-F/reader.weave	agent-eval/runs/opus2-F/reader.weave (claude-opus-5-5)	span=100:80..130,thumb=23:18..28,t_mid=6:4..8,t_tip=3.5:2.5..5	valid	1100	
-runs/opus2-F/roller	corpus/runs/opus2-F/roller.weave	agent-eval/runs/opus2-F/roller.weave (claude-opus-5-5)	-	valid	3100	
+runs/opus2-F/kettle	corpus/runs/opus2-F/kettle.weave	agent-eval/runs/opus2-F/kettle.weave (claude-opus-5-5)	belly_d=152:130..180,belly_h=72:60..85,arch_rise=64:50..80,arch_span=80:60..100	valid	4400	
+runs/opus2-F/napkin	corpus/runs/opus2-F/napkin.weave	agent-eval/runs/opus2-F/napkin.weave (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,length=24:10..60,wall=5:3..8,flat_drop=2:1..4	valid	1400	
+runs/opus2-F/ray	corpus/runs/opus2-F/ray.weave	agent-eval/runs/opus2-F/ray.weave (claude-opus-5-5)	span_w=150:130..170,spine_h=20:14..28,wing_t=1.6:1.2..3	valid	2800	
+runs/opus2-F/reader	corpus/runs/opus2-F/reader.weave	agent-eval/runs/opus2-F/reader.weave (claude-opus-5-5)	span=100:80..130,thumb=23:18..28,t_mid=6:4..8,t_tip=3.5:2.5..5	valid	2500	
+runs/opus2-F/roller	corpus/runs/opus2-F/roller.weave	agent-eval/runs/opus2-F/roller.weave (claude-opus-5-5)	-	valid	2000	
 runs/opus2-F/sail	corpus/runs/opus2-F/sail.weave	agent-eval/runs/opus2-F/sail.weave (claude-opus-5-5)	height=65:50..90,base_d=22:16..30,base_h=6:4..10,t=5:4..8	valid	1000	
 runs/opus2-F/stopper	corpus/runs/opus2-F/stopper.weave	agent-eval/runs/opus2-F/stopper.weave (claude-opus-5-5)	crown_r=18:14..20,waist_r=4.5:3.5..6,foot_r=9:7..11	valid	1000	
 runs/opus2-G/cellar	corpus/runs/opus2-G/cellar.weave	agent-eval/runs/opus2-G/cellar.weave (claude-opus-5-5)	W=70:50..100,D=70:50..100,H=40:30..60	valid	1000	
-runs/opus2-G/kettle	corpus/runs/opus2-G/kettle.weave	agent-eval/runs/opus2-G/kettle.weave (claude-opus-5-5)	belly_r=72:55..85,body_h=78:60..90,top_z=124:110..135	valid	4500	
-runs/opus2-G/napkin	corpus/runs/opus2-G/napkin.weave	agent-eval/runs/opus2-G/napkin.weave (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,wall=5:3..8,len=24:10..60,flat_cut=2.5:1..4	valid	1100	
-runs/opus2-G/ray	corpus/runs/opus2-G/ray/design.weave	agent-eval/runs/opus2-G/ray.weave (claude-opus-5-5)	span=150:120..180,spine=22:14..30,wing_t=2.5:1.5..5	valid	7700	
-runs/opus2-G/reader	corpus/runs/opus2-G/reader.weave	agent-eval/runs/opus2-G/reader.weave (claude-opus-5-5)	-	valid	1100	
-runs/opus2-G/roller	corpus/runs/opus2-G/roller.weave	agent-eval/runs/opus2-G/roller.weave (claude-opus-5-5)	-	valid	2700	
+runs/opus2-G/kettle	corpus/runs/opus2-G/kettle.weave	agent-eval/runs/opus2-G/kettle.weave (claude-opus-5-5)	belly_r=72:55..85,body_h=78:60..90,top_z=124:110..135	valid	7900	
+runs/opus2-G/napkin	corpus/runs/opus2-G/napkin.weave	agent-eval/runs/opus2-G/napkin.weave (claude-opus-5-5)	cloth_d=36:20..60,clear=1:0.5..3,wall=5:3..8,len=24:10..60,flat_cut=2.5:1..4	valid	1800	
+runs/opus2-G/ray	corpus/runs/opus2-G/ray/design.weave	agent-eval/runs/opus2-G/ray.weave (claude-opus-5-5)	span=150:120..180,spine=22:14..30,wing_t=2.5:1.5..5	valid	2600	
+runs/opus2-G/reader	corpus/runs/opus2-G/reader.weave	agent-eval/runs/opus2-G/reader.weave (claude-opus-5-5)	-	valid	2800	
+runs/opus2-G/roller	corpus/runs/opus2-G/roller.weave	agent-eval/runs/opus2-G/roller.weave (claude-opus-5-5)	-	valid	2000	
 runs/opus2-G/sail	corpus/runs/opus2-G/sail.weave	agent-eval/runs/opus2-G/sail.weave (claude-opus-5-5)	blade_t=4:3..6	valid	1000	
 runs/opus2-G/stopper	corpus/runs/opus2-G/stopper.weave	agent-eval/runs/opus2-G/stopper.weave (claude-opus-5-5)	height=34:25..50,foot_r=9:6..12,waist_r=3.8:2.5..6,crown_r=14:10..18	valid	1000	
-runs/or-gemini-4-neon/n-bike-box	corpus/runs/or-gemini-4-neon/n-bike-box.weave	agent-eval/runs/or-gemini-4-neon/n-bike-box.weave (google/gemini-4-neon)	tube_d=31.8:25..45,wall=4.5:3.8..5.5,end_wall=3:2..5,cav_w=32:30..40,cav_l=124:110..150,cav_h=13.5:11..20,clearance=0.3:0.2..0.5	valid	1300	
+runs/or-gemini-4-neon/n-bike-box	corpus/runs/or-gemini-4-neon/n-bike-box.weave	agent-eval/runs/or-gemini-4-neon/n-bike-box.weave (google/gemini-4-neon)	tube_d=31.8:25..45,wall=4.5:3.8..5.5,end_wall=3:2..5,cav_w=32:30..40,cav_l=124:110..150,cav_h=13.5:11..20,clearance=0.3:0.2..0.5	valid	1100	
 runs/or-gpt-6.2-sol/n-bike-box	corpus/runs/or-gpt-6.2-sol/n-bike-box.weave	agent-eval/runs/or-gpt-6.2-sol/n-bike-box.weave (openai/gpt-6.2-sol)	-	valid	1300	
-runs/or-mistral-5-flash/n-bike-box	corpus/runs/or-mistral-5-flash/n-bike-box.weave	agent-eval/runs/or-mistral-5-flash/n-bike-box.weave (mistralai/mistral-5-flash)	wall=2:1.6..4,fit_clearance=0.3:0.2..0.5,tube_d=31.8:25..40,board_l=52:45..60,board_w=28:24..36,battery_l=50:40..60,battery_w=30:25..40,battery_t=7:5..12,body_h=36:32..48	valid	163400	
+runs/or-mistral-5-flash/n-bike-box	corpus/runs/or-mistral-5-flash/n-bike-box.weave	agent-eval/runs/or-mistral-5-flash/n-bike-box.weave (mistralai/mistral-5-flash)	wall=2:1.6..4,fit_clearance=0.3:0.2..0.5,tube_d=31.8:25..40,board_l=52:45..60,board_w=28:24..36,battery_l=50:40..60,battery_w=30:25..40,battery_t=7:5..12,body_h=36:32..48	valid	12000	
 runs/pilot-F/sail	corpus/runs/pilot-F/sail.weave	agent-eval/runs/pilot-F/sail.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/pilot/plate	corpus/runs/pilot/plate.weave	agent-eval/runs/pilot/plate.weave (claude-sonnet-5-5)	plate_l=60:20..200,plate_w=40:20..200,thick=4:1..10,inset=5:3..15	valid	1000	
 runs/ref1/h-knob	corpus/runs/ref1/h-knob.weave	agent-eval/runs/ref1/h-knob.weave (claude-sonnet-5-5)	-	valid	1000	
 runs/ref1/h-rpi	corpus/runs/ref1/h-rpi.weave	agent-eval/runs/ref1/h-rpi.weave (claude-sonnet-5-5)	wall=2:1.6..4	valid	1000	
-runs/ref1b/m-desk-system	corpus/runs/ref1b/m-desk-system.weave	agent-eval/runs/ref1b/m-desk-system.weave (claude-sonnet-5-5)	tray_h=12:8..20,sock_d=16:12..20,sock_depth=8:5..10,clr=0.2:0.1..0.4	valid	1400	
+runs/ref1b/m-desk-system	corpus/runs/ref1b/m-desk-system.weave	agent-eval/runs/ref1b/m-desk-system.weave (claude-sonnet-5-5)	tray_h=12:8..20,sock_d=16:12..20,sock_depth=8:5..10,clr=0.2:0.1..0.4	valid	1500	
 runs/use1/u-soap-dish	corpus/runs/use1/u-soap-dish.weave	agent-eval/runs/use1/u-soap-dish.weave (claude-sonnet-5-5)	w=100:80..140,rim=25:15..40	valid	1000	
 runs/use1/u-sponge	corpus/runs/use1/u-sponge.weave	agent-eval/runs/use1/u-sponge.weave (claude-sonnet-5-5)	wall=2.4:1.6..4	valid	1000	
 runs/use1/u-tablet-stand	corpus/runs/use1/u-tablet-stand.weave	agent-eval/runs/use1/u-tablet-stand.weave (claude-sonnet-5-5)	width=260:250..300	valid	1000	
@@ -966,7 +966,7 @@ runs/v9-corners/puck	corpus/runs/v9-corners/puck.weave	agent-eval/runs/v9-corner
 runs/x1/x-bracket	corpus/runs/x1/x-bracket.weave	agent-eval/runs/x1/x-bracket.weave (claude-sonnet-5-5)	t=5:3..10,base_len=60:40..100,leg_len=40:30..100,width=30:20..60,rib_len=30:10..30,corner_r=4:1..4,inner_r=3:1..6	valid	1000	
 runs/x1/x-enclosure	corpus/runs/x1/x-enclosure.weave	agent-eval/runs/x1/x-enclosure.weave (claude-sonnet-5-5)	pcb_l=70:40..120,pcb_w=45:30..90,wall=2:1.6..4,height=20:14..40,pad=7:5..10	valid	1000	
 runs/x1/x-gear-blank	corpus/runs/x1/x-gear-blank.weave	agent-eval/runs/x1/x-gear-blank.weave (claude-sonnet-5-5)	od=40:20..80,width=12:8..30,groove_d=4:2..6,groove_w=6:3..10,v_angle=40:20..60,bore_d=8:4..12,hub_d=18:12..30,hub_l=6:2..20	valid	1000	
-runs/x1/x-handle	corpus/runs/x1/x-handle.weave	agent-eval/runs/x1/x-handle.weave (claude-sonnet-5-5)	spacing=96:40..200,post_d=12:6..20,post_h=25:10..60,overhang=10:0..30	valid	1400	
+runs/x1/x-handle	corpus/runs/x1/x-handle.weave	agent-eval/runs/x1/x-handle.weave (claude-sonnet-5-5)	spacing=96:40..200,post_d=12:6..20,post_h=25:10..60,overhang=10:0..30	valid	1000	
 runs/x1/x-hinge	corpus/runs/x1/x-hinge.weave	agent-eval/runs/x1/x-hinge.weave (claude-sonnet-5-5)	length=40:30..80,width=25:15..40,t=3:2..6,knuckle_d=6:4..10,pin_d=2.2:1.5..4	valid	1000	
 runs/x2/x-gear-blank	corpus/runs/x2/x-gear-blank.weave	agent-eval/runs/x2/x-gear-blank.weave (claude-sonnet-5-5)	od=40:20..80,width=12:8..30,groove_d=4:2..8,groove_w=6:3..10,hub_d=18:12..30,hub_l=6:2..20,bore_d=8:4..12	valid	1000	
 runs/x2/x-handle	corpus/runs/x2/x-handle.weave	agent-eval/runs/x2/x-handle.weave (claude-sonnet-5-5)	spacing=96:40..200,post_d=12:8..20,post_h=25:15..50,overhang=10:0..30	valid	1000	
@@ -991,7 +991,7 @@ runs/x6/x-mug	corpus/runs/x6/x-mug.weave	agent-eval/runs/x6/x-mug.weave (claude-
 runs/x6/x-pulley	corpus/runs/x6/x-pulley.weave	agent-eval/runs/x6/x-pulley.weave (claude-sonnet-5-5)	od=60:40..100,width=16:10..30,bore_d=8:4..12,flat_in=0.5:0.2..1.5,hub_d=20:12..30,hub_ext=8:4..20,groove_w=10:6..14,groove_d=8:4..12	valid	1000	
 runs/x7/x-mug	corpus/runs/x7/x-mug.weave	agent-eval/runs/x7/x-mug.weave (claude-sonnet-5-5)	dia=80:60..120,height=95:60..140,wall=3:2..6,bottom=5:3..10,bar=12:8..16,handle_h=50:30..70	valid	1000	
 runs/x7/x-pulley	corpus/runs/x7/x-pulley.weave	agent-eval/runs/x7/x-pulley.weave (claude-sonnet-5-5)	od=60:40..100,width=16:10..30,groove_d=8:4..12,bore=8:4..12,flat_in=0.5:0.2..1,hub_d=20:12..30,hub_h=8:2..20	valid	1000	
-examples/bent_strap	examples/bent_strap.weave	example	-	valid	6800	
+examples/bent_strap	examples/bent_strap.weave	example	-	valid	11800	
 examples/cantilever_hook	examples/cantilever_hook.weave	example	-	valid	1000	
 examples/clamped_plate	examples/clamped_plate.weave	example	-	valid	1000	
 examples/column	examples/column.weave	example	-	valid	1000	
@@ -999,34 +999,34 @@ examples/designs/arc	examples/designs/arc.weave	example	width=28:20..45	valid	10
 examples/designs/bridge	examples/designs/bridge.weave	example	span=122:100..170	valid	1000	
 examples/designs/fin	examples/designs/fin.weave	example	depth=46:38..60	valid	1000	
 examples/designs/island	examples/designs/island.weave	example	rise=51:45..60	valid	1000	
-examples/designs/kitten	examples/designs/kitten.weave	example	phone_w=75:68..78	valid	3300	
-examples/designs/lantern	examples/designs/lantern.weave	example	waist=58:52..72	valid	2800	
+examples/designs/kitten	examples/designs/kitten.weave	example	phone_w=75:68..78	valid	1000	
+examples/designs/lantern	examples/designs/lantern.weave	example	waist=58:52..72	valid	2300	
 examples/designs/pebble	examples/designs/pebble.weave	example	lip=44:38..48	valid	1000	
 examples/designs/pod	examples/designs/pod.weave	example	width=88:76..110	valid	1000	
 examples/designs/ribbon	examples/designs/ribbon.weave	example	width=68:54..80	valid	1000	
 examples/designs/spool	examples/designs/spool.weave	example	radius=22:19..28	valid	1000	
 examples/designs/sprout	examples/designs/sprout.weave	example	depth=64:60..78	valid	1000	
-examples/designs/terrace	examples/designs/terrace.weave	example	ph_w=75:72..76	valid	1700	
+examples/designs/terrace	examples/designs/terrace.weave	example	ph_w=75:72..76	valid	1400	
 examples/designs/vent	examples/designs/vent.weave	example	length=44:30..52	valid	1000	
-examples/designs/vessel	examples/designs/vessel.weave	example	height=108:90..145	valid	7800	
+examples/designs/vessel	examples/designs/vessel.weave	example	height=108:90..145	valid	5600	
 examples/dice_tower	examples/dice_tower.weave	example	w=50:40..80,h=150:100..200,wall=2.5:1.6..4,slope=35:25..50	valid	1000	
 examples/four_bar	examples/four_bar.weave	example	-	valid	1000	
 examples/gear_pair/gear_pair	examples/gear_pair/gear_pair.weave	example	z_small=20:12..60	valid	1000	
 examples/hinged_box	examples/hinged_box.weave	example	-	valid	1000	
-examples/knurled_knob	examples/knurled_knob.weave	example	-	valid	8700	
+examples/knurled_knob	examples/knurled_knob.weave	example	-	valid	3900	
 examples/loaded_bracket	examples/loaded_bracket.weave	example	width=30:20..60,reach=60:40..120,plate_t=5:3..8	valid	1000	
-examples/mechanisms	examples/mechanisms.weave	example	-	valid	4000	
-examples/name_mug	examples/name_mug.weave	example	-	valid	1900	
+examples/mechanisms	examples/mechanisms.weave	example	-	valid	5400	
+examples/name_mug	examples/name_mug.weave	example	-	valid	2400	
 examples/optimize_hook	examples/optimize_hook.weave	example	arm_t=6:3..9,arm_w=10:6..14	valid	1000	
-examples/pcb_enclosure	examples/pcb_enclosure.weave	example	pcb_l=70:50..120,pcb_w=50:35..100,comp_h=20:12..40,wall=2.4:1.8..4,floor_t=2.4:1.8..4,lid_t=3.6:3.4..5.5,corner_r=4:2..6,standoff_h=6:3..10,clear_x=2.5:2.2..6,top_clear=2.6:1.5..8,boss=9.2:8.6..11,fit=0.3:0.25..0.5,vent_w=2.4:1.8..3.5,vent_pitch=6:4.5..9,side_vents=7:3..9,lid_vents=6:3..9,lip_t=1.8:1.2..3,lip_h=2:1.5..4,nut_roof=1.6:1.2..1.8	valid	2100	
-examples/pcb_enclosure/enclosure	examples/pcb_enclosure/enclosure.weave	example	-	valid	1900	
-examples/pegboard_hook	examples/pegboard_hook.weave	example	board_t=6:3..7,hole_d=6.35:5..7,pitch=25.4:25..26	valid	2200	
-examples/perforated_plate	examples/perforated_plate.weave	example	-	valid	2200	
+examples/pcb_enclosure	examples/pcb_enclosure.weave	example	pcb_l=70:50..120,pcb_w=50:35..100,comp_h=20:12..40,wall=2.4:1.8..4,floor_t=2.4:1.8..4,lid_t=3.6:3.4..5.5,corner_r=4:2..6,standoff_h=6:3..10,clear_x=2.5:2.2..6,top_clear=2.6:1.5..8,boss=9.2:8.6..11,fit=0.3:0.25..0.5,vent_w=2.4:1.8..3.5,vent_pitch=6:4.5..9,side_vents=7:3..9,lid_vents=6:3..9,lip_t=1.8:1.2..3,lip_h=2:1.5..4,nut_roof=1.6:1.2..1.8	valid	1900	
+examples/pcb_enclosure/enclosure	examples/pcb_enclosure/enclosure.weave	example	-	valid	1800	
+examples/pegboard_hook	examples/pegboard_hook.weave	example	board_t=6:3..7,hole_d=6.35:5..7,pitch=25.4:25..26	valid	1700	
+examples/perforated_plate	examples/perforated_plate.weave	example	-	valid	1600	
 examples/pressure_tube	examples/pressure_tube.weave	example	-	valid	1000	
 examples/rib_bracket	examples/rib_bracket.weave	example	leg=60:40..100,width=30:20..60,t=5:3..8	valid	1000	
-examples/rounded_gears	examples/rounded_gears.weave	example	-	valid	7900	
+examples/rounded_gears	examples/rounded_gears.weave	example	-	valid	4400	
 examples/sensor_box	examples/sensor_box.weave	example	board_l=40:30..80,board_w=30:20..60,wall=2:1.6..4,floor_t=2:1.6..4,height=18:10..40,corner_r=3:1..6,post_h=4:2..8	valid	1000	
 examples/shaft_bracket	examples/shaft_bracket.weave	example	shaft=8:5..12	valid	1000	
-examples/soap_dish	examples/soap_dish.weave	example	hole_d=7:4..10	valid	1400	
-examples/vented_enclosure	examples/vented_enclosure.weave	example	wall=2.5:2..4,height=40:30..60	valid	1000	
-examples/wall_shelf	examples/wall_shelf.weave	example	pin_d=6:4..10,pin_l=35:20..60,span=120:60..200,depth=120:60..200	valid	1000	
+examples/soap_dish	examples/soap_dish.weave	example	hole_d=7:4..10	valid	1600	
+examples/vented_enclosure	examples/vented_enclosure.weave	example	wall=2.5:2..4,height=40:30..60	valid	1400	
+examples/wall_shelf	examples/wall_shelf.weave	example	pin_d=6:4..10,pin_l=35:20..60,span=120:60..200,depth=120:60..200	valid	1200	

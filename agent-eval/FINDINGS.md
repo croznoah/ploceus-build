@@ -831,3 +831,5 @@ Prompts: u33 umbrella hook, u34 cable chain, u35 moka pot handle, u36 planetary 
 - Speed: the moka handle took 5.3 s (54 s at one parameter value) because a long spline side was meshed as finely everywhere as at its tightest bend; now about 1 s. The winder's motion check was killed after 88 s of CPU; now 1.8 s.
 
 Fixed, with tests in `crates/ploceus-eval/tests/agent_findings.rs`: all of the above. Left: W0591 for an `accept` that matches only at some parameter values, repeated warnings grouped over copies, a time limit on the motion check that says what it skipped, joints on repeated parts.
+
+Open after u8: `u1-unseen/u6-tape-dispenser` passed in round 1 and no longer builds (E0520 at `frame.soft`, a 1.5 mm fillet on `base.top.edges`; already broken at 3fe4e79, not bisected further). The corpus did not catch it because the unseen rounds' designs are not in it: add them. NURBS copies of plain shapes nearly touching (as in some STEP files) still fail booleans that the plain shapes pass; recognising flat and round NURBS faces on import would cover most.
