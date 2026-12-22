@@ -186,6 +186,9 @@ pub enum ExprKind {
     Record(Vec<(Ident, Expr)>),
     /// `[a, b, c]`
     List(Vec<Expr>),
+    /// `for i in 0..8: [i * 5, 0]`, only as an item of a list: the items it stands for, one per
+    /// whole number from `lo` to `hi`, both included.
+    For { var: Ident, lo: Box<Expr>, hi: Box<Expr>, body: Box<Expr> },
     /// Words of a specification phrase: `M3 countersunk clearance`.
     Words(Vec<String>),
 }

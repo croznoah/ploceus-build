@@ -133,7 +133,8 @@ pub fn tessellate_clean(b: &Body, params: &MeshParams) -> Mesh {
     let mut mesh = tessellate(b, params);
     let mut left = usize::MAX;
     for _ in 0..6 {
-        let found = crate::validate::crossings(&mesh, 1e-6, 64);
+        // Every place, not one per pair of faces: two faces can graze along a whole curve.
+        let found = crate::validate::every_crossing(&mesh, 1e-6, 256);
         // (Not where finer meshing does not help: faces that do pass through each other.)
         if found.is_empty() || (found.len() >= left && finer.near.len() > 256) {
             break;

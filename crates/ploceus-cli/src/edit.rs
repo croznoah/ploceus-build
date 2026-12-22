@@ -691,6 +691,11 @@ fn each_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a Expr, &Scope<'a>)) {
                     walk(x, s, f);
                 }
             }
+            ExprKind::For { lo, hi, body, .. } => {
+                walk(lo, s, f);
+                walk(hi, s, f);
+                walk(body, s, f);
+            }
             ExprKind::Num { .. } | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Words(_) => {}
         }
     }

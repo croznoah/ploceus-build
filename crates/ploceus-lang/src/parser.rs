@@ -1271,6 +1271,31 @@ impl Parser {
         self.expr()
     }
 
+    fn list_item(&mut self) -> PResult<Expr> {
+        let each = matches!(self.peek(), Tok::Ident(w) if w == "for") && matches!(self.peek2(), Tok::Ident(_));
+        if each { self.for_item() } else { self.expr() }
+    }
+
+    /// `for i in 0..8: [i * 5, 0]`, an item of a list.
+    fn for_item(&mut self) -> PResult<Expr> {
+        const FORM: &str = "write it like `[for i in 0..8: [i * 5, 0]]`: i is 0, 1, … 8, both ends included";
+        let start = self.bump().span;
+        let var = self.ident("a name for the number, like i")?;
+        if !self.is_word("in") {
+            return Err(self.unexpected("`in` after the name").fix(FORM));
+        }
+        self.bump();
+        let range = self.expr()?;
+        let ExprKind::Range { lo, hi } = range.kind else {
+            return Err(Diag::error("E0104", "`for` needs a range written lo..hi", range.span).fix(FORM));
+        };
+        if !self.eat_sym(":") {
+            return Err(self.unexpected("`:` after the range").fix(FORM));
+        }
+        let body = self.list_item()?;
+        Ok(Expr { span: start.to(body.span), kind: ExprKind::For { var, lo, hi, body: Box::new(body) } })
+    }
+
     fn primary(&mut self) -> PResult<Expr> {
         let span = self.span();
         match self.peek().clone() {
@@ -1304,7 +1329,7 @@ impl Parser {
                 self.depth += 1;
                 let mut items = Vec::new();
                 while !self.is_sym("]") {
-                    items.push(self.expr()?);
+                    items.push(self.list_item()?);
                     if !self.eat_sym(",") {
                         break;
                     }

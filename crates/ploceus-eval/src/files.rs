@@ -609,6 +609,7 @@ fn rename_expr(e: &mut Expr, map: &HashMap<String, String>) {
         }
         ExprKind::Record(fs) => fs.iter_mut().for_each(|(_, x)| rename_expr(x, map)),
         ExprKind::List(xs) => xs.iter_mut().for_each(|x| rename_expr(x, map)),
+        ExprKind::For { lo, hi, body, .. } => [lo, hi, body].into_iter().for_each(|x| rename_expr(x, map)),
         ExprKind::Words(ws) => {
             for w in ws {
                 if let Some(t) = map.get(w.as_str()) {
@@ -658,6 +659,7 @@ pub(crate) fn names_in(f: &File) -> HashSet<String> {
             ExprKind::Neg(x) => expr(x, out),
             ExprKind::Record(fs) => fs.iter().for_each(|(_, x)| expr(x, out)),
             ExprKind::List(xs) => xs.iter().for_each(|x| expr(x, out)),
+            ExprKind::For { lo, hi, body, .. } => [lo, hi, body].into_iter().for_each(|x| expr(x, out)),
             ExprKind::Words(ws) => out.extend(ws.iter().cloned()),
             ExprKind::Num { .. } | ExprKind::Str(_) | ExprKind::Bool(_) => {}
         }

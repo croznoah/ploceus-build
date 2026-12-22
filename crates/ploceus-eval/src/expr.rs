@@ -11,7 +11,7 @@ use ploceus_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
 pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit", "rib", "gusset", "web", "boss"];
-const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "material", "law", "clearance"];
+const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
 
 pub(crate) type R<T> = Result<T, Fail>;
 
@@ -387,7 +387,14 @@ impl Ev {
                 }
                 Value::Record(out)
             }
-            ExprKind::List(xs) => Value::List(xs.iter().map(|x| self.eval(x, cur, false)).collect::<R<_>>()?),
+            ExprKind::List(xs) => {
+                let mut out = Vec::with_capacity(xs.len());
+                for x in xs {
+                    self.list_item(x, cur, &mut out)?;
+                }
+                Value::List(out)
+            }
+            ExprKind::For { .. } => return Err(Fail::D(Diag::error("E0303", "`for` is written inside a list", s).fix("e.g. `[for i in 0..8: [i * 5, 0]]`"))),
             ExprKind::Range { .. } => {
                 return Err(Fail::D(Diag::error("E0303", "a range lo..hi is only used in `param … in lo..hi`", s)));
             }
@@ -409,6 +416,31 @@ impl Ev {
                 _ => return Err(err("E0305", "only named functions can be called", s)),
             },
         })
+    }
+
+    /// An item of a list: one value, or those a `for` stands for.
+    fn list_item(&self, x: &Expr, cur: Option<&PartModel>, out: &mut Vec<Value>) -> R<()> {
+        // Far more than any outline needs, and few enough that a slip answers at once.
+        const MOST: usize = 2000;
+        let ExprKind::For { var, lo, hi, body } = &x.kind else {
+            out.push(self.eval(x, cur, false)?);
+            return Ok(());
+        };
+        let whole = |e: &Expr| match self.eval(e, cur, false)? {
+            Value::Num(v, None) if (v - v.round()).abs() < 1e-9 && v.abs() < 1e9 => Ok(v.round() as i64),
+            v => Err(Fail::D(Diag::error("E0303", format!("`for` counts in whole numbers, got {}", v.describe()), e.span).fix("count with whole numbers and work the size out from them: `[for i in 0..8: [i * 2.5, 0]]`"))),
+        };
+        let (a, b) = (whole(lo)?, whole(hi)?);
+        if b < a {
+            return Err(Fail::D(Diag::error("E0303", format!("`for {} in {a}..{b}` counts up, so it has nothing to count", var.name), lo.span.to(hi.span)).fix(format!("to go backwards, count up and subtract: `for {0} in {b}..{a}: … {1} - {0} …`", var.name, a + b))));
+        }
+        for i in a..=b {
+            if out.len() >= MOST {
+                return Err(Fail::D(Diag::error("E0303", format!("this list has more than {MOST} items"), x.span).fix("use fewer: a spline through 10 to 30 points follows most curves")));
+            }
+            self.list_item(&with_number(body, &var.name, i as f64), cur, out)?;
+        }
+        Ok(())
     }
 
     fn name(&self, n: &str, s: Span, cur: Option<&PartModel>, arg: bool) -> R<Value> {
@@ -958,6 +990,32 @@ impl Ev {
                 let (x, d) = best.ok_or_else(|| err("E0314", format!("`{n}` needs at least one value"), s))?;
                 Value::Num(x, d)
             }
+            // The angle whose sine, cosine or tangent is given; `atan2(y, x)` all the way round.
+            "asin" | "acos" | "atan" | "atan2" => {
+                let mut number = |i: usize| match a.take(None, Some(i)) {
+                    Some((Value::Num(x, d), sp)) => Ok((x, d.filter(|d| !d.is_none()), sp)),
+                    Some((v, sp)) => Err(err("E0314", format!("`{n}` takes numbers, got {}", v.describe()), sp)),
+                    None => Err(Fail::D(Diag::error("E0314", format!("`{n}` needs {}", if n == "atan2" { "two values" } else { "a value" }), s).fix(if n == "atan2" { "e.g. `atan2(y, x)`: the direction of the point [x, y]" } else { "e.g. `atan(rise / run)`" }))),
+                };
+                let (x, d, sp) = number(0)?;
+                let r = if n == "atan2" {
+                    x.atan2(number(1)?.0)
+                } else {
+                    if let Some(d) = d {
+                        return Err(Fail::D(Diag::error("E0314", format!("`{n}` takes a plain number, got {d}"), sp).fix(format!("divide two lengths: `{n}(a / b)`"))));
+                    }
+                    if n != "atan" && x.abs() > 1.0 + 1e-9 {
+                        return Err(Fail::D(Diag::error("E0315", format!("no angle has a {} of {}", if n == "asin" { "sine" } else { "cosine" }, trim(x)), sp).fix("the value must be from -1 to 1")));
+                    }
+                    match n {
+                        "asin" => x.clamp(-1.0, 1.0).asin(),
+                        "acos" => x.clamp(-1.0, 1.0).acos(),
+                        _ => x.atan(),
+                    }
+                };
+                a.finish(&[])?;
+                Value::Num(r, Some(Dim::ANGLE))
+            }
             "abs" | "sqrt" | "sin" | "cos" | "tan" => {
                 let (v, sp) = a.take(None, Some(0)).ok_or_else(|| err("E0314", format!("`{n}` needs a value"), s))?;
                 a.finish(&[])?;
@@ -1118,8 +1176,31 @@ pub(crate) fn check_text(e: &Expr) -> String {
     render(e)
 }
 
+/// `e` with the name `var` standing for the number `n` (a `for`'s own name).
+fn with_number(e: &Expr, var: &str, n: f64) -> Expr {
+    let go = |x: &Expr| with_number(x, var, n);
+    let bx = |x: &Expr| Box::new(go(x));
+    let kind = match &e.kind {
+        ExprKind::Name(w) if w == var => ExprKind::Num { value: n, unit: None },
+        ExprKind::Field { base, field } => ExprKind::Field { base: bx(base), field: field.clone() },
+        // (The callee is a function's or a feature's name, never the number.)
+        ExprKind::Call { callee, args } => ExprKind::Call { callee: callee.clone(), args: args.iter().map(|a| Arg { name: a.name.clone(), value: go(&a.value) }).collect() },
+        ExprKind::Index { base, index } => ExprKind::Index { base: bx(base), index: bx(index) },
+        ExprKind::Binary { op, lhs, rhs } => ExprKind::Binary { op: *op, lhs: bx(lhs), rhs: bx(rhs) },
+        ExprKind::Neg(x) => ExprKind::Neg(bx(x)),
+        ExprKind::Range { lo, hi } => ExprKind::Range { lo: bx(lo), hi: bx(hi) },
+        ExprKind::Record(fs) => ExprKind::Record(fs.iter().map(|(k, x)| (k.clone(), go(x))).collect()),
+        ExprKind::List(xs) => ExprKind::List(xs.iter().map(go).collect()),
+        // An inner `for` of the same name counts its own.
+        ExprKind::For { var: v, lo, hi, body } => ExprKind::For { var: v.clone(), lo: bx(lo), hi: bx(hi), body: if v.name == var { body.clone() } else { bx(body) } },
+        ExprKind::Name(_) | ExprKind::Num { .. } | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Words(_) => e.kind.clone(),
+    };
+    Expr { kind, span: e.span }
+}
+
 pub(crate) fn render(e: &Expr) -> String {
     match &e.kind {
+        ExprKind::For { var, lo, hi, body } => format!("for {} in {}..{}: {}", var.name, render(lo), render(hi), render(body)),
         ExprKind::Num { value, unit } => format!("{}{}", trim(*value), unit.as_ref().map(|u| format!(" {u}")).unwrap_or_default()),
         // Bare x, y, z are directions; `+x` parses to `x`, so put the sign back.
         ExprKind::Name(n) if matches!(n.as_str(), "x" | "y" | "z") => format!("+{n}"),

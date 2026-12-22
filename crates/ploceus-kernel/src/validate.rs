@@ -571,6 +571,34 @@ pub struct Crossing {
 /// over more than `eps` along their common line). At most `max` are returned, one per pair
 /// of B-rep faces, in a deterministic order.
 pub fn crossings(m: &Mesh, eps: f64, max: usize) -> Vec<Crossing> {
+    let mut pairs: Vec<(FaceId, FaceId)> = Vec::new();
+    let mut out = Vec::new();
+    for x in deepest_first(m, eps, max) {
+        let (fa, fb) = (m.tri_face.get(x.a).copied().unwrap_or(FaceId(0)), m.tri_face.get(x.b).copied().unwrap_or(FaceId(0)));
+        let key = if fa.0 <= fb.0 { (fa, fb) } else { (fb, fa) };
+        if pairs.contains(&key) {
+            continue;
+        }
+        pairs.push(key);
+        out.push(x);
+        if out.len() >= max {
+            break;
+        }
+    }
+    out
+}
+
+/// As [`crossings`], with every pair of triangles, not one per pair of faces: the deepest
+/// `max` of them.
+pub(crate) fn every_crossing(m: &Mesh, eps: f64, max: usize) -> Vec<Crossing> {
+    let mut all = deepest_first(m, eps, max);
+    all.truncate(max);
+    all
+}
+
+/// The crossing pairs of triangles, the deepest first (each chunk of triangles stops looking
+/// soon after `4 * max`).
+fn deepest_first(m: &Mesh, eps: f64, max: usize) -> Vec<Crossing> {
     let n = m.triangles.len();
     if n < 2 {
         return Vec::new();
@@ -612,23 +640,8 @@ pub fn crossings(m: &Mesh, eps: f64, max: usize) -> Vec<Crossing> {
         out
     });
     let mut all: Vec<Crossing> = found.into_iter().flatten().collect();
-    // The deepest first, one per pair of faces.
     all.sort_by(|x, y| y.depth.total_cmp(&x.depth).then(x.a.cmp(&y.a)).then(x.b.cmp(&y.b)));
-    let mut pairs: Vec<(FaceId, FaceId)> = Vec::new();
-    let mut out = Vec::new();
-    for x in all {
-        let (fa, fb) = (m.tri_face.get(x.a).copied().unwrap_or(FaceId(0)), m.tri_face.get(x.b).copied().unwrap_or(FaceId(0)));
-        let key = if fa.0 <= fb.0 { (fa, fb) } else { (fb, fa) };
-        if pairs.contains(&key) {
-            continue;
-        }
-        pairs.push(key);
-        out.push(x);
-        if out.len() >= max {
-            break;
-        }
-    }
-    out
+    all
 }
 
 /// Whether triangles `p` and `q` pass through each other by more than `eps`: a point on both
