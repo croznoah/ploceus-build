@@ -23,8 +23,10 @@ use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 mod attachments;
+mod build;
 mod capture;
 use attachments::{Draft, Sent, Source, Upload};
+use build::Built;
 use crate::agent;
 use crate::alerts::Chime;
 use crate::prefs::WhileWorking;
@@ -59,7 +61,8 @@ enum Item {
     /// `writing`: the agent is still writing its input (`args` is what there is so far). While it
     /// runs, `output` is the end of what it has printed. `error`: the call failed (its group's
     /// summary line shows a mark).
-    Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, writing: bool, args: Option<String>, output: Option<String>, error: bool },
+    /// `built`: for a shell call that builds the design, how that went.
+    Tool { id: u64, name: &'static str, label: String, detail: String, status: Status, writing: bool, args: Option<String>, output: Option<String>, error: bool, built: Option<Built> },
     Checks { id: u64, items: Vec<Check> },
     /// `cost`: what the turn cost (API-equivalent), for real runs; `others`: other
     /// models it used, for the hover text.
@@ -207,6 +210,8 @@ pub struct ChatState {
     menus_done: bool,
     list_at: Option<f64>,
     thread_done: bool,
+    /// The build a screenshot scene plays.
+    scene_build: Option<build::Scene>,
     /// Start the chat scrolled to the top (a screenshot scene).
     scene_top: bool,
     jump: bool,
@@ -276,6 +281,7 @@ impl Default for ChatState {
             menus_done: false,
             list_at: None,
             thread_done: false,
+            scene_build: None,
             scene_top: false,
             jump: false,
             glide_req: false,
@@ -850,13 +856,21 @@ impl ChatState {
                 "tool_use" => {
                     live.text = None;
                     close_thinking(items, &mut live.thinking, now);
-                    let (name, label, detail, args) = tool_view(ev["name"].as_str().unwrap_or(""), &ev["input"]);
+                    let (mut name, mut label, mut detail, args) = tool_view(ev["name"].as_str().unwrap_or(""), &ev["input"]);
                     let writing = ev["partial"].as_bool() == Some(true);
+                    // (While it is written, a command shows as one: it may yet do more than build.)
+                    if name == "bash"
+                        && !writing
+                        && let Some((kind, file)) = build::in_command(&detail)
+                    {
+                        label = if kind == "render" { "Rendering" } else { "Building" }.into();
+                        (name, detail) = (kind, file);
+                    }
                     let call = ev["id"].as_str().unwrap_or("");
                     // (The same call again: more of its input, or the whole of it.)
                     let there = live.tools.get(call).and_then(|&id| idx(items, id));
                     let id = there.map_or(new_id, |i| item_id(&items[i]));
-                    let item = Item::Tool { id, name, label, detail, status: Status::Running, writing, args, output: None, error: false };
+                    let item = Item::Tool { id, name, label, detail, status: Status::Running, writing, args, output: None, error: false, built: None };
                     match there {
                         Some(i) => items[i] = item,
                         None => items.push(item),
@@ -878,10 +892,12 @@ impl ChatState {
                 }
                 "tool_result" => {
                     if let Some(i) = ev["id"].as_str().and_then(|t| live.tools.get(t)).and_then(|&id| idx(items, id))
-                        && let Item::Tool { status, output, name, error, .. } = &mut items[i]
                     {
+                        let builds = build::is_build(&items[i]);
+                        let Item::Tool { status, output, name, error, built, .. } = &mut items[i] else { return };
                         *status = Status::Done;
                         *error = ev["is_error"].as_bool() == Some(true);
+                        *built = builds.then(|| Built::read(&text, *error));
                         let mut o = text;
                         if ev["images"].as_u64().unwrap_or(0) > 0 {
                             o += "\n[the views of the design, as a picture]";
@@ -1006,11 +1022,12 @@ impl ChatState {
                 args: None,
                 output: Some("part body {\n  box(79, 31.8, 29) |> shell(2.0, open: top)\n  …\n}".into()),
                 error: false,
+                built: None,
             });
             next = 2;
         } else if stage == 2 && age > 4.2 {
             finish(&mut th.items);
-            th.items.push(Item::Tool { id: ids[2], name: "render", label: "Rendering".into(), detail: "Assembled, iso view".into(), status: Status::Running, writing: false, args: None, output: None, error: false });
+            th.items.push(Item::Tool { id: ids[2], name: "render", label: "Rendering".into(), detail: "Assembled, iso view".into(), status: Status::Running, writing: false, args: None, output: None, error: false, built: None });
             next = 3;
         } else if stage == 3 && age > 5.8 {
             finish(&mut th.items);
@@ -1048,6 +1065,13 @@ impl ChatState {
             model = l.model;
         }
         if let Some(th) = self.designs.get_mut(&run.design).and_then(|d| d.threads.iter_mut().find(|t| t.id == run.thread)) {
+            // A build that was cut off stays, and says so.
+            for it in th.items.iter_mut().filter(|i| build::is_build(i)) {
+                if let Item::Tool { status: status @ Status::Running, built, .. } = it {
+                    *status = Status::Done;
+                    *built = Some(Built::Stopped);
+                }
+            }
             th.items.retain(|i| !matches!(i, Item::Tool { status: Status::Running, .. }));
             for it in th.items.iter_mut() {
                 if let Item::Thinking { streaming, seconds, started, .. } = it {
@@ -1083,8 +1107,8 @@ fn save_json(threads: &[Thread]) -> serde_json::Value {
                 Item::User { id, text, attachments, steer } => json!({"k": "user", "id": id, "text": text, "attachments": attachments.as_ref(), "steer": steer}),
                 Item::Assistant { id, text } => json!({"k": "assistant", "id": id, "text": text}),
                 Item::Thinking { id, text, seconds, .. } => json!({"k": "thinking", "id": id, "text": text, "seconds": seconds}),
-                Item::Tool { id, name, label, detail, args, output, error, .. } => {
-                    json!({"k": "tool", "id": id, "name": name, "label": label, "detail": detail, "args": args, "output": output, "error": error})
+                Item::Tool { id, name, label, detail, args, output, error, built, .. } => {
+                    json!({"k": "tool", "id": id, "name": name, "label": label, "detail": detail, "args": args, "output": output, "error": error, "built": built.map(Built::save)})
                 }
                 Item::Checks { id, items } => json!({"k": "checks", "id": id, "items": items.iter().map(|c| json!([c.name, c.value, c.target])).collect::<Vec<_>>()}),
                 Item::Turn { id, seconds, time, model, cost, others, stopped } => {
@@ -1133,6 +1157,7 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
                     args: opt(&i["args"]),
                     output: opt(&i["output"]),
                     error: i["error"].as_bool().unwrap_or(false),
+                    built: Built::load(&i["built"]),
                 },
                 "checks" => Item::Checks {
                     id,
@@ -2228,15 +2253,21 @@ impl Curve {
 
 /// The chat's clock in seconds. With `PLOCEUS_CHAT_T_MS` set it stops that long
 /// after its first reading, so every animation a scene starts on its first
-/// frame is held at that point.
+/// frame is held at that point. (On the way there no frame takes over 1/30 s of it, so a slow
+/// start skips nothing.)
 fn now(ctx: &egui::Context) -> f64 {
     static FREEZE: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
     let real = ctx.input(|i| i.time);
     match FREEZE.get_or_init(|| std::env::var("PLOCEUS_CHAT_T_MS").ok().and_then(|v| v.trim().parse::<f64>().ok()).map(|ms| ms / 1000.0)) {
         None => real,
         Some(t) => {
-            let start = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(gid("chat-clock-start"), || real));
-            real.min(start + t)
+            // The first reading, the last one, and the time let through since the first.
+            let (start, _, run) = ctx.data_mut(|d| {
+                let c = d.get_temp_mut_or_insert_with(gid("chat-clock"), || (real, real, 0.0f64));
+                *c = (c.0, real, (c.2 + (real - c.1).min(1.0 / 30.0)).min(*t));
+                *c
+            });
+            start + run
         }
     }
 }
@@ -2509,6 +2540,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
         }
         match scene.as_deref() {
+            Some(s) if s.starts_with("editor-chat-build-") => build::scene(st, design, &s["editor-chat-build-".len()..], now),
             Some("editor-chat-run") => {
                 st.design(design).current = Some(1);
                 st.send(design, "Make the door 1 mm thicker.".into(), now, None);
@@ -2542,6 +2574,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             _ => {}
         }
     }
+    build::scene_step(st, now);
     if let Some(at) = st.list_at {
         if now >= at {
             st.list_at = None;
@@ -2807,15 +2840,37 @@ fn palette(t: &Theme) -> Palette {
 }
 
 /// One entry of the transcript: an item, a run of tool calls (with no prose
-/// between them) shown as one line, or a lone file change shown with its diff.
+/// between them) shown as one line, or a lone file change shown with its diff. The newest build
+/// of a run has a card (`run`: the first call of its run), and what came before and after it a
+/// line each.
 enum Seg {
     Item(usize),
     Explore { id: u64, tools: Vec<usize> },
     Edit(usize),
+    Build { run: u64, item: usize },
 }
 
 fn is_edit(name: &str) -> bool {
     matches!(name, "write_file" | "edit_file")
+}
+
+/// A run of calls and thinking as one line.
+fn fold(items: &[Item], run: Vec<usize>, out: &mut Vec<Seg>) {
+    let tools: Vec<usize> = run.iter().copied().filter(|&i| matches!(items[i], Item::Tool { .. })).collect();
+    match tools.len() {
+        0 => out.extend(run.into_iter().map(Seg::Item)),
+        // One call keeps its own line (a file change, its diff); thinking around it shows as itself.
+        1 => {
+            for i in run {
+                out.push(if i == tools[0] {
+                    if matches!(&items[i], Item::Tool { name, .. } if is_edit(name)) { Seg::Edit(i) } else { Seg::Explore { id: item_id(&items[i]), tools: vec![i] } }
+                } else {
+                    Seg::Item(i)
+                });
+            }
+        }
+        _ => out.push(Seg::Explore { id: item_id(&items[tools[0]]), tools: run }),
+    }
 }
 
 fn segments(items: &[Item]) -> Vec<Seg> {
@@ -2830,22 +2885,18 @@ fn segments(items: &[Item]) -> Vec<Seg> {
         {
             tail.insert(0, run.pop().unwrap());
         }
-        let tools: Vec<usize> = run.iter().copied().filter(|&i| matches!(items[i], Item::Tool { .. })).collect();
-        match tools.len() {
-            0 => out.extend(run.iter().map(|&i| Seg::Item(i))),
-            // One call keeps its own line (a file change, its diff); thinking around it shows as itself.
-            1 => {
-                for &i in run.iter() {
-                    out.push(if i == tools[0] {
-                        if matches!(&items[i], Item::Tool { name, .. } if is_edit(name)) { Seg::Edit(i) } else { Seg::Explore { id: item_id(&items[i]), tools: vec![i] } }
-                    } else {
-                        Seg::Item(i)
-                    });
-                }
+        let first = run.iter().find(|&&i| matches!(items[i], Item::Tool { .. })).map(|&i| item_id(&items[i]));
+        let after = match (run.iter().rposition(|&i| build::is_build(&items[i])), first) {
+            (Some(n), Some(first)) => {
+                let after = run.split_off(n + 1);
+                let item = run.pop().unwrap();
+                fold(items, std::mem::take(run), out);
+                out.push(Seg::Build { run: first, item });
+                after
             }
-            _ => out.push(Seg::Explore { id: item_id(&items[tools[0]]), tools: std::mem::take(run) }),
-        }
-        run.clear();
+            _ => std::mem::take(run),
+        };
+        fold(items, after, out);
         out.extend(tail.into_iter().map(Seg::Item));
     };
     for (i, it) in items.iter().enumerate() {
@@ -2875,7 +2926,7 @@ fn seg_gap(items: &[Item], prev: &Seg, cur: &Seg) -> f32 {
         (_, Seg::Item(i)) if matches!(items[*i], Item::Turn { .. }) => 8.0,
         (Seg::Item(i), _) if matches!(items[*i], Item::User { .. }) => 16.0,
         (Seg::Item(i), _) if matches!(items[*i], Item::Turn { .. }) => 22.0,
-        (a, b) if tooly(items, a) && tooly(items, b) => 2.0,
+        (a, b) if tooly(items, a) && tooly(items, b) => if matches!(a, Seg::Build { .. }) || matches!(b, Seg::Build { .. }) { 6.0 } else { 2.0 },
         _ => 12.0,
     }
 }
@@ -2942,6 +2993,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, now: f64)
                 Seg::Item(i) => item_row(st, ui, &ctx, &items, *i, pos, cw),
                 Seg::Explore { id, tools } => explore_row(st, ui, &ctx, &items, *id, tools, pos, cw),
                 Seg::Edit(i) => edit_row(st, ui, &ctx, &items[*i], pos, cw),
+                Seg::Build { run, item } => build::row(st, ui, &ctx, &items[*item], *run, pos, cw),
             };
         }
         if let Some(born) = status_born {
@@ -3582,7 +3634,13 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
 /// output it opens to an IN / OUT card.
 fn action_line(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
-    let Item::Tool { id, name, detail, args, output, error, .. } = item else { return 0.0 };
+    let Item::Tool { id, name, detail, args, output, error, built, .. } = item else { return 0.0 };
+    let failed = built.is_some_and(Built::bad);
+    let verb = match (failed, *name) {
+        (true, "render") => "Failed to render",
+        (true, _) => "Failed to build",
+        _ => verb(name),
+    };
     let p = ui.painter().clone();
     let cy = pos.y + LINE / 2.0;
     let key = format!("act-{id}");
@@ -3590,14 +3648,14 @@ fn action_line(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos
     let has_body = args.is_some() || output.is_some();
     let vf = sans(13.5, 500);
     let df = if *name == "bash" { mono(12.5, 450) } else { sans(13.5, 500) };
-    let vw = widgets::text_width(ui, verb(name), vf.clone());
+    let vw = widgets::text_width(ui, verb, vf.clone());
     let dw = widgets::text_width(ui, detail, df.clone());
     let hit = Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2((20.0 + vw + 5.0 + dw + 24.0 + 6.0).min(w + 6.0), LINE));
     let ls = line_state(ui, hit, ("act", id), open, has_body);
     let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
-    let (icon, ic) = if *error { (icons::CIRCLE_ALERT, t.bad) } else { (action_icon(name), alpha(fg, 0.85)) };
+    let (icon, ic) = if *error || failed { (icons::CIRCLE_ALERT, t.bad) } else { (action_icon(name), alpha(fg, 0.85)) };
     paint(&p, icon, pos2(pos.x + 7.0, cy), 14.0, ic);
-    let end = spans(ui, &p, pos.x + 20.0, cy, pos.x + w - 20.0, &[(verb(name).to_string(), vf, fg), (detail.clone(), df, t.text)]);
+    let end = spans(ui, &p, pos.x + 20.0, cy, pos.x + w - 20.0, &[(verb.to_string(), vf, fg), (detail.clone(), df, t.text)]);
     if has_body {
         chevron(&p, end + 3.0, cy, ls.turn, alpha(fg, 0.8));
         if ls.resp.clicked() {
@@ -4900,7 +4958,7 @@ mod tests {
     #[test]
     fn tool_runs_group() {
         use super::{Item, Seg, Status};
-        let tool = |id, name: &'static str, detail: &str| Item::Tool { id, name, label: String::new(), detail: detail.into(), status: Status::Done, writing: false, args: None, output: None, error: false };
+        let tool = |id, name: &'static str, detail: &str| Item::Tool { id, name, label: String::new(), detail: detail.into(), status: Status::Done, writing: false, args: None, output: None, error: false, built: None };
         let items = vec![
             tool(1, "read_file", "a.weave"),
             tool(2, "read_file", "b.md"),
@@ -4918,9 +4976,29 @@ mod tests {
                 Seg::Item(i) => format!("item {i}"),
                 Seg::Explore { tools, .. } => format!("group {tools:?}"),
                 Seg::Edit(i) => format!("edit {i}"),
+                Seg::Build { run, item } => format!("build {item} of {run}"),
             })
             .collect();
         assert_eq!(shape, ["group [0, 1]", "item 2", "group [3, 4, 5]", "item 6", "edit 7"]);
+        // A shell command that builds has a card, the newest of its run.
+        let shell = |id| {
+            let mut t = tool(id, "build", "design.weave");
+            if let Item::Tool { args, .. } = &mut t {
+                *args = Some("$ ploceus build design.weave".into());
+            }
+            t
+        };
+        let runs = vec![shell(1), Item::Assistant { id: 2, text: "Now the lid.".into() }, tool(3, "read_file", "a.md"), shell(4), tool(5, "edit_file", "design.weave"), shell(6), tool(7, "read_file", "b.md")];
+        let shape: Vec<String> = super::segments(&runs)
+            .iter()
+            .map(|s| match s {
+                Seg::Item(i) => format!("item {i}"),
+                Seg::Explore { tools, .. } => format!("group {tools:?}"),
+                Seg::Edit(i) => format!("edit {i}"),
+                Seg::Build { run, item } => format!("build {item} of {run}"),
+            })
+            .collect();
+        assert_eq!(shape, ["build 0 of 1", "item 1", "group [2, 3, 4]", "build 5 of 3", "group [6]"]);
         assert_eq!(super::summary(&items, &[0, 1]), "Read 2 files");
         assert_eq!(super::summary(&items, &[3, 4, 5]), "Edited design.weave, built it 2 times");
     }
@@ -5002,5 +5080,36 @@ mod md_tests {
         other["id"] = json!("u");
         assert_eq!(step(other).len(), 2);
         assert_eq!(step(json!({"type": "tool_dropped", "id": "u"})), [done]);
+    }
+
+    #[test]
+    fn a_build_gets_its_result() {
+        use super::Built;
+        use serde_json::json;
+        let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
+        let key = (1, 7);
+        let th = super::Thread { id: 7, title: String::new(), period: String::new(), when: String::new(), stamp: 0.0, items: vec![], session: None, used: Some(1) };
+        st.designs.insert(1, super::Design { threads: vec![th], current: Some(7) });
+        st.live.insert(key, Default::default());
+        let call = |id: &str, partial: bool| json!({"type": "tool_use", "id": id, "name": "mcp__ploceus__shell", "input": {"command": "ploceus build a.weave"}, "partial": partial});
+        let last = |st: &super::ChatState| {
+            let Some(super::Item::Tool { name, built, .. }) = st.designs[&1].threads[0].items.iter().rfind(|i| matches!(i, super::Item::Tool { .. })) else { panic!("no call") };
+            (*name, *built)
+        };
+        st.apply(key, call("a", true), 1.0);
+        assert_eq!(last(&st), ("bash", None), "still being written");
+        st.apply(key, call("a", false), 1.0);
+        assert_eq!(last(&st), ("build", None));
+        // The counts come from the whole output, not the part that is kept.
+        let long = format!("Shell exit 0\n{}end: 0 errors, 2 warnings; 1 check pass", "note\n".repeat(2000));
+        st.apply(key, json!({"type": "tool_result", "id": "a", "text": long}), 2.0);
+        let done = Some(Built::Counts { errors: 0, warnings: 2, failed: 0 });
+        assert_eq!(last(&st), ("build", done));
+        let again = super::load_json(&super::save_json(&st.designs[&1].threads));
+        assert!(matches!(&again[0].items[..], [super::Item::Tool { built, .. }] if *built == done), "kept with the chat");
+        // Stopping keeps a build that was running, as stopped.
+        st.apply(key, call("b", false), 3.0);
+        st.stop(4.0);
+        assert_eq!(last(&st), ("build", Some(Built::Stopped)));
     }
 }
