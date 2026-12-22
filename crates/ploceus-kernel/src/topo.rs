@@ -417,17 +417,33 @@ impl Body {
             grow(v.point, v.point);
         }
         // Spheres, tori and spline faces bulge between their edges.
-        for i in 0..self.faces.len() {
-            if let Some((lo, hi)) = self.bulge_bounds(FaceId(i as u32)) {
-                grow(lo, hi);
-            }
+        for (lo, hi) in self.all_bulge_bounds().into_iter().flatten() {
+            grow(lo, hi);
         }
         acc
+    }
+
+    /// `bulge_bounds` of every face, in their order: each follows from its face alone, so
+    /// those of the faces that can bulge are worked out together.
+    fn all_bulge_bounds(&self) -> Vec<Option<Box3>> {
+        let round: Vec<usize> = (0..self.faces.len()).filter(|&i| matches!(self.surface_of(FaceId(i as u32)), Surface::Sphere { .. } | Surface::Torus { .. } | Surface::Spline(_))).collect();
+        let mut out = vec![None; self.faces.len()];
+        if round.len() < 2 {
+            for &i in &round {
+                out[i] = self.bulge_bounds(FaceId(i as u32));
+            }
+        } else {
+            for (&i, b) in round.iter().zip(crate::par::map(&round, |&i| self.bulge_bounds(FaceId(i as u32)))) {
+                out[i] = b;
+            }
+        }
+        out
     }
 
     /// Exact axis-aligned bounds of each face (computing every edge's box once).
     pub fn all_face_bounds(&self) -> Vec<Option<Box3>> {
         let edge_boxes: Vec<Box3> = self.edges.iter().map(edge_box).collect();
+        let bulges = self.all_bulge_bounds();
         let mut out = Vec::with_capacity(self.faces.len());
         for (i, face) in self.faces.iter().enumerate() {
             let mut acc: Option<Box3> = None;
@@ -443,7 +459,7 @@ impl Body {
                     grow(lo, hi);
                 }
             }
-            if let Some((lo, hi)) = self.bulge_bounds(FaceId(i as u32)) {
+            if let Some((lo, hi)) = bulges[i] {
                 grow(lo, hi);
             }
             out.push(acc);

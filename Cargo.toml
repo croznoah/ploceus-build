@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "vendor/robust"]
 
 [workspace.package]
 edition = "2024"
@@ -21,6 +21,12 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+# The shipped build, compiled a crate at a time: about 3% faster to run than with the default
+# sixteen pieces a crate, and about twice as long to compile (docs/kernel-speed.md). `iter`
+# below is the build to work in.
+[profile.release]
+codegen-units = 1
+
 # The edit-compile-test loop: optimised like release (timing tests stay meaningful) but
 # incremental and split into many codegen units, so a one-line change rebuilds in seconds.
 # `cargo build --profile iter` / `cargo test --profile iter`; release stays the shipped build.
@@ -31,3 +37,7 @@ inherits = "release"
 lto = "off"
 incremental = true
 codegen-units = 256
+
+# The mesher's exact predicates, with a faster in-circle test (vendor/robust/README.md).
+[patch.crates-io]
+robust = { path = "vendor/robust" }

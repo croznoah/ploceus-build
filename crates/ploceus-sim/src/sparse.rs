@@ -1365,12 +1365,29 @@ fn cholesky(a: &mut [f64], n: usize, scale: f64) -> bool {
         }
         let d = s.sqrt();
         a[j * n + j] = d;
-        for i in j + 1..n {
+        // Each row below takes its own sum from what is there already.
+        let below = |a: &[f64], i: usize| {
             let mut t = a[i * n + j];
             for k in 0..j {
                 t -= a[i * n + k] * a[j * n + k];
             }
-            a[i * n + j] = t / d;
+            t / d
+        };
+        let rows = n - j - 1;
+        if rows * j < 1 << 15 {
+            for i in j + 1..n {
+                a[i * n + j] = below(a, i);
+            }
+            continue;
+        }
+        // Enough to share out: the rows in runs, every sum made as it is one after another.
+        let per = rows.div_ceil(8);
+        let done = {
+            let a = &*a;
+            crate::pool::map(rows.div_ceil(per), |c| (j + 1 + c * per..(j + 1 + (c + 1) * per).min(n)).map(|i| below(a, i)).collect::<Vec<f64>>())
+        };
+        for (i, t) in (j + 1..n).zip(done.into_iter().flatten()) {
+            a[i * n + j] = t;
         }
     }
     ok

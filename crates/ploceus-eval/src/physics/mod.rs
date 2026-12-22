@@ -620,27 +620,33 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     crate::cache::trace(&format!("simulations: {:.1} ms", t0.elapsed().as_secs_f64() * 1e3));
 }
 
-/// Works out a deferred check, or the facts given on every build (`None`), for what it leaves
-/// in the solvers' caches.
-pub(crate) fn rehearse(ev: &Ev, model: &Model, climates: &[(String, Climate)], check: Option<&(&Expr, String)>) {
+/// One piece of what the deferred checks and the facts given on every build work out.
+pub(crate) enum Rehearsal<'a> {
+    /// A case's heat solve (or, without heat, its airflow).
+    Case(&'a (String, Climate)),
+    /// The water facts.
+    Water,
+    Check(&'a (&'a Expr, String)),
+}
+
+/// Works out a piece, for what it leaves in the solvers' caches.
+pub(crate) fn rehearse(ev: &Ev, model: &Model, climates: &[(String, Climate)], piece: &Rehearsal) {
     let mut cx = Cx::new(ev, model);
     cx.climates = climates.to_vec();
-    match check {
-        Some((expr, text)) => {
+    match piece {
+        Rehearsal::Check((expr, text)) => {
             answer(&cx, expr, text.clone());
         }
-        None => {
-            // The case solves share geometry but are otherwise independent.
-            // Facts are still formatted on the original context in source order.
-            crate::ahead::each(climates, |(case, c)| {
-                let ev = ev.copy();
-                let one = Cx::new(&ev, model);
-                if !c.sources.is_empty() || !c.held.is_empty() {
-                    heat::run(&one, case, c);
-                } else if !c.fans.is_empty() {
-                    air::run(&one, case, c);
-                }
-            });
+        // The case solves share geometry but are otherwise independent.
+        // Facts are still formatted on the original context in source order.
+        Rehearsal::Case((case, c)) => {
+            if !c.sources.is_empty() || !c.held.is_empty() {
+                heat::run(&cx, case, c);
+            } else if !c.fans.is_empty() {
+                air::run(&cx, case, c);
+            }
+        }
+        Rehearsal::Water => {
             water::facts(&cx);
         }
     }

@@ -1,0 +1,251 @@
+set	path	old_cold_ms	new_cold_ms	old_edit_ms	new_edit_ms
+development	agent-eval/refs/bracket.weave	7.0	5.4	4.4	3.6
+development	agent-eval/refs/crosshole.weave	6.3	5.4	4.9	4.2
+development	agent-eval/refs/edit.weave	29.5	24.3	26.6	23.4
+development	agent-eval/refs/enclosure.weave	13.1	11.6	9.4	8.2
+development	agent-eval/refs/fillet.weave	4.8	4.4	4.2	3.1
+development	agent-eval/refs/plate.weave	4.3	4.2	2.5	2.9
+development	agent-eval/refs/rail.weave	8.0	6.4	5.5	4.7
+development	agent-eval/refs/rework.weave	11.4	10.3	7.8	6.9
+development	agent-eval/refs/sensor_box_start.weave	24.1	19.4	22.4	18.1
+development	agent-eval/refs/shelf.weave	5.5	4.4	4.0	2.9
+development	agent-eval/refs/standoff.weave	3.6	2.5	1.5	1.3
+development	agent-eval/refs/tower.weave	6.3	5.9	5.1	4.5
+development	examples/bent_strap.weave	157.9	95.2	4.4	4.2
+development	examples/cantilever_hook.weave	5.3	4.3	3.2	3.2
+development	examples/clamped_plate.weave	3.9	3.3	2.7	2.5
+development	examples/column.weave	1.6	1.3	0.5	0.4
+development	examples/designs/arc.weave	3.4	3.0	2.2	2.0
+development	examples/designs/bridge.weave	17.6	15.7	15.7	13.7
+development	examples/designs/fin.weave	11.7	10.5	10.0	8.6
+development	examples/designs/island.weave	18.3	17.2	14.8	14.8
+development	examples/designs/kitten.weave	70.0	70.1	59.8	59.2
+development	examples/designs/lantern.weave	101.5	82.6	96.2	75.4
+development	examples/designs/pebble.weave	24.2	22.4	24.0	23.1
+development	examples/designs/pod.weave	18.7	16.8	17.2	14.2
+development	examples/designs/ribbon.weave	8.6	7.0	6.7	5.6
+development	examples/designs/spool.weave	16.2	13.9	15.7	12.7
+development	examples/designs/sprout.weave	18.7	15.3	15.4	14.2
+development	examples/designs/terrace.weave	102.9	98.8	78.1	79.8
+development	examples/designs/vent.weave	24.2	22.4	20.5	19.8
+development	examples/designs/vessel.weave	120.6	86.0	112.0	81.4
+development	examples/dice_tower.weave	18.3	19.0	17.9	19.6
+development	examples/four_bar.weave	8.7	7.8	6.9	6.8
+development	examples/gear_pair/gear_pair.weave	28.8	25.5	0.6	0.5
+development	examples/hinged_box.weave	71.5	75.7	75.2	73.6
+development	examples/knurled_knob.weave	193.5	143.0	55.9	40.7
+development	examples/loaded_bracket.weave	14.8	12.4	10.7	10.3
+development	examples/mechanisms.weave	162.2	120.4	108.8	48.2
+development	examples/name_mug.weave	71.2	69.2	30.6	24.2
+development	examples/optimize_hook.weave	4.1	3.7	441.2	414.2
+development	examples/pcb_enclosure.weave	95.4	83.0	81.9	70.9
+development	examples/pcb_enclosure/enclosure.weave	89.2	92.5	NA	NA
+development	examples/pegboard_hook.weave	91.0	66.9	84.2	59.3
+development	examples/perforated_plate.weave	63.5	46.1	87.0	84.4
+development	examples/pressure_tube.weave	7.9	7.1	5.7	5.2
+development	examples/rib_bracket.weave	10.6	9.5	9.1	7.7
+development	examples/rounded_gears.weave	145.6	135.2	54.7	45.1
+development	examples/sensor_box.weave	24.1	20.2	22.0	18.4
+development	examples/shaft_bracket.weave	6.5	4.9	3.6	2.9
+development	examples/soap_dish.weave	45.4	46.1	42.7	44.5
+development	examples/vented_enclosure.weave	151.1	120.2	137.4	117.7
+development	examples/wall_shelf.weave	65.8	41.0	58.1	50.7
+unseen	unseen/u01-shelf-pin.weave	6.0	5.0	3.8	3.3
+unseen	unseen/u02-corner-gusset.weave	23.6	19.4	19.9	17.6
+unseen	unseen/u03-curtain-ring.weave	26.4	21.0	20.7	18.3
+unseen	unseen/u04-drawer-pull.weave	13.8	12.1	12.3	10.4
+unseen	unseen/u05-thumb-wheel.weave	67.2	63.1	56.7	52.7
+unseen	unseen/u06-broom-clip.weave	16.3	13.6	15.1	12.2
+unseen	unseen/u07-glass-clamp.weave	10.8	9.0	8.9	7.3
+unseen	unseen/u08-pipe-hook.weave	9.1	6.6	8.6	5.5
+unseen	unseen/u09-cold-shoe.weave	10.7	9.1	8.6	8.3
+unseen	unseen/u10-leveling-foot.weave	10.1	8.3	6.2	5.9
+unseen	unseen/u11-pi-zero-case.weave	53.7	43.7	47.0	39.0
+unseen	unseen/u12-bit-organizer.weave	122.8	110.8	24.9	21.4
+unseen	unseen/u13-junction-box.weave	125.5	109.7	123.8	113.6
+unseen	unseen/u14-desk-grommet.weave	298.5	271.9	291.6	273.4
+unseen	unseen/u15-stepped-rack.weave	82.2	75.8	78.1	71.4
+unseen	unseen/u16-card-tray.weave	30.4	22.5	26.5	22.2
+unseen	unseen/u17-wall-plate.weave	62.6	43.9	52.1	36.4
+unseen	unseen/u18-crank-rocker.weave	83.4	81.2	81.8	78.7
+unseen	unseen/u19-spool-bracket.weave	62.1	53.1	57.0	50.6
+unseen	unseen/u20-snap-box.weave	45.0	40.3	43.4	39.2
+unseen	unseen/u21-macro-pad.weave	42.9	38.5	33.5	28.5
+unseen	unseen/u22-psu-cover/design.weave	36.9	34.5	NA	NA
+unseen	unseen/u23-hinged-case.weave	72.8	68.8	73.7	64.4
+unseen	unseen/u24-drawer-unit.weave	58.6	51.9	53.7	49.6
+unseen	unseen/u25-motor-gearbox.weave	1551.8	1480.1	764.7	697.0
+unseen	unseen/u26-pan-tilt.weave	30.7	25.6	22.9	21.8
+unseen	unseen/u27-slider-crank.weave	48.1	42.9	43.7	40.0
+unseen	unseen/u28-rack-drive.weave	721.8	700.6	6.4	5.4
+unseen	unseen/u29-screw-clamp.weave	24.1	20.0	21.3	18.6
+unseen	unseen/u30-planetary.weave	512.3	505.2	122.2	119.0
+unseen	unseen/u31-twist-vase.weave	279.5	164.9	272.2	161.9
+unseen	unseen/u32-thread-bottle.weave	573.5	540.3	168.0	175.2
+unseen	unseen/u33-lamp-shade.weave	705.4	642.0	686.7	634.7
+unseen	unseen/u34-watering-can.weave	520.0	481.8	458.8	426.6
+unseen	unseen/u35-colander.weave	1479.2	1100.6	1450.4	1080.9
+unseen	unseen/u36-file-handle.weave	1412.3	1019.2	1474.1	1057.4
+unseen	unseen/u37-rod-bracket.weave	794.1	786.2	742.8	733.5
+unseen	unseen/u38-led-driver-box.weave	142.1	133.2	141.4	127.2
+unseen	unseen/u39-drainer-tray.weave	28.9	27.1	28.9	25.5
+unseen	unseen/u40-desk-lamp.weave	452.1	414.5	394.7	375.3
+previous holdout	agent-eval/refs2/barmount/design.weave	27.3	20.6	6.7	5.5
+previous holdout	agent-eval/refs2/dice/design.weave	22.7	14.2	24.7	14.3
+previous holdout	agent-eval/refs2/drawer/design.weave	35.4	34.7	16.9	16.4
+previous holdout	agent-eval/refs2/enc/design.weave	88.9	79.8	NA	NA
+previous holdout	agent-eval/refs2/gearbox/design.weave	82.7	69.0	74.3	63.1
+previous holdout	agent-eval/refs2/hook/design.weave	10.8	6.8	8.0	5.4
+previous holdout	agent-eval/refs2/junk/design.weave	344.1	326.3	271.7	254.5
+previous holdout	agent-eval/refs2/rod/design.weave	9.5	7.8	6.5	4.7
+previous holdout	agent-eval/refs2/spice/design.weave	5.8	4.6	4.0	2.6
+previous holdout	agent-eval/refs2/toy/design.weave	54.3	51.9	47.6	44.1
+previous holdout	agent-eval/refs2/tray/design.weave	10.8	8.9	9.9	8.6
+previous holdout	corpus/new/bag_clip.weave	6.5	5.0	4.7	3.2
+previous holdout	corpus/new/battery_holder.weave	14.1	12.7	1.1	1.8
+previous holdout	corpus/new/bearing_block.weave	5.9	4.9	4.2	3.6
+previous holdout	corpus/new/bookend.weave	5.2	4.9	3.1	3.6
+previous holdout	corpus/new/bottle_opener.weave	13.2	11.2	11.5	10.7
+previous holdout	corpus/new/box_hinged.weave	7.9	8.5	8.2	6.7
+previous holdout	corpus/new/cable_clip.weave	6.0	4.6	4.4	3.6
+previous holdout	corpus/new/cable_comb.weave	4.1	3.0	0.5	0.4
+previous holdout	corpus/new/coaster.weave	20.6	18.7	17.1	16.6
+previous holdout	corpus/new/cord_wrap.weave	3.8	4.0	3.0	2.6
+previous holdout	corpus/new/corner_protector.weave	4.4	3.5	3.7	3.0
+previous holdout	corpus/new/cross_hole_pin.weave	6.2	5.2	5.5	4.1
+previous holdout	corpus/new/cup_holder.weave	15.0	12.9	12.4	10.4
+previous holdout	corpus/new/dice_box.weave	13.8	12.9	10.9	11.4
+previous holdout	corpus/new/door_wedge.weave	3.1	2.8	2.4	1.7
+previous holdout	corpus/new/drawer_organizer.weave	11.6	11.8	1.8	1.4
+previous holdout	corpus/new/earbud_case.weave	31.9	26.3	24.0	19.2
+previous holdout	corpus/new/enclosure_lid.weave	18.4	16.7	16.2	14.9
+previous holdout	corpus/new/fan_guard.weave	28.7	20.2	27.2	19.4
+previous holdout	corpus/new/furniture_foot.weave	8.5	6.1	6.9	4.7
+previous holdout	corpus/new/gear_pair2.weave	17.1	14.2	0.3	0.3
+previous holdout	corpus/new/headphone_hook.weave	15.4	13.5	11.0	10.2
+previous holdout	corpus/new/hex_key_holder.weave	11.4	9.9	2.2	2.2
+previous holdout	corpus/new/hinge_pin.weave	22.2	17.6	17.9	16.3
+previous holdout	corpus/new/hook_wall.weave	482.8	467.9	478.6	459.7
+previous holdout	corpus/new/hose_adapter.weave	8.4	10.0	8.8	8.0
+previous holdout	corpus/new/key_hook_rack.weave	6.8	5.2	2.0	1.8
+previous holdout	corpus/new/drafted_rib_bracket.weave	38.7	37.1	38.0	36.2
+previous holdout	corpus/new/diamond_knurl_knob.weave	912.7	739.0	913.4	737.1
+previous holdout	corpus/new/knob_d_shaft.weave	148.5	159.1	150.9	150.0
+previous holdout	corpus/new/vase_label.weave	212.7	101.1	188.2	94.9
+previous holdout	corpus/new/l_bracket.weave	7.6	6.8	5.6	3.9
+previous holdout	corpus/new/lens_cap.weave	23.7	21.0	19.3	14.7
+previous holdout	corpus/new/light_switch_plate.weave	26.9	27.7	23.2	24.2
+previous holdout	corpus/new/magnet_holder.weave	5.5	5.8	4.1	3.4
+previous holdout	corpus/new/name_tag.weave	6.2	5.8	4.8	4.4
+previous holdout	corpus/new/nema17_mount.weave	15.7	15.7	11.8	10.7
+previous holdout	corpus/new/pegboard_hook2.weave	10.4	8.1	3.0	2.6
+previous holdout	corpus/new/pencil_cup.weave	16.5	16.0	17.2	14.8
+previous holdout	corpus/new/phone_stand.weave	6.8	5.9	5.0	4.8
+previous holdout	corpus/new/picture_hook.weave	2.5	2.2	1.5	1.2
+previous holdout	corpus/new/plant_pot.weave	18.5	17.2	19.8	18.4
+previous holdout	corpus/new/pulley.weave	10.5	8.7	8.8	7.2
+previous holdout	corpus/new/rod_end_cap.weave	10.4	9.2	7.7	8.2
+previous holdout	corpus/new/ruler.weave	3.7	3.3	2.1	2.0
+previous holdout	corpus/new/sd_card_box.weave	7.6	8.0	1.3	1.0
+previous holdout	corpus/new/shelf_bracket.weave	1027.9	1018.0	1067.1	1062.5
+previous holdout	corpus/new/soap_holder.weave	13.1	13.0	12.0	10.3
+previous holdout	corpus/new/spool_holder.weave	17.3	13.5	15.3	10.1
+previous holdout	corpus/new/spray_nozzle.weave	4.7	4.1	4.0	3.4
+previous holdout	corpus/new/standoff.weave	3.3	3.0	1.5	1.3
+previous holdout	corpus/new/tablet_stand.weave	10.2	8.4	7.8	7.2
+previous holdout	corpus/new/text_label_near_edge.weave	29.7	29.2	30.0	28.5
+previous holdout	corpus/new/tool_holder.weave	5.3	4.5	4.1	3.0
+previous holdout	corpus/new/toothbrush_holder.weave	7.6	6.4	1.1	1.3
+previous holdout	corpus/new/vent_grille.weave	18.8	16.7	16.2	14.3
+previous holdout	corpus/new/washer_spacer.weave	4.7	3.7	3.0	2.1
+previous holdout	corpus/new/zip_tie_mount.weave	3.7	3.3	2.2	2.0
+previous holdout	corpus/runs/asm1/a-drawer.weave	18.2	19.9	0.9	0.8
+previous holdout	corpus/runs/b1/h-phonestand.weave	9.4	7.8	8.0	5.7
+previous holdout	corpus/runs/b3/h-hexkeys.weave	10.8	10.3	9.5	8.9
+previous holdout	corpus/runs/b5/h-mug.weave	37.6	41.3	37.3	34.9
+previous holdout	corpus/runs/b7/h-phonestand.weave	7.8	7.4	6.0	5.9
+previous holdout	corpus/runs/bb3/n-bike-box.2.weave	54.4	49.7	51.0	45.2
+previous holdout	corpus/runs/bench1-F/kettle.weave	252.0	235.5	99.3	97.9
+previous holdout	corpus/runs/bench2-E/ray.weave	135.9	126.2	121.6	121.6
+previous holdout	corpus/runs/bench2-F/roller.weave	32.9	24.6	31.8	26.5
+previous holdout	corpus/runs/big2/m-library/design.weave	25.0	23.1	18.3	20.0
+previous holdout	corpus/runs/big4/m-library/design.weave	28.0	23.7	21.2	21.9
+previous holdout	corpus/runs/ed1/e-sensor-rework.weave	27.4	25.1	26.2	20.8
+previous holdout	corpus/runs/ed3/e-shelf.weave	6.5	6.8	4.6	4.7
+previous holdout	corpus/runs/ed5/e-bracket-slot.weave	9.7	7.8	7.2	5.5
+previous holdout	corpus/runs/ff2/c-bottle.weave	185.4	168.1	101.0	84.2
+previous holdout	corpus/runs/fi5/x-split-edit/design.weave	92.1	81.2	7.0	6.7
+previous holdout	corpus/runs/fl3/f-bracket-edit.weave	12.8	11.8	11.5	10.2
+previous holdout	corpus/runs/hb0-opus/h-edit-enclosure.weave	148.2	135.4	144.9	132.8
+previous holdout	corpus/runs/hb0-opus/h-phonestand.weave	10.5	10.7	0.5	0.5
+previous holdout	corpus/runs/hb0-sonnet/h-funnel.weave	19.0	15.7	16.3	14.6
+previous holdout	corpus/runs/hb0-sonnet/h-rpi.weave	23.9	19.9	20.6	18.2
+previous holdout	corpus/runs/hb1-opus/h-hexkeys.weave	117.5	109.3	110.2	108.3
+previous holdout	corpus/runs/hb1-opus/h-soapdish.weave	21.9	17.4	19.5	16.9
+previous holdout	corpus/runs/hb1-sonnet/h-knob.weave	17.1	15.2	12.9	13.4
+previous holdout	corpus/runs/hb2-opus/h-drawerpull.weave	15.2	13.0	13.3	11.4
+previous holdout	corpus/runs/hb2-opus/h-mug.weave	45.4	39.2	41.9	36.0
+previous holdout	corpus/runs/hb2-sonnet/h-edit-enclosure.weave	66.8	52.6	57.4	48.5
+previous holdout	corpus/runs/hb2-sonnet/h-phonestand.weave	4.3	3.9	3.4	2.8
+previous holdout	corpus/runs/hb3-opus/h-funnel.weave	17.6	15.5	16.5	15.1
+previous holdout	corpus/runs/hb3-opus/h-rpi.weave	50.1	36.6	37.8	34.2
+previous holdout	corpus/runs/hb3-sonnet/h-edit-enclosure.2.weave	54.5	49.9	51.4	46.7
+previous holdout	corpus/runs/hb3-sonnet/h-hook.2.weave	7.3	5.7	5.4	4.1
+previous holdout	corpus/runs/hb3-sonnet/h-phonestand.2.weave	16.6	12.5	13.4	10.0
+previous holdout	corpus/runs/hb4-sonnet-review/h-cableclip.2.weave	4.2	4.2	2.7	2.7
+previous holdout	corpus/runs/hb4-sonnet-review/h-funnel.2.weave	16.0	15.2	3.7	4.5
+previous holdout	corpus/runs/hb4-sonnet-review/h-lego.2.weave	6.9	5.4	4.3	3.9
+previous holdout	corpus/runs/hb4-sonnet-review/h-rpi.2.weave	24.4	23.8	14.4	16.0
+previous holdout	corpus/runs/hb5-sonnet/h-funnel.weave	15.5	18.8	4.5	4.1
+previous holdout	corpus/runs/hb5-sonnet/h-rpi.weave	28.5	26.3	23.3	22.7
+previous holdout	corpus/runs/hb6-opus/h-hexkeys.weave	24.7	18.3	20.1	17.5
+previous holdout	corpus/runs/hb6-opus/h-soapdish.weave	20.6	16.2	19.7	16.1
+previous holdout	corpus/runs/hb6-sonnet/h-knob.weave	18.2	15.4	15.0	14.4
+previous holdout	corpus/runs/ho-opus/o-dicetower.weave	19.4	16.4	16.1	14.2
+previous holdout	corpus/runs/ho-sonnet/o-edit-mug.weave	61.4	55.6	51.9	45.4
+previous holdout	corpus/runs/holdout2/o-pegboard.weave	12.6	10.7	10.3	10.6
+previous holdout	corpus/runs/holdout3/o-toothbrush.weave	7.5	6.6	5.4	4.9
+previous holdout	corpus/runs/mo1/m-dice-tower.weave	16.8	16.5	17.1	14.7
+previous holdout	corpus/runs/nb1/n-rod-edit.weave	10.7	9.2	7.8	6.9
+previous holdout	corpus/runs/nb11/n-soap-dish.weave	13.4	11.3	12.0	9.1
+previous holdout	corpus/runs/nb13/n-vibe-bookend.weave	9.5	8.5	8.1	6.7
+previous holdout	corpus/runs/nb16/n-spice-shelf.weave	5.5	5.0	3.8	3.1
+previous holdout	corpus/runs/nb19/n-charge-dock.weave	37.9	28.1	26.2	26.0
+previous holdout	corpus/runs/nb20/n-charge-dock.weave	62.9	58.6	51.5	45.2
+previous holdout	corpus/runs/nb23/n-vibe-lamp.weave	357.8	279.5	314.3	266.5
+previous holdout	corpus/runs/nb27/n-charge-dock.weave	52.1	62.4	44.9	46.2
+previous holdout	corpus/runs/nb3/n-vibe-lamp.weave	362.2	279.0	335.9	276.0
+previous holdout	corpus/runs/nb5/n-tray-drawer.weave	11.6	10.2	8.6	8.6
+previous holdout	corpus/runs/nb7/n-snap-cover.weave	11.6	12.8	2.4	2.8
+previous holdout	corpus/runs/nb9/n-vibe-toy.weave	79.1	55.9	52.3	42.5
+previous holdout	corpus/runs/opus1-G/kettle.weave	315.8	321.2	8.9	8.3
+previous holdout	corpus/runs/opus2-F/ray.weave	181.7	163.6	165.2	156.8
+previous holdout	corpus/runs/opus2-G/roller.weave	89.7	82.0	82.4	73.0
+previous holdout	corpus/runs/ref1b/m-desk-system.weave	62.3	50.4	51.9	47.2
+previous holdout	corpus/runs/v1/fillet.weave	6.2	4.7	4.3	2.9
+previous holdout	corpus/runs/v11-full/collar.weave	8.1	7.3	6.1	6.0
+previous holdout	corpus/runs/v11-full/pinshaft.weave	6.1	6.3	5.0	5.1
+previous holdout	corpus/runs/v11-full/tower.weave	6.6	6.9	5.2	4.9
+previous holdout	corpus/runs/v13-full/crosshole.weave	6.4	5.9	5.2	4.6
+previous holdout	corpus/runs/v13-full/printbox.weave	20.7	18.1	15.4	12.6
+previous holdout	corpus/runs/v14-gear-hook/hook.weave	2.9	2.8	2.0	1.7
+previous holdout	corpus/runs/v17-full/bracket.weave	7.5	5.5	5.5	3.8
+previous holdout	corpus/runs/v17-full/funnel.weave	16.8	15.5	15.1	17.0
+previous holdout	corpus/runs/v17-full/rail.weave	8.2	6.8	6.4	5.0
+previous holdout	corpus/runs/v18-reg/angled.weave	5.1	3.9	3.2	3.2
+previous holdout	corpus/runs/v18-reg/flange.weave	21.4	16.3	17.6	18.2
+previous holdout	corpus/runs/v18-reg/puck.weave	13.1	11.2	10.0	10.1
+previous holdout	corpus/runs/v18-reg/strip.weave	5.2	4.3	3.9	2.6
+previous holdout	corpus/runs/v19-reg/dimples.weave	19.1	16.5	16.8	13.7
+previous holdout	corpus/runs/v19-reg/penholder.weave	16.5	17.0	14.1	15.5
+previous holdout	corpus/runs/v19-reg/shellcase.weave	11.4	12.3	11.7	9.8
+previous holdout	corpus/runs/v2/fillet.1.weave	4.7	3.8	4.1	3.3
+previous holdout	corpus/runs/v20-reg/cup.weave	14.5	11.8	13.5	11.9
+previous holdout	corpus/runs/v20-reg/pinshaft.weave	8.6	6.8	6.9	5.5
+previous holdout	corpus/runs/v20-reg/spurgear.weave	10.5	8.8	0.3	0.3
+previous holdout	corpus/runs/v4/enclosure.weave	19.1	14.9	15.3	13.1
+previous holdout	corpus/runs/v5-all/shelf.weave	5.2	4.5	4.1	3.0
+previous holdout	corpus/runs/v7-round/collar.weave	6.5	5.0	5.8	4.7
+previous holdout	corpus/runs/v9-corners/puck.weave	13.3	12.3	11.7	11.3
+previous holdout	corpus/runs/x3/x-flange.weave	31.8	22.4	24.1	22.0
+previous holdout	corpus/runs/x5/x-tray.weave	14.1	12.8	12.6	12.5

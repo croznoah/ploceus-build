@@ -731,6 +731,13 @@ pub(crate) struct Deferred {
     waiting: Vec<Pending>,
 }
 
+impl Deferred {
+    /// Whether no mate waits.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.waiting.is_empty()
+    }
+}
+
 /// Solve and apply the mates of the assembly blocks of `file` whose parts are built. Those
 /// naming parts not built yet wait in `later`.
 pub(crate) fn place(ev: &mut Ev, file: &File, src: (&str, u32), model: &mut Model, later: &mut Deferred) {

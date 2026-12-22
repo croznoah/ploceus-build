@@ -1759,9 +1759,13 @@ fn sampled_overlap_turned(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: 
     // A skew ray so it does not run along faces or edges of either mesh.
     let dir = v3(0.5773, 0.6123, 0.5401).normalized();
     let inside = |t: &crate::checks::Bvh, p: Vec3| t.count_hits(p, dir, 0.0) % 2 == 1;
-    let mut count = 0usize;
-    let (mut blo, mut bhi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
-    for i in 0..n {
+    // Layer by layer, the layers shared out: each sample stands alone, and a count and a box
+    // come out the same in whatever order they are put together.
+    let none = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+    let layers: Vec<usize> = (0..n).collect();
+    let found = ploceus_kernel::par::map(&layers, |&i| {
+        let mut count = 0usize;
+        let (mut blo, mut bhi) = none;
         for j in 0..n {
             for k in 0..n {
                 let p = lo + v3((i as f64 + 0.5) * step.x, (j as f64 + 0.5) * step.y, (k as f64 + 0.5) * step.z);
@@ -1772,6 +1776,14 @@ fn sampled_overlap_turned(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: 
                 }
             }
         }
+        (count, blo, bhi)
+    });
+    let mut count = 0usize;
+    let (mut blo, mut bhi) = none;
+    for (c, l, h) in found {
+        count += c;
+        blo = v3(blo.x.min(l.x), blo.y.min(l.y), blo.z.min(l.z));
+        bhi = v3(bhi.x.max(h.x), bhi.y.max(h.y), bhi.z.max(h.z));
     }
     // A sample or two is the mesh's chord error at teeth in contact, not an overlap.
     let r = |v: Vec3| v3((v.x * 10.0).round() / 10.0, (v.y * 10.0).round() / 10.0, (v.z * 10.0).round() / 10.0);

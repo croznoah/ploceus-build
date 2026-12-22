@@ -571,25 +571,30 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     }
     ev.scopes = vec![reads::Vars::new(&ev.reads); plan.units.len()];
     let given = over.clone();
-    run_unit(ev, src, plan, 0, over, model);
+    let mut early = None;
+    run_unit(ev, src, plan, 0, over, model, Some((file, &mut early)));
     lap("phase: parts and checks");
     if !given.is_empty() {
         let d = variant::unused(&given, file, plan);
         ev.diags.extend(d);
     }
-    // Made parts that name no material are made of the printer's (`printer { material: … }`).
-    if model.printer.given.contains(&"material") {
-        for p in ev.parts.iter_mut().filter(|p| !p.reference && !p.fixed && p.material.is_none()) {
-            p.material = Some(model.printer.material.clone());
-        }
-    }
+    printer_material(ev, model);
     // The checks after the build read every file's parts, assembly and hardware lines; each
     // line's values are those of its own file.
     let merged = (!plan.single()).then(|| plan.merged());
     let file = merged.as_ref().map_or(file, |m| &m.0);
     let units: Vec<usize> = merged.as_ref().map_or_else(Vec::new, |m| m.1.clone());
-    let ahead = ahead::Phases::new(ev, src, file, &units, model);
+    let ahead = early.unwrap_or_else(|| ahead::Phases::new(ev, src, file, &units, model));
     after(ev, src, file, &units, model, &|p| ahead.at(p), None);
+}
+
+/// Made parts that name no material are made of the printer's (`printer { material: … }`).
+pub(crate) fn printer_material(ev: &mut Ev, model: &Model) {
+    if model.printer.given.contains(&"material") {
+        for p in ev.parts.iter_mut().filter(|p| !p.reference && !p.fixed && p.material.is_none()) {
+            p.material = Some(model.printer.material.clone());
+        }
+    }
 }
 
 /// The parts of [`after`] that take time, in the order they come.
@@ -2617,7 +2622,9 @@ fn scoped<T>(ev: &mut Ev, file: &File, units: &[usize], mut f: impl FnMut(&mut E
 /// Build a unit: the design's own file (0), or a file it includes, with the values its
 /// `include` line gives (`over`). Its parts are pushed in order; a file it includes is built
 /// where its `include` line is.
-fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: files::Overrides, model: &mut Model) {
+/// `early` (the design's own file, when it is the only one): the file, and where to leave the
+/// phases after the build once they are started ahead of it ([`ahead::Phases::early`]).
+fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: files::Overrides, model: &mut Model, mut early: Option<(&File, &mut Option<ahead::Phases>)>) {
     let unit = &plan.units[u];
     let main = u == 0;
     // An included file has values, components and a folder of its own.
@@ -2652,7 +2659,14 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
     let mut uses_seen = Vec::new();
     let mut mates_later = mate::Deferred::default();
     let mut ahead = ahead::Ahead::default();
+    let asks_from = early.as_ref().filter(|_| plan.single()).and_then(|_| ahead::asks_only_from(&unit.ast.items, written));
     for (at, item) in unit.ast.items.iter().enumerate() {
+        if asks_from == Some(at)
+            && mates_later.is_empty()
+            && let Some((file, kept)) = early.as_mut()
+        {
+            **kept = ahead::Phases::early(ev, src, file, model);
+        }
         match item {
             Item::Design { name, title, .. } => {
                 if main {
@@ -2724,7 +2738,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             Item::Include { span, path, .. } => match unit.children.get(&span.start) {
                 Some(&files::Child::Unit(c)) if !plan.units[c].broken => {
                     let given = ev.overrides(&plan.units[c].args);
-                    run_unit(ev, src, plan, c, given, model);
+                    run_unit(ev, src, plan, c, given, model, None);
                 }
                 Some(&files::Child::Same(c)) => same_include(ev, src, plan, item, c, path, *span),
                 _ => {}

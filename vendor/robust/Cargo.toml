@@ -1,0 +1,19 @@
+# A fork of robust 1.2.0 (https://github.com/georust/robust, MIT OR Apache-2.0) kept in this
+# repository: `incircle` answers its near-degenerate cases by exact integer arithmetic
+# (src/exact.rs) before falling back to the original adaptive expansions. Signs are those of
+# the original everywhere; see README.md here.
+[package]
+name = "robust"
+version = "1.2.0"
+description = "Robust adaptive floating-point predicates for computational geometry (Ploceus fork: faster exact in-circle test)"
+authors = ["The Spade Developers", "The GeoRust Developers"]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+no_std = []
+
+[lib]
+name = "robust"
+path = "src/lib.rs"

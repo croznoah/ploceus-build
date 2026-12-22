@@ -105,9 +105,10 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
     let exact_tol = 1e-9 * scale;
 
     // Each face's zone: that of its sample farthest from every cut.
-    let mut face_zone = vec![0usize; b.faces.len()];
-    let mut face_uv: Vec<Vec<Vec2>> = Vec::with_capacity(b.faces.len());
-    for fi in 0..b.faces.len() {
+    // (Each face on its own, and so are the groups, edges and pcurves below: they are worked
+    // out together, and put in place in their order.)
+    let all_faces: Vec<usize> = (0..b.faces.len()).collect();
+    let zoned = crate::par::map(&all_faces, |&fi| {
         let f = FaceId(fi as u32);
         let s = b.surface_of(f);
         let loops = face_loops(b, f);
@@ -132,9 +133,9 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
                 best = (d, w.zone(p));
             }
         }
-        face_zone[fi] = best.1;
-        face_uv.push(uvs);
-    }
+        (best.1, uvs)
+    });
+    let (face_zone, face_uv): (Vec<usize>, Vec<Vec<Vec2>>) = zoned.into_iter().unzip();
 
     // Groups of faces on one surface in one zone, with the (u, v) window they use.
     let mut groups: Vec<Group> = Vec::new();
@@ -155,11 +156,13 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
     }
 
     let mut report = DeformReport { min_stretch: f64::INFINITY, ..Default::default() };
-    // Carry each group's surface over.
-    for g in &mut groups {
+    // Carry each group's surface over: its new surface and kind, the least stretch met and
+    // the error of a fit.
+    let carried = crate::par::try_map(&groups, |g| -> Result<(Surface, Kind, f64, f64), KernelError> {
         let s = &b.surfaces[g.surf];
         let zone = g.zone;
         let f = |u: f64, v: f64| w.map(zone, s.eval(u, v));
+        let mut min_stretch = f64::INFINITY;
         // Samples over the window, for the exact tests and the fold test.
         let mut pts = Vec::new();
         for i in 0..=8 {
@@ -172,29 +175,23 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
         }
         for (p, _) in pts.iter().step_by(3) {
             let d = stretch(w, zone, *p, scale);
-            report.min_stretch = report.min_stretch.min(d);
+            min_stretch = min_stretch.min(d);
             if d <= 1e-6 {
                 return Err(fold_error(*p));
             }
         }
         if let Some(t) = rigid_fit(&pts, exact_tol) {
-            g.new = s.placed(&t);
-            g.kind = Kind::Rigid(t);
-            continue;
+            return Ok((s.placed(&t), Kind::Rigid(t), min_stretch, 0.0));
         }
         if let Some(h) = w.image_hint(zone, s)
             && pts.iter().all(|(_, q)| on_surface(&h, *q, exact_tol))
         {
-            g.new = h;
-            g.kind = Kind::Analytic;
-            continue;
+            return Ok((h, Kind::Analytic, min_stretch, 0.0));
         }
         if matches!(s, Surface::Plane { .. })
             && let Some(fr) = plane_through(&pts, exact_tol)
         {
-            g.new = Surface::Plane { frame: fr };
-            g.kind = Kind::Analytic;
-            continue;
+            return Ok((Surface::Plane { frame: fr }, Kind::Analytic, min_stretch, 0.0));
         }
         // Fitted, over the window in open directions and all the way round in closed ones.
         let (cu, cv) = closed_dirs(s, g.lo, g.hi);
@@ -209,9 +206,13 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
         if err > FIT_LIMIT {
             return Err(KernelError::new(format!("could not follow a {} face through the deformation closer than {:.1e} mm", s.kind(), err)).hint("make the deformation gentler (a larger radius or a smaller angle), or apply it before the small details"));
         }
+        Ok((Surface::Spline(Arc::new(sp)), Kind::Fitted, min_stretch, err))
+    })?;
+    for (g, (new, kind, min_stretch, err)) in groups.iter_mut().zip(carried) {
+        report.min_stretch = report.min_stretch.min(min_stretch);
         report.max_error = report.max_error.max(err);
-        g.new = Surface::Spline(Arc::new(sp));
-        g.kind = Kind::Fitted;
+        g.new = new;
+        g.kind = kind;
     }
 
     // Edges.
@@ -224,9 +225,10 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
     for (fi, f) in out.faces.iter_mut().enumerate() {
         f.surface = crate::topo::SurfId(face_group[fi] as u32);
     }
-    // (new curve, new t0, new t1, reparameterised)
-    let mut new_edges: Vec<(Curve, f64, f64, bool)> = Vec::with_capacity(b.edges.len());
-    for (ei, e) in b.edges.iter().enumerate() {
+    // (new curve, new t0, new t1, reparameterised), and the error of a fit.
+    let all_edges: Vec<usize> = (0..b.edges.len()).collect();
+    let moved = crate::par::try_map(&all_edges, |&ei| -> Result<((Curve, f64, f64, bool), f64), KernelError> {
+        let e = &b.edges[ei];
         let faces: Vec<usize> = uses[ei].iter().map(|&c| b.face_of_coedge(c).ix()).collect();
         let zone = faces.first().map_or_else(|| w.zone(e.curve.eval((e.t0 + e.t1) / 2.0)), |&f| face_zone[f]);
         let map = |t: f64| w.map(zone, e.curve.eval(t));
@@ -250,8 +252,8 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
                 _ => None,
             };
         }
-        let (c, t0, t1, re) = match done {
-            Some(x) => x,
+        Ok(match done {
+            Some(x) => (x, 0.0),
             None => {
                 let projected_only = uses[ei].iter().all(|&c| matches!(b.coedges[c.ix()].pcurve, PCurve::OnSurface { .. }));
                 let (sc, err, t0, t1, re) = if matches!(e.curve, Curve::Section(_)) && projected_only {
@@ -273,11 +275,14 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
                 if err > FIT_LIMIT {
                     return Err(KernelError::new(format!("could not follow an edge through the deformation closer than {err:.1e} mm")).hint("make the deformation gentler, or apply it before the small details"));
                 }
-                report.max_error = report.max_error.max(err);
-                (Curve::Spline(Arc::new(sc)), t0, t1, re)
+                ((Curve::Spline(Arc::new(sc)), t0, t1, re), err)
             }
-        };
-        new_edges.push((c, t0, t1, re));
+        })
+    })?;
+    let mut new_edges: Vec<(Curve, f64, f64, bool)> = Vec::with_capacity(b.edges.len());
+    for (e, err) in moved {
+        report.max_error = report.max_error.max(err);
+        new_edges.push(e);
     }
     for (ei, (c, t0, t1, _)) in new_edges.iter().enumerate() {
         let e = &mut out.edges[ei];
@@ -300,13 +305,14 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
     }
 
     // Pcurves.
-    for ci in 0..b.coedges.len() {
+    let all_coedges: Vec<usize> = (0..b.coedges.len()).collect();
+    let pcurves = crate::par::map(&all_coedges, |&ci| {
         let co = &b.coedges[ci];
         let f = b.face_of_coedge(crate::topo::CoedgeId(ci as u32)).ix();
         let g = &groups[face_group[f]];
         let old_e = &b.edges[co.edge.ix()];
         let (c, t0, t1, re) = &new_edges[co.edge.ix()];
-        let pc = match (&g.kind, &co.pcurve) {
+        match (&g.kind, &co.pcurve) {
             (Kind::Rigid(_) | Kind::Fitted, PCurve::Line { .. } | PCurve::Circle { .. }) if !re => co.pcurve.clone(),
             (Kind::Rigid(_) | Kind::Fitted, old) => {
                 // Same parameters: the old pcurve gives the start and the way round.
@@ -318,7 +324,9 @@ fn deform_inner(b: &Body, w: &dyn Warp, tol: f64) -> Result<(Body, DeformReport)
                 (Surface::Plane { frame }, Curve::Line { .. } | Curve::Circle { .. }) => crate::extrude::pcurve_on_plane(c, frame),
                 _ => projected(c, *t0, *t1, &g.new, None, &|_| None),
             },
-        };
+        }
+    });
+    for (ci, pc) in pcurves.into_iter().enumerate() {
         out.coedges[ci].pcurve = pc;
     }
     // On a new periodic surface each pcurve was unwrapped on its own: put them in the periods

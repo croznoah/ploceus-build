@@ -1149,7 +1149,7 @@ fn integrate_spline_along_v<const M: usize>(
     (su_scale, sv_scale): (f64, f64),
     sign: f64,
     vol_only: bool,
-    g: &impl Fn(Vec3, Vec3, f64) -> [f64; M],
+    g: &(impl Fn(Vec3, Vec3, f64) -> [f64; M] + Sync),
 ) -> [f64; M] {
     let (va, vb) = sp.domain_v();
     let dv_span = vb - va;
@@ -1187,10 +1187,11 @@ fn integrate_spline_along_v<const M: usize>(
         }
         full_v_spans.push(FullVSpan { sv, t0: a, t1: z, nodes });
     }
-    let col_buf = std::cell::RefCell::new(ploceus_geom::strip::UColBuf::new(sp));
     let dv = sp.dv;
     let v0 = va;
-    let qv = |u: f64, v: f64| -> [f64; M] {
+    // The integral along `v` from `v0` at one `u`: it follows from `(u, v)` alone (`col` is
+    // only room to work in).
+    let qv = |col: &mut ploceus_geom::strip::UColBuf, u: f64, v: f64| -> [f64; M] {
         if v == v0 {
             return [0.0; M];
         }
@@ -1198,7 +1199,6 @@ fn integrate_spline_along_v<const M: usize>(
         let (vlo, vhi) = if v >= v0 { (v0, v) } else { (v, v0) };
         let s0 = ploceus_geom::nurbs::find_span(dv, &sp.kv, sp.nv, vlo);
         let s1 = ploceus_geom::nurbs::find_span(dv, &sp.kv, sp.nv, vhi);
-        let mut col = col_buf.borrow_mut();
         col.fill(sp, u, s0 - dv, s1 + 1);
         let mut acc = [0.0; M];
         for sp_v in &full_v_spans {
@@ -1253,7 +1253,29 @@ fn integrate_spline_along_v<const M: usize>(
     };
     let ku_all = few(sp.breaks(true, f64::NEG_INFINITY, f64::INFINITY), &sp.ku, sp.du);
     let kv_all = few(sp.breaks(false, f64::NEG_INFINITY, f64::INFINITY), &sp.kv, sp.dv);
-    let mut acc = [0.0; M];
+    // The walk round the loops only notes where the integral along `v` is asked and what it
+    // is multiplied by there, stretch by stretch as `integrate5_rule` would ask. Those
+    // integrals are most of the work and each stands alone, so they are then worked out
+    // together, and the sums are made in the order of the walk: the same sums as asking one
+    // after another makes.
+    struct Stretch {
+        from: usize,
+        pieces: usize,
+        rule: Rule,
+        h: f64,
+    }
+    let mut stretches: Vec<Stretch> = Vec::new();
+    let mut nodes: Vec<(f64, f64, f64)> = Vec::new();
+    let mut note = |a: f64, b: f64, pieces: usize, rule: Rule, f: &mut dyn FnMut(f64) -> (f64, f64, f64)| {
+        let h = (b - a) / pieces as f64;
+        stretches.push(Stretch { from: nodes.len(), pieces, rule, h });
+        for k in 0..pieces {
+            let mid = a + h * (k as f64 + 0.5);
+            for xi in &rule.0 {
+                nodes.push(f(mid + xi * h / 2.0));
+            }
+        }
+    };
     for &l in &face.loops {
         let cs = &b.loops[l.ix()].coedges;
         let fitted = |c: crate::topo::CoedgeId| matches!(b.edges[b.coedges[c.ix()].edge.ix()].curve, ploceus_geom::Curve::Spline(_));
@@ -1267,17 +1289,10 @@ fn integrate_spline_along_v<const M: usize>(
             let gap = z - a;
             let mm = (gap.x * su_scale).hypot(gap.y * sv_scale);
             if gap.x != 0.0 && mm > 0.0 && mm < 1e-3 {
-                let r = integrate5(0.0, 1.0, 1, |w| {
+                note(0.0, 1.0, 1, gauss::rule20(), &mut |w| {
                     let uv = a + gap * w;
-                    let mut val = qv(uv.x, uv.y);
-                    for x in &mut val {
-                        *x *= -gap.x;
-                    }
-                    val
+                    (uv.x, uv.y, -gap.x)
                 });
-                for i in 0..M {
-                    acc[i] += r[i];
-                }
             }
         }
         for &c in cs {
@@ -1313,44 +1328,24 @@ fn integrate_spline_along_v<const M: usize>(
                         continue;
                     }
                     let (a, z) = (w[0], w[1]);
-                    let r = match poly_u {
-                        Some(rule) if dir.y == 0.0 => integrate5_rule(a, z, 1, rule, |u| {
-                            let mut val = qv(u, origin.y);
-                            for x in &mut val {
-                                *x = -*x;
-                            }
-                            val
-                        }),
+                    match poly_u {
+                        Some(rule) if dir.y == 0.0 => note(a, z, 1, rule, &mut |u| (u, origin.y, -1.0)),
                         _ => {
                             let n = (((z - a).abs() / FRAC_PI_2).ceil() as usize).clamp(1, 64);
-                            integrate5(a, z, n, |u| {
-                                let mut val = qv(u, v_at_u(u));
-                                for x in &mut val {
-                                    *x = -*x;
-                                }
-                                val
-                            })
+                            note(a, z, n, gauss::rule20(), &mut |u| (u, v_at_u(u), -1.0))
                         }
-                    };
-                    for i in 0..M {
-                        acc[i] += r[i];
                     }
                 }
                 continue;
             }
             let last = std::cell::Cell::new(None::<ploceus_geom::Vec2>);
-            let along = |t: f64| {
+            let mut along = |t: f64| {
                 let (uv, d) = match last.get() {
                     Some(near) => pc.eval_deriv_near(t, near),
                     None => pc.eval_deriv(t),
                 };
                 last.set(Some(uv));
-                let du = d.x;
-                let mut val = qv(uv.x, uv.y);
-                for x in &mut val {
-                    *x *= -du;
-                }
-                val
+                (uv.x, uv.y, -d.x)
             };
             let edge_curve = &b.edges[b.coedges[c.ix()].edge.ix()].curve;
             let (lo, hi) = (t0.min(t1), t0.max(t1));
@@ -1401,15 +1396,39 @@ fn integrate_spline_along_v<const M: usize>(
                 let z = pc.eval_near(w[1], a);
                 prev_uv = Some(z);
                 let n = (((a.x - z.x) / du_step).hypot((a.y - z.y) / dv_step).ceil() as usize).clamp(1, 16);
-                let r = if many && n == 1 {
-                    integrate5_rule(w[0], w[1], 1, gauss::rule8(), &along)
+                if many && n == 1 {
+                    note(w[0], w[1], 1, gauss::rule8(), &mut along)
                 } else {
-                    integrate5(w[0], w[1], n, &along)
-                };
-                for i in 0..M {
-                    acc[i] += r[i];
+                    note(w[0], w[1], n, gauss::rule20(), &mut along)
                 }
             }
+        }
+    }
+    let at = |some: &[(f64, f64, f64)]| -> Vec<[f64; M]> {
+        let mut col = ploceus_geom::strip::UColBuf::new(sp);
+        some.iter().map(|&(u, v, _)| qv(&mut col, u, v)).collect()
+    };
+    let vals: Vec<[f64; M]> = if nodes.len() < 256 {
+        at(&nodes)
+    } else {
+        let shares: Vec<&[(f64, f64, f64)]> = nodes.chunks(64).collect();
+        crate::par::map(&shares, |some| at(some)).into_iter().flatten().collect()
+    };
+    let mut acc = [0.0; M];
+    for s in &stretches {
+        let mut sum = [0.0; M];
+        let mut i = s.from;
+        for _ in 0..s.pieces {
+            for wi in &s.rule.1 {
+                let (q, by) = (&vals[i], nodes[i].2);
+                for j in 0..M {
+                    sum[j] += wi * (q[j] * by);
+                }
+                i += 1;
+            }
+        }
+        for j in 0..M {
+            acc[j] += sum[j] * (s.h / 2.0);
         }
     }
     acc

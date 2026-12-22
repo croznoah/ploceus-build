@@ -417,9 +417,106 @@ impl FaceData {
         {
             std::sync::Arc::new(FaceGeom::new_lazy(body, f, qlo, qhi))
         } else {
-            FACES.get_at(key, || std::sync::Arc::new(FaceGeom::new(body, f, edge_exact)))
+            FACES.get_at(key, || std::sync::Arc::new(FaceGeom::new(body, f, |ei| exact_edge_box(body, ei, edge_exact))))
         };
         FaceData { side, surf_id: face.surface, tag: face.tag.clone(), merged: face.merged.clone(), coedges, loop_lens, key, geom }
+    }
+
+    /// `FaceData::new` for every face of `body`, in their order, the faces' geometry worked
+    /// out together.
+    ///
+    /// What one face's turn leaves for the next is kept as it is one after another: an
+    /// edge's exact box, which the quick box of a later face reads where it is there, and
+    /// the geometry itself, which a later face that is the same takes. So each face is
+    /// first given its turn without its geometry (which faces are remembered, which are
+    /// left as a box, which are to be made, and the edges' boxes those would leave); the
+    /// geometry, which is most of the work and follows from the face alone, is then made
+    /// for all of them at once.
+    fn all(
+        body: &Body,
+        side: usize,
+        edge_offset: usize,
+        other_box: Option<(Vec3, Vec3)>,
+        discard_disjoint: bool,
+        quick: &[Option<(Vec3, Vec3)>],
+        edge_exact: &mut [Option<(Vec3, Vec3)>],
+    ) -> Vec<FaceData> {
+        enum Plan {
+            Known(std::sync::Arc<FaceGeom>),
+            Lazy(Vec3, Vec3),
+            Make,
+            /// As the face before it with the same key.
+            As(usize),
+        }
+        let n = body.faces.len();
+        let cold = crate::pair_cache::is_cold();
+        let mut first: HashMap<crate::memo::FaceKey, usize> = HashMap::new();
+        let mut keys = Vec::with_capacity(n);
+        let mut plans = Vec::with_capacity(n);
+        for i in 0..n {
+            let f = FaceId(i as u32);
+            let key = crate::memo::face_key(body, f);
+            keys.push(key);
+            let plan = if let Some(g) = FACES.peek(key) {
+                Plan::Known(g)
+            } else if !cold && let Some(&j) = first.get(&key) {
+                Plan::As(j)
+            } else if discard_disjoint
+                && let Some(ob) = other_box
+                && let Some((qlo, qhi)) = quick.get(i).copied().flatten().or_else(|| quick_face_box(body, f, edge_exact))
+                && boxes_disjoint_tol((qlo, qhi), ob, 20.0 * TOL)
+            {
+                Plan::Lazy(qlo, qhi)
+            } else {
+                for &l in &body.faces[i].loops {
+                    for &c in &body.loops[l.ix()].coedges {
+                        exact_edge_box(body, body.coedges[c.ix()].edge.ix(), edge_exact);
+                    }
+                }
+                first.insert(key, i);
+                Plan::Make
+            };
+            plans.push(plan);
+        }
+        let boxes: &[Option<(Vec3, Vec3)>] = edge_exact;
+        let todo: Vec<usize> = (0..n).filter(|&i| matches!(plans[i], Plan::Make | Plan::Lazy(..))).collect();
+        let make = |&i: &usize| {
+            let f = FaceId(i as u32);
+            match plans[i] {
+                Plan::Lazy(lo, hi) => std::sync::Arc::new(FaceGeom::new_lazy(body, f, lo, hi)),
+                _ => FACES.get_at(keys[i], || {
+                    std::sync::Arc::new(FaceGeom::new(body, f, |ei| {
+                        boxes[ei].unwrap_or_else(|| {
+                            let e = &body.edges[ei];
+                            e.curve.bounds(e.t0, e.t1)
+                        })
+                    }))
+                }),
+            }
+        };
+        let made: Vec<std::sync::Arc<FaceGeom>> = if todo.len() < 2 { todo.iter().map(make).collect() } else { crate::par::map(&todo, make) };
+        let mut made = made.into_iter();
+        let mut out: Vec<FaceData> = Vec::with_capacity(n);
+        for (i, plan) in plans.into_iter().enumerate() {
+            let geom = match plan {
+                Plan::Known(g) => g,
+                Plan::As(j) => out[j].geom.clone(),
+                Plan::Lazy(..) | Plan::Make => made.next().expect("made for each"),
+            };
+            let face = &body.faces[i];
+            let loop_lens: Vec<usize> = face.loops.iter().map(|l| body.loops[l.ix()].coedges.len()).collect();
+            let coedges = face
+                .loops
+                .iter()
+                .flat_map(|l| &body.loops[l.ix()].coedges)
+                .map(|c| {
+                    let ce = &body.coedges[c.ix()];
+                    (edge_offset + ce.edge.ix(), ce.forward, ce.pcurve.clone())
+                })
+                .collect();
+            out.push(FaceData { side, surf_id: face.surface, tag: face.tag.clone(), merged: face.merged.clone(), coedges, loop_lens, key: keys[i], geom });
+        }
+        out
     }
 }
 
@@ -448,7 +545,8 @@ impl FaceGeom {
         }
     }
 
-    fn new(body: &Body, f: FaceId, edge_exact: &mut [Option<(Vec3, Vec3)>]) -> FaceGeom {
+    /// `edge_box`: an edge's exact box, by its number.
+    fn new(body: &Body, f: FaceId, mut edge_box: impl FnMut(usize) -> (Vec3, Vec3)) -> FaceGeom {
         let face = &body.faces[f.ix()];
         let surf = body.surface_of(f).clone();
         let loops = face_loops(body, f);
@@ -462,7 +560,7 @@ impl FaceGeom {
                 let ei = body.coedges[c.ix()].edge.ix();
                 let e = &body.edges[ei];
                 edges.push((e.curve.clone(), e.t0, e.t1));
-                let (a, b) = exact_edge_box(body, ei, edge_exact);
+                let (a, b) = edge_box(ei);
                 lo = lo.min(a);
                 hi = hi.max(b);
             }
@@ -1069,16 +1167,9 @@ impl Fuse {
         let mut edge_exact_b: Vec<Option<(Vec3, Vec3)>> = vec![None; b.edges.len()];
         let (box_b, fboxes_b) = if discard_a { body_quick_box(b, &mut edge_exact_b) } else { (None, Vec::new()) };
         let (box_a, fboxes_a) = if discard_b { body_quick_box(a, &mut edge_exact_a) } else { (None, Vec::new()) };
-        let mut faces = Vec::with_capacity(a.faces.len() + b.faces.len());
-        for i in 0..a.faces.len() {
-            let qb = fboxes_a.get(i).copied().flatten();
-            faces.push(FaceData::new(a, 0, FaceId(i as u32), 0, box_b, discard_a, qb, &mut edge_exact_a));
-        }
+        let mut faces = FaceData::all(a, 0, 0, box_b, discard_a, &fboxes_a, &mut edge_exact_a);
         let n_a = faces.len();
-        for i in 0..b.faces.len() {
-            let qb = fboxes_b.get(i).copied().flatten();
-            faces.push(FaceData::new(b, 1, FaceId(i as u32), a.edges.len(), box_a, discard_b, qb, &mut edge_exact_b));
-        }
+        faces.append(&mut FaceData::all(b, 1, a.edges.len(), box_a, discard_b, &fboxes_b, &mut edge_exact_b));
         let debug = std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some();
         let mut pool = Pool::new(debug);
         for body in [a, b] {
@@ -3003,7 +3094,7 @@ impl Fuse {
     /// Edges lying inside a kept face they do not bound (a wall of zero thickness along
     /// each): (piece, the face's global index).
     fn edges_on_faces(&self, kept: &[SubFace], pieces: &[Piece]) -> Vec<(usize, usize)> {
-        let mut found = Vec::new();
+        let mut found: Vec<(usize, usize)> = Vec::new();
         let mut used: Vec<usize> = kept
             .iter()
             .flat_map(|s| s.loops.iter().flatten().map(|h| h.piece))
@@ -3013,8 +3104,11 @@ impl Fuse {
         // The used pieces by the x of their middles, so each face looks only at those in its box.
         let mut by_x: Vec<(f64, usize)> = used.iter().map(|&p| (pieces[p].mid().x, p)).collect();
         by_x.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut piece_bounds: HashMap<usize, (Vec3, Vec3)> = HashMap::new();
-        for s in kept {
+        // (Each used piece bounds a kept face, so every one's box is asked for; and each face
+        // is looked at on its own: both are shared out, the finds kept in the faces' order.)
+        let piece_bounds: Vec<(Vec3, Vec3)> = crate::par::map(&used, |&p| pieces[p].curve.bounds(pieces[p].t0, pieces[p].t1));
+        let per_face = crate::par::map(kept, |s| {
+            let mut found = Vec::new();
             let f = &self.faces[s.gi];
             let mut mine: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
             mine.sort_unstable();
@@ -3038,7 +3132,7 @@ impl Fuse {
                 v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
             );
             for &p in &mine {
-                let (a, b) = *piece_bounds.entry(p).or_insert_with(|| pieces[p].curve.bounds(pieces[p].t0, pieces[p].t1));
+                let (a, b) = piece_bounds[used.binary_search(&p).expect("a piece of a kept face")];
                 lo = lo.min(a);
                 hi = hi.max(b);
             }
@@ -3067,7 +3161,9 @@ impl Fuse {
                     found.push((p, s.gi));
                 }
             }
-        }
+            found
+        });
+        found.extend(per_face.into_iter().flatten());
         found
     }
 
@@ -3097,10 +3193,15 @@ impl Fuse {
             }
         }
         let mut body = Body::default();
+        // Room for all of it at once: the lists are long, and growing one copies it.
+        body.faces.reserve(kept.len());
+        body.loops.reserve(kept.iter().map(|s| s.loops.len()).sum());
+        body.coedges.reserve(kept.iter().flat_map(|s| &s.loops).map(Vec::len).sum());
+        body.edges.reserve(first_use.len());
         let mut shell_of: HashMap<usize, crate::topo::ShellId> = HashMap::new();
         let mut surf_map: HashMap<(usize, SurfId), SurfId> = HashMap::new();
-        let mut vmap: HashMap<usize, VertexId> = HashMap::new();
-        let mut emap: HashMap<usize, EdgeId> = HashMap::new();
+        let mut vmap: HashMap<usize, VertexId> = HashMap::with_capacity(first_use.len());
+        let mut emap: HashMap<usize, EdgeId> = HashMap::with_capacity(first_use.len());
         for (k, s) in kept.iter().enumerate() {
             let r = root(&mut comp, k);
             let shell = *shell_of.entry(r).or_insert_with(|| body.add_shell());
@@ -3108,9 +3209,9 @@ impl Fuse {
             let sid = *surf_map
                 .entry((f.side, f.surf_id))
                 .or_insert_with(|| body.add_surface(self.surfaces[f.side][f.surf_id.ix()].clone()));
-            let mut loops = Vec::new();
+            let mut loops = Vec::with_capacity(s.loops.len());
             for l in &s.loops {
-                let mut uses = Vec::new();
+                let mut uses = Vec::with_capacity(l.len());
                 for h in l {
                     let p = &pieces[h.piece];
                     let e = match emap.get(&h.piece) {

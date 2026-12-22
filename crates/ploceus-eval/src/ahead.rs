@@ -223,9 +223,27 @@ impl Ahead {
 /// leaves in the solvers' caches.
 pub(crate) fn physics(ev: &Ev, model: &Model, climates: &[(String, crate::physics::Climate)], checks: &[(&ploceus_lang::ast::Expr, String)]) {
     if on() && !checks.is_empty() {
-        let all: Vec<_> = checks.iter().map(Some).chain([None]).collect();
-        each(&all, |c| crate::physics::rehearse(&ev.copy(), model, climates, *c));
+        // The cases' solves first, each with a thread of its own: several checks ask for the
+        // same one, and those that come second only wait for it. Were the checks begun first,
+        // every thread could be waiting for one solve while another had not been started.
+        use crate::physics::Rehearsal;
+        let all: Vec<Rehearsal> = climates.iter().map(Rehearsal::Case).chain([Rehearsal::Water]).chain(checks.iter().map(Rehearsal::Check)).collect();
+        each(&all, |piece| crate::physics::rehearse(&ev.copy(), model, climates, piece));
     }
+}
+
+/// The place in a file's `items` from which its lines only ask about what is built (checks, and
+/// what is read after the build), with at least one check among them and none of them timed:
+/// from there on the phases after the build have all they read.
+pub(crate) fn asks_only_from<'a>(items: &[Item], written: impl Fn(ploceus_lang::Span) -> &'a str) -> Option<usize> {
+    let last = items.iter().rposition(|it| match it {
+        Item::Check { expr, .. } | Item::Require { expr, .. } => words(written(expr.span)).iter().any(|w| TIMED.contains(w)),
+        Item::Settings { .. } | Item::Loads { .. } | Item::Accept { .. } | Item::Hardware { .. } | Item::Design { .. } | Item::Component(_) => false,
+        Item::Param(_) | Item::Let { .. } | Item::Part(_) | Item::Assembly { .. } | Item::Use { .. } | Item::Include { .. } | Item::Sketch { .. } => true,
+    })?;
+    let from = last + 1;
+    let asks = items[from..].iter().any(|it| matches!(it, Item::Check { .. } | Item::Require { .. }));
+    (asks && items[..from].iter().any(|it| matches!(it, Item::Part(_)))).then_some(from)
 }
 
 /// The phases that look at the finished parts ([`crate::after`]), done by idle threads while
@@ -294,6 +312,22 @@ impl Phases {
             }
         });
         Phases { at, _offer }
+    }
+
+    /// The phases, started while the build still answers its checks: every part is built and
+    /// placed, and the lines left only ask about them (`asks_only_from`). `None` where nothing
+    /// is done ahead.
+    pub fn early(ev: &Ev, src: &str, file: &File, model: &Model) -> Option<Phases> {
+        if !on() || ploceus_kernel::par::is_spare() {
+            return None;
+        }
+        // The parts as the phases meet them once the checks are through.
+        let mut then = ev.copy();
+        crate::printer_material(&mut then, model);
+        if let Some(own) = then.scopes.first_mut() {
+            *own = then.vars.clone();
+        }
+        Some(Phases::new(&then, src, file, &[], model))
     }
 
     /// The build has come to phase `p`.
