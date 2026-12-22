@@ -669,7 +669,6 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
     - W0550: a depth together with `through`. Narrowed to where material past the depth gets cut: 118 corpus hits down to 2.
     - W0551: `facing()` matching several faces.
   - Capacity: `volume(part.cavity)` is the room a cut made, not what it holds. The mug example now uses `water_held`.
-  - The rest is in TODO.md under "From the language audits".
 - **nb21, 2/3.** Charge dock and junk-organizer phone edit PASS. All three agents modelled a `port` and `check plugs_in` (W0549 did what the prompt line had not). Cat stand failed on looks ("a box with horns"). The interview: nothing in the build tests appearance, so a page of passes felt finished.
   - New **`check looks("…")`**: a look goal, drawn above every render ("LOOK FOR: …") and counted as "to judge in the picture".
   - `cone(d:)` now says a cone has a diameter at each end.
@@ -805,7 +804,7 @@ Prompts: u23 plant trellis (pass), u24 lamp arm (fail), u25 hex bin wall (fail),
 - Whale: `fillet outside` silently left the main outline edges sharp; W0524 listed only 4 small edges; a fillet beside a notch left a 0 mm fin and was kept; cuts after a failed base reported W0510; E0904's fix led into E0341.
 - Agent behaviour: piping builds through head/tail/grep hid problems (twice); deleting a skipped check to get a clean build.
 
-Fixed in four branches (`todo/r2-*`, merged at c50feb2..efd47f3): a flat-plate reduced model (in-plane and out-of-plane loads, holes as supports) answers the trellis in under 1 s (11.9 MPa); honest out-of-time text with the `fine: true` line; a section bound for branching parts; W0630 bed fit against the assumed printer; min_wall over every part; plain-hole bolt length and automatic nut-trap linking; W0731 cut into a bolt wall; every collision interval listed; W0541 runs on held parts and loads on held parts are reported; latched on copies and lists; build output with problems first and a summary last; W0524 complete and longest first; fin refusal E0700; skipped cuts after a failed base; tried E0341 rewrites. Still open: rounding where three rounds meet (whale with a well), and the retention model reports a 1 kg-loaded hex bin as staying on, which disagrees with the judge (see TODO.md).
+Fixed in four branches (`todo/r2-*`, merged at c50feb2..efd47f3): a flat-plate reduced model (in-plane and out-of-plane loads, holes as supports) answers the trellis in under 1 s (11.9 MPa); honest out-of-time text with the `fine: true` line; a section bound for branching parts; W0630 bed fit against the assumed printer; min_wall over every part; plain-hole bolt length and automatic nut-trap linking; W0731 cut into a bolt wall; every collision interval listed; W0541 runs on held parts and loads on held parts are reported; latched on copies and lists; build output with problems first and a summary last; W0524 complete and longest first; fin refusal E0700; skipped cuts after a failed base; tried E0341 rewrites. Still open: rounding where three rounds meet (whale with a well), and the retention model reports a 1 kg-loaded hex bin as staying on, which disagrees with the judge.
 
 ## Unseen round u7 (u7-unseen-7, Opus 5.6 medium): 6/6 pass
 

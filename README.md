@@ -93,8 +93,7 @@ browser visits the pages it looks up. Nothing goes to the Ploceus project.
 | `agent-eval` | Tests of how well AI models write designs, and what we learned |
 | `docs` | [The original design](docs/design.md), [developer tools](docs/agent-dev.md), [kernel speed](docs/kernel-speed.md) |
 
-[TODO.md](TODO.md) is what is done and what is next. To help, read
-[CONTRIBUTING.md](CONTRIBUTING.md).
+To help, read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## History
 
