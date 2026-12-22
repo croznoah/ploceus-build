@@ -43,8 +43,8 @@ the simulations.
 You need [Rust](https://rustup.rs) 1.95 or newer.
 
 ```sh
-git clone https://github.com/croznoah/ploceus
-cd ploceus
+git clone https://github.com/croznoah/ploceus-build
+cd ploceus-build
 cargo build --release -p ploceus-cli
 target/release/ploceus build examples/sensor_box.weave --stl out
 target/release/ploceus render examples/sensor_box.weave box.png --style studio --view iso
