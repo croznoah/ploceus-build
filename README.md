@@ -56,7 +56,7 @@ start from.
 
 ### The app
 
-A desktop editor with a 3D view, checks, parameters and an AI agent that writes designs with you:
+A desktop editor with a 3D view, checks and an AI agent that writes designs with you:
 
 ```sh
 cd ui

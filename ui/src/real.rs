@@ -118,20 +118,14 @@ pub struct Hardware {
     pub diags: Vec<usize>,
 }
 
-/// One build of an open file, for the builds strip: what started it and what it changed.
+/// One build of an open file, for the Simulation tab's list: what it changed.
 #[derive(Clone)]
 pub struct BuildLog {
     pub n: u32,
-    /// What started it ("Edited in the app", "File changed on disk", ...).
-    pub caption: String,
     /// What it did to the model, in a few words.
     pub change: String,
     /// Checks passed / checks that ran (`None`: the design has none).
     pub checks: Option<(u32, u32)>,
-    /// Parts this build changed, with a short note per part.
-    pub changed: Vec<(&'static str, String)>,
-    /// Its errors and warnings (count, and the first few as `warning[W0751] line 12: …`).
-    pub problems: (usize, Vec<String>),
 }
 
 pub struct Build {
@@ -147,8 +141,6 @@ pub struct Build {
     pub warnings: usize,
     /// The other files the design reads (`use`, `include`): as shown, and where they are.
     pub files: Vec<(String, PathBuf)>,
-    /// `param` values as built (the Parameters panel).
-    pub params: Vec<ploceus_eval::ParamReport>,
     /// Joints from `assembly` blocks, and what the motion check found them running into.
     pub joints: Vec<ploceus_eval::motion::Joint>,
     pub collisions: Vec<ploceus_eval::motion::Collision>,
@@ -211,7 +203,6 @@ impl Build {
             errors: 1,
             warnings: 0,
             files: vec![],
-            params: vec![],
             joints: vec![],
             collisions: vec![],
             hardware: vec![],
@@ -301,7 +292,6 @@ pub fn build(src: &str, path: &Path) -> Build {
         digest,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
         files: model.sources.files.iter().map(|f| (f.path.clone(), f.full.clone())).collect(),
-        params: model.params.clone(),
         joints: model.joints.clone(),
         collisions: model.collisions.clone(),
         hardware,
@@ -411,28 +401,17 @@ impl Build {
 }
 
 /// What a build changed against the one before it (the last good one).
-fn log_entry(n: u32, caption: &str, prev: Option<&Build>, b: &Build) -> BuildLog {
+fn log_entry(n: u32, prev: Option<&Build>, b: &Build) -> BuildLog {
     let plural = |k: usize, w: &str| format!("{k} {w}{}", if k == 1 { "" } else { "s" });
-    let mut changed: Vec<(&'static str, String)> = vec![];
-    let mut resized = false;
+    let (mut changed, mut resized) = (false, false);
     if let Some(prev) = prev {
         for p in &b.parts {
-            let note = match prev.part(p.name) {
-                None => Some("new part".to_string()),
-                Some(q) => {
-                    let (d, e) = (p.hi - p.lo, q.hi - q.lo);
-                    if (d - e).abs().max_element() > 1e-3 {
-                        resized = true;
-                        Some(format!("now {:.1} × {:.1} × {:.1} mm", d.x, d.y, d.z))
-                    } else if (p.volume - q.volume).abs() > 1e-6 * q.volume.abs().max(1.0) || p.faces.len() != q.faces.len() || (p.lo - q.lo).abs().max_element() > 1e-3 {
-                        Some("details changed".to_string())
-                    } else {
-                        None
-                    }
+            match prev.part(p.name) {
+                Some(q) if ((p.hi - p.lo) - (q.hi - q.lo)).abs().max_element() <= 1e-3 => {
+                    changed |= (p.volume - q.volume).abs() > 1e-6 * q.volume.abs().max(1.0) || p.faces.len() != q.faces.len() || (p.lo - q.lo).abs().max_element() > 1e-3;
                 }
-            };
-            if let Some(note) = note {
-                changed.push((p.name, note));
+                // A new part, or one of another size.
+                _ => resized = true,
             }
         }
     }
@@ -443,9 +422,9 @@ fn log_entry(n: u32, caption: &str, prev: Option<&Build>, b: &Build) -> BuildLog
         format!("{}: what failed is missing", plural(b.errors, "error"))
     } else if prev.is_none() {
         plural(b.parts.len(), "part")
-    } else if changed.is_empty() && removed.is_empty() {
+    } else if !changed && !resized && removed.is_empty() {
         "No change to the model".to_string()
-    } else if resized || !removed.is_empty() || changed.iter().any(|c| c.1 == "new part") {
+    } else if resized || !removed.is_empty() {
         let mut s = "Sizes changed".to_string();
         if !removed.is_empty() {
             s = format!("Removed {}", removed.join(", "));
@@ -454,8 +433,7 @@ fn log_entry(n: u32, caption: &str, prev: Option<&Build>, b: &Build) -> BuildLog
     } else {
         "Same sizes, details changed".to_string()
     };
-    let problems = b.diags.iter().take(3).map(|d| format!("{}[{}] line {}: {}", if d.error { "error" } else { "warning" }, d.code, d.line, d.message)).collect();
-    BuildLog { n, caption: caption.to_string(), change, checks: b.check_tally(), changed: if b.errors > 0 { vec![] } else { changed }, problems: (b.diags.len(), problems) }
+    BuildLog { n, change, checks: b.check_tally() }
 }
 
 fn floor_char(s: &str, mut i: usize) -> usize {
@@ -644,11 +622,8 @@ pub struct Doc {
     /// The files the last build read besides this one, and when each last changed: a change
     /// to any of them builds the design again.
     deps: Vec<(PathBuf, Option<SystemTime>)>,
-    /// Every build this session, oldest first (the builds strip).
+    /// Every build this session, oldest first.
     pub log: Vec<BuildLog>,
-    /// What will have started the next build (its caption in the log), and the running one.
-    cause: &'static str,
-    running_cause: &'static str,
 }
 
 impl Doc {
@@ -672,8 +647,6 @@ impl Doc {
             builds_done: 0,
             deps: Vec::new(),
             log: Vec::new(),
-            cause: "Opened",
-            running_cause: "Opened",
         })
     }
 
@@ -702,7 +675,6 @@ impl Doc {
     /// The editor changed the text: rebuild once typing pauses.
     pub fn edited(&mut self, now: f64) {
         self.edited_at = Some(now);
-        self.cause = "Edited in the app";
     }
 
     /// A small edit made from a panel (a value, a printer size): replace `range` of the text
@@ -757,7 +729,6 @@ impl Doc {
         self.text = self.disk.clone();
         self.conflict = false;
         self.edited_at = Some(now - 1.0);
-        self.cause = "Reverted to the file";
     }
 
     fn start(&mut self, ctx: &egui::Context, now: f64) {
@@ -767,7 +738,6 @@ impl Doc {
         let c = ctx.clone();
         self.built = src.clone();
         self.pending = Some((rx, now));
-        self.running_cause = self.cause;
         std::thread::Builder::new()
             .name("ploceus-build".into())
             .spawn(move || {
@@ -796,7 +766,7 @@ impl Doc {
                 // Watch the files it read (an assembly's part files, its shared params).
                 self.deps = b.files.iter().map(|(_, p)| (p.clone(), std::fs::metadata(p).and_then(|m| m.modified()).ok())).collect();
                 let prev = get(self.kind());
-                let entry = log_entry(self.builds_done, self.running_cause, prev.as_deref(), &b);
+                let entry = log_entry(self.builds_done, prev.as_deref(), &b);
                 self.log.push(entry);
                 let b = Arc::new(b);
                 self.latest = Some(b.clone());
@@ -827,7 +797,6 @@ impl Doc {
                     } else {
                         self.text = t.clone();
                         self.edited_at = Some(now - 1.0);
-                        self.cause = "File changed on disk";
                     }
                     self.disk = t;
                 }
@@ -844,7 +813,6 @@ impl Doc {
             if stale && self.edited_at.is_none() {
                 self.built.clear();
                 self.edited_at = Some(now - 1.0);
-                self.cause = "A file it reads changed";
             }
         }
         let due = self.latest.is_none() && self.built.is_empty() || self.edited_at.is_some_and(|at| now - at >= 0.3);

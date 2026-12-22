@@ -455,11 +455,6 @@ impl ChatState {
         !self.list && self.designs.get(&design).is_some_and(|d| d.current == Some(thread))
     }
 
-    /// Ploceus is working on this design now (the builds strip's `live` step).
-    pub fn running_on(&self, design: u32) -> bool {
-        self.run.as_ref().is_some_and(|r| r.design == design)
-    }
-
     /// Show chat `thread` of `design` (History's "Open in chat"); false when it is gone.
     pub fn open_thread(&mut self, design: u32, thread: u64) -> bool {
         let d = self.design(design);

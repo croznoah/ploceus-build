@@ -7,7 +7,7 @@ and Linux (Wayland and X11). Real pieces: `.weave` files open, build and
 rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Ploceus's
 agent, your own Claude Code, Codex or Antigravity (see [Agent](#agent)); and the
 agent's research browser (see [Research browser](#research-browser)). The stage
-panels (Checks, Parameters, motion, Hardware, builds, export, printer) read the
+panels (Checks, motion, Hardware, builds, export, printer) read the
 real build; designs only ever come from `.weave` files.
 
 This crate is its own cargo workspace (own `Cargo.lock` and `target/`), so it
@@ -53,8 +53,9 @@ cargo run --release
 | `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History, Properties) |
 | `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
 | `history.rs`, `properties.rs` | The other side panes |
-| `model_view.rs` | Model tab: toolbar, view cube, parts list, builds, measure, section |
-| `params.rs`, `assembly.rs` | Parameters panel (the source's `param` lines, edits written back, range check) and the motion card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
+| `model_view.rs` | Model tab: toolbar, view cube, parts list, measure, section |
+| `model_view/reveal.rs` | What pointing at a part or feature moves: which parts hide it from the camera, and the shortest way each slides clear of it |
+| `tween.rs`, `assembly.rs` | Timing functions and tweens; the motion card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
 | `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
 | `export.rs` | Export ▸ STL, 3MF, STEP: what `ploceus build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
@@ -273,7 +274,7 @@ Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `
 `editor-chat`, `editor-threads`, `editor-history`, `editor-properties`,
 `editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-hardware`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
-`panel-params`, `model-measure`, `model-section`,
+`model-measure`, `model-section`,
 `model-explode`, `menu-model-picker[-<tab>]`, `menu-context`, `tutorial[-<step>[-<variant>]]`,
 `rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
 (design 1 is the first; a scene containing `enclosure` opens the first three);
@@ -282,12 +283,12 @@ with none, the app stays on Home. There are no sample designs.
 Other hooks:
 
 - `PLOCEUS_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
-  `theme`, `settings[:agents|about]`, `layout` (assembled / exploded), `explode`, `measure`, `measure-faces:<part>.<face>+…`, `section`, `build`, `params`,
-  `tutorial`, `rename`. The builds card lists this session's builds of the open file (what started each, what it changed, checks passed): `earlier[:n]` shows an earlier one. `focus:<PARAM>` acts as hovering a parameter (the parts it
-  doesn't shape fade), `features:<part>` opens a part's feature list.
+  `theme`, `settings[:agents|about]`, `layout` (assembled / exploded), `explode`, `measure`, `measure-faces:<part>.<face>+…`, `section`,
+  `tutorial`, `rename`. `features:<part>` opens a part's feature list, and `hover:<part>[.<feature>]` acts as pointing at
+  a row of the parts list: it lights up, and the parts in front of it slide out of the way.
 - `PLOCEUS_FREEZE=<s>`: every animation reports `s` seconds since it started, to
   capture motion mid-way. `PLOCEUS_ANIM_FREEZE=<s>` is the per-module variant
-  used by the tour, Rename dialog, history, browser and parameters panel
+  used by the tour, Rename dialog, history and browser
   (see each module for details).
 - `PLOCEUS_TOUR=1` shows the first-run tour even if it was seen (the flag is
   `tutorial-seen` in the config dir: `~/.config/ploceus-build`,
@@ -301,9 +302,7 @@ Other hooks:
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
 - Extra `PLOCEUS_ACT` actions: `maximize` (the window) and `bed` (turn the print bed
   on for every design; it is off by default).
-- Opened files: acts wait until they have built. `param:w=48` sets a parameter as
-  typing it would (rewrites the source and rebuilds), `param:ranges` runs the range
-  check, `joint:lid=60` opens the motion card with that joint moved. `tab:hardware` (or `simulation`, `code`, `history`) switches the stage tab.
+- Opened files: acts wait until they have built. `joint:lid=60` opens the motion card with that joint moved. `tab:hardware` (or `simulation`, `code`, `history`) switches the stage tab.
 
 ## Backdrop blur
 

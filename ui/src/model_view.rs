@@ -1,12 +1,13 @@
 //! The Model tab (`ModelView.svelte` + `ViewCube.svelte`): the 3D viewport with
-//! its floating toolbar (assembled or exploded, measure, section, motion,
-//! parameters), view cube, parts list and build strip. For a design opened
+//! its floating toolbar (assembled or exploded, measure, section, motion), view cube
+//! and parts list. For a design opened
 //! from a `.weave` file, clicking a face selects it and names it as the
 //! language does (`part.feature.role`). Measuring works on faces, as in CAD:
 //! pick one for its area, perimeter and size, two for the distance and angle
 //! between them.
 
 mod measure;
+mod reveal;
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,10 +17,10 @@ use glam::{Vec3, vec3};
 use crate::app::App;
 use crate::data::{self, ModelKind};
 use crate::icons;
-use crate::params;
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
 use crate::viewer::{self, Camera, RenderOpts};
 use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley, galley_elide, lerp_color, put, theme};
+use reveal::{Look, Target};
 use measure::{MeasureKey, Measurement, draw_measure, measure, measure_card};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -56,9 +57,7 @@ pub struct ModelState {
     pub layout: usize,
     pub measuring: bool,
     pub section: Option<Section>,
-    pub params_open: bool,
     pub motion_open: bool,
-    pub params: params::ParamsState,
     pub assembly: crate::assembly::AssemblyState,
     /// The parts card: None follows the default (open unless a tool is busy).
     parts_expanded: Option<bool>,
@@ -76,9 +75,6 @@ pub struct ModelState {
     /// Designs framed with their parts in view (a file's first build refits).
     pub(crate) framed_parts: HashSet<u32>,
     unit: usize,
-    build_open: bool,
-    /// Viewing an earlier build (its number), or the latest.
-    viewing: Option<u32>,
     pub(crate) views: HashMap<u32, viewer::View>,
     pub(crate) framed_for: HashMap<u32, usize>,
     previews: HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
@@ -86,11 +82,53 @@ pub struct ModelState {
     pick_cache: HashMap<ModelKind, Vec<PickPart>>,
     /// The camera glide (`viewOrbit`): from, to, start.
     glide: HashMap<u32, (Camera, Camera, f64)>,
-    /// Each part's focus opacity (`setFocus`/`stepFocus`): eases to 0.12 for the
-    /// parts the hovered parameter doesn't shape, and back to 1.
-    focus_fade: HashMap<&'static str, f32>,
+    /// Each part's opacity: eases down for one to see through (`reveal::Plan::faint`), and back.
+    faint: HashMap<&'static str, f32>,
+    /// What the pointer is on in the parts list.
+    listed: Option<Target>,
+    /// The same by hand, for screenshots (`PLOCEUS_ACT=hover:part.feature`).
+    held: Option<Target>,
+    /// What is being made visible, and how; with what it was worked out for.
+    revealed: Option<(RevealKey, reveal::Plan)>,
+    /// What to make visible next, and since when: passing over a row moves nothing.
+    reveal_next: (Option<RevealKey>, f64),
+    /// Parts slid out of the way, or on the way there or back: from, to, start.
+    slides: HashMap<&'static str, (Vec3, Vec3, f64)>,
+    /// What is lit, and how much: the one under the pointer, and those fading after it.
+    lit: Vec<(Target, f32)>,
     /// The section as it was last shown, for the card's outro.
     section_last: Option<Section>,
+}
+
+/// What a reveal depends on: another build, layout, set of shown parts or side seen needs another.
+#[derive(Clone, PartialEq)]
+struct RevealKey {
+    target: Target,
+    kind: ModelKind,
+    layout: usize,
+    hidden: Vec<&'static str>,
+    look: Look,
+}
+
+/// A part is in the way once it hides this share of what the list points at, or of a part under
+/// the pointer in the view: there most of it is in sight already, and little should move.
+const HIDES: f32 = 0.05;
+const HIDES_OVER: f32 = 0.3;
+
+/// How long a part takes to slide out of the way.
+const SLIDE: f32 = 0.42;
+
+/// Where a slide is now.
+fn slide_at(&(from, to, start): &(Vec3, Vec3, f64), now: f64) -> Vec3 {
+    from.lerp(to, widgets::cubic_in_out((((now - start) as f32) / SLIDE).clamp(0.0, 1.0)))
+}
+
+/// The faces a feature made, and those it was merged into.
+fn faces_of(part: &crate::real::Part, feature: &str) -> Vec<u32> {
+    let own = |n: &str| n.split('.').next() == Some(feature);
+    let made: Vec<u32> = part.faces.iter().enumerate().filter(|(_, f)| f.feature == feature).map(|(i, _)| i as u32).collect();
+    // (One with no face left of its own: where it went.)
+    if made.is_empty() { part.faces.iter().enumerate().filter(|(_, f)| f.merged.iter().any(|m| own(m))).map(|(i, _)| i as u32).collect() } else { made }
 }
 
 impl ModelState {
@@ -172,16 +210,12 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         }
         "section" => st.section = if st.section.is_some() { None } else { Some(Section::default()) },
         "parts" => st.parts_expanded = Some(!st.parts_expanded.unwrap_or(true)),
-        "build" => st.build_open = !st.build_open,
-        // The builds card showing an earlier build of this session.
-        "earlier" => st.viewing = Some(arg.parse().unwrap_or(1)),
         "layout" => st.layout = 1 - st.layout,
         "motion" => st.motion_open = !st.motion_open,
-        "params" => st.params_open = !st.params_open,
-        "focus" => st.params.hover_param(arg),
-        "param" => {
-            st.params_open = true;
-            st.params.act(arg);
+        // `hover:lid`, `hover:box.cavity`: as pointing at that row of the parts list.
+        "hover" => {
+            let (part, feature) = arg.split_once('.').map_or((arg, None), |(p, f)| (p, Some(f.to_string())));
+            st.held = (!part.is_empty()).then(|| Target { part: crate::real::intern(part), feature });
         }
         "features" => {
             let part: &'static str = match arg {
@@ -269,16 +303,14 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let now = ui.input(|i| i.time);
     let kind = project.model;
 
-    // The parameters panel docks at the right: `min(330px, 48%)` plus a 14px gap;
-    // the workspace's right edge eases (`right 240ms var(--ease)`).
-    let (ws, params_panel) = params::workspace(app, ui, rect);
+    let ws = rect;
+    ui.painter().rect_filled(ws, 0.0, t.viewer);
     let mounted = app.editor.mounted_at;
     let ctx = ui.ctx().clone();
     let edges = app.editor.edges;
-    let live = app.editor.chat.running_on(project.id);
     // A design opened from a file: its build on screen and the newest one.
     let real = crate::real::get(kind);
-    let doc_log = app.docs.get(&project.id).map(|d| d.log.clone()).unwrap_or_default();
+    let built = app.docs.get(&project.id).is_some_and(|d| d.builds_done > 0);
     // The agent's plan (`plan_parts`): boxes for the parts it has not built yet.
     let plan = app.docs.get(&project.id).map(|d| crate::agent_tools::plan_for(&d.path)).unwrap_or_default();
     let doc_status = app.docs.get(&project.id).map(|d| DocStatus {
@@ -313,11 +345,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let has_parts = !rows.is_empty();
     let printed = rows.iter().filter(|r| !r.reference).count();
     let refs = rows.len() - printed;
-    // This session's builds of the open file, oldest first.
-    let builds: Vec<crate::real::BuildLog> = doc_log;
-    // Ploceus working, or a build running: the strip pulses its next step.
-    let live = live || doc_status.as_ref().is_some_and(|d| d.building.is_some());
-    let latest = builds.last().cloned();
 
     if st.selected.is_some_and(|s| s.0 != project.id || real.as_ref().is_none_or(|b| b.part(s.1).is_none())) {
         st.selected = None;
@@ -346,9 +373,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 if st.measuring {
                     st.motion_open = false;
                 }
-            }
-            if i.key_pressed(egui::Key::P) {
-                st.params_open = !st.params_open;
             }
             if i.key_pressed(egui::Key::Escape) {
                 if !st.measuring && st.selected.is_some() {
@@ -382,7 +406,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         offs
     };
-    let offsets = add_poses(explode_now.clone());
+    let mut offsets = add_poses(explode_now.clone());
     // Where the parts are headed, for framing, the section's span and the view cube.
     let target_offsets = add_poses(explode_offsets(&rows, if st.layout == 1 { 1.0 } else { 0.0 }));
     // Measurements are of the design as assembled (posed, not pulled apart).
@@ -437,37 +461,135 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     });
     let mut hidden_list: Vec<&'static str> = rows.iter().filter(|r| !shown(r)).map(|r| r.name).collect();
     hidden_list.sort();
-    // Focus dimming (`stepFocus`: 22% of the way per 60th of a second, snapping
-    // within 0.005): with the parameters open, a hovered parameter fades the
-    // parts it doesn't shape to 12%.
-    let focus = if st.params_open { st.params.focus.clone() } else { None };
+
+    // ------------------------------------------------ what the parts list points at
+    st.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
+    let pointed = st.held.clone().or_else(|| st.listed.clone()).filter(|p| rows.iter().any(|r| r.name == p.part && shown(r)));
+    // In the view the whole part comes into sight, not each feature the pointer passes over.
+    let over = (!st.measuring).then_some(st.hovered).flatten().filter(|(p, _)| rows.iter().any(|r| r.name == *p && shown(r)));
+    let (in_list, look) = (pointed.is_some(), |share| Look { cam: view.cam, size: ws.size(), clip, share });
+    let mut next = pointed
+        .clone()
+        .map(|t| (t, look(HIDES)))
+        .or(over.map(|(part, _)| (Target { part, feature: None }, look(HIDES_OVER))))
+        .map(|(target, look)| RevealKey { target, kind, layout: st.layout, hidden: hidden_list.clone(), look });
+    // Turning the view keeps what is in sight in sight.
+    if ui.input(|i| i.pointer.any_down()) {
+        next = st.revealed.as_ref().map(|r| r.0.clone());
+    }
+    if st.reveal_next.0 != next {
+        st.reveal_next = (next.clone(), now);
+    }
+    if st.revealed.as_ref().map(|r| &r.0) != next.as_ref() {
+        // A moment's rest first, and a longer one before all goes back: the way from one row to
+        // the next is not a reason to.
+        let wait = st.reveal_next.1 + if next.is_none() { 0.2 } else if in_list { 0.09 } else { 0.4 } - now;
+        if wait > 0.0 {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
+        } else {
+            st.revealed = next.map(|key| {
+                let picks = &st.pick_cache[&kind];
+                let bodies: Vec<reveal::Body> = rows
+                    .iter()
+                    .filter(|r| shown(r))
+                    .filter_map(|r| {
+                        let p = picks.iter().find(|p| p.name == r.name)?;
+                        let find = |l: &[(&'static str, Vec3)]| l.iter().find(|o| o.0 == r.name).map_or(Vec3::ZERO, |o| o.1);
+                        let rot = rotations.iter().find(|o| o.0 == r.name).map_or(glam::Quat::IDENTITY, |o| o.1);
+                        Some(reveal::Body { name: r.name, reference: r.reference, tris: &p.tris, lo: r.lo, hi: r.hi, rot, off: find(&target_offsets) })
+                    })
+                    .collect();
+                let of: Option<HashSet<usize>> = key.target.feature.as_ref().and_then(|f| {
+                    let faces: HashSet<u32> = faces_of(real.as_ref()?.part(key.target.part)?, f).into_iter().collect();
+                    let p = picks.iter().find(|p| p.name == key.target.part)?;
+                    Some(p.face.iter().enumerate().filter(|(_, f)| faces.contains(f)).map(|(i, _)| i).collect())
+                });
+                let plan = reveal::plan(key.target.part, of.as_ref(), &bodies, &key.look);
+                (key, plan)
+            });
+            for r in &rows {
+                let to = st.revealed.as_ref().and_then(|(_, p)| p.moves.iter().find(|m| m.0 == r.name)).map_or(Vec3::ZERO, |m| m.1);
+                let was = st.slides.get(r.name).copied().unwrap_or((Vec3::ZERO, Vec3::ZERO, 0.0));
+                if was.1 != to {
+                    st.slides.insert(r.name, (slide_at(&was, now), to, now));
+                }
+            }
+        }
+    }
+    st.slides.retain(|_, s| s.1 != Vec3::ZERO || now - s.2 < SLIDE as f64);
+    for (name, s) in &st.slides {
+        let by = slide_at(s, now);
+        match offsets.iter_mut().find(|o| o.0 == *name) {
+            Some(o) => o.1 += by,
+            None => offsets.push((name, by)),
+        }
+        if now - s.2 < SLIDE as f64 {
+            ctx.request_repaint();
+        }
+    }
+    // Easing 22% of the way per 60th of a second, snapping within 0.005: how much of a part to
+    // see through shows, and what is lit.
     let step = 1.0 - 0.78f32.powf(ui.input(|i| i.stable_dt).clamp(0.0, 0.1) * 60.0);
-    let mut opacity: Vec<(&'static str, f32)> = vec![];
-    for r in &rows {
-        let target = if focus.as_ref().is_some_and(|f| !f.contains(&r.name)) { 0.12 } else { 1.0 };
-        let v = st.focus_fade.entry(r.name).or_insert(1.0);
+    let ease = |v: &mut f32, target: f32| {
         if *v != target {
             let next = *v + (target - *v) * step;
             *v = if (next - target).abs() < 0.005 { target } else { next };
             ctx.request_repaint();
         }
-        let a = *v;
-        if a < 1.0 {
-            opacity.push((r.name, a));
+    };
+    let mut opacity: Vec<(&'static str, f32)> = vec![];
+    for r in &rows {
+        let through = st.revealed.as_ref().is_some_and(|(_, p)| p.faint.contains(&r.name));
+        let v = st.faint.entry(r.name).or_insert(1.0);
+        ease(v, if through { 0.2 } else { 1.0 });
+        if *v < 1.0 {
+            opacity.push((r.name, *v));
         }
     }
-    // Faces of real parts drawn highlighted: the measured ones, the picked one,
-    // and the one under the pointer.
+    // Lit: the row pointed at, else the feature under the pointer in the view.
+    let over = over.map(|(part, face)| {
+        let feature = real.as_ref().and_then(|b| b.part(part)?.faces.get(face as usize)).map(|f| f.feature.clone()).filter(|f| !f.is_empty());
+        Target { part, feature }
+    });
+    let light = pointed.or(over);
+    if let Some(l) = &light
+        && !st.lit.iter().any(|x| x.0 == *l)
+    {
+        st.lit.push((l.clone(), 0.0));
+    }
+    for (what, k) in &mut st.lit {
+        // (Stronger from the list, where the eye still has to find it.)
+        ease(k, if light.as_ref() != Some(what) { 0.0 } else if in_list { 1.0 } else { 0.5 });
+    }
+    st.lit.retain(|(what, k)| *k > 0.0 || light.as_ref() == Some(what));
+    let (mut tints, mut glows) = (vec![], vec![]);
+    // (The newest first: there is room for a few at once.)
+    for (what, k) in st.lit.iter().rev() {
+        let faces = what.feature.as_ref().and_then(|f| Some(faces_of(real.as_ref()?.part(what.part)?, f))).unwrap_or_default();
+        if faces.is_empty() {
+            tints.push((what.part, PICK, 0.5 * k));
+            // (A reference is too pale for a tint alone to show.)
+            if rows.iter().any(|r| r.name == what.part && r.reference)
+                && let Some(p) = real.as_ref().and_then(|b| b.part(what.part))
+            {
+                glows.push((what.part, (0..p.faces.len() as u32).collect(), PICK, 0.75 * k));
+            }
+        } else {
+            glows.push((what.part, faces, PICK, 0.75 * k));
+        }
+    }
+    // Faces of real parts drawn highlighted: the picked one, or the measured ones and the one
+    // under the pointer.
     let mut highlights: Vec<(&'static str, u32, Color32, f32)> = vec![];
     if st.measuring {
         highlights.extend(st.measured.iter().map(|(p, f)| (*p, *f, ORANGE, 0.55)));
     } else if let Some((_, p, f)) = st.selected {
         highlights.push((p, f, PICK, 0.62));
     }
-    if let Some((p, f)) = st.hovered
+    if let Some((p, f)) = st.hovered.filter(|_| st.measuring)
         && !highlights.iter().any(|h| h.0 == p && h.1 == f)
     {
-        highlights.push((p, f, if st.measuring { ORANGE } else { PICK }, 0.22));
+        highlights.push((p, f, ORANGE, 0.22));
     }
     let o = RenderOpts {
         background: Some(t.viewer),
@@ -483,6 +605,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         bed_at,
         opacity,
         highlights,
+        tints,
+        glows,
         ..Default::default()
     };
     let resp = ui.interact(ws, ui.scope_id().with("viewport"), Sense::click_and_drag());
@@ -510,7 +634,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // ------------------------------------------------ measuring
     // What is under the pointer (not while orbiting).
-    st.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
     let picks = &st.pick_cache[&kind];
     let hit = resp.hover_pos().filter(|_| !resp.dragged()).and_then(|pos| {
         let (o, d) = cam.ray(pos - ws.min.to_vec2(), ws.size());
@@ -545,7 +668,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         measurement = st.measure_cache.as_ref().map(|c| c.1.clone());
         if let Some(m) = &measurement {
-            let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map(|o| o.1).unwrap_or(Vec3::ZERO);
+            let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1) + st.slides.get(n).map_or(Vec3::ZERO, |s| slide_at(s, now));
             draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit);
         }
     }
@@ -592,9 +715,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 Cube::Idle => {}
             }
         });
-    } else if builds.is_empty() {
-        // Blank canvas hint (a file that built with nothing to show has the builds card and
-        // the error card instead).
+    } else if !built {
+        // Blank canvas hint (a file that built with nothing to show has the error card instead).
         let (mut hui, tf) = rise_ui(ui, "hint", 0.5);
         hui.with_visual_transform(tf, |ui| {
             let text = if project.bed { format!("Blank canvas · {} × {} × {} mm", project.canvas[0], project.canvas[1], project.canvas[2]) } else { "Blank canvas".to_string() };
@@ -650,27 +772,23 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     section_overlay(ui, &t, ws, iy, &mut st.section, &mut st.section_last, (clo, chi));
 
-    // ------------------------------------------------ builds, parts
-    let parts_open = st.parts_expanded.unwrap_or(!st.params_open && !st.motion_open && !st.measuring && st.section.is_none() && ws.width() >= 720.0);
-    // The builds card flies up 12px (`fly` 260ms cubicOut); the parts card rises
-    // (`rise 240ms var(--ease)`), as the editor mounts.
-    if latest.is_some() {
-        let k = widgets::play(&ctx, mounted, 0.0, 0.26, widgets::cubic_out);
-        let (mut cui, tf) = card_ui(ui, "builds", k, 12.0 * (1.0 - k), None);
-        cui.with_visual_transform(tf, |ui| builds_card(ui, &t, ws, st, &builds, &rows, parts_open, &project, live));
-    }
+    // ------------------------------------------------ parts
+    let parts_open = st.parts_expanded.unwrap_or(!st.motion_open && !st.measuring && st.section.is_none() && ws.width() >= 720.0);
+    // The parts card rises (`rise 240ms var(--ease)`), as the editor mounts.
     if has_parts {
         let k = widgets::play(&ctx, mounted, 0.0, 0.24, widgets::ease);
         let (mut cui, tf) = card_ui(ui, "parts", k, 8.0 * (1.0 - k), None);
         let hid = st.hidden.entry(project.id).or_default();
+        let mut on = None;
         cui.with_visual_transform(tf, |ui| {
-            parts_card(ui, &t, ws, &rows, printed, refs, parts_open, &mut st.parts_expanded, hid, &mut st.open_features, &st.previews, &project)
+            on = parts_card(ui, &t, ws, &rows, printed, refs, parts_open, &mut st.parts_expanded, hid, &mut st.open_features, &st.previews, &project, light.as_ref());
         });
+        if on != st.listed {
+            st.listed = on;
+            ctx.request_repaint();
+        }
     }
 
-    if let Some(panel) = params_panel {
-        params::show(app, ui, panel);
-    }
     if ((app.editor.model.motion_open && can_move) || app.editor.model.assembly.shown()) && crate::assembly::show(app, ui, ws) {
         app.editor.model.motion_open = false;
     }
@@ -872,7 +990,6 @@ enum ToolKind {
     Measure,
     Section,
     Move,
-    Params,
 }
 
 fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: bool, can_move: bool) {
@@ -901,11 +1018,10 @@ fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: b
     // Tools pill: 3px padding, 28px round tools, 3px gaps; None is the divider.
     let mut tools: Vec<Option<(ToolKind, &'static str, bool, &'static str)>> = vec![Some((ToolKind::Measure, icons::RULER, st.measuring, "Measure faces (M)"))];
     tools.push(Some((ToolKind::Section, icons::SCISSORS, st.section.is_some(), if st.section.is_some() { "Remove section" } else { "Section view" })));
-    tools.push(None);
     if can_move {
+        tools.push(None);
         tools.push(Some((ToolKind::Move, icons::MOVE3D, st.motion_open, "Move joints")));
     }
-    tools.push(Some((ToolKind::Params, icons::SLIDERS_HORIZONTAL, st.params_open, "Parameters (P)")));
 
     let pill_tools: Vec<Option<(&'static str, bool, &'static str)>> = tools.iter().map(|x| x.map(|(_, ic, on, tip)| (ic, on, tip))).collect();
     let (_, clicked) = tools_pill(ui, t, pos2(x0, top), &pill_tools, "tools");
@@ -933,7 +1049,6 @@ fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: b
                 st.section = None;
             }
         }
-        ToolKind::Params => st.params_open = !st.params_open,
     }
 }
 
@@ -1286,280 +1401,6 @@ fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option
     *section = Some(s);
 }
 
-// ---------------------------------------------------------------- builds
-
-#[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
-fn builds_card(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, builds: &[crate::real::BuildLog], rows: &[PartRow], parts_open: bool, project: &data::Project, live: bool) {
-    let Some(latest) = builds.last() else { return };
-    let shown = st.viewing.and_then(|n| builds.iter().find(|b| b.n == n)).unwrap_or(latest);
-    let open = st.build_open;
-    let ctx = ui.ctx().clone();
-    let bid = ui.scope_id().with("builds");
-    let w = if ws.width() < 720.0 {
-        365f32.min(ws.width() - 160.0)
-    } else if open {
-        460f32.min(ws.width() - 300.0)
-    } else {
-        380f32.min(ws.width() - 300.0)
-    }
-    .max(200.0);
-    // `.builds { transition: bottom 240ms, width 280ms, box-shadow 280ms (--ease) }`.
-    let w = widgets::tween(&ctx, bid.with("w"), w, 0.28, widgets::ease);
-    let lg = widgets::tween(&ctx, bid.with("shadow"), if open { 1.0 } else { 0.0 }, 0.28, widgets::ease);
-    let stack = parts_open && ws.width() < 720.0;
-    let p = ui.painter().clone();
-    let pad = if open { vec2(14.0, 12.0) } else { vec2(12.0, 9.0) };
-    // `.build-detail` slides open and shut (`slide` 320ms cubicOut); its contents
-    // come in staggered from when it opened.
-    let full_detail = 12.0 + 100.0 + 6.0 + 18.0 + 16.0 + 10.0 + 10.0 + 30.0 + 4.0;
-    let dk = widgets::tween(&ctx, bid.with("detail"), if open { 1.0 } else { 0.0 }, 0.32, widgets::cubic_out);
-    let opened_at = widgets::appeared(&ctx, bid.with("detail-at"), open);
-    let detail_h = full_detail * dk;
-    // `.earlier { transition:slide 180ms cubicOut }` (its 18px row and the 4px gap).
-    let ek = widgets::transition_local(&ctx, bid.with(("earlier", project.id)), st.viewing.is_some(), 0.18, widgets::cubic_out);
-    let earlier_h = 22.0 * ek.unwrap_or(0.0);
-    let head_h = if open { 40.0 } else { 34.0 };
-    let h = pad.y * 2.0 + earlier_h + head_h + detail_h;
-    let bottom = if stack { ws.center().y - 24.0 } else { ws.bottom() - 14.0 };
-    let bottom = widgets::tween(&ctx, bid.with("bottom"), bottom, 0.24, widgets::ease);
-    let r = Rect::from_min_size(pos2(ws.right() - 14.0 - w, bottom - h), vec2(w, h));
-    let fade = |v: Vec<egui::epaint::Shadow>, a: f32| -> Vec<egui::epaint::Shadow> { v.into_iter().map(|mut s| { s.color = s.color.gamma_multiply(a); s }).collect() };
-    if lg < 1.0 {
-        widgets::shadows(&p, r, cr(16.0), &fade(t.shadow(), 1.0 - lg));
-    }
-    if lg > 0.0 {
-        widgets::shadows(&p, r, cr(16.0), &fade(t.shadow_lg(), lg));
-    }
-    // `.builds`: backdrop-filter blur(12px).
-    widgets::card_blur(&p, r, 16.0, t.raised, Some(t.line), &[], 12.0);
-    cover(ui, r, "builds");
-    let inner = r.shrink2(pad);
-    let mut y = inner.top();
-    if let Some(ek) = ek {
-        let rr = Rect::from_min_size(pos2(inner.left(), y), vec2(inner.width(), 18.0));
-        let mut ep = p.with_clip_rect(Rect::from_min_max(rr.min, pos2(rr.right(), rr.top() + 18.0 * ek)).intersect(p.clip_rect()));
-        ep.multiply_opacity(widgets::slide_opacity(ek));
-        if st.viewing.is_some() {
-            let resp = ui.interact(rr, ui.scope_id().with("back-latest"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            if resp.clicked() {
-                st.viewing = None;
-            }
-        }
-        icons::paint(&ep, icons::HISTORY, pos2(inner.left() + 6.5, rr.center().y), 13.0, t.text);
-        widgets::text(ui, &ep, pos2(inner.left() + 19.0, rr.center().y), Align2::LEFT_CENTER, "Back to latest", sans(12.0, 600), t.text);
-        y += earlier_h;
-    }
-    // Text column and the step strip (36%).
-    let strip_w = if open { 0.0 } else { inner.width() * 0.36 };
-    let text_r = Rect::from_min_size(pos2(inner.left() - 4.0, y - 2.0), vec2(inner.width() - strip_w - 8.0 + 4.0, head_h + 4.0));
-    let resp = ui.interact(text_r, ui.scope_id().with("build-text"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if open { "Show less" } else { "Show the whole build" });
-    let hv = widgets::hover_css(ui, &resp);
-    if hv > 0.0 {
-        p.rect_filled(text_r, cr(9.0), alpha(t.accent_bg, hv));
-    }
-    if resp.clicked() {
-        st.build_open = !st.build_open;
-    }
-    let tw = text_r.width() - 4.0 - 18.0;
-    let mut job = egui::text::LayoutJob::default();
-    job.append(&format!("Build {}", shown.n), 0.0, egui::TextFormat::simple(sans(12.5, 650), t.text));
-    if !shown.caption.is_empty() {
-        job.append(&format!(" · {}", shown.caption), 0.0, egui::TextFormat::simple(sans(12.5, 400), t.text));
-    }
-    job.wrap = egui::text::TextWrapping { max_width: tw, max_rows: if open { 2 } else { 1 }, break_anywhere: false, overflow_character: Some('…') };
-    // `{#key shownBuild.n}` remounts the text, replaying `state-in 180ms var(--ease)`
-    // (from opacity 0, 3px down).
-    let key_id = bid.with("text-key");
-    let now = ctx.input(|i| i.time);
-    let text_at = match ctx.data(|d| d.get_temp::<(u32, f64)>(key_id)) {
-        Some((n, at)) if n == shown.n => at,
-        Some(_) => now,
-        None => now,
-    };
-    ctx.data_mut(|d| d.insert_temp(key_id, (shown.n, text_at)));
-    let sk = widgets::play(&ctx, text_at, 0.0, 0.18, widgets::ease);
-    let dy = 3.0 * (1.0 - sk);
-    let mut tp = p.clone();
-    tp.multiply_opacity(sk);
-    let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    let gh = g.size().y;
-    let ty = if open { text_r.center().y - gh / 2.0 } else { y + 1.0 } + dy;
-    tp.galley(pos2(inner.left(), ty), g, t.text);
-    // `.build-change { transition:slide 200ms cubicOut }`: shut as the build opens.
-    let ck = widgets::transition_local(&ctx, bid.with(("change", project.id)), !open, 0.2, widgets::cubic_out);
-    if let Some(ck) = ck {
-        // "<change> · ✓ 5/5 checks", the check an icon, elided as one line.
-        let line_top = y + 1.0 + gh + 2.0 + dy;
-        let mut tp = tp.with_clip_rect(Rect::from_min_max(pos2(r.left(), line_top), pos2(r.right(), line_top + 15.0 * ck)).intersect(tp.clip_rect()));
-        tp.multiply_opacity(widgets::slide_opacity(ck));
-        let cy2 = line_top + 7.5;
-        let mut x = inner.left();
-        let right = inner.left() + tw;
-        let lead = if shown.checks.is_some() { format!("{} · ", shown.change) } else { shown.change.clone() };
-        let g = galley_elide(ui, &lead, sans(11.5, 400), t.muted, right - x);
-        let gw = g.size().x;
-        put(&tp, pos2(x, cy2), Align2::LEFT_CENTER, g);
-        x += gw;
-        if let Some((a, b)) = shown.checks {
-            if x + 30.0 < right {
-                let c = if a >= b { t.ok } else { t.warn };
-                let ic = if a >= b { icons::icon(icons::CHECK).stroke(2.6) } else { icons::icon(icons::CIRCLE_ALERT).stroke(2.4) };
-                icons::paint(&tp, ic, pos2(x + 5.5, cy2), 11.0, c);
-                let g = galley_elide(ui, &format!("{a}/{b} checks"), sans(11.5, 400), c, right - x - 14.0);
-                // `.check-count { cursor: default }` inside the build-text button.
-                let count = Rect::from_min_max(pos2(x, cy2 - 7.5), pos2(x + 14.0 + g.size().x, cy2 + 7.5));
-                if resp.hovered() && ck >= 1.0 && ui.ctx().pointer_hover_pos().is_some_and(|q| count.contains(q)) {
-                    ui.ctx().set_cursor_icon(CursorIcon::Default);
-                }
-                put(&tp, pos2(x + 14.0, cy2), Align2::LEFT_CENTER, g);
-            }
-        }
-    }
-    let chev_c = pos2(text_r.right() - 3.0 - 6.5, text_r.center().y);
-    // `.build-chev { transition: transform 260ms var(--ease), color 0.15s }`.
-    let rot = widgets::tween(ui.ctx(), ui.scope_id().with("build-chev"), if open { -1.0 } else { 0.0 }, 0.26, widgets::ease);
-    let chev = widgets::tween_color(ui.ctx(), ui.scope_id().with("build-chev-c"), if resp.hovered() { t.text } else { t.muted }, 0.15, widgets::css_ease);
-    icons::paint_rotated(&p, icons::icon(icons::CHEVRON_RIGHT).stroke(2.4), chev_c, 13.0, chev, rot * std::f32::consts::FRAC_PI_2);
-    if !open {
-        let sr = Rect::from_min_max(pos2(inner.right() - strip_w, y), pos2(inner.right(), y + head_h));
-        let n_steps = builds.len() + live as usize;
-        let sw = sr.width() / n_steps as f32;
-        // Steps there when the card mounted don't play their intro (Svelte
-        // transitions are local); one that lands later scales in.
-        let known_id = bid.with(("steps-known", project.id));
-        let known = ctx.data(|d| d.get_temp::<u32>(known_id));
-        let max_n = builds.iter().map(|b| b.n).max().unwrap_or(0);
-        if known.is_none_or(|k| max_n > k) {
-            ctx.data_mut(|d| d.insert_temp(known_id, max_n));
-        }
-        for (i, b) in builds.iter().enumerate() {
-            let cell = Rect::from_min_size(pos2(sr.left() + i as f32 * sw, sr.center().y - 14.0), vec2(sw, 28.0));
-            // `in:scale={{ start: 0.6, duration: 220 }}` (cubicOut; opacity from 0).
-            let born = known.filter(|k| b.n > *k).map(|_| ctx.input(|i| i.time));
-            let born_id = bid.with(("step-born", b.n));
-            if let Some(at) = born {
-                ctx.data_mut(|d| d.insert_temp(born_id, at));
-            }
-            let sk = ctx.data(|d| d.get_temp::<f64>(born_id)).map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.22, widgets::cubic_out));
-            let mut p = p.clone();
-            p.multiply_opacity(sk);
-            let scale = 0.6 + 0.4 * sk;
-            let resp = ui.interact(cell, ui.scope_id().with(("step", b.n)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("Build {}: {}\n{}", b.n, b.caption, b.change));
-            // `.step::before { transition: background 0.18s, transform 0.18s var(--ease) }`.
-            let on = b.n == shown.n || resp.hovered();
-            let k = anim(ui, resp.id.with("on"), on, 0.18);
-            let bar_h = 5.0 * (1.0 + 0.4 * k) * scale;
-            let bar = Rect::from_center_size(cell.center(), vec2((sw - 4.0) * scale, bar_h));
-            let base = if b.n < shown.n { t.muted } else { t.bg3 };
-            let c = widgets::tween_color(ui.ctx(), resp.id.with("bg"), if on { t.accent } else { base }, 0.18, widgets::css_ease);
-            p.rect_filled(bar, cr(bar_h / 2.0), c);
-            if resp.clicked() {
-                st.viewing = if b.n == latest.n { None } else { Some(b.n) };
-            }
-        }
-        if live {
-            // `.step.next::before { background: var(--muted); animation: pulse 1.4s infinite }`
-            // (opacity 1 → 0.4 at 50% → 1, `ease` per half).
-            let cell = Rect::from_min_size(pos2(sr.left() + builds.len() as f32 * sw, sr.center().y - 14.0), vec2(sw, 28.0));
-            let _ = ui.interact(cell, bid.with("next"), Sense::hover()).on_hover_text("Ploceus is working on the next build");
-            let now = ctx.input(|i| i.time);
-            let born = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(bid.with("next-born"), || now));
-            let ph = (widgets::elapsed(&ctx, born) / 1.4).fract();
-            let half = if ph < 0.5 { ph * 2.0 } else { 2.0 - ph * 2.0 };
-            let a = 1.0 - 0.6 * widgets::css_ease(half);
-            let bar = Rect::from_center_size(cell.center(), vec2(sw - 4.0, 5.0));
-            p.rect_filled(bar, cr(2.5), t.muted.gamma_multiply(a));
-            ctx.request_repaint();
-        } else {
-            ctx.data_mut(|d| d.remove::<f64>(bid.with("next-born")));
-        }
-    }
-    y += head_h;
-    if dk > 0.0 {
-        // Detail: changed parts with pictures, then the checks. Clipped to the
-        // part of it slid open; while it closes the old contents stay.
-        let mut dui = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("build-detail"));
-        let mut clip = r.intersect(ui.clip_rect());
-        clip.max.y = clip.max.y.min(y + detail_h);
-        dui.set_clip_rect(clip);
-        let ui = &mut dui;
-        let p = ui.painter().clone();
-        let at = opened_at.unwrap_or(f64::NEG_INFINITY);
-        // `.bd-inner { in:fade 160ms }`.
-        let inner_k = if open { widgets::play(&ctx, at, 0.0, 0.16, widgets::linear) } else { 1.0 };
-        let pk = |delay: f32, dur: f32, curve: fn(f32) -> f32| if open { widgets::play(&ctx, at, delay, dur, curve) } else { 1.0 };
-        let mut p = p;
-        p.multiply_opacity(inner_k);
-        widgets::hline(&p, inner.left(), inner.right(), y + 0.5, t.line);
-        y += 12.0;
-        let mut x = inner.left();
-        for (i, (name, what)) in shown.changed.iter().enumerate() {
-            let Some(row) = rows.iter().find(|r| r.name == *name) else { continue };
-            // `.bd-part { in:fly y 12, delay 60 + i·80ms, 320ms cubicOut }`.
-            let fk = pk(0.06 + i as f32 * 0.08, 0.32, widgets::cubic_out);
-            let mut pp = p.clone();
-            pp.multiply_opacity(fk);
-            let dy = 12.0 * (1.0 - fk);
-            let pic = Rect::from_min_size(pos2(x, y + dy), vec2(140.0, 100.0));
-            pp.rect(pic, cr(12.0), t.viewer, Stroke::new(1.0, t.line), StrokeKind::Inside);
-            if let Some((tex, size)) = st.previews.get(&(project.model, u32::from_be_bytes(project.theme.to_array()), *name)) {
-                // `pic-in 500ms var(--ease)`: from opacity 0 and scale 1.12.
-                let ik = pk(0.0, 0.5, widgets::ease);
-                let s = ((pic.width() - 16.0) / size.x).min((pic.height() - 16.0) / size.y) * (1.12 - 0.12 * ik);
-                pp.with_clip_rect(pic.intersect(clip)).image(*tex, Rect::from_center_size(pic.center(), *size * s), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(ik));
-            }
-            widgets::text(ui, &pp, pos2(x, pic.bottom() + 6.0 + 9.0), Align2::LEFT_CENTER, &row.label, sans(13.0, 650), t.text);
-            widgets::text(ui, &pp, pos2(x, pic.bottom() + 6.0 + 18.0 + 8.0), Align2::LEFT_CENTER, what, sans(12.0, 400), t.text2);
-            x += 150.0;
-        }
-        if shown.changed.is_empty() {
-            // No part pictures (the first build, an error, nothing changed): what it did and
-            // the problems it reported, in the same space.
-            let (n, first) = &shown.problems;
-            let mut lines = vec![(shown.change.clone(), t.text, sans(13.0, 650))];
-            lines.push((if *n == 0 { "No errors or warnings".to_string() } else { format!("{n} problem{}", if *n == 1 { "" } else { "s" }) }, t.text2, sans(12.0, 500)));
-            for l in first {
-                lines.push((l.clone(), if l.starts_with("error") { t.bad } else { t.warn }, sans(12.0, 400)));
-            }
-            let mut ly = y;
-            for (s, c, f) in lines {
-                let g = ui.painter().layout(s, f, c, inner.width());
-                let gh = g.size().y;
-                if ly + gh > y + 150.0 {
-                    break;
-                }
-                p.galley(pos2(inner.left(), ly), g, c);
-                ly += gh + 4.0;
-            }
-        }
-        y += 100.0 + 6.0 + 18.0 + 16.0 + 10.0;
-        widgets::hline(&p, inner.left(), inner.right(), y + 0.5, t.line);
-        y += 10.0;
-        // `.bd-foot { in:fade delay 160ms, 240ms }`.
-        let mut p = p.clone();
-        p.multiply_opacity(pk(0.16, 0.24, widgets::linear));
-        if let Some((passed, total)) = shown.checks {
-            let c = pos2(inner.left() + 13.0, y + 15.0);
-            let rr = 11.0 * 26.0 / 30.0;
-            p.circle_stroke(c, rr, Stroke::new(4.0 * 26.0 / 30.0, t.bg3));
-            // `ring-in 700ms var(--ease) 200ms`: the arc draws itself.
-            let frac = passed as f32 / total as f32 * pk(0.2, 0.7, widgets::ease);
-            let pts: Vec<Pos2> = (0..=48)
-                .map(|i| {
-                    let a = -std::f32::consts::FRAC_PI_2 + i as f32 / 48.0 * frac * std::f32::consts::TAU;
-                    c + vec2(a.cos(), a.sin()) * rr
-                })
-                .collect();
-            if frac > 0.0 {
-                p.add(Shape::line(pts, Stroke::new(4.0 * 26.0 / 30.0, if passed < total { t.warn } else { t.ok })));
-            }
-            let txt = if passed < total { format!("{passed} of {total} checks pass") } else { format!("All {total} checks pass") };
-            widgets::text(ui, &p, pos2(inner.left() + 36.0, c.y), Align2::LEFT_CENTER, &txt, sans(12.5, 600), t.text);
-        }
-    }
-}
-
 // ---------------------------------------------------------------- parts
 
 /// The gap holding the rule between the printed parts and the references.
@@ -1585,7 +1426,9 @@ fn parts_card(
     open_features: &mut HashSet<(u32, &'static str)>,
     previews: &HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
     project: &data::Project,
-) {
+    lit: Option<&Target>,
+) -> Option<Target> {
+    let mut on = None;
     let id = ui.scope_id().with("parts");
     // `.parts`: width 240ms, padding and radius 200ms (`--ease`); the list's
     // height 240ms `--ease` and opacity 160ms ease-out opening, 220ms and 100ms
@@ -1645,7 +1488,7 @@ fn parts_card(
         *expanded = Some(!open);
     }
     if kh <= 0.0 && ko <= 0.0 {
-        return;
+        return None;
     }
 
     // The list scrolls past half the workspace's height.
@@ -1673,7 +1516,12 @@ fn parts_card(
         let feats = &row.features;
         let resp = lui.interact(rr, id.with(("row", row.name)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if off { "Show part" } else { "Hide part" });
         // `.part { transition: background 0.15s, opacity 0.2s }`.
-        let hv = widgets::anim_with(&lui, resp.id.with("bg"), resp.hovered(), 0.15, widgets::css_ease);
+        if resp.hovered() && !off {
+            on = Some(Target { part: row.name, feature: None });
+        }
+        // (Its row shows too when it is what the pointer is on in the view.)
+        let mine = lit.is_some_and(|l| l.part == row.name && (l.feature.is_none() || !open_features.contains(&(project.id, row.name))));
+        let hv = widgets::anim_with(&lui, resp.id.with("bg"), resp.hovered() || mine, 0.15, widgets::css_ease);
         if hv > 0.0 {
             lp.rect_filled(rr.shrink2(vec2(0.0, 1.5)), cr(14.0), alpha(t.accent_bg, hv));
         }
@@ -1738,7 +1586,11 @@ fn parts_card(
             for (i, f) in feats.iter().enumerate() {
                 let fr = Rect::from_min_size(pos2(list.left() + 52.0, fy), vec2(list.width() - 52.0, 26.0));
                 let fresp = lui.interact(fr.intersect(clip), id.with(("feat", row.name, i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-                let fh = widgets::hover_css(&lui, &fresp);
+                if fresp.hovered() && !off {
+                    on = Some(Target { part: row.name, feature: Some(f.clone()) });
+                }
+                let mine = lit.is_some_and(|l| l.part == row.name && l.feature.as_deref() == Some(f));
+                let fh = widgets::anim_with(&lui, fresp.id.with("bg"), fresp.hovered() || mine, 0.15, widgets::css_ease);
                 if fh > 0.0 {
                     fp.rect_filled(fr, cr(9.0), alpha(t.accent_bg, fh));
                 }
@@ -1750,6 +1602,7 @@ fn parts_card(
             y += full * fk;
         }
     }
+    on
 }
 
 // ---------------------------------------------------------------- real files
@@ -1778,11 +1631,12 @@ fn direction(n: Vec3) -> String {
     format!("({:.2}, {:.2}, {:.2})", n.x, n.y, n.z)
 }
 
-/// The build state of a file over the view: building, errors (the last good
-/// build stays shown), or the file changed under unsaved edits. Returns its height.
+/// The build state of a file over the view: building, a first build with errors, or the
+/// file changed under unsaved edits. Errors with a good build on screen say nothing here: the
+/// Code tab has them. Returns its height.
 fn status_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, ds: &DocStatus, actions: &mut Vec<Action>) -> Option<f32> {
     let now = ui.input(|i| i.time);
-    let errors = ds.latest.as_ref().map(|b| b.errors).unwrap_or(0);
+    let errors = if ds.shown { 0 } else { ds.latest.as_ref().map(|b| b.errors).unwrap_or(0) };
     let building = ds.building.filter(|at| now - at > 0.25);
     if let Some(at) = ds.building {
         if now - at <= 0.25 {
@@ -1798,7 +1652,7 @@ fn status_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, ds: &DocStatus, actio
             Some(k) => format!("{}:{}: {}", b.files[k].0, d.line, d.message),
             None => format!("line {}: {}", d.line, d.message),
         }).unwrap_or_default();
-        let title = format!("{errors} error{}{}", if errors == 1 { "" } else { "s" }, if ds.shown { " · showing the last good build" } else { " · nothing built yet" });
+        let title = format!("{errors} error{} · what failed is missing", if errors == 1 { "" } else { "s" });
         (icons::TRIANGLE_ALERT, t.bad, title, first)
     } else if ds.conflict {
         (icons::CIRCLE_ALERT, t.warn, "File changed on disk".to_string(), "Your unsaved edits are kept; revert in the Code tab to take the file.".to_string())

@@ -228,11 +228,11 @@ const FLOAT_PAD: f32 = 8.0;
 const FLOAT_MIN: egui::Vec2 = vec2(340.0, 320.0);
 
 /// Where the floating chat is: as it was left, kept whole inside `body`; at first on the right,
-/// clear of the view cube above it and the builds strip below.
+/// clear of the view cube above it.
 fn float_rect(kept: Option<[f32; 4]>, body: Rect) -> Rect {
     let [x, y, w, h] = kept.unwrap_or_else(|| {
         let h = (body.height() - 270.0).clamp(FLOAT_MIN.y, 640.0);
-        [body.width() - 400.0 - 16.0, (body.height() - 86.0 - h).max(66.0), 400.0, h]
+        [body.width() - 400.0 - 16.0, (body.height() - 16.0 - h).max(66.0), 400.0, h]
     });
     let size = vec2(w.clamp(FLOAT_MIN.x, (body.width() - 16.0).max(FLOAT_MIN.x)), h.clamp(FLOAT_MIN.y, (body.height() - 16.0).max(FLOAT_MIN.y)));
     let at = vec2(x.min(body.width() - size.x - 8.0).max(8.0), y.min(body.height() - size.y - 8.0).max(8.0));

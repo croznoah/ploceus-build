@@ -272,9 +272,6 @@ impl App {
                     if tab == "browser" {
                         e.hidden.remove("browser");
                     }
-                    if tab == "params" {
-                        e.model.params_open = true;
-                    }
                 }
                 match s {
                     "model-measure" => e.model.measuring = true,
@@ -332,7 +329,6 @@ impl App {
             id,
             title,
             theme: crate::theme::design_theme(&path),
-            working: false,
             model: doc.kind(),
             canvas: [220.0, 220.0, 250.0],
             bed: false,

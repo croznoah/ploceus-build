@@ -16,8 +16,6 @@ pub struct Project {
     pub id: u32,
     pub title: String,
     pub theme: Color32,
-    /// Ploceus is changing the design (params lock their fields). Nothing sets it yet.
-    pub working: bool,
     pub model: ModelKind,
     /// Build volume w × d × h in mm.
     pub canvas: [f32; 3],

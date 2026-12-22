@@ -38,7 +38,6 @@ mod lucide;
 mod model_view;
 mod models;
 mod momentum;
-mod params;
 mod prefs;
 mod properties;
 mod providers;
@@ -48,6 +47,7 @@ mod settings;
 mod simulation;
 mod theme;
 mod tutorial;
+mod tween;
 mod viewer;
 mod widgets;
 

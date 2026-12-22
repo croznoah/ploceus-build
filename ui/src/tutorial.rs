@@ -84,7 +84,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "History",
         icon: icons::HISTORY,
         title: "Compare weight and stiffness",
-        text: "Switch between two thicknesses under the same load. In your design, press P for Parameters or ask Ploceus to change it; the checks run again on every build. Restore an earlier version in History.",
+        text: "Switch between two thicknesses under the same load. In your design, ask Ploceus to change it; the checks run again on every build. Restore an earlier version in History.",
         prompt: "Thicken the arm to 12 mm. How much deflection do we save for the extra mass?",
     },
     Lesson {

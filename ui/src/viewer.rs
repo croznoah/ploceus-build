@@ -22,8 +22,10 @@ const SHADOW_TAPS: usize = 16;
 const MAX_PARTS: usize = 48;
 /// Faces drawn again highlighted (picked, hovered, measured).
 const MAX_HIGHLIGHTS: usize = 6;
-/// The base slot, the shadow taps, the parts, the bed and the highlights.
-const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS;
+/// Groups of faces lit together (a feature under the pointer, and those fading after it).
+const MAX_GLOWS: usize = 4;
+/// The base slot, the shadow taps, the parts, the bed, the highlights and the glows.
+const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + MAX_GLOWS;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -558,6 +560,8 @@ pub struct RenderOpts {
     pub opacity: Vec<(&'static str, f32)>,
     /// B-rep faces of real parts drawn again in a colour: part, face, colour, amount.
     pub highlights: Vec<(&'static str, u32, Color32, f32)>,
+    /// Faces of a part lit as one: part, faces, colour, amount. Seen even where the part is faint.
+    pub glows: Vec<(&'static str, Vec<u32>, Color32, f32)>,
 }
 
 fn part_opacity(o: &RenderOpts, name: &str) -> f32 {
@@ -583,6 +587,7 @@ impl Default for RenderOpts {
             bed_at: None,
             opacity: vec![],
             highlights: vec![],
+            glows: vec![],
             wire: false,
             field: None,
         }
@@ -866,6 +871,20 @@ impl Renderer {
         // Highlighted faces: the part's own slot, tinted.
         let hl_base = 1 + SHADOW_TAPS + MAX_PARTS + 1;
         let mut highlights: Vec<(usize, u32, u32, &GpuPart)> = vec![];
+        for (k, (name, faces, c, amount)) in o.glows.iter().take(MAX_GLOWS).enumerate() {
+            let Some((i, gp)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *name) else { continue };
+            if o.hidden.contains(name) {
+                continue;
+            }
+            let mut u: Uniforms = bytemuck::pod_read_unaligned(&slots[(1 + SHADOW_TAPS + i.min(MAX_PARTS - 1)) * SLOT as usize..][..std::mem::size_of::<Uniforms>()]);
+            let l = lin(*c, 1.0);
+            u.tint = [l[0], l[1], l[2], *amount];
+            // As it fades out, a faint part's feature goes with the part.
+            u.fade[0] = u.fade[0].max(amount.min(1.0).sqrt());
+            let slot = hl_base + MAX_HIGHLIGHTS + k;
+            put(&mut slots, slot, &u);
+            highlights.extend(gp.faces.iter().filter(|f| faces.contains(&f.0)).map(|&(_, first, n)| (slot, first, n, gp)));
+        }
         for (k, (name, face, c, amount)) in o.highlights.iter().take(MAX_HIGHLIGHTS).enumerate() {
             let Some((i, gp)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *name) else { continue };
             let Some(&(_, first, n)) = gp.faces.iter().find(|f| f.0 == *face) else { continue };

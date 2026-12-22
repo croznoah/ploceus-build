@@ -15,7 +15,7 @@ use ploceus_eval::motion::JointKind;
 use crate::app::App;
 use crate::data::ModelKind;
 use crate::icons;
-use crate::params::{Ease, ease_at, slow, tween_mount, tween_on};
+use crate::tween::{Ease, ease_at, slow, tween_mount, tween_on};
 use crate::theme::{alpha, mono, sans};
 use crate::widgets::{self, cr, galley, galley_elide, lerp_color, put, theme};
 
