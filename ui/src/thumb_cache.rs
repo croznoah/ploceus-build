@@ -11,7 +11,7 @@ use std::sync::Arc;
 use egui::{TextureHandle, TextureId, Vec2};
 
 /// Bump when the renderer's look changes, so older pictures are not reused.
-const LOOK: &str = "1";
+const LOOK: &str = "2";
 
 /// What keeps a preview's texture alive: the render target it was drawn into,
 /// or the texture it was loaded into from disk.
@@ -21,7 +21,8 @@ pub enum Keep {
     Handle(#[allow(dead_code)] TextureHandle),
 }
 
-/// A preview ready to draw: its texture, its size in points, and what keeps it.
+/// A preview ready to draw: its texture, the design's size in points (the texture has room for the
+/// shadow around it, see `viewer::thumb_rect`), and what keeps it.
 #[derive(Clone)]
 pub struct Pic {
     pub tex: TextureId,
@@ -61,8 +62,8 @@ pub fn key(parts: &[&[u8]]) -> String {
     format!("{h:016x}")
 }
 
-/// The preview stored under `key`, as a texture `height_pt` points tall.
-pub fn load(ctx: &egui::Context, key: &str, height_pt: f32) -> Option<Pic> {
+/// The preview stored under `key`, rendered with its longer side `size_pt` points.
+pub fn load(ctx: &egui::Context, key: &str, size_pt: f32) -> Option<Pic> {
     let img = image::open(dir().join(format!("{key}.png"))).ok()?.to_rgba8();
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
@@ -71,7 +72,9 @@ pub fn load(ctx: &egui::Context, key: &str, height_pt: f32) -> Option<Pic> {
     // The bytes are exactly what the render target held, which egui samples as is.
     let ci = egui::ColorImage::from_rgba_premultiplied([w as usize, h as usize], img.as_raw());
     let handle = ctx.load_texture(format!("thumb-{key}"), ci, egui::TextureOptions::LINEAR);
-    Some(Pic { tex: handle.id(), size: egui::vec2(height_pt * w as f32 / h as f32, height_pt), keep: Keep::Handle(handle) })
+    let pad = 2.0 * crate::viewer::THUMB_PAD;
+    let size = egui::vec2(w as f32, h as f32) * ((size_pt + pad) / w.max(h) as f32) - Vec2::splat(pad);
+    Some(Pic { tex: handle.id(), size, keep: Keep::Handle(handle) })
 }
 
 /// Keep the preview in `target` under `key` (written off the UI thread).

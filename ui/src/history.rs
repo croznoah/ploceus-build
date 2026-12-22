@@ -923,7 +923,7 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             put(&p, pos2(bx + 22.0, wc), Align2::LEFT_CENTER, g);
 
             // The rendering.
-            let mut pt = p.with_clip_rect(th.intersect(p.clip_rect()));
+            let mut pt = p.clone();
             if sys {
                 pt.multiply_opacity(0.85);
             }

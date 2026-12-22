@@ -176,13 +176,12 @@ pub fn design_thumb(app: &mut App, pr: &Project) -> Thumb {
 }
 
 /// Draw `thumb` fitted in `rect` (`glyph`: the placeholder's size). Every
-/// preview in the app is drawn through here: never on a tile, just the design.
+/// preview in the app is drawn through here: never on a tile, just the design, which
+/// fills `rect` (its shadow falls outside).
 pub fn paint_thumb(p: &egui::Painter, thumb: Thumb, rect: Rect, glyph: f32) {
     match thumb {
         Thumb::Image(tex, ts) => {
-            let s = (rect.width() / ts.x).min(rect.height() / ts.y);
-            let r = Rect::from_center_size(rect.center(), ts * s);
-            p.image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            p.image(tex, crate::viewer::thumb_rect(ts, rect), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
         Thumb::Placeholder(th) => placeholder(p, th, rect, glyph),
         Thumb::Loading(th) => {

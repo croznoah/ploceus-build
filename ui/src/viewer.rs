@@ -352,6 +352,8 @@ struct GpuPart {
     reference: bool,
     lo: Vec3,
     hi: Vec3,
+    /// The points that can be outermost in a thumbnail (see [`outline`]).
+    outline: Vec<Vec3>,
     tris: wgpu::Buffer,
     tri_n: u32,
     edges: wgpu::Buffer,
@@ -738,6 +740,7 @@ impl Renderer {
                         reference: p.reference,
                         lo: plo,
                         hi: phi,
+                        outline: outline(p),
                         tri_n: verts.len() as u32,
                         tris: buffer(device, &verts),
                         edge_n: edges.len() as u32,
@@ -1229,60 +1232,89 @@ impl View {
     }
 }
 
+/// Room around a thumbnail's design for its drop shadow, in points at the size it is rendered.
+/// It is outside the picture's size: whoever draws it lets it spill over ([`thumb_rect`]).
+pub const THUMB_PAD: f32 = 10.0;
+
+/// Where to draw a thumbnail of `size` so that the design itself fills `rect` as far as its shape
+/// allows, touching two opposite sides and centred between the others.
+pub fn thumb_rect(size: egui::Vec2, rect: egui::Rect) -> egui::Rect {
+    let s = (rect.width() / size.x).min(rect.height() / size.y);
+    egui::Rect::from_center_size(rect.center(), size * s).expand(THUMB_PAD * s)
+}
+
+/// The few points of a part that can be outermost, on any side, when a thumbnail's camera looks at
+/// it: the furthest along each side's direction, leant by the angles perspective can see it at.
+fn outline(p: &ModelPart) -> Vec<Vec3> {
+    let fwd = -Camera::iso().dir();
+    let right = fwd.cross(Vec3::Z).normalize();
+    let up = right.cross(fwd);
+    let dirs: Vec<Vec3> = [right, -right, up, -up].iter().flat_map(|&s| (0..9).map(move |i| (i as f32 * 2.5).to_radians()).map(move |a| s * a.cos() - fwd * a.sin())).collect();
+    let mut best = vec![(f32::MIN, Vec3::ZERO); dirs.len()];
+    for v in p.meshes.iter().flat_map(|(m, _)| m.tris.iter().flatten()) {
+        for (b, d) in best.iter_mut().zip(&dirs) {
+            let k = v.dot(*d);
+            if k > b.0 {
+                *b = (k, *v);
+            }
+        }
+    }
+    best.into_iter().filter(|b| b.0 > f32::MIN).map(|b| b.1).collect()
+}
+
+/// A thumbnail's camera and size in pixels, for a design with these outermost points: its longer
+/// side is `size_pt` points, and [`THUMB_PAD`] is left around it.
+fn frame_thumb(points: &[Vec3], size_pt: f32, ppp: f32) -> (Camera, [u32; 2]) {
+    let (lo, hi) = points.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    let mut cam = Camera::iso();
+    cam.fit(lo, hi, 1.0, 1.0);
+    let ext = |cam: &Camera| {
+        let vp = cam.view_proj(1.0);
+        points.iter().fold((glam::Vec2::splat(f32::MAX), glam::Vec2::splat(f32::MIN)), |(a, b), p| {
+            let n = vp.project_point3(*p).truncate();
+            (a.min(n), b.max(n))
+        })
+    };
+    // In a square view: centre the outline and move in until its longer side fills the picture,
+    // repeating because perspective shifts it as the camera moves.
+    let full = size_pt + 2.0 * THUMB_PAD;
+    let centre = |cam: &mut Camera| {
+        for _ in 0..3 {
+            let (a, b) = ext(cam);
+            let c = (a + b) / 2.0;
+            cam.pan(-c.x * 500.0, c.y * 500.0, 1000.0);
+        }
+    };
+    for _ in 0..6 {
+        centre(&mut cam);
+        let (a, b) = ext(&cam);
+        cam.dist *= ((b - a).max_element() / 2.0 * full / size_pt).max(1e-3);
+    }
+    centre(&mut cam);
+    // Then cut the shorter side down to the outline.
+    let (a, b) = ext(&cam);
+    let side = full * ppp;
+    let px = |d: f32| ((d / 2.0 * side + 2.0 * THUMB_PAD * ppp).round() as u32).max(1);
+    let size = [px(b.x - a.x), px(b.y - a.y)];
+    let half = (cam.fov / 2.0).to_radians().tan();
+    // (`fov` is the narrower side's: see `vfov`.)
+    cam.fov = 2.0 * (half * size[0].min(size[1]) as f32 / side).atan().to_degrees();
+    (cam, size)
+}
+
 impl Renderer {
-    /// Render a cropped, transparent thumbnail of a design with a soft drop shadow
-    /// (CSS `drop-shadow(0 9px 7px #231f3824)` at 1x). Returns its target and size in points.
-    pub fn thumbnail(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, height_pt: f32, ppp: f32) -> (Target, egui::Vec2) {
-        self.thumbnail_of(rs, kind, theme, height_pt, ppp, None)
+    /// Render a transparent thumbnail of a design, cropped to its outline, with a soft drop shadow
+    /// (CSS `drop-shadow(0 9px 7px #231f3824)` at 1x) in the [`THUMB_PAD`] around it. Its longer side
+    /// is `size_pt` points. Returns its target and the design's size in points, without the pad.
+    pub fn thumbnail(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, size_pt: f32, ppp: f32) -> (Target, egui::Vec2) {
+        self.thumbnail_of(rs, kind, theme, size_pt, ppp, None)
     }
 
     /// A thumbnail of one part (the parts list), or of the whole design.
-    pub fn thumbnail_of(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, height_pt: f32, ppp: f32, solo: Option<&str>) -> (Target, egui::Vec2) {
-        self.model(&rs.device, kind, theme);
-        let (lo, hi) = match solo {
-            Some(name) => {
-                let m = &self.models[&(kind, u32::from_be_bytes(theme.to_array()))];
-                let p = m.parts.iter().find(|p| p.name == name).expect("part");
-                (p.lo, p.hi)
-            }
-            None => self.bounds(kind, theme).unwrap(),
-        };
-        let mut cam = Camera::iso();
-        cam.fit(lo, hi, 1.0, 1.0);
-        let corners: Vec<Vec3> = (0..8).map(|i| vec3(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z })).collect();
-        let ext = |cam: &Camera| {
-            let vp = cam.view_proj(1.0);
-            let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
-            for c in &corners {
-                let p = vp * c.extend(1.0);
-                let n = p.truncate() / p.w;
-                x0 = x0.min(n.x);
-                x1 = x1.max(n.x);
-                y0 = y0.min(n.y);
-                y1 = y1.max(n.y);
-            }
-            (x0, x1, y0, y1)
-        };
-        // Centre the projected box and move in until it fills the height, repeating
-        // because perspective shifts the box as the camera moves. The target then
-        // takes the box's aspect. The margin leaves room for the shadow and blur.
-        let margin = 1.0 + 16.0 / height_pt;
-        let centre = |cam: &mut Camera| {
-            for _ in 0..3 {
-                let (x0, x1, y0, y1) = ext(cam);
-                cam.pan(-(x0 + x1) / 2.0 * 500.0, (y0 + y1) / 2.0 * 500.0, 1000.0);
-            }
-        };
-        for _ in 0..6 {
-            centre(&mut cam);
-            let (_, _, y0, y1) = ext(&cam);
-            cam.dist *= (y1 - y0) / 2.0 * margin;
-        }
-        centre(&mut cam);
-        let (x0, x1, y0, y1) = ext(&cam);
-        let aspect = ((x1 - x0) / (y1 - y0)).max(0.2);
-        let h_px = (height_pt * ppp).round() as u32;
-        let w_px = (h_px as f32 * aspect).round() as u32;
+    pub fn thumbnail_of(&mut self, rs: &egui_wgpu::RenderState, kind: ModelKind, theme: Color32, size_pt: f32, ppp: f32, solo: Option<&str>) -> (Target, egui::Vec2) {
+        // (What is drawn below: one part, or all but the references.)
+        let points: Vec<Vec3> = self.model(&rs.device, kind, theme).parts.iter().filter(|p| solo.map_or(!p.reference, |n| p.name == n)).flat_map(|p| p.outline.iter().copied()).collect();
+        let (cam, [w_px, h_px]) = frame_thumb(if points.is_empty() { &[Vec3::ZERO, Vec3::ONE] } else { &points }, size_pt, ppp);
         let mut target = None;
         // Reference parts (a downtube, a motor) stay out of thumbnails.
         let parts = &self.models[&(kind, u32::from_be_bytes(theme.to_array()))].parts;
@@ -1297,6 +1329,28 @@ impl Renderer {
             ..Default::default()
         };
         self.render(rs, &mut target, [w_px, h_px], kind, theme, &cam, &o);
-        (target.unwrap(), egui::vec2(height_pt * aspect, height_pt))
+        (target.unwrap(), egui::vec2(w_px as f32, h_px as f32) / ppp - egui::Vec2::splat(2.0 * THUMB_PAD))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tall, flat, wide and round designs all touch the picture's sides, less the shadow's room.
+    #[test]
+    fn thumbnails_fit_the_outline() {
+        let boxed = |x: f32, y: f32, z: f32| (0..8).map(|i| vec3(if i & 1 == 0 { 0.0 } else { x }, if i & 2 == 0 { 0.0 } else { y }, if i & 4 == 0 { 0.0 } else { z })).collect::<Vec<_>>();
+        for (points, tall) in [(boxed(6.0, 6.0, 120.0), true), (boxed(200.0, 200.0, 2.0), false), (boxed(300.0, 5.0, 5.0), false), (boxed(20.0, 20.0, 20.0), true)] {
+            let (cam, [w, h]) = frame_thumb(&points, 64.0, 2.0);
+            assert_eq!(w.max(h), 168, "the longer side: 64 pt and the pad at 2x");
+            assert_eq!(h >= w, tall, "{w}x{h}");
+            let vp = cam.view_proj(w as f32 / h as f32);
+            let at: Vec<glam::Vec2> = points.iter().map(|p| (vp.project_point3(*p).truncate() * 0.5 + 0.5) * glam::vec2(w as f32, h as f32)).collect();
+            let (lo, hi) = at.iter().fold((at[0], at[0]), |(a, b), p| (a.min(*p), b.max(*p)));
+            for (gap, side) in [(lo.x, "left"), (lo.y, "bottom"), (w as f32 - hi.x, "right"), (h as f32 - hi.y, "top")] {
+                assert!((gap - 20.0).abs() < 0.8, "{side} of {w}x{h}: {gap} px");
+            }
+        }
     }
 }

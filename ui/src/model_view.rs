@@ -1482,8 +1482,7 @@ fn parts_card(
         // Preview 34×32.
         let pr = Rect::from_min_size(pos2(rr.left() + 6.0, rr.center().y - 16.0), vec2(34.0, 32.0));
         if let Some((tex, size)) = previews.get(&(project.model, key_theme, row.name)) {
-            let s = (pr.width() / size.x).min(pr.height() / size.y);
-            lp.image(*tex, Rect::from_center_size(pr.center(), *size * s), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(fade));
+            lp.image(*tex, viewer::thumb_rect(*size, pr), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(fade));
         }
         let tx = pr.right() + 12.0;
         let right_pad = if with_features { 40.0 } else { 12.0 };
