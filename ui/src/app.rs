@@ -143,7 +143,6 @@ impl App {
         // only when the agent or the Browser tab needs it).
         crate::browser_setup::start(ctx);
         crate::browser_engine::engine().set_context(ctx);
-        crate::agent_tools::set_context(ctx);
         let mut app = Self {
             mode: crate::prefs::get().theme,
             // Designs come from `.weave` files only (Home's Open/New design, the recent list, the command line).

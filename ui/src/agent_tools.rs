@@ -1,7 +1,6 @@
 //! The agent's tools that live in the app: the research browser (`web_search`,
-//! `browser_open`, `browser_read`, `browser_action`, `download`), pictures
-//! (`view_image`, `compare`, `rectify`, in `agent_tools/images.rs`) and
-//! `plan_parts`, the boxes drawn on the model canvas before the parts exist.
+//! `browser_open`, `browser_read`, `browser_action`, `download`) and
+//! pictures (`view_image`, `compare`, `rectify`, in `agent_tools/images.rs`).
 //!
 //! The agent (Claude Code, run by the sidecar in `ui/agent/`) reaches them as the
 //! MCP server `app` (tools `mcp__app__<name>`) over HTTP on 127.0.0.1, beside its shell. The app starts
@@ -294,9 +293,6 @@ pub struct Reply {
 }
 
 impl Reply {
-    pub fn text(s: impl Into<String>) -> Reply {
-        Reply { text: s.into(), ..Default::default() }
-    }
     pub fn error(s: impl Into<String>) -> Reply {
         Reply { text: s.into(), error: true, ..Default::default() }
     }
@@ -354,7 +350,6 @@ fn call(ctx: &Ctx, name: &str, a: &Value) -> Reply {
         "view_image" => images::view_image(ctx, a),
         "compare" => images::compare(ctx, a),
         "rectify" => images::rectify(ctx, a),
-        "plan_parts" => plan_parts(ctx, a),
         _ => Reply::error(format!("Unknown tool {name}")),
     }
 }
@@ -420,86 +415,6 @@ fn unique_name(ctx: &Ctx, name: String) -> String {
 
 pub fn which(tool: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(tool).is_file()))
-}
-
-// ------------------------------------------------------------------ plan_parts
-
-/// A part the agent plans: a labelled box until a part of that name is built.
-#[derive(Clone, Debug)]
-pub struct Planned {
-    pub name: String,
-    pub label: String,
-    pub size: [f32; 3],
-    pub center: [f32; 3],
-    pub reference: bool,
-}
-
-/// Plans by design file (the design folder joined with its file).
-fn plans() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Vec<Planned>>> {
-    static P: OnceLock<Mutex<HashMap<PathBuf, Vec<Planned>>>> = OnceLock::new();
-    P.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The plan for this design file, if the agent made one.
-pub fn plan_for(file: &Path) -> Vec<Planned> {
-    let plans = plans();
-    if plans.is_empty() {
-        return vec![];
-    }
-    plans.get(&key(file)).cloned().unwrap_or_default()
-}
-
-/// The sidecar names the design folder resolved: the app may hold it through a link.
-fn key(file: &Path) -> PathBuf {
-    file.parent().and_then(|d| d.canonicalize().ok()).zip(file.file_name()).map_or_else(|| file.to_path_buf(), |(d, n)| d.join(n))
-}
-
-fn plan_parts(ctx: &Ctx, a: &Value) -> Reply {
-    let Some(design) = &ctx.design else { return Reply::error("Planning needs the chat's design folder.") };
-    set_plan(&design.join(&ctx.file), &a["parts"])
-}
-
-/// Show `parts` (plan_parts' list) as the plan of the design `file`; an empty list clears it.
-/// Also the screenshot hook `PLOCEUS_ACT=plan:<parts.json>`.
-pub fn set_plan(file: &Path, parts: &Value) -> Reply {
-    let num3 = |v: &Value| -> Option<[f32; 3]> {
-        let a = v.as_array()?;
-        (a.len() == 3).then(|| [0, 1, 2].map(|i| a[i].as_f64().unwrap_or(0.0) as f32))
-    };
-    let mut planned = vec![];
-    for p in parts.as_array().into_iter().flatten().take(24) {
-        let name = p["name"].as_str().unwrap_or("").trim().to_string();
-        let (Some(size), Some(center)) = (num3(&p["size"]), num3(&p["center"])) else {
-            return Reply::error(format!("Part {name:?} needs size and center, each [x, y, z] in mm."));
-        };
-        if name.is_empty() || size.iter().any(|v| !v.is_finite() || *v <= 0.0) || center.iter().any(|v| !v.is_finite()) {
-            return Reply::error(format!("Part {name:?} needs a name and a positive size."));
-        }
-        let label = p["label"].as_str().filter(|l| !l.trim().is_empty()).map(String::from).unwrap_or_else(|| name.replace('_', " "));
-        planned.push(Planned { name, label, size, center, reference: p["reference"].as_bool() == Some(true) });
-    }
-    if planned.is_empty() {
-        plans().remove(&key(file));
-        return Reply::text("Plan cleared from the canvas.");
-    }
-    let summary: Vec<String> = planned.iter().map(|p| format!("{} {} x {} x {} mm", p.name, fmt(p.size[0]), fmt(p.size[1]), fmt(p.size[2]))).collect();
-    plans().insert(key(file), planned);
-    if let Some(c) = CONTEXT.get() {
-        c.request_repaint();
-    }
-    Reply::text(format!("Shown on the canvas: {}. Each box gives way to the part of that name once it is built.", summary.join(", ")))
-}
-
-fn fmt(v: f32) -> String {
-    let r = (v * 10.0).round() / 10.0;
-    if r.fract() == 0.0 { format!("{}", r as i64) } else { format!("{r}") }
-}
-
-static CONTEXT: OnceLock<egui::Context> = OnceLock::new();
-
-/// Let tool calls repaint the window (a new plan to draw).
-pub fn set_context(ctx: &egui::Context) {
-    let _ = CONTEXT.set(ctx.clone());
 }
 
 // ------------------------------------------------------------------ the tool list
@@ -570,27 +485,6 @@ fn tools() -> Vec<Value> {
             }),
             &["image", "corners", "size_mm"],
         ),
-        tool(
-            "plan_parts",
-            "Show the user your plan on the model canvas before the geometry exists: each part as a labelled box at its planned size and place. Call it once the plan is settled, before writing the parts, and again if parts are added, removed or resized a lot. Use the part names you will write in the design, so each box gives way to its part once it is built. An empty list clears the plan.",
-            json!({
-                "parts": {
-                    "type": "array", "maxItems": 24,
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "name": {"type": "string", "description": "The part's name in the design, e.g. clamp_body."},
-                            "label": {"type": "string", "description": "Readable name, e.g. Clamp body."},
-                            "size": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Rough bounding box [x, y, z] in mm."},
-                            "center": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "Box centre [x, y, z] in mm, where the design will place it."},
-                            "reference": {"type": "boolean", "description": "True for a bought or existing object the design fits (a board, a phone, a desk)."}
-                        },
-                        "required": ["name", "size", "center"]
-                    }
-                }
-            }),
-            &["parts"],
-        ),
     ]
 }
 
@@ -622,7 +516,7 @@ mod tests {
         assert_eq!(status, 202);
         let (_, r) = post(&s.url, &s.token, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["web_search", "browser_open", "browser_read", "browser_action", "download", "view_image", "compare", "rectify", "plan_parts"]);
+        assert_eq!(names, ["web_search", "browser_open", "browser_read", "browser_action", "download", "view_image", "compare", "rectify"]);
     }
 
     #[test]
@@ -642,17 +536,5 @@ mod tests {
         ctx.save("refs/c.jpg", b"y").unwrap();
         assert!(work.path().join("refs/c.jpg").is_file() && design.path().join("refs/c.jpg").is_file());
         assert_eq!(unique_name(&ctx, "c.jpg".into()), "c-2.jpg");
-    }
-
-    #[test]
-    fn plans_by_design_file() {
-        let design = tempfile::tempdir().unwrap();
-        let ctx = Ctx { work: None, design: Some(design.path().into()), file: "design.weave".into(), attachments: None, docs: None };
-        let r = plan_parts(&ctx, &json!({"parts": [{"name": "base", "size": [80, 60, 4], "center": [0, 0, 2]}]}));
-        assert!(!r.error, "{}", r.text);
-        assert_eq!(plan_for(&design.path().join("design.weave"))[0].label, "base");
-        assert!(plan_parts(&ctx, &json!({"parts": [{"name": "x", "size": [0, 1, 1], "center": [0, 0, 0]}]})).error);
-        plan_parts(&ctx, &json!({"parts": []}));
-        assert!(plan_for(&design.path().join("design.weave")).is_empty());
     }
 }

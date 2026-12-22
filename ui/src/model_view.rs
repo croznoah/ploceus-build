@@ -200,14 +200,6 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 .filter_map(|(p, f)| Some((crate::real::intern(p), f.parse().ok()?)))
                 .collect();
         }
-        // `plan:<parts.json>`: the agent's plan_parts with that list, on the open design.
-        "plan" => {
-            if let Some(doc) = app.docs.get(&id) {
-                let parts = std::fs::read_to_string(arg).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-                eprintln!("[act] plan: {}", crate::agent_tools::set_plan(&doc.path, &parts).text);
-            }
-            return;
-        }
         "section" => st.section = if st.section.is_some() { None } else { Some(Section::default()) },
         "parts" => st.parts_expanded = Some(!st.parts_expanded.unwrap_or(true)),
         "layout" => st.layout = 1 - st.layout,
@@ -311,8 +303,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // A design opened from a file: its build on screen and the newest one.
     let real = crate::real::get(kind);
     let built = app.docs.get(&project.id).is_some_and(|d| d.builds_done > 0);
-    // The agent's plan (`plan_parts`): boxes for the parts it has not built yet.
-    let plan = app.docs.get(&project.id).map(|d| crate::agent_tools::plan_for(&d.path)).unwrap_or_default();
     let doc_status = app.docs.get(&project.id).map(|d| DocStatus {
         latest: d.latest.clone(),
         building: d.building(),
@@ -673,11 +663,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    let unbuilt: Vec<&crate::agent_tools::Planned> = plan.iter().filter(|p| !rows.iter().any(|r| r.name == p.name)).collect();
-    if !unbuilt.is_empty() {
-        draw_plan(ui, &t, ws, &cam, &unbuilt);
-    }
-
     // ------------------------------------------------ cursor
     // `viewer.js`: OrbitControls' `cursorStyle = "grab"` shows grab over the view
     // and grabbing while it orbits or pans. A face that can be picked (or
@@ -804,38 +789,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     if let Some(i) = app.take_pick("length-unit") {
         app.editor.model.unit = i;
-    }
-}
-
-/// The agent's planned parts as labelled wire boxes (reference objects in gray).
-fn draw_plan(ui: &Ui, t: &Theme, ws: Rect, cam: &crate::viewer::Camera, plan: &[&crate::agent_tools::Planned]) {
-    let p = ui.painter_at(ws);
-    let at = |v: Vec3| cam.project(v, ws.size()).map(|q| q + ws.min.to_vec2());
-    for b in plan {
-        let (c, h) = (Vec3::from(b.center), Vec3::from(b.size) / 2.0);
-        let colour = if b.reference { t.muted } else { t.accent };
-        let corner = |i: usize| c + h * vec3(if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 }, if i & 4 == 0 { -1.0 } else { 1.0 });
-        // Faint faces first, then the twelve edges.
-        for (a, b2, c2, d) in [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)] {
-            if let (Some(a), Some(b2), Some(c2), Some(d)) = (at(corner(a)), at(corner(b2)), at(corner(c2)), at(corner(d))) {
-                p.add(Shape::convex_polygon(vec![a, b2, c2, d], alpha(colour, 0.05), Stroke::NONE));
-            }
-        }
-        for i in 0..8usize {
-            for bit in [1, 2, 4] {
-                if i & bit == 0
-                    && let (Some(a), Some(b2)) = (at(corner(i)), at(corner(i | bit)))
-                {
-                    p.add(Shape::dashed_line(&[a, b2], Stroke::new(1.5, alpha(colour, 0.85)), 6.0, 4.0));
-                }
-            }
-        }
-        if let Some(top) = at(c + vec3(0.0, 0.0, h.z)) {
-            let g = crate::widgets::galley(ui, b.label.clone(), sans(12.0, 550), colour);
-            let r = Rect::from_center_size(top - vec2(0.0, 12.0), g.size() + vec2(12.0, 6.0));
-            p.rect_filled(r, cr(6.0), alpha(t.raised, 0.9));
-            p.galley(r.min + vec2(6.0, 3.0), g, colour);
-        }
     }
 }
 

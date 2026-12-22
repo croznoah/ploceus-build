@@ -197,7 +197,7 @@ impl Session {
         if let Some(f) = crate::endpoint::file() {
             cmd.env("PLOCEUS_ENDPOINT", f);
         }
-        // The app's own agent tools (browser, pictures, plan): `agent_tools.rs`.
+        // The app's own agent tools (browser, pictures): `agent_tools.rs`.
         if let Some(tools) = crate::agent_tools::server() {
             cmd.env("PLOCEUS_TOOLS_URL", &tools.url).env("PLOCEUS_TOOLS_TOKEN", &tools.token);
         }

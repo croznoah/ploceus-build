@@ -1287,10 +1287,6 @@ fn tool_view(name: &str, input: &serde_json::Value) -> (&'static str, String, St
                 "view_image" => ("view_image", "Inspecting".into(), base_name(&s("path")), None),
                 "compare" => ("compare", "Comparing".into(), format!("{} · {}", base_name(&s("image")), s("view")), None),
                 "rectify" => ("rectify", "Measuring".into(), base_name(&s("image")), None),
-                "plan_parts" => {
-                    let parts: Vec<String> = input["parts"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str().map(String::from)).collect();
-                    ("plan_parts", "Planning".into(), parts.join(", "), None)
-                }
                 other => ("tool", "Using".into(), other.to_string(), Some(serde_json::to_string_pretty(input).unwrap_or_default())),
             }
         }
@@ -3413,7 +3409,6 @@ fn action_icon(name: &str) -> &'static str {
         "render" => icons::BOX,
         "compare" => icons::SCAN_SEARCH,
         "rectify" => icons::RULER,
-        "plan_parts" => icons::BOX,
         "skill" => icons::BOOK_OPEN,
         "build" => icons::BOX,
         "glob" => icons::SEARCH,
@@ -3437,7 +3432,6 @@ fn verb(name: &str) -> &'static str {
         "render" => "Rendered",
         "compare" => "Compared",
         "rectify" => "Measured",
-        "plan_parts" => "Planned",
         "skill" => "Read skill",
         "build" => "Built",
         "glob" => "Listed",
@@ -3457,7 +3451,6 @@ fn phrase(name: &str, n: usize) -> String {
         "render" => ("rendered a view", "rendered {} views"),
         "compare" => ("made a comparison", "made {} comparisons"),
         "rectify" => ("took a measurement", "took {} measurements"),
-        "plan_parts" => ("planned the parts", "planned the parts {} times"),
         "skill" => ("read a skill", "read {} skills"),
         "build" => ("built the design", "built it {} times"),
         "glob" => ("listed files", "listed files {} times"),
