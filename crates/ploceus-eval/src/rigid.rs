@@ -17,6 +17,7 @@
 //! Friction only decides whether it is held: once it moves, it slides as if frictionless (a
 //! ball slides down a slope instead of rolling, and ends up in the same place).
 
+use ploceus_geom::math::Math;
 use crate::neartree::slack;
 use crate::kept::Key;
 use crate::nnls::{W6, dot6, nnls, norm6};
@@ -56,7 +57,7 @@ fn rot(w: Vec3) -> M3 {
         return IDENT;
     }
     let k = w / t;
-    let (s, c) = t.sin_cos();
+    let (s, c) = t.dsin_cos();
     let v = 1.0 - c;
     [
         [c + k.x * k.x * v, k.x * k.y * v - k.z * s, k.x * k.z * v + k.y * s],
@@ -79,7 +80,7 @@ fn orthonormalize(m: &mut M3) {
 }
 
 fn angle_of(m: &M3) -> f64 {
-    ((m[0][0] + m[1][1] + m[2][2] - 1.0) / 2.0).clamp(-1.0, 1.0).acos()
+    ((m[0][0] + m[1][1] + m[2][2] - 1.0) / 2.0).clamp(-1.0, 1.0).dacos()
 }
 
 /// Volume and inertia tensor about the origin of a closed mesh (unit density).
@@ -927,7 +928,7 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
                 let t2 = k.n.cross(t1);
                 for j in 0..8 {
                     let a = j as f64 * std::f64::consts::FRAC_PI_4;
-                    gens.push(col(k.p, k.n + (t1 * a.cos() + t2 * a.sin()) * m.friction));
+                    gens.push(col(k.p, k.n + (t1 * a.dcos() + t2 * a.dsin()) * m.friction));
                 }
             }
             held = norm6(&nnls(&gens, &neg)) < 1e-6 * gn;
@@ -1016,6 +1017,7 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
 
     /// A bumpy closed sphere mesh of about `2 n^2` triangles.
@@ -1024,8 +1026,8 @@ mod tests {
         for i in 0..=n {
             for j in 0..2 * n {
                 let (th, ph) = (std::f64::consts::PI * i as f64 / n as f64, std::f64::consts::PI * j as f64 / n as f64);
-                let r = 10.0 + 0.5 * (5.0 * th).sin() * (3.0 * ph).cos();
-                positions.push(v3(r * th.sin() * ph.cos(), r * th.sin() * ph.sin(), r * th.cos()));
+                let r = 10.0 + 0.5 * (5.0 * th).dsin() * (3.0 * ph).dcos();
+                positions.push(v3(r * th.dsin() * ph.dcos(), r * th.dsin() * ph.dsin(), r * th.dcos()));
             }
         }
         let id = |i: usize, j: usize| (i * 2 * n + j % (2 * n)) as u32;

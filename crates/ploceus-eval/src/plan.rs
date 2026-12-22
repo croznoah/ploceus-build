@@ -13,6 +13,7 @@
 //! budget; when the budget runs out first the check says so, with how far it searched
 //! (inconclusive, never a false fail).
 
+use ploceus_geom::math::Math;
 use crate::checks::Bvh;
 use crate::mate::{M3, Pose, mm, mtv, mv, rot};
 use crate::{Ev, PartModel};
@@ -308,7 +309,7 @@ fn free_turn_n(m: &Solid, p: &Pose, obs: &[&Solid], k: Vec3, pivot: Vec3, max: f
     let step = (0.5 / reach).min(2f64.to_radians());
     let n = (max.abs() / step).ceil().max(1.0) as usize;
     let step = max / n as f64;
-    let cos_half = (0.5 * step).cos();
+    let cos_half = (0.5 * step).dcos();
 
     // Every eighth point first: a turn that is blocked is usually blocked at once, and
     // a few points find that as surely as all of them.

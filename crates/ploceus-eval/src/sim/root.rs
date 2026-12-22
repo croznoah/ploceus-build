@@ -7,6 +7,7 @@
 //! `stress` or `safety_factor` check for certain, and it says what the root carries when it
 //! cannot pass one.
 
+use ploceus_geom::math::Math;
 use super::section::slice;
 use super::{SimMat, fmt_pt, g};
 use crate::loads::LoadCase;
@@ -132,9 +133,9 @@ pub(crate) fn bound(pname: &str, mesh: &Mesh, case: &LoadCase, mat: &SimMat) -> 
                 size: {
                     // Its own sizes (the narrowest way across it, and across that), not along the
                     // load: a 24 x 6 stem loaded on the diagonal is still 24 x 6.
-                    let (w, k) = (0..180).map(|k| (sl.depth_along(((k as f64).to_radians().cos(), (k as f64).to_radians().sin())), k)).fold((f64::INFINITY, 0), |a, c| if c.0 < a.0 { c } else { a });
+                    let (w, k) = (0..180).map(|k| (sl.depth_along(((k as f64).to_radians().dcos(), (k as f64).to_radians().dsin())), k)).fold((f64::INFINITY, 0), |a, c| if c.0 < a.0 { c } else { a });
                     let r = ((k + 90) as f64).to_radians();
-                    format!("{} x {} mm, {} mm²", g(w), g(sl.depth_along((r.cos(), r.sin()))), g(sl.area))
+                    format!("{} x {} mm, {} mm²", g(w), g(sl.depth_along((r.dcos(), r.dsin()))), g(sl.area))
                 },
                 yield_: mat.yield_along(e),
             });

@@ -52,7 +52,26 @@ if [ "$from" = "$dest" ]; then
 fi
 
 # The workspace's own packages (their build here must come from this worktree's sources).
-mapfile -t own < <(find "$root/crates" -name Cargo.toml -exec sed -n 's/^name = "\(.*\)"/\1/p' {} + | sort -u)
+own=()  # (no mapfile: macOS has bash 3.2)
+while IFS= read -r name; do own+=("$name"); done < <(find "$root/crates" -name Cargo.toml -exec sed -n 's/^name = "\(.*\)"/\1/p' {} + | sort -u)
+
+now_ms() { python3 -c 'import time; print(time.time_ns() // 1000000)'; }
+# locked FILE SECONDS CMD...: run CMD holding a shared lock on FILE (macOS has no `flock` command).
+locked() {
+    python3 - "$@" <<'PY'
+import fcntl, subprocess, sys, time
+f, wait = open(sys.argv[1]), time.time() + float(sys.argv[2])
+while True:
+    try:
+        fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        break
+    except OSError:
+        if time.time() > wait:
+            sys.exit(1)
+        time.sleep(0.1)
+sys.exit(subprocess.call(sys.argv[3:], stdin=subprocess.DEVNULL))
+PY
+}
 
 status=0
 IFS=',' read -ra want <<< "$profiles"
@@ -73,7 +92,7 @@ for p in "${want[@]}"; do
     fi
     lock="$src/.cargo-build-lock"
     [ -e "$lock" ] || lock="$src/.cargo-lock"
-    start=$(date +%s%N)
+    start=$(now_ms)
     tmp="$dest/.warm-$p.$$"
     rm -rf "$tmp"
     # A shared lock: waits for a build there to finish and keeps the next one out while
@@ -81,11 +100,12 @@ for p in "${want[@]}"; do
     copy() {
         if cp -a --reflink=always "$src" "$tmp" 2>/dev/null; then echo reflink; return 0; fi
         rm -rf "$tmp"
+        if [ "$(uname)" = Darwin ]; then cp -cRp "$src" "$tmp" && echo clone; return; fi
         cp -a --reflink=auto "$src" "$tmp" && echo copy
     }
     if [ -e "$lock" ]; then
         export src tmp
-        how="$(flock -s -w "$lock_wait" "$lock" bash -c "$(declare -f copy); copy")" || {
+        how="$(locked "$lock" "$lock_wait" bash -c "$(declare -f copy); copy")" || {
             rm -rf "$tmp"
             echo "skip $p: the main checkout's $p build stayed locked for $lock_wait s (a build is running); try again later" >&2
             status=1
@@ -115,15 +135,15 @@ for p in "${want[@]}"; do
             stale=$((stale + 1))
         done
     done
-    # -T: if a build made $dst meanwhile, do not move the copy inside it.
-    if ! mv -T "$tmp" "$dst" 2>/dev/null; then
+    # Not `mv`: if a build made $dst meanwhile, it would move the copy inside it.
+    if ! python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$tmp" "$dst" 2>/dev/null; then
         rm -rf "$tmp"
         echo "skip $p: $dst appeared while copying (a build started here); left as it is" >&2
         status=1
         continue
     fi
-    size="$(du -sh --apparent-size "$dst" 2>/dev/null | cut -f1)"
-    ms=$(( ($(date +%s%N) - start) / 1000000 ))
+    size="$({ du -sh --apparent-size "$dst" 2>/dev/null || du -sh "$dst"; } | tail -1 | cut -f1)"
+    ms=$(( $(now_ms) - start ))
     printf 'warmed %s: %s by %s in %d.%01d s from %s (%d workspace units left to rebuild)\n' "$p" "$size" "$how" $((ms / 1000)) $((ms % 1000 / 100)) "$src" "$stale"
 done
 exit $status

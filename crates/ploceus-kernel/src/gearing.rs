@@ -9,6 +9,7 @@
 //! module of the true curve and every face stays an exact arc, line, cone or ruled sweep for
 //! the booleans.
 
+use ploceus_geom::math::Math;
 use crate::profile::{Profile, ProfileLoop, Seg};
 use crate::sweep::{Path, SweepNames};
 use crate::{Body, KernelError};
@@ -23,7 +24,7 @@ const FLANK_ARCS: usize = 5;
 
 /// The involute function inv(a) = tan a − a.
 pub fn inv(a: f64) -> f64 {
-    a.tan() - a
+    a.dtan() - a
 }
 
 /// A tooth form in its own (virtual) plane: `z` teeth (a real number for a bevel's virtual
@@ -49,12 +50,12 @@ impl ToothForm {
         self.m * self.z / 2.0
     }
     pub fn rb(&self) -> f64 {
-        self.rp() * self.alpha.cos()
+        self.rp() * self.alpha.dcos()
     }
     /// Half the tooth's angular thickness at radius `r` (the involute flank), radians.
     pub fn half(&self, r: f64) -> f64 {
         let rb = self.rb();
-        let a = |r: f64| (rb / r).min(1.0).acos();
+        let a = |r: f64| (rb / r).min(1.0).dacos();
         PI / (2.0 * self.z) - self.thin / (2.0 * self.rp()) + inv(self.alpha) - inv(a(r.max(rb)))
     }
 }
@@ -85,7 +86,7 @@ fn arc3(p: Vec2, q: Vec2, e: Vec2) -> Option<(Vec2, f64, f64, f64)> {
     }
     let (pp, qq, ee) = (p.dot(p), q.dot(q), e.dot(e));
     let c = v2((pp * (q.y - e.y) + qq * (e.y - p.y) + ee * (p.y - q.y)) / d, (pp * (e.x - q.x) + qq * (p.x - e.x) + ee * (q.x - p.x)) / d);
-    let ang = |v: Vec2| (v.y - c.y).atan2(v.x - c.x);
+    let ang = |v: Vec2| (v.y - c.y).datan2(v.x - c.x);
     let (a0, am, a1) = (ang(p), ang(q), ang(e));
     let ccw = (a1 - a0).rem_euclid(TAU);
     let mid = (am - a0).rem_euclid(TAU);
@@ -121,7 +122,7 @@ pub fn tooth_loop(teeth: usize, form: &ToothForm, map: &dyn PolarMap) -> Result<
     let r0 = rf.max(rb);
     let at = |rho: f64, phi: f64| {
         let (r, a) = (map.radius(rho), map.angle(phi));
-        v2(r * a.cos(), r * a.sin())
+        v2(r * a.dcos(), r * a.dsin())
     };
     let n = 2 * FLANK_ARCS + 1;
     // Points up the flank, spaced evenly in roll angle (denser where the involute bends most).
@@ -177,7 +178,7 @@ pub fn outline(teeth: usize, form: &ToothForm) -> Result<Profile, String> {
 pub fn ring_outline(teeth: usize, m: f64, alpha: f64, r_out: f64, thin: f64) -> Result<(Profile, f64), String> {
     let z = teeth as f64;
     let rp = m * z / 2.0;
-    let rb = rp * alpha.cos();
+    let rb = rp * alpha.dcos();
     let r_tip = (rp - m).max(rb + 1e-3 * m);
     let form = ToothForm { z, m, alpha, add: 1.25 * m, ded: rp - r_tip, thin: -thin };
     if r_out <= rp + 1.25 * m + 0.4 {
@@ -238,7 +239,7 @@ pub fn rack_outline(teeth: usize, m: f64, alpha: f64, back: f64, thin: f64) -> R
     }
     let p = PI * m;
     let (ha, hf) = (m, 1.25 * m);
-    let t = alpha.tan();
+    let t = alpha.dtan();
     let half = |y: f64| p / 4.0 - thin / 2.0 - y * t;
     if half(ha) <= 0.0 || p - 2.0 * half(-hf) <= 0.0 {
         return Err("the pressure angle leaves no tooth tip or no root".into());
@@ -273,7 +274,7 @@ pub fn helical(frame: &Frame, profile: &Profile, h: f64, twist: f64, feature: &s
     }
     let k = twist / h;
     let f = |t: f64| {
-        let (s, c) = (k * t).sin_cos();
+        let (s, c) = (k * t).dsin_cos();
         (
             frame.to_world(v3(0.0, 0.0, t)),
             frame.z,
@@ -298,14 +299,14 @@ struct BackCone {
 
 impl PolarMap for BackCone {
     fn radius(&self, rho: f64) -> f64 {
-        let (s, c) = self.delta.sin_cos();
+        let (s, c) = self.delta.dsin_cos();
         let apex = self.rp * c / s;
         // On the back cone at `rho` from its apex: radius rho cos δ, height rho sin δ − rp tan δ.
         let z = rho * s - self.rp * s / c;
         rho * c * apex / (apex - z)
     }
     fn angle(&self, phi: f64) -> f64 {
-        phi / self.delta.cos()
+        phi / self.delta.dcos()
     }
 }
 
@@ -322,16 +323,16 @@ pub fn bevel(frame: &Frame, teeth: usize, m: f64, alpha: f64, delta: f64, face: 
     if !(delta > 1f64.to_radians() && delta < 89f64.to_radians()) {
         return Err(KernelError::new("a bevel gear's pitch cone angle must be between 1 and 89 degrees"));
     }
-    let cone = rp / delta.sin();
+    let cone = rp / delta.dsin();
     if !(face > 0.0 && face <= cone / 2.0) {
         return Err(KernelError::new(format!("the face width must be positive and at most a third to a half of the cone distance ({} mm)", fmt(cone))).hint(format!("use a face of {} mm or less", fmt((cone / 3.0 * 10.0).floor() / 10.0))));
     }
-    let zv = z / delta.cos();
+    let zv = z / delta.dcos();
     let form = ToothForm { thin, ..ToothForm::standard(zv, m, alpha) };
     let lp = tooth_loop(teeth, &form, &BackCone { rp, delta }).map_err(KernelError::new)?;
     let big = Profile { outer: lp, holes: vec![] }.normalized();
-    let apex = rp / delta.tan();
-    let h = face * delta.cos();
+    let apex = rp / delta.dtan();
+    let h = face * delta.dcos();
     let k = 1.0 - h / apex;
     let small = scaled(&big, k);
     crate::sweep::loft(&[(big, *frame), (small, frame.offset(frame.z * h))], false, &SweepNames::new(feature))
@@ -354,7 +355,7 @@ pub fn worm(frame: &Frame, m: f64, starts: usize, d: f64, alpha: f64, len: f64, 
         return Err(KernelError::new(format!("a worm of lead {} needs a length over {}", fmt(lead), fmt(2.0 * lead))));
     }
     let core = crate::extrude::extrude(frame, &Profile::circle(rf, "root"), len, &crate::extrude::ExtrudeNames::new(feature))?;
-    let t = alpha.tan();
+    let t = alpha.dtan();
     let half = |r: f64| p / 4.0 - (r - rp) * t;
     if half(ra) <= 0.0 {
         return Err(KernelError::new("the thread comes to a point before its tip"));
@@ -374,7 +375,7 @@ pub fn worm(frame: &Frame, m: f64, starts: usize, d: f64, alpha: f64, len: f64, 
         let phase = TAU * s as f64 / starts as f64;
         let f = |tt: f64| {
             let a = phase + tt * hand.signum();
-            let (sn, co) = a.sin_cos();
+            let (sn, co) = a.dsin_cos();
             let sg = hand.signum();
             (
                 frame.to_world(v3(0.0, 0.0, z0 + c.abs() * tt)),
@@ -397,19 +398,20 @@ pub fn worm(frame: &Frame, m: f64, starts: usize, d: f64, alpha: f64, len: f64, 
 /// pressure angle `alpha_t`, transverse module `mt`. For an internal pair gear 2 is the ring
 /// (`ra2` its tip, inner, radius).
 pub fn contact_ratio(ra1: f64, rb1: f64, ra2: f64, rb2: f64, a: f64, alpha_t: f64, mt: f64, internal: bool) -> f64 {
-    let pb = PI * mt * alpha_t.cos();
+    let pb = PI * mt * alpha_t.dcos();
     // Working pressure angle at this centre distance.
-    let (r1, r2) = (rb1 / alpha_t.cos(), rb2 / alpha_t.cos());
+    let (r1, r2) = (rb1 / alpha_t.dcos(), rb2 / alpha_t.dcos());
     let a0 = if internal { r2 - r1 } else { r1 + r2 };
-    let aw = (a0 / a * alpha_t.cos()).clamp(-1.0, 1.0).acos();
+    let aw = (a0 / a * alpha_t.dcos()).clamp(-1.0, 1.0).dacos();
     let g1 = (ra1 * ra1 - rb1 * rb1).max(0.0).sqrt();
     let g2 = (ra2 * ra2 - rb2 * rb2).max(0.0).sqrt();
-    let len = if internal { g1 - g2 + a * aw.sin() } else { g1 + g2 - a * aw.sin() };
+    let len = if internal { g1 - g2 + a * aw.dsin() } else { g1 + g2 - a * aw.dsin() };
     len / pb
 }
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
 
     /// Polygon area of a dense sampling of the exact involute outline.
@@ -422,7 +424,7 @@ mod tests {
         for i in 0..z {
             let c = TAU * i as f64 / z as f64;
             let next = TAU * (i + 1) as f64 / z as f64;
-            let at = |r: f64, a: f64| v2(r * a.cos(), r * a.sin());
+            let at = |r: f64, a: f64| v2(r * a.dcos(), r * a.dsin());
             if rf < rb {
                 pts.push(at(rf, c - form.half(rb)));
             }
@@ -470,7 +472,7 @@ mod tests {
                     if r < form.rb() * 1.0001 {
                         continue;
                     }
-                    let ang = mid.y.atan2(mid.x).rem_euclid(TAU / z as f64);
+                    let ang = mid.y.datan2(mid.x).rem_euclid(TAU / z as f64);
                     let ang = if ang > PI / z as f64 { TAU / z as f64 - ang } else { ang };
                     let err = (ang - form.half(r)).abs() * r;
                     worst = worst.max(err / m);
@@ -485,7 +487,7 @@ mod tests {
         let r = rack_outline(10, 2.0, 20f64.to_radians(), 3.0, 0.0).unwrap();
         // Area: the back strip plus ten trapezoid teeth plus the root strip.
         let p = PI * 2.0;
-        let t = 20f64.to_radians().tan();
+        let t = 20f64.to_radians().dtan();
         let tooth = (2.25 * 2.0) * (p / 2.0 + (1.25 * 2.0 - 2.0) * t);
         let want = 10.0 * p * 3.0 + 10.0 * tooth;
         assert!((r.outer.signed_area().abs() - want).abs() < 1e-9 * want, "{} {want}", r.outer.signed_area());
@@ -504,7 +506,7 @@ mod tests {
         // 20 and 40 teeth, m 2, 20 degrees: the textbook 1.64.
         let (m, a) = (2.0, 20f64.to_radians());
         let (r1, r2) = (20.0, 40.0);
-        let e = contact_ratio(r1 + m, r1 * a.cos(), r2 + m, r2 * a.cos(), 60.0, a, m, false);
+        let e = contact_ratio(r1 + m, r1 * a.dcos(), r2 + m, r2 * a.dcos(), 60.0, a, m, false);
         assert!((e - 1.637).abs() < 0.01, "{e}");
     }
 }
@@ -524,7 +526,7 @@ pub fn chamfered(frame: &Frame, profile: &Profile, h: f64, twist: f64, c: f64, f
     let role = |s: Seg| crate::outline_bevel::with_role(s, "chamfer".to_string());
     // The outline at height c, turned with the teeth; the band below it does not turn.
     let turn = twist * c / h;
-    let (sn, cs) = turn.sin_cos();
+    let (sn, cs) = turn.dsin_cos();
     let rot = |q: Vec2| v2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
     let turned = |l: &ProfileLoop| ProfileLoop { segs: l.segs.iter().map(|s| role(s.mapped(rot))).collect() };
     let at_c = Profile { outer: turned(&p.outer), holes: p.holes.iter().map(turned).collect() };

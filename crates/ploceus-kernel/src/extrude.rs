@@ -3,6 +3,7 @@
 //! Lines sweep to planes, arcs to cylinders, so the result is exact: no facets.
 //! Faces are tagged `<feature>.<segment role>`, `<feature>.top`, `<feature>.bottom`.
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::profile::{Profile, Seg};
 use crate::topo::{Body, EdgeId, ShellId, Tag, VertexId};
@@ -201,7 +202,7 @@ fn build_ring(
                 role,
             } => {
                 // Cylinder frame: axis f.z, x toward the arc's start, so the arc spans u in [0, sweep] (or [sweep, 0]).
-                let start_dir = f.dir_to_world(v3(a0.cos(), a0.sin(), 0.0));
+                let start_dir = f.dir_to_world(v3(a0.dcos(), a0.dsin(), 0.0));
                 let cyl = Frame {
                     origin: at(*c, 0.0),
                     x: start_dir,

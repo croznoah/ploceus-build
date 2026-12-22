@@ -9,6 +9,7 @@
 //! build (W0545: room for the plug; W0554/W0558: a way out for the cable). One without it is
 //! W0549: the socket, and so charging in place, is untested.
 
+use ploceus_geom::math::Math;
 use crate::Ev;
 use ploceus_geom::Vec3;
 use ploceus_lang::Diag;
@@ -110,8 +111,8 @@ fn own_sizes(b: &ploceus_kernel::Body) -> [(f64, Vec3); 3] {
             if a[p][q].abs() < 1e-12 {
                 continue;
             }
-            let th = 0.5 * (2.0 * a[p][q]).atan2(a[q][q] - a[p][p]);
-            let (cs, sn) = (th.cos(), th.sin());
+            let th = 0.5 * (2.0 * a[p][q]).datan2(a[q][q] - a[p][p]);
+            let (cs, sn) = (th.dcos(), th.dsin());
             for k in 0..3 {
                 let (akp, akq) = (a[k][p], a[k][q]);
                 a[k][p] = cs * akp - sn * akq;

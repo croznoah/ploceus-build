@@ -14,6 +14,7 @@
 //! flex (or what is in place squeeze) to go on that way: none means it goes on freely.
 //! Turning it on is not tried; `assembles` plans slides and turns past finite parts.
 
+use ploceus_geom::math::Math;
 use crate::{Ev, PartModel, Value};
 use ploceus_geom::{Vec3, v3};
 use ploceus_lang::ast::{Arg, ExprKind};
@@ -264,7 +265,7 @@ pub(crate) fn check(ev: &Ev, args: &[Arg]) -> Result<Result_, String> {
     let mut res: Vec<(Vec3, f64, f64)> = Vec::new();
     for k in 0..N {
         let th = k as f64 * std::f64::consts::TAU / N as f64;
-        let (c, s) = (th.cos(), th.sin());
+        let (c, s) = (th.dcos(), th.dsin());
         let u = e1 * c + e2 * s;
         // Slid off along u, what is in place leaves through the side facing -u.
         if opening.is_some_and(|f| f.dot(-u) < std::f64::consts::FRAC_1_SQRT_2 - 1e-9) {

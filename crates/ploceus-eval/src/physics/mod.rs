@@ -36,6 +36,7 @@ mod poses;
 mod water;
 mod wear;
 
+use ploceus_geom::math::Math;
 use crate::value::{FaceSel, PartRef, Value};
 use crate::{CheckReport, Ev, Fail, Model};
 use ploceus_geom::{Vec3, v3};
@@ -710,7 +711,7 @@ pub(crate) fn round_sig(v: f64, dim: Dim) -> f64 {
     if v == 0.0 || !v.is_finite() {
         return v;
     }
-    let mag = 10f64.powf(v.abs().log10().floor() - 2.0);
+    let mag = 10f64.dpowf(v.abs().dlog10().floor() - 2.0);
     (v / mag).round() * mag
 }
 

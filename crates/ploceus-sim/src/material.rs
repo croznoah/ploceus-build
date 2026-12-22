@@ -23,6 +23,7 @@
 //!
 //! Each material records which class each group of numbers comes from in its `sources` field.
 
+use ploceus_geom::math::Math;
 use ploceus_geom::Vec3;
 
 /// Basquin S-N curve: stress amplitude σa = sf · (2N)^b for fully reversed loading (R = −1),
@@ -403,7 +404,7 @@ impl PrintedMaterial {
     }
     /// Fatigue strength amplitude (MPa) at `cycles`, fully reversed, along the layers.
     pub fn fatigue_strength(&self, cycles: f64) -> f64 {
-        self.fatigue.sf * (2.0 * cycles).powf(self.fatigue.b)
+        self.fatigue.sf * (2.0 * cycles).dpowf(self.fatigue.b)
     }
     /// Orthotropic view of this material printed with `up` as the build direction.
     pub fn printed(&self, up: Vec3) -> PrintFrame<'_> {
@@ -607,6 +608,7 @@ pub fn invert6(x: &Mat6) -> Option<Mat6> {
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
     use ploceus_geom::v3;
 
@@ -646,7 +648,7 @@ mod tests {
         let mut last = f64::INFINITY;
         for i in 0..=18 {
             let t = (i as f64 * 5.0).to_radians();
-            let s = f.strength_along(v3(t.cos(), 0.0, t.sin()));
+            let s = f.strength_along(v3(t.dcos(), 0.0, t.dsin()));
             assert!(s <= last + 1e-9);
             last = s;
         }

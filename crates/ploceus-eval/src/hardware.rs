@@ -4,6 +4,7 @@
 //! and a screw's length against the material along its path (how far it bites into the part
 //! it holds, whether it bottoms out in a blind pilot hole, whether its tip comes out).
 
+use ploceus_geom::math::Math;
 use crate::value::{PartRef, Value};
 use crate::{Ev, Fail, Model};
 use ploceus_geom::{Frame, Vec3};
@@ -578,7 +579,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                     let mut max_end = 0.0f64;
                     for s_i in 0..4 {
                         let a_rad = std::f64::consts::FRAC_PI_2 * s_i as f64 + 0.3;
-                        let off = (fr.x * a_rad.cos() + fr.y * a_rad.sin()) * (0.5 * d + 0.03);
+                        let off = (fr.x * a_rad.dcos() + fr.y * a_rad.dsin()) * (0.5 * d + 0.03);
                         let mut sn = 0.0;
                         for (a, z) in spans(b, start + off, dir) {
                             let (a, z) = (a.max(0.0), z.min(tip));

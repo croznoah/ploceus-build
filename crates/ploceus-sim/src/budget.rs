@@ -168,6 +168,19 @@ mod tests {
     }
 
     #[test]
+    fn not_busy_is_said_only_when_it_was_measured() {
+        let s = Duration::from_secs;
+        let u = |cpu, waited, load| CpuUse { wall: s(4), cpu, waited, load }.busy();
+        assert_eq!(u(None, None, None), None);
+        assert_eq!(u(Some(s(8)), None, None), None);
+        assert_eq!(u(Some(s(1)), None, None), Some(true));
+        assert_eq!(u(Some(s(4)), Some(s(0)), None), Some(false));
+        assert_eq!(u(Some(s(4)), Some(s(2)), None), Some(true));
+        assert_eq!(u(Some(s(4)), None, Some((2.0, 8))), Some(false));
+        assert_eq!(u(Some(s(4)), None, Some((20.0, 8))), Some(true));
+    }
+
+    #[test]
     fn time_limit_runs_out() {
         let b = Budget::new(Duration::ZERO);
         assert!(b.exhausted());
@@ -199,7 +212,8 @@ mod tests {
 /// How much of the processor a run got: its wall time, the processor time the process used
 /// in it, and how long the calling thread sat ready but waiting for a core. Says whether a
 /// run that ran out of time did so because the machine was busy or because it was too large
-/// for its budget (Linux; elsewhere only the wall time is known).
+/// for its budget. (macOS does not say how long a thread waited, and Windows neither that nor
+/// the load.)
 #[derive(Clone, Copy, Debug)]
 pub struct CpuClock {
     wall: Instant,
@@ -217,12 +231,14 @@ pub struct CpuUse {
     pub load: Option<(f64, usize)>,
 }
 
+#[cfg(target_os = "linux")]
 fn machine_load() -> Option<(f64, usize)> {
     let s = std::fs::read_to_string("/proc/loadavg").ok()?;
     let l: f64 = s.split_whitespace().next()?.parse().ok()?;
     Some((l, std::thread::available_parallelism().ok()?.get()))
 }
 
+#[cfg(target_os = "linux")]
 fn proc_cpu() -> Option<Duration> {
     let s = std::fs::read_to_string("/proc/self/stat").ok()?;
     // After the command name (which may hold spaces): state is field 3, utime 14, stime 15.
@@ -231,6 +247,47 @@ fn proc_cpu() -> Option<Duration> {
     let ticks: u64 = f.get(11)?.parse::<u64>().ok()? + f.get(12)?.parse::<u64>().ok()?;
     // USER_HZ is 100 on every Linux ABI.
     Some(Duration::from_millis(ticks * 10))
+}
+
+#[cfg(target_os = "macos")]
+fn machine_load() -> Option<(f64, usize)> {
+    let mut l = [0f64; 1];
+    // SAFETY: writes one number into memory we own.
+    let got = unsafe { libc::getloadavg(l.as_mut_ptr(), 1) };
+    Some((l[0], std::thread::available_parallelism().ok()?.get())).filter(|_| got == 1)
+}
+
+#[cfg(target_os = "macos")]
+fn proc_cpu() -> Option<Duration> {
+    // SAFETY: a struct of plain numbers, written by the call.
+    let r = unsafe {
+        let mut r: libc::rusage = std::mem::zeroed();
+        (libc::getrusage(libc::RUSAGE_SELF, &mut r) == 0).then_some(r)?
+    };
+    let d = |t: libc::timeval| Duration::from_micros(t.tv_sec as u64 * 1_000_000 + t.tv_usec as u64);
+    Some(d(r.ru_utime) + d(r.ru_stime))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn machine_load() -> Option<(f64, usize)> {
+    None
+}
+
+#[cfg(windows)]
+fn proc_cpu() -> Option<Duration> {
+    use windows_sys::Win32::{Foundation::FILETIME, System::Threading::{GetCurrentProcess, GetProcessTimes}};
+    let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+    let [born, ended, system, user] = &mut t;
+    // SAFETY: writes four times into memory we own.
+    let ok = unsafe { GetProcessTimes(GetCurrentProcess(), born, ended, system, user) } != 0;
+    // In units of 100 ns.
+    let d = |t: &FILETIME| Duration::from_nanos(((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) * 100);
+    ok.then(|| d(&t[2]) + d(&t[3]))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn proc_cpu() -> Option<Duration> {
+    None
 }
 
 fn thread_waited() -> Option<Duration> {
@@ -256,15 +313,17 @@ impl CpuClock {
 impl CpuUse {
     /// Starved of the processor: the process got well under one core over the run, its thread
     /// waited a third of the run for a core, or the machine had a quarter more runnable
-    /// threads than cores. None when none of these could be measured.
+    /// threads than cores. "No" only where a wait or the load was measured: processor time
+    /// alone (Windows) shows a run that got little of it, not one that shared its cores.
     pub fn busy(&self) -> Option<bool> {
         let w = self.wall.as_secs_f64();
         let starved = self.cpu.map(|c| c.as_secs_f64() < 0.5 * w);
         let queued = self.waited.map(|q| q.as_secs_f64() > 0.3 * w);
         let loaded = self.load.map(|(l, n)| l > 1.25 * n as f64);
         match (starved, queued, loaded) {
-            (None, None, None) => None,
-            (a, b, c) => Some(a.unwrap_or(false) || b.unwrap_or(false) || c.unwrap_or(false)),
+            (Some(true), _, _) | (_, Some(true), _) | (_, _, Some(true)) => Some(true),
+            (_, None, None) => None,
+            _ => Some(false),
         }
     }
 

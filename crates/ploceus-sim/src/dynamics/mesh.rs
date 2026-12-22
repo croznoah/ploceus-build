@@ -2,6 +2,7 @@
 //! distance from a point to a closed mesh (sign from angle-weighted pseudo-normals, so it is
 //! right at faces, edges and corners alike). Units are millimetres.
 
+use ploceus_geom::math::Math;
 use super::math::Mat3;
 use ploceus_geom::{Vec3, v3};
 use std::collections::HashMap;
@@ -80,7 +81,7 @@ impl TriMesh {
         let mut positions = vec![base, base + v3(0.0, 0.0, h)];
         for i in 0..n {
             let a = std::f64::consts::TAU * i as f64 / n as f64;
-            let (s, c) = a.sin_cos();
+            let (s, c) = a.dsin_cos();
             positions.push(base + v3(r * c, r * s, 0.0));
             positions.push(base + v3(r * c, r * s, h));
         }
@@ -417,7 +418,7 @@ impl Collider {
                 let (p0, p1, p2) = (pts[k], pts[(k + 1) % 3], pts[(k + 2) % 3]);
                 let (e1, e2) = ((p1 - p0).try_normalized(), (p2 - p0).try_normalized());
                 if let (Some(e1), Some(e2)) = (e1, e2) {
-                    let ang = e1.dot(e2).clamp(-1.0, 1.0).acos();
+                    let ang = e1.dot(e2).clamp(-1.0, 1.0).dacos();
                     vert_n[idx[k] as usize] += fnrm * ang;
                 }
                 let (i, j) = (idx[k], idx[(k + 1) % 3]);
@@ -439,16 +440,16 @@ impl Collider {
             let idx = mesh.triangles[t];
             for k in 0..3 {
                 let vi = idx[k] as usize;
-                vert_cone[vi] = vert_cone[vi].max(vert_n[vi].dot(face_n[t]).clamp(-1.0, 1.0).acos());
+                vert_cone[vi] = vert_cone[vi].max(vert_n[vi].dot(face_n[t]).clamp(-1.0, 1.0).dacos());
                 let (i, j) = (idx[k], idx[(k + 1) % 3]);
                 let key = (i.min(j), i.max(j));
-                let a = edge_n[&key].dot(face_n[t]).clamp(-1.0, 1.0).acos();
+                let a = edge_n[&key].dot(face_n[t]).clamp(-1.0, 1.0).dacos();
                 let e = edge_cone.entry(key).or_insert(0.0);
                 *e = e.max(a);
             }
         }
         const SLACK: f64 = 0.35; // rad, about 20°
-        let cone = |a: f64| (a + SLACK).min(1.55).cos();
+        let cone = |a: f64| (a + SLACK).min(1.55).dcos();
         let mut samples = mesh.positions.clone();
         let mut sample_normals: Vec<(Vec3, f64)> = (0..samples.len()).map(|i| (vert_n[i], cone(vert_cone[i]))).collect();
         let mut keys: Vec<(u32, u32)> = edge_n.keys().copied().collect();

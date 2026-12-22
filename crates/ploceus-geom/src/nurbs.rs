@@ -8,6 +8,7 @@
 //! A closed curve has the parameter domain [0, 2pi] and wraps around, like a circle, so the
 //! code that handles periodic curves handles it unchanged.
 
+use crate::math::Math;
 use crate::basis::Basis;
 use crate::fingerprint::Fingerprint;
 use crate::frame::{Frame, Mirror};
@@ -2606,15 +2607,15 @@ fn sample_params(knots: &[f64], p: usize, n: usize, per_span: usize) -> Vec<f64>
 pub fn arc_nurbs(f: &Frame, r: f64, a0: f64, sweep: f64) -> (Vec<f64>, Vec<Vec3>, Vec<f64>) {
     let narcs = ((sweep.abs() / (std::f64::consts::FRAC_PI_2 + 1e-9)).ceil() as usize).max(1);
     let d = sweep / narcs as f64;
-    let w1 = (d / 2.0).cos();
-    let at = |a: f64| f.to_world(v3(r * a.cos(), r * a.sin(), 0.0));
+    let w1 = (d / 2.0).dcos();
+    let at = |a: f64| f.to_world(v3(r * a.dcos(), r * a.dsin(), 0.0));
     let mut ctrl = vec![at(a0)];
     let mut w = vec![1.0];
     let mut interior = Vec::new();
     for k in 0..narcs {
         let (s, e) = (a0 + d * k as f64, a0 + d * (k + 1) as f64);
         let m = (s + e) / 2.0;
-        let mid = f.to_world(v3(r * m.cos() / w1, r * m.sin() / w1, 0.0));
+        let mid = f.to_world(v3(r * m.dcos() / w1, r * m.dsin() / w1, 0.0));
         ctrl.push(mid);
         w.push(w1);
         ctrl.push(at(e));
@@ -2669,6 +2670,7 @@ impl SplineSurface {
 
 #[cfg(test)]
 mod tests {
+    use crate::math::Math;
     /// The unrolled basis functions agree with the general ones to the bit, inside spans, at
     /// knots and across repeated knots.
     #[test]
@@ -2704,7 +2706,7 @@ mod tests {
                 for i in 0..nu {
                     for j in 0..nv {
                         let (x, y) = (i as f64, j as f64);
-                        ctrl.push(v3(5.0 * x + (y * 0.7).sin(), 4.0 * y, 3.0 * (0.8 * x).sin() * (0.6 * y).cos()));
+                        ctrl.push(v3(5.0 * x + (y * 0.7).dsin(), 4.0 * y, 3.0 * (0.8 * x).dsin() * (0.6 * y).dcos()));
                         w.push(1.0 + 0.3 * ((3 * i + 2 * j) % 4) as f64);
                     }
                 }
@@ -2807,15 +2809,15 @@ mod tests {
 
     #[test]
     fn hermite_chain_passes_through_points() {
-        let ps: Vec<Vec3> = (0..5).map(|i| v3(i as f64, (i as f64).sin(), 0.0)).collect();
-        let ds: Vec<Vec3> = (0..5).map(|i| v3(1.0, (i as f64).cos(), 0.0)).collect();
+        let ps: Vec<Vec3> = (0..5).map(|i| v3(i as f64, (i as f64).dsin(), 0.0)).collect();
+        let ds: Vec<Vec3> = (0..5).map(|i| v3(1.0, (i as f64).dcos(), 0.0)).collect();
         let ts: Vec<f64> = (0..5).map(|i| i as f64).collect();
         let c = SplineCurve::hermite(&ts, &ps, &ds, false, 0.0);
         for i in 0..5 {
             assert!(c.eval(ts[i]).distance(ps[i]) < 1e-12);
             assert!(c.deriv(ts[i]).distance(ds[i]) < 1e-9, "{i} {:?}", c.deriv(ts[i]));
         }
-        let t = c.project(v3(2.3, 2.3f64.sin() + 0.01, 0.0));
+        let t = c.project(v3(2.3, 2.3f64.dsin() + 0.01, 0.0));
         assert!((t - 2.3).abs() < 0.02);
     }
 
@@ -2838,7 +2840,7 @@ mod tests {
     fn closed_interpolation_is_periodic() {
         let ps: Vec<Vec3> = (0..8).map(|i| {
             let a = TAU * i as f64 / 8.0;
-            v3(3.0 * a.cos(), 2.0 * a.sin(), 0.0)
+            v3(3.0 * a.dcos(), 2.0 * a.dsin(), 0.0)
         }).collect();
         let c = SplineCurve::interpolate(&ps, true);
         assert!(c.closed);

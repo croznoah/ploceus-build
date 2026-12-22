@@ -6,6 +6,7 @@
 //! spinning barrier) so a 1000-iteration solve does not pay thread start-up per iteration.
 //! It stops at its deadline and says so; the caller decides what to report.
 
+use ploceus_geom::math::Math;
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -1525,7 +1526,7 @@ pub fn tridiag_eigen(d: &[f64], e: &[f64]) -> (Vec<f64>, Vec<Vec<f64>>) {
                 break;
             }
             let mut g = (d[l + 1] - d[l]) / (2.0 * e[l]);
-            let mut r = g.hypot(1.0);
+            let mut r = g.dhypot(1.0);
             g = d[m] - d[l] + e[l] / (g + if g >= 0.0 { r.abs() } else { -r.abs() });
             let (mut s, mut c, mut p) = (1.0, 1.0, 0.0);
             let mut i = m;
@@ -1534,7 +1535,7 @@ pub fn tridiag_eigen(d: &[f64], e: &[f64]) -> (Vec<f64>, Vec<Vec<f64>>) {
                 i -= 1;
                 let f = s * e[i];
                 let b = c * e[i];
-                r = f.hypot(g);
+                r = f.dhypot(g);
                 e[i + 1] = r;
                 if r == 0.0 {
                     d[i + 1] -= p;
@@ -1572,6 +1573,7 @@ pub fn tridiag_eigen(d: &[f64], e: &[f64]) -> (Vec<f64>, Vec<Vec<f64>>) {
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
 
     fn laplace3(n: usize) -> BlockCsr {
@@ -1615,7 +1617,7 @@ mod tests {
         let e = vec![-1.0; n - 1];
         let (vals, vecs) = tridiag_eigen(&d, &e);
         for k in 0..n {
-            let exact = 2.0 - 2.0 * ((k + 1) as f64 * std::f64::consts::PI / (n as f64 + 1.0)).cos();
+            let exact = 2.0 - 2.0 * ((k + 1) as f64 * std::f64::consts::PI / (n as f64 + 1.0)).dcos();
             assert!((vals[k] - exact).abs() < 1e-12, "{k}: {} vs {exact}", vals[k]);
             // check T v = lambda v
             let v = &vecs[k];

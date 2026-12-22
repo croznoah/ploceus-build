@@ -14,6 +14,7 @@
 //! surface, chained round its loop so the periodic branches agree. Anything a solid uses
 //! that is not in the list above is refused by name.
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::check::{check, loop_uv_area};
 use crate::text::append;
@@ -763,8 +764,8 @@ impl<'a, 'b> Reader<'a, 'b> {
                     for j in 0..nv {
                         let l = fr.to_local(cv[j]);
                         let r = (l.x * l.x + l.y * l.y).sqrt();
-                        let a0 = l.y.atan2(l.x);
-                        let (s, c) = a0.sin_cos();
+                        let a0 = l.y.datan2(l.x);
+                        let (s, c) = a0.dsin_cos();
                         // The pole of the unit circle turned to the profile point's angle,
                         // scaled by its radius.
                         let q = cu[i];
@@ -1649,7 +1650,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         let e2 = axis.cross(e1);
         'turn: for k0 in 0..24 {
             let a = 0.17 + k0 as f64 * 0.261;
-            let dir = e1 * a.cos() + e2 * a.sin();
+            let dir = e1 * a.dcos() + e2 * a.dsin();
             let n = axis.cross(dir);
             for lp in geo {
                 let mut count = 0;
@@ -1703,7 +1704,7 @@ impl<'a, 'b> Reader<'a, 'b> {
             // the band goes round (its poles in the holes, off the face).
             Surface::Sphere { frame, radius } => {
                 let axis = cut.dir.cross(cut.n);
-                let ang = |p: Vec3| ((p - frame.origin).dot(axis)).atan2((p - frame.origin).dot(cut.dir));
+                let ang = |p: Vec3| ((p - frame.origin).dot(axis)).datan2((p - frame.origin).dot(cut.dir));
                 let (aa, ab) = (ang(pa), ang(pb));
                 let (z, t0, t1) = if ab > aa { (cut.dir.cross(axis), aa, ab) } else { (axis.cross(cut.dir), -aa, -ab) };
                 let c = Curve::Circle { frame: Frame::new(frame.origin, z, cut.dir), radius: *radius };
@@ -1784,7 +1785,7 @@ impl<'a, 'b> Reader<'a, 'b> {
             let phi0 = 0.13 + k0 as f64 * 0.127;
             let dirs: Vec<Vec3> = (0..4).map(|k| {
                 let a = phi0 + k as f64 * PI / 2.0;
-                e1 * a.cos() + e2 * a.sin()
+                e1 * a.dcos() + e2 * a.dsin()
             }).collect();
             let mut outer: Option<usize> = None;
             for (li, lp) in geo.iter().enumerate() {
@@ -1853,7 +1854,7 @@ impl<'a, 'b> Reader<'a, 'b> {
             }
             let x = cross_vs[k];
             let q = (b.body.vertices[x.ix()].point - plan.o).normalized();
-            let theta = q.dot(plan.c).clamp(-1.0, 1.0).acos();
+            let theta = q.dot(plan.c).clamp(-1.0, 1.0).dacos();
             let fr = Frame::new(plan.o, plan.c.cross(plan.dirs[k]), plan.c);
             let e = b.body.add_edge(Curve::Circle { frame: fr, radius: plan.r }, 0.0, theta, centre, x);
             let gap = b.body.vertices[x.ix()].point.distance(Curve::Circle { frame: fr, radius: plan.r }.eval(theta));
@@ -1882,12 +1883,12 @@ impl<'a, 'b> Reader<'a, 'b> {
             lp.push((mi, true));
             let (di, dj) = (plan.dirs[ki], plan.dirs[kj]);
             let bis = (di + dj).try_normalized().ok_or_else(fail)?;
-            let wedge = di.dot(dj).clamp(-1.0, 1.0).acos();
+            let wedge = di.dot(dj).clamp(-1.0, 1.0).dacos();
             let mut piece = vec![(lp, true)];
             for (h, hl) in holes.iter().enumerate() {
                 let q = b.body.vertices[end(b, hl[0]).ix()].point - plan.o;
                 let q = (q - plan.c * q.dot(plan.c)).try_normalized().ok_or_else(fail)?;
-                let ang = |a: Vec3, c: Vec3| a.dot(c).clamp(-1.0, 1.0).acos();
+                let ang = |a: Vec3, c: Vec3| a.dot(c).clamp(-1.0, 1.0).dacos();
                 if !used[h] && (ang(di, q) + ang(q, dj) - wedge).abs() < 1e-6 {
                     used[h] = true;
                     piece.push((hl.clone(), false));
@@ -2048,7 +2049,7 @@ fn params(curve: Curve, pa: Vec3, pz: Vec3, closed: bool) -> Option<(Curve, f64,
         Curve::Circle { frame, radius } => {
             let ang = |p: Vec3| {
                 let l = frame.to_local(p);
-                l.y.atan2(l.x).rem_euclid(TAU)
+                l.y.datan2(l.x).rem_euclid(TAU)
             };
             let t0 = ang(pa);
             let mut t1 = ang(pz);

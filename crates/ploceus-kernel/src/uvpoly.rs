@@ -1,6 +1,7 @@
 //! Faces as polygons in their (u, v) space, for inside tests and interior points.
 //! Pcurves are sampled finely; this is only used to *locate* points, never to build geometry.
 
+use ploceus_geom::math::Math;
 use crate::topo::{Body, FaceId};
 use ploceus_geom::{Fingerprint, PCurve, Surface, Vec2, Vec3, v2};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
@@ -401,7 +402,7 @@ pub fn contain_cache(loops: &[UvLoop]) -> UvCache {
 pub fn loops_contain_cached(loops: &[UvLoop], cache: &UvCache, p: Vec2) -> Option<bool> {
     const DIRS: [f64; 6] = [0.3713, 1.9187, 2.7241, 4.0453, 5.4977, 3.3301];
     'dir: for &th in &DIRS {
-        let d = v2(th.cos(), th.sin());
+        let d = v2(th.dcos(), th.dsin());
         let mut odd = false;
         for (li, l) in loops.iter().enumerate() {
             for (pi, (pc, a, b)) in l.iter().enumerate() {

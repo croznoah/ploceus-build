@@ -658,6 +658,10 @@ def daemon_pid():
             pid = int(f.read().split()[0])
     except (OSError, ValueError, IndexError):
         return None
+    if sys.platform != "linux":
+        # No /proc: ps gives the command line as one string.
+        line = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, errors="replace").stdout
+        return pid if f" __daemon {STATE_DIR} " in line else None
     try:
         with open(f"/proc/{pid}/cmdline", "rb") as f:
             argv = f.read().decode(errors="replace").split("\0")

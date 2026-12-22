@@ -5,6 +5,7 @@
 //! `survives_drop(case, from: 1 m)` (where it lands first and how hard, against the elastic
 //! energy the material round that point can take).
 
+use ploceus_geom::math::Math;
 use super::{Answer, Cx, Res, named, positional, pt, r1};
 use crate::kept::{Kept, Key};
 use ploceus_geom::{Vec3, v3};
@@ -192,7 +193,7 @@ pub(crate) fn stays_upright(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         },
         None => (0..16).map(|k| {
             let a = std::f64::consts::TAU * k as f64 / 16.0;
-            v3(a.cos(), a.sin(), 0.0)
+            v3(a.dcos(), a.dsin(), 0.0)
         }).collect(),
     };
     let w = g.weight();
@@ -274,17 +275,17 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     // The way it tips most easily.
     let (lever, d) = (0..16).map(|k| {
         let a = std::f64::consts::TAU * k as f64 / 16.0;
-        let d = v3(a.cos(), a.sin(), 0.0);
+        let d = v3(a.dcos(), a.dsin(), 0.0);
         (g.lever(d), d)
     }).min_by(|a, b| a.0.total_cmp(&b.0)).expect("a direction");
-    let tip = lever.max(0.0).atan2(h);
+    let tip = lever.max(0.0).datan2(h);
     let mut detail = format!(
         "{} on a {} deg slope: tips past {} deg ({}), slides past {} deg (friction {})",
         g.names(cx),
         trim(slope.to_degrees().round()),
         r1(tip.to_degrees()),
         crate::checks::heading(d),
-        r1(g.mu.atan().to_degrees()),
+        r1(g.mu.datan().to_degrees()),
         trim(g.mu)
     );
     if g.hull.len() >= 3 && slope >= tip {
@@ -296,7 +297,7 @@ pub(crate) fn stays_put(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let runs = ploceus_kernel::par::map(&ways, |&d| {
         let mut world = World::new().with_floor(g.floor);
         world.floor_friction = g.mu;
-        world.gravity = (d * slope.sin() - Vec3::Z * slope.cos()) * dynamics::G;
+        world.gravity = (d * slope.dsin() - Vec3::Z * slope.dcos()) * dynamics::G;
         world.add(g.body("it"));
         run(&world, &Settings { duration: 1.5, budget: std::time::Duration::from_millis(400), ..Settings::default() })
     });
@@ -370,8 +371,8 @@ pub(crate) fn survives_drop(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let mut best: Option<(f64, Vec3, String, Vec3)> = None;
     let c = g.com;
     for (ax, ay) in [(0.0f64, 0.0f64), (35.0, 30.0), (-30.0, 40.0)] {
-        let (sx, cxx) = ax.to_radians().sin_cos();
-        let (sy, cy) = ay.to_radians().sin_cos();
+        let (sx, cxx) = ax.to_radians().dsin_cos();
+        let (sy, cy) = ay.to_radians().dsin_cos();
         let rot = |p: Vec3| {
             let q = p - c;
             let q = v3(q.x, q.y * cxx - q.z * sx, q.y * sx + q.z * cxx);
@@ -386,8 +387,8 @@ pub(crate) fn survives_drop(cx: &Cx, args: &[Arg]) -> Res<Answer> {
         let r = run(&world, &Settings { duration: 0.05, budget: std::time::Duration::from_millis(250), sleep: false, impact_speed: 10.0, ..Settings::default() });
         if let Some(imp) = r.impacts.first() {
             // Back to the part as modelled, to name the corner.
-            let (s2, c2) = (-ay).to_radians().sin_cos();
-            let (s1, c1) = (-ax).to_radians().sin_cos();
+            let (s2, c2) = (-ay).to_radians().dsin_cos();
+            let (s1, c1) = (-ax).to_radians().dsin_cos();
             let q = imp.point - c;
             let q = v3(q.x * c2 + q.z * s2, q.y, -q.x * s2 + q.z * c2);
             let q = v3(q.x, q.y * c1 - q.z * s1, q.y * s1 + q.z * c1) + c;

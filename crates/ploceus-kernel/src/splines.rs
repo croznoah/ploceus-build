@@ -4,6 +4,7 @@
 //! of the kernel (intersection, classification, tessellation, mass properties) against the
 //! analytic ones, and to hand a body to code that wants one representation throughout.
 
+use ploceus_geom::math::Math;
 use crate::topo::Body;
 use ploceus_geom::{Curve, Frame, PCurve, SplineCurve, SplineSurface, Surface, Vec2, Vec3, arc_nurbs, circle_nurbs, v2, v3};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -24,7 +25,7 @@ pub fn spline_surface(s: &Surface, lo: Vec2, hi: Vec2) -> Surface {
             SplineSurface::revolution(&frame, 1, vec![0.0, 0.0, 1.0, 1.0], &[(radius, v0), (radius, v1)], &[], false)
         }
         Surface::Cone { frame, radius, half_angle } => {
-            let t = half_angle.tan();
+            let t = half_angle.dtan();
             let (mut v0, mut v1) = room(lo.y, hi.y);
             // Not past the apex.
             if t.abs() > 1e-12 {
@@ -189,7 +190,7 @@ fn analytic_surface(sp: &SplineSurface, tol: f64) -> Option<Surface> {
     let s = if (r1 - r0).abs() < tol {
         Surface::Cylinder { frame, radius: r0 }
     } else {
-        Surface::Cone { frame, radius: r0, half_angle: ((r1 - r0) / h).atan() }
+        Surface::Cone { frame, radius: r0, half_angle: ((r1 - r0) / h).datan() }
     };
     fits(&s).then_some(s)
 }
@@ -212,7 +213,7 @@ fn analytic_curve(sc: &SplineCurve, t0: f64, t1: f64, closed: bool, tol: f64) ->
     }
     let frame = Frame::new(c, n, a - c);
     let l = frame.to_local(z);
-    let mut end = l.y.atan2(l.x).rem_euclid(TAU);
+    let mut end = l.y.datan2(l.x).rem_euclid(TAU);
     if closed || end < 1e-9 {
         end = TAU;
     }

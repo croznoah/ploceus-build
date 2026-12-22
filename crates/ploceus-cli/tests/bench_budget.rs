@@ -13,6 +13,7 @@ fn root() -> std::path::PathBuf {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "the budgets were recorded on Linux, where starting a process costs less")]
 fn every_corpus_design_builds_within_its_budget() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let out = Command::new(env!("CARGO_BIN_EXE_ploceus")).arg("bench").arg("--root").arg(root()).output().expect("runs ploceus bench");

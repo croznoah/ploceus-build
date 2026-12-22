@@ -28,6 +28,7 @@
 //! the move that brings the bend to a point, and from there meet in a crease along the points
 //! as far from the one half as from the other (`Meet::fold`).
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::draft::{conic, corner_rate, off};
 use crate::extrude::{ExtrudeNames, pcurve_on_plane};
@@ -270,7 +271,7 @@ fn quarter_v(psi: f64) -> f64 {
     for _ in 0..52 {
         let v: f64 = 0.5 * (lo + hi);
         let m = SQRT_2 * v * (1.0 - v);
-        if (v * v + m).atan2((1.0 - v) * (1.0 - v) + m) < psi { lo = v } else { hi = v }
+        if (v * v + m).datan2((1.0 - v) * (1.0 - v) + m) < psi { lo = v } else { hi = v }
     }
     0.5 * (lo + hi)
 }
@@ -341,7 +342,7 @@ impl<'s> Meet<'s> {
         let mut lo = None;
         let mut hi = None;
         for k in 0..=68 {
-            let b = 2f64.powf(-16.0 + 0.25 * k as f64);
+            let b = 2f64.dpowf(-16.0 + 0.25 * k as f64);
             let g = gap(b);
             if g < -1e-12 * (1.0 + d) {
                 lo = Some(b);
@@ -402,14 +403,14 @@ struct Crease<'s> {
 
 impl Band<'_> {
     fn d(&self, psi: f64) -> f64 {
-        self.r * (1.0 - psi.sin())
+        self.r * (1.0 - psi.dsin())
     }
     fn z(&self, psi: f64) -> f64 {
-        self.r * (1.0 - psi.cos())
+        self.r * (1.0 - psi.dcos())
     }
     /// psi where the sides are moved `d`.
     fn psi(&self, d: f64) -> f64 {
-        (1.0 - d / self.r).clamp(-1.0, 1.0).asin()
+        (1.0 - d / self.r).clamp(-1.0, 1.0).dasin()
     }
     fn at(&self, p: Vec2, z: f64) -> Vec3 {
         self.f.to_world(v3(p.x, p.y, z))
@@ -431,8 +432,8 @@ impl Band<'_> {
                 (na + nb) * (1.0 / (1.0 + na.dot(nb)))
             } else {
                 corner_rate(prev, cur, sp, sc, d)
-            } * (-self.r * psi.cos());
-            Ok((self.at(pt, self.z(psi)), self.dir(rate, self.r * psi.sin())))
+            } * (-self.r * psi.dcos());
+            Ok((self.at(pt, self.z(psi)), self.dir(rate, self.r * psi.dsin())))
         };
         let (pa, pz) = (self.psi(c.hi), self.psi(c.lo));
         let (p, q) = (b.vertices[va.ix()].point, b.vertices[vz.ix()].point);
@@ -450,7 +451,7 @@ impl Band<'_> {
         // halved until within tolerance. (Between straight sides the corner moves with d along
         // a line, and the path is exactly the conic found above.)
         let hom = |t: f64| -> Result<([f64; 4], [f64; 4]), KernelError> {
-            let (pt, dp) = point(2.0 * t.atan())?;
+            let (pt, dp) = point(2.0 * t.datan())?;
             let dp = dp * (2.0 / (1.0 + t * t));
             let w = 1.0 + t * t;
             let (x, dx) = (pt * w, dp * w + pt * (2.0 * t));
@@ -475,18 +476,18 @@ impl Band<'_> {
             }
             Ok((t, x, dx))
         };
-        let (ta, tz) = ((pa / 2.0).tan(), (pz / 2.0).tan());
+        let (ta, tz) = ((pa / 2.0).dtan(), (pz / 2.0).dtan());
         let mut done = vec![node(ta, Some(p))?];
         let mut todo = vec![node(tz, Some(q))?];
         if let Some(f) = bent {
-            todo.push(node((self.psi(f) / 2.0).tan(), None)?);
+            todo.push(node((self.psi(f) / 2.0).dtan(), None)?);
         }
         while let Some(z) = todo.last().copied() {
             let a = *done.last().expect("a start");
             let mut err: f64 = 0.0;
             for f in [0.25, 0.5, 0.75] {
                 let t = a.0 + (z.0 - a.0) * f;
-                err = err.max(bez(&a, &z, f).distance(point(2.0 * t.atan())?.0));
+                err = err.max(bez(&a, &z, f).distance(point(2.0 * t.datan())?.0));
             }
             if err < 0.25 * FIT_TOL {
                 done.push(z);
@@ -720,7 +721,7 @@ impl Band<'_> {
                     // The quarter round from the wall (-nd) to the face (-ed) at u from 0.05
                     // to 0.05 + pi/2 (short integrals from the seam).
                     let (bis, uc) = ((nd + ed).normalized() * -1.0, FRAC_PI_4 + 0.05);
-                    let x = bis * uc.cos() - zd.cross(bis) * uc.sin();
+                    let x = bis * uc.dcos() - zd.cross(bis) * uc.dsin();
                     let cf = Frame { origin: o, x, y: zd.cross(x), z: zd };
                     let surf = Surface::Cylinder { frame: cf, radius: r };
                     let line = |b: &mut Body, va: VertexId, vz: VertexId| {
@@ -749,7 +750,7 @@ impl Band<'_> {
                         _ => PI,
                     };
                     let xang = if full { *a0 } else { a0 + sweep / 2.0 + c0 };
-                    let x = self.dir(v2(xang.cos(), xang.sin()), 0.0);
+                    let x = self.dir(v2(xang.dcos(), xang.dsin()), 0.0);
                     let tf = Frame { origin: self.at(*c, r), x, y: zt.cross(x), z: zt };
                     let surf = Surface::Torus { frame: tf, major, minor: r };
                     // The angle about zt at a fraction along the arc (turning against the
@@ -837,7 +838,7 @@ impl Band<'_> {
                     const N: usize = 256;
                     let uv = (0..=N)
                         .map(|k| {
-                            let psi = 2.0 * (ed.t0 + (ed.t1 - ed.t0) * k as f64 / N as f64).atan();
+                            let psi = 2.0 * (ed.t0 + (ed.t1 - ed.t0) * k as f64 / N as f64).datan();
                             Ok(v2(s_on(c, self.d(psi).clamp(c.lo, c.hi), on_right)?, quarter_v(psi)))
                         })
                         .collect::<Result<Vec<_>, KernelError>>()?;

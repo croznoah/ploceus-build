@@ -27,6 +27,7 @@ pub mod mesh;
 pub use math::{Mat3, Pose, Quat};
 pub use mesh::{Aabb, Collider, TriMesh};
 
+use ploceus_geom::math::Math;
 use ploceus_geom::{Frame, Vec3, v3};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -1290,7 +1291,7 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
     for (i, b) in bodies.iter().enumerate() {
         let placement = b.pose.compose(&Pose { pos: -b.c0, rot: Quat::IDENT }).frame();
         let up = b.pose.rot.rotate(Vec3::Z);
-        let tilt = up.dot(Vec3::Z).clamp(-1.0, 1.0).acos().to_degrees();
+        let tilt = up.dot(Vec3::Z).clamp(-1.0, 1.0).dacos().to_degrees();
         let left: Vec<String> = started_on[i].iter().filter(|k| !touching[i].contains(k)).map(|&k| name_of(k)).collect();
         reports.push(BodyReport {
             name: b.name.clone(),
@@ -1521,7 +1522,7 @@ fn joint_value(bodies: &[Body], js: &mut JointState) -> (f64, f64, Vec3, Vec3) {
             let axis = pose_a.dir_to_world(js.axa);
             let ra = pose_a.dir_to_world(js.refa);
             let rb = bb.pose.dir_to_world(js.refb);
-            let raw = ra.cross(rb).dot(axis).atan2(ra.dot(rb));
+            let raw = ra.cross(rb).dot(axis).datan2(ra.dot(rb));
             let mut d = raw - js.prev_raw;
             if d > std::f64::consts::PI {
                 d -= std::f64::consts::TAU;

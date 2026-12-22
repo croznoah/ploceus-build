@@ -20,6 +20,7 @@
 //! - Bolt bearing, shear-out and net tension: the three classic bolted-joint failure modes
 //!   for composites (MIL-HDBK-17-3, Hart-Smith), with printed strengths by direction.
 
+use ploceus_geom::math::Math;
 use crate::budget::Budget;
 use crate::fatigue::{fatigue_from_strain, FatigueResult, MeanStress};
 use crate::material::{PrintFrame, PrintedMaterial};
@@ -72,7 +73,7 @@ pub struct SnapResult {
 }
 
 fn mating_force(p: f64, mu: f64, angle_deg: f64) -> Option<f64> {
-    let t = angle_deg.to_radians().tan();
+    let t = angle_deg.to_radians().dtan();
     let d = 1.0 - mu * t;
     if angle_deg >= 89.9 || d <= 1e-9 { None } else { Some(p * (mu + t) / d) }
 }
@@ -281,15 +282,15 @@ pub fn prbm_cantilever(l: f64, ei: f64, f: f64) -> Flex {
     // K Θ = F γ l cos Θ, solved by Newton from the small-angle guess.
     let mut th = (f * PRBM_GAMMA * l / k).clamp(-1.4, 1.4);
     for _ in 0..50 {
-        let r = k * th - f * PRBM_GAMMA * l * th.cos();
-        let dr = k + f * PRBM_GAMMA * l * th.sin();
+        let r = k * th - f * PRBM_GAMMA * l * th.dcos();
+        let dr = k + f * PRBM_GAMMA * l * th.dsin();
         let step = r / dr;
         th -= step;
         if step.abs() < 1e-14 {
             break;
         }
     }
-    Flex { theta: th, tip_x: l * (1.0 - PRBM_GAMMA * (1.0 - th.cos())), tip_y: PRBM_GAMMA * l * th.sin() }
+    Flex { theta: th, tip_x: l * (1.0 - PRBM_GAMMA * (1.0 - th.dcos())), tip_y: PRBM_GAMMA * l * th.dsin() }
 }
 
 /// Fixed-guided flexure (a parallel-guide leg): the far end stays parallel; lateral force `f`.
@@ -298,15 +299,15 @@ pub fn prbm_fixed_guided(l: f64, ei: f64, f: f64) -> Flex {
     let k = 2.0 * PRBM_GAMMA * PRBM_K_THETA * ei / l;
     let mut th = (f * PRBM_GAMMA * l / (2.0 * k)).clamp(-1.4, 1.4);
     for _ in 0..50 {
-        let r = 2.0 * k * th - f * PRBM_GAMMA * l * th.cos();
-        let dr = 2.0 * k + f * PRBM_GAMMA * l * th.sin();
+        let r = 2.0 * k * th - f * PRBM_GAMMA * l * th.dcos();
+        let dr = 2.0 * k + f * PRBM_GAMMA * l * th.dsin();
         let step = r / dr;
         th -= step;
         if step.abs() < 1e-14 {
             break;
         }
     }
-    Flex { theta: th, tip_x: l * (1.0 - PRBM_GAMMA * (1.0 - th.cos())), tip_y: PRBM_GAMMA * l * th.sin() }
+    Flex { theta: th, tip_x: l * (1.0 - PRBM_GAMMA * (1.0 - th.dcos())), tip_y: PRBM_GAMMA * l * th.dsin() }
 }
 
 /// Force needed for a cantilever flexure tip to move `y` mm sideways (PRBM, inverted).
@@ -315,9 +316,9 @@ pub fn prbm_force_for(l: f64, ei: f64, y: f64) -> Option<f64> {
     if s.abs() >= 1.0 {
         return None;
     }
-    let th = s.asin();
+    let th = s.dasin();
     let k = PRBM_GAMMA * PRBM_K_THETA * ei / l;
-    Some(k * th / (PRBM_GAMMA * l * th.cos()))
+    Some(k * th / (PRBM_GAMMA * l * th.dcos()))
 }
 
 /// Exact large-deflection cantilever (elastica) under a tip force `f` perpendicular to the
@@ -330,7 +331,7 @@ pub fn elastica_cantilever(l: f64, ei: f64, f: f64, budget: &mut Budget) -> Resu
     // State (θ, κ, x, y); θ' = κ, κ' = −q cos θ, x' = cos θ, y' = sin θ.
     let run = |k0: f64| -> (f64, f64, f64, f64) {
         let (mut th, mut k, mut x, mut y) = (0.0f64, k0, 0.0f64, 0.0f64);
-        let d = |th: f64, k: f64| (k, -q * th.cos(), th.cos(), th.sin());
+        let d = |th: f64, k: f64| (k, -q * th.dcos(), th.dcos(), th.dsin());
         for _ in 0..steps {
             let a = d(th, k);
             let b = d(th + 0.5 * h * a.0, k + 0.5 * h * a.1);
@@ -394,7 +395,7 @@ impl ScrewHold {
 /// Torque to raise a load `f` on a 60° thread (power-screw relation, Shigley eq. 8-5 with the
 /// thread half-angle) plus head friction at mean radius `r_head`.
 pub fn thread_torque(f: f64, d_pitch: f64, pitch: f64, mu: f64, r_head: f64) -> f64 {
-    let sec = 1.0 / 30f64.to_radians().cos();
+    let sec = 1.0 / 30f64.to_radians().dcos();
     let pi = std::f64::consts::PI;
     f * (d_pitch / 2.0 * (pitch + pi * mu * d_pitch * sec) / (pi * d_pitch - mu * pitch * sec) + mu * r_head)
 }
@@ -552,6 +553,7 @@ impl BearingResult {
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
     use crate::material::lookup;
     use ploceus_geom::v3;
@@ -581,7 +583,7 @@ mod tests {
         // P = (b h²/6) E ε / l.
         close(r.deflection_force, 6.0 * 2.25 / 6.0 * petg.e_xy * r.strain / 15.0, 1e-9);
         // W = P (μ + tan α)/(1 − μ tan α).
-        let t = 30f64.to_radians().tan();
+        let t = 30f64.to_radians().dtan();
         close(r.insert_force, r.deflection_force * (0.3 + t) / (1.0 - 0.3 * t), 1e-12);
         assert!(r.release_force.is_none());
         // Thickness halving to the tip: y = 1.09 ε l²/h (Bayer; exact integral 1/0.9174).

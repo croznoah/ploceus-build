@@ -21,6 +21,7 @@
 //! clamp makes a spike a real mount spreads: both are set aside from the peak (said in the
 //! notes).
 
+use ploceus_geom::math::Math;
 use super::{Answer, Probe, SimMat, fmt_pt, g};
 use crate::loads::{LoadCase, LoadKind};
 use ploceus_geom::Vec3;
@@ -644,7 +645,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
             } else {
                 // A face across the thickness projects to a line: its longest edge.
                 let ls = [(q[0], q[1]), (q[1], q[2]), (q[2], q[0])];
-                let len = |s: &((f64, f64), (f64, f64))| (s.0.0 - s.1.0).hypot(s.0.1 - s.1.1);
+                let len = |s: &((f64, f64), (f64, f64))| (s.0.0 - s.1.0).dhypot(s.0.1 - s.1.1);
                 wall.extend(ls.iter().max_by(|a, b| len(a).total_cmp(&len(b))).copied());
             }
         }
@@ -653,7 +654,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         let seg_held: Vec<bool> = segs
             .iter()
             .map(|(a, b)| {
-                let len = (a.0 - b.0).hypot(a.1 - b.1);
+                let len = (a.0 - b.0).dhypot(a.1 - b.1);
                 let base = 1e-3 * t + 1e-6;
                 on(*a, base.max(0.02 * len)) && on(*b, base.max(0.02 * len)) && on(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0), base.max(0.08 * len))
             })
@@ -746,7 +747,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         _ => (9.0 * bend_work, 2.0 * MAX_FACTOR_WORK),
     };
     if work > allowed && coarser < 8.0 {
-        return solve_at(pm, mesh, case, mat, coarser * (work / allowed).powf(0.25).clamp(1.2, 2.0));
+        return solve_at(pm, mesh, case, mat, coarser * (work / allowed).dpowf(0.25).clamp(1.2, 2.0));
     }
     let first_m: Vec<usize> = if memb { first.iter().flat_map(|&f| [2 * f, 2 * f]).collect() } else { Vec::new() };
     let mut k = Skyline::new(if bend { first } else { vec![0; 0] });
@@ -958,7 +959,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         for (a, b) in segs.iter() {
             let d1 = (b.0 - a.0, b.1 - a.1);
             let Some(d2) = from.get(&key(*b)) else { continue };
-            let turn = (d1.0 * d2.1 - d1.1 * d2.0).atan2(d1.0 * d2.0 + d1.1 * d2.1);
+            let turn = (d1.0 * d2.1 - d1.1 * d2.0).datan2(d1.0 * d2.0 + d1.1 * d2.1);
             if turn < -25f64.to_radians() {
                 out.push(*b);
             }
@@ -1021,10 +1022,10 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
             continue;
         }
         if peak.is_none_or(|p| vm > p.0) {
-            let th = 0.5 * (2.0 * txy).atan2(sx - sy);
+            let th = 0.5 * (2.0 * txy).datan2(sx - sy);
             let (s1, s2) = (0.5 * (sx + sy) + ((0.5 * (sx - sy)).powi(2) + txy * txy).sqrt(), 0.5 * (sx + sy) - ((0.5 * (sx - sy)).powi(2) + txy * txy).sqrt());
             let th = if s1.abs() >= s2.abs() { th } else { th + std::f64::consts::FRAC_PI_2 };
-            peak = Some((vm, i, u * th.cos() + v * th.sin()));
+            peak = Some((vm, i, u * th.dcos() + v * th.dsin()));
         }
     }
     let at3 = |p: (f64, f64)| origin + u * p.0 + v * p.1;
@@ -1054,7 +1055,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
         if vi > 1.15 * vm {
             notes.push(format!(
                 "warning: at a sharp inside corner of its outline near {} the stress has no finite value (the plate model shows {} MPa, and it rises as the elements shrink): round that corner; the figures here are from {} mm and more away from it",
-                fmt_pt(at3(inside.iter().copied().min_by(|a, b| (a.0 - elems[ii].c.0).hypot(a.1 - elems[ii].c.1).total_cmp(&(b.0 - elems[ii].c.0).hypot(b.1 - elems[ii].c.1))).unwrap_or(elems[ii].c))),
+                fmt_pt(at3(inside.iter().copied().min_by(|a, b| (a.0 - elems[ii].c.0).dhypot(a.1 - elems[ii].c.1).total_cmp(&(b.0 - elems[ii].c.0).dhypot(b.1 - elems[ii].c.1))).unwrap_or(elems[ii].c))),
                 g(vi),
                 g((near_inside * 10.0).round() / 10.0)
             ));

@@ -8,6 +8,7 @@
 //! world (`fixed` reference parts: a desk, a wall) stay to the end. The order to assemble is
 //! the reverse; at a step where nothing can come out, what is stuck and why is the answer.
 
+use ploceus_geom::math::Math;
 use crate::plan::{Solid, dir_word, plan};
 use crate::{Ev, PartModel};
 use ploceus_geom::{Frame, Vec3};
@@ -44,7 +45,7 @@ fn driver_blocked(fr: &Frame, d: f64, present: &[&Solid]) -> Option<(String, f64
             Vec3::ZERO
         } else {
             let a = std::f64::consts::FRAC_PI_2 * k as f64;
-            fr.x * (r * a.cos()) + fr.y * (r * a.sin())
+            fr.x * (r * a.dcos()) + fr.y * (r * a.dsin())
         };
         let o = fr.origin + off + fr.z * 0.1;
         for s in present {
@@ -63,7 +64,7 @@ fn bites(ev: &Ev, own: usize, fr: &Frame, d: f64) -> Option<usize> {
     let mut best: Option<(f64, usize)> = None;
     for k in 0..4 {
         let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.3;
-        let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * (0.5 * d + 0.03);
+        let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.5 * d + 0.03);
         for (i, q) in ev.parts.iter().enumerate() {
             if i == own {
                 continue;

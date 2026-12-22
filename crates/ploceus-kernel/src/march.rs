@@ -16,6 +16,7 @@
 //!    length, checked at every piece's middle against the true intersection and split until
 //!    within `FIT_TOL`; the worst deviation is stored on the curve.
 
+use ploceus_geom::math::Math;
 use ploceus_geom::{Curve, PCurve, SplineCurve, SplineSurface, Surface, Vec2, Vec3, tol, v2, v3};
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -236,7 +237,7 @@ impl Ctx<'_> {
             while tries < 40 {
                 if let Some(n) = self.step(&cur, h, dir) {
                     // Turning limit and fitting limit from the curvature over the step.
-                    let ang = cur.t.dot(n.t).clamp(-1.0, 1.0).acos();
+                    let ang = cur.t.dot(n.t).clamp(-1.0, 1.0).dacos();
                     if ang > 0.12 && h > 1e-6 {
                         h *= 0.5;
                         tries += 1;
@@ -295,7 +296,7 @@ impl Ctx<'_> {
             // Next step: grow, limited by the turning rate and by the fit tolerance
             // (a cubic through points h apart on a curve of radius R deviates ~h^4 / 384 R^3).
             let kappa = (ang / len.max(1e-12)).max(1e-9);
-            let by_fit = (384.0 * FIT_TOL * 0.5 / (kappa * kappa * kappa)).powf(0.25);
+            let by_fit = (384.0 * FIT_TOL * 0.5 / (kappa * kappa * kappa)).dpowf(0.25);
             let by_turn = 0.08 / kappa;
             h = (h * 1.6).min(by_fit).min(by_turn).min(self.hmax).max(1e-5);
         }
@@ -309,8 +310,8 @@ fn arc_params(pts: &[Vec3], ts: &[Vec3]) -> Vec<f64> {
     let mut out = vec![0.0];
     for k in 1..pts.len() {
         let c = pts[k].distance(pts[k - 1]);
-        let th = ts[k].dot(ts[k - 1]).clamp(-1.0, 1.0).acos();
-        let l = if th > 1e-8 { c * (th / 2.0) / (th / 2.0).sin() } else { c };
+        let th = ts[k].dot(ts[k - 1]).clamp(-1.0, 1.0).dacos();
+        let l = if th > 1e-8 { c * (th / 2.0) / (th / 2.0).dsin() } else { c };
         out.push(out[k - 1] + l);
     }
     out
@@ -1320,13 +1321,14 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
 
     /// `solve` is `solve_dense`, to the bit.
     #[test]
     fn small_systems_solve_alike() {
         for k in 0..200 {
-            let f = |i: usize| ((k * 31 + i * 17) as f64 * 0.618).sin() * if (k + i) % 7 == 0 { 0.0 } else { 3.0 };
+            let f = |i: usize| ((k * 31 + i * 17) as f64 * 0.618).dsin() * if (k + i) % 7 == 0 { 0.0 } else { 3.0 };
             let a: [[f64; 4]; 4] = std::array::from_fn(|i| std::array::from_fn(|j| f(4 * i + j)));
             let b = std::array::from_fn(|i| f(16 + i));
             let x = ploceus_geom::nurbs::solve_dense(a.iter().map(|r| r.to_vec()).collect(), b.to_vec());
@@ -1340,7 +1342,7 @@ mod tests {
     fn two_splines_meet_at_every_crossing() {
         let ring = |rx: f64, ry: f64, n: usize, at: f64| {
             let k = std::f64::consts::TAU / n as f64;
-            let turn = |i: usize| (at + k * (i % n) as f64).sin_cos();
+            let turn = |i: usize| (at + k * (i % n) as f64).dsin_cos();
             let pts: Vec<Vec3> = (0..=n).map(turn).map(|(s, c)| v3(rx * c, ry * s, 0.0)).collect();
             let ders: Vec<Vec3> = (0..=n).map(turn).map(|(s, c)| v3(-rx * s, ry * c, 0.0)).collect();
             let ts: Vec<f64> = (0..=n).map(|i| k * i as f64).collect();

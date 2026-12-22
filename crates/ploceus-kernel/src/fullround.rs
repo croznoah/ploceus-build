@@ -13,6 +13,7 @@
 //! the faces across it (`blend_end::side_solid`), so the round ends on them exactly, as a
 //! fillet of the long edges alone does (OCCT's blend ending on a face).
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::boolean::{BoolOp, boolean_touching};
 use crate::extrude::{ExtrudeNames, extrude};
@@ -260,7 +261,7 @@ fn section(
     let margin = (0.25 * r).clamp(0.05, 1.0);
     let out1 = p1 + (p1 - q1).normalized() * margin;
     let out2 = p2 + (p2 - q2).normalized() * margin;
-    let ang = |q: Vec2| (q.y - c.y).atan2(q.x - c.x);
+    let ang = |q: Vec2| (q.y - c.y).datan2(q.x - c.x);
     let (from, to, mid) = (ang(q2), ang(q1), ang(tf));
     let mut sweep = (to - from).rem_euclid(TAU);
     if (mid - from).rem_euclid(TAU) > sweep {

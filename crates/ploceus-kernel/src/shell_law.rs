@@ -6,6 +6,7 @@
 //! cone. The inside is the body with every face moved onto its moved surface
 //! (`offset::offset_onto`), and the shell is the body less the inside.
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::boolean::{BoolOp, boolean_strict as boolean};
 use crate::topo::{Body, FaceId, Tag};
@@ -62,7 +63,7 @@ fn moved(s: &Surface, sense: bool, law: &Law) -> Result<Surface, KernelError> {
                 return Err(KernelError::new("a round face whose axis does not run along the law: its inside would not be round").kind(crate::FaultKind::LawOffAxis).hint("run the law along the round face's axis, or give the shell one thickness"));
             }
             let slope = match s {
-                Surface::Cone { half_angle, .. } => half_angle.tan(),
+                Surface::Cone { half_angle, .. } => half_angle.dtan(),
                 _ => 0.0,
             };
             // A point at height h, radius r(h) = radius + slope h, moves by -t(h) along the
@@ -81,7 +82,7 @@ fn moved(s: &Surface, sense: bool, law: &Law) -> Result<Surface, KernelError> {
             if k.abs() < 1e-12 {
                 return Ok(Surface::Cylinder { frame: *frame, radius: r0 });
             }
-            Ok(Surface::Cone { frame: *frame, radius: r0, half_angle: k.atan() })
+            Ok(Surface::Cone { frame: *frame, radius: r0, half_angle: k.datan() })
         }
         _ => Err(KernelError::new("only flat faces and round faces along the law take a varying wall so far").hint("give the shell one thickness (`shell <faces> 3`), or `with` a thickness per face")),
     }

@@ -246,12 +246,13 @@ fn basis(span: usize, u: f64, p: usize, knots: &[f64]) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
     use ploceus_geom::v3;
 
     #[test]
     fn fits_a_helix_within_tolerance() {
-        let f = |t: f64| v3(10.0 * t.cos(), 10.0 * t.sin(), 3.0 * t);
+        let f = |t: f64| v3(10.0 * t.dcos(), 10.0 * t.dsin(), 3.0 * t);
         let (a, b) = (0.0, 5.0);
         let s = fit_curve(&f, a, b, f(a), f(b), 1e-6);
         assert!(s.eval(0.0).distance(f(a)) < 1e-12 && s.eval(1.0).distance(f(b)) < 1e-9);

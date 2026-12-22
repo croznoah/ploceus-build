@@ -6,6 +6,7 @@
 //! The panels are drawn by `ploceus-render`: on the GPU (wgpu, offscreen) when there is one,
 //! else the same frame on the CPU. This file projects, shades and labels them.
 
+use ploceus_geom::math::Math;
 use ploceus_geom::{Vec3, v3};
 use ploceus_kernel::{Body, FaceId, MeshParams, tessellate};
 use ploceus_render::Frame;
@@ -86,7 +87,7 @@ impl View {
                 let az = (az_deg as f64).to_radians();
                 let el = (el_deg.clamp(-85, 85) as f64).to_radians();
                 // Camera position: az=0 sits at -y (front), az=90 at +x (right), az=180 at +y (back).
-                let cam = v3(az.sin() * el.cos(), -az.cos() * el.cos(), el.sin());
+                let cam = v3(az.dsin() * el.dcos(), -az.dcos() * el.dcos(), el.dsin());
                 let d = -cam;
                 let r = z.cross(cam).try_normalized().unwrap_or(x);
                 (r, cam.cross(r).normalized(), d)
@@ -825,7 +826,7 @@ fn axes(img: &mut Image, x0: usize, y0: usize, right: Vec3, up: Vec3, dir: Vec3)
 }
 
 fn nice_step(raw: f64) -> f64 {
-    let p = 10f64.powf(raw.max(1e-9).log10().floor());
+    let p = 10f64.dpowf(raw.max(1e-9).dlog10().floor());
     for m in [1.0, 2.0, 5.0, 10.0] {
         if m * p >= raw {
             return m * p;

@@ -24,6 +24,7 @@
 //! written, so they also say which of several solutions is meant. The digest says whether the
 //! sketch is fully constrained, and if not, which points can still move.
 
+use ploceus_geom::math::Math;
 use crate::value::Value;
 use crate::{Ev, Fail, Model};
 use ploceus_lang::ast::{Arg, Expr, ExprKind, Ident};
@@ -173,7 +174,7 @@ fn run(ev: &mut Ev, name: &Ident, lines: &[(Option<Ident>, Expr)]) -> Result<(Va
                 let (i, j, l) = (p(&args[0])?, p(&args[1])?, num(ev, &args[2].value)?);
                 (Box::new(move |x| {
                     let (a, b) = (a2(x, i), a2(x, j));
-                    vec![((b.0 - a.0).hypot(b.1 - a.1)) - l]
+                    vec![((b.0 - a.0).dhypot(b.1 - a.1)) - l]
                 }), 1)
             }
             "dx" | "dy" => {
@@ -188,11 +189,11 @@ fn run(ev: &mut Ev, name: &Ident, lines: &[(Option<Ident>, Expr)]) -> Result<(Va
             "angle" => {
                 need(3)?;
                 let (i, j, deg) = (p(&args[0])?, p(&args[1])?, num(ev, &args[2].value)?);
-                let (s, c) = deg.to_radians().sin_cos();
+                let (s, c) = deg.to_radians().dsin_cos();
                 (Box::new(move |x| {
                     let (a, b) = (a2(x, i), a2(x, j));
                     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-                    let l = dx.hypot(dy).max(1e-12);
+                    let l = dx.dhypot(dy).max(1e-12);
                     // Along the direction (not against it): both the cross and the dot terms.
                     vec![(dy * c - dx * s) / l, (dx * c + dy * s) / l - 1.0]
                 }), 2)
@@ -204,7 +205,7 @@ fn run(ev: &mut Ev, name: &Ident, lines: &[(Option<Ident>, Expr)]) -> Result<(Va
                 (Box::new(move |x| {
                     let (a, b, c, d) = (a2(x, i), a2(x, j), a2(x, k), a2(x, m));
                     let (u, v) = ((b.0 - a.0, b.1 - a.1), (d.0 - c.0, d.1 - c.1));
-                    let (lu, lv) = (u.0.hypot(u.1).max(1e-12), v.0.hypot(v.1).max(1e-12));
+                    let (lu, lv) = (u.0.dhypot(u.1).max(1e-12), v.0.dhypot(v.1).max(1e-12));
                     vec![match kind.as_str() {
                         "parallel" => (u.0 * v.1 - u.1 * v.0) / (lu * lv),
                         "perpendicular" => (u.0 * v.0 + u.1 * v.1) / (lu * lv),
@@ -226,7 +227,7 @@ fn run(ev: &mut Ev, name: &Ident, lines: &[(Option<Ident>, Expr)]) -> Result<(Va
                 (Box::new(move |x| {
                     let (r, a, b) = (a2(x, q), a2(x, i), a2(x, j));
                     let (ux, uy) = (b.0 - a.0, b.1 - a.1);
-                    let l = ux.hypot(uy).max(1e-12);
+                    let l = ux.dhypot(uy).max(1e-12);
                     vec![(ux * (r.1 - a.1) - uy * (r.0 - a.0)) / l]
                 }), 1)
             }

@@ -1,5 +1,6 @@
 //! Small fixed-size maths for rigid bodies: 3x3 matrices and unit quaternions.
 
+use ploceus_geom::math::Math;
 use ploceus_geom::{Frame, Vec3, v3};
 
 /// Row-major 3x3 matrix.
@@ -133,7 +134,7 @@ impl Quat {
         if t < 1e-15 {
             return Quat { w: 1.0, v: r * 0.5 }.normalized();
         }
-        let (s, c) = (t * 0.5).sin_cos();
+        let (s, c) = (t * 0.5).dsin_cos();
         Quat { w: c, v: r * (s / t) }
     }
     pub fn from_axis_angle(axis: Vec3, angle: f64) -> Quat {
@@ -163,7 +164,7 @@ impl Quat {
         if s < 1e-15 {
             return q.v * 2.0;
         }
-        q.v * (2.0 * s.atan2(q.w) / s)
+        q.v * (2.0 * s.datan2(q.w) / s)
     }
     /// Angle of the rotation, radians in [0, π].
     pub fn angle(&self) -> f64 {

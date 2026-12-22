@@ -7,6 +7,7 @@
 //! Other paths (splines through points, helices) are fitted: positions and frames by cubic
 //! Hermite pieces until the surface is within the path's tolerance of the true sweep.
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::extrude::pcurve_on_plane;
 use crate::profile::{Profile, ProfileLoop, Seg};
@@ -35,7 +36,7 @@ pub struct Path {
 }
 
 fn rot(v: Vec3, n: Vec3, a: f64) -> Vec3 {
-    let (s, c) = a.sin_cos();
+    let (s, c) = a.dsin_cos();
     v * c + n.cross(v) * s + n * (n.dot(v) * (1.0 - c))
 }
 
@@ -119,7 +120,7 @@ impl Path {
                 Piece::Arc { c, n, from, angle } => {
                     let m = ((angle.abs() / (FRAC_PI_2 + 1e-9)).ceil() as usize).max(1);
                     let d = angle / m as f64;
-                    let cw = (d / 2.0).cos();
+                    let cw = (d / 2.0).dcos();
                     let r = (from - c - n * n.dot(from - c)).length();
                     // Points and vectors turned about the axis; the middle control point of each
                     // quarter is pushed out by 1 / cos(d / 2) from the axis.
@@ -177,7 +178,7 @@ impl Path {
         for i in 1..n - 1 {
             let (d1, d2) = (dir(i - 1), dir(i));
             let cosang = d1.dot(d2).clamp(-1.0, 1.0);
-            let theta = cosang.acos();
+            let theta = cosang.dacos();
             if theta < 1e-9 {
                 arcs.push(None);
                 continue;
@@ -189,7 +190,7 @@ impl Path {
             if r <= 0.0 {
                 return Err(format!("the path has a sharp corner at point {}: give it a radius ([x, y, z, r] or `r:` for all corners)", i + 1));
             }
-            let l = r * (theta / 2.0).tan();
+            let l = r * (theta / 2.0).dtan();
             trims[i - 1].1 = l;
             trims[i].0 = l;
             let s = pts[i] - d1 * l;
@@ -253,7 +254,7 @@ impl Path {
         let m0 = 256;
         for k in 0..m0 {
             let (a, b) = (t0 + (t1 - t0) * k as f64 / m0 as f64, t0 + (t1 - t0) * (k + 1) as f64 / m0 as f64);
-            turning += tan(a).dot(tan(b)).clamp(-1.0, 1.0).acos();
+            turning += tan(a).dot(tan(b)).clamp(-1.0, 1.0).dacos();
         }
         let m = ((turning * 4000.0).ceil() as usize).clamp(4096, 400_000);
         let dt = (t1 - t0) / m as f64;
@@ -417,7 +418,7 @@ impl Path {
         }
         let c = pitch / TAU;
         let f = move |t: f64| {
-            let (s, co) = t.sin_cos();
+            let (s, co) = t.dsin_cos();
             (
                 axis.to_world(v3(r * co, r * s, c * t)),
                 axis.dir_to_world(v3(-r * s, r * co, c)),
@@ -687,7 +688,7 @@ pub(crate) fn split_circle(circle: &Seg, like: &ProfileLoop) -> Option<Vec<Seg>>
     }
     let n = like.segs.len();
     let cen = like.segs.iter().map(|s| s.start()).fold(v2(0.0, 0.0), |a, p| a + p) * (1.0 / n as f64);
-    let ang: Vec<f64> = like.segs.iter().map(|s| (s.start() - cen).y.atan2((s.start() - cen).x)).collect();
+    let ang: Vec<f64> = like.segs.iter().map(|s| (s.start() - cen).y.datan2((s.start() - cen).x)).collect();
     let dir = sweep.signum();
     let mut out = Vec::new();
     for k in 0..n {
@@ -725,7 +726,7 @@ struct Polar {
 fn seg_at(seg: &Seg, s: f64) -> Vec2 {
     match seg {
         Seg::Line { a, b, .. } => *a + (*b - *a) * s,
-        Seg::Arc { c, r, a0, sweep, .. } => *c + v2((a0 + sweep * s).cos(), (a0 + sweep * s).sin()) * *r,
+        Seg::Arc { c, r, a0, sweep, .. } => *c + v2((a0 + sweep * s).dcos(), (a0 + sweep * s).dsin()) * *r,
         Seg::Spline { curve, t0, t1, .. } => {
             let p = curve.eval(t0 + (t1 - t0) * s);
             v2(p.x, p.y)
@@ -768,7 +769,7 @@ impl Polar {
         }
         let c = v2(cx / (3.0 * a), cy / (3.0 * a));
         let sign = a.signum();
-        let ang = |p: Vec2| sign * (p - c).y.atan2((p - c).x);
+        let ang = |p: Vec2| sign * (p - c).y.datan2((p - c).x);
         let first = ang(lp.segs[0].start());
         let mut prev = first;
         let mut acc = first;
@@ -816,7 +817,7 @@ impl Polar {
             let seg = &lp.segs[k];
             let ang = |s: f64| {
                 let p = seg_at(seg, s) - self.c;
-                let a = self.sign * p.y.atan2(p.x);
+                let a = self.sign * p.y.datan2(p.x);
                 let r = v[i - 1].1;
                 r + (a - r) - ((a - r) / TAU).round() * TAU
             };
@@ -1068,8 +1069,8 @@ pub(crate) fn compatible(segs: &[&Seg], closed_loop: bool) -> Result<Vec<Planar>
             }
             Seg::Arc { c, r, a0, sweep, .. } => {
                 let d = sweep / m as f64;
-                let cw = (d / 2.0).cos();
-                let at = |a: f64, k: f64| *c + v2(a.cos(), a.sin()) * (*r * k);
+                let cw = (d / 2.0).dcos();
+                let at = |a: f64, k: f64| *c + v2(a.dcos(), a.dsin()) * (*r * k);
                 ctrl.push(at(*a0, 1.0));
                 w.push(1.0);
                 for k in 0..m {
@@ -1283,7 +1284,7 @@ fn thread_uncached(axis: &Frame, d: f64, pitch: f64, core: (f64, f64), ridge: (f
     // Screw motion: the outline in the half-plane at angle t, raised c t (its y downward, so
     // x cross y points the way it turns).
     let f = |t: f64| {
-        let (s, co) = t.sin_cos();
+        let (s, co) = t.dsin_cos();
         (
             axis.to_world(v3(0.0, 0.0, z0 + c * t)),
             axis.dir_to_world(v3(0.0, 0.0, c)),

@@ -2,6 +2,7 @@
 //! ISO metric threads. Each is built in its own frame (z = 0 on the face it stands on, +z out
 //! of it) and then placed like a component.
 
+use ploceus_geom::math::Math;
 use crate::expr::{Args, R, as_len};
 use crate::value::{Shape, ShapeKind, Value};
 use crate::Fail;
@@ -90,13 +91,13 @@ impl SnapSpec {
     }
     /// From the face to the hook's tip.
     pub fn reach(&self) -> f64 {
-        self.l + SNAP_LAND + self.overlap / self.lead.to_radians().tan()
+        self.l + SNAP_LAND + self.overlap / self.lead.to_radians().dtan()
     }
     /// The side profile: x across the arm (its front at 0, the hook toward +x), y out of the
     /// face (the face at 0).
     fn profile(&self) -> Profile {
         let SnapSpec { t, l, overlap: o, release, .. } = *self;
-        let hold = if release >= 89.999 { 0.0 } else { o / release.to_radians().tan() };
+        let hold = if release >= 89.999 { 0.0 } else { o / release.to_radians().dtan() };
         let tip = self.reach();
         let pts: Vec<(f64, f64, &str)> = vec![
             (-t, 0.0, "root"),
@@ -602,5 +603,5 @@ pub(crate) fn draft_taper(v: &Value, s: Span, kind: &ShapeKind) -> R<f64> {
     if !matches!(kind, ShapeKind::Prism(_)) && !boss {
         return Err(Fail::D(Diag::warning("E0907", "only shapes with a flat outline (box, cylinder, slot, polygon, hex, rounded_box, spline), bosses and ribs take a draft so far", s).fix("leave out `draft`, or build the shape as a loft between two outlines")));
     }
-    Ok(a.tan())
+    Ok(a.dtan())
 }

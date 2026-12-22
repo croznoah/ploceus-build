@@ -24,6 +24,7 @@
 //! operands (`*.brep`), `call.txt`, `failure.json` (the kernel's structured record) and
 //! `regression.rs` (a kernel test replaying it), from `ploceus explain` on the result.
 
+use ploceus_geom::math::Math;
 use crate::validation::outcome::{Outcome, Status, one_line};
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -756,7 +757,7 @@ fn simpler(x: f64) -> Vec<f64> {
         push(x.round().max(1.0));
     }
     if x >= 10.0 {
-        let p = 10f64.powi(x.log10().floor() as i32);
+        let p = 10f64.powi(x.dlog10().floor() as i32);
         push((x / p).round() * p);
     }
     if x >= 2.0 {

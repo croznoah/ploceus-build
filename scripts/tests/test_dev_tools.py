@@ -8,6 +8,7 @@ Each test builds a throwaway workspace under target/dev-tools-test/ (btrfs here,
 reflink path of warm-worktree is the one tested), never the real target/.
 """
 
+import fcntl
 import importlib.machinery
 import importlib.util
 import json
@@ -516,16 +517,12 @@ class WarmWorktree(unittest.TestCase):
 
     def test_a_running_build_is_waited_for_then_skipped(self):
         lock = self.main / "iter" / ".cargo-build-lock"
-        holder = subprocess.Popen(["flock", "-x", str(lock), "sleep", "30"], stdin=subprocess.DEVNULL)
-        try:
-            time.sleep(0.5)
+        with open(lock) as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
             p = self.warm("--profiles", "iter", env=clean_env(WARM_LOCK_WAIT="1"))
             self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
             self.assertIn("skip iter:", p.stderr)
             self.assertFalse((self.wt / "target" / "iter").exists())
-        finally:
-            holder.kill()
-            holder.wait()
 
     def test_a_profile_the_main_checkout_lacks_is_a_skip(self):
         shutil.rmtree(self.main / "release")

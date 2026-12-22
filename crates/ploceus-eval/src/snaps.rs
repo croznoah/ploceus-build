@@ -13,6 +13,7 @@
 //! (its front at 0, the hook toward +x), y across its width, z out of the face it stands on;
 //! the holding face runs from (0, l − hold) to (overlap, l), facing back toward the root.
 
+use ploceus_geom::math::Math;
 use crate::checks::pt;
 use crate::{Ev, Model};
 use ploceus_geom::{Frame, Vec3, v3};
@@ -53,12 +54,12 @@ impl Hook {
         };
         // reach = l + land + overlap / tan(lead).
         let run = reach - l - SNAP_LAND;
-        let lead = if run > 1e-6 { (overlap / run).atan().to_degrees().round() } else { 30.0 };
+        let lead = if run > 1e-6 { (overlap / run).datan().to_degrees().round() } else { 30.0 };
         Some(Hook { w, t, l, overlap, lead, release })
     }
     /// How far the holding face slopes down the arm (0 for a square one).
     fn hold(&self) -> f64 {
-        if self.release >= 89.999 { 0.0 } else { self.overlap / self.release.to_radians().tan() }
+        if self.release >= 89.999 { 0.0 } else { self.overlap / self.release.to_radians().dtan() }
     }
 }
 
@@ -460,7 +461,7 @@ fn latch(f: &Frame, h: &Hook, hold: f64, b: &ploceus_kernel::Body) -> Latch {
 /// world coordinates, with a `cut` line that makes that opening (the hook square to the axes).
 fn where_it_catches(f: &Frame, h: &Hook, b: &ploceus_kernel::Body, other: &str, which: String, cut: &str) -> String {
     let hold = h.hold();
-    let reach = h.l + SNAP_LAND + h.overlap / h.lead.max(1.0).to_radians().tan();
+    let reach = h.l + SNAP_LAND + h.overlap / h.lead.max(1.0).to_radians().dtan();
     let c = 0.2;
     // How far past the catch the other part's wall goes on, along the hook: the opening goes
     // through it.

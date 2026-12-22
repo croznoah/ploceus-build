@@ -5,6 +5,7 @@
 //! that touch are checked as a span fixed at both ends (a bracket screwed to a rail), with the
 //! play of the screw holes.
 
+use ploceus_geom::math::Math;
 use super::{Answer, Cx, Res, positional};
 use ploceus_geom::{Surface, Vec3};
 use ploceus_lang::ast::ExprKind;
@@ -94,7 +95,7 @@ fn hub_d(cx: &Cx, i: usize, mid: Vec3, z: Vec3, bore_r: f64) -> Option<f64> {
     let mut least = f64::INFINITY;
     for k in 0..8 {
         let a = std::f64::consts::TAU * k as f64 / 8.0;
-        let d = x * a.cos() + y * a.sin();
+        let d = x * a.dcos() + y * a.dsin();
         let far = ploceus_kernel::ray_hits(b, mid, d).into_iter().map(|h| h.0).filter(|t| *t > bore_r + 0.05).fold(f64::INFINITY, f64::min);
         least = least.min(far);
     }

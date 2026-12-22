@@ -1,5 +1,6 @@
 //! Geometric queries the language needs for placement: where a face is, how thick a wall is.
 
+use ploceus_geom::math::Math;
 use crate::topo::{Body, FaceId};
 use crate::uvpoly::{FacePoly, face_loops, loops_contain_cached};
 use ploceus_geom::{Curve, Frame, Surface, Vec2, Vec3, tol, v2, v3};
@@ -103,8 +104,8 @@ impl RoundPlace {
     /// generator).
     pub fn frame_at(&self, a: f64, h: f64) -> Frame {
         let f = &self.axis;
-        let radial = f.x * a.cos() + f.y * a.sin();
-        let around = f.x * -a.sin() + f.y * a.cos();
+        let radial = f.x * a.dcos() + f.y * a.dsin();
+        let around = f.x * -a.dsin() + f.y * a.dcos();
         let origin = f.origin + f.z * h + radial * self.radius_at(h);
         // The generator leans out by the slope; the normal leans back.
         let up = (f.z + radial * self.slope).normalized();
@@ -120,7 +121,7 @@ pub fn round_place(b: &Body, faces: &[FaceId]) -> Option<RoundPlace> {
     let f0 = *faces.first()?;
     let (frame, radius, slope) = match *b.surface_of(f0) {
         Surface::Cylinder { frame, radius } => (frame, radius, 0.0),
-        Surface::Cone { frame, radius, half_angle } => (frame, radius, half_angle.tan()),
+        Surface::Cone { frame, radius, half_angle } => (frame, radius, half_angle.dtan()),
         _ => return None,
     };
     let (mut h0, mut h1) = (f64::INFINITY, f64::NEG_INFINITY);

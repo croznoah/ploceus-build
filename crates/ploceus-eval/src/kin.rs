@@ -18,6 +18,7 @@
 //! joint is swept through its range: each joint's range, dead points, and a driver that cannot
 //! go on (W0711) are reported as `mechanism:` notes.
 
+use ploceus_geom::math::Math;
 use crate::Ev;
 use crate::motion::{Joint, JointKind};
 use ploceus_geom::{Surface, Vec2, Vec3, v2};
@@ -65,7 +66,7 @@ pub(crate) fn ball_tilts(j: &Joint) -> Vec<Joint> {
         .map(|k| {
             let th = std::f64::consts::FRAC_PI_4 * k as f64;
             let mut c = j.clone();
-            c.tilt = Some(u * th.cos() + v * th.sin());
+            c.tilt = Some(u * th.dcos() + v * th.dsin());
             c.range = (-max, max);
             c
         })

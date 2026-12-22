@@ -5,6 +5,7 @@
 //! face, and the outermost hit is the spot. Its frame stands on the surface there: z along
 //! the outward normal, y up the face (along the feature's axis, as on a cylinder), x round it.
 
+use ploceus_geom::math::Math;
 use crate::Fail;
 use crate::expr::{R, as_len};
 use crate::value::Value;
@@ -294,7 +295,7 @@ impl FreePlace {
                     return Err(with_fix(err("E0537", "give `angle` or coordinates across the axis, not both", s), "with `angle`, give only the height along the feature's axis"));
                 }
             }
-            let dir = ax.x * a.cos() + ax.y * a.sin();
+            let dir = ax.x * a.dcos() + ax.y * a.dsin();
             // Out from the axis only (the far side of the axis is another angle).
             let o = ax.origin + ax.z * h;
             let far = 2.0 * (self.hi - self.lo).length() + o.distance((self.lo + self.hi) * 0.5) + 1.0;

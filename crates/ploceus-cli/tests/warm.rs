@@ -1,6 +1,6 @@
 //! The helper that keeps builds warm between commands (`src/warm.rs`): the same output as a
 //! build by itself, nothing lost when it is busy, killed or interrupted, and no more than one.
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -59,6 +59,12 @@ fn wait(what: &str, mut ok: impl FnMut() -> bool) {
     }
 }
 
+#[cfg(windows)]
+fn kill(_: &str, pid: &str) {
+    assert!(Command::new("taskkill").args(["/F", "/PID", pid]).stdout(Stdio::null()).status().unwrap().success());
+}
+
+#[cfg(unix)]
 fn kill(signal: &str, pid: &str) {
     assert!(Command::new("kill").args([signal, pid]).status().unwrap().success());
 }
@@ -123,6 +129,41 @@ fn an_unchanged_design_is_answered_by_the_helper() {
 }
 
 #[test]
+fn a_new_version_can_be_put_in_its_place_while_a_helper_runs() {
+    // (Windows does not let a running program be replaced.)
+    let p = Place::new("replaced");
+    let exe = p.0.join(format!("mine{}", std::env::consts::EXE_SUFFIX));
+    let build = || {
+        std::fs::copy(env!("CARGO_BIN_EXE_ploceus"), p.0.join("next")).unwrap();
+        // (Windows can hold on to a program for a moment after it ends; a helper would for good.)
+        let put = || std::fs::rename(p.0.join("next"), &exe);
+        let done = (0..50).any(|_| put().is_ok() || { std::thread::sleep(Duration::from_millis(100)); false });
+        assert!(done, "the program can be replaced: {:?}", put());
+        let mut c = Command::new(&exe);
+        c.current_dir(&p.0).args(["build", "a.weave"]).env("PLOCEUS_WARM_DIR", p.0.join("run")).env("PLOCEUS_HISTORY_DIR", p.0.join("history"));
+        assert!(c.output().unwrap().status.success());
+    };
+    build();
+    assert_eq!(p.helpers().len(), 1);
+    build();
+    // The new one has a helper of its own.
+    assert_eq!(p.helpers().len(), 2);
+}
+
+#[test]
+fn a_folder_others_can_open_is_not_used() {
+    let p = Place::new("open");
+    let run = p.0.join("run");
+    std::fs::create_dir(&run).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&run, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    #[cfg(windows)]
+    assert!(Command::new("icacls").arg(&run).args(["/grant", "*S-1-1-0:(OI)(CI)R"]).stdout(Stdio::null()).status().unwrap().success());
+    assert_eq!(p.run(&["build", "a.weave"], false).0, Some(0));
+    assert!(p.helpers().is_empty() && std::fs::read_dir(&run).unwrap().next().is_none());
+}
+
+#[test]
 fn off_or_debugging_starts_none() {
     let p = Place::new("off");
     for (k, v) in [("PLOCEUS_WARM", "off"), ("PLOCEUS_NO_CACHE", "1"), ("PLOCEUS_TIMES", "1")] {
@@ -146,9 +187,12 @@ fn killed_busy_or_interrupted_nothing_is_lost() {
     let second = p.helpers();
     assert!(second.len() == 1 && second != first);
     // Stopped, so it answers nobody: the command does its own work.
-    kill("-STOP", &second[0]);
-    assert_eq!(p.run(&["build", "a.weave"], false), good);
-    kill("-CONT", &second[0]);
+    #[cfg(unix)]
+    {
+        kill("-STOP", &second[0]);
+        assert_eq!(p.run(&["build", "a.weave"], false), good);
+        kill("-CONT", &second[0]);
+    }
     // Several at once: one is taken, the others build by themselves.
     let all: Vec<_> = (0..4).map(|_| p.command(&["build", "a.weave"]).stdout(Stdio::null()).spawn().unwrap()).collect();
     for mut c in all {

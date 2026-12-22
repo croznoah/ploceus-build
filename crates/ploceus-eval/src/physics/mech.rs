@@ -6,6 +6,7 @@
 //! run with momentum says where it ends up and how hard it hits its stop when it does not);
 //! `drive_time(lid, motor: 0.2 N*m, speed: 30 rpm)` how long a motor takes over the range.
 
+use ploceus_geom::math::Math;
 use super::{Answer, Cx, Res, named, positional, r1};
 use crate::motion::{Joint, JointKind};
 use ploceus_geom::v3;
@@ -250,7 +251,7 @@ fn value_of(j: &Joint, f: &ploceus_geom::Frame) -> f64 {
         JointKind::Hinge | JointKind::Screw | JointKind::Ball => {
             let u = j.axis.any_perpendicular().normalized();
             let w = f.dir_to_world(u);
-            j.axis.dot(u.cross(w)).atan2(u.dot(w)).to_degrees()
+            j.axis.dot(u.cross(w)).datan2(u.dot(w)).to_degrees()
         }
     }
 }

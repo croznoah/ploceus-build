@@ -45,6 +45,7 @@
 //! them). For transversely isotropic materials the result also reports the largest tension
 //! across layers.
 
+use ploceus_geom::math::Math;
 use crate::sparse::{self, BlockCsr, CgOptions};
 use crate::tetmesh::{self, HashMap, MeshError, P3, SizeGrid, TetMesh, TetMeshOptions, add, cross, dist, dot3, norm, scale, sub, unit};
 use std::time::{Duration, Instant};
@@ -1894,7 +1895,7 @@ fn reactions(model: &Model, problem: &FeaProblem, u: &[f64]) -> Vec<Reaction> {
 
 /// Automatic element size for about `n` tets in the given volume.
 pub fn auto_size(volume: f64, n: usize) -> f64 {
-    (volume * 12.5 / n.max(1) as f64).cbrt()
+    (volume * 12.5 / n.max(1) as f64).dcbrt()
 }
 
 pub(crate) fn bbox(v: &[P3]) -> (P3, P3) {
@@ -1928,7 +1929,10 @@ impl SharpEdges {
         }
         let nrm = |f: &[u32; 3]| unit(cross(sub(v[f[1] as usize], v[f[0] as usize]), sub(v[f[2] as usize], v[f[0] as usize])));
         let mut segs = Vec::new();
-        for (&(a, b), ts) in &map {
+        let mut keys: Vec<(u32, u32)> = map.keys().copied().collect();
+        keys.sort_unstable();
+        for (a, b) in keys {
+            let ts = &map[&(a, b)];
             if ts.len() != 2 {
                 continue;
             }
@@ -1937,7 +1941,7 @@ impl SharpEdges {
             }
             let (f1, f2) = (&t[ts[0]], &t[ts[1]]);
             let (n1, n2) = (nrm(f1), nrm(f2));
-            if dot3(n1, n2) > 25f64.to_radians().cos() {
+            if dot3(n1, n2) > 25f64.to_radians().dcos() {
                 continue;
             }
             // concave when the far vertex of face 2 is on the outer side of face 1
@@ -2046,7 +2050,7 @@ impl CurvedFacets {
             }
         }
         let nrm = |f: &[u32; 3]| unit(cross(sub(v[f[1] as usize], v[f[0] as usize]), sub(v[f[2] as usize], v[f[0] as usize])));
-        let (lo_c, hi_c) = (0.5f64.to_radians().cos(), 25f64.to_radians().cos());
+        let (lo_c, hi_c) = (0.5f64.to_radians().dcos(), 25f64.to_radians().dcos());
         let mut keys: Vec<(u32, u32)> = map.keys().copied().collect();
         keys.sort_unstable();
         let mut segs = Vec::new();

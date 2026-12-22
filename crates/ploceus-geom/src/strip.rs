@@ -452,6 +452,7 @@ impl VRow<'_> {
 
 #[cfg(test)]
 mod tests {
+    use crate::math::Math;
     use super::*;
     use crate::vec::v3;
 
@@ -468,7 +469,7 @@ mod tests {
         for i in 0..nu {
             for j in 0..nv {
                 let (x, y) = (i as f64, j as f64);
-                ctrl.push(v3(x * 3.0 + y * 0.2, y * 2.0 - (x * 0.7).sin(), (x * y * 0.3).cos() * 4.0));
+                ctrl.push(v3(x * 3.0 + y * 0.2, y * 2.0 - (x * 0.7).dsin(), (x * y * 0.3).dcos() * 4.0));
                 w.push(1.0 + 0.3 * ((i * 7 + j * 3) % 5) as f64 / 4.0);
             }
         }

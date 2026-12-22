@@ -12,6 +12,7 @@
 //! Tools along a tangent chain of edges meet on shared end planes and merge cleanly. Tools
 //! of edges meeting at a sharp corner overlap there, and the corner is what both cut.
 
+use ploceus_geom::math::Math;
 use crate::boolean::{BoolOp, boolean_strict as boolean, boolean_touching};
 use crate::rollball::Size;
 use crate::extrude::{ExtrudeNames, extrude};
@@ -1377,8 +1378,8 @@ fn blend_pass_with(b: &Body, edges: &[EdgeId], kind: BlendKind, size: Size, feat
                 let reach = |x: EdgeId| -> Option<f64> {
                     let xe = &b.edges[x.ix()];
                     let [s1, s2] = sides(b, x, (xe.t0 + xe.t1) / 2.0).ok()?;
-                    let theta = s1.inward.dot(s2.inward).clamp(-1.0, 1.0).acos();
-                    (theta > 1e-6 && theta < PI - 1e-6).then(|| if kind == BlendKind::Fillet { 1.0 / (theta / 2.0).tan() } else { 1.0 })
+                    let theta = s1.inward.dot(s2.inward).clamp(-1.0, 1.0).dacos();
+                    (theta > 1e-6 && theta < PI - 1e-6).then(|| if kind == BlendKind::Fillet { 1.0 / (theta / 2.0).dtan() } else { 1.0 })
                 };
                 let largest = reach(e).zip(reach(o)).map(|(a, c)| p.distance(q) / (a + c)).filter(|l| *l > tol::LINEAR && *l < size);
                 let most = largest.map_or(String::new(), |l| format!("; the largest {} that fits there is just under {} mm", kind.name(), short(l)));
@@ -1569,7 +1570,7 @@ fn check_edge_room(b: &Body, e: EdgeId, kind: BlendKind, size: f64) -> Result<()
     let Ok([s1, s2]) = sides(b, e, (edge.t0 + edge.t1) / 2.0) else { return Ok(()) };
     match (edge.curve.clone(), b.surface_of(s1.face), b.surface_of(s2.face)) {
         (Curve::Line { .. }, Surface::Plane { .. }, Surface::Plane { .. }) => {
-            let theta = s1.inward.dot(s2.inward).clamp(-1.0, 1.0).acos();
+            let theta = s1.inward.dot(s2.inward).clamp(-1.0, 1.0).dacos();
             if theta > PI - 1e-6 || theta < 1e-6 {
                 return Ok(());
             }
@@ -1577,10 +1578,10 @@ fn check_edge_room(b: &Body, e: EdgeId, kind: BlendKind, size: f64) -> Result<()
         }
         (Curve::Circle { frame: cf, radius }, a, c) if round_pair(a, c, &cf, radius) => {
             let tm = (edge.t0 + edge.t1) / 2.0;
-            let radial = cf.x * tm.cos() + cf.y * tm.sin();
+            let radial = cf.x * tm.dcos() + cf.y * tm.dsin();
             let to2 = |d: Vec3| v2(d.dot(radial), d.dot(cf.z)).normalized();
             let (a2, b2) = (to2(s1.inward), to2(s2.inward));
-            let theta = a2.dot(b2).clamp(-1.0, 1.0).acos();
+            let theta = a2.dot(b2).clamp(-1.0, 1.0).dacos();
             if theta > PI - 1e-6 || theta < 1e-6 {
                 return Ok(());
             }
@@ -1597,11 +1598,11 @@ fn check_edge_room(b: &Body, e: EdgeId, kind: BlendKind, size: f64) -> Result<()
 /// for a round edge, how far its flat face may run toward the axis before crossing it.
 fn fits(b: &Body, e: EdgeId, kind: BlendKind, size: f64, theta: f64, axis_room: Option<(FaceId, f64)>) -> Result<(), KernelError> {
     let setback = match kind {
-        BlendKind::Fillet => size / (theta / 2.0).tan(),
+        BlendKind::Fillet => size / (theta / 2.0).dtan(),
         BlendKind::Chamfer => size,
     };
     let largest = |room: f64| match kind {
-        BlendKind::Fillet => room * (theta / 2.0).tan(),
+        BlendKind::Fillet => room * (theta / 2.0).dtan(),
         BlendKind::Chamfer => room,
     };
     let ed = &b.edges[e.ix()];
@@ -1839,7 +1840,7 @@ fn edge_tool_span(b: &Body, e: EdgeId, ext: [f64; 2], span: Option<(f64, f64)>, 
             let d = dir.normalized();
             let convex = (s1.inward + s2.inward).dot(s1.normal) < 0.0;
             let cos = s1.inward.dot(s2.inward).clamp(-1.0, 1.0);
-            let theta = cos.acos(); // opening of the wedge between the faces
+            let theta = cos.dacos(); // opening of the wedge between the faces
             if theta > PI - 1e-6 || theta < 1e-6 {
                 return Err(KernelError::new(format!("the faces at edge {} are flat to each other; there is no corner to {}", e.ix(), kind.name())));
             }
@@ -1862,11 +1863,11 @@ fn edge_tool_span(b: &Body, e: EdgeId, ext: [f64; 2], span: Option<(f64, f64)>, 
             // Work in the meridian half-plane (rho, h) about the circle's axis: the edge is
             // the point (radius, 0); revolve the corner profile over the edge's arc.
             let tm = (edge.t0 + edge.t1) / 2.0;
-            let radial = cf.x * tm.cos() + cf.y * tm.sin();
+            let radial = cf.x * tm.dcos() + cf.y * tm.dsin();
             let to2 = |d: Vec3| v2(d.dot(radial), d.dot(cf.z)).normalized();
             let (a2, b2) = (to2(s1.inward), to2(s2.inward));
             let convex = (s1.inward + s2.inward).dot(s1.normal) < 0.0;
-            let theta = a2.dot(b2).clamp(-1.0, 1.0).acos();
+            let theta = a2.dot(b2).clamp(-1.0, 1.0).dacos();
             if theta > PI - 1e-6 || theta < 1e-6 {
                 return Err(KernelError::new(format!("the faces at edge {} are flat to each other; there is no corner to {}", e.ix(), kind.name())));
             }
@@ -1910,7 +1911,7 @@ fn edge_tool_span(b: &Body, e: EdgeId, ext: [f64; 2], span: Option<(f64, f64)>, 
                 _ => margin,
             };
             let corner = corner_profile(kind, size, theta, local, (m(s1.face), m(s2.face)))?;
-            let rot = a2.y.atan2(a2.x);
+            let rot = a2.y.datan2(a2.x);
             let place = |p: Vec2| v2(radius, 0.0) + x * p.x + y * p.y;
             let segs = corner
                 .outer
@@ -1932,7 +1933,7 @@ fn edge_tool_span(b: &Body, e: EdgeId, ext: [f64; 2], span: Option<(f64, f64)>, 
                 (0.0, 0.0)
             };
             let (t_start, sweep) = span.unwrap_or((edge.t0 - d0, (edge.t1 - edge.t0) + d0 + d1));
-            let x0 = cf.x * t_start.cos() + cf.y * t_start.sin();
+            let x0 = cf.x * t_start.dcos() + cf.y * t_start.dsin();
             let frame = Frame { origin: cf.origin, x: x0, y: cf.z.cross(x0), z: cf.z };
             let tool = revolve(&frame, &profile, sweep, &RevolveNames { feature, start: "start", end: "end" })?;
             Ok((tool, convex))
@@ -2206,16 +2207,16 @@ fn corner_profile(kind: BlendKind, size: f64, theta: f64, t2: Vec2, margin: (f64
             vec![line(v2(0.0, 0.0), a, "tool1"), line(a, c, "face"), line(c, v2(0.0, 0.0), "tool2")]
         }
         BlendKind::Fillet => {
-            let setback = size / (theta / 2.0).tan();
+            let setback = size / (theta / 2.0).dtan();
             let bis = (x + t2).normalized();
-            let c = bis * (size / (theta / 2.0).sin());
+            let c = bis * (size / (theta / 2.0).dsin());
             let (p1, p2) = (x * setback, t2 * setback);
-            let a1 = (p1.y - c.y).atan2(p1.x - c.x);
-            let a2 = (p2.y - c.y).atan2(p2.x - c.x);
+            let a1 = (p1.y - c.y).datan2(p1.x - c.x);
+            let a2 = (p2.y - c.y).datan2(p2.x - c.x);
             // The arc that bulges toward the edge: its middle points along -bis from the center.
             let mut sweep = (a2 - a1).rem_euclid(TAU);
             let mid = a1 + sweep / 2.0;
-            if v2(mid.cos(), mid.sin()).dot(bis) > 0.0 {
+            if v2(mid.dcos(), mid.dsin()).dot(bis) > 0.0 {
                 sweep -= TAU;
             }
             let (m1, m2) = margin;

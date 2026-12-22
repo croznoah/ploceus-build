@@ -3,6 +3,7 @@
 //! adds a load case's forces (the centre of pressure moves with them), and
 //! `water_held(dish, pose: "tray=20")` floods the part as posed.
 
+use ploceus_geom::math::Math;
 use super::{Answer, Cx, Res, named, pose_values, positional, pt, r1};
 use crate::loads::LoadKind;
 use ploceus_geom::{Frame, Vec3, v3};
@@ -143,7 +144,7 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer>
             continue;
         }
         let d = (ex * (py - a.1) - ey * (px - a.0)) / len;
-        let ang = d.atan2(h);
+        let ang = d.datan2(h);
         if ang < least.0 {
             least = (ang, ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
         }

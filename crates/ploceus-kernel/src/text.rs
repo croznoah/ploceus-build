@@ -7,6 +7,7 @@
 //! below the anchor point, so capitals are centred on it; `align` puts the anchor at the
 //! left end, the middle or the right end of the ink.
 
+use ploceus_geom::math::Math;
 use crate::font::{FIGTREE_BOLD, FIGTREE_REGULAR, Font, layout};
 use crate::profile::{Profile, ProfileLoop, Seg};
 use crate::topo::{Body, CoedgeId, EdgeId, FaceId, LoopId, ShellId, SurfId, VertexId};
@@ -273,7 +274,7 @@ fn seg_at(s: &Seg, u: f64) -> Vec2 {
         Seg::Line { a, b, .. } => *a + (*b - *a) * u,
         Seg::Arc { c, r, a0, sweep, .. } => {
             let t = a0 + sweep * u;
-            *c + v2(t.cos(), t.sin()) * *r
+            *c + v2(t.dcos(), t.dsin()) * *r
         }
         Seg::Spline { curve, t0, t1, .. } => {
             let p = curve.eval(t0 + (t1 - t0) * u);

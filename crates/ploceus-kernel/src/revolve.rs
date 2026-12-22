@@ -17,6 +17,7 @@
 //! apex's row, a segment that maps to that single point).
 //! A full turn gives seamed faces; a partial turn adds flat caps named `start` and `end`.
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::intersect::pcurve_for;
 use crate::profile::{Profile, Seg};
@@ -104,7 +105,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
         let mut acc: Option<Body> = None;
         for k in 0..n {
             let a = k as f64 * step;
-            let x = frame.x * a.cos() + frame.y * a.sin();
+            let x = frame.x * a.dcos() + frame.y * a.dsin();
             let f = Frame { origin: frame.origin, x, y: frame.z.cross(x), z: frame.z };
             let part = revolve(&f, &profile, step, names)?;
             acc = Some(match acc {
@@ -131,7 +132,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
             .hint("run the outline along the axis between the two sides that meet it, or keep that corner off the axis (x > 0)"));
         }
     }
-    let world = |p: Vec2, phi: f64| frame.origin + (frame.x * phi.cos() + frame.y * phi.sin()) * p.x + frame.z * p.y;
+    let world = |p: Vec2, phi: f64| frame.origin + (frame.x * phi.dcos() + frame.y * phi.dsin()) * p.x + frame.z * p.y;
 
     let mut b = Body::default();
     let shell: ShellId = b.add_shell();
@@ -174,7 +175,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
                 (b.add_edge(Curve::line_through(pa, pb), 0.0, pa.distance(pb), va[k], va[j]), true)
             }
             Seg::Arc { c, r, a0, sweep, .. } => {
-                let radial = frame.x * phi.cos() + frame.y * phi.sin();
+                let radial = frame.x * phi.dcos() + frame.y * phi.dsin();
                 let cf = Frame { origin: frame.origin + radial * c.x + frame.z * c.y, x: radial, y: frame.z, z: radial.cross(frame.z) };
                 let curve = Curve::Circle { frame: cf, radius: *r };
                 let (t0, t1) = if *sweep > 0.0 { (*a0, a0 + sweep) } else { (a0 + sweep, *a0) };
@@ -184,7 +185,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
             }
             Seg::Spline { curve, t0, t1, .. } => {
                 // The profile curve itself, stood up in the half-plane at phi.
-                let radial = frame.x * phi.cos() + frame.y * phi.sin();
+                let radial = frame.x * phi.dcos() + frame.y * phi.dsin();
                 let pf = Frame { origin: frame.origin, x: radial, y: frame.z, z: radial.cross(frame.z) };
                 (b.add_edge(Curve::Spline(std::sync::Arc::new(curve.placed(&pf))), *t0, *t1, va[k], va[j]), true)
             }
@@ -222,7 +223,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
             let d = curve.derivs(tm);
             let (mid, tan) = (v2(d[0].x, d[0].y), v2(d[1].x, d[1].y).normalized());
             let phi_m = angle / 2.0;
-            let radial = frame.x * phi_m.cos() + frame.y * phi_m.sin();
+            let radial = frame.x * phi_m.dcos() + frame.y * phi_m.dsin();
             let out = radial * tan.y - frame.z * tan.x;
             let pm = world(mid, phi_m);
             let uv = surf.project(pm);
@@ -251,7 +252,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
         // Outward normal at the segment's middle (material is left of a CCW profile).
         let (mid, tan) = mid_and_tangent(s);
         let phi_m = angle / 2.0;
-        let radial = frame.x * phi_m.cos() + frame.y * phi_m.sin();
+        let radial = frame.x * phi_m.dcos() + frame.y * phi_m.dsin();
         let out = radial * tan.y - frame.z * tan.x;
         let pm = world(mid, phi_m);
         let uv = surf.project(pm);
@@ -336,7 +337,7 @@ fn revolve_inner(frame: &Frame, profile: &Profile, angle: f64, names: &RevolveNa
             }
         }
         for (cap, phi, mers, rev) in [(names.start, 0.0, &mer0, false), (names.end, angle, &mer1, true)] {
-            let radial = frame.x * phi.cos() + frame.y * phi.sin();
+            let radial = frame.x * phi.dcos() + frame.y * phi.dsin();
             // Plane of the meridian: x radial, y along the axis; normal radial x z = -tangential.
             let pf = Frame { origin: frame.origin, x: radial, y: frame.z, z: radial.cross(frame.z) };
             let surf = Surface::Plane { frame: pf };
@@ -380,8 +381,8 @@ fn mid_and_tangent(s: &Seg) -> (Vec2, Vec2) {
         Seg::Line { a, b, .. } => ((*a + *b) / 2.0, (*b - *a).normalized()),
         Seg::Arc { c, r, a0, sweep, .. } => {
             let t = a0 + sweep / 2.0;
-            let p = *c + v2(t.cos(), t.sin()) * *r;
-            let d = v2(-t.sin(), t.cos()) * sweep.signum();
+            let p = *c + v2(t.dcos(), t.dsin()) * *r;
+            let d = v2(-t.dsin(), t.dcos()) * sweep.signum();
             (p, d)
         }
         Seg::Spline { .. } => unreachable!("refused above"),
@@ -398,7 +399,7 @@ fn surface_for(frame: &Frame, s: &Seg, angle: f64) -> Result<Surface, KernelErro
             } else {
                 // A slanted line may reach the axis: the apex is a vertex of the cone face.
                 let slope = (b.x - a.x) / (b.y - a.y); // d rho / d h
-                Surface::Cone { frame: *frame, radius: a.x - a.y * slope, half_angle: slope.atan() }
+                Surface::Cone { frame: *frame, radius: a.x - a.y * slope, half_angle: slope.datan() }
             }
         }
         Seg::Arc { c, r, .. } if c.x.abs() < T => {
@@ -406,7 +407,7 @@ fn surface_for(frame: &Frame, s: &Seg, angle: f64) -> Result<Surface, KernelErro
             // the face spans |v| <= angle / 2. u runs over [0, 2pi) from x, so x points away
             // from the sector to keep the seam behind the axis and the face about u = pi.
             let mid = angle / 2.0;
-            let radial = frame.x * mid.cos() + frame.y * mid.sin();
+            let radial = frame.x * mid.dcos() + frame.y * mid.dsin();
             let z = frame.z.cross(radial);
             let x = -radial;
             Surface::Sphere { frame: Frame { origin: frame.origin + frame.z * c.y, x, y: z.cross(x), z }, radius: *r }
@@ -437,7 +438,7 @@ fn spline_revolution(frame: &Frame, curve: &SplineCurve, angle: f64, full: bool)
 
 /// The smallest x an arc reaches (its distance from the axis).
 fn arc_min_x(c: Vec2, r: f64, a0: f64, sweep: f64) -> f64 {
-    let at = |t: f64| c.x + r * t.cos();
+    let at = |t: f64| c.x + r * t.dcos();
     let mut m = at(a0).min(at(a0 + sweep));
     // The leftmost point of the circle is at angle pi (mod 2pi): is it inside the sweep?
     let (lo, hi) = if sweep >= 0.0 { (a0, a0 + sweep) } else { (a0 + sweep, a0) };

@@ -1,6 +1,7 @@
 //! Parts: each feature line becomes a tool solid placed by its clauses, combined with the
 //! part's body by an exact boolean.
 
+use ploceus_geom::math::Math;
 use crate::expr::{R, as_len};
 use crate::value::{EdgeSel, FaceSel, Head, PartRef, ShapeKind, Value};
 use crate::cache::{self, Made};
@@ -72,10 +73,10 @@ impl BallPlace {
     /// z along the outward normal, x round the axis (east), y up the meridian (north).
     fn frame_at(&self, a: f64, lat: f64) -> Frame {
         let f = &self.axis;
-        let radial = f.x * a.cos() + f.y * a.sin();
-        let east = f.x * -a.sin() + f.y * a.cos();
-        let n = radial * lat.cos() + f.z * lat.sin();
-        let north = f.z * lat.cos() - radial * lat.sin();
+        let radial = f.x * a.dcos() + f.y * a.dsin();
+        let east = f.x * -a.dsin() + f.y * a.dcos();
+        let n = radial * lat.dcos() + f.z * lat.dsin();
+        let north = f.z * lat.dcos() - radial * lat.dsin();
         let origin = f.origin + radial * self.major + n * self.minor;
         if self.convex { Frame { origin, x: east, y: north, z: n } } else { Frame { origin, x: -east, y: north, z: -n } }
     }
@@ -87,8 +88,8 @@ impl BallPlace {
     /// The smallest radius the surface bends with at `lat` (for how far a feature's foot
     /// falls away from its tangent plane); the saddle side of a torus counts its tube only.
     fn bend(&self, lat: f64) -> f64 {
-        let around = (self.major + self.minor * lat.cos()) / lat.cos();
-        if around > 0.0 && lat.cos().abs() > 1e-9 { self.minor.min(around) } else { self.minor }
+        let around = (self.major + self.minor * lat.dcos()) / lat.dcos();
+        if around > 0.0 && lat.dcos().abs() > 1e-9 { self.minor.min(around) } else { self.minor }
     }
 }
 
@@ -484,7 +485,7 @@ impl Ev {
                         }
                         Target::Round(rp) => {
                             let rp = canonical(rp);
-                            Placed { frame: rp.frame_at(rp.mid.dot(rp.axis.y).atan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: Some(rp), ball: None, outline: None, free: None }
+                            Placed { frame: rp.frame_at(rp.mid.dot(rp.axis.y).datan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0), lo: v2(0.0, 0.0), hi: v2(0.0, 0.0), area: 0.0, round: Some(rp), ball: None, outline: None, free: None }
                         }
                     });
                 }
@@ -546,7 +547,7 @@ impl Ev {
                 }
                 let spots = match &at {
                     // The middle of the face: half way up, and half way round a part-way face.
-                    None => vec![rp.frame_at(rp.mid.dot(rp.axis.y).atan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0)],
+                    None => vec![rp.frame_at(rp.mid.dot(rp.axis.y).datan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0)],
                     Some((v, s)) => round_frames(rp, v, *s)?,
                 };
                 for fr in spots {
@@ -645,7 +646,7 @@ impl Ev {
                 // Through everything on the line: start far back, run twice as far.
                 // Far enough from every point to clear the whole body, wherever the point is.
                 free_through = pm.body.as_ref().and_then(|b| b.bounds()).map_or(1000.0, |(lo, hi)| {
-                    let far = pts.iter().map(|p| (p.x - lo.x).abs().max((p.x - hi.x).abs()).hypot((p.y - lo.y).abs().max((p.y - hi.y).abs())).hypot((p.z - lo.z).abs().max((p.z - hi.z).abs()))).fold(0.0, f64::max);
+                    let far = pts.iter().map(|p| (p.x - lo.x).abs().max((p.x - hi.x).abs()).dhypot((p.y - lo.y).abs().max((p.y - hi.y).abs())).dhypot((p.z - lo.z).abs().max((p.z - hi.z).abs()))).fold(0.0, f64::max);
                     far + 2.0 * MARGIN
                 });
             }
@@ -702,7 +703,7 @@ impl Ev {
             // (A cutter's own z points back against its `along` direction: turned the other way
             // about that, so a socket and the shaft in it turn alike.)
             let a = if free && matches!(mode, Mode::Cut | Mode::Intersect) { -a } else { a };
-            let (s_, c_) = a.sin_cos();
+            let (s_, c_) = a.dsin_cos();
             for (fr, _) in frames.iter_mut() {
                 *fr = Frame { origin: fr.origin, x: fr.x * c_ + fr.y * s_, y: fr.y * c_ - fr.x * s_, z: fr.z };
             }
@@ -762,10 +763,10 @@ impl Ev {
                 // the bottom; one placed by coordinates stands at its point and reaches up like an
                 // added shape, its far end the top.
                 let ang = if cutting_mode && (on.is_some() || free) { -theta } else { theta };
-                let rot = |v: Vec3| v * ang.cos() + axis.cross(v) * ang.sin() + axis * (axis.dot(v) * (1.0 - ang.cos()));
+                let rot = |v: Vec3| v * ang.dcos() + axis.cross(v) * ang.dsin() + axis * (axis.dot(v) * (1.0 - ang.dcos()));
                 *fr = Frame { origin: fr.origin, x: rot(fr.x), y: rot(fr.y), z: rot(fr.z) };
             }
-            lean = theta.tan();
+            lean = theta.dtan();
         }
         let _ = cutting_mode;
         // A snap hook points its hook `toward` a direction along the face it stands on.
@@ -955,7 +956,7 @@ impl Ev {
                     // Curved both ways: the foot falls away all round, by as much as the
                     // tightest bend there over the feature's reach.
                     let lat = (fr.origin - bp.axis.origin).dot(bp.axis.z).clamp(-bp.minor, bp.minor) / bp.minor;
-                    let r = bp.bend(lat.asin());
+                    let r = bp.bend(lat.dasin());
                     let w = ext.length();
                     if w >= r - 1e-6 { r } else { r - (r * r - w * w).max(0.0).sqrt() + 1e-3 }
                 }
@@ -1028,7 +1029,7 @@ impl Ev {
                     let rec = |f: &Frame| crate::checks::ThreadRec::new(name, size, *d, *pitch, *real, cutting, &fr, sh.h.unwrap_or(*len), f.to_world(v3(d / 2.0, 0.0, pitch / 2.0)));
                     if let Some((other, feature)) = mates {
                         let turn = self.in_step(&rec(&stands), *other, feature, stands.z, span)?;
-                        let (s, c) = turn.to_radians().sin_cos();
+                        let (s, c) = turn.to_radians().dsin_cos();
                         stands = Frame { x: stands.x * c + stands.y * s, y: stands.y * c - stands.x * s, ..stands };
                     }
                     pm.threads.push(rec(&stands));
@@ -1266,7 +1267,7 @@ impl Ev {
             let home = Frame { origin: axis.to_local(Vec3::ZERO), x: axis.dir_to_local(Vec3::X), y: axis.dir_to_local(Vec3::Y), z: axis.dir_to_local(Vec3::Z) };
             let first = tools.len();
             for i in 1..n {
-                let (s, c) = (std::f64::consts::TAU * i as f64 / n as f64).sin_cos();
+                let (s, c) = (std::f64::consts::TAU * i as f64 / n as f64).dsin_cos();
                 let turned = Frame { origin: axis.origin, x: axis.x * c + axis.y * s, y: axis.y * c - axis.x * s, z: axis.z };
                 let turn = turned.compose(&home);
                 for k in 0..first {
@@ -1834,7 +1835,7 @@ impl Ev {
             }
             heads = format!(", screw heads on the {} side, screws pointing {}", dirs.join(" / "), dirs.iter().map(|d| lean_name(-dir_of(d))).collect::<Vec<_>>().join(" / "));
         }
-        let drafted = draft.as_ref().and(taper).filter(|_| rib_note.is_empty()).map(|t| format!(", draft {}°", trim(t.atan().to_degrees()))).unwrap_or_default();
+        let drafted = draft.as_ref().and(taper).filter(|_| rib_note.is_empty()).map(|t| format!(", draft {}°", trim(t.datan().to_degrees()))).unwrap_or_default();
         // (The rib's draft after `extra`, which a mirror writes afresh.)
         Ok(format!("{placed}{fit_note}{extra}{rib_note}{follows}{drafted}{breaks}{heads}{behind}{joins}"))
     }
@@ -3655,7 +3656,7 @@ fn gone_side(body: Option<&Body>, feat: &str, role: &str, known: &[&str], s: Spa
         body.edges.iter().enumerate().find_map(|(i, e)| {
             let ploceus_geom::Curve::Circle { radius, .. } = e.curve else { return None };
             let on = body.edge_faces(EdgeId(i as u32)).iter().any(|f| body.faces[f.ix()].tag.feature == feat && body.faces[f.ix()].tag.role == want);
-            (on && e.t1 - e.t0 < std::f64::consts::PI - 1e-6).then(|| (radius, radius * ((e.t1 - e.t0) / 2.0).tan()))
+            (on && e.t1 - e.t0 < std::f64::consts::PI - 1e-6).then(|| (radius, radius * ((e.t1 - e.t0) / 2.0).dtan()))
         })
     };
     let (a, b) = (round(k), round(next));
@@ -3756,7 +3757,7 @@ fn ball_place(b: &Body, faces: &[FaceId]) -> Option<BallPlace> {
     let lat_of = |p: Vec3| {
         let l = axis.to_local(p);
         let rho = (l.x * l.x + l.y * l.y).sqrt();
-        (l.z).atan2(rho - major)
+        (l.z).datan2(rho - major)
     };
     for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
         if faces.contains(f) {
@@ -3778,11 +3779,11 @@ fn ball_place(b: &Body, faces: &[FaceId]) -> Option<BallPlace> {
     if area > 0.0 {
         let c = axis.to_local(c * (1.0 / area));
         let rz = rz * (1.0 / area);
-        let a = c.y.atan2(c.x);
+        let a = c.y.datan2(c.x);
         if major == 0.0 {
             // From the centre: a whole sphere's mesh centre is its own.
             if c.length() > 0.2 * minor {
-                mid = Some((a, (c.z / c.length()).clamp(-1.0, 1.0).asin()));
+                mid = Some((a, (c.z / c.length()).clamp(-1.0, 1.0).dasin()));
             }
         } else {
             let rho = (c.x * c.x + c.y * c.y).sqrt();
@@ -3790,7 +3791,7 @@ fn ball_place(b: &Body, faces: &[FaceId]) -> Option<BallPlace> {
             let around = rho > 0.2 * major;
             let q = v2(rz.x - major, rz.y);
             if around || q.length() > 0.2 * minor {
-                mid = Some((if around { a } else { 0.0 }, if q.length() > 0.2 * minor { q.y.atan2(q.x) } else { 0.0 }));
+                mid = Some((if around { a } else { 0.0 }, if q.length() > 0.2 * minor { q.y.datan2(q.x) } else { 0.0 }));
             }
         }
     }
@@ -3855,7 +3856,7 @@ fn ball_frames(bp: &BallPlace, v: &Value, s: Span) -> R<Vec<Frame>> {
             if d.length() < 1e-6 {
                 return Err(Fail::D(Diag::error("E0537", "that point is the sphere's centre, so it gives no side to face", s)));
             }
-            return Ok(bp.frame_at(d.y.atan2(d.x), (d.z / d.length()).asin()));
+            return Ok(bp.frame_at(d.y.datan2(d.x), (d.z / d.length()).dasin()));
         }
         let a = match (angle, across.is_empty()) {
             (Some(a), true) => a,
@@ -3871,7 +3872,7 @@ fn ball_frames(bp: &BallPlace, v: &Value, s: Span) -> R<Vec<Frame>> {
                 if d.length() < 1e-6 {
                     return Err(Fail::D(Diag::error("E0537", "that point is on the axis, so it gives no side to face", s).fix("give a coordinate off the axis, or `angle`")));
                 }
-                d.dot(f.y).atan2(d.dot(f.x))
+                d.dot(f.y).datan2(d.dot(f.x))
             }
             (Some(_), false) => return Err(Fail::D(Diag::error("E0537", "give `angle` or coordinates across the axis, not both", s))),
         };
@@ -3888,7 +3889,7 @@ fn ball_frames(bp: &BallPlace, v: &Value, s: Span) -> R<Vec<Frame>> {
                             .fix(format!("it runs {} to {} mm along its axis", trim(f.origin.dot(f.z) - bp.minor), trim(f.origin.dot(f.z) + bp.minor))),
                     ));
                 }
-                (h / bp.minor).clamp(-1.0, 1.0).asin()
+                (h / bp.minor).clamp(-1.0, 1.0).dasin()
             }
             (None, None) => l0,
         };
@@ -3975,7 +3976,7 @@ fn round_frames(rp: &RoundPlace, v: &Value, s: Span) -> R<Vec<Frame>> {
                 if d.length() < 1e-6 {
                     return Err(Fail::D(Diag::error("E0537", "that point is on the axis, so it gives no side to face", s).fix("give a coordinate off the axis, or `angle`")));
                 }
-                d.dot(f.y).atan2(d.dot(f.x))
+                d.dot(f.y).datan2(d.dot(f.x))
             }
             (Some(_), false) => {
                 return Err(Fail::D(Diag::error("E0537", "give `angle` or coordinates across the axis, not both", s)));
@@ -4380,14 +4381,14 @@ fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: S
             let segs = if cutting {
                 let c = v2(0.0, big - h);
                 vec![
-                    arc(c, big, -FRAC_PI_2, (h - big).atan2(a), "side"),
+                    arc(c, big, -FRAC_PI_2, (h - big).datan2(a), "side"),
                     line((a, 0.0), (a, MARGIN), "opening"),
                     line((a, MARGIN), (0.0, MARGIN), "top"),
                     line((0.0, MARGIN), (0.0, -h), "axis"),
                 ]
             } else {
                 let c = v2(0.0, h - big);
-                vec![line((0.0, 0.0), (a, 0.0), "bottom"), arc(c, big, (big - h).atan2(a), FRAC_PI_2, "side"), line((0.0, h), (0.0, 0.0), "axis")]
+                vec![line((0.0, 0.0), (a, 0.0), "bottom"), arc(c, big, (big - h).datan2(a), FRAC_PI_2, "side"), line((0.0, h), (0.0, 0.0), "axis")]
             };
             return Ok(Some((loop_of(segs), std::f64::consts::TAU)));
         }
@@ -4485,7 +4486,7 @@ fn turn_start(fr: &Frame, kind: &ShapeKind) -> Frame {
     if start == 0.0 {
         return *fr;
     }
-    let (s, c) = start.sin_cos();
+    let (s, c) = start.dsin_cos();
     Frame { x: fr.x * c + fr.y * s, y: fr.y * c - fr.x * s, ..*fr }
 }
 
@@ -4506,7 +4507,7 @@ pub(crate) fn lean_name(v: Vec3) -> String {
     let (i, _) = axes.iter().enumerate().map(|(i, (a, _))| (i, v.dot(*a).abs())).fold((0, -1.0), |b, c| if c.1 > b.1 { c } else { b });
     let main = v.dot(axes[i].0);
     let sign = |d: f64| if d > 0.0 { "+" } else { "-" };
-    let ang = main.abs().clamp(-1.0, 1.0).acos().to_degrees();
+    let ang = main.abs().clamp(-1.0, 1.0).dacos().to_degrees();
     if ang < 0.05 {
         return format!("{}{}", sign(main), axes[i].1);
     }

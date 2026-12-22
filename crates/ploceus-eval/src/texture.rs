@@ -7,6 +7,7 @@
 //! Grooves on round faces are straight along the generator (exact planes) or helical: a
 //! diamond's two crossing hands, each groove a flat-faced solid within `FACET` of its helix.
 
+use ploceus_geom::math::Math;
 use crate::Fail;
 use crate::expr::{Args, R};
 use crate::freeform::Spec;
@@ -161,9 +162,9 @@ fn cap(rho: f64, c: f64, name: &str, role: &str) -> Result<Body, String> {
     if c >= 2.0 * rho - 1e-9 {
         segs.push(Seg::Arc { c: v2(0.0, rho), r: rho, a0: -FRAC_PI_2, sweep: PI, role: role.into() });
     } else {
-        let th = ((c - rho) / rho).asin();
+        let th = ((c - rho) / rho).dasin();
         segs.push(Seg::Arc { c: v2(0.0, rho), r: rho, a0: -FRAC_PI_2, sweep: th + FRAC_PI_2, role: role.into() });
-        segs.push(Seg::Line { a: v2(rho * th.cos(), c), b: v2(0.0, c), role: "top".into() });
+        segs.push(Seg::Line { a: v2(rho * th.dcos(), c), b: v2(0.0, c), role: "top".into() });
     }
     segs.push(Seg::Line { a: v2(0.0, c), b: v2(0.0, 0.0), role: "axis".into() });
     let p = Profile { outer: ProfileLoop { segs }, holes: vec![] };
@@ -242,7 +243,7 @@ pub(crate) fn build(t: &TextureSpec, geom: &FaceGeom, cutting: bool, name: &str,
                 .into_iter()
                 .filter(|f| keep(f.origin, f.z) && (0..6).all(|j| {
                     let a = j as f64 * PI / 3.0;
-                    let q = geom.nearest(f.origin + (f.x * a.cos() + f.y * a.sin()) * rim);
+                    let q = geom.nearest(f.origin + (f.x * a.dcos() + f.y * a.dsin()) * rim);
                     keep(q.origin, q.z)
                 }))
                 .collect();
@@ -295,7 +296,7 @@ fn spots(geom: &FaceGeom, d: f64, pitch: f64, span: Span) -> R<Vec<Frame>> {
                 for i in 0..n {
                     let p = v2(xs + i as f64 * pitch, y);
                     if let Some(poly) = outline
-                        && !(0..8).all(|j| inside(poly, p + v2((j as f64 * PI / 4.0).cos(), (j as f64 * PI / 4.0).sin()) * edge))
+                        && !(0..8).all(|j| inside(poly, p + v2((j as f64 * PI / 4.0).dcos(), (j as f64 * PI / 4.0).dsin()) * edge))
                     {
                         continue;
                     }
@@ -355,7 +356,7 @@ fn spots(geom: &FaceGeom, d: f64, pitch: f64, span: Span) -> R<Vec<Frame>> {
             let dl = if ring { (b - a) / rows as f64 } else { dl };
             for k in 0..rows {
                 let l = ls + k as f64 * dl;
-                let rc = major + minor * l.cos();
+                let rc = major + minor * l.dcos();
                 if rc < pitch / 2.0 {
                     // At a pole: one.
                     out.push(geom.frame_at(0.0, l));
@@ -436,8 +437,8 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
             for &sg in signs {
                 let a = sg * angle;
                 // Along d, spaced along nrm; each clipped to the face's box (with run-out).
-                let d = v2(a.sin(), a.cos());
-                let nrm = v2(a.cos(), -a.sin());
+                let d = v2(a.dsin(), a.dcos());
+                let nrm = v2(a.dcos(), -a.dsin());
                 let (x0, x1, y0, y1) = (lo.x - run, hi.x + run, lo.y - run, hi.y + run);
                 let corners = [v2(lo.x, lo.y), v2(hi.x, lo.y), v2(hi.x, hi.y), v2(lo.x, hi.y)];
                 let (c0, c1) = corners.iter().map(|c| c.dot(nrm)).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
@@ -508,7 +509,7 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
                 // (side by side, not joined) overlap there: under half a groove spacing wide.
                 // (Inside a bore the tops stand toward the axis, where the grooves crowd: their
                 // spacing taken a millimetre in.)
-                let perp = |r: f64| TAU * r * h.angle_at(r).cos() / h.n as f64 * if h.out < 0.0 { ((r - 1.0) / r).max(0.5) } else { 1.0 };
+                let perp = |r: f64| TAU * r * h.angle_at(r).dcos() / h.n as f64 * if h.out < 0.0 { ((r - 1.0) / r).max(0.5) } else { 1.0 };
                 let cap = 0.5 * perp(h.r(ha)).min(perp(h.r(hb))) - depth - 0.03;
                 // How far the face falls away under a groove's top, at its widest (`cap` out).
                 let s = sag(geom, depth + cap.max(0.0) + 0.03);
@@ -532,7 +533,7 @@ fn knurl(geom: &FaceGeom, pitch: f64, depth: f64, angle: f64, name: &str, keep: 
             }
             for &sg in if angle != 0.0 { &[][..] } else { signs } {
                 let a = sg * angle;
-                let n = (TAU * rmin * a.cos() / pitch).floor() as usize;
+                let n = (TAU * rmin * a.dcos() / pitch).floor() as usize;
                 if n < 3 {
                     return Err(Fail::D(err(format!("a round face {} across has room for fewer than 3 grooves {} apart", trim(2.0 * rmin), trim(pitch)), span).fix("make `pitch` smaller")));
                 }
@@ -648,7 +649,7 @@ impl Helical {
         let deeper = (0.02 * self.depth).max(0.02);
         let mut taken: Vec<f64> = vec![0.0, 0.5];
         for r in [self.r(self.ha), self.r(0.5 * (self.ha + self.hb)), self.r(self.hb)] {
-            let sin = self.angle_at(r).sin().max(1e-3);
+            let sin = self.angle_at(r).dsin().max(1e-3);
             for d in [self.depth, self.depth + deeper] {
                 let g = d / sin / cross;
                 taken.extend([g, -g, 0.5 + g, 0.5 - g]);
@@ -673,8 +674,8 @@ impl Helical {
     /// more square to themselves at both ends). None when fewer than 3 fit.
     fn fit(&mut self) -> Option<()> {
         let rm = 0.5 * (self.r(self.ha) + self.r(self.hb));
-        let w0 = self.angle.tan() * self.gl() / rm;
-        let perp = |w: f64, r: f64| TAU * r * (r * w / self.gl()).atan().cos();
+        let w0 = self.angle.dtan() * self.gl() / rm;
+        let perp = |w: f64, r: f64| TAU * r * (r * w / self.gl()).datan().dcos();
         let (r0, r1) = (self.r(self.ha), self.r(self.hb));
         let count = |w: f64| (perp(w, r0).min(perp(w, r1)) / self.pitch).floor() as usize;
         let n0 = count(w0);
@@ -686,7 +687,7 @@ impl Helical {
         // the face (k) whose turn comes nearest the angle asked, never closer than `pitch`:
         // on a short face one step more or less moves the angle a long way, one groove less
         // only a little.
-        let at = |w: f64| (rm * w / self.gl()).atan();
+        let at = |w: f64| (rm * w / self.gl()).datan();
         let mut best: Option<(f64, usize, f64)> = None;
         for n in (n0.saturating_sub(3).max(3)..=n0).rev() {
             let k0 = (tall * n as f64 * w0 / PI).round() as usize;
@@ -711,7 +712,7 @@ impl Helical {
         // Pieces of a groove span `cross / k`, short enough to stay within FACET of
         // the helix (on the widest radius a groove reaches) and no longer than 4 mm.
         let rmax = self.r(self.ha - self.run).max(self.r(self.hb + self.run)).max(1e-3);
-        let dth = 2.0 * (1.0 - FACET / rmax).clamp(-1.0, 1.0).acos();
+        let dth = 2.0 * (1.0 - FACET / rmax).clamp(-1.0, 1.0).dacos();
         let cross = self.cross();
         self.k = 1;
         while cross / self.k as f64 * w > dth || cross / self.k as f64 * self.gl() > 4.0 {
@@ -722,14 +723,14 @@ impl Helical {
     }
     /// The helix angle where the radius is r.
     fn angle_at(&self, r: f64) -> f64 {
-        (r * self.turn() / self.gl()).atan()
+        (r * self.turn() / self.gl()).datan()
     }
     /// The groove's section at height h on the groove turned `th` at h = 0 (hand `sg`): root
     /// and the two top corners.
     fn section(&self, th: f64, sg: f64, h: f64, depth: f64) -> [Vec3; 3] {
         let f = &self.axis;
         let a = th + sg * self.turn() * h;
-        let radial = f.x * a.cos() + f.y * a.sin();
+        let radial = f.x * a.dcos() + f.y * a.dsin();
         let around = f.z.cross(radial);
         let r = self.r(h);
         let o = f.origin + f.z * h + radial * r;
@@ -746,7 +747,7 @@ impl Helical {
     fn station(&self, th: f64, sg: f64, h: f64, depth: f64, lift: f64) -> [Vec3; 3] {
         let f = &self.axis;
         let a = th + sg * self.turn() * h;
-        let radial = f.x * a.cos() + f.y * a.sin();
+        let radial = f.x * a.dcos() + f.y * a.dsin();
         let around = f.z.cross(radial);
         let r = self.r(h);
         let o = f.origin + f.z * h + radial * r;
@@ -823,7 +824,7 @@ impl Helical {
     fn sets(&self, under: &dyn Fn(&Frame, f64) -> bool, standing: &dyn Fn(&Frame, Vec3, f64, f64, f64) -> bool, clear: &dyn Fn(Vec3) -> bool, geom: &FaceGeom, name: &str, span: Span) -> R<(Vec<Body>, usize, usize, String)> {
         let kernel = |m: String| Fail::D(Diag::error("E0664", m, span));
         let (r0, r1) = (self.r(self.ha), self.r(self.hb));
-        let perp = |r: f64| TAU * r * self.angle_at(r).cos();
+        let perp = |r: f64| TAU * r * self.angle_at(r).dcos();
         let n = self.n;
         // The second hand turned half a groove further at the face's lower end, then on to
         // put the crossings at `origin`.

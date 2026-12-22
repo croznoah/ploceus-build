@@ -220,6 +220,7 @@ fn builds_that_run_on_are_stopped() {
 /// The bisect script's argument handling (a real search builds `ploceus` at each commit, which
 /// is minutes per step: run by hand, see docs/agent-dev.md).
 #[test]
+#[cfg(unix)] // a bash script, for developing on Linux and macOS
 fn bisect_script_refuses_bad_arguments_without_building() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/bisect-design.sh");
     let sh = |args: &[&str]| {
@@ -241,14 +242,10 @@ fn bisect_script_refuses_bad_arguments_without_building() {
     // second is refused at once.
     let state = d.join("state");
     std::fs::create_dir_all(&state).unwrap();
-    let mut holder = Command::new("flock").arg(state.join("lock")).args(["-c", "echo locked; sleep 30"]).stdout(std::process::Stdio::piped()).spawn().unwrap();
-    // Only once it holds the lock (else the script would take it and start building).
-    let mut said = String::new();
-    std::io::BufRead::read_line(&mut std::io::BufReader::new(holder.stdout.take().unwrap()), &mut said).unwrap();
-    assert_eq!(said.trim(), "locked");
+    let holder = std::fs::File::create(state.join("lock")).unwrap();
+    holder.try_lock().unwrap();
     let out = Command::new("bash").arg(&script).arg(&f).env("BISECT_STATE", &state).output().unwrap();
-    let _ = holder.kill();
-    let _ = holder.wait();
+    drop(holder);
     let text = String::from_utf8_lossy(&out.stderr).into_owned();
     assert_eq!(out.status.code(), Some(2), "{text}");
     assert!(text.contains("another bisect-design is running"), "{text}");

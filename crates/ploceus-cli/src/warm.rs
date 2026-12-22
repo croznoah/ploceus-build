@@ -13,18 +13,19 @@
 //! - It listens on a socket in a folder only its user can open.
 //! - It ends by itself: after [`IDLE`] without a command, after growing past [`MOST_MEMORY`], or
 //!   when the command it is running is interrupted.
-//! - Linux and macOS so far. `helper` is what the helper does; what it asks of the system is in
-//!   `sys_unix`, and another system needs a file with the same functions. Elsewhere every command
-//!   builds by itself.
+//! - `helper` is what the helper does; what it asks of the system is in `sys_unix` (Linux and
+//!   macOS) and `sys_windows`. Another system needs a file with the same functions; without one
+//!   every command builds by itself.
 //! - `PLOCEUS_WARM=off` turns it off; `ploceus warm status | stop` shows or ends those running.
 
 // (Where there is no helper, its settings are read by nothing.)
-#![cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "linux", target_os = "macos", windows)), allow(dead_code))]
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod helper;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[path = "warm/sys_unix.rs"]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg_attr(unix, path = "warm/sys_unix.rs")]
+#[cfg_attr(windows, path = "warm/sys_windows.rs")]
 mod sys;
 
 use std::process::ExitCode;
@@ -57,7 +58,7 @@ pub fn stays() {
 
 /// Run a command: in the helper when it can be, else here.
 pub fn cli(args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     if !STAYS.load(Ordering::Relaxed)
         && args.first().is_some_and(|c| COMMANDS.contains(&c.as_str()))
         && let Some((code, out, err)) = helper::ask(&args)
@@ -76,16 +77,16 @@ pub fn command(args: &[String]) -> ExitCode {
         eprintln!("usage: ploceus warm [status|stop]");
         return ExitCode::from(2);
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     helper::manage(what == "stop");
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     println!("no helper is kept on this system: every command builds by itself");
     ExitCode::SUCCESS
 }
 
 /// The helper itself.
 pub fn serve(args: &[String]) -> ExitCode {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     if let [socket] = args {
         return helper::serve(std::path::Path::new(socket));
     }

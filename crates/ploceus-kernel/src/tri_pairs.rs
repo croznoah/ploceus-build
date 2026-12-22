@@ -195,6 +195,7 @@ fn spread(x: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
     use crate::topo::FaceId;
     use crate::validate::many_crossings;
@@ -213,7 +214,7 @@ mod tests {
             let (mut positions, mut triangles) = (Vec::new(), Vec::new());
             for t in 0..n {
                 let at = v3(next(), next(), next()) * 20.0;
-                let long = size * 10f64.powf(2.0 * next());
+                let long = size * 10f64.dpowf(2.0 * next());
                 let thin = if t % 5 == 0 { 1e-3 } else { 1.0 };
                 let (a, b) = (v3(next(), next(), next()) * long, v3(next(), next(), if t % 7 == 0 { 0.0 } else { next() }) * long);
                 let k = positions.len() as u32;

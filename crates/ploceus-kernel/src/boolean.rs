@@ -16,6 +16,7 @@
 //!
 //! Every intersection is closed-form. A surface pair without one is refused with a reason.
 
+use ploceus_geom::math::Math;
 use crate::{KernelError, Stage};
 use crate::extrude::pcurve_on_plane;
 use crate::intersect::{self, Ssi};
@@ -1915,7 +1916,8 @@ impl Fuse {
                         let gap = (1..8)
                             .map(|k| {
                                 let p = piece.curve.eval(piece.t0 + (piece.t1 - piece.t0) * k as f64 / 8.0);
-                                dist_to_edge(&pieces[q].curve, pieces[q].t0, pieces[q].t1, p)
+                                // (With room for rounding: exactly the tolerance apart is within it.)
+                                dist_to_edge(&pieces[q].curve, pieces[q].t0, pieces[q].t1, p) + 1e-14 * (1.0 + p.length())
                             })
                             .fold(0.0, f64::max);
                         pieces[q].tol = if gap > tol && gap <= 2.0 * tol { gap } else { tol };
@@ -2573,7 +2575,7 @@ impl Fuse {
                 break;
             }
             // Out along the chord until outside the face, then back to its edge by halving.
-            let reach = 2.0 * ((f.poly().umax - f.poly().umin).hypot(f.poly().vmax - f.poly().vmin)).max(d.length());
+            let reach = 2.0 * ((f.poly().umax - f.poly().umin).dhypot(f.poly().vmax - f.poly().vmin)).max(d.length());
             let (mut lo, mut hi) = (1.0, 2.0);
             while inside(uq + d * hi) {
                 lo = hi;
@@ -3054,7 +3056,7 @@ impl Fuse {
                 return None;
             }
             let w = w.normalized();
-            rad.push((w.dot(e2).atan2(w.dot(e1)), t.cross(w).dot(-n) > 0.0, h.fwd));
+            rad.push((w.dot(e2).datan2(w.dot(e1)), t.cross(w).dot(-n) > 0.0, h.fwd));
         }
         let mut order: Vec<usize> = (0..m).collect();
         order.sort_by(|&x, &y| rad[x].0.total_cmp(&rad[y].0));
@@ -4085,7 +4087,7 @@ fn trace(
         let d1 = m(h.pc.deriv_toward(t, sgn) * sgn);
         let d2 = m(h.pc.deriv2_toward(t, sgn));
         let len = d1.length();
-        let by_derivs = (d1.y.atan2(d1.x), d1.cross(d2) / (len * len * len));
+        let by_derivs = (d1.y.datan2(d1.x), d1.cross(d2) / (len * len * len));
         // Where the curve's parameter is singular (a section curve where its two branches
         // meet) the derivatives point the wrong way: check them against short chords, and
         // use the chords if they disagree.
@@ -4114,7 +4116,7 @@ fn trace(
             2.0 * u.cross(c2) / c2.dot(c2).max(1e-300)
         };
         let lat_tol = 1e-13 * (1.0 + p0.length()) / (s * s);
-        let a1 = c1.y.atan2(c1.x);
+        let a1 = c1.y.datan2(c1.x);
         let off = (a1 - by_derivs.0 + PI).rem_euclid(TAU) - PI;
         // At a turning point the derivative is a stand-in (huge, along the generator): its
         // direction may be right but its curvature is not.
@@ -4159,7 +4161,7 @@ fn trace(
                 (c.length() - s).abs() < 0.1 * s && d1.cross(c).abs() < 1e-3 * len * s && d1.dot(c) > 0.0
             }
         };
-        let a = (straight && span > 1e-6).then(|| d1.y.atan2(d1.x));
+        let a = (straight && span > 1e-6).then(|| d1.y.datan2(d1.x));
         angles.borrow_mut()[k][end] = Some(a);
         a
     };
@@ -4212,7 +4214,7 @@ fn trace(
             }
         }
         let c = m(h.pc.eval(t + sgn * 0.5 * (lo + hi)) - p0);
-        c.y.atan2(c.x)
+        c.y.datan2(c.x)
     };
 
     let mut used = vec![false; hes.len()];
@@ -4511,7 +4513,7 @@ fn pole_jump(
     let q = m(nodes[k].1);
     // The way along the row, as an angle in the mirrored (u, v) the trace turns in.
     let row = if (q.y - here.y).abs() < 1e-6 { v2(q.x - here.x, 0.0) } else { v2(0.0, q.y - here.y) };
-    Some((k, row.y.atan2(row.x)))
+    Some((k, row.y.datan2(row.x)))
 }
 
 /// Whether `p` lies inside the polygon (even-odd). Which side of each crossing edge `p` is on

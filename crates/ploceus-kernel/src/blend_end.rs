@@ -11,6 +11,7 @@
 //! of a ring about a cylinder's, cone's, sphere's or torus's axis), so the rest of the tool is
 //! untouched. This runs only where the blend built with flat caps fails (`blend_sized_raw`).
 
+use ploceus_geom::math::Math;
 use crate::extrude::{ExtrudeNames, extrude};
 use crate::profile::{Profile, ProfileLoop, Seg};
 use crate::revolve::{RevolveNames, revolve};
@@ -233,9 +234,9 @@ pub(crate) fn side_solid(b: &Body, w: &Wall, half: f64) -> Option<Body> {
         Surface::Cone { frame, radius, half_angle } => {
             let away = (sign > 0.0) == w.air;
             let h = (w.at - frame.origin).dot(frame.z);
-            let on = |h: f64| v2(radius + h * half_angle.tan(), h);
+            let on = |h: f64| v2(radius + h * half_angle.dtan(), h);
             // The normal in the (rho, h) half-plane, pointing away from the axis.
-            let nm = v2(half_angle.cos(), -half_angle.sin()) * if away { 1.0 } else { -1.0 };
+            let nm = v2(half_angle.dcos(), -half_angle.dsin()) * if away { 1.0 } else { -1.0 };
             let (a, c) = (on(h - half), on(h + half));
             let quad = [a, c, c + nm * half, a + nm * half];
             if quad.iter().any(|q| q.x < 0.0) {
@@ -279,10 +280,10 @@ fn polygon(pts: &[Vec2]) -> Profile {
 fn sector(frame: &Frame, at: Vec3, profile: &Profile, rho: f64, half: f64, names: &RevolveNames) -> Option<Body> {
     let l = at - frame.origin;
     let (lx, ly) = (l.dot(frame.x), l.dot(frame.y));
-    let phi = ly.atan2(lx);
+    let phi = ly.datan2(lx);
     let span = if rho > 1e-9 { 2.0 * (half / rho) } else { TAU };
     let (a0, sweep) = if span >= 1.5 * PI { (0.0, TAU) } else { (phi - 0.5 * span, span) };
-    let x0 = frame.x * a0.cos() + frame.y * a0.sin();
+    let x0 = frame.x * a0.dcos() + frame.y * a0.dsin();
     let f = Frame { origin: frame.origin, x: x0, y: frame.z.cross(x0), z: frame.z };
     revolve(&f, profile, sweep, names).ok()
 }

@@ -17,6 +17,7 @@
 //! are counter-clockwise about the outward normal for the outside, clockwise for holes, as in
 //! STEP, and an edge's curve runs from its start to its end vertex.
 
+use ploceus_geom::math::Math;
 use crate::fit::{BSpline, fit_curve};
 use crate::topo::{Body, CoedgeId, EdgeId, FaceId, VertexId};
 use ploceus_geom::{Curve, Frame, Surface, Vec3};
@@ -430,7 +431,7 @@ impl Writer {
                     angle = -angle;
                 }
                 if radius < 0.0 {
-                    frame = frame.offset(Vec3 { x: 0.0, y: 0.0, z: -radius / angle.tan() });
+                    frame = frame.offset(Vec3 { x: 0.0, y: 0.0, z: -radius / angle.dtan() });
                     radius = 0.0;
                 }
                 let ax = self.axis(&frame);

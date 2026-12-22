@@ -4,6 +4,7 @@
 //! (rather than re-projecting 3D points) is what makes trimming exact and seams unambiguous:
 //! the two uses of a cylinder's seam edge have pcurves at u = 0 and u = 2pi.
 
+use crate::math::Math;
 use crate::curve::Curve;
 use crate::surface::Surface;
 use crate::vec::{Vec2, v2};
@@ -102,7 +103,7 @@ impl PCurve {
     pub fn eval(&self, t: f64) -> Vec2 {
         match self {
             &PCurve::Line { origin, dir } => origin + dir * t,
-            &PCurve::Circle { center, ax, ay } => center + ax * t.cos() + ay * t.sin(),
+            &PCurve::Circle { center, ax, ay } => center + ax * t.dcos() + ay * t.dsin(),
             PCurve::OnSurface { curve, surf, t_c, uv_c, slope, vslope, track } => {
                 let p = curve.eval(t);
                 // On a spline, from the track's guess: a local projection, not a search of the
@@ -179,7 +180,7 @@ impl PCurve {
     pub fn eval_deriv(&self, t: f64) -> (Vec2, Vec2) {
         match self {
             &PCurve::Line { origin, dir } => (origin + dir * t, dir),
-            &PCurve::Circle { center, ax, ay } => (center + ax * t.cos() + ay * t.sin(), ax * -t.sin() + ay * t.cos()),
+            &PCurve::Circle { center, ax, ay } => (center + ax * t.dcos() + ay * t.dsin(), ax * -t.dsin() + ay * t.dcos()),
             PCurve::OnSurface { .. } => {
                 let uv = self.eval(t);
                 (uv, self.deriv_at(t, uv))
@@ -207,7 +208,7 @@ impl PCurve {
     pub fn deriv2(&self, t: f64) -> Vec2 {
         match self {
             PCurve::Line { .. } => v2(0.0, 0.0),
-            &PCurve::Circle { ax, ay, .. } => ax * -t.cos() + ay * -t.sin(),
+            &PCurve::Circle { ax, ay, .. } => ax * -t.dcos() + ay * -t.dsin(),
             PCurve::OnSurface { .. } => {
                 let h = 1e-5;
                 (self.deriv(t + h) - self.deriv(t - h)) * (0.5 / h)

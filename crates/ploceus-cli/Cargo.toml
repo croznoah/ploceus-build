@@ -21,9 +21,12 @@ ploceus-render.workspace = true
 miniz_oxide = "0.8"
 regex = "1"
 
-# The warm helper asks the system who runs it and how much memory it holds (src/warm/sys_unix.rs).
+# The warm helper asks the system who runs it and how much memory it holds (src/warm/sys_*.rs).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [[test]]
 name = "integration"

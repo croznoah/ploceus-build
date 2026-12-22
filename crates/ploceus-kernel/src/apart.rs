@@ -9,6 +9,7 @@
 //! and tried again. Faces that do meet soon come down to pieces with a common point, and are
 //! left to the marching.
 
+use ploceus_geom::math::Math;
 use crate::march::FaceDomain;
 use ploceus_geom::nurbs::find_span;
 use ploceus_geom::{Curve, Frame, SplineSurface, Surface, Vec2, Vec3, v2, v3};
@@ -178,7 +179,7 @@ impl<'a> Pieces<'a> {
             }
             Surface::Cylinder { frame, radius } => out.turned(&frame, u, &[(radius, v.0, 1.0), (radius, v.1, 1.0)])?,
             Surface::Cone { frame, radius, half_angle } => {
-                let t = half_angle.tan();
+                let t = half_angle.dtan();
                 out.turned(&frame, u, &[(radius + v.0 * t, v.0, 1.0), (radius + v.1 * t, v.1, 1.0)])?;
             }
             Surface::Sphere { frame, radius } => {
@@ -431,10 +432,10 @@ fn arcs(a: f64, b: f64) -> Vec<[(f64, f64, f64); 3]> {
             let at = |s: f64| a + (b - a) * (k as f64 + s) / n as f64;
             let half = 0.5 * (b - a) / n as f64;
             debug_assert!(half < PI / 3.0);
-            let w = half.cos();
-            let (s0, c0) = at(0.0).sin_cos();
-            let (sm, cm) = at(0.5).sin_cos();
-            let (s1, c1) = at(1.0).sin_cos();
+            let w = half.dcos();
+            let (s0, c0) = at(0.0).dsin_cos();
+            let (sm, cm) = at(0.5).dsin_cos();
+            let (s1, c1) = at(1.0).dsin_cos();
             [(c0, s0, 1.0), (cm / w, sm / w, w), (c1, s1, 1.0)]
         })
         .collect()
@@ -442,13 +443,14 @@ fn arcs(a: f64, b: f64) -> Vec<[(f64, f64, f64); 3]> {
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
 
     fn wavy(z: f64, closed: bool) -> Surface {
         let (nu, nv) = (9, 7);
         let knots = |n: usize| -> Vec<f64> { (0..n + 4).map(|k| (k as f64 - 3.0).clamp(0.0, n as f64 - 3.0)).collect() };
-        let ctrl = (0..nu).flat_map(|i| (0..nv).map(move |j| v3(10.0 * i as f64, 10.0 * j as f64, z + 4.0 * ((i * 7 + j * 3) as f64).sin()))).collect();
-        let weights = (0..nu * nv).map(|k| 1.0 + 0.5 * (k as f64).cos()).collect();
+        let ctrl = (0..nu).flat_map(|i| (0..nv).map(move |j| v3(10.0 * i as f64, 10.0 * j as f64, z + 4.0 * ((i * 7 + j * 3) as f64).dsin()))).collect();
+        let weights = (0..nu * nv).map(|k| 1.0 + 0.5 * (k as f64).dcos()).collect();
         Surface::Spline(std::sync::Arc::new(SplineSurface::new(3, 3, knots(nu), knots(nv), nu, nv, ctrl, weights, closed, false, 1e-6)))
     }
 

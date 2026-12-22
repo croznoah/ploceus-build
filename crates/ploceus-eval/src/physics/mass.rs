@@ -2,6 +2,7 @@
 //! seen only in the bill of materials), and the centre of mass, inertia and balance of parts
 //! that turn on a hinge (what spins, what swings, how hard gravity turns it).
 
+use ploceus_geom::math::Math;
 use super::{Cx, pt, r1};
 use crate::motion::{Joint, JointKind};
 use ploceus_geom::{Vec3, v3};
@@ -22,7 +23,7 @@ pub(crate) fn core_share(m: &ploceus_kernel::Mesh, depth: f64) -> Option<(f64, f
     let mesh = super::solid_mesh(m);
     let (lo, hi) = mesh.bounds()?;
     let ext = hi - lo;
-    let cell = ((ext.x * ext.y * ext.z / 80_000.0).cbrt()).max(depth / 4.0).max(0.5);
+    let cell = ((ext.x * ext.y * ext.z / 80_000.0).dcbrt()).max(depth / 4.0).max(0.5);
     let n = [(ext.x / cell).ceil() as usize + 2, (ext.y / cell).ceil() as usize + 2, (ext.z / cell).ceil() as usize + 2];
     let idx = |i: usize, j: usize, k: usize| (k * n[1] + j) * n[0] + i;
     let o = lo - v3(cell, cell, cell);

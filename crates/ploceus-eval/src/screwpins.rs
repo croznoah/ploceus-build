@@ -10,6 +10,7 @@
 //! A part screwed into something not modelled (a wall, the underside of a desk) is held by
 //! those pins as it would be by the screws.
 
+use ploceus_geom::math::Math;
 use crate::{Ev, PartModel};
 use ploceus_geom::{Frame, Vec3, v2};
 use ploceus_kernel::{Body, ExtrudeNames, Profile, ProfileLoop, circle_loop};
@@ -37,7 +38,7 @@ fn bite(ev: &Ev, fr: &Frame, d: f64) -> Option<(f64, String)> {
     let mut best: Option<(f64, String)> = None;
     for k in 0..4 {
         let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.3;
-        let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * (0.5 * d + 0.03);
+        let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.5 * d + 0.03);
         let mut first: Option<(f64, String)> = None;
         for q in ev.parts.iter() {
             let Some(b) = &q.body else { continue };
@@ -64,7 +65,7 @@ fn own(pm: &PartModel, fr: &Frame, d: f64) -> f64 {
     let mut best: f64 = 0.0;
     for k in 0..4 {
         let a = std::f64::consts::FRAC_PI_2 * k as f64;
-        let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * (1.6 * d) + dir * 1e-3;
+        let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (1.6 * d) + dir * 1e-3;
         if let Some(t) = ploceus_kernel::ray_hits(b, o, dir).into_iter().map(|(t, _)| t + 1e-3).filter(|t| *t > 2e-3 && *t <= REACH).reduce(f64::min) {
             best = best.max(t);
         }
@@ -132,7 +133,7 @@ fn head(pm: &PartModel, fr: &Frame, d: f64, seat: Seat) -> (f64, f64) {
             let mut out: f64 = 0.0;
             for k in 0..4 {
                 let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.4;
-                let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * (0.9 * d) - fr.z * 0.01;
+                let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.9 * d) - fr.z * 0.01;
                 if crate::inside_body(b, o)
                     && let Some(t) = ploceus_kernel::ray_hits(b, o, fr.z).into_iter().map(|(t, _)| t).filter(|t| *t > 1e-6).reduce(f64::min)
                 {
@@ -146,7 +147,7 @@ fn head(pm: &PartModel, fr: &Frame, d: f64, seat: Seat) -> (f64, f64) {
     while dh > 1.05 * d {
         let clear = (0..8).all(|k| {
             let a = std::f64::consts::FRAC_PI_4 * k as f64;
-            let r = fr.x * a.cos() + fr.y * a.sin();
+            let r = fr.x * a.dcos() + fr.y * a.dsin();
             [0.05, 0.3 * d, 0.6 * d - 0.05].iter().all(|h| !crate::inside_body(b, fr.origin + fr.z * (z0 + h) + r * (dh / 2.0 - 0.02)))
         });
         if clear {

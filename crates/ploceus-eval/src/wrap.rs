@@ -7,6 +7,7 @@
 //! Text on a round face wraps by itself; any flat outline wraps with the `wrap` clause
 //! (`cut polygon(…, depth: 0.6) on cup.side wrap`).
 
+use ploceus_geom::math::Math;
 use crate::Fail;
 use crate::expr::R;
 use crate::freeform::Spec;
@@ -46,18 +47,18 @@ impl FaceGeom {
         match *self {
             FaceGeom::Flat { frame, .. } => frame,
             FaceGeom::Round { axis: f, radius, slope, convex, .. } => {
-                let radial = f.x * a.cos() + f.y * a.sin();
-                let around = f.x * -a.sin() + f.y * a.cos();
+                let radial = f.x * a.dcos() + f.y * a.dsin();
+                let around = f.x * -a.dsin() + f.y * a.dcos();
                 let origin = f.origin + f.z * h + radial * (radius + slope * h);
                 let up = (f.z + radial * slope).normalized();
                 let n = (radial - f.z * slope).normalized();
                 if convex { Frame { origin, x: around, y: up, z: n } } else { Frame { origin, x: -around, y: up, z: -n } }
             }
             FaceGeom::Ball { axis: f, major, minor, convex, .. } => {
-                let radial = f.x * a.cos() + f.y * a.sin();
-                let east = f.x * -a.sin() + f.y * a.cos();
-                let n = radial * h.cos() + f.z * h.sin();
-                let north = f.z * h.cos() - radial * h.sin();
+                let radial = f.x * a.dcos() + f.y * a.dsin();
+                let east = f.x * -a.dsin() + f.y * a.dcos();
+                let n = radial * h.dcos() + f.z * h.dsin();
+                let north = f.z * h.dcos() - radial * h.dsin();
                 let origin = f.origin + radial * major + n * minor;
                 if convex { Frame { origin, x: east, y: north, z: n } } else { Frame { origin, x: -east, y: north, z: -n } }
             }
@@ -72,7 +73,7 @@ impl FaceGeom {
             FaceGeom::Flat { frame, .. } => Frame { origin: p - frame.z * (p - frame.origin).dot(frame.z), ..frame },
             FaceGeom::Round { axis: f, radius, slope, .. } => {
                 let l = f.to_local(p);
-                let a = l.y.atan2(l.x);
+                let a = l.y.datan2(l.x);
                 // On a cone, the nearest point along the generator through p.
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
                 let h = (l.z + slope * (rho - radius)) / (1.0 + slope * slope);
@@ -80,9 +81,9 @@ impl FaceGeom {
             }
             FaceGeom::Ball { axis: f, major, .. } => {
                 let l = f.to_local(p);
-                let a = l.y.atan2(l.x);
+                let a = l.y.datan2(l.x);
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
-                self.frame_at(a, l.z.atan2(rho - major))
+                self.frame_at(a, l.z.datan2(rho - major))
             }
             FaceGeom::Free { ref surface, sense, .. } => {
                 let uv = surface.project(p);

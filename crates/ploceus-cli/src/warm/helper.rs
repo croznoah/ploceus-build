@@ -13,8 +13,7 @@ const BUSY: u8 = 0;
 
 /// The folder of the sockets: made for this user alone, and not used if it is not.
 fn folder() -> Option<PathBuf> {
-    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let dir = var("PLOCEUS_WARM_DIR").or_else(|| var("XDG_RUNTIME_DIR").map(|d| d.join("ploceus"))).or_else(|| var("HOME").map(|h| h.join(".cache/ploceus/warm")))?;
+    let dir = std::env::var_os("PLOCEUS_WARM_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(sys::usual_folder)?;
     sys::private(&dir).then_some(dir)
 }
 
@@ -24,8 +23,8 @@ fn identity() -> Option<u64> {
     let mut h = DefaultHasher::new();
     let exe = std::env::current_exe().ok()?;
     let m = std::fs::metadata(&exe).ok()?;
-    (exe, sys::file_id(&m), m.len(), m.modified().ok()?).hash(&mut h);
-    let mut vars: Vec<_> = std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("PLOCEUS_") || ["HOME", "XDG_CACHE_HOME", "TMPDIR", "PATH"].iter().any(|n| k == n)).collect();
+    (&exe, sys::file_id(&exe)?, m.len(), m.modified().ok()?).hash(&mut h);
+    let mut vars: Vec<_> = std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("PLOCEUS_") || sys::SURROUNDINGS.iter().any(|n| k.eq_ignore_ascii_case(n))).collect();
     if vars.iter().any(|(k, v)| k.to_string_lossy().starts_with("PLOCEUS_") && !SETTINGS.iter().any(|s| k == s) && !(k == "PLOCEUS_WARM" && v != "off")) {
         return None;
     }
@@ -64,17 +63,14 @@ fn receive(s: &mut Stream) -> std::io::Result<Vec<Vec<u8>>> {
 /// Start a helper listening on `socket`, on its own: not ended with this command or its
 /// terminal, and holding none of its files open.
 fn start(socket: &Path) -> Option<Stream> {
-    use std::process::{Command, Stdio};
-    let mut c = Command::new(std::env::current_exe().ok()?);
-    c.arg(SERVE).arg(socket).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let mut child = sys::detached(&mut c).spawn().ok()?;
+    let mut child = sys::start(SERVE, socket)?;
     for _ in 0..250 {
         std::thread::sleep(Duration::from_millis(2));
         if let Ok(s) = sys::connect(socket) {
             return Some(s);
         }
         // (It ends at once when another command started one at the same moment.)
-        if matches!(child.try_wait(), Ok(Some(_))) {
+        if child.ended() {
             return sys::connect(socket).ok();
         }
     }
@@ -88,9 +84,8 @@ pub fn ask(args: &[String]) -> Option<(u8, String, String)> {
         return None;
     }
     let cwd = std::env::current_dir().ok()?;
-    let here = std::fs::metadata(&cwd).ok()?;
-    let mut s = sys::connect(&socket).ok().or_else(|| start(&socket))?;
-    let place = sys::file_id(&here);
+        let mut s = sys::connect(&socket).ok().or_else(|| start(&socket))?;
+    let place = sys::file_id(&cwd)?;
     let mut parts: Vec<&[u8]> = vec![cwd.as_os_str().as_encoded_bytes(), place.as_bytes()];
     parts.extend(args.iter().map(|a| a.as_bytes()));
     // A helper says at once whether it takes the command.
@@ -120,8 +115,7 @@ fn read_job(mut stream: Stream) -> Option<Job> {
     let cwd = sys::path(parts.next()?)?;
     let place = parts.next()?;
     // The same folder by the same name (a command in a container may see other files).
-    let m = std::fs::metadata(&cwd).ok()?;
-    if place != sys::file_id(&m).as_bytes() {
+    if place != sys::file_id(&cwd)?.as_bytes() {
         return None;
     }
     let args = parts.map(String::from_utf8).collect::<Result<Vec<_>, _>>().ok()?;

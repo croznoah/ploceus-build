@@ -6,6 +6,7 @@
 //! knowing its B-rep face: each finding names the face (`arm.bottom`) and where it is in the
 //! model's own coordinates.
 
+use ploceus_geom::math::Math;
 use super::pose::Rot;
 use ploceus_geom::{Surface, Vec3, v3};
 use ploceus_kernel::{Body, Mesh};
@@ -169,7 +170,7 @@ impl Prepared {
         let exact = (0..body.faces.len())
             .map(|i| match body.surface_of(ploceus_kernel::FaceId(i as u32)) {
                 Surface::Cylinder { frame, .. } => Some(Exact::Cylinder { o: frame.origin, axis: frame.z }),
-                Surface::Cone { frame, half_angle, .. } => Some(Exact::Cone { o: frame.origin, axis: frame.z, tan: half_angle.tan() }),
+                Surface::Cone { frame, half_angle, .. } => Some(Exact::Cone { o: frame.origin, axis: frame.z, tan: half_angle.dtan() }),
                 Surface::Sphere { frame, .. } => Some(Exact::Sphere { o: frame.origin }),
                 _ => None,
             })
@@ -221,7 +222,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         normal.push(exact.unwrap_or(flat));
     }
     a.area = area.iter().sum();
-    let limit = -(OVERHANG_DEG.to_radians().sin()) - 1e-4;
+    let limit = -(OVERHANG_DEG.to_radians().dsin()) - 1e-4;
     let level = |n: Vec3| n.z < -0.9995;
     let first_layer = bed + 0.5 * s.layer.max(0.05);
     let mut kind = vec![0u8; n_tri]; // 0 nothing, 1 bed, 2 overhang (sloped or curved), 3 level underside
@@ -428,7 +429,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                 continue;
             }
         }
-        let deg = tris.iter().map(|&i| (-normal[i].z).clamp(-1.0, 1.0).asin().to_degrees()).fold(0.0, f64::max);
+        let deg = tris.iter().map(|&i| (-normal[i].z).clamp(-1.0, 1.0).dasin().to_degrees()).fold(0.0, f64::max);
         a.support += ar;
         a.issues.push(Issue { face, kind: Kind::Overhang { deg: deg.round() }, area: ar, lo: blo, hi: bhi, height, wall: None });
     }
@@ -449,7 +450,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         // Beside a wall that goes on down (the foot of a raised letter): it grows from the wall.
         let beside = |w: usize| {
             let d = q[w] - q[v];
-            d.x.hypot(d.y) <= two_lines && d.z.abs() <= first_layer - bed && p.nbrs[w].iter().any(|&u| q[u as usize].z < q[v].z - (first_layer - bed))
+            d.x.dhypot(d.y) <= two_lines && d.z.abs() <= first_layer - bed && p.nbrs[w].iter().any(|&u| q[u as usize].z < q[v].z - (first_layer - bed))
         };
         if (0..q.len()).any(beside) {
             continue;

@@ -9,6 +9,8 @@ rust-version = "1.100"
 autotests = false
 
 [dependencies]
+# The same sines and logarithms on every system (src/math.rs).
+libm = "0.2.16"
 
 [[test]]
 name = "integration"

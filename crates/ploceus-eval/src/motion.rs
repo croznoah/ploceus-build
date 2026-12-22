@@ -12,6 +12,7 @@
 //! Parts are built where they are assembled (the joint's 0); the range is in degrees for a
 //! hinge and millimetres for a slide, measured from there.
 
+use ploceus_geom::math::Math;
 use crate::reads::{Fp, Key, body_key};
 use crate::value::{PartRef, Value};
 use crate::{Ev, Fail, Model};
@@ -151,7 +152,7 @@ impl Joint {
     /// Where the part is at joint value `v`: the frame taking its built coordinates to world.
     pub fn pose(&self, v: f64) -> Frame {
         let turn = |k: Vec3, v: f64| {
-            let (s, c) = v.to_radians().sin_cos();
+            let (s, c) = v.to_radians().dsin_cos();
             let rot = |e: Vec3| e * c + k.cross(e) * s + k * (k.dot(e) * (1.0 - c));
             let p = self.point;
             Frame { origin: p - rot(p), x: rot(Vec3::X), y: rot(Vec3::Y), z: rot(Vec3::Z) }
@@ -253,7 +254,7 @@ fn ratio(x: f64) -> f64 {
     if x == 0.0 || x.abs() >= 0.1 {
         return r2(x);
     }
-    let k = 10f64.powi(2 - x.abs().log10().floor() as i32);
+    let k = 10f64.powi(2 - x.abs().dlog10().floor() as i32);
     (x * k).round() / k
 }
 
@@ -1532,7 +1533,7 @@ fn in_place_faults(parts: &[(&String, &Body)], bed: f64) -> Vec<String> {
             let [p, q, r] = t.map(|i| m.positions[i as usize]);
             let n = (q - p).cross(r - p);
             let area = n.length() / 2.0;
-            if area < 1e-9 || n.z / (2.0 * area) > -(40.0f64).to_radians().cos() {
+            if area < 1e-9 || n.z / (2.0 * area) > -(40.0f64).to_radians().dcos() {
                 continue;
             }
             let g = (p + q + r) / 3.0;

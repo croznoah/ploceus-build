@@ -12,6 +12,7 @@
 //! Compressive mean stress is given no benefit (σar = σa) for Goodman, Gerber and Soderberg,
 //! the usual conservative choice for polymers.
 
+use ploceus_geom::math::Math;
 use crate::material::{PrintFrame, PrintedMaterial};
 use crate::reduced::g;
 use ploceus_geom::Vec3;
@@ -65,7 +66,7 @@ pub fn basquin_cycles(sf: f64, b: f64, sar: f64) -> f64 {
     if sar <= 0.0 {
         return f64::INFINITY;
     }
-    0.5 * (sar / sf).powf(1.0 / b)
+    0.5 * (sar / sf).dpowf(1.0 / b)
 }
 
 #[derive(Clone, Debug)]
@@ -88,7 +89,7 @@ impl FatigueResult {
     /// Safety factor on stress amplitude for a target life: the amplitude the part could take
     /// for `target` cycles over the amplitude it gets.
     pub fn factor_for(&self, target_cycles: f64, sf: f64, b: f64) -> f64 {
-        let allowed = sf * (2.0 * target_cycles).powf(b);
+        let allowed = sf * (2.0 * target_cycles).dpowf(b);
         if self.equivalent_amplitude <= 0.0 { f64::INFINITY } else { allowed / self.equivalent_amplitude }
     }
 
@@ -214,6 +215,7 @@ pub fn miner(m: &PrintedMaterial, blocks: &[(f64, f64, f64)], method: MeanStress
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
     use crate::material::lookup;
 
@@ -237,7 +239,7 @@ mod tests {
         // σa = σf'(2N)^b  ⇔  N = ½(σa/σf')^(1/b).
         let (sf, b) = (60.0, -0.085);
         for n in [1e3f64, 1e5, 1e7] {
-            let s = sf * (2.0 * n).powf(b);
+            let s = sf * (2.0 * n).dpowf(b);
             close(basquin_cycles(sf, b, s), n, 1e-9);
         }
         assert_eq!(basquin_cycles(sf, b, 0.0), f64::INFINITY);

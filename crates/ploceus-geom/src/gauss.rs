@@ -1,6 +1,7 @@
 //! Gauss–Legendre quadrature. Integrands on analytic faces are smooth (trig polynomials),
 //! so a fixed high-order rule over a few sub-intervals is accurate to round-off.
 
+use crate::math::Math;
 use std::sync::OnceLock;
 
 /// (nodes, weights) on [-1, 1] for an n-point rule.
@@ -9,7 +10,7 @@ pub fn rule(n: usize) -> (Vec<f64>, Vec<f64>) {
     let mut w = vec![0.0; n];
     for i in 0..n.div_ceil(2) {
         // Initial guess (Tricomi) then Newton on P_n.
-        let mut z = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).cos();
+        let mut z = (std::f64::consts::PI * (i as f64 + 0.75) / (n as f64 + 0.5)).dcos();
         let mut dp = 0.0;
         for _ in 0..100 {
             let (mut p0, mut p1) = (1.0, z);

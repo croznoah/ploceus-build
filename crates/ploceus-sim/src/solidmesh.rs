@@ -3,6 +3,7 @@
 //! hands over the tessellation it already has. Also small builders (boxes, cylinders,
 //! voxel solids) for tests and examples, and the column crossings both solvers voxelise with.
 
+use ploceus_geom::math::Math;
 use ploceus_geom::{Vec3, v3};
 
 #[derive(Clone, Debug, Default)]
@@ -37,8 +38,8 @@ impl SolidMesh {
         let mut positions = Vec::with_capacity(2 * n + 2);
         for k in 0..n {
             let a = std::f64::consts::TAU * k as f64 / n as f64;
-            positions.push(base + v3(r * a.cos(), r * a.sin(), 0.0));
-            positions.push(base + v3(r * a.cos(), r * a.sin(), h));
+            positions.push(base + v3(r * a.dcos(), r * a.dsin(), 0.0));
+            positions.push(base + v3(r * a.dcos(), r * a.dsin(), h));
         }
         let (bc, tc) = (positions.len() as u32, positions.len() as u32 + 1);
         positions.push(base);

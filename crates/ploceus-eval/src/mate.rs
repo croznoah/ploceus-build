@@ -19,6 +19,7 @@
 //! defined after the block is placed once the file is read. Parts placed by mates can be
 //! mated to in turn (a lid on a box placed on a base): they are solved in that order.
 
+use ploceus_geom::math::Math;
 use crate::value::{FaceSel, PartRef, Value, split_copy};
 use crate::{Ev, Fail, Model};
 use ploceus_geom::{Frame, Surface, Vec3, v3};
@@ -55,14 +56,14 @@ pub(crate) fn rot(w: Vec3) -> M3 {
         return I3;
     }
     let k = w / th;
-    let (s, c) = th.sin_cos();
+    let (s, c) = th.dsin_cos();
     let col = |e: Vec3| e * c + k.cross(e) * s + k * (k.dot(e) * (1.0 - c));
     let (x, y, z) = (col(Vec3::X), col(Vec3::Y), col(Vec3::Z));
     [[x.x, y.x, z.x], [x.y, y.y, z.y], [x.z, y.z, z.z]]
 }
 /// The angle of a rotation, radians.
 pub(crate) fn angle_of(m: &M3) -> f64 {
-    ((m[0][0] + m[1][1] + m[2][2] - 1.0) / 2.0).clamp(-1.0, 1.0).acos()
+    ((m[0][0] + m[1][1] + m[2][2] - 1.0) / 2.0).clamp(-1.0, 1.0).dacos()
 }
 /// The shortest rotation taking unit `a` to unit `b` (a half turn about a perpendicular, picked
 /// from the world axes, when they are opposite).
@@ -76,7 +77,7 @@ pub(crate) fn rot_between(a: Vec3, b: Vec3) -> M3 {
         let p = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().map(|e| e - a * e.dot(a)).fold(Vec3::ZERO, |best, e| if e.length() > best.length() { e } else { best });
         return rot(p.normalized() * std::f64::consts::PI);
     }
-    rot(c.normalized() * c.length().atan2(d))
+    rot(c.normalized() * c.length().datan2(d))
 }
 fn orthonormalize(m: &mut M3) {
     let col = |m: &M3, j: usize| v3(m[0][j], m[1][j], m[2][j]);
@@ -275,7 +276,7 @@ fn miss(l: &Line, p: &Pose) -> (f64, f64) {
     match &l.rel {
         Rel::Touch { a, b } | Rel::Flush { a, b } => {
             let s = if matches!(l.rel, Rel::Touch { .. }) { -1.0 } else { 1.0 };
-            let ang = p.dir(a.n).dot(b.n * s).clamp(-1.0, 1.0).acos().to_degrees();
+            let ang = p.dir(a.n).dot(b.n * s).clamp(-1.0, 1.0).dacos().to_degrees();
             ((p.point(a.p) - b.p).dot(b.n).abs(), ang)
         }
         Rel::Axes { a, b, pairs } => {
@@ -284,7 +285,7 @@ fn miss(l: &Line, p: &Pose) -> (f64, f64) {
             for &(i, j, s) in pairs {
                 let q = p.point(a[i].p) - b[j].p;
                 off = off.max((q - b[j].d * q.dot(b[j].d)).length());
-                ang = ang.max(p.dir(a[i].d).dot(b[j].d * s).clamp(-1.0, 1.0).acos().to_degrees());
+                ang = ang.max(p.dir(a[i].d).dot(b[j].d * s).clamp(-1.0, 1.0).dacos().to_degrees());
             }
             (off, ang)
         }

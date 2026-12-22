@@ -1,5 +1,6 @@
 //! Exact 3D curves that edges lie on.
 
+use crate::math::Math;
 use crate::frame::Frame;
 use crate::surface::{Moving, Surface};
 use crate::vec::{Vec3, v3};
@@ -233,7 +234,7 @@ impl Section {
         k
     }
     fn radial(&self, t: f64) -> (Vec3, Vec3) {
-        let (s, c) = t.sin_cos();
+        let (s, c) = t.dsin_cos();
         (self.base.x * c + self.base.y * s, self.base.x * -s + self.base.y * c)
     }
     /// The base's point at angle t, height v: A(t) + v B(t).
@@ -268,7 +269,7 @@ impl Section {
                 let (h0, hb) = (q0.dot(frame.z), b.dot(frame.z));
                 let p0 = q0 - frame.z * h0;
                 let pb = b - frame.z * hb;
-                let tn = half_angle.tan();
+                let tn = half_angle.dtan();
                 let (r0, rb) = (radius + h0 * tn, hb * tn);
                 return ((p0.length() - r0) * (p0.length() + r0), 2.0 * (p0.dot(pb) - r0 * rb), pb.dot(pb) - rb * rb);
             }
@@ -295,12 +296,12 @@ impl Section {
         let c = self.base.origin + e * self.radius;
         let (a, b) = (self.tube * n.dot(e), self.tube * n.dot(self.base.z));
         let k = n.dot(pf.origin) - n.dot(c);
-        (b.atan2(a), (a * a + b * b).sqrt(), k)
+        (b.datan2(a), (a * a + b * b).sqrt(), k)
     }
     /// The point on a torus base at angle t, tube angle v.
     fn tube_point(&self, t: f64, v: f64) -> Vec3 {
         let (e, _) = self.radial(t);
-        let (sv, cv) = v.sin_cos();
+        let (sv, cv) = v.dsin_cos();
         self.base.origin + e * (self.radius + self.tube * cv) + self.base.z * (self.tube * sv)
     }
     pub fn disc(&self, t: f64) -> f64 {
@@ -433,7 +434,7 @@ impl Section {
     pub fn height(&self, t: f64) -> f64 {
         if self.tube > 0.0 {
             let (phase, amp, k) = self.tube_terms(t);
-            let w = if amp > 1e-300 { (k / amp).clamp(-1.0, 1.0).acos() } else { 0.0 };
+            let w = if amp > 1e-300 { (k / amp).clamp(-1.0, 1.0).dacos() } else { 0.0 };
             return if self.branch > 0 { phase + w } else { phase - w };
         }
         if self.is_quartic() {
@@ -478,7 +479,7 @@ impl Section {
         if self.tube > 0.0 {
             let v = self.height(t);
             let (e, tan) = self.radial(t);
-            let (sv, cv) = v.sin_cos();
+            let (sv, cv) = v.dsin_cos();
             let pt = tan * (self.radius + self.tube * cv);
             let pv = (e * -sv + self.base.z * cv) * self.tube;
             let Surface::Plane { frame: pf } = self.other else { return pt };
@@ -561,7 +562,7 @@ impl Curve {
     pub fn eval(&self, t: f64) -> Vec3 {
         match self {
             &Curve::Line { origin, dir } => origin + dir * t,
-            &Curve::Circle { frame, radius } => frame.origin + frame.x * (radius * t.cos()) + frame.y * (radius * t.sin()),
+            &Curve::Circle { frame, radius } => frame.origin + frame.x * (radius * t.dcos()) + frame.y * (radius * t.dsin()),
             Curve::Section(s) => s.eval(t),
             Curve::Spline(s) => s.eval(t),
         }
@@ -571,7 +572,7 @@ impl Curve {
     pub fn deriv(&self, t: f64) -> Vec3 {
         match self {
             &Curve::Line { dir, .. } => dir,
-            &Curve::Circle { frame, radius } => frame.x * (-radius * t.sin()) + frame.y * (radius * t.cos()),
+            &Curve::Circle { frame, radius } => frame.x * (-radius * t.dsin()) + frame.y * (radius * t.dcos()),
             Curve::Section(s) => s.deriv(t),
             Curve::Spline(s) => s.deriv(t),
         }
@@ -583,11 +584,11 @@ impl Curve {
             &Curve::Line { origin, dir } => (p - origin).dot(dir),
             Curve::Circle { frame, .. } => {
                 let l = frame.to_local(p);
-                l.y.atan2(l.x).rem_euclid(TAU)
+                l.y.datan2(l.x).rem_euclid(TAU)
             }
             Curve::Section(s) => {
                 let l = s.base.to_local(p);
-                l.y.atan2(l.x).rem_euclid(TAU)
+                l.y.datan2(l.x).rem_euclid(TAU)
             }
             Curve::Spline(s) => s.project(p),
         }
@@ -654,14 +655,14 @@ impl Curve {
             }
             &Curve::Circle { radius, .. } => {
                 // sagitta s = r (1 - cos(a/2)) <= tol  =>  a <= 2 acos(1 - tol/r)
-                let by_chord = if chord_tol >= radius { std::f64::consts::PI } else { 2.0 * (1.0 - chord_tol / radius).acos() };
+                let by_chord = if chord_tol >= radius { std::f64::consts::PI } else { 2.0 * (1.0 - chord_tol / radius).dacos() };
                 let step = by_chord.min(max_angle).max(1e-3);
                 ((span.abs() / step).ceil() as usize).max(1)
             }
             Curve::Section(s) => {
                 // Like a circle of the base's radius, twice as fine (the height also varies).
                 let r = s.radius.max(1e-3);
-                let by_chord = if chord_tol >= r { std::f64::consts::PI } else { 2.0 * (1.0 - chord_tol / r).acos() };
+                let by_chord = if chord_tol >= r { std::f64::consts::PI } else { 2.0 * (1.0 - chord_tol / r).dacos() };
                 let step = by_chord.min(max_angle).max(1e-3) / 2.0;
                 ((span.abs() / step).ceil() as usize).max(8)
             }
@@ -696,7 +697,7 @@ impl Curve {
                 // How far the middle lies off the chord, and the turn from one half to the other
                 // (half of the whole step's).
                 let off = if len > 0.0 { d.cross(e).length() / len } else { e.length() };
-                let turn = e.cross(f).length().atan2(e.dot(f));
+                let turn = e.cross(f).length().datan2(e.dot(f));
                 if depth < 24 && (off > chord_tol || (2.0 * turn > max_angle && len > 1e-3)) {
                     todo.push((tb, pb, depth + 1));
                     todo.push((tm, pm, depth + 1));
@@ -777,7 +778,7 @@ impl Curve {
                 if xk.abs() < 1e-300 && yk.abs() < 1e-300 {
                     continue;
                 }
-                let base = yk.atan2(xk);
+                let base = yk.datan2(xk);
                 for cand in [base, base + std::f64::consts::PI] {
                     if let Some(t) = angle_in_range(cand, t0, t1) {
                         let p = self.eval(t);

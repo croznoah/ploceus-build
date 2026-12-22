@@ -17,9 +17,9 @@ pub mod timing {
 
     use std::time::{Duration, Instant};
 
-    /// This thread's CPU time (Linux; elsewhere `None`).
+    /// This thread's CPU time (`None` where it cannot be read finely enough).
     pub fn thread_cpu() -> Option<Duration> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             #[repr(C)]
             struct Timespec {
@@ -29,11 +29,32 @@ pub mod timing {
             unsafe extern "C" {
                 fn clock_gettime(clock: i32, ts: *mut Timespec) -> i32;
             }
-            const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
+            const CLOCK_THREAD_CPUTIME_ID: i32 = if cfg!(target_os = "macos") { 16 } else { 3 };
             let mut ts = Timespec { sec: 0, nsec: 0 };
             // SAFETY: the call writes one timespec into memory we own.
             if unsafe { clock_gettime(CLOCK_THREAD_CPUTIME_ID, &mut ts) } == 0 {
                 return Some(Duration::new(ts.sec as u64, ts.nsec as u32));
+            }
+        }
+        // Windows gives a thread's time in steps of 16 ms, but its cycles exactly: at the rate
+        // of the processor's own steady counter.
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetCurrentThread() -> isize;
+                fn QueryThreadCycleTime(thread: isize, cycles: *mut u64) -> i32;
+            }
+            static PER_SECOND: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| {
+                // SAFETY: reads a counter.
+                let (t, c) = (Instant::now(), unsafe { std::arch::x86_64::_rdtsc() });
+                std::thread::sleep(Duration::from_millis(20));
+                (unsafe { std::arch::x86_64::_rdtsc() } - c) as f64 / t.elapsed().as_secs_f64()
+            });
+            let mut cycles = 0;
+            // SAFETY: writes one number into memory we own.
+            if unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) } != 0 {
+                return Some(Duration::from_secs_f64(cycles as f64 / *PER_SECOND));
             }
         }
         None

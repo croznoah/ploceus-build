@@ -1,5 +1,6 @@
 //! Expressions: numbers with units, names, face selectors, shapes and helper functions.
 
+use ploceus_geom::math::Math;
 use crate::value::{EdgeSel, FaceSel, Head, PartRef, Shape, ShapeKind, Value};
 use crate::{PLUG_ROUND, CheckReport, Ev, Fail, ParamReport, PartModel};
 use ploceus_geom::{v2, v3};
@@ -965,7 +966,7 @@ impl Ev {
                 a.finish(&["n", "d", "r", "start", "centre", "center"])?;
                 let pts = (0..n).map(|i| {
                     let t = start + std::f64::consts::TAU * i as f64 / n as f64;
-                    v2(r * t.cos(), r * t.sin())
+                    v2(r * t.dcos(), r * t.dsin())
                 });
                 match centre {
                     Some(c) => Value::Points(pts.map(|q| v3(c.x + q.x, c.y + q.y, c.z)).collect()),
@@ -1032,7 +1033,7 @@ impl Ev {
                 };
                 let (x, d, sp) = number(0)?;
                 let r = if n == "atan2" {
-                    x.atan2(number(1)?.0)
+                    x.datan2(number(1)?.0)
                 } else {
                     if let Some(d) = d {
                         return Err(Fail::D(Diag::error("E0314", format!("`{n}` takes a plain number, got {d}"), sp).fix(format!("divide two lengths: `{n}(a / b)`"))));
@@ -1041,9 +1042,9 @@ impl Ev {
                         return Err(Fail::D(Diag::error("E0315", format!("no angle has a {} of {}", if n == "asin" { "sine" } else { "cosine" }, trim(x)), sp).fix("the value must be from -1 to 1")));
                     }
                     match n {
-                        "asin" => x.clamp(-1.0, 1.0).asin(),
-                        "acos" => x.clamp(-1.0, 1.0).acos(),
-                        _ => x.atan(),
+                        "asin" => x.clamp(-1.0, 1.0).dasin(),
+                        "acos" => x.clamp(-1.0, 1.0).dacos(),
+                        _ => x.datan(),
                     }
                 };
                 a.finish(&[])?;
@@ -1071,9 +1072,9 @@ impl Ev {
                         }
                         let rad = if Option::is_none(&d) { x.to_radians() } else { x };
                         let r = match n {
-                            "sin" => rad.sin(),
-                            "cos" => rad.cos(),
-                            _ => rad.tan(),
+                            "sin" => rad.dsin(),
+                            "cos" => rad.dcos(),
+                            _ => rad.dtan(),
                         };
                         Value::Num(r, Some(Dim::NONE))
                     }

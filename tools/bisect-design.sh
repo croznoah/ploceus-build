@@ -57,7 +57,8 @@ cache="$state/outcomes.tsv"
 touch "$cache"
 # One search at a time per state directory (they share its worktree, target and design copy).
 exec 9>"$state/lock"
-flock -n 9 || die "another bisect-design is running with $state (wait for it, or set BISECT_STATE to a directory of its own)"
+# (python3: macOS has no `flock` command. The lock stays with descriptor 9, so with this script.)
+python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null || die "another bisect-design is running with $state (wait for it, or set BISECT_STATE to a directory of its own)"
 
 # The design, copied where every commit can build it.
 copy="$state/design"

@@ -10,6 +10,7 @@
 //! Depth inside the part is a Euclidean distance transform of the inside on a grid, whose
 //! inside is found exactly per grid column from the outside's mesh (each column's crossings).
 
+use ploceus_geom::math::Math;
 use crate::PartModel;
 use crate::mech::{InfillKind, InfillSpec, MechSpec};
 use ploceus_geom::{Vec3, v3};
@@ -34,9 +35,9 @@ pub fn pattern(sp: &InfillSpec, p: Vec3) -> f64 {
     match sp.kind {
         InfillKind::Gyroid => {
             let k = TAU / sp.cell;
-            let (sx, cx) = (k * p.x).sin_cos();
-            let (sy, cy) = (k * p.y).sin_cos();
-            let (sz, cz) = (k * p.z).sin_cos();
+            let (sx, cx) = (k * p.x).dsin_cos();
+            let (sy, cy) = (k * p.y).dsin_cos();
+            let (sz, cz) = (k * p.z).dsin_cos();
             let g = sx * cy + sy * cz + sz * cx;
             let grad = v3(cx * cy - sz * sx, -sx * sy + cy * cz, -sy * sz + cz * cx) * k;
             sp.wall / 2.0 - g.abs() / grad.length().max(1e-3 * k)
@@ -247,7 +248,7 @@ pub fn core_of(pm: &PartModel) -> Option<Core> {
 fn core_measured(sp: &InfillSpec, b: &ploceus_kernel::Body, lo: Vec3, hi: Vec3) -> Option<Core> {
     let d = hi - lo;
     // About 1.2 million points over the part, and at least 3 across the skin.
-    let h = (d.x * d.y * d.z / 1.2e6).cbrt().max(1e-3).min(sp.skin / 3.0).max((d.x * d.y * d.z / 8e6).cbrt());
+    let h = (d.x * d.y * d.z / 1.2e6).dcbrt().max(1e-3).min(sp.skin / 3.0).max((d.x * d.y * d.z / 8e6).dcbrt());
     let g = grid_for(lo, hi, h);
     let m = tessellate(b, &MeshParams { chord_tol: (h / 4.0).max(0.01), max_angle: 0.3 });
     let inside = inside_grid(&m, &g);
@@ -304,7 +305,7 @@ pub fn with_core(pm: &PartModel, mesh: Mesh, max_points: usize) -> Mesh {
     let Some(b) = pm.body.as_ref() else { return mesh };
     let Some((lo, hi)) = b.bounds() else { return mesh };
     let d = hi - lo;
-    let h = (sp.wall / 3.0).min(sp.skin / 3.0).max((d.x * d.y * d.z / max_points as f64).cbrt());
+    let h = (sp.wall / 3.0).min(sp.skin / 3.0).max((d.x * d.y * d.z / max_points as f64).dcbrt());
     let g = grid_for(lo, hi, h);
     let inside = inside_grid(&mesh, &g);
     let depth = depth_grid(&inside, &g);

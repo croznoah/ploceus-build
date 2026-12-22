@@ -10,6 +10,7 @@
 //! are ruled surfaces between the moved curve at the bottom and at the top, fitted to
 //! `FIT_TOL`.
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::extrude::{ExtrudeNames, pcurve_on_plane};
 use crate::intersect::pcurve_for;
@@ -51,7 +52,7 @@ pub(crate) fn off(seg: &Seg, s: f64, d: f64) -> (Vec2, Vec2, Vec2, Vec2) {
         Seg::Arc { c, r, a0, sweep, .. } => {
             let th = a0 + sweep * s;
             let sg = sweep.signum();
-            let (e, de) = (v2(th.cos(), th.sin()), v2(-th.sin(), th.cos()) * *sweep);
+            let (e, de) = (v2(th.dcos(), th.dsin()), v2(-th.dsin(), th.dcos()) * *sweep);
             let rr = r - sg * d;
             (*c + e * rr, de * rr, e * -sg, de * -sg)
         }
@@ -329,9 +330,9 @@ impl Side<'_> {
                     let full = n == 1;
                     // The cone's seam behind the arc (for a whole circle, at its start).
                     let xang = if full { *a0 } else { a0 + sweep / 2.0 + PI };
-                    let start_dir = f.dir_to_world(v3(xang.cos(), xang.sin(), 0.0));
+                    let start_dir = f.dir_to_world(v3(xang.dcos(), xang.dsin(), 0.0));
                     let cf = Frame { origin: self.at(*c, 0.0), x: start_dir, y: f.z.cross(start_dir), z: f.z };
-                    let cone = Surface::Cone { frame: cf, radius: rb, half_angle: ((rt - rb) / h).atan() };
+                    let cone = Surface::Cone { frame: cf, radius: rb, half_angle: ((rt - rb) / h).datan() };
                     let surf = b.add_surface(cone.clone());
                     // Angle on the cone (from its seam) at a fraction along the arc.
                     let u_at = |s: f64| {

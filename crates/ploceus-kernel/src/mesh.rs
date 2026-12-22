@@ -5,6 +5,7 @@
 //! triangulation (scaled so parameter space is roughly isometric), then mapped onto the exact surface.
 //! Every triangle remembers its B-rep face, which is how picking maps pixels to names.
 
+use ploceus_geom::math::Math;
 use crate::topo::{Body, FaceId};
 use ploceus_geom::{Surface, Vec2, Vec3, v2};
 use spade::{ConstrainedDelaunayTriangulation, HasPosition, Point2, Triangulation};
@@ -1102,7 +1103,7 @@ fn triangulate_face(
                 }
                 let uv = (va.uv + vb.uv) * 0.5;
                 // Not a chord across samples in a straight row (a sliver, dropped later).
-                let len = ((va.uv.x - vb.uv.x) * metric.0).hypot((va.uv.y - vb.uv.y) * metric.1);
+                let len = ((va.uv.x - vb.uv.x) * metric.0).dhypot((va.uv.y - vb.uv.y) * metric.1);
                 if clear_inside(uv, 1e-4 * len + 1e-9) {
                     mids.push(uv);
                 }
@@ -1153,7 +1154,7 @@ fn triangulate_face(
             Surface::Torus { frame, major, minor } if major > minor => {
                 let l = p - frame.origin;
                 let z = l.dot(frame.z);
-                Some((((l - frame.z * z).length() - major).hypot(z) - minor).abs())
+                Some((((l - frame.z * z).length() - major).dhypot(z) - minor).abs())
             }
             _ => None,
         };
@@ -1296,7 +1297,7 @@ fn triangulate_face(
             for (v, id) in vs.iter().zip([&mut a, &mut bb, &mut cc]) {
                 if let Some(x) = pinches.iter().find(|x| (x.0 - v.uv).length() <= 1e-9) {
                     let d = c - v.uv;
-                    let th = d.y.atan2(d.x);
+                    let th = d.y.datan2(d.x);
                     if let Some(k) = x.1.iter().find(|k| (th - k.1).rem_euclid(std::f64::consts::TAU) < k.2) {
                         *id = k.0;
                     }
@@ -1347,8 +1348,8 @@ fn pinch_corners(polys: &[Vec<(Vec2, u32)>], sense: bool) -> Vec<(Vec2, Vec<(u32
                     std::mem::swap(&mut prev, &mut next);
                 }
                 let (o, back) = (next - x, prev - x);
-                let a = o.y.atan2(o.x);
-                corners.push((id, a, (back.y.atan2(back.x) - a).rem_euclid(std::f64::consts::TAU)));
+                let a = o.y.datan2(o.x);
+                corners.push((id, a, (back.y.datan2(back.x) - a).rem_euclid(std::f64::consts::TAU)));
             }
             out.push((x, corners));
         }
@@ -1584,7 +1585,7 @@ fn grid_step(scale: f64, params: &MeshParams) -> f64 {
     let a = if params.chord_tol >= r {
         1.0
     } else {
-        2.0 * (1.0 - params.chord_tol / r).acos()
+        2.0 * (1.0 - params.chord_tol / r).dacos()
     };
     a.min(params.max_angle).max(1e-3)
 }

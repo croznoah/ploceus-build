@@ -7,6 +7,7 @@
 //! Integrands on analytic surfaces are smooth, so Gauss–Legendre quadrature is exact to round-off.
 //! Nothing is tessellated: the answer does not depend on mesh resolution.
 
+use ploceus_geom::math::Math;
 use crate::topo::{Body, FaceId};
 use crate::memo::FaceMemo;
 use ploceus_geom::{Fingerprint, PCurve, Surface, Vec2, Vec3, gauss};
@@ -552,7 +553,7 @@ fn integrate_face<const M: usize>(b: &Body, f: FaceId, vol_only: bool, g: impl F
             let w = match last_u.get() {
                 Some((at, w)) if at == u => w,
                 _ => {
-                    let (s1, c1) = u.sin_cos();
+                    let (s1, c1) = u.dsin_cos();
                     let (s2, c2) = (2.0 * s1 * c1, 2.0 * c1 * c1 - 1.0);
                     let (omc1, omc2) = (1.0 - c1, 1.0 - c2);
                     let f = fifths();
@@ -754,7 +755,7 @@ fn integrate_face<const M: usize>(b: &Body, f: FaceId, vol_only: bool, g: impl F
                     let ((ua, ub), (va, vb)) = (sp.domain_u(), sp.domain_v());
                     let du_step = 0.4f64.max((ub - ua) / 16.0);
                     let dv_step = 0.4f64.max((vb - va) / 16.0);
-                    (((a.x - z.x) / du_step).hypot((a.y - z.y) / dv_step).ceil() as usize).clamp(1, 16)
+                    (((a.x - z.x) / du_step).dhypot((a.y - z.y) / dv_step).ceil() as usize).clamp(1, 16)
                 } else {
                     1
                 };
@@ -876,7 +877,7 @@ fn integrate_face<const M: usize>(b: &Body, f: FaceId, vol_only: bool, g: impl F
             let z = b.coedges[c1.ix()].pcurve.eval(b.coedge_range(c1).0);
             let gap = z - a;
             let (su, sv) = s.metric_scale();
-            let mm = (gap.x * su).hypot(gap.y * sv);
+            let mm = (gap.x * su).dhypot(gap.y * sv);
             if gap.y != 0.0 && mm > 0.0 && mm < 1e-3 {
                 let r = integrate5(0.0, 1.0, 1, |w| {
                     let uv = a + gap * w;
@@ -927,16 +928,16 @@ impl Ring<'_> {
         match *self.s {
             Surface::Cylinder { frame, radius } => self.round.map(|(out, on)| (frame.origin + out * radius + frame.z * v, on * radius, frame.z)),
             Surface::Cone { frame, radius, half_angle } => {
-                let t = half_angle.tan();
+                let t = half_angle.dtan();
                 let r = radius + v * t;
                 self.round.map(|(out, on)| (frame.origin + out * r + frame.z * v, on * r, out * t + frame.z))
             }
             Surface::Sphere { frame, radius } => {
-                let (sin, cos) = v.sin_cos();
+                let (sin, cos) = v.dsin_cos();
                 self.round.map(|(out, on)| (frame.origin + (out * cos + frame.z * sin) * radius, on * (radius * cos), (out * -sin + frame.z * cos) * radius))
             }
             Surface::Torus { frame, major, minor } => {
-                let (sin, cos) = v.sin_cos();
+                let (sin, cos) = v.dsin_cos();
                 let r = major + minor * cos;
                 self.round.map(|(out, on)| (frame.origin + out * r + frame.z * (minor * sin), on * r, out * (-minor * sin) + frame.z * (minor * cos)))
             }
@@ -952,7 +953,7 @@ fn fifths() -> &'static [[(f64, f64); 5]; 2] {
         [1.0, 2.0].map(|mf: f64| {
             std::array::from_fn(|k| {
                 let a = mf * TAU * k as f64 / 5.0;
-                (a.sin(), a.cos())
+                (a.dsin(), a.dcos())
             })
         })
     })
@@ -1287,7 +1288,7 @@ fn integrate_spline_along_v<const M: usize>(
             let a = b.coedges[c0.ix()].pcurve.eval(b.coedge_range(c0).1);
             let z = b.coedges[c1.ix()].pcurve.eval(b.coedge_range(c1).0);
             let gap = z - a;
-            let mm = (gap.x * su_scale).hypot(gap.y * sv_scale);
+            let mm = (gap.x * su_scale).dhypot(gap.y * sv_scale);
             if gap.x != 0.0 && mm > 0.0 && mm < 1e-3 {
                 note(0.0, 1.0, 1, gauss::rule20(), &mut |w| {
                     let uv = a + gap * w;
@@ -1395,7 +1396,7 @@ fn integrate_spline_along_v<const M: usize>(
                 };
                 let z = pc.eval_near(w[1], a);
                 prev_uv = Some(z);
-                let n = (((a.x - z.x) / du_step).hypot((a.y - z.y) / dv_step).ceil() as usize).clamp(1, 16);
+                let n = (((a.x - z.x) / du_step).dhypot((a.y - z.y) / dv_step).ceil() as usize).clamp(1, 16);
                 if many && n == 1 {
                     note(w[0], w[1], 1, gauss::rule8(), &mut along)
                 } else {
@@ -1479,15 +1480,16 @@ fn topology_of(b: &Body, vol: &[f64]) -> Topology {
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::crossing;
 
     #[test]
     fn crossing_finds_roots_in_few_steps() {
         let calls = std::cell::Cell::new(0);
         for (f, root) in [
-            (Box::new(|x: f64| x * x * x - 2.0) as Box<dyn Fn(f64) -> f64>, 2f64.cbrt()),
-            (Box::new(|x: f64| (x - 0.3).tanh() * 5.0), 0.3),
-            (Box::new(|x: f64| x.exp() - 1.5), 1.5f64.ln()),
+            (Box::new(|x: f64| x * x * x - 2.0) as Box<dyn Fn(f64) -> f64>, 2f64.dcbrt()),
+            (Box::new(|x: f64| (x - 0.3).dtanh() * 5.0), 0.3),
+            (Box::new(|x: f64| x.dexp() - 1.5), 1.5f64.dln()),
         ] {
             calls.set(0);
             let g = |x: f64| {

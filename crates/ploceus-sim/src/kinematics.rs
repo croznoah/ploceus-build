@@ -25,6 +25,7 @@
 
 pub mod dense;
 
+use ploceus_geom::math::Math;
 use crate::dynamics::mesh::Aabb;
 use crate::dynamics::{Collider, Pose, Quat, TriMesh};
 use dense::{Mat, lstsq};
@@ -103,7 +104,7 @@ impl CamProfile {
                 t[0].1
             }
             CamProfile::Outline { points, follower, direction } => {
-                let (s, c) = (direction - theta).sin_cos();
+                let (s, c) = (direction - theta).dsin_cos();
                 let d = v2(c, s);
                 let dp = v2(-s, c);
                 let n = points.len();
@@ -493,7 +494,7 @@ impl<'a> Solver<'a> {
                 let ax = pa.dir_to_world(axis);
                 let (u, _) = self.perp[j];
                 let (ua, ub) = (pa.dir_to_world(u), pb.dir_to_world(u));
-                let raw = ua.cross(ub).dot(ax).atan2(ua.dot(ub));
+                let raw = ua.cross(ub).dot(ax).datan2(ua.dot(ub));
                 Some(hint + wrap(raw - hint))
             }
             JointKind::Prismatic { axis } => Some((pb.to_world(js.point) - pa.to_world(js.point)).dot(pa.dir_to_world(axis))),
@@ -585,7 +586,7 @@ impl<'a> Solver<'a> {
             let d0 = (p2 - p1).normalized();
             let d = (poses[i].to_world(p2) - poses[i].to_world(p1)).normalized();
             let c = d0.cross(d);
-            let arc = if c.length() > 1e-12 { Quat::from_rotvec(c.normalized() * c.length().atan2(d0.dot(d))) } else { Quat::IDENT };
+            let arc = if c.length() > 1e-12 { Quat::from_rotvec(c.normalized() * c.length().datan2(d0.dot(d))) } else { Quat::IDENT };
             // The link's turn less the line's own shortest turn: a pure roll about the line.
             let roll = poses[i].rot.mul(&arc.conj()).to_rotvec();
             out.push(roll.dot(d) * s);
@@ -995,7 +996,7 @@ impl Mechanism {
             };
             if let (Some(qa), Some(qb)) = (other(j.a), other(Some(j.b))) {
                 let (da, db) = ((qa - p).normalized(), (qb - p).normalized());
-                let ang = da.dot(db).clamp(-1.0, 1.0).acos();
+                let ang = da.dot(db).clamp(-1.0, 1.0).dacos();
                 let off = ang.min(PI - ang);
                 if off < 3f64.to_radians() && best.as_ref().map(|b| off < b.0).unwrap_or(true) {
                     best = Some((off, self.link_name(j.a), self.link_name(Some(j.b)), j.name.clone()));
@@ -1473,12 +1474,12 @@ impl FourBar {
 
     /// Distance from A to O4 at crank angle `t`.
     fn f(&self, t: f64) -> f64 {
-        (self.crank * self.crank + self.ground * self.ground - 2.0 * self.crank * self.ground * t.cos()).max(0.0).sqrt()
+        (self.crank * self.crank + self.ground * self.ground - 2.0 * self.crank * self.ground * t.dcos()).max(0.0).sqrt()
     }
 
     /// Rocker angle at crank angle `t` (`open`: B on the left of A→O4), or None if it cannot close.
     pub fn rocker_angle(&self, t: f64, open: bool) -> Option<f64> {
-        let a = v2(self.crank * t.cos(), self.crank * t.sin());
+        let a = v2(self.crank * t.dcos(), self.crank * t.dsin());
         let o4 = v2(self.ground, 0.0);
         let f = self.f(t);
         let (b, c) = (self.coupler, self.rocker);
@@ -1492,7 +1493,7 @@ impl FourBar {
         let n = v2(-e.y, e.x);
         let bp = a + e * x + n * if open { y } else { -y };
         let d = bp - o4;
-        Some(d.y.atan2(d.x))
+        Some(d.y.datan2(d.x))
     }
 
     /// Transmission angle (between coupler and rocker) at crank angle `t`, radians in [0, π].
@@ -1500,7 +1501,7 @@ impl FourBar {
         let f = self.f(t);
         let (b, c) = (self.coupler, self.rocker);
         let cm = (b * b + c * c - f * f) / (2.0 * b * c);
-        (cm.abs() <= 1.0 + 1e-12).then(|| cm.clamp(-1.0, 1.0).acos())
+        (cm.abs() <= 1.0 + 1e-12).then(|| cm.clamp(-1.0, 1.0).dacos())
     }
 
     /// Crank angles (in [0, π]; mirror for the lower half) beyond which the crank cannot turn:
@@ -1511,7 +1512,7 @@ impl FourBar {
         for f in [b + c, (b - c).abs()] {
             let cs = (a * a + d * d - f * f) / (2.0 * a * d);
             if cs.abs() < 1.0 {
-                out.push(cs.acos());
+                out.push(cs.dacos());
             }
         }
         out
@@ -1532,13 +1533,13 @@ impl FourBar {
                 continue;
             }
             for sgn in [1.0, -1.0] {
-                let phi = sgn * cs.acos(); // direction of B from O2
+                let phi = sgn * cs.dacos(); // direction of B from O2
                 let t = if extended { phi } else { phi + PI };
                 let t = t.rem_euclid(TAU);
                 if let Some(r) = self.rocker_angle(t, open) {
                     // Keep the ones on this branch: B really on the line through O2 and A.
-                    let bpt = v2(d + c * r.cos(), c * r.sin());
-                    let dir = v2(phi.cos(), phi.sin());
+                    let bpt = v2(d + c * r.dcos(), c * r.dsin());
+                    let dir = v2(phi.dcos(), phi.dsin());
                     if (bpt - dir * len).length() < 1e-6 * (a + b + c + d) {
                         out.push((t, r));
                     }

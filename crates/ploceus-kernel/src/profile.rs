@@ -2,6 +2,7 @@
 //!
 //! Every segment carries a role, which becomes the history name of the side face it sweeps.
 
+use ploceus_geom::math::Math;
 use ploceus_geom::{SplineCurve, Vec2, Vec3, v2, v3};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
@@ -36,7 +37,7 @@ impl Seg {
     pub fn start(&self) -> Vec2 {
         match self {
             Seg::Line { a, .. } => *a,
-            Seg::Arc { c, r, a0, .. } => *c + v2(a0.cos(), a0.sin()) * *r,
+            Seg::Arc { c, r, a0, .. } => *c + v2(a0.dcos(), a0.dsin()) * *r,
             Seg::Spline { curve, t0, .. } => {
                 let p = curve.eval(*t0);
                 v2(p.x, p.y)
@@ -48,7 +49,7 @@ impl Seg {
             Seg::Line { b, .. } => *b,
             Seg::Arc {
                 c, r, a0, sweep, ..
-            } => *c + v2((a0 + sweep).cos(), (a0 + sweep).sin()) * *r,
+            } => *c + v2((a0 + sweep).dcos(), (a0 + sweep).dsin()) * *r,
             Seg::Spline { curve, t1, .. } => {
                 let p = curve.eval(*t1);
                 v2(p.x, p.y)
@@ -95,9 +96,9 @@ impl Seg {
         match self {
             Seg::Line { a, b, role } => Seg::Line { a: f(*a), b: f(*b), role: role.clone() },
             Seg::Arc { c, r, a0, sweep, role } => {
-                let (p0, p1, c2) = (f(self.start()), f(*c + v2((a0 + sweep / 2.0).cos(), (a0 + sweep / 2.0).sin()) * *r), f(*c));
-                let a0n = (p0 - c2).y.atan2((p0 - c2).x);
-                let am = (p1 - c2).y.atan2((p1 - c2).x);
+                let (p0, p1, c2) = (f(self.start()), f(*c + v2((a0 + sweep / 2.0).dcos(), (a0 + sweep / 2.0).dsin()) * *r), f(*c));
+                let a0n = (p0 - c2).y.datan2((p0 - c2).x);
+                let am = (p1 - c2).y.datan2((p1 - c2).x);
                 // Turned the same way, or mirrored.
                 let mut d = am - a0n;
                 while d > PI {
@@ -127,7 +128,7 @@ impl Seg {
                 let s = k as f64 / n as f64;
                 match self {
                     Seg::Line { a, b, .. } => *a + (*b - *a) * s,
-                    Seg::Arc { c, r, a0, sweep, .. } => *c + v2((a0 + sweep * s).cos(), (a0 + sweep * s).sin()) * *r,
+                    Seg::Arc { c, r, a0, sweep, .. } => *c + v2((a0 + sweep * s).dcos(), (a0 + sweep * s).dsin()) * *r,
                     Seg::Spline { curve, t0, t1, .. } => {
                         let p = curve.eval(t0 + (t1 - t0) * s);
                         v2(p.x, p.y)
@@ -147,7 +148,7 @@ impl Seg {
                 // (1/2) int (x y' - y x') dt = (1/2) int (r^2 + r (cx cos t + cy sin t)) dt
                 let (t0, t1) = (*a0, a0 + sweep);
                 0.5 * (r * r * sweep
-                    + r * (c.x * (t1.sin() - t0.sin()) - c.y * (t1.cos() - t0.cos())))
+                    + r * (c.x * (t1.dsin() - t0.dsin()) - c.y * (t1.dcos() - t0.dcos())))
             }
             Seg::Spline { curve, t0, t1, .. } => {
                 // Gauss on each knot span: exact for polynomial splines.
@@ -293,9 +294,9 @@ impl Profile {
         for i in 0..4 {
             // Straight side i runs into corner i.
             let (c_prev, a_prev) = corners[(i + 3) % 4];
-            let start = c_prev + v2((a_prev + PI / 2.0).cos(), (a_prev + PI / 2.0).sin()) * r;
+            let start = c_prev + v2((a_prev + PI / 2.0).dcos(), (a_prev + PI / 2.0).dsin()) * r;
             let (c, a0) = corners[i];
-            let end = c + v2(a0.cos(), a0.sin()) * r;
+            let end = c + v2(a0.dcos(), a0.dsin()) * r;
             let skip = if i % 2 == 0 { full_x } else { full_y };
             if !skip && start.distance(end) > 1e-12 {
                 segs.push(Seg::Line {
@@ -324,7 +325,7 @@ impl Profile {
         let rc = af / 3f64.sqrt();
         let p: Vec<Vec2> = (0..6).map(|k| {
             let a = std::f64::consts::PI / 3.0 * k as f64;
-            v2(rc * a.cos(), rc * a.sin())
+            v2(rc * a.dcos(), rc * a.dsin())
         }).collect();
         let segs = (0..6)
             .map(|i| Seg::Line {
@@ -341,7 +342,7 @@ impl Profile {
     pub fn d_flat(r: f64, flat: f64) -> Profile {
         let y0 = flat - r;
         let x0 = (r * r - y0 * y0).sqrt();
-        let alpha = y0.atan2(x0);
+        let alpha = y0.datan2(x0);
         let segs = vec![
             Seg::Line { a: v2(x0, y0), b: v2(-x0, y0), role: "flat".into() },
             Seg::Arc { c: Vec2::ZERO, r, a0: std::f64::consts::PI - alpha, sweep: std::f64::consts::PI + 2.0 * alpha, role: "bore".into() },
@@ -368,14 +369,14 @@ impl Profile {
         }
         let z = teeth as f64;
         let rp = m * z / 2.0;
-        let rb = rp * pressure.cos();
+        let rb = rp * pressure.dcos();
         let (ra, rf) = (rp + m, rp - 1.25 * m);
         if rf <= 0.0 {
             return Err("the module is too big for so few teeth".into());
         }
         let inv = |r: f64| {
-            let a = (rb / r).min(1.0).acos();
-            a.tan() - a
+            let a = (rb / r).min(1.0).dacos();
+            a.dtan() - a
         };
         // Half-angle of the tooth at radius r, from its centre line.
         let half = |r: f64| PI / (2.0 * z) + inv(rp) - inv(r.max(rb));
@@ -383,13 +384,13 @@ impl Profile {
             return Err("the teeth come to a point before the tip circle".into());
         }
         let r0 = rf.max(rb);
-        let at = |r: f64, ang: f64| v2(r * ang.cos(), r * ang.sin());
+        let at = |r: f64, ang: f64| v2(r * ang.dcos(), r * ang.dsin());
         // Arc through three points: centre, radius, start angle, signed sweep.
         let arc3 = |p: Vec2, q: Vec2, e: Vec2| -> (Vec2, f64, f64, f64) {
             let d = 2.0 * (p.x * (q.y - e.y) + q.x * (e.y - p.y) + e.x * (p.y - q.y));
             let (pp, qq, ee) = (p.dot(p), q.dot(q), e.dot(e));
             let c = v2((pp * (q.y - e.y) + qq * (e.y - p.y) + ee * (p.y - q.y)) / d, (pp * (e.x - q.x) + qq * (p.x - e.x) + ee * (q.x - p.x)) / d);
-            let ang = |v: Vec2| (v.y - c.y).atan2(v.x - c.x);
+            let ang = |v: Vec2| (v.y - c.y).datan2(v.x - c.x);
             let (a0, am, a1) = (ang(p), ang(q), ang(e));
             let ccw = (a1 - a0).rem_euclid(TAU);
             let mid = (am - a0).rem_euclid(TAU);
@@ -589,17 +590,17 @@ pub fn polygon(pts: &[(Vec2, f64)]) -> Result<Profile, String> {
         let b = pts[(i + 1) % n].0;
         let (u, v) = ((a - p).normalized(), (b - p).normalized());
         let cos = u.dot(v).clamp(-1.0, 1.0);
-        let th = cos.acos();
+        let th = cos.dacos();
         if th > PI - 1e-9 {
             continue; // straight through: nothing to round
         }
-        let t = r / (th / 2.0).tan();
+        let t = r / (th / 2.0).dtan();
         setback[i] = t;
         let bis = (u + v).normalized();
-        let c = p + bis * (r / (th / 2.0).sin());
+        let c = p + bis * (r / (th / 2.0).dsin());
         let (t_in, t_out) = (p + u * t, p + v * t);
-        let a0 = (t_in - c).y.atan2((t_in - c).x);
-        let a1 = (t_out - c).y.atan2((t_out - c).x);
+        let a0 = (t_in - c).y.datan2((t_in - c).x);
+        let a1 = (t_out - c).y.datan2((t_out - c).x);
         let mut sweep = a1 - a0;
         while sweep > PI {
             sweep -= TAU;
@@ -643,15 +644,15 @@ pub fn polygon(pts: &[(Vec2, f64)]) -> Result<Profile, String> {
 /// side. None where the outline runs straight through.
 fn round_corner(a: Vec2, p: Vec2, b: Vec2, r: f64) -> Option<(Vec2, Vec2, Vec2, f64, f64, f64)> {
     let (u, v) = ((a - p).normalized(), (b - p).normalized());
-    let th = u.dot(v).clamp(-1.0, 1.0).acos();
+    let th = u.dot(v).clamp(-1.0, 1.0).dacos();
     if th > PI - 1e-9 {
         return None;
     }
-    let t = r / (th / 2.0).tan();
-    let c = p + (u + v).normalized() * (r / (th / 2.0).sin());
+    let t = r / (th / 2.0).dtan();
+    let c = p + (u + v).normalized() * (r / (th / 2.0).dsin());
     let (t_in, t_out) = (p + u * t, p + v * t);
-    let a0 = (t_in - c).y.atan2((t_in - c).x);
-    let mut sweep = (t_out - c).y.atan2((t_out - c).x) - a0;
+    let a0 = (t_in - c).y.datan2((t_in - c).x);
+    let mut sweep = (t_out - c).y.datan2((t_out - c).x) - a0;
     while sweep > PI {
         sweep -= TAU;
     }

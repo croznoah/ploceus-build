@@ -8,6 +8,7 @@
 //! build refuses with the pieces it was split into and their names, `body.top.piece(+x)`, so the
 //! agent picks one.
 
+use ploceus_geom::math::Math;
 use crate::Fail;
 use crate::value::{PartRef, Value};
 use crate::{Ev, PartModel};
@@ -302,7 +303,7 @@ fn round_split(body: &Body, tag: &Tag, written: &str, s: Span) -> Result<(), Fai
     }
     let Some(rp) = ploceus_kernel::round_place(body, &ids) else { return Ok(()) };
     let rp = crate::part::canonical(rp);
-    let spot = rp.frame_at(rp.mid.dot(rp.axis.y).atan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0).origin;
+    let spot = rp.frame_at(rp.mid.dot(rp.axis.y).datan2(rp.mid.dot(rp.axis.x)), (rp.h0 + rp.h1) / 2.0).origin;
     if ids.iter().any(|&f| on_face(body, f, spot)) {
         return Ok(());
     }

@@ -7,6 +7,7 @@ pub mod curve;
 pub mod fingerprint;
 pub mod frame;
 pub mod gauss;
+pub mod math;
 pub mod nurbs;
 pub mod pcurve;
 pub mod predicates;

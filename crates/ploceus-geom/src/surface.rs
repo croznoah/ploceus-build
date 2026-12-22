@@ -3,6 +3,7 @@
 //! Every surface has a natural parameterisation S(u, v) and a natural normal S_u x S_v
 //! (normalised). Faces say whether their outward normal agrees with it (`sense`).
 
+use crate::math::Math;
 use crate::frame::Frame;
 use crate::vec::{Vec2, Vec3, v2};
 use crate::curve::Section;
@@ -100,13 +101,13 @@ impl Surface {
             Surface::Plane { frame } => frame.origin + frame.x * u + frame.y * v,
             Surface::Cylinder { frame, radius } => frame.origin + radial(&frame, u) * radius + frame.z * v,
             Surface::Cone { frame, radius, half_angle } => {
-                frame.origin + radial(&frame, u) * (radius + v * half_angle.tan()) + frame.z * v
+                frame.origin + radial(&frame, u) * (radius + v * half_angle.dtan()) + frame.z * v
             }
             Surface::Sphere { frame, radius } => {
-                frame.origin + (radial(&frame, u) * v.cos() + frame.z * v.sin()) * radius
+                frame.origin + (radial(&frame, u) * v.dcos() + frame.z * v.dsin()) * radius
             }
             Surface::Torus { frame, major, minor } => {
-                frame.origin + radial(&frame, u) * (major + minor * v.cos()) + frame.z * (minor * v.sin())
+                frame.origin + radial(&frame, u) * (major + minor * v.dcos()) + frame.z * (minor * v.dsin())
             }
         }
     }
@@ -121,16 +122,16 @@ impl Surface {
             Surface::Plane { frame } => (frame.x, frame.y),
             Surface::Cylinder { frame, radius } => (tangential(&frame, u) * radius, frame.z),
             Surface::Cone { frame, radius, half_angle } => {
-                let t = half_angle.tan();
+                let t = half_angle.dtan();
                 (tangential(&frame, u) * (radius + v * t), radial(&frame, u) * t + frame.z)
             }
             Surface::Sphere { frame, radius } => (
-                tangential(&frame, u) * (radius * v.cos()),
-                (radial(&frame, u) * -v.sin() + frame.z * v.cos()) * radius,
+                tangential(&frame, u) * (radius * v.dcos()),
+                (radial(&frame, u) * -v.dsin() + frame.z * v.dcos()) * radius,
             ),
             Surface::Torus { frame, major, minor } => (
-                tangential(&frame, u) * (major + minor * v.cos()),
-                radial(&frame, u) * (-minor * v.sin()) + frame.z * (minor * v.cos()),
+                tangential(&frame, u) * (major + minor * v.dcos()),
+                radial(&frame, u) * (-minor * v.dsin()) + frame.z * (minor * v.dcos()),
             ),
         }
     }
@@ -175,19 +176,19 @@ impl Surface {
                 let l = frame.to_local(p);
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
                 // Closest point on the generator line through (radius, 0) with direction (sin a, cos a) in (rho, z).
-                let (s, c) = half_angle.sin_cos();
+                let (s, c) = half_angle.dsin_cos();
                 let along = (rho - radius) * s + l.z * c; // distance along generator from v = 0
                 v2(angle(l.x, l.y), along * c)
             }
             Surface::Sphere { frame, .. } => {
                 let l = frame.to_local(p);
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
-                v2(angle(l.x, l.y), l.z.atan2(rho))
+                v2(angle(l.x, l.y), l.z.datan2(rho))
             }
             Surface::Torus { frame, major, .. } => {
                 let l = frame.to_local(p);
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
-                v2(angle(l.x, l.y), (l.z).atan2(rho - major).rem_euclid(TAU))
+                v2(angle(l.x, l.y), (l.z).datan2(rho - major).rem_euclid(TAU))
             }
         }
     }
@@ -214,7 +215,7 @@ impl Surface {
         match *self {
             Surface::Plane { .. } => (1.0, 1.0),
             Surface::Cylinder { radius, .. } => (radius, 1.0),
-            Surface::Cone { radius, half_angle, .. } => (radius.max(1e-3), 1.0 / half_angle.cos()),
+            Surface::Cone { radius, half_angle, .. } => (radius.max(1e-3), 1.0 / half_angle.dcos()),
             Surface::Sphere { radius, .. } => (radius, radius),
             Surface::Torus { major, minor, .. } => (major + minor, minor),
             Surface::Spline(ref s) => {
@@ -252,7 +253,7 @@ impl Surface {
                 let q = p - frame.origin;
                 let h = q.dot(frame.z);
                 let perp = q - frame.z * h;
-                let t = half_angle.tan();
+                let t = half_angle.dtan();
                 let rr = radius + h * t;
                 Some((perp.dot(perp) - rr * rr, perp * 2.0 - frame.z * (2.0 * rr * t)))
             }
@@ -300,7 +301,7 @@ impl Surface {
                 &Surface::Cone { frame: b, radius: rb, half_angle: hb },
             ) => {
                 // Compare apex and axis direction (cone axis may be flipped with the half angle negated).
-                let apex = |f: &Frame, r: f64, h: f64| f.origin - f.z * (r / h.tan());
+                let apex = |f: &Frame, r: f64, h: f64| f.origin - f.z * (r / h.dtan());
                 if ha.abs() < 1e-12 || hb.abs() < 1e-12 {
                     return false;
                 }
@@ -323,15 +324,15 @@ fn coaxial(a: &Frame, b: &Frame, tol: f64) -> bool {
 
 #[inline]
 fn radial(f: &Frame, u: f64) -> Vec3 {
-    f.x * u.cos() + f.y * u.sin()
+    f.x * u.dcos() + f.y * u.dsin()
 }
 #[inline]
 fn tangential(f: &Frame, u: f64) -> Vec3 {
-    f.x * -u.sin() + f.y * u.cos()
+    f.x * -u.dsin() + f.y * u.dcos()
 }
 #[inline]
 fn angle(x: f64, y: f64) -> f64 {
-    if x == 0.0 && y == 0.0 { 0.0 } else { y.atan2(x).rem_euclid(TAU) }
+    if x == 0.0 && y == 0.0 { 0.0 } else { y.datan2(x).rem_euclid(TAU) }
 }
 
 #[allow(dead_code)]

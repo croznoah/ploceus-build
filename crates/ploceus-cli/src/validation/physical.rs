@@ -18,6 +18,7 @@
 //! A `// test: …` comment on the line above a check or feature says how to test it; it is
 //! copied into the predictions file. See corpus/physical/README.md for the procedure.
 
+use ploceus_geom::math::Math;
 use super::flag;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -136,7 +137,7 @@ fn sig(v: f64) -> f64 {
     if v == 0.0 || !v.is_finite() {
         return v;
     }
-    let p = 10f64.powi(2 - v.abs().log10().floor() as i32);
+    let p = 10f64.powi(2 - v.abs().dlog10().floor() as i32);
     (v * p).round() / p
 }
 

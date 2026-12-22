@@ -52,7 +52,7 @@ fn look_requests_in_the_runs_are_stated_or_warned_and_functional_designs_are_not
         } else if !task.contains("vibe") && !task.starts_with("form-") && !task.starts_with('t') {
             func += 1;
             if asked.is_some() && !states_look(&file, &src) {
-                flagged.push(format!("{}: {}", p.display(), asked.unwrap().1.chars().take(120).collect::<String>()));
+                flagged.push(format!("{}: {}", p.display().to_string().replace('\\', "/"), asked.unwrap().1.chars().take(120).collect::<String>()));
             }
         }
     }

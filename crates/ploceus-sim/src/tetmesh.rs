@@ -21,12 +21,28 @@
 //!    enclosed volume, and map every boundary face back to the input triangle it lies on, so
 //!    supports and loads given as input triangle sets find their faces.
 
+use ploceus_geom::math::Math;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::BuildHasherDefault;
 
 /// Hash map with a fixed hasher: iteration order (and so the mesh) is the same on every run,
 /// so the same surface and sizes always give the same mesh and the same digest.
 pub type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<DefaultHasher>>;
+
+/// Shorter edge first; edges as long as each other by their ends. Lengths that differ only by
+/// rounding are equal, so a part gets the same mesh wherever it stands.
+fn by_length(x: &(f64, u32, u32), y: &(f64, u32, u32)) -> std::cmp::Ordering {
+    (x.0 as f32).total_cmp(&(y.0 as f32)).then((x.1, x.2).cmp(&(y.1, y.2)))
+}
+
+/// What a map holds, by key. Never loop over the map itself where the order can reach the
+/// result: it is the same from run to run, but not on another kind of processor (the table is
+/// searched 16 slots at a time on x86 and 8 on ARM, and filled accordingly).
+pub(crate) fn in_order<V: Copy>(m: &HashMap<(u32, u32), V>) -> Vec<((u32, u32), V)> {
+    let mut v: Vec<_> = m.iter().map(|(&k, &v)| (k, v)).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
+}
 
 pub type P3 = [f64; 3];
 
@@ -236,7 +252,7 @@ pub fn min_dihedral_deg(p: [P3; 4]) -> f64 {
     for i in 0..4 {
         for j in i + 1..4 {
             let c = -dot3(n[i], n[j]);
-            let ang = c.clamp(-1.0, 1.0).acos().to_degrees();
+            let ang = c.clamp(-1.0, 1.0).dacos().to_degrees();
             best = best.min(ang);
         }
     }
@@ -501,7 +517,7 @@ fn check_closed(v: &[P3], t: &[[u32; 3]]) -> Result<(), MeshError> {
             e.1 += 1;
         }
     }
-    for (&(a, b), &(bal, n)) in &uses {
+    for ((a, b), (bal, n)) in in_order(&uses) {
         if n != 2 || bal != 0 {
             return Err(MeshError::NotClosed { edge: [v[a as usize], v[b as usize]], uses: n });
         }
@@ -572,7 +588,7 @@ impl TriIndex {
         let diag = norm(ext).max(1e-12);
         let n = (t.len() as f64).max(1.0);
         let vol = (ext[0].max(diag * 1e-3)) * (ext[1].max(diag * 1e-3)) * (ext[2].max(diag * 1e-3));
-        let cell = (vol / n * 2.0).cbrt().max(diag / 256.0);
+        let cell = (vol / n * 2.0).dcbrt().max(diag / 256.0);
         let dims = [0, 1, 2].map(|k| ((ext[k] / cell).floor() as usize + 1).min(512));
         let mut cells = vec![Vec::new(); dims[0] * dims[1] * dims[2]];
         let area_yz = ext[1].max(diag * 1e-3) * ext[2].max(diag * 1e-3);
@@ -850,7 +866,7 @@ impl SurfMesh {
         let p = |i: u32| self.pts[i as usize];
         let ang = |o: u32, x: u32, y: u32| {
             let (u, v) = (sub(p(x), p(o)), sub(p(y), p(o)));
-            norm(cross(u, v)).atan2(dot3(u, v))
+            norm(cross(u, v)).datan2(dot3(u, v))
         };
         if ang(c, a, b) + ang(d, b, a) <= std::f64::consts::PI + 1e-9 {
             return false;
@@ -875,7 +891,8 @@ impl SurfMesh {
             if self.late() {
                 return;
             }
-            let keys: Vec<(u32, u32)> = self.edges.keys().copied().collect();
+            let mut keys: Vec<(u32, u32)> = self.edges.keys().copied().collect();
+            keys.sort_unstable();
             let mut any = false;
             for (a, b) in keys {
                 if self.edges.contains_key(&(a, b)) && self.try_flip(a, b) {
@@ -914,7 +931,7 @@ impl SurfMesh {
                 (l < 0.5 * size.at(mid(pa, pb))).then_some((l, a, b))
             })
             .collect();
-        short.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
+        short.sort_unstable_by(|x, y| by_length(x, y));
         let tol = scale_len * 1e-12;
         for (_, a0, b0) in short {
             for (v, w) in [(a0, b0), (b0, a0)] {
@@ -1114,13 +1131,13 @@ impl SurfMesh {
     fn protect_creases(&mut self, cap: usize, scale_len: f64) {
         let cap = cap.min(4 * self.pts.len() + 1000);
         let min_l2 = (1e-5 * scale_len).powi(2);
-        let shallow = 25f64.to_radians().cos();
+        let shallow = 25f64.to_radians().dcos();
         for _ in 0..30 {
             if self.late() {
                 return;
             }
             let mut todo = Vec::new();
-            for (&(a, b), &[t0, t1]) in &self.edges {
+            for ((a, b), [t0, t1]) in in_order(&self.edges) {
                 if t1 == u32::MAX {
                     continue;
                 }
@@ -1141,7 +1158,7 @@ impl SurfMesh {
                 if dot3(n1, n2) > shallow * l1 * l2 {
                     let ang = |pc: P3| {
                         let (u, v) = (sub(pa, pc), sub(pb, pc));
-                        norm(cross(u, v)).atan2(dot3(u, v))
+                        norm(cross(u, v)).datan2(dot3(u, v))
                     };
                     if ang(apex[0]) + ang(apex[1]) <= std::f64::consts::PI + 1e-9 {
                         continue;
@@ -1211,7 +1228,7 @@ impl SurfMesh {
             if long.is_empty() || self.pts.len() > cap {
                 break;
             }
-            long.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap());
+            long.sort_unstable_by(|x, y| by_length(&(y.0, x.1, x.2), &(x.0, y.1, y.2)));
             // split only the longer part of the list each round, then restore the Delaunay
             // property, so later splits act on well-shaped triangles (splitting edges of
             // skinny triangles cascades into tiny edges)
@@ -1585,10 +1602,10 @@ fn interior_points(index: &TriIndex, lo: P3, hi: P3, size: &SizeGrid, cap: usize
     let hmax = size.vals.iter().copied().fold(0.0f64, f64::max).max(1e-12);
     let lo = sub(lo, [0.3819660 * hmax, 0.2360680 * hmax, 0.4142136 * hmax]);
     let need = ext[0].max(ext[1]).max(ext[2]) + 1.5 * hmax;
-    let levels = (need / hmax).log2().ceil().max(0.0) as i32;
+    let levels = (need / hmax).dlog2().ceil().max(0.0) as i32;
     let root = hmax * 2f64.powi(levels);
     let hmin = size.min_value().max(root * 1e-5);
-    let maxdepth = ((root / hmin).log2().ceil() as i32 + 1).clamp(1, 24) as u32;
+    let maxdepth = ((root / hmin).dlog2().ceil() as i32 + 1).clamp(1, 24) as u32;
     let unit = root / (1u64 << (maxdepth + 1)) as f64;
     let mut seen: HashMap<(i64, i64, i64), ()> = HashMap::default();
     let mut out = Vec::new();
@@ -1665,11 +1682,11 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
     // element-count guard (with the smallest size as a worst case on a fraction of the volume)
     let hmean = {
         let n = size.vals.len() as f64;
-        (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).powf(-1.0 / 3.0)
+        (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).dpowf(-1.0 / 3.0)
     };
     let est = estimate_tets(svol, hmean);
     if est > opts.max_tets {
-        let suggested = hmean * (est as f64 / opts.max_tets as f64).cbrt();
+        let suggested = hmean * (est as f64 / opts.max_tets as f64).dcbrt();
         return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
     }
     let index = TriIndex::new(&vertices, &triangles);
@@ -1685,14 +1702,14 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
     let size = &surface_adapted(size, &vertices, &triangles, lo, hi, &index);
     let hmean2 = {
         let n = size.vals.len() as f64;
-        (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).powf(-1.0 / 3.0)
+        (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).dpowf(-1.0 / 3.0)
     };
     let est = estimate_tets(svol, hmean2);
     if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
         eprintln!("  estimated {est} tets (cap {})", opts.max_tets);
     }
     if est > opts.max_tets {
-        let suggested = hmean * (est as f64 / opts.max_tets as f64).cbrt();
+        let suggested = hmean * (est as f64 / opts.max_tets as f64).dcbrt();
         return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
     }
     let mut surf = SurfMesh::new(vertices.clone(), triangles.clone());
@@ -1728,7 +1745,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
             eprintln!("  {} points: about {est} tets (cap {})", surf.pts.len() + interior.len(), opts.max_tets);
         }
         if est > opts.max_tets {
-            let suggested = hmean2 * (est as f64 / opts.max_tets as f64).cbrt();
+            let suggested = hmean2 * (est as f64 / opts.max_tets as f64).dcbrt();
             return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
         }
     }
@@ -1847,7 +1864,7 @@ fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, in
             small.sort_by(f64::total_cmp);
             let want = 0.5 * small[small.len() / 4];
             let ext = sub(hi, lo);
-            let cell_mem = ((ext[0] + 2.0 * g.cell) * (ext[1] + 2.0 * g.cell) * (ext[2] + 2.0 * g.cell) / 1.0e6).cbrt();
+            let cell_mem = ((ext[0] + 2.0 * g.cell) * (ext[1] + 2.0 * g.cell) * (ext[2] + 2.0 * g.cell) / 1.0e6).dcbrt();
             let cell = want.max(cell_mem);
             if cell < 0.75 * g.cell {
                 let longest = ext[0].max(ext[1]).max(ext[2]);
@@ -2695,7 +2712,7 @@ pub fn ring_sector_surface(a: f64, b: f64, th0: f64, th1: f64, z0: f64, z1: f64,
             for i in 0..ncol {
                 let th = th0 + (th1 - th0) * i as f64 / seg as f64;
                 let rad = if r == 0 { a } else { b };
-                v.push([rad * th.cos(), rad * th.sin(), if l == 0 { z0 } else { z1 }]);
+                v.push([rad * th.dcos(), rad * th.dsin(), if l == 0 { z0 } else { z1 }]);
             }
         }
     }

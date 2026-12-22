@@ -5,6 +5,7 @@
 //! Where the edges are close, each one's stretches between samples are halved until their
 //! sag is under a quarter of the gap there, so the chords keep the curves' order.
 
+use ploceus_geom::math::Math;
 use crate::mesh::MeshParams;
 use crate::topo::Body;
 use ploceus_geom::{Curve, Vec3};
@@ -138,7 +139,7 @@ pub(crate) fn refine_close_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshP
                         let (mx, my) = ((um.x - ua.x) * sx, (um.y - ua.y) * sy);
                         let ll = dx * dx + dy * dy;
                         let g = if ll > 0.0 { ((mx * dx + my * dy) / ll).clamp(0.0, 1.0) } else { 0.0 };
-                        let uv_sag = (mx - dx * g).hypot(my - dy * g);
+                        let uv_sag = (mx - dx * g).dhypot(my - dy * g);
                         if uv_sag.is_finite() {
                             sag = sag.max(uv_sag);
                         }

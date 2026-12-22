@@ -4,6 +4,7 @@
 //! Only the analytic cases are here. A pair with no closed form returns `Unsupported`
 //! with a reason; it is never approximated silently.
 
+use ploceus_geom::math::Math;
 use crate::extrude::pcurve_on_plane;
 use ploceus_geom::{Curve, Frame, PCurve, Section, Surface, Vec2, Vec3, tol, v2, v3};
 use std::f64::consts::TAU;
@@ -185,7 +186,7 @@ fn revolution_meridian(s: &Surface) -> Option<(Frame, Meridian)> {
         Surface::Spline(_) => return None,
         Surface::Cylinder { frame, radius } => (frame, Meridian::Line { p: v2(radius, 0.0), d: v2(0.0, 1.0) }),
         Surface::Cone { frame, radius, half_angle } => {
-            (frame, Meridian::Line { p: v2(radius, 0.0), d: v2(half_angle.sin(), half_angle.cos()) })
+            (frame, Meridian::Line { p: v2(radius, 0.0), d: v2(half_angle.dsin(), half_angle.dcos()) })
         }
         Surface::Sphere { frame, radius } => (frame, Meridian::Circle { c: v2(0.0, 0.0), r: radius }),
         Surface::Torus { frame, major, minor } => (frame, Meridian::Circle { c: v2(major, 0.0), r: minor }),
@@ -333,7 +334,7 @@ fn plane_revolution(pf: &Frame, s: &Surface) -> Option<Ssi> {
     let o = f.origin;
     match *s {
         Surface::Cone { radius, half_angle, .. } => {
-            let (sa, ca) = half_angle.sin_cos();
+            let (sa, ca) = half_angle.dsin_cos();
             let mut out = Vec::new();
             for side in [e, -e] {
                 out.push(Curve::Line { origin: o + side * radius, dir: (side * sa + f.z * ca).normalized() });
@@ -664,8 +665,8 @@ pub(crate) fn trig_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
     if m < 1e-15 || c.abs() > m * (1.0 + 1e-12) {
         return vec![];
     }
-    let phi = b.atan2(a);
-    let x = (-c / m).clamp(-1.0, 1.0).acos();
+    let phi = b.datan2(a);
+    let x = (-c / m).clamp(-1.0, 1.0).dacos();
     let mut r = vec![(phi + x).rem_euclid(TAU)];
     if x > 1e-12 {
         r.push((phi - x).rem_euclid(TAU));
@@ -703,7 +704,7 @@ pub fn ray_surface(o: Vec3, d: Vec3, s: &Surface) -> Vec<f64> {
         Surface::Cone { frame, radius, half_angle } => {
             // rho = radius + z tan a  =>  x^2 + y^2 = (radius + z tan a)^2
             let (ol, dl) = (frame.to_local(o), frame.dir_to_local(d));
-            let t = half_angle.tan();
+            let t = half_angle.dtan();
             let (r0, r1) = (radius + ol.z * t, dl.z * t);
             let a = dl.x * dl.x + dl.y * dl.y - r1 * r1;
             let b = 2.0 * (ol.x * dl.x + ol.y * dl.y - r0 * r1);
@@ -840,7 +841,7 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
         Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => {
             let (r0, ta) = match *s {
                 Surface::Cylinder { radius, .. } => (radius, 0.0),
-                Surface::Cone { radius, half_angle, .. } => (radius, half_angle.tan()),
+                Surface::Cone { radius, half_angle, .. } => (radius, half_angle.dtan()),
                 _ => unreachable!(),
             };
             match *c {
@@ -869,7 +870,7 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                         return None;
                     }
                     let l = frame.dir_to_local(radial);
-                    let u = l.y.atan2(l.x);
+                    let u = l.y.datan2(l.x);
                     Some(PCurve::Line { origin: v2(nearest_branch(u, hint.x), h), dir: v2(0.0, dir.dot(frame.z)) })
                 }
                 Curve::Circle { frame: cf, radius: r } => {
@@ -898,7 +899,7 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                 if cf.z.cross(frame.z).length() < ANG && (off - frame.z * axial).length() < 1e-6 {
                     // A latitude: v fixed.
                     let rho = r;
-                    let v = nearest_branch(axial.atan2(rho - major), hint.y);
+                    let v = nearest_branch(axial.datan2(rho - major), hint.y);
                     let mut pc = latitude(&frame, &cf, 0.0, t_hint, hint.x);
                     if let PCurve::Line { origin, .. } = &mut pc {
                         origin.y = v;
@@ -910,8 +911,8 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                 if cf.z.dot(e).abs() > 1e-6 || ((off - frame.z * axial).length() - major).abs() > 1e-6 {
                     return None;
                 }
-                let u = nearest_branch(frame.dir_to_local(e).y.atan2(frame.dir_to_local(e).x), hint.x);
-                let phi = cf.x.dot(frame.z).atan2(cf.x.dot(e));
+                let u = nearest_branch(frame.dir_to_local(e).y.datan2(frame.dir_to_local(e).x), hint.x);
+                let phi = cf.x.dot(frame.z).datan2(cf.x.dot(e));
                 let sigma = if cf.y.dot(frame.z) * cf.x.dot(e) - cf.y.dot(e) * cf.x.dot(frame.z) > 0.0 { 1.0 } else { -1.0 };
                 let v_at = phi + sigma * t_hint;
                 let shift = nearest_branch(v_at, hint.y) - v_at;
@@ -953,7 +954,7 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
 fn latitude(frame: &Frame, cf: &Frame, v: f64, t_hint: f64, u_hint: f64) -> PCurve {
     let sgn = cf.z.dot(frame.z).signum();
     let xl = frame.dir_to_local(cf.x);
-    let phase = xl.y.atan2(xl.x);
+    let phase = xl.y.datan2(xl.x);
     let u_at = phase + sgn * t_hint;
     let shift = nearest_branch(u_at, u_hint) - u_at;
     PCurve::Line { origin: v2(phase + shift, v), dir: v2(sgn, 0.0) }
@@ -1128,7 +1129,7 @@ fn section(a: &Surface, b: &Surface) -> Option<Ssi> {
     }
     let as_base = |s: &Surface| match *s {
         Surface::Cylinder { frame, radius } => Some((frame, radius, 0.0, 0)),
-        Surface::Cone { frame, radius, half_angle } => Some((frame, radius, half_angle.tan(), 1)),
+        Surface::Cone { frame, radius, half_angle } => Some((frame, radius, half_angle.dtan(), 1)),
         _ => None,
     };
     // Prefer a cylinder for the base, the narrower of two: its curve then goes round it once.
@@ -1190,9 +1191,9 @@ fn tube_window(frame: &Frame, major: f64, minor: f64, pf: &Frame) -> Option<f64>
     }
     Some(match (c1 <= -1.0, c2 >= 1.0) {
         (true, true) => return None,
-        (false, true) => 2.0 * c1.acos(),
-        (true, false) => 2.0 * (std::f64::consts::PI - c2.acos()),
-        (false, false) => c1.acos() - c2.acos(),
+        (false, true) => 2.0 * c1.dacos(),
+        (true, false) => 2.0 * (std::f64::consts::PI - c2.dacos()),
+        (false, false) => c1.dacos() - c2.dacos(),
     })
 }
 
@@ -1203,7 +1204,7 @@ impl SectionExt for Section {
         } else if self.slope == 0.0 {
             Surface::Cylinder { frame: self.base, radius: self.radius }
         } else {
-            Surface::Cone { frame: self.base, radius: self.radius, half_angle: self.slope.atan() }
+            Surface::Cone { frame: self.base, radius: self.radius, half_angle: self.slope.datan() }
         }
     }
 }
@@ -1434,7 +1435,7 @@ fn section_sampling(sec: &Section) -> std::sync::Arc<Sampled> {
 fn section_may_reach(sec: &Section, c: Vec3, r: f64, t0: f64, t1: f64) -> bool {
     let f = &sec.base;
     let (tm, h) = (0.5 * (t0 + t1), 0.5 * (t1 - t0));
-    let (sn, cs) = tm.sin_cos();
+    let (sn, cs) = tm.dsin_cos();
     let e = f.x * cs + f.y * sn;
     let lower = if sec.tube > 0.0 {
         c.distance(f.origin + e * sec.radius) - sec.radius * h - sec.tube

@@ -1,6 +1,7 @@
 //! Point queries on a part: inside its material, on its surface, or outside, by the mesh's
 //! winding number (robust for closed meshes, no ray grazing).
 
+use ploceus_geom::math::Math;
 use ploceus_geom::Vec3;
 use ploceus_kernel::Mesh;
 
@@ -19,7 +20,7 @@ pub fn classify(m: &Mesh, p: Vec3) -> Where {
         let (la, lb, lc) = (a.length(), b.length(), c.length());
         let num = a.dot(b.cross(c));
         let den = la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb;
-        total += 2.0 * num.atan2(den);
+        total += 2.0 * num.datan2(den);
     }
     if nearest < 0.01 {
         Where::Surface

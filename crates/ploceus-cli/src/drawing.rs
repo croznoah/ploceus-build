@@ -16,6 +16,7 @@
 //! blind by casting along the axis), called out with leaders in the view that sees them as
 //! circles, and their centres dimensioned from the part's lower-left corner (ordinates).
 
+use ploceus_geom::math::Math;
 use ploceus_eval::{Model, PartModel};
 use ploceus_geom::{Surface, Vec2, Vec3, v2, v3};
 use ploceus_kernel::topo::CoedgeId;
@@ -420,8 +421,28 @@ impl Cover {
         let c = |x: f64| (x / self.cell).floor() as i64;
         self.map.get(&(c(p.x), c(p.y))).is_some_and(|v| v.iter().any(|&(a, b)| seg_dist(p, a, b) <= self.tol))
     }
-    /// The parts of `pl` not drawn yet (added to the cover).
+    /// The parts of `pl` not drawn yet (added to the cover). A line that turns straight back on
+    /// itself (a circle seen edge-on) is taken a stretch at a time, so it is drawn once.
     fn take(&mut self, pl: &[Vec2], step: f64) -> Vec<Vec<Vec2>> {
+        let mut out = Vec::new();
+        let (mut from, mut last) = (0, v2(0.0, 0.0));
+        for i in 0..pl.len() - 1 {
+            let d = pl[i + 1] - pl[i];
+            let l = d.length();
+            if l < 1e-9 {
+                continue;
+            }
+            let d = d * (1.0 / l);
+            if d.dot(last) < -1.0 + 1e-9 {
+                out.extend(self.take_stretch(&pl[from..=i], step));
+                from = i;
+            }
+            last = d;
+        }
+        out.extend(self.take_stretch(&pl[from..], step));
+        out
+    }
+    fn take_stretch(&mut self, pl: &[Vec2], step: f64) -> Vec<Vec<Vec2>> {
         let mut pts = vec![pl[0]];
         for w in pl.windows(2) {
             let k = ((w[0].distance(w[1]) / step).ceil() as usize).clamp(1, 2000);
@@ -660,7 +681,7 @@ pub fn rounds(prep: &Prep, part: Option<&PartModel>) -> Vec<Round> {
         let mut bits = 0u128;
         for k in 0..72 {
             let a = (k as f64 + 0.5) * TAU / 72.0;
-            let p = c + (refx * a.cos() + refy * a.sin()) * rm;
+            let p = c + (refx * a.dcos() + refy * a.dsin()) * rm;
             if prep.on_face(f, p, 1e-5 + 1e-6 * rm) {
                 bits |= 1 << k;
             }
@@ -735,7 +756,7 @@ pub fn rounds(prep: &Prep, part: Option<&PartModel>) -> Vec<Round> {
                     let (small, big) = (r.rlo.min(r.rhi), r.rlo.max(r.rhi));
                     // A screw head's seat: wider than the bore, but not a funnel.
                     if (small - rb).abs() < 0.02 && big > rb + 0.05 && big < 2.6 * rb {
-                        let angle = 2.0 * ((big - small) / (r.hhi - r.hlo)).atan().to_degrees();
+                        let angle = 2.0 * ((big - small) / (r.hhi - r.hlo)).datan().to_degrees();
                         round.csk = Some((2.0 * big, angle));
                     }
                 }
@@ -1012,7 +1033,7 @@ impl Builder {
         let mut cands: Vec<(f64, (f64, f64), f64)> = Vec::new();
         for k in 0..16 {
             let a = k as f64 * TAU / 16.0;
-            let d = (a.cos(), -a.sin());
+            let d = (a.dcos(), -a.dsin());
             let dot = d.0 * away.0 + d.1 * away.1;
             for step in 0..22 {
                 let l = 5.0 + step as f64 * 4.0;
@@ -1420,12 +1441,12 @@ pub fn drawing(model: &Model, part: &PartModel, opts: &Options) -> Option<Doc> {
                     (pc, rp)
                 })
                 .collect();
-            let key_of = |q: &((f64, f64), f64)| (q.0.0 - vc.0).hypot(q.0.1 - vc.1) + 0.01 * ((q.0.0 - vc.0) - (q.0.1 - vc.1));
+            let key_of = |q: &((f64, f64), f64)| (q.0.0 - vc.0).dhypot(q.0.1 - vc.1) + 0.01 * ((q.0.0 - vc.0) - (q.0.1 - vc.1));
             reps.sort_by(|a, b| key_of(b).total_cmp(&key_of(a)));
             let placed_ok = reps.iter().any(|&(pc, rp)| {
                 // Outwards from the view's middle, leaning up the page.
                 let (dx, dy) = (pc.0 - vc.0, pc.1 - vc.1 - 0.25 * (vr.x1 - vr.x0).max(vr.y1 - vr.y0));
-                let l = dx.hypot(dy);
+                let l = dx.dhypot(dy);
                 let away = if l > 1e-6 { (dx / l, dy / l) } else { (0.7071, -0.7071) };
                 b.callout(pc, rp, &lines, away)
             });
@@ -1463,7 +1484,7 @@ fn centre_lines(b: &mut Builder, p: &Placed, rounds: &[Round]) {
             }
             let pc = p.p(c.dot(r), c.dot(u));
             let rp = rd.r_max * p.s;
-            match marks.iter_mut().find(|m| (m.0.0 - pc.0).hypot(m.0.1 - pc.1) < 1e-3) {
+            match marks.iter_mut().find(|m| (m.0.0 - pc.0).dhypot(m.0.1 - pc.1) < 1e-3) {
                 Some(m) => m.1 = m.1.max(rp),
                 None => marks.push((pc, rp)),
             }
@@ -1471,7 +1492,7 @@ fn centre_lines(b: &mut Builder, p: &Placed, rounds: &[Round]) {
             let a = rd.o + rd.dir * rd.h0;
             let z = rd.o + rd.dir * rd.h1;
             let (pa, pz) = (p.p(a.dot(r), a.dot(u)), p.p(z.dot(r), z.dot(u)));
-            let len = (pz.0 - pa.0).hypot(pz.1 - pa.1);
+            let len = (pz.0 - pa.0).dhypot(pz.1 - pa.1);
             if len < 1e-6 {
                 continue;
             }
@@ -1489,7 +1510,7 @@ fn centre_lines(b: &mut Builder, p: &Placed, rounds: &[Round]) {
     for (a, z) in axes {
         let found = merged.iter_mut().find(|m| {
             let d = ((m.1.0 - m.0.0), (m.1.1 - m.0.1));
-            let l = d.0.hypot(d.1);
+            let l = d.0.dhypot(d.1);
             let cross = |q: (f64, f64)| ((q.0 - m.0.0) * d.1 - (q.1 - m.0.1) * d.0).abs() / l;
             cross(a) < 1e-3 && cross(z) < 1e-3
         });
@@ -1558,7 +1579,7 @@ fn title_block(b: &mut Builder, tb: Rect, model: &Model, part: &PartModel, opts:
     for r in [big, small] {
         let pts = (0..=48).map(|k| {
             let a = k as f64 * TAU / 48.0;
-            (ccx + r * a.cos(), cy + r * a.sin())
+            (ccx + r * a.dcos(), cy + r * a.dsin())
         });
         b.items.push(Item::Line { pts: pts.collect(), pen: Pen::Thin });
     }
@@ -1679,7 +1700,7 @@ pub fn to_png(doc: &Doc, k: f64) -> Vec<u8> {
                 let mut along = 0.0;
                 for s in pts.windows(2) {
                     let (a, b) = (s[0], s[1]);
-                    let len = (b.0 - a.0).hypot(b.1 - a.1);
+                    let len = (b.0 - a.0).dhypot(b.1 - a.1);
                     let n = ((len * k * 2.0).ceil() as usize).max(1);
                     for i in 0..=n {
                         let t = i as f64 / n as f64;

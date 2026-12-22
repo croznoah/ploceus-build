@@ -82,6 +82,8 @@ sys.exit(1 if sys.argv[-1].endswith(":13") else 0)
 
 
 def alive(pid):
+    if sys.platform != "linux":
+        return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")
     try:
         with open(f"/proc/{pid}/stat") as f:
             return f.read().split(") ")[1][0] != "Z"

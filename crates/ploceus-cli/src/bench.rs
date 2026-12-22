@@ -132,13 +132,16 @@ pub fn corpus(root: &Path) -> Vec<String> {
     out
 }
 
-/// CPU time (user + system) used so far by this thread (`children: false`; Linux only) or by
+/// CPU time (user + system) used so far by this thread (`children: false`) or by
 /// the child processes this process has waited for (`children: true`), in ms; `None` where it
 /// cannot be read.
 #[cfg(unix)]
 pub fn cpu_ms(children: bool) -> Option<f64> {
     if !children && !cfg!(target_os = "linux") {
-        return None;
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: writes one timespec into memory we own.
+        let ok = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) } == 0;
+        return ok.then(|| t.tv_sec as f64 * 1e3 + t.tv_nsec as f64 * 1e-6);
     }
     #[repr(C)]
     struct Timeval {
@@ -211,6 +214,17 @@ pub fn pin_one_core() -> Option<usize> {
 /// A fixed CPU workload with no Ploceus code in it: floating point, branches and memory, about
 /// 8 ms on a desktop. Returns its time in ms (the fastest of `runs`).
 pub fn calibrate(runs: usize) -> f64 {
+    // An Apple processor's slow cores take twice as long: ask for a fast one.
+    // SAFETY: sets this thread's own priority class.
+    #[cfg(target_os = "macos")]
+    // It also speeds up only once it is busy: keep it so for a moment before timing it.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+        let (t, mut x) = (Instant::now(), 1.0f64);
+        while t.elapsed().as_millis() < 80 {
+            x = std::hint::black_box(x * 1.000001);
+        }
+    }
     let mut best = f64::INFINITY;
     for _ in 0..runs.max(1) {
         let t = Instant::now();

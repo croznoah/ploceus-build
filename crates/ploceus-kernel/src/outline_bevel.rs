@@ -15,6 +15,7 @@
 //! meet in a crease that is no plane. It is used only there; elsewhere the edge-by-edge blend
 //! gives the same faces.
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::boolean::{BoolOp, boolean_strict as boolean};
 use crate::profile::{Profile, ProfileLoop, Seg};
@@ -142,7 +143,7 @@ pub(crate) fn recognised(s: Seg) -> Seg {
     if pts.iter().any(|p| (p.distance(c) - r).abs() > 1e-9) {
         return s;
     }
-    let ang = |p: Vec2| (p - c).y.atan2((p - c).x);
+    let ang = |p: Vec2| (p - c).y.datan2((p - c).x);
     // Turning the way the samples go: sum the small turns.
     let sweep: f64 = pts.windows(2).map(|w| (ang(w[1]) - ang(w[0]) + PI).rem_euclid(TAU) - PI).sum();
     Seg::Arc { c, r, a0: ang(a), sweep, role: role.clone() }
@@ -154,7 +155,7 @@ fn heading(s: &Seg, end: bool) -> Vec2 {
         Seg::Line { a, b, .. } => (*b - *a) * (1.0 / a.distance(*b).max(1e-300)),
         Seg::Arc { a0, sweep, .. } => {
             let t = if end { a0 + sweep } else { *a0 };
-            v2(-t.sin(), t.cos()) * sweep.signum()
+            v2(-t.dsin(), t.dcos()) * sweep.signum()
         }
         Seg::Spline { curve, t0, t1, .. } => {
             let t = if end { *t1 } else { *t0 };
@@ -241,8 +242,8 @@ fn trimmed(seg: &Seg, car: Carrier, p0: Vec2, p1: Vec2) -> Option<Seg> {
     match (seg, car) {
         (Seg::Line { a, b, .. }, Carrier::Line { .. }) => ((p1 - p0).dot(*b - *a) > 1e-9).then(|| Seg::Line { a: p0, b: p1, role }),
         (Seg::Arc { sweep, .. }, Carrier::Circle { c, r }) => {
-            let a0 = (p0 - c).y.atan2((p0 - c).x);
-            let a1 = (p1 - c).y.atan2((p1 - c).x);
+            let a0 = (p0 - c).y.datan2((p0 - c).x);
+            let a1 = (p1 - c).y.datan2((p1 - c).x);
             let mut sw = (a1 - a0).rem_euclid(TAU);
             if *sweep < 0.0 {
                 sw -= TAU;
@@ -524,7 +525,7 @@ fn build(b: &Body, f: FaceId, loops: &[LoopId], s: f64, feature: &str, round: bo
         let n = poly.len();
         let wind: f64 = (0..n).map(|k| {
             let (a, c) = (poly[k] - q, poly[(k + 1) % n] - q);
-            a.cross(c).atan2(a.dot(c))
+            a.cross(c).datan2(a.dot(c))
         }).sum();
         wind.abs() > PI
     };
@@ -862,7 +863,7 @@ fn edge_seg(curve: &Curve, t0: f64, t1: f64, fwd: bool, fr: &Frame) -> Option<Se
             }
             let c2 = loc(frame.origin);
             let p0 = loc(curve.eval(ta)) - c2;
-            Some(Seg::Arc { c: c2, r: *radius, a0: p0.y.atan2(p0.x), sweep: (tb - ta) * frame.z.dot(fr.z).signum(), role })
+            Some(Seg::Arc { c: c2, r: *radius, a0: p0.y.datan2(p0.x), sweep: (tb - ta) * frame.z.dot(fr.z).signum(), role })
         }
         Curve::Spline(sp) => {
             let flat: SplineCurve = sp.transformed(|p| {

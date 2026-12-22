@@ -324,7 +324,19 @@ pub fn process_cpu_ms() -> Option<f64> {
     ok.then(|| ms(&r.utime) + ms(&r.stime))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn process_cpu_ms() -> Option<f64> {
+    use windows_sys::Win32::{Foundation::FILETIME, System::Threading::{GetCurrentProcess, GetProcessTimes}};
+    let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+    let [born, ended, system, user] = &mut t;
+    // SAFETY: writes four times into memory we own.
+    let ok = unsafe { GetProcessTimes(GetCurrentProcess(), born, ended, system, user) } != 0;
+    // In units of 100 ns.
+    let ms = |t: &FILETIME| ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) as f64 * 1e-4;
+    ok.then(|| ms(&t[2]) + ms(&t[3]))
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn process_cpu_ms() -> Option<f64> {
     None
 }

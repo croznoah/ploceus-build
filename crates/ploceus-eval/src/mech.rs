@@ -9,6 +9,7 @@
 //! hinge's strain against what its material takes, a core's weight. `check meshes(a, b)` tests
 //! that two gears run together.
 
+use ploceus_geom::math::Math;
 use crate::expr::{Args, R};
 use crate::value::{Shape, ShapeKind, Value};
 use crate::{Ev, Fail, Model, PartModel};
@@ -61,8 +62,8 @@ pub struct GearSpec {
 impl GearSpec {
     /// Transverse module and pressure angle.
     pub fn transverse(&self) -> (f64, f64) {
-        let c = self.helix.cos();
-        (self.m / c, (self.alpha.tan() / c).atan())
+        let c = self.helix.dcos();
+        (self.m / c, (self.alpha.dtan() / c).datan())
     }
     /// Pitch radius (transverse; a bevel's at its large end; a worm's half its `d`).
     pub fn rp(&self) -> f64 {
@@ -73,7 +74,7 @@ impl GearSpec {
         }
     }
     pub fn rb(&self) -> f64 {
-        self.rp() * self.transverse().1.cos()
+        self.rp() * self.transverse().1.dcos()
     }
     /// Tip radius (a ring's inner).
     pub fn ra(&self) -> f64 {
@@ -90,7 +91,7 @@ impl GearSpec {
     }
     /// A worm's lead angle (radians).
     pub fn lead_angle(&self) -> f64 {
-        (self.starts as f64 * self.m / self.d).atan()
+        (self.starts as f64 * self.m / self.d).datan()
     }
     fn name(&self) -> &'static str {
         match self.kind {
@@ -370,16 +371,16 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                     let shaft = angle_arg(a, "shaft", Some(90.0), s)?.unwrap();
                     a.finish(&["teeth", "module", "face", "h", "depth", "pressure", "mate", "cone", "shaft", "backlash"])?;
                     g.cone = match (mate, cone) {
-                        (Some(zm), None) => shaft.sin().atan2(zm / teeth as f64 + shaft.cos()),
+                        (Some(zm), None) => shaft.dsin().datan2(zm / teeth as f64 + shaft.dcos()),
                         (None, Some(c)) => c,
                         _ => {
                             return Err(Fail::D(
                                 Diag::error("E0682", "a bevel gear needs the gear it runs with: `mate:` (its teeth, shafts at 90 degrees or `shaft:`) or `cone:` (the pitch cone's half-angle)", s)
-                                    .fix(format!("e.g. `bevel_gear(teeth: {teeth}, module: {}, mate: {teeth}, face: {})` for a 1:1 pair at right angles", trim(m), t1(m * teeth as f64 / 2.0 / 45f64.to_radians().sin() / 3.5))),
+                                    .fix(format!("e.g. `bevel_gear(teeth: {teeth}, module: {}, mate: {teeth}, face: {})` for a 1:1 pair at right angles", trim(m), t1(m * teeth as f64 / 2.0 / 45f64.to_radians().dsin() / 3.5))),
                             ));
                         }
                     };
-                    let cone_d = g.rp() / g.cone.sin();
+                    let cone_d = g.rp() / g.cone.dsin();
                     g.h = face.unwrap_or_else(|| r1(cone_d / 3.5).max(m));
                 }
                 "ring_gear" => {
@@ -408,7 +409,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             }
             let desc = gear_desc(&g);
             let h = match g.kind {
-                GearKind::Bevel => g.h * g.cone.cos(),
+                GearKind::Bevel => g.h * g.cone.dcos(),
                 _ => g.h,
             };
             shape(MechSpec::Gear(g), Some(h), desc)
@@ -647,7 +648,7 @@ pub(crate) fn build(spec: &MechSpec, feature: &str, cutting: bool, span: Span) -
                 GearKind::Helical | GearKind::Spur => {
                     let form = ToothForm { z: g.teeth as f64, m: mt, alpha: at, add: g.m, ded: 1.25 * g.m, thin: g.backlash };
                     let p = gearing::outline(g.teeth, &form).map_err(|e| err("E0680", e, span))?;
-                    let twist = g.h * g.helix.tan() / g.rp();
+                    let twist = g.h * g.helix.dtan() / g.rp();
                     if g.chamfer > 0.0 {
                         return gearing::chamfered(&Frame::WORLD, &p, g.h, twist, g.chamfer, feature).map_err(ke);
                     }
@@ -745,7 +746,7 @@ fn build_spring(sp: &SpringSpec, feature: &str, span: Span) -> R<Body> {
             let tt = TAU * sp.turns;
             let z0 = 0.2 * w + c * tl;
             let helix = move |t: f64| {
-                let (s, co) = t.sin_cos();
+                let (s, co) = t.dsin_cos();
                 (v3(r * co, r * s, z0 + c * t), v3(-r * s, r * co, c), v3(-r * co, -r * s, 0.0))
             };
             // Each leg leaves the coil with its curvature easing to straight over `b` (P''
@@ -1068,13 +1069,13 @@ fn note_gear(pm: &PartModel, r: &MechRec, g: &GearSpec) -> String {
         GearKind::Rack => format!("gears: `{path}` rack, {} teeth of module {} ({} mm pitch), pressure {} deg, {} mm long: its pitch line runs along its x through the point it is placed at, the teeth toward its +y, {} mm out of the face; a gear meshes with its axis out of the same face, its pitch radius from that line", g.teeth, trim(g.m), t2(PI * g.m), t1(g.alpha.to_degrees()), t2(g.teeth as f64 * PI * g.m), trim(g.h)),
         GearKind::Worm => format!(
             "gears: `{path}` worm, axial module {}, {} start{} {} hand, pitch d {}, tip d {}, root d {}, lead {} mm, lead angle {} deg: a wheel for it is `gear(teeth: N, module: {}, h: …, helix: {} deg)` with its axis square to the worm's, {} mm + half the wheel's pitch diameter away",
-            trim(g.m), g.starts, if g.starts == 1 { "" } else { "s" }, if g.back < 0.0 { "left" } else { "right" }, t2(g.d), t2(g.d + 2.0 * g.m), t2(g.d - 2.5 * g.m), t2(g.starts as f64 * PI * g.m), t2(g.lead_angle().to_degrees()), t4(g.m * g.lead_angle().cos()), t2(g.lead_angle().to_degrees() * if g.back < 0.0 { -1.0 } else { 1.0 }), t2(g.d / 2.0)
+            trim(g.m), g.starts, if g.starts == 1 { "" } else { "s" }, if g.back < 0.0 { "left" } else { "right" }, t2(g.d), t2(g.d + 2.0 * g.m), t2(g.d - 2.5 * g.m), t2(g.starts as f64 * PI * g.m), t2(g.lead_angle().to_degrees()), t4(g.m * g.lead_angle().dcos()), t2(g.lead_angle().to_degrees() * if g.back < 0.0 { -1.0 } else { 1.0 }), t2(g.d / 2.0)
         ),
         _ => {
             let (mt, _) = g.transverse();
             let extra = match g.kind {
-                GearKind::Helical => format!(", helix {} deg {} hand (transverse module {}), axial overlap {}", t1(g.helix.abs().to_degrees()), if g.helix > 0.0 { "right" } else { "left" }, t2(mt), t2(g.h * g.helix.tan().abs() / (PI * g.m))),
-                GearKind::Bevel => format!(", pitch cone {} deg, face {}, apex {} mm up its axis (both gears' apexes must meet)", t1(g.cone.to_degrees()), t1(g.h), t2(g.rp() / g.cone.tan())),
+                GearKind::Helical => format!(", helix {} deg {} hand (transverse module {}), axial overlap {}", t1(g.helix.abs().to_degrees()), if g.helix > 0.0 { "right" } else { "left" }, t2(mt), t2(g.h * g.helix.dtan().abs() / (PI * g.m))),
+                GearKind::Bevel => format!(", pitch cone {} deg, face {}, apex {} mm up its axis (both gears' apexes must meet)", t1(g.cone.to_degrees()), t1(g.h), t2(g.rp() / g.cone.dtan())),
                 GearKind::Ring => format!(", outside d {}; a pinion inside runs on centres m(z_ring − z_pinion)/2", t1(g.rim)),
                 _ => String::new(),
             };
@@ -1090,10 +1091,10 @@ fn note_gear(pm: &PartModel, r: &MechRec, g: &GearSpec) -> String {
 
 /// Fewest teeth without undercut (virtual teeth for helical and bevel gears).
 fn undercut_teeth(g: &GearSpec) -> f64 {
-    let base = 2.0 / g.alpha.sin().powi(2);
+    let base = 2.0 / g.alpha.dsin().powi(2);
     match g.kind {
-        GearKind::Helical => base * g.helix.cos().powi(3),
-        GearKind::Bevel => base * g.cone.cos(),
+        GearKind::Helical => base * g.helix.dcos().powi(3),
+        GearKind::Bevel => base * g.cone.dcos(),
         _ => base,
     }
 }
@@ -1518,7 +1519,7 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
                 });
             }
             if par < 0.9998 {
-                bad.push(format!("their axes are {} deg apart; these gears run on parallel shafts", t1(par.clamp(-1.0, 1.0).acos().to_degrees())));
+                bad.push(format!("their axes are {} deg apart; these gears run on parallel shafts", t1(par.clamp(-1.0, 1.0).dacos().to_degrees())));
             }
             let off = f2.origin - f1.origin;
             let a_got = (off - f1.z * off.dot(f1.z)).length();
@@ -1544,8 +1545,8 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
             }
             if bad.is_empty() || loose >= -tol {
                 let e = gearing::contact_ratio(g1.ra(), g1.rb(), g2.ra(), g2.rb(), a_got.max(1e-9), at, mt, internal);
-                let backlash = 2.0 * loose.max(0.0) * at.tan() + g1.backlash + g2.backlash;
-                facts.push(format!("centre distance {} mm (standard {}), contact ratio {}{}, backlash about {} mm{}, ratio {}:{}", t2(a_got), t2(a0), t2(e), if g1.helix != 0.0 { format!(" plus {} from the helix", t2(g1.h.min(g2.h) * g1.helix.tan().abs() / (PI * g1.m))) } else { String::new() }, t2(backlash),
+                let backlash = 2.0 * loose.max(0.0) * at.dtan() + g1.backlash + g2.backlash;
+                facts.push(format!("centre distance {} mm (standard {}), contact ratio {}{}, backlash about {} mm{}, ratio {}:{}", t2(a_got), t2(a0), t2(e), if g1.helix != 0.0 { format!(" plus {} from the helix", t2(g1.h.min(g2.h) * g1.helix.dtan().abs() / (PI * g1.m))) } else { String::new() }, t2(backlash),
                     // Printed teeth are a little fat and rough: they want some play.
                     if backlash < 0.1 { " (printed teeth run freer with 0.1 to 0.2 mm: `backlash: 0.15` on one of the two gears thins its teeth that much)".to_string() } else { String::new() },
                     g2.teeth, g1.teeth));
@@ -1559,7 +1560,7 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
             if flat && (a_got - a0).abs() <= tol {
                 analytic = true;
                 let e2 = f1.z.cross(f1.x);
-                let ang = |v: Vec3| v.dot(e2).atan2(v.dot(f1.x));
+                let ang = |v: Vec3| v.dot(e2).datan2(v.dot(f1.x));
                 let frac = |x: f64| x - x.floor();
                 let th2 = ang(f2.x);
                 let (z1, z2) = (g1.teeth as f64, g2.teeth as f64);
@@ -1593,7 +1594,7 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
             // rack tooth, in pitches).
             if f1.z.dot(f2.z) > 0.9998 && (across - want).abs() <= tol {
                 let e2 = f1.z.cross(f1.x);
-                let ang = |v: Vec3| v.dot(e2).atan2(v.dot(f1.x));
+                let ang = |v: Vec3| v.dot(e2).datan2(v.dot(f1.x));
                 let frac = |x: f64| x - x.floor();
                 let z1 = g1.teeth as f64;
                 let p = PI * g2.m;
@@ -1617,9 +1618,9 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
             if (g1.m - g2.m).abs() > 1e-6 {
                 bad.push(format!("modules differ ({} and {})", trim(g1.m), trim(g2.m)));
             }
-            let apex1 = f1.origin + f1.z * (g1.rp() / g1.cone.tan());
-            let apex2 = f2.origin + f2.z * (g2.rp() / g2.cone.tan());
-            let shaft = f1.z.dot(f2.z).clamp(-1.0, 1.0).acos();
+            let apex1 = f1.origin + f1.z * (g1.rp() / g1.cone.dtan());
+            let apex2 = f2.origin + f2.z * (g2.rp() / g2.cone.dtan());
+            let shaft = f1.z.dot(f2.z).clamp(-1.0, 1.0).dacos();
             if (shaft - (g1.cone + g2.cone)).abs() > 0.2f64.to_radians() {
                 bad.push(format!("their axes are {} deg apart but their pitch cones add to {} deg", t1(shaft.to_degrees()), t1((g1.cone + g2.cone).to_degrees())));
             }
@@ -1640,12 +1641,12 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
             let w = &g2;
             let gamma = w.lead_angle();
             let hand = if w.back < 0.0 { -1.0 } else { 1.0 };
-            let want_m = w.m * gamma.cos();
+            let want_m = w.m * gamma.dcos();
             if (g1.m - want_m).abs() > 2e-4 * w.m || (g1.helix - hand * gamma).abs() > 0.3f64.to_radians() {
                 bad.push(format!("a wheel for this worm has normal module {} and helix {} deg (the worm's lead angle, same hand): `gear(teeth: {}, module: {}, h: {}, helix: {} deg)`", t2(want_m), t2(hand * gamma.to_degrees()), g1.teeth, t4(want_m), trim(g1.h), t2(hand * gamma.to_degrees())));
             }
             if par > 0.002 {
-                bad.push(format!("the worm's axis must be square to the wheel's (now {} deg)", t1(90.0 - par.clamp(-1.0, 1.0).acos().to_degrees().min(180.0 - par.acos().to_degrees()))));
+                bad.push(format!("the worm's axis must be square to the wheel's (now {} deg)", t1(90.0 - par.clamp(-1.0, 1.0).dacos().to_degrees().min(180.0 - par.dacos().to_degrees()))));
             }
             // Shortest distance between the axes.
             let n = f1.z.cross(f2.z);
@@ -1749,7 +1750,7 @@ fn sampled_overlap_turned(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: 
     let back = |p: Vec3| match turn {
         Some((fr, a)) => {
             let q = fr.to_local(p);
-            let (s, c) = (-a).sin_cos();
+            let (s, c) = (-a).dsin_cos();
             fr.to_world(v3(c * q.x - s * q.y, s * q.x + c * q.y, q.z))
         }
         None => p,

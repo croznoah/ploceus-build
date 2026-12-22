@@ -17,6 +17,7 @@
 //! stress (conservative). A clamp held at fixed squeeze relaxes: σ(t) ≈ σ0 / (1 + a·f·t^n)
 //! (quasi-elastic approximation, relaxation modulus ≈ creep modulus).
 
+use ploceus_geom::math::Math;
 use crate::material::{PrintFrame, PrintedMaterial};
 use crate::reduced::g;
 use ploceus_geom::Vec3;
@@ -107,17 +108,17 @@ pub fn shift_factor(mat: &PrintedMaterial, temp: f64) -> f64 {
         return 1.0;
     }
     let c = ((mat.hdt - T_REF) / 4.0).max(1.0);
-    10f64.powf((temp - T_REF) / c)
+    10f64.dpowf((temp - T_REF) / c)
 }
 
 fn nonlinearity(mat: &PrintedMaterial, stress: f64) -> f64 {
     let x = stress.abs() / mat.creep.sigma_n;
-    if x < 1e-6 { 1.0 } else { x.sinh() / x }
+    if x < 1e-6 { 1.0 } else { x.dsinh() / x }
 }
 
 /// Creep strain multiplier 1 + a·f(σ)·t^n at effective time `t_eff` hours.
 fn growth(mat: &PrintedMaterial, stress: f64, t_eff: f64) -> f64 {
-    1.0 + mat.creep.a * nonlinearity(mat, stress) * t_eff.max(0.0).powf(mat.creep.n)
+    1.0 + mat.creep.a * nonlinearity(mat, stress) * t_eff.max(0.0).dpowf(mat.creep.n)
 }
 
 /// Hours until creep rupture at `stress` (MPa) against strength `uts`, at `temp`.
@@ -129,7 +130,7 @@ pub fn rupture_hours(mat: &PrintedMaterial, stress: f64, uts: f64, temp: f64) ->
     if s >= uts {
         return 0.0;
     }
-    let t_eff = T0_HOURS * 10f64.powf((1.0 - s / uts) / mat.creep.rupture_k);
+    let t_eff = T0_HOURS * 10f64.dpowf((1.0 - s / uts) / mat.creep.rupture_k);
     t_eff / shift_factor(mat, temp)
 }
 
@@ -239,7 +240,7 @@ fn core(
 /// The highest constant stress (MPa) that lasts `hours` at `temp` without creep rupture.
 pub fn stress_for_rupture(m: &PrintedMaterial, uts: f64, hours: f64, temp: f64) -> f64 {
     let t_eff = (hours * shift_factor(m, temp)).max(T0_HOURS);
-    (uts * (1.0 - m.creep.rupture_k * (t_eff / T0_HOURS).log10())).max(0.0)
+    (uts * (1.0 - m.creep.rupture_k * (t_eff / T0_HOURS).dlog10())).max(0.0)
 }
 
 /// Deflection after `hours` for a part whose elastic deflection is `initial` (mm) and whose
@@ -263,6 +264,7 @@ pub fn relaxation(mat: &PrintedMaterial, initial_stress: f64, hours: f64, temp: 
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
     use crate::material::lookup;
 
@@ -276,15 +278,15 @@ mod tests {
         // Low stress (f ≈ 1): 1000 h → 1 + 0.08·1000^0.25 = 1.44987.
         let r = creep(pla, 0.5, 1000.0, 23.0);
         let x: f64 = 0.5 / 20.0;
-        let f = x.sinh() / x;
-        close(r.growth, 1.0 + 0.08 * f * 1000f64.powf(0.25), 1e-12);
+        let f = x.dsinh() / x;
+        close(r.growth, 1.0 + 0.08 * f * 1000f64.dpowf(0.25), 1e-12);
         close(r.elastic_strain, 0.5 / 3000.0, 1e-12);
         close(r.total_strain, r.elastic_strain * r.growth, 1e-12);
         close(r.creep_modulus, 3000.0 / r.growth, 1e-12);
         assert!(!r.fails);
         // Nonlinearity: sinh(1)/1 at σ = σn.
         let r = creep(pla, 20.0, 1.0, 23.0);
-        close(r.growth, 1.0 + 0.08 * 1f64.sinh(), 1e-12);
+        close(r.growth, 1.0 + 0.08 * 1f64.dsinh(), 1e-12);
         // Time 0 is elastic.
         close(creep(pla, 10.0, 0.0, 23.0).growth, 1.0, 1e-12);
     }

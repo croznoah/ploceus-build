@@ -119,13 +119,13 @@ impl Diag {
     }
 }
 
-/// (1-based line, 0-based column in bytes, line text) of a byte offset.
+/// (1-based line, 0-based column in bytes, line text without its line ending) of a byte offset.
 pub fn locate(src: &str, offset: usize) -> (usize, usize, &str) {
     let offset = offset.min(src.len());
     let line_start = src[..offset].rfind('\n').map_or(0, |i| i + 1);
     let line_end = src[offset..].find('\n').map_or(src.len(), |i| offset + i);
     let line_no = src[..offset].matches('\n').count() + 1;
-    (line_no, offset - line_start, &src[line_start..line_end])
+    (line_no, offset - line_start, src[line_start..line_end].trim_end_matches('\r'))
 }
 
 /// Closest candidate by edit distance, for "did you mean" fixes.
@@ -162,6 +162,13 @@ fn edit_distance(a: &str, b: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_line_is_quoted_without_a_windows_line_ending() {
+        let src = "part a {\r\n  b = boxx(1)\r\n}\r\n";
+        assert_eq!(super::locate(src, 16), (2, 6, "  b = boxx(1)"));
+        assert_eq!(super::locate(src, src.find("\r\n}").unwrap()), (2, 13, "  b = boxx(1)"));
+    }
+
     #[test]
     fn swapped_letters_are_one_edit() {
         assert_eq!(super::edit_distance("widht", "width"), 1);

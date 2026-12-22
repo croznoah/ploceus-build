@@ -82,6 +82,7 @@ mod note;
 pub mod fixes;
 pub use note::Note;
 
+use ploceus_geom::math::Math;
 use ploceus_geom::{Frame, Vec3};
 use ploceus_kernel::{Body, FacePlace};
 use ploceus_lang::ast::{File, Item};
@@ -2290,7 +2291,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 let mut best: Option<(f64, String)> = None;
                 for k in 0..4 {
                     let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.3;
-                    let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * (0.5 * d + 0.03);
+                    let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.5 * d + 0.03);
                     let mut first: Option<(f64, String)> = None;
                     for (qi, q) in ev.parts.iter().enumerate() {
                         for (t, _) in ev.rays(qi, o, dir) {
@@ -2323,7 +2324,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 let mut best: Option<f64> = None;
                 for k in 0..4 {
                     let a = std::f64::consts::FRAC_PI_2 * k as f64;
-                    let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * (1.6 * d) + dir * 1e-3;
+                    let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * (1.6 * d) + dir * 1e-3;
                     for (t, f) in ploceus_kernel::ray_hits(b, o, dir) {
                         let depth = t + 1e-3;
                         if depth <= 2e-3 {
@@ -2390,12 +2391,12 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                     // (which a head or nut bridges): sloped at both is a sloped seat.
                     let exit = |k: usize, r: f64| -> Option<(f64, String)> {
                         let a = std::f64::consts::FRAC_PI_2 * k as f64 + 0.3;
-                        let o = fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * r - dir * 1e-3;
+                        let o = fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * r - dir * 1e-3;
                         let (t, f) = ploceus_kernel::ray_hits(b, o, dir).into_iter().filter(|(t, _)| *t > 2e-3 && *t <= REACH).fold(None, |m: Option<(f64, ploceus_kernel::FaceId)>, h| if m.is_none_or(|m| h.0 > m.0) { Some(h) } else { m })?;
                         let s = b.surface_of(f);
                         let uv = s.project(o + dir * t);
                         let n = b.face_normal(f, uv.x, uv.y);
-                        Some((n.dot(dir).clamp(-1.0, 1.0).acos().to_degrees(), b.faces[f.ix()].tag.to_string()))
+                        Some((n.dot(dir).clamp(-1.0, 1.0).dacos().to_degrees(), b.faces[f.ix()].tag.to_string()))
                     };
                     for k in 0..4 {
                         if let (Some(near), Some(out)) = (exit(k, 0.65 * d), exit(k, 1.5 * d))
@@ -2459,7 +2460,7 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 for k in 0..5 {
                     let o = if k == 0 { fr.origin } else {
                         let a = std::f64::consts::FRAC_PI_2 * k as f64;
-                        fr.origin + (fr.x * a.cos() + fr.y * a.sin()) * head
+                        fr.origin + (fr.x * a.dcos() + fr.y * a.dsin()) * head
                     } + fr.z * 0.05;
                     for (qi, q) in ev.parts.iter().enumerate() {
                         for (t, _) in ev.rays(qi, o, fr.z) {

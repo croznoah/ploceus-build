@@ -16,6 +16,7 @@
 //! map is applied the body is split along the planes between zones, so each face lies in one
 //! zone and every fit is of one smooth formula.
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::topo::{Body, FaceId};
 use crate::uvpoly::{contain_cache, face_loops, loops_contain_cached, sample_loop};
@@ -423,7 +424,7 @@ fn clear_angle(axis: &Frame, tools: &[Body]) -> f64 {
         }
         angles.extend(pts.iter().map(|p| {
             let d = *p - axis.origin;
-            d.dot(axis.y).atan2(d.dot(axis.x))
+            d.dot(axis.y).datan2(d.dot(axis.x))
         }));
     }
     let gap = |a: f64| angles.iter().map(|&b| { let d = (a - b).rem_euclid(TAU); d.min(TAU - d) }).fold(f64::INFINITY, f64::min);
@@ -462,7 +463,7 @@ fn move_seam(b: &Body, face: FaceId, phi: f64) -> Option<Body> {
     if circles.len() != 2 || circles[0] == circles[1] {
         return None;
     }
-    let rot = |v: Vec3| v * phi.cos() + axis.z.cross(v) * phi.sin() + axis.z * (axis.z.dot(v) * (1.0 - phi.cos()));
+    let rot = |v: Vec3| v * phi.dcos() + axis.z.cross(v) * phi.dsin() + axis.z * (axis.z.dot(v) * (1.0 - phi.dcos()));
     let turn = Frame { origin: axis.origin - rot(axis.origin), x: rot(Vec3::X), y: rot(Vec3::Y), z: rot(Vec3::Z) };
     let mut out = b.clone();
     for &ei in &circles {
@@ -792,7 +793,7 @@ fn image_circle(ts: &[f64], map: &dyn Fn(f64) -> Vec3, r: f64, tol: f64) -> Opti
     // q(t) = c + X cos t + Y sin t: linear in (c, X, Y); solved from three samples.
     let n = ts.len();
     let (t1, t2, t3) = (ts[0], ts[n / 3], ts[2 * n / 3]);
-    let m = [[1.0, t1.cos(), t1.sin()], [1.0, t2.cos(), t2.sin()], [1.0, t3.cos(), t3.sin()]];
+    let m = [[1.0, t1.dcos(), t1.dsin()], [1.0, t2.dcos(), t2.dsin()], [1.0, t3.dcos(), t3.dsin()]];
     let (q1, q2, q3) = (map(t1), map(t2), map(t3));
     let solve = |b: [f64; 3]| -> Option<[f64; 3]> {
         let det = |m: &[[f64; 3]; 3]| m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
@@ -843,7 +844,7 @@ fn open_window(s: &Surface, u: bool, a: f64, b: f64) -> (f64, f64) {
             hi = hi.min(FRAC_PI_2);
         }
         Surface::Cone { radius, half_angle, .. } if !u => {
-            let t = half_angle.tan();
+            let t = half_angle.dtan();
             if t.abs() > 1e-12 {
                 let apex = -radius / t;
                 if apex <= a { lo = lo.max(apex) } else if apex >= b { hi = hi.min(apex) }
@@ -1187,7 +1188,7 @@ impl Bend {
     fn rotate(&self, v: Vec3, a: f64) -> Vec3 {
         let k = self.axis();
         // Rotation about k = along x toward: positive angles turn `along` toward `toward`.
-        v * a.cos() + k.cross(v) * a.sin() + k * (k.dot(v) * (1.0 - a.cos()))
+        v * a.dcos() + k.cross(v) * a.dsin() + k * (k.dot(v) * (1.0 - a.dcos()))
     }
 }
 
@@ -1279,7 +1280,7 @@ impl Warp for Twist {
         let s = d.dot(self.along);
         let a = self.turn_at(zone, s);
         let k = self.along;
-        self.centre + d * a.cos() + k.cross(d) * a.sin() + k * (k.dot(d) * (1.0 - a.cos()))
+        self.centre + d * a.dcos() + k.cross(d) * a.dsin() + k * (k.dot(d) * (1.0 - a.dcos()))
     }
     fn image_hint(&self, zone: usize, s: &Surface) -> Option<Surface> {
         // A cylinder or cone round the twist's axis turns into itself.
@@ -1310,7 +1311,7 @@ pub struct Bulge {
 impl Bulge {
     pub fn factor(&self, s: f64) -> f64 {
         let x = ((s - self.s0) / (self.s1 - self.s0)).clamp(0.0, 1.0);
-        1.0 + self.amount / self.reach * (PI * x).sin().powi(2)
+        1.0 + self.amount / self.reach * (PI * x).dsin().powi(2)
     }
 }
 
@@ -1329,7 +1330,7 @@ impl Warp for Bulge {
         let d = p - self.centre;
         let s = d.dot(self.along);
         let x = (s - self.s0) / (self.s1 - self.s0);
-        let k = 1.0 + self.amount / self.reach * (PI * x).sin().powi(2);
+        let k = 1.0 + self.amount / self.reach * (PI * x).dsin().powi(2);
         let axial = self.along * s;
         self.centre + axial + (d - axial) * k
     }
@@ -1460,7 +1461,7 @@ impl Warp for Wrap {
                 let a = d.dot(around);
                 let h = d.dot(axis.z);
                 let psi = a / radius;
-                let radial = r0 * psi.cos() + around * psi.sin();
+                let radial = r0 * psi.dcos() + around * psi.dsin();
                 axis.origin + axis.z * (h0 + h) + radial * (radius + side * l.z)
             }
             Wrap::Cone { axis, radius, slope, .. } => {
@@ -1482,10 +1483,10 @@ impl Warp for Wrap {
                 let b = d.dot(g0);
                 let rr = rho0 + b;
                 let rho = (rr * rr + a * a).sqrt();
-                let phi = a.atan2(rr);
+                let phi = a.datan2(rr);
                 let sin_a = slope.abs() / k;
                 let psi = phi / sin_a;
-                let radial = r0 * psi.cos() + around * psi.sin();
+                let radial = r0 * psi.dcos() + around * psi.dsin();
                 let apex = axis.origin + axis.z * apex_h;
                 let n = nrm(radial);
                 let nside = if fr.z.dot(nrm(r0)) >= 0.0 { 1.0 } else { -1.0 };
@@ -1498,7 +1499,7 @@ impl Warp for Wrap {
                 let rho = d.length();
                 let dir = if rho > 1e-300 { d * (1.0 / rho) } else { fr.x };
                 let a = rho / radius;
-                centre + (n0 * a.cos() + dir * a.sin()) * (radius + side * l.z)
+                centre + (n0 * a.dcos() + dir * a.dsin()) * (radius + side * l.z)
             }
             Wrap::Chart { ref surface, sense, ii: [a, b, c], round, scale, .. } => {
                 let d = d * scale;
@@ -1520,7 +1521,7 @@ impl Warp for Wrap {
                     let (cx, cy) = (lx / r, ly / r);
                     let k = a * cx * cx + 2.0 * b * cx * cy + c * cy * cy;
                     let kr = (k * r).clamp(-1.4, 1.4);
-                    let s = if kr.abs() < 1e-8 { r * (1.0 + kr * kr / 3.0) } else { r * kr.tan() / kr };
+                    let s = if kr.abs() < 1e-8 { r * (1.0 + kr * kr / 3.0) } else { r * kr.dtan() / kr };
                     fr.origin + d * (s / r)
                 } else {
                     fr.origin + d
@@ -1535,7 +1536,7 @@ impl Warp for Wrap {
                         let rel = p - axis.origin;
                         let h = rel.dot(axis.z);
                         let perp = rel - axis.z * h;
-                        axis.origin + axis.z * h + perp * psi.cos() + axis.z.cross(perp) * psi.sin()
+                        axis.origin + axis.z * h + perp * psi.dcos() + axis.z.cross(perp) * psi.dsin()
                     }
                     None => p,
                 }
@@ -1581,7 +1582,7 @@ impl Warp for Wrap {
                 let k = (1.0 + slope * slope).sqrt();
                 let nside = if fr.z.dot((r0 - axis.z * slope) * (1.0 / k)) >= 0.0 { 1.0 } else { -1.0 };
                 let r = radius + nside * z * k;
-                Some(Surface::Cone { frame: axis, radius: r, half_angle: slope.atan() })
+                Some(Surface::Cone { frame: axis, radius: r, half_angle: slope.datan() })
             }
             // The layer on the face is the face's own surface (the same spline, so a join
             // can tell it is); layers above or below it are fitted.

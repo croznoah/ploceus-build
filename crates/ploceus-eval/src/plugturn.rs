@@ -14,6 +14,7 @@
 //! and points tested, the same on every machine (a big closed hollow on the way, where every
 //! pose would have to be tried, is one).
 
+use ploceus_geom::math::Math;
 use ploceus_geom::Vec3;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
@@ -192,7 +193,7 @@ fn search(path: &[Vec3], sp: &mut Space, len: f64, tube: Option<f64>, cache: &mu
     }
     let mut best = 0usize;
     // Directions within 46 degrees of each other: a turn of one step.
-    let near: Vec<Vec<usize>> = (0..ds.len()).map(|a| (0..ds.len()).filter(|&b| b != a && ds[a].dot(ds[b]) > 46f64.to_radians().cos()).collect()).collect();
+    let near: Vec<Vec<usize>> = (0..ds.len()).map(|a| (0..ds.len()).filter(|&b| b != a && ds[a].dot(ds[b]) > 46f64.to_radians().dcos()).collect()).collect();
     let steps: [[i64; 3]; 6] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     let mut popped = 0usize;
     while let Some((_, _, c, k)) = q.pop() {

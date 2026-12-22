@@ -6,6 +6,7 @@
 //! an inward offset larger than a convex rounding's radius (or a face narrower than the
 //! offset) collapses a face, and is refused. `shell` uses it to make the inside of a part.
 
+use ploceus_geom::math::Math;
 use crate::boolean::{BoolOp, boolean_strict as boolean};
 use crate::check::check;
 use crate::intersect::{SectionExt, pcurve_for};
@@ -43,7 +44,7 @@ pub fn offset_surface(s: &Surface, d: f64) -> Result<Surface, KernelError> {
         }
         Surface::Plane { frame } => Surface::Plane { frame: Frame { origin: frame.origin + frame.z * d, ..frame } },
         Surface::Cylinder { frame, radius } => Surface::Cylinder { frame, radius: small(radius + d, "round face")? },
-        Surface::Cone { frame, radius, half_angle } => Surface::Cone { frame, radius: radius + d / half_angle.cos(), half_angle },
+        Surface::Cone { frame, radius, half_angle } => Surface::Cone { frame, radius: radius + d / half_angle.dcos(), half_angle },
         Surface::Sphere { frame, radius } => Surface::Sphere { frame, radius: small(radius + d, "ball")? },
         Surface::Torus { frame, major, minor } => Surface::Torus { frame, major, minor: small(minor + d, "rounded edge")? },
     })
@@ -251,7 +252,7 @@ pub(crate) fn offset_onto(b: &Body, moved: Vec<Surface>) -> Result<Body, KernelE
                 }
                 let (radius, slope) = match nbase {
                     Surface::Cylinder { radius, .. } => (radius, 0.0),
-                    Surface::Cone { radius, half_angle, .. } => (radius, half_angle.tan()),
+                    Surface::Cone { radius, half_angle, .. } => (radius, half_angle.dtan()),
                     _ => return Err(refuse(format!("edge {e}: section without a round base"))),
                 };
                 let ns = ploceus_geom::Section::new(sec.base, radius, slope, nother, sec.branch, 0.0);
@@ -632,7 +633,7 @@ fn face_profile(b: &Body, f: FaceId, fr: &Frame) -> Option<crate::profile::Profi
                 }
                 let c = loc(cf.origin);
                 let a = loc(ed.curve.eval(t0)) - c;
-                segs.push(Seg::Arc { c, r: radius, a0: a.y.atan2(a.x), sweep: (t1 - t0) * up.signum(), role: "s".into() });
+                segs.push(Seg::Arc { c, r: radius, a0: a.y.datan2(a.x), sweep: (t1 - t0) * up.signum(), role: "s".into() });
             }
             _ => return None,
         }
@@ -691,7 +692,7 @@ fn without_thin_parts(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>,
             let Some((oq, nq)) = plane(fq) else { continue };
             // Facing away from each other (parallel, or tapering by up to 20 degrees, as a
             // drafted rib), the material between them.
-            if open.contains(&fq) || np.dot(nq) > -(20f64.to_radians().cos()) {
+            if open.contains(&fq) || np.dot(nq) > -(20f64.to_radians().dcos()) {
                 continue;
             }
             let corners = |f: FaceId| -> Vec<Vec3> {
@@ -786,7 +787,7 @@ fn without_thin_parts(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>,
                     let h = q.dot(frame.z);
                     z0 = z0.min(h);
                     z1 = z1.max(h);
-                    angles.push(q.dot(frame.y).atan2(q.dot(frame.x)));
+                    angles.push(q.dot(frame.y).datan2(q.dot(frame.x)));
                 }
             }
         }
@@ -886,7 +887,7 @@ fn thin_round_webs(b: &Body, t: f64, open: &[FaceId]) -> Vec<Body> {
                 let k = (r1 - r2) / l;
                 let s = (1.0 - k * k).max(0.0).sqrt();
                 let (m, m2) = (e * k + n * s, e * k - n * s);
-                let ang = |v: Vec2| v.y.atan2(v.x);
+                let ang = |v: Vec2| v.y.datan2(v.x);
                 let segs = vec![
                     Seg::Line { a: c1 + m2 * r1, b: c2 + m2 * r2, role: "web".into() },
                     Seg::Arc { c: c2, r: r2, a0: ang(m2), sweep: (ang(m) - ang(m2)).rem_euclid(TAU), role: "web".into() },
@@ -967,7 +968,7 @@ fn clip_outside_face(r: &Body, b: &Body, g: FaceId) -> Option<Body> {
         }
         Surface::Cone { frame, radius, half_angle } => {
             // From the apex (radius 0) to far past the fin, on the side the face is on.
-            let t = half_angle.tan();
+            let t = half_angle.dtan();
             if t.abs() < 1e-9 {
                 return None;
             }
@@ -1257,7 +1258,7 @@ fn sharpen(b: &Body, t: f64, open: &[FaceId]) -> Result<Option<Body>, KernelErro
         let nb2 = v2(nb.dot(x), nb.dot(y));
         let (ta, tb) = (v2(radius, 0.0), nb2 * radius);
         let corner = (v2(1.0, 0.0) + nb2) * (radius / (1.0 + cosab));
-        let a1 = nb2.y.atan2(nb2.x);
+        let a1 = nb2.y.datan2(nb2.x);
         let segs = vec![
             Seg::Line { a: corner, b: ta, role: "a".into() },
             Seg::Arc { c: v2(0.0, 0.0), r: radius, a0: 0.0, sweep: a1, role: "round".into() },

@@ -11,6 +11,7 @@
 //! Units: sizes in mm (areas mm²), flows m³/h, pressures Pa, heat W, temperatures °C. This is
 //! the fast model; a coarse CFD of the air inside is not done (each space is one mixed node).
 
+use ploceus_geom::math::Math;
 use std::fmt::Write as _;
 
 pub const G: f64 = 9.806_65;
@@ -189,7 +190,7 @@ impl BranchKind {
                 (f * length_mm / diameter_mm + k_fittings) * rho / 2.0 * v * v.abs()
             }
             BranchKind::PowerLaw { pa, at_m3h, n } => {
-                let r = (q * 3600.0 / at_m3h).abs().powf(*n) * pa;
+                let r = (q * 3600.0 / at_m3h).abs().dpowf(*n) * pa;
                 r * q.signum()
             }
             BranchKind::Fan { curve } => -fan_pressure(curve, q * 3600.0),
@@ -234,7 +235,7 @@ pub fn friction_factor(re: f64, rel_rough: f64) -> f64 {
     let re = re.max(1e-9);
     let lam = |r: f64| 64.0 / r;
     let turb = |r: f64| {
-        let x = -1.8 * ((rel_rough / 3.7).powf(1.11) + 6.9 / r).log10();
+        let x = -1.8 * ((rel_rough / 3.7).dpowf(1.11) + 6.9 / r).dlog10();
         1.0 / (x * x)
     };
     if re <= 2300.0 {

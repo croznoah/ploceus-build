@@ -16,6 +16,7 @@
 //! lies on it, else flat). A chain of edges meeting smoothly is one tool, its blend faces
 //! sharing the cross-sections where they meet; a closed edge is split in two halves.
 
+use ploceus_geom::math::Math;
 use crate::KernelError;
 use crate::blend::BlendKind;
 use crate::extrude::pcurve_on_plane;
@@ -169,7 +170,7 @@ impl Size {
             match &ed.curve {
                 Curve::Circle { frame, .. } => {
                     // The circle's extremes along d, where they lie on the arc.
-                    let a = frame.y.dot(d).atan2(frame.x.dot(d));
+                    let a = frame.y.dot(d).datan2(frame.x.dot(d));
                     for t in [a, a + std::f64::consts::PI] {
                         let t = t + ((t0 - t) / TAU).ceil() * TAU;
                         if t <= t1 {
@@ -486,7 +487,7 @@ impl SegCx {
         let w1 = n1.cross(tn).try_normalized()?;
         let w2 = n2.cross(-tn).try_normalized()?;
         let cos = w1.dot(w2).clamp(-1.0, 1.0);
-        let theta = cos.acos();
+        let theta = cos.dacos();
         if !(1e-3..std::f64::consts::PI - 1e-6).contains(&theta) {
             return None;
         }
@@ -496,7 +497,7 @@ impl SegCx {
                 let bis = (w1 + w2).normalized();
                 let mut c = match guess {
                     Some(g) => g.c + (q - g.q),
-                    None => q + bis * (r / (theta / 2.0).sin()),
+                    None => q + bis * (r / (theta / 2.0).dsin()),
                 };
                 c = c - tn * (c - q).dot(tn);
                 let e1 = tn.any_perpendicular().normalized();
@@ -568,8 +569,8 @@ impl SegCx {
         match self.kind {
             BlendKind::Fillet => {
                 let (a, b) = (s.p1 - s.c, s.p2 - s.c);
-                let phi = a.normalized().dot(b.normalized()).clamp(-1.0, 1.0).acos();
-                let w = (phi / 2.0).cos();
+                let phi = a.normalized().dot(b.normalized()).clamp(-1.0, 1.0).dacos();
+                let w = (phi / 2.0).dcos();
                 let m = s.c + (a + b).normalized() * (s.r / w);
                 if self.g2 {
                     let [p0, p1, p2, p3, p4] = self.g2_section(s, m);
@@ -1794,7 +1795,7 @@ fn exact_surface(cx: &SegCx, a: &St, kind: BlendKind) -> Option<Surface> {
                     } else if (r1 - r2).abs() < 1e-12 {
                         Some(Surface::Cylinder { frame: Frame::new(o + ax * h1, ax, x), radius: r1 })
                     } else {
-                        Some(Surface::Cone { frame: Frame::new(o + ax * h1, ax, x), radius: r1, half_angle: ((r2 - r1) / (h2 - h1)).atan() })
+                        Some(Surface::Cone { frame: Frame::new(o + ax * h1, ax, x), radius: r1, half_angle: ((r2 - r1) / (h2 - h1)).datan() })
                     }
                 }
             }
@@ -1822,7 +1823,7 @@ fn sweep_curve(a: Vec3, b: Vec3, dir: Vec3, round: Option<(Vec3, Vec3)>) -> Opti
             }
             let frame = Frame::new(centre, z, x);
             let l = frame.to_local(b);
-            let mut ang = l.y.atan2(l.x);
+            let mut ang = l.y.datan2(l.x);
             if ang <= 1e-12 {
                 ang += TAU;
             }
@@ -1839,7 +1840,7 @@ fn joint_curve(st: &St, kind: BlendKind) -> Option<(Curve, f64, f64)> {
         BlendKind::Fillet => {
             let (a, b) = (st.p1 - st.c, st.p2 - st.c);
             let z = a.cross(b).try_normalized()?;
-            let phi = a.normalized().dot(b.normalized()).clamp(-1.0, 1.0).acos();
+            let phi = a.normalized().dot(b.normalized()).clamp(-1.0, 1.0).dacos();
             Some((Curve::Circle { frame: Frame::new(st.c, z, a), radius: st.r }, 0.0, phi))
         }
     }

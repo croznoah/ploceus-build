@@ -1,0 +1,4 @@
+# The same bytes on every system: Git for Windows otherwise writes text files with CRLF, which
+# breaks the shell scripts and the texts tests compare with.
+* text=auto eol=lf
+ui/assets/fonts/*-OFL.txt -text

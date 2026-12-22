@@ -4,6 +4,7 @@
 //! (same input, same topology, same names: caching and naming depend on it).
 //! Every coedge carries a pcurve: the exact image of its edge in the face's (u, v) space.
 
+use ploceus_geom::math::Math;
 use crate::arena::{Arena, Under};
 use ploceus_geom::{Curve, PCurve, Surface, Vec3};
 use std::fmt;
@@ -491,8 +492,8 @@ impl Body {
                     let dz = d.dot(frame.z);
                     let perp = d - frame.z * dz;
                     let radial = perp.try_normalized()?;
-                    let v = dz.atan2(perp.length());
-                    Some(frame.origin + radial * (major + minor * v.cos()) + frame.z * (minor * v.sin()))
+                    let v = dz.datan2(perp.length());
+                    Some(frame.origin + radial * (major + minor * v.dcos()) + frame.z * (minor * v.dsin()))
                 })
                 .collect(),
             _ => return None,

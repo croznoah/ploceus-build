@@ -18,6 +18,7 @@
 //! and the parts that run into each other or into the rest over the cycle (checked on the
 //! meshes at every other step).
 
+use ploceus_geom::math::Math;
 use crate::Ev;
 use crate::motion::{Joint, JointKind};
 use ploceus_geom::Vec3;
@@ -365,7 +366,7 @@ fn transmission(b: &Built, sw: &Sweep) -> Vec<(String, f64, f64)> {
             if u.length() < 1e-9 || v.length() < 1e-9 {
                 continue;
             }
-            let ang = (u.normalized().dot(v.normalized())).clamp(-1.0, 1.0).acos().to_degrees();
+            let ang = (u.normalized().dot(v.normalized())).clamp(-1.0, 1.0).dacos().to_degrees();
             let mu = ang.min(180.0 - ang);
             if mu < worst.0 {
                 worst = (mu, s.drive);

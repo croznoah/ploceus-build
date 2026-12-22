@@ -6,6 +6,7 @@
 //! The evaluator (`part.rs`, `expr.rs`) calls in here from small hooks; the geometry and the
 //! rules live here.
 
+use ploceus_geom::math::Math;
 use crate::Fail;
 use crate::expr::R;
 use crate::value::Value;
@@ -343,7 +344,7 @@ pub enum Chosen {
 pub fn print_hole(r: f64, form: HoleForm, fr: &Frame, up: Vec3) -> (Profile, Chosen) {
     let proj = up - fr.z * up.dot(fr.z);
     // Within 45 degrees of level: its roof overhangs more than 45 degrees.
-    let level = fr.z.dot(up).abs() < FRAC_PI_4.sin() + 1e-9;
+    let level = fr.z.dot(up).abs() < FRAC_PI_4.dsin() + 1e-9;
     let chosen = match form {
         HoleForm::Round => Chosen::Round,
         HoleForm::Auto if level => Chosen::Teardrop,
@@ -364,10 +365,10 @@ pub fn print_hole(r: f64, form: HoleForm, fr: &Frame, up: Vec3) -> (Profile, Cho
 /// A circle of radius `r` with a 90-degree point at `r √2` toward `tip`: the round part is
 /// `bore`, the two flats to the point `roof`. Area (3π/4 + 1) r².
 pub fn teardrop(r: f64, tip: Vec2) -> Profile {
-    let th = tip.y.atan2(tip.x);
-    let at = |a: f64| v2(a.cos(), a.sin()) * r;
+    let th = tip.y.datan2(tip.x);
+    let at = |a: f64| v2(a.dcos(), a.dsin()) * r;
     let (t1, t2) = (at(th + FRAC_PI_4), at(th - FRAC_PI_4));
-    let apex = v2(th.cos(), th.sin()) * (r * SQRT_2);
+    let apex = v2(th.dcos(), th.dsin()) * (r * SQRT_2);
     let segs = vec![
         Seg::Arc { c: v2(0.0, 0.0), r, a0: th + FRAC_PI_4, sweep: 1.5 * PI, role: "bore".into() },
         Seg::Line { a: t2, b: apex, role: "roof".into() },
@@ -378,11 +379,11 @@ pub fn teardrop(r: f64, tip: Vec2) -> Profile {
 
 /// A square on its corner holding a circle of radius `r`, one corner toward `tip`. Area 4 r².
 pub fn diamond(r: f64, tip: Vec2) -> Profile {
-    let th = tip.y.atan2(tip.x);
+    let th = tip.y.datan2(tip.x);
     let big = r * SQRT_2;
     let v: Vec<Vec2> = (0..4).map(|k| {
         let a = th + k as f64 * PI / 2.0;
-        v2(a.cos(), a.sin()) * big
+        v2(a.dcos(), a.dsin()) * big
     }).collect();
     let segs = (0..4).map(|k| Seg::Line { a: v[k], b: v[(k + 1) % 4], role: "bore".into() }).collect();
     Profile { outer: ProfileLoop { segs }, holes: vec![] }.normalized()
@@ -612,9 +613,9 @@ pub(crate) fn rib_draft(g: &GussetGeo, taper: f64, auto: bool, wall: f64, name: 
     let top = g.profile.outer.segs.iter().map(|x| x.start().y).fold(0.0, f64::max);
     let root = if g.web { "bottom" } else { "floor" };
     let r2 = |x: f64| (x * 100.0).round() / 100.0;
-    let deg = |t: f64| (t.atan().to_degrees() * 100.0).round() / 100.0;
+    let deg = |t: f64| (t.datan().to_degrees() * 100.0).round() / 100.0;
     // The steepest draft, to 0.1 degree, that leaves a tip `w` thick.
-    let most = |w: f64| ((((g.t - w) / (2.0 * top)).max(0.0)).atan().to_degrees() * 10.0).floor() / 10.0;
+    let most = |w: f64| ((((g.t - w) / (2.0 * top)).max(0.0)).datan().to_degrees() * 10.0).floor() / 10.0;
     let tip = |t: f64| g.t - 2.0 * top * t;
     let say = |t: f64, why: &str| format!(", draft {}°{why}: {} mm at the {root}, {} mm at the tip", trim(deg(t)), trim(r2(g.t)), trim(r2(tip(t))));
     if tip(taper) >= wall - 1e-9 {
@@ -625,7 +626,7 @@ pub(crate) fn rib_draft(g: &GussetGeo, taper: f64, auto: bool, wall: f64, name: 
         if m <= 0.0 {
             return Ok((None, (format!(", no draft: at {} mm thick any draft leaves the tip under the {} mm minimum wall", trim(r2(g.t)), trim(wall)), None)));
         }
-        let t = m.to_radians().tan();
+        let t = m.to_radians().dtan();
         return Ok((Some(t), (say(t, &format!(" (eased from {}° to keep the tip {} mm thick)", trim(deg(taper)), trim(wall))), None)));
     }
     if tip(taper) <= 0.05 * g.t {

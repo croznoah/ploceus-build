@@ -3,6 +3,7 @@
 //! walls too thick for the part (E0546), which names the two faces they meet between and
 //! gives a thickness that was built and checked.
 
+use ploceus_geom::math::Math;
 use crate::expr::R;
 use crate::value::FaceSel;
 use crate::{Ev, FeatInfo, Fail, Inst, PartModel};
@@ -188,7 +189,7 @@ fn round_widths(b: &Body) -> Vec<(FaceId, FaceId, f64)> {
                         convex = false;
                     }
                     r_min = r_min.min(r);
-                    angles.push(radial.dot(frame.y).atan2(radial.dot(frame.x)));
+                    angles.push(radial.dot(frame.y).datan2(radial.dot(frame.x)));
                 }
             }
         }

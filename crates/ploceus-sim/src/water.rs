@@ -594,7 +594,7 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
             }
         }
     }
-    let mut sums: std::collections::HashMap<usize, (Vec3, f64, Vec3, Vec3, bool)> = std::collections::HashMap::new();
+    let mut sums: std::collections::BTreeMap<usize, (Vec3, f64, Vec3, Vec3, bool)> = std::collections::BTreeMap::new();
     for i in 0..n_ex {
         let r = root(&mut group, i);
         let (p, w, u) = exits[i];

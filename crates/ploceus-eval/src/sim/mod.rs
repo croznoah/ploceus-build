@@ -29,6 +29,7 @@ mod root;
 mod section;
 mod shapes;
 
+use ploceus_geom::math::Math;
 use crate::loads::LoadCase;
 use crate::value::{PartRef, Value};
 use crate::{CheckReport, Ev, Model};
@@ -118,7 +119,7 @@ pub(crate) fn g(x: f64) -> String {
     } else if a >= 1.0 {
         (x * 100.0).round() / 100.0
     } else {
-        let digits = (-(a.max(1e-12).log10().floor()) as i32 + 2).min(9);
+        let digits = (-(a.max(1e-12).dlog10().floor()) as i32 + 2).min(9);
         let k = 10f64.powi(digits);
         (x * k).round() / k
     };
@@ -1081,7 +1082,7 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
 /// peak runs across them.
 fn stiffen_fix(ev: &Ev, i: usize, a: &Answer, m: &SimMat, over: f64, power: f64, what: &str) -> String {
     let pm = &ev.parts[i];
-    let k = over.max(1.0).powf(1.0 / power);
+    let k = over.max(1.0).dpowf(1.0 / power);
     let mut s = format!(
         "make `{}` about {}× deeper in the direction it bends near {} ({what} goes as 1/depth{}), or shorten the span, or add a rib along it",
         pm.name,

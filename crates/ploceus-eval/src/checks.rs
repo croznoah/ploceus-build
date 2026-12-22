@@ -9,6 +9,7 @@
 //!   every build (`check volume(mug.cavity) >= 350 ml`).
 //! - Motion when let go (`moves`, `lands`), followed by the quasi-static engine in `rigid`.
 
+use ploceus_geom::math::Math;
 use crate::reads::{Fp, body_key};
 use crate::value::Value;
 use crate::{Ev, PartModel};
@@ -63,7 +64,7 @@ impl ThreadRec {
         let f = Frame::from_normal(other.origin, axis);
         let start = |t: &ThreadRec| {
             let q = f.to_local(t.ridge);
-            q.z / t.pitch - q.y.atan2(q.x) / std::f64::consts::TAU
+            q.z / t.pitch - q.y.datan2(q.x) / std::f64::consts::TAU
         };
         (start(self) - start(other)).rem_euclid(1.0) * 360.0
     }
@@ -1560,7 +1561,7 @@ pub(crate) fn tip_meshes(bodies: &[(&Body, &Mesh, f64)]) -> Result<Tip, String> 
             continue;
         }
         let d = (ex * (com.y - a.1) - ey * (com.x - a.0)) / len;
-        let ang = d.atan2(h);
+        let ang = d.datan2(h);
         if ang < least.0 {
             least = (ang, ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
         }

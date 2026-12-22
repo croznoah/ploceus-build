@@ -8,6 +8,7 @@
 //! The runs with momentum (`stays_put`, `stays_upright`) give their rubbing too: where, peak
 //! force, time in contact, sliding, and the volume it wears.
 
+use ploceus_geom::math::Math;
 use super::{Answer, Cx, Res, named, r1};
 use ploceus_geom::{Surface, Vec3};
 use ploceus_lang::units::{Dim, trim};
@@ -29,8 +30,8 @@ pub(crate) fn rate_of(cx: &Cx, part: Option<usize>) -> (f64, String) {
 }
 
 fn fmt_k(k: f64) -> String {
-    let e = k.log10().floor();
-    let m = k / 10f64.powf(e);
+    let e = k.dlog10().floor();
+    let m = k / 10f64.dpowf(e);
     format!("{}e{} mm³/N·m", trim((m * 10.0).round() / 10.0), e as i32)
 }
 
@@ -41,8 +42,8 @@ fn sci(x: f64) -> String {
     if x.abs() >= 0.01 && x.abs() < 1e4 {
         return trim((x * 1e4).round() / 1e4);
     }
-    let e = x.abs().log10().floor();
-    format!("{}e{}", trim((x / 10f64.powf(e) * 100.0).round() / 100.0), e as i32)
+    let e = x.abs().dlog10().floor();
+    format!("{}e{}", trim((x / 10f64.dpowf(e) * 100.0).round() / 100.0), e as i32)
 }
 
 /// The pin a hinge turns on: the smallest round face of either part about the hinge's axis (a

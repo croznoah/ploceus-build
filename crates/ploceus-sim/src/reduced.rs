@@ -11,6 +11,7 @@
 //! Plates and Shells" (Navier series), Winkler-Bach curved-beam theory (Shigley, "Mechanical
 //! Engineering Design", §3-18).
 
+use ploceus_geom::math::Math;
 use crate::material::PrintFrame;
 use ploceus_geom::{Vec2, Vec3, v2};
 use std::f64::consts::PI;
@@ -156,7 +157,7 @@ pub(crate) fn g(x: f64) -> String {
     } else if a == 0.0 {
         return "0".into();
     } else {
-        let digits = (-(a.log10().floor()) as usize + 2).min(9);
+        let digits = (-(a.dlog10().floor()) as usize + 2).min(9);
         format!("{x:.digits$}")
     };
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
@@ -1003,7 +1004,7 @@ impl CurvedSection {
     pub fn neutral_radius(&self, ri: f64) -> f64 {
         let ro = ri + self.depth();
         // ln(ro/ri) via ln_1p keeps gently curved beams accurate.
-        let ln = (self.depth() / ri).ln_1p();
+        let ln = (self.depth() / ri).dln_1p();
         match *self {
             CurvedSection::Rect { h, .. } => h / ln,
             CurvedSection::Circle { .. } => (ro.sqrt() + ri.sqrt()).powi(2) / 4.0,
@@ -1091,7 +1092,7 @@ pub fn arc_points(center: Vec2, radius: f64, from_angle: f64, to_angle: f64, seg
     (0..=segments)
         .map(|i| {
             let a = from_angle + (to_angle - from_angle) * i as f64 / segments as f64;
-            center + v2(a.cos(), a.sin()) * radius
+            center + v2(a.dcos(), a.dsin()) * radius
         })
         .collect()
 }

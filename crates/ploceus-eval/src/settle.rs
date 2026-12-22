@@ -13,6 +13,7 @@
 //! Parts screwed together, or moved by an `assembly` joint, stay where they are. The work is
 //! capped: a few drops and a few held parts per build, each a few hundred steps at most.
 
+use ploceus_geom::math::Math;
 use crate::checks::{FRICTION, owner_name, part_spans, pt};
 use crate::rigid::{End, Fixed, Motion, Outcome, release_mesh};
 use crate::{Ev, Model};
@@ -347,7 +348,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                     }
                     let q = o - v3(0.0, 0.0, t);
                     let uv = ob.surface_of(f).project(q);
-                    if ob.face_normal(f, uv.x, uv.y).z < (2.0f64).to_radians().cos() {
+                    if ob.face_normal(f, uv.x, uv.y).z < (2.0f64).to_radians().dcos() {
                         return false;
                     }
                     under = true;

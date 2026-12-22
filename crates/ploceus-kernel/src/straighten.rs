@@ -171,6 +171,7 @@ pub(crate) fn straighten(c: &Curve, pieces: Vec<(f64, f64)>, sa: &Surface, sb: &
 
 #[cfg(test)]
 mod tests {
+    use ploceus_geom::math::Math;
     use super::*;
     use ploceus_geom::{Frame, SplineCurve, v3};
     use std::sync::Arc;
@@ -208,7 +209,7 @@ mod tests {
     fn curved_piece_is_kept() {
         let pts: Vec<Vec3> = (0..8).map(|k| {
             let a = k as f64 * 0.2;
-            v3(a.cos() * 5.0, a.sin() * 5.0, 0.0)
+            v3(a.dcos() * 5.0, a.dsin() * 5.0, 0.0)
         }).collect();
         let c = spline_through(&pts);
         let sa = Surface::Plane { frame: Frame::WORLD };
@@ -221,11 +222,11 @@ mod tests {
         // Densely sampled tangents: the Hermite fit is on the circle to well under STRAIGHT.
         let pts: Vec<Vec3> = (0..=100).map(|k| {
             let a = 0.5 + k as f64 * 0.01;
-            v3(a.cos() * 5.0, a.sin() * 5.0, 0.0)
+            v3(a.dcos() * 5.0, a.dsin() * 5.0, 0.0)
         }).collect();
         let ts: Vec<Vec3> = (0..=100).map(|k| {
             let a = 0.5 + k as f64 * 0.01;
-            v3(-a.sin(), a.cos(), 0.0)
+            v3(-a.dsin(), a.dcos(), 0.0)
         }).collect();
         let params: Vec<f64> = (0..=100).map(|k| k as f64 * 0.05).collect();
         let c = Curve::Spline(Arc::new(SplineCurve::hermite(&params, &pts, &ts, false, 1e-12)));

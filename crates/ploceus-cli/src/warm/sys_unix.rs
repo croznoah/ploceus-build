@@ -1,12 +1,11 @@
 //! What the helper asks of the system, on Linux and macOS.
 
-use std::fs::Metadata;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 
 pub type Stream = UnixStream;
 
@@ -23,6 +22,15 @@ pub fn can_name(socket: &Path) -> bool {
     std::os::unix::net::SocketAddr::from_pathname(socket).is_ok()
 }
 
+/// Where the sockets go when nothing says.
+pub fn usual_folder() -> Option<PathBuf> {
+    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
+    var("XDG_RUNTIME_DIR").map(|d| d.join("ploceus")).or_else(|| var("HOME").map(|h| h.join(".cache/ploceus/warm")))
+}
+
+/// Settings of the system a command's result or files may depend on, for telling helpers apart.
+pub const SURROUNDINGS: &[&str] = &["HOME", "XDG_CACHE_HOME", "TMPDIR", "PATH"];
+
 /// Make the folder if it is not there. Whether only this user can open it.
 pub fn private(dir: &Path) -> bool {
     let _ = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir);
@@ -32,8 +40,9 @@ pub fn private(dir: &Path) -> bool {
 }
 
 /// Which file or folder it is, whatever it is called.
-pub fn file_id(m: &Metadata) -> String {
-    format!("{} {}", m.dev(), m.ino())
+pub fn file_id(p: &Path) -> Option<String> {
+    let m = std::fs::metadata(p).ok()?;
+    Some(format!("{} {}", m.dev(), m.ino()))
 }
 
 /// The permissions this process leaves off the files it makes.
@@ -53,9 +62,20 @@ pub fn path(bytes: Vec<u8>) -> Option<PathBuf> {
     (!p.as_os_str().as_bytes().is_empty()).then_some(p)
 }
 
-/// To be started on its own: Ctrl-C and a closed terminal end the command, not this.
-pub fn detached(c: &mut Command) -> &mut Command {
-    c.process_group(0)
+pub struct Started(Child);
+
+impl Started {
+    pub fn ended(&mut self) -> bool {
+        matches!(self.0.try_wait(), Ok(Some(_)))
+    }
+}
+
+/// Start `ploceus <serve> <socket>` on its own: Ctrl-C and a closed terminal end the command,
+/// not this.
+pub fn start(serve: &str, socket: &Path) -> Option<Started> {
+    let mut c = Command::new(std::env::current_exe().ok()?);
+    c.arg(serve).arg(socket).current_dir("/").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.process_group(0).spawn().ok().map(Started)
 }
 
 pub fn end(pid: u32) -> bool {

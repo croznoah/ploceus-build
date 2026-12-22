@@ -610,6 +610,7 @@ dependencies = [
  "ploceus-lang",
  "ploceus-render",
  "regex",
+ "windows-sys",
 ]
 
 [[package]]
@@ -638,6 +639,7 @@ version = "0.1.0"
 name = "ploceus-geom"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "ploceus-geom-testmods",
 ]
 
@@ -688,8 +690,10 @@ version = "0.1.0"
 name = "ploceus-sim"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "ploceus-geom",
  "ploceus-sim-testmods",
+ "windows-sys",
 ]
 
 [[package]]
