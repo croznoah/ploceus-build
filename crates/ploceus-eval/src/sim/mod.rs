@@ -152,8 +152,6 @@ pub(crate) enum Probe {
 #[derive(Clone, Debug)]
 pub(crate) struct Corner {
     pub at: Vec3,
-    #[allow(dead_code)]
-    pub s: f64,
     pub big: f64,
     pub small: f64,
     pub r: f64,

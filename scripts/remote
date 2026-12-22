@@ -19,11 +19,14 @@ budgets and the wall-clock test limits belong to this laptop. Use it for scripts
 cargo test, ploceus corpus, ploceus sweep-all, fuzz_nightly and other long runs.
 
 --fetch PATH copies a file or directory from the remote work tree back to the same path here when
-the job ends (e.g. --fetch corpus/last-run.tsv). The host is $PLOCEUS_REMOTE (default panda-mac).
+the job ends (e.g. --fetch corpus/last-run.tsv). The host is $PLOCEUS_REMOTE, or
+`git config ploceus.remote HOST` once in this checkout.
 """
 import os, subprocess, sys, time, shlex, uuid
 
-HOST = os.environ.get("PLOCEUS_REMOTE", "panda-mac")
+HOST = os.environ.get("PLOCEUS_REMOTE") or subprocess.run(["git", "config", "ploceus.remote"], capture_output=True, text=True).stdout.strip()
+if not HOST and not {"-h", "--help"} & set(sys.argv) and len(sys.argv) > 1:
+    sys.exit("scripts/remote: no second machine: git config ploceus.remote HOST (or $PLOCEUS_REMOTE)")
 BASE = "ploceus-remote"  # under the remote home
 ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or "."
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", HOST]
@@ -91,7 +94,7 @@ def snapshot(rev):
     env = dict(os.environ, GIT_INDEX_FILE=idx)
     try:
         sh(["git", "read-tree", "HEAD"], cwd=ROOT, env=env, capture_output=True)
-        paths = [p for p in ("Cargo.toml", "Cargo.lock", "crates", "scripts", "docs", "examples", "corpus", "tools", "agent-eval/kit", ".cargo")
+        paths = [p for p in ("Cargo.toml", "Cargo.lock", "crates", "scripts", "docs", "examples", "corpus", "tools", "agent-eval/kit", "ui", "licenses", "LICENSE", ".cargo")
                  if os.path.exists(os.path.join(ROOT, p))]
         sh(["git", "add", "-A", "--", *paths], cwd=ROOT, env=env, capture_output=True)
         tree = sh(["git", "write-tree"], cwd=ROOT, env=env, capture_output=True).stdout.strip()

@@ -1,4 +1,8 @@
-# Ploceus in Rust: language and renderer plan
+# Ploceus: the original design
+
+> Written before the code, on 18 December 2026, and kept for the reasoning behind the language and
+> the kernel. Some of it has changed since. "The old app" is the Python version Ploceus replaced;
+> its data and benchmark notes (BENCHMARKS.md) are not in this repository.
 
 Status: draft v0.2 (real B-rep kernel), first vertical slice built · 2026-12-18 · Scope: the CAD language, its engine, and the renderer. Simulation and research tools come later.
 
@@ -20,7 +24,7 @@ The plan is a small, declarative, feature-based language (working name **Ploceus
 
 It runs on an incremental Rust engine with **a real B-rep geometry kernel written from scratch**: exact planes, cylinders, cones, spheres, tori and NURBS, true fillets and STEP export, with meshes only for display. A wgpu renderer runs in the same process, so there are no files, STL parsing or Python startup between an edit and the pixels. The kernel is the biggest risk. The plan narrows it to analytic surfaces first, which covers 13 of the 20 old designs with fillets, and uses the language's placement intent to avoid the coincident-face cases that break booleans in every kernel (§5.2).
 
-First measured result: the PCB enclosure, rewritten in the draft syntax ([examples/pcb_enclosure.weave](examples/pcb_enclosure.weave)), is **961 tokens vs 4,327** (4.5× smaller) and **60 lines vs 383**.
+First measured result: the PCB enclosure, rewritten in the draft syntax ([examples/pcb_enclosure.weave](../examples/pcb_enclosure.weave)), is **961 tokens vs 4,327** (4.5× smaller) and **60 lines vs 383**.
 
 There are two big bets, and the plan tests both early. The language bet: can today's models write this language correctly from a ~4k-token reference? That is checked in M0 without any engine. The kernel bet: can a from-scratch B-rep kernel be robust? That is built in stages and checked against OpenCascade as an oracle from the first primitive.
 
@@ -28,7 +32,7 @@ There are two big bets, and the plan tests both early. The language bet: can tod
 
 ## 1. What's going wrong: the data
 
-Sources: every saved chat in `~/Documents/Panda Build/*/.panda/chats.db` (22 designs, 37 agent turns, 1,054 tool calls), plus `panda-build/BENCHMARKS.md`. Reproduce with `python3 -I research/analyze_sessions.py`.
+Sources: every saved chat of the old app (22 designs, 37 agent turns, 1,054 tool calls) and its benchmark notes.
 
 ### 1.1 Turn-level numbers
 
@@ -123,13 +127,13 @@ Each principle is tied to the data that motivates it and to how we'll measure it
 | P3 | **Stable semantic topology names.** Each operation names what it creates (`hole.wall`, `pocket.floor`, `box.side(-x)`, `pattern[3]`). Selectors use names and intent (`body.bottom.edges`, `edges(between: a, b)`), never indices. | "Nothing to fillet", "Expected exactly one face"; `edges_of` errors | Selector-failure rate; selectors survive parameter sweeps |
 | P4 | **Small, closed, regular vocabulary.** Every op takes keyword arguments with the same names for the same ideas (`d:`, `h:`, `t:`, `r:`, `depth:`). There is one way to do each thing. The whole reference fits in **≤ 4k tokens** in the system prompt, so no skills are loaded at run time. | API-misuse tracebacks; 9 API probe scripts; 88 KB of skills | Reference size; "unknown argument" error rate |
 | P5 | **Intent-level built-ins for common mechanical features:** holes by standard (`hole(M3 countersunk clearance)`), nut traps, bosses, ribs, rims/lips, slots, vents, snap fits, threads. They are derived from the old `features.py`/`standards.py`, which held tested versions. | The old code already needed these, but the LLM rebuilt them by hand (enclosure nut trap: 20 lines of pentagon math) | Lines per design; reuse rate of built-ins |
-| P6 | **Checks are language statements** (`check`, `require`, `hardware`). They run on every build and their results are in every reply. | CAD-bench 96.9% built vs 4.0% correct; old `panda.requirement` worked well | Check pass rate on benchmark tasks |
+| P6 | **Checks are language statements** (`check`, `require`, `hardware`). They run on every build and their results are in every reply. | CAD-bench 96.9% built vs 4.0% correct; old `requirement` worked well | Check pass rate on benchmark tasks |
 | P7 | **The engine answers questions.** A `query` tool evaluates language expressions against the built model, including `distance(lid.lip, box.cavity)`, `box.posts.top.z`, `mass(box)` and `section(box, x: 0)` (returned as polyline text). | 71+ probe scripts; volume measured a dozen times at 1–3 s each | Probe scripts per design → 0 |
 | P8 | **Every edit returns a text digest:** what rebuilt, bounding boxes, key dimensions per feature, changed faces, checks, warnings. Images are opt-in. | 159 renders; CADCodeVerify's modest gains from images | Renders per turn; steps per turn |
 | P9 | **Never crash the whole build.** A failing feature reports a located diagnostic with a concrete fix (`max feasible fillet here is 1.7 mm`), the rest of the model still builds and renders, and the failing feature is shown highlighted. | 48 tracebacks; fillet failures as top cause; `error_hints.py` helped | Turns that need more than one fix-up build |
 | P10 | **Static, analysable programs.** No imports, no arbitrary loops or I/O. `repeat`/patterns and `for` over finite lists only, plus user-defined `component`s. The dependency graph is known before evaluation, so incremental rebuilds are exact. | The old hasher tracked source, imports, data files and parameter reads, and still had a stale-part bug | Rebuild time after edits; zero stale-cache bugs |
 | P11 | **Familiar surface syntax.** `name = call(args, key: value)`, `{}` blocks, `//` comments, `a..b` ranges. These are shapes models know from Python, Rust, Swift and KCL. New ideas go in *semantics*, not sigils. A canonical formatter normalises whatever the model writes. | Models do best in-distribution; DSL reference must be learned in-context | Parse-error rate on first attempt |
-| P12 | **Units are types.** Lengths, angles, counts and areas are checked at compile time. Default unit is mm, and other units are written literally (`1/4 in`, `30 deg`). | `panda.requirement` argument mistakes crashed 2 of 4 new designs (BENCHMARKS round 7) | Unit errors caught before evaluation |
+| P12 | **Units are types.** Lengths, angles, counts and areas are checked at compile time. Default unit is mm, and other units are written literally (`1/4 in`, `30 deg`). | `requirement` argument mistakes crashed 2 of 4 new designs (BENCHMARKS round 7) | Unit errors caught before evaluation |
 
 ---
 
@@ -189,7 +193,7 @@ The same tags drive **picking in the viewer**. When the user clicks a face, the 
 
 ### 4.4 Example and measured size
 
-[examples/pcb_enclosure.weave](examples/pcb_enclosure.weave) is the benchmarked PCB enclosure (box, lid, reference PCB, assembly, hardware, checks). Comments are stripped from both before counting.
+[examples/pcb_enclosure.weave](../examples/pcb_enclosure.weave) is the benchmarked PCB enclosure (box, lid, reference PCB, assembly, hardware, checks). Comments are stripped from both before counting.
 
 | | build123d Python (old) | Ploceus language (draft) | Ratio |
 |---|---:|---:|---:|
@@ -300,7 +304,7 @@ Plumbing crates (wgpu, winit, glam, rayon, slotmap, a constrained-Delaunay trian
 ### 5.1 Incremental evaluation
 
 - **Dependency graph from source.** Each feature's inputs are known statically (P10), so the graph can be built before evaluating anything.
-- **Content-hash caching.** A feature's result is cached under hash(op, args, input hashes). An edit re-evaluates only the dirty downstream cone. This is the same idea as the old `panda.parts`, but at feature granularity and with no source or import guessing.
+- **Content-hash caching.** A feature's result is cached under hash(op, args, input hashes). An edit re-evaluates only the dirty downstream cone. This is the same idea as the old `parts` cache, but at feature granularity and with no source or import guessing.
 - **Parallel evaluation.** Independent parts and branches evaluate in parallel on a thread pool. There is no fork-safety problem like OpenCascade's.
 - **Speed targets.** A parameter edit on the enclosure should go from keystroke to pixels in < 50 ms. The old app took 0.23 s on a warm Python and 2–86 s cold.
 
@@ -507,8 +511,6 @@ Two tracks run in parallel from day one: the **language and agent track (L)** an
 ---
 
 ## Sources
-
-Internal: `~/Documents/panda-build/BENCHMARKS.md`; `~/Documents/Panda Build/*/.panda/chats.db` via `research/analyze_sessions.py`; `~/Documents/Panda Build/2026-12-16-30e9f0` (enclosure) and `2026-12-16-686152` (horn trigger).
 
 External:
 - [A Solver-Aided Hierarchical Language for LLM-Driven CAD Design (AIDL)](https://arxiv.org/abs/2502.09819v1), Jones et al., CGF 2025

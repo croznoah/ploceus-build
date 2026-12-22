@@ -205,8 +205,8 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
             AssistantMessage(content=[TextBlock(text="Writing it.")], model="m"),
             AssistantMessage(content=[ToolUseBlock(id="t1", name="Write", input={"file_path": "design.weave", "content": "part a {}"})], model="m"),
             UserMessage(content=[ToolResultBlock(tool_use_id="t1", content="File created", is_error=None)]),
-            AssistantMessage(content=[ToolUseBlock(id="t2", name="mcp__ploceus__build", input={})], model="m"),
-            UserMessage(content=[ToolResultBlock(tool_use_id="t2", content=[{"type": "text", "text": "built in 3 ms, 1 part"}, {"type": "image", "data": "AAAA", "mimeType": "image/png"}])]),
+            AssistantMessage(content=[ToolUseBlock(id="t2", name=pa.workbench.SHELL, input={})], model="m"),
+            UserMessage(content=[ToolResultBlock(tool_use_id="t2", content=[{"type": "text", "text": "built in 3 ms, 1 part\nSaved design.weave"}, {"type": "image", "data": "AAAA", "mimeType": "image/png"}])]),
             # A sub-agent's messages stay out of the chat.
             AssistantMessage(content=[TextBlock(text="inner")], model="m", parent_tool_use_id="t9"),
             AssistantMessage(content=[TextBlock(text="Done: a 20 mm cube.")], model="m"),
@@ -215,11 +215,11 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
             await c.inbox.put(m)
         await self.settle()
         kinds = [l["type"] for l in self.lines() if l["type"] != "status"]
-        self.assertEqual(kinds, ["session", "taken", "thinking_delta", "thinking", "text_delta", "text", "tool_use", "tool_result", "wrote",
-                                 "tool_use", "tool_result", "built", "text", "result"])
+        self.assertEqual(kinds, ["session", "taken", "thinking_delta", "thinking", "text_delta", "text", "tool_use", "tool_result",
+                                 "tool_use", "tool_result", "wrote", "built", "text", "result"])
         self.assertEqual(self.of("session")[0]["session_id"], "sess-1")
         tr = self.of("tool_result")[1]
-        self.assertEqual((tr["text"], tr["images"]), ("built in 3 ms, 1 part", 1))
+        self.assertEqual((tr["text"], tr["images"]), ("built in 3 ms, 1 part\nSaved design.weave", 1))
         self.assertNotIn("AAAA", self.buf.getvalue())
         self.assertEqual(self.of("built")[0]["file"], str((self.design / "design.weave").resolve()))
         r = self.of("result")[0]

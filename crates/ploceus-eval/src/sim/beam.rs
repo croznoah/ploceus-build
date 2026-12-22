@@ -515,7 +515,7 @@ fn steps(slices: &[Slice], ss: &[f64], sig: &[f64], mesh: &Mesh, body: &Body, or
                 break;
             }
         }
-        out.push(Corner { at, s: at_s, big, small, r, sharp, kt, at_least: clamped, nominal, shoulder, member, fix_r: fix_r.map(|fr| (fr, kt_step_bending(big, small, fr).0)) });
+        out.push(Corner { at, big, small, r, sharp, kt, at_least: clamped, nominal, shoulder, member, fix_r: fix_r.map(|fr| (fr, kt_step_bending(big, small, fr).0)) });
         k = j;
     }
     out

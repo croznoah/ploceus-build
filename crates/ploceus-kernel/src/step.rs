@@ -557,11 +557,6 @@ fn timestamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{boolean, BoolOp};
-
-    fn count(s: &str, entity: &str) -> usize {
-        s.lines().filter(|l| l.split_once(" = ").is_some_and(|(_, r)| r.starts_with(&format!("{entity}(")))).count()
-    }
 
     #[test]
     fn reals_are_step_reals() {

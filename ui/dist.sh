@@ -33,6 +33,9 @@ else
   echo "note: no ploceus-browser build (cargo build --release -p ploceus-browser in ui/); the app runs without the research browser" >&2
 fi
 cp "$ui/agent/ploceus_agent.py" "$ui/agent/workbench.py" "$ui/agent/requirements.txt" "$out/agent/"
+cp "$repo/LICENSE" "$out/"
+cp -R "$repo/licenses" "$out/licenses"
+cp "$ui"/assets/fonts/*-OFL.txt "$out/licenses/"
 # -L: the skills are copied, not linked back into the source tree.
 cp -RL "$repo/agent-eval/kit/skills" "$out/kit/"
 cp "$repo/agent-eval/kit/system_freehand.md" "$out/kit/"

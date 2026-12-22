@@ -607,7 +607,6 @@ impl ParamsState {
     }
 
     /// Drawn: open, or still flying out after `params_open` turned false.
-    #[allow(dead_code)]
     pub fn shown(&self) -> bool {
         self.vis > 0.0
     }
@@ -977,8 +976,6 @@ fn faded(list: Vec<egui::Shadow>, a: f32) -> Vec<egui::Shadow> {
 /// The model workspace beside the panel and the panel's rect. The workspace
 /// eases its right edge over 240ms (`.workspace { transition: right 240ms var(--ease) }`);
 /// the panel rect is given while the panel is open or still flying out.
-#[allow(dead_code)] // for model_view: see the doc comment
-#[allow(dead_code)] // for model_view: see the doc comment
 pub fn workspace(app: &mut App, ui: &Ui, rect: Rect) -> (Rect, Option<Rect>) {
     let open = app.editor.model.params_open;
     let pw = (rect.width() * 0.48).min(330.0);

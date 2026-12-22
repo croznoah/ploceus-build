@@ -1,8 +1,8 @@
 # Ploceus UI (Rust)
 
-A 1:1 port of the Electron/Svelte app in `~/Documents/panda-build` to Rust:
-[egui](https://github.com/emilk/egui)/eframe 0.38 on wgpu, with every control
-custom-painted to match the old CSS. It runs on macOS (Apple silicon), Windows
+The desktop app: [egui](https://github.com/emilk/egui)/eframe 0.38 on wgpu, with every
+control custom-painted (it began as a port of a web app, so its sizes and motion are written
+as CSS values). It runs on macOS (Apple silicon), Windows
 and Linux (Wayland and X11). Real pieces: `.weave` files open, build and
 rebuild with the kernel (`src/real.rs`, `src/code.rs`); the chat runs Ploceus's
 agent, Claude through the Claude Agent SDK (see [Agent](#agent)); and the
@@ -24,20 +24,13 @@ cargo run --release
 - The 3D viewport renders straight into a wgpu texture (`src/viewer.rs`) that
   egui composites, with no copy back to the CPU and no webview.
 - Immediate mode makes a fully custom look cheap: every widget here is a few
-  painter calls that port the old CSS numbers directly.
+  painter calls that use CSS numbers directly.
 - An idle window doesn't redraw, and the viewer only re-renders when the camera,
   size or scene changes.
 - One codebase for all three platforms through winit; no system webview.
 - Agent pictures (`ploceus render`, the MCP `build`) are drawn by `crates/ploceus-render`:
   headless wgpu on the same wgpu version as this app, with a CPU fallback that draws
-  the same frame. To draw them in the app on the device it already has, make one
-  renderer from the eframe render state,
-  `real::agent_renderer(rs)` (which is
-  `ploceus_render::gpu::Gpu::from_device` on the eframe device and queue), and
-  call its `render_all` with `ploceus_render::Frame`s. The frames of the agent's
-  sheets (projection, shading, edges, grid, labels) are built in
-  `crates/ploceus-cli/src/view.rs`; moving that file into a library crate is the
-  step left before the app can draw the very same sheets. The viewer's own meshes
+  the same frame. The viewer's own meshes
   use the kernel's view-dependent display quality (`ploceus_kernel::display`, see `real.rs`).
 
 ## Layout
@@ -63,7 +56,7 @@ cargo run --release
 | `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
 | `export.rs` | Export ▸ STL, 3MF, STEP: what `ploceus build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
-| `viewer.rs` | wgpu renderer: lighting after the old three.js viewer, edges, bed, section, thumbnails |
+| `viewer.rs` | wgpu renderer: lighting, edges, bed, section, thumbnails |
 | `models.rs` | Meshes for the 3D view (the kernel's) and their feature edges |
 | `access.rs` | The agent's keys (0600 files in the config dir) and its model choice |
 | `browser_setup.rs` | Downloads and installs Chromium on first launch |
@@ -247,8 +240,7 @@ Not done yet:
 
 `PLOCEUS_SHOT=out.png` renders for a few frames, saves a screenshot and quits;
 `PLOCEUS_SCENE` puts the UI in a named state and `PLOCEUS_THEME=dark` switches theme.
-In shot mode the window is zoomed to 1560 points wide so shots line up with
-the old app's 1560×980 captures.
+In shot mode the window is zoomed to 1560 points wide, so shots line up with each other.
 
 ```bash
 PLOCEUS_SCENE=editor-gearbox-properties PLOCEUS_SHOT=/tmp/shot.png cargo run
@@ -311,8 +303,10 @@ old and a new shot for comparison.
 
 ## Regenerating assets
 
-- Icons: `node tools/icons.mjs ~/Documents/panda-build src/lucide.rs` pulls every
-  Lucide icon the old renderer imports from its `node_modules`.
-- Fonts: Figtree and JetBrains Mono are variable fonts in the old app; egui needs
-  static instances, made with
-  `uv run --with fonttools --with brotli tools/fonts.py ~/Documents/panda-build/node_modules assets/fonts`.
+In a folder with `npm install @lucide/svelte @fontsource-variable/figtree
+@fontsource-variable/jetbrains-mono`:
+
+- Icons: `node tools/icons.mjs <folder>/node_modules src/lucide.rs [Name ...]` writes the icons
+  `src/lucide.rs` already has, and any named after it (`ArrowUp`).
+- Fonts: egui needs static instances of the variable fonts:
+  `uv run --with fonttools --with brotli tools/fonts.py <folder>/node_modules assets/fonts`.

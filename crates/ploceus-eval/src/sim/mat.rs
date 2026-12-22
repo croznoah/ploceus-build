@@ -16,9 +16,6 @@ pub(crate) struct SimMat {
     pub m: PrintedMaterial,
     /// As the digest names it (`PETG`, `PLA (assumed)`).
     pub name: String,
-    /// The part names no material and the design gives no printer material.
-    #[allow(dead_code)]
-    pub assumed: bool,
     /// From the printed-material table (layer data, S-N curve, creep law).
     pub printed: bool,
     /// The print's build direction (across the layers).
@@ -96,7 +93,7 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: 
         How::Auto => format!("printed on its {side} side (picked by `print: auto`)"),
         How::Modelled => format!("taken as printed as modelled, its {side} side down (say `print: auto` or another side on the part)"),
     };
-    Ok(SimMat { m, name: shown, assumed, printed, up, lies })
+    Ok(SimMat { m, name: shown, printed, up, lies })
 }
 
 /// What the strength solvers leave out of a printed part, for the digest: they solve the

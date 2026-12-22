@@ -26,8 +26,8 @@ Sidecar -> app
     {"type": "thinking_delta", "text": "..."} / {"type": "thinking", "text": "..."}
     {"type": "tool_use", "id": "...", "name": "Write", "input": {...}}
     {"type": "tool_result", "id": "...", "is_error": false, "text": "...", "images": 1}
-    {"type": "built", "file": "/abs/design.weave"}                 the build tool built this file
-    {"type": "wrote", "file": "/abs/design.weave"}                 Write or Edit changed this file
+    {"type": "built", "file": "/abs/design.weave"}                 a shell call saved this file, which built it
+    {"type": "wrote", "file": "/abs/design.weave"}                 (sent just before it) the file changed
     {"type": "result", "subtype": "success", "is_error": false, "text": "...", "cost_usd": 0.01,
      "models": ["claude-sonnet-5-5"], "duration_ms": 1234, "num_turns": 3, "session_id": "...",
      "terminal_reason": "completed",

@@ -2,6 +2,8 @@
 /out
 /dist
 .env
+.claude/
+__pycache__/
 .ploceus-explain/
 .scratch/
 .ploceus-reduce-*.tmp

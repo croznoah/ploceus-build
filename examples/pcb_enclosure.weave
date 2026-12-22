@@ -1,4 +1,4 @@
-// 70 x 50 mm PCB enclosure. Same design as ~/Documents/Panda Build/2026-12-16-30e9f0
+// 70 x 50 mm PCB enclosure. Same design as an earlier build123d version
 // (box.py + lid.py + pcb.py + model.py + params.py = 15.5 KB of build123d Python).
 // Split over files (params, one file per part, an assembly): examples/pcb_enclosure/.
 //

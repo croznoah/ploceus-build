@@ -3,7 +3,6 @@
 //! with a pressure on its whole inside (a tank, a bottle, a pipe), with flat ends counted as
 //! clamped discs. Anything else is not a clean case and goes to FEA.
 
-use super::beam::forces;
 use super::{Answer, Probe, SimMat, g};
 use crate::loads::{LoadCase, LoadKind};
 use ploceus_geom::{Surface, Vec3};
@@ -231,10 +230,4 @@ fn radius(s: &Surface) -> f64 {
         Surface::Cylinder { radius, .. } | Surface::Sphere { radius, .. } => (radius * 1e6).round() / 1e6,
         _ => 0.0,
     }
-}
-
-/// Forces on the part, for callers that only need them (re-exported for the checks).
-#[allow(dead_code)]
-pub(crate) fn part_forces(pname: &str, case: &LoadCase) -> Result<Vec<super::beam::PF>, String> {
-    forces(pname, case)
 }

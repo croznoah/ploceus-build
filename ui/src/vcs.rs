@@ -83,6 +83,14 @@ fn open(folder: &Path) -> Result<gix::Repository> {
     let mut repo = gix::open(folder).map_err(err)?;
     let (name, email) = fallback_identity();
     repo.committer_or_set_fallback(name.as_str(), email.as_str()).map_err(err)?;
+    if !matches!(repo.author(), Some(Ok(_))) {
+        // (gix has no such call for the author, and a version needs both.)
+        use gix::config::tree::gitoxide::Author;
+        let mut config = repo.config_snapshot_mut();
+        config.set_raw_value(&Author::NAME_FALLBACK, name.as_str()).map_err(err)?;
+        config.set_raw_value(&Author::EMAIL_FALLBACK, email.as_str()).map_err(err)?;
+        config.commit().map_err(err)?;
+    }
     Ok(repo)
 }
 

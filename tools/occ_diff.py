@@ -29,9 +29,7 @@ Writes DIR/occ_diff.tsv (one line per case and operation) and prints the counts 
 class, then the disagreements.
 
 The OCCT runtime: Python 3.15 has no OCP wheels. Any Python with `OCP` (cadquery-ocp) works:
-set PLOCEUS_OCC_PYTHON to it. On the development laptop one is installed at
-/home/me/Documents/panda-build/runtime/py/bin/python (cadquery-ocp-novtk 7.8, OCCT 7.8).
-Elsewhere: `python3.13 -m venv /tmp/ocpvenv && /tmp/ocpvenv/bin/pip install cadquery-ocp`.
+set PLOCEUS_OCC_PYTHON to it. To make one: `python3.13 -m venv /tmp/ocpvenv && /tmp/ocpvenv/bin/pip install cadquery-ocp`.
 """
 
 import argparse

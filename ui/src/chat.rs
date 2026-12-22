@@ -2150,7 +2150,6 @@ fn transform_since(ui: &Ui, from: usize, origin: Pos2, scale: f32, d: egui::Vec2
     });
 }
 
-#[allow(dead_code)]
 /// Where the composer slot is, for `editor.rs`: (row fraction, opacity).
 /// `.composer-slot`: grid-template-rows .24s --ease both ways; opacity .17s
 /// ease-out after .04s on the way in, .14s ease-in on the way out.

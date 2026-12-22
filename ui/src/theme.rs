@@ -164,17 +164,6 @@ impl Theme {
             vec![sh(0, 24, 64, 0, rgba(16, 16, 20, 0.16)), sh(0, 4, 12, 0, rgba(16, 16, 20, 0.08))]
         }
     }
-    /// Drive's `--h-shadow`.
-    pub fn h_shadow(&self) -> Vec<Shadow> {
-        if self.dark {
-            vec![sh(0, 8, 26, 0, Color32::from_rgba_unmultiplied(0, 0, 0, 0x4d))]
-        } else {
-            vec![
-                sh(0, 4, 18, 0, Color32::from_rgba_unmultiplied(0x20, 0x26, 0x36, 0x0f)),
-                sh(0, 1, 3, 0, Color32::from_rgba_unmultiplied(0x20, 0x26, 0x36, 0x0a)),
-            ]
-        }
-    }
 }
 
 /// CSS box-shadow `x y blur spread color`.

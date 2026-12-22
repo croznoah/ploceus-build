@@ -599,7 +599,7 @@ fn origin_form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
         .text_color(t.text)
         .hint_text("git@github.com:you/design.git")
         .desired_width(field.width() - 24.0)
-        .vertical_align(egui::Align::Center)
+        .align(egui::Align2::LEFT_CENTER)
         .min_size(vec2(0.0, 34.0));
     let resp = fui.add(edit);
     if !resp.has_focus() && !ui.ctx().memory(|m| m.focused().is_some()) {

@@ -150,7 +150,7 @@ fn high_degree_disc(deg: usize) -> String {
     let mults = format!("({},{},{},{},{})", deg + 1, deg, deg, deg, deg + 1);
     let knots = "(0.,0.25,0.5,0.75,1.)";
     let ws: Vec<String> = poles.iter().map(|h| format!("{:?}", h[3])).collect();
-    let mut curve = |add: &mut dyn FnMut(String) -> usize, z: f64| {
+    let curve = |add: &mut dyn FnMut(String) -> usize, z: f64| {
         let ids: Vec<String> = poles.iter().map(|h| format!("#{}", pt(add, h[0] / h[3], h[1] / h[3], z))).collect();
         add(format!(
             "(BOUNDED_CURVE()B_SPLINE_CURVE({deg},({}),.UNSPECIFIED.,.T.,.F.)B_SPLINE_CURVE_WITH_KNOTS({mults},{knots},.UNSPECIFIED.)CURVE()GEOMETRIC_REPRESENTATION_ITEM()RATIONAL_B_SPLINE_CURVE(({}))REPRESENTATION_ITEM(''))",

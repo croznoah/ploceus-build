@@ -35,7 +35,6 @@ pub struct Part {
     pub name: &'static str,
     pub label: &'static str,
     pub dims: [f32; 3],
-    pub reference: bool,
 }
 
 pub fn parts(kind: ModelKind) -> Vec<Part> {
@@ -49,7 +48,6 @@ pub fn parts(kind: ModelKind) -> Vec<Part> {
                 name: p.name,
                 label: p.name,
                 dims: (p.hi - p.lo).to_array(),
-                reference: p.reference,
             })
             .collect();
     }

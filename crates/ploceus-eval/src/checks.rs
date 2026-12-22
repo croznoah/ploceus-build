@@ -19,10 +19,6 @@ use ploceus_lang::ast::{Arg, BinOp, Expr, ExprKind, File, Item};
 use ploceus_lang::diag::{Diag, Span};
 use ploceus_lang::units::{Dim, trim};
 
-/// Thinner than this does not print as a wall: two lines of a 0.4 mm nozzle. (The checks read
-/// the design's printer: `printer::current().min_wall()`; this is its default.)
-#[allow(dead_code)]
-pub(crate) const MIN_WALL: f64 = 0.8;
 /// A thin patch smaller than this (mm²) is a detail, not a wall.
 const MIN_AREA: f64 = 0.5;
 /// Opposite faces count as a wall when their normals are within about 25 degrees of facing.

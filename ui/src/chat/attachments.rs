@@ -129,7 +129,7 @@ pub(super) struct Tile {
 }
 impl Tile {
     fn new(name: String, upload: Upload, thumbnail: Option<Thumbnail>) -> Self {
-        Self { id: Id::new(agent::uuid()), name, upload, thumbnail, born: None, removed: None }
+        Self { id: Id::unique(agent::uuid()), name, upload, thumbnail, born: None, removed: None }
     }
 }
 #[derive(Default)]

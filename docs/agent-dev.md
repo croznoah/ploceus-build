@@ -648,8 +648,8 @@ classify`; older commits are read from `ploceus build`, which cannot see `invali
 
 ## scripts/remote: run heavy work on the second machine
 
-A second machine (an M1 Mac mini, `ssh panda-mac`; about 2x this laptop for compiling) takes
-long runs so this laptop stays responsive for builds and the bench.
+A second machine you can reach over ssh takes long runs, so this one stays responsive for builds
+and the bench. Name it once per checkout: `git config ploceus.remote HOST` (or `$PLOCEUS_REMOTE`).
 
 ```bash
 scripts/remote run -- scripts/check full                 # start, wait (100 s default), print, exit with its code
@@ -810,9 +810,8 @@ The first writes every boolean case's operands as STEP with Ploceus's three resu
 reads them with OpenCascade, runs Fuse, Common and Cut, checks validity and compares volumes,
 per family: `agree`, `disagree`, `occt-wrong` (a disagreement where OCCT breaks the volume
 identities Ploceus's results obey), `ploceus-only`, `occt-only` (Ploceus refused, OCCT built: a
-refusal another kernel can do), `both-refuse`. OCCT is a test oracle only. On this laptop an
-OCP runtime is at `/home/me/Documents/panda-build/runtime/py/bin/python`
-(cadquery-ocp-novtk, OCCT 7.8); Python 3.15 has no OCP wheels, so elsewhere make one with
+refusal another kernel can do), `both-refuse`. OCCT is a test oracle only. Python 3.15 has
+no OCP wheels, so make an environment for it with
 `python3.13 -m venv /tmp/ocpvenv && /tmp/ocpvenv/bin/pip install cadquery-ocp`.
 
 ## Tests for these tools

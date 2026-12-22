@@ -1,6 +1,6 @@
 # Ploceus: to do
 
-Rewritten 2026-12-19 as the full list for a complete kernel and language; status brought up to date 2026-12-21 (branch `todo-complete`). Earlier done work is in PLAN.md ("Progress"), agent-eval/FINDINGS.md and git history. Slicing and G-code are out of scope.
+Rewritten 2026-12-19 as the full list for a complete kernel and language; status brought up to date 2026-12-21 (branch `todo-complete`). Earlier done work is in docs/design.md ("Progress"), agent-eval/FINDINGS.md and git history. Slicing and G-code are out of scope.
 
 Ticked = implemented and tested (the test is named after the item). "(partial: ...)" = some of it is in, with what is missing.
 

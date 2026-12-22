@@ -17,11 +17,6 @@ use std::sync::Arc;
 /// Functions this module evaluates.
 pub const NAMES: &[&str] = &["text"];
 
-/// The narrowest stroke or gap a 0.4 mm nozzle prints: two lines.
-/// (The default: the check reads the printer, `printer::current().min_wall()`.)
-#[allow(dead_code)]
-pub const MIN_STROKE: f64 = 0.8;
-
 /// How far an engraving's cutter starts above the face, so nothing is left standing on it.
 const LIFT: f64 = 0.5;
 

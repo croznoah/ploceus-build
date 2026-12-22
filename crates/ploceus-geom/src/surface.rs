@@ -335,7 +335,6 @@ fn angle(x: f64, y: f64) -> f64 {
     if x == 0.0 && y == 0.0 { 0.0 } else { y.datan2(x).rem_euclid(TAU) }
 }
 
-#[allow(dead_code)]
 const _PI: f64 = PI;
 
 /// One rigid motion of many curves and surfaces: each shared spline is moved once.

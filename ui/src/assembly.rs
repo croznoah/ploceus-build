@@ -169,7 +169,6 @@ struct Reset {
 impl AssemblyState {
     /// Drawn: open, or still flying out after `motion_open` turned false.
     /// model_view keeps calling `show` while this holds so the card can leave.
-    #[allow(dead_code)]
     pub fn shown(&self) -> bool {
         self.vis > 0.0
     }

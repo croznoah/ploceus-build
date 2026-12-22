@@ -538,7 +538,7 @@ fn title_field(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, r
         .frame(egui::Frame::NONE)
         .font(sans(14.0, 400))
         .text_color(t.text)
-        .vertical_align(egui::Align::Center)
+        .align(egui::Align2::LEFT_CENTER)
         .margin(egui::Margin::ZERO)
         .desired_width(inner.width());
     let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner).id_salt(id));
@@ -715,7 +715,7 @@ fn dim_field(app: &mut App, ui: &mut Ui, t: &Theme, project: &data::Project, i: 
         .frame(egui::Frame::NONE)
         .font(mono(13.0, 500))
         .text_color(t.text)
-        .vertical_align(egui::Align::Center)
+        .align(egui::Align2::LEFT_CENTER)
         .margin(egui::Margin::ZERO)
         .char_limit(6)
         .desired_width(inner.width());

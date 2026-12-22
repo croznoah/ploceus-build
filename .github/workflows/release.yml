@@ -1,0 +1,45 @@
+# A version tag (v0.1.0) builds the app for each system and puts it in a draft release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux-x64 }
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: windows-latest, name: windows-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable
+      - run: ui/dist.sh "$PWD/dist/ploceus"
+      - run: tar -czf "ploceus-${{ matrix.name }}.tar.gz" -C dist ploceus
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ploceus-${{ matrix.name }}
+          path: ploceus-${{ matrix.name }}.tar.gz
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes ploceus-*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}

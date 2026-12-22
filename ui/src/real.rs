@@ -43,7 +43,6 @@ pub struct Feature {
 pub struct Part {
     pub name: &'static str,
     pub reference: bool,
-    pub material: Option<String>,
     /// `color "#e8823a"` in the source; none is drawn in the default blue.
     pub color: Option<egui::Color32>,
     /// Triangles grouped by face (see `face_ranges`), with smooth per-face normals.
@@ -143,7 +142,6 @@ pub struct Build {
     pub checks: Vec<Check>,
     pub notes: Vec<String>,
     pub digest: String,
-    pub eval_ms: f64,
     pub total_ms: f64,
     pub errors: usize,
     pub warnings: usize,
@@ -209,7 +207,6 @@ impl Build {
             checks: vec![],
             notes: vec![],
             digest: String::new(),
-            eval_ms: 0.0,
             total_ms: 0.0,
             errors: 1,
             warnings: 0,
@@ -250,7 +247,6 @@ pub fn intern(s: &str) -> &'static str {
 pub fn build(src: &str, path: &Path) -> Build {
     let t0 = Instant::now();
     let model = ploceus_eval::evaluate_in(src, path.parent());
-    let eval_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| "design.weave".into());
     let digest = ploceus_eval::digest(&model, src, &file);
     // The viewer fits the whole design, so a part's display quality follows the design's
@@ -303,7 +299,6 @@ pub fn build(src: &str, path: &Path) -> Build {
         checks: model.checks.iter().map(|c| Check { text: c.text.clone(), pass: c.pass, detail: c.detail.clone() }).collect(),
         notes,
         digest,
-        eval_ms,
         total_ms: t0.elapsed().as_secs_f64() * 1000.0,
         files: model.sources.files.iter().map(|f| (f.path.clone(), f.full.clone())).collect(),
         params: model.params.clone(),
@@ -564,7 +559,6 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
     Part {
         name: intern(&pm.name),
         reference: pm.reference,
-        material: pm.material.clone(),
         color: pm.color.as_deref().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).map(crate::theme::hex),
         tris,
         normals,
@@ -871,13 +865,6 @@ impl Doc {
             remove(id, rev);
         }
     }
-}
-
-/// The agent's picture renderer on the app's own GPU device: draws `ploceus_render::Frame`s
-/// (the same pipeline as `ploceus render` and the MCP pictures) without a second device.
-#[allow(dead_code)]
-pub fn agent_renderer(rs: &egui_wgpu::RenderState) -> Result<ploceus_render::gpu::Gpu, String> {
-    ploceus_render::gpu::Gpu::from_device(rs.device.clone(), rs.queue.clone())
 }
 
 #[cfg(test)]

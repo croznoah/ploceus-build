@@ -1,0 +1,106 @@
+# Ploceus
+
+CAD made to be written, by people and by AI models. You describe a part in a short `.weave` file;
+Ploceus builds an exact solid, checks it against what you asked for, and says in plain text what
+it made and what is wrong. It is aimed at 3D printing first.
+
+![A two-part sensor box, taken apart](docs/images/sensor_box.png)
+
+```
+design box "A box for a small circuit board"
+
+param wall = 2 in 1.6..4
+
+part box material PETG {
+  body   = rounded_box(50, 40, h: 18, r: 3)
+  cavity = cut pocket(inset: wall, depth: 16) on body.top
+  posts  = add cylinder(d: 6, h: 4) on cavity.floor at corners(34, 24)
+  pilots = cut hole(M2 tap, depth: 5) on posts.top
+}
+
+check volume(box.cavity) >= 20 ml
+```
+
+Everything is written from scratch in Rust: the language, the geometry kernel, the renderer and
+the simulations.
+
+- **Exact solids.** Planes, cylinders, cones, spheres, tori and splines, with real fillets, not
+  a mesh. Exports STEP, STL and 3MF, and reads STEP.
+- **Names, not coordinates.** `on cavity.floor`, `edges(k.bottom, bore)`: faces and edges are
+  named after the feature that made them and keep their names through edits.
+- **Checks in the design.** Strength, stiffness, wall thickness, printability, fit, hinges and
+  gears, heat, stability and more run on every build. A check that could not be answered says so.
+- **The same result everywhere.** A design gives the same solid, to the last bit, on Linux, macOS
+  and Windows.
+- **Refusals that help.** When a shape cannot be built, the error says where, why, and what to
+  change.
+
+> Ploceus is young and changes often. Simulation results are estimates from published material
+> data: test anything that could hurt someone or break something.
+
+## Try it
+
+You need [Rust](https://rustup.rs) 1.95 or newer.
+
+```sh
+git clone https://github.com/croznoah/ploceus
+cd ploceus
+cargo build --release -p ploceus-cli
+target/release/ploceus build examples/sensor_box.weave --stl out
+target/release/ploceus render examples/sensor_box.weave box.png --style studio --view iso
+```
+
+On Windows the program is `target\release\ploceus.exe`. `ploceus docs` prints the language
+reference, `ploceus docs topics` lists its chapters, and [examples/](examples) has designs to
+start from.
+
+### The app
+
+A desktop editor with a 3D view, checks, parameters and an AI agent that writes designs with you:
+
+```sh
+cd ui
+cargo run --release
+```
+
+It needs Python 3.10 or newer for the agent, and your own model access. See
+[ui/README.md](ui/README.md).
+
+### With your own AI agent
+
+`ploceus mcp` is an MCP server whose `build` tool builds a design and returns the checks. The
+prompt and skills the app's agent uses are in [agent-eval/kit](agent-eval/kit).
+
+## What it sends over the network
+
+The command-line program sends nothing. The app, when it first runs, downloads Chromium for its
+research browser, two ad-block lists and the agent's Python packages. When you use the agent, your
+messages, the design and any pictures you attach go to the model provider you chose, and its
+browser visits the pages it looks up. Nothing goes to the Ploceus project.
+
+## What is where
+
+| Folder | What |
+|---|---|
+| `crates/ploceus-lang` | The language: parser and error messages |
+| `crates/ploceus-geom`, `crates/ploceus-kernel` | Curves, surfaces and solids; booleans, fillets, meshes, STEP |
+| `crates/ploceus-eval` | Builds a design and runs its checks |
+| `crates/ploceus-sim` | Strength, heat, airflow, water and motion |
+| `crates/ploceus-render`, `crates/ploceus-cli` | Pictures; the `ploceus` command |
+| `ui` | The desktop app |
+| `examples` | Designs to learn from |
+| `corpus` | Over a thousand designs that every kernel change is tested on |
+| `agent-eval` | Tests of how well AI models write designs, and what we learned |
+| `docs` | [The original design](docs/design.md), [developer tools](docs/agent-dev.md), [kernel speed](docs/kernel-speed.md) |
+
+[TODO.md](TODO.md) is what is done and what is next. To help, read
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## History
+
+Started in December 2026. The first version of the language and the kernel was committed on
+18 December.
+
+## License
+
+[MIT](LICENSE). Fonts, icons and one library are other people's: [licenses/](licenses/README.md).

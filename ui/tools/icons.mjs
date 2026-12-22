@@ -1,24 +1,17 @@
-// Extract every lucide icon the old renderer imports (plus extras) into a Rust table.
+// Write Lucide icons into a Rust table: those it already has, and any named after it.
 import fs from "node:fs";
 import path from "node:path";
-const [oldRoot, outFile, ...extra] = process.argv.slice(2);
-const dist = path.join(oldRoot, "node_modules/@lucide/svelte/dist");
+const [modules, outFile, ...extra] = process.argv.slice(2);
+const dist = path.join(modules, "@lucide/svelte/dist");
+const constant = (n) => n.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z])([A-Z][a-z])/g, "$1_$2").toUpperCase();
 const map = new Map();
 for (const f of ["icons/index.js", "aliases/aliases.js"]) {
     for (const m of fs.readFileSync(path.join(dist, f), "utf8").matchAll(/default as (\w+) \} from '([^']+)'/g))
         map.set(m[1], path.join(dist, path.dirname(f), m[2]));
 }
 const names = new Set(extra);
-const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
-    const p = path.join(d, e.name);
-    if (e.isDirectory()) walk(p);
-    else if (/\.(svelte|js)$/.test(e.name)) {
-        const src = fs.readFileSync(p, "utf8");
-        for (const m of src.matchAll(/import\s*\{([^}]+)\}\s*from\s*["']@lucide\/svelte["']/g))
-            for (let n of m[1].split(",")) { n = n.trim().split(/\s+as\s+/)[0].trim(); if (n) names.add(n); }
-    }
-});
-walk(path.join(oldRoot, "src/renderer"));
+const had = new Set([...fs.readFileSync(outFile, "utf8").matchAll(/pub const (\w+):/g)].map((m) => m[1]));
+for (const n of map.keys()) if (had.has(constant(n))) names.add(n);
 function resolve(file) {
     let src = fs.readFileSync(file, "utf8");
     const re = src.match(/export \{ default \} from "([^"]+)"/);
@@ -35,7 +28,7 @@ for (const n of [...names].sort()) {
     const m = src.match(/__iconData = (\{.*?\});\n/s);
     const data = JSON.parse(m[1]);
     const inner = data.node.map(([tag, a]) => `<${tag} ${attr(a)}/>`).join("");
-    const id = n.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z])([A-Z][a-z])/g, "$1_$2").toUpperCase();
+    const id = constant(n);
     if (consts.includes(id)) continue;
     consts.push(id);
     out += `pub const ${id}: &str = r##"${inner}"##;\n`;

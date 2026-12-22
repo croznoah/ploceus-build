@@ -739,7 +739,7 @@ tasks_new.json: 21 cases. Simple (spacer, wall plate, coasters), complex (fan du
   - Lesson: up-front context for a need you know about (every new product benefits from working examples) is cheaper than hoping the agent looks it up. Claude Code also loads CLAUDE.md up front and leaves only unknown needs to search. F stays the desktop default.
   - G was then removed, along with variants A–D and the in-loop reviewer experiments (`--review`, `--visual-critic`). F is the one workflow.
 
-- **mf: one file, many files, or split on demand.** Opus, `tasks_mf.json` (pill box 2 parts, enclosure pair 4, drawer cabinet 4–6, desk organizer 5–9; 2–3 steps each, the later ones edits across parts), two repetitions per arm, 8 runs each. Arms: S one file (a note in the prompt), D the kit as it was (the agent decides), M always multi-file from the first version, X one file and then `ploceus split` before the edit steps. Final models side by side: `runs/mf-models.png`.
+- **mf: one file, many files, or split on demand.** Opus, `tasks_mf.json` (pill box 2 parts, enclosure pair 4, drawer cabinet 4–6, desk organizer 5–9; 2–3 steps each, the later ones edits across parts), two repetitions per arm, 8 runs each. Arms: S one file (a note in the prompt), D the kit as it was (the agent decides), M always multi-file from the first version, X one file and then `ploceus split` before the edit steps.
 
   | | S | D | M | X |
   |---|---|---|---|---|
@@ -797,7 +797,7 @@ Fixed in six branches (`todo/r1-*`, merged at eb3f05f): W0755/W0752 reworked wit
 
 ## Unseen round u6 (u6-unseen-6, Opus 5.5 medium): 2/4 pass
 
-Prompts: u23 plant trellis (pass), u24 lamp arm (fail), u25 hex bin wall (fail), u26 whale tape dispenser (pass). $3.71 agent + $1.10 judge. Review PDF: agent-eval/review/u6-unseen-6.pdf. Trace review: 22 verified Ploceus issues, 2 refuted.
+Prompts: u23 plant trellis (pass), u24 lamp arm (fail), u25 hex bin wall (fail), u26 whale tape dispenser (pass). $3.71 agent + $1.10 judge. Trace review: 22 verified Ploceus issues, 2 refuted.
 
 - Lamp arm: the cable groove cut through the head pivot into the M4 bolt hole, and M4x20 bolts stopped short of their nuts. Nothing flagged either: min_wall measured only the first of four parts, plain-hole bolts got no length check, coaxial nut traps were not linked without `nut:`, W0570 showed one collision interval, and no check looked at cuts into bolt walls.
 - Hex bins: a loaded bin on short pegs and one 45° hand-release clip would tip off the wall. The comes-loose check (W0541) silently did not run, and a load on a part held only by another part was accepted silently; `check latched` misreported a failed hook and could not target one copy.
@@ -809,7 +809,7 @@ Fixed in four branches (`todo/r2-*`, merged at c50feb2..efd47f3): a flat-plate r
 
 ## Unseen round u7 (u7-unseen-7, Opus 5.6 medium): 6/6 pass
 
-Prompts: u27 hose manifold, u28 cam clamp, u29 screwdriver handle, u30 thermostat case, u31 Geneva drive, u32 shelf bracket edit. $5.53 agent + $2.06 judge. Review PDF: agent-eval/review/u7-unseen-7.pdf. Every trace was read for commands that failed and detours, although all six passed.
+Prompts: u27 hose manifold, u28 cam clamp, u29 screwdriver handle, u30 thermostat case, u31 Geneva drive, u32 shelf bracket edit. $5.53 agent + $2.06 judge. Every trace was read for commands that failed and detours, although all six passed.
 
 - Language friction, one rejected build each: `;` between load lines, features begun on the `part … {` line, `accept` inside a part, `accept W0520 arm` for a warning on a pair, `around z count 6` (there was no way to turn copies of a free shape about an axis).
 - Checks: `height(post) >= 20.0000004` failed at 20 mm; `visible(part.face)` was documented but skipped as "not evaluated yet".
@@ -822,7 +822,7 @@ Fixed: all the language, check, message and docs items above (`crates/ploceus-ev
 
 ## Unseen round u8 (u8-unseen-8, Opus 5.6 medium): 5/5 pass
 
-Prompts: u33 umbrella hook, u34 cable chain, u35 moka pot handle, u36 planetary winder, u37 ESP weather box. $4.47 agent + $1.93 judge; 9 to 23 turns. Review PDF: agent-eval/review/u8-unseen-8.pdf. Every trace and interview was read, although all five passed.
+Prompts: u33 umbrella hook, u34 cable chain, u35 moka pot handle, u36 planetary winder, u37 ESP weather box. $4.47 agent + $1.93 judge; 9 to 23 turns. Every trace and interview was read, although all five passed.
 
 - Wrong results: a countersink or counterbore on a hole placed `along` a direction with `through` was silently left out; `spin` on a free cut turned the other way from an added shape; a planet gear was checked as if fused to its carrier, so a correct planetary set was reported as colliding.
 - Documented but broken: `hardware M3 heat-set insert x4 at …` failed (E0107) and stopped the build; screws into inserts were called unheld; `port(w, h, depth:)` was refused; a gear with `chamfer:` could not be used in a joint's ratio.

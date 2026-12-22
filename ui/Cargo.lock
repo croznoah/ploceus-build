@@ -3831,12 +3831,16 @@ dependencies = [
  "ploceus-lang",
  "ploceus-render",
  "ploceus-sim",
+ "smallvec",
  "spade",
 ]
 
 [[package]]
 name = "ploceus-geom"
 version = "0.1.0"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "ploceus-kernel"
@@ -3864,7 +3868,9 @@ dependencies = [
 name = "ploceus-sim"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "ploceus-geom",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

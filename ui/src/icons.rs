@@ -183,10 +183,6 @@ pub fn object_glyph(painter: &egui::Painter, rect: Rect, top: Color32, left: Col
 /// `ScrewIcon.svelte`: a screw at 45° on Lucide's grid (the Hardware tab).
 pub const SCREW: &str = r##"<g transform="translate(-1.94 1.94) rotate(45 12 12)"><rect x="7" y="1" width="10" height="5" rx="1.2"/><path d="M9.5 6v12.5l2.5 4 2.5-4V6"/><path d="M9.5 11.5l5-2.2"/><path d="M9.5 16l5-2.2"/></g>"##;
 
-/// The editor's sidebar toggle; `open` fills the left panel.
-pub const SIDEBAR: &str = r##"<rect x="2.5" y="3.5" width="19" height="17" rx="3"/><path d="M9 4v16"/>"##;
-pub const SIDEBAR_OPEN: &str = r##"<rect x="2.5" y="3.5" width="19" height="17" rx="3"/><path d="M9 4v16"/><path fill="#fff" stroke="none" d="M9 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3Z"/>"##;
-
 /// Lucide `scan` with its bottom-right corner swapped for a plus: capture an area of the viewport.
 pub const SCREENSHOT: &str = r##"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M18 15v6"/><path d="M15 18h6"/>"##;
 

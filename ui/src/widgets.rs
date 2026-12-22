@@ -86,12 +86,6 @@ pub fn css_ease(t: f32) -> f32 {
     bezier(0.25, 0.1, 0.25, 1.0, t)
 }
 
-/// CSS `ease-in`.
-#[allow(dead_code)] // part of the widget set, unused for now
-pub fn ease_in(t: f32) -> f32 {
-    bezier(0.42, 0.0, 1.0, 1.0, t)
-}
-
 /// CSS `ease-out`.
 pub fn ease_out(t: f32) -> f32 {
     bezier(0.0, 0.0, 0.58, 1.0, t)
@@ -378,7 +372,7 @@ mod tests {
         assert!((css_ease(0.5) - 0.8024).abs() < 5e-4, "{}", css_ease(0.5));
         let peak = (0..=100).map(|i| spring(i as f32 / 100.0)).fold(0.0f32, f32::max);
         assert!(peak > 1.05 && peak < 1.15, "{peak}");
-        assert!((ease_in(0.5) - 0.3153).abs() < 5e-4 && (ease_out(0.5) - 0.6847).abs() < 5e-4);
+        assert!((ease_out(0.5) - 0.6847).abs() < 5e-4, "{}", ease_out(0.5));
     }
 }
 
@@ -442,27 +436,6 @@ pub fn floating_panel(ui: &mut Ui, rect: Rect, t: &Theme, id_salt: &str) {
 
 pub fn cr(r: f32) -> CornerRadius {
     CornerRadius::same(r.round().clamp(0.0, 255.0) as u8)
-}
-
-/// A dashed rounded border (CSS `border: 1px dashed`).
-pub fn dashed_rect(painter: &Painter, rect: Rect, radius: f32, color: Color32) {
-    let r = rect.shrink(0.5);
-    let mut pts = vec![];
-    let rad = radius.min(r.width() / 2.0).min(r.height() / 2.0);
-    let arc = |c: Pos2, a0: f32, pts: &mut Vec<Pos2>| {
-        for i in 0..=8 {
-            let a = a0 + i as f32 / 8.0 * std::f32::consts::FRAC_PI_2;
-            pts.push(c + vec2(a.cos(), a.sin()) * rad);
-        }
-    };
-    use std::f32::consts::PI;
-    arc(pos2(r.right() - rad, r.top() + rad), -PI / 2.0, &mut pts);
-    arc(pos2(r.right() - rad, r.bottom() - rad), 0.0, &mut pts);
-    arc(pos2(r.left() + rad, r.bottom() - rad), PI / 2.0, &mut pts);
-    arc(pos2(r.left() + rad, r.top() + rad), PI, &mut pts);
-    pts.push(pts[0]);
-    let shapes = egui::Shape::dashed_line(&pts, Stroke::new(1.0, color), 3.0, 3.0);
-    painter.extend(shapes);
 }
 
 // ---------------------------------------------------------------- text
@@ -562,10 +535,6 @@ impl<'a> Pill<'a> {
             icon_right_rot: 0.0,
         }
     }
-    pub fn icon_right_rot(mut self, a: f32) -> Self {
-        self.icon_right_rot = a;
-        self
-    }
     pub fn primary(mut self) -> Self {
         self.kind = Kind::Primary;
         self
@@ -600,22 +569,6 @@ impl<'a> Pill<'a> {
     }
     pub fn enabled(mut self, e: bool) -> Self {
         self.enabled = e;
-        self
-    }
-    pub fn active(mut self, a: bool) -> Self {
-        self.active = a;
-        self
-    }
-    pub fn shadow(mut self) -> Self {
-        self.shadow = true;
-        self
-    }
-    /// `.btn.lg`
-    #[allow(dead_code)] // part of the widget set, unused for now
-    pub fn lg(mut self) -> Self {
-        self.height = 42.0;
-        self.pad = 20.0;
-        self.font = sans(14.0, 560);
         self
     }
 
@@ -749,25 +702,11 @@ impl IconBtn {
             overlay: None,
         }
     }
-    pub fn overlay(mut self, icon: impl Into<Icon>, opacity: f32) -> Self {
-        self.overlay = Some((icon.into(), opacity));
-        self
-    }
     /// Drive's header `.ghost` buttons: `transition: background 0.16s, color 0.16s`, no press.
     pub fn ghost(mut self) -> Self {
         self.secs = 0.16;
         self.curve = css_ease;
         self.press = 1.0;
-        self
-    }
-    /// Background and colour change at once on hover (no transition).
-    pub fn instant(mut self) -> Self {
-        self.secs = 0.0;
-        self.press = 1.0;
-        self
-    }
-    pub fn hover_color(mut self, c: Color32) -> Self {
-        self.hover_color = Some(c);
         self
     }
     pub fn size(mut self, s: f32) -> Self {
@@ -778,11 +717,6 @@ impl IconBtn {
         self.icon_size = s;
         self
     }
-    pub fn active(mut self, a: bool) -> Self {
-        self.active = a;
-        self
-    }
-    #[allow(dead_code)] // part of the widget set, unused for now
     pub fn enabled(mut self, e: bool) -> Self {
         self.enabled = e;
         self
@@ -926,9 +860,6 @@ impl<'a> SegOpt<'a> {
     pub fn label(label: &'a str) -> Self {
         Self { icon: None, label, badge: false, scale: 1.0 }
     }
-    pub fn icon(icon: impl Into<Icon>) -> Self {
-        Self { icon: Some(icon.into()), label: "", badge: false, scale: 1.0 }
-    }
     pub fn both(icon: impl Into<Icon>, label: &'a str) -> Self {
         Self { icon: Some(icon.into()), label, badge: false, scale: 1.0 }
     }
@@ -1024,62 +955,7 @@ fn badge(ui: &Ui, p: &Painter, id: Id, on: bool, c: Pos2, color: Color32) {
 
 // ---------------------------------------------------------------- toggle
 
-/// The Properties "Show edges" switch: 26×16 track, ink when on.
-#[allow(dead_code)] // part of the widget set, unused for now
-pub fn toggle(ui: &mut Ui, center: Pos2, salt: impl std::hash::Hash + std::fmt::Debug, on: &mut bool) -> Response {
-    let t = theme(ui.ctx());
-    let rect = Rect::from_center_size(center, vec2(28.0, 16.0));
-    let resp = ui.interact(rect.expand(4.0), ui.scope_id().with(("toggle", salt)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    if resp.clicked() {
-        *on = !*on;
-    }
-    let a = anim(ui, resp.id, *on, 0.2);
-    let p = ui.painter();
-    p.rect_filled(rect, cr(8.0), lerp_color(t.line2, t.accent, a));
-    let knob = pos2(rect.left() + 8.0 + a * 12.0, rect.center().y);
-    p.circle_filled(knob, 6.0, if *on { t.on_accent } else { t.surface });
-    resp
-}
-
 // ---------------------------------------------------------------- fields
-
-/// A frameless single-line text edit inside a caller-painted rect.
-#[allow(dead_code)] // part of the widget set, unused for now
-pub fn text_edit(ui: &mut Ui, rect: Rect, value: &mut String, hint: &str, font: FontId, color: Color32, hint_color: Color32) -> Response {
-    let edit = egui::TextEdit::singleline(value)
-        .frame(egui::Frame::NONE)
-        .font(font.clone())
-        .text_color(color)
-        .hint_text(egui::RichText::new(hint).font(font).color(hint_color))
-        .align(egui::Align2::LEFT_CENTER)
-        .margin(egui::Margin::ZERO);
-    ui.put(rect, edit)
-}
-
-/// `.field`: a 40px pill input with focus ring.
-#[allow(dead_code)] // part of the widget set, unused for now
-pub fn field(ui: &mut Ui, rect: Rect, value: &mut String, hint: &str) -> Response {
-    let t = theme(ui.ctx());
-    let p = ui.painter().clone();
-    let id = ui.scope_id().with(("field", rect.min.x as i32, rect.min.y as i32));
-    let focused = ui.ctx().memory(|m| m.has_focus(id.with("edit")));
-    let f = anim(ui, id.with("focus"), focused, 0.18);
-    if f > 0.0 {
-        p.rect_filled(rect.expand(3.0), cr(rect.height() / 2.0 + 3.0), alpha(t.accent_bg, f));
-    }
-    p.rect(rect, cr(rect.height() / 2.0), t.surface, Stroke::new(1.0, lerp_color(t.line2, t.muted, f)), StrokeKind::Inside);
-    let inner = rect.shrink2(vec2(16.0, 0.0));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).id_salt(id));
-    let edit = egui::TextEdit::singleline(value)
-        .id(id.with("edit"))
-        .frame(egui::Frame::NONE)
-        .font(sans(14.0, 500))
-        .text_color(t.text)
-        .hint_text(egui::RichText::new(hint).color(t.muted).font(sans(14.0, 500)))
-        .align(egui::Align2::LEFT_CENTER)
-        .margin(egui::Margin::ZERO);
-    child.put(inner, edit)
-}
 
 // ---------------------------------------------------------------- menus
 
@@ -1397,12 +1273,6 @@ pub fn child(ui: &mut Ui, rect: Rect, salt: impl std::hash::Hash + std::fmt::Deb
 /// Divider line.
 pub fn hline(p: &Painter, x0: f32, x1: f32, y: f32, color: Color32) {
     p.hline(x0..=x1, y, Stroke::new(1.0, color));
-}
-
-/// A small status dot as used by tab badges.
-#[allow(dead_code)] // part of the widget set, unused for now
-pub fn dot(p: &Painter, c: Pos2, r: f32, color: Color32) {
-    p.circle_filled(c, r, color);
 }
 
 pub fn now(ui: &Ui) -> f64 {

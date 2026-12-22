@@ -18,7 +18,7 @@ places parts and gives colours), around a solid whose volume has a closed form:
                           CONTEXT_DEPENDENT_SHAPE_REPRESENTATION, placements
   freecad_void            Open CASCADE processor header, BREP_WITH_VOIDS with an
                           ORIENTED_CLOSED_SHELL, colours on faces
-  freecad_bullet          SURFACE_OF_REVOLUTION side, a spherical cap over its pole bounded by a
+  freecad_dome            SURFACE_OF_REVOLUTION side, a spherical cap over its pole bounded by a
                           SEAM_CURVE, SURFACE_CURVE/SEAM_CURVE/PCURVE wrappers, a degenerate pole edge
   sphere_cut              a ball cut by a plane (more than half a ball, over a pole)
   offset_faces            OFFSET_SURFACE of a plane, a cylinder and a planar B-spline
@@ -550,9 +550,9 @@ def main():
 
     fixture("freecad_void", void_doc(), 27000.0 - 1000.0, colour="0.8 0.2 0.2")
 
-    # FreeCAD: a bullet: a turned side (SURFACE_OF_REVOLUTION of a line), a hemispherical cap
+    # FreeCAD: a round-ended cylinder: a turned side (SURFACE_OF_REVOLUTION of a line), a hemispherical cap
     # over its pole bounded by a seam, and a degenerate edge at the pole.
-    fixture("freecad_bullet", single_part("occ", "occ", "214", "Revolution", "mm", bullet), math.pi * 25 * 10 + 2 / 3 * math.pi * 125, heal="split|no length")
+    fixture("freecad_dome", single_part("occ", "occ", "214", "Revolution", "mm", dome), math.pi * 25 * 10 + 2 / 3 * math.pi * 125, heal="split|no length")
 
     # A ball of radius 10 cut by the plane z = -6: more than half a ball, over a pole.
     fixture("sphere_cut", single_part("sw", "sw214", "214", "ball", "mm", sphere_cut), math.pi * (4000 / 3 - 16 * 26 / 3), heal="split")
@@ -619,7 +619,7 @@ def main():
     print("wrote %d fixtures to %s" % (len(OUT), out))
 
 
-def bullet(s):
+def dome(s):
     rad, h = 5.0, 10.0
     p0, p1, pole = (rad, 0.0, 0.0), (rad, 0.0, h), (0.0, 0.0, h + rad)
     v0, v1, vp = s.vertex(p0), s.vertex(p1), s.vertex(pole)

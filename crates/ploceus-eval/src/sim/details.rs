@@ -7,7 +7,7 @@ use super::{Measured, Sim, g, named};
 use crate::Ev;
 use crate::value::{PartRef, Value};
 use ploceus_geom::{Frame, Surface, Vec3};
-use ploceus_kernel::{Body, FaceId, ray_hits};
+use ploceus_kernel::{Body, ray_hits};
 use ploceus_lang::ast::{Arg, Expr, ExprKind, Item};
 use ploceus_lang::units::Dim;
 
@@ -369,13 +369,5 @@ fn direction(ev: &Ev, e: &Expr) -> Result<Vec3, String> {
             acc.try_normalized().ok_or_else(|| "not a direction".to_string())
         }
         _ => Err("`toward` is a direction like +x or -z".into()),
-    }
-}
-
-#[allow(dead_code)]
-fn face_normal(b: &Body, f: FaceId) -> Option<Vec3> {
-    match b.surface_of(f) {
-        Surface::Plane { frame } => Some(if b.faces[f.ix()].sense { frame.z } else { -frame.z }),
-        _ => None,
     }
 }
