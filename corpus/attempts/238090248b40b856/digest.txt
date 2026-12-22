@@ -1,0 +1,111 @@
+t … along -y            +10,725.8 mm³  [x -75..75, y -12..-9.6, z 78..108]
+  ease   chamfer 0.5 on 8 edges                                 −43.6 mm³
+  hooks  snap_hook w10 arm 1.2x7.2 overlap 0.5 (1.7% strain), reaches 8.47 out, pulls off by hand (45 degree holding face) on face.bottom (facing +y) at … toward +x mirror +x x2, mirrored          +214 mm³  [x -66.5..66.5, y -9.6..-1.13, z 88..98]
+
+part umbrella (reference): 102 x 24 x 88.5 mm (x -51..51, y -45..-21, z -40..48.5), 73,911.6 mm³, 3 faces
+  crook  sweep circle d24 along path of 4 points   +73,911.6 mm³  [x -51..51, y -45..-21, z -40..48.5]
+
+checks
+  pass  single_solid(plate)  [C0101]
+  pass  single_solid(cradle)  [C0101]
+  pass  single_solid(cover)  [C0101]
+  pass  min_wall(plate) >= 1.6  (min_wall(plate) is 4.8 mm, between `body.side(-z)` and `seat.floor` near (5.1, -3.3, 2.4))  [C0201]
+  pass  latched(cover.hooks, plate)  (`cover.hooks` x2 latched on `plate`: each holding face has `plate` 0.35 mm behind it, toward the root, over 0.3 mm of its 0.5 mm catch; its 45 deg holding face lets it pull off)  [C0107]
+  pass  snap_strain(cover.hooks) <= 0.02  (snap_strain(cover.hooks) is 0.0174 (1.74% at the root of a 1.2 × 7.2 mm arm bent 0.5 mm; PETG allows 0.75% over and over across the layers; 10.4 N to bend it, 11.1 N to push it on, 19.3 N to pull it off; PETG printed on its -y side (`print: -y`)); the arm runs across the layers (print up), so it bends the layer bond and allows only 0.75% strain: lay it flat so it runs along the layers)  [C0307]
+  pass  assembles(cradle, plate)  (`cradle` goes into place past `plate` in 1 move: in from +y (60 mm along -y). (Out: out toward +y (clear after 60 mm); searched 1 poses in 4 ms))  [C0110]
+  pass  fits_bed(plate, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `cover` slide along -y, 0..25 mm: see W0570
+note[N0301] snaps: `cover` comes off `plate` toward -y past a catch 0.35 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0307] snap hooks: `cover.hooks` x2: arm 1.2 thick, 10 wide, 7.2 long out along +y, bending toward -x as it goes on; catch 0.5 mm toward +x, its holding … [more: --detail N0307]
+note[N0202] bill of materials: make plate (292 g PETG, 229.9 cm³), cradle (62.3 g PETG, 49.1 cm³), cover (13.8 g PETG, 10.9 cm³); not made here (reference) umbrella
+note[N0111] sharp outside edges running into the rounds on `cradle`: 4 (4 along x [x -13..13, y 0, z 69] [x -13..13, y 0, z 5] [x -13..13, y -4.9, z 69] [x -13..13, y -4.9, z 5])
+note[N0110] gaps between parts: `plate` to `cradle` 0.1 mm at the closest, near (12.3, -5, 9.8); `plate` touches `cover` over x -75..75, y -9.6, z 78..108; … [more: --detail N0110]
+note[N0610] print: `plate` (2376.1 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `plate` lies on its -z side as modelled: 176 x 58.5 x 118 mm, 1296 mm² on the bed; needs support under 12 faces (2376.1 mm²): `pegs.side[1]` … [more: --detail N0604]
+note[N0604] print: `cradle` lies on its -x side (`print: -x`): 60 x 64 x 30 mm, 1054.2 mm² on the bed; needs support under 1 face (297.5 mm²): `soft2.face` … [more: --detail N0604]
+note[N0604] print: `cover` lies on its -y side (`print: -y`): 150 x 30 x 10.9 mm, 4294 mm² on the bed; needs no support
+note[N0602] material: `plate` PETG 292 g solid, about 93.2 g printed, 30.52 m of filament; `cradle` PETG 62.3 g solid, about 20.7 g printed, 6.77 m of … [more: --detail N0602]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 6 pairs of parts for overlap (0 overlap); 1 joint through … [more: --detail N0100]
+
+problems
+error[E0515] plate.screws: face `recess.floor` no longer exists (`recess.floor` faces +y)
+  --> design.weave:44:42
+   |  screws = cut hole(d: 4.6, csk: 9.6) on recess.floor at [{x: -screw_x}, {x: screw_x}] through
+   |                                         ^^^^^^^^^^^^
+   = fix: a later feature covered or cut it away; over its middle the face facing the same way is now `body.bottom` (12 mm further out): write `on body.bottom`, or place this feature before the one that removed it (`body.bottom` faces +y)
+warning[W0751] cradle: `cradle` lying on its -x side needs support under 297.5 mm²: `soft2.face` overhangs at 75 deg from upright (45 prints), 297.5 mm² at [x -15..-14, y -59.4..-0.3, z 5.6..68.4]
+  --> design.weave:56:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0586] cover.hooks: the snap hook `cover.hooks` strains 1.74% at its root going on, more than PETG takes even once (1.13% with the arm across the layers): it cracks the first time it snaps in
+  --> design.weave:65:3
+   = fix: print the part lying on a side so the arm runs along the layers (`part cover print: -z …`), or make the arm longer (`l: 9.5`), thinner (`t: 0.7`), or the catch shallower (`overlap: 0.31`)
+warning[W0570] cover: `cover` runs into `plate` from 0.08 mm (free up to there) to 7.88 mm, free again after (6.15 mm³ at most): `cover.hooks` against `plate.body` within [x 66.15..66.5, y -4.83..-3.48, z 88..98]; `cover.hooks` against `plate.body` within [x -66.5..-66.15, y -4.83..-3.48, z 88..98]; free on both sides, but too big to be a snap: 10 mm the way it moves, where a catch is 2 mm at most
+  --> design.weave:73:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`
+summarised: the full digest is 11151 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 8 checks pass; first error[E0515] plate.screws; fix: a later feature covered or cut it away; over its middle the face facing the same way is now `body.bottom` (12 mm further out): write `on body.bottom`, or place …; all of them, with fixes, under `problems` above
+entry_hook: Wall holder for an umbrella and dog leashes, screws hidden behind a snap-on cover
+built in 815 ms, 4 parts, 1 error, 3 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0515 plate.screws, W0751 cradle, W0586 cover.hooks, W0570 cover (each with its fix under `problems` at the end)
+
+part plate (PETG): 176 x 58.545 x 118 mm (x -88..88, y -58.545..0, z 0..118), 229,934 mm³, 77 faces, 3 holes or loops through
+  screws   hole d4.6 csk d9.6                                FAILED (see problems)
+  (11 more features built; --detail plate lists them)
+
+part cradle (PETG): 30 x 60 x 64 mm (x -15..15, y -60..0, z 5..69), 49,075.7 mm³, 56 faces
+  u      polygon 12 points h30 at … along +x     +49,597.3 mm³  [x -15..15, y -60..0, z 5..69]
+  soft   fillet 2 on 18 edges                       −260.8 mm³
+  soft2  fillet 2 on 18 edges                       −260.8 mm³
+
+part cover (PETG): 150 x 10.866 x 30 mm (x -75..75, y -12..-1.134, z 78..108), 10,896.3 mm³, 34 faces
+  face   rounded_box 150x30x2.4 r6 at … along -y            +10,725.8 mm³  [x -75..75, y -12..-9.6, z 78..108]
+  ease   chamfer 0.5 on 8 edges                                 −43.6 mm³
+  hooks  snap_hook w10 arm 1.2x7.2 overlap 0.5 (1.7% strain), reaches 8.47 out, pulls off by hand (45 degree holding face) on face.bottom (facing +y) at … toward +x mirror +x x2, mirrored          +214 mm³  [x -66.5..66.5, y -9.6..-1.13, z 88..98]
+
+part umbrella (reference): 102 x 24 x 88.5 mm (x -51..51, y -45..-21, z -40..48.5), 73,911.6 mm³, 3 faces
+  crook  sweep circle d24 along path of 4 points   +73,911.6 mm³  [x -51..51, y -45..-21, z -40..48.5]
+
+checks
+  pass  single_solid(plate)  [C0101]
+  pass  single_solid(cradle)  [C0101]
+  pass  single_solid(cover)  [C0101]
+  pass  min_wall(plate) >= 1.6  (min_wall(plate) is 4.8 mm, between `body.side(-z)` and `seat.floor` near (5.1, -3.3, 2.4))  [C0201]
+  pass  latched(cover.hooks, plate)  (`cover.hooks` x2 latched on `plate`: each holding face has `plate` 0.35 mm behind it, toward the root, over 0.3 mm of its 0.5 mm catch; its 45 deg holding face lets it pull off)  [C0107]
+  pass  snap_strain(cover.hooks) <= 0.02  (snap_strain(cover.hooks) is 0.0174 (1.74% at the root of a 1.2 × 7.2 mm arm bent 0.5 mm; PETG allows 0.75% over and over across the layers; 10.4 N to bend it, 11.1 N to push it on, 19.3 N to pull it off; PETG printed on its -y side (`print: -y`)); the arm runs across the layers (print up), so it bends the layer bond and allows only 0.75% strain: lay it flat so it runs along the layers)  [C0307]
+  pass  assembles(cradle, plate)  (`cradle` goes into place past `plate` in 1 move: in from +y (60 mm along -y). (Out: out toward +y (clear after 60 mm); searched 1 poses in 3 ms))  [C0110]
+  pass  fits_bed(plate, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `cover` slide along -y, 0..25 mm: see W0570
+note[N0301] snaps: `cover` comes off `plate` toward -y past a catch 0.35 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0307] snap hooks: `cover.hooks` x2: arm 1.2 thick, 10 wide, 7.2 long out along +y, bending toward -x as it goes on; catch 0.5 mm toward +x, its holding … [more: --detail N0307]
+note[N0202] bill of materials: make plate (292 g PETG, 229.9 cm³), cradle (62.3 g PETG, 49.1 cm³), cover (13.8 g PETG, 10.9 cm³); not made here (reference) umbrella
+note[N0111] sharp outside edges running into the rounds on `cradle`: 4 (4 along x [x -13..13, y 0, z 69] [x -13..13, y 0, z 5] [x -13..13, y -4.9, z 69] [x -13..13, y -4.9, z 5])
+note[N0110] gaps between parts: `plate` to `cradle` 0.1 mm at the closest, near (12.3, -5, 9.8); `plate` touches `cover` over x -75..75, y -9.6, z 78..108; … [more: --detail N0110]
+note[N0610] print: `plate` (2376.1 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `plate` lies on its -z side as modelled: 176 x 58.5 x 118 mm, 1296 mm² on the bed; needs support under 12 faces (2376.1 mm²): `pegs.side[1]` … [more: --detail N0604]
+note[N0604] print: `cradle` lies on its -x side (`print: -x`): 60 x 64 x 30 mm, 1054.2 mm² on the bed; needs support under 1 face (297.5 mm²): `soft2.face` … [more: --detail N0604]
+note[N0604] print: `cover` lies on its -y side (`print: -y`): 150 x 30 x 10.9 mm, 4294 mm² on the bed; needs no support
+note[N0602] material: `plate` PETG 292 g solid, about 93.2 g printed, 30.52 m of filament; `cradle` PETG 62.3 g solid, about 20.7 g printed, 6.77 m of … [more: --detail N0602]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 6 pairs of parts for overlap (0 overlap); 1 joint through … [more: --detail N0100]
+
+problems
+error[E0515] plate.screws: face `recess.floor` no longer exists (`recess.floor` faces +y)
+  --> design.weave:44:42
+   |  screws = cut hole(d: 4.6, csk: 9.6) on recess.floor at [{x: -screw_x}, {x: screw_x}] through
+   |                                         ^^^^^^^^^^^^
+   = fix: a later feature covered or cut it away; over its middle the face facing the same way is now `body.bottom` (12 mm further out): write `on body.bottom`, or place this feature before the one that removed it (`body.bottom` faces +y)
+warning[W0751] cradle: `cradle` lying on its -x side needs support under 297.5 mm²: `soft2.face` overhangs at 75 deg from upright (45 prints), 297.5 mm² at [x -15..-14, y -59.4..-0.3, z 5.6..68.4]
+  --> design.weave:56:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0586] cover.hooks: the snap hook `cover.hooks` strains 1.74% at its root going on, more than PETG takes even once (1.13% with the arm across the layers): it cracks the first time it snaps in
+  --> design.weave:65:3
+   = fix: print the part lying on a side so the arm runs along the layers (`part cover print: -z …`), or make the arm longer (`l: 9.5`), thinner (`t: 0.7`), or the catch shallower (`overlap: 0.31`)
+warning[W0570] cover: `cover` runs into `plate` from 0.08 mm (free up to there) to 7.88 mm, free again after (6.15 mm³ at most): `cover.hooks` against `plate.body` within [x 66.15..66.5, y -4.83..-3.48, z 88..98]; `cover.hooks` against `plate.body` within [x -66.5..-66.15, y -4.83..-3.48, z 88..98]; free on both sides, but too big to be a snap: 10 mm the way it moves, where a catch is 2 mm at most
+  --> design.weave:73:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`
+summarised: the full digest is 11151 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 8 checks pass; first error[E0515] plate.screws; fix: a later feature covered or cut it away; over its middle the face facing the same way is now `body.bottom` (12 mm further out): write `on body.bottom`, or place …; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 68 ms)
+wrote b.png (1 view, drawn on the CPU in 98 ms)

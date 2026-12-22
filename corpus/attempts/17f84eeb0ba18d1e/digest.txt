@@ -1,0 +1,20 @@
+built in 6 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0106 h (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `h` is not a clause
+  --> design.weave:37:101
+   |  cheeks = add polygon([-2.4, 0], [sh + 1, 0], [sh + 1, ht], [-2.5, ht], [-lr, ht - 2], [-lr, 2.1]) h: 2 * y2 at {x: 0, y: y2, z: 0} along -y
+   |                                                                                                    ^
+   = fix: sizes go inside the shape's parentheses: `cut box(20, 10, h: 5) on …`, `hole(d: 3, depth: 6)`
+error[E0106] `h` is not a clause
+  --> design.weave:46:95
+   |  cheeks = add polygon([-back - 1, 0], [nose, 0], [nose, zk + zc], [xt, ht], [-back - 1, ht]) h: ear_t at [{x: 0, y: y4, z: 0}, {x: 0, y: -y3, z: 0}] along -y
+   |                                                                                              ^
+   = fix: sizes go inside the shape's parentheses: `cut box(20, 10, h: 5) on …`, `hole(d: 3, depth: 6)`
+end: 2 errors, 0 warnings; first error[E0106] h; fix: sizes go inside the shape's parentheses: `cut box(20, 10, h: 5) on …`, `hole(d: 3, depth: 6)`; all of them, with fixes, under `problems` above
+
+real	0m0.016s
+user	0m0.002s
+sys	0m0.001s

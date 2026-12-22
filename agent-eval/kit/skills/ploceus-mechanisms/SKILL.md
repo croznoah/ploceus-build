@@ -16,9 +16,13 @@ Each of these is a shape like `box`: `add` or `cut` it, place it `on` a face or 
 | `bevel_gear(teeth: , module: , mate: , face: )` | `mate:` the other gear's teeth (90 deg shafts), or `cone:` its pitch cone angle; `shaft:` another shaft angle |
 | `rack(teeth: , module: , h: )` | pitch line along its x through the point it is placed at, teeth toward +y; `back:` the solid behind the roots |
 | `worm(module: , d: , l: )` | a screw along its z; `starts:` 1 to 6, `left: true`. Its note gives the wheel that runs with it (a helical gear) |
-| `ring_gear(teeth: , module: , h: )` | internal teeth; `rim:` the outside diameter |
+| `ring_gear(teeth: , module: , h: )` | internal teeth; `rim:` how thick the ring is outside its teeth's roots (default 2.5 modules); the digest gives the outside diameter |
 
-All take `pressure:` (default 20 deg). Write `check meshes(a.g, b.g)` for each pair that runs together: it checks module, pressure angle, hands, the centre distance (or apexes, or the worm's lead angle), that teeth go into spaces, and reports the contact ratio and backlash. When it fails it says what to change, for example the `spin` that puts a tooth into a space.
+All take `pressure:` (default 20 deg), and all but the worm take `backlash: 0.15`: the teeth made that much thinner at the pitch circle, the play printed teeth need (both gears' add up, so give it to one of a pair; without it the teeth touch and the motion check says so).
+
+A gear that rides on a turning part and rolls round another (a planet on its carrier): `planet hinge +z at {…} on carrier follows carrier ratio -n_ring / n_planet`; with the ring still, the sun `follows carrier ratio 1 + n_ring / n_sun`. Every moving gear is checked against every other over the whole range.
+
+Write `check meshes(a.g, b.g)` for each pair that runs together: it checks module, pressure angle, hands, the centre distance (or apexes, or the worm's lead angle), that teeth go into spaces, and reports the contact ratio and backlash. When it fails it says what to change, for example the `spin` that puts a tooth into a space.
 
 ## Springs
 

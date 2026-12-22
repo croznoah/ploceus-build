@@ -9,7 +9,7 @@ use ploceus_kernel::*;
 use ploceus_kernel_testmods::timing;
 
 fn outline(z: usize, m: f64) -> Profile {
-    gearing::outline(z, &ToothForm { z: z as f64, m, alpha: 20f64.to_radians(), add: m, ded: 1.25 * m }).unwrap()
+    gearing::outline(z, &ToothForm { z: z as f64, m, alpha: 20f64.to_radians(), add: m, ded: 1.25 * m, thin: 0.0 }).unwrap()
 }
 
 /// The same gear the slow way: band ∪ the gear above, by boolean.

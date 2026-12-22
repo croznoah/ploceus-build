@@ -588,6 +588,8 @@ impl Ev {
                 .zip(dirs)
                 .map(|(p, dir)| {
                     let start = match radial_from {
+                        // A screw head sits at the point given, and the hole runs in from there.
+                        _ if matches!(sh.kind, ShapeKind::Hole { .. }) => p,
                         Some((c, out)) => {
                             let c = p - dir * (p - c).dot(dir);
                             if out { c } else { c - dir * (2.0 * free_through) }
@@ -624,6 +626,9 @@ impl Ev {
             if matches!(sh.kind, ShapeKind::Pocket { .. }) {
                 return Err(Fail::D(Diag::error("E0539", "a pocket follows its face and cannot be spun", *ss).fix("cut a box or rounded_box of the size you want, with `spin`")));
             }
+            // (A cutter's own z points back against its `along` direction: turned the other way
+            // about that, so a socket and the shaft in it turn alike.)
+            let a = if free && matches!(mode, Mode::Cut | Mode::Intersect) { -a } else { a };
             let (s_, c_) = a.sin_cos();
             for (fr, _) in frames.iter_mut() {
                 *fr = Frame { origin: fr.origin, x: fr.x * c_ + fr.y * s_, y: fr.y * c_ - fr.x * s_, z: fr.z };
@@ -1209,13 +1214,19 @@ impl Ev {
         if frames.len() > 1 {
             // (Copies turned about an axis through their own origin differ in the way they face.)
             let same = |a: &Frame, b: &Frame| (a.origin - b.origin).length() < 1e-6 && a.z.dot(b.z) > 1.0 - 1e-9 && (repeat.is_none() || a.x.dot(b.x) > 1.0 - 1e-9);
-            let dup: Vec<usize> = (1..frames.len()).filter(|&i| (0..i).any(|j| same(&frames[i].0, &frames[j].0))).map(|i| i + 1).collect();
+            // (A mirror turns a shape drawn off its own origin over to the other side of it.)
+            let here = |i: usize, j: usize| insts.get(i).zip(insts.get(j)).is_none_or(|(a, b)| (a.centroid - b.centroid).length() < 1e-6);
+            let dup: Vec<usize> = (1..frames.len()).filter(|&i| (0..i).any(|j| same(&frames[i].0, &frames[j].0) && here(i, j))).map(|i| i + 1).collect();
             if !dup.is_empty() {
                 let list = dup.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
                 self.diags.push(
                     Diag::warning("W0515", format!("copies {list} of `{name}` sit exactly on earlier copies: {} of the x{} are real", frames.len() - dup.len(), frames.len()), span)
                         .path(format!("{}.{name}", pm.name))
-                        .fix("points you write are used on every face the feature is placed on; to put one at the middle of each face leave out `at`, or write a feature per face"),
+                        .fix(if mirror.is_some() && targets.len() < 2 {
+                            "the mirror puts them back where they were: what is written lies across its plane (the middle of the part's first shape, square to that axis), or both sides are written already. Leave out `mirror`, or write one side only"
+                        } else {
+                            "points you write are used on every face the feature is placed on; to put one at the middle of each face leave out `at`, or write a feature per face"
+                        }),
                 );
             }
         }
@@ -1291,7 +1302,9 @@ impl Ev {
                 self.diags.push(
                     Diag::warning("W0510", format!("`{name}` does not change the part"), span)
                         .path(format!("{}.{name}", pm.name))
-                        .fix(if cutting { "the cutter misses the body: check `on`/`at` and the depth" } else { "the added shape lies inside the body" }),
+                        .fix(if cutting && on.is_none() && !free && frames.iter().any(|(f, _)| crate::inside_body(&new_body, f.origin - f.z * 0.5)) {
+                            "a cut placed by `at` alone stands at its point and reaches up (+z), away from the body here: add `along -z`, or put it `on` the face it goes into"
+                        } else if cutting { "the cutter misses the body: check `on`/`at` and the depth" } else { "the added shape lies inside the body" }),
                 );
             } else if let Some((message, fix)) = contact {
                 self.diags.push(Diag::warning("W0536", message, span).path(format!("{}.{name}", pm.name)).fix(fix));
@@ -3193,7 +3206,11 @@ impl Ev {
             return Ok(out);
         }
         let Value::Faces(pr, feat, roles) = v else {
-            return Err(Fail::D(Diag::error("E0512", format!("expected a face like `body.top`, got {}", v.describe()), s)));
+            let d = Diag::error("E0512", format!("expected a face like `body.top`, got {}", v.describe()), s);
+            return Err(Fail::D(match v {
+                Value::Feature(..) => d.fix("name one of its faces: `.top`, `.bottom`, `.side(+x)`; `.outside` for a round side"),
+                _ => d,
+            }));
         };
         if let PartRef::Other(k) = *pr {
             // A part's first feature may stand on another part's face: a phone in a stand's

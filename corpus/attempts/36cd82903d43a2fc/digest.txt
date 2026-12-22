@@ -1,0 +1,30 @@
+part spring {
+  coil = sweep(circle(d: 2), along: helix(d: 16, pitch: 5, turns: 6)) at {x: 70, y: 0, z: 0}
+}
+check water_held(mug) >= 350 ml     // what it holds as it stands, every cut and handle included
+```
+
+Faces: `name.bottom` (the start), `name.top` (the end: place things on it, `knob = add cylinder(d: 6, h: 4) on handle.top`), and the sides named after the outline's own sides (`name.side` for a circle; `side(+x)` and so on for a rect, as drawn in the outline). Errors: a path bending tighter than the outline reaches (E0520 "bends tighter"): use larger radii or a smaller outline.
+/docs/ploceus-freeform/SKILL.md:50:A guide rail: `loft(circle(d: 30), rect(20, 20, r: 4), h: 60, rail: path([15, 0, 0], [18, 0, 25], [10, 0, 60], smooth: true))` scales the outline at every height (ab
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 , (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a value, found `,`
+  --> design.weave:23:50
+   |  nose = fillet edges(lug.side(-y), lug.side(+x)), edges(lug.side(-y), lug.side(-x)) 5
+   |                                                 ^
+end: 1 error, 0 warnings; first error[E0101] ,; all of them, with fixes, under `problems` above
+nothing to render
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 , (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a value, found `,`
+  --> design.weave:23:50
+   |  nose = fillet edges(lug.side(-y), lug.side(+x)), edges(lug.side(-y), lug.side(-x)) 5
+   |                                                 ^
+end: 1 error, 0 warnings; first error[E0101] ,; all of them, with fixes, under `problems` above
+nothing to render

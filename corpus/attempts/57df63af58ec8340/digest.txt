@@ -1,0 +1,96 @@
+rc 1
+yarn_winder: Table-clamped hand-crank yarn winder, 1:4 planetary step-up
+built in 6209 ms, 19 parts, 1 error, 25 warnings; 1 of 4 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 housing.edge, W0520 table, W0630 housing, W0750 housing, W0751 housing, W0752 housing and 17 more (each with its fix under `problems` at the end)
+untested: nothing is modelled in `spool.hollow` 36 x 70.8 x 36 mm, `handle.bore` 5.5 x 37 x 5.5 mm, `handle.head` 10 x 7 x 10 mm, `clamp_knob.grips` 8.5 x 3 x 10.3 to 6.5 x 6.5 x 10.3 mm x8, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part table (reference): 260 x 180 x 30 mm (x -130..130, y 0..180, z -30..0), 1,404,000 mm³, 6 faces
+  top  box 260x180x30 at …    +1,404,000 mm³  [x -130..130, y 0..180, z -30..0]
+
+part housing (PETG): 266.75 x 61 x 266.75 mm (x -133.375..133.375, y -17..44, z -73.375..193.375), 1,308,891 mm³, 689 faces, 2 holes or loops through
+  edge     chamfer                                           not built yet (see problems)
+  (12 more features built; --detail housing lists them)
+
+part carrier (PETG): 74 x 30.2 x 74 mm (x -37..37, y -27.2..3, z 23..97), 44,579.2 mm³, 24 faces, stays on `pin_1`, `pin_2`, `pin_3` and 2 more as modelled
+  (7 more features built; --detail carrier lists them)
+
+part pin_0 (reference): 5 x 20 x 5 mm (x -2.5..2.5, y -5..15, z 57.5..62.5), 392.7 mm³, 3 faces
+  rod  cylinder d5 h20 at … along +y        +392.7 mm³  [x -2.5..2.5, y -5..15, z 57.5..62.5]
+
+part sun (PETG): 30 x 36.5 x 29.705 mm (x -15..15, y 3.3..39.8, z 45.148..74.852), 10,037 mm³, 521 faces
+  (6 more features built; --detail sun lists them)
+
+part planet_1 (PETG): 29.705 x 12.6 x 30 mm (x 12.148..41.852, y 3.3..15.9, z 45..75), 6,444.4 mm³, 509 faces, 1 hole or loop through
+  (3 more features built; --detail planet_1 lists them)
+
+part pin_1 (reference): 5 x 20 x 5 mm (x 24.5..29.5, y -5..15, z 57.5..62.5), 392.7 mm³, 3 faces
+  rod  cylinder d5 h20 at … along +y        +392.7 mm³  [x 24.5..29.5, y -5..15, z 57.5..62.5]
+
+part planet_2 (PETG): 29.705 x 12.6 x 30 mm (x -28.352..1.352, y 3.3..15.9, z 68.383..98.383), 6,444.4 mm³, 509 faces, 1 hole or loop through
+  (3 more features built; --detail planet_2 lists them)
+
+part pin_2 (reference): 5 x 20 x 5 mm (x -16..-11, y -5..15, z 80.883..85.883), 392.7 mm³, 3 faces
+  rod  cylinder d5 h20 at … along +y        +392.7 mm³  [x -16..-11, y -5..15, z 80.88..85.88]
+
+part planet_3 (PETG): 29.705 x 12.6 x 30 mm (x -28.352..1.352, y 3.3..15.9, z 21.617..51.617), 6,444.4 mm³, 509 faces, 1 hole or loop through
+  (3 more features built; --detail planet_3 lists them)
+
+part pin_3 (reference): 5 x 20 x 5 mm (x -16..-11, y -5..15, z 34.117..39.117), 392.7 mm³, 3 faces
+  rod  cylinder d5 h20 at … along +y        +392.7 mm³  [x -16..-11, y -5..15, z 34.12..39.12]
+
+part lid (PETG): 102 x 6.8 x 102 mm (x -51..51, y 16.2..23, z 9..111), 47,557.8 mm³, 10 faces, 5 holes or loops through
+  (4 more features built; --detail lid lists them)
+
+part spool (PETG): 84 x 95 x 84 mm (x -42..42, y 24..119, z 18..102), 59,801.6 mm³, 23 faces, 1 hole or loop through
+  (6 more features built; --detail spool lists them)
+
+part crank (PETG): 30 x 12 x 95 mm (x -15..15, y -30.5..-18.5, z 45..140), 22,062.8 mm³, 16 faces, 1 hole or loop through
+  (6 more features built; --detail crank lists them)
+
+part handle (PETG): 26 x 37 x 26 mm (x -13..13, y -68..-31, z 117..143), 18,143.3 mm³, 10 faces, 1 hole or loop through
+  (4 more features built; --detail handle lists them)
+
+part clamp_bolt (reference): 15.011 x 13 x 65.3 mm (x -7.506..7.506, y 15.5..28.5, z -98.3..-33), 3,791.6 mm³, 10 faces
+  (2 features built; --detail clamp_bolt lists them)
+
+part clamp_nut (reference): 15.011 x 13 x 6.5 mm (x -7.506..7.506, y 15.5..28.5, z -49..-42.5), 608.1 mm³, 9 faces, 1 hole or loop through
+  (2 features built; --detail clamp_nut lists them)
+
+part clamp_pad (PETG): 28 x 28 x 9 mm (x -14..14, y 8..36, z -39..-30), 5,232.6 mm³, 5 faces
+  (2 more features built; --detail clamp_pad lists them)
+
+part clamp_knob (PETG): 39.083 x 39.083 x 10.3 mm (x -19.542..19.542, y 2.458..41.542, z -99..-88.7), 10,025.9 mm³, 29 faces, 1 hole or loop through
+  (4 more features built; --detail clamp_knob lists them)
+
+checks
+  pass  1 + n_ring / n_sun == 4  [C0001]
+  pass  single_solid(housing, carrier, sun, lid, spool, crank, handle)  [C0101]
+  pass  min_wall(housing, carrier, lid, spool, crank) >= 1  (min_wall(housing, carrier, lid, spool, crank) is 1 mm in `carrier` (thinnest of 5 parts; `housing` 2.3 mm, `lid` 1.9 mm, `spool` 2.06 mm, `crank` 1.6 mm), between `plate.bottom` and `pins.opening[1]` near (29.2, -5.5, 58.8))  [C0201]
+  FAIL  fits_bed(housing, spool, bed: size(220, 220, 250))  (housing is 266.75 x 61 x 266.75 mm (266.75 x 266.75 x 61 mm with its +y side down))  [C0102]
+note[N0655] comes apart: `clamp_nut` comes off `housing` in two moves: up 8 mm, then toward +x (it goes on the other way round: toward -x, then down 8 mm)
+note[N0102] stands on the table (z -99) on: `clamp_knob.body` within x -19.5..19.5, y 2.5..41.5; `clamp_knob.pocket` within x -7.6..7.6, y 15.4..28.6; `clamp_knob.grips` (8 copies) within x -19.5..19.5, y 2.5..41.5
+note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `planet_2`, `planet_3`, `lid`, `spool` and 3 more stay on (check one with `check moves(part, load: …)`)
+note[N0201] hardware: 4x M3x12 socket at `lid.screws`: 12 mm long from under the head; bites into nothing in the design, its tip 8 mm out past the far side of the 4 mm stack it passes through
+note[N0201] hardware: 1x M4x16 socket at `crank.screw`: 16 mm long from under the head; thread 12.7 mm into `carrier`
+note[N0201] hardware: 1x M4x16 socket at `spool.screw`: 16 mm long from under the head; thread 7.6 mm into `sun`
+note[N0201] hardware: 1x M5x40 socket at `handle.bore`: 40 mm long from under the head; thread 9.5 mm into `crank`
+note[N0202] bill of materials: make housing (1662.3 g PETG, 1308.9 cm³), carrier (56.6 g PETG, 44.6 cm³), sun (12.7 g PETG, 10 cm³), planet_1 (8.2 g PETG, 6.4 … [more: --detail N0202]
+note[N0110] gaps between parts: `table` to `lid` 9 mm at the closest, near (-0.5, 23, 4.5); `table` touches `clamp_pad` over x -14..14, y 8..36, z -30; … [more: --detail N0110]
+note[N0101] hollows with nothing modelled in them: `spool.hollow` 36 x 70.8 x 36 mm, `handle.bore` 5.5 x 37 x 5.5 mm, `handle.head` 10 x 7 x 10 mm, … [more: --detail N0101]
+note[N0650] gears: `housing.ring` ring gear 54 teeth, module 1.5, pressure 20 deg: pitch d 81, tip d 78, root d 84.75, base d 76.12, outside d 266.8; a pinion inside runs on centres m(z_ring − z_pinion)/2
+note[N0650] gears: `sun.teeth` spur gear 18 teeth, module 1.5, pressure 20 deg: pitch d 27, tip d 30, root d 23.25, base d 25.37
+note[N0650] gears: `planet_1.teeth` spur gear 18 teeth, module 1.5, pressure 20 deg: pitch d 27, tip d 30, root d 23.25, base d 25.37
+note[N0650] gears: `planet_2.teeth` spur gear 18 teeth, module 1.5, pressure 20 deg: pitch d 27, tip d 30, root d 23.25, base d 25.37
+note[N0650] gears: `planet_3.teeth` spur gear 18 teeth, module 1.5, pressure 20 deg: pitch d 27, tip d 30, root d 23.25, base d 25.37
+note[N0610] print: `clamp_knob` (96.3 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `housing` lies on its +y side (`print: +y`): 266.7 x 266.7 x 61 mm, 480 mm² on the bed; needs support under 4 faces (54953.8 mm²): … [more: --detail N0604]
+note[N0604] print: `carrier` lies on its -y side (`print: -y`): 74 x 74 x 30.2 mm, 160.8 mm² on the bed; needs support under 3 faces (4123.5 mm²): … [more: --detail N0604]
+note[N0604] print: `sun` lies on its +y side (`print: +y`): 30 x 29.7 x 36.5 mm, 115.8 mm² on the bed; needs support under 3 faces (430.6 mm²): `teeth.top` a … [more: --detail N0604]
+note[N0604] print: `planet_1` lies on its +y side (`print: +y`): 29.7 x 30 x 12.6 mm, 89.3 mm² on the bed; needs support under 1 face (443.3 mm²): `teeth.top` … [more: --detail N0604]
+note[N0604] print: `planet_2` lies on its +y side (`print: +y`): 29.7 x 30 x 12.6 mm, 89.3 mm² on the bed; needs support under 1 face (443.3 mm²): `teeth.top` … [more: --detail N0604]
+note[N0604] print: `planet_3` lies on its +y side (`print: +y`): 29.7 x 30 x 12.6 mm, 89.3 mm² on the bed; needs support under 1 face (443.3 mm²): `teeth.top` … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -y side (`print: -y`): 102 x 102 x 6.8 mm, 5658.1 mm² on the bed; needs support under 1 face (2257.2 mm²): `plate.bottom` … [more: --detail N0604]
+note[N0604] print: `spool` lies on its +y side (`print: +y`): 84 x 84 x 95 mm, 229.9 mm²   ploceus build <file.weave> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--json]
+               exports are validated: a part with a broken mesh or solid is left out (--allow-invalid writes it anyway)
+               [--detail part|part.feature|code|notes|all] [--budget chars]  (a long digest is summarised; ask for detail)

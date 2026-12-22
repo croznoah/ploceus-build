@@ -275,7 +275,7 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
     // Boundary chords that cross each other in a face (two edges of it closer than their
     // chords' sag) are halved and the body meshed again, until none do.
     for round in 0.. {
-        let crossed = mesh_faces(b, params, &analysis, &face_h, finer, &vert_ix, &edge_ts, &edge_faces, &mut mesh);
+        let crossed = mesh_faces(b, params, &analysis, &face_h, finer, &vert_ix, &edge_ts, &edge_faces, round < 4, &mut mesh);
         if crossed.is_empty() || round == 10 {
             break;
         }
@@ -313,6 +313,7 @@ fn mesh_faces(
     vert_ix: &[u32],
     edge_ts: &[Vec<f64>],
     edge_faces: &[Vec<u32>],
+    grade: bool,
     mesh: &mut Mesh,
 ) -> Vec<(u32, usize)> {
     let edge_samples: Vec<Vec<(f64, u32)>> = b
@@ -348,7 +349,7 @@ fn mesh_faces(
             _ => (params, None),
         };
         let mut patch = Patch { shared: &shared, positions: Vec::new(), triangles: Vec::new(), tri_face: Vec::new() };
-        let crossed = tessellate_face(b, FaceId(fi as u32), &edge_samples, edge_faces, fp, h, &near, &mut patch);
+        let crossed = tessellate_face(b, FaceId(fi as u32), &edge_samples, edge_faces, fp, h, &near, grade, &mut patch);
         if prof {
             let mut lo = ploceus_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
             let mut hi = -lo;
@@ -596,6 +597,7 @@ fn tessellate_face(
     params: &MeshParams,
     max_edge: Option<f64>,
     near: &[(Vec3, f64)],
+    grade: bool,
     mesh: &mut Patch,
 ) -> Vec<(u32, usize)> {
     let face = &b.faces[f.ix()];
@@ -676,7 +678,32 @@ fn tessellate_face(
         }
         None => (su, sv),
     };
-    let scale = |p: Vec2| Point2::new(flush(p.x * su), flush(p.y * sv));
+    // A spline bent tightly in a few narrow bands (a loft where its path starts to turn) and
+    // gently elsewhere: rows and columns spaced for the bend where they are, not all for the
+    // tightest. Triangulated in grid cells, so cells stay square there too.
+    let graded = match (&s, grid) {
+        (Surface::Spline(sp), Some((lo, hi, nu, nv))) if grade && nu * nv > 400 => graded_lines(sp, params, max_edge.map(|h| (h / metric.0.max(1e-12), h / metric.1.max(1e-12))), lo, hi).filter(|(us, vs)| 2 * (us.len() - 1) * (vs.len() - 1) < nu * nv),
+        _ => None,
+    };
+    let warp = |p: Vec2| match &graded {
+        Some((us, vs)) => v2(cell_at(us, p.x), cell_at(vs, p.y)),
+        None => v2(p.x * su, p.y * sv),
+    };
+    let scale = |p: Vec2| {
+        let q = warp(p);
+        Point2::new(flush(q.x), flush(q.y))
+    };
+    // A boundary chord across rows of different spacing runs a little elsewhere in cells than
+    // in (u, v): points are kept on the right side of it in both.
+    let bnd_cells = graded.as_ref().map(|_| Boundary::new(&polys.iter().map(|p| p.iter().map(|&(uv, id)| (warp(uv), id)).collect()).collect::<Vec<_>>(), 1.0, 1.0));
+    let clear_inside = |uv: Vec2, gap: f64| {
+        bnd.inside(uv)
+            && bnd.clear_by(uv, gap)
+            && bnd_cells.as_ref().is_none_or(|w| {
+                let q = warp(uv);
+                w.inside(q) && w.clear_by(q, 1e-2)
+            })
+    };
     let mut crossed: Vec<(u32, usize)> = Vec::new();
     // How often the outline runs along each side of it (by the triangulation's points).
     let mut sides: HashMap<(usize, usize), u32> = HashMap::new();
@@ -729,8 +756,11 @@ fn tessellate_face(
         if levels.len() > if matches!(s, Surface::Cylinder { .. }) { 12 } else { 200 } {
             let gap = 0.5 * step_u * su / sv.max(1e-12);
             let mut kept: Vec<f64> = Vec::new();
-            for &v in &levels {
-                if kept.last().is_none_or(|&l| v - l >= gap) {
+            // (The last height before a long plain stretch stays too: past a row short of it, a
+            // boundary point standing out alone is the nearest to everything over the stretch,
+            // and triangles fan out from it across the turn.)
+            for (k, &v) in levels.iter().enumerate() {
+                if kept.last().is_none_or(|&l| v - l >= gap) || levels.get(k + 1).is_none_or(|&next| next - v > gap) {
                     kept.push(v);
                 }
             }
@@ -760,19 +790,50 @@ fn tessellate_face(
                 }
             }
         }
+        // A triangle that still spans several columns and cuts across the round: a point at
+        // its middle, for a few rounds. (One to a cone's tip spans any angle and is right.)
+        let wide = 2.5 * (hi.x - lo.x) / nu as f64;
+        for _round in 0..6 {
+            let mut adds = Vec::new();
+            for tri in cdt.inner_faces() {
+                let ids = tri.vertices().map(|h| h.data().id);
+                let vs = tri.vertices().map(|h| h.data().uv);
+                let (a, b) = (vs[0].x.min(vs[1].x).min(vs[2].x), vs[0].x.max(vs[1].x).max(vs[2].x));
+                if b - a <= wide {
+                    continue;
+                }
+                let g = (mesh.at(ids[0]) + mesh.at(ids[1]) + mesh.at(ids[2])) / 3.0;
+                let on = s.project(g);
+                let c = (vs[0] + vs[1] + vs[2]) / 3.0;
+                if s.eval(on.x, on.y).distance(g) > 2.0 * params.chord_tol && bnd.inside(c) && bnd.clear_by(c, clear) {
+                    adds.push(c);
+                }
+            }
+            if adds.is_empty() {
+                break;
+            }
+            for uv in adds {
+                let id = mesh.push(s.eval(uv.x, uv.y));
+                let _ = cdt.insert(V { p: scale(uv), id, uv });
+            }
+        }
     } else if let Some((lo, hi, nu, nv)) = grid {
         // Grid points kept a chord tolerance clear of the boundary: the face across an edge
         // meshes it with flat triangles on the edge's chords, which lie up to the tolerance off
         // the curve, and a point of this face nearer the boundary than that can lie past those
         // triangles (a round ending on a wall, where its edge runs into the wall's other edge
         // at a cusp and the wall's triangles there are slivers: they crossed by 5e-4 mm).
+        let (nu, nv) = graded.as_ref().map_or((nu, nv), |(us, vs)| (us.len() - 1, vs.len() - 1));
         for i in 1..nu {
             for j in 1..nv {
-                let uv = v2(
-                    lo.x + (hi.x - lo.x) * i as f64 / nu as f64,
-                    lo.y + (hi.y - lo.y) * j as f64 / nv as f64,
-                );
-                if bnd.inside(uv) && bnd.clear_by(uv, max_edge.map_or(params.chord_tol, |h| 0.35 * h)) {
+                let uv = match &graded {
+                    Some((us, vs)) => v2(us[i], vs[j]),
+                    None => v2(
+                        lo.x + (hi.x - lo.x) * i as f64 / nu as f64,
+                        lo.y + (hi.y - lo.y) * j as f64 / nv as f64,
+                    ),
+                };
+                if clear_inside(uv, max_edge.map_or(params.chord_tol, |h| 0.35 * h)) {
                     let id = mesh.push(s.eval(uv.x, uv.y));
                     let _ = cdt.insert(V {
                         p: scale(uv),
@@ -806,7 +867,7 @@ fn tessellate_face(
                 let uv = (va.uv + vb.uv) * 0.5;
                 // Not a chord across samples in a straight row (a sliver, dropped later).
                 let len = ((va.uv.x - vb.uv.x) * metric.0).hypot((va.uv.y - vb.uv.y) * metric.1);
-                if bnd.inside(uv) && bnd.clear_by(uv, 1e-4 * len + 1e-9) {
+                if clear_inside(uv, 1e-4 * len + 1e-9) {
                     mids.push(uv);
                 }
             }
@@ -832,8 +893,34 @@ fn tessellate_face(
                 let vs = tri.vertices().map(|h| *h.data());
                 let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
                 let g = (mesh.at(vs[0].id) + mesh.at(vs[1].id) + mesh.at(vs[2].id)) / 3.0;
-                if s.eval(c.x, c.y).distance(g) > params.chord_tol && bnd.inside(c) && bnd.clear_by(c, 1e-3) {
+                if s.eval(c.x, c.y).distance(g) > params.chord_tol && clear_inside(c, 1e-3) {
                     adds.push(c);
+                }
+            }
+            if adds.is_empty() {
+                break;
+            }
+            for uv in adds {
+                let id = mesh.push(s.eval(uv.x, uv.y));
+                let _ = cdt.insert(V { p: scale(uv), id, uv });
+            }
+        }
+    }
+
+    // The same on a sphere or torus (a mug's handle where it runs into the wall: triangles
+    // from its foot reached rows into the grid, 0.13 mm off at a tolerance of 0.01).
+    if matches!(s, Surface::Sphere { .. } | Surface::Torus { .. }) {
+        for _round in 0..6 {
+            let mut adds = Vec::new();
+            for tri in cdt.inner_faces() {
+                let vs = tri.vertices().map(|h| *h.data());
+                let g = (mesh.at(vs[0].id) + mesh.at(vs[1].id) + mesh.at(vs[2].id)) / 3.0;
+                let on = s.project(g);
+                if s.eval(on.x, on.y).distance(g) > 2.0 * params.chord_tol {
+                    let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
+                    if clear_inside(c, 1e-3) {
+                        adds.push(c);
+                    }
                 }
             }
             if adds.is_empty() {
@@ -857,7 +944,7 @@ fn tessellate_face(
                 let mid = (p[0] + p[1] + p[2]) / 3.0;
                 if near.iter().any(|&(at, step)| longest > 2.0 * step && mid.distance(at) < longest.min(6.0 * step)) {
                     let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
-                    if bnd.inside(c) && bnd.clear_by(c, 1e-4) {
+                    if clear_inside(c, 1e-4) {
                         adds.push(c);
                     }
                 }
@@ -887,7 +974,7 @@ fn tessellate_face(
                     continue;
                 }
                 let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
-                if bnd.inside(c) && bnd.clear_by(c, 0.25 * h) {
+                if clear_inside(c, 0.25 * h) {
                     adds.push(c);
                 }
             }
@@ -1081,7 +1168,9 @@ fn face_target_size(b: &Body, f: FaceId, edge_ts: &[Vec<f64>], params: &MeshPara
         }
     }
     let arc = |k: f64, p: &MeshParams| if k <= 1e-9 { f64::INFINITY } else { grid_step(1.0 / k, p) / k };
-    let is_convex = k_in <= 1e-9 && k_out > 1e-9;
+    // (A rounded grip swept along a gentle bend curves inward a little on one side: that bend
+    // sets its own long step, and raises no stress the way a tight inside round does.)
+    let is_convex = k_out > 1e-9 && k_in <= 0.1 * k_out;
     let h = arc(k_out, if is_convex { convex } else { params }).min(arc(k_in, params));
     (h.clamp(max_edge / 32.0, max_edge), is_convex)
 }
@@ -1138,6 +1227,105 @@ fn spline_steps(sp: &ploceus_geom::SplineSurface, params: &MeshParams) -> (f64, 
         sv *= k;
     }
     (su, sv)
+}
+
+/// Where `x` lies among sorted `lines`, in cells (straight on past either end).
+fn cell_at(lines: &[f64], x: f64) -> f64 {
+    let k = lines.partition_point(|&l| l <= x).clamp(1, lines.len() - 1);
+    (k - 1) as f64 + (x - lines[k - 1]) / (lines[k] - lines[k - 1])
+}
+
+/// Grid lines in u and v over `lo..hi` on a spline surface, each as far from the next as the
+/// bend there allows (`spline_steps` takes the tightest bend anywhere for all of them). `cap`:
+/// the longest steps allowed. None where the surface repeats past its domain or the steps
+/// say nothing.
+fn graded_lines(sp: &ploceus_geom::SplineSurface, params: &MeshParams, cap: Option<(f64, f64)>, lo: Vec2, hi: Vec2) -> Option<(Vec<f64>, Vec<f64>)> {
+    let (gu, gv) = sp.grid_dims();
+    let (dom_u, dom_v) = (sp.domain_u(), sp.domain_v());
+    let slack = |d: (f64, f64)| 1e-6 * (d.1 - d.0);
+    if gu < 2 || gv < 2 || lo.x < dom_u.0 - slack(dom_u) || hi.x > dom_u.1 + slack(dom_u) || lo.y < dom_v.0 - slack(dom_v) || hi.y > dom_v.1 + slack(dom_v) {
+        return None;
+    }
+    let us: Vec<f64> = (0..gu).map(|i| sp.grid_point(i, 0).0).collect();
+    let vs: Vec<f64> = (0..gv).map(|j| sp.grid_point(0, j).1).collect();
+    let derivs: Vec<_> = us.iter().flat_map(|&u| vs.iter().map(move |&v| (u, v))).map(|(u, v)| sp.derivs(u, v)).collect();
+    let (top_u, top_v) = derivs.iter().fold((0.0f64, 0.0f64), |(a, b), d| (a.max(d[1][0].length()), b.max(d[0][1].length())));
+    if top_u <= 0.0 || top_v <= 0.0 {
+        return None;
+    }
+    // The longest step at each sampled column and row, and how much each row twists.
+    let wide = |d: (f64, f64)| d.1 - d.0;
+    let (cap_u, cap_v) = cap.unwrap_or((f64::INFINITY, f64::INFINITY));
+    let mut su = vec![wide(dom_u).min(cap_u); gu];
+    let mut sv = vec![wide(dom_v).min(cap_v); gv];
+    let mut twist = vec![0.0f64; gv];
+    for (k, d) in derivs.iter().enumerate() {
+        let (i, j) = (k / gv, k % gv);
+        if let Some(n) = d[1][0].cross(d[0][1]).try_normalized() {
+            twist[j] = twist[j].max(d[1][1].dot(n).abs());
+        }
+        for (t, tt, step, top) in [(d[1][0], d[2][0], &mut su[i], top_u), (d[0][1], d[0][2], &mut sv[j], top_v)] {
+            let l = t.length();
+            if l < 1e-12 || l < 1e-3 * top {
+                continue;
+            }
+            let turn = t.cross(tt).length() / (l * l);
+            if turn >= 1e-12 {
+                *step = step.min(grid_step(l / turn, params) / turn);
+            }
+        }
+    }
+    // Twist needs short cells one way or the other (a cell's middle leaves its corners' plane
+    // by about twist su sv / 4): the split that takes the fewest cells.
+    let mut best: Option<(Vec<f64>, Vec<f64>)> = None;
+    for m in 0..10 {
+        let k = 0.5f64.powi(m);
+        let u_steps: Vec<f64> = su.iter().map(|s| s * k).collect();
+        let long = u_steps.iter().copied().fold(0.0, f64::max);
+        let v_steps: Vec<f64> = sv.iter().zip(&twist).map(|(&s, &t)| if t * long * s > 4.0 * params.chord_tol { 4.0 * params.chord_tol / (t * long) } else { s }).collect();
+        let (a, b) = (spaced(&us, &u_steps, lo.x, hi.x), spaced(&vs, &v_steps, lo.y, hi.y));
+        let cells = |x: &(Vec<f64>, Vec<f64>)| (x.0.len() - 1) * (x.1.len() - 1);
+        let now = (a, b);
+        // (Well under, not a few cells: a tie is settled by the first, longest columns.)
+        if best.as_ref().is_none_or(|x| 5 * cells(&now) < 4 * cells(x)) {
+            best = Some(now);
+        }
+    }
+    best
+}
+
+/// Lines from `lo` to `hi`, as far apart as `steps` (at the sorted `at`, the shorter of its
+/// two ends between them) say, easing out by at most half of the distance from a short step.
+fn spaced(at: &[f64], steps: &[f64], lo: f64, hi: f64) -> Vec<f64> {
+    const EASE: f64 = 0.5;
+    let n = at.len();
+    let mut s: Vec<f64> = (0..n - 1).map(|k| steps[k].min(steps[k + 1])).collect();
+    let mid = |k: usize| 0.5 * (at[k] + at[k + 1]);
+    for k in 1..s.len() {
+        s[k] = s[k].min(s[k - 1] + EASE * (mid(k) - mid(k - 1)));
+    }
+    for k in (0..s.len().saturating_sub(1)).rev() {
+        s[k] = s[k].min(s[k + 1] + EASE * (mid(k + 1) - mid(k)));
+    }
+    // Cells from the start of the samples to `x`: each stretch holds its length over its step.
+    let mut sum = vec![0.0];
+    for k in 0..s.len() {
+        sum.push(sum[k] + (at[k + 1] - at[k]) / s[k]);
+    }
+    let count = |x: f64| {
+        let k = at.partition_point(|&a| a <= x).clamp(1, n - 1) - 1;
+        sum[k] + (x - at[k]) / s[k]
+    };
+    let (a, b) = (count(lo), count(hi));
+    let cells = ((b - a).ceil().clamp(1.0, 2048.0)) as usize;
+    let mut out = vec![lo];
+    for i in 1..cells {
+        let c = a + (b - a) * i as f64 / cells as f64;
+        let k = sum.partition_point(|&q| q <= c).clamp(1, n - 1) - 1;
+        out.push(at[k] + (c - sum[k]) * s[k]);
+    }
+    out.push(hi);
+    out
 }
 
 fn grid_step(scale: f64, params: &MeshParams) -> f64 {

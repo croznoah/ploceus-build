@@ -569,7 +569,38 @@ impl Curve {
             return s.segment_params(t0, t1, chord_tol, max_angle);
         }
         let n = self.segments_for(t1 - t0, chord_tol, max_angle);
-        (0..=n).map(|k| t0 + (t1 - t0) * k as f64 / n as f64).collect()
+        let ts: Vec<f64> = (0..=n).map(|k| t0 + (t1 - t0) * k as f64 / n as f64).collect();
+        if matches!(self, Curve::Section(_)) { self.split_strays(&ts, chord_tol, max_angle) } else { ts }
+    }
+
+    /// `ts` with the steps halved whose chord strays from the curve or turns too far. A
+    /// section's parameter is the angle about its base's axis: where a small pipe meets a
+    /// big round wall the curve turns back at its sides, and an even step in that angle runs
+    /// a long way round the pipe there (0.05 mm off on a mug's handle at a tolerance of 0.01).
+    fn split_strays(&self, ts: &[f64], chord_tol: f64, max_angle: f64) -> Vec<f64> {
+        let mut out = vec![ts[0]];
+        let mut a = (ts[0], self.eval(ts[0]));
+        for &t in &ts[1..] {
+            let mut todo = vec![(t, self.eval(t), 0)];
+            while let Some((tb, pb, depth)) = todo.pop() {
+                let tm = 0.5 * (a.0 + tb);
+                let pm = self.eval(tm);
+                let (d, e, f) = (pb - a.1, pm - a.1, pb - pm);
+                let len = d.length();
+                // How far the middle lies off the chord, and the turn from one half to the other
+                // (half of the whole step's).
+                let off = if len > 0.0 { d.cross(e).length() / len } else { e.length() };
+                let turn = e.cross(f).length().atan2(e.dot(f));
+                if depth < 24 && (off > chord_tol || (2.0 * turn > max_angle && len > 1e-3)) {
+                    todo.push((tb, pb, depth + 1));
+                    todo.push((tm, pm, depth + 1));
+                } else {
+                    out.push(tb);
+                    a = (tb, pb);
+                }
+            }
+        }
+        out
     }
 
     /// Parameters inside (t0, t1) where the curve's smoothness may drop (a spline's knots):

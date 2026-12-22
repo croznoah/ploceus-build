@@ -124,9 +124,15 @@ fn run(path: &std::path::Path, meshes: Meshes, base: &HashMap<String, Row>, cap:
             } else if let Some(k) = known {
                 k.outcome.clone()
             } else if meshes != Meshes::No && !matches!(fx.call, ploceus_kernel::capture::Call::RestOfOutline { .. }) {
+                let exact = (row.volume, row.area);
                 let m = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let m = mesh::tessellate_clean(&b, &MeshParams { chord_tol: 0.02, max_angle: 0.3 });
-                    validate::validate_mesh(&m, Some(&b)).problems.into_iter().find(|p| p.kind.breaks_solid()).map(|p| p.kind.name())
+                    let tol = 0.02;
+                    let m = mesh::tessellate_clean(&b, &MeshParams { chord_tol: tol, max_angle: 0.3 });
+                    // Triangles lie within the tolerance of the surface (twice it where it curves both
+                    // ways), so the volume does too.
+                    let off = (m.volume() - exact.0).abs();
+                    let far = off > 2.0 * tol * exact.1 + 1e-6 * exact.0.abs();
+                    validate::validate_mesh(&m, Some(&b)).problems.into_iter().find(|p| p.kind.breaks_solid()).map(|p| p.kind.name().to_string()).or_else(|| far.then(|| format!("volume off {off:.3} of {:.3}", exact.0)))
                 }));
                 match m {
                     Ok(None) => "valid".into(),

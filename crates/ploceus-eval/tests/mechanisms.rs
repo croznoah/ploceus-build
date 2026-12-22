@@ -42,7 +42,7 @@ fn helical_gear_keeps_its_section_and_twists() {
     let b = 20f64.to_radians();
     let mt = 2.0 / b.cos();
     let at = (20f64.to_radians().tan() / b.cos()).atan();
-    let form = ploceus_kernel::gearing::ToothForm { z: 20.0, m: mt, alpha: at, add: 2.0, ded: 2.5 };
+    let form = ploceus_kernel::gearing::ToothForm { z: 20.0, m: mt, alpha: at, add: 2.0, ded: 2.5, thin: 0.0 };
     let area = ploceus_kernel::gearing::outline(20, &form).unwrap().outer.signed_area().abs();
     let v = volume(&m, "a");
     assert!((v - area * 10.0).abs() < 1e-4 * v, "{v} vs {}", area * 10.0);
@@ -69,9 +69,9 @@ fn rack_ring_and_bevel_volumes() {
     let m = evaluate(src);
     assert_eq!(m.errors(), 0, "{}", shown(&m, src));
     let a = 20f64.to_radians();
-    let rack = ploceus_kernel::gearing::rack_outline(8, 1.5, a, 3.0).unwrap().outer.signed_area().abs();
+    let rack = ploceus_kernel::gearing::rack_outline(8, 1.5, a, 3.0, 0.0).unwrap().outer.signed_area().abs();
     assert!((volume(&m, "r") - rack * 6.0).abs() < 1e-6 * rack * 6.0, "{} {}", volume(&m, "r"), rack * 6.0);
-    let (ring, _) = ploceus_kernel::gearing::ring_outline(48, 1.0, a, 24.0 + 1.25 + 2.5).unwrap();
+    let (ring, _) = ploceus_kernel::gearing::ring_outline(48, 1.0, a, 24.0 + 1.25 + 2.5, 0.0).unwrap();
     let ra = ring.outer.signed_area().abs() - ring.holes[0].signed_area().abs();
     assert!((volume(&m, "ring") - ra * 5.0).abs() < 1e-6 * ra * 5.0);
     // A bevel's teeth are ruled through the apex: the volume is the frustum of similar
@@ -592,8 +592,9 @@ fn ring_pair_centre_distance_direction() {
     let m = evaluate(&src.replace("Y", "18"));
     let (p, d) = check(&m, 0);
     assert_eq!(p, Some(true), "{d}");
-    let at = d.split("0.2 mm: ").nth(1).unwrap().split(' ').next().unwrap().to_string();
-    let m = evaluate(&src.replace("Y", &at));
+    // The play it says to give one of the two.
+    assert!(d.contains("`backlash: 0.15`"), "{d}");
+    let m = evaluate(&src.replace("Y", "18").replace("teeth: 12, module: 1, h: 6", "teeth: 12, module: 1, h: 6, backlash: 0.15"));
     let (p, d) = check(&m, 0);
     assert_eq!(p, Some(true), "{d}");
     assert!(d.contains("backlash about 0.15 mm"), "{d}");

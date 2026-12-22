@@ -1,0 +1,28 @@
+design moka_handle "Moka pot replacement handle, one M4 screw through a 14 x 6 mm lug"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PC }
+
+param lug_w   = 14 in 10..18      // lug width
+param lug_t   = 6 in 4..8         // lug thickness, along the screw
+param lug_l   = 17 in 15..24      // flat length, room for the screw head or washer
+param hole_y  = 7.5 in 6..10      // screw centre from the pot end of the lug
+param drop    = 95 in 80..115     // lug middle down to the end of the grip
+param reach   = 46 in 40..58      // pot end of the lug out to the grip centreline
+param mid_w   = 21 in 17..26      // palm swell, side to side
+param mid_t   = 17 in 14..21      // palm swell, front to back
+param waist_w = 17 in 14..22      // slimmer part under the palm swell
+param waist_t = 13 in 11..17
+param end_w   = 24 in 19..28      // swollen end that stops the hand
+param end_t   = 20 in 16..24
+param soft    = 1.5 in 0.8..2     // lug edge rounding
+
+let out = reach - lug_l           // lug end to grip centreline
+
+part handle material PC print: -x {
+  lug  = polygon([-lug_w / 2, 0, 5], [lug_w / 2, 0, 5], [lug_w / 2, lug_l], [-lug_w / 2, lug_l], h: lug_t) at {x: 0, y: 0, z: drop - lug_t / 2}
+  soft_lug = fillet lug.top.edges, lug.bottom.edges soft
+  grip = add loft(rect(lug_w, lug_t, r: soft), rect(15, 10, r: 4), rect(18, 14, r: 6), rect(mid_w, mid_t, r: 7.5), rect(waist_w, waist_t, r: 6), rect(end_w, end_t, r: 8.5), rect(end_w - 1, end_t - 1, r: 8),
+           along: path([0, 0, 0], [0, 0, out, 22], [0, -50, out + 5, 200], [0, -drop, out - 3]), at: [0, 14, 32, 62, 90, 109, 117]) on lug.side(+y)
+  screw = cut hole(M4 clearance) on lug.top at {x: 0, y: hole_y} through
+}
+check single_solid(handle)

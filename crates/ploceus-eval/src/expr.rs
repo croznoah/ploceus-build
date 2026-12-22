@@ -988,7 +988,7 @@ impl Ev {
                     }
                 }
             }
-            "gear" if a.has("helix") || a.has("chamfer") => crate::mech::call("helical_gear", &mut a, s)?,
+            "gear" if a.has("helix") || a.has("chamfer") || a.has("backlash") => crate::mech::call("helical_gear", &mut a, s)?,
             _ if crate::mech::NAMES.contains(&n) => crate::mech::call(n, &mut a, s)?,
             _ if SHAPES.contains(&n) => {
                 if n == "polygon" {
@@ -1503,7 +1503,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "revolve" => &["angle", "start"],
         "sphere" | "ball" => &["d", "r"],
         "dome" => &["d", "h", "depth"],
-        "gear" => &["teeth", "module", "h", "depth", "pressure", "helix", "chamfer"],
+        "gear" => &["teeth", "module", "h", "depth", "pressure", "helix", "chamfer", "backlash"],
         "pocket" => &["inset", "depth", "r"],
         "fit" => &["clearance"],
         _ => &[],
@@ -1644,7 +1644,11 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         // slot, 7 mm deep unless told. The build checks a plug and its cable can reach it.
         "port" => {
             let w = a.req_len("w", Some(0))?;
-            let h = a.req_len("h", Some(1))?;
+            // (`h` also answers to `depth` in `take`: here they are two sizes.)
+            let h = match if a.has("h") { None } else { a.take(None, Some(1)) } {
+                Some((v, s)) => as_len(&v, s)?,
+                None => a.req_len("h", None)?,
+            };
             let depth = a.len("depth", None)?.unwrap_or(7.0);
             // How far the plug and the first bend of its cable reach straight out of the socket.
             let plug = a.len("plug", None)?.unwrap_or(crate::PLUG_OUT);
@@ -1678,7 +1682,16 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
             let csk = a.len("csk", None)?;
             let cbore = a.len("cbore", None)?;
             let cbore_depth = a.len("cbore_depth", None)?;
-            let flat = a.len("flat", None)?;
+            let flat = match a.take(Some("flat"), None) {
+                None => None,
+                Some((Value::Bool(_), vs)) => {
+                    return Err(Fail::D(
+                        Diag::error("E0323", "`flat:` is a length: the across-flat size of a D-shaped hole, from the flat to the far side of the round", vs)
+                            .fix("e.g. `hole(d: 6, flat: 5.5)` for a 6 mm D-shaft. A blind hole's floor is flat already: leave `flat` out"),
+                    ));
+                }
+                Some((v, vs)) => Some(as_len(&v, vs)?),
+            };
             // `print: teardrop | diamond | auto | round`: the section of a hole printed sideways.
             let print = match a.take(Some("print"), None) {
                 None => None,

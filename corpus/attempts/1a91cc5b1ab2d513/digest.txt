@@ -1,0 +1,31 @@
+19:| `tube(od: , id: , h: )` or `tube(od: , wall: , h: )` | | `top`, `bottom`, round `outside` and `bore` |
+weather_box: Pole-mounted ESP32 + BME280 weather sensor box with louvered chamber
+built in 1509 ms, 7 parts, 1 error, 2 warnings; 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0321 pg7_nut.nut, W0521 lid.screws, W0554 esp32.usb (each with its fix under `problems` at the end)
+untested: nothing is modelled in `body.ties` 34 x 2.6 x 6 mm x2, `body.lx` [1], [2], [3] (3 of 4 copies) 6 x 22 x 9.4 mm, `body.ly` [1], [2], [3] (3 of 4 copies) 11 x 6 x 9.4 mm, `body.lz` [1], [2], [3] (3 of 4 copies) 11 x 6 x 9.4 mm, `lid.groove` 98.6 x 52.6 x 1.5 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+checks
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(body) >= 1.5  (min_wall(body) is 1.6 mm, between `rails.side(+x)[2]` and `slots.side(+x)` near (55.7, -7.3, 30.7))  [C0201]
+  pass  min_wall(lid) >= 1.6  (min_wall(lid) is 1.7 mm, between `keeper.side(+x)[1]` and `keeper.side(-x)[1]` near (53.9, 4.6, 33.6))  [C0201]
+  pass  gap(lid, pole) >= 2  (gap(lid, pole) is 3.201 mm)  [C0202]
+  skip  gap(esp32, pg7_nut) >= 1  (`pg7_nut` did not build)  [C0202]
+  pass  gap(bme280, lid) >= 0.2  (gap(bme280, lid) is 0.4 mm)  [C0202]
+note[N0300] motion: `lid` slide along +z, 0..40 mm: moves freely, hits nothing; nothing stops it at 40 mm: it slides on past it, so it stays at an end only if … [more: --detail N0300]
+problems
+error[E0321] pg7_nut.nut: `tube` has no argument `d`
+  --> design.weave:84:14
+   |  nut = tube(d: 21, bore: 12.6, h: 4) at {x: gx, y: gy, z: floor_t}
+   |             ^
+   = fix: did you mean `od:` (not tried in time, so build it to check)?
+   = downstream: 1 check not run (`gap(esp32, pg7_nut) >= 1`); everything else was built, so fixing this line is the whole fix for them
+warning[W0521] lid.screws: the M3 screws through `lid.screws` cross a 9.25 mm gap before they reach `body`: nothing holds them there
+  --> design.weave:57:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0554] esp32.usb: the cable from `esp32.usb` has no way out: past the end of its plug (30 mm out) it is closed in
+  --> design.weave:71:3
+   = fix: open a channel at least 5 mm wide from the end of the plug out of the design, ideally a groove open on one side so the cable is pressed in
+summarised: the full digest is 14328 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 6 checks pass; first error[E0321] pg7_nut.nut; fix: did you mean `od:` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above

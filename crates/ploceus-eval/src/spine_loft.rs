@@ -66,6 +66,9 @@ pub(crate) fn parse(profiles: Vec<(Profile, String)>, spine: Option<PathSpec>, r
         None => (0..n).map(|k| len * k as f64 / (n - 1) as f64).collect(),
         },
     };
+    // Shares of the path (`at: [0, 0.4, 1]`): it runs on far past 1 mm, so that is no distance.
+    let shares = straight.is_none() && len > 2.0 && dists.len() == n && dists[0] == 0.0 && dists[n - 1] == 1.0;
+    let dists: Vec<f64> = if shares { dists.iter().map(|x| x * len).collect() } else { dists };
     if dists.len() != n {
         return Err(err(format!("`at` gives {} distances for {} outlines", dists.len(), n), s));
     }
@@ -84,7 +87,7 @@ pub(crate) fn parse(profiles: Vec<(Profile, String)>, spine: Option<PathSpec>, r
     let mut d = format!("loft {} ({})", profiles.iter().map(|p| p.1.clone()).collect::<Vec<_>>().join(" to "), if smooth { "smooth" } else { "ruled" });
     match &straight {
         Some(hs) => d.push_str(&format!(" h{}", trim(hs[n - 1] - hs[0]))),
-        None => d.push_str(&format!(" along {}", path_desc(&spine))),
+        None => d.push_str(&format!(" along {} ({} mm long)", path_desc(&spine), trim((len * 100.0).round() / 100.0))),
     }
     if let Some(r) = &rail {
         d.push_str(&format!(" guided by a rail ({})", path_desc(r)));

@@ -76,3 +76,148 @@ fn raised_letters_on_an_upright_wall_print() {
     let m = evaluate(&src.replace("h: 0.6", "h: 3"));
     assert!(codes(&m).contains(&"W0751"), "{:?}", m.diags);
 }
+
+fn volume(m: &Model, part: usize) -> f64 {
+    ploceus_kernel::mass_props(m.parts[part].body.as_ref().unwrap_or_else(|| panic!("{:?}", m.diags))).volume
+}
+
+const INSERTS: &str = r#"part body {
+  b = box(60, 40, h: 20)
+  posts = cut hole(d: 4, depth: 6) on b.top at [{x: -20, y: 0}, {x: 20, y: 0}]
+}
+part lid {
+  b = box(60, 40, h: 4) at {x: 0, y: 0, z: 20}
+  screws = cut hole(M3 clearance) on b.top at [{x: -20, y: 0}, {x: 20, y: 0}] through
+}
+hardware M3x5.7 heat-set insert x2 at body.posts
+hardware M3x10 socket x2 at lid.screws
+"#;
+
+#[test]
+fn heat_set_inserts_take_the_screws_on_their_axis() {
+    let m = evaluate(INSERTS);
+    assert!(!codes(&m).iter().any(|c| ["E0107", "W0521", "W0582", "W0584"].contains(c)), "{:?}", m.diags);
+    assert!(m.notes.iter().any(|n| n.text.contains("thread into them")), "{:?}", m.notes.iter().map(|n| &n.text).collect::<Vec<_>>());
+    // The lid's holes 7 mm along from the inserts.
+    let m = evaluate(&INSERTS.replace("on b.top at [{x: -20, y: 0}, {x: 20, y: 0}] through", "on b.top at [{x: -13, y: 0}, {x: 27, y: 0}] through"));
+    let d = m.diags.iter().find(|d| d.code == "W0584").unwrap_or_else(|| panic!("{:?}", m.diags));
+    assert!(d.message.contains("7 mm apart"), "{}", d.message);
+    // Too short to reach into them.
+    let m = evaluate(&INSERTS.replace("M3x10 socket", "M3x5 socket"));
+    assert!(m.diags.iter().any(|d| d.code == "W0582" && d.message.contains("inserts")), "{:?}", m.diags);
+}
+
+#[test]
+fn a_hardware_line_names_the_word_it_stopped_at() {
+    let m = evaluate("part a {\n  b = box(20, 20, 5)\n  s = cut hole(M3 clearance) on b.top through\n}\nhardware M3x12 socket at a.s\n");
+    let d = m.diags.iter().find(|d| d.code == "E0107").unwrap();
+    assert!(d.message.contains("before `at`"), "{}", d.message);
+}
+
+#[test]
+fn a_free_cut_turns_the_way_an_added_shape_does() {
+    // Filling the cut with the same shape, turned the same, gives the plain box back.
+    let m = evaluate("part a {\n  b = box(40, 40, h: 10)\n  c = cut box(20, 4, h: 5) at {x: 0, y: 0, z: 5} along +z spin 30\n  d = add box(20, 4, h: 5) at {x: 0, y: 0, z: 5} along +z spin 30\n}\n");
+    assert!((volume(&m, 0) - 16000.0).abs() < 1e-6, "{} {:?}", volume(&m, 0), m.diags);
+}
+
+#[test]
+fn a_countersink_along_a_direction_is_cut() {
+    let src = "part a {\n  b = box(40, 40, h: 10)\n  c = cut hole(M3 countersunk) at {x: 0, y: 0, z: 10} along -z through\n}\n";
+    let free = evaluate(src);
+    let on_face = evaluate(&src.replace("at {x: 0, y: 0, z: 10} along -z", "on b.top"));
+    assert!((volume(&free, 0) - volume(&on_face, 0)).abs() < 1e-6, "{} {}", volume(&free, 0), volume(&on_face, 0));
+    let plain = evaluate(&src.replace("M3 countersunk", "M3 clearance"));
+    assert!(volume(&free, 0) < volume(&plain, 0) - 10.0);
+}
+
+#[test]
+fn a_mirror_of_a_shape_off_its_origin_is_no_duplicate() {
+    let src = "part a {\n  b = box(60, 20, h: 5)\n  c = add polygon([10, 0], [20, 0], [20, 8], h: 4) on b.top mirror x\n}\n";
+    let m = evaluate(src);
+    assert!(!codes(&m).contains(&"W0515"), "{:?}", m.diags);
+    assert!((volume(&m, 0) - 6000.0 - 2.0 * 160.0).abs() < 1e-6, "{}", volume(&m, 0));
+}
+
+#[test]
+fn a_port_takes_its_height_and_its_depth() {
+    let m = evaluate("part a {\n  b = box(40, 40, h: 10)\n  p = cut port(9, 3.2, depth: 5) on b.side(+x)\n}\n");
+    assert!(!codes(&m).iter().any(|c| c.starts_with('E')), "{:?}", m.diags);
+    let gone = 16000.0 - volume(&m, 0);
+    assert!(gone > 100.0 && gone < 144.0, "{gone}");
+}
+
+#[test]
+fn a_true_flat_is_told_what_flat_measures() {
+    let m = evaluate("part a {\n  b = box(40, 40, h: 10)\n  p = cut hole(d: 6, depth: 5, flat: true) on b.top\n}\n");
+    assert!(m.diags.iter().any(|d| d.code == "E0323" && d.message.contains("across-flat")), "{:?}", m.diags);
+}
+
+#[test]
+fn a_cut_reaching_up_from_its_point_is_told_to_go_down() {
+    let m = evaluate("part a {\n  b = box(40, 40, h: 10)\n  p = cut hole(d: 4, depth: 6) at {x: 0, y: 0, z: 10}\n}\n");
+    let d = m.diags.iter().find(|d| d.code == "W0510").unwrap_or_else(|| panic!("{:?}", m.diags));
+    assert!(d.fix.as_deref().unwrap().contains("along -z"), "{:?}", d.fix);
+}
+
+#[test]
+fn loft_places_may_be_shares_of_the_path() {
+    let src = "part a {\n  b = loft(circle(d: 20), circle(d: 12), circle(d: 16), along: path([0, 0, 0], [0, 0, 40], [40, 0, 40], r: 20), at: [0, 0.4, 1])\n}\n";
+    let len = 40.0 + 40.0 - 2.0 * 20.0 + std::f64::consts::PI * 10.0;
+    let (a, b) = (evaluate(src), evaluate(&src.replace("[0, 0.4, 1]", &format!("[0, {}, {}]", 0.4 * len, len))));
+    assert!((volume(&a, 0) - volume(&b, 0)).abs() < 1e-3 * volume(&b, 0), "{} {}", volume(&a, 0), volume(&b, 0));
+}
+
+const PLANETARY: &str = r#"design plan "planetary"
+param m = 1.5
+param n_sun = 18
+param n_planet = 18
+let n_ring = n_sun + 2*n_planet
+let orbit = m*(n_sun + n_planet)/2
+part housing material PETG {
+  floor = cylinder(d: 102, h: 3)
+  ring = add ring_gear(teeth: n_ring, module: m, h: 12, rim: 4) at {x: 0, y: 0, z: 3} spin 180/n_ring
+}
+part sun material PETG {
+  teeth = gear(teeth: n_sun, module: m, h: 11) at {x: 0, y: 0, z: 3.5}
+}
+part planet_1 material PETG {
+  teeth = gear(teeth: n_planet, module: m, h: 11) at {x: orbit, y: 0, z: 3.5} spin 180/n_planet
+  bore = cut cylinder(d: 5.4, h: 20) at {x: orbit, y: 0, z: 0}
+}
+part carrier material PETG {
+  plate = cylinder(d: 74, h: 5) at {x: 0, y: 0, z: 15.5}
+  pin = add cylinder(d: 5, h: 12) at {x: orbit, y: 0, z: 4}
+}
+assembly {
+  carrier hinge +z at {x: 0, y: 0, z: 0} range [0, 360] "turn the crank"
+  planet_1 hinge +z at {x: orbit, y: 0, z: 0} on carrier follows carrier ratio -n_ring/n_planet
+  sun hinge +z at {x: 0, y: 0, z: 0} follows carrier ratio 1 + n_ring/n_sun
+}
+check meshes(sun.teeth, planet_1.teeth)
+check meshes(planet_1.teeth, housing.ring)
+"#;
+
+#[test]
+fn a_planet_turns_on_its_carrier_without_hitting_the_ring() {
+    let m = evaluate(PLANETARY);
+    let d = m.diags.iter().find(|d| d.code == "W0570").unwrap_or_else(|| panic!("{:?}", m.diags));
+    assert!(d.fix.as_deref().unwrap().contains("backlash: 0.15"), "{:?}", d.fix);
+    // Play in the planet's teeth: both its meshes run free.
+    let free = evaluate(&PLANETARY.replace("gear(teeth: n_planet, module: m, h: 11)", "gear(teeth: n_planet, module: m, h: 11, backlash: 0.15)"));
+    assert!(!codes(&free).contains(&"W0570"), "{:?}", free.diags);
+    // Turning the wrong way, it does not.
+    let wrong = evaluate(&PLANETARY.replace("ratio -n_ring/n_planet", "ratio n_ring/n_planet").replace("module: m, h: 11)", "module: m, h: 11, backlash: 0.15)"));
+    assert!(codes(&wrong).contains(&"W0570"), "{:?}", wrong.diags);
+}
+
+#[test]
+fn backlash_thins_teeth_and_has_a_limit() {
+    let src = "part a {\n  g = gear(teeth: 20, module: 2, h: 5, backlash: 0.2)\n}\n";
+    let (thin, full) = (evaluate(src), evaluate(&src.replace(", backlash: 0.2", "")));
+    assert!(codes(&thin).is_empty(), "{:?}", thin.diags);
+    let less = volume(&full, 0) - volume(&thin, 0);
+    // About 0.2 mm off each tooth over its 4.5 mm height and the gear's 5 mm.
+    assert!((less / (20.0 * 0.2 * 4.5 * 5.0) - 1.0).abs() < 0.25, "{less}");
+    assert!(codes(&evaluate(&src.replace("0.2", "0.9"))).contains(&"E0680"));
+}

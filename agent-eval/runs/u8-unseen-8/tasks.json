@@ -1,0 +1,67 @@
+[
+ {
+  "id": "u33-umbrella-hook",
+  "kind": "unseen-everyday",
+  "judge": true,
+  "steps": [
+   "A holder that hangs an umbrella and a dog leash by the front door: one deep U-shaped cradle for the umbrella handle and two smooth rounded pegs for leashes that lean up slightly, on a backplate that hides its two screws behind a snap-on cover. The cover should come off with a fingernail."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "u34-cable-chain",
+  "kind": "unseen-motion",
+  "judge": true,
+  "steps": [
+   "A print-in-place drag chain for a 3D printer: 8 links that come out of the printer already joined, inside space 12 mm wide and 8 mm high for cables, each link able to bend 35 degrees one way and staying straight the other way. End pieces with M3 screw holes on both ends."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "u35-moka-handle",
+  "kind": "unseen-sculpt",
+  "judge": true,
+  "steps": [
+   "Replacement handle for a small moka pot. It bolts to the pot with one M4 screw through a 14 mm wide by 6 mm thick lug and drops down in a comfortable curved grip about 95 mm long that is thicker in the middle and swells at the bottom so it does not slip out of a wet hand. Soft edges everywhere you touch it."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "u36-planetary-winder",
+  "kind": "unseen-gears",
+  "judge": true,
+  "steps": [
+   "A hand-cranked yarn ball winder base with a planetary gearbox that turns the spool 4 times for each turn of the crank. Printed gears, module 1.5, sitting in a closed round housing with a lid, and it has to actually turn without the gears colliding. Clamp to a table edge up to 30 mm thick."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "u37-esp-weather-box",
+  "kind": "unseen-enclosure",
+  "judge": true,
+  "steps": [
+   "An outdoor weather sensor box: an ESP32 dev board 55 x 28 mm on standoffs in the bottom, a BME280 sensor 15 x 12 mm in its own louvered chamber on the side so rain cannot get in but air can, a lid with a gasket groove and four M3 screws into heat-set inserts, and a cable gland hole for a 6 mm cable underneath. Mounts to a 40 mm pole with zip ties."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ }
+]

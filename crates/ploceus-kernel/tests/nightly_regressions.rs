@@ -464,6 +464,14 @@ fn nightly_cases_fixed() {
         ("loft 0x71a6 504", Slot { at: Vec3 { x: 2.5, y: 7.5, z: 2.5 }, l: 25.0, w: 10.0, h: 20.0 }, Loft { at: Vec3 { x: -7.5, y: 5.0, z: 15.0 }, h: 10.0, outlines: [(1, 10.0, 30.0), (1, 30.0, 10.0), (2, 5.0, 15.0)], n: 2, smooth: false }, None),
         // Intersect: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is u
         ("loftloft 0x71a6 841", Loft { at: Vec3 { x: -1.5079507035045825, y: 10.704377493261509, z: -0.30857036914624425 }, h: 5.0, outlines: [(0, 10.0, 10.0), (1, 30.0, 25.0), (1, 30.0, 20.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 4.016158618787235, y: 11.44760100685, z: -0.5462606228086693 }, h: 10.0, outlines: [(1, 15.0, 30.0), (1, 20.0, 25.0), (1, 25.0, 5.0)], n: 2, smooth: false }, None),
+        // A long cylinder face with one wavy end, meshed with triangles across the round
+        // (--ops 60000 --seed 0xe001): the mesh was closed and 7 to 20% short.
+        // Intersect: mesh volume 79.590 far from exact 85.670
+        ("pairs 0xe001 64", Slot { at: Vec3 { x: -2.5, y: -10.0, z: 0.0 }, l: 30.0, w: 10.0, h: 10.0 }, Lying { at: Vec3 { x: -5.0, y: -7.5, z: 0.0 }, r: 1.5, l: 25.0, along_y: false }, None),
+        // Intersect: mesh volume 4.158 far from exact 5.292
+        ("loft 0xe001 413", Lying { at: Vec3 { x: -5.0, y: -7.5, z: 2.5 }, r: 1.5, l: 30.0, along_y: true }, Loft { at: Vec3 { x: 10.0, y: -2.5, z: 0.0 }, h: 5.0, outlines: [(1, 25.0, 15.0), (0, 30.0, 10.0), (1, 25.0, 20.0)], n: 2, smooth: false }, None),
+        // Subtract: mesh volume 176.521 far from exact 185.759
+        ("pairs 0xe001 445", Lying { at: Vec3 { x: 10.0, y: 10.0, z: 2.5 }, r: 1.5, l: 30.0, along_y: false }, Rounded { at: Vec3 { x: -10.0, y: 2.5, z: 2.5 }, w: 25.0, d: 20.0, h: 15.0, r: 2.5 }, None),
     ];
     let wrong = run_recorded(&cases, Expect::Succeed, FIXED_RECORDS);
     assert!(wrong.is_empty(), "{} of {} not as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
@@ -518,6 +526,9 @@ fn nightly_known_failures() {
         ("loft 0x71a5 949", Slot { at: Vec3 { x: 7.5, y: -7.5, z: 5.0 }, l: 25.0, w: 10.0, h: 15.0 }, Loft { at: Vec3 { x: 0.0, y: -10.0, z: 15.0 }, h: 5.0, outlines: [(0, 10.0, 30.0), (1, 10.0, 10.0), (0, 20.0, 30.0)], n: 2, smooth: false }, None),
         // Subtract: boolean produced an invalid body: edge 2 is used by 1 coedges (a closed solid needs 2); edge 3 is us
         ("loftloft 0x71a6 249", Loft { at: Vec3 { x: 0.0, y: 0.0, z: 10.0 }, h: 5.0, outlines: [(2, 20.0, 30.0), (2, 30.0, 20.0), (1, 10.0, 15.0)], n: 2, smooth: false }, Loft { at: Vec3 { x: 5.346562199850441, y: -1.1697277969472797, z: 8.301871475213412 }, h: 15.0, outlines: [(1, 15.0, 15.0), (2, 25.0, 15.0), (2, 5.0, 20.0)], n: 2, smooth: false }, None),
+        // From a 60k-operation run with every relation, --ops 60000 --seed 0xe001.
+        // Union, Intersect, Subtract: mesh not watertight
+        ("loftloft 0xe001 1336", Loft { at: Vec3 { x: -0.6168959344495336, y: 3.3383129961310907, z: 16.298716485326686 }, h: 15.0, outlines: [(1, 5.0, 25.0), (2, 5.0, 20.0), (0, 25.0, 25.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 0.13218920544631863, y: 10.155178768054663, z: 13.384464431556015 }, h: 15.0, outlines: [(2, 20.0, 25.0), (0, 25.0, 20.0), (2, 20.0, 20.0)], n: 3, smooth: false }, None),
     ];
     // Each still fails (a known defect); one that no longer does is listed, to be recorded
     // as what it now is (moved to `nightly_cases_fixed`, or recorded there as refusing).

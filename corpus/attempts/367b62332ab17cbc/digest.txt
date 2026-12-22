@@ -1,0 +1,45 @@
+moka_handle: Moka pot replacement handle, one M4 screw through a 14 x 6 mm lug
+built in 3480 ms, 1 part, 1 error, 0 warnings (2 accepted); 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 handle (each with its fix under `problems` at the end)
+
+part handle (PC): 24.038 x 57.849 x 100.158 mm (x -12.019..12.019, y 0..57.849, z -0.647..99.511), 29,540.2 mm³, 37 faces, 1 hole or loop through
+  lug       box 14x17x6 at …                                      +1,428 mm³  [x -7..7, y 0..17, z 92..98]
+  nose_l    fillet 5 on 1 edge                                     −32.2 mm³
+  nose_r    fillet 5 on 1 edge                                     −32.2 mm³
+  soft_top  fillet 1.5 on 5 edges (3 along `lug`, 1 along `nose_r`, 1 along `nose_l`)       −20.6 mm³
+  soft_bot  fillet 1.5 on 5 edges (3 along `lug`, 1 along `nose_r`, 1 along `nose_l`)       −20.6 mm³
+  grip      loft rect 14x6 r1.5 to rect 15x10 r4 to rect 18x14 r6 to rect 21x17 r7.5 to rect 17x13 r6 to rect 24x20 r8.5 to rect 23x19 r8 (smooth) along path of 4 points on lug.side(+y)   +28,727.2 mm³  [x -12.02..12.02, y 17..57.85, z -1.52..99.51]
+  heel      fillet 6 on 8 edges                                   −411.6 mm³
+  screw     hole d4.5 (M4 clearance) on lug.top at … through         −95.4 mm³  [x -2.25..2.25, y 5.25..9.75, z 92..98]
+  rim_top   chamfer 0.4 on 1 edge                                   −1.2 mm³
+  rim_bot   chamfer 0.4 on 1 edge                                   −1.2 mm³
+
+checks
+  pass  single_solid(handle)  [C0101]
+  skip  safety_factor(handle) >= 3  (nothing loads `handle`: add what pushes on it and what holds it, `load 20 N at handle.<feature>.top toward -z` and `fixed handle.<feature>.<face>`)  [C0303]
+  skip  deflection(handle) <= 2 mm  (nothing loads `handle`: add what pushes on it and what holds it, `load 20 N at handle.<feature>.top toward -z` and `fixed handle.<feature>.<face>`)  [C0301]
+  pass  material(PC).softening >= 110 degC  [C0999]
+  pass  depth(handle.grip) >= 35  (depth(handle.grip) is 40.849 mm)  [C0205]
+note[N0200] screws: M4 through `handle.screw` x1 go into nothing in the design (as screws into a wall should)
+note[N0604] print: `handle` lies on its -x side (`print: -x`): 57.8 x 100.2 x 24 mm, 0 mm² on the bed; needs support under 9 faces (1422.3 mm²): `grip.corner(+x+y)` overhangs at 87 deg from upright (45 prints), 563.3 mm² at [x -12..-6.3, y 17..55.6, z 4.6..98.5]; `grip.corner(+x-y)` overhangs at 86 deg from upright (45 prints), 513.3 mm² at [x -12..-6.3, y 17..48.4, z 6.1..93.9]; `grip.side(+x)` overhangs at 90 deg from upright (45 prints), 204.9 mm² at [x -11.9..-7, y 17..50.2, z 8.7..96.5]; and 6 more
+note[N0602] material: `handle` Polycarbonate 35.4 g solid, about 11.9 g printed, 4.13 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PC; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+note[N0590] accepted W0751 `handle` ("a grip rounded on all sides cannot lie flat on the bed; it prints on its side, on supports, so the layers run along the lug and grip"): `handle` lying on its -x side needs support under 1421.3 mm²: `grip.corner(+x+y)` overhangs at 87 deg from upright (45 prints), 563.3 mm² at [x -12..-6.3, y 17..55.6, z 4.6..98.5]; `grip.corner(+x-y)` overhangs at 86 deg from upright (45 prints), 513.3 mm² at [x -12..-6.3, y 17..48.4, z 6.1..93.9]; `grip.side(+x)` overhangs at 90 deg from upright (45 prints), 204.9 mm² at [x -11.9..-7, y 17..50.2, z 8.7..96.5]
+note[N0590] accepted W0750 `handle` ("same side supports carry the palm swell"): `handle` lying on its -x side has an island that starts in mid-air and fails without support: `grip.side(+x)` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x -10.7, y 49.1, z 61.1]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed handle.lug.bottom on `handle` (143.2 mm², 1 face, facing -z)
+
+problems
+error[E0641] the point (0, 46, 50) is 4.8 mm from the nearest part, `handle` (its surface is nearest at (0, 41.3, 49.5))
+  --> design.weave:37:14
+   |  load 20 N at {x: 0, y: reach, z: 50} toward -z       // full small pot (about 0.8 kg), lifted briskly
+   |               ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`handle.<feature>.<face>`)
+end: 1 error, 0 warnings; 3 checks pass; first error[E0641] handle; fix: a load acts on a part: put the point on its surface, or name a face (`handle.<feature>.<face>`); all of them, with fixes, under `problems` above
+wrote b.png (4 views, drawn on the CPU in 346 ms)
+wrote c.png (1 view, drawn on the CPU in 406 ms)
+wrote d.png (1 view, drawn on the CPU in 1403 ms)

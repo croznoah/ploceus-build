@@ -157,13 +157,13 @@ fn across(paths: &[(Vec3, String, String)], side: &str) -> f64 {
     paths.iter().map(|(d, _, _)| d.dot(up).powi(2)).fold(0.0, f64::max)
 }
 
-/// The cost of lying on a side: support, islands, load paths across layers, not fitting the
-/// bed, height, and (a little) bed contact.
 /// Whether lying this way it stands too tall on too little bed to stay stuck down (W0754).
 pub fn small_foot(a: &Analysis) -> bool {
     a.size[2] > 0.0 && (a.foot < 20.0 || a.size[2] / a.foot.max(1e-9).sqrt() > 8.0)
 }
 
+/// The cost of lying on a side: support, islands, load paths across layers, not fitting the
+/// bed, height, and (a little) bed contact.
 fn score(a: &Analysis, paths: &[(Vec3, String, String)], bed: &[f64; 3]) -> f64 {
     let fits = crate::printer::fits(&a.size, bed);
     // A part that comes off the bed part way up fails outright: worse than a lot of support.
@@ -442,7 +442,11 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 // Ledges: a 45 degree brace under each, as a line that was built and checked.
                 let mut taken: Vec<String> = ev.parts[*i].features.iter().map(|f| f.name.clone()).collect();
                 let braces: Vec<String> = over.iter().take(if kept("W0751", &pp.part) { 0 } else { 3 }).filter_map(|x| brace(ev, *i, pp, x, &s, &mut taken).or_else(|| fixes::rib_brace(ev, *i, pp, x, &s, &mut taken))).collect();
-                let shape = if braces.is_empty() {
+                // A round underside that lies on the bed: there is no edge to chamfer.
+                let rests = over.iter().all(|x| matches!(x.kind, Kind::Overhang { .. })) && a.foot < 0.25 * area;
+                let shape = if braces.is_empty() && rests {
+                    format!("it lies on a round: cut a flat across its {} side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed", pp.side)
+                } else if braces.is_empty() {
                     "chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper".to_string()
                 } else {
                     let them = if braces.len() == 1 { "it" } else { "them" };

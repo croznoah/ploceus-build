@@ -25,7 +25,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("E0104", "a parameter range is written lo..hi"),
     ("E0105", "sketch is not closed"),
     ("E0106", "`… = …` is indented deeper than the line above, so it is read as more of that line"),
-    ("E0107", "hardware needs a count like `x4`"),
+    ("E0107", "hardware needs a count like `x4` after its words, before …"),
     ("E0108", "`…` is not something a part can be"),
     ("E0109", "values passed to an included file are named after its params"),
     ("E0110", "a load line that cannot be read: `fixed` without faces, a word that is not part of a load, or a non-load line in a `loadcase`"),

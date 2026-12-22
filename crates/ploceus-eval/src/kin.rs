@@ -92,7 +92,7 @@ fn gear_of(ev: &Ev, part: usize) -> Option<(u32, f64, ploceus_geom::Frame)> {
         let Some(rest) = f.summary.strip_prefix("gear ") else { continue };
         let words: Vec<&str> = rest.split_whitespace().collect();
         let teeth: u32 = words.first()?.parse().ok()?;
-        let m: f64 = words.iter().find_map(|w| w.strip_prefix('m').and_then(|x| x.parse().ok()))?;
+        let m: f64 = words.iter().find_map(|w| w.strip_prefix('m').and_then(|x| x.trim_end_matches(',').parse().ok()))?;
         let fr = pm.feats.iter().find(|x| x.name == f.name)?.instances.first()?.frame;
         return Some((teeth, m, fr));
     }

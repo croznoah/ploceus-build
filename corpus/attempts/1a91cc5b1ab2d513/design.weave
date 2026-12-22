@@ -1,0 +1,102 @@
+design weather_box "Pole-mounted ESP32 + BME280 weather sensor box with louvered chamber"
+
+param esp_l = 55 "ESP32 board length"
+param esp_w = 28 "ESP32 board width"
+param esp_hx = 50 "ESP32 mounting-hole spacing, long way (measure your board)"
+param esp_hy = 23 "ESP32 mounting-hole spacing, short way"
+param pole_d = 40 in 36..44 "pole diameter"
+param gland_d = 12.7 "PG7 gland thread clearance, clamps 3 to 6.5 mm cable"
+param insert_d = 4.0 "hole for M3 heat-set insert, 4.6 mm OD"
+param cord = 2.0 "silicone gasket cord diameter"
+param wall = 4
+param floor_t = 3
+param H = 40 "body height"
+param lid_t = 4
+param skirt_h = 8
+param stand_h = 10 "clears soldered header pins under the board"
+
+let inner = size(92, 46)
+let outer = size(inner.x + 2*wall, inner.y + 2*wall)
+let bx = -17.5
+let by = 8
+let gx = 33
+let gy = -11
+let saddle_x = 7
+let pole_y = outer.y/2 + 6 + pole_d/2
+let groove_c = size(inner.x + wall, inner.y + wall)
+
+part body material PETG color "#d9dcd6" {
+  base    = rounded_box(outer, h: H, r: 7)
+  chamber = add box(28, 34, h: H) at {x: 60, y: 0, z: 0}
+  round_c = fillet chamber.side(+x).edges(along: z) 3
+  ear_l   = add polygon([-44, H], [-60, H], [-60, H-11], [-44, H-27], h: 10) at {x: 0, y: -17, z: 0} along -y mirror y
+  ear_r   = add polygon([44, H], [60, H], [60, H-11], [44, H-27], h: 10) at {x: 0, y: -17, z: 0} along -y mirror y
+  // pole saddle, two zip-tie tunnels behind it
+  saddle  = add box(34, 16, h: 31) at {x: saddle_x, y: outer.y/2 + 6, z: 0}
+  cradle  = cut cylinder(d: pole_d + 0.6, h: 60) at {x: saddle_x, y: pole_y, z: -10}
+  ties    = cut box(x: 50, y: 2.6, z: 6) at [{x: saddle_x, y: outer.y/2 + 2.1, z: 5}, {x: saddle_x, y: outer.y/2 + 2.1, z: 20}]
+  // dry room
+  cavity  = cut rounded_box(inner, h: H, r: 3) at {x: 0, y: 0, z: floor_t}
+  posts   = add cylinder(d: 6, h: stand_h) at [{x: bx-esp_hx/2, y: by-esp_hy/2, z: floor_t}, {x: bx+esp_hx/2, y: by-esp_hy/2, z: floor_t}, {x: bx-esp_hx/2, y: by+esp_hy/2, z: floor_t}, {x: bx+esp_hx/2, y: by+esp_hy/2, z: floor_t}]
+  pilots  = cut hole(d: 2.1) on posts.top through 9
+  gland   = cut cylinder(d: gland_d, h: 10) at {x: gx, y: gy, z: -2}
+  inserts = cut hole(d: insert_d) on base.top at [{x: -55, y: -22}, {x: 55, y: -22}, {x: -55, y: 22}, {x: 55, y: 22}] through 9
+  // sensor chamber: x 50..68, y -11..11
+  room    = cut box(18, 22, h: H) at {x: 59, y: 0, z: floor_t}
+  rails   = add box(7, 5.2, h: H-3-floor_t) at {x: 53, y: 8.9, z: floor_t} mirror y
+  slots   = cut box(2.1, 15.5, h: H) at {x: 53.85, y: 0, z: 18}
+  wires   = cut cylinder(d: 6, h: 6) at {x: 45, y: 0, z: 34} along +x
+  drains  = cut cylinder(d: 4, h: 6) at [{x: 62, y: -7, z: -1}, {x: 62, y: 0, z: -1}, {x: 62, y: 7, z: -1}]
+  // louvers: 45 degree channels rising inward, 6 mm pitch
+  lx = cut polygon([75, 4], [75, 7.4], [67, 15.4], [67, 12], h: 22) at [{x: 0, y: 11, z: 0}, {x: 0, y: 11, z: 6}, {x: 0, y: 11, z: 12}, {x: 0, y: 11, z: 18}] along -y
+  ly = cut polygon([-18, 4], [-18, 7.4], [-10, 15.4], [-10, 12], h: 11) at [{x: 57, y: 0, z: 0}, {x: 57, y: 0, z: 6}, {x: 57, y: 0, z: 12}, {x: 57, y: 0, z: 18}] along +x
+  lz = cut polygon([18, 4], [18, 7.4], [10, 15.4], [10, 12], h: 11) at [{x: 57, y: 0, z: 0}, {x: 57, y: 0, z: 6}, {x: 57, y: 0, z: 12}, {x: 57, y: 0, z: 18}] along +x
+  foot = chamfer edges(base.bottom, cradle) 0.5
+}
+
+part lid material PETG print: flipped color "#f2f2ee" {
+  top    = rounded_box(139.6, 59.6, h: lid_t + skirt_h, r: 4) at {x: 7, y: 0, z: H - skirt_h}
+  under  = cut rounded_box(134.8, 54.8, h: skirt_h, r: 0.6) at {x: 7, y: 0, z: H - skirt_h}
+  groove = cut rounded_box(groove_c.x + 2.6, groove_c.y + 2.6, h: 1.5, r: 6.3) at {x: 0, y: 0, z: H}
+  island = add rounded_box(groove_c.x - 2.6, groove_c.y - 2.6, h: 1.5, r: 3.7) at {x: 0, y: 0, z: H}
+  screws = cut hole(M3 clearance) on top.top at [{x: -55, y: -22}, {x: 55, y: -22}, {x: -55, y: 22}, {x: 55, y: 22}] through
+  keeper = add box(1.7, 4, h: H - 30.4) at {x: 53.85, y: 5.3, z: 30.4} mirror y   // holds the sensor down
+  soft   = chamfer top.top.edges 1
+}
+
+part esp32 reference {
+  pcb  = box(esp_l, esp_w, h: 1.6) at {x: bx, y: by, z: floor_t + stand_h}
+  mod  = add box(18, 25, h: 3.2) on pcb.top at {x: bx - 12, y: by}
+  con  = add box(6, 8, h: 3) on pcb.top at {x: bx + esp_l/2 - 3, y: by}
+  usb  = cut port(7.5, 2.4) on con.side(+x)
+  mnt  = cut hole(d: 3) on pcb.top at [{x: bx-esp_hx/2, y: by-esp_hy/2}, {x: bx+esp_hx/2, y: by-esp_hy/2}, {x: bx-esp_hx/2, y: by+esp_hy/2}, {x: bx+esp_hx/2, y: by+esp_hy/2}] through 1.6
+}
+part bme280 reference {
+  pcb  = box(1.6, 15, h: 12) at {x: 53.85, y: 0, z: 18}
+  chip = add box(x: 1, y: 2.5, z: 2.5) on pcb.side(+x)
+}
+part pg7 reference {
+  thread = cylinder(d: 12.4, h: 8) at {x: gx, y: gy, z: 0}
+  dome   = add cylinder(d: 18, h: 16) at {x: gx, y: gy, z: -16}
+  cable  = add cylinder(d: 6, h: 40) at {x: gx, y: gy, z: -40}
+}
+part pg7_nut reference {
+  nut = tube(d: 21, bore: 12.6, h: 4) at {x: gx, y: gy, z: floor_t}
+}
+part pole reference {
+  tube40 = cylinder(d: pole_d, h: 160) at {x: saddle_x, y: pole_y, z: -60}
+}
+
+assembly {
+  lid slide +z range [0, 40] "lift off"
+}
+hardware M3x10 socket x4 at lid.screws "lid screws, stainless"
+hardware M3 insert x4 at body.inserts
+
+check single_solid(body)
+check single_solid(lid)
+check min_wall(body) >= 1.5
+check min_wall(lid) >= 1.6
+check gap(lid, pole) >= 2
+check gap(esp32, pg7_nut) >= 1
+check gap(bme280, lid) >= 0.2

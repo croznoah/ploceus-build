@@ -473,9 +473,9 @@ impl FacePoly {
         let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> =
             ConstrainedDelaunayTriangulation::new();
         for poly in &self.polys {
-            let hs: Vec<_> = poly
-                .iter()
-                .filter_map(|p| cdt.insert(Point2::new(flush(p.x * su), flush(p.y * sv))).ok())
+            let hs: Vec<_> = corners(poly.iter().map(|p| v2(flush(p.x * su), flush(p.y * sv))).collect())
+                .into_iter()
+                .filter_map(|p| cdt.insert(Point2::new(p.x, p.y)).ok())
                 .collect();
             for k in 0..hs.len() {
                 let (a, b) = (hs[k], hs[(k + 1) % hs.len()]);
@@ -502,8 +502,50 @@ impl FacePoly {
     }
 }
 
+/// The outline without the points along its straight runs (closer than 1e-12 mm to the line
+/// between their neighbours): a spline drawn straight is sampled as densely as a curved one,
+/// and the triangulator takes quadratic time over thousands of points in a line (a strip
+/// 1e-5 mm wide between two of them ran for minutes).
+fn corners(poly: Vec<Vec2>) -> Vec<Vec2> {
+    let mut out: Vec<Vec2> = Vec::with_capacity(poly.len());
+    // Whether `b` lies on the way from `a` to `c`.
+    let between = |a: Vec2, b: Vec2, c: Vec2| {
+        let (d, e) = (c - a, b - a);
+        let l = d.length();
+        l > 0.0 && e.dot(d) > 0.0 && e.dot(d) < l * l && (d.x * e.y - d.y * e.x).abs() < 1e-12 * l
+    };
+    for (k, &p) in poly.iter().enumerate() {
+        if let Some(&a) = out.last()
+            && let Some(&c) = poly.get(k + 1)
+            && between(a, p, c)
+        {
+            continue;
+        }
+        out.push(p);
+    }
+    out
+}
+
 /// Coordinates so tiny they are almost denormal (a seam at u = 1e-48) are refused by the
 /// triangulator, which would drop the point and break the outline: flush them to zero.
 fn flush(x: f64) -> f64 {
     if x.abs() < 1e-30 { 0.0 } else { x }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A strip 1e-5 mm wide, its long sides sampled 10,000 times each: an answer at once, on
+    /// the strip's middle line, not minutes of triangulating points in a line.
+    #[test]
+    fn a_densely_sampled_sliver_has_a_middle() {
+        const N: usize = 10_000;
+        let side = |y: f64, back: bool| (0..N).map(move |k| v2(if back { 1.0 - k as f64 / N as f64 } else { k as f64 / N as f64 }, y));
+        let poly: Vec<Vec2> = side(0.3, false).chain([v2(1.0, 0.3)]).chain(side(0.3 + 1e-6, true)).chain([v2(0.0, 0.3 + 1e-6)]).collect();
+        assert!(corners(poly.clone()).len() <= 6, "{}", corners(poly.clone()).len());
+        let f = FacePoly { polys: vec![poly], umin: 0.0, umax: 1.0, vmin: 0.3, vmax: 0.3 + 1e-6, scale: (20.0, 10.0), exact: None, runs: OnceLock::new() };
+        let c = f.interior_candidates(8);
+        assert!(!c.is_empty() && c.iter().all(|p| p.y > 0.3 && p.y < 0.3 + 1e-6), "{c:?}");
+    }
 }

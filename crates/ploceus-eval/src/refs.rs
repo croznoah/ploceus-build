@@ -245,7 +245,7 @@ impl Ev {
 /// middle of where it was (the face that covered it, or the floor a cut left), as a name to
 /// write; else the general advice.
 pub(crate) fn gone_fix(body: Option<&Body>, fp: Option<&FacePlace>) -> String {
-    let general = "a later feature removed it; place this feature on a face that is still there".to_string();
+    let general = "a later feature removed it, or it was never in the part (a cut that runs out of the part leaves no floor: start it at the outer face, going in); place this feature on a face that is there".to_string();
     let (Some(body), Some(fp)) = (body, fp) else { return general };
     let n = fp.frame.z;
     let c = fp.frame.origin;
@@ -271,7 +271,7 @@ pub(crate) fn gone_fix(body: Option<&Body>, fp: Option<&FacePlace>) -> String {
         Some((off, name)) => {
             let r = trim((off.abs() * 100.0).round() / 100.0);
             let where_ = if off.abs() < 1e-6 { "in the same plane".to_string() } else if off > 0.0 { format!("{r} mm further out") } else { format!("{r} mm further in") };
-            format!("a later feature covered or cut it away; over its middle the face facing the same way is now `{name}` ({where_}): write `on {name}`, or place this feature before the one that removed it")
+            format!("a later feature covered or cut it away, or the cut ran out of the part there and left no such face; over its middle the face facing the same way is now `{name}` ({where_}): write `on {name}`, or place this feature before the one that removed it")
         }
         None => general,
     }

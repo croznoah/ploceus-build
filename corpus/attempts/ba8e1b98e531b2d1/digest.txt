@@ -1,0 +1,85 @@
+OK M3 insert
+weather_box: Pole-mounted ESP32 + BME280 weather sensor box with louvered chamber
+built in 1636 ms, 6 parts, 3 errors, 6 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0323 body.pilots, E0323 body.inserts, E0322 esp32.usb, W0755 body, W0515 body.ly, W0731 lid.groove and 3 more (each with its fix under `problems` at the end)
+untested: nothing is modelled in `body.ties` 34 x 2.6 x 6 mm x2, `body.lx` [1], [2], [3] (3 of 4 copies) 6 x 22 x 9.4 mm, `body.ly` [1], [2], [3], [5], [6], [7] (6 of 8 copies) 11 x 6 x 9.4 mm, `lid.groove` 98.6 x 52.6 x 1.5 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part body (PETG): 134 x 68 x 40 mm (x -60..74, y -27..41, z 0..40), 89,894.5 mm³, 141 faces, 19 holes or loops through
+  pilots   hole(d: 2.1, flat: true)                          FAILED (see problems)
+  inserts  hole(d: insert_d, flat: true)                     FAILED (see problems)
+  (18 more features built; --detail body lists them)
+
+part lid (PETG): 139.6 x 59.6 x 13.6 mm (x -62.8..76.8, y -29.8..29.8, z 30.4..44), 39,173 mm³, 68 faces, 4 holes or loops through
+  (7 more features built; --detail lid lists them)
+
+part esp32 (reference): 55 x 28 x 4.8 mm (x -45..10, y -6..22, z 13..17.8), 4,002.8 mm³, 19 faces, 4 holes or loops through
+  usb  port(7.5, 2.4, depth: 5)           FAILED (see problems)
+  (4 more features built; --detail esp32 lists them)
+
+part bme280 (reference): 2.6 x 15 x 12 mm (x 53.05..55.65, y -7.5..7.5, z 18..30), 294.2 mm³, 11 faces
+  (2 features built; --detail bme280 lists them)
+
+part pg7 (reference): 21 x 21 x 48 mm (x 22.5..43.5, y -21.5..-0.5, z -40..8), 6,618.6 mm³, 11 faces
+  (4 features built; --detail pg7 lists them)
+
+part pole (reference): 40 x 40 x 160 mm (x -13..27, y 33..73, z -60..100), 201,061 mm³, 3 faces
+  tube40  cylinder d40 h160 at …      +201,061 mm³  [x -13..27, y 33..73, z -60..100]
+
+checks
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(body) >= 1.5  (min_wall(body) is 1.6 mm, between `rails.side(+x)[2]` and `slots.side(+x)` near (55.7, -7.3, 30.7))  [C0201]
+  FAIL  min_wall(lid) >= 1.6  (min_wall(lid) is 1.572 mm, between `top.corner(+x-y)` and `under.corner(+x-y)` near (74.8, -27.8, 37.3))  [C0201]
+  pass  gap(lid, pole) >= 2  (gap(lid, pole) is 3.201 mm)  [C0202]
+  pass  gap(esp32, pg7) >= 1  (gap(esp32, pg7) is 14.359 mm)  [C0202]
+  pass  gap(bme280, lid) >= 0.2  (gap(bme280, lid) is 0.4 mm)  [C0202]
+note[N0300] motion: `lid` slide along +z, 0..40 mm: moves freely, hits nothing; nothing stops it at 40 mm: it slides on past it, so it stays at an end only if … [more: --detail N0300]
+note[N0200] screws: M3 through `lid.screws` x4 first bite into `body` 4 mm below the hole's face; 2 of 4 meet nothing within 40 mm
+note[N0102] stands on the table (z 0) on: `body.base` within x -50..74, y -27..41; `body.chamber` within x 50..74, y -17..17; `body.saddle` within x -10..24, y … [more: --detail N0102]
+note[N0303] drops: `pole`, let go where it is modelled, does not stay: it falls clear of everything near x 7, y 53
+note[N0201] hardware: 4x M3x10 socket at `lid.screws`: 10 mm long from under the head; thread 6 mm into `body`
+note[N0202] bill of materials: make body (114.2 g PETG, 89.9 cm³), lid (49.7 g PETG, 39.2 cm³); buy 4x M3x10 socket (lid screws, stainless), 4x M3 insert; not made here (reference) esp32, bme280, pg7, pole
+note[N0111] sharp outside edges running into the rounds on `body`: 6 (4 along x [x 50..71, y 17, z 0] [x 50..71, y -17, z 0] [x 60..71, y -17, z 40] [x 60..71, … [more: --detail N0111]
+note[N0110] gaps between parts: `body` touches `lid` over x -60..74, y -27..27, z 40; `body` touches `esp32` in 4 places: [x -45..-39.5, y -6..-0.5, z 13], [x … [more: --detail N0110]
+note[N0101] hollows with nothing modelled in them: `body.ties` 34 x 2.6 x 6 mm x2, `body.lx` [1], [2], [3] (3 of 4 copies) 6 x 22 x 9.4 mm, `body.ly` [1], [2], … [more: --detail N0101]
+note[N0604] print: `body` lies on its -z side as modelled: 134 x 68 x 40 mm, 6293 mm² on the bed; needs no support; bridges `ties.opening[1]` 2.6 mm, `ties.opening[2]` 2.6 mm (within the 10 mm it spans)
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 139.6 x 59.6 x 13.6 mm, 7821.2 mm² on the bed; needs no support
+note[N0602] material: `body` PETG 114.2 g solid, about 60.3 g printed, 19.73 m of filament; `lid` PETG 49.7 g solid, about 30.1 g printed, 9.86 m of filament; … [more: --detail N0602]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 9 pairs of parts for overlap (0 overlap); 1 joint through … [more: --detail N0100]
+
+problems
+error[E0323] body.pilots: expected a length, got true/false
+  --> design.weave:42:36
+   |  pilots  = cut hole(d: 2.1, flat: true) on posts.top through 9
+   |                                   ^^^^
+error[E0323] body.inserts: expected a length, got true/false
+  --> design.weave:44:41
+   |  inserts = cut hole(d: insert_d, flat: true) on base.top at ears through 9
+   |                                        ^^^^
+error[E0322] esp32.usb: too many values for `port`
+  --> design.weave:70:24
+   |  usb  = cut port(7.5, 2.4, depth: 5) on con.side(+x)
+   |                       ^^^
+   = fix: `port` takes w, h, depth, plug
+warning[W0755] body: the sharp bottom edge of `body` on the bed (`base.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `pole` is 0.26 mm beside it at (13.2, 33.7, 0): the gap closes to about 0.06 mm there, so the fit binds (`base.bottom` faces -z)
+  --> design.weave:29:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(base.bottom, cradle) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0515] body.ly: copies 5, 6, 7, 8 of `ly` sit exactly on earlier copies: 4 of the x8 are real
+  --> design.weave:53:3
+   = fix: points you write are used on every face the feature is placed on; to put one at the middle of each face leave out `at`, or write a feature per face
+warning[W0731] lid.groove: `groove` breaks into the wall of `screws` (the hole on the axis of the M3x10 socket) near (-48.1, -23.7, 40): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:59:3
+   = fix: move or shrink `groove` to stay 1 mm or more clear of `screws` (the least change: its y high side from 26.3 to -24.7 or less): `groove` spans x -49.3..49.3, y -26.3..26.3, z 40..41.5, `screws` x -49.7..63.7, y -23.7..23.7, z 40..44
+warning[W0527] lid.screws: only 0.69 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-49.1, -20.3, 41.5)
+  --> design.weave:61:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0577] `pg7` and `body` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x 22.5..43.5, y -21.5..-0.5, z 0..8). `pg7` cannot be put in place or taken out as modelled. Moved up it stops after 3.53 mm: `pg7.dome` against `body.gland`, `body.base` within [x 24..42, y -19.91..-2.09, z 0..3]. Moved toward +x it stops after 3.53 mm: `pg7.thread` against `body.gland`, `body.base` within [x 35.03..42.73, y -17.19..-4.81, z 0..3]; `pg7.nut` against `body.base` within [x 46..47.03, y -15.54..-6.46, z 3..7].
+  --> design.weave:77:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+warning[W0581] lid.screws: the M3x10 socket screws are 6 mm too long: the hole in `body` ends 4 mm below the head
+  --> design.weave:90:1
+   = fix: use a 4 mm screw, or make the hole in `body` deeper
+summarised: the full digest is 14403 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 6 warnings; 1 of 7 checks FAILED; first error[E0323] body.pilots; all of them, with fixes, under `problems` above

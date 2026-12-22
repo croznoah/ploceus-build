@@ -82,7 +82,8 @@ pub fn world_pose(joints: &[Joint], part: &str, values: &std::collections::HashM
     let mut cur = Some(part);
     for _ in 0..joints.len() {
         let Some(name) = cur else { break };
-        let Some(j) = joints.iter().find(|x| x.part == name) else { break };
+        // (A part something else carries moves as what carries it does.)
+        let Some(j) = joints.iter().find(|x| x.part == name).or_else(|| joints.iter().find(|x| x.carries.iter().any(|c| c == name))) else { break };
         chain.push(j);
         cur = j.parent.as_deref();
     }
@@ -94,7 +95,6 @@ pub fn world_pose(joints: &[Joint], part: &str, values: &std::collections::HashM
     acc
 }
 
-/// Descendant joints (and their carried parts) mounted `on` `part`, recursively.
 /// The joints `f` follows, nearest first, up to and including `root`'s part (a gear train:
 /// `c gear b`, `b gear a` gives `[b, a]` for root `a`); none if it does not lead to `root`.
 pub fn follow_chain<'a>(joints: &'a [Joint], f: &Joint, root: &str) -> Option<Vec<&'a Joint>> {
@@ -123,13 +123,15 @@ pub fn chained_value(joints: &[Joint], f: &Joint, root: &str, v: f64) -> f64 {
     f.follower_value(x)
 }
 
-fn descendants(joints: &[Joint], part: &str) -> Vec<String> {
+/// Descendant joints (and their carried parts) mounted `on` `part`, recursively, but for
+/// those `skip` picks out and what rides on them.
+fn descendants(joints: &[Joint], part: &str, skip: &dyn Fn(&Joint) -> bool) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut stack = vec![part.to_string()];
     let mut seen = std::collections::HashSet::new();
     seen.insert(part.to_string());
     while let Some(cur) = stack.pop() {
-        for j in joints.iter().filter(|x| x.parent.as_deref() == Some(cur.as_str())) {
+        for j in joints.iter().filter(|x| x.parent.as_deref() == Some(cur.as_str()) && !skip(x)) {
             if seen.insert(j.part.clone()) {
                 out.push(j.part.clone());
                 stack.push(j.part.clone());
@@ -281,7 +283,7 @@ pub(crate) fn joints(ev: &mut Ev, file: &ploceus_lang::ast::File) -> Vec<Joint> 
                 let carrier = match c.value.as_ref().map(|e| &e.kind) {
                     Some(ExprKind::Name(n)) => n.clone(),
                     _ => {
-                        ev.diags.push(err("E0575", "`with` names the part it is fixed to and moves with: `fan with lid`", c.kw.span));
+                        ev.diags.push(err("E0575", "`with` names the part it is fixed to and moves with: `fan with lid`", c.kw.span).fix("write one part's name after `with`; a part fixed to several that move together goes `with` any one of them"));
                         continue;
                     }
                 };
@@ -290,8 +292,8 @@ pub(crate) fn joints(ev: &mut Ev, file: &ploceus_lang::ast::File) -> Vec<Joint> 
                     continue;
                 }
                 for n in [&st.subject.name, &carrier] {
-                    if !ev.part_index.contains_key(n) {
-                        ev.diags.push(err("E0570", format!("no part `{n}` to move"), st.span));
+                    if !ev.part_index.contains_key(n) && !file_missing(ev) {
+                        ev.diags.push(err("E0570", format!("no part `{n}` to move"), st.span).fix("name a part written in this design, or one it includes"));
                     }
                 }
                 carried.push((st.subject.name.clone(), carrier, st.span));
@@ -406,6 +408,12 @@ fn cycle_diag(out: &[Joint], tree: &[bool], path: &[String]) -> (usize, Diag) {
     (at, d)
 }
 
+/// A file this design includes could not be read: a part it names may be in there, and the
+/// missing file is the one thing to fix.
+fn file_missing(ev: &Ev) -> bool {
+    ev.diags.iter().any(|d| d.code == "E0563")
+}
+
 fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     let part = st.subject.name.clone();
     let Some(&pi) = ev.part_index.get(&part) else {
@@ -413,6 +421,10 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
         let mut d = err("E0570", format!("no part `{part}` to move"), st.subject.span);
         if let Some(s) = ploceus_lang::diag::suggest(&part, names.iter().copied()) {
             d = d.fix(format!("did you mean `{s}`?"));
+        } else if file_missing(ev) {
+            d = d.fix("this part may be in the file that could not be read: fix that first");
+        } else {
+            d = d.fix("name a part written in this design, or one it includes");
         }
         return Err(d);
     };
@@ -535,7 +547,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                 range = Some((nums[0], nums[1]));
             }
             "follows" => {
-                let e = c.value.as_ref().ok_or_else(|| err("E0575", "`follows` names the driving joint part, e.g. `follows pinion ratio -0.5` or `follows pinion * -0.5`", c.kw.span))?;
+                let e = c.value.as_ref().ok_or_else(|| err("E0575", "`follows` names the driving joint part, e.g. `follows pinion ratio -0.5` or `follows pinion * -0.5`", c.kw.span).fix("write the driving part's name and the ratio after `follows`"))?;
                 match &e.kind {
                     ExprKind::Name(n) => {
                         follows = Some((n.clone(), 1.0));
@@ -949,7 +961,9 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
         let Some(&pi) = ev.part_index.get(&j.part) else { continue };
         let Some(mut body) = ev.parts.get(pi).and_then(|p| p.body.clone()) else { continue };
         // What it carries (and any nested child joints at home pose 0) moves with it, as one piece.
-        let desc = descendants(joints, &j.part);
+        // Not what turns as this one does (a planet on its carrier): each is posed for itself.
+        let turned_by_it = |x: &Joint| follow_chain(joints, x, &j.part).is_some();
+        let desc = descendants(joints, &j.part, &turned_by_it);
         let mut body_carried = false;
         for c in j.carries.iter().chain(&desc) {
             if let Some(cb) = ev.part_index.get(c).and_then(|&k| ev.parts[k].body.as_ref())
@@ -971,7 +985,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 let &fi = ev.part_index.get(&f.part)?;
                 let mut fb = ev.parts.get(fi)?.body.clone()?;
                 let mut f_carried = false;
-                for c in &f.carries {
+                for c in f.carries.iter().chain(&descendants(joints, &f.part, &turned_by_it)) {
                     if let Some(cb) = ev.part_index.get(c).and_then(|&k| ev.parts[k].body.as_ref())
                         && let Ok(u) = boolean(&fb, cb, BoolOp::Union)
                     {
@@ -985,7 +999,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
             .collect();
         let follower_names: Vec<String> = followers
             .iter()
-            .flat_map(|(f, _, _, _, _)| std::iter::once(f.part.clone()).chain(f.carries.iter().cloned()))
+            .flat_map(|(f, _, _, _, _)| std::iter::once(f.part.clone()).chain(f.carries.iter().cloned()).chain(descendants(joints, &f.part, &turned_by_it)))
             .collect();
         let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_else(|| spans.get(ji).map(|s| s.1).unwrap_or_default());
         // Stationary parts checked against the leader (followers are checked at their coupled pose).
@@ -1069,28 +1083,27 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 hits.push((name.clone(), a, b, w, c, thin, format!("{at}{why_not_snap}")));
             }
         }
-        // Check each coupled follower at its synchronized pose (`v * ratio`) against the leader
-        // and against all stationary parts.
-        let follower_pose = |fj: &Joint, v: f64| fj.pose(chained_value(joints, fj, &j.part, v));
-        for (fj, _ratio, fbody, fb_bvh_owned, fi) in &followers {
+        // Check each coupled follower where it is when the driving joint is at `v`: turned as it
+        // follows, and carried by what it rides on (a planet round with its carrier).
+        let values_at = |v: f64| -> std::collections::HashMap<&str, f64> {
+            followers.iter().map(|(f, ..)| (f.part.as_str(), chained_value(joints, f, &j.part, v))).chain([(j.part.as_str(), v)]).collect()
+        };
+        let follower_pose = |fj: &Joint, v: f64| world_pose(joints, &fj.part, &values_at(v));
+        for (n, (fj, _ratio, fbody, fb_bvh_owned, fi)) in followers.iter().enumerate() {
             let fb_bvh = fb_bvh_owned.as_ref().or_else(|| part_bvhs[*fi].as_ref());
-            // What it follows: the driving joint itself, or (down a gear train) another follower.
-            let leader_name = fj.follows.as_ref().map_or(j.part.clone(), |f| f.0.clone());
-            let up = followers.iter().find(|x| x.0.part == leader_name && leader_name != j.part);
-            let (lbody, lbvh, lname) = match up {
-                Some((lj, _, lb, lbo, li)) => (lb, lbo.as_ref().or_else(|| part_bvhs[*li].as_ref()), lj.part.clone()),
-                None => (&body, body_bvh, j.part.clone()),
-            };
-            let pose_l = |v: f64| match up {
-                Some((lj, ..)) => follower_pose(lj, v),
-                None => j.pose(v),
-            };
             let pose_f = |v: f64| follower_pose(fj, v);
-            let (leader, follower) = (Swept { body: lbody, bvh: lbvh, name: &lname }, Swept { body: fbody, bvh: fb_bvh, name: &fj.part });
-            let runs_leader = sweep(&vals, j, leader, &pose_l, follower, &pose_f);
-            let fname = if lname == j.part { fj.part.clone() } else { format!("{} (turned by {})", fj.part, lname) };
+            let follower = Swept { body: fbody, bvh: fb_bvh, name: &fj.part };
+            // Against the driving part, and against every follower before it.
+            let runs_leader = sweep(&vals, j, Swept { body: &body, bvh: body_bvh, name: &j.part }, &|v| j.pose(v), follower, &pose_f);
             for (ka, kb, w, c, thin, at) in runs_leader {
-                hits.push((fname.clone(), vals[ka], vals[kb], w, c, thin, at));
+                hits.push((fj.part.clone(), vals[ka], vals[kb], w, c, thin, at));
+            }
+            for (oj, _, obody, obo, oi) in &followers[..n] {
+                let other = Swept { body: obody, bvh: obo.as_ref().or_else(|| part_bvhs[*oi].as_ref()), name: &oj.part };
+                for (ka, kb, w, c, thin, at) in sweep(&vals, fj, other, &|v| follower_pose(oj, v), follower, &pose_f) {
+                    let turned = fj.follows.as_ref().is_some_and(|f| f.0 == oj.part);
+                    hits.push((format!("{} ({} {})", fj.part, if turned { "turned by" } else { "moving against" }, oj.part), vals[ka], vals[kb], w, c, thin, at));
+                }
             }
             for (name, ob, ob_bvh) in &others {
                 let runs_f = sweep(&vals, fj, follower, &pose_f, Swept { body: ob, bvh: *ob_bvh, name }, &|_| Frame::WORLD);
@@ -1153,6 +1166,9 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
             hits.sort_by(|x, y| x.1.total_cmp(&y.1));
             let mut parts_msg: Vec<String> = Vec::new();
             let mut fix_for: Option<String> = None;
+            // Gear teeth that only touch all along: made with no play between them.
+            let geared = |part: &str| ev.part_index.get(part).is_some_and(|&k| ev.parts[k].features.iter().any(|f| f.summary.contains("gear ") && f.summary.contains(" teeth ")));
+            let teeth_touch = hits.iter().all(|h| h.3 < 1.0 && h.0.split(['(', ')', ' ']).filter(|w| geared(w)).count() + usize::from(geared(&j.part)) >= 2);
             for (i, (name, a, b, w, _, _, at)) in hits.into_iter().enumerate() {
                 model.collisions.push(Collision { joint: j.part.clone(), other: name.clone(), from: a, to: b });
                 let at0 = a <= j.range.0 + 1e-9;
@@ -1177,12 +1193,13 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                 );
                 // Touching from the start: often something fixed to it (a fan screwed to a lid)
                 // that should move with it.
-                if from_start && fix_for.is_none() {
+                if from_start && fix_for.is_none() && !name.contains('(') {
                     fix_for = Some(name.clone());
                 }
                 parts_msg.push(msg);
             }
             let fix = match fix_for {
+                _ if teeth_touch => "the gears' teeth touch with no play between them: give one gear of each pair `backlash: 0.15` (its teeth that much thinner); a `meshes` check on the pair says how much play it has".to_string(),
                 Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`", p = j.part),
                 None => "make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`".to_string(),
             };
@@ -1327,6 +1344,7 @@ fn catch_at(common: &Body, d: Vec3, limit: f64) -> (f64, Vec3, Vec3) {
     };
     let mut depth: f64 = 0.0;
     let (mut at, mut across) = (Vec3::ZERO, axes.first().copied().unwrap_or(Vec3::X));
+    let mut unsure: Option<(f64, Vec3, Vec3)> = None;
     let stride = (m.triangles.len() / 120).max(1);
     for t in m.triangles.iter().step_by(stride) {
         let [a, b, c] = t.map(|i| m.positions[i as usize]);
@@ -1335,13 +1353,27 @@ fn catch_at(common: &Body, d: Vec3, limit: f64) -> (f64, Vec3, Vec3) {
             continue;
         }
         let p = (a + b + c) / 3.0 - n.normalized() * 0.01;
-        let Some((local, e)) = axes.iter().map(|&e| (chord(p, e), e)).min_by(|x, y| x.0.total_cmp(&y.0)) else { continue };
+        let chords: Vec<(f64, Vec3)> = axes.iter().map(|&e| (chord(p, e), e)).collect();
+        let Some(&(local, e)) = chords.iter().min_by(|x, y| x.0.total_cmp(&y.0)) else { continue };
+        // One way across lost (a ray along an edge): the other alone would call a shallow catch
+        // as deep as it is wide.
+        if local.is_finite() && chords.iter().any(|c| c.0.is_infinite()) {
+            if unsure.is_none_or(|u| local < u.0) {
+                unsure = Some((local, p, e));
+            }
+            continue;
+        }
         if local.is_finite() && local > depth {
             (depth, at, across) = (local, p, e);
             if depth > limit {
                 return (depth, at, across);
             }
         }
+    }
+    if depth == 0.0
+        && let Some(u) = unsure
+    {
+        return u;
     }
     (depth, at, across)
 }

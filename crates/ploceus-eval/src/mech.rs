@@ -53,6 +53,9 @@ pub struct GearSpec {
     pub back: f64,
     /// A first-layer chamfer round the bottom outline (helical and spur gears; 0: none).
     pub chamfer: f64,
+    /// How much thinner than standard its teeth are at the pitch circle, mm: the play it gives
+    /// a pair (both gears' add up).
+    pub backlash: f64,
 }
 
 impl GearSpec {
@@ -332,16 +335,24 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             if !(alpha > 10f64.to_radians() && alpha < 30f64.to_radians()) {
                 return Err(Fail::D(Diag::error("E0680", "`pressure` must be between 10 and 30 degrees", s).fix("20 is standard")));
             }
-            let mut g = GearSpec { kind: GearKind::Spur, teeth, m, alpha, helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0, chamfer: 0.0 };
+            let mut g = GearSpec { kind: GearKind::Spur, teeth, m, alpha, helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0, chamfer: 0.0, backlash: 0.0 };
+            g.backlash = a.len("backlash", None)?.unwrap_or(0.0);
+            if !(0.0..=0.25 * m + 1e-9).contains(&g.backlash) {
+                return Err(Fail::D(
+                    Diag::error("E0680", format!("`backlash` thins the teeth by that much at the pitch circle: 0 to {} mm here (a quarter of the module), got {} mm", trim(0.25 * m), trim(g.backlash)), s)
+                        .fix("`backlash: 0.15` on one gear of a pair runs freely when printed (both gears' add up)"),
+                ));
+            }
             match n {
                 "helical_gear" => {
                     g.kind = GearKind::Helical;
                     g.h = a.req_len("h", Some(2))?;
+                    let helix_given = a.has("helix");
                     g.helix = angle_arg(a, "helix", None, s)?.unwrap_or(0.0);
                     g.chamfer = crate::gear_chamfer::arg(a, g.m, g.h, s)?;
-                    a.finish(&["teeth", "module", "h", "depth", "pressure", "helix", "chamfer"])?;
-                    if g.helix == 0.0 && g.chamfer > 0.0 {
-                        // A plain gear with its bottom outline chamfered.
+                    a.finish(&["teeth", "module", "h", "depth", "pressure", "helix", "chamfer", "backlash"])?;
+                    if g.helix == 0.0 && (g.chamfer > 0.0 || g.backlash > 0.0 || !helix_given) {
+                        // A plain gear with its bottom outline chamfered, or its teeth thinned.
                         g.kind = GearKind::Spur;
                     } else if !(g.helix.abs() >= 1f64.to_radians() && g.helix.abs() <= 45f64.to_radians()) {
                         return Err(Fail::D(Diag::error("E0681", format!("a helix angle of {} degrees: helical gears run between 1 and 45 degrees", t1(g.helix.to_degrees())), s).fix("`helix: 20 deg` (right hand) or `helix: -20 deg` (left hand); 0 is a plain `gear`")));
@@ -357,7 +368,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                     };
                     let cone = angle_arg(a, "cone", None, s)?;
                     let shaft = angle_arg(a, "shaft", Some(90.0), s)?.unwrap();
-                    a.finish(&["teeth", "module", "face", "h", "depth", "pressure", "mate", "cone", "shaft"])?;
+                    a.finish(&["teeth", "module", "face", "h", "depth", "pressure", "mate", "cone", "shaft", "backlash"])?;
                     g.cone = match (mate, cone) {
                         (Some(zm), None) => shaft.sin().atan2(zm / teeth as f64 + shaft.cos()),
                         (None, Some(c)) => c,
@@ -375,7 +386,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                     g.kind = GearKind::Ring;
                     g.h = a.req_len("h", Some(2))?;
                     let rim = a.len("rim", None)?;
-                    a.finish(&["teeth", "module", "h", "depth", "pressure", "rim"])?;
+                    a.finish(&["teeth", "module", "h", "depth", "pressure", "rim", "backlash"])?;
                     let wall = rim.unwrap_or((2.5 * m).max(2.0));
                     g.rim = 2.0 * (g.rp() + 1.25 * m + wall);
                     if teeth < 20 {
@@ -386,7 +397,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                     g.kind = GearKind::Rack;
                     g.h = a.req_len("h", Some(2))?;
                     g.back = a.len("back", None)?.unwrap_or((2.0 * m).max(2.0));
-                    a.finish(&["teeth", "module", "h", "depth", "pressure", "back"])?;
+                    a.finish(&["teeth", "module", "h", "depth", "pressure", "back", "backlash"])?;
                 }
             }
             if !(g.h > 0.0) {
@@ -414,7 +425,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let left = bool_arg(a, "left")?.unwrap_or(false);
             let alpha = angle_arg(a, "pressure", Some(20.0), s)?.unwrap();
             a.finish(&["module", "d", "l", "starts", "left", "pressure"])?;
-            let g = GearSpec { kind: GearKind::Worm, teeth: starts, m, alpha, helix: 0.0, h: l, cone: 0.0, starts, d, rim: 0.0, back: if left { -1.0 } else { 1.0 }, chamfer: 0.0 };
+            let g = GearSpec { kind: GearKind::Worm, teeth: starts, m, alpha, helix: 0.0, h: l, cone: 0.0, starts, d, rim: 0.0, back: if left { -1.0 } else { 1.0 }, chamfer: 0.0, backlash: 0.0 };
             let desc = gear_desc(&g);
             shape(MechSpec::Gear(g), Some(l), desc)
         }
@@ -598,6 +609,7 @@ fn gear_desc(g: &GearSpec) -> String {
         GearKind::Worm => format!("worm m{} d{} {} start{} {} l{}", trim(g.m), trim(g.d), g.starts, if g.starts == 1 { "" } else { "s" }, if g.back < 0.0 { "left" } else { "right" }, trim(g.h)),
         GearKind::Spur => format!("gear {} teeth m{}", g.teeth, trim(g.m)),
     };
+    let base = if g.backlash > 0.0 { format!("{base}, backlash {}", trim(g.backlash)) } else { base };
     if g.chamfer > 0.0 { format!("{base}, bottom chamfered {}", trim(g.chamfer)) } else { base }
 }
 
@@ -633,7 +645,7 @@ pub(crate) fn build(spec: &MechSpec, feature: &str, cutting: bool, span: Span) -
             let names = ExtrudeNames::new(feature);
             match g.kind {
                 GearKind::Helical | GearKind::Spur => {
-                    let form = ToothForm { z: g.teeth as f64, m: mt, alpha: at, add: g.m, ded: 1.25 * g.m };
+                    let form = ToothForm { z: g.teeth as f64, m: mt, alpha: at, add: g.m, ded: 1.25 * g.m, thin: g.backlash };
                     let p = gearing::outline(g.teeth, &form).map_err(|e| err("E0680", e, span))?;
                     let twist = g.h * g.helix.tan() / g.rp();
                     if g.chamfer > 0.0 {
@@ -641,13 +653,13 @@ pub(crate) fn build(spec: &MechSpec, feature: &str, cutting: bool, span: Span) -
                     }
                     gearing::helical(&Frame::WORLD, &p, g.h, twist, feature).map_err(ke)
                 }
-                GearKind::Bevel => gearing::bevel(&Frame::WORLD, g.teeth, g.m, g.alpha, g.cone, g.h, feature).map_err(ke),
+                GearKind::Bevel => gearing::bevel(&Frame::WORLD, g.teeth, g.m, g.alpha, g.cone, g.h, g.backlash, feature).map_err(ke),
                 GearKind::Ring => {
-                    let (p, _) = gearing::ring_outline(g.teeth, g.m, g.alpha, g.rim / 2.0).map_err(|e| err("E0683", e, span))?;
+                    let (p, _) = gearing::ring_outline(g.teeth, g.m, g.alpha, g.rim / 2.0, g.backlash).map_err(|e| err("E0683", e, span))?;
                     ploceus_kernel::extrude(&Frame::WORLD, &p, g.h, &names).map_err(ke)
                 }
                 GearKind::Rack => {
-                    let p = gearing::rack_outline(g.teeth, g.m, g.alpha, g.back).map_err(|e| err("E0680", e, span))?;
+                    let p = gearing::rack_outline(g.teeth, g.m, g.alpha, g.back, g.backlash).map_err(|e| err("E0680", e, span))?;
                     ploceus_kernel::extrude(&Frame::WORLD, &p, g.h, &names).map_err(ke)
                 }
                 GearKind::Worm => gearing::worm(&Frame::WORLD, g.m, g.starts, g.d, g.alpha, g.h, g.back, feature).map_err(ke),
@@ -1262,7 +1274,7 @@ fn spur_from_summary(s: &str) -> Option<GearSpec> {
         return None;
     }
     let m: f64 = w.next()?.strip_prefix('m')?.parse().ok()?;
-    Some(GearSpec { kind: GearKind::Spur, teeth, m, alpha: 20f64.to_radians(), helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0, chamfer: 0.0 })
+    Some(GearSpec { kind: GearKind::Spur, teeth, m, alpha: 20f64.to_radians(), helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0, chamfer: 0.0, backlash: 0.0 })
 }
 
 fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
@@ -1529,10 +1541,10 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
             }
             if bad.is_empty() || loose >= -tol {
                 let e = gearing::contact_ratio(g1.ra(), g1.rb(), g2.ra(), g2.rb(), a_got.max(1e-9), at, mt, internal);
-                let backlash = 2.0 * loose.max(0.0) * at.tan();
+                let backlash = 2.0 * loose.max(0.0) * at.tan() + g1.backlash + g2.backlash;
                 facts.push(format!("centre distance {} mm (standard {}), contact ratio {}{}, backlash about {} mm{}, ratio {}:{}", t2(a_got), t2(a0), t2(e), if g1.helix != 0.0 { format!(" plus {} from the helix", t2(g1.h.min(g2.h) * g1.helix.tan().abs() / (PI * g1.m))) } else { String::new() }, t2(backlash),
                     // Printed teeth are a little fat and rough: they want some play.
-                    if backlash < 0.1 { format!(" (printed teeth run freer with 0.1 to 0.2 mm: {} mm apart gives 0.15)", t2(a0 + if internal { -1.0 } else { 1.0 } * 0.15 / (2.0 * at.tan()))) } else { String::new() },
+                    if backlash < 0.1 { " (printed teeth run freer with 0.1 to 0.2 mm: `backlash: 0.15` on one of the two gears thins its teeth that much)".to_string() } else { String::new() },
                     g2.teeth, g1.teeth));
                 if e < 1.2 && g1.helix == 0.0 {
                     bad.push(format!("the contact ratio is {}: under 1.2 the teeth hand over roughly or not at all", t2(e)));

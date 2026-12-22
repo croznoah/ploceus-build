@@ -819,3 +819,15 @@ Prompts: u27 hose manifold, u28 cam clamp, u29 screwdriver handle, u30 thermosta
 - Docs: agents looked for `/docs/ploceus-syntax`, and the quick reference did not say that a `spline(…)` runs on to the next listed point.
 
 Fixed: all the language, check, message and docs items above (`crates/ploceus-eval/tests/agent_findings.rs`); `repeat 6 around z` is new; builds are 1.4 to 4 times faster with the same digests. The interview now asks only about the language, tools and docs. Kernel items: see docs/failure-families.md.
+
+## Unseen round u8 (u8-unseen-8, Opus 5.6 medium): 5/5 pass
+
+Prompts: u33 umbrella hook, u34 cable chain, u35 moka pot handle, u36 planetary winder, u37 ESP weather box. $4.47 agent + $1.93 judge; 9 to 23 turns. Review PDF: agent-eval/review/u8-unseen-8.pdf. Every trace and interview was read, although all five passed.
+
+- Wrong results: a countersink or counterbore on a hole placed `along` a direction with `through` was silently left out; `spin` on a free cut turned the other way from an added shape; a planet gear was checked as if fused to its carrier, so a correct planetary set was reported as colliding.
+- Documented but broken: `hardware M3 heat-set insert x4 at …` failed (E0107) and stopped the build; screws into inserts were called unheld; `port(w, h, depth:)` was refused; a gear with `chamfer:` could not be used in a joint's ratio.
+- Misleading messages: W0570 called a 0.35 mm snap catch 8 mm deep; W0515 on a `mirror` of a shape off its origin; W0510 did not say that a cut placed by `at` alone reaches up; W0751 advised chamfering an edge on a round grip that has none.
+- Missing: gears had no way to be given play, so every printed pair touched. `backlash:` is new on `gear`, `bevel_gear`, `ring_gear` and `rack`.
+- Speed: the moka handle took 5.3 s (54 s at one parameter value) because a long spline side was meshed as finely everywhere as at its tightest bend; now about 1 s. The winder's motion check was killed after 88 s of CPU; now 1.8 s.
+
+Fixed, with tests in `crates/ploceus-eval/tests/agent_findings.rs`: all of the above. Left: W0591 for an `accept` that matches only at some parameter values, repeated warnings grouped over copies, a time limit on the motion check that says what it skipped, joints on repeated parts.

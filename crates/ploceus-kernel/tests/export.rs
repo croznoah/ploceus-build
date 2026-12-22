@@ -260,10 +260,11 @@ fn round_bar(f: &Frame, r: f64, h: f64, name: &str) -> Body {
 fn a_mesh_to_write_has_no_triangles_through_each_other() {
     let bar = round_bar(&Frame::WORLD, 4.0, 10.0, "bar");
     let mut needed = 0;
-    for k in 0..8 {
-        let r = 1.0 + 0.25 * k as f64;
+    // (The largest nearly as wide as the bar: its hole's edge runs along the bar's sides.)
+    for k in 0..12 {
+        let r = if k < 8 { 1.0 + 0.25 * k as f64 } else { 3.6 + 0.1 * (k - 8) as f64 };
         let across = Frame::new(v3(-10.0, 0.0, 3.0), v3(1.0, 0.0, 0.1 * (k % 3) as f64), v3(0.0, 1.0, 0.0));
-        let b = boolean(&bar, &round_bar(&across, r, 24.0, "hole"), if k < 6 { BoolOp::Subtract } else { BoolOp::Union }).unwrap();
+        let b = boolean(&bar, &round_bar(&across, r, 24.0, "hole"), if k % 8 < 6 { BoolOp::Subtract } else { BoolOp::Union }).unwrap();
         for (tol, max_angle) in [(0.01, 0.2), (0.02, 0.3), (0.05, 0.5), (0.1, 0.5)] {
             let p = MeshParams { chord_tol: tol, max_angle };
             needed += usize::from(!validate_mesh(&tessellate(&b, &p), Some(&b)).is_valid());

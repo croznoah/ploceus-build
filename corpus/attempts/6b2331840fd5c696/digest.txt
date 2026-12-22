@@ -1,0 +1,37 @@
+# Hardware and the bill of materials
+
+```
+hardware M3x12 countersunk x4 at lid.screws "into the posts"
+hardware M3 heat-set insert x4 at box.inserts
+hardware M4x25 socket x1 at arm.pivot nut: arm.trap
+```
+
+Words first (size `M3x12` = M3, 12 mm long; then the kind), then the count `x4`, then `at part.feature` (the holes it goes in), then an optional note. The build checks:
+- the count against the places of that feature (W0580);
+- for screws: the length from under the head (a countersunk screw's length counts from the face) against the material along the path: too long for a blind hole (W0581), too little thread in the part it holds (W0582: want about twice the diameter in plastic);
+- a bolt into a nut trap (`nut: arm.trap`, or a hex pocket found on its axis): whether it reaches through the nut (W0685, with the length that does); a bolt that ends inside the parts it passes with nothing to bite into (W0730);
+- a cut that breaks into the wall of a hole a bolt, screw or hinge goes through (W0731).
+
+The digest ends with `bill of materials: make … ; buy … ; not made here (reference) …`.
+
+# Mirrored copies
+
+`mirror x` adds the mirror image of a feature across the plane through the middle of the part's first shape, square to x (`mirror y`, `mirror z`, or `mirror [x, y]` for four copies). It is a true mirror: an asymmetric shape comes out mirrored, not just moved. A flat face also works as the plane: `mirror plate.side(+x)`.
+
+```
+rib = add polygon([[0, 0], [30, 0], [0, 20]], h: 3) on base.top at {x: 20, y: 10} mirror x
+```
+
+Copies made with `at` and a point set (`at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, `at around(8)` on a round face) are the way to repeat a feature; there is no separate `repeat`.
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0107 x4 (each with its fix under `problems` at the end)
+
+problems
+error[E0107] hardware needs a count like `x4`
+  --> design.weave:91:1
+   |  hardware M3x5.7 heat-set insert x4 at body.inserts
+   |  ^^^^^^^^^^^^^
+   = fix: e.g. `hardware M3x14 countersunk x4 at lid.screws`
+end: 1 error, 0 warnings; first error[E0107] x4; fix: e.g. `hardware M3x14 countersunk x4 at lid.screws`; all of them, with fixes, under `problems` above
+nothing to render

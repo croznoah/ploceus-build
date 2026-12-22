@@ -134,7 +134,11 @@ impl Parser {
         if self.is_sym(s) {
             Ok(self.bump().span)
         } else {
-            Err(self.unexpected(&format!("`{s}` {ctx}")))
+            let d = self.unexpected(&format!("`{s}` {ctx}"));
+            Err(match s {
+                ")" | "]" | "}" => d.fix(format!("write `{s}` before this")),
+                _ => d,
+            })
         }
     }
     fn ident(&mut self, what: &str) -> PResult<Ident> {
@@ -192,6 +196,9 @@ impl Parser {
             match self.t[self.pos].tok {
                 Tok::Eof => break,
                 Tok::Newline { indent } if nest == 0 && !self.carries_on(self.pos, indent) => break,
+                // A bracket never closed: the next line that begins a feature (`name = `) is
+                // read as one, so one slip is one error.
+                Tok::Newline { .. } if matches!((self.t.get(self.pos + 1).map(|t| &t.tok), self.t.get(self.pos + 2).map(|t| &t.tok)), (Some(Tok::Ident(_)), Some(Tok::Sym("=")))) => break,
                 Tok::Sym("(" | "[" | "{") => {
                     nest += 1;
                     self.pos += 1;
@@ -238,7 +245,11 @@ impl Parser {
         let start = self.span();
         let kw = match self.peek().clone() {
             Tok::Ident(w) => w,
-            _ => return Err(self.unexpected("an item (design, param, let, part, assembly, check, require, hardware)")),
+            t => {
+                let extra = matches!(t, Tok::Sym("}"));
+                let d = self.unexpected("an item (design, param, let, part, assembly, check, require, hardware)");
+                return Err(if extra { d.fix("nothing is open here: remove this `}`, or the earlier one that closed the block too soon") } else { d });
+            }
         };
         let item = match kw.as_str() {
             "design" => {
@@ -1077,11 +1088,23 @@ impl Parser {
         let start = self.bump().span;
         let mut words = Vec::new();
         let mut count = None;
-        while let Tok::Ident(w) = self.peek().clone() {
+        while let Tok::Ident(mut w) = self.peek().clone() {
             if w == "at" {
                 break;
             }
             self.bump();
+            // `M3x5.7`: a length with a decimal.
+            if w.ends_with(|c: char| c.is_ascii_digit()) && self.is_sym(".") && matches!(self.peek2(), Tok::Num(n, None) if n.fract() == 0.0) {
+                self.bump();
+                w = format!("{w}.{}", describe_bare(&self.bump().tok));
+            }
+            // `heat-set insert`: a hyphen inside a word.
+            while self.is_sym("-") && matches!(self.peek2(), Tok::Ident(_)) {
+                self.bump();
+                if let Tok::Ident(more) = self.bump().tok {
+                    w = format!("{w}-{more}");
+                }
+            }
             if let Some(n) = w.strip_prefix('x').and_then(|n| n.parse::<u32>().ok()) {
                 count = Some(n);
                 break;
@@ -1089,8 +1112,9 @@ impl Parser {
             words.push(w);
         }
         let Some(count) = count else {
-            return Err(Diag::error("E0107", "hardware needs a count like `x4`", start.to(self.prev_span()))
-                .fix("e.g. `hardware M3x14 countersunk x4 at lid.screws`"));
+            let here = describe(self.peek());
+            return Err(Diag::error("E0107", format!("hardware needs a count like `x4` after its words, before {here}"), start.to(self.prev_span()))
+                .fix("the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`"));
         };
         let clauses = self.clauses()?;
         let note = self.opt_str();
@@ -1305,6 +1329,7 @@ impl Parser {
                 self.expect_sym("}", "to close the coordinates")?;
                 Ok(Expr { kind: ExprKind::Record(fields), span: span.to(self.prev_span()) })
             }
+            Tok::Sym(",") => Err(self.unexpected("a value").fix("several values go in a list: `[a.top.edges, b.top.edges]`")),
             _ => Err(self.unexpected("a value")),
         }
     }

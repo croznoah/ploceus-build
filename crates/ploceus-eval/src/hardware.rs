@@ -48,6 +48,67 @@ fn screw_size(words: &[String]) -> Option<(f64, f64)> {
     })
 }
 
+/// Whether a line is for threaded inserts (`M3 heat-set insert`, `M3x5 insert`).
+fn is_insert(words: &[String]) -> bool {
+    words.iter().any(|w| matches!(w.to_ascii_lowercase().rsplit(['-', '_']).next(), Some("insert" | "inserts")))
+}
+
+/// The size of a line's screws, nuts or inserts, with or without a length: `M3`, `M3x12`.
+fn thread_size(words: &[String]) -> Option<f64> {
+    words.iter().find_map(|w| w.strip_prefix('M').or_else(|| w.strip_prefix('m'))?.split(['x', 'X']).next()?.parse().ok())
+}
+
+/// Threaded inserts pressed into holes: the thread's size, the part, the hole and where each is.
+pub(crate) struct Inserts {
+    pub d: f64,
+    pub part: usize,
+    pub path: String,
+    pub frames: Vec<Frame>,
+}
+
+impl Inserts {
+    /// How far along `dir` from `from` a screw of size `d` going that way reaches the insert
+    /// on its axis, if there is one.
+    pub fn on_axis(&self, d: f64, from: Vec3, dir: Vec3) -> Option<f64> {
+        if (self.d - d).abs() > 0.01 {
+            return None;
+        }
+        self.frames.iter().filter(|f| f.z.dot(dir).abs() > 0.999).find_map(|f| {
+            let off = f.origin - from;
+            let along = off.dot(dir);
+            (along > -1.0 && (off - dir * along).length() < 0.3).then_some(along.max(0.0))
+        })
+    }
+}
+
+/// The features a hardware line's `at` names.
+fn placed_at(ev: &mut Ev, clauses: &[ploceus_lang::ast::Clause]) -> Vec<(usize, String)> {
+    let Some(at) = clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref()) else { return Vec::new() };
+    let one = |v| match v {
+        Value::Feature(PartRef::Other(i), f) | Value::Faces(PartRef::Other(i), f, _) => Some((i, f)),
+        _ => None,
+    };
+    match ev.eval(at, None, false) {
+        Ok(Value::List(items)) => items.into_iter().filter_map(one).collect(),
+        Ok(v) => one(v).into_iter().collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Every insert the file's `hardware` lines put in holes.
+pub(crate) fn inserts(ev: &mut Ev, file: &File) -> Vec<Inserts> {
+    let mut out = Vec::new();
+    for item in &file.items {
+        let Item::Hardware { words, clauses, .. } = item else { continue };
+        let (true, Some(d)) = (is_insert(words), thread_size(words)) else { continue };
+        for (part, f) in placed_at(ev, clauses) {
+            let frames = target_frames(&ev.parts[part], &f);
+            out.push(Inserts { d, part, path: format!("{}.{f}", ev.parts[part].name), frames });
+        }
+    }
+    out
+}
+
 /// `M8 nut` -> 8. Also a kind of nut in one word: `M4 hex_nut`, `M3 nylock_nut`.
 fn nut_size(words: &[String]) -> Option<f64> {
     let nut = |w: &String| {
@@ -136,7 +197,7 @@ pub(crate) fn bolt_axes(ev: &mut Ev, file: &File) -> Vec<(Vec3, Vec3, String)> {
     let mut out = Vec::new();
     for item in &file.items {
         let Item::Hardware { words, clauses, .. } = item else { continue };
-        if nut_size(words).is_some() || screw_size(words).is_none() {
+        if nut_size(words).is_some() || screw_size(words).is_none() || is_insert(words) {
             continue;
         }
         let Some(at) = clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref()) else { continue };
@@ -261,6 +322,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             }
         }
     }
+    let inserts = inserts(ev, file);
     for item in &file.items {
         let Item::Hardware { words, count, clauses, note, span } = item else { continue };
         let what = words.join(" ");
@@ -383,6 +445,38 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                     model.notes.push(crate::Note::new("N0201", format!("hardware: {count}x {what} at `{path}`: {load_note}")));
                 }
             }
+            continue;
+        }
+        // Inserts: a screw of their size should come in on their axis.
+        if is_insert(words) {
+            let mut text = format!("hardware: {count}x {what} at `{path_list}`");
+            if let Some(d) = thread_size(words) {
+                let screws: Vec<(String, Frame)> = ev.parts.iter().flat_map(|q| q.screws.iter().filter(|s| (s.2 - d).abs() < 0.01).flat_map(move |s| s.3.iter().map(move |f| (format!("{}.{}", q.name, s.0), *f)))).collect();
+                // From each insert's axis to the nearest screw's that runs the same way.
+                let off = |f: &Frame| {
+                    screws
+                        .iter()
+                        .filter(|(p, s)| s.z.dot(f.z).abs() > 0.999 && !all_frames.iter().any(|(pi, g, _)| *p == format!("{}.{g}", ev.parts[*pi].name)))
+                        .map(|(p, s)| {
+                            let q = s.origin - f.origin;
+                            ((q - f.z * q.dot(f.z)).length(), p.clone())
+                        })
+                        .min_by(|a, b| a.0.total_cmp(&b.0))
+                };
+                let near: Vec<(f64, String)> = all_frames.iter().flat_map(|(_, _, fr)| fr.iter()).filter_map(off).collect();
+                match near.iter().max_by(|a, b| a.0.total_cmp(&b.0)) {
+                    Some((o, p)) if *o > 0.3 && *o < 20.0 => {
+                        ev.diags.push(
+                            Diag::warning("W0584", format!("the {what} in `{path_list}` and the screw holes `{p}` are not on one axis: {} mm apart", trim(r1(*o))), *span)
+                                .path(path_list.clone())
+                                .fix("give both the same points: `at {x: …, y: …}` is in the design's coordinates, but a point set (`corners(…)`, `row(…)`) on a face counts from that face's middle, so faces with different middles put it in different places"),
+                        );
+                    }
+                    Some((_, p)) if near.len() == total_places => text += &format!(": the screws through `{p}` thread into them"),
+                    _ => {}
+                }
+            }
+            model.notes.push(crate::Note::new("N0201", text));
             continue;
         }
         let mut captive: Option<(String, bool)> = None;
@@ -552,9 +646,22 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 ev.parts.iter().find(|p| p.name == n).and_then(|p| p.material.as_deref()).and_then(crate::material::lookup).is_some_and(|m| m.density > 2.5)
             };
             let in_metal = bites.iter().any(|(n, l)| metal(n) && *l >= 0.6 * d);
+            // An insert on its axis takes the thread: how much of the screw reaches past its mouth.
+            let insert = inserts.iter().filter(|x| x.part != pi).find_map(|x| x.on_axis(d, start, dir).map(|a| (x, tip - a)));
+            if let Some((x, l)) = &insert {
+                text += &format!(", {} mm of it past the mouth of the insert in `{}`", trim(r1(l.max(0.0))), x.path);
+                if *l < 0.8 * d - 1e-6 {
+                    ev.diags.push(
+                        Diag::warning("W0582", format!("the {what} screws reach only {} mm into the inserts in `{}`: a thread in brass wants about {} mm", trim(r1(l.max(0.0))), x.path, trim(r1(0.8 * d))), *span)
+                            .path(path.clone())
+                            .fix(format!("use a screw {} mm longer or more", (0.8 * d - l).ceil().max(1.0))),
+                    );
+                }
+            }
             // A captive nut holds it: what it passes through on the way need not hold a thread.
             if !in_metal
                 && captive.is_none()
+                && insert.is_none()
                 && let Some((n, l)) = bites.iter().filter(|(n, _)| !metal(n)).max_by(|a, b| a.1.total_cmp(&b.1))
                 && *l < 2.0 * d - 1e-6
             {

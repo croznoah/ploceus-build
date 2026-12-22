@@ -11,7 +11,7 @@
 use crate::check::{Defect, check_located};
 use crate::mesh::{Mesh, MeshParams, tessellate};
 use crate::topo::{Body, FaceId, Tag};
-use ploceus_geom::Vec3;
+use ploceus_geom::{Surface, Vec3};
 use std::collections::HashMap;
 
 /// What is wrong.
@@ -489,6 +489,19 @@ pub fn validate_mesh(m: &Mesh, b: Option<&Body>) -> Validation {
     if v <= 0.0 {
         out.problems.push(Problem { kind: Kind::InsideOut, message: format!("the mesh is inside out (volume {v:.3} mm³)"), faces: Vec::new(), at: None, size: None });
     }
+    // Triangles that cut across a round instead of following it: closed, and the wrong shape.
+    if let Some(b) = b
+        && let Some((t, off)) = strays(m, b)
+    {
+        let at = m.triangles[t].iter().fold(Vec3::ZERO, |s, &i| s + pos(i)) / 3.0;
+        out.problems.push(Problem {
+            kind: Kind::Geometry,
+            message: format!("a triangle near {} lies {} mm off the surface it stands for", show(at), short(off)),
+            faces: tag_of(t),
+            at: Some(at),
+            size: Some(off),
+        });
+    }
     // Crossing triangles: anything past a hair counts in what is sent to a printer.
     let scale = mesh_size(m);
     for x in crossings(m, 1e-6 * scale.max(1.0), 8) {
@@ -507,6 +520,36 @@ pub fn validate_mesh(m: &Mesh, b: Option<&Body>) -> Validation {
         });
     }
     out
+}
+
+/// The triangle whose middle is furthest off the round face it is on, when that is far past
+/// any meshing tolerance (0.1 mm): its corners lie on the face, so it cuts across it. Only on
+/// cylinders, cones, spheres and tori, where the distance is a formula.
+fn strays(m: &Mesh, b: &Body) -> Option<(usize, f64)> {
+    const LIMIT: f64 = 0.1;
+    let mut worst: Option<(usize, f64)> = None;
+    for (t, tri) in m.triangles.iter().enumerate() {
+        let Some(f) = m.tri_face.get(t).filter(|f| f.ix() < b.faces.len()) else { continue };
+        let s = b.surface_of(*f);
+        if matches!(s, Surface::Plane { .. } | Surface::Spline(_)) {
+            continue;
+        }
+        let off = |p: Vec3| {
+            let uv = s.project(p);
+            s.eval(uv.x, uv.y).distance(p)
+        };
+        let p = tri.map(|i| m.positions[i as usize]);
+        // (A cylinder's or sphere's sag is never more than the triangle's size: most are tiny.)
+        if p[0].distance(p[1]).max(p[1].distance(p[2])) < LIMIT {
+            continue;
+        }
+        let mid = off((p[0] + p[1] + p[2]) / 3.0);
+        // (Triangles of a lattice core carry a face they are not on.)
+        if mid > worst.map_or(LIMIT, |w| w.1) && p.iter().all(|&q| off(q) < 1e-3) {
+            worst = Some((t, mid));
+        }
+    }
+    worst
 }
 
 // ---------------------------------------------------------------------------------------

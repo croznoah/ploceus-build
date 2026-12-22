@@ -1,0 +1,83 @@
+design entry_hook "Wall holder for an umbrella and dog leashes, screws hidden behind a snap-on cover"
+// Wall is the plane y = 0; the room is toward -y.
+
+param plate_w = 176
+param plate_h = 118
+param plate_t = 12
+// umbrella cradle
+param u_gap = 36 in 28..44          // room for the handle, front to back
+param u_depth = 45 in 35..45        // how deep the U is
+param u_w = 30                      // width of the saddle, fits inside a crook
+param u_bar = 9
+param u_z = 10                      // underside of the U
+param flange = 5                    // lip that traps the U behind the plate
+param fit = 0.2
+// leash pegs
+param peg_d = 16
+param peg_l = 54                    // measured from inside the plate
+param peg_lean = 15 in 8..25        // degrees upward
+param peg_x = 68
+param peg_z = 42
+// cover
+param cover_w = 150
+param cover_h = 30
+param cover_t = 2.4
+param cover_z = 93
+param cover_gap = 0.25
+param screw_x = 48
+param arm_t = 1.2
+param arm_l = 7.2
+param catch = 0.5
+
+let arm_x = cover_w/2 - 9           // outer face of each snap arm
+let back_y = -plate_t + cover_t     // back of the cover = floor of its recess
+let ledge_y = back_y + arm_l - (catch - 0.15) - 0.05
+let u_top = u_z + u_bar + u_depth
+let yr = -(plate_t + 3)
+let yf = yr - u_gap
+
+part plate material PETG color "#e9e4da" {
+  body = rounded_box(plate_w, plate_h, h: plate_t, r: 16) at {x: 0, y: 0, z: plate_h/2} along -y
+  soft = fillet body.top.edges 3
+  // cover recess, screws, snap slots, nail scoops
+  recess = cut rounded_box(cover_w + 2*cover_gap, cover_h + 2*cover_gap, h: cover_t, r: 6 + cover_gap) at {x: 0, y: back_y, z: cover_z} along -y
+  screws = cut hole(d: 4.6, csk: 9.6) on recess.floor at [{x: -screw_x}, {x: screw_x}] through
+  slots  = cut box(x: arm_t + 1.15, y: plate_t, z: 11) at {x: arm_x + 0.15 - (arm_t + 1.15)/2, y: -plate_t/2, z: cover_z - 5.5} mirror x
+  catches = cut box(x: 2.4, y: -ledge_y + 1, z: 11) at {x: arm_x, y: (ledge_y + 1)/2, z: cover_z - 5.5} mirror x
+  scoops = cut rounded_box(10, 18, h: 6, r: 4.5) at {x: cover_w/2 + 2, y: -plate_t + 5, z: cover_z} along -y mirror x
+  // the U comes through from behind and its flange is trapped against the wall
+  window = cut box(x: u_w + 2*fit, y: plate_t + 2, z: u_top - u_z + 2*fit) at {x: 0, y: -plate_t/2, z: u_z - fit}
+  seat   = cut box(x: u_w + 2*fit, y: 6, z: u_top - u_z + 2*flange + 2*fit) at {x: 0, y: -2, z: u_z - flange - fit}
+  pegs   = add cylinder(d: peg_d, h: peg_l) at [{x: -peg_x, y: -6, z: peg_z}, {x: peg_x, y: -6, z: peg_z}] along [0, -cos(peg_lean), sin(peg_lean)]
+  tips   = fillet pegs.top.edges 7.5
+  roots  = fillet edges(body.top, pegs) 4
+}
+
+part cradle material PETG color "#3f5a52" print: -x {
+  u = polygon([0, u_z - flange], [-4.9, u_z - flange], [-4.9, u_z], [yf - u_bar, u_z, u_gap/2 + u_bar - 1], [yf - u_bar, u_top, 4], [yf, u_top, 4], [yf, u_z + u_bar, u_gap/2 - 0.1], [yr, u_z + u_bar, u_gap/2 - 0.1], [yr, u_top, 2.5], [-4.9, u_top], [-4.9, u_top + flange], [0, u_top + flange], h: u_w) at {x: -u_w/2, y: 0, z: 0} along +x
+  soft = fillet u.top.edges 2
+  soft2 = fillet u.bottom.edges 2
+}
+
+part cover material PETG color "#3f5a52" print: -y {
+  face = rounded_box(cover_w, cover_h, h: cover_t, r: 6) at {x: 0, y: back_y, z: cover_z} along -y
+  ease = chamfer face.top.edges 0.5
+  hooks = add snap_hook(w: 10, overlap: catch, t: arm_t, l: arm_l, release: 45) on face.bottom at {x: arm_x} toward +x mirror x
+}
+
+part umbrella reference {
+  crook = sweep(circle(d: 24), along: path([39, yr - u_gap/2, -40], [39, yr - u_gap/2, u_z + u_bar + 17.5], [-39, yr - u_gap/2, u_z + u_bar + 17.5], [-39, yr - u_gap/2, -5], r: 38))
+}
+
+assembly {
+  cover slide -y range [0, 25] "pull off"
+}
+
+check single_solid(plate)
+check single_solid(cradle)
+check single_solid(cover)
+check min_wall(plate) >= 1.6
+check latched(cover.hooks, plate)
+check snap_strain(cover.hooks) <= 0.02
+check assembles(cradle, plate)
+check fits_bed(plate, bed: size(220, 220, 250))

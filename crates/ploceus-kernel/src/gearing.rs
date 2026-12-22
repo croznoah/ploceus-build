@@ -36,11 +36,14 @@ pub struct ToothForm {
     pub alpha: f64,
     pub add: f64,
     pub ded: f64,
+    /// How much thinner the teeth are than the standard form, at the pitch circle (mm along it):
+    /// the play this gear gives a pair. Negative: fatter (a ring's spaces, wider by its play).
+    pub thin: f64,
 }
 
 impl ToothForm {
     pub fn standard(z: f64, m: f64, alpha: f64) -> ToothForm {
-        ToothForm { z, m, alpha, add: m, ded: 1.25 * m }
+        ToothForm { z, m, alpha, add: m, ded: 1.25 * m, thin: 0.0 }
     }
     pub fn rp(&self) -> f64 {
         self.m * self.z / 2.0
@@ -52,7 +55,7 @@ impl ToothForm {
     pub fn half(&self, r: f64) -> f64 {
         let rb = self.rb();
         let a = |r: f64| (rb / r).min(1.0).acos();
-        PI / (2.0 * self.z) + inv(self.alpha) - inv(a(r.max(rb)))
+        PI / (2.0 * self.z) - self.thin / (2.0 * self.rp()) + inv(self.alpha) - inv(a(r.max(rb)))
     }
 }
 
@@ -170,13 +173,13 @@ pub fn outline(teeth: usize, form: &ToothForm) -> Result<Profile, String> {
 /// inside, module `m`, pressure `alpha`. Its tooth spaces are the teeth of an external gear
 /// with the tip at `rp + 1.25 m` (the ring's root) and the root at `rp − m` (the ring's tips,
 /// kept on or outside the base circle where the involute starts). Returns the outline and the
-/// ring's tip (inner) radius.
-pub fn ring_outline(teeth: usize, m: f64, alpha: f64, r_out: f64) -> Result<(Profile, f64), String> {
+/// ring's tip (inner) radius. `thin`: how much thinner its teeth are (`ToothForm::thin`).
+pub fn ring_outline(teeth: usize, m: f64, alpha: f64, r_out: f64, thin: f64) -> Result<(Profile, f64), String> {
     let z = teeth as f64;
     let rp = m * z / 2.0;
     let rb = rp * alpha.cos();
     let r_tip = (rp - m).max(rb + 1e-3 * m);
-    let form = ToothForm { z, m, alpha, add: 1.25 * m, ded: rp - r_tip };
+    let form = ToothForm { z, m, alpha, add: 1.25 * m, ded: rp - r_tip, thin: -thin };
     if r_out <= rp + 1.25 * m + 0.4 {
         return Err(format!("the rim ({} mm across) leaves no material outside the teeth' roots ({} mm across)", fmt(2.0 * r_out), fmt(2.0 * (rp + 1.25 * m))));
     }
@@ -228,14 +231,15 @@ fn scaled(p: &Profile, k: f64) -> Profile {
 /// A rack's outline in its plane: `teeth` teeth along x (centred), pointing +y, the pitch line
 /// on y = 0, module `m`, pressure `alpha`, the back `back` below the roots. Straight flanks
 /// (the involute of an infinite gear), exact. Roles `tip`, `flank`, `root`, `back`, `end`.
-pub fn rack_outline(teeth: usize, m: f64, alpha: f64, back: f64) -> Result<Profile, String> {
+/// `thin`: how much thinner its teeth are (`ToothForm::thin`).
+pub fn rack_outline(teeth: usize, m: f64, alpha: f64, back: f64, thin: f64) -> Result<Profile, String> {
     if teeth < 1 || !(m > 0.0) || !(back > 0.0) {
         return Err("a rack needs at least one tooth, a positive module and a back".into());
     }
     let p = PI * m;
     let (ha, hf) = (m, 1.25 * m);
     let t = alpha.tan();
-    let half = |y: f64| p / 4.0 - y * t;
+    let half = |y: f64| p / 4.0 - thin / 2.0 - y * t;
     if half(ha) <= 0.0 || p - 2.0 * half(-hf) <= 0.0 {
         return Err("the pressure angle leaves no tooth tip or no root".into());
     }
@@ -309,7 +313,9 @@ impl PolarMap for BackCone {
 /// teeth of module `m` (at the large end), pressure `alpha`, pitch cone half-angle `delta`,
 /// face width `face` along the cone. Teeth and root are ruled through the apex of the pitch
 /// cone, `rp / tan δ` above the large end on the axis.
-pub fn bevel(frame: &Frame, teeth: usize, m: f64, alpha: f64, delta: f64, face: f64, feature: &str) -> Result<Body, KernelError> {
+/// `thin`: how much thinner its teeth are at the large end (`ToothForm::thin`).
+#[allow(clippy::too_many_arguments)]
+pub fn bevel(frame: &Frame, teeth: usize, m: f64, alpha: f64, delta: f64, face: f64, thin: f64, feature: &str) -> Result<Body, KernelError> {
     crate::budget::guard("building a bevel gear")?;
     let z = teeth as f64;
     let rp = m * z / 2.0;
@@ -321,7 +327,7 @@ pub fn bevel(frame: &Frame, teeth: usize, m: f64, alpha: f64, delta: f64, face: 
         return Err(KernelError::new(format!("the face width must be positive and at most a third to a half of the cone distance ({} mm)", fmt(cone))).hint(format!("use a face of {} mm or less", fmt((cone / 3.0 * 10.0).floor() / 10.0))));
     }
     let zv = z / delta.cos();
-    let form = ToothForm::standard(zv, m, alpha);
+    let form = ToothForm { thin, ..ToothForm::standard(zv, m, alpha) };
     let lp = tooth_loop(teeth, &form, &BackCone { rp, delta }).map_err(KernelError::new)?;
     let big = Profile { outer: lp, holes: vec![] }.normalized();
     let apex = rp / delta.tan();
@@ -476,18 +482,18 @@ mod tests {
 
     #[test]
     fn rack_and_ring_outlines() {
-        let r = rack_outline(10, 2.0, 20f64.to_radians(), 3.0).unwrap();
+        let r = rack_outline(10, 2.0, 20f64.to_radians(), 3.0, 0.0).unwrap();
         // Area: the back strip plus ten trapezoid teeth plus the root strip.
         let p = PI * 2.0;
         let t = 20f64.to_radians().tan();
         let tooth = (2.25 * 2.0) * (p / 2.0 + (1.25 * 2.0 - 2.0) * t);
         let want = 10.0 * p * 3.0 + 10.0 * tooth;
         assert!((r.outer.signed_area().abs() - want).abs() < 1e-9 * want, "{} {want}", r.outer.signed_area());
-        let (ring, tip) = ring_outline(48, 1.0, 20f64.to_radians(), 30.0).unwrap();
+        let (ring, tip) = ring_outline(48, 1.0, 20f64.to_radians(), 30.0, 0.0).unwrap();
         assert!((tip - 23.0).abs() < 1e-9);
         // The ring's teeth fill what the external gear's spaces leave: ring area plus an
         // external gear of the swapped form equals the annulus.
-        let form = ToothForm { z: 48.0, m: 1.0, alpha: 20f64.to_radians(), add: 1.25, ded: 1.0 };
+        let form = ToothForm { z: 48.0, m: 1.0, alpha: 20f64.to_radians(), add: 1.25, ded: 1.0, thin: 0.0 };
         let ext = outline(48, &form).unwrap().outer.signed_area().abs();
         let ring_a = ring.outer.signed_area().abs() - ring.holes[0].signed_area().abs();
         assert!((ring_a + ext - PI * 900.0).abs() < 1e-6 * PI * 900.0, "{ring_a} {ext}");

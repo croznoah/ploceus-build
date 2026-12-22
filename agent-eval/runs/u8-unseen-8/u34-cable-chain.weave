@@ -1,0 +1,113 @@
+design drag_chain "Print-in-place drag chain: 8 links plus two screw-down ends, printed flat, no supports"
+
+// Cable space
+param in_w  = 12 in 8..30 @user "Clear width for cables"
+param in_h  = 8 in 6..20 @user "Clear height for cables"
+param bend  = 35 in 15..40 @user "Bend per joint, degrees (upward only)"
+param pitch = 18 in 17..30 @user "Pivot to pivot"
+// Print fit
+param gap   = 0.3 in 0.2..0.5 @user "Gap at the straight stop"
+param pin_gap = 0.35 in 0.3..0.5 @user "Gap round the pins"
+param side  = 0.4 in 0.3..0.6 @user "Gap between inner and outer cheeks"
+// Walls
+param floor_t = 2.4
+param roof_t  = 2
+param lug_t   = 2          // inner cheek
+param ear_t   = 2.4        // outer cheek
+param pin_d   = 5
+param tab_l   = 14         // screw tab length
+param tab_w   = 30
+
+let ht   = floor_t + in_h + roof_t
+let up   = 4.5                         // pivot to top
+let zc   = ht - up                     // pivot height: high, so the straight stop has a long arm
+let y1   = in_w / 2                    // inner cheek, inside face
+let y2   = y1 + lug_t                  // inner cheek, outside face
+let y3   = y2 + side                   // outer cheek, inside face
+let y4   = y3 + ear_t                  // outer cheek, outside face
+let sh   = 5.5                         // shoulder ahead of a link's rear pivot
+let nose = sh - gap                    // outer cheek reaches this far past the pivot
+let fx   = sh * cos(bend)               // nose corner: inside the shoulder's swing, flat on the shoulder at full bend
+let fz   = sh * sin(bend)
+let xt   = (sh - up * sin(bend)) / cos(bend)
+let back = 5.7                         // body ends this far behind its front pivot
+let lr   = 4.5                         // inner cheek reaches this far behind the pivot
+
+// Rear half: inner cheeks with outward pins, floor and roof between them. Rear pivot at x = 0.
+component rear_half(l) {
+  block  = box(l, 2 * y4, h: ht) at {x: sh + l / 2, y: 0, z: 0}
+  cheeks = add polygon([-2.4, 0], [sh + 1, 0], [sh + 1, ht], [-2.5, ht], [-lr, ht - 2], [-lr, 2.1], h: 2 * y2) at {x: 0, y: y2, z: 0} along -y
+  cables = cut box(l + 40, in_w, h: in_h) at {x: 0, y: 0, z: floor_t}
+  window = cut box(20, in_w, h: roof_t + 1) at {x: -10, y: 0, z: ht - roof_t}
+  pins   = add cylinder(d: pin_d, h: y4 - y2 + 1) at [{x: 0, y: y4, z: zc}, {x: 0, y: 1 - y2, z: zc}] along -y
+}
+
+// Front half: outer cheeks with bores. Front pivot at x = 0.
+component front_half(l) {
+  block  = box(l, 2 * y4, h: ht) at {x: -back - l / 2, y: 0, z: 0}
+  cheeks = add polygon([-back - 1, 0], [nose, 0], [nose, zc + 1], [fx, zc + fz], [xt, ht], [-back - 1, ht], h: ear_t) at [{x: 0, y: y4, z: 0}, {x: 0, y: -y3, z: 0}] along -y
+  cables = cut box(l + 40, in_w, h: in_h) at {x: 0, y: 0, z: floor_t}
+  bores  = cut cylinder(d: pin_d + 2 * pin_gap, h: 2 * y4 + 2) at {x: 0, y: y4 + 1, z: zc} along -y
+}
+
+component chain_link(l) {
+  rear  = rear_half(l) at {x: 0, y: 0, z: 0}
+  front = add front_half(l) at {x: pitch, y: 0, z: 0}
+}
+
+let body_l = pitch - back - sh
+
+part tail material PETG color "#e8823a" {
+  body  = front_half(8) at {x: 0, y: 0, z: 0}
+  tab   = add rounded_box(tab_l + 4, tab_w, h: floor_t, r: 3) at {x: -back - 8 - tab_l / 2 + 2, y: 0, z: 0}
+  holes = cut hole(M3 clearance) on tab.top at [{x: -back - 8 - 7, y: 10.5}, {x: -back - 8 - 7, y: -10.5}] through
+}
+part link1 material PETG color "#3a4048" { body = chain_link(body_l) at {x: 0 * pitch, y: 0, z: 0} }
+part link2 material PETG color "#59636f" { body = chain_link(body_l) at {x: 1 * pitch, y: 0, z: 0} }
+part link3 material PETG color "#3a4048" { body = chain_link(body_l) at {x: 2 * pitch, y: 0, z: 0} }
+part link4 material PETG color "#59636f" { body = chain_link(body_l) at {x: 3 * pitch, y: 0, z: 0} }
+part link5 material PETG color "#3a4048" { body = chain_link(body_l) at {x: 4 * pitch, y: 0, z: 0} }
+part link6 material PETG color "#59636f" { body = chain_link(body_l) at {x: 5 * pitch, y: 0, z: 0} }
+part link7 material PETG color "#3a4048" { body = chain_link(body_l) at {x: 6 * pitch, y: 0, z: 0} }
+part link8 material PETG color "#59636f" { body = chain_link(body_l) at {x: 7 * pitch, y: 0, z: 0} }
+
+let hx = 8 * pitch
+part head material PETG color "#e8823a" {
+  body  = rear_half(8) at {x: hx, y: 0, z: 0}
+  tab   = add rounded_box(tab_l + 4, tab_w, h: floor_t, r: 3) at {x: hx + sh + 8 + tab_l / 2 - 2, y: 0, z: 0}
+  holes = cut hole(M3 clearance) on tab.top at [{x: hx + sh + 8 + 7, y: 10.5}, {x: hx + sh + 8 + 7, y: -10.5}] through
+}
+
+assembly {
+  link1 hinge -y at {x: 0 * pitch, z: zc} range [0, bend] "curls up"
+  link2 hinge -y at {x: 1 * pitch, z: zc} on link1 range [0, bend] "curls up"
+  link3 hinge -y at {x: 2 * pitch, z: zc} on link2 range [0, bend] "curls up"
+  link4 hinge -y at {x: 3 * pitch, z: zc} on link3 range [0, bend] "curls up"
+  link5 hinge -y at {x: 4 * pitch, z: zc} on link4 range [0, bend] "curls up"
+  link6 hinge -y at {x: 5 * pitch, z: zc} on link5 range [0, bend] "curls up"
+  link7 hinge -y at {x: 6 * pitch, z: zc} on link6 range [0, bend] "curls up"
+  link8 hinge -y at {x: 7 * pitch, z: zc} on link7 range [0, bend] "curls up"
+  head hinge -y at {x: 8 * pitch, z: zc} on link8 range [0, bend] "curls up"
+}
+
+check single_solid(tail)
+check single_solid(link1)
+check single_solid(link2)
+check single_solid(link3)
+check single_solid(link4)
+check single_solid(link5)
+check single_solid(link6)
+check single_solid(link7)
+check single_solid(link8)
+check single_solid(head)
+check gap(tail, link1) >= gap - 0.01
+check gap(link1, link2) >= gap - 0.01
+check gap(link2, link3) >= gap - 0.01
+check gap(link3, link4) >= gap - 0.01
+check gap(link4, link5) >= gap - 0.01
+check gap(link5, link6) >= gap - 0.01
+check gap(link6, link7) >= gap - 0.01
+check gap(link7, link8) >= gap - 0.01
+check gap(link8, head) >= gap - 0.01
+check min_wall(link1) >= 1.6
+check fits_bed(link1, bed: size(220, 220, 250))

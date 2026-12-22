@@ -1,0 +1,45 @@
+design moka_handle "Moka pot replacement handle, one M4 screw through a 14 x 6 mm lug"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PC }
+
+param lug_w   = 14 in 10..18      // lug width
+param lug_t   = 6 in 4..8         // lug thickness, along the screw
+param lug_l   = 17 in 15..24      // flat length, room for the screw head or washer
+param hole_y  = 7.5 in 6..10      // screw centre from the pot end of the lug
+param drop    = 95 in 82..105     // lug middle down to the end of the grip
+param reach   = 46 in 40..58      // pot end of the lug out to the grip centreline
+param mid_w   = 21 in 17..26      // palm swell, side to side
+param mid_t   = 17 in 14..21      // palm swell, front to back
+param waist_w = 17 in 14..22      // slimmer part under the palm swell
+param waist_t = 13 in 11..17
+param end_w   = 24 in 19..28      // swollen end that stops the hand
+param end_t   = 20 in 16..24
+param soft    = 1.5 in 0.8..2     // lug edge rounding
+
+let out = reach - lug_l           // lug end to grip centreline
+let run = drop - 7                // grip length after the bend, along its curve
+
+part handle material PC print: -x {
+  lug  = box(lug_w, lug_l, h: lug_t) at {x: 0, y: lug_l / 2, z: drop - lug_t / 2}
+  nose_l = fillet edges(lug.side(-y), lug.side(-x)) 5
+  nose_r = fillet edges(lug.side(-y), lug.side(+x)) 5
+  soft_top = fillet edges(lug.top, [lug.side(-y), lug.side(-x), lug.side(+x), nose_l, nose_r]) soft
+  soft_bot = fillet edges(lug.bottom, [lug.side(-y), lug.side(-x), lug.side(+x), nose_l, nose_r]) soft
+  grip = add loft(rect(lug_w, lug_t, r: soft), rect(15, 10, r: 4), rect(18, 14, r: 6), rect(mid_w, mid_t, r: 7.5), rect(waist_w, waist_t, r: 6), rect(end_w, end_t, r: 8.5), rect(end_w - 1, end_t - 1, r: 8),
+           along: path([0, 0, 0], [0, 0, out, 22], [0, -0.526 * drop, out + 0.053 * drop, 1.9 * drop], [0, -drop, out - 0.03 * drop]),
+           at: [0, out - 15, out + 3, out + 0.375 * run, out + 0.693 * run, out + 0.909 * run, out + run]) on lug.side(+y)
+  heel = fillet grip.top.edges 6
+  screw = cut hole(M4 clearance) on lug.top at {x: 0, y: hole_y} through
+  rim_top = chamfer edges(lug.top, screw) 0.4
+  rim_bot = chamfer edges(lug.bottom, screw) 0.4
+}
+check single_solid(handle)
+
+fixed handle.lug.bottom                              // clamped on the pot's bracket
+load 20 N at handle.grip.top toward -z       // full small pot (about 0.8 kg), lifted briskly
+// lug bending across the screw hole, 20 N on the grip: MPa, by hand
+check 20 * (reach - hole_y) * 6 / ((lug_w - 4.5) * lug_t * lug_t) <= 20
+check material(PC).softening >= 110 degC             // steam and stove heat; PLA and PETG would sag
+check depth(handle.grip) >= 35
+accept W0751 handle "a grip rounded on all sides cannot lie flat on the bed; it prints on its side, on supports, so the layers run along the lug and grip"
+accept W0750 handle "same side supports carry the palm swell"

@@ -20,7 +20,7 @@ part board reference {                    // real bought object (ghost, not prin
   pcb = box(40, 30, h: 1.6) at {x: 0, y: 0, z: 6}
   usb = cut port(9, 3.2) on pcb.bottom
 }
-part body material PETG {                 // modifiers: reference | fixed | dropped | print: -y|flipped | color "#rrggbb"
+part body material PETG {                 // modifiers: reference | fixed | dropped | print: -y (that side down on the bed)|flipped | color "#rrggbb"
   base   = rounded_box(outer, h: 20, r: 4)
   cavity = cut pocket(inset: wall, depth: 18, r: 2) on base.top
   bosses = add cylinder(d: 6, h: 4) on cavity.floor at holes
@@ -39,7 +39,7 @@ hardware M3x12 countersunk x4 at lid.screws "lid bolts"
 check single_solid(body)
 check min_wall(body) >= 1.6
 ```
-- **Shapes:** `box(w, d, h:)`, `rounded_box(w, d, h:, r:)`, `plate(w, d, t:)`, `rounded_plate(w, d, t:, r:)`, `cylinder(d:, h:)`, `tube`, `sphere`, `cone(d1, d2, h:)`, `hex(M3 nut|af:)`, `slot`, `pocket(inset:, depth:, r:)` (requires `inset:`; use `cut rounded_box` for a freely positioned recess), `hole(M3 clearance|tap|d:, flat:)`, `port(w, h)` (plug check requires **30 mm straight clear room** + 3 mm radius out along its normal and a 4 mm cable exit path past table/parts), `gear`, `snap_hook(w:, overlap:, release:) on <face> toward +y [mirror y]` (opts: `t:`, `l:`, `lead:`; flex room behind arm), `text("HI", size: 8, h: 0.6)`.
+- **Shapes:** `box(w, d, h:)`, `rounded_box(w, d, h:, r:)`, `plate(w, d, t:)`, `rounded_plate(w, d, t:, r:)`, `cylinder(d:, h:)`, `tube`, `sphere`, `cone(d1, d2, h:)`, `hex(M3 nut|af:)`, `slot`, `pocket(inset:, depth:, r:)` (requires `inset:`; use `cut rounded_box` for a freely positioned recess), `hole(M3 clearance|tap|countersunk|d:, depth:, csk:)`, `add polygon([x, y], …, h: 5) at {…} along -y`, `port(w, h)` (plug check requires **30 mm straight clear room** + 3 mm radius out along its normal and a 4 mm cable exit path past table/parts), `gear`, `snap_hook(w:, overlap:, release:) on <face> toward +y [mirror y]` (opts: `t:`, `l:`, `lead:`; flex room behind arm), `text("HI", size: 8, h: 0.6)`.
 - **Freeform exact syntax:**
   - `polygon([x, y], [x, y], spline([x, y], [x, y]), [x, y])` — square brackets for points. `spline(…)` inside is a smooth run from the point written before it to the point written after it: those two stay corners (and take no radius). `along -y` lays the outline in the xz plane, and its `.top`/`.bottom` are then the two flat outline faces, not the upper and lower sides.
   - `revolve(polygon([0,0], [r,0], spline([r1,z1], [r2,z2]), [r3,z3], [0,z3]))` — `[r, z]` profile; straight flat segment into axis `r=0` (no spline/slant touching axis); add `at {x:0,y:0,z:0}` when using `add`.
@@ -52,7 +52,8 @@ check min_wall(body) >= 1.6
   - Copies: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, `mirror x`; on a round face `at around(6)`; a free shape turned about an axis `repeat 6 around z` (or `around hub.side`).
   - `+z` is up; `x` width, `y` depth. First feature stands on `z=0` growing `+z` unless `at {x,y,z}`.
   - All parts share world coordinates, placed as assembled (exception: print-in-place parts, posed as printed with `assembly`).
-  - `on <face>` grows/cuts normal to that face; `box(x:, y:, z:)` sets world-axis dimensions on any face. Missing coords in `at` default to face centre.
+  - `on <face>` grows/cuts normal to that face; `box(x:, y:, z:)` sets world-axis dimensions on any face. Missing coords in `at` default to face centre. `{x:, y:}` points are world coordinates; point sets (`corners`, `row`, `grid`) count from the middle of the face they are on, so on two parts with different middles they do not line up: write the points.
+  - `cut … at {x, y, z}` alone reaches up (+z) from its point: add `along -z` (or `on` a face) to cut down.
   - `tilt 20 toward +x` leans a feature; free shapes use `at {x,y,z} along +x`.
   - Round last (`fillet outside r` or specific edges; avoid unnecessary `fillet outside` on already-smooth revolved/lofted shapes). Faces: `.top`, `.bottom`, `.side(+x)`, `.floor`, `.opening`.
   - A warning that cannot be cleared without breaking a requirement: keep it with `accept W0752 platform.track "why"` (listed as an accepted note, not counted; errors cannot be accepted) and say so in your reply.

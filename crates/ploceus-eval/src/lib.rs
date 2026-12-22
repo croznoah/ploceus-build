@@ -1862,7 +1862,8 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
     const REACH: f64 = 40.0;
     let span_of = |n: &str| file.items.iter().find_map(|i| if let Item::Part(p) = i && p.name.name == n { Some(p.name.span) } else { None }).unwrap_or_default();
     let mut warns: Vec<Diag> = Vec::new();
-    for pm in ev.parts.iter() {
+    let inserts = hardware::inserts(ev, file);
+    for (pi, pm) in ev.parts.iter().enumerate() {
         for (feat, size, d, frames0) in &pm.screws {
           // A bought part's through hole takes a screw from either end (a drawer front's holes,
           // screwed from behind into the pull): try both, keep the end that bites into the design.
@@ -2033,8 +2034,11 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 };
                 // A screw joining parts that must cross air before it bites: the parts are not
                 // held together (no standard screw is long enough to be sure of it).
+                // (An insert at the far side of the gap closes it.)
+                let held = frames.first().is_some_and(|f| inserts.iter().any(|x| x.part != pi && x.on_axis(*d, f.origin, -f.z).is_some_and(|a| a - own.unwrap_or(0.0) < 2.0)));
                 if let Some(th) = own
                     && lo - th >= 2.0
+                    && !held
                 {
                     warns.push(
                         Diag::warning("W0521", format!("the {size} screws through `{}.{feat}` cross a {} mm gap before they reach `{}`: nothing holds them there", pm.name, t(lo - th), parts.join("`, `")), span_of(&pm.name))
