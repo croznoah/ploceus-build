@@ -182,7 +182,7 @@ pub(crate) fn water_held(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer
     let low = |k: usize| cx.ev.parts[k].body.as_ref().and_then(|b| b.bounds()).map(|b| b.0.z);
     let mine = m.positions.iter().map(|p| p.z).fold(f64::INFINITY, f64::min);
     let on_counter = !(0..cx.ev.parts.len()).any(|k| k != i && !cx.ev.parts[k].fixed && low(k).is_some_and(|z| z < mine - 0.1));
-    let pools = crate::checks::water_held_mesh(m.clone(), on_counter);
+    let pools = crate::checks::water_held_mesh(&m, on_counter);
     let r = super::water::analyse_mesh(&m, on_counter);
     let basins = super::water::describe_posed(cx, i, &r, &pose_of(cx, &cx.ev.parts[i].name, &values));
     let posed = values.iter().map(|(k, v)| format!("{k}={}", trim(*v))).collect::<Vec<_>>().join(", ");

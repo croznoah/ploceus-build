@@ -18,15 +18,24 @@ pub fn sample_loop(l: &UvLoop) -> Vec<Vec2> {
 
 /// `sample_loop` with `fine` times as many points along each curve.
 fn sample_loop_fine(l: &UvLoop, fine: usize) -> Vec<Vec2> {
-    let mut out = Vec::new();
-    for (pc, a, b) in l {
-        let (pc, a, b) = (pc, *a, *b);
+    let one = |(pc, a, b): &(PCurve, f64, f64)| {
         let n = match pc {
             PCurve::Line { .. } => 1,
             PCurve::Circle { .. } => ((b - a).abs() / (TAU / 48.0)).ceil().max(2.0) as usize * fine,
             PCurve::OnSurface { .. } => ((b - a).abs() / (TAU / 96.0)).ceil().max(8.0) as usize * fine,
         };
-        out.extend_from_slice(&samples(pc, a, b, n)[..n]);
+        samples(pc, *a, *b, n)
+    };
+    // Keep the projection chain of each curve intact. Independent curves
+    // of a spline loop can start together.
+    let mut out = Vec::new();
+    let mut append = |p: Arc<[Vec2]>| out.extend_from_slice(&p[..p.len() - 1]);
+    if l.len() > 1 && l.iter().any(|p| matches!(p.0, PCurve::OnSurface { surf: Surface::Spline(_), .. })) {
+        crate::par::map(l, one).into_iter().for_each(append);
+    } else {
+        for p in l {
+            append(one(p));
+        }
     }
     out
 }
@@ -355,6 +364,7 @@ struct Walk {
     pts: Arc<[Vec2]>,
     /// Centre and half size.
     boxes: Vec<(Vec2, Vec2)>,
+    whole: (Vec2, Vec2),
 }
 
 const CONTAIN_N: usize = 256;
@@ -370,12 +380,12 @@ impl Walk {
                 ((l + h) * 0.5, (h - l) * 0.5)
             })
             .collect();
-        Walk { pts, boxes }
+        let (l, h) = pts.iter().fold((pts[0], pts[0]), |(l, h), p| (v2(l.x.min(p.x), l.y.min(p.y)), v2(h.x.max(p.x), h.y.max(p.y))));
+        Walk { pts, boxes, whole: ((l + h) * 0.5, (h - l) * 0.5) }
     }
 
     /// Could the ray from `p` along `d` meet (or graze an end of) a segment of chunk `c`?
-    fn near(&self, c: usize, p: Vec2, d: Vec2) -> bool {
-        let (m, h) = self.boxes[c];
+    fn near((m, h): (Vec2, Vec2), p: Vec2, d: Vec2) -> bool {
         let w = m - p;
         let (across, along) = (d.x.abs() * h.y + d.y.abs() * h.x, d.x.abs() * h.x + d.y.abs() * h.y);
         let slack = 1e-6 * (h.x + h.y) + 1e-12 * (m.x.abs() + m.y.abs() + p.x.abs() + p.y.abs());
@@ -421,8 +431,12 @@ pub fn loops_contain_cached(loops: &[UvLoop], cache: &UvCache, p: Vec2) -> Optio
                     PCurve::OnSurface { .. } => {
                         // A fine polyline; crossings near its ends or at a joint are retried.
                         let walk = cache.0[li][pi].get_or_init(|| Walk::new(pc, lo, hi));
+                        // Most of the trims of a perforated face are nowhere near this ray.
+                        if !Walk::near(walk.whole, p, d) {
+                            continue;
+                        }
                         for c in 0..walk.boxes.len() {
-                            if !walk.near(c, p, d) {
+                            if !Walk::near(walk.boxes[c], p, d) {
                                 continue;
                             }
                             for q in walk.pts[c * CHUNK..=(c + 1) * CHUNK].windows(2) {

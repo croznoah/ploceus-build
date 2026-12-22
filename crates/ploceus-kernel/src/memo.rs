@@ -95,6 +95,27 @@ pub(crate) fn curve_key(c: &ploceus_geom::Curve, t0: f64, t1: f64) -> FaceKey {
 /// A key for a whole body, exactly as it is stored (geometry, and which faces, edges and
 /// vertices meet, by number; not tags), and `with`.
 pub(crate) fn body_key(b: &Body, with: &[u64]) -> FaceKey {
+    // Every mesh resolution starts from the very same prefix. Save that
+    // state before folding in the parameters, preserving even the key bits.
+    let stamps = b.geometry_stamps();
+    let kept = *b.boxed.1.lock().unwrap();
+    let (a, c) = if crate::pair_cache::is_cold() {
+        geometry_key(b)
+    } else if let Some((_, k)) = kept.filter(|(of, _)| *of == stamps) {
+        k
+    } else {
+        let k = geometry_key(b);
+        *b.boxed.1.lock().unwrap() = Some((stamps, k));
+        k
+    };
+    let mut h = Both(a, c);
+    for &x in with {
+        h.write_u64(x);
+    }
+    (h.0, h.1)
+}
+
+fn geometry_key(b: &Body) -> FaceKey {
     let mut h = Both(0x4528_21e6_38d0_1377, 0xbe54_66cf_34e9_0c6c);
     for f in 0..b.faces.len() {
         let k = face_key(b, FaceId(f as u32));
@@ -121,9 +142,6 @@ pub(crate) fn body_key(b: &Body, with: &[u64]) -> FaceKey {
         for x in [v.point.x, v.point.y, v.point.z, v.tol] {
             x.fingerprint(&mut h);
         }
-    }
-    for &x in with {
-        h.write_u64(x);
     }
     (h.0, h.1)
 }

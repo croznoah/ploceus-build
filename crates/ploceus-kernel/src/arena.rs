@@ -13,11 +13,28 @@ use std::sync::{Arc, OnceLock};
 /// A `Vec<T>` with `D` worked out from it when first asked for, and kept until it is next
 /// borrowed for writing.
 pub struct Arena<T, D = ()> {
-    list: Vec<T>,
+    // A build hands the same finished geometry to many checks and keeps intermediate
+    // bodies for the next edit. Detach only the arena that a later feature writes.
+    list: Arc<Storage<T>>,
     /// Names this content: two arenas with the same stamp hold the same values (one is a copy
     /// of the other). 0 when no one has asked since the last write.
     stamp: AtomicU64,
     derived: OnceLock<Arc<D>>,
+}
+
+// Arena also supports elements that cannot be cloned. Only Arena::clone
+// can share storage, and it supplies the copy operation before sharing it.
+// Thus a unique arena still supports mutation and consumption for any T.
+struct Storage<T> {
+    values: Vec<T>,
+    copy: OnceLock<fn(&[T]) -> Vec<T>>,
+}
+
+impl<T> Clone for Storage<T> {
+    fn clone(&self) -> Self {
+        let copy = self.copy.get().expect("only cloneable arenas can share storage");
+        Self { values: copy(&self.values), copy: self.copy.clone() }
+    }
 }
 
 impl<T, D> Arena<T, D> {
@@ -35,7 +52,7 @@ impl<T, D> Arena<T, D> {
 
     /// What `make` works out from the list alone, kept until the list is next written to.
     pub(crate) fn derived(&self, make: impl FnOnce(&[T]) -> D) -> &D {
-        self.derived.get_or_init(|| Arc::new(make(&self.list)))
+        self.derived.get_or_init(|| Arc::new(make(&self.list.values)))
     }
 }
 
@@ -43,7 +60,7 @@ impl<T, D> Deref for Arena<T, D> {
     type Target = Vec<T>;
     #[inline]
     fn deref(&self) -> &Vec<T> {
-        &self.list
+        &self.list.values
     }
 }
 
@@ -54,13 +71,13 @@ impl<T, D> DerefMut for Arena<T, D> {
         if self.derived.get().is_some() {
             self.derived = OnceLock::new();
         }
-        &mut self.list
+        &mut Arc::make_mut(&mut self.list).values
     }
 }
 
 impl<T, D> From<Vec<T>> for Arena<T, D> {
     fn from(list: Vec<T>) -> Self {
-        Arena { list, stamp: AtomicU64::new(0), derived: OnceLock::new() }
+        Arena { list: Arc::new(Storage { values: list, copy: OnceLock::new() }), stamp: AtomicU64::new(0), derived: OnceLock::new() }
     }
 }
 
@@ -73,13 +90,14 @@ impl<T, D> Default for Arena<T, D> {
 impl<T: Clone, D> Clone for Arena<T, D> {
     fn clone(&self) -> Self {
         // (The copy shares the name and what is known: it is the same content.)
+        self.list.copy.get_or_init(|| <[T]>::to_vec);
         Arena { list: self.list.clone(), stamp: AtomicU64::new(self.stamp()), derived: self.derived.clone() }
     }
 }
 
 impl<T: std::fmt::Debug, D> std::fmt::Debug for Arena<T, D> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.list.fmt(f)
+        self.list.values.fmt(f)
     }
 }
 
@@ -87,7 +105,7 @@ impl<T, D> IntoIterator for Arena<T, D> {
     type Item = T;
     type IntoIter = std::vec::IntoIter<T>;
     fn into_iter(self) -> Self::IntoIter {
-        self.list.into_iter()
+        Arc::unwrap_or_clone(self.list).values.into_iter()
     }
 }
 
@@ -95,7 +113,7 @@ impl<'a, T, D> IntoIterator for &'a Arena<T, D> {
     type Item = &'a T;
     type IntoIter = std::slice::Iter<'a, T>;
     fn into_iter(self) -> Self::IntoIter {
-        self.list.iter()
+        self.list.values.iter()
     }
 }
 
@@ -156,6 +174,7 @@ mod tests {
         let sum = |a: &Arena<u32, u32>| *a.derived(|l| l.iter().sum());
         assert_eq!(sum(&a), 6);
         let (b, named) = (a.clone(), a.stamp());
+        assert!(Arc::ptr_eq(&a.list, &b.list));
         assert_eq!(b.stamp(), named);
         a.push(4);
         assert_eq!((sum(&a), sum(&b)), (10, 6));
@@ -166,6 +185,14 @@ mod tests {
             *x = 1;
         }
         assert_eq!(sum(&a), 4);
+    }
+
+    #[test]
+    fn unshared_storage_needs_no_clone() {
+        struct Item(u32);
+        let mut items: Arena<Item> = vec![Item(1)].into();
+        items[0].0 += 1;
+        assert_eq!(items.into_iter().next().unwrap().0, 2);
     }
 
     #[test]

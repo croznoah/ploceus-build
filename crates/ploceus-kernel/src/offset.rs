@@ -1853,56 +1853,66 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
     let maxd = ds.iter().fold(0.0f64, |a, d| a.max(d.abs()));
     let reach = 4.0 * maxd + 2.0;
     // Moved surfaces, one per face (a spline shared by faces moving alike is fitted once).
-    let mut moved: Vec<Surface> = Vec::with_capacity(nf);
-    let mut fitted: Vec<(usize, u64, Surface)> = Vec::new();
+    // Build a work list in face order, sharing one fit for every identical
+    // (surface, signed distance). Publish in order so the first refusal is stable.
+    let mut jobs = Vec::new();
+    let mut fitted = std::collections::HashMap::new();
+    let mut indices = Vec::with_capacity(nf);
     for (i, f) in b.faces.iter().enumerate() {
+        let along = if f.sense { ds[i] } else { -ds[i] };
+        let mut add = || {
+            jobs.push(i);
+            jobs.len() - 1
+        };
+        indices.push(if matches!(b.surfaces[f.surface.ix()], Surface::Spline(_)) {
+            *fitted.entry((f.surface, along.to_bits())).or_insert_with(add)
+        } else {
+            add()
+        });
+    }
+    let surfaces = crate::par::try_map(&jobs, |&i| {
+        let f = &b.faces[i];
         let d = ds[i];
         let along = if f.sense { d } else { -d };
         let s = &b.surfaces[f.surface.ix()];
         let ns = match s {
             Surface::Spline(sp) => {
-                if let Some((_, _, s)) = fitted.iter().find(|x| x.0 == f.surface.ix() && x.1 == along.to_bits()) {
-                    s.clone()
-                } else {
-                    let fit = offset_spline_face(sp, along, reach).map_err(|e| match e {
-                        SplineOffsetError::Fold { at, radius } => {
-                            if d < 0.0 {
-                                KernelError::new(format!(
-                                    "the walls ({} mm) are thicker than {} curves near {}: it bends at radius {} mm there, so the inside would fold over itself",
-                                    mm(-d),
-                                    f.tag,
-                                    show(at),
-                                    mm(radius)
-                                ))
-                                .at_stage(crate::FaultOp::Shell, crate::Stage::OffsetFace, crate::FaultKind::Folds)
-                                .face(b, crate::FaceId(i as u32), "face")
-                                .num("thickness", -d)
-                                .num("radius", radius)
-                                .place(at)
-                                .hint(format!("make the walls thinner than {} mm, or make that curve gentler", mm(radius)))
-                            } else {
-                                KernelError::new(format!(
-                                    "the offset ({} mm) is larger than the radius ({} mm) of the inward curve of {} near {}: it would fold over itself",
-                                    mm(d),
-                                    mm(radius),
-                                    f.tag,
-                                    show(at)
-                                ))
-                                .at_stage(crate::FaultOp::Offset, crate::Stage::OffsetFace, crate::FaultKind::Folds)
-                                .face(b, crate::FaceId(i as u32), "face")
-                                .num("offset", d)
-                                .num("radius", radius)
-                                .place(at)
-                                .hint(format!("keep the offset under {} mm, or make that curve gentler", mm(radius)))
-                            }
+                let fit = offset_spline_face(sp, along, reach).map_err(|e| match e {
+                    SplineOffsetError::Fold { at, radius } => {
+                        if d < 0.0 {
+                            KernelError::new(format!(
+                                "the walls ({} mm) are thicker than {} curves near {}: it bends at radius {} mm there, so the inside would fold over itself",
+                                mm(-d),
+                                f.tag,
+                                show(at),
+                                mm(radius)
+                            ))
+                            .at_stage(crate::FaultOp::Shell, crate::Stage::OffsetFace, crate::FaultKind::Folds)
+                            .face(b, crate::FaceId(i as u32), "face")
+                            .num("thickness", -d)
+                            .num("radius", radius)
+                            .place(at)
+                            .hint(format!("make the walls thinner than {} mm, or make that curve gentler", mm(radius)))
+                        } else {
+                            KernelError::new(format!(
+                                "the offset ({} mm) is larger than the radius ({} mm) of the inward curve of {} near {}: it would fold over itself",
+                                mm(d),
+                                mm(radius),
+                                f.tag,
+                                show(at)
+                            ))
+                            .at_stage(crate::FaultOp::Offset, crate::Stage::OffsetFace, crate::FaultKind::Folds)
+                            .face(b, crate::FaceId(i as u32), "face")
+                            .num("offset", d)
+                            .num("radius", radius)
+                            .place(at)
+                            .hint(format!("keep the offset under {} mm, or make that curve gentler", mm(radius)))
                         }
-                        SplineOffsetError::Pinch { at } => refuse(format!("{} pinches to a point near {}, where it has no offset", f.tag, show(at))).kind(crate::FaultKind::Folds).face(b, crate::FaceId(i as u32), "face").place(at),
-                        _ => refuse(format!("{} is too finely curved to offset", f.tag)),
-                    })?;
-                    let s = Surface::Spline(Arc::new(fit));
-                    fitted.push((f.surface.ix(), along.to_bits(), s.clone()));
-                    s
-                }
+                    }
+                    SplineOffsetError::Pinch { at } => refuse(format!("{} pinches to a point near {}, where it has no offset", f.tag, show(at))).kind(crate::FaultKind::Folds).face(b, crate::FaceId(i as u32), "face").place(at),
+                    _ => refuse(format!("{} is too finely curved to offset", f.tag)),
+                })?;
+                Surface::Spline(Arc::new(fit))
             }
             _ => offset_surface(s, along).map_err(|e| {
                 let r = match *s {
@@ -1923,8 +1933,9 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
                 }
             })?,
         };
-        moved.push(ns);
-    }
+        Ok(ns)
+    })?;
+    let moved: Vec<Surface> = indices.into_iter().map(|i| surfaces[i].clone()).collect();
     let mut nb = b.clone();
     nb.surfaces = moved.clone().into();
     for (i, f) in nb.faces.iter_mut().enumerate() {
@@ -2159,7 +2170,12 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         }
     }
     // Edges.
-    for (e, ed) in b.edges.iter().enumerate() {
+    // Each edge needs the settled vertices and the moved surfaces, never the
+    // fit of another edge. Keep the endpoints assigned by corner splitting.
+    let ids: Vec<_> = (0..b.edges.len()).collect();
+    let edges = crate::par::try_map(&ids, |&e| {
+        let ed = &b.edges[e];
+        let mut ne = nb.edges[e].clone();
         let (ps, pe) = (nb.vertices[nb.edges[e].start.ix()].point, nb.vertices[nb.edges[e].end.ix()].point);
         let closed = ed.start == ed.end;
         if let Some((ref c, _, _)) = smooth_curve[e] {
@@ -2178,23 +2194,21 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
                 return Err(refuse(format!("edge {e} turns round")));
             }
             let tol = c.eval(a).distance(ps).max(c.eval(z).distance(pe));
-            let ne = &mut nb.edges[e];
             ne.curve = c.clone();
             ne.t0 = a;
             ne.t1 = z;
             ne.tol = ne.tol.max(2.0 * tol);
-            continue;
+            return Ok(ne);
         }
         let (ca, cb) = (uses[e][0], uses[e][1]);
         let (fa, fb) = (face_of(ca), face_of(cb));
         let analytic = !matches!(ed.curve, Curve::Spline(_)) && !matches!(b.surface_of(fa), Surface::Spline(_)) && !matches!(b.surface_of(fb), Surface::Spline(_));
         if analytic {
             if let Some((curve, t0, t1)) = analytic_edge(b, &moved, e, &[fa, fb], ps, pe) {
-                let ne = &mut nb.edges[e];
                 ne.curve = curve;
                 ne.t0 = t0;
                 ne.t1 = t1;
-                continue;
+                return Ok(ne);
             }
         }
         // Where the two moved faces meet, in the old edge's normal plane at t.
@@ -2253,7 +2267,6 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         let (a, z) = if closed { (0.0, TAU) } else { (ta, tb) };
         let tol = c.eval(a).distance(ps).max(c.eval(z).distance(pe));
         let mut c = c;
-        let ne = &mut nb.edges[e];
         ne.tol = ne.tol.max(2.0 * tol);
         if used_miter {
             ne.tol = ne.tol.max(0.05);
@@ -2277,10 +2290,12 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         ne.curve = Curve::Spline(Arc::new(c));
         ne.t0 = a;
         ne.t1 = z;
-    }
+        Ok(ne)
+    })?;
+    nb.edges = edges.into();
 
     // Pcurves on the moved surfaces.
-    for (c, co) in b.coedges.iter().enumerate() {
+    let pcurves = crate::par::try_map(&b.coedges, |co| {
         let face = b.loops[co.loop_.ix()].face;
         let s = moved[face.ix()].clone();
         let (old, new) = (&b.edges[co.edge.ix()], &nb.edges[co.edge.ix()]);
@@ -2294,13 +2309,7 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
         };
         if iso_seam[co.edge.ix()] {
             let PCurve::Line { origin, .. } = co.pcurve else { unreachable!() };
-            nb.coedges[c].pcurve = PCurve::Line { origin: v2(origin.x, 0.0), dir: v2(0.0, 1.0) };
-            continue;
-        }
-        if iso_seam[co.edge.ix()] {
-            let PCurve::Line { origin, .. } = co.pcurve else { unreachable!() };
-            nb.coedges[c].pcurve = PCurve::Line { origin: v2(origin.x, 0.0), dir: v2(0.0, 1.0) };
-            continue;
+            return Ok(PCurve::Line { origin: v2(origin.x, 0.0), dir: v2(0.0, 1.0) });
         }
         let hint: Vec2 = co.pcurve.eval(tm_old);
         let pc = pcurve_for(&new.curve, &s, tm, hint).or_else(|| crate::march::pcurve_projected(&new.curve, &s, tm, hint));
@@ -2310,7 +2319,10 @@ fn offset_general(b: &Body, ds: &[f64]) -> Result<Body, KernelError> {
             let d = s.eval(uv.x, uv.y).distance(p);
             eprintln!("pcurve fail edge {} face {} tm={tm:.4} hint=({:.4},{:.4}) d={d:.4e} new.tol={:.4e}", co.edge.0, b.faces[face.ix()].tag, hint.x, hint.y, new.tol);
         }
-        nb.coedges[c].pcurve = pc.ok_or_else(|| refuse(format!("edge {} leaves face {}", co.edge.0, b.faces[face.ix()].tag)))?;
+        pc.ok_or_else(|| refuse(format!("edge {} leaves face {}", co.edge.0, b.faces[face.ix()].tag)))
+    })?;
+    for (co, pc) in nb.coedges.iter_mut().zip(pcurves) {
+        co.pcurve = pc;
     }
 
     // The short edges that join split corners, between the two faces that did not meet there.

@@ -280,8 +280,30 @@ impl Bvh {
             m
         };
         let (left, right) = items.split_at_mut(mid);
-        let _left_id = Self::build(left, base, nodes, depth + 1);
-        let right_id = Self::build(right, base + mid, nodes, depth + 1);
+        // Preserve the exact preorder (including ties between ray hits) while
+        // building the independent subtrees on different cores. Only internal
+        // right-child links need rebasing. Leaf offsets already refer to items.
+        let right_id = if len >= 2048 && depth < 8 && ploceus_kernel::par::threads() > 1 {
+            let (_, mut tail) = ploceus_kernel::par::both(
+                || Self::build(left, base, nodes, depth + 1),
+                || {
+                    let mut tail = Vec::with_capacity(right.len());
+                    Self::build(right, base + mid, &mut tail, depth + 1);
+                    tail
+                },
+            );
+            let first = nodes.len() as u32;
+            for node in &mut tail {
+                if node.n == 0 {
+                    node.a += first;
+                }
+            }
+            nodes.append(&mut tail);
+            first
+        } else {
+            Self::build(left, base, nodes, depth + 1);
+            Self::build(right, base + mid, nodes, depth + 1)
+        };
         nodes[id as usize] = Node { lo, hi, a: right_id, n: 0 };
         id
     }
@@ -1550,7 +1572,7 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
         // Held up by another part (a shelf on a bracket, a dish on a sink rim): not standing.
         let floor = bx.0.z;
         let held = (0..n).any(|j| j != i && boxes[j].is_some_and(|o| o.0.z < floor - 0.1) && touching(i, j));
-        let pools = crate::cache::memo(|| pools_key(ev.parts.body(i), !held), || water_held_mesh(meshes[i].clone().unwrap(), !held));
+        let pools = crate::cache::memo(|| pools_key(ev.parts.body(i), !held), || water_held_mesh(meshes[i].as_ref().unwrap(), !held));
         // Under a lid or cover (another part over the whole pool, starting at or above its
         // top): no water falls in.
         let covered = (0..n).any(|j| {
@@ -1653,7 +1675,7 @@ pub(crate) struct Pools {
 /// reach the counter: water there gets away only if there is a gap under the part to run
 /// out through (feet, a raised base); a part flat on the counter keeps it.
 pub(crate) fn water_held(b: &Body) -> Pools {
-    crate::cache::memo(|| pools_key(body_key(b), true), || water_held_mesh(ploceus_kernel::tessellate(b, &MeshParams { chord_tol: 0.05, max_angle: 0.3 }), true))
+    crate::cache::memo(|| pools_key(body_key(b), true), || water_held_mesh(&ploceus_kernel::tessellate(b, &MeshParams { chord_tol: 0.05, max_angle: 0.3 }), true))
 }
 
 /// Pools on a body meshed as [`water_held`] and [`use_notes`] both do.
@@ -1661,13 +1683,74 @@ fn pools_key(body: crate::reads::Key, on_counter: bool) -> crate::reads::Key {
     Fp::new("pools").key(body).int(on_counter as usize).end()
 }
 
+/// A priority flood spends much of its time running across a flat floor. Keep the
+/// current height's frontier in a bit set, in the same highest-node-first order as
+/// the heap. A ceiling can make a new level *lower*, so still check the heap first.
+/// Each node enters once. Larger maps use the heap for everything.
+struct Flood {
+    other: std::collections::BinaryHeap<(std::cmp::Reverse<i64>, usize)>,
+    height: std::cmp::Reverse<i64>,
+    bits: Vec<u64>,
+    groups: [u64; 64],
+    occupied: u64,
+}
+
+impl Flood {
+    fn new(n: usize, base: f64) -> Self {
+        let words = if n <= 64 * 64 * 64 { n.div_ceil(64) } else { 0 };
+        Self {
+            other: Default::default(),
+            height: Self::key(base),
+            bits: vec![0; words],
+            groups: [0; 64],
+            occupied: 0,
+        }
+    }
+
+    fn key(z: f64) -> std::cmp::Reverse<i64> {
+        std::cmp::Reverse((z.max(-1e9) * 1e6) as i64)
+    }
+
+    fn push(&mut self, z: f64, i: usize) {
+        let k = Self::key(z);
+        if k != self.height || self.bits.is_empty() {
+            self.other.push((k, i));
+            return;
+        }
+        self.bits[i / 64] |= 1 << (i % 64);
+        self.groups[i / 4096] |= 1 << (i / 64 % 64);
+        self.occupied |= 1 << (i / 4096);
+    }
+
+    fn pop(&mut self) -> Option<usize> {
+        if self.occupied == 0 {
+            let (k, i) = self.other.pop()?;
+            self.height = k;
+            return Some(i);
+        }
+        let high = |x: u64| 63 - x.leading_zeros() as usize;
+        let g = high(self.occupied);
+        let w = g * 64 + high(self.groups[g]);
+        let i = w * 64 + high(self.bits[w]);
+        if self.other.peek().is_some_and(|&x| x > (self.height, i)) {
+            return self.other.pop().map(|x| x.1);
+        }
+        self.bits[w] ^= 1 << (i % 64);
+        if self.bits[w] == 0 {
+            self.groups[g] ^= 1 << (w % 64);
+            if self.groups[g] == 0 {
+                self.occupied ^= 1 << g;
+            }
+        }
+        Some(i)
+    }
+}
+
 /// `water_held` on a mesh of the part; `on_counter` false for a part held up by another (hung
 /// on a sink rim, on a bracket), where water through a hole falls away.
-pub(crate) fn water_held_mesh(m: Mesh, on_counter: bool) -> Pools {
-    use std::cmp::Reverse;
-    use std::collections::BinaryHeap;
+pub(crate) fn water_held_mesh(m: &Mesh, on_counter: bool) -> Pools {
     let none = Pools { volume: 0.0, deepest: 0.0, lo: Vec3::ZERO, hi: Vec3::ZERO };
-    let Some((lo, hi)) = crate::mesh_box(&m) else { return none };
+    let Some((lo, hi)) = crate::mesh_box(m) else { return none };
     let ext = (hi.x - lo.x).max(hi.y - lo.y);
     let cell = (ext / 160.0).max(0.4);
     // Two empty cells round the outside: the counter, where water runs away.
@@ -1677,7 +1760,8 @@ pub(crate) fn water_held_mesh(m: Mesh, on_counter: bool) -> Pools {
     let floor = lo.z;
     // Every surface over each cell centre, as a ray straight down would cross them: the part's
     // solid and the air between, column by column.
-    let mut hits: Vec<Vec<f64>> = vec![Vec::new(); nx * ny];
+    // A column through a single solid usually has just the two crossings.
+    let mut hits = vec![smallvec::SmallVec::<[f64; 2]>::new(); nx * ny];
     for t in &m.triangles {
         let [a, b, c] = t.map(|i| m.positions[i as usize]);
         let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
@@ -1706,43 +1790,52 @@ pub(crate) fn water_held_mesh(m: Mesh, on_counter: bool) -> Pools {
     // and highest surface, as if solid between.
     const SKY: f64 = f64::INFINITY;
     let under = if on_counter { floor } else { f64::NEG_INFINITY };
-    let mut air: Vec<Vec<(f64, f64)>> = Vec::with_capacity(nx * ny);
-    for h in hits.iter_mut() {
+    // Store all the air intervals together, with both directions of the index.
+    // The flood now goes from a node to its cell without searching the column offsets.
+    let mut start = Vec::with_capacity(nx * ny + 1);
+    let mut air = Vec::with_capacity(2 * nx * ny);
+    let mut cell_of = Vec::with_capacity(2 * nx * ny);
+    for (k, h) in hits.iter_mut().enumerate() {
+        start.push(air.len());
         h.sort_by(f64::total_cmp);
         h.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
         if h.is_empty() {
-            air.push(vec![(under, SKY)]);
-            continue;
+            air.push((under, SKY));
+        } else {
+            // An interval shorter than the required clearance shares no passable
+            // gap with any neighbour. Omission preserves the relative node order.
+            if h[0] - under >= 0.3 {
+                air.push((under, h[0]));
+            }
+            if h.len() % 2 == 0 {
+                for p in h[1..h.len() - 1].chunks_exact(2) {
+                    air.push((p[0], p[1]));
+                }
+            }
+            air.push((h[h.len() - 1], SKY));
         }
-        let zs: Vec<f64> = if h.len() % 2 == 0 { h.clone() } else { vec![h[0], h[h.len() - 1]] };
-        let mut col = vec![(under, zs[0])];
-        for p in zs[1..zs.len() - 1].chunks(2) {
-            col.push((p[0], p[1]));
-        }
-        col.push((zs[zs.len() - 1], SKY));
-        air.push(col);
+        cell_of.resize(air.len(), k);
     }
+    start.push(air.len());
+    drop(hits);
     // Priority flood from every way out, through air the columns share: water stays wherever
     // every way out climbs over something. Gaps under 0.3 mm do not let it through.
-    let start: Vec<usize> = air.iter().scan(0, |n, c| { let s = *n; *n += c.len(); Some(s) }).collect();
-    let nodes = start.last().map_or(0, |s| s + air.last().map_or(0, |c| c.len()));
-    let key = |v: f64| Reverse((v.max(-1e9) * 1e6) as i64);
-    let mut level = vec![f64::NAN; nodes];
-    let mut heap = BinaryHeap::new();
+    let mut level = vec![f64::NAN; air.len()];
+    let mut heap = Flood::new(air.len(), under);
     for k in 0..nx * ny {
         let rim = k % nx == 0 || k / nx == 0 || k % nx == nx - 1 || k / nx == ny - 1;
-        for (n, &(base, _)) in air[k].iter().enumerate() {
+        for n in start[k]..start[k + 1] {
+            let base = air[n].0;
             // The rim of the map, and air open below a part held up.
             if rim || base == f64::NEG_INFINITY {
-                level[start[k] + n] = base;
-                heap.push((key(base), start[k] + n));
+                level[n] = base;
+                heap.push(base, n);
             }
         }
     }
-    let cell_of = |node: usize| start.partition_point(|&s| s <= node) - 1;
-    while let Some((_, a)) = heap.pop() {
-        let k = cell_of(a);
-        let (ba, ca) = air[k][a - start[k]];
+    while let Some(a) = heap.pop() {
+        let k = cell_of[a];
+        let (ba, ca) = air[a];
         let (i, j) = (k % nx, k / nx);
         for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
             let (x, y) = (i as i64 + di, j as i64 + dj);
@@ -1750,13 +1843,13 @@ pub(crate) fn water_held_mesh(m: Mesh, on_counter: bool) -> Pools {
                 continue;
             }
             let q = y as usize * nx + x as usize;
-            for (n, &(bb, cb)) in air[q].iter().enumerate() {
-                let b = start[q] + n;
+            for b in start[q]..start[q + 1] {
+                let (bb, cb) = air[b];
                 if !level[b].is_nan() || ca.min(cb) - ba.max(bb) < 0.3 {
                     continue;
                 }
                 level[b] = level[a].max(ba.max(bb)).max(bb).min(cb);
-                heap.push((key(level[b]), b));
+                heap.push(level[b], b);
             }
         }
     }
@@ -1764,8 +1857,8 @@ pub(crate) fn water_held_mesh(m: Mesh, on_counter: bool) -> Pools {
     // millimetre is a film, not a pool (and facet noise).
     let mut out = Pools { volume: 0.0, deepest: 0.0, lo: v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), hi: v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY) };
     for k in 0..nx * ny {
-        let n = start[k] + air[k].len() - 1;
-        let base = air[k][air[k].len() - 1].0;
+        let n = start[k + 1] - 1;
+        let base = air[n].0;
         let d = if level[n].is_nan() { 0.0 } else { level[n] - base };
         if d > 0.2 {
             let (x, y) = at(k % nx, k / nx);
@@ -2047,4 +2140,25 @@ fn patch_list(o: &crate::rigid::Outcome, ps: &[crate::rigid::Patch]) -> String {
         .collect();
     let more = if ps.len() > 4 { format!(" and {} more places", ps.len() - 4) } else { String::new() };
     format!("{}{more}", each.join(", "))
+}
+
+#[test]
+fn flood_matches_heap_including_ties_and_descending_levels() {
+    for size in [65, 16385, 262145] {
+        let mut flood = Flood::new(size, 0.0);
+        let mut heap = std::collections::BinaryHeap::new();
+        for i in 0..size.min(20000) {
+            let z = [0.0, 0.0, 0.0000001, 1.0, -3.0, f64::NEG_INFINITY][i % 6];
+            let node = size - 1 - i;
+            flood.push(z, node);
+            heap.push((Flood::key(z), node));
+            if i % 3 == 2 {
+                assert_eq!(flood.pop(), heap.pop().map(|x| x.1));
+            }
+        }
+        while let Some((_, n)) = heap.pop() {
+            assert_eq!(flood.pop(), Some(n));
+        }
+        assert_eq!(flood.pop(), None);
+    }
 }

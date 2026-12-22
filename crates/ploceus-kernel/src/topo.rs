@@ -137,14 +137,25 @@ pub struct Body {
 /// A box, by its lowest and highest corners.
 type Box3 = (Vec3, Vec3);
 
-/// The last answer of `Body::bounds` with the stamps of the arenas it depends on.
+/// Bounds and fingerprint, each with the stamps of the arenas it depends on.
 #[doc(hidden)]
-#[derive(Debug, Default)]
-pub struct Boxed(Mutex<Option<([u64; 6], Option<Box3>)>>);
+#[derive(Default)]
+pub struct Boxed(
+    Mutex<Option<([u64; 6], Option<Box3>)>>,
+    pub(crate) Mutex<Option<([u64; 6], crate::memo::FaceKey)>>,
+);
+
+// Keep the original debug representation. A tessellation must not change
+// the description of a body by filling in a fingerprint with process-local IDs.
+impl std::fmt::Debug for Boxed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Boxed").field(&self.0).finish()
+    }
+}
 
 impl Clone for Boxed {
     fn clone(&self) -> Boxed {
-        Boxed(Mutex::new(*self.0.lock().unwrap()))
+        Boxed(Mutex::new(*self.0.lock().unwrap()), Mutex::new(*self.1.lock().unwrap()))
     }
 }
 
@@ -372,10 +383,16 @@ impl Body {
         })
     }
 
+    // Both bounds and the mesh fingerprint read these six lists (shell
+    // membership is read from faces). A clone has the same stamps until edited.
+    pub(crate) fn geometry_stamps(&self) -> [u64; 6] {
+        [self.surfaces.stamp(), self.vertices.stamp(), self.edges.stamp(), self.coedges.stamp(), self.loops.stamp(), self.faces.stamp()]
+    }
+
     /// Exact axis-aligned bounds (exact for faces on planes, cylinders and cones, whose extremes lie on their edges).
     /// Kept until the body changes: every feature and every check of a finished design asks.
     pub fn bounds(&self) -> Option<(Vec3, Vec3)> {
-        let of = [self.surfaces.stamp(), self.vertices.stamp(), self.edges.stamp(), self.coedges.stamp(), self.loops.stamp(), self.faces.stamp()];
+        let of = self.geometry_stamps();
         let kept = *self.boxed.0.lock().unwrap();
         if let Some((_, b)) = kept.filter(|k| k.0 == of && !crate::pair_cache::is_cold()) {
             return b;

@@ -15,6 +15,7 @@ ploceus-lang.workspace = true
 ploceus-sim.workspace = true
 # Outline meshes for the flat-plate model (sim::plate).
 spade = "2.15"
+smallvec = "1"
 # Outline numbers for looks (rasterised on the CPU; the GPU is the CLI's).
 ploceus-render = { path = "../ploceus-render", default-features = false }
 

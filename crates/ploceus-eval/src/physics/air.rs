@@ -206,34 +206,38 @@ fn close_octagon(g: &Grid, set: &[bool], r: usize) -> Vec<bool> {
 /// Dilate (or erode) a voxel set by `r` cells with a cube, axis by axis.
 fn grow(g: &Grid, set: &[bool], r: usize, dilate: bool) -> Vec<bool> {
     let mut cur = set.to_vec();
-    for axis in 0..3 {
-        let n = g.n[axis];
-        let stride = match axis {
-            0 => 1,
-            1 => g.n[0],
-            _ => g.n[0] * g.n[1],
-        };
-        let mut next = cur.clone();
-        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
-        let mut line = vec![0u32; n + 1];
-        for jb in 0..g.n[b] {
-            for ia in 0..g.n[a] {
-                let mut base = [0usize; 3];
-                base[a] = ia;
-                base[b] = jb;
-                let start = g.idx(base[0], base[1], base[2]);
-                for t in 0..n {
-                    let v = cur[start + t * stride];
-                    line[t + 1] = line[t] + if v == dilate { 1 } else { 0 };
-                }
-                for t in 0..n {
-                    let (lo, hi) = (t.saturating_sub(r), (t + r).min(n - 1));
-                    let hits = line[hi + 1] - line[lo];
-                    next[start + t * stride] = if dilate { hits > 0 } else { hits == 0 };
-                }
+    let mut next = vec![false; set.len()];
+    // Combine whole contiguous slabs instead of walking one strided column
+    // at a time. A run of radius w and its copies shifted by at most w + 1
+    // cover every cell of the enlarged run, including at a clipped boundary.
+    let mut stride = 1;
+    for n in g.n {
+        let size = stride * n;
+        let radius = r.min(n.saturating_sub(1));
+        let mut w = 0;
+        while w < radius {
+            let step = (w + 1).min(radius - w);
+            let shift = step * stride;
+            for (src, dst) in cur.chunks_exact(size).zip(next.chunks_exact_mut(size)) {
+                dst.copy_from_slice(src);
+                let merge = |to: &mut [bool], from: &[bool]| {
+                    if dilate {
+                        for (x, y) in to.iter_mut().zip(from) {
+                            *x |= *y;
+                        }
+                    } else {
+                        for (x, y) in to.iter_mut().zip(from) {
+                            *x &= *y;
+                        }
+                    }
+                };
+                merge(&mut dst[shift..], &src[..size - shift]);
+                merge(&mut dst[..size - shift], &src[shift..]);
             }
+            std::mem::swap(&mut cur, &mut next);
+            w += step;
         }
-        cur = next;
+        stride = size;
     }
     cur
 }
@@ -1109,4 +1113,25 @@ pub(crate) fn facts(cx: &Cx) -> Vec<String> {
         }
     }
     out
+}
+
+#[test]
+fn slab_growth_matches_clipped_neighbourhoods() {
+    for n in [[1, 7, 1], [13, 9, 4], [3, 8, 12]] {
+        let g = Grid { n, lo: Vec3::ZERO, cell: 1.0 };
+        for r in [0, 1, 3, 5, 15] {
+            for dilate in [true, false] {
+                let set: Vec<_> = (0..g.len()).map(|i| (i % 97 == 0) == dilate).collect();
+                let result = grow(&g, &set, r, dilate);
+                for (i, &got) in result.iter().enumerate() {
+                    let a = g.ijk(i);
+                    let hit = (0..g.len()).any(|j| {
+                        let b = g.ijk(j);
+                        set[j] == dilate && (0..3).all(|k| a[k].abs_diff(b[k]) <= r)
+                    });
+                    assert_eq!(got, hit == dilate, "{n:?} {a:?} {r} {dilate}");
+                }
+            }
+        }
+    }
 }

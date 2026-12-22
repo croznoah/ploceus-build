@@ -1,12 +1,14 @@
 //! How long a rebuild takes after a one-line edit, as the app and `ploceus mcp` do it: the
 //! design built once, then one number on one line changed and built again in the same process.
 //!
-//!     cargo run --release -p ploceus-eval --example edits -- [--per N] [--verify] [--phases] F.weave...
+//!     cargo run --release -p ploceus-eval --example edits -- [--per N] [--verify] [--phases] [--snapshot] F.weave...
 //!
 //! `--per N`: lines edited per design (spread over the file, default 6). `--verify`: each edited
 //! design is built again with every result cache cold, and must give the same digest.
 //! `--phases` (with `PLOCEUS_TIMES=1`): also the time of each phase, summed over the cold builds
 //! and over the mean rebuild of each design.
+//! `--snapshot`: also print checksums of the digest and lossless bodies, and full precision
+//! properties for comparing two builds of the example with the same Rust toolchain.
 //! One line per design: cold ms, then the median and slowest rebuild and the slowest's line.
 
 use std::time::Instant;
@@ -47,7 +49,23 @@ fn scrubbed(m: &ploceus_eval::Model) -> String {
     ploceus_eval::digest(&m, "", "")
 }
 
+fn snapshot(file: &str, line: usize, m: &ploceus_eval::Model) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let checksum = |s: &str| {
+        let mut h = DefaultHasher::new();
+        s.hash(&mut h);
+        h.finish()
+    };
+    println!("digest {file}:{line} {:016x}", checksum(&scrubbed(m)));
+    for p in &m.parts {
+        if let Some(b) = &p.body {
+            println!("body {file}:{line} {} {:016x} {:?} {:?}", p.name, checksum(&ploceus_kernel::dump::save(b)), p.mass_props(), p.topology());
+        }
+    }
+}
+
 fn main() {
+    let mut snapshots = false;
     let mut files = Vec::new();
     let (mut per, mut verify, mut phases) = (6usize, false, false);
     let mut spent: std::collections::BTreeMap<String, (f64, f64)> = Default::default();
@@ -55,6 +73,7 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--per" => per = args.next().and_then(|n| n.parse().ok()).expect("--per N"),
+            "--snapshot" => snapshots = true,
             "--verify" => verify = true,
             "--phases" => phases = true,
             _ => files.push(a),
@@ -69,7 +88,11 @@ fn main() {
             let m = ploceus_eval::evaluate_in(s, dir.as_deref());
             (t.elapsed().as_secs_f64() * 1e3, m)
         };
-        let cold = build(&src).0;
+        let (cold, original) = build(&src);
+        if snapshots {
+            snapshot(f, 0, &original);
+        }
+        drop(original);
         let kind = |name: &str| if let Some(p) = name.strip_prefix("phase: ") { p.to_string() } else { format!("({})", name.split(':').next().unwrap_or(name)) };
         for (name, ms) in ploceus_kernel::times::take() {
             spent.entry(kind(&name)).or_default().0 += ms;
@@ -81,12 +104,14 @@ fn main() {
             let (line, s) = &can[(i as f64 * step) as usize];
             let (ms, m) = build(s);
             times.push((ms, *line));
+            if snapshots {
+                snapshot(f, *line, &m);
+            }
             for (name, ms) in ploceus_kernel::times::take() {
                 spent.entry(kind(&name)).or_default().1 += ms / per.min(can.len()) as f64;
             }
             if verify {
                 let c = ploceus_kernel::pair_cache::cold(|| {
-                    // A comment at the top moves every key: nothing of the rebuild cache fits.
                     ploceus_eval::uncached(|| ploceus_eval::evaluate_in(s, dir.as_deref()))
                 });
                 ploceus_kernel::times::take();
@@ -96,13 +121,14 @@ fn main() {
                 }
             }
         }
+        colds += cold;
         if times.is_empty() {
+            println!("{cold:8.1} cold  (no edits)  {f}");
             continue;
         }
         times.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (mid, worst) = (times[times.len() / 2].0, times[times.len() - 1]);
         let mean = times.iter().map(|t| t.0).sum::<f64>() / times.len() as f64;
-        colds += cold;
         all += mean;
         println!("{cold:8.1} cold {mean:8.1} mean {mid:8.1} median {:8.1} worst (line {})  {f}", worst.0, worst.1);
     }

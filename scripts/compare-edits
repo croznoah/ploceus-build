@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Compare two release builds of the edits example. Run at the repository root.
+
+Each process sees one original and its edits. Alternate which binary goes first.
+--snapshot compares output separately from timing so digest/geometry queries cannot
+warm the timed process. Use the same edits.rs and Rust version for both binaries.
+"""
+import argparse
+import difflib
+import os
+import re
+import statistics
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def designs(holdout):
+    if not holdout:
+        lines = Path("crates/ploceus-cli/bench/budget.tsv").read_text().splitlines()
+        return [line.split("\t")[0] for line in lines if line and not line.startswith("#")]
+    paths = []
+    run = 0
+    for line in Path("corpus/manifest.tsv").read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        path = fields[1]
+        if fields[4] != "valid":
+            continue
+        if path.startswith(("corpus/new/", "agent-eval/refs2/")):
+            paths.append(path)
+        if path.startswith("corpus/runs/"):
+            if run % 10 == 0:
+                paths.append(path)
+            run += 1
+    return paths
+
+
+def overlap_floor(lines, total, index, variants):
+    """Fixed phase durations, unlimited overlap. Allow for rounded or omitted rows."""
+    phase = next((s.split() for s in lines if s.endswith("  parts and checks")), None)
+    # edits reports phases to the nearest ms, omitting rows <= 1 ms combined.
+    wall = max(0, total - 0.05)
+    # Variant phases run concurrently and are added by the timer. For these
+    # designs use only the universal two-stage inequality max(a,b) >= (a+b)/2.
+    if variants:
+        return wall / 2
+    low, high = (float(phase[index]) - 0.5, float(phase[index]) + 0.5) if phase else (0, 1)
+    if low > total + 0.05:
+        raise ValueError(f"phase exceeds wall time: {phase} vs {total}")
+    return max(wall / 2, low, wall - high)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("old")
+    parser.add_argument("new")
+    parser.add_argument("--holdout", action="store_true")
+    parser.add_argument("--snapshot", action="store_true")
+    parser.add_argument("--bounds", action="store_true",
+                        help="instrument both builds and bound perfect two-stage overlap for the new build")
+    parser.add_argument("--per", type=int, default=3)
+    parser.add_argument("--runs", type=int, default=3)
+    args = parser.parse_args()
+    if args.runs < 0 or args.per < 0 or (not args.runs and not args.snapshot):
+        parser.error("choose nonnegative counts and at least one run or --snapshot")
+    rows = []
+    changed = bodies = builds = solves = 0
+    if args.runs:
+        extra = "\tcold_floor_ms\tedit_floor_ms" if args.bounds else ""
+        print("path\told_cold_ms\tnew_cold_ms\told_edit_ms\tnew_edit_ms" + extra)
+    for i, path in enumerate(designs(args.holdout)):
+        def run(exe, *flags, cache="off"):
+            cmd = [exe, "--per", str(args.per), *flags, path]
+            env = dict(os.environ, PLOCEUS_SIM_CACHE=cache, PLOCEUS_TIMES=str(int("--phases" in flags)))
+            return subprocess.check_output(cmd, text=True, timeout=180, env=env).splitlines()
+
+        if args.snapshot:
+            def snapshot(exe):
+                # FEA reports show either solve time or "from the cache". Compare
+                # each binary's own fresh results (except elapsed ms), then its
+                # reports with those results available. Never share the cache.
+                with tempfile.TemporaryDirectory() as cache:
+                    lines = run(exe, "--snapshot", cache=cache)
+                    results = []
+                    for f in sorted(Path(cache).glob("*.fea")):
+                        content = re.sub(r"(?m)^(run \d+ )\S+ ", r"\g<1>ms ", f.read_text())
+                        results.append(f"fea {path} {f.name} {content}")
+                    if results:
+                        lines = run(exe, "--snapshot", cache=cache)
+                    if not any(s.startswith("digest ") for s in lines):
+                        raise ValueError(f"{exe} produced no snapshots for {path}")
+                    return results + [s for s in lines if s.startswith(("digest ", "body "))]
+            a, b = snapshot(args.old), snapshot(args.new)
+            builds += sum(s.startswith("digest ") for s in a)
+            bodies += sum(s.startswith("body ") for s in a)
+            solves += sum(s.startswith("fea ") for s in a)
+            if a != b:
+                changed += 1
+                print(*difflib.unified_diff(a, b, args.old, args.new, lineterm=""), sep="\n", file=sys.stderr)
+        if not args.runs:
+            print(path, flush=True)
+            continue
+        variants = args.bounds and re.search(r"(?m)^\s*variant\b", Path(path).read_text())
+        times = [[] for _ in range(6 if args.bounds else 4)]
+        for j in range(args.runs):
+            for k in ((0, 1) if (i + j) % 2 == 0 else (1, 0)):
+                flags = ["--phases"] if args.bounds else []
+                lines = run((args.old, args.new)[k], *flags)
+                line = lines[0].split()
+                assert line[1] == "cold", line
+                times[k].append(float(line[0]))
+                if line[3] == "mean":
+                    times[k + 2].append(float(line[2]))
+                if args.bounds and k == 1:
+                    times[4].append(overlap_floor(lines, times[1][-1], 0, variants))
+                    if times[3]:
+                        times[5].append(overlap_floor(lines, times[3][-1], 1, variants))
+        row = [statistics.median(t) if t else None for t in times]
+        rows.append(row)
+        print(path, *row, sep="\t", flush=True)
+    for k, label in [(0, "cold"), (2, "edit")]:
+        pairs = [(row[k], row[k+1]) for row in rows if row[k] is not None]
+        if pairs:
+            a, b = map(sum, zip(*pairs))
+            ratios = [x/y for x, y in pairs if y]
+            print(f"{label} n={len(pairs)} {a:.1f} -> {b:.1f} ms", end="", file=sys.stderr)
+            if ratios:
+                print(f", {a/b:.3f}x, median speedup {statistics.median(ratios):.3f}x", end="", file=sys.stderr)
+            if args.bounds:
+                floor = sum(row[4 + k // 2] or 0 for row in rows)
+                print(f", fixed-stage floor {floor:.1f} ms vs target {a/3:.1f} ms", end="", file=sys.stderr)
+            print(file=sys.stderr)
+    if args.snapshot:
+        print(f"{builds} builds, {bodies} bodies, {solves} FEA results, {changed} designs differ", file=sys.stderr)
+    return bool(changed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

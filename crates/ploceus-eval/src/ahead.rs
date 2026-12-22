@@ -239,16 +239,15 @@ pub(crate) struct Phases {
 }
 
 /// What is done as one piece: the phase it is for, and those it needs something of.
-const PIECES: [(Phase, &[Phase]); 11] = [
+const PIECES: [(Phase, &[Phase]); 10] = [
     (Phase::Walls, &[]),
     (Phase::Overlaps, &[]),
     (Phase::Uses, &[]),
+    (Phase::Physics, &[Phase::Loads, Phase::Uses, Phase::Settle]),
     (Phase::Motion, &[]),
-    (Phase::Settle, &[Phase::Loads, Phase::Uses]),
     (Phase::Gaps, &[]),
     (Phase::Loops, &[]),
     (Phase::Locked, &[]),
-    (Phase::Physics, &[Phase::Loads, Phase::Uses, Phase::Settle]),
     (Phase::Hardware, &[Phase::Loads]),
     (Phase::Openings, &[Phase::Loads, Phase::Uses]),
 ];
@@ -264,7 +263,9 @@ impl Phases {
         let _offer = ploceus_kernel::par::offer(move || {
             loop {
                 let (phase, with) = *PIECES.get(next.fetch_add(1, Ordering::Relaxed))?;
-                if phase as usize <= now.load(Ordering::Relaxed) {
+                if phase as usize <= now.load(Ordering::Relaxed)
+                    || (given.0.parts.len() < 2 && matches!(phase, Phase::Overlaps | Phase::Gaps | Phase::Locked | Phase::Motion | Phase::Loops))
+                {
                     continue;
                 }
                 let given = given.clone();
@@ -272,13 +273,21 @@ impl Phases {
                     let (ev, src, file, units, model, setup) = &*given;
                     setup.run(|| {
                         let mut ev = ev.copy();
-                        crate::after(&mut ev, src, file, units, &mut model.clone(), &|p| p == phase || with.contains(&p));
-                        if phase == Phase::Uses {
-                            // Printing starts from the mesh made here.
+                        // Do not run the report builder ten times. Independent
+                        // queries can start directly on the finished parts.
+                        if phase == Phase::Gaps {
+                            crate::gaps(&ev);
+                        } else if phase == Phase::Overlaps {
+                            crate::overlaps(&mut ev, file);
+                        } else if phase == Phase::Walls {
+                            crate::checks::thin_walls(&mut ev, file);
+                        } else if phase == Phase::Uses {
                             let (_, meshes) = crate::checks::use_notes(&mut ev);
                             for (i, m) in meshes.iter().enumerate().filter(|(i, _)| !ev.parts[*i].reference && !ev.parts[*i].fixed) {
                                 crate::printing::part_print(&ev.parts[i], &[], m.as_ref());
                             }
+                        } else {
+                            crate::after(&mut ev, src, file, units, &mut model.clone(), &|p| p == phase || with.contains(&p), Some(phase));
                         }
                     });
                 }));

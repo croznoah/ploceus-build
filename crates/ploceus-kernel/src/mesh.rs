@@ -378,7 +378,7 @@ fn mesh_faces(
             (Some(fh), Some((cx, _))) => (if fh[fi].1 { cx } else { params }, Some(fh[fi].0)),
             _ => (params, None),
         };
-        let mut patch = Patch { shared: &shared, positions: Vec::new(), triangles: Vec::new(), tri_face: Vec::new() };
+        let mut patch = Patch { shared: &shared, sampled_world: false, positions: Vec::new(), triangles: Vec::new(), tri_face: Vec::new() };
         let crossed = tessellate_face(b, FaceId(fi as u32), &edge_samples, edge_faces, fp, h, &near, grade, &mut patch);
         if prof {
             let mut lo = ploceus_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
@@ -395,8 +395,8 @@ fn mesh_faces(
         Some(k) => (0..b.faces.len()).filter(|&fi| k[fi]).collect(),
         None => (0..b.faces.len()).collect(),
     };
-    // (Threads cost more to start than a small body takes to mesh.)
-    let made = if shared.len() > 1500 || b.surfaces.iter().any(|s| matches!(s, Surface::Spline(_))) { crate::par::map(&faces, one) } else { faces.iter().map(one).collect() };
+    // The pool is persistent. Even a few hundred boundary points can include a costly CDT.
+    let made = if shared.len() > 256 || b.surfaces.iter().any(|s| matches!(s, Surface::Spline(_))) { crate::par::map(&faces, one) } else { faces.iter().map(one).collect() };
     let base = shared.len() as u32;
     mesh.positions = shared;
     let mut crossed: Vec<(u32, usize)> = Vec::new();
@@ -608,6 +608,7 @@ fn split_shared_chords(b: &Body, mesh: &mut Mesh) -> bool {
 /// and joined in order.
 struct Patch<'a> {
     shared: &'a [Vec3],
+    sampled_world: bool,
     positions: Vec<Vec3>,
     triangles: Vec<[u32; 3]>,
     tri_face: Vec<FaceId>,
@@ -660,8 +661,22 @@ fn tessellate_face(
         polys.push(poly);
     }
     // The same face meshed before (`FaceMesh`), its own vertices and triangles brought here.
-    let key = (near.is_empty() && !crate::pair_cache::is_cold()).then(|| face_mesh_key(b, f, samples, edge_faces, params, max_edge, grade, &polys, &snap, mesh));
-    if let Some(m) = key.and_then(|k| FACE_MESHES.lock().ok()?.0.get(&k).cloned()) {
+    // A row of holes often has exactly the same triangulation in each cylinder's
+    // own (u, v). When only the outline was used, neither the frame nor the 3D
+    // coordinates entered the result. Only cache that case under the local key.
+    let local = max_edge.is_none() && matches!(b.surface_of(f), Surface::Cylinder { .. });
+    let make_key = |patch: &Patch, local| face_mesh_key(b, f, samples, edge_faces, params, max_edge, grade, &polys, &snap, patch, local);
+    let key = (near.is_empty() && !crate::pair_cache::is_cold()).then(|| make_key(mesh, local));
+    let find = |k| FACE_MESHES.lock().ok()?.0.get(&k).cloned();
+    let mut full = None;
+    if let Some(m) = key.and_then(find).or_else(|| {
+        if local && key.is_some() {
+            full = Some(make_key(mesh, false));
+            full.and_then(find)
+        } else {
+            None
+        }
+    }) {
         let base = mesh.shared.len() as u32;
         let edge = snap.ids.len() as u32;
         mesh.positions.extend_from_slice(&m.positions);
@@ -670,20 +685,22 @@ fn tessellate_face(
         return Vec::new();
     }
     let crossed = triangulate_face(b, f, samples, edge_faces, params, max_edge, near, grade, &polys, mesh);
+    let key = if local && (mesh.sampled_world || !mesh.positions.is_empty()) { full } else { key };
     if let Some(k) = key
         && crossed.is_empty()
         && !crate::budget::spent()
-        && let Ok(mut kept) = FACE_MESHES.lock()
     {
         let base = mesh.shared.len() as u32;
         let edge = snap.ids.len() as u32;
         let triangles: Vec<[u32; 3]> = mesh.triangles.iter().map(|t| t.map(|k| if k < base { snap.local[&k] } else { k - base + edge })).collect();
         let size = triangles.len() + mesh.positions.len() + 8;
+        let saved = Arc::new(FaceMesh { positions: mesh.positions.clone(), triangles });
+        let Ok(mut kept) = FACE_MESHES.lock() else { return crossed };
         if kept.1 + size > FACE_MESHES_MOST {
             *kept = Default::default();
         }
         kept.1 += size;
-        kept.0.insert(k, Arc::new(FaceMesh { positions: mesh.positions.clone(), triangles }));
+        kept.0.insert(k, saved);
     }
     crossed
 }
@@ -760,14 +777,18 @@ const FACE_MESHES_MOST: usize = 2_500_000;
 /// (on one curved both ways also which edges its points are samples of, and which of those
 /// edges share a face across).
 #[allow(clippy::too_many_arguments)]
-fn face_mesh_key(b: &Body, f: FaceId, samples: &[Vec<(f64, u32)>], edge_faces: &[Vec<u32>], params: &MeshParams, max_edge: Option<f64>, grade: bool, polys: &[Vec<(Vec2, u32)>], snap: &Snap, mesh: &Patch) -> (u64, u64) {
+fn face_mesh_key(b: &Body, f: FaceId, samples: &[Vec<(f64, u32)>], edge_faces: &[Vec<u32>], params: &MeshParams, max_edge: Option<f64>, grade: bool, polys: &[Vec<(Vec2, u32)>], snap: &Snap, mesh: &Patch, local: bool) -> (u64, u64) {
     use std::hash::Hasher;
     let (face, s) = (&b.faces[f.ix()], b.surface_of(f));
     crate::memo::key_of(|h| {
         h.write_u8(face.sense as u8);
         let flat = matches!(s, Surface::Plane { .. });
-        h.write_u8(flat as u8);
-        if !flat {
+        h.write_u8(if local { 2 } else { flat as u8 });
+        if local {
+            h.write_u64(s.metric_scale().0.to_bits());
+            h.write_u64(params.chord_tol.to_bits());
+            h.write_u64(params.max_angle.to_bits());
+        } else if !flat {
             ploceus_geom::Fingerprint::fingerprint(s, h);
             for x in [params.chord_tol, params.max_angle, max_edge.unwrap_or(-1.0)] {
                 h.write_u64(x.to_bits());
@@ -1014,6 +1035,9 @@ fn triangulate_face(
                 if b - a <= wide {
                     continue;
                 }
+                // The cylinder now depends on its placement, even when the test
+                // below decides against further refinement.
+                mesh.sampled_world = true;
                 let g = (mesh.at(ids[0]) + mesh.at(ids[1]) + mesh.at(ids[2])) / 3.0;
                 let on = s.project(g);
                 let c = (vs[0] + vs[1] + vs[2]) / 3.0;

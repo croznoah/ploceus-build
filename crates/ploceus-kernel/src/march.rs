@@ -668,16 +668,21 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
         let at = |i: usize, j: usize| {
             v2(me.uv_lo.x + (me.uv_hi.x - me.uv_lo.x) * i as f64 / N as f64, me.uv_lo.y + (me.uv_hi.y - me.uv_lo.y) * j as f64 / N as f64)
         };
-        let mut val = vec![vec![f64::NAN; N + 1]; N + 1];
-        for i in 0..=N {
-            for j in 0..=N {
+        // Sampling the other surface can entail a full spline projection.
+        // Only the sign grid is independent: seeds still trace in scan order.
+        let row = |&i: &usize| -> [f64; N + 1] {
+            std::array::from_fn(|j| {
                 let uv = clamp_domain(me.surf, at(i, j));
                 let p = me.surf.eval(uv.x, uv.y);
-                if in_box(p) {
-                    val[i][j] = side(other.surf, p);
-                }
-            }
-        }
+                if in_box(p) { side(other.surf, p) } else { f64::NAN }
+            })
+        };
+        let rows: [usize; N + 1] = std::array::from_fn(|i| i);
+        let val = if matches!(other.surf, Surface::Spline(_)) {
+            crate::par::map(&rows, row)
+        } else {
+            rows.iter().map(row).collect()
+        };
         for i in 0..=N {
             for j in 0..=N {
                 for (di, dj) in [(1usize, 0usize), (0, 1)] {

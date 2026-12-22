@@ -408,6 +408,11 @@ impl Doing {
     /// `find()`, or `make()` when it has nothing: `make` leaves its result where `find` finds
     /// it (unless it was cut short). The result must follow from `key` alone.
     pub fn once<R>(&self, key: (u64, u64), find: impl Fn() -> Option<R>, make: impl FnOnce() -> R) -> R {
+        // Most requests on an incremental build are hits. They need neither a
+        // slot in the waiting list nor a snapshot of the calling thread.
+        if let Some(r) = find() {
+            return r;
+        }
         let me = std::thread::current().id();
         // Stands for the work: never on the board, never run.
         let mark = Job {
@@ -423,9 +428,6 @@ impl Doing {
         };
         let slot = Arc::new(Slot { done: AtomicBool::new(false), by: me, mark: std::ptr::from_ref(&mark) as usize });
         loop {
-            if let Some(r) = find() {
-                return r;
-            }
             let other = {
                 let mut t = self.0.lock().unwrap_or_else(|e| e.into_inner());
                 match t.iter().find(|(k, _)| *k == key) {
@@ -446,6 +448,9 @@ impl Doing {
             }
             if other.by == me || out_of_time.get() {
                 return make();
+            }
+            if let Some(r) = find() {
+                return r;
             }
         }
         struct Leave<'a>(&'a Doing, Arc<Slot>, *const Job);

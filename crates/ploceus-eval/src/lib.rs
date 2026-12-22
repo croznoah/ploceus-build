@@ -589,7 +589,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let file = merged.as_ref().map_or(file, |m| &m.0);
     let units: Vec<usize> = merged.as_ref().map_or_else(Vec::new, |m| m.1.clone());
     let ahead = ahead::Phases::new(ev, src, file, &units, model);
-    after(ev, src, file, &units, model, &|p| ahead.at(p));
+    after(ev, src, file, &units, model, &|p| ahead.at(p), None);
 }
 
 /// The parts of [`after`] that take time, in the order they come.
@@ -615,7 +615,7 @@ pub(crate) enum Phase {
 
 /// The phases that look at the finished parts. `go`: whether to do one, asked as it is
 /// reached ([`ahead::Phases`] does some on their own, for what they leave remembered).
-pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model: &mut Model, go: &dyn Fn(Phase) -> bool) {
+pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model: &mut Model, go: &dyn Fn(Phase) -> bool, spare: Option<Phase>) {
     use ploceus_kernel::times::lap;
     if go(Phase::Validate) {
         validate::parts(ev, file);
@@ -638,6 +638,9 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         model.notes.extend(motion::locked(ev, file, &snapped));
     }
     lap("phase: locked");
+    if matches!(spare, Some(Phase::Motion | Phase::Loops | Phase::Locked)) {
+        return;
+    }
     // The loads before what reads them: `print: auto` weighs the load paths (snap hooks, springs
     // and the printing pick the same side), and a part held up by another is let go with the
     // loads written on it.
@@ -688,6 +691,12 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         holewall::check(ev, file, model, &bolts);
     }
     lap("phase: hardware");
+    if let Some(phase) = spare {
+        if phase == Phase::Physics {
+            physics::run(ev, file, model);
+        }
+        return;
+    }
     if let Some(n) = hardware::note(&bom) {
         model.notes.push(n);
     }

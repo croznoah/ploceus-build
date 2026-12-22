@@ -216,3 +216,21 @@ fn faces_remembered_from_earlier_booleans_and_meshes_change_nothing() {
         }
     }
 }
+
+#[test]
+fn repeated_cylinders_and_mutated_copies_mesh_identically_to_cold() {
+    let a = cyl(0.0, 0.0, 6.125, 12.0, "post");
+    for params in [MeshParams::default(), MeshParams { chord_tol: 0.05, max_angle: 0.3 }] {
+        let original = tessellate(&a, &params);
+        let mut changed = a.clone();
+        changed.faces[0].sense = !changed.faces[0].sense;
+        for b in [&changed, &cyl(77.4, -54.6, 6.125, 12.0, "other"), &a] {
+            let actual = tessellate(b, &params);
+            let fresh = pair_cache::cold(|| tessellate(b, &params));
+            assert_eq!(actual.positions, fresh.positions);
+            assert_eq!(actual.triangles, fresh.triangles);
+            assert_eq!(actual.tri_face, fresh.tri_face);
+        }
+        assert_eq!(original.triangles, tessellate(&a, &params).triangles);
+    }
+}

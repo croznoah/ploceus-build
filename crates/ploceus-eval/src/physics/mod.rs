@@ -630,8 +630,17 @@ pub(crate) fn rehearse(ev: &Ev, model: &Model, climates: &[(String, Climate)], c
             answer(&cx, expr, text.clone());
         }
         None => {
-            heat::facts(&cx);
-            air::facts(&cx);
+            // The case solves share geometry but are otherwise independent.
+            // Facts are still formatted on the original context in source order.
+            crate::ahead::each(climates, |(case, c)| {
+                let ev = ev.copy();
+                let one = Cx::new(&ev, model);
+                if !c.sources.is_empty() || !c.held.is_empty() {
+                    heat::run(&one, case, c);
+                } else if !c.fans.is_empty() {
+                    air::run(&one, case, c);
+                }
+            });
             water::facts(&cx);
         }
     }
