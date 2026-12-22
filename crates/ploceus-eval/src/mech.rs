@@ -1014,6 +1014,12 @@ pub(crate) fn refit(kind: &ShapeKind, body: Option<&Body>, fr: &Frame, feature: 
     }
 }
 
+/// The way the layers of `pm` stack: the side the printing puts down (as modelled, written, or
+/// picked by `print: auto`).
+fn print_up(pm: &PartModel, model: &Model) -> Vec3 {
+    side_up(&crate::printing::side_for(pm, &model.loads, None).0)
+}
+
 /// The build direction of a part that lies on its `side` (`-z` as modelled).
 fn side_up(side: &str) -> Vec3 {
     let sign = if side.starts_with('+') { 1.0 } else { -1.0 };
@@ -1235,8 +1241,8 @@ pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
             match r.spec.as_ref() {
                 MechSpec::Gear(g) => notes.push(crate::Note::new("N0650", note_gear(pm, r, g))),
                 MechSpec::Spring(sp) => spring_facts(pm, r, sp, &mut notes, &mut diags),
-                MechSpec::Hinge(hs) => hinge_facts(pm, r, hs, &mut notes, &mut diags),
-                MechSpec::Flexure(fs) => flex_facts(pm, r, fs, &mut notes),
+                MechSpec::Hinge(hs) => hinge_facts(pm, r, hs, print_up(pm, model), &mut notes, &mut diags),
+                MechSpec::Flexure(fs) => flex_facts(pm, r, fs, print_up(pm, model), &mut notes),
                 MechSpec::Pin(_) | MechSpec::NutTrap(_) => {}
                 MechSpec::Infill(sp) => {
                     if let Some(c) = core_of(pm) {
@@ -1277,12 +1283,10 @@ fn spur_from_summary(s: &str) -> Option<GearSpec> {
     Some(GearSpec { kind: GearKind::Spur, teeth, m, alpha: 20f64.to_radians(), helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0, chamfer: 0.0, backlash: 0.0 })
 }
 
-fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
+fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, up: Vec3, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {
     let path = format!("{}.{}", pm.name, r.feature);
     let (mat, assumed) = material(pm);
     let (t, l) = (hs.t.unwrap_or(0.4), hs.l.unwrap_or(4.0));
-    // Printed lying as modelled (layers in the xy plane) unless the part says otherwise.
-    let up = side_up(crate::printer::current().side_of(&pm.name));
     let frame = mat.printed(up);
     let along = r.frame.x;
     match ploceus_sim::fasteners::living_hinge(&frame, along, t, l, hs.w, hs.fold.to_degrees(), hs.cycles) {
@@ -1313,11 +1317,10 @@ fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, out: &mut Vec<crate:
     }
 }
 
-fn flex_facts(pm: &PartModel, r: &MechRec, fs: &FlexSpec, out: &mut Vec<crate::Note>) {
+fn flex_facts(pm: &PartModel, r: &MechRec, fs: &FlexSpec, up: Vec3, out: &mut Vec<crate::Note>) {
     let path = format!("{}.{}", pm.name, r.feature);
     let (mat, assumed) = material(pm);
     let (t, l) = (fs.t.unwrap_or(1.0), fs.l.unwrap_or(10.0));
-    let up = side_up(crate::printer::current().side_of(&pm.name));
     let frame = mat.printed(up);
     let e = frame.modulus_along(r.frame.z);
     let ei = e * fs.w * t.powi(3) / 12.0;

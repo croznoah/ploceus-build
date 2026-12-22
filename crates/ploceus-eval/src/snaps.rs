@@ -159,7 +159,7 @@ pub(crate) fn sloped_holds(ev: &Ev, model: &Model, a: usize, other: &ploceus_ker
         }
         let Some(fi) = pm.feats.iter().find(|x| x.name == f.name) else { continue };
         let material = pm.material.clone().or_else(|| model.printer.given.contains(&"material").then(|| model.printer.material.clone()));
-        let up = print_up(crate::printer::current().side_of(&pm.name));
+        let up = print_up(&crate::printing::side_for(pm, &model.loads, None).0);
         let n = fi.instances.len();
         for inst in &fi.instances {
             let fr = true_frame(pm.body.as_ref(), &inst.frame, &h);
@@ -189,7 +189,6 @@ fn repeated(material: &str, up: Vec3, along: Vec3) -> f64 {
 
 /// Every snap hook of every made part: a note each, and W0586 for one that cracks going on.
 pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note> {
-    let printer = crate::printer::current();
     let mut notes: Vec<crate::Note> = Vec::new();
     let mut warns = Vec::new();
     for pm in ev.parts.iter().filter(|p| !p.reference) {
@@ -198,7 +197,7 @@ pub(crate) fn facts(ev: &mut Ev, file: &File, model: &Model) -> Vec<crate::Note>
             let Some(fi) = pm.feats.iter().find(|x| x.name == f.name) else { continue };
             let Some(first) = fi.instances.first() else { continue };
             let material = pm.material.clone().or_else(|| model.printer.given.contains(&"material").then(|| model.printer.material.clone()));
-            let side = printer.side_of(&pm.name).to_string();
+            let side = crate::printing::side_for(pm, &model.loads, None).0;
             let up = print_up(&side);
             let fr = true_frame(pm.body.as_ref(), &first.frame, &h);
             let (r, mname, assumed) = sim(&h, &fr, material.as_deref(), up);

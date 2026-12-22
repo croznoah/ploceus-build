@@ -1,0 +1,57 @@
+//! The strength results read a part lying the way the printing notes say it lies: one side down
+//! for both, whether `print:` is left out, written or `auto`. And they say they are for solid
+//! plastic, since neither infill nor a core is in the strength model.
+
+use ploceus_eval::{Model, evaluate, sim::fea::field};
+
+fn bracket(print: &str, printer: &str, core: &str) -> String {
+    format!(
+        "printer {{ material: PETG{printer} }}\npart b {print} {{\n  plate = box(50, 5, h: 60)\n  arm = add box(30, 12, h: 60) on plate.side(+y) at {{z: 45}}\n{core}}}\nfixed b.plate.side(-y)\nload 20 N on b.arm.side(+z)\ncheck safety_factor(b) >= 2\n"
+    )
+}
+
+fn note<'a>(m: &'a Model, code: &str) -> &'a str {
+    &m.notes.iter().find(|n| n.code == code).unwrap_or_else(|| panic!("no {code}")).text
+}
+
+#[test]
+fn strength_and_printing_put_the_same_side_down() {
+    for print in ["", "print: -x", "print: -y", "print: auto"] {
+        let m = evaluate(&bracket(print, "", ""));
+        assert_eq!(m.errors(), 0, "{print}");
+        let side = m.prints[0].side.clone();
+        assert!(note(&m, "N0604").contains(&format!("lies on its {side} side")), "{print}: {}", note(&m, "N0604"));
+        let strength = note(&m, "N0600");
+        assert!(strength.contains(&format!("its {side} side")), "{print}: {side}: {strength}");
+        // The app's own solve, outside the build, too.
+        let f = std::thread::scope(|s| s.spawn(|| field(&m, "b", "main", false)).join().unwrap()).unwrap();
+        assert!(f.notes.iter().any(|n| n.contains(&format!("its {side} side"))), "{print}: {side}: {:?}", f.notes);
+        // Along y, the arm is across the layers only lying on a y side.
+        assert_eq!(strength.contains("(across the layers)"), side.ends_with('y'), "{print}: {strength}");
+    }
+}
+
+#[test]
+fn strength_says_it_is_for_solid_plastic() {
+    let plain = evaluate(&bracket("", "", ""));
+    let sparse = evaluate(&bracket("", ", infill: 5", ""));
+    let cored = evaluate(&bracket("", "", "  core = cut gyroid(cell: 8, wall: 0.8, skin: 1.2)\n"));
+    for m in [&plain, &sparse] {
+        assert!(note(m, "N0600").contains("solid plastic (100% infill)"), "{}", note(m, "N0600"));
+        assert!(m.checks[0].detail.contains("assumes solid plastic (100% infill)"), "{}", m.checks[0].detail);
+    }
+    assert!(cored.checks[0].detail.contains("core is not in the strength model"), "{}", cored.checks[0].detail);
+    // A metal part is solid: nothing to say.
+    let metal = evaluate(&bracket("material aluminium", "", ""));
+    assert!(!metal.checks[0].detail.contains("solid plastic"), "{}", metal.checks[0].detail);
+}
+
+#[test]
+fn strength_comes_as_numbers_too() {
+    let m = evaluate(&bracket("", "", ""));
+    let [s] = m.strength.as_slice() else { panic!("one part in one case: {:?}", m.strength) };
+    let a = s.answer.as_ref().expect("a plain beam is solved");
+    assert_eq!((s.part.as_str(), s.case.as_str()), ("b", "main"));
+    assert!((a.yields / a.stress / a.safety - 1.0).abs() < 1e-6, "{a:?}");
+    assert!(s.solid.as_ref().is_some_and(|x| x.contains("solid plastic")));
+}

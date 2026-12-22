@@ -186,13 +186,20 @@ pub fn field(model: &crate::Model, part: &str, case: &str, fine: bool) -> Result
     let pm = model.parts.iter().find(|p| p.name == part).ok_or("Part unavailable")?;
     let body = pm.body.as_ref().ok_or("Part did not build")?;
     let case = model.loads.iter().find(|c| c.name == case).ok_or("Load case unavailable")?;
-    let mat = super::mat::of(pm, &model.printer)?;
+    // The side the build's printing settled on (this runs on the app's own thread, without the
+    // build's state); a `fixed` part has none and lies as modelled.
+    let (side, how) = model.prints.iter().find(|p| p.part == pm.name).map_or(("-z", crate::printing::How::Modelled), |p| (p.side.as_str(), p.how));
+    let mat = super::mat::of(pm, &model.printer, side, how)?;
     let budget = if fine { super::FINE_BUDGET } else { super::BUDGET };
     let effort = Effort { budget, fine, buckling: false, cache_only: false };
     let mut result = None;
     let out = run_fine_or_coarser(pm, body, case, &mat, &[], effort, std::time::Instant::now(), Some(&mut result))?;
     let mut field = result.ok_or("Missing nodal results")?;
     field.notes = out.notes;
+    if let Some(n) = super::mat::solid_note(pm, &mat) {
+        field.notes.push(format!("Assumes {n}."));
+    }
+    field.notes.push(format!("{} {}.", mat.name, mat.lies));
     Ok(field)
 }
 

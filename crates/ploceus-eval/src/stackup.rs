@@ -72,7 +72,7 @@ fn tolerance(ev: &Ev, pm: &PartModel, len: f64, n: Vec3, base: Option<f64>) -> (
         return (t, format!("±{} bought", trim(r3(t))));
     }
     // Along the layers or across them: the way the part lies on the bed.
-    let side = pr.side_of(&pm.name).trim_start_matches(['-', '+']).to_string();
+    let side = crate::printing::side_for(pm, &crate::printing::loads(), None).0.trim_start_matches(['-', '+']).to_string();
     let up = match side.as_str() {
         "x" => Vec3::X,
         "y" => Vec3::Y,

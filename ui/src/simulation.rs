@@ -1,8 +1,11 @@
-//! Native simulation workspace. Design checks come from the build. The
-//! interactive surface study runs independently and never modifies the source.
+//! The Checks tab: what the build found, sorted into a few plain questions with one answer
+//! each, and the setup behind them. The 3D solve that colours the model runs on its own and
+//! never changes the design; loads, supports and print settings edited here are written to it.
+mod answers;
 mod field;
 mod panel;
 mod runs;
+mod source;
 mod viewport;
 
 use std::collections::HashMap;
@@ -13,10 +16,40 @@ use glam::Vec3;
 use crate::app::App;
 use crate::data::ModelKind;
 use crate::icons;
-use crate::real::{Build, Check, Diag};
+use crate::real::{Build, Check};
 use crate::theme::{Theme, hex, mix, mono, sans};
 use crate::viewer::{Camera, RenderOpts, View};
 use crate::widgets::{self, lerp_color};
+
+/// What the panel shows.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
+enum Page {
+    #[default]
+    List,
+    Group(answers::Group),
+    Print,
+}
+
+/// A value being edited in the panel; the numbers are where its line starts in the source.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Slot {
+    Amount(u32),
+    Place(u32),
+    /// The line, and which of its faces.
+    Held(u32, usize),
+    Bed,
+    NewLoad,
+    NewPlace,
+    NewHeld,
+    NewMargin,
+}
+
+/// Print setup while it is being changed (the build has the rest).
+#[derive(Default)]
+struct PrintDraft {
+    part: usize,
+    infill: Option<f32>,
+}
 
 #[derive(Default)]
 struct Sim {
@@ -27,7 +60,21 @@ struct Sim {
     form: Form,
     width: Option<f32>,
     height: Option<f32>,
-    mode: usize,
+    page: Page,
+    /// The view was turned to look from below.
+    below: bool,
+    /// "Show details" is on (it stays on from page to page).
+    details: bool,
+    /// The value being edited, and its text so far.
+    edit: Option<(Slot, String)>,
+    /// Waiting for a face to be clicked in the view, for that value.
+    pick: Option<Slot>,
+    /// The view has just filled `edit` in.
+    picked: bool,
+    /// Why the last edit was not written.
+    slip: Option<String>,
+    loading: Loading,
+    print: PrintDraft,
     wire: bool,
     /// The section view, as in the model view, and its state for the card's outro.
     section: Option<crate::model_view::Section>,
@@ -51,6 +98,17 @@ impl Sim {
     fn historical(&self) -> bool {
         self.study.current.as_ref().is_some_and(|r| r.revision != self.archive.revision)
     }
+    fn go(&mut self, page: Page) {
+        self.page = page;
+        self.selected = None;
+        self.edit = None;
+        self.pick = None;
+        self.slip = None;
+        self.form.picking = false;
+    }
+    fn picking(&self) -> bool {
+        self.pick.is_some() || self.form.picking
+    }
     fn open_run(&mut self, run: runs::Run, frame: &Frame<'_>, ctx: &egui::Context) {
         if let Some(m) = &frame.build.analysis
             && let Some(index) = frame.choices.iter().position(|(i, p)| run.part == *p && run.case == m.loads[*i].name)
@@ -58,7 +116,7 @@ impl Sim {
             self.choice = index;
         }
         self.reset_field();
-        self.mode = 1;
+        self.go(Page::Group(answers::Group::Strength));
         self.probe = None;
         self.view.fitted = false;
         self.study.restore(run, &self.archive, ctx.clone());
@@ -91,6 +149,26 @@ impl Default for Form {
     }
 }
 
+/// The "New load" form.
+#[derive(Clone)]
+struct Loading {
+    open: bool,
+    load: String,
+    on: String,
+    held: String,
+    way: usize,
+    margin: String,
+}
+
+impl Default for Loading {
+    fn default() -> Self {
+        Self { open: false, load: "2 kg".into(), on: String::new(), held: String::new(), way: 0, margin: "2".into() }
+    }
+}
+
+const WAYS: [(&str, &str); 6] =
+    [("Down", "-z"), ("Up", "+z"), ("To the left", "-x"), ("To the right", "+x"), ("To the front", "-y"), ("To the back", "+y")];
+
 const TOWARD: [&str; 7] = ["-z (weight)", "+z", "+x", "-x", "+y", "-y", ""];
 
 #[derive(Default)]
@@ -99,6 +177,21 @@ pub struct SimulationState {
 }
 
 impl SimulationState {
+    /// `PLOCEUS_ACT=check:strength` (or a group's name, `print`, `details`), for screenshots.
+    pub(crate) fn act(&mut self, design: u32, arg: &str) {
+        let sim = self.sims.entry(design).or_default();
+        match arg {
+            "print" => sim.go(Page::Print),
+            "details" => sim.details = !sim.details,
+            "add" => sim.loading.open = true,
+            _ => {
+                if let Some(g) = answers::Group::ALL.into_iter().find(|g| g.name().to_lowercase().starts_with(arg)) {
+                    sim.go(Page::Group(g));
+                }
+            }
+        }
+    }
+
     pub(crate) fn viewport(&self, design: u32) -> Option<&View> {
         self.sims.get(&design).map(|s| &s.view)
     }
@@ -145,6 +238,7 @@ fn read(c: &Check, b: &Build) -> Read {
             .unwrap_or(r.len())
             .min(r.find(" under ").unwrap_or(r.len()))
             .min(r.find(" at ").unwrap_or(r.len()))
+            .min(r.find(" through ").unwrap_or(r.len()))
             .min(r.find(" after ").unwrap_or(r.len()));
         r[..end].trim().to_string()
     });
@@ -157,11 +251,6 @@ fn read(c: &Check, b: &Build) -> Read {
     let at =
         c.detail.split_once("near ").and_then(|(_, r)| triple(r)).or_else(|| c.detail.split_once(" is ")?.1.split_once(" at ").and_then(|(_, r)| triple(r)));
     Read { part, value: value.filter(|v| !v.is_empty() && v.len() < 24), load, at }
-}
-
-/// Problems the physics found: parts that come loose, fall or land on nothing.
-fn physics(d: &Diag) -> bool {
-    d.code.starts_with("W054") || d.code.starts_with("E054")
 }
 
 // ---------------------------------------------------------------- the tab
@@ -177,6 +266,9 @@ struct Frame<'a> {
     building: bool,
     case: Option<&'a Case>,
     choices: &'a [(usize, &'static str)],
+    summary: &'a answers::Summary,
+    /// The design's source as it is now.
+    text: &'a str,
 }
 
 #[derive(Default)]
@@ -185,7 +277,22 @@ struct Actions {
     ask: Option<String>,
     write: Option<String>,
     fine: Option<(String, String)>,
+    edit: Option<source::Edit>,
+    bed: Option<[f32; 3]>,
     export: bool,
+}
+impl Actions {
+    /// Queue an edit of the source, or say why it would not read.
+    fn replace(&mut self, text: &str, range: std::ops::Range<usize>, new: String, slip: &mut Option<String>) {
+        let edit = (range, new);
+        match source::parses(text, &edit) {
+            Ok(()) => {
+                *slip = None;
+                self.edit = Some(edit);
+            }
+            Err(e) => *slip = Some(format!("Not changed: {e}")),
+        }
+    }
 }
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
@@ -194,7 +301,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let now = widgets::now(ui);
     ui.painter().rect_filled(rect, 0.0, t.viewer);
     let ModelKind::File { id, .. } = project.model else {
-        empty(ui, rect, &t, "No design file", "The simulation tab reads the checks of a design opened from a .weave file. This one has none.");
+        empty(ui, rect, &t, "No design file", "Checks come from a design opened from a .weave file. This one has none.");
         return;
     };
     let Some(doc) = app.docs.get(&id) else { return };
@@ -226,20 +333,20 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         })
         .collect();
     if sim.build != Some(doc.builds_done) {
-        if sim.build.is_none() {
-            sim.mode = usize::from(!b.checks.is_empty() || !choices.is_empty());
-        }
         sim.build = Some(doc.builds_done);
         sim.archive = runs::Archive::open(&doc.path, &b.revision);
         sim.selected = None;
         sim.probe = None;
+        sim.edit = None;
+        sim.pick = None;
+        sim.print.infill = None;
         sim.case = sim.case.min(cases.len().saturating_sub(1));
         sim.choice = sim.choice.min(choices.len().saturating_sub(1));
         sim.reset_field();
     }
     let choice = choices.get(sim.choice).copied();
     if valid
-        && sim.mode == 1
+        && sim.page == Page::Group(answers::Group::Strength)
         && !building
         && !sim.study.busy()
         && sim.study.result.is_none()
@@ -260,18 +367,20 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             sim.view.fitted = false;
         }
     }
+    let summary = answers::summary(&b, &reads);
+    let text = doc.text.clone();
     let (stage, aside, grip, color) = split(ui, rect, sim, &t);
     let mut actions = Actions::default();
 
     let mut stage_ui = widgets::child(ui, stage, ("simulation-view", project.id));
     let case = cases.get(choice.map_or(sim.case, |c| c.0));
-    let frame = Frame { project: &project, build: &b, reads: &reads, valid, building, case, choices: &choices };
+    let frame = Frame { project: &project, build: &b, reads: &reads, valid, building, case, choices: &choices, summary: &summary, text: &text };
     viewport::show(app, &mut stage_ui, stage, sim, &t, &frame, shown.as_deref(), &mut actions.ask);
     let doc = &app.docs[&id];
 
     panel::show(ui, aside, sim, &t, &frame, &doc.log, &mut actions);
     ui.painter().rect_filled(grip, 2., color);
-    let Actions { ask, write, fine, export, run } = actions;
+    let Actions { ask, write, fine, edit, bed, export, run } = actions;
     if let Some(run) = run {
         sim.open_run(run, &frame, ui.ctx());
     }
@@ -282,6 +391,21 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let Some(prompt) = ask {
         app.editor.side_open = true;
         app.editor.chat.suggest(&prompt);
+    }
+    if let Some((range, new)) = edit
+        && let Some(doc) = app.docs.get_mut(&id)
+        && doc.text == text
+    {
+        let clean = !doc.dirty();
+        let r = doc.apply_edit(range, &new, now);
+        app.notify(match r {
+            Ok(()) if clean => "Changed in the design; rebuilding".to_string(),
+            Ok(()) => "Changed in the design (unsaved, with your other edits)".to_string(),
+            Err(_) => "Changed, but the file could not be written".to_string(),
+        });
+    }
+    if let Some(dims) = bed {
+        crate::properties::write_printer(app, id, dims, now);
     }
     // Fine FEA on a structural check: `fine: true` in its call, written into the source.
     if let Some((text, to)) = fine
@@ -309,7 +433,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         doc.edited(now);
         let saved =
             if clean { doc.save().map(|_| " and saved").unwrap_or(" (not saved: could not write the file)") } else { " (unsaved, with your other edits)" };
-        app.notify(format!("Added `{line}`{saved}"));
+        app.notify(format!("Added {} to the design{saved}", if line.contains('\n') { "the load".into() } else { format!("`{line}`") }));
     }
     app.editor.simulation = st;
 }
@@ -422,9 +546,9 @@ fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<Strin
     let dir = path.with_file_name("exports");
     std::fs::create_dir_all(&dir)?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-    let file = dir.join(format!("{}-simulation-{stamp}.md", path.file_stem().unwrap_or_default().to_string_lossy()));
+    let file = dir.join(format!("{}-checks-{stamp}.md", path.file_stem().unwrap_or_default().to_string_lossy()));
     let mut w = std::fs::File::create_new(&file)?;
-    writeln!(w, "# Simulation report\n\n{}\n", path.display())?;
+    writeln!(w, "# Checks report\n\n{}\n", path.display())?;
     if sim.historical() {
         writeln!(w, "Earlier revision · saved surface results only.\n")?;
     } else {
@@ -446,6 +570,13 @@ fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<Strin
     if sim.historical() {
         return Ok(format!("Exported {}", file.display()));
     }
+    let reads: Vec<_> = b.checks.iter().map(|c| read(c, b)).collect();
+    let summary = answers::summary(b, &reads);
+    writeln!(w, "\n## {}\n\n{}\n", summary.title, summary.sub)?;
+    for a in &summary.groups {
+        writeln!(w, "- {} · {} — {}", a.group.name(), a.status.word(), a.line)?;
+    }
+    writeln!(w, "\nPrint setup: {}", answers::print_line(b))?;
     writeln!(w, "\n## Design checks\n")?;
     for c in &b.checks {
         writeln!(
@@ -466,6 +597,42 @@ fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<Strin
     writeln!(w, "\n## Build details\n\n```text\n{}\n```", b.digest)?;
     Ok(format!("Exported {}", file.display()))
 }
+/// The lines the "New load" form writes, or what is missing.
+fn new_load(f: &Loading, held: bool, b: &Build) -> Result<String, String> {
+    let load = f.load.trim();
+    let force = load.split_once(' ').is_some_and(|(n, u)| n.parse::<f64>().is_ok_and(|n| n > 0.) && matches!(u.trim(), "N" | "kN" | "kg" | "g"));
+    if !force {
+        return Err("The load is a weight or a force, like 2 kg or 20 N.".into());
+    }
+    let part = f.on.split('.').next().unwrap_or_default();
+    if f.on.is_empty() {
+        return Err("Pick the face the load pushes on.".into());
+    }
+    if !held && f.held.split('.').next() != Some(part) {
+        return Err(format!("Pick a face of the {} that holds it still.", part.replace('_', " ")));
+    }
+    let margin: f64 = f.margin.trim().parse().ok().filter(|m| *m >= 1.).ok_or("The margin is a number, 1 or more.")?;
+    let (_, way) = WAYS[f.way];
+    let push = format!("load {load} on {} toward {way}", f.on);
+    let mut out = String::new();
+    if !held {
+        out.push_str(&format!("fixed {}\n", f.held));
+    }
+    let names: Vec<&str> = b.analysis.iter().flat_map(|m| m.loads.iter().map(|c| c.name.as_str())).collect();
+    if b.analysis.as_ref().is_some_and(|m| m.loads.iter().any(|c| c.loads.iter().any(|l| l.part == part))) {
+        // On its own, not on top of the loads already there.
+        let name = (2..).map(|n| format!("load_{n}")).find(|n| !names.contains(&n.as_str())).unwrap();
+        out.push_str(&format!("loadcase {name} {{\n  {push}\n}}\n"));
+    } else {
+        out.push_str(&format!("{push}\n"));
+    }
+    // `safety_factor` without a case is the worst of them: one line covers every load.
+    if !b.checks.iter().any(|c| c.text.starts_with(&format!("safety_factor({part})"))) {
+        out.push_str(&format!("check safety_factor({part}) >= {}\n", trim(margin)));
+    }
+    Ok(out.trim_end().to_string())
+}
+
 /// The `check` line the form writes, or what is missing.
 fn load_line(f: &Form) -> Result<String, String> {
     let load = f.load.trim();
@@ -813,6 +980,28 @@ mod tests {
         let r = read(&c, &b);
         assert_eq!(r.value.as_deref(), Some("4 mm"));
         assert_eq!(r.at, Some(Vec3::new(-21.8, -2.0, 21.3)));
+    }
+
+    #[test]
+    fn a_new_load_builds_and_is_solved() {
+        let part = "part arm {\n  a = box(60, 10, 6)\n}\n";
+        let build = |s: &str| crate::real::build(s, std::path::Path::new("design.weave"));
+        let b = build(part);
+        // Light loads: far from the limit both cases use the same formula, so they compare.
+        let mut f = Loading { on: "arm.a.side(+x)".into(), load: "200 g".into(), ..Default::default() };
+        assert!(new_load(&f, false, &b).is_err(), "nothing holds it");
+        f.held = "arm.a.side(-x)".into();
+        let src = format!("{part}{}\n", new_load(&f, false, &b).unwrap());
+        let b = build(&src);
+        assert_eq!(b.errors, 0, "{src}\n{:?}", b.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        assert_eq!((b.strength.len(), b.checks.len()), (1, 1));
+        // A second load is a case of its own, with the same support and check.
+        f.load = "500 g".into();
+        let src = format!("{src}{}\n", new_load(&f, true, &b).unwrap());
+        let b = build(&src);
+        assert_eq!((b.errors, b.strength.len(), b.checks.len()), (0, 2, 1), "{src}");
+        let safety: Vec<f64> = b.strength.iter().map(|s| s.answer.as_ref().unwrap().safety).collect();
+        assert!((safety[0] / safety[1] - 2.5).abs() < 0.01, "500 g alone, not 700: {safety:?}");
     }
 
     #[test]

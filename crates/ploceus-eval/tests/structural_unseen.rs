@@ -99,18 +99,18 @@ fn one_fea_run_answers_every_check_on_a_part() {
 }
 
 #[test]
-fn the_default_print_orientation_is_a_face_the_part_rests_on() {
+fn the_default_print_orientation_is_as_modelled() {
     let _g = one();
-    // The arm's sides are its largest faces, but the base sticks out past them: it cannot lie
-    // on them. The base's back is the largest face it can rest on.
+    // With no `print:`, a part is read lying as modelled, as the printing notes, supports and
+    // exports take it, whichever of its faces is largest.
     let src = "printer { material: PLA }\npart beam {\n  base = box(10, 40, h: 10)\n  arm = add box(6, 12, h: 60) on base.side(+x)\n}\nfixed beam.base.side(-x)\nload 10 N at beam.arm.top toward +y\ncheck stress(beam) <= 20 MPa\n";
     let m = evaluate(src);
     let n = m.notes.iter().find(|n| n.starts_with("structural: `beam`")).unwrap();
-    assert!(n.contains("its -x side down"), "{n}");
+    assert!(n.contains("as modelled, its -z side down"), "{n}");
     // A plain plate lies on its bottom.
     let m = evaluate("printer { material: PLA }\npart p {\n  b = box(80, 10, h: 4)\n}\nfixed p.b.side(-x)\nload 1 N at p.b.side(+x) toward -z\n");
     let n = m.notes.iter().find(|n| n.starts_with("structural: `p`")).unwrap();
-    assert!(n.contains("its -z side down") || n.contains("its +z side down"), "{n}");
+    assert!(n.contains("its -z side down"), "{n}");
 }
 
 #[test]

@@ -1,10 +1,12 @@
 //! The material a part's simulations read, from the one material table, oriented by how the
-//! part is printed: `part arm print: -x { … }` lays it on its -x side; a part that says
-//! nothing is taken to lie flat on its largest flat face (where a slicer would put it), and
-//! the digest says so.
+//! part is printed: the same side down as the printing notes, supports and exports use
+//! ([`crate::printing::side_for`]): `part arm print: -x { … }` lays it on its -x side,
+//! `print: auto` on the side picked, and a part that says nothing lies as modelled. The digest
+//! says which.
 
 use crate::PartModel;
-use ploceus_geom::{Surface, Vec3};
+use crate::printing::How;
+use ploceus_geom::Vec3;
 use ploceus_sim::material::{PrintFrame, PrintedMaterial};
 
 /// A part's material for the simulations.
@@ -21,14 +23,8 @@ pub(crate) struct SimMat {
     pub printed: bool,
     /// The print's build direction (across the layers).
     pub up: Vec3,
-    /// How it lies on the bed, for the digest: "lying on its -y side (its largest flat face)".
+    /// How it lies on the bed, for the digest: "printed on its -y side (`print: -y`)".
     pub lies: String,
-    /// The side down, as `print:` writes it (`-y`).
-    #[allow(dead_code)]
-    pub side: String,
-    /// Whether `print:` said so.
-    #[allow(dead_code)]
-    pub stated: bool,
 }
 
 impl SimMat {
@@ -53,29 +49,14 @@ impl SimMat {
     }
 }
 
-fn side_dir(s: &str) -> Option<Vec3> {
-    let (sign, axis) = s.split_at(1);
-    let k = match sign {
-        "+" => 1.0,
-        "-" => -1.0,
-        _ => return None,
-    };
-    Some(match axis {
-        "x" => Vec3::X * k,
-        "y" => Vec3::Y * k,
-        "z" => Vec3::Z * k,
-        _ => return None,
-    })
-}
-
 pub(crate) fn side_name(d: Vec3) -> String {
     let (i, _) = [d.x, d.y, d.z].iter().enumerate().fold((0, -1.0), |b, (i, v)| if v.abs() > b.1 { (i, v.abs()) } else { b });
     let v = [d.x, d.y, d.z][i];
     format!("{}{}", if v >= 0.0 { "+" } else { "-" }, ["x", "y", "z"][i])
 }
 
-/// The part's material and print orientation, or why there is none.
-pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer) -> Result<SimMat, String> {
+/// The part's material, printed with its `side` down (decided `how`), or why there is none.
+pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer, side: &str, how: How) -> Result<SimMat, String> {
     let (name, assumed) = match &pm.material {
         Some(m) => (m.clone(), false),
         None => (pr.material.clone(), !pr.given.contains(&"material")),
@@ -109,70 +90,22 @@ pub(crate) fn of(pm: &PartModel, pr: &crate::printer::Printer) -> Result<SimMat,
         }
     };
     let shown = if assumed { format!("{} (assumed)", row.name) } else { row.name.to_string() };
-    // How it lies on the bed.
-    let stated = pr.sides.iter().find(|(p, _)| *p == pm.name).map(|(_, s)| s.clone());
-    let (up, lies, side, is_stated) = match stated.as_deref().and_then(|s| side_dir(s).map(|d| (s.to_string(), d))) {
-        Some((s, d)) => (-d, format!("printed on its {s} side (`print: {s}`)"), s, true),
-        None => {
-            let d = largest_flat_face(pm).unwrap_or(-Vec3::Z);
-            let s = side_name(d);
-            (-d, format!("taken as printed lying on its largest flat face, its {s} side down (say `print: {s}` or another side on the part)"), s, false)
-        }
+    let up = -crate::printing::pose::side_dir(side);
+    let lies = match how {
+        How::Written => format!("printed on its {side} side (`print: {side}`)"),
+        How::Auto => format!("printed on its {side} side (picked by `print: auto`)"),
+        How::Modelled => format!("taken as printed as modelled, its {side} side down (say `print: auto` or another side on the part)"),
     };
-    Ok(SimMat { m, name: shown, assumed, printed, up, lies, side, stated: is_stated })
+    Ok(SimMat { m, name: shown, assumed, printed, up, lies })
 }
 
-/// The outward normal of the part's largest flat face it can rest on (by area, faces in one
-/// plane added up), snapped to an axis when it is within a degree of one.
-fn largest_flat_face(pm: &PartModel) -> Option<Vec3> {
-    let b = pm.body.as_ref()?;
-    // Faces facing the same way in one plane add up (a base split by a slot is still the base).
-    let mut groups: Vec<(f64, Vec3, f64)> = Vec::new();
-    for (i, f) in b.faces.iter().enumerate() {
-        let Surface::Plane { frame } = b.surface_of(ploceus_kernel::FaceId(i as u32)) else { continue };
-        let n = if f.sense { frame.z } else { -frame.z };
-        let (a, _) = ploceus_kernel::face_area_centroid(b, ploceus_kernel::FaceId(i as u32));
-        let h = frame.origin.dot(n);
-        match groups.iter_mut().find(|g| g.1.dot(n) > 0.999999 && (g.2 - h).abs() < 1e-6) {
-            Some(g) => g.0 += a.abs(),
-            None => groups.push((a.abs(), n, h)),
-        }
-    }
-    // Only a face the part can rest on: the plane is the part's extreme the way it faces (no
-    // material sticks out past it). An arm's underside with a base below it is not on the bed.
-    let bounds = b.bounds();
-    let rests = |n: Vec3, h: f64| -> bool {
-        for (k, ax) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
-            if let Some((lo, hi)) = bounds {
-                if n.dot(ax) > 0.9998 {
-                    return (hi[k] - h).abs() < 1e-4;
-                }
-                if n.dot(ax) < -0.9998 {
-                    return (lo[k] + h).abs() < 1e-4;
-                }
-            }
-        }
-        b.vertices.iter().all(|v| v.point.dot(n) <= h + 1e-4)
-    };
-    let mut best: Option<(f64, Vec3)> = None;
-    for (a, n, h) in groups {
-        if !rests(n, h) {
-            continue;
-        }
-        if best.is_none_or(|(ba, _)| a > ba + 1e-9) {
-            best = Some((a, n));
-        }
-    }
-    let n = best?.1;
-    for ax in [Vec3::X, Vec3::Y, Vec3::Z] {
-        if n.dot(ax) > 0.9998 {
-            return Some(ax);
-        }
-        if n.dot(ax) < -0.9998 {
-            return Some(-ax);
-        }
-    }
-    Some(n)
+/// What the strength solvers leave out of a printed part, for the digest: they solve the
+/// modelled solid, at the table's 100 % infill strength. `None` for a material not printed.
+pub(crate) fn solid_note(pm: &PartModel, m: &SimMat) -> Option<String> {
+    m.printed.then(|| match crate::infill::has_core(pm) {
+        true => "solid plastic: its gyroid or lattice core is not in the strength model, so it is weaker than this".to_string(),
+        false => "solid plastic (100% infill): sparse infill is weaker than this".to_string(),
+    })
 }
 
 /// The side to print a part on so that `dir` runs along the layers, and the part lies as flat

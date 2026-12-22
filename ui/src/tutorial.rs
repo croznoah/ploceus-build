@@ -74,10 +74,10 @@ const LESSONS: [Lesson; 8] = [
     },
     Lesson {
         id: "study",
-        tab: "Simulation",
-        icon: icons::ACTIVITY,
+        tab: "Checks",
+        icon: icons::LIST_CHECKS,
         title: "See where the arm bends",
-        text: "Tell Ploceus the material, supports and load in chat. Every build solves the loads with beam and plate models; stress and deflection checks run FEA near their limits. Simulation lists each case, the numbers and the tier that answered.",
+        text: "Tell Ploceus the material, supports and load in chat. Every build works out whether it holds. Checks gives the answer in a sentence; open Strength to see where the arm is stressed, change the load, or show the numbers behind it.",
         prompt: "Fix the left end face of the 8 mm 6061 aluminum arm. Apply 100 N downward across the right end face.",
     },
     Lesson {

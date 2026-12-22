@@ -1,6 +1,6 @@
 //! The editor (`Editor.svelte` + `Panel.svelte`): a header with the open design
 //! tabs and actions, the side card (the chat) with the composer under it, a
-//! resizable divider, and the stage card (Model, Hardware, Simulation, Browser,
+//! resizable divider, and the stage card (Model, Hardware, Checks, Browser,
 //! Files, History, Properties).
 
 use egui::{Align2, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -216,6 +216,12 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 "history" => "history",
                 "code" => "code",
                 _ => "model",
+            }
+        }
+        // `check:strength`: a page of the Checks tab.
+        "check" => {
+            if let Some(id) = app.active {
+                e.simulation.act(id, arg);
             }
         }
         "list" => e.chat.list = !e.chat.list,
@@ -836,7 +842,7 @@ fn stage_tabs(app: &App) -> Vec<StageTab> {
     if hardware::has_rows(kind) {
         tabs.push(StageTab { id: "hardware", label: "Hardware", icon: icons::SCREW });
     }
-    tabs.push(StageTab { id: "simulation", label: "Simulation", icon: icons::ACTIVITY });
+    tabs.push(StageTab { id: "simulation", label: "Checks", icon: icons::LIST_CHECKS });
     tabs.push(StageTab { id: "browser", label: "Browser", icon: icons::GLOBE });
     tabs.push(StageTab { id: "history", label: "History", icon: icons::HISTORY });
     tabs
