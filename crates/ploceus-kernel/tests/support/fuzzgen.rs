@@ -398,6 +398,11 @@ pub fn valid(b: &Body) -> Result<(), String> {
     }
     let m = tessellate(b, &MeshParams::default());
     if !m.is_watertight() {
+        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+            for (a, z, f) in m.open_edges() {
+                eprintln!("open mesh edge {a:?} -> {z:?} on {} (face {})", b.faces[f.ix()].tag, f.ix());
+            }
+        }
         return Err("mesh not watertight".into());
     }
     let mp = mass_props(b);

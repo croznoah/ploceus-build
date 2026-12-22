@@ -5,7 +5,7 @@
 //! line of constant v the v basis is the same at every u, so it is summed once into a row of
 //! nu weighted points (and their v-derivatives); each point after that costs du + 1.
 
-use crate::nurbs::{SplineSurface, ders_basis, find_span};
+use crate::nurbs::SplineSurface;
 use crate::vec::Vec3;
 
 /// The surface along one line of constant v (see the module notes).
@@ -29,8 +29,7 @@ impl SplineSurface {
         } else {
             v
         };
-        let sv = find_span(self.dv, &self.kv, self.nv, v);
-        let bv = ders_basis(sv, v, self.dv, 1, &self.kv);
+        let (sv, bv) = self.bv.at::<1>(v, &self.kv);
         let rational = !self.weights.is_empty();
         let mut a = vec![Vec3::ZERO; self.nu];
         let mut av = vec![Vec3::ZERO; self.nu];
@@ -62,8 +61,7 @@ impl VRow<'_> {
         } else {
             u
         };
-        let su = find_span(s.du, &s.ku, s.nu, u);
-        let bu = ders_basis(su, u, s.du, 1, &s.ku);
+        let (su, bu) = s.bu.at::<1>(u, &s.ku);
         let (mut a, mut au, mut av) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
         let (mut w, mut wu, mut wv) = (0.0, 0.0, 0.0);
         let rational = !self.w.is_empty();

@@ -120,16 +120,32 @@ impl Bvh {
             return None;
         }
         let inv = v3(1.0 / d.x, 1.0 / d.y, 1.0 / d.z);
-        let mut stack = vec![0u32];
-        while let Some(k) = stack.pop() {
-            let nd = &self.nodes[k as usize];
+        // The nearer child first, so a hit there spares opening the farther one. (The tree is
+        // split at the middle, so its depth is at most 32 and the stack never fills.)
+        let mut stack = [(0u32, 0.0f64); 64];
+        let mut top = 0;
+        if let Some(t) = slab_at(o, inv, self.nodes[0].lo, self.nodes[0].hi, tmax) {
+            stack[0] = (0, t);
+            top = 1;
+        }
+        while top > 0 {
+            top -= 1;
+            let (k, t0) = stack[top];
             let limit = best.map_or(tmax, |b| b.0);
-            if !slab(o, inv, nd.lo, nd.hi, limit) {
+            if t0 > limit {
                 continue;
             }
+            let nd = &self.nodes[k as usize];
             if nd.n == 0 {
-                stack.push(nd.a);
-                stack.push(nd.b);
+                let at = |c: u32| slab_at(o, inv, self.nodes[c as usize].lo, self.nodes[c as usize].hi, limit).map(|t| (c, t));
+                let (near, far) = match (at(nd.a), at(nd.b)) {
+                    (Some(a), Some(b)) if a.1 <= b.1 => (Some(a), Some(b)),
+                    (a, b) => (b, a),
+                };
+                for c in [far, near].into_iter().flatten() {
+                    stack[top] = c;
+                    top += 1;
+                }
                 continue;
             }
             for &t in &self.order[nd.a as usize..(nd.a + nd.n) as usize] {
@@ -225,6 +241,12 @@ pub(crate) fn meshes_may_overlap_posed(ta: &Bvh, xf_a: &Frame, tb: &Bvh, xf_b: &
 }
 
 fn slab(o: Vec3, inv: Vec3, lo: Vec3, hi: Vec3, limit: f64) -> bool {
+    slab_at(o, inv, lo, hi, limit).is_some()
+}
+
+/// Where the ray enters the box (0 from inside), when that is before `limit`.
+#[inline(always)]
+fn slab_at(o: Vec3, inv: Vec3, lo: Vec3, hi: Vec3, limit: f64) -> Option<f64> {
     // Axis by axis (written out: this is the inner loop of every ray test).
     #[inline(always)]
     fn axis(t0: &mut f64, t1: &mut f64, lo: f64, hi: f64, o: f64, inv: f64) -> bool {
@@ -238,7 +260,7 @@ fn slab(o: Vec3, inv: Vec3, lo: Vec3, hi: Vec3, limit: f64) -> bool {
         *t0 <= *t1
     }
     let (mut t0, mut t1) = (0.0f64, limit);
-    axis(&mut t0, &mut t1, lo.x, hi.x, o.x, inv.x) && axis(&mut t0, &mut t1, lo.y, hi.y, o.y, inv.y) && axis(&mut t0, &mut t1, lo.z, hi.z, o.z, inv.z)
+    (axis(&mut t0, &mut t1, lo.x, hi.x, o.x, inv.x) && axis(&mut t0, &mut t1, lo.y, hi.y, o.y, inv.y) && axis(&mut t0, &mut t1, lo.z, hi.z, o.z, inv.z)).then_some(t0)
 }
 
 fn ray_triangle(o: Vec3, d: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f64> {

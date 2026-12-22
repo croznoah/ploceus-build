@@ -114,6 +114,7 @@ pub fn check_located(b: &Body) -> (Vec<Located>, Option<i64>) {
         if e.curve.eval(e.t0).distance(b.vertices[e.start.ix()].point) > tol {
             push(&mut p, Defect::Geometry, format!("edge {ei} does not start at its start vertex"), edge_faces(ei));
         }
+        let tol = e.tol.max(b.vertices[e.end.ix()].tol);
         if e.curve.eval(e.t1).distance(b.vertices[e.end.ix()].point) > tol {
             push(&mut p, Defect::Geometry, format!("edge {ei} does not end at its end vertex"), edge_faces(ei));
         }

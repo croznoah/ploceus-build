@@ -231,25 +231,9 @@ fn family_regressions() {
         // Known failures until the nearest-point search on splines looked at every part of the
         // surface that could be nearest, and meshes were made finer where a face's edges crossed:
         ("loftloft 539", Loft { at: Vec3 { x: -9.77550854627902, y: -1.7575369800298957, z: 14.021871883589947 }, h: 5.0, outlines: [(1, 20.0, 10.0), (2, 5.0, 30.0), (2, 20.0, 25.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: -6.422980147042443, y: 0.4039117128302807, z: 8.549415790401063 }, h: 10.0, outlines: [(2, 30.0, 30.0), (1, 25.0, 5.0), (1, 5.0, 10.0)], n: 3, smooth: true }, None),
-    ];
-    let wrong = run_recorded(&cases, Expect::Succeed, RECORDS);
-    assert!(wrong.is_empty(), "{} of {} not as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
-}
-
-/// Known defects: cases that still fail, kept so they are not lost and checked on every run
-/// to still fail. One that no longer does fails this test: move it to the tests above as what
-/// it now is (must-succeed, or recorded in `RECORDS`).
-/// - Cases from a nightly run at seed 0xd1ce: lofts and loft pairs (edges used once,
-///   meshes not watertight).
-#[test]
-fn known_failures() {
-    let cases: Vec<TwinCase> = vec![
-        // From a fuzz_nightly run, --ops 9000 --seed 0xd1ce (replay with --case family:index).
         // Intersect: boolean produced an invalid body: edge 1 is used by 1 coedges (a closed solid needs 2); edge 2 is u
         ("loftloft 0xd1ce 224", Loft { at: Vec3 { x: 0.6065561399227146, y: -2.224549748951244, z: 21.0645824754374 }, h: 15.0, outlines: [(2, 25.0, 15.0), (2, 5.0, 15.0), (2, 20.0, 5.0)], n: 3, smooth: true }, Loft { at: Vec3 { x: 2.4166782628747576, y: -8.606494658518352, z: 16.654394968791294 }, h: 10.0, outlines: [(2, 20.0, 20.0), (2, 25.0, 5.0), (1, 5.0, 10.0)], n: 3, smooth: false }, None),
     ];
-    // Each must still fail (a known defect); one that no longer does is listed, to be moved
-    // to the tests above as what it now is.
-    let wrong = run_recorded(&cases, Expect::Defect("a fuzz failure not fixed yet: the comment above it"), &[]);
-    assert!(wrong.is_empty(), "{} of {} no longer as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+    let wrong = run_recorded(&cases, Expect::Succeed, RECORDS);
+    assert!(wrong.is_empty(), "{} of {} not as recorded:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }

@@ -101,7 +101,19 @@ pub struct FacePoly {
     /// sag inside a big arc (0.2% of its radius), more than a small step off the edge, so
     /// `point_on_face` decides such faces exactly.
     pub exact: Option<Vec<UvLoop>>,
+    /// Boxes round runs of the polygons' sides, for `boundary_distance`.
+    runs: OnceLock<Vec<Run>>,
 }
+
+/// Up to `RUN` sides of one polygon in a row, from side `from`, and their box in scaled (u, v).
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    lo: Vec2,
+    hi: Vec2,
+    poly: u32,
+    from: u32,
+}
+const RUN: usize = 12;
 
 impl FacePoly {
     pub fn new(loops: &[UvLoop], s: &Surface) -> FacePoly {
@@ -128,6 +140,7 @@ impl FacePoly {
             vmin,
             vmax,
             scale: s.metric_scale(),
+            runs: OnceLock::new(),
             exact: {
                 let pcs = || loops.iter().flatten().map(|x| &x.0);
                 (pcs().any(|pc| matches!(pc, PCurve::Circle { .. })) && !pcs().any(|pc| matches!(pc, PCurve::OnSurface { .. }))).then(|| loops.to_vec())
@@ -171,44 +184,72 @@ impl FacePoly {
         let (su, sv) = self.scale;
         let sc = |q: Vec2| v2(q.x * su, q.y * sv);
         let ps = sc(p);
-        let mut best = f64::INFINITY;
-        for poly in &self.polys {
+        let runs = self.runs.get_or_init(|| {
+            let mut out = Vec::new();
+            for (pi, poly) in self.polys.iter().enumerate() {
+                let n = poly.len();
+                for from in (0..n).step_by(RUN) {
+                    let (mut lo, mut hi) = (v2(f64::INFINITY, f64::INFINITY), v2(f64::NEG_INFINITY, f64::NEG_INFINITY));
+                    for k in from..=(from + RUN).min(n) {
+                        let q = sc(poly[k % n]);
+                        lo = v2(lo.x.min(q.x), lo.y.min(q.y));
+                        hi = v2(hi.x.max(q.x), hi.y.max(q.y));
+                    }
+                    out.push(Run { lo, hi, poly: pi as u32, from: from as u32 });
+                }
+            }
+            out
+        });
+        let far = |r: &Run| (r.lo.x - ps.x).max(ps.x - r.hi.x).max(0.0).hypot((r.lo.y - ps.y).max(ps.y - r.hi.y).max(0.0));
+        let within = |r: &Run, best: f64| {
+            let poly = &self.polys[r.poly as usize];
             let n = poly.len();
-            for k in 0..n {
-                let (a, c) = (sc(poly[k]), sc(poly[(k + 1) % n]));
-                best = best.min(seg_dist(ps, a, c));
+            (r.from as usize..(r.from as usize + RUN).min(n)).fold(best, |d, k| d.min(seg_dist(ps, sc(poly[k]), sc(poly[(k + 1) % n]))))
+        };
+        // The nearest box first: most others then lie farther than what it holds. (The
+        // margin covers round-off: the answer is the same as over every side.)
+        let Some(first) = (0..runs.len()).min_by(|&a, &b| far(&runs[a]).total_cmp(&far(&runs[b]))) else { return f64::INFINITY };
+        let mut best = within(&runs[first], f64::INFINITY);
+        for (k, r) in runs.iter().enumerate() {
+            if k != first && far(r) * (1.0 - 1e-12) <= best {
+                best = within(r, best);
             }
         }
         best
     }
 
-    /// A point well inside the region: centroid of the largest triangle of its triangulation.
-    pub fn interior_point(&self) -> Option<Vec2> {
+    /// A point well inside the region, found without triangulating it: the middle of a wide
+    /// stretch of a few lines across it, the one farthest from the boundary.
+    pub fn deep_point(&self) -> Option<Vec2> {
         let (su, sv) = self.scale;
-        let mut cdt: ConstrainedDelaunayTriangulation<Point2<f64>> =
-            ConstrainedDelaunayTriangulation::new();
-        for poly in &self.polys {
-            let hs: Vec<_> = poly
-                .iter()
-                .filter_map(|p| cdt.insert(Point2::new(flush(p.x * su), flush(p.y * sv))).ok())
-                .collect();
-            for k in 0..hs.len() {
-                let (a, b) = (hs[k], hs[(k + 1) % hs.len()]);
-                if a != b && cdt.can_add_constraint(a, b) {
-                    cdt.add_constraint(a, b);
+        let mut mids: Vec<(f64, Vec2)> = Vec::new();
+        let mut xs: Vec<f64> = Vec::new();
+        for along_u in [true, false] {
+            // (x along the line, y across it)
+            let get = |p: Vec2| if along_u { (p.x, p.y) } else { (p.y, p.x) };
+            let (lo, hi, sc) = if along_u { (self.vmin, self.vmax, su) } else { (self.umin, self.umax, sv) };
+            // (Off the round fractions, where symmetric outlines have their corners.)
+            for k in [0.5137, 0.2871, 0.7219, 0.1193, 0.8831] {
+                let y = lo + (hi - lo) * k;
+                xs.clear();
+                for poly in &self.polys {
+                    for i in 0..poly.len() {
+                        let ((ax, ay), (cx, cy)) = (get(poly[i]), get(poly[(i + 1) % poly.len()]));
+                        if (ay > y) != (cy > y) {
+                            xs.push(ax + (y - ay) / (cy - ay) * (cx - ax));
+                        }
+                    }
+                }
+                xs.sort_by(f64::total_cmp);
+                for w in xs.chunks_exact(2) {
+                    let m = 0.5 * (w[0] + w[1]);
+                    mids.push(((w[1] - w[0]) * sc, if along_u { v2(m, y) } else { v2(y, m) }));
                 }
             }
         }
-        let mut best: Option<(f64, Vec2)> = None;
-        for f in cdt.inner_faces() {
-            let [a, b, c] = f.vertices().map(|v| v.position());
-            let area = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs() / 2.0;
-            let cen = v2((a.x + b.x + c.x) / 3.0 / su, (a.y + b.y + c.y) / 3.0 / sv);
-            if self.contains(cen) && best.is_none_or(|(ba, _)| area > ba) {
-                best = Some((area, cen));
-            }
-        }
-        best.map(|(_, p)| p)
+        mids.sort_by(|a, b| b.0.total_cmp(&a.0));
+        mids.truncate(6);
+        mids.into_iter().map(|(_, p)| (self.boundary_distance(p), p)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
     }
 }
 

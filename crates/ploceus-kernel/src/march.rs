@@ -637,6 +637,23 @@ pub fn intersect_faces(fa: &FaceDomain, fb: &FaceDomain) -> Result<Vec<Curve>, S
     Ok(out)
 }
 
+/// The curve in which two faces' surfaces meet through `p`, a point of both, followed each
+/// way until it leaves the faces' common box. None where they touch at `p` without crossing.
+pub fn follow(fa: &FaceDomain, fb: &FaceDomain, p: Vec3) -> Option<Curve> {
+    let pad = 1e-3 + 0.05 * ((fa.hi - fa.lo).length().min((fb.hi - fb.lo).length()));
+    let lo = fa.lo.max(fb.lo) - v3(pad, pad, pad);
+    let hi = fa.hi.min(fb.hi) + v3(pad, pad, pad);
+    let ctx = Ctx { sa: fa.surf, sb: fb.surf, lo, hi, hmax: ((hi - lo).length() / 8.0).max(1e-3) };
+    let s = ctx.seed(fa.surf.project(p), fb.surf.project(p), p)?;
+    let (fwd, closed) = ctx.trace(&s, 1.0);
+    let pts: Vec<Pt> = if closed {
+        std::iter::once(s).chain(fwd).chain(std::iter::once(s)).collect()
+    } else {
+        ctx.trace(&s, -1.0).0.into_iter().rev().chain(std::iter::once(s)).chain(fwd).collect()
+    };
+    fit(&ctx, pts, closed)
+}
+
 // ---------------------------------------------------------------------------------------
 // Curve/curve meetings with a spline on one side.
 
@@ -763,6 +780,9 @@ fn spline_other(s: &SplineCurve, other: &Curve, near: Option<&(Vec3, Vec3)>) -> 
     out
 }
 
+/// Sine of the least angle between curves for a crossing to be looked for chord by chord.
+const ACROSS: f64 = 0.03;
+
 fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
     let boxes = |s: &SplineCurve| -> Vec<(f64, f64, Vec3, Vec3)> {
         s.spans()
@@ -785,104 +805,150 @@ fn spline_spline(a: &SplineCurve, b: &SplineCurve) -> Vec<(f64, f64)> {
             .collect()
     };
     let (ba, bb) = (boxes(a), boxes(b));
+    // Each span as a run of chords, with how far the curve bulges off each.
+    const CHORDS: usize = 8;
+    let runs = |s: &SplineCurve, spans: &[(f64, f64, Vec3, Vec3)]| -> Vec<Vec<(Vec3, Vec3, f64)>> {
+        spans
+            .iter()
+            .map(|&(t0, t1, _, _)| {
+                let at = |k: usize| s.eval(t0 + (t1 - t0) * k as f64 / (2 * CHORDS) as f64);
+                (0..CHORDS).map(|k| (at(2 * k), at(2 * k + 2), at(2 * k + 1))).map(|(p, q, m)| (p, q, m.distance((p + q) * 0.5))).collect()
+            })
+            .collect()
+    };
+    let (ra, rb) = (std::cell::OnceCell::new(), std::cell::OnceCell::new());
     let mut out: Vec<(f64, f64)> = Vec::new();
-    for &(a0, a1, alo, ahi) in &ba {
-        for &(b0, b1, blo, bhi) in &bb {
+    for (ia, &(a0, a1, alo, ahi)) in ba.iter().enumerate() {
+        for (ib, &(b0, b1, blo, bhi)) in bb.iter().enumerate() {
             if alo.x > bhi.x || blo.x > ahi.x || alo.y > bhi.y || blo.y > ahi.y || alo.z > bhi.z || blo.z > ahi.z {
                 continue;
             }
-            // Newton on min |A(s) - B(t)|^2 from the spans' middles.
-            let (mut s, mut t) = ((a0 + a1) / 2.0, (b0 + b1) / 2.0);
-            let mut ok = false;
-            for _ in 0..40 {
-                let [pa, da, dda] = a.derivs(s);
-                let [pb, db, ddb] = b.derivs(t);
-                let r = pa - pb;
-                let g = [r.dot(da), -r.dot(db)];
-                let h11 = da.dot(da) + r.dot(dda);
-                let h12 = -da.dot(db);
-                let h22 = db.dot(db) - r.dot(ddb);
-                let det = h11 * h22 - h12 * h12;
-                if det.abs() < 1e-300 {
-                    break;
-                }
-                let ds = (-g[0] * h22 + g[1] * h12) / det;
-                let dt = (-g[1] * h11 + g[0] * h12) / det;
-                let lim_a = (a1 - a0).max(1e-9);
-                let lim_b = (b1 - b0).max(1e-9);
-                s += ds.clamp(-lim_a, lim_a);
-                t += dt.clamp(-lim_b, lim_b);
-                if ds.abs() < 1e-14 * (1.0 + s.abs()) && dt.abs() < 1e-14 * (1.0 + t.abs()) {
-                    ok = true;
-                    break;
-                }
-            }
-            let _ = ok;
-            let (da0, da1) = a.domain();
-            let (db0, db1) = b.domain();
-            // Curves that touch tangentially: the distance is flat to fourth order there and
-            // Newton crawls, stopping where the gap is under the threshold but well short of
-            // the touch. Minimise the gap along `a` (inside its domain) instead, the foot on
-            // `b` followed locally.
-            let (pa, da) = (a.eval(s), a.deriv(s));
-            let (pb, db) = (b.eval(t), b.deriv(t));
-            if pa.distance(pb) < 1e-5 && da.cross(db).length() < 1e-3 * da.length() * db.length() {
-                let w = a1 - a0;
-                let (mut x0, mut x1) = (s - 0.25 * w, s + 0.25 * w);
-                if !a.closed {
-                    x0 = x0.max(da0);
-                    x1 = x1.min(da1);
-                }
-                let foot = |p: Vec3, mut tt: f64| {
-                    for _ in 0..8 {
-                        let [q, d1, d2] = b.derivs(tt);
-                        let r = q - p;
-                        let den = d1.dot(d1) + r.dot(d2);
-                        if den.abs() < 1e-300 {
-                            break;
-                        }
-                        tt -= r.dot(d1) / den;
-                        if !b.closed {
-                            tt = tt.clamp(db0, db1);
-                        }
+            // From the spans' middles, then from wherever a chord of one passes a chord of the
+            // other: one start finds at most one meeting, and may run off to another part of
+            // the curves. (Only chords well across each other: where the curves run along each
+            // other every chord passes one, and they meet at no one point.)
+            let mut starts = vec![((a0 + a1) / 2.0, (b0 + b1) / 2.0, false)];
+            let (ca, cb) = (&ra.get_or_init(|| runs(a, &ba))[ia], &rb.get_or_init(|| runs(b, &bb))[ib]);
+            for (i, &(p, p1, sag)) in ca.iter().enumerate() {
+                for (j, &(q, q1, sbg)) in cb.iter().enumerate() {
+                    let (d, e, w) = (p1 - p, q1 - q, p - q);
+                    let (dd, ee, de) = (d.dot(d), e.dot(e), d.dot(e));
+                    let den = dd * ee - de * de;
+                    if den <= ACROSS * ACROSS * dd * ee {
+                        continue;
                     }
-                    tt
-                };
-                let gap = |x: f64| {
-                    let p = a.eval(x);
-                    let tt = foot(p, t);
-                    (b.eval(tt).distance(p), tt)
-                };
-                let (mut lo, mut hi) = (x0.min(x1), x0.max(x1));
-                for _ in 0..60 {
-                    let m1 = lo + (hi - lo) * 0.382;
-                    let m2 = lo + (hi - lo) * 0.618;
-                    if gap(m1).0 < gap(m2).0 {
-                        hi = m2;
-                    } else {
-                        lo = m1;
+                    let (u, v) = ((de * w.dot(e) - ee * w.dot(d)) / den, (dd * w.dot(e) - de * w.dot(d)) / den);
+                    let near = |x: f64| (-0.2..=1.2).contains(&x);
+                    if near(u) && near(v) && (w + d * u - e * v).length() <= 2.0 * (sag + sbg) + 1e-6 {
+                        starts.push((a0 + (a1 - a0) * (i as f64 + u) / CHORDS as f64, b0 + (b1 - b0) * (j as f64 + v) / CHORDS as f64, true));
                     }
                 }
-                let m = 0.5 * (lo + hi);
-                let (g, tt) = gap(m);
-                if g <= pa.distance(pb) {
-                    s = m;
-                    t = tt;
+            }
+            for (s, t, across) in starts {
+                let (from_s, from_t) = (s, t);
+                let known = |o: &(f64, f64)| a.eval(o.0).distance(a.eval(from_s)) < 1e-6 && b.eval(o.1).distance(b.eval(from_t)) < 1e-6;
+                if across && out.iter().any(known) {
+                    continue;
                 }
-            }
-            let ina = a.closed || (s >= da0 - 1e-9 && s <= da1 + 1e-9);
-            let inb = b.closed || (t >= db0 - 1e-9 && t <= db1 + 1e-9);
-            if !(ina && inb) {
-                continue;
-            }
-            if a.eval(s).distance(b.eval(t)) > 1e-6 {
-                continue;
-            }
-            let s = if a.closed { s.rem_euclid(TAU) } else { s.clamp(da0, da1) };
-            let t = if b.closed { t.rem_euclid(TAU) } else { t.clamp(db0, db1) };
-            let (s, t) = touch_end(a, b, s, t);
-            if !out.iter().any(|o| (o.0 - s).abs() < 1e-7) {
-                out.push((s, t));
+                let (mut s, mut t) = (s, t);
+                // Newton on min |A(s) - B(t)|^2.
+                let mut ok = false;
+                for _ in 0..40 {
+                    let [pa, da, dda] = a.derivs(s);
+                    let [pb, db, ddb] = b.derivs(t);
+                    let r = pa - pb;
+                    let g = [r.dot(da), -r.dot(db)];
+                    let h11 = da.dot(da) + r.dot(dda);
+                    let h12 = -da.dot(db);
+                    let h22 = db.dot(db) - r.dot(ddb);
+                    let det = h11 * h22 - h12 * h12;
+                    if det.abs() < 1e-300 {
+                        break;
+                    }
+                    let ds = (-g[0] * h22 + g[1] * h12) / det;
+                    let dt = (-g[1] * h11 + g[0] * h12) / det;
+                    let lim_a = (a1 - a0).max(1e-9);
+                    let lim_b = (b1 - b0).max(1e-9);
+                    s += ds.clamp(-lim_a, lim_a);
+                    t += dt.clamp(-lim_b, lim_b);
+                    if ds.abs() < 1e-14 * (1.0 + s.abs()) && dt.abs() < 1e-14 * (1.0 + t.abs()) {
+                        ok = true;
+                        break;
+                    }
+                }
+                let _ = ok;
+                let (da0, da1) = a.domain();
+                let (db0, db1) = b.domain();
+                // Curves that touch tangentially: the distance is flat to fourth order there and
+                // Newton crawls, stopping where the gap is under the threshold but well short of
+                // the touch. Minimise the gap along `a` (inside its domain) instead, the foot on
+                // `b` followed locally.
+                let (pa, da) = (a.eval(s), a.deriv(s));
+                let (pb, db) = (b.eval(t), b.deriv(t));
+                if pa.distance(pb) < 1e-5 && da.cross(db).length() < 1e-3 * da.length() * db.length() {
+                    let w = a1 - a0;
+                    let (mut x0, mut x1) = (s - 0.25 * w, s + 0.25 * w);
+                    if !a.closed {
+                        x0 = x0.max(da0);
+                        x1 = x1.min(da1);
+                    }
+                    let foot = |p: Vec3, mut tt: f64| {
+                        for _ in 0..8 {
+                            let [q, d1, d2] = b.derivs(tt);
+                            let r = q - p;
+                            let den = d1.dot(d1) + r.dot(d2);
+                            if den.abs() < 1e-300 {
+                                break;
+                            }
+                            tt -= r.dot(d1) / den;
+                            if !b.closed {
+                                tt = tt.clamp(db0, db1);
+                            }
+                        }
+                        tt
+                    };
+                    let gap = |x: f64| {
+                        let p = a.eval(x);
+                        let tt = foot(p, t);
+                        (b.eval(tt).distance(p), tt)
+                    };
+                    let (mut lo, mut hi) = (x0.min(x1), x0.max(x1));
+                    for _ in 0..60 {
+                        let m1 = lo + (hi - lo) * 0.382;
+                        let m2 = lo + (hi - lo) * 0.618;
+                        if gap(m1).0 < gap(m2).0 {
+                            hi = m2;
+                        } else {
+                            lo = m1;
+                        }
+                    }
+                    let m = 0.5 * (lo + hi);
+                    let (g, tt) = gap(m);
+                    if g <= pa.distance(pb) {
+                        s = m;
+                        t = tt;
+                    }
+                }
+                let ina = a.closed || (s >= da0 - 1e-9 && s <= da1 + 1e-9);
+                let inb = b.closed || (t >= db0 - 1e-9 && t <= db1 + 1e-9);
+                if !(ina && inb) {
+                    continue;
+                }
+                if a.eval(s).distance(b.eval(t)) > 1e-6 {
+                    continue;
+                }
+                if across {
+                    let (da, db) = (a.deriv(s), b.deriv(t));
+                    if da.cross(db).length() < ACROSS * da.length() * db.length() {
+                        continue;
+                    }
+                }
+                let s = if a.closed { s.rem_euclid(TAU) } else { s.clamp(da0, da1) };
+                let t = if b.closed { t.rem_euclid(TAU) } else { t.clamp(db0, db1) };
+                let (s, t) = touch_end(a, b, s, t);
+                if !out.iter().any(|o| (o.0 - s).abs() < 1e-7) {
+                    out.push((s, t));
+                }
             }
         }
     }
@@ -1137,4 +1203,30 @@ pub fn pcurve_projected_in(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2, rang
         std::sync::Arc::new(ploceus_geom::Track { t0: d0, t1: d1, uv: pts })
     });
     Some(PCurve::OnSurface { curve: c.clone(), surf: s.clone(), t_c: t_hint, uv_c: uv, slope: su, vslope: sv, track })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A long oval crossed by another whose few spans each cross it more than once: every
+    /// crossing is found, whichever curve is asked about first.
+    #[test]
+    fn two_splines_meet_at_every_crossing() {
+        let ring = |rx: f64, ry: f64, n: usize, at: f64| {
+            let k = std::f64::consts::TAU / n as f64;
+            let turn = |i: usize| (at + k * (i % n) as f64).sin_cos();
+            let pts: Vec<Vec3> = (0..=n).map(turn).map(|(s, c)| v3(rx * c, ry * s, 0.0)).collect();
+            let ders: Vec<Vec3> = (0..=n).map(turn).map(|(s, c)| v3(-rx * s, ry * c, 0.0)).collect();
+            let ts: Vec<f64> = (0..=n).map(|i| k * i as f64).collect();
+            SplineCurve::hermite(&ts, &pts, &ders, true, 0.0)
+        };
+        for (n, m) in [(4, 4), (3, 5), (4, 40), (7, 3)] {
+            for at in [0.0, 0.3, 0.77] {
+                let (a, b) = (ring(10.0, 2.0, n, 0.0), ring(3.0, 6.0, m, at));
+                assert_eq!(spline_spline(&a, &b).len(), 4, "{n} and {m} spans, turned {at}");
+                assert_eq!(spline_spline(&b, &a).len(), 4, "{m} and {n} spans, turned {at}");
+            }
+        }
+    }
 }

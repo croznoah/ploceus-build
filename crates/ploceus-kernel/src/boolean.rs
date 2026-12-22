@@ -129,10 +129,30 @@ fn impossible_volume(a: &Body, b: &Body, r: &Body, op: BoolOp) -> Option<String>
     }))
 }
 
+/// Runs the boolean `make` sets up. Where it fails as a missing piece of a section makes it
+/// fail, it is run again with such pieces looked for from the loose ends they leave
+/// (`Fuse::mend`); its own failure stands where there is none or that fails too.
+fn run_mended(op: BoolOp, make: impl Fn() -> Result<Fuse, KernelError>) -> Result<Body, KernelError> {
+    make()?.run(op).or_else(|e| {
+        if near_failure(&e) && !crate::budget::spent() {
+            let mut f = make()?;
+            f.mending = true;
+            match f.run(op) {
+                Ok(r) => return Ok(r),
+                Err(e) if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() => eprintln!("after mending: {e}"),
+                Err(_) => {}
+            }
+        }
+        Err(e.op(crate::FaultOp::of_bool(op)))
+    })
+}
+
 fn run_on(a: &Body, b: &Body, op: BoolOp, shells: bool) -> Result<Body, KernelError> {
-    let mut f = Fuse::new(a, b)?;
-    f.shells = shells;
-    let r = f.run(op).map_err(|e| e.op(crate::FaultOp::of_bool(op)))?;
+    let r = run_mended(op, || {
+        let mut f = Fuse::new(a, b)?;
+        f.shells = shells;
+        Ok(f)
+    })?;
     match crate::near::inside_out(a, b, &r) {
         Some(e) => Err(e),
         None => Ok(r),
@@ -176,9 +196,12 @@ fn near_touch_or(e: KernelError, a: &Body, b: &Body) -> KernelError {
 /// which its tool also carries on a face of that surface): faces on such a pair are not
 /// intersected. The two surfaces touch tangentially there, which marching cannot follow.
 pub fn boolean_touching(a: &Body, b: &Body, op: BoolOp, touching: &[(Surface, Surface)]) -> Result<Body, KernelError> {
-    let mut f = Fuse::new(a, b)?;
-    f.touching = touching.to_vec();
-    f.run(op).map_err(|e| near_touch_or(e.op(crate::FaultOp::of_bool(op)), a, b))
+    run_mended(op, || {
+        let mut f = Fuse::new(a, b)?;
+        f.touching = touching.to_vec();
+        Ok(f)
+    })
+    .map_err(|e| near_touch_or(e, a, b))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -283,6 +306,18 @@ impl FaceGeom {
         FaceGeom { surf, sense: face.sense, loops, cache, poly, edges, lo: lo - pad, hi: hi + pad, edge_boxes: std::sync::OnceLock::new() }
     }
 
+    /// The face as the marching takes it.
+    fn domain(&self) -> crate::march::FaceDomain<'_> {
+        crate::march::FaceDomain {
+            surf: &self.surf,
+            uv_lo: v2(self.poly.umin, self.poly.vmin),
+            uv_hi: v2(self.poly.umax, self.poly.vmax),
+            lo: self.lo,
+            hi: self.hi,
+            edges: &self.edges,
+        }
+    }
+
     fn edge_boxes(&self) -> &[(Vec3, Vec3)] {
         self.edge_boxes.get_or_init(|| self.edges.iter().map(|(c, t0, t1)| quick_box(c, *t0, *t1)).collect())
     }
@@ -379,13 +414,26 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
     // on a doubly curved face): a point further than `near` from that box has none of q
     // over it, which is known without projecting.
     let reach = |q: &FaceData| if q.sure_box().is_some() { 1e-4 } else { 1e-4 + 0.25 * (q.hi - q.lo).length() };
+    // Samples found far from q's surface, and how far: another sample within that distance of
+    // one, less `near`, is farther than `near` too, and needs no projecting.
+    let clear: std::cell::RefCell<Vec<(Vec3, f64)>> = Default::default();
     let over = |p: &FaceData, q: &FaceData, uv: Vec2, near: f64| -> Option<(f64, Vec3)> {
         let x = p.surf.eval(uv.x, uv.y);
         let out = (q.lo - x).max(x - q.hi).max(Vec3::ZERO);
         if out.length() > near + reach(q) {
             return None;
         }
+        if clear.borrow().iter().rev().any(|c| c.0.distance(x) < c.1) {
+            return None;
+        }
         let quv = q.uv(x);
+        if matches!(q.surf, Surface::Spline(_)) {
+            let free = q.surf.eval(quv.x, quv.y).distance(x) - near - 1e-3;
+            if free > 0.0 {
+                clear.borrow_mut().push((x, free));
+                return None;
+            }
+        }
         if crate::uvpoly::loops_contain_cached(&q.loops, &q.cache, quv) != Some(true) {
             return None;
         }
@@ -405,6 +453,7 @@ fn faces_cross(a: &FaceData, b: &FaceData, traced: bool) -> bool {
         // either side, while a face wrapped round another (a cylinder round a plane inside
         // it) has samples on both sides of the plane's surface far from it.
         let near = 3.0 * (p.hi - p.lo).length() / 24.0 + TOL;
+        clear.borrow_mut().clear();
         let (mut pos, mut neg) = (Vec::new(), Vec::new());
         for uv in grid_inside(&p.poly, &p.loops, &p.cache, 24) {
             if p.poly.boundary_distance(uv) < 1e-3 {
@@ -711,6 +760,8 @@ struct Fuse {
     /// Solids of the result touching only along a line or at a point are kept as separate
     /// shells (`split_contacts`), not refused.
     shells: bool,
+    /// Look for pieces of sections missing between loose ends (`mend`).
+    mending: bool,
 }
 
 impl Fuse {
@@ -809,6 +860,7 @@ impl Fuse {
             touching: Vec::new(),
             imprint: false,
             shells: false,
+            mending: false,
         })
     }
 
@@ -819,8 +871,24 @@ impl Fuse {
         let n_edges = self.src.len();
         self.intersect_faces()?;
         if prof { eprintln!("  intersect_faces {:?}", clock.elapsed()); }
-        let (pieces, src_pieces) = self.split_edges();
+        let (mut pieces, mut src_pieces) = self.split_edges();
+        if self.mending {
+            let mut mended = false;
+            for _ in 0..8 {
+                if !self.mend(&pieces, &src_pieces[n_edges..]) {
+                    break;
+                }
+                mended = true;
+                (pieces, src_pieces) = self.split_edges();
+            }
+            if !mended {
+                return Err(KernelError::new("no section is missing a piece"));
+            }
+        }
         if prof { eprintln!("  split_edges {:?} pieces {}", clock.elapsed(), pieces.len()); }
+        if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+            self.debug_loose_ends(&pieces, &src_pieces[..n_edges], &src_pieces[n_edges..]);
+        }
         let mut subs = Vec::new();
         for gi in 0..self.faces.len() {
             subs.extend(self.split_face(gi, &pieces, &src_pieces, &[])?);
@@ -930,6 +998,35 @@ impl Fuse {
         Ok(body)
     }
 
+    /// For debugging: the places where the curves the two solids meet in stop short. Each
+    /// loose end (`loose_ends`), with the nearest other vertex, the
+    /// nearest edge of each solid and the nearest section it is not on.
+    fn debug_loose_ends(&self, pieces: &[Piece], edges: &[Vec<(usize, bool)>], sections: &[Vec<(usize, bool)>]) {
+        let mut section: Vec<usize> = sections.iter().flatten().map(|x| x.0).collect();
+        section.sort_unstable();
+        section.dedup();
+        let n = self.src.len() - sections.len();
+        for (v, l) in Self::loose_ends(pieces, sections) {
+            let p = self.pool.pts[v];
+            let near = (0..self.pool.pts.len()).filter(|&w| w != v).map(|w| self.pool.pts[w].distance(p)).fold(f64::INFINITY, f64::min);
+            let edge = |side: u8| {
+                let of = |k: usize| self.src[k].owner.as_ref().is_some_and(|o| o.0 == side);
+                let on = (0..n).filter(|&k| of(k) && edges[k].iter().any(|&(q, _)| pieces[q].v0 == v || pieces[q].v1 == v)).count();
+                let d = (0..n).filter(|&k| of(k)).map(|k| dist_to_edge(&self.src[k].curve, self.src[k].t0, self.src[k].t1, p)).fold(f64::INFINITY, f64::min);
+                format!("{on} edges on it, nearest {d:.2e}")
+            };
+            let other = section.iter().filter(|q| !l.contains(q)).map(|&q| dist_to_edge(&pieces[q].curve, pieces[q].t0, pieces[q].t1, p)).fold(f64::INFINITY, f64::min);
+            let of = |q: usize| {
+                let k = sections.iter().position(|s| s.iter().any(|x| x.0 == q));
+                k.and_then(|k| self.sec_faces[n + k]).map_or(String::new(), |(a, b)| format!("{} x {}", self.faces[a].tag, self.faces[b].tag))
+            };
+            eprintln!(
+                "loose section end v{v} at ({:.4}, {:.4}, {:.4}): {}; nearest vertex {near:.2e}; a: {}; b: {}; nearest other section {other:.2e}",
+                p.x, p.y, p.z, l.iter().map(|&q| of(q)).collect::<Vec<_>>().join(", "), edge(0), edge(1)
+            );
+        }
+    }
+
     /// Whether sub-face `s`, classified `class`, is kept by `op` (and whether reversed).
     fn keep(&self, op: BoolOp, s: &SubFace, class: Class) -> Option<bool> {
         let side = self.faces[s.gi].side;
@@ -1032,19 +1129,127 @@ impl Fuse {
                     let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
                     let within = Some((fa.lo.max(fb.lo), fa.hi.min(fb.hi)));
                     for (c, t0, t1) in cs {
-                        let tol = section_tol(&c);
-                        self.pool.add_tol(c.eval(t0), tol);
-                        self.pool.add_tol(c.eval(t1), tol);
-                        self.src.push(SrcEdge { curve: c, t0, t1, within, owner: None, tol });
-                        self.sec_faces.push(Some((ia, ib)));
-                        let k = self.src.len() - 1;
-                        self.sections_on[ia].push(k);
-                        self.sections_on[ib].push(k);
+                        self.add_section(ia, ib, within, c, t0, t1);
                     }
                 }
             }
         }
         Ok(())
+    }
+
+    fn add_section(&mut self, ia: usize, ib: usize, within: Option<(Vec3, Vec3)>, c: Curve, t0: f64, t1: f64) {
+        let tol = section_tol(&c);
+        self.pool.add_tol(c.eval(t0), tol);
+        self.pool.add_tol(c.eval(t1), tol);
+        self.src.push(SrcEdge { curve: c, t0, t1, within, owner: None, tol });
+        self.sec_faces.push(Some((ia, ib)));
+        let k = self.src.len() - 1;
+        self.sections_on[ia].push(k);
+        self.sections_on[ib].push(k);
+    }
+
+    /// The vertices where an odd number of section pieces end, with the pieces there. The
+    /// curves in which two solids' surfaces meet close up in loops, so such an end is loose:
+    /// the piece that carries on from it was not found.
+    fn loose_ends(pieces: &[Piece], sections: &[Vec<(usize, bool)>]) -> Vec<(usize, Vec<usize>)> {
+        let mut section: Vec<usize> = sections.iter().flatten().map(|x| x.0).collect();
+        section.sort_unstable();
+        section.dedup();
+        let mut ends: HashMap<usize, Vec<usize>> = HashMap::new();
+        for &p in &section {
+            ends.entry(pieces[p].v0).or_default().push(p);
+            ends.entry(pieces[p].v1).or_default().push(p);
+        }
+        let mut loose: Vec<(usize, Vec<usize>)> = ends.into_iter().filter(|(_, l)| l.len() % 2 == 1).collect();
+        loose.sort_unstable();
+        loose
+    }
+
+    /// Looks for the pieces of section missing at loose ends, and adds them; whether it found
+    /// any. The search for where two faces meet starts from places it samples, and can miss a
+    /// short stretch (where a corner of one solid just pokes through a face of the other) or
+    /// take it for part of a curve beside it. A loose end is a point of what is missing, so
+    /// the curve is followed from there, in every pair of faces that meet at it.
+    fn mend(&mut self, pieces: &[Piece], sections: &[Vec<(usize, bool)>]) -> bool {
+        const AT: f64 = 1e-5;
+        let mut found: Vec<(usize, usize, Curve, f64, f64)> = Vec::new();
+        let loose: Vec<usize> = Self::loose_ends(pieces, sections).into_iter().map(|x| x.0).collect();
+        let points: Vec<Vec3> = loose.iter().map(|&v| self.pool.pts[v]).collect();
+        let debug = std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some();
+        for &p in &points {
+            if crate::budget::spent() {
+                break;
+            }
+            let at = |f: &FaceData| {
+                if (f.lo - p).max(p - f.hi).max(Vec3::ZERO).length() > AT {
+                    return false;
+                }
+                let uv = f.uv(p);
+                f.surf.eval(uv.x, uv.y).distance(p) <= AT && (crate::uvpoly::loops_contain_cached(&f.loops, &f.cache, uv) != Some(false) || f.boundary_distance(p) <= AT)
+            };
+            let here: Vec<usize> = (0..self.faces.len()).filter(|&g| at(&self.faces[g])).collect();
+            // Where faces of both lie in one surface, their edges carry on what sections begin.
+            if here.iter().any(|&g| self.same_domain[g].iter().any(|h| here.contains(h))) {
+                continue;
+            }
+            for &ia in here.iter().filter(|&&g| g < self.n_a) {
+                for &ib in here.iter().filter(|&&g| g >= self.n_a) {
+                    let (fa, fb) = (&self.faces[ia], &self.faces[ib]);
+                    let c = crate::march::follow(&fa.domain(), &fb.domain(), p);
+                    if debug {
+                        eprintln!("mend at {p:?}: {} x {}: {:?}", fa.tag, fb.tag, c.as_ref().map(|c| trim(c, fa, fb).into_iter().map(|(a, b)| (c.eval(a), c.eval(b))).collect::<Vec<_>>()));
+                    }
+                    let Some(c) = c else { continue };
+                    // (A section may end where nothing does: at a turn of the form it has. The
+                    // curve followed runs on through there.)
+                    for (t0, t1) in split_at(&c, trim(&c, fa, fb), &points) {
+                        if c.eval(t0).distance(p).min(c.eval(t1).distance(p)) > AT {
+                            continue;
+                        }
+                        // Not a stretch that is there already, as a section or as an edge of both.
+                        let m = c.eval(0.5 * (t0 + t1));
+                        let near = |(c, a, b): (&Curve, f64, f64)| dist_to_edge(c, a, b, m) <= 2.0 * TOL;
+                        let known = self.sections_on[ia].iter().filter(|k| self.sections_on[ib].contains(k)).any(|&k| near((&self.src[k].curve, self.src[k].t0, self.src[k].t1)));
+                        let edge = |f: &FaceData| f.edges.iter().any(|(c, a, b)| near((c, *a, *b)));
+                        let new = found.iter().all(|x| (x.0, x.1) != (ia, ib) || !near((&x.2, x.3, x.4)));
+                        if !known && new && !(edge(fa) && edge(fb)) {
+                            found.push((ia, ib, c.clone(), t0, t1));
+                        }
+                    }
+                }
+            }
+        }
+        for (ia, ib, c, t0, t1) in &found {
+            if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+                eprintln!("mended {} x {}: {:?} -> {:?}, {:.3e} long", self.faces[*ia].tag, self.faces[*ib].tag, c.eval(*t0), c.eval(*t1), c.length(*t0, *t1));
+            }
+            let (fa, fb) = (&self.faces[*ia], &self.faces[*ib]);
+            let within = Some((fa.lo.max(fb.lo), fa.hi.min(fb.hi)));
+            self.add_section(*ia, *ib, within, c.clone(), *t0, *t1);
+        }
+        if !found.is_empty() {
+            return true;
+        }
+        // Nothing to follow, and two loose ends next to each other: one point, found twice.
+        // Where surfaces cross at a small angle a place on their curve is known far less well
+        // than the kernel's tolerance along it. One vertex stands for both, as wide as they
+        // are apart.
+        const SAME: f64 = 5e-5;
+        let mut joined = false;
+        for (i, &v) in loose.iter().enumerate() {
+            let near = loose[i + 1..].iter().copied().map(|w| (self.pool.pts[v].distance(self.pool.pts[w]), w)).min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((d, _)) = near
+                && d <= SAME
+                && self.pool.tol[v] < d
+            {
+                self.pool.tol[v] = d * 1.01;
+                if !self.pool.wide.contains(&v) {
+                    self.pool.wide.push(v);
+                }
+                joined = true;
+            }
+        }
+        joined
     }
 
     /// Where two faces meet: shared boundary points of coplanar faces, or the pieces of
@@ -1079,18 +1284,8 @@ impl Fuse {
             Ssi::Unsupported(_) if let Some(cs) = crate::pair_cache::get(fa.key, fb.key) => return Ok(PairCut::Curves(cs)),
             Ssi::Unsupported(why) => {
                 // No closed form: march along the intersection inside the faces.
-                fn dom(f: &FaceData) -> crate::march::FaceDomain<'_> {
-                    crate::march::FaceDomain {
-                    surf: &f.surf,
-                    uv_lo: v2(f.poly.umin, f.poly.vmin),
-                    uv_hi: v2(f.poly.umax, f.poly.vmax),
-                    lo: f.lo,
-                    hi: f.hi,
-                    edges: &f.edges,
-                    }
-                }
                 let tm = std::time::Instant::now();
-                let cs = crate::march::intersect_faces(&dom(fa), &dom(fb));
+                let cs = crate::march::intersect_faces(&fa.domain(), &fb.domain());
                 if std::env::var_os("PLOCEUS_PROF").is_some() && tm.elapsed().as_secs_f64() > 0.05 {
                     eprintln!("    march {} x {}: {:?}, {} curves", fa.tag, fb.tag, tm.elapsed(), cs.as_ref().map_or(0, |c| c.len()));
                 }
@@ -1224,7 +1419,8 @@ impl Fuse {
                 let v0 = self.pool.add_tol(s.curve.eval(t0), s.tol);
                 let v1 = self.pool.add_tol(s.curve.eval(t1), s.tol);
                 let len = s.curve.length(t0, t1);
-                if len <= TOL {
+                // (A stretch inside one wide vertex's ball is part of that vertex.)
+                if len <= TOL || (v0 == v1 && len <= 2.0 * self.pool.tol[v0]) {
                     continue;
                 }
                 let piece = Piece {
@@ -1474,6 +1670,35 @@ impl Fuse {
         let cache = crate::uvpoly::contain_cache(&loops);
         let inside = |uv: Vec2| crate::uvpoly::loops_contain_cached(&loops, &cache, uv) == Some(true);
         let clear = |uv: Vec2| self.clearance(s, pieces, f.surf.eval(uv.x, uv.y));
+        let other = if f.side == 0 { &self.faces[self.n_a..] } else { &self.faces[..self.n_a] };
+        // The class at one point, or why it is undecided there.
+        let probe = |uv: Vec2, clear: f64| -> Result<Probe, KernelError> {
+            let p = f.surf.eval(uv.x, uv.y);
+            for &gj in &self.same_domain[s.gi] {
+                let g = &self.faces[gj];
+                if g.contains(p) {
+                    let same = f.outward_normal(p).dot(g.outward_normal(p)) > 0.0;
+                    return Ok(Probe { class: if same { Class::OnSame } else { Class::OnOpposite }, clear });
+                }
+            }
+            let r = point_inside(other, p);
+            if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
+                let ps: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
+                eprintln!("classify {} at {p:?} (clear {clear:.3e}): inside {:?}; pieces {ps:?}", f.tag, r.as_ref().ok());
+            }
+            r.map(|inside| Probe { class: if inside { Class::In } else { Class::Out }, clear })
+        };
+        // The usual face has room: a point well inside it, far from every edge, decides.
+        // (Triangulating it to find its biggest triangle cost more than the rest of the
+        // boolean on faces with long sampled outlines.)
+        if let Some(uv) = FacePoly::new(&loops, &f.surf).deep_point()
+            && inside(uv)
+            && let c = clear(uv).0
+            && c >= WELL_CLEAR
+            && let Ok(p) = probe(uv, c)
+        {
+            return Ok(p);
+        }
         // Points inside the sampled polygon, kept where they are inside the exact loops. A
         // face narrower than the polygon's chords sag (a strip along a big arc, a tool's
         // run-out) may have none: sample its curves finer until it does.
@@ -1517,34 +1742,13 @@ impl Fuse {
             candidates.dedup_by(|a, b| (a.0 - b.0).length() < 1e-12);
         }
         let mut last = None;
-        let other = if f.side == 0 { &self.faces[self.n_a..] } else { &self.faces[..self.n_a] };
         // A probe can land where the other body only touches this face (a tangent line):
         // then another interior point decides.
         for &(uv, c) in &candidates {
-            let p = f.surf.eval(uv.x, uv.y);
-            let clear = if c.is_nan() { self.clearance(s, pieces, p).0 } else { c };
-            for &gj in &self.same_domain[s.gi] {
-                let g = &self.faces[gj];
-                if g.contains(p) {
-                    let same = f.outward_normal(p).dot(g.outward_normal(p)) > 0.0;
-                    return Ok(Probe { class: if same { Class::OnSame } else { Class::OnOpposite }, clear });
-                }
-            }
-            match point_inside(other, p) {
-                Ok(inside) => {
-                    if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
-                        let ps: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
-                        eprintln!("classify {} at {p:?} (clear {clear:.3e}): inside {inside}; pieces {ps:?}", f.tag);
-                    }
-                    return Ok(Probe { class: if inside { Class::In } else { Class::Out }, clear });
-                }
-                Err(e) => {
-                    if std::env::var_os("PLOCEUS_BOOL_DEBUG").is_some() {
-                        let ps: Vec<usize> = s.loops.iter().flatten().map(|h| h.piece).collect();
-                        eprintln!("classify {} at {p:?}: undecided; pieces {ps:?}", f.tag);
-                    }
-                    last = Some(e)
-                }
+            let clear = if c.is_nan() { clear(uv).0 } else { c };
+            match probe(uv, clear) {
+                Ok(p) => return Ok(p),
+                Err(e) => last = Some(e),
             }
         }
         // Every probe lies within tolerance of the other body (a strip beside a line where
@@ -2072,6 +2276,16 @@ impl Fuse {
         let mut uses: HashMap<usize, usize> = HashMap::new();
         for h in kept.iter().flat_map(|s| s.loops.iter().flatten()) {
             *uses.entry(h.piece).or_default() += 1;
+        }
+        // Solids touching along an edge give it an even number of faces. An odd one is no
+        // contact: a section curve ends a hair from where it should meet an edge (a rim
+        // passing within a micron or so of a seam), and a face it should cut stayed whole.
+        if let Some(p) = uses.iter().filter(|&(_, &n)| n > 2 && n % 2 == 1).map(|(&p, _)| p).min() {
+            let at = pieces[p].mid();
+            return Err(KernelError::new(format!("the shapes meet too close to an edge or a corner to tell which way they pass it, near ({:.3}, {:.3}, {:.3})", clean(at.x), clean(at.y), clean(at.z)))
+                .at_stage(crate::FaultOp::of_bool(op), Stage::ClassifySubface, crate::FaultKind::NearTouch)
+                .place(at)
+                .hint("move one shape by 0.01 mm or more, or change its size by as much"));
         }
         let edge = uses.iter().filter(|&(_, &n)| n > 2).map(|(&p, _)| p).min();
         let at = match edge {
@@ -3217,14 +3431,18 @@ fn trace(
                 // Near-tangent directions come out of tangent intersections only to ~1e-8 rad,
                 // and from chords near a section's singular end only to ~1e-6.
                 const ANG: f64 = 1e-5;
-                const NEAR: f64 = 1e-3;
+                // A marched curve's end where the two surfaces are tangent: its direction there
+                // comes from normals nearly alike, good only to the square root of its error.
+                let marched = |o: usize| matches!(pieces[hes[o].piece].curve, Curve::Spline(_));
+                let near = |a: bool| if a { 2e-2 } else { 1e-3 };
+                let this_near = near(marched(cur) || marched(o));
                 // Chords a short way out this far apart (rad) are apart beyond round-off.
                 const SURE: f64 = 1e-4;
                 // Clockwise angle from the way back to `o`'s chord, `s` out.
                 let cw_chord = |o: usize, s: f64| (chord(&hes[cur], false, s) - chord(&hes[o], true, s)).rem_euclid(TAU);
                 // A twentieth of the shortest piece compared.
                 let s_of = |os: &[usize]| 0.05 * os.iter().fold(span_of(&hes[cur]), |m, &o| m.min(span_of(&hes[o])));
-                if (ANG..NEAR).contains(&cw) || (TAU - NEAR..=TAU - ANG).contains(&cw) {
+                if (ANG..this_near).contains(&cw) || (TAU - this_near..=TAU - ANG).contains(&cw) {
                     cw = if cw_chord(o, s_of(&[o])) < PI { 0.0 } else { TAU };
                 } else if cw < ANG || cw > TAU - ANG {
                     // Leaves along the way back: just clockwise of it if it bends left of it.
@@ -3252,7 +3470,7 @@ fn trace(
                     (cw, -k, -l, lt)
                 };
                 let better = |b: (f64, f64, f64, f64), bo: usize| {
-                    if (key.0 - b.0).abs() > ANG && (key.0 - b.0).abs() < NEAR && key.1.is_finite() && b.1.is_finite() {
+                    if (key.0 - b.0).abs() > ANG && (key.0 - b.0).abs() < near(marched(o) || marched(bo)) && key.1.is_finite() && b.1.is_finite() {
                         let s = s_of(&[o, bo]);
                         cw_chord(o, s) < cw_chord(bo, s)
                     } else if (key.0 - b.0).abs() > ANG {

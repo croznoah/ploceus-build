@@ -9,6 +9,7 @@ use crate::topo::{Body, FaceId};
 use ploceus_geom::{Surface, Vec2, Vec3, v2};
 use spade::{ConstrainedDelaunayTriangulation, HasPosition, Point2, Triangulation};
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug)]
 pub struct MeshParams {
@@ -90,8 +91,38 @@ impl HasPosition for V {
     }
 }
 
+/// The body's mesh within `params`. Remembered by the body's exact content: a build's checks,
+/// notes and simulations each ask for the meshes they work on, mostly the same few.
 pub fn tessellate(b: &Body, params: &MeshParams) -> Mesh {
-    tessellate_inner(b, params, None, &Finer::default())
+    // About 100 MB of meshes.
+    const MOST: usize = 2_500_000;
+    type Kept = std::collections::VecDeque<((u64, u64), Arc<Mesh>)>;
+    static KEPT: Mutex<Kept> = Mutex::new(std::collections::VecDeque::new());
+    if crate::pair_cache::is_cold() {
+        return tessellate_inner(b, params, None, &Finer::default());
+    }
+    let key = crate::memo::body_key(b, &[params.chord_tol.to_bits(), params.max_angle.to_bits()]);
+    let find = |k: &mut Kept| {
+        let i = k.iter().position(|x| x.0 == key)?;
+        let hit = k.remove(i)?;
+        k.push_back(hit.clone());
+        Some(hit.1)
+    };
+    if let Some(m) = KEPT.lock().ok().and_then(|mut k| find(&mut k)) {
+        return (*m).clone();
+    }
+    let m = tessellate_inner(b, params, None, &Finer::default());
+    // (Not one a time budget may have cut short.)
+    if !crate::budget::spent()
+        && m.triangles.len() < MOST / 4
+        && let Ok(mut k) = KEPT.lock()
+    {
+        k.push_back((key, Arc::new(m.clone())));
+        while k.iter().map(|x| x.1.triangles.len()).sum::<usize>() > MOST {
+            k.pop_front();
+        }
+    }
+    m
 }
 
 /// As `tessellate`, for a mesh that is written out: where triangles of the result pass through
@@ -307,28 +338,41 @@ fn mesh_faces(
         })
         .collect();
 
-    let mut crossed: Vec<(u32, usize)> = Vec::new();
     let prof = std::env::var_os("PLOCEUS_MESH_PROF").is_some();
-    for fi in 0..b.faces.len() {
+    let shared = std::mem::take(&mut mesh.positions);
+    let one = |&fi: &usize| {
         let t = std::time::Instant::now();
-        let n0 = mesh.triangles.len();
         let near: Vec<(Vec3, f64)> = finer.faces.get(&(fi as u32)).map(|k| k.iter().map(|&k| finer.near[k]).collect()).unwrap_or_default();
         let (fp, h) = match (face_h, analysis) {
             (Some(fh), Some((cx, _))) => (if fh[fi].1 { cx } else { params }, Some(fh[fi].0)),
             _ => (params, None),
         };
-        crossed.extend(tessellate_face(b, FaceId(fi as u32), &edge_samples, edge_faces, fp, h, &near, mesh));
+        let mut patch = Patch { shared: &shared, positions: Vec::new(), triangles: Vec::new(), tri_face: Vec::new() };
+        let crossed = tessellate_face(b, FaceId(fi as u32), &edge_samples, edge_faces, fp, h, &near, &mut patch);
         if prof {
             let mut lo = ploceus_geom::v3(f64::INFINITY, f64::INFINITY, f64::INFINITY);
             let mut hi = -lo;
-            for tr in &mesh.triangles[n0..] {
-                for &k in tr {
-                    lo = lo.min(mesh.positions[k as usize]);
-                    hi = hi.max(mesh.positions[k as usize]);
-                }
+            for &k in patch.triangles.iter().flatten() {
+                lo = lo.min(patch.at(k));
+                hi = hi.max(patch.at(k));
             }
-            eprintln!("mesh face {} {}: {:?}, {} tris, box {lo:?} {hi:?}", fi, b.faces[fi].tag, t.elapsed(), mesh.triangles.len() - n0);
+            eprintln!("mesh face {} {}: {:?}, {} tris, box {lo:?} {hi:?}", fi, b.faces[fi].tag, t.elapsed(), patch.triangles.len());
         }
+        (patch.positions, patch.triangles, patch.tri_face, crossed)
+    };
+    let faces: Vec<usize> = (0..b.faces.len()).collect();
+    // (Threads cost more to start than a small body takes to mesh.)
+    let made = if shared.len() > 1500 || b.surfaces.iter().any(|s| matches!(s, Surface::Spline(_))) { crate::par::map(&faces, one) } else { faces.iter().map(one).collect() };
+    let base = shared.len() as u32;
+    mesh.positions = shared;
+    let mut crossed: Vec<(u32, usize)> = Vec::new();
+    for (positions, triangles, tri_face, c) in made {
+        // A face's own vertices, numbered from `base`, move to where they land.
+        let by = mesh.positions.len() as u32 - base;
+        mesh.positions.extend(positions);
+        mesh.triangles.extend(triangles.into_iter().map(|t| t.map(|k| if k >= base { k + by } else { k })));
+        mesh.tri_face.extend(tri_face);
+        crossed.extend(c);
     }
     crossed.sort_unstable();
     crossed.dedup();
@@ -519,6 +563,27 @@ fn split_shared_chords(b: &Body, mesh: &mut Mesh) -> bool {
     left
 }
 
+/// One face's own part of a mesh: its triangles and the vertices inside it, numbered on from the
+/// vertices and edge samples all faces share. Faces are meshed side by side, each into its own,
+/// and joined in order.
+struct Patch<'a> {
+    shared: &'a [Vec3],
+    positions: Vec<Vec3>,
+    triangles: Vec<[u32; 3]>,
+    tri_face: Vec<FaceId>,
+}
+
+impl Patch<'_> {
+    fn push(&mut self, p: Vec3) -> u32 {
+        self.positions.push(p);
+        (self.shared.len() + self.positions.len()) as u32 - 1
+    }
+    fn at(&self, id: u32) -> Vec3 {
+        let k = id as usize;
+        if k < self.shared.len() { self.shared[k] } else { self.positions[k - self.shared.len()] }
+    }
+}
+
 /// Triangulate one face into `mesh`. Returns the boundary stretches, as (edge, the sample they
 /// start at), whose chords cross each other in the face: they are left out of its outline, so
 /// the mesh is only right where there are none.
@@ -531,7 +596,7 @@ fn tessellate_face(
     params: &MeshParams,
     max_edge: Option<f64>,
     near: &[(Vec3, f64)],
-    mesh: &mut Mesh,
+    mesh: &mut Patch,
 ) -> Vec<(u32, usize)> {
     let face = &b.faces[f.ix()];
     let s = b.surface_of(f).clone();
@@ -613,6 +678,8 @@ fn tessellate_face(
     };
     let scale = |p: Vec2| Point2::new(flush(p.x * su), flush(p.y * sv));
     let mut crossed: Vec<(u32, usize)> = Vec::new();
+    // How often the outline runs along each side of it (by the triangulation's points).
+    let mut sides: HashMap<(usize, usize), u32> = HashMap::new();
     let mut cdt: ConstrainedDelaunayTriangulation<V> = ConstrainedDelaunayTriangulation::new();
     for poly in &polys {
         let handles: Vec<_> = poly
@@ -630,6 +697,7 @@ fn tessellate_face(
             let (a, c) = (handles[k], handles[(k + 1) % handles.len()]);
             if a != c && cdt.can_add_constraint(a, c) {
                 cdt.add_constraint(a, c);
+                *sides.entry((a.index().min(c.index()), a.index().max(c.index()))).or_default() += 1;
             } else if a != c {
                 // Its chord crosses another boundary chord: both are sampled finer.
                 let other = cdt.get_conflicting_edges_between_vertices(a, c).filter(|e| e.is_constraint_edge()).map(|e| (e.from().data().id, e.to().data().id));
@@ -656,7 +724,9 @@ fn tessellate_face(
         levels.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         // A boundary sampled at many heights (a swept handle's foot): keep levels about a
         // column spacing apart, or the rows multiply.
-        if levels.len() > 200 {
+        // (On a cylinder from a dozen on: its (u, v) is true to shape, so triangles between
+        // rows that far apart stay as narrow as a column. A cone's is not, near its tip.)
+        if levels.len() > if matches!(s, Surface::Cylinder { .. }) { 12 } else { 200 } {
             let gap = 0.5 * step_u * su / sv.max(1e-12);
             let mut kept: Vec<f64> = Vec::new();
             for &v in &levels {
@@ -681,8 +751,7 @@ fn tessellate_face(
             for i in 1..nu {
                 let uv = v2(lo.x + (hi.x - lo.x) * i as f64 / nu as f64, v);
                 if bnd.inside(uv) && bnd.clear_by(uv, clear) {
-                    mesh.positions.push(s.eval(uv.x, uv.y));
-                    let id = mesh.positions.len() as u32 - 1;
+                    let id = mesh.push(s.eval(uv.x, uv.y));
                     let _ = cdt.insert(V {
                         p: scale(uv),
                         id,
@@ -704,8 +773,7 @@ fn tessellate_face(
                     lo.y + (hi.y - lo.y) * j as f64 / nv as f64,
                 );
                 if bnd.inside(uv) && bnd.clear_by(uv, max_edge.map_or(params.chord_tol, |h| 0.35 * h)) {
-                    mesh.positions.push(s.eval(uv.x, uv.y));
-                    let id = mesh.positions.len() as u32 - 1;
+                    let id = mesh.push(s.eval(uv.x, uv.y));
                     let _ = cdt.insert(V {
                         p: scale(uv),
                         id,
@@ -746,8 +814,7 @@ fn tessellate_face(
                 break;
             }
             for uv in mids {
-                mesh.positions.push(s.eval(uv.x, uv.y));
-                let id = mesh.positions.len() as u32 - 1;
+                let id = mesh.push(s.eval(uv.x, uv.y));
                 let _ = cdt.insert(V { p: scale(uv), id, uv });
             }
         }
@@ -764,7 +831,7 @@ fn tessellate_face(
             for tri in cdt.inner_faces() {
                 let vs = tri.vertices().map(|h| *h.data());
                 let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
-                let g = (mesh.positions[vs[0].id as usize] + mesh.positions[vs[1].id as usize] + mesh.positions[vs[2].id as usize]) / 3.0;
+                let g = (mesh.at(vs[0].id) + mesh.at(vs[1].id) + mesh.at(vs[2].id)) / 3.0;
                 if s.eval(c.x, c.y).distance(g) > params.chord_tol && bnd.inside(c) && bnd.clear_by(c, 1e-3) {
                     adds.push(c);
                 }
@@ -773,8 +840,7 @@ fn tessellate_face(
                 break;
             }
             for uv in adds {
-                mesh.positions.push(s.eval(uv.x, uv.y));
-                let id = mesh.positions.len() as u32 - 1;
+                let id = mesh.push(s.eval(uv.x, uv.y));
                 let _ = cdt.insert(V { p: scale(uv), id, uv });
             }
         }
@@ -786,7 +852,7 @@ fn tessellate_face(
             let mut adds = Vec::new();
             for tri in cdt.inner_faces() {
                 let vs = tri.vertices().map(|h| *h.data());
-                let p = vs.map(|v| mesh.positions[v.id as usize]);
+                let p = vs.map(|v| mesh.at(v.id));
                 let longest = p[0].distance(p[1]).max(p[1].distance(p[2])).max(p[2].distance(p[0]));
                 let mid = (p[0] + p[1] + p[2]) / 3.0;
                 if near.iter().any(|&(at, step)| longest > 2.0 * step && mid.distance(at) < longest.min(6.0 * step)) {
@@ -800,8 +866,7 @@ fn tessellate_face(
                 break;
             }
             for uv in adds {
-                mesh.positions.push(s.eval(uv.x, uv.y));
-                let id = mesh.positions.len() as u32 - 1;
+                let id = mesh.push(s.eval(uv.x, uv.y));
                 let _ = cdt.insert(V { p: scale(uv), id, uv });
             }
         }
@@ -816,7 +881,7 @@ fn tessellate_face(
             let mut adds = Vec::new();
             for tri in cdt.inner_faces() {
                 let vs = tri.vertices().map(|x| *x.data());
-                let p = vs.map(|v| mesh.positions[v.id as usize]);
+                let p = vs.map(|v| mesh.at(v.id));
                 let longest = p[0].distance(p[1]).max(p[1].distance(p[2])).max(p[2].distance(p[0]));
                 if longest <= 1.5 * h {
                     continue;
@@ -830,90 +895,59 @@ fn tessellate_face(
                 break;
             }
             for uv in adds {
-                mesh.positions.push(s.eval(uv.x, uv.y));
-                let id = mesh.positions.len() as u32 - 1;
+                let id = mesh.push(s.eval(uv.x, uv.y));
                 let _ = cdt.insert(V { p: scale(uv), id, uv });
             }
         }
     }
 
-    // The sliver test below works in the face's (u, v) box scaled to a unit square: the
-    // metric scale can be far off for a face (a cone's is its radius at v = 0), and a sliver
-    // must not pass for a real triangle because of it.
-    let (blo, bhi) = uv_bounds(&polys);
-    let ext = v2((bhi.x - blo.x).max(1e-300), (bhi.y - blo.y).max(1e-300));
-    let unit = |uv: Vec2| Point2::new((uv.x - blo.x) / ext.x, (uv.y - blo.y) / ext.y);
-    // Boundary sides in loop order, to tell a sliver of three consecutive boundary samples
-    // inside the face (a convex turn of the boundary, which must be kept or the face leaves
-    // a hole the face across does not) from one outside it (dropped).
-    let mut next_on_loop: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-    for poly in &polys {
-        for k in 0..poly.len() {
-            next_on_loop.insert((poly[k].1, poly[(k + 1) % poly.len()].1));
-        }
-    }
     let mut kept: Vec<[V; 3]> = Vec::new();
-    let mut slivers: Vec<[V; 3]> = Vec::new();
-    for tri in cdt.inner_faces() {
-        let vs = tri.vertices().map(|h| *h.data());
-        // Collinear boundary points can leave a zero-area sliver whose centroid sits on the boundary.
-        let (p0, p1, p2) = (unit(vs[0].uv), unit(vs[1].uv), unit(vs[2].uv));
-        let area2 = ((p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x)).abs();
-        let span = (p1.x - p0.x)
-            .abs()
-            .max((p1.y - p0.y).abs())
-            .max((p2.x - p0.x).abs())
-            .max((p2.y - p0.y).abs());
-        if vs[0].id == vs[1].id || vs[1].id == vs[2].id || vs[0].id == vs[2].id {
-            continue;
-        }
-        // (Looked up only for a thin triangle: most are not.)
-        let consecutive = || {
-            (0..3).any(|i| {
-                let (x, y, z) = (vs[i].id, vs[(i + 1) % 3].id, vs[(i + 2) % 3].id);
-                (next_on_loop.contains(&(x, y)) && next_on_loop.contains(&(y, z))) || (next_on_loop.contains(&(z, y)) && next_on_loop.contains(&(y, x)))
-            })
-        };
-        // A thin triangle on three consecutive boundary samples: its centroid lies too near
-        // the boundary for the inside test, so the boundary's turn decides it below.
-        if area2 <= 1e-12 * span * span || (area2 <= 1e-6 * span * span && consecutive()) {
-            slivers.push(vs);
-            continue;
-        }
-        let c = (vs[0].uv + vs[1].uv + vs[2].uv) / 3.0;
-        if !bnd.inside(c) {
-            continue;
-        }
-        kept.push(vs);
-    }
-    // Sides used by the real triangles (needed only to judge slivers).
-    let mut used: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
-    for vs in if slivers.is_empty() { &kept[..0] } else { &kept[..] } {
-        for i in 0..3 {
-            let (a, b) = (vs[i].id, vs[(i + 1) % 3].id);
-            used.insert((a.min(b), a.max(b)));
-        }
-    }
-    let key = |a: u32, b: u32| (a.min(b), a.max(b));
-    for vs in slivers {
-        // Three consecutive boundary samples x -> y -> z, the sliver between the boundary
-        // and the chord x z. It is inside the face where the real triangles use the chord
-        // but neither boundary side (the boundary bends into the face there): without it the
-        // face would leave a hole the face across does not. Where they use a boundary side
-        // the sliver lies outside (a flat triangle across a straight run of the boundary).
-        let run = (0..3).find_map(|i| {
-            let (x, y, z) = (vs[i], vs[(i + 1) % 3], vs[(i + 2) % 3]);
-            if next_on_loop.contains(&(x.id, y.id)) && next_on_loop.contains(&(y.id, z.id)) {
-                Some((x, y, z))
-            } else if next_on_loop.contains(&(z.id, y.id)) && next_on_loop.contains(&(y.id, x.id)) {
-                Some((z, y, x))
-            } else {
-                None
+    if crossed.is_empty() {
+        // The outline's sides are all edges of the triangulation, so which triangles lie in the
+        // face follows from walking in from outside it: every side of the outline crossed
+        // changes between out and in. Exact however thin a triangle is (boundary samples
+        // straight up to round-off leave slivers along the outline, inside or outside it, and
+        // the face must have just those inside or its mesh does not close with the next
+        // face's). A side the outline runs along twice changes nothing.
+        let sides_out = |e: (usize, usize)| sides.get(&(e.0.min(e.1), e.0.max(e.1))).is_none_or(|n| n % 2 == 1);
+        let mut state: Vec<Option<bool>> = vec![None; cdt.num_all_faces()];
+        let mut todo = Vec::new();
+        for e in cdt.convex_hull() {
+            let flips = e.is_constraint_edge() && sides_out((e.from().index(), e.to().index()));
+            for t in [e.face(), e.rev().face()] {
+                if let Some(t) = t.as_inner()
+                    && state[t.index()].is_none()
+                {
+                    state[t.index()] = Some(flips);
+                    todo.push(t);
+                }
             }
-        });
-        let Some((x, y, z)) = run else { continue };
-        if used.contains(&key(x.id, z.id)) && !used.contains(&key(x.id, y.id)) && !used.contains(&key(y.id, z.id)) {
-            kept.push(vs);
+        }
+        while let Some(t) = todo.pop() {
+            let mine = state[t.index()] == Some(true);
+            for e in t.adjacent_edges() {
+                if let Some(n) = e.rev().face().as_inner()
+                    && state[n.index()].is_none()
+                {
+                    let flips = e.is_constraint_edge() && sides_out((e.from().index(), e.to().index()));
+                    state[n.index()] = Some(mine != flips);
+                    todo.push(n);
+                }
+            }
+        }
+        for tri in cdt.inner_faces() {
+            let vs = tri.vertices().map(|h| *h.data());
+            if state[tri.index()] == Some(true) && vs[0].id != vs[1].id && vs[1].id != vs[2].id && vs[0].id != vs[2].id {
+                kept.push(vs);
+            }
+        }
+    } else {
+        // Some sides are missing (they cross): only for a mesh that is made again, finer.
+        for tri in cdt.inner_faces() {
+            let vs = tri.vertices().map(|h| *h.data());
+            if vs[0].id != vs[1].id && vs[1].id != vs[2].id && vs[0].id != vs[2].id && bnd.inside((vs[0].uv + vs[1].uv + vs[2].uv) / 3.0) {
+                kept.push(vs);
+            }
         }
     }
     let pinches = pinch_corners(&polys, face.sense);

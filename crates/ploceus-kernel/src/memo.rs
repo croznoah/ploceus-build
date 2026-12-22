@@ -76,6 +76,42 @@ pub(crate) fn face_key(b: &Body, f: FaceId) -> FaceKey {
     (h.0, h.1)
 }
 
+/// A key for a whole body, exactly as it is stored (geometry, and which faces, edges and
+/// vertices meet, by number; not tags), and `with`.
+pub(crate) fn body_key(b: &Body, with: &[u64]) -> FaceKey {
+    let mut h = Both(0x4528_21e6_38d0_1377, 0xbe54_66cf_34e9_0c6c);
+    for f in 0..b.faces.len() {
+        let k = face_key(b, FaceId(f as u32));
+        h.write_u64(k.0);
+        h.write_u64(k.1);
+    }
+    for f in &b.faces {
+        h.write_usize(f.shell.ix());
+        for &l in &f.loops {
+            for &c in &b.loops[l.ix()].coedges {
+                h.write_u32(b.coedges[c.ix()].edge.0);
+                h.write_u8(b.coedges[c.ix()].forward as u8);
+            }
+        }
+    }
+    for e in &b.edges {
+        h.write_u32(e.start.0);
+        h.write_u32(e.end.0);
+        for x in [e.t0, e.t1, e.tol] {
+            x.fingerprint(&mut h);
+        }
+    }
+    for v in &b.vertices {
+        for x in [v.point.x, v.point.y, v.point.z, v.tol] {
+            x.fingerprint(&mut h);
+        }
+    }
+    for &x in with {
+        h.write_u64(x);
+    }
+    (h.0, h.1)
+}
+
 /// A table of per-face results, emptied when it grows past `max` entries.
 pub(crate) struct FaceMemo<V> {
     table: LazyLock<Mutex<HashMap<FaceKey, V>>>,

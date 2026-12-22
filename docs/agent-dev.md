@@ -216,12 +216,30 @@ only the kernel and replays them in parallel: no language, no evaluator, no desi
     scripts/lab --only <id|design|call|outcome text>      # one family or one case
     scripts/lab --accept       # the last full run becomes the base, once you have read it
 
+    scripts/lab --laws         # ~3 min: also checks volume(a+b) + volume(a*b) = volume(a) + volume(b), and the cut's
+
 It prints WORSE, SHAPE CHANGED (still valid, but another volume, area or face count), fixed,
 fails differently and slower, then one summary line; exit 1 if anything is worse or changed
 shape. Timings come from one loaded run: rerun a `slower` case with `--only` before believing it.
 Add new designs with `scripts/lab --record F.weave...`; `scripts/lab --help` has the rest. It is
 not a substitute for `scripts/check`: it knows nothing of the evaluator or of new operand shapes
 that an earlier operation now makes.
+
+### Why a boolean fails: loose ends
+
+The curves where two solids' faces meet close up in loops. `PLOCEUS_BOOL_DEBUG=1` prints a line
+`loose section end ...` for each vertex where one stops short, with the face pairs that meet
+there and how far the nearest edge, vertex and other section are. A gap of 1e-5 to 1e-2 mm is a
+crossing placed badly or a tiny piece not found; a large one is a whole branch missing; none at
+all points at the pieces' order round a vertex or at the mesh. `mend at ...` lines show the second
+try (`Fuse::mend`): the curve followed from each loose end in every pair of faces there.
+
+### Where the time goes: scripts/profile
+
+    scripts/profile F.weave... [--top N] [--stacks TEXT]
+
+samples builds on the Mac (about a minute for three designs) and lists the hottest functions,
+with their callers under `--stacks`.
 
 ## scripts/dev: hot reload
 

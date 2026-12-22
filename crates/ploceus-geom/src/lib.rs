@@ -2,6 +2,7 @@
 //!
 //! Units are millimetres and radians throughout.
 
+pub mod basis;
 pub mod curve;
 pub mod fingerprint;
 pub mod frame;

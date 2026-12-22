@@ -1,1 +1,1 @@
-refuses intersect/validate/invalid-body[edge:spline]
+valid

@@ -8,6 +8,7 @@
 //! A closed curve has the parameter domain [0, 2pi] and wraps around, like a circle, so the
 //! code that handles periodic curves handles it unchanged.
 
+use crate::basis::Basis;
 use crate::fingerprint::Fingerprint;
 use crate::frame::{Frame, Mirror};
 use crate::vec::{Vec2, Vec3, v3};
@@ -199,6 +200,12 @@ pub fn curve_derivs<P: Pt>(p: usize, knots: &[f64], ctrl: &[P], w: &[f64], t: f6
     let n = ctrl.len();
     let span = find_span(p, knots, n, t);
     let d = ders_basis(span, t, p, 2, knots);
+    combine(p, span, &d, ctrl, w)
+}
+
+/// The point and derivatives the basis functions `d` of span `span` give.
+#[inline(always)]
+fn combine<P: Pt>(p: usize, span: usize, d: &crate::basis::Ders, ctrl: &[P], w: &[f64]) -> [P; 3] {
     let mut a = [P::default(); 3];
     let mut ws = [0.0; 3];
     for j in 0..=p {
@@ -242,6 +249,28 @@ pub struct SplineCurve {
     pub tol: f64,
     /// (t, point) a few per span: seeds for projection, cheap bounds.
     samples: Vec<(f64, Vec3)>,
+    /// Balls round runs of `LUMP` samples: (centre, radius, longest step from a sample of it
+    /// to a neighbour). A nearest-point search looks only into those near enough.
+    lumps: Vec<(Vec3, f64, f64)>,
+    basis: Basis,
+}
+
+const LUMP: usize = 12;
+
+fn lumps(samples: &[(f64, Vec3)]) -> Vec<(Vec3, f64, f64)> {
+    let step = |i: usize, j: usize| samples[i].1.distance(samples[j].1);
+    (0..samples.len())
+        .step_by(LUMP)
+        .map(|from| {
+            let to = (from + LUMP).min(samples.len());
+            let (lo, hi) = samples[from..to].iter().fold((samples[from].1, samples[from].1), |(l, h), s| (l.min(s.1), h.max(s.1)));
+            let c = (lo + hi) * 0.5;
+            let r = samples[from..to].iter().map(|s| s.1.distance(c)).fold(0.0, f64::max);
+            let widest = (from..to).map(|k| step(k, k.saturating_sub(1)).max(step(k, (k + 1).min(samples.len() - 1)))).fold(0.0, f64::max);
+            // (A hair wider, for round-off here and where the curve is moved.)
+            (c, r * (1.0 + 1e-9) + 1e-9, widest * (1.0 + 1e-9) + 1e-9)
+        })
+        .collect()
 }
 
 impl SplineCurve {
@@ -249,7 +278,8 @@ impl SplineCurve {
         assert!(degree >= 1 && degree <= MAX_DEG, "spline degree {degree}");
         assert_eq!(knots.len(), ctrl.len() + degree + 1, "knot count");
         assert!(weights.is_empty() || weights.len() == ctrl.len());
-        let mut c = SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: Vec::new() };
+        let basis = Basis::new(degree, &knots, ctrl.len());
+        let mut c = SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: Vec::new(), lumps: Vec::new(), basis };
         if closed {
             let (a, b) = c.domain();
             assert!(a.abs() < 1e-12 && (b - TAU).abs() < 1e-9, "a closed spline runs over [0, 2pi]");
@@ -265,6 +295,7 @@ impl SplineCurve {
         }
         let (_, b) = c.domain();
         s.push((b, c.eval_raw(b)));
+        c.lumps = lumps(&s);
         c.samples = s;
         c
     }
@@ -367,8 +398,8 @@ impl SplineCurve {
     fn eval_raw(&self, t: f64) -> Vec3 {
         // As `curve_derivs(…)[0]`, without the derivatives.
         let p = self.degree;
-        let span = find_span(p, &self.knots, self.ctrl.len(), t);
-        let d = ders_basis(span, t, p, 0, &self.knots)[0];
+        let (span, d) = self.basis.at::<0>(t, &self.knots);
+        let d = d[0];
         let (mut a, mut w) = (Vec3::ZERO, 0.0);
         for (j, dj) in d.iter().enumerate().take(p + 1) {
             let i = span - p + j;
@@ -383,7 +414,8 @@ impl SplineCurve {
         self.eval_raw(self.wrap(t))
     }
     pub fn derivs(&self, t: f64) -> [Vec3; 3] {
-        curve_derivs(self.degree, &self.knots, &self.ctrl, &self.weights, self.wrap(t))
+        let (span, d) = self.basis.at::<2>(self.wrap(t), &self.knots);
+        combine(self.degree, span, &d, &self.ctrl, &self.weights)
     }
     pub fn deriv(&self, t: f64) -> Vec3 {
         self.derivs(t)[1]
@@ -393,12 +425,22 @@ impl SplineCurve {
     pub fn project(&self, p: Vec3) -> f64 {
         // Best few samples, each polished by Newton on (C - p) . C' = 0.
         let mut best: Vec<(f64, usize)> = Vec::with_capacity(4);
-        for (k, &(_, q)) in self.samples.iter().enumerate() {
-            let d = q.distance(p);
-            if best.len() < 3 || d < best[best.len() - 1].0 {
-                best.push((d, k));
-                best.sort_by(|a, b| a.0.total_cmp(&b.0));
-                best.truncate(3);
+        // (A full ball has at least three samples, so the nearest three lie no farther than
+        // its far side.)
+        let n = self.samples.len();
+        let away: Vec<f64> = self.lumps.iter().map(|l| l.0.distance(p)).collect();
+        let reach = self.lumps.iter().zip(&away).take(n / LUMP).map(|(l, a)| a + l.1).fold(f64::INFINITY, f64::min);
+        for (i, l) in self.lumps.iter().enumerate() {
+            if away[i] - l.1 > reach {
+                continue;
+            }
+            for k in i * LUMP..((i + 1) * LUMP).min(n) {
+                let d = self.samples[k].1.distance(p);
+                if best.len() < 3 || d < best[best.len() - 1].0 {
+                    best.push((d, k));
+                    best.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    best.truncate(3);
+                }
             }
         }
         let (a, b) = self.domain();
@@ -413,8 +455,11 @@ impl SplineCurve {
         // Not on the curve: the nearest samples may all lie on another part of it. Every
         // sample nearer than its neighbours that could still lead closer starts a search too.
         if out.0 > 1e-6 {
-            let n = self.samples.len();
             for k in 0..n {
+                let l = &self.lumps[k / LUMP];
+                if away[k / LUMP] - l.1 - l.2 >= out.0 {
+                    continue;
+                }
                 let q = self.samples[k].1;
                 let d = q.distance(p);
                 let (l, r) = (self.samples[k.saturating_sub(1)].1, self.samples[(k + 1).min(n - 1)].1);
@@ -588,6 +633,8 @@ impl SplineCurve {
             closed: self.closed,
             tol: self.tol,
             samples: self.samples.iter().map(|&(t, p)| (t, fr.to_world(p))).collect(),
+            lumps: self.lumps.iter().map(|&(c, r, step)| (fr.to_world(c), r, step)).collect(),
+            basis: self.basis.clone(),
         }
     }
     pub fn mirrored(&self, m: &Mirror) -> SplineCurve {
@@ -720,6 +767,8 @@ pub struct SplineSurface {
     pub base: Option<Arc<SplineSurface>>,
     /// Results of `project`, by the point's bits.
     memo: ProjMemo,
+    pub(crate) bu: Basis,
+    pub(crate) bv: Basis,
 }
 
 /// `project` is a pure function of the surface and the point, and the same points come back
@@ -801,7 +850,8 @@ impl SplineSurface {
         assert_eq!(kv.len(), nv + dv + 1);
         assert_eq!(ctrl.len(), nu * nv);
         assert!(weights.is_empty() || weights.len() == ctrl.len());
-        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default() };
+        let (bu, bv) = (Basis::new(du, &ku, nu), Basis::new(dv, &kv, nv));
+        let mut s = SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: Vec::new(), reach: Vec::new(), reach_most: 0.0, gnu: 0, gnv: 0, blocks: Vec::new(), base: None, memo: ProjMemo::default(), bu, bv };
         let us = sample_params(&s.ku, s.du, s.nu, 3);
         let vs = sample_params(&s.kv, s.dv, s.nv, 3);
         let mut g = Vec::with_capacity(us.len() * vs.len());
@@ -857,31 +907,63 @@ impl SplineSurface {
         (w(u, self.domain_u(), self.closed_u), w(v, self.domain_v(), self.closed_v))
     }
 
+    /// The control rows of the span at (u, v) summed along v: per row, the weighted points and
+    /// the weights, with their v-derivatives up to `ND`; and the basis functions along u.
+    #[inline(always)]
+    fn rows<const ND: usize, const R: usize>(&self, u: f64, v: f64) -> ([([Vec3; 3], [f64; 3]); R], crate::basis::Ders) {
+        let (su, bu) = self.bu.at::<ND>(u, &self.ku);
+        let (sv, bv) = self.bv.at::<ND>(v, &self.kv);
+        let mut rows = [([Vec3::ZERO; 3], [0.0; 3]); R];
+        for (i, r) in rows.iter_mut().enumerate().take(self.du + 1) {
+            let at = (su - self.du + i) * self.nv + sv - self.dv;
+            let ctrl = &self.ctrl[at..=at + self.dv];
+            if self.weights.is_empty() {
+                // (Cubics, nearly all there are: a fixed count, unrolled.)
+                if let Ok(c) = <&[Vec3; 4]>::try_from(ctrl) {
+                    for l in 0..=ND {
+                        let b = &bv[l];
+                        r.0[l] = v3(
+                            c[0].x * b[0] + c[1].x * b[1] + c[2].x * b[2] + c[3].x * b[3],
+                            c[0].y * b[0] + c[1].y * b[1] + c[2].y * b[2] + c[3].y * b[3],
+                            c[0].z * b[0] + c[1].z * b[1] + c[2].z * b[2] + c[3].z * b[3],
+                        );
+                    }
+                    continue;
+                }
+                for (j, &p) in ctrl.iter().enumerate() {
+                    for l in 0..=ND {
+                        r.0[l] = r.0[l] + p * bv[l][j];
+                    }
+                }
+            } else {
+                for (j, (&p, &w)) in ctrl.iter().zip(&self.weights[at..]).enumerate() {
+                    for l in 0..=ND {
+                        let f = w * bv[l][j];
+                        r.0[l] = r.0[l] + p * f;
+                        r.1[l] += f;
+                    }
+                }
+            }
+        }
+        (rows, bu)
+    }
+
     /// S and its partial derivatives: d[k][l] = d^(k+l) S / du^k dv^l for k + l <= 2.
     pub fn derivs(&self, u: f64, v: f64) -> [[Vec3; 3]; 3] {
+        if self.du == 3 { self.derivs_n::<4>(u, v) } else { self.derivs_n::<{ MAX_DEG + 1 }>(u, v) }
+    }
+
+    fn derivs_n<const R: usize>(&self, u: f64, v: f64) -> [[Vec3; 3]; 3] {
         let (u, v) = self.wrap(u, v);
-        let su = find_span(self.du, &self.ku, self.nu, u);
-        let sv = find_span(self.dv, &self.kv, self.nv, v);
-        let bu = ders_basis(su, u, self.du, 2, &self.ku);
-        let bv = ders_basis(sv, v, self.dv, 2, &self.kv);
+        let rational = !self.weights.is_empty();
+        let (rows, bu) = self.rows::<2, R>(u, v);
         let mut a = [[Vec3::ZERO; 3]; 3];
         let mut w = [[0.0; 3]; 3];
-        let rational = !self.weights.is_empty();
-        for i in 0..=self.du {
-            let ii = su - self.du + i;
-            for j in 0..=self.dv {
-                let jj = sv - self.dv + j;
-                let idx = ii * self.nv + jj;
-                let wi = if rational { self.weights[idx] } else { 1.0 };
-                let p = self.ctrl[idx] * wi;
-                for k in 0..3 {
-                    for l in 0..3 - k {
-                        let f = bu[k][i] * bv[l][j];
-                        if f != 0.0 {
-                            a[k][l] = a[k][l] + p * f;
-                            w[k][l] += wi * f;
-                        }
-                    }
+        for (i, r) in rows.iter().enumerate().take(self.du + 1) {
+            for k in 0..3 {
+                for l in 0..3 - k {
+                    a[k][l] = a[k][l] + r.0[l] * bu[k][i];
+                    w[k][l] += r.1[l] * bu[k][i];
                 }
             }
         }
@@ -911,28 +993,22 @@ impl SplineSurface {
 
     /// S and its first partial derivatives (S_u, S_v): cheaper than `derivs`.
     pub fn derivs1(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
+        if self.du == 3 { self.derivs1_n::<4>(u, v) } else { self.derivs1_n::<{ MAX_DEG + 1 }>(u, v) }
+    }
+
+    fn derivs1_n<const R: usize>(&self, u: f64, v: f64) -> (Vec3, Vec3, Vec3) {
         let (u, v) = self.wrap(u, v);
-        let su = find_span(self.du, &self.ku, self.nu, u);
-        let sv = find_span(self.dv, &self.kv, self.nv, v);
-        let bu = ders_basis(su, u, self.du, 1, &self.ku);
-        let bv = ders_basis(sv, v, self.dv, 1, &self.kv);
         let rational = !self.weights.is_empty();
+        let (rows, bu) = self.rows::<1, R>(u, v);
         let (mut a, mut au, mut av) = (Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
         let (mut w, mut wu, mut wv) = (0.0, 0.0, 0.0);
-        for i in 0..=self.du {
-            let ii = su - self.du + i;
-            for j in 0..=self.dv {
-                let idx = ii * self.nv + sv - self.dv + j;
-                let wi = if rational { self.weights[idx] } else { 1.0 };
-                let p = self.ctrl[idx] * wi;
-                let (f, fu, fv) = (bu[0][i] * bv[0][j], bu[1][i] * bv[0][j], bu[0][i] * bv[1][j]);
-                a = a + p * f;
-                au = au + p * fu;
-                av = av + p * fv;
-                w += wi * f;
-                wu += wi * fu;
-                wv += wi * fv;
-            }
+        for (i, r) in rows.iter().enumerate().take(self.du + 1) {
+            a = a + r.0[0] * bu[0][i];
+            au = au + r.0[0] * bu[1][i];
+            av = av + r.0[1] * bu[0][i];
+            w += r.1[0] * bu[0][i];
+            wu += r.1[0] * bu[1][i];
+            wv += r.1[1] * bu[0][i];
         }
         if !rational {
             return (a, au, av);
@@ -942,22 +1018,17 @@ impl SplineSurface {
     }
 
     pub fn eval(&self, u: f64, v: f64) -> Vec3 {
+        if self.du == 3 { self.eval_n::<4>(u, v) } else { self.eval_n::<{ MAX_DEG + 1 }>(u, v) }
+    }
+
+    fn eval_n<const R: usize>(&self, u: f64, v: f64) -> Vec3 {
         let (u, v) = self.wrap(u, v);
-        let su = find_span(self.du, &self.ku, self.nu, u);
-        let sv = find_span(self.dv, &self.kv, self.nv, v);
-        let bu = ders_basis(su, u, self.du, 0, &self.ku);
-        let bv = ders_basis(sv, v, self.dv, 0, &self.kv);
         let rational = !self.weights.is_empty();
+        let (rows, bu) = self.rows::<0, R>(u, v);
         let (mut a, mut w) = (Vec3::ZERO, 0.0);
-        for i in 0..=self.du {
-            let ii = su - self.du + i;
-            for j in 0..=self.dv {
-                let idx = ii * self.nv + sv - self.dv + j;
-                let wi = if rational { self.weights[idx] } else { 1.0 };
-                let f = bu[0][i] * bv[0][j] * wi;
-                a = a + self.ctrl[idx] * f;
-                w += f;
-            }
+        for (i, r) in rows.iter().enumerate().take(self.du + 1) {
+            a = a + r.0[0] * bu[0][i];
+            w += r.1[0] * bu[0][i];
         }
         if rational { a * (1.0 / w) } else { a }
     }
@@ -1078,10 +1149,63 @@ impl SplineSurface {
                 }
             }
         }
+        if out.0 > 1e-6 {
+            self.nearest_on_edges(p, &mut out);
+        }
         let (u, v) = self.wrap(out.1.x, out.1.y);
         Vec2 { x: u, y: v }
     }
 
+    /// A point of the surface's open edges nearer to `p` than `out`, if any. A search from a
+    /// sample beside such a point may slide inwards, down to a nearest point further off (a
+    /// loft's bottom edge under a side that leans over it): along the edge itself it cannot.
+    fn nearest_on_edges(&self, p: Vec3, out: &mut (f64, Vec2)) {
+        let sides = [(self.closed_u, 0, true), (self.closed_u, self.gnu - 1, true), (self.closed_v, 0, false), (self.closed_v, self.gnv - 1, false)];
+        for (closed, at, along_v) in sides {
+            if closed {
+                continue;
+            }
+            let n = if along_v { self.gnv } else { self.gnu };
+            let k = |m: usize| if along_v { at * self.gnv + m } else { m * self.gnv + at };
+            let dist = |m: usize| self.grid[k(m)].2.distance(p);
+            for m in 0..n {
+                let d = dist(m);
+                if d - self.reach[k(m)] >= out.0 || (m > 0 && dist(m - 1) < d) || (m + 1 < n && dist(m + 1) < d) {
+                    continue;
+                }
+                let (gu, gv, _) = self.grid[k(m)];
+                let uv = |t: f64| if along_v { (gu, t) } else { (t, gv) };
+                let par = |m: usize| if along_v { self.grid[k(m)].1 } else { self.grid[k(m)].0 };
+                // Half the slope of the squared distance along the edge.
+                let slope = |t: f64| {
+                    let (u, v) = uv(t);
+                    let (s, su, sv) = self.derivs1(u, v);
+                    (s - p).dot(if along_v { sv } else { su })
+                };
+                let (mut a, mut b) = (par(m.saturating_sub(1)), par((m + 1).min(n - 1)));
+                // The nearest point is an end of the edge, or where the slope turns upwards.
+                let t = if slope(a) >= 0.0 {
+                    a
+                } else if slope(b) <= 0.0 {
+                    b
+                } else {
+                    while b - a > 1e-15 * (1.0 + b.abs()) {
+                        let c = 0.5 * (a + b);
+                        if c <= a || c >= b {
+                            break;
+                        }
+                        if slope(c) < 0.0 { a = c } else { b = c }
+                    }
+                    0.5 * (a + b)
+                };
+                let (u, v) = uv(t);
+                let d = self.eval(u, v).distance(p);
+                if d < out.0 {
+                    *out = (d, Vec2 { x: u, y: v });
+                }
+            }
+        }
+    }
 
     /// Is the line from the surface at (u, v) to `p` square to the surface there (along each
     /// direction the point is free to move in)?
@@ -1303,6 +1427,8 @@ impl SplineSurface {
             blocks: self.blocks.iter().map(|&(c, r, i, j)| (fr.to_world(c), r, i, j)).collect(),
             base: None,
             memo: ProjMemo::default(),
+            bu: self.bu.clone(),
+            bv: self.bv.clone(),
         }
     }
 
@@ -1741,7 +1867,7 @@ mod tests {
 impl Fingerprint for SplineCurve {
     fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
         // `samples` are derived from the rest.
-        let SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: _ } = self;
+        let SplineCurve { degree, knots, ctrl, weights, closed, tol, samples: _, lumps: _, basis: _ } = self;
         degree.fingerprint(h);
         knots.fingerprint(h);
         ctrl.fingerprint(h);
@@ -1754,7 +1880,7 @@ impl Fingerprint for SplineCurve {
 impl Fingerprint for SplineSurface {
     fn fingerprint<H: std::hash::Hasher>(&self, h: &mut H) {
         // The sample grid and its blocks are derived from the rest.
-        let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _ } = self;
+        let SplineSurface { du, dv, ku, kv, nu, nv, ctrl, weights, closed_u, closed_v, tol, grid: _, reach: _, reach_most: _, gnu: _, gnv: _, blocks: _, base: _, memo: _, bu: _, bv: _ } = self;
         du.fingerprint(h);
         dv.fingerprint(h);
         ku.fingerprint(h);

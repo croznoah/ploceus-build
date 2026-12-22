@@ -6,7 +6,7 @@
 //! the same kinds of entities; or `valid` once the kernel builds it). Add one with
 //! `cargo run --profile iter -p ploceus-kernel --example replay -- <fixture> --promote <name>`.
 
-use ploceus_geom::{Frame, Vec3, v3};
+use ploceus_geom::{Curve, Frame, Surface, Vec3, v3};
 use ploceus_kernel::capture::{self, Call};
 use ploceus_kernel::snapshot::{self, Replay};
 use ploceus_kernel::*;
@@ -201,9 +201,21 @@ fn only_lost_topology_is_retried_as_a_near_touch() {
 /// whether the edge is really off its face or the surface's projection lost it.
 #[test]
 fn an_edge_off_its_face_names_the_edge_its_tolerance_and_the_distance() {
+    // Two lofts, one with a straight edge of a curved side bent 0.05 mm out of it.
     let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/loftloft_a001_409_off_surface");
     let fx = snapshot::load(&d).unwrap();
-    let Replay::Failed(e) = fx.replay() else { panic!("expected the known refusal") };
+    let (a, mut b) = (fx.operands[0].clone(), fx.operands[1].clone());
+    let uses = b.edge_uses();
+    let bent = (0..b.edges.len())
+        .find(|&i| matches!(b.edges[i].curve, Curve::Line { .. }) && uses[i].iter().any(|&c| matches!(b.surface_of(b.face_of_coedge(c)), Surface::Spline(_))))
+        .unwrap();
+    let (p, q) = (b.edges[bent].curve.eval(b.edges[bent].t0), b.edges[bent].curve.eval(b.edges[bent].t1));
+    let (half, sag) = (0.5 * p.distance(q), 0.05);
+    let r = (half * half + sag * sag) / (2.0 * sag);
+    let (along, out) = ((q - p).normalized(), v3(0.0, 0.0, 1.0));
+    b.edges[bent].curve = Curve::Circle { frame: Frame::new((p + q) * 0.5 - out * (r - sag), out.cross(along), out), radius: r };
+    (b.edges[bent].t0, b.edges[bent].t1) = (-(half / r).asin(), (half / r).asin());
+    let e = boolean(&a, &b, BoolOp::Union).unwrap_err();
     assert!(e.is(FaultKind::RebuildFace) && e.fault.stage == Stage::BuildSubfaces, "{e}");
     let edge = e.fault.entity("edge").expect("the edge that is off its face");
     assert_eq!(edge.body, Some(1), "{edge:?}");
