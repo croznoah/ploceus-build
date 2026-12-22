@@ -315,6 +315,7 @@ impl PartModel {
         }
         for t in &mut self.threads {
             t.origin = f.to_world(t.origin);
+            t.ridge = f.to_world(t.ridge);
             t.dir = f.dir_to_world(t.dir);
         }
         self.last_extent = None;
@@ -2571,6 +2572,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         }
         let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
         clashes += 1;
+        let fix = checks::step_fix(ev, i, j).unwrap_or_else(|| "parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)".to_string());
         ev.diags.push(
             Diag::warning(
                 "W0520",
@@ -2586,7 +2588,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
                 ),
                 spans[j],
             )
-            .fix("parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)"),
+            .fix(fix),
         );
     }
     (pairs, clashes)

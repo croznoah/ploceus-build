@@ -108,3 +108,19 @@ fn blend_sizes_may_be_ranges() {
     let FeatureOp::Dress { size, .. } = &p.features[2].op else { panic!() };
     assert_eq!(size.kind, ExprKind::Num { value: 1.0, unit: None });
 }
+
+#[test]
+fn clause_words_can_be_names() {
+    // In a part (a feature called `nut`) and in an assembly (a part called `screw`).
+    let src = "part screw {\n  nut = box(10, 10, h: 2)\n  b = cut hole(d: 1) on nut.top through\n}\npart lid {\n  a = box(1, 1, h: 1)\n}\nassembly {\n  lid with screw\n  mate screw.nut to lid.a\n}\n";
+    assert!(errors(src).is_empty(), "{:?}", errors(src));
+    let (file, _) = check(src);
+    let Item::Assembly { lines, .. } = &file.items[2] else { panic!() };
+    let name = |i: usize| lines[i].clauses[0].value.as_ref().map(|v| v.kind.clone());
+    assert_eq!(name(0), Some(ExprKind::Name("screw".into())));
+    assert!(name(1).is_some());
+    // The words still start clauses: `belt` here is not a part.
+    let (file, _) = check("part lid {\n  a = box(1, 1, h: 1)\n}\nassembly {\n  lid with belt lid\n}\n");
+    let Item::Assembly { lines, .. } = &file.items[1] else { panic!() };
+    assert_eq!(lines[0].clauses.len(), 2);
+}

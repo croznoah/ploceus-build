@@ -154,6 +154,11 @@ fn several_files() {
     assert!(first.len() == every.len() || first.is_empty(), "{first:?}");
     // Nothing changed: the whole design comes from the cache.
     all(&[], warm_and_fresh(&enc), "no change");
+    // Pictures and exports written beside the design are not something it reads.
+    for f in ["look.png", "lid.stl", "enclosure.3mf"] {
+        std::fs::write(work.join("enc").join(f), f).unwrap();
+    }
+    all(&[], warm_and_fresh(&enc), "writing pictures and exports beside it");
     // The lid's file: only the lid.
     edit(&work.join("enc/parts/lid.weave"), "chamfer edges(plate.top, plate) 0.8", "chamfer edges(plate.top, plate) 0.7");
     all(&["lid"], warm_and_fresh(&enc), "editing parts/lid.weave");

@@ -91,10 +91,10 @@ outcome() {
   local exe="$CARGO_TARGET_DIR/iter/ploceus" out err code res
   out="$state/run.out"; err="$state/run.err"
   if [ -n "$pattern" ]; then
-    PLOCEUS_NO_HISTORY=1 PLOCEUS_SIM_CACHE=off timeout "$run_timeout" "$exe" build "$file" >"$out" 2>"$err" </dev/null
+    PLOCEUS_NO_HISTORY=1 PLOCEUS_WARM=off PLOCEUS_SIM_CACHE=off timeout "$run_timeout" "$exe" build "$file" >"$out" 2>"$err" </dev/null
     if cat "$out" "$err" | grep -Eq -- "$pattern"; then res=match; else res=no-match; fi
   else
-    PLOCEUS_NO_HISTORY=1 PLOCEUS_SIM_CACHE=off timeout "$run_timeout" "$exe" classify "$file" >"$out" 2>"$err" </dev/null
+    PLOCEUS_NO_HISTORY=1 PLOCEUS_WARM=off PLOCEUS_SIM_CACHE=off timeout "$run_timeout" "$exe" classify "$file" >"$out" 2>"$err" </dev/null
     code=$?
     local line; line=$(grep '^PLOCEUS-CLASSIFY' "$out" | tail -1)
     if [ "$code" = 124 ]; then res=timeout
@@ -110,7 +110,7 @@ outcome() {
       esac
     else
       # A commit from before `ploceus classify`: the build's own words.
-      PLOCEUS_NO_HISTORY=1 timeout "$run_timeout" "$exe" build "$file" >"$out" 2>"$err" </dev/null
+      PLOCEUS_NO_HISTORY=1 PLOCEUS_WARM=off timeout "$run_timeout" "$exe" build "$file" >"$out" 2>"$err" </dev/null
       code=$?
       codes=$(grep -oE 'error\[E[0-9]{4}\]' "$out" | grep -oE 'E[0-9]{4}' | sort -u | paste -sd+)
       if [ "$code" = 124 ]; then res=timeout

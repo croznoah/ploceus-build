@@ -41,7 +41,8 @@ pub enum Spec {
     /// it), see `ploceus_kernel::loft_along`.
     /// `rail`: a guide curve the outline reaches all along (see `ploceus_kernel::loft_guided`).
     Loft { sections: Vec<(Profile, Vec3)>, smooth: bool, spine: Option<PathSpec>, rail: Option<PathSpec> },
-    Thread { d: f64, pitch: f64, len: f64, real: bool, size: String },
+    /// `mates`: the thread of another part it is turned to run in step with (part, feature).
+    Thread { d: f64, pitch: f64, len: f64, real: bool, size: String, mates: Option<(usize, String)> },
     /// `spline([x, y], …)` with one or two points: a smooth run inside a `polygon`.
     Run { pts: Vec<ploceus_geom::Vec2> },
     /// `text("…")`: see `crate::text`.
@@ -452,13 +453,25 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 Some((v, sp)) => return Err(err("E0576", format!("`real` is true or false, got {}", v.describe()), sp)),
                 None => false,
             };
-            a.finish(&["d", "pitch", "l", "h", "depth", "real"])?;
+            // `mates: base.thread`: the thread it screws into or onto.
+            let mates = match a.take(Some("mates"), None) {
+                Some((Value::Feature(crate::value::PartRef::Other(i), f), _)) => Some((i, f)),
+                Some((v, sp)) => {
+                    return Err(Fail::D(Diag::error("E0576", format!("`mates` names the thread on another part that this one screws into or onto, got {}", v.describe()), sp)
+                        .fix("write the part and its thread, that part standing above this one: `thread(d: 12, pitch: 1.75, l: 40, real: true, mates: base.thread)`")));
+                }
+                None => None,
+            };
+            if mates.is_some() && !real {
+                return Err(Fail::D(Diag::error("E0576", "`mates` turns a modelled thread to run in step with another; this one has no helix", s).fix("add `real: true`, or leave `mates` out")));
+            }
+            a.finish(&["d", "pitch", "l", "h", "depth", "real", "mates"])?;
             if !(pitch > 0.0 && d > 2.0 * pitch) {
                 return Err(Fail::D(Diag::error("E0576", format!("a thread of pitch {} needs a diameter over {}", trim(pitch), trim(2.0 * pitch)), s).fix(format!("use a finer pitch (under {}) or a wider thread", trim(d / 2.0)))));
             }
             let size = if size.is_empty() { format!("d{} pitch {}", trim(d), trim(pitch)) } else { size };
             let desc = format!("thread {size}{}", if real { " (modelled helix)" } else { " (cosmetic: no helix)" });
-            Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Thread { d, pitch, len: len.unwrap_or(0.0), real, size })), h: len, desc }))
+            Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Thread { d, pitch, len: len.unwrap_or(0.0), real, size, mates })), h: len, desc }))
         }
         _ => unreachable!(),
     })

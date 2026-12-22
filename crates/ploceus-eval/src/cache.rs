@@ -16,8 +16,8 @@
 //! Later in a build, results about whole bodies (is it valid, where is it thin, do two
 //! overlap) are kept the same way by the bodies' exact content ([`memo`]).
 //!
-//! The cache lives as long as the process: the app and `ploceus mcp` keep it between builds; a
-//! single `ploceus build` starts empty.
+//! The cache lives as long as the process: the app and `ploceus mcp` keep it between builds, and
+//! `ploceus build` hands its work to a helper process that stays (`warm` in ploceus-cli).
 
 use crate::reads::{Dep, Fp};
 use crate::{CheckReport, Ev, Model, PartModel};
@@ -137,8 +137,12 @@ pub(crate) fn mix(k: Key, with: &[Key], tag: &[u8]) -> Key {
     (h.0.finish(), h.1.finish())
 }
 
+/// What is written beside a design and never read by one: pictures, exports, notes. Left out of
+/// `listing`, or every `build --look` would leave a new file there and so forget every step.
+const NEVER_READ: &[&str] = &["png", "jpg", "jpeg", "svg", "pdf", "stl", "3mf", "obj", "gcode", "txt", "md", "log", "json", "html"];
+
 /// The name, size and time of every file in the folder but the design files (those are
-/// covered by their text). False: too many to list.
+/// covered by their text) and those no design reads. False: too many to list.
 fn listing(common: &mut Both, dir: Option<&std::path::Path>) -> bool {
     if let Some(d) = dir {
         let d = if d.as_os_str().is_empty() { std::path::Path::new(".") } else { d };
@@ -148,6 +152,9 @@ fn listing(common: &mut Both, dir: Option<&std::path::Path>) -> bool {
             let name = e.file_name().to_string_lossy().into_owned();
             // The design files themselves are covered by their text (and `use` lines).
             if name.ends_with(".weave") || name.starts_with('.') {
+                continue;
+            }
+            if name.rsplit_once('.').is_some_and(|(_, x)| NEVER_READ.contains(&x.to_ascii_lowercase().as_str())) {
                 continue;
             }
             let Ok(m) = e.metadata() else { continue };
@@ -395,7 +402,7 @@ pub(crate) fn surroundings(texts: &[&str], dir: Option<&std::path::Path>) -> Opt
         }
     }
     let printer = crate::printer::Printer { span: None, ..crate::printer::current() };
-    Some(Fp::new("surroundings").debug(&dir).debug(&printer).key((files.0.finish(), files.1.finish())).end())
+    Some(Fp::new("surroundings").debug(&dir).debug(&printer).int(crate::sim::fine() as usize).key((files.0.finish(), files.1.finish())).end())
 }
 
 // ---------------------------------------------------------------------------------------

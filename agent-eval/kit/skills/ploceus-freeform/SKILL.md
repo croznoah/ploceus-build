@@ -85,6 +85,8 @@ By default a thread is **cosmetic**: added, it is a plain cylinder at the major 
 - **Cosmetic**: the thread is made after printing or machining (a tap or die cuts it, or a self-tapping screw forms it in plastic). A hole for a metal screw is the usual case.
 - **`real: true`**: the printed part itself must screw onto or into another part: a bottle neck and its cap, a printed nut and bolt, a jar lid. This models the helical ISO thread (60-degree flanks, right hand). It takes a few seconds to build, and later features on that part take a little longer, so add it near the end. Cutting through it afterwards works (`mouth = cut cylinder(d: 14, depth: 40) on neck.top`).
 
+Two modelled threads mesh only when they are turned to match. Write `mates:` in the one lower down in the file: `spindle = add thread(d: 12, pitch: 1.75, l: 40, real: true, mates: base.nut) on journal.top`. The build turns it to run down the middle of the other's groove, and keeps it there when sizes change; do not search for a `spin` angle by hand. Same axis, same pitch, one added and one cut.
+
 Say in your answer which kind you chose and why.
 
 ```

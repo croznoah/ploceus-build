@@ -93,6 +93,27 @@ impl BallPlace {
 }
 
 impl Ev {
+    /// How far to turn the thread `t` about `axis` so it meshes with `feature` of part `other`.
+    fn in_step(&self, t: &crate::checks::ThreadRec, other: usize, feature: &str, axis: Vec3, span: Span) -> R<f64> {
+        let part = &self.parts[other];
+        let name = format!("{}.{feature}", part.name);
+        let bad = |m: String, fix: String| Fail::D(Diag::error("E0576", m, span).fix(fix));
+        let Some(o) = part.threads.iter().find(|o| o.feature == *feature && o.real) else {
+            return Err(bad(format!("`mates: {name}`: that is not a modelled thread"), format!("name a `thread(…, real: true)` of `{}`", part.name)));
+        };
+        if o.internal == t.internal {
+            let kind = if t.internal { "internal (cut)" } else { "external (added)" };
+            return Err(bad(format!("`mates: {name}`: both threads are {kind}, so neither screws into the other"), "one is added (the screw), the other cut (the hole)".to_string()));
+        }
+        if (o.pitch - t.pitch).abs() > 1e-6 {
+            return Err(bad(format!("`mates: {name}`: its pitch is {} mm and this one's {} mm, so they do not screw together", trim(o.pitch), trim(t.pitch)), format!("give both `pitch: {}`", trim(o.pitch))));
+        }
+        if !o.coaxial(t) {
+            return Err(bad(format!("`mates: {name}`: the two threads are not on one axis"), "place both on the same line: `mates` only turns a thread, it does not move it".to_string()));
+        }
+        Ok(t.out_of_step(o, axis))
+    }
+
     /// Build a part from its lines, whatever was built before.
     pub fn part(&mut self, p: &Part) -> PartModel {
         // `body = std.raspberry_pi_4b(…)`: a part from the standard library (see `stdparts`).
@@ -997,10 +1018,20 @@ impl Ev {
                 // going in (turned over about its x axis).
                 // A sweep or loft on a round face starts that much lower, so it meets it.
                 let sunk = if matches!(sh.kind, ShapeKind::Freeform(_)) && (t.round.is_some() || t.ball.is_some() || t.free.is_some()) && !cutting { Frame { origin: fr.origin - fr.z * sag, ..fr } } else { fr };
+                // Not on a face and not `along`: like an added shape and like a plain cutter,
+                // it stands at its point and reaches up +z.
+                let mut stands = if cutting && !fit && (on.is_some() || free) { fr.flipped() } else { sunk };
                 if let ShapeKind::Freeform(spec) = &sh.kind
-                    && let crate::freeform::Spec::Thread { d, pitch, len, real, size } = spec.as_ref()
+                    && let crate::freeform::Spec::Thread { d, pitch, len, real, size, mates } = spec.as_ref()
                 {
-                    pm.threads.push(crate::checks::ThreadRec::new(name, size, *d, *pitch, *real, cutting, &fr, sh.h.unwrap_or(*len)));
+                    // (Its ridge starts half a pitch up its axis, over the axis's x.)
+                    let rec = |f: &Frame| crate::checks::ThreadRec::new(name, size, *d, *pitch, *real, cutting, &fr, sh.h.unwrap_or(*len), f.to_world(v3(d / 2.0, 0.0, pitch / 2.0)));
+                    if let Some((other, feature)) = mates {
+                        let turn = self.in_step(&rec(&stands), *other, feature, stands.z, span)?;
+                        let (s, c) = turn.to_radians().sin_cos();
+                        stands = Frame { x: stands.x * c + stands.y * s, y: stands.y * c - stands.x * s, ..stands };
+                    }
+                    pm.threads.push(rec(&stands));
                 }
                 if let Some(spec) = crate::mech::spec_of(&sh.kind) {
                     pm.mechs.push(crate::mech::MechRec { feature: name.to_string(), spec: spec.clone(), cutting, frame: fr, span });
@@ -1008,9 +1039,7 @@ impl Ev {
                 // Sized where it lands: a nut trap's slot out to the edge, a hinge's groove.
                 let refit = crate::mech::refit(&sh.kind, pm.body.as_ref(), &fr, name, span)?;
                 let cb = refit.as_ref().unwrap_or(cb);
-                // Not on a face and not `along`: like an added shape and like a plain cutter,
-                // it stands at its point and reaches up +z.
-                cb.placed(&if cutting && !fit && (on.is_some() || free) { fr.flipped() } else { sunk })
+                cb.placed(&stands)
             } else if cutting {
                 let revolved = matches!(sh.kind, ShapeKind::Revolve { .. } | ShapeKind::Ball { .. } | ShapeKind::Dome { .. });
                 // Both a depth and `through`: the depth is dropped. Say so, the two ask for

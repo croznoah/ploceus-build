@@ -14,6 +14,7 @@
 //!   ploceus edit <file.weave> <op> <target> [text] [--then <op> <target> [text]]... [--dry-run]
 //!                                            change lines by name (replace, insert-after, insert-before,
 //!                                            append, delete, rename, set), then build
+//!   ploceus warm [status|stop]                 the helper that keeps builds warm between commands (see `warm`)
 //!   ploceus mcp                                MCP server on stdio: the agent's `build` tool (digest and views)
 //!   ploceus corpus | sweep-all | physical | seqfuzz | limits   validation at scale (see `validation`)
 
@@ -37,6 +38,7 @@ mod explain;
 mod reduce;
 mod validation;
 mod view;
+mod warm;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -47,7 +49,13 @@ fn main() -> ExitCode {
         print!("{text}");
         return ExitCode::SUCCESS;
     }
+    match args.first().map(String::as_str) {
+        Some(warm::SERVE) => return warm::serve(&args[1..]),
+        Some("warm") => return warm::command(&args[1..]),
+        _ => {}
+    }
     if args.first().is_some_and(|c| c == "mcp") {
+        warm::stays();
         return mcp::serve();
     }
     if args.first().is_some_and(|c| c == "bench") {
@@ -65,7 +73,7 @@ fn main() -> ExitCode {
         return code;
     }
     let (mut out, mut err) = (String::new(), String::new());
-    let code = cli(args, &mut out, &mut err);
+    let code = warm::cli(args, &mut out, &mut err);
     print!("{out}");
     eprint!("{err}");
     code
@@ -393,9 +401,8 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
         }
         "build" => {
             // `--sim fine`: every structural check runs fine FEA (slow; cached like the rest).
-            if args.windows(2).any(|w| w[0] == "--sim" && w[1] == "fine") {
-                ploceus_eval::sim::set_fine(true);
-            }
+            // (Set either way: a process that stays builds others after this one.)
+            ploceus_eval::sim::set_fine(args.windows(2).any(|w| w[0] == "--sim" && w[1] == "fine"));
             let mut model = ploceus_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
             let budget = ploceus_eval::fixes::default_budget(&model);
             ploceus_eval::fixes::verify(&mut model, &src, std::path::Path::new(path.as_str()).parent(), budget);
@@ -928,6 +935,7 @@ CLI COMMANDS
   ploceus inspire <keywords> out.png | ploceus search <keywords> | ploceus compare out.png a.weave b.weave
   ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...]
   ploceus docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]
+  ploceus warm [status|stop]   the background helper that makes the next build quick (PLOCEUS_WARM=off: none is kept)
   Validation (developers, not the design loop; corpus/README.md):
   ploceus corpus [--sample] [--record] [--baseline] [--update] [--jobs n]   build the corpus, valid/refused/failed/timeout
   ploceus sweep-all [--sample] [--record] [--baseline]   every ranged param of every corpus design, refusals with code + fix

@@ -85,6 +85,7 @@ FREEFORM (more: the ploceus-freeform and ploceus-sculpt skills)
   loft(circle(d:30), rect(20,20,r:4), h: 60, rail: path(..., smooth: true))   // shaped by a rail
   boss = add box(20, 15, h: 12) on base.top draft 3               // sides lean in (cuts: toward the floor)
   stud = add thread(M8, l: 20) on base.top                        // cosmetic; real: true for a printed thread
+  screw = add thread(d: 12, pitch: 1.75, l: 40, real: true, mates: base.nut) on head.top   // turned to mesh with it
   curl = bend(90 deg, toward: +z, r: 5, at: 30) | twist(45 deg, along: +z) | bulge(4) | pinch(3, from:, to:)
                                                                   // own line, no verb: the whole part
   cut text(\"HI\", size: 8, depth: 0.6) on mug.side at {angle: 0, z: 40}   // wrapped round a curved face

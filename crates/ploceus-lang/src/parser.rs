@@ -728,7 +728,7 @@ impl Parser {
                 out.push(Clause { kw, value: Some(Expr { kind: ExprKind::Words(vec![w]), span }) });
                 continue;
             }
-            let value = if self.at_line_end() || self.at_clause_word() || matches!(self.peek(), Tok::Str(_)) {
+            let value = if self.at_line_end() || (self.at_clause_word() && !self.at_name_after(&kw.name)) || matches!(self.peek(), Tok::Str(_)) {
                 None
             } else {
                 let first = self.expr()?;
@@ -764,6 +764,20 @@ impl Parser {
         matches!(self.peek().clone(), Tok::Ident(w) if self.is_clause_word(&w))
     }
 
+    /// Whether the clause word that comes next is a name after all, as the value of `kw`: a part
+    /// or feature may be called `screw`, `nut` or `belt` (`bar with screw`, `on nut.top`).
+    fn at_name_after(&mut self, kw: &str) -> bool {
+        let Tok::Ident(w) = self.peek().clone() else { return false };
+        // `screw.thread`: no clause word is followed by a dot.
+        if matches!(self.t.get(self.pos + 1).map(|t| &t.tok), Some(Tok::Sym("."))) {
+            return true;
+        }
+        // These name a part, so a part of the file by that name is what is meant.
+        self.in_assembly
+            && matches!(kw, "with" | "follows" | "on" | "gear" | "belt" | "cam")
+            && self.t.windows(2).any(|p| matches!((&p[0].tok, &p[1].tok), (Tok::Ident(a), Tok::Ident(b)) if a == "part" && *b == w))
+    }
+
     fn assembly(&mut self) -> PResult<Item> {
         let start = self.bump().span;
         self.expect_sym("{", "to start the assembly")?;
@@ -785,7 +799,7 @@ impl Parser {
                 // `mate lid.rim to base.rim`, `align pcb.mount to box.pilots`: the line's word is
                 // its first clause, with what moves as its value.
                 let mut clauses = Vec::new();
-                if (subject.name == "mate" || subject.name == "align") && !self.at_line_end() && !self.at_clause_word() {
+                if (subject.name == "mate" || subject.name == "align") && !self.at_line_end() && (!self.at_clause_word() || self.at_name_after(&subject.name)) {
                     let value = self.expr()?;
                     if let Tok::Ident(w) = self.peek().clone()
                         && !self.is_clause_word(&w)

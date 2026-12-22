@@ -39,13 +39,33 @@ pub(crate) struct ThreadRec {
     pub origin: Vec3,
     pub dir: Vec3,
     pub len: f64,
+    /// A point on the middle of its ridge (or groove): with the axis and pitch, how it is turned.
+    pub ridge: Vec3,
 }
 
 impl ThreadRec {
-    pub fn new(feature: &str, size: &str, d: f64, pitch: f64, real: bool, internal: bool, frame: &Frame, len: f64) -> ThreadRec {
+    pub fn new(feature: &str, size: &str, d: f64, pitch: f64, real: bool, internal: bool, frame: &Frame, len: f64, ridge: Vec3) -> ThreadRec {
         // An added thread stands out of its face; a cut one goes in.
         let dir = if internal { -frame.z } else { frame.z };
-        ThreadRec { feature: feature.to_string(), size: size.to_string(), d, pitch, real, internal, origin: frame.origin, dir, len }
+        ThreadRec { feature: feature.to_string(), size: size.to_string(), d, pitch, real, internal, origin: frame.origin, dir, len, ridge }
+    }
+
+    /// Whether the two share an axis (either way round).
+    pub fn coaxial(&self, other: &ThreadRec) -> bool {
+        let off = other.origin - self.origin;
+        self.dir.dot(other.dir).abs() > 0.999 && (off - self.dir * off.dot(self.dir)).length() < 0.5
+    }
+
+    /// How far this thread has to turn about `axis` (its own, either way round), in degrees from
+    /// 0 to 360, for its ridge to run down the middle of `other`'s groove. (Every thread is right
+    /// handed, and a right-hand helix is one from either end.)
+    pub fn out_of_step(&self, other: &ThreadRec, axis: Vec3) -> f64 {
+        let f = Frame::from_normal(other.origin, axis);
+        let start = |t: &ThreadRec| {
+            let q = f.to_local(t.ridge);
+            q.z / t.pitch - q.y.atan2(q.x) / std::f64::consts::TAU
+        };
+        (start(self) - start(other)).rem_euclid(1.0) * 360.0
     }
 }
 
@@ -988,13 +1008,31 @@ pub(crate) fn thread_pairs(ev: &mut Ev, file: &File) -> Vec<crate::Note> {
     notes
 }
 
+/// Two parts whose modelled threads screw together but as modelled run into each other, turned
+/// out of step: what to write so they mesh. (`j` stands below `i` in the design, so its line can
+/// name `i`'s thread.)
+pub(crate) fn step_fix(ev: &Ev, i: usize, j: usize) -> Option<String> {
+    let (pi, pj) = (&ev.parts[i], &ev.parts[j]);
+    let (a, b) = pi.threads.iter().flat_map(|a| pj.threads.iter().map(move |b| (a, b))).find(|(a, b)| {
+        a.real && b.real && a.internal != b.internal && (a.pitch - b.pitch).abs() < 1e-6 && a.coaxial(b)
+    })?;
+    let turn = b.out_of_step(a, b.dir);
+    // (In step within a few degrees: they meet for another reason.)
+    if !(4.0..=356.0).contains(&turn) {
+        return None;
+    }
+    Some(format!(
+        "the two threads are {} degrees out of step: add `mates: {}.{}` inside the `thread(…)` of `{}.{}`, which turns it to mesh and keeps it meshed when sizes change",
+        trim(turn.min(360.0 - turn).round()), pi.name, a.feature, pj.name, b.feature
+    ))
+}
+
 /// Whether parts `i` and `j` are joined by threads on a common axis (they come apart by
 /// unscrewing, not in a straight line).
 pub(crate) fn screwed(ev: &Ev, i: usize, j: usize) -> bool {
     ev.parts[i].threads.iter().any(|a| {
         ev.parts[j].threads.iter().any(|b| {
-            let off = b.origin - a.origin;
-            a.internal != b.internal && a.dir.dot(b.dir).abs() > 0.999 && (off - a.dir * off.dot(a.dir)).length() < 0.5
+            a.internal != b.internal && a.coaxial(b)
         })
     })
 }

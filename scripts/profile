@@ -28,7 +28,7 @@ sh = ["set -e", "cargo build -q --profile iter -p ploceus-cli", 'd=$(mktemp -d)'
 for i, f in enumerate(args):
     text = base64.b64encode(open(f, "rb").read()).decode()
     sh += [f"echo {text} | base64 -d > $d/{i}.weave",
-           f"PLOCEUS_NO_HISTORY=1 target/iter/ploceus build $d/{i}.weave > /dev/null 2>&1 & p=$!",
+           f"PLOCEUS_NO_HISTORY=1 PLOCEUS_WARM=off target/iter/ploceus build $d/{i}.weave > /dev/null 2>&1 & p=$!",
            f"sample $p 60 1 -mayDie -file $d/{i}.txt > /dev/null 2>&1 || true", "wait $p || true",
            f"echo '@@@ {i}'", f"cat $d/{i}.txt"]
 sh.append('rm -r "$d"')

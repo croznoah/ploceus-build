@@ -248,6 +248,15 @@ fn r1(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
 
+/// A ratio to show: two decimals, or three figures of a small one (0.00486).
+fn ratio(x: f64) -> f64 {
+    if x == 0.0 || x.abs() >= 0.1 {
+        return r2(x);
+    }
+    let k = 10f64.powi(2 - x.abs().log10().floor() as i32);
+    (x * k).round() / k
+}
+
 fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
@@ -771,6 +780,22 @@ fn meet(a: Swept, pose_a: &Frame, b: Swept, pose_b: &Frame) -> bool {
     crate::checks::meshes_may_overlap_posed(a.solid.bvh(), pose_a, b.solid.bvh(), pose_b)
 }
 
+/// How much two parts with modelled threads share, by their meshes; `None` when that is little
+/// (or either has no such thread) and only the exact solids can say. Jammed threads cross all
+/// along their helixes: the exact solid they share takes seconds, at every step of a sweep.
+fn threads_share(a: Swept, pose_a: &Frame, b: Swept, pose_b: &Frame) -> Option<f64> {
+    let threaded = |s: Swept| s.solid.body.faces.iter().any(|f| f.tag.role.starts_with("flank("));
+    if !threaded(a) || !threaded(b) {
+        return None;
+    }
+    let ((alo, ahi), (blo, bhi)) = (posed(&a.solid.body, pose_a).bounds()?, posed(&b.solid.body, pose_b).bounds()?);
+    let (lo, hi) = (alo.max(blo), ahi.min(bhi));
+    if hi.x <= lo.x || hi.y <= lo.y || hi.z <= lo.z {
+        return None;
+    }
+    crate::mech::sampled_overlap_where(a.solid.bvh(), b.solid.bvh(), lo, hi, 40, |p| pose_a.to_local(p), |p| pose_b.to_local(p)).map(|s| s.0).filter(|v| *v >= 1.0)
+}
+
 /// Every run of `vals` where the two parts overlap, each placed by its own pose at a value.
 fn sweep(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync)) -> Vec<Run> {
     // Everything `runs` reads: the two solids and their names, where each step puts them, and
@@ -785,18 +810,36 @@ fn sweep(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Syn
         }
         h.end()
     };
-    crate::cache::memo(key, || runs(vals, j, a, pose_a, b, pose_b))
+    crate::cache::memo(key, || runs(vals, j, a, pose_a, b, pose_b, true))
+}
+
+/// What two parts share at one step of a sweep.
+enum Step {
+    /// As `overlap_moving`.
+    Exact((f64, Vec3, f64, Body)),
+    /// The volume by `threads_share`.
+    Sampled(f64),
 }
 
 /// The steps of a [`sweep`] do not depend on each other, so they are worked out on all cores.
-fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync)) -> Vec<Run> {
-    let found = ploceus_kernel::par::map(vals, |&v| {
+fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync), sample: bool) -> Vec<Run> {
+    let exact = |v: f64| overlap_moving(&posed(&a.solid.body, &pose_a(v)), &posed(&b.solid.body, &pose_b(v)), j);
+    // Each step's share, exact, or sampled for threads that run into each other.
+    let found: Vec<Option<Step>> = ploceus_kernel::par::map(vals, |&v| {
         let (pa, pb) = (pose_a(v), pose_b(v));
         if !meet(a, &pa, b, &pb) {
             return None;
         }
-        overlap_moving(&posed(&a.solid.body, &pa), &posed(&b.solid.body, &pb), j)
+        match sample.then(|| threads_share(a, &pa, b, &pb)).flatten() {
+            Some(vol) => Some(Step::Sampled(vol)),
+            None => exact(v).map(Step::Exact),
+        }
     });
+    let volume = |k: usize| match &found[k] {
+        Some(Step::Sampled(v)) => *v,
+        Some(Step::Exact(hit)) => hit.0,
+        None => 0.0,
+    };
     let mut runs: Vec<Run> = Vec::new();
     let mut k = 0;
     while k < vals.len() {
@@ -807,13 +850,26 @@ fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync
         let from = k;
         let (mut worst, mut thin) = (k, 0.0f64);
         while let Some(Some(hit)) = found.get(k) {
-            thin = thin.max(hit.2);
-            if hit.0 > found[worst].as_ref().map_or(0.0, |w| w.0) {
+            if let Step::Exact(hit) = hit {
+                thin = thin.max(hit.2);
+            }
+            if volume(k) > volume(worst) {
                 worst = k;
             }
             k += 1;
         }
-        let Some((vol, c, _, common)) = &found[worst] else { continue };
+        // The worst step is told exactly. (Threads that only touch, all along, can look to the
+        // samples as if they shared something: then every step is asked exactly.)
+        let known;
+        let (vol, c, common) = match &found[worst] {
+            Some(Step::Exact(hit)) => (&hit.0, &hit.1, &hit.3),
+            _ => {
+                let Some(hit) = exact(vals[worst]) else { return self::runs(vals, j, a, pose_a, b, pose_b, false) };
+                known = hit;
+                thin = thin.max(known.2);
+                (&known.0, &known.1, &known.3)
+            }
+        };
         // Named only at the worst step of the run: it is the one reported.
         let at = contacts(common, &posed(&a.solid.body, &pose_a(vals[worst])), &posed(&b.solid.body, &pose_b(vals[worst])), a.name, b.name);
         runs.push((from, k - 1, *vol, *c, thin, at));
@@ -824,7 +880,7 @@ fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync
 /// Whether the mover placed at each pose overlaps the one that stays.
 fn meets_at(mover: Swept, still: Swept, poses: &[Frame]) -> Vec<bool> {
     let key = |p: &Frame| Fp::new("meets").key(mover.solid.key()).key(still.solid.key()).of(p).end();
-    crate::cache::memo_all(poses, key, |p| meet(mover, p, still, &Frame::WORLD) && overlap(&mover.solid.body.placed(p), &still.solid.body).is_some())
+    crate::cache::memo_all(poses, key, |p| meet(mover, p, still, &Frame::WORLD) && (threads_share(mover, p, still, &Frame::WORLD).is_some() || overlap(&mover.solid.body.placed(p), &still.solid.body).is_some()))
 }
 
 /// Moved straight along each way out, how far `a` gets before it meets `b`: the way it gets
@@ -1190,7 +1246,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
                         let (lo, hi) = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x.1), h.max(x.1)));
                         format!("`{}` pushed by it as a cam, {}..{} mm", f.part, trim(r2(lo)), trim(r2(hi)))
                     }
-                    None => format!("`{}` following at {}x", f.part, trim(r2(*r))),
+                    None => format!("`{}` following at {}x", f.part, ratio(*r)),
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
@@ -1515,8 +1571,8 @@ fn in_place_faults(parts: &[(&String, &Body)], bed: f64) -> Vec<String> {
     out
 }
 
-fn samples(b: &Body) -> (crate::checks::Bvh, Vec<Vec3>) {
-    let m = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.05, max_angle: 0.3 });
+fn samples(b: &Body, chord_tol: f64) -> (crate::checks::Bvh, Vec<Vec3>) {
+    let m = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol, max_angle: 0.3 });
     let mut out = Vec::new();
     for t in &m.triangles {
         let [a, b, c] = t.map(|i| m.positions[i as usize]);
@@ -1533,6 +1589,10 @@ fn samples(b: &Body) -> (crate::checks::Bvh, Vec<Vec3>) {
     }
     (crate::checks::Bvh::new(m), out)
 }
+
+/// The chord error of the meshes a close fit is asked of: half of how far inside a part its
+/// samples are taken, so parts that do not overlap never seem to block each other.
+const FIT_CHORD: f64 = 0.01;
 
 /// Does `a` moving along `d` run into `b`? Points of `a` cast forward onto `b`'s mesh, points
 /// of `b` cast backward onto `a`'s (vertex-ray blocking test on samples of both surfaces).
@@ -1589,7 +1649,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             if ev.diags.iter().any(|g| g.code == "W0520" && g.message.contains(&format!("`{na}`")) && g.message.contains(&format!("`{nb}`"))) {
                 continue;
             }
-            let meshed = || (made[i].get_or_init(|| samples(a)), made[j].get_or_init(|| samples(b)));
+            let meshed = || (made[i].get_or_init(|| samples(a, 0.05)), made[j].get_or_init(|| samples(b, 0.05)));
             // Straight out along x, y or z, or along the axes of either part's features (a phone
             // leaning in a slot cut tilted comes out along the slot).
             let own = |k: usize| -> Vec<Vec3> {
@@ -1617,7 +1677,14 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 || ask("free"),
                 || {
                     let ((ta, sa), (tb, sb)) = meshed();
-                    tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb))
+                    if tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
+                        return true;
+                    }
+                    // A close fit (a bearing 0.01 mm loose on its shaft): meshes this coarse cut
+                    // further into it than the parts are apart. Asked again of meshes whose
+                    // chords stay nearer the surface than the points taken inside it.
+                    let ((ta, sa), (tb, sb)) = (samples(a, FIT_CHORD), samples(b, FIT_CHORD));
+                    tries.iter().any(|&d| !blocked(&ta, &sa, &tb, &sb, d, ba, bb))
                 },
             );
             if free {

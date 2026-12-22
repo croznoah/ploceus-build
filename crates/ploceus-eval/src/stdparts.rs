@@ -215,6 +215,7 @@ pub(crate) fn move_part(pm: &mut PartModel, by: &Frame) {
     }
     for t in &mut pm.threads {
         t.origin = by.to_world(t.origin);
+        t.ridge = by.to_world(t.ridge);
         t.dir = by.dir_to_world(t.dir);
     }
     pm.last_extent = None;

@@ -1746,7 +1746,6 @@ pub(crate) fn sampled_overlap(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, 
 /// As `sampled_overlap` on an `n`³ grid, with `a` turned by `turn.1` radians about the z axis of
 /// the frame `turn.0`.
 fn sampled_overlap_turned(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: Vec3, hi: Vec3, n: usize, turn: Option<(Frame, f64)>) -> Option<(f64, Vec3, Vec3)> {
-    let size = hi - lo;
     let back = |p: Vec3| match turn {
         Some((fr, a)) => {
             let q = fr.to_local(p);
@@ -1755,6 +1754,13 @@ fn sampled_overlap_turned(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: 
         }
         None => p,
     };
+    sampled_overlap_where(ta, tb, lo, hi, n, back, |p| p)
+}
+
+/// As `sampled_overlap` on an `n`³ grid; `back_a` and `back_b` take a point of the box to where
+/// it is in each mesh as it was made.
+pub(crate) fn sampled_overlap_where(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: Vec3, hi: Vec3, n: usize, back_a: impl Fn(Vec3) -> Vec3 + Sync, back_b: impl Fn(Vec3) -> Vec3 + Sync) -> Option<(f64, Vec3, Vec3)> {
+    let size = hi - lo;
     let step = v3(size.x / n as f64, size.y / n as f64, size.z / n as f64);
     // A skew ray so it does not run along faces or edges of either mesh.
     let dir = v3(0.5773, 0.6123, 0.5401).normalized();
@@ -1769,7 +1775,7 @@ fn sampled_overlap_turned(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: 
         for j in 0..n {
             for k in 0..n {
                 let p = lo + v3((i as f64 + 0.5) * step.x, (j as f64 + 0.5) * step.y, (k as f64 + 0.5) * step.z);
-                if inside(tb, p) && inside(ta, back(p)) {
+                if inside(tb, back_b(p)) && inside(ta, back_a(p)) {
                     count += 1;
                     blo = v3(blo.x.min(p.x), blo.y.min(p.y), blo.z.min(p.z));
                     bhi = v3(bhi.x.max(p.x), bhi.y.max(p.y), bhi.z.max(p.z));

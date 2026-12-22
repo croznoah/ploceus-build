@@ -83,7 +83,7 @@ pub fn run(args: &[String], o: &mut String, ew: &mut String) -> ExitCode {
             if dry {
                 return ExitCode::SUCCESS;
             }
-            crate::cli(vec!["build".into(), file.clone()], o, ew)
+            crate::warm::cli(vec!["build".into(), file.clone()], o, ew)
         }
         Err(e) => {
             ew.push_str(&format!("not edited: {e}\n"));

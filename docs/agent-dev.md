@@ -159,6 +159,18 @@ records what each step looked up; a lookup that bypasses it would give a stale p
 cargo run --release -p ploceus-eval --example edits -- --per 4 --verify examples/*.weave
 ```
 
+### The warm helper: timing a cold build
+
+`ploceus build`, `render`, `probe`, `drawing` and `edit` hand their work to a helper process the
+first of them starts (`ploceus-cli/src/warm.rs`), so a second build is not a cold one. To time or
+debug a build by itself set `PLOCEUS_WARM=off` (`PLOCEUS_NO_CACHE=1`, `PLOCEUS_TIMES=1` and every
+other debugging variable do it too; the scripts here set it). Each newly built binary gets a
+helper of its own, and an old one ends after 15 idle minutes, or with `ploceus warm stop`.
+`tests/warm.rs` checks that warm and cold print the same. What a design's folder holds is part
+of a step's key except for files no design reads (`cache::NEVER_READ`): a new kind of file that
+designs can read must not be in that list. A process-wide switch that changes results (as
+`--sim fine`) must be in `cache::surroundings`.
+
 `quick` diffs against the merge base with the main checkout's branch (`--base REF` to pick
 another), counting uncommitted and untracked files. A change under `examples/`, `corpus/` or
 `agent-eval/` tests ploceus-eval and ploceus-cli; `scripts/` tests ploceus-cli (its `dev_tools`

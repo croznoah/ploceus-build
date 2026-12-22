@@ -308,7 +308,7 @@ def run_design(tid, fp, exes, abort):
         return dict(res, status="error", detail="no ploceus binary was built")
     if not os.path.exists(path):
         return dict(res, status="error", detail=f"{tid} does not exist")
-    env = {"PLOCEUS_NO_HISTORY": "1", "PLOCEUS_SIM_CACHE": "off", "RUST_BACKTRACE": "0"}
+    env = {"PLOCEUS_NO_HISTORY": "1", "PLOCEUS_WARM": "off", "PLOCEUS_SIM_CACHE": "off", "RUST_BACKTRACE": "0"}
     r = run_child([ploceus, "build", os.path.basename(path)], os.path.dirname(path), DESIGN_TIMEOUT, env, abort)
     res.update(wall=round(r["wall"], 3), cpu=round(r["cpu"], 3), code=r["code"])
     if r["aborted"]:

@@ -96,6 +96,11 @@ pub fn reduced_only() -> bool {
     REDUCED_ONLY.load(Ordering::Relaxed)
 }
 
+/// Whether [`set_fine`] is on.
+pub(crate) fn fine() -> bool {
+    FINE.load(Ordering::Relaxed)
+}
+
 /// Make every structural check in this process ask for the fine tier (`ploceus build --sim fine`).
 pub fn set_fine(on: bool) {
     FINE.store(on, Ordering::Relaxed);
