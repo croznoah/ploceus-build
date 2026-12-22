@@ -278,6 +278,14 @@ class SidecarTest(unittest.IsolatedAsyncioTestCase):
         o = self.clients[1].opts
         self.assertEqual((o.resume, o.effort, o.model), ("sess-1", "xhigh", "opus"))
 
+    async def test_default_effort_is_the_clis_own(self):
+        await self.send("one", "u1", effort="default")
+        self.assertIsNone(self.clients[0].opts.effort)
+        await self.clients[0].inbox.put(result(["u1"]))
+        await self.settle()
+        await self.send("two", "u2", effort="max")
+        self.assertEqual(self.clients[1].opts.effort, "max")
+
     async def test_resume_from_the_app(self):
         await self.send("again", "u1", resume="sess-old")
         self.assertEqual(self.clients[0].opts.resume, "sess-old")
@@ -545,6 +553,14 @@ class CliTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answers, {"p1": "yes", "p2": "no"})
         # It runs beside the design, not in it.
         self.assertFalse(Path(self.got("session/new")[0]["cwd"]).is_relative_to(self.dir / "design"))
+
+    async def test_antigravity_goes_back_to_its_usual_effort(self):
+        a = self.agent(antigravity, antigravity.Antigravity, self.acp())
+        await self.send(a, "a box", "u1")
+        await self.until("result")
+        a.options["thought_level"]["currentValue"] = "low"  # (the fake does not answer with options)
+        await a.adopt({"effort": "default"})
+        self.assertEqual([p["value"] for p in self.got("session/set_config_option")], ["low", "high"])
 
     async def test_antigravity_goes_on_under_a_steering_message(self):
         a = self.agent(antigravity, antigravity.Antigravity, self.acp(**{"session/prompt": []}))

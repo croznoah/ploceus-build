@@ -12,7 +12,8 @@ App -> sidecar
      "model": "codex:gpt-6.2-sol", "effort": "medium", "resume": "codex:<session>", "history": "...",
      "attachments": [{"name": "...", "path": "...", "preview": null}]}
         A message. `model` is "<provider>:<model>" ("codex:" is that provider's own default). The
-        first one (or one after the settings changed) connects; one sent while the agent works
+        first one (or one after the settings changed) connects; `effort` is one the model
+        lists, or "default" for one that lists none; one sent while the agent works
         steers it. `history` is what the chat said so far, for a session that starts new: another
         provider's, or in place of one that is gone.
     {"type": "interrupt"}      stop the turn
@@ -27,7 +28,8 @@ Sidecar -> app
     {"type": "hello"}                                               it started
     {"type": "provider", "id": "codex", "name": "Codex", "install": "https://...", "installed": true,
      "version": "0.179.0", "signed_in": true, "account": "ChatGPT Plus", "problem": null,
-     "models": [{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "default": false, "efforts": ["low"]}]}
+     "models": [{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "default": false, "efforts": ["low"], "default_effort": "low"}]}
+        (efforts: null where the CLI does not say; [] where the model has none to choose)
     {"type": "login", "provider": "claude", "state": "started"}
     {"type": "login", "provider": "claude", "state": "waiting", "url": "https://...",
      "takes_code": true, "open": false}     (open: the app is to open it; else the CLI did)

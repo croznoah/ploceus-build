@@ -100,7 +100,7 @@ async def status() -> dict:
         return {**out, "problem": "Name at least one model to use from this endpoint."}
     if names and (gone := [i for i in ids if i not in names and not i.startswith("~")]):
         return {**out, "problem": f"The endpoint doesn't list {gone[0]}. Check the model's name."}
-    return {**out, "signed_in": True, "models": [{"id": i, "label": names.get(i, i), "default": n == 0, "efforts": []} for n, i in enumerate(ids)]}
+    return {**out, "signed_in": True, "models": [{"id": i, "label": names.get(i, i), "default": n == 0, "efforts": None} for n, i in enumerate(ids)]}
 
 
 def Login():

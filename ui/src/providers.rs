@@ -25,6 +25,10 @@ pub struct Model {
     pub label: String,
     /// The CLI's own first choice.
     pub default: bool,
+    /// The efforts it can run with; none where its CLI does not say.
+    pub efforts: Option<Vec<String>>,
+    /// The effort it runs with when none is asked for, where the CLI says.
+    pub usual_effort: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -114,7 +118,7 @@ impl Providers {
             problem: String::new(),
             install: String::new(),
             // Until its CLI says what it offers.
-            models: models.iter().enumerate().map(|(i, (m, l))| Model { id: format!("{id}:{m}"), label: l.to_string(), default: i == 0 }).collect(),
+            models: models.iter().enumerate().map(|(i, (m, l))| Model { id: format!("{id}:{m}"), label: l.to_string(), default: i == 0, efforts: None, usual_effort: None }).collect(),
         };
         let mut s = Self {
             list: vec![
@@ -138,7 +142,9 @@ impl Providers {
         if fake {
             for ev in [
                 json!({"type": "provider", "id": "claude", "installed": true, "version": "2.1.356", "signed_in": true, "account": "Claude Max",
-                       "models": [{"id": "sonnet", "label": "Sonnet", "resolved": "claude-sonnet-5-5", "default": true}, {"id": "opus", "label": "Opus", "resolved": "claude-opus-5-5"}]}),
+                       "models": [{"id": "opus", "resolved": "claude-opus-5-5", "efforts": ["low", "medium", "high", "xhigh", "max"]},
+                                  {"id": "sonnet", "resolved": "claude-sonnet-5-5", "default": true, "efforts": ["low", "medium", "high", "xhigh", "max"]},
+                                  {"id": "haiku", "resolved": "claude-haiku-5-5", "efforts": []}]}),
                 json!({"type": "provider", "id": "codex", "installed": true, "version": "0.179.0", "signed_in": false}),
                 json!({"type": "provider", "id": "antigravity", "installed": false, "install": "https://antigravity.google"}),
             ] {
@@ -161,6 +167,26 @@ impl Providers {
     /// A model's name for people, by its full id or by the CLI's own name for it.
     pub fn label(&self, model: &str) -> Option<&str> {
         self.list.iter().flat_map(|p| &p.models).find(|m| m.id == model || m.id.split_once(':').is_some_and(|(_, m)| m == model)).map(|m| m.label.as_str())
+    }
+
+    pub fn model(&self, id: &str) -> Option<&Model> {
+        self.list.iter().flat_map(|p| &p.models).find(|m| m.id == id)
+    }
+
+    /// The models that can be used now whose name, maker or id has every word of `query`; those
+    /// whose name starts with it first.
+    pub fn search(&self, query: &str) -> Vec<&Model> {
+        let q = query.trim().to_lowercase();
+        let mut found: Vec<&Model> = self
+            .list
+            .iter()
+            .filter(|p| p.state == State::Ready)
+            .flat_map(|p| p.models.iter().map(move |m| (m, format!("{} {} {} {}", m.label, p.name, p.product, m.id).to_lowercase())))
+            .filter(|(_, text)| q.split_whitespace().all(|w| text.contains(w)))
+            .map(|(m, _)| m)
+            .collect();
+        found.sort_by_key(|m| !m.label.to_lowercase().starts_with(&q));
+        found
     }
 
     /// The model to start with when the user has picked none: the first signed-in CLI's own.
@@ -275,7 +301,11 @@ impl Providers {
                     .flatten()
                     .filter_map(|m| {
                         let label = m["resolved"].as_str().map(crate::chat::model_name).or(m["label"].as_str().map(String::from))?;
-                        Some(Model { id: format!("{}:{}", p.id, m["id"].as_str()?), label, default: m["default"] == true })
+                        Some(Model { id: format!("{}:{}", p.id, m["id"].as_str()?), label,
+                            default: m["default"] == true,
+                            efforts: m["efforts"].as_array().map(|e| e.iter().filter_map(|e| e.as_str().map(String::from)).collect()),
+                            usual_effort: m["default_effort"].as_str().map(String::from),
+                        })
                     })
                     .collect();
                 if !models.is_empty() {
@@ -549,6 +579,22 @@ mod tests {
         assert_eq!(s.label("claude:opus"), Some("Opus"));
         ready(&mut s, "claude", json!([{"id": "sonnet", "label": "Sonnet", "resolved": "claude-sonnet-5-5", "default": true}]));
         assert_eq!(s.label("claude:sonnet"), Some("Sonnet 5.5"));
+    }
+
+    #[test]
+    fn search_finds_by_name_maker_and_id() {
+        let mut s = Providers::new(false);
+        ready(&mut s, "codex", json!([{"id": "gpt-6-luna", "label": "GPT-6-Luna", "efforts": ["low"], "default_effort": "low"}, {"id": "gpt-5", "label": "GPT-5"}]));
+        ready(&mut s, "antigravity", json!([{"id": "gemini-x", "label": "Gemini X"}]));
+        let ids = |q: &str| s.search(q).iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids("luna"), ["codex:gpt-6-luna"]);
+        assert_eq!(ids("CODEX 5"), ["codex:gpt-5"]);
+        assert_eq!(ids("g").len(), 3);
+        assert_eq!(ids("gem")[0], "antigravity:gemini-x");
+        assert!(ids("zzz").is_empty() && ids("opus").is_empty(), "Claude is not signed in");
+        let m = s.model("codex:gpt-6-luna").unwrap();
+        assert_eq!((m.efforts.as_deref(), m.usual_effort.as_deref()), (Some(&["low".to_string()][..]), Some("low")));
+        assert_eq!(s.model("codex:gpt-5").unwrap().efforts, None);
     }
 
     #[test]

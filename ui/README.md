@@ -141,8 +141,9 @@ over stdin/stdout (the protocol is at the top of the script). Each has a file in
   you do not trust. It needs Bash (on Windows, Git for Windows').
 - **Folder.** It works on the design's folder; a design with no file gets
   `~/Documents/Ploceus/<date>-<id>/` and takes the `design.weave` the agent writes.
-- **Models.** The picker lists what each program offers your account, with Low, Medium, High or
-  Extra effort. Changing to another agent in a chat starts a new session there, told what was said
+- **Models.** The picker under the chat box opens on the models used lately, with a tab for each
+  agent, a search over all of them (arrows and Enter work), and the effort levels the picked model
+  itself lists. A level it does not have falls back to its usual one. Changing to another agent in a chat starts a new session there, told what was said
   so far.
 - **In the chat.** Thinking, replies and tool calls stream in. A message sent while
   Ploceus works steers it or waits until it finishes, as Settings › General says;
@@ -273,7 +274,7 @@ Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `
 `editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-hardware`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `panel-params`, `model-measure`, `model-section`,
-`model-explode`, `menu-model-picker`, `menu-context`, `tutorial[-<step>[-<variant>]]`,
+`model-explode`, `menu-model-picker[-<tab>]`, `menu-context`, `tutorial[-<step>[-<variant>]]`,
 `rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
 (design 1 is the first; a scene containing `enclosure` opens the first three);
 with none, the app stays on Home. There are no sample designs.

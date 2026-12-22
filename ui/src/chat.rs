@@ -151,18 +151,23 @@ struct Live {
     run_models: Vec<String>,
 }
 
-/// A page of the picker, behind its first: the efforts, or one provider's models (its index).
-#[derive(Clone, Copy, PartialEq)]
-enum Page {
-    Effort,
-    Models(usize),
-}
-
+/// The model picker while it is open.
 struct Picker {
     opened: f64,
-    page: Option<Page>,
-    /// The page shown last, still there while it slides away.
-    last: Page,
+    /// 0 is the models used lately; the providers follow, in their order.
+    tab: usize,
+    query: String,
+    /// The row the arrow keys are on.
+    at: Option<usize>,
+    /// The tallest its list has been: it grows and does not shrink, so that the tabs over it
+    /// stay under the pointer.
+    tall: f32,
+}
+
+impl Picker {
+    fn new(opened: f64) -> Self {
+        Self { opened, tab: 0, query: String::new(), at: None, tall: 0.0 }
+    }
 }
 
 pub struct ChatState {
@@ -172,7 +177,10 @@ pub struct ChatState {
     text: String,
     /// "<provider>:<model>" (`providers::Model::id`).
     model: String,
-    effort: usize,
+    /// By the CLIs' name for it. The model picked may not have it: `effort_now`.
+    effort: String,
+    /// Models messages were sent with, the latest first.
+    recent: Vec<String>,
     capture: Option<capture::Capture>,
     drafts: HashMap<(u32, Option<u64>), Draft>,
     /// The chat box had focus last frame. egui drops focus at the start of the frame that
@@ -195,8 +203,6 @@ pub struct ChatState {
     /// The same for the composer, which stays mounted.
     seen_c: HashMap<String, f64>,
     menus_done: bool,
-    /// A scene's switch to the Effort page, at this time.
-    effort_at: Option<f64>,
     list_at: Option<f64>,
     thread_done: bool,
     /// Start the chat scrolled to the top (a screenshot scene).
@@ -242,7 +248,7 @@ impl Default for ChatState {
         let providers = Providers::new(fake);
         // (A choice from before there were providers names a model of Claude's alone.)
         let saved = crate::access::choice().filter(|_| !fake);
-        let model = saved.as_ref().and_then(|(m, _)| if m.contains(':') { Some(m.clone()) } else { Some(format!("claude:{m}")) }).filter(|m| providers.list.iter().any(|p| m.starts_with(&format!("{}:", p.id))));
+        let model = saved.as_ref().map(|c| &c.model).and_then(|m| if m.contains(':') { Some(m.clone()) } else { Some(format!("claude:{m}")) }).filter(|m| providers.list.iter().any(|p| m.starts_with(&format!("{}:", p.id))));
         Self {
             list: false,
             designs: HashMap::new(),
@@ -251,7 +257,8 @@ impl Default for ChatState {
             model: model.unwrap_or_else(|| "claude:sonnet".into()),
             providers,
             open_settings: false,
-            effort: saved.and_then(|(_, e)| EFFORT_IDS.iter().position(|x| *x == e)).unwrap_or(1),
+            effort: saved.as_ref().map(|c| c.effort.clone()).unwrap_or_else(|| "medium".into()),
+            recent: saved.map(|c| c.recent).unwrap_or_default(),
             capture: None,
             drafts: HashMap::new(),
             had_focus: false,
@@ -265,7 +272,6 @@ impl Default for ChatState {
             seen: HashMap::new(),
             seen_c: HashMap::new(),
             menus_done: false,
-            effort_at: None,
             list_at: None,
             thread_done: false,
             scene_top: false,
@@ -288,9 +294,26 @@ impl Default for ChatState {
     }
 }
 
-const EFFORTS: [(&str, Option<&str>); 4] = [("Low", None), ("Medium", Some("Recommended")), ("High", None), ("Extra", None)];
-/// The agent's names for the efforts above.
-const EFFORT_IDS: [&str; 4] = ["low", "medium", "high", "xhigh"];
+/// The efforts in order, by the CLIs' names for them and ours. A model lists its own
+/// (`providers::Model::efforts`), and one not known here goes last, under its own name.
+const EFFORTS: [(&str, &str); 9] = [
+    ("none", "None"), ("minimal", "Minimal"), ("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max"), ("ultra", "Ultra"), ("persistent", "Persistent"),
+];
+/// What to offer for a model whose CLI does not say (a custom endpoint's).
+const USUAL_EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
+
+fn effort_name(id: &str) -> String {
+    EFFORTS.iter().find(|e| e.0 == id).map_or_else(
+        || {
+            let mut c = id.chars();
+            c.next().map(|h| h.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+        },
+        |e| e.1.to_string(),
+    )
+}
+
+/// How many models the picker's first tab remembers.
+const RECENT: usize = 5;
 /// How much of a chat a new session is told, when it cannot pick up the one before (characters).
 const HISTORY: usize = 24_000;
 
@@ -335,11 +358,62 @@ impl ChatState {
     }
 
     /// Another model or effort for new messages, kept for the next time.
-    fn pick(&mut self, model: String, effort: usize) {
+    fn pick(&mut self, model: String, effort: String) {
         (self.model, self.effort, self.picked) = (model, effort, true);
-        if let Err(e) = crate::access::save_choice(&self.model, EFFORT_IDS[self.effort]) {
+        self.keep_choice();
+    }
+
+    fn keep_choice(&self) {
+        if self.fake || cfg!(test) {
+            return;
+        }
+        let c = crate::access::Choice { model: self.model.clone(), effort: self.effort.clone(), recent: self.recent.clone() };
+        if let Err(e) = crate::access::save_choice(&c) {
             eprintln!("[agent] {e}");
         }
+    }
+
+    /// A message goes to the model picked: it leads the ones used lately.
+    fn used_model(&mut self) {
+        if self.recent.first() != Some(&self.model) {
+            self.recent.retain(|m| *m != self.model);
+            self.recent.insert(0, self.model.clone());
+            self.recent.truncate(RECENT);
+            self.keep_choice();
+        }
+    }
+
+    /// The efforts the picked model can run with, lowest first: none for one that has no choice.
+    fn efforts(&self) -> Vec<String> {
+        let mut e: Vec<String> = match self.providers.model(&self.model).and_then(|m| m.efforts.clone()) {
+            Some(e) => e,
+            None => USUAL_EFFORTS.map(String::from).to_vec(),
+        };
+        e.sort_by_key(|id| EFFORTS.iter().position(|x| x.0 == id).unwrap_or(EFFORTS.len()));
+        e
+    }
+
+    /// The effort the next message runs with: the one picked, or the model's usual one when it
+    /// does not have that (the pick is kept for models that do). None where there is no choice.
+    fn effort_now(&self) -> Option<String> {
+        let can = self.efforts();
+        let usual = self.providers.model(&self.model).and_then(|m| m.usual_effort.clone());
+        [Some(self.effort.clone()), usual, Some("medium".into()), can.first().cloned()].into_iter().flatten().find(|e| can.contains(e))
+    }
+
+    /// The models a tab of the picker lists.
+    fn listed(&self, tab: usize) -> Vec<String> {
+        use crate::providers::State;
+        let ready = |id: &String| self.providers.of(id).state == State::Ready && self.providers.model(id).is_some();
+        if tab > 0 {
+            return self.providers.list.get(tab - 1).filter(|p| p.state != State::NotInstalled && p.state != State::SignedOut && p.state != State::NotSetUp).map(|p| p.models.iter().map(|m| m.id.clone()).collect()).unwrap_or_default();
+        }
+        // (The one picked is there from the start, before anything was sent to it.)
+        let mut l: Vec<String> = self.recent.iter().filter(|m| ready(m)).cloned().collect();
+        if !l.contains(&self.model) {
+            l.insert(0, self.model.clone());
+        }
+        l
     }
 
     /// Keep to a model that is there: the first signed-in CLI's, until the user picks one, and
@@ -492,6 +566,8 @@ impl ChatState {
             None => (self.folders.entry(design).or_insert_with(agent::new_design_folder).clone(), "design.weave".into()),
         };
         let label = crate::real::intern(&self.model_label());
+        let effort = self.effort_now().unwrap_or_else(|| "default".into());
+        self.used_model();
         let live = self.live.entry((design, thread)).or_default();
         if live.session_id.is_none() {
             live.session_id = saved_session;
@@ -509,7 +585,7 @@ impl ChatState {
             "cwd": cwd,
             "file": name,
             "model": self.model,
-            "effort": EFFORT_IDS[self.effort],
+            "effort": effort,
             "resume": live.session_id,
             "history": before,
         }));
@@ -4191,7 +4267,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let nf = sans(13.0, 520);
     let shown_label = st.model_label();
     let ng = galley(ui, shown_label.clone(), nf.clone(), t.text2);
-    let eg = galley(ui, EFFORTS[st.effort].0, sans(13.0, 450), t.muted);
+    let eg = galley(ui, st.effort_now().map(|e| effort_name(&e)).unwrap_or_default(), sans(13.0, 450), t.muted);
     let tw = 9.0 + ng.size().x + 6.0 + eg.size().x + 4.0 + 12.0 + 7.0;
     let trig = Rect::from_min_size(pos2(mr.left() - 4.0 - tw, cy - 14.0), vec2(tw, 28.0));
     let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
@@ -4202,7 +4278,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let open_k = tb(ui, tresp.id.with("open"), st.picker.is_some(), 0.22, EASE);
     paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 4.0 + 6.0, cy), 14.0, t.muted, open_k * std::f32::consts::PI);
     if tresp.clicked() {
-        st.picker = if st.picker.is_some() { None } else { Some(Picker { opened: now, page: None, last: Page::Effort }) };
+        st.picker = if st.picker.is_some() { None } else { Some(Picker::new(now)) };
         st.context = None;
     }
 
@@ -4223,10 +4299,12 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     if !st.menus_done {
         st.menus_done = true;
         match scene.as_deref() {
-            Some("menu-model-picker") => st.picker = Some(Picker { opened: now, page: None, last: Page::Effort }),
-            Some("menu-model-effort") => {
-                st.picker = Some(Picker { opened: now - 1.0, page: None, last: Page::Effort });
-                st.effort_at = Some(now + 0.05);
+            Some("menu-model-picker") => st.picker = Some(Picker::new(now)),
+            // `menu-model-picker-2`: with its second tab.
+            Some(x) if x.starts_with("menu-model-picker-") => {
+                let mut pk = Picker::new(now);
+                pk.tab = x.rsplit('-').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                st.picker = Some(pk);
             }
             Some("menu-context") => st.context = Some(now),
             _ => {}
@@ -4244,7 +4322,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     if st.picker.is_some() {
-        picker_popup(st, ui.ctx(), &t, now, trig);
+        picker_popup(st, ui.ctx(), &t, now, trig, rect);
     }
     if let Some(opened) = st.context {
         let width = 300.0f32.min(rect.width());
@@ -4306,230 +4384,250 @@ fn fill_color(share: f32) -> Color32 {
 
 // ---------------------------------------------------------------- ModelPicker.svelte
 
-fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, trig: Rect) {
-    if let Some(at) = st.effort_at {
-        if now >= at {
-            st.effort_at = None;
-            if let Some(pk) = &mut st.picker {
-                (pk.page, pk.last) = (Some(Page::Effort), Page::Effort);
-            }
-        } else {
-            ctx.request_repaint();
-        }
-    }
-    let label = st.model_label();
-    let mine = st.providers.of(&st.model).id;
-    let Some(pk) = &st.picker else { return };
-    let age = (now - pk.opened) as f32;
-    // .picker: pop .18s --ease from the bottom right.
-    let (op, sc, dy) = pop(played(ctx, pk.opened, 0.18, EASE));
-    // Between the pages: height and the pages' transform 240ms --ease, their
-    // opacity 150ms ease.
-    let (on, last) = (if pk.page.is_some() { 1.0 } else { 0.0 }, pk.last);
-    let hk = tween(ctx, gid("picker-h"), on, 0.24, 0.0, EASE);
-    let ek = tween(ctx, gid("picker-x"), on, 0.24, 0.0, EASE);
-    let ok = tween(ctx, gid("picker-op"), on, 0.15, 0.0, CSS_EASE);
-    let inner_w = 250.0;
-    let (mut close, mut pick_model, mut pick_effort, mut settings) = (false, None, None, false);
-    let mut set_page: Option<Option<Page>> = None;
-    let resp = egui::Area::new(gid("model-picker-popup"))
-        .order(egui::Order::Foreground)
-        .pivot(Align2::RIGHT_BOTTOM)
-        .fixed_pos(pos2(trig.right(), trig.top() - 6.0))
-        .constrain(false)
-        .show(ctx, |ui| {
-            ui.set_opacity(op);
-            let m = mark(ui);
-            let font = sans(14.0, 400);
-            let subf = sans(12.0, 400);
-            // A row: its label, over a muted subtitle when it has a note
-            // ("Recommended", "Low cost"); otherwise just the label.
-            let row_h = |note: Option<&str>| if note.is_some() { 21.0 + 15.6 + 12.0 } else { 38.0 };
-            let first_h: f32 = row_h(Some("")) * st.providers.list.len() as f32 + 11.0 + 38.0;
-            let desc = lh(ui, "Higher reasoning effort can take longer and cost more.", sans(12.5, 400), t.muted, inner_w - 24.0, 18.125);
-            let effort_h = 38.0 + 2.0 + desc.size().y + 6.0 + EFFORTS.iter().map(|e| row_h(e.1)).sum::<f32>();
-            // A provider's models: ten at most show at once, the rest scroll.
-            const SHOWN: usize = 10;
-            let page_h = match last {
-                Page::Effort => effort_h,
-                Page::Models(i) => 38.0 + 2.0 + 38.0 * st.providers.list[i].models.len().min(SHOWN) as f32,
-            };
-            let h = first_h + (page_h - first_h) * hk;
-            let (rect, _) = ui.allocate_exact_size(vec2(inner_w + 12.0 + 2.0, h + 12.0 + 2.0), Sense::click());
-            let p0 = ui.painter().clone();
-            widgets::card(&p0, rect, 16.0, t.surface, None, &t.shadow_lg());
-            let clip = rect.shrink(1.0);
-            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(clip).id_salt("picker-pages"));
-            cui.set_clip_rect(clip);
-            let p = cui.painter().clone();
-            // .picker button: background .12s.
-            let row_hover = |cui: &mut Ui, rr: Rect, salt: Id, live: bool, op: f32| {
-                let resp = cui.interact(rr, salt, if live { Sense::click() } else { Sense::hover() });
-                let hv = tb(cui, resp.id, resp.hovered() && live, 0.12, CSS_EASE);
-                if hv > 0.0 {
-                    cui.painter().rect_filled(rr, cr(10.0), alpha(t.bg2, hv * op));
-                }
-                if resp.hovered() && live {
-                    cui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                }
-                resp.clicked()
-            };
-            // First page: top-anchored; slides left and fades as another opens.
-            if ok < 1.0 || ek < 1.0 {
-                let op = 1.0 - ok;
-                let mut p = p.clone();
-                p.multiply_opacity(op);
-                let x = rect.left() + 1.0 + 6.0 - 36.0 * ek;
-                let mut y = rect.top() + 1.0 + 6.0;
-                for (i, it) in st.providers.list.iter().enumerate() {
-                    use crate::providers::State;
-                    let rr = Rect::from_min_size(pos2(x, y), vec2(inner_w, row_h(Some(""))));
-                    if row_hover(&mut cui, rr, gid(("picker-provider", i)), pk.page.is_none(), op) {
-                        match it.state {
-                            State::NotInstalled | State::SignedOut | State::NotSetUp => settings = true,
-                            State::Checking | State::Ready => set_page = Some(Some(Page::Models(i))),
-                        }
-                    }
-                    // Greyed out until it is signed in.
-                    let mut p = p.clone();
-                    if matches!(it.state, State::NotInstalled | State::SignedOut | State::NotSetUp) {
-                        p.multiply_opacity(0.55);
-                    }
-                    let cy = rr.center().y;
-                    it.paint_mark(&p, pos2(rr.left() + 12.0 + 8.0, cy), 16.0, t);
-                    let tx = rr.left() + 12.0 + 16.0 + 11.0;
-                    let room = rr.right() - 12.0 - 16.0 - 8.0 - tx;
-                    let note = match it.state {
-                        State::NotInstalled => "Not installed".to_string(),
-                        State::NotSetUp => "Set up".to_string(),
-                        State::SignedOut if it.id == crate::providers::ENDPOINT => "Needs attention".to_string(),
-                        State::SignedOut => "Sign in".to_string(),
-                        _ if it.id == mine => label.clone(),
-                        _ => it.models.iter().find(|m| m.default).or(it.models.first()).map(|m| m.label.clone()).unwrap_or_default(),
-                    };
-                    let ty = cy - (21.0 + 15.6) / 2.0;
-                    put(&p, pos2(tx, ty + 10.5), Align2::LEFT_CENTER, galley_elide(ui, it.name, font.clone(), t.text, room));
-                    put(&p, pos2(tx, ty + 21.0 + 7.8), Align2::LEFT_CENTER, galley_elide(ui, &note, subf.clone(), if it.id == mine { t.accent } else { t.muted }, room));
-                    paint(&p, icons::CHEVRON_RIGHT, pos2(rr.right() - 12.0 - 7.5, cy), 15.0, t.muted);
-                    y += rr.height();
-                }
-                widgets::hline(&p, x + 8.0, x + inner_w - 8.0, y + 5.5, t.line);
-                y += 11.0;
-                let rr = Rect::from_min_size(pos2(x, y), vec2(inner_w, 38.0));
-                if row_hover(&mut cui, rr, gid("picker-effort-row"), pk.page.is_none(), op) {
-                    set_page = Some(Some(Page::Effort));
-                }
-                let cy = rr.center().y;
-                put(&p, pos2(rr.left() + 12.0, cy), Align2::LEFT_CENTER, galley(ui, "Effort", font.clone(), t.text));
-                paint(&p, icons::CHEVRON_RIGHT, pos2(rr.right() - 12.0 - 7.5, cy), 15.0, t.muted);
-                put(&p, pos2(rr.right() - 12.0 - 15.0 - 4.0, cy), Align2::RIGHT_CENTER, galley(ui, EFFORTS[st.effort].0, font.clone(), t.muted));
-            }
-            // The other page: bottom-anchored; slides in from the right.
-            if ok > 0.0 || ek > 0.0 {
-                let op = ok;
-                let mut p = p.clone();
-                p.multiply_opacity(op);
-                let x = rect.left() + 1.0 + 6.0 + 42.0 * (1.0 - ek);
-                let mut y = rect.bottom() - 1.0 - 6.0 - page_h;
-                let rr = Rect::from_min_size(pos2(x, y), vec2(inner_w, 38.0));
-                if row_hover(&mut cui, rr, gid("picker-back"), pk.page.is_some(), op) {
-                    set_page = Some(None);
-                }
-                let cy = rr.center().y;
-                paint(&p, icons::CHEVRON_LEFT, pos2(rr.left() + 12.0 + 7.5, cy), 15.0, t.text);
-                put(&p, pos2(rr.left() + 12.0 + 15.0 + 8.0, cy), Align2::LEFT_CENTER, galley(ui, if let Page::Models(i) = last { st.providers.list[i].name } else { "Effort" }, font.clone(), t.text));
-                y += 38.0 + 2.0;
-                if let Page::Models(i) = last {
-                    let models = &st.providers.list[i].models;
-                    let view = Rect::from_min_size(pos2(x, y), vec2(inner_w, 38.0 * models.len().min(SHOWN) as f32));
-                    let sid = gid(("picker-scroll", i));
-                    let most = 38.0 * models.len() as f32 - view.height();
-                    let mut off = ui.data(|d| d.get_temp::<f32>(sid)).unwrap_or(0.0);
-                    if most > 0.0 && ui.rect_contains_pointer(view) {
-                        off -= ui.input(|i| i.smooth_scroll_delta().y);
-                    }
-                    off = off.clamp(0.0, most.max(0.0));
-                    ui.data_mut(|d| d.insert_temp(sid, off));
-                    let mut list = widgets::child(&mut cui, view, "picker-models");
-                    let mut p = list.painter().clone();
-                    p.multiply_opacity(op);
-                    for (j, m) in models.iter().enumerate() {
-                        let rr = Rect::from_min_size(pos2(x, y + 38.0 * j as f32 - off), vec2(inner_w, 38.0));
-                        if !rr.intersects(view) {
-                            continue;
-                        }
-                        if row_hover(&mut list, rr, gid(("picker-model", i, j)), pk.page.is_some(), op) {
-                            pick_model = Some(m.id.clone());
-                        }
-                        put(&p, pos2(rr.left() + 12.0, rr.center().y), Align2::LEFT_CENTER, galley_elide(ui, &m.label, font.clone(), t.text, inner_w - 48.0));
-                        if m.id == st.model {
-                            paint(&p, icons::CHECK, pos2(rr.right() - 12.0 - 8.0, rr.center().y), 16.0, t.accent);
-                        }
-                    }
-                } else {
-                    p.galley(pos2(x + 12.0, y), desc.clone(), t.muted);
-                    y += desc.size().y + 6.0;
-                }
-                for (i, (label, note)) in EFFORTS.iter().enumerate().filter(|_| last == Page::Effort) {
-                    let h = row_h(*note);
-                    let rr = Rect::from_min_size(pos2(x, y), vec2(inner_w, h));
-                    if row_hover(&mut cui, rr, gid(("picker-effort-opt", i)), pk.page.is_some(), op) {
-                        pick_effort = Some(i);
-                    }
-                    let cy = rr.center().y;
-                    match note {
-                        Some(n) => {
-                            let ty = cy - (21.0 + 15.6) / 2.0;
-                            put(&p, pos2(rr.left() + 12.0, ty + 10.5), Align2::LEFT_CENTER, galley(ui, *label, font.clone(), t.text));
-                            put(&p, pos2(rr.left() + 12.0, ty + 21.0 + 7.8), Align2::LEFT_CENTER, galley(ui, *n, subf.clone(), t.muted));
-                        }
-                        None => {
-                            put(&p, pos2(rr.left() + 12.0, cy), Align2::LEFT_CENTER, galley(ui, *label, font.clone(), t.text));
-                        }
-                    }
-                    if i == st.effort {
-                        paint(&p, icons::CHECK, pos2(rr.right() - 12.0 - 8.0, cy), 16.0, t.accent);
-                    }
-                    y += h;
-                }
-            }
-            p0.rect_stroke(rect, cr(16.0), Stroke::new(1.0, t.line2), StrokeKind::Inside);
-            transform_since(ui, m, rect.max, sc, vec2(0.0, dy));
+/// The model picker over its button, as wide as the chat (`panel`) and in line with it: the models used lately and each agent's under tabs, a search
+/// over all of them, and the effort. The search has the keyboard: the arrows move through the
+/// list, Enter picks, Esc closes.
+fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, trig: Rect, panel: Rect) {
+    use crate::providers::State;
+    let width = panel.width();
+    const TABS: f32 = 50.0;
+    const FIND: f32 = 44.0;
+    const ROW: f32 = 40.0;
+    const SHOWN: f32 = 6.5;
+    const EFFORT: f32 = 84.0;
+    let Some(mut pk) = st.picker.take() else { return };
+    let query = pk.query.trim().to_string();
+    let searching = !query.is_empty();
+    let rows: Vec<String> = if searching { st.providers.search(&query).iter().map(|m| m.id.clone()).collect() } else { st.listed(pk.tab) };
+    // An agent that is not signed in has something to do instead of a list.
+    let away = (!searching && pk.tab > 0).then(|| &st.providers.list[pk.tab - 1]).filter(|p| matches!(p.state, State::NotInstalled | State::SignedOut | State::NotSetUp)).map(|p| (p.name, p.state));
+
+    // The keyboard, before the search box sees it.
+    let key = |k| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, k));
+    let (down, up, enter, esc) = (key(egui::Key::ArrowDown), key(egui::Key::ArrowUp), key(egui::Key::Enter), key(egui::Key::Escape));
+    let n = rows.len();
+    if n > 0 && (down || up) {
+        let from = pk.at.or_else(|| rows.iter().position(|m| *m == st.model).filter(|_| !searching));
+        pk.at = Some(match from {
+            None => if down { 0 } else { n - 1 },
+            Some(i) => (i + if down { 1 } else { n - 1 }) % n,
         });
-    let full = resp.response.rect;
-    // Close on a click outside (the trigger toggles it); Esc steps back first.
-    if age > 0.05 && ctx.input(|i| i.pointer.any_pressed()) && ctx.pointer_interact_pos().is_some_and(|q| !full.contains(q) && !trig.contains(q)) {
+    }
+    pk.at = pk.at.map(|i| i.min(n.saturating_sub(1))).filter(|_| n > 0);
+    // (What Enter takes while searching is marked from the start.)
+    let on = pk.at.or((searching && n > 0).then_some(0));
+    let (mut close, mut picked, mut settings) = (esc, None, false);
+    if enter {
+        picked = on.map(|i| rows[i].clone());
         close = true;
     }
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        if st.picker.as_ref().is_some_and(|p| p.page.is_some()) {
-            set_page = Some(None);
-        } else {
-            close = true;
+
+    let want = if away.is_some() { 104.0 } else { 12.0 + ROW * (n.max(1) as f32).min(SHOWN) };
+    pk.tall = pk.tall.max(want);
+    let list_h = tween(ctx, gid(("picker-h", pk.opened.to_bits())), pk.tall, 0.22, 0.0, EASE);
+    let size = vec2(width, TABS + FIND + list_h + EFFORT);
+    let screen = ctx.content_rect();
+    let at = pos2(panel.left(), (trig.top() - 6.0 - size.y).max(screen.top() + 8.0));
+    // .picker: pop .18s --ease from the bottom right.
+    let (op, sc, dy) = pop(played(ctx, pk.opened, 0.18, EASE));
+    let rect = Rect::from_min_size(at, size);
+    egui::Area::new(gid("model-picker-popup")).order(egui::Order::Foreground).fixed_pos(at).constrain(false).show(ctx, |ui| {
+        ui.set_opacity(op);
+        let m = mark(ui);
+        ui.allocate_rect(rect, Sense::click());
+        let p = ui.painter().clone();
+        widgets::card(&p, rect, 18.0, t.surface, Some(t.line2), &t.shadow_lg());
+        let line = |y: f32| widgets::hline(&p, rect.left() + 1.0, rect.right() - 1.0, y, t.line);
+
+        // ---- the tabs, and Settings
+        let cy = rect.top() + TABS / 2.0;
+        let cell = |i: usize| Rect::from_center_size(pos2(rect.left() + 12.0 + 18.0 + 42.0 * i as f32, cy), vec2(36.0, 34.0));
+        for i in 0..=st.providers.list.len() {
+            let r = cell(i);
+            let who = i.checked_sub(1).map(|i| &st.providers.list[i]);
+            let resp = ui.interact(r, gid(("picker-tab", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(who.map_or("Used lately", |p| p.name));
+            let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.14, CSS_EASE);
+            p.rect_filled(r, cr(10.0), alpha(t.bg2, h));
+            let current = pk.tab == i && !searching;
+            let mut ip = p.clone();
+            match who {
+                None => paint(&ip, icons::CLOCK3, r.center(), 19.0, if current { t.text } else { t.text2 }),
+                Some(w) => {
+                    if matches!(w.state, State::NotInstalled | State::SignedOut | State::NotSetUp) {
+                        ip.multiply_opacity(0.4);
+                    }
+                    w.paint_mark(&ip, r.center(), 19.0, t);
+                }
+            }
+            if resp.clicked() {
+                (pk.tab, pk.at) = (i, None);
+                pk.query.clear();
+            }
         }
+        // The line under the tab shown slides to it, and goes while searching.
+        let ux = tween(ui.ctx(), gid("picker-under"), cell(pk.tab).center().x - rect.left(), 0.26, 0.0, EASE) + rect.left();
+        let uk = tb(ui, gid("picker-under-on"), !searching, 0.16, EASE);
+        let gear = Rect::from_center_size(pos2(rect.right() - 12.0 - 17.0, cy), vec2(34.0, 34.0));
+        let resp = ui.interact(gear, gid("picker-settings"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Agents and sign-ins");
+        let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.14, CSS_EASE);
+        p.rect_filled(gear, cr(10.0), alpha(t.bg2, h));
+        paint(&p, icons::SETTINGS, gear.center(), 18.0, lerp_color(t.text2, t.text, h));
+        settings |= resp.clicked();
+        line(rect.top() + TABS);
+        p.rect_filled(Rect::from_center_size(pos2(ux, rect.top() + TABS - 0.5), vec2(28.0, 2.5)), cr(1.5), alpha(t.accent, uk));
+
+        // ---- the search
+        let find = Rect::from_min_size(pos2(rect.left(), rect.top() + TABS), vec2(width, FIND));
+        paint(&p, icons::SEARCH, pos2(find.left() + 14.0 + 9.0, find.center().y), 16.0, t.muted);
+        let id = gid("picker-search");
+        let field = Rect::from_min_max(pos2(find.left() + 42.0, find.top() + 2.0), pos2(find.right() - 14.0, find.bottom() - 2.0));
+        let edit = egui::TextEdit::singleline(&mut pk.query)
+            .id(id)
+            .frame(egui::Frame::NONE)
+            .font(sans(14.0, 440))
+            .text_color(t.text)
+            .hint_text(egui::RichText::new("Search all models…").color(t.muted).font(sans(14.0, 440)))
+            .align(Align2::LEFT_CENTER)
+            .margin(egui::Margin::ZERO);
+        if ui.put(field, edit).changed() {
+            pk.at = None;
+        }
+        if !close {
+            ui.ctx().memory_mut(|m| m.request_focus(id));
+        }
+        line(find.bottom());
+
+        // ---- the list
+        let view = Rect::from_min_size(pos2(rect.left() + 6.0, find.bottom() + 6.0), vec2(width - 12.0, list_h - 12.0));
+        if let Some((name, state)) = away {
+            let (what, act) = match state {
+                State::NotInstalled => (format!("{name} isn’t installed"), "Open Settings"),
+                State::NotSetUp => ("OpenRouter, a gateway, or a model server of your own".into(), "Set it up in Settings"),
+                _ if name == "Custom endpoint" => ("The endpoint needs a look".into(), "Open Settings"),
+                _ => (format!("{name} isn’t signed in"), "Open Settings"),
+            };
+            put(&p, pos2(view.center().x, view.top() + 24.0), Align2::CENTER_CENTER, galley_elide(ui, &what, sans(13.5, 480), t.text2, view.width() - 24.0));
+            settings |= widgets::Pill::new(act).height(32.0).show_at(ui, pos2(view.center().x, view.top() + 60.0), Align2::CENTER_CENTER).clicked();
+        } else if rows.is_empty() {
+            let none = if searching { "No model matches" } else { "Looking for its models…" };
+            put(&p, pos2(view.center().x, view.top() + ROW / 2.0), Align2::CENTER_CENTER, galley(ui, none, sans(13.5, 480), t.muted));
+        }
+        let mut lui = widgets::child(ui, view, "picker-list");
+        let area = egui::ScrollArea::vertical().id_salt(("picker-scroll", pk.tab, searching)).auto_shrink([false, false])
+            // (Half a row at the foot says there are more; a bar would take the rows' right edge.)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+        area.show(&mut lui, |ui| {
+            for (i, model) in rows.iter().enumerate() {
+                let (r, resp) = ui.allocate_exact_size(vec2(view.width(), ROW), Sense::click());
+                if i + 1 < rows.len() {
+                    ui.add_space(-ui.spacing().item_spacing.y);
+                }
+                let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+                if on == Some(i) && (down || up) {
+                    ui.scroll_to_rect(r, None);
+                }
+                let current = *model == st.model;
+                let lit = resp.hovered() || on == Some(i);
+                let p = ui.painter();
+                if current || lit {
+                    p.rect_filled(r.shrink2(vec2(0.0, 1.0)), cr(11.0), match (t.dark, lit) {
+                        (true, true) => t.line2,
+                        (false, true) | (true, false) => t.bg3,
+                        (false, false) => t.bg2,
+                    });
+                }
+                let who = st.providers.of(model);
+                who.paint_mark(p, pos2(r.left() + 10.0 + 9.0, r.center().y), 17.0, t);
+                let mut right = r.right() - 12.0;
+                if current {
+                    paint(p, icons::CHECK, pos2(right - 8.0, r.center().y), 16.0, t.text);
+                }
+                right -= 24.0;
+                // Whose it is, where they are mixed.
+                if searching || pk.tab == 0 {
+                    let g = galley(ui, who.name, sans(12.5, 440), t.text2);
+                    right = put(p, pos2(right, r.center().y), Align2::RIGHT_CENTER, g).left() - 10.0;
+                }
+                let x = r.left() + 40.0;
+                let name = st.providers.label(model).map_or_else(|| st.model_label(), String::from);
+                put(p, pos2(x, r.center().y), Align2::LEFT_CENTER, galley_elide(ui, &name, sans(14.0, if current { 580 } else { 480 }), t.text, right - x));
+                if resp.clicked() {
+                    picked = Some(model.clone());
+                    close = true;
+                }
+            }
+        });
+
+        // ---- the effort
+        let top = rect.bottom() - EFFORT;
+        line(top);
+        put(&p, pos2(rect.left() + 16.0, top + 18.0), Align2::LEFT_CENTER, galley(ui, "Effort", sans(12.5, 560), t.text2));
+        let (efforts, now_id) = (st.efforts(), st.effort_now());
+        let track = Rect::from_min_size(pos2(rect.left() + 12.0, top + 34.0), vec2(width - 24.0, 36.0));
+        p.rect(track, cr(18.0), t.bg2, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        if efforts.is_empty() {
+            put(&p, track.center(), Align2::CENTER_CENTER, galley(ui, "This model has no effort levels", sans(12.5, 480), t.muted));
+        }
+        // Each as wide as its word and an even share of what is left.
+        let mut font = sans(12.5, 560);
+        let names: Vec<String> = efforts.iter().map(|e| effort_name(e)).collect();
+        let measure = |font: &egui::FontId| {
+            let words: Vec<f32> = names.iter().map(|n| widgets::text_width(ui, n, font.clone())).collect();
+            let share = (track.width() - 8.0 - words.iter().sum::<f32>()) / words.len().max(1) as f32;
+            (words, share)
+        };
+        let (mut words, mut share) = measure(&font);
+        // (Seven of them in the narrowest chat.)
+        if share < 9.0 {
+            font = sans(11.0, 560);
+            (words, share) = measure(&font);
+        }
+        let mut x = track.left() + 4.0;
+        let cells: Vec<Rect> = words.iter().map(|w| {
+            let r = Rect::from_min_size(pos2(x, track.top() + 4.0), vec2(w + share, track.height() - 8.0));
+            x = r.right();
+            r
+        }).collect();
+        let sel = efforts.iter().position(|e| Some(e) == now_id.as_ref());
+        // (Slides between efforts, and is simply there when another model has others.)
+        if let Some(sel) = sel {
+            let eid = gid(("picker-effort", efforts.len()));
+            let tx = tween(ui.ctx(), eid.with("x"), cells[sel].left() - track.left(), 0.28, 0.0, EASE) + track.left();
+            let tw = tween(ui.ctx(), eid.with("w"), cells[sel].width(), 0.28, 0.0, EASE);
+            let thumb = Rect::from_min_size(pos2(tx, cells[sel].top()), vec2(tw, cells[sel].height()));
+            widgets::shadows(&p, thumb, cr(14.0), &t.shadow_sm());
+            p.rect(thumb, cr(14.0), t.surface, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+        }
+        for (i, ((id, word), r)) in efforts.iter().zip(&names).zip(&cells).enumerate() {
+            let resp = ui.interact(*r, gid(("picker-effort", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            let h = tb(ui, resp.id.with("hover"), Some(i) == sel || resp.hovered(), 0.16, EASE);
+            put(&p, r.center(), Align2::CENTER_CENTER, galley(ui, word.as_str(), font.clone(), lerp_color(t.text2, t.text, h)));
+            if resp.clicked() {
+                st.pick(st.model.clone(), id.to_string());
+            }
+        }
+        transform_since(ui, m, rect.max, sc, vec2(0.0, dy));
+    });
+
+    // A click outside closes it (its button toggles it).
+    if now - pk.opened > 0.05 && ctx.input(|i| i.pointer.any_pressed()) && ctx.pointer_interact_pos().is_some_and(|q| !rect.contains(q) && !trig.contains(q)) {
+        close = true;
     }
     if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::B)) {
         close = true;
     }
-    if let Some(m) = pick_model {
-        st.pick(m, st.effort);
-        close = true;
-    }
-    if let Some(i) = pick_effort {
-        st.pick(st.model.clone(), i);
-        close = true;
+    if let Some(model) = picked {
+        st.pick(model, st.effort.clone());
     }
     if settings {
         st.open_settings = true;
         close = true;
     }
-    if let (Some(page), Some(pk)) = (set_page, &mut st.picker) {
-        pk.page = page;
-        pk.last = page.unwrap_or(pk.last);
-    }
-    // It closes at once ({#if open}, no outro).
     if close {
-        st.picker = None;
+        // Back to writing.
+        ctx.memory_mut(|m| m.request_focus(gid("composer-text")));
+    } else {
+        st.picker = Some(pk);
     }
 }
 
@@ -4687,6 +4785,41 @@ mod tests {
         assert_eq!(super::model_name("gpt-6.2-sol"), "gpt-6.2-sol");
         assert_eq!(super::money(0.0412), "$0.04");
         assert_eq!(super::money(0.003), "<$0.01");
+    }
+
+    #[test]
+    fn effort_follows_the_model_and_recent_models_lead() {
+        let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
+        let now = |st: &super::ChatState| st.effort_now().map(|e| super::effort_name(&e));
+        (st.model, st.effort) = ("claude:opus".into(), "max".into());
+        assert_eq!((now(&st).as_deref(), st.efforts().len()), (Some("Max"), 5));
+        // One with no levels has none to show; the pick comes back with a model that has it.
+        st.model = "claude:haiku".into();
+        assert_eq!((now(&st), st.efforts().len()), (None, 0));
+        st.model = "claude:sonnet".into();
+        assert_eq!(now(&st).as_deref(), Some("Max"));
+        // Where the CLI does not say, the usual ones, and the nearest to a sensible start.
+        st.model = "endpoint:x".into();
+        assert_eq!((st.efforts(), now(&st).as_deref()), (super::USUAL_EFFORTS.map(String::from).to_vec(), Some("Medium")));
+        // As the model lists them, in order, with names of our own only where we have one.
+        st.providers.list[1].models = vec![crate::providers::Model {
+            id: "codex:g".into(), label: "G".into(), default: true,
+            efforts: Some(["persistent", "ultra", "low", "brisk"].map(String::from).to_vec()), usual_effort: Some("ultra".into()),
+        }];
+        st.model = "codex:g".into();
+        assert_eq!(st.efforts().iter().map(|e| super::effort_name(e)).collect::<Vec<_>>(), ["Low", "Ultra", "Persistent", "Brisk"]);
+        assert_eq!(now(&st).as_deref(), Some("Ultra"), "its usual one, as it has no Max");
+        st.recent.clear();
+        for m in ["claude:opus", "claude:sonnet", "codex:gone", "claude:opus"] {
+            st.model = m.into();
+            st.used_model();
+        }
+        assert_eq!(st.recent, ["claude:opus", "codex:gone", "claude:sonnet"]);
+        // Only those that can be used, and the one picked even before it is used.
+        assert_eq!(st.listed(0), ["claude:opus", "claude:sonnet"]);
+        st.model = "claude:haiku".into();
+        assert_eq!(st.listed(0)[0], "claude:haiku");
+        assert_eq!((st.listed(1).len(), st.listed(2).len()), (3, 0));
     }
 
     #[test]

@@ -30,7 +30,6 @@ VERSION = "0.1.0"
 APP_SERVER = "app"
 APP_TOOLS = ["web_search", "browser_open", "browser_read", "browser_action", "download",
              "view_image", "compare", "rectify", "plan_parts"]
-EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 
 
 class Refused(Exception):

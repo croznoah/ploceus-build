@@ -11,7 +11,7 @@ from pathlib import Path
 
 import workbench
 
-from .common import (EFFORTS, VERSION, Agent, Refused, Rpc, RpcError, cli_env, find_cli, ignore_end, ignore_event, no_requests, result_text, start,
+from .common import (VERSION, Agent, Refused, Rpc, RpcError, cli_env, find_cli, ignore_end, ignore_event, no_requests, result_text, start,
                      version)
 
 ID, NAME = "codex", "Codex"
@@ -68,7 +68,8 @@ async def status() -> dict:
             for m in (await rpc.call("model/list", {}, 30)).get("data") or []:
                 if not m.get("hidden"):
                     models.append({"id": m["model"], "label": m.get("displayName") or m["model"], "default": bool(m.get("isDefault")),
-                                   "efforts": [e["reasoningEffort"] for e in m.get("supportedReasoningEfforts") or []]})
+                                   "efforts": [e["reasoningEffort"] for e in m.get("supportedReasoningEfforts") or []],
+                                   "default_effort": m.get("defaultReasoningEffort")})
         return {"installed": True, "version": await version(path, cli_env(path)), "signed_in": signed_in, "account": who, "models": models}
     finally:
         await rpc.close()
@@ -175,7 +176,7 @@ class Codex(Agent):
         p = {"threadId": self.session_id, "clientUserMessageId": mid, "input": self.input(blocks)}
         if self.cfg.get("model"):
             p["model"] = self.model = self.cfg["model"]
-        if self.cfg.get("effort") in EFFORTS:
+        if self.cfg.get("effort") not in (None, "default"):
             p["effort"] = self.cfg["effort"]
         self.turn = (await self.rpc.call("turn/start", p))["turn"]["id"]
 

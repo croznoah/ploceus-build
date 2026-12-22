@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 import workbench
 
-from .common import APP_SERVER, APP_TOOLS, EFFORTS, Agent, CliLogin, Refused, cli_env, find_cli, result_text, run, version
+from .common import APP_SERVER, APP_TOOLS, Agent, CliLogin, Refused, cli_env, find_cli, result_text, run, version
 
 ID, NAME = "claude", "Claude"
 INSTALL = "https://code.claude.com/docs/en/setup"
@@ -23,7 +23,7 @@ NOT_INSTALLED = "Claude Code isn't installed. Install it from code.claude.com, t
 NOT_SIGNED_IN = "You're not signed in to Claude. Sign in from Settings, or run `claude auth login`, then send your message again."
 HOSTS = ("claude.ai", "claude.com", "anthropic.com")
 # What Claude Code offers whatever the account, until it says itself.
-MODELS = [{"id": "sonnet", "label": "Sonnet", "default": True, "efforts": []}, {"id": "opus", "label": "Opus", "default": False, "efforts": []}]
+MODELS = [{"id": "sonnet", "label": "Sonnet", "default": True, "efforts": None}, {"id": "opus", "label": "Opus", "default": False, "efforts": None}]
 
 
 def cli() -> str | None:
@@ -121,7 +121,7 @@ class Claude(Agent):
             setting_sources=["project"],
             cwd=cfg["cwd"],
             model=cfg.get("model") or "sonnet",
-            effort=cfg["effort"] if cfg.get("effort") in EFFORTS else "medium",
+            effort=None if cfg.get("effort") in (None, "default") else cfg["effort"],
             resume=cfg.get("resume") or None,
             include_partial_messages=True,
             # Summaries of the model's reasoning, as the tests record them.

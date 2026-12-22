@@ -100,6 +100,7 @@ class Antigravity(Agent):
         self.done: set[str] = set()
         self.turns: set[asyncio.Task] = set()
         self.open_prompts = 0
+        self.usual: str | None = None  # the thinking level a session starts with
 
     def plain(self, text: str) -> str:
         low = text.lower()
@@ -146,6 +147,7 @@ class Antigravity(Agent):
             raise
         self.session_id = r["sessionId"]
         self.options = {o["id"]: o for o in r.get("configOptions") or []}
+        self.usual = self.current("thought_level")
         await self.choose(cfg)
         self.session(self.current("model"))
 
@@ -153,7 +155,7 @@ class Antigravity(Agent):
         return self.options.get(option, {}).get("currentValue")
 
     async def choose(self, cfg: dict) -> None:
-        for option, value in (("model", cfg.get("model")), ("thought_level", cfg.get("effort"))):
+        for option, value in (("model", cfg.get("model")), ("thought_level", self.usual if cfg.get("effort") == "default" else cfg.get("effort"))):
             offered = [v.get("value") for v in self.options.get(option, {}).get("options") or []]
             if value and value != self.current(option):
                 if value in offered:
