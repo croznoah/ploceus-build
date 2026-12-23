@@ -16,7 +16,7 @@
 use ploceus_geom::math::Math;
 use crate::reads::{Fp, Key, body_key};
 use crate::value::{PartRef, Value};
-use crate::{Ev, Fail, Model};
+use crate::{Ev, Fail, Model, PartModel};
 use ploceus_geom::{Frame, Vec3, v3};
 use ploceus_kernel::{BoolOp, Body, boolean, mass_props};
 use ploceus_lang::ast::{ExprKind, File, Item, Statement};
@@ -728,16 +728,20 @@ fn overlap(a: &Body, b: &Body) -> Option<(f64, Vec3, Body)> {
     (mp.volume > 1e-2).then_some((mp.volume, mp.centroid, common))
 }
 
-/// As `overlap`, when the caller has already confirmed AABB/mesh overlap (`meet`).
-fn overlap_checked(a: &Body, b: &Body) -> Option<(f64, Vec3, Body)> {
-    let common = boolean(a, b, BoolOp::Intersect).ok()?;
+/// What two bodies whose meshes meet share, as `overlap`, with how deep the catch is across the
+/// motion there (`catch_depth`); an error where the kernel could not tell.
+#[allow(clippy::type_complexity)]
+fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Result<Option<(f64, Vec3, f64, Body)>, ()> {
+    let common = match boolean(a, b, BoolOp::Intersect) {
+        Ok(common) => common,
+        Err(e) if e.is(ploceus_kernel::FaultKind::Empty) => return Ok(None),
+        Err(_) => return Err(()),
+    };
     let mp = mass_props(&common);
-    (mp.volume > 1e-2).then_some((mp.volume, mp.centroid, common))
-}
-
-/// The same, with how deep the catch is across the motion there (`catch_depth`).
-fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Option<(f64, Vec3, f64, Body)> {
-    let (vol, c, common) = overlap_checked(a, b)?;
+    if mp.volume <= 1e-2 {
+        return Ok(None);
+    }
+    let (vol, c) = (mp.volume, mp.centroid);
     let d = match j.kind {
         JointKind::Slide => j.axis,
         JointKind::Hinge => j.axis.cross(c - j.point),
@@ -746,72 +750,103 @@ fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Option<(f64, Vec3, f64, Body
         JointKind::Ball => j.tilt.unwrap_or(j.axis).cross(c - j.point),
     };
     let depth = if d.length() < 1e-9 { f64::INFINITY } else { catch_depth(&common, d.normalized(), SNAP_DEPTH) };
-    Some((vol, c, depth, common))
+    Ok(Some((vol, c, depth, common)))
 }
 
 /// A run of steps of a sweep where two parts overlap: first and last step, the worst shared
 /// volume, its centre, the deepest catch along the run, and where they meet at the worst.
 type Run = (usize, usize, f64, Vec3, f64, String);
 
-/// A body with its key and its mesh, each made when first asked for: a sweep whose answer is
-/// known from an earlier build needs no mesh.
+/// A part's body, or a part with those it carries: its key, its mesh and (of several) the one
+/// solid they join to, each made when first asked for. A sweep whose answer is known from an
+/// earlier build needs no mesh, and the joined solid, slow to make and to ask, only one in which
+/// two pairs of parts overlap at once.
 struct Solid<'a> {
-    body: std::borrow::Cow<'a, Body>,
+    own: &'a Body,
+    /// The part and all it carries; empty for a part alone.
+    group: Vec<&'a Solid<'a>>,
     key: std::sync::OnceLock<Key>,
+    joined: std::sync::OnceLock<Joined>,
     bvh: std::sync::OnceLock<std::sync::Arc<crate::checks::Bvh>>,
 }
 
+/// Parts joined into one; `None` when nothing joined.
+type Joined = std::sync::Arc<Option<Body>>;
+
 impl<'a> Solid<'a> {
-    fn new(body: std::borrow::Cow<'a, Body>) -> Solid<'a> {
-        Solid { body, key: Default::default(), bvh: Default::default() }
+    fn new(own: &'a Body) -> Solid<'a> {
+        Solid { own, group: Vec::new(), key: Default::default(), joined: Default::default(), bvh: Default::default() }
+    }
+    /// A part with what it carries; `None` when that is nothing.
+    fn with(own: &'a Solid<'a>, on_it: &[&'a Solid<'a>]) -> Option<Solid<'a>> {
+        (!on_it.is_empty()).then(|| Solid { group: std::iter::once(own).chain(on_it.iter().copied()).collect(), ..Solid::new(own.own) })
     }
     fn key(&self) -> Key {
-        *self.key.get_or_init(|| body_key(&self.body))
-    }
-    fn bvh(&self) -> &crate::checks::Bvh {
-        self.bvh.get_or_init(|| {
-            crate::checks::cached_bvh(
-                &self.body,
-                self.key(),
-                &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 },
-            )
+        *self.key.get_or_init(|| {
+            if self.group.is_empty() {
+                return body_key(self.own);
+            }
+            let mut h = Fp::new("parts as one");
+            for s in &self.group {
+                h.key(s.key());
+            }
+            h.end()
         })
+    }
+    /// Several parts as one joined solid: those that do not join are left out.
+    fn joined(&self) -> &Body {
+        if self.group.is_empty() {
+            return self.own;
+        }
+        self.joined.get_or_init(|| join(&self.group)).as_ref().as_ref().unwrap_or(self.own)
+    }
+    /// The mesh of a part alone.
+    fn bvh(&self) -> &crate::checks::Bvh {
+        self.bvh.get_or_init(|| crate::checks::cached_bvh(self.own, self.key(), &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 }))
+    }
+    fn faces(&self) -> usize {
+        if self.group.is_empty() { self.own.faces.len() } else { self.group.iter().map(|s| s.own.faces.len()).sum() }
+    }
+    fn bounds(&self) -> Option<(Vec3, Vec3)> {
+        if self.group.is_empty() {
+            return self.own.bounds();
+        }
+        self.group.iter().filter_map(|s| s.own.bounds()).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 }
 
-/// A part joined with what it carries into one solid (those that do not join are left out);
-/// `None` when nothing joined. Kept by the parts' keys: most edits leave these parts as they were.
-fn with_carried<'a>(own: &Solid, on_it: &[&Solid]) -> Option<Solid<'a>> {
-    static JOINED: crate::kept::Kept<Option<(Body, Key)>> = crate::kept::Kept::new(64);
-    if on_it.is_empty() {
-        return None;
-    }
+/// Parts joined into one solid, each in turn with those before it. Kept by the parts' keys: most
+/// edits leave these parts as they were.
+fn join(parts: &[&Solid]) -> Joined {
+    static JOINED: crate::kept::Kept<Option<Body>> = crate::kept::Kept::new(64);
     let mut k = crate::kept::Key::new(5);
-    for s in std::iter::once(&own).chain(on_it) {
+    for s in parts {
         let (a, b) = s.key();
         k.word(a);
         k.word(b);
     }
-    let joined = JOINED.get(
+    JOINED.get(
         k,
         || {
             let mut body: Option<Body> = None;
-            for c in on_it {
-                if let Ok(u) = boolean(body.as_ref().unwrap_or(&own.body), &c.body, BoolOp::Union) {
+            for c in &parts[1..] {
+                if let Ok(u) = boolean(body.as_ref().unwrap_or(parts[0].own), c.own, BoolOp::Union) {
                     body = Some(u);
                 }
             }
-            body.map(|b| {
-                let key = body_key(&b);
-                (b, key)
-            })
+            body
         },
         |_| true,
-    );
-    let (body, key) = joined.as_ref().as_ref()?;
-    let s = Solid::new(std::borrow::Cow::Owned(body.clone()));
-    let _ = s.key.set(*key);
-    Some(s)
+    )
+}
+
+/// Each part of one side with each of the other's.
+fn pairs_of<'s>(a: Swept<'s>, b: Swept<'s>) -> Vec<(Swept<'s>, Swept<'s>)> {
+    let parts = |s: Swept<'s>| -> Vec<Swept<'s>> {
+        let solid: &'s Solid<'s> = s.solid;
+        if solid.group.is_empty() { vec![s] } else { solid.group.iter().map(|&solid| Swept { solid, name: s.name }).collect() }
+    };
+    parts(a).iter().flat_map(|&x| parts(b).into_iter().map(move |y| (x, y))).collect()
 }
 
 /// One of the two parts of a sweep, and its name.
@@ -826,25 +861,32 @@ fn posed<'a>(b: &'a Body, pose: &Frame) -> std::borrow::Cow<'a, Body> {
     if *pose == Frame::WORLD { std::borrow::Cow::Borrowed(b) } else { std::borrow::Cow::Owned(b.placed(pose)) }
 }
 
-/// Whether two placed parts overlap at all: their meshes first, then exactly.
-fn meet(a: Swept, pose_a: &Frame, b: Swept, pose_b: &Frame) -> bool {
-    crate::checks::meshes_may_overlap_posed(a.solid.bvh(), pose_a, b.solid.bvh(), pose_b)
+/// At which of `vals` two placed meshes may share space.
+fn meets(vals: &[f64], a: &crate::checks::Bvh, pose_a: &dyn Fn(f64) -> Frame, b: &crate::checks::Bvh, pose_b: &dyn Fn(f64) -> Frame) -> Vec<bool> {
+    crate::swept::meets(a, b, vals.len(), |k| (pose_a(vals[k]), pose_b(vals[k])))
 }
 
 /// How much two parts with modelled threads share, by their meshes; `None` when that is little
 /// (or either has no such thread) and only the exact solids can say. Jammed threads cross all
 /// along their helixes: the exact solid they share takes seconds, at every step of a sweep.
+/// (Of parts carried along, all that they share: the exact solid asked in the end has it all.)
 fn threads_share(a: Swept, pose_a: &Frame, b: Swept, pose_b: &Frame) -> Option<f64> {
-    let threaded = |s: Swept| s.solid.body.faces.iter().any(|f| f.tag.role.starts_with("flank("));
-    if !threaded(a) || !threaded(b) {
+    fn parts<'s>(s: Swept<'s>) -> Vec<&'s Solid<'s>> {
+        if s.solid.group.is_empty() { vec![s.solid] } else { s.solid.group.clone() }
+    }
+    let (pa, pb) = (parts(a), parts(b));
+    let threaded = |all: &[&Solid]| all.iter().any(|s| s.own.faces.iter().any(|f| f.tag.role.starts_with("flank(")));
+    if !threaded(&pa) || !threaded(&pb) {
         return None;
     }
-    let ((alo, ahi), (blo, bhi)) = (posed(&a.solid.body, pose_a).bounds()?, posed(&b.solid.body, pose_b).bounds()?);
+    let bounds = |all: &[&Solid], pose: &Frame| all.iter().filter_map(|s| posed(s.own, pose).bounds()).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+    let ((alo, ahi), (blo, bhi)) = (bounds(&pa, pose_a)?, bounds(&pb, pose_b)?);
     let (lo, hi) = (alo.max(blo), ahi.min(bhi));
     if hi.x <= lo.x || hi.y <= lo.y || hi.z <= lo.z {
         return None;
     }
-    crate::mech::sampled_overlap_where(a.solid.bvh(), b.solid.bvh(), lo, hi, 40, |p| pose_a.to_local(p), |p| pose_b.to_local(p)).map(|s| s.0).filter(|v| *v >= 1.0)
+    let within = |all: &[&Solid], p: Vec3| all.iter().any(|s| s.bvh().may_hold(p) && s.bvh().holds(p));
+    crate::mech::sampled_in_both(lo, hi, 40, |p| within(&pb, pose_b.to_local(p)) && within(&pa, pose_a.to_local(p))).map(|s| s.0).filter(|v| *v >= 1.0)
 }
 
 /// Every run of `vals` where the two parts overlap, each placed by its own pose at a value.
@@ -864,7 +906,7 @@ fn sweep(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Syn
     crate::cache::memo(key, || runs(vals, j, a, pose_a, b, pose_b, true))
 }
 
-/// What two parts share at one step of a sweep.
+/// What two sides share at one step of a sweep.
 enum Step {
     /// As `overlap_moving`.
     Exact((f64, Vec3, f64, Body)),
@@ -872,19 +914,92 @@ enum Step {
     Sampled(f64),
 }
 
+/// The two sides of a sweep, part by part, with where the meshes of each pair meet.
+struct Pairs<'s> {
+    sides: (Swept<'s>, Swept<'s>),
+    each: Vec<(Swept<'s>, Swept<'s>)>,
+    /// Per pair and step.
+    met: Vec<Vec<bool>>,
+}
+
+impl<'s> Pairs<'s> {
+    fn new(vals: &[f64], a: Swept<'s>, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept<'s>, pose_b: &(dyn Fn(f64) -> Frame + Sync)) -> Pairs<'s> {
+        let each = pairs_of(a, b);
+        let met = ploceus_kernel::par::map(&each, |(x, y)| meets(vals, x.solid.bvh(), pose_a, y.solid.bvh(), pose_b));
+        Pairs { sides: (a, b), each, met }
+    }
+    /// The pairs that meet at step `k`.
+    fn at(&self, k: usize) -> impl Iterator<Item = usize> + '_ {
+        (0..self.each.len()).filter(move |&p| self.met[p][k])
+    }
+    /// What the sides share at step `k`, exactly.
+    fn exact(&self, k: usize, j: &Joint, pa: &Frame, pb: &Frame) -> Option<Step> {
+        let whole = || overlap_moving(&posed(self.sides.0.solid.joined(), pa), &posed(self.sides.1.solid.joined(), pb), j).ok().flatten().map(Step::Exact);
+        let mut found = None;
+        // (Two pairs that plainly share something: the joined solids are asked in the end.)
+        if self.at(k).nth(1).is_some() && self.at(k).filter(|&p| self.shares(p, pa, pb)).nth(1).is_some() {
+            return whole();
+        }
+        for p in self.at(k) {
+            let (x, y) = self.each[p];
+            match overlap_moving(&posed(x.solid.own, pa), &posed(y.solid.own, pb), j) {
+                Ok(Some(_)) if found.is_some() => return whole(),
+                Ok(Some(hit)) => found = Some(Step::Exact(hit)),
+                Ok(None) => {}
+                // (One that failed may do better as one solid.)
+                Err(()) if self.each.len() > 1 => return whole(),
+                Err(()) => {}
+            }
+        }
+        found
+    }
+    /// Whether a pair plainly shares something, by a few points of their meshes.
+    fn shares(&self, p: usize, pa: &Frame, pb: &Frame) -> bool {
+        let (x, y) = self.each[p];
+        let (Some((alo, ahi)), Some((blo, bhi))) = (posed(x.solid.own, pa).bounds(), posed(y.solid.own, pb).bounds()) else { return false };
+        let (lo, hi) = (alo.max(blo), ahi.min(bhi));
+        hi.x > lo.x && hi.y > lo.y && hi.z > lo.z && crate::mech::sampled_overlap_where(x.solid.bvh(), y.solid.bvh(), lo, hi, 8, |p| pa.to_local(p), |p| pb.to_local(p)).is_some()
+    }
+    /// As `threads_share`, at step `k`.
+    fn threads(&self, k: usize, pa: &Frame, pb: &Frame) -> Option<f64> {
+        self.at(k).next().and_then(|_| threads_share(self.sides.0, pa, self.sides.1, pb))
+    }
+    /// Where they meet at a step told by `exact`.
+    fn contacts(&self, common: &Body, pa: &Frame, pb: &Frame) -> String {
+        let (a, b) = self.sides;
+        contacts(common, &posed(a.solid.joined(), pa), &posed(b.solid.joined(), pb), a.name, b.name)
+    }
+}
+
 /// The steps of a [`sweep`] do not depend on each other, so they are worked out on all cores.
 fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync), sample: bool) -> Vec<Run> {
-    let exact = |v: f64| overlap_moving(&posed(&a.solid.body, &pose_a(v)), &posed(&b.solid.body, &pose_b(v)), j);
-    if sample && meet(a, &pose_a(vals[0]), b, &pose_b(vals[0])) && same_all_round(vals, j, a, pose_a, b, pose_b) {
-        let one = runs(&vals[..1], j, a, pose_a, b, pose_b, true);
-        return one.into_iter().map(|(_, _, w, c, thin, at)| (0, vals.len() - 1, w, c, thin, at)).collect();
+    // Where their meshes meet: most pairs never do.
+    let mut pairs = Pairs::new(vals, a, pose_a, b, pose_b);
+    let exact = |pairs: &Pairs, k: usize| pairs.exact(k, j, &pose_a(vals[k]), &pose_b(vals[k]));
+    // Pairs that meet the same way at every step need asking at one.
+    let meeting: Vec<usize> = (0..pairs.each.len()).filter(|&p| pairs.met[p].contains(&true)).collect();
+    if sample && !meeting.is_empty() && vals.len() > 1 {
+        let same = ploceus_kernel::par::map(&meeting, |&p| pairs.met[p][0] && same_all_round(vals, j, pairs.each[p].0, pose_a, pairs.each[p].1, pose_b));
+        if same.iter().all(|s| *s) {
+            let one = runs(&vals[..1], j, a, pose_a, b, pose_b, true);
+            return one.into_iter().map(|(_, _, w, c, thin, at)| (0, vals.len() - 1, w, c, thin, at)).collect();
+        }
+        for (&p, _) in meeting.iter().zip(&same).filter(|x| *x.1) {
+            let ((x, y), pa, pb) = (pairs.each[p], pose_a(vals[0]), pose_b(vals[0]));
+            if threads_share(x, &pa, y, &pb).is_none() && matches!(overlap_moving(&posed(x.solid.own, &pa), &posed(y.solid.own, &pb), j), Ok(None)) {
+                pairs.met[p].fill(false);
+            }
+        }
+    }
+    let met: Vec<bool> = (0..vals.len()).map(|k| pairs.at(k).next().is_some()).collect();
+    if !met.contains(&true) {
+        return Vec::new();
     }
     // Two parts with many faces that meet all the way, or time and again (teeth turned through
     // teeth that stand still), and share something at each of a few steps spread over that:
     // measuring every step takes minutes and tells no more.
-    let many = |x: Swept| x.solid.body.faces.len() > 100;
+    let many = |x: Swept| x.solid.faces() > 100;
     if sample && vals.len() > 30 && many(a) && many(b) {
-        let met = ploceus_kernel::par::map(vals, |&v| meet(a, &pose_a(v), b, &pose_b(v)));
         let mut times: Vec<(usize, usize)> = Vec::new();
         for k in (0..vals.len()).filter(|&k| met[k]) {
             match times.last_mut() {
@@ -899,28 +1014,31 @@ fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync
             _ => Vec::new(),
         };
         few.dedup();
-        let no_thread = few.first().is_some_and(|&k| threads_share(a, &pose_a(vals[k]), b, &pose_b(vals[k])).is_none());
+        let no_thread = few.first().is_some_and(|&k| pairs.threads(k, &pose_a(vals[k]), &pose_b(vals[k])).is_none());
+        let hit_at = |&k: &usize| match exact(&pairs, k) {
+            Some(Step::Exact(hit)) if hit.0 > 1.0 => Some((k, hit)),
+            _ => None,
+        };
         if no_thread
-            && let Some(hits) = ploceus_kernel::par::map(&few, |&k| Some((k, exact(vals[k]).filter(|h| h.0 > 1.0)?))).into_iter().collect::<Option<Vec<_>>>()
+            && let Some(hits) = ploceus_kernel::par::map(&few, hit_at).into_iter().collect::<Option<Vec<_>>>()
             && let Some((worst, hit)) = hits.iter().reduce(|x, y| if y.1.0 > x.1.0 { y } else { x })
         {
             let thin = hits.iter().map(|h| h.1.2).fold(0.0, f64::max);
             let again = if times.len() > 1 { format!(", {} times over that", times.len()) } else { String::new() };
-            let at = contacts(&hit.3, &posed(&a.solid.body, &pose_a(vals[*worst])), &posed(&b.solid.body, &pose_b(vals[*worst])), a.name, b.name);
+            let at = pairs.contacts(&hit.3, &pose_a(vals[*worst]), &pose_b(vals[*worst]));
             return vec![(times[0].0, times[times.len() - 1].1, hit.0, hit.1, thin, format!("{at}{again}"))];
         }
     }
     // Each step's share, exact, or sampled for threads that run into each other.
-    let found: Vec<Option<Step>> = ploceus_kernel::par::map(vals, |&v| {
-        let (pa, pb) = (pose_a(v), pose_b(v));
-        if !meet(a, &pa, b, &pb) {
-            return None;
-        }
-        match sample.then(|| threads_share(a, &pa, b, &pb)).flatten() {
-            Some(vol) => Some(Step::Sampled(vol)),
-            None => exact(v).map(Step::Exact),
-        }
+    let steps: Vec<usize> = (0..vals.len()).filter(|&k| met[k]).collect();
+    let shared = ploceus_kernel::par::map(&steps, |&k| match sample.then(|| pairs.threads(k, &pose_a(vals[k]), &pose_b(vals[k]))).flatten() {
+        Some(vol) => Some(Step::Sampled(vol)),
+        None => exact(&pairs, k),
     });
+    let mut found: Vec<Option<Step>> = vals.iter().map(|_| None).collect();
+    for (k, s) in steps.into_iter().zip(shared) {
+        found[k] = s;
+    }
     let volume = |k: usize| match &found[k] {
         Some(Step::Sampled(v)) => *v,
         Some(Step::Exact(hit)) => hit.0,
@@ -947,26 +1065,29 @@ fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync
         // The worst step is told exactly. (Threads that only touch, all along, can look to the
         // samples as if they shared something: then every step is asked exactly.)
         let known;
-        let (vol, c, common) = match &found[worst] {
-            Some(Step::Exact(hit)) => (&hit.0, &hit.1, &hit.3),
+        let hit = match &found[worst] {
+            Some(Step::Exact(hit)) => hit,
             _ => {
-                let Some(hit) = exact(vals[worst]) else { return self::runs(vals, j, a, pose_a, b, pose_b, false) };
+                let Some(Step::Exact(hit)) = exact(&pairs, worst) else { return self::runs(vals, j, a, pose_a, b, pose_b, false) };
                 known = hit;
                 thin = thin.max(known.2);
-                (&known.0, &known.1, &known.3)
+                &known
             }
         };
         // Named only at the worst step of the run: it is the one reported.
-        let at = contacts(common, &posed(&a.solid.body, &pose_a(vals[worst])), &posed(&b.solid.body, &pose_b(vals[worst])), a.name, b.name);
-        runs.push((from, k - 1, *vol, *c, thin, at));
+        let at = pairs.contacts(&hit.3, &pose_a(vals[worst]), &pose_b(vals[worst]));
+        runs.push((from, k - 1, hit.0, hit.1, thin, at));
     }
     runs
 }
 
 /// Whether the mover placed at each pose overlaps the one that stays.
-fn meets_at(mover: Swept, still: Swept, poses: &[Frame]) -> Vec<bool> {
+fn meets_at(j: &Joint, mover: Swept, still: Swept, poses: &[Frame]) -> Vec<bool> {
     let key = |p: &Frame| Fp::new("meets").key(mover.solid.key()).key(still.solid.key()).of(p).end();
-    crate::cache::memo_all(poses, key, |p| meet(mover, p, still, &Frame::WORLD) && (threads_share(mover, p, still, &Frame::WORLD).is_some() || overlap(&mover.solid.body.placed(p), &still.solid.body).is_some()))
+    crate::cache::memo_all(poses, key, |p| {
+        let pairs = Pairs::new(&[0.0], mover, &|_| *p, still, &|_| Frame::WORLD);
+        pairs.threads(0, p, &Frame::WORLD).is_some() || pairs.exact(0, j, p, &Frame::WORLD).is_some()
+    })
 }
 
 /// Frame `b` as it is in `a`'s own coordinates.
@@ -1004,13 +1125,13 @@ fn not_round(s: Swept, teeth: Option<&str>, axis: &Frame) -> crate::checks::Bvh 
     let along = |d: Vec3| d.dot(axis.z).abs() > 1.0 - 1e-9;
     let mut m = s.solid.bvh().m.clone();
     let turns_with_it = |f: ploceus_kernel::topo::FaceId| {
-        let round = match s.solid.body.surface_of(f) {
+        let round = match s.solid.own.surface_of(f) {
             Plane { frame } => along(frame.z),
             Cylinder { frame, .. } | Cone { frame, .. } | Torus { frame, .. } => along(frame.z) && on_axis(frame.origin),
             Sphere { frame, .. } => on_axis(frame.origin),
             _ => false,
         };
-        !round && teeth.is_none_or(|t| !is_teeth(&s.solid.body.faces[f.ix()].tag, t))
+        !round && teeth.is_none_or(|t| !is_teeth(&s.solid.own.faces[f.ix()].tag, t))
     };
     let keep: Vec<bool> = m.tri_face.iter().map(|&f| turns_with_it(f)).collect();
     let mut k = keep.iter();
@@ -1020,25 +1141,72 @@ fn not_round(s: Swept, teeth: Option<&str>, axis: &Frame) -> crate::checks::Bvh 
     crate::checks::Bvh::new(m)
 }
 
-/// Whether two parts that only turn about one axis meet the same way at every step: one of them
-/// is round about it wherever the other comes near (a shaft in its bore, a wheel on its washer).
+/// Whether two parts that, seen from each other, only turn about one axis (or stay put) meet the
+/// same way at every step: one of them is round about it wherever the other comes near (a shaft
+/// in its bore, a wheel on its washer or on the pin of a carrier that goes round).
 fn same_all_round(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync)) -> bool {
-    if vals.len() < 4 || !matches!(j.kind, JointKind::Hinge) {
+    if vals.len() < 4 {
         return false;
     }
     let (p, d) = (j.point, j.axis.normalized());
     let stays = |f: &Frame| [p, p + d * 100.0].iter().all(|&q| f.to_world(q).distance(q) < 1e-7);
-    if !vals.iter().all(|&v| stays(&pose_a(v)) && stays(&pose_b(v))) {
-        return false;
+    // The axis in each part's own coordinates.
+    let axes = if j.kind == JointKind::Hinge && vals.iter().all(|&v| stays(&pose_a(v)) && stays(&pose_b(v))) {
+        let x = d.any_perpendicular().normalized();
+        let axis = Frame { origin: p, x, y: d.cross(x), z: d };
+        (axis, axis)
+    } else {
+        let seen: Vec<Frame> = vals.iter().map(|&v| seen_from(&pose_a(v), &pose_b(v))).collect();
+        match turning_about(&seen) {
+            Turning::Still => return true,
+            Turning::About(axis) => (axis, seen_from(&seen[0], &axis)),
+            Turning::Otherwise => return false,
+        }
+    };
+    let clear = |s: Swept, pose_s: &(dyn Fn(f64) -> Frame + Sync), axis: &Frame, o: Swept, pose_o: &(dyn Fn(f64) -> Frame + Sync)| {
+        let moved = not_round(s, None, axis);
+        !meets(vals, &moved, pose_s, o.solid.bvh(), pose_o).contains(&true)
+    };
+    clear(a, pose_a, &axes.0, b, pose_b) || clear(b, pose_b, &axes.1, a, pose_a)
+}
+
+/// How a thing moves that is at each of these frames in turn.
+enum Turning {
+    Still,
+    /// It only turns, about the z of this frame.
+    About(Frame),
+    Otherwise,
+}
+
+fn turning_about(at: &[Frame]) -> Turning {
+    // From the first place to each: where a point goes.
+    let to = |f: &Frame, q: Vec3| f.to_world(at[0].to_local(q));
+    let turn = |f: &Frame, q: Vec3| f.dir_to_world(at[0].dir_to_local(q));
+    let near = at[0].origin;
+    let fixed = |q: Vec3| at.iter().all(|f| to(f, q).distance(q) < 1e-7);
+    if [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z].iter().all(|&o| fixed(near + o * 100.0)) {
+        return Turning::Still;
+    }
+    // The clearest turn: twice its sine along its axis.
+    let of = |f: &Frame| {
+        let (x, y, z) = (turn(f, Vec3::X), turn(f, Vec3::Y), turn(f, Vec3::Z));
+        (v3(y.z - z.y, z.x - x.z, x.y - y.x), x.x + y.y + z.z)
+    };
+    let Some((f, (s, trace))) = at.iter().map(|f| (f, of(f))).max_by(|a, b| a.1.0.length_sq().total_cmp(&b.1.0.length_sq())) else { return Turning::Otherwise };
+    if s.length() < 0.05 {
+        return Turning::Otherwise;
+    }
+    let d = s.normalized();
+    // Where the axis passes: the point the turn leaves in place, near where the thing is.
+    let t = to(f, near) - near;
+    let t = t - d * t.dot(d);
+    let one_less_cos = (3.0 - trace) / 2.0;
+    let p = near + (t + d.cross(t) * (s.length() / 2.0 / one_less_cos)) * 0.5;
+    if !fixed(p) || !fixed(p + d * 100.0) {
+        return Turning::Otherwise;
     }
     let x = d.any_perpendicular().normalized();
-    let axis = Frame { origin: p, x, y: d.cross(x), z: d };
-    let near = crate::checks::meshes_may_overlap_posed;
-    let clear = |s: Swept, pose_s: &(dyn Fn(f64) -> Frame + Sync), o: Swept, pose_o: &(dyn Fn(f64) -> Frame + Sync)| {
-        let moved = not_round(s, None, &axis);
-        !ploceus_kernel::par::map(vals, |&v| near(&moved, &pose_s(v), o.solid.bvh(), &pose_o(v))).contains(&true)
-    };
-    clear(a, pose_a, b, pose_b) || clear(b, pose_b, a, pose_a)
+    Turning::About(Frame { origin: p, x, y: d.cross(x), z: d })
 }
 
 /// Whether, anywhere in `vals`, a face that is not one of the gears' comes against the other part.
@@ -1056,13 +1224,10 @@ fn beyond_teeth(vals: &[f64], a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), 
         h.end()
     };
     crate::cache::memo(key, || {
-        let (ra, rb) = (not_round(a, Some(ta.0), ta.1), not_round(b, Some(tb.0), tb.1));
-        let near = crate::checks::meshes_may_overlap_posed;
-        ploceus_kernel::par::map(vals, |&v| {
-            let (pa, pb) = (pose_a(v), pose_b(v));
-            near(&ra, &pa, b.solid.bvh(), &pb) || near(a.solid.bvh(), &pa, &rb, &pb)
+        pairs_of(a, b).into_iter().any(|(a, b)| {
+            let (ra, rb) = (not_round(a, Some(ta.0), ta.1), not_round(b, Some(tb.0), tb.1));
+            meets(vals, &ra, pose_a, b.solid.bvh(), pose_b).contains(&true) || meets(vals, a.solid.bvh(), pose_a, &rb, pose_b).contains(&true)
         })
-        .contains(&true)
     })
 }
 
@@ -1156,17 +1321,20 @@ fn first_block(a: &Body, b: &Body, dirs: &[Vec3]) -> Option<(Vec3, f64, Body)> {
     let (ba, bb) = (a.bounds()?, b.bounds()?);
     let span = (bb.1 - bb.0).length() + (ba.1 - ba.0).length();
     let step = (span / 60.0).max(0.25);
-    let mut best: Option<(Vec3, f64, Body)> = None;
-    for &d in dirs {
+    let free = std::sync::atomic::AtomicBool::new(false);
+    let hits = ploceus_kernel::par::map(dirs, |&d| {
         let mut t = step;
-        let mut hit: Option<(f64, Body)> = None;
-        while t <= span {
+        while t <= span && !free.load(std::sync::atomic::Ordering::Relaxed) {
             if let Some((_, _, common)) = overlap(&a.placed(&Frame { origin: d * t, ..Frame::WORLD }), b) {
-                hit = Some((t, common));
-                break;
+                return Some((t, common));
             }
             t += step;
         }
+        free.store(true, std::sync::atomic::Ordering::Relaxed);
+        None
+    });
+    let mut best: Option<(Vec3, f64, Body)> = None;
+    for (&d, hit) in dirs.iter().zip(hits) {
         let (t, common) = hit?;
         if best.as_ref().is_none_or(|x| t > x.1) {
             best = Some((d, t, common));
@@ -1284,7 +1452,7 @@ fn holding(boxes: &[(String, (Vec3, Vec3))], lo: Vec3, hi: Vec3) -> Vec<String> 
 }
 
 /// How far the part's furthest point travels per unit of the joint (mm per degree or per mm).
-fn travel_per_unit(j: &Joint, body: &Body) -> f64 {
+fn travel_per_unit(j: &Joint, body: &Solid) -> f64 {
     match j.kind {
         JointKind::Slide => 1.0,
         JointKind::Hinge | JointKind::Screw | JointKind::Ball => {
@@ -1353,7 +1521,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
     let mut checked = 0;
     let mut snapped: Vec<(String, String)> = Vec::new();
     let parts = ev.parts.clone();
-    let solids: Vec<Option<Solid>> = parts.iter().map(|p| p.body.as_ref().map(|b| Solid::new(std::borrow::Cow::Borrowed(b)))).collect();
+    let solids: Vec<Option<Solid>> = parts.iter().map(|p| p.body.as_ref().map(|b| Solid::new(b))).collect();
     model.notes.extend(wheels_note(ev, joints));
     // The mechanism as a whole, traced from each driving joint (couplings, cams, screws).
     // (A loop is there as the joint that moves it; `loops` tells the rest of it.)
@@ -1365,457 +1533,528 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
     // A ball is checked as tilts about four axes across its rest axis.
     let expanded: Vec<Joint> = joints.iter().flat_map(crate::kin::ball_tilts).collect();
     let joints = &expanded[..];
-    for (ji, j) in joints.iter().enumerate() {
-        let _doing = ploceus_kernel::times::doing(|| format!("moving `{}` through its range", j.part));
-        // A loop's own joints: only its driver, when that moves something else besides.
-        let moved = crate::drive::moved(joints, loops, &j.part);
-        let own = loop_of(&j.part);
-        if let Some(l) = own
-            && j.follows.is_none()
-            && (loops[l].driver != j.part || moved.iter().all(|m| loop_of(m) == own))
-        {
-            continue;
+    // Every joint by itself first, all at once, for what it leaves in the caches.
+    if joints.len() > 1 && crate::ahead::on() {
+        let all: Vec<usize> = (0..joints.len()).collect();
+        let given = (&*ev, &*model);
+        crate::ahead::each(&all, |&ji| {
+            let (mut ev, mut model) = (given.0.copy(), given.1.clone());
+            ev.diags = given.0.diags.clone();
+            along(&mut ev, &mut model, joints, loops, cycles, &spans, &parts, &solids, ji, &mut Vec::new());
+        });
+    }
+    for ji in 0..joints.len() {
+        checked += along(ev, model, joints, loops, cycles, &spans, &parts, &solids, ji, &mut snapped);
+    }
+    (checked, snapped)
+}
+
+/// What a follower is swept against: the driving part, a follower before it, or a part that
+/// stands still.
+#[derive(Clone, Copy)]
+enum Against {
+    Leader,
+    Before(usize),
+    Still(usize),
+}
+
+/// Runs of steps in which gears' teeth clash: from, to, and as [`Run`].
+type ByTooth = Vec<(f64, f64, f64, Vec3, f64, String)>;
+
+/// What a follower's sweep found; of gears looked at by the tooth, also those with no play.
+enum Met {
+    Teeth((ByTooth, Option<(String, String)>)),
+    Runs(Vec<Run>),
+}
+
+/// [`check`] for one joint: moves it, and what follows it, through its range. How many joints
+/// that checked.
+#[allow(clippy::too_many_arguments)]
+fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops::Loop], cycles: &[crate::drive::Cycle], spans: &[(String, Span)], parts: &[PartModel], solids: &[Option<Solid>], ji: usize, snapped: &mut Vec<(String, String)>) -> usize {
+    let loop_of = |part: &str| loops.iter().position(|l| l.members.iter().any(|m| m == part));
+    let j = &joints[ji];
+    let _doing = ploceus_kernel::times::doing(|| format!("moving `{}` through its range", j.part));
+    // A loop's own joints: only its driver, when that moves something else besides.
+    let moved = crate::drive::moved(joints, loops, &j.part);
+    let own = loop_of(&j.part);
+    if let Some(l) = own
+        && j.follows.is_none()
+        && (loops[l].driver != j.part || moved.iter().all(|m| loop_of(m) == own))
+    {
+        return 0;
+    }
+    // Coupled followers are swept together with their leader joint below.
+    if let Some((leader, _)) = &j.follows {
+        if !joints.iter().any(|x| x.part == *leader) {
+            let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_default();
+            ev.diags.push(err("E0576", format!("`{leader}` does not move, so `{}` has nothing to follow", j.part), span)
+                .fix(format!("give `{leader}` a joint line: `{leader} hinge +z at {{…}} range [0, 90]`")));
         }
-        // Coupled followers are swept together with their leader joint below.
-        if let Some((leader, _)) = &j.follows {
-            if !joints.iter().any(|x| x.part == *leader) {
-                let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_default();
-                ev.diags.push(err("E0576", format!("`{leader}` does not move, so `{}` has nothing to follow", j.part), span)
-                    .fix(format!("give `{leader}` a joint line: `{leader} hinge +z at {{…}} range [0, 90]`")));
+        return 0;
+    }
+    let Some(&pi) = ev.part_index.get(&j.part) else { return 0 };
+    // What it carries (and any nested child joints at home pose 0) moves with it, as one piece.
+    // Not what turns as this one does (a planet on its carrier): each is posed for itself.
+    let turned_by_it = |x: &Joint| moved.contains(&x.part);
+    let desc = descendants(joints, &j.part, &turned_by_it);
+    let on_it: Vec<&Solid> = j.carries.iter().chain(&desc).filter_map(|c| solids[*ev.part_index.get(c)?].as_ref()).collect();
+    let carried = solids[pi].as_ref().and_then(|s| Solid::with(s, &on_it));
+    let Some(solid) = carried.as_ref().or(solids[pi].as_ref()) else { return 0 };
+    // How a gear without known teeth follows is not known: nothing to look at till then.
+    if let Some(f) = joints.iter().find(|f| moved.contains(&f.part) && crate::kin::unknown(ev, f)) {
+        model.notes.push(crate::Note::new("N0300", format!("motion: {}: not checked, since how `{}` turns with it is not known yet (see its error)", j.describe(), f.part)));
+        return 0;
+    }
+    // What it moves (meshing gears, a linkage they turn), each posed for itself.
+    let followers: Vec<(&Joint, f64, Option<Solid>, usize)> = joints
+        .iter()
+        .filter_map(|f| {
+            if !moved.contains(&f.part) {
+                return None;
             }
-            continue;
-        }
-        let Some(&pi) = ev.part_index.get(&j.part) else { continue };
-        // What it carries (and any nested child joints at home pose 0) moves with it, as one piece.
-        // Not what turns as this one does (a planet on its carrier): each is posed for itself.
-        let turned_by_it = |x: &Joint| moved.contains(&x.part);
-        let desc = descendants(joints, &j.part, &turned_by_it);
-        let on_it: Vec<&Solid> = j.carries.iter().chain(&desc).filter_map(|c| solids[*ev.part_index.get(c)?].as_ref()).collect();
-        let carried = solids[pi].as_ref().and_then(|s| with_carried(s, &on_it));
-        let Some(solid) = carried.as_ref().or(solids[pi].as_ref()) else { continue };
-        let body = &solid.body;
-        // How a gear without known teeth follows is not known: nothing to look at till then.
-        if let Some(f) = joints.iter().find(|f| moved.contains(&f.part) && crate::kin::unknown(ev, f)) {
-            model.notes.push(crate::Note::new("N0300", format!("motion: {}: not checked, since how `{}` turns with it is not known yet (see its error)", j.describe(), f.part)));
-            continue;
-        }
-        // What it moves (meshing gears, a linkage they turn), each posed for itself.
-        let followers: Vec<(&Joint, f64, Option<Solid>, usize)> = joints
-            .iter()
-            .filter_map(|f| {
-                if !moved.contains(&f.part) {
-                    return None;
-                }
-                let ratio = f.follows.as_ref().map_or(1.0, |x| x.1);
-                let &fi = ev.part_index.get(&f.part)?;
-                let own = solids.get(fi)?.as_ref()?;
-                let desc = descendants(joints, &f.part, &turned_by_it);
-                let on_it: Vec<&Solid> = f.carries.iter().chain(&desc).filter_map(|c| solids[*ev.part_index.get(c)?].as_ref()).collect();
-                Some((f, ratio, with_carried(own, &on_it), fi))
-            })
-            .collect();
-        let follower_solid = |k: usize| followers[k].2.as_ref().or(solids[followers[k].3].as_ref()).expect("a follower has a body");
-        let follower_names: Vec<String> = followers
-            .iter()
-            .flat_map(|(f, ..)| std::iter::once(f.part.clone()).chain(f.carries.iter().cloned()).chain(descendants(joints, &f.part, &turned_by_it)))
-            .collect();
-        let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_else(|| spans.get(ji).map(|s| s.1).unwrap_or_default());
-        // Stationary parts checked against the leader (followers are checked at their coupled pose).
-        let others: Vec<(String, &Solid)> = parts
-            .iter()
-            .enumerate()
-            .filter(|(k, p)| *k != pi && !j.carries.contains(&p.name) && !desc.contains(&p.name) && !follower_names.contains(&p.name))
-            .filter_map(|(k, p)| Some((p.name.clone(), solids[k].as_ref()?)))
-            .collect();
-        let (r0, mut r1) = j.range;
-        let moves = crate::drive::Moves { joints, cycles };
-        let mut steps = if j.turns() { 36 } else { 24 };
-        // Round and round: as many turns as the slowest thing it turns needs for one, within
-        // reason (a gear half as fast meets things in the second turn).
-        if j.endless {
-            let one = moves.values(&j.part, r1);
-            let slowest = followers.iter().filter(|(f, ..)| f.turns() && f.cam.is_none()).filter_map(|(f, ..)| one.get(f.part.as_str())).map(|v| v.abs()).filter(|v| *v > 1.0 && *v < 359.0).fold(360.0, f64::min);
-            let turns = (360.0 / slowest - 0.05).ceil().clamp(1.0, 3.0);
-            r1 *= turns;
-            steps *= turns as usize;
-        }
-        let coarse = (r1 - r0) / steps as f64;
-        // The whole range in steps, and finely near the modelled pose (0, or the end of the
-        // range nearest it), where a hook that rides over a ridge passes within a step.
-        let home = 0.0f64.clamp(r0, r1);
-        let du = FINE / travel_per_unit(j, body);
-        let mut vals: Vec<f64> = (0..=steps).map(|k| r0 + coarse * k as f64).collect();
-        let n_fine = (NEAR / FINE).ceil() as usize;
-        for k in 1..=n_fine {
-            for v in [home + du * k as f64, home - du * k as f64] {
-                if v > r0 && v < r1 {
-                    vals.push(v);
-                }
+            let ratio = f.follows.as_ref().map_or(1.0, |x| x.1);
+            let &fi = ev.part_index.get(&f.part)?;
+            let own = solids.get(fi)?.as_ref()?;
+            let desc = descendants(joints, &f.part, &turned_by_it);
+            let on_it: Vec<&Solid> = f.carries.iter().chain(&desc).filter_map(|c| solids[*ev.part_index.get(c)?].as_ref()).collect();
+            Some((f, ratio, Solid::with(own, &on_it), fi))
+        })
+        .collect();
+    let follower_solid = |k: usize| followers[k].2.as_ref().or(solids[followers[k].3].as_ref()).expect("a follower has a body");
+    let follower_names: Vec<String> = followers
+        .iter()
+        .flat_map(|(f, ..)| std::iter::once(f.part.clone()).chain(f.carries.iter().cloned()).chain(descendants(joints, &f.part, &turned_by_it)))
+        .collect();
+    let span = spans.iter().filter(|s| s.0 == j.part).map(|s| s.1).next().unwrap_or_else(|| spans.get(ji).map(|s| s.1).unwrap_or_default());
+    // Stationary parts checked against the leader (followers are checked at their coupled pose).
+    let others: Vec<(String, &Solid)> = parts
+        .iter()
+        .enumerate()
+        .filter(|(k, p)| *k != pi && !j.carries.contains(&p.name) && !desc.contains(&p.name) && !follower_names.contains(&p.name))
+        .filter_map(|(k, p)| Some((p.name.clone(), solids[k].as_ref()?)))
+        .collect();
+    let (r0, mut r1) = j.range;
+    let moves = crate::drive::Moves { joints, cycles };
+    let mut steps = if j.turns() { 36 } else { 24 };
+    // Round and round: as many turns as the slowest thing it turns needs for one, within
+    // reason (a gear half as fast meets things in the second turn).
+    if j.endless {
+        let one = moves.values(&j.part, r1);
+        let slowest = followers.iter().filter(|(f, ..)| f.turns() && f.cam.is_none()).filter_map(|(f, ..)| one.get(f.part.as_str())).map(|v| v.abs()).filter(|v| *v > 1.0 && *v < 359.0).fold(360.0, f64::min);
+        let turns = (360.0 / slowest - 0.05).ceil().clamp(1.0, 3.0);
+        r1 *= turns;
+        steps *= turns as usize;
+    }
+    let coarse = (r1 - r0) / steps as f64;
+    // The whole range in steps, and finely near the modelled pose (0, or the end of the
+    // range nearest it), where a hook that rides over a ridge passes within a step.
+    let home = 0.0f64.clamp(r0, r1);
+    let du = FINE / travel_per_unit(j, solid);
+    let mut vals: Vec<f64> = (0..=steps).map(|k| r0 + coarse * k as f64).collect();
+    let n_fine = (NEAR / FINE).ceil() as usize;
+    for k in 1..=n_fine {
+        for v in [home + du * k as f64, home - du * k as f64] {
+            if v > r0 && v < r1 {
+                vals.push(v);
             }
         }
-        vals.sort_by(f64::total_cmp);
-        vals.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-        let near_end = |v: f64| (v - home).abs() <= du * n_fine as f64 + 1e-9;
-        // Runs of steps where it overlaps: from, to, worst volume, where, thickest.
-        let mut hits: Vec<(String, f64, f64, f64, Vec3, f64, String)> = Vec::new();
-        for (name, ob) in others.iter().filter(|_| own.is_none()) {
-            let (mover, still) = (Swept { solid, name: &j.part }, Swept { solid: ob, name });
-            let runs = sweep(&vals, j, mover, &|v| j.pose(v), still, &|_| Frame::WORLD);
-            for (ka, kb, w, c, thin, at) in runs {
-                if own_shaft(ev, j, name, &at) {
-                    continue;
-                }
-                let (mut a, b) = (vals[ka], vals[kb]);
-                // A catch passed near the modelled pose, free on both sides of it: a snap.
-                let free_sides = ka > 0 && kb + 1 < vals.len();
-                let straddles = free_sides && vals[ka - 1] < home && vals[kb + 1] > home;
-                let in_window = free_sides && near_end(vals[ka - 1]) && near_end(vals[kb + 1]);
-                if in_window && !straddles && thin <= SNAP_DEPTH {
-                    model.notes.push(crate::Note::new("N0300", format!(
-                        "motion: {}: snaps past `{name}`: from {}{u} to {}{u} it passes through {} mm of it ({at}), free on both sides: something must bend that far each time it opens and closes (see Snap fits in ploceus-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far)",
-                        j.describe(), trim(r2(a)), trim(r2(b)), trim(r2(thin)), u = j.unit()
-                    )));
-                    snapped.push((j.part.clone(), name.clone()));
-                    continue;
-                }
-                // Why this is a collision and not a snap (a snap is a catch passed on the way:
-                // free before and after it, near the modelled pose, shallow enough to bend past).
-                let why_not_snap = if free_sides && !straddles {
-                    if thin > SNAP_DEPTH {
-                        format!("; free on both sides, but too big to be a snap: {} mm the way it moves, where a catch is {} mm at most", trim(r2(thin)), trim(SNAP_DEPTH))
-                    } else {
-                        format!("; free on both sides, but contact extends past the {} mm snap window from the modelled pose", trim(NEAR))
-                    }
-                } else if straddles {
-                    "; not a snap: the contact covers the modelled pose itself (they overlap as modelled), not a catch passed on the way".to_string()
-                } else if ka == 0 && kb + 1 >= vals.len() {
-                    "; not a snap: they are in contact over the whole range, never free on either side of a catch".to_string()
-                } else if ka == 0 {
-                    format!("; not a snap: they are in contact from the start of its range ({}{u}), so there is no free side before a catch", trim(r2(vals[0])), u = j.unit())
+    }
+    vals.sort_by(f64::total_cmp);
+    vals.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let near_end = |v: f64| (v - home).abs() <= du * n_fine as f64 + 1e-9;
+    // Runs of steps where it overlaps: from, to, worst volume, where, thickest.
+    let mut hits: Vec<(String, f64, f64, f64, Vec3, f64, String)> = Vec::new();
+    let mover = Swept { solid, name: &j.part };
+    let alone = if own.is_none() { &others[..] } else { &[] };
+    // (Every pair at once here and below: some take far longer than the rest.)
+    let met = ploceus_kernel::par::map(alone, |(name, ob)| sweep(&vals, j, mover, &|v| j.pose(v), Swept { solid: ob, name }, &|_| Frame::WORLD));
+    for ((name, ob), runs) in alone.iter().zip(met) {
+        let still = Swept { solid: ob, name };
+        for (ka, kb, w, c, thin, at) in runs {
+            if own_shaft(ev, j, name, &at) {
+                continue;
+            }
+            let (mut a, b) = (vals[ka], vals[kb]);
+            // A catch passed near the modelled pose, free on both sides of it: a snap.
+            let free_sides = ka > 0 && kb + 1 < vals.len();
+            let straddles = free_sides && vals[ka - 1] < home && vals[kb + 1] > home;
+            let in_window = free_sides && near_end(vals[ka - 1]) && near_end(vals[kb + 1]);
+            if in_window && !straddles && thin <= SNAP_DEPTH {
+                model.notes.push(crate::Note::new("N0300", format!(
+                    "motion: {}: snaps past `{name}`: from {}{u} to {}{u} it passes through {} mm of it ({at}), free on both sides: something must bend that far each time it opens and closes (see Snap fits in ploceus-assembly: a 30 to 45 degree lead-in where they meet, an arm long enough to bend that far)",
+                    j.describe(), trim(r2(a)), trim(r2(b)), trim(r2(thin)), u = j.unit()
+                )));
+                snapped.push((j.part.clone(), name.clone()));
+                continue;
+            }
+            // Why this is a collision and not a snap (a snap is a catch passed on the way:
+            // free before and after it, near the modelled pose, shallow enough to bend past).
+            let why_not_snap = if free_sides && !straddles {
+                if thin > SNAP_DEPTH {
+                    format!("; free on both sides, but too big to be a snap: {} mm the way it moves, where a catch is {} mm at most", trim(r2(thin)), trim(SNAP_DEPTH))
                 } else {
-                    format!("; not a snap: they are still in contact at the end of its range ({}{u}), so it never comes free past a catch", trim(r2(vals[vals.len() - 1])), u = j.unit())
-                };
-                // Find where it first touches, between the last free step and the first hit.
-                if ka > 0 {
-                    a = first_touch(vals[ka - 1], a, |at| meets_at(mover, still, &at.iter().map(|&m| j.pose(m)).collect::<Vec<_>>()));
+                    format!("; free on both sides, but contact extends past the {} mm snap window from the modelled pose", trim(NEAR))
                 }
-                hits.push((name.clone(), a, b, w, c, thin, format!("{at}{why_not_snap}")));
+            } else if straddles {
+                "; not a snap: the contact covers the modelled pose itself (they overlap as modelled), not a catch passed on the way".to_string()
+            } else if ka == 0 && kb + 1 >= vals.len() {
+                "; not a snap: they are in contact over the whole range, never free on either side of a catch".to_string()
+            } else if ka == 0 {
+                format!("; not a snap: they are in contact from the start of its range ({}{u}), so there is no free side before a catch", trim(r2(vals[0])), u = j.unit())
+            } else {
+                format!("; not a snap: they are still in contact at the end of its range ({}{u}), so it never comes free past a catch", trim(r2(vals[vals.len() - 1])), u = j.unit())
+            };
+            // Find where it first touches, between the last free step and the first hit.
+            if ka > 0 {
+                a = first_touch(vals[ka - 1], a, |at| meets_at(j, mover, still, &at.iter().map(|&m| j.pose(m)).collect::<Vec<_>>()));
             }
+            hits.push((name.clone(), a, b, w, c, thin, format!("{at}{why_not_snap}")));
         }
-        // Check each coupled follower where it is when the driving joint is at `v`: turned as it
-        // follows, and carried by what it rides on (a planet round with its carrier).
-        // (Asked for again and again at the same values, by every pair.)
-        let posed_at: std::sync::Mutex<std::collections::HashMap<u64, std::sync::Arc<Vec<Frame>>>> = Default::default();
-        let poses = |v: f64| -> std::sync::Arc<Vec<Frame>> {
-            if let Some(p) = posed_at.lock().unwrap_or_else(|e| e.into_inner()).get(&v.to_bits()) {
-                return p.clone();
-            }
-            let at = moves.values(&j.part, v);
-            let p = std::sync::Arc::new(followers.iter().map(|(f, ..)| world_pose(joints, &f.part, &at)).collect::<Vec<_>>());
-            posed_at.lock().unwrap_or_else(|e| e.into_inner()).insert(v.to_bits(), p.clone());
-            p
-        };
-        // The gears on a part and on what it carries, but for names that more than one of them uses.
-        let teeth_of = |part: &str| -> Vec<String> {
-            let own = std::iter::once(part.to_string());
-            let on_it = joints.iter().find(|x| x.part == part).map(|x| x.carries.iter().cloned().chain(descendants(joints, part, &turned_by_it)).collect::<Vec<_>>()).unwrap_or_default();
-            let all: Vec<usize> = own.chain(on_it).filter_map(|c| ev.part_index.get(&c).copied()).collect();
-            let once = |f: &str| all.iter().filter(|&&c| ev.parts[c].features.iter().any(|x| x.name == f)).count() == 1;
-            all.iter().flat_map(|&k| crate::mech::gears_of(ev, k)).map(|g| g.0).filter(|f| once(f)).collect()
-        };
-        // Two gears that mesh look the same again a tooth further on: one tooth's worth is
-        // checked exactly, and over all the rest only whether anything but teeth comes near.
-        // Teeth that run into each other do so all the way. `None`: not two such gears.
-        let no_play: std::cell::RefCell<Vec<(String, String)>> = Default::default();
-        let by_the_tooth = |fj: &Joint, n: usize, leader: &str, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync)| -> Option<Vec<(f64, f64, f64, Vec3, f64, String)>> {
-            let named = fj.coupling.as_ref().filter(|c| c.0 == "gear").and_then(|c| c.2.as_deref()).filter(|_| fj.follows.as_ref().is_some_and(|f| f.0 == leader));
-            if named.is_none() || !fj.turns() || !j.turns() || fj.parent.is_some() || joints.iter().any(|x| x.part == leader && x.parent.is_some()) {
-                return None;
-            }
-            // The gear of each that meshes with the other's; any others they have are not teeth here.
-            let geared = &fj.coupling.as_ref()?.1;
-            let (Some(t), Some(g)) = crate::kin::pair_of(ev, *ev.part_index.get(geared)?, named, followers[n].3) else { return None };
-            if !teeth_of(leader).contains(&t.0) || !teeth_of(&fj.part).contains(&g.0) || g.1.kind == crate::mech::GearKind::Worm {
-                return None;
-            }
-            let value = |v: f64| poses_value(&moves, &j.part, &fj.part, v);
-            let rate = (value(r0 + 1.0) - value(r0)).abs();
-            let tooth = 360.0 / f64::from(g.1.teeth as u32) / rate.max(1e-9);
-            if tooth >= r1 - r0 {
-                return None;
-            }
-            // Told already, as teeth that clash or as parts that overlap as built: how much,
-            // once. (What else they run into further on is told when they are clear there.)
-            let told = told_as_teeth(ev, &fj.part, geared);
-            let as_built = told || ev.diags.iter().any(|d| d.code == "W0520" && d.message.contains(&format!("`{}`", fj.part)) && d.message.contains(&format!("`{geared}`")));
-            let mut at: Vec<f64> = (0..=if told { 0 } else { 12 }).map(|k| r0 + tooth * f64::from(k) / 12.0).collect();
-            if !as_built && beyond_teeth(&vals, a, pose_a, (&t.0, &t.2), b, pose_b, (&g.0, &g.2)) {
-                // A hub that comes against the other's teeth: in even steps, all the way.
-                at.extend((0..=steps).map(|k| r0 + coarse * k as f64));
-                at.sort_by(f64::total_cmp);
-                at.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
-                return Some(sweep(&at, fj, a, pose_a, b, pose_b).into_iter().map(|(ka, kb, w, c, thin, on)| (at[ka], at[kb], w, c, thin, on)).collect());
-            }
-            // Teeth with no play touch: a hundredth of a millimetre over a tooth is that.
-            let touch = 0.01 * g.1.m * g.1.h;
-            let mut runs = sweep(&at, fj, a, pose_a, b, pose_b);
-            if !told && !runs.is_empty() && runs.iter().all(|r| r.2 <= touch) {
-                no_play.borrow_mut().push((geared.clone(), fj.part.clone()));
-                runs.clear();
-            }
-            Some(runs.into_iter().max_by(|x, y| x.2.total_cmp(&y.2)).map(|(_, _, w, c, thin, on)| (r0, r1, w, c, thin, on)).into_iter().collect())
-        };
-        for (n, (fj, ..)) in followers.iter().enumerate() {
-            let pose_f = |v: f64| poses(v)[n];
-            // Two parts of one loop, and a loop's part against what stands still: `loops::check`.
-            let its = loop_of(&fj.part);
-            let follower = Swept { solid: follower_solid(n), name: &fj.part };
-            // Against the driving part, and against every follower before it.
-            let runs_leader = if its.is_some() && its == own {
-                Vec::new()
-            } else if let Some(teeth) = by_the_tooth(fj, n, &j.part, Swept { solid, name: &j.part }, &|v| j.pose(v), follower, &pose_f) {
-                hits.extend(teeth.into_iter().map(|(from, to, w, c, thin, at)| (fj.part.clone(), from, to, w, c, thin, at)));
-                Vec::new()
-            } else { sweep(&vals, j, Swept { solid, name: &j.part }, &|v| j.pose(v), follower, &pose_f) };
-            for (ka, kb, w, c, thin, at) in runs_leader {
-                hits.push((fj.part.clone(), vals[ka], vals[kb], w, c, thin, at));
-            }
-            for (o, (oj, ..)) in followers[..n].iter().enumerate() {
-                if its.is_some() && its == loop_of(&oj.part) {
-                    continue;
-                }
-                let other = Swept { solid: follower_solid(o), name: &oj.part };
-                if let Some(teeth) = by_the_tooth(fj, n, &oj.part, other, &|v| poses(v)[o], follower, &pose_f) {
-                    hits.extend(teeth.into_iter().map(|(from, to, w, c, thin, at)| (format!("{} (turned by {})", fj.part, oj.part), from, to, w, c, thin, at)));
-                    continue;
-                }
-                for (ka, kb, w, c, thin, at) in sweep(&vals, fj, other, &|v| poses(v)[o], follower, &pose_f) {
-                    let turned = fj.follows.as_ref().is_some_and(|f| f.0 == oj.part);
-                    hits.push((format!("{} ({} {})", fj.part, if turned { "turned by" } else { "moving against" }, oj.part), vals[ka], vals[kb], w, c, thin, at));
-                }
-            }
-            // Against what stands still only its own angle counts: round and round, one turn of
-            // it in even steps (a worm's wheel takes many turns of the worm for that).
+    }
+    // Check each coupled follower where it is when the driving joint is at `v`: turned as it
+    // follows, and carried by what it rides on (a planet round with its carrier).
+    // (Asked for again and again at the same values, by every pair.)
+    let posed_at: std::sync::Mutex<std::collections::HashMap<u64, std::sync::Arc<Vec<Frame>>>> = Default::default();
+    let poses = |v: f64| -> std::sync::Arc<Vec<Frame>> {
+        if let Some(p) = posed_at.lock().unwrap_or_else(|e| e.into_inner()).get(&v.to_bits()) {
+            return p.clone();
+        }
+        let at = moves.values(&j.part, v);
+        let p = std::sync::Arc::new(followers.iter().map(|(f, ..)| world_pose(joints, &f.part, &at)).collect::<Vec<_>>());
+        posed_at.lock().unwrap_or_else(|e| e.into_inner()).insert(v.to_bits(), p.clone());
+        p
+    };
+    // The gears on a part and on what it carries, but for names that more than one of them uses.
+    let teeth_of = |part: &str| -> Vec<String> {
+        let own = std::iter::once(part.to_string());
+        let on_it = joints.iter().find(|x| x.part == part).map(|x| x.carries.iter().cloned().chain(descendants(joints, part, &turned_by_it)).collect::<Vec<_>>()).unwrap_or_default();
+        let all: Vec<usize> = own.chain(on_it).filter_map(|c| ev.part_index.get(&c).copied()).collect();
+        let once = |f: &str| all.iter().filter(|&&c| ev.parts[c].features.iter().any(|x| x.name == f)).count() == 1;
+        all.iter().flat_map(|&k| crate::mech::gears_of(ev, k)).map(|g| g.0).filter(|f| once(f)).collect()
+    };
+    // Two gears that mesh look the same again a tooth further on: one tooth's worth is
+    // checked exactly, and over all the rest only whether anything but teeth comes near.
+    // Teeth that run into each other do so all the way. `None`: not two such gears.
+    let mut no_play: Vec<(String, String)> = Vec::new();
+    let by_the_tooth = |fj: &Joint, n: usize, leader: &str, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync)| -> Option<(ByTooth, Option<(String, String)>)> {
+        let named = fj.coupling.as_ref().filter(|c| c.0 == "gear").and_then(|c| c.2.as_deref()).filter(|_| fj.follows.as_ref().is_some_and(|f| f.0 == leader));
+        if named.is_none() || !fj.turns() || !j.turns() || fj.parent.is_some() || joints.iter().any(|x| x.part == leader && x.parent.is_some()) {
+            return None;
+        }
+        // The gear of each that meshes with the other's; any others they have are not teeth here.
+        let geared = &fj.coupling.as_ref()?.1;
+        let (Some(t), Some(g)) = crate::kin::pair_of(ev, *ev.part_index.get(geared)?, named, followers[n].3) else { return None };
+        if !teeth_of(leader).contains(&t.0) || !teeth_of(&fj.part).contains(&g.0) || g.1.kind == crate::mech::GearKind::Worm {
+            return None;
+        }
+        let value = |v: f64| poses_value(&moves, &j.part, &fj.part, v);
+        let rate = (value(r0 + 1.0) - value(r0)).abs();
+        let tooth = 360.0 / f64::from(g.1.teeth as u32) / rate.max(1e-9);
+        if tooth >= r1 - r0 {
+            return None;
+        }
+        // Told already, as teeth that clash or as parts that overlap as built: how much,
+        // once. (What else they run into further on is told when they are clear there.)
+        let told = told_as_teeth(ev, &fj.part, geared);
+        let as_built = told || ev.diags.iter().any(|d| d.code == "W0520" && d.message.contains(&format!("`{}`", fj.part)) && d.message.contains(&format!("`{geared}`")));
+        let mut at: Vec<f64> = (0..=if told { 0 } else { 12 }).map(|k| r0 + tooth * f64::from(k) / 12.0).collect();
+        if !as_built && beyond_teeth(&vals, a, pose_a, (&t.0, &t.2), b, pose_b, (&g.0, &g.2)) {
+            // A hub that comes against the other's teeth: in even steps, all the way.
+            at.extend((0..=steps).map(|k| r0 + coarse * k as f64));
+            at.sort_by(f64::total_cmp);
+            at.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
+            return Some((sweep(&at, fj, a, pose_a, b, pose_b).into_iter().map(|(ka, kb, w, c, thin, on)| (at[ka], at[kb], w, c, thin, on)).collect(), None));
+        }
+        // Teeth with no play touch: a hundredth of a millimetre over a tooth is that.
+        let touch = 0.01 * g.1.m * g.1.h;
+        let runs = sweep(&at, fj, a, pose_a, b, pose_b);
+        if !told && !runs.is_empty() && runs.iter().all(|r| r.2 <= touch) {
+            return Some((Vec::new(), Some((geared.clone(), fj.part.clone()))));
+        }
+        Some((runs.into_iter().max_by(|x, y| x.2.total_cmp(&y.2)).map(|(_, _, w, c, thin, on)| (r0, r1, w, c, thin, on)).into_iter().collect(), None))
+    };
+    // Against what stands still only a follower's own angle counts: round and round, one turn
+    // of it in even steps (a worm's wheel takes many turns of the worm for that).
+    let own_turns: Vec<Option<Vec<f64>>> = followers
+        .iter()
+        .map(|(fj, ..)| {
             let value = |v: f64| poses_value(&moves, &j.part, &fj.part, v);
             let rate = value(r0 + 1.0) - value(r0);
             let round = j.endless && j.turns() && fj.turns() && fj.cam.is_none() && fj.parent.is_none() && rate.abs() > 1e-6 && (value(r0 + 180.0 / rate.abs()) - value(r0) - 180.0 * rate.signum()).abs() < 1e-6;
-            let own_turn: Vec<f64> = if round { (0..=36).map(|k| r0 + 10.0 * f64::from(k) / rate.abs()).collect() } else { Vec::new() };
-            let at_vals = if round { &own_turn } else { &vals };
-            for (name, ob) in others.iter().filter(|_| its.is_none()) {
-                let still = Swept { solid: ob, name };
-                let runs_f = sweep(at_vals, fj, follower, &pose_f, still, &|_| Frame::WORLD);
-                for (ka, kb, w, c, thin, at) in runs_f {
-                    if own_shaft(ev, fj, name, &at) {
-                        continue;
-                    }
-                    let a = if ka > 0 { first_touch(at_vals[ka - 1], at_vals[ka], |at| meets_at(follower, still, &at.iter().map(|&v| pose_f(v)).collect::<Vec<_>>())) } else { at_vals[ka] };
-                    let b = if kb + 1 == at_vals.len() { r1 } else { at_vals[kb] };
-                    hits.push((format!("{} (following {})", name, fj.part), a, b, w, c, thin, at));
-                }
-            }
-        }
-        // Overlapping as built by no more than teeth without play touch: that is what to say.
-        for (x, y) in no_play.into_inner() {
-            for d in ev.diags.iter_mut().filter(|d| d.code == "W0520" && d.message.contains(&format!("`{x}`")) && d.message.contains(&format!("`{y}`"))) {
-                d.fix = Some("their teeth mesh with no play, so they touch all the time and bind when printed: add `backlash: 0.15` to one of the two gears".into());
-            }
-        }
-        // Tooth on tooth is told once, with the turn that cures it (W0710), not again as an
-        // overlap and as a collision.
-        // A joined solid is one body under its mover's name: each feature told as its own part's.
-        for h in &mut hits {
-            h.6 = own_names(ev, joints, &h.6);
-        }
-        let mut teeth: Vec<(String, String)> = Vec::new();
-        hits.retain(|(name, _, _, _, _, _, at)| {
-            let still = name.split([' ', '(']).next().unwrap_or(name);
-            // (`sun (following planet)`: the planet rolls round a sun that stands still.)
-            let rolls = name.split_once("(following ").map(|x| x.1.trim_end_matches(')')).filter(|f| joints.iter().any(|x| x.part == *f && x.coupling.as_ref().is_some_and(|c| c.0 == "gear" && c.1 == still)));
-            let other = rolls.unwrap_or(still);
-            let pair = if name.contains("(turned by ") { name.split("(turned by ").nth(1).map_or("", |x| x.trim_end_matches(')')) } else { j.part.as_str() };
-            // (A gear fixed to what turns: `wheel with shaft`.)
-            let pair = joints.iter().find(|x| x.part == other).and_then(|x| x.coupling.as_ref().filter(|_| x.follows.as_ref().is_some_and(|f| f.0 == pair))).map_or(pair, |c| c.1.as_str());
-            let pair = if rolls.is_some() { still } else { pair };
-            if (name.contains("(following ") && rolls.is_none()) || name.contains("(moving against ") || !told_as_teeth(ev, other, pair) || !(only_teeth(ev, at) || told_beside(ev, other, pair)) {
-                return true;
-            }
-            teeth.push((other.to_string(), pair.to_string()));
-            model.collisions.push(Collision { joint: j.part.clone(), other: other.to_string(), from: r0, to: r1 });
-            false
-        });
-        for (other, pair) in &teeth {
-            ev.diags.retain(|d| !(d.code == "W0520" && d.message.contains(&format!("`{other}`")) && d.message.contains(&format!("`{pair}`"))));
-        }
-        checked += 1 + followers.len();
-        let u = j.unit();
-        let follow_note = if followers.is_empty() {
-            String::new()
-        } else {
-            let list = followers
-                .iter()
-                .filter(|(f, ..)| f.follows.is_some())
-                .map(|(f, r, ..)| match &f.cam {
-                    Some(t) => {
-                        let (lo, hi) = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x.1), h.max(x.1)));
-                        format!("`{}` pushed by it as a cam, {}..{} mm", f.part, trim(r2(lo)), trim(r2(hi)))
-                    }
-                    None => {
-                        let of = f.follows.as_ref().filter(|x| x.0 != j.part).map_or(String::new(), |x| format!(" `{}`", x.0));
-                        format!("`{}` following{of} at {}x", f.part, ratio(*r))
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            let through: Vec<String> = followers.iter().filter(|(f, ..)| f.follows.is_none()).map(|(f, ..)| format!("`{}`", f.part)).collect();
-            let through = if through.is_empty() { String::new() } else { format!("{}{} through {} linkage", if list.is_empty() { "" } else { ", and " }, through.join(", "), if through.len() > 1 { "their" } else { "its" }) };
-            format!(" (with {list}{through})")
+            round.then(|| (0..=36).map(|k| r0 + 10.0 * f64::from(k) / rate.abs()).collect())
+        })
+        .collect();
+    let swept_f = |n: usize| Swept { solid: follower_solid(n), name: &followers[n].0.part };
+    // Each follower against the driving part, against every follower before it, and against
+    // what stands still.
+    let pairs: Vec<(usize, Against)> = followers
+        .iter()
+        .enumerate()
+        .flat_map(|(n, (fj, ..))| {
+            // Two parts of one loop, and a loop's part against what stands still: `loops::check`.
+            let its = loop_of(&fj.part);
+            let leader = (its.is_none() || its != own).then_some(Against::Leader);
+            let before = (0..n).filter(|&o| its.is_none() || its != loop_of(&followers[o].0.part)).map(Against::Before).collect::<Vec<_>>();
+            let still = if its.is_none() { 0..others.len() } else { 0..0 };
+            leader.into_iter().chain(before).chain(still.map(Against::Still)).map(move |x| (n, x)).collect::<Vec<_>>()
+        })
+        .collect();
+    let met = ploceus_kernel::par::map(&pairs, |&(n, against)| {
+        let (fj, follower) = (followers[n].0, swept_f(n));
+        let pose_f = |v: f64| poses(v)[n];
+        let teeth = match against {
+            Against::Leader => by_the_tooth(fj, n, &j.part, mover, &|v| j.pose(v), follower, &pose_f),
+            Against::Before(o) => by_the_tooth(fj, n, &followers[o].0.part, swept_f(o), &|v| poses(v)[o], follower, &pose_f),
+            Against::Still(_) => None,
         };
-        if hits.is_empty() && !teeth.is_empty() {
-            model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: only its gears run into each other, see W0710", j.describe())));
-        } else if hits.is_empty() {
-            if !snapped.iter().any(|(p, _)| *p == j.part) {
-                // A part that moves over a range, not round and round: is it stopped at the
-                // ends, or does it carry on past them (nothing holds a folding crank folded)?
-                let partial = j.kind != JointKind::Ball && (j.kind == JointKind::Slide || r1 - r0 < 359.0);
-                let past: &[f64] = if j.turns() { &[2.0, 8.0, 20.0] } else { &[0.5, 2.0, 5.0] };
-                // What stops it past an end: itself, or what it moves (a rack's door against its
-                // frame, a gripper's two fingers against each other).
-                let stop = |end: f64, sign: f64| -> Option<String> {
-                    let at: Vec<f64> = past.iter().map(|&x| end + sign * x).collect();
-                    let own_poses: Vec<Frame> = at.iter().map(|&v| j.pose(v)).collect();
-                    let mover = Swept { solid, name: &j.part };
-                    if let Some((name, _)) = others.iter().find(|(name, ob)| meets_at(mover, Swept { solid: ob, name }, &own_poses).contains(&true)) {
-                        return Some(format!("`{}` meets `{name}`", j.part));
-                    }
-                    if own.is_some() {
-                        return None;
-                    }
-                    for (n, (fj, ..)) in followers.iter().enumerate() {
-                        let f = Swept { solid: follower_solid(n), name: &fj.part };
-                        let f_poses: Vec<Frame> = at.iter().map(|&v| poses(v)[n]).collect();
-                        if let Some((name, _)) = others.iter().find(|(name, ob)| meets_at(f, Swept { solid: ob, name }, &f_poses).contains(&true)) {
-                            return Some(format!("`{}` meets `{name}`", fj.part));
-                        }
-                        for (o, (oj, ..)) in followers[..n].iter().enumerate() {
-                            // (A gear's teeth touch the other's all the time: no stop.)
-                            if fj.coupling.is_some() && fj.follows.as_ref().is_some_and(|f| f.0 == oj.part) {
-                                continue;
-                            }
-                            // Where the second is, seen from the first.
-                            let rel: Vec<Frame> = at.iter().map(|&v| { let p = poses(v); seen_from(&p[o], &p[n]) }).collect();
-                            if meets_at(f, Swept { solid: follower_solid(o), name: &oj.part }, &rel).contains(&true) {
-                                return Some(format!("`{}` meets `{}`", fj.part, oj.part));
-                            }
-                        }
-                    }
-                    None
-                };
-                let at_ends: Vec<(String, Option<String>)> = if partial {
-                    [(r0, -1.0), (r1, 1.0)].into_iter().map(|(e, sg)| (format!("{}{u}", trim(r2(e))), stop(e, sg))).collect()
-                } else {
-                    Vec::new()
-                };
-                let open: Vec<&str> = at_ends.iter().filter(|e| e.1.is_none()).map(|e| e.0.as_str()).collect();
-                let stops: Vec<String> = at_ends.iter().filter_map(|e| Some(format!("{} ({})", e.0, e.1.as_ref()?))).collect();
-                let stops = if stops.is_empty() { String::new() } else { format!("; stopped at {}", stops.join(" and ")) };
-                let ends = match open.len() {
-                    0 => stops,
-                    _ => format!(
-                        "; nothing stops it at {}: it {} on past {}, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not){stops}",
-                        open.join(" or "),
-                        if j.turns() { "swings" } else { "slides" },
-                        if open.len() == 1 { "it" } else { "either" }
-                    ),
-                };
-                // (A slide with no range yet, E0574, has not moved.)
-                if r1 > r0 {
-                    // One turn of a crank is a few degrees of what it drives through a reduction:
-                    // say how much was looked at, and how to look at all of it.
-                    let travel = |f: &Joint| (poses_value(&moves, &j.part, &f.part, r1) - poses_value(&moves, &j.part, &f.part, r0)).abs();
-                    let steady = |f: &Joint| (travel(f) - 2.0 * (poses_value(&moves, &j.part, &f.part, (r0 + r1) / 2.0) - poses_value(&moves, &j.part, &f.part, r0)).abs()).abs() < 1e-6;
-                    let slowest = followers
-                        .iter()
-                        .filter(|(f, ..)| j.endless && f.turns() && f.follows.is_some() && f.cam.is_none() && f.stops.is_none() && steady(f))
-                        .map(|(f, ..)| (&f.part, travel(f)))
-                        .filter(|(_, d)| *d > 1.0)
-                        .min_by(|a, b| a.1.total_cmp(&b.1));
-                    let turns = ((r1 - r0) / 360.0).round();
-                    let seen = if turns > 1.0 { format!("{turns} turns") } else { "one turn".to_string() };
-                    let short = match slowest {
-                        Some((f, d)) if d < 340.0 => format!(
-                            "; checked over {seen} of `{}`, in which `{f}` turns only {}°: with `range [0, {}]` on `{}` it is checked over the whole turn of `{f}`",
-                            j.part,
-                            trim(r2(d)),
-                            (360.0 * (r1 - r0) / d).round(),
-                            j.part
-                        ),
-                        _ if turns > 1.0 => format!("; checked over {seen} of `{}`", j.part),
-                        _ => String::new(),
-                    };
-                    model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: moves freely, hits nothing{ends}{short}", j.describe())));
-                }
+        teeth.map_or_else(
+            || {
+                Met::Runs(match against {
+                    Against::Leader => sweep(&vals, j, mover, &|v| j.pose(v), follower, &pose_f),
+                    Against::Before(o) => sweep(&vals, fj, swept_f(o), &|v| poses(v)[o], follower, &pose_f),
+                    Against::Still(k) => sweep(own_turns[n].as_ref().unwrap_or(&vals), fj, follower, &pose_f, Swept { solid: others[k].1, name: &others[k].0 }, &|_| Frame::WORLD),
+                })
+            },
+            Met::Teeth,
+        )
+    });
+    for (&(n, against), met) in pairs.iter().zip(met) {
+        let (fj, follower) = (followers[n].0, swept_f(n));
+        let pose_f = |v: f64| poses(v)[n];
+        let by = |how: &str, o: usize| format!("{} ({how} {})", fj.part, followers[o].0.part);
+        let runs = match met {
+            Met::Teeth((teeth, touching)) => {
+                let name = if let Against::Before(o) = against { by("turned by", o) } else { fj.part.clone() };
+                hits.extend(teeth.into_iter().map(|(from, to, w, c, thin, at)| (name.clone(), from, to, w, c, thin, at)));
+                no_play.extend(touching);
+                continue;
             }
-        } else {
-            // One warning per joint, every run in it: the dedup keeps one W0570 per line, and a
-            // second collision must not wait until the first is fixed.
-            hits.sort_by(|x, y| x.1.total_cmp(&y.1));
-            let mut parts_msg: Vec<String> = Vec::new();
-            let mut fix_for: Option<String> = None;
-            // Gear teeth that only touch all along: made with no play between them.
-            let geared = |part: &str| ev.part_index.get(part).is_some_and(|&k| !crate::mech::gears_of(ev, k).is_empty() || ev.parts[k].features.iter().any(|f| f.summary.contains("gear ") && f.summary.contains(" teeth ")));
-            let or_limit = if j.endless { "" } else { ", or limit `range`" };
-            let teeth_touch = hits.iter().all(|h| h.3 < 1.0 && h.0.split(['(', ')', ' ']).filter(|w| geared(w)).count() + usize::from(geared(&j.part)) >= 2);
-            for (i, (name, a, b, w, _, _, at)) in hits.into_iter().enumerate() {
-                model.collisions.push(Collision { joint: j.part.clone(), other: name.clone(), from: a, to: b });
-                let at0 = a <= j.range.0 + 1e-9;
-                let to_end = b >= r1 - 1e-9;
-                let from_start = a <= home + (r1 - r0) * 1e-3 + 0.02;
-                let until = if to_end { format!("to the end of its range ({}{u})", trim(r1)) } else { format!("to {}{u}, free again after", trim(r2(b))) };
-                // After the first, each run is said briefly: where, and against what.
-                let at = if i == 0 { at } else { at.split("; not a snap").next().unwrap_or("").split("; free on both sides").next().unwrap_or("").to_string() };
-                // `frame (following door)`: the door, which this joint moves, runs into the frame.
-                let through = name.split_once(" (following ").map(|(a, b)| (a.to_string(), b.trim_end_matches(')').to_string()));
-                let (name, who) = match &through {
-                    Some((still, moved)) => (still.as_str(), format!("{}`{moved}`, which `{}` moves, runs into", if i == 0 { "" } else { "also " }, j.part)),
-                    None => (name.as_str(), if i == 0 { format!("`{}` runs into", j.part) } else { "also runs into".to_string() }),
-                };
-                let msg = format!(
-                    "{who} `{name}` {} ({} mm³ at most): {at}",
-                    if at0 && to_end && j.endless {
-                        "all the way round".to_string()
-                    } else if at0 && to_end {
-                        format!("over its whole {}..{}{u}", trim(j.range.0), trim(r1))
-                    } else if at0 {
-                        format!("from {}{u} {until}", trim(j.range.0))
-                    } else if from_start && a > home {
-                        format!("as soon as it moves (they touch where modelled), {until}")
-                    } else {
-                        format!("from {}{u} (free up to there) {until}", trim(r2(a)))
-                    },
-                    trim(r2(w))
-                );
-                // Touching from the start: often something fixed to it (a fan screwed to a lid)
-                // that should move with it.
-                if from_start && fix_for.is_none() && through.is_none() && !name.contains('(') && !follower_names.iter().any(|f| f == name) {
-                    fix_for = Some(name.to_string());
+            Met::Runs(runs) => runs,
+        };
+        for (ka, kb, w, c, thin, at) in runs {
+            let k = match against {
+                Against::Leader => {
+                    hits.push((fj.part.clone(), vals[ka], vals[kb], w, c, thin, at));
+                    continue;
                 }
-                parts_msg.push(msg);
-            }
-            let fix = match fix_for {
-                _ if teeth_touch => "the gears' teeth touch with no play between them: give one gear of each pair `backlash: 0.15` (its teeth that much thinner); a `meshes` check on the pair says how much play it has".to_string(),
-                Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}", p = j.part),
-                None => format!("make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}"),
+                Against::Before(o) => {
+                    let turned = fj.follows.as_ref().is_some_and(|f| f.0 == followers[o].0.part);
+                    hits.push((by(if turned { "turned by" } else { "moving against" }, o), vals[ka], vals[kb], w, c, thin, at));
+                    continue;
+                }
+                Against::Still(k) => k,
             };
-            let n = parts_msg.len();
-            let mut msg = parts_msg.join("; ");
-            if n > 1 {
-                msg = format!("{msg} ({n} collisions over its range, each listed)");
+            let (name, ob) = &others[k];
+            if own_shaft(ev, fj, name, &at) {
+                continue;
             }
-            ev.diags.push(Diag::warning("W0570", msg, span).path(j.part.clone()).fix(fix));
-            model.notes.push(crate::Note::new("N0300", format!("motion: {}: see W0570", j.describe())));
+            let (still, at_vals) = (Swept { solid: ob, name }, own_turns[n].as_ref().unwrap_or(&vals));
+            let a = if ka > 0 { first_touch(at_vals[ka - 1], at_vals[ka], |at| meets_at(fj, follower, still, &at.iter().map(|&v| pose_f(v)).collect::<Vec<_>>())) } else { at_vals[ka] };
+            let b = if kb + 1 == at_vals.len() { r1 } else { at_vals[kb] };
+            hits.push((format!("{} (following {})", name, fj.part), a, b, w, c, thin, at));
         }
     }
-    (checked, snapped)
+    // Overlapping as built by no more than teeth without play touch: that is what to say.
+    for (x, y) in no_play {
+        for d in ev.diags.iter_mut().filter(|d| d.code == "W0520" && d.message.contains(&format!("`{x}`")) && d.message.contains(&format!("`{y}`"))) {
+            d.fix = Some("their teeth mesh with no play, so they touch all the time and bind when printed: add `backlash: 0.15` to one of the two gears".into());
+        }
+    }
+    // Tooth on tooth is told once, with the turn that cures it (W0710), not again as an
+    // overlap and as a collision.
+    // A joined solid is one body under its mover's name: each feature told as its own part's.
+    for h in &mut hits {
+        h.6 = own_names(ev, joints, &h.6);
+    }
+    let mut teeth: Vec<(String, String)> = Vec::new();
+    hits.retain(|(name, _, _, _, _, _, at)| {
+        let still = name.split([' ', '(']).next().unwrap_or(name);
+        // (`sun (following planet)`: the planet rolls round a sun that stands still.)
+        let rolls = name.split_once("(following ").map(|x| x.1.trim_end_matches(')')).filter(|f| joints.iter().any(|x| x.part == *f && x.coupling.as_ref().is_some_and(|c| c.0 == "gear" && c.1 == still)));
+        let other = rolls.unwrap_or(still);
+        let pair = if name.contains("(turned by ") { name.split("(turned by ").nth(1).map_or("", |x| x.trim_end_matches(')')) } else { j.part.as_str() };
+        // (A gear fixed to what turns: `wheel with shaft`.)
+        let pair = joints.iter().find(|x| x.part == other).and_then(|x| x.coupling.as_ref().filter(|_| x.follows.as_ref().is_some_and(|f| f.0 == pair))).map_or(pair, |c| c.1.as_str());
+        let pair = if rolls.is_some() { still } else { pair };
+        if (name.contains("(following ") && rolls.is_none()) || name.contains("(moving against ") || !told_as_teeth(ev, other, pair) || !(only_teeth(ev, at) || told_beside(ev, other, pair)) {
+            return true;
+        }
+        teeth.push((other.to_string(), pair.to_string()));
+        model.collisions.push(Collision { joint: j.part.clone(), other: other.to_string(), from: r0, to: r1 });
+        false
+    });
+    for (other, pair) in &teeth {
+        ev.diags.retain(|d| !(d.code == "W0520" && d.message.contains(&format!("`{other}`")) && d.message.contains(&format!("`{pair}`"))));
+    }
+    let checked = 1 + followers.len();
+    let u = j.unit();
+    let follow_note = if followers.is_empty() {
+        String::new()
+    } else {
+        let list = followers
+            .iter()
+            .filter(|(f, ..)| f.follows.is_some())
+            .map(|(f, r, ..)| match &f.cam {
+                Some(t) => {
+                    let (lo, hi) = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x.1), h.max(x.1)));
+                    format!("`{}` pushed by it as a cam, {}..{} mm", f.part, trim(r2(lo)), trim(r2(hi)))
+                }
+                None => {
+                    let of = f.follows.as_ref().filter(|x| x.0 != j.part).map_or(String::new(), |x| format!(" `{}`", x.0));
+                    format!("`{}` following{of} at {}x", f.part, ratio(*r))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let through: Vec<String> = followers.iter().filter(|(f, ..)| f.follows.is_none()).map(|(f, ..)| format!("`{}`", f.part)).collect();
+        let through = if through.is_empty() { String::new() } else { format!("{}{} through {} linkage", if list.is_empty() { "" } else { ", and " }, through.join(", "), if through.len() > 1 { "their" } else { "its" }) };
+        format!(" (with {list}{through})")
+    };
+    if hits.is_empty() && !teeth.is_empty() {
+        model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: only its gears run into each other, see W0710", j.describe())));
+    } else if hits.is_empty() {
+        if !snapped.iter().any(|(p, _)| *p == j.part) {
+            // A part that moves over a range, not round and round: is it stopped at the
+            // ends, or does it carry on past them (nothing holds a folding crank folded)?
+            let partial = j.kind != JointKind::Ball && (j.kind == JointKind::Slide || r1 - r0 < 359.0);
+            let past: &[f64] = if j.turns() { &[2.0, 8.0, 20.0] } else { &[0.5, 2.0, 5.0] };
+            // What stops it past an end: itself, or what it moves (a rack's door against its
+            // frame, a gripper's two fingers against each other).
+            let stop = |end: f64, sign: f64| -> Option<String> {
+                let at: Vec<f64> = past.iter().map(|&x| end + sign * x).collect();
+                let own_poses: Vec<Frame> = at.iter().map(|&v| j.pose(v)).collect();
+                let mover = Swept { solid, name: &j.part };
+                if let Some((name, _)) = others.iter().find(|(name, ob)| meets_at(j, mover, Swept { solid: ob, name }, &own_poses).contains(&true)) {
+                    return Some(format!("`{}` meets `{name}`", j.part));
+                }
+                if own.is_some() {
+                    return None;
+                }
+                for (n, (fj, ..)) in followers.iter().enumerate() {
+                    let f = Swept { solid: follower_solid(n), name: &fj.part };
+                    let f_poses: Vec<Frame> = at.iter().map(|&v| poses(v)[n]).collect();
+                    if let Some((name, _)) = others.iter().find(|(name, ob)| meets_at(fj, f, Swept { solid: ob, name }, &f_poses).contains(&true)) {
+                        return Some(format!("`{}` meets `{name}`", fj.part));
+                    }
+                    for (o, (oj, ..)) in followers[..n].iter().enumerate() {
+                        // (A gear's teeth touch the other's all the time: no stop.)
+                        if fj.coupling.is_some() && fj.follows.as_ref().is_some_and(|f| f.0 == oj.part) {
+                            continue;
+                        }
+                        // Where the second is, seen from the first.
+                        let rel: Vec<Frame> = at.iter().map(|&v| { let p = poses(v); seen_from(&p[o], &p[n]) }).collect();
+                        if meets_at(fj, f, Swept { solid: follower_solid(o), name: &oj.part }, &rel).contains(&true) {
+                            return Some(format!("`{}` meets `{}`", fj.part, oj.part));
+                        }
+                    }
+                }
+                None
+            };
+            let at_ends: Vec<(String, Option<String>)> = if partial {
+                [(r0, -1.0), (r1, 1.0)].into_iter().map(|(e, sg)| (format!("{}{u}", trim(r2(e))), stop(e, sg))).collect()
+            } else {
+                Vec::new()
+            };
+            let open: Vec<&str> = at_ends.iter().filter(|e| e.1.is_none()).map(|e| e.0.as_str()).collect();
+            let stops: Vec<String> = at_ends.iter().filter_map(|e| Some(format!("{} ({})", e.0, e.1.as_ref()?))).collect();
+            let stops = if stops.is_empty() { String::new() } else { format!("; stopped at {}", stops.join(" and ")) };
+            let ends = match open.len() {
+                0 => stops,
+                _ => format!(
+                    "; nothing stops it at {}: it {} on past {}, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not){stops}",
+                    open.join(" or "),
+                    if j.turns() { "swings" } else { "slides" },
+                    if open.len() == 1 { "it" } else { "either" }
+                ),
+            };
+            // (A slide with no range yet, E0574, has not moved.)
+            if r1 > r0 {
+                // One turn of a crank is a few degrees of what it drives through a reduction:
+                // say how much was looked at, and how to look at all of it.
+                let travel = |f: &Joint| (poses_value(&moves, &j.part, &f.part, r1) - poses_value(&moves, &j.part, &f.part, r0)).abs();
+                let steady = |f: &Joint| (travel(f) - 2.0 * (poses_value(&moves, &j.part, &f.part, (r0 + r1) / 2.0) - poses_value(&moves, &j.part, &f.part, r0)).abs()).abs() < 1e-6;
+                let slowest = followers
+                    .iter()
+                    .filter(|(f, ..)| j.endless && f.turns() && f.follows.is_some() && f.cam.is_none() && f.stops.is_none() && steady(f))
+                    .map(|(f, ..)| (&f.part, travel(f)))
+                    .filter(|(_, d)| *d > 1.0)
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                let turns = ((r1 - r0) / 360.0).round();
+                let seen = if turns > 1.0 { format!("{turns} turns") } else { "one turn".to_string() };
+                let short = match slowest {
+                    Some((f, d)) if d < 340.0 => format!(
+                        "; checked over {seen} of `{}`, in which `{f}` turns only {}°: with `range [0, {}]` on `{}` it is checked over the whole turn of `{f}`",
+                        j.part,
+                        trim(r2(d)),
+                        (360.0 * (r1 - r0) / d).round(),
+                        j.part
+                    ),
+                    _ if turns > 1.0 => format!("; checked over {seen} of `{}`", j.part),
+                    _ => String::new(),
+                };
+                model.notes.push(crate::Note::new("N0300", format!("motion: {}{follow_note}: moves freely, hits nothing{ends}{short}", j.describe())));
+            }
+        }
+    } else {
+        // One warning per joint, every run in it: the dedup keeps one W0570 per line, and a
+        // second collision must not wait until the first is fixed.
+        hits.sort_by(|x, y| x.1.total_cmp(&y.1));
+        let mut parts_msg: Vec<String> = Vec::new();
+        let mut fix_for: Option<String> = None;
+        // Gear teeth that only touch all along: made with no play between them.
+        let geared = |part: &str| ev.part_index.get(part).is_some_and(|&k| !crate::mech::gears_of(ev, k).is_empty() || ev.parts[k].features.iter().any(|f| f.summary.contains("gear ") && f.summary.contains(" teeth ")));
+        let or_limit = if j.endless { "" } else { ", or limit `range`" };
+        let teeth_touch = hits.iter().all(|h| h.3 < 1.0 && h.0.split(['(', ')', ' ']).filter(|w| geared(w)).count() + usize::from(geared(&j.part)) >= 2);
+        for (i, (name, a, b, w, _, _, at)) in hits.into_iter().enumerate() {
+            model.collisions.push(Collision { joint: j.part.clone(), other: name.clone(), from: a, to: b });
+            let at0 = a <= j.range.0 + 1e-9;
+            let to_end = b >= r1 - 1e-9;
+            let from_start = a <= home + (r1 - r0) * 1e-3 + 0.02;
+            let until = if to_end { format!("to the end of its range ({}{u})", trim(r1)) } else { format!("to {}{u}, free again after", trim(r2(b))) };
+            // After the first, each run is said briefly: where, and against what.
+            let at = if i == 0 { at } else { at.split("; not a snap").next().unwrap_or("").split("; free on both sides").next().unwrap_or("").to_string() };
+            // `frame (following door)`: the door, which this joint moves, runs into the frame.
+            let through = name.split_once(" (following ").map(|(a, b)| (a.to_string(), b.trim_end_matches(')').to_string()));
+            let (name, who) = match &through {
+                Some((still, moved)) => (still.as_str(), format!("{}`{moved}`, which `{}` moves, runs into", if i == 0 { "" } else { "also " }, j.part)),
+                None => (name.as_str(), if i == 0 { format!("`{}` runs into", j.part) } else { "also runs into".to_string() }),
+            };
+            let msg = format!(
+                "{who} `{name}` {} ({} mm³ at most): {at}",
+                if at0 && to_end && j.endless {
+                    "all the way round".to_string()
+                } else if at0 && to_end {
+                    format!("over its whole {}..{}{u}", trim(j.range.0), trim(r1))
+                } else if at0 {
+                    format!("from {}{u} {until}", trim(j.range.0))
+                } else if from_start && a > home {
+                    format!("as soon as it moves (they touch where modelled), {until}")
+                } else {
+                    format!("from {}{u} (free up to there) {until}", trim(r2(a)))
+                },
+                trim(r2(w))
+            );
+            // Touching from the start: often something fixed to it (a fan screwed to a lid)
+            // that should move with it.
+            if from_start && fix_for.is_none() && through.is_none() && !name.contains('(') && !follower_names.iter().any(|f| f == name) {
+                fix_for = Some(name.to_string());
+            }
+            parts_msg.push(msg);
+        }
+        let fix = match fix_for {
+            _ if teeth_touch => "the gears' teeth touch with no play between them: give one gear of each pair `backlash: 0.15` (its teeth that much thinner); a `meshes` check on the pair says how much play it has".to_string(),
+            Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}", p = j.part),
+            None => format!("make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}"),
+        };
+        let n = parts_msg.len();
+        let mut msg = parts_msg.join("; ");
+        if n > 1 {
+            msg = format!("{msg} ({n} collisions over its range, each listed)");
+        }
+        ev.diags.push(Diag::warning("W0570", msg, span).path(j.part.clone()).fix(fix));
+        model.notes.push(crate::Note::new("N0300", format!("motion: {}: see W0570", j.describe())));
+    }
+    checked
 }
 
 /// A body's coarse mesh for rays, and sample points just inside it: a few per triangle,
@@ -1835,31 +2074,77 @@ struct PushSnap {
 
 fn push_snap(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<PushSnap> {
     let dirs = [v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0), v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0)];
+    // Each way's steps: how many, and how long.
+    let ways: Vec<(Vec3, usize, f64)> = dirs
+        .into_iter()
+        .filter_map(|d| {
+            let k = if d.x != 0.0 { 0 } else if d.y != 0.0 { 1 } else { 2 };
+            let len = if d[k] > 0.0 { bb.1[k] - ba.0[k] } else { ba.1[k] - bb.0[k] } + 0.1;
+            let n = ((len / 0.5).ceil() as usize).clamp(1, 40);
+            (len > 0.0).then_some((d, n, len / n as f64))
+        })
+        .collect();
+    // One step that catches too deep rules its way out, wherever along it, and most ways of parts
+    // that are locked fall at one of the first: they are taken in turn, those next to where the part
+    // sits and then from all over the way, until the way is ruled out or has let a few catches pass.
+    let order = |n: usize| -> Vec<usize> {
+        let mut all: Vec<usize> = (1..=n).collect();
+        all.sort_by_key(|&i| if i < 5 { i as u32 } else { 100 + (((i * 64 / (n + 1)) as u32) << 26).reverse_bits() });
+        all
+    };
+    type Catch = (f64, Vec3, Vec3);
+    let catch = |w: usize, i: usize| -> Option<Catch> {
+        let (d, _, step) = ways[w];
+        let moved = a.placed(&Frame { origin: d * (step * i as f64), ..Frame::WORLD });
+        let common = boolean(&moved, b, BoolOp::Intersect).ok()?;
+        (mass_props(&common).volume > 1e-2).then(|| catch_at(&common, d, PUSH_SNAP_DEPTH))
+    };
+    let each: Vec<usize> = (0..ways.len()).collect();
+    let first = ploceus_kernel::par::map(&each, |&w| {
+        let (mut found, mut left) = (Vec::new(), order(ways[w].1).into_iter());
+        while found.len() < 4
+            && let Some(i) = left.next()
+        {
+            if let Some(c) = catch(w, i) {
+                if c.0 > PUSH_SNAP_DEPTH {
+                    return None;
+                }
+                found.push(((w, i), c));
+            }
+        }
+        Some((found, left.collect::<Vec<usize>>()))
+    });
+    // What is left of the others is most likely all needed.
+    let shut: Vec<std::sync::atomic::AtomicBool> = first.iter().map(|f| f.is_none().into()).collect();
+    let mut caught: std::collections::BTreeMap<(usize, usize), Catch> = Default::default();
+    let mut rest: Vec<(usize, usize, usize)> = Vec::new();
+    for (w, (found, left)) in first.into_iter().enumerate().filter_map(|(w, f)| Some((w, f?))) {
+        caught.extend(found);
+        rest.extend(left.into_iter().enumerate().map(|(k, i)| (k, w, i)));
+    }
+    rest.sort_unstable();
+    let more = ploceus_kernel::par::map(&rest, |&(_, w, i)| {
+        if shut[w].load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        let c = catch(w, i)?;
+        if c.0 > PUSH_SNAP_DEPTH {
+            shut[w].store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        Some(((w, i), c))
+    });
+    caught.extend(more.into_iter().flatten());
     let mut best: Option<PushSnap> = None;
-    'dir: for d in dirs {
-        let k = if d.x != 0.0 { 0 } else if d.y != 0.0 { 1 } else { 2 };
-        let len = if d[k] > 0.0 { bb.1[k] - ba.0[k] } else { ba.1[k] - bb.0[k] } + 0.1;
-        if len <= 0.0 {
+    for (w, &(d, _, step)) in ways.iter().enumerate() {
+        if shut[w].load(std::sync::atomic::Ordering::Relaxed) {
             continue;
         }
-        let n = ((len / 0.5).ceil() as usize).clamp(1, 40);
-        let step = len / n as f64;
         let mut deepest: f64 = 0.0;
         let mut here: Option<(Vec3, Vec3, Vec3)> = None;
-        for i in 1..=n {
-            let moved = a.placed(&Frame { origin: d * (step * i as f64), ..Frame::WORLD });
-            if let Some(common) = (|| {
-                let c = boolean(&moved, b, BoolOp::Intersect).ok()?;
-                (mass_props(&c).volume > 1e-2).then_some(c)
-            })() {
-                let (t, at, across) = catch_at(&common, d, PUSH_SNAP_DEPTH);
-                if t > deepest {
-                    deepest = t;
-                    here = Some((at, d * (step * i as f64), across));
-                }
-                if deepest > PUSH_SNAP_DEPTH {
-                    continue 'dir;
-                }
+        for (&(_, i), &(t, at, across)) in caught.range((w, 0)..(w + 1, 0)) {
+            if t > deepest {
+                deepest = t;
+                here = Some((at, d * (step * i as f64), across));
             }
         }
         if let Some((at, offset, across)) = here
@@ -2092,6 +2377,94 @@ fn blocked(a: &crate::checks::Bvh, sa: &[Vec3], b: &crate::checks::Bvh, sb: &[Ve
     sa.iter().any(|&p| ahead(p, d, bb) && b.first_hit(p, d, tol).is_some()) || sb.iter().any(|&p| ahead(p, -d, ba) && a.first_hit(p, -d, tol).is_some())
 }
 
+/// A part's mesh and points just inside its surface.
+type Points = (crate::checks::Bvh, Vec<Vec3>);
+
+/// Two parts that sit together, to be taken apart.
+struct Near<'a> {
+    i: usize,
+    j: usize,
+    a: &'a Body,
+    b: &'a Body,
+    ba: (Vec3, Vec3),
+    bb: (Vec3, Vec3),
+    /// The ways out tried.
+    tries: Vec<Vec3>,
+    /// The two bodies and those ways.
+    key: crate::reads::Key,
+    /// Whether one of them is not printed.
+    bought: bool,
+}
+
+/// How two parts come apart: each asked only when the one before says no.
+struct Apart {
+    /// In a straight line.
+    free: bool,
+    /// In two.
+    two: Option<(Vec3, f64, Vec3)>,
+    /// Past a catch, and how that strains the part that gives.
+    push: Option<(PushSnap, Option<(f64, f64, f64, usize)>)>,
+    /// How close they come, and where.
+    close: (f64, Vec3),
+}
+
+impl Near<'_> {
+    fn ask(&self, what: &str) -> crate::reads::Key {
+        Fp::new(what).key(self.key).end()
+    }
+    /// What comes of the two, with the points `made` of parts (made here when not there).
+    fn apart(&self, made: &std::collections::BTreeMap<usize, Points>) -> Apart {
+        let &Near { i, j, a, b, ba, bb, ref tries, .. } = self;
+        let mut out = Apart { free: false, two: None, push: None, close: (f64::INFINITY, Vec3::ZERO) };
+        let own: [std::cell::OnceCell<Points>; 2] = Default::default();
+        let points = |k: usize| if k == 0 { made.get(&i).unwrap_or_else(|| own[0].get_or_init(|| samples(a, 0.05))) } else { made.get(&j).unwrap_or_else(|| own[1].get_or_init(|| samples(b, 0.05))) };
+        out.free = crate::cache::memo(
+            || self.ask("free"),
+            || {
+                let ((ta, sa), (tb, sb)) = (points(0), points(1));
+                if tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
+                    return true;
+                }
+                // A close fit (a bearing 0.01 mm loose on its shaft): meshes this coarse cut
+                // further into it than the parts are apart. Asked again of meshes whose
+                // chords stay nearer the surface than the points taken inside it.
+                let ((ta, sa), (tb, sb)) = ploceus_kernel::par::both(|| samples(a, FIT_CHORD), || samples(b, FIT_CHORD));
+                tries.iter().any(|&d| !blocked(&ta, &sa, &tb, &sb, d, ba, bb))
+            },
+        );
+        if out.free {
+            return out;
+        }
+        // Two straight moves: slid along, then out (or, going in, dropped, then slid).
+        let reach = (ba.1 - ba.0).length() + (bb.1 - bb.0).length();
+        out.two = crate::cache::memo(
+            || self.ask("two moves"),
+            || {
+                let ((ta, sa), (tb, sb)) = (points(0), points(1));
+                crate::removal::two_step(tb, sb, ta, sa, tries, reach)
+            },
+        );
+        if out.two.is_some() {
+            return out;
+        }
+        out.push = crate::cache::memo(|| self.ask("push past a catch"), || push_snap(a, b, ba, bb).map(|s| (s.clone(), snap_strain(a, b, &s))));
+        if out.push.is_some() || self.bought {
+            return out;
+        }
+        out.close = crate::cache::memo(
+            || self.ask("how close"),
+            || {
+                let params = ploceus_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.25 };
+                let (ma, mb) = ploceus_kernel::par::both(|| ploceus_kernel::tessellate(a, &params), || ploceus_kernel::tessellate(b, &params));
+                let ((d1, m1), (d2, m2)) = ploceus_kernel::par::both(|| crate::nearest(&ma, &mb, 2.0, &mut Vec::new()), || crate::nearest(&mb, &ma, 2.0, &mut Vec::new()));
+                let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
+                (crate::exact_gap(a, &ma, b, &mb, m, d), m)
+            },
+        );
+        out
+    }
+}
+
 /// Parts that sit together but cannot be pulled apart in any straight line along x, y or z:
 /// printed separately they cannot be put together (a pin fused inside a closed bore, a lid
 /// trapped under a lip). Printed in place, every gap between them must print open.
@@ -2105,9 +2478,9 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
         .filter_map(|i| if let Item::Part(p) = i { Some(p.modifiers.iter().find(|(k, _)| k.name == "print").and_then(|(_, v)| v.as_ref()).map_or("-z".to_string(), |v| v.name.clone())) } else { None })
         .collect();
     let n = ev.parts.len().min(spans.len());
-    // Each part's mesh and points, made when a pair not looked at before needs them.
-    let made: Vec<std::cell::OnceCell<(crate::checks::Bvh, Vec<Vec3>)>> = (0..n).map(|_| Default::default()).collect();
     let dirs = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0)];
+    // The pairs to look at, then what comes of each, all of them at once.
+    let mut pairs: Vec<Near> = Vec::new();
     for i in 0..n {
         for j in i + 1..n {
             if ev.parts[i].reference && ev.parts[j].reference {
@@ -2133,7 +2506,6 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             if told_as_teeth(ev, &na, &nb) || ev.diags.iter().any(|g| g.code == "W0520" && g.message.contains(&format!("`{na}`")) && g.message.contains(&format!("`{nb}`"))) {
                 continue;
             }
-            let meshed = || (made[i].get_or_init(|| samples(a, 0.05)), made[j].get_or_init(|| samples(b, 0.05)));
             // Straight out along x, y or z, or along the axes of either part's features (a phone
             // leaning in a slot cut tilted comes out along the slot).
             let own = |k: usize| -> Vec<Vec3> {
@@ -2149,40 +2521,29 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
                 }
             }
             // Every question about the two asks it of their bodies alone (and the ways tried).
-            let ask = |what: &str| {
-                let mut h = Fp::new(what);
-                h.key(ev.parts.body(i)).key(ev.parts.body(j)).int(tries.len());
-                tries.iter().for_each(|d| {
-                    h.of(d);
-                });
-                h.end()
-            };
-            let free = crate::cache::memo(
-                || ask("free"),
-                || {
-                    let ((ta, sa), (tb, sb)) = meshed();
-                    if tries.iter().any(|&d| !blocked(ta, sa, tb, sb, d, ba, bb)) {
-                        return true;
-                    }
-                    // A close fit (a bearing 0.01 mm loose on its shaft): meshes this coarse cut
-                    // further into it than the parts are apart. Asked again of meshes whose
-                    // chords stay nearer the surface than the points taken inside it.
-                    let ((ta, sa), (tb, sb)) = (samples(a, FIT_CHORD), samples(b, FIT_CHORD));
-                    tries.iter().any(|&d| !blocked(&ta, &sa, &tb, &sb, d, ba, bb))
-                },
-            );
+            let mut h = Fp::new("two parts apart");
+            h.key(ev.parts.body(i)).key(ev.parts.body(j)).int(tries.len());
+            tries.iter().for_each(|d| {
+                h.of(d);
+            });
+            pairs.push(Near { i, j, a, b, ba, bb, tries, key: h.end(), bought: ev.parts[i].reference || ev.parts[j].reference });
+        }
+    }
+    // The meshes and points of the parts in a pair not looked at before.
+    let mut wanted: Vec<(usize, &Body)> = pairs.iter().filter(|p| !crate::cache::remembered::<bool>(&p.ask("free"))).flat_map(|p| [(p.i, p.a), (p.j, p.b)]).collect();
+    wanted.sort_unstable_by_key(|w| w.0);
+    wanted.dedup_by_key(|w| w.0);
+    let made: std::collections::BTreeMap<usize, Points> = wanted.iter().map(|w| w.0).zip(ploceus_kernel::par::map(&wanted, |w| samples(w.1, 0.05))).collect();
+    let apart = ploceus_kernel::par::map(&pairs, |p| p.apart(&made));
+    for (pair, apart) in pairs.iter().zip(apart) {
+        {
+            let &Near { i, j, a, b, ba, bb, ref tries, .. } = pair;
+            let ask = |what: &str| pair.ask(what);
+            let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
+            let Apart { free, two, push, close } = apart;
             if free {
                 continue;
             }
-            // Two straight moves: slid along, then out (or, going in, dropped, then slid).
-            let reach = (ba.1 - ba.0).length() + (bb.1 - bb.0).length();
-            let two = crate::cache::memo(
-                || ask("two moves"),
-                || {
-                    let ((ta, sa), (tb, sb)) = meshed();
-                    crate::removal::two_step(tb, sb, ta, sa, &tries, reach)
-                },
-            );
             if let Some((d1, t, d2)) = two {
                 notes.push(crate::Note::new("N0655", format!(
                     "comes apart: `{nb}` comes off `{na}` in two moves: {} {} mm, then {} (it goes on the other way round: {}, then {} {} mm)",
@@ -2192,7 +2553,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             }
             // Pushed off in a straight line past only a thin catch (a cover's ridge in a
             // groove): a snap fit, which comes apart by bending.
-            if let Some((snap, strain)) = crate::cache::memo(|| ask("push past a catch"), || push_snap(a, b, ba, bb).map(|s| (s.clone(), snap_strain(a, b, &s)))) {
+            if let Some((snap, strain)) = push {
                 let (d, depth) = (snap.d, snap.depth);
                 // How hard that bend is, on the part that gives more.
                 let bend = strain.map_or(String::new(), |(t, l, e, k)| {
@@ -2253,18 +2614,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             let mut closest = f64::INFINITY;
             if bought.is_none() {
                 let m;
-                (closest, m) = crate::cache::memo(
-                    || ask("how close"),
-                    || {
-                        let params = ploceus_kernel::MeshParams { chord_tol: 0.02, max_angle: 0.25 };
-                        let (ma, mb) = (ploceus_kernel::tessellate(a, &params), ploceus_kernel::tessellate(b, &params));
-                        let mut touch = Vec::new();
-                        let (d1, m1) = crate::nearest(&ma, &mb, 2.0, &mut touch);
-                        let (d2, m2) = crate::nearest(&mb, &ma, 2.0, &mut touch);
-                        let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
-                        (crate::exact_gap(a, &ma, b, &mb, m, d), m)
-                    },
-                );
+                (closest, m) = close;
                 if closest < 0.3 - 1e-6 {
                     faults.insert(0, format!("they come within {} mm of each other near ({}, {}, {}), and under 0.3 mm the gap fuses", trim(r2(closest)), trim(r2(m.x)), trim(r2(m.y)), trim(r2(m.z))));
                 }
@@ -2285,7 +2635,7 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             let stop = crate::cache::memo(
                 || Fp::new("what stops it").key(ask("")).str(mover.2).str(mover.3).int(bought.is_some() as usize).int((mover.2 == &na) as usize).end(),
                 || {
-                    let best = first_block(mover.0, mover.1, &tries);
+                    let best = first_block(mover.0, mover.1, tries);
                     // A bought part is put in from above, so say what stops it lifting out too.
                     let up = if bought.is_some() && best.as_ref().is_some_and(|b| b.0.z < 0.99) { first_block(mover.0, mover.1, &[Vec3::Z]) } else { None };
                     format!("{}{}", up.map(say).unwrap_or_default(), best.map(say).unwrap_or_default())
@@ -2315,4 +2665,118 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
         }
     }
     notes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rotated(v: Vec3, axis: Vec3, by: f64) -> Vec3 {
+        use ploceus_geom::math::Math;
+        v * by.dcos() + axis.cross(v) * by.dsin() + axis * (axis.dot(v) * (1.0 - by.dcos()))
+    }
+
+    fn hinge(axis: Vec3, point: Vec3) -> Joint {
+        let (part, kind) = ("a".to_string(), JointKind::Hinge);
+        Joint { part, kind, axis, point, range: (0.0, 360.0), label: None, carries: Vec::new(), follows: None, parent: None, lead: 0.0, cam: None, coupling: None, endless: false, stops: None, roller: None, tilt: None, cone: None, span: Span::default() }
+    }
+
+    /// Pushing a part off past its catch, the ways and steps taken in any order at once, finds what
+    /// one step after another finds.
+    #[test]
+    fn a_push_is_as_step_by_step() {
+        fn one_by_one(a: &Body, b: &Body, ba: (Vec3, Vec3), bb: (Vec3, Vec3)) -> Option<(Vec3, f64, Vec3, Vec3, Vec3)> {
+            let mut best: Option<(Vec3, f64, Vec3, Vec3, Vec3)> = None;
+            'way: for d in [Vec3::Z, -Vec3::Z, Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y] {
+                let k = if d.x != 0.0 { 0 } else if d.y != 0.0 { 1 } else { 2 };
+                let len = if d[k] > 0.0 { bb.1[k] - ba.0[k] } else { ba.1[k] - bb.0[k] } + 0.1;
+                if len <= 0.0 {
+                    continue;
+                }
+                let n = ((len / 0.5).ceil() as usize).clamp(1, 40);
+                let (mut deepest, mut here) = (0.0, None);
+                for i in 1..=n {
+                    let offset = d * (len / n as f64 * i as f64);
+                    let Ok(common) = boolean(&a.placed(&Frame { origin: offset, ..Frame::WORLD }), b, BoolOp::Intersect) else { continue };
+                    if mass_props(&common).volume <= 1e-2 {
+                        continue;
+                    }
+                    let (t, at, across) = catch_at(&common, d, PUSH_SNAP_DEPTH);
+                    if t > deepest {
+                        (deepest, here) = (t, Some((d, t, at, offset, across)));
+                    }
+                    if deepest > PUSH_SNAP_DEPTH {
+                        continue 'way;
+                    }
+                }
+                if here.is_some() && best.is_none_or(|b| deepest < b.1) {
+                    best = here;
+                }
+            }
+            best
+        }
+        let (mut snaps, mut locked) = (0, 0);
+        // A ridge all round a plug in a groove round its hole: from one that snaps past to one that is locked.
+        for ridge in [0.3, 0.6, 0.9, 1.4, 2.5] {
+            let m = crate::evaluate(&format!(
+                "part cup {{\n  body = cylinder(d: 30, h: 12)\n  hole = cut hole(d: 20.2, depth: 10) on body.top\n  groove = cut cylinder(d: {}, h: 2) at {{x: 0, y: 0, z: 5}}\n}}\npart plug {{\n  stem = cylinder(d: 20, h: 13) at {{x: 0, y: 0, z: 2.1}}\n  ridge = add cylinder(d: {}, h: 1.6) at {{x: 0, y: 0, z: 5.2}}\n}}\n",
+                20.4 + 2.0 * ridge, 20.0 + 2.0 * ridge
+            ));
+            let [cup, plug] = ["cup", "plug"].map(|n| m.parts.iter().find(|p| p.name == n).and_then(|p| p.body.clone()).expect("builds"));
+            for (a, b) in [(&cup, &plug), (&plug, &cup)] {
+                let (ba, bb) = [a, b].map(|x| x.bounds().map(|x| (x.0, x.1)).unwrap()).into();
+                let got = push_snap(a, b, ba, bb).map(|s| (s.d, s.depth, s.at, s.offset, s.across));
+                assert_eq!(got, one_by_one(a, b, ba, bb), "ridge {ridge}");
+                if got.is_some() { snaps += 1 } else { locked += 1 }
+            }
+        }
+        assert!(snaps >= 4 && locked >= 2, "{snaps} {locked}");
+    }
+
+    /// A sweep asked part by part, and only at one step where every step is alike, must find what
+    /// each side joined to one solid and asked at every step gives.
+    #[test]
+    fn part_by_part_is_as_joined() {
+        let m = crate::evaluate(
+            "design t \"\"\npart arm {\n  b = box(40, 8, 6) at {x: 20, y: 0, z: 0}\n  e = add cylinder(d: 12, h: 6) at {x: 0, y: 0, z: 0}\n}\n\
+             part knob {\n  k = cylinder(d: 10, h: 12) at {x: 34, y: 0, z: 4}\n}\n\
+             part post {\n  p = cylinder(d: 8, h: 30) at {x: 0, y: 34, z: -10}\n}\n\
+             part wall {\n  w = box(6, 30, 30) at {x: -38, y: 4, z: -6}\n}\n\
+             part shaft {\n  s = cylinder(d: 12.4, h: 30) at {x: 0, y: 0, z: -20}\n}\n",
+        );
+        let body = |n: &str| m.parts.iter().find(|p| p.name == n).and_then(|p| p.body.as_ref()).unwrap_or_else(|| panic!("{n}: {:?}", m.diags));
+        let solids: Vec<Solid> = ["arm", "knob", "post", "wall", "shaft"].iter().map(|n| Solid::new(body(n))).collect();
+        let [arm, knob, post, wall, shaft] = &solids[..] else { unreachable!() };
+        let j = hinge(Vec3::Z, Vec3::ZERO);
+        let vals: Vec<f64> = (0..73).map(|k| 5.0 * k as f64).collect();
+        let turned = |v: f64| {
+            let by = v.to_radians();
+            Frame { x: rotated(Vec3::X, Vec3::Z, by), y: rotated(Vec3::Y, Vec3::Z, by), ..Frame::WORLD }
+        };
+        let still = |_: f64| Frame::WORLD;
+        let (moving, frame, all) = (Solid::with(arm, &[knob]).unwrap(), Solid::with(post, &[wall]).unwrap(), Solid::with(post, &[wall, shaft]).unwrap());
+        let mut found = Vec::new();
+        for (a, b) in [(&moving, &frame), (&moving, &all), (arm, shaft), (knob, &frame), (&moving, wall)] {
+            let (sa, sb) = (Swept { solid: a, name: "a" }, Swept { solid: b, name: "b" });
+            let got = runs(&vals, &j, sa, &turned, sb, &still, true);
+            let each: Vec<Option<(f64, Vec3, f64, Body)>> = vals.iter().map(|&v| overlap_moving(&a.joined().placed(&turned(v)), b.joined(), &j).unwrap()).collect();
+            let mut k = 0;
+            for r in &got {
+                while each[k].is_none() {
+                    k += 1;
+                }
+                assert_eq!(k, r.0, "where it starts");
+                let hits: Vec<_> = each[k..].iter().map_while(|h| h.as_ref()).collect();
+                assert_eq!(k + hits.len() - 1, r.1, "where it ends");
+                let most = hits.iter().map(|h| h.0).fold(0.0, f64::max);
+                assert!((most - r.2).abs() < 1e-6 * most, "{most} and {}", r.2);
+                let thin = hits.iter().map(|h| h.2).fold(0.0, f64::max);
+                assert!((thin - r.4).abs() < 1e-3 || thin == r.4, "{thin} and {}", r.4);
+                k = r.1 + 1;
+            }
+            assert!(each[k..].iter().all(|h| h.is_none()), "nothing missed");
+            found.push(got.len());
+        }
+        assert_eq!(found, [2, 1, 1, 2, 1], "one all the way round on the tight shaft, the others in passing");
+    }
 }

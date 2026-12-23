@@ -495,6 +495,17 @@ impl Bvh {
 }
 
 impl Bvh {
+    /// Whether a point is in the mesh's box.
+    pub(crate) fn may_hold(&self, p: Vec3) -> bool {
+        self.nodes.first().is_some_and(|n| {
+            let (lo, hi) = (n.lo_v3(), n.hi_v3());
+            p.x >= lo.x && p.y >= lo.y && p.z >= lo.z && p.x <= hi.x && p.y <= hi.y && p.z <= hi.z
+        })
+    }
+    /// Whether a point is inside the mesh, by a skew ray that does not run along faces or edges.
+    pub(crate) fn holds(&self, p: Vec3) -> bool {
+        self.count_hits(p, v3(0.5773, 0.6123, 0.5401).normalized(), 0.0) % 2 == 1
+    }
     /// How many triangles the ray o + t d (t > tmin) crosses.
     pub(crate) fn count_hits(&self, o: Vec3, d: Vec3, tmin: f64) -> usize {
         if self.nodes.is_empty() {
@@ -553,79 +564,316 @@ pub(crate) fn meshes_may_overlap(ta: &Bvh, tb: &Bvh) -> bool {
 
 /// As `meshes_may_overlap`, with `xf_a` and `xf_b` placing each mesh's local frame in world space.
 /// Avoids rebuilding BVHs or running exact B-rep booleans across motion sweeps where parts do not meet.
+/// (Many poses of the same two: [`crate::swept::meets`].)
 pub(crate) fn meshes_may_overlap_posed(ta: &Bvh, xf_a: &Frame, tb: &Bvh, xf_b: &Frame) -> bool {
     if ta.nodes.is_empty() || tb.nodes.is_empty() {
         return false;
     }
-    let compose = |src: &Frame, dst: &Frame| -> (Vec3, Vec3, Vec3, Vec3) {
-        let orig = dst.to_local(src.origin);
-        let ax = v3(src.x.dot(dst.x), src.x.dot(dst.y), src.x.dot(dst.z));
-        let ay = v3(src.y.dot(dst.x), src.y.dot(dst.y), src.y.dot(dst.z));
-        let az = v3(src.z.dot(dst.x), src.z.dot(dst.y), src.z.dot(dst.z));
-        (orig, ax, ay, az)
-    };
-    let (ab_o, ab_x, ab_y, ab_z) = compose(xf_a, xf_b);
-    let (alo, ahi) = xform_box(ta.nodes[0].lo_v3(), ta.nodes[0].hi_v3(), ab_o, ab_x, ab_y, ab_z);
-    let (blo, bhi) = (tb.nodes[0].lo_v3(), tb.nodes[0].hi_v3());
-    if alo.x > bhi.x || blo.x > ahi.x || alo.y > bhi.y || blo.y > ahi.y || alo.z > bhi.z || blo.z > ahi.z {
+    let to = Xf::between(xf_a, xf_b);
+    if !to.boxes_meet(ta, tb) {
         return false;
     }
-    let (ba_o, ba_x, ba_y, ba_z) = compose(xf_b, xf_a);
-    let crosses = |src: &Bvh, dst: &Bvh, o: Vec3, ax: Vec3, ay: Vec3, az: Vec3| -> bool {
-        let (dlo, dhi) = (dst.nodes[0].lo_v3(), dst.nodes[0].hi_v3());
-        let map = |p: Vec3| o + ax * p.x + ay * p.y + az * p.z;
-        let mut stack = [0u32; 128];
-        let mut top = 1usize;
-        while top > 0 {
-            top -= 1;
-            let k = stack[top];
-            let nd = &src.nodes[k as usize];
-            let (nlo, nhi) = xform_box(nd.lo_v3(), nd.hi_v3(), o, ax, ay, az);
-            if nlo.x > dhi.x || dlo.x > nhi.x || nlo.y > dhi.y || dlo.y > nhi.y || nlo.z > dhi.z || dlo.z > nhi.z {
-                continue;
+    let back = Xf::between(xf_b, xf_a);
+    crosses(ta, tb, &to) || crosses(tb, ta, &back) || inside_of(ta, tb, &to) || inside_of(tb, ta, &back)
+}
+
+/// One mesh's coordinates in another's: where its origin is, and its axes.
+#[derive(Clone, Copy)]
+pub(crate) struct Xf {
+    pub o: Vec3,
+    pub x: Vec3,
+    pub y: Vec3,
+    pub z: Vec3,
+}
+
+impl Xf {
+    /// From `src`'s coordinates to `dst`'s.
+    pub(crate) fn between(src: &Frame, dst: &Frame) -> Xf {
+        let dir = |d: Vec3| v3(d.dot(dst.x), d.dot(dst.y), d.dot(dst.z));
+        Xf { o: dst.to_local(src.origin), x: dir(src.x), y: dir(src.y), z: dir(src.z) }
+    }
+    #[inline(always)]
+    pub(crate) fn point(&self, p: Vec3) -> Vec3 {
+        self.o + self.x * p.x + self.y * p.y + self.z * p.z
+    }
+    pub(crate) fn dir(&self, d: Vec3) -> Vec3 {
+        self.x * d.x + self.y * d.y + self.z * d.z
+    }
+    #[inline(always)]
+    pub(crate) fn aabb(&self, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
+        xform_box(lo, hi, self.o, self.x, self.y, self.z)
+    }
+    /// Whether the box of all of `ta` reaches that of `tb`.
+    pub(crate) fn boxes_meet(&self, ta: &Bvh, tb: &Bvh) -> bool {
+        let (alo, ahi) = self.aabb(ta.nodes[0].lo_v3(), ta.nodes[0].hi_v3());
+        let (blo, bhi) = (tb.nodes[0].lo_v3(), tb.nodes[0].hi_v3());
+        !(alo.x > bhi.x || blo.x > ahi.x || alo.y > bhi.y || blo.y > ahi.y || alo.z > bhi.z || blo.z > ahi.z)
+    }
+}
+
+/// Whether an edge of `src`, placed by `xf` in `dst`'s coordinates, crosses a triangle of `dst`.
+pub(crate) fn crosses(src: &Bvh, dst: &Bvh, xf: &Xf) -> bool {
+    let (dlo, dhi) = (dst.nodes[0].lo_v3(), dst.nodes[0].hi_v3());
+    let mut stack = [0u32; 128];
+    let mut top = 1usize;
+    while top > 0 {
+        top -= 1;
+        let k = stack[top];
+        let nd = &src.nodes[k as usize];
+        let (nlo, nhi) = xf.aabb(nd.lo_v3(), nd.hi_v3());
+        if nlo.x > dhi.x || dlo.x > nhi.x || nlo.y > dhi.y || dlo.y > nhi.y || nlo.z > dhi.z || dlo.z > nhi.z {
+            continue;
+        }
+        if nd.n == 0 {
+            stack[top] = k + 1;
+            stack[top + 1] = nd.a;
+            top += 2;
+            continue;
+        }
+        let start = nd.a as usize;
+        let end = start + nd.n as usize;
+        for pt in &src.tris[start..end] {
+            let t = src.m.triangles[pt.idx as usize];
+            for k in 0..3 {
+                let (u, v) = (t[k], t[(k + 1) % 3]);
+                // Each edge is shared by two triangles: test it once.
+                if u >= v {
+                    continue;
+                }
+                let (p, q) = (xf.point(src.m.positions[u as usize]), xf.point(src.m.positions[v as usize]));
+                if p.x.max(q.x) < dlo.x || p.x.min(q.x) > dhi.x || p.y.max(q.y) < dlo.y || p.y.min(q.y) > dhi.y || p.z.max(q.z) < dlo.z || p.z.min(q.z) > dhi.z {
+                    continue;
+                }
+                if dst.first_hit_segment(p, q, q - p, 1.0 - 1e-9, 1e-9, |_| true).is_some() {
+                    return true;
+                }
             }
-            if nd.n == 0 {
-                stack[top] = k + 1;
-                stack[top + 1] = nd.a;
-                top += 2;
-                continue;
+        }
+    }
+    false
+}
+
+/// At which of a motion's poses an edge of one mesh crosses a triangle of the other: as [`crosses`]
+/// both ways says of each. The poses are looked at together: runs of them, for whole branches of
+/// both trees, are ruled out by the box of where a branch gets to in all of them.
+pub(crate) struct Crossing<'a> {
+    pub a: &'a Bvh,
+    pub b: &'a Bvh,
+    /// Per pose, from `a`'s coordinates to `b`'s, and back.
+    pub to: &'a [Xf],
+    pub back: &'a [Xf],
+    pub hit: &'a mut [bool],
+    /// What rounding may add to a box.
+    pub pad: f64,
+}
+
+/// A leaf's corners, placed: by coordinate, for doing several at once.
+struct Corners([[f64; 12]; 3]);
+
+impl Corners {
+    /// (A leaf bigger than the usual four triangles is never `beside` anything.)
+    #[inline(always)]
+    fn of(t: &Bvh, n: &Node, xf: &Xf) -> Option<Corners> {
+        let tris = &t.tris[n.a as usize..(n.a + n.n) as usize];
+        if tris.len() > 4 {
+            return None;
+        }
+        let mut out = [[0.0; 12]; 3];
+        for i in 0..4 {
+            let t = &tris[i.min(tris.len() - 1)];
+            let (a, u, v) = (xf.point(t.a), xf.dir(t.e1), xf.dir(t.e2));
+            for (k, p) in [a, a + u, a + v].into_iter().enumerate() {
+                (out[0][3 * i + k], out[1][3 * i + k], out[2][3 * i + k]) = (p.x, p.y, p.z);
             }
-            let start = nd.a as usize;
-            let end = start + nd.n as usize;
-            for pt in &src.tris[start..end] {
-                let t = src.m.triangles[pt.idx as usize];
-                for k in 0..3 {
-                    let (u, v) = (t[k], t[(k + 1) % 3]);
-                    // Each edge is shared by two triangles: test it once.
-                    if u >= v {
-                        continue;
-                    }
-                    let (p, q) = (map(src.m.positions[u as usize]), map(src.m.positions[v as usize]));
-                    if p.x.max(q.x) < dlo.x || p.x.min(q.x) > dhi.x || p.y.max(q.y) < dlo.y || p.y.min(q.y) > dhi.y || p.z.max(q.z) < dlo.z || p.z.min(q.z) > dhi.z {
-                        continue;
-                    }
-                    if dst.first_hit_segment(p, q, q - p, 1.0 - 1e-9, 1e-9, |_| true).is_some() {
-                        return true;
-                    }
+        }
+        Some(Corners(out))
+    }
+}
+
+trait Beside {
+    /// Whether all are on one side of a triangle's plane, by more than `tol`.
+    fn beside(&self, t: &PackedTri, tol: f64) -> bool;
+}
+impl Beside for Option<Corners> {
+    #[inline(always)]
+    fn beside(&self, t: &PackedTri, tol: f64) -> bool {
+        let Some(Corners([x, y, z])) = self else { return false };
+        let n = t.e1.cross(t.e2);
+        let tol = tol * (n.x.abs() + n.y.abs() + n.z.abs());
+        let from = n.dot(t.a);
+        let d: [f64; 12] = std::array::from_fn(|i| n.x * x[i] + n.y * y[i] + n.z * z[i] - from);
+        let (mut over, mut under) = (true, true);
+        for d in d {
+            over &= d > tol;
+            under &= d < -tol;
+        }
+        over || under
+    }
+}
+
+impl Crossing<'_> {
+    pub(crate) fn run(&mut self) {
+        let far = |t: &Bvh| t.nodes[0].lo.iter().chain(&t.nodes[0].hi).fold(0.0f64, |m, &v| m.max(f64::from(v).abs()));
+        self.pad = 1e-6 * (1.0 + far(self.a) + far(self.b));
+        self.look(0, 0, 0, self.to.len());
+    }
+
+    /// Branch `i` of `a` against branch `j` of `b` in the poses `from..upto` not known to cross yet.
+    fn look(&mut self, i: u32, j: u32, mut from: usize, mut upto: usize) {
+        while from < upto && self.hit[from] {
+            from += 1;
+        }
+        while from < upto && self.hit[upto - 1] {
+            upto -= 1;
+        }
+        if from == upto {
+            return;
+        }
+        let (na, nb) = (self.a.nodes[i as usize], self.b.nodes[j as usize]);
+        let apart = |lo: Vec3, hi: Vec3, n: &Node, pad: f64| {
+            let (nlo, nhi) = (n.lo_v3(), n.hi_v3());
+            lo.x > nhi.x + pad || nlo.x > hi.x + pad || lo.y > nhi.y + pad || nlo.y > hi.y + pad || lo.z > nhi.z + pad || nlo.z > hi.z + pad
+        };
+        let size = |lo: Vec3, hi: Vec3| (hi.x - lo.x) + (hi.y - lo.y) + (hi.z - lo.z);
+        // Where the one gets to in the other's coordinates, both ways.
+        let swept = |of: &Node, xf: &[Xf]| {
+            let (lo, hi) = (of.lo_v3(), of.hi_v3());
+            let mut all = xf[from].aabb(lo, hi);
+            for x in &xf[from + 1..upto] {
+                let (l, h) = x.aabb(lo, hi);
+                all = (all.0.min(l), all.1.max(h));
+            }
+            all
+        };
+        let (alo, ahi) = swept(&na, self.to);
+        if apart(alo, ahi, &nb, self.pad) {
+            return;
+        }
+        let (blo, bhi) = swept(&nb, self.back);
+        if apart(blo, bhi, &na, self.pad) {
+            return;
+        }
+        if na.n > 0 && nb.n > 0 {
+            for k in from..upto {
+                if self.hit[k] {
+                    continue;
+                }
+                let (lo, hi) = self.to[k].aabb(na.lo_v3(), na.hi_v3());
+                if apart(lo, hi, &nb, self.pad) {
+                    continue;
+                }
+                let (lo, hi) = self.back[k].aabb(nb.lo_v3(), nb.hi_v3());
+                if apart(lo, hi, &na, self.pad) {
+                    continue;
+                }
+                // Most pairs of leaves whose boxes meet are apart all the same: on one side of each
+                // of the triangles.
+                let corners = Corners::of(self.a, &na, &self.to[k]);
+                let tol = self.pad * 1e-3;
+                if self.b.tris[nb.a as usize..(nb.a + nb.n) as usize].iter().all(|t| corners.beside(t, tol)) {
+                    continue;
+                }
+                let corners = Corners::of(self.b, &nb, &self.back[k]);
+                if self.a.tris[na.a as usize..(na.a + na.n) as usize].iter().all(|t| corners.beside(t, tol)) {
+                    continue;
+                }
+                self.hit[k] = self.leaves(self.a, &na, self.b, &nb, &self.to[k]) || self.leaves(self.b, &nb, self.a, &na, &self.back[k]);
+            }
+            return;
+        }
+        let (sa, sb) = (size(na.lo_v3(), na.hi_v3()), size(nb.lo_v3(), nb.hi_v3()));
+        // What the motion adds to the boxes: worth halving once it is what makes them big.
+        let more = (size(alo, ahi) - sa).max(size(blo, bhi) - sb);
+        if upto - from > 1 && more > 0.7 * sa.max(sb) {
+            let half = (from + upto) / 2;
+            self.look(i, j, from, half);
+            self.look(i, j, half, upto);
+        } else if nb.n > 0 || na.n == 0 && sa >= sb {
+            self.look(i + 1, j, from, upto);
+            self.look(na.a, j, from, upto);
+        } else {
+            self.look(i, j + 1, from, upto);
+            self.look(i, nb.a, from, upto);
+        }
+    }
+
+    /// Whether an edge of `src`'s leaf crosses a triangle of `dst`'s.
+    fn leaves(&self, src: &Bvh, ns: &Node, dst: &Bvh, nd: &Node, xf: &Xf) -> bool {
+        let (dlo, dhi) = (nd.lo_v3() - v3(self.pad, self.pad, self.pad), nd.hi_v3() + v3(self.pad, self.pad, self.pad));
+        for pt in &src.tris[ns.a as usize..(ns.a + ns.n) as usize] {
+            let t = src.m.triangles[pt.idx as usize];
+            for k in 0..3 {
+                let (u, v) = (t[k], t[(k + 1) % 3]);
+                // Each edge is shared by two triangles: test it once.
+                if u >= v {
+                    continue;
+                }
+                let (p, q) = (xf.point(src.m.positions[u as usize]), xf.point(src.m.positions[v as usize]));
+                if p.x.max(q.x) < dlo.x || p.x.min(q.x) > dhi.x || p.y.max(q.y) < dlo.y || p.y.min(q.y) > dhi.y || p.z.max(q.z) < dlo.z || p.z.min(q.z) > dhi.z {
+                    continue;
+                }
+                let near = dst.tris[nd.a as usize..(nd.a + nd.n) as usize].iter().any(|tri| ray_packed(p, q - p, tri).is_some_and(|s| s > 1e-9 && s < 1.0 - 1e-9));
+                // (Said the same way as for one pose: rounding decides where faces just touch.)
+                if near && dst.first_hit_segment(p, q, q - p, 1.0 - 1e-9, 1e-9, |_| true).is_some() {
+                    return true;
                 }
             }
         }
         false
-    };
-    // A point just inside one, tested against the other by ray parity (an odd direction, so
-    // the ray does not run along edges).
-    let inside = |src: &Bvh, dst: &Bvh, o: Vec3, ax: Vec3, ay: Vec3, az: Vec3| {
-        let Some(t) = src.m.triangles.first() else { return false };
-        let map = |p: Vec3| o + ax * p.x + ay * p.y + az * p.z;
-        let [p, q, r] = t.map(|i| map(src.m.positions[i as usize]));
-        let Some(n) = (q - p).cross(r - p).try_normalized() else { return false };
-        let pt = (p + q + r) / 3.0 - n * 1e-3;
-        dst.count_hits(pt, v3(0.5773, 0.5774, 0.5775), 0.0) % 2 == 1
-    };
-    crosses(ta, tb, ab_o, ab_x, ab_y, ab_z)
-        || crosses(tb, ta, ba_o, ba_x, ba_y, ba_z)
-        || inside(ta, tb, ab_o, ab_x, ab_y, ab_z)
-        || inside(tb, ta, ba_o, ba_x, ba_y, ba_z)
+    }
+}
+
+/// A point just inside `src`, tested against `dst` by ray parity (an odd direction, so the ray
+/// does not run along edges).
+pub(crate) fn inside_of(src: &Bvh, dst: &Bvh, xf: &Xf) -> bool {
+    let Some(t) = src.m.triangles.first() else { return false };
+    let [p, q, r] = t.map(|i| xf.point(src.m.positions[i as usize]));
+    let Some(n) = (q - p).cross(r - p).try_normalized() else { return false };
+    let pt = (p + q + r) / 3.0 - n * 1e-3;
+    dst.count_hits(pt, v3(0.5773, 0.5774, 0.5775), 0.0) % 2 == 1
+}
+
+impl Bvh {
+    /// The box of the whole mesh.
+    pub(crate) fn bounds(&self) -> (Vec3, Vec3) {
+        (self.nodes[0].lo_v3(), self.nodes[0].hi_v3())
+    }
+    /// Whether the box from `lo` to `hi` meets that of a few triangles together (a leaf's).
+    pub(crate) fn any_box(&self, lo: Vec3, hi: Vec3) -> bool {
+        let (lo, hi) = (lo_f32(lo), hi_f32(hi));
+        let mut stack = [0u32; 128];
+        let mut top = 1;
+        while top > 0 {
+            top -= 1;
+            let k = stack[top];
+            let nd = &self.nodes[k as usize];
+            if (0..3).any(|i| nd.lo[i] > hi[i] || lo[i] > nd.hi[i]) {
+                continue;
+            }
+            if nd.n > 0 {
+                return true;
+            }
+            stack[top] = k + 1;
+            stack[top + 1] = nd.a;
+            top += 2;
+        }
+        false
+    }
+    /// Every triangle of the leaves that `open` lets it into, box by box.
+    pub(crate) fn each_leaf(&self, open: impl Fn(Vec3, Vec3) -> bool, mut each: impl FnMut(usize)) {
+        let mut stack = vec![0u32];
+        while let Some(k) = stack.pop() {
+            let nd = &self.nodes[k as usize];
+            if !open(nd.lo_v3(), nd.hi_v3()) {
+                continue;
+            }
+            if nd.n == 0 {
+                stack.extend([k + 1, nd.a]);
+            } else {
+                self.tris[nd.a as usize..(nd.a + nd.n) as usize].iter().for_each(|t| each(t.idx as usize));
+            }
+        }
+    }
 }
 
 #[inline(always)]

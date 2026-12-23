@@ -46,6 +46,7 @@
 //! across layers.
 
 use ploceus_geom::math::Math;
+use crate::multigrid::{Element, Elements, System, upper_index};
 use crate::sparse::{self, BlockCsr, CgOptions};
 use crate::tetmesh::{self, HashMap, MeshError, P3, SizeGrid, TetMesh, TetMeshOptions, add, cross, dist, dot3, norm, scale, sub, unit};
 use std::time::{Duration, Instant};
@@ -655,48 +656,6 @@ pub const GAUSS11: [([f64; 4], f64); 11] = {
     ]
 };
 
-/// Element stiffness as 3x3 blocks, `k[a * 10 + b]`, for constitutive tensor `c`.
-pub fn tet10_stiffness(p: &[P3; 4], c: &[[[[f64; 3]; 3]; 3]; 3]) -> Box<[[f64; 9]; 100]> {
-    let (gl, vol) = bary_gradients(p);
-    let mut k = Box::new([[0.0; 9]; 100]);
-    let w = vol * 0.25;
-    for l in GAUSS4.iter() {
-        let g = shape_gradients(&gl, *l);
-        // cg[b][i][j][k'] = sum_l C_ijkl g_b,l   -> we need A_ab[i][k] = sum_jl g_a,j C_ijkl g_b,l
-        let mut cg = [[[[0.0; 3]; 3]; 3]; 10];
-        for b in 0..10 {
-            let gb = g[b];
-            for i in 0..3 {
-                for j in 0..3 {
-                    for kk in 0..3 {
-                        let cc = &c[i][j][kk];
-                        cg[b][i][j][kk] = cc[0] * gb[0] + cc[1] * gb[1] + cc[2] * gb[2];
-                    }
-                }
-            }
-        }
-        for a in 0..10 {
-            let ga = g[a];
-            for b in a..10 {
-                let blk = &mut k[a * 10 + b];
-                let m = &cg[b];
-                for i in 0..3 {
-                    for kk in 0..3 {
-                        blk[i * 3 + kk] += w * (ga[0] * m[i][0][kk] + ga[1] * m[i][1][kk] + ga[2] * m[i][2][kk]);
-                    }
-                }
-            }
-        }
-    }
-    for a in 0..10 {
-        for b in 0..a {
-            let src = k[b * 10 + a];
-            k[a * 10 + b] = [src[0], src[3], src[6], src[1], src[4], src[7], src[2], src[5], src[8]];
-        }
-    }
-    k
-}
-
 /// Gradients of the 10 quadratic shape functions at barycentric point `l` of the element
 /// with nodes `x` (curved: isoparametric), and the Jacobian determinant there (six times the
 /// volume a straight element has).
@@ -735,8 +694,8 @@ pub fn iso_gradients(x: &[P3; 10], l: [f64; 4]) -> ([P3; 10], f64) {
     (g, det)
 }
 
-/// Element stiffness of a curved (isoparametric) quadratic tet with nodes `x`, as
-/// [`tet10_stiffness`] (which it equals for straight sides).
+/// Element stiffness of a curved (isoparametric) quadratic tet with nodes `x` as 3x3 blocks,
+/// `k[a * 10 + b]`, for constitutive tensor `c`.
 pub fn tet10_stiffness_iso(x: &[P3; 10], c: &[[[[f64; 3]; 3]; 3]; 3]) -> Box<[[f64; 9]; 100]> {
     let mut k = Box::new([[0.0; 9]; 100]);
     for l in GAUSS4.iter() {
@@ -869,7 +828,7 @@ fn curve_to_surface_inner(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap) -> (usize
         (dist(q, p) <= 0.5 * reach && q.iter().all(|x| x.is_finite())).then_some(q)
     };
     // corner targets: once
-    let corner_to: Vec<Option<P3>> = (0..n).map(|i| if on_bnd[i] && is_corner[i] { onto(orig[i], &faces[i], bnd_len[i]) } else { None }).collect();
+    let corner_to: Vec<Option<P3>> = crate::pool::runs(n, 256, |i| if on_bnd[i] && is_corner[i] { onto(orig[i], &faces[i], bnd_len[i]) } else { None });
     // How far each node goes toward its target: elements that would fold halve it for their
     // nodes, round by round, down to nothing.
     let mut alpha = vec![1.0f64; n];
@@ -885,15 +844,22 @@ fn curve_to_surface_inner(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap) -> (usize
                 _ => orig[i],
             };
         }
-        for i in 0..n {
+        // (The middles follow from the corners alone.)
+        let middle = |i: usize| ends[i].filter(|_| !is_corner[i]).map(|(a, b)| (a, b, tetmesh::mid(mesh.nodes[a as usize], mesh.nodes[b as usize])));
+        let anew: Vec<Option<Option<P3>>> = crate::pool::runs(n, 256, |i| {
+            let (a, b, m) = middle(i).filter(|_| on_bnd[i] && alpha[i] > 0.0)?;
+            let due = round == 0 || mid_to[i].is_none() || mesh.nodes[a as usize] != orig[a as usize] || mesh.nodes[b as usize] != orig[b as usize];
+            due.then(|| onto(m, &faces[i], bnd_len[i]))
+        });
+        for (i, anew) in anew.into_iter().enumerate() {
             if is_corner[i] {
                 continue;
             }
             let Some((a, b)) = ends[i] else { continue };
             let m = tetmesh::mid(mesh.nodes[a as usize], mesh.nodes[b as usize]);
             mesh.nodes[i] = if on_bnd[i] && alpha[i] > 0.0 {
-                if round == 0 || mid_to[i].is_none() || mesh.nodes[a as usize] != orig[a as usize] || mesh.nodes[b as usize] != orig[b as usize] {
-                    mid_to[i] = onto(m, &faces[i], bnd_len[i]);
+                if let Some(to) = anew {
+                    mid_to[i] = to;
                 }
                 want[i] = mid_to[i].is_some_and(|q| q != m);
                 toward(m, mid_to[i].unwrap_or(m), alpha[i])
@@ -901,11 +867,10 @@ fn curve_to_surface_inner(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap) -> (usize
                 m
             };
         }
-        let mut bad = Vec::new();
-        for e in 0..ne {
+        let folds = crate::pool::runs(ne, 256, |e| {
             let t = &mesh.tets[e];
             if !t.iter().any(|&v| mesh.nodes[v as usize] != orig[v as usize]) {
-                continue;
+                return false;
             }
             let x: [P3; 10] = std::array::from_fn(|a| mesh.nodes[t[a] as usize]);
             let mut lo = f64::INFINITY;
@@ -915,10 +880,9 @@ fn curve_to_surface_inner(mesh: &mut QuadMesh, snap: &dyn SurfaceSnap) -> (usize
                 lo = lo.min(d);
                 hi = hi.max(d);
             }
-            if !(lo > 0.1 * hi) {
-                bad.push(e);
-            }
-        }
+            !(lo > 0.1 * hi)
+        });
+        let bad: Vec<usize> = (0..ne).filter(|&e| folds[e]).collect();
         if bad.is_empty() {
             break;
         }
@@ -974,8 +938,39 @@ pub fn von_mises(s: &[f64; 6]) -> f64 {
 
 /// Principal stresses (descending) of a Voigt stress.
 pub fn principal(s: &[f64; 6]) -> [f64; 3] {
-    let (vals, _) = sym_eigen(3, &[s[0], s[5], s[4], s[5], s[1], s[3], s[4], s[3], s[2]]);
-    [vals[2], vals[1], vals[0]]
+    // As `sym_eigen`, without the vectors.
+    let mut a = [[s[0], s[5], s[4]], [s[5], s[1], s[3]], [s[4], s[3], s[2]]];
+    for _sweep in 0..60 {
+        let off: f64 = [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)].iter().map(|&(i, j)| a[i][j] * a[i][j]).sum();
+        let diag: f64 = (0..3).map(|i| a[i][i] * a[i][i]).sum();
+        if off <= 1e-30 * diag.max(1e-300) {
+            break;
+        }
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            let Some((c, s)) = turn_of(a[p][p], a[q][q], a[p][q]) else { continue };
+            for r in &mut a {
+                (r[p], r[q]) = (c * r[p] - s * r[q], s * r[p] + c * r[q]);
+            }
+            for k in 0..3 {
+                (a[p][k], a[q][k]) = (c * a[p][k] - s * a[q][k], s * a[p][k] + c * a[q][k]);
+            }
+        }
+    }
+    let mut vals = [a[0][0], a[1][1], a[2][2]];
+    vals.sort_by(|x, y| y.partial_cmp(x).unwrap());
+    vals
+}
+
+/// The cosine and sine that turn `pq` of a symmetric matrix to nothing; `None` when it is.
+fn turn_of(pp: f64, qq: f64, pq: f64) -> Option<(f64, f64)> {
+    if pq.abs() < 1e-300 {
+        return None;
+    }
+    let theta = (qq - pp) / (2.0 * pq);
+    let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+    let t = if theta == 0.0 { 1.0 } else { t };
+    let c = 1.0 / (t * t + 1.0).sqrt();
+    Some((c, t * c))
 }
 
 /// Symmetric eigen decomposition (cyclic Jacobi) of an n x n row-major matrix. Eigenvalues
@@ -994,15 +989,7 @@ pub fn sym_eigen(n: usize, m: &[f64]) -> (Vec<f64>, Vec<Vec<f64>>) {
         }
         for p in 0..n {
             for q in p + 1..n {
-                let apq = a[p * n + q];
-                if apq.abs() < 1e-300 {
-                    continue;
-                }
-                let theta = (a[q * n + q] - a[p * n + p]) / (2.0 * apq);
-                let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
-                let t = if theta == 0.0 { 1.0 } else { t };
-                let c = 1.0 / (t * t + 1.0).sqrt();
-                let s = t * c;
+                let Some((c, s)) = turn_of(a[p * n + p], a[q * n + q], a[p * n + q]) else { continue };
                 for k in 0..n {
                     let akp = a[k * n + p];
                     let akq = a[k * n + q];
@@ -1046,15 +1033,86 @@ pub(crate) struct Model {
     pub f: Vec<f64>,
     /// The load before projection (reactions need it).
     pub f_full: Vec<f64>,
-    /// Projected stiffness (constrained directions replaced by a scaled identity).
-    pub k: BlockCsr,
-    /// Original rows of constrained nodes: (node, row blocks as (col, block)).
-    pub k_rows: Vec<(u32, Vec<(u32, [f64; 9])>)>,
+    /// The equations with the constrained directions held.
+    pub system: std::sync::Arc<System>,
     pub threads: usize,
     pub applied_total: P3,
     /// Elements curved onto the exact surface, and boundary elements held short of it so
     /// they do not fold.
     pub curved: (usize, usize),
+}
+
+/// An element this stiff for its size (10,000 times one with equal sides) is flat, and the solver's
+/// preconditioner takes in only as much of it as makes it 25 times: see [`Element::share`]. (The
+/// merely thin ones are better taken in whole.)
+const FLAT: f64 = 2000.0;
+
+
+/// Element `e`'s stiffness, by the upper half of its blocks.
+fn stiffness(mesh: &QuadMesh, e: usize, c: &[[[[f64; 3]; 3]; 3]; 3]) -> Element {
+    let at = mesh.corner_points(e);
+    let (g, vol) = bary_gradients(&at);
+    // How stiff it is for its size: 0.2 with equal sides, more the flatter it is.
+    let long = TET10_EDGES.iter().map(|&(a, b)| dist(at[a], at[b])).fold(0.0, f64::max);
+    let stiff = vol * g.iter().map(|&g| dot3(g, g)).fold(0.0, f64::max) / long;
+    let share = if stiff > FLAT { 5.0 / stiff } else { 1.0 };
+    // On straight sides every block is a sum of these: ten products of the corners' gradients.
+    let mut linear = [[0.0; 9]; 10];
+    for q in 0..4 {
+        // c_ijkl g_l
+        let m: [[[f64; 3]; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| std::array::from_fn(|k| {
+            let c = &c[i][j][k];
+            c[0] * g[q][0] + c[1] * g[q][1] + c[2] * g[q][2]
+        })));
+        for p in 0..=q {
+            let to = &mut linear[upper_index(4, p, q)];
+            for i in 0..3 {
+                for k in 0..3 {
+                    to[3 * i + k] = vol * (g[p][0] * m[i][0][k] + g[p][1] * m[i][1][k] + g[p][2] * m[i][2][k]);
+                }
+            }
+        }
+    }
+    let mut quadratic = [[0.0; 9]; 55];
+    if mesh.curved.get(e) == Some(&true) {
+        let k = tet10_stiffness_iso(&std::array::from_fn(|a| mesh.nodes[mesh.tets[e][a] as usize]), c);
+        for a in 0..10 {
+            for b in a..10 {
+                quadratic[upper_index(10, a, b)] = k[a * 10 + b];
+            }
+        }
+        return Element { quadratic, linear, curved: true, share };
+    }
+    // Every ordered pair, the other half turned.
+    let of = |p: usize, q: usize| -> [f64; 9] {
+        if p <= q {
+            return linear[upper_index(4, p, q)];
+        }
+        let b = &linear[upper_index(4, q, p)];
+        [b[0], b[3], b[6], b[1], b[4], b[7], b[2], b[5], b[8]]
+    };
+    let t: [[[f64; 9]; 4]; 4] = std::array::from_fn(|p| std::array::from_fn(|q| of(p, q)));
+    // Shape functions' gradients: (4 L_a - 1) g_a at a corner, 4 (L_p g_q + L_q g_p) on a side; the
+    // mean of L_p L_q over a tetrahedron is 1/20, twice that for p = q, and of L_p 1/4.
+    let same = |p: usize, q: usize| if p == q { 2.0 } else { 1.0 };
+    let corner = |a: usize, p: usize| 0.8 * same(a, p) - 1.0;
+    for a in 0..4 {
+        for b in a..4 {
+            let w = corner(a, b);
+            quadratic[upper_index(10, a, b)] = t[a][b].map(|v| w * v);
+        }
+        for (k, &(p, q)) in TET10_EDGES.iter().enumerate() {
+            let (wq, wp) = (corner(a, p), corner(a, q));
+            quadratic[upper_index(10, a, 4 + k)] = std::array::from_fn(|i| wq * t[a][q][i] + wp * t[a][p][i]);
+        }
+    }
+    for (k, &(p, q)) in TET10_EDGES.iter().enumerate() {
+        for (l, &(r, s)) in TET10_EDGES.iter().enumerate().skip(k) {
+            let w = [0.8 * same(p, r), 0.8 * same(p, s), 0.8 * same(q, r), 0.8 * same(q, s)];
+            quadratic[upper_index(10, 4 + k, 4 + l)] = std::array::from_fn(|i| w[0] * t[q][s][i] + w[1] * t[q][r][i] + w[2] * t[p][s][i] + w[3] * t[p][r][i]);
+        }
+    }
+    Element { quadratic, linear, curved: false, share }
 }
 
 fn node_elements(mesh: &QuadMesh) -> (Vec<usize>, Vec<u32>) {
@@ -1238,8 +1296,32 @@ fn free_rigid_motions(nodes: &[P3], proj: &[[f64; 9]]) -> Vec<String> {
     out
 }
 
+/// A key of all that a mesh or a system is made from.
+struct Key([u64; 2]);
+
+impl Key {
+    fn new() -> Key {
+        Key([0x243f_6a88_85a3_08d3, 0x1319_8a2e_0370_7344])
+    }
+    fn word(&mut self, x: u64) {
+        let mix = |a: u64, k: u64| {
+            let m = a as u128 * k as u128;
+            (m as u64) ^ (m >> 64) as u64
+        };
+        self.0 = [
+            mix(self.0[0] ^ x, 0x9e37_79b9_7f4a_7c15).wrapping_add(0xa409_3822_299f_31d1),
+            mix(self.0[1].rotate_left(29) ^ x, 0xd6e8_feb8_6659_fd93).wrapping_add(0x082e_fa98_ec4e_6c89),
+        ];
+    }
+    fn nums<'a>(&mut self, xs: impl IntoIterator<Item = &'a f64>) {
+        xs.into_iter().for_each(|x| self.word(x.to_bits()));
+    }
+}
+
 /// Meshes made lately, by all they were made from: every load case of a part starts from the same.
-static MESHES: std::sync::Mutex<Vec<([u64; 2], std::sync::Arc<TetMesh>)>> = std::sync::Mutex::new(Vec::new());
+/// (Also what could not be meshed.)
+#[allow(clippy::type_complexity)]
+static MESHES: std::sync::Mutex<Vec<([u64; 2], Result<std::sync::Arc<TetMesh>, MeshError>)>> = std::sync::Mutex::new(Vec::new());
 
 /// Tetrahedra kept in `MESHES` in all (some 30 bytes each).
 const MESHES_TETS: usize = 500_000;
@@ -1247,38 +1329,61 @@ const MESHES_TETS: usize = 500_000;
 /// `tetrahedralize`, or the mesh it gave for the same surface, sizes and caps. The deadline is no
 /// part of that: it decides only whether a mesh is finished, never which.
 fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Result<std::sync::Arc<TetMesh>, MeshError> {
-    let mut key = [0x243f_6a88_85a3_08d3u64, 0x1319_8a2e_0370_7344];
-    let mut word = |x: u64| {
-        let mix = |a: u64, k: u64| {
-            let m = a as u128 * k as u128;
-            (m as u64) ^ (m >> 64) as u64
-        };
-        key = [
-            mix(key[0] ^ x, 0x9e37_79b9_7f4a_7c15).wrapping_add(0xa409_3822_299f_31d1),
-            mix(key[1].rotate_left(29) ^ x, 0xd6e8_feb8_6659_fd93).wrapping_add(0x082e_fa98_ec4e_6c89),
-        ];
-    };
-    word(problem.vertices.len() as u64);
-    problem.vertices.iter().flatten().for_each(|x| word(x.to_bits()));
-    word(problem.triangles.len() as u64);
-    problem.triangles.iter().flatten().for_each(|&i| word(i as u64));
+    let mut key = Key::new();
+    key.word(problem.vertices.len() as u64);
+    key.nums(problem.vertices.iter().flatten());
+    key.word(problem.triangles.len() as u64);
+    problem.triangles.iter().flatten().for_each(|&i| key.word(i as u64));
     let SizeGrid { origin, cell, dims, vals } = size;
-    origin.iter().chain([cell]).chain(vals).for_each(|x| word(x.to_bits()));
-    dims.iter().for_each(|&n| word(n as u64));
+    key.nums(origin.iter().chain([cell]).chain(vals));
+    dims.iter().for_each(|&n| key.word(n as u64));
     let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap } = opts;
-    [*max_tets, *max_rounds, *strict_cap as usize].iter().for_each(|&n| word(n as u64));
+    [*max_tets, *max_rounds, *strict_cap as usize].iter().for_each(|&n| key.word(n as u64));
 
     let kept = || MESHES.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, m)) = kept().iter().find(|m| m.0 == key) {
-        return Ok(m.clone());
-    }
-    let made = std::sync::Arc::new(tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, opts)?);
-    let mut all = kept();
-    all.push((key, made.clone()));
-    while all.iter().map(|m| m.1.tets.len()).sum::<usize>() > MESHES_TETS {
-        all.remove(0);
-    }
-    Ok(made)
+    crate::pool::once(
+        key.0,
+        || kept().iter().find(|m| m.0 == key.0).map(|m| m.1.clone()),
+        || {
+            let made = tetmesh::tetrahedralize(&problem.vertices, &problem.triangles, size, opts).map(std::sync::Arc::new);
+            if !matches!(made, Err(MeshError::Budget { .. })) {
+                let mut all = kept();
+                all.push((key.0, made.clone()));
+                while all.iter().map(|m| m.1.as_ref().map_or(1000, |m| m.tets.len())).sum::<usize>() > MESHES_TETS {
+                    drop(all.remove(0));
+                }
+            }
+            made
+        },
+    )
+}
+
+/// The equations of a mesh held as `proj` says, or those another load case is solving just now:
+/// what cases differ in is mostly the load. (Too big to keep once nobody is.)
+fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], threads: usize) -> std::sync::Arc<System> {
+    #[allow(clippy::type_complexity)]
+    static SYSTEMS: std::sync::Mutex<Vec<([u64; 2], std::sync::Weak<System>)>> = std::sync::Mutex::new(Vec::new());
+    let mut key = Key::new();
+    key.word(mesh.tets.len() as u64);
+    mesh.tets.iter().for_each(|t| t.chunks_exact(2).for_each(|p| key.word((p[0] as u64) << 32 | p[1] as u64)));
+    mesh.curved.iter().for_each(|&c| key.word(c as u64));
+    key.nums(mesh.nodes.iter().flatten().chain(d.iter().flatten()).chain(proj.iter().flatten()));
+
+    let live = || SYSTEMS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::pool::once(
+        key.0,
+        || live().iter().find(|s| s.0 == key.0).and_then(|s| s.1.upgrade()),
+        || {
+            let c = tensor_of(d);
+            let blocks = |e: usize| stiffness(mesh, e, &c);
+            let made = std::sync::Arc::new(System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &blocks, free: proj, at: &mesh.nodes }, threads));
+            made.prepare();
+            let mut all = live();
+            all.retain(|s| s.1.strong_count() > 0);
+            all.push((key.0, std::sync::Arc::downgrade(&made)));
+            made
+        },
+    )
 }
 
 pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: Option<Instant>, max_tets: usize, strict_cap: bool) -> Result<(Model, std::sync::Arc<TetMesh>), FeaError> {
@@ -1310,7 +1415,6 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
     };
     let n = mesh.nodes.len();
     let d = problem.material.stiffness();
-    let c = tensor_of(&d);
     let threads = problem.options.threads;
 
     // triangle -> list of support / load ids
@@ -1504,22 +1608,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
     }
 
     // stiffness
-    let mut k = assemble(&mesh, threads, |e| {
-        if mesh.curved.get(e) == Some(&true) {
-            tet10_stiffness_iso(&std::array::from_fn(|a| mesh.nodes[mesh.tets[e][a] as usize]), &c)
-        } else {
-            tet10_stiffness(&mesh.corner_points(e), &c)
-        }
-    });
-    let mut k_rows = Vec::new();
-    for v in 0..n {
-        if node_support[v] != usize::MAX {
-            let row: Vec<(u32, [f64; 9])> = (k.row_ptr[v]..k.row_ptr[v + 1]).map(|q| (k.cols[q], k.vals[q])).collect();
-            k_rows.push((v as u32, row));
-        }
-    }
-    let s = k.mean_diag();
-    k.project_scaled(&proj, s);
+    let system = system_of(&mesh, &d, &proj, threads);
     let f_full = f.clone();
     // project the load
     for v in 0..n {
@@ -1532,7 +1621,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
             f[3 * v + a] = p[a * 3] * x[0] + p[a * 3 + 1] * x[1] + p[a * 3 + 2] * x[2];
         }
     }
-    Ok((Model { mesh, d, proj, node_support, node_dirs, f, f_full, k, k_rows, threads, applied_total, curved }, lin))
+    Ok((Model { mesh, d, proj, node_support, node_dirs, f, f_full, system, threads, applied_total, curved }, lin))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1791,12 +1880,10 @@ fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
     let n = mesh.nodes.len();
     let mut acc = vec![[0.0; 6]; n];
     let mut wsum = vec![0.0; n];
-    let vols: Vec<f64> = (0..mesh.tets.len())
-        .map(|e| {
-            let p = mesh.corner_points(e);
-            tetmesh::tet_volume(p[0], p[1], p[2], p[3])
-        })
-        .collect();
+    let vols: Vec<f64> = crate::pool::runs(mesh.tets.len(), 1024, |e| {
+        let p = mesh.corner_points(e);
+        tetmesh::tet_volume(p[0], p[1], p[2], p[3])
+    });
     for (e, t) in mesh.tets.iter().enumerate() {
         for a in 0..10 {
             let s = stress_at_bary(&es[e], node_bary(a));
@@ -1811,10 +1898,11 @@ fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
     let mut elem_err = vec![0.0; mesh.tets.len()];
     let mut total = 0.0;
     let mut norm2 = 0.0;
-    for (e, t) in mesh.tets.iter().enumerate() {
-        let mut err = 0.0;
-        for (g, l) in GAUSS4.iter().enumerate() {
-            let nv = shape_values(*l);
+    let shapes = GAUSS4.map(shape_values);
+    let parts = crate::pool::runs(mesh.tets.len(), 256, |e| {
+        let t = &mesh.tets[e];
+        let (mut err, mut sizes) = (0.0, [0.0; 4]);
+        for (g, nv) in shapes.iter().enumerate() {
             let mut srec = [0.0; 6];
             for a in 0..10 {
                 for k in 0..6 {
@@ -1830,8 +1918,12 @@ fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
                 s2 += w * sh[k] * sh[k];
             }
             err += 0.25 * vols[e] * d2;
-            norm2 += 0.25 * vols[e] * s2;
+            sizes[g] = 0.25 * vols[e] * s2;
         }
+        (err, sizes)
+    });
+    for (e, (err, sizes)) in parts.into_iter().enumerate() {
+        sizes.iter().for_each(|s| norm2 += s);
         elem_err[e] = err;
         total += err;
     }
@@ -1841,15 +1933,32 @@ fn recover(mesh: &QuadMesh, es: &[[[f64; 6]; 4]]) -> Recovered {
 fn reactions(model: &Model, problem: &FeaProblem, u: &[f64]) -> Vec<Reaction> {
     let f_full = &model.f_full;
     let mut out: Vec<Reaction> = problem.supports.iter().map(|s| Reaction { support: s.name.clone(), force: [0.0; 3] }).collect();
-    for (v, row) in &model.k_rows {
-        let v = *v as usize;
-        let mut r = [0.0; 3];
-        for (j, b) in row {
-            let j = *j as usize * 3;
-            for a in 0..3 {
-                r[a] += b[a * 3] * u[j] + b[a * 3 + 1] * u[j + 1] + b[a * 3 + 2] * u[j + 2];
+    // What the elements at each held node push it with.
+    let mut pushed: Vec<P3> = vec![[0.0; 3]; model.mesh.nodes.len()];
+    let c = tensor_of(&model.d);
+    let held: Vec<usize> = (0..model.mesh.tets.len()).filter(|&e| model.mesh.tets[e].iter().any(|&v| model.node_support[v as usize] != usize::MAX)).collect();
+    for (&e, k) in held.iter().zip(crate::pool::runs(held.len(), 32, |k| Box::new(stiffness(&model.mesh, held[k], &c).quadratic))) {
+        let t = &model.mesh.tets[e];
+        for a in 0..10 {
+            for b in a..10 {
+                let m = &k[upper_index(10, a, b)];
+                let (i, j) = (t[a] as usize, t[b] as usize);
+                for r in 0..3 {
+                    for q in 0..3 {
+                        pushed[i][r] += m[3 * r + q] * u[3 * j + q];
+                        if a != b {
+                            pushed[j][q] += m[3 * r + q] * u[3 * i + r];
+                        }
+                    }
+                }
             }
         }
+    }
+    for v in 0..model.mesh.nodes.len() {
+        if model.node_support[v] == usize::MAX {
+            continue;
+        }
+        let mut r = pushed[v];
         for a in 0..3 {
             r[a] -= f_full[3 * v + a];
         }
@@ -2168,78 +2277,53 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
 /// answer (callers refuse it); below it, with a warning, it is close.
 pub const USABLE_RESIDUAL: f64 = 5e-2;
 
+/// Whether a piece of the mesh that touches no other and that nothing holds has a load on it:
+/// nothing can balance that, so there is no answer to look for.
+fn adrift(model: &Model, f: &[f64]) -> bool {
+    fn root(up: &mut [u32], mut i: u32) -> u32 {
+        while up[i as usize] != i {
+            up[i as usize] = up[up[i as usize] as usize];
+            i = up[i as usize];
+        }
+        i
+    }
+    let mut up: Vec<u32> = (0..model.mesh.nodes.len() as u32).collect();
+    for t in &model.mesh.tets {
+        let mut a = root(&mut up, t[0]);
+        for &x in &t[1..4] {
+            let b = root(&mut up, x);
+            let (low, high) = (a.min(b), a.max(b));
+            up[high as usize] = low;
+            a = low;
+        }
+        // (A middle belongs to its edge.)
+        t[4..].iter().for_each(|&m| up[m as usize] = a);
+    }
+    // Of each piece: whether it is held at all, the sum of its loads and of their sizes.
+    let mut pieces: std::collections::BTreeMap<u32, (bool, P3, f64)> = Default::default();
+    for i in 0..up.len() {
+        let load = [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+        let of = pieces.entry(root(&mut up, i as u32)).or_default();
+        *of = (of.0 || !sparse::is_identity(&model.proj[i]), add(of.1, load), of.2 + norm(load));
+    }
+    pieces.len() > 1 && pieces.values().any(|(held, sum, size)| !held && norm(*sum) > 1e-6 * size)
+}
+
 /// A solve stopped by `deadline` says so (`timed_out`): callers refuse it rather than use it.
 pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, deadline: Option<Instant>) -> sparse::CgReport {
-    let t0 = Instant::now();
-    let amg = model.amg();
-    let t1 = Instant::now();
+    if adrift(model, f) {
+        u.fill(0.0);
+        return sparse::CgReport { iterations: 0, rel_residual: 1.0, converged: false, timed_out: false };
+    }
     // (a quarter of the tolerance: the multigrid's last residual is smooth, so it adds up over
     // a held face; this keeps the reactions balancing the loads as closely as before)
-    let opts = CgOptions { tol: tol * 0.25, max_iter: 2_000, deadline, threads: model.threads };
-    let rep = sparse::pcg_prec(&model.k, f, u, &|r, z| amg.apply(r, z), &opts);
-    if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
-        eprintln!("amg setup {:?} levels {:?}; pcg {:?} ({} it)", t1 - t0, amg.setup_levels, t1.elapsed(), rep.iterations);
-    }
+    let rep = model.system.solve(f, u, &CgOptions { tol: tol * 0.25, max_iter: 2_000, deadline, threads: 0 }, false);
     if rep.converged || rep.timed_out {
         return rep;
     }
-    let mut r2 = sparse::pcg(&model.k, f, u, &CgOptions { tol, max_iter: 50_000, deadline, threads: model.threads });
+    let mut r2 = model.system.solve(f, u, &CgOptions { tol, max_iter: 50_000, deadline, threads: 0 }, true);
     r2.iterations += rep.iterations;
     r2
-}
-
-impl Model {
-    /// The preconditioner: p-multigrid (the quadratic mesh onto its corner nodes, each
-    /// mid-side node half of each end's motion, less its held directions), then smoothed
-    /// aggregation on the corner nodes' operator. `PLOCEUS_SIM_AMG=sa` aggregates the quadratic
-    /// matrix directly instead (the earlier method, for comparison).
-    pub(crate) fn amg(&self) -> sparse::Amg {
-        if std::env::var_os("PLOCEUS_SIM_AMG").is_some_and(|v| v == "sa") {
-            let b = sparse::rigid_modes(&self.mesh.nodes, Some(&self.proj));
-            return sparse::Amg::new(&self.k, &b, self.threads);
-        }
-        let n = self.mesh.nodes.len();
-        let mut ends: Vec<Option<(u32, u32)>> = vec![None; n];
-        let mut corner = vec![false; n];
-        for t in &self.mesh.tets {
-            for &c in &t[..4] {
-                corner[c as usize] = true;
-            }
-            for (k, &(a, b)) in TET10_EDGES.iter().enumerate() {
-                ends[t[4 + k] as usize] = Some((t[a], t[b]));
-            }
-        }
-        let mut cid = vec![u32::MAX; n];
-        let mut cnodes = Vec::new();
-        let mut cproj = Vec::new();
-        for i in 0..n {
-            if corner[i] {
-                cid[i] = cnodes.len() as u32;
-                cnodes.push(self.mesh.nodes[i]);
-                cproj.push(self.proj[i]);
-            }
-        }
-        const I3: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
-        let rows = (0..n)
-            .map(|i| {
-                if corner[i] {
-                    return vec![(cid[i], I3)];
-                }
-                match ends[i] {
-                    Some((a, b)) => {
-                        let h = self.proj[i].map(|x| 0.5 * x);
-                        let mut r = vec![(cid[a as usize], h), (cid[b as usize], h)];
-                        r.sort_by_key(|x| x.0);
-                        r
-                    }
-                    None => Vec::new(),
-                }
-            })
-            .collect();
-        let p0 = sparse::NodeInterp { nc: cnodes.len(), rows };
-        let b = sparse::rigid_modes(&cnodes, Some(&cproj));
-        sparse::Amg::new_p(&self.k, &p0, &b, self.threads)
-    }
 }
 
 fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>, keep: Option<&[bool]>) -> (Peak, Peak, Peak, Peak, Option<Peak>, Vec<f64>) {
@@ -2250,6 +2334,8 @@ fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>, keep
     let mut p1 = Peak { value: f64::NEG_INFINITY, at: mesh.nodes[0] };
     let mut p3 = Peak { value: f64::INFINITY, at: mesh.nodes[0] };
     let mut lt = axis.map(|_| Peak { value: f64::NEG_INFINITY, at: mesh.nodes[0] });
+    let kept = |i: usize| keep.is_none_or(|k| k[i]);
+    let of = crate::pool::runs(n, 512, |i| if kept(i) { principal(&stress[i]) } else { [0.0; 3] });
     for i in 0..n {
         let d = norm([u[3 * i], u[3 * i + 1], u[3 * i + 2]]);
         if d > pd.value {
@@ -2258,13 +2344,13 @@ fn peaks(mesh: &QuadMesh, u: &[f64], stress: &[[f64; 6]], axis: Option<P3>, keep
         let s = &stress[i];
         let v = von_mises(s);
         vm.push(v);
-        if keep.is_some_and(|k| !k[i]) {
+        if !kept(i) {
             continue;
         }
         if v > pv.value {
             pv = Peak { value: v, at: mesh.nodes[i] };
         }
-        let pr = principal(s);
+        let pr = of[i];
         if pr[0] > p1.value {
             p1 = Peak { value: pr[0], at: mesh.nodes[i] };
         }
@@ -2421,7 +2507,10 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let mut away = None;
         if under_load.is_none() && grew && near_sharp(pv.at) {
             // (two elements: the singular field pollutes the first ring of elements past one)
-            let keep: Vec<bool> = mesh.nodes.iter().map(|&p| !sharp.near(p, 2.0 * size.at(p)) && in_point_load_zone(&load_zones, &size, p).is_none()).collect();
+            let keep: Vec<bool> = crate::pool::runs(n, 512, |i| {
+                let p = mesh.nodes[i];
+                !sharp.near(p, 2.0 * size.at(p)) && in_point_load_zone(&load_zones, &size, p).is_none()
+            });
             if keep.iter().any(|&k| k) {
                 let (_, a, ap1, ap3, alt, _) = peaks(mesh, &s.u, &rec.stress, axis, Some(&keep));
                 if pv.value > 1.15 * a.value {
@@ -2706,6 +2795,145 @@ mod tests {
         assert!(one.points == fresh.points && one.tets == fresh.tets, "and it is the one a fresh run makes");
         let finer = mesh_of(&down, &SizeGrid::uniform(lo, hi, 1.2, 24), &opts).unwrap();
         assert!(finer.tets.len() > one.tets.len(), "other sizes make their own");
+    }
+
+    /// Element stiffness as 3x3 blocks, `k[a * 10 + b]`, for constitutive tensor `c`.
+    fn tet10_stiffness(p: &[P3; 4], c: &[[[[f64; 3]; 3]; 3]; 3]) -> Box<[[f64; 9]; 100]> {
+        let (gl, vol) = bary_gradients(p);
+        let mut k = Box::new([[0.0; 9]; 100]);
+        let w = vol * 0.25;
+        for l in GAUSS4.iter() {
+            let g = shape_gradients(&gl, *l);
+            // cg[b][i][j][k'] = sum_l C_ijkl g_b,l   -> we need A_ab[i][k] = sum_jl g_a,j C_ijkl g_b,l
+            let mut cg = [[[[0.0; 3]; 3]; 3]; 10];
+            for b in 0..10 {
+                let gb = g[b];
+                for i in 0..3 {
+                    for j in 0..3 {
+                        for kk in 0..3 {
+                            let cc = &c[i][j][kk];
+                            cg[b][i][j][kk] = cc[0] * gb[0] + cc[1] * gb[1] + cc[2] * gb[2];
+                        }
+                    }
+                }
+            }
+            for a in 0..10 {
+                let ga = g[a];
+                for b in a..10 {
+                    let blk = &mut k[a * 10 + b];
+                    let m = &cg[b];
+                    for i in 0..3 {
+                        for kk in 0..3 {
+                            blk[i * 3 + kk] += w * (ga[0] * m[i][0][kk] + ga[1] * m[i][1][kk] + ga[2] * m[i][2][kk]);
+                        }
+                    }
+                }
+            }
+        }
+        for a in 0..10 {
+            for b in 0..a {
+                let src = k[b * 10 + a];
+                k[a * 10 + b] = [src[0], src[3], src[6], src[1], src[4], src[7], src[2], src[5], src[8]];
+            }
+        }
+        k
+    }
+
+    /// The equations and their solution against the elements' own stiffness, one after another.
+    #[test]
+    fn the_system_is_the_sum_of_its_elements() {
+        let (v, t) = tetmesh::box_surface([0.0; 3], [30.0, 10.0, 6.0]);
+        let mesh = tetmesh::tetrahedralize(&v, &t, &SizeGrid::uniform([0.0; 3], [30.0, 10.0, 6.0], 2.5, 12), &TetMeshOptions::default()).unwrap();
+        let mut mesh = QuadMesh::from_linear(&mesh);
+        // Some elements curved, their middles a little off.
+        let mut moved = vec![false; mesh.nodes.len()];
+        for t in &mesh.tets {
+            for &m in &t[4..] {
+                let p = &mut mesh.nodes[m as usize];
+                if !std::mem::replace(&mut moved[m as usize], true) && p[0] > 20.0 {
+                    p[1] += 0.03 * (p[0] * 1.7).dsin();
+                }
+            }
+        }
+        mesh.curved = mesh.tets.iter().map(|t| t[4..].iter().any(|&m| mesh.nodes[m as usize][0] > 20.0)).collect();
+        assert!(mesh.curved.contains(&true) && mesh.curved.contains(&false));
+        let n = mesh.nodes.len();
+        let c = tensor_of(&Elastic::isotropic(2100.0, 0.35, 1.0).stiffness());
+        // One end held, and the other free to slide along x and across a slanted plane.
+        let free: Vec<[f64; 9]> = mesh.nodes.iter().map(|p| match p[0] {
+            x if x < 1e-9 => [0.0; 9],
+            x if x > 30.0 - 1e-9 => [1.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.5, 0.5],
+            _ => [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        }).collect();
+        let held = |x: &[f64]| -> Vec<f64> { (0..n).flat_map(|i| { let p = free[i]; let x = &x[3 * i..3 * i + 3]; (0..3).map(move |r| p[3 * r] * x[0] + p[3 * r + 1] * x[1] + p[3 * r + 2] * x[2]).collect::<Vec<f64>>() }).collect() };
+        let sum = |x: &[f64]| -> Vec<f64> {
+            let (x, mut y) = (held(x), vec![0.0; 3 * n]);
+            for (e, t) in mesh.tets.iter().enumerate() {
+                let k = if mesh.curved[e] { tet10_stiffness_iso(&t.map(|i| mesh.nodes[i as usize]), &c) } else { tet10_stiffness(&mesh.corner_points(e), &c) };
+                for (a, &i) in t.iter().enumerate() {
+                    for (b, &j) in t.iter().enumerate() {
+                        for (r, q) in (0..9).map(|k| (k / 3, k % 3)) {
+                            y[3 * i as usize + r] += k[10 * a + b][3 * r + q] * x[3 * j as usize + q];
+                        }
+                    }
+                }
+            }
+            held(&y)
+        };
+        let far = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max) / b.iter().fold(0.0, |m: f64, b| m.max(b.abs()));
+        let load = held(&(0..3 * n).map(|i| ((i * 7919) % 13) as f64 - 6.0).collect::<Vec<f64>>());
+        for threads in [1, 4] {
+            let system = System::new(&Elements { nodes: n, tets: &mesh.tets, blocks: &|e| stiffness(&mesh, e, &c), free: &free, at: &mesh.nodes }, threads);
+            let mut y = vec![0.0; 3 * n];
+            system.mul(&load, &mut y);
+            assert!(far(&held(&y), &sum(&load)) < 1e-12, "{}", far(&held(&y), &sum(&load)));
+            let mut u = vec![0.0; 3 * n];
+            let done = system.solve(&load, &mut u, &CgOptions { tol: 1e-11, threads, ..Default::default() }, false);
+            assert!(done.converged && done.iterations < 100, "{done:?}");
+            assert!(far(&sum(&u), &load) < 1e-8, "{}", far(&sum(&u), &load));
+        }
+    }
+
+    /// A loaded piece that nothing holds has no answer: said at once, not looked for.
+    #[test]
+    fn a_loose_piece_with_a_load_is_refused() {
+        // Two boxes side by side, the first held at its bottom.
+        let (mut v, mut t) = tetmesh::box_surface([0.0; 3], [10.0; 3]);
+        let (v2, t2) = tetmesh::box_surface([20.0, 0.0, 0.0], [30.0, 10.0, 10.0]);
+        let n = v.len() as u32;
+        v.extend(v2);
+        t.extend(t2.iter().map(|x| x.map(|i| i + n)));
+        let at = |lo: f64, hi: f64, z: f64| t.iter().enumerate().filter(|(_, x)| x.iter().all(|&i| v[i as usize][2] == z && (lo..=hi).contains(&v[i as usize][0]))).map(|x| x.0 as u32).collect::<Vec<u32>>();
+        let run = |loaded: Vec<u32>| {
+            solve(&FeaProblem {
+                vertices: v.clone(),
+                triangles: t.clone(),
+                material: Elastic::isotropic(2100.0, 0.35, 1.0),
+                supports: vec![Support { name: "bed".into(), triangles: at(0.0, 10.0, 0.0), kind: SupportKind::Fixed }],
+                loads: vec![Load::Force { name: "push".into(), triangles: loaded, force: [0.0, 0.0, -5.0] }],
+                options: FeaOptions { adaptive: false, ..Default::default() },
+            })
+            .unwrap()
+        };
+        let (held, loose) = (run(at(0.0, 10.0, 10.0)), run(at(20.0, 30.0, 10.0)));
+        assert!(held.stats.cg_residual < 1e-6 && held.max_displacement.value > 0.0);
+        assert!(loose.stats.cg_residual > USABLE_RESIDUAL && loose.stats.cg_iterations == 0, "{:?}", loose.stats);
+    }
+
+    #[test]
+    fn principal_stresses_are_the_eigenvalues() {
+        let mut seed = 5u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64 * 40.0 - 20.0
+        };
+        for k in 0..2000 {
+            let mut s: [f64; 6] = std::array::from_fn(|_| next());
+            if k % 5 == 0 { s[3] = 0.0; s[4] = 0.0 }
+            if k % 7 == 0 { s[1] = s[0]; s[5] = 0.0 }
+            let (vals, _) = sym_eigen(3, &[s[0], s[5], s[4], s[5], s[1], s[3], s[4], s[3], s[2]]);
+            assert_eq!(principal(&s), [vals[2], vals[1], vals[0]]);
+        }
     }
 
     #[test]

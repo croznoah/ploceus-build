@@ -199,6 +199,17 @@ impl BranchKind {
 
     /// Flow for an effective driving pressure `dp` (Pa), and d(flow)/d(dp).
     fn flow(&self, dp: f64, rho: f64) -> (f64, f64) {
+        let with_slope = |q: f64| {
+            let h = 1e-9 + q.abs() * 1e-6;
+            let slope = (self.dp(q + h, rho) - self.dp(q - h, rho)) / (2.0 * h);
+            (q, 1.0 / slope.max(R_LIN))
+        };
+        // An opening's law is a quadratic.
+        if let BranchKind::Orifice { area_mm2, cd } = self {
+            let a = cd * area_mm2 * 1e-6;
+            let k = rho / 2.0 / (a * a);
+            return with_slope(2.0 * dp / (R_LIN + (R_LIN * R_LIN + 4.0 * k * dp.abs()).sqrt()));
+        }
         // Bracket, then safeguarded Newton (secant slopes) on the monotone law.
         let f = |q: f64| self.dp(q, rho) - dp;
         let (mut lo, mut hi) = (-1e-3, 1e-3);
@@ -224,9 +235,7 @@ impl BranchKind {
             }
             q = next;
         }
-        let h = 1e-9 + q.abs() * 1e-6;
-        let slope = (self.dp(q + h, rho) - self.dp(q - h, rho)) / (2.0 * h);
-        (q, 1.0 / slope.max(R_LIN))
+        with_slope(q)
     }
 }
 

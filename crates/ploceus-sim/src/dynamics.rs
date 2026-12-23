@@ -539,6 +539,17 @@ struct Contact {
     sample: u32,
 }
 
+/// A unit impulse at a contact, about a body's centre: its moment, and the spin it gives.
+#[derive(Clone, Copy)]
+struct Turn {
+    moment: Vec3,
+    spin: Vec3,
+}
+
+impl Turn {
+    const NONE: Turn = Turn { moment: Vec3::ZERO, spin: Vec3::ZERO };
+}
+
 /// What the velocity solver reads of a contact, and the impulses it finds.
 struct Push {
     a: usize,
@@ -558,6 +569,9 @@ struct Push {
     approach: f64,
     ln: f64,
     lt: [f64; 2],
+    /// How an impulse along `n`, `t1` and `t2` turns each body.
+    on_a: [Turn; 3],
+    on_b: [Turn; 3],
 }
 
 impl Push {
@@ -580,10 +594,16 @@ impl Push {
     /// them. Returns whether an impulse changed.
     #[inline]
     fn solve(&mut self, vel: &mut [Vel], skip: bool) -> bool {
-        let mut rel = self.rel(vel);
+        // (Speeds along each direction, straight from the bodies' own.)
+        let mut va = vel[self.a];
+        let mut vb = if self.b_moves { Some(vel[self.b]) } else { None };
+        let along = |va: &Vel, vb: &Option<Vel>, d: Vec3, k: usize| {
+            let a = va.v.dot(d) + va.w.dot(self.on_a[k].moment);
+            vb.as_ref().map_or(a, |vb| a - (vb.v.dot(d) + vb.w.dot(self.on_b[k].moment)))
+        };
         let max = self.mu * self.ln;
-        let d1 = -self.mt1 * rel.dot(self.t1);
-        let d2 = -self.mt2 * rel.dot(self.t2);
+        let d1 = -self.mt1 * along(&va, &vb, self.t1, 1);
+        let d2 = -self.mt2 * along(&va, &vb, self.t2, 2);
         let (o1, o2) = (self.lt[0], self.lt[1]);
         let (mut n1, mut n2) = (o1 + d1, o2 + d2);
         let len = (n1 * n1 + n2 * n2).sqrt();
@@ -592,18 +612,39 @@ impl Push {
             n1 *= k;
             n2 *= k;
         }
-        self.lt = [n1, n2];
-        if !(skip && n1 == o1 && n2 == o2) {
-            self.apply(vel, self.t1 * (n1 - o1) + self.t2 * (n2 - o2));
-            rel = self.rel(vel);
+        let slides = !(skip && n1 == o1 && n2 == o2);
+        if slides {
+            let (d1, d2) = (n1 - o1, n2 - o2);
+            let p = self.t1 * d1 + self.t2 * d2;
+            va.v += p * va.inv_m;
+            va.w += self.on_a[1].spin * d1 + self.on_a[2].spin * d2;
+            if let Some(vb) = &mut vb {
+                vb.v -= p * vb.inv_m;
+                vb.w -= self.on_b[1].spin * d1 + self.on_b[2].spin * d2;
+            }
         }
-        let vn = rel.dot(self.n);
-        let d = self.mn * (self.target - vn);
+        // Normal: never pulls.
+        let d = self.mn * (self.target - along(&va, &vb, self.n, 0));
         let old = self.ln;
-        self.ln = (old + d).max(0.0);
-        if !(skip && self.ln == old) {
-            self.apply(vel, self.n * (self.ln - old));
+        let ln = (old + d).max(0.0);
+        let presses = !(skip && ln == old);
+        if presses {
+            let d = ln - old;
+            va.v += self.n * (d * va.inv_m);
+            va.w += self.on_a[0].spin * d;
+            if let Some(vb) = &mut vb {
+                vb.v -= self.n * (d * vb.inv_m);
+                vb.w -= self.on_b[0].spin * d;
+            }
         }
+        if slides || presses {
+            (vel[self.a].v, vel[self.a].w) = (va.v, va.w);
+            if let Some(vb) = vb {
+                (vel[self.b].v, vel[self.b].w) = (vb.v, vb.w);
+            }
+        }
+        self.lt = [n1, n2];
+        self.ln = ln;
         self.ln.to_bits() != old.to_bits() || n1.to_bits() != o1.to_bits() || n2.to_bits() != o2.to_bits()
     }
 }
@@ -1021,9 +1062,15 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
             let vt = rel - c.n * vn;
             let t1 = vt.try_normalized().filter(|_| vt.length() > 1e-6).unwrap_or_else(|| c.n.any_perpendicular().normalized());
             let t2 = c.n.cross(t1);
-            let kk = |d: Vec3| {
-                let (xa, xb) = (ra.cross(d), rb.cross(d));
-                let k = va.inv_m + ivb + xa.dot(va.inv_i.mul_vec(xa)) + xb.dot(ib.mul_vec(xb));
+            let turn = |r: Vec3, inv_i: &Mat3, d: Vec3| {
+                let moment = r.cross(d);
+                Turn { moment, spin: inv_i.mul_vec(moment) }
+            };
+            let on_a = [c.n, t1, t2].map(|d| turn(ra, &va.inv_i, d));
+            let on_b = if c.b == FLOOR { [Turn::NONE; 3] } else { [c.n, t1, t2].map(|d| turn(rb, &ib, d)) };
+            let kk = |i: usize| {
+                let (a, b): (&Turn, &Turn) = (&on_a[i], &on_b[i]);
+                let k = va.inv_m + ivb + a.moment.dot(a.spin) + b.moment.dot(b.spin);
                 if k > 1e-300 { 1.0 / k } else { 0.0 }
             };
             let (mu_b, e_b) = if c.b == FLOOR { (world.floor_friction, world.floor_restitution) } else { (bodies[c.b].friction, bodies[c.b].restitution) };
@@ -1043,9 +1090,11 @@ pub fn simulate(world: &World, s: &Settings) -> Report {
                 n: c.n,
                 t1,
                 t2,
-                mn: kk(c.n),
-                mt1: kk(t1),
-                mt2: kk(t2),
+                on_a,
+                on_b,
+                mn: kk(0),
+                mt1: kk(1),
+                mt2: kk(2),
                 mu: (ba.friction * mu_b).max(0.0).sqrt(),
                 target: if vn < -rest_speed && hits { -e * vn } else if c.sep > 0.0 { -c.sep / dt } else { 0.0 },
                 approach: vn,

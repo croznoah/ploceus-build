@@ -28,7 +28,7 @@ pub mod dense;
 use ploceus_geom::math::Math;
 use crate::dynamics::mesh::Aabb;
 use crate::dynamics::{Collider, Pose, Quat, TriMesh};
-use dense::{Mat, lstsq};
+use dense::{Factor, Mat, lstsq};
 use ploceus_geom::{Vec2, Vec3, v2};
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
@@ -407,6 +407,19 @@ enum Tag {
     Gauge,
 }
 
+/// Some rows of a [`Solver`]'s residual.
+#[derive(Clone, Copy)]
+enum Equation {
+    /// A joint's own.
+    Joint(usize),
+    /// A gear's, a belt's, a cam's.
+    Couple(usize),
+    /// The idle spin held (its place in `Solver::idle`).
+    Gauge(usize),
+    /// The driver, and its value.
+    Drive(usize, f64),
+}
+
 struct Solver<'a> {
     m: &'a Mechanism,
     /// Length that makes turns comparable with moves (mm per rad).
@@ -512,90 +525,128 @@ impl<'a> Solver<'a> {
         if self.m.joints[j].value_kind() == Some(true) { self.scale } else { 1.0 }
     }
 
+    /// The equations, in the order their residuals come in.
+    fn equations(&self, drive: Option<(usize, f64)>) -> impl Iterator<Item = Equation> {
+        let joints = || 0..self.m.joints.len();
+        joints()
+            .filter(|&j| !self.m.joints[j].is_coupling())
+            .map(Equation::Joint)
+            .chain(joints().filter(|&j| self.m.joints[j].is_coupling()).map(Equation::Couple))
+            .chain((0..self.idle.len()).map(Equation::Gauge))
+            .chain(drive.map(|(d, v)| Equation::Drive(d, v)))
+    }
+
+    /// The links an equation is about.
+    fn links_of(&self, e: Equation) -> Vec<usize> {
+        let of = |j: usize| {
+            let js = &self.m.joints[j];
+            js.a.into_iter().chain(Some(js.b).filter(|&b| b != usize::MAX))
+        };
+        let mut out: Vec<usize> = match e {
+            Equation::Joint(j) | Equation::Drive(j, _) => of(j).collect(),
+            Equation::Couple(j) => match &self.m.joints[j].kind {
+                JointKind::Gear { driver, driven, .. } | JointKind::Belt { driver, driven, .. } | JointKind::Coupled { driver, driven, .. } => of(*driver).chain(of(*driven)).collect(),
+                JointKind::Cam { cam, follower, .. } => of(*cam).chain(of(*follower)).collect(),
+                _ => Vec::new(),
+            },
+            Equation::Gauge(k) => vec![self.idle[k].0],
+        };
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// Residuals (all in mm: angles are multiplied by `scale`) and what each row is.
     fn residual(&self, poses: &[Pose], hints: &[f64], drive: Option<(usize, f64)>, out: &mut Vec<f64>, tags: &mut Vec<Tag>) {
         out.clear();
         tags.clear();
+        self.equations(drive).for_each(|e| self.rows(e, poses, hints, out, tags));
+    }
+
+    /// One equation's rows.
+    fn rows(&self, e: Equation, poses: &[Pose], hints: &[f64], out: &mut Vec<f64>, tags: &mut Vec<Tag>) {
         let s = self.scale;
-        for (j, js) in self.m.joints.iter().enumerate() {
-            if js.is_coupling() {
-                continue;
-            }
-            let (pa, pb) = (Self::pose(poses, js.a), Self::pose(poses, Some(js.b)));
-            let (wa, wb) = (pa.to_world(js.point), pb.to_world(js.point));
-            let (u, v) = self.perp[j];
-            match js.kind {
-                JointKind::Revolute { .. } | JointKind::Ball => {
-                    let d = wa - wb;
-                    out.extend([d.x, d.y, d.z]);
-                    tags.extend([Tag::Force(j); 3]);
-                    if let JointKind::Revolute { axis } = js.kind {
+        match e {
+            Equation::Joint(j) => {
+                let js = &self.m.joints[j];
+                let (pa, pb) = (Self::pose(poses, js.a), Self::pose(poses, Some(js.b)));
+                let (wa, wb) = (pa.to_world(js.point), pb.to_world(js.point));
+                let (u, v) = self.perp[j];
+                match js.kind {
+                    JointKind::Revolute { .. } | JointKind::Ball => {
+                        let d = wa - wb;
+                        out.extend([d.x, d.y, d.z]);
+                        tags.extend([Tag::Force(j); 3]);
+                        if let JointKind::Revolute { axis } = js.kind {
+                            let ax = pa.dir_to_world(axis);
+                            out.push(ax.dot(pb.dir_to_world(u)) * s);
+                            out.push(ax.dot(pb.dir_to_world(v)) * s);
+                            tags.extend([Tag::Moment(j); 2]);
+                        }
+                    }
+                    JointKind::Prismatic { .. } => {
+                        let rel = pa.rot.conj().mul(&pb.rot).to_rotvec();
+                        out.extend([rel.x * s, rel.y * s, rel.z * s]);
+                        tags.extend([Tag::Moment(j); 3]);
+                        let d = wb - wa;
+                        out.push(d.dot(pa.dir_to_world(u)));
+                        out.push(d.dot(pa.dir_to_world(v)));
+                        tags.extend([Tag::Force(j); 2]);
+                    }
+                    JointKind::Cylindrical { axis } | JointKind::Screw { axis, .. } => {
                         let ax = pa.dir_to_world(axis);
                         out.push(ax.dot(pb.dir_to_world(u)) * s);
                         out.push(ax.dot(pb.dir_to_world(v)) * s);
                         tags.extend([Tag::Moment(j); 2]);
+                        let d = wb - wa;
+                        out.push(d.dot(pa.dir_to_world(u)));
+                        out.push(d.dot(pa.dir_to_world(v)));
+                        tags.extend([Tag::Force(j); 2]);
+                        if let JointKind::Screw { lead, .. } = js.kind {
+                            let ang = self.value(poses, j, hints[j]).unwrap_or(0.0);
+                            out.push(d.dot(ax) - lead * ang / TAU);
+                            tags.push(Tag::Force(j));
+                        }
                     }
+                    _ => {}
                 }
-                JointKind::Prismatic { .. } => {
-                    let rel = pa.rot.conj().mul(&pb.rot).to_rotvec();
-                    out.extend([rel.x * s, rel.y * s, rel.z * s]);
-                    tags.extend([Tag::Moment(j); 3]);
-                    let d = wb - wa;
-                    out.push(d.dot(pa.dir_to_world(u)));
-                    out.push(d.dot(pa.dir_to_world(v)));
-                    tags.extend([Tag::Force(j); 2]);
-                }
-                JointKind::Cylindrical { axis } | JointKind::Screw { axis, .. } => {
-                    let ax = pa.dir_to_world(axis);
-                    out.push(ax.dot(pb.dir_to_world(u)) * s);
-                    out.push(ax.dot(pb.dir_to_world(v)) * s);
-                    tags.extend([Tag::Moment(j); 2]);
-                    let d = wb - wa;
-                    out.push(d.dot(pa.dir_to_world(u)));
-                    out.push(d.dot(pa.dir_to_world(v)));
-                    tags.extend([Tag::Force(j); 2]);
-                    if let JointKind::Screw { lead, .. } = js.kind {
-                        let ang = self.value(poses, j, hints[j]).unwrap_or(0.0);
-                        out.push(d.dot(ax) - lead * ang / TAU);
-                        tags.push(Tag::Force(j));
+            }
+            Equation::Couple(j) => {
+                let js = &self.m.joints[j];
+                let val = |k: usize| self.value(poses, k, hints[k]).unwrap_or(0.0);
+                match &js.kind {
+                    JointKind::Gear { driver, driven, ratio } | JointKind::Belt { driver, driven, ratio } => {
+                        out.push((val(*driven) - ratio * val(*driver)) * self.unit(*driven));
+                        tags.push(Tag::Couple(j));
                     }
+                    JointKind::Coupled { driver, driven, ratio, offset } => {
+                        out.push((val(*driven) - ratio * val(*driver) - offset) * self.unit(*driven));
+                        tags.push(Tag::Couple(j));
+                    }
+                    JointKind::Cam { cam, follower, profile } => {
+                        let lift = profile.lift(val(*cam)) - profile.lift(0.0);
+                        out.push(self.slide(poses, *follower) - lift);
+                        tags.push(Tag::Couple(j));
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
-        for (j, js) in self.m.joints.iter().enumerate() {
-            let val = |k: usize| self.value(poses, k, hints[k]).unwrap_or(0.0);
-            match &js.kind {
-                JointKind::Gear { driver, driven, ratio } | JointKind::Belt { driver, driven, ratio } => {
-                    out.push((val(*driven) - ratio * val(*driver)) * self.unit(*driven));
-                    tags.push(Tag::Couple(j));
-                }
-                JointKind::Coupled { driver, driven, ratio, offset } => {
-                    out.push((val(*driven) - ratio * val(*driver) - offset) * self.unit(*driven));
-                    tags.push(Tag::Couple(j));
-                }
-                JointKind::Cam { cam, follower, profile } => {
-                    let lift = profile.lift(val(*cam)) - profile.lift(0.0);
-                    out.push(self.slide(poses, *follower) - lift);
-                    tags.push(Tag::Couple(j));
-                }
-                _ => {}
+            Equation::Gauge(k) => {
+                let (i, p1, p2) = self.idle[k];
+                let d0 = (p2 - p1).normalized();
+                let d = (poses[i].to_world(p2) - poses[i].to_world(p1)).normalized();
+                let c = d0.cross(d);
+                let arc = if c.length() > 1e-12 { Quat::from_rotvec(c.normalized() * c.length().datan2(d0.dot(d))) } else { Quat::IDENT };
+                // The link's turn less the line's own shortest turn: a pure roll about the line.
+                let roll = poses[i].rot.mul(&arc.conj()).to_rotvec();
+                out.push(roll.dot(d) * s);
+                tags.push(Tag::Gauge);
             }
-        }
-        for &(i, p1, p2) in &self.idle {
-            let d0 = (p2 - p1).normalized();
-            let d = (poses[i].to_world(p2) - poses[i].to_world(p1)).normalized();
-            let c = d0.cross(d);
-            let arc = if c.length() > 1e-12 { Quat::from_rotvec(c.normalized() * c.length().datan2(d0.dot(d))) } else { Quat::IDENT };
-            // The link's turn less the line's own shortest turn: a pure roll about the line.
-            let roll = poses[i].rot.mul(&arc.conj()).to_rotvec();
-            out.push(roll.dot(d) * s);
-            tags.push(Tag::Gauge);
-        }
-        if let Some((d, v)) = drive {
-            let q = self.value(poses, d, hints[d]).unwrap_or(0.0);
-            out.push((q - v) * self.unit(d));
-            tags.push(Tag::Drive);
+            Equation::Drive(d, v) => {
+                let q = self.value(poses, d, hints[d]).unwrap_or(0.0);
+                out.push((q - v) * self.unit(d));
+                tags.push(Tag::Drive);
+            }
         }
     }
 
@@ -605,18 +656,17 @@ impl<'a> Solver<'a> {
 
     /// Poses moved by `dx` (per link: translation mm, rotation × scale).
     fn apply(&self, poses: &[Pose], dx: &[f64], k: f64) -> Vec<Pose> {
-        poses
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                let t = Vec3 { x: dx[6 * i], y: dx[6 * i + 1], z: dx[6 * i + 2] } * k;
-                let r = Vec3 { x: dx[6 * i + 3], y: dx[6 * i + 4], z: dx[6 * i + 5] } * (k / self.scale);
-                // Move the link's centre by t and turn the link about it by r.
-                let q = Quat::from_rotvec(r);
-                let c = p.to_world(self.centers[i]);
-                Pose { pos: c + t + q.rotate(p.pos - c), rot: q.mul(&p.rot).normalized() }
-            })
-            .collect()
+        poses.iter().enumerate().map(|(i, p)| self.moved(i, p, &dx[6 * i..6 * i + 6], k)).collect()
+    }
+
+    /// Link `i` at `p`, moved by its own six of `dx`.
+    fn moved(&self, i: usize, p: &Pose, dx: &[f64], k: f64) -> Pose {
+        let t = Vec3 { x: dx[0], y: dx[1], z: dx[2] } * k;
+        let r = Vec3 { x: dx[3], y: dx[4], z: dx[5] } * (k / self.scale);
+        // Move the link's centre by t and turn the link about it by r.
+        let q = Quat::from_rotvec(r);
+        let c = p.to_world(self.centers[i]);
+        Pose { pos: c + t + q.rotate(p.pos - c), rot: q.mul(&p.rot).normalized() }
     }
 
     fn jacobian(&self, poses: &[Pose], hints: &[f64], drive: Option<(usize, f64)>) -> (Mat, Vec<Tag>) {
@@ -626,18 +676,32 @@ impl<'a> Solver<'a> {
         let mut jm = Mat::zeros(r0.len(), n);
         let h = 1e-6 * self.scale;
         let (mut rp, mut rm, mut tt) = (Vec::new(), Vec::new(), Vec::new());
-        let mut dx = vec![0.0; n];
-        for k in 0..n {
-            dx[k] = h;
-            let pp = self.apply(poses, &dx, 1.0);
-            dx[k] = -h;
-            let pm = self.apply(poses, &dx, 1.0);
-            dx[k] = 0.0;
-            self.residual(&pp, hints, drive, &mut rp, &mut tt);
-            self.residual(&pm, hints, drive, &mut rm, &mut tt);
-            for i in 0..r0.len() {
-                jm.set(i, k, (rp[i] - rm[i]) / (2.0 * h));
+        // Moving a link changes only the equations about it: which, each with its rows.
+        let mut about: Vec<Vec<(Equation, std::ops::Range<usize>)>> = vec![Vec::new(); poses.len()];
+        let mut row = 0;
+        for e in self.equations(drive) {
+            rp.clear();
+            self.rows(e, poses, hints, &mut rp, &mut tt);
+            self.links_of(e).into_iter().for_each(|l| about[l].push((e, row..row + rp.len())));
+            row += rp.len();
+        }
+        let still = self.apply(poses, &vec![0.0; n], 1.0);
+        let mut at = still.clone();
+        for (l, about) in about.iter().enumerate() {
+            for d in 0..6 {
+                let mut dx = [0.0; 6];
+                for (h, to) in [(h, &mut rp), (-h, &mut rm)] {
+                    dx[d] = h;
+                    at[l] = self.moved(l, &poses[l], &dx, 1.0);
+                    to.clear();
+                    about.iter().for_each(|(e, _)| self.rows(*e, &at, hints, to, &mut tt));
+                }
+                tt.clear();
+                for (i, (p, m)) in about.iter().flat_map(|a| a.1.clone()).zip(rp.iter().zip(&rm)) {
+                    jm.set(i, 6 * l + d, (p - m) / (2.0 * h));
+                }
             }
+            at[l] = still[l];
         }
         (jm, tags)
     }
@@ -649,13 +713,13 @@ impl<'a> Solver<'a> {
         let (mut r, mut tags) = (Vec::new(), Vec::new());
         self.residual(&cur, hints, drive, &mut r, &mut tags);
         let mut err = r.iter().fold(0.0f64, |a, x| a.max(x.abs()));
-        let mut last_j: Option<Mat> = None;
+        let mut last_j: Option<Factor> = None;
         for _ in 0..40 {
             if err < tol {
                 // Polish with one more step on the last Jacobian (no new one): Newton is then
                 // well below the tolerance instead of just under it.
                 if let Some(jm) = &last_j {
-                    let (dx, _) = lstsq(jm, &r, 1e-9);
+                    let dx = jm.solve(&r);
                     let next = self.apply(&cur, &dx.iter().map(|x| -x).collect::<Vec<_>>(), 1.0);
                     self.residual(&next, hints, drive, &mut r, &mut tags);
                     if r.iter().fold(0.0f64, |a, x| a.max(x.abs())) < err {
@@ -665,7 +729,8 @@ impl<'a> Solver<'a> {
                 return Some(cur);
             }
             let (jm, _) = self.jacobian(&cur, hints, drive);
-            let (mut dx, _) = lstsq(&jm, &r, 1e-9);
+            let jm = Factor::new(&jm, 1e-9);
+            let mut dx = jm.solve(&r);
             for x in dx.iter_mut() {
                 *x = -*x;
             }
@@ -1081,51 +1146,155 @@ impl Mechanism {
             touches: Vec<Touch>,
         }
         let at: Vec<usize> = (0..out.samples.len()).filter(|si| si % every == 0 || si + 1 == out.samples.len()).collect();
-        let look = |at: usize| -> Vec<Near> {
-            let smp = &out.samples[at];
-            let mut found = Vec::new();
-            let pose = |l: Option<usize>| Solver::pose(&smp.poses, l);
-            let boxes: Vec<Aabb> = parts.iter().map(|(l, c, _)| c.bounds.transformed(|p| pose(*l).to_world(p))).collect();
-            for x in 0..parts.len() {
-                for y in 0..parts.len() {
-                    if x == y || !boxes[x].grow(reach).overlaps(&boxes[y]) {
-                        continue;
-                    }
-                    let (lx, cx, _) = &parts[x];
-                    let (ly, cy, _) = &parts[y];
-                    let (px, py) = (pose(*lx), pose(*ly));
-                    let q = boxes[y].grow(reach);
-                    let local = q.transformed(|p| px.to_local(p));
-                    let mut idx = Vec::new();
-                    cx.samples_in(&local, &mut idx);
-                    let zone = if set.joined_collisions { Some(Vec::new()) } else { zones(*lx, *ly, &smp.poses) };
-                    let mut deepest: Option<(f64, Vec3)> = None;
-                    let mut touches = Vec::new();
-                    for k in idx {
-                        let lp = cx.samples[k as usize];
-                        let w = px.to_world(lp);
-                        let ly_p = py.to_local(w);
-                        let Some(sp) = cy.nearest(ly_p, reach).or_else(|| {
-                            // Deeper inside than `reach`: measure how deep.
-                            if cy.bounds.contains(ly_p) { cy.nearest(ly_p, f64::INFINITY).filter(|s| s.dist < 0.0) } else { None }
-                        }) else {
+        // Positions follow each other closely, and a point is no nearer to a surface than it was
+        // less the way it has gone since; and no point of a ball is nearer than its center less
+        // its radius. So one distance tells for many points and many positions that they neither
+        // touch nor are the nearest, without looking at each.
+        #[derive(Clone, Copy)]
+        struct Seen {
+            at: Vec3,
+            /// Below zero inside; not a number before the first look.
+            dist: f64,
+            triangle: u32,
+        }
+        const NEVER: Seen = Seen { at: Vec3::ZERO, dist: f64::NAN, triangle: 0 };
+        /// For rounding in all of the above (mm).
+        const SLACK: f64 = 1e-7;
+        /// The deepest point so far: its distance, then its place in the order points are taken
+        /// (the first of equals counts: leaves from the last, points from the first), and where.
+        #[derive(Clone, Copy)]
+        struct Deepest {
+            dist: f64,
+            leaf: std::cmp::Reverse<u32>,
+            point: u32,
+            world: Vec3,
+        }
+        struct Pair {
+            points: Vec<Seen>,
+            balls: Vec<Seen>,
+            /// The leaf and point that went deepest at the position before.
+            lead: Option<(u32, u32)>,
+        }
+        let trees: Vec<_> = crate::pool::map(parts.len(), |i| parts[i].1.sample_balls());
+        let look = |run: &[usize]| -> Vec<Vec<Near>> {
+            let mut kept: Vec<Option<Pair>> = (0..parts.len() * parts.len()).map(|_| None).collect();
+            let mut stack: Vec<u32> = Vec::new();
+            let mut one = |at: usize| {
+                let smp = &out.samples[at];
+                let mut found = Vec::new();
+                let pose = |l: Option<usize>| Solver::pose(&smp.poses, l);
+                let boxes: Vec<Aabb> = parts.iter().map(|(l, c, _)| c.bounds.transformed(|p| pose(*l).to_world(p))).collect();
+                for x in 0..parts.len() {
+                    for y in 0..parts.len() {
+                        if x == y || !boxes[x].grow(reach).overlaps(&boxes[y]) || trees[x].0.is_empty() {
                             continue;
+                        }
+                        let (lx, cx, _) = &parts[x];
+                        let (ly, cy, _) = &parts[y];
+                        let (balls, order) = &trees[x];
+                        let (px, py) = (pose(*lx), pose(*ly));
+                        let zone = if set.joined_collisions { Some(Vec::new()) } else { zones(*lx, *ly, &smp.poses) };
+                        let Pair { points, balls: seen_balls, lead } =
+                            kept[x * parts.len() + y].get_or_insert_with(|| Pair { points: vec![NEVER; order.len()], balls: vec![NEVER; balls.len()], lead: None });
+                        // Whether something at least `least` and at most `most` from the surface
+                        // (inside or not) counts for nothing here.
+                        let idle = |least: f64, most: f64, inside: bool, deepest: &Option<Deepest>| {
+                            least > set.touch
+                                && (zone.is_none()
+                                    || match (deepest, inside) {
+                                        (d, false) => least > d.map_or(reach, |d| d.dist.min(reach)),
+                                        (Some(d), true) => -most > d.dist,
+                                        (None, true) => false,
+                                    })
                         };
-                        if zone.as_ref().is_some_and(|z| !in_zone(z, w)) && deepest.map(|d| sp.dist < d.0).unwrap_or(true) {
-                            deepest = Some((sp.dist, w));
+                        let find = |p: Vec3, from: u32| cy.nearest(p, cy.distance_to(p, from) + SLACK);
+                        let mut deepest: Option<Deepest> = None;
+                        let mut touches = Vec::new();
+                        let mut visit = |leaf: u32, i: u32, from: u32, deepest: &mut Option<Deepest>, touches: Option<&mut Vec<Touch>>| {
+                            let k = order[i as usize];
+                            let lp = cx.samples[k as usize];
+                            let w = px.to_world(lp);
+                            let ly_p = py.to_local(w);
+                            let was = &mut points[i as usize];
+                            let free = || zone.as_ref().is_some_and(|z| !in_zone(z, w));
+                            let mut from = from;
+                            if !was.dist.is_nan() {
+                                from = was.triangle;
+                                let gone = (ly_p - was.at).length() + SLACK;
+                                let (least, most) = (was.dist.abs() - gone, was.dist.abs() + gone);
+                                if idle(least, most, was.dist < 0.0, deepest) || (least > set.touch && !free()) {
+                                    return;
+                                }
+                            }
+                            let Some(sp) = find(ly_p, from) else { return };
+                            *was = Seen { at: ly_p, dist: sp.dist, triangle: sp.triangle };
+                            if sp.dist > reach || (sp.dist < -reach && !cy.bounds.contains(ly_p)) {
+                                return;
+                            }
+                            let first = deepest.is_none_or(|d| sp.dist < d.dist || (sp.dist == d.dist && (std::cmp::Reverse(leaf), i) < (d.leaf, d.point)));
+                            if first && free() {
+                                *deepest = Some(Deepest { dist: sp.dist, leaf: std::cmp::Reverse(leaf), point: i, world: w });
+                            }
+                            if let Some(touches) = touches
+                                && sp.dist.abs() <= set.touch
+                            {
+                                touches.push(Touch { sample: k, local: lp, other: ly_p, normal: sp.normal });
+                            }
+                        };
+                        // The one that went deepest before most likely goes about as deep now: first,
+                        // for the rest to be measured against.
+                        if let Some((leaf, i)) = *lead {
+                            visit(leaf, i, 0, &mut deepest, None);
                         }
-                        if sp.dist.abs() <= set.touch {
-                            touches.push(Touch { sample: k, local: lp, other: ly_p, normal: sp.normal });
+                        stack.clear();
+                        stack.push(0);
+                        // Nearest triangle to the last ball looked at.
+                        let mut from = 0;
+                        while let Some(n) = stack.pop() {
+                            let ball = &balls[n as usize];
+                            let p = py.to_local(px.to_world(ball.center));
+                            let was = &mut seen_balls[n as usize];
+                            let clear = |s: &Seen, gone: f64, deepest: &Option<Deepest>| {
+                                let by = gone + ball.radius + SLACK;
+                                idle(s.dist.abs() - by, s.dist.abs() + by, s.dist < 0.0, deepest)
+                            };
+                            let (mut skip, mut again) = (false, true);
+                            if !was.dist.is_nan() {
+                                from = was.triangle;
+                                let gone = (p - was.at).length();
+                                skip = clear(was, gone, &deepest);
+                                // Worth another look only if it may have got away far enough since.
+                                again = !skip && clear(&Seen { dist: was.dist + gone.copysign(was.dist), ..*was }, 0.0, &deepest);
+                            }
+                            if again && let Some(sp) = find(p, from) {
+                                *was = Seen { at: p, dist: sp.dist, triangle: sp.triangle };
+                                from = sp.triangle;
+                                skip = clear(was, 0.0, &deepest);
+                            }
+                            if skip {
+                                continue;
+                            }
+                            if ball.leaf {
+                                for i in ball.a..ball.a + ball.b {
+                                    visit(ball.a, i, from, &mut deepest, Some(&mut touches));
+                                }
+                            } else {
+                                stack.push(ball.a);
+                                stack.push(ball.b);
+                            }
                         }
-                    }
-                    if deepest.is_some() || !touches.is_empty() {
-                        found.push(Near { x, y, deepest, touches });
+                        *lead = deepest.map(|d| (d.leaf.0, d.point));
+                        if deepest.is_some() || !touches.is_empty() {
+                            found.push(Near { x, y, deepest: deepest.map(|d| (d.dist, d.world)), touches });
+                        }
                     }
                 }
-            }
-            found
+                found
+            };
+            run.iter().map(|&at| one(at)).collect()
         };
-        for (&si, found) in at.iter().zip(crate::pool::map(at.len(), |i| look(at[i]))) {
+        let runs: Vec<&[usize]> = at.chunks(at.len().div_ceil(8).max(4)).collect();
+        for (&si, found) in at.iter().zip(crate::pool::map(runs.len(), |i| look(runs[i])).into_iter().flatten()) {
             let smp = &out.samples[si];
             for Near { x, y, deepest, touches } in found {
                 let mut step_rub: HashMap<[i64; 3], (f64, Vec3)> = HashMap::new();
@@ -1594,5 +1763,63 @@ impl FourBar {
             out.push(format!("worst transmission angle {}° (below 40° it binds and needs much more input torque)", (mu_min.to_degrees() * 10.0).round() / 10.0));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ploceus_geom::v3;
+
+    /// The deepest and the nearest two parts come over a sweep, against a look at every point of
+    /// each at every position.
+    #[test]
+    fn mesh_checks_miss_nothing() {
+        let (mut hits, mut gaps) = (0, 0);
+        for round in 0..24 {
+            let k = round as f64;
+            let mut m = Mechanism::new();
+            let arm = m.add_link(Link::with_mesh("arm", TriMesh::cuboid(v3(40.0, 5.0, 4.0), v3(20.0, 0.0, 0.0)), 1.0));
+            let tip = m.add_link(Link::with_mesh("tip", TriMesh::icosphere(5.0 + 0.2 * k, v3(46.0, 0.0, 0.7 * k - 6.0), 2), 1.0));
+            m.ground_mesh = Some(TriMesh::cuboid(v3(9.0, 11.0, 7.0), v3(41.0 + 0.7 * k, 30.0, 0.3 * k - 4.0)));
+            m.add_joint(JointSpec::revolute("turn", None, arm, Vec3::ZERO, v3(0.05 * k, 0.0, 1.0)));
+            m.add_joint(JointSpec::revolute("wrist", Some(arm), tip, v3(40.0, 0.0, 0.0), Vec3::Z));
+            m.add_joint(JointSpec::gear("gear", 0, 1, -1.5));
+            let set = SweepSettings { steps: 60, joined_collisions: true, near: 6.0, ..SweepSettings::default() };
+            let sw = m.sweep(0, 0.0, 2.0, &set);
+            let parts = [(None, m.ground_mesh.as_ref().unwrap()), (Some(arm), m.links[arm].mesh.as_ref().unwrap()), (Some(tip), m.links[tip].mesh.as_ref().unwrap())];
+            let solids: Vec<(Option<usize>, Collider)> = parts.into_iter().map(|(l, t)| (l, Collider::new(t.clone(), 0.0))).collect();
+            let names = ["ground", "arm", "tip"];
+            for x in 0..3 {
+                for y in x + 1..3 {
+                    // Least distance from either's points to the other's surface.
+                    let mut least = Vec::new();
+                    for s in sw.samples.iter().step_by(set.mesh_every) {
+                        let pose = |l: Option<usize>| Solver::pose(&s.poses, l);
+                        let from = |a: &(Option<usize>, Collider), b: &(Option<usize>, Collider)| {
+                            a.1.samples.iter().filter_map(|&p| b.1.nearest(pose(b.0).to_local(pose(a.0).to_world(p)), 200.0)).map(|s| s.dist).fold(f64::INFINITY, f64::min)
+                        };
+                        least.push(from(&solids[x], &solids[y]).min(from(&solids[y], &solids[x])));
+                    }
+                    let least = least.into_iter().fold(f64::INFINITY, f64::min);
+                    let hit = sw.collisions.iter().find(|c| (c.a.as_str(), c.b.as_str()) == (names[x], names[y])).map(|c| c.depth);
+                    let gap = sw.clearances.iter().find(|c| (c.a.as_str(), c.b.as_str()) == (names[x], names[y])).map(|c| c.gap);
+                    match hit {
+                        Some(depth) => {
+                            assert!((depth + least).abs() < 1e-9, "round {round}: {} into {}: {depth} and {least}", names[x], names[y]);
+                            hits += 1;
+                        }
+                        None => assert!(least >= -set.touch, "round {round}: missed {} into {}, {least}", names[x], names[y]),
+                    }
+                    if let Some(gap) = gap {
+                        assert!((gap - least).abs() < 1e-9 || least <= set.touch, "round {round}: {gap} and {least}");
+                        gaps += 1;
+                    } else {
+                        assert!(hit.is_some() || least > set.near.max(set.touch) || least <= set.touch, "round {round}: no gap told, {least}");
+                    }
+                }
+            }
+        }
+        assert!(hits > 10 && gaps > 3, "{hits} {gaps}");
     }
 }

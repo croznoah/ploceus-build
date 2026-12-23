@@ -12,6 +12,7 @@
 //! Units: geometry in mm, conductivity W/(m·K), film coefficients W/(m²·K), power W,
 //! temperatures °C. Results come back as numbers with where they peak, and as digest lines.
 
+use crate::regions::Regions;
 use crate::solidmesh::{SolidMesh, fmt_point, solid_intervals};
 use ploceus_geom::{Vec3, v3};
 use std::time::{Duration, Instant};
@@ -350,63 +351,28 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
 
     // Air: flood from the grid's boundary is the room; what it cannot reach is sealed
     // inside an enclosure, one air node per pocket.
-    const ROOM: u32 = u32::MAX - 1;
-    const UNSET: u32 = u32::MAX;
-    let mut air = vec![UNSET; nx * ny * nz];
-    let neighbours = |c: usize| -> [Option<usize>; 6] {
-        let (i, j, k) = (c % nx, (c / nx) % ny, c / (nx * ny));
-        [
-            (i > 0).then(|| c - 1),
-            (i + 1 < nx).then(|| c + 1),
-            (j > 0).then(|| c - nx),
-            (j + 1 < ny).then(|| c + nx),
-            (k > 0).then(|| c - nx * ny),
-            (k + 1 < nz).then(|| c + nx * ny),
-        ]
-    };
-    let mut stack = Vec::new();
-    for k in 0..nz {
-        for j in 0..ny {
-            for i in 0..nx {
-                if i == 0 || j == 0 || k == 0 || i == nx - 1 || j == ny - 1 || k == nz - 1 {
-                    let c = idx(i, j, k);
-                    if owner[c] == EMPTY && air[c] == UNSET {
-                        air[c] = ROOM;
-                        stack.push(c);
-                    }
-                }
-            }
+    let regions = Regions::new(n, |c| owner[c] == EMPTY);
+    let air = regions.cells(owner.len());
+    // Per pocket: its cells, and twice the sum of their places along each axis.
+    let mut pockets = vec![(0u64, [0u64; 3]); regions.count];
+    for (&(from, to), &of) in regions.runs.iter().zip(&regions.of) {
+        if of != Regions::ROOM {
+            let (count, sum) = &mut pockets[of as usize];
+            let (long, c) = ((to - from) as u64, from as usize);
+            *count += long;
+            let i = (c % nx) as u64;
+            sum[0] += long * (2 * i + long - 1);
+            sum[1] += 2 * long * ((c / nx) % ny) as u64;
+            sum[2] += 2 * long * (c / (nx * ny)) as u64;
         }
     }
-    while let Some(c) = stack.pop() {
-        for d in neighbours(c).into_iter().flatten() {
-            if owner[d] == EMPTY && air[d] == UNSET {
-                air[d] = ROOM;
-                stack.push(d);
-            }
-        }
-    }
-    let mut cavities: Vec<CavityAir> = Vec::new();
-    for c in 0..owner.len() {
-        if owner[c] == EMPTY && air[c] == UNSET {
-            let id = cavities.len() as u32;
-            let mut count = 0usize;
-            let mut sum = Vec3::ZERO;
-            air[c] = id;
-            stack.push(c);
-            while let Some(a) = stack.pop() {
-                count += 1;
-                sum += centre(a % nx, (a / nx) % ny, a / (nx * ny));
-                for d in neighbours(a).into_iter().flatten() {
-                    if owner[d] == EMPTY && air[d] == UNSET {
-                        air[d] = id;
-                        stack.push(d);
-                    }
-                }
-            }
-            cavities.push(CavityAir { temp_c: setup.ambient_c, volume: count as f64 * cell.powi(3), at: sum / count as f64 });
-        }
-    }
+    let mut cavities: Vec<CavityAir> = pockets
+        .iter()
+        .map(|&(count, sum)| {
+            let [x, y, z] = sum.map(|s| (s as f64 / (2 * count) as f64 + 0.5) * cell);
+            CavityAir { temp_c: setup.ambient_c, volume: count as f64 * cell.powi(3), at: lo + v3(x, y, z) }
+        })
+        .collect();
 
     // Unknowns: solid cells, then one per air pocket.
     let mut unknown = vec![u32::MAX; nx * ny * nz];
@@ -458,12 +424,13 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
         Cavity(u32),
     }
     let mut faces: Vec<Face> = Vec::new();
+    // (Solid cells never touch the grid's edge.)
+    let beside = [-1, 1, -(nx as isize), nx as isize, -((nx * ny) as isize), (nx * ny) as isize];
     for u in 0..n_solid {
         let c = cells_of[u];
-        let p = at_of(u);
         let ku = k_of(u);
-        for (dir, d) in neighbours(c).into_iter().enumerate() {
-            let d = d.expect("solid cells never touch the grid's edge");
+        for (dir, by) in beside.into_iter().enumerate() {
+            let d = c.wrapping_add_signed(by);
             if owner[d] != EMPTY {
                 let v = unknown[d] as usize;
                 if v > u {
@@ -472,15 +439,15 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
                 }
                 continue;
             }
-            let off = [v3(-0.5, 0.0, 0.0), v3(0.5, 0.0, 0.0), v3(0.0, -0.5, 0.0), v3(0.0, 0.5, 0.0), v3(0.0, 0.0, -0.5), v3(0.0, 0.0, 0.5)][dir] * cell;
-            let fc = p + off;
+            let off = || [v3(-0.5, 0.0, 0.0), v3(0.5, 0.0, 0.0), v3(0.0, -0.5, 0.0), v3(0.0, 0.5, 0.0), v3(0.0, 0.0, -0.5), v3(0.0, 0.0, 0.5)][dir] * cell;
             let eps = setup.parts[owner[c] as usize].emissivity;
             let r_half = dx / (2.0 * ku);
-            if air[d] != ROOM {
+            if air[d] != Regions::ROOM {
                 faces.push(Face { u: u as u32, r_half, kind: FaceKind::Cavity(air[d]), eps });
                 continue;
             }
             let mut kind = FaceKind::Room;
+            let fc = if setup.boundaries.is_empty() { Vec3::ZERO } else { at_of(u) + off() };
             for b in &setup.boundaries {
                 match *b {
                     Boundary::Fixed { region, temp_c } if region.contains(fc) => kind = FaceKind::Fixed(temp_c),
@@ -498,48 +465,37 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
 
     // Every connected group of unknowns needs a way out for its heat.
     {
-        let mut adj: Vec<Vec<u32>> = vec![Vec::new(); n_unk];
-        for &(a, b, _) in &edges {
-            adj[a as usize].push(b);
-            adj[b as usize].push(a);
+        // The first of a group stands for it.
+        let mut up: Vec<u32> = (0..n_unk as u32).collect();
+        fn root(up: &mut [u32], mut i: u32) -> u32 {
+            while up[i as usize] != i {
+                up[i as usize] = up[up[i as usize] as usize];
+                i = up[i as usize];
+            }
+            i
+        }
+        let cavity = |f: &Face| if let FaceKind::Cavity(m) = f.kind { Some((f.u, n_solid as u32 + m)) } else { None };
+        for (a, b) in edges.iter().map(|e| (e.0, e.1)).chain(faces.iter().filter_map(cavity)) {
+            let (p, q) = (root(&mut up, a), root(&mut up, b));
+            up[p.max(q) as usize] = p.min(q);
         }
         let mut sink = vec![false; n_unk];
         for f in &faces {
             match f.kind {
-                FaceKind::Cavity(m) => {
-                    adj[f.u as usize].push(n_solid as u32 + m);
-                    adj[n_solid + m as usize].push(f.u);
-                }
-                FaceKind::Room => sink[f.u as usize] |= setup.h_outside > 0.0 || f.eps > 0.0,
-                _ => sink[f.u as usize] = true,
+                FaceKind::Cavity(_) => {}
+                FaceKind::Room => sink[root(&mut up, f.u) as usize] |= setup.h_outside > 0.0 || f.eps > 0.0,
+                _ => sink[root(&mut up, f.u) as usize] = true,
             }
         }
         if setup.vent_w_per_k > 0.0 {
             for m in 0..cavities.len() {
-                sink[n_solid + m] = true;
+                sink[root(&mut up, (n_solid + m) as u32) as usize] = true;
             }
         }
-        let mut seen = vec![false; n_unk];
-        for s in 0..n_unk {
-            if seen[s] {
-                continue;
-            }
-            let mut group = vec![s];
-            seen[s] = true;
-            let mut i = 0;
-            while i < group.len() {
-                for &b in &adj[group[i]] {
-                    if !seen[b as usize] {
-                        seen[b as usize] = true;
-                        group.push(b as usize);
-                    }
-                }
-                i += 1;
-            }
-            if !group.iter().any(|&g| sink[g]) && group.iter().any(|&g| q[g] != 0.0) {
-                let g = group.iter().find(|&&g| g < n_solid).copied().unwrap_or(0);
-                return Err(ThermalError::NowhereToGo { part: setup.parts[owner[cells_of[g]] as usize].name.clone() });
-            }
+        let shut = (0..n_unk).filter(|&u| q[u] != 0.0).map(|u| root(&mut up, u as u32) as usize).filter(|&g| !sink[g]).min();
+        if let Some(g) = shut {
+            let g = if g < n_solid { g } else { 0 };
+            return Err(ThermalError::NowhereToGo { part: setup.parts[owner[cells_of[g]] as usize].name.clone() });
         }
     }
 
@@ -553,10 +509,25 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
     let mut converged = true;
     let passes = if any_rad { 4 } else { 1 };
     let mut sinks_out: Vec<(u32, f64, f64, bool)> = Vec::new(); // (unknown, conductance, sink temp, fixed)
+    // What passes between two unknowns is the same at every pass; only the ways out change.
+    if setup.h_inside > 0.0 {
+        for f in &faces {
+            if let FaceKind::Cavity(m) = f.kind {
+                edges.push((f.u, n_solid as u32 + m, area / (f.r_half + 1.0 / setup.h_inside)));
+            }
+        }
+    }
+    let mut between = vec![0.0; n_unk];
+    for &(a, b, g) in &edges {
+        between[a as usize] += g;
+        between[b as usize] += g;
+    }
+    let mut a = Csr::from_edges(n_unk, &between, &edges);
+    // Preconditioned by the first pass's matrix all along: the others are close to it.
+    let mut mg: Option<Multigrid> = None;
     for pass in 0..passes {
         let mut diag = vec![0.0; n_unk];
         let mut rhs = q.clone();
-        let mut off: Vec<(u32, u32, f64)> = edges.clone();
         sinks_out.clear();
         for f in &faces {
             let u = f.u as usize;
@@ -571,11 +542,7 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
                 }
                 FaceKind::Fixed(tf) => sinks_out.push((f.u, area / f.r_half, tf, true)),
                 FaceKind::Film(h, ta) => sinks_out.push((f.u, area / (f.r_half + 1.0 / h), ta, false)),
-                FaceKind::Cavity(m) => {
-                    if setup.h_inside > 0.0 {
-                        off.push((f.u, n_solid as u32 + m, area / (f.r_half + 1.0 / setup.h_inside)));
-                    }
-                }
+                FaceKind::Cavity(_) => {}
             }
         }
         if setup.vent_w_per_k > 0.0 {
@@ -587,10 +554,7 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
             diag[u as usize] += g;
             rhs[u as usize] += g * ts;
         }
-        for &(a, b, g) in &off {
-            diag[a as usize] += g;
-            diag[b as usize] += g;
-        }
+        diag.iter_mut().zip(&between).for_each(|(d, b)| *d += b);
         // An isolated, unheated group (a part touching nothing, h = 0): tie it loosely to
         // the room so the system stays definite.
         for u in 0..n_unk {
@@ -599,10 +563,10 @@ pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResul
                 rhs[u] = 1e-12 * setup.ambient_c;
             }
         }
-        let a = Csr::from_edges(n_unk, &diag, &off);
+        a.diag = diag;
         let left = opts.budget.saturating_sub(t0.elapsed());
-        let mg = Multigrid::build(&a, &cells_of, &unknown_coords(&cells_of, nx, ny), n_solid);
-        let (it, res, ok, timed_out) = pcg(&a, &mg, &rhs, &mut t, opts.tol, left);
+        let mg = mg.get_or_insert_with(|| Multigrid::build(&a, &unknown_coords(&cells_of, nx, ny), n_solid));
+        let (it, res, ok, timed_out) = pcg(&a, mg, &rhs, &mut t, opts.tol, left);
         if timed_out {
             return Err(ThermalError::OutOfTime { budget: opts.budget });
         }
@@ -731,146 +695,189 @@ impl Csr {
         }
     }
 
-    /// Symmetric Gauss-Seidel sweep (forward then backward) on `A x = b`.
-    fn sgs(&self, b: &[f64], x: &mut [f64]) {
-        let n = self.n();
-        let row = |i: usize, x: &[f64]| {
-            let mut s = b[i];
-            for e in self.ptr[i]..self.ptr[i + 1] {
-                s -= self.val[e] * x[self.col[e] as usize];
-            }
-            s / self.diag[i]
-        };
-        for i in 0..n {
-            x[i] = row(i, x);
-        }
-        for i in (0..n).rev() {
-            x[i] = row(i, x);
-        }
-    }
-
     /// Galerkin coarse matrix `Pᵀ A P` for piecewise-constant aggregation `agg`.
     fn coarsen(&self, agg: &[u32], nc: usize) -> Csr {
-        let mut diag = vec![0.0; nc];
-        let mut rows: Vec<Vec<(u32, f64)>> = vec![Vec::new(); nc];
-        for i in 0..self.n() {
-            let ai = agg[i] as usize;
-            diag[ai] += self.diag[i];
-            for e in self.ptr[i]..self.ptr[i + 1] {
-                let aj = agg[self.col[e] as usize];
-                if aj as usize == ai {
-                    diag[ai] += self.val[e];
-                } else {
-                    rows[ai].push((aj, self.val[e]));
-                }
-            }
+        // The unknowns of each aggregate, in order.
+        let mut from = vec![0u32; nc + 1];
+        agg.iter().for_each(|&g| from[g as usize + 1] += 1);
+        for g in 0..nc {
+            from[g + 1] += from[g];
         }
+        let mut fill = from.clone();
+        let mut of = vec![0u32; agg.len()];
+        for (i, &g) in agg.iter().enumerate() {
+            of[fill[g as usize] as usize] = i as u32;
+            fill[g as usize] += 1;
+        }
+        let mut diag = vec![0.0; nc];
         let mut ptr = vec![0usize; nc + 1];
-        let mut col = Vec::new();
-        let mut val = Vec::new();
-        for (i, r) in rows.iter_mut().enumerate() {
-            r.sort_unstable_by_key(|e| e.0);
-            let mut k = 0;
-            while k < r.len() {
-                let c = r[k].0;
-                let mut s = 0.0;
-                while k < r.len() && r[k].0 == c {
-                    s += r[k].1;
-                    k += 1;
+        let (mut col, mut val) = (Vec::with_capacity(6 * nc), Vec::with_capacity(6 * nc));
+        // Where each column of the row being made is.
+        let mut at = vec![usize::MAX; nc];
+        for g in 0..nc {
+            let start = col.len();
+            for &i in &of[from[g] as usize..from[g + 1] as usize] {
+                let i = i as usize;
+                diag[g] += self.diag[i];
+                for e in self.ptr[i]..self.ptr[i + 1] {
+                    let h = agg[self.col[e] as usize] as usize;
+                    if h == g {
+                        diag[g] += self.val[e];
+                    } else if at[h] != usize::MAX && at[h] >= start {
+                        val[at[h]] += self.val[e];
+                    } else {
+                        at[h] = col.len();
+                        col.push(h as u32);
+                        val.push(self.val[e]);
+                    }
                 }
-                col.push(c);
-                val.push(s);
             }
-            ptr[i + 1] = col.len();
+            ptr[g + 1] = col.len();
         }
         Csr { diag, ptr, col, val }
     }
 }
 
 /// Aggregation multigrid: cells merged 2×2×2 per level by their grid coordinates (air
-/// nodes stay their own aggregate), Galerkin coarse matrices, symmetric Gauss-Seidel
-/// smoothing, and a dense Cholesky solve at the bottom.
+/// nodes stay their own aggregate), Galerkin coarse matrices, a Gauss-Seidel sweep forwards on
+/// the way down and backwards on the way up, and a dense Cholesky solve at the bottom.
 pub(crate) struct Multigrid {
-    levels: Vec<Csr>,
+    levels: Vec<Sweep>,
     aggs: Vec<Vec<u32>>,
-    bottom: Option<Vec<f64>>, // Cholesky factor of the coarsest matrix (row-major lower)
+    /// The coarsest matrix, and its Cholesky factor (row-major lower) unless it is too big for
+    /// one (thousands of air pockets).
+    last: Sweep,
+    bottom: Option<Vec<f64>>,
+}
+
+/// A level's matrix for its sweeps: each row's entries before the diagonal, then those behind.
+struct Sweep {
+    ptr: Vec<[u32; 2]>,
+    end: u32,
+    to: Vec<(u32, f32)>,
+    inverse: Vec<f32>,
+}
+
+impl Sweep {
+    fn new(a: &Csr) -> Sweep {
+        let mut out = Sweep { ptr: Vec::with_capacity(a.n()), end: 0, to: Vec::with_capacity(a.col.len()), inverse: a.diag.iter().map(|d| (1.0 / d) as f32).collect() };
+        for i in 0..a.n() {
+            let from = out.to.len() as u32;
+            let row = || (a.ptr[i]..a.ptr[i + 1]).map(|e| (a.col[e], a.val[e] as f32));
+            out.to.extend(row().filter(|e| (e.0 as usize) < i));
+            out.ptr.push([from, out.to.len() as u32]);
+            out.to.extend(row().filter(|e| e.0 as usize > i));
+        }
+        out.end = out.to.len() as u32;
+        out
+    }
+    fn n(&self) -> usize {
+        self.inverse.len()
+    }
+    /// Entries `from..to` times `x`.
+    #[inline(always)]
+    fn times(&self, from: u32, to: u32, x: &[f32]) -> f32 {
+        self.to[from as usize..to as usize].iter().map(|&(c, v)| v * x[c as usize]).sum()
+    }
+    fn stop(&self, i: usize) -> u32 {
+        self.ptr.get(i + 1).map_or(self.end, |p| p[0])
+    }
+    /// The sweep forwards from nothing, and what it leaves.
+    fn down(&self, b: &[f32], x: &mut [f32], left: &mut [f32]) {
+        for i in 0..self.n() {
+            let [from, mid] = self.ptr[i];
+            x[i] = (b[i] - self.times(from, mid, x)) * self.inverse[i];
+        }
+        for (i, left) in left.iter_mut().enumerate() {
+            *left = -self.times(self.ptr[i][1], self.stop(i), x);
+        }
+    }
+    fn up(&self, b: &[f32], x: &mut [f32]) {
+        (0..self.n()).rev().for_each(|i| self.step(i, b, x));
+    }
+    #[inline(always)]
+    fn step(&self, i: usize, b: &[f32], x: &mut [f32]) {
+        x[i] = (b[i] - self.times(self.ptr[i][0], self.stop(i), x)) * self.inverse[i];
+    }
 }
 
 impl Multigrid {
-    pub fn build(a: &Csr, _cells: &[usize], coords: &[[u32; 3]], n_solid: usize) -> Multigrid {
-        let mut levels = vec![a.clone()];
-        let mut aggs = Vec::new();
-        let mut coords: Vec<Option<[u32; 3]>> = (0..a.n()).map(|i| (i < n_solid).then(|| coords[i])).collect();
-        while levels.last().unwrap().n() > 600 && levels.len() < 16 {
-            let fine = levels.last().unwrap();
-            let mut map = std::collections::HashMap::new();
-            let mut agg = vec![0u32; fine.n()];
-            let mut next_coords = Vec::new();
-            for i in 0..fine.n() {
-                let key = match coords[i] {
-                    Some(c) => (0u8, c[0] / 2, c[1] / 2, c[2] / 2),
-                    None => (1u8, i as u32, 0, 0),
-                };
-                let len = map.len() as u32;
-                let id = *map.entry(key).or_insert_with(|| {
-                    next_coords.push(coords[i].map(|c| [c[0] / 2, c[1] / 2, c[2] / 2]));
-                    len
-                });
-                agg[i] = id;
-            }
-            let nc = map.len();
-            if nc as f64 > 0.8 * fine.n() as f64 {
+    pub fn build(a: &Csr, coords: &[[u32; 3]], n_solid: usize) -> Multigrid {
+        const NONE: u32 = u32::MAX;
+        let (mut levels, mut aggs) = (Vec::new(), Vec::new());
+        let mut last = a.clone();
+        let mut coords = coords[..n_solid].to_vec();
+        while last.n() > 200 {
+            // (The cells come first, then the air nodes.)
+            let n = coords.iter().fold([0; 3], |n, c| std::array::from_fn(|k| c[k].max(n[k]))).map(|c| c as usize / 2 + 1);
+            let mut at = vec![NONE; if coords.is_empty() { 0 } else { n[0] * n[1] * n[2] }];
+            let mut next = Vec::new();
+            let mut agg: Vec<u32> = coords
+                .iter()
+                .map(|c| {
+                    let c = c.map(|c| c / 2);
+                    let at = &mut at[(c[2] as usize * n[1] + c[1] as usize) * n[0] + c[0] as usize];
+                    if *at == NONE {
+                        *at = next.len() as u32;
+                        next.push(c);
+                    }
+                    *at
+                })
+                .collect();
+            agg.extend((0..last.n() - coords.len()).map(|k| (next.len() + k) as u32));
+            let nc = next.len() + last.n() - coords.len();
+            if nc as f64 > 0.8 * last.n() as f64 {
                 break;
             }
-            let coarse = fine.coarsen(&agg, nc);
-            levels.push(coarse);
+            let coarse = last.coarsen(&agg, nc);
+            levels.push(Sweep::new(&last));
             aggs.push(agg);
-            coords = next_coords;
+            (last, coords) = (coarse, next);
         }
-        let last = levels.last().unwrap();
-        let bottom = (last.n() <= 1500).then(|| cholesky(last));
-        Multigrid { levels, aggs, bottom }
+        Multigrid { levels, aggs, bottom: (last.n() <= 1500).then(|| cholesky(&last)), last: Sweep::new(&last) }
     }
 
-    fn vcycle(&self, l: usize, b: &[f64], x: &mut [f64]) {
-        let a = &self.levels[l];
-        if l + 1 == self.levels.len() {
-            match &self.bottom {
-                Some(f) => chol_solve(f, a.n(), b, x),
-                None => {
-                    x.iter_mut().for_each(|v| *v = 0.0);
-                    for _ in 0..30 {
-                        a.sgs(b, x);
-                    }
+    fn vcycle(&self, l: usize, room: &mut [[Vec<f32>; 3]]) {
+        let Some(a) = self.levels.get(l) else {
+            let [b, x, _] = &mut room[0];
+            let Some(bottom) = &self.bottom else {
+                x.fill(0.0);
+                for _ in 0..30 {
+                    (0..b.len()).for_each(|i| self.last.step(i, b, x));
+                    self.last.up(b, x);
                 }
-            }
+                return;
+            };
+            let b: Vec<f64> = b.iter().map(|&v| v as f64).collect();
+            let mut y = vec![0.0; b.len()];
+            chol_solve(bottom, b.len(), &b, &mut y);
+            x.iter_mut().zip(&y).for_each(|(x, y)| *x = *y as f32);
             return;
+        };
+        let ([[b, x, left]], next) = room.split_at_mut(1) else { return };
+        a.down(b, x, left);
+        next[0][0].fill(0.0);
+        for (&g, r) in self.aggs[l].iter().zip(&*left) {
+            next[0][0][g as usize] += r;
         }
-        x.iter_mut().for_each(|v| *v = 0.0);
-        a.sgs(b, x);
-        let mut r = vec![0.0; a.n()];
-        a.mul(x, &mut r);
-        for i in 0..r.len() {
-            r[i] = b[i] - r[i];
+        self.vcycle(l + 1, next);
+        for (&g, x) in self.aggs[l].iter().zip(&mut *x) {
+            *x += next[0][1][g as usize];
         }
-        let agg = &self.aggs[l];
-        let nc = self.levels[l + 1].n();
-        let mut rc = vec![0.0; nc];
-        for i in 0..r.len() {
-            rc[agg[i] as usize] += r[i];
-        }
-        let mut xc = vec![0.0; nc];
-        self.vcycle(l + 1, &rc, &mut xc);
-        for i in 0..x.len() {
-            x[i] += xc[agg[i] as usize];
-        }
-        // The pre-smoother (forward then backward) is self-adjoint, so the post-smoother is the
-        // same sweep: that keeps the whole cycle symmetric, as conjugate gradients needs.
-        a.sgs(b, x);
+        // Backwards what the way down did forwards: that keeps the whole cycle symmetric, as
+        // conjugate gradients needs.
+        a.up(b, x);
     }
 
-    pub fn apply(&self, r: &[f64], z: &mut [f64]) {
-        self.vcycle(0, r, z);
+    fn room(&self) -> Vec<[Vec<f32>; 3]> {
+        self.levels.iter().map(|l| l.n()).chain([self.last.n()]).map(|n| std::array::from_fn(|_| vec![0.0; n])).collect()
+    }
+
+    /// `z`: a cycle on `r`, which is about `size` long.
+    fn apply(&self, r: &[f64], size: f64, z: &mut [f64], room: &mut [[Vec<f32>; 3]]) {
+        room[0][0].iter_mut().zip(r).for_each(|(b, r)| *b = (r / size) as f32);
+        self.vcycle(0, room);
+        z.iter_mut().zip(&room[0][1]).for_each(|(z, x)| *z = *x as f64 * size);
     }
 }
 
@@ -932,12 +939,18 @@ fn pcg(a: &Csr, m: &Multigrid, b: &[f64], x: &mut [f64], tol: f64, budget: Durat
     for i in 0..n {
         r[i] = b[i] - r[i];
     }
+    let mut res = dot(&r, &r).sqrt() / bn;
+    if res <= tol {
+        return (0, res, true, false);
+    }
     let mut z = vec![0.0; n];
-    m.apply(&r, &mut z);
+    let mut room = m.room();
+    m.apply(&r, res * bn, &mut z, &mut room);
     let mut p = z.clone();
     let mut rz = dot(&r, &z);
     let mut ap = vec![0.0; n];
-    let mut res = dot(&r, &r).sqrt() / bn;
+    // The residual before: against its change, for a cycle symmetric only to its precision.
+    let mut was = r.clone();
     for it in 0..2000 {
         if res <= tol {
             return (it, res, true, false);
@@ -956,9 +969,13 @@ fn pcg(a: &Csr, m: &Multigrid, b: &[f64], x: &mut [f64], tol: f64, budget: Durat
             r[i] -= alpha * ap[i];
         }
         res = dot(&r, &r).sqrt() / bn;
-        m.apply(&r, &mut z);
+        if res <= tol {
+            return (it + 1, res, true, false);
+        }
+        m.apply(&r, res * bn, &mut z, &mut room);
         let rz2 = dot(&r, &z);
-        let beta = rz2 / rz;
+        let beta = (rz2 - dot(&was, &z)) / rz;
+        was.copy_from_slice(&r);
         rz = rz2;
         for i in 0..n {
             p[i] = z[i] + beta * p[i];
@@ -986,7 +1003,7 @@ mod tests {
         diag[n - 1] += 1.0;
         let a = Csr::from_edges(n, &diag, &edges);
         let coords: Vec<[u32; 3]> = (0..n as u32).map(|i| [i, 0, 0]).collect();
-        let mg = Multigrid::build(&a, &[], &coords, n);
+        let mg = Multigrid::build(&a, &coords, n);
         let b = vec![1.0; n];
         let mut x = vec![0.0; n];
         let (_, res, ok, _) = pcg(&a, &mg, &b, &mut x, 1e-10, Duration::from_secs(5));

@@ -14,6 +14,10 @@ A later round the same day, from 005a81d with a 2× goal, is [at the end](#a-fur
 Cold builds ran 1.21× faster on the development set and 1.15× on 40 new designs written
 for it; first edits 1.16× and 1.18×. The 2× goal remains open there too.
 
+A round on the [motion and simulation engines alone](#the-motion-and-simulation-engines-from-bc548f5),
+from bc548f5 with a 10× goal, made them 3.7× faster cold and 3.4× after an edit on new
+designs. The 10× goal is open, and out of reach on this machine for the reasons given there.
+
 ## Protocol fixed before tuning
 
 - Tune on the 51 paths in crates/ploceus-cli/bench/budget.tsv. Use the edits example
@@ -362,3 +366,130 @@ booleans that touch only the faces near the tool, cheaper solvers, or reuse fine
 a feature on edits. Each of those can change outputs. As before, nothing here proves
 what a different algorithm could not do.
 
+## The motion and simulation engines, from bc548f5
+
+23 December 2026, same machine, goal 10× for motion and simulation: joints, closed loops,
+gears, locked parts, settling and dropped parts, stress, buckling, heat, airflow and
+water. Times are the milliseconds those engines take, not the whole build, which also
+makes the geometry. Compiling the kernel is not timed here. Eight threads, one design at
+a time, nothing reused from disk. "Edit" is the rebuild after changing one number on one line.
+[Per-design measurements](kernel-speed-motion.tsv).
+
+| Set | Designs | Cold, ms | Ratio of sums | Median | Edit, ms | Ratio of sums | Median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development, tuned on | 44 | 21,926 → 4,945 | 4.43× | 2.15× | 18,557 → 4,101 | 4.52× | 2.13× |
+| New designs, first set | 30 | 30,606 → 7,658 | 4.00× | 2.46× | 24,544 → 5,734 | 4.28× | 2.54× |
+| New designs, second set | 20 | 15,214 → 4,086 | 3.72× | 2.94× | 11,814 → 3,487 | 3.39× | 2.65× |
+| Repository designs not used before | 110 | 48,646 → 16,113 | 3.02× | 1.82× | 43,562 → 16,861 | 2.58× | 1.82× |
+| Corpus | 173 | 112,881 → 17,931 | 6.30× | 2.92× | 69,503 → 10,870 | 6.39× | 2.52× |
+
+Medians leave out designs under 20 ms. One run each, and the median of three for the
+second new set. The **second new set is the test**: written by a separate agent that saw
+neither the changes nor the first set, and timed once the code was frozen, when it gave
+3.7× cold and 3.4× after an edit, with no design slower. The first new set found faults
+when it was opened (2.8× and 3.1× then) that were fixed, so its figures here are not a
+test of anything. Comparing reports on the second set
+and the repository designs led to more fixes, one of which spares a design that runs out of
+time from trying again; the figures above are from after those, and the totals hardly moved.
+The corpus baseline was timed earlier the same day.
+
+Six designs of the 377 reach 10× cold; the sums do not. Whole builds of the 110 repository
+designs, geometry included, went from 113.8 to 81.1 s. Designs outside the repository are
+only named in the table.
+
+### What was kept
+
+Strength (FEA):
+
+- The equations are kept by blocks of nodes, the upper half in double precision and the
+  smoother's copy in 16-bit numbers, and solved by conjugate gradients with one multigrid
+  cycle on the quadratic mesh, its corners, then smoothed aggregation
+  (`ploceus-sim/src/multigrid.rs`). Reading the matrix from memory was the cost; this reads
+  far less. The residual, the tolerance and the answer stay in double precision.
+- The mesher's exact predicates decide nearly every close call with two-double arithmetic
+  before the full expansions, edge and face improvement look again only where something
+  changed, and independent parts of it run side by side with the results put together in
+  the original order.
+- Load cases of one part share its mesh and equations. Checks waiting for loads are worked
+  out ahead, longest first, and two threads never solve the same thing twice.
+- A loaded piece that nothing holds is refused at once; before, the solver looked for an
+  answer that does not exist until its time was up. What ran out of time is remembered for
+  the rest of the build (by part and time allowed), not tried again for each check.
+- Buckling: one line recomputed the whole vector's norm for every entry of it. Hoisting it
+  took the bench leg test from 7.2 s to 0.7 s, together with the solver.
+
+Motion:
+
+- `swept.rs` looks at a joint's whole range at once. Turning keeps every point's distance
+  from the axis and sliding sweeps a box, so most pairs of parts are cleared for all steps
+  in one look.
+- A part and what it carries are swept part by part; the slow joined solid is made only
+  where two pairs overlap at once. A pair that meets the same way at every step is cut once.
+- Closed loops and gear trains: a moved link touches only its own equations, and the least
+  squares works on all columns side by side. Same numbers to the last bit.
+- Locked-parts checks try ways out side by side; settling and dropped parts look up contacts
+  in batches; mesh distances skip points that cannot have come near since the last look.
+
+Heat, air and water: one preconditioner for all passes of a solve, pocket and region
+searches by runs of cells instead of cell by cell, and a closed form for the flow through
+an opening.
+
+### What was dropped
+
+- Exact solves on clusters of flat elements, an exact solve on the corner mesh, and a direct
+  factorisation of the whole system: each cost more than the iterations it saved.
+- Starting a load case from another's answer: no fewer iterations worth having.
+- A looser solver tolerance: faster, but it moves the results.
+- Inserting mesh points side by side on speculation: too many had to be taken back.
+
+### Output parity
+
+- 1,140 builds of the sets above and 53 designs with much motion, old engine against new,
+  at full precision: every body the same, stress results within 3 parts in 10⁹ (the solver
+  stops at another step of the same tolerance). The reports of nine designs differ:
+  - five name another of several exactly equal answers: the place of an overlap that is the
+    same all the way round, one of two mirrored hottest points, the order of equal parts;
+  - two have a loaded piece that nothing holds: both engines refuse, the new one at once;
+  - one runs out of time in both engines and is refused by both;
+  - one had a false warning with a number of 300 digits (loads that cancel out were compared
+    with their sum, zero), different in its last digits. Fixed since, on its own.
+- On a crowded machine a suggested fix can lose a part's name (its trial builds have a limit in
+  real time), equally often with the old engine and the new: 5 runs in 30.
+- One, three and eight threads give the same 1,098 snapshots.
+- Rebuilds against cold builds of the edited file: 45 edits are flagged, the same 45 with
+  the old engine.
+- scripts/check full: 1,644 passed, none failed, 22 ignored.
+
+### The floor for these engines
+
+Engine milliseconds, final build:
+
+| Threads | 1 | 2 | 4 | 8 | 10× needs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Development, cold | 19,544 | 9,832 | 6,684 | 5,026 | 2,193 |
+| Development, edit | 14,377 | 7,630 | 5,111 | 4,105 | 1,856 |
+| Second new set, cold | 12,071 | 7,157 | 4,958 | 4,086 | 1,521 |
+| Second new set, edit | 9,660 | 5,869 | 4,126 | 3,487 | 1,181 |
+
+- **The same work, perfectly shared.** Independent copies of this work, sharing nothing, run
+  on the eight cores at no more than 6.7 times the rate of one (four cores are slow, and all
+  share one memory). One thread's time over 6.7 is a floor for any schedule of today's work:
+  2,917 ms cold and 2,146 for edits on the development set, 1,802 and 1,442 on the new one.
+  That is 7.5×, 8.6×, 8.4× and 8.2× over the baseline. **10× is not reachable here by any
+  scheduling**, only by doing less work.
+- **What does not shrink with threads.** Fitting T(n) = S + P/n gives S = 2,445 ms cold and
+  2,226 for edits on the development set, 2,740 and 2,432 on the new one. With any number
+  of cores the pipeline as it stands ends near 9.0× and 8.3×, and 5.6× and 4.9×.
+- **What is left in the big pieces.** The stress solver waits for memory: at the machine's
+  bandwidth the matrix cannot be read more than 2.4 times faster than it is. Putting points
+  into the tetrahedral mesh is one after another, each needing the mesh the one before it
+  left, an eighth of the time. In motion the floor is one exact boolean where two parts
+  really do meet, which belongs to the geometry core and was left alone.
+
+After a one-line edit the same bounds hold for what the edit reaches. An edit to a part
+that is loaded or moves changes its mesh, so its equations or its sweep are new; what an
+edit does not reach is already reused.
+
+This is a floor for this pipeline on this machine. It does not prove that no other method
+could do better: a coarser stress mesh or a looser tolerance would be faster, but would
+change the answers.

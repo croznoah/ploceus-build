@@ -93,17 +93,49 @@ mod exact {
     #[inline]
     fn two_prod(a: f64, b: f64) -> (f64, f64) {
         let x = a * b;
-        (x, a.mul_add(b, -x))
+        if a == 0.0 || b == 0.0 {
+            return (x, 0.0);
+        }
+        // What rounding took off, exactly (Dekker's splitting; where a half could under- or
+        // overflow, a fused multiply, which not every processor has).
+        if !(1e-200..1e200).contains(&x.abs()) || a.abs() > 1e250 || b.abs() > 1e250 {
+            return (x, a.mul_add(b, -x));
+        }
+        let split = |v: f64| {
+            let c = 134217729.0 * v;
+            let hi = c - (c - v);
+            (hi, v - hi)
+        };
+        let ((ah, al), (bh, bl)) = (split(a), split(b));
+        (x, ((ah * bh - x) + ah * bl + al * bh) + al * bl)
     }
 
     /// Expansion: components non-overlapping, increasing magnitude, no zeros.
     type E = Vec<f64>;
 
-    fn grow(e: &E, b: f64) -> E {
-        let mut out = Vec::with_capacity(e.len() + 1);
-        let mut q = b;
-        for &c in e {
-            let (x, y) = two_sum(q, c);
+    /// `a + b`: their components in one pass, smallest first (Shewchuk's fast expansion sum;
+    /// what is added up here all comes of `diff`, `scale` and sums of those, as it needs).
+    fn add(a: &E, b: &E) -> E {
+        if a.is_empty() {
+            return b.clone();
+        }
+        if b.is_empty() {
+            return a.clone();
+        }
+        let mut out = Vec::with_capacity(a.len() + b.len());
+        let (mut i, mut j) = (0, 0);
+        let mut next = || {
+            if j == b.len() || (i < a.len() && a[i].abs() < b[j].abs()) {
+                i += 1;
+                a[i - 1]
+            } else {
+                j += 1;
+                b[j - 1]
+            }
+        };
+        let mut q = next();
+        for _ in 1..a.len() + b.len() {
+            let (x, y) = two_sum(q, next());
             if y != 0.0 {
                 out.push(y);
             }
@@ -111,14 +143,6 @@ mod exact {
         }
         if q != 0.0 {
             out.push(q);
-        }
-        out
-    }
-
-    fn add(a: &E, b: &E) -> E {
-        let mut out = a.clone();
-        for &c in b {
-            out = grow(&out, c);
         }
         out
     }
@@ -192,13 +216,86 @@ mod exact {
         [diff(p[0], o[0]), diff(p[1], o[1]), diff(p[2], o[2])]
     }
 
+    /// Two doubles that stand for their sum: some 31 digits.
+    #[derive(Clone, Copy)]
+    struct Two(f64, f64);
+
+    impl Two {
+        /// `a - b`, exactly.
+        fn diff(a: f64, b: f64) -> Two {
+            let (x, y) = two_sum(a, -b);
+            Two(x, y)
+        }
+        fn plus(self, o: Two) -> Two {
+            let (x, y) = two_sum(self.0, o.0);
+            let y = y + (self.1 + o.1);
+            let s = x + y;
+            Two(s, y - (s - x))
+        }
+        fn less(self, o: Two) -> Two {
+            self.plus(Two(-o.0, -o.1))
+        }
+        fn times(self, o: Two) -> Two {
+            let (x, y) = two_prod(self.0, o.0);
+            let y = y + (self.0 * o.1 + self.1 * o.0);
+            let s = x + y;
+            Two(s, y - (s - x))
+        }
+        /// Its sign, when it is above what the rounding of a sum of products could come to:
+        /// each sum and product is off by a few parts in 2^104 of the sizes that went in, there
+        /// are under 60 on the way to any term, and `sizes` adds up those of all the terms.
+        fn sign(self, sizes: f64) -> Option<f64> {
+            (sizes > 1e-150 && self.0.abs() > 1e-28 * sizes).then(|| self.0.signum())
+        }
+    }
+
+    type T3 = [Two; 3];
+
+    fn from(p: P3, o: P3) -> T3 {
+        std::array::from_fn(|k| Two::diff(p[k], o[k]))
+    }
+    fn dot(u: &T3, v: &T3) -> Two {
+        u[0].times(v[0]).plus(u[1].times(v[1])).plus(u[2].times(v[2]))
+    }
+    fn cross(v: &T3, w: &T3) -> T3 {
+        std::array::from_fn(|k| {
+            let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+            v[i].times(w[j]).less(v[j].times(w[i]))
+        })
+    }
+    /// The sizes of the terms of `dot(u, cross(v, w))`, added up.
+    fn sizes(u: &T3, v: &T3, w: &T3) -> f64 {
+        let at = |k: usize| {
+            let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+            u[k].0.abs() * ((v[i].0 * w[j].0).abs() + (v[j].0 * w[i].0).abs())
+        };
+        at(0) + at(1) + at(2)
+    }
+
     /// Sign of orient(a, b, c, d), exactly.
     pub fn orient_sign(a: P3, b: P3, c: P3, d: P3) -> f64 {
-        sign(&det3(&rel(b, a), &rel(c, a), &rel(d, a)))
+        let (u, v, w) = (from(b, a), from(c, a), from(d, a));
+        dot(&u, &cross(&v, &w)).sign(sizes(&u, &v, &w)).unwrap_or_else(|| orient_sign_long(a, b, c, d))
     }
 
     /// Sign of insphere(a, b, c, d, e), exactly.
     pub fn insphere_sign(a: P3, b: P3, c: P3, d: P3, e: P3) -> f64 {
+        let [a1, b1, c1, d1] = [a, b, c, d].map(|p| from(p, e));
+        let (ab, cd) = (cross(&a1, &b1), cross(&c1, &d1));
+        let [la, lb, lc, ld] = [&a1, &b1, &c1, &d1].map(|p| dot(p, p));
+        // -la [b c d] + lb [a c d] - lc [a b d] + ld [a b c]
+        let m = lb.times(dot(&a1, &cd)).less(la.times(dot(&b1, &cd))).plus(ld.times(dot(&c1, &ab)).less(lc.times(dot(&d1, &ab))));
+        let all = la.0 * sizes(&b1, &c1, &d1) + lb.0 * sizes(&a1, &c1, &d1) + lc.0 * sizes(&d1, &a1, &b1) + ld.0 * sizes(&c1, &a1, &b1);
+        m.sign(all).map_or_else(|| insphere_sign_long(a, b, c, d, e), |s| -s)
+    }
+
+    /// Sign of orient(a, b, c, d), with as many digits as it takes.
+    pub fn orient_sign_long(a: P3, b: P3, c: P3, d: P3) -> f64 {
+        sign(&det3(&rel(b, a), &rel(c, a), &rel(d, a)))
+    }
+
+    /// Sign of insphere(a, b, c, d, e), with as many digits as it takes.
+    pub fn insphere_sign_long(a: P3, b: P3, c: P3, d: P3, e: P3) -> f64 {
         let r = [rel(a, e), rel(b, e), rel(c, e), rel(d, e)];
         let lift = |p: &[E; 3]| add(&add(&mul(&p[0], &p[0]), &mul(&p[1], &p[1])), &mul(&p[2], &p[2]));
         let l: Vec<E> = r.iter().map(lift).collect();
@@ -233,6 +330,15 @@ pub fn insphere_robust(a: P3, b: P3, c: P3, d: P3, e: P3) -> f64 {
     // every term is a lifted length times a 3x3 determinant of the other three
     let perm = 6.0 * 3.0 * (na * na * nb * nc * nd + nb * nb * na * nc * nd + nc * nc * na * nb * nd + nd * nd * na * nb * nc) * 6.0;
     if det.abs() > 1e-13 * perm {
+        return det;
+    }
+    // Closer: each product's own size. (Between the five subtractions, the products and the sums
+    // over them, no term is off by more than 17 roundings.)
+    let abs3 = |p: P3, q: P3, r: P3| {
+        p[0].abs() * ((q[1] * r[2]).abs() + (q[2] * r[1]).abs()) + p[1].abs() * ((q[0] * r[2]).abs() + (q[2] * r[0]).abs()) + p[2].abs() * ((q[0] * r[1]).abs() + (q[1] * r[0]).abs())
+    };
+    let perm = dot3(a1, a1) * abs3(b1, c1, d1) + dot3(b1, b1) * abs3(a1, c1, d1) + dot3(c1, c1) * abs3(a1, b1, d1) + dot3(d1, d1) * abs3(a1, b1, c1);
+    if perm > 1e-200 && det.abs() > 3e-15 * perm {
         return det;
     }
     exact::insphere_sign(a, b, c, d, e) * f64::MIN_POSITIVE
@@ -300,14 +406,21 @@ impl SizeGrid {
         if self.vals.len() == 1 {
             return self.vals[0];
         }
-        let mut c = [0usize; 3];
-        let mut f = [0.0; 3];
-        for k in 0..3 {
-            let t = ((p[k] - self.origin[k]) / self.cell).clamp(0.0, (self.dims[k] - 1) as f64);
-            let i = (t.floor() as usize).min(self.dims[k].saturating_sub(2));
-            c[k] = i;
-            f[k] = if self.dims[k] > 1 { t - i as f64 } else { 0.0 };
-        }
+        let (x, y, z) = (self.cell_of(0, p[0]), self.cell_of(1, p[1]), self.cell_of(2, p[2]));
+        self.between([x.0, y.0, z.0], [x.1, y.1, z.1])
+    }
+
+    /// The cell `x` is in along axis `k`, and how far into it.
+    #[inline]
+    fn cell_of(&self, k: usize, x: f64) -> (usize, f64) {
+        let t = ((x - self.origin[k]) / self.cell).clamp(0.0, (self.dims[k] - 1) as f64);
+        let i = (t.floor() as usize).min(self.dims[k].saturating_sub(2));
+        (i, if self.dims[k] > 1 { t - i as f64 } else { 0.0 })
+    }
+
+    /// The size in cell `c`, `f` of the way into it.
+    #[inline]
+    fn between(&self, c: [usize; 3], f: [f64; 3]) -> f64 {
         let g = |di: usize, dj: usize, dk: usize| {
             let (i, j, k) = ((c[0] + di).min(self.dims[0] - 1), (c[1] + dj).min(self.dims[1] - 1), (c[2] + dk).min(self.dims[2] - 1));
             self.vals[self.idx(i, j, k)]
@@ -349,6 +462,33 @@ impl SizeGrid {
         }
         let step = rate * self.cell;
         let [nx, ny, nz] = self.dims;
+        // Every node ends at the least any node's size comes to on the way to it, a step added
+        // per cell: found in one pass there and back along each axis. (The sweeps below end at
+        // the same, to the last bit, if no size carries further than they go.)
+        let (least, most) = self.vals.iter().fold((f64::INFINITY, 0.0f64), |(l, m), &v| (l.min(v), m.max(v)));
+        if step > 0.0 && (most - least) / step < 60.0 {
+            let carry = |v: &mut [f64], by: usize, along: usize| {
+                // Rows of `by` numbers, `along` of them one after another.
+                for block in v.chunks_exact_mut(by * along) {
+                    for k in 1..along {
+                        let (a, b) = block.split_at_mut(k * by);
+                        for (x, &p) in b[..by].iter_mut().zip(&a[(k - 1) * by..]) {
+                            *x = if p + step < *x { p + step } else { *x };
+                        }
+                    }
+                    for k in (1..along).rev() {
+                        let (a, b) = block.split_at_mut(k * by);
+                        for (x, &p) in a[(k - 1) * by..].iter_mut().zip(&b[..by]) {
+                            *x = if p + step < *x { p + step } else { *x };
+                        }
+                    }
+                }
+            };
+            carry(&mut self.vals, 1, nx);
+            carry(&mut self.vals, nx, ny);
+            carry(&mut self.vals, nx * ny, nz);
+            return;
+        }
         for _ in 0..64 {
             let mut changed = false;
             for k in 0..nz {
@@ -572,6 +712,8 @@ pub struct TriIndex {
     yz_dims: [usize; 2],
     yz: Vec<Vec<u32>>,
     pub scale: f64,
+    /// Each triangle's box (low corner, high corner).
+    boxes: Vec<[P3; 2]>,
 }
 
 impl TriIndex {
@@ -596,6 +738,7 @@ impl TriIndex {
         let yz_dims = [((ext[1] / yz_cell).floor() as usize + 1).min(2048), ((ext[2] / yz_cell).floor() as usize + 1).min(2048)];
         let mut yz = vec![Vec::new(); yz_dims[0] * yz_dims[1]];
         let mut normals = Vec::with_capacity(t.len());
+        let mut boxes = Vec::with_capacity(t.len());
         for (ti, f) in t.iter().enumerate() {
             let (a, b, c) = (v[f[0] as usize], v[f[1] as usize], v[f[2] as usize]);
             normals.push(unit(cross(sub(b, a), sub(c, a))));
@@ -607,6 +750,7 @@ impl TriIndex {
                     th[k] = th[k].max(p[k]);
                 }
             }
+            boxes.push([tl, th]);
             let ci = |x: f64, k: usize| (((x - lo[k]) / cell).floor().max(0.0) as usize).min(dims[k] - 1);
             for kk in ci(tl[2], 2)..=ci(th[2], 2) {
                 for jj in ci(tl[1], 1)..=ci(th[1], 1) {
@@ -623,7 +767,7 @@ impl TriIndex {
                 }
             }
         }
-        TriIndex { v: v.to_vec(), t: t.to_vec(), normals, lo, cell, dims, cells, yz_cell, yz_dims, yz, scale: diag }
+        TriIndex { v: v.to_vec(), t: t.to_vec(), normals, lo, cell, dims, cells, yz_cell, yz_dims, yz, scale: diag, boxes }
     }
 
     #[inline]
@@ -632,9 +776,60 @@ impl TriIndex {
         (self.v[f[0] as usize], self.v[f[1] as usize], self.v[f[2] as usize])
     }
 
+    /// Whether `p` is certainly farther than `far` from triangle `i` (from its plane, or its box).
+    #[inline]
+    fn beyond(&self, p: P3, i: u32, far: f64) -> bool {
+        let far = far + self.scale * 1e-11;
+        let (n, a) = (self.normals[i as usize], self.v[self.t[i as usize][0] as usize]);
+        if dot3(sub(p, a), n).abs() > far {
+            return true;
+        }
+        let [lo, hi] = &self.boxes[i as usize];
+        let d = [0, 1, 2].map(|k| (lo[k] - p[k]).max(p[k] - hi[k]).max(0.0));
+        dot3(d, d) > far * far
+    }
+
+    /// Whether the surface is nearer to p than `far` (or, with `at`, exactly that far): what
+    /// comparing [`Self::distance`] gives, without finding the nearest.
+    fn nearer(&self, p: P3, far: f64, at: bool) -> bool {
+        let c = [0, 1, 2].map(|k| ((p[k] - self.lo[k]) / self.cell).floor() as i64);
+        let reach = far + self.scale * 1e-11;
+        // The cells within reach, those around p first.
+        let lo = [0, 1, 2].map(|k| (((p[k] - reach - self.lo[k]) / self.cell).floor().max(0.0) as i64).min(self.dims[k] as i64 - 1));
+        let hi = [0, 1, 2].map(|k| (((p[k] + reach - self.lo[k]) / self.cell).floor().max(0.0) as i64).min(self.dims[k] as i64 - 1));
+        let rings = (0..3).map(|k| (c[k] - lo[k]).abs().max((hi[k] - c[k]).abs())).max().unwrap();
+        for r in 0..=rings {
+            for k in lo[2].max(c[2] - r)..=hi[2].min(c[2] + r) {
+                for j in lo[1].max(c[1] - r)..=hi[1].min(c[1] + r) {
+                    let shell = (k - c[2]).abs() == r || (j - c[1]).abs() == r;
+                    let mut i = lo[0].max(c[0] - r);
+                    while i <= hi[0].min(c[0] + r) {
+                        if !shell && (i - c[0]).abs() < r {
+                            // On to the far side of the ring.
+                            i = c[0] + r;
+                            continue;
+                        }
+                        for &ti in &self.cells[((k as usize) * self.dims[1] + j as usize) * self.dims[0] + i as usize] {
+                            if self.beyond(p, ti, far) {
+                                continue;
+                            }
+                            let (a, b, cc) = self.tri(ti);
+                            let d = dist(p, closest_on_tri(p, a, b, cc));
+                            if d < far || (at && d == far) {
+                                return true;
+                            }
+                        }
+                        i += 1;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// Nearest triangle to p minimising `distance + penalty(tri)`, where penalty >= 0.
     /// Returns (triangle, distance, score).
-    pub fn nearest_by(&self, p: P3, penalty: &dyn Fn(u32) -> f64) -> (u32, f64, f64) {
+    pub fn nearest_by(&self, p: P3, penalty: impl Fn(u32) -> f64) -> (u32, f64, f64) {
         let c = [0, 1, 2].map(|k| ((p[k] - self.lo[k]) / self.cell).floor() as i64);
         let mut best = (u32::MAX, f64::INFINITY, f64::INFINITY);
         let maxr = self.dims.iter().copied().max().unwrap() as i64 + 1;
@@ -660,6 +855,9 @@ impl TriIndex {
                         }
                         any = true;
                         for &ti in &self.cells[((k as usize) * self.dims[1] + j as usize) * self.dims[0] + i as usize] {
+                            if self.beyond(p, ti, best.2) {
+                                continue;
+                            }
                             let (a, b, cc) = self.tri(ti);
                             let d = dist(p, closest_on_tri(p, a, b, cc));
                             let s = d + penalty(ti);
@@ -692,7 +890,7 @@ impl TriIndex {
 
     /// Distance from p to the surface.
     pub fn distance(&self, p: P3) -> f64 {
-        self.nearest_by(p, &|_| 0.0).1
+        self.nearest_by(p, |_| 0.0).1
     }
 
     /// Is p inside the closed surface? Ray parity along +x, re-cast with a different tiny
@@ -764,6 +962,13 @@ struct SurfMesh {
     edges: HashMap<(u32, u32), [u32; 2]>,
     /// Stop refining, flipping and protecting at this time (the caller then gives up).
     deadline: Option<std::time::Instant>,
+    /// Edges to look at again, for each thing done to them: new, or a triangle beside them is.
+    /// What was found of any other still holds (points do not move but in `jitter`).
+    to_flip: Vec<(u32, u32)>,
+    to_protect: Vec<(u32, u32)>,
+    to_refine: Vec<(u32, u32)>,
+    /// Edges that cannot be flipped only because the edge flipping would make is there.
+    blocked: HashMap<(u32, u32), Vec<(u32, u32)>>,
 }
 
 #[inline]
@@ -780,7 +985,21 @@ impl SurfMesh {
                 if e[0] == u32::MAX { e[0] = ti as u32 } else { e[1] = ti as u32 }
             }
         }
-        SurfMesh { pts, tris, edges, deadline: None }
+        let all: Vec<(u32, u32)> = edges.keys().copied().collect();
+        SurfMesh { pts, tris, edges, deadline: None, to_flip: all.clone(), to_protect: all.clone(), to_refine: all, blocked: HashMap::default() }
+    }
+
+    /// Edges to look at again.
+    fn touch(&mut self, edges: &[(u32, u32)]) {
+        self.to_flip.extend(edges);
+        self.to_protect.extend(edges);
+        self.to_refine.extend(edges);
+    }
+
+    /// Takes edge `key` out.
+    fn remove_edge(&mut self, key: (u32, u32)) {
+        self.edges.remove(&key);
+        self.to_flip.extend(self.blocked.remove(&key).into_iter().flatten());
     }
 
     fn late(&self) -> bool {
@@ -829,13 +1048,14 @@ impl SurfMesh {
         self.tris.push([m, b, c]);
         self.tris[tb as usize] = [b, m, d];
         self.tris.push([m, a, d]);
-        self.edges.remove(&key);
+        self.remove_edge(key);
         self.edges.insert(ekey(a, m), [ta, t4]);
         self.edges.insert(ekey(m, b), [t3, tb]);
         self.edges.insert(ekey(m, c), [ta, t3]);
         self.edges.insert(ekey(m, d), [tb, t4]);
         self.replace_tri_on_edge(ekey(b, c), ta, t3);
         self.replace_tri_on_edge(ekey(a, d), tb, t4);
+        self.touch(&[(a, m), (m, b), (m, c), (m, d), (b, c), (a, d), (a, c), (b, d)].map(|(a, b)| ekey(a, b)));
         Some(m)
     }
 
@@ -854,7 +1074,11 @@ impl SurfMesh {
         }
         let (ta, tb) = if self.apex(t0, a, b).is_some() { (t0, t1) } else { (t1, t0) };
         let (Some(c), Some(d)) = (self.apex(ta, a, b), self.apex(tb, b, a)) else { return false };
-        if c == d || self.edges.contains_key(&ekey(c, d)) {
+        if c == d {
+            return false;
+        }
+        if self.edges.contains_key(&ekey(c, d)) {
+            self.blocked.entry(ekey(c, d)).or_default().push(key);
             return false;
         }
         let n1 = self.normal(ta);
@@ -868,7 +1092,16 @@ impl SurfMesh {
             let (u, v) = (sub(p(x), p(o)), sub(p(y), p(o)));
             norm(cross(u, v)).datan2(dot3(u, v))
         };
-        if ang(c, a, b) + ang(d, b, a) <= std::f64::consts::PI + 1e-9 {
+        // (The sine of the two angles' sum tells which side of 180 degrees it is on, but where it
+        // is next to nothing.)
+        let part = |o: u32, x: u32, y: u32| {
+            let (u, v) = (sub(p(x), p(o)), sub(p(y), p(o)));
+            (norm(cross(u, v)), dot3(u, v))
+        };
+        let ((s1, c1), (s2, c2)) = (part(c, a, b), part(d, b, a));
+        let sine = s1 * c2 + c1 * s2;
+        let few = 1e-6 * (s1 + c1.abs()) * (s2 + c2.abs());
+        if sine > few || !(sine < -few) && ang(c, a, b) + ang(d, b, a) <= std::f64::consts::PI + 1e-9 {
             return false;
         }
         // new triangles must keep the orientation
@@ -879,26 +1112,51 @@ impl SurfMesh {
         }
         self.tris[ta as usize] = [a, d, c];
         self.tris[tb as usize] = [b, c, d];
-        self.edges.remove(&key);
+        self.remove_edge(key);
         self.edges.insert(ekey(c, d), [ta, tb]);
         self.replace_tri_on_edge(ekey(a, d), tb, ta);
         self.replace_tri_on_edge(ekey(b, c), ta, tb);
+        self.touch(&[(c, d), (a, d), (b, c), (a, c), (b, d)].map(|(a, b)| ekey(a, b)));
         true
     }
 
+    /// Passes over the edges there are at the start of each, in order, flipping what can be, until
+    /// one flips nothing.
     fn flip_all(&mut self) {
+        // This pass's edges that were not there at its start, and those there then that are gone.
+        let (mut born, mut gone): (HashMap<(u32, u32), ()>, HashMap<(u32, u32), ()>) = Default::default();
         for _ in 0..20 {
             if self.late() {
                 return;
             }
-            let mut keys: Vec<(u32, u32)> = self.edges.keys().copied().collect();
-            keys.sort_unstable();
+            let mut now: std::collections::BinaryHeap<_> = std::mem::take(&mut self.to_flip).into_iter().map(std::cmp::Reverse).collect();
+            born.clear();
+            gone.clear();
+            let mut later = Vec::new();
             let mut any = false;
-            for (a, b) in keys {
-                if self.edges.contains_key(&(a, b)) && self.try_flip(a, b) {
-                    any = true;
+            let mut last = None;
+            while let Some(std::cmp::Reverse(key)) = now.pop() {
+                if last == Some(key) {
+                    continue;
+                }
+                last = Some(key);
+                if !self.edges.contains_key(&key) || !self.try_flip(key.0, key.1) {
+                    continue;
+                }
+                any = true;
+                if !born.contains_key(&key) {
+                    gone.insert(key, ());
+                }
+                // (`try_flip` puts the edge it makes first of the five it touches.)
+                let made = self.to_flip[self.to_flip.len() - 5];
+                if !gone.contains_key(&made) {
+                    born.insert(made, ());
+                }
+                for e in self.to_flip.drain(..) {
+                    if e > key && !born.contains_key(&e) { now.push(std::cmp::Reverse(e)) } else { later.push(e) }
                 }
             }
+            self.to_flip = later;
             if !any {
                 break;
             }
@@ -1053,6 +1311,9 @@ impl SurfMesh {
     /// a flat element through the interior. A shift of 4% of the shortest incident edge
     /// breaks the symmetry without changing the surface.
     fn jitter(&mut self, n_input: usize) {
+        let all: Vec<(u32, u32)> = self.edges.keys().copied().collect();
+        self.touch(&all);
+        self.blocked.clear();
         let mut vt: Vec<Vec<u32>> = vec![Vec::new(); self.pts.len()];
         for (t, f) in self.tris.iter().enumerate() {
             for &x in f {
@@ -1137,7 +1398,10 @@ impl SurfMesh {
                 return;
             }
             let mut todo = Vec::new();
-            for ((a, b), [t0, t1]) in in_order(&self.edges) {
+            self.to_protect.sort_unstable();
+            self.to_protect.dedup();
+            for (a, b) in std::mem::take(&mut self.to_protect) {
+                let Some(&[t0, t1]) = self.edges.get(&(a, b)) else { continue };
                 if t1 == u32::MAX {
                     continue;
                 }
@@ -1185,6 +1449,8 @@ impl SurfMesh {
                     }
                 }
             }
+            // (Those not split below are to be looked at again.)
+            self.to_protect.extend(todo.iter().map(|t| (t.1, t.2)));
             if todo.is_empty() || self.pts.len() > cap {
                 break;
             }
@@ -1215,9 +1481,11 @@ impl SurfMesh {
             if self.late() {
                 return;
             }
-            let mut long: Vec<(f64, u32, u32)> = self
-                .edges
-                .keys()
+            self.to_refine.sort_unstable();
+            self.to_refine.dedup();
+            let mut long: Vec<(f64, u32, u32)> = std::mem::take(&mut self.to_refine)
+                .iter()
+                .filter(|e| self.edges.contains_key(e))
                 .filter_map(|&(a, b)| {
                     let (pa, pb) = (self.pts[a as usize], self.pts[b as usize]);
                     let l = dist(pa, pb);
@@ -1225,6 +1493,7 @@ impl SurfMesh {
                     (l > h * 1.25).then_some((l, a, b))
                 })
                 .collect();
+            self.to_refine.extend(long.iter().map(|l| (l.1, l.2)));
             if long.is_empty() || self.pts.len() > cap {
                 break;
             }
@@ -1251,6 +1520,7 @@ impl SurfMesh {
 
 const NONE: u32 = u32::MAX;
 
+#[derive(Clone)]
 struct Delaunay {
     pts: Vec<P3>,
     tets: Vec<[u32; 4]>,
@@ -1264,6 +1534,21 @@ struct Delaunay {
     // scratch
     cavity: Vec<u32>,
     stack: Vec<u32>,
+    faces: Vec<(u32, [u32; 4], usize, u32)>,
+    /// Edge links: (min, max) -> (tet, local face index).
+    links: Vec<((u32, u32), u32, usize)>,
+    /// A table of them by edge: whose turn a seat was taken in, the link there, its edge.
+    seats: Vec<(u32, u32, u64)>,
+    sitting: u32,
+}
+
+/// What a round's tetrahedra are after the surface's points, before the inside's: the next
+/// round's surface has the same points and a few more after them.
+struct Started {
+    dt: Delaunay,
+    pts: Vec<P3>,
+    id_of: Vec<u32>,
+    failed: usize,
 }
 
 impl Delaunay {
@@ -1290,6 +1575,10 @@ impl Delaunay {
             n_super_start: 0,
             cavity: vec![],
             stack: vec![],
+            faces: vec![],
+            links: vec![],
+            seats: vec![],
+            sitting: 0,
         };
         let mut t = [0u32, 1, 2, 3];
         if orient(sv[0], sv[1], sv[2], sv[3]) < 0.0 {
@@ -1382,6 +1671,45 @@ impl Delaunay {
             self.stamp.push(0);
             (self.tets.len() - 1) as u32
         }
+    }
+
+    /// Makes the new tetrahedra that share a face each other's neighbours: two with the same link.
+    /// False when more than two have the same (or there are too many).
+    fn join(&mut self, links: &[((u32, u32), u32, usize)]) -> bool {
+        const ROOM: usize = 1024;
+        const TWICE: u32 = u32::MAX;
+        if links.len() > ROOM / 2 {
+            return false;
+        }
+        self.seats.resize(ROOM, (0, 0, 0));
+        self.sitting = self.sitting.wrapping_add(1);
+        if self.sitting == 0 {
+            self.seats.fill((0, 0, 0));
+            self.sitting = 1;
+        }
+        for (l, &((a, b), t, k)) in links.iter().enumerate() {
+            let edge = (a as u64) << 32 | b as u64;
+            let mut at = (edge.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 54) as usize;
+            loop {
+                let seat = &mut self.seats[at];
+                if seat.0 != self.sitting {
+                    *seat = (self.sitting, l as u32, edge);
+                    break;
+                }
+                if seat.2 == edge {
+                    if seat.1 == TWICE {
+                        return false;
+                    }
+                    let (_, t2, k2) = links[seat.1 as usize];
+                    seat.1 = TWICE;
+                    self.nbr[t as usize][k] = t2;
+                    self.nbr[t2 as usize][k2] = t;
+                    break;
+                }
+                at = (at + 1) % ROOM;
+            }
+        }
+        true
     }
 
     /// Insert a point. Returns its index, or the index of an existing point it duplicates,
@@ -1487,46 +1815,35 @@ impl Delaunay {
         if self.cavity.is_empty() {
             return None;
         }
-        // final verification
-        for &t in &self.cavity {
-            for i in 0..4 {
-                let n = self.nbr[t as usize][i];
-                let inside = n != NONE && self.stamp[n as usize] == incav;
-                if !inside && !self.visible(t, i, q) {
-                    return None;
-                }
-            }
-        }
         let qi = self.pts.len() as u32;
         self.pts.push(q);
         // create new tets on boundary faces
         let cav = std::mem::take(&mut self.cavity);
-        let mut faces: Vec<(u32, usize, u32)> = Vec::with_capacity(cav.len() * 2); // (old tet, face idx, outer nbr)
+        let mut faces = std::mem::take(&mut self.faces); // (old tet, its corners, face idx, outer nbr)
+        faces.clear();
         for &t in &cav {
             for i in 0..4 {
                 let n = self.nbr[t as usize][i];
                 let inside = n != NONE && self.stamp[n as usize] == incav;
                 if !inside {
-                    faces.push((t, i, n));
+                    faces.push((t, self.tets[t as usize], i, n));
                 }
             }
         }
-        let olds: Vec<[u32; 4]> = faces.iter().map(|&(t, _, _)| self.tets[t as usize]).collect();
         for &t in &cav {
             self.dead[t as usize] = true;
         }
-        let mut news: Vec<u32> = Vec::with_capacity(faces.len());
+        let mut first = NONE;
         // edge links: (min, max) -> (tet, local face index)
-        let mut links: Vec<((u32, u32), u32, usize)> = Vec::with_capacity(faces.len() * 3);
-        for (fi, &(_t, i, n)) in faces.iter().enumerate() {
-            let mut v = olds[fi];
+        let mut links = std::mem::take(&mut self.links);
+        links.clear();
+        for &(old, mut v, i, n) in &faces {
             v[i] = qi;
             let nt = self.alloc(v);
             self.stamp[nt as usize] = 0;
             self.nbr[nt as usize][i] = n;
             if n != NONE {
                 // point n's back-reference at nt: the face of n shared with the old tet
-                let old = faces[fi].0;
                 let nb = &mut self.nbr[n as usize];
                 for k in 0..4 {
                     if nb[k] == old {
@@ -1540,28 +1857,36 @@ impl Delaunay {
                     continue;
                 }
                 // face opposite k contains q and the two vertices other than k and q
-                let others: Vec<u32> = (0..4).filter(|&m| m != k && m != i).map(|m| v[m]).collect();
-                links.push((ekey(others[0], others[1]), nt, k));
+                let m = (0..4).find(|&m| m != k && m != i).unwrap();
+                let (a, b) = (v[m], v[6 - k - i - m]);
+                links.push((ekey(a, b), nt, k));
             }
-            news.push(nt);
+            if first == NONE {
+                first = nt;
+            }
         }
-        links.sort_unstable_by_key(|l| l.0);
-        let mut j = 0;
-        while j + 1 < links.len() {
-            if links[j].0 == links[j + 1].0 {
-                let (a, ka) = (links[j].1, links[j].2);
-                let (b, kb) = (links[j + 1].1, links[j + 1].2);
-                self.nbr[a as usize][ka] = b;
-                self.nbr[b as usize][kb] = a;
-                j += 2;
-            } else {
-                j += 1;
+        if !self.join(&links) {
+            // An edge of more than two faces: joined two by two, in order.
+            links.iter().for_each(|&(_, t, k)| self.nbr[t as usize][k] = NONE);
+            links.sort_unstable_by_key(|l| l.0);
+            let mut j = 0;
+            while j + 1 < links.len() {
+                if links[j].0 == links[j + 1].0 {
+                    let (a, ka) = (links[j].1, links[j].2);
+                    let (b, kb) = (links[j + 1].1, links[j + 1].2);
+                    self.nbr[a as usize][ka] = b;
+                    self.nbr[b as usize][kb] = a;
+                    j += 2;
+                } else {
+                    j += 1;
+                }
             }
         }
         // free the old tets only now, so no new tet reuses a slot still named by a neighbour
         self.free.extend_from_slice(&cav);
         self.cavity = cav;
-        self.last = news[0];
+        self.last = first;
+        (self.faces, self.links) = (faces, links);
         Some(qi)
     }
 
@@ -1609,7 +1934,9 @@ fn interior_points(index: &TriIndex, lo: P3, hi: P3, size: &SizeGrid, cap: usize
     let unit = root / (1u64 << (maxdepth + 1)) as f64;
     let mut seen: HashMap<(i64, i64, i64), ()> = HashMap::default();
     let mut out = Vec::new();
-    let cand = |p: P3, h: f64, out: &mut Vec<P3>, seen: &mut HashMap<(i64, i64, i64), ()>| {
+    // A cell's points to look at, each with the room it needs; `None` ends a cell.
+    let mut asked: Vec<Option<(P3, f64)>> = Vec::new();
+    let cand = |p: P3, h: f64, asked: &mut Vec<Option<(P3, f64)>>, seen: &mut HashMap<(i64, i64, i64), ()>| {
         let key = (((p[0] - lo[0]) / unit).round() as i64, ((p[1] - lo[1]) / unit).round() as i64, ((p[2] - lo[2]) / unit).round() as i64);
         if seen.insert(key, ()).is_some() {
             return;
@@ -1623,22 +1950,30 @@ fn interior_points(index: &TriIndex, lo: P3, hi: P3, size: &SizeGrid, cap: usize
             hsh = hsh.wrapping_mul(0xBF58476D1CE4E5B9);
             *j = ((hsh >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 0.08 * hl;
         }
-        let p = add(p, jit);
-        if index.distance(p) >= 0.6 * hl && index.inside(p) {
-            out.push(p);
+        asked.push(Some((add(p, jit), 0.6 * hl)));
+    };
+    // Takes in those with room, cell by cell until there are more than `cap`: whether there are.
+    let take = |asked: &mut Vec<Option<(P3, f64)>>, out: &mut Vec<P3>| {
+        let good = crate::pool::runs(asked.len(), 128, |k| asked[k].is_some_and(|(p, room)| !index.nearer(p, room, false) && index.inside(p)));
+        for (ask, good) in asked.drain(..).zip(good) {
+            match ask {
+                Some((p, _)) if good => out.push(p),
+                None if out.len() > cap => return true,
+                _ => {}
+            }
         }
+        false
     };
     // iterative octree
     let mut stack = vec![(lo, root, 0u32)];
     while let Some((c0, s, depth)) = stack.pop() {
-        if out.len() > cap {
-            break;
+        if asked.len() > 8192 && take(&mut asked, &mut out) {
+            return out;
         }
         let center = add(c0, [s * 0.5; 3]);
         let h = size.at(center);
         let half_diag = s * 0.8660254;
-        let d = index.distance(center);
-        if d > half_diag && !index.inside(center) {
+        if !index.nearer(center, half_diag, true) && !index.inside(center) {
             continue; // wholly outside
         }
         if s > 1.41 * h && depth < maxdepth {
@@ -1649,12 +1984,14 @@ fn interior_points(index: &TriIndex, lo: P3, hi: P3, size: &SizeGrid, cap: usize
             }
             continue;
         }
-        cand(center, s, &mut out, &mut seen);
+        cand(center, s, &mut asked, &mut seen);
         for k in 0..8 {
             let p = [c0[0] + s * (k & 1) as f64, c0[1] + s * ((k >> 1) & 1) as f64, c0[2] + s * ((k >> 2) & 1) as f64];
-            cand(p, s, &mut out, &mut seen);
+            cand(p, s, &mut asked, &mut seen);
         }
+        asked.push(None);
     }
+    take(&mut asked, &mut out);
     out
 }
 
@@ -1749,10 +2086,26 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
             return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
         }
     }
+    let volume = |mesh: &TetMesh| -> f64 { mesh.tets.iter().map(|t| tet_volume(mesh.points[t[0] as usize], mesh.points[t[1] as usize], mesh.points[t[2] as usize], mesh.points[t[3] as usize])).sum() };
+    let finish = |mut mesh: TetMesh, off_faces: Vec<P3>, missing: usize, rounds: usize, done: bool| -> Result<TetMesh, MeshError> {
+        let vol = volume(&mesh);
+        let verr = (vol - svol).abs() / svol;
+        mesh.stats.volume = vol;
+        mesh.stats.surface_volume = svol;
+        mesh.stats.rounds = rounds;
+        mesh.stats.conforming = done;
+        mesh.stats.surface_gap = off_faces.iter().map(|&c| index.distance(c)).fold(0.0, f64::max);
+        if !done && verr > 2e-3 {
+            return Err(MeshError::NotConforming { volume_error: verr, missing });
+        }
+        improve(&mut mesh);
+        Ok(mesh)
+    };
     let mut rounds = 0;
+    let mut started = None;
     loop {
         let round_start = std::time::Instant::now();
-        let Some((mut mesh, uncovered, off_faces)) = build_once(&surf, &interior, &index, lo, hi, scale_len, opts.deadline) else {
+        let Some((mesh, uncovered, off_faces)) = build_once(&mut started, &surf, &interior, &index, lo, hi, scale_len, opts.deadline) else {
             return Err(MeshError::Budget { stage: "building the volume mesh", missing: 0, at: None });
         };
         let done = uncovered.is_empty() && off_faces.is_empty();
@@ -1771,7 +2124,6 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
                 eprintln!("    off face at {c:?}, surface distance {:.3e}", index.distance(*c));
             }
         }
-        let volume = |mesh: &TetMesh| -> f64 { mesh.tets.iter().map(|t| tet_volume(mesh.points[t[0] as usize], mesh.points[t[1] as usize], mesh.points[t[2] as usize], mesh.points[t[3] as usize])).sum() };
         // Out of time for another round (the next costs about what this one did): refused.
         // (Taking this round's mesh when it is close enough would make the mesh, and every
         // answer on it, depend on how busy the machine is.)
@@ -1784,22 +2136,12 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
             return Err(MeshError::Budget { stage: "recovering the surface in the volume mesh", missing: uncovered.len().max(off_faces.len()), at: at.or(off_faces.first().copied()) });
         }
         if done || rounds >= opts.max_rounds {
-            let vol = volume(&mesh);
-            let verr = (vol - svol).abs() / svol;
-            mesh.stats.volume = vol;
-            mesh.stats.surface_volume = svol;
-            mesh.stats.rounds = rounds;
-            mesh.stats.conforming = done;
-            mesh.stats.surface_gap = off_faces.iter().map(|&c| index.distance(c)).fold(0.0, f64::max);
-            if !done && verr > 2e-3 {
-                return Err(MeshError::NotConforming { volume_error: verr, missing: uncovered.len() });
-            }
-            improve(&mut mesh);
-            return Ok(mesh);
+            return finish(mesh, off_faces, uncovered.len(), rounds, done);
         }
         rounds += 1;
         // repair: split the longest edge of each uncovered surface triangle, drop interior
         // points near trouble
+        let before = (surf.pts.len(), surf.tris.clone(), interior.len());
         let mut trouble: Vec<P3> = Vec::new();
         for &t in &uncovered {
             let f = surf.tris[t as usize];
@@ -1826,6 +2168,10 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
                 let h = size.at(q);
                 !trouble.iter().any(|&c| dist(c, q) < 1.5 * h)
             });
+        }
+        // Nothing left to change: every round from here on would make this mesh again.
+        if (before.0, &before.1, before.2) == (surf.pts.len(), &surf.tris, interior.len()) {
+            return finish(mesh, off_faces, uncovered.len(), opts.max_rounds, false);
         }
     }
 }
@@ -1869,15 +2215,15 @@ fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, in
             if cell < 0.75 * g.cell {
                 let longest = ext[0].max(ext[1]).max(ext[2]);
                 let mut fine = SizeGrid::uniform(lo, hi, hmax, (longest / cell).ceil() as usize);
-                for k in 0..fine.dims[2] {
-                    for j in 0..fine.dims[1] {
-                        for i in 0..fine.dims[0] {
-                            let q = [fine.origin[0] + i as f64 * fine.cell, fine.origin[1] + j as f64 * fine.cell, fine.origin[2] + k as f64 * fine.cell];
-                            let id = fine.idx(i, j, k);
-                            fine.vals[id] = g.at(q);
-                        }
+                let along = [0, 1, 2].map(|a| (0..fine.dims[a]).map(|i| g.cell_of(a, fine.origin[a] + i as f64 * fine.cell)).collect::<Vec<_>>());
+                let layers = crate::pool::map(fine.dims[2], |k| {
+                    let mut out = Vec::with_capacity(fine.dims[0] * fine.dims[1]);
+                    for y in &along[1] {
+                        out.extend(along[0].iter().map(|x| g.between([x.0, y.0, along[2][k].0], [x.1, y.1, along[2][k].1])));
                     }
-                }
+                    out
+                });
+                fine.vals = layers.concat();
                 g = fine;
             }
         }
@@ -1961,9 +2307,27 @@ fn weld(v: &[P3], t: &[[u32; 3]]) -> (Vec<P3>, Vec<[u32; 3]>) {
     (out, tris)
 }
 
+/// `(0..n).map(f).collect()`, some at a time on each thread there is.
+fn each<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
+    const RUN: usize = 256;
+    if n <= 2 * RUN {
+        return (0..n).map(f).collect();
+    }
+    let runs = crate::pool::map(n.div_ceil(RUN), |r| (r * RUN..n.min((r + 1) * RUN)).map(&f).collect::<Vec<R>>());
+    let mut out = Vec::with_capacity(n);
+    runs.into_iter().for_each(|r| out.extend(r));
+    out
+}
+
+/// The smallest angle between faces of any of the tetrahedra, and how many have one under 5
+/// degrees.
+fn shapes(tets: &[[u32; 4]], points: &[P3]) -> (f64, usize) {
+    each(tets.len(), |t| min_dihedral_deg(tets[t].map(|x| points[x as usize]))).into_iter().fold((180.0f64, 0), |(least, poor), d| (least.min(d), poor + (d < 5.0) as usize))
+}
+
 /// One Delaunay build + classification. Returns the mesh, surface triangles not covered by
 /// the boundary, and centroids of boundary faces that do not lie on the surface.
-fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3, scale_len: f64, deadline: Option<std::time::Instant>) -> Option<(TetMesh, Vec<u32>, Vec<P3>)> {
+fn build_once(started: &mut Option<Started>, surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3, scale_len: f64, deadline: Option<std::time::Instant>) -> Option<(TetMesh, Vec<u32>, Vec<P3>)> {
     let ns = surf.pts.len();
     // Surface points go in creation order: every split point comes after the two ends of the
     // edge it split, so no tetrahedron can join three points of one straight edge (which
@@ -1978,7 +2342,16 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
     let mut id_of = vec![NONE; ns + interior.len()];
     let dup = scale_len * 1e-10;
     let mut failed = 0;
-    for (n, &(p, i)) in all.iter().enumerate() {
+    let mut from = 0;
+    if let Some(s) = started.take().filter(|s| surf.pts.starts_with(&s.pts)) {
+        from = s.pts.len();
+        id_of[..from].copy_from_slice(&s.id_of);
+        (dt, failed) = (s.dt, s.failed);
+    }
+    for (n, &(p, i)) in all.iter().enumerate().skip(from) {
+        if n == ns {
+            *started = Some(Started { dt: dt.clone(), pts: surf.pts.clone(), id_of: id_of[..ns].to_vec(), failed });
+        }
         if n % 4096 == 4095 && deadline.is_some_and(|d| std::time::Instant::now() > d) {
             return None;
         }
@@ -2018,15 +2391,14 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
     let is_super = |v: u32| v < 4;
     let alive: Vec<u32> = dt.alive().collect();
     let mut keep = vec![false; dt.tets.len()];
-    for &t in &alive {
-        let v = dt.tets[t as usize];
-        if v.iter().any(|&x| is_super(x)) {
-            continue;
-        }
-        let c = scale(add(add(dt.p(v[0]), dt.p(v[1])), add(dt.p(v[2]), dt.p(v[3]))), 0.25);
-        keep[t as usize] = index.inside(c);
+    let inside = each(alive.len(), |k| {
+        let v = dt.tets[alive[k] as usize];
+        !v.iter().any(|&x| is_super(x)) && index.inside(scale(add(add(dt.p(v[0]), dt.p(v[1])), add(dt.p(v[2]), dt.p(v[3]))), 0.25))
+    });
+    for (&t, inside) in alive.iter().zip(inside) {
+        keep[t as usize] = inside;
     }
-    repair_classification(&dt, &mut keep, &dt_is_surf, index, scale_len);
+    let lies_on = repair_classification(&dt, &mut keep, &dt_is_surf, index, scale_len);
     // compact
     let mut newid = vec![NONE; dt.pts.len()];
     let mut points = Vec::new();
@@ -2053,35 +2425,37 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
     let mut off_faces = Vec::new();
     let mut bset: HashMap<[u32; 3], ()> = HashMap::default();
     let tol = scale_len * 1e-7;
-    for &t in &alive {
-        if !keep[t as usize] {
-            continue;
-        }
+    let mut faces: Vec<(u32, usize)> = Vec::new();
+    for &t in alive.iter().filter(|&&t| keep[t as usize]) {
+        faces.extend((0..4).filter(|&i| !matches!(dt.nbr[t as usize][i], n if n != NONE && keep[n as usize])).map(|i| (t, i)));
+    }
+    // Each one's middle, the triangle it lies nearest, and whether on it.
+    let lies = each(faces.len(), |k| {
+        let (t, i) = faces[k];
         let v = dt.tets[t as usize];
-        for i in 0..4 {
-            let n = dt.nbr[t as usize][i];
-            if n != NONE && keep[n as usize] {
-                continue;
-            }
-            let f = FACE[i].map(|k| v[k]);
-            let (a, b, c) = (dt.p(f[0]), dt.p(f[1]), dt.p(f[2]));
-            let cr = cross(sub(b, a), sub(c, a));
-            if norm(cr) <= 1e-9 * dot3(sub(b, a), sub(b, a)).max(dot3(sub(c, a), sub(c, a))) && index.distance(scale(add(add(a, b), c), 1.0 / 3.0)) <= tol {
-                continue; // zero-area face on the surface: carries no load, maps to nothing
-            }
-            let nrm = unit(cr);
-            let cen = scale(add(add(a, b), c), 1.0 / 3.0);
-            let pen = |ti: u32| (1.0 - dot3(index.normals[ti as usize], nrm)).max(0.0) * scale_len * 1e-3;
-            let (src, d, _) = index.nearest_by(cen, &pen);
-            let on = d <= tol && dot3(index.normals[src as usize], nrm) > 0.0 && f.iter().all(|&x| dt_is_surf[x as usize]);
-            if !on {
-                off_faces.push(cen);
-            }
-            let mut key = [f[0], f[1], f[2]];
-            key.sort_unstable();
-            bset.insert(key, ());
-            boundary.push(BoundaryFace { v: f.map(|x| newid[x as usize]), tet: tet_of[t as usize], source_tri: src });
+        let f = FACE[i].map(|k| v[k]);
+        let (a, b, c) = (dt.p(f[0]), dt.p(f[1]), dt.p(f[2]));
+        let cr = cross(sub(b, a), sub(c, a));
+        let cen = scale(add(add(a, b), c), 1.0 / 3.0);
+        if norm(cr) <= 1e-9 * dot3(sub(b, a), sub(b, a)).max(dot3(sub(c, a), sub(c, a))) && index.distance(cen) <= tol {
+            return None; // zero-area face on the surface: carries no load, maps to nothing
         }
+        let nrm = unit(cr);
+        let pen = |ti: u32| (1.0 - dot3(index.normals[ti as usize], nrm)).max(0.0) * scale_len * 1e-3;
+        let known = lies_on[t as usize][i];
+        let (src, d, _) = if known != NONE { (known, 0.0, 0.0) } else { index.nearest_by(cen, pen) };
+        Some((cen, src, d <= tol && dot3(index.normals[src as usize], nrm) > 0.0 && f.iter().all(|&x| dt_is_surf[x as usize])))
+    });
+    for ((t, i), lies) in faces.into_iter().zip(lies) {
+        let Some((cen, src, on)) = lies else { continue };
+        if !on {
+            off_faces.push(cen);
+        }
+        let f = FACE[i].map(|k| dt.tets[t as usize][k]);
+        let mut key = f;
+        key.sort_unstable();
+        bset.insert(key, ());
+        boundary.push(BoundaryFace { v: f.map(|x| newid[x as usize]), tet: tet_of[t as usize], source_tri: src });
     }
     // coverage of surface triangles
     let mut uncovered = Vec::new();
@@ -2105,15 +2479,7 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
             uncovered.push(ti as u32);
         }
     }
-    let mut min_dih = 180.0f64;
-    let mut poor = 0;
-    for t in &tets {
-        let d = min_dihedral_deg(t.map(|x| points[x as usize]));
-        min_dih = min_dih.min(d);
-        if d < 5.0 {
-            poor += 1;
-        }
-    }
+    let (min_dih, poor) = shapes(&tets, &points);
     let surface_points = (0..ns).filter(|&i| id_of[i] != NONE && newid[id_of[i] as usize] != NONE).count();
     let stats = MeshStats { tets: tets.len(), points: points.len(), surface_points, min_dihedral_deg: min_dih, poor_tets: poor, ..Default::default() };
     Some((TetMesh { points, tets, boundary, stats }, uncovered, off_faces))
@@ -2124,15 +2490,19 @@ fn build_once(surf: &SurfMesh, interior: &[P3], index: &TriIndex, lo: P3, hi: P3
 /// This settles tetrahedra across concave facet creases (whose centroid sits a sagitta away
 /// from the surface) and flat tetrahedra lying on a facet. Each move strictly lowers the
 /// number of boundary faces off the surface, so it ends.
-fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], index: &TriIndex, scale_len: f64) {
+///
+/// Gives, per tetrahedron and face, the surface triangle a face lies on where it was found
+/// (`NONE` elsewhere): it lies on the surface, facing the same way.
+fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], index: &TriIndex, scale_len: f64) -> Vec<[u32; 4]> {
     const FACE: [[usize; 3]; 4] = [[1, 2, 3], [0, 3, 2], [0, 1, 3], [0, 2, 1]];
     let tol = scale_len * 1e-7;
     let is_super = |t: u32| dt.tets[t as usize].iter().any(|&x| x < 4);
     // face i of tet t, oriented outward from t
     let face = |t: u32, i: usize| FACE[i].map(|k| dt.tets[t as usize][k]);
-    let good = |f: [u32; 3]| -> bool {
+    // (With the triangle it lies on, where there is one.)
+    let judge = |f: [u32; 3]| -> (bool, u32) {
         if !f.iter().all(|&x| is_surf[x as usize]) {
-            return false;
+            return (false, NONE);
         }
         let (a, b, c) = (dt.p(f[0]), dt.p(f[1]), dt.p(f[2]));
         let cr = cross(sub(b, a), sub(c, a));
@@ -2140,12 +2510,34 @@ fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], ind
         let cen = scale(add(add(a, b), c), 1.0 / 3.0);
         if norm(cr) <= 1e-9 * l2 {
             // a zero-area face (three points on a line): harmless if it lies on the surface
-            return index.distance(cen) <= tol;
+            return (index.nearer(cen, tol, true), NONE);
+        }
+        // (Most faces asked about are nowhere near the surface.)
+        if !index.nearer(cen, tol, true) {
+            return (false, NONE);
         }
         let nrm = unit(cr);
         let pen = |ti: u32| (1.0 - dot3(index.normals[ti as usize], nrm)).max(0.0) * scale_len * 1e-3;
-        let (src, d, _) = index.nearest_by(cen, &pen);
-        d <= tol && dot3(index.normals[src as usize], nrm) > 0.0
+        let (src, d, _) = index.nearest_by(cen, pen);
+        let good = d <= tol && dot3(index.normals[src as usize], nrm) > 0.0;
+        (good, if good { src } else { NONE })
+    };
+    // A face is asked about again and again: judged once. (0: not yet, 1: not good, 2: good.)
+    let (mut judged, mut on) = (vec![[0u8; 4]; dt.tets.len()], vec![[NONE; 4]; dt.tets.len()]);
+    // Those on the boundary now first, on every thread.
+    let now: Vec<(u32, usize)> = dt.alive().filter(|&t| keep[t as usize]).flat_map(|t| (0..4).map(move |i| (t, i))).filter(|&(t, i)| !matches!(dt.nbr[t as usize][i], n if n != NONE && keep[n as usize])).collect();
+    for (&(t, i), (good, src)) in now.iter().zip(each(now.len(), |k| judge(face(now[k].0, now[k].1)))) {
+        (judged[t as usize][i], on[t as usize][i]) = (1 + good as u8, src);
+    }
+    let known = std::cell::RefCell::new((judged, on));
+    let good = |t: u32, i: usize| -> bool {
+        let (judged, on) = &mut *known.borrow_mut();
+        let j = &mut judged[t as usize][i];
+        if *j == 0 {
+            let (good, src) = judge(face(t, i));
+            (*j, on[t as usize][i]) = (1 + good as u8, src);
+        }
+        *j == 2
     };
     let kept = |keep: &[bool], n: u32| n != NONE && keep[n as usize];
     // Can tet t switch side, possibly together with a few same-side neighbours that block
@@ -2167,10 +2559,10 @@ fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], ind
                     }
                     let ok = if filling {
                         // n stays outside: the face of s toward n becomes boundary
-                        kept(keep, n) || good(face(s, i))
+                        kept(keep, n) || good(s, i)
                     } else if kept(keep, n) {
                         let k = (0..4).find(|&k| dt.nbr[n as usize][k] == s).unwrap();
-                        good(face(n, k))
+                        good(n, k)
                     } else {
                         true
                     };
@@ -2202,12 +2594,12 @@ fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], ind
                 if !boundary {
                     continue;
                 }
-                let f = if keep[t as usize] { face(t, i) } else {
+                let ok = if keep[t as usize] { good(t, i) } else {
                     if n == NONE { continue; }
                     let k = (0..4).find(|&k| dt.nbr[n as usize][k] == t).unwrap();
-                    face(n, k)
+                    good(n, k)
                 };
-                if !good(f) {
+                if !ok {
                     bad_face = true;
                     break;
                 }
@@ -2229,6 +2621,7 @@ fn repair_classification(dt: &Delaunay, keep: &mut [bool], is_surf: &[bool], ind
             break;
         }
     }
+    known.into_inner().1
 }
 
 /// Hash grid over boundary faces for coverage tests.
@@ -2305,6 +2698,23 @@ struct Improver<'a> {
     alive: Vec<bool>,
     vt: Vec<Vec<u32>>,
     fixed: Vec<bool>,
+    /// Counts the changes made; and per vertex, the last one to a tetrahedron at it (a corner of
+    /// one moved, or it came or went). What failed around a vertex before nothing changed there
+    /// fails again.
+    now: u32,
+    touched: Vec<u32>,
+    /// When every flip at a tetrahedron failed last; when moving a vertex did.
+    stuck: Vec<u32>,
+    settled: Vec<u32>,
+}
+
+/// How a flip would go: made, no good, or no good for what lies beyond the tetrahedra at the
+/// vertices asked about.
+#[derive(PartialEq)]
+enum Flip {
+    To(Vec<[u32; 4]>, Vec<u32>),
+    No,
+    Beyond,
 }
 
 impl Improver<'_> {
@@ -2312,18 +2722,58 @@ impl Improver<'_> {
         let p = |i: u32| self.pts[i as usize];
         tet_quality(p(v[0]), p(v[1]), p(v[2]), p(v[3]))
     }
+    fn touch(&mut self, x: u32) {
+        self.now += 1;
+        self.touched[x as usize] = self.now;
+    }
+    fn make(&mut self, flip: Flip) -> bool {
+        let Flip::To(new, old) = flip else { return false };
+        for t in old {
+            self.remove(t);
+        }
+        for v in new {
+            self.add(v);
+        }
+        true
+    }
+    /// The first flip at tetrahedron `t` that helps. `No`: none does until something changes at
+    /// one of its corners.
+    fn flip(&self, t: u32) -> Flip {
+        let v = self.tets[t as usize];
+        let mut none = Flip::No;
+        for (i, j) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)] {
+            match self.edge_removal(v[i], v[j]) {
+                Flip::No => {}
+                Flip::Beyond => none = Flip::Beyond,
+                to => return to,
+            }
+        }
+        for i in 0..4 {
+            if let to @ Flip::To(..) = self.flip23(t, i) {
+                return to;
+            }
+        }
+        none
+    }
+    /// Whether nothing changed at the corners of `t` since `then`.
+    fn same_since(&self, t: u32, then: u32) -> bool {
+        self.tets[t as usize].iter().all(|&x| self.touched[x as usize] <= then)
+    }
     fn add(&mut self, v: [u32; 4]) {
         let t = self.tets.len() as u32;
         self.tets.push(v);
         self.alive.push(true);
+        self.stuck.push(0);
         for &x in &v {
             self.vt[x as usize].push(t);
+            self.touch(x);
         }
     }
     fn remove(&mut self, t: u32) {
         self.alive[t as usize] = false;
-        for &x in &self.tets[t as usize] {
+        for x in self.tets[t as usize] {
             self.vt[x as usize].retain(|&y| y != t);
+            self.touch(x);
         }
     }
     fn with_edge(&self, a: u32, b: u32) -> Vec<u32> {
@@ -2331,11 +2781,11 @@ impl Improver<'_> {
     }
 
     /// Remove edge (a, b) by re-triangulating its ring when that raises the worst quality.
-    fn edge_removal(&mut self, a: u32, b: u32) -> bool {
+    fn edge_removal(&self, a: u32, b: u32) -> Flip {
         let ring_tets = self.with_edge(a, b);
         let n = ring_tets.len();
         if !(3..=7).contains(&n) {
-            return false;
+            return Flip::No;
         }
         let pairs: Vec<(u32, u32)> = ring_tets
             .iter()
@@ -2365,12 +2815,12 @@ impl Improver<'_> {
                     break;
                 }
             }
-            let Some((k, nxt)) = found else { return false };
+            let Some((k, nxt)) = found else { return Flip::No };
             used[k] = true;
             ring.push(nxt);
         }
         if ring.len() != n + 1 || ring[n] != ring[0] {
-            return false; // open ring: boundary edge
+            return Flip::No; // open ring: boundary edge
         }
         ring.pop();
         let p = |i: u32| self.pts[i as usize];
@@ -2378,20 +2828,23 @@ impl Improver<'_> {
             ring.reverse();
         }
         let old = ring_tets.iter().map(|&t| self.q(self.tets[t as usize])).fold(f64::INFINITY, f64::min);
-        // dp over polygon triangulations
-        let qtri = |i: usize, k: usize, j: usize| {
-            let (x, y, z) = (ring[i], ring[k], ring[j]);
-            self.q([x, y, z, b]).min(self.q([x, z, y, a]))
-        };
-        let mut best = vec![vec![f64::INFINITY; n]; n];
-        let mut choice = vec![vec![usize::MAX; n]; n];
+        // dp over polygon triangulations; what is not above `least` is no good anyway
+        let least = (old * 1.02 + 1e-12).max(0.0);
+        let mut best = [[f64::INFINITY; 7]; 7];
+        let mut choice = [[usize::MAX; 7]; 7];
         for len in 2..n {
             for i in 0..n - len {
                 let j = i + len;
                 let mut bv = f64::NEG_INFINITY;
                 for k in i + 1..j {
-                    let v = qtri(i, k, j).min(best[i][k]).min(best[k][j]);
-                    if v > bv {
+                    let (x, y, z, over) = (ring[i], ring[k], ring[j], bv.max(least));
+                    let mut v = best[i][k].min(best[k][j]);
+                    for t in [[x, y, z, b], [x, z, y, a]] {
+                        if v > over {
+                            v = self.q(t).min(v);
+                        }
+                    }
+                    if v > over {
                         bv = v;
                         choice[i][j] = k;
                     }
@@ -2399,8 +2852,8 @@ impl Improver<'_> {
                 best[i][j] = bv;
             }
         }
-        if !(best[0][n - 1] > old * 1.02 + 1e-12) || best[0][n - 1] <= 0.0 {
-            return false;
+        if !(best[0][n - 1] > least) {
+            return Flip::No;
         }
         let mut tris = Vec::new();
         let mut stack = vec![(0usize, n - 1)];
@@ -2414,9 +2867,6 @@ impl Improver<'_> {
             stack.push((k, j));
         }
         // new interior edges must not exist already
-        for &(x, _y, z) in &tris {
-            let _ = (x, z);
-        }
         for i in 0..n {
             for j in i + 2..n {
                 if i == 0 && j == n - 1 {
@@ -2427,22 +2877,15 @@ impl Improver<'_> {
                     e.iter().any(|&(u, w)| (u == ring[i] && w == ring[j]) || (u == ring[j] && w == ring[i]))
                 });
                 if used_edge && !self.with_edge(ring[i], ring[j]).is_empty() {
-                    return false;
+                    return Flip::Beyond;
                 }
             }
         }
-        for &t in &ring_tets {
-            self.remove(t);
-        }
-        for (x, y, z) in tris {
-            self.add([x, y, z, b]);
-            self.add([x, z, y, a]);
-        }
-        true
+        Flip::To(tris.into_iter().flat_map(|(x, y, z)| [[x, y, z, b], [x, z, y, a]]).collect(), ring_tets)
     }
 
     /// 2-3 flip across the face of tet t opposite vertex i.
-    fn flip23(&mut self, t: u32, i: usize) -> bool {
+    fn flip23(&self, t: u32, i: usize) -> Flip {
         let v = self.tets[t as usize];
         let d = v[i];
         let f: Vec<u32> = (0..4).filter(|&k| k != i).map(|k| v[k]).collect();
@@ -2452,12 +2895,12 @@ impl Improver<'_> {
             .filter(|&u| u != t && self.tets[u as usize].contains(&f[1]) && self.tets[u as usize].contains(&f[2]))
             .collect();
         if others.len() != 1 {
-            return false; // boundary face
+            return Flip::No; // boundary face
         }
         let u = others[0];
         let e = *self.tets[u as usize].iter().find(|x| !f.contains(x)).unwrap();
         if !self.with_edge(d, e).is_empty() {
-            return false;
+            return Flip::No;
         }
         // replace each face vertex of t by e
         let mut news = Vec::new();
@@ -2472,30 +2915,22 @@ impl Improver<'_> {
         let old = self.q(v).min(self.q(self.tets[u as usize]));
         let newq = news.iter().map(|&nv| self.q(nv)).fold(f64::INFINITY, f64::min);
         if !(newq > old * 1.02 + 1e-12) || newq <= 0.0 {
-            return false;
+            return Flip::No;
         }
-        self.remove(t);
-        self.remove(u);
-        for nv in news {
-            self.add(nv);
-        }
-        true
+        Flip::To(news, vec![t, u])
     }
 
-    /// Move a free vertex toward the centroid of its neighbours if that improves the worst
-    /// incident element.
-    fn smooth(&mut self, x: u32) -> bool {
-        if self.fixed[x as usize] {
-            return false;
-        }
-        let inc = self.vt[x as usize].clone();
-        if inc.is_empty() {
-            return false;
+    /// Where to move a free vertex, toward the centroid of its neighbours, if that improves the
+    /// worst incident element.
+    fn smooth(&self, x: u32) -> Option<P3> {
+        let inc = &self.vt[x as usize];
+        if self.fixed[x as usize] || inc.is_empty() {
+            return None;
         }
         let old = inc.iter().map(|&t| self.q(self.tets[t as usize])).fold(f64::INFINITY, f64::min);
         let mut c = [0.0; 3];
         let mut cnt = 0.0;
-        for &t in &inc {
+        for &t in inc {
             for &y in &self.tets[t as usize] {
                 if y != x {
                     c = add(c, self.pts[y as usize]);
@@ -2505,16 +2940,22 @@ impl Improver<'_> {
         }
         c = scale(c, 1.0 / cnt);
         let p0 = self.pts[x as usize];
-        for alpha in [1.0, 0.5, 0.25] {
-            let np = add(p0, scale(sub(c, p0), alpha));
-            self.pts[x as usize] = np;
-            let q = inc.iter().map(|&t| self.q(self.tets[t as usize])).fold(f64::INFINITY, f64::min);
-            if q > old * 1.01 + 1e-12 {
-                return true;
+        [1.0, 0.5, 0.25].into_iter().map(|alpha| add(p0, scale(sub(c, p0), alpha))).find(|&np| {
+            let q = |&t: &u32| {
+                let [a, b, c, d] = self.tets[t as usize].map(|i| if i == x { np } else { self.pts[i as usize] });
+                tet_quality(a, b, c, d)
+            };
+            !inc.iter().any(|t| q(t) <= old * 1.01 + 1e-12)
+        })
+    }
+    fn move_to(&mut self, x: u32, p: P3) {
+        self.pts[x as usize] = p;
+        self.touch(x);
+        for k in 0..self.vt[x as usize].len() {
+            for y in self.tets[self.vt[x as usize][k] as usize] {
+                self.touched[y as usize] = self.now;
             }
         }
-        self.pts[x as usize] = p0;
-        false
     }
 }
 
@@ -2536,47 +2977,67 @@ pub fn improve(mesh: &mut TetMesh) {
     }
     let tets = std::mem::take(&mut mesh.tets);
     let alive = vec![true; tets.len()];
-    let mut im = Improver { pts: &mut mesh.points, tets, alive, vt, fixed };
+    let stuck = vec![0; tets.len()];
+    let mut im = Improver { pts: &mut mesh.points, tets, alive, vt, fixed, now: 1, touched: vec![1; n], stuck, settled: vec![0; n] };
     const BAD: f64 = 0.25;
+    // One after the other, each sees what those before it changed. But most change nothing: so a
+    // number of them are tried at once, and those that failed are passed over when their turn
+    // comes, if nothing changed there since.
+    const AHEAD: usize = 1024;
+    const FEW: usize = 32;
+    let poor = |im: &Improver| -> Vec<u32> {
+        let is = crate::pool::runs(im.tets.len(), 4096, |t| im.alive[t] && im.q(im.tets[t]) < BAD);
+        (0..is.len() as u32).filter(|&t| is[t as usize]).collect()
+    };
     for _pass in 0..6 {
         let mut changed = 0;
-        let bad: Vec<u32> = (0..im.tets.len() as u32).filter(|&t| im.alive[t as usize] && im.q(im.tets[t as usize]) < BAD).collect();
+        let bad = poor(&im);
         if bad.is_empty() {
             break;
         }
-        for &t in &bad {
-            if !im.alive[t as usize] {
-                continue;
-            }
-            let v = im.tets[t as usize];
-            let mut done = false;
-            for (i, j) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)] {
-                if im.edge_removal(v[i], v[j]) {
-                    done = true;
-                    break;
+        for bad in bad.chunks(AHEAD) {
+            let then = im.now;
+            let ask = |t: u32| im.alive[t as usize] && !im.same_since(t, im.stuck[t as usize]) && im.flip(t) == Flip::No;
+            let failed = crate::pool::runs(bad.len(), FEW, |k| ask(bad[k]));
+            for (&t, failed) in bad.iter().zip(failed) {
+                if failed {
+                    im.stuck[t as usize] = then;
                 }
-            }
-            if !done {
-                for i in 0..4 {
-                    if im.flip23(t, i) {
-                        done = true;
-                        break;
-                    }
+                if !im.alive[t as usize] || im.same_since(t, im.stuck[t as usize]) {
+                    continue;
                 }
-            }
-            if done {
-                changed += 1;
+                let flip = im.flip(t);
+                if flip == Flip::No {
+                    im.stuck[t as usize] = im.now;
+                }
+                if im.make(flip) {
+                    changed += 1;
+                }
             }
         }
         // smoothing around what is still poor
-        let bad: Vec<u32> = (0..im.tets.len() as u32).filter(|&t| im.alive[t as usize] && im.q(im.tets[t as usize]) < BAD).collect();
-        for &t in &bad {
-            if !im.alive[t as usize] {
-                continue;
+        let bad = poor(&im);
+        for bad in bad.chunks(AHEAD) {
+            let then = im.now;
+            let mut at: Vec<u32> = bad.iter().flat_map(|&t| im.tets[t as usize]).filter(|&x| im.touched[x as usize] > im.settled[x as usize]).collect();
+            at.sort_unstable();
+            at.dedup();
+            let failed = crate::pool::runs(at.len(), FEW, |k| im.smooth(at[k]).is_none());
+            for (&x, _) in at.iter().zip(failed).filter(|f| f.1) {
+                im.settled[x as usize] = then;
             }
-            for x in im.tets[t as usize] {
-                if im.smooth(x) {
-                    changed += 1;
+            for &t in bad {
+                for x in im.tets[t as usize] {
+                    if im.touched[x as usize] <= im.settled[x as usize] {
+                        continue;
+                    }
+                    match im.smooth(x) {
+                        Some(p) => {
+                            im.move_to(x, p);
+                            changed += 1;
+                        }
+                        None => im.settled[x as usize] = im.now,
+                    }
                 }
             }
         }
@@ -2608,15 +3069,7 @@ pub fn improve(mesh: &mut TetMesh) {
         k.sort_unstable();
         f.tet = face_tet[&k];
     }
-    let mut min_dih = 180.0f64;
-    let mut poor = 0;
-    for t in &mesh.tets {
-        let d = min_dihedral_deg(t.map(|x| mesh.points[x as usize]));
-        min_dih = min_dih.min(d);
-        if d < 5.0 {
-            poor += 1;
-        }
-    }
+    let (min_dih, poor) = shapes(&mesh.tets, &mesh.points);
     mesh.stats.tets = mesh.tets.len();
     mesh.stats.min_dihedral_deg = min_dih;
     mesh.stats.poor_tets = poor;
@@ -2746,6 +3199,140 @@ pub fn ring_sector_surface(a: f64, b: f64, th0: f64, th1: f64, z0: f64, z1: f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two-double stage of the exact signs must agree with the expansions wherever it
+    /// answers, and leave true ties to them.
+    #[test]
+    fn exact_signs_agree() {
+        let mut seed = 7u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut seen = [[0; 3]; 2];
+        for k in 0..60_000 {
+            // Points about a sphere and about a plane (off by rounding, a hair, or not at all),
+            // on a grid, and anywhere.
+            let hair = [0.0, 1e-16, 1e-14, 1e-9][k / 4 % 4];
+            let mut p: [P3; 5] = std::array::from_fn(|_| [next() * 40.0 - 20.0, next() * 40.0 - 20.0, next() * 40.0 - 20.0]);
+            for p in &mut p {
+                match k % 4 {
+                    0 => *p = add(scale(unit(*p), 13.7 + hair * (next() - 0.5)), [3.1, -2.7, 0.9]),
+                    1 => p[2] = 0.3 * p[0] - 0.7 * p[1] + 0.1 + hair * (next() - 0.5),
+                    2 => *p = p.map(|v| (v / 8.0).round() * 8.0),
+                    _ => {}
+                }
+            }
+            let [a, b, c, d, e] = p;
+            let signs = [(exact::orient_sign(a, b, c, d), exact::orient_sign_long(a, b, c, d)), (exact::insphere_sign(a, b, c, d, e), exact::insphere_sign_long(a, b, c, d, e))];
+            for (seen, (short, long)) in seen.iter_mut().zip(signs) {
+                assert_eq!(short, long, "{p:?}");
+                seen[(long + 1.0) as usize] += 1;
+            }
+        }
+        assert!(seen.iter().flatten().all(|&n| n > 500), "{seen:?}");
+    }
+
+    /// Trying ahead and passing over what failed before must leave the mesh that trying every
+    /// flip and every move in turn leaves.
+    #[test]
+    fn improving_ahead_is_as_one_by_one() {
+        fn one_by_one(mesh: &TetMesh) -> (Vec<P3>, Vec<[u32; 4]>) {
+            let n = mesh.points.len();
+            let (mut points, tets) = (mesh.points.clone(), mesh.tets.clone());
+            let mut fixed = vec![false; n];
+            mesh.boundary.iter().flat_map(|f| f.v).for_each(|v| fixed[v as usize] = true);
+            let mut vt = vec![Vec::new(); n];
+            for (t, tet) in tets.iter().enumerate() {
+                tet.iter().for_each(|&x| vt[x as usize].push(t as u32));
+            }
+            let (alive, stuck) = (vec![true; tets.len()], vec![0; tets.len()]);
+            let mut im = Improver { pts: &mut points, tets, alive, vt, fixed, now: 1, touched: vec![1; n], stuck, settled: vec![0; n] };
+            let poor = |im: &Improver| (0..im.tets.len() as u32).filter(|&t| im.alive[t as usize] && im.q(im.tets[t as usize]) < 0.25).collect::<Vec<u32>>();
+            for _ in 0..6 {
+                let mut changed = false;
+                let bad = poor(&im);
+                if bad.is_empty() {
+                    break;
+                }
+                for t in bad {
+                    if im.alive[t as usize] {
+                        let flip = im.flip(t);
+                        changed |= im.make(flip);
+                    }
+                }
+                for t in poor(&im) {
+                    for x in im.tets[t as usize] {
+                        if let Some(p) = im.smooth(x) {
+                            im.move_to(x, p);
+                            changed = true;
+                        }
+                    }
+                }
+                if !changed {
+                    break;
+                }
+            }
+            let Improver { tets, alive, .. } = im;
+            (points, tets.into_iter().zip(alive).filter(|t| t.1).map(|t| t.0).collect())
+        }
+        let mut poor = 0;
+        for (k, size) in [(0, 1.1), (1, 1.7), (2, 0.8)] {
+            // Points anywhere in a box: a mesh with many flat elements.
+            let (lo, hi) = ([0.0; 3], [12.0, 9.0, 7.0]);
+            let (v, t) = box_surface(lo, hi);
+            let mut mesh = tetrahedralize(&v, &t, &SizeGrid::uniform(lo, hi, size, 12), &TetMeshOptions::default()).unwrap();
+            let mut on = vec![false; mesh.points.len()];
+            mesh.boundary.iter().flat_map(|f| f.v).for_each(|v| on[v as usize] = true);
+            let mut seed = k as u64 + 3;
+            for i in 0..mesh.points.len() {
+                let p = mesh.points[i];
+                let by: P3 = std::array::from_fn(|_| {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    ((seed >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 0.9 * size
+                });
+                if on[i] {
+                    continue;
+                }
+                mesh.points[i] = add(p, by);
+                if mesh.tets.iter().filter(|t| t.contains(&(i as u32))).any(|t| tet_volume(mesh.points[t[0] as usize], mesh.points[t[1] as usize], mesh.points[t[2] as usize], mesh.points[t[3] as usize]) <= 0.0) {
+                    mesh.points[i] = p;
+                }
+            }
+            poor += mesh.tets.iter().filter(|t| { let [a, b, c, d] = t.map(|i| mesh.points[i as usize]); tet_quality(a, b, c, d) < 0.25 }).count();
+            let (points, tets) = one_by_one(&mesh);
+            let before = mesh.tets.clone();
+            improve(&mut mesh);
+            assert!(mesh.tets != before, "something to do");
+            assert!(mesh.points == points && mesh.tets == tets, "size {size}");
+        }
+        assert!(poor > 300, "{poor}");
+    }
+
+    /// Every tetrahedron's neighbour across a face has that face too, and it as its neighbour.
+    #[test]
+    fn neighbours_share_their_face() {
+        let mut dt = Delaunay::new([0.0; 3], [9.0; 3]);
+        for k in 0..900u32 {
+            // A regular grid (ties everywhere), then points between.
+            let q = if k < 729 { [k % 9, k / 9 % 9, k / 81].map(|v| v as f64) } else { [k * 37 % 89, k * 53 % 83, k * 71 % 79].map(|v| v as f64 * 0.1) };
+            assert!(dt.insert(q, 1e-9).is_some(), "{q:?}");
+        }
+        let mut seen = 0;
+        for t in dt.alive() {
+            for i in 0..4 {
+                let n = dt.nbr[t as usize][i];
+                if n == NONE {
+                    continue;
+                }
+                seen += 1;
+                let k = (0..4).find(|&k| dt.nbr[n as usize][k] == t).expect("goes both ways");
+                let face = |t: u32, i: usize| { let mut f: Vec<u32> = (0..4).filter(|&k| k != i).map(|k| dt.tets[t as usize][k]).collect(); f.sort(); f };
+                assert!(!dt.dead[n as usize] && face(t, i) == face(n, k));
+            }
+        }
+        assert!(seen > 10_000, "{seen}");
+    }
 
     #[test]
     fn predicates_have_expected_signs() {

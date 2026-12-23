@@ -156,10 +156,9 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         (u, es)
     };
     let kg = geometric_stiffness(&model, &es);
-    let amg = model.amg();
     let dim = 3 * n;
     let threads = model.threads;
-    let k = &model.k;
+    let k = &model.system;
     let mut notes = Vec::new();
 
     // -K_G x
@@ -170,12 +169,13 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
         }
     };
     let solve = |b: &[f64], x: &mut [f64]| -> sparse::CgReport {
-        sparse::pcg_prec(k, b, x, &|r, z| amg.apply(r, z), &sparse::CgOptions { tol: 1e-9, max_iter: 2000, deadline: Some(deadline), threads })
+        k.solve(b, x, &sparse::CgOptions { tol: 1e-9, max_iter: 2000, deadline: Some(deadline), threads }, false)
     };
-    let kdot = |x: &[f64], kx: &mut [f64]| sparse::par_mul(k, x, kx, threads);
+    let kdot = |x: &[f64], kx: &mut [f64]| k.mul(x, kx);
 
     // start vector: the static displacement plus a little of everything, projected
-    let mut v: Vec<f64> = (0..dim).map(|i| u[i] + 1e-3 * (((i * 2654435761) % 1999) as f64 / 1999.0 - 0.5) * norm_inf(&u).max(1e-12)).collect();
+    let most = norm_inf(&u).max(1e-12);
+    let mut v: Vec<f64> = (0..dim).map(|i| u[i] + 1e-3 * (((i * 2654435761) % 1999) as f64 / 1999.0 - 0.5) * most).collect();
     project(&model.proj, &mut v);
     let mut kv = vec![0.0; dim];
     kdot(&v, &mut kv);

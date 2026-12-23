@@ -435,6 +435,11 @@ fn recall<T: Clone + 'static>(k: &Key) -> Option<T> {
     got
 }
 
+/// Whether what is under `k` is still there.
+pub(crate) fn remembered<T: Clone + 'static>(k: &Key) -> bool {
+    on() && recall::<T>(k).is_some()
+}
+
 fn remember<T: Clone + Send + Sync + 'static>(k: Key, v: &T, bytes: usize) {
     // (A result cut short by the clock is not one to keep.)
     if ploceus_kernel::budget::spent() {

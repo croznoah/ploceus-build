@@ -517,39 +517,56 @@ struct Surface {
     /// triangle, and a part held where it is asks few.
     fast: bool,
     asked: usize,
-    /// The triangle last found: samples follow edges, so the next one's is mostly close by.
-    last: usize,
-    found: Vec<crate::neartree::Found>,
 }
+
+/// How far a surface is from a point, the triangle nearest it (`END`: none), and where within
+/// reach.
+type Nearest = (f64, u32, Option<(Vec3, usize)>);
 
 impl Surface {
     fn new(m: &Mesh) -> Surface {
-        Surface { plain: crate::tree_of(m), fast: false, asked: 0, last: 0, found: Vec::new() }
+        Surface { plain: crate::tree_of(m), fast: false, asked: 0 }
     }
 
-    /// How far the surface is from `p` (`far`: at least that), and where it is within `reach`:
-    /// the nearest point and its triangle, as `TriTree::nearest_tri` gives them. `near`: the
-    /// triangle last nearest this sample.
-    fn nearest(&mut self, p: Vec3, reach: f64, far: f64, near: &mut u32) -> (f64, Option<(Vec3, usize)>) {
-        let hint = if *near == END { self.last } else { *near as usize };
-        self.asked += 1;
+    /// Of each of the points: how far the surface is (`far`: at least that), and where it is
+    /// within `reach`: the nearest point and its triangle, as `TriTree::nearest_tri` gives
+    /// them. Each with the triangle last nearest it.
+    fn nearest(&mut self, points: &[(usize, Vec3, u32)], reach: f64, far: f64) -> Vec<Nearest> {
+        const RUN: usize = 48;
+        self.asked += points.len();
         self.fast |= self.asked > (self.plain.tris.len() / 8).max(64);
-        if !self.fast {
-            let Some((d, q, t)) = self.plain.nearest_tri_hint(p, far, hint) else { return (far, None) };
-            (*near, self.last) = (t as u32, t);
-            return (d, (d <= reach).then_some((q, t)));
+        let of = |points: &[(usize, Vec3, u32)]| -> Vec<Nearest> {
+            // Samples follow edges, so the next one's triangle is mostly close by.
+            let (mut last, mut found) = (0, Vec::new());
+            points.iter().map(|&(_, p, near)| self.one(p, reach, far, if near == END { last } else { near as usize }, &mut last, &mut found)).collect()
+        };
+        if points.len() < 2 * RUN {
+            return of(points);
         }
-        self.plain.near().nearest(&self.plain.tris, p, far, hint, &mut self.found);
-        let Some(&(d, q, t)) = self.found.first() else { return (far, None) };
-        (*near, self.last) = (t as u32, t);
+        if self.fast {
+            self.plain.near();
+        }
+        let runs: Vec<&[(usize, Vec3, u32)]> = points.chunks(RUN.max(points.len().div_ceil(4 * ploceus_kernel::par::threads()))).collect();
+        ploceus_kernel::par::map(&runs, |r| of(r)).concat()
+    }
+    fn one(&self, p: Vec3, reach: f64, far: f64, hint: usize, last: &mut usize, found: &mut Vec<crate::neartree::Found>) -> Nearest {
+        if !self.fast {
+            let Some((d, q, t)) = self.plain.nearest_tri_hint(p, far, hint) else { return (far, END, None) };
+            *last = t;
+            return (d, t as u32, (d <= reach).then_some((q, t)));
+        }
+        self.plain.near().nearest(&self.plain.tris, p, far, hint, found);
+        let Some(&(d, q, t)) = found.first() else { return (far, END, None) };
+        *last = t;
+        let near = t as u32;
         // (Any within a few nanometres of the nearest are found with it.)
         let least = d - 1e-8;
         if least > reach {
-            return (least, None);
+            return (least, near, None);
         }
         // Several as near (an edge's two sides): the one the plain tree meets first.
-        let (d, q, t) = if self.found.len() == 1 { (d, q, t) } else { self.plain.first_met(p, far.min(d + slack(d)), &self.found).unwrap_or((d, q, t)) };
-        (least, (d <= reach).then_some((q, t)))
+        let (d, q, t) = if found.len() == 1 { (d, q, t) } else { self.plain.first_met(p, far.min(d + slack(d)), found).unwrap_or((d, q, t)) };
+        (least, near, (d <= reach).then_some((q, t)))
     }
 }
 
@@ -715,9 +732,6 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
     let diag = (hi - lo).length().max(1.0);
     let radius = mesh.positions.iter().map(|p| p.length()).fold(0.0, f64::max).max(0.5);
     let spacing = (diag / 30.0).clamp(0.3, 2.0);
-    let mut mov_surface = Surface::new(&mesh);
-    let mov_normals = tri_normals(&mesh);
-    let mov_samples = samples(&mesh, &mov_normals, spacing);
 
     // The fixed parts, as one mesh, each triangle's owner known.
     let mut owners: Vec<Owner> = Vec::new();
@@ -745,9 +759,12 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
             tri_owner.push(o);
         }
     }
-    let mut fix_surface = Surface::new(&world);
-    let fix_normals = tri_normals(&world);
-    let fix_samples = samples(&world, &fix_normals, spacing);
+    let made = |m: &Mesh| {
+        let normals = tri_normals(m);
+        let (samples, surface) = ploceus_kernel::par::both(|| samples(m, &normals, spacing), || Surface::new(m));
+        (surface, normals, samples)
+    };
+    let ((mut mov_surface, mov_normals, mov_samples), (mut fix_surface, fix_normals, fix_samples)) = ploceus_kernel::par::both(|| made(&mesh), || made(&world));
     let (flo, fhi) = crate::mesh_box(&world).unwrap_or((v3(0.0, 0.0, f64::NEG_INFINITY), v3(0.0, 0.0, f64::NEG_INFINITY)));
     // Fixed samples in a grid, to find those near the moving part.
     let h_free = (diag / 3.0).clamp(1.0, 6.0);
@@ -782,6 +799,7 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
     // other side than it was, less what was travelled since.
     let mut travel = 0.0f64;
     let mut mov_seen = vec![Seen::NEVER; mov_samples.list.len()];
+    let mut ask: Vec<(usize, Vec3, u32)> = Vec::new();
     let mut fix_seen = vec![Seen::NEVER; fix_samples.list.len()];
     let far = 2.0 * reach;
 
@@ -816,7 +834,8 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
             }
         };
         let (blo, bhi) = (flo - v3(reach, reach, reach), fhi + v3(reach, reach, reach));
-        for (sm, seen) in mov_samples.list.iter().zip(&mut mov_seen) {
+        ask.clear();
+        for (i, (sm, seen)) in mov_samples.list.iter().zip(&mut mov_seen).enumerate() {
             if seen.beyond(travel, reach) {
                 continue;
             }
@@ -828,8 +847,11 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
                 *seen = Seen { d: reach + (p - p.max(blo).min(bhi)).length(), at: p, travel, ..*seen };
                 continue;
             }
-            let (d, found) = fix_surface.nearest(p, reach, far, &mut seen.tri);
-            *seen = Seen { d, at: p, travel, ..*seen };
+            ask.push((i, p, seen.tri));
+        }
+        for (&(i, p, was), (d, tri, found)) in ask.iter().zip(fix_surface.nearest(&ask, reach, far)) {
+            mov_seen[i] = Seen { d, at: p, travel, tri: if tri == END { was } else { tri } };
+            let sm = &mov_samples.list[i];
             let Some((q, t)) = found else { continue };
             let nt = fix_normals[t];
             let Some((gap, n)) = side(p - q, p.distance(q), nt) else { continue };
@@ -852,6 +874,7 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
             min_whi_z = whi.z;
         }
         let (k0, k1) = (key(wlo - v3(reach, reach, reach)), key(whi + v3(reach, reach, reach)));
+        ask.clear();
         if (k1.0 - k0.0 + 1) * (k1.1 - k0.1 + 1) * (k1.2 - k0.2 + 1) <= 1_000_000 {
             for gx in k0.0..=k1.0 {
                 for gy in k0.1..=k1.1 {
@@ -859,7 +882,7 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
                         let Some(&list) = grid.get(&(gx, gy, gz)) else { continue };
                         for &i in &cells[list] {
                             let i = i as usize;
-                            let seen = &mut fix_seen[i];
+                            let seen = &fix_seen[i];
                             if seen.beyond(travel, reach) {
                                 continue;
                             }
@@ -868,19 +891,22 @@ fn release_now(mut mesh: Mesh, mass_g: f64, com: Vec3, fixed: &[&Fixed], meshes:
                             if seen.beyond_at(fl, reach) {
                                 continue;
                             }
-                            let (d, found) = mov_surface.nearest(fl, reach, far, &mut seen.tri);
-                            *seen = Seen { d, at: fl, travel, ..*seen };
-                            let Some((ql, t)) = found else { continue };
-                            let nl = mov_normals[t];
-                            let Some((gap, nloc)) = side(fl - ql, fl.distance(ql), nl) else { continue };
-                            if gap > 1e-6 && !fix_samples.facing(sm, -mv(&r, nloc)) {
-                                continue;
-                            }
-                            add(Contact { p: c + mv(&r, ql), n: -mv(&r, nloc), gap, owner: tri_owner[sm.tri] }, &mut cts);
+                            ask.push((i, fl, seen.tri));
                         }
                     }
                 }
             }
+        }
+        for (&(i, fl, was), (d, tri, found)) in ask.iter().zip(mov_surface.nearest(&ask, reach, far)) {
+            fix_seen[i] = Seen { d, at: fl, travel, tri: if tri == END { was } else { tri } };
+            let sm = &fix_samples.list[i];
+            let Some((ql, t)) = found else { continue };
+            let nl = mov_normals[t];
+            let Some((gap, nloc)) = side(fl - ql, fl.distance(ql), nl) else { continue };
+            if gap > 1e-6 && !fix_samples.facing(sm, -mv(&r, nloc)) {
+                continue;
+            }
+            add(Contact { p: c + mv(&r, ql), n: -mv(&r, nloc), gap, owner: tri_owner[sm.tri] }, &mut cts);
         }
         if step == 0 {
             if let Some(worst) = cts.iter().filter(|k| k.gap < -0.15).min_by(|a, b| a.gap.total_cmp(&b.gap)) {

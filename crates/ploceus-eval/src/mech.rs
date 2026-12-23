@@ -11,6 +11,7 @@
 
 use ploceus_geom::math::Math;
 use crate::expr::{Args, R};
+use crate::reads::Fp;
 use crate::value::{Shape, ShapeKind, Value};
 use crate::{Ev, Fail, Model, PartModel};
 use ploceus_geom::{Frame, Vec2, Vec3, v2, v3};
@@ -1506,7 +1507,26 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
     use GearKind::*;
     // Order: a worm, rack or ring second.
     let swap = matches!(g1.kind, Worm | Rack | Ring) && !matches!(g2.kind, Worm | Rack | Ring);
-    let ((g1, f1, p1), (g2, f2, p2)) = if swap { ((g2, f2, p2), (g1, f1, p1)) } else { ((g1, f1, p1), (g2, f2, p2)) };
+    // Asked by a check, by the joints, by each of them that has gears: once for the same two.
+    let bodies = [a.0, b.0].map(|i| ev.parts[i].body.is_some().then(|| ev.parts.body(i)));
+    let key = || {
+        let mut h = Fp::new("gears mesh");
+        h.int((a.0 == b.0) as usize).str(a.1).str(b.1);
+        for ((g, f, path), body) in [(&g1, &f1, &p1), (&g2, &f2, &p2)].into_iter().zip(bodies) {
+            h.debug(g).of(f).str(path).key(body.unwrap_or_default());
+        }
+        h.end()
+    };
+    crate::cache::memo(key, || {
+        let (one, two) = ((g1.clone(), f1, p1.clone()), (g2.clone(), f2, p2.clone()));
+        let (one, two) = if swap { (two, one) } else { (one, two) };
+        gears_mesh(ev, a, b, one, two, swap)
+    })
+}
+
+/// [`check_meshes`] of two gears, each with its frame and its name; `swap`: the first is `b`'s.
+fn gears_mesh(ev: &Ev, a: (usize, &str), b: (usize, &str), (g1, f1, p1): (GearSpec, Frame, String), (g2, f2, p2): (GearSpec, Frame, String), swap: bool) -> Result<(bool, String), String> {
+    use GearKind::*;
     let mut bad: Vec<String> = Vec::new();
     let mut facts: Vec<String> = Vec::new();
     let par = f1.z.dot(f2.z).abs();
@@ -1683,8 +1703,8 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
         let (lo, hi) = (alo.max(blo), ahi.min(bhi));
         if lo.x < hi.x && lo.y < hi.y && lo.z < hi.z {
             let mp = ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 };
-            let ta = crate::checks::Bvh::new(ploceus_kernel::tessellate(ba, &mp));
-            let tb = crate::checks::Bvh::new(ploceus_kernel::tessellate(bb, &mp));
+            let ta = crate::checks::cached_bvh(ba, ev.parts.body(a.0), &mp);
+            let tb = crate::checks::cached_bvh(bb, ev.parts.body(b.0), &mp);
             if crate::checks::meshes_may_overlap(&ta, &tb)
                 && let Some((v, _, _)) = sampled_overlap(&ta, &tb, lo, hi)
                 && v > 0.05
@@ -1697,10 +1717,10 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
                 let steps = 12;
                 let mut best = (f64::INFINITY, 0.0);
                 let (ma, mb) = if swap { (&tb, &ta) } else { (&ta, &tb) };
-                let at = |ang: f64| sampled_overlap_turned(ma, mb, lo, hi, 28, Some((fa, ang))).map_or(0.0, |x| x.0);
-                for k in 0..steps {
-                    let ang = pitch * k as f64 / steps as f64;
-                    let got = if k == 0 { v } else { at(ang) };
+                // (What stands still holds the same points at every turn.)
+                let held = Held::new(mb, lo, hi, 28);
+                let at = |angs: Vec<f64>| -> Vec<(f64, f64)> { ploceus_kernel::par::map(&angs, |&ang| (held.shared(ma, fa, ang), ang)) };
+                for (got, ang) in std::iter::once((v, 0.0)).chain(at((1..steps).map(|k| pitch * k as f64 / steps as f64).collect())) {
                     if got < best.0 {
                         best = (got, ang);
                     }
@@ -1708,9 +1728,7 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
                 // Then finer round the best: the middle of the turns that clear.
                 let fine = pitch / steps as f64 / 6.0;
                 let mut clear: Vec<f64> = Vec::new();
-                for j in -6i32..=6 {
-                    let ang = best.1 + fine * j as f64;
-                    let got = at(ang);
+                for (got, ang) in at((-6i32..=6).map(|j| best.1 + fine * j as f64).collect()) {
                     if got < 0.05 {
                         clear.push(ang);
                     }
@@ -1778,31 +1796,49 @@ pub(crate) fn curved_teeth(pm: &PartModel) -> bool {
 /// The space two meshed solids share, sampled on a grid over the box `lo..hi` where both
 /// are: its volume (mm³) and the box of the samples inside both. `None` when no sample is.
 pub(crate) fn sampled_overlap(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: Vec3, hi: Vec3) -> Option<(f64, Vec3, Vec3)> {
-    sampled_overlap_turned(ta, tb, lo, hi, 56, None)
+    sampled_overlap_where(ta, tb, lo, hi, 56, |p| p, |p| p)
 }
 
-/// As `sampled_overlap` on an `n`³ grid, with `a` turned by `turn.1` radians about the z axis of
-/// the frame `turn.0`.
-fn sampled_overlap_turned(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: Vec3, hi: Vec3, n: usize, turn: Option<(Frame, f64)>) -> Option<(f64, Vec3, Vec3)> {
-    let back = |p: Vec3| match turn {
-        Some((fr, a)) => {
-            let q = fr.to_local(p);
-            let (s, c) = (-a).dsin_cos();
-            fr.to_world(v3(c * q.x - s * q.y, s * q.x + c * q.y, q.z))
-        }
-        None => p,
-    };
-    sampled_overlap_where(ta, tb, lo, hi, n, back, |p| p)
+/// The points of an `n`³ grid over a box that are inside a mesh.
+struct Held {
+    points: Vec<Vec3>,
+    /// The volume each stands for.
+    each: f64,
+}
+
+impl Held {
+    fn new(t: &crate::checks::Bvh, lo: Vec3, hi: Vec3, n: usize) -> Held {
+        let step = (hi - lo) / n as f64;
+        let layers: Vec<usize> = (0..n).collect();
+        let points = ploceus_kernel::par::map(&layers, |&i| {
+            let at = |j: usize, k: usize| lo + v3((i as f64 + 0.5) * step.x, (j as f64 + 0.5) * step.y, (k as f64 + 0.5) * step.z);
+            (0..n * n).map(|c| at(c / n, c % n)).filter(|&p| t.holds(p)).collect::<Vec<Vec3>>()
+        });
+        Held { points: points.concat(), each: step.x * step.y * step.z }
+    }
+    /// How much a second mesh shares with it, turned by `angle` radians about the z of `about`.
+    fn shared(&self, t: &crate::checks::Bvh, about: Frame, angle: f64) -> f64 {
+        let (s, c) = (-angle).dsin_cos();
+        let back = |p: Vec3| {
+            let q = about.to_local(p);
+            about.to_world(v3(c * q.x - s * q.y, s * q.x + c * q.y, q.z))
+        };
+        let count = self.points.iter().filter(|&&p| t.holds(back(p))).count();
+        // (As few as in `sampled_overlap_where`.)
+        if count > 2 { (count as f64 * self.each * 10.0).round() / 10.0 } else { 0.0 }
+    }
 }
 
 /// As `sampled_overlap` on an `n`³ grid; `back_a` and `back_b` take a point of the box to where
 /// it is in each mesh as it was made.
 pub(crate) fn sampled_overlap_where(ta: &crate::checks::Bvh, tb: &crate::checks::Bvh, lo: Vec3, hi: Vec3, n: usize, back_a: impl Fn(Vec3) -> Vec3 + Sync, back_b: impl Fn(Vec3) -> Vec3 + Sync) -> Option<(f64, Vec3, Vec3)> {
+    sampled_in_both(lo, hi, n, |p| tb.holds(back_b(p)) && ta.holds(back_a(p)))
+}
+
+/// As `sampled_overlap_where`, of whatever `both` says is in the one and in the other.
+pub(crate) fn sampled_in_both(lo: Vec3, hi: Vec3, n: usize, both: impl Fn(Vec3) -> bool + Sync) -> Option<(f64, Vec3, Vec3)> {
     let size = hi - lo;
     let step = v3(size.x / n as f64, size.y / n as f64, size.z / n as f64);
-    // A skew ray so it does not run along faces or edges of either mesh.
-    let dir = v3(0.5773, 0.6123, 0.5401).normalized();
-    let inside = |t: &crate::checks::Bvh, p: Vec3| t.count_hits(p, dir, 0.0) % 2 == 1;
     // Layer by layer, the layers shared out: each sample stands alone, and a count and a box
     // come out the same in whatever order they are put together.
     let none = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
@@ -1813,7 +1849,7 @@ pub(crate) fn sampled_overlap_where(ta: &crate::checks::Bvh, tb: &crate::checks:
         for j in 0..n {
             for k in 0..n {
                 let p = lo + v3((i as f64 + 0.5) * step.x, (j as f64 + 0.5) * step.y, (k as f64 + 0.5) * step.z);
-                if inside(tb, back_b(p)) && inside(ta, back_a(p)) {
+                if both(p) {
                     count += 1;
                     blo = v3(blo.x.min(p.x), blo.y.min(p.y), blo.z.min(p.z));
                     bhi = v3(bhi.x.max(p.x), bhi.y.max(p.y), bhi.z.max(p.z));

@@ -41,7 +41,7 @@ pub(crate) struct Ahead {
 }
 
 /// Whether anything is worth doing ahead on this thread.
-fn on() -> bool {
+pub(crate) fn on() -> bool {
     ploceus_kernel::par::threads() > 1 && crate::cache::on()
 }
 
@@ -258,7 +258,9 @@ pub(crate) struct Phases {
 }
 
 /// What is done as one piece: the phase it is for, and those it needs something of.
-const PIECES: [(Phase, &[Phase]); 10] = [
+const PIECES: [(Phase, &[Phase]); 11] = [
+    // (The longest first.)
+    (Phase::Simulations, &[Phase::Loads]),
     (Phase::Walls, &[]),
     (Phase::Overlaps, &[]),
     (Phase::Uses, &[]),
@@ -277,24 +279,29 @@ impl Phases {
         if !on() || ploceus_kernel::par::is_spare() {
             return Phases { at, _offer: None };
         }
-        let given = Arc::new((ev.copy(), src.to_string(), file.clone(), units.to_vec(), model.clone(), Setup::here()));
+        // The checks that wait for the loads: those met so far, or (begun early) all there are.
+        let asked = if ev.sim_checks.is_empty() { crate::sim::all_checks(ev, file) } else { ev.sim_checks.iter().map(crate::sim::Deferred::copy).collect() };
+        let given = Arc::new((ev.copy(), src.to_string(), file.clone(), units.to_vec(), model.clone(), Setup::here(), asked));
         let (now, next) = (at.clone(), AtomicUsize::new(0));
         let _offer = ploceus_kernel::par::offer(move || {
             loop {
                 let (phase, with) = *PIECES.get(next.fetch_add(1, Ordering::Relaxed))?;
                 if phase as usize <= now.load(Ordering::Relaxed)
+                    || (given.6.is_empty() && phase == Phase::Simulations)
                     || (given.0.parts.len() < 2 && matches!(phase, Phase::Overlaps | Phase::Gaps | Phase::Locked | Phase::Motion | Phase::Loops))
                 {
                     continue;
                 }
                 let given = given.clone();
                 return Some(Box::new(move || {
-                    let (ev, src, file, units, model, setup) = &*given;
+                    let (ev, src, file, units, model, setup, asked) = &*given;
                     setup.run(|| {
                         let mut ev = ev.copy();
                         // Do not run the report builder ten times. Independent
                         // queries can start directly on the finished parts.
-                        if phase == Phase::Gaps {
+                        if phase == Phase::Simulations {
+                            crate::sim::rehearse(&mut ev, file, asked);
+                        } else if phase == Phase::Gaps {
                             crate::gaps(&ev);
                         } else if phase == Phase::Overlaps {
                             crate::overlaps(&mut ev, file);

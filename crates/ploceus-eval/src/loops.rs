@@ -686,7 +686,7 @@ fn solve_to(model: &crate::Model, l: &Loop, j: &Joint, value: f64, asked: f64) -
     let conv = |j: &Joint, v: f64| if j.turns() { v.to_radians() } else { v };
     let target = conv(j, value);
     let steps = ((value.abs() / if j.turns() { 2.0 } else { 0.5 }).ceil() as usize).clamp(4, 180);
-    let sw = b.mech.sweep(b.drive, 0.0, target, &SweepSettings { steps, mesh_every: usize::MAX, ..SweepSettings::default() });
+    let sw = crate::kin::sweep(&b.mech, b.drive, 0.0, target, &SweepSettings { steps, mesh_every: usize::MAX, ..SweepSettings::default() });
     let Some(last) = sw.samples.last() else {
         return Err(format!("the loop through `{driver}` cannot be put together as built: {}", sw.warnings.first().cloned().unwrap_or_else(|| "the joints do not close".into())));
     };

@@ -17,7 +17,8 @@ use super::{Answer, Climate, Cx, Res, named, positional, pt, r1};
 use ploceus_geom::{Vec3, v3};
 use ploceus_lang::units::{Dim, trim};
 use ploceus_sim::airflow::{self, BranchKind, Network};
-use std::collections::HashMap;
+use ploceus_sim::regions::Regions;
+use std::collections::{BTreeMap, HashMap};
 
 /// Openings up to twice this across (mm) count as vents.
 const CLOSE: f64 = 8.0;
@@ -356,53 +357,27 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
             }
         }
     }
-    // The room: flood from the grid's edge through cells the closing left empty.
-    const UNSET: u32 = u32::MAX;
-    const ROOM: u32 = u32::MAX - 1;
-    let mut air = vec![UNSET; g.len()];
+    // The room is what reaches the grid's edge through cells the closing left empty; the other
+    // empty cells are inside spaces.
+    const UNSET: u32 = Regions::NONE;
+    const ROOM: u32 = Regions::ROOM;
+    let regions = Regions::new(g.n, |c| !closed[c]);
+    let air = regions.cells(g.len());
     let mut stack = Vec::new();
-    for c in 0..g.len() {
-        let [i, j, k] = g.ijk(c);
-        if (i == 0 || j == 0 || k == 0 || i + 1 == g.n[0] || j + 1 == g.n[1] || k + 1 == g.n[2]) && !closed[c] {
-            air[c] = ROOM;
-            stack.push(c);
-        }
-    }
-    while let Some(c) = stack.pop() {
-        for (d, _) in g.neighbours(c).into_iter().flatten() {
-            if !closed[d] && air[d] == UNSET {
-                air[d] = ROOM;
-                stack.push(d);
+    let mut spaces: Vec<(Vec<(u32, u32)>, Vec3, Vec3)> = vec![(Vec::new(), v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY)); regions.count];
+    for (&(from, to), &of) in regions.runs.iter().zip(&regions.of) {
+        if of != ROOM {
+            let (runs, l, h) = &mut spaces[of as usize];
+            runs.push((from, to));
+            for p in [g.centre(from as usize), g.centre(to as usize - 1)] {
+                *l = l.min(p);
+                *h = h.max(p);
             }
         }
     }
-    // Inside spaces: empty cells the room does not reach.
-    let mut spaces: Vec<(Vec<usize>, Vec3, Vec3)> = Vec::new();
-    for c in 0..g.len() {
-        if closed[c] || air[c] != UNSET {
-            continue;
-        }
-        let id = spaces.len() as u32;
-        let mut cells = Vec::new();
-        air[c] = id;
-        stack.push(c);
-        while let Some(a) = stack.pop() {
-            cells.push(a);
-            for (d, _) in g.neighbours(a).into_iter().flatten() {
-                if !closed[d] && air[d] == UNSET {
-                    air[d] = id;
-                    stack.push(d);
-                }
-            }
-        }
-        let (mut l, mut h) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
-        for &a in &cells {
-            let p = g.centre(a);
-            l = l.min(p);
-            h = h.max(p);
-        }
-        let half = v3(cell, cell, cell) * 0.5;
-        spaces.push((cells, l - half, h + half));
+    let half = v3(cell, cell, cell) * 0.5;
+    for (_, l, h) in &mut spaces {
+        (*l, *h) = (*l - half, *h + half);
     }
     // Openings: cells the closing filled, grouped, that touch an inside space and the room.
     let plug: Vec<bool> = (0..g.len()).map(|c| closed[c] && !solid[c]).collect();
@@ -419,7 +394,7 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
         let mut insides: HashMap<u32, Vec<usize>> = HashMap::new();
         let mut room = false;
         let mut by_axis = [0usize; 3];
-        let mut walls: HashMap<u16, usize> = HashMap::new();
+        let mut walls: BTreeMap<u16, usize> = BTreeMap::new();
         // Cells of the opening next to the room (a wide opening's area is these, seen along it).
         let mut at_room: Vec<usize> = Vec::new();
         while let Some(a) = stack.pop() {
@@ -491,21 +466,22 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
     let mut enclosures = Vec::new();
     let mut space_cells = Vec::new();
     let mut index_of: HashMap<usize, usize> = HashMap::new();
-    for (si, (cells, l, h)) in spaces.iter().enumerate() {
-        let volume = cells.len() as f64 * cell.powi(3);
+    for (si, (runs, l, h)) in spaces.iter().enumerate() {
+        let volume = runs.iter().map(|r| (r.1 - r.0) as usize).sum::<usize>() as f64 * cell.powi(3);
         // A crumb of air between two parts is not an enclosure.
         if volume < 2000.0 {
             continue;
         }
         index_of.insert(si, enclosures.len());
-        space_cells.push(cells.clone());
+        space_cells.push(runs.iter().flat_map(|r| r.0 as usize..r.1 as usize).collect());
         // The part whose walls hold it: the one owning most solid cells next to its air.
-        let mut count: HashMap<u16, usize> = HashMap::new();
-        for &a in cells {
-            for (d, _) in g.neighbours(a).into_iter().flatten() {
-                if solid[d] {
-                    *count.entry(owner[d]).or_default() += 1;
-                }
+        // (No inside space reaches the grid's edge: every cell has all its neighbours.)
+        let mut count: BTreeMap<u16, usize> = BTreeMap::new();
+        for &(from, to) in runs {
+            let (from, to, layer) = (from as usize, to as usize, g.n[0] * g.n[1]);
+            let ends = [from - 1..from, to..to + 1];
+            for beside in ends.into_iter().chain([-(layer as isize), -(g.n[0] as isize), g.n[0] as isize, layer as isize].map(|by| from.wrapping_add_signed(by)..to.wrapping_add_signed(by))) {
+                owner[beside].iter().filter(|&&o| o != u16::MAX).for_each(|&o| *count.entry(o).or_default() += 1);
             }
         }
         let w = count.into_iter().max_by_key(|x| x.1).map(|x| x.0).unwrap_or(0) as usize;

@@ -316,8 +316,8 @@ pub(crate) fn unknown(ev: &Ev, j: &Joint) -> bool {
 fn clashing_phase(ev: &Ev, driven: usize, leader: Option<usize>, j: &Joint, teeth: u32, leader_turn: Option<(&Joint, f64)>) -> Option<Option<f64>> {
     let (Some(a), Some(b)) = (ev.parts[driven].body.as_ref(), leader.and_then(|l| ev.parts[l].body.as_ref())) else { return None };
     let mp = ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 };
-    let tb = crate::checks::Bvh::new(ploceus_kernel::tessellate(b, &mp));
-    let ta = crate::checks::Bvh::new(ploceus_kernel::tessellate(a, &mp));
+    let tb = crate::checks::cached_bvh(b, crate::reads::body_key(b), &mp);
+    let ta = crate::checks::cached_bvh(a, crate::reads::body_key(a), &mp);
     let hinge = Joint { kind: JointKind::Hinge, lead: 0.0, ..j.clone() };
     let lpose = leader_turn.map_or(ploceus_geom::Frame::WORLD, |(lj, t)| Joint { kind: JointKind::Hinge, lead: 0.0, ..lj.clone() }.pose(t));
     let clash = |deg: f64| crate::checks::meshes_may_overlap_posed(&ta, &hinge.pose(deg), &tb, &lpose);
@@ -793,7 +793,7 @@ pub(crate) fn sweep(mech: &Mechanism, drive: usize, from: f64, to: f64, set: &Sw
 /// [`sweep`] on one `solved` before without its meshes (the same joints, range and steps): only
 /// what runs into what is worked out.
 pub(crate) fn sweep_on(mech: &Mechanism, drive: usize, from: f64, to: f64, set: &SweepSettings, solved: Option<&ploceus_sim::kinematics::Sweep>) -> std::sync::Arc<ploceus_sim::kinematics::Sweep> {
-    static SWEPT: crate::kept::Kept<ploceus_sim::kinematics::Sweep> = crate::kept::Kept::new(64);
+    static SWEPT: crate::kept::Kept<ploceus_sim::kinematics::Sweep> = crate::kept::Kept::new(192);
     let mut k = crate::kept::Key::new(3);
     let mesh = |k: &mut crate::kept::Key, m: &Option<ploceus_sim::dynamics::TriMesh>| match m {
         Some(m) => k.mesh(&m.positions, &m.triangles),

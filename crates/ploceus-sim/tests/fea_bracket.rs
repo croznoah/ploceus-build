@@ -100,6 +100,8 @@ fn a_short_budget_refuses_or_gives_the_same_answer() {
             }
         }
     }
-    // the 1 ms budget cannot be met (the solver checks its clock after 8 iterations)
-    assert!(refused >= 1);
+    // A fast machine does this one within the second that even the shortest budget gets; nothing
+    // does this one.
+    let r = solve(&bracket(FeaOptions { initial_tets: 150_000, ..opts(Duration::from_millis(1)) }));
+    assert!(refused >= 1 || matches!(r, Err(FeaError::OutOfTime { .. } | FeaError::Mesh(ploceus_sim::tetmesh::MeshError::Budget { .. }))), "{:?}", r.map(|r| r.stats));
 }

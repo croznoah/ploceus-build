@@ -11,11 +11,13 @@ pub mod material;   // printed-material table (orthotropic, S-N, creep, thermal)
 pub mod tetmesh;    // tetrahedral mesher from a closed triangle mesh
 pub mod fea;        // linear static FEA, quadratic tets, sparse solver, adaptive refinement
 pub mod sparse;     // sparse matrices, preconditioned CG, Lanczos/eigen
+pub mod multigrid;  // the FEA solver's preconditioner and the solver around it
 pub mod reduced;    // beams/plates/shells found from geometry: fast deflection/stress
 pub mod buckling;   // linear eigenvalue buckling
 pub mod fatigue;    // cycles to failure from S-N tables
 pub mod creep;      // creep under constant load over time
 pub mod fasteners;  // pull-out, bearing, inserts, thread stripping, snap/hinge strain
+pub mod regions;    // connected regions of a grid of cells, for the thermal and airflow solvers
 pub mod thermal;    // steady heat conduction
 pub mod airflow;    // network model of openings, ducts and fans
 pub mod airflow_cfd; // coarse potential-flow CFD of an enclosure's air, on request

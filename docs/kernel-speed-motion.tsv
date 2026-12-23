@@ -1,0 +1,378 @@
+set	design	engines cold before (ms)	after	engines after an edit before	after	whole build cold before	after	whole rebuild before	after
+development	agent-eval/runs/mo1-motion/m1-flapping-bird.weave	829	130	798	136	1136	434	890	226
+development	agent-eval/runs/mo1-motion/m3-rack-door.weave	61	38	75	40	576	581	555	547
+development	agent-eval/runs/mo1-motion/m4-gripper.weave	132	61	7	5	285	241	507	500
+development	agent-eval/runs/mo1-motion/m5-turntable.weave	598	103	208	85	1016	526	592	474
+development	agent-eval/runs/mo2-motion-again/m8-walker.weave	2814	257	2948	266	5769	3253	5926	3378
+development	agent-eval/runs/opus0-base-F/n-drawer-unit.weave	199	103	183	106	313	247	288	213
+development	agent-eval/runs/q4-recheck/n-gearbox.weave	299	176	76	51	427	308	119	98
+development	agent-eval/runs/q4-recheck/n-vibe-toy.weave	453	205	481	203	590	316	600	306
+development	agent-eval/runs/u1-unseen/u5-flip-spout.weave	374	235	236	106	438	301	267	142
+development	agent-eval/runs/u5-unseen-5/u19-monitor-shelf.files/scratch/strip.weave	1219	233	1218	218	1230	245	1227	228
+development	agent-eval/runs/u7-unseen-7/u30-thermostat-case.weave	306	187	336	217	489	353	414	299
+development	agent-eval/runs/u7-unseen-7/u31-geneva-drive.weave	140	141	135	141	226	226	226	220
+development	agent-eval/runs/u8-unseen-8/u34-cable-chain.weave	146	42	137	39	173	76	170	67
+development	agent-eval/runs/u8-unseen-8/u36-planetary-winder.weave	170	136	107	106	478	445	229	226
+development	corpus/attempts/267677e51625fb19/design.weave	841	76	776	96	1144	389	888	197
+development	corpus/attempts/3037214b45488ba7/design.weave	6723	842	6757	867	7051	1183	6909	1021
+development	corpus/attempts/61ebdb9c419a830b/design.weave	182	49	187	47	242	103	220	80
+development	corpus/attempts/7b200c31743a996d/design.weave	37	26	35	22	570	557	469	464
+development	corpus/attempts/84cfdb96d965c0a6/design.weave	2317	504	21	10	2773	919	199	170
+development	corpus/new/hook_wall.weave	532	134	562	134	536	138	565	137
+development	corpus/new/shelf_bracket.weave	1102	213	1044	208	1109	221	1048	212
+development	corpus/physical/snap_coupon.weave	2	2	2	2	7	6	5	5
+development	corpus/runs/x7/x-pulley.weave	7	8	12	11	24	22	26	27
+development	examples/cantilever_hook.weave	0	0	0	0	4	4	3	2
+development	examples/clamped_plate.weave	0	0	0	0	5	4	3	3
+development	examples/column.weave	0	0	0	0	1	1	0	0
+development	examples/four_bar.weave	14	11	1	2	16	13	2	2
+development	examples/hinged_box.weave	84	55	83	59	92	64	86	60
+development	examples/loaded_bracket.weave	4	4	3	6	15	15	12	13
+development	examples/mechanisms.weave	2	2	0	0	145	142	53	52
+development	examples/optimize_hook.weave	0	0	412	109	4	3	415	111
+development	examples/pressure_tube.weave	4	4	3	4	8	8	6	6
+development	examples/soap_dish.weave	49	39	49	39	58	49	56	47
+development	examples/vented_enclosure.weave	131	58	129	59	145	70	139	68
+development	u18-crank-rocker.weave	83	69	83	64	108	93	103	86
+development	u23-hinged-case.weave	45	50	46	45	84	80	82	77
+development	u27-slider-crank.weave	42	41	45	37	55	56	56	50
+development	u30-planetary.weave	502	238	100	39	576	320	146	76
+development	u32-thread-bottle.weave	29	45	33	45	596	530	167	174
+development	u35-colander.weave	6	7	13	12	1146	1142	1175	1139
+development	u37-rod-bracket.weave	967	246	756	208	981	259	764	218
+development	u38-led-driver-box.weave	132	55	129	60	172	94	156	93
+development	u39-drainer-tray.weave	23	20	22	20	36	32	34	31
+development	u40-desk-lamp.weave	326	100	309	177	468	325	434	301
+new, first	s01-barrier-arm.weave	16	16	25	26	24	25	32	32
+new, first	s02-click-wheel.weave	31	24	20	11	43	36	26	19
+new, first	s03-slide-bolt.weave	34	25	39	34	64	53	66	64
+new, first	s04-needle-valve.weave	97	34	99	37	726	726	719	695
+new, first	s05-ball-mount.weave	249	135	227	112	293	177	254	140
+new, first	s06-hour-train.weave	510	368	567	295	1195	1005	1106	802
+new, first	s07-worm-hoist.weave	242	138	273	147	710	565	720	590
+new, first	s08-bevel-whisk.weave	1206	889	27	21	2111	1788	38	31
+new, first	s09-epicyclic-stirrer.weave	314	191	176	47	499	361	295	163
+new, first	s10-parting-doors.weave	77	25	11	7	114	69	32	38
+new, first	s11-roller-conveyor.weave	926	252	958	260	942	268	968	268
+new, first	s12-tapping-cams.weave	86	39	75	30	110	65	92	48
+new, first	s13-geneva-counter.weave	74	54	77	57	100	83	99	77
+new, first	s14-toggle-press.weave	180	107	191	95	206	130	201	109
+new, first	s15-boxer-engine.weave	335	153	353	143	369	188	368	160
+new, first	s16-peg-rail.weave	94	71	24	15	159	125	29	18
+new, first	s17-swan-bracket.weave	998	155	960	151	1010	170	971	163
+new, first	s18-gate-hook.weave	977	189	675	165	1027	241	728	214
+new, first	s19-bench-dog-clamp.weave	882	150	827	144	899	165	839	158
+new, first	s20-bench-leg.weave	7030	941	5626	636	7057	979	5650	663
+new, first	s21-spray-tank.weave	4073	539	2825	483	4108	572	2845	503
+new, first	s22-meter-case.weave	6782	1539	7227	1563	6807	1564	7245	1581
+new, first	s23-tea-cosy-ring.weave	223	76	260	69	271	154	307	140
+new, first	s24-router-cabinet.weave	152	55	153	55	273	163	248	145
+new, first	s25-grow-light.weave	652	540	707	572	676	565	722	592
+new, first	s26-tipping-sprouter.weave	73	37	69	54	90	64	89	75
+new, first	s27-trolley-wheel.weave	10	6	11	8	28	23	17	14
+new, first	s28-spotting-stand.weave	880	200	849	188	908	224	865	205
+new, first	s29-jib-crane.weave	974	204	897	204	1060	307	924	227
+new, first	s30-egg-incubator.weave	2429	506	316	105	2476	560	342	130
+new, second	barrow_wheel_hub.weave	243	109	198	112	296	179	210	124
+new, second	blind_winder.weave	430	212	470	228	910	726	965	712
+new, second	camp_cup_sleeve.weave	113	47	120	53	208	160	212	152
+new, second	dock_cleat.weave	587	121	563	111	597	132	570	119
+new, second	film_counter.weave	157	52	177	52	220	117	235	109
+new, second	glue_clamp_frame.weave	724	137	813	136	734	146	820	143
+new, second	hand_whisk.weave	1274	774	1181	654	2264	1749	2138	1632
+new, second	hobby_cross_slide.weave	292	113	59	28	333	149	64	33
+new, second	marble_dispenser.weave	181	97	161	84	393	238	346	198
+new, second	nas_bay_box.weave	601	503	656	559	655	558	699	602
+new, second	nut_cracker.weave	1555	273	152	43	1604	317	174	63
+new, second	pedal_bin.weave	77	26	68	25	102	46	82	36
+new, second	plane_sled.weave	1079	203	1141	195	1088	211	1148	202
+new, second	pond_winch.weave	1110	220	640	156	1178	300	663	176
+new, second	radiator_key.weave	3822	682	2927	593	3836	693	2937	602
+new, second	seedling_tray.weave	23	24	28	23	45	46	46	42
+new, second	ski_peg.weave	1068	160	920	149	1074	165	926	153
+new, second	sump_filter_cap.weave	1257	215	1653	263	1315	266	1678	297
+new, second	window_prop.weave	671	166	1	1	677	173	2	2
+new, second	woodpecker_toy.weave	146	54	139	56	168	76	145	65
+repository, not used before	near.weave	582	111	214	86	1022	544	604	469
+repository, not used before	bracket.weave	1	1	1	1	28	28	22	26
+repository, not used before	m18.3.weave	2132	1865	2226	1777	5088	4588	4275	3685
+repository, not used before	wk_hub_na.weave	37	90	31	79	2949	2949	2186	2126
+repository, not used before	u14-desk-grommet.weave	3	0	1	4	72	63	65	61
+repository, not used before	cable_clip.weave	0	0	0	0	6	8	4	6
+repository, not used before	fits_04.weave	2	2	3	1	24	25	24	21
+repository, not used before	ring.weave	117	122	15	18	138	146	23	25
+repository, not used before	wk_tap.weave	1070	251	1157	262	3536	2800	2916	2061
+repository, not used before	03_gearbox.weave	52	23	19	15	144	129	73	71
+repository, not used before	first.weave	76	74	56	53	158	158	90	87
+repository, not used before	agent-eval/runs/nb5/n-tray-lid.weave	25	22	24	22	39	37	36	34
+repository, not used before	agent-eval/runs/mo2-motion-again/m8-walker.steps/1/e.weave	468	125	471	126	3386	3138	3485	3165
+repository, not used before	agent-eval/runs/u1-unseen/u4-pan-tilt.weave	3	1	4	1	34	34	24	22
+repository, not used before	agent-eval/refs2/toy/design.weave	43	12	42	11	57	30	53	25
+repository, not used before	examples/designs/kitten.weave	41	32	32	23	90	76	72	58
+repository, not used before	agent-eval/runs/mf-X/mf-desk.2.weave	0	0	0	0	2	2	0	0
+repository, not used before	agent-eval/runs/nb8/n-pill-box.weave	134	42	130	44	150	58	139	52
+repository, not used before	agent-eval/runs/mo2-motion-again/m8-walker.steps/1/d2.weave	32	21	90	15	4005	4026	3504	3500
+repository, not used before	walker.weave	1130	262	1146	263	3659	2763	2968	2104
+repository, not used before	jack.weave	4007	600	3672	567	4062	661	3700	596
+repository, not used before	rack.weave	83	81	0	1	93	92	2	2
+repository, not used before	agent-eval/runs/v18-reg/collar.weave	0	0	0	0	10	10	9	8
+repository, not used before	agent-eval/runs/hard3-fh-v3-med/n-vibe-succulent.weave	0	0	0	0	232	233	205	206
+repository, not used before	examples/designs/terrace.weave	1	1	0	1	107	111	81	92
+repository, not used before	agent-eval/runs/u2-unseen-2/u8-pill-wheel.weave	17	2	0	0	426	418	401	396
+repository, not used before	agent-eval/runs/hb1-opus/h-edit-bracket.weave	0	0	0	0	8	10	7	9
+repository, not used before	jam.weave	2194	2225	2472	2543	7340	7276	6807	6666
+repository, not used before	agent-eval/runs/u3-unseen-3/u11-cable-reel.weave	48	28	40	20	87	59	51	29
+repository, not used before	fourbar.weave	18	12	1	1	23	17	4	4
+repository, not used before	agent-eval/runs/u4-unseen-4/u16-tablet-kickstand.weave	128	118	126	100	136	130	132	108
+repository, not used before	agent-eval/runs/mo1-motion/m5-turntable.steps/1/fast.weave	186	95	209	73	673	589	661	538
+repository, not used before	agent-eval/runs/hb4-sonnet-review/h-gears.1.weave	0	0	0	0	14	14	1	1
+repository, not used before	agent-eval/runs/nb27/n-junk-phone-edit.weave	5	5	5	5	402	389	302	308
+repository, not used before	u06-broom-clip.weave	0	0	0	0	18	14	16	13
+repository, not used before	agent-eval/runs/use2/u-tablet-stand.weave	3	3	4	3	7	7	7	6
+repository, not used before	crates/ploceus-eval/std/motors.weave	0	0	0	0	6	8	4	10
+repository, not used before	orrery-gear.weave	4875	75	2111	1468	7834	3088	4935	4308
+repository, not used before	crates/ploceus-eval/std/bearings.weave	0	0	0	0	20	21	12	12
+repository, not used before	hinge_pin.weave	10	13	11	11	21	23	19	19
+repository, not used before	screw.weave	698	150	613	153	3438	2883	2710	2252
+repository, not used before	over.weave	66	37	74	44	619	681	561	529
+repository, not used before	mix2.weave	0	0	0	0	0	0	0	0
+repository, not used before	caster.weave	55	38	49	40	117	99	73	58
+repository, not used before	agent-eval/runs/opus1-F/napkin.weave	11	7	12	9	60	56	56	55
+repository, not used before	m5.weave	2227	2121	2364	2038	5024	4791	4407	3943
+repository, not used before	agent-eval/runs/hb6-sonnet/h-gears.weave	1	0	0	0	17	18	14	12
+repository, not used before	pencil_cup.weave	9	9	6	9	21	23	18	21
+repository, not used before	sensorbox.weave	86	92	67	74	199	199	111	121
+repository, not used before	u34-watering-can.weave	3	4	3	3	684	714	626	625
+repository, not used before	agent-eval/runs/mo2-motion-again/m8-walker.steps/1/c1.weave	1547	1507	1707	1554	4632	4511	4169	4089
+repository, not used before	agent-eval/runs/mo2-motion-again/m8-walker.steps/1/b1.weave	1179	205	1300	212	3906	3394	3390	2808
+repository, not used before	motor.weave	107	65	80	57	263	214	212	185
+repository, not used before	agent-eval/runs/mf-X/mf-cabinet.1.weave	0	0	0	0	1	1	0	0
+repository, not used before	lead.weave	14	2	11	1	32	18	21	12
+repository, not used before	comp.weave	3	0	3	0	566	559	558	546
+repository, not used before	agent-eval/runs/x5/x-clip.weave	0	0	0	0	8	8	6	6
+repository, not used before	u29-screw-clamp.weave	7	8	8	7	22	24	22	21
+repository, not used before	limit.weave	1	1	2	0	13	14	9	8
+repository, not used before	crates/ploceus-eval/std/electronics.weave	0	0	0	0	9	9	8	5
+repository, not used before	compound.weave	3	1	2	1	20	20	6	4
+repository, not used before	dock-refined.weave	2	1	0	1	110	111	84	92
+repository, not used before	train.weave	12	13	3	1	30	29	9	6
+repository, not used before	agent-eval/runs/q3-unique-motion/n-enc-hinge.files/parts/box.weave	21	19	19	19	63	72	35	37
+repository, not used before	agent-eval/runs/u2-unseen-2/u9-bag-clip.weave	15	20	17	16	30	32	31	26
+repository, not used before	agent-eval/runs/q3-unique-motion/b-glasses-case.weave	26	24	19	26	50	46	40	45
+repository, not used before	agent-eval/runs/u4-unseen-4/u18-spice-shaker.weave	57	74	79	63	482	487	333	317
+repository, not used before	wormdoc.weave	8	1	4	1	192	175	180	183
+repository, not used before	agent-eval/runs/mo2-motion-again/m8-walker.steps/1/a0.weave	28	29	25	12	4026	4002	3480	3506
+repository, not used before	w.weave	1224	236	547	84	1499	530	590	131
+repository, not used before	u26-pan-tilt.weave	11	4	8	3	31	28	28	24
+repository, not used before	tt3.weave	4793	755	2695	486	5301	1334	3047	799
+repository, not used before	agent-eval/runs/mo2-motion-again/m6-orrery.weave	4850	135	5392	197	7815	3075	8183	3207
+repository, not used before	hook_load.weave	0	0	0	0	5	5	3	3
+repository, not used before	agent-eval/runs/nb26/n-vibe-headphone.weave	0	0	0	0	940	946	461	470
+repository, not used before	dice_box.weave	11	8	11	7	18	15	17	11
+repository, not used before	mixed.weave	40	33	14	17	49	43	17	20
+repository, not used before	agent-eval/runs/u7-unseen-7/u28-cam-clamp.weave	92	94	94	86	422	408	428	428
+repository, not used before	agent-eval/refs2/gearbox/design.weave	44	37	38	42	82	73	76	76
+repository, not used before	crates/ploceus-eval/std/motion.weave	0	0	0	0	8	6	10	5
+repository, not used before	phone_stand.weave	0	0	0	0	7	6	6	6
+repository, not used before	wk_hub.weave	1757	320	1774	309	4896	3138	4083	2335
+repository, not used before	agent-eval/runs/nb26/n-charge-dock.weave	28	26	25	22	287	253	254	252
+repository, not used before	agent-eval/runs/u5-unseen-5/u21-scissor-lift.weave	103	53	0	0	139	89	6	8
+repository, not used before	vise.weave	705	170	708	151	3320	2825	2839	2355
+repository, not used before	agent-eval/runs/u5-unseen-5/u19-monitor-shelf.steps/1/design.weave	7798	2090	8672	2138	7815	2104	8686	2150
+repository, not used before	agent-eval/runs/u3-unseen-3/u12-soap-dish.weave	0	0	0	0	383	396	3	2
+repository, not used before	geo.weave	131	57	106	47	421	317	289	213
+repository, not used before	mates.weave	643	99	724	161	3430	3081	2852	2266
+repository, not used before	examples/rounded_gears.weave	0	0	0	0	158	161	58	69
+repository, not used before	crates/ploceus-eval/std/fasteners.weave	0	0	0	0	6	3	5	2
+repository, not used before	clash.weave	1081	248	667	253	1654	740	1241	684
+repository, not used before	crates/ploceus-eval/std/structure.weave	0	0	0	0	20	20	11	11
+repository, not used before	agent-eval/runs/u4-unseen-4/u15-toothbrush-cup.weave	6	3	1	1	609	541	4	4
+repository, not used before	u25-motor-gearbox.weave	308	107	80	86	1212	910	797	751
+repository, not used before	gear_pair2.weave	0	0	0	0	18	19	0	0
+repository, not used before	picase.weave	147	69	132	65	405	328	306	244
+repository, not used before	agent-eval/runs/u7-unseen-7/u31-geneva-drive.steps/1/design.weave	115	107	115	109	174	171	169	169
+repository, not used before	agent-eval/runs/nb5/n-marble-run.weave	326	167	308	155	358	198	315	163
+repository, not used before	agent-eval/runs/u4-unseen-4/u17-battery-door.weave	27	9	21	12	45	34	40	31
+repository, not used before	agent-eval/runs/q3-unique-motion/n-fidget.weave	61	32	62	37	87	57	83	60
+repository, not used before	agent-eval/runs/bb0/n-bike-box.weave	13	7	12	10	63	57	48	45
+repository, not used before	anti.weave	1	1	1	0	14	14	9	8
+repository, not used before	agent-eval/runs/u6-unseen-6/u24-lamp-arm.weave	133	128	56	57	357	343	257	245
+repository, not used before	u28-rack-drive.weave	368	355	0	0	459	457	7	7
+repository, not used before	gearbox.weave	110	16	515	389	379	308	1264	1149
+repository, not used before	planet.weave	9	4	3	1	27	23	12	11
+repository, not used before	examples/gear_pair/design.weave	0	0	0	0	27	29	0	0
+repository, not used before	agent-eval/runs/hb2-opus/h-mug.weave	1	0	0	0	63	52	48	49
+repository, not used before	examples/shaft_bracket.weave	1	1	1	1	7	8	5	5
+corpus	corpus/attempts/013a1f0230cef080/design.weave	10	11	6	7	24	23	19	18
+corpus	corpus/attempts/026877f2bf1b866b/design.weave	5	4	4	4	29	25	23	23
+corpus	corpus/attempts/02d1cea612ab9e15/design.weave	9	9	6	9	30	26	22	25
+corpus	corpus/attempts/0427b1ee25b5e116/design.weave	156	125	102	74	219	189	144	118
+corpus	corpus/attempts/058a39244e50bf1c/design.weave	22853	2438	14921	2126	25331	5174	16711	3934
+corpus	corpus/attempts/058c00cee692c1d4/design.weave	81	44	92	58	600	724	566	556
+corpus	corpus/attempts/069872535cd8709f/design.weave	4	4	4	4	13	12	11	11
+corpus	corpus/attempts/06b1c4b98c2a0749/design.weave	2	1	2	2	71	71	66	66
+corpus	corpus/attempts/0728b0b72ca63369/design.weave	0	0	0	15	222	236	251	588
+corpus	corpus/attempts/0bbdd616274e3497/design.weave	9	8	8	7	14	13	12	10
+corpus	corpus/attempts/0bdf866a9ffff1c8/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/0c20690fe723b24a/design.weave	3	6	5	3	11	12	11	8
+corpus	corpus/attempts/0cab18f86a423077/design.weave	4	3	4	3	376	385	346	365
+corpus	corpus/attempts/0ffaf31e6cb8f26e/design.weave	4	4	4	3	98	97	96	96
+corpus	corpus/attempts/1156e9ccc5a413c9/design.weave	1	1	1	1	46	46	40	46
+corpus	corpus/attempts/14476e398fd7cdb3/design.weave	0	0	0	0	2	2	1	1
+corpus	corpus/attempts/1521fdd2407487f0/design.weave	176	39	186	46	232	93	217	80
+corpus	corpus/attempts/15c1bc3791315088/design.weave	390	170	346	144	865	673	798	593
+corpus	corpus/attempts/17a8a7b0f48388ea/design.weave	3	5	4	5	276	272	266	272
+corpus	corpus/attempts/17f84eeb0ba18d1e/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/1a17795bcb7938a7/design.weave	7	7	8	6	60	58	58	58
+corpus	corpus/attempts/1a91cc5b1ab2d513/design.weave	15	13	9	11	115	122	100	100
+corpus	corpus/attempts/1c633a16fccdea11/design.weave	4	2	2	2	66	60	59	59
+corpus	corpus/attempts/1d5483f9e5106796/design.weave	3	5	3	3	61	55	54	53
+corpus	corpus/attempts/1ddf21f5302f4506/design.weave	5	5	4	5	220	219	212	213
+corpus	corpus/attempts/22553cffe69a5541/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/22bac745cffeca2e/design.weave	0	0	0	0	16	19	18	19
+corpus	corpus/attempts/22f09ab557c0be16/design.weave	6	4	4	5	317	251	304	353
+corpus	corpus/attempts/235e07c5b52cf4f4/design.weave	12	10	10	7	32	34	30	23
+corpus	corpus/attempts/238090248b40b856/design.weave	10	8	53	30	178	225	117	95
+corpus	corpus/attempts/244902a37fbf8e9c/design.weave	0	0	0	1	62	60	48	49
+corpus	corpus/attempts/25e1c933f05027f3/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/25fa88a9c842bc00/design.weave	0	0	0	0	5	5	3	3
+corpus	corpus/attempts/267677e51625fb19/design.weave	838	79	781	105	1130	372	890	207
+corpus	corpus/attempts/29e618e441a1f50f/design.weave	0	0	0	0	9	8	10	8
+corpus	corpus/attempts/2c332b69405f2851/design.weave	12	11	11	8	32	31	26	23
+corpus	corpus/attempts/2d8da0a60506261f/design.weave	2	2	2	2	74	78	60	63
+corpus	corpus/attempts/3037214b45488ba7/design.weave	6666	807	6757	833	7033	1157	6920	988
+corpus	corpus/attempts/31021ddf95a085f8/design.weave	0	0	0	0	4	4	3	2
+corpus	corpus/attempts/3144fbc0b24d39b7/design.weave	2092	636	147	52	2467	1020	243	120
+corpus	corpus/attempts/32ac3e9489f87810/design.weave	5	5	3	4	14	14	11	12
+corpus	corpus/attempts/33ad42084bd13190/design.weave	147	126	146	125	925	902	943	1065
+corpus	corpus/attempts/34343abd69a4e66a/design.weave	7	6	8	6	25	22	24	19
+corpus	corpus/attempts/367b62332ab17cbc/design.weave	2	3	7	2	144	150	141	138
+corpus	corpus/attempts/36cd82903d43a2fc/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/3ab5c828080a1ba4/design.weave	8	8	7	7	14	15	12	12
+corpus	corpus/attempts/3c8c954e3e53c470/design.weave	2	1	1	2	68	70	60	59
+corpus	corpus/attempts/3d3e455c43813f3e/design.weave	123	58	4	3	288	232	462	457
+corpus	corpus/attempts/3e11363577e264be/design.weave	0	0	0	0	22	26	47	55
+corpus	corpus/attempts/42149d1052024b71/design.weave	1876	265	1629	226	4296	2749	3358	2010
+corpus	corpus/attempts/4554386370bbbb4e/design.weave	12	17	15	10	26	29	26	23
+corpus	corpus/attempts/45f321b1bb23b031/design.weave	5	4	4	4	65	72	61	60
+corpus	corpus/attempts/466b69eaa2e818dc/design.weave	39965	5627	36922	5119	40024	5682	36950	5145
+corpus	corpus/attempts/46e5714a03571ae5/design.weave	7	5	5	7	23	21	20	21
+corpus	corpus/attempts/47f34936381915fe/design.weave	0	0	0	0	453	448	113	125
+corpus	corpus/attempts/483073fcb55a4aa1/design.weave	8	8	7	8	64	65	60	56
+corpus	corpus/attempts/48abcb1dc171b156/design.weave	0	0	0	0	1	1	0	0
+corpus	corpus/attempts/4d006e4454cc6c71/design.weave	6	7	6	6	17	17	15	15
+corpus	corpus/attempts/4d20ac30f4bde481/design.weave	3	3	3	3	10	10	9	8
+corpus	corpus/attempts/4fa5612169cc4fa2/design.weave	35	21	18	19	125	106	93	101
+corpus	corpus/attempts/4fdeaa559cc173e2/design.weave	8	6	6	7	38	33	34	34
+corpus	corpus/attempts/51e7d1c80b19f5c5/design.weave	9	10	8	7	23	23	20	18
+corpus	corpus/attempts/523627a87a37408a/design.weave	4	4	3	4	90	99	87	88
+corpus	corpus/attempts/525322cd2e71c70a/design.weave	3	2	3	3	6	6	5	5
+corpus	corpus/attempts/5266e314cddd1cb5/design.weave	0	0	0	0	10	9	8	6
+corpus	corpus/attempts/555aaa5dc6002649/design.weave	4	3	3	3	34	32	32	31
+corpus	corpus/attempts/57695c28fc4ca20c/design.weave	3	3	2	5	22	24	17	21
+corpus	corpus/attempts/5782c7c2ed5693de/design.weave	5	4	3	3	16	19	14	16
+corpus	corpus/attempts/57df63af58ec8340/design.weave	758	578	100	40	1520	1344	230	182
+corpus	corpus/attempts/59b967dbe065eadb/design.weave	10	11	8	8	69	70	63	61
+corpus	corpus/attempts/5b377cafdb6b70d9/design.weave	1	1	1	1	6	6	4	4
+corpus	corpus/attempts/5c19e09cd336a01b/design.weave	4	4	3	4	30	30	26	26
+corpus	corpus/attempts/61ebdb9c419a830b/design.weave	171	41	179	46	230	100	213	80
+corpus	corpus/attempts/6215ab7df01d1138/design.weave	58	46	50	43	222	208	180	177
+corpus	corpus/attempts/62d2925bd3206185/design.weave	7	8	7	8	199	193	184	187
+corpus	corpus/attempts/63504cb6005bc90f/design.weave	7	7	7	7	151	151	149	148
+corpus	corpus/attempts/6399275c17ff3d72/design.weave	3	3	2	2	16	17	12	11
+corpus	corpus/attempts/6469a4b763edcbe6/design.weave	4	3	4	4	697	695	604	602
+corpus	corpus/attempts/64d5691c0152020c/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/651788363c394e34/design.weave	1	0	4	5	20	17	18	18
+corpus	corpus/attempts/653dc57805d0360d/design.weave	4	6	6	4	279	280	271	272
+corpus	corpus/attempts/6b2331840fd5c696/design.weave	36	24	23	17	116	114	102	102
+corpus	corpus/attempts/6ef94ae9e65d6c00/design.weave	0	0	0	0	7	7	8	8
+corpus	corpus/attempts/6f413357805d3550/design.weave	5	3	3	3	95	81	85	80
+corpus	corpus/attempts/6f57ccc3afd580da/design.weave	8	7	10	7	31	28	31	29
+corpus	corpus/attempts/70aac5c4598d881a/design.weave	0	0	0	0	1	1	0	0
+corpus	corpus/attempts/7632afdcced84555/design.weave	0	0	0	0	1	1	1	1
+corpus	corpus/attempts/76411c6de08b0d4a/design.weave	6	9	7	8	181	184	190	178
+corpus	corpus/attempts/77368276d167d19f/design.weave	0	0	0	0	8	8	6	6
+corpus	corpus/attempts/7b200c31743a996d/design.weave	24	31	29	21	563	542	473	449
+corpus	corpus/attempts/81ab29f705623f37/design.weave	0	0	0	0	6	6	4	4
+corpus	corpus/attempts/82012b66dad1f590/design.weave	1	1	1	1	54	51	50	47
+corpus	corpus/attempts/820cfe45609c43aa/design.weave	72	72	64	63	91	92	82	81
+corpus	corpus/attempts/824e5f2d1d71d7d0/design.weave	3	3	4	3	33	31	27	26
+corpus	corpus/attempts/839afc7632d70108/design.weave	0	0	0	0	18	18	16	16
+corpus	corpus/attempts/84cfdb96d965c0a6/design.weave	2302	511	14	1	2776	902	172	185
+corpus	corpus/attempts/85a323dca6baffdb/design.weave	1	1	1	1	5	4	3	3
+corpus	corpus/attempts/85a8a9fb6c6070a9/design.weave	6	5	4	6	19	17	14	16
+corpus	corpus/attempts/87f161ef546b6722/design.weave	11	7	6	8	47	40	40	39
+corpus	corpus/attempts/8a593ac957e72fb1/design.weave	4	4	4	5	10	12	9	11
+corpus	corpus/attempts/8aee535d2331dae1/design.weave	18	16	16	16	119	119	107	105
+corpus	corpus/attempts/8bc9803ab60612ac/design.weave	0	0	0	0	8	8	5	6
+corpus	corpus/attempts/8c48d08f2d3c5c31/design.weave	9	9	7	8	29	31	27	29
+corpus	corpus/attempts/8ed2779e4453e00c/design.weave	3	4	4	3	22	24	22	21
+corpus	corpus/attempts/91bfe4e0a7ffd987/design.weave	0	0	0	0	38	42	34	34
+corpus	corpus/attempts/939c978a888ccb5f/design.weave	5	5	3	3	228	230	223	222
+corpus	corpus/attempts/939eb3e456c0c797/design.weave	5	5	5	6	11	11	10	10
+corpus	corpus/attempts/95dba29b5f2416e6/design.weave	0	0	0	0	30	42	29	39
+corpus	corpus/attempts/963ece5150b8f5e6/design.weave	9	5	6	6	38	37	33	34
+corpus	corpus/attempts/965a4bad277467f1/design.weave	5	4	6	6	24	24	18	19
+corpus	corpus/attempts/967fc61a4dc85ea2/design.weave	13	11	10	11	81	75	70	69
+corpus	corpus/attempts/9839b7f198a2863d/design.weave	3	1	2	3	66	66	60	61
+corpus	corpus/attempts/9c2f0dbde30d1081/design.weave	0	0	0	0	4	5	3	3
+corpus	corpus/attempts/9ce3f00040fb3c76/design.weave	22030	3578	10	11	22216	3758	13	13
+corpus	corpus/attempts/9d5ae9a65a4a2ef3/design.weave	3	3	2	2	18	17	13	11
+corpus	corpus/attempts/9d98c9eac8a14db7/design.weave	3	3	3	4	87	89	85	86
+corpus	corpus/attempts/a0d7bf9a16559253/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/a2427edc630460b9/design.weave	0	0	0	0	48	37	35	34
+corpus	corpus/attempts/a31fef6641b37c87/design.weave	111	102	0	0	145	135	4	5
+corpus	corpus/attempts/a49deb3b73861668/design.weave	0	0	0	0	304	292	79	80
+corpus	corpus/attempts/a668ee564e82bce5/design.weave	3	4	3	2	16	16	14	14
+corpus	corpus/attempts/a68f64683db73ec8/design.weave	4	5	3	4	17	16	14	14
+corpus	corpus/attempts/a7a26c0fd17631a6/design.weave	682	162	509	197	3248	2689	2516	2111
+corpus	corpus/attempts/ac5bad2ea20be0b4/design.weave	0	0	0	0	5	5	4	3
+corpus	corpus/attempts/aed3f7934ef59ac4/design.weave	12	11	10	9	36	31	26	24
+corpus	corpus/attempts/b043602be7253772/design.weave	6	5	7	7	12	12	12	12
+corpus	corpus/attempts/b0fda109b68a44f9/design.weave	5	4	3	4	10	9	8	8
+corpus	corpus/attempts/b3436d631bbc552e/design.weave	3	3	2	2	63	64	58	60
+corpus	corpus/attempts/b36f4f26380115d0/design.weave	0	0	0	0	13	16	12	15
+corpus	corpus/attempts/b4b405034d1168a5/design.weave	3	5	3	4	62	56	842	837
+corpus	corpus/attempts/b5ae1a48abde63eb/design.weave	6	5	7	6	82	83	76	78
+corpus	corpus/attempts/b60f62b2d71a161c/design.weave	7	6	6	5	95	96	87	82
+corpus	corpus/attempts/b6460699ca5432df/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/b717a5cd82b2e62c/design.weave	5275	968	526	85	5733	1415	573	119
+corpus	corpus/attempts/b77a202054729674/design.weave	4	3	4	2	34	38	35	36
+corpus	corpus/attempts/b9306e39b89e9f7e/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/ba8e1b98e531b2d1/design.weave	34	26	27	17	114	120	90	106
+corpus	corpus/attempts/bb4770918c4c82f6/design.weave	0	0	0	0	5	5	4	4
+corpus	corpus/attempts/be26a7a406b8e7ea/design.weave	9	9	4	1	38	38	44	44
+corpus	corpus/attempts/c2139fc0e45e847b/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/c29924d57aff095b/design.weave	397	155	370	149	865	642	801	616
+corpus	corpus/attempts/c745edd0b2891ce8/design.weave	684	199	678	136	3272	2783	2690	2120
+corpus	corpus/attempts/c90ac3937eb137c6/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/cb9bd9a5db654e69/design.weave	2491	245	2315	253	5549	3230	4532	2363
+corpus	corpus/attempts/cc177d04e15271c8/design.weave	0	0	0	0	9	11	8	9
+corpus	corpus/attempts/cd4e166ded6330f7/design.weave	0	0	0	0	64	68	65	69
+corpus	corpus/attempts/d359102cef723205/design.weave	4	4	5	6	16	15	15	15
+corpus	corpus/attempts/d64ebbd6640b23a6/design.weave	9	9	13	8	28	29	31	23
+corpus	corpus/attempts/d94ae0394a4f7830/design.weave	6	6	8	7	11	12	12	14
+corpus	corpus/attempts/d9e1746189f6e66a/design.weave	8	7	10	10	26	24	24	22
+corpus	corpus/attempts/d9f7f083f9e54914/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/da949f2eb9443d73/design.weave	0	0	0	0	353	342	99	103
+corpus	corpus/attempts/dc1616f572122170/design.weave	6	6	6	6	32	32	31	28
+corpus	corpus/attempts/deae9d476b48af83/design.weave	8	11	8	8	21	24	18	19
+corpus	corpus/attempts/decb7322db90b051/design.weave	0	0	0	0	5	4	4	3
+corpus	corpus/attempts/dee549796ab95c57/design.weave	0	0	0	0	62	75	41	40
+corpus	corpus/attempts/dfca8dfef7508206/design.weave	0	0	0	0	5	5	3	4
+corpus	corpus/attempts/e3867cbbf3a5280d/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/e63767c3073dcbb8/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/e6c1c854e5c46c6d/design.weave	1774	205	1985	308	7125	5420	6233	4213
+corpus	corpus/attempts/e855abc1b54b29a6/design.weave	0	0	0	0	113	109	95	94
+corpus	corpus/attempts/e9fa3ddddd5c7109/design.weave	4	4	3	4	24	24	21	22
+corpus	corpus/attempts/ea18134ba825e9e8/design.weave	54	43	49	45	119	111	114	116
+corpus	corpus/attempts/ea489761861d04e9/design.weave	4	7	3	7	33	32	30	31
+corpus	corpus/attempts/ea5bc94888fc67f1/design.weave	3	3	3	2	6	7	5	4
+corpus	corpus/attempts/ec3ea72d2dd1e95c/design.weave	11	8	8	7	25	22	22	20
+corpus	corpus/attempts/ecad6b81d5c1c085/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/eefc67a72c0d674f/design.weave	0	0	0	0	0	0	0	0
+corpus	corpus/attempts/f519d0b059248d3f/design.weave	0	0	0	0	14	17	12	15
+corpus	corpus/attempts/f65d64909e142228/design.weave	4	3	6	6	122	120	120	116
+corpus	corpus/attempts/f817d7003598d0af/design.weave	0	0	0	0	18	18	14	15
+corpus	corpus/attempts/fb945fb7f5a957ec/design.weave	6	8	3	3	12	14	7	6
+corpus	corpus/attempts/fd95614e46e413e2/design.weave	2	3	2	1	58	58	52	52

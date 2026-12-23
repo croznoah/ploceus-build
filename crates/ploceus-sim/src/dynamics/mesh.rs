@@ -292,12 +292,17 @@ impl Bvh {
         }
         let mut best: Option<(u32, f64)> = None;
         let mut bound = max_sq;
-        let mut stack = vec![0u32];
-        while let Some(n) = stack.pop() {
-            let nd = &self.nodes[n as usize];
-            if nd.bb.dist_sq(p) > bound {
+        // Nodes to look in, with how far each is. (Halved each time, so never many at once.)
+        let mut stack = [(0u32, 0.0f64); 72];
+        stack[0].1 = self.nodes[0].bb.dist_sq(p);
+        let mut top = 1;
+        while top > 0 {
+            top -= 1;
+            let (n, far) = stack[top];
+            if far > bound {
                 continue;
             }
+            let nd = &self.nodes[n as usize];
             if nd.leaf {
                 for &i in &self.items[nd.a as usize..(nd.a + nd.b) as usize] {
                     let d = dist_sq(i);
@@ -307,19 +312,29 @@ impl Bvh {
                     }
                 }
             } else {
-                let (l, r) = (&self.nodes[nd.a as usize], &self.nodes[nd.b as usize]);
+                let (l, r) = ((nd.a, self.nodes[nd.a as usize].bb.dist_sq(p)), (nd.b, self.nodes[nd.b as usize].bb.dist_sq(p)));
                 // Visit the nearer child first (pushed last).
-                if l.bb.dist_sq(p) < r.bb.dist_sq(p) {
-                    stack.push(nd.b);
-                    stack.push(nd.a);
-                } else {
-                    stack.push(nd.a);
-                    stack.push(nd.b);
+                let (near, away) = if l.1 < r.1 { (l, r) } else { (r, l) };
+                for c in [away, near] {
+                    if c.1 <= bound {
+                        stack[top] = c;
+                        top += 1;
+                    }
                 }
             }
         }
         best
     }
+}
+
+/// A node of [`Collider::sample_balls`].
+pub(crate) struct Ball {
+    pub center: Vec3,
+    pub radius: f64,
+    /// Whether it holds points (`b` of them from the `a`th) or two more (`a` and `b`).
+    pub leaf: bool,
+    pub a: u32,
+    pub b: u32,
 }
 
 /// Which part of a triangle a closest point lies on.
@@ -464,6 +479,30 @@ impl Collider {
         }
         let sboxes: Vec<Aabb> = samples.iter().map(|&p| Aabb { lo: p, hi: p }).collect();
         Collider { tris: Bvh::build(&boxes), face_n, vert_n, edge_n, sample_bvh: Bvh::build(&sboxes), samples, sample_normals, bounds, mesh }
+    }
+
+    /// The tree over the sample points, each node as a ball that holds its points, and the
+    /// points in the order of its leaves.
+    pub(crate) fn sample_balls(&self) -> (Vec<Ball>, &[u32]) {
+        let t = &self.sample_bvh;
+        let mut balls: Vec<Ball> = t.nodes.iter().map(|n| Ball { center: n.bb.center(), radius: 0.0, leaf: n.leaf, a: n.a, b: n.b }).collect();
+        // Children come after their parent, so the points under each node are known by then.
+        let mut span = vec![(0u32, 0u32); balls.len()];
+        for k in (0..balls.len()).rev() {
+            let n = &balls[k];
+            span[k] = if n.leaf { (n.a, n.a + n.b) } else { (span[n.a as usize].0, span[n.b as usize].1) };
+            let c = n.center;
+            let far = t.items[span[k].0 as usize..span[k].1 as usize].iter().map(|&i| (self.samples[i as usize] - c).length_sq()).fold(0.0, f64::max);
+            balls[k].radius = far.sqrt();
+        }
+        (balls, &t.items)
+    }
+
+    /// How far local point `p` is from one triangle.
+    pub(crate) fn distance_to(&self, p: Vec3, triangle: u32) -> f64 {
+        let [a, b, c] = self.mesh.tri(triangle as usize);
+        let d = (closest_on_triangle(p, a, b, c).0 - p).length();
+        if d.is_finite() { d } else { f64::INFINITY }
     }
 
     /// Nearest surface point to local point `p`, if within `max` (mm) of the surface.

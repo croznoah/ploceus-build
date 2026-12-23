@@ -46,7 +46,15 @@ fn edited(src: &str, k: usize) -> Option<String> {
 fn scrubbed(m: &ploceus_eval::Model) -> String {
     let mut m = m.clone();
     m.elapsed_ms = 0.0;
-    ploceus_eval::digest(&m, "", "")
+    let said = ploceus_eval::digest(&m, "", "");
+    // Without the times it prints, and the lengths they change.
+    let mut words: Vec<&str> = said.split(' ').collect();
+    for i in 1..words.len() {
+        if words[i].starts_with("ms") || words[i].starts_with("characters") {
+            words[i - 1] = words[i - 1].trim_end_matches(|c: char| c.is_ascii_digit());
+        }
+    }
+    words.join(" ")
 }
 
 fn snapshot(file: &str, line: usize, m: &ploceus_eval::Model) {
@@ -76,6 +84,9 @@ fn main() {
             "--snapshot" => snapshots = true,
             "--verify" => verify = true,
             "--phases" => phases = true,
+            // Simulation budgets this many times as long: what is solved is then the same however
+            // fast the machine or the code is.
+            "--budget" => ploceus_eval::sim::set_test_budget_scale(args.next().and_then(|n| n.parse().ok()).expect("--budget N")),
             _ => files.push(a),
         }
     }

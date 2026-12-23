@@ -79,6 +79,7 @@ pub mod sim;
 pub mod physics;
 mod kept;
 mod neartree;
+mod swept;
 mod nnls;
 mod note;
 pub mod fixes;
@@ -436,11 +437,16 @@ pub fn evaluate_in(src: &str, dir: Option<&std::path::Path>) -> Model {
 /// Build a design, or one of its variants (`variant`: its name and param values).
 pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&variant::Given>) -> Model {
     let t0 = Instant::now();
-    ploceus_sim::pool::lend(|n, piece| {
-        ploceus_kernel::par::map(&(0..n).collect::<Vec<_>>(), |&i| piece(i));
-    });
+    static SOLVING: ploceus_kernel::par::Doing = ploceus_kernel::par::Doing::new();
+    ploceus_sim::pool::lend(
+        |n, piece| {
+            ploceus_kernel::par::map(&(0..n).collect::<Vec<_>>(), |&i| piece(i));
+        },
+        |key, there, make| SOLVING.once((key[0], key[1]), || there().then_some(()), make),
+    );
     if variant.is_none() {
         cache::built_clear();
+        sim::fea::begin();
     }
     validate::reset();
     printing::reset();

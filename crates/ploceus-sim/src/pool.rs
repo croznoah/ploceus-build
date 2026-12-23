@@ -6,17 +6,48 @@ use std::sync::{Mutex, OnceLock};
 /// Calls its second argument with each of `0..n`, on whatever threads it has.
 pub type Run = fn(n: usize, piece: &(dyn Fn(usize) + Sync));
 
-static RUN: OnceLock<Run> = OnceLock::new();
+/// Does its third argument, or, while another thread is at the same (by the key), helps that one
+/// until the second says that the result is there.
+pub type Once = fn(key: [u64; 2], there: &dyn Fn() -> bool, make: &mut dyn FnMut());
+
+static RUN: OnceLock<(Run, Once)> = OnceLock::new();
 
 /// Gives the solvers threads to work on (the first call counts).
-pub fn lend(run: Run) {
-    let _ = RUN.set(run);
+pub fn lend(run: Run, once: Once) {
+    let _ = RUN.set((run, once));
+}
+
+/// `find()`, or `make()` when it has nothing, which leaves its result where `find` finds it. Two
+/// threads that need the same at once do not both make it. The result must follow from `key`.
+pub(crate) fn once<R>(key: [u64; 2], find: impl Fn() -> Option<R>, make: impl FnOnce() -> R) -> R {
+    let Some((_, once)) = RUN.get() else { return find().unwrap_or_else(make) };
+    let (out, mut make) = (std::cell::RefCell::new(None), Some(make));
+    let there = || {
+        let found = find();
+        let is = found.is_some();
+        if is {
+            out.replace(found);
+        }
+        is
+    };
+    once(key, &there, &mut || {
+        if let Some(make) = make.take() {
+            out.replace(Some(make()));
+        }
+    });
+    out.into_inner().expect("found or made")
 }
 
 /// `(0..n).map(f).collect()`.
 pub(crate) fn map<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
-    let Some(run) = RUN.get().filter(|_| n > 1) else { return (0..n).map(f).collect() };
+    let Some((run, _)) = RUN.get().filter(|_| n > 1) else { return (0..n).map(f).collect() };
     let out: Vec<Mutex<Option<R>>> = (0..n).map(|_| Mutex::new(None)).collect();
     run(n, &|i| *out[i].lock().unwrap() = Some(f(i)));
     out.into_iter().map(|r| r.into_inner().unwrap().expect("each piece is run")).collect()
+}
+
+/// As [`map`], for many small pieces: `few` of them at a time.
+pub(crate) fn runs<R: Send>(n: usize, few: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
+    let out = map(n.div_ceil(few), |k| (k * few..n.min((k + 1) * few)).map(&f).collect::<Vec<R>>());
+    out.into_iter().flatten().collect()
 }

@@ -459,6 +459,61 @@ pub(crate) struct Deferred {
     pub vars: crate::reads::Vars,
 }
 
+impl Deferred {
+    /// For another thread: what it reads is not noted here.
+    pub(crate) fn copy(&self) -> Deferred {
+        Deferred { index: self.index, expr: self.expr.clone(), vars: self.vars.with(&crate::reads::Reads::new()) }
+    }
+}
+
+/// Every check line of `file` that waits for the loads, read with the values there are now.
+pub(crate) fn all_checks(ev: &Ev, file: &File) -> Vec<Deferred> {
+    let asks = |it: &Item| match it {
+        Item::Check { expr, .. } | Item::Require { expr, .. } if is_sim_check(expr) => Some(Deferred { index: 0, expr: expr.clone(), vars: ev.vars.with(&crate::reads::Reads::new()) }),
+        _ => None,
+    };
+    file.items.iter().filter_map(asks).collect()
+}
+
+/// Works the checks out ahead of the build, all at once, for the solves they leave remembered
+/// (see [`crate::ahead`]). A solve that runs out of time here on a busy machine is
+/// not remembered: the build then does it itself.
+pub(crate) fn rehearse(ev: &mut Ev, file: &File, checks: &[Deferred]) {
+    if ev.sim_variant || reduced_only() {
+        return;
+    }
+    let (cases, _) = crate::loads::read(ev, file);
+    if cases.is_empty() {
+        return;
+    }
+    crate::printing::set_loads(cases.clone());
+    let probes = probes_of(ev, checks);
+    crate::ahead::each(checks, |d| {
+        let mut ev = ev.copy();
+        ev.vars = d.vars.with(&ev.reads);
+        let mut sim = Sim::new(file, &ev, &cases);
+        sim.probes = probes.clone();
+        check(&mut ev, &mut sim, &cases, &d.expr);
+    });
+}
+
+/// Every point the checks ask about, by part.
+fn probes_of(ev: &mut Ev, checks: &[Deferred]) -> HashMap<usize, Vec<Vec3>> {
+    let mut probes: HashMap<usize, Vec<Vec3>> = HashMap::new();
+    let saved = ev.vars.clone();
+    for d in checks {
+        ev.vars = d.vars.clone();
+        if let Some((i, p)) = probe_of(ev, &d.expr) {
+            let v = probes.entry(i).or_default();
+            if !v.iter().any(|q| (*q - p).length() < 1e-9) {
+                v.push(p);
+            }
+        }
+    }
+    ev.vars = saved;
+    probes
+}
+
 /// Run the simulations once the parts are built and the loads read: the checks that wait for
 /// them, the `structural:` facts, and the stress-concentration warnings.
 pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
@@ -469,15 +524,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
     }
     let mut sim = Sim::new(file, ev, &cases);
     let saved = ev.vars.clone();
-    for d in &deferred {
-        ev.vars = d.vars.clone();
-        if let Some((i, p)) = probe_of(ev, &d.expr) {
-            let v = sim.probes.entry(i).or_default();
-            if !v.iter().any(|q| (*q - p).length() < 1e-9) {
-                v.push(p);
-            }
-        }
-    }
+    sim.probes = probes_of(ev, &deferred);
     let parts_of: Vec<Option<usize>> = deferred.iter().map(|d| structural_part(ev, &d.expr)).collect();
     for (k, d) in deferred.into_iter().enumerate() {
         // The (part, case) pairs the checks from here on may need FEA for, not run yet.
