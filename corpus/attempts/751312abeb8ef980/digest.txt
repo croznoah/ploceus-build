@@ -1,0 +1,21 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `=` after the feature name, found `polygon`
+  --> design.weave:30:9
+   |  add polygon([-1, 6], [-plate_t, 6], [-depth_all + 1, high - 14], [-depth_all + 1, high - 1], [-1, high - 1], h: 4) at {x: x - 2, y: 0, z: 0} along +x
+   |      ^^^^^^^
+   = fix: every feature line is `add = <shape or operation> …`
+end: 1 error, 0 warnings; first error[E0101] =; fix: every feature line is `add = <shape or operation> …`; all of them, with fixes, under `problems` above
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0101] expected `=` after the feature name, found `polygon`
+  --> design.weave:30:9
+   |  add polygon([-1, 6], [-plate_t, 6], [-depth_all + 1, high - 14], [-depth_all + 1, high - 1], [-1, high - 1], h: 4) at {x: x - 2, y: 0, z: 0} along +x
+   |      ^^^^^^^
+   = fix: every feature line is `add = <shape or operation> …`
+nothing to render
+design.weave
+32:| `gear(teeth: , module: , h: )` | a spur gear with involute teeth: pitch diameter `module * teeth`, tip diameter `module * (teeth + 2)`, root `module * (teeth - 2.5)`; optional `pressure:` angle (default 20deg). Gears that mesh share a module and sit `module * (teeth1 + teeth2) / 2` apart. A tooth points along +x; if the teeth collide (warning W0520), turn either gear half a tooth with `spin 180 / teeth` (its own teeth), written after `at`: `pinion = gear(teeth: 12, module: 1.5, h: 6) at {x: 27, y: 0, z: 0} spin 180 / 12`. A clean build with gears apart by the formula means they mesh; the `checked:` note confirms the pair was tested for overlap. Helical (`helix:`), bevel, rack, worm and ring gears, and `check meshes`: ploceus-mechanisms | `top`, `bottom`, `tip`, `flank`, `root` |

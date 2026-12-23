@@ -13,6 +13,7 @@ param width  = 60mm                        // a range is optional
 param angle  = 30deg
 let outer = size(width + 2*wall, 40)       // derived value; cannot be changed directly
 let holes = corners(width - 8, 32)
+let odd   = i % 2                          // remainder (inside a `for i in …`)
 
 part box material PETG { ... features ... }
 part lid { ... }
@@ -132,11 +133,22 @@ check strip_torque(lid.screws) >= 0.5 N*m
 check bearing(strap.holes, load: 300 N, toward: +x) >= 2
 ```
 
-Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details that carry nothing but need a very fine mesh (lettering, tiny rounds, screw heads) can be left out of a check: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written. A part held only by `rests` stands: it is solved as long as the loads press it down inside its feet, and the build says when they tip it over. When no solve answers, the check is skipped and says what hand formulas give ("at most 40"): that is not proof, so make the shape easier to mesh (fewer tiny faces, no slivers where shapes nearly line up) or say in your reply that it is not proven. A `rests` wall is as stiff as plastic 10 mm thick. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details too fine to solve (lettering, tiny rounds, screw holes, each under 2% of the part) are left out by the build itself, which says so. To choose them yourself: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written. No simplified copy of the part is needed. A part held only by `rests` stands: it is solved as long as the loads press it down inside its feet, and the build says when they tip it over. When no solve answers, the check is skipped and says what hand formulas give ("at most 40"): that is not proof, so make the shape easier to mesh (fewer tiny faces, no slivers where shapes nearly line up) or say in your reply that it is not proven. A `rests` wall is as stiff as plastic 10 mm thick. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
+
+A mechanism's housing is loaded by what its parts push on it: the stop takes the hand's force, the pivot the hand's force and the stop's together (a lever pressed down with 30 N, 60 mm in front of its pivot, its tail held down by a stop 20 mm behind the pivot: the tail pushes the stop up with 30·60/20 = 90 N, and the pivot takes 30 + 90 = 120 N down).
+
+```
+fixed body.mount                                      // its screws
+rests body.back.side(+y)                              // the wall behind
+loadcase pressed { load 90 N on body.stop.bottom toward +z
+                   load 120 N on body.pivot.side toward -z }
+check safety_factor(body, case: pressed) >= 2
+```
 
 ## Parameters
 
 - `param name = value in lo..hi`: the build fails if the value is outside the range, which is in the value's unit (`param tilt = 80 deg in 60..90`). Mark a value a user is expected to set with `@user` after it.
+- A `let` written in a part belongs to that part, and one in a `for` round parts to that pass (`for i in 1..3 { let w = [46, 22, 36][i] … }`): two parts can each have their own `a`. One written at the top level counts everywhere. Lists count from 1.
 - Give every dimension a user might ask to change its own `param`, and derive the rest from it with `let`, so one edit updates everything.
 - Names are lower_snake_case. A feature cannot have the same name as a param.
 

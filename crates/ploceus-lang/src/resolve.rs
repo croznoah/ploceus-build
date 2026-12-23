@@ -171,7 +171,7 @@ fn define(values: &mut HashMap<String, Span>, globals: &HashMap<String, (Kind, S
                 .fix(format!("remove this line and change it in `{path}`, or give it another name")),
         );
     } else if values.contains_key(&name.name) || globals.contains_key(&name.name) {
-        diags.push(Diag::error("E0201", format!("`{}` is defined twice", name.name), name.span).fix("rename one of them"));
+        diags.push(Diag::error("E0201", format!("`{}` is defined twice", crate::scope::written(&name.name)), name.span).fix("rename one of them"));
     } else if BUILTINS.contains(&name.name.as_str()) {
         diags.push(
             Diag::error("E0202", format!("`{}` is a built-in name", name.name), name.span)
@@ -278,7 +278,8 @@ fn check_expr(
             for a in args {
                 // A lone word in an argument may be an option of the shape (`ends: pointed`, `M3`):
                 // the evaluator checks it against the shape's signature, with suggestions.
-                if matches!(a.value.kind, ExprKind::Name(_)) {
+                // `ignore: [heads, lead]` names features of the part the check is about.
+                if matches!(a.value.kind, ExprKind::Name(_)) || a.name.as_ref().is_some_and(|n| n.name == "ignore") {
                     continue;
                 }
                 rec(&a.value, diags);
@@ -322,6 +323,15 @@ pub const SCULPT_WORDS: &[&str] = &["bend", "twist", "bulge", "pinch"];
 
 fn unknown<'a>(name: &str, span: Span, cands: impl Iterator<Item = &'a str>) -> Diag {
     let d = Diag::error("E0206", format!("unknown name `{name}`"), span);
+    let cands: Vec<&str> = cands.collect();
+    let mut whose: Vec<&str> = cands.iter().filter(|c| crate::scope::written(c) == name).filter_map(|c| crate::scope::owner(c)).collect();
+    if !whose.is_empty() {
+        whose.sort_unstable();
+        whose.dedup();
+        let at = if whose.iter().any(|w| w.starts_with(|c: char| c.is_ascii_digit())) { "each pass of a `for`".to_string() } else { whose.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(" and ") };
+        return d.fix(format!("`{name}` is a `let` of {at} alone: write it above the parts to use it here, or give each its own name"));
+    }
+    let cands = cands.into_iter().filter(|c| crate::scope::owner(c).is_none());
     match suggest(name, cands) {
         Some(s) => d.fix(format!("did you mean `{s}`?")),
         None if matches!(name, "inf" | "infinity" | "infinite" | "endless") => d.fix("for a hinge that turns round and round, write `continuous` in place of its `range`: `axle hinge +y at {…} continuous`"),

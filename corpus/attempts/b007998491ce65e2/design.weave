@@ -1,0 +1,134 @@
+design aa_dispenser "wall mounted AA battery dispenser: press the paddle, one battery drops"
+
+param count = 12 in 4..12 @user "batteries held"
+param bat_d = 14.5 in 14..14.6 "AA diameter"
+param play = 1.1 in 0.8..1.5 "column wider than a battery"
+param inner = 52 in 51.5..53 "between the side plates; AA is 50.5 long"
+param side_t = 3.4 in 3..5 "side plates"
+param back_t = 5.6 in 3..6
+param wall = 2.4 in 2..4
+param stroke_a = 80 in 75..85 "paddle travel, degrees"
+param lever_a = 55 in 50..60 "paddle above level at rest, degrees"
+param window = 16 in 12..20 "slot to see the level and reach the wall screws"
+
+// Pivot of the rotor. Outlines are drawn from the side as (y, z); front is -y.
+let py = -(back_t + 21.5)
+let pz = 24
+let seat = 13.5                       // pivot to the centre of the battery in the pocket
+let drum_r = 17.4                     // under seat + bat_d/2, so the stack is never lifted
+let hx = inner / 2
+let col = (bat_d + play) / 2          // half the column
+let co = col + wall
+let top = pz + seat + bat_d * (count - 0.5) + 2.5
+let hood = 35                         // pivot to the inside of the hood
+let ho = hood + wall
+let split = pz + 30                   // below this the front skin is one piece
+let cx = -hx - side_t                 // outer face of the cover
+let lx = cx - 0.5                     // inner face of the lever
+let cup = 4.3                         // spring room in the lever
+let sq = 5                            // square drive depth
+let lt = cup + sq + 2.4               // lever thickness
+let screws = [[py + 15.85, top - 6], [py + 15.85, 112], [py + 18, 5.5], [py - 7.8, 5.5]]
+let mounts = [top - 20, 88]
+let c = cos(lever_a)
+let s = sin(lever_a)
+let shape = [[0, 0], [py - ho, 0], [py - ho, pz + 1.1], [py - co, pz + 22.6, 8], [py - co, top], [0, top]]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+mounted on wall
+
+part body material PETG color "#e9e6df" print: +x {
+  plate  = polygon(shape, h: side_t) at {x: hx, y: 0, z: 0} along +x
+  soft   = chamfer plate.top.edges 0.8
+  back   = add box(inner, back_t, h: top) at {x: 0, y: -back_t/2, z: 0}
+  // column: back wall full width, front wall only on this side of the window
+  colb   = add box(inner, wall, h: top - pz - 17.5) at {x: 0, y: py + col + wall/2, z: pz + 17.5}
+  colf   = add box(hx - window/2, wall, h: top - split) at {x: (hx + window/2)/2, y: py - col - wall/2, z: split}
+  // front skin and hood
+  skin   = add polygon([py - col, split], [py - col, pz + 21.5], [py - hood, pz], [py - hood, 0], [py - ho, 0], [py - ho, pz + 1.1], [py - co, pz + 22.6, 8], [py - co, split], h: inner) at {x: -hx, y: 0, z: 0} along +x
+  // both stops for the rotor, and the back of the mouth
+  stops  = add polygon([py + 24, 0], [py + 24, pz - 11.5], [py + 8.04, pz - 4.04], [py, pz - 9.5], [py - 6.53, pz - 6.36], [py - 13.58, pz - 11.3], [py - 13.58, 0], h: inner) at {x: -hx, y: 0, z: 0} along +x
+  boss   = add cylinder(d: 9, h: inner) at [for p in screws: {x: -hx, y: p[1], z: p[2]}] along +x
+  webs   = add box(inner, 13, h: 3) at [for p in [1, 2]: {x: 0, y: py + 15.6, z: screws[p][2] - 1.5}]
+  pin    = add cylinder(d: 7, h: 9) at {x: hx, y: py, z: pz} along -x
+  root   = fillet edges(plate, pin) 1.2
+  taps   = cut hole(M3 tap, depth: 14) at [for p in screws: {x: -hx, y: p[1], z: p[2]}] along +x
+  mount  = cut hole(d: 4.5, csk: 9) at [for z in mounts: {x: 0, y: -back_t, z: z}] along +y through
+  driver = cut cylinder(d: 10, h: wall + 2) at [for z in mounts: {x: 0, y: py + col - 1, z: z}] along +y
+}
+
+part cover material PETG color "#e9e6df" print: -x {
+  plate  = polygon(shape, h: side_t) at {x: cx, y: 0, z: 0} along +x
+  lip    = add box(hx - window/2, wall, h: top - split - 0.3) at {x: -(hx + window/2)/2, y: py - col - wall/2, z: split + 0.3}
+  bore   = cut cylinder(d: 10.5, h: side_t + 2) at {x: cx - 1, y: py, z: pz} along +x
+  seat_s = cut cylinder(d: 14.9, h: 1.4) at {x: cx, y: py, z: pz} along +x
+  leg_s  = cut box(1.4, 35.6, h: 1.6) at {x: cx + 0.7, y: py - 17.8, z: pz - 7.3}     // spring's still leg
+  soft   = chamfer edges(plate.bottom, plate) 0.6
+  holes  = cut hole(M3 countersunk) at [for p in screws: {x: cx, y: p[1], z: p[2]}] along +x through
+}
+
+part rotor material PETG color "#e8823a" print: +x {
+  // V pocket facing up; the back of the sector closes the column while the pocket is away
+  body   = polygon([py, pz + 3.03, 7.4], [py - 17, pz + 20.03], [py - 19.5, pz + 17.55], [py - 0.96, pz - 0.96], [py + 2, pz - 0.93], [py + 27.2, pz - 12.7], [py + 27, pz + 30], h: inner - 0.8) at {x: -hx + 0.4, y: 0, z: 0} along +x
+  round_ = intersect cylinder(d: 2*drum_r, h: inner) at {x: -hx, y: py, z: pz} along +x
+  hub    = add cylinder(d: 14, h: inner - 0.8) at {x: -hx + 0.4, y: py, z: pz} along +x
+  seat_c = cut cylinder(d: 14.8, h: inner + 2) at {x: -hx - 1, y: py, z: pz + seat} along +x
+  axle   = add cylinder(d: 10, h: 0.4 + side_t + 0.5 + cup) at {x: -hx + 0.4, y: py, z: pz} along -x
+  square = add box(sq - 0.2, 6.9, h: 6.9) at {x: lx - cup - (sq - 0.2)/2, y: py, z: pz - 3.45}
+  bore   = cut cylinder(d: 7.5, h: 9.5) at {x: hx - 0.4, y: py, z: pz} along -x
+  lead   = chamfer edges(body, bore) 0.6
+  tap_l  = cut hole(M3 tap, depth: 12) at {x: lx - cup - sq + 0.2, y: py, z: pz} along +x
+}
+
+let arm = [[0, 13, 0], [36, 9.6, 0], [62, 5, 4], [62, -5, 4], [36, -9.6, 0], [0, -13, 0]]
+let pad = [[47, 3.5, 3], [60.5, 3.5, 3], [60.5, -3.5, 3], [47, -3.5, 3]]
+let groove = [[0, 5.7], [36.5, 5.7], [36.5, 7.3], [0, 7.3]]
+let drive = [[-3.55, -3.55], [3.55, -3.55], [3.55, 3.55], [-3.55, 3.55]]
+part lever material PETG color "#e8823a" print: -x {
+  hub    = cylinder(d: 26, h: lt) at {x: lx, y: py, z: pz} along -x
+  arm_b  = add polygon([for p in arm: [py - p[1]*c + p[2]*s, pz + p[1]*s + p[2]*c, p[3]]], h: lt) at {x: lx - lt, y: 0, z: 0} along +x
+  paddle = add polygon([for p in pad: [py - p[1]*c + p[2]*s, pz + p[1]*s + p[2]*c, p[3]]], h: lt - lx - 6) at {x: lx - lt, y: 0, z: 0} along +x
+  cup_c  = cut cylinder(d: 16, h: cup) at {x: lx, y: py, z: pz} along -x
+  leg_c  = cut polygon([for p in groove: [py - p[1]*c + p[2]*s, pz + p[1]*s + p[2]*c]], h: cup) at {x: lx - cup, y: 0, z: 0} along +x
+  soft   = chamfer edges(hub.top, arm_b) 0.8
+  sq_c   = cut box(sq + 1, 7.1, h: 7.1) at {x: lx - cup - sq/2 + 0.5, y: py, z: pz - 3.55}
+  screw  = cut hole(M3 countersunk) at {x: lx - lt, y: py, z: pz} along +x through
+}
+
+part spring reference {                 // Lee LTML100T01 wound 35 degrees, as fitted
+  coil = tube(od: 14, id: 12, h: 4.6) at {x: cx + 1.3, y: py, z: pz} along -x
+  still = add cylinder(d: 1, h: 35) at {x: cx + 0.8, y: py, z: pz - 6.5} along -y
+}
+part spring_leg reference {             // the spring's other leg, moves with the lever
+  moving = polygon([for p in [[0, 6], [35, 6], [35, 7], [0, 7]]: [py - p[1]*c + p[2]*s, pz + p[1]*s + p[2]*c]], h: 1) at {x: lx - cup + 0.2, y: 0, z: 0} along +x
+}
+for i in 1..count { part aa[i] reference { cell = cylinder(d: bat_d, h: 50.5) at {x: -25.25, y: py, z: pz + seat + bat_d*(i - 1)} along +x } }
+
+assembly {
+  rotor hinge +x at {y: py, z: pz} range [0, stroke_a] "press the paddle"
+  lever with rotor
+  spring_leg with rotor
+  aa[1] with rotor
+}
+hardware M3x12 countersunk x4 at cover.holes "cover"
+hardware M3x12 countersunk x1 at lever.screw "lever"
+hardware LTML100T01 torsion spring x1 "lever return"
+hardware 4x40 wood screw x2 at body.mount "to the wall, with plugs"
+
+fixed body.mount
+fixed lever.sq_c
+loadcase press { load 30 N on lever.paddle.side(1) }
+// 30 N kept on at the end of the stroke: the stop is pushed, the rotor's pivot pushes back the other way
+loadcase stop {
+  load 114 N on body.stops.side(5)
+  load 26.5 N on body.pin toward -y             // half on the pin,
+  load 33 N on body.pin toward +z
+  load 26.5 N on body.stops.bottom toward -y    // half through the screwed-on cover
+  load 33 N on body.stops.bottom toward +z
+}
+check safety_factor(lever, ignore: [lever.screw, lever.leg_c]) >= 2
+check safety_factor(body, ignore: [body.taps, body.driver, body.soft], fine: true) >= 2
+check single_solid(body, cover, rotor, lever)
+check min_wall(body, cover, rotor, lever) >= 1.6
+check fits_bed(body, cover, bed: size(220, 220, 250))
+check assembly_order()

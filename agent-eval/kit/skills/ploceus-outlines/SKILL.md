@@ -37,6 +37,8 @@ Many objects are easiest to draw as seen from the side and then made as wide as 
 
 - `along +x` or `along -x`: points are (y, z), as in the right view; the shape runs that way from the `at` point.
 - `along +y` or `along -y`: points are (x, z), as in the front view.
+- `along +z` or `along -z`: points are (x, y), as seen from above.
+- The same for `add` and `cut`, and `spin` or `tilt` turns the outline from there.
 - Points are measured from the `at` point: with `at {x: 0, y: -22, z: 34}`, the point [-60, 0] is at x -60, z 34.
 
 ```

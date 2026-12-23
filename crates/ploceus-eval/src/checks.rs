@@ -1903,7 +1903,10 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
                 && !ev.parts[j].reference
                 && boxes[j].is_some_and(|o| o.0.z >= pools.hi.z - 1.0 && o.0.x <= pools.lo.x && o.1.x >= pools.hi.x && o.0.y <= pools.lo.y && o.1.y >= pools.hi.y)
         });
-        if pools.volume >= 500.0 && !covered {
+        // Nor what a small hole right through to the table keeps (a spacer's bore): the table is
+        // no plug.
+        let bore = !held && pools.lo.z < floor + 0.05 && (pools.hi.x - pools.lo.x) * (pools.hi.y - pools.lo.y) < 0.25 * (bx.1.x - bx.0.x) * (bx.1.y - bx.0.y);
+        if pools.volume >= 500.0 && !covered && !bore {
             wet.push((i, pools.volume / 1000.0, pools.deepest));
         }
         if held || ev.mounted {

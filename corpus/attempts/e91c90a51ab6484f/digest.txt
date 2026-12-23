@@ -1,0 +1,130 @@
+ploceus: fine FEA of `lever` in case press gave no result (6.6 s)
+ploceus: fine FEA of `lever` in case press gave no result (6.6 s)
+aa_dispenser: wall mounted AA battery dispenser: press the paddle, one battery drops
+built in 12275 ms, 17 parts, 1 error, 6 warnings; 2 of 6 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 body.back.side(+y), W0753 body, W0530 cover, W0752 cover, W0520 body, W0755 rotor and 1 more (each with its fix under `problems` at the end)
+
+part body (PETG): 55.4 x 61.9 x 206.75 mm (x -26..29.4, y -61.9..0, z 0..206.75), 126,980 mm³, 72 faces, 4 holes or loops through
+  (12 more features built; --detail body lists them)
+
+part cover (PETG): 21.4 x 61.9 x 206.75 mm (x -29.4..-8, y -61.9..0, z 0..206.75), 34,172.4 mm³, 28 faces, 5 holes or loops through
+  (6 more features built; --detail cover lists them)
+
+part rotor (PETG): 64.6 x 30.635 x 21.562 mm (x -39..25.6, y -38.735..-8.1, z 16.163..37.725), 19,681.6 mm³, 25 faces
+  (8 more features built; --detail rotor lists them)
+
+part lever (PETG): 35.6 x 51.615 x 65.455 mm (x -41.6..-6, y -64.115..-12.5, z 11..76.455), 17,968.4 mm³, 30 faces, 1 hole or loop through
+  (7 more features built; --detail lever lists them)
+
+part spring (reference): 5.9 x 42 x 39.685 mm (x -34..-28.1, y -60.5..-18.5, z 17..56.685), 287.5 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail spring lists them)
+
+part aa1 (reference): 50.5 x 14.5 x 14.5 mm (x -25.25..25.25, y -32.75..-18.25, z 30.25..44.75), 8,339.1 mm³, 3 faces
+  cell  cylinder d14.5 h50.5 at … along +x      +8,339.1 mm³  [x -25.25..25.25, y -32.75..-18.25, z 30.25..44.75]
+
+part aa2 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 44.75..59.25
+
+part aa3 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 59.25..73.75
+
+part aa4 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 73.75..88.25
+
+part aa5 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 88.25..102.75
+
+part aa6 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 102.75..117.25
+
+part aa7 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 117.25..131.75
+
+part aa8 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 131.75..146.25
+
+part aa9 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 146.25..160.75
+
+part aa10 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 160.75..175.25
+
+part aa11 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 175.25..189.75
+
+part aa12 (reference): the same as `aa1`, at x -25.25..25.25, y -32.75..-18.25, z 189.75..204.25
+
+checks
+  skip  safety_factor(lever) >= 2  (it is not a clean beam, plate or pressure vessel (`lever.sq_c` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `lever` did not finish within its budget (5 s: meshing failed: ran out of time recovering the surface in the volume mesh (16502 surface triangles still missing from the volume mesh, the first near (-29.9, -60.6, 75.1))): the mesher was still fitting the facets of `lever.hub.bottom`; give the edges there a larger radius, or a part with fewer small faces; hand formulas only say it is at most 8.88 (the section through (-29.6, -56.8, 68.6) (7 x 15 mm, 96.9 mm²) carries all the load past it to the supports: 3.38 MPa at (-29.6, -57, 63) by beam bending, so its peak stress is at least that (safety factor at most 8.88); the 7 mm wall pushed at (-18, -53.9, 70.7) bends there to about 0.761 MPa, as a plate), so its strength is not proven)  [C0303]
+  skip  safety_factor(body) >= 2  (it is not a clean beam, plate or pressure vessel (`body.mount` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 76,078 tetrahedra for `body` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 1.4 s fine budget: the small facets of `body.taps.bore` and `body.pin.side` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [taps, pin]` in the check's brackets; or give them a larger radius; hand formulas only say it is at most 2.61 (the section through (8.2, -12.3, 70.5) (35.7 x 55.4 mm, 497 mm²) carries all the load past it to the supports: 2.65 MPa at (8, -35.7, 70.5) by beam bending, so its peak stress is at least that (safety factor at most 17); the 2.6 mm wall pushed at (0, -35.2, 15.4) bends there to about 17.2 MPa, as a plate), so its strength is not proven)  [C0303]
+  pass  single_solid(body, cover, rotor, lever)  [C0101]
+  FAIL  min_wall(body, cover, rotor, lever) >= 1.6  (min_wall(body, cover, rotor, lever) is 0.4 mm in `cover` (thinnest of 4 parts; `body` 2.37 mm, `rotor` 2.2 mm, `lever` 3.27 mm), between `plate.side(2)` and `leg_s.side(-y)` near (-28.9, -61.7, 17.8))  [C0201]
+  pass  fits_bed(body, cover, bed: size(220, 220, 250))  [C0102]
+  FAIL  assembly_order()  (`body`, `rotor` cannot be put together in any order found, by themselves or some of them first as one piece (274 ms): `rotor` finds no way out past the rest within its share of the budget. Open a way in for one of them, or change which part holds which)  [C0111]
+note[N0300] motion: `rotor` hinge about +x through (0, -25.5, 24), 0..80°: see W0570
+note[N0200] screws: M3 through `cover.holes` x4 first bite into `body` 3.4 mm below the hole's face
+note[N0200] screws: M3 through `lever.screw` x1 first bite into `rotor` 2.6 mm below the hole's face
+note[N0201] hardware: 4x M3x12 countersunk at `cover.holes`: 12 mm long from the face (head sunk in); thread 8.6 mm into `body`
+note[N0201] hardware: 1x M3x12 countersunk at `lever.screw`: 12 mm long from the face (head sunk in); thread 9.4 mm into `rotor`
+note[N0201] hardware: 1x LTML100T01 torsion spring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x 4x40 wood screw at `body.mount`
+note[N0202] bill of materials: make body (161.3 g PETG, 127 cm³), cover (43.4 g PETG, 34.2 cm³), rotor (25 g PETG, 19.7 cm³), lever (22.8 g PETG, 18 cm³); buy … [more: --detail N0202]
+note[N0110] gaps between parts: `body` touches `cover` in 2 places: [x -26, y -39.1..0, z 0..206.8], [x -26, y -61.9..-33.3, z 0..54]; `body` to `lever` 3.9 mm … [more: --detail N0110]
+note[N0604] print: `body` lies on its +x side (`print: +x`): 61.9 x 206.8 x 55.4 mm, 8321.6 mm² on the bed; needs support under 2 faces (41.2 mm²): … [more: --detail N0604]
+note[N0604] print: `cover` lies on its -x side (`print: -x`): 61.9 x 206.8 x 21.4 mm, 7948.9 mm² on the bed; needs support under 1 face (164.3 mm²): … [more: --detail N0604]
+note[N0604] print: `rotor` lies on its +x side (`print: +x`): 30.6 x 21.6 x 64.6 mm, 340.2 mm² on the bed; needs no support; bridges `bore.floor` 6.5 mm (within the 15 mm it spans)
+note[N0604] print: `lever` lies on its -x side (`print: -x`): 51.6 x 65.4 x 35.6 mm, 1422.1 mm² on the bed; needs no support; the load path from `lever.sq_c` … [more: --detail N0604]
+note[N0602] material: `body` PETG 161.3 g solid, about 100.9 g printed, 33.02 m of filament; `cover` PETG 43.4 g solid, about 28.1 g printed, 9.21 m of … [more: --detail N0602]
+note[N0600] structural: `lever` case press: not a clean beam, plate or pressure vessel (`lever.sq_c` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0600] structural: `body` case stop: not a clean beam, plate or pressure vessel (`body.mount` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0703] balance: `rotor` with `lever`, `aa1` (58.156 g) turns about the x axis through (0, -25.5, 24): centre of mass (-13.9, -29.5, 35.8) at 12.5 mm from … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case press: 1 load, 2 supports; the loads add up to 30 N toward -y tilted 35° toward -z
+    force 30 N over lever.paddle.side(1) (215.1 mm², 1 face) toward -y tilted 35° toward -z on `lever`
+    fixed body.mount on `body` (184.4 mm², 4 faces, facing -y)
+    fixed lever.sq_c on `lever` (183.3 mm², 5 faces, facing +x)
+  case stop: 1 load, 2 supports; the loads add up to 110 N toward -z tilted 35.1° toward +y
+    force 110 N over body.stops.side(4) (496.2 mm², 1 face) toward -z tilted 35.1° toward +y on `body`
+    fixed body.mount on `body` (184.4 mm², 4 faces, facing -y)
+    fixed lever.sq_c on `lever` (183.3 mm², 5 faces, facing +x)
+
+problems
+error[E0641] `body.back.side(+y)`: `body.back` has no face `side(+y)` left in the finished part (cut away, or it ran out of the part)
+  --> design.weave:111:7
+   |  rests body.back.side(+y)
+   |        ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `body.back.side(-y)` (not tried in time, so build it to check)?
+warning[W0753] body: `body` lying on its +x side has round holes lying level that are too big to bridge: `driver.side[1]` a d10.5 hole lying level: its top arc sags past 10 mm, 20.6 mm² at [x -5.2..-3, y -17.7..-15.3, z 182.5..191]; `driver.side[2]` a d10.5 hole lying level: its top arc sags past 10 mm, 20.6 mm² at [x -5.2..-3, y -17.7..-15.3, z 71.7..80.3]
+  --> design.weave:40:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0530] `cover` has a wall 0.4 mm thick between `plate.side(2)` and `leg_s.side(-y)` near (-28.9, -61.7, 17.8) (2 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:58:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0752] cover: `cover` lying on its -x side bridges too far: `seat_s.floor` a flat underside bridging 15.3 mm, more than the 15 mm the material spans, 164.3 mm² at [x -28, y -61.5..-17.5, z 16..32] (`seat_s.floor` faces -x)
+  --> design.weave:58:6
+   = fix: narrow the opening to 15 mm or less, or add a rib across it
+warning[W0520] parts `body` and `rotor` overlap: 307.98 mm³ of both, within x -25.6..25.6, y -18.838..-9.761, z 16.163..20.448
+  --> design.weave:67:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0755] rotor: the sharp bottom edge of `rotor` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `body` is 0.09 mm beside it at (25.6, -18.7, 19.8): the flare closes the gap there, so the fit binds
+  --> design.weave:67:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `body` about 0.21 mm further off, or where it sits in a hole, open the hole by about 0.43 mm across
+warning[W0570] rotor: `rotor` runs into `body` from 0° to 5.61°, free again after (307.98 mm³ at most): `rotor.body`, `rotor.round_` against `body.stops`, `body.taps` within [x -25.6..25.6, y -18.84..-9.76, z 16.16..20.45]; not a snap: they are in contact from the start of its range (0°), so there is no free side before a catch; also runs into `spring` from 0.52° (free up to there) to the end of its range (80°) (25.52 mm³ at most): `lever.leg_c`, `lever.arm_b` against `spring.moving` within [x -34..-33, y -40.66..-21.99, z 31.19..56.44] (2 collisions over its range, each listed)
+  --> design.weave:101:3
+   = fix: if `body` is fixed to `rotor` (screwed to it, sitting in it) and moves with it, say so in the assembly: `body with rotor`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+summarised: the full digest is 18697 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 6 warnings; 2 of 6 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] body.back.side(+y); fix: did you mean `body.back.side(-y)` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `lever` in case press gave no result (5.5 s)
+ploceus: fine FEA of `lever` in case press gave no result (5.5 s)
+aa_dispenser: wall mounted AA battery dispenser: press the paddle, one battery drops
+built in 10404 ms, 17 parts, 1 error, 6 warnings; 2 of 6 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  min_wall(body, cover, rotor, lever) >= 1.6  (min_wall(body, cover, rotor, lever) is 0.4 mm in `cover` (thinnest of 4 parts; `body` 2.37 mm, `rotor` 2.2 mm, `lever` 3.27 mm), between `plate.side(2)` and `leg_s.side(-y)` near (-28.9, -61.7, 17.8))  [C0201]
+  FAIL  assembly_order()  (`body`, `rotor` cannot be put together in any order found, by themselves or some of them first as one piece (224 ms): `rotor` finds no way out past the rest within its share of the budget. Open a way in for one of them, or change which part holds which)  [C0111]
+error[E0641] `body.back.side(+y)`: `body.back` has no face `side(+y)` left in the finished part (cut away, or it ran out of the part)
+  --> design.weave:111:7
+   |  rests body.back.side(+y)
+   |        ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `body.back.side(-y)` (not tried in time, so build it to check)?
+warning[W0753] body: `body` lying on its +x side has round holes lying level that are too big to bridge: `driver.side[1]` a d10.5 hole lying level: its top arc sags past 10 mm, 20.6 mm² at [x -5.2..-3, y -17.7..-15.3, z 182.5..191]; `driver.side[2]` a d10.5 hole lying level: its top arc sags past 10 mm, 20.6 mm² at [x -5.2..-3, y -17.7..-15.3, z 71.7..80.3]
+warning[W0530] `cover` has a wall 0.4 mm thick between `plate.side(2)` and `leg_s.side(-y)` near (-28.9, -61.7, 17.8) (2 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+warning[W0752] cover: `cover` lying on its -x side bridges too far: `seat_s.floor` a flat underside bridging 15.3 mm, more than the 15 mm the material spans, 164.3 mm² at [x -28, y -61.5..-17.5, z 16..32] (`seat_s.floor` faces -x)
+warning[W0520] parts `body` and `rotor` overlap: 307.98 mm³ of both, within x -25.6..25.6, y -18.838..-9.761, z 16.163..20.448
+warning[W0755] rotor: the sharp bottom edge of `rotor` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `body` is 0.09 mm beside it at (25.6, -18.7, 19.8): the flare closes the gap there, so the fit binds
+warning[W0570] rotor: `rotor` runs into `body` from 0° to 5.61°, free again after (307.98 mm³ at most): `rotor.body`, `rotor.round_` against `body.stops`, `body.taps` within [x -25.6..25.6, y -18.84..-9.76, z 16.16..20.45]; not a snap: they are in contact from the start of its range (0°), so there is no free side before a catch; also runs into `spring` from 0.52° (free up to there) to the end of its range (80°) (25.52 mm³ at most): `lever.leg_c`, `lever.arm_b` against `spring.moving` within [x -34..-33, y -40.66..-21.99, z 31.19..56.44] (2 collisions over its range, each listed)
+wrote a.png (4 views, drawn on the CPU in 60 ms)
+wrote b.png (1 view, drawn on the CPU in 96 ms)
+wrote c.png (1 view, drawn on the CPU in 90 ms)

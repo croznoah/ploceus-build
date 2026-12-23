@@ -1,0 +1,170 @@
+design pump_housing "wall-mounted, vibration-isolated housing for a 12 V air pump and its controller"
+
+// ---- what goes in (measure yours) ----
+param pump_d = 40 in 36..44 @user
+param pump_l = 65 in 55..80 @user
+param board_w = 40 in 30..45 @user        // across
+param board_h = 60 in 40..65 @user        // up the wall
+param hole_in = 4 in 2.5..6 @user         // board hole centre to board edge
+param hose_od = 6 in 4..8 @user
+
+// ---- housing ----
+param wall = 2.8 in 2.4..4
+param standoff = 4 in 3..8                // air between housing and garage wall
+param iso = 5 in 4..7                     // rubber round the pump, radially
+param lip = 4 in 3..6                     // rubber under and over the pump
+param below = 20 in 18..40                // room under the pump for nozzle and hose
+param skirt = 6 in 4..10                  // cover overlaps the seam by this
+
+let ring_d = pump_d + 2*iso
+let grip = 12                             // how far the rubber caps reach over the pump
+let ledge = 3
+let iw = ring_d + 8 + 3 + board_w + 5
+let ih = below + pump_l + lip + ledge + 10
+let ow = iw + 2*wall
+let oh = ih + 2*wall
+let yb = -standoff                        // back face of the housing
+let yi = yb - wall                        // inside of the back
+let py = yi - 2 - ring_d/2                // pump axis
+let px = -iw/2 + ring_d/2 + 4
+let pz = wall + below                     // underside of the pump
+let rim = py - ring_d/2 - 2               // front edge of the body
+let depth = yb - rim
+let bx = iw/2 - 5 - board_w/2             // board middle
+let bz = oh/2
+let post = 8
+let jy = py + 2
+let mid = oh/2
+let bosses = [for i in 0..1, j in 0..1: {x: (2*i - 1)*(iw/2 - 4), y: rim, z: mid + (2*j - 1)*(ih/2 - 4)}]
+let holes = [for i in 0..1, j in 0..1: {x: bx + (2*i - 1)*(board_w/2 - hole_in), z: bz + (2*j - 1)*(board_h/2 - hole_in)}]
+let ear_t = 4
+let ear_out = 14                          // ear hole beyond the housing
+let ears = [[-34, -ear_out], [34, -ear_out], [-34, oh + ear_out], [34, oh + ear_out]]
+let in_x = [px - 17.5, px - 12, px + 13, px + 18.5, px + 24, px + 29.5, px + 35, px + 40.5, bx + 11.5]
+let bush_d = 12
+let flange_d = 18
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+mounted on wall
+accept W0755 "slicer elephant-foot compensation 0.2 mm; the parts concerned are soft rubber"
+
+// ---- bought things ----
+part pump reference material steel {
+  can    = cylinder(d: pump_d, h: pump_l) at {x: px, y: py, z: pz}
+  nozzle = add cylinder(d: 4, h: 10) at {x: px, y: py, z: pz - 10}
+}
+part hose reference {
+  run  = cylinder(d: hose_od, h: pz - 1 + 40) at {x: px, y: py, z: -40}
+  bore = cut hole(d: 4) on run.top through
+}
+part board reference {
+  pcb   = box(board_w, board_h, h: 1.6) at {x: bx, y: yi - post, z: bz} along -y
+  parts = add box(board_w - 14, board_h - 20, h: 12) on pcb.top
+  mount = cut hole(M3 clearance) on pcb.top at holes through
+}
+part jack reference {
+  flange = cylinder(d: 14, h: 2) at {x: bx, y: jy, z: -2}
+  barrel = add cylinder(d: 11.8, h: 11.8) at {x: bx, y: jy, z: 0}
+  tags   = add box(6, 3, h: 4.5) at {x: bx, y: jy, z: 11.8}
+  socket = cut port(9, 9) on flange.bottom
+}
+
+// ---- printed, hard ----
+part body material PETG print: +y {
+  shellbox = rounded_box(ow, oh, h: depth, r: 6) at {x: 0, y: yb, z: mid} along -y
+  tabs   = add rounded_box(26, oh + 2*ear_out + 24, h: ear_t, r: 8) at [{x: -34, y: yb, z: mid}, {x: 34, y: yb, z: mid}] along -y
+  room   = cut pocket(inset: wall, depth: depth - wall, r: 3.2) on shellbox.top
+  boss   = add cylinder(d: 9, h: depth - wall) at [for b in bosses: {x: b.x, y: yi, z: b.z}] along -y
+  low    = add box(ring_d + 8, lip + ledge + grip, h: yi - py) at {x: px, y: yi, z: pz + (grip - lip - ledge)/2} along -y
+  high   = add box(ring_d + 8, lip + ledge + grip, h: yi - py) at {x: px, y: yi, z: pz + pump_l - (grip - lip - ledge)/2} along -y
+  seat_l = cut cylinder(d: ring_d, h: lip + grip) at {x: px, y: py, z: pz - lip}
+  seat_h = cut cylinder(d: ring_d, h: lip + grip) at {x: px, y: py, z: pz + pump_l - grip}
+  thru   = cut cylinder(d: pump_d - 4, h: pump_l + 2*lip + 2*ledge + 2) at {x: px, y: py, z: pz - lip - ledge - 1}
+  posts  = add cylinder(d: 7, h: post) at [for h in holes: {x: h.x, y: yi, z: h.z}] along -y
+  pilots = cut hole(M3 tap, depth: post) on posts.top at posts
+  insert = cut hole(M3x5.7 heat set insert) on boss.top at boss
+  ear_h  = cut hole(d: bush_d + 0.4, depth: ear_t + 2) at [for e in ears: {x: e[1], y: yb + 1, z: e[2]}] along -y
+  jack_h = cut hole(5.5x2.1 dc jack, print: teardrop) on shellbox.side(-z) at {x: bx, y: jy} through wall
+  hose_h = cut hole(d: hose_od + 5.4, print: teardrop) on shellbox.side(-z) at {x: px, y: py} through wall
+  hood   = add polygon([ow/2 - 1, 46], [ow/2 + 9, 46], [ow/2 + 9, oh - 18], [ow/2 - 1, oh - 8], h: 46) at {x: 0, y: yb, z: 0} along -y mirror x
+  duct   = cut polygon([ow/2, 45], [ow/2 + 7, 45], [ow/2 + 7, oh - 19], [ow/2, oh - 12], h: 42) at {x: 0, y: yb - 2, z: 0} along -y mirror x
+  out_r  = cut box(x: wall + 2, y: 36, z: 3.2) at [for i in 0..6: {x: iw/2 + wall/2, y: yb - 23, z: 52 + i*6}]
+  out_l  = cut box(x: wall + 2, y: 36, z: 3.2) at [for i in 0..3: {x: -iw/2 - wall/2, y: yb - 23, z: 52 + i*6}]
+  intake = cut box(x: 3, y: 36, z: wall + 2) at [for x in in_x: {x: x, y: py + 2, z: -1}]
+}
+part cover material PETG print: -y {
+  plate  = rounded_box(ow + 5, oh + 5, h: wall + skirt, r: 8.5) at {x: 0, y: rim + skirt, z: mid} along -y
+  over   = cut rounded_box(ow + 0.6, oh + 0.6, h: skirt, r: 6.3) at {x: 0, y: rim + skirt, z: mid} along -y
+  low    = add box(ring_d + 6, lip + ledge + grip, h: py - rim - 0.5) at {x: px, y: rim, z: pz + (grip - lip - ledge)/2} along +y
+  high   = add box(ring_d + 6, lip + ledge + grip, h: py - rim - 0.5) at {x: px, y: rim, z: pz + pump_l - (grip - lip - ledge)/2} along +y
+  seat_l = cut cylinder(d: ring_d, h: lip + grip) at {x: px, y: py, z: pz - lip}
+  seat_h = cut cylinder(d: ring_d, h: lip + grip) at {x: px, y: py, z: pz + pump_l - grip}
+  thru   = cut cylinder(d: pump_d - 4, h: pump_l + 2*lip + 2*ledge + 2) at {x: px, y: py, z: pz - lip - ledge - 1}
+  screws = cut hole(M3 clearance) on plate.top at [for b in bosses: {x: b.x, z: b.z}] through
+  soft   = chamfer plate.top.edges 1
+}
+for i, e in ears {
+  part spacer[i] material PETG print: +y {
+    tube_ = cylinder(d: 8, h: standoff + ear_t + 3 - 0.4) at {x: e[1], y: 0, z: e[2]} along -y
+    bore  = cut hole(d: 4.6) on tube_.top through
+  }
+}
+
+// ---- printed, soft (TPU 85-95A) ----
+component cap(d, od, t, l) {
+  core = cylinder(d: d + 4, h: t + l)
+  seat = cut cylinder(d: d, h: l) on core.top
+  eye  = cut hole(d: d - 12) on seat.floor through
+  ribs = add box(2.4, t + l, h: (od - d)/2 - 2) on core.side at around(10, z: (t + l)/2)
+}
+part cap_low soft material TPU {
+  c = cap(pump_d, ring_d, lip, grip) at {x: px, y: py, z: pz - lip}
+}
+part cap_high soft material TPU print: flipped {
+  c = cap(pump_d, ring_d, lip, grip) at {x: px, y: py, z: pz + pump_l + lip} along -z
+}
+for i, e in ears {
+  part bush_back[i] soft material TPU print: +y {
+    flange = cylinder(d: flange_d, h: standoff) at {x: e[1], y: 0, z: e[2]} along -y
+    neck   = add cylinder(d: bush_d, h: ear_t/2) on flange.top
+    bore   = cut hole(d: 8.2) on neck.top through
+  }
+  part bush_front[i] soft material TPU print: -y {
+    flange = cylinder(d: flange_d, h: 3) at {x: e[1], y: yb - ear_t - 3, z: e[2]} along +y
+    neck   = add cylinder(d: bush_d, h: ear_t/2) on flange.top
+    bore   = cut hole(d: 8.2) on neck.top through
+  }
+}
+part hose_bush soft material TPU print: flipped {
+  neck   = cylinder(d: hose_od + 5, h: wall + 2) at {x: px, y: py, z: -2}
+  flange = add cylinder(d: hose_od + 11, h: 2.4) on neck.top
+  bore   = cut hole(d: hose_od + 0.2) on flange.top through
+}
+
+hardware M3x5.7 heat set insert x4 at body.insert "cover inserts"
+hardware M3x8 pan x4 at cover.screws "cover"
+hardware M3x8 pan x4 at board.mount "board"
+hardware 5.5x2.1 dc jack x1 at body.jack_h "12 V in"
+hardware 4.2x38 tapping screw x4 "into wall plugs, through the spacers"
+hardware M4 large washer x4 "under the wall screw heads"
+
+// ---- must survive ----
+fixed body.ear_h
+load 80 N on body.shellbox.side(+z)       // something leaned on top
+loadcase tug { load 40 N on body.shellbox.side(-z) toward -y }   // hose or cable pulled outward
+check safety_factor(body, ignore: [pilots, insert, intake, jack_h, hose_h]) >= 2
+check deflection(body, ignore: [pilots, insert, intake, jack_h, hose_h]) <= 1 mm
+
+ambient 40 degC                           // hot garage
+heat 2 W in board
+heat 5 W in pump                          // assumed pump loss
+check temperature(board) <= 85 degC
+check keeps_shape(body)
+
+check gap(pump, body) >= 3
+check gap(pump, cover) >= 3
+check gap(hose, body) >= 2
+check plugs_in(jack.socket)
+check single_solid(body, cover, cap_low, cap_high)
+check min_wall(body, cover) >= 1.6
+check fits_bed(body, cover)

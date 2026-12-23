@@ -1,0 +1,75 @@
+name: Snap-on cable labels: ROUTER, TV, LAMP
+built in 37 ms, 6 parts, 1 error, 0 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 clip1.tips (each with its fix under `problems` at the end)
+
+part cable1 (reference): 7 x 7 x 60 mm (x -3.5..3.5, y -3.5..3.5, z -23.5..36.5), 2,309.1 mm³, 3 faces
+  wire  cylinder d7 h60 at …      +2,309.1 mm³  [x -3.5..3.5, y -3.5..3.5, z -23.5..36.5]
+
+part clip1 (PETG): 52 x 8.96 x 13 mm (x -26..26, y -5.9..3.06, z 0..13), 1,764.9 mm³, 90 faces, stays on `cable1` as modelled
+  tag   rounded_box 52x2.4x13 r1 at …                       +1,611.2 mm³  [x -26..26, y -5.9..-3.5, z 0..13]
+  ring  cylinder d10.2 h13 at …                               +955.7 mm³  [x -5.1..5.1, y -3.5..5.1, z 0..13]
+  bore  cylinder d7 h13 at …                                  −500.3 mm³  [x -3.5..3.5, y -3.5..3.5, z 0..13]
+  gap   polygon 4 points h13 at …                             −165.9 mm³  [x -4.08..4.08, y 2.1..3.06, z 0..13]
+  lips  fillet 0.5 on 2 edges                                   −1.1 mm³
+  tips  fillet                                            not built yet (see problems)
+  word  text "ROUTER" size 8 bold h0.8 on tag.side(-y) (reads toward +x, its top toward +z)      −134.7 mm³  [x -23.35..23.35, y -5.9..-5.1, z 2.34..10.61]
+
+part cable2 (reference): the same as `cable1`, at x 42.5..49.5, y -3.5..3.5, z -23.5..36.5
+
+part clip2 (PETG): 24 x 8.96 x 13 mm (x 34..58, y -5.9..3.06, z 0..13), 990.9 mm³, 35 faces, stays on `cable2` as modelled
+  tag   rounded_box 24x2.4x13 r1 at …                         +737.6 mm³  [x 34..58, y -5.9..-3.5, z 0..13]
+  ring  cylinder d10.2 h13 at …                               +955.7 mm³  [x 40.9..51.1, y -3.5..5.1, z 0..13]
+  bore  cylinder d7 h13 at …                                  −500.3 mm³  [x 42.5..49.5, y -3.5..3.5, z 0..13]
+  gap   polygon 4 points h13 at …                             −165.9 mm³  [x 41.92..50.08, y 2.1..3.06, z 0..13]
+  lips  fillet 0.5 on 2 edges                                   −1.1 mm³
+  tips  fillet                                            not built yet (see problems)
+  word  text "TV" size 8 bold h0.8 on tag.side(-y) (reads toward +x, its top toward +z)       −35.1 mm³  [x 38.37..53.63, y -5.9..-5.1, z 2.5..10.49]
+
+part cable3 (reference): the same as `cable1`, at x 82.5..89.5, y -3.5..3.5, z -23.5..36.5
+
+part clip3 (PETG): 40 x 8.744 x 13 mm (x 66..106, y -5.9..2.844, z 0..13), 1,435.4 mm³, 73 faces, stays on `cable3` as modelled
+  tag   rounded_box 40x2.4x13 r1 at …                       +1,236.8 mm³  [x 66..106, y -5.9..-3.5, z 0..13]
+  ring  cylinder d10.2 h13 at …                               +955.7 mm³  [x 80.9..91.1, y -3.5..5.1, z 0..13]
+  bore  cylinder d7 h13 at …                                  −500.3 mm³  [x 82.5..89.5, y -3.5..3.5, z 0..13]
+  gap   polygon 4 points h13 at …                             −165.9 mm³  [x 81.92..90.08, y 2.1..3.06, z 0..13]
+  lips  fillet 0.5 on 2 edges                                   −1.1 mm³
+  tips  fillet 0.5 on 6 edges (4 along `tag`, 2 along `gap`; 4 of them: 1.1 mm each, part of the `tag.bottom` and `tag.top` outlines: 18 mm long each)        −1.8 mm³
+  word  text "LAMP" size 8 bold h0.8 on tag.side(-y) (reads toward +x, its top toward +z)       −87.9 mm³  [x 70.15..101.85, y -5.9..-5.1, z 2.5..10.49]
+
+checks
+  pass  single_solid(clip1)  [C0101]
+  pass  min_wall(clip1) >= 1.2  (min_wall(clip1) is 1.584 mm, between `ring.side` and `lips.face` near (3.7, 2.2, 8.7))  [C0201]
+  pass  single_solid(clip2)  [C0101]
+  pass  min_wall(clip2) >= 1.2  (min_wall(clip2) is 1.584 mm, between `ring.side` and `lips.face` near (49.7, 2.2, 8.7))  [C0201]
+  pass  single_solid(clip3)  [C0101]
+  pass  min_wall(clip3) >= 1.2  (min_wall(clip3) is 1.589 mm, between `ring.side` and `lips.face` near (82.2, 2.1, 0))  [C0201]
+note[N0102] stands on the table (z 0) on: `clip1.tag` within x -26..26, y -5.9..3.1; `clip1.ring` within x -5.1..5.1, y -3.5..3.1; `clip1.bore` within x -3.5..3.5, y -3.5..1.7; `clip1.gap` within x -4.1..4.1, y 2.4..3.1; `clip2.tag` within x 34..58, y -5.9..3.1; `clip2.ring` within x 40.9..51.1, y -3.5..3.1; `clip2.bore` within x 42.5..49.5, y -3.5..1.7; `clip2.gap` within x 41.9..50.1, y 2.4..3.1; `clip3.tag` … [more: --detail N0102]
+note[N0202] bill of materials: make clip1 (2.2 g PETG, 1.8 cm³), clip2 (1.3 g PETG, 1 cm³), clip3 (1.8 g PETG, 1.4 cm³); not made here (reference) cable1, cable2, cable3
+note[N0111] sharp outside edges running into the rounds on `clip1`: 8 (4 slanted [x -4.1..-3.2, y 2.4..3.1, z 0] [x 3.2..4.1, y 2.4..3.1, z 0] [x 3.2..4.1, y 2.4..3.1, z 13] [x -4.1..-3.2, y 2.4..3.1, z 13]; 4 curved [x -3.5..3.5, y -3.5..1.7, z 0] [x 3..3.5, y 0..1.7, z 0] [x 3..3.5, y 0..1.7, z 13] [x -3.5..3.5, y -3.5..1.7, z 13])
+note[N0111] sharp outside edges running into the rounds on `clip2`: 8 (4 slanted [x 41.9..42.8, y 2.4..3.1, z 0] [x 49.2..50.1, y 2.4..3.1, z 0] [x 49.2..50.1, y 2.4..3.1, z 13] [x 41.9..42.8, y 2.4..3.1, z 13]; 4 curved [x 42.5..49.5, y -3.5..1.7, z 0] [x 49..49.5, y 0..1.7, z 0] [x 49..49.5, y 0..1.7, z 13] [x 42.5..49.5, y -3.5..1.7, z 13])
+note[N0111] sharp outside edges running into the rounds on `clip3`: 8 (8 curved within [x 80.9..91.1, y -3.5..2.6, z 0..13])
+note[N0110] gaps between parts: `cable1` touches `clip1` over x -3.5..3.5, y -3.5..1.9, z 0..13; `clip1` to `clip2` 8 mm at the closest, near (30, -4.9, 0); `cable2` touches `clip2` over x 42.5..49.5, y -3.5..1.9, z 0..13; `clip2` to `clip3` 8 mm at the closest, near (62, -4.9, 0); `cable3` touches `clip3` over x 82.5..89.5, y -3.5..1.9, z 0..13; 7 other pairs more than 10 mm apart
+note[N0604] print: `clip1` lies on its -z side as modelled: 52 x 9 x 13 mm, 146 mm² on the bed; needs no support; bridges `word.side` 1.6 mm, `word.side` 1.6 mm (within the 15 mm it spans)
+note[N0604] print: `clip2` lies on its -z side as modelled: 24 x 9 x 13 mm, 78.8 mm² on the bed; needs no support
+note[N0604] print: `clip3` lies on its -z side as modelled: 40 x 8.7 x 13 mm, 116.2 mm² on the bed; needs no support; bridges `word.side` 1.6 mm (within the 15 mm it spans)
+note[N0602] material: `clip1` PETG 2.2 g solid, about 2.2 g printed, 0.73 m of filament; `clip2` PETG 1.3 g solid, about 1.3 g printed, 0.41 m of filament; `clip3` PETG 1.8 g solid, about 1.8 g printed, 0.6 m of filament; in all PETG 5.3 g, 1.74 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+problems
+error[E0904] clip1.tips: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-4.08, 3.06, 0.00), where tag.bottom and ring.side meet
+  --> design.weave:28:19
+   |  tips = fillet edges(gap, ring) 0.5
+   |                ^^^^^^^^^^^^^^^^
+   = fix: that corner is where `tag` and `ring` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (0.4, 0.25, 0.15) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): tag.bottom (plane), ring.side (cylinder); at (-4.08, 3.06, 0)
+end: 1 error, 0 warnings; 6 checks pass; first error[E0904] clip1.tips; fix: that corner is where `tag` and `ring` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edge…; all of them, with fixes, under `problems` above
+name: Snap-on cable labels: ROUTER, TV, LAMP
+built in 36 ms, 6 parts, 1 error, 0 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] clip1.tips: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-4.08, 3.06, 0.00), where tag.bottom and ring.side meet
+  --> design.weave:28:19
+   |  tips = fillet edges(gap, ring) 0.5
+   |                ^^^^^^^^^^^^^^^^
+   = fix: that corner is where `tag` and `ring` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (0.4, 0.25, 0.15) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): tag.bottom (plane), ring.side (cylinder); at (-4.08, 3.06, 0)
+wrote a.png (4 views, drawn on the CPU in 52 ms)

@@ -1,0 +1,75 @@
+checks
+  pass  safety_factor(lever, ignore: …) >= 2  (safety_factor(lever, ignore: …) is 9.73 (against the layer bond: 3.29 MPa of tension across the layers, PETG holds 32 MPa; peak 4.11 MPa at (-34.2, -30.1, 27.1)) in case press [FEA: 5,323 quadratic tets, 82 ms; it is not a clean beam, plate or pressure … [more: --detail all]
+  skip  safety_factor(body, ignore: …) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `body` did not finish within its budget (5 s: meshing failed: ran out of time recovering the surface in the volume mesh (16227 surface triangles still missing from the volume mesh, the first near (26.0, -35.7, 204.8))): the mesher was still fitting the facets of `body.colf.side(+x)`; give the edges there a larger radius, or a part with fewer small faces)  [C0303]
+  pass  single_solid(body, cover, rotor, lever)  [C0101]
+  pass  min_wall(body, cover, rotor, lever) >= 1.6  (min_wall(body, cover, rotor, lever) is 1.8 mm in `cover` (thinnest of 4 parts; `body` 2.35 mm, `rotor` 2.2 mm, `lever` 3.27 mm), between `plate.side(2)` and `leg_s.side(-y)` near (-28.9, -62, 17.8))  [C0201]
+  pass  fits_bed(body, cover, bed: size(220, 220, 250))  [C0102]
+  pass  assembly_order()  (1. start with `body`; 2. `rotor`: in from -x (51.6 mm along +x); 3. `cover`: in from -x (31 mm along +x); 4. `spring`: in from -x (10.9 mm along +x); 5. `spring_leg`: in from +z (179.31 mm along -z); 6. `lever`: in from -x (33 mm along +x); 7. `aa1`: in from +z (176.49 mm … [more: --detail all]
+note[N0300] motion: `rotor` hinge about +x through (0, -25.5, 24), 0..80°: see W0570
+note[N0200] screws: M3 through `cover.holes` x4 first bite into `body` 3.4 mm below the hole's face
+note[N0200] screws: M3 through `lever.screw` x1 first bite into `rotor` 2.6 mm below the hole's face
+note[N0201] hardware: 4x M3x12 countersunk at `cover.holes`: 12 mm long from the face (head sunk in); thread 8.6 mm into `body`
+note[N0201] hardware: 1x M3x12 countersunk at `lever.screw`: 12 mm long from the face (head sunk in); thread 9.4 mm into `rotor`
+note[N0201] hardware: 1x LTML100T01 torsion spring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x 4x40 wood screw at `body.mount`
+note[N0202] bill of materials: make body (161.5 g PETG, 127.2 cm³), cover (43.6 g PETG, 34.3 cm³), rotor (24.5 g PETG, 19.3 cm³), lever (22.5 g PETG, 17.7 … [more: --detail N0202]
+note[N0110] gaps between parts: `body` touches `cover` in 2 places: [x -26, y -39.1..0, z 0..206.8], [x -26, y -62.9..-33.3, z 0..54]; `body` to `rotor` 0.25 … [more: --detail N0110]
+note[N0604] print: `body` lies on its +x side (`print: +x`): 62.9 x 206.8 x 55.4 mm, 8357.5 mm² on the bed; needs no support; the load paths from `body.mount`, … [more: --detail N0604]
+note[N0604] print: `cover` lies on its -x side (`print: -x`): 62.9 x 206.8 x 21.4 mm, 8010.2 mm² on the bed; needs no support; bridges `seat_s.floor` 13.4 mm (within the 15 mm it spans)
+note[N0604] print: `rotor` lies on its +x side (`print: +x`): 30.6 x 21.1 x 64.6 mm, 332.2 mm² on the bed; needs no support; bridges `bore.floor` 6.5 mm (within the 15 mm it spans)
+note[N0604] print: `lever` lies on its -x side (`print: -x`): 51.6 x 65.4 x 35.6 mm, 1422.1 mm² on the bed; needs no support; the load path from `lever.sq_c` … [more: --detail N0604]
+note[N0602] material: `body` PETG 161.5 g solid, about 101.1 g printed, 33.08 m of filament; `cover` PETG 43.6 g solid, about 28.2 g printed, 9.24 m of … [more: --detail N0602]
+note[N0600] structural: `lever` case press: not a clean beam, plate or pressure vessel (`lever.sq_c` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0600] structural: `body` case stop: held in part by something that only pushes (`rests`), so no fast answer; FEA runs when a check reads it (`check … [more: --detail N0600]
+note[N0703] balance: `rotor` with `lever`, `spring_leg`, `aa1` (57.373 g) turns about the x axis through (0, -25.5, 24): centre of mass (-14, -29.4, 35.8) at … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case press: 1 load, 3 supports; the loads add up to 30 N toward -y tilted 35° toward -z
+    force 30 N over lever.paddle.side(1) (179.3 mm², 1 face) toward -y tilted 35° toward -z on `lever`
+    fixed body.mount on `body` (184.4 mm², 4 faces, facing -y)
+    rests on body.plate.side(6) on `body` (11,422.1 mm², 1 face, facing +y)
+    fixed lever.sq_c on `lever` (183.3 mm², 5 faces, facing +x)
+  case stop: 1 load, 3 supports; the loads add up to 110 N toward -z tilted 35.1° toward +y
+    force 110 N over body.stops.side(4) (496.2 mm², 1 face) toward -z tilted 35.1° toward +y on `body`
+    fixed body.mount on `body` (184.4 mm², 4 faces, facing -y)
+    rests on body.plate.side(6) on `body` (11,422.1 mm², 1 face, facing +y)
+    fixed lever.sq_c on `lever` (183.3 mm², 5 faces, facing +x)
+
+problems
+error[E0206] unknown name `screw`
+  --> design.weave:118:37
+   |  check safety_factor(lever, ignore: [screw, leg_c]) >= 2
+   |                                      ^^^^^
+   = fix: did you mean `screws` (not tried in time, so build it to check)?
+error[E0206] unknown name `leg_c`
+  --> design.weave:118:44
+   |  check safety_factor(lever, ignore: [screw, leg_c]) >= 2
+   |                                             ^^^^^
+   = fix: define it first with `param leg_c = …` or `let leg_c = …`
+error[E0206] unknown name `taps`
+  --> design.weave:119:36
+   |  check safety_factor(body, ignore: [taps, pin, driver]) >= 2
+   |                                     ^^^^
+   = fix: define it first with `param taps = …` or `let taps = …`
+error[E0206] unknown name `pin`
+  --> design.weave:119:42
+   |  check safety_factor(body, ignore: [taps, pin, driver]) >= 2
+   |                                           ^^^
+   = fix: did you mean `min` (not tried in time, so build it to check)?
+error[E0206] unknown name `driver`
+  --> design.weave:119:47
+   |  check safety_factor(body, ignore: [taps, pin, driver]) >= 2
+   |                                                ^^^^^^
+   = fix: did you mean `drive` (not tried in time, so build it to check)?
+warning[W0570] rotor: `rotor` runs into `spring` over its whole 0..80° (1.71 mm³ at most): `spring_leg.moving`, `lever.cup_c` against `spring.coil` within [x -33.7..-33, y -22.65..-19.77, z 27.44..30.39]; not a snap: they are in contact over the whole range, never free on either side of a catch
+  --> design.weave:103:3
+   = fix: if `spring` is fixed to `rotor` (screwed to it, sitting in it) and moves with it, say so in the assembly: `spring with rotor`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+summarised: the full digest is 15696 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 5 errors, 1 warning; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0206] screw; fix: did you mean `screws` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+  pass  lands(aa, in: hand)  (`aa` comes to rest on `hand` with its centre at (0, -50, -32.7), after touching `rotor.body`)  [C0104]
+note[N0200] screws: M3 through `cover.holes` x4 first bite into `body` 3.4 mm below the hole's face
+note[N0303] drops: `aa`, let go where it is modelled, does not stay: it moves 60.9 mm and comes to rest on `hand.palm` with its centre at (0.1, -50.1, -32.7), after touching `rotor.body`
+note[N0202] bill of materials: make body (161.5 g PETG, 127.2 cm³), cover (43.6 g PETG, 34.3 cm³), rotor (24.5 g PETG, 19.3 cm³); not made here (reference) aa, hand
+note[N0110] gaps between parts: `body` touches `cover` in 2 places: [x -26, y -39.1..0, z 0..206.8], [x -26, y -62.9..-33.3, z 0..54]; `body` to `rotor` 0.1 mm at the closest, near (13.2, -31.3, 18.2); `body` to `aa` 0.75 mm at the closest, near (25.6, -45.9, 24.5); `cover` to `rotor` 0.25 mm at the closest, near (-27.5, -21.3, 21); `cover` to `aa` 0.75 mm at the closest, near (-25.6, -46.3, 25.2); `rotor` to `aa` … [more: --detail N0110]
+note[N0604] print: `body` lies on its +x side (`print: +x`): 62.9 x 206.8 x 55.4 mm, 8357.5 mm² on the bed; needs no support

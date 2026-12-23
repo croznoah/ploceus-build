@@ -1,0 +1,126 @@
+design pan_tilt "Desk pan-tilt bracket for a Raspberry Pi Camera Module 3 on two SG90 servos"
+
+// SG90, typical sizes: clones differ, measure yours
+param servo_l   = 22.7 in 22..23.5     // body length
+param servo_w   = 12.2 in 11.6..12.6   // body width
+param ear_z     = 16 in 15..17.5       // servo base to underside of the ears
+param ear_t     = 2.5 in 2..3
+param ear_holes = 27.8 in 27..29       // ear hole spacing
+param shaft_off = 5.4 in 4.8..6        // output shaft from the middle of the body
+param turret_z  = 26.7 in 26..27.5     // servo base to top of the round boss
+// the double-arm horn in the servo's bag
+param horn_tip  = 4 in 3.5..5          // arm width at its ends
+param horn_root = 5.8 in 5..7          // arm width at the hub
+param horn_hub  = 7 in 6.5..7.6
+param horn_drop = 2.5 in 2.2..3.2      // hub below the arms
+// bracket
+param fit    = 0.25 in 0.15..0.4       // clearance each side
+param base_d = 76 in 68..100
+param wall   = 2.4 in 2..4
+param mount_t = 5 in 4..5.5            // plate the servo ears screw to
+param rise   = 26 in 25..34            // tilt axis above the turntable
+
+let ear_top = ear_z + ear_t
+let seat_t  = 1.8                      // plastic under the horn's arms
+let hr      = 17.5                     // horn pocket half length
+let ps      = 3                        // pan servo's base above the desk
+let base_h  = ps + ear_top + mount_t
+let arm_z   = turret_z + 0.3 + horn_drop      // underside of the horn arms, from a servo's base
+let deck_z  = ps + arm_z - seat_t
+let deck_t  = 4
+let za      = deck_z + deck_t + rise   // tilt axis height, through the lens
+let tx      = -12.8                    // tilt servo's base
+let wx      = tx + ear_top             // upright, -x face
+let ax      = tx + arm_z - seat_t      // cradle arm, inner face
+let plate_y = -17                      // cradle plate, back face
+let plate_t = 2.4
+let post    = 3.2                      // room behind the camera for its ribbon socket
+let cam_y   = plate_y - plate_t - post
+let hy1     = shaft_off - ear_holes/2
+let hy2     = shaft_off + ear_holes/2
+
+component servo() {                    // shaft on the point, long side toward +y
+  body   = box(12.2, 22.7, h: 22.7) at {x: 0, y: 5.4, z: 0}
+  ears   = add box(12.2, 32.3, h: 2.5) at {x: 0, y: 5.4, z: 16}
+  holes  = cut hole(d: 2.3, depth: 4) at [{x: 0, y: -8.5, z: 19}, {x: 0, y: 19.3, z: 19}] along -z
+  turret = add cylinder(d: 11.8, h: 4) at {x: 0, y: 0, z: 22.7}
+  spline = add cylinder(d: 4.7, h: 3.2) at {x: 0, y: 0, z: 26.7}
+}
+component horn() {                     // double arm along y, hub down, z = 0 under the arms
+  arms = polygon([-2, -16], [2, -16], [2.9, 0], [2, 16], [-2, 16], [-2.9, 0], h: 1.5)
+  hub  = add cylinder(d: 7, h: 4) at {x: 0, y: 0, z: -2.5}
+  bore = cut hole(d: 4.8, depth: 3.3) at {x: 0, y: 0, z: -2.5} along +z
+  screw = cut hole(d: 2.2, depth: 5) at {x: 0, y: 0, z: -2.5} along +z
+}
+
+part pan_servo reference color "#3b6fb5" { s = servo() at {x: 0, y: 0, z: ps} }
+part pan_horn reference color "#f2f2f2" { s = horn() at {x: 0, y: 0, z: ps + arm_z} }
+part tilt_servo reference color "#3b6fb5" { s = servo() at {x: tx, y: 0, z: za} along +x }
+part tilt_horn reference color "#f2f2f2" { s = horn() at {x: tx + arm_z, y: 0, z: za} along +x }
+
+part base material PETG print: flipped color "#30343a" {
+  body   = cylinder(d: base_d, h: base_h) at {x: 0, y: 0, z: 0}
+  hollow = cut cylinder(d: base_d - 2*wall, h: base_h - mount_t) at {x: 0, y: 0, z: 0}
+  window = cut box(servo_w + 2*fit, servo_l + 2*fit, h: base_h) at {x: 0, y: shaft_off, z: 5}
+  pilots = cut hole(d: 1.8, depth: mount_t + 1) at [{x: 0, y: hy1, z: base_h - mount_t}, {x: 0, y: hy2, z: base_h - mount_t}] along +z
+  cable  = cut box(12, 12, h: 6) at {x: 0, y: base_d/2, z: 0}
+  rim    = chamfer edges(body.top, body.side) 2
+}
+
+part yoke material PETG color "#e8762c" {
+  deck    = cylinder(d: 44, h: deck_t) at {x: 0, y: 0, z: deck_z}
+  front   = cut box(50, 10, h: 10) at {x: 0, y: -24.5, z: deck_z - 1}   // ribbon hangs past here
+  upright = add polygon([-6, deck_z + 1], [16, deck_z + 1], [24.5, za - 9.5, 3], [24.5, za + 9, 4], [-12.5, za + 9, 4], [-12.5, za - 9, 3], h: mount_t) at {x: wx, y: 0, z: 0} along +x
+  window  = cut box(mount_t + 4, servo_l + 2*fit, h: servo_w + 2*fit) at {x: wx + mount_t/2, y: shaft_off, z: za - servo_w/2 - fit}
+  pilots  = cut hole(d: 1.8, depth: mount_t + 1) at [{x: wx, y: hy1, z: za}, {x: wx, y: hy2, z: za}] along +x
+  seat    = cut polygon([-horn_tip/2 - fit, -hr], [horn_tip/2 + fit, -hr], [horn_root/2 + fit, 0], [horn_tip/2 + fit, hr], [-horn_tip/2 - fit, hr], [-horn_root/2 - fit, 0], h: 10) at {x: 0, y: 0, z: deck_z + seat_t}
+  hub     = cut hole(d: horn_hub + 2*fit, depth: 10) at {x: 0, y: 0, z: deck_z - 1} along +z
+  grips   = cut box(1.3, 7, h: 4) at [{x: 0, y: -11.5, z: deck_z - 1}, {x: 0, y: 11.5, z: deck_z - 1}]
+  ties    = cut box(2, 5, h: 10) at [{x: -10, y: 10, z: deck_z - 1}, {x: -15, y: 10, z: deck_z - 1}]
+  foot    = fillet edges(deck.top, upright) 1.5
+}
+
+part camera reference color "#3d8f4f" {
+  pcb = std.camera_module("3") at {x: 0, y: cam_y, z: za + 14.4 - 23.862/2} along -y
+}
+
+part cradle material PETG print: +x color "#e8762c" {
+  plate = box(ax + deck_t + 14, plate_t, h: 26) at {x: (ax + deck_t - 14)/2, y: plate_y - plate_t/2, z: za - 10.5}
+  arm   = add polygon([plate_y - plate_t, za - 10.5], [plate_y, za - 10.5], [-8, za - 6.5, 8], [19.5, za - 6.5, 6], [19.5, za + 6.5, 6], [-6, za + 6.5, 10], [plate_y, za + 15.5], [plate_y - plate_t, za + 15.5], h: deck_t) at {x: ax, y: 0, z: 0} along +x
+  posts = add cylinder(d: 4.6, h: post + 0.5) at [for p in [[-10.5, 12.4], [10.5, 12.4], [-10.5, -0.1], [10.5, -0.1]]: {x: p[1], y: plate_y - plate_t + 0.5, z: za + p[2]}] along -y
+  screws = cut hole(M2 tap, depth: post + plate_t + 1) at [for p in [[-10.5, 12.4], [10.5, 12.4], [-10.5, -0.1], [10.5, -0.1]]: {x: p[1], y: cam_y, z: za + p[2]}] along +y
+  seat  = cut polygon([-hr, za - horn_tip/2 - fit], [0, za - horn_root/2 - fit], [hr, za - horn_tip/2 - fit], [hr, za + horn_tip/2 + fit], [0, za + horn_root/2 + fit], [-hr, za + horn_tip/2 + fit], h: 10) at {x: ax + seat_t, y: 0, z: 0} along +x
+  hub   = cut hole(d: horn_hub + 2*fit, depth: 10) at {x: ax - 1, y: 0, z: za} along +x
+  grips = cut box(4, 7, h: 1.3) at [{x: ax, y: -11.5, z: za - 0.65}, {x: ax, y: 11.5, z: za - 0.65}]
+}
+
+assembly {
+  yoke       hinge +z at {x: 0, y: 0, z: 0} range [-80, 80] "pan"
+  pan_horn   with yoke
+  tilt_servo with yoke
+  cradle     hinge -x at {y: 0, z: za} on yoke range [-20, 60] "tilt, up is positive"
+  tilt_horn  with cradle
+  camera     with cradle
+}
+
+hardware 2.2x6.5 tapping screw x2 at base.pilots "pan servo ears"
+hardware 2.2x6.5 tapping screw x2 at yoke.pilots "tilt servo ears"
+hardware M2x6 pan head screw x4 at cradle.screws "camera"
+
+check single_solid(base)
+check single_solid(yoke)
+check single_solid(cradle)
+check min_wall(yoke) >= 1.6
+check min_wall(cradle) >= 1.2
+check tip_angle(base, with: [yoke, cradle, pan_servo, tilt_servo, camera]) >= 20 deg
+
+// knocks and handling
+fixed base.body.bottom
+load 20 N on base.body.top
+check safety_factor(base) >= 2
+fixed yoke.seat.floor
+load 10 N on yoke.upright.top within z 60..80
+check safety_factor(yoke) >= 2
+fixed cradle.seat.floor
+load 5 N on cradle.plate.side(-y)
+check safety_factor(cradle) >= 2

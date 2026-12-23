@@ -897,6 +897,51 @@ fn plainer(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, le
     })
 }
 
+/// The same measure without the small details that made it too fine to solve (`why` names them:
+/// screw holes, bosses, rounds), when each is under 2% of the part: what the designer would
+/// write in `ignore:`, done here, and said. `why` again when that does not do it.
+fn lighter(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, less: bool, why: String) -> Result<Measured, String> {
+    let Ok(i) = part_of(ev, args, n) else { return Err(why) };
+    let feats = &ev.parts[i].features;
+    let whole = feats.last().and_then(|f| f.volume).unwrap_or(0.0);
+    let small = |f: &str| feats.iter().position(|x| x.name == f).is_some_and(|k| k > 0 && feats[k].volume.zip(feats[k - 1].volume).is_some_and(|(a, b)| (a - b).abs() <= 0.02 * whole));
+    let named_in = |s: &str| -> Vec<String> {
+        s.split_once("`ignore: [").and_then(|x| x.1.split_once(']')).map(|x| x.0.split(", ").map(str::to_string).collect()).unwrap_or_default()
+    };
+    let part = &ev.parts[i].name;
+    let mut gone: Vec<String> = match named(args, "ignore").map(|e| &e.kind) {
+        Some(ExprKind::List(xs)) => xs.iter().map(crate::expr::render).collect(),
+        Some(_) => return Err(why),
+        None => Vec::new(),
+    };
+    gone.iter_mut().for_each(|g| *g = g.strip_prefix(&format!("{part}.")).unwrap_or(g).to_string());
+    let asked = gone.len();
+    let mut said = why.clone();
+    for _ in 0..4 {
+        let more: Vec<String> = named_in(&said).into_iter().filter(|f| !gone.contains(f) && small(f)).collect();
+        if more.is_empty() {
+            break;
+        }
+        gone.extend(more);
+        let at = args.first().map_or(Span::default(), |a| a.value.span);
+        let word = |f: &String| Expr { kind: ExprKind::Name(f.clone()), span: at };
+        let mut with: Vec<Arg> = args.iter().filter(|a| a.name.as_ref().is_none_or(|k| k.name != "ignore")).cloned().collect();
+        with.push(Arg { name: Some(ploceus_lang::ast::Ident { name: "ignore".into(), span: at }), value: Expr { kind: ExprKind::List(gone.iter().map(word).collect()), span: at } });
+        match plainer(ev, sim, n, &with, limit, less) {
+            Ok(mut m) => {
+                m.detail += &format!(" ({} left out by the build: too fine to solve in its time, and each under 2% of `{part}`)", list(&gone[asked..]));
+                return Ok(m);
+            }
+            Err(e) => said = e,
+        }
+    }
+    // The last word names every detail in the way, not one more each time.
+    Err(match named_in(&said) {
+        v if !v.is_empty() && gone.len() > asked => said.replacen(&format!("`ignore: [{}]`", v.join(", ")), &format!("`ignore: [{}]`", gone.iter().chain(&v).cloned().collect::<Vec<_>>().join(", ")), 1),
+        _ => why,
+    })
+}
+
 fn list(names: &[String]) -> String {
     names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
 }
@@ -919,8 +964,8 @@ fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckRepor
     let less = matches!(op, BinOp::Lt | BinOp::Le);
     let got = match n.as_str() {
         "snap_strain" | "hinge_strain" | "pullout" | "strip_torque" | "bearing" => details::measure(ev, sim, n, args),
-        _ if named(args, "ignore").is_some() => plainer(ev, sim, n, args, limit, less),
-        _ => structural(ev, sim, cases, n, args, limit, less),
+        _ if named(args, "ignore").is_some() => plainer(ev, sim, n, args, limit, less).or_else(|why| lighter(ev, sim, n, args, limit, less, why)),
+        _ => structural(ev, sim, cases, n, args, limit, less).or_else(|why| lighter(ev, sim, n, args, limit, less, why)),
     };
     // A run that needs more than the build's time: the check line that asks for it.
     let longer = |why: &str| {

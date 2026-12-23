@@ -1,0 +1,5 @@
+design t "t"
+let n = 8
+part vase material PETG {
+  body = loft(spline([for i in 0..31: [(40+3*cos(i*90))*cos(i*11.25), (40+3*cos(i*90))*sin(i*11.25)]]), circle(d: 60), h: 50)
+}

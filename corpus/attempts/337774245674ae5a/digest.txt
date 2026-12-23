@@ -1,0 +1,66 @@
+plant_sign: Garden stake: SWEET PEAS / sown 4 March
+built in 1189 ms, 1 part, 2 errors, 1 warning; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0206 name, E0206 date, W0600 stake.date (each with its fix under `problems` at the end)
+
+part stake (PETG): 90 x 8 x 195 mm (x -45..45, y -8..0, z 0..195), 26,348.7 mm³, 254 faces
+  body  polygon 12 points h4 at … along -y                 +23,387.7 mm³  [x -45..45, y -4..0, z 0..195]
+  rib   polygon 6 points h5 at … along +x                     +2,510 mm³  [x -2.5..2.5, y -8..-4, z 14..154]
+  name  text "SWEET PEAS" size 8.8 bold h1 on body.top (facing -y) at … (reads toward +x, its top toward +z)          +303 mm³  [x -37.8..37.82, y -5..-4, z 176.45..185.54]
+  date  text "sown 4 March" size 6.5 bold h1 on body.top (facing -y) at … (reads toward +x, its top toward +z)        +148.1 mm³  [x -29.41..29.41, y -5..-4, z 161.64..168.24]
+
+checks
+  pass  single_solid(stake)  [C0101]
+  pass  min_wall(stake) >= 1.6  (min_wall(stake) is 4 mm, between `body.bottom` and `body.top` near (-30.9, -2, 176.8))  [C0201]
+  pass  width(stake) == sign_w  (width(stake) is 90 mm)  [C0204]
+  pass  safety_factor(stake, ignore: …) >= 2  (safety_factor(stake, ignore: …) is 2.12 (against PETG yield 42.7 MPa in the peak's direction; peak 20.1 MPa at (6, 0, 120.4)) in case knock [FEA: 20,438 quadratic tets, 435 ms; it is not a clean beam, plate or pressure vessel (`stake.body` faces … [more: --detail all]
+  pass  fits_bed(stake, bed: size(220, 220, 250))  [C0102]
+  pass  visible(stake.name)  (100% of it is seen of 693 mm², seen straight on; `>= 90` asks for more than half)  [C0209]
+  pass  visible(stake.date)  (100% of it is seen of 415 mm², seen straight on; `>= 90` asks for more than half)  [C0209]
+note[N0604] print: `stake` lies on its +y side (`print: +y`): 90 x 195 x 8 mm, 5846.3 mm² on the bed; needs no support; the load paths from `stake.body` to `stake.body.top` run along the layers (the strong way)
+note[N0602] material: `stake` PETG 33.5 g solid, about 18.8 g printed, 6.16 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `stake` case main: not a clean beam, plate or pressure vessel (`stake.body` faces several ways: a beam needs a flat end), so no fast answer but a bound: the section through (0, -3, 120) (8.06 x 16 mm, 84 mm²) carries all the load past it to the supports: 1.19 MPa at (8, 0, 120) by beam bending, so its peak stress is at least that (safety factor at most 37.9); FEA runs when a check reads it … [more: --detail N0600]
+note[N0600] structural: `stake` case knock: not a clean beam, plate or pressure vessel (`stake.body` faces several ways: a beam needs a flat end), so no fast answer but a bound: the section through (0, -3, 120) (8 x 16 mm, 84 mm²) carries all the load past it to the supports: 11.7 MPa at (-2.5, -8, 120) by beam bending, so its peak stress is at least that (safety factor at most 3.85); FEA runs when a check reads it … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 60 N toward -z
+    force 60 N over stake.body.side(+z) (312 mm², 1 face) toward -z on `stake`
+    fixed stake.body on `stake` (3,745.8 mm², 26 faces, facing +y tilted 6.9° toward -z)
+  case knock: 1 load, 1 support; the loads add up to 15 N toward +y
+    force 15 N over stake.body.top (3,118 mm², 1 face) toward +y on `stake`
+    fixed stake.body on `stake` (3,745.8 mm², 26 faces, facing +y tilted 6.9° toward -z)
+
+problems
+error[E0206] unknown name `name`
+  --> design.weave:33:37
+   |  check safety_factor(stake, ignore: [name, date]) >= 2
+   |                                      ^^^^
+   = fix: define it first with `param name = …` or `let name = …`
+error[E0206] unknown name `date`
+  --> design.weave:33:43
+   |  check safety_factor(stake, ignore: [name, date]) >= 2
+   |                                            ^^^^
+   = fix: define it first with `param date = …` or `let date = …`
+warning[W0600] stake.date: text "sown 4 March" at size 6.5 has strokes down to 0.73 mm (18.9 mm from its left end); gaps down to 0.57 mm (4.1 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:23:14
+   |  date = add text("sown 4 March", size: 6.5, h: 1, bold: true) on body.top at {x: 0, z: mid - 10}
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it size: 9.5 or more (86 mm wide then; `\n` in the words starts a new line); `spacing: 0.4` opens the gaps between letters
+end: 2 errors, 1 warning; 7 checks pass; first error[E0206] name; fix: define it first with `param name = …` or `let name = …`; all of them, with fixes, under `problems` above
+plant_sign: Garden stake: SWEET PEAS / sown 4 March
+built in 66 ms, 1 part, 2 errors, 1 warning; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0206] unknown name `name`
+  --> design.weave:33:37
+   |  check safety_factor(stake, ignore: [name, date]) >= 2
+   |                                      ^^^^
+   = fix: define it first with `param name = …` or `let name = …`
+error[E0206] unknown name `date`
+  --> design.weave:33:43
+   |  check safety_factor(stake, ignore: [name, date]) >= 2
+   |                                            ^^^^
+   = fix: define it first with `param date = …` or `let date = …`
+warning[W0600] stake.date: text "sown 4 March" at size 6.5 has strokes down to 0.73 mm (18.9 mm from its left end); gaps down to 0.57 mm (4.1 mm from its left end): under 0.8 mm will not print cleanly
+wrote a.png (4 views, drawn on the CPU in 33 ms)
+Form (advisory) stake: 26.3 cm³ solid, 18.8% of axis-aligned box, volume centroid 70% up, largest planar face 5847 mm². Approx. silhouette fill front/right/top 34/83/62%. Outline (the silhouette's shape): front fills 53% of its hull, 0.46 wide per tall, 2 notches (left 23% of the hull, 46% deep; right 23% of the hull, 46% deep), 0 holes; right fills 92% of its hull, 0.04 wide per tall, 2 notches (top-left 5% of the hull, 15% deep; bottom 2% of the hull, 10% deep), 0 holes; top fills 80% of its hull, 11.14 wide per tall, 2 notches (bottom-right 9% of the hull, 36% deep; bottom-left 9% of the hull, 36% deep), 0 holes.
+wrote b.png (1 view, drawn on the CPU in 79 ms)

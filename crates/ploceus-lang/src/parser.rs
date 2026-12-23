@@ -559,6 +559,11 @@ impl Parser {
                 return Err(Diag::error("E0101", "a part's features go inside `{ … }`, not after `=`", eq)
                     .fix(format!("write `part {} reference {{ body = std.nema17() at … }}`", name.name)));
             }
+            if self.is_sym("[") {
+                let at = self.bump().span;
+                return Err(Diag::error("E0101", format!("`part {}[…]` is for a part made in a `for`", name.name), at)
+                    .fix(format!("inside `for i in 1..6 {{ … }}` write `part {0}[i]`; a part of its own is `part {0}1`, and is `{0}1` wherever it is named", name.name)));
+            }
             let key = self.ident("`{` to start the part's features")?;
             // `part lid flipped`: printed upside down.
             if key.name == "flipped" {
@@ -1540,6 +1545,7 @@ impl Parser {
             let op = match self.peek() {
                 Tok::Sym("*") => BinOp::Mul,
                 Tok::Sym("/") => BinOp::Div,
+                Tok::Sym("%") => BinOp::Rem,
                 _ => return Ok(lhs),
             };
             self.bump();

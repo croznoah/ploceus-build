@@ -1,0 +1,15 @@
+design spacer "Flanged spacer for an M8 bolt"
+param body_d = 22 in 14..40
+param length = 13.5 in 4..60       // overall, flange included
+param flange_d = 30 in 16..60
+param flange_t = 2 in 1..6
+
+part spacer material PETG {
+  flange = cylinder(d: flange_d, h: flange_t)
+  barrel = add cylinder(d: body_d, h: length - flange_t) on flange.top
+  bore   = cut hole(M8 clearance) on barrel.top through
+}
+check single_solid(spacer)
+check min_wall(spacer) >= 1.6
+check height(spacer) == 13.5
+check width(spacer) == 30

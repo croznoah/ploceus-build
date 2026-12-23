@@ -26,8 +26,9 @@ pub struct Accepted {
 fn covers(want: Option<&str>, d: &Diag) -> bool {
     let Some(w) = want else { return true };
     let Some(g) = d.path.as_deref() else {
-        // A warning about several parts (W0520) sits at none of them: it is named by any.
-        return !w.contains('.') && d.message.lines().next().is_some_and(|l| l.contains(&format!("`{w}`")));
+        // A warning about several parts (W0520) sits at none of them: it is named by any, or by
+        // the feature it names.
+        return d.message.lines().next().is_some_and(|l| l.contains(&format!("`{w}`")));
     };
     if g == w || g.strip_prefix(w).is_some_and(|r| r.starts_with('.')) {
         return true;
@@ -35,6 +36,24 @@ fn covers(want: Option<&str>, d: &Diag) -> bool {
     let Some((part, feat)) = w.split_once('.') else { return false };
     g == part
         && d.message.match_indices(&format!("`{feat}")).any(|(i, m)| d.message[i + m.len()..].starts_with(['`', '.', '[', '(']))
+}
+
+/// The parts a W0570 says are run into, each once.
+fn ran_into(msg: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (i, m) in msg.match_indices("runs into `") {
+        if let Some(name) = msg[i + m.len()..].split('`').next().map(|n| n.split(" (").next().unwrap_or(n).to_string())
+            && !out.contains(&name)
+        {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// Whether a reason names a part, as a word of its own.
+fn reason_names(reason: &str, part: &str) -> bool {
+    reason.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == part)
 }
 
 /// `part tube reference soft { … }`.
@@ -78,6 +97,23 @@ pub fn apply<'a>(items: impl IntoIterator<Item = &'a Item>, model: &mut Model, s
             continue;
         }
         let want = path.as_ref().map(|p| p.name.as_str());
+        // One reason does not cover running into two different parts: a click bump accepted
+        // must not hide the collision that a later change brings.
+        if c == "W0570"
+            && let Some(w) = want
+            && let Some(others) = model.diags.iter().filter(|d| d.code == c && covers(want, d)).map(|d| ran_into(&d.message)).find(|o| o.len() > 1)
+            && !others.iter().any(|o| o == w)
+        {
+            let of = w.split('.').next().unwrap_or(w);
+            let asked: Vec<String> = others.iter().filter(|o| reason_names(reason, o)).cloned().collect();
+            if asked.len() < others.len() {
+                new.push(
+                    Diag::warning("W0593", format!("`{line}` would accept `{of}` running into {}, for one reason", others.iter().map(|o| format!("`{o}`")).collect::<Vec<_>>().join(" and ")), code.span)
+                        .fix(format!("fix the ones that are not meant, or name every one of them in the reason: `{line} \"clicks over {}\"`", others.join(", "))),
+                );
+                continue;
+            }
+        }
         let (hit, keep): (Vec<Diag>, Vec<Diag>) =
             std::mem::take(&mut model.diags).into_iter().partition(|d| d.severity == Severity::Warning && d.code == c && covers(want, d));
         model.diags = keep;

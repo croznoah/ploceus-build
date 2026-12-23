@@ -1,0 +1,62 @@
+checks
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(yoke)  [C0101]
+  pass  single_solid(cradle)  [C0101]
+  pass  min_wall(yoke) >= 1.3  (min_wall(yoke) is 1.401 mm, between `window.side(+y)` and `pilots.bore[2]` near (7.4, 17.7, 60.7))  [C0201]
+  pass  min_wall(cradle) >= 1.2  (min_wall(cradle) is 1.432 mm, between `arm.round(5)` and `seat.side(3)` near (17.6, 18.2, 63.7))  [C0201]
+  pass  tip_angle(base, with: …) >= 20 deg  (tip_angle(base, with: …) is 50.2 deg)  [C0210]
+  pass  safety_factor(base) >= 2  (safety_factor(base) is 59.5 (against PETG yield 45 MPa in the peak's direction; peak 0.756 MPa at (0.2, -7.6, 26.3)) in case main [FEA: 20,099 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (it reaches 26.5 mm but is 75.9 mm deep: under 4 times its depth, too stubby for beam theory)]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+  pass  safety_factor(yoke) >= 2  (safety_factor(yoke) is 7.29 (against PETG yield 44.8 MPa in the peak's direction; peak 6.15 MPa at (1.7, 17.5, 34.7)) in case main [FEA: 26,686 quadratic tets, 534 ms; it is not a clean beam, plate or pressure vessel (material reaches 34.7 mm behind the held face: it is held part way along, not at an end)]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+  pass  safety_factor(cradle) >= 2  (safety_factor(cradle) is 5.24 (against yield 30 MPa along the part, by beam bending: the section through (13.6, -18.3, 63.3) (5.6 x 26 mm, 64 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 5.72 MPa at (13.6, -22.6, 60.5)) in case main [FEA: 14,166 quadratic tets, 295 ms; it is not a clean beam, plate or pressure vessel (material reaches 2.2 mm behind the held face: it is held part way along, not at an end)]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+  pass  temperature(pan_servo) <= 60 degC  (temperature is 51.7 °C at (-0.5, 6.2, 12.5) (mean 46.7 °C) with `heat 0.6 W in pan_servo`, in a 30 °C room [tier: steady conduction on 13606 cells of 1.66 mm (cached by geometry and heat); assumes `pan_servo`, `pan_horn`, `tilt_servo`, `tilt_horn`, `camera` conduct like a circuit board (0.3 W/m/K)])  [C0400]
+  pass  keeps_shape(base)  (`base` (PETG, lightly loaded) at 41 °C with its own heat, in a 30 °C room: PASS, 29 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 13606 cells of 1.66 mm (cached by geometry and heat); assumes `pan_servo`, `pan_horn`, `tilt_servo`, `tilt_horn`, `camera` conduct like a circuit board (0.3 W/m/K)])  [C0401]
+  FAIL  assembly_order()  (`tilt_servo`, `base`, `yoke`, `cradle` cannot be put together in any order found, by themselves or some of them first as one piece (184 ms): `cradle` finds no way out past the rest within its share of the budget; `tilt_servo` finds no way out past the rest; `yoke` finds no way out past the rest within its share of the budget. Open a way in for one of them, or change which part holds which)  [C0111]
+note[N0300] motion: `yoke` hinge about +z through (0, 0, 0), -80..80°: moves freely, hits nothing; nothing stops it at -80° or 80°: it swings on past either, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not)
+note[N0300] motion: `cradle` hinge about -x through (0, 0, 60.7), -20..60° on `yoke`: see W0570
+note[N0102] stands on the table (z 0) on: `base.body` within x -38..38, y -38..37.5; `base.hollow` within x -35.6..35.6, y -35.6..35.1; `base.cable` within x -6..6, y 35.1..37.5
+note[N0201] hardware: 2x 2.2x6.5 tapping screw at `base.pilots`
+note[N0201] hardware: 2x 2.2x6.5 tapping screw at `yoke.pilots`
+note[N0201] hardware: 4x M1.6x4 pan head screw (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x M2x6 pan head screw at `cradle.screws`: length not checked (`cradle.screws` is a plain d1.6 hole, narrower than an M2; cut it `hole(M2 tap)` if the screw threads into it, `hole(M2 clearance)` if it passes through, or put `at` on the clearance hole the screw goes in through)
+note[N0202] bill of materials: make base (41.2 g PETG, 32.5 cm³), yoke (11.8 g PETG, 9.3 cm³), cradle (4.9 g PETG, 3.9 cm³); buy 2x 2.2x6.5 tapping screw (pan servo ears), 2x 2.2x6.5 tapping screw (tilt servo ears), 4x M1.6x4 pan head screw (horn arms into yoke and cradle), 4x M2x6 pan head screw (camera); not made here (reference) pan_servo, pan_horn, tilt_servo, tilt_horn, camera
+note[N0110] gaps between parts: `pan_servo` touches `base` in 2 places: [x -6.1..6.1, y -10.7..-6.2, z 21.5], [x -6.1..6.1, y 17..21.5, z 21.5]; `pan_servo` to `yoke` 1 mm at the closest, near (5.9, 0, 30.2); `pan_horn` to `base` 4.42 mm at the closest, near (-0.1, -4.8, 28.3); `pan_horn` touches `yoke` in 2 places: [x -2.7..2.7, y -16..-2.8, z 32.5], [x -2.7..2.7, y 2.8..16, z 32.5]; `tilt_horn` to `yoke` 4.42 mm at the closest, near (12.5, -4.8, 60.6); `tilt_horn` touches `cradle` in 2 places: [x 16.7, y -16..-2.8, z 58..63.4], [x 16.7, y 2.7..16, z 58..63.4]; `base` to `yoke` 4.2 mm at the closest, near (-6.4, -6.2, 28.6); `yoke` to `camera` 7.4 mm at the closest, near (5.7, -16.2, 52.2); `yoke` to `cradle` 4.2 mm at the closest, near (12.8, -9.5, 67.2); `camera` touches `cradle` in 4 places: [x -12.5..-7.2, y -22.6, z 57.3..63.9], [x -12.5..-7.2, y -22.6, z 69.8..75.1], [x 7.2..12.5,
+note[N0604] print: `base` lies on its +z side (`print: +z`): 76 x 76 x 26.5 mm, 3764.4 mm² on the bed; needs no support; the load path from `base.body.bottom` to `base.body.top` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0604] print: `yoke` lies on its -z side (`print: -z`): 44 x 44 x 36.5 mm, 1400.8 mm² on the bed; needs no support; the load path from `yoke.seat.floor` to `yoke.upright.top` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0604] print: `cradle` lies on its +x side (`print: +x`): 42.1 x 26.2 x 32.9 mm, 397.8 mm² on the bed; needs no support; bridges `seat.opening` 5.9 mm, `seat.opening` 5.9 mm (within the 15 mm it spans); the load path from `cradle.seat.opening` to `cradle.plate.side(-y)` crosses the layers, where a printed part is about half as strong: lying on its -z side (`print: -z`) the layers run along it
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+note[N0700] heat: 0.6 W, in a 30 °C room; hottest 51.7 °C in `pan_servo` at (-0.5, 6.2, 12.5) (`pan_servo` up to 51.7 °C, `pan_horn` up to 38.1 °C, `base` up to 41.2 °C, `yoke` up to 37.2 °C); sealed air 0 ml at 37.2 °C [tier: steady conduction on 13606 cells of 1.66 mm (cached by geometry and heat); assumes `pan_servo`, `pan_horn`, `tilt_servo`, `tilt_horn`, `camera` conduct like a circuit board (0.3 W/m/K)]
+note[N0700] heat: note: `pan_horn` (~1.0 mm), `tilt_horn` (~1.0 mm), `base` (~3.3 mm), `yoke` (~3.1 mm), `camera` (~1.8 mm), `cradle` (~2.0 mm) get under 2 cells across at 1.66 mm cells: temperatures through their thickness are averaged (peaks may read low); raise max_cells for detail
+note[N0700] heat: note: `pan_horn`, `tilt_servo`, `tilt_horn`, `camera`, `cradle` have walls thinner than a 1.66 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say); walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 18 pairs of parts for overlap (2 overlap); 2 joints through their range of motion; walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 3 loads, 3 supports; the loads add up to 22.913 N toward (-0.436, 0.218, -0.873)
+    force 20 N over base.body.top (3,771.8 mm², 1 face) toward -z on `base`
+    force 10 N over yoke.upright.top (90.7 mm², 1 face) toward -x on `yoke`
+    force 5 N over cradle.plate.side(-y) (770.8 mm², 1 face) toward +y on `cradle`
+    fixed base.body.bottom on `base` (526 mm², 1 face, facing -z)
+    fixed yoke.seat.floor on `yoke` (130.4 mm², 1 face, facing +z)
+    fixed cradle.seat.opening on `cradle` (130.4 mm², 1 face, facing +x)
+
+problems
+error[E0904] yoke.foot: the fillet would leave a step where a round's edge stops short (near (11.62, 19.14, 34.65)): it is not built yet for these edges
+  --> design.weave:80:20
+   |  foot    = fillet edges(deck.top, upright) 1.2
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the round they run into, or use `fillet outside 1.2`, which rounds what it can and lists what it left sharp
+   = kernel: fillet, junction-check (tool-step): foot.tool1 (plane); leave a step where a round's edge stops short (near (11.62, 19.14, 34.65)); at (11.624, 19.14, 34.65)
+warning[W0731] base.cable: `cable` breaks into the wall of `hollow` (the hole on the axis of the `yoke` hinge "pan") near (6, 35.1, 0): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:66:3
+   = fix: move or shrink `cable` to stay 1 mm or more clear of `hollow` (the least change: its y low side from 35.1 to 36.6 or more): `cable` spans x -6..6, y 35.1..38, z 0..6, `hollow` x -35.6..35.6, y -35.6..35.6, z 0..21.5
+warning[W0520] parts `tilt_servo` and `yoke` overlap: 307.352 mm³ of both, within x 5.7..9.9, y -12.5..-6.2, z 54.6..66.8
+  --> design.weave:70:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0520] parts `tilt_servo` and `cradle` overlap: 67.432 mm³ of both, within x 3.2..5.7, y -19.4..-17, z 54.6..66.8
+  --> design.weave:87:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0570] cradle: `cradle` runs into `tilt_servo` from -20° to 48.89°, free again after (97.49 mm³ at most): `camera.ribbon`, `cradle.plate` against `tilt_servo.s`, `tilt_servo.s.ears` within [x -12.8..9.9, y -21.24..-16.05, z 54.6..66.8]; `camera.ribbon`, `camera.pcb` against `tilt_servo.s.ears`, `tilt_servo.s.holes` within [x 3.2..5.7, y -21.55..-20.28, z 55.93..61.58]; not a snap: they are in contact from the start of its range (-20°), so there is no free side before a catch
+  --> design.weave:101:3
+   = fix: if `tilt_servo` is fixed to `cradle` (screwed to it, sitting in it) and moves with it, say so in the assembly: `tilt_servo with cradle`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+summarised: the full digest is 22241 characters, over the budget of 8000; shortened: feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 1 of 12 checks FAILED; first error[E0904] yoke.foot; fix: leave out the edges that meet at that corner (`edges(face, feature)` picks the edges between two named faces or features), round them all in one fillet with the…; all of them, with fixes, under `problems` above

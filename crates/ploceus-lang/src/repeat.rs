@@ -25,10 +25,20 @@ use std::collections::{HashMap, HashSet};
 /// The most lines a block may come to.
 const MOST: usize = 500;
 
-pub(crate) fn expand(tokens: Vec<Token>) -> Result<Vec<Token>, Diag> {
+pub(crate) fn expand(mut tokens: Vec<Token>) -> Result<Vec<Token>, Diag> {
+    crate::scope::parts(&mut tokens);
     if !(0..tokens.len()).any(|k| opens(&tokens, k)) {
         return Ok(tokens);
     }
+    let consts = Known { nums: consts_of(&tokens), lists: lists(&tokens) };
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut made = HashSet::new();
+    blocks(&tokens, &consts, &mut out, &mut made)?;
+    Ok(named(out, &made))
+}
+
+/// `let n = 8`: every value that is one plain number.
+fn consts_of(tokens: &[Token]) -> HashMap<String, f64> {
     let mut consts: HashMap<String, f64> = HashMap::new();
     for w in tokens.windows(4) {
         if let [Token { tok: Tok::Ident(k), .. }, Token { tok: Tok::Ident(n), .. }, Token { tok: Tok::Sym("="), .. }, Token { tok: Tok::Num(v, None), .. }] = w
@@ -37,11 +47,7 @@ pub(crate) fn expand(tokens: Vec<Token>) -> Result<Vec<Token>, Diag> {
             consts.insert(n.clone(), *v);
         }
     }
-    let consts = Known { nums: consts, lists: lists(&tokens) };
-    let mut out = Vec::with_capacity(tokens.len());
-    let mut made = HashSet::new();
-    blocks(&tokens, &consts, &mut out, &mut made)?;
-    Ok(named(out, &made))
+    consts
 }
 
 /// What is known before the build: the values that are one number, and those that are a list
@@ -175,7 +181,7 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
             let counted = item.is_none() || two;
             for (j, x) in body.iter().enumerate() {
                 // Not a field or an argument that happens to have its name.
-                let stands = !matches!(body.get(j + 1).map(|t| &t.tok), Some(Tok::Sym(":"))) && !(j > 0 && body[j - 1].tok == Tok::Sym("."));
+                let stands = crate::scope::stands(body, j);
                 if let (Some(it), Tok::Ident(w)) = (item, &x.tok)
                     && w == named
                     && stands
@@ -216,8 +222,18 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                 };
                 copy.push(Token { tok, span: x.span });
             }
+            // Its own `let`s, and what they say about the loops inside it (`let n = i`).
+            crate::scope::pass(&mut copy, n);
             let from = out.len();
-            blocks(&copy, known, out, made)?;
+            let own = consts_of(&copy);
+            if own.is_empty() {
+                blocks(&copy, known, out, made)?;
+            } else {
+                let mut inside = Known { nums: known.nums.clone(), lists: known.lists.clone() };
+                inside.nums.extend(own);
+                inside.lists.extend(lists(&copy));
+                blocks(&copy, &inside, out, made)?;
+            }
             // The names it makes.
             for j in from..out.len() {
                 let Tok::Ident(w) = &out[j].tok else { continue };

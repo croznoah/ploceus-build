@@ -1,0 +1,20 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0003 % (each with its fix under `problems` at the end)
+
+problems
+error[E0003] unexpected character `%`
+  --> design.weave:42:78
+   |  handle = cylinder(d: handle_max, h: 100) at {x: (i - 3.5)*pitch, y: if i % 2 == 1 then y_back else y_front, z: high}
+   |                                                                           ^
+   = fix: remove it
+end: 1 error, 0 warnings; first error[E0003] %; fix: remove it; all of them, with fixes, under `problems` above
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0003] unexpected character `%`
+  --> design.weave:42:78
+   |  handle = cylinder(d: handle_max, h: 100) at {x: (i - 3.5)*pitch, y: if i % 2 == 1 then y_back else y_front, z: high}
+   |                                                                           ^
+   = fix: remove it
+nothing to render
+20:| `slot(l, w, h)` | a stadium: length along x, width along y, round ends | `top`, `bottom`, `side(+y)`, `side(-y)`, round `end(+x)`, `end(-x)` |

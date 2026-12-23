@@ -1,0 +1,129 @@
+Nylon insert lock nut M4
+  size:      diameter 4, pitch 0.7, flats 7, height 5, hex h 2.9 mm
+  source:    Westfield Fasteners product specification DIN 985, Table 1, https://www.westfieldfasteners.co.uk/Standards/Nut-HexNy-M.pdf
+  buy it:    hardware M4 lock nut x1 at part.hole
+  its pocket: cut hex(M4 lock nut) on body.top
+  model it:  part it reference { body = std.lock_nut("M4") }
+  sizes:     M3, M4, M5, M6, M8, M10, M12, M14, M16, M18, M20
+monitor_cam_mount: Padded monitor-top webcam mount: front lip, swinging rear leg, 1/4-20 tilt head
+built in 335 ms, 9 parts, 1 error, 9 warnings; 1 of 13 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0201 a, W0751 saddle, W0526 saddle.lug_r, W0526 saddle.lug_l, W0520 saddle, W0521 knob.screw and 4 more (each with its fix under `problems` at the end)
+
+part monitor (reference): 300 x 32 x 170 mm (x -150..150, y 0..32, z -170..0), 1,425,000 mm³, 7 faces
+  body  polygon 5 points h300 at … along +x    +1,425,000 mm³  [x -150..150, y 0..32, z -170..0]
+
+part saddle (PETG): 58.4 x 33.656 x 34 mm (x -29.2..29.2, y -5..28.656, z -7..27), 13,429 mm³, 41 faces, 4 holes or loops through
+  (9 more features built; --detail saddle lists them)
+
+part leg (PETG): 40 x 19.702 x 53.963 mm (x -20..20, y 10.517..30.219, z -43.174..10.788), 12,867.9 mm³, 12 faces, 1 hole or loop through
+  (4 more features built; --detail leg lists them)
+
+part head (PETG): 46 x 20 x 16 mm (x -23..23, y 2..22, z 13..29), 5,913.7 mm³, 44 faces, 3 holes or loops through
+  (8 features built; --detail head lists them)
+
+part knob (PETG): 23.769 x 23.769 x 7.5 mm (x -11.885..11.885, y 0.115..23.885, z 16.3..23.8), 2,569.9 mm³, 34 faces, 1 hole or loop through
+  (4 more features built; --detail knob lists them)
+
+part pad_lip (TPU): 56.4 x 1.5 x 6.6 mm (x -28.2..28.2, y -1.5..0, z -6.6..0), 558.4 mm³, 6 faces, stays on `monitor`, `saddle` as modelled
+  body  box 56.4x1.5x6.6 at …        +558.4 mm³  [x -28.2..28.2, y -1.5..0, z -6.6..0]
+
+part pad_top (TPU): 56.4 x 9 x 1.5 mm (x -28.2..28.2, y 0..9, z 0..1.5), 761.4 mm³, 6 faces, stays on `saddle`, `monitor` as modelled
+  body  box 56.4x9x1.5 at …        +761.4 mm³  [x -28.2..28.2, y 0..9, z 0..1.5]
+
+part pad_leg (TPU): 39 x 15.539 x 37.42 mm (x -19.5..19.5, y 11.233..26.772, z -42.708..-5.288), 2,310.7 mm³, 6 faces
+  body  polygon 4 points h39 at … along +x      +2,310.7 mm³  [x -19.5..19.5, y 11.23..26.77, z -42.71..-5.29]
+
+part camera (reference): 90 x 30 x 30 mm (x -45..45, y -3..27, z 29..59), 79,228.8 mm³, 12 faces
+  (2 features built; --detail camera lists them)
+
+checks
+  pass  single_solid(saddle, leg, head, knob)  [C0101]
+  pass  min_wall(saddle, leg, head, knob) >= 1.6  (min_wall(saddle, leg, head, knob) is 1.848 mm in `saddle` (thinnest of 4 parts; `leg` 3.7 mm, `head` 2.29 mm, `knob` 3 mm), between `lug_l.side` and `leg_nut.side(-z)` near (-12.5, 25.5, 0.3))  [C0201]
+  pass  safety_factor(saddle) >= 2  (safety_factor(saddle) is 53.3 (against the layer bond: 0.6 MPa of tension across the layers, PETG holds 32 MPa; peak 0.469 MPa at (29.2, 15.2, 1.5)) in case main [FEA: 5,499 quadratic tets, 236 ms; it is not a clean beam, plate or pressure vessel (material … [more: --detail all]
+  pass  safety_factor(leg) >= 2  (safety_factor(leg) is 20.9 (against the layer bond: 1.53 MPa of tension across the layers, PETG holds 32 MPa; peak 1.19 MPa at (7, 27.9, 0.9)) in case main [FEA: 5,126 quadratic tets, 253 ms; it is not a clean beam, plate or pressure vessel (it is held by … [more: --detail all]
+  pass  safety_factor(head) >= 2  (safety_factor(head) is 45.8 (against PETG yield 35.1 MPa in the peak's direction; peak 0.767 MPa at (21.6, 15.8, 18.6)) in case main [FEA: 6,429 quadratic tets, 281 ms; it is not a clean beam, plate or pressure vessel (it is held by `head.bore`, round or … [more: --detail all]
+  pass  gap(saddle, monitor) >= 1  (gap(saddle, monitor) is 1.5 mm at the closest, near (-29.2, -0.8, -7), between `saddle.body` and `monitor.body`)  [C0202]
+  FAIL  gap(leg, monitor) >= 1  (gap(leg, monitor) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(leg, monitor)`, and the play where they should not touch with `clearance(leg, monitor) >= …`)  [C0202]
+  pass  gap(head, saddle) >= 0.15  (gap(head, saddle) is 0.2 mm at the closest, near (23.1, 5, 20), between `head.platform` and `saddle.ears`)  [C0202]
+  pass  gap(knob, saddle, pose: "head=25") >= 0.5  (gap is 5.12 mm (5.124 mm) at the closest, near (-1.7, 2.8, 9.1), between `knob.body` and `saddle.body`, posed head=25 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(knob, saddle, pose: "head=-35") >= 0.5  (gap is 1.64 mm (1.645 mm) at the closest, near (-7.4, 18.1, 10.9), between `knob.body` and `saddle.lug_l`, posed head=-35 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(camera, saddle, pose: "head=25") >= 0.5  (gap is 2.42 mm (2.422 mm) at the closest, near (-29.2, 6.5, 26), between `camera.body` and `saddle.body`, posed head=25 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(camera, saddle, pose: "head=-35") >= 0.5  (gap is 2.11 mm (2.106 mm) at the closest, near (-23.2, 17.6, 25.8), between `camera.body` and `saddle.ears`, posed head=-35 [tier: joints posed, closed loops solved])  [C0202]
+  pass  fits_bed(saddle, leg, head, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `head` hinge about +x through (0, 12, 20), -35..25°: moves freely, hits nothing; nothing stops it at 25°: it swings on past it, so it stays … [more: --detail N0300]
+note[N0300] motion: `leg` hinge about +x through (0, 22.16, 4.79), 0..35°: see W0570
+note[N0200] screws: M4 through `saddle.tilt_bore` x1 first bite into `knob` 19.108 mm below the hole's face (through 7 mm of `saddle`, then a 12.108 mm gap)
+note[N0200] screws: M4 through `saddle.leg_bore` x1 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M4 through `leg.bore` x1 go into nothing in the design (as screws into a wall should); driven through `saddle.leg_bore`
+note[N0200] screws: M4 through `head.bore` x1 first bite into `knob` 12.908 mm below the hole's face; driven through `saddle.tilt_bore`
+note[N0200] screws: 1/4-20 through `head.screw` x1 first bite into `saddle` 22.5 mm below the hole's face (through 5 mm of `head`, then a 17.5 mm gap); … [more: --detail N0200]
+note[N0200] screws: 1/4-20 through `knob.screw` x1 first bite into `saddle` 17.3 mm below the hole's face (through 7.5 mm of `knob`, then a 9.8 mm gap); driven through `head.screw`
+note[N0201] hardware: 1x 1/4-20x0.5in inch hex bolt at `knob.screw`: 12.7 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: M4x16 socket screws into captive nuts in `head.nut_l` (on their axis; no `nut:` written, `nut: head.nut_l` says so): the nut's middle is … [more: --detail N0201]
+note[N0201] hardware: 2x M4x16 socket at `saddle.tilt_bore`: 16 mm long from its seat, 1 mm down; held by the captive nuts in `head.nut_l`
+note[N0201] hardware: M4x30 socket screws into captive nuts in `saddle.leg_nut` (on their axis; no `nut:` written, `nut: saddle.leg_nut` says so): the nut's … [more: --detail N0201]
+note[N0201] hardware: 1x M4x30 socket at `saddle.leg_bore`: 30 mm long from its seat, 10 mm down; held by the captive nuts in `saddle.leg_nut`
+note[N0201] hardware: 3x M4 lock nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make saddle (17.1 g PETG, 13.4 cm³), leg (16.3 g PETG, 12.9 cm³), head (7.5 g PETG, 5.9 cm³), knob (3.3 g PETG, 2.6 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `monitor` to `saddle` 1.5 mm at the closest, near (-28.4, -0.8, 0); `monitor` touches `leg` over x -20..20, y 10.5..25.6, z … [more: --detail N0110]
+note[N0604] print: `saddle` lies on its -y side (`print: -y`): 58.4 x 34 x 33.7 mm, 865.2 mm² on the bed; needs support under 4 faces (108.9 mm²): `lug_l.side` … [more: --detail N0604]
+note[N0604] print: `leg` lies on its plate.side(1) side (`print: plate.side(1)`): 40 x 52 x 20 mm, 1680 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `head` lies on its +z side (`print: +z`): 46 x 20 x 16 mm, 788.1 mm² on the bed; needs no support; bridges `nut_r.side(-z)` 4.2 mm, … [more: --detail N0604]
+note[N0604] print: `knob` lies on its +z side (`print: +z`): 23.8 x 23.8 x 7.5 mm, 389.2 mm² on the bed; needs no support
+note[N0604] print: `pad_lip` lies on its -z side as modelled: 56.4 x 1.5 x 6.6 mm, 84.6 mm² on the bed; needs no support
+note[N0604] print: `pad_top` lies on its -z side as modelled: 56.4 x 9 x 1.5 mm, 507.6 mm² on the bed; needs no support
+note[N0604] print: `pad_leg` lies on its -z side as modelled: 39 x 15.5 x 37.4 mm, 0 mm² on the bed; needs no support
+note[N0602] material: `saddle` PETG 17.1 g solid, about 9.5 g printed, 3.1 m of filament; `leg` PETG 16.3 g solid, about 7.3 g printed, 2.4 m of filament; … [more: --detail N0602]
+note[N0600] structural: `saddle` case main, FEA: 5,499 quadratic tets, 236 ms: deflection 0.00718 mm at (23.2, 16.9, 24.9) toward (-0.026, -0.952, 0.304); … [more: --detail N0600]
+note[N0600] structural: `head` case main, FEA: 6,429 quadratic tets, 281 ms: deflection 0.0147 mm at (0, 21.4, 29) toward -y tilted 38.8° toward +z; stress … [more: --detail N0600]
+note[N0600] structural: `leg` case main, FEA: 5,126 quadratic tets, 253 ms: deflection 0.1 mm at (-20, 25.6, -43.2) toward (-0.008, 0.993, 0.119); stress 1.19 … [more: --detail N0600]
+note[N0705] simulations: 4 checks simulated after the build (4 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `head` with `camera`, `knob` (109.018 g) turns about the x axis through (0, 12, 20): centre of mass (0, 12, 42) at 22 mm from the axis, … [more: --detail N0703]
+note[N0703] balance: `leg` with `pad_leg` (19.138 g) turns about the x axis through (0, 22.2, 4.8): centre of mass (0, 20.7, -17.6) at 22.4 mm from the axis, … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0593] `pad_leg` is soft and gives way: parts `leg` and `pad_leg` overlap: 2310.75 mm³ of both, within x -19.5..19.5, y 11.233..26.772, z -42.708..-5.288
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 3 loads, 3 supports; the loads add up to 20 N toward -y
+    force 20 N over saddle.tilt_bore (169.6 mm², 1 face) toward -y on `saddle`
+    force 20 N over head.platform.top (787.5 mm², 1 face) toward -y on `head`
+    force 20 N over leg.plate.side(1) (1,680 mm², 1 face) toward +y on `leg`
+    fixed saddle.body.side(3) on `saddle` (992.2 mm², 1 face, facing -z)
+    fixed head.bore on `head` (79.2 mm², 1 face, facing several ways)
+    fixed leg.bore on `leg` (197.9 mm², 1 face, facing several ways)
+
+problems
+error[E0201] `a` is defined twice
+  --> design.weave:85:7
+   |  let a = -dist
+   |      ^
+   = fix: rename one of them
+warning[W0751] saddle: `saddle` lying on its -y side needs support under 108.9 mm²: `lug_l.side` overhangs at 70 deg from upright (50 prints), 37.2 mm² at [x -15.2..-7.2, y 15.9..17.5, z 0.3..9.2]; `lug_r.side` overhangs at 70 deg from upright (50 prints), 27.9 mm² at [x 7.2..13.2, y 15.9..17.5, z 0.3..9.2]; `leg_nut.side(6)` overhangs at 60 deg from upright (50 prints), 21.9 mm² at [x -15.2..-10, y 24.3..26.4, z 1.1..4.8] (`leg_nut.side(6)` faces -y tilted 30° toward +z)
+  --> design.weave:39:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0526] saddle.lug_r: `lug_r` stops 0.52 mm short of `body` near (7.2, 15.4, 5.3) without touching it
+  --> design.weave:42:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0526] saddle.lug_l: `lug_l` stops 0.52 mm short of `body` near (-15.2, 15.4, 5.3) without touching it
+  --> design.weave:43:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0520] parts `saddle` and `leg` overlap: 31.202 mm³ of both, within x -7..7, y 13.611..15.156, z 1.5..4.385
+  --> design.weave:51:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0521] knob.screw: the 1/4-20 screws through `knob.screw` cross a 9.8 mm gap before they reach `saddle`: nothing holds them there
+  --> design.weave:71:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0754] pad_leg: `pad_leg` lying on its -z side stands 37.4 mm tall on 11.7 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:84:6
+   = fix: print it on its +x side, `part pad_leg print: +x {` (tried: it builds) (59.2 mm² on the bed), or widen its foot; a brim in the slicer also helps
+warning[W0570] leg: `leg` runs into `saddle` from 0° to 13.61°, free again after (31.2 mm³ at most): `leg.web` against `saddle.body`, `saddle.neck_r` within [x -7..7, y 13.61..15.16, z 1.5..4.39]; not a snap: they are in contact from the start of its range (0°), so there is no free side before a catch
+  --> design.weave:98:3
+   = fix: if `saddle` is fixed to `leg` (screwed to it, sitting in it) and moves with it, say so in the assembly: `saddle with leg`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+warning[W0580] saddle.tilt_bore: 2x M4x16 socket, but `saddle.tilt_bore` has 1 place
+  --> design.weave:103:1
+   = fix: make the count match the holes (or the holes match the count)
+warning[W0584] saddle.leg_nut: the nut in `saddle.leg_nut` sits in a pocket open toward the M4x30 socket screw's head: tightening pulls it out
+summarised: the full digest is 21251 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 9 warnings; 1 of 13 checks FAILED; first error[E0201] a; fix: rename one of them; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 67 ms)

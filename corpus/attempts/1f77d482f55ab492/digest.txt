@@ -1,0 +1,53 @@
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details that carry nothing but need a very fine mesh (lettering, tiny rounds, screw heads) can be left out of a check: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written. A part held only by `rests` stands: it is solved as long as the loads press it down inside its feet, and the build says when they tip it over. When no solve answers, the check is skipped and says what hand formulas give ("at most 40"): that is not proof, so make the shape easier to mesh (fewer tiny faces, no slivers where shapes nearly line up) or say in your reply that it is not proven. A `rests` wall is as stiff as plastic 10 mm thick. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
+elephant: chunky toy elephant, 80 mm long, prints standing without supports
+built in 1374 ms, 1 part, 1 error, 0 warnings; 5 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 elephant.soft (each with its fix under `problems` at the end)
+
+part elephant (PLA): 80 x 48 x 56 mm (x -40..40, y -24..24, z 0..56), 95,965.5 mm³, 84 faces
+  legs        rounded_box 50x38x28 r14 at …                      +48,489.1 mm³  [x -34..16, y -19..19, z 0..28]
+  hips        fillet 8 on 8 edges                                   −1,933 mm³
+  body        ellipsoid 59x45x44 at …                              +34,896 mm³  [x -37.5..21.5, y -22.5..22.5, z 15.21..50]
+  chin        cone d3/27 h14.5 at …                                 +968.6 mm³  [x 15.52..29.5, y -13.5..13.5, z 12..26.5]
+  head        sphere d36 at …                                    +14,107.8 mm³  [x 1.6..34, y -18..18, z 24.31..56]
+  trunk       sweep circle d13 along path of 3 points             +4,049.7 mm³  [x 27..40, y -6.5..6.5, z 0..36.8]
+  ears        ellipsoid 25x11x30 x2                                 +4,951 mm³  [x -10.38..14.5, y -24..24, z 23.83..53]
+  tail        ellipsoid 9x9x20 at …                                 +482.2 mm³  [x -40..-31.64, y -4.5..4.5, z 27.01..46]
+  side_arch   polygon 5 points h80 at … along -y                  −7,142.8 mm³  [x -18..0, y -19..19, z 0..14.17]
+  front_arch  polygon 5 points h60 at … along +x                  −2,782.1 mm³  [x -34..16, y -5..5, z 0..10.38]
+  eyes        sphere d5 x2                                             −42 mm³  [x 26.7..30.4, y -13.39..13.39, z 40.5..45.13]
+  soft        chamfer                                           FAILED (see problems)
+  toes        chamfer 0.8 on 17 edges (8 along `legs`, 4 along `front_arch`, 4 along `side_arch`, 1 along `trunk`)       −79.1 mm³
+
+checks
+  skip  safety_factor(elephant, fine: true, ignore: …) >= 2  (it is not a clean beam, plate or pressure vessel (0.0056 mm out from where it is held it is in 5 separate pieces (two arms or legs share the load)); and FEA did not run: FEA would need about 77,199 tetrahedra for `elephant` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 20 s fine budget: the small facets of `elephant.trunk.side` and `elephant.side_arch.round(4)` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [side_arch]` in the check's brackets; or give them a larger radius; hand formulas only say it is at most 53.9 (the section through (27.2, 0, 35.3) (28 x 51.9 mm, 689 mm²) carries all the load past it to the supports: 0.928 MPa at (27.2, -14, 37.6) by beam bending, so its peak stress is at least that (safety factor at most 53.9); the 10.7 mm wall pushed at (29.8, 5.3, 6.5) bends there to about 0.561 MPa, as a plate), so its strength is not proven)  [C0303]
+  pass  single_solid(elephant)  [C0101]
+  pass  min_wall(elephant) >= 5  (min_wall(elephant) is 8.262 mm, across `tail.side` near (-35.6, -0.2, 40.5))  [C0201]
+  pass  width(elephant) <= 81  (width(elephant) is 80 mm)  [C0204]
+  pass  width(elephant) >= 79  (width(elephant) is 80 mm)  [C0204]
+  pass  fits_bed(elephant, bed: size(220, 220, 250))  [C0102]
+  look  looks("front: round head between two big round ears, trunk down the middle to the ground; side: plump egg body on thick legs with an arch between, round head, trunk reaching the ground", seen: "front: round head between two upright oval ears, two eye dimples, trunk straight down the middle to the ground, legs either side; side: egg-shaped body on two thick legs with a pointed arch between, round head higher than the back, oval ear, trunk down to the ground, small tail bump")  (observation recorded, visual match unverified)  [C0105]
+note[N0112] outline: `elephant` front fills 86% of its hull, 1.44 wide per tall, 4 notches (bottom-right 5% of the hull, 15% deep; bottom 5% of the hull, 25% deep; bottom-left 1% of the hull, 7% deep; top-left 1% of the hull, 14% deep), 0 holes; right fills 95% of its hull, 0.86 wide per tall, 4 notches (top-right 1% of the hull, 11% deep; top-left 1% of the hull, 12% deep; bottom-left 1% of the hull, 6% deep; … [more: --detail N0112]
+note[N0111] sharp outside edges running into the rounds on `elephant`: 12 (12 along z within [x -34..16, y -19..19, z 0.8..5.4])
+note[N0604] print: `elephant` lies on its -z side (`print: -z`): 80 x 48 x 56 mm, 663.1 mm² on the bed; needs no support; the load path from `elephant.legs.bottom` to `elephant.trunk.side` runs along the layers (the strong way)
+note[N0602] material: `elephant` PLA 119 g solid, about 31.1 g printed, 10.41 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `elephant` case main: not a clean beam, plate or pressure vessel (0.0056 mm out from where it is held it is in 5 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (27.2, 0, 35.5) (28.1 x 51.4 mm, 672 mm²) carries all the load past it to the supports: 0.996 MPa at (27.2, 14.1, 39) by beam bending, so its peak stress is at least that (safety … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 60 N toward +y
+    force 60 N over elephant.trunk.side (449.2 mm², 1 face) toward +y on `elephant`
+    fixed elephant.legs.bottom on `elephant` (564.7 mm², 1 face, facing -z)
+
+problems
+error[E0520] elephant.soft: a chamfer of 1 mm does not fit on the edge between legs.side(+x) and front_arch.round(5): it would reach past the edge of legs.side(+x) near (16.00, -5.97, 5.77)
+  --> design.weave:18:3
+   |  soft   = chamfer edges(side_arch, [legs.side(-y), legs.side(+y)]), edges(front_arch, [legs.side(-x), legs.side(+x)]) 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer (smaller sizes tried (0.75, 0.5, 0.3) do not build either)
+   = kernel: chamfer, blend-trace (reaches-past): legs.side(+x) (plane), front_arch.round(5) (cylinder); size 1; at (16, -5.969, 5.77)
+end: 1 error, 0 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] elephant.soft; fix: use a smaller chamfer (smaller sizes tried (0.75, 0.5, 0.3) do not build either); all of them, with fixes, under `problems` above
+
+real	0m1.547s
+user	0m4.553s
+sys	0m0.133s
+wrote a.png (4 views, drawn on the CPU in 98 ms)

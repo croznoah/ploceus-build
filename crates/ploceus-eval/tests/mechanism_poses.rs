@@ -95,10 +95,11 @@ fn a_part_with_a_part_that_does_not_move_is_told_to_delete_the_line() {
     assert!(fix.starts_with("delete this line: `pin with base` (tried: it builds)"), "{fix}");
     // Making the frame move is the second choice, only if it is meant to.
     assert!(fix.contains("only if `base` is meant to move"), "{fix}");
-    // A tree line `on` a part that does not move: drop the `on`, and that builds.
-    let m = verified(&four_bar(&TREE.replace("rocker hinge +z at {x: 40, y: 0}\n", "rocker hinge +z at {x: 40, y: 0} on base\n"), ""));
-    let fix = diag(&m, "E0576").fix.clone().unwrap();
-    assert!(fix.starts_with("drop `on base` (tried: it builds)"), "{fix}");
+    // A tree line `on` a part that does not move turns on the frame there, as without the words.
+    let m = evaluate(&four_bar(&TREE.replace("rocker hinge +z at {x: 40, y: 0}\n", "rocker hinge +z at {x: 40, y: 0} on base\n"), ""));
+    assert_eq!(m.errors(), 0, "{:#?}", msgs(&m));
+    let m = evaluate(&four_bar(&TREE.replace("rocker hinge +z at {x: 40, y: 0}\n", "rocker hinge +z at {x: 40, y: 0} on bsae\n"), ""));
+    assert!(diag(&m, "E0570").message.contains("no part `bsae`"));
 }
 
 // ------------------------------------------------------------------ (c) measures at a pose

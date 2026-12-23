@@ -1,0 +1,82 @@
+fold_stand: Folding laptop stand, 20 degrees, packs flat to 14 mm
+built in 30 ms, 3 parts, 1 error, 7 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0576 leg, W0751 deck, W0755 deck, W0510 leg.windows, W0514 leg.windows, W0510 leg.slits and 2 more (each with its fix under `problems` at the end)
+
+part deck (PETG): 210 x 175.812 x 66.946 mm (x -105..105, y -3.762..172.05, z 0..66.946), 151,181 mm³, 38 faces, 4 holes or loops through
+  (10 more features built; --detail deck lists them)
+
+part leg (PETG): 170.8 x 26.004 x 56.043 mm (x -85.4..85.4, y 136.812..162.815, z 0..56.043), 74,651.7 mm³, 15 faces
+  (8 more features built; --detail leg lists them)
+
+part laptop (reference, PETG): 312 x 245.194 x 303.654 mm (x -156..156, y -3.074..242.119, z 6.462..310.116), 1,683,417 mm³, 9 faces
+  (2 features built; --detail laptop lists them)
+
+checks
+  pass  single_solid(deck)  [C0101]
+  pass  single_solid(leg)  [C0101]
+  pass  packed < 15  [C0001]
+  pass  mass(laptop) >= 2.1 kg  (mass(laptop) is 2.138 kg (PETG, solid as modelled))  [C0213]
+  pass  tip_angle(deck, with: …) >= 8 deg  (tip_angle(deck, with: …) is 19 deg)  [C0210]
+note[N0300] motion: `leg` hinge about -x through (0, 140.61, 52.24), 0..90°: see W0570
+note[N0305] stability: `leg` with `laptop` on it falls over as it stands (its centre of mass is past the edge of its footprint near x 0, y 156). A bump or a … [more: --detail N0305]
+note[N0200] screws: M3 through `deck.pivot_r` x1 first bite into `leg` 0.6 mm below the hole's face; `leg` sits over 1 of 1 (14.35 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `deck.pivot_l` x1 first bite into `leg` 0.6 mm below the hole's face; `leg` sits over 1 of 1 (14.35 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `deck.body` within x -105..105, y 0..8.8; `leg.body` within x -84.6..84.6, y 155.6..161
+note[N0201] hardware: 1x M3x30 socket head screw at `deck.pivot_r`: 30 mm long from its seat, 1 mm down; bites into nothing in the design, its tip 14 mm out past the far side of the 16 mm stack it passes through
+note[N0201] hardware: 1x M3x30 socket head screw at `deck.pivot_l`: 30 mm long from its seat, 1 mm down; bites into nothing in the design, its tip 14 mm out past the far side of the 16 mm stack it passes through
+note[N0202] bill of materials: make deck (192 g PETG, 151.2 cm³), leg (94.8 g PETG, 74.7 cm³); buy M3x30 socket head screw (hinge screw), M3x30 socket head screw (hinge screw); not made here (reference) laptop
+note[N0110] gaps between parts: `deck` to `leg` 0.1 mm at the closest, near (-0.5, 144.2, 53.5); `deck` touches `laptop` over x -105..105, y 3.1..169.3, z … [more: --detail N0110]
+note[N0604] print: `deck` lies on its body.side(4) side (`print: body.side(4)`): 210 x 182 x 14 mm, 450 mm² on the bed; needs support under 1 face (18956 mm²): … [more: --detail N0604]
+note[N0604] print: `leg` lies on its -z side as modelled: 170.8 x 26 x 56 mm, 918.3 mm² on the bed; needs no support
+note[N0602] material: `deck` PETG 192 g solid, about 76.1 g printed, 24.91 m of filament; `leg` PETG 94.8 g solid, about 36.3 g printed, 11.89 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `deck`; plate 2: `leg`); export writes one 3MF per plate
+note[N0703] balance: `leg` (94.808 g) turns about the x axis through (0, 140.6, 52.2): centre of mass (0, 149.6, 27.7) at 26.2 mm from the axis, inertia 92044 … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0576] leg: `deck` does not move, so `leg` cannot be mounted `on deck`
+  --> design.weave:59:3
+   |  leg hinge -x at {y: hy, z: hz} on deck range [0, 90] "fold the leg"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: drop `on deck` (tried: it builds) from this line: a part that does not move is the frame, so `leg` turns on the frame there
+warning[W0751] deck: `deck` lying on its body.side(4) side needs support under 18956 mm²: `body.side(4)` a flat underside sticking out 180.4 mm over nothing (held at one end only, so it is no bridge), 18956 mm² at [x -105..105, y -1.7..169.3, z 4.7..66.9] (`body.side(4)` faces +z tilted 20° toward -y)
+  --> design.weave:28:6
+   = fix: it is only modelled leaning: `part deck print: body.side(2) {` (tried: it builds but does not clear this, so adapt it) lays that flat face on the bed, where it needs no support
+warning[W0755] deck: the sharp bottom edge of `deck` on the bed (`lips.side(3)`) flares out about 0.2 mm in the first layer (elephant foot), and `laptop` is 0.1 mm beside it at (-80, 0.9, 12): the flare closes the gap there, so the fit binds (`lips.side(3)` faces +z tilted 20° toward -y)
+  --> design.weave:28:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(lips.side(3), lips) 0.4` (tried: as written it does not build here, so adapt it) as the part's last line
+warning[W0510] leg.windows: `windows` does not change the part
+  --> design.weave:44:3
+   = fix: the cutter misses the body: check `on`/`at` and the depth
+warning[W0514] leg.windows: 1 of the 2 copies of `windows` cut nothing (copy 1 at (-68, 0, 0) going in toward +x): they are in the air
+  --> design.weave:44:3
+   = fix: check the face and the points: copy 1 starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points
+warning[W0510] leg.slits: `slits` does not change the part
+  --> design.weave:45:3
+   = fix: the cutter misses the body: check `on`/`at` and the depth
+warning[W0514] leg.slits: 1 of the 2 copies of `slits` cut nothing (copy 1 at (-82.6, 0, 0) going in toward +x): they are in the air
+  --> design.weave:45:3
+   = fix: check the face and the points: copy 1 starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points
+warning[W0570] leg: `leg` runs into `deck` from 79.22° (free up to there) to 87.5°, free again after (2.55 mm³ at most): `leg.bump_r` against `deck.click_r`, `deck.body` within [x 85..85.4, y 113.84..116.58, z 39.01..41.47]; `leg.bump_l` against `deck.click_l`, `deck.body` within [x -85.4..-85, y 113.84..116.58, z 39.01..41.47]; free on both sides, but contact extends past the 15 mm snap window from the modelled pose
+  --> design.weave:59:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+summarised: the full digest is 11623 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 7 warnings; 5 checks pass; first error[E0576] leg; fix: drop `on deck` (tried: it builds) from this line: a part that does not move is the frame, so `leg` turns on the frame there; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 48 ms)
+fold_stand: Folding laptop stand, 20 degrees, packs flat to 14 mm
+built in 34 ms, 3 parts, 1 error, 7 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0576] leg: `deck` does not move, so `leg` cannot be mounted `on deck`
+  --> design.weave:59:3
+   |  leg hinge -x at {y: hy, z: hz} on deck range [0, 90] "fold the leg"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: drop `on deck` (tried: it builds) from this line: a part that does not move is the frame, so `leg` turns on the frame there
+warning[W0751] deck: `deck` lying on its body.side(4) side needs support under 18956 mm²: `body.side(4)` a flat underside sticking out 180.4 mm over nothing (held at one end only, so it is no bridge), 18956 mm² at [x -105..105, y -1.7..169.3, z 4.7..66.9] (`body.side(4)` faces +z tilted 20° toward -y)
+warning[W0755] deck: the sharp bottom edge of `deck` on the bed (`lips.side(3)`) flares out about 0.2 mm in the first layer (elephant foot), and `laptop` is 0.1 mm beside it at (-80, 0.9, 12): the flare closes the gap there, so the fit binds (`lips.side(3)` faces +z tilted 20° toward -y)
+warning[W0510] leg.windows: `windows` does not change the part
+warning[W0514] leg.windows: 1 of the 2 copies of `windows` cut nothing (copy 1 at (-68, 0, 0) going in toward +x): they are in the air
+warning[W0510] leg.slits: `slits` does not change the part
+warning[W0514] leg.slits: 1 of the 2 copies of `slits` cut nothing (copy 1 at (-82.6, 0, 0) going in toward +x): they are in the air
+warning[W0570] leg: `leg` runs into `deck` from 79.22° (free up to there) to 87.5°, free again after (2.55 mm³ at most): `leg.bump_r` against `deck.click_r`, `deck.body` within [x 85..85.4, y 113.84..116.58, z 39.01..41.47]; `leg.bump_l` against `deck.click_l`, `deck.body` within [x -85.4..-85, y 113.84..116.58, z 39.01..41.47]; free on both sides, but contact extends past the 15 mm snap window from the modelled pose
+wrote p.png (2 views, drawn on the CPU in 41 ms)

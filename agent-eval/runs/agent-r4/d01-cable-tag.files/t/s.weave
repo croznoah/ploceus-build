@@ -1,0 +1,37 @@
+design name "Snap-on cable labels: ROUTER, TV, LAMP"
+param cable_d = 7 in 4..12        // measured cable diameter
+param play = 0 in -0.3..0.6       // added to the bore; 0 = light grip
+param wall = 1.2 in 1.0..2.0      // springy arm thickness
+param mouth = 0.84 in 0.7..0.92    // opening as a share of the bore
+param tag_h = 13 in 10..20        // label height, along the cable
+param grip_h = 8 in 6..20         // ring height; shorter snaps on more easily
+let plate_t = 2.4
+let r_in = (cable_d + play) / 2
+let r_out = r_in + wall
+let y_face = -(r_in + plate_t)    // front face of the label
+let m_in = r_in * mouth
+let m_y = sqrt(r_in*r_in - m_in*m_in)
+let k = 2.5                       // mouth flares outward along the radius
+
+let widths = [52, 24, 40]
+let xs = [0, 46, 86]
+
+for i, name in ["ROUTER", "TV", "LAMP"] {
+  part cable[i] reference soft color "#333333" {
+    wire = cylinder(d: cable_d, h: 60) at {x: xs[i], y: 0, z: tag_h/2 - 30}
+  }
+  part clip[i] material PETG color "#f2c230" {
+    tag = rounded_box(widths[i], plate_t, h: tag_h, r: 1) at {x: xs[i], y: y_face + plate_t/2, z: 0}
+    ring = add cylinder(r: r_out, h: grip_h) at {x: xs[i], y: 0, z: 0}
+    bore = cut cylinder(r: r_in, h: tag_h) at {x: xs[i], y: 0, z: 0}
+    gap = cut polygon([-m_in, m_y], [m_in, m_y], [m_in*k, m_y*k], [-m_in*k, m_y*k], h: tag_h) at {x: xs[i], y: 0, z: 0}
+    lips = fillet edges(gap, bore) 0.5
+    word = cut text(name, size: 8, depth: 0.8, bold: true, spacing: 0.6) on tag.side(-y)
+  }
+  check single_solid(clip[i])
+  check min_wall(clip[i]) >= 1.1
+}
+fixed clip[2].tag.side(-y)
+load 10 N on clip[2].ring.side toward +x within x 50..52
+check safety_factor(clip[2]) >= 1
+check deflection(clip[2]) <= 0.7 mm

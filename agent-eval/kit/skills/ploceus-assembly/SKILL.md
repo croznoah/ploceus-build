@@ -182,6 +182,35 @@ Parts printed together already assembled (a spinner's ring round its hub, a lid 
 - Printed on another side: when it works better on its side or upside down, keep it modelled the way it is used and say which side lies on the bed on every part printed together: `part body material PLA print: -y {` (`print: flipped` is upside down, its top on the bed). The checks turn the parts that way first.
 - The build checks it: `print in place: … print together, already assembled: they are 0.4 mm apart at the closest…` when it works, W0577 with what fuses or prints on air when it does not.
 
+A chain, or a tail that wiggles: a knob with a ridge half way up in a socket the same shape 0.4 mm larger. The ridge keeps the links from lifting apart, and its slopes are steeper than 45 degrees, so nothing needs support. The tail of an animal is this with other outlines; keep the knob, the socket, the mouth and the round front.
+
+```
+design chain "Print-in-place chain: four flat links that swing side to side"
+param n   = 4
+param w   = 16     // width of a link, and its height
+param gap = 0.4    // between the printed-together links
+let pitch = 22
+let r  = 6         // the knob, at its ridge
+let s  = r - 1.5   // above and below the ridge: 1.5 out over 3 up, steeper than 45 degrees
+let h  = 10
+
+for i in 1..n {
+  let cx = pitch * i   // the joint at its rear
+  part link[i] material PLA {
+    body = box(pitch - w/2 - gap, w, h: h) at {x: cx - pitch/2 + w/4 + gap/2, y: 0}
+    rear = add cylinder(d: w, h: h) at {x: cx, y: 0}
+    neck = add box(w/2 + 2, 3, h: h) at {x: cx - pitch + w/4 + 1, y: 0}
+    knob = add revolve([0, 0], [s, 0], [s, h/2 - 3], [r, h/2], [s, h/2 + 3], [s, h], [0, h]) at {x: cx - pitch, y: 0}
+    // The socket is the next link's knob with the gap round it, open to the rear for its neck.
+    socket = cut revolve([0, 0], [s + gap, 0], [s + gap, h/2 - 3], [r + gap, h/2], [s + gap, h/2 + 3], [s + gap, h], [0, h]) at {x: cx, y: 0}
+    mouth  = cut polygon([0, 0], [w, -w * tan(42)], [w, w * tan(42)], h: h) at {x: cx, y: 0}
+  }
+}
+assembly {
+  for i in 2..n { link[i] hinge +z at {x: pitch * (i - 1), y: 0} on link[i - 1] range [-20, 20] }
+}
+```
+
 A box and lid on a print-in-place hinge, printed open (builds clean; the lid turns 180 degrees onto the box). The axis sits at half the height of box plus lid, so turning half a circle lays the lid from the bed onto the box's rim; the knuckles alternate box, lid, box, lid, box, 0.4 mm apart, and the box's pin runs through the lid's knuckles:
 
 ```

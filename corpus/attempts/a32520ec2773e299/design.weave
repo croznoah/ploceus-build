@@ -1,0 +1,68 @@
+design fold_stand "Folding laptop stand, 20 degrees, packs flat to 14 mm"
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param A = 20 in 15..25          // tilt of the deck, degrees
+param W = 210 in 190..214       // width of the stand
+param T = 8 in 8..9             // deck thickness
+param lip_h = 6 in 4..6         // front lip above the deck
+param H = 150 in 135..160       // front edge to leg hinge, along the deck
+let rail = 20                   // side rails
+let gap = 0.4                   // leg to rail, each side
+let b = 3                       // deck below the front contact line
+let top = T - b
+let n0 = T/2 - b                // hinge height in the deck
+let D = H + 32                  // deck length
+let lt = T - 0.4                // leg thickness
+let r = lt/2
+let xi = W/2 - rail             // inside of the rails
+let xl = xi - gap               // half width of the leg
+let tanA = tan(A)
+let foot = H*tanA + n0          // hinge to table, along the leg
+let sb = H - foot - r*tanA - 1.5   // rear face of the middle bar
+let hy = H*cos(A) - n0*sin(A)
+let hz = H*sin(A) + n0*cos(A)
+let bd = 28                     // hinge to click bump
+let packed = T + lip_h
+
+// Outlines are drawn in the deck's own side view [along, up], then spun up by A.
+part deck material PETG print: body.side(4) color "#3b4452" {
+  body = polygon([0, 0], [b/tanA, -b], [D, -b], [D, top], [0, top], h: W) at {x: -W/2, y: 0, z: 0} along +x spin A
+  lips = add polygon([0, top - 1], [5, top - 1], [5, top + lip_h], [0, top + lip_h], h: 45) at [{x: -80, y: 0, z: 0}, {x: 35, y: 0, z: 0}] along +x spin A
+  front_window = cut polygon([24, -20], [sb - 16, -20], [sb - 16, 20], [24, 20], h: 2*xi) at {x: -xi, y: 0, z: 0} along +x spin A
+  leg_window = cut polygon([sb, -20], [H + r + 0.1, -20], [H + r + 0.1, 20], [sb, 20], h: 2*xi) at {x: -xi, y: 0, z: 0} along +x spin A
+  leg_stop = add polygon([sb - 1, top], [sb - 1, top - 4.7], [sb, top - 3.7], [sb + 3.7, top], h: 2*xi) at {x: -xi, y: 0, z: 0} along +x spin A
+  head_notch = cut polygon([H - 5, -20], [H + 5, -20], [H + 5, 20], [H - 5, 20], h: 5) at [{x: -W/2 - 1, y: 0, z: 0}, {x: W/2 - 4, y: 0, z: 0}] along +x spin A
+  pivot_r = cut hole(M3 clearance, depth: rail) at {x: xi - 1, y: hy, z: hz} along +x
+  pivot_l = cut hole(M3 clearance, depth: rail) at {x: -xi + 1, y: hy, z: hz} along -x
+  click_r = cut cone(d1: 4.4, d2: 2, depth: 0.7) at {x: xi, y: hy - bd*cos(A), z: hz - bd*sin(A)} along +x
+  click_l = cut cone(d1: 4.4, d2: 2, depth: 0.7) at {x: -xi, y: hy - bd*cos(A), z: hz - bd*sin(A)} along -x
+}
+
+part leg material PETG color "#e08a3c" {
+  body = polygon([H - r, n0], [H - r, -(H - r)*tanA], [H + r - 2.5, -(H + r - 2.5)*tanA], [H + r, -(H + r)*tanA + 2.5], [H + r, n0], h: 2*xl) at {x: -xl, y: 0, z: 0} along +x spin A
+  heel = add cylinder(d: lt, h: 2*xl) at {x: -xl, y: hy, z: hz} along +x
+  windows = cut polygon([H - 20, n0 - 12], [H - 20, n0 - 44], [H + 20, n0 - 44], [H + 20, n0 - 12], h: 58) at [{x: -68, y: 0, z: 0}, {x: 10, y: 0, z: 0}] along +x spin A
+  slits = cut polygon([H - 20, n0 - 9], [H - 20, n0 - 47], [H + 20, n0 - 47], [H + 20, n0 - 9], h: 2) at [{x: -xl + 2, y: 0, z: 0}, {x: xl - 4, y: 0, z: 0}] along +x spin A
+  screw_r = cut hole(M3 tap printed, depth: 15) at {x: xl, y: hy, z: hz} along -x
+  screw_l = cut hole(M3 tap printed, depth: 15) at {x: -xl, y: hy, z: hz} along +x
+  bump_r = add cone(d1: 4, d2: 1.6, h: 0.8) at {x: xl, y: hy + bd*sin(A), z: hz - bd*cos(A)} along +x
+  bump_l = add cone(d1: 4, d2: 1.6, h: 0.8) at {x: -xl, y: hy + bd*sin(A), z: hz - bd*cos(A)} along -x
+}
+
+// 14 inch laptop, open; sizes chosen so solid PETG weighs about 2.2 kg
+part laptop reference material PETG {
+  base = polygon([5.1, top + 0.02], [226, top + 0.02], [226, top + 18], [5.1, top + 18], h: 312) at {x: -156, y: 0, z: 0} along +x spin A
+  screen = add polygon([219, top + 17], [226, top + 17], [333, top + 202], [327, top + 206], h: 312) at {x: -156, y: 0, z: 0} along +x spin A
+}
+
+assembly {
+  leg hinge -x at {y: hy, z: hz} on deck range [0, 90] "fold the leg"
+}
+hardware M3x30 socket head screw x1 at deck.pivot_r "hinge screw"
+hardware M3x30 socket head screw x1 at deck.pivot_l "hinge screw"
+
+check single_solid(deck)
+check single_solid(leg)
+check packed < 15
+check mass(laptop) >= 2.1 kg
+check tip_angle(deck, with: [leg, laptop]) >= 8 deg

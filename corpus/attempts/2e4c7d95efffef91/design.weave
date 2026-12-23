@@ -1,0 +1,76 @@
+design dragon_tail "Print-in-place dragon tail: 6 captive segments that wiggle side to side"
+
+param c     = 0.4 in 0.3..0.6     // gap between the printed-together segments
+param swing = 25 in 10..28        // degrees each joint turns, each way
+param r0    = 15.5 in 14..20      // half width of the tail at its root
+param taper = 0.062 in 0.03..0.065 // half width lost per mm of length
+let len = 150
+
+// joint i (between segment i and i+1) sits at 30, 56, 79.. : each segment shorter than the last
+
+for i in 1..5 {
+  let jx[i] = 2.5 + 28.8 * i - 1.05 * i * i     // axis of the joint at its rear
+  let rr[i] = r0 - taper * jx[i]                 // radius of the round rear end
+  let ro[i] = 0.68 * rr[i] - 0.2                 // knuckle, at its ridge
+  let ri[i] = 0.8 * ro[i]                        // knuckle, above and below the ridge
+  let hh[i] = 0.95 * rr[i]                       // height there
+  let zm[i] = 0.42 * hh[i]                       // height of the ridge that keeps it from lifting out
+  let dk[i] = ro[i] - ri[i]                      // ridge, 45 degree faces
+  let dv[i] = dk[i] + 0.42 * c                   // groove, the same gap square to those faces
+}
+let hr = r0                                      // sections at the root and at the tip, for the taper
+let ht = r0 - taper * len
+let neck = 0.4                                   // neck half width / knuckle radius
+let open = asin(neck * 0.92) + swing + 6         // half angle of the socket's mouth
+
+part seg1 material PLA color "#2f8f5b" {
+  body   = polygon([0, -0.8 * r0], [3, -r0], [jx[1] - 11, -1.33 * rr[1]], [jx[1] - 4, -1.36 * rr[1]], [jx[1] - 5, -rr[1]], [jx[1], -rr[1]], [jx[1], rr[1]], [jx[1] - 5, rr[1]], [jx[1] - 4, 1.36 * rr[1]], [jx[1] - 11, 1.33 * rr[1]], [3, r0], [0, 0.8 * r0], h: r0)
+  rear   = add cylinder(d: 2 * rr[1], h: r0) at {x: jx[1], y: 0, z: 0}
+  socket = cut revolve(polygon([0, 0], [ri[1] + c + 0.5, 0], [ri[1] + c, 0.5], [ri[1] + c, zm[1] - dv[1]], [ri[1] + c + dv[1], zm[1]], [ri[1] + c, zm[1] + dv[1]], [ri[1] + c, r0], [0, r0])) at {x: jx[1], y: 0, z: 0}
+  mouth  = cut polygon([0, 0], [2 * rr[1] * cos(open), 2 * rr[1] * sin(open)], [2 * rr[1] * cos(open), -2 * rr[1] * sin(open)], h: r0) at {x: jx[1], y: 0, z: 0}
+  skin   = intersect loft(polygon([1.36 * hr, 0 * hr], [1.36 * hr, 0.16 * hr], [1 * hr, 0.6 * hr], [0.45 * hr, 0.93 * hr], [0 * hr, 0.97 * hr], [-0.45 * hr, 0.93 * hr], [-1 * hr, 0.6 * hr], [-1.36 * hr, 0.16 * hr], [-1.36 * hr, 0 * hr]), polygon([1.36 * ht, 0 * ht], [1.36 * ht, 0.16 * ht], [1 * ht, 0.6 * ht], [0.45 * ht, 0.93 * ht], [0 * ht, 0.97 * ht], [-0.45 * ht, 0.93 * ht], [-1 * ht, 0.6 * ht], [-1.36 * ht, 0.16 * ht], [-1.36 * ht, 0 * ht]), h: len) at {x: 0, y: 0, z: 0} along +x
+  fin    = add polygon([3, 0.6 * hh[1]], [jx[1] - ro[1] - 3, 0.6 * hh[1]], [jx[1] - ro[1] - 3, 0.93 * hh[1]], [jx[1] - ro[1] - 3 + 2, 1.62 * hh[1]], [jx[1] - ro[1] - 3 + 0.6, 1.66 * hh[1]], [3, 0.95 * hh[1]], h: 3) at {x: 0, y: 3 / 2, z: 0} along -y
+}
+for i in 2..5 {
+  part seg[i] material PLA color "#2f8f5b" {
+    let fx = jx[i - 1] + (rr[i - 1] + c) * cos(88 - swing)
+    let fy = (rr[i - 1] + c) * sin(88 - swing)
+    let bx = jx[i] - 0.3 * rr[i]
+    body   = polygon([fx - 3, 0], [fx, -fy], [bx - 5, -1.3 * rr[i]], [bx, -1.36 * rr[i]], [bx - 1, -rr[i]], [jx[i], -rr[i]], [jx[i], rr[i]], [bx - 1, rr[i]], [bx, 1.36 * rr[i]], [bx - 5, 1.3 * rr[i]], [fx, fy], h: r0)
+    rear   = add cylinder(d: 2 * rr[i], h: r0) at {x: jx[i], y: 0, z: 0}
+    socket = cut revolve(polygon([0, 0], [ri[i] + c + 0.5, 0], [ri[i] + c, 0.5], [ri[i] + c, zm[i] - dv[i]], [ri[i] + c + dv[i], zm[i]], [ri[i] + c, zm[i] + dv[i]], [ri[i] + c, r0], [0, r0])) at {x: jx[i], y: 0, z: 0}
+    mouth  = cut polygon([0, 0], [2 * rr[i] * cos(open), 2 * rr[i] * sin(open)], [2 * rr[i] * cos(open), -2 * rr[i] * sin(open)], h: r0) at {x: jx[i], y: 0, z: 0}
+    relief = cut cylinder(d: 2 * (rr[i - 1] + c), h: r0) at {x: jx[i - 1], y: 0, z: 0}
+    foot   = cut cone(2 * (rr[i - 1] + c + 0.5), 2 * (rr[i - 1] + c), h: 0.5) at {x: jx[i - 1], y: 0, z: 0}
+    neck   = add box(rr[i - 1] + 1.5, 2 * neck * ri[i - 1], h: r0) at {x: jx[i - 1] + (rr[i - 1] + 1.5) / 2, y: 0, z: 0}
+    knuckle = add revolve(polygon([0, 0], [ri[i - 1], 0], [ri[i - 1], zm[i - 1] - dk[i - 1]], [ro[i - 1], zm[i - 1]], [ri[i - 1], zm[i - 1] + dk[i - 1]], [ri[i - 1], r0], [0, r0])) at {x: jx[i - 1], y: 0, z: 0}
+    skin   = intersect loft(polygon([1.36 * hr, 0 * hr], [1.36 * hr, 0.16 * hr], [1 * hr, 0.6 * hr], [0.45 * hr, 0.93 * hr], [0 * hr, 0.97 * hr], [-0.45 * hr, 0.93 * hr], [-1 * hr, 0.6 * hr], [-1.36 * hr, 0.16 * hr], [-1.36 * hr, 0 * hr]), polygon([1.36 * ht, 0 * ht], [1.36 * ht, 0.16 * ht], [1 * ht, 0.6 * ht], [0.45 * ht, 0.93 * ht], [0 * ht, 0.97 * ht], [-0.45 * ht, 0.93 * ht], [-1 * ht, 0.6 * ht], [-1.36 * ht, 0.16 * ht], [-1.36 * ht, 0 * ht]), h: len) at {x: 0, y: 0, z: 0} along +x
+    fin    = add polygon([jx[i - 1] - 0.5 * ri[i - 1], 0.6 * hh[i]], [jx[i] - ro[i] - 3, 0.6 * hh[i]], [jx[i] - ro[i] - 3, 0.93 * hh[i]], [jx[i] - ro[i] - 3 + 2, 1.62 * hh[i]], [jx[i] - ro[i] - 3 + 0.6, 1.66 * hh[i]], [jx[i - 1] - 0.5 * ri[i - 1], 0.95 * hh[i]], h: 2.8) at {x: 0, y: 2.8 / 2, z: 0} along -y
+}
+}
+part seg6 material PLA color "#c8472f" {
+  let fx = jx[5] + (rr[5] + c) * cos(88 - swing)
+  let fy = (rr[5] + c) * sin(88 - swing)
+  body   = polygon([fx - 3, 0], [fx, -fy], [fx + 5, -3.6], [fx + 6, -9], [fx + 8, -9.4], [len, -1.2], [len, 1.2], [fx + 8, 9.4], [fx + 6, 9], [fx + 5, 3.6], [fx, fy], h: r0)
+  relief = cut cylinder(d: 2 * (rr[5] + c), h: r0) at {x: jx[5], y: 0, z: 0}
+  foot   = cut cone(2 * (rr[5] + c + 0.5), 2 * (rr[5] + c), h: 0.5) at {x: jx[5], y: 0, z: 0}
+  neck   = add box(rr[5] + 1.5, 2 * neck * ri[5], h: r0) at {x: jx[5] + (rr[5] + 1.5) / 2, y: 0, z: 0}
+  knuckle = add revolve(polygon([0, 0], [ri[5], 0], [ri[5], zm[5] - dk[5]], [ro[5], zm[5]], [ri[5], zm[5] + dk[5]], [ri[5], r0], [0, r0])) at {x: jx[5], y: 0, z: 0}
+  skin   = intersect loft(polygon([1.36 * hr, 0 * hr], [1.36 * hr, 0.16 * hr], [1 * hr, 0.6 * hr], [0.45 * hr, 0.93 * hr], [0 * hr, 0.97 * hr], [-0.45 * hr, 0.93 * hr], [-1 * hr, 0.6 * hr], [-1.36 * hr, 0.16 * hr], [-1.36 * hr, 0 * hr]), polygon([1.36 * ht, 0 * ht], [1.36 * ht, 0.16 * ht], [1 * ht, 0.6 * ht], [0.45 * ht, 0.93 * ht], [0 * ht, 0.97 * ht], [-0.45 * ht, 0.93 * ht], [-1 * ht, 0.6 * ht], [-1.36 * ht, 0.16 * ht], [-1.36 * ht, 0 * ht]), h: len) at {x: 0, y: 0, z: 0} along +x
+  fin    = add polygon([jx[5] - 0.5 * ri[5], 0.6 * rr[5] * 0.88], [jx[5] + rr[5] + 3, 0.6 * rr[5] * 0.88], [jx[5] + rr[5] + 3, 0.93 * rr[5] * 0.88], [jx[5] + rr[5] + 3 + 2, 1.62 * rr[5] * 0.88], [jx[5] + rr[5] + 3 + 0.6, 1.66 * rr[5] * 0.88], [jx[5] - 0.5 * ri[5], 0.95 * rr[5] * 0.88], h: 2.8) at {x: 0, y: 2.8 / 2, z: 0} along -y
+}
+
+assembly {
+  seg2 hinge +z at {x: jx[1], y: 0, z: 0} range [-swing, swing] "wiggles side to side"
+  seg3 hinge +z at {x: jx[2], y: 0, z: 0} on seg2 range [-swing, swing] "wiggles side to side"
+  seg4 hinge +z at {x: jx[3], y: 0, z: 0} on seg3 range [-swing, swing] "wiggles side to side"
+  seg5 hinge +z at {x: jx[4], y: 0, z: 0} on seg4 range [-swing, swing] "wiggles side to side"
+  seg6 hinge +z at {x: jx[5], y: 0, z: 0} on seg5 range [-swing, swing] "wiggles side to side"
+}
+
+for i in 1..6 {
+  check single_solid(seg[i])
+  check min_wall(seg[i]) >= 1.6
+}
+for i in 1..5 { check gap(seg[i], seg[i + 1]) >= 0.28 }
+check looks("a tapering dragon tail with swept side barbs, a row of back spines and a spade tip")

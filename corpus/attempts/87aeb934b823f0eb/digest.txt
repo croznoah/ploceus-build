@@ -1,0 +1,54 @@
+elephant: chunky toy elephant, 80 mm long, prints standing without supports
+built in 632 ms, 1 part, 1 error, 2 warnings; 5 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 elephant.trunk.side(end), W0751 elephant, W0553 (each with its fix under `problems` at the end)
+
+part elephant (PLA): 80 x 48 x 56 mm (x -40..40, y -24..24, z 0..56), 97,441.9 mm³, 74 faces
+  legs        rounded_box 50x38x28 r14 at …             +48,489.1 mm³  [x -34..16, y -19..19, z 0..28]
+  hips        fillet 8 on 8 edges                          −1,933 mm³
+  body        ellipsoid 61x45x44 at …                   +36,508.2 mm³  [x -39.5..21.5, y -22.5..22.5, z 15.4..50]
+  chin        cone d3/27 h14.5 at …                        +985.1 mm³  [x 15.33..29.5, y -13.5..13.5, z 12..26.5]
+  head        sphere d36 at …                           +14,243.8 mm³  [x 1.49..34, y -18..18, z 24.31..56]
+  trunk       sweep circle d13 along path of 3 points    +4,049.7 mm³  [x 27..40, y -6.5..6.5, z 0..36.8]
+  ears        ellipsoid 25x11x30 x2                      +5,052.8 mm³  [x -10.37..14.5, y -24..24, z 23.66..53]
+  tail        ellipsoid 9x9x22 at …                         +69.7 mm³  [x -40..-34.71, y -3.13..3.13, z 18.17..40]
+  side_arch   polygon 5 points h80 at … along -y         −7,142.8 mm³  [x -18..0, y -19..19, z 0..14.17]
+  front_arch  polygon 5 points h60 at … along +x         −2,782.1 mm³  [x -34..16, y -5..5, z 0..10.38]
+  eyes        sphere d5 x2                                  −68.5 mm³  [x 26..30.28, y -13.58..13.58, z 40.5..45.4]
+  toes        chamfer 0.8 on 8 edges                        −30.2 mm³
+
+checks
+  skip  safety_factor(elephant) >= 2  (nothing loads `elephant`: add what pushes on it and what holds it, `load 20 N at elephant.<feature>.top toward -z` and `fixed elephant.<feature>.<face>`)  [C0303]
+  pass  single_solid(elephant)  [C0101]
+  pass  min_wall(elephant) >= 5  (min_wall(elephant) is 9.619 mm, across `ears.side[1]` near (1.2, -18.2, 45.9))  [C0201]
+  pass  width(elephant) <= 81  (width(elephant) is 80 mm)  [C0204]
+  pass  width(elephant) >= 79  (width(elephant) is 80 mm)  [C0204]
+  pass  fits_bed(elephant, bed: size(220, 220, 250))  [C0102]
+  look  looks("front: round head between two big round ears, trunk down the middle to the ground; side: plump egg body on thick legs with an arch between, round head, trunk reaching the ground")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `elephant` front fills 87% of its hull, 1.44 wide per tall, 2 notches (bottom-right 5% of the hull, 14% deep; bottom 5% of the hull, 25% deep), 0 holes; right fills 95% of its hull, 0.86 wide per tall, 4 notches (bottom-left 1% of the hull, 9% deep; bottom-right 1% of the hull, 8% deep; top-left 1% of the hull, 12% deep; top-right 1% of the hull, 12% deep), 0 holes; top fills 96% of its hull, … [more: --detail N0112]
+note[N0111] sharp outside edges running into the rounds on `elephant`: 16 (8 along z within [x -34..16, y -19..19, z 0.8..5.4]; 4 along x [x -33.2..-18, y -5, z 0] [x -33.2..-18, y 5, z 0] [x 0..15.2, y 5, z 0] [x 0..15.2, y -5, z 0]; 4 along y [x -18, y -18.2..-5, z 0] [x -18, y 5..18.2, z 0] [x 0, y 5..18.2, z 0] [x 0, y -18.2..-5, z 0])
+note[N0604] print: `elephant` lies on its -z side (`print: -z`): 80 x 48 x 55.9 mm, 782.3 mm² on the bed; needs support under 2 faces (6.1 mm²): `eyes.side[1]` overhangs at 69 deg from upright (50 prints), 3.1 mm² at [x 26.8..29.1, y -12.7..-9.8, z 44.6..45.4]; `eyes.side[2]` overhangs at 69 deg from upright (50 prints), 3.1 mm² at [x 26.8..29.1, y 9.8..12.7, z 44.6..45.4]
+note[N0602] material: `elephant` PLA 120.8 g solid, about 31.4 g printed, 10.54 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed elephant.legs.bottom on `elephant` (653 mm², 1 face, facing -z)
+
+problems
+error[E0641] `elephant.trunk.side(end)`: `elephant.trunk` has no face `side(end)`
+  --> design.weave:22:14
+   |  load 60 N on elephant.trunk.side(end) toward +y
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: elephant.trunk.side, elephant.trunk.top
+warning[W0751] elephant: `elephant` lying on its -z side needs support under 6.1 mm²: `eyes.side[1]` overhangs at 69 deg from upright (50 prints), 3.1 mm² at [x 26.8..29.1, y -12.7..-9.8, z 44.6..45.4]; `eyes.side[2]` overhangs at 69 deg from upright (50 prints), 3.1 mm² at [x 26.8..29.1, y 9.8..12.7, z 44.6..45.4]
+  --> design.weave:3:6
+   |  part elephant material PLA color "#8fa6b8" print: -z {
+   |       ^^^^^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:29:7
+   |  check looks("front: round head between two big round ears, trunk down the middle to the ground; side: plump egg body on thick legs with an arch between, round head, trunk reaching the ground")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 1 error, 2 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] elephant.trunk.side(end); fix: its faces are: elephant.trunk.side, elephant.trunk.top; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 90 ms)

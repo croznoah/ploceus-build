@@ -254,6 +254,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0591", "`accept …` matches no warning this build reports, so it accepts nothing"),
     ("W0592", "`accept …` names an error, note or check: only a warning can be accepted"),
     ("W0537", "hole `…` breaks out along its side, through `…`: only part of its wall is left to hold a pin or a screw"),
+    ("W0593", "an `accept W0570` that would cover running into two different parts for one reason"),
     ("W0598", "`…` has a sliver after this line: a face or edge too small to print, left by the geometry"),
     ("W0599", "the requirements ask for a look, but no `check looks(…)` says what it is, so nothing holds the design to it"),
     ("W0600", "text \"…\" at size … has …: under … mm will not print cleanly"),

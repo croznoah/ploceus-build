@@ -651,13 +651,19 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             && !fits(d)
         {
             let dd = trim(d);
+            // Its own tapped hole: right as it is, and what it holds down is not known here.
+            let tapped = bore.is_some_and(|r| 2.0 * r < d && crate::catalog::thread(&format!("M{}", trim(d))).is_some_and(|t| (2.0 * r - t.tap).abs() < 0.02));
             let why = match bore {
                 Some(r) => format!("`{path}` is a plain d{} hole, {} an M{dd}", trim((2000.0 * r).round() / 1000.0), if 2.0 * r < d { "narrower than" } else { "much wider than" }),
                 None => format!("`{path}` is not a round hole"),
             };
             // Narrower: a pilot the screw threads into, or a clearance hole cut too small.
             let cut = if bore.is_some_and(|r| 2.0 * r < d) { format!("`hole(M{dd} tap)` if the screw threads into it, `hole(M{dd} clearance)` if it passes through") } else { format!("`hole(M{dd} clearance)`") };
-            text += &format!(": length not checked ({why}; cut it {cut}, or put `at` on the clearance hole the screw goes in through)");
+            if tapped {
+                text += &format!(": length not checked (`{path}` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)");
+            } else {
+                text += &format!(": length not checked ({why}; cut it {cut}, or put `at` on the clearance hole the screw goes in through)");
+            }
         }
         if let Some((d, len)) = th.screw
             && (registered || fits(d))

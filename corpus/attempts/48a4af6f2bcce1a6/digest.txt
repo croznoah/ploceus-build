@@ -1,0 +1,12 @@
+nothing to render
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0102 [ (each with its fix under `problems` at the end)
+
+problems
+error[E0102] unexpected `[` after this assembly line
+  --> design.weave:65:22
+   |  for i in 3..6 { seg[i] hinge +z at {x: jx[i - 1], y: 0, z: 0} on seg[i - 1] range [-swing, swing] "wiggles side to side" }
+   |                     ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 1 error, 0 warnings; first error[E0102] [; fix: put each feature or item on its own line, and continuation lines indented deeper; all of them, with fixes, under `problems` above

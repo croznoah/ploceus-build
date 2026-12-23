@@ -631,6 +631,7 @@ pub(crate) fn number(e: &Expr, env: &[(String, f64)]) -> Option<f64> {
                 BinOp::Sub => Some(a - b),
                 BinOp::Mul => Some(a * b),
                 BinOp::Div if b != 0.0 => Some(a / b),
+                BinOp::Rem if b != 0.0 => Some(a.rem_euclid(b)),
                 _ => None,
             }
         }

@@ -364,3 +364,103 @@ fn a_cam_on_a_shaft_lifts_by_its_own_throw() {
     let most = duck.cam.as_ref().unwrap().iter().map(|p| p.1).fold(0.0, f64::max);
     assert!((most - 12.0).abs() < 0.01, "{most}");
 }
+
+/// What an outline cuts, laid along any direction and turned, is what it adds there.
+#[test]
+fn a_turned_outline_cuts_where_it_adds() {
+    for shape in ["polygon([10, 10], [30, 10], [30, 15], h: 80)", "box(20, 4, h: 80)"] {
+        for how in ["+x", "-x", "+y", "-y", "+z", "-z"] {
+            for turn in ["", " spin 30", " spin 200"] {
+                let m = built(&format!("part a {{\n  body = box(100, 100, h: 100) at {{z: -50}}\n  c = cut {shape} along {how}{turn}\n}}\npart b {{ body = {shape} along {how}{turn} }}\n"));
+                let (cut, added) = (m.parts[0].body.as_ref().unwrap(), m.parts[1].body.as_ref().unwrap());
+                // (Nothing in common is an error of its own.)
+                let both = ploceus_kernel::boolean(cut, added, ploceus_kernel::BoolOp::Intersect).map_or(0.0, |b| ploceus_kernel::mass::mass_props(&b).volume);
+                assert!(both.abs() < 1e-3, "{shape} along {how}{turn}: {both} mm3 of it left uncut");
+            }
+        }
+    }
+}
+
+/// An outline laid along -z is read as it is seen from above: x stays x and y stays y.
+#[test]
+fn an_outline_along_down_is_not_mirrored() {
+    let m = built("part a { body = polygon([10, 10], [30, 10], [30, 15], h: 8) along -z }\n");
+    let c = ploceus_kernel::mass::mass_props(m.parts[0].body.as_ref().unwrap()).centroid;
+    assert!((c.x - 70.0 / 3.0).abs() < 1e-6 && (c.y - 35.0 / 3.0).abs() < 1e-6, "{c:?}");
+}
+
+/// A `let` in a part, or in a `for` round lines, is that part's or pass's own.
+#[test]
+fn a_let_belongs_to_its_part_and_its_pass() {
+    let m = built("part p {\n  let a = 10\n  b = box(a, a, h: a)\n}\npart q {\n  let a = 20\n  b = box(a, a, h: a) at {x: 40}\n}\nfor i in 1..3 {\n  let w = [46, 22, 36][i]\n  part r[i] { b = box(w, 5, h: 5) at {y: 30 * i, z: (i % 2) * 10} }\n  check width(r[i]) == w\n}\ncheck height(q) == 20\n");
+    assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?}", m.checks);
+    // The marks that keep them apart are never shown.
+    let text = m.checks.iter().map(|c| format!("{}{}", c.text, c.detail)).chain(m.parts.iter().flat_map(|p| p.features.iter().map(|f| f.summary.clone()))).collect::<String>();
+    assert!(!text.contains('ˑ'), "{text}");
+    // Two parts have one of that name: which is meant is asked.
+    let m = evaluate("part p {\n  let a = 10\n  b = box(a, a, h: a)\n}\npart q {\n  let a = 20\n  b = box(a, a, h: a) at {x: 40}\n}\ncheck height(q) == a\n");
+    let d = m.diags.iter().find(|d| d.code == "E0206").unwrap();
+    let fix = d.fix.as_deref().unwrap_or_default();
+    assert!(d.message == "unknown name `a`" && fix.contains("`p` and `q` alone"), "{} {fix}", d.message);
+}
+
+/// `side(+z)` is the flat face that looks that way, a face flush with a neighbour's is still
+/// loaded by its own name, and `ignore` takes the part's features by theirs.
+#[test]
+fn faces_and_features_by_their_plain_names() {
+    built("part b {\n  f = box(20, 20, h: 5)\n  t = add box(4, 4, h: 5) on f.side(+z)\n}\ncheck height(b) == 10\n");
+    let m = built("part rail material PETG {\n  plate = box(80, 10, h: 60)\n  shelf = add box(80, 40, h: 5) at {y: -20, z: 55}\n}\nfixed rail.plate.side(+y)\nload 20 N on rail.shelf.top\ncheck safety_factor(rail) >= 2\n");
+    let load = &m.loads[0].loads[0];
+    let within = &load.faces.as_ref().unwrap().within;
+    assert!(!within.is_empty(), "the load goes on the shelf's stretch of the top alone");
+    assert_eq!(m.checks[0].pass, Some(true), "{}", m.checks[0].detail);
+    let m = built("part body material PETG {\n  plate = box(60, 40, h: 6)\n  taps = cut hole(d: 3) through on plate.top at {x: 10, y: 0}\n}\nfixed body.plate.side(+x)\nload 20 N on body.plate.side(-x) toward -z\ncheck safety_factor(body, ignore: [taps]) >= 2\n");
+    assert!(m.checks[0].detail.contains("solved without `taps`"), "{}", m.checks[0].detail);
+}
+
+/// Details too fine to solve are left out by the build itself, and it says so.
+#[test]
+fn details_too_fine_to_solve_are_left_out() {
+    let c = evaluate("part arm material PLA {\n  b = box(120, 40, h: 6)\n  h = cut hole(d: 5) through on b.top at row(2, 30, along: y, center: {x: -54, y: 0})\n  t = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: 0}\n  k = fillet t.floor.edges 0.1\n}\nfixed arm.h\nload 20 N on arm.b.side(+x) toward -z\ncheck safety_factor(arm, fine: true) >= 2\n").checks.remove(0);
+    assert!(c.pass == Some(true) && c.detail.contains("left out by the build"), "{}", c.detail);
+}
+
+/// An accepted click does not hide running into something else.
+#[test]
+fn one_reason_does_not_accept_two_collisions() {
+    let src = |x: &str| format!("part slider {{ b = box(10, 10, h: 10) at {{z: 1}} }}\npart bump {{ b = box(2, 10, h: 3) at {{x: 15, y: 0, z: 9.5}} }}\npart post {{ b = box(4, 4, h: 8) at {{x: 30, y: 0, z: 2}} }}\nassembly {{ slider slide +x range [0, 40] }}\naccept W0570 slider \"{x}\"\n");
+    let codes = |s: &str| evaluate(s).diags.iter().map(|d| d.code.to_string()).collect::<Vec<_>>();
+    assert_eq!(codes(&src("clicks over the bump")), ["W0570", "W0593"]);
+    assert_eq!(codes(&src("clicks over the bump and pushes the post")), [""; 0]);
+    let m = evaluate(&src("clicks over the bump"));
+    assert!(m.diags[1].message.contains("`bump` and `post`"), "{}", m.diags[1].message);
+}
+
+/// A face that only pushes back: the part comes away from it where it is pulled off.
+#[test]
+fn a_plate_on_a_wall_lifts_off_where_it_is_pulled() {
+    let src = |x: &str| format!("part p material PETG {{\n  b = box(40, 6, h: 80)\n  h = cut hole(d: 5) through on b.side(-y) at {{x: 0, z: 20}}\n  arm = add box(12, 30, h: 6) at {{y: -18, z: 5}}\n}}\nfixed p.h\n{x}load 20 N on p.arm.top\ncheck deflection(p) <= 5 mm\n");
+    let value = |x: &str| {
+        let c = evaluate(&src(x)).checks.remove(0);
+        assert_eq!(c.pass, Some(true), "{}", c.detail);
+        c.detail.split(" is ").nth(1).unwrap().split(' ').next().unwrap().parse::<f64>().unwrap()
+    };
+    // The wall takes the lower edge's push, so it bends less than hung on the screw alone.
+    assert!(value("rests p.b.side(+y)\n") < 0.8 * value(""));
+}
+
+/// The rim of a rigid clamp pulls no layers apart that the wall beside it does not.
+#[test]
+fn a_clamp_rim_is_no_layer_failure() {
+    let c = evaluate("part p material PETG print: -z {\n  b = box(40, 40, h: 6)\n  h = cut hole(M4 countersunk) through on b.top at row(2, 24)\n}\nfixed p.h\nload 20 N on p.b.side(+y) toward +z\ncheck safety_factor(p, fine: true) >= 2\n").checks.remove(0);
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+}
+
+/// Points as plain numbers: x and y on a top, x and z on a front.
+#[test]
+fn points_can_be_plain_numbers() {
+    let part = |top: &str, front: &str| format!("part a {{\n  b = box(60, 40, h: 20)\n  h = cut hole(d: 4, depth: 5) on b.top at {top}\n  g = cut hole(d: 4, depth: 5) on b.side(-y) at {front}\n}}\n");
+    let (plain, named) = (built(&part("[[10, 5], [-20, 8]]", "[7, 12]")), built(&part("[{x: 10, y: 5}, {x: -20, y: 8}]", "{x: 7, z: 12}")));
+    let mid = |m: &Model| ploceus_kernel::mass::mass_props(m.parts[0].body.as_ref().unwrap()).centroid;
+    assert!((mid(&plain) - mid(&named)).length() < 1e-12 && plain.parts[0].features[1].summary.contains("x2"));
+}

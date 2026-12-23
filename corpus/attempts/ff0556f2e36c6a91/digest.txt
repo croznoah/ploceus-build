@@ -1,0 +1,59 @@
+elephant: chunky toy elephant, 80 mm long, prints standing without supports
+built in 812 ms, 1 part, 1 error, 2 warnings; 5 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 elephant.soft, W0750 elephant, W0751 elephant (each with its fix under `problems` at the end)
+
+part elephant (PLA): 80 x 48 x 56 mm (x -40..40, y -24..24, z 0..56), 95,813 mm³, 84 faces
+  legs        rounded_box 50x38x28 r14 at …                      +48,489.1 mm³  [x -34..16, y -19..19, z 0..28]
+  hips        fillet 8 on 8 edges                                   −1,933 mm³
+  body        ellipsoid 59x45x44 at …                              +34,896 mm³  [x -37.5..21.5, y -22.5..22.5, z 15.21..50]
+  chin        cone d3/27 h14.5 at …                                 +968.6 mm³  [x 15.52..29.5, y -13.5..13.5, z 12..26.5]
+  head        sphere d36 at …                                    +14,107.8 mm³  [x 1.6..34, y -18..18, z 24.31..56]
+  trunk       sweep circle d13 along path of 3 points             +4,049.7 mm³  [x 27..40, y -6.5..6.5, z 0..36.8]
+  ears        ellipsoid 25x11x30 x2                                 +4,951 mm³  [x -10.38..14.5, y -24..24, z 23.83..53]
+  tail        ellipsoid 9x9x22 at …                                 +329.7 mm³  [x -40..-33.58, y -4.28..4.28, z 18..40]
+  side_arch   polygon 5 points h80 at … along -y                  −7,142.8 mm³  [x -18..0, y -19..19, z 0..14.17]
+  front_arch  polygon 5 points h60 at … along +x                  −2,782.1 mm³  [x -34..16, y -5..5, z 0..10.38]
+  eyes        sphere d5 x2                                             −42 mm³  [x 26.7..30.4, y -13.39..13.39, z 40.5..45.13]
+  soft        fillet                                            not built yet (see problems)
+  toes        chamfer 0.8 on 17 edges (8 along `legs`, 4 along `front_arch`, 4 along `side_arch`, 1 along `trunk`)       −79.1 mm³
+
+checks
+  skip  safety_factor(elephant) >= 2  (it is not a clean beam, plate or pressure vessel (0.0056 mm out from where it is held it is in 5 separate pieces (two arms or legs share the load)); and FEA did not run: FEA would need about 103,829 tetrahedra for `elephant` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `elephant.trunk.side` and `elephant.chin.side` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [chin]` in the check's brackets; or give them a larger radius; hand formulas only say it is at most 50.2 (the section through (27.2, 0, 35.5) (28.1 x 51.4 mm, 672 mm²) carries all the load past it to the supports: 0.996 MPa at (27.2, 14.1, 39) by beam bending, so its peak stress is at least that (safety factor at most 50.2); the 13 mm wall pushed at (33.8, 6.5, 6.5) bends there to about 0.381 MPa, as a plate), so its strength is not proven)  [C0303]
+  pass  single_solid(elephant)  [C0101]
+  pass  min_wall(elephant) >= 5  (min_wall(elephant) is 9.545 mm, across `ears.side[2]` near (1.6, 18.8, 46.1))  [C0201]
+  pass  width(elephant) <= 81  (width(elephant) is 80 mm)  [C0204]
+  pass  width(elephant) >= 79  (width(elephant) is 80 mm)  [C0204]
+  pass  fits_bed(elephant, bed: size(220, 220, 250))  [C0102]
+  look  looks("front: round head between two big round ears, trunk down the middle to the ground; side: plump egg body on thick legs with an arch between, round head, trunk reaching the ground", seen: "front: round head between two upright oval ears, two eye dimples, trunk straight down the middle to the ground, legs either side; side: egg-shaped body on two thick legs with a pointed arch between, round head higher than the back, oval ear, trunk down to the ground, small tail bump")  (observation recorded, visual match unverified)  [C0105]
+note[N0112] outline: `elephant` front fills 87% of its hull, 1.44 wide per tall, 3 notches (bottom-right 5% of the hull, 15% deep; bottom 5% of the hull, 25% … [more: --detail N0112]
+note[N0111] sharp outside edges running into the rounds on `elephant`: 12 (12 along z within [x -34..16, y -19..19, z 0.8..5.4])
+note[N0604] print: `elephant` lies on its -z side (`print: -z`): 80 x 48 x 56 mm, 663.1 mm² on the bed; needs support under 2 faces (9.9 mm²): `tail.side` overhangs at 85 deg from upright (50 prints), 8.9 mm² at [x -37.4..-34.5, y -1.8..1.9, z 18..19.1]; `tail.side` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x -35.4, y -0.2, z 18]; the load path from `elephant.legs.bottom` to … [more: --detail N0604]
+note[N0602] material: `elephant` PLA 118.8 g solid, about 31 g printed, 10.38 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `elephant` case main: not a clean beam, plate or pressure vessel (0.0056 mm out from where it is held it is in 5 separate pieces (two … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 60 N toward +y
+    force 60 N over elephant.trunk.side (449.2 mm², 1 face) toward +y on `elephant`
+    fixed elephant.legs.bottom on `elephant` (564.7 mm², 1 face, facing -z)
+
+problems
+error[E0904] elephant.soft: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (16.00, -5.00, 0.00), where legs.corner(+x-y) and legs.bottom meet
+  --> design.weave:18:19
+   |  soft   = fillet edges(side_arch, legs), edges(front_arch, legs) 1.5
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): legs.corner(+x-y) (cylinder), legs.bottom (plane); at (16, -5, 0)
+warning[W0750] elephant: `elephant` lying on its -z side has an island that starts in mid-air and fails without support: `tail.side` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x -35.4, y -0.2, z 18]
+  --> design.weave:3:6
+   |  part elephant material PLA color "#8fa6b8" print: -z {
+   |       ^^^^^^^^
+   = fix: hold it up with a post from below: `tail_post = add box(1.2, 1.2, h: 18.02) at {x: -35.42, y: -0.25, z: 0}` (tried: it builds, but then the check fails here (min_wall(elephant) >= 5), so adapt it) as the part's last line (built and checked: it prints)
+warning[W0751] elephant: `elephant` lying on its -z side needs support under 8.9 mm²: `tail.side` overhangs at 85 deg from upright (50 prints), 8.9 mm² at [x -37.4..-34.5, y -1.8..1.9, z 18..19.1]
+  --> design.weave:3:6
+   |  part elephant material PLA color "#8fa6b8" print: -z {
+   |       ^^^^^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+summarised: the full digest is 8051 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] elephant.soft; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (1.15, 0…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 150 ms)

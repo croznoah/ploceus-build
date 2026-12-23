@@ -1,0 +1,141 @@
+name: Snap-on cable labels: ROUTER, TV, LAMP
+built in 110 ms, 6 parts, 4 errors, 4 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0201 w, E0304, E0201 cx, W0520 clip1, W0510 clip1.trim, W0603 clip1.word and 1 more (each with its fix under `problems` at the end)
+
+part cable1 (reference): 7 x 7 x 60 mm (x 42.5..49.5, y -3.5..3.5, z -23.5..36.5), 2,309.1 mm³, 3 faces
+  wire  cylinder d7 h60 at …      +2,309.1 mm³  [x 42.5..49.5, y -3.5..3.5, z -23.5..36.5]
+
+part clip1 (PETG): 22 x 8.96 x 13 mm (x 35..57, y -5.9..3.06, z 0..13), 924.6 mm³, 54 faces
+  tag   rounded_box 22x2.4x13 r1 at …                         +675.2 mm³  [x 35..57, y -5.9..-3.5, z 0..13]
+  ring  cylinder d10.2 h13 at …                               +955.7 mm³  [x 40.9..51.1, y -3.5..5.1, z 0..13]
+  trim  box 22x10x13 at …                                         ±0 mm³  [x 35..57, y -5.9..-5.9, z 0..13]
+  bore  cylinder d7 h13 at …                                  −500.3 mm³  [x 42.5..49.5, y -3.5..3.5, z 0..13]
+  gap   polygon 4 points h13 at …                             −165.9 mm³  [x 41.92..50.08, y 2.1..3.06, z 0..13]
+  word  text "ROUTER" size 8 h0.8 on tag.side(-y) (reads toward +x, its top toward +z), also opens through tag.corner(-x-y), tag.corner(+x-y)       −40.1 mm³  [x 35.02..56.98, y -5.9..-5.1, z 2.33..10.64]
+
+part cable2 (reference): the same as `cable1`, at x 42.5..49.5, y -3.5..3.5, z -23.5..36.5
+
+part clip2 (PETG): 22 x 8.96 x 13 mm (x 35..57, y -5.9..3.06, z 0..13), 942.6 mm³, 33 faces
+  tag   rounded_box 22x2.4x13 r1 at …                         +675.2 mm³  [x 35..57, y -5.9..-3.5, z 0..13]
+  ring  cylinder d10.2 h13 at …                               +955.7 mm³  [x 40.9..51.1, y -3.5..5.1, z 0..13]
+  trim  box 22x10x13 at …                                         ±0 mm³  [x 35..57, y -5.9..-5.9, z 0..13]
+  bore  cylinder d7 h13 at …                                  −500.3 mm³  [x 42.5..49.5, y -3.5..3.5, z 0..13]
+  gap   polygon 4 points h13 at …                             −165.9 mm³  [x 41.92..50.08, y 2.1..3.06, z 0..13]
+  word  text "TV" size 8 h0.8 on tag.side(-y) (reads toward +x, its top toward +z)       −22.2 mm³  [x 39.01..52.99, y -5.9..-5.1, z 2.5..10.5]
+
+part cable3 (reference): the same as `cable1`, at x 42.5..49.5, y -3.5..3.5, z -23.5..36.5
+
+part clip3 (PETG): 22 x 8.96 x 13 mm (x 35..57, y -5.9..3.06, z 0..13), 922.3 mm³, 55 faces
+  tag   rounded_box 22x2.4x13 r1 at …                         +675.2 mm³  [x 35..57, y -5.9..-3.5, z 0..13]
+  ring  cylinder d10.2 h13 at …                               +955.7 mm³  [x 40.9..51.1, y -3.5..5.1, z 0..13]
+  trim  box 22x10x13 at …                                         ±0 mm³  [x 35..57, y -5.9..-5.9, z 0..13]
+  bore  cylinder d7 h13 at …                                  −500.3 mm³  [x 42.5..49.5, y -3.5..3.5, z 0..13]
+  gap   polygon 4 points h13 at …                             −165.9 mm³  [x 41.92..50.08, y 2.1..3.06, z 0..13]
+  word  text "LAMP" size 8 h0.8 on tag.side(-y) (reads toward +x, its top toward +z), also opens through tag.corner(-x-y), tag.corner(+x-y)       −42.4 mm³  [x 35.02..56.98, y -5.9..-5.1, z 2.5..10.5]
+
+checks
+  pass  single_solid(clip1)  [C0101]
+  pass  min_wall(clip1) >= 1.2  (min_wall(clip1) is 1.54 mm, between `tag.corner(-x+y)` and `word.floor` near (35.7, -4.3, 3))  [C0201]
+  pass  single_solid(clip2)  [C0101]
+  pass  min_wall(clip2) >= 1.2  (min_wall(clip2) is 1.6 mm, between `ring.side` and `bore.side` near (50, -1.7, 8.7))  [C0201]
+  pass  single_solid(clip3)  [C0101]
+  pass  min_wall(clip3) >= 1.2  (min_wall(clip3) is 1.534 mm, between `tag.corner(+x+y)` and `word.floor` near (56.3, -4.3, 6))  [C0201]
+note[N0102] stands on the table (z 0) on: `clip1.tag` within x 35..57, y -5.9..3.1; `clip1.ring` within x 40.9..51.1, y -3.5..3.1; `clip1.bore` within x … [more: --detail N0102]
+note[N0202] bill of materials: make clip1 (1.2 g PETG, 0.9 cm³), clip2 (1.2 g PETG, 0.9 cm³), clip3 (1.2 g PETG, 0.9 cm³); not made here (reference) cable1, cable2, cable3
+note[N0110] gaps between parts: `cable1` touches `clip1` over x 42.5..49.5, y -3.5..2.1, z 0..13; `cable1` touches `clip2` over x 42.5..49.5, y -3.5..2.1, z … [more: --detail N0110]
+note[N0604] print: `clip1` lies on its -z side as modelled: 22 x 9 x 13 mm, 74.1 mm² on the bed; needs no support; bridges `word.side` 1 mm, `word.side` 1 mm (within the 15 mm it spans)
+note[N0604] print: `clip2` lies on its -z side as modelled: 22 x 9 x 13 mm, 74.1 mm² on the bed; needs no support; bridges `word.side` 1 mm, `word.side` 1 mm (within the 15 mm it spans)
+note[N0604] print: `clip3` lies on its -z side as modelled: 22 x 9 x 13 mm, 74.1 mm² on the bed; needs no support; bridges `word.side` 1 mm, `word.side` 1 mm, `word.side` 1 mm (within the 15 mm it spans)
+note[N0602] material: `clip1` PETG 1.2 g solid, about 1.2 g printed, 0.38 m of filament; `clip2` PETG 1.2 g solid, about 1.2 g printed, 0.39 m of filament; … [more: --detail N0602]
+
+problems
+error[E0201] `w` is defined twice
+  --> design.weave:16:7
+   |  let w = [46, 22, 36][i-1]
+   |      ^
+   = fix: rename one of them
+error[E0304] this list has 3 items, so there is no item 0
+  --> design.weave:16:11
+   |  let w = [46, 22, 36][i-1]
+   |          ^^^^^^^^^^^^^^^^^
+   = fix: items are counted from 1: `[1]` to `[3]`
+error[E0201] `cx` is defined twice
+  --> design.weave:17:7
+   |  let cx = [0, 46, 87][i-1]
+   |      ^^
+   = fix: rename one of them
+error[E0304] this list has 3 items, so there is no item 0
+  --> design.weave:17:12
+   |  let cx = [0, 46, 87][i-1]
+   |           ^^^^^^^^^^^^^^^^
+   = fix: items are counted from 1: `[1]` to `[3]`
+warning[W0520] parts `clip1` and `clip2` overlap: 908.331 mm³ of both, within x 35..57, y -5.9..3.06, z 0..13
+  --> design.weave:21:8
+   |  part clip[i] material PETG color "#f2c230" {
+   |       ^^^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0510] clip1.trim: `trim` does not change the part
+  --> design.weave:24:5
+   |  trim = cut box(w, 10, h: tag_h) at {x: cx, y: y_face - 5, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the cutter misses the body: check `on`/`at` and the depth
+warning[W0603] clip1.word: text "ROUTER" runs off face `tag.side(-y)`, or over an opening in it: it is 42.7 mm long along +x and 8.3 mm high, and part of its letters has nothing under it
+  --> design.weave:27:5
+   |  word = cut text(name, size: 8, depth: 0.8) on tag.side(-y)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it `size: 3.5`, the largest that stays on here, or move it with `at`
+warning[W0600] clip2.word: text "TV" at size 8 has gaps down to 0.41 mm (6.3 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:27:16
+   |  word = cut text(name, size: 8, depth: 0.8) on tag.side(-y)
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it size: 16 or more (28 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes); `spacing: 0.4` opens the gaps between letters
+summarised: the full digest is 8247 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 4 warnings; 6 checks pass; first error[E0201] w; fix: rename one of them; all of them, with fixes, under `problems` above
+name: Snap-on cable labels: ROUTER, TV, LAMP
+built in 153 ms, 6 parts, 4 errors, 4 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0201] `w` is defined twice
+  --> design.weave:16:7
+   |  let w = [46, 22, 36][i-1]
+   |      ^
+   = fix: rename one of them
+error[E0304] this list has 3 items, so there is no item 0
+  --> design.weave:16:11
+   |  let w = [46, 22, 36][i-1]
+   |          ^^^^^^^^^^^^^^^^^
+   = fix: items are counted from 1: `[1]` to `[3]`
+error[E0201] `cx` is defined twice
+  --> design.weave:17:7
+   |  let cx = [0, 46, 87][i-1]
+   |      ^^
+   = fix: rename one of them
+error[E0304] this list has 3 items, so there is no item 0
+  --> design.weave:17:12
+   |  let cx = [0, 46, 87][i-1]
+   |           ^^^^^^^^^^^^^^^^
+   = fix: items are counted from 1: `[1]` to `[3]`
+warning[W0520] parts `clip1` and `clip2` overlap: 908.331 mm³ of both, within x 35..57, y -5.9..3.06, z 0..13
+warning[W0510] clip1.trim: `trim` does not change the part
+warning[W0603] clip1.word: text "ROUTER" runs off face `tag.side(-y)`, or over an opening in it: it is 42.7 mm long along +x and 8.3 mm high, and part of its letters has nothing under it
+warning[W0600] clip2.word: text "TV" at size 8 has gaps down to 0.41 mm (6.3 mm from its left end): under 0.8 mm will not print cleanly
+wrote a.png (4 views, drawn on the CPU in 151 ms)
+133:| W0586 | a snap hook would crack going on: its root strains past what the material takes once (the snap hooks note gives the numbers) | the fix gives a longer arm (`l:`), a thinner one (`t:`), less `overlap:`, or a print side that runs the arm along the layers |
+134-| W0529 | screw holes leave the part through a sloped face: no nut, head or wall can sit flat there (fan screw holes coming out through the side of a funnel) | move the holes clear of the slope, or give them a flat seat: a counterbore down to flat material, or a boss |
+135-| W0512 | an `at` coordinate is off the face the feature is placed on, so it was dropped | on a face give only the coordinates across it; to start away from a face, leave out `on` and give x, y and z |
+136-| W0513 | a feature after the first has no `on`, `at` or `along`, so it stands at the origin | place it: `on face at …`, or `at {x, y, z}` (check a placement did not end up inside a `//` comment) |
+137-| W0514 | some copies of a cut (one per point or face) cut nothing: they are in the air | move those points onto the body or drop them |
+138-| W0515 | copies of a feature land exactly on other copies: points you write are used on every face the feature is placed on | leave out `at` to put one in the middle of each face, or write a feature per face |
+139-| W0522 | the part itself stands straight out from a screw hole, so no screwdriver reaches it | move the hole, or cut an access hole in front of it |
+140-| W0523 | a pocket breaks out through a side: its face's outline taken straight down leaves the body where the sides lean in | hollow a tapered or domed body with `shell <open face> <wall>`; or a larger inset or shallower depth |
+141-| W0524 | `fillet outside` or `chamfer outside` left some edges sharp; each group says where and why | `no room`: a smaller size, or a thicker wall; `not built yet` along a loft or sweep: `ploceus-edges`, Not built yet, gives the way round each; `not built yet: the outline turns a sharp corner between curved side faces`: give the outline's corners a radius (beside a `spline(…)` run: list the point inside the run); `not tried in the time budget`: round those edges in a line of their own after it; `where the rounds of two groups … meet`: short edges the line, short of time, rounded around: more time (`PLOCEUS_ROUND_BUDGET_S`) or leave them |
+142-| W0520 | two parts fill the same space (where and how much is given) | parts are placed where they are assembled: move one, add clearance, `spin` a gear half a tooth, give one of two modelled threads `mates: other.thread`, or write the part that is meant to be squeezed as `part tube reference soft {` |
+143-| W0521 | screws joining parts cross an air gap before they reach material to thread into, or miss the tap holes meant for them (it says how far off) | a post or boss under each hole, reaching the other part, with a tap hole |
+144-| W0540 | a reference part modelled touching nothing, let go inside a made part (a die in a tower), stops still inside it: on a flat stretch, or wedged in a gap | slope every floor it meets down to the way out, all the way; make gaps wider than its diagonal; then `check lands(die, in: tray)`. Meant to stay inside (a coin bank)? Model it resting where it ends up |
+145-| W0541 | a made part held up by another (on pegs, pins, a rim), let go with the reference parts resting on it, comes loose: it turns about an edge or slides off | a lip or hook behind the board (straight pegs lever out), pin holes as deep as the pins, a lip past the edge it clips on; or keep the load over its support. Screwed on? Model the screw holes so the build knows. Press and crush fits give no grip force in the model (friction counts only where weight presses faces together), so on a vertical rod or bundle only shape holds it: a lip, hook or shoulder |
+~/Documents/ploceus-agent-tests/rounds/agent-r4/kit/skills/ploceus-errors/SKILL.md:80:| E0600 | `text(…)`: missing words or `size`, no `h:`/`depth:`, a bad `align`, a font that cannot be read | follow the fix line; see `ploceus-shapes` |
+~/Documents/ploceus-agent-tests/rounds/agent-r4/kit/skills/ploceus-params/SKILL.md:74:    mark = cut text("{i}", size: 5, depth: 0.6) on body.top
+~/Documents/ploceus-agent-tests/rounds/agent-r4/kit/skills/ploceus-params/SKILL.md:82:- Over a list instead of a range: `for p in pts: [p[1], p[2] + 3]` inside a list, and round whole lines `for w in [4, 8] { … }`. Two names give the number too, from 1: `for i, day in ["Mon", "Tue"] { part lid[i] { body = box(20, 20, 3) at {x: i * 22}; name = cut text(day, size: 6, depth: 0.6) on body.top } }`. A `let` written as a list works by its name (`for i, day in days {`).
+~/Documents/ploceus-agent-tests/rounds/agent-r4/kit/skills/ploceus-sculpt/SKILL.md:56:  name = cut text("PLOCEUS", size: 12, depth: 0.8) on body.side at {angle: 0, z: 50}
+~/Documents/ploceus-agent-tests/rounds/agent-r4/kit/skills/ploceus-shapes/SKILL.md:31:| `text("PLOCEUS", size: , h: )` | lettering on a flat face: `add` embosses it `h` high, `cut` engraves it `depth:` deep (below) | `top` (`floor` when cut), `side`, `bottom` (`opening`) |
+~/Documents/ploceus-agent-tests/rounds/agent-r4/kit/skills/ploceus-shapes/SKILL.md:40:`label = add text("PLOCEUS", size: 8, h: 0.6) on lid.top` or `name = cut text("v2", size: 5, depth: 0.6) on base.bottom at {x: 0, y: -10}`. `size` is the height of the capitals, centred on the point it is placed at; `align: left` or `right` puts the start or end of the text there instead (default `center`). Options: `bold: true`, `spacing: 0.3` (extra mm between letters), `font: "fonts/Mono.ttf"` (a TrueType file next to the design; Figtree is built in). Several lines: `text("MARTA\nBAG", size: 8)`, each 1.6 × `size` below the last. `fit: 50` instead of `size:` makes it as large as goes in 50 mm of width (with `size:` too: no larger than that). W0603 says when it runs off its face. The digest gives the way it reads ("reads toward +x, its top toward +y"). The letters read the right way round looking at the face, its x axis to the right (on a `bottom` or `side`, turn them with `spin 180` if they come out upside down). On a round or ball face it is wrapped round the face (see ploceus-sculpt); on a spline revolve's side it is rolled round the axis as on a cylinder, on other free-form faces (a loft's side) projected onto it, lengths kept out from its point; E0663 says when it is too big or deep for the face's bend there, with a size that fits. Keep strokes and gaps at 0.8 mm or more (W0600 says where they are thinner): about `size: 6` for plain text, 5 for bold, engraved or embossed 0.4 to 1 mm.

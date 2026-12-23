@@ -17,6 +17,7 @@ description: How to place Ploceus features - on faces, at points (coordinates, b
 ### Directions on a face
 
 The shape's own x and y lie in the face:
+- `side(+z)`, `side(-y)`… also names the one flat face of any shape that looks that way (`box.side(+z)` is its `top`).
 - On a top or bottom face, the shape's x is the part's x. `box(20, 10)` on `body.top` is 20 along x and 10 along y.
 - A shape's first size runs along the face, its second across it, and `h`/`depth` straight out of (or into) the face. On a top or bottom face that is x, y, z. On a side face the first size is horizontal along the face, the second points up, and `h` sticks out sideways:
 

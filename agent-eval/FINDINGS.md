@@ -888,3 +888,18 @@ What r3 turned up, now fixed:
 - Said too much or wrongly: dozens of dead points for a cam that stands still; a safety factor of "at most 44999987876984"; "(1 accepted)" for a `soft` part.
 
 Left: a fillet whose contact line crosses a seam that its edge does not (14 of the 60 joins); legs of ellipsoids sometimes give "could not decide whether a face is inside"; W0685 reads the way a screw runs from its bore and gets a `cut cylinder` wrong; no proof that a split clamp grips; a worm's screwed-in path in `assembly_order`; the inner face of a freely placed pocket is `opening`, on a face it is `floor`.
+
+## Agent round r4 (agent-r4, Opus 5.6 medium, 2026-12-23): 14/14 pass
+
+New prompts again, from a flanged spacer to a gravity battery dispenser and a pump housing; judged by eye, every designer interviewed. Mean 210 s, $11.73 ($0.84 each). Slowest: the dispenser (740 s, $2.43), a folding laptop stand (445 s), the pump housing (349 s); in all three the time went on strength checks that gave no answer.
+
+What it turned up, now fixed (`agent_wishes.rs`):
+
+- Wrong solid, silent: an outline with `spin` or `tilt` laid along a direction was cut as the mirror image of what `add` puts there, and any outline `along -z` was mirrored.
+- Wrong answers: tension across the layers was read off the rim of a rigid clamp, where stress has no finite value, while the peak beside it was judged by its section. `accept W0570` on a part took in every later collision of that part.
+- No answer: strength of a part that `rests` on a wall ran out of time (each round of what touches solved to eight digits: now two until it settles, and 30 s without an answer is 15 to 20 s with one); the most elements a fine run may start from was set before the solver got faster (6,000 per second, now 10,000); details too fine to solve had to be named one refusal at a time, and are now left out by the build, which says so.
+- Refused, though it was meant to work: `ignore: [taps]`, `load` on a face flush with its neighbour's, one `let` name in two parts, `side(+z)` of a box, `on` a part that stands still.
+- Missing: a remainder (`%`).
+- Misleading: "stopped at -20°" for a stop met well past the end of the range; "it needs a tapped hole" at a tapped hole; "goes into nothing" for the screws of a design with one part; standing water in a spacer's bore; "the cutter misses the body" without saying where either is; "stands out" (from the wall) taken for a look; a smaller fillet offered last.
+
+Left: snap-on clips and detents have no check of their own (push-on force, how it clicks); a jar thread with 45 degree flanks; servo horns in the catalogue; isolation of vibration; the play of a wobbling hinge.

@@ -1,0 +1,66 @@
+elephant: chunky toy elephant, 80 mm long, prints standing without supports
+built in 2619 ms, 1 part, 2 errors, 1 warning; 1 of 4 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 elephant.hips, E0904 elephant.neck, W0599 (each with its fix under `problems` at the end)
+
+part elephant (PLA): 81 x 49 x 56 mm (x -41..40, y -24.5..24.5, z 0..56), 98,221 mm³, 57 faces
+  body        ellipsoid 60x44x44 at …                   +60,821.2 mm³  [x -40..20, y -22..22, z 6..50]
+  legs        rounded_box 48x38x26 r11 at …             +20,338.8 mm³  [x -34..14, y -19..19, z 0..26]
+  hips        fillet                                   not built yet (see problems)
+  head        ellipsoid 36x34x36 at …                   +15,532.1 mm³  [x 2.12..35, y -17..17, z 20.03..56]
+  neck        fillet                                   not built yet (see problems)
+  trunk       sweep circle d13 along path of 3 points    +3,923.9 mm³  [x 27..40, y -6.5..6.5, z 0..35.98]
+  ears        ellipsoid 24x11x30 x2                      +6,272.2 mm³  [x -6.99..17, y -24.5..24.5, z 23..53]
+  tail        ellipsoid 9x8x20 at …                         +80.6 mm³  [x -41..-36.02, y -2.96..2.96, z 19.27..39]
+  side_arch   polygon 5 points h80 at … along -y           −6,080 mm³  [x -18..-2, y -19..19, z 0..14]
+  front_arch  polygon 5 points h48 at … along +x         −2,633.3 mm³  [x -34..12, y -5..5, z 0..11]
+  eyes        sphere d4 x2                                  −34.5 mm³  [x 27.5..30.95, y -12.91..12.91, z 40..43.95]
+
+checks
+  pass  single_solid(elephant)  [C0101]
+  FAIL  min_wall(elephant) >= 5  (min_wall(elephant) is 2 mm, between `legs.side(+x)` and `front_arch.floor` near (13, 0, 4.9))  [C0201]
+  pass  width(elephant) <= 81  (width(elephant) is 81 mm)  [C0204]
+  pass  fits_bed(elephant, bed: size(220, 220, 250))  [C0102]
+note[N0112] outline: `elephant` front fills 86% of its hull, 1.44 wide per tall, 4 notches (bottom-right 7% of the hull, 16% deep; bottom 4% of the hull, 25% deep; bottom-left 1% of the hull, 8% deep; top 1% of the hull, 9% deep), 0 holes; right fills 93% of its hull, 0.87 wide per tall, 4 notches (bottom-right 2% of the hull, 10% deep; bottom-left 2% of the hull, 9% deep; top-right 1% of the hull, 14% deep; … [more: --detail N0112]
+note[N0610] print: `elephant` (311.1 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `elephant` lies on its -z side as modelled: 81 x 49 x 56 mm, 941.7 mm² on the bed; needs support under 5 faces (311.1 mm²): `head.side` overhangs at 86 deg from upright (50 prints), 249.2 mm² at [x 14.8..29, y -12.1..12.2, z 20..25.7]; `ears.side[1]` overhangs at 88 deg from upright (50 prints), 29 mm² at [x -0.2..12.8, y -20.9..-17.2, z 23..26.6]; `ears.side[2]` overhangs at 88 deg from upright … [more: --detail N0604]
+note[N0602] material: `elephant` PLA 121.8 g solid, about 32.1 g printed, 10.77 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+problems
+error[E0904] elephant.hips: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (10.90, 15.66, 26.00), where legs.corner(+x+y) and legs.top meet
+  --> design.weave:7:19
+   |  hips   = fillet edges(body, legs) 3
+   |                  ^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): legs.corner(+x+y) (cylinder), legs.top (plane); at (10.897, 15.658, 26)
+error[E0904] elephant.neck: fillets that meet at a sharp corner, or run into an earlier round blend there, are not built yet (where head.side meets neck.tool1)
+  --> design.weave:9:19
+   |  neck   = fillet edges(body, head) 3
+   |                  ^^^^^^^^^^^^^^^^^
+   = fix: round the corner's other edges first so these edges meet smoothly (fillet the upright edges there, or start from a rounded_box), then fillet the top or bottom outline as one loop; or leave out the edges at that corner
+   = kernel: union in fillet, intersect (not-built): head.side (spline), neck.tool1 (spline); pairs 44; the intersector could not follow the faces' crossing
+warning[W0599] the requirements ask for a look ("chunky toy elephant, 80 mm long, prints standing without supports": "chunky"), but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:1:1
+   |  design elephant "chunky toy elephant, 80 mm long, prints standing without supports"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+end: 2 errors, 1 warning; 1 of 4 checks FAILED; first error[E0904] elephant.hips; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp; all of them, with fixes, under `problems` above
+elephant: chunky toy elephant, 80 mm long, prints standing without supports
+built in 2501 ms, 1 part, 2 errors, 1 warning; 1 of 4 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(elephant) >= 5  (min_wall(elephant) is 2 mm, between `legs.side(+x)` and `front_arch.floor` near (13, 0, 4.9))  [C0201]
+error[E0904] elephant.hips: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (10.90, 15.66, 26.00), where legs.corner(+x+y) and legs.top meet
+  --> design.weave:7:19
+   |  hips   = fillet edges(body, legs) 3
+   |                  ^^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): legs.corner(+x+y) (cylinder), legs.top (plane); at (10.897, 15.658, 26)
+error[E0904] elephant.neck: fillets that meet at a sharp corner, or run into an earlier round blend there, are not built yet (where head.side meets neck.tool1)
+  --> design.weave:9:19
+   |  neck   = fillet edges(body, head) 3
+   |                  ^^^^^^^^^^^^^^^^^
+   = fix: round the corner's other edges first so these edges meet smoothly (fillet the upright edges there, or start from a rounded_box), then fillet the top or bottom outline as one loop; or leave out the edges at that corner
+   = kernel: union in fillet, intersect (not-built): head.side (spline), neck.tool1 (spline); pairs 44; the intersector could not follow the faces' crossing
+warning[W0599] the requirements ask for a look ("chunky toy elephant, 80 mm long, prints standing without supports": "chunky"), but no `check looks(…)` says what it is, so nothing holds the design to it
+Form (advisory) elephant: 98.2 cm³ solid, 44.2% of axis-aligned box, volume centroid 50% up, largest planar face 416 mm². Approx. silhouette fill front/right/top 74/83/71%. Outline (the silhouette's shape): front fills 86% of its hull, 1.44 wide per tall, 3 notches (bottom-right 7% of the hull, 16% deep; bottom 4% of the hull, 25% deep; bottom-left 1% of the hull, 7% deep), 0 holes; right fills 94% of its hull, 0.87 wide per tall, 4 notches (bottom-right 2% of the hull, 10% deep; bottom-left 2% of the hull, 9% deep; top-left 1% of the hull, 15% deep; top-right 1% of the hull, 15% deep), 0 holes; top fills 97% of its hull, 1.66 wide per tall, no notches, 0 holes.
+wrote a.png (4 views, drawn on the CPU in 104 ms)

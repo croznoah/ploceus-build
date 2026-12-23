@@ -1,0 +1,150 @@
+dragon_tail: Print-in-place dragon tail: 6 captive segments that wiggle side to side
+built in 136 ms, 6 parts, 12 errors, 10 warnings; 3 of 17 checks FAILED, 6 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0201 fx, E0201 fy, E0201 bx, E0341 seg2.body, E0205 neck, E0206 seg and 10 more (each with its fix under `problems` at the end)
+
+part seg1 (PLA): 38.527 x 37.059 x 21.486 mm (x 0..38.527, y -18.529..18.529, z 0..21.486), 11,214.4 mm³, 34 faces
+  (6 features built; --detail seg1 lists them)
+
+part seg2 (PLA): 46.749 x 24.068 x 18.978 mm (x 21.185..67.934, y -12.034..12.034, z 0..18.978), 10,405.1 mm³, 14 faces
+  body     polygon(…, …, …, …, …, …, …, …, …, …, …, h: r0)                        FAILED (see problems)
+  socket   revolve polygon 8 points                          skipped: uses `body`, which failed
+  mouth    polygon 3 points h15.5                            skipped: uses `body`, which failed
+  relief   cylinder d28.049 h15.5                            skipped: uses `body`, which failed
+  foot     cone d29.049/28.049 h0.5                          skipped: uses `body`, which failed
+  skin     loft polygon 9 points to polygon 9 points (ruled) h150  skipped: uses `body`, which failed
+  (4 more features built; --detail seg2 lists them)
+
+part seg3 (PLA): 42.107 x 21.148 x 16.675 mm (x 47.917..90.024, y -10.574..10.574, z 0..16.675), 8,080.5 mm³, 14 faces
+  body     polygon(…, …, …, …, …, …, …, …, …, …, …, h: r0)                        FAILED (see problems)
+  socket   revolve polygon 8 points                          skipped: uses `body`, which failed
+  mouth    polygon 3 points h15.5                            skipped: uses `body`, which failed
+  relief   cylinder d24.868 h15.5                            skipped: uses `body`, which failed
+  foot     cone d25.868/24.868 h0.5                          skipped: uses `body`, which failed
+  skin     loft polygon 9 points to polygon 9 points (ruled) h150  skipped: uses `body`, which failed
+  (4 more features built; --detail seg3 lists them)
+
+part seg4 (PLA): 37.685 x 18.488 x 15.5 mm (x 72.46..110.144, y -9.244..9.244, z 0..15.5), 6,213.8 mm³, 16 faces
+  body     polygon(…, …, …, …, …, …, …, …, …, …, …, h: r0)                        FAILED (see problems)
+  socket   revolve polygon 8 points                          skipped: uses `body`, which failed
+  mouth    polygon 3 points h15.5                            skipped: uses `body`, which failed
+  relief   cylinder d21.948 h15.5                            skipped: uses `body`, which failed
+  foot     cone d22.948/21.948 h0.5                          skipped: uses `body`, which failed
+  skin     loft polygon 9 points to polygon 9 points (ruled) h150  skipped: uses `body`, which failed
+  (4 more features built; --detail seg4 lists them)
+
+part seg5 (PLA): 33.481 x 16.089 x 15.5 mm (x 94.814..128.294, y -8.044..8.044, z 0..15.5), 4,722.6 mm³, 18 faces
+  body     polygon(…, …, …, …, …, …, …, …, …, …, …, h: r0)                        FAILED (see problems)
+  socket   revolve polygon 8 points                          skipped: uses `body`, which failed
+  mouth    polygon 3 points h15.5                            skipped: uses `body`, which failed
+  relief   cylinder d19.288 h15.5                            skipped: uses `body`, which failed
+  foot     cone d20.288/19.288 h0.5                          skipped: uses `body`, which failed
+  skin     loft polygon 9 points to polygon 9 points (ruled) h150  skipped: uses `body`, which failed
+  (4 more features built; --detail seg5 lists them)
+
+part seg6 (PLA): 35.02 x 18.8 x 11.751 mm (x 114.98..150, y -9.4..9.4, z 0..11.751), 2,098.5 mm³, 33 faces
+  (7 more features built; --detail seg6 lists them)
+
+checks
+  skip  single_solid(seg[1])  (`seg[1]` is not a part: `single_solid` takes whole parts, `single_solid(base, lid)`, written below them)  [C0101]
+  skip  min_wall(seg[1]) >= 1.6  (this measure takes the whole feature, `seg`: one copy (`seg[1]`) is measured by width, depth, height, top, bottom)  [C0201]
+  pass  single_solid(seg2)  [C0101]
+  pass  min_wall(seg2) >= 1.6  (min_wall(seg2) is 2.8 mm, between `fin.bottom` and `fin.top` near (46.2, 0, 17.7))  [C0201]
+  pass  single_solid(seg3)  [C0101]
+  pass  min_wall(seg3) >= 1.6  (min_wall(seg3) is 2.8 mm, between `fin.bottom` and `fin.top` near (70.9, 0, 16.1))  [C0201]
+  pass  single_solid(seg4)  [C0101]
+  pass  min_wall(seg4) >= 1.6  (min_wall(seg4) is 2.8 mm, between `fin.bottom` and `fin.top` near (91.6, 0, 8.3))  [C0201]
+  pass  single_solid(seg5)  [C0101]
+  pass  min_wall(seg5) >= 1.6  (min_wall(seg5) is 2.8 mm, between `fin.bottom` and `fin.top` near (111.8, 0, 8))  [C0201]
+  skip  single_solid(seg[6])  (`seg[6]` is not a part: `single_solid` takes whole parts, `single_solid(base, lid)`, written below them)  [C0101]
+  skip  min_wall(seg[6]) >= 1.6  (this measure takes the whole feature, `seg`: one copy (`seg[6]`) is measured by width, depth, height, top, bottom)  [C0201]
+  skip  gap(seg[1], seg2) >= 0.28  (this measure takes the whole feature, `seg`: one copy (`seg[1]`) is measured by width, depth, height, top, bottom)  [C0202]
+  FAIL  gap(seg2, seg3) >= 0.28  (gap(seg2, seg3) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(seg2, seg3)`, and the play where they should not touch with `clearance(seg2, seg3) >= …`)  [C0202]
+  FAIL  gap(seg3, seg4) >= 0.28  (gap(seg3, seg4) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(seg3, seg4)`, and the play where they should not touch with `clearance(seg3, seg4) >= …`)  [C0202]
+  FAIL  gap(seg4, seg5) >= 0.28  (gap(seg4, seg5) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(seg4, seg5)`, and the play where they should not touch with `clearance(seg4, seg5) >= …`)  [C0202]
+  skip  gap(seg5, seg[5 + 1]) >= 0.28  (this measure takes the whole feature, `seg`: one copy (`seg[5 + 1]`) is measured by width, depth, height, top, bottom)  [C0202]
+  look  looks("a tapering dragon tail with swept side barbs, a row of back spines and a spade tip")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0300] motion: `seg2` hinge about +z through (30.25, 0, 0), -25..25°: moves freely, hits nothing; stopped at -25° (`seg2` meets `seg1`) and 25° (`seg2` meets `seg1`)
+note[N0300] motion: `seg3` hinge about +z through (55.9, 0, 0), -25..25° on `seg2`: see W0570
+note[N0300] motion: `seg4` hinge about +z through (79.45, 0, 0), -25..25° on `seg3`: see W0570
+note[N0300] motion: `seg5` hinge about +z through (100.9, 0, 0), -25..25° on `seg4`: see W0570
+note[N0300] motion: `seg6` hinge about +z through (120.25, 0, 0), -25..25° on `seg5`: see W0570
+note[N0112] outline: `seg1` front fills 85% of its hull, 1.80 wide per tall, 2 notches (top-right 10% of the hull, 41% deep; top-left 4% of the hull, 29% … [more: --detail N0112]
+note[N0112] outline: `seg2` front fills 91% of its hull, 2.49 wide per tall, 2 notches (top-right 5% of the hull, 19% deep; top-left 3% of the hull, 16% deep), … [more: --detail N0112]
+note[N0112] outline: `seg3` front fills 95% of its hull, 2.49 wide per tall, 2 notches (top-right 2% of the hull, 8% deep; top 2% of the hull, 8% deep), 0 … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `seg1.body` within x 0..38.5, y -18.5..18.5; `seg1.rear` within x 30.3..38.5, y -13.6..13.6; `seg1.socket` within x … [more: --detail N0102]
+note[N0202] bill of materials: make seg1 (13.9 g PLA, 11.2 cm³), seg2 (12.9 g PLA, 10.4 cm³), seg3 (10 g PLA, 8.1 cm³), seg4 (7.7 g PLA, 6.2 cm³), seg5 (5.9 g PLA, 4.7 cm³), seg6 (2.6 g PLA, 2.1 cm³)
+note[N0110] gaps between parts: `seg1` to `seg2` 0.39 mm at the closest, near (21, 0, 5.3); `seg2` to `seg4` 4.54 mm at the closest, near (70.2, -0.3, 4.2); … [more: --detail N0110]
+note[N0604] print: `seg1` lies on its -z side as modelled: 38.5 x 37.1 x 21.5 mm, 964.7 mm² on the bed; needs no support
+note[N0604] print: `seg2` lies on its -z side as modelled: 46.7 x 24 x 19 mm, 655.4 mm² on the bed; needs no support
+note[N0604] print: `seg3` lies on its -z side as modelled: 42.1 x 21.1 x 16.7 mm, 511.3 mm² on the bed; needs no support
+note[N0604] print: `seg4` lies on its -z side as modelled: 37.7 x 18.5 x 15.5 mm, 393.6 mm² on the bed; needs no support
+note[N0604] print: `seg5` lies on its -z side as modelled: 33.5 x 16.1 x 15.5 mm, 298.8 mm² on the bed; needs no support
+note[N0604] print: `seg6` lies on its -z side as modelled: 35 x 18.8 x 11.8 mm, 312.3 mm² on the bed; needs no support
+note[N0602] material: `seg1` PLA 13.9 g solid, about 5.5 g printed, 1.85 m of filament; `seg2` PLA 12.9 g solid, about 5 g printed, 1.67 m of filament; `seg3` … [more: --detail N0602]
+note[N0703] balance: `seg2` with `seg3`, `seg4`, `seg5`, `seg6` (39.085 g) turns about the z axis through (30.3, 0, 0): centre of mass (79.1, 0, 7.4) at 48.8 mm from the axis, inertia 128079 g·mm² about it
+note[N0703] balance: `seg3` with `seg4`, `seg5`, `seg6` (26.183 g) turns about the z axis through (55.9, 0, 0): centre of mass (94.3, 0, 7.3) at 38.4 mm from the axis, inertia 52734 g·mm² about it
+note[N0703] balance: `seg4` with `seg5`, `seg6` (16.163 g) turns about the z axis through (79.5, 0, 0): centre of mass (107.8, 0, 7) at 28.4 mm from the axis, inertia 17928 g·mm² about it
+note[N0703] balance: `seg5` with `seg6` (8.458 g) turns about the z axis through (100.9, 0, 0): centre of mass (120, 0, 6.4) at 19.1 mm from the axis, inertia 4441 g·mm² about it
+note[N0703] balance: `seg6` (2.602 g) turns about the z axis through (120.3, 0, 0): centre of mass (132.5, 0, 3.5) at 12.2 mm from the axis, inertia 599 g·mm² about it
+
+problems
+error[E0201] `fx` is defined twice
+  --> design.weave:36:9
+   |  let fx = jx[i - 1] + (rr[i - 1] + c) * cos(88 - swing)
+   |      ^^
+   = fix: rename one of them
+error[E0201] `fy` is defined twice
+  --> design.weave:37:9
+   |  let fy = (rr[i - 1] + c) * sin(88 - swing)
+   |      ^^
+   = fix: rename one of them
+error[E0201] `bx` is defined twice
+  --> design.weave:38:9
+   |  let bx = jx[i] - 0.3 * rr[i]
+   |      ^^
+   = fix: rename one of them
+error[E0341] seg2.body: the outline crosses itself: the segment from point 2 meets the one from point 4
+  --> design.weave:39:14
+   |  body   = polygon([fx - 3, 0], [fx, -fy], [bx - 5, -1.3 * rr[i]], [bx, -1.36 * rr[i]], [bx - 1, -rr[i]], [jx[i], -rr[i]], [jx[i], rr[i]], [bx - 1, rr[i]], [bx, 1.36 * rr[i]], [bx - 5, 1.3 * rr[i]], [fx, fy], h: r0)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)
+   = downstream: skipped `seg2.socket`, `seg2.mouth`, `seg2.relief`, `seg2.foot`, `seg2.skin`; everything else was built, so fixing this line is the whole fix for them
+error[E0205] feature `neck` has the same name as a `param` or `let` of the design
+  --> design.weave:45:5
+   |  neck   = add box(rr[i - 1] + 1.5, 2 * neck * ri[i - 1], h: r0) at {x: jx[i - 1] + (rr[i - 1] + 1.5) / 2, y: 0, z: 0}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0201] `fx` is defined twice
+  --> design.weave:52:7
+   |  let fx = jx[5] + (rr[5] + c) * cos(88 - swing)
+   |      ^^
+   = fix: rename one of them
+error[E0201] `fy` is defined twice
+  --> design.weave:53:7
+   |  let fy = (rr[5] + c) * sin(88 - swing)
+   |      ^^
+   = fix: rename one of them
+error[E0205] feature `neck` has the same name as a `param` or `let` of the design
+  --> design.weave:57:3
+   |  neck   = add box(rr[5] + 1.5, 2 * neck * ri[5], h: r0) at {x: jx[5] + (rr[5] + 1.5) / 2, y: 0, z: 0}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0206] unknown name `seg`
+  --> design.weave:72:22
+   |  check single_solid(seg[i])
+   |                     ^^^
+   = fix: did you mean `seg5` (tried: it builds)?
+error[E0206] unknown name `seg`
+  --> design.weave:73:18
+   |  check min_wall(seg[i]) >= 1.6
+   |                 ^^^
+   = fix: did you mean `seg5` (tried: it builds)?
+error[E0206] unknown name `seg`
+  --> design.weave:75:27
+   |  for i in 1..5 { check gap(seg[i], seg[i + 1]) >= 0.28 }
+   |                            ^^^
+   = fix: did you mean `seg5` (tried: it builds)?
+error[E0206] unknown name `seg`
+  --> design.weave:75:35
+   |  for i in 1..5 { check gap(seg[i], seg[i + 1]) >= 0.28 }

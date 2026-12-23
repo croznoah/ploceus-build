@@ -1,0 +1,36 @@
+design plant_sign "Garden stake: SWEET PEAS / sown 4 March"
+
+param sign_w = 90 in 70..140 "sign width"
+param sign_h = 40 in 34..60 "sign height"
+param t = 4 in 3..6 "plate thickness"
+param buried = 120 in 80..130 "spike length in the soil"
+param clear = 35 in 15..45 "stem between soil and sign"
+param stem_w = 16 in 12..24 "spike width at the top"
+param rib_h = 5 in 2..6 "stiffening rib height"
+
+let sign_z = buried + clear        // underside of the sign, tip at z = 0
+let mid = sign_z + sign_h/2
+let hw = sign_w/2
+let sw = stem_w/2
+
+// Upright as used, reading from the front (-y). Printed flat on its back.
+part stake material PETG print: +y color "#2f6b45" {
+  // sign, flared neck and tapering spike in one outline
+  body = polygon([-2, 0, 1], [2, 0, 1], [sw, 45, 20], [sw, sign_z - 8, 7], [sw + 8, sign_z, 7], [hw, sign_z, 6], [hw, sign_z + sign_h, 6], [-hw, sign_z + sign_h, 6], [-hw, sign_z, 6], [-sw - 8, sign_z, 7], [-sw, sign_z - 8, 7], [-sw, 45, 20], h: t) at {x: 0, y: 0, z: 0} along -y
+  // rib down the spike, ramped at both ends
+  rib = add polygon([-t + 1, 14], [-t, 14], [-t - rib_h, 34], [-t - rib_h, sign_z - 10], [-t, sign_z - 1], [-t + 1, sign_z - 1], h: 5) at {x: -2.5, y: 0, z: 0} along +x
+  name = add text("SWEET PEAS", fit: sign_w - 10, h: 1, bold: true) on body.top at {x: 0, z: mid + 6}
+  date = add text("sown 4 March", size: 7.5, h: 1, bold: true, spacing: 0.3) on body.top at {x: 0, z: mid - 10}
+}
+
+fixed stake.body within z 0..buried
+load 60 N on stake.body.side(+z) within z (sign_z + sign_h - 1)..(sign_z + sign_h + 1)
+loadcase knock { load 15 N on stake.body.top toward +y within z sign_z..(sign_z + sign_h) }
+
+check single_solid(stake)
+check min_wall(stake) >= 1.6
+check width(stake) == sign_w
+check safety_factor(stake, ignore: [stake.name, stake.date]) >= 2
+check fits_bed(stake, bed: size(220, 220, 250))
+check visible(stake.name)
+check visible(stake.date)

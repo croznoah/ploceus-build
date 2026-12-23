@@ -1,0 +1,104 @@
+slide_bolt: Surface-mounted slide bolt for a shed cupboard door: 20 mm throw, clicks open and closed, takes a 5 mm padlock
+built in 605 ms, 6 parts, 4 errors, 5 warnings; 1 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 housing.trim, E0514 housing.ease, E0514 keeper.trim, E0514 keeper.ease, W0599, W0755 bolt and 3 more (each with its fix under `problems` at the end)
+
+part door (reference, wood): 104 x 18 x 120 mm (x -30.5..73.5, y 0..18, z -60..60), 224,640 mm³, 6 faces
+  leaf  box x104 y18 z120 at …      +224,640 mm³  [x -30.5..73.5, y 0..18, z -60..60]
+
+part frame (reference, wood): 45 x 18 x 120 mm (x 76.5..121.5, y 0..18, z -60..60), 97,200 mm³, 6 faces
+  post  box x45 y18 z120 at …       +97,200 mm³  [x 76.5..121.5, y 0..18, z -60..60]
+
+part housing (PETG): 72 x 32.289 x 54 mm (x 0..72, y -32.289..0, z -27..27), 27,708.7 mm³, 46 faces, 6 holes or loops through
+  trim     chamfer                                           FAILED (see problems)
+  ease     chamfer                                           FAILED (see problems)
+  (9 more features built; --detail housing lists them)
+
+part bolt (PETG): 66.7 x 37.2 x 17.5 mm (x 24.8..91.5, y -37.5..-0.3, z -8..9.5), 13,408.3 mm³, 26 faces, 1 hole or loop through
+  (6 more features built; --detail bolt lists them)
+
+part keeper (PETG): 20 x 15.5 x 54 mm (x 78..98, y -15.5..0, z -27..27), 6,655.5 mm³, 18 faces, 2 holes or loops through
+  trim    chamfer                                           FAILED (see problems)
+  ease    chamfer                                           FAILED (see problems)
+  (4 more features built; --detail keeper lists them)
+
+part padlock (reference): 14 x 30 x 49 mm (x 44.8..58.8, y -50.5..-20.5, z -33..16), 12,719.1 mm³, 7 faces, 1 hole or loop through
+  (2 features built; --detail padlock lists them)
+
+checks
+  pass  safety_factor(keeper) >= 2  (safety_factor(keeper) is 4.71 (against the layer bond: 6.8 MPa of tension across the layers, PETG holds 32 MPa; peak 8.38 MPa at (79.8, -11.2, -9.5)) in case main [FEA: 22,769 quadratic tets, 489 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  safety_factor(housing) >= 2  (safety_factor(housing) is 3.07 (against PETG yield 39.9 MPa in the peak's direction; peak 13 MPa at (55.1, -26.6, 5)) in case main [FEA: 8,504 quadratic tets, 251 ms; it is not a clean beam, plate or pressure vessel (`housing.screws` faces several ways: a beam … [more: --detail all]
+  pass  single_solid(housing, bolt, keeper)  [C0101]
+  pass  min_wall(housing, bolt, keeper) >= 1.6  (min_wall(housing, bolt, keeper) is 2 mm in `bolt` (thinnest of 3 parts; `housing` 2.95 mm, `keeper` 4 mm), between `bar.top` and `slit.opening` near (25.2, -7, 7))  [C0201]
+  FAIL  printable(housing, bolt, keeper)  (`housing` on its +x side needs 197.2 mm² of support: `channel.side(-x)` a flat underside bridging 18.6 mm, more than the 15 mm the material spans, 197.2 mm² at [x 4, y -10.6..0, z -8.3..10.3] (on its -x side: 21.2 mm², `print: -x`))  [C0108]
+note[N0300] motion: `bolt` slide along -x, 0..20 mm: snaps past `housing`: from 0.38 mm to 3.75 mm it passes through 1.05 mm of it (`bolt.bump` against … [more: --detail N0300]
+note[N0300] motion: `bolt` slide along -x, 0..20 mm: see W0570
+note[N0112] outline: `housing` front fills 91% of its hull, 1.33 wide per tall, no notches, 5 holes; right fills 59% of its hull, 0.60 wide per tall, 2 notches … [more: --detail N0112]
+note[N0112] outline: `bolt` front fills 91% of its hull, 3.83 wide per tall, 2 notches (top-left 5% of the hull, 12% deep; top 4% of the hull, 8% deep), 0 … [more: --detail N0112]
+note[N0112] outline: `keeper` front fills 97% of its hull, 0.37 wide per tall, no notches, 2 holes; right fills 50% of its hull, 0.28 wide per tall, 3 notches … [more: --detail N0112]
+note[N0303] drops: `door`, let go where it is modelled, does not stay: it falls clear of everything near x 21.5, y 9, after touching `housing.flange`
+note[N0303] drops: `frame`, let go where it is modelled, does not stay: it moves 33 mm and comes to rest on `keeper.flange` with its centre at (99, 9, -33)
+note[N0201] hardware: 4x 4x20 wood screw at `housing.screws`
+note[N0201] hardware: 2x 4x20 wood screw at `keeper.screws`
+note[N0202] bill of materials: make housing (35.2 g PETG, 27.7 cm³), bolt (17 g PETG, 13.4 cm³), keeper (8.5 g PETG, 6.7 cm³); buy 4x 4x20 wood screw (housing … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `bolt`: 4 (4 along x [x 24.8..89.5, y -10.3, z -8] [x 29.7..89.5, y -10.3, z 8] [x 24.8..89.5, y -0.3, z -8] [x 29.7..89.5, y -0.3, z 8])
+note[N0110] gaps between parts: `door` touches `housing` over x 0..72, y 0, z -27..27; `door` to `bolt` 0.3 mm at the closest, near (73.5, -0.1, 6.4); `door` … [more: --detail N0110]
+note[N0604] print: `housing` lies on its +x side (`print: +x`): 32.2 x 54 x 72 mm, 392.5 mm² on the bed; needs support under 1 face (197.2 mm²): … [more: --detail N0604]
+note[N0604] print: `bolt` lies on its +y side (`print: +y`): 66.7 x 17.5 x 37.2 mm, 988.7 mm² on the bed; needs no support
+note[N0604] print: `keeper` lies on its +x side (`print: +x`): 15.5 x 54 x 20 mm, 345.5 mm² on the bed; needs no support; the load path from `keeper.screws` to … [more: --detail N0604]
+note[N0602] material: `housing` PETG 35.2 g solid, about 18.2 g printed, 5.97 m of filament; `bolt` PETG 17 g solid, about 7.8 g printed, 2.57 m of filament; … [more: --detail N0602]
+note[N0600] structural: `keeper` case main, FEA: 22,769 quadratic tets, 489 ms: deflection 0.0839 mm at (78, -12.5, 0.4) toward (-0.017, -1, -0.003); stress … [more: --detail N0600]
+note[N0600] structural: `housing` case main, FEA: 8,504 quadratic tets, 251 ms: deflection 0.192 mm at (50.9, -32.2, 3.9) toward (0.073, -0.657, 0.75); stress … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports; the loads add up to 350 N toward -y
+    force 200 N over keeper.mouth.side(-y) (380 mm², 1 face) toward -y on `keeper`
+    force 150 N over housing.lug.side(-y) (31.8 mm², 1 face) toward -y on `housing`
+    fixed housing.screws on `housing` (425.4 mm², 8 faces, facing -y)
+    fixed keeper.screws on `keeper` (212.7 mm², 4 faces, facing -y)
+
+problems
+error[E0514] housing.trim: `flange` has no face `side(+z)`
+  --> design.weave:55:20
+   |  trim   = chamfer edges(flange.side(+z), flange.side(-x)), edges(flange.side(-z), flange.side(-x)) 5
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `flange.top` (tried: as written it does not build here, so adapt it)? (it faces +z)
+error[E0514] housing.ease: `raised` has no face `side(+z)`
+  --> design.weave:57:20
+   |  ease   = chamfer edges(raised.side(-y), raised.side(+z)), edges(raised.side(-y), raised.side(-z)), edges(raised.side(-y), raised.side(-x)) 2
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `raised.top` (tried: as written it does not build here, so adapt it)? (it faces +z)
+   = may only come from `housing.trim` failing: fix that first, then look at this again
+error[E0514] keeper.trim: `flange` has no face `side(+z)`
+  --> design.weave:80:20
+   |  trim   = chamfer edges(flange.side(+z), flange.side(+x)), edges(flange.side(-z), flange.side(+x)) 3
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `flange.top` (tried: as written it does not build here, so adapt it)? (it faces +z)
+error[E0514] keeper.ease: `raised` has no face `side(+z)`
+  --> design.weave:82:20
+   |  ease   = chamfer edges(raised.side(-y), raised.side(+z)), edges(raised.side(-y), raised.side(-z)) 2
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `raised.top` (tried: as written it does not build here, so adapt it)? (it faces +z)
+   = may only come from `keeper.trim` failing: fix that first, then look at this again
+warning[W0599] the requirements ask for a look ("The door face is the plane y = 0, the bolt stands out toward -y and shoots towar": "stands out"), but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:3:1
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0755] bolt: the sharp bottom edge of `bolt` on the bed (`bar.side(+y)`) flares out about 0.2 mm in the first layer (elephant foot), and `housing` is 0.11 mm beside it at (27.4, -0.3, 9.5): the flare closes the gap there, so the fit binds
+  --> design.weave:68:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(bar.side(+y), bump) 0.4` (tried: it builds) as the part's last line
+   = may only come from `housing.trim` failing: fix that first, then look at this again
+warning[W0520] parts `housing` and `padlock` overlap: 0.477 mm³ of both, within x 49.863..53.737, y -29.556..-28.415, z 7.606..8.4
+  --> design.weave:87:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `housing.trim` failing: fix that first, then look at this again
+warning[W0577] `padlock` and `bolt` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x 44.8..58.8, y -37.5..-20.5, z -8..9.5). `padlock` cannot be put in place or taken out as modelled. Moved up it stops after 2.29 mm: `padlock.case` against `bolt.eye`, `bolt.tab` within [x 44.8..58.8, y -37.5..-20.5, z -3..-2.71]. Moved down it stops after 6.87 mm: `padlock.bow` against `bolt.eye`, `bolt.tab` within [x 49.32..54.28, y -31.19..-27.97, z 0.73..3].
+  --> design.weave:87:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+warning[W0570] bolt: `bolt` runs into `padlock` from 1.01 mm (free up to there) to 13.33 mm, free again after (117.81 mm³ at most): `bolt.tab` against `padlock.bow` within [x 49.3..54.3, y -28..-23, z -3..3]; free on both sides, but too big to be a snap: 5 mm the way it moves, where a catch is 2 mm at most; also runs into `housing` from 16.16 mm (free up to there) to 19.17 mm, free again after (13.36 mm³ at most): `bolt.bump` against `housing.ridges`, `housing.relief` within [x 8.71..10.56, y -10.3..-0.3, z 8.45..9.5] (2 collisions over its range, each listed)
+  --> design.weave:93:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+   = may only come from `housing.trim` failing: fix that first, then look at this again
+summarised: the full digest is 16999 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 5 warnings; 1 of 5 checks FAILED; first error[E0514] housing.trim; fix: did you mean `flange.top` (tried: as written it does not build here, so adapt it)? (it faces +z); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 56 ms)

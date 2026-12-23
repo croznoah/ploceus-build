@@ -1,0 +1,30 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 depth (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `depth` is not a clause
+  --> design.weave:84:97
+   |  ear_h  = cut hole(d: bush_d + 0.4) at [for e in ears: {x: e[1], y: yb + 1, z: e[2]}] along -y depth: ear_t + 2
+   |                                                                                                ^^^^^
+   = fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`
+end: 1 error, 0 warnings; first error[E0106] depth; fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`; all of them, with fixes, under `problems` above
+nothing to render
+
+Screws and bolts
+  Tapping screw, pan head            2.2 … 6.3 (8 sizes)                  e.g. 2.2x13 tapping screw
+
+Threaded inserts
+  Self-tapping insert                M2x4-145 … 1/4-20x11.13-10 (75 sizes) e.g. M2x4-145 self tapping insert
+Chipboard screw, countersunk 4x40
+  size:      diameter 4, core 2.5, neck 2.85, thread p 1.8, head d 8, head h 2.5, length 40 mm
+  source:    ETA-11/0190 of 23 July 2018 (Wuerth self-tapping screws), annex 9 drawings, carbon steel; https://www.dibt.de/pdf_storage/2018/ETA-11!0190(8.06.03-125!17)e.pdf
+  buy it:    hardware 4x40 wood screw x1 at part.hole
+  model it:  part it reference { body = std.wood_screw("4", l: 40) }
+  sizes:     3, 3.5, 4, 4.5, 5, 6
+Large washer M4
+  size:      diameter 4, inside 4.3, outside 12, thickness 1 mm
+  source:    ISO 7093-1:2000 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/13677/a0dc4c7265a048bcb627747f4d7cadf2/ISO-7093-1-2000.pdf
+  buy it:    hardware M4 large washer x1 at part.hole
+  model it:  part it reference { body = std.washer_large("M4") }
+  sizes:     M3, M3.5, M4, M5, M6, M8, M10, M12, M14, M16, M18, M20

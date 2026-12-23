@@ -1,0 +1,21 @@
+design elephant "chunky toy elephant, 80 mm long, prints standing without supports"
+
+part elephant material PLA color "#8fa6b8" {
+  // body runs down to the bed; the arches below leave four thick legs
+  body   = ellipsoid(60, 44, h: 44) at {x: -10, y: 0, z: 28}
+  legs   = add rounded_box(48, 38, h: 26, r: 11) at {x: -10, y: 0, z: 0}
+  hips   = fillet edges(body, legs) 3
+  head   = add ellipsoid(36, 34, h: 36) at {x: 17, y: 0, z: 38}
+  neck   = fillet edges(body, head) 3
+  trunk  = add sweep(circle(d: 13), along: path([20, 0, 36], [33.5, 0, 31], [33.5, 0, 0], r: 10))
+  ears   = add ellipsoid(24, 11, h: 30) at {x: 5, y: -19, z: 38}, {x: 5, y: 19, z: 38}
+  tail   = add ellipsoid(9, 8, h: 20) at {x: -36.5, y: 0, z: 29}
+  // pointed arches: no flat ceiling to support
+  side_arch  = cut polygon([-18, -1], [-2, -1], [-2, 6], [-10, 14], [-18, 6], h: 80) at {x: 0, y: 40, z: 0} along -y
+  front_arch = cut polygon([-5, -1], [5, -1], [5, 6], [0, 11], [-5, 6], h: 48) at {x: -36, y: 0, z: 0} along +x
+  eyes   = cut sphere(d: 4) at {x: 29.5, y: -11.5, z: 42}, {x: 29.5, y: 11.5, z: 42}
+}
+check single_solid(elephant)
+check min_wall(elephant) >= 5
+check width(elephant) <= 81
+check fits_bed(elephant, bed: size(220, 220, 250))

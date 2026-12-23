@@ -1,0 +1,30 @@
+design elephant "chunky toy elephant, 80 mm long, prints standing without supports"
+
+part elephant material PLA color "#8fa6b8" print: -z {
+  // one block down to the bed; the arches below leave four thick legs
+  legs   = rounded_box(50, 38, h: 28, r: 14) at {x: -9, y: 0, z: 0}
+  hips   = fillet legs.top.edges 8
+  body   = add ellipsoid(59, 45, h: 44) at {x: -8, y: 0, z: 28}
+  // cone under the chin carries the head up from the chest, so it needs no support
+  chin   = add cone(d1: 3, d2: 27, h: 14.5) at {x: 16, y: 0, z: 12}
+  head   = add sphere(d: 36) at {x: 16, y: 0, z: 38}
+  trunk  = add sweep(circle(d: 13), along: path([20, 0, 36], [33.5, 0, 31], [33.5, 0, 0], r: 10))
+  ears   = add ellipsoid(25, 11, h: 30) at {x: 2, y: -18.5, z: 38}, {x: 2, y: 18.5, z: 38}
+  tail   = add ellipsoid(9, 9, h: 22) at {x: -35.5, y: 0, z: 29}
+  // pointed arches: no flat ceiling to support
+  side_arch  = cut polygon([-18, -9], [0, -9], [0, 6], [-9, 15], [-18, 6], r: 2, h: 80) at {x: 0, y: 40, z: 0} along -y
+  front_arch = cut polygon([-5, -9], [5, -9], [5, 6], [0, 11], [-5, 6], r: 1.5, h: 60) at {x: -40, y: 0, z: 0} along +x
+  eyes   = cut sphere(d: 5) at {x: 29.2, y: -12, z: 43}, {x: 29.2, y: 12, z: 43}
+  soft   = fillet edges(side_arch, legs), edges(front_arch, legs) 1.5
+  toes   = chamfer legs.bottom.edges, trunk.top.edges 0.8
+}
+fixed elephant.legs.bottom
+// a child leaning on it or yanking the trunk sideways
+load 60 N on elephant.trunk.side within z 1..12 toward +y
+check safety_factor(elephant) >= 2
+check single_solid(elephant)
+check min_wall(elephant) >= 5
+check width(elephant) <= 81
+check width(elephant) >= 79
+check fits_bed(elephant, bed: size(220, 220, 250))
+check looks("front: round head between two big round ears, trunk down the middle to the ground; side: plump egg body on thick legs with an arch between, round head, trunk reaching the ground", seen: "front: round head between two upright oval ears, two eye dimples, trunk straight down the middle to the ground, legs either side; side: egg-shaped body on two thick legs with a pointed arch between, round head higher than the back, oval ear, trunk down to the ground, small tail bump")

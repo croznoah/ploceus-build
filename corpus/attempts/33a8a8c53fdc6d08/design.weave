@@ -1,0 +1,65 @@
+design treat_jar "Screw-top dog treat jar, 0.75 litre, with a deep-lobed lid for wet hands"
+
+param inner_d   = 86 in 80..100       // inside of the jar
+param straight  = 115 in 60..160      // height of the straight inside wall: sets the capacity
+param wall      = 3.2 in 2.4..5
+param floor_t   = 3 in 2..5
+param mouth_d   = 74 in 60..76        // opening
+param pitch     = 4 in 3..5           // coarse: 2 to 3 turns, does not jam on crumbs
+param clearance = 0.8 in 0.4..1.2     // thread play, on the diameter
+param lobes     = 8 in 6..10
+param gasket_t  = 2 in 1..3
+
+let ri = inner_d / 2
+let ro = ri + wall
+let rm = mouth_d / 2
+let thread_d = mouth_d + 10
+let rn = rm + 2.5                     // neck under the thread
+let zs = floor_t + straight           // where the shoulder starts inside
+let zn = zs + ri - rm + 1.5           // foot of the neck
+let zr = zn + 15                      // rim
+let zc = zr + gasket_t                // ceiling of the lid
+let lid_t = 3.2
+let nut_d = thread_d + clearance
+let valley = nut_d / 2 + 2.4          // lid radius at the bottom of a finger scallop
+let lid_r = valley + 5.6
+
+part jar material PETG color "#e9e2d0" {
+  body = revolve(polygon([0, 0], [ro - 2, 0], [ro, 2], [ro, zn - (ro - rn), 4], [rn, zn], [rn, zr, 0.6], [0, zr]))
+  neck = add thread(d: thread_d, pitch: pitch, l: 10, real: true) at {x: 0, y: 0, z: zn + 2.5}
+  room = cut revolve(polygon([0, floor_t], [ri, floor_t, 8], [ri, zs, 4], [rm, zs + ri - rm, 4], [rm, zr - 0.6], [rm + 0.6, zr], [rm + 0.6, zr + 1], [0, zr + 1])) at {x: 0, y: 0, z: 0}
+  // shallow flutes: the other wet hand holds the jar still
+  flutes = cut cylinder(d: 10, h: straight - 26) at circle(24, d: 2 * (ro + 3.8)) + {z: 14}
+}
+
+part lid material PETG color "#2f7f86" print: flipped {
+  cap      = cylinder(d: 2 * lid_r, h: zc + lid_t - zn) at {x: 0, y: 0, z: zn}
+  scallops = cut cylinder(d: 26, h: 60) at circle(lobes, d: 2 * (valley + 13)) + {z: zn - 10}
+  lobe     = fillet edges(scallops.side, cap.side) 4      // no sharp ridges under the fingers
+  soft     = fillet outside 1.6
+  bore     = cut cylinder(d: nut_d - 1.0825 * pitch, h: zc - zn) at {x: 0, y: 0, z: zn}
+  nut      = cut thread(d: nut_d, pitch: pitch, depth: 15, real: true, mates: jar.neck) on cap.bottom
+  plug     = add tube(od: mouth_d - 1.6, id: mouth_d - 7, h: gasket_t + 3) at {x: 0, y: 0, z: zr - 3}
+  bone_bar = cut box(30, 9, h: 0.8) at {x: 0, y: 0, z: zc + lid_t - 0.8}
+  bone_end = cut cylinder(d: 13, h: 0.8) at corners(32, 10) + {z: zc + lid_t - 0.8}
+}
+
+part gasket soft material TPU color "#d9772b" {
+  ring = tube(od: 2 * rn, id: mouth_d - 2, h: gasket_t) at {x: 0, y: 0, z: zr}
+  foot = chamfer edges(ring.bottom, ring) 0.5
+}
+
+accept W0751 jar.neck "thread flank steps out only 0.35 mm per 0.2 mm layer, less than a line width: prints without support"
+accept W0751 lid.nut "thread flank steps out only 0.35 mm per 0.2 mm layer, less than a line width: prints without support"
+
+assembly {
+  lid screw +z at {x: 0, y: 0, z: 0} lead pitch range [0, 1080] "unscrew"
+  gasket with lid
+}
+
+check single_solid(jar)
+check single_solid(lid)
+check min_wall(jar) >= 1.8
+check min_wall(lid) >= 1.6
+check water_held(jar) >= 750 ml
+check fits_bed(jar, bed: size(220, 220, 250))

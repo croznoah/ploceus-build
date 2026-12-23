@@ -1,0 +1,89 @@
+twist_vase: Twisting vase with a wavy section, for a bunch of tulips
+built in 1000 ms, 3 parts, 1 error, 4 warnings; 1 of 9 checks FAILED; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 vase.walls, W0670 vase, W0520 vase, W0553 (each with its fix under `problems` at the end)
+
+part vase (PETG): 111.625 x 111.851 x 180 mm (x -55.925..55.699, y -55.925..55.925, z 0..180), 1,206,557 mm³, 3 faces
+  body   loft spline outline through 32 points to spline outline through 32 points to spline outline through 32 points to spline outline through 32 points to spline outline through 32 points to spline outline through 32 points to spline outline through 32 points to spline outline through 32 points (smooth) h180  +1,206,557 mm³  [x -55.93..55.7, y -55.93..55.93, z 0..180]
+  walls  shell                                             FAILED (see problems)
+
+part water (reference, PP): 92.2 x 92.2 x 120 mm (x -46.1..46.1, y -46.1..46.1, z 5..125), 542,988 mm³, 5 faces, 1 hole or loop through
+  fill  loft circle d84.2 to circle d92.2 to circle d56.2 (ruled) h120 at …      +597,275 mm³  [x -46.1..46.1, y -46.1..46.1, z 5..125]
+  room  cylinder d24 h200 at …                             −54,286.7 mm³  [x -12..12, y -12..12, z 5..125]
+
+part tulips (reference, PLA): 120 x 100 x 345 mm (x -20..100, y -50..50, z 5..350), 488,448 mm³, 5 faces
+  stems  cylinder d22 h325 at …         +123,543 mm³  [x -11..11, y -11..11, z 5..330]
+  heads  ellipsoid 120x100x60 at …      +364,905 mm³  [x -20..100, y -50..50, z 290..350]
+
+checks
+  pass  single_solid(vase)  [C0101]
+  pass  min_wall(vase) >= 1.6  (min_wall(vase) is 56.661 mm, across `body.side` near (-15.1, 4.3, 148.2))  [C0201]
+  FAIL  water_held(vase) >= 700 ml  (water_held(vase) is 0 mm³ (0 ml))  [C0211]
+  pass  tip_angle(vase, with: …) >= 12 deg  (tip_angle(vase, with: …) is 20 deg)  [C0210]
+  pass  tip_angle(vase, with: tulips) >= 5 deg  (tip_angle(vase, with: tulips) is 17.4 deg)  [C0210]
+  pass  tip_angle(vase) >= 20 deg  (tip_angle(vase) is 33.4 deg)  [C0210]
+  pass  mass(tulips) >= 400 g  (mass(tulips) is 605.677 g (PLA, solid as modelled))  [C0213]
+  pass  mass(water) >= 400 g  (mass(water) is 488.689 g (Polypropylene, solid as modelled))  [C0213]
+  pass  fits_bed(vase, bed: size(220, 220, 250))  [C0102]
+  look  looks("a vase whose soft vertical waves wind round it as they rise, full low belly, slim neck, flared lip")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `vase` front fills 92% of its hull, 0.62 wide per tall, 2 notches (top-left 4% of the hull, 16% deep; top-right 4% of the hull, 14% deep), 0 holes; right fills 93% of its hull, 0.62 wide per tall, 2 notches (top-right 4% of the hull, 14% deep; top-left 3% of the hull, 14% deep), 0 holes; top fills 97% of its hull, 1.00 wide per tall, no notches, 0 holes. The outline is what reads at a glance: … [more: --detail N0112]
+note[N0202] bill of materials: make vase (1532.3 g PETG, 1206.6 cm³); not made here (reference) water, tulips
+note[N0604] print: `vase` lies on its -z side as modelled: 111.8 x 111.8 x 180 mm, 7867.8 mm² on the bed; needs no support
+note[N0602] material: `vase` PETG 1532.3 g solid, about 297.4 g printed, 97.35 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+problems
+error[E0520] vase.walls: the walls (2.4 mm) are thicker than half of a wall of the part somewhere: its inside would cross itself (seen near (55.925, 55.925, 180))
+  --> design.weave:28:3
+   |  walls = shell body.top wall with body.bottom: floor_t
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell (smaller sizes tried ((wall) * 0.75, (wall) * 0.5, (wall) * 0.3) do not build either)
+   = kernel: shell, validate (folds); thickness 2.4; past 0.2259; the inside crosses itself and reaches outside the part; at (55.925, 55.925, 180)
+warning[W0670] vase: `vase` is 1.532 kg of solid PETG as modelled, and 72% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 270.473 g; printed solid it takes that much filament and time (with 15% infill, about 321.81 g)
+  --> design.weave:16:6
+   |  part vase material PETG color "#3f8f9b" {
+   |       ^^^^
+   = fix: hollow it: add `void = shell 3` (tried: as written it does not build here, so adapt it) as the last line of `vase` (a sealed hollow; `shell <face> 3` leaves it open there), or if the weight is wanted (a base that must not tip), say so with `check mass(vase) >= 1.379 kg` (tried: it builds)
+   = may only come from `vase.walls` failing: fix that first, then look at this again
+warning[W0520] parts `vase` and `water` overlap: 542988.267 mm³ of both, within x -46.1..46.1, y -46.1..46.1, z 5..125
+  --> design.weave:33:6
+   |  part water reference material PP color "#a8d8f0" {
+   |       ^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `vase.walls` failing: fix that first, then look at this again
+warning[W0520] parts `vase` and `tulips` overlap: 66523.224 mm³ of both, within x -11..11, y -11..11, z 5..180
+  --> design.weave:39:6
+   |  part tulips reference material PLA color "#d8577b" {
+   |       ^^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `vase.walls` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:53:7
+   |  check looks("a vase whose soft vertical waves wind round it as they rise, full low belly, slim neck, flared lip")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 1 error, 4 warnings; 1 of 9 checks FAILED; first error[E0520] vase.walls; fix: make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell (smaller sizes t…; all of them, with fixes, under `problems` above
+
+real	0m1.917s
+user	0m7.512s
+sys	0m0.266s
+twist_vase: Twisting vase with a wavy section, for a bunch of tulips
+built in 706 ms, 3 parts, 1 error, 4 warnings; 1 of 9 checks FAILED; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  water_held(vase) >= 700 ml  (water_held(vase) is 0 mm³ (0 ml))  [C0211]
+error[E0520] vase.walls: the walls (2.4 mm) are thicker than half of a wall of the part somewhere: its inside would cross itself (seen near (55.925, 55.925, 180))
+  --> design.weave:28:3
+   |  walls = shell body.top wall with body.bottom: floor_t
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell (smaller sizes tried ((wall) * 0.75, (wall) * 0.5, (wall) * 0.3) do not build either)
+   = kernel: shell, validate (folds); thickness 2.4; past 0.2259; the inside crosses itself and reaches outside the part; at (55.925, 55.925, 180)
+warning[W0670] vase: `vase` is 1.532 kg of solid PETG as modelled, and 72% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 270.473 g; printed solid it takes that much filament and time (with 15% infill, about 321.81 g)
+warning[W0520] parts `vase` and `water` overlap: 542988.267 mm³ of both, within x -46.1..46.1, y -46.1..46.1, z 5..125
+warning[W0520] parts `vase` and `tulips` overlap: 66523.224 mm³ of both, within x -11..11, y -11..11, z 5..180
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+Form (advisory) vase: 1206.6 cm³ solid, 53.7% of axis-aligned box, volume centroid 42% up, largest planar face 7869 mm². Approx. silhouette fill front/right/top 86/86/79%. Outline (the silhouette's shape): front fills 92% of its hull, 0.62 wide per tall, 2 notches (top-right 4% of the hull, 14% deep; top-left 4% of the hull, 15% deep), 0 holes; right fills 92% of its hull, 0.62 wide per tall, 2 notches (top-right 4% of the hull, 14% deep; top-left 4% of the hull, 15% deep), 0 holes; top fills 98% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (3 views, drawn on the CPU in 51 ms)
+wrote b.png (1 view, drawn on the CPU in 90 ms)
+
+real	0m1.725s
+user	0m7.906s
+sys	0m0.290s

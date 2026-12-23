@@ -27,7 +27,7 @@ const WORDS: &[&str] = &[
 const PHRASES: &[&str] = &[
     "looks like", "look like", "looks nice", "look nice", "looks good", "look good", "looks great", "look great", "looks cool", "look cool", "shaped like", "in the shape of",
     "look and feel", "the look of", "a present", "as a present", "nice present", "birthday present",
-    "art deco", "art nouveau", "low poly", "mid-century", "mid century", "reads as", "read as", "stands out", "stand out", "light pattern", "pattern of light", "dots of light", "pattern on the wall", "pattern on the walls", "dotted pattern",
+    "art deco", "art nouveau", "low poly", "mid-century", "mid century", "reads as", "read as", "light pattern", "pattern of light", "dots of light", "pattern on the wall", "pattern on the walls", "dotted pattern",
 ];
 /// After "pretty", these make it "quite" ("pretty strong walls"), not a look.
 const PRETTY_AS_QUITE: &[&str] = &[

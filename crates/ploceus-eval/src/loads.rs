@@ -429,6 +429,30 @@ impl Resolver<'_> {
                 }
             }
         }
+        // A face flush with a neighbour's is one face with it, under the neighbour's name: this
+        // feature's stretch of it.
+        if picked.is_empty() && roles.is_some() {
+            let joined: Vec<(usize, ploceus_kernel::Tag)> = body.faces.iter().enumerate().filter_map(|(k, f)| Some((k, f.merged.iter().find(|t| sel.has(t))?.clone()))).collect();
+            let insts = self.ev.parts[i].feats.iter().find(|f| f.name == sel.feature).map(|f| f.instances.clone()).unwrap_or_default();
+            let whole = self.ev.parts[i].features.iter().find(|f| f.name == sel.feature).and_then(|f| f.extent);
+            let m = self.mesh(i).expect("the part has a body");
+            let mut out: Option<FacePatch> = None;
+            for (k, t) in &joined {
+                let mut p = FacePatch::from_mesh(m, |f| f == *k, vec![format!("{}.{}", t.feature, t.role)]);
+                if let Some((lo, hi)) = insts.iter().find(|x| x.number == t.instance).and_then(|x| x.extent).or(whole) {
+                    p = p.within([(0, lo.x, hi.x), (1, lo.y, hi.y), (2, lo.z, hi.z)].into_iter().map(|(a, lo, hi)| (a, lo - 1e-3, hi + 1e-3)).collect());
+                }
+                if p.area > 0.0 && out.is_none() {
+                    out = Some(p);
+                } else if p.area > 0.0 {
+                    out = None;
+                    break;
+                }
+            }
+            if let Some(p) = out {
+                return Ok(p);
+            }
+        }
         if picked.is_empty() {
             let base = sel.feature.clone();
             let mut present: Vec<String> = body.faces.iter().filter(|f| f.tag.feature == base).map(|f| f.tag.role.clone()).collect();
@@ -441,7 +465,10 @@ impl Resolver<'_> {
                 Some(r) => format!("`{what}`: `{part}.{}` has no face `{}` left in the finished part (cut away, or it ran out of the part)", sel.feature, r.join(",")),
                 None => format!("`{what}`: `{part}.{}` has no faces left in the finished part (a later feature removed them)", sel.feature),
             };
+            let joined = body.faces.iter().find(|f| roles.is_some() && f.merged.iter().any(|t| sel.has(t))).map(|f| format!("{part}.{}.{}", f.tag.feature, f.tag.role));
+            let msg = if joined.is_some() { format!("`{what}`: that face is flush with a neighbour's and is one with it now") } else { msg };
             let fix = match (&roles, present.is_empty()) {
+                _ if let Some(j) = &joined => format!("name the face it is part of, `{j}`, and the stretch meant with `within`"),
                 _ if let Some(r) = &leaning => format!("did you mean `{part}.{}.{r}`? It is the one nearest to facing that way", sel.feature),
                 (_, true) => "name a face that is still there (the digest lists each feature)".to_string(),
                 (Some(r), false) => match r.first().and_then(|r| suggest(r, present.iter().map(String::as_str))) {

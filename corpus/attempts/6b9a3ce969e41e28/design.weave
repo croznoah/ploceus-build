@@ -1,0 +1,108 @@
+design slide_bolt "Surface-mounted slide bolt for a shed cupboard door: 20 mm throw, clicks open and closed, takes a 5 mm padlock"
+
+// The door face is the plane y = 0, the bolt stands out toward -y and shoots toward +x.
+// Everything is modelled closed. The bolt goes in from behind; the door then keeps it in.
+
+param throw   = 20 in 15..25 @user "how far the bolt moves"
+param shackle = 5 in 4..6 @user "padlock shackle diameter"
+param gap_s   = 0.3 in 0.2..0.5 "sliding clearance a side"
+param click   = 1.05 in 0.6..1.4 "how far the spring arm bends to pass a ridge"
+param door_gap = 6 in 4..14 "between bolt body and keeper: put the crack between door and frame in it"
+
+// bolt
+let bar_h = 16
+let bar_t = 10
+let fin_t = 6
+let fin_l = 22                      // thumb tab, along the slide
+let hole_d = shackle + 2
+// housing
+let deep  = 15.5                    // stands out from the door
+let hat   = 14                      // half height of the raised middle
+let wing  = 27                      // half height with the screw flanges
+let fl_t  = 5
+let rear  = 4
+let tail  = rear + 0.8 + throw      // bolt's back end, closed
+let fin_x = tail + 16
+let len   = fin_x + fin_l + 9.2
+let tip   = len - 0.5 + throw       // flush with the housing when open
+let chan_h = bar_h + 2*gap_s
+let chan_d = bar_t + 2*gap_s
+let lock_x = fin_x + fin_l/2
+let lock_y = -deep - 10
+// click: a bump on a springy arm rides over two ridges in the roof of the channel
+let bump_x = tail + 3
+let bump_z = bar_h/2 + 1.5
+let ridge_z = bump_z - click
+let roof_z = chan_h/2 + 2
+let reach  = 0.8 + click + 0.15     // bump centre to ridge centre at rest
+let ridge_h = roof_z - ridge_z
+// keeper
+let kx = len + door_gap
+let kl = 20
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+mounted on wall
+
+part door reference fixed material wood {
+  leaf = box(x: len + 32, y: 18, z: 120) at {x: (len + 1.5 - 30.5)/2, y: 9, z: -60}
+}
+part frame reference fixed material wood {
+  post = box(x: 45, y: 18, z: 120) at {x: len + 4.5 + 22.5, y: 9, z: -60}
+}
+
+part housing print: +x material PETG color "#3b4a54" {
+  flange = box(x: len, y: fl_t, z: 2*wing) at {x: len/2, y: -fl_t/2, z: -wing}
+  trim   = chamfer edges(flange.side(+z), flange.side(-x)), edges(flange.side(-z), flange.side(-x)) 5
+  raised = add box(x: len, y: deep, z: 2*hat) at {x: len/2, y: -deep/2, z: -hat}
+  ease   = chamfer edges(raised.side(-y), raised.side(+z)), edges(raised.side(-y), raised.side(-z)), edges(raised.side(-y), raised.side(-x)) 2
+  // padlock lug: 45 degree sides, so it prints without support
+  lug    = add polygon([lock_x - 20, -deep + 1], [lock_x - 6, -deep - 14, 5], [lock_x, -deep - 18, 6], [lock_x + 6, -deep - 14, 5], [len, -deep - 1], [len, -deep + 1], h: 4.5) at {z: fin_t/2 + 0.9}
+  eye    = cut cylinder(d: hole_d, h: 8) at {x: lock_x, y: lock_y, z: fin_t/2 - 1}
+  channel = cut box(x: len - rear + 1, y: chan_d + 1, z: chan_h) at {x: (len + rear + 1)/2, y: (1 - chan_d)/2, z: -chan_h/2}
+  relief = cut box(x: throw + 12, y: chan_d + 1, z: 3) at {x: rear + throw/2 + 6, y: (1 - chan_d)/2, z: roof_z - 3}
+  ridges = add polygon([-0.4 - ridge_h, roof_z + 0.5], [-0.4 - ridge_h, roof_z], [-0.4, ridge_z], [0.4, ridge_z], [0.4 + ridge_h, roof_z], [0.4 + ridge_h, roof_z + 0.5], h: chan_d) at [{x: bump_x - reach, y: 0, z: 0}, {x: bump_x - throw + reach, y: 0, z: 0}] along -y
+  slot   = cut box(x: fin_l + throw + 0.6, y: 8, z: fin_t + 0.8) at {x: fin_x + (fin_l - throw)/2, y: -deep + 2, z: -fin_t/2 - 0.4}
+  screws = cut hole(d: 4.5, csk: 9) on flange.side(-y) at [{x: 12, z: 20.5}, {x: len - 12, z: 20.5}, {x: 12, z: -20.5}, {x: len - 12, z: -20.5}] through
+}
+
+part bolt print: +y material PETG color "#e8823a" {
+  bar  = box(x: tip - tail, y: bar_t, z: bar_h) at {x: (tip + tail)/2, y: -gap_s - bar_t/2, z: -bar_h/2}
+  nose = chamfer bar.side(+x).edges 2
+  tab  = add polygon([fin_x, -bar_t + 1], [fin_x, lock_y - 12, 5], [fin_x + fin_l, lock_y - 12, 5], [fin_x + fin_l, -bar_t + 1], h: fin_t) at {z: -fin_t/2}
+  eye  = cut cylinder(d: hole_d, h: 10) at {x: lock_x, y: lock_y, z: -5}
+  // springy arm: 2 mm thick, 24 mm free
+  slit = cut box(x: 26, y: bar_t + 2, z: 2) at {x: tail + 12, y: -gap_s - bar_t/2, z: bar_h/2 - 4}
+  bump = add polygon([-1.9, bar_h/2 - 0.5], [-1.9, bar_h/2], [-0.4, bump_z], [0.4, bump_z], [1.9, bar_h/2], [1.9, bar_h/2 - 0.5], h: bar_t) at {x: bump_x, y: -gap_s, z: 0} along -y
+}
+
+part keeper print: +x material PETG color "#3b4a54" {
+  flange = box(x: kl, y: fl_t, z: 2*wing) at {x: kx + kl/2, y: -fl_t/2, z: -wing}
+  trim   = chamfer edges(flange.side(+z), flange.side(+x)), edges(flange.side(-z), flange.side(+x)) 3
+  raised = add box(x: kl, y: deep, z: 2*hat) at {x: kx + kl/2, y: -deep/2, z: -hat}
+  ease   = chamfer edges(raised.side(-y), raised.side(+z)), edges(raised.side(-y), raised.side(-z)) 2
+  mouth  = cut box(x: kl + 2, y: 12.5, z: bar_h + 3) at {x: kx + kl/2, y: 1 - 6.25, z: -bar_h/2 - 1.5}
+  screws = cut hole(d: 4.5, csk: 9) on flange.side(-y) at [{x: kx + kl/2, z: 20.5}, {x: kx + kl/2, z: -20.5}] through
+}
+
+part padlock reference {               // typical 30 mm padlock, 5 mm shackle
+  case = box(x: 14, y: 30, z: 28) at {x: lock_x, y: lock_y - 10, z: -33}
+  bow  = add sweep(circle(d: shackle), along: path([lock_x, lock_y, -6], [lock_x, lock_y, 13.5], [lock_x, lock_y - 20, 13.5], [lock_x, lock_y - 20, -6], r: 9.5))
+}
+
+assembly {
+  bolt slide -x range [0, throw] "slide back to open"
+}
+
+hardware 4x20 wood screw x4 at housing.screws "housing to door"
+hardware 4x20 wood screw x2 at keeper.screws "keeper to frame"
+
+// someone pulls hard on the locked door, or on the padlock
+fixed housing.screws
+fixed keeper.screws
+load 200 N on keeper.mouth.side(-y) toward -y
+load 150 N on housing.lug.side(-y) toward -y
+check safety_factor(keeper) >= 2
+check safety_factor(housing) >= 2
+check single_solid(housing, bolt, keeper)
+check min_wall(housing, bolt, keeper) >= 1.6
+check printable(housing, bolt, keeper)

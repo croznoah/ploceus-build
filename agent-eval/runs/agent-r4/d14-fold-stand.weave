@@ -1,0 +1,104 @@
+design fold_stand "Folding laptop stand, 20 degrees, pen rest, packs flat to 14.5 mm"
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param A = 20 in 15..25          // tilt of the deck, degrees
+param W = 214 in 190..214       // width of the stand
+param T = 9 in 8..9             // deck thickness
+param lip_h = 5.5 in 4..5.5     // front lip above the deck
+param H = 160 in 150..168       // front edge to leg hinge, along the deck
+param pen = 12 in 9..12         // width of the pen groove
+let rail = 17                   // side rails: slim, so the leg stands wide
+let gap = 0.25                  // leg to rail, each side
+let p = pen + 2.5               // the pen ledge, in front of the lips
+let b = 0.8                     // deck below the front contact line
+let top = T - b
+let n0 = T/2 - b                // hinge height in the deck
+let D = H + 32                  // deck length
+let lt = T - 0.7                // leg thickness: its heel turns clear of the laptop
+let r = lt/2
+let xi = W/2 - rail             // inside of the rails
+let xl = xi - gap               // half width of the leg
+let tanA = tan(A)
+let foot = H*tanA + n0          // hinge to table, along the leg
+let sb = H - foot - r*tanA - 1.5   // rear face of the middle bar
+let hy = H*cos(A) - n0*sin(A)
+let hz = H*sin(A) + n0*cos(A)
+let bd = 28                     // hinge to click bump
+let my = hy + bd*sin(A)         // middle of the leg, unfolded
+let mz = hz - bd*cos(A)
+let packed = T + lip_h
+
+// Outlines are drawn in the deck's own side view [along, up], then spun up by A.
+part deck material PETG print: body.side(2) color "#3b4452" {
+  body = polygon([0, 0], [b/tanA, -b], [D, -b], [D, top], [0, top], h: W) at {x: -W/2, y: 0, z: 0} along +x spin A
+  lips = add polygon([p, top - 1], [p + 5, top - 1], [p + 5, top + lip_h], [p, top + lip_h], h: 45) at [{x: -80, y: 0, z: 0}, {x: 35, y: 0, z: 0}] along +x spin A
+  front_windows = cut polygon([p + 24, -20], [sb - 16, -20], [sb - 16, 20], [p + 24, 20], h: (2*xi - 48)/4) at [for i in 0..3: {x: -xi + i*((2*xi - 48)/4 + 16), y: 0, z: 0}] along +x spin A   // three ribs between
+  leg_window = cut polygon([sb, -20], [H + r + 0.1, -20], [H + r + 0.1, 20], [sb, 20], h: 2*xi) at {x: -xi, y: 0, z: 0} along +x spin A
+  leg_stop = add polygon([sb - 1, top], [sb - 1, top - 4.7], [sb, top - 3.7], [sb + 3.7, top], h: 2*xi) at {x: -xi, y: 0, z: 0} along +x spin A
+  head_notch = cut polygon([H - 5, -20], [H + 5, -20], [H + 5, 20], [H - 5, 20], h: 5.5) at [{x: -W/2 - 1, y: 0, z: 0}, {x: W/2 - 4.5, y: 0, z: 0}] along +x spin A
+  pivot_r = cut hole(M4 clearance, depth: rail - 3) at {x: W/2 - 4.5, y: hy, z: hz} along -x
+  pivot_l = cut hole(M4 clearance, depth: rail - 3) at {x: -W/2 + 4.5, y: hy, z: hz} along +x
+  click_r = cut cone(d1: 4.4, d2: 2, depth: 0.7) at {x: xi, y: hy - bd*cos(A), z: hz - bd*sin(A)} along +x
+  click_l = cut cone(d1: 4.4, d2: 2, depth: 0.7) at {x: -xi, y: hy - bd*cos(A), z: hz - bd*sin(A)} along -x
+  pen_groove = cut cylinder(d: pen, h: 176) at {x: -88, y: (1.5 + pen/2)*cos(A) - top*sin(A), z: (1.5 + pen/2)*sin(A) + top*cos(A)} along +x
+  pen_scoop = cut polygon([-5, -4], [5, -4], [5, 4], [-5, 4], h: 26) at {x: -13, y: -top*sin(A), z: top*cos(A)} along +x spin A   // fingertip gets under the pen
+  feet = cut box(W - 70, 30, h: 2) at {x: 0, y: 0, z: -1.4}   // stands on its two ends, so it cannot rock on the middle
+  rear_corners = fillet edges(body.side(3), body.top), edges(body.side(3), body.bottom) 10
+  front_corners = fillet edges(body.side(5), body.top), edges(body.side(5), body.bottom) 4
+  lip_soft = fillet lips.side(3).edges 1.5
+  relief = chamfer edges(body.side(2), leg_window) 0.4
+}
+
+part leg material PETG print: body.side(1) color "#e08a3c" {
+  body = polygon([H - r, n0], [H - r, -(H - r)*tanA], [H + r - 2.5, -(H + r - 2.5)*tanA], [H + r, -(H + r)*tanA + 2.5], [H + r, n0], h: 2*xl) at {x: -xl, y: 0, z: 0} along +x spin A
+  heel = add cylinder(d: lt, h: 2*xl) at {x: -xl, y: hy, z: hz} along +x
+  heel_flat = add polygon([H, n0], [H, n0 + r], [H - 0.414*r, n0 + r], [H - r, n0 + 0.414*r], [H - r, n0], h: 2*xl) at {x: -xl, y: 0, z: 0} along +x spin A   // 45 degrees, so the heel prints without support
+  windows = cut polygon([-20, -16], [20, -16], [20, 16], [-20, 16], h: 58) at [{x: -68, y: my, z: mz}, {x: 10, y: my, z: mz}] along +x spin A
+  slits = cut polygon([-20, -19], [20, -19], [20, 19], [-20, 19], h: 2) at [{x: -xl + 2, y: my, z: mz}, {x: xl - 4, y: my, z: mz}] along +x spin A   // frees a 2 mm springy strip
+  screw_r = cut hole(M4 tap printed, depth: 19) at {x: xl, y: hy, z: hz} along -x
+  screw_l = cut hole(M4 tap printed, depth: 19) at {x: -xl, y: hy, z: hz} along +x
+  bump_r = add cone(d1: 4, d2: 1.6, h: gap + 0.4) at {x: xl, y: my, z: mz} along +x
+  feet = cut box(2*xl - 50, 40, h: 2) at {x: 0, y: hy + foot*sin(A), z: -1.4}
+  bump_l = add cone(d1: 4, d2: 1.6, h: gap + 0.4) at {x: -xl, y: my, z: mz} along -x
+}
+
+// 14 inch laptop, open; sizes chosen so solid PETG weighs about 2.2 kg
+part laptop reference material PETG {
+  base = polygon([p + 5.1, top + 0.02], [p + 226, top + 0.02], [p + 226, top + 18], [p + 5.1, top + 18], h: 312) at {x: -156, y: 0, z: 0} along +x spin A
+  screen = add polygon([p + 219, top + 17], [p + 226, top + 17], [p + 333, top + 202], [p + 327, top + 206], h: 312) at {x: -156, y: 0, z: 0} along +x spin A
+}
+
+part a_pen reference material PETG {
+  body = cylinder(d: 9, h: 140) at {x: -70, y: (1.5 + pen/2)*cos(A) - (top - pen/2 + 4.55)*sin(A), z: (1.5 + pen/2)*sin(A) + (top - pen/2 + 4.55)*cos(A)} along +x
+}
+
+assembly {
+  leg hinge -x at {y: hy, z: hz} range [0, 90] "fold the leg"
+}
+hardware M4x30 socket head screw x1 at deck.pivot_r "hinge screw"
+hardware M4x30 socket head screw x1 at deck.pivot_l "hinge screw"
+
+// laptop 22 N plus 60 N of someone leaning on it
+fixed deck.pivot_r, deck.pivot_l
+fixed deck.body.side(1)
+load 82 N on deck.body.side(4) toward -z
+loadcase shove { load 82 N on deck.body.side(4) toward -z; load 40 N on deck.lips.side(2) toward -y }   // leaning and pushing at once
+fixed leg.screw_r, leg.screw_l
+load 82 N on leg.body.side(2) toward +z
+check safety_factor(deck, case: main, ignore: [deck.pen_scoop, deck.relief, deck.click_r, deck.click_l, deck.lip_soft, deck.leg_stop, deck.front_corners, deck.rear_corners]) >= 2
+check safety_factor(deck, case: shove, ignore: [deck.pen_scoop, deck.relief, deck.click_r, deck.click_l, deck.lip_soft, deck.leg_stop, deck.front_corners, deck.rear_corners]) >= 2
+check safety_factor(leg, ignore: [leg.bump_r, leg.bump_l, leg.heel_flat, leg.feet]) >= 2
+check deflection(deck, ignore: [deck.pen_scoop, deck.relief, deck.click_r, deck.click_l, deck.lip_soft, deck.leg_stop, deck.front_corners, deck.rear_corners]) <= 1 mm
+
+loadcase one_side { load 40 N on deck.body.side(4) within x 88..107 toward -z }   // pressing on one side only
+loadcase sway { load 20 N on leg.body.side(2) toward +x }                       // pushed sideways
+check deflection(deck, case: one_side, ignore: [deck.pen_scoop, deck.relief, deck.click_r, deck.click_l, deck.lip_soft, deck.leg_stop, deck.front_corners, deck.rear_corners]) <= 0.8 mm
+check deflection(leg, case: sway, ignore: [leg.bump_r, leg.bump_l, leg.heel_flat, leg.feet]) <= 0.1 mm
+accept W0751 deck "a 0.8 mm high bevel along the front edge: 4 layers, prints without support"
+accept W0570 leg "the click bumps sit on 2 mm springy strips that bend in 0.4 mm as the leg folds home"
+check single_solid(deck)
+check single_solid(leg)
+check packed < 15
+check gap(a_pen, laptop) >= 1
+check mass(laptop) >= 2.1 kg
+check tip_angle(deck, with: [leg, laptop]) >= 8 deg

@@ -1,0 +1,106 @@
+rc 1
+checks
+  pass  safety_factor(lever, ignore: …) >= 2  (safety_factor(lever, ignore: …) is 10.4 (against the layer bond: 3.08 MPa of tension across the layers, PETG holds 32 MPa; peak 3.98 MPa at (-34.2, -29.7, 27.6)) in case press [FEA: 11,559 quadratic tets, from the cache; it is not a clean beam, plate … [more: --detail all]
+  FAIL  safety_factor(body, ignore: …, fine: true) >= 2  (safety_factor(body, ignore: …, fine: true) is 0.918 (against the layer bond: 34.8 MPa of tension across the layers, PETG holds 32 MPa; peak 30.9 MPa at (4.5, -5.6, 86.9)) in case stop [FEA: 112,509 quadratic tets, 6178 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (`body.mount` faces several ways: a beam needs a flat end)]; assumes 
+  pass  single_solid(body, cover, rotor, lever)  [C0101]
+  pass  min_wall(body, cover, rotor, lever) >= 1.6  (min_wall(body, cover, rotor, lever) is 1.8 mm in `cover` (thinnest of 4 parts; `body` 2.35 mm, `rotor` 2.2 mm, `lever` 3.27 mm), between `plate.side(2)` and `leg_s.side(-y)` near (-28.5, -63.6, 17.2))  [C0201]
+  pass  fits_bed(body, cover, bed: size(220, 220, 250))  [C0102]
+  pass  assembly_order()  (1. start with `body`; 2. `rotor`: in from -x (51.6 mm along +x); 3. `cover`: in from -x (31 mm along +x); 4. `spring`: in from -x (10.9 mm along +x); 5. `spring_leg`: in from +z (179.31 mm along -z); 6. `lever`: in from -x (33 mm along +x); 7. `aa1`: in from +z (176.49 mm … [more: --detail all]
+note[N0300] motion: `rotor` hinge about +x through (0, -27.1, 24), 0..80°: moves freely, hits nothing; stopped at 0° (`rotor` meets `body`) and 80° (`rotor` meets `body`)
+problems: E0641 body.stops.side(front) (each with its fix under `problems` at the end)
+
+part body (PETG): 55.4 x 64.5 x 206.75 mm (x -26..29.4, y -64.5..0, z 0..206.75), 162,005 mm³, 66 faces, 4 holes or loops through
+  (13 more features built; --detail body lists them)
+
+part cover (PETG): 21.4 x 64.5 x 206.75 mm (x -29.4..-8, y -64.5..0, z 0..206.75), 35,363.4 mm³, 33 faces, 5 holes or loops through
+  (7 features built; --detail cover lists them)
+
+part rotor (PETG): 64.6 x 30.635 x 21.085 mm (x -39..25.6, y -40.335..-9.7, z 16.64..37.725), 19,177.7 mm³, 25 faces
+  (8 features built; --detail rotor lists them)
+
+part lever (PETG): 35.6 x 51.615 x 65.455 mm (x -41.6..-6, y -65.715..-14.1, z 11..76.455), 17,677.7 mm³, 40 faces, 1 hole or loop through
+  (8 features built; --detail lever lists them)
+
+part spring (reference): 4.6 x 42 x 14 mm (x -32.7..-28.1, y -62.1..-20.1, z 17..31), 213.4 mm³, 6 faces, 1 hole or loop through
+  (2 features built; --detail spring lists them)
+
+part spring_leg (reference): 1 x 20.894 x 29.244 mm (x -34..-33, y -42.26..-21.366, z 27.441..56.685), 35 mm³, 6 faces
+  moving  polygon 4 points h1 at … along +x           +35 mm³  [x -34..-33, y -42.26..-21.37, z 27.44..56.69]
+
+part aa1 (reference): 50.5 x 14.5 x 14.5 mm (x -25.25..25.25, y -34.35..-19.85, z 30.25..44.75), 8,339.1 mm³, 3 faces
+  cell  cylinder d14.5 h50.5 at … along +x      +8,339.1 mm³  [x -25.25..25.25, y -34.35..-19.85, z 30.25..44.75]
+
+part aa2 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 44.75..59.25
+
+part aa3 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 59.25..73.75
+
+part aa4 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 73.75..88.25
+
+part aa5 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 88.25..102.75
+
+part aa6 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 102.75..117.25
+
+part aa7 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 117.25..131.75
+
+part aa8 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 131.75..146.25
+
+part aa9 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 146.25..160.75
+
+part aa10 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 160.75..175.25
+
+part aa11 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 175.25..189.75
+
+part aa12 (reference): the same as `aa1`, at x -25.25..25.25, y -34.35..-19.85, z 189.75..204.25
+
+checks
+  pass  safety_factor(lever, ignore: …) >= 2  (safety_factor(lever, ignore: …) is 10.4 (against the layer bond: 3.08 MPa of tension across the layers, PETG holds 32 MPa; peak 3.98 MPa at (-34.2, -29.7, 27.6)) in case press [FEA: 11,559 quadratic tets, from the cache; it is not a clean beam, plate … [more: --detail all]
+  FAIL  safety_factor(body, ignore: …, fine: true) >= 2  (safety_factor(body, ignore: …, fine: true) is 0.918 (against the layer bond: 34.8 MPa of tension across the layers, PETG holds 32 MPa; peak 30.9 MPa at (4.5, -5.6, 86.9)) in case stop [FEA: 112,509 quadratic tets, 6178 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (`body.mount` faces several ways: a beam needs a flat end)]; assumes solid plastic (100% infill): sparse infill is weaker than this; solved without `
+  pass  single_solid(body, cover, rotor, lever)  [C0101]
+  pass  min_wall(body, cover, rotor, lever) >= 1.6  (min_wall(body, cover, rotor, lever) is 1.8 mm in `cover` (thinnest of 4 parts; `body` 2.35 mm, `rotor` 2.2 mm, `lever` 3.27 mm), between `plate.side(2)` and `leg_s.side(-y)` near (-28.5, -63.6, 17.2))  [C0201]
+  pass  fits_bed(body, cover, bed: size(220, 220, 250))  [C0102]
+  pass  assembly_order()  (1. start with `body`; 2. `rotor`: in from -x (51.6 mm along +x); 3. `cover`: in from -x (31 mm along +x); 4. `spring`: in from -x (10.9 mm along +x); 5. `spring_leg`: in from +z (179.31 mm along -z); 6. `lever`: in from -x (33 mm along +x); 7. `aa1`: in from +z (176.49 mm … [more: --detail all]
+note[N0300] motion: `rotor` hinge about +x through (0, -27.1, 24), 0..80°: moves freely, hits nothing; stopped at 0° (`rotor` meets `body`) and 80° (`rotor` meets `body`)
+note[N0200] screws: M3 through `cover.holes` x4 first bite into `body` 3.4 mm below the hole's face
+note[N0200] screws: M3 through `lever.screw` x1 first bite into `rotor` 2.6 mm below the hole's face
+note[N0201] hardware: 4x M3x12 countersunk at `cover.holes`: 12 mm long from the face (head sunk in); thread 8.6 mm into `body`
+note[N0201] hardware: 1x M3x12 countersunk at `lever.screw`: 12 mm long from the face (head sunk in); thread 9.4 mm into `rotor`
+note[N0201] hardware: 1x LTML100T01 torsion spring (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x 4x40 wood screw at `body.mount`
+note[N0202] bill of materials: make body (205.7 g PETG, 162 cm³), cover (44.9 g PETG, 35.4 cm³), rotor (24.4 g PETG, 19.2 cm³), lever (22.5 g PETG, 17.7 cm³); … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `body`: 5 (5 along x within [x -26..28.6, y -64.5..0, z 0..206.8])
+note[N0111] sharp outside edges running into the rounds on `cover`: 5 (5 along x within [x -28.8..-8, y -64.5..0, z 0..206.8])
+note[N0111] sharp outside edges running into the rounds on `lever`: 4 (2 curved [x -41.6, y -40..-39, z 18.7..22] [x -41.6, y -20.9..-18, z 33.3..35.4]; 2 … [more: --detail N0111]
+note[N0110] gaps between parts: `body` touches `cover` in 2 places: [x -26, y -40.7..0, z 0..206.8], [x -26, y -64.5..-34.9, z 0..54]; `body` to `rotor` 0.25 … [more: --detail N0110]
+note[N0604] print: `body` lies on its +x side (`print: +x`): 64.5 x 206.8 x 55.4 mm, 8269.4 mm² on the bed; needs no support; the load paths from `body.mount` to `body.pin` run along the layers (the strong way)
+note[N0604] print: `cover` lies on its -x side (`print: -x`): 64.5 x 206.8 x 21.4 mm, 8026.6 mm² on the bed; needs no support; bridges `seat_s.floor` 13.4 mm (within the 15 mm it spans)
+note[N0604] print: `rotor` lies on its +x side (`print: +x`): 30.6 x 21.1 x 64.6 mm, 321.4 mm² on the bed; needs no support; bridges `bore.floor` 7.5 mm (within the 15 mm it spans)
+note[N0604] print: `lever` lies on its -x side (`print: -x`): 51.6 x 65.4 x 35.6 mm, 1323.9 mm² on the bed; needs no support; the load path from `lever.sq_c` … [more: --detail N0604]
+note[N0602] material: `body` PETG 205.7 g solid, about 104.6 g printed, 34.23 m of filament; `cover` PETG 44.9 g solid, about 28.8 g printed, 9.44 m of … [more: --detail N0602]
+note[N0600] structural: `lever` case press: not a clean beam, plate or pressure vessel (`lever.sq_c` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0600] structural: `body` case stop: not a clean beam, plate or pressure vessel (`body.mount` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0703] balance: `rotor` with `lever`, `spring_leg`, `aa1` (57.19 g) turns about the x axis through (0, -27.1, 24): centre of mass (-14.1, -31, 35.8) at … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case press: 1 load, 2 supports; the loads add up to 30 N toward -y tilted 35° toward -z
+    force 30 N over lever.paddle.side(1) (179.3 mm², 1 face) toward -y tilted 35° toward -z on `lever`
+    fixed body.mount on `body` (229.7 mm², 4 faces, facing -y)
+    fixed lever.sq_c on `lever` (183.3 mm², 5 faces, facing +x)
+  case stop: 2 loads, 2 supports; the loads add up to 84.646 N toward +z tilted 38.8° toward -y
+    force 53 N over body.pin (236.4 mm², 2 faces) toward -y on `body`
+    force 66 N over body.pin (236.4 mm², 2 faces) toward +z on `body`
+    fixed body.mount on `body` (229.7 mm², 4 faces, facing -y)
+    fixed lever.sq_c on `lever` (183.3 mm², 5 faces, facing +x)
+
+problems
+error[E0641] `body.stops.side(front)`: `body.stops` has no face `side(front)` left in the finished part (cut away, or it ran out of the part) (`body.stops.side(front)` faces +z tilted 35° toward -y)
+  --> design.weave:121:17
+   |  load 114 N on body.stops.side(front)
+   |                ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: body.stops.side(2), body.stops.side(3), body.stops.side(4), body.stops.side(5), body.stops.side(6)
+summarised: the full digest is 15185 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 1 of 6 checks FAILED; first error[E0641] body.stops.side(front); fix: its faces are: body.stops.side(2), body.stops.side(3), body.stops.side(4), body.stops.side(5), body.stops.side(6); all of them, with fixes, under `problems` above
+note[N0300] motion: `rotor` hinge about +x through (0, -27.1, 24), 0..80°: moves freely, hits nothing; stopped at 0° (`rotor` meets `body`) and 80° (`rotor` meets `body`)
+note[N0202] bill of materials: make body (205.7 g PETG, 162 cm³), cover (44.9 g PETG, 35.4 cm³), rotor (24.4 g PETG, 19.2 cm³), lever (22.5 g PETG, 17.7 cm³); … [more: --detail N0202]
+part body (PETG): 55.4 x 64.5 x 206.75 mm (x -26..29.4, y -64.5..0, z 0..206.75), 162,005 mm³, 66 faces, 4 holes or loop
+end: 1 error, 0 warnings; 1 of 6 checks FAILED; first error[E0641] body.stops.side(front); fix: its faces are: body.stops.side(2), body.stops.side(3), body.stops.side(4), body.stops.side(5), body.stops.side(6); all of them, with fixes, under `problems` above

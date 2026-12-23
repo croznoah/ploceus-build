@@ -1,0 +1,18 @@
+design dragon_tail "Print-in-place dragon tail: 6 captive segments that wiggle side to side"
+
+param c     = 0.4 in 0.3..0.6     // gap between the printed-together segments
+param swing = 25 in 10..28        // degrees each joint turns, each way
+param r0    = 15.5 in 14..20      // half width of the tail at its root
+param taper = 0.062 in 0.03..0.065 // half width lost per mm of length
+let len = 150
+
+// joint i (between segment i and i+1) sits at 30, 56, 79.. : each segment shorter than the last
+
+for i in 1..6 {
+  let jx[i] = 2.5 + 28.8 * i - 1.05 * i * i     // axis of the joint at its rear
+  let rr[i] = r0 - taper * jx[i]                 // radius of the round rear end
+  let ro[i] = 0.68 * rr[i] - 0.2                 // knuckle, at its ridge
+  let ri[i] = 0.8 * ro[i]                        // knuckle, above and below the ridge
+  let hh[i] = 0.95 * rr[i]                       // height there
+}
+part seg[1] { body = box(jx[1], rr[1], h: hh[1]) }

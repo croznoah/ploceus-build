@@ -1,0 +1,53 @@
+design twist_vase "Twisting vase with a wavy section, for a bunch of tulips"
+
+param h = 180 in 150..210             // height
+param twist = 90 in 0..120            // degrees turned from foot to lip
+param waves = 8                       // lobes round the section
+param wave = 3.5 in 1..4              // lobe height either side of the mean radius
+param wall = 2.4 in 2..3
+param floor_t = 5 in 3..8             // thick floor: ballast and watertight
+param foot_r = 50                     // mean radii up the side
+param belly_r = 54
+param neck_r = 35
+param lip_r = 42
+
+let water_top = 125                   // sensible fill line
+
+part vase material PETG color "#3f8f9b" {
+  // eight wavy outlines, each turned a little further than the one below
+  body = loft(
+    spline([for i in 0..(4*waves - 1): [(foot_r + wave*cos(i*90)) * cos(i*90/waves + twist*0.0000), (foot_r + wave*cos(i*90)) * sin(i*90/waves + twist*0.0000)]]),
+    spline([for i in 0..(4*waves - 1): [(foot_r + 3 + wave*cos(i*90)) * cos(i*90/waves + twist*0.1111), (foot_r + 3 + wave*cos(i*90)) * sin(i*90/waves + twist*0.1111)]]),
+    spline([for i in 0..(4*waves - 1): [(belly_r + wave*cos(i*90)) * cos(i*90/waves + twist*0.2500), (belly_r + wave*cos(i*90)) * sin(i*90/waves + twist*0.2500)]]),
+    spline([for i in 0..(4*waves - 1): [(belly_r - 4 + wave*cos(i*90)) * cos(i*90/waves + twist*0.4167), (belly_r - 4 + wave*cos(i*90)) * sin(i*90/waves + twist*0.4167)]]),
+    spline([for i in 0..(4*waves - 1): [(neck_r + 9 + wave*cos(i*90)) * cos(i*90/waves + twist*0.5833), (neck_r + 9 + wave*cos(i*90)) * sin(i*90/waves + twist*0.5833)]]),
+    spline([for i in 0..(4*waves - 1): [(neck_r + 1 + wave*cos(i*90)) * cos(i*90/waves + twist*0.7500), (neck_r + 1 + wave*cos(i*90)) * sin(i*90/waves + twist*0.7500)]]),
+    spline([for i in 0..(4*waves - 1): [(neck_r + 0.5 + wave*cos(i*90)) * cos(i*90/waves + twist*0.8778), (neck_r + 0.5 + wave*cos(i*90)) * sin(i*90/waves + twist*0.8778)]]),
+    spline([for i in 0..(4*waves - 1): [(lip_r + wave*cos(i*90)) * cos(i*90/waves + twist*1.0000), (lip_r + wave*cos(i*90)) * sin(i*90/waves + twist*1.0000)]]),
+    at: [h*0.0000, h*0.1111, h*0.2500, h*0.4167, h*0.5833, h*0.7500, h*0.8778, h*1.0000])
+  walls = shell body.top wall floor: floor_t
+}
+
+// Water drawn as plain round sections inside the waves: a little less than the real fill.
+// PP is 0.9 g/cm3, so its weight is on the low side too.
+part water reference material PP color "#a8d8f0" {
+  fill = loft(circle(r: foot_r - wave - wall - 2), circle(r: belly_r - wave - wall - 2), circle(r: neck_r + 1 - wave - wall - 2), at: [0, 40, water_top - floor_t], ruled: true) at {x: 0, y: 0, z: floor_t}
+  room = cut cylinder(d: 24, h: 200) at {x: 0, y: 0, z: floor_t - 1}
+}
+
+// About 15 tulips, 0.5 kg, 400 mm tall, the heads flopped 40 mm to one side.
+part tulips reference material PLA color "#d8577b" {
+  stems = cylinder(d: 22, h: 325) at {x: 0, y: 0, z: floor_t}
+  heads = add ellipsoid(120, 100, h: 60) at {x: 40, y: 0, z: 320}
+}
+
+check single_solid(vase)
+check min_wall(vase) >= 1.6
+check water_held(vase) >= 700 ml
+check tip_angle(vase, with: [tulips, water]) >= 12 deg
+check tip_angle(vase, with: tulips) >= 5 deg     // forgotten and dry
+check tip_angle(vase) >= 20 deg
+check mass(tulips) >= 400 g
+check mass(water) >= 400 g
+check fits_bed(vase, bed: size(220, 220, 250))
+check looks("a vase whose soft vertical waves wind round it as they rise, full low belly, slim neck, flared lip")

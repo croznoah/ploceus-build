@@ -1,0 +1,112 @@
+ploceus: fine FEA of `body` in case main took 3.7 s (115,469 tetrahedra)
+ploceus: fine FEA of `body` in case main took 3.6 s (115,469 tetrahedra)
+problems: E0206 pilots, E0206 insert, E0206 intake, E0206 jack_h, E0206 hose_h (each with its fix under `problems` at the end)
+part body (PETG): 129.6 x 56.8 x 159.6 mm (x -64.8..64.8, y -60.8..-4, z -26..133.6), 149,937 mm³, 189 faces, 26 holes or loops through
+  pass  safety_factor(body, ignore: …) >= 2  (safety_factor(body, ignore: …) is 9.05 (against the layer bond: 3.54 MPa of tension across the layers, PETG holds 32 MPa; peak 4.62 MPa at (45.7, -59.9, 104.8)) in case main [FEA: 115,469 quadratic tets, 3689 ms; fine FEA: the quick one could not … [more: --detail all]
+  FAIL  deflection(body, ignore: …) <= 1 mm  (deflection(body, ignore: …) is 1.02 mm at (1.2, -60.8, 106.2) in case main [FEA: 115,469 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse infill is weaker than this; solved without `pilots`, `insert`, `intake`, `jack_h`, `hose_h`, so a stress they raise is not in it; fix: make `body` about 1.01× deeper in the direction it bends near (1.2, -60.8, 106.2) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+  FAIL  temperature(board) <= 85 degC  (temperature is 117.5 °C at (26.5, -22.3, 53.8) (mean 101.2 °C) with `heat 2 W in board`, `heat 5 W in pump`, in a 40 °C room [tier: steady conduction on 21745 cells of 2.5 mm (cached by geometry and heat); assumes `hose`, `board`, `jack` conduct like a circuit board (0.3 W/m/K), air inside `body` at 56.8 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0400]
+  FAIL  keeps_shape(body)  (`body` (PETG, lightly loaded) at 71 °C with its own heat, in a 40 °C room: FAIL, 1 °C over its heat-deflection temperature at 0.45 MPa (70 °C); it softens and sags under its load. Materials with 10 °C margin: ASA (23 °C), PP (24 °C), ABS (25 °C), PC (67 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 21745 cells of 2.5 mm (cached by geometry and heat); assumes `hose`, `board`, `jack` conduct like a circuit board (0.3 W/m/K), air inside `body` at 56.8 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0401]
+  pass  gap(pump, body) >= 3  (gap(pump, body) is 4 mm at the closest, near (-4, -33.8, 20.8), between `pump.can` and `body.low`)  [C0202]
+  pass  gap(pump, cover) >= 3  (gap(pump, cover) is 4 mm at the closest, near (-44, -34.7, 20.8), between `pump.can` and `cover.seat_l`)  [C0202]
+  pass  gap(hose, body) >= 2  (gap(hose, body) is 2.7 mm at the closest, near (-24, -29.5, 0.9), between `hose.run` and `body.hose_h`)  [C0202]
+  pass  plugs_in(jack.socket)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  single_solid(body, cover, cap_low, cap_high)  [C0101]
+  pass  min_wall(body, cover) >= 1.6  (min_wall(body, cover) is 2 mm in `body` (thinnest of 2 parts; `cover` 2.2 mm), between `shellbox.bottom` and `duct.opening[2]` near (-61.8, -5, 60.5))  [C0201]
+  pass  fits_bed(body, cover)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+note[N0202] bill of materials: make body (190.4 g PETG, 149.9 cm³), cover (82.3 g PETG, 64.8 cm³), spacer1 (0.5 g PETG, 0.4 cm³), spacer2 (0.5 g PETG, 0.4 … [more: --detail N0202]
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 2 fail); each says which tier answered it
+note[N0700] heat: 7 W, in a 40 °C room; hottest 117.5 °C in `board` at (26.5, -22.3, 53.8) (`pump` up to 87.2 °C, `hose` up to 85.4 °C, `board` up to 117.5 °C, … [more: --detail N0700]
+note[N0700] heat: note: `hose` (~1.0 mm), `board` (~4.9 mm), `jack` (~2.2 mm), `body` (~3.1 mm), `cover` (~3.3 mm), `spacer1` (~1.5 mm), `spacer2` (~1.5 mm), … [more: --detail N0700]
+note[N0700] heat: note: `hose`, `board`, `jack`, `body`, `cover`, `spacer1`, `spacer2`, `spacer3`, `cap_low`, `cap_high`, `bush_front1`, `bush_back3`, … [more: --detail N0700]
+note[N0701] airflow: `body` encloses 432 ml of air with 7 W in it, its air 56.8 °C (16.8 K over the room), 0.96 m³/h through it: 1.91 W leaves through the … [more: --detail N0701]
+problems
+error[E0206] unknown name `pilots`
+  --> design.weave:155:36
+   = fix: define it first with `param pilots = …` or `let pilots = …`
+error[E0206] unknown name `insert`
+  --> design.weave:155:44
+   = fix: define it first with `param insert = …` or `let insert = …`
+error[E0206] unknown name `intake`
+  --> design.weave:155:52
+   = fix: define it first with `param intake = …` or `let intake = …`
+error[E0206] unknown name `jack_h`
+  --> design.weave:155:60
+   = fix: did you mean `jack` (not tried in time, so build it to check)?
+error[E0206] unknown name `hose_h`
+  --> design.weave:155:68
+   = fix: did you mean `hose_od` (not tried in time, so build it to check)?
+error[E0206] unknown name `pilots`
+  --> design.weave:156:33
+   = fix: define it first with `param pilots = …` or `let pilots = …`
+error[E0206] unknown name `insert`
+  --> design.weave:156:41
+   = fix: define it first with `param insert = …` or `let insert = …`
+error[E0206] unknown name `intake`
+  --> design.weave:156:49
+   = fix: define it first with `param intake = …` or `let intake = …`
+error[E0206] unknown name `jack_h`
+  --> design.weave:156:57
+   = fix: did you mean `jack` (not tried in time, so build it to check)?
+error[E0206] unknown name `hose_h`
+  --> design.weave:156:65
+   = fix: did you mean `hose_od` (not tried in time, so build it to check)?
+end: 10 errors, 0 warnings; 3 of 11 checks FAILED; first error[E0206] pilots; fix: define it first with `param pilots = …` or `let pilots = …`; all of them, with fixes, under `problems` above
+pump_housing: wall-mounted, vibration-isolated housing for a 12 V air pump and its controller
+built in 276 ms, 21 parts, 10 errors, 0 warnings (1 accepted); 3 of 11 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  deflection(body, ignore: …) <= 1 mm  (deflection(body, ignore: …) is 1.02 mm at (1.2, -60.8, 106.2) in case main [FEA: 115,469 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse infill is weaker than this; solved without `pilots`, `insert`, `intake`, `jack_h`, `hose_h`, so a stress they raise is not in it; fix: make `body` about 1.01× deeper in the direction it bends near (1.2, -60.8, 106.2) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+  FAIL  temperature(board) <= 85 degC  (temperature is 117.5 °C at (26.5, -22.3, 53.8) (mean 101.2 °C) with `heat 2 W in board`, `heat 5 W in pump`, in a 40 °C room [tier: steady conduction on 21745 cells of 2.5 mm (cached by geometry and heat); assumes `hose`, `board`, `jack` conduct like a circuit board (0.3 W/m/K), air inside `body` at 56.8 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0400]
+  FAIL  keeps_shape(body)  (`body` (PETG, lightly loaded) at 71 °C with its own heat, in a 40 °C room: FAIL, 1 °C over its heat-deflection temperature at 0.45 MPa (70 °C); it softens and sags under its load. Materials with 10 °C margin: ASA (23 °C), PP (24 °C), ABS (25 °C), PC (67 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 21745 cells of 2.5 mm (cached by geometry and heat); assumes `hose`, `board`, `jack` conduct like a circuit board (0.3 W/m/K), air inside `body` at 56.8 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0401]
+error[E0206] unknown name `pilots`
+  --> design.weave:155:36
+   |  check safety_factor(body, ignore: [pilots, insert, intake, jack_h, hose_h]) >= 2
+   |                                     ^^^^^^
+   = fix: define it first with `param pilots = …` or `let pilots = …`
+error[E0206] unknown name `insert`
+  --> design.weave:155:44
+   |  check safety_factor(body, ignore: [pilots, insert, intake, jack_h, hose_h]) >= 2
+   |                                             ^^^^^^
+   = fix: define it first with `param insert = …` or `let insert = …`
+error[E0206] unknown name `intake`
+  --> design.weave:155:52
+   |  check safety_factor(body, ignore: [pilots, insert, intake, jack_h, hose_h]) >= 2
+   |                                                     ^^^^^^
+   = fix: define it first with `param intake = …` or `let intake = …`
+error[E0206] unknown name `jack_h`
+  --> design.weave:155:60
+   |  check safety_factor(body, ignore: [pilots, insert, intake, jack_h, hose_h]) >= 2
+   |                                                             ^^^^^^
+   = fix: did you mean `jack` (tried: it builds)?
+error[E0206] unknown name `hose_h`
+  --> design.weave:155:68
+   |  check safety_factor(body, ignore: [pilots, insert, intake, jack_h, hose_h]) >= 2
+   |                                                                     ^^^^^^
+   = fix: did you mean `hose_od` (tried: it builds)?
+error[E0206] unknown name `pilots`
+  --> design.weave:156:33
+   |  check deflection(body, ignore: [pilots, insert, intake, jack_h, hose_h]) <= 1 mm
+   |                                  ^^^^^^
+   = fix: define it first with `param pilots = …` or `let pilots = …`
+error[E0206] unknown name `insert`
+  --> design.weave:156:41
+   |  check deflection(body, ignore: [pilots, insert, intake, jack_h, hose_h]) <= 1 mm
+   |                                          ^^^^^^
+   = fix: define it first with `param insert = …` or `let insert = …`
+error[E0206] unknown name `intake`
+  --> design.weave:156:49
+   |  check deflection(body, ignore: [pilots, insert, intake, jack_h, hose_h]) <= 1 mm
+   |                                                  ^^^^^^
+   = fix: define it first with `param intake = …` or `let intake = …`
+error[E0206] unknown name `jack_h`
+  --> design.weave:156:57
+   |  check deflection(body, ignore: [pilots, insert, intake, jack_h, hose_h]) <= 1 mm
+   |                                                          ^^^^^^
+   = fix: did you mean `jack` (tried: it builds)?
+error[E0206] unknown name `hose_h`
+  --> design.weave:156:65
+   |  check deflection(body, ignore: [pilots, insert, intake, jack_h, hose_h]) <= 1 mm
+   |                                                                  ^^^^^^
+   = fix: did you mean `hose_od` (tried: it builds)?
+wrote a.png (4 views, drawn on the CPU in 84 ms)
+wrote b.png (1 view, drawn on the CPU in 117 ms)
+wrote c.png (1 view, drawn on the CPU in 176 ms)

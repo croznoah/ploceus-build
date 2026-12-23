@@ -1,0 +1,71 @@
+tool_rail: Wall rail for 6 screwdrivers and 2 pliers, two wall screws
+built in 759 ms, 9 parts, 2 errors, 2 warnings; 7 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 rail.shelf.top, W0751 rail, W0577 plier1 (each with its fix under `problems` at the end)
+
+part rail (PETG): 216 x 64 x 66 mm (x -108..108, y -64..0, z 0..66), 194,004 mm³, 119 faces, 10 holes or loops through
+  (10 more features built; --detail rail lists them)
+
+part driver1 (reference): 35 x 35 x 229 mm (x -80..-45, y -41.5..-6.5, z -63..166), 102,695 mm³, 5 faces
+  (2 features built; --detail driver1 lists them)
+
+part driver2 (reference): the same as `driver1`, at x -55..-20, y -69.5..-34.5, z -63..166
+
+part driver3 (reference): the same as `driver1`, at x -30..5, y -41.5..-6.5, z -63..166
+
+part driver4 (reference): the same as `driver1`, at x -5..30, y -69.5..-34.5, z -63..166
+
+part driver5 (reference): the same as `driver1`, at x 20..55, y -41.5..-6.5, z -63..166
+
+part driver6 (reference): the same as `driver1`, at x 45..80, y -69.5..-34.5, z -63..166
+
+part plier1 (reference): 12 x 52 x 170 mm (x -100.5..-88.5, y -59..-7, z -0.2..169.8), 47,712 mm³, 19 faces
+  body  polygon 17 points h12 at … along +x       +47,712 mm³  [x -100.5..-88.5, y -59..-7, z -0.2..169.8]
+
+part plier2 (reference): the same as `plier1`, at x 88.5..100.5, y -59..-7, z -0.2..169.8
+
+checks
+  skip  safety_factor(rail) >= 2  (nothing loads `rail`: add what pushes on it and what holds it, `load 20 N at rail.<feature>.top toward -z` and `fixed rail.<feature>.<face>`)  [C0303]
+  skip  deflection(rail) <= 1 mm  (nothing loads `rail`: add what pushes on it and what holds it, `load 20 N at rail.<feature>.top toward -z` and `fixed rail.<feature>.<face>`)  [C0301]
+  pass  single_solid(rail)  [C0101]
+  pass  min_wall(rail) >= 1.6  (min_wall(rail) is 4 mm, between `plate.side(+x)` and `ribs.bottom[7]` near (106, -22.7, 41))  [C0201]
+  pass  width(rail) <= 250  (width(rail) is 216 mm)  [C0204]
+  pass  fits_bed(rail, bed: size(220, 220, 250))  [C0102]
+  pass  gap(driver1, driver2) >= 2  (gap(driver1, driver2) is 2.537 mm at the closest, near (-50.2, -38.1, 91.7), between `driver1.handle` and `driver2.handle`)  [C0202]
+  pass  gap(driver6, plier2) >= 5  (gap(driver6, plier2) is 8.5 mm at the closest, near (84.3, -52, 166), between `driver6.handle` and `plier2.body`)  [C0202]
+  pass  gap(driver1, plier1) >= 5  (gap(driver1, plier1) is 8.5 mm at the closest, near (-84.3, -24, 66), between `driver1.handle` and `plier1.body`)  [C0202]
+note[N0202] bill of materials: make rail (246.4 g PETG, 194 cm³); not made here (reference) driver1, driver2, driver3, driver4, driver5, driver6, plier1, plier2
+note[N0111] sharp outside edges running into the rounds on `rail`: 4 (4 along z [x 108, y 0, z 0..65] [x 108, y -64, z 52..65] [x -108, y 0, z 0..65] [x -108, y -64, z 52..65])
+note[N0110] gaps between parts: `rail` touches `driver1` over x -80..-45, y -41.5..-6.5, z 66; `rail` touches `driver2` over x -55..-20, y -63..-34.5, z 66; `rail` touches `driver3` over x -30..5, y -41.5..-6.5, z 66; `rail` touches `driver4` over x -5..30, y -63..-34.5, z 66; `rail` touches `driver5` over x 20..55, y -41.5..-6.5, z 66; `rail` touches `driver6` over x 45..80, y -63..-34.5, z 66; `rail` to `plier1` 0.03 mm at the closest, near (-88.7, -49.6, 65); `rail` to `plier2` 0.03 mm at the closest, near (100.3, -49.6, 65)
+note[N0604] print: `rail` lies on its +z side (`print: +z`): 216 x 64 x 66 mm, 10864.6 mm² on the bed; needs support under 1 face (798.8 mm²): `rim.face` overhangs at 67 deg from upright (50 prints), 798.8 mm² at [x -104.5..104.5, y -59..-13, z 65.3..66]
+note[N0602] material: `rail` PETG 246.4 g solid, about 115 g printed, 37.66 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say); walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 8 pairs of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 2 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 2 supports
+    fixed rail.screws on `rail` (245.1 mm², 4 faces, facing -y)
+    rests on rail.plate.side(+y) on `rail` (14,000.7 mm², 1 face, facing +y)
+  case lean: 0 loads, 2 supports
+    fixed rail.screws on `rail` (245.1 mm², 4 faces, facing -y)
+    rests on rail.plate.side(+y) on `rail` (14,000.7 mm², 1 face, facing +y)
+
+problems
+error[E0641] `rail.shelf.top`: `rail.shelf` has no face `top` left in the finished part (cut away, or it ran out of the part) (`rail.shelf.top` faces +z)
+  --> design.weave:53:14
+   |  load 3 kg on rail.shelf.top
+   |               ^^^^^^^^^^^^^^
+   = fix: its faces are: rail.shelf.bottom, rail.shelf.side(-y)
+error[E0641] `rail.shelf.top`: `rail.shelf` has no face `top` left in the finished part (cut away, or it ran out of the part) (`rail.shelf.top` faces +z)
+  --> design.weave:54:31
+   |  loadcase lean { load 100 N on rail.shelf.top within y -64..-44 }
+   |                                ^^^^^^^^^^^^^^
+   = fix: its faces are: rail.shelf.bottom, rail.shelf.side(-y)
+warning[W0751] rail: `rail` lying on its +z side needs support under 798.8 mm²: `rim.face` overhangs at 67 deg from upright (50 prints), 798.8 mm² at [x -104.5..104.5, y -59..-13, z 65.3..66]
+  --> design.weave:25:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0577] `plier1` and `rail` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -100.5..-88.5, y -59..-7, z 0..66). `plier1` cannot be put in place or taken out as modelled.
+  --> design.weave:46:8
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+summarised: the full digest is 8436 characters, over the budget of 8000; shortened: feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 7 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] rail.shelf.top; fix: its faces are: rail.shelf.bottom, rail.shelf.side(-y); all of them, with fixes, under `problems` above

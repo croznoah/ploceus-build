@@ -177,6 +177,8 @@ pub enum BinOp {
     Sub,
     Mul,
     Div,
+    /// What is left over: `7 % 3` is 1, and `-1 % 3` is 2.
+    Rem,
     Lt,
     Le,
     Gt,
@@ -192,6 +194,7 @@ impl BinOp {
             BinOp::Sub => "-",
             BinOp::Mul => "*",
             BinOp::Div => "/",
+            BinOp::Rem => "%",
             BinOp::Lt => "<",
             BinOp::Le => "<=",
             BinOp::Gt => ">",

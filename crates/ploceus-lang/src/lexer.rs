@@ -24,7 +24,7 @@ pub struct Token {
     pub span: Span,
 }
 
-const SYMS: &[&str] = &["..", "<=", ">=", "==", "!=", "=", "(", ")", "{", "}", "[", "]", ",", ":", ".", "+", "-", "*", "/", "@", "<", ">"];
+const SYMS: &[&str] = &["..", "<=", ">=", "==", "!=", "=", "(", ")", "{", "}", "[", "]", ",", ":", ".", "+", "-", "*", "/", "%", "@", "<", ">"];
 
 /// Unit words that bind to a preceding number literal (a few of them; every unit
 /// [`crate::units::is_unit`] reads binds, including compounds like `N*mm` and `g/cm3`).

@@ -1,0 +1,28 @@
+12:posts = add cylinder(d: 6, h: 5) on walls.floor at corners(62, 42)
+15:`name = shell <open faces> <thickness>` removes the open faces and leaves walls `thickness` thick behind every other face, following its shape: a rounded corner of radius 6 becomes an inside corner of radius 4 (one of radius 2 or less, with 2 mm w
+19:- Walls of their own: `walls = shell body.top 2 with body.bottom: 5` (a heavy floor, the rest 2); several, `with body.side(+x): 4, body.side(-x): 1`. Where walls of different thickness meet, their inside faces meet where they cross. A face opened 
+22:- Shell the main outside shape first (with its roundings, domes and chamfers), then add the details: inside posts and bosses on the shell's faces (`walls.floor`, `walls.ceiling`), small outside details such as grip ribs on the outside faces, and o
+24:- A pocket (`cut pocket(inset: 2, depth: 16) on body.top`) is simpler for a plain box with straight walls and a flat floor; use `shell` when the outside is rounded, filleted, chamfered or curved and the walls must follow it.
+28:The inside faces belong to the shell feature and take the names of the outside faces they follow, with `bottom` as `floor` and `top` as `ceiling`:
+32:| `body.bottom` | `walls.floor` |
+38:`walls.floor` is where posts go; `walls.edges(along: z)` are the inside vertical corners; `walls.floor.edges` the inside edges round the floor (fillet them after the inside corners are round, or they meet at sharp corners).
+- Materials as values: `material(PETG).yield`, `box.material.softening`, or plain `material` (the printer's): `density`, `E`, `yield`, `poisson`, `softening` (heat-deflection temperature), `glass_transition`, `expansion`, `conductivity`, `specific_heat`. Typical datasheet values, along the layers. `check material.softening - 10 K >= 60 degC`.
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 floor (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `floor` is not a clause
+  --> design.weave:28:31
+   |  walls = shell body.top wall floor: floor_t
+   |                              ^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 1 error, 0 warnings; first error[E0106] floor; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0106] `floor` is not a clause
+  --> design.weave:28:31
+   |  walls = shell body.top wall floor: floor_t
+   |                              ^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+no such part (or it did not build)

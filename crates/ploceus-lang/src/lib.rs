@@ -12,6 +12,7 @@ pub mod lexer;
 pub mod parser;
 mod repeat;
 pub mod resolve;
+pub mod scope;
 pub mod units;
 
 pub use diag::{Diag, Severity, Span};

@@ -1,0 +1,101 @@
+[
+ {
+  "id": "d01-cable-tag",
+  "kind": "basic",
+  "steps": [
+   "Cable label clips for a 7 mm cable that say ROUTER, TV and LAMP. They should snap on."
+  ]
+ },
+ {
+  "id": "d02-plant-sign",
+  "kind": "basic",
+  "steps": [
+   "Garden stake that says SWEET PEAS / sown 4 March on two lines, 90 mm wide sign, spike long enough to stay up in soil."
+  ]
+ },
+ {
+  "id": "d03-washer",
+  "kind": "basic",
+  "steps": [
+   "I need a spacer: 22 mm outside, fits an M8 bolt, 13.5 mm long, with a 2 mm flange at one end that's 30 across."
+  ]
+ },
+ {
+  "id": "d04-elephant",
+  "kind": "freeform",
+  "steps": [
+   "A little elephant for my daughter, about 80 mm long, rounded and chunky so nothing snaps off, printable without supports if possible."
+  ]
+ },
+ {
+  "id": "d05-vase",
+  "kind": "freeform",
+  "steps": [
+   "A vase about 180 mm tall that twists as it goes up, with a wavy cross-section, and it has to hold water and not tip over with tulips in it."
+  ]
+ },
+ {
+  "id": "d06-tool-rail",
+  "kind": "medium",
+  "steps": [
+   "Wall rail for 6 screwdrivers and 2 pliers, two screws into the wall, max 250 mm wide. Screwdriver shafts are 5 to 8 mm, handles 20 to 35 mm."
+  ]
+ },
+ {
+  "id": "d07-monitor-cam",
+  "kind": "medium",
+  "steps": [
+   "Mount to put my webcam with a 1/4-20 socket on top of a monitor that is 9 mm thick at the top edge and slopes out to 32 mm at the back. Shouldn't scratch the screen and I want to tilt the camera."
+  ]
+ },
+ {
+  "id": "d08-treat-jar",
+  "kind": "medium",
+  "steps": [
+   "Screw-top jar for dog treats, about 0.75 litre, lid you can open with wet hands."
+  ]
+ },
+ {
+  "id": "d09-door-latch",
+  "kind": "mechanism",
+  "steps": [
+   "A printed slide bolt for a shed cupboard door. The bolt should stay put open and closed (little click), 20 mm throw, and it takes a small padlock with a 5 mm shackle."
+  ]
+ },
+ {
+  "id": "d10-chain",
+  "kind": "mechanism",
+  "steps": [
+   "A print-in-place flexible dragon-style tail, 6 segments that wiggle side to side, about 150 mm long, tapering."
+  ]
+ },
+ {
+  "id": "d11-pan-tilt",
+  "kind": "hard",
+  "steps": [
+   "Pan-tilt bracket for a small camera module (25 x 24 mm Raspberry Pi camera 3) using two SG90 servos. It stands on a desk and needs plus minus 80 degrees pan and -20 to 60 tilt."
+  ]
+ },
+ {
+  "id": "d12-battery-dispenser",
+  "kind": "hard",
+  "steps": [
+   "Lever operated wall mounted dispenser for AA batteries: holds at least 12, push the lever and one drops into your hand."
+  ]
+ },
+ {
+  "id": "d13-pump-housing",
+  "kind": "hard",
+  "steps": [
+   "Enclosure for a 12 V air pump (cylinder 40 mm diameter 65 long, vibrates), a 60 x 40 mm controller board making 2 W and a barrel jack plus a 6 mm hose outlet. Wall mounted in a garage, dust shouldn't fall in, and pump noise shouldn't get into the wall."
+  ]
+ },
+ {
+  "id": "d14-fold-stand",
+  "kind": "hard",
+  "steps": [
+   "Folding laptop stand that packs flat to under 15 mm thick, holds a 2.2 kg 14 inch laptop at about 20 degrees.",
+   "It wobbles sideways I think. Make it stiffer and add a rest for a pen."
+  ]
+ }
+]

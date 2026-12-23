@@ -370,6 +370,7 @@ pub(crate) fn joints(ev: &mut Ev, file: &ploceus_lang::ast::File) -> Vec<Joint> 
     let joint_names: std::collections::HashSet<String> = out.iter().map(|j| j.part.clone()).collect();
     let tree_parent = |out: &[Joint], n: &str| out.iter().zip(&tree).find(|(x, t)| **t && x.part == n).and_then(|(x, _)| x.parent.clone());
     let mut bad: Vec<(usize, Diag)> = Vec::new();
+    let mut still: Vec<usize> = Vec::new();
     let mut cycles: Vec<Vec<String>> = Vec::new();
     for (i, j) in out.iter().enumerate() {
         let Some(p) = &j.parent else { continue };
@@ -377,10 +378,15 @@ pub(crate) fn joints(ev: &mut Ev, file: &ploceus_lang::ast::File) -> Vec<Joint> 
             continue;
         }
         if !joint_names.contains(p) {
-            let d = err("E0576", format!("`{p}` does not move, so `{}` cannot be mounted `on {p}`", j.part), j.span)
-                .path(j.part.clone())
-                .fix(format!("drop `on {p}` from this line: a part that does not move is the frame, so `{}` turns on the frame there", j.part));
-            bad.push((i, d));
+            // On a part that stands still: the frame, as without `on`.
+            if ev.parts.iter().any(|x| x.name == *p) {
+                still.push(i);
+            } else {
+                let d = err("E0570", format!("no part `{p}` for `{}` to turn or slide on", j.part), j.span)
+                    .path(j.part.clone())
+                    .fix(format!("name a moving part after `on`, or drop `on {p}`: `{}` then turns on the frame", j.part));
+                bad.push((i, d));
+            }
             continue;
         }
         // Follow the tree lines up from `j`: back to `j` is a cycle.
@@ -411,8 +417,9 @@ pub(crate) fn joints(ev: &mut Ev, file: &ploceus_lang::ast::File) -> Vec<Joint> 
     }
     for (i, d) in bad {
         ev.diags.push(d);
-        out[i].parent = None;
+        still.push(i);
     }
+    still.into_iter().for_each(|i| out[i].parent = None);
     crate::kin::resolve(ev, file, &mut out);
     out
 }
@@ -1932,12 +1939,13 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             let past: &[f64] = if j.turns() { &[2.0, 8.0, 20.0] } else { &[0.5, 2.0, 5.0] };
             // What stops it past an end: itself, or what it moves (a rack's door against its
             // frame, a gripper's two fingers against each other).
-            let stop = |end: f64, sign: f64| -> Option<String> {
+            let how_far = |hit: Vec<bool>| hit.iter().position(|h| *h).map(|k| past[k]);
+            let stop = |end: f64, sign: f64| -> Option<(String, f64)> {
                 let at: Vec<f64> = past.iter().map(|&x| end + sign * x).collect();
                 let own_poses: Vec<Frame> = at.iter().map(|&v| j.pose(v)).collect();
                 let mover = Swept { solid, name: &j.part };
-                if let Some((name, _)) = others.iter().find(|(name, ob)| meets_at(j, mover, Swept { solid: ob, name }, &own_poses).contains(&true)) {
-                    return Some(format!("`{}` meets `{name}`", j.part));
+                if let Some((name, by)) = others.iter().find_map(|(name, ob)| Some((name, how_far(meets_at(j, mover, Swept { solid: ob, name }, &own_poses).to_vec())?))) {
+                    return Some((format!("`{}` meets `{name}`", j.part), by));
                 }
                 if own.is_some() {
                     return None;
@@ -1945,8 +1953,8 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                 for (n, (fj, ..)) in followers.iter().enumerate() {
                     let f = Swept { solid: follower_solid(n), name: &fj.part };
                     let f_poses: Vec<Frame> = at.iter().map(|&v| poses(v)[n]).collect();
-                    if let Some((name, _)) = others.iter().find(|(name, ob)| meets_at(fj, f, Swept { solid: ob, name }, &f_poses).contains(&true)) {
-                        return Some(format!("`{}` meets `{name}`", fj.part));
+                    if let Some((name, by)) = others.iter().find_map(|(name, ob)| Some((name, how_far(meets_at(fj, f, Swept { solid: ob, name }, &f_poses).to_vec())?))) {
+                        return Some((format!("`{}` meets `{name}`", fj.part), by));
                     }
                     for (o, (oj, ..)) in followers[..n].iter().enumerate() {
                         // (A gear's teeth touch the other's all the time: no stop.)
@@ -1955,21 +1963,29 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                         }
                         // Where the second is, seen from the first.
                         let rel: Vec<Frame> = at.iter().map(|&v| { let p = poses(v); seen_from(&p[o], &p[n]) }).collect();
-                        if meets_at(fj, f, Swept { solid: follower_solid(o), name: &oj.part }, &rel).contains(&true) {
-                            return Some(format!("`{}` meets `{}`", fj.part, oj.part));
+                        if let Some(by) = how_far(meets_at(fj, f, Swept { solid: follower_solid(o), name: &oj.part }, &rel).to_vec()) {
+                            return Some((format!("`{}` meets `{}`", fj.part, oj.part), by));
                         }
                     }
                 }
                 None
             };
-            let at_ends: Vec<(String, Option<String>)> = if partial {
+            let at_ends: Vec<(String, Option<(String, f64)>)> = if partial {
                 [(r0, -1.0), (r1, 1.0)].into_iter().map(|(e, sg)| (format!("{}{u}", trim(r2(e))), stop(e, sg))).collect()
             } else {
                 Vec::new()
             };
             let open: Vec<&str> = at_ends.iter().filter(|e| e.1.is_none()).map(|e| e.0.as_str()).collect();
-            let stops: Vec<String> = at_ends.iter().filter_map(|e| Some(format!("{} ({})", e.0, e.1.as_ref()?))).collect();
-            let stops = if stops.is_empty() { String::new() } else { format!("; stopped at {}", stops.join(" and ")) };
+            // (What meets it a little way past an end stops it there, not at the end.)
+            let (mut stops, mut later) = (Vec::new(), Vec::new());
+            for (end, met) in &at_ends {
+                let Some((who, by)) = met else { continue };
+                match past.iter().position(|x| x == by) {
+                    Some(k) if k > 0 => later.push(format!("past {end} it runs on {} to {}{u} until {who}", trim(past[k - 1]), trim(*by))),
+                    _ => stops.push(format!("{end} ({who})")),
+                }
+            }
+            let stops = if stops.is_empty() { String::new() } else { format!("; stopped at {}", stops.join(" and ")) } + &later.iter().map(|l| format!("; {l}")).collect::<String>();
             let ends = match open.len() {
                 0 => stops,
                 _ => format!(
@@ -2609,6 +2625,10 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             // Locked parts can only be printed together, assembled: say what of that print
             // fails as modelled (z up, the lowest point of the pair on the bed).
             let bought = [i, j].into_iter().find(|&k| ev.parts[k].reference).map(|k| ev.parts[k].name.clone());
+            // (Water, soil: poured in, not put in.)
+            if bought.as_deref().is_some_and(poured) {
+                continue;
+            }
             let side = sides.get(i).cloned().unwrap_or_else(|| "-z".into());
             let other_side = sides.get(j).cloned().unwrap_or_else(|| "-z".into());
             let mut faults = if bought.is_some() {
@@ -2683,6 +2703,11 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
         }
     }
     notes
+}
+
+/// A reference named for something that takes the shape of what it is in.
+fn poured(name: &str) -> bool {
+    name.split('_').any(|w| matches!(w.trim_end_matches(|c: char| c.is_ascii_digit()), "water" | "liquid" | "fluid" | "soil" | "sand" | "oil" | "tea" | "coffee" | "rice" | "gravel"))
 }
 
 #[cfg(test)]

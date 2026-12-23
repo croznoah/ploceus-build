@@ -222,6 +222,18 @@ impl Ev {
         {
             let t = Instant::now();
             let path = format!("{}.{}", part_name, f.name.name);
+            // A later shape with no `add` or `cut` (an error, told already) is built as an `add`:
+            // what the rest of the build then says is about the part that was meant.
+            let meant;
+            let f = match &f.op {
+                FeatureOp::Shape { mode: Mode::Base, shape, clauses }
+                    if !pm.features.is_empty() && !matches!(&shape.kind, ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(n) if ploceus_lang::resolve::SCULPT_WORDS.contains(&n.as_str()))) =>
+                {
+                    meant = Feature { op: FeatureOp::Shape { mode: Mode::Add, shape: shape.clone(), clauses: clauses.clone() }, ..f.clone() };
+                    &meant
+                }
+                _ => f,
+            };
             pm.last_extent = None;
             pm.last_volume = None;
             // The part's body failed: what cuts, rounds or shells it is downstream of that
@@ -755,6 +767,18 @@ impl Ev {
                 *f = g;
             }
         }
+        // An outline placed `along` a level direction is drawn as seen from the side: its
+        // second coordinate is up (+z) whichever way it runs; `along -z`, as seen from above.
+        // Where the frame would point it the other way, the same slab is extruded from its far
+        // end instead. Told from the direction alone, before `spin` and `tilt` turn it: a turned
+        // outline is the unturned one, turned.
+        let flips: Vec<bool> = frames
+            .iter()
+            .map(|(fr, _)| {
+                free && matches!(sh.kind, ShapeKind::Prism(_) | ShapeKind::Sized { .. })
+                    && if fr.z.z.abs() > 1.0 - 1e-9 { fr.y.y < -0.5 } else { fr.y.z < -0.5 }
+            })
+            .collect();
         // `spin <angle>`: turn the feature about its own axis, counter-clockwise seen from
         // outside the face (or looking back down its `along` direction).
         if let Some((sv, ss)) = &spin {
@@ -889,11 +913,6 @@ impl Ev {
         // A fit hole (`hole(d: 8, fit: slide)`) is cut for the way it lies on the bed.
         let (fitted, fit_note) = crate::printing::fits::orient(sh, frames.first().map(|f| f.0.z), &pm.name, pm.material.as_deref());
         let sh = fitted.as_ref().unwrap_or(sh);
-        // An outline placed `along` a level direction is drawn as seen from the side: its
-        // second coordinate is up (+z) whichever way it runs. Where the frame would point it
-        // down, extrude the same slab from its far end instead (the outline then reads upright).
-        let upright = free && spin.is_none() && tilt.is_none() && matches!(sh.kind, ShapeKind::Prism(_) | ShapeKind::Sized { .. });
-        let flip_up = |fr: &Frame| upright && fr.y.dot(Vec3::Z) < -0.5;
         let flipped = |start: &Frame, len: f64| Frame { origin: start.origin + start.z * len, x: start.x, y: -start.y, z: -start.z };
         // Which way is up when this part is printed (for holes printed sideways).
         let print_up = crate::everyday::print_up(&pm.name);
@@ -1174,7 +1193,7 @@ impl Ev {
                             let margin = if free { 0.0 } else { MARGIN };
                             (Frame { origin: fr.origin - fr.z * depth, ..fr }, depth + margin + sag)
                         };
-                        if flip_up(&fr) {
+                        if flips.get(k).copied().unwrap_or(false) {
                             // Built from its far end: the outline as written lies at the face,
                             // `len - depth` up from that end, and the draft runs the other way.
                             let names = ExtrudeNames { feature: name, top: "floor", bottom: "opening" };
@@ -1231,7 +1250,7 @@ impl Ev {
                     Some((p, angle)) => stretched(revolve(&pole_in(&turn_start(&fr_now, &sh.kind), &sh.kind, h_now, pm.body.as_ref().filter(|_| on.is_none())), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?, &sh.kind, &fr_now).map_err(|e| kernel(e, span))?,
                     None => {
                         let start = Frame { origin: fr.origin - fr.z * sag, ..fr };
-                        if flip_up(&fr) {
+                        if flips.get(k).copied().unwrap_or(false) {
                             let names = ExtrudeNames { feature: name, top: "bottom", bottom: "top" };
                             match taper {
                                 Some(t) => ploceus_kernel::extrude_drafted(&flipped(&start, h + sag), &profile, h + sag, -t, h, &names),
@@ -1407,6 +1426,7 @@ impl Ev {
         let tools_n = tools.len();
         // One tool for the whole pattern: copies apart side by side, overlapping ones joined.
         let tool = ploceus_kernel::compound::combine(tools).map_err(|e| kernel(e, span))?;
+        let tool_box = tool.bounds();
         // Where it lands: the tool's box, clipped to the part for cuts.
         pm.last_extent = tool.bounds().map(|(lo, hi)| match (cutting, pm.body.as_ref().and_then(|b| b.bounds())) {
             (true, Some((blo, bhi))) => (lo.max(blo), hi.min(bhi)),
@@ -1461,12 +1481,14 @@ impl Ev {
             let v1 = ploceus_kernel::body_volume(&new_body);
             pm.last_volume = Some(v1);
             if (v1 - v0).abs() < 1e-9 * v0.abs().max(1.0) {
+                let span3 = |b: (Vec3, Vec3)| format!("x {}..{}, y {}..{}, z {}..{}", trim(b.0.x), trim(b.1.x), trim(b.0.y), trim(b.1.y), trim(b.0.z), trim(b.1.z));
+                let missed = tool_box.zip(new_body.bounds()).map(|(t, b)| format!("the cutter misses the body: it cuts {}, and the part is at {}. Check `on`/`at` and the depth", span3(t), span3(b)));
                 self.diags.push(
                     Diag::warning("W0510", format!("`{name}` does not change the part"), span)
                         .path(format!("{}.{name}", pm.name))
                         .fix(if cutting && on.is_none() && !free && frames.iter().any(|(f, _)| crate::inside_body(&new_body, f.origin - f.z * 0.5)) {
                             "a cut placed by `at` alone stands at its point and reaches up (+z), away from the body here: add `along -z`, or put it `on` the face it goes into"
-                        } else if cutting { "the cutter misses the body: check `on`/`at` and the depth" } else { "the added shape lies inside the body" }),
+                        } else if cutting { missed.as_deref().unwrap_or("the cutter misses the body: check `on`/`at` and the depth") } else { "the added shape lies inside the body" }),
                 );
             } else if let Some((message, fix)) = contact {
                 self.diags.push(Diag::warning("W0536", message, span).path(format!("{}.{name}", pm.name)).fix(fix));
@@ -3617,6 +3639,25 @@ impl Ev {
                 }
                 let d = *by + (mid - fr.origin);
                 self.points(pm, points, s, fr)?.into_iter().map(|p| p + d).collect()
+            }
+            // `[10, 5]`: across the face as an outline's points are read, x and y seen from above,
+            // y and z from the side, x and z from the front. `[10, 5, 3]`: x, y, z.
+            Value::List(xs) if matches!(xs.len(), 2 | 3) && xs.iter().all(|x| matches!(x, Value::Num(..))) => {
+                let n = xs.iter().map(|x| as_len(x, s)).collect::<R<Vec<f64>>>()?;
+                let mut p = fr.origin;
+                let looks = |d: f64| d.abs() > 1.0 - 1e-6;
+                match n[..] {
+                    [x, y, z] => p = v3(x, y, z),
+                    [a, b] if looks(fr.z.z) => (p.x, p.y) = (a, b),
+                    [a, b] if looks(fr.z.x) => (p.y, p.z) = (a, b),
+                    [a, b] if looks(fr.z.y) => (p.x, p.z) = (a, b),
+                    _ => {
+                        return Err(Fail::D(
+                            Diag::error("E0517", "two plain numbers do not say which way they run on a slanted face", s).fix("name them: `at {x: 10, y: -5}`, or `{x: 10, z: 20}`"),
+                        ));
+                    }
+                }
+                vec![p]
             }
             Value::List(xs) => {
                 let mut out = Vec::new();

@@ -1,0 +1,25 @@
+rc 1
+checks
+  pass  safety_factor(lever, ignore: …) >= 2  (safety_factor(lever, ignore: …) is 10.4 (against the layer bond: 3.08 MPa of tension across the layers, PETG holds 32 MPa; peak 3.98 MPa at (-34.2, -29.7, 27.6)) in case press [FEA: 11,559 quadratic tets, from the cache; it is not a clean beam, plate … [more: --detail all]
+  skip  safety_factor(body, ignore: …, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (`body.mount` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 94,293 tetrahedra for `body` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 20 s fine budget: the small facets of `body.root.face` and `body.mount.countersink` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [root]` in the check'
+  pass  single_solid(body, cover, rotor, lever)  [C0101]
+  pass  min_wall(body, cover, rotor, lever) >= 1.6  (min_wall(body, cover, rotor, lever) is 1.8 mm in `cover` (thinnest of 4 parts; `body` 2.35 mm, `rotor` 2.2 mm, `lever` 3.27 mm), between `plate.side(2)` and `leg_s.side(-y)` near (-28.5, -63.6, 17.2))  [C0201]
+  pass  fits_bed(body, cover, bed: size(220, 220, 250))  [C0102]
+  pass  assembly_order()  (1. start with `body`; 2. `rotor`: in from -x (51.6 mm along +x); 3. `cover`: in from -x (31 mm along +x); 4. `spring`: in from -x (10.9 mm along +x); 5. `spring_leg`: in from +z (179.31 mm along -z); 6. `lever`: in from -x (33 mm along +x); 7. `aa1`: in from +z (176.49 mm … [more: --detail all]
+note[N0300] motion: `rotor` hinge about +x through (0, -27.1, 24), 0..80°: moves freely, hits nothing; stopped at 0° (`rotor` meets `body`) and 80° (`rotor` meets `body`)
+note[N0300] motion: `rotor` hinge about +x through (0, -27.1, 24), 0..80°: moves freely, hits nothing; stopped at 0° (`rotor` meets `body`) and 80° (`rotor` meets `body`)
+  case press: 1 load, 2 supports; the loads add up to 30 N toward -y tilted 35° toward -z
+  case stop: 3 loads, 2 supports; the loads add up to 71.821 N toward -z tilted 32.8° toward +y
+error[E0641] `body.stops.bottom`: `body.stops` has no face `bottom` left in the finished part (cut away, or it ran out of the part) (`body.stops.bottom` faces -x)
+  --> design.weave:126:18
+   |  load 26.5 N on body.stops.bottom toward -y    // half through the screwed-on cover
+   |                 ^^^^^^^^^^^^^^^^^
+   = fix: its faces are: body.stops.side(2), body.stops.side(3), body.stops.side(4), body.stops.side(5), body.stops.side(6)
+error[E0641] `body.stops.bottom`: `body.stops` has no face `bottom` left in the finished part (cut away, or it ran out of the part) (`body.stops.bottom` faces -x)
+  --> design.weave:127:16
+   |  load 33 N on body.stops.bottom toward +z
+   |               ^^^^^^^^^^^^^^^^^
+   = fix: its faces are: body.stops.side(2), body.stops.side(3), body.stops.side(4), body.stops.side(5), body.stops.side(6)
+summarised: the full digest is 16010 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] body.stops.bottom; fix: its faces are: body.stops.side(2), body.stops.side(3), body.stops.side(4), body.stops.side(5), body.stops.side(6); all of them, with fixes, under `problems` above
+end: 2 errors, 0 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] body.stops.bottom; fix: its faces are: body.stops.side(2), body.stops.side(3), body.stops.side(4), body.stops.side(5), body.stops.side(6); all of them, with fixes, under `problems` above

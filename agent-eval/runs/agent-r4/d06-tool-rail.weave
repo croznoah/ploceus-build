@@ -1,0 +1,64 @@
+design tool_rail "Wall rail for 6 screwdrivers and 2 pliers, two wall screws"
+mounted on wall
+
+param pitch = 25 in 24..27          // sideways step between screwdrivers
+param shaft_hole = 10 in 9..12      // shafts 5 to 8 mm drop through, 20 mm handles do not
+param handle_max = 35 in 20..35
+param plier_slot_w = 16 in 12..20   // thickness of the pliers at the joint, plus room
+param plier_slot_l = 36 in 28..40   // head passes, spread handles do not
+param shelf_t = 6 in 4..8
+param plate_t = 6 in 4..8
+
+let width_all = 216
+let depth_all = 64
+let high = 66
+let y_back = -(plate_t + handle_max/2 + 1.5)
+let y_front = y_back - 28
+let plier_x = 2.5*pitch + 32
+let plier_y = -34
+let screw_x = 78
+let screw_z = 38
+let back_row = [for i in 0..2: {x: (2*i - 2.5)*pitch, y: y_back}]
+let front_row = [for i in 0..2: {x: (2*i - 1.5)*pitch, y: y_front}]
+
+// Wall face is y = 0, tools hang towards -y. Prints upside down, shelf top on the bed.
+part rail material PETG print: flipped color "#2f6f8f" {
+  shelf = box(width_all, depth_all, h: shelf_t) at {x: 0, y: -depth_all/2, z: high - shelf_t}
+  plate = add box(width_all, plate_t, h: high) at {x: 0, y: -plate_t/2, z: 0}
+  lip = add box(width_all, 4, h: 14) at {x: 0, y: -depth_all + 2, z: high - 14}
+  ribs = add polygon([-1, 6], [-plate_t, 6], [-depth_all + 1, high - 14], [-depth_all + 1, high - 1], [-1, high - 1], h: 4) at [for x in [-106, -2*pitch, -pitch, 0, pitch, 2*pitch, 106]: {x: x - 2, y: 0, z: 0}] along +x
+  pads = add box(20, 5, h: high - 1) at [{x: -screw_x, y: -plate_t - 1.5, z: 0}, {x: screw_x, y: -plate_t - 1.5, z: 0}]
+  holes_b = cut hole(d: shaft_hole) on shelf.top at back_row through wall
+  holes_f = cut hole(d: shaft_hole) on shelf.top at front_row through wall
+  pliers = cut rounded_box(plier_slot_w, plier_slot_l, h: shelf_t + 2, r: 6) at [{x: -plier_x, y: plier_y, z: high - shelf_t - 1}, {x: plier_x, y: plier_y, z: high - shelf_t - 1}]
+  screws = cut hole(d: 5, csk: 10) on pads.side(-y) at [{x: -screw_x, z: screw_z}, {x: screw_x, z: screw_z}] through wall
+  rim = chamfer shelf.top.edges 1
+}
+
+// Largest tools, to prove the spacing
+for i, dy in [y_back, y_front, y_back, y_front, y_back, y_front] {
+  part driver[i] reference {
+    handle = cylinder(d: handle_max, h: 100) at {x: (i - 3.5)*pitch, y: dy, z: high}
+    shaft = add cylinder(d: 8, h: 130) at {x: (i - 3.5)*pitch, y: dy, z: high - 129}
+  }
+}
+for i, s in [-1, 1] {
+  part plier[i] reference {
+    body = polygon([-5, -60], [5, -60], [13, -20], [13, -2], [18, 8], [26, 50], [22, 110], [13, 110], [15, 50], [0, 12], [-15, 50], [-13, 110], [-22, 110], [-26, 50], [-18, 8], [-13, -2], [-13, -20], h: 12) at {x: s*plier_x - 6, y: plier_y, z: high - 5.9} along +x
+  }
+}
+
+fixed rail.screws
+// Wall contact is left out: the screws carry it all, which is the harder case for the plate
+load 3 kg on rail.shelf.top
+loadcase lean { load 100 N on rail.shelf.top within y -64..-44 }
+check safety_factor(rail) >= 2
+check deflection(rail) <= 1 mm
+check single_solid(rail)
+check min_wall(rail) >= 1.6
+check width(rail) <= 250
+check fits_bed(rail, bed: size(220, 220, 250))
+check gap(driver[1], driver[2]) >= 2
+check gap(driver[6], plier[2]) >= 5
+check gap(driver[1], plier[1]) >= 5
+accept W0755 rail "handles only rest on this edge, nothing has to fit beside it"

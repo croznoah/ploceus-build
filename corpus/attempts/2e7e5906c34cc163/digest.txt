@@ -1,0 +1,30 @@
+ploceus-params/SKILL.md:64:- Materials as values: `material(PETG).yield`, `box.material.softening`, or plain `material` (the printer's): `density`, `E`, `yield`, `poisson`, `softening` (heat-deflection temperature), `glass_transition`, `expansion`, `conductivity`, `specific_heat`. Typical datasheet 
+ploceus-sims/SKILL.md:11:SIMULATION: heat, air, water, expansion, motion
+ploceus-sims/SKILL.md:22:                              hot_drink, dishwasher, boiling_water, engine_bay)
+ploceus-outlines/SKILL.md:16:- Coordinates can be expressions: `[cos(30) * 20, sin(30) * 20]` (trig functions take degrees; also `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `sqrt`, `abs`, `min`, `max`). For a curve fro
+ploceus-params/SKILL.md:67:- Points from a formula: `[for i in 0..8: [i * 5, 3 * sin(i * 45)]]` is a list with one item for each whole number, **both ends included** (here 9 points). Two at once, for a field of points: `
+ploceus-params/SKILL.md:82:- Over a list instead of a range: `for p in pts: [p[1], p[2] + 3]` inside a list, and round whole lines `for w in [4, 8] { … }`. Two names give the number too, from 1: `for i, day in ["Mon", "T
+3:description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 40 mm on case.back`, `check temperature(board)`, `check air_rise(case)`), water and drains, thermal fits, tipping, sliding and drop checks, and driving a mechanism (`cycle`, `drive_torque`, `wear`); with a complete cas
+11:SIMULATION: heat, air, water, expansion, motion
+22:                              hot_drink, dishwasher, boiling_water, engine_bay)
+45:Water:
+48:  check water_left(tray) <= 1 ml               what stays after draining (tension, sills)
+64:  check water_held(dish, pose: "tray=20") <= 1 ml
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 * (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a value, found `*`
+  --> t.weave:4:22
+   |  body = loft(spline(*[for i in 0..31: [(40+3*cos(i*90))*cos(i*11.25), (40+3*cos(i*90))*sin(i*11.25)]]), circle(d: 60), h: 50)
+   |                     ^
+end: 1 error, 0 warnings; first error[E0101] *; all of them, with fixes, under `problems` above
+t: t
+built in 47 ms, 1 part, 0 errors, 0 warnings
+
+part vase (PETG): 86 x 86 x 50 mm (x -43..43, y -43..43, z 0..50), 193,998 mm³, 3 faces
+  body  loft spline outline through 32 points to circle d60 (ruled) h50    +193,998 mm³  [x -43..43, y -43..43, z 0..50]
+note[N0604] print: `vase` lies on its -z side as modelled: 86 x 85.9 x 50 mm, 5036.6 mm² on the bed; needs no support
+note[N0602] material: `vase` PETG 246.4 g solid, about 55 g printed, 18.01 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+end: 0 errors, 0 warnings

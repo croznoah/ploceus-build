@@ -570,6 +570,26 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
             c.detail = plain(&c.detail);
         }
     }
+    // A part's own `let` is said as it was written.
+    if src.contains("let") {
+        let plain = |s: &mut String| {
+            if let std::borrow::Cow::Owned(p) = ploceus_lang::scope::plain(s) {
+                *s = p;
+            }
+        };
+        for d in &mut ev.diags {
+            plain(&mut d.message);
+            d.fix.iter_mut().for_each(plain);
+        }
+        model.notes.iter_mut().for_each(|n| plain(&mut n.text));
+        for c in &mut model.checks {
+            plain(&mut c.text);
+            plain(&mut c.detail);
+        }
+        for p in ev.parts.iter_mut() {
+            p.features.iter_mut().for_each(|f| plain(&mut f.summary));
+        }
+    }
     model.diags = ev.diags;
     model.part_files = ev.part_unit.iter().map(|&u| plan.units[u].file).collect();
     model.parts = ev.parts.into_vec();
@@ -2644,7 +2664,11 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 Some(o) => format!("{reach}; driven through `{o}`"),
                 None => reach,
             };
-            model.notes.push(Note::new("N0200", format!("screws: {size} through `{}.{feat}`{side} x{n} {what}{reach}", pm.name)));
+            // (A part on its own: nothing they could go into is modelled, so only a driver in the way
+            // is news.)
+            if ev.parts.len() > 1 || misses < n || !reach.is_empty() {
+                model.notes.push(Note::new("N0200", format!("screws: {size} through `{}.{feat}`{side} x{n} {what}{reach}", pm.name)));
+            }
             // Blocked by its own part: no assembly order gets a screwdriver in.
             if let Some((i, t0, _)) = blocked.iter().find(|(_, _, q)| *q == pm.name) {
                 warns.push(

@@ -595,7 +595,10 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
             let all: Vec<&str> = s.iter().map(|x| x.0.as_str()).collect();
             if let Some((size, line, _)) = s.iter().find(|x| x.2 == Outcome::Builds) {
                 let lead = format!("`{line}`{BUILDS}: the largest of {} that does", all.join(", "));
-                let _ = size;
+                // The edges are right and the size is not: said first, or the edges are chosen again.
+                if d.code == "E0904" && d.message.contains("not built yet") {
+                    d.message = format!("too large for these edges, where {size} builds: {}", d.message);
+                }
                 // Both blends made in one line, building, keeps the size asked for: it leads.
                 let whole = fix.find(BOTH_LINES).is_some_and(|at| offered(&fix[at..]).len() == 1);
                 fix = if fix.is_empty() {

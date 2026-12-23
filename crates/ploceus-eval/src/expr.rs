@@ -699,6 +699,27 @@ impl Ev {
         })
     }
 
+    /// `arm.side(+z)` where no side has that name but one flat face of `arm` looks that way: that
+    /// one (the top of a box, or the end of a bar that lies along it).
+    fn side_facing(&self, pr: PartRef, name: &str, cur: Option<&PartModel>, role: &str, d: &str) -> Option<String> {
+        let sign = if d.starts_with('-') { -1.0 } else { 1.0 };
+        let want = match d.strip_prefix(['+', '-'])? {
+            "x" => ploceus_geom::Vec3::X * sign,
+            "y" => ploceus_geom::Vec3::Y * sign,
+            "z" => ploceus_geom::Vec3::Z * sign,
+            _ => return None,
+        };
+        let faces = &self.feat_info(pr, name, cur)?.first(crate::value::split_copy(name).1).faces;
+        if faces.iter().any(|(r, _)| r == role) {
+            return None;
+        }
+        let mut of = faces.iter().filter(|(_, p)| p.as_ref().is_some_and(|p| p.frame.z.dot(want) > 1.0 - 1e-6));
+        match (of.next(), of.next()) {
+            (Some((r, _)), None) => Some(r.clone()),
+            _ => None,
+        }
+    }
+
     fn method(&self, b: Value, m: &str, ms: Span, args: &[Arg], cur: Option<&PartModel>) -> R<Value> {
         if m == "edges" && matches!(b, Value::Feature(..) | Value::Faces(..)) {
             let mut a = self.args("edges", args, ms, cur)?;
@@ -728,7 +749,10 @@ impl Ev {
                 let mut roles = Vec::new();
                 for a in args {
                     match self.eval(&a.value, cur, true)? {
-                        Value::Dir(d) if m != "round" => roles.push(format!("{m}({d})")),
+                        Value::Dir(d) if m != "round" => {
+                            let role = format!("{m}({d})");
+                            roles.push(if m == "side" { self.side_facing(pr, &name, cur, &role, &d).unwrap_or(role) } else { role });
+                        }
                         // A named point of an outline: the side from it, the round at it.
                         Value::Words(w) if (m == "side" || m == "round") && w.len() == 1 && crate::everyday::valid_point_name(&w[0]) => roles.push(format!("{m}({})", w[0])),
                         // Faces of an outline, by the number of the point their segment starts at.
@@ -1344,7 +1368,7 @@ pub(crate) fn render(e: &Expr) -> String {
                 // Brackets where the text would otherwise read another way: `(t - a) * 2`,
                 // `a - (b + c)`.
                 let prec = |o: BinOp| match o {
-                    BinOp::Mul | BinOp::Div => 3,
+                    BinOp::Mul | BinOp::Div | BinOp::Rem => 3,
                     BinOp::Add | BinOp::Sub => 2,
                     _ => 1,
                 };
@@ -1370,16 +1394,18 @@ pub(crate) fn binary(op: BinOp, a: Value, b: Value, s: Span) -> R<Value> {
     use BinOp::*;
     match (a, b) {
         // A temperature on a scale is not an amount: twice 20 °C is not 40 °C (nor 586 K).
-        (Value::Num(_, dx), Value::Num(_, dy)) if matches!(op, Mul | Div) && (dx == Some(Dim::TEMPERATURE) || dy == Some(Dim::TEMPERATURE)) => Err(Fail::D(
+        (Value::Num(_, dx), Value::Num(_, dy)) if matches!(op, Mul | Div | Rem) && (dx == Some(Dim::TEMPERATURE) || dy == Some(Dim::TEMPERATURE)) => Err(Fail::D(
             Diag::error("E0319", format!("cannot use `{}` on a temperature (degC): a temperature is a point on a scale, not an amount", op.symbol()), s)
                 .fix("scale a difference instead: `(t - 20 degC) * 2` is in K, and `20 degC + (t - 20 degC) * 2` a temperature again"),
         )),
         (Value::Num(x, dx), Value::Num(y, dy)) => match op {
-            Add | Sub | Lt | Le | Gt | Ge | Eq | Ne => {
+            Rem if y == 0.0 => Err(err("E0317", "division by zero", s)),
+            Add | Sub | Rem | Lt | Le | Gt | Ge | Eq | Ne => {
                 let (x, y, d) = unify(x, dx, y, dy, op, s)?;
                 Ok(match op {
                     Add => Value::Num(x + y, d),
                     Sub => Value::Num(x - y, d),
+                    Rem => Value::Num(x.rem_euclid(y), d),
                     Lt => Value::Bool(x < y),
                     Le => Value::Bool(x <= y + 1e-12),
                     Gt => Value::Bool(x > y),

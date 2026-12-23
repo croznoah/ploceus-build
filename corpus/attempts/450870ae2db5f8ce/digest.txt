@@ -1,0 +1,59 @@
+slide_bolt: Surface-mounted slide bolt for a shed cupboard door: 20 mm throw, clicks open and closed, takes a 5 mm padlock
+built in 624 ms, 6 parts, 1 error, 1 warning (2 accepted); 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 bolt.soft, W0599 housing.eye (each with its fix under `problems` at the end)
+
+part door (reference, wood): 105 x 18 x 120 mm (x -30.5..74.5, y 0..18, z -60..60), 226,800 mm³, 6 faces
+  leaf  box x105 y18 z120 at …      +226,800 mm³  [x -30.5..74.5, y 0..18, z -60..60]
+
+part frame (reference, wood): 45 x 18 x 120 mm (x 77.5..122.5, y 0..18, z -60..60), 97,200 mm³, 6 faces
+  post  box x45 y18 z120 at …       +97,200 mm³  [x 77.5..122.5, y 0..18, z -60..60]
+
+part housing (PETG): 73 x 32.289 x 54 mm (x 0..73, y -32.289..0, z -27..27), 27,700 mm³, 54 faces, 6 holes or loops through
+  (11 features built; --detail housing lists them)
+
+part bolt (PETG): 66.7 x 37.2 x 17.5 mm (x 25.8..92.5, y -37.5..-0.3, z -8..9.5), 13,407.9 mm³, 29 faces, 1 hole or loop through
+  soft  chamfer                               FAILED (see problems)
+  (7 more features built; --detail bolt lists them)
+
+part keeper (PETG): 20 x 15.5 x 54 mm (x 79..99, y -15.5..0, z -27..27), 6,530.5 mm³, 22 faces, 2 holes or loops through
+  (6 features built; --detail keeper lists them)
+
+part padlock (reference): 14 x 30 x 49 mm (x 45.8..59.8, y -50.5..-20.5, z -33..16), 12,719.1 mm³, 7 faces, 1 hole or loop through
+  (2 features built; --detail padlock lists them)
+
+checks
+  pass  safety_factor(bolt) >= 2  (safety_factor(bolt) is 4.53 (against yield 45 MPa along the part, by beam bending: the section through (72, -5.3, 0) (10 x 16 mm, 160 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 9.94 MPa at (72, -10.3, 8)) in case main [FEA: … [more: --detail all]
+  pass  safety_factor(keeper) >= 2  (safety_factor(keeper) is 5.62 (against the layer bond: 5.69 MPa of tension across the layers, PETG holds 32 MPa; peak 6.97 MPa at (89.6, -5, -16)) in case main [FEA: 2,893 quadratic tets, 94 ms; it is not a clean beam, plate or pressure vessel (`keeper.screws` … [more: --detail all]
+  pass  safety_factor(housing) >= 2  (safety_factor(housing) is 2.59 (against PETG yield 37.7 MPa in the peak's direction; peak 14.5 MPa at (55.8, -27.1, 7.6)) in case main [FEA: 8,654 quadratic tets, 277 ms; it is not a clean beam, plate or pressure vessel (`housing.screws` faces several ways: a … [more: --detail all]
+  pass  single_solid(housing, bolt, keeper)  [C0101]
+  pass  min_wall(housing, bolt, keeper) >= 1.6  (min_wall(housing, bolt, keeper) is 2 mm in `bolt` (thinnest of 3 parts; `housing` 2.95 mm, `keeper` 4 mm), between `bar.top` and `slit.opening` near (26.5, -7.1, 7))  [C0201]
+  pass  printable(housing, bolt, keeper)  (`housing` on its +x side needs no support, `bolt` on its +y side needs no support, `keeper` on its +x side needs no support)  [C0108]
+note[N0201] hardware: 4x 4x20 wood screw at `housing.screws`
+note[N0201] hardware: 2x 4x20 wood screw at `keeper.screws`
+note[N0202] bill of materials: make housing (35.2 g PETG, 27.7 cm³), bolt (17 g PETG, 13.4 cm³), keeper (8.3 g PETG, 6.5 cm³); buy 4x 4x20 wood screw (housing … [more: --detail N0202]
+note[N0590] accepted W0577 ("a locked padlock is meant to interlock; its shackle opens to go in"): `padlock` and `housing` are locked together: neither comes … [more: --detail N0590]
+note[N0590] accepted W0570 `bolt` ("the padlock is meant to block the bolt, and the spring arm is meant to bend 1 mm over the second ridge"): `bolt` runs into … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 3 loads, 3 supports; the loads add up to 150 N toward -y
+    force 200 N over keeper.mouth.side(-y) (380 mm², 1 face) toward -y on `keeper`
+    force 150 N over housing.lug.side(-y) (31.8 mm², 1 face) toward -y on `housing`
+    force 200 N over bolt.bar.side(-y) (168 mm², 1 face) toward +y on `bolt`
+    fixed housing.screws on `housing` (425.4 mm², 8 faces, facing -y)
+    fixed keeper.screws on `keeper` (212.7 mm², 4 faces, facing -y)
+    fixed bolt.bar.side(+y) on `bolt` (490.4 mm², 1 face, facing +y)
+
+problems
+error[E0514] bolt.soft: `tab` has no face `side`
+  --> design.weave:77:18
+   |  soft = chamfer edges(tab.top, tab.side), edges(tab.bottom, tab.side) 1
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: side(-x), side(1) (faces -x), round(2), side(-y), side(2) (faces -y), round(3), side(+x), side(3) (faces +x), side(+y), side(4) (faces +y), bottom (faces -z), top (faces +z)
+warning[W0599] the design is a figure (`housing.eye`, `bolt.nose`, `keeper.mouth`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:60:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+   = may only come from `bolt.soft` failing: fix that first, then look at this again
+summarised: the full digest is 14947 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 6 checks pass; first error[E0514] bolt.soft; fix: its faces are: side(-x), side(1) (faces -x), round(2), side(-y), side(2) (faces -y), round(3), side(+x), side(3) (faces +x), side(+y), side(4) (faces +y), botto…; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 57 ms)

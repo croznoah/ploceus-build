@@ -178,7 +178,7 @@ pub(crate) struct Effort {
 /// multigrid setup and the solve of about this many quadratic elements fit the budget, with
 /// time left to refine). Taken of the nominal fine budget, never the time left or a test's
 /// scaled budget, so the first mesh is the same on any machine.
-const FINE_TETS_PER_S: f64 = 6_000.0;
+const FINE_TETS_PER_S: f64 = 10_000.0;
 
 /// The refinement's allowance of work, in tetrahedra over all a run's meshes
 /// (`FeaOptions::work_tets`): what meshes and solves in the nominal budget on a quiet machine.
@@ -510,7 +510,8 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     // 3: a point load keeps the patch of its first mesh as the mesh refines.
     // 4: the schedule no longer depends on the clock (results kept by 3 may have been cut
     //    short by a busy machine).
-    h.bytes(b"ploceus fea 6");
+    // 7: what pulls the layers apart at a clamp's rim is judged like the peak there.
+    h.bytes(b"ploceus fea 7");
     for p in &mesh.positions {
         h.v(*p);
     }
@@ -666,10 +667,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                 FeaError::Mesh(MeshError::Budget { at, .. }) => {
                     let face = at.and_then(|p| face_at(pm, body, &mesh, p));
                     return Failed::Msg(format!(
-                        "FEA of `{}` did not finish within its budget ({} s: {e}){}; give the edges there a larger radius, or a part with fewer small faces",
+                        "FEA of `{}` did not finish within its budget ({} s: {e}){}; {}",
                         pm.name,
                         g(eff.budget.as_secs_f64()),
-                        face.map(|f| format!(": the mesher was still fitting the facets of `{f}`")).unwrap_or_default()
+                        face.as_ref().map(|f| format!(": the mesher was still fitting the facets of `{f}`")).unwrap_or_default(),
+                        plainer_with(pm, case, face.as_slice())
                     ));
                 }
                 _ => {}
