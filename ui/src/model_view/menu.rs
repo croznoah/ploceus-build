@@ -43,8 +43,8 @@ const COMPARE: f32 = 42.0;
 const LEAST: f32 = 120.0;
 /// How long a page takes to slide across.
 const SLIDE: f32 = 0.34;
-/// The gap holding the rule between the printed parts and the references.
-const SEP: f32 = 13.0;
+/// What the hardware, and the references under it, are headed by.
+const SEP: f32 = 34.0;
 
 /// Where the menu is.
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -145,6 +145,8 @@ pub(super) struct Menu {
     /// Where the menu was last clicked: what slides under the pointer there as the card changes is
     /// not pointed at until it moves.
     still: Option<Pos2>,
+    /// The hardware line the pointer is on.
+    pub line: Option<usize>,
 }
 
 impl Menu {
@@ -181,6 +183,8 @@ pub(super) struct Shown<'a> {
     pub t: &'a Theme,
     pub project: &'a Project,
     pub rows: &'a [PartRow],
+    /// What the design buys, and the picture of each.
+    pub hardware: &'a [(crate::hardware::Row, crate::hardware::Picture)],
     pub build: Option<&'a Build>,
     pub previews: &'a HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
     pub hidden: &'a HashSet<&'static str>,
@@ -195,12 +199,14 @@ pub(super) enum Ask {
     Go(Place),
     /// Hide a part, or show it again.
     Eye(&'static str),
+    /// Open what is known of a hardware line, out of its picture here.
+    Details(usize, Rect),
     /// Pick the unit, from a menu here.
     Unit(Pos2),
 }
 
 /// "nuts_front" → "Nuts front".
-pub(super) fn pretty(s: &str) -> String {
+pub(crate) fn pretty(s: &str) -> String {
     let s = s.replace('_', " ");
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
@@ -340,6 +346,7 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, ws: Rect, menu: &mut Menu, open: bool
     }
     let (pointer, clicked) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.primary_clicked()));
     if clicked && pointer.is_some_and(|p| r.contains(p)) {
+        menu.line = None;
         menu.still = pointer;
     } else if menu.still != pointer {
         menu.still = None;
@@ -347,15 +354,19 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, ws: Rect, menu: &mut Menu, open: bool
     (target.filter(|_| menu.still.is_none()), asks)
 }
 
+impl Shown<'_> {
+    /// A reference part that is bought: it is listed as hardware.
+    fn buys(&self, row: &PartRow) -> bool {
+        self.hardware.iter().any(|(h, _)| h.part == Some(row.name))
+    }
+}
+
 /// The list's title, "48 Parts", and what folded it says of those hidden.
 fn list_title(v: &Shown) -> (String, String) {
     let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
-    let refs = v.rows.iter().filter(|r| r.reference).count();
-    let mut title = count(v.rows.len() - refs, "Part");
-    if refs > 0 {
-        title += &format!(" · {}", count(refs, "reference"));
-    }
-    let hidden = v.rows.iter().filter(|r| v.hidden.contains(r.name)).count();
+    // (The hardware and the references are counted where they are listed.)
+    let title = count(v.rows.iter().filter(|r| !r.reference).count(), "Part");
+    let hidden = v.rows.iter().map(|r| r.name).chain(v.hardware.iter().map(|(h, _)| h.key)).filter(|n| v.hidden.contains(n)).count();
     (title, if hidden > 0 { format!(" · {hidden} hidden") } else { String::new() })
 }
 
@@ -438,7 +449,7 @@ impl Page<'_> {
 
         // The magnifier slides to the left end as the field opens; a cross takes its place.
         let right = head.right() - 8.0 - 26.0 - 2.0 - 13.0;
-        if self.v.rows.len() > 1 && self.fold.0 > 0.0 {
+        if self.v.rows.len() + self.v.hardware.len() > 1 && self.fold.0 > 0.0 {
             let mut sui = within(ui, head, "search", self.fold.0);
             let at = pos2(right + (x + 7.0 - right) * ks, cy);
             if searching {
@@ -573,7 +584,74 @@ impl Page<'_> {
         }
     }
 
-    /// Every part, the printed ones first, with the features a search finds under them.
+    /// What a part of the list is, over it, `k` of it there.
+    fn heading(&self, ui: &Ui, (left, right): (f32, f32), y: f32, what: &str, n: usize, k: f32) -> f32 {
+        let (p, t) = (ui.painter(), self.v.t);
+        p.hline(left + 6.0..=right - 6.0, y + 5.0 * k, Stroke::new(1.0, alpha(t.line2, k)));
+        let g = put(p, pos2(left + 6.0, y + SEP * k - 12.0), Align2::LEFT_CENTER, galley(ui, what, sans(12.0, 620), alpha(t.text2, k)));
+        put(p, pos2(g.right() + 6.0, y + SEP * k - 12.0), Align2::LEFT_CENTER, galley(ui, n.to_string(), sans(12.0, 500), alpha(t.muted, k)));
+        y + SEP * k
+    }
+
+    /// What the design buys: pointed at it lights up on the model, clicked it opens.
+    fn hardware(&mut self, ui: &mut Ui, (left, right): (f32, f32), mut y: f32, kept: &[bool], menu: &mut Menu) -> f32 {
+        let (v, t, id) = (self.v, self.v.t, self.id);
+        let ctx = ui.ctx().clone();
+        let Some(k) = widgets::transition_local(&ctx, id.with("hardware"), kept.contains(&true), 0.2, widgets::cubic_out) else { return y };
+        y = self.heading(ui, (left, right), y, "Hardware", v.hardware.len(), k);
+        for ((row, pic), keep) in v.hardware.iter().zip(kept) {
+            let Some(rk) = widgets::transition_local(&ctx, id.with(("row", row.key)), *keep, 0.2, widgets::cubic_out) else { continue };
+            let clip = Rect::from_min_max(pos2(left, y), pos2(right, y + ROW * rk));
+            let mut rui = within(ui, clip, ("row", row.key), widgets::slide_opacity(rk) * rk);
+            let ui = &mut rui;
+            let rr = Rect::from_min_size(clip.min, vec2(clip.width(), ROW));
+            let cy = rr.center().y;
+            // (One that is a reference part is hidden and lit as that.)
+            let name = row.part.unwrap_or(row.key);
+            let off = v.hidden.contains(name);
+            let resp = self.press(ui, rr, id.with(("part", row.key)));
+            let mine = row.part.is_some() && v.lit.is_some_and(|l| Some(l.part) == row.part);
+            let hv = widgets::anim_with(ui, resp.id.with("bg"), resp.hovered() || mine, 0.15, widgets::css_ease);
+            ui.painter().rect_filled(rr.shrink2(vec2(0.0, 1.0)), cr(11.0), alpha(t.accent_bg, hv));
+            if resp.hovered() && !off {
+                match row.part {
+                    Some(p) => self.target = Some(Target::part(p)),
+                    None => menu.line = Some(row.line).filter(|_| row.placed && menu.still.is_none()),
+                }
+            }
+            let thumb = Rect::from_min_size(pos2(rr.left() + 6.0, cy - 15.0), vec2(34.0, 30.0));
+            if resp.clicked() {
+                self.asks.push(Ask::Details(row.line, thumb));
+            }
+            let fade = 1.0 - 0.55 * widgets::anim_with(ui, id.with(("off", row.key)), off, 0.2, widgets::css_ease);
+            match pic {
+                crate::hardware::Picture::Ready(tex) => {
+                    let r = Rect::from_center_size(thumb.center(), super::THUMB);
+                    ui.painter().image(*tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(fade));
+                }
+                _ => icons::paint(ui.painter(), icons::icon(icons::PACKAGE).stroke(1.6), thumb.center(), 18.0, alpha(t.muted, fade)),
+            }
+            let chevron = pos2(rr.right() - 13.0, cy);
+            let mut end = chevron.x - 28.0 - 13.0;
+            if row.placed || row.part.is_some() {
+                self.eye(ui, pos2(chevron.x - 28.0, cy), name);
+            }
+            if row.qty > 1 {
+                end = put(ui.painter(), pos2(end - 4.0, cy), Align2::RIGHT_CENTER, galley(ui, format!("×{}", row.qty), sans(12.5, 520), alpha(t.muted, fade))).left();
+            }
+            let x = rr.left() + 52.0;
+            let g = galley_elide(ui, &row.name, sans(13.5, 560), alpha(t.text, fade), end - 6.0 - x);
+            if g.elided {
+                resp.on_hover_text(&row.name);
+            }
+            put(ui.painter(), pos2(x, cy), Align2::LEFT_CENTER, g);
+            icons::paint(ui.painter(), icons::CHEVRON_RIGHT, chevron, 14.0, lerp_color(t.muted, t.text, hv));
+            y += ROW * rk;
+        }
+        y
+    }
+
+    /// Every part, the printed ones first, then what is bought, then the references, with the features a search finds under them.
     fn list(&mut self, ui: &mut Ui, view: Rect, top: f32, menu: &mut Menu) -> f32 {
         let (v, t, id) = (self.v, self.v.t, self.id);
         let ctx = ui.ctx().clone();
@@ -581,24 +659,29 @@ impl Page<'_> {
         let hit = |s: &str| s.to_lowercase().contains(&query);
         let (left, right) = (view.left() + 8.0, view.right() - 8.0);
         let mut y = top + 6.0;
-        let rows: Vec<&PartRow> = v.rows.iter().filter(|r| !r.reference).chain(v.rows.iter().filter(|r| r.reference)).collect();
+        let rows: Vec<&PartRow> = v.rows.iter().filter(|r| !r.reference).chain(v.rows.iter().filter(|r| r.reference && !v.buys(r))).collect();
         // What the search leaves, by part and by feature.
         let found: Vec<(bool, Vec<bool>)> = rows.iter().map(|r| (hit(&r.label), r.features.iter().map(|f| hit(&pretty(f))).collect())).collect();
         let kept: Vec<bool> = found.iter().map(|(part, features)| *part || features.contains(&true)).collect();
-        let any = |reference: bool| rows.iter().zip(&kept).any(|(r, k)| *k && r.reference == reference);
-        let rule = widgets::transition_local(&ctx, id.with("rule"), any(false) && any(true), 0.2, widgets::cubic_out).unwrap_or(0.0);
-        let mut ruled = rule <= 0.0;
+        let bought: Vec<bool> = v.hardware.iter().map(|(h, _)| hit(&h.name) || hit(&h.words)).collect();
+        let refs = rows.iter().filter(|r| r.reference).count();
+        let any_ref = rows.iter().zip(&kept).any(|(r, k)| *k && r.reference);
+        let rule = widgets::transition_local(&ctx, id.with("rule"), any_ref, 0.2, widgets::cubic_out).unwrap_or(0.0);
+        let mut ruled = false;
+        menu.line = None;
         if self.live && !query.is_empty() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             // Enter opens the first one found, at the feature if it is that.
             if let Some(i) = kept.iter().position(|k| *k) {
                 let feature = if found[i].0 { None } else { found[i].1.iter().position(|f| *f).map(|f| rows[i].features[f].clone()) };
                 self.asks.push(Ask::Go(Place { feature, ..Place::part(rows[i].name) }));
+            } else if let Some(i) = bought.iter().position(|b| *b) {
+                self.asks.push(Ask::Details(v.hardware[i].0.line, Rect::from_center_size(pos2(view.center().x, y + SEP), vec2(34.0, 30.0))));
             }
         }
         for ((row, (by_name, hits)), keep) in rows.iter().zip(&found).zip(&kept) {
             if row.reference && !ruled {
-                ui.painter().hline(left + 6.0..=right - 6.0, y + SEP * rule / 2.0, Stroke::new(1.0, alpha(t.line2, rule)));
-                y += SEP * rule;
+                y = self.hardware(ui, (left, right), y, &bought, menu);
+                y = self.heading(ui, (left, right), y, "References", refs, rule);
                 ruled = true;
             }
             // Rows slide shut as the search leaves them out, and open again.
@@ -661,7 +744,10 @@ impl Page<'_> {
             }
             y += full * fk;
         }
-        if let Some(k) = widgets::transition_local(&ctx, id.with("none"), !kept.contains(&true), 0.2, widgets::cubic_out) {
+        if !ruled {
+            y = self.hardware(ui, (left, right), y, &bought, menu);
+        }
+        if let Some(k) = widgets::transition_local(&ctx, id.with("none"), !kept.contains(&true) && !bought.contains(&true), 0.2, widgets::cubic_out) {
             let g = galley_elide(ui, "No part or feature matches", sans(12.5, 500), alpha(t.muted, k), right - left - 16.0);
             put(ui.painter(), pos2(view.center().x, y + 20.0 * k), Align2::CENTER_CENTER, g);
             y += 40.0 * k;

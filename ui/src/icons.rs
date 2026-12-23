@@ -187,3 +187,10 @@ pub const REDO2: &str = r##"<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5
 
 /// A 3D printer: its frame, and the gantry with the nozzle on it.
 pub const PRINTER_3D: &str = r##"<path d="M2 21h20"/><path d="M5 21V3h14v18"/><path d="M5 8h14"/><path d="M9.5 8v4l2.5 3 2.5-3V8"/>"##;
+
+// Lucide's `diameter`, `move-horizontal`, `move-vertical`, `hash` and `weight` (ISC).
+pub const DIAMETER: &str = r##"<circle cx="19" cy="19" r="2"/><circle cx="5" cy="5" r="2"/><path d="M6.48 3.66a10 10 0 0 1 13.86 13.86"/><path d="m6.41 6.41 11.18 11.18"/><path d="M3.66 6.48a10 10 0 0 0 13.86 13.86"/>"##;
+pub const MOVE_HORIZONTAL: &str = r##"<path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/>"##;
+pub const MOVE_VERTICAL: &str = r##"<path d="M12 2v20"/><path d="m8 18 4 4 4-4"/><path d="m8 6 4-4 4 4"/>"##;
+pub const HASH: &str = r##"<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="m16 3-2 18"/>"##;
+pub const WEIGHT: &str = r##"<circle cx="12" cy="5" r="3"/><path d="M6.5 8a2 2 0 0 0-1.905 1.46L2.1 18.5A2 2 0 0 0 4 21h16a2 2 0 0 0 1.925-2.54L19.4 9.5A2 2 0 0 0 17.48 8Z"/>"##;

@@ -109,6 +109,8 @@ pub struct App {
     pub props_window: Option<crate::properties::Window>,
     pub tutorial: Option<crate::tutorial::TutorialState>,
     pub rename: Option<crate::rename::RenameState>,
+    /// A bought part looked at closely.
+    pub details: Option<crate::hardware::detail::Detail>,
     /// The page behind an open modal, blurred (`::backdrop { backdrop-filter: blur(6px) }`).
     page_blur: crate::backdrop::PageBlur,
     pub toast: Option<Toast>,
@@ -168,6 +170,7 @@ impl App {
             props_window: None,
             tutorial: None,
             rename: None,
+            details: None,
             page_blur: Default::default(),
             toast: None,
             renderer: None,
@@ -490,7 +493,7 @@ impl App {
     }
 
     /// Free everything kept for a model that is no longer shown.
-    fn forget_model(&mut self, kind: data::ModelKind) {
+    pub(crate) fn forget_model(&mut self, kind: data::ModelKind) {
         crate::real::Doc::forget(kind);
         if let Some(r) = &mut self.renderer {
             r.forget(kind);
@@ -1182,7 +1185,7 @@ impl eframe::App for App {
 
         // A modal's backdrop: the page just painted, blurred (only when it changed).
         // (The tour has a plain shadow, no blur.)
-        if self.settings.is_some() || self.rename.is_some() || self.props_window.is_some() {
+        if self.settings.is_some() || self.rename.is_some() || self.props_window.is_some() || self.details.is_some() {
             if let (Some(rs), Some(r)) = (&self.rs, &self.renderer) {
                 self.page_blur.update(ctx, rs, &r.blur, root_layer);
             }
@@ -1205,6 +1208,9 @@ impl eframe::App for App {
         }
         if self.props_window.is_some() {
             crate::properties::window(self, ctx);
+        }
+        if self.details.is_some() {
+            crate::hardware::detail::show(self, ctx);
         }
         if let Some(st) = &mut self.rename {
             match crate::rename::show(ctx, st, &t) {

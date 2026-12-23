@@ -1,4 +1,4 @@
-//! Export ▸ STL, 3MF, STEP, Drawing and Parts list: the same files `ploceus build --stl/--3mf/--step` writes,
+//! Export ▸ STL, 3MF, STEP and Drawing: the same files `ploceus build --stl/--3mf/--step` writes,
 //! and the sheets of `ploceus drawing` as one PDF, made from the editor's text on a worker thread. They go in an
 //! `exports` folder beside the design, named after it; the toast says where.
 
@@ -10,12 +10,11 @@ use ploceus_kernel::threemf::{ThreeMfPart, write_3mf};
 use ploceus_kernel::{MeshParams, tessellate_clean};
 
 /// The formats the kernel writes: name, icon and what it is for.
-pub const FORMATS: [(&str, &str, &str); 5] = [
+pub const FORMATS: [(&str, &str, &str); 4] = [
     ("STL", crate::icons::BOX, "For printing, one file per part"),
     ("3MF", crate::icons::LAYERS, "One slicer plate with every part"),
     ("STEP", crate::icons::FILE_BOX, "Exact solids for any CAD tool"),
     ("Drawing", crate::icons::RULER, "Dimensioned PDF, a page per part"),
-    ("Parts list", crate::icons::FILE_TEXT, "What to buy, as a spreadsheet"),
 ];
 
 /// How many of [`FORMATS`] are of the model itself; the menu sets the rest apart.
@@ -76,18 +75,6 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
     if errors > 0 {
         return Err(format!("Not exported: the build has {errors} error{}, so what failed would be missing. Fix it first.", if errors == 1 { "" } else { "s" }));
     }
-    let title = name(model.design.as_ref(), path);
-    let out = dir.join("exports");
-    let folder = || std::fs::create_dir_all(&out).map_err(|e| format!("Cannot create {}: {e}", out.display()));
-    if format == "Parts list" {
-        if model.hardware.is_empty() {
-            return Err("Nothing to list: this design buys no hardware".into());
-        }
-        folder()?;
-        let f = out.join(format!("{title} parts.csv"));
-        std::fs::write(&f, ploceus_eval::hardware::csv(&model)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
-        return Ok(format!("Exported the parts list to {}", f.display()));
-    }
     // Reference parts stand for things that already exist: not printed, not exported.
     let parts: Vec<(&str, &ploceus_kernel::Body, [f64; 3])> = model
         .parts
@@ -98,8 +85,9 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
     if parts.is_empty() {
         return Err("Nothing to export: no printed part built".into());
     }
-    let name = title;
-    folder()?;
+    let name = name(model.design.as_ref(), path);
+    let out = dir.join("exports");
+    std::fs::create_dir_all(&out).map_err(|e| format!("Cannot create {}: {e}", out.display()))?;
     let n = parts.len();
     let s = if n == 1 { "" } else { "s" };
     match format {
@@ -172,15 +160,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("cube.weave");
         let src = "design cube \"A 1/2in cube\"\npart cube {\n  body = box(10, 10, 10)\n}\n".to_string();
-        let two = format!("{src}part other {{\n  body = box(5, 5, 5) at {{x: 30}}\n}}\nhardware 608 bearing x2\n");
+        let two = format!("{src}part other {{\n  body = box(5, 5, 5) at {{x: 30}}\n}}\n");
         for (f, ..) in super::FORMATS {
-            for (src, buys) in [(&src, false), (&two, true)] {
+            for src in [&src, &two] {
                 let r = super::run(f, src, &path);
-                assert_eq!(r.is_ok(), buys || f != "Parts list", "{f}: {r:?}");
+                assert!(r.is_ok(), "{f}: {r:?}");
             }
         }
-        let list = std::fs::read_to_string(dir.join("exports/A 1 2in cube parts.csv")).unwrap();
-        assert!(list.contains("Ball bearing 608") && list.lines().any(|l| l.starts_with("buy,2,")), "{list}");
         for f in ["A 1 2in cube STL/cube.stl", "A 1 2in cube.3mf", "A 1 2in cube.step", "A 1 2in cube.pdf"] {
             assert!(dir.join("exports").join(f).exists(), "{f}");
         }

@@ -814,7 +814,11 @@ impl Renderer {
                         None if p.reference => (Color32::from_rgb(0x9a, 0xa0, 0xaa), 0.28),
                         None => (crate::models::DEFAULT_COLOR, 1.0),
                     };
-                    let verts = tri_vertices(p, color, alpha);
+                    let mut verts = tri_vertices(p, color, alpha);
+                    for &(f, first, n) in p.faces.iter().filter(|_| !p.look.is_empty()) {
+                        let c = lin(p.look[f as usize], alpha);
+                        verts[first as usize * 3..(first + n) as usize * 3].iter_mut().for_each(|v| v.color = c);
+                    }
                     let meshes: Vec<&models::Mesh> = p.meshes.iter().map(|(m, _)| m).collect();
                     let edges: Vec<LineVertex> = if p.reference {
                         vec![]

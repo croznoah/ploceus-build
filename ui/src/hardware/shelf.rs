@@ -118,6 +118,22 @@ pub fn model(ctx: &egui::Context, design: &str, look: &[(String, String)]) -> Lo
     Load::Building
 }
 
+/// What a feature is made of, by the innermost name `look` has: `body.insert` before `body`.
+fn made_of<'a>(feature: &str, look: &'a [(String, String)]) -> &'a str {
+    let whole = look.iter().find(|l| l.0.is_empty()).map_or("steel", |l| l.1.as_str());
+    feature.rsplit('.').find_map(|n| look.iter().find(|l| l.0 == n)).map_or(whole, |l| l.1.as_str())
+}
+
+/// Colour, roughness and how much of a metal it is.
+fn material(word: &str) -> (u32, f32, f32) {
+    ploceus_eval::catalog::material(word).unwrap_or((0xbfc6d0, 0.32, 0.92))
+}
+
+/// A feature's colour, for the 3D view.
+pub fn color_of(feature: &str, look: &[(String, String)]) -> Color32 {
+    crate::theme::hex(material(made_of(feature, look)).0)
+}
+
 /// Build a design's one part, its faces coloured by what each feature is made of.
 fn build(design: &str, look: &[(String, String)]) -> Option<Model> {
     let model = ploceus_eval::evaluate_in(design, None);
@@ -133,15 +149,13 @@ fn build(design: &str, look: &[(String, String)]) -> Option<Model> {
     let pos: Vec<Vec3> = mesh.positions.iter().map(|p| v(*p)).collect();
     let mut mats: Vec<Mat> = vec![];
     let mut words: Vec<&str> = vec![];
-    let whole = look.iter().find(|l| l.0.is_empty()).map_or("steel", |l| l.1.as_str());
     let of: Vec<usize> = body
         .faces
         .iter()
         .map(|f| {
-            // The innermost feature named: `body.insert` before `body`.
-            let word = f.tag.feature.rsplit('.').find_map(|n| look.iter().find(|l| l.0 == n)).map_or(whole, |l| l.1.as_str());
+            let word = made_of(&f.tag.feature, look);
             words.iter().position(|w| *w == word).unwrap_or_else(|| {
-                let (hex, rough, metal) = ploceus_eval::catalog::material(word).unwrap_or((0xbfc6d0, 0.32, 0.92));
+                let (hex, rough, metal) = material(word);
                 let ch = |s: u32| srgb_to_linear(((hex >> s) & 255) as f32 / 255.0);
                 words.push(word);
                 mats.push(Mat { srgb: crate::theme::hex(hex), color: vec3(ch(16), ch(8), ch(0)), rough, metal });
@@ -173,7 +187,18 @@ fn build(design: &str, look: &[(String, String)]) -> Option<Model> {
 /// The side to see it from at first: long things lie across the card, the rest are seen from
 /// above and to one side.
 pub fn pose(m: &Model) -> Mat3 {
-    let d = m.hi - m.lo;
+    turn(m.hi - m.lo)
+}
+
+/// The same for something of size `d`, from the kernel's axes (z up) to the eye's.
+pub fn side(d: Vec3) -> Mat3 {
+    turn(d) * Y_UP
+}
+
+/// The kernel is z up; the camera is y up.
+const Y_UP: Mat3 = Mat3::from_cols(Vec3::X, vec3(0.0, 0.0, -1.0), Vec3::Y);
+
+fn turn(d: Vec3) -> Mat3 {
     if d.z > 1.6 * d.x.max(d.y) { euler_zxy(0.67, 0.0, 1.04) } else { Mat3::from_rotation_x(0.62) * Mat3::from_rotation_y(-0.6) }
 }
 
@@ -233,8 +258,8 @@ fn shade(n: Vec3, m: &Mat) -> Vec3 {
 
 pub fn render(size: [usize; 2], ppp: f32, model: Option<&Model>, rot: Mat3, bg: Color32) -> ColorImage {
     let [w, h] = size;
-    let bg = bg.to_array().map(|v| v as f32 / 255.0);
-    let mut out = vec![[bg[0], bg[1], bg[2]]; w * h];
+    // (Premultiplied, so a clear background leaves the part and its shadow alone.)
+    let mut out = vec![bg.to_array().map(|v| v as f32 / 255.0); w * h];
     if let Some(model) = model {
         let ss = 2usize;
         let (sw, sh) = (w * ss, h * ss);
@@ -261,17 +286,19 @@ pub fn render(size: [usize; 2], ppp: f32, model: Option<&Model>, rot: Mat3, bg: 
         for k in 0..w * h {
             let sa = shadow[k] * (0x22 as f32 / 255.0);
             let o = &mut out[k];
-            for ch in 0..3 {
-                o[ch] *= 1.0 - sa;
+            for c in &mut o[..3] {
+                *c *= 1.0 - sa;
             }
+            o[3] += sa * (1.0 - o[3]);
             let pa = a_small[k];
             let pc = c_small[k];
             o[0] = o[0] * (1.0 - pa) + pc.x;
             o[1] = o[1] * (1.0 - pa) + pc.y;
             o[2] = o[2] * (1.0 - pa) + pc.z;
+            o[3] = o[3] * (1.0 - pa) + pa;
         }
     }
-    let px: Vec<Color32> = out.iter().map(|c| Color32::from_rgb((c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8)).collect();
+    let px: Vec<Color32> = out.iter().map(|c| Color32::from_rgba_premultiplied((c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8, (c[3] * 255.0).round() as u8)).collect();
     ColorImage::new([w, h], px)
 }
 
@@ -322,8 +349,7 @@ fn box_pass(src: &[f32], w: usize, h: usize, r: i64, horiz: bool) -> Vec<f32> {
 
 /// Z-buffered rasterisation of the model: shaded colour (tone mapped, sRGB) and coverage.
 fn raster(model: &Model, rot: Mat3, w: usize, h: usize) -> (Vec<Vec3>, Vec<f32>) {
-    // The kernel is z up; the camera is y up.
-    let rot = rot * Mat3::from_cols(Vec3::X, vec3(0.0, 0.0, -1.0), Vec3::Y);
+    let rot = rot * Y_UP;
     // Centre on the bounding box, scale its bounding sphere to radius 1.
     let (lo, hi) = (model.lo, model.hi);
     let centre = (lo + hi) / 2.0;

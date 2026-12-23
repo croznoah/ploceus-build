@@ -21,6 +21,8 @@ pub struct ModelPart {
     pub reference: bool,
     /// The colour the design gives it; none draws it in `DEFAULT_COLOR`.
     pub color: Option<egui::Color32>,
+    /// A colour for each face, over the part's (none: all of one).
+    pub look: Vec<egui::Color32>,
     /// (mesh, shade) where shade multiplies the part colour (details like slots are darker).
     pub meshes: Vec<(Mesh, f32)>,
     /// Exact edges (real parts); otherwise feature edges are found from the mesh.
@@ -73,6 +75,7 @@ pub fn build(kind: ModelKind) -> Vec<ModelPart> {
                     name: p.name,
                     reference: p.reference,
                     color: p.color,
+                    look: p.look.clone(),
                     meshes: vec![(Mesh { tris: p.tris.clone(), normals: p.normals.clone() }, 1.0)],
                     edges: Some(p.edges.clone()),
                     faces: p.face_ranges.clone(),

@@ -61,7 +61,7 @@ cargo run --release
 | `model_view/measure.rs` | What a feature, a face or two faces measure (size, area, diameter, distance, angle), and the dimensions drawn on the model |
 | `model_view/reveal.rs` | Which parts to see through so that what the parts menu is on can be seen |
 | `tween.rs`, `assembly.rs` | Timing functions and tweens; the Motion tab's card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
-| `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: what the design buys, as the build checked it, and the catalogue to browse, each part drawn on a worker thread by `hardware/shelf.rs` when it is first seen and kept) |
+| `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: a card for each thing the design buys, drawn on a worker thread by `hardware/shelf.rs` when it is first seen and kept; a click opens it in `hardware/detail.rs`: its sizes, where it goes, and the part in 3D to turn and measure) |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
 | `export.rs` | Export ▸ STL, 3MF, STEP, Drawing: what `ploceus build --stl/--3mf/--step` writes, and the sheets of `ploceus drawing` as one PDF, on a worker thread, into `exports/` beside the design and named after it |
 | `viewer.rs` | wgpu renderer: lighting, edges, bed, section, thumbnails |
@@ -312,7 +312,7 @@ Other hooks:
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
 - Extra `PLOCEUS_ACT` actions: `maximize` (the window) and `bed` (turn the print bed
   on for every design; it is off by default).
-- `tab:hardware` then `catalog:bearing` browses the catalogue for those words; `locate:1` shows the first bought part where it sits in the model.
+- `tab:hardware` then `part-details:0` opens the first bought part; `pick:f3+e0` measures a face and an edge of it. `locate:0` shows it where it sits in the model.
 - Opened files: acts wait until they have built. `joint:lid=60` opens the Motion tab with that joint moved. `tab:hardware` (or `motion`, `simulation`, `code`, `history`) switches the stage tab.
 
 ## Backdrop blur

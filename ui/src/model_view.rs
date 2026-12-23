@@ -3,7 +3,7 @@
 //! (`menu.rs`). Clicking a part opens its page in the menu, with the other parts out of
 //! the way; clicking one of its features there, or a side of it here, measures that.
 
-mod measure;
+pub(crate) mod measure;
 mod menu;
 mod reveal;
 
@@ -19,7 +19,8 @@ use crate::theme::{Theme, alpha, hex, mix, mono, sans};
 use crate::viewer::{self, Camera, RenderOpts};
 use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley, galley_elide, lerp_color, put, theme};
 use measure::{MeasureKey, Measurement, draw_measure, measure, measure_feature};
-use menu::{Ask, Menu, Place, pretty};
+use menu::{Ask, Menu, Place};
+pub(crate) use menu::pretty;
 use reveal::{Look, Target};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -37,7 +38,7 @@ impl Default for Section {
 }
 
 /// Length units: symbol, label, mm per unit, decimals.
-const UNITS: [(&str, &str, f32, usize); 5] = [
+pub(crate) const UNITS: [(&str, &str, f32, usize); 5] = [
     ("mm", "Millimeters", 1.0, 2),
     ("cm", "Centimeters", 10.0, 3),
     ("m", "Meters", 1000.0, 5),
@@ -46,8 +47,10 @@ const UNITS: [(&str, &str, f32, usize); 5] = [
 ];
 
 /// What the parts menu is on: its dimensions and the edges round it, and the faces themselves.
-const ORANGE: Color32 = hex(0xf0802e);
-const PEACH: Color32 = hex(0xffb88a);
+pub(crate) const ORANGE: Color32 = hex(0xf0802e);
+/// A bought part's picture in the parts menu: the thing itself is in the middle of it.
+const THUMB: egui::Vec2 = vec2(53.0, 30.0);
+pub(crate) const PEACH: Color32 = hex(0xffb88a);
 
 #[derive(Default)]
 pub struct ModelState {
@@ -73,7 +76,7 @@ pub struct ModelState {
     home: Option<(Vec3, f32)>,
     /// Designs framed with their parts in view (a file's first build refits).
     pub(crate) framed_parts: HashSet<u32>,
-    unit: usize,
+    pub(crate) unit: usize,
     pub(crate) views: HashMap<u32, viewer::View>,
     pub(crate) framed_for: HashMap<u32, usize>,
     previews: HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
@@ -281,14 +284,14 @@ fn mm(v: f32) -> String {
     if v.abs() >= 100.0 { format!("{v:.1}") } else { format!("{v:.2}") }
 }
 
-fn length_text(d: f32, unit: usize) -> String {
+pub(crate) fn length_text(d: f32, unit: usize) -> String {
     let (sym, _, scale, dec) = UNITS[unit];
     let s = trimmed(if sym == "mm" { mm(d) } else { format!("{:.*}", dec, d / scale) });
     if s == "-0" { "0".into() } else { s }
 }
 
 /// Without the zeros at its end: "7.20" → "7.2", "11.00" → "11".
-fn trimmed(s: String) -> String {
+pub(crate) fn trimmed(s: String) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }
 
@@ -317,7 +320,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         shown: d.shown.and_then(|rev| crate::real::get(ModelKind::File { id: d.id, rev })).is_some_and(|b| b.errors == 0 && d.latest.as_ref().is_none_or(|l| !std::sync::Arc::ptr_eq(l, &b))),
         conflict: d.conflict,
     });
-    let menu_up = app.menu.is_some();
+    let menu_up = app.menu.is_some() || app.details.is_some();
     let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) else { return };
     let st = &mut app.editor.model;
     // (Fading out for another tab, the view stays the one it was.)
@@ -332,6 +335,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         std::mem::swap(&mut st.section, &mut st.aside.1);
     }
     let mut actions = vec![];
+    let bought_rows: Vec<(crate::hardware::Row, crate::hardware::Picture)> = real
+        .as_ref()
+        .map(|b| crate::hardware::rows(b))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| {
+            let pic = app.editor.hardware.picture(&ctx, &r, THUMB, 0.2, Color32::TRANSPARENT);
+            (r, pic)
+        })
+        .collect();
 
     let infos = renderer.parts_info(&rs.device, kind, project.theme);
     let listed = data::parts(kind);
@@ -607,7 +620,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     let has_bought = real.as_deref().is_some_and(crate::hardware::has_placed);
     let bought = match &real {
-        Some(b) if has_bought && !st.no_bought => st.bought.surfaces(&rs.device, &ctx, kind, b, st.spot.map(|s| (s.0, ORANGE))),
+        Some(b) if has_bought && !st.no_bought => {
+            let lit = st.spot.map(|s| s.0).or(st.menu.line.filter(|_| depth == 0 && !motion));
+            st.bought.surfaces(&rs.device, &ctx, kind, b, lit.map(|l| (l, ORANGE)), |i| bought_rows.iter().any(|(r, _)| r.line == i && hidden.contains(r.part.unwrap_or(r.key))))
+        }
         _ => vec![],
     };
     if let (Some((line, true)), Some(b)) = (st.spot, &real) {
@@ -641,7 +657,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing)) {
         st.glide.remove(&project.id);
     }
-    if resp.clicked() || (st.spot.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+    if resp.clicked() || (st.spot.is_some() && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
         st.spot = None;
     }
     view.show(ui, renderer, &rs, ws, &resp, kind, project.theme, o);
@@ -670,7 +686,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let (o, d) = cam.ray(pos - ws.min.to_vec2(), ws.size());
         // (Of the parts left thin while comparing, only what shows past the ones in view.)
         let behind = |n: &str| !alone.is_empty() && !alone.contains(&n);
-        pick(picks, &offsets, &rotations, |n| rows.iter().any(|r| r.name == n && shown(r)), behind, clip, o, d)
+        pick(picks, &offsets, &rotations, |n| rows.iter().any(|r| r.name == n && shown(r)), behind, clip, o, d).map(|(part, face, _)| (part, face))
     });
     if st.hovered != hit {
         st.hovered = hit;
@@ -827,7 +843,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // ------------------------------------------------ the parts menu
     let menu_open = st.menu.open.unwrap_or(st.section.is_none() && ws.width() >= 720.0);
     // It rises (`rise 240ms var(--ease)`), as the editor mounts.
-    let (mut asks, mut unit_menu) = (vec![], None);
+    let (mut asks, mut unit_menu, mut details) = (vec![], None, None);
     if tools == 0.0 || away >= 1.0 {
         st.listed = None;
     } else if has_parts {
@@ -843,6 +859,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             t: &t,
             project: &project,
             rows: &rows,
+            hardware: &bought_rows,
             build: real.as_deref(),
             previews: &st.previews,
             hidden: st.hidden.get(&project.id).unwrap_or(&none),
@@ -876,12 +893,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                     hidden.insert(part);
                 }
             }
+            Ask::Details(line, at) => details = bought_rows.iter().find(|r| r.0.line == line).map(|r| (r.0.clone(), at)),
             Ask::Unit(pos) => {
                 let unit = st.unit;
                 let items = UNITS.iter().enumerate().map(|(i, u)| MenuItem::plain(format!("{} ({})", u.1, u.0)).checked(i == unit)).collect();
                 unit_menu = Some((items, pos));
             }
         }
+    }
+    if let Some((row, at)) = details {
+        crate::hardware::detail::open(app, ui.ctx(), row, at, at);
     }
     if let Some((items, pos)) = unit_menu {
         app.open_custom_menu(ui.ctx(), "length-unit", items, pos, false);
@@ -978,11 +999,11 @@ fn lit_faces(build: Option<&crate::real::Build>, what: &Target) -> Option<Vec<u3
 }
 
 /// A part's triangles for picking and measuring, each mapped to its B-rep face.
-struct PickPart {
-    name: &'static str,
-    reference: bool,
-    tris: Vec<[Vec3; 3]>,
-    face: Vec<u32>,
+pub(crate) struct PickPart {
+    pub name: &'static str,
+    pub reference: bool,
+    pub tris: Vec<[Vec3; 3]>,
+    pub face: Vec<u32>,
 }
 
 fn pick_parts(kind: ModelKind) -> Vec<PickPart> {
@@ -998,10 +1019,10 @@ struct DocStatus {
     conflict: bool,
 }
 
-/// Closest hit of a ray with the shown parts' triangles (section-clipped): the part and the face.
-/// Those `behind` are only hit where no other is.
+/// Closest hit of a ray with the shown parts' triangles (section-clipped): the part, the face and
+/// how far off. Those `behind` are only hit where no other is.
 #[allow(clippy::too_many_arguments)]
-fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'static str, glam::Quat)], shown: impl Fn(&str) -> bool, behind: impl Fn(&str) -> bool, clip: Option<(Vec3, f32)>, o: Vec3, d: Vec3) -> Option<(&'static str, u32)> {
+pub(crate) fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'static str, glam::Quat)], shown: impl Fn(&str) -> bool, behind: impl Fn(&str) -> bool, clip: Option<(Vec3, f32)>, o: Vec3, d: Vec3) -> Option<(&'static str, u32, f32)> {
     let mut best: Option<((bool, bool, f32), (&'static str, u32))> = None;
     for pp in parts.iter().filter(|p| shown(p.name)) {
         let name = &pp.name;
@@ -1043,7 +1064,7 @@ fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'st
             best = Some((rank, (pp.name, pp.face[ti])));
         }
     }
-    best.map(|(_, h)| h)
+    best.map(|((.., dist), (part, face))| (part, face, dist))
 }
 
 // ---------------------------------------------------------------- toolbar
