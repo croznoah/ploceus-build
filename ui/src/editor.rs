@@ -20,6 +20,8 @@ pub struct EditorState {
     pub edges: bool,
     /// Horizontal scroll of the design-tab strip.
     pub strip_scroll: f32,
+    /// The active tab, and the row's width and the tabs', when it was last brought into view.
+    strip_kept: (Option<u32>, f32, f32),
     /// Stage tabs turned off in View (kept between runs).
     pub hidden: std::collections::BTreeSet<String>,
     /// The header menu open last frame, and the one that closed last and when
@@ -118,6 +120,7 @@ impl Default for EditorState {
             tab: "model",
             edges: true,
             strip_scroll: 0.0,
+            strip_kept: (None, 0.0, 0.0),
             hidden: load_hidden(),
             menubar: None,
             menubar_closed: None,
@@ -162,11 +165,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         app.editor.side_open = !app.editor.side_open;
     }
 
-    header(app, ui, Rect::from_min_size(full.min, vec2(full.width(), MENU_H + TABS_H)));
-    let Some(active) = app.active else {
-        return;
-    };
-    app.editor.switch_to(active);
+    menu_bar(app, ui, Rect::from_min_size(full.min, vec2(full.width(), MENU_H)));
 
     // ------------------------------------------------ body
     let body = Rect::from_min_max(pos2(full.left() + INSET, full.top() + MENU_H + TABS_H), pos2(full.right() - INSET, full.bottom() - 12.0));
@@ -186,15 +185,27 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let side_width = side_width(crate::prefs::get().chat_width, body);
     let side_w = if floating { 0.0 } else { side_width * open };
     let split = if floating { 0.0 } else { SPLIT * open };
+    // At the side, the chat reaches up beside the design tabs, level with their tops: they are
+    // over the stage alone.
+    let col = body.with_min_y(full.top() + MENU_H + (TABS_H - TAB_H) / 2.0);
     let (side, gap, stage) = if right {
-        let side = Rect::from_min_max(pos2(body.right() - side_w, body.top()), body.max);
-        let gap = Rect::from_min_max(pos2(side.left() - split, body.top()), pos2(side.left(), body.bottom()));
+        let side = col.with_min_x(col.right() - side_w);
+        let gap = Rect::from_min_max(pos2(side.left() - split, col.top()), side.left_bottom());
         (side, gap, Rect::from_min_max(body.min, pos2(gap.left(), body.bottom())))
     } else {
-        let side = Rect::from_min_size(body.min, vec2(side_w, body.height()));
-        let gap = Rect::from_min_max(pos2(side.right(), body.top()), pos2(side.right() + split, body.bottom()));
+        let side = col.with_max_x(col.left() + side_w);
+        let gap = Rect::from_min_max(side.right_top(), pos2(side.right() + split, col.bottom()));
         (side, gap, Rect::from_min_max(pos2(gap.right(), body.top()), body.max))
     };
+
+    // The tabs row: the open designs, scrolled sideways when they overflow.
+    let strip = Rect::from_min_max(pos2(stage.left() - 3.0, body.top() - TABS_H), pos2(stage.right(), body.top()));
+    chrome::drag_region(ui, strip, "tabs");
+    design_tabs(app, ui, strip);
+    let Some(active) = app.active else {
+        return;
+    };
+    app.editor.switch_to(active);
 
     if side_w > 0.5 {
         // The inner column keeps its width, against the stage, while the panel slides shut.
@@ -369,23 +380,20 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
 /// The header's menus: (key, label).
 const MENUS: [(&str, &str); 4] = [("menu-file", "File"), ("menu-view", "View"), ("menu-export", "Export"), ("menu-help", "Help")];
 
-/// The header's two rows: the menu bar, then the open designs.
+/// The menu bar's height, and the row's of the open designs under it, and one of its tabs'.
 const MENU_H: f32 = 36.0;
 const TABS_H: f32 = 50.0;
+const TAB_H: f32 = 38.0;
 
-fn header(app: &mut App, ui: &mut Ui, rect: Rect) {
+fn menu_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     chrome::drag_region(ui, rect, "editor");
-    // The menu bar on top; the design tabs under it.
     let cy = rect.top() + MENU_H / 2.0 + 2.0;
-    let tabs_row = Rect::from_min_max(pos2(rect.left(), rect.top() + MENU_H), rect.max);
     let p = ui.painter().clone();
     let now = widgets::now(ui);
     shortcuts(app, ui.ctx());
 
-    // Right: the window controls.
-    let wc_left = chrome::window_controls(ui, rect.right() - 14.0, cy);
-    let right = if chrome::is_mac() { rect.right() - 14.0 } else { wc_left - 10.0 };
+    chrome::window_controls(ui, rect.right() - 14.0, cy);
 
     // Left: the menus.
     let mut x = rect.left() + INSET - 4.0;
@@ -461,11 +469,6 @@ fn header(app: &mut App, ui: &mut Ui, rect: Rect) {
             m.items = items;
         }
     }
-
-    // The tabs row: the open designs, scrolled sideways when they overflow.
-    let _ = right;
-    let strip = Rect::from_min_max(pos2(rect.left() + INSET - 3.0, tabs_row.top()), pos2(rect.right() - INSET, tabs_row.bottom()));
-    design_tabs(app, ui, strip);
 }
 
 /// Open header menu `i` under its button. `switching`: another menu was open,
@@ -694,6 +697,15 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         let d = ui.input(|i| if i.smooth_scroll_delta.y.abs() > i.smooth_scroll_delta.x.abs() { i.smooth_scroll_delta.y } else { i.smooth_scroll_delta.x });
         app.editor.strip_scroll -= d;
     }
+    // The active tab comes into view as it is picked, and stays there as the row narrows
+    // or the tabs widen (their titles come as the files load).
+    if app.active.is_some() && app.editor.strip_kept != (app.active, room, total) {
+        app.editor.strip_kept = (app.active, room, total);
+        if let Some(i) = tabs.iter().position(|x| app.active == Some(x.0)) {
+            let left = tabs[..i].iter().map(|x| x.3 + 4.0).sum::<f32>();
+            app.editor.strip_scroll = app.editor.strip_scroll.max(left + tabs[i].3 + 6.0 - room).min(left);
+        }
+    }
     app.editor.strip_scroll = app.editor.strip_scroll.clamp(0.0, max_scroll);
 
     let clip = Rect::from_min_max(pos2(strip.left(), strip.top()), pos2(strip.left() + room.min(total), strip.bottom()));
@@ -705,7 +717,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
     let mut hovered: Vec<bool> = vec![];
     let mut rects = vec![];
     for (id, _, _, w) in &tabs {
-        let r = Rect::from_min_size(pos2(x, cy - 19.0), vec2(*w, 38.0));
+        let r = Rect::from_min_size(pos2(x, cy - TAB_H / 2.0), vec2(*w, TAB_H));
         let resp = cui.interact(r, cui.scope_id().with(("dtab", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         hovered.push(resp.hovered());
         rects.push((r, resp));
@@ -756,6 +768,20 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
             resp.clone().on_hover_text(title.as_str());
         }
     }
+    // More tabs past an end: they fade out towards it.
+    for (more, end, inwards) in [(app.editor.strip_scroll, clip.left(), 1.0), (max_scroll - app.editor.strip_scroll, clip.right(), -1.0)] {
+        let k = (more / 24.0).clamp(0.0, 1.0);
+        if k > 0.0 {
+            let mut mesh = egui::Mesh::default();
+            for (x, a) in [(end, k), (end + 28.0 * inwards, 0.0)] {
+                mesh.colored_vertex(pos2(x, clip.top()), alpha(t.bg1, a));
+                mesh.colored_vertex(pos2(x, clip.bottom()), alpha(t.bg1, a));
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(1, 2, 3);
+            p.add(mesh);
+        }
+    }
     if let Some(id) = close {
         app.navigate(ui.ctx(), crate::app::Nav::CloseTab(id));
     } else if let Some(id) = activate {
@@ -798,7 +824,7 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: boo
     let p = sui.painter().clone();
     p.rect(card, cr(if floating { 17.0 } else { 20.0 }), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
 
-    // The panel holds only the chat; its own header lines up with the stage's tabs.
+    // The panel holds only the chat; its own header is beside the design tabs.
     let body = card.shrink(1.0);
     // `.chat-col`: `show-chat` (from x+12) as it mounts, `show-list` (from x−12)
     // when the chat list opens, `show-chat` again when it closes; 0.22s `--ease`.
