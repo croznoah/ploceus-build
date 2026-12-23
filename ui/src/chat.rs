@@ -2521,6 +2521,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let Some(design) = app.active else { return };
     let now = now(ui.ctx());
     let scene = app.editor.scene.clone();
+    // Nothing built in it yet (while it builds, take it that there will be).
+    let bare = app.docs.get(&design).is_none_or(|d| d.building().is_none() && d.latest.is_some()) && app.current().is_none_or(|p| crate::data::parts(p.model).is_empty());
     let st = &mut app.editor.chat;
     st.advance(now);
     if let Some(r) = st.run.as_ref().filter(|r| !r.live) {
@@ -2598,12 +2600,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(col).id_salt(("chat-col", st.list)));
     cui.set_clip_rect(rect.intersect(ui.clip_rect()));
     cui.set_opacity(ui.opacity() * q.clamp(0.0, 1.0));
-    // 56 tall with 12 padding, as the stage's tab bar, so the two rules line up.
-    let border = 1.0;
-    let bar = Rect::from_min_size(col.min, vec2(col.width(), 56.0));
+    // As tall as the stage's tab bar, so the two rules line up (this one is inside the card's border).
+    let bar = Rect::from_min_size(col.min, vec2(col.width(), crate::editor::HEAD - 1.0));
     let pad = 12.0;
     if st.list {
         let menu_up = st.menu_for;
+        thread_bar(st, &mut cui, bar, design, now);
         if let Some((thread, at)) = overview(st, &mut cui, col, bar, pad, design, now) {
             let busy = st.running_in(design, Some(thread));
             st.menu_for = Some((design, thread));
@@ -2622,31 +2624,39 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let current = st.design(design).current;
         st.open_chat(design, current);
         let body = Rect::from_min_max(pos2(col.left(), bar.bottom()), col.max);
-        chat_body(st, &mut cui, body, design, now);
-        thread_bar(st, &mut cui, bar, pad, border, design, now);
+        chat_body(st, &mut cui, body, design, bare, now);
+        thread_bar(st, &mut cui, bar, design, now);
     }
 }
 
-/// The chat's header, 56 tall like the stage's tab bar beside it (the two rules
-/// line up): a back arrow to the list of chats, the chat's title, and Ploceus's
-/// working dots on the right while it works in another chat of this design.
-#[allow(clippy::too_many_arguments)]
-fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, pad: f32, border: f32, design: u32, now: f64) {
+/// The chat's header: the Ploceus mark, the chat's title, and on the right the
+/// list of chats and a new chat, with Ploceus's working dots before them while it works in
+/// another chat of this design.
+fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, design: u32, now: f64) {
     let t = theme(ui.ctx());
     let p = ui.painter().clone();
-    widgets::hline(&p, bar.left(), bar.right(), bar.bottom() - 0.5, alpha(t.line, border));
+    widgets::hline(&p, bar.left(), bar.right(), bar.bottom() - 0.5, t.line);
     let cy = bar.center().y;
+    let list = st.list;
     let d = st.design(design);
     let current = d.current;
-    let title = current.and_then(|id| d.threads.iter().find(|t| t.id == id)).map(|t| t.title.clone()).unwrap_or_else(|| "New chat".into());
+    let title = current.and_then(|id| d.threads.iter().find(|t| t.id == id)).map(|t| t.title.clone()).filter(|_| !list).unwrap_or_else(|| if list { "Chats" } else { "Chat" }.into());
+    icons::mono_mark(&p, Rect::from_center_size(pos2(bar.left() + 20.0 + 11.0, cy), vec2(22.0, 22.0)), t.text);
 
-    let back = widgets::IconBtn::new(ic(icons::ARROW_LEFT, 16.0)).ghost().size(30.0).icon_size(16.0).show(ui, pos2(bar.left() + pad + 15.0, cy), "chat-back").on_hover_text("All chats in this design");
-    if back.clicked() {
-        st.list = true;
+    let button = |ui: &mut Ui, x: f32, icon: &'static str, salt: &str, tip: &str| {
+        widgets::IconBtn::new(ic(icon, 17.0)).ghost().size(32.0).icon_size(17.0).show(ui, pos2(x, cy), salt).on_hover_text(tip)
+    };
+    let x = bar.right() - 14.0 - 16.0;
+    if button(ui, x, icons::SQUARE_PEN, "chat-new", "New chat").clicked() {
+        st.design(design).current = None;
+        st.list = false;
+    }
+    if button(ui, x - 36.0, icons::HISTORY, "chat-list", if list { "Back to the chat" } else { "All chats in this design" }).clicked() {
+        st.list = !list;
     }
 
     // Right: the working dots when Ploceus works in another chat.
-    let mut right = bar.right() - pad - 4.0;
+    let mut right = x - 36.0 - 16.0 - 8.0;
     let live = st.running_in(design, current);
     let others = !live && st.run.as_ref().is_some_and(|r| r.design == design);
     if let Some(born) = appear(&mut st.seen, "busy".into(), others, now) {
@@ -2662,7 +2672,7 @@ fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, pad: f32, border: f32,
     }
 
     // The title cross-fades in when it changes (a new chat gets its name).
-    let x = bar.left() + pad + 30.0 + 8.0;
+    let x = bar.left() + 20.0 + 22.0 + 10.0;
     let born = appear(&mut st.seen, format!("title-{title}"), true, now).unwrap_or(now);
     let q = played(ui.ctx(), born, 0.3, EASE);
     let mut tp = p.clone();
@@ -2672,7 +2682,7 @@ fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, pad: f32, border: f32,
     let _ = ui.interact(r, gid(("chat-title", design, current)), Sense::hover()).on_hover_text(&title);
 }
 
-/// The list of this design's chats: a long New chat button, then a row for each, the last used
+/// The list of this design's chats: a row for each, the last used
 /// first: its title on one line and how long ago that was, or Ploceus's working dots while it works
 /// there. The open chat is highlighted; rows rise in on mount. Returns the chat right clicked, and where.
 #[allow(clippy::too_many_arguments)]
@@ -2681,12 +2691,6 @@ fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, de
     let mut threads: Vec<(u64, String, Option<i64>)> = st.design(design).threads.iter().filter(|t| !t.items.is_empty()).map(|t| (t.id, t.title.replace('\n', " "), t.used)).collect();
     threads.sort_by_key(|(id, _, used)| std::cmp::Reverse((used.unwrap_or(i64::MAX), *id)));
     let current = st.design(design).current;
-
-    let new = widgets::Pill::new("New chat").icon(ic(icons::SQUARE_PEN, 15.0)).icon_size(15.0).height(36.0).font(sans(13.5, 600));
-    if new.show_in(ui, Rect::from_center_size(bar.center(), vec2(bar.width() - 2.0 * pad, 36.0))).clicked() {
-        st.design(design).current = None;
-        st.list = false;
-    }
 
     let list = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
     let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("chat-list"));
@@ -2704,7 +2708,7 @@ fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, de
         let top = ui.max_rect().top();
         let (x0, w) = (list.left() + pad, list.width() - 2.0 * pad);
         let p = ui.painter().clone();
-        let mut y = top + 2.0;
+        let mut y = top + 10.0;
         if threads.is_empty() {
             let c = pos2(list.center().x, top + list.height() * 0.38);
             p.circle_filled(c - vec2(0.0, 34.0), 22.0, t.bg2);
@@ -2938,19 +2942,18 @@ fn seg_gap(items: &[Item], prev: &Seg, cur: &Seg) -> f32 {
     }
 }
 
-fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, now: f64) {
+fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, bare: bool, now: f64) {
     let t = theme(ui.ctx());
     let d = st.design(design);
     let current = d.current;
     let items: Vec<Item> = current.and_then(|id| d.threads.iter().find(|t| t.id == id)).map(|t| t.items.clone()).unwrap_or_default();
-    let recent = d.threads.iter().filter(|t| !t.items.is_empty() && Some(t.id) != current).count();
     let running = st.running_in(design, current);
 
     let empty = items.is_empty() && !running;
     if let Some(born) = appear(&mut st.seen, "empty".into(), empty, now) {
         appear(&mut st.seen, "status".into(), false, now);
         appear(&mut st.seen, "jump".into(), false, now);
-        empty_state(st, ui, body, recent, born);
+        empty_state(st, ui, body, bare, born);
         return;
     }
 
@@ -3017,6 +3020,8 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, now: f64)
         y += 16.0;
         ui.allocate_rect(Rect::from_min_max(pos2(body.left(), top), pos2(body.right(), y)), Sense::hover());
     });
+    // The chat fades out towards the composer under it.
+    fade(ui.painter(), Rect::from_min_max(pos2(body.left(), body.bottom() - 16.0), body.max), t.bg, false);
     // Jump to the bottom when scrolled up: pops in, gone at once at the bottom.
     st.scroll = (out.state.clamped_offset().y, (out.content_size.y - out.inner_rect.height()).max(0.0));
     let pinned = out.content_size.y - out.state.clamped_offset().y - out.inner_rect.height() < 80.0;
@@ -3039,45 +3044,59 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, now: f64)
     }
 }
 
-/// `.empty`: "What are we building?", centred in the column; rise .5s --ease.
-fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, recent: usize, born: f64) {
+/// What a new chat about a design offers to ask: icon, label, and what goes in the composer.
+const ASKS: [(&str, &str, &str); 3] = [
+    (icons::BOX, "Explain how this works", "Explain how this design works: what each part does and how they fit together."),
+    (icons::MOVE_HORIZONTAL, "Show key dimensions", "List this design's key dimensions and what each one has to fit."),
+    (icons::LIST_CHECKS, "Check for design issues", "Check this design for issues: fit, strength, collisions and printing."),
+];
+
+/// A chat with nothing in it, over the composer: the bird, a question and, once the design has
+/// parts (it isn't `bare`), some things to ask about it. Rise .5s --ease.
+fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f64) {
+    const ROW: f32 = 39.0;
+    const MARK: f32 = 56.0;
+    const HEAD: f32 = 30.0;
     let t = theme(ui.ctx());
-    let mut p = ui.painter().clone();
-    let vh5 = ui.ctx().content_rect().height() * 0.05;
-    let area = Rect::from_min_max(pos2(body.left() + 18.0, body.top() + 18.0 + 20.0), pos2(body.right() - 18.0, body.bottom() - 12.0 - vh5));
     let q = played(ui.ctx(), born, 0.5, EASE);
-    p.multiply_opacity(q.clamp(0.0, 1.0));
-    let pw = 310.0f32.min(area.width());
-    let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, pw, 21.75);
-    let ph = para.size().y;
-    // The mono bird above the heading.
-    const MARK: f32 = 64.0;
-    const MARK_GAP: f32 = 30.0;
-    let total = MARK + MARK_GAP + 30.0 + 6.0 + ph + if recent > 0 { 18.0 + 34.0 } else { 0.0 };
-    let cx = area.center().x;
     let rise = (1.0 - q) * 8.0;
-    let mut y = (area.center().y - total / 2.0).max(area.top());
-    icons::mono_mark(&p, Rect::from_min_size(pos2(cx - MARK / 2.0, y + rise), vec2(MARK, MARK)), t.text);
-    y += MARK + MARK_GAP;
-    put(&p, pos2(cx, y + 15.0 + rise), Align2::CENTER_CENTER, galley_ls(ui, "What are we building?", sans(20.0, 560), t.text, -0.3 / 20.0));
-    y += 30.0 + 6.0;
-    put(&p, pos2(cx, y + rise), Align2::CENTER_TOP, para);
-    y += ph;
-    if recent > 0 {
-        y += 18.0;
-        let font = sans(13.0, 560);
-        let w = 14.0 + 15.0 + 7.0 + widgets::text_width(ui, "Recent chats", font.clone()) + 14.0;
-        let r = Rect::from_min_size(pos2(cx - w / 2.0, y), vec2(w, 34.0));
-        let resp = widgets::click_area(ui, r, "recent-chats");
+    let mut p = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
+    p.multiply_opacity(q.clamp(0.0, 1.0));
+    let left = body.left() + 25.0;
+    let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, body.right() - 25.0 - left, 21.75);
+    let below = if bare { 6.0 + para.size().y + 8.0 } else { 12.0 + ROW * ASKS.len() as f32 };
+    let mut y = body.bottom() - 12.0 - below - HEAD;
+    if y - 22.0 - MARK > body.top() + 12.0 {
+        icons::mono_mark(&p, Rect::from_min_size(pos2(left, y - 22.0 - MARK + rise), vec2(MARK, MARK)), t.text);
+    }
+    let head = if bare { "What are we building?" } else { "How can I help?" };
+    put(&p, pos2(left, y + HEAD / 2.0 + rise), Align2::LEFT_CENTER, galley_ls(ui, head, sans(22.0, 650), t.text, -0.4 / 22.0));
+    y += HEAD;
+    if bare {
+        put(&p, pos2(left, y + 6.0 + rise), Align2::LEFT_TOP, para);
+        return;
+    }
+    y += 12.0;
+    for (icon, label, prompt) in ASKS {
+        let r = Rect::from_min_max(pos2(body.left() + 12.0, y), pos2(body.right() - 12.0, y + ROW));
+        let resp = widgets::click_area(ui, r, ("ask", label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
         let h = tb(ui, resp.id.with("hover"), resp.hovered(), 0.15, CSS_EASE);
         let r = r.translate(vec2(0.0, rise));
-        p.rect(r, cr(17.0), alpha(t.bg1, h), Stroke::new(1.0, t.line2), StrokeKind::Inside);
-        let fg = lerp_color(t.text2, t.text, h);
-        paint(&p, icons::HISTORY, pos2(r.left() + 14.0 + 7.5, r.center().y), 15.0, fg);
-        put(&p, pos2(r.left() + 14.0 + 15.0 + 7.0, r.center().y), Align2::LEFT_CENTER, galley(ui, "Recent chats", font, fg));
+        p.rect_filled(r.shrink2(vec2(0.0, 1.0)), cr(12.0), alpha(t.bg2, h));
+        let cy = r.center().y;
+        paint(&p, icon, pos2(left + 8.5, cy), 17.0, lerp_color(t.muted, t.text, h));
+        put(&p, pos2(left + 29.0, cy), Align2::LEFT_CENTER, galley(ui, label, sans(14.5, 500), lerp_color(t.text2, t.text, 0.6 + 0.4 * h)));
+        paint(&p, icons::ARROW_UP_RIGHT, pos2(body.right() - 33.0, cy), 15.0, lerp_color(t.muted, t.text, h));
         if resp.clicked() {
-            st.list = true;
+            // (Another of these, picked before, makes way.)
+            if ASKS.iter().any(|a| a.2 == st.text) {
+                st.text.clear();
+            }
+            st.suggest(prompt);
+            ui.ctx().memory_mut(|m| m.request_focus(gid("composer-text")));
         }
+        y += ROW;
     }
 }
 
@@ -4067,11 +4086,13 @@ const TA_FONT: f32 = PROSE;
 const TA_LINE: f32 = (PROSE * PROSE_LH).round();
 /// The row of controls under the input box.
 const CONTROLS: f32 = 32.0;
+/// From the box's edge to its controls, inside its border.
+const BOX_PAD: f32 = 10.0;
 const SEND: f32 = 30.0;
 /// The box's corners.
-const BOX_R: f32 = 14.0;
+const BOX_R: f32 = 18.0;
 /// From the box's left edge to its text: the plus button and the room around it.
-const TEXT_X: f32 = 1.0 + 8.0 + SEND + 6.0;
+const TEXT_X: f32 = 16.0;
 
 fn text_layout(ui: &Ui, text: &str, color: Color32, wrap: f32) -> Arc<Galley> {
     let mut job = LayoutJob::default();
@@ -4080,16 +4101,16 @@ fn text_layout(ui: &Ui, text: &str, color: Color32, wrap: f32) -> Arc<Galley> {
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
-/// The text's width inside a box `width` wide: between the plus and send buttons.
+/// The text's width inside a box `width` wide.
 fn ta_width(width: f32) -> f32 {
-    width - TEXT_X - 8.0 - SEND - 8.0 - 1.0
+    width - 2.0 * TEXT_X
 }
 
-/// The textarea's height: its rows plus 6px padding above and below, 34..240.
+/// The textarea's height: its rows (room for two at least) plus 6px padding above and below, up to 240.
 fn textarea_height(ui: &Ui, text: &str, width: f32) -> f32 {
     let g = text_layout(ui, text, Color32::WHITE, ta_width(width));
-    let rows = g.rows.len().max(1) as f32;
-    (rows * TA_LINE + 12.0).clamp(34.0, 240.0)
+    let rows = g.rows.len().max(2) as f32;
+    (rows * TA_LINE + 12.0).min(240.0)
 }
 
 /// The title of the chat Ploceus works in, when that is not the shown one.
@@ -4101,20 +4122,20 @@ fn busy_elsewhere(st: &ChatState, design: u32) -> Option<String> {
 
 const BANNER: f32 = 36.0;
 
-fn box_height(app: &App, ui: &Ui, width: f32) -> f32 {
+/// Height the composer needs at `width`: it grows with its text.
+pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
     let st = &app.editor.chat;
     let banner = if app.active.is_some_and(|d| busy_elsewhere(st, d).is_some()) { BANNER } else { 0.0 };
-    app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 8.0 + textarea_height(ui, &st.text, width) + 8.0 + 1.0
+    app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 6.0 + textarea_height(ui, &st.text, width) + CONTROLS + BOX_PAD + 1.0
 }
 
-/// Height the composer needs at `width`: the input box (it grows with its
-/// text) and the controls under it.
-pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
-    box_height(app, ui, width) + 4.0 + CONTROLS
+/// What the composer's box, and the card that rises from behind it, are filled with.
+fn box_fill(t: &Theme) -> Color32 {
+    if t.dark { t.bg2 } else { t.surface }
 }
 
-/// The composer under the side panel, filling `rect`: a rounded input box with
-/// plus and send inside it, and a quiet row of controls below. Plus slides a card up
+/// The composer in the foot of the side card, filling `rect`: a rounded box with the text, and
+/// under it plus, the model, the context ring and send. Plus slides a card up
 /// from behind the box, which squares its top corners to meet it.
 pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
@@ -4124,14 +4145,12 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     // Capture is available for designs with a rendered model.
     let can_capture = !crate::data::parts(kind).is_empty();
     let scene = app.editor.scene.clone();
-    let box_h = box_height(app, ui, rect.width());
     let file = app.current().and_then(|p| p.file.clone());
     let st = &mut app.editor.chat;
     let elsewhere = busy_elsewhere(st, design);
     let d = st.design(design);
     let current = d.current;
     let has_timeline = current.is_some_and(|id| d.threads.iter().any(|t| t.id == id && !t.items.is_empty()));
-    let thread_count = d.threads.len() + usize::from(current.is_none());
     let steering = st.running_in(design, current);
     st.paths.insert(design, file.clone());
     if let Some((id, send)) = st.queued_act.take()
@@ -4152,15 +4171,15 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     } else if elsewhere.is_some() {
         "Wait for Ploceus to finish in the other chat"
     } else if !has_timeline {
-        if thread_count > 1 { "Start a new conversation about this design" } else { "Describe a part or paste a link" }
+        if can_capture { "Ask or describe a change…" } else { "Describe a part or paste a link" }
     } else {
-        "Describe a change or ask a question"
+        "Ask or describe a change…"
     };
 
     let p = ui.painter().clone();
     let id = gid("composer-text");
     let focused = ui.ctx().memory(|m| m.has_focus(id));
-    let boxr = Rect::from_min_size(rect.min, vec2(rect.width(), box_h));
+    let boxr = rect;
     // The box: its border darkens with focus and takes the user colour while steering.
     let border = tc(ui, id.with("border"), if steering { mix(t.text, 0.35, t.line2) } else if focused { mix(t.text, 0.3, t.line2) } else { t.line2 }, 0.2, EASE);
     let lift = tb(ui, id.with("lift"), focused, 0.25, EASE);
@@ -4176,9 +4195,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     widgets::shadows(&p, boxr, box_r, &sh);
     if rise > 0.0 {
         // (Its foot, behind the box's corners while they turn; the rest is drawn over the chat.)
-        p.with_clip_rect(p.clip_rect().intersect(boxr)).rect(card, corners(true, false, BOX_R as u8), t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
+        p.with_clip_rect(p.clip_rect().intersect(boxr)).rect(card, corners(true, false, BOX_R as u8), box_fill(&t), Stroke::new(1.0, border), StrokeKind::Inside);
     }
-    p.rect(boxr, box_r, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
+    p.rect(boxr, box_r, box_fill(&t), Stroke::new(1.0, border), StrokeKind::Inside);
     // A click on the box's empty space focuses the text.
     let card_resp = ui.interact(boxr, id.with("card"), Sense::click());
     if card_resp.clicked() {
@@ -4275,9 +4294,8 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     } else {
         placeholder
     };
-    // The text: padding 6px 10px inside the box's 8px.
     let ta_h = textarea_height(ui, &st.text, rect.width());
-    let inner = Rect::from_min_size(pos2(boxr.left() + TEXT_X, top + 8.0 + 6.0), vec2(ta_width(rect.width()), ta_h - 12.0));
+    let inner = Rect::from_min_size(pos2(boxr.left() + TEXT_X, top + 6.0 + 6.0), vec2(ta_width(rect.width()), ta_h - 12.0));
     if card_resp.hovered() && ui.ctx().pointer_hover_pos().is_some_and(|q| inner.expand(6.0).contains(q)) {
         ui.ctx().set_cursor_icon(CursorIcon::Text);
     }
@@ -4309,7 +4327,8 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // Send, in the box's bottom right corner. While Ploceus works it turns into
     // Stop, or Steer once there's text. Each state pops in as it takes over.
-    let send_c = pos2(boxr.right() - 1.0 - 8.0 - SEND / 2.0, boxr.bottom() - 1.0 - 8.0 - 17.0);
+    let cy = boxr.bottom() - 1.0 - BOX_PAD - CONTROLS / 2.0;
+    let send_c = pos2(boxr.right() - 1.0 - BOX_PAD - SEND / 2.0, cy);
     let send_r = Rect::from_center_size(send_c, vec2(SEND, SEND));
     let has_text = attached || !st.text.trim().is_empty();
     let can_send = has_text && !pending && elsewhere.is_none() && !st.capturing();
@@ -4330,9 +4349,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     });
     let live = mode == "stop" || can_send;
     let (bg, fg) = match mode {
-        "stop" => (if resp.hovered() { t.bg3 } else { t.bg2 }, t.text),
+        "stop" => (if resp.hovered() { t.line2 } else { t.bg3 }, t.text),
         _ if can_send => (if resp.hovered() { t.accent_hover } else { t.accent }, t.on_accent),
-        _ => (t.bg2, t.muted),
+        _ => (t.bg3, t.muted),
     };
     let bg = tc(ui, id.with("send-bg"), bg, 0.2, EASE);
     let fg = tc(ui, id.with("send-fg"), fg, 0.2, EASE);
@@ -4362,9 +4381,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    // The controls under the box: the model, its effort and the context ring.
-    let cy = boxr.bottom() + 4.0 + CONTROLS / 2.0;
-    let right = rect.right() - 4.0;
+    // The rest of the row: plus, the model with its effort, and the context ring by send.
     let ghost = |ui: &mut Ui, c: Pos2, size: f32, salt: &str, enabled: bool, active: bool| -> (egui::Response, Color32, Color32) {
         let r = Rect::from_center_size(c, vec2(size, size));
         let resp = ui.interact(r, id.with(salt), if enabled { Sense::click() } else { Sense::hover() });
@@ -4376,18 +4393,19 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         (resp, bg, fg)
     };
 
-    // Plus, in the box at the left, halfway down the text: opens the card, and turns into a
+    // Plus, at the left: opens the card, and turns into a
     // cross that closes it (or leaves the screenshot being taken).
-    let plus = pos2(boxr.left() + 1.0 + 8.0 + SEND / 2.0, boxr.bottom() - 1.0 - 8.0 - ta_h / 2.0);
+    let plus = pos2(boxr.left() + 1.0 + BOX_PAD + SEND / 2.0, cy);
     let capturing = st.capturing();
     let lit = st.attach || capturing;
     let (add, bg, fg) = ghost(ui, plus, SEND, "attach", !steering && !pending, lit);
+    p.circle(plus, SEND / 2.0 - 0.5, mix(t.bg3, 0.4, box_fill(&t)), Stroke::new(1.0, t.line2));
     p.circle_filled(plus, SEND / 2.0, bg);
     let turn = tween(ui.ctx(), id.with("attach-turn"), if lit { 1.0 } else { 0.0 }, 0.3, 0.0, SPRING);
     if pending {
         widgets::spinner(ui, plus, 16., t.muted);
     } else {
-        icons::paint_rotated(&p, icons::PLUS, plus, 20., fg, turn * std::f32::consts::FRAC_PI_4);
+        icons::paint_rotated(&p, icons::PLUS, plus, 17., fg, turn * std::f32::consts::FRAC_PI_4);
     }
     let plus_r = add.rect;
     let add = if st.attach { add } else { add.on_hover_text(if capturing { "Cancel screenshot" } else if steering { "Add files after this turn" } else { "Add files or a screenshot" }) };
@@ -4399,10 +4417,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
             (st.picker, st.context) = (None, None);
         }
     }
-    let hint_x = boxr.left() + 14.0;
 
     // Context ring: a 16px ring whose fill and hue follow how full it is.
-    let meter_c = pos2(right - 14.0, cy);
+    let meter_c = pos2(send_r.left() - 6.0 - 14.0, cy);
     let window = st.providers.of(&st.model).window;
     let used: f32 = context_parts(st, design, current).iter().sum();
     let share = (used / window).min(1.0);
@@ -4426,14 +4443,20 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let nf = sans(13.0, 520);
     let shown_label = st.model_label();
     let ng = galley(ui, shown_label.clone(), nf.clone(), t.text2);
-    let eg = galley(ui, st.effort_now().map(|e| effort_name(&e)).unwrap_or_default(), sans(13.0, 450), t.muted);
-    let tw = 9.0 + ng.size().x + 6.0 + eg.size().x + 4.0 + 12.0 + 7.0;
-    let trig = Rect::from_min_size(pos2(mr.left() - 4.0 - tw, cy - 14.0), vec2(tw, 28.0));
+    let effort = |ui: &Ui, e: String| galley(ui, e, sans(13.0, 450), t.muted);
+    let mut eg = effort(ui, st.effort_now().map(|e| effort_name(&e)).unwrap_or_default());
+    let tx = plus_r.right() + 5.0;
+    let wide = |eg: &Galley| 9.0 + ng.size().x + if eg.size().x > 0.0 { 6.0 + eg.size().x } else { 0.0 } + 4.0 + 12.0 + 7.0;
+    // (With a long model name in a narrow chat there is no room for the effort.)
+    if tx + wide(&eg) > mr.left() - 4.0 {
+        eg = effort(ui, String::new());
+    }
+    let trig = Rect::from_min_size(pos2(tx, cy - 14.0), vec2(wide(&eg).min(mr.left() - 4.0 - tx), 28.0));
     let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
     let th = tb(ui, tresp.id.with("hover"), tresp.hovered() || st.picker.is_some(), 0.15, EASE);
     p.rect_filled(trig, cr(14.0), alpha(t.bg3, th));
     let nr = put(&p, pos2(trig.left() + 9.0, cy), Align2::LEFT_CENTER, galley(ui, shown_label, nf, lerp_color(t.text2, t.text, th)));
-    let er = put(&p, pos2(nr.right() + 6.0, cy), Align2::LEFT_CENTER, eg);
+    let er = if eg.size().x > 0.0 { put(&p, pos2(nr.right() + 6.0, cy), Align2::LEFT_CENTER, eg) } else { nr };
     let open_k = tb(ui, tresp.id.with("open"), st.picker.is_some(), 0.22, EASE);
     paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 4.0 + 6.0, cy), 14.0, t.muted, open_k * std::f32::consts::PI);
     if tresp.clicked() {
@@ -4446,7 +4469,8 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         let q = played(ui.ctx(), born, 0.3, EASE);
         let hint = if has_text && queues { "Enter to queue" } else if has_text { "Enter to steer" } else { "Esc to stop" };
         let g = galley(ui, hint, sans(12.0, 450), t.muted);
-        if hint_x + g.size().x < trig.left() - 8.0 {
+        let hint_x = trig.right() + 6.0;
+        if hint_x + g.size().x < mr.left() - 6.0 {
             let mut hp = p.clone();
             hp.multiply_opacity(q.clamp(0.0, 1.0));
             put(&hp, pos2(hint_x + 4.0 * (1.0 - q), cy), Align2::LEFT_CENTER, g);
@@ -4543,7 +4567,7 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
         let p = ui.painter().clone();
         let round = corners(true, false, BOX_R as u8);
         widgets::shadows(&p, card, round, &t.shadow_sm());
-        p.rect(card, round, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
+        p.rect(card, round, box_fill(t), Stroke::new(1.0, border), StrokeKind::Inside);
         let tiles = [
             (icons::UPLOAD, "Upload files", true, Attach::Files),
             (icons::SCREENSHOT, "Take a screenshot", can_capture, Attach::Screenshot),

@@ -144,6 +144,11 @@ impl Theme {
         }
     }
 
+    /// The editor's page, behind the cards: a step darker than they are in both themes.
+    pub fn page(&self) -> Color32 {
+        if self.dark { hex(0x181818) } else { self.bg1 }
+    }
+
     /// `--shadow-sm`
     pub fn shadow_sm(&self) -> Vec<Shadow> {
         if self.dark {

@@ -92,7 +92,7 @@ const LESSONS: [Lesson; 8] = [
         tab: "Export",
         icon: icons::DOWNLOAD,
         title: "From model to workshop",
-        text: "Press M and pick two points to check a distance. Review the checks in chat, then use Export for STL, 3MF or STEP files, or a drawing.",
+        text: "Press M and pick two points to check a distance. Review the checks in chat, then use Export, in the menu at the top right, for STL, 3MF or STEP files, or a drawing.",
         prompt: "Add tolerances for the bearing seat and put the mounting hole dimensions on the drawing.",
     },
 ];

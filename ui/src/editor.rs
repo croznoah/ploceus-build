@@ -1,5 +1,5 @@
-//! The editor (`Editor.svelte` + `Panel.svelte`): a header with the open design
-//! tabs and actions, the side card (the chat) with the composer under it, a
+//! The editor (`Editor.svelte` + `Panel.svelte`): a row with the chat's toggle, the open
+//! design tabs and the menu, the side card (the chat, with the composer in its foot), a
 //! resizable divider, and the stage card (Model, Hardware, Checks, Browser,
 //! Files, History, Properties).
 
@@ -9,7 +9,7 @@ use crate::prefs::ChatPosition;
 use crate::app::App;
 use crate::icons;
 use crate::theme::{alpha, mix, sans};
-use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley_elide, lerp_color, put, theme};
+use crate::widgets::{self, IconBtn, MenuItem, SegOpt, anim, cr, galley_elide, lerp_color, put, theme};
 use crate::{browser, chat, chrome, code, hardware, history, model_view, properties, simulation};
 
 pub struct EditorState {
@@ -24,14 +24,12 @@ pub struct EditorState {
     strip_kept: (Option<u32>, f32, f32),
     /// Stage tabs turned off in View (kept between runs).
     pub hidden: std::collections::BTreeSet<String>,
-    /// The header menu open last frame, and the one that closed last and when
+    /// The top row's menu open last frame, and the one that closed last and when
     /// (the press that closed a menu doesn't open it again).
     menubar: Option<&'static str>,
     menubar_closed: Option<(&'static str, f64)>,
-    /// The header menu the highlight was last on (it fades out there).
-    menubar_hl: usize,
-    /// A header menu to open (`PLOCEUS_ACT=menu:1` or `menu:0.8` with a submenu).
-    menu_req: Option<(usize, Option<usize>)>,
+    /// The menu is to be opened (`PLOCEUS_ACT=menu`, or `menu:8` with an item's submenu).
+    menu_req: Option<Option<usize>>,
     /// The agent has used the browser this run (its tab came up then).
     browser_used: bool,
     pub chat: chat::ChatState,
@@ -124,7 +122,6 @@ impl Default for EditorState {
             hidden: load_hidden(),
             menubar: None,
             menubar_closed: None,
-            menubar_hl: 0,
             menu_req: None,
             browser_used: false,
             chat: Default::default(),
@@ -154,21 +151,23 @@ impl Default for EditorState {
 /// `--inset`: the editor's padding at the window edges.
 const INSET: f32 = 12.0;
 /// The gap between the side card and the stage.
-const SPLIT: f32 = 10.0;
+const SPLIT: f32 = 12.0;
+/// The header of the side card and of the stage, so that their rules line up.
+pub const HEAD: f32 = 60.0;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let t = theme(ui.ctx());
     let full = ui.max_rect();
-    ui.painter().rect_filled(full, cr(widgets::page_radius(ui.ctx())), t.bg1);
+    ui.painter().rect_filled(full, cr(widgets::page_radius(ui.ctx())), t.page());
 
     if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::B)) {
         app.editor.side_open = !app.editor.side_open;
     }
 
-    menu_bar(app, ui, Rect::from_min_size(full.min, vec2(full.width(), MENU_H)));
+    let strip = top_bar(app, ui, Rect::from_min_size(full.min, vec2(full.width(), TOP_H)));
 
     // ------------------------------------------------ body
-    let body = Rect::from_min_max(pos2(full.left() + INSET, full.top() + MENU_H + TABS_H), pos2(full.right() - INSET, full.bottom() - 12.0));
+    let body = Rect::from_min_max(pos2(full.left() + INSET, full.top() + TOP_H), pos2(full.right() - INSET, full.bottom() - 12.0));
     // `.side, .divider { transition: width 0.28s var(--ease) }`, off while dragging.
     let oid = ui.scope_id().with("side-open");
     let target = if app.editor.side_open { 1.0 } else { 0.0 };
@@ -185,22 +184,16 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let side_width = side_width(crate::prefs::get().chat_width, body);
     let side_w = if floating { 0.0 } else { side_width * open };
     let split = if floating { 0.0 } else { SPLIT * open };
-    // At the side, the chat reaches up beside the design tabs, level with their tops: they are
-    // over the stage alone.
-    let col = body.with_min_y(full.top() + MENU_H + (TABS_H - TAB_H) / 2.0);
     let (side, gap, stage) = if right {
-        let side = col.with_min_x(col.right() - side_w);
-        let gap = Rect::from_min_max(pos2(side.left() - split, col.top()), side.left_bottom());
+        let side = body.with_min_x(body.right() - side_w);
+        let gap = Rect::from_min_max(pos2(side.left() - split, body.top()), side.left_bottom());
         (side, gap, Rect::from_min_max(body.min, pos2(gap.left(), body.bottom())))
     } else {
-        let side = col.with_max_x(col.left() + side_w);
-        let gap = Rect::from_min_max(side.right_top(), pos2(side.right() + split, col.bottom()));
+        let side = body.with_max_x(body.left() + side_w);
+        let gap = Rect::from_min_max(side.right_top(), pos2(side.right() + split, body.bottom()));
         (side, gap, Rect::from_min_max(pos2(gap.right(), body.top()), body.max))
     };
 
-    // The tabs row: the open designs, scrolled sideways when they overflow.
-    let strip = Rect::from_min_max(pos2(stage.left() - 3.0, body.top() - TABS_H), pos2(stage.right(), body.top()));
-    chrome::drag_region(ui, strip, "tabs");
     design_tabs(app, ui, strip);
     let Some(active) = app.active else {
         return;
@@ -241,8 +234,6 @@ fn side_width(kept: f32, body: Rect) -> f32 {
     kept.clamp(340.0, (body.width() - 420.0).clamp(340.0, 720.0))
 }
 
-/// The floating chat's room: this much of the card shows round the chat inside it.
-const FLOAT_PAD: f32 = 8.0;
 const FLOAT_MIN: egui::Vec2 = vec2(340.0, 320.0);
 
 /// Where the floating chat is: as it was left, kept whole inside `body`; at first on the right,
@@ -268,10 +259,10 @@ fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32) {
         ui.set_clip_rect(ctx.content_rect());
         ui.allocate_rect(rect, Sense::click());
         let p = ui.painter().clone();
-        widgets::card(&p, rect, 24.0, t.bg1, Some(t.line2), &t.shadow_lg());
+        widgets::card(&p, rect, 20.0, t.bg, Some(t.line2), &t.shadow_lg());
         let id = ui.scope_id().with("float");
         // The header (under the chat's own buttons there, which come after and win).
-        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), FLOAT_PAD + 56.0));
+        let bar = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD));
         let held = ui.interact(bar, id.with("move"), Sense::drag());
         if held.dragged() {
             to = to.translate(held.drag_delta());
@@ -279,8 +270,7 @@ fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32) {
         } else if held.hovered() {
             ctx.set_cursor_icon(CursorIcon::Grab);
         }
-        let inner = rect.shrink(FLOAT_PAD);
-        side_panel(app, ui, inner, inner, true);
+        side_panel(app, ui, rect, rect, true);
         // Edges and corners, half inside the card and half out.
         for (dx, dy, icon) in [
             (0, -1, CursorIcon::ResizeVertical), (0, 1, CursorIcon::ResizeVertical), (-1, 0, CursorIcon::ResizeHorizontal), (1, 0, CursorIcon::ResizeHorizontal),
@@ -354,11 +344,8 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
             }
         }
         "list" => e.chat.list = !e.chat.list,
-        // `menu:1` opens View; `menu:0.2` opens File with Open recent's submenu.
-        "menu" => {
-            let (m, sub) = arg.split_once('.').map(|(a, b)| (a, b.parse().ok())).unwrap_or((arg, None));
-            e.menu_req = Some((m.parse().unwrap_or(0), sub));
-        }
+        // `menu` opens the menu; `menu:2` with item 2's submenu (Open recent).
+        "menu" => e.menu_req = Some(arg.parse().ok()),
         // `hide:simulation`: turn a stage tab off (or back on).
         "hide" => {
             let id = arg.to_string();
@@ -378,131 +365,100 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
 
 // ---------------------------------------------------------------- header
 
-/// The header's menus: (key, label).
-const MENUS: [(&str, &str); 4] = [("menu-file", "File"), ("menu-view", "View"), ("menu-export", "Export"), ("menu-help", "Help")];
+/// The top row's menus: everything there is to do, and the + beside the tabs.
+const MENU: &str = "menu-app";
+const ADD: &str = "menu-add";
 
-/// The menu bar's height, and the row's of the open designs under it, and one of its tabs'.
-const MENU_H: f32 = 36.0;
-const TABS_H: f32 = 50.0;
+/// The top row's height, and one of its tabs'.
+const TOP_H: f32 = 62.0;
 const TAB_H: f32 = 38.0;
 
-fn menu_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
+/// The top row but for the tabs: the chat's toggle, the menu and the window's controls.
+/// Returns the room left for the tabs.
+fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) -> Rect {
     let t = theme(ui.ctx());
     chrome::drag_region(ui, rect, "editor");
-    let cy = rect.top() + MENU_H / 2.0 + 2.0;
-    let p = ui.painter().clone();
-    let now = widgets::now(ui);
+    let cy = rect.center().y;
     shortcuts(app, ui.ctx());
 
-    chrome::window_controls(ui, rect.right() - 14.0, cy);
-
-    // Left: the menus.
-    let mut x = rect.left() + INSET - 4.0;
+    // Left: the chat's toggle, and a rule before the tabs.
+    let mut x = rect.left() + INSET;
     if chrome::is_mac() {
         x = x.max(rect.left() + chrome::LIGHTS);
     }
+    let icon = if crate::prefs::get().chat == ChatPosition::Right { icons::PANEL_RIGHT } else { icons::PANEL_LEFT };
+    let toggle = IconBtn::new(icon).size(36.0).icon_size(18.0).show(ui, pos2(x + 18.0, cy), "side").on_hover_text(if app.editor.side_open { "Hide the chat (Ctrl+B)" } else { "Show the chat (Ctrl+B)" });
+    if toggle.clicked() {
+        app.editor.side_open = !app.editor.side_open;
+    }
+    x += 36.0 + 8.0;
+    ui.painter().vline(x, cy - 10.0..=cy + 10.0, Stroke::new(1.0, t.line2));
+    x += 13.0;
 
-    let open = MENUS.iter().position(|m| app.menu_open(m.0));
-    // A menu that just closed (picked, Esc, or a press outside it).
+    // Right: the menu, before the window's controls.
+    let now = widgets::now(ui);
+    let open = [MENU, ADD].into_iter().find(|m| app.menu_open(m));
     if let Some(k) = app.editor.menubar
         && open.is_none()
     {
         app.editor.menubar_closed = Some((k, now));
     }
-    app.editor.menubar = open.map(|i| MENUS[i].0);
-    let font = sans(14.0, 520);
-    let id = ui.scope_id().with("menubar");
-    let mut rects = vec![];
-    let mut hovered = None;
-    for (i, (key, label)) in MENUS.iter().enumerate() {
-        let w = widgets::text_width(ui, label, font.clone()) + 22.0;
-        let r = Rect::from_min_size(pos2(x, cy - 13.0), vec2(w, 26.0));
-        let resp = ui.interact(r, id.with(key), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        if resp.hovered() {
-            hovered = Some(i);
+    app.editor.menubar = open;
+    let right = if chrome::is_mac() { rect.right() - INSET } else { chrome::window_controls(ui, rect.right() - 14.0, cy) - 8.0 };
+    let button = Rect::from_center_size(pos2(right - 17.0, cy), vec2(34.0, 34.0));
+    let asked = app.editor.menu_req.take();
+    if round_button(ui, icons::CHEVRON_DOWN, button, MENU, open == Some(MENU)).on_hover_text("Menu").clicked() && !just_closed(app, MENU, now) || asked.is_some() {
+        let items = menu_items(app);
+        app.open_custom_menu(ui.ctx(), MENU, items, pos2(button.right(), button.bottom() + 8.0), true);
+        if let (Some(Some(j)), Some((st, _))) = (asked, &app.menu) {
+            let at = st.opened_at;
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::NULL.with(("menu-sub", MENU)), (at, j, at)));
         }
-        // A click opens it (unless that press just closed it); with another menu
-        // open, hovering is enough: the open menu follows the pointer along the bar.
-        let just_closed = app.editor.menubar_closed.is_some_and(|(k, at)| k == *key && now - at < 0.35);
-        if (resp.clicked() && open != Some(i) && !just_closed) || (open.is_some_and(|o| o != i) && resp.hovered()) {
-            open_menu(app, ui.ctx(), i, r, open.is_some());
-        }
-        if let Some((m, sub)) = app.editor.menu_req
-            && m == i
-        {
-            app.editor.menu_req = None;
-            open_menu(app, ui.ctx(), i, r, false);
-            if let (Some(j), Some((st, _))) = (sub, &app.menu) {
-                let at = st.opened_at;
-                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::NULL.with(("menu-sub", key)), (at, j, at)));
-            }
-        }
-        rects.push(r);
-        x += w + 2.0;
-    }
-    // One highlight under the open (else hovered) menu, sliding between them.
-    let open = MENUS.iter().position(|m| app.menu_open(m.0));
-    let target = open.or(hovered);
-    let vis = widgets::tween(ui.ctx(), id.with("hl-op"), if target.is_some() { 1.0 } else { 0.0 }, 0.16, widgets::ease);
-    if let Some(i) = target {
-        if vis < 0.05 {
-            widgets::tween_set(ui.ctx(), id.with("hl-x"), rects[i].left());
-            widgets::tween_set(ui.ctx(), id.with("hl-w"), rects[i].width());
-        }
-        app.editor.menubar_hl = i;
-    }
-    let to = rects[app.editor.menubar_hl];
-    let hx = widgets::tween(ui.ctx(), id.with("hl-x"), to.left(), 0.24, widgets::ease);
-    let hw = widgets::tween(ui.ctx(), id.with("hl-w"), to.width(), 0.24, widgets::ease);
-    if vis > 0.0 {
-        let fill = if open.is_some() { t.bg3 } else { t.bg2 };
-        p.rect_filled(Rect::from_min_size(pos2(hx, to.top()), vec2(hw, to.height())), cr(to.height() / 2.0), alpha(fill, vis));
-    }
-    for (i, (_, label)) in MENUS.iter().enumerate() {
-        let on = target == Some(i);
-        let fg = widgets::tween_color(ui.ctx(), id.with(("fg", i)), if on { t.text } else { lerp_color(t.muted, t.text, 0.45) }, 0.16, widgets::ease);
-        widgets::text(ui, &p, rects[i].center(), Align2::CENTER_CENTER, label, font.clone(), fg);
     }
     menu_picks(app, ui.ctx());
-    if app.menu_open(MENUS[0].0) {
-        let items = file_items(app);
-        if let Some((m, _)) = &mut app.menu {
-            m.items = items;
+    // (The recent designs' pictures come in while a menu shows them.)
+    for (key, items) in [(MENU, menu_items as fn(&mut App) -> Vec<MenuItem>), (ADD, add_items)] {
+        if app.menu_open(key) {
+            let items = items(app);
+            if let Some((m, _)) = &mut app.menu {
+                m.items = items;
+            }
         }
     }
+    Rect::from_min_max(pos2(x - 3.0, rect.top()), pos2(button.left() - 12.0, rect.bottom()))
 }
 
-/// Open header menu `i` under its button. `switching`: another menu was open,
-/// so this one comes in quicker (the pointer is running along the bar).
-fn open_menu(app: &mut App, ctx: &egui::Context, i: usize, button: Rect, switching: bool) {
-    let items = match i {
-        0 => file_items(app),
-        1 => view_items(app).0,
-        2 => {
-            // The models, then the drawing on its own.
-            let mut items: Vec<MenuItem> = crate::export::FORMATS.iter().map(|(name, icon, note)| MenuItem::new(*icon, *name).note(*note)).collect();
-            items.insert(crate::export::MODELS, MenuItem::Sep);
-            items
-        }
-        _ => vec![
-            MenuItem::new(icons::CIRCLE_HELP, "Tutorial"),
-            MenuItem::new(icons::BOOK_OPEN, "Keyboard shortcuts"),
-            MenuItem::Sep,
-            MenuItem::new(icons::INFO, "About Ploceus"),
-        ],
-    };
-    app.open_custom_menu(ctx, MENUS[i].0, items, pos2(button.left() - 4.0, button.bottom() + 8.0), false);
-    if switching && let Some((m, _)) = &mut app.menu {
-        m.opened_at -= 0.08;
-    }
+/// The press that closed menu `key` a moment ago is this click's.
+fn just_closed(app: &App, key: &str, now: f64) -> bool {
+    app.editor.menubar_closed.is_some_and(|(k, at)| k == key && now - at < 0.35)
 }
 
-fn file_items(app: &mut App) -> Vec<MenuItem> {
-    let has_design = app.active.is_some();
+/// A round button of the top row that opens a menu.
+fn round_button(ui: &mut Ui, icon: &'static str, r: Rect, salt: &str, open: bool) -> egui::Response {
+    let t = theme(ui.ctx());
+    let resp = ui.interact(r, ui.scope_id().with(("round", salt)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let h = anim(ui, resp.id.with("hover"), resp.hovered() || open, 0.16);
+    let p = ui.painter();
+    p.rect(r, cr(r.height() / 2.0), lerp_color(t.bg, t.bg3, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    icons::paint(p, icon, r.center(), 16.0, lerp_color(t.text2, t.text, h));
+    resp
+}
+
+/// The + menu: a new design or one from disk, and those opened lately.
+fn add_items(app: &mut App) -> Vec<MenuItem> {
+    let mut items = vec![MenuItem::new(icons::PLUS, "New design…").shortcut("Ctrl+N"), MenuItem::new(icons::FOLDER_OPEN, "Open…").shortcut("Ctrl+O"), MenuItem::Sep];
+    items.extend(recent_items(app, ADD_RECENT));
+    items
+}
+
+/// How many recent designs the + menu lists.
+const ADD_RECENT: usize = 5;
+
+fn recent_items(app: &mut App, n: usize) -> Vec<MenuItem> {
     let file = app.current().and_then(|p| p.file.clone());
     let mut recent: Vec<MenuItem> = crate::home::recent(app)
         .into_iter()
-        .take(10)
+        .take(n)
         .map(|(path, title)| {
             let open = file.as_deref() == Some(path.as_path());
             let pic = crate::home::recent_thumb(app, &path);
@@ -512,6 +468,23 @@ fn file_items(app: &mut App) -> Vec<MenuItem> {
     if recent.is_empty() {
         recent.push(MenuItem::plain("No recent designs").disabled(true));
     }
+    recent
+}
+
+/// The menu. `menu_picks` goes by the places in this list.
+fn menu_items(app: &mut App) -> Vec<MenuItem> {
+    let has_design = app.active.is_some();
+    let file = app.current().and_then(|p| p.file.clone());
+    let recent = recent_items(app, 10);
+    // The models, then the drawing on its own.
+    let mut export: Vec<MenuItem> = crate::export::FORMATS.iter().map(|(name, icon, note)| MenuItem::new(*icon, *name).note(*note)).collect();
+    export.insert(crate::export::MODELS, MenuItem::Sep);
+    let help = vec![
+        MenuItem::new(icons::CIRCLE_HELP, "Tutorial"),
+        MenuItem::new(icons::BOOK_OPEN, "Keyboard shortcuts"),
+        MenuItem::Sep,
+        MenuItem::new(icons::INFO, "About Ploceus"),
+    ];
     vec![
         MenuItem::new(icons::PLUS, "New design…").shortcut("Ctrl+N"),
         MenuItem::new(icons::FOLDER_OPEN, "Open…").shortcut("Ctrl+O"),
@@ -520,6 +493,10 @@ fn file_items(app: &mut App) -> Vec<MenuItem> {
         MenuItem::new(icons::PENCIL, "Rename…").disabled(!has_design),
         MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none()),
         MenuItem::new(icons::SLIDERS_HORIZONTAL, "Properties…").shortcut("Ctrl+I").disabled(!has_design),
+        MenuItem::Sep,
+        MenuItem::new(icons::EYE, "View").sub(view_items(app).0),
+        MenuItem::new(icons::UPLOAD, "Export").sub(export),
+        MenuItem::new(icons::CIRCLE_HELP, "Help").sub(help),
         MenuItem::Sep,
         MenuItem::new(icons::LAYOUT_GRID, "All designs"),
         MenuItem::new(icons::X, "Close tab").shortcut("Ctrl+W").disabled(!has_design),
@@ -553,71 +530,49 @@ fn view_items(app: &App) -> (Vec<MenuItem>, Vec<ViewAct>) {
     (items, acts)
 }
 
-/// Act on a pick from a header menu.
+/// Open the `n`th recent design.
+fn open_recent(app: &mut App, ctx: &egui::Context, n: usize) {
+    if let Some((path, _)) = crate::home::recent(app).into_iter().nth(n) {
+        crate::home::open_recent(app, ctx, &path);
+    }
+}
+
+/// Act on a pick from one of the top row's menus.
 fn menu_picks(app: &mut App, ctx: &egui::Context) {
-    if let Some(i) = app.take_pick(MENUS[0].0) {
-        match widgets::sub_pick(i) {
-            (0, _) => crate::home::new_design(app),
-            (1, _) => crate::home::open_design(app),
-            (2, Some(j)) => {
-                if let Some((path, _)) = crate::home::recent(app).into_iter().nth(j) {
-                    crate::home::open_recent(app, ctx, &path);
-                }
-            }
-            (4, _) => {
-                if let Some(p) = app.current() {
-                    app.rename = Some(crate::rename::RenameState::new(p.id, &p.title.clone()));
-                }
-            }
-            (5, _) => {
-                if let Some(dir) = app.current().and_then(|p| p.file.clone()).and_then(|f| f.parent().map(|d| d.to_path_buf())) {
-                    history::open_external(&dir.display().to_string());
-                }
-            }
-            (6, _) => properties::open(app),
-            (8, _) => app.navigate(ctx, crate::app::Nav::Home),
-            (9, _) => {
-                if let Some(id) = app.active {
-                    app.navigate(ctx, crate::app::Nav::CloseTab(id));
-                }
-            }
-            (11, _) => app.settings = Some(Default::default()),
-            _ => {}
-        }
+    match app.take_pick(ADD) {
+        Some(0) => crate::home::new_design(app),
+        Some(1) => crate::home::open_design(app),
+        Some(i) => open_recent(app, ctx, i.saturating_sub(3)),
+        None => {}
     }
-    if let Some(i) = app.take_pick(MENUS[1].0) {
-        match view_items(app).1.get(i).copied().unwrap_or(ViewAct::None) {
-            ViewAct::Chat => app.editor.side_open = !app.editor.side_open,
-            ViewAct::Tab(id) => {
-                let hidden = &mut app.editor.hidden;
-                if !hidden.remove(id) {
-                    hidden.insert(id.to_string());
-                }
-                save_hidden(hidden);
+    match app.take_pick(MENU).map(widgets::sub_pick) {
+        Some((0, _)) => crate::home::new_design(app),
+        Some((1, _)) => crate::home::open_design(app),
+        Some((2, Some(j))) => open_recent(app, ctx, j),
+        Some((4, _)) => {
+            if let Some(p) = app.current() {
+                app.rename = Some(crate::rename::RenameState::new(p.id, &p.title.clone()));
             }
-            ViewAct::Bed => {
-                if let Some(id) = app.active
-                    && let Some(p) = app.projects.iter_mut().find(|p| p.id == id)
-                {
-                    p.bed = !p.bed;
-                }
-            }
-            ViewAct::Edges => app.editor.edges = !app.editor.edges,
-            ViewAct::None => {}
         }
-    }
-    if let Some(j) = app.take_pick(MENUS[2].0)
-        && let Some(&(format, _, _)) = crate::export::FORMATS.get(if j > crate::export::MODELS { j - 1 } else { j })
-    {
-        let doc = app.active.and_then(|id| app.docs.get(&id)).map(|d| (d.text.clone(), d.path.clone()));
-        match doc {
-            _ if app.editor.export.is_some() => app.notify("An export is still running".into()),
-            Some((src, path)) => {
-                app.editor.export = Some(crate::export::start(ctx, format, src, path));
-                app.notify(format!("Exporting {format}…"));
+        Some((5, _)) => {
+            if let Some(dir) = app.current().and_then(|p| p.file.clone()).and_then(|f| f.parent().map(|d| d.to_path_buf())) {
+                history::open_external(&dir.display().to_string());
             }
-            None => app.notify("Nothing to export yet: this design has no file. Ploceus writes design.weave when it first builds it.".into()),
         }
+        Some((6, _)) => properties::open(app),
+        Some((8, Some(j))) => pick_view(app, j),
+        Some((9, Some(j))) => pick_export(app, ctx, j),
+        Some((10, Some(0))) => app.tutorial = Some(Default::default()),
+        Some((10, Some(1))) => app.notify("Ctrl+N new design · Ctrl+O open · Ctrl+W close tab · Ctrl+B chat · Ctrl+, settings · Shift+drag pan".into()),
+        Some((10, Some(3))) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
+        Some((12, _)) => app.navigate(ctx, crate::app::Nav::Home),
+        Some((13, _)) => {
+            if let Some(id) = app.active {
+                app.navigate(ctx, crate::app::Nav::CloseTab(id));
+            }
+        }
+        Some((15, _)) => app.settings = Some(Default::default()),
+        _ => {}
     }
     if let Some(r) = app.editor.export.as_ref().and_then(|j| j.poll()) {
         app.editor.export = None;
@@ -625,15 +580,44 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
             Ok(s) | Err(s) => s,
         });
     }
-    match app.take_pick(MENUS[3].0) {
-        Some(0) => app.tutorial = Some(Default::default()),
-        Some(1) => app.notify("Ctrl+N new design · Ctrl+O open · Ctrl+W close tab · Ctrl+B chat · Ctrl+, settings · Shift+drag pan".into()),
-        Some(3) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
-        _ => {}
+}
+
+fn pick_view(app: &mut App, i: usize) {
+    match view_items(app).1.get(i).copied().unwrap_or(ViewAct::None) {
+        ViewAct::Chat => app.editor.side_open = !app.editor.side_open,
+        ViewAct::Tab(id) => {
+            let hidden = &mut app.editor.hidden;
+            if !hidden.remove(id) {
+                hidden.insert(id.to_string());
+            }
+            save_hidden(hidden);
+        }
+        ViewAct::Bed => {
+            if let Some(id) = app.active
+                && let Some(p) = app.projects.iter_mut().find(|p| p.id == id)
+            {
+                p.bed = !p.bed;
+            }
+        }
+        ViewAct::Edges => app.editor.edges = !app.editor.edges,
+        ViewAct::None => {}
     }
 }
 
-/// The header menus' shortcuts (Ctrl+B is in `show`).
+fn pick_export(app: &mut App, ctx: &egui::Context, j: usize) {
+    let Some(&(format, _, _)) = crate::export::FORMATS.get(if j > crate::export::MODELS { j - 1 } else { j }) else { return };
+    let doc = app.active.and_then(|id| app.docs.get(&id)).map(|d| (d.text.clone(), d.path.clone()));
+    match doc {
+        _ if app.editor.export.is_some() => app.notify("An export is still running".into()),
+        Some((src, path)) => {
+            app.editor.export = Some(crate::export::start(ctx, format, src, path));
+            app.notify(format!("Exporting {format}…"));
+        }
+        None => app.notify("Nothing to export yet: this design has no file. Ploceus writes design.weave when it first builds it.".into()),
+    }
+}
+
+/// The menu's shortcuts (Ctrl+B is in `show`).
 fn shortcuts(app: &mut App, ctx: &egui::Context) {
     if app.menu.is_some() || app.settings.is_some() || app.rename.is_some() || app.props_window.is_some() || app.details.is_some() {
         return;
@@ -680,6 +664,7 @@ fn save_hidden(hidden: &std::collections::BTreeSet<String>) {
     }
 }
 
+/// The open designs, scrolled sideways when they overflow, and the + after them.
 fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
     let t = theme(ui.ctx());
     let cy = strip.center().y;
@@ -696,7 +681,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         })
         .collect();
     let total: f32 = tabs.iter().map(|x| x.3).sum::<f32>() + 4.0 * tabs.len().saturating_sub(1) as f32 + 6.0;
-    let room = strip.width().max(0.0);
+    let room = (strip.width() - 6.0 - 34.0).max(0.0);
     let max_scroll = (total - room).max(0.0);
     let strip_resp = ui.interact(strip, ui.scope_id().with("strip"), Sense::hover());
     if strip_resp.hovered() {
@@ -780,13 +765,19 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         if k > 0.0 {
             let mut mesh = egui::Mesh::default();
             for (x, a) in [(end, k), (end + 28.0 * inwards, 0.0)] {
-                mesh.colored_vertex(pos2(x, clip.top()), alpha(t.bg1, a));
-                mesh.colored_vertex(pos2(x, clip.bottom()), alpha(t.bg1, a));
+                mesh.colored_vertex(pos2(x, clip.top()), alpha(t.page(), a));
+                mesh.colored_vertex(pos2(x, clip.bottom()), alpha(t.page(), a));
             }
             mesh.add_triangle(0, 1, 2);
             mesh.add_triangle(1, 2, 3);
             p.add(mesh);
         }
+    }
+    let add = Rect::from_center_size(pos2(clip.right() + 6.0 + 17.0, cy), vec2(34.0, 34.0));
+    let up = app.menu_open(ADD);
+    if round_button(ui, icons::PLUS, add, ADD, up).on_hover_text("New or open").clicked() && !just_closed(app, ADD, widgets::now(ui)) {
+        let items = add_items(app);
+        app.open_custom_menu(ui.ctx(), ADD, items, pos2(add.left(), add.bottom() + 8.0), false);
     }
     if let Some(id) = close {
         app.navigate(ui.ctx(), crate::app::Nav::CloseTab(id));
@@ -805,19 +796,26 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: boo
     let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
     sui.set_clip_rect(side.intersect(ui.clip_rect()));
 
-    // The composer floats as its own card under the panel, while the chat shows.
+    let card = inner;
+    if !floating {
+        sui.painter().rect(card, cr(20.0), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    }
+
+    // The composer sits in the card's foot, while the chat shows.
     // `.composer-slot`: its row eases 1fr ↔ 0fr over 0.24s `--ease` (the composer
     // slides off the bottom intact); opacity 0.17s ease-out after 0.04s coming
     // in, 0.14s ease-in going out.
+    const PAD: f32 = 12.0;
     let composing = !app.editor.chat.list;
     let (rows, op) = chat::composer_slot(&sui, composing);
     let composer_h = if rows > 0.0 || op > 0.0 {
-        let h = chat::composer_height(app, &sui, width);
-        let used = (h + 6.0) * rows;
-        let r = Rect::from_min_size(pos2(inner.left(), inner.bottom() - used + 6.0), vec2(width, h));
+        let w = width - 2.0 * PAD;
+        let h = chat::composer_height(app, &sui, w);
+        let used = (h + PAD) * rows;
+        let r = Rect::from_min_size(pos2(inner.left() + PAD, inner.bottom() - used), vec2(w, h));
         if op > 0.0 {
             let mut cui = sui.new_child(egui::UiBuilder::new().max_rect(r));
-            cui.set_clip_rect(Rect::from_min_max(pos2(side.left(), inner.bottom() - used), side.max).intersect(sui.clip_rect()));
+            cui.set_clip_rect(Rect::from_min_max(pos2(side.left(), inner.bottom() - used - PAD), side.max).intersect(sui.clip_rect()));
             cui.multiply_opacity(op);
             chat::composer(app, &mut cui, r);
         }
@@ -826,12 +824,8 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: boo
         0.0
     };
 
-    let card = Rect::from_min_max(inner.min, pos2(inner.right(), inner.bottom() - composer_h));
-    let p = sui.painter().clone();
-    p.rect(card, cr(if floating { 17.0 } else { 20.0 }), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
-
-    // The panel holds only the chat; its own header is beside the design tabs.
     let body = card.shrink(1.0);
+    let body = body.with_max_y(body.bottom() - composer_h);
     // `.chat-col`: `show-chat` (from x+12) as it mounts, `show-list` (from x−12)
     // when the chat list opens, `show-chat` again when it closes; 0.22s `--ease`.
     let list = app.editor.chat.list;
@@ -930,7 +924,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
         app.editor.tab = "model";
     }
 
-    let bar = Rect::from_min_size(stage.min, vec2(stage.width(), 56.0));
+    let bar = Rect::from_min_size(stage.min, vec2(stage.width(), HEAD));
     let opts: Vec<SegOpt> = tabs.iter().zip(&shown).map(|(x, k)| SegOpt::both(x.icon, x.label).scale(*k)).collect();
     let mut sel = tabs.iter().position(|x| x.id == app.editor.tab).unwrap_or(0);
     let count: f32 = shown.iter().sum();
@@ -1013,7 +1007,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     let p = ui.painter();
     widgets::hline(p, stage.left() + 1.0, stage.right() - 1.0, bar.bottom() - 0.5, t.line);
     if corners {
-        round_corners(p, stage, 20.0, t.bg1);
+        round_corners(p, stage, 20.0, t.page());
     }
     p.rect_stroke(stage, cr(20.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
 }

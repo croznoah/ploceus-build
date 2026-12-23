@@ -642,7 +642,7 @@ impl App {
         let (hero_old, hero) = match nav {
             Nav::Open(id) => (self.home.hero_rects.iter().find(|h| h.0 == id).map(|h| h.1), Some(HeroTarget::Stage)),
             Nav::Home | Nav::CloseTab(_) => (
-                self.editor.stage_rect.map(|r| HeroOld { rect: r, cover: t.bg1, radius: 20.0 }),
+                self.editor.stage_rect.map(|r| HeroOld { rect: r, cover: t.page(), radius: 20.0 }),
                 self.active.map(HeroTarget::Card),
             ),
             // Nothing goes anywhere: the window as it was fades, over everything, Settings included.

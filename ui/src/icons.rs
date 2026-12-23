@@ -185,6 +185,9 @@ pub const SCREENSHOT: &str = r##"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 
 /// Lucide `redo-2`: the mirror of `UNDO2`.
 pub const REDO2: &str = r##"<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13"/>"##;
 
+/// Lucide `panel-right`: the mirror of `PANEL_LEFT`.
+pub const PANEL_RIGHT: &str = r##"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>"##;
+
 /// A 3D printer: its frame, and the gantry with the nozzle on it.
 pub const PRINTER_3D: &str = r##"<path d="M2 21h20"/><path d="M5 21V3h14v18"/><path d="M5 8h14"/><path d="M9.5 8v4l2.5 3 2.5-3V8"/>"##;
 

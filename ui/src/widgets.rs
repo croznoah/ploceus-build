@@ -1283,7 +1283,9 @@ pub fn show_menu(ctx: &egui::Context, m: &MenuState) -> MenuOutcome {
     {
         let row = main.rows[i];
         let ks = play(ctx, at, 0.0, 0.16, ease);
-        let side = menu_panel(ctx, Id::NULL.with(("menu", &m.key, "sub", i)), pos2(row.right() + 12.0, row.top() - 6.0), Align2::LEFT_TOP, sub, ks, None);
+        // Beside the item, on the side away from the edge the menu is anchored to.
+        let (side_at, side_pivot) = if m.right { (pos2(row.left() - 12.0, row.top() - 6.0), Align2::RIGHT_TOP) } else { (pos2(row.right() + 12.0, row.top() - 6.0), Align2::LEFT_TOP) };
+        let side = menu_panel(ctx, Id::NULL.with(("menu", &m.key, "sub", i)), side_at, side_pivot, sub, ks, None);
         if let Some(j) = side.clicked {
             out = MenuOutcome::Picked(SUB_PICK * (i + 1) + j);
         }
