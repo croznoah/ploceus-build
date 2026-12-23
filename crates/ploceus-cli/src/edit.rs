@@ -742,7 +742,8 @@ fn each_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a Expr, &Scope<'a>)) {
                 }
             }
             Item::Component(c) => {
-                let locals: Vec<&str> = c.params.iter().map(|(n, _)| n.name.as_str()).collect();
+                let columns = c.catalog.iter().flat_map(|k| &k.columns).map(|n| n.name.as_str());
+                let locals: Vec<&str> = c.params.iter().map(|(n, _)| n.name.as_str()).chain(columns).collect();
                 for (_, d) in &c.params {
                     if let Some(d) = d {
                         walk(d, &Scope::Top("a component's default"), f);

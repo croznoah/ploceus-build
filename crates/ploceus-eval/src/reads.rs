@@ -283,12 +283,14 @@ impl Names {
 #[derive(Clone)]
 pub(crate) struct Comps {
     map: HashMap<String, (Component, Key)>,
+    /// The design's own `catalog` entries, for the words of holes and hardware lines.
+    own: Arc<Vec<crate::catalog::Entry>>,
     reads: Arc<Reads>,
 }
 
 impl Comps {
     pub fn new(reads: &Arc<Reads>) -> Comps {
-        Comps { map: HashMap::new(), reads: reads.clone() }
+        Comps { map: HashMap::new(), own: Arc::default(), reads: reads.clone() }
     }
     pub fn with(&self, reads: &Arc<Reads>) -> Comps {
         Comps { reads: reads.clone(), ..self.clone() }
@@ -296,7 +298,24 @@ impl Comps {
     /// `text`: the component as written; `from`: the file it is from, when not the design's own.
     pub fn insert(&mut self, n: String, c: Component, text: &str, from: &str) {
         let key = Fp::new("component").str(text).str(from).end();
+        if c.catalog.is_some() {
+            let mut own: Vec<_> = Arc::try_unwrap(std::mem::take(&mut self.own)).unwrap_or_else(|a| a.iter().map(|e| crate::catalog::Entry::of(&e.comp(), &e.text)).collect());
+            own.push(crate::catalog::Entry::of(&c, text));
+            self.own = Arc::new(own);
+        }
         self.map.insert(n, (c, key));
+    }
+    /// The design's own catalogue entries: words are looked up in all of them, so what is made
+    /// from one depends on the whole text.
+    pub fn own_entries(&self) -> Arc<Vec<crate::catalog::Entry>> {
+        self.own();
+        self.own.clone()
+    }
+    pub fn own(&self) -> &[crate::catalog::Entry] {
+        if !self.own.is_empty() {
+            self.reads.note(|| Dep::Text);
+        }
+        &self.own
     }
     pub fn get(&self, n: &str) -> Option<&Component> {
         self.reads.note(|| Dep::Comp(n.to_string()));

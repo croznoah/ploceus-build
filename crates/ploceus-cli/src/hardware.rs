@@ -1,0 +1,110 @@
+//! `ploceus hardware [words]`: the catalogue of bought parts, searched; one of them in full with
+//! `--all` its sizes, or as the design that draws it with `--weave`.
+
+use ploceus_eval::catalog::{self, Item};
+use std::fmt::Write;
+use std::process::ExitCode;
+
+pub fn run(args: &[String]) -> ExitCode {
+    let words: Vec<&str> = args.iter().map(String::as_str).filter(|a| !a.starts_with("--")).collect();
+    if let Some(bad) = args.iter().find(|a| a.starts_with("--") && !matches!(a.as_str(), "--weave" | "--all")) {
+        eprintln!("`ploceus hardware` has no option {bad}: its options are --all --weave");
+        return ExitCode::from(2);
+    }
+    match text(&words.join(" "), args.iter().any(|a| a == "--weave"), args.iter().any(|a| a == "--all")) {
+        Ok(t) => {
+            print!("{t}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// What `ploceus hardware <query>` says.
+pub fn text(query: &str, weave: bool, all: bool) -> Result<String, String> {
+    let mut o = String::new();
+    let given: Vec<String> = query.split_whitespace().map(str::to_string).collect();
+    // Words that name one thing: that thing.
+    if !given.is_empty()
+        && let Ok(it) = catalog::find(&given, &[])
+        && (weave || it.row.is_none_or(|_| given.iter().any(|w| w.bytes().any(|c| c.is_ascii_digit()) || it.entry.sizes.iter().any(|s| s.eq_ignore_ascii_case(w)))))
+    {
+        if weave {
+            return Ok(it.design());
+        }
+        return Ok(one(&it, all));
+    }
+    let hits = catalog::search(query);
+    if hits.is_empty() {
+        return Err(format!("the catalogue has nothing for `{query}`. `ploceus hardware` lists what it has"));
+    }
+    if weave {
+        let it = Item::shown(hits[0].0, hits[0].1).ok_or("nothing to draw")?;
+        return Ok(it.design());
+    }
+    if let [(e, row)] = hits.as_slice()
+        && let Some(it) = Item::shown(e, *row)
+    {
+        return Ok(one(&it, all));
+    }
+    if query.trim().is_empty() {
+        let sizes: usize = hits.iter().map(|h| h.0.sizes.len()).sum();
+        let _ = writeln!(o, "{} kinds of bought part in {sizes} sizes. `ploceus hardware bearing` searches them, `ploceus hardware 608 bearing` gives one.", hits.len());
+    }
+    let mut groups: Vec<&str> = Vec::new();
+    for (e, _) in &hits {
+        if !groups.contains(&e.group()) {
+            groups.push(e.group());
+        }
+    }
+    for g in groups {
+        let _ = writeln!(o, "\n{g}");
+        for (e, row) in hits.iter().filter(|h| h.0.group() == g) {
+            let Some(it) = Item::shown(e, *row) else { continue };
+            let n = e.sizes.len();
+            let range = match (e.sizes.first(), e.sizes.last()) {
+                (Some(a), Some(b)) if n > 1 => format!("{a} … {b} ({n} sizes)"),
+                (Some(a), _) => a.clone(),
+                _ => "any size".into(),
+            };
+            let _ = writeln!(o, "  {:<34} {:<36} e.g. {}", e.title, range, it.words());
+        }
+    }
+    Ok(o)
+}
+
+fn one(it: &Item, all: bool) -> String {
+    let mut o = String::new();
+    let _ = writeln!(o, "{}{}", it.label(), if it.assumed { " (the usual kind: the words do not say which)" } else { "" });
+    let dims = catalog::spec(&it.dims(), ", ");
+    if !dims.is_empty() {
+        let _ = writeln!(o, "  size:      {dims}");
+    }
+    if let Some(s) = it.source() {
+        let _ = writeln!(o, "  source:    {s}");
+    }
+    if let Some(n) = it.word("note") {
+        let _ = writeln!(o, "  note:      {n}");
+    }
+    let w = it.words();
+    let _ = writeln!(o, "  buy it:    hardware {w} x1 at part.hole");
+    if it.number("hole").is_some() {
+        let _ = writeln!(o, "  its hole:  cut hole({w}) on body.top");
+    }
+    if it.number("hex").is_some() {
+        let _ = writeln!(o, "  its pocket: cut hex({w}) on body.top");
+    }
+    if it.cutout().is_some() || it.cutout_d().is_some() {
+        let _ = writeln!(o, "  its panel opening: cut cutout({w}) on body.side(-y) through");
+    }
+    let _ = writeln!(o, "  model it:  part it reference {{ body = std.{} }}", it.call());
+    let sizes = &it.entry.sizes;
+    if sizes.len() > 1 {
+        let shown = if all { sizes.len() } else { 30.min(sizes.len()) };
+        let _ = writeln!(o, "  sizes:     {}{}", sizes[..shown].join(", "), if shown < sizes.len() { format!(", … ({} in all: --all)", sizes.len()) } else { String::new() });
+    }
+    o
+}

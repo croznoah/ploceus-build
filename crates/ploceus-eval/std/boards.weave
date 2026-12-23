@@ -2,14 +2,12 @@
 //
 // Every number below was read from the source named above its component. Where a source
 // gives no size for something (a PCB thickness, a connector's width), the part either takes
-// it as an argument or models that connector as a 1 mm position marker (`marker`): it sits
+// it as an argument or models that connector as a 1 mm position marker (a `marker`): it sits
 // at the documented centre, but its size is not the connector's.
 //
 // Frame: the board lies flat, its bottom face at z = 0, centred on x = 0, y = 0, components
 // up (+z). For the rectangular boards x runs along the long side and the drawing's "bottom"
 // edge (the one the drawing dimensions connectors along) is -y.
-
-let marker = 1
 
 // ---------------------------------------------------------------------------------------
 // Raspberry Pi 4 Model B
@@ -32,15 +30,21 @@ let marker = 1
 // Not on the drawing: PCB thickness (argument `pcb_t`); connector widths and how far the
 //   Ethernet and USB housings stand past the edge: those connectors are markers `marker`
 //   wide, with the drawing's Z as their height.
-component raspberry_pi_4b(pcb_t) {
+catalog raspberry_pi_4b(pcb_t) "Raspberry Pi 4 Model B" @"https://pip-assets.raspberrypi.com/categories/545-raspberry-pi-4-model-b/documents/RP-008343-DS-1-raspberry-pi-4-mechanical-drawing.pdf" {
+  kind:  board
+  words: ["raspberry pi 4", "raspberry pi 4b", "raspberry pi 4 model b", "pi 4"]
+  group: "Boards"
+  look:  {board: pcb, gpio: black_plastic, usb_c: steel, hdmi: steel, audio: black_plastic, ethernet: steel, usb_a: steel}
+  example: {pcb_t: 1.6}
+  note: "Connectors its drawing gives no size for are 1 mm markers at their places. Measure its thickness."
   board    = rounded_box(85, 56, h: pcb_t, r: 3)
   holes    = cut hole(d: 2.7) on board.top at [{x: -42.5 + 3.5, y: -28 + 3.5}, {x: -42.5 + 3.5 + 58, y: -28 + 3.5}, {x: -42.5 + 3.5, y: -28 + 3.5 + 49}, {x: -42.5 + 3.5 + 58, y: -28 + 3.5 + 49}] through
   gpio     = add box(20 * 2.54, 2 * 2.54, h: 8.5) on board.top at {x: -42.5 + 3.5 + 29, y: 28 - 3.5}
-  usb_c    = add box(marker, marker, h: 3.2) on board.top at {x: -42.5 + 11.2, y: -28 + marker / 2}
-  hdmi     = add box(marker, marker, h: 3.0) on board.top at [{x: -42.5 + 26.0, y: -28 + marker / 2}, {x: -42.5 + 39.5, y: -28 + marker / 2}]
-  audio    = add box(marker, marker, h: 6.0) on board.top at {x: -42.5 + 54.0, y: -28 + marker / 2}
-  ethernet = add box(marker, marker, h: 13.5) on board.top at {x: 42.5 - marker / 2, y: -28 + 45.75}
-  usb_a    = add box(marker, marker, h: 16.0) on board.top at [{x: 42.5 - marker / 2, y: -28 + 27}, {x: 42.5 - marker / 2, y: -28 + 9}]
+  usb_c    = add box(1, 1, h: 3.2) on board.top at {x: -42.5 + 11.2, y: -28 + 0.5}
+  hdmi     = add box(1, 1, h: 3.0) on board.top at [{x: -42.5 + 26.0, y: -28 + 0.5}, {x: -42.5 + 39.5, y: -28 + 0.5}]
+  audio    = add box(1, 1, h: 6.0) on board.top at {x: -42.5 + 54.0, y: -28 + 0.5}
+  ethernet = add box(1, 1, h: 13.5) on board.top at {x: 42.5 - 0.5, y: -28 + 45.75}
+  usb_a    = add box(1, 1, h: 16.0) on board.top at [{x: 42.5 - 0.5, y: -28 + 27}, {x: 42.5 - 0.5, y: -28 + 9}]
 }
 
 // ---------------------------------------------------------------------------------------
@@ -59,14 +63,20 @@ component raspberry_pi_4b(pcb_t) {
 // GPIO pin field: 2 x 20 at 2.54 pitch (Raspberry Pi documentation, as for the Pi 4).
 // Not on the drawing: PCB thickness (`pcb_t`); connector widths; the heights of the GPIO
 //   header, Ethernet and USB-A: those are markers `marker` tall.
-component raspberry_pi_5(pcb_t) {
+catalog raspberry_pi_5(pcb_t) "Raspberry Pi 5" @"https://pip-assets.raspberrypi.com/categories/892-raspberry-pi-5/documents/RP-008347-DS-1-raspberry-pi-5-mechanical-drawing.pdf" {
+  kind:  board
+  words: ["raspberry pi 5", "pi 5"]
+  group: "Boards"
+  look:  {board: pcb, gpio: black_plastic, usb_c: steel, hdmi: steel, ethernet: steel, usb_a: steel}
+  example: {pcb_t: 1.6}
+  note: "Connectors its drawing gives no size for are 1 mm markers at their places. Measure its thickness."
   board    = box(85, 56, h: pcb_t)
   holes    = cut hole(d: 2.7) on board.top at [{x: -42.5 + 3.5, y: -28 + 3.5}, {x: -42.5 + 3.5 + 58, y: -28 + 3.5}, {x: -42.5 + 3.5, y: -28 + 3.5 + 49}, {x: -42.5 + 3.5 + 58, y: -28 + 3.5 + 49}] through
-  gpio     = add box(20 * 2.54, 2 * 2.54, h: marker) on board.top at {x: -42.5 + 3.5 + 29, y: 28 - 3.5}
-  usb_c    = add box(marker, marker, h: 3.2) on board.top at {x: -42.5 + 11.2, y: -28 + marker / 2}
-  hdmi     = add box(marker, marker, h: 3.4) on board.top at [{x: -42.5 + 25.8, y: -28 + marker / 2}, {x: -42.5 + 39.2, y: -28 + marker / 2}]
-  ethernet = add box(3 + marker, marker, h: marker) on board.top at {x: 42.5 + 3 - (3 + marker) / 2, y: -28 + 10.2}
-  usb_a    = add box(3 + marker, marker, h: marker) on board.top at [{x: 42.5 + 3 - (3 + marker) / 2, y: -28 + 29.1}, {x: 42.5 + 3 - (3 + marker) / 2, y: -28 + 47}]
+  gpio     = add box(20 * 2.54, 2 * 2.54, h: 1) on board.top at {x: -42.5 + 3.5 + 29, y: 28 - 3.5}
+  usb_c    = add box(1, 1, h: 3.2) on board.top at {x: -42.5 + 11.2, y: -28 + 0.5}
+  hdmi     = add box(1, 1, h: 3.4) on board.top at [{x: -42.5 + 25.8, y: -28 + 0.5}, {x: -42.5 + 39.2, y: -28 + 0.5}]
+  ethernet = add box(4, 1, h: 1) on board.top at {x: 42.5 + 3 - 2, y: -28 + 10.2}
+  usb_a    = add box(4, 1, h: 1) on board.top at [{x: 42.5 + 3 - 2, y: -28 + 29.1}, {x: 42.5 + 3 - 2, y: -28 + 47}]
 }
 
 // ---------------------------------------------------------------------------------------
@@ -83,13 +93,19 @@ component raspberry_pi_5(pcb_t) {
 // GPIO pin field: 2 x 20 at 2.54 pitch (Raspberry Pi documentation, as for the Pi 4; on some
 //   Zero models the header comes without pins, so it is a `marker`-tall pad field).
 // Not on the drawing: PCB thickness (`pcb_t`), hole diameter, connector sizes (markers).
-component raspberry_pi_zero_2_w(pcb_t) {
+catalog raspberry_pi_zero_2_w(pcb_t) "Raspberry Pi Zero 2 W" @"https://pip-assets.raspberrypi.com/categories/584-raspberry-pi-zero-2-w/documents/RP-008358-DS-1-raspberry-pi-zero-2-w-mechanical-drawing.pdf" {
+  kind:  board
+  words: ["raspberry pi zero 2 w", "raspberry pi zero 2", "raspberry pi zero", "pi zero 2 w", "pi zero"]
+  group: "Boards"
+  look:  {board: pcb, gpio: gold, hdmi: steel, usb: steel, power: steel}
+  example: {pcb_t: 1.6}
+  note: "Connectors its drawing gives no size for are 1 mm markers at their places. Measure its thickness."
   board  = box(65, 30, h: pcb_t)
-  holes  = cut hole(d: marker) on board.top at [{x: -32.5 + 3.5, y: -15 + 3.5}, {x: 32.5 - 3.5, y: -15 + 3.5}, {x: -32.5 + 3.5, y: 15 - 3.5}, {x: 32.5 - 3.5, y: 15 - 3.5}] through
-  gpio   = add box(20 * 2.54, 2 * 2.54, h: marker) on board.top at {x: -32.5 + 3.5 + 29, y: 15 - 3.5}
-  hdmi   = add box(marker, marker, h: marker) on board.top at {x: -32.5 + 12.4, y: -15 + marker / 2}
-  usb    = add box(marker, marker, h: marker) on board.top at {x: -32.5 + 41.4, y: -15 + marker / 2}
-  power  = add box(marker, marker, h: marker) on board.top at {x: -32.5 + 54, y: -15 + marker / 2}
+  holes  = cut hole(d: 1) on board.top at [{x: -32.5 + 3.5, y: -15 + 3.5}, {x: 32.5 - 3.5, y: -15 + 3.5}, {x: -32.5 + 3.5, y: 15 - 3.5}, {x: 32.5 - 3.5, y: 15 - 3.5}] through
+  gpio   = add box(20 * 2.54, 2 * 2.54, h: 1) on board.top at {x: -32.5 + 3.5 + 29, y: 15 - 3.5}
+  hdmi   = add box(1, 1, h: 1) on board.top at {x: -32.5 + 12.4, y: -15 + 0.5}
+  usb    = add box(1, 1, h: 1) on board.top at {x: -32.5 + 41.4, y: -15 + 0.5}
+  power  = add box(1, 1, h: 1) on board.top at {x: -32.5 + 54, y: -15 + 0.5}
 }
 
 // ---------------------------------------------------------------------------------------
@@ -108,10 +124,14 @@ component raspberry_pi_zero_2_w(pcb_t) {
 //   - micro-USB 8 wide, centred, overhanging the top edge by 1.3 (typ); its height is not
 //     given: a `marker`-tall envelope
 // Frame: here the board's long side runs along y, the USB end at +y.
-component raspberry_pi_pico() {
+catalog raspberry_pi_pico "Raspberry Pi Pico" @"https://pip-assets.raspberrypi.com/categories/610-raspberry-pi-pico/documents/RP-008307-DS-3-pico-datasheet.pdf" {
+  kind:  board
+  words: ["raspberry pi pico", "pi pico", "pico"]
+  group: "Boards"
+  look:  {board: pcb, usb: steel}
   board = box(21, 51, h: 1)
   holes = cut hole(d: 2.1) on board.top at [{x: -11.4 / 2, y: 25.5 - 2}, {x: 11.4 / 2, y: 25.5 - 2}, {x: -11.4 / 2, y: -25.5 + 2}, {x: 11.4 / 2, y: -25.5 + 2}] through
-  usb   = add box(8, 1.3 + marker, h: marker) on board.top at {x: 0, y: 25.5 + 1.3 - (1.3 + marker) / 2}
+  usb   = add box(8, 1.4, h: 1) on board.top at {x: 0, y: 25.5 + 1.3 - (1.4) / 2}
 }
 
 // ---------------------------------------------------------------------------------------
@@ -132,7 +152,13 @@ component raspberry_pi_pico() {
 //   https://raw.githubusercontent.com/arduino/docs-content/main/content/hardware/uno/boards/uno-r4-minima/datasheet/assets/mechanicalDrawingwMinima.png
 // Not given: PCB thickness (`pcb_t`); connector positions on the R3 (not modelled). The
 //   outline is the 68.6 x 53.4 rectangle: the real board's right-hand corners are cut.
-component arduino_uno_r3(pcb_t) {
+catalog arduino_uno_r3(pcb_t) "Arduino UNO R3" @"https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf" {
+  kind:  board
+  words: ["arduino uno r3", "arduino uno", "uno r3"]
+  group: "Boards"
+  look:  blue_pcb
+  example: {pcb_t: 1.6}
+  note: "Its connectors are not drawn. Measure its thickness."
   board = box(68.6, 53.4, h: pcb_t)
   holes = cut hole(d: 3.2) on board.top at [{x: -34.3 + 15.24, y: 26.7 - 2.54}, {x: -34.3 + 66.04, y: 26.7 - 17.78}, {x: -34.3 + 66.04, y: 26.7 - 45.72}, {x: -34.3 + 13.97, y: 26.7 - 50.80}] through
 }
@@ -145,7 +171,12 @@ component arduino_uno_r3(pcb_t) {
 //   - PCB 43.2 x 18, 1.6 thick (side view)
 //   - 4 holes dia 1.8 on a 40.64 x 15.24 pattern, drawn centred on the board
 // Not given: the mini-USB connector's position and size (not modelled).
-component arduino_nano() {
+catalog arduino_nano "Arduino Nano" @"https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf" {
+  kind:  board
+  words: ["arduino nano"]
+  group: "Boards"
+  look:  blue_pcb
+  note: "Its USB connector and chips are not drawn."
   board = box(43.2, 18, h: 1.6)
   holes = cut hole(d: 1.8) on board.top at corners(40.64, 15.24) through
 }

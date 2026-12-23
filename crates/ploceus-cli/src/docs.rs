@@ -6,7 +6,7 @@
 /// The topics, in the order `ploceus docs` lists them, each with what it covers.
 pub const TOPICS: &[(&str, &str)] = &[
     ("syntax", "the core: parts, features, faces, placement, rules"),
-    ("std", "ready-made reference parts"),
+    ("std", "the catalogue of bought parts (`ploceus hardware`), boards, devices"),
     ("assembly", "joints, mates (`on`, `align`, `mate`), hardware, bill of materials"),
     ("checks", "check and require lines"),
     ("sims", "loads, supports, load cases, strength checks; heat, air, water, motion"),

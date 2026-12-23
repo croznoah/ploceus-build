@@ -4,7 +4,7 @@
 //! along the screw, whether the screw reaches through it (and the length that does), whether
 //! the trap is for that size, and whether tightening pulls the nut out of an open pocket.
 
-use crate::mech::{MechSpec, NUTS};
+use crate::mech::MechSpec;
 use crate::value::{PartRef, Value};
 use crate::{Ev, Fail, Model};
 use ploceus_geom::{Frame, Vec3};
@@ -53,7 +53,7 @@ fn nut_places(ev: &Ev, part: usize, feat: &str, screw_d: f64) -> Vec<NutAt> {
         return out;
     }
     // A plain hex pocket cut on a face (`cut hex(M3 nut) on …`): the nut of the screw's size.
-    let nh = NUTS.iter().find(|(n, ..)| n.trim_start_matches('M').parse::<f64>().ok() == Some(screw_d)).map_or(0.8 * screw_d, |x| x.2);
+    let nh = crate::catalog::nut_for(screw_d).map_or(0.8 * screw_d, |x| x.1);
     if let Some(f) = pm.feats.iter().find(|f| f.name == base) {
         for i in f.copies(copy) {
             let fr: Frame = i.frame;

@@ -15,20 +15,38 @@
 // Lay it down with `tilt`, or lean it with `tilt 15 toward +y`.
 
 // A phone: `phone = std.phone(w: 75, h: 160, t: 9)`.
-component phone(w, h, t, port_x: 0) {
+catalog phone(w, h, t, port_x: 0) "Phone" @"https://gct.co/files/drawings/usb4105.pdf" {
+  kind:  device
+  words: ["phone", "smartphone", "mobile phone", "cell phone"]
+  group: "Phones, tablets and cases"
+  look:  {body: black_plastic, usb: steel}
+  example: {w: 75, h: 160, t: 9}
+  note: "Measure yours, case on or off: its sizes are settings. The source is for its USB-C socket."
   body = box(w, t, h: h)
   usb  = cut port(w: 8.34, h: 2.56, depth: 7) on body.bottom at {x: port_x}
 }
 
 // A tablet, standing on the edge it charges from: `tab = std.tablet(w: 250, h: 175, t: 7)`.
-component tablet(w, h, t, port_x: 0) {
+catalog tablet(w, h, t, port_x: 0) "Tablet" @"https://gct.co/files/drawings/usb4105.pdf" {
+  kind:  device
+  words: ["tablet", "ipad"]
+  group: "Phones, tablets and cases"
+  look:  {body: black_plastic, usb: steel}
+  example: {w: 250, h: 175, t: 7}
+  note: "Measure yours, case on or off: its sizes are settings. The source is for its USB-C socket."
   body = box(w, t, h: h)
   usb  = cut port(w: 8.34, h: 2.56, depth: 7) on body.bottom at {x: port_x}
 }
 
 // An earbuds case standing on its hinge-less end, the socket underneath:
 // `buds = std.earbuds_case(w: 60, d: 25, h: 48)`.
-component earbuds_case(w, d, h, port_x: 0) {
+catalog earbuds_case(w, d, h, port_x: 0) "Earbuds case" @"https://gct.co/files/drawings/usb4105.pdf" {
+  kind:  device
+  words: ["earbuds case", "earbud case", "earphone case", "airpods case"]
+  group: "Phones, tablets and cases"
+  look:  {body: white_plastic, usb: steel}
+  example: {w: 60, d: 25, h: 48}
+  note: "Measure yours, case on or off: its sizes are settings. The source is for its USB-C socket."
   body = box(w, d, h: h)
   usb  = cut port(w: 8.34, h: 2.56, depth: 7) on body.bottom at {x: port_x}
 }

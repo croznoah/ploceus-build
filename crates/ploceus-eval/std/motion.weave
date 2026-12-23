@@ -1,0 +1,1072 @@
+// Rails, lead and ball screws, pulleys, couplings, wheels, push fittings and printer nozzles.
+//
+// Sizes are from the makers' drawings and tables named beside them. Rails run along x and stand
+// on z = 0, and a rail's block is drawn at its height over the same z = 0, so the two go
+// together as they are. Shafts, screws, pulleys and couplings run along z.
+
+catalog mgn_block "Miniature rail block, MGN" @"HIWIN Linear guideways, GW-11-5-EN-2207-K, Table 3.79 p.97; https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf" {
+  kind:  rail_block
+  words: ["mgn block", "mgn carriage", "miniature linear guide block", "linear guide block", "linear rail block", "mgn"]
+  group: "Rails and guides"
+  note:  "The block's holes are threads: screws come from above, or through it from the plate on top."
+  look:  {body: steel, ends: black_plastic}
+  sizes: [height, gap, width, hole_x, hole_y, hole_rows, body_l, length, screw, side, thread_l]
+  "MGN05C": [6, 1.5, 12, 8, 0, 1, 9.6, 16, 2, 3.5, 1.5]
+  "MGN05H": [6, 1.5, 12, 8, 0, 1, 12.6, 19, 2, 3.5, 1.5]
+  "MGN07C": [8, 1.5, 17, 12, 8, 2, 13.5, 22.5, 2, 5, 2.5]
+  "MGN07H": [8, 1.5, 17, 12, 13, 2, 21.8, 30.8, 2, 5, 2.5]
+  "MGN09C": [10, 2, 20, 15, 10, 2, 18.9, 28.9, 3, 5.5, 3]
+  "MGN09H": [10, 2, 20, 15, 16, 2, 29.9, 39.9, 3, 5.5, 3]
+  "MGN12C": [13, 3, 27, 20, 15, 2, 21.7, 34.7, 3, 7.5, 3.5]
+  "MGN12H": [13, 3, 27, 20, 20, 2, 32.4, 45.4, 3, 7.5, 3.5]
+  "MGN15C": [16, 4, 32, 25, 20, 2, 26.7, 42.1, 3, 8.5, 4]
+  "MGN15H": [16, 4, 32, 25, 25, 2, 43.4, 58.8, 3, 8.5, 4]
+  // The rail runs along x and stands on z = 0, as its own entry does.
+  body  = box(body_l, width, h: height - gap) at {x: 0, y: 0, z: gap}
+  ends  = add box(length, 0.94 * width, h: 0.92 * (height - gap)) at {x: 0, y: 0, z: gap}
+  holes = cut hole(d: screw, depth: min(thread_l, 0.45 * height)) on body.top at grid(hole_rows, 2, max(1, hole_y), hole_x)
+  channel = cut box(length, width - 2 * side + 0.4, h: 0.62 * height) at {x: 0, y: 0, z: 0}
+}
+
+catalog mgw_block "Miniature rail block, wide, MGW" @"HIWIN Linear guideways, GW-11-5-EN-2207-K, Table 3.80 p.98; https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf" {
+  kind:  rail_block
+  words: ["mgw block", "mgw carriage", "wide linear guide block", "mgw"]
+  group: "Rails and guides"
+  note:  "The block's holes are threads: screws come from above, or through it from the plate on top."
+  look:  {body: steel, ends: black_plastic}
+  sizes: [height, gap, width, hole_x, hole_y, hole_rows, body_l, length, screw, side, thread_l]
+  "MGW05C": [6.5, 1.5, 17, 13, 0, 1, 14.1, 20.5, 2.5, 3.5, 1.5]
+  "MGW07C": [9, 1.9, 25, 19, 10, 2, 21, 31.2, 3, 5.5, 3]
+  "MGW07H": [9, 1.9, 25, 19, 19, 2, 30.8, 41, 3, 5.5, 3]
+  "MGW09C": [12, 2.9, 30, 21, 12, 2, 27.5, 39.3, 3, 6, 3]
+  "MGW09H": [12, 2.9, 30, 23, 24, 2, 38.5, 50.7, 3, 6, 3]
+  "MGW12C": [14, 3.4, 40, 28, 15, 2, 31.3, 46.1, 3, 8, 3.6]
+  "MGW12H": [14, 3.4, 40, 28, 28, 2, 45.6, 60.4, 3, 8, 3.6]
+  "MGW15C": [16, 3.4, 60, 45, 20, 2, 38, 54.8, 4, 9, 4.2]
+  "MGW15H": [16, 3.4, 60, 45, 35, 2, 57, 73.8, 4, 9, 4.2]
+  // The rail runs along x and stands on z = 0, as its own entry does.
+  body  = box(body_l, width, h: height - gap) at {x: 0, y: 0, z: gap}
+  ends  = add box(length, 0.94 * width, h: 0.92 * (height - gap)) at {x: 0, y: 0, z: gap}
+  holes = cut hole(d: screw, depth: min(thread_l, 0.45 * height)) on body.top at grid(hole_rows, 2, max(1, hole_y), hole_x)
+  channel = cut box(length, width - 2 * side + 0.4, h: 0.62 * height) at {x: 0, y: 0, z: 0}
+}
+
+catalog hgh_block "Rail block, square, HGH" @"HIWIN Linear Guideway catalogue G99LE16-0502, sections 3-1 and 3-4; https://damencnc.com/userdata/file/730-3_HIWIN_Manual.pdf" {
+  kind:  rail_block
+  words: ["hgh block", "hgh carriage", "hgh"]
+  group: "Rails and guides"
+  note:  "The block's holes are threads: screws come from above, or through it from the plate on top."
+  look:  {body: steel, ends: black_plastic}
+  sizes: [height, gap, width, hole_x, hole_y, hole_rows, body_l, length, screw, side, thread_l]
+  "HGH15CA": [28, 4.3, 34, 26, 26, 2, 39.4, 61.4, 4, 9.5, 5]
+  "HGH20CA": [30, 4.6, 44, 32, 36, 2, 50.5, 75.6, 5, 12, 6]
+  "HGH20HA": [30, 4.6, 44, 32, 50, 2, 65.2, 90.3, 5, 12, 6]
+  "HGH25CA": [40, 5.5, 48, 35, 35, 2, 58, 83, 6, 12.5, 8]
+  "HGH25HA": [40, 5.5, 48, 35, 50, 2, 78.6, 103.6, 6, 12.5, 8]
+  "HGH30CA": [45, 6, 60, 40, 40, 2, 70, 97.4, 8, 16, 10]
+  "HGH30HA": [45, 6, 60, 40, 60, 2, 93, 120.4, 8, 16, 10]
+  "HGH35CA": [55, 7.5, 70, 50, 50, 2, 80, 112.4, 8, 18, 12]
+  "HGH35HA": [55, 7.5, 70, 50, 72, 2, 105.8, 138.2, 8, 18, 12]
+  "HGH45CA": [70, 9.5, 86, 60, 60, 2, 97, 138, 10, 20.5, 17]
+  "HGH45HA": [70, 9.5, 86, 60, 80, 2, 128.8, 169.8, 10, 20.5, 17]
+  // The rail runs along x and stands on z = 0, as its own entry does.
+  body  = box(body_l, width, h: height - gap) at {x: 0, y: 0, z: gap}
+  ends  = add box(length, 0.94 * width, h: 0.92 * (height - gap)) at {x: 0, y: 0, z: gap}
+  holes = cut hole(d: screw, depth: min(thread_l, 0.45 * height)) on body.top at grid(hole_rows, 2, max(1, hole_y), hole_x)
+  channel = cut box(length, width - 2 * side + 0.4, h: 0.62 * height) at {x: 0, y: 0, z: 0}
+}
+
+catalog hgw_block "Rail block, flanged, HGW" @"HIWIN Linear Guideway catalogue G99LE16-0502, sections 3-1 and 3-4; https://damencnc.com/userdata/file/730-3_HIWIN_Manual.pdf" {
+  kind:  rail_block
+  words: ["hgw block", "hgw carriage", "flanged linear guide block", "hgw"]
+  group: "Rails and guides"
+  note:  "Holes are threads."
+  look:  {body: steel, ends: black_plastic, wings: steel}
+  sizes: [height, gap, width, hole_x, hole_y, hole_rows, body_l, length, screw, side, flange_t]
+  "HGW15CC": [24, 4.3, 47, 38, 30, 2, 39.4, 61.4, 5, 16, 8.9]
+  "HGW20CC": [30, 4.6, 63, 53, 40, 2, 50.5, 75.6, 6, 21.5, 10]
+  "HGW20HC": [30, 4.6, 63, 53, 40, 2, 65.2, 90.3, 6, 21.5, 10]
+  "HGW25CC": [36, 5.5, 70, 57, 45, 2, 58, 83, 8, 23.5, 14]
+  "HGW25HC": [36, 5.5, 70, 57, 45, 2, 78.6, 103.6, 8, 23.5, 14]
+  "HGW30CC": [42, 6, 90, 72, 52, 2, 70, 97.4, 10, 31, 16]
+  "HGW30HC": [42, 6, 90, 72, 52, 2, 93, 120.4, 10, 31, 16]
+  "HGW35CC": [48, 7.5, 100, 82, 62, 2, 80, 112.4, 10, 33, 18]
+  "HGW35HC": [48, 7.5, 100, 82, 62, 2, 105.8, 138.2, 10, 33, 18]
+  "HGW45CC": [60, 9.5, 120, 100, 80, 2, 97, 138, 12, 37.5, 22]
+  "HGW45HC": [60, 9.5, 120, 100, 80, 2, 128.8, 169.8, 12, 37.5, 22]
+  // The rail runs along x and stands on z = 0, as its own entry does.
+  body  = box(body_l, width - 2 * (0.32 * side), h: height - gap) at {x: 0, y: 0, z: gap}
+  wings = add box(body_l, width, h: flange_t) at {x: 0, y: 0, z: height - flange_t}
+  ends  = add box(length, 0.66 * width, h: 0.92 * (height - gap)) at {x: 0, y: 0, z: gap}
+  holes = cut hole(d: screw) on wings.top at grid(hole_rows, 2, max(1, hole_y), hole_x) through flange_t
+  channel = cut box(length, width - 2 * side + 0.4, h: 0.62 * height) at {x: 0, y: 0, z: 0}
+}
+
+catalog mgn_rail(l: 200) "Miniature profile rail, MGN" @"HIWIN Linear guideways, GW-11-5-EN-2207-K, Table 3.81 p.99; https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf" {
+  kind:  rail
+  words: ["mgn rail", "linear rail", "miniature linear rail", "linear guide rail"]
+  group: "Rails and guides"
+  note:  "Holes are drawn centred on the length; real rails are cut with their own end distance."
+  look:  steel
+  sizes: [width, height, hole_d, cbore_d, cbore_h, hole_pitch]
+  "MGNR05R": [5, 3.6, 2.4, 3.6, 0.8, 15]
+  "MGNR07R": [7, 4.8, 2.4, 4.2, 2.3, 15]
+  "MGNR09R": [9, 6.5, 3.5, 6, 3.5, 20]
+  "MGNR12R": [12, 8, 3.5, 6, 4.5, 25]
+  "MGNR15R": [15, 10, 3.5, 6, 4.5, 40]
+  body = box(l, width, h: height)
+  groove_a = cut cylinder(d: 0.2 * height, h: l) at {x: -l / 2, y: width / 2 + 0.02 * height, z: 0.7 * height} along +x
+  groove_b = cut cylinder(d: 0.2 * height, h: l) at {x: -l / 2, y: -width / 2 - 0.02 * height, z: 0.7 * height} along +x
+  holes = cut hole(d: hole_d) on body.top at row(round_down((l - cbore_d) / hole_pitch) + 1, hole_pitch) through
+  heads = cut hole(d: cbore_d, depth: cbore_h) on body.top at row(round_down((l - cbore_d) / hole_pitch) + 1, hole_pitch)
+}
+
+catalog mgw_rail(l: 200) "Miniature profile rail, wide, MGW" @"HIWIN Linear guideways, GW-11-5-EN-2207-K, Table 3.82 p.99; https://damencnc.com/userdata/file/3455-3_HIWIN_MGN_and_MGW_Product_Catalog_2023.pdf" {
+  kind:  rail
+  words: ["mgw rail", "wide linear rail"]
+  group: "Rails and guides"
+  note:  "Holes are drawn centred on the length; real rails are cut with their own end distance."
+  look:  steel
+  sizes: [width, height, hole_d, cbore_d, cbore_h, hole_pitch]
+  "MGWR05R": [10, 4, 3, 5.5, 1.6, 20]
+  "MGWR07R": [14, 5.2, 3.5, 6, 3.2, 30]
+  "MGWR09R": [18, 7, 3.5, 6, 4.5, 30]
+  "MGWR12R": [24, 8.5, 4.5, 8, 4.5, 40]
+  body = box(l, width, h: height)
+  groove_a = cut cylinder(d: 0.2 * height, h: l) at {x: -l / 2, y: width / 2 + 0.02 * height, z: 0.7 * height} along +x
+  groove_b = cut cylinder(d: 0.2 * height, h: l) at {x: -l / 2, y: -width / 2 - 0.02 * height, z: 0.7 * height} along +x
+  holes = cut hole(d: hole_d) on body.top at row(round_down((l - cbore_d) / hole_pitch) + 1, hole_pitch) through
+  heads = cut hole(d: cbore_d, depth: cbore_h) on body.top at row(round_down((l - cbore_d) / hole_pitch) + 1, hole_pitch)
+}
+
+catalog hgr_rail(l: 200) "Profile rail, HGR" @"HIWIN Linear Guideway catalogue G99LE16-0502, sections 3-1 and 3-4; https://damencnc.com/userdata/file/730-3_HIWIN_Manual.pdf" {
+  kind:  rail
+  words: ["hgr rail", "hgr", "square linear rail"]
+  group: "Rails and guides"
+  note:  "Holes are drawn centred on the length; real rails are cut with their own end distance."
+  look:  steel
+  sizes: [width, height, hole_d, cbore_d, cbore_h, hole_pitch]
+  "HGR15R": [15, 15, 4.5, 7.5, 5.3, 60]
+  "HGR20R": [20, 17.5, 6, 9.5, 8.5, 60]
+  "HGR25R": [23, 22, 7, 11, 9, 60]
+  "HGR30R": [28, 26, 9, 14, 12, 80]
+  "HGR35R": [34, 29, 9, 14, 12, 80]
+  "HGR45R": [45, 38, 14, 20, 17, 105]
+  "HGR55R": [53, 44, 16, 23, 20, 120]
+  "HGR65R": [63, 53, 18, 26, 22, 150]
+  body = box(l, width, h: height)
+  groove_a = cut box(l, 0.14 * width, h: 0.26 * height) at {x: 0, y: width / 2, z: 0.48 * height}
+  groove_b = cut box(l, 0.14 * width, h: 0.26 * height) at {x: 0, y: -width / 2, z: 0.48 * height}
+  holes = cut hole(d: hole_d) on body.top at row(round_down((l - cbore_d) / hole_pitch) + 1, hole_pitch) through
+  heads = cut hole(d: cbore_d, depth: cbore_h) on body.top at row(round_down((l - cbore_d) / hole_pitch) + 1, hole_pitch)
+}
+
+catalog v_wheel "V-groove wheel" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/linear-motion/extrusion-wheels" {
+  kind:  wheel
+  words: ["v wheel", "v-slot wheel", "v groove wheel", "openbuilds wheel"]
+  group: "Wheels and castors"
+  look:  black_plastic
+  sizes: [od, width, flat_w, side_d, bearing_d, shoulder_d]
+  "full": [23.9, 10.2, 5.9, 19.6, 16, 14]
+  "mini": [15.23, 8.8, 5.78, 12.21, 10, 8.64]
+  body  = revolve(polygon([shoulder_d / 2, -width / 2], [side_d / 2, -width / 2], [od / 2, -flat_w / 2], [od / 2, flat_w / 2], [side_d / 2, width / 2], [shoulder_d / 2, width / 2]))
+  seat_a = cut cylinder(d: bearing_d, h: 0.4 * width) at {x: 0, y: 0, z: 0.1 * width}
+  seat_b = cut cylinder(d: bearing_d, h: 0.4 * width) at {x: 0, y: 0, z: -0.5 * width}
+}
+
+catalog eccentric_spacer "Eccentric spacer" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/linear-motion/extrusion-wheels" {
+  kind:  spacer
+  words: ["eccentric spacer", "eccentric nut"]
+  group: "Rails and guides"
+  hole:  spigot_d
+  sits:  face
+  look:  aluminium
+  sizes: [height, length, flange_t, flange_d, spigot_d, flats, bore, offset]
+  "6mm":   [6, 8.5, 1, 10, 7.11, 7.87, 5, 0.79]
+  "1/4in": [6.35, 8.85, 1, 10, 7.11, 7.87, 5, 0.79]
+  flange = cylinder(d: flange_d, h: flange_t)
+  hexagon = add hex(af: flats, h: height - flange_t) on flange.top
+  spigot = add cylinder(d: spigot_d, h: length - height) on flange.bottom
+  hole = cut cylinder(d: bore, h: length + 2) at {x: offset, y: 0, z: height - length - 1}
+}
+
+catalog lead_screw(l: 300) "Trapezoidal lead screw" @"https://www.elesa-ganter.com/siteassets/PDF/EN/GN%20103.pdf" {
+  kind:  lead_screw
+  words: ["lead screw", "leadscrew", "trapezoidal screw", "acme screw", "tr8"]
+  group: "Lead screws and ball screws"
+  hole:  d + 0.5
+  look:  steel
+  sizes: [d, lead, pitch, starts]
+  "Tr8x1.5":   [8, 1.5, 1.5, 1]
+  "Tr10x2":    [10, 2, 2, 1]
+  "Tr10x3":    [10, 3, 3, 1]
+  "Tr12x3":    [12, 3, 3, 1]
+  "Tr14x4":    [14, 4, 4, 1]
+  "Tr16x4":    [16, 4, 4, 1]
+  "Tr18x4":    [18, 4, 4, 1]
+  "Tr20x4":    [20, 4, 4, 1]
+  "Tr24x5":    [24, 5, 5, 1]
+  "Tr30x6":    [30, 6, 6, 1]
+  "Tr36x6":    [36, 6, 6, 1]
+  "Tr40x7":    [40, 7, 7, 1]
+  "Tr50x8":    [50, 8, 8, 1]
+  "Tr12x6P3":  [12, 6, 3, 2]
+  "Tr8x2P2":   [8, 2, 2, 1] @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screws"
+  "Tr8x4P2":   [8, 4, 2, 2] @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screws"
+  "Tr8x8P2":   [8, 8, 2, 4] @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screws"
+  "Tr10x6P2":  [10, 6, 2, 3] @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screws"
+  "Tr10x8P2":  [10, 8, 2, 4] @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screws"
+  "Tr10x10P2": [10, 10, 2, 5] @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screws"
+  "Tr12x8P2":  [12, 8, 2, 4] @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screws"
+  "Tr12x10P2": [12, 10, 2, 5] @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screws"
+  "Tr12x12P2": [12, 12, 2, 6] @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screws"
+  body = cylinder(d: d, h: l)
+  ends = chamfer [body.top.edges, body.bottom.edges] 0.1 * d
+}
+
+catalog ball_screw(l: 300) "Ball screw" @"Sorotec datasheet SFU XXXX Ball Screw Spindles, 14.05.2024; https://www.upload.sorotec.de/doku/manuals/Datasheet_Ball_Spindles_en_Soro.pdf" {
+  kind:  ball_screw
+  words: ["ball screw", "ballscrew", "sfu ball screw"]
+  group: "Lead screws and ball screws"
+  hole:  d + 0.5
+  look:  steel
+  sizes: [d, lead]
+  "SFU1204": [12, 4]
+  "SFU1605": [16, 5]
+  "SFU1610": [16, 10]
+  "SFU2005": [20, 5]
+  "SFU2010": [20, 10]
+  body = cylinder(d: d, h: l)
+}
+
+catalog ball_screw_nut "Ball screw nut, SFU" @"Sorotec datasheet SFU XXXX Ball Screw Spindles, 14.05.2024; https://www.upload.sorotec.de/doku/manuals/Datasheet_Ball_Spindles_en_Soro.pdf" {
+  kind:  ball_nut
+  words: ["ball screw nut", "ball nut", "sfu nut", "sfu"]
+  group: "Lead screws and ball screws"
+  hole:  od
+  note:  "Makers differ: some 1605 nuts have a 42 flange and a 22 body. Measure yours."
+  look:  steel
+  sizes: [d, lead, length, od, flange_d, flange_w, flange_t, hole_circle, hole_d]
+  "SFU1204": [12, 4, 35, 24, 42, 30, 8, 32, 4.5]
+  "SFU1605": [16, 5, 50, 28, 48, 40, 10, 38, 5.5]
+  "SFU1610": [16, 10, 57, 28, 48, 40, 10, 38, 5.5]
+  "SFU2005": [20, 5, 51, 36, 58, 44, 10, 47, 6.6]
+  "SFU2010": [20, 10, 60, 36, 58, 44, 10, 47, 6.6]
+  flange = cylinder(d: flange_d, h: flange_t) at {x: 0, y: 0, z: 0}
+  flats  = intersect box(flange_d, flange_w, h: flange_t) at {x: 0, y: 0, z: 0}
+  body   = add cylinder(d: od, h: length - flange_t) on flange.top
+  holes  = cut hole(d: hole_d) on flange.top at [{x: hole_circle / 2, y: 0}, {x: -hole_circle / 2, y: 0}, {x: 0.35355 * hole_circle, y: 0.35355 * hole_circle}, {x: -0.35355 * hole_circle, y: 0.35355 * hole_circle}, {x: 0.35355 * hole_circle, y: -0.35355 * hole_circle}, {x: -0.35355 * hole_circle, y: -0.35355 * hole_circle}] through
+  bore   = cut hole(d: d) on body.top through
+}
+
+catalog ball_screw_support_bk "Ball screw support, fixed end, BK" @"https://neff-gewindetriebe.de/fileadmin/PDF-Datenblaetter/zubehoer/datenblatt_zubehoer_lagereinheiten.pdf" {
+  kind:  bearing_block
+  words: ["bk support", "ball screw support", "bk ball screw support", "bk"]
+  group: "Lead screws and ball screws"
+  look:  {foot: black_steel, body: black_steel, cap: black_steel, ring: steel}
+  sizes: [d, length, width, height, axis_h, top_w, shoulder_h, hole_pitch, hole_d, cbore_d, cbore_h, cover]
+  "BK10": [10, 25, 60, 39, 22, 34, 32.5, 46, 6.6, 10.8, 5, 5]
+  "BK12": [12, 25, 60, 43, 25, 34, 32.5, 46, 6.6, 10.8, 1.5, 5]
+  "BK15": [15, 27, 70, 48, 28, 40, 38, 54, 6.6, 11, 6.5, 6]
+  "BK17": [17, 35, 86, 64, 39, 50, 55, 68, 9, 14, 8.5, 9]
+  "BK20": [20, 35, 88, 60, 34, 52, 50, 70, 9, 14, 8.5, 8]
+  "BK25": [25, 42, 106, 80, 48, 64, 70, 85, 11, 17, 11, 12]
+  "BK30": [30, 45, 128, 89, 51, 76, 78, 102, 14, 20, 13, 14]
+  "BK35": [35, 50, 140, 96, 52, 88, 79, 114, 14, 20, 13, 14]
+  "BK40": [40, 61, 160, 110, 60, 100, 90, 130, 18, 26, 17.5, 18]
+  foot   = box(width, length, h: shoulder_h)
+  body   = add box(top_w, length, h: height) at {x: 0, y: 0, z: 0}
+  holes  = cut hole(d: hole_d) on foot.top at row(2, hole_pitch) through
+  heads  = cut hole(d: cbore_d, depth: cbore_h) on foot.top at row(2, hole_pitch)
+  cap    = add box(0.9 * top_w, cover, h: 0.8 * top_w) at {x: 0, y: -(length + cover) / 2, z: axis_h - 0.4 * top_w}
+  ring   = add cylinder(d: 2.1 * d, h: length + 0.6) at {x: 0, y: length / 2 + 0.6, z: axis_h} along -y
+  bore   = cut cylinder(d: d, h: 2 * length + 20) at {x: 0, y: length + 10, z: axis_h} along -y
+}
+
+catalog ball_screw_support_bf "Ball screw support, floating end, BF" @"https://neff-gewindetriebe.de/fileadmin/PDF-Datenblaetter/zubehoer/datenblatt_zubehoer_lagereinheiten.pdf" {
+  kind:  bearing_block
+  words: ["bf support", "bf ball screw support", "bf"]
+  group: "Lead screws and ball screws"
+  look:  {foot: black_steel, body: black_steel, ring: steel}
+  sizes: [d, length, width, height, axis_h, top_w, shoulder_h, hole_pitch, hole_d, cbore_d, cbore_h]
+  "BF10": [8, 20, 60, 39, 22, 34, 32.5, 46, 6.6, 10.8, 5]
+  "BF12": [10, 20, 60, 43, 25, 34, 32.5, 46, 6.6, 10.8, 1.5]
+  "BF15": [15, 20, 70, 48, 28, 40, 38, 54, 6.6, 11, 6.5]
+  "BF17": [17, 23, 86, 64, 39, 50, 55, 68, 9, 14, 8.5]
+  "BF20": [20, 26, 88, 60, 34, 52, 50, 70, 9, 14, 8.5]
+  "BF25": [25, 30, 106, 80, 48, 64, 70, 85, 11, 17, 11]
+  "BF30": [30, 32, 128, 89, 51, 76, 78, 102, 14, 20, 13]
+  "BF35": [35, 32, 140, 96, 52, 88, 79, 114, 14, 20, 13]
+  "BF40": [40, 37, 160, 110, 60, 100, 90, 130, 18, 26, 17.5]
+  foot   = box(width, length, h: shoulder_h)
+  body   = add box(top_w, length, h: height) at {x: 0, y: 0, z: 0}
+  holes  = cut hole(d: hole_d) on foot.top at row(2, hole_pitch) through
+  heads  = cut hole(d: cbore_d, depth: cbore_h) on foot.top at row(2, hole_pitch)
+  ring   = add cylinder(d: 2.1 * d, h: length + 0.6) at {x: 0, y: length / 2 + 0.6, z: axis_h} along -y
+  bore   = cut cylinder(d: d, h: 2 * length + 20) at {x: 0, y: length + 10, z: axis_h} along -y
+}
+
+catalog ball_screw_support_fk "Ball screw support, flanged, FK" @"https://neff-gewindetriebe.de/fileadmin/PDF-Datenblaetter/zubehoer/datenblatt_zubehoer_lagereinheiten.pdf" {
+  kind:  bearing_block
+  words: ["fk support", "flanged ball screw support", "fk"]
+  group: "Lead screws and ball screws"
+  hole:  od
+  look:  {flange: black_steel, edge: black_steel, spigot: black_steel}
+  sizes: [d, length, flange_t, spigot_l, od, flange_d, flange_w, hole_circle, hole_d, cbore_d, cbore_h]
+  "FK05": [5, 16.5, 6, 10.5, 20, 34, 26, 26, 3.4, 6.5, 4]
+  "FK06": [6, 20, 7, 13, 22, 36, 28, 28, 3.4, 6.5, 4]
+  "FK08": [8, 23, 9, 14, 28, 43, 35, 35, 3.4, 6.5, 4]
+  "FK10": [10, 27, 10, 17, 34, 52, 42, 42, 4.5, 8, 4]
+  "FK12": [12, 27, 10, 17, 36, 54, 44, 44, 4.5, 8, 4]
+  "FK15": [15, 32, 15, 17, 40, 63, 52, 50, 5.5, 9.5, 6]
+  "FK17": [17, 45, 22, 23, 50, 77, 61, 62, 6.6, 11, 10]
+  "FK20": [20, 52, 22, 30, 57, 85, 68, 70, 6.6, 11, 10]
+  "FK25": [25, 57, 27, 30, 63, 98, 79, 80, 9, 15, 13]
+  "FK30": [30, 62, 30, 32, 75, 117, 93, 95, 11, 17.5, 15]
+  flange = box(flange_w, flange_w, h: flange_t)
+  edge   = intersect cylinder(d: flange_d, h: flange_t) at {x: 0, y: 0, z: 0}
+  spigot = add cylinder(d: od, h: spigot_l) on flange.top
+  holes  = cut hole(d: hole_d) on flange.bottom at corners(hole_circle * 0.70711, hole_circle * 0.70711) through
+  heads  = cut hole(d: cbore_d, depth: cbore_h) on flange.bottom at corners(hole_circle * 0.70711, hole_circle * 0.70711)
+  bore   = cut hole(d: d) on spigot.top through
+}
+
+catalog lead_nut "Lead screw nut, flanged" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screw-nuts/flanged-nuts" {
+  kind:  lead_nut
+  words: ["lead screw nut", "lead nut", "leadscrew nut", "t8 nut", "tr8 nut", "brass nut"]
+  group: "Lead screws and ball screws"
+  hole:  od
+  sits:  face
+  look:  brass
+  sizes: [d, lead, flange_d, od, hole_circle, hole_d, flange_t, body_l, boss_l, holes]
+  "Tr8x8":   [8, 8, 22, 10, 16.1, 3.5, 3.5, 10, 1.5, 4]
+  "Tr10x6":  [10, 6, 32, 16, 24, 3.5, 4, 15, 0, 4]
+  "Tr10x8":  [10, 8, 32, 16, 24, 3.5, 4, 15, 0, 4]
+  "Tr10x10": [10, 10, 32, 16, 24, 3.5, 4, 15, 0, 4]
+  "Tr12x8":  [12, 8, 36, 18, 27, 4.55, 5, 19, 0, 4]
+  "Tr12x10": [12, 10, 36, 18, 27, 4.55, 5, 19, 0, 4]
+  "Tr12x12": [12, 12, 36, 18, 27, 4.55, 5, 19, 0, 4]
+  // The flange's mounting face is z = 0, the body goes down into its hole.
+  flange = cylinder(d: flange_d, h: flange_t)
+  body   = add cylinder(d: od, h: body_l) on flange.bottom
+  boss   = add cylinder(d: od, h: flange_t + max(0.05, boss_l)) at {x: 0, y: 0, z: 0}
+  mounts = cut hole(d: hole_d) on flange.top at circle(holes, d: hole_circle, start: 45) through
+  bore   = cut cylinder(d: d, h: body_l + flange_t + boss_l + 2) at {x: 0, y: 0, z: -body_l - 1}
+}
+
+catalog lead_nut_six "Lead screw nut, flanged, six holes" @"https://www.elesa-ganter.com/siteassets/PDF/EN/GN%20103.1.pdf" {
+  kind:  lead_nut
+  words: ["six hole lead nut", "trapezoidal nut", "flanged trapezoidal nut"]
+  group: "Lead screws and ball screws"
+  hole:  spigot_d
+  sits:  face
+  look:  bronze
+  sizes: [d, lead, starts, spigot_d, od, flange_d, hole_circle, hole_d, length, flange_t, spigot_l]
+  "Tr8x1.5":   [8, 1.5, 1, 18, 18, 35, 26, 3.5, 20, 7, 6]
+  "Tr10x2":    [10, 2, 1, 25, 25, 42, 34, 5, 25, 10, 6]
+  "Tr10x3":    [10, 3, 1, 25, 25, 42, 34, 5, 25, 10, 6]
+  "Tr12x3":    [12, 3, 1, 28, 28, 48, 38, 6, 28, 12, 8]
+  "Tr12x6P3":  [12, 6, 2, 28, 28, 48, 38, 6, 28, 12, 8]
+  "Tr14x4":    [14, 4, 1, 28, 28, 48, 38, 6, 35, 12, 8]
+  "Tr16x4":    [16, 4, 1, 28, 28, 48, 38, 6, 44, 12, 8]
+  "Tr18x4":    [18, 4, 1, 28, 28, 48, 38, 6, 44, 12, 8]
+  "Tr16x8P4":  [16, 8, 2, 28, 28, 48, 38, 6, 44, 12, 8]
+  "Tr20x8P4":  [20, 8, 2, 32, 32, 55, 45, 7, 44, 12, 8]
+  "Tr24x10P5": [24, 10, 2, 32, 32, 55, 45, 7, 44, 12, 8]
+  "Tr30x12P6": [30, 12, 2, 38, 38, 62, 50, 7, 46, 14, 8]
+  "Tr40x14P7": [40, 14, 2, 63, 63, 95, 78, 9, 73, 16, 10]
+  "Tr20x4":    [20, 4, 1, 32, 32, 55, 45, 7, 44, 12, 8]
+  "Tr24x5":    [24, 5, 1, 32, 32, 55, 45, 7, 44, 12, 8]
+  "Tr30x6":    [30, 6, 1, 38, 38, 62, 50, 7, 46, 14, 8]
+  "Tr36x6":    [36, 6, 1, 45, 45, 70, 58, 7, 59, 16, 10]
+  "Tr40x7":    [40, 7, 1, 63, 63, 95, 78, 9, 73, 16, 10]
+  "Tr50x8":    [50, 8, 1, 72, 72, 110, 90, 11, 97, 18, 10]
+  flange = cylinder(d: flange_d, h: flange_t)
+  spigot = add cylinder(d: spigot_d, h: spigot_l) on flange.bottom
+  body   = add cylinder(d: od, h: length - flange_t) on flange.bottom
+  mounts = cut hole(d: hole_d) on flange.top at circle(6, d: hole_circle) through
+  bore   = cut cylinder(d: d, h: length + 2) at {x: 0, y: 0, z: flange_t - length - 1}
+}
+
+catalog lead_nut_block "Lead screw nut block" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/lead-screw-nuts" {
+  kind:  lead_nut
+  words: ["lead screw nut block", "lead nut block", "anti backlash nut block", "nut block"]
+  group: "Lead screws and ball screws"
+  look:  black_plastic
+  sizes: [d, width, length, height, axis_h, hole_pitch, hole_d]
+  "Tr8-block":                  [8, 34, 20, 12, 6, 20, 5.1]
+  "Tr8-block-standoff":         [8, 34, 20, 16, 6, 20, 5]
+  "Tr8-anti-backlash":          [8, 34, 33, 12, 6, 20, 5.1]
+  "Tr8-anti-backlash-standoff": [8, 34, 33, 16, 5.9, 20, 5]
+  body  = box(width, length, h: height)
+  holes = cut hole(d: hole_d) on body.top at row(2, hole_pitch) through
+  bore  = cut cylinder(d: d, h: length + 2) at {x: 0, y: length / 2 + 1, z: axis_h} along -y
+}
+
+catalog htd3m_pulley "Timing pulley, HTD 3M" @"https://bepltd.com/cdn/shop/files/HTD3M-PB.pdf" {
+  kind:  pulley
+  words: ["htd 3m pulley", "3m pulley"]
+  group: "Belts and pulleys"
+  note:  "It comes with the small bore, to be drilled to the shaft; the teeth are not drawn."
+  look:  aluminium
+  sizes: [teeth, belt_width, pitch_d, od, flange_d, face, length, hub_d, bore, bore_max]
+  "10-3M-06": [10, 6, 9.55, 8.8, 13, 7.2, 14.5, 13, 4, 4]
+  "12-3M-06": [12, 6, 11.46, 10.7, 15, 7.2, 14.5, 15, 4, 6]
+  "14-3M-06": [14, 6, 13.37, 12.6, 16, 7.2, 14.5, 16, 4, 7]
+  "15-3M-06": [15, 6, 14.32, 13.6, 17.5, 7.2, 14.5, 17.5, 4, 8]
+  "16-3M-06": [16, 6, 15.28, 14.5, 18, 9.8, 17.5, 10, 4, 6.5]
+  "18-3M-06": [18, 6, 17.19, 16.4, 20, 9.8, 17.5, 11, 6, 7]
+  "20-3M-06": [20, 6, 19.1, 18.3, 23, 9.8, 17.5, 13, 6, 8]
+  "21-3M-06": [21, 6, 20.05, 19.3, 25, 9.8, 17.5, 13, 6, 8.5]
+  "22-3M-06": [22, 6, 21.01, 20.3, 25, 9.8, 17.5, 13, 6, 8.5]
+  "24-3M-06": [24, 6, 22.92, 22.2, 25, 9.8, 17.5, 13, 6, 8.5]
+  "26-3M-06": [26, 6, 24.83, 24.1, 28, 9.8, 17.5, 16, 6, 10.5]
+  "28-3M-06": [28, 6, 26.74, 26, 32, 9.8, 17.5, 18, 6, 11.5]
+  "30-3M-06": [30, 6, 28.65, 27.9, 32, 9.8, 17.5, 20, 6, 12.7]
+  "32-3M-06": [32, 6, 30.55, 29.8, 36, 9.8, 17.5, 22, 6, 14]
+  "36-3M-06": [36, 6, 34.38, 33.6, 38, 10.3, 18, 26, 6, 17]
+  "40-3M-06": [40, 6, 38.2, 37.4, 42, 10.3, 18, 28, 6, 18.5]
+  "44-3M-06": [44, 6, 42.02, 41.3, 48, 10.3, 18, 33, 6, 22.5]
+  "10-3M-09": [10, 9, 9.55, 8.8, 13, 10.2, 17.5, 13, 4, 4]
+  "12-3M-09": [12, 9, 11.46, 10.7, 15, 10.2, 17.5, 15, 4, 6]
+  "14-3M-09": [14, 9, 13.37, 12.6, 16, 10.2, 17.5, 16, 4, 7]
+  "15-3M-09": [15, 9, 14.32, 13.6, 17.5, 10.2, 17.5, 17.5, 4, 8]
+  "16-3M-09": [16, 9, 15.28, 14.5, 18, 12.8, 20.6, 10, 4, 6.5]
+  "18-3M-09": [18, 9, 17.19, 16.4, 20, 12.8, 20.6, 11, 6, 7]
+  "20-3M-09": [20, 9, 19.1, 18.3, 23, 12.8, 20.6, 13, 6, 8]
+  "21-3M-09": [21, 9, 20.05, 19.3, 25, 12.8, 20.6, 13, 6, 8.5]
+  "22-3M-09": [22, 9, 21.01, 20.3, 25, 12.8, 20.6, 13, 6, 8.5]
+  "24-3M-09": [24, 9, 22.92, 22.2, 25, 12.8, 20.6, 13, 6, 8.5]
+  "26-3M-09": [26, 9, 24.83, 24.1, 28, 12.8, 20.6, 16, 6, 10.5]
+  "28-3M-09": [28, 9, 26.74, 26, 32, 12.8, 20.6, 18, 6, 11.5]
+  "30-3M-09": [30, 9, 28.65, 27.9, 32, 12.8, 20.6, 20, 6, 12.7]
+  "32-3M-09": [32, 9, 30.55, 29.8, 36, 12.8, 20.6, 22, 6, 14]
+  "36-3M-09": [36, 9, 34.38, 33.6, 38, 13.4, 22.2, 26, 6, 17]
+  "40-3M-09": [40, 9, 38.2, 37.4, 42, 13.4, 22.2, 28, 6, 18.5]
+  "44-3M-09": [44, 9, 42.02, 41.3, 48, 13.4, 22.2, 33, 6, 22.5]
+  "10-3M-15": [10, 15, 9.55, 8.8, 13, 17, 26, 13, 4, 4]
+  "12-3M-15": [12, 15, 11.46, 10.7, 15, 17, 26, 15, 4, 6]
+  "14-3M-15": [14, 15, 13.37, 12.6, 16, 17, 26, 16, 4, 7]
+  "15-3M-15": [15, 15, 14.32, 13.6, 17.5, 17, 26, 17.5, 4, 8]
+  "16-3M-15": [16, 15, 15.28, 14.5, 18, 19.5, 26, 10, 4, 6.5]
+  "18-3M-15": [18, 15, 17.19, 16.4, 20, 19.5, 26, 11, 6, 7]
+  "20-3M-15": [20, 15, 19.1, 18.3, 23, 19.5, 26, 13, 6, 8]
+  "21-3M-15": [21, 15, 20.05, 19.3, 25, 19.5, 26, 13, 6, 8.5]
+  "22-3M-15": [22, 15, 21.01, 20.3, 25, 19.5, 26, 13, 6, 8.5]
+  "24-3M-15": [24, 15, 22.92, 22.2, 25, 19.5, 26, 13, 6, 8.5]
+  "26-3M-15": [26, 15, 24.83, 24.1, 28, 19.5, 26, 16, 6, 10.5]
+  "28-3M-15": [28, 15, 26.74, 26, 32, 19.5, 26, 18, 6, 11.5]
+  "30-3M-15": [30, 15, 28.65, 27.9, 32, 19.5, 26, 20, 6, 12.7]
+  "32-3M-15": [32, 15, 30.55, 29.8, 36, 19.5, 26, 22, 6, 14]
+  "36-3M-15": [36, 15, 34.38, 33.6, 38, 20, 30, 26, 6, 17]
+  "40-3M-15": [40, 15, 38.2, 37.4, 42, 20, 30, 28, 6, 18.5]
+  "44-3M-15": [44, 15, 42.02, 41.3, 48, 20, 30, 33, 6, 22.5]
+  body   = cylinder(d: od, h: face)
+  flange_a = add cylinder(d: flange_d, h: 1) at {x: 0, y: 0, z: 0}
+  flange_b = add cylinder(d: flange_d, h: 1) at {x: 0, y: 0, z: face - 1}
+  hub    = add cylinder(d: hub_d, h: length - face + 0.1) at {x: 0, y: 0, z: face - 0.1}
+  hole   = cut cylinder(d: bore, h: length + 2) at {x: 0, y: 0, z: -1}
+}
+
+catalog htd5m_pulley "Timing pulley, HTD 5M" @"https://bepltd.com/cdn/shop/files/HTD5M-PB.pdf" {
+  kind:  pulley
+  words: ["htd 5m pulley", "5m pulley"]
+  group: "Belts and pulleys"
+  note:  "It comes with the small bore, to be drilled to the shaft; the teeth are not drawn."
+  look:  aluminium
+  sizes: [teeth, belt_width, pitch_d, od, flange_d, face, length, hub_d, bore, bore_max]
+  "12-5M-09": [12, 9, 19.1, 18, 23, 14.5, 20, 12, 4, 7]
+  "14-5M-09": [14, 9, 22.28, 21.1, 25, 14.5, 20, 13, 6, 8]
+  "15-5M-09": [15, 9, 23.87, 22.7, 28, 14.5, 20, 16, 6, 10]
+  "16-5M-09": [16, 9, 25.46, 24.3, 28, 14.5, 20, 16.5, 6, 11]
+  "18-5M-09": [18, 9, 28.65, 27.5, 32, 14.5, 20, 20, 6, 13]
+  "20-5M-09": [20, 9, 31.83, 30.7, 36, 14.5, 22.5, 23, 6, 14]
+  "21-5M-09": [21, 9, 33.42, 32.3, 38, 14.5, 22.5, 24, 6, 15]
+  "22-5M-09": [22, 9, 35.01, 33.9, 38, 14.5, 22.5, 25.5, 6, 16]
+  "24-5M-09": [24, 9, 38.2, 37.1, 42, 14.5, 22.5, 27, 6, 18]
+  "26-5M-09": [26, 9, 41.38, 40.2, 44, 14.5, 22.5, 30, 6, 20]
+  "28-5M-09": [28, 9, 44.56, 43.4, 48, 14.5, 22.5, 30.5, 6, 20]
+  "30-5M-09": [30, 9, 47.75, 46.6, 51, 14.5, 22.5, 35, 6, 24]
+  "32-5M-09": [32, 9, 50.93, 49.8, 54, 14.5, 22.5, 38, 8, 26]
+  "36-5M-09": [36, 9, 57.3, 56.2, 60, 14.5, 22.5, 38, 8, 26]
+  "40-5M-09": [40, 9, 63.66, 62.5, 70, 14.5, 22.5, 38, 8, 26]
+  "12-5M-15": [12, 15, 19.1, 18, 23, 20.5, 26, 12, 4, 7]
+  "14-5M-15": [14, 15, 22.28, 21.1, 25, 20.5, 26, 13, 6, 8]
+  "15-5M-15": [15, 15, 23.87, 22.7, 28, 20.5, 26, 16, 6, 10]
+  "16-5M-15": [16, 15, 25.46, 24.3, 28, 20.5, 26, 16.5, 6, 11]
+  "18-5M-15": [18, 15, 28.65, 27.5, 32, 20.5, 26, 20, 6, 13]
+  "20-5M-15": [20, 15, 31.83, 30.7, 36, 20.5, 26, 23, 6, 14]
+  "21-5M-15": [21, 15, 33.42, 32.3, 38, 20.5, 26, 24, 6, 15]
+  "22-5M-15": [22, 15, 35.01, 33.9, 38, 20.5, 26, 25.5, 6, 16]
+  "24-5M-15": [24, 15, 38.2, 37.1, 42, 20.5, 28, 27, 6, 18]
+  "26-5M-15": [26, 15, 41.38, 40.2, 44, 20.5, 28, 30, 6, 20]
+  "28-5M-15": [28, 15, 44.56, 43.4, 48, 20.5, 28, 30.5, 6, 20]
+  "30-5M-15": [30, 15, 47.75, 46.6, 51, 20.5, 28, 35, 6, 24]
+  "32-5M-15": [32, 15, 50.93, 49.8, 54, 20.5, 28, 38, 8, 26]
+  "36-5M-15": [36, 15, 57.3, 56.2, 60, 20.5, 28, 38, 8, 26]
+  "40-5M-15": [40, 15, 63.66, 62.5, 70, 20.5, 28, 38, 8, 26]
+  "12-5M-25": [12, 25, 19.1, 18, 23, 30.5, 36, 12, 4, 7]
+  "14-5M-25": [14, 25, 22.28, 21.1, 25, 30.5, 36, 13, 6, 8]
+  "15-5M-25": [15, 25, 23.87, 22.7, 28, 30.5, 36, 16, 6, 10]
+  "16-5M-25": [16, 25, 25.46, 24.3, 28, 30.5, 36, 16.5, 6, 11]
+  "18-5M-25": [18, 25, 28.65, 27.5, 32, 30.5, 36, 20, 6, 13]
+  "20-5M-25": [20, 25, 31.83, 30.7, 36, 30.5, 36, 23, 6, 14]
+  "21-5M-25": [21, 25, 33.42, 32.3, 38, 30.5, 38, 24, 6, 15]
+  "22-5M-25": [22, 25, 35.01, 33.9, 38, 30.5, 38, 25.5, 6, 16]
+  "24-5M-25": [24, 25, 38.2, 37.1, 42, 30.5, 38, 27, 6, 18]
+  "26-5M-25": [26, 25, 41.38, 40.2, 44, 30.5, 38, 30, 6, 20]
+  "28-5M-25": [28, 25, 44.56, 43.4, 48, 30.5, 38, 30.5, 6, 20]
+  "30-5M-25": [30, 25, 47.75, 46.6, 51, 30.5, 38, 35, 6, 24]
+  "32-5M-25": [32, 25, 50.93, 49.8, 54, 30.5, 38, 38, 8, 26]
+  "36-5M-25": [36, 25, 57.3, 56.2, 60, 30.5, 38, 38, 8, 26]
+  "40-5M-25": [40, 25, 63.66, 62.5, 70, 30.5, 38, 38, 8, 26]
+  body   = cylinder(d: od, h: face)
+  flange_a = add cylinder(d: flange_d, h: 1) at {x: 0, y: 0, z: 0}
+  flange_b = add cylinder(d: flange_d, h: 1) at {x: 0, y: 0, z: face - 1}
+  hub    = add cylinder(d: hub_d, h: length - face + 0.1) at {x: 0, y: 0, z: face - 0.1}
+  hole   = cut cylinder(d: bore, h: length + 2) at {x: 0, y: 0, z: -1}
+}
+
+catalog t5_pulley "Timing pulley, T5" @"https://bepltd.com/cdn/shop/files/T5-PB.pdf" {
+  kind:  pulley
+  words: ["t5 pulley", "t5 timing pulley"]
+  group: "Belts and pulleys"
+  note:  "It comes with the small bore, to be drilled to the shaft; the teeth are not drawn."
+  look:  aluminium
+  sizes: [teeth, belt_width, pitch_d, od, flange_d, face, length, hub_d, bore, bore_max]
+  "10T5-10": [10, 10, 15.92, 15, 19.5, 15, 21, 8, 4, 5]
+  "10T5-12": [12, 10, 19.1, 18.2, 23, 15, 21, 11, 4, 7]
+  "10T5-14": [14, 10, 22.28, 21.4, 25, 15, 21, 13, 4, 8]
+  "10T5-15": [15, 10, 23.87, 23, 28, 15, 21, 16, 6, 10]
+  "10T5-16": [16, 10, 25.46, 24.6, 32, 15, 21, 18, 6, 11]
+  "10T5-18": [18, 10, 28.65, 27.8, 32, 15, 21, 20, 6, 13]
+  "10T5-19": [19, 10, 30.24, 29.4, 36, 15, 21, 22, 6, 14]
+  "10T5-20": [20, 10, 31.83, 31, 36, 15, 21, 23, 6, 15]
+  "10T5-22": [22, 10, 35.01, 34.1, 38, 15, 21, 24, 6, 15]
+  "10T5-24": [24, 10, 38.2, 37.4, 42, 15, 21, 26, 6, 17]
+  "10T5-25": [25, 10, 39.79, 38.9, 44, 15, 21, 26, 6, 17]
+  "10T5-26": [26, 10, 41.38, 40.6, 44, 15, 21, 26, 6, 17]
+  "10T5-27": [27, 10, 42.97, 42.2, 48, 15, 21, 30, 8, 19]
+  "10T5-28": [28, 10, 44.56, 43.7, 48, 15, 21, 32, 8, 20]
+  "10T5-30": [30, 10, 47.75, 46.9, 51, 15, 21, 34, 8, 22]
+  "10T5-32": [32, 10, 50.93, 50.1, 54, 15, 21, 38, 8, 24]
+  "10T5-36": [36, 10, 57.3, 56.4, 64, 15, 21, 38, 8, 24]
+  "10T5-40": [40, 10, 63.66, 62.8, 66.5, 15, 21, 40, 8, 26]
+  "10T5-42": [42, 10, 66.84, 66, 70, 15, 21, 40, 8, 26]
+  "16T5-10": [10, 16, 15.92, 15, 19.5, 21, 27, 8, 4, 5]
+  "16T5-12": [12, 16, 19.1, 18.2, 23, 21, 27, 11, 4, 7]
+  "16T5-14": [14, 16, 22.28, 21.4, 25, 21, 27, 13, 4, 8]
+  "16T5-15": [15, 16, 23.87, 23, 28, 21, 27, 16, 6, 10]
+  "16T5-16": [16, 16, 25.46, 24.6, 32, 21, 27, 18, 6, 11]
+  "16T5-18": [18, 16, 28.65, 27.8, 32, 21, 27, 20, 6, 13]
+  "16T5-19": [19, 16, 30.24, 29.4, 36, 21, 27, 22, 6, 14]
+  "16T5-20": [20, 16, 31.83, 31, 36, 21, 27, 23, 6, 15]
+  "16T5-22": [22, 16, 35.01, 34.1, 38, 21, 27, 24, 6, 15]
+  "16T5-24": [24, 16, 38.2, 37.4, 42, 21, 27, 26, 6, 17]
+  "16T5-25": [25, 16, 39.79, 38.9, 44, 21, 27, 26, 6, 17]
+  "16T5-26": [26, 16, 41.38, 40.6, 44, 21, 27, 26, 6, 17]
+  "16T5-27": [27, 16, 42.97, 42.2, 48, 21, 27, 30, 8, 19]
+  "16T5-28": [28, 16, 44.56, 43.7, 48, 21, 27, 32, 8, 20]
+  "16T5-30": [30, 16, 47.75, 46.9, 51, 21, 27, 34, 8, 22]
+  "16T5-32": [32, 16, 50.93, 50.1, 54, 21, 27, 38, 8, 24]
+  "16T5-36": [36, 16, 57.3, 56.4, 64, 21, 27, 38, 8, 24]
+  "16T5-40": [40, 16, 63.66, 62.8, 66.5, 21, 27, 40, 8, 26]
+  "16T5-42": [42, 16, 66.84, 66, 70, 21, 27, 40, 8, 26]
+  "25T5-10": [10, 25, 15.92, 15, 19.5, 30, 36, 8, 4, 5]
+  "25T5-12": [12, 25, 19.1, 18.2, 23, 30, 36, 11, 4, 7]
+  "25T5-14": [14, 25, 22.28, 21.4, 25, 30, 36, 13, 4, 8]
+  "25T5-15": [15, 25, 23.87, 23, 28, 30, 36, 16, 6, 10]
+  "25T5-16": [16, 25, 25.46, 24.6, 32, 30, 36, 18, 6, 11]
+  "25T5-18": [18, 25, 28.65, 27.8, 32, 30, 36, 20, 6, 13]
+  "25T5-19": [19, 25, 30.24, 29.4, 36, 30, 36, 22, 6, 14]
+  "25T5-20": [20, 25, 31.83, 31, 36, 30, 36, 23, 6, 15]
+  "25T5-22": [22, 25, 35.01, 34.1, 38, 30, 36, 24, 6, 15]
+  "25T5-24": [24, 25, 38.2, 37.4, 42, 30, 36, 26, 8, 17]
+  "25T5-25": [25, 25, 39.79, 38.9, 44, 30, 36, 26, 8, 17]
+  "25T5-26": [26, 25, 41.38, 40.6, 44, 30, 36, 26, 8, 17]
+  "25T5-27": [27, 25, 42.97, 42.2, 48, 30, 36, 30, 8, 19]
+  "25T5-28": [28, 25, 44.56, 43.7, 48, 30, 36, 32, 8, 20]
+  "25T5-30": [30, 25, 47.75, 46.9, 51, 30, 36, 34, 8, 22]
+  "25T5-32": [32, 25, 50.93, 50.1, 54, 30, 36, 38, 8, 24]
+  "25T5-36": [36, 25, 57.3, 56.4, 64, 30, 36, 38, 8, 24]
+  "25T5-40": [40, 25, 63.66, 62.8, 66.5, 30, 36, 40, 8, 26]
+  "25T5-42": [42, 25, 66.84, 66, 70, 30, 36, 40, 8, 26]
+  body   = cylinder(d: od, h: face)
+  flange_a = add cylinder(d: flange_d, h: 1) at {x: 0, y: 0, z: 0}
+  flange_b = add cylinder(d: flange_d, h: 1) at {x: 0, y: 0, z: face - 1}
+  hub    = add cylinder(d: hub_d, h: length - face + 0.1) at {x: 0, y: 0, z: face - 0.1}
+  hole   = cut cylinder(d: bore, h: length + 2) at {x: 0, y: 0, z: -1}
+}
+
+catalog gt2_pulley "Timing pulley, GT2" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/belt-drive-components/timing-belt-pulleys" {
+  kind:  pulley
+  words: ["gt2 pulley", "timing pulley", "gt2 timing pulley", "belt pulley", "pulley"]
+  group: "Belts and pulleys"
+  note:  "The teeth are not drawn; od is over them."
+  look:  aluminium
+  sizes: [teeth, belt_width, bore, od, flange_d, flange_t, tooth_w, hub_d, hub_l, length, screw_z, screw]
+  "20T-6-B5":  [20, 6, 5, 12.13, 16, 1, 7, 16, 8, 16, 4, 4]
+  "30T-6-B5":  [30, 6, 5, 18.53, 23, 1, 7, 15, 9, 18, 4, 4]
+  "45T-6-B5":  [45, 6, 5, 28.12, 32, 1, 7, 20, 9, 18, 4.6, 4]
+  "60T-6-B5":  [60, 6, 5, 37.66, 42, 1, 7, 28, 9, 18, 4.6, 4]
+  "20T-10-B5": [20, 10, 5, 12.13, 16, 1, 11, 16, 8, 20, 4, 4]
+  "30T-10-B5": [30, 10, 5, 18.53, 23, 1, 11, 15, 9, 22, 4, 4]
+  "45T-10-B5": [45, 10, 5, 28.12, 32, 1, 11, 20, 9, 22, 4.6, 4]
+  "60T-10-B5": [60, 10, 5, 37.66, 42, 1, 11, 28, 9, 22, 4.6, 4]
+  "20T-15-B5": [20, 15, 5, 12.13, 16, 1, 16, 16, 8, 25, 4, 4]
+  "30T-15-B5": [30, 15, 5, 18.53, 23, 1, 16, 15, 9, 27, 4, 4]
+  "45T-15-B5": [45, 15, 5, 28.12, 32, 1, 16, 20, 9, 27, 4.6, 4]
+  "60T-15-B5": [60, 15, 5, 37.66, 42, 1, 16, 28, 9, 27, 4.6, 4]
+  hub    = cylinder(d: hub_d, h: hub_l)
+  body   = add cylinder(d: od, h: length - hub_l) on hub.top
+  flange_a = add cylinder(d: flange_d, h: flange_t + 0.05) at {x: 0, y: 0, z: length - 2 * flange_t - tooth_w}
+  flange_b = add cylinder(d: flange_d, h: flange_t) at {x: 0, y: 0, z: length - flange_t}
+  hole   = cut cylinder(d: bore, h: length + 2) at {x: 0, y: 0, z: -1}
+  screws = cut cylinder(d: screw, h: hub_d / 2) at [{x: hub_d / 2 + 0.1, y: 0, z: screw_z}] along -x
+}
+
+catalog gt2_idler "Idler, GT2" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/belt-drive-components/timing-belt-idlers" {
+  kind:  pulley
+  words: ["gt2 idler", "belt idler", "idler", "idler pulley"]
+  group: "Belts and pulleys"
+  look:  aluminium
+  sizes: [teeth, belt_width, bore, od, flange_d, flange_t, length]
+  "20T-6-toothed":  [20, 6, 5, 12.13, 18, 1, 9]
+  "20T-6-smooth":   [0, 6, 5, 12.22, 18, 1, 9]
+  "20T-10-toothed": [20, 10, 5, 12.13, 18, 1, 13]
+  "20T-10-smooth":  [0, 10, 5, 12.22, 18, 1, 13]
+  "20T-15-toothed": [20, 15, 5, 12.13, 18, 1, 18]
+  "20T-15-smooth":  [0, 15, 5, 12.22, 18, 1, 18]
+  "30T-6-toothed":  [30, 6, 5, 18.53, 23, 2, 11]
+  "30T-6-smooth":   [0, 6, 5, 18.59, 23, 2, 11]
+  "30T-10-toothed": [30, 10, 5, 18.53, 23, 2, 15]
+  "30T-10-smooth":  [0, 10, 5, 18.59, 23, 2, 15]
+  "30T-15-toothed": [30, 15, 5, 18.53, 23, 2, 20]
+  "30T-15-smooth":  [0, 15, 5, 18.59, 23, 2, 20]
+  "45T-6-toothed":  [45, 6, 5, 28.12, 33, 2, 11]
+  "45T-6-smooth":   [0, 6, 5, 28.14, 33, 2, 11]
+  "45T-10-toothed": [45, 10, 5, 28.12, 33, 2, 15]
+  "45T-10-smooth":  [0, 10, 5, 28.14, 33, 2, 15]
+  "45T-15-toothed": [45, 15, 5, 28.12, 33, 2, 20]
+  "45T-15-smooth":  [0, 15, 5, 28.14, 33, 2, 20]
+  "60T-6-toothed":  [60, 6, 5, 37.66, 42, 2, 11]
+  "60T-6-smooth":   [0, 6, 5, 37.69, 42, 2, 11]
+  "60T-10-toothed": [60, 10, 5, 37.66, 42, 2, 15]
+  "60T-10-smooth":  [0, 10, 5, 37.69, 42, 2, 15]
+  "60T-15-toothed": [60, 15, 5, 37.66, 42, 2, 20]
+  "60T-15-smooth":  [0, 15, 5, 37.69, 42, 2, 20]
+  body   = cylinder(d: od, h: length)
+  flange_a = add cylinder(d: flange_d, h: flange_t) at {x: 0, y: 0, z: 0.5}
+  flange_b = add cylinder(d: flange_d, h: flange_t) at {x: 0, y: 0, z: length - flange_t - 0.5}
+  hole   = cut hole(d: bore) on body.top through
+}
+
+catalog jaw_coupling "Jaw coupling" @"Elesa+Ganter standard sheet GN 2240 (4/2026); https://www.elesa-ganter.com/siteassets/PDF/EN/GN%202240.pdf" {
+  kind:  coupling
+  words: ["jaw coupling", "spider coupling", "lovejoy coupling", "shaft coupling"]
+  group: "Shafts and couplings"
+  note:  "Named by its size and its two bores: 20-5x8."
+  look:  {hub_a: aluminium, spider: red_plastic, hub_b: aluminium}
+  sizes: [od, bore_a, bore_b, length, grip, screw, screw_z, screw_x]
+  "14-3x3":   [14, 3, 3, 22, 7, 2, 3.5, 4]
+  "14-3x4":   [14, 3, 4, 22, 7, 2, 3.5, 4]
+  "14-3x5":   [14, 3, 5, 22, 7, 2, 3.5, 4]
+  "14-4x4":   [14, 4, 4, 22, 7, 2, 3.5, 4]
+  "14-4x5":   [14, 4, 5, 22, 7, 2, 3.5, 4]
+  "14-5x5":   [14, 5, 5, 22, 7, 2, 3.5, 4]
+  "14-6x6":   [14, 6, 6, 22, 7, 1.6, 3.5, 5]
+  "20-5x5":   [20, 5, 5, 30, 10, 2.5, 5, 6.5]
+  "20-5x6":   [20, 5, 6, 30, 10, 2.5, 5, 6.5]
+  "20-5x8":   [20, 5, 8, 30, 10, 2.5, 5, 6.5]
+  "20-6x6":   [20, 6, 6, 30, 10, 2.5, 5, 6.5]
+  "20-6x8":   [20, 6, 8, 30, 10, 2.5, 5, 6.5]
+  "20-8x8":   [20, 8, 8, 30, 10, 2.5, 5, 6.5]
+  "30-8x8":   [30, 8, 8, 35, 11, 4, 5.5, 10]
+  "30-8x10":  [30, 8, 10, 35, 11, 4, 5.5, 10]
+  "30-8x12":  [30, 8, 12, 35, 11, 4, 5.5, 10]
+  "30-10x10": [30, 10, 10, 35, 11, 4, 5.5, 10]
+  "30-10x12": [30, 10, 12, 35, 11, 4, 5.5, 10]
+  "30-12x12": [30, 12, 12, 35, 11, 4, 5.5, 10]
+  "30-14x14": [30, 14, 14, 35, 11, 3, 5.5, 11]
+  "40-12x12": [40, 12, 12, 66, 25, 5, 8.5, 14]
+  "40-12x14": [40, 12, 14, 66, 25, 5, 8.5, 14]
+  "40-12x15": [40, 12, 15, 66, 25, 5, 8.5, 14]
+  "40-12x16": [40, 12, 16, 66, 25, 5, 8.5, 14]
+  "40-14x14": [40, 14, 14, 66, 25, 5, 8.5, 14]
+  "40-14x15": [40, 14, 15, 66, 25, 5, 8.5, 14]
+  "40-14x16": [40, 14, 16, 66, 25, 5, 8.5, 14]
+  "40-15x15": [40, 15, 15, 66, 25, 5, 8.5, 14]
+  "40-15x16": [40, 15, 16, 66, 25, 5, 8.5, 14]
+  "40-16x16": [40, 16, 16, 66, 25, 5, 8.5, 14]
+  "55-18x18": [55, 18, 18, 78, 30, 6, 10.5, 20]
+  "55-18x19": [55, 18, 19, 78, 30, 6, 10.5, 20]
+  "55-18x20": [55, 18, 20, 78, 30, 6, 10.5, 20]
+  "55-18x25": [55, 18, 25, 78, 30, 6, 10.5, 20]
+  "55-19x19": [55, 19, 19, 78, 30, 6, 10.5, 20]
+  "55-19x20": [55, 19, 20, 78, 30, 6, 10.5, 20]
+  "55-19x25": [55, 19, 25, 78, 30, 6, 10.5, 20]
+  "55-20x20": [55, 20, 20, 78, 30, 6, 10.5, 20]
+  "55-20x25": [55, 20, 25, 78, 30, 6, 10.5, 20]
+  "55-25x25": [55, 25, 25, 78, 30, 6, 10.5, 20]
+  hub_a  = cylinder(d: od, h: 0.36 * length)
+  spider = add cylinder(d: 0.96 * od, h: 0.28 * length) on hub_a.top
+  hub_b  = add cylinder(d: od, h: 0.36 * length) on spider.top
+  hole_a = cut cylinder(d: bore_a, h: length / 2) at {x: 0, y: 0, z: -0.01}
+  hole_b = cut cylinder(d: bore_b, h: length / 2) at {x: 0, y: 0, z: length / 2 + 0.01}
+  slit_a = cut box(od, 0.04 * od, h: grip) at {x: od / 2, y: 0, z: 0}
+  slit_b = cut box(od, 0.04 * od, h: grip) at {x: od / 2, y: 0, z: length - grip}
+  screws = cut cylinder(d: screw, h: 0.6 * od) at [{x: screw_x, y: 0.6 * od, z: screw_z}, {x: screw_x, y: 0.6 * od, z: length - screw_z}] along -y
+}
+
+catalog beam_coupling "Beam coupling" @"Elesa+Ganter standard sheet GN 2246 (6/2026); https://www.elesa-ganter.com/siteassets/PDF/EN/GN%202246.pdf" {
+  kind:  coupling
+  words: ["beam coupling", "slit coupling"]
+  group: "Shafts and couplings"
+  note:  "Named by its size and its two bores: 20-5x8."
+  look:  aluminium
+  sizes: [od, bore_a, bore_b, length, grip, screw, screw_z, screw_x]
+  "12-4x4":   [12, 4, 4, 18.5, 5, 2, 2.5, 4]
+  "12-4x5":   [12, 4, 5, 18.5, 5, 2, 2.5, 4]
+  "12-5x5":   [12, 5, 5, 18.5, 5, 2, 2.5, 4]
+  "16-5x5":   [16, 5, 5, 23, 6.5, 2.5, 3.25, 5]
+  "16-5x6":   [16, 5, 6, 23, 6.5, 2.5, 3.25, 5]
+  "16-6x6":   [16, 6, 6, 23, 6.5, 2.5, 3.25, 5]
+  "20-5x5":   [20, 5, 5, 26, 7.5, 2.5, 3.75, 6.5]
+  "20-5x6":   [20, 5, 6, 26, 7.5, 2.5, 3.75, 6.5]
+  "20-5x8":   [20, 5, 8, 26, 7.5, 2.5, 3.75, 6.5]
+  "20-6x6":   [20, 6, 6, 26, 7.5, 2.5, 3.75, 6.5]
+  "20-6x8":   [20, 6, 8, 26, 7.5, 2.5, 3.75, 6.5]
+  "20-8x8":   [20, 8, 8, 26, 7.5, 2.5, 3.75, 6.5]
+  "25-6x6":   [25, 6, 6, 31, 8.5, 3, 4.25, 9]
+  "25-6x8":   [25, 6, 8, 31, 8.5, 3, 4.25, 9]
+  "25-6x10":  [25, 6, 10, 31, 8.5, 3, 4.25, 9]
+  "25-8x8":   [25, 8, 8, 31, 8.5, 3, 4.25, 9]
+  "25-8x10":  [25, 8, 10, 31, 8.5, 3, 4.25, 9]
+  "25-10x10": [25, 10, 10, 31, 8.5, 3, 4.25, 9]
+  "32-10x10": [32, 10, 10, 41, 12, 4, 6, 11]
+  "32-10x12": [32, 10, 12, 41, 12, 4, 6, 11]
+  "32-12x12": [32, 12, 12, 41, 12, 4, 6, 11]
+  body   = cylinder(d: od, h: length)
+  cuts_a = cut box(0.9 * od, 1.1 * od, h: 0.03 * length) at [{x: 0.25 * od, y: 0, z: 0.4 * length}, {x: 0.25 * od, y: 0, z: 0.56 * length}]
+  cuts_b = cut box(0.9 * od, 1.1 * od, h: 0.03 * length) at [{x: -0.25 * od, y: 0, z: 0.48 * length}]
+  hole_a = cut cylinder(d: bore_a, h: length / 2) at {x: 0, y: 0, z: -0.01}
+  hole_b = cut cylinder(d: bore_b, h: length / 2) at {x: 0, y: 0, z: length / 2 + 0.01}
+  slit_a = cut box(od, 0.04 * od, h: grip) at {x: od / 2, y: 0, z: 0}
+  slit_b = cut box(od, 0.04 * od, h: grip) at {x: od / 2, y: 0, z: length - grip}
+  screws = cut cylinder(d: screw, h: 0.6 * od) at [{x: screw_x, y: 0.6 * od, z: screw_z}, {x: screw_x, y: 0.6 * od, z: length - screw_z}] along -y
+}
+
+catalog oldham_coupling "Oldham coupling" @"Elesa+Ganter standard sheet GN 2242 (6/2026); https://www.elesa-ganter.com/siteassets/PDF/EN/GN%202242.pdf" {
+  kind:  coupling
+  words: ["oldham coupling", "oldham"]
+  group: "Shafts and couplings"
+  note:  "Named by its size and its two bores: 20-5x8."
+  look:  {hub_a: aluminium, disc: black_plastic, hub_b: aluminium}
+  sizes: [od, bore_a, bore_b, length, grip, screw, screw_z, screw_x]
+  "12-4x4":   [12, 4, 4, 19, 6.2, 2, 3.1, 4]
+  "12-4x5":   [12, 4, 5, 19, 6.2, 2, 3.1, 4]
+  "12-5x5":   [12, 5, 5, 19, 6.2, 2, 3.1, 4]
+  "15-4x4":   [15, 4, 4, 21.2, 7, 2.5, 3.5, 5]
+  "15-4x5":   [15, 4, 5, 21.2, 7, 2.5, 3.5, 5]
+  "15-4x6":   [15, 4, 6, 21.2, 7, 2.5, 3.5, 5]
+  "15-5x5":   [15, 5, 5, 21.2, 7, 2.5, 3.5, 5]
+  "15-5x6":   [15, 5, 6, 21.2, 7, 2.5, 3.5, 5]
+  "15-6x6":   [15, 6, 6, 21.2, 7, 2.5, 3.5, 5]
+  "20-6x6":   [20, 6, 6, 27, 8.8, 3, 4.4, 7.5]
+  "20-6x8":   [20, 6, 8, 27, 8.8, 3, 4.4, 7.5]
+  "20-6x10":  [20, 6, 10, 27, 8.8, 3, 4.4, 7.5]
+  "20-8x8":   [20, 8, 8, 27, 8.8, 3, 4.4, 7.5]
+  "20-8x10":  [20, 8, 10, 27, 8.8, 3, 4.4, 7.5]
+  "20-10x10": [20, 10, 10, 27, 8.8, 3, 4.4, 7.5]
+  "30-8x8":   [30, 8, 8, 32.5, 10, 4, 5, 11.1]
+  "30-8x10":  [30, 8, 10, 32.5, 10, 4, 5, 11.1]
+  "30-8x12":  [30, 8, 12, 32.5, 10, 4, 5, 11.1]
+  "30-10x10": [30, 10, 10, 32.5, 10, 4, 5, 11.1]
+  "30-10x12": [30, 10, 12, 32.5, 10, 4, 5, 11.1]
+  "30-12x12": [30, 12, 12, 32.5, 10, 4, 5, 11.1]
+  "38-12x12": [38, 12, 12, 40, 12.1, 5, 6, 14.2]
+  "38-12x15": [38, 12, 15, 40, 12.1, 5, 6, 14.2]
+  "38-12x20": [38, 12, 20, 40, 12.1, 5, 6, 14.2]
+  "38-15x15": [38, 15, 15, 40, 12.1, 5, 6, 14.2]
+  "38-15x20": [38, 15, 20, 40, 12.1, 5, 6, 14.2]
+  "38-20x20": [38, 20, 20, 40, 12.1, 5, 6, 14.2]
+  hub_a  = cylinder(d: od, h: 0.38 * length)
+  disc   = add cylinder(d: 0.98 * od, h: 0.24 * length) on hub_a.top
+  hub_b  = add cylinder(d: od, h: 0.38 * length) on disc.top
+  hole_a = cut cylinder(d: bore_a, h: length / 2) at {x: 0, y: 0, z: -0.01}
+  hole_b = cut cylinder(d: bore_b, h: length / 2) at {x: 0, y: 0, z: length / 2 + 0.01}
+  slit_a = cut box(od, 0.04 * od, h: grip) at {x: od / 2, y: 0, z: 0}
+  slit_b = cut box(od, 0.04 * od, h: grip) at {x: od / 2, y: 0, z: length - grip}
+  screws = cut cylinder(d: screw, h: 0.6 * od) at [{x: screw_x, y: 0.6 * od, z: screw_z}, {x: screw_x, y: 0.6 * od, z: length - screw_z}] along -y
+}
+
+catalog bellows_coupling "Bellows coupling" @"Elesa+Ganter standard sheet GN 2244 (6/2026); https://www.elesa-ganter.com/siteassets/PDF/EN/GN%202244.pdf" {
+  kind:  coupling
+  words: ["bellows coupling"]
+  group: "Shafts and couplings"
+  note:  "Named by its size and its two bores: 20-5x8."
+  look:  {hub_a: aluminium, bellow: steel, folds: steel, hub_b: aluminium}
+  sizes: [od, bore_a, bore_b, length, grip, screw, screw_z, screw_x]
+  "19-5x5":   [19, 5, 5, 30, 10.5, 2, 3, 6.8]
+  "19-5x6":   [19, 5, 6, 30, 10.5, 2, 3, 6.8]
+  "19-5x8":   [19, 5, 8, 30, 10.5, 2, 3, 6.8]
+  "19-6x6":   [19, 6, 6, 30, 10.5, 2, 3, 6.8]
+  "19-6x8":   [19, 6, 8, 30, 10.5, 2, 3, 6.8]
+  "19-8x8":   [19, 8, 8, 30, 10.5, 2, 3, 6.8]
+  "27-6x6":   [27, 6, 6, 35, 12.5, 2.5, 3.5, 10.3]
+  "27-6x8":   [27, 6, 8, 35, 12.5, 2.5, 3.5, 10.3]
+  "27-6x10":  [27, 6, 10, 35, 12.5, 2.5, 3.5, 10.3]
+  "27-8x8":   [27, 8, 8, 35, 12.5, 2.5, 3.5, 10.3]
+  "27-8x10":  [27, 8, 10, 35, 12.5, 2.5, 3.5, 10.3]
+  "27-10x10": [27, 10, 10, 35, 12.5, 2.5, 3.5, 10.3]
+  "32-10x10": [32, 10, 10, 46, 15.5, 3, 4.3, 12]
+  "32-10x12": [32, 10, 12, 46, 15.5, 3, 4.3, 12]
+  "32-10x14": [32, 10, 14, 46, 15.5, 3, 4.3, 12]
+  "32-12x12": [32, 12, 12, 46, 15.5, 3, 4.3, 12]
+  "32-12x14": [32, 12, 14, 46, 15.5, 3, 4.3, 12]
+  "32-14x14": [32, 14, 14, 46, 15.5, 3, 4.3, 12]
+  "40-12x12": [40, 12, 12, 51, 16, 4, 5, 15]
+  "40-12x15": [40, 12, 15, 51, 16, 4, 5, 15]
+  "40-12x19": [40, 12, 19, 51, 16, 4, 5, 15]
+  "40-15x15": [40, 15, 15, 51, 16, 4, 5, 15]
+  "40-15x19": [40, 15, 19, 51, 16, 4, 5, 15]
+  "40-19x19": [40, 19, 19, 51, 16, 4, 5, 15]
+  hub_a  = cylinder(d: od, h: 0.34 * length)
+  bellow = add cylinder(d: 0.74 * od, h: 0.32 * length) on hub_a.top
+  folds  = add cylinder(d: 0.92 * od, h: 0.03 * length) at [{x: 0, y: 0, z: 0.4 * length}, {x: 0, y: 0, z: 0.485 * length}, {x: 0, y: 0, z: 0.57 * length}]
+  hub_b  = add cylinder(d: od, h: 0.34 * length) on bellow.top
+  hole_a = cut cylinder(d: bore_a, h: length / 2) at {x: 0, y: 0, z: -0.01}
+  hole_b = cut cylinder(d: bore_b, h: length / 2) at {x: 0, y: 0, z: length / 2 + 0.01}
+  slit_a = cut box(od, 0.04 * od, h: grip) at {x: od / 2, y: 0, z: 0}
+  slit_b = cut box(od, 0.04 * od, h: grip) at {x: od / 2, y: 0, z: length - grip}
+  screws = cut cylinder(d: screw, h: 0.6 * od) at [{x: screw_x, y: 0.6 * od, z: screw_z}, {x: screw_x, y: 0.6 * od, z: length - screw_z}] along -y
+}
+
+catalog rigid_coupling "Rigid clamp coupling" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/rigid-shaft-couplings" {
+  kind:  coupling
+  words: ["rigid coupling", "clamp coupling", "shaft coupler"]
+  group: "Shafts and couplings"
+  look:  aluminium
+  sizes: [od, bore_a, bore_b, length, screw_z]
+  "5x5":     [20, 5, 5, 20, 3.75]
+  "5x8":     [20, 5, 8, 20, 3.75]
+  "6.35x8":  [20, 6.35, 8, 20, 3.75]
+  "8x8":     [20, 8, 8, 20, 3.75]
+  "6.35x10": [25, 6.35, 10, 25, 6]
+  "6.35x12": [25, 6.35, 12, 25, 6]
+  "8x10":    [25, 8, 10, 25, 6]
+  "8x12":    [25, 8, 12, 25, 6]
+  body = cylinder(d: od, h: length)
+  slit = cut box(od, 1, h: length) at {x: od / 2, y: 0, z: 0}
+  waist = cut box(od, od, h: 1) at {x: od / 2, y: 0, z: length / 2 - 0.5}
+  hole_a = cut cylinder(d: bore_a, h: length / 2) at {x: 0, y: 0, z: -0.01}
+  hole_b = cut cylinder(d: bore_b, h: length / 2) at {x: 0, y: 0, z: length / 2 + 0.01}
+  screws = cut cylinder(d: 3, h: 0.6 * od) at [{x: 0.36 * od, y: 0.6 * od, z: screw_z}, {x: 0.36 * od, y: 0.6 * od, z: length - screw_z}] along -y
+}
+
+catalog flexible_coupling "Flexible coupling, helical" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/screw-drive-components/flexible-shaft-couplings" {
+  kind:  coupling
+  words: ["flexible coupling", "flex coupling", "helical coupling", "stepper coupling", "motor coupling"]
+  group: "Shafts and couplings"
+  look:  aluminium
+  sizes: [od, bore_a, bore_b, length, screw_z]
+  "5x5":  [20, 5, 5, 25, 4.18]
+  "5x8":  [20, 5, 8, 25, 4.18]
+  "8x8":  [20, 8, 8, 25, 4.18]
+  "8x10": [25, 8, 10, 30, 4]
+  // The spiral cut is drawn as grooves.
+  body = cylinder(d: od, h: length)
+  grooves = cut tube(od: 1.1 * od, id: 0.8 * od, h: 0.03 * length) at [{x: 0, y: 0, z: 0.38 * length}, {x: 0, y: 0, z: 0.485 * length}, {x: 0, y: 0, z: 0.59 * length}]
+  hole_a = cut cylinder(d: bore_a, h: length / 2) at {x: 0, y: 0, z: -0.01}
+  hole_b = cut cylinder(d: bore_b, h: length / 2) at {x: 0, y: 0, z: length / 2 + 0.01}
+  screws = cut cylinder(d: 3, h: 0.6 * od) at [{x: 0.36 * od, y: 0.6 * od, z: screw_z}, {x: 0.36 * od, y: 0.6 * od, z: length - screw_z}] along -y
+}
+
+catalog clamp_collar "Clamp shaft collar" @"Elesa+Ganter standard sheet GN 706.2 (12/2023); https://www.elesa-ganter.com/siteassets/PDF/EN/GN%20706.2.pdf" {
+  kind:  collar
+  words: ["clamp collar", "clamping shaft collar", "one piece shaft collar"]
+  group: "Shafts and couplings"
+  look:  aluminium
+  sizes: [d, od, width, screw, slot_w]
+  "4":  [4, 16, 9, 3, 2.1]
+  "5":  [5, 16, 9, 3, 2.1]
+  "6":  [6, 20, 9, 3, 2.1]
+  "8":  [8, 22, 9, 3, 2.1]
+  "10": [10, 26, 11, 4, 2.1]
+  "12": [12, 30, 11, 4, 2.1]
+  "14": [14, 32, 11, 4, 2.1]
+  "15": [15, 36, 13, 5, 2.1]
+  "16": [16, 36, 13, 5, 2.1]
+  "18": [18, 42, 15, 5, 3]
+  "20": [20, 42, 15, 5, 3]
+  "22": [22, 48, 15, 5, 3]
+  "25": [25, 48, 15, 5, 3]
+  "28": [28, 55, 15, 6, 3]
+  "30": [30, 55, 15, 6, 3]
+  "32": [32, 60, 15, 6, 4]
+  "35": [35, 60, 15, 6, 4]
+  "40": [40, 65, 15, 6, 4]
+  ring  = tube(od: od, id: d, h: width)
+  slit  = cut box(od, slot_w, h: width) at {x: od / 2, y: 0, z: 0}
+  hole  = cut cylinder(d: screw, h: 1.1 * od) at {x: (od + d) / 4, y: 0.55 * od, z: width / 2} along -y
+}
+
+catalog castor "Swivel castor, plate" @"https://www.blickle.com/products/wheel-castor-series/compact-castors-levelling-castors/pressed-steel-compact-castors" {
+  kind:  castor
+  words: ["castor", "swivel castor", "caster", "swivel caster", "castor wheel", "plate castor"]
+  group: "Wheels and castors"
+  look:  {plate: zinc, head: zinc, fork: zinc, wheel: black_plastic}
+  sizes: [wheel_d, wheel_w, height, plate_l, plate_w, hole_x, hole_y, hole_d, offset, load_kg]
+  "LPA-VPA-50G":   [50, 18, 71, 60, 60, 38, 38, 6.2, 23, 40] @"https://www.blickle.co.uk/product/lpa-vpa-50g-226837"
+  "LPA-POA-35G":   [35, 25, 52, 60, 60, 38, 38, 6.2, 15, 75]
+  "LPA-VSTH-35K":  [35, 27, 52, 60, 60, 38, 38, 6.2, 15, 100]
+  "LPA-GSPO-35K":  [35, 28, 52, 60, 60, 38, 38, 6.2, 15, 100]
+  "LKPA-POA-52G":  [50, 29, 73, 90, 66, 75, 45, 8.5, 29, 120]
+  "LKPA-GSPO-50K": [50, 32, 73, 90, 66, 75, 45, 8.5, 29, 150]
+  "LKPA-VSTH-50K": [50, 33, 73, 90, 66, 75, 45, 8.5, 29, 150]
+  "LE-PO-60G":     [60, 29, 80, 100, 85, 80, 60, 9, 35, 150]
+  "LE-PO-60KF":    [60, 32, 80, 100, 85, 80, 60, 9, 35, 150]
+  "L-GSPO-60K":    [60, 32, 80, 100, 85, 80, 60, 9, 35, 250]
+  "LE-POEV-60KF":  [60, 34, 80, 100, 85, 80, 60, 9, 35, 120]
+  "L-VSTH-60K":    [60, 35, 80, 100, 85, 80, 60, 9, 35, 200]
+  "LH-GSPO-65K":   [65, 40, 97, 100, 85, 80, 60, 9, 45, 650]
+  "LH-SVS-65K":    [65, 40, 97, 100, 85, 80, 60, 9, 45, 700]
+  "LK-GSPO-65K":   [65, 40, 90, 100, 85, 80, 60, 9, 40, 350]
+  "LK-VSTH-65K":   [65, 40, 90, 100, 85, 80, 60, 9, 40, 250]
+  "LH-SPO-75G":    [75, 32, 118, 100, 85, 80, 60, 9, 45, 300]
+  "LH-SPO-80K":    [80, 37, 120, 100, 85, 80, 60, 9, 45, 350]
+  "LH-GSPO-80K":   [80, 40, 120, 100, 85, 80, 60, 9, 45, 700]
+  "LH-SVS-80K":    [80, 40, 120, 100, 85, 80, 60, 9, 45, 700]
+  "LH-VSTH-80K":   [80, 40, 120, 100, 85, 80, 60, 9, 45, 280]
+  plate = box(plate_l, plate_w, h: 3) at {x: 0, y: 0, z: height - 3}
+  holes = cut hole(d: hole_d) on plate.top at corners(hole_x, hole_y) through
+  head  = add cylinder(d: min(plate_w, 0.75 * plate_l), h: 0.4 * (height - wheel_d)) on plate.bottom
+  fork  = add box(0.8 * wheel_d, wheel_w + 10, h: height - 0.5 * wheel_d - 4) at {x: -0.6 * offset, y: 0, z: 0.5 * wheel_d - 4}
+  room  = cut box(2 * wheel_d, wheel_w + 5, h: wheel_d + 0.3 * (height - wheel_d) - 0.5 * wheel_d + 6) at {x: -offset, y: 0, z: 0.5 * wheel_d - 5}
+  axle  = add cylinder(d: 8, h: wheel_w + 14) at {x: -offset, y: wheel_w / 2 + 7, z: wheel_d / 2} along -y
+  wheel = add cylinder(d: wheel_d, h: wheel_w) at {x: -offset, y: wheel_w / 2, z: wheel_d / 2} along -y
+}
+
+catalog fixed_castor "Fixed castor, plate" @"https://www.blickle.com/products/wheel-castor-series/compact-castors-levelling-castors/pressed-steel-compact-castors" {
+  kind:  castor
+  words: ["fixed castor", "fixed caster", "rigid castor"]
+  group: "Wheels and castors"
+  look:  {plate: zinc, fork: zinc, wheel: black_plastic}
+  sizes: [wheel_d, wheel_w, height, plate_l, plate_w, hole_x, hole_y, hole_d, load_kg]
+  "B-PO-60G":    [60, 29, 80, 100, 85, 80, 60, 9, 150]
+  "B-GSPO-60K":  [60, 32, 80, 100, 85, 80, 60, 9, 250]
+  "B-VSTH-60K":  [60, 35, 80, 100, 85, 80, 60, 9, 200]
+  "BH-GSPO-65K": [65, 40, 97, 100, 85, 80, 60, 9, 650]
+  "BK-GSPO-65K": [65, 40, 90, 100, 85, 80, 60, 9, 350]
+  "BH-SPO-75G":  [75, 32, 118, 100, 85, 80, 60, 9, 300]
+  "BH-SPO-80K":  [80, 37, 120, 100, 85, 80, 60, 9, 350]
+  "BH-GSPO-80K": [80, 40, 120, 100, 85, 80, 60, 9, 700]
+  plate = box(plate_l, plate_w, h: 3) at {x: 0, y: 0, z: height - 3}
+  holes = cut hole(d: hole_d) on plate.top at corners(hole_x, hole_y) through
+  fork  = add box(0.7 * wheel_d, wheel_w + 10, h: height - 0.5 * wheel_d + 5) at {x: 0, y: 0, z: 0.5 * wheel_d - 6}
+  room  = cut box(2 * wheel_d, wheel_w + 5, h: height - 0.5 * wheel_d + 1) at {x: 0, y: 0, z: 0.5 * wheel_d - 7}
+  axle  = add cylinder(d: 8, h: wheel_w + 14) at {x: 0, y: wheel_w / 2 + 7, z: wheel_d / 2} along -y
+  wheel = add cylinder(d: wheel_d, h: wheel_w) at {x: 0, y: wheel_w / 2, z: wheel_d / 2} along -y
+}
+
+catalog hobby_wheel "Robot wheel" @"https://www.pololu.com/file/0J1708/pololu-wheel-dimensions.pdf" {
+  kind:  wheel
+  words: ["robot wheel", "hobby wheel", "toy wheel", "wheel"]
+  group: "Wheels and castors"
+  look:  {tyre: rubber, rim: white_plastic, hub: white_plastic, arms: white_plastic}
+  sizes: [d, rim_d, width, hub_l, hub_d, bore, bore_flat, spokes]
+  "32x7":  [31, 28.6, 6.6, 8.6, 7, 3.1, 2.4, 3]
+  "40x7":  [40, 36.5, 6.6, 8.6, 6.8, 3, 2.5, 3]
+  "60x8":  [60, 56, 8, 11, 6.6, 3.1, 2.5, 5]
+  "70x8":  [70, 66, 8, 11, 6.6, 3.1, 2.4, 5]
+  "80x10": [80, 76.5, 10, 11.8, 6.6, 3.1, 2.4, 6]
+  "90x10": [90, 86.5, 10, 11.8, 6.6, 3.1, 2.4, 6]
+  tyre = tube(od: d, id: 0.96 * rim_d, h: width)
+  rim  = add tube(od: rim_d, id: 0.86 * rim_d, h: width) at {x: 0, y: 0, z: 0}
+  arms = add box(0.46 * rim_d, 0.09 * rim_d, h: 0.5 * width) at circle(spokes, d: 0.44 * rim_d) spin outward
+  hub  = add cylinder(d: hub_d, h: hub_l) at {x: 0, y: 0, z: 0}
+  hole = cut hole(d: bore) on hub.top through
+  flat = add box(bore, bore, h: hub_l) at {x: bore_flat, y: 0, z: 0}
+}
+
+catalog push_fitting "Push-in tube fitting, straight" @"https://www.thepneumaticstore.com/images/pdf/PISCO%20FITTINGS.PDF" {
+  kind:  fitting
+  words: ["push fitting", "push-in fitting", "pneumatic fitting", "bowden fitting", "push in fitting", "pc4"]
+  group: "Tubes and fittings"
+  hole:  d
+  sits:  face
+  look:  {thread: brass, seat: brass, body: black_plastic, ring: blue_plastic}
+  sizes: [tube, d, thread_l, length, flats]
+  "PC4-M6":  [4, 6, 3.8, 20.8, 10]
+  "PC4-01":  [4, 9.728, 8, 21, 10]
+  "PC4-02":  [4, 13.157, 11, 22.5, 14]
+  "PC6-M6":  [6, 6, 3.8, 22.9, 12]
+  "PC6-01":  [6, 9.728, 8, 22.3, 12]
+  "PC6-02":  [6, 13.157, 11, 23.7, 14]
+  "PC6-03":  [6, 16.662, 12, 24.5, 17]
+  "PC8-01":  [8, 9.728, 8, 27.9, 14]
+  "PC8-02":  [8, 13.157, 11, 26.6, 14]
+  "PC8-03":  [8, 16.662, 12, 25.5, 17]
+  "PC10-01": [10, 9.728, 8, 30.3, 17]
+  "PC10-02": [10, 13.157, 11, 29.8, 17]
+  "PC10-03": [10, 16.662, 12, 29.3, 17]
+  "PC10-04": [10, 20.955, 15, 30.4, 21]
+  "PC12-02": [12, 13.157, 11, 35.9, 21]
+  "PC12-03": [12, 16.662, 12, 31.9, 21]
+  "PC12-04": [12, 20.955, 15, 33.9, 21]
+  seat   = hex(af: flats, h: 0.35 * (length - thread_l))
+  thread = add cylinder(d: d, h: thread_l) on seat.bottom
+  body   = add cylinder(d: 0.95 * flats, h: 0.5 * (length - thread_l)) on seat.top
+  ring   = add cylinder(d: 1.45 * tube, h: 0.15 * (length - thread_l)) on body.top
+  hole   = cut hole(d: tube, depth: 0.7 * (length - thread_l)) on ring.top
+  way    = cut hole(d: 0.5 * tube) on thread.top through
+}
+
+catalog nozzle_v6 "Printer nozzle, V6" @"https://devel.lulzbot.com/TAZ/research_projects/dolores/Rev3/Prints/V6-NOZZLE-ALL.pdf" {
+  kind:  nozzle
+  words: ["v6 nozzle", "printer nozzle", "nozzle"]
+  group: "3D printer parts"
+  look:  brass
+  sizes: [filament, orifice, tip_d, bore]
+  "1.75x0.15": [1.75, 0.15, 0.3, 2]
+  "1.75x0.25": [1.75, 0.25, 0.63, 2]
+  "1.75x0.30": [1.75, 0.3, 0.75, 2]
+  "1.75x0.35": [1.75, 0.35, 0.88, 2]
+  "1.75x0.40": [1.75, 0.4, 1, 2]
+  "1.75x0.50": [1.75, 0.5, 1.25, 2]
+  "1.75x0.60": [1.75, 0.6, 1.5, 2]
+  "1.75x0.80": [1.75, 0.8, 2, 2]
+  "3x0.15":    [3, 0.15, 0.3, 3.2]
+  "3x0.25":    [3, 0.25, 0.63, 3.2]
+  "3x0.30":    [3, 0.3, 0.75, 3.2]
+  "3x0.35":    [3, 0.35, 0.88, 3.2]
+  "3x0.40":    [3, 0.4, 1, 3.2]
+  "3x0.50":    [3, 0.5, 1.25, 3.2]
+  "3x0.60":    [3, 0.6, 1.5, 3.2]
+  "3x0.80":    [3, 0.8, 2, 3.2]
+  // Tip at z = 0: 12.5 long, M6 thread, 7 mm hexagon.
+  tip   = cone(d1: tip_d, d2: 6, h: 2)
+  head  = add hex(af: 7, h: 3) on tip.top
+  neck  = add cylinder(d: 5, h: 1.5) on head.top
+  screw = add cylinder(d: 6, h: 6) on neck.top
+  hole  = cut cylinder(d: bore, h: 12) at {x: 0, y: 0, z: 1.5}
+  exit  = cut cylinder(d: orifice, h: 3) at {x: 0, y: 0, z: -1}
+}
+
+catalog nozzle_mk8 "Printer nozzle, MK8" @"https://www.bondtech.se/downloads/TDS/Bondtech_600-C-MK8-175-XX.pdf" {
+  kind:  nozzle
+  words: ["mk8 nozzle"]
+  group: "3D printer parts"
+  look:  brass
+  sizes: [d, pitch, thread_l, flats, length, bore, orifice]
+  "0.25": [6, 1, 5, 8, 13, 2, 0.25]
+  "0.40": [6, 1, 5, 8, 13, 2, 0.4]
+  "0.60": [6, 1, 5, 8, 13, 2, 0.6]
+  "0.80": [6, 1, 5, 8, 13, 2, 0.8]
+  tip   = cone(d1: 1, d2: 6, h: 2)
+  head  = add hex(af: flats, h: length - thread_l - 3) on tip.top
+  neck  = add cylinder(d: 5, h: 1) on head.top
+  screw = add cylinder(d: d, h: thread_l) on neck.top
+  hole  = cut cylinder(d: bore, h: length) at {x: 0, y: 0, z: 1.5}
+  exit  = cut cylinder(d: orifice, h: 3) at {x: 0, y: 0, z: -1}
+}

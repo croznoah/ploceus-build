@@ -25,7 +25,8 @@ pub enum Item {
     Check { expr: Expr, source: Option<String>, span: Span },
     Require { expr: Expr, source: Option<String>, span: Span },
     /// `hardware M3x14 countersunk x4 at lid.screws nut: box.nuts "note"`
-    Hardware { words: Vec<String>, count: u32, clauses: Vec<Clause>, note: Option<String>, span: Span },
+    /// (`custom`: named in quotes, so not one of the catalogue's.)
+    Hardware { words: Vec<String>, custom: bool, count: u32, clauses: Vec<Clause>, note: Option<String>, span: Span },
     /// `use "params.weave"`: the components, params, lets and sketches of another file.
     Use { path: String, span: Span },
     /// `include "parts/gear.weave" (teeth: 24) as gear_a at {x: 30}`: the parts of another
@@ -86,6 +87,41 @@ pub struct Component {
     pub name: Ident,
     pub params: Vec<(Ident, Option<Expr>)>,
     pub features: Vec<Feature>,
+    pub span: Span,
+    /// Written as a `catalog`: what it is, its size table and how it is mounted.
+    pub catalog: Option<Box<Catalog>>,
+}
+
+/// What a `catalog` adds to a component: bought things that come in sizes.
+///
+/// ```text
+/// catalog ball_bearing "Deep groove ball bearing" @"SKF product pages" {
+///   kind:  bearing
+///   words: ["bearing"]
+///   hole:  od; depth: w; fit: press
+///   sizes: [bore, od, w]
+///   "608": [8, 22, 7]
+///   ring = tube(od: od, id: bore, h: w)
+/// }
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Catalog {
+    pub title: String,
+    /// Where the sizes come from (a row's own source goes before it).
+    pub source: Option<String>,
+    /// `kind:`, `words:`, `hole:`, `depth:`, … in the order written.
+    pub fields: Vec<(Ident, Expr)>,
+    /// The names of a row's values.
+    pub columns: Vec<Ident>,
+    pub rows: Vec<CatalogRow>,
+}
+
+/// `"608": [8, 22, 7] @"https://…"`
+#[derive(Clone, Debug, PartialEq)]
+pub struct CatalogRow {
+    pub size: String,
+    pub values: Vec<Expr>,
+    pub source: Option<String>,
     pub span: Span,
 }
 

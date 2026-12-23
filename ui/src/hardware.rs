@@ -1,97 +1,163 @@
-//! Hardware stage tab: a card per `hardware` line of the design (screws, nuts, inserts,
-//! magnets...), as written and as the build checked it: the count, the size, where it goes
-//! (`at lid.screws`), what the build found along it (how far a screw bites, where a nut
-//! pocket opens) and the problems on its line with their fixes. Screws and nuts the standard
-//! library models (`std.socket_head_screw`, `std.button_head_screw`, `std.hex_nut`) get a
-//! preview of that model, built off the UI thread and drawn by a small software rasteriser;
-//! other hardware gets none.
+//! Hardware stage tab. "In this design": a card per bought thing (its `hardware` lines, and its
+//! reference parts from the catalogue) as the build checked it: how many, the size, where it goes,
+//! what the build found along it and the problems on its line with their fixes. "Catalog": every
+//! thing the library has, by group or by search, to look at in each size and add to the design.
+//! The pictures are the catalogue's own designs, built and drawn off the UI thread (`shelf`).
 
 use std::collections::HashMap;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use egui::{Align2, Color32, ColorImage, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, pos2, vec2};
 use glam::{Mat3, Vec3, vec3};
+use ploceus_eval::catalog::{self, Entry, Item};
 
 use crate::app::App;
 use crate::data::ModelKind;
 use crate::icons;
 use crate::theme::{Theme, mono, sans};
-use crate::widgets::{self, Pill, cr, galley, theme};
+use crate::viewer::FieldSurface;
+use crate::widgets::{self, Pill, SegOpt, cr, galley, theme};
+
+pub mod shelf;
+use shelf::{Load, Model};
 
 #[derive(Default)]
 pub struct HardwareState {
     previews: HashMap<String, Preview>,
-    /// Library models by their call (`std.hex_nut(M3)`): built, or being built.
-    models: HashMap<String, Option<std::sync::Arc<Model>>>,
-    pending: HashMap<String, mpsc::Receiver<Option<Model>>>,
+    /// Which side is up: the catalogue, or the design's own (none: what the design has).
+    browse: Option<bool>,
+    pub query: String,
+    group: Option<String>,
+    /// The last search and what it found.
+    hits: Option<(String, Vec<(&'static Entry, Option<usize>)>)>,
+    /// The size picked on an entry's card, and its settings.
+    picks: HashMap<&'static str, (Option<usize>, Vec<(String, f64)>)>,
+    frame: u64,
 }
 
 struct Preview {
-    rot: Mat3,
+    /// None until its model is there to choose a side of.
+    rot: Option<Mat3>,
     tex: Option<TextureHandle>,
-    /// What the texture was drawn for: size in device px and dark mode.
-    drawn: Option<([usize; 2], bool, Mat3, bool)>,
+    drawn: Option<Drawn>,
+    /// A picture being drawn.
+    wait: Option<(Drawn, mpsc::Receiver<ColorImage>)>,
+    seen: u64,
 }
 
-/// Whether the design has hardware lines (the Hardware tab shows only then).
-pub fn has_rows(kind: ModelKind) -> bool {
-    crate::real::get(kind).is_some_and(|b| !b.hardware.is_empty())
+/// What a texture was drawn for: device px, background, side and design.
+type Drawn = ([usize; 2], Color32, Mat3, String);
+
+/// Pictures kept: those scrolled away longest ago go first.
+const PICTURES: usize = 60;
+
+pub fn act(app: &mut App, name: &str, arg: &str) {
+    let st = &mut app.editor.hardware;
+    match name {
+        // `catalog:nema 17`: the catalogue, searched.
+        "catalog" => {
+            st.browse = Some(true);
+            st.query = arg.to_string();
+        }
+        // `locate:2`: that line on the model.
+        "locate" => locate(app, arg.parse().unwrap_or(0)),
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------- in the 3D view
+
+/// The design's bought parts as last put together for the 3D view.
+#[derive(Default)]
+pub struct Bought {
+    key: Option<(ModelKind, Option<usize>, usize)>,
+    surfaces: Vec<(&'static str, FieldSurface)>,
+}
+
+/// Whether anything bought has a place to be drawn at.
+pub fn has_placed(b: &crate::real::Build) -> bool {
+    b.hardware.iter().any(|h| h.line.design.is_some() && !h.line.placed.is_empty())
+}
+
+impl Bought {
+    /// Each part's bought things, where they go in it; one line's `lit`. Those still being built
+    /// join when they are ready.
+    pub fn surfaces(&mut self, device: &egui_wgpu::wgpu::Device, ctx: &egui::Context, kind: ModelKind, b: &crate::real::Build, lit: Option<(usize, Color32)>) -> Vec<(&'static str, FieldSurface)> {
+        // (All ready and nothing changed: the usual frame does no more than this.)
+        if self.key.is_some_and(|k| (k.0, k.1) == (kind, lit.map(|l| l.0)) && k.2 == 0) {
+            return self.surfaces.clone();
+        }
+        let mut waiting = 0;
+        let mut ready: Vec<(usize, &crate::real::Hardware, Arc<Model>)> = vec![];
+        for (i, h) in b.hardware.iter().enumerate().filter(|(_, h)| !h.line.placed.is_empty()) {
+            match h.line.design.as_deref().map(|d| shelf::model(ctx, d, &h.line.look)) {
+                Some(Load::Ready(m)) => ready.push((i, h, m)),
+                Some(Load::Building) => waiting += 1,
+                _ => {}
+            }
+        }
+        let key = Some((kind, lit.map(|l| l.0), waiting));
+        if self.key != key {
+            self.key = key;
+            let mut by_part: Vec<(&'static str, Vec<(Vec3, Vec3, Color32)>)> = vec![];
+            let v = |p: ploceus_geom::Vec3| vec3(p.x as f32, p.y as f32, p.z as f32);
+            for (i, h, m) in &ready {
+                for (part, f) in &h.line.placed {
+                    let name = crate::real::intern(part);
+                    let at = by_part.iter().position(|p| p.0 == name).unwrap_or_else(|| {
+                        by_part.push((name, vec![]));
+                        by_part.len() - 1
+                    });
+                    let (o, r) = (v(f.origin), Mat3::from_cols(v(f.x), v(f.y), v(f.z)));
+                    let out = &mut by_part[at].1;
+                    for t in &m.tris {
+                        let c = lit.filter(|l| l.0 == *i).map_or(m.mats[t.m].srgb, |l| l.1);
+                        out.extend((0..3).map(|k| (o + r * t.p[k], r * t.n[k], c)));
+                    }
+                }
+            }
+            self.surfaces = by_part.into_iter().map(|(n, v)| (n, FieldSurface::new(device, v.into_iter()))).collect();
+        }
+        self.surfaces.clone()
+    }
+}
+
+/// Where a line's things are, as a box: their places, and how far each reaches.
+pub fn bounds(b: &crate::real::Build, line: usize) -> Option<(Vec3, Vec3)> {
+    let l = &b.hardware.get(line)?.line;
+    let reach = l.dims.iter().filter(|d| ploceus_eval::catalog::unit(&d.0) == "mm").map(|d| d.1 as f32).fold(4.0, f32::max).min(200.0);
+    l.placed.iter().map(|(_, f)| vec3(f.origin.x as f32, f.origin.y as f32, f.origin.z as f32)).map(|p| (p - reach, p + reach)).reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
+}
+
+/// Show a line's things in the 3D view, the parts round them faint.
+fn locate(app: &mut App, line: usize) {
+    app.editor.tab = "model";
+    app.editor.model.spot(Some(line));
 }
 
 // ---------------------------------------------------------------- rows
 
-/// A hardware line as a card shows it.
+/// A bought thing of the design as a card shows it.
 struct Row {
     key: String,
     name: String,
     spec: String,
     qty: u32,
-    /// The library model that stands for it, as a call (`std.hex_nut(M3)`).
-    model: Option<String>,
-    note: Option<String>,
+    design: Option<String>,
+    look: Vec<(String, String)>,
+    /// Muted lines under it, then what the build says.
+    under: Vec<String>,
     found: Option<String>,
     /// Problems on its line: error, message and fix.
     problems: Vec<(bool, String, Option<String>)>,
     /// Where the line is: file to open (`None`: the design's own) and byte offset.
     at: (Option<std::path::PathBuf>, usize),
-    place: String,
+    placed: bool,
 }
 
-/// `M3x14` -> (3, 14); `M3` -> (3, none).
-fn size(words: &[String]) -> Option<(String, Option<String>)> {
-    words.iter().find_map(|w| {
-        let w = w.strip_prefix('M').or_else(|| w.strip_prefix('m'))?;
-        match w.split_once(['x', 'X']) {
-            Some((d, l)) => (d.parse::<f64>().is_ok() && l.parse::<f64>().is_ok()).then(|| (d.to_string(), Some(l.to_string()))),
-            None => w.parse::<f64>().is_ok().then(|| (w.to_string(), None)),
-        }
-    })
-}
-
-/// The standard library's model of a line, when it has one.
-fn library_call(words: &[String]) -> Option<String> {
-    let (d, l) = size(words)?;
-    let has = |s: &str| words.iter().any(|w| w.to_lowercase().contains(s));
-    if has("nut") {
-        return ["2", "2.5", "3", "4", "5"].contains(&d.as_str()).then(|| format!("std.hex_nut(M{d})"));
-    }
-    let l = l?;
-    if has("socket") {
-        return ["2", "2.5", "3", "4", "5"].contains(&d.as_str()).then(|| format!("std.socket_head_screw(M{d}, l: {l})"));
-    }
-    if has("button") {
-        return ["3", "4", "5"].contains(&d.as_str()).then(|| format!("std.button_head_screw(M{d}, l: {l})"));
-    }
-    None
-}
-
-/// The size in words: "M3 thread, 14 mm long".
-fn spec(words: &[String]) -> String {
-    match size(words) {
-        Some((d, Some(l))) => format!("M{d} thread · {l} mm long"),
-        Some((d, None)) => format!("M{d}"),
-        None => String::new(),
-    }
+/// `diameter 3 · pitch 0.5 · length 12 mm`.
+fn spec(dims: &[(String, f64)]) -> String {
+    ploceus_eval::catalog::spec(dims, " · ")
 }
 
 fn rows(b: &crate::real::Build, design: &std::path::Path) -> Vec<Row> {
@@ -99,102 +165,110 @@ fn rows(b: &crate::real::Build, design: &std::path::Path) -> Vec<Row> {
         .iter()
         .enumerate()
         .map(|(i, h)| {
+            let l = &h.line;
             let file_name = match h.file {
                 Some(k) => b.files[k].0.clone(),
                 None => design.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
             };
+            let place = match (&l.part, &h.at) {
+                (Some(p), _) => format!("part {p}"),
+                (None, Some(a)) => format!("at {a}"),
+                (None, None) => "not placed".into(),
+            };
+            let mut under = vec![format!("{place} · {file_name}:{}", h.row)];
+            if l.title.is_some() && l.assumed {
+                under.push(format!("Taken as the usual kind for `{}`", l.words));
+            }
+            under.extend(l.note.clone());
+            under.extend(l.source.as_ref().map(|s| format!("Sizes from {s}")));
             Row {
-                key: format!("{i}:{}", h.words.join(" ")),
-                name: h.words.join(" "),
-                spec: spec(&h.words),
-                qty: h.count,
-                model: library_call(&h.words),
-                note: h.note.clone(),
-                found: h.found.clone(),
+                key: format!("{i}:{}", l.words),
+                name: l.title.clone().unwrap_or_else(|| l.words.clone()),
+                spec: spec(&l.dims),
+                qty: l.count,
+                design: l.design.clone(),
+                look: l.look.clone(),
+                under,
+                found: l.found.clone(),
                 problems: h.diags.iter().filter_map(|&k| b.diags.get(k)).map(|d| (d.error, format!("{} {}", d.code, d.message), d.fix.clone())).collect(),
                 at: (h.file.map(|k| b.files[k].1.clone()), h.span.0),
-                place: match &h.at {
-                    Some(a) => format!("at {a} · {file_name}:{}", h.line),
-                    None => format!("not placed · {file_name}:{}", h.line),
-                },
+                placed: l.design.is_some() && !l.placed.is_empty(),
             }
         })
         .collect()
 }
 
-/// Build a library model off the UI thread: the part a one-line design makes of it.
-fn build_model(call: &str) -> Option<Model> {
-    let src = format!("part hw reference {{\n  s = {call}\n}}\n");
-    let model = ploceus_eval::evaluate_in(&src, None);
-    if model.errors() > 0 {
-        return None;
-    }
-    let body = model.parts.first()?.body.as_ref()?;
-    let mesh = ploceus_kernel::tessellate(body, &ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.12 });
-    // The kernel is z up; the preview's camera is y up.
-    let pos: Vec<Vec3> = mesh.positions.iter().map(|p| vec3(p.x as f32, p.z as f32, -p.y as f32)).collect();
-    let mut m = Model::default();
-    let steel = m.mat(0xbfc6d0, 0.32, 0.92);
-    // Smooth normals inside a face, sharp between faces.
-    let mut acc: HashMap<(u32, u32), Vec3> = HashMap::new();
-    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
-        let n = (pos[t[1] as usize] - pos[t[0] as usize]).cross(pos[t[2] as usize] - pos[t[0] as usize]);
-        for &i in t {
-            *acc.entry((f.ix() as u32, i)).or_insert(Vec3::ZERO) += n;
+/// Write a thing into the design: after its last `hardware` line, or at the end.
+fn with_line(text: &str, words: &str) -> (usize, String) {
+    let mut at = None;
+    let mut pos = 0;
+    let mut inside = false;
+    for l in text.split_inclusive('\n') {
+        if l.starts_with("hardware ") {
+            inside = true;
+        } else if inside && !(l.starts_with([' ', '\t']) && !l.trim().is_empty()) {
+            inside = false;
+        }
+        pos += l.len();
+        if inside {
+            at = Some(pos);
         }
     }
-    for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
-        let p = t.map(|k| pos[k as usize]);
-        let flat = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
-        let n = t.map(|k| acc.get(&(f.ix() as u32, k)).map(|n| n.normalize_or(flat)).unwrap_or(flat));
-        m.tris.push(Tri { p, n, m: steel });
-    }
-    Some(m)
+    let end = at.unwrap_or(text.len());
+    let gap = if end > 0 && !text[..end].ends_with('\n') { "\n" } else { "" };
+    let blank = if at.is_none() && !text.trim().is_empty() { "\n" } else { "" };
+    (end, format!("{gap}{blank}hardware {words} x1\n"))
+}
+
+enum Do {
+    Code((Option<std::path::PathBuf>, usize)),
+    Locate(usize),
+    Add(String),
+    Export,
 }
 
 // ---------------------------------------------------------------- layout
 
 const PREVIEW_H: f32 = 172.0;
+const GAP: f32 = 16.0;
 
 struct CardText {
-    name: std::sync::Arc<egui::Galley>,
-    spec: Option<std::sync::Arc<egui::Galley>>,
-    lines: Vec<(f32, std::sync::Arc<egui::Galley>)>,
+    name: Arc<egui::Galley>,
+    lines: Vec<(f32, Arc<egui::Galley>)>,
     height: f32,
 }
 
 fn card_text(ui: &Ui, row: &Row, w: f32, t: &Theme) -> CardText {
-    let name = relayout_ls(ui, &row.name, w, t);
+    let name = title(ui, &row.name, w, t);
     let mut h = 16.0 + name.size().y;
-    let spec = (!row.spec.is_empty()).then(|| galley(ui, &row.spec, mono(12.0, 400), t.text2));
-    if let Some(s) = &spec {
-        h += 5.0 + s.size().y.max(15.8);
-    }
     let mut lines = vec![];
-    let mut para = |text: &str, color: Color32, gap: f32, h: &mut f32| {
-        let g = widgets::galley_lh(ui, text, sans(13.0, 400), color, w, 13.0 * 1.45, usize::MAX);
-        *h += gap + g.size().y;
+    let mut para = |text: &str, font: egui::FontId, color: Color32, gap: f32| {
+        let lh = font.size * 1.45;
+        let g = widgets::galley_lh(ui, text, font, color, w, lh, usize::MAX);
+        h += gap + g.size().y;
         lines.push((gap, g));
     };
-    para(&row.place, t.muted, 5.0, &mut h);
-    if let Some(n) = &row.note {
-        para(n, t.text2, 5.0, &mut h);
+    if !row.spec.is_empty() {
+        para(&row.spec, mono(11.5, 400), t.text2, 5.0);
+    }
+    for (i, n) in row.under.iter().enumerate() {
+        para(n, sans(13.0, 400), t.muted, if i == 0 { 5.0 } else { 3.0 });
     }
     if let Some(f) = &row.found {
-        para(&format!("Build: {f}"), t.text2, 8.0, &mut h);
+        para(&format!("Build: {f}"), sans(13.0, 400), t.text2, 8.0);
     }
     for (error, msg, fix) in &row.problems {
-        para(msg, if *error { t.bad } else { t.warn }, 8.0, &mut h);
+        para(msg, sans(13.0, 400), if *error { t.bad } else { t.warn }, 8.0);
         if let Some(fix) = fix {
-            para(&format!("Fix: {fix}"), t.text2, 3.0, &mut h);
+            para(&format!("Fix: {fix}"), sans(13.0, 400), t.text2, 3.0);
         }
     }
     h += 14.0 + 32.0 + 16.0;
-    CardText { name, spec, lines, height: h }
+    CardText { name, lines, height: h }
 }
 
 /// The card title: 17px/650 with -0.3px letter spacing, wrapped at line-height 1.5.
-fn relayout_ls(ui: &Ui, text: &str, w: f32, t: &Theme) -> std::sync::Arc<egui::Galley> {
+fn title(ui: &Ui, text: &str, w: f32, t: &Theme) -> Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
     job.append(text, 0.0, egui::TextFormat { font_id: sans(17.0, 650), color: t.text, line_height: Some(25.5), extra_letter_spacing: -0.3, ..Default::default() });
     job.wrap = egui::text::TextWrapping { max_width: w, ..Default::default() };
@@ -208,147 +282,364 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let build = crate::real::get(kind);
     let rows = build.as_ref().map(|b| rows(b, &design)).unwrap_or_default();
     ui.painter().rect_filled(rect, 0.0, t.bg1);
-    let mut c = widgets::child(ui, rect, "hardware");
-    c.style_mut().spacing.scroll.bar_outer_margin = 3.0;
-    let vw = ui.ctx().content_rect().width();
-    let pad = (vw * 0.03).clamp(16.0, 36.0);
-    let mut goto = None;
+    let pad = (ui.ctx().content_rect().width() * 0.03).clamp(16.0, 36.0);
     let st = &mut app.editor.hardware;
-    // Library models: start the missing ones, collect the finished ones.
-    for call in rows.iter().filter_map(|r| r.model.clone()) {
-        if !st.models.contains_key(&call) && !st.pending.contains_key(&call) {
-            let (tx, rx) = mpsc::channel();
-            let ctx = ui.ctx().clone();
-            let c2 = call.clone();
-            std::thread::spawn(move || {
-                let m = std::panic::catch_unwind(|| build_model(&c2)).ok().flatten();
-                let _ = tx.send(m);
-                ctx.request_repaint();
-            });
-            st.pending.insert(call, rx);
-        }
+    st.frame += 1;
+    let mut todo = None;
+
+    // ---- the bar: which side, and the search or the export
+    let section_w = rect.width().min(1240.0);
+    let left = rect.center().x - section_w / 2.0 + pad;
+    let inner_w = section_w - pad * 2.0;
+    let bar = Rect::from_min_size(pos2(left, rect.top() + pad.min(24.0)), vec2(inner_w, 34.0));
+    let mut b = widgets::child(ui, rect, "hardware-bar");
+    let mut side = st.browse.unwrap_or(rows.is_empty()) as usize;
+    let seg = widgets::segmented(&mut b, bar.min, Align2::LEFT_TOP, "hardware-side", &[SegOpt::label("In this design"), SegOpt::label("Catalog")], &mut side, false);
+    if side != st.browse.unwrap_or(rows.is_empty()) as usize {
+        st.browse = Some(side == 1);
     }
-    st.pending.retain(|call, rx| match rx.try_recv() {
-        Ok(m) => {
-            st.models.insert(call.clone(), m.map(std::sync::Arc::new));
-            false
+    let browse = side == 1;
+    if browse {
+        search_bar(&mut b, st, Rect::from_min_max(pos2(seg.right() + 12.0, bar.top()), bar.max), &t);
+    } else if !rows.is_empty() {
+        let pill = Pill::new("Export parts list").icon(icons::FILE_TEXT).height(32.0).pad(13.0);
+        let w = pill.width(&b);
+        if crate::files::motion::btn(&mut b, pill, bar.right_center(), Align2::RIGHT_CENTER).clicked() {
+            todo = Some(Do::Export);
         }
-        Err(mpsc::TryRecvError::Empty) => true,
-        Err(mpsc::TryRecvError::Disconnected) => {
-            st.models.insert(call.clone(), None);
-            false
-        }
-    });
-    let pieces: u32 = rows.iter().map(|r| r.qty).sum();
-    let flagged = rows.iter().filter(|r| !r.problems.is_empty()).count();
-    egui::ScrollArea::vertical().id_salt("hardware-scroll").auto_shrink([false, false]).show_viewport(&mut c, |ui, _vp| {
-        let avail = ui.available_width();
-        let section_w = avail.min(1240.0);
-        let left = ui.max_rect().left() + (avail - section_w) / 2.0 + pad;
-        let inner_w = section_w - pad * 2.0;
-        let top = ui.max_rect().top() + pad;
-        // h2: 25px bold, -0.7px letter spacing, line-height 1.5.
-        let mut job = egui::text::LayoutJob::default();
-        job.append("Hardware", 0.0, egui::TextFormat { font_id: sans(25.0, 700), color: t.text, extra_letter_spacing: -0.7, ..Default::default() });
-        let h2 = ui.fonts_mut(|f| f.layout_job(job));
-        let h2w = h2.size().x;
-        widgets::put(ui.painter(), pos2(left, top + 37.5 / 2.0), Align2::LEFT_CENTER, h2);
-        let mut sum = format!("{} line{} · {pieces} piece{} to buy", rows.len(), if rows.len() == 1 { "" } else { "s" }, if pieces == 1 { "" } else { "s" });
+        let pieces: u32 = rows.iter().map(|r| r.qty).sum();
+        let flagged = rows.iter().filter(|r| !r.problems.is_empty()).count();
+        let mut sum = format!("{} kind{} · {pieces} piece{} to buy", rows.len(), if rows.len() == 1 { "" } else { "s" }, if pieces == 1 { "" } else { "s" });
         if flagged > 0 {
             sum += &format!(" · {flagged} with problems");
         }
-        widgets::text(ui, ui.painter(), pos2(left + h2w + 14.0, top + 37.5 / 2.0 + 2.0), Align2::LEFT_CENTER, &sum, sans(13.0, 500), if flagged > 0 { t.warn } else { t.muted });
-        let grid_top = top + 37.5 + 20.0;
-        if rows.is_empty() {
-            let msg = if build.is_none() { "The design has not built yet." } else { "This design lists no hardware. Bought parts go in `hardware` lines: `hardware M3x8 socket_head x4 at lid.screws`." };
-            widgets::text(ui, ui.painter(), pos2(left, grid_top + 10.0), Align2::LEFT_CENTER, msg, sans(13.0, 400), t.muted);
-        }
-        // grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap 16px
-        let min = 260f32.min(inner_w);
-        let cols = (((inner_w + 16.0) / (min + 16.0)).floor() as usize).max(1);
-        let col_w = (inner_w - 16.0 * (cols - 1) as f32) / cols as f32;
-        let texts: Vec<CardText> = rows.iter().map(|r| card_text(ui, r, col_w - 32.0, &t)).collect();
-        let mut y = grid_top;
-        for (ri, chunk) in rows.chunks(cols).enumerate() {
-            let row_h = (0..chunk.len()).map(|k| PREVIEW_H + texts[ri * cols + k].height).fold(0.0, f32::max) + 2.0;
-            for (k, row) in chunk.iter().enumerate() {
-                let i = ri * cols + k;
-                let card = Rect::from_min_size(pos2(left + k as f32 * (col_w + 16.0), y), vec2(col_w, row_h));
-                let model = row.model.as_ref().and_then(|c| st.models.get(c).cloned().flatten());
-                let loading = row.model.as_ref().is_some_and(|c| st.pending.contains_key(c));
-                if card_ui(ui, &mut st.previews, card, row, model.as_deref(), loading, &texts[i], &t) {
-                    goto = Some(row.at.clone());
-                }
-            }
-            y += row_h + 16.0;
-        }
-        let bottom = y - 16.0 + pad;
-        ui.allocate_exact_size(vec2(avail, bottom - ui.max_rect().top()), Sense::hover());
+        let g = widgets::galley_elide(&b, &sum, sans(13.0, 500), if flagged > 0 { t.warn } else { t.muted }, (bar.right() - w - seg.right() - 28.0).max(10.0));
+        widgets::put(b.painter(), pos2(seg.right() + 14.0, bar.center().y), Align2::LEFT_CENTER, g);
+    }
+
+    // ---- the cards
+    let body = Rect::from_min_max(pos2(rect.left(), bar.bottom() + 14.0), rect.max);
+    let mut c = widgets::child(ui, body, "hardware");
+    c.set_clip_rect(body.intersect(ui.clip_rect()));
+    c.style_mut().spacing.scroll.bar_outer_margin = 3.0;
+    // grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap 16px
+    let min = 260f32.min(inner_w);
+    let cols = (((inner_w + GAP) / (min + GAP)).floor() as usize).max(1);
+    let col_w = (inner_w - GAP * (cols - 1) as f32) / cols as f32;
+    let grid = Grid { left, cols, w: col_w };
+    egui::ScrollArea::vertical().id_salt(("hardware-scroll", browse)).auto_shrink([false, false]).show_viewport(&mut c, |ui, _| {
+        let top = ui.max_rect().top() + 4.0;
+        let avail = ui.available_width();
+        let bottom = if browse { catalogue(ui, st, &grid, top, &mut todo, &t) } else { in_design(ui, st, &grid, top, &rows, build.is_some(), &mut todo, &t) };
+        ui.allocate_exact_size(vec2(avail, bottom + pad - ui.max_rect().top()), Sense::hover());
     });
-    if let Some((file, at)) = goto {
-        app.editor.code.show_at(file, at);
-        app.editor.tab = "code";
+    if st.previews.len() > PICTURES {
+        let mut seen: Vec<u64> = st.previews.values().map(|p| p.seen).collect();
+        seen.sort_unstable();
+        let cut = seen[seen.len() - PICTURES].min(st.frame - 1);
+        st.previews.retain(|_, p| p.seen > cut);
+    }
+
+    match todo {
+        Some(Do::Code((file, at))) => {
+            app.editor.code.show_at(file, at);
+            app.editor.tab = "code";
+        }
+        Some(Do::Locate(i)) => locate(app, i),
+        Some(Do::Export) => crate::editor::export(app, ui.ctx(), "Parts list"),
+        Some(Do::Add(words)) => {
+            let now = widgets::now(ui);
+            let note = match app.active.and_then(|id| app.docs.get_mut(&id)) {
+                Some(d) => {
+                    let (at, line) = with_line(&d.text, &words);
+                    match d.apply_edit(at..at, &line, now) {
+                        Ok(()) => format!("Added {words} to {}. Say where it goes with `at part.holes`.", d.path.file_name().map(|f| f.to_string_lossy()).unwrap_or_default()),
+                        Err(e) => format!("Cannot write the design: {e}"),
+                    }
+                }
+                None => "This design has no file yet. Ploceus writes design.weave when it first builds it.".into(),
+            };
+            app.notify(note);
+        }
+        None => {}
     }
 }
 
+struct Grid {
+    left: f32,
+    cols: usize,
+    w: f32,
+}
+
 #[allow(clippy::too_many_arguments)]
-fn card_ui(ui: &mut Ui, previews: &mut HashMap<String, Preview>, card: Rect, row: &Row, model: Option<&Model>, loading: bool, text: &CardText, t: &Theme) -> bool {
+fn in_design(ui: &mut Ui, st: &mut HardwareState, g: &Grid, top: f32, rows: &[Row], built: bool, todo: &mut Option<Do>, t: &Theme) -> f32 {
+    if rows.is_empty() {
+        let msg = if built { "This design buys nothing yet. Add parts from the catalog, or ask for them." } else { "The design has not built yet." };
+        widgets::text(ui, ui.painter(), pos2(g.left, top + 14.0), Align2::LEFT_CENTER, msg, sans(13.0, 400), t.muted);
+        return top + 28.0;
+    }
+    let texts: Vec<CardText> = rows.iter().map(|r| card_text(ui, r, g.w - 32.0, t)).collect();
+    let mut y = top;
+    for (ri, chunk) in rows.chunks(g.cols).enumerate() {
+        let row_h = (0..chunk.len()).map(|k| PREVIEW_H + texts[ri * g.cols + k].height).fold(0.0, f32::max) + 2.0;
+        for (k, row) in chunk.iter().enumerate() {
+            let i = ri * g.cols + k;
+            let card = Rect::from_min_size(pos2(g.left + k as f32 * (g.w + GAP), y), vec2(g.w, row_h));
+            if let Some(d) = card_ui(ui, st, card, i, row, &texts[i], t) {
+                *todo = Some(d);
+            }
+        }
+        y += row_h + GAP;
+    }
+    y - GAP
+}
+
+fn card_frame(p: &egui::Painter, card: Rect, t: &Theme) {
+    widgets::shadows(p, card, cr(16.0), &t.shadow_sm());
+    p.rect_filled(card, cr(16.0), t.surface);
+}
+
+fn preview_rect(card: Rect) -> Rect {
+    Rect::from_min_size(card.min + vec2(1.0, 1.0), vec2(card.width() - 2.0, PREVIEW_H))
+}
+
+fn card_ui(ui: &mut Ui, st: &mut HardwareState, card: Rect, i: usize, row: &Row, text: &CardText, t: &Theme) -> Option<Do> {
     if !ui.is_rect_visible(card.expand(8.0)) {
-        return false;
+        return None;
     }
     let p = ui.painter().clone();
-    widgets::shadows(&p, card, cr(16.0), &t.shadow_sm());
-    p.rect_filled(card, cr(16.0), t.surface);
-    // Preview.
-    let prev = Rect::from_min_size(card.min + vec2(1.0, 1.0), vec2(card.width() - 2.0, PREVIEW_H));
-    preview_ui(ui, previews, prev, row, model, loading, t);
+    card_frame(&p, card, t);
+    let prev = preview_rect(card);
+    preview_ui(ui, st, prev, &row.key, &row.name, row.design.as_deref(), &row.look, t);
     // Quantity badge.
-    let qty = format!("× {}", row.qty);
-    let g = galley(ui, qty, sans(13.0, 650), t.text);
+    let g = galley(ui, format!("× {}", row.qty), sans(13.0, 650), t.text);
     let br = Rect::from_min_size(card.min + vec2(12.0, 12.0), vec2(g.size().x + 18.0, 19.5 + 8.0));
     p.rect_filled(br, cr(br.height() / 2.0), t.raised);
     widgets::put(&p, br.center(), Align2::CENTER_CENTER, g);
-    // Info.
     let x = card.left() + 16.0;
     let mut y = prev.bottom() + 16.0;
-    let h = text.name.size().y;
     p.galley(pos2(x, y), text.name.clone(), t.text);
-    y += h;
-    if let Some(s) = &text.spec {
-        y += 5.0;
-        let lh = s.size().y.max(15.8);
-        widgets::put(&p, pos2(x, y + lh / 2.0), Align2::LEFT_CENTER, s.clone());
-        y += lh;
-    }
+    y += text.name.size().y;
     for (gap, g) in &text.lines {
         y += gap;
-        let h = g.size().y;
         p.galley(pos2(x, y), g.clone(), t.text2);
-        y += h;
+        y += g.size().y;
     }
-    let b = Pill::new("Show in code").icon(icons::FILE_CODE).height(32.0).pad(13.0);
-    let clicked = crate::files::motion::btn(ui, b, pos2(x, card.bottom() - 1.0 - 16.0 - 16.0), Align2::LEFT_CENTER).clicked();
+    let mut todo = None;
+    let mid = card.bottom() - 1.0 - 16.0 - 16.0;
+    let b = Pill::new("Code").icon(icons::FILE_CODE).height(32.0).pad(13.0);
+    let w = b.width(ui);
+    let mut c = widgets::child(ui, card, ("hw-buttons", i));
+    if crate::files::motion::btn(&mut c, b, pos2(x, mid), Align2::LEFT_CENTER).clicked() {
+        todo = Some(Do::Code(row.at.clone()));
+    }
+    if row.placed && crate::files::motion::btn(&mut c, Pill::new("Show on model").icon(icons::BOX).height(32.0).pad(13.0), pos2(x + w + 8.0, mid), Align2::LEFT_CENTER).clicked() {
+        todo = Some(Do::Locate(i));
+    }
     p.rect_stroke(card, cr(16.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
-    clicked
+    todo
+}
+
+// ---------------------------------------------------------------- catalogue
+
+fn search_bar(ui: &mut Ui, st: &mut HardwareState, r: Rect, t: &Theme) {
+    const GROUP_W: f32 = 190.0;
+    let field = Rect::from_min_max(r.min, pos2((r.right() - GROUP_W - 10.0).max(r.left() + 80.0), r.bottom()));
+    let id = ui.scope_id().with("hardware-search");
+    let focused = ui.ctx().memory(|m| m.has_focus(id));
+    let p = ui.painter().clone();
+    p.rect(field, cr(17.0), t.surface, Stroke::new(1.0, if focused { t.text } else { t.line2 }), StrokeKind::Inside);
+    icons::paint(&p, icons::SEARCH, pos2(field.left() + 18.0, field.center().y), 15.0, t.muted);
+    let n = catalog::entries().len();
+    let edit = egui::TextEdit::singleline(&mut st.query)
+        .id(id)
+        .frame(egui::Frame::NONE)
+        .font(sans(13.5, 440))
+        .text_color(t.text)
+        .hint_text(egui::RichText::new(format!("Search {n} kinds of parts: M3 insert, 608, nema 17…")).color(t.muted).font(sans(13.5, 440)))
+        .align(Align2::LEFT_CENTER)
+        .margin(egui::Margin::ZERO);
+    ui.put(Rect::from_min_max(pos2(field.left() + 34.0, field.top() + 2.0), pos2(field.right() - 14.0, field.bottom() - 2.0)), edit);
+    let shown = st.group.clone().unwrap_or_else(|| "All groups".into());
+    let mut c = widgets::child(ui, Rect::from_min_max(pos2(r.right() - GROUP_W, r.top()), r.max), "hardware-group");
+    widgets::combo(&mut c, t, "hardware-group", &shown, GROUP_W, |ui| {
+        if widgets::menu_item(ui, t, "All groups", st.group.is_none()) {
+            st.group = None;
+            ui.close();
+        }
+        for g in groups() {
+            if widgets::menu_item(ui, t, g, st.group.as_deref() == Some(g)) {
+                st.group = Some(g.to_string());
+                ui.close();
+            }
+        }
+    });
+}
+
+/// The catalogue's groups, in its order.
+fn groups() -> &'static [&'static str] {
+    static G: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    G.get_or_init(|| {
+        let mut out: Vec<&str> = vec![];
+        for e in catalog::entries() {
+            if !out.contains(&e.group()) {
+                out.push(e.group());
+            }
+        }
+        out
+    })
+}
+
+const CONTROLS: f32 = 34.0;
+/// A catalogue card's height: every card has the same, so only those in view are looked at.
+const ENTRY_H: f32 = PREVIEW_H + 14.0 + 22.0 + 18.0 + 10.0 + CONTROLS + 10.0 + 50.0 + 10.0 + 32.0 + 16.0;
+
+fn catalogue(ui: &mut Ui, st: &mut HardwareState, g: &Grid, top: f32, todo: &mut Option<Do>, t: &Theme) -> f32 {
+    if st.hits.as_ref().is_none_or(|h| h.0 != st.query) {
+        // (What was picked on a card gives way to the size searched for.)
+        st.picks.clear();
+        st.hits = Some((st.query.clone(), catalog::search(&st.query)));
+    }
+    let hits = st.hits.take().expect("just set");
+    let within = |e: &Entry| st.group.as_deref().is_none_or(|g| e.group() == g);
+    let list: Vec<(&'static Entry, Option<usize>)> = hits.1.iter().filter(|h| within(h.0)).copied().collect();
+    st.hits = Some(hits);
+    if list.is_empty() {
+        let msg = "Nothing in the catalog has all those words. A part of your own goes in quotes: `hardware \"Draw latch\" x1`.";
+        widgets::text(ui, ui.painter(), pos2(g.left, top + 14.0), Align2::LEFT_CENTER, msg, sans(13.0, 400), t.muted);
+        return top + 28.0;
+    }
+    // Under headings when browsing; best first when searching.
+    let sections: Vec<(Option<&str>, Vec<(&'static Entry, Option<usize>)>)> = if st.query.trim().is_empty() {
+        groups().iter().map(|&n| (Some(n), list.iter().filter(|e| e.0.group() == n).copied().collect::<Vec<_>>())).filter(|s| !s.1.is_empty()).collect()
+    } else {
+        vec![(None, list)]
+    };
+    let mut y = top;
+    for (head, items) in sections {
+        if let Some(h) = head {
+            let r = widgets::text(ui, ui.painter(), pos2(g.left, y + 14.0), Align2::LEFT_CENTER, h, sans(15.0, 650), t.text);
+            widgets::text(ui, ui.painter(), pos2(r.right() + 9.0, y + 14.5), Align2::LEFT_CENTER, &items.len().to_string(), sans(13.0, 500), t.muted);
+            y += 28.0 + 10.0;
+        }
+        for chunk in items.chunks(g.cols) {
+            for (k, (e, row)) in chunk.iter().enumerate() {
+                let card = Rect::from_min_size(pos2(g.left + k as f32 * (g.w + GAP), y), vec2(g.w, ENTRY_H));
+                if ui.is_rect_visible(card.expand(8.0)) {
+                    entry_ui(ui, st, card, e, *row, todo, t);
+                }
+            }
+            y += ENTRY_H + GAP;
+        }
+        y += 8.0;
+    }
+    y - GAP
+}
+
+fn entry_ui(ui: &mut Ui, st: &mut HardwareState, card: Rect, e: &'static Entry, found: Option<usize>, todo: &mut Option<Do>, t: &Theme) {
+    let (row, set) = st.picks.get(e.name.as_str()).cloned().unwrap_or((found, vec![]));
+    let Some(mut item) = Item::shown(e, row) else { return };
+    for (k, v) in &set {
+        item = item.with(k, *v);
+    }
+    let p = ui.painter().clone();
+    card_frame(&p, card, t);
+    let prev = preview_rect(card);
+    preview_ui(ui, st, prev, &e.name, &item.label(), Some(&item.design()), &e.look(), t);
+    let x = card.left() + 16.0;
+    let w = card.width() - 32.0;
+    let mut y = prev.bottom() + 14.0;
+    widgets::put(&p, pos2(x, y), Align2::LEFT_TOP, widgets::galley_elide(ui, &e.title, sans(15.5, 650), t.text, w));
+    y += 22.0;
+    let n = e.sizes.len();
+    let sub = if n > 1 { format!("{} · {n} sizes", e.group()) } else { e.group().to_string() };
+    widgets::put(&p, pos2(x, y), Align2::LEFT_TOP, widgets::galley_elide(ui, &sub, sans(12.5, 450), t.muted, w));
+    y += 18.0 + 10.0;
+
+    // Its size, and what can be set besides.
+    let settings = item.settings();
+    let sizes_w = if n < 2 { 0.0 } else if settings.is_empty() { w } else { (w * 0.52).floor() };
+    let mut pick = (row, set.clone());
+    let mut c = widgets::child(ui, Rect::from_min_size(pos2(x, y), vec2(w, CONTROLS)), ("hw-entry", &e.name));
+    if n > 1 {
+        let now = item.row.unwrap_or(0);
+        let mut s = widgets::child(&mut c, Rect::from_min_size(pos2(x, y), vec2(sizes_w, CONTROLS)), "sizes");
+        widgets::combo(&mut s, t, &e.name, &e.sizes[now], sizes_w, |ui| {
+            // Long tables: only the names in view are laid out.
+            let h = 30.0 + ui.spacing().item_spacing.y;
+            let (from, _) = (ui.cursor().top(), 0);
+            for (i, s) in e.sizes.iter().enumerate() {
+                let r = Rect::from_min_size(pos2(ui.max_rect().left(), from + i as f32 * h), vec2(10.0, 30.0));
+                if !ui.is_rect_visible(r) {
+                    ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+                } else if widgets::menu_item(ui, t, s, i == now) {
+                    pick = (Some(i), vec![]);
+                    ui.close();
+                }
+            }
+        });
+    }
+    let mut left = x + if sizes_w > 0.0 { sizes_w + 8.0 } else { 0.0 };
+    let each = ((x + w - left + 8.0) / settings.len().max(1) as f32 - 8.0).min(130.0);
+    for (name, word, v) in &settings {
+        let r = Rect::from_min_size(pos2(left, y), vec2(each, CONTROLS));
+        let mut v2 = *v;
+        let mut s = widgets::child(&mut c, r, ("setting", name));
+        p.rect(r, 9.0, t.surface, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+        s.visuals_mut().widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        s.visuals_mut().widgets.hovered.weak_bg_fill = t.bg2;
+        s.style_mut().override_font_id = Some(sans(13.0, 560));
+        // Short words fit beside the number.
+        let prefix = if each > 96.0 { format!("{word} ") } else { String::new() };
+        let drag = egui::DragValue::new(&mut v2).range(0.5..=2000.0).speed(0.25).max_decimals(2).prefix(prefix);
+        if s.put(r.shrink(2.0), drag).on_hover_text(format!("{word}, mm")).changed() {
+            pick.1.retain(|(k, _)| k != name);
+            pick.1.push((name.clone(), v2));
+        }
+        left += each + 8.0;
+    }
+    if pick != (row, set) {
+        st.picks.insert(e.name.as_str(), pick);
+    }
+    y += CONTROLS + 10.0;
+    // (The settings are already shown above.)
+    let dims: Vec<(String, f64)> = item.dims().into_iter().filter(|(k, _)| !settings.iter().any(|s| s.1 == *k)).collect();
+    p.galley(pos2(x, y), widgets::galley_lh(ui, &spec(&dims), mono(11.5, 400), t.text2, w, 16.6, 3), t.text2);
+
+    let mid = card.bottom() - 1.0 - 16.0 - 16.0;
+    let mut b = widgets::child(ui, card, ("hw-entry-buttons", &e.name));
+    if crate::files::motion::btn(&mut b, Pill::new("Add to design").icon(icons::PLUS).height(32.0).pad(13.0), pos2(x, mid), Align2::LEFT_CENTER).on_hover_text(format!("hardware {} x1", item.words())).clicked() {
+        *todo = Some(Do::Add(item.words()));
+    }
+    if let Some(s) = item.source() {
+        let url = s.split_whitespace().find(|w| w.starts_with("https://")).map(|u| u.trim_end_matches([',', ';', ')', '.']));
+        let resp = widgets::IconBtn::new(if url.is_some() { icons::GLOBE } else { icons::FILE_TEXT }).ghost().size(32.0).icon_size(15.0).show(&mut b, pos2(card.right() - 16.0 - 14.0, mid), ("hw-source", &e.name));
+        let resp = resp.on_hover_text(format!("Sizes from {s}"));
+        if let Some(u) = url.filter(|_| resp.clicked()) {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(u));
+        }
+    }
+    p.rect_stroke(card, cr(16.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
 
 // ---------------------------------------------------------------- preview
 
-fn preview_ui(ui: &mut Ui, previews: &mut HashMap<String, Preview>, rect: Rect, row: &Row, model: Option<&Model>, loading: bool, t: &Theme) {
+#[allow(clippy::too_many_arguments)]
+fn preview_ui(ui: &mut Ui, st: &mut HardwareState, rect: Rect, key: &str, label: &str, design: Option<&str>, look: &[(String, String)], t: &Theme) {
     let ppp = ui.ctx().pixels_per_point();
     let size = [(rect.width() * ppp).round().max(1.0) as usize, (rect.height() * ppp).round().max(1.0) as usize];
-    let nut = row.model.as_deref().is_some_and(|c| c.contains("nut"));
-    let pv = previews.entry(row.key.clone()).or_insert_with(|| Preview {
-        rot: euler_zxy(0.67, if nut { -0.48 } else { 0.0 }, if nut { 0.18 } else { 1.04 }),
-        tex: None,
-        drawn: None,
-    });
-    let resp = ui.interact(rect, ui.scope_id().with(("hw-preview", &row.key)), if model.is_some() { Sense::click_and_drag() } else { Sense::hover() });
-    if model.is_some() {
+    let load = design.map_or(Load::Nothing, |d| shelf::model(ui.ctx(), d, look));
+    let pv = st.previews.entry(key.to_string()).or_insert_with(|| Preview { rot: None, tex: None, drawn: None, wait: None, seen: 0 });
+    pv.seen = st.frame;
+    let p = ui.painter().clone();
+    if let Load::Ready(model) = &load {
+        let mut rot = pv.rot.unwrap_or_else(|| shelf::pose(model));
+        let resp = ui.interact(rect, ui.scope_id().with(("hw-preview", key)), Sense::click_and_drag());
         // The canvas takes focus (tabindex 0); arrow keys turn it 0.2 rad a press.
         if resp.clicked() || resp.drag_started() {
             resp.request_focus();
         }
+        let mut turned = false;
         if resp.has_focus() {
             // Keep the arrows for rotating rather than moving focus.
             ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() }));
@@ -362,12 +653,14 @@ fn preview_ui(ui: &mut Ui, previews: &mut HashMap<String, Preview>, rect: Rect, 
                 }
             });
             if dx != 0.0 || dy != 0.0 {
-                pv.rot = Mat3::from_rotation_x(dy) * Mat3::from_rotation_y(dx) * pv.rot;
+                rot = Mat3::from_rotation_x(dy) * Mat3::from_rotation_y(dx) * rot;
+                turned = true;
             }
         }
         if resp.dragged() {
             let d = resp.drag_delta();
-            pv.rot = Mat3::from_rotation_x(d.y * 0.016) * Mat3::from_rotation_y(d.x * 0.016) * pv.rot;
+            rot = Mat3::from_rotation_x(d.y * 0.016) * Mat3::from_rotation_y(d.x * 0.016) * rot;
+            turned = true;
         }
         // `canvas { cursor: grab }`, `:active` grabbing.
         if resp.dragged() || resp.is_pointer_button_down_on() {
@@ -375,29 +668,61 @@ fn preview_ui(ui: &mut Ui, previews: &mut HashMap<String, Preview>, rect: Rect, 
         } else if resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
         }
-        resp.on_hover_text(format!("{} (the standard library's model). Drag to rotate", row.model.as_deref().unwrap_or("")));
-    }
-    let key = (size, t.dark, pv.rot, model.is_some());
-    if pv.drawn != Some(key) || pv.tex.is_none() {
-        let img = render(size, ppp, model, pv.rot, t);
-        match &mut pv.tex {
-            Some(tex) => tex.set(img, TextureOptions::LINEAR),
-            None => pv.tex = Some(ui.ctx().load_texture(format!("hw-{}", row.key), img, TextureOptions::LINEAR)),
+        resp.on_hover_text(format!("{label}. Drag to rotate"));
+        if turned {
+            pv.rot = Some(rot);
         }
-        pv.drawn = Some(key);
+        let want: Drawn = (size, t.viewer, rot, design.unwrap_or_default().to_string());
+        let mut img = None;
+        if let Some((what, rx)) = &pv.wait
+            && let Ok(i) = rx.try_recv()
+        {
+            img = Some((what.clone(), i));
+            pv.wait = None;
+        }
+        if turned && pv.tex.is_some() {
+            // In hand it keeps up with the pointer.
+            img = Some((want.clone(), shelf::render(size, ppp, Some(model), rot, t.viewer)));
+            pv.wait = None;
+        } else if pv.drawn.as_ref() != Some(&want) && img.as_ref().is_none_or(|i| i.0 != want) && pv.wait.as_ref().is_none_or(|w| w.0 != want) {
+            let (tx, rx) = mpsc::channel();
+            let (ctx, model, bg) = (ui.ctx().clone(), model.clone(), t.viewer);
+            shelf::later(move || {
+                // (Dropped when another was asked for since.)
+                let _ = tx.send(shelf::render(size, ppp, Some(&model), rot, bg));
+                ctx.request_repaint();
+            });
+            pv.wait = Some((want, rx));
+        }
+        if let Some((what, img)) = img {
+            match &mut pv.tex {
+                Some(tex) => tex.set(img, TextureOptions::LINEAR),
+                None => pv.tex = Some(ui.ctx().load_texture(format!("hw-{key}"), img, TextureOptions::LINEAR)),
+            }
+            pv.drawn = Some(what);
+        }
     }
-    let p = ui.painter();
-    if let Some(tex) = &pv.tex {
-        top_rounded_image(p, tex.id(), rect, 15.0);
+    match &pv.tex {
+        Some(tex) if !matches!(load, Load::Nothing) => top_rounded_image(&p, tex.id(), rect, 15.0),
+        _ => {
+            p.rect_filled(rect, egui::CornerRadius { nw: 15, ne: 15, sw: 0, se: 0 }, t.viewer);
+        }
     }
-    if model.is_some() {
-        icons::paint(p, icons::ROTATE3D, pos2(rect.right() - 14.0 - 8.0, rect.bottom() - 10.0 - 8.0), 16.0, t.muted);
-    } else if loading {
-        icons::paint(p, icons::LOADER_CIRCLE, rect.center(), 22.0, t.muted);
-    } else {
-        // No library model for this hardware: its size in words instead of a picture.
-        icons::paint(p, icons::icon(icons::PACKAGE).stroke(1.2), rect.center() - vec2(0.0, 10.0), 40.0, t.muted);
-        widgets::text(ui, p, rect.center() + vec2(0.0, 26.0), Align2::CENTER_CENTER, "No library model", sans(12.0, 500), t.muted);
+    match load {
+        Load::Ready(_) if pv.tex.is_some() => {
+            icons::paint(&p, icons::ROTATE3D, pos2(rect.right() - 14.0 - 8.0, rect.bottom() - 10.0 - 8.0), 16.0, t.muted);
+        }
+        // (The last size's picture stays while the next is made.)
+        Load::Ready(_) | Load::Building => {
+            if pv.tex.is_none() {
+                icons::paint(&p, icons::LOADER_CIRCLE, rect.center(), 22.0, t.muted);
+            }
+        }
+        // A thing of the design's own, by name only.
+        Load::Nothing => {
+            icons::paint(&p, icons::icon(icons::PACKAGE).stroke(1.2), rect.center() - vec2(0.0, 10.0), 40.0, t.muted);
+            widgets::text(ui, &p, rect.center() + vec2(0.0, 26.0), Align2::CENTER_CENTER, "Not in the catalog", sans(12.0, 500), t.muted);
+        }
     }
 }
 
@@ -426,239 +751,37 @@ fn top_rounded_image(p: &egui::Painter, tex: egui::TextureId, rect: Rect, r: f32
     p.add(mesh);
 }
 
-/// three.js `rotation.set(x, y, z, "ZXY")`.
-fn euler_zxy(x: f32, y: f32, z: f32) -> Mat3 {
-    Mat3::from_rotation_z(z) * Mat3::from_rotation_x(x) * Mat3::from_rotation_y(y)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-// ---------------------------------------------------------------- geometry
-
-#[derive(Clone, Copy)]
-struct Mat {
-    color: Vec3,
-    rough: f32,
-    metal: f32,
-}
-
-struct Tri {
-    p: [Vec3; 3],
-    n: [Vec3; 3],
-    m: usize,
-}
-
-#[derive(Default)]
-struct Model {
-    tris: Vec<Tri>,
-    mats: Vec<Mat>,
-}
-
-fn srgb_to_linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-fn linear_to_srgb(c: f32) -> f32 {
-    let c = c.clamp(0.0, 1.0);
-    if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
-}
-
-impl Model {
-    fn mat(&mut self, hex: u32, rough: f32, metal: f32) -> usize {
-        let ch = |s: u32| srgb_to_linear(((hex >> s) & 255) as f32 / 255.0);
-        self.mats.push(Mat { color: vec3(ch(16), ch(8), ch(0)), rough, metal });
-        self.mats.len() - 1
+    #[test]
+    fn a_line_is_added_after_the_others() {
+        let add = |text: &str| {
+            let (at, line) = with_line(text, "608 ball bearing");
+            let mut s = text.to_string();
+            s.insert_str(at, &line);
+            s
+        };
+        assert_eq!(add("part a { b = box(1, 1, 1) }\n"), "part a { b = box(1, 1, 1) }\n\nhardware 608 ball bearing x1\n");
+        assert_eq!(add("hardware M3 nut x4\n  at a.holes\n\ncheck x\n"), "hardware M3 nut x4\n  at a.holes\nhardware 608 ball bearing x1\n\ncheck x\n");
+        assert_eq!(add("hardware M3 nut x4"), "hardware M3 nut x4\nhardware 608 ball bearing x1\n");
     }
 
-}
-
-// ---------------------------------------------------------------- rendering
-
-/// three.js ACESFilmicToneMapping.
-fn aces(c: Vec3, exposure: f32) -> Vec3 {
-    let input = Mat3::from_cols_array(&[0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777]);
-    let output = Mat3::from_cols_array(&[1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602]);
-    let c = input * (c * exposure / 0.6);
-    let fit = |v: f32| (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081);
-    let c = vec3(fit(c.x), fit(c.y), fit(c.z));
-    (output * c).clamp(Vec3::ZERO, Vec3::ONE)
-}
-
-/// A stand-in for three's RoomEnvironment: a grey room lit by bright panels.
-fn environment(d: Vec3, rough: f32) -> f32 {
-    let lights = [(vec3(0.0, 1.0, 0.0), 6.0), (vec3(-0.75, 0.45, 0.5), 4.0), (vec3(0.8, 0.35, 0.45), 3.0), (vec3(0.1, 0.25, 1.0), 2.2), (vec3(0.0, 0.2, -1.0), 2.0)];
-    let mut v = 0.42 + 0.38 * (d.y * 0.5 + 0.5);
-    let sharp = 4.0 + (1.0 - rough) * 22.0;
-    for (l, w) in lights {
-        let k = d.dot(l.normalize()).max(0.0);
-        v += w * k.powf(sharp) * 0.45;
-    }
-    v
-}
-
-fn shade(n: Vec3, m: &Mat) -> Vec3 {
-    let v = Vec3::Z;
-    let ndv = n.dot(v).max(0.0);
-    let r = (2.0 * ndv * n - v).normalize_or(Vec3::Z);
-    let light = vec3(-3.0, 5.0, 2.0).normalize();
-    let ndl = n.dot(light).max(0.0);
-    let spec_light = r.dot(light).max(0.0).powf(2.0 / (m.rough * m.rough * m.rough * m.rough).max(0.002) * 0.08 + 6.0);
-    let env_i = 0.85;
-    // Metal: the environment tinted by the base colour, with a little Fresnel lift.
-    let f0 = Vec3::splat(0.04).lerp(m.color, m.metal);
-    let fres = f0 + (Vec3::ONE - f0) * (1.0 - ndv).powi(5) * (1.0 - m.rough) * 0.6;
-    let spec = fres * (environment(r, m.rough) * env_i + spec_light * 1.2 * 2.0);
-    let diffuse = m.color * (1.0 - m.metal) * ((0.55 + 0.3 * n.y) * env_i + ndl * 1.2 * 0.6);
-    diffuse + spec
-}
-
-fn render(size: [usize; 2], ppp: f32, model: Option<&Model>, rot: Mat3, t: &Theme) -> ColorImage {
-    let [w, h] = size;
-    // Background: the theme's solid viewer colour.
-    let bg = t.viewer.to_array().map(|v| v as f32 / 255.0);
-    let mut out = vec![[bg[0], bg[1], bg[2]]; w * h];
-    if let Some(model) = model {
-        let ss = 2usize;
-        let (sw, sh) = (w * ss, h * ss);
-        let (col, alpha) = raster(model, rot, sw, sh);
-        // Downsample, then the CSS drop-shadow(0 9px 7px #0002) under the part.
-        let mut a_small = vec![0f32; w * h];
-        let mut c_small = vec![Vec3::ZERO; w * h];
-        for y in 0..h {
-            for x in 0..w {
-                let mut ac = 0.0;
-                let mut cc = Vec3::ZERO;
-                for j in 0..ss {
-                    for i in 0..ss {
-                        let k = (y * ss + j) * sw + x * ss + i;
-                        ac += alpha[k];
-                        cc += col[k] * alpha[k];
-                    }
-                }
-                a_small[y * w + x] = ac / (ss * ss) as f32;
-                c_small[y * w + x] = cc / (ss * ss) as f32;
+    #[test]
+    fn a_model_is_coloured_by_what_it_is_made_of() {
+        let ctx = egui::Context::default();
+        let e = catalog::named("lock_nut").unwrap();
+        let it = Item::shown(e, None).unwrap();
+        let m = loop {
+            match shelf::model(&ctx, &it.design(), &e.look()) {
+                Load::Ready(m) => break m,
+                Load::Building => std::thread::sleep(std::time::Duration::from_millis(5)),
+                Load::Nothing => panic!("no model"),
             }
-        }
-        let shadow = blur_shift(&a_small, w, h, (9.0 * ppp).round() as i64, 7.0 * ppp / 2.0);
-        for k in 0..w * h {
-            let sa = shadow[k] * (0x22 as f32 / 255.0);
-            let o = &mut out[k];
-            for ch in 0..3 {
-                o[ch] *= 1.0 - sa;
-            }
-            let pa = a_small[k];
-            let pc = c_small[k];
-            o[0] = o[0] * (1.0 - pa) + pc.x;
-            o[1] = o[1] * (1.0 - pa) + pc.y;
-            o[2] = o[2] * (1.0 - pa) + pc.z;
-        }
+        };
+        assert_eq!(m.mats.len(), 2, "steel and nylon");
+        let img = shelf::render([200, 120], 1.0, Some(&m), shelf::pose(&m), Color32::BLACK);
+        assert!(img.pixels().iter().any(|p| *p != Color32::BLACK));
     }
-    let px: Vec<Color32> = out.iter().map(|c| Color32::from_rgb((c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8)).collect();
-    ColorImage::new([w, h], px)
-}
-
-/// Gaussian-ish blur (three box passes) of an alpha mask moved down by `dy`.
-fn blur_shift(a: &[f32], w: usize, h: usize, dy: i64, sigma: f32) -> Vec<f32> {
-    let mut m = vec![0f32; w * h];
-    for y in 0..h as i64 {
-        let sy = y - dy;
-        if sy < 0 || sy >= h as i64 {
-            continue;
-        }
-        m[y as usize * w..(y as usize + 1) * w].copy_from_slice(&a[sy as usize * w..(sy as usize + 1) * w]);
-    }
-    let r = ((sigma * sigma * 4.0 + 1.0).sqrt() / 2.0).round().max(1.0) as i64;
-    for _ in 0..3 {
-        m = box_pass(&m, w, h, r, true);
-        m = box_pass(&m, w, h, r, false);
-    }
-    m
-}
-
-fn box_pass(src: &[f32], w: usize, h: usize, r: i64, horiz: bool) -> Vec<f32> {
-    let mut out = vec![0f32; w * h];
-    let (n, lines) = if horiz { (w, h) } else { (h, w) };
-    let idx = |line: usize, i: usize| if horiz { line * w + i } else { i * w + line };
-    let norm = 1.0 / (2 * r + 1) as f32;
-    for line in 0..lines {
-        let mut acc = 0.0;
-        for i in -r..=r {
-            if i >= 0 && (i as usize) < n {
-                acc += src[idx(line, i as usize)];
-            }
-        }
-        for i in 0..n {
-            out[idx(line, i)] = acc * norm;
-            let add = i as i64 + r + 1;
-            let sub = i as i64 - r;
-            if add < n as i64 {
-                acc += src[idx(line, add as usize)];
-            }
-            if sub >= 0 {
-                acc -= src[idx(line, sub as usize)];
-            }
-        }
-    }
-    out
-}
-
-/// Z-buffered rasterisation of the model: shaded colour (tone mapped, sRGB) and coverage.
-fn raster(model: &Model, rot: Mat3, w: usize, h: usize) -> (Vec<Vec3>, Vec<f32>) {
-    // Centre on the bounding box, scale its bounding sphere to radius 1.
-    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-    for t in &model.tris {
-        for p in t.p {
-            lo = lo.min(p);
-            hi = hi.max(p);
-        }
-    }
-    let centre = (lo + hi) / 2.0;
-    let scale = 1.0 / ((hi - lo).length() / 2.0).max(1e-6);
-    // Orthographic camera: 3.6 × 2.025 units on a 16:9 canvas, fitted inside the preview.
-    let fit = (w as f32 / 640.0).min(h as f32 / 360.0);
-    let unit = 640.0 * fit / 3.6;
-    let (ox, oy) = (w as f32 / 2.0, h as f32 / 2.0);
-    let mut depth = vec![f32::MIN; w * h];
-    let mut col = vec![Vec3::ZERO; w * h];
-    let mut alpha = vec![0f32; w * h];
-    for tri in &model.tris {
-        let p: [Vec3; 3] = tri.p.map(|q| rot * ((q - centre) * scale));
-        let n: [Vec3; 3] = tri.n.map(|q| rot * q);
-        let s: [Vec3; 3] = p.map(|q| vec3(ox + q.x * unit, oy - q.y * unit, q.z));
-        let area = (s[1].x - s[0].x) * (s[2].y - s[0].y) - (s[2].x - s[0].x) * (s[1].y - s[0].y);
-        if area.abs() < 1e-9 {
-            continue;
-        }
-        let x0 = s.iter().map(|q| q.x).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
-        let x1 = s.iter().map(|q| q.x).fold(f32::MIN, f32::max).ceil().min(w as f32 - 1.0);
-        let y0 = s.iter().map(|q| q.y).fold(f32::MAX, f32::min).floor().max(0.0) as usize;
-        let y1 = s.iter().map(|q| q.y).fold(f32::MIN, f32::max).ceil().min(h as f32 - 1.0);
-        if x1 < 0.0 || y1 < 0.0 {
-            continue;
-        }
-        let mat = &model.mats[tri.m];
-        for y in y0..=y1 as usize {
-            for x in x0..=x1 as usize {
-                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                let w0 = ((s[1].x - px) * (s[2].y - py) - (s[2].x - px) * (s[1].y - py)) / area;
-                let w1 = ((s[2].x - px) * (s[0].y - py) - (s[0].x - px) * (s[2].y - py)) / area;
-                let w2 = 1.0 - w0 - w1;
-                if w0 < -1e-5 || w1 < -1e-5 || w2 < -1e-5 {
-                    continue;
-                }
-                let z = w0 * s[0].z + w1 * s[1].z + w2 * s[2].z;
-                let k = y * w + x;
-                if z <= depth[k] {
-                    continue;
-                }
-                depth[k] = z;
-                let mut nn = (n[0] * w0 + n[1] * w1 + n[2] * w2).normalize_or(Vec3::Z);
-                // DoubleSide: back faces are lit from the viewer's side.
-                if nn.z < 0.0 {
-                    nn = -nn;
-                }
-                let c = aces(shade(nn, mat), 0.85);
-                col[k] = vec3(linear_to_srgb(c.x), linear_to_srgb(c.y), linear_to_srgb(c.z));
-                alpha[k] = 1.0;
-            }
-        }
-    }
-    (col, alpha)
 }

@@ -7,7 +7,9 @@ use crate::lexer::{SAME_LINE, Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "sketch", "assembly", "check", "require", "hardware", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase", "heat", "ambient", "fan"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase", "heat", "ambient", "fan"];
+/// The fields of a `catalog` besides its table.
+pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth", "fit", "hex", "cutout", "corner", "sits", "look", "usual", "example", "note"];
 /// Words after a load line's value: where it acts and which way.
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
@@ -38,13 +40,16 @@ pub fn parse_at(src: &str, base: u32) -> (File, Vec<Diag>) {
             return (File { items: vec![] }, vec![d]);
         }
     };
-    let mut p = Parser { t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![], in_assembly: false, part_name: String::new(), accepts: vec![] };
+    let mut p = Parser { src: src.to_string(), base, t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![], in_assembly: false, part_name: String::new(), accepts: vec![] };
     let mut items = p.file();
     items.append(&mut p.accepts);
     (File { items }, p.diags)
 }
 
 struct Parser {
+    /// The text, for words made of several tokens (`608-2RS`), and where its spans start.
+    src: String,
+    base: u32,
     t: Vec<Token>,
     pos: usize,
     /// Nesting of ( and [: newlines inside are ignored.
@@ -275,6 +280,7 @@ impl Parser {
                 Item::Part(p)
             }
             "component" => Item::Component(self.component()?),
+            "catalog" => Item::Component(self.catalog()?),
             "sketch" => self.sketch()?,
             "use" => {
                 self.bump();
@@ -480,6 +486,12 @@ impl Parser {
     fn component(&mut self) -> PResult<Component> {
         let start = self.bump().span;
         let name = self.ident("a component name")?;
+        let params = self.component_params()?;
+        let features = self.feature_block()?;
+        Ok(Component { name, params, features, span: start.to(self.prev_span()), catalog: None })
+    }
+
+    fn component_params(&mut self) -> PResult<Vec<(Ident, Option<Expr>)>> {
         let mut params = Vec::new();
         self.expect_sym("(", "to list the component's parameters")?;
         self.depth += 1;
@@ -493,8 +505,123 @@ impl Parser {
         }
         self.depth -= 1;
         self.expect_sym(")", "to close the parameter list")?;
-        let features = self.feature_block()?;
-        Ok(Component { name, params, features, span: start.to(self.prev_span()) })
+        Ok(params)
+    }
+
+    /// `catalog ball_bearing "Deep groove ball bearing" @"source" { … }`: a component that
+    /// comes in sizes, bought rather than made.
+    fn catalog(&mut self) -> PResult<Component> {
+        const FORM: &str = "a catalog is fields (`kind: bearing`), its columns (`sizes: [bore, od, w]`), a row for each size (`\"608\": [8, 22, 7]`) and the lines that draw it (`ring = tube(od: od, id: bore, h: w)`)";
+        let start = self.bump().span;
+        let name = self.ident("a catalog name")?;
+        let params = if self.is_sym("(") { self.component_params()? } else { Vec::new() };
+        let title = self.opt_str().unwrap_or_else(|| name.name.replace('_', " "));
+        let source = self.opt_source()?;
+        self.expect_sym("{", "to start the catalog")?;
+        let mut cat = Catalog { title, source, fields: Vec::new(), columns: Vec::new(), rows: Vec::new() };
+        let mut features = Vec::new();
+        let outer = self.stmt_indent;
+        loop {
+            self.skip_newlines();
+            let line = match (&self.t[self.pos].tok, self.t.get(self.pos + 1).map(|t| &t.tok)) {
+                (Tok::Sym("}"), _) => {
+                    self.pos += 1;
+                    break;
+                }
+                (Tok::Eof, _) => {
+                    self.stmt_indent = outer;
+                    return Err(Diag::error("E0105", "catalog is not closed", self.t[self.pos].span).fix("add `}` after its last line"));
+                }
+                (Tok::Str(_), _) => self.catalog_row(&mut cat),
+                (Tok::Ident(_), Some(Tok::Sym(":"))) => self.catalog_field(&mut cat),
+                (Tok::Ident(_), Some(Tok::Sym("="))) => self.feature().map(|f| features.push(f)),
+                _ => Err(self.unexpected("a line of the catalog").fix(FORM)),
+            };
+            if let Err(d) = line {
+                self.diags.push(d);
+                self.recover();
+            }
+        }
+        self.stmt_indent = outer;
+        let span = start.to(self.prev_span());
+        if features.is_empty() {
+            return Err(Diag::error("E0111", format!("catalog `{}` draws nothing", name.name), name.span).fix(FORM));
+        }
+        for r in &cat.rows {
+            if r.values.len() != cat.columns.len() {
+                self.diags.push(
+                    Diag::error("E0111", format!("size \"{}\" has {} values for the {} columns of `sizes`", r.size, r.values.len(), cat.columns.len()), r.span)
+                        .fix("one value for each column, in order; write `none` for one its source does not give"),
+                );
+            }
+        }
+        Ok(Component { name, params, features, span, catalog: Some(Box::new(cat)) })
+    }
+
+    fn catalog_field(&mut self, cat: &mut Catalog) -> PResult<()> {
+        let name = self.ident("a field name")?;
+        self.bump();
+        if name.name == "sizes" {
+            let at = self.span();
+            let ExprKind::List(xs) = self.expr()?.kind else {
+                return Err(Diag::error("E0111", "`sizes:` names the columns", at).fix("e.g. `sizes: [bore, od, w]`"));
+            };
+            for x in xs {
+                match x.kind {
+                    ExprKind::Name(n) => cat.columns.push(Ident { name: n, span: x.span }),
+                    _ => return Err(Diag::error("E0111", "a column of `sizes` is a name", x.span).fix("e.g. `sizes: [bore, od, w]`")),
+                }
+            }
+        } else if !CATALOG_FIELDS.contains(&name.name.as_str()) {
+            let d = Diag::error("E0111", format!("a catalog has no field `{}`", name.name), name.span);
+            return Err(match suggest(&name.name, CATALOG_FIELDS.iter().copied()) {
+                Some(s) => d.fix(format!("did you mean `{s}:`?")),
+                None => d.fix(format!("its fields are: sizes, {}", CATALOG_FIELDS.join(", "))),
+            });
+        } else {
+            let value = self.expr()?;
+            cat.fields.push((name, value));
+        }
+        self.end_statement("this field")
+    }
+
+    fn catalog_row(&mut self, cat: &mut Catalog) -> PResult<()> {
+        let span = self.span();
+        let Tok::Str(size) = self.bump().tok else { unreachable!("looked at by the caller") };
+        self.expect_sym(":", "after the size")?;
+        let ExprKind::List(values) = self.expr()?.kind else {
+            return Err(Diag::error("E0111", format!("size \"{size}\" needs its values in a list"), span).fix("e.g. `\"608\": [8, 22, 7]`"));
+        };
+        let source = self.opt_source()?;
+        let span = span.to(self.prev_span());
+        cat.rows.push(CatalogRow { size, values, source, span });
+        self.end_statement("this size")
+    }
+
+    /// A word of a bought thing's name: tokens with no space between them read as written
+    /// (`608-2RS`, `6x3`, `M3x5.7`, `1/4-20x1/2in`, `heat-set`). `None` when the next token
+    /// starts none.
+    fn spec_word(&mut self) -> Option<String> {
+        self.peek();
+        let from = self.pos;
+        let mut i = from;
+        while let Some(t) = self.t.get(i) {
+            let fits = match &t.tok {
+                Tok::Ident(_) | Tok::Num(..) => true,
+                Tok::Sym(s) => i > from && matches!(*s, "." | "/" | "-") && matches!(self.t.get(i + 1), Some(n) if n.span.start == t.span.end && matches!(n.tok, Tok::Ident(_) | Tok::Num(..))),
+                _ => false,
+            };
+            if !fits || (i > from && t.span.start != self.t[i - 1].span.end) {
+                break;
+            }
+            i += 1;
+        }
+        if i == from {
+            return None;
+        }
+        let (a, z) = (self.t[from].span.start - self.base, self.t[i - 1].span.end - self.base);
+        self.pos = i;
+        Some(self.src[a as usize..z as usize].to_string())
     }
 
     fn feature_block(&mut self) -> PResult<Vec<Feature>> {
@@ -1102,23 +1229,12 @@ impl Parser {
         let start = self.bump().span;
         let mut words = Vec::new();
         let mut count = None;
-        while let Tok::Ident(mut w) = self.peek().clone() {
-            if w == "at" {
-                break;
-            }
-            self.bump();
-            // `M3x5.7`: a length with a decimal.
-            if w.ends_with(|c: char| c.is_ascii_digit()) && self.is_sym(".") && matches!(self.peek2(), Tok::Num(n, None) if n.fract() == 0.0) {
-                self.bump();
-                w = format!("{w}.{}", describe_bare(&self.bump().tok));
-            }
-            // `heat-set insert`: a hyphen inside a word.
-            while self.is_sym("-") && matches!(self.peek2(), Tok::Ident(_)) {
-                self.bump();
-                if let Tok::Ident(more) = self.bump().tok {
-                    w = format!("{w}-{more}");
-                }
-            }
+        // `hardware "Draw latch, 40 mm" x2`: a thing the catalogue does not have, by any name.
+        let custom = self.opt_str();
+        let is_custom = custom.is_some();
+        words.extend(custom);
+        while !self.is_word("at") {
+            let Some(w) = self.spec_word() else { break };
             if let Some(n) = w.strip_prefix('x').and_then(|n| n.parse::<u32>().ok()) {
                 count = Some(n);
                 break;
@@ -1132,7 +1248,7 @@ impl Parser {
         };
         let clauses = self.clauses()?;
         let note = self.opt_str();
-        Ok(Item::Hardware { words, count, clauses, note, span: start.to(self.prev_span()) })
+        Ok(Item::Hardware { words, custom: is_custom, count, clauses, note, span: start.to(self.prev_span()) })
     }
 
     // ---- expressions ----
@@ -1267,20 +1383,25 @@ impl Parser {
 
     /// An argument: an expression, or a phrase of words like `M3 countersunk clearance`.
     fn arg_value(&mut self) -> PResult<Expr> {
-        // `load at hook.tip` is a value and where it acts, not a phrase.
-        if let (Tok::Ident(first), Tok::Ident(second)) = (self.peek().clone(), self.peek2())
-            && second != "at"
-        {
-            let start = self.bump().span;
-            let mut words = vec![first];
-            while let Tok::Ident(w) = self.peek().clone() {
-                if w == "at" {
-                    break;
+        // `load at hook.tip` is a value and where it acts, not a phrase. A size written with
+        // other signs is a word of a phrase too: `608 bearing`, `6x3 magnet`, `M3x5.7 insert`.
+        self.peek();
+        let from = self.pos;
+        let start = self.span();
+        if matches!(self.t[from].tok, Tok::Ident(_) | Tok::Num(_, None)) {
+            let first = self.spec_word();
+            // `40x10` alone: a number is not followed at once by a name in a value.
+            let size = matches!((&self.t[from].tok, &self.t[from + 1].tok), (Tok::Num(..), Tok::Ident(_))) && self.pos > from + 1;
+            let more = matches!(self.peek(), Tok::Ident(w) if w != "at") && !matches!(self.peek2(), Tok::Sym(":"));
+            if let Some(first) = first.filter(|_| size || more) {
+                let mut words = vec![first];
+                while !self.is_word("at") {
+                    let Some(w) = self.spec_word() else { break };
+                    words.push(w);
                 }
-                self.bump();
-                words.push(w);
+                return Ok(Expr { kind: ExprKind::Words(words), span: start.to(self.prev_span()) });
             }
-            return Ok(Expr { kind: ExprKind::Words(words), span: start.to(self.prev_span()) });
+            self.pos = from;
         }
         self.expr()
     }

@@ -118,7 +118,7 @@ fn known(name: &str) -> Option<Group> {
 fn measure(text: &str) -> Option<&str> {
     let mut start = 0;
     for (i, c) in text.char_indices() {
-        if c == '(' && !text[start..i].is_empty() && !matches!(&text[start..i], "min" | "max" | "abs" | "sqrt") {
+        if c == '(' && !text[start..i].is_empty() && !matches!(&text[start..i], "min" | "max" | "abs" | "round_down" | "round_up" | "sqrt") {
             return Some(&text[start..i]);
         }
         if !(c.is_ascii_alphanumeric() || c == '_') {

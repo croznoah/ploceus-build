@@ -1,0 +1,804 @@
+// Motors, servos, fans, pumps and solenoids.
+//
+// Sizes are read from the makers' drawings named beside them; `none` where a drawing does not
+// say. A motor stands behind its mounting face: the face at z = 0, the body up, the shaft down
+// -z, so `on plate.top` puts the shaft through the plate. Outrunners, servos, fans and pumps
+// stand on z = 0. Terminals and wires are not drawn: leave room for them.
+
+catalog nema8(length: 38) "NEMA 8 stepper motor" @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST2018.pdf" {
+  kind:   motor
+  words:  ["nema 8 stepper motor", "nema 8", "nema8", "nema8 stepper motor"]
+  group:  "Motors"
+  cutout: 15.5
+  look:   {body: black_steel, pilot: aluminium, shaft: steel}
+  body  = rounded_box(20, 20, h: length, r: 1.4)
+  holes = cut hole(d: 2, depth: 3.5) on body.bottom at corners(16, 16)
+  pilot = add cylinder(d: 15, h: 1.5) on body.bottom
+  shaft = add cylinder(d: 4, h: 13.5) on pilot.top
+}
+
+catalog nema11(length: 45) "NEMA 11 stepper motor" @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST2818.pdf" {
+  kind:   motor
+  words:  ["nema 11 stepper motor", "nema 11", "nema11", "nema11 stepper motor"]
+  group:  "Motors"
+  cutout: 22.5
+  look:   {body: black_steel, pilot: aluminium, shaft: steel}
+  body  = rounded_box(28, 28, h: length, r: 1.96)
+  holes = cut hole(d: 2.5, depth: 4.5) on body.bottom at corners(23, 23)
+  pilot = add cylinder(d: 22, h: 2) on body.bottom
+  shaft = add cylinder(d: 5, h: 18) on pilot.top
+}
+
+catalog nema14(length: 36) "NEMA 14 stepper motor" @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST3518.pdf" {
+  kind:   motor
+  words:  ["nema 14 stepper motor", "nema 14", "nema14", "nema14 stepper motor"]
+  group:  "Motors"
+  cutout: 22.5
+  look:   {body: black_steel, pilot: aluminium, shaft: steel}
+  body  = rounded_box(35.2, 35.2, h: length, r: 2.464)
+  holes = cut hole(d: 3, depth: 3.5) on body.bottom at corners(26, 26)
+  pilot = add cylinder(d: 22, h: 2) on body.bottom
+  shaft = add cylinder(d: 5, h: 22) on pilot.top
+}
+
+catalog nema17(length: 48.5) "NEMA 17 stepper motor" @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4118.pdf" {
+  kind:   motor
+  words:  ["nema 17 stepper motor", "nema 17", "nema17", "nema17 stepper motor", "stepper", "stepper motor"]
+  group:  "Motors"
+  cutout: 22.5
+  look:   {body: black_steel, pilot: aluminium, shaft: steel}
+  body  = polygon([[21.15, -(sqrt(27 * 27 - 21.15 * 21.15))], [21.15, sqrt(27 * 27 - 21.15 * 21.15)], [sqrt(27 * 27 - 21.15 * 21.15), 21.15], [-(sqrt(27 * 27 - 21.15 * 21.15)), 21.15], [-21.15, sqrt(27 * 27 - 21.15 * 21.15)], [-21.15, -(sqrt(27 * 27 - 21.15 * 21.15))], [-(sqrt(27 * 27 - 21.15 * 21.15)), -21.15], [sqrt(27 * 27 - 21.15 * 21.15), -21.15]], h: length)
+  holes = cut hole(d: 3, depth: 4.5) on body.bottom at corners(31, 31)
+  pilot = add cylinder(d: 22, h: 2) on body.bottom
+  shaft = add cylinder(d: 5, h: 24 - 2) on pilot.top
+}
+
+catalog nema23(length: 56) "NEMA 23 stepper motor" @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST5918.pdf" {
+  kind:   motor
+  words:  ["nema 23 stepper motor", "nema 23", "nema23", "nema23 stepper motor"]
+  group:  "Motors"
+  cutout: 38.6
+  look:   {body: aluminium, stack: black_steel, stack_b: black_steel, pilot: aluminium, shaft: steel}
+  body  = rounded_box(56.4, 56.4, h: 5, r: 3)
+  holes = cut hole(d: 5) on body.top at corners(47.14, 47.14) through
+  stack = add box(56.4, 37.1, h: length - 5) at {x: 0, y: 0, z: 5}
+  stack_b = add box(37.1, 56.4, h: length - 5) at {x: 0, y: 0, z: 5}
+  pilot = add cylinder(d: 38.1, h: 1.6) on body.bottom
+  shaft = add cylinder(d: 6.35, h: 19) on pilot.top
+}
+
+catalog nema24(length: 88) "NEMA 24 stepper motor" @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST6018.pdf" {
+  kind:   motor
+  words:  ["nema 24 stepper motor", "nema 24", "nema24", "nema24 stepper motor"]
+  group:  "Motors"
+  cutout: 38.6
+  look:   {body: aluminium, stack: black_steel, stack_b: black_steel, pilot: aluminium, shaft: steel}
+  body  = rounded_box(60, 60, h: 7, r: 3)
+  holes = cut hole(d: 4.5) on body.top at corners(47.14, 47.14) through
+  stack = add box(60, 37.6, h: length - 7) at {x: 0, y: 0, z: 7}
+  stack_b = add box(37.6, 60, h: length - 7) at {x: 0, y: 0, z: 7}
+  pilot = add cylinder(d: 38.1, h: 1.6) on body.bottom
+  shaft = add cylinder(d: 8, h: 19) on pilot.top
+}
+
+catalog nema34(length: 96) "NEMA 34 stepper motor" @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST8918.pdf" {
+  kind:   motor
+  words:  ["nema 34 stepper motor", "nema 34", "nema34", "nema34 stepper motor"]
+  group:  "Motors"
+  cutout: 73.525
+  look:   {body: aluminium, stack: black_steel, stack_b: black_steel, pilot: aluminium, shaft: steel}
+  body  = rounded_box(85.85, 85.85, h: 8, r: 3)
+  holes = cut hole(d: 6.6) on body.top at corners(69.5, 69.5) through
+  stack = add box(85.85, 57.9, h: length - 8) at {x: 0, y: 0, z: 8}
+  stack_b = add box(57.9, 85.85, h: length - 8) at {x: 0, y: 0, z: 8}
+  pilot = add cylinder(d: 73.025, h: 2) on body.bottom
+  shaft = add cylinder(d: 14, h: 35) on pilot.top
+}
+
+catalog nema42(length: 150) "NEMA 42 stepper motor" @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST11018.pdf" {
+  kind:   motor
+  words:  ["nema 42 stepper motor", "nema 42", "nema42", "nema42 stepper motor"]
+  group:  "Motors"
+  cutout: 56.02
+  look:   {body: aluminium, stack: black_steel, stack_b: black_steel, pilot: aluminium, shaft: steel}
+  body  = rounded_box(110, 110, h: 12.19, r: 3)
+  holes = cut hole(d: 8.5) on body.top at corners(89, 89) through
+  stack = add box(110, 75.5, h: length - 12.19) at {x: 0, y: 0, z: 12.19}
+  stack_b = add box(75.5, 110, h: length - 12.19) at {x: 0, y: 0, z: 12.19}
+  pilot = add cylinder(d: 55.52, h: 1.52) on body.bottom
+  shaft = add cylinder(d: 19.05, h: 53.85) on pilot.top
+}
+
+catalog stepper_motor "Stepper motor, tapped face" {
+  kind:   motor
+  words:  ["stepper motor by model", "tapped stepper motor", "stepper model"]
+  group:  "Motors"
+  cutout: pilot_d + 0.5
+  look:   {body: black_steel, pilot: aluminium, shaft: steel}
+  sizes: [width, length, pilot_d, pitch, screw, hole_depth, shaft_d, shaft_l, flat]
+  "SH2141-5541":        [14, 30, 11, 11.5, 2, 3.2, 4, 15, none] @"https://www.pololu.com/file/0J613/SH2141-5541.pdf"
+  "SY20STH30-0604A":    [20.2, 30, 15, 16, 2, 3.5, 4, 15, 3.5] @"https://www.pololu.com/file/0J635/SY20STH30-0604A.pdf"
+  "ST2018S0604":        [20, 33, 15, 16, 2, none, 4, 15, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST2018.pdf"
+  "ST2018M0804":        [20, 42, 15, 16, 2, none, 4, 15, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST2018.pdf"
+  "SY20STH42-0804A":    [20.2, 42, 15, 16, 2, 3.5, 4, 15, 3.5] @"https://www.pololu.com/file/0J1842/SY20STH42-0804A.pdf"
+  "ST2018L0804":        [20, 48, 15, 16, 2, none, 4, 15, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST2018.pdf"
+  "ST2818S1006":        [28, 31.5, 22, 23, 2.5, none, 5, 20, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST2818.pdf"
+  "SY28STH32-0674A":    [28.2, 32, 22, 23, 2.5, 4.5, 5, 20, 4.5] @"https://www.pololu.com/file/0J686/SY28STH32-0674A.pdf"
+  "ST2818M1006":        [28, 44.5, 22, 23, 2.5, none, 5, 20, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST2818.pdf"
+  "SY28STH45-0674A":    [28.2, 45, 22, 23, 2.5, 4.5, 5, 20, 4.5] @"https://www.pololu.com/file/0J687/SY28STH45-0674A.pdf"
+  "ST2818L1006":        [28, 50.5, 22, 23, 2.5, none, 5, 20, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST2818.pdf"
+  "ST2818L1404":        [28, 50.5, 22, 23, 2.5, none, 5, 20, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST2818.pdf"
+  "ST3518S0804":        [35.2, 26, 22, 26, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST3518.pdf"
+  "SY35ST26-0284A":     [35.2, 26, 22, 26, 3, 3.5, 5, 21, 4.5] @"https://www.pololu.com/file/0J690/SY35ST26-0284A.pdf"
+  "ST3518M1004":        [35.2, 36, 22, 26, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST3518.pdf"
+  "SY35ST36-1004A":     [35.2, 36, 22, 26, 3, 3.5, 5, 21, none] @"https://www.pololu.com/file/0J689/SY35ST36-1004A.pdf"
+  "ST3518L1204":        [35.2, 52, 22, 26, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST3518.pdf"
+  "SS2421-5041":        [42, 11.6, 22, 31, 3, none, 5, 7, none] @"https://www.pololu.com/file/0J611/SS242x.pdf"
+  "SS2422-5041":        [42, 18.6, 22, 31, 3, none, 5, 7, none] @"https://www.pololu.com/file/0J611/SS242x.pdf"
+  "ST4209X1004":        [42.3, 22, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4209.pdf"
+  "SS2423-5041":        [42, 25.6, 22, 31, 3, none, 5, 7, none] @"https://www.pololu.com/file/0J611/SS242x.pdf"
+  "ST4118X1404":        [42.3, 26, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4118.pdf"
+  "ST4118S1404":        [42.3, 30.5, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4118.pdf"
+  "ST4209S1404":        [42.3, 33.5, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4209.pdf"
+  "ST4118M1804":        [42.3, 38, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4118.pdf"
+  "SY42STH38-1684A":    [42.3, 38, 22, 31, 3, 4.5, 5, 24, 4.5] @"https://www.pololu.com/file/0J714/SY42STH38-1684A.pdf"
+  "ST4209M1704":        [42.3, 39.5, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4209.pdf"
+  "SY42STH47-1206A":    [42.3, 47, 22, 31, 3, 4.5, 5, 24, none] @"https://www.pololu.com/file/0J685/SY42STH47-1206A.pdf"
+  "ST4209L1704":        [42.3, 47.5, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4209.pdf"
+  "17HS19-2004S1":      [42.3, 48, 22, 31, 3, 4.5, 5, 24, 4.5] @"https://static.maritex.eu/file/display/5sXxpHH1SP-JwnhJEZ0lhfX-xdYKZRi3/17HS19-2004S1_Full_Datasheet.pdf"
+  "LDO-42STH48-2004AC": [42.3, 48, 22, 31, 3, 4.5, 5, 22, 4.5] @"https://cdn.shopify.com/s/files/1/0541/6638/8905/files/LDO-42STH48-2004AC_RevA.pdf"
+  "ST4118L1804":        [42.3, 48.5, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4118.pdf"
+  "ST4118L3004":        [42.3, 48.5, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4118.pdf"
+  "ST4118D1804":        [42.3, 60, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4118.pdf"
+  "ST4118D3004":        [42.3, 60, 22, 31, 3, none, 5, 24, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST4118.pdf"
+  body  = rounded_box(width, width, h: length, r: 0.07 * width)
+  holes = cut hole(d: screw, depth: min(3.5, length / 3)) on body.bottom at corners(pitch, pitch)
+  pilot = add cylinder(d: pilot_d, h: 1.5) on body.bottom
+  shaft  = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+}
+
+catalog stepper_motor_flange "Stepper motor, flange with holes" {
+  kind:   motor
+  words:  ["flange stepper motor", "flanged stepper motor"]
+  group:  "Motors"
+  cutout: pilot_d + 0.5
+  look:   {body: aluminium, stack: black_steel, stack_b: black_steel, pilot: aluminium, shaft: steel}
+  sizes: [width, length, pilot_d, pilot_h, pitch, hole_d, flange_t, shaft_d, shaft_l, flat]
+  "103H6701":        [50, 39.8, 36, 1.5, 41, 4.5, 5, 6.35, 20.6, none] @"https://www.pololu.com/file/0J612/SS2501.pdf"
+  "103H6703":        [50, 51.3, 36, 1.5, 41, 4.5, 5, 6.35, 20.6, none] @"https://www.pololu.com/file/0J612/SS2501.pdf"
+  "103H6704":        [50, 55.8, 36, 1.5, 41, 4.5, 5, 6.35, 20.6, none] @"https://www.pololu.com/file/0J612/SS2501.pdf"
+  "ST5918X3008":     [56.4, 41, 38.1, 1.6, 47.14, 5, 5, 6.35, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST5918.pdf"
+  "SY57STH41-1006A": [56.4, 41, 38.1, 1.6, 47.1, 5, 5, 6.3, 20.6, none] @"https://www.pololu.com/file/0J627/SY57STH41-1006A.pdf"
+  "103H7121-04/-07": [56, 41.8, 38.1, 1.5, 47.14, 4.5, 5, 6.35, 20.6, 5.8] @"https://www.pololu.com/file/0J612/SS2501.pdf"
+  "ST5918S3008":     [56.4, 51, 38.1, 1.6, 47.14, 5, 5, 6.35, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST5918.pdf"
+  "103H7123-04/-07": [56, 53.8, 38.1, 1.5, 47.14, 4.5, 5, 6.35, 20.6, 5.8] @"https://www.pololu.com/file/0J612/SS2501.pdf"
+  "ST5918M3008":     [56.4, 56, 38.1, 1.6, 47.14, 5, 5, 6.35, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST5918.pdf"
+  "SY57STH56-2804A": [56.4, 56, 38.1, 1.6, 47.1, 5, 5, 6.35, 21, 5.85] @"https://www.pololu.com/file/0J674/SY57STH56-2804A.pdf"
+  "103H7124-04/-07": [56, 63.8, 38.1, 1.5, 47.14, 4.5, 5, 6.35, 20.6, none] @"https://www.pololu.com/file/0J612/SS2501.pdf"
+  "103H7126-04/-07": [56, 75.8, 38.1, 1.5, 47.14, 4.5, 5, 6.35, 20.6, 5.8] @"https://www.pololu.com/file/0J612/SS2501.pdf"
+  "ST5918L3008":     [56.4, 76, 38.1, 1.6, 47.14, 5, 5, 6.35, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST5918.pdf"
+  "ST5918L4508":     [56.4, 76, 38.1, 1.6, 47.14, 5, 5, 6.35, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST5918.pdf"
+  "SY57STH76-2804A": [56.4, 76, 38.1, 1.6, 47.1, 5, 5, 6.35, 20.6, 5.85] @"https://www.pololu.com/file/0J629/SY57STH76-2804A.pdf"
+  "ST6018X3008":     [60, 47, 38.1, 1.6, 47.14, 4.5, 7, 8, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST6018.pdf"
+  "ST6018M3008":     [60, 56, 38.1, 1.6, 47.14, 4.5, 7, 8, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST6018.pdf"
+  "ST6018K2008":     [60, 67, 38.1, 1.6, 47.14, 4.5, 7, 8, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST6018.pdf"
+  "ST6018L3008":     [60, 88, 38.1, 1.6, 47.14, 4.5, 7, 8, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST6018.pdf"
+  "ST6018D4508":     [60, 111, 38.1, 1.6, 47.14, 4.5, 7, 8, 20.6, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST6018.pdf"
+  "ST8918S4508":     [85.85, 65, 73.025, 2, 69.5, 6.6, 8, 14, 37, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST8918.pdf"
+  "ST8918M6708":     [85.85, 96, 73.025, 2, 69.5, 6.6, 8, 14, 37, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST8918.pdf"
+  "ST8918L6708":     [85.85, 126, 73.025, 2, 69.5, 6.6, 8, 14, 37, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST8918.pdf"
+  "ST8918D6708":     [85.85, 156, 73.025, 2, 69.5, 6.6, 8, 14, 37, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST8918.pdf"
+  "ST11018S5504":    [110, 99, 55.52, 1.52, 89, 8.5, 12.19, 19.05, 55.37, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST11018.pdf"
+  "ST11018M6504":    [110, 150, 55.52, 1.52, 89, 8.5, 12.19, 19.05, 55.37, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST11018.pdf"
+  "ST11018L8004":    [110, 201, 55.52, 1.52, 89, 8.5, 12.19, 19.05, 55.37, none] @"https://www.nanotec.com/fileadmin/files/Baureihenuebersichten/Schrittmotoren/ST11018.pdf"
+  body  = rounded_box(width, width, h: flange_t, r: 0.05 * width)
+  holes = cut hole(d: hole_d) on body.top at corners(pitch, pitch) through
+  stack = add box(width, pitch - hole_d - 5, h: length - flange_t) at {x: 0, y: 0, z: flange_t}
+  stack_b = add box(pitch - hole_d - 5, width, h: length - flange_t) at {x: 0, y: 0, z: flange_t}
+  pilot = add cylinder(d: pilot_d, h: pilot_h) on body.bottom
+  shaft  = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+}
+
+catalog stepper_pancake "Pancake stepper motor, 50 mm" @"Sanyo Denki SANMOTION F2 catalogue p.52, https://www.pololu.com/file/0J612/SS2501.pdf" {
+  kind:   motor
+  words:  ["pancake stepper motor", "pancake stepper"]
+  group:  "Motors"
+  cutout: shaft_d + 5
+  look:   {body: black_steel, shaft: steel}
+  sizes: [width, length, pitch, screw, corner_d, shaft_d, shaft_l]
+  "SS2501-5041": [50, 11, 41, 2.5, 66.5, 5, 5]
+  "SS2502-5041": [50, 16, 41, 2.5, 66.5, 5, 5]
+  body  = box(width, width, h: length)
+  round = intersect cylinder(d: corner_d, h: length) at {x: 0, y: 0, z: 0}
+  holes = cut hole(d: screw, depth: 3) on body.bottom at corners(pitch, pitch)
+  shaft  = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+}
+
+catalog geared_stepper_28byj "28BYJ-48 geared stepper motor" @"28BYJ-48 5V stepper motor datasheet, https://cdn.shopify.com/s/files/1/0015/7571/4865/files/datasheet_28BYJ-48.pdf" {
+  kind:   motor
+  words:  ["geared stepper motor", "28byj", "28byj-48", "28byj48"]
+  group:  "Motors"
+  cutout: d + 0.5
+  look:   {body: steel, ears: steel, cover: blue_plastic, shaft: brass}
+  sizes: [d, height, hole_pitch, hole_d, shaft_offset, boss_d, boss_h, shaft_d, shaft_l, flat, flat_l, ear_w, box_w, box_r]
+  "28BYJ-48": [28, 19, 35, 4.2, 8, 9, 1.5, 5, 10, 3, 6, 7, 14.6, 17]
+  body  = cylinder(d: d, h: height)
+  ears  = add slot(hole_pitch + ear_w, ear_w, h: 1) at {x: 0, y: 0, z: 0}
+  holes = cut hole(d: hole_d) on body.bottom at [{x: hole_pitch / 2, y: 0}, {x: -hole_pitch / 2, y: 0}] through 2
+  cover = add box(box_w, box_r - 6, h: height - 2) at {x: 0, y: -(box_r + 6) / 2, z: 1}
+  boss  = add cylinder(d: boss_d, h: boss_h) at {x: 0, y: shaft_offset, z: -boss_h}
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: shaft_offset, z: -shaft_l}
+  flat_a = cut box(shaft_d + 1, shaft_d, h: flat_l) at {x: 0, y: shaft_offset + (flat + shaft_d) / 2, z: -shaft_l}
+  flat_b = cut box(shaft_d + 1, shaft_d, h: flat_l) at {x: 0, y: shaft_offset - (flat + shaft_d) / 2, z: -shaft_l}
+}
+
+catalog dc_motor "Brushed DC motor, round" @"Mabuchi Motor data sheets, combined PDF, one page per model; https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf" {
+  kind:   motor
+  words:  ["dc motor", "motor", "brushed motor", "brushed dc motor", "round dc motor"]
+  group:  "Motors"
+  cutout: boss_d + 0.5
+  look:   {body: steel, boss: brass, rear: black_plastic, shaft: steel}
+  sizes: [d, length, boss_d, boss_h, shaft_d, shaft_l, rear_d, rear_h, hole_pitch, hole, holes, screw_reach]
+  "RS-545SH/RH": [35.8, 50, 13, 4.5, 3.17, 17, 10.2, 3, 25, 3, 2, 5] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=8"
+  "RS-540RH/SH": [35.8, 50, 13, 4.5, 3.17, 13, 10.2, 3, 25, 3, 2, 5] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=10"
+  "RS-385SH":    [27.7, 37.8, 10, 2.6, 2.3, 16.4, 10, 2.6, 16, 2.6, 2, 3] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=13"
+  "RS-380SH":    [27.7, 37.8, 10, 2.6, 2.3, 16.4, 10, 2.6, 16, 2.6, 2, 4] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=15"
+  "RS-365SH":    [27.7, 32.6, 10, 2.6, 2.3, 15.6, 10, 2.6, 16, 2.6, 2, 3] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=17"
+  "RS-360SH/RH": [27.7, 32.6, 10, 2.6, 2.3, 11.6, 10, 2.6, 16, 2.6, 2, 4] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=20"
+  "RK-370SD":    [24.4, 30.8, 6.45, 1.7, 2, 12, 6.45, 1.7, 17, 3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=22"
+  "RK-370CC":    [24.4, 30.8, 6.45, 1.7, 2, 15.5, 6.45, 1.7, 17, 3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=23"
+  "RK-370CA":    [24.4, 30.8, 6.45, 1.7, 2, 10.5, 6.45, 1.7, 17, 3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=24"
+  "RF-370CB":    [24.4, 30.8, 6.45, 1.7, 2, 15.2, 6.45, 2, 17, 3, 2, 2] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=32"
+  "RF-500TB":    [32, 19.5, 6.2, 1.9, 2, 10.7, 7.5, 3.3, 22, 2.6, 2, 1.5] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=29"
+  "RF-330TK":    [24.4, 18.4, 6.4, 1.4, 1.5, 10.4, 6.45, 1.7, 15, 2, 6, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=34"
+  "RF-320CH":    [24.4, 18.4, 6.4, 1.4, 2, 7.9, 6.45, 1.7, 15, 2, 6, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=36"
+  "RF-310TA":    [24.4, 18.4, 6.4, 1.4, 2, 10.9, 6.45, 1.7, 15, 2, 6, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=37"
+  "RF-300FA":    [24.4, 12.3, 6.45, 1, 2, 7, 6.1, 0.5, 16.5, 1.7, 6, 1.1] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=39"
+  "RF-300EA":    [24.4, 12.3, 6.45, 1, 2, 7, 6.1, 0.5, 16.5, 1.7, 6, 1.1] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=40"
+  "RF-130CH":    [17.1, 22.8, 6.15, 1.6, 1.5, 8.6, 4.7, 2, 10.2, 2, 2, 1.2] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=43"
+  "RF-020TH":    [17.1, 18, 6.15, 1.6, 1.5, 4.4, 4.7, 1.8, 10.2, 2, 2, 1.2] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=44"
+  "RE-280RA/SA": [24.2, 30.5, 6.35, 1.6, 2, 12, 8.5, 2, 14, 2.3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=45"
+  "RC-280RA/SA": [24.2, 30.5, 6.35, 1.6, 2, 12.2, 8.5, 2, 14, 2.3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=49"
+  "RD-180SA":    [21.3, 29, 6.15, 1.7, 1.5, 9.5, 7.5, 2.6, 14, 2, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=48"
+  body  = cylinder(d: d, h: length)
+  boss  = add cylinder(d: boss_d, h: boss_h) on body.bottom
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+  rear  = add cylinder(d: rear_d, h: rear_h) on body.top
+  mounts = cut hole(d: hole, depth: 2) on body.bottom at circle(holes, d: hole_pitch)
+}
+
+catalog dc_motor_ring "Brushed DC motor with flux ring" @"Mabuchi Motor data sheets, combined PDF, one page per model; https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf" {
+  kind:   motor
+  words:  ["flux ring motor", "dc motor", "motor", "flux ring dc motor", "775 motor", "550 motor", "755 motor", "555 motor"]
+  group:  "Motors"
+  cutout: boss_d + 0.5
+  look:   {body: steel, ring: black_steel, boss: brass, rear: black_plastic, shaft: steel}
+  sizes: [d, ring_d, length, boss_d, boss_h, shaft_d, shaft_l, rear_d, rear_h, hole_pitch, hole, holes, screw_reach]
+  "RS-775VC/WC": [42.1, 47, 67, 15, 4.4, 5, 18.2, 15, 4.3, 29, 4, 2, 5] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=4"
+  "RS-755WC":    [42.1, 47, 60, 15, 4.4, 5, 18.2, 15, 4.3, 29, 4, 2, 5] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=5"
+  "RS-555VC":    [35.8, 38.5, 57, 13, 4.5, 3.17, 23.2, 10.2, 3, 25, 3, 2, 4] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=6"
+  "RS-550PC/VC": [35.8, 38.5, 57, 13, 4.5, 3.17, 13.2, 10.2, 3, 25, 3, 2, 4] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=7"
+  "RS-455PA":    [30.4, 32.1, 52, 9.9, 3.6, 3.17, 13, 10, 2.6, 21, 3, 2, 4] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=11"
+  "RS-445PA":    [30.4, 32.1, 47, 9.9, 3.6, 3.17, 13, 10, 2.6, 21, 3, 2, 4] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=12"
+  "RS-385PH":    [27.7, 29.2, 37.8, 10, 2.6, 2.3, 16.4, 10, 2.6, 16, 2.6, 2, 3] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=14"
+  "RS-380PH":    [27.7, 29.2, 37.8, 10, 2.6, 2.3, 16.4, 10, 2.6, 16, 2.6, 2, 4] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=16"
+  body  = cylinder(d: d, h: length)
+  ring  = add cylinder(d: ring_d, h: 0.5 * length) at {x: 0, y: 0, z: 0.25 * length}
+  boss  = add cylinder(d: boss_d, h: boss_h) on body.bottom
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+  rear  = add cylinder(d: rear_d, h: rear_h) on body.top
+  mounts = cut hole(d: hole, depth: 2) on body.bottom at circle(holes, d: hole_pitch)
+}
+
+catalog dc_motor_flat "Brushed DC motor, flat sided" @"Mabuchi Motor data sheets, combined PDF, one page per model; https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf" {
+  kind:   motor
+  words:  ["flat dc motor", "dc motor", "motor", "flat can motor", "flat sided motor"]
+  group:  "Motors"
+  cutout: boss_d + 0.5
+  look:   {body: steel, boss: brass, rear: black_plastic, shaft: steel}
+  sizes: [d, flats, length, boss_d, boss_h, shaft_d, shaft_l, rear_d, rear_h, hole_pitch, hole, holes, screw_reach]
+  "FK-280PA/SA": [24.2, 18.3, 30.5, 6.15, 1.6, 2, 11.45, 6.25, 2.9, 11.5, 2.3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=53"
+  "FK-180SH":    [20.4, 15.4, 32.1, 6.15, 1.6, 2, 8.55, 6.15, 2.1, 12.4, 2, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=55"
+  "FK-130RH/SH": [20.4, 15.4, 25.1, 6.15, 1.6, 2, 9.6, 6.15, 1.6, 12.4, 1.8, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=56"
+  "FK-050SH":    [15.5, 12, 26.9, 4.7, 1.4, 1.5, 11, 4.7, 1.9, 10, 2, 2, 2.5] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=58"
+  "FF-N30VA":    [12, 10, 20, 4, 0.5, 1, 5.6, 4, 1, 8.5, 1.4, 2, 1.3] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=59"
+  "FF-N20PA/PN": [12, 10, 15, 4, 0.5, 1, 7.1, 4, 1, 8.5, 1.4, 2, 1.3] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=60"
+  "FF-M20VA/VK": [10, 8, 15, 4, 0.5, 1, 3.3, 4, 1.2, 7.2, 1.4, 2, 1.2] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=61"
+  "FF-K20WC":    [8, 6, 14.5, 3.5, 0.5, 1, 5, 3.5, 1, 5.4, 1.2, 2, 1] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=63"
+  "FF-270PA":    [21.2, 17.9, 30, 8, 1.7, 2, 6.2, 7.5, 2.9, 13, 2.5, 2, 2] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=66"
+  "FF-180SH/PH": [20.4, 15.4, 32.1, 6.15, 1.6, 2, 8.55, 6.15, 2.1, 12.4, 2, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=67"
+  "FF-130RH/SH": [20.4, 15.4, 25.1, 6.15, 1.6, 2, 11.55, 6.15, 2.1, 12.4, 1.8, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=69"
+  "FF-050SB":    [15.5, 12, 26.9, 4.7, 1.4, 1.5, 11, 4.7, 1.9, 10, 2, 2, 2.5] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=72"
+  "FF-030PK/PA": [15.5, 12, 18.6, 4.7, 1.5, 1.5, 7, 5, 0.7, 10, 2, 2, 1.5] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=73"
+  "FC-280SA/PA": [24.2, 18.3, 30.5, 6.15, 1.6, 2, 11.45, 8.5, 2, 11.5, 2.3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=76"
+  "FA-280RA/SA": [24.2, 18.3, 30.5, 6.15, 1.6, 2, 11.3, 8.5, 2, 11.5, 2.3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=80"
+  "FC-260SA/RA": [24.2, 18.3, 26.9, 6.15, 1.6, 2, 8.05, 8.5, 2, 11.5, 2.3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=77"
+  "FA-260RA":    [24.2, 18.3, 26.9, 6.15, 1.6, 2, 7.9, 8.5, 2, 11.5, 2.3, 2, none] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=81"
+  body  = cylinder(d: d, h: length)
+  sides = intersect box(d, flats, h: length) at {x: 0, y: 0, z: 0}
+  boss  = add cylinder(d: boss_d, h: boss_h) on body.bottom
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+  rear  = add cylinder(d: rear_d, h: rear_h) on body.top
+  mounts = cut hole(d: hole, depth: 2) on body.bottom at circle(holes, d: hole_pitch)
+}
+
+catalog dc_motor_130 "Hobby DC motor, no screw holes" @"Mabuchi Motor data sheets, combined PDF, one page per model; https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf" {
+  kind:   motor
+  words:  ["hobby motor", "dc motor", "motor", "hobby dc motor", "toy motor", "130 motor"]
+  group:  "Motors"
+  cutout: boss_d + 0.5
+  look:   {body: steel, boss: brass, rear: black_plastic, shaft: steel}
+  sizes: [d, flats, length, boss_d, boss_h, shaft_d, shaft_l, rear_d, rear_h]
+  "FC-140RA":    [20.4, 15.4, 25, 6.15, 1.6, 2, 9.6, 10, 2.2] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=78"
+  "FC-130RA/SA": [20.1, 15.1, 25, 6.15, 1.7, 2, 9.4, 10, 2.3] @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=79"
+  "FA-130RA":    [20.1, 15.1, 25, 6.15, 1.7, 2, 9.4, 10, 2.3] @"https://www.pololu.com/file/0J11/fa_130ra.pdf"
+  body  = cylinder(d: d, h: length)
+  sides = intersect box(d, flats, h: length) at {x: 0, y: 0, z: 0}
+  boss  = add cylinder(d: boss_d, h: boss_h) on body.bottom
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+  rear  = add cylinder(d: rear_d, h: rear_h) on body.top
+}
+
+catalog gear_motor_n20 "Micro metal gear motor, N20" @"https://www.pololu.com/file/0J1487/pololu-micro-metal-gearmotors_rev-6-1.pdf" {
+  kind:   motor
+  words:  ["micro metal gear motor", "n20 motor", "n20 gear motor", "n20", "micro gear motor"]
+  group:  "Gear motors"
+  cutout: boss_d + 0.4
+  look:   {body: brass, motor: steel, boss: brass, shaft: steel}
+  sizes: [width, height, length, motor_d, motor_l, boss_d, boss_h, shaft_d, shaft_flat, shaft_l, hole_pitch, screw, motor_flats]
+  "N20-HPCB":        [12, 10, 9, 12, 15.4, 4, 0.7, 3, 2.5, 10, 9, 1.6, 10]
+  "N20-HPCB-1000:1": [12, 10, 12.5, 12, 15.4, 4, 0.7, 3, 2.5, 10, 9, 1.6, 10]
+  "N20-HP":          [12, 10, 9, 12, 15, 4, 0.7, 3, 2.5, 10, 9, 1.6, 10]
+  "N20-HP-1000:1":   [12, 10, 12.5, 12, 15, 4, 0.7, 3, 2.5, 10, 9, 1.6, 10]
+  body  = box(width, height, h: length)
+  motor = add cylinder(d: motor_d, h: motor_l) on body.top
+  sides = intersect box(width, max(height, motor_flats), h: length + motor_l) at {x: 0, y: 0, z: 0}
+  boss  = add cylinder(d: boss_d, h: boss_h) at {x: 0, y: 0, z: -boss_h}
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+  flat  = cut box(shaft_d + 1, shaft_d, h: shaft_l - boss_h) at {x: 0, y: shaft_flat, z: -shaft_l}
+  mounts = cut hole(d: screw, depth: 2) on body.bottom at [{x: hole_pitch / 2, y: 0}, {x: -hole_pitch / 2, y: 0}]
+}
+
+catalog gear_motor_20d "Metal gear motor, 20 mm" @"https://www.pololu.com/file/0J1242/20d-metal-gearmotor-dimension-diagram.pdf" {
+  kind:   motor
+  words:  ["20d gear motor", "20d motor", "20d metal gear motor"]
+  group:  "Gear motors"
+  cutout: boss_d + 0.4
+  look:   {body: steel, motor: steel, boss: brass, shaft: steel}
+  sizes: [d, length, motor_d, motor_l, boss_d, boss_h, shaft_d, shaft_flat, shaft_l, hole_pitch, screw, motor_flats]
+  "20D-25/31:1":           [20, 16, 20.4, 25.1, 7, 3, 4, 3.5, 18, 15, 2.5, 15.4]
+  "20D-63/78:1":           [20, 17.5, 20.4, 25.1, 7, 3, 4, 3.5, 18, 15, 2.5, 15.4]
+  "20D-100/125/156/195:1": [20, 19, 20.4, 25.1, 7, 3, 4, 3.5, 18, 15, 2.5, 15.4]
+  "20D-250/313/391/488:1": [20, 20.5, 20.4, 25.1, 7, 3, 4, 3.5, 18, 15, 2.5, 15.4]
+  body  = cylinder(d: d, h: length)
+  motor = add cylinder(d: motor_d, h: motor_l) on body.top
+  cut_a = cut box(d + 2, d, h: motor_l) at {x: 0, y: (motor_flats + d) / 2, z: length}
+  cut_b = cut box(d + 2, d, h: motor_l) at {x: 0, y: -(motor_flats + d) / 2, z: length}
+  boss  = add cylinder(d: boss_d, h: boss_h) at {x: 0, y: 0, z: -boss_h}
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+  flat  = cut box(shaft_d + 1, shaft_d, h: shaft_l - boss_h) at {x: 0, y: shaft_flat, z: -shaft_l}
+  mounts = cut hole(d: screw, depth: 3) on body.bottom at [{x: hole_pitch / 2, y: 0}, {x: -hole_pitch / 2, y: 0}]
+}
+
+catalog gear_motor_25d "Metal gear motor, 25 mm" @"https://www.pololu.com/file/0J1634/25d-metal-gearmotor-dimension-diagram.pdf" {
+  kind:   motor
+  words:  ["25d gear motor", "25d motor", "25d metal gear motor"]
+  group:  "Gear motors"
+  cutout: boss_d + 0.4
+  look:   {body: steel, motor: steel, boss: brass, shaft: steel}
+  sizes: [d, length, motor_d, motor_l, boss_d, boss_h, shaft_d, shaft_flat, shaft_l, hole_pitch, screw]
+  "25D-4.4/9.7:1": [25, 17, 24.4, 30.8, 7, 2.5, 4, 3.5, 12.5, 17, 3]
+  "25D-20.4:1":    [25, 19, 24.4, 30.8, 7, 2.5, 4, 3.5, 12.5, 17, 3]
+  "25D-34/47:1":   [25, 21, 24.4, 30.8, 7, 2.5, 4, 3.5, 12.5, 17, 3]
+  "25D-75/99:1":   [25, 23, 24.4, 30.8, 7, 2.5, 4, 3.5, 12.5, 17, 3]
+  "25D-172/227:1": [25, 25, 24.4, 30.8, 7, 2.5, 4, 3.5, 12.5, 17, 3]
+  "25D-378/499:1": [25, 27, 24.4, 30.8, 7, 2.5, 4, 3.5, 12.5, 17, 3]
+  body  = cylinder(d: d, h: length)
+  motor = add cylinder(d: motor_d, h: motor_l) on body.top
+  boss  = add cylinder(d: boss_d, h: boss_h) at {x: 0, y: 0, z: -boss_h}
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: -shaft_l}
+  flat  = cut box(shaft_d + 1, shaft_d, h: shaft_l - boss_h) at {x: 0, y: shaft_flat, z: -shaft_l}
+  mounts = cut hole(d: screw, depth: 3) on body.bottom at [{x: hole_pitch / 2, y: 0}, {x: -hole_pitch / 2, y: 0}]
+}
+
+catalog gear_motor_37d "Metal gear motor, 37 mm, offset shaft" @"Pololu dimension drawings, one PDF per family" {
+  kind:   motor
+  words:  ["37d gear motor", "37d motor", "37mm gear motor", "37d metal gear motor"]
+  group:  "Gear motors"
+  cutout: boss_d + 0.4
+  look:   {body: steel, motor: steel, boss: brass, shaft: steel}
+  sizes: [d, length, motor_d, motor_l, boss_d, boss_h, shaft_d, shaft_flat, shaft_l, hole_pitch, screw, shaft_offset]
+  "37D-19/30:1":       [36.8, 21.5, 34.8, 30.7, 12, 6, 6, 5.4, 22, 31, 3, 7] @"https://www.pololu.com/file/0J1706/pololu-37d-metal-gearmotors.pdf#page=2"
+  "37D-50/70:1":       [36.8, 24, 34.8, 30.7, 12, 6, 6, 5.4, 22, 31, 3, 7] @"https://www.pololu.com/file/0J1706/pololu-37d-metal-gearmotors.pdf#page=2"
+  "37D-100/131/150:1": [36.8, 26.5, 34.8, 30.7, 12, 6, 6, 5.4, 22, 31, 3, 7] @"https://www.pololu.com/file/0J1706/pololu-37d-metal-gearmotors.pdf#page=2"
+  "MOT-RB37GM-30-12V": [37, 22, 36, 57.1, 12, 6, 6, 5.5, 21, 31, 3, 7] @"https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/2649/MOT-RB37GM-30-12V.pdf"
+  body  = cylinder(d: d, h: length)
+  motor = add cylinder(d: motor_d, h: motor_l) on body.top
+  boss  = add cylinder(d: boss_d, h: boss_h) at {x: 0, y: shaft_offset, z: -boss_h}
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: shaft_offset, z: -shaft_l}
+  flat  = cut box(shaft_d + 1, shaft_d, h: shaft_l - boss_h) at {x: 0, y: shaft_offset + shaft_flat, z: -shaft_l}
+  mounts = cut hole(d: screw, depth: 3) on body.bottom at circle(6, d: hole_pitch)
+}
+
+catalog tt_motor "TT gear motor, yellow" @"https://docs.sunfounder.com/projects/zeus-car/en/latest/_images/motor_size.jpg" {
+  kind:  motor
+  words: ["tt motor", "tt gear motor", "yellow gear motor", "yellow motor"]
+  group: "Gear motors"
+  look:  {body: yellow_plastic, can: steel, tab: yellow_plastic, shaft: white_plastic}
+  sizes: [length, width, thickness, shaft_pos, shaft_d, shaft_flat, shaft_l, hole_pos, hole_pitch, hole_d, tab_l]
+  "TT": [64.4, 22.3, 18.7, 11, 5.5, 3.7, 9.1, 31.1, 17.5, 2.8, 5]
+  // The gearbox is the length less the 27.2 mm motor Pololu gives for the same type.
+  body  = box(length - 27.2, width, h: thickness) at {x: (length - 27.2) / 2 - shaft_pos, y: 0, z: 0}
+  can   = add cylinder(d: thickness, h: 27.2) at {x: length - 27.2 - shaft_pos, y: 0, z: thickness / 2} along +x
+  tab   = add box(tab_l, 5, h: 3) at {x: -shaft_pos - tab_l / 2, y: 0, z: thickness / 2 - 1.5}
+  holes = cut hole(d: hole_d) on body.top at [{x: hole_pos - shaft_pos, y: hole_pitch / 2}, {x: hole_pos - shaft_pos, y: -hole_pitch / 2}] through
+  shaft = add cylinder(d: shaft_d, h: thickness + 2 * shaft_l) at {x: 0, y: 0, z: -shaft_l}
+  flat_a = cut box(shaft_d + 1, shaft_d, h: shaft_l) at {x: 0, y: (shaft_flat + shaft_d) / 2, z: -shaft_l}
+  flat_b = cut box(shaft_d + 1, shaft_d, h: shaft_l) at {x: 0, y: -(shaft_flat + shaft_d) / 2, z: -shaft_l}
+  flat_c = cut box(shaft_d + 1, shaft_d, h: shaft_l) at {x: 0, y: (shaft_flat + shaft_d) / 2, z: thickness}
+  flat_d = cut box(shaft_d + 1, shaft_d, h: shaft_l) at {x: 0, y: -(shaft_flat + shaft_d) / 2, z: thickness}
+}
+
+catalog gear_motor_bracket "Gear motor L bracket" @"Pololu dimension drawings" {
+  kind:  bracket
+  words: ["gear motor bracket", "motor bracket", "gear motor l bracket"]
+  group: "Gear motors"
+  look:  aluminium
+  sizes: [thickness, width, height, base_l, shaft_hole, centre_h, face_holes, face_hole_d, face_circle, base_hole_d, base_holes, base_pitch, base_first]
+  "15.5D": [1.5, 15.5, 17, 29, 4.5, 9.3, 4, 2.4, 9, 2.4, 4, 6.4, 6.9] @"https://www.pololu.com/file/0J736/1599-bracket-dimensions.pdf"
+  "20D":   [1.5, 20, 20, 40, 7.5, 11.5, 4, 2.9, 15, 3.2, 6, 6.4, 6.4] @"https://www.pololu.com/file/0J724/1138-bracket-dimensions.pdf"
+  "25D":   [2, 25, 27, 51, 7.5, 14.5, 4, 3.3, 17, 3, 7, 6.2, 9.2] @"https://www.pololu.com/file/0J766/1569-bracket-dimensions.pdf"
+  // The base holes are centred on x = 0, the upright face to -x of them.
+  base  = box(base_l, width, h: thickness) at {x: -base_first - (base_holes - 1) / 2 * base_pitch + base_l / 2, y: 0, z: 0}
+  face  = add box(thickness, width, h: height) at {x: -base_first - (base_holes - 1) / 2 * base_pitch + thickness / 2, y: 0, z: 0}
+  bore  = cut cylinder(d: shaft_hole, h: thickness + 2) at {x: -base_first - (base_holes - 1) / 2 * base_pitch - 1, y: 0, z: centre_h} along +x
+  screws = cut cylinder(d: face_hole_d, h: thickness + 2) at [{x: -base_first - (base_holes - 1) / 2 * base_pitch - 1, y: face_circle / 2, z: centre_h}, {x: -base_first - (base_holes - 1) / 2 * base_pitch - 1, y: -face_circle / 2, z: centre_h}] along +x
+  mounts = cut hole(d: base_hole_d) on base.top at row(base_holes, pitch: base_pitch) through
+}
+
+catalog brushless_motor "Brushless outrunner motor" @"T-Motor technical drawings on store.tmotor.com and one data sheet; Hobbywing product page" {
+  kind:  motor
+  words: ["brushless motor", "outrunner", "brushless outrunner", "drone motor", "bldc motor"]
+  group: "Motors"
+  look:  {base: black_aluminium, bell: black_steel, shaft: steel}
+  sizes: [d, length, shaft_d, shaft_l, hole_pitch_a, hole_pitch_b, screw]
+  "MN2212":  [27.5, 26.5, 4, 3.5, 16, 19, 2.5] @"https://store.tmotor.com/images/202606/MN2212-draw-0603-v1.jpg"
+  "MN2806":  [33.5, 18.4, 4, 5.5, 19, 25, 3] @"https://cdn.robotshop.com/media/T/Tmo/RB-Tmo-244/pdf/ligpower_antigravity_mn2806_evo_kv650_high_efficie_datasheet.pdf"
+  "MN3110":  [37.7, 28.5, 4, 6, 16, 19, 3] @"https://store.tmotor.com/images/202606/MN3110-draw-0603-v1.jpg"
+  "MN3508":  [41.8, 26.5, 4, 6, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN3508-draw-0603-v1.jpg"
+  "MN3510":  [41.8, 28.5, 4, 6, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN3510-draw-0603-v1.jpg"
+  "MN3515":  [42.5, 34.5, 4, 6, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN3515-draw-0603-v1.jpg"
+  "MN3520":  [42.5, 42, 4, 6, 24.7, 24.7, 3] @"https://store.tmotor.com/images/202606/MN3520-draw-0603-v1.jpg"
+  "MN4004":  [44.35, 19, 4, 6, 25, 25, 3] @"https://store.tmotor.com/images/202408/271724722080915234.jpg"
+  "MN4012":  [44.7, 32.5, 4, 6, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN4012-draw-0603-v1.jpg"
+  "MN4014":  [44.7, 34.5, 4, 6, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN4014-draw-0603-v1.jpg"
+  "MN4110":  [47.4, 29, 4, 4.9, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN4110-draw-0603-v1.jpg"
+  "MN4112":  [47.4, 31, 4, 4.9, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN4112-draw-0603-v1.jpg"
+  "MN4116":  [47.4, 35, 4, 4.9, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN4116-draw-0603-v1.jpg"
+  "MN5006":  [55.6, 25, 4, 5, 25, 25, 3] @"https://store.tmotor.com/images/202408/161723791227534273.jpg"
+  "MN5008":  [55.6, 27, 4, 5, 25, 25, 3] @"https://store.tmotor.com/images/202408/161723791516281923.jpg"
+  "MN501-S": [55.6, 29, 4, 4.9, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN501-S-draw-0603-v1.jpg"
+  "MN505-S": [55.6, 34, 4, 4.9, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN505-S-draw-0603-v1.jpg"
+  "MN5208":  [59, 29.5, 4, 6, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN5208-draw-0603-v1.jpg"
+  "MN5212":  [59, 33.5, 4, 6, 25, 25, 3] @"https://store.tmotor.com/images/202606/MN5212-draw-0603-v1.jpg"
+  "MN601-S": [68.8, 31, 6, 3.9, 25, 25, 4] @"https://store.tmotor.com/images/202606/MN601-S-draw-0603-v1.jpg"
+  "MN6007":  [67.2, 21.1, 4, 5, 32, 32, 4] @"https://store.tmotor.com/images/202408/271724738437322975.jpg"
+  "AT2308":  [28.8, 24, 4, 14.5, 16, 19, 3] @"https://store.tmotor.com/images/202408/141723606887929754.jpg"
+  "AT2312":  [28.8, 28, 4, 14.5, 16, 19, 3] @"https://store.tmotor.com/images/202408/141723613990959486.jpg"
+  "AT2317":  [28.8, 34, 4, 16, 16, 19, 3] @"https://store.tmotor.com/images/202408/141723614357987824.jpg"
+  "AT2814":  [35.2, 34, 5, 18.5, 19, 25, 3] @"https://store.tmotor.com/images/202408/141723614664376957.jpg"
+  "AT2820":  [35.2, 41, 5, 20.5, 19, 25, 3] @"https://store.tmotor.com/images/202408/141723614818548974.jpg"
+  "AT3520":  [43, 43, 5, 20, 25, 25, 3] @"https://store.tmotor.com/images/202408/141723616321907639.jpg"
+  "2207.5":  [28, 19.9, 5, 12, 16, 16, 3] @"https://www.hobbywing.com/en/products/xrotor-22075"
+  base  = cylinder(d: 0.93 * d, h: 0.18 * length)
+  neck  = add cylinder(d: 0.8 * d, h: 0.06 * length) on base.top
+  bell  = add cylinder(d: d, h: 0.76 * length) on neck.top
+  holes = cut hole(d: screw, depth: 0.15 * length) on base.bottom at [{x: hole_pitch_a / 2, y: 0}, {x: -hole_pitch_a / 2, y: 0}, {x: 0, y: hole_pitch_b / 2}, {x: 0, y: -hole_pitch_b / 2}]
+  shaft = add cylinder(d: shaft_d, h: shaft_l) on bell.top
+}
+
+catalog gimbal_motor "Gimbal motor" @"T-Motor technical drawings on store.tmotor.com" {
+  kind:  motor
+  words: ["gimbal motor", "gimbal"]
+  group: "Motors"
+  look:  {base: black_aluminium, rotor: aluminium}
+  sizes: [d, length, bore, hole_pitch_a, hole_pitch_b, screw, rotor_circle, rotor_screw]
+  "GB2208": [27.5, 23, 4.5, 16, 19, 3, 12, 2] @"https://store.tmotor.com/images/202408/271724739813134933.jpg"
+  "GB36-1": [41.8, 24.3, 5.6, 25, 25, 3, 15, 2.5] @"https://store.tmotor.com/images/202408/271724740089351703.jpg"
+  "GB36-2": [42.5, 30, 5.6, 25, 25, 3, 15, 2.5] @"https://store.tmotor.com/images/202408/271724740219547467.jpg"
+  "GB4106": [47.75, 20, 5.6, 25, 25, 3, 15, 2.5] @"https://store.tmotor.com/images/202408/271724739964255712.jpg"
+  "GB54-1": [60.7, 23, 12.7, 30, 30, 4, 25, 3] @"https://store.tmotor.com/images/202408/271724740342527026.jpg"
+  "GB54-2": [60.7, 25, 12.7, 30, 30, 4, 25, 3] @"https://store.tmotor.com/images/202408/271724740472804838.jpg"
+  base  = cylinder(d: d, h: 0.45 * length)
+  gap   = add cylinder(d: 0.94 * d, h: 0.03 * length) on base.top
+  rotor = add cylinder(d: d, h: 0.52 * length) on gap.top
+  bore_hole = cut cylinder(d: bore, h: length) at {x: 0, y: 0, z: 0}
+  holes = cut hole(d: screw, depth: 3) on base.bottom at [{x: hole_pitch_a / 2, y: 0}, {x: -hole_pitch_a / 2, y: 0}, {x: 0, y: hole_pitch_b / 2}, {x: 0, y: -hole_pitch_b / 2}]
+  rotor_holes = cut hole(d: rotor_screw, depth: 3) on rotor.top at circle(4, d: rotor_circle)
+}
+
+catalog servo "Standard servo" @"Maker data sheets, one per row" {
+  kind:   servo
+  words:  ["servo", "standard servo", "rc servo", "servo motor"]
+  group:  "Servos"
+  cutout: [length + 0.6, width + 0.6]
+  look:   {body: black_plastic, ears: black_plastic, spline: brass, boss: black_plastic}
+  sizes: [length, width, height, ear_l, ear_z, hole_l, hole_w, shaft_to_hole, spline_teeth, spline_d]
+  "HS-311":    [40, 20, 36.5, 52.8, 26.5, 47.8, 10.2, 13.9, 24, 6] @"https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/489/HS-311.pdf"
+  "HS-422":    [40.6, 19.8, 36.6, 53.4, 26.8, 48.4, 10, 14.2, 24, 6] @"https://cdn.sparkfun.com/assets/1/1/f/a/3/HCS_HS-422_Specsheet_v2.2__102623.pdf"
+  "HS-485HB":  [39.8, 19.8, 38, 53, 28, 48, 10, 14, 24, 6] @"https://media.digikey.com/pdf/Data%20Sheets/Hi-Tech/HS-485HB.pdf"
+  "HS-645MG":  [40.6, 19.8, 37.8, 53.4, 27, 48.4, 10.2, 14.2, 24, 6] @"https://media.digikey.com/pdf/Data%20Sheets/Hi-Tech/HS-645MG.pdf"
+  "HS-5645MG": [40.6, 19.8, 37.8, 53.4, 27, 48.4, 10.2, 14.2, 24, 6] @"https://hitecrcd.co.jp/material/spec_sheet/servo/35645.pdf"
+  "FS5103B":   [40.15, 20.15, 37.2, 54, 25.9, 49.5, 10, 14.7, 25, 5.9] @"https://www.pololu.com/file/0J1431/FS5103B-specs.pdf"
+  "FS5115M":   [40.1, 20.1, 38.9, 54, 27.3, 49.5, 10, 14.7, 25, 5.9] @"https://www.pololu.com/file/0J1270/FS5115M-specs.pdf"
+  body  = box(length, width, h: height)
+  ears  = add box(ear_l, width, h: 2.5) at {x: 0, y: 0, z: ear_z}
+  holes = cut hole(d: 4.4) on ears.top at corners(hole_l, hole_w) through 2.5
+  boss  = add cylinder(d: min(12, 0.95 * width), h: 1) at {x: hole_l / 2 - shaft_to_hole, y: 0, z: height}
+  spline = add cylinder(d: spline_d, h: 4) on boss.top
+}
+
+catalog micro_servo "Micro servo" @"Maker data sheets, one per row" {
+  kind:   servo
+  words:  ["micro servo", "mini servo"]
+  group:  "Servos"
+  cutout: [length + 0.6, width + 0.6]
+  look:   {body: black_plastic, ears: black_plastic, spline: brass, boss: black_plastic}
+  sizes: [length, width, height, ear_l, ear_z, hole_l, shaft_to_hole, spline_teeth, spline_d]
+  "FS90R":   [22.5, 12.1, 23.4, 32.3, 16.7, 27.7, 8.7, 21, 4.86] @"https://www.pololu.com/file/0J1867/FS90R.pdf"
+  "HS-85MG": [29, 13, 30, 39.8, 18.8, 35.3, 9.75, 24, 6] @"https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/489/HS-85MG.pdf"
+  body  = box(length, width, h: height)
+  ears  = add box(ear_l, width, h: 2.5) at {x: 0, y: 0, z: ear_z}
+  holes = cut cylinder(d: 2.2, h: 4) at [{x: hole_l / 2, y: 0, z: ear_z - 0.5}, {x: -hole_l / 2, y: 0, z: ear_z - 0.5}]
+  boss  = add cylinder(d: min(12, 0.95 * width), h: 1) at {x: hole_l / 2 - shaft_to_hole, y: 0, z: height}
+  spline = add cylinder(d: spline_d, h: 4) on boss.top
+}
+
+catalog servo_outline "Servo, outline only" @"Maker data sheets, one per row" {
+  kind:   servo
+  words:  ["servo outline", "servo case"]
+  group:  "Servos"
+  cutout: [length + 0.6, width + 0.6]
+  note:   "The maker gives no output shaft position (and for some no screw holes), so none is drawn: measure yours."
+  look:   {body: black_plastic, ears: black_plastic}
+  sizes: [length, width, height, ear_l, ear_z, hole_l, hole_w]
+  "HS-55":        [22.8, 11.6, 24, 32.6, 16.7, 28.6, 0] @"https://www.superdroidrobots.com/product_info/hs55.pdf"
+  "FS90":         [23.2, 12.5, 23, 32.6, 16.4, 27, 0] @"https://www.pololu.com/file/0J1435/FS90-specs.pdf"
+  "MG996R":       [40.3, 20, 36.6, 53.6, 26.6, none, none] @"https://people.ece.cornell.edu/land/courses/ece4760/FinalProjects/f2017/kmv48_rp625/kmv48_rp625/kmv48_rp625/MG996RTowerPro.pdf"
+  "DS04-NFC":     [40.5, 20.2, 39.4, 54.2, 29.5, 48.3, 10] @"https://www.kjell.com/globalassets/mediaassets/701903_90770_datasheet_en.pdf"
+  "Feedback-360": [40, 20, 37.2, 54.5, 28.5, 49.5, 10] @"https://www.pololu.com/file/0J1395/900-00360-Feedback-360-HS-Servo-v1.2.pdf#page=7"
+  "DS3225":       [40, 20, 40.4, 54.5, 27.7, 49.5, 10] @"https://cdn.shopify.com/s/files/1/0331/9994/7908/files/DS3225datasheet.pdf"
+  "DS3235-270":   [40, 20, 40.4, 54.5, 27.7, 49.5, 10] @"https://hajim.rochester.edu/me/sites/kelley/me240/DS3235-270_datasheet.pdf#page=2"
+  body  = box(length, width, h: height)
+  ears  = add box(ear_l, width, h: 2.5) at {x: 0, y: 0, z: ear_z}
+}
+
+catalog smart_servo "Smart serial servo, outline" @"Waveshare size drawing, Robotis e-Manual" {
+  kind:  servo
+  words: ["smart servo", "serial servo", "bus servo", "robot servo"]
+  group: "Servos"
+  look:  {body: black_plastic}
+  sizes: [length, width, height, horn_d, horn_circle]
+  "ST3215": [45.22, 24.72, 35, 19.2, 14] @"https://docs.waveshare.com/assets/images/ST3215_Servo-Size-7d9771d2fa5aba25a01e60994ec44ac1.webp"
+  "AX-12A": [50, 32, 40, 22, 16] @"https://emanual.robotis.com/assets/images/dxl/ax/ax-12a_dimension.png"
+  "XL430":  [46.5, 28.5, 34, none, none] @"https://emanual.robotis.com/docs/en/dxl/x/xl430-w250/"
+  "XL330":  [34, 20, 26, none, none] @"https://emanual.robotis.com/docs/en/dxl/x/xl330-m288/"
+  body = rounded_box(length, width, h: height, r: 1.5)
+}
+
+catalog fan "Axial fan" @"Sunon DC fan catalogue (Mouser copy), one page per model; Mechatronics, Pelonis, Sofasco and Arctic sheets" {
+  kind:   fan
+  words:  ["fan", "axial fan", "cooling fan", "case fan", "pc fan"]
+  group:  "Fans and pumps"
+  cutout: 0.96 * side
+  look:   {frame: black_plastic, struts: black_plastic, strut_b: black_plastic, hub: black_plastic, blades: black_plastic}
+  usual: "40x10"
+  sizes: [side, thickness, hole_pitch, hole_d, opening]
+  "17x8":      [17, 8, 13.5, 2, 16.6] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=14"
+  "20x6.5":    [20, 6.5, 16, 1.45, 19.05] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=15"
+  "20x8":      [20, 8, 16.2, 2.5, 19.3] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=16"
+  "20x10":     [20, 10, 16.2, 2.5, 19.2] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=17"
+  "25x6.5":    [25, 6.5, 20, 2.8, 24.5] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=18"
+  "25x10":     [25, 10, 20, 2.8, 24.5] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=19"
+  "25x15":     [25, 15, 20, 2.8, 24.5] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=20"
+  "30x6.5":    [30, 6.5, 24, 3.2, 29.5] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=21"
+  "30x10":     [30, 10, 24, 3.2, 29.7] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=22"
+  "30x15":     [30, 15, 24, 3.2, 29] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=24"
+  "35x6.5":    [35, 6.5, 29, 3.2, 33.9] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=25"
+  "35x10":     [35, 10, 29, 3.2, 34.7] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=26"
+  "36x28":     [36, 28, 29.4, 3.5, 37.4] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=27"
+  "38x28":     [38, 28, 30, 3.5, 40.2] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=28"
+  "40x6.5":    [40, 6.5, 32, 3.4, 38.7] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=31"
+  "40x10":     [40, 10, 32, 4.3, 40.3] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=32"
+  "HA40101V4": [40, 10, 32, 4.3, 40.3] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=36"
+  "40x20":     [40, 20, 32, 4.3, 40.4] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=37"
+  "40x28":     [40, 28, 32, 3.5, 41.9] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=41"
+  "45x10":     [45, 10, 37, 4.3, 45.9] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=47"
+  "50x10":     [50, 10, 40, 4.3, 51.6] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=49"
+  "50x15":     [50, 15, 40, 4.3, 50.7] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=50"
+  "60x10":     [60, 10, 50, 4.3, 61.8] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=52"
+  "60x15":     [60, 15, 50, 4.3, 64.2] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=53"
+  "60x20":     [60, 20, 50, 4.3, 63.5] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=56"
+  "60x25":     [60, 25, 50, 4.3, 63.15] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=60"
+  "60x38":     [60, 38, 50, 4.5, 66.1] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=65"
+  "70x15":     [70, 15, 61.5, 4.3, 74] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=69"
+  "70x25":     [70, 25, 60, 4.3, 67.1] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=70"
+  "80x15":     [80, 15, 71.5, 4.3, 83.8] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=71"
+  "80x25":     [80, 25, 71.5, 4.3, 87.2] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=73"
+  "80x32":     [80, 32, 72, 4.3, 89.4] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=82"
+  "80x38":     [80, 38, 71.5, 4.5, 83.1] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=84"
+  "92x25":     [92, 25, 82.5, 4.3, 90.9] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=88"
+  "92x38":     [92, 38, 82.5, 4.5, 97.2] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=98"
+  "120x25":    [120, 25, 105, 4.3, 123.6] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=100"
+  "120x38":    [120, 38, 105, 4.3, 124.4] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=103"
+  "140x38":    [140, 38, 124.5, 4.3, 148.2] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=106"
+  "140x51":    [140, 51, 124.5, 4.3, 145.4] @"https://mouser.com/datasheet/2/659/DC_Fan_20240630_255_A__s-3536634.pdf#page=108"
+  "25x7.4":    [25, 7.4, 20, 2.8, none] @"https://www.mechatronics.com/pdf/MS2507.pdf"
+  "40x10.3":   [40, 10.3, 32, 4.25, none] @"https://www.mechatronics.com/pdf/G4010.pdf"
+  "80x20.8":   [80, 20.8, 71.5, 4.4, none] @"https://www.mechatronics.com/pdf/G8020.pdf"
+  "92x19.5":   [92, 19.5, 82.55, 4.3, none] @"https://www.mechatronics.com/pdf/MB9220.pdf"
+  "92x32":     [92, 32, 82.5, 4.5, none] @"https://www.mechatronics.com/pdf/G9232.pdf"
+  "40x15":     [40, 15, 32, 4.4, none] @"https://www.mechatronics.com/pdf/G4015.pdf"
+  "MS1238-H":  [120, 38, 105, 4.5, none] @"https://www.mechatronics.com/pdf/MS1238-H.pdf"
+  "40x10.4":   [40, 10.4, 32, 3.4, 38.3] @"https://catalog.pelonistechnologies.com/Asset/C4010-7.pdf"
+  "sD5015":    [50.2, 15, 40, 4, 50.2] @"https://cdn.shopify.com/s/files/1/0061/2270/0911/files/sD5015_HXHT.pdf"
+  frame = rounded_box(side, side, h: thickness, r: 0.07 * side)
+  duct  = cut cylinder(d: 0.94 * side, h: thickness) at {x: 0, y: 0, z: 0}
+  struts = add box(0.96 * side, 0.045 * side, h: 0.12 * thickness) at {x: 0, y: 0, z: 0}
+  strut_b = add box(0.045 * side, 0.96 * side, h: 0.12 * thickness) at {x: 0, y: 0, z: 0}
+  hub   = add cylinder(d: 0.42 * side, h: 0.9 * thickness) at {x: 0, y: 0, z: 0}
+  blades = add box(0.25 * side, 0.03 * side, h: 0.6 * thickness) at circle(7, d: 0.63 * side, centre: {z: 0.12 * thickness}) along +z spin outward
+  holes = cut hole(d: hole_d) on frame.top at corners(hole_pitch, hole_pitch) through
+}
+
+catalog blower_fan "Blower fan" @"Mechatronics blower sheets; Sunon DC fan catalogue pages 112 to 118" {
+  kind:  fan
+  words: ["blower fan", "blower", "radial fan", "centrifugal fan"]
+  group: "Fans and pumps"
+  look:  black_plastic
+  sizes: [width, height, thickness, axis_out, axis_top, hole_1x, hole_1y, hole_2x, hole_2y, hole_d, outlet_w]
+  "50x15": [51, 51, 15.7, 25.4, 27.5, -20, 23, 18, -20, 4.5, 17.6] @"https://www.mechatronics.com/pdf/B5015.pdf"
+  "97x33": [97, 94.4, 33, 50, 51.6, -39, 39, 32, -32, 4.4, 57.9] @"https://www.mechatronics.com/pdf/MXB9733.pdf"
+  scroll = cylinder(d: 2 * min(width - axis_out, height - axis_top), h: thickness)
+  outlet = add box(axis_out, outlet_w, h: thickness) at {x: axis_out / 2, y: axis_top - outlet_w / 2, z: 0}
+  ears  = add slot(sqrt((hole_1x - hole_2x) * (hole_1x - hole_2x) + (hole_1y - hole_2y) * (hole_1y - hole_2y)) + 8, 8, h: thickness) at {x: (hole_1x + hole_2x) / 2, y: (hole_1y + hole_2y) / 2, z: 0} spin atan2(hole_1y - hole_2y, hole_1x - hole_2x)
+  inlet = cut cylinder(d: 1.3 * min(width - axis_out, height - axis_top), h: 0.8 * thickness) at {x: 0, y: 0, z: 0.2 * thickness}
+  hub   = add cylinder(d: 0.6 * min(width - axis_out, height - axis_top), h: 0.6 * thickness) at {x: 0, y: 0, z: 0.1 * thickness}
+  mouth = cut box(0.5 * axis_out, outlet_w - 3, h: thickness - 3) at {x: 0.76 * axis_out, y: axis_top - outlet_w / 2, z: 1.5}
+  holes = cut cylinder(d: hole_d, h: thickness) at [{x: hole_1x, y: hole_1y, z: 0}, {x: hole_2x, y: hole_2y, z: 0}]
+}
+
+catalog diaphragm_pump "Diaphragm pump" @"https://www.elecrow.com/download/product/DIY61289P/Pump_Datasheet.pdf" {
+  kind:  pump
+  words: ["diaphragm pump", "water pump", "pump"]
+  group: "Fans and pumps"
+  look:  {motor: steel, head: black_plastic, ports: black_plastic}
+  sizes: [length, motor_d, head_w, head_h, port_d, port_bore, port_l]
+  "DIY61289P": [89.46, 27, 36.44, 46.05, 7, 5, 13]
+  // The ports' spacing is not given: drawn a quarter of the head from its middle.
+  motor = cylinder(d: motor_d, h: length - port_l - 30)
+  head  = add rounded_box(head_w, head_h, h: 30, r: 3) on motor.top
+  ports = add cylinder(d: port_d, h: port_l) on head.top at [{x: head_w / 4, y: 0}, {x: -head_w / 4, y: 0}]
+  bores = cut cylinder(d: port_bore, h: port_l) at [{x: head_w / 4, y: 0, z: length - port_l}, {x: -head_w / 4, y: 0, z: length - port_l}]
+}
+
+catalog linear_actuator "Miniature linear actuator" @"Actuonix data sheets, copies at distributors" {
+  kind:  actuator
+  words: ["linear actuator", "mini linear actuator", "actuator"]
+  group: "Solenoids and actuators"
+  look:  {body: black_plastic, tube_body: black_plastic, rod: aluminium, end: aluminium, lug: black_plastic}
+  sizes: [stroke, closed_l, body_l, body_w, body_t, tube, rod_d, hole_d, front_t, rear_t]
+  "Actuonix-L12-10":  [10, 62, 37, 18, 15.1, 12, 9, 4.25, 6, 8] @"https://static.chipdip.ru/lib/429/DOC039429161.pdf#page=4"
+  "Actuonix-L12-30":  [30, 82, 37, 18, 15.1, 12, 9, 4.25, 6, 8] @"https://static.chipdip.ru/lib/429/DOC039429161.pdf#page=4"
+  "Actuonix-L12-50":  [50, 102, 37, 18, 15.1, 12, 9, 4.25, 6, 8] @"https://static.chipdip.ru/lib/429/DOC039429161.pdf#page=4"
+  "Actuonix-L12-100": [100, 152, 37, 18, 15.1, 12, 9, 4.25, 6, 8] @"https://static.chipdip.ru/lib/429/DOC039429161.pdf#page=4"
+  "Actuonix-L16-50":  [50, 118, 53, 20, 18, 12, 9, 4.25, 6, 8] @"https://cdn.robotshop.com/media/F/Fir/RB-Fir-111/pdf/ActuonixL16Datasheet.pdf#page=4"
+  "Actuonix-L16-100": [100, 168, 53, 20, 18, 12, 9, 4.25, 6, 8] @"https://cdn.robotshop.com/media/F/Fir/RB-Fir-111/pdf/ActuonixL16Datasheet.pdf#page=4"
+  "Actuonix-L16-140": [140, 208, 53, 20, 18, 12, 9, 4.25, 6, 8] @"https://cdn.robotshop.com/media/F/Fir/RB-Fir-111/pdf/ActuonixL16Datasheet.pdf#page=4"
+  body  = box(body_l, body_w, h: body_t) at {x: body_l / 2 + 4.5, y: 0, z: 0}
+  lug   = add box(11, 9, h: rear_t) at {x: 1, y: 0, z: (body_t - rear_t) / 2}
+  tube_body = add box(closed_l - body_l - 14, tube, h: tube) at {x: body_l + 4 + (closed_l - body_l - 14) / 2, y: 0, z: (body_t - tube) / 2}
+  rod   = add cylinder(d: rod_d, h: 12) at {x: closed_l - 11, y: 0, z: body_t / 2} along +x
+  end   = add box(9, front_t, h: 8) at {x: closed_l, y: 0, z: body_t / 2 - 4}
+  eye_a = cut cylinder(d: hole_d, h: body_t) at {x: 0, y: 0, z: 0}
+  eye_b = cut cylinder(d: hole_d, h: body_t) at {x: closed_l, y: 0, z: 0}
+}
+
+catalog solenoid "Push-pull solenoid" @"Drawings linked from the Adafruit product pages" {
+  kind:  solenoid
+  words: ["solenoid", "push pull solenoid"]
+  group: "Solenoids and actuators"
+  look:  {frame: zinc, coil: green_plastic, tip: steel, plunger: steel}
+  sizes: [length, width, height, plunger_d, tip_d, tip_out, overall, stroke]
+  "412":  [29.7, 17, 14, 6.9, 5, 15.4, 51.9, 4.9] @"https://cdn-shop.adafruit.com/product-files/412/412_C514-B_diagram.PDF"
+  "2776": [20.5, 12, 11, 4, 3, 4.9, 29.1, 3] @"https://cdn-shop.adafruit.com/product-files/2776/2776diagram.jpg"
+  frame = box(length, width, h: height) at {x: 0, y: 0, z: -height / 2}
+  open  = cut box(length - 2, width, h: height - 1.2) at {x: 0, y: 0, z: 1.2 - height / 2}
+  coil  = add cylinder(d: min(width, height) - 2, h: length - 1) at {x: (1 - length) / 2, y: 0, z: 0} along +x
+  tip   = add cylinder(d: tip_d, h: tip_out) at {x: length / 2 - 0.1, y: 0, z: 0} along +x
+  plunger = add cylinder(d: plunger_d, h: overall - length - tip_out) at {x: tip_out + length / 2 - overall + 0.1, y: 0, z: 0} along +x
+}
+
+catalog solenoid_lock "Solenoid lock" @"https://cdn-shop.adafruit.com/product-files/1512/lock_style_solenoid.pdf" {
+  kind:  solenoid
+  words: ["solenoid lock", "electric lock", "lock solenoid", "solenoid latch"]
+  group: "Solenoids and actuators"
+  look:  {body: zinc, flange: zinc, bolt: steel}
+  sizes: [length, width, base_w, height, sheet_t, slot_l, slot_w, bolt_w, bolt_h, bolt_z, overall]
+  "1512": [53.57, 24, 42, 28, 1, 30, 32, 10, 10, 8, 67.47]
+  body   = box(length, width, h: height)
+  flange = add box(length, base_w, h: sheet_t) at {x: 0, y: 0, z: 0}
+  holes  = cut cylinder(d: 4, h: sheet_t) at corners(slot_l, slot_w)
+  bolt   = add box(overall - length, bolt_w, h: bolt_h) at {x: overall / 2, y: 0, z: bolt_z}
+}
+
+catalog vibration_motor_coin "Coin vibration motor" @"Maker specification sheets" {
+  kind:  motor
+  words: ["coin vibration motor", "coin vibration", "vibration motor", "haptic motor"]
+  group: "Solenoids and actuators"
+  hole:  d + 0.2
+  depth: height
+  look:  steel
+  sizes: [d, height, foam_t, tape_t]
+  "10x2.7": [10, 2.7, 0.3, 0.15] @"https://cdn-shop.adafruit.com/product-files/1201/P1012_datasheet.pdf#page=12"
+  "14x3.4": [14, 3.4, 0.3, 0.15] @"https://fabacademy.org/2025/labs/wheaton/students/tammi-redd/assignments/Week10%20Images/Vybronics-VC1434B002U-datasheet.pdf#page=10"
+  body = cylinder(d: d, h: height)
+}
+
+catalog vibration_motor "Vibration motor with weight" @"https://mikrocontroller.net/attachment/641472/Mabuchi_Motors_Complete.pdf#page=28" {
+  kind:  motor
+  words: ["weight vibration motor", "cylinder vibration motor", "pager motor", "rumble motor"]
+  group: "Solenoids and actuators"
+  look:  steel
+  sizes: [d, length, shaft_d, weight_r, weight_l, overall]
+  "RF-J20WA": [6, 12.2, 1, 3, 4.25, 17.5]
+  body   = cylinder(d: d, h: length)
+  shaft  = add cylinder(d: shaft_d, h: overall - length) on body.top
+  weight = add cylinder(d: 2 * weight_r, h: weight_l) at {x: 0, y: 0, z: overall - weight_l}
+  half   = cut box(2 * weight_r, weight_r, h: weight_l) at {x: 0, y: weight_r / 2 + shaft_d / 2, z: overall - weight_l}
+}
+
+// ---------------------------------------------------------------------------------------
+// TowerPro SG90 micro servo
+// Source: Tower Pro (the maker), product page "SG90 Digital", configure table and its
+//   dimension figure (A to F).
+//   https://www.towerpro.com.tw/product/sg90-7/
+//   figure: http://torqpro.com/wp-content/uploads/2014/07/%E5%B0%8F%E9%A6%AC%E9%81%94%E5%B0%BA%E5%AF%B8%E6%A8%99%E7%A4%BA%E5%9C%96B.jpg
+//   - B 22.7 case length, D 12.2 width, E 32.3 length over the mounting ears
+//   - C 27 from the base to the top of the case, A 30.3 to the top of the output spline
+//   - F 17 from the base to the underside of the mounting ears
+// The page gives no ear thickness, hole positions, or output-shaft position, so these are
+// envelopes: `ears` fills E x D from the ears' underside (F) to the case top (C), and
+// `output` fills the case footprint from C to A.
+// Frame: base at z = 0, output up (+z), length along x.
+catalog sg90 "SG90 micro servo" @"https://www.towerpro.com.tw/product/sg90-7/" {
+  kind:  servo
+  words: ["sg90", "sg90 servo", "sg90 micro servo"]
+  group: "Servos"
+  look:  blue_plastic
+  note: "An outline: its maker gives no ear thickness, hole places or shaft place."
+  body   = box(22.7, 12.2, h: 27)
+  ears   = add box(32.3, 12.2, h: 27 - 17) at {x: 0, y: 0, z: 17}
+  output = add box(22.7, 12.2, h: 30.3 - 27) on body.top
+}
+
+// ---------------------------------------------------------------------------------------
+// TowerPro MG90S micro servo (metal gears)
+// Source: Tower Pro (the maker), product page "MG90S", configure table, with the same A to F
+//   dimension figure as the SG90 above.
+//   https://towerpro.com.tw/product/mg90s-3/
+//   - B 22.8 case length, D 12.4 width, E 32.1 length over the mounting ears
+//   - C 28.4 from the base to the top of the case, A 32.5 to the top of the output spline
+//   - F 18.5 from the base to the underside of the mounting ears
+//   (The page's specification line says 22.8 x 12.2 x 28.5; the table is used here.)
+// Envelopes as for the SG90. Frame: base at z = 0, output up (+z), length along x.
+catalog mg90s "MG90S micro servo" @"https://towerpro.com.tw/product/mg90s-3/" {
+  kind:  servo
+  words: ["mg90s", "mg90s servo", "mg90s micro servo"]
+  group: "Servos"
+  look:  black_plastic
+  note: "An outline: its maker gives no ear thickness, hole places or shaft place."
+  body   = box(22.8, 12.4, h: 28.4)
+  ears   = add box(32.1, 12.4, h: 28.4 - 18.5) at {x: 0, y: 0, z: 18.5}
+  output = add box(22.8, 12.4, h: 32.5 - 28.4) on body.top
+}

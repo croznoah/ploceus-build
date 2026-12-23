@@ -1,104 +1,664 @@
-// Standard reference parts: screws and nuts, at their maximum (envelope) sizes.
+// Metric screws, nuts and washers.
 //
-// Frame for screws: the underside of the head (the bearing face) at z = 0, the head up (+z),
-// the shank down (-z), `l` long (the nominal length, measured from under the head). Placed
-// `on lid.top at …` a screw stands with its head on that face and its shank going in.
-// Frame for nuts: the nut standing on z = 0, axis along z, flats facing +y and -y.
+// Sizes are the standards' own: maxima where a part has to fit in something (heads, nuts across
+// flats and high), nominal elsewhere. Threads are drawn as plain cylinders at the nominal
+// diameter. A screw stands with the underside of its head at z = 0 and its shank down -z; a
+// countersunk one with the top of its head there. Nuts and washers stand on z = 0.
 
-// ---------------------------------------------------------------------------------------
-// Hexagon socket head cap screws, ISO 4762
-// Source: ISO 4762:1997(E), Table 1 "Dimensions" (iTeh preview of the standard's pages).
-//   https://cdn.standards.iteh.ai/samples/24643/ff479778e7af4f3eb742ad5ca38881f2/ISO-4762-1997.pdf
-//   head dia dk max (plain head), head height k max, shank ds max, socket s nom, socket
-//   depth t min:
-//          dk     k     ds    s     t
-//   M2     3.80  2.00  2.00  1.5   1
-//   M2.5   4.50  2.50  2.50  2     1.1
-//   M3     5.50  3.00  3.00  2.5   1.3
-//   M4     7.00  4.00  4.00  3     2
-//   M5     8.50  5.00  5.00  4     2.5
-component socket_head_screw_m2(l) {
-  head   = cylinder(d: 3.8, h: 2)
-  socket = cut hex(af: 1.5, depth: 1) on head.top
-  shank  = add cylinder(d: 2, h: l) on head.bottom
-}
-component socket_head_screw_m2_5(l) {
-  head   = cylinder(d: 4.5, h: 2.5)
-  socket = cut hex(af: 2, depth: 1.1) on head.top
-  shank  = add cylinder(d: 2.5, h: l) on head.bottom
-}
-component socket_head_screw_m3(l) {
-  head   = cylinder(d: 5.5, h: 3)
-  socket = cut hex(af: 2.5, depth: 1.3) on head.top
-  shank  = add cylinder(d: 3, h: l) on head.bottom
-}
-component socket_head_screw_m4(l) {
-  head   = cylinder(d: 7, h: 4)
-  socket = cut hex(af: 3, depth: 2) on head.top
-  shank  = add cylinder(d: 4, h: l) on head.bottom
-}
-component socket_head_screw_m5(l) {
-  head   = cylinder(d: 8.5, h: 5)
-  socket = cut hex(af: 4, depth: 2.5) on head.top
-  shank  = add cylinder(d: 5, h: l) on head.bottom
+catalog socket_head_screw(l: 12) "Socket head cap screw" @"ISO 4762:2004 Table 1, https://cdn.standards.iteh.ai/samples/34460/06335046afaf46fb8e84d91a3eda001d/ISO-4762-2004.pdf" {
+  kind:  screw
+  words: ["socket head screw", "socket head", "socket", "cap screw", "socket screw", "allen screw", "allen bolt", "shcs"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, head_d, head_h, drive, drive_depth]
+  "M1.6": [1.6, 0.35, 3, 1.6, 1.5, 0.7]
+  "M2":   [2, 0.4, 3.8, 2, 1.5, 1]
+  "M2.5": [2.5, 0.45, 4.5, 2.5, 2, 1.1]
+  "M3":   [3, 0.5, 5.5, 3, 2.5, 1.3]
+  "M4":   [4, 0.7, 7, 4, 3, 2]
+  "M5":   [5, 0.8, 8.5, 5, 4, 2.5]
+  "M6":   [6, 1, 10, 6, 5, 3]
+  "M8":   [8, 1.25, 13, 8, 6, 4]
+  "M10":  [10, 1.5, 16, 10, 8, 5]
+  "M12":  [12, 1.75, 18, 12, 10, 6]
+  "M14":  [14, 2, 21, 14, 12, 7]
+  "M16":  [16, 2, 24, 16, 14, 8]
+  "M20":  [20, 2.5, 30, 20, 17, 10]
+  head   = cylinder(d: head_d, h: head_h)
+  socket = cut hex(af: drive, depth: drive_depth) on head.top
+  shank  = add cylinder(d: d, h: l) on head.bottom
 }
 
-// ---------------------------------------------------------------------------------------
-// Hexagon socket button head screws, ISO 7380-1 (the standard covers M3 to M16 only)
-// Source: Fabory (fastener maker and distributor), product pages "Hexagon socket button head
-//   screw ISO 7380-1 Steel Zinc plated 010.9", "Dimensions" tables:
-//   https://www.fabory.com/en_GB/hexagon-socket-button-head-screw-iso-7380-1-steel-zinc-plated-010-9-m3x10-sku/p/07151030010
-//   https://www.fabory.com/en_GB/hexagon-socket-button-head-screw-iso-7380-1-steel-zinc-plated-010-9-m4x10-sku/p/07151040010
-//   https://www.fabory.com/en_GB/hexagon-socket-button-head-screw-iso-7380-1-steel-zinc-plated-010-9-m5x10-sku/p/07151050010
-//          dk max  k max  s
-//   M3     5.7     1.65   2
-//   M4     7.6     2.2    2.5
-//   M5     9.5     2.75   3
-// The domed head is modelled as its cylinder envelope, dk x k. No socket depth is given, so
-// the socket is not cut.
-component button_head_screw_m3(l) {
-  head  = cylinder(d: 5.7, h: 1.65)
-  shank = add cylinder(d: 3, h: l) on head.bottom
-}
-component button_head_screw_m4(l) {
-  head  = cylinder(d: 7.6, h: 2.2)
-  shank = add cylinder(d: 4, h: l) on head.bottom
-}
-component button_head_screw_m5(l) {
-  head  = cylinder(d: 9.5, h: 2.75)
-  shank = add cylinder(d: 5, h: l) on head.bottom
+catalog button_head_screw(l: 12) "Button head screw" @"ISO 7380-1:2011 Table 1, https://cdn.standards.iteh.ai/samples/53671/84df01c5fcce4a91896ac3b0c55ca128/ISO-7380-1-2011.pdf" {
+  kind:  screw
+  words: ["button head screw", "button head", "button", "button screw", "bhcs"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, head_d, head_h, flat_d, drive, drive_depth]
+  "M3":  [3, 0.5, 5.7, 1.65, 2.6, 2, 1.04]
+  "M4":  [4, 0.7, 7.6, 2.2, 3.8, 2.5, 1.3]
+  "M5":  [5, 0.8, 9.5, 2.75, 5, 3, 1.56]
+  "M6":  [6, 1, 10.5, 3.3, 6, 4, 2.08]
+  "M8":  [8, 1.25, 14, 4.4, 7.7, 5, 2.6]
+  "M10": [10, 1.5, 17.5, 5.5, 10, 6, 3.12]
+  "M12": [12, 1.75, 21, 6.6, 12, 8, 4.16]
+  "M16": [16, 2, 28, 8.8, 16, 10, 5.2]
+  head   = revolve(polygon([0, 0], [head_d / 2, 0], [head_d / 2, 0.15 * head_h], [0.42 * head_d, 0.6 * head_h], [flat_d / 2, head_h], [0, head_h]))
+  socket = cut hex(af: drive, depth: drive_depth) at {x: 0, y: 0, z: head_h - drive_depth}
+  shank  = add cylinder(d: d, h: l) on head.bottom
 }
 
-// ---------------------------------------------------------------------------------------
-// Hexagon nuts, style 1, ISO 4032 (the ISO standard for the nuts DIN 934 covered; DIN 934's
-// own table was not consulted, so these are ISO 4032's sizes)
-// Source: ISO 4032:1999(E), Table 1 "Preferred threads" (iTeh preview of the standard's pages).
-//   https://cdn.standards.iteh.ai/samples/26382/0f8d850e82f741f5b13e5ed78b236426/ISO-4032-1999.pdf
-//   across flats s (nom = max), height m max:
-//          s      m
-//   M2     4.00   1.60
-//   M2.5   5.00   2.00
-//   M3     5.50   2.40
-//   M4     7.00   3.2
-//   M5     8.00   4.7
-// The bore is the thread's nominal diameter.
-component hex_nut_m2() {
-  body = hex(af: 4, h: 1.6)
-  bore = cut hole(d: 2) on body.top through
+catalog flanged_button_head_screw(l: 12) "Flanged button head screw" @"ISO 7380-2:2011 Table 1, https://cdn.standards.iteh.ai/samples/53672/801ec2c66dfc4359ba76493e3d01d97f/ISO-7380-2-2011.pdf" {
+  kind:  screw
+  words: ["flanged button head screw", "flanged button head", "flanged button"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, flange_d, head_d, head_h, flange_t, flat_d, drive, drive_depth]
+  "M3":  [3, 0.5, 6.9, 5.2, 1.65, 0.7, 2.6, 2, 1.04]
+  "M4":  [4, 0.7, 9.4, 7.2, 2.2, 0.8, 3.8, 2.5, 1.3]
+  "M5":  [5, 0.8, 11.8, 8.8, 2.75, 1, 5, 3, 1.56]
+  "M6":  [6, 1, 13.6, 10, 3.3, 1.2, 6, 4, 2.08]
+  "M8":  [8, 1.25, 17.8, 13.2, 4.4, 1.5, 7.7, 5, 2.6]
+  "M10": [10, 1.5, 21.9, 16.5, 5.5, 2, 10, 6, 3.12]
+  "M12": [12, 1.75, 26, 19.4, 6.6, 2.4, 12, 8, 4.16]
+  "M16": [16, 2, 34, 26, 8.8, 2.8, 16, 10, 5.2]
+  head   = revolve(polygon([0, 0], [flange_d / 2, 0], [flange_d / 2, flange_t], [head_d / 2, flange_t], [0.42 * head_d, 0.65 * head_h], [flat_d / 2, head_h], [0, head_h]))
+  socket = cut hex(af: drive, depth: drive_depth) at {x: 0, y: 0, z: head_h - drive_depth}
+  shank  = add cylinder(d: d, h: l) on head.bottom
 }
-component hex_nut_m2_5() {
-  body = hex(af: 5, h: 2)
-  bore = cut hole(d: 2.5) on body.top through
+
+catalog countersunk_socket_screw(l: 12) "Countersunk socket screw" @"ISO 10642:2004 Table 1, https://cdn.standards.iteh.ai/samples/34454/32dec7e84d974361b85f744935ab2175/ISO-10642-2004.pdf" {
+  kind:  screw
+  words: ["countersunk socket screw", "countersunk", "countersunk screw", "flat head", "flat head screw", "flat socket", "flat", "fhcs"]
+  group: "Screws and bolts"
+  sits:  flush
+  look:  steel
+  sizes: [d, pitch, head_d, cone_d, head_h, rim, drive, drive_depth]
+  "M3":  [3, 0.5, 5.54, 6.72, 1.86, 0.59, 2, 1.1]
+  "M4":  [4, 0.7, 7.53, 8.96, 2.48, 0.715, 2.5, 1.5]
+  "M5":  [5, 0.8, 9.43, 11.2, 3.1, 0.885, 3, 1.9]
+  "M6":  [6, 1, 11.34, 13.44, 3.72, 1.05, 4, 2.2]
+  "M8":  [8, 1.25, 15.24, 17.92, 4.96, 1.34, 5, 3]
+  "M10": [10, 1.5, 19.22, 22.4, 6.2, 1.59, 6, 3.6]
+  "M12": [12, 1.75, 23.12, 26.88, 7.44, 1.88, 8, 4.3]
+  "M14": [14, 2, 26.52, 30.8, 8.4, 2.14, 10, 4.5]
+  "M16": [16, 2, 29.01, 33.6, 8.8, 2.295, 10, 4.8]
+  "M20": [20, 2.5, 36.05, 40.32, 10.16, 2.135, 12, 5.6]
+  head   = cylinder(d: head_d, h: rim) at {x: 0, y: 0, z: -rim}
+  cone   = add cone(d1: head_d, d2: d, h: head_h - rim) on head.bottom
+  socket = cut hex(af: drive, depth: drive_depth) on head.top
+  shank  = add cylinder(d: d, h: l - head_h) at {x: 0, y: 0, z: -l}
 }
-component hex_nut_m3() {
-  body = hex(af: 5.5, h: 2.4)
-  bore = cut hole(d: 3) on body.top through
+
+catalog countersunk_cross_screw(l: 12) "Countersunk cross-recess screw" @"ISO 7046-1:2011 Table 1, https://cdn.standards.iteh.ai/samples/57373/eec1f81ca47845038a18aa4c66b91e22/ISO-7046-1-2011.pdf" {
+  kind:  screw
+  words: ["countersunk cross screw", "countersunk phillips", "countersunk pozidriv", "flat head phillips"]
+  group: "Screws and bolts"
+  sits:  flush
+  look:  steel
+  sizes: [d, pitch, head_d, cone_d, head_h, rim, recess, cross_w, cross_depth]
+  "M1.6": [1.6, 0.35, 3, 3.6, 1, 0.3, 0, 1.6, 0.9]
+  "M2":   [2, 0.4, 3.8, 4.4, 1.2, 0.3, 0, 1.9, 1.2]
+  "M2.5": [2.5, 0.45, 4.7, 5.5, 1.5, 0.4, 1, 2.9, 1.8]
+  "M3":   [3, 0.5, 5.5, 6.3, 1.65, 0.4, 1, 3.2, 2.1]
+  "M3.5": [3.5, 0.6, 7.3, 8.2, 2.35, 0.45, 2, 4.4, 2.4]
+  "M4":   [4, 0.7, 8.4, 9.4, 2.7, 0.5, 2, 4.6, 2.6]
+  "M5":   [5, 0.8, 9.3, 10.4, 2.7, 0.55, 2, 5.2, 3.2]
+  "M6":   [6, 1, 11.3, 12.6, 3.3, 0.65, 3, 6.8, 3.5]
+  "M8":   [8, 1.25, 15.8, 17.3, 4.65, 0.75, 4, 8.9, 4.6]
+  "M10":  [10, 1.5, 18.3, 20, 5, 0.85, 4, 10, 5.7]
+  head   = cylinder(d: head_d, h: rim) at {x: 0, y: 0, z: -rim}
+  cone   = add cone(d1: head_d, d2: d, h: head_h - rim) on head.bottom
+  slot_a = cut box(cross_w, 0.22 * cross_w, h: min(cross_depth, 0.45 * (head_d - cross_w))) on head.top
+  slot_b = cut box(0.22 * cross_w, cross_w, h: min(cross_depth, 0.45 * (head_d - cross_w))) on head.top
+  shank  = add cylinder(d: d, h: l - head_h) at {x: 0, y: 0, z: -l}
 }
-component hex_nut_m4() {
-  body = hex(af: 7, h: 3.2)
-  bore = cut hole(d: 4) on body.top through
+
+catalog pan_head_screw(l: 12) "Pan head screw" @"ISO 7045:2011 Table 1, https://cdn.standards.iteh.ai/samples/57372/fafe91d8504049fc8953281401736c79/ISO-7045-2011.pdf" {
+  kind:  screw
+  words: ["pan head screw", "pan head", "pan", "pan screw", "pan phillips", "pan pozidriv", "machine screw"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, head_d, head_h, recess, cross_w, cross_depth]
+  "M1.6": [1.6, 0.35, 3.2, 1.3, 0, 1.7, 0.95]
+  "M2":   [2, 0.4, 4, 1.6, 0, 1.9, 1.2]
+  "M2.5": [2.5, 0.45, 5, 2.1, 1, 2.7, 1.55]
+  "M3":   [3, 0.5, 5.6, 2.4, 1, 3, 1.8]
+  "M3.5": [3.5, 0.6, 7, 2.6, 2, 3.9, 1.9]
+  "M4":   [4, 0.7, 8, 3.1, 2, 4.4, 2.4]
+  "M5":   [5, 0.8, 9.5, 3.7, 2, 4.9, 2.9]
+  "M6":   [6, 1, 12, 4.6, 3, 6.9, 3.6]
+  "M8":   [8, 1.25, 16, 6, 4, 9, 4.6]
+  "M10":  [10, 1.5, 20, 7.5, 4, 10.1, 5.8]
+  head   = revolve(polygon([0, 0], [head_d / 2, 0], [head_d / 2, 0.45 * head_h], [0.44 * head_d, 0.8 * head_h], [0.3 * head_d, head_h], [0, head_h]))
+  slot_a = cut box(cross_w, 0.22 * cross_w, h: cross_depth) at {x: 0, y: 0, z: head_h - cross_depth}
+  slot_b = cut box(0.22 * cross_w, cross_w, h: cross_depth) at {x: 0, y: 0, z: head_h - cross_depth}
+  shank  = add cylinder(d: d, h: l) on head.bottom
 }
-component hex_nut_m5() {
-  body = hex(af: 8, h: 4.7)
-  bore = cut hole(d: 5) on body.top through
+
+catalog hex_head_screw(l: 16) "Hex head screw, threaded to the head" @"IS 1364 (Part 2):2002, identical to ISO 4017:1999, Tables 1 and 2, https://law.resource.org/pub/in/bis/S01/is.1364.2.2002.pdf" {
+  kind:  screw
+  words: ["hex head screw", "hex head", "hex bolt", "hex screw", "hex head bolt", "hex", "hexagon"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, flats, corners, head_h]
+  "M1.6": [1.6, 0.35, 3.2, 3.41, 1.1]
+  "M2":   [2, 0.4, 4, 4.32, 1.4]
+  "M2.5": [2.5, 0.45, 5, 5.45, 1.7]
+  "M3":   [3, 0.5, 5.5, 6.01, 2]
+  "M3.5": [3.5, 0.6, 6, 6.58, 2.4]
+  "M4":   [4, 0.7, 7, 7.66, 2.8]
+  "M5":   [5, 0.8, 8, 8.79, 3.5]
+  "M6":   [6, 1, 10, 11.05, 4]
+  "M8":   [8, 1.25, 13, 14.38, 5.3]
+  "M10":  [10, 1.5, 16, 17.77, 6.4]
+  "M12":  [12, 1.75, 18, 20.03, 7.5]
+  "M14":  [14, 2, 21, 23.36, 8.8]
+  "M16":  [16, 2, 24, 26.75, 10]
+  "M18":  [18, 2.5, 27, 30.14, 11.5]
+  "M20":  [20, 2.5, 30, 33.53, 12.5]
+  head   = hex(af: flats, h: head_h)
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog hex_head_bolt(l: 50) "Hex head bolt, part threaded" @"IS 1364 (Part 1):2002, identical to ISO 4014:1999, Table 1, https://law.resource.org/pub/in/bis/S01/is.1364.1.2002.pdf" {
+  kind:  screw
+  words: ["partly threaded hex bolt", "part threaded hex bolt", "partly threaded hex", "part threaded hex", "part threaded bolt"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, flats, corners, head_h, thread_l]
+  "M1.6": [1.6, 0.35, 3.2, 3.41, 1.1, 9]
+  "M2":   [2, 0.4, 4, 4.32, 1.4, 10]
+  "M2.5": [2.5, 0.45, 5, 5.45, 1.7, 11]
+  "M3":   [3, 0.5, 5.5, 6.01, 2, 12]
+  "M4":   [4, 0.7, 7, 7.66, 2.8, 14]
+  "M5":   [5, 0.8, 8, 8.79, 3.5, 16]
+  "M6":   [6, 1, 10, 11.05, 4, 18]
+  "M8":   [8, 1.25, 13, 14.38, 5.3, 22]
+  "M10":  [10, 1.5, 16, 17.77, 6.4, 26]
+  "M12":  [12, 1.75, 18, 20.03, 7.5, 30]
+  "M16":  [16, 2, 24, 26.75, 10, 38]
+  "M20":  [20, 2.5, 30, 33.53, 12.5, 46]
+  head   = hex(af: flats, h: head_h)
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog low_head_socket_screw(l: 12) "Low head socket screw" @"Westfield Fasteners product specification DIN 7984, Table 1, https://www.westfieldfasteners.co.uk/Standards/ScrewBolt-SHCapLow-M.pdf" {
+  kind:  screw
+  words: ["low head socket screw", "low head socket", "low head", "low socket", "low profile socket"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, head_d, head_h, drive, drive_depth]
+  "M3":  [3, 0.5, 5.5, 2, 2, 1.5]
+  "M4":  [4, 0.7, 7, 2.8, 2.5, 2.3]
+  "M5":  [5, 0.8, 8.5, 3.5, 3, 2.7]
+  "M6":  [6, 1, 10, 4, 4, 3]
+  "M8":  [8, 1.25, 13, 5, 5, 3.8]
+  "M10": [10, 1.5, 16, 6, 7, 4.5]
+  "M12": [12, 1.75, 18, 7, 8, 5]
+  "M14": [14, 2, 21, 8, 10, 5.3]
+  "M16": [16, 2, 24, 9, 12, 5.5]
+  "M18": [18, 2.5, 27, 10, 12, 6.5]
+  "M20": [20, 2.5, 30, 11, 14, 7.5]
+  head   = cylinder(d: head_d, h: head_h)
+  socket = cut hex(af: drive, depth: drive_depth) on head.top
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog flange_bolt(l: 20) "Hex flange bolt" @"fasten.it DIN 6921, https://fasten.it/norms/norm/din_6921" {
+  kind:  screw
+  words: ["flange bolt", "hex flange bolt", "flange screw", "flanged bolt", "flange head"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, flats, flange_d, head_h, flange_t]
+  "M5":  [5, 0.8, 8, 11.8, 5.4, 1]
+  "M6":  [6, 1, 10, 14.2, 6.6, 1.1]
+  "M8":  [8, 1.25, 13, 18, 8.1, 1.2]
+  "M10": [10, 1.5, 15, 22.3, 9.2, 1.5]
+  "M12": [12, 1.75, 16, 26.6, 11.5, 1.8]
+  "M14": [14, 2, 18, 30.5, 12.8, 2.1]
+  "M16": [16, 2, 21, 35, 14.4, 2.4]
+  "M20": [20, 2.5, 27, 43, 17.1, 3]
+  head   = cylinder(d: flange_d, h: flange_t)
+  slope  = add cone(d1: 0.98 * flange_d, d2: 1.13 * flats, h: min(0.27 * (flange_d - 1.13 * flats), 0.4 * head_h)) on head.top
+  hexagon = add hex(af: flats, h: head_h - flange_t) on head.top
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog flange_bolt_small(l: 20) "Hex flange bolt, small series" @"IS 15582:2005, identical to ISO 4162:1990, Table 1, https://law.resource.org/pub/in/bis/S01/is.15582.2005.pdf" {
+  kind:  screw
+  words: ["small flange bolt", "small hex flange bolt", "small series flange bolt"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, flats, flange_d, head_h, flange_t]
+  "M5":  [5, 0.8, 7, 11.4, 5.6, 1]
+  "M6":  [6, 1, 8, 13.6, 6.8, 1.1]
+  "M8":  [8, 1.25, 10, 17, 8.5, 1.2]
+  "M10": [10, 1.5, 13, 20.8, 9.7, 1.5]
+  "M12": [12, 1.75, 15, 24.7, 11.9, 1.8]
+  "M14": [14, 2, 18, 28.6, 12.9, 2.1]
+  "M16": [16, 2, 21, 32.8, 15.1, 2.4]
+  head   = cylinder(d: flange_d, h: flange_t)
+  slope  = add cone(d1: 0.98 * flange_d, d2: 1.13 * flats, h: min(0.27 * (flange_d - 1.13 * flats), 0.4 * head_h)) on head.top
+  hexagon = add hex(af: flats, h: head_h - flange_t) on head.top
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog set_screw(l: 8) "Set screw, flat point" @"ISO 4026:2003 Table 1, https://cdn.standards.iteh.ai/samples/36431/f53ced64ab1946679bd80f0a0e6cac63/ISO-4026-2003.pdf" {
+  kind:  set_screw
+  words: ["set screw", "grub screw", "flat point set screw", "flat point grub screw"]
+  group: "Screws and bolts"
+  sits:  face
+  look:  steel
+  sizes: [d, pitch, point_d, drive, drive_depth, short_depth, short_l]
+  "M1.6": [1.6, 0.35, 0.8, 0.7, 1.5, 0.7, 2]
+  "M2":   [2, 0.4, 1, 0.9, 1.7, 0.8, 3]
+  "M2.5": [2.5, 0.45, 1.5, 1.3, 2, 1.2, 3]
+  "M3":   [3, 0.5, 2, 1.5, 2, 1.2, 3]
+  "M4":   [4, 0.7, 2.5, 2, 2.5, 1.5, 4]
+  "M5":   [5, 0.8, 3.5, 2.5, 3, 2, 5]
+  "M6":   [6, 1, 4, 3, 3.5, 2, 6]
+  "M8":   [8, 1.25, 5.5, 4, 5, 3, 8]
+  "M10":  [10, 1.5, 7, 5, 6, 4, 10]
+  "M12":  [12, 1.75, 8.5, 6, 8, 4.8, 12]
+  "M16":  [16, 2, 12, 8, 10, 6.4, 16]
+  "M20":  [20, 2.5, 15, 10, 12, 8, 20]
+  body   = cylinder(d: d, h: l) at {x: 0, y: 0, z: -l}
+  socket = cut hex(af: drive, depth: min(short_depth, 0.75 * l)) on body.top
+  point  = chamfer body.bottom.edges min((d - point_d) / 2, 0.2 * l)
+}
+
+catalog set_screw_cup(l: 8) "Set screw, cup point" @"IS 6094 (Part 4):2006, identical to ISO 4029:2003, Table 1, https://law.resource.org/pub/in/bis/S01/is.6094.4.2006.pdf" {
+  kind:  set_screw
+  words: ["cup point set screw", "cup set screw", "cup point grub screw", "cup grub screw"]
+  group: "Screws and bolts"
+  sits:  face
+  look:  steel
+  sizes: [d, pitch, point_d, drive, drive_depth, short_depth, short_l]
+  "M1.6": [1.6, 0.35, 0.8, 0.7, 1.5, 0.7, 2]
+  "M2":   [2, 0.4, 1, 0.9, 1.7, 0.8, 2.5]
+  "M2.5": [2.5, 0.45, 1.2, 1.3, 2, 1.2, 3]
+  "M3":   [3, 0.5, 1.4, 1.5, 2, 1.2, 4]
+  "M4":   [4, 0.7, 2, 2, 2.5, 1.5, 5]
+  "M5":   [5, 0.8, 2.5, 2.5, 3, 2, 5]
+  "M6":   [6, 1, 3, 3, 3.5, 2, 6]
+  "M8":   [8, 1.25, 5, 4, 5, 3, 8]
+  "M10":  [10, 1.5, 6, 5, 6, 4, 10]
+  "M12":  [12, 1.75, 8, 6, 8, 4.8, 12]
+  "M16":  [16, 2, 10, 8, 10, 6.4, 16]
+  "M20":  [20, 2.5, 14, 10, 12, 8, 20]
+  body   = cylinder(d: d, h: l) at {x: 0, y: 0, z: -l}
+  socket = cut hex(af: drive, depth: min(short_depth, 0.75 * l)) on body.top
+  point  = chamfer body.bottom.edges min((d - point_d) / 2, 0.2 * l)
+  cup    = cut cone(d1: 0.8 * point_d, d2: 0.1 * point_d, h: 0.2 * point_d) on body.bottom
+}
+
+catalog shoulder_screw(l: 20) "Shoulder screw" @"ISO 7379:1983 page 3, https://cdn.standards.iteh.ai/samples/14078/66d6be2c979341abb895fa52330708be/ISO-7379-1983.pdf" {
+  kind:  shoulder_screw
+  words: ["shoulder screw", "shoulder bolt", "stripper bolt"]
+  group: "Screws and bolts"
+  hole:  shoulder_d
+  sits:  face
+  look:  steel
+  note:  "named by its shoulder: 8x20 has an 8 mm shoulder 20 mm long, then the thread"
+  sizes: [shoulder_d, d, pitch, thread_l, head_d, head_h, drive, drive_depth]
+  "6.5": [6.5, 5, 0.8, 9.75, 10, 4.5, 3, 2.4]
+  "8":   [8, 6, 1, 11.25, 13, 5.5, 4, 3.3]
+  "10":  [10, 8, 1.25, 13.25, 16, 7, 5, 4.2]
+  "13":  [13, 10, 1.5, 16.4, 18, 9, 6, 4.9]
+  "16":  [16, 12, 1.75, 18.4, 24, 11, 8, 6.6]
+  "20":  [20, 16, 2, 22.4, 30, 14, 10, 8.8]
+  "25":  [25, 20, 2.5, 27.4, 36, 16, 12, 10]
+  head     = cylinder(d: head_d, h: head_h)
+  socket   = cut hex(af: drive, depth: drive_depth) on head.top
+  shoulder = add cylinder(d: shoulder_d, h: l) on head.bottom
+  thread   = add cylinder(d: d, h: thread_l) on shoulder.top
+}
+
+catalog hex_nut "Hex nut" @"ISO 4032:2012 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/61668/93b89b8502a943499386155c44018aaa/ISO-4032-2012.pdf" {
+  kind:  nut
+  words: ["hex nut", "nut", "full nut", "hexagon nut"]
+  group: "Nuts"
+  hex:   flats
+  depth: height
+  look:  steel
+  sizes: [d, pitch, flats, height, corners]
+  "M1.6": [1.6, 0.35, 3.2, 1.3, 3.41]
+  "M2":   [2, 0.4, 4, 1.6, 4.32]
+  "M2.5": [2.5, 0.45, 5, 2, 5.45]
+  "M3":   [3, 0.5, 5.5, 2.4, 6.01]
+  "M3.5": [3.5, 0.6, 6, 2.8, 6.58]
+  "M4":   [4, 0.7, 7, 3.2, 7.66]
+  "M5":   [5, 0.8, 8, 4.7, 8.79]
+  "M6":   [6, 1, 10, 5.2, 11.05]
+  "M8":   [8, 1.25, 13, 6.8, 14.38]
+  "M10":  [10, 1.5, 16, 8.4, 17.77]
+  "M12":  [12, 1.75, 18, 10.8, 20.03]
+  "M14":  [14, 2, 21, 12.8, 23.36]
+  "M16":  [16, 2, 24, 14.8, 26.75]
+  "M18":  [18, 2.5, 27, 15.8, 29.56]
+  "M20":  [20, 2.5, 30, 18, 32.95]
+  body = hex(af: flats, h: height)
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog thin_nut "Thin hex nut" @"ISO 4035:2012 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/61671/80e6085c74a64e5bb25f5198a1356852/ISO-4035-2012.pdf" {
+  kind:  nut
+  words: ["thin nut", "thin hex nut", "jam nut", "half nut"]
+  group: "Nuts"
+  hex:   flats
+  depth: height
+  look:  steel
+  sizes: [d, pitch, flats, height, corners]
+  "M1.6": [1.6, 0.35, 3.2, 1, 3.41]
+  "M2":   [2, 0.4, 4, 1.2, 4.32]
+  "M2.5": [2.5, 0.45, 5, 1.6, 5.45]
+  "M3":   [3, 0.5, 5.5, 1.8, 6.01]
+  "M3.5": [3.5, 0.6, 6, 2, 6.58]
+  "M4":   [4, 0.7, 7, 2.2, 7.66]
+  "M5":   [5, 0.8, 8, 2.7, 8.79]
+  "M6":   [6, 1, 10, 3.2, 11.05]
+  "M8":   [8, 1.25, 13, 4, 14.38]
+  "M10":  [10, 1.5, 16, 5, 17.77]
+  "M12":  [12, 1.75, 18, 6, 20.03]
+  "M14":  [14, 2, 21, 7, 23.36]
+  "M16":  [16, 2, 24, 8, 26.75]
+  "M18":  [18, 2.5, 27, 9, 29.56]
+  "M20":  [20, 2.5, 30, 10, 32.95]
+  body = hex(af: flats, h: height)
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog lock_nut "Nylon insert lock nut" @"Westfield Fasteners product specification DIN 985, Table 1, https://www.westfieldfasteners.co.uk/Standards/Nut-HexNy-M.pdf" {
+  kind:  nut
+  words: ["lock nut", "nyloc nut", "nyloc", "nylock nut", "nylock", "nylon lock nut", "nylon insert nut"]
+  group: "Nuts"
+  hex:   flats
+  depth: height
+  look:  {body: steel, insert: nylon}
+  sizes: [d, pitch, flats, height, hex_h]
+  "M3":  [3, 0.5, 5.5, 4, 2.4]
+  "M4":  [4, 0.7, 7, 5, 2.9]
+  "M5":  [5, 0.8, 8, 5, 3.2]
+  "M6":  [6, 1, 10, 6, 4]
+  "M8":  [8, 1.25, 13, 8, 5.5]
+  "M10": [10, 1.5, 17, 10, 6.5]
+  "M12": [12, 1.75, 19, 12, 8]
+  "M14": [14, 2, 22, 14, 9.5]
+  "M16": [16, 2, 24, 16, 10.5]
+  "M18": [18, 2.5, 27, 18.5, 13]
+  "M20": [20, 2.5, 30, 20, 14]
+  body   = hex(af: flats, h: hex_h)
+  collar = add cylinder(d: 0.92 * flats, h: 0.75 * (height - hex_h)) on body.top
+  insert = add cylinder(d: 0.75 * flats, h: 0.25 * (height - hex_h)) on collar.top
+  bore   = cut hole(d: d) on insert.top through
+}
+
+catalog lock_nut_high "Nylon insert lock nut, high" @"ISO 7040:2012 Table 1, https://cdn.standards.iteh.ai/samples/61363/a60b58fa5c3b449e81910d0a4b47c7e4/ISO-7040-2012.pdf" {
+  kind:  nut
+  words: ["high lock nut", "high nyloc nut", "high nyloc", "iso 7040 lock nut"]
+  group: "Nuts"
+  hex:   flats
+  depth: height
+  look:  {body: steel, insert: nylon}
+  sizes: [d, pitch, flats, height, hex_h]
+  "M3":  [3, 0.5, 5.5, 4.5, 2.15]
+  "M4":  [4, 0.7, 7, 6, 2.9]
+  "M5":  [5, 0.8, 8, 6.8, 4.4]
+  "M6":  [6, 1, 10, 8, 4.9]
+  "M8":  [8, 1.25, 13, 9.5, 6.44]
+  "M10": [10, 1.5, 16, 11.9, 8.04]
+  "M12": [12, 1.75, 18, 14.9, 10.37]
+  "M14": [14, 2, 21, 17, 12.1]
+  "M16": [16, 2, 24, 19.1, 14.1]
+  "M20": [20, 2.5, 30, 22.8, 16.9]
+  body   = hex(af: flats, h: hex_h)
+  collar = add cylinder(d: 0.92 * flats, h: 0.75 * (height - hex_h)) on body.top
+  insert = add cylinder(d: 0.75 * flats, h: 0.25 * (height - hex_h)) on collar.top
+  bore   = cut hole(d: d) on insert.top through
+}
+
+catalog lock_nut_thin "Nylon insert lock nut, thin" @"ISO 10511:2012 Table 1, https://cdn.standards.iteh.ai/samples/61369/9332a361b820448895a2594727485014/ISO-10511-2012.pdf" {
+  kind:  nut
+  words: ["thin lock nut", "thin nyloc nut", "thin nyloc", "iso 10511 lock nut"]
+  group: "Nuts"
+  hex:   flats
+  depth: height
+  look:  {body: steel, insert: nylon}
+  sizes: [d, pitch, flats, height, hex_h]
+  "M3":  [3, 0.5, 5.5, 3.9, 1.55]
+  "M4":  [4, 0.7, 7, 5, 1.95]
+  "M5":  [5, 0.8, 8, 5, 2.45]
+  "M6":  [6, 1, 10, 6, 2.9]
+  "M8":  [8, 1.25, 13, 6.76, 3.7]
+  "M10": [10, 1.5, 16, 8.56, 4.7]
+  "M12": [12, 1.75, 18, 10.23, 5.7]
+  "M14": [14, 2, 21, 11.32, 6.42]
+  "M16": [16, 2, 24, 12.42, 7.42]
+  "M20": [20, 2.5, 30, 14.9, 9.1]
+  body   = hex(af: flats, h: hex_h)
+  collar = add cylinder(d: 0.92 * flats, h: 0.75 * (height - hex_h)) on body.top
+  insert = add cylinder(d: 0.75 * flats, h: 0.25 * (height - hex_h)) on collar.top
+  bore   = cut hole(d: d) on insert.top through
+}
+
+catalog flange_nut "Hex flange nut" @"ISO 4161:1999 Table 1, https://cdn.standards.iteh.ai/samples/9929/c0999501622d4eef822454d1b7364308/ISO-4161-1999.pdf" {
+  kind:  flange_nut
+  words: ["flange nut", "hex flange nut", "flanged nut"]
+  group: "Nuts"
+  look:  steel
+  sizes: [d, pitch, flats, flange_d, height, flange_t]
+  "M5":  [5, 0.8, 8, 11.8, 5, 1]
+  "M6":  [6, 1, 10, 14.2, 6, 1.1]
+  "M8":  [8, 1.25, 13, 17.9, 8, 1.2]
+  "M10": [10, 1.5, 15, 21.8, 10, 1.5]
+  "M12": [12, 1.75, 18, 26, 12, 1.8]
+  "M14": [14, 2, 21, 29.9, 14, 2.1]
+  "M16": [16, 2, 24, 34.5, 16, 2.4]
+  "M20": [20, 2.5, 30, 42.8, 20, 3]
+  body  = cylinder(d: flange_d, h: flange_t)
+  slope = add cone(d1: 0.98 * flange_d, d2: 1.13 * flats, h: min(0.27 * (flange_d - 1.13 * flats), 0.4 * height)) on body.top
+  hexagon = add hex(af: flats, h: height - flange_t) on body.top
+  bore  = cut hole(d: d) on hexagon.top through
+}
+
+catalog square_nut_thin "Thin square nut" @"Westfield Fasteners product specification DIN 562, Table 1, https://www.westfieldfasteners.co.uk/Standards/Nut-SqThin-M.pdf" {
+  kind:   square_nut
+  words:  ["square nut", "thin square nut"]
+  group:  "Nuts"
+  cutout: [side + 0.2, side + 0.2]
+  depth:  height
+  look:   steel
+  sizes: [d, pitch, side, height]
+  "M1.6": [1.6, 0.35, 3.2, 1]
+  "M2":   [2, 0.4, 4, 1.2]
+  "M2.5": [2.5, 0.45, 5, 1.6]
+  "M3":   [3, 0.5, 5.5, 1.8]
+  "M3.5": [3.5, 0.6, 6, 2]
+  "M4":   [4, 0.7, 7, 2.2]
+  "M5":   [5, 0.8, 8, 2.7]
+  "M6":   [6, 1, 10, 3.2]
+  "M8":   [8, 1.25, 13, 4]
+  "M10":  [10, 1.5, 16, 5]
+  body = box(side, side, h: height)
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog square_nut "Square nut, full height" @"Westfield Fasteners product specification DIN 557, Table 1, https://www.westfieldfasteners.co.uk/Standards/Nut-Sq-M.pdf" {
+  kind:   square_nut
+  words:  ["full square nut", "thick square nut", "high square nut"]
+  group:  "Nuts"
+  cutout: [side + 0.2, side + 0.2]
+  depth:  height
+  look:   steel
+  sizes: [d, pitch, side, height]
+  "M5":  [5, 0.8, 8, 4]
+  "M6":  [6, 1, 10, 5]
+  "M8":  [8, 1.25, 13, 6.5]
+  "M10": [10, 1.5, 17, 8]
+  "M12": [12, 1.75, 19, 10]
+  "M16": [16, 2, 24, 13]
+  body = box(side, side, h: height)
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog cap_nut "Cap nut" @"Westfield Fasteners product specification DIN 1587, Table 1, https://www.westfieldfasteners.co.uk/Standards/Nut-Dome-M.pdf" {
+  kind:  nut
+  words: ["cap nut", "dome nut", "acorn nut", "domed nut"]
+  group: "Nuts"
+  hex:   flats
+  depth: hex_h
+  look:  steel
+  sizes: [d, pitch, flats, height, hex_h, dome_d, thread_depth]
+  "M4":  [4, 0.7, 7, 8, 3.2, 6.5, 5.26]
+  "M5":  [5, 0.8, 8, 10, 4, 7.5, 7.21]
+  "M6":  [6, 1, 10, 12, 5, 9.5, 7.71]
+  "M8":  [8, 1.25, 13, 15, 6.5, 12.5, 10.65]
+  "M10": [10, 1.5, 16, 18, 8, 15, 12.65]
+  "M12": [12, 1.75, 18, 22, 10, 17, 15.65]
+  "M14": [14, 2, 21, 25, 11, 20, 17.65]
+  "M16": [16, 2, 24, 28, 13, 23, 20.58]
+  "M18": [18, 2.5, 27, 32, 15, 26, 24.58]
+  "M20": [20, 2.5, 30, 34, 16, 28, 25.58]
+  body  = hex(af: flats, h: hex_h)
+  crown = add cylinder(d: dome_d, h: max(0.05, height - hex_h - dome_d / 2)) on body.top
+  dome  = add dome(d: dome_d, h: min(dome_d / 2, height - hex_h - 0.05)) on crown.top
+  bore  = cut hole(d: d, depth: thread_depth) on body.bottom
+}
+
+catalog wing_nut "Wing nut" @"fasten.it DIN 315 (07/1998), https://fasten.it/norms/norm/din_315" {
+  kind:  wing_nut
+  words: ["wing nut", "butterfly nut"]
+  group: "Nuts"
+  look:  steel
+  sizes: [d, pitch, hub_d, span, height, wing_t, hub_h]
+  "M4":  [4, 0.7, 8, 20, 10.5, 1.9, 4.6]
+  "M5":  [5, 0.8, 11, 26, 13, 2.3, 6.5]
+  "M6":  [6, 1, 13, 33, 17, 2.3, 8]
+  "M8":  [8, 1.25, 16, 39, 20, 2.8, 10]
+  "M10": [10, 1.5, 20, 51, 25, 4.4, 12]
+  "M12": [12, 1.75, 23, 65, 33.5, 4.9, 14]
+  "M16": [16, 2, 29, 73, 37.5, 6.4, 17]
+  "M20": [20, 2.5, 35, 90, 46.5, 6.9, 21]
+  hub   = cylinder(d: hub_d, h: hub_h)
+  wings = add polygon([[-(0.3 * hub_d), 0.1 * hub_h], [0.3 * hub_d, 0.1 * hub_h], [span / 2, 0.62 * height, 0.12 * height], [span / 2 - 0.05 * span, height, 0.15 * height], [span / 2 - 0.2 * span, height, 0.12 * height], [0.35 * hub_d, 0.95 * hub_h], [-(0.35 * hub_d), 0.95 * hub_h], [-(span / 2 - 0.2 * span), height, 0.12 * height], [-(span / 2 - 0.05 * span), height, 0.15 * height], [-(span / 2), 0.62 * height, 0.12 * height]], h: wing_t) at {x: 0, y: wing_t / 2, z: 0} along -y
+  bore  = cut cylinder(d: d, h: 1.2 * hub_h) at {x: 0, y: 0, z: -(0.1 * hub_h)}
+}
+
+catalog coupling_nut "Coupling nut" @"fasten.it DIN 6334, https://fasten.it/norms/norm/din_6334" {
+  kind:  nut
+  words: ["coupling nut", "long nut", "connecting nut", "extension nut"]
+  group: "Nuts"
+  hex:   flats
+  depth: height
+  look:  steel
+  sizes: [d, pitch, flats, height]
+  "M6":  [6, 1, 10, 18]
+  "M8":  [8, 1.25, 13, 24]
+  "M10": [10, 1.5, 17, 30]
+  "M12": [12, 1.75, 19, 36]
+  "M14": [14, 2, 22, 42]
+  "M16": [16, 2, 24, 48]
+  "M18": [18, 2.5, 27, 54]
+  "M20": [20, 2.5, 30, 60]
+  body = hex(af: flats, h: height)
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog washer "Plain washer" @"ISO 7089:2000 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/13666/bd926567c06846afbe5fef5c514ba406/ISO-7089-2000.pdf" {
+  kind:  washer
+  words: ["washer", "plain washer", "flat washer"]
+  group: "Washers"
+  sits:  face
+  look:  steel
+  sizes: [d, id, od, t]
+  "M1.6": [1.6, 1.7, 4, 0.3]
+  "M2":   [2, 2.2, 5, 0.3]
+  "M2.5": [2.5, 2.7, 6, 0.5]
+  "M3":   [3, 3.2, 7, 0.5]
+  "M3.5": [3.5, 3.7, 8, 0.5]
+  "M4":   [4, 4.3, 9, 0.8]
+  "M5":   [5, 5.3, 10, 1]
+  "M6":   [6, 6.4, 12, 1.6]
+  "M8":   [8, 8.4, 16, 1.6]
+  "M10":  [10, 10.5, 20, 2]
+  "M12":  [12, 13, 24, 2.5]
+  "M14":  [14, 15, 28, 2.5]
+  "M16":  [16, 17, 30, 3]
+  "M18":  [18, 19, 34, 3]
+  "M20":  [20, 21, 37, 3]
+  ring = tube(od: od, id: id, h: t)
+}
+
+catalog washer_large "Large washer" @"ISO 7093-1:2000 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/13677/a0dc4c7265a048bcb627747f4d7cadf2/ISO-7093-1-2000.pdf" {
+  kind:  washer
+  words: ["large washer", "penny washer", "fender washer", "wide washer", "repair washer"]
+  group: "Washers"
+  sits:  face
+  look:  steel
+  sizes: [d, id, od, t]
+  "M3":   [3, 3.2, 9, 0.8]
+  "M3.5": [3.5, 3.7, 11, 0.8]
+  "M4":   [4, 4.3, 12, 1]
+  "M5":   [5, 5.3, 15, 1]
+  "M6":   [6, 6.4, 18, 1.6]
+  "M8":   [8, 8.4, 24, 2]
+  "M10":  [10, 10.5, 30, 2.5]
+  "M12":  [12, 13, 37, 3]
+  "M14":  [14, 15, 44, 3]
+  "M16":  [16, 17, 50, 3]
+  "M18":  [18, 19, 56, 4]
+  "M20":  [20, 21, 60, 4]
+  ring = tube(od: od, id: id, h: t)
+}
+
+catalog washer_small "Small washer" @"ISO 7092:2000 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/13674/95f610684c2649df8c45073e2ed6d085/ISO-7092-2000.pdf" {
+  kind:  washer
+  words: ["small washer", "narrow washer"]
+  group: "Washers"
+  sits:  face
+  look:  steel
+  sizes: [d, id, od, t]
+  "M1.6": [1.6, 1.7, 3.5, 0.3]
+  "M2":   [2, 2.2, 4.5, 0.3]
+  "M2.5": [2.5, 2.7, 5, 0.5]
+  "M3":   [3, 3.2, 6, 0.5]
+  "M3.5": [3.5, 3.7, 7, 0.5]
+  "M4":   [4, 4.3, 8, 0.5]
+  "M5":   [5, 5.3, 9, 1]
+  "M6":   [6, 6.4, 11, 1.6]
+  "M8":   [8, 8.4, 15, 1.6]
+  "M10":  [10, 10.5, 18, 1.6]
+  "M12":  [12, 13, 20, 2]
+  "M14":  [14, 15, 24, 2.5]
+  "M16":  [16, 17, 28, 2.5]
+  "M18":  [18, 19, 30, 3]
+  "M20":  [20, 21, 34, 3]
+  ring = tube(od: od, id: id, h: t)
+}
+
+catalog spring_washer "Split spring washer" @"Westfield Fasteners product specification DIN 127 B, Table 1, https://www.westfieldfasteners.co.uk/Standards/Washer-SprgRec-M.pdf" {
+  kind:  washer
+  words: ["spring washer", "split washer", "split lock washer", "lock washer"]
+  group: "Washers"
+  sits:  face
+  look:  steel
+  note:  "drawn flat, as it is when tightened"
+  sizes: [d, id, od, t, free_h]
+  "M2":   [2, 2.1, 4.4, 0.5, 1]
+  "M2.5": [2.5, 2.6, 5.1, 0.6, 1.2]
+  "M3":   [3, 3.1, 6.2, 0.8, 1.6]
+  "M3.5": [3.5, 3.6, 6.7, 0.8, 1.6]
+  "M4":   [4, 4.1, 7.6, 0.9, 1.8]
+  "M5":   [5, 5.1, 9.2, 1.2, 2.4]
+  "M6":   [6, 6.1, 11.8, 1.6, 3.2]
+  "M8":   [8, 8.1, 14.8, 2, 4]
+  "M10":  [10, 10.2, 18.1, 2.2, 4.4]
+  "M12":  [12, 12.2, 21.1, 2.5, 5]
+  "M14":  [14, 14.2, 24.1, 3, 6]
+  "M16":  [16, 16.2, 27.4, 3.5, 7]
+  "M18":  [18, 18.2, 29.4, 3.5, 7]
+  "M20":  [20, 20.2, 33.6, 4, 8]
+  ring = tube(od: od, id: id, h: t)
+  gap  = cut box(od, 0.35 * t, h: t) at {x: od / 2, y: 0, z: 0} spin 20
 }

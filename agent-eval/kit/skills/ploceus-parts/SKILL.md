@@ -1,9 +1,9 @@
 ---
 name: ploceus-parts
-description: Standard reference parts in Ploceus, with sizes from their makers' drawings and from ISO standards - Raspberry Pi 4B, Pi 5, Zero 2 W, Pico, Arduino UNO R3 and Nano, a NEMA 17 stepper, SG90 and MG90S servos, a 608 bearing, an 18650 cell, 40 and 30 mm fans, M2-M5 socket head screws and hex nuts, and M3-M5 button head screws (`board = std.raspberry_pi_4b(pcb_t: 1.4)`). Load when a design holds, mounts or wraps one of these.
+description: The catalogue of bought parts in Ploceus, 7,000 sizes from their makers' sheets - screws, nuts, inserts, pins, bearings, magnets, seals, rails, lead screws, pulleys, couplings, profiles, hinges, springs, tubes, motors, servos, fans, batteries, switches, displays, sensors, connectors, boards (Raspberry Pi, Arduino, ESP32), phones (`ploceus hardware 608 bearing`, `cut hole(608 bearing)`, `board = std.raspberry_pi_4b(pcb_t: 1.4)`). Load when a design holds, mounts, wraps or needs room for anything bought, or to add a part of your own to the catalogue.
 ---
 
-# Standard parts
+# Bought parts
 
 A standard part is a whole `reference` part made by one line: `<name> = std.<part>(…)`. Its
 holes and connectors are named features, used like your own (`at pi.holes`,
@@ -21,6 +21,34 @@ part pi reference {
 - The line's name (`board` here) is the part's main body: `pi.board.top`, `pi.board.side(-y)`.
 - You may add your own lines after it (`hat = add box(65, 56, h: 20) on board.top at …`).
 - Write the part above the parts that use its features.
+
+## The catalogue
+
+Over 300 kinds of bought part in 7,000 sizes, each with its source: screws, nuts, washers, inserts, pins, clips, standoffs, rivets; bearings, bushings, seals, magnets, feet; rails, lead screws, belts, pulleys, couplings, castors; profiles, brackets, hinges, latches, slides, handles, knobs, springs, tubes; motors, servos, fans, pumps, solenoids; batteries and holders, switches, buttons, encoders, LEDs, displays, boards, sensors, connectors, speakers, power supplies. Look a part up; do not write its sizes from memory:
+
+```bash
+ploceus hardware                 # what there is, by group
+ploceus hardware rail block      # search
+ploceus hardware 608 bearing     # one: sizes, source, its hole, how to write it
+```
+
+The same words work everywhere:
+
+```
+part plate {
+  body = box(120, 80, h: 12)
+  seat = cut hole(608 bearing) on body.top at {x: -30, y: 0}      // the size, depth and fit it needs
+  mag  = cut hole(6x3 magnet) on body.top at {x: 0, y: 20}
+  trap = cut hex(M5 nut) on body.top at {x: 30, y: 0}
+  inlet = cut cutout(IEC inlet) on body.top at {x: 30, y: -25} through   // the panel opening it needs
+}
+part motor reference { m = std.stepper_motor("ST4118L1804") at {x: 0, y: 0, z: 40} }
+hardware 608 bearing x1 at plate.seat                              // to buy, and checked against its hole
+hardware 6x3 magnet x1 at plate.mag
+hardware M5 nut x1 at plate.trap
+```
+
+`std.<entry>("size", setting: …)` is the part itself, for a `reference` part; `ploceus hardware <words>` prints the call. Its features are the entry's own (`ploceus hardware --weave <words>` shows it alone). Parts are at their sheet's nominal or largest size, without threads. W0588 and W0589 are a hole that is wrong for its part, W0587 words the catalogue does not have: quote a thing of your own (`hardware "felt pad" x4`).
 
 ## Boards
 
@@ -54,9 +82,6 @@ make the opening the size of your connector. Holes on a board are exact.
 | `std.cell_18650()` | axis z | dia 18.6 x 65.2 (maximum) |
 | `std.fan_40x10()` | airflow z | `holes` (4, dia 4.3, on 32) |
 | `std.fan_30x10()` | airflow z | `holes` (4, dia 3, on 24) |
-| `std.socket_head_screw(M3, l: 12)` | M2, M2.5, M3, M4, M5 | head on the point (+z), shank down (-z) `l` long; `socket`, `shank` |
-| `std.button_head_screw(M4, l: 10)` | M3, M4, M5 | as above; `shank` |
-| `std.hex_nut(M3)` | M2, M2.5, M3, M4, M5 | standing on the point, flats facing ±y; `bore` |
 
 ## Connectors, a small stepper, boards
 
@@ -68,6 +93,10 @@ Each stands on the board's top at the placed point, its mouth toward -y; sockets
 | `std.micro_usb_receptacle()` | 7.4 x 5.55 x 2.35 (GCT USB3076) | `socket` 6.9 x 1.85 |
 | `std.barrel_jack()` | 9 x 14.4 x 11 (CUI PJ-102AH, 5.5 mm plug) | `socket` dia 6.5, centre 6.5 up |
 | `std.jst_xh_header(n: 2)` | (2.5(n-1) + 4.9) x 5.75 x 7 | `pins` on 2.5 |
+| `std.jst_ph_header(n: 2)` | (2(n-1) + 3.9) x 4.5 x 6 | `pins` on 2 |
+| `std.pin_header_254(n: 1)` | 2.54n x 2.54 x 2.54, posts 6 above (the Dupont jumper header) | `pins` 0.64 square on 2.54 |
+| `std.stepper_28byj48()` | dia 28 x 19, mounting face at the point, body +z | `tabs`, `holes` (dia 4.2 on 35, along x), `shaft` (dia 5, 10 out along -z, 8 off centre toward +y), `cover` (wires, toward -y) |
+| `std.pcb(w, d, t: 1.6)` | a bare FR-4 board; `t` one of 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0 | `board` |
 
 ## Held devices
 
@@ -78,12 +107,7 @@ Your own device's sizes (measure it); the library adds its USB-C socket as a `po
 | `std.phone(w: 75, h: 160, t: 9)` | `body`, `usb` |
 | `std.tablet(w: 250, h: 175, t: 7)` | `body`, `usb` |
 | `std.earbuds_case(w: 60, d: 25, h: 48)` | `body`, `usb` (underneath) |
-| `std.jst_ph_header(n: 2)` | (2(n-1) + 3.9) x 4.5 x 6 | `pins` on 2 |
-| `std.pin_header_254(n: 1)` | 2.54n x 2.54 x 2.54, posts 6 above (the Dupont jumper header) | `pins` 0.64 square on 2.54 |
-| `std.stepper_28byj48()` | dia 28 x 19, mounting face at the point, body +z | `tabs`, `holes` (dia 4.2 on 35, along x), `shaft` (dia 5, 10 out along -z, 8 off centre toward +y), `cover` (wires, toward -y) |
-| `std.pcb(w, d, t: 1.6)` | a bare FR-4 board; `t` one of 0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0 | `board` |
 
-Screws and nuts are at their maximum sizes, to check that heads and nuts fit their pockets.
 
 ## Using a part's holes and connectors
 
@@ -101,7 +125,26 @@ part case {
 
 `at pi.holes` is one point per hole; a connector is its centre, seen from the wall it comes out of. The build reports what touches the board and any overlap.
 
-## Not in the library
+## Your own bought parts
 
-28BYJ-48 steppers (no drawing from their maker), Noctua fans, button head screws below M3
-(ISO 7380-1 starts at M3), and DIN 934 nut heights (ISO 4032's are used). Model these yourself from your part's datasheet.
+A thing the catalogue does not have goes in the design as a `catalog`: a component with a table of sizes. Copy the numbers from its datasheet and name the sheet; write `none` for one it does not give.
+
+```
+catalog knob "Volume knob" @"https://example.com/knob.pdf" {
+  kind:  knob
+  words: ["volume knob"]
+  hole:  shank + 0.2          // what `cut hole(…)` cuts for it
+  depth: 5
+  sizes: [d, shank]
+  "small": [12, 6]
+  "large": [20, 8]
+  cap  = cylinder(d: d, h: 8)
+  post = add cylinder(d: shank, h: 5) on cap.bottom
+}
+part panel {
+  body = box(60, 40, h: 8)
+  seat = cut hole(large volume knob) on body.top
+}
+part k reference { cap = knob(large) at {x: 0, y: 0, z: 8} }
+hardware large volume knob x1 at panel.seat
+```

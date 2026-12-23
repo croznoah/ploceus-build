@@ -1,0 +1,1487 @@
+// Threaded inserts, pins, clips, spacers, rivets, wood and plastic screws, and inch fasteners.
+//
+// Sizes are from the standards and makers' tables named beside them. A screw's head sits on
+// z = 0 and its shank points down; an insert's top is level with z = 0. An insert's hole is the
+// maker's own, so it needs no clearance added. Inch sizes have a `tpi`, which makes their
+// lengths inches too: `1/4-20x1/2`.
+
+catalog heat_set_insert "Heat-set insert" {
+  kind:  insert
+  words: ["heat set insert", "heat-set insert", "insert", "brass insert", "threaded insert", "heat insert", "melt in insert"]
+  group: "Threaded inserts"
+  hole:  hole_d
+  depth: l + 1
+  sits:  face
+  look:  brass
+  usual: "M3x5.7"
+  sizes: [d, pitch, od, l, hole_d]
+  "M2x4":         [2, 0.4, 3.6, 4, 3.2] @"https://www.3djake.com/ruthex/threaded-insert-m2-70-pieces"
+  "M2.5x5.7":     [2.5, 0.45, 4.6, 5.7, 4] @"https://www.3djake.com/ruthex/threaded-insert-m25-70-pieces"
+  "M3x5.7":       [3, 0.5, 4.6, 5.7, 4] @"https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces"
+  "M3x4":         [3, 0.5, 4.6, 4, 4] @"https://www.3djake.com/ruthex/threaded-insert-m3s-100-pieces"
+  "M4x8.1":       [4, 0.7, 6.3, 8.1, 5.6] @"https://www.3djake.com/ruthex/threaded-inserts-m4-50-pieces"
+  "M4x4":         [4, 0.7, 6.3, 4, 5.6] @"https://www.3djake.com/ruthex/threaded-inserts-m4s-50-pieces"
+  "M5x9.5":       [5, 0.8, 7.1, 9.5, 6.4] @"https://www.3djake.com/ruthex/threaded-inserts-m5-50-pieces"
+  "M5x5.8":       [5, 0.8, 7.1, 5.8, 6.4] @"https://www.3djake.com/ruthex/threaded-inserts-m5s-50-pieces"
+  "M6x12.7":      [6, 1, 8.7, 12.7, 8] @"https://www.3djake.com/ruthex/threaded-inserts-m6-25-pieces"
+  "M6x6.8":       [6, 1, 8.7, 6.8, 8] @"https://www.3djake.com/ruthex/threaded-inserts-m6s-25-pieces"
+  "M8x12.7":      [8, 1.25, 10.1, 12.7, 9.6] @"https://www.3djake.com/ruthex/threaded-inserts-m8-20-pieces"
+  "1/4-20x12.7":  [6.35, 1.27, 8.7, 12.7, 8] @"https://www.3djake.com/ruthex/threaded-inserts-1-4-20-pieces"
+  "3/8-16x12.7":  [9.525, 1.5875, 12.6, 12.7, 11.9] @"https://www.3djake.com/ruthex/threaded-insert-3-8-15-pieces"
+  "M3x4-5od":     [3, 0.5, 5, 4, 4.4] @"https://www.3djake.com/ruthex/threaded-insert-m3-voron-100-pieces"
+  "M2x3":         [2, 0.4, 3.6, 3, 3.2] @"https://www.prusa3d.com/content/wysiwyg/fotky/cnc-k/sizes_chart.png"
+  "M2.5x4":       [2.5, 0.45, 4.6, 4, 4] @"https://www.prusa3d.com/content/wysiwyg/fotky/cnc-k/sizes_chart.png"
+  "M3x3":         [3, 0.5, 4.6, 3, 4] @"https://www.prusa3d.com/content/wysiwyg/fotky/cnc-k/sizes_chart.png"
+  "M10x12.7":     [10, 1.5, 12.6, 12.7, 12] @"https://www.3djake.com/cnc-kitchen/thread-insert-set-xxl"
+  "#2-56x3.2":    [2.1844, 0.4536, 3.6, 3.2, 3.2] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "#4-40x3.6":    [2.8448, 0.635, 4.6, 3.6, 4] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "#4-40x5.7":    [2.8448, 0.635, 4.6, 5.7, 4] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "#6-32x3.8":    [3.5052, 0.7937, 5.4, 3.8, 4.8] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "#6-32x7.1":    [3.5052, 0.7937, 5.4, 7.1, 4.8] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "#8-32x4.7":    [4.1656, 0.7937, 6.3, 4.7, 5.7] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "#8-32x8.2":    [4.1656, 0.7937, 6.3, 8.2, 5.7] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "#10-24x9.5":   [4.826, 1.0583, 7.1, 9.5, 6.5] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "#10-32x9.5":   [4.826, 0.7937, 7.1, 9.5, 6.5] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "1/4-20x6.4":   [6.35, 1.27, 8.7, 6.4, 8.1] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  "5/16-18x12.7": [7.9375, 1.4111, 10.2, 12.7, 9.7] @"https://www.3djake.ch/de-CH/cnc-kitchen/gewindeeinsatz-1-4-20"
+  body = cylinder(d: od, h: l) at {x: 0, y: 0, z: -l}
+  ring = cut tube(od: od + 1, id: 0.94 * od, h: 0.12 * l) at {x: 0, y: 0, z: -0.62 * l}
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog heat_set_insert_pem "Heat-set insert, PEM" @"https://download.lulzbot.com/TAZ/1.0/hardware/mechanical/spec_sheets/sidata.pdf" {
+  kind:  insert
+  words: ["pem heat set insert", "pem insert"]
+  group: "Threaded inserts"
+  hole:  hole_d
+  depth: l + 1
+  sits:  face
+  look:  brass
+  sizes: [d, pitch, od, l, hole_d]
+  "M2x4-IUTB":         [2, 0.4, 3.73, 4, 3.23]
+  "M2.5x5.74-IUTB":    [2.5, 0.45, 4.55, 5.74, 4.01]
+  "M3x5.74-IUTB":      [3, 0.5, 4.55, 5.74, 4.01]
+  "M3.5x7.14-IUTB":    [3.5, 0.6, 5.33, 7.14, 4.81]
+  "M4x8.15-IUTB":      [4, 0.7, 6.17, 8.15, 5.67]
+  "M5x9.52-IUTB":      [5, 0.8, 6.93, 9.52, 6.43]
+  "M6x12.7-IUTB":      [6, 1, 8.69, 12.7, 8.03]
+  "#2-56x3.9878-IUTB": [2.1844, 0.4536, 3.7338, 3.9878, 3.2258]
+  "#4-40x5.7404-IUTB": [2.8448, 0.635, 4.5466, 5.7404, 4.0132]
+  "#6-32x7.1374-IUTB": [3.5052, 0.7937, 5.334, 7.1374, 4.8006]
+  "#8-32x8.1534-IUTB": [4.1656, 0.7937, 6.1722, 8.1534, 5.6642]
+  "#10-24x9.525-IUTB": [4.826, 1.0583, 6.9342, 9.525, 6.4262]
+  "#10-32x9.525-IUTB": [4.826, 0.7937, 6.9342, 9.525, 6.4262]
+  "1/4-20x12.7-IUTB":  [6.35, 1.27, 8.6868, 12.7, 8.0264]
+  "3/8-16x12.7-IUTB":  [9.525, 1.5875, 12.9286, 12.7, 11.8872]
+  "M3x5.74-ISB":       [3, 0.5, 4.62, 5.74, 3.99]
+  "M4x8.15-ISB":       [4, 0.7, 6.22, 8.15, 5.62]
+  "M5x9.52-ISB":       [5, 0.8, 7.01, 9.52, 6.4]
+  "M6x12.7-ISB":       [6, 1, 8.58, 12.7, 8]
+  "M2.5x3.43-IUB":     [2.5, 0.45, 4.37, 3.43, 4.04]
+  "M2.5x5.56-IUB":     [2.5, 0.45, 4.37, 5.56, 4.04]
+  "M3x3.43-IUB":       [3, 0.5, 4.37, 3.43, 4.04]
+  "M3x5.56-IUB":       [3, 0.5, 4.37, 5.56, 4.04]
+  "M3x3.81-IUBB":      [3, 0.5, 5.56, 3.81, 5.23]
+  "M3x6.35-IUBB":      [3, 0.5, 5.56, 6.35, 5.23]
+  "M3.5x3.81-IUB":     [3.5, 0.6, 5.56, 3.81, 5.23]
+  "M3.5x6.35-IUB":     [3.5, 0.6, 5.56, 6.35, 5.23]
+  "M4x4.7-IUB":        [4, 0.7, 6.35, 4.7, 5.94]
+  "M4x7.92-IUB":       [4, 0.7, 6.35, 7.92, 5.94]
+  "M5x5.72-IUB":       [5, 0.8, 7.54, 5.72, 7.03]
+  "M5x9.53-IUB":       [5, 0.8, 7.54, 9.53, 7.03]
+  "M5x6.71-IUBB":      [5, 0.8, 8.33, 6.71, 8]
+  "M5x11.1-IUBB":      [5, 0.8, 8.33, 11.1, 8]
+  "M6x7.62-IUB":       [6, 1, 9.52, 7.62, 9.22]
+  "M6x12.7-IUB":       [6, 1, 9.52, 12.7, 9.22]
+  "M8x8.51-IUB":       [8, 1.25, 11.91, 8.51, 11.38]
+  "M8x14.27-IUB":      [8, 1.25, 11.91, 14.27, 11.38]
+  body = cylinder(d: od, h: l) at {x: 0, y: 0, z: -l}
+  ring = cut tube(od: od + 1, id: 0.94 * od, h: 0.12 * l) at {x: 0, y: 0, z: -0.62 * l}
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog heat_set_insert_spirol "Heat-set insert, SPIROL" @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf" {
+  kind:  insert
+  words: ["spirol heat set insert", "spirol insert"]
+  group: "Threaded inserts"
+  hole:  hole_d
+  depth: l + 1
+  sits:  face
+  look:  brass
+  sizes: [d, pitch, od, l, hole_d]
+  "M2x3.18-29":       [2, 0.4, 3.63, 3.18, 3.2]
+  "M2x3.99-29":       [2, 0.4, 3.63, 3.99, 3.2]
+  "M2x3.18-30":       [2, 0.4, 3.63, 3.18, 3.2]
+  "M2x3.99-30":       [2, 0.4, 3.63, 3.99, 3.2]
+  "M2x3.18-19":       [2, 0.4, 3.58, 3.18, 3.2]
+  "M2x3.99-19":       [2, 0.4, 3.63, 3.99, 3.2]
+  "M2x3.18-20":       [2, 0.4, 3.58, 3.18, 3.2]
+  "M2x3.99-20":       [2, 0.4, 3.63, 3.99, 3.2]
+  "#2-56x3.18-29":    [2.1844, 0.4536, 3.63, 3.18, 3.2]
+  "#2-56x3.99-29":    [2.1844, 0.4536, 3.63, 3.99, 3.2]
+  "#2-56x3.18-30":    [2.1844, 0.4536, 3.63, 3.18, 3.2]
+  "#2-56x3.99-30":    [2.1844, 0.4536, 3.63, 3.99, 3.2]
+  "#2-56x3.18-19":    [2.1844, 0.4536, 3.58, 3.18, 3.2]
+  "#2-56x3.99-19":    [2.1844, 0.4536, 3.63, 3.99, 3.2]
+  "#2-56x3.18-20":    [2.1844, 0.4536, 3.58, 3.18, 3.2]
+  "#2-56x3.99-20":    [2.1844, 0.4536, 3.63, 3.99, 3.2]
+  "M2.5x3.56-29":     [2.5, 0.45, 4.75, 3.56, 3.99]
+  "M2.5x5.74-29":     [2.5, 0.45, 4.75, 5.74, 3.99]
+  "M2.5x3.56-30":     [2.5, 0.45, 4.75, 3.56, 3.99]
+  "M2.5x5.74-30":     [2.5, 0.45, 4.75, 5.74, 3.99]
+  "M2.5x3.56-19":     [2.5, 0.45, 4.62, 3.56, 3.99]
+  "M2.5x5.74-19":     [2.5, 0.45, 4.75, 5.74, 3.99]
+  "M2.5x3.56-20":     [2.5, 0.45, 4.62, 3.56, 3.99]
+  "M2.5x5.74-20":     [2.5, 0.45, 4.75, 5.74, 3.99]
+  "M3x3.56-29":       [3, 0.5, 4.75, 3.56, 3.99]
+  "M3x5.74-29":       [3, 0.5, 4.75, 5.74, 3.99]
+  "M3x3.56-30":       [3, 0.5, 4.75, 3.56, 3.99]
+  "M3x5.74-30":       [3, 0.5, 4.75, 5.74, 3.99]
+  "M3x3.56-19":       [3, 0.5, 4.62, 3.56, 3.99]
+  "M3x5.74-19":       [3, 0.5, 4.75, 5.74, 3.99]
+  "M3x3.56-20":       [3, 0.5, 4.62, 3.56, 3.99]
+  "M3x5.74-20":       [3, 0.5, 4.75, 5.74, 3.99]
+  "#4-40x3.56-29":    [2.8448, 0.635, 4.75, 3.56, 3.99]
+  "#4-40x5.74-29":    [2.8448, 0.635, 4.75, 5.74, 3.99]
+  "#4-40x3.56-30":    [2.8448, 0.635, 4.75, 3.56, 3.99]
+  "#4-40x5.74-30":    [2.8448, 0.635, 4.75, 5.74, 3.99]
+  "#4-40x3.56-19":    [2.8448, 0.635, 4.62, 3.56, 3.99]
+  "#4-40x5.74-19":    [2.8448, 0.635, 4.75, 5.74, 3.99]
+  "#4-40x3.56-20":    [2.8448, 0.635, 4.62, 3.56, 3.99]
+  "#4-40x5.74-20":    [2.8448, 0.635, 4.75, 5.74, 3.99]
+  "M3.5x3.81-29":     [3.5, 0.6, 5.54, 3.81, 4.78]
+  "M3.5x7.14-29":     [3.5, 0.6, 5.54, 7.14, 4.78]
+  "M3.5x3.81-30":     [3.5, 0.6, 5.54, 3.81, 4.78]
+  "M3.5x7.14-30":     [3.5, 0.6, 5.54, 7.14, 4.78]
+  "M3.5x3.81-19":     [3.5, 0.6, 5.41, 3.81, 4.78]
+  "M3.5x7.14-19":     [3.5, 0.6, 5.54, 7.14, 4.78]
+  "M3.5x3.81-20":     [3.5, 0.6, 5.41, 3.81, 4.78]
+  "M3.5x7.14-20":     [3.5, 0.6, 5.54, 7.14, 4.78]
+  "#6-32x3.81-29":    [3.5052, 0.7937, 5.54, 3.81, 4.78]
+  "#6-32x7.14-29":    [3.5052, 0.7937, 5.54, 7.14, 4.78]
+  "#6-32x3.81-30":    [3.5052, 0.7937, 5.54, 3.81, 4.78]
+  "#6-32x7.14-30":    [3.5052, 0.7937, 5.54, 7.14, 4.78]
+  "#6-32x3.81-19":    [3.5052, 0.7937, 5.41, 3.81, 4.78]
+  "#6-32x7.14-19":    [3.5052, 0.7937, 5.54, 7.14, 4.78]
+  "#6-32x3.81-20":    [3.5052, 0.7937, 5.41, 3.81, 4.78]
+  "#6-32x7.14-20":    [3.5052, 0.7937, 5.54, 7.14, 4.78]
+  "M4x4.7-29":        [4, 0.7, 6.38, 4.7, 5.61]
+  "M4x8.15-29":       [4, 0.7, 6.38, 8.15, 5.61]
+  "M4x4.7-30":        [4, 0.7, 6.38, 4.7, 5.61]
+  "M4x8.15-30":       [4, 0.7, 6.38, 8.15, 5.61]
+  "M4x4.7-19":        [4, 0.7, 6.25, 4.7, 5.61]
+  "M4x8.15-19":       [4, 0.7, 6.38, 8.15, 5.61]
+  "M4x4.7-20":        [4, 0.7, 6.25, 4.7, 5.61]
+  "M4x8.15-20":       [4, 0.7, 6.38, 8.15, 5.61]
+  "#8-32x4.7-29":     [4.1656, 0.7937, 6.38, 4.7, 5.61]
+  "#8-32x8.15-29":    [4.1656, 0.7937, 6.38, 8.15, 5.61]
+  "#8-32x4.7-30":     [4.1656, 0.7937, 6.38, 4.7, 5.61]
+  "#8-32x8.15-30":    [4.1656, 0.7937, 6.38, 8.15, 5.61]
+  "#8-32x4.7-19":     [4.1656, 0.7937, 6.25, 4.7, 5.61]
+  "#8-32x8.15-19":    [4.1656, 0.7937, 6.38, 8.15, 5.61]
+  "#8-32x4.7-20":     [4.1656, 0.7937, 6.25, 4.7, 5.61]
+  "#8-32x8.15-20":    [4.1656, 0.7937, 6.38, 8.15, 5.61]
+  "M5x6.35-29":       [5, 0.8, 7.16, 6.35, 6.4]
+  "M5x9.53-29":       [5, 0.8, 7.16, 9.53, 6.4]
+  "M5x6.35-30":       [5, 0.8, 7.16, 6.35, 6.4]
+  "M5x9.53-30":       [5, 0.8, 7.16, 9.53, 6.4]
+  "M5x6.35-19":       [5, 0.8, 7.04, 6.35, 6.4]
+  "M5x9.53-19":       [5, 0.8, 7.16, 9.53, 6.4]
+  "M5x6.35-20":       [5, 0.8, 7.04, 6.35, 6.4]
+  "M5x9.53-20":       [5, 0.8, 7.16, 9.53, 6.4]
+  "#10-24x6.35-29":   [4.826, 1.0583, 7.16, 6.35, 6.4]
+  "#10-24x9.53-29":   [4.826, 1.0583, 7.16, 9.53, 6.4]
+  "#10-24x6.35-30":   [4.826, 1.0583, 7.16, 6.35, 6.4]
+  "#10-24x9.53-30":   [4.826, 1.0583, 7.16, 9.53, 6.4]
+  "#10-24x6.35-19":   [4.826, 1.0583, 7.04, 6.35, 6.4]
+  "#10-24x9.53-19":   [4.826, 1.0583, 7.16, 9.53, 6.4]
+  "#10-24x6.35-20":   [4.826, 1.0583, 7.04, 6.35, 6.4]
+  "#10-24x9.53-20":   [4.826, 1.0583, 7.16, 9.53, 6.4]
+  "#10-32x6.35-29":   [4.826, 0.7937, 7.16, 6.35, 6.4]
+  "#10-32x9.53-29":   [4.826, 0.7937, 7.16, 9.53, 6.4]
+  "#10-32x6.35-30":   [4.826, 0.7937, 7.16, 6.35, 6.4]
+  "#10-32x9.53-30":   [4.826, 0.7937, 7.16, 9.53, 6.4]
+  "#10-32x6.35-19":   [4.826, 0.7937, 7.04, 6.35, 6.4]
+  "#10-32x9.53-19":   [4.826, 0.7937, 7.16, 9.53, 6.4]
+  "#10-32x6.35-20":   [4.826, 0.7937, 7.04, 6.35, 6.4]
+  "#10-32x9.53-20":   [4.826, 0.7937, 7.16, 9.53, 6.4]
+  "M6x7.92-29":       [6, 1, 8.76, 7.92, 8]
+  "M6x12.7-29":       [6, 1, 8.76, 12.7, 8]
+  "M6x7.92-30":       [6, 1, 8.76, 7.92, 8]
+  "M6x12.7-30":       [6, 1, 8.76, 12.7, 8]
+  "M6x7.92-19":       [6, 1, 8.64, 7.92, 8]
+  "M6x12.7-19":       [6, 1, 8.76, 12.7, 8]
+  "M6x7.92-20":       [6, 1, 8.64, 7.92, 8]
+  "M6x12.7-20":       [6, 1, 8.76, 12.7, 8]
+  "1/4-20x7.92-29":   [6.35, 1.27, 8.76, 7.92, 8]
+  "1/4-20x12.7-29":   [6.35, 1.27, 8.76, 12.7, 8]
+  "1/4-20x7.92-30":   [6.35, 1.27, 8.76, 7.92, 8]
+  "1/4-20x12.7-30":   [6.35, 1.27, 8.76, 12.7, 8]
+  "1/4-20x7.92-19":   [6.35, 1.27, 8.64, 7.92, 8]
+  "1/4-20x12.7-19":   [6.35, 1.27, 8.76, 12.7, 8]
+  "1/4-20x7.92-20":   [6.35, 1.27, 8.64, 7.92, 8]
+  "1/4-20x12.7-20":   [6.35, 1.27, 8.76, 12.7, 8]
+  "M8x12.7-29":       [8, 1.25, 10.34, 12.7, 9.58]
+  "M8x12.7-30":       [8, 1.25, 10.34, 12.7, 9.58]
+  "M8x12.7-19":       [8, 1.25, 10.34, 12.7, 9.58]
+  "M8x12.7-20":       [8, 1.25, 10.34, 12.7, 9.58]
+  "5/16-18x12.7-29":  [7.9375, 1.4111, 10.34, 12.7, 9.58]
+  "5/16-18x12.7-30":  [7.9375, 1.4111, 10.34, 12.7, 9.58]
+  "5/16-18x12.7-19":  [7.9375, 1.4111, 10.34, 12.7, 9.58]
+  "5/16-18x12.7-20":  [7.9375, 1.4111, 10.34, 12.7, 9.58]
+  "M2x2.92-14":       [2, 0.4, 3.58, 2.92, 3.12]
+  "M2x4.78-14":       [2, 0.4, 3.58, 4.78, 3.12]
+  "#2-56x2.92-14":    [2.1844, 0.4536, 3.58, 2.92, 3.12]
+  "#2-56x4.78-14":    [2.1844, 0.4536, 3.58, 4.78, 3.12]
+  "M2.5x3.43-14":     [2.5, 0.45, 4.42, 3.43, 4.04]
+  "M2.5x5.56-14":     [2.5, 0.45, 4.42, 5.56, 4.04]
+  "#4-40x3.43-14":    [2.8448, 0.635, 4.42, 3.43, 4.04]
+  "#4-40x5.56-14":    [2.8448, 0.635, 4.42, 5.56, 4.04]
+  "M3x3.81-14":       [3, 0.5, 5.61, 3.81, 5.23]
+  "M3x6.35-14":       [3, 0.5, 5.61, 6.35, 5.23]
+  "M3.5x3.81-14":     [3.5, 0.6, 5.61, 3.81, 5.23]
+  "M3.5x6.35-14":     [3.5, 0.6, 5.61, 6.35, 5.23]
+  "#6-32x3.81-14":    [3.5052, 0.7937, 5.61, 3.81, 5.23]
+  "#6-32x6.35-14":    [3.5052, 0.7937, 5.61, 6.35, 5.23]
+  "M4x4.7-14":        [4, 0.7, 6.32, 4.7, 5.94]
+  "M4x7.92-14":       [4, 0.7, 6.32, 7.92, 5.94]
+  "#8-32x4.7-14":     [4.1656, 0.7937, 6.32, 4.7, 5.94]
+  "#8-32x7.92-14":    [4.1656, 0.7937, 6.32, 7.92, 5.94]
+  "M5x6.73-14":       [5, 0.8, 8.38, 6.73, 8]
+  "M5x11.13-14":      [5, 0.8, 8.38, 11.13, 8]
+  "M6x7.62-14":       [6, 1, 9.6, 7.62, 9.22]
+  "M6x12.7-14":       [6, 1, 9.6, 12.7, 9.22]
+  "1/4-20x7.62-14":   [6.35, 1.27, 9.6, 7.62, 9.22]
+  "1/4-20x12.7-14":   [6.35, 1.27, 9.6, 12.7, 9.22]
+  "M8x14.27-14":      [8, 1.25, 11.91, 14.27, 11.38]
+  "5/16-18x14.27-14": [7.9375, 1.4111, 11.91, 14.27, 11.38]
+  body = cylinder(d: od, h: l) at {x: 0, y: 0, z: -l}
+  ring = cut tube(od: od + 1, id: 0.94 * od, h: 0.12 * l) at {x: 0, y: 0, z: -0.62 * l}
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog press_fit_insert "Press-fit insert" {
+  kind:  insert
+  words: ["press fit insert", "press-in insert", "press insert", "expansion insert"]
+  group: "Threaded inserts"
+  hole:  (hole_min + hole_max) / 2
+  depth: l
+  sits:  face
+  note:  "where the maker gives no outside size it is drawn at the hole size"
+  look:  brass
+  sizes: [d, pitch, od, l, hole_min, hole_max]
+  "M2x3.1-002":         [2, 0.4, 3.3, 3.1, 3, 3.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2x4.2-001":         [2, 0.4, 3.3, 4.2, 3, 3.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x4.1-002":       [2.5, 0.45, 4, 4.1, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x5.2-001":       [2.5, 0.45, 4, 5.2, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x4.1-002":         [3, 0.5, 4, 4.1, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x5.2-001":         [3, 0.5, 4, 5.2, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x4.1-002":       [3.5, 0.6, 5, 4.1, 4.6, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x7-001":         [3.5, 0.6, 5, 7, 4.6, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x5.6-002":         [4, 0.7, 5.9, 5.6, 5.4, 5.9] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x8.5-001":         [4, 0.7, 5.9, 8.5, 5.4, 5.9] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x6.6-002":         [5, 0.8, 6.5, 6.6, 6, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x10.1-001":        [5, 0.8, 6.5, 10.1, 6, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x7.7-002":         [6, 1, 8.2, 7.7, 7.7, 8.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x12.3-001":        [6, 1, 8.2, 12.3, 7.7, 8.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x8.3-002":         [8, 1.25, 10.6, 8.3, 10.2, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x13.8-001":        [8, 1.25, 10.6, 13.8, 10.2, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M10x10.5-002":       [10, 1.5, 13, 10.5, 12.5, 13] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M10x16.1-001":       [10, 1.5, 13, 16.1, 12.5, 13] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M12x16.1-001":       [12, 1.75, 15.4, 16.1, 15, 15.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x4.1-004":       [2.5, 0.45, 4, 4.1, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x5.2-003":       [2.5, 0.45, 4, 5.2, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x4.1-004":         [3, 0.5, 4, 4.1, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x5.2-003":         [3, 0.5, 4, 5.2, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x4.1-004":       [3.5, 0.6, 5, 4.1, 4.6, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x7-003":         [3.5, 0.6, 5, 7, 4.6, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x5.6-004":         [4, 0.7, 5.9, 5.6, 5.4, 5.9] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x8.5-003":         [4, 0.7, 5.9, 8.5, 5.4, 5.9] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x6.6-004":         [5, 0.8, 6.5, 6.6, 6, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x10.1-003":        [5, 0.8, 6.5, 10.1, 6, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x7.7-004":         [6, 1, 8.2, 7.7, 7.7, 8.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x12.3-003":        [6, 1, 8.2, 12.3, 7.7, 8.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x10.1-004":        [8, 1.25, 10.6, 10.1, 10.2, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x13.8-003":        [8, 1.25, 10.6, 13.8, 10.2, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2x4.2-071":         [2, 0.4, 3.3, 4.2, 3, 3.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x5.2-071":       [2.5, 0.45, 4, 5.2, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x5.2-071":         [3, 0.5, 4, 5.2, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x7-071":         [3.5, 0.6, 5, 7, 4.6, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x5.6-072":         [4, 0.7, 5.9, 5.6, 5.4, 5.9] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x8.5-071":         [4, 0.7, 5.9, 8.5, 5.4, 5.9] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x6.6-072":         [5, 0.8, 6.5, 6.6, 6, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x10.1-071":        [5, 0.8, 6.5, 10.1, 6, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x7.7-072":         [6, 1, 8.2, 7.7, 7.7, 8.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x12.3-071":        [6, 1, 8.2, 12.3, 7.7, 8.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x4.1-006":         [3, 0.5, 4, 4.1, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x5.2-005":         [3, 0.5, 4, 5.2, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x4.1-006":       [3.5, 0.6, 5, 4.1, 4.6, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x7-005":         [3.5, 0.6, 5, 7, 4.6, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x5.6-006":         [4, 0.7, 5.9, 5.6, 5.4, 5.9] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x8.5-005":         [4, 0.7, 5.9, 8.5, 5.4, 5.9] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x6.6-006":         [5, 0.8, 6.5, 6.6, 6, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x10.1-005":        [5, 0.8, 6.5, 10.1, 6, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x7.7-006":         [6, 1, 8.2, 7.7, 7.7, 8.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x12.3-005":        [6, 1, 8.2, 12.3, 7.7, 8.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x10.1-006":        [8, 1.25, 10.6, 10.1, 10.2, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x13.8-005":        [8, 1.25, 10.6, 13.8, 10.2, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M1.6x2.14-073":      [1.6, 0.35, 2.5, 2.14, 2.3, 2.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2x2.14-073":        [2, 0.4, 3.3, 2.14, 3, 3.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x4.1-073":       [2.5, 0.45, 4, 4.1, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x4.1-073":         [3, 0.5, 4, 4.1, 3.7, 4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x4.1-073":       [3.5, 0.6, 5, 4.1, 4.6, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x5.6-073":         [4, 0.7, 5.9, 5.6, 5.4, 5.9] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x6.6-073":         [5, 0.8, 6.5, 6.6, 6, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x7.7-073":         [6, 1, 8.2, 7.7, 7.7, 8.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x10.1-073":        [8, 1.25, 10.6, 10.1, 10.2, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M10x10.1-073":       [10, 1.5, 13, 10.1, 12.5, 13] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x4.7752-EZ":       [3, 0.5, 4.2164, 4.7752, 3.9624, 3.9624] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M3.5x6.35-EZ":       [3.5, 0.6, 5.0546, 6.35, 4.7752, 4.7752] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M4x7.9502-EZ":       [4, 0.7, 5.842, 7.9502, 5.5626, 5.5626] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M5x9.525-EZ":        [5, 0.8, 6.6548, 9.525, 6.35, 6.35] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M6x12.7-EZ":         [6, 1, 8.2804, 12.7, 7.9502, 7.9502] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#2-56x3.9624-EZ":    [2.1844, 0.4536, 3.429, 3.9624, 3.175, 3.175] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#4-40x4.7752-EZ":    [2.8448, 0.635, 4.2164, 4.7752, 3.9624, 3.9624] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#6-32x6.35-EZ":      [3.5052, 0.7937, 5.0546, 6.35, 4.7752, 4.7752] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#8-32x7.9502-EZ":    [4.1656, 0.7937, 5.842, 7.9502, 5.5626, 5.5626] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-24x9.525-EZ":    [4.826, 1.0583, 6.6548, 9.525, 6.35, 6.35] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-32x9.525-EZ":    [4.826, 0.7937, 6.6548, 9.525, 6.35, 6.35] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "1/4-20x12.7-EZ":     [6.35, 1.27, 8.2804, 12.7, 7.9502, 7.9502] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "5/16-18x14.3002-EZ": [7.9375, 1.4111, 9.8806, 14.3002, 9.525, 9.525] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "3/8-16x15.875-EZ":   [9.525, 1.5875, 11.4554, 15.875, 11.1252, 11.1252] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M2x3.18-50":         [2, 0.4, 3.4, 3.18, 3.15, 3.15] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M2x3.18-51":         [2, 0.4, 3.4, 3.18, 3.15, 3.15] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#2-56x3.18-50":      [2.1844, 0.4536, 3.4, 3.18, 3.15, 3.15] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#2-56x3.18-51":      [2.1844, 0.4536, 3.4, 3.18, 3.15, 3.15] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M2.5x3.56-50":       [2.5, 0.45, 4.19, 3.56, 3.94, 3.94] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M2.5x3.56-51":       [2.5, 0.45, 4.19, 3.56, 3.94, 3.94] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M3x3.56-50":         [3, 0.5, 4.19, 3.56, 3.94, 3.94] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M3x3.56-51":         [3, 0.5, 4.19, 3.56, 3.94, 3.94] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#4-40x3.56-50":      [2.8448, 0.635, 4.19, 3.56, 3.94, 3.94] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#4-40x3.56-51":      [2.8448, 0.635, 4.19, 3.56, 3.94, 3.94] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M3.5x3.81-50":       [3.5, 0.6, 4.98, 3.81, 4.72, 4.72] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M3.5x3.81-51":       [3.5, 0.6, 4.98, 3.81, 4.72, 4.72] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#6-32x3.81-50":      [3.5052, 0.7937, 4.98, 3.81, 4.72, 4.72] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#6-32x3.81-51":      [3.5052, 0.7937, 4.98, 3.81, 4.72, 4.72] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M4x4.7-50":          [4, 0.7, 5.77, 4.7, 5.51, 5.51] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M4x4.7-51":          [4, 0.7, 5.77, 4.7, 5.51, 5.51] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#8-32x4.7-50":       [4.1656, 0.7937, 5.77, 4.7, 5.51, 5.51] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#8-32x4.7-51":       [4.1656, 0.7937, 5.77, 4.7, 5.51, 5.51] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M5x6.35-50":         [5, 0.8, 6.58, 6.35, 6.32, 6.32] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M5x6.35-51":         [5, 0.8, 6.58, 6.35, 6.32, 6.32] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#10-24x6.35-50":     [4.826, 1.0583, 6.58, 6.35, 6.32, 6.32] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#10-24x6.35-51":     [4.826, 1.0583, 6.58, 6.35, 6.32, 6.32] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#10-32x6.35-50":     [4.826, 0.7937, 6.58, 6.35, 6.32, 6.32] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#10-32x6.35-51":     [4.826, 0.7937, 6.58, 6.35, 6.32, 6.32] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M6x7.92-50":         [6, 1, 8.15, 7.92, 7.9, 7.9] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M6x7.92-51":         [6, 1, 8.15, 7.92, 7.9, 7.9] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "1/4-20x7.92-50":     [6.35, 1.27, 8.15, 7.92, 7.9, 7.9] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "1/4-20x7.92-51":     [6.35, 1.27, 8.15, 7.92, 7.9, 7.9] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M8x9.53-50":         [8, 1.25, 9.75, 9.53, 9.5, 9.5] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M8x9.53-51":         [8, 1.25, 9.75, 9.53, 9.5, 9.5] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "5/16-18x9.53-50":    [7.9375, 1.4111, 9.75, 9.53, 9.5, 9.5] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "5/16-18x9.53-51":    [7.9375, 1.4111, 9.75, 9.53, 9.5, 9.5] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  body = cylinder(d: od, h: l) at {x: 0, y: 0, z: -l}
+  ring = cut tube(od: od + 1, id: 0.94 * od, h: 0.12 * l) at {x: 0, y: 0, z: -0.62 * l}
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog self_tapping_insert "Self-tapping insert" {
+  kind:  insert
+  words: ["self tapping insert", "self-tapping insert", "ensat", "trisert", "screw in insert"]
+  group: "Threaded inserts"
+  hole:  (hole_min + hole_max) / 2
+  depth: l
+  sits:  face
+  look:  brass
+  sizes: [d, pitch, od, l, hole_min, hole_max]
+  "M2x4-145":        [2, 0.4, 3.5, 4, 3.1, 3.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x4-145":      [2.5, 0.45, 4.33, 4, 3.8, 4.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x4-145":        [3, 0.5, 4.73, 4, 4.1, 4.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x5-145":      [3.5, 0.6, 5.52, 5, 5, 5.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x5.6-145":      [4, 0.7, 6.31, 5.6, 5.8, 6.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x6.4-145":      [5, 0.8, 7.5, 6.4, 6.9, 7.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x7.9-145":      [6, 1, 8.69, 7.9, 8, 8.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x9.5-145":      [8, 1.25, 11.06, 9.5, 10.1, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M10x12-145":      [10, 1.5, 13.95, 12, 13, 13.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2x4.8-136":      [2, 0.4, 3.5, 4.8, 3.1, 3.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x5.25-136":   [2.5, 0.45, 4.33, 5.25, 3.8, 4.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x5.25-136":     [3, 0.5, 4.73, 5.25, 4.1, 4.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x6.2-136":    [3.5, 0.6, 5.52, 6.2, 5, 5.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x7.1-136":      [4, 0.7, 6.31, 7.1, 5.8, 6.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x8.4-136":      [5, 0.8, 7.5, 8.4, 6.9, 7.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x9.8-136":      [6, 1, 8.69, 9.8, 8, 8.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x12.4-136":     [8, 1.25, 11.06, 12.4, 10.1, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M10x16-136":      [10, 1.5, 13.95, 16, 13, 13.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x6.25-137":   [2.5, 0.45, 4.33, 6.25, 3.8, 4.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x6.25-137":     [3, 0.5, 4.73, 6.25, 4.1, 4.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x7.3-137":    [3.5, 0.6, 5.52, 7.3, 5, 5.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x8.4-137":      [4, 0.7, 6.31, 8.4, 5.8, 6.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x10-137":       [5, 0.8, 7.5, 10, 6.9, 7.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x12-137":       [6, 1, 8.69, 12, 8, 8.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x4-345":      [2.5, 0.45, 4.33, 4, 3.8, 4.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x4-345":        [3, 0.5, 4.73, 4, 4.1, 4.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x5-345":      [3.5, 0.6, 5.52, 5, 5, 5.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x5.6-345":      [4, 0.7, 6.31, 5.6, 5.8, 6.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x6.4-345":      [5, 0.8, 7.5, 6.4, 6.9, 7.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x7.9-345":      [6, 1, 8.69, 7.9, 8, 8.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x7.5-345":      [8, 1.25, 11.06, 7.5, 10.1, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M10x12-345":      [10, 1.5, 13.95, 12, 13, 13.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2.5x5.25-336":   [2.5, 0.45, 4.33, 5.25, 3.8, 4.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x5.25-336":     [3, 0.5, 4.73, 5.25, 4.1, 4.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x6.2-336":    [3.5, 0.6, 5.52, 6.2, 5, 5.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x7.1-336":      [4, 0.7, 6.31, 7.1, 5.8, 6.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x8.4-336":      [5, 0.8, 7.5, 8.4, 6.9, 7.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x9.8-336":      [6, 1, 8.69, 9.8, 8, 8.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x12.4-336":     [8, 1.25, 11.06, 12.4, 10.1, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M10x16-336":      [10, 1.5, 13.95, 16, 13, 13.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x6.25-237":     [3, 0.5, 4.73, 6.25, 4.1, 4.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x8.4-237":      [4, 0.7, 6.31, 8.4, 5.8, 6.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x10-237":       [5, 0.8, 7.5, 10, 6.9, 7.2] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x12-237":       [6, 1, 8.69, 12, 8, 8.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x14-237":       [8, 1.25, 11.06, 14, 10.1, 10.6] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x7.9-245":      [6, 1, 8.69, 7.9, 8, 8.4] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M2x6-302":        [2, 0.4, 4.5, 6, 4.1, 4.1] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M2.5x6-302":      [2.5, 0.45, 4.5, 6, 4.1, 4.1] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M3x6-302":        [3, 0.5, 5, 6, 4.6, 4.6] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M3.5x8-302":      [3.5, 0.6, 6, 8, 5.4, 5.4] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M4x8-302":        [4, 0.7, 6.5, 8, 5.9, 6] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M5x10-302":       [5, 0.8, 8, 10, 7.2, 7.3] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M6x12-302":       [6, 1, 9, 12, 8.2, 8.3] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M6x14-302":       [6, 1, 10, 14, 8.8, 9] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M8x15-302":       [8, 1.25, 12, 15, 10.8, 11] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M10x18-302":      [10, 1.5, 14, 18, 12.8, 13] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M12x22-302":      [12, 1.75, 16, 22, 14.8, 15] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M3x6-303":        [3, 0.5, 4.5, 6, 4, 4.1] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M3.5x6-303":      [3.5, 0.6, 5, 6, 4.5, 4.6] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M4x6-303":        [4, 0.7, 6, 6, 5.3, 5.4] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M5x8-303":        [5, 0.8, 7, 8, 6.3, 6.4] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M6x10-303":       [6, 1, 8, 10, 7.1, 7.2] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M8x12-303":       [8, 1.25, 10, 12, 8.6, 8.8] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M10x15-303":      [10, 1.5, 12, 15, 10.6, 10.8] @"https://www.chemical-concepts.com/wp-content/uploads/2022/09/Catalogo_ENSAT_ING_2-definitivo.pdf"
+  "M3x6.35-10":      [3, 0.5, 4.78, 6.35, 4.29, 4.29] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#4-40x6.35-10":   [2.8448, 0.635, 4.78, 6.35, 4.29, 4.29] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M3.5x7.14-10":    [3.5, 0.6, 5.56, 7.14, 5.05, 5.05] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#6-32x7.14-10":   [3.5052, 0.7937, 5.56, 7.14, 5.05, 5.05] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M4x7.92-10":      [4, 0.7, 6.35, 7.92, 5.79, 5.79] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#8-32x7.92-10":   [4.1656, 0.7937, 6.35, 7.92, 5.79, 5.79] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M5x9.53-10":      [5, 0.8, 7.14, 9.53, 6.35, 6.35] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#10-24x9.53-10":  [4.826, 1.0583, 7.14, 9.53, 6.35, 6.35] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "#10-32x9.53-10":  [4.826, 0.7937, 7.14, 9.53, 6.35, 6.35] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "M6x11.13-10":     [6, 1, 8.74, 11.13, 7.92, 7.92] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  "1/4-20x11.13-10": [6.35, 1.27, 8.74, 11.13, 7.92, 7.92] @"https://uk.spirol.com/assets/files/ins-threaded-inserts-design-guide-uk.pdf"
+  body = cylinder(d: od, h: l) at {x: 0, y: 0, z: -l}
+  ring = cut tube(od: od + 1, id: 0.94 * od, h: 0.12 * l) at {x: 0, y: 0, z: -0.62 * l}
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog wood_insert "Wood insert" {
+  kind:  insert
+  words: ["wood insert", "threaded wood insert", "screw in wood insert", "rampa insert"]
+  group: "Threaded inserts"
+  hole:  (hole_min + hole_max) / 2
+  depth: l
+  sits:  face
+  note:  "where the maker gives no outside size it is drawn at the hole size"
+  look:  brass
+  sizes: [d, pitch, od, l, hole_min, hole_max]
+  "M2.5x8-040":           [2.5, 0.45, 5.5, 8, 4.25, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x8-040":             [3, 0.5, 5.5, 8, 4.25, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3.5x8.5-040":         [3.5, 0.6, 6.3, 8.5, 5, 5.75] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x9-040":             [4, 0.7, 7.1, 9, 5.7, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x10-040":            [5, 0.8, 8.7, 10, 7.2, 8.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x12-040":            [6, 1, 10, 12, 8.4, 9.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x16-040":            [8, 1.25, 12, 16, 10.4, 11.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x9-240":             [3, 0.5, 5.5, 9, 4.25, 5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M4x11-240":            [4, 0.7, 7.1, 11, 5.7, 6.5] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M5x12-240":            [5, 0.8, 8.7, 12, 7.2, 8.1] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M6x16-240":            [6, 1, 10, 16, 8.4, 9.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M8x20-240":            [8, 1.25, 12, 20, 10.4, 11.3] @"https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf"
+  "M3x9.525-EZ400":       [3, 0.5, 6.7469, 9.525, 6.7469, 6.7469] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M4x9.525-EZ400":       [4, 0.7, 6.7469, 9.525, 6.7469, 6.7469] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M5x12.7-EZ400":        [5, 0.8, 9.9219, 12.7, 9.9219, 9.9219] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M6x12.7-EZ400":        [6, 1, 9.9219, 12.7, 9.9219, 9.9219] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M8x15.875-EZ400":      [8, 1.25, 13.0969, 15.875, 13.0969, 13.0969] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M10x15.875-EZ400":     [10, 1.5, 13.0969, 15.875, 13.0969, 13.0969] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#4-40x9.525-EZ400":    [2.8448, 0.635, 6.7469, 9.525, 6.7469, 6.7469] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#6-32x9.525-EZ400":    [3.5052, 0.7937, 6.7469, 9.525, 6.7469, 6.7469] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#8-32x9.525-EZ400":    [4.1656, 0.7937, 6.7469, 9.525, 6.7469, 6.7469] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-24x12.7-EZ400":    [4.826, 1.0583, 9.9219, 12.7, 9.9219, 9.9219] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-32x12.7-EZ400":    [4.826, 0.7937, 9.9219, 12.7, 9.9219, 9.9219] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "1/4-20x12.7-EZ400":    [6.35, 1.27, 9.9219, 12.7, 9.9219, 9.9219] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "1/4-20x19.05-EZ400":   [6.35, 1.27, 9.9219, 19.05, 9.9219, 9.9219] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "5/16-18x15.875-EZ400": [7.9375, 1.4111, 13.0969, 15.875, 13.0969, 13.0969] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "3/8-16x15.875-EZ400":  [9.525, 1.5875, 13.0969, 15.875, 13.0969, 13.0969] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M4x10-EZ800407":       [4, 0.7, 5.9531, 10, 5.9531, 5.9531] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M4x10-EZ900407F":      [4, 0.7, 5.9531, 10, 5.9531, 5.9531] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M6x13-EZ800610":       [6, 1, 9.1281, 13, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M6x13-EZ900610F":      [6, 1, 9.1281, 13, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M6x20-EZ800610":       [6, 1, 9.1281, 20, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M6x20-EZ900610F":      [6, 1, 9.1281, 20, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M8x13-EZ808125":       [8, 1.25, 11.1125, 13, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M8x13-EZ908125F":      [8, 1.25, 11.1125, 13, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M8x20-EZ808125":       [8, 1.25, 11.1125, 20, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M8x20-EZ908125F":      [8, 1.25, 11.1125, 20, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#8-32x10-EZ800832":    [4.1656, 0.7937, 5.9531, 10, 5.9531, 5.9531] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#8-32x10-EZ900832F":   [4.1656, 0.7937, 5.9531, 10, 5.9531, 5.9531] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-24x10-EZ801024":   [4.826, 1.0583, 7.1437, 10, 7.1437, 7.1437] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-24x10-EZ901024F":  [4.826, 1.0583, 7.1437, 10, 7.1437, 7.1437] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-24x13-EZ801024":   [4.826, 1.0583, 7.1437, 13, 7.1437, 7.1437] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-24x13-EZ901024F":  [4.826, 1.0583, 7.1437, 13, 7.1437, 7.1437] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-32x10-EZ801032":   [4.826, 0.7937, 7.1437, 10, 7.1437, 7.1437] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-32x10-EZ901032F":  [4.826, 0.7937, 7.1437, 10, 7.1437, 7.1437] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-32x13-EZ801032":   [4.826, 0.7937, 7.1437, 13, 7.1437, 7.1437] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "#10-32x13-EZ901032F":  [4.826, 0.7937, 7.1437, 13, 7.1437, 7.1437] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "1/4-20x10-EZ801420":   [6.35, 1.27, 9.1281, 10, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "1/4-20x10-EZ901420F":  [6.35, 1.27, 9.1281, 10, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "1/4-20x13-EZ801420":   [6.35, 1.27, 9.1281, 13, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "1/4-20x13-EZ901420F":  [6.35, 1.27, 9.1281, 13, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "1/4-20x20-EZ801420":   [6.35, 1.27, 9.1281, 20, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "1/4-20x20-EZ901420F":  [6.35, 1.27, 9.1281, 20, 9.1281, 9.1281] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "5/16-18x13-EZ851618":  [7.9375, 1.4111, 11.1125, 13, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "5/16-18x13-EZ951618F": [7.9375, 1.4111, 11.1125, 13, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "5/16-18x20-EZ851618":  [7.9375, 1.4111, 11.1125, 20, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "5/16-18x20-EZ951618F": [7.9375, 1.4111, 11.1125, 20, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "5/16-18x25-EZ851618":  [7.9375, 1.4111, 11.1125, 25, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "5/16-18x25-EZ951618F": [7.9375, 1.4111, 11.1125, 25, 11.1125, 11.1125] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M10x13-EZ901050F":     [10, 1.5, 11.9062, 13, 11.9062, 11.9062] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "M10x25-EZ901050F":     [10, 1.5, 11.9062, 25, 11.9062, 11.9062] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "3/8-16x13-EZ903816F":  [9.525, 1.5875, 11.9062, 13, 11.9062, 11.9062] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  "3/8-16x20-EZ903816F":  [9.525, 1.5875, 11.9062, 20, 11.9062, 11.9062] @"https://www.ezlok.com/assets/documents/EZ-LOKBrochure_2023.pdf"
+  body = cylinder(d: od, h: l) at {x: 0, y: 0, z: -l}
+  ring = cut tube(od: od + 1, id: 0.94 * od, h: 0.12 * l) at {x: 0, y: 0, z: -0.62 * l}
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog dowel_pin(l: 20) "Dowel pin, hardened" @"ISO 8734:1997, table 1; https://cdn.standards.iteh.ai/samples/20002/ba95529de6a64437ac7454e14dbd2ef6/ISO-8734-1997.pdf" {
+  kind:  pin
+  words: ["dowel pin", "dowel", "locating pin", "hardened dowel pin"]
+  group: "Pins and clips"
+  hole:  d
+  look:  steel
+  usual: "3"
+  sizes: [d, ends_c, l_min]
+  "1":   [1, 0.2, 3]
+  "1.5": [1.5, 0.3, 4]
+  "2":   [2, 0.35, 5]
+  "2.5": [2.5, 0.4, 6]
+  "3":   [3, 0.5, 8]
+  "4":   [4, 0.63, 10]
+  "5":   [5, 0.8, 12]
+  "6":   [6, 1.2, 14]
+  "8":   [8, 1.6, 18]
+  "10":  [10, 2, none]
+  "12":  [12, 2.5, none]
+  "16":  [16, 3, none]
+  "20":  [20, 3.5, none]
+  body = cylinder(d: d, h: l)
+  ends = chamfer [body.top.edges, body.bottom.edges] min(ends_c, 0.3 * d)
+}
+
+catalog dowel_pin_soft(l: 20) "Dowel pin, unhardened" @"ISO 2338:1997, table 1; https://cdn.standards.iteh.ai/samples/20001/5b26cece48c448b782c0de1eccb5b16c/ISO-2338-1997.pdf" {
+  kind:  pin
+  words: ["soft dowel pin", "unhardened dowel pin", "parallel pin"]
+  group: "Pins and clips"
+  hole:  d
+  look:  steel
+  sizes: [d, ends_c, l_min, l_max]
+  "0.6": [0.6, 0.12, 2, 6]
+  "0.8": [0.8, 0.16, 2, 8]
+  "1":   [1, 0.2, 4, 10]
+  "1.2": [1.2, 0.25, 4, 12]
+  "1.5": [1.5, 0.3, 4, 16]
+  "2":   [2, 0.35, 6, 20]
+  "2.5": [2.5, 0.4, 6, 24]
+  "3":   [3, 0.5, 8, 30]
+  "4":   [4, 0.63, 8, 40]
+  "5":   [5, 0.8, 10, 50]
+  "6":   [6, 1.2, 12, 60]
+  "8":   [8, 1.6, 14, 80]
+  "10":  [10, 2, 18, 95]
+  "12":  [12, 2.5, 22, 140]
+  "16":  [16, 3, 26, 180]
+  "20":  [20, 3.5, 35, 200]
+  "25":  [25, 4, 50, 200]
+  "30":  [30, 5, 60, 200]
+  "40":  [40, 6.3, 80, 200]
+  "50":  [50, 8, 95, 200]
+  body = cylinder(d: d, h: l)
+  ends = chamfer [body.top.edges, body.bottom.edges] min(ends_c, 0.3 * d)
+}
+
+catalog dowel_pin_inch(l: 25.4) "Dowel pin, inch" @"Stanley Socket Screw Tech Manual 2024, table I-26; https://res.cloudinary.com/syndigo-sbd-ps/image/upload/q_auto/Stanley%20Engineered%20Fastening%20%28SEF%29/Public/sef-resources/library/user-manuals-and-documentation/Socket_Screw_Tech_Manual_Rev2024.pdf" {
+  kind:  pin
+  words: ["inch dowel pin"]
+  group: "Pins and clips"
+  hole:  d
+  look:  steel
+  sizes: [d, point_d]
+  "1/16in": [1.5875, 1.4732]
+  "3/32in": [2.3812, 2.2606]
+  "1/8in":  [3.175, 3.048]
+  "3/16in": [4.7625, 4.572]
+  "1/4in":  [6.35, 6.096]
+  "5/16in": [7.9375, 7.6708]
+  "3/8in":  [9.525, 9.271]
+  "7/16in": [11.1125, 10.7696]
+  "1/2in":  [12.7, 12.3444]
+  "5/8in":  [15.875, 15.5194]
+  "3/4in":  [19.05, 18.669]
+  body = cylinder(d: d, h: l)
+  ends = chamfer body.top.edges (d - point_d) / 2
+}
+
+catalog spring_pin(l: 20) "Slotted spring pin" @"ISO 8752:2009, table 1; https://cdn.standards.iteh.ai/samples/40658/df4caae79e6b4325b3bc70097ffa4274/ISO-8752-2009.pdf" {
+  kind:  pin
+  words: ["spring pin", "roll pin", "slotted spring pin", "tension pin"]
+  group: "Pins and clips"
+  hole:  d
+  look:  steel
+  sizes: [d, free_d, id, wall]
+  "1":   [1, 1.3, 0.8, 0.2]
+  "1.5": [1.5, 1.8, 1.1, 0.3]
+  "2":   [2, 2.4, 1.5, 0.4]
+  "2.5": [2.5, 2.9, 1.8, 0.5]
+  "3":   [3, 3.5, 2.1, 0.6]
+  "3.5": [3.5, 4, 2.3, 0.75]
+  "4":   [4, 4.6, 2.8, 0.8]
+  "4.5": [4.5, 5.1, 2.9, 1]
+  "5":   [5, 5.6, 3.4, 1]
+  "6":   [6, 6.7, 4, 1.2]
+  "8":   [8, 8.8, 5.5, 1.5]
+  "10":  [10, 10.8, 6.5, 2]
+  // Drawn as it sits in its hole.
+  body = tube(od: d, id: d - 2 * wall, h: l)
+  slot_ = cut box(d, 0.12 * d + 0.1, h: l) at {x: d / 2, y: 0, z: 0}
+}
+
+catalog cotter_pin(l: 25) "Cotter pin" @"ISO 1234:1997, table 1; https://cdn.standards.iteh.ai/samples/20000/20c8379e049642bc9694ccddf451fad5/ISO-1234-1997.pdf" {
+  kind:  pin
+  words: ["cotter pin", "split pin"]
+  group: "Pins and clips"
+  hole:  hole_d
+  sits:  face
+  look:  steel
+  sizes: [hole_d, d, eye_l, eye_w, bolt_over, bolt_to]
+  "0.6": [0.6, 0.5, 2, 1, 0, 2.5]
+  "0.8": [0.8, 0.7, 2.4, 1.4, 2.5, 3.5]
+  "1":   [1, 0.9, 3, 1.8, 3.5, 4.5]
+  "1.2": [1.2, 1, 3, 2, 4.5, 5.5]
+  "1.6": [1.6, 1.4, 3.2, 2.8, 5.5, 7]
+  "2":   [2, 1.8, 4, 3.6, 7, 9]
+  "2.5": [2.5, 2.3, 5, 4.6, 9, 11]
+  "3.2": [3.2, 2.9, 6.4, 5.8, 11, 14]
+  "4":   [4, 3.7, 8, 7.4, 14, 20]
+  "5":   [5, 4.6, 10, 9.2, 20, 27]
+  "6.3": [6.3, 5.9, 12.6, 11.8, 27, 39]
+  "8":   [8, 7.5, 16, 15, 39, 56]
+  "10":  [10, 9.5, 20, 19, 56, 80]
+  legs = cylinder(d: d, h: l) at {x: 0, y: 0, z: -l}
+  eye  = add slot(eye_l, eye_w, h: 0.5 * d) at {x: 0, y: 0.25 * d, z: eye_l / 2 - 0.1 * d} along -y spin 90
+  gap  = cut slot(eye_l - d, max(0.1, eye_w - d), h: d) at {x: 0, y: 0.5 * d, z: eye_l / 2 - 0.1 * d} along -y spin 90
+  split = cut box(0.06 * d, d, h: 0.9 * l) at {x: 0, y: 0, z: -l}
+}
+
+catalog clevis_pin(l: 30) "Clevis pin" @"IS 6863:2005, identical to ISO 2341:1986, table 1; https://law.resource.org/pub/in/bis/S01/is.6863.2005.pdf" {
+  kind:  pin
+  words: ["clevis pin", "headed pin"]
+  group: "Pins and clips"
+  hole:  d
+  sits:  face
+  look:  steel
+  sizes: [d, head_d, head_h, hole_d, hole_end]
+  "3":  [3, 5, 1, 0.8, 1.6]
+  "4":  [4, 6, 1, 1, 2.2]
+  "5":  [5, 8, 1.6, 1.2, 2.9]
+  "6":  [6, 10, 2, 1.6, 3.2]
+  "8":  [8, 14, 3, 2, 3.5]
+  "10": [10, 18, 4, 3.2, 4.5]
+  "12": [12, 20, 4, 3.2, 5.5]
+  "14": [14, 22, 4, 4, 6]
+  "16": [16, 25, 4.5, 4, 6]
+  "18": [18, 28, 5, 5, 7]
+  "20": [20, 30, 5, 5, 8]
+  "22": [22, 33, 5.5, 5, 8]
+  "24": [24, 36, 6, 6.3, 9]
+  head = cylinder(d: head_d, h: head_h)
+  body = add cylinder(d: d, h: l) on head.bottom
+  eye  = cut cylinder(d: hole_d, h: d + 2) at {x: 0, y: d / 2 + 1, z: hole_end - l} along -y
+}
+
+catalog retaining_ring "Retaining ring for shafts" @"DIN 471:2011-04 as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 471)" {
+  kind:  clip
+  words: ["retaining ring", "circlip", "external circlip", "snap ring", "shaft circlip", "external retaining ring"]
+  group: "Pins and clips"
+  note:  "The groove it sits in is groove_d across and groove_w wide."
+  look:  steel
+  usual: "8"
+  sizes: [d, t, free_d, groove_d, groove_w, ear, beam, ear_hole]
+  "3":  [3, 0.4, 2.7, 2.8, 0.5, 1.9, 0.8, 1]
+  "4":  [4, 0.4, 3.7, 3.8, 0.5, 2.2, 0.9, 1]
+  "5":  [5, 0.6, 4.7, 4.8, 0.7, 2.5, 1.1, 1]
+  "6":  [6, 0.7, 5.6, 5.7, 0.8, 2.7, 1.3, 1.2]
+  "7":  [7, 0.8, 6.5, 6.7, 0.9, 3.1, 1.4, 1.2]
+  "8":  [8, 0.8, 7.4, 7.6, 0.9, 3.2, 1.5, 1.2]
+  "9":  [9, 1, 8.4, 8.6, 1.1, 3.3, 1.7, 1.2]
+  "10": [10, 1, 9.3, 9.6, 1.1, 3.3, 1.8, 1.5]
+  "11": [11, 1, 10.2, 10.5, 1.1, 3.3, 1.8, 1.5]
+  "12": [12, 1, 11, 11.5, 1.1, 3.3, 1.8, 1.7]
+  "13": [13, 1, 11.9, 12.4, 1.1, 3.4, 2, 1.7]
+  "14": [14, 1, 12.9, 13.4, 1.1, 3.5, 2.1, 1.7]
+  "15": [15, 1, 13.8, 14.3, 1.1, 3.6, 2.2, 1.7]
+  "16": [16, 1, 14.7, 15.2, 1.1, 3.7, 2.2, 1.7]
+  "17": [17, 1, 15.7, 16.2, 1.1, 3.8, 2.3, 1.7]
+  "18": [18, 1.2, 16.5, 17, 1.3, 3.9, 2.4, 2]
+  "19": [19, 1.2, 17.5, 18, 1.3, 3.9, 2.5, 2]
+  "20": [20, 1.2, 18.5, 19, 1.3, 4, 2.6, 2]
+  "21": [21, 1.2, 19.5, 20, 1.3, 4.1, 2.7, 2]
+  "22": [22, 1.2, 20.5, 21, 1.3, 4.2, 2.8, 2]
+  "24": [24, 1.2, 22.2, 22.9, 1.3, 4.4, 3, 2]
+  "25": [25, 1.2, 23.2, 23.9, 1.3, 4.4, 3, 2]
+  "26": [26, 1.2, 24.2, 24.9, 1.3, 4.5, 3.1, 2]
+  "28": [28, 1.5, 25.9, 26.6, 1.6, 4.7, 3.2, 2]
+  "29": [29, 1.5, 26.9, 27.6, 1.6, 4.8, 3.4, 2]
+  "30": [30, 1.5, 27.9, 28.6, 1.6, 5, 3.5, 2]
+  "32": [32, 1.5, 29.6, 30.3, 1.6, 5.2, 3.6, 2.5]
+  "34": [34, 1.5, 31.5, 32.3, 1.6, 5.4, 3.8, 2.5]
+  "35": [35, 1.5, 32.2, 33, 1.6, 5.6, 3.9, 2.5]
+  "36": [36, 1.75, 33.2, 34, 1.85, 5.6, 4, 2.5]
+  "38": [38, 1.75, 35.2, 36, 1.85, 5.8, 4.2, 2.5]
+  "40": [40, 1.75, 36.5, 37.5, 1.85, 6, 4.4, 2.5]
+  "42": [42, 1.75, 38.5, 39.5, 1.85, 6.2, 4.5, 2.5]
+  "45": [45, 1.75, 41.5, 42.5, 1.85, 6.7, 4.7, 2.5]
+  "48": [48, 1.75, 44.5, 45.5, 1.85, 6.9, 5, 2.5]
+  "50": [50, 2, 45.8, 47, 2.15, 6.9, 5.1, 2.5]
+  "52": [52, 2, 47.8, 49, 2.15, 7, 5.2, 2.5]
+  "55": [55, 2, 50.8, 52, 2.15, 7.2, 5.4, 2.5]
+  "56": [56, 2, 51.8, 53, 2.15, 7.3, 5.5, 2.5]
+  "58": [58, 2, 53.8, 55, 2.15, 7.3, 5.6, 2.5]
+  "60": [60, 2, 55.8, 57, 2.15, 7.4, 5.8, 2.5]
+  band = tube(od: free_d + 1.7 * beam, id: free_d, h: t)
+  ears = add cylinder(d: ear * 0.8, h: t) at [{x: free_d / 2 + 0.45 * ear, y: 0.5 * ear, z: 0}, {x: free_d / 2 + 0.45 * ear, y: -0.5 * ear, z: 0}]
+  gap  = cut box(1.6 * ear, 0.25 * ear, h: t) at {x: free_d / 2 + 0.3 * ear, y: 0, z: 0}
+  holes = cut hole(d: ear_hole) on band.top at [{x: free_d / 2 + 0.45 * ear, y: 0.5 * ear}, {x: free_d / 2 + 0.45 * ear, y: -0.5 * ear}] through
+}
+
+catalog retaining_ring_bore "Retaining ring for bores" @"DIN 472:2011-10 as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 472)" {
+  kind:  clip
+  words: ["bore retaining ring", "internal circlip", "internal retaining ring", "bore circlip", "internal snap ring"]
+  group: "Pins and clips"
+  note:  "The groove it sits in is groove_d across and groove_w wide."
+  look:  steel
+  sizes: [d, t, free_d, groove_d, groove_w, ear, beam, ear_hole]
+  "8":  [8, 0.8, 8.7, 8.4, 0.9, 2.4, 1.1, 1]
+  "9":  [9, 0.8, 9.8, 9.4, 0.9, 2.5, 1.3, 1]
+  "10": [10, 1, 10.8, 10.4, 1.1, 3.2, 1.4, 1.2]
+  "11": [11, 1, 11.8, 11.4, 1.1, 3.3, 1.5, 1.2]
+  "12": [12, 1, 13, 12.5, 1.1, 3.4, 1.7, 1.5]
+  "13": [13, 1, 14.1, 13.6, 1.1, 3.6, 1.8, 1.5]
+  "14": [14, 1, 15.1, 14.6, 1.1, 3.7, 1.9, 1.7]
+  "15": [15, 1, 16.2, 15.7, 1.1, 3.7, 2, 1.7]
+  "16": [16, 1, 17.3, 16.8, 1.1, 3.8, 2, 1.7]
+  "17": [17, 1, 18.3, 17.8, 1.1, 3.9, 2.1, 1.7]
+  "18": [18, 1, 19.5, 19, 1.1, 4.1, 2.2, 2]
+  "19": [19, 1, 20.5, 20, 1.1, 4.1, 2.2, 2]
+  "20": [20, 1, 21.5, 21, 1.1, 4.2, 2.3, 2]
+  "21": [21, 1, 22.5, 22, 1.1, 4.2, 2.4, 2]
+  "22": [22, 1, 23.5, 23, 1.1, 4.2, 2.5, 2]
+  "24": [24, 1.2, 25.9, 25.2, 1.3, 4.4, 2.6, 2]
+  "25": [25, 1.2, 26.9, 26.2, 1.3, 4.5, 2.7, 2]
+  "26": [26, 1.2, 27.9, 27.2, 1.3, 4.7, 2.8, 2]
+  "28": [28, 1.2, 30.1, 29.4, 1.3, 4.8, 2.9, 2]
+  "30": [30, 1.2, 32.1, 31.4, 1.3, 4.8, 3, 2]
+  "31": [31, 1.2, 33.4, 32.7, 1.3, 5.2, 3.2, 2.5]
+  "32": [32, 1.2, 34.4, 33.7, 1.3, 5.4, 3.2, 2.5]
+  "34": [34, 1.5, 36.5, 35.7, 1.6, 5.4, 3.3, 2.5]
+  "35": [35, 1.5, 37.8, 37, 1.6, 5.4, 3.4, 2.5]
+  "36": [36, 1.5, 38.8, 38, 1.6, 5.4, 3.5, 2.5]
+  "37": [37, 1.5, 39.8, 39, 1.6, 5.5, 3.7, 2.5]
+  "38": [38, 1.5, 40.8, 40, 1.6, 5.5, 3.7, 2.5]
+  "40": [40, 1.75, 43.5, 42.5, 1.85, 5.8, 3.9, 2.5]
+  "42": [42, 1.75, 45.5, 44.5, 1.85, 5.9, 4.1, 2.5]
+  "45": [45, 1.75, 48.5, 47.5, 1.85, 6.2, 4.3, 2.5]
+  "47": [47, 1.75, 50.5, 49.5, 1.85, 6.4, 4.4, 2.5]
+  "48": [48, 1.75, 51.5, 50.5, 1.85, 6.4, 4.5, 2.5]
+  "50": [50, 2, 54.2, 53, 2.15, 6.5, 4.6, 2.5]
+  "52": [52, 2, 56.2, 55, 2.15, 6.7, 4.7, 2.5]
+  "55": [55, 2, 59.2, 58, 2.15, 6.8, 5, 2.5]
+  "56": [56, 2, 60.2, 59, 2.15, 6.8, 5.1, 2.5]
+  "58": [58, 2, 62.2, 61, 2.15, 6.9, 5.2, 2.5]
+  "60": [60, 2, 64.2, 63, 2.15, 7.3, 5.4, 2.5]
+  "62": [62, 2, 66.2, 65, 2.15, 7.3, 5.5, 2.5]
+  band = tube(od: free_d, id: free_d - 1.7 * beam, h: t)
+  ears = add cylinder(d: ear * 0.8, h: t) at [{x: free_d / 2 - 0.45 * ear, y: 0.5 * ear, z: 0}, {x: free_d / 2 - 0.45 * ear, y: -0.5 * ear, z: 0}]
+  gap  = cut box(1.6 * ear, 0.25 * ear, h: t) at {x: free_d / 2 - 0.3 * ear, y: 0, z: 0}
+  holes = cut hole(d: ear_hole) on band.top at [{x: free_d / 2 - 0.45 * ear, y: 0.5 * ear}, {x: free_d / 2 - 0.45 * ear, y: -0.5 * ear}] through
+}
+
+catalog e_clip "E-clip" @"DIN 6799 (2011-04 table) as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 6799)" {
+  kind:  clip
+  words: ["e clip", "e-clip", "e ring", "e-ring"]
+  group: "Pins and clips"
+  note:  "Named by the groove it sits in: d across and groove_w wide."
+  look:  steel
+  sizes: [d, shaft_min, shaft_max, t, mouth, od, groove_w]
+  "0.8": [0.8, 1, 1.4, 0.2, 0.58, 2.25, 0.24]
+  "1.2": [1.2, 1.4, 2, 0.3, 1.01, 3.25, 0.34]
+  "1.5": [1.5, 2, 2.5, 0.4, 1.28, 4.25, 0.44]
+  "1.9": [1.9, 2.5, 3, 0.5, 1.61, 4.8, 0.54]
+  "2.3": [2.3, 3, 4, 0.6, 1.94, 6.3, 0.64]
+  "3.2": [3.2, 4, 5, 0.6, 2.7, 7.3, 0.64]
+  "4":   [4, 5, 7, 0.7, 3.34, 9.3, 0.74]
+  "5":   [5, 6, 8, 0.7, 4.11, 11.3, 0.74]
+  "6":   [6, 7, 9, 0.7, 5.26, 12.3, 0.74]
+  "7":   [7, 8, 11, 0.9, 5.84, 14.3, 0.94]
+  "8":   [8, 9, 12, 1, 6.52, 16.3, 1.05]
+  "9":   [9, 10, 14, 1.1, 7.63, 18.8, 1.15]
+  "10":  [10, 11, 15, 1.2, 8.32, 20.4, 1.25]
+  "12":  [12, 13, 18, 1.3, 10.45, 23.4, 1.35]
+  "15":  [15, 16, 24, 1.5, 12.61, 29.4, 1.55]
+  "19":  [19, 20, 31, 1.75, 15.92, 37.6, 1.8]
+  "24":  [24, 25, 38, 2, 21.88, 44.6, 2.05]
+  "30":  [30, 32, 42, 2.5, 25.8, 52.6, 2.55]
+  body  = tube(od: od, id: 1.25 * d, h: t)
+  prongs = add box(0.48 * od - 0.4 * d, 0.3 * mouth, h: t) at [{x: -0.24 * od - 0.2 * d, y: 0, z: 0}, {x: 0, y: 0.24 * od + 0.2 * d, z: 0}, {x: 0, y: -0.24 * od - 0.2 * d, z: 0}] along +z spin outward
+  seat  = cut cylinder(d: d, h: t) at {x: 0, y: 0, z: 0}
+  opening = cut box(od / 2, mouth, h: t) at {x: od / 4 + 0.05 * od, y: 0, z: 0}
+}
+
+catalog spacer "Round spacer" @"https://www.we-online.com/en/components/products/SPARO_ROUND_PLASTIC_SPACERS" {
+  kind:  spacer
+  words: ["spacer", "round spacer", "bush spacer", "spacer tube"]
+  group: "Spacers and standoffs"
+  look:  aluminium
+  sizes: [id, od, l]
+  "2.2x4x2":   [2.2, 4, 2]
+  "2.2x4x3":   [2.2, 4, 3]
+  "2.2x4x4":   [2.2, 4, 4]
+  "2.2x4x5":   [2.2, 4, 5]
+  "2.2x4x6":   [2.2, 4, 6]
+  "2.2x4x7":   [2.2, 4, 7]
+  "2.2x4x8":   [2.2, 4, 8]
+  "2.2x4x10":  [2.2, 4, 10]
+  "2.7x5x2":   [2.7, 5, 2]
+  "2.7x5x3":   [2.7, 5, 3]
+  "2.7x5x4":   [2.7, 5, 4]
+  "2.7x5x5":   [2.7, 5, 5]
+  "2.7x5x6":   [2.7, 5, 6]
+  "2.7x5x7":   [2.7, 5, 7]
+  "2.7x5x8":   [2.7, 5, 8]
+  "2.7x5x9":   [2.7, 5, 9]
+  "2.7x5x10":  [2.7, 5, 10]
+  "2.7x5x11":  [2.7, 5, 11]
+  "2.7x5x20":  [2.7, 5, 20]
+  "3.2x6x2":   [3.2, 6, 2]
+  "3.2x6x3":   [3.2, 6, 3]
+  "3.2x6x4":   [3.2, 6, 4]
+  "3.2x6x5":   [3.2, 6, 5]
+  "3.2x6x6":   [3.2, 6, 6]
+  "3.2x6x7":   [3.2, 6, 7]
+  "3.2x6x8":   [3.2, 6, 8]
+  "3.2x6x9":   [3.2, 6, 9]
+  "3.2x6x10":  [3.2, 6, 10]
+  "3.2x6x11":  [3.2, 6, 11]
+  "3.2x6x12":  [3.2, 6, 12]
+  "3.2x6x13":  [3.2, 6, 13]
+  "3.2x6x14":  [3.2, 6, 14]
+  "3.2x6x15":  [3.2, 6, 15]
+  "3.2x6x16":  [3.2, 6, 16]
+  "3.2x6x17":  [3.2, 6, 17]
+  "3.2x6x18":  [3.2, 6, 18]
+  "3.2x6x20":  [3.2, 6, 20]
+  "4.2x8x2":   [4.2, 8, 2]
+  "4.2x8x3":   [4.2, 8, 3]
+  "4.2x8x4":   [4.2, 8, 4]
+  "4.2x8x5":   [4.2, 8, 5]
+  "4.2x8x6":   [4.2, 8, 6]
+  "4.2x8x7":   [4.2, 8, 7]
+  "4.2x8x8":   [4.2, 8, 8]
+  "4.2x8x9":   [4.2, 8, 9]
+  "4.2x8x10":  [4.2, 8, 10]
+  "4.2x8x11":  [4.2, 8, 11]
+  "4.2x8x12":  [4.2, 8, 12]
+  "4.2x8x14":  [4.2, 8, 14]
+  "4.2x8x15":  [4.2, 8, 15]
+  "4.2x8x18":  [4.2, 8, 18]
+  "4.2x8x20":  [4.2, 8, 20]
+  "5.2x10x2":  [5.2, 10, 2]
+  "5.2x10x3":  [5.2, 10, 3]
+  "5.2x10x5":  [5.2, 10, 5]
+  "5.2x10x6":  [5.2, 10, 6]
+  "5.2x10x8":  [5.2, 10, 8]
+  "5.2x10x10": [5.2, 10, 10]
+  "5.2x10x15": [5.2, 10, 15]
+  "5.2x10x20": [5.2, 10, 20]
+  body = tube(od: od, id: id, h: l)
+}
+
+catalog standoff "Hex standoff, female-female" @"maker data sheets, per row" {
+  kind:  standoff
+  words: ["standoff", "hex standoff", "female standoff", "threaded standoff", "pcb standoff", "hex spacer"]
+  group: "Spacers and standoffs"
+  look:  brass
+  sizes: [d, pitch, flats, l]
+  "M2.5x5":  [2.5, 0.45, 5, 5] @"https://www.we-online.com/components/products/datasheet/970050151.pdf"
+  "M2.5x10": [2.5, 0.45, 5, 10] @"https://www.we-online.com/components/products/datasheet/970100151.pdf"
+  "M3x6":    [3, 0.5, 5.5, 6] @"https://www.we-online.com/components/products/datasheet/970060321.pdf"
+  "M3x10":   [3, 0.5, 5.5, 10] @"https://www.we-online.com/components/products/datasheet/970100321.pdf"
+  "M3x20":   [3, 0.5, 5.5, 20] @"https://www.we-online.com/components/products/datasheet/970200321.pdf"
+  "M4x5":    [4, 0.7, 7, 5] @"https://www.we-online.com/components/products/datasheet/970050471.pdf"
+  "M4x10":   [4, 0.7, 7, 10] @"https://www.we-online.com/components/products/datasheet/970100471.pdf"
+  "M4x20":   [4, 0.7, 7, 20] @"https://www.we-online.com/components/products/datasheet/970200471.pdf"
+  "M5x20":   [5, 0.8, 8, 20] @"https://www.we-online.com/components/products/datasheet/970200581.pdf"
+  "M6x10":   [6, 1, 10, 10] @"https://www.we-online.com/components/products/datasheet/970100611.pdf"
+  body = hex(af: flats, h: l)
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog standoff_male "Hex standoff, male-female" @"maker data sheets, per row" {
+  kind:  standoff
+  words: ["male standoff", "male female standoff", "m-f standoff"]
+  group: "Spacers and standoffs"
+  look:  brass
+  sizes: [d, pitch, flats, l, thread_in, stud]
+  "M2.5x10": [2.5, 0.45, 5, 10, 6, 6] @"https://www.we-online.com/components/products/datasheet/971100151.pdf"
+  "M3x5":    [3, 0.5, 5.5, 5, 3, 6] @"https://www.we-online.com/components/products/datasheet/971050321.pdf"
+  "M3x10":   [3, 0.5, 5.5, 10, 6, 6] @"https://www.we-online.com/components/products/datasheet/971100321.pdf"
+  "M3x27":   [3, 0.5, 5.5, 27, 10, 6] @"https://www.we-online.com/components/products/datasheet/971270321.pdf"
+  "M4x10":   [4, 0.7, 7, 10, 6, 8] @"https://www.we-online.com/components/products/datasheet/971100471.pdf"
+  "M5x20":   [5, 0.8, 8, 20, 10, 10] @"https://www.we-online.com/components/products/datasheet/971200581.pdf"
+  body = hex(af: flats, h: l)
+  bore = cut hole(d: d, depth: min(thread_in, l - 0.5)) on body.top
+  screw = add cylinder(d: d, h: stud) on body.bottom
+}
+
+catalog blind_rivet "Blind rivet" @"ISO 15977:2002, tables 1 and 2; https://cdn.standards.iteh.ai/samples/29619/49f14fd35d504f5eb7f34d3fa5cff250/ISO-15977-2002.pdf" {
+  kind:  rivet
+  words: ["blind rivet", "pop rivet", "rivet"]
+  group: "Rivets"
+  hole:  hole_max
+  sits:  face
+  look:  {head: aluminium, body: aluminium, mandrel: steel}
+  sizes: [d, l, grip_min, grip_max, head_d, head_h, pin_d, pin_l, hole_max]
+  "2.4x4":  [2.4, 4, 0.5, 2, 5, 1, 1.55, 25, 2.6]
+  "2.4x6":  [2.4, 6, 2, 4, 5, 1, 1.55, 25, 2.6]
+  "2.4x8":  [2.4, 8, 4, 6, 5, 1, 1.55, 25, 2.6]
+  "2.4x10": [2.4, 10, 6, 8, 5, 1, 1.55, 25, 2.6]
+  "2.4x12": [2.4, 12, 8, 9.5, 5, 1, 1.55, 25, 2.6]
+  "3x4":    [3, 4, 0.5, 1.5, 6.3, 1.3, 2, 25, 3.2]
+  "3x6":    [3, 6, 1.5, 3.5, 6.3, 1.3, 2, 25, 3.2]
+  "3x8":    [3, 8, 3.5, 5, 6.3, 1.3, 2, 25, 3.2]
+  "3x10":   [3, 10, 5, 7, 6.3, 1.3, 2, 25, 3.2]
+  "3x12":   [3, 12, 7, 9, 6.3, 1.3, 2, 25, 3.2]
+  "3x16":   [3, 16, 9, 13, 6.3, 1.3, 2, 25, 3.2]
+  "3x20":   [3, 20, 13, 17, 6.3, 1.3, 2, 25, 3.2]
+  "3x25":   [3, 25, 17, 22, 6.3, 1.3, 2, 25, 3.2]
+  "3.2x4":  [3.2, 4, 0.5, 1.5, 6.7, 1.3, 2, 25, 3.4]
+  "3.2x6":  [3.2, 6, 1.5, 3.5, 6.7, 1.3, 2, 25, 3.4]
+  "3.2x8":  [3.2, 8, 3.5, 5, 6.7, 1.3, 2, 25, 3.4]
+  "3.2x10": [3.2, 10, 5, 7, 6.7, 1.3, 2, 25, 3.4]
+  "3.2x12": [3.2, 12, 7, 9, 6.7, 1.3, 2, 25, 3.4]
+  "3.2x16": [3.2, 16, 9, 13, 6.7, 1.3, 2, 25, 3.4]
+  "3.2x20": [3.2, 20, 13, 17, 6.7, 1.3, 2, 25, 3.4]
+  "3.2x25": [3.2, 25, 17, 22, 6.7, 1.3, 2, 25, 3.4]
+  "4x6":    [4, 6, 1, 3, 8.4, 1.7, 2.45, 27, 4.2]
+  "4x8":    [4, 8, 3, 5, 8.4, 1.7, 2.45, 27, 4.2]
+  "4x10":   [4, 10, 5, 6.5, 8.4, 1.7, 2.45, 27, 4.2]
+  "4x12":   [4, 12, 6.5, 8.5, 8.4, 1.7, 2.45, 27, 4.2]
+  "4x16":   [4, 16, 8.5, 12.5, 8.4, 1.7, 2.45, 27, 4.2]
+  "4x20":   [4, 20, 12.5, 16.5, 8.4, 1.7, 2.45, 27, 4.2]
+  "4x25":   [4, 25, 16.5, 21, 8.4, 1.7, 2.45, 27, 4.2]
+  "4.8x6":  [4.8, 6, 1.5, 2.5, 10.1, 2, 2.95, 27, 5]
+  "4.8x8":  [4.8, 8, 2.5, 4, 10.1, 2, 2.95, 27, 5]
+  "4.8x10": [4.8, 10, 4, 6, 10.1, 2, 2.95, 27, 5]
+  "4.8x12": [4.8, 12, 6, 8, 10.1, 2, 2.95, 27, 5]
+  "4.8x16": [4.8, 16, 8, 12, 10.1, 2, 2.95, 27, 5]
+  "4.8x20": [4.8, 20, 12, 15, 10.1, 2, 2.95, 27, 5]
+  "4.8x25": [4.8, 25, 15, 20, 10.1, 2, 2.95, 27, 5]
+  "4.8x30": [4.8, 30, 20, 25, 10.1, 2, 2.95, 27, 5]
+  "5x6":    [5, 6, 1.5, 2.5, 10.5, 2.1, 2.95, 27, 5.2]
+  "5x8":    [5, 8, 2.5, 4, 10.5, 2.1, 2.95, 27, 5.2]
+  "5x10":   [5, 10, 4, 6, 10.5, 2.1, 2.95, 27, 5.2]
+  "5x12":   [5, 12, 6, 8, 10.5, 2.1, 2.95, 27, 5.2]
+  "5x16":   [5, 16, 8, 12, 10.5, 2.1, 2.95, 27, 5.2]
+  "5x20":   [5, 20, 12, 15, 10.5, 2.1, 2.95, 27, 5.2]
+  "5x25":   [5, 25, 15, 20, 10.5, 2.1, 2.95, 27, 5.2]
+  "5x30":   [5, 30, 20, 25, 10.5, 2.1, 2.95, 27, 5.2]
+  "6x8":    [6, 8, 2, 3, 12.6, 2.5, 3.4, 27, 6.2]
+  "6x10":   [6, 10, 3, 5, 12.6, 2.5, 3.4, 27, 6.2]
+  "6x12":   [6, 12, 5, 7, 12.6, 2.5, 3.4, 27, 6.2]
+  "6x16":   [6, 16, 7, 11, 12.6, 2.5, 3.4, 27, 6.2]
+  "6x20":   [6, 20, 11, 15, 12.6, 2.5, 3.4, 27, 6.2]
+  "6x25":   [6, 25, 15, 20, 12.6, 2.5, 3.4, 27, 6.2]
+  "6x30":   [6, 30, 20, 25, 12.6, 2.5, 3.4, 27, 6.2]
+  "6.4x12": [6.4, 12, 3, 6, 13.4, 2.7, 3.9, 27, 6.6]
+  "6.4x16": [6.4, 16, 6, 10, 13.4, 2.7, 3.9, 27, 6.6]
+  "6.4x20": [6.4, 20, 10, 14, 13.4, 2.7, 3.9, 27, 6.6]
+  "6.4x25": [6.4, 25, 14, 18, 13.4, 2.7, 3.9, 27, 6.6]
+  "6.4x30": [6.4, 30, 18, 23, 13.4, 2.7, 3.9, 27, 6.6]
+  head = cylinder(d: head_d, h: 0.5 * head_h)
+  crown = add cylinder(d: 0.7 * head_d, h: 0.5 * head_h) on head.top
+  body = add cylinder(d: d, h: l) on head.bottom
+  mandrel = add cylinder(d: 0.95 * pin_d, h: pin_l) at {x: 0, y: 0, z: head_h}
+  bulb = add cylinder(d: 0.9 * d, h: 1.2) on body.top
+}
+
+catalog wood_screw(l: 30) "Chipboard screw, countersunk" @"ETA-11/0190 of 23 July 2018 (Wuerth self-tapping screws), annex 9 drawings, carbon steel; https://www.dibt.de/pdf_storage/2018/ETA-11!0190(8.06.03-125!17)e.pdf" {
+  kind:  wood_screw
+  words: ["wood screw", "chipboard screw", "countersunk wood screw", "spax"]
+  group: "Screws and bolts"
+  sits:  flush
+  look:  zinc
+  sizes: [d, core, neck, thread_p, head_d, head_h]
+  "3":   [3, 1.95, 2.2, 1.35, 5.8, 2.8]
+  "3.5": [3.5, 2.1, 2.6, 1.6, 7, 2.3]
+  "4":   [4, 2.5, 2.85, 1.8, 8, 2.5]
+  "4.5": [4.5, 2.7, 3.2, 2, 8.9, 2.8]
+  "5":   [5, 3.15, 3.6, 2.2, 9.6, 3.2]
+  "6":   [6, 3.9, 4.4, 2.6, 12, 4.4]
+  head  = cylinder(d: head_d, h: 0.1 * head_h) at {x: 0, y: 0, z: -0.1 * head_h}
+  taper = add cone(d1: head_d, d2: neck, h: 0.9 * head_h) on head.bottom
+  cross = cut box(0.5 * head_d, 0.12 * head_d, h: 0.5 * head_h) at {x: 0, y: 0, z: -0.5 * head_h}
+  cross2 = cut box(0.12 * head_d, 0.5 * head_d, h: 0.5 * head_h) at {x: 0, y: 0, z: -0.5 * head_h}
+  shank = add cylinder(d: neck, h: 0.35 * l) at {x: 0, y: 0, z: -0.35 * l - 0.9 * head_h}
+  thread = add cylinder(d: d, h: 0.65 * l - d) at {x: 0, y: 0, z: d - l}
+  point = add cone(d1: d, d2: 0.1 * d, h: d) on thread.bottom
+}
+
+catalog wood_screw_din7997(l: 30) "Wood screw, DIN 7997" @"DIN 7997:2016-12 as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 7997)" {
+  kind:  wood_screw
+  words: ["din 7997 wood screw", "plain shank wood screw"]
+  group: "Screws and bolts"
+  sits:  flush
+  look:  zinc
+  sizes: [d, neck, head_d, head_h]
+  "2":   [2, 1.6, 3.8, 1.2]
+  "2.5": [2.5, 2.1, 4.7, 1.5]
+  "3":   [3, 2.6, 5.6, 1.65]
+  "3.5": [3.5, 3.02, 6.5, 1.93]
+  "4":   [4, 3.52, 7.5, 2.2]
+  "4.5": [4.5, 4.02, 8.3, 2.35]
+  "5":   [5, 4.52, 9.2, 2.5]
+  "5.5": [5.5, 5.02, 10.2, 2.75]
+  "6":   [6, 5.52, 11, 3]
+  "7":   [7, 6.42, 12.5, 3.5]
+  "8":   [8, 7.42, 14, 4]
+  head  = cylinder(d: head_d, h: 0.1 * head_h) at {x: 0, y: 0, z: -0.1 * head_h}
+  taper = add cone(d1: head_d, d2: neck, h: 0.9 * head_h) on head.bottom
+  cross = cut box(0.5 * head_d, 0.12 * head_d, h: 0.5 * head_h) at {x: 0, y: 0, z: -0.5 * head_h}
+  cross2 = cut box(0.12 * head_d, 0.5 * head_d, h: 0.5 * head_h) at {x: 0, y: 0, z: -0.5 * head_h}
+  shank = add cylinder(d: neck, h: 0.35 * l) at {x: 0, y: 0, z: -0.35 * l - 0.9 * head_h}
+  thread = add cylinder(d: d, h: 0.65 * l - d) at {x: 0, y: 0, z: d - l}
+  point = add cone(d1: d, d2: 0.1 * d, h: d) on thread.bottom
+}
+
+catalog tapping_screw(l: 13) "Tapping screw, pan head" @"DIN 7981:1990-08 as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 7981)" {
+  kind:  wood_screw
+  words: ["tapping screw", "self tapping screw", "sheet metal screw", "self-tapping screw", "pan head tapping screw"]
+  group: "Screws and bolts"
+  look:  zinc
+  sizes: [d, thread_p, head_d, head_h]
+  "2.2": [2.2, 0.8, 4.2, 1.8]
+  "2.9": [2.9, 1.1, 5.6, 2.2]
+  "3.5": [3.5, 1.3, 6.9, 2.6]
+  "3.9": [3.9, none, 7.5, 2.8]
+  "4.2": [4.2, 1.4, 8.2, 3.05]
+  "4.8": [4.8, 1.6, 9.5, 3.55]
+  "5.5": [5.5, 1.8, 10.8, 3.95]
+  "6.3": [6.3, 1.8, 12.5, 4.55]
+  head  = cylinder(d: head_d, h: 0.6 * head_h)
+  crown = add cylinder(d: 0.8 * head_d, h: 0.4 * head_h) on head.top
+  cross = cut box(0.5 * head_d, 0.12 * head_d, h: 0.5 * head_h) on crown.top
+  cross2 = cut box(0.12 * head_d, 0.5 * head_d, h: 0.5 * head_h) on crown.top
+  shank = add cylinder(d: d, h: l - d) on head.bottom
+  point = add cone(d1: d, d2: 0.1 * d, h: d) on shank.top
+}
+
+catalog plastic_screw(l: 12) "Screw for plastic, pan head" @"Bulten / ATF DELTA PT brochure (licensed maker), 2025; https://www.bulten.com/media/b5eby1nc/deltapt-version-250422.pdf" {
+  kind:  wood_screw
+  words: ["plastic screw", "screw for plastic", "delta pt", "delta pt screw", "thread forming screw"]
+  group: "Screws and bolts"
+  look:  zinc
+  sizes: [d, thread_p, hole_d, head_d, head_h, torx]
+  "2":   [2, 0.78, 1.6, 3.5, 1.6, 6]
+  "2.2": [2.2, 0.85, 1.76, 3.9, 1.6, 6]
+  "2.5": [2.5, 0.95, 2, 4.4, 1.9, 8]
+  "3":   [3, 1.12, 2.4, 5.3, 2.3, 10]
+  "3.5": [3.5, 1.29, 2.8, 6.1, 2.7, 15]
+  "4":   [4, 1.46, 3.2, 7, 3.1, 20]
+  "4.5": [4.5, 1.63, 3.6, 7.5, 3.2, 20]
+  "5":   [5, 1.8, 4, 8.8, 3.5, 25]
+  "6":   [6, 2.14, 4.8, 10.5, 4.2, 30]
+  "7":   [7, 2.48, 5.6, 12.3, 4.9, 30]
+  "8":   [8, 2.82, 6.4, 14.1, 5.6, 40]
+  "10":  [10, 3.5, 8, 17, 6.6, 50]
+  head  = cylinder(d: head_d, h: 0.6 * head_h)
+  crown = add cylinder(d: 0.8 * head_d, h: 0.4 * head_h) on head.top
+  cross = cut box(0.5 * head_d, 0.12 * head_d, h: 0.5 * head_h) on crown.top
+  cross2 = cut box(0.12 * head_d, 0.5 * head_d, h: 0.5 * head_h) on crown.top
+  shank = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog unc_socket_head_screw(l: 12.7) "Socket head cap screw, inch" @"Stanley Engineered Fastening Socket Screw Tech Manual 2024, tables I-3 and I-12; https://res.cloudinary.com/syndigo-sbd-ps/image/upload/q_auto/Stanley%20Engineered%20Fastening%20%28SEF%29/Public/sef-resources/library/user-manuals-and-documentation/Socket_Screw_Tech_Manual_Rev2024.pdf" {
+  kind:  screw
+  words: ["inch socket head screw", "inch socket head", "inch cap screw", "inch socket head cap screw"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, tpi, head_d, head_h, drive, drive_depth]
+  "#1-64":   [1.8542, 0.3969, 64, 2.9972, 1.8542, 1.5875, 0.7874]
+  "#2-56":   [2.1844, 0.4536, 56, 3.556, 2.1844, 1.9844, 0.9652]
+  "#3-48":   [2.5146, 0.5292, 48, 4.0894, 2.5146, 1.9844, 1.1176]
+  "#4-40":   [2.8448, 0.635, 40, 4.6482, 2.8448, 2.3812, 1.2954]
+  "#5-40":   [3.175, 0.635, 40, 5.207, 3.175, 2.3812, 1.4478]
+  "#6-32":   [3.5052, 0.7937, 32, 5.7404, 3.5052, 2.7781, 1.6256]
+  "#8-32":   [4.1656, 0.7937, 32, 6.858, 4.1656, 3.5719, 1.9558]
+  "#10-24":  [4.826, 1.0583, 24, 7.9248, 4.826, 3.9688, 2.286]
+  "1/4-20":  [6.35, 1.27, 20, 9.525, 6.35, 4.7625, 3.048]
+  "5/16-18": [7.9375, 1.4111, 18, 11.9126, 7.9375, 6.35, 3.8354]
+  "3/8-16":  [9.525, 1.5875, 16, 14.2748, 9.525, 7.9375, 4.6228]
+  "7/16-14": [11.1125, 1.8143, 14, 16.6624, 11.1125, 9.525, 5.4102]
+  "1/2-13":  [12.7, 1.9538, 13, 19.05, 12.7, 9.525, 6.223]
+  "5/8-11":  [15.875, 2.3091, 11, 23.8252, 15.875, 12.7, 7.7978]
+  "3/4-10":  [19.05, 2.54, 10, 28.575, 19.05, 15.875, 9.398]
+  head   = cylinder(d: head_d, h: head_h)
+  socket = cut hex(af: drive, depth: drive_depth) on head.top
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog unc_button_head_screw(l: 12.7) "Button head screw, inch" @"Stanley Socket Screw Tech Manual 2024, tables I-15 and I-12; https://res.cloudinary.com/syndigo-sbd-ps/image/upload/q_auto/Stanley%20Engineered%20Fastening%20%28SEF%29/Public/sef-resources/library/user-manuals-and-documentation/Socket_Screw_Tech_Manual_Rev2024.pdf" {
+  kind:  screw
+  words: ["inch button head screw", "inch button head"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, tpi, head_d, head_h, drive, drive_depth]
+  "#1-64":   [1.8542, 0.3969, 64, 3.5306, 0.9906, 1.27, 0.7112]
+  "#2-56":   [2.1844, 0.4536, 56, 4.1656, 1.1684, 1.27, 0.7112]
+  "#4-40":   [2.8448, 0.635, 40, 5.4102, 1.4986, 1.5875, 0.889]
+  "#6-32":   [3.5052, 0.7937, 32, 6.6548, 1.8542, 1.9844, 1.1176]
+  "#8-32":   [4.1656, 0.7937, 32, 7.9248, 2.2098, 2.3812, 1.3208]
+  "#10-24":  [4.826, 1.0583, 24, 9.1694, 2.5654, 3.175, 1.778]
+  "1/4-20":  [6.35, 1.27, 20, 11.0998, 3.3528, 3.9688, 2.2098]
+  "5/16-18": [7.9375, 1.4111, 18, 13.8938, 4.2164, 4.7625, 2.667]
+  "3/8-16":  [9.525, 1.5875, 16, 16.6624, 5.0546, 5.5562, 3.0988]
+  "1/2-13":  [12.7, 1.9538, 13, 22.225, 6.731, 7.9375, 4.445]
+  head   = revolve(polygon([0, 0], [head_d / 2, 0], [head_d / 2, 0.2 * head_h], [0.42 * head_d, 0.62 * head_h], [0.25 * head_d, head_h], [0, head_h]))
+  socket = cut hex(af: drive, depth: min(drive_depth, 0.75 * head_h)) at {x: 0, y: 0, z: head_h - min(drive_depth, 0.75 * head_h)}
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog unc_flat_head_screw(l: 12.7) "Flat head socket screw, inch" @"Stanley Socket Screw Tech Manual 2024, tables I-20 and I-12; https://res.cloudinary.com/syndigo-sbd-ps/image/upload/q_auto/Stanley%20Engineered%20Fastening%20%28SEF%29/Public/sef-resources/library/user-manuals-and-documentation/Socket_Screw_Tech_Manual_Rev2024.pdf" {
+  kind:  screw
+  words: ["inch flat head screw", "inch countersunk screw", "inch flat head", "inch countersunk"]
+  group: "Screws and bolts"
+  sits:  flush
+  look:  steel
+  sizes: [d, pitch, tpi, head_d, cone_d, head_h, drive, drive_depth]
+  "#1-64":   [1.8542, 0.3969, 64, 3.6322, 4.2672, 1.3716, 1.27, 0.7874]
+  "#2-56":   [2.1844, 0.4536, 56, 4.2672, 5.0038, 1.6256, 1.27, 0.9652]
+  "#3-48":   [2.5146, 0.5292, 48, 4.9022, 5.7404, 1.8542, 1.5875, 1.1176]
+  "#4-40":   [2.8448, 0.635, 40, 5.5372, 6.477, 2.1082, 1.5875, 1.397]
+  "#5-40":   [3.175, 0.635, 40, 6.096, 7.1374, 2.286, 1.9844, 1.5494]
+  "#6-32":   [3.5052, 0.7937, 32, 6.6802, 7.7978, 2.4638, 1.9844, 1.6764]
+  "#8-32":   [4.1656, 0.7937, 32, 7.8994, 9.1186, 2.8448, 2.3812, 1.9304]
+  "#10-24":  [4.826, 1.0583, 24, 9.1186, 10.4394, 3.2258, 3.175, 2.2098]
+  "1/4-20":  [6.35, 1.27, 20, 12.192, 13.4874, 4.0894, 3.9688, 2.8194]
+  "5/16-18": [7.9375, 1.4111, 18, 15.24, 16.6624, 5.0292, 4.7625, 3.429]
+  "3/8-16":  [9.525, 1.5875, 16, 18.288, 19.8374, 5.9436, 5.5562, 4.0386]
+  "7/16-14": [11.1125, 1.8143, 14, 19.8374, 21.4376, 5.9436, 6.35, 4.0386]
+  "1/2-13":  [12.7, 1.9538, 13, 22.1488, 23.8252, 6.3754, 7.9375, 4.3688]
+  // An 82 degree head; the rim is what the sharp edge leaves.
+  head   = cylinder(d: head_d, h: 0.1 * head_h) at {x: 0, y: 0, z: -0.1 * head_h}
+  cone   = add cone(d1: head_d, d2: d, h: 0.9 * head_h) on head.bottom
+  socket = cut hex(af: drive, depth: drive_depth) on head.top
+  shank  = add cylinder(d: d, h: l - head_h) at {x: 0, y: 0, z: -l}
+}
+
+catalog unc_low_head_screw(l: 12.7) "Low head socket screw, inch" @"Stanley Socket Screw Tech Manual 2024, tables I-18 and I-12; https://res.cloudinary.com/syndigo-sbd-ps/image/upload/q_auto/Stanley%20Engineered%20Fastening%20%28SEF%29/Public/sef-resources/library/user-manuals-and-documentation/Socket_Screw_Tech_Manual_Rev2024.pdf" {
+  kind:  screw
+  words: ["inch low head screw", "inch low head socket"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, tpi, head_d, head_h, drive, drive_depth]
+  "#4-40":   [2.8448, 0.635, 40, 4.6482, 1.4986, 1.27, 0.9652]
+  "#5-40":   [3.175, 0.635, 40, 5.207, 1.651, 1.5875, 1.1176]
+  "#6-32":   [3.5052, 0.7937, 32, 5.7404, 1.8288, 1.5875, 1.27]
+  "#8-32":   [4.1656, 0.7937, 32, 6.858, 2.0828, 1.9844, 1.524]
+  "#10-24":  [4.826, 1.0583, 24, 7.9248, 2.413, 2.3812, 1.8288]
+  "1/4-20":  [6.35, 1.27, 20, 9.525, 3.175, 3.175, 2.3876]
+  "5/16-18": [7.9375, 1.4111, 18, 11.0998, 3.9624, 3.9688, 3.048]
+  "3/8-16":  [9.525, 1.5875, 16, 14.2748, 4.7498, 4.7625, 3.683]
+  "1/2-13":  [12.7, 1.9538, 13, 19.05, 6.35, 6.35, 4.6736]
+  head   = cylinder(d: head_d, h: head_h)
+  socket = cut hex(af: drive, depth: drive_depth) on head.top
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog unc_hex_bolt(l: 25.4) "Hex bolt, inch" @"Conquest Fastener / Tannerbolt data sheet, ASME B18.2.1-2012 table; https://www.tannerbolt.com/media/akeneo_connector/CapScrewgr5-8.pdf" {
+  kind:  screw
+  words: ["inch hex bolt", "inch hex head", "inch hex screw"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, tpi, flats, corners, head_h, thread_l]
+  "1/4-20":  [6.35, 1.27, 20, 11.1252, 12.827, 4.1402, 19.05]
+  "5/16-18": [7.9375, 1.4111, 18, 12.7, 14.6558, 5.3594, 22.225]
+  "3/8-16":  [9.525, 1.5875, 16, 14.2748, 16.51, 6.1722, 25.4]
+  "7/16-14": [11.1125, 1.8143, 14, 15.875, 18.3388, 7.3914, 28.575]
+  "1/2-13":  [12.7, 1.9538, 13, 19.05, 21.9964, 8.2042, 31.75]
+  "5/8-11":  [15.875, 2.3091, 11, 23.8252, 27.5082, 10.2362, 38.1]
+  "3/4-10":  [19.05, 2.54, 10, 28.575, 32.9946, 12.2682, 44.45]
+  head   = hex(af: flats, h: head_h)
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog unc_set_screw(l: 6.35) "Set screw, inch" @"Stanley Socket Screw Tech Manual 2024, table I-24; https://res.cloudinary.com/syndigo-sbd-ps/image/upload/q_auto/Stanley%20Engineered%20Fastening%20%28SEF%29/Public/sef-resources/library/user-manuals-and-documentation/Socket_Screw_Tech_Manual_Rev2024.pdf" {
+  kind:  set_screw
+  words: ["inch set screw", "inch grub screw"]
+  group: "Screws and bolts"
+  sits:  face
+  look:  steel
+  sizes: [d, pitch, tpi, drive, point_d]
+  "#2-56":   [2.1844, 0.4536, 56, 0.889, 1.1938]
+  "#3-48":   [2.5146, 0.5292, 48, 1.27, 1.3716]
+  "#4-40":   [2.8448, 0.635, 40, 1.27, 1.5494]
+  "#5-40":   [3.175, 0.635, 40, 1.5875, 1.7018]
+  "#6-32":   [3.5052, 0.7937, 32, 1.5875, 1.8796]
+  "#8-32":   [4.1656, 0.7937, 32, 1.9844, 2.2098]
+  "#10-24":  [4.826, 1.0583, 24, 2.3812, 2.5908]
+  "1/4-20":  [6.35, 1.27, 20, 3.175, 3.3528]
+  "5/16-18": [7.9375, 1.4111, 18, 3.9688, 4.3688]
+  "3/8-16":  [9.525, 1.5875, 16, 4.7625, 5.3848]
+  "7/16-14": [11.1125, 1.8143, 14, 5.5562, 6.4008]
+  "1/2-13":  [12.7, 1.9538, 13, 6.35, 7.3914]
+  body   = cylinder(d: d, h: l) at {x: 0, y: 0, z: -l}
+  socket = cut hex(af: drive, depth: 0.5 * l) on body.top
+  point  = chamfer body.bottom.edges min((d - point_d) / 2, 0.2 * l)
+}
+
+catalog inch_shoulder_screw(l: 25.4) "Shoulder screw, inch" @"Stanley Socket Screw Tech Manual 2024, table I-13; https://res.cloudinary.com/syndigo-sbd-ps/image/upload/q_auto/Stanley%20Engineered%20Fastening%20%28SEF%29/Public/sef-resources/library/user-manuals-and-documentation/Socket_Screw_Tech_Manual_Rev2024.pdf" {
+  kind:  shoulder_screw
+  words: ["inch shoulder screw", "inch shoulder bolt"]
+  group: "Screws and bolts"
+  hole:  shoulder_d
+  sits:  face
+  note:  "named by its shoulder, in inches; its length is in mm"
+  look:  steel
+  sizes: [shoulder_d, d, pitch, thread_l, head_d, head_h, drive, drive_depth]
+  "1/4in":  [6.2992, 4.826, 1.0583, 9.525, 9.525, 4.7752, 3.175, 2.3876]
+  "5/16in": [7.8867, 6.35, 1.27, 11.1252, 11.1252, 5.5626, 3.9688, 2.9718]
+  "3/8in":  [9.4742, 7.9375, 1.4111, 12.7, 14.2748, 6.35, 4.7625, 3.5814]
+  "1/2in":  [12.6492, 9.525, 1.5875, 15.875, 19.05, 7.9248, 6.35, 4.7752]
+  "5/8in":  [15.8242, 12.7, 1.9538, 19.05, 22.225, 9.525, 7.9375, 5.9436]
+  "3/4in":  [18.9992, 15.875, 2.3091, 22.225, 25.4, 12.7, 9.525, 7.1374]
+  head     = cylinder(d: head_d, h: head_h)
+  socket = cut hex(af: drive, depth: drive_depth) on head.top
+  shoulder = add cylinder(d: shoulder_d, h: l) on head.bottom
+  thread   = add cylinder(d: d, h: thread_l) on shoulder.top
+}
+
+catalog unc_hex_nut "Hex nut, inch" {
+  kind:  nut
+  words: ["inch hex nut", "inch nut"]
+  group: "Nuts"
+  hex:   flats
+  depth: height
+  look:  steel
+  sizes: [d, pitch, tpi, flats, height, corners]
+  "#2-56":   [2.1844, 0.4536, 56, 4.7752, 1.6764, none] @"https://www.torqbolt.com/asme-b18-2-2-hex-machine-screw-nuts"
+  "#4-40":   [2.8448, 0.635, 40, 6.35, 2.4892, none] @"https://www.torqbolt.com/asme-b18-2-2-hex-machine-screw-nuts"
+  "#5-40":   [3.175, 0.635, 40, 7.9248, 2.8956, none] @"https://www.torqbolt.com/asme-b18-2-2-hex-machine-screw-nuts"
+  "#6-32":   [3.5052, 0.7937, 32, 7.9248, 2.8956, none] @"https://www.torqbolt.com/asme-b18-2-2-hex-machine-screw-nuts"
+  "#8-32":   [4.1656, 0.7937, 32, 8.7376, 3.302, none] @"https://www.torqbolt.com/asme-b18-2-2-hex-machine-screw-nuts"
+  "#10-24":  [4.826, 1.0583, 24, 9.525, 3.302, 10.9982] @"https://www.torqbolt.com/asme-b18-2-2-hex-machine-screw-nuts"
+  "1/4-20":  [6.35, 1.27, 20, 11.1252, 5.7404, 12.827] @"https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Nutsfingr2galvss.pdf"
+  "5/16-18": [7.9375, 1.4111, 18, 12.7, 6.9342, 14.6558] @"https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Nutsfingr2galvss.pdf"
+  "3/8-16":  [9.525, 1.5875, 16, 14.2748, 8.5598, 16.51] @"https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Nutsfingr2galvss.pdf"
+  "7/16-14": [11.1125, 1.8143, 14, 17.4752, 9.779, 20.1676] @"https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Nutsfingr2galvss.pdf"
+  "1/2-13":  [12.7, 1.9538, 13, 19.05, 11.3792, 21.9964] @"https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Nutsfingr2galvss.pdf"
+  "5/8-11":  [15.875, 2.3091, 11, 23.8252, 14.1986, 27.5082] @"https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Nutsfingr2galvss.pdf"
+  "3/4-10":  [19.05, 2.54, 10, 28.575, 16.891, 32.9946] @"https://cdn2.shopify.com/s/files/1/0056/7856/3437/files/Nutsfingr2galvss.pdf"
+  body = hex(af: flats, h: height)
+  bore = cut hole(d: d) on body.top through
+}
+
+catalog unc_lock_nut "Nylon insert lock nut, inch" @"Fastenal product standard NYLK.NE.N2.Z rev 05 (ASME B18.16.6); https://www.jmesales.com/content/docs/Fastenal/NYLK.NE.N2.Z.05.pdf" {
+  kind:  nut
+  words: ["inch lock nut", "inch nyloc nut", "inch nyloc"]
+  group: "Nuts"
+  hex:   flats
+  depth: height
+  look:  {body: steel, collar: steel, ring: nylon}
+  sizes: [d, pitch, tpi, flats, height, hex_h]
+  "1/4-20":  [6.35, 1.27, 20, 11.1506, 8.3312, 5.715]
+  "5/16-18": [7.9375, 1.4111, 18, 12.7508, 9.1186, 6.35]
+  "3/8-16":  [9.525, 1.5875, 16, 14.3256, 11.8872, 8.509]
+  "7/16-14": [11.1125, 1.8143, 14, 15.9258, 11.8872, 8.2296]
+  "1/2-13":  [12.7, 1.9538, 13, 19.1008, 15.4686, 11.7856]
+  "5/8-11":  [15.875, 2.3091, 11, 23.876, 19.431, 15.0622]
+  "3/4-10":  [19.05, 2.54, 10, 27.0256, 22.606, 18.8468]
+  body = hex(af: flats, h: hex_h)
+  collar = add cylinder(d: 0.92 * flats, h: 0.75 * (height - hex_h)) on body.top
+  ring = add cylinder(d: 0.75 * flats, h: 0.25 * (height - hex_h)) on collar.top
+  bore = cut hole(d: d) on ring.top through
+}
+
+catalog unc_thin_lock_nut "Thin nylon insert lock nut, inch" @"McMaster-Carr, MS21083 thin locknuts, 18-8 stainless; https://www.mcmaster.com/products/ms21083-thin-locknuts/" {
+  kind:  nut
+  words: ["inch thin lock nut", "inch thin nyloc"]
+  group: "Nuts"
+  hex:   flats
+  depth: height
+  look:  {body: steel, collar: steel, ring: nylon}
+  sizes: [d, pitch, tpi, flats, height]
+  "#2-56":   [2.1844, 0.4536, 56, 6.35, 2.7781]
+  "#4-40":   [2.8448, 0.635, 40, 6.35, 3.175]
+  "#6-32":   [3.5052, 0.7937, 32, 7.9375, 3.5719]
+  "#8-32":   [4.1656, 0.7937, 32, 8.7312, 4.7625]
+  "#10-32":  [4.826, 0.7937, 32, 9.525, 4.7625]
+  "1/4-28":  [6.35, 0.9071, 28, 11.1125, 5.5562]
+  "5/16-24": [7.9375, 1.0583, 24, 12.7, 6.7469]
+  "3/8-24":  [9.525, 1.0583, 24, 14.2875, 7.1437]
+  "1/2-20":  [12.7, 1.27, 20, 19.05, 7.9375]
+  body = hex(af: flats, h: 0.6 * height)
+  collar = add cylinder(d: 0.92 * flats, h: 0.75 * (height - 0.6 * height)) on body.top
+  ring = add cylinder(d: 0.75 * flats, h: 0.25 * (height - 0.6 * height)) on collar.top
+  bore = cut hole(d: d) on ring.top through
+}
+
+catalog sae_washer "Flat washer, SAE" @"Brighton-Best SAE Flat Washers sheet (ASME B18.21.1 type A narrow), 2020; https://www.brightonbest.com/download/pds/SAE%20Flat%20Washers.pdf" {
+  kind:  washer
+  words: ["sae washer", "inch washer", "inch flat washer"]
+  group: "Washers"
+  sits:  face
+  look:  steel
+  sizes: [d, id, od, t]
+  "#2":     [2.1844, 2.3876, 6.35, 0.508]
+  "#4":     [2.8448, 3.175, 7.9248, 0.8128]
+  "#6":     [3.5052, 3.9624, 9.525, 1.2446]
+  "#8":     [4.1656, 4.7752, 11.1252, 1.2446]
+  "#10":    [4.826, 5.5626, 12.7, 1.2446]
+  "1/4in":  [6.35, 7.1374, 15.875, 1.651]
+  "5/16in": [7.9375, 8.7376, 17.4752, 1.651]
+  "3/8in":  [9.525, 10.3124, 20.6248, 1.651]
+  "7/16in": [11.1125, 11.9126, 23.4188, 1.651]
+  "1/2in":  [12.7, 13.4874, 26.9748, 2.413]
+  "5/8in":  [15.875, 16.6624, 33.3248, 2.413]
+  "3/4in":  [19.05, 20.6248, 37.3126, 3.4036]
+  ring = tube(od: od, id: id, h: t)
+}
+
+catalog threaded_rod(l: 100) "Threaded rod" @"DIN 976-1:2016-09 as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 976-1)" {
+  kind:  rod
+  words: ["threaded rod", "threaded bar", "studding", "all thread"]
+  group: "Screws and bolts"
+  hole:  d + 0.4
+  look:  steel
+  usual: "M8"
+  sizes: [d, pitch]
+  "M2":   [2, 0.4]
+  "M2.5": [2.5, 0.45]
+  "M3":   [3, 0.5]
+  "M3.5": [3.5, 0.6]
+  "M4":   [4, 0.7]
+  "M5":   [5, 0.8]
+  "M6":   [6, 1]
+  "M8":   [8, 1.25]
+  "M10":  [10, 1.5]
+  "M12":  [12, 1.75]
+  "M14":  [14, 2]
+  "M16":  [16, 2]
+  "M20":  [20, 2.5]
+  "M24":  [24, 3]
+  body = cylinder(d: d, h: l)
+}
+
+catalog thumb_screw(l: 16) "Knurled thumb screw" @"DIN 464:2007-01 as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 464)" {
+  kind:  screw
+  words: ["thumb screw", "thumbscrew", "knurled thumb screw", "knurled screw"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, pitch, head_d, collar_d, head_h, knurl_h]
+  "M2":   [2, 0.4, 9, 4.5, 5.3, 2]
+  "M2.5": [2.5, 0.45, 11, 5, 6.5, 2.5]
+  "M3":   [3, 0.5, 12, 6, 7.5, 2.5]
+  "M3.5": [3.5, 0.6, 14, 7, 8.5, 3]
+  "M4":   [4, 0.7, 16, 8, 9.5, 3.5]
+  "M5":   [5, 0.8, 20, 10, 11.5, 4]
+  "M6":   [6, 1, 24, 12, 15, 5]
+  "M8":   [8, 1.25, 30, 16, 18, 6]
+  "M10":  [10, 1.5, 36, 20, 23, 8]
+  head   = cylinder(d: collar_d, h: head_h)
+  knob   = add cylinder(d: head_d, h: knurl_h) at {x: 0, y: 0, z: head_h - knurl_h}
+  shank  = add cylinder(d: d, h: l) on head.bottom
+}
+
+catalog eye_bolt "Lifting eye bolt" @"DIN 580:2018-04 as reproduced at https://www.fasten.it/en/norms/norm/ (DIN 580)" {
+  kind:  eye_bolt
+  words: ["eye bolt", "lifting eye", "eyebolt", "lifting eye bolt"]
+  group: "Screws and bolts"
+  look:  steel
+  sizes: [d, foot_d, ring_od, ring_id, foot_h, ring_t, l]
+  "M6":  [6, 20, 36, 20, 6, 8, 13]
+  "M8":  [8, 20, 36, 20, 6, 8, 13]
+  "M10": [10, 25, 45, 25, 8, 10, 17]
+  "M12": [12, 30, 54, 30, 10, 12, 20.5]
+  "M16": [16, 35, 63, 35, 12, 14, 27]
+  "M20": [20, 40, 72, 40, 14, 16, 30]
+  "M24": [24, 50, 90, 50, 18, 20, 36]
+  foot  = cylinder(d: foot_d, h: foot_h)
+  eye   = add cylinder(d: ring_od, h: ring_t) at {x: 0, y: ring_t / 2, z: ring_od / 2 + 0.4 * foot_h} along -y
+  hollow = cut cylinder(d: ring_id, h: ring_t + foot_d) at {x: 0, y: (ring_t + foot_d) / 2, z: ring_od / 2 + 0.4 * foot_h} along -y
+  shank = add cylinder(d: d, h: l) on foot.bottom
+}
+
+catalog t_nut "T-nut, DIN 508" @"McMaster-Carr DIN 508 table; https://www.mcmaster.com/products/t-slot-nuts/specifications-met~din-508/" {
+  kind:  t_nut
+  words: ["din 508 t nut", "machine t nut", "t nut din 508"]
+  group: "Nuts"
+  look:  steel
+  sizes: [d, pitch, slot, side, foot_h, height]
+  "M4x5":   [4, 0.7, 5, 9, 3, 6.5]
+  "M5x6":   [5, 0.8, 6, 10, 4, 8]
+  "M6x8":   [6, 1, 8, 13, 6, 10]
+  "M8x10":  [8, 1.25, 10, 15, 6, 12]
+  "M10x12": [10, 1.5, 12, 18, 7, 14]
+  "M12x14": [12, 1.75, 14, 22, 8, 16]
+  "M16x18": [16, 2, 18, 28, 10, 20]
+  "M20x22": [20, 2.5, 22, 35, 14, 28]
+  foot = box(side, side, h: foot_h)
+  neck = add box(slot, side, h: height - foot_h) on foot.top
+  bore = cut hole(d: d) on neck.top through
+}
+
+catalog mould_in_insert "Mould-in insert" @"Tappex brochure 2017; https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf" {
+  kind:  insert
+  words: ["mould in insert", "mold in insert", "moulded insert", "cast in insert"]
+  group: "Threaded inserts"
+  hole:  od
+  depth: l
+  sits:  face
+  look:  brass
+  sizes: [d, pitch, od, l]
+  "M3-116":   [3, 0.5, 4.15, 6.4]
+  "M3.5-116": [3.5, 0.6, 5, 7.9]
+  "M4-116":   [4, 0.7, 5.9, 8.7]
+  "M5-116":   [5, 0.8, 6.6, 9.5]
+  "M6-116":   [6, 1, 10, 12.5]
+  "M2-017":   [2, 0.4, 3.4, 3.925]
+  "M2.5-017": [2.5, 0.45, 4.15, 4.725]
+  "M3-117":   [3, 0.5, 4.15, 4.725]
+  "M3.5-117": [3.5, 0.6, 5, 5.875]
+  "M4-117":   [4, 0.7, 5.9, 7.125]
+  "M5-117":   [5, 0.8, 6.6, 7.825]
+  "M6-117":   [6, 1, 9.25, 9.925]
+  "M8-117":   [8, 1.25, 11.5, 12.475]
+  "M10-117":  [10, 1.5, 13.9, 13.975]
+  "M2-018":   [2, 0.4, 3.4, 5.6]
+  "M2.5-018": [2.5, 0.45, 4.15, 6.5]
+  "M3-118":   [3, 0.5, 4.6, 7.45]
+  "M3.5-118": [3.5, 0.6, 5, 9.3]
+  "M4-118":   [4, 0.7, 5.9, 10.3]
+  "M5-118":   [5, 0.8, 6.6, 11.3]
+  "M6-118":   [6, 1, 10, 14.5]
+  "M8-118":   [8, 1.25, 11.5, 16.6]
+  "M10-118":  [10, 1.5, 13.9, 18]
+  body = cylinder(d: od, h: l) at {x: 0, y: 0, z: -l}
+  ring = cut tube(od: od + 1, id: 0.9 * od, h: 0.2 * l) at {x: 0, y: 0, z: -0.6 * l}
+  bore = cut hole(d: d, depth: 0.55 * l) on body.top
+}

@@ -27,6 +27,7 @@ mod edit_cmd;
 mod export;
 mod font;
 mod gate;
+mod hardware;
 mod history;
 mod mcp;
 mod mcp_edit;
@@ -57,6 +58,9 @@ fn main() -> ExitCode {
     if args.first().is_some_and(|c| c == "mcp") {
         warm::stays();
         return mcp::serve();
+    }
+    if args.first().is_some_and(|c| c == "hardware") {
+        return hardware::run(&args[1..]);
     }
     if args.first().is_some_and(|c| c == "bench") {
         return bench::run(&args[1..]);
@@ -140,7 +144,7 @@ fn posed_bodies(model: &ploceus_eval::Model, spec: &str, o: &mut String) -> Resu
 
 /// The options each command takes. A flag another command takes is named with those commands,
 /// so `probe --pose` or `build --pose` is not silently ignored.
-const BUILD_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--as-modelled", "--with-reference", "--allow-partial", "--allow-invalid", "--json", "--sim", "--look", "--set", "--detail", "--budget", "--strict"];
+const BUILD_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--bom", "--as-modelled", "--with-reference", "--allow-partial", "--allow-invalid", "--json", "--sim", "--look", "--set", "--detail", "--budget", "--strict"];
 const RENDER_FLAGS: &[&str] = &["--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--apart", "--pose", "--style", "--studio", "--top", "--review", "--max-dim", "--at", "--zoom", "--then", "--set", "--detail", "--budget"];
 const COMMAND_FLAGS: &[(&str, &[&str])] = &[
     ("build", BUILD_FLAGS),
@@ -173,7 +177,7 @@ fn unknown_flag(args: &[String]) -> Option<String> {
 }
 
 /// The options that take a value (the next argument).
-const VALUE_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--sim", "--set", "--detail", "--budget", "--pose", "--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--style", "--max-dim", "--at", "--zoom", "--sheet"];
+const VALUE_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--bom", "--sim", "--set", "--detail", "--budget", "--pose", "--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--style", "--max-dim", "--at", "--zoom", "--sheet"];
 
 /// `--pose=crank=30`: the same as `--pose crank=30` (an option of the command's, split at its
 /// first `=`).
@@ -308,7 +312,8 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: ploceus build <file.weave> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       ploceus build <file.weave> --look [out.png] [render options]\n       ploceus check <file.weave>\n       ploceus probe <file.weave> x,y,z [x,y,z ...] [--pose part=value,...]\n       ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       ploceus docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       ploceus inspire <keywords> out.png\n       ploceus compare out.png a.weave b.weave [c.weave]\n       ploceus split <design.weave> [--dry-run]\n       ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       ploceus search <keywords>\n       ploceus inspect|verify <file.weave> [--json] [--set name=value]\n       ploceus sweep <file.weave> --param name=start:end:step\n       ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 30s]\n       ploceus mcp";
+    let usage = "usage: ploceus build <file.weave> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       ploceus build <file.weave> --look [out.png] [render options]\n       ploceus check <file.weave>\n       ploceus probe <file.weave> x,y,z [x,y,z ...] [--pose part=value,...]\n       ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       ploceus hardware [words] [--all] [--weave]
+  ploceus docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       ploceus inspire <keywords> out.png\n       ploceus compare out.png a.weave b.weave [c.weave]\n       ploceus split <design.weave> [--dry-run]\n       ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       ploceus search <keywords>\n       ploceus inspect|verify <file.weave> [--json] [--set name=value]\n       ploceus sweep <file.weave> --param name=start:end:step\n       ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 30s]\n       ploceus mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
         let _ = write!(o, "{}", docs::topic(topic));
@@ -423,6 +428,21 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             if exporting && model.errors() > 0 && !args.iter().any(|a| a == "--allow-partial") {
                 let _ = writeln!(ew, "not exported: the build has {} error{}, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built", model.errors(), if model.errors() == 1 { "" } else { "s" });
                 return ExitCode::FAILURE;
+            }
+            if let Some(i) = args.iter().position(|a| a == "--bom") {
+                let Some(out) = args.get(i + 1).filter(|a| !a.starts_with("--")) else {
+                    let _ = writeln!(ew, "--bom needs a file to write, like parts.csv");
+                    return ExitCode::from(2);
+                };
+                match std::fs::write(out, ploceus_eval::hardware::csv(&model)) {
+                    Ok(()) => {
+                        let _ = writeln!(o, "wrote {out} (parts list)");
+                    }
+                    Err(e) => {
+                        let _ = writeln!(ew, "cannot write {out}: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
             }
             // Parts whose mesh or solid failed validation and were left out of the files.
             let mut refused = false;
@@ -848,21 +868,21 @@ STANDARD LIBRARY (std.*)
   Invoke inside a part block:
     part motor reference { m = std.nema17() at {x: 0, y: 0, z: 0} along -z }
 
-  Components:
-    std.nema17(length: 48.5)        // 42.3 mm stepper, 31 mm M3 holes, d22 pilot, d5 shaft
-    std.sg90() / std.mg90s()        // Micro servos
-    std.bearing_608()               // 608 ball bearing (OD 22, ID 8, W 7)
-    std.cell_18650()                // 18650 Li-ion cell (d18.6 x 65.2)
-    std.fan_40x10() / std.fan_30x10()
-    std.socket_head_screw_m{2,2_5,3,4,5}(l)
-    std.button_head_screw_m{3,4,5}(l)
-    std.hex_nut_m{2,2_5,3,4,5}()
+  Bought parts, 7,000 sizes from their makers' sheets: screws, inserts, pins, bearings, magnets,
+  rails, profiles, springs, motors, servos, fans, batteries, switches, displays, boards, connectors.
+    ploceus hardware                     // what there is, by group
+    ploceus hardware rail block          // search
+    ploceus hardware 608 bearing         // one: sizes, source, its hole, how to write it
+  The same words in a design:
+    seat = cut hole(608 bearing) on plate.top     // the size and depth it needs; also hex(M5 nut), cutout(IEC inlet)
+    hardware 608 bearing x1 at body.seat          // to buy, checked against its hole
+    part motor reference { m = std.dc_motor(\"RS-540RH/SH\") }     // the thing itself: std.<entry>(\"size\")
+  Boards and devices:
     std.raspberry_pi_4b(pcb_t) / std.raspberry_pi_5(pcb_t) / std.raspberry_pi_zero_2_w(pcb_t)
-    std.raspberry_pi_pico() / std.arduino_uno_r3(pcb_t) / std.arduino_nano()
+    std.raspberry_pi_pico() / std.arduino_uno_r3(pcb_t) / std.arduino_nano() / std.pcb(w, d, t: 1.6)
+    std.phone(w, h, t) / std.tablet(w, h, t) / std.earbuds_case(w, d, h)      // `usb` is a port
     std.usb_c_receptacle() / std.micro_usb_receptacle() / std.barrel_jack()   // `socket` is a port
-    std.jst_xh_header(n) / std.jst_ph_header(n) / std.pin_header_254(n)
-    std.stepper_28byj48()           // d28 x 19, holes d4.2 on 35, d5 shaft 8 off centre
-    std.pcb(w, d, t: 1.6)           // a bare board, t 0.4 to 2.0
+  One the catalogue does not have: `catalog name \"Title\" @\"source\" { sizes: [d, h]  \"small\": [12, 6]  … }` (skill ploceus-parts)
 
   Reference features directly across parts:
     m3_h = cut hole(M3 clearance) on plate.top at motor.holes through
@@ -1007,7 +1027,7 @@ EVERYDAY FEATURES
         _ => concat!(
             "PLOCEUS QUICK REFERENCE (`ploceus docs syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours`; `ploceus docs topics` lists them)\n\n",
             "SYNTAX\n  design name \"desc\"\n  param p = 2.4 in 1.6..5 @user\n  let x = 2 * p\n  part p [reference] [fixed] [material PETG] [color \"galaxy black\"|\"#e8823a\"] [print: flipped] [dropped] { feat = [add|cut] shape(...) [on face] [at pt|row|grid|circle|corners|around] [through [wall|<len>]] }\n  shapes: box, rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone, hex, slot, pocket, hole, port, gear, polygon(..., spline(...)), revolve, loft, sweep(prof, along: path(..., r:)), fillet, chamfer, shell\n  note: `on <face> at {x, y}` uses world coordinates on that face plane.\n\n",
-            "STD LIBRARY\n  std.nema17([length:]), std.sg90(), std.mg90s(), std.bearing_608(), std.cell_18650(), std.fan_40x10(), std.fan_30x10(), std.socket_head_screw_m{2..5}(l), std.button_head_screw_m{3..5}(l), std.hex_nut_m{2..5}(), std.raspberry_pi_{4b,5,zero_2_w}(pcb_t), std.raspberry_pi_pico(), std.arduino_{uno_r3(pcb_t),nano()}\n\n",
+            "STD LIBRARY\n  `ploceus hardware [words]` searches 7,000 sizes of bought parts and prints how to write each: cut hole(608 bearing), hex(M5 nut), cutout(IEC inlet); hardware 608 bearing x1 at body.seat; m = std.nema17(length: 40), std.raspberry_pi_4b(pcb_t: 1.4), std.phone(w: 75, h: 160, t: 9)\n\n",
             "ASSEMBLY & HARDWARE\n  assembly {\n    lid slide +z range [0, 40]\n    pinion hinge +z at {x: 0, y: 0, z: 11} range [0, 90]\n    cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on pinion\n    wheel hinge +z at {x: 40.5, y: 0, z: 11} follows pinion ratio -0.5\n    fan with lid\n  }\n  hardware M3x12 countersunk x4 at lid.screws   // or list: at [a.h1, b.h2]; into a nut trap: nut: base.trap\n\n",
             "CHECKS\n  single_solid, min_wall, fits_bed, gap(a[.feat], b[.feat]), width/depth/height/top/bottom/volume, tip_angle, visible, plugs_in, moves, lands\n\n",
             "CLI\n  build [--look] [--stl] [--step] [--3mf] [--json] | check | render [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--apart] [--pose p=val] | drawing [--sheet A4|A3] [--png] | sweep | optimize | probe | docs\n"

@@ -371,6 +371,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 app.navigate(ctx, crate::app::Nav::CloseTab(id));
             }
         }
+        "catalog" | "locate" => hardware::act(app, name, arg),
         _ => model_view::act(app, ctx, name, arg),
     }
 }
@@ -540,7 +541,7 @@ enum ViewAct {
 fn view_items(app: &App) -> (Vec<MenuItem>, Vec<ViewAct>) {
     let mut items = vec![MenuItem::new(icons::PANEL_LEFT, "Chat").shortcut("Ctrl+B").checked(app.editor.side_open), MenuItem::Sep];
     let mut acts = vec![ViewAct::Chat, ViewAct::None];
-    for tab in stage_tabs(app) {
+    for tab in stage_tabs() {
         // The Model tab is always there: the rest come and go.
         let always = tab.id == "model";
         items.push(MenuItem::new(tab.icon, tab.label).checked(always || !app.editor.hidden.contains(tab.id)).disabled(always));
@@ -608,15 +609,7 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
     if let Some(j) = app.take_pick(MENUS[2].0)
         && let Some(&(format, _, _)) = crate::export::FORMATS.get(if j > crate::export::MODELS { j - 1 } else { j })
     {
-        let doc = app.active.and_then(|id| app.docs.get(&id)).map(|d| (d.text.clone(), d.path.clone()));
-        match doc {
-            _ if app.editor.export.is_some() => app.notify("An export is still running".into()),
-            Some((src, path)) => {
-                app.editor.export = Some(crate::export::start(ctx, format, src, path));
-                app.notify(format!("Exporting {format}…"));
-            }
-            None => app.notify("Nothing to export yet: this design has no file. Ploceus writes design.weave when it first builds it.".into()),
-        }
+        export(app, ctx, format);
     }
     if let Some(r) = app.editor.export.as_ref().and_then(|j| j.poll()) {
         app.editor.export = None;
@@ -629,6 +622,19 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
         Some(1) => app.notify("Ctrl+N new design · Ctrl+O open · Ctrl+W close tab · Ctrl+B chat · Ctrl+, settings · Shift+drag pan".into()),
         Some(3) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
         _ => {}
+    }
+}
+
+/// Export the open design as one of [`crate::export::FORMATS`].
+pub fn export(app: &mut App, ctx: &egui::Context, format: &'static str) {
+    let doc = app.active.and_then(|id| app.docs.get(&id)).map(|d| (d.text.clone(), d.path.clone()));
+    match doc {
+        _ if app.editor.export.is_some() => app.notify("An export is still running".into()),
+        Some((src, path)) => {
+            app.editor.export = Some(crate::export::start(ctx, format, src, path));
+            app.notify(format!("Exporting {format}…"));
+        }
+        None => app.notify("Nothing to export yet: this design has no file. Ploceus writes design.weave when it first builds it.".into()),
     }
 }
 
@@ -916,7 +922,7 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
         app.editor.browser_used = true;
         app.editor.hidden.remove("browser");
     }
-    let tabs = stage_tabs(app);
+    let tabs = stage_tabs();
     // Tabs turned off in View shrink away (and grow back in), 0.28s --ease.
     let shown: Vec<f32> = tabs
         .iter()
@@ -1018,12 +1024,9 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
 }
 
 /// Every stage tab this design can show (View turns some off).
-fn stage_tabs(app: &App) -> Vec<StageTab> {
-    let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
+fn stage_tabs() -> Vec<StageTab> {
     let mut tabs = vec![StageTab { id: "model", label: "Model", icon: icons::BOX }, StageTab { id: "motion", label: "Motion", icon: icons::MOVE3D }];
-    if hardware::has_rows(kind) {
-        tabs.push(StageTab { id: "hardware", label: "Hardware", icon: icons::SCREW });
-    }
+    tabs.push(StageTab { id: "hardware", label: "Hardware", icon: icons::SCREW });
     tabs.push(StageTab { id: "simulation", label: "Checks", icon: icons::LIST_CHECKS });
     tabs.push(StageTab { id: "browser", label: "Browser", icon: icons::GLOBE });
     tabs.push(StageTab { id: "history", label: "History", icon: icons::HISTORY });

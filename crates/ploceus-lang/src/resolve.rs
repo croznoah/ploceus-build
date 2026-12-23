@@ -10,7 +10,7 @@ pub const BUILTINS: &[&str] = &[
     // shapes
     "box", "block", "plate", "cylinder", "tube", "rounded_box", "rounded_plate", "slot", "pocket", "hole",
     // values and helpers
-    "size", "corners", "grid", "row", "circle", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "pi",
+    "size", "corners", "grid", "row", "circle", "min", "max", "abs", "round_down", "round_up", "sqrt", "sin", "cos", "tan", "pi",
     // edge sets: `fillet outside 1.5`; a size: `fillet rib.top full`
     "outside", "full",
     // directions
@@ -106,7 +106,10 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
             }
             Item::Part(p) => check_features(&p.features, &values, &globals, &mut diags, &[]),
             Item::Component(c) => {
-                let params: Vec<&str> = c.params.iter().map(|(n, _)| n.name.as_str()).collect();
+                let mut params: Vec<&str> = c.params.iter().map(|(n, _)| n.name.as_str()).collect();
+                if let Some(cat) = &c.catalog {
+                    params.extend(cat.columns.iter().map(|n| n.name.as_str()));
+                }
                 check_features(&c.features, &values, &globals, &mut diags, &params);
             }
             Item::Check { expr, .. } | Item::Require { expr, .. } => check_expr(expr, &values, &globals, &mut diags, None),

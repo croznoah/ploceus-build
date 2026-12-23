@@ -99,22 +99,17 @@ pub struct Check {
     pub detail: String,
 }
 
-/// A `hardware` line (bought screws, nuts, inserts, magnets...), as written and as checked.
+/// A `hardware` line, or a reference part from the catalogue, as written and as checked.
 pub struct Hardware {
-    pub count: u32,
-    /// `M3x14 countersunk`.
-    pub words: Vec<String>,
-    /// The quoted note after it.
-    pub note: Option<String>,
+    /// What the build says of it: its words, sizes, source and the design that draws it.
+    pub line: ploceus_eval::hardware::Line,
     /// The `at` clause as written (`lid.screws`), if placed.
     pub at: Option<String>,
     /// Where the line is: its file (an index into `Build::files`; `None`: the design's own),
     /// its 1-based line and its byte range in that file.
     pub file: Option<usize>,
-    pub line: usize,
+    pub row: usize,
     pub span: (usize, usize),
-    /// What the build found along it (its `hardware:` note, without the prefix).
-    pub found: Option<String>,
     /// The problems on this line, as indices into `Build::diags`.
     pub diags: Vec<usize>,
 }
@@ -271,7 +266,7 @@ pub fn build(src: &str, path: &Path) -> Build {
     let mut texts: Vec<(Option<usize>, &str)> = vec![(None, src)];
     texts.extend(model.sources.files.iter().enumerate().map(|(i, f)| (Some(i), f.text.as_str())));
     let notes: Vec<String> = model.notes.iter().map(|n| n.text.clone()).collect();
-    let hardware = hardware_lines(&texts, &diags, &notes);
+    let hardware = hardware_lines(&model, src, &diags);
     let mut revision = sha1_smol::Sha1::new();
     for (_, text) in texts {
         revision.update(&(text.len() as u64).to_le_bytes());
@@ -344,47 +339,31 @@ fn trim_num(x: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// The `hardware` lines of each file, with what the build found along each and the problems
-/// reported on it.
-fn hardware_lines(texts: &[(Option<usize>, &str)], diags: &[Diag], notes: &[String]) -> Vec<Hardware> {
-    let mut out = vec![];
-    for &(file, text) in texts {
-        let (ast, _) = ploceus_lang::parser::parse(text);
-        for item in &ast.items {
-            let ploceus_lang::ast::Item::Hardware { words, count, clauses, note, span } = item else { continue };
-            let (a, z) = (span.start as usize, (span.end as usize).min(text.len()));
-            let at = clauses
-                .iter()
-                .find(|c| c.kw.name == "at")
-                .and_then(|c| c.value.as_ref())
-                .and_then(|e| text.get(e.span.start as usize..e.span.end as usize))
-                .map(|s| s.trim().to_string());
-            let what = words.join(" ");
-            let head = format!("hardware: {count}x {what}");
-            // `hardware: 4x M3x8 at `pcb.mount`: 8 mm long ...`: the part after the place.
-            let found = notes.iter().find_map(|n| n.strip_prefix(&head)).map(|r| {
-                let r = r.trim_start();
-                let r = match r.strip_prefix("at `").and_then(|x| x.split_once('`')) {
-                    Some((_, after)) => after,
-                    None => r,
-                };
-                r.trim_start_matches(':').trim().trim_start_matches('(').trim_end_matches(')').to_string()
-            });
-            let found = found.filter(|f| !f.is_empty());
-            out.push(Hardware {
-                count: *count,
-                words: words.clone(),
-                note: note.clone(),
+/// The design's bought things, where their lines are and the problems reported on them.
+fn hardware_lines(model: &ploceus_eval::Model, src: &str, diags: &[Diag]) -> Vec<Hardware> {
+    model
+        .hardware
+        .iter()
+        .map(|l| {
+            let (file, text, base) = match model.sources.files.iter().enumerate().rev().find(|(_, f)| l.span.start >= f.base) {
+                Some((i, f)) => (Some(i), f.text.as_str(), f.base as usize),
+                None => (None, src, 0),
+            };
+            let a = floor_char(text, (l.span.start as usize - base).min(text.len()));
+            let z = floor_char(text, (l.span.end as usize - base).min(text.len()));
+            // As written, so a list of holes reads as it does in the file.
+            let written = &text[a..z];
+            let at = written.split_once(" at ").map(|(_, r)| r.split(" nut:").next().unwrap_or(r).split('"').next().unwrap_or(r).trim().to_string()).filter(|_| l.part.is_none());
+            Hardware {
+                line: l.clone(),
                 at,
                 file,
-                line: text[..floor_char(text, a)].matches('\n').count() + 1,
+                row: text[..a].matches('\n').count() + 1,
                 span: (a, z),
-                found,
-                diags: diags.iter().enumerate().filter(|(_, d)| d.file == file && d.start >= a && d.start <= z).map(|(i, _)| i).collect(),
-            });
-        }
-    }
-    out
+                diags: diags.iter().enumerate().filter(|(_, d)| l.part.is_none() && d.file == file && d.start >= a && d.start <= z).map(|(i, _)| i).collect(),
+            }
+        })
+        .collect()
 }
 
 impl Build {

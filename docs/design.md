@@ -152,6 +152,7 @@ part <name> [reference] [material X] [print: …] {
 }
 
 component <name>(<params>) { … }                             // user-defined feature, reusable
+catalog <name> "Title" @"source" { fields, sizes, features } // a component bought in sizes
 
 assembly { <part> [on <face>] [align <a> to <b>] [joint <kind>(…)] }
 

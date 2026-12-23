@@ -24,8 +24,9 @@ const MAX_PARTS: usize = 48;
 const MAX_HIGHLIGHTS: usize = 6;
 /// Groups of faces lit together (what the parts menu shows, and what fades after it).
 const MAX_GLOWS: usize = 8;
-/// The base slot, the shadow taps, the parts, the bed, the highlights, the glows and their outlines.
-const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + 2 * MAX_GLOWS;
+/// The base slot, the shadow taps, the parts, the bed, the highlights, the glows and their outlines,
+/// then what is bought, a slot for each part it is in.
+const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + 2 * MAX_GLOWS + MAX_PARTS;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -601,6 +602,8 @@ impl FieldSurface {
 pub struct RenderOpts {
     pub wire: bool,
     pub field: Option<(FieldSurface, f32)>,
+    /// Bought parts drawn where they go: the part each is in, and moves with.
+    pub bought: Vec<(&'static str, FieldSurface)>,
     /// Paint the viewer background colour (otherwise transparent).
     pub background: Option<Color32>,
     pub grid: bool,
@@ -665,6 +668,7 @@ impl Default for RenderOpts {
             pixels: 1.0,
             wire: false,
             field: None,
+            bought: vec![],
         }
     }
 }
@@ -980,6 +984,19 @@ impl Renderer {
             u.fade = [f, if f < 1.0 { 1.0 - (1.0 - f) * (0.85 / 0.88) } else { 1.0 }, o.wire as u8 as f32, 0.0];
             put(&mut slots, 1 + SHADOW_TAPS + i, &u);
         }
+        let hl_base = 1 + SHADOW_TAPS + MAX_PARTS + 1;
+        // What is bought moves with the part it is in, in its own colour.
+        let bought_base = hl_base + MAX_HIGHLIGHTS + 2 * MAX_GLOWS;
+        let bought_slot = |i: usize| ((bought_base + i.min(MAX_PARTS - 1)) as u64 * SLOT) as u32;
+        if !o.bought.is_empty() {
+            for (i, gp) in model.parts.iter().enumerate().take(MAX_PARTS).filter(|(_, p)| o.bought.iter().any(|b| b.0 == p.name)) {
+                let mut u: Uniforms = bytemuck::pod_read_unaligned(&slots[(1 + SHADOW_TAPS + i) * SLOT as usize..][..std::mem::size_of::<Uniforms>()]);
+                u.tint = [0.0; 4];
+                // A part faded right out takes its hardware with it.
+                u.fade[0] = if part_opacity(o, gp.name) > 0.02 { 1.0 } else { 0.0 };
+                put(&mut slots, bought_base + i, &u);
+            }
+        }
         // The bed, moved to where it sits.
         let bed_slot = ((1 + SHADOW_TAPS + MAX_PARTS) as u64 * SLOT) as u32;
         if let Some((_, at)) = grid_key {
@@ -988,7 +1005,6 @@ impl Renderer {
             put(&mut slots, 1 + SHADOW_TAPS + MAX_PARTS, &u);
         }
         // Highlighted faces: the part's own slot, tinted.
-        let hl_base = 1 + SHADOW_TAPS + MAX_PARTS + 1;
         let mut highlights: Vec<(usize, u32, u32, &GpuPart)> = vec![];
         for (k, (name, faces, c, amount)) in o.glows.iter().take(MAX_GLOWS).enumerate() {
             let Some((i, gp)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *name) else { continue };
@@ -1104,6 +1120,14 @@ impl Renderer {
                 pass.set_bind_group(0, &self.bind, &[part_slot(*i)]);
                 pass.set_vertex_buffer(0, p.tris.slice(..));
                 pass.draw(0..p.tri_n, 0..1);
+            }
+            // Bought parts: solid, however faint the part they are in.
+            pass.set_pipeline(&self.mesh);
+            for (host, s) in &o.bought {
+                let Some((i, _)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *host && !o.hidden.contains(host)) else { continue };
+                pass.set_bind_group(0, &self.bind, &[bought_slot(i)]);
+                pass.set_vertex_buffer(0, s.vertices.slice(..));
+                pass.draw(0..s.count, 0..1);
             }
             // (Those of a part that can be seen through go over it, below.)
             let light = |pass: &mut wgpu::RenderPass, over: bool| {

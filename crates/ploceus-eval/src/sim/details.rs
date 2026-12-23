@@ -160,9 +160,9 @@ fn hinge(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
 
 /// The `hardware` line that goes in `part.feature`: its words, count and the frames of the
 /// places it goes.
-fn hardware_at(ev: &Ev, sim: &Sim, i: usize, f: &str) -> Option<(Vec<String>, u32, Vec<Frame>)> {
+fn hardware_at(ev: &Ev, sim: &Sim, i: usize, f: &str) -> Option<(Vec<String>, bool, Vec<Frame>)> {
     for it in &sim.hardware {
-        let Item::Hardware { words, count, clauses, .. } = it else { continue };
+        let Item::Hardware { words, custom, clauses, .. } = it else { continue };
         let Some(at) = clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref()) else { continue };
         let hits = |v: &Value| matches!(v, Value::Feature(PartRef::Other(k), x) | Value::Faces(PartRef::Other(k), x, _) if *k == i && crate::value::split_copy(x).0 == f);
         let ok = match ev.eval(at, None, false) {
@@ -176,33 +176,10 @@ fn hardware_at(ev: &Ev, sim: &Sim, i: usize, f: &str) -> Option<(Vec<String>, u3
                 Some(s) => s.3.clone(),
                 None => pm.feats.iter().find(|x| x.name == f).map(|x| x.instances.iter().map(|k| k.frame).collect()).unwrap_or_default(),
             };
-            return Some((words.clone(), *count, frames));
+            return Some((words.clone(), *custom, frames));
         }
     }
     None
-}
-
-fn screw_size(words: &[String]) -> Option<(f64, f64)> {
-    words.iter().find_map(|w| {
-        let w = w.strip_prefix('M').or_else(|| w.strip_prefix('m'))?;
-        let (d, l) = w.split_once(['x', 'X'])?;
-        Some((d.parse().ok()?, l.parse().ok()?))
-    })
-}
-
-/// ISO coarse pitch.
-fn pitch(d: f64) -> f64 {
-    [(2.0, 0.4), (2.5, 0.45), (3.0, 0.5), (3.5, 0.6), (4.0, 0.7), (5.0, 0.8), (6.0, 1.0), (8.0, 1.25), (10.0, 1.5), (12.0, 1.75)].iter().find(|(x, _)| (*x - d).abs() < 0.01).map_or(0.15 * d, |x| x.1)
-}
-
-/// The common length of a heat-set insert for metric size `d` (mm).
-fn insert_len(d: f64) -> f64 {
-    [(2.0, 3.0), (2.5, 4.0), (3.0, 5.7), (4.0, 8.1), (5.0, 9.5), (6.0, 12.7)].iter().find(|(x, _)| (*x - d).abs() < 0.01).map_or(2.0 * d, |x| x.1)
-}
-
-/// The knurl diameter of a heat-set insert for metric size `d`.
-fn insert_od(d: f64) -> f64 {
-    [(2.0, 3.6), (2.5, 4.0), (3.0, 4.6), (4.0, 6.3), (5.0, 7.1), (6.0, 8.7)].iter().find(|(x, _)| (*x - d).abs() < 0.01).map_or(1.5 * d, |x| x.1)
 }
 
 fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
@@ -217,13 +194,17 @@ fn spans(b: &Body, o: Vec3, dir: Vec3) -> Vec<(f64, f64)> {
 fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, String> {
     let (i, f) = target(ev, args, n)?;
     let pm = &ev.parts[i];
-    let (words, count, frames) = hardware_at(ev, sim, i, &f).ok_or_else(|| format!("no `hardware` line goes in `{}.{f}`: write what goes there, `hardware M3x12 x{} at {}.{f}`", pm.name, pm.feats.iter().find(|x| x.name == f).map_or(1, |x| x.instances.len()), pm.name))?;
+    let (words, custom, frames) = hardware_at(ev, sim, i, &f).ok_or_else(|| format!("no `hardware` line goes in `{}.{f}`: write what goes there, `hardware M3x12 x{} at {}.{f}`", pm.name, pm.feats.iter().find(|x| x.name == f).map_or(1, |x| x.instances.len()), pm.name))?;
     let what = words.join(" ");
-    let insert = words.iter().any(|w| w.eq_ignore_ascii_case("insert") || w.eq_ignore_ascii_case("inserts"));
+    let own = ev.components.own_entries();
+    let th = crate::hardware::thing(&words, custom, &own);
+    let insert = th.insert.is_some();
+    let value = |k: &str| th.item.as_ref().ok().and_then(|it| it.value(k));
     // An insert named by its thread alone (`M3 insert`) is the common length for that thread.
-    let (d, len) = screw_size(&words)
-        .or_else(|| if insert { words.iter().find_map(|w| w.strip_prefix(['M', 'm'])?.parse::<f64>().ok()).map(|d| (d, insert_len(d))) } else { None })
+    let (d, len) = if insert { th.insert.flatten().map(|d| (d, value("l").unwrap_or(2.0 * d))) } else { th.screw }
         .ok_or_else(|| format!("`{what}` is not a screw or insert size like M3x12 (or `M3 insert`)"))?;
+    let knurl = value("od").unwrap_or(1.5 * d);
+    let pitch = value("pitch").or_else(|| crate::catalog::thread(&format!("M{}", ploceus_lang::units::trim(d))).map(|t| t.pitch)).unwrap_or(0.15 * d);
     let fr = *frames.first().ok_or_else(|| format!("`{}.{f}` did not build", pm.name))?;
     let through = pm.screws.iter().any(|s| s.0 == f);
     // What the thread bites: past a clearance hole, the next part along the screw; in a tapped,
@@ -257,7 +238,7 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
                 .hardware
                 .iter()
                 .filter_map(|it| match it {
-                    Item::Hardware { words, clauses, .. } if words.iter().any(|w| w.eq_ignore_ascii_case("insert") || w.eq_ignore_ascii_case("inserts")) => clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref()).map(|v| crate::expr::render(v)),
+                    Item::Hardware { words, custom, clauses, .. } if crate::hardware::thing(words, *custom, &own).insert.is_some() => clauses.iter().find(|c| c.kw.name == "at").and_then(|c| c.value.as_ref()).map(|v| crate::expr::render(v)),
                     _ => None,
                 })
                 .collect();
@@ -274,14 +255,13 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     let m = sim.mat(ev, bitten)?;
     let summary = bp.features.iter().find(|x| x.name == f).map(|x| x.summary.clone()).unwrap_or_default();
     let (hold, kind) = if insert {
-        (ploceus_sim::fasteners::heat_set_insert(&m.m, insert_od(d), len, None), format!("M{} heat-set insert {} mm long", g(d), g(len)))
+        (ploceus_sim::fasteners::heat_set_insert(&m.m, knurl, len, None), format!("M{} heat-set insert {} mm long", g(d), g(len)))
     } else if summary.contains("thread") {
-        (ploceus_sim::fasteners::internal_thread(&m.m, d, pitch(d), bite), format!("M{} into a printed thread, {} mm engaged", g(d), g(bite)))
+        (ploceus_sim::fasteners::internal_thread(&m.m, d, pitch, bite), format!("M{} into a printed thread, {} mm engaged", g(d), g(bite)))
     } else {
-        (ploceus_sim::fasteners::self_tapping(&m.m, d, pitch(d), bite), format!("M{} thread-forming into {} mm of `{}`", g(d), g(bite), bp.name))
+        (ploceus_sim::fasteners::self_tapping(&m.m, d, pitch, bite), format!("M{} thread-forming into {} mm of `{}`", g(d), g(bite), bp.name))
     };
     let k = frames.len().max(1) as f64;
-    let _ = count;
     let notes = hold.notes.iter().skip(1).cloned().collect::<Vec<_>>().join("; ");
     let base = format!("{kind} ({} {}), x{}: each pulls out at {} N, strips at {} N·m, tighten to {} N·m at most{}", m.name, if m.across_layers(fr.z) { "across the layers" } else { "along the layers" }, k, g(hold.pullout), g(hold.strip_torque / 1000.0), g(hold.tighten_torque / 1000.0), if notes.is_empty() { String::new() } else { format!("; {notes}") });
     let fix = if insert {
@@ -289,7 +269,7 @@ fn screws(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg]) -> Result<Measured, Str
     } else {
         // The insert goes in the hole the screw bites: this one, or the next part's under it.
         let into = if bitten == i { format!("{}.{f}", pm.name) } else { format!("<the hole in {} under it>", bp.name) };
-        format!("engage more thread: a deeper boss or hole under `{}.{f}` (at least {} mm, 2× the screw), a longer screw, more screws, or a heat-set insert in a hole {} across: `hardware M{} insert x{} at {into}`", pm.name, g(2.0 * d), g(insert_od(d) - 0.4), g(d), k)
+        format!("engage more thread: a deeper boss or hole under `{}.{f}` (at least {} mm, 2× the screw), a longer screw, more screws, or a heat-set insert in a hole {} across: `hardware M{} insert x{} at {into}`", pm.name, g(2.0 * d), g(crate::catalog::find(&[format!("M{}", ploceus_lang::units::trim(d)), "insert".into()], &own).ok().and_then(|i| i.number("hole")).unwrap_or(1.4 * d)), g(d), k)
     };
     if n == "pullout" {
         Ok(Measured { value: hold.pullout * k, dim: Dim::FORCE, detail: format!(" ({base})"), fix: Some(fix) })
@@ -320,7 +300,7 @@ fn bearing(ev: &Ev, sim: &mut Sim, args: &[Arg]) -> Result<Measured, String> {
             (d, pm.feats.iter().find(|x| x.name == f).map(|x| x.instances.iter().map(|k| k.frame).collect()).unwrap_or_default())
         }
     };
-    let bolt = hardware_at(ev, sim, i, &f).and_then(|(w, _, _)| screw_size(&w)).map_or(d_hole, |x| x.0);
+    let bolt = hardware_at(ev, sim, i, &f).and_then(|(w, custom, _)| crate::hardware::thing(&w, custom, &ev.components.own_entries()).screw).map_or(d_hole, |x| x.0);
     let fr = *frames.first().ok_or("no holes")?;
     let b = pm.body.as_ref().ok_or("did not build")?;
     // Thickness along the bolt (from the hole's face, whichever way its frame points); edge

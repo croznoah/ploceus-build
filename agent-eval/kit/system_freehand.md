@@ -46,7 +46,7 @@ check min_wall(body) >= 1.6
   - `sweep(circle(d: 12), along: path([x,y,z], [x,y,z], ..., r: 18))` — or `rect(w, h, r: 2)`.
   - `loft(rect(40, 24, r: 6), circle(d: 20), at: [[0,0,0], [0,10,48]])` — heights must increase; add `at {x:0,y:0,z:0}` when using `add`.
   - Kernel limit: curved features off-axis on a `revolve(spline)` surface can fail (`E0520`) — don't nudge nearby coords repeatedly; switch approach (flat band, polygon, or simpler feature).
-- **Std library:** `std.nema17()`, `std.sg90()`, `std.mg90s()`, `std.bearing_608()`, `std.cell_18650()`, `std.fan_40x10()`, `std.fan_30x10()`, `std.raspberry_pi_4b()`, `std.raspberry_pi_5()`, `std.raspberry_pi_zero_2_w()`, `std.raspberry_pi_pico()`, `std.arduino_uno_r3()`, `std.arduino_nano()`, `std.socket_head_screw_m3(l)`, `std.hex_nut_m3()`.
+- **Catalogue of bought parts:** `ploceus hardware <words>` searches 7,000 sizes (screws, bearings, magnets, profiles, motors, boards, connectors) and prints how to write each: `cut hole(608 bearing)`, `hardware 608 bearing x1 at plate.seat`, `m = std.nema17()`, `board = std.raspberry_pi_4b(pcb_t: 1.4)`.
 - **Coordinates & rules:**
   - First feature in a `part` makes the body (no `add`/`cut`); every feature after it MUST have `add`, `cut`, or `intersect`. One feature per line (or `;` between them); a deeper-indented line that starts no feature continues the one above.
   - Copies: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, `mirror x`; on a round face `at around(6)`; a free shape turned about an axis `repeat 6 around z` (or `around hub.side`).

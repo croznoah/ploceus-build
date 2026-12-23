@@ -15,17 +15,10 @@ use ploceus_lang::ast::{Arg, Clause, Expr, ExprKind, Feature, FeatureOp, File, I
 use ploceus_lang::diag::Severity;
 use std::sync::OnceLock;
 
-/// The library's source files, in the order they are read.
+/// The library's parts that are not in the catalogue (`catalog::SOURCES`).
 pub const SOURCES: &[(&str, &str)] = &[
-    ("std/boards.weave", include_str!("../std/boards.weave")),
     ("std/parts.weave", include_str!("../std/parts.weave")),
-    ("std/fasteners.weave", include_str!("../std/fasteners.weave")),
-    ("std/connectors.weave", include_str!("../std/connectors.weave")),
-    ("std/devices.weave", include_str!("../std/devices.weave")),
 ];
-
-/// Parts made by size: `std.hex_nut(M3)` is the component `hex_nut_m3`.
-const SIZED: &[&str] = &["socket_head_screw", "button_head_screw", "hex_nut"];
 
 struct Library {
     files: Vec<File>,
@@ -54,7 +47,8 @@ pub fn library_diags() -> Vec<String> {
 
 /// Every part in the library, by the name `std.<name>` takes.
 pub fn part_names() -> Vec<String> {
-    library().files.iter().flat_map(|f| f.items.iter()).filter_map(|i| if let Item::Component(c) = i { Some(c.name.name.clone()) } else { None }).collect()
+    let parts = library().files.iter().flat_map(|f| f.items.iter()).filter_map(|i| if let Item::Component(c) = i { Some(c.name.name.clone()) } else { None });
+    parts.chain(crate::catalog::entries().iter().map(|e| e.name.clone())).collect()
 }
 
 fn component(name: &str) -> Option<&'static ploceus_lang::ast::Component> {
@@ -228,6 +222,40 @@ pub(crate) fn is_std(p: &Part) -> bool {
             if matches!(&callee.kind, ExprKind::Field { base, .. } if matches!(&base.kind, ExprKind::Name(n) if n == "std")))))
 }
 
+/// The catalogue thing a part is, when its first line is one: `m = std.nema17()`, or one of
+/// the design's own entries.
+pub(crate) fn bought<'a>(p: &Part, own: &'a [crate::catalog::Entry]) -> Option<crate::catalog::Item<'a>> {
+    let FeatureOp::Shape { mode: Mode::Base, shape, .. } = &p.features.first()?.op else { return None };
+    let ExprKind::Call { callee, args } = &shape.kind else { return None };
+    let (mut entry, mut size) = match &callee.kind {
+        ExprKind::Name(n) => (own.iter().find(|e| e.name == *n), None),
+        ExprKind::Field { base, field } if matches!(&base.kind, ExprKind::Name(n) if n == "std") => older(&field.name),
+        _ => return None,
+    };
+    let entry = entry.take()?;
+    if size.is_none() {
+        size = args.first().filter(|a| a.name.is_none()).and_then(|a| crate::catalog::size_arg(&a.value));
+    }
+    let mut it = match (&size, entry.sizes.is_empty()) {
+        (Some(s), false) => crate::catalog::Item::sized(entry, s)?,
+        _ => crate::catalog::Item::only(entry)?,
+    };
+    it.set(args.iter().filter_map(|a| Some((a.name.as_ref()?.name.clone(), crate::catalog::number(&a.value, &[])?))));
+    Some(it)
+}
+
+/// The catalogue entry a library name means, and its size when the name has it:
+/// `socket_head_screw_m3` is the older way to write `socket_head_screw(M3)`.
+fn older(name: &str) -> (Option<&'static crate::catalog::Entry>, Option<String>) {
+    if let Some(e) = crate::catalog::named(name) {
+        return (Some(e), None);
+    }
+    match name.rsplit_once("_m") {
+        Some((base, m)) if m.starts_with(|c: char| c.is_ascii_digit()) => (crate::catalog::named(base), Some(format!("M{}", m.replace('_', ".")))),
+        _ => (None, None),
+    }
+}
+
 impl Ev {
     /// A part whose first line is `name = std.<part>(…) [on …] [at …] [spin …]`: build it from
     /// the library, then the part's other lines. None for any other part.
@@ -279,33 +307,42 @@ impl Ev {
         let err = |code: &'static str, msg: String| Diag::error(code, msg, s);
         // The component, and its arguments by name.
         let mut args: Vec<Arg> = args.to_vec();
-        let comp_name = if SIZED.contains(&name) {
-            let size = args.iter().position(|a| a.name.is_none()).and_then(|i| match &args[i].value.kind {
-                ExprKind::Name(w) => Some((i, w.clone())),
-                ExprKind::Words(ws) if ws.len() == 1 => Some((i, ws[0].clone())),
-                _ => None,
-            });
-            let Some((i, size)) = size else {
-                return Err(err("E0582", format!("`std.{name}` needs a size")).fix(format!("e.g. std.{name}(M3{})", if name.ends_with("screw") { ", l: 12" } else { "" })));
-            };
-            args.remove(i);
-            format!("{name}_{}", size.to_lowercase().replace('.', "_"))
-        } else {
-            name.to_string()
+        // A catalogue entry, in one of its sizes.
+        let (entry, mut size) = older(name);
+        let c = match entry {
+            Some(e) => e.comp(),
+            None => match component(name) {
+                Some(c) => std::sync::Arc::new(c.clone()),
+                None => {
+                    let names = part_names();
+                    let d = Diag::error("E0582", format!("the standard library has no part `{name}`"), name_span);
+                    return Err(match ploceus_lang::diag::suggest(name, names.iter().map(String::as_str)) {
+                        Some(x) => d.fix(format!("did you mean `std.{x}`?")),
+                        None => d.fix("`ploceus hardware` lists its parts, `ploceus hardware bearing` those with that word"),
+                    });
+                }
+            },
         };
-        let Some(c) = component(&comp_name) else {
-            if let Some(base) = SIZED.iter().find(|b| comp_name.starts_with(&format!("{b}_"))) {
-                let sizes: Vec<String> = part_names().iter().filter_map(|n| n.strip_prefix(&format!("{base}_")).map(|x| x.to_uppercase().replace('_', "."))).collect();
-                return Err(Diag::error("E0582", format!("the library has no `{base}` in that size"), s).fix(format!("its sizes are: {}", sizes.join(", "))));
+        if let Some(cat) = crate::catalog::sizes_of(&c) {
+            if size.is_none() {
+                if let Some(i) = args.iter().position(|a| a.name.is_none()) {
+                    size = crate::catalog::size_arg(&args[i].value);
+                    if size.is_some() {
+                        args.remove(i);
+                    }
+                } else if let [one] = cat.rows.as_slice() {
+                    size = Some(one.size.clone());
+                }
             }
-            let names = part_names();
-            let d = Diag::error("E0582", format!("the standard library has no part `{name}`"), name_span);
-            let short: Vec<String> = names.iter().filter(|n| !SIZED.iter().any(|b| n.starts_with(&format!("{b}_")))).cloned().chain(SIZED.iter().map(|b| b.to_string())).collect();
-            return Err(match ploceus_lang::diag::suggest(name, short.iter().map(String::as_str)) {
-                Some(x) => d.fix(format!("did you mean `std.{x}`?")),
-                None => d.fix(format!("its parts are: {}", short.join(", "))),
-            });
-        };
+            let sizes = || {
+                let shown: Vec<&str> = cat.rows.iter().take(40).map(|r| r.size.as_str()).collect();
+                format!("its sizes are: {}{}", shown.join(", "), if cat.rows.len() > 40 { ", …" } else { "" })
+            };
+            let Some(sz) = &size else { return Err(err("E0582", format!("`std.{name}` needs a size")).fix(sizes())) };
+            if crate::catalog::row_of(cat, sz).is_none() {
+                return Err(Diag::error("E0582", format!("the library has no `{name}` in the size `{sz}`"), s).fix(sizes()));
+            }
+        }
         let names: Vec<&str> = c.params.iter().map(|(p, _)| p.name.as_str()).collect();
         let mut given: Vec<(String, crate::value::Value)> = Vec::new();
         for (i, a) in args.iter().enumerate() {
@@ -368,15 +405,6 @@ impl Ev {
         }
         let saved = self.vars.clone();
         self.vars.enter();
-        for file in &library().files {
-            for item in &file.items {
-                if let Item::Let { name, value, .. } = item
-                    && let Ok(v) = self.eval(value, None, false)
-                {
-                    self.vars.insert(name.name.clone(), v);
-                }
-            }
-        }
         for (k, def) in &c.params {
             let v = match given.iter().find(|(g, _)| *g == k.name) {
                 Some((_, v)) => v.clone(),
@@ -387,6 +415,7 @@ impl Ev {
             };
             self.vars.insert(k.name.clone(), v);
         }
+        self.size_values(&c, size.as_deref());
         let mut pm = PartModel { name: p.name.name.clone(), reference: p.modifiers.iter().any(|(k, _)| k.name == "reference"), fixed: p.modifiers.iter().any(|(k, _)| k.name == "fixed"), material: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), color: p.modifiers.iter().find(|(k, _)| k.name == "color").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new() };
         let mark = self.diags.len();
         for f in &feats {

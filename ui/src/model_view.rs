@@ -94,6 +94,11 @@ pub struct ModelState {
     /// What is lit, and how much: what the menu is on, what is under the pointer, and those
     /// fading after them.
     lit: Vec<(Target, f32)>,
+    /// Bought parts, drawn where they go; hidden from the toolbar.
+    bought: crate::hardware::Bought,
+    no_bought: bool,
+    /// A `hardware` line shown by itself, the parts round it faint (and still to be framed).
+    spot: Option<(usize, bool)>,
     /// The section as it was last shown, for the card's outro.
     section_last: Option<Section>,
 }
@@ -125,10 +130,21 @@ impl ModelState {
         self.views.get(&design).filter(|v| v.still() && !self.moving && !self.glide.contains_key(&design))
     }
 
+    /// Show where a `hardware` line's things are (none: back to all of it).
+    pub fn spot(&mut self, line: Option<usize>) {
+        self.spot = line.map(|l| (l, true));
+        if line.is_some() {
+            self.no_bought = false;
+            self.layout = 0;
+            self.menu.at = Place::default();
+        }
+    }
+
     /// A file was rebuilt: the menu stays where it is as far as the new build has the same
     /// part, feature and faces.
     pub fn rebuilt(&mut self, old: ModelKind, new: ModelKind) {
         self.measure_cache = None;
+        self.spot = None;
         let (Some(a), Some(b)) = (crate::real::get(old), crate::real::get(new)) else {
             self.menu.at = Place::default();
             return;
@@ -533,7 +549,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         ease(v, if through { 0.2 } else { 1.0 });
         // The parts not shown alone go, and come back, with the camera's glide.
         let aside = !alone.is_empty() && !alone.contains(&r.name);
-        let there = if aside && comparing { 0.22 } else if aside { 0.0 } else { 1.0 };
+        let there: f32 = if aside && comparing { 0.22 } else if aside { 0.0 } else { 1.0 };
+        let there = if st.spot.is_some() { there.min(0.16) } else { there };
         let v = *v * widgets::tween(&ctx, ui.scope_id().with(("aside", project.id, r.name)), there, 0.36, widgets::cubic_in_out);
         if v < 1.0 {
             opacity.push((r.name, v));
@@ -588,7 +605,20 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
         }
     }
+    let has_bought = real.as_deref().is_some_and(crate::hardware::has_placed);
+    let bought = match &real {
+        Some(b) if has_bought && !st.no_bought => st.bought.surfaces(&rs.device, &ctx, kind, b, st.spot.map(|s| (s.0, ORANGE))),
+        _ => vec![],
+    };
+    if let (Some((line, true)), Some(b)) = (st.spot, &real) {
+        if let Some((lo, hi)) = crate::hardware::bounds(b, line) {
+            let to = frame_box(lo, hi, view.cam.dir());
+            st.glide.insert(project.id, (view.cam, to, now));
+        }
+        st.spot = Some((line, false));
+    }
     let o = RenderOpts {
+        bought,
         background: Some(t.viewer),
         // The print bed only when the design turned it on.
         grid: project.bed,
@@ -610,6 +640,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let resp = ui.interact(ws, ui.scope_id().with("viewport"), Sense::click_and_drag());
     if resp.dragged() || (resp.hovered() && ui.input(crate::viewer::gesturing)) {
         st.glide.remove(&project.id);
+    }
+    if resp.clicked() || (st.spot.is_some() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+        st.spot = None;
     }
     view.show(ui, renderer, &rs, ws, &resp, kind, project.theme, o);
     let cam = view.cam;
@@ -715,7 +748,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // under it are in the middle of the view, or as near to it as clears them.
     let (menu_w, menu_k) = st.menu.beside;
     let menu_w = if has_parts { (14.0 + menu_w) * tools } else { 0.0 };
-    let bar_w = toolbar_width(ui, can_explode);
+    let bar_w = toolbar_width(ui, can_explode, has_bought);
     let bar_x = between(ws, menu_w, 14.0 + 118.0, bar_w);
     // (With no room for it up there, it is at the bottom, and the menu stops short of it.)
     let low = has_parts && bar_x.is_none();
@@ -742,7 +775,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 if motion {
                     bar.disable();
                 }
-                toolbar(&mut bar, &t, bar_at, st, can_explode);
+                toolbar(&mut bar, &t, bar_at, st, can_explode, has_bought);
             }
             match view_cube(ui, &t, ws, st.views.get_mut(&project.id).unwrap(), (clo, chi)) {
                 Cube::Turn(to) => {
@@ -1035,17 +1068,24 @@ fn layout_width(ui: &Ui, can_explode: bool) -> f32 {
     (widgets::segmented_width(ui, &LAYOUTS, true) + 3.0) * layout_shown(ui, can_explode)
 }
 
-fn toolbar_width(ui: &Ui, can_explode: bool) -> f32 {
-    layout_width(ui, can_explode) + 34.0
+fn toolbar_width(ui: &Ui, can_explode: bool, bought: bool) -> f32 {
+    layout_width(ui, can_explode) + if bought { 34.0 + 31.0 } else { 34.0 }
 }
 
-/// One pill: assembled or exploded, for designs of more than one part, then the section tool.
-fn toolbar(ui: &mut Ui, t: &Theme, at: Pos2, st: &mut ModelState, can_explode: bool) {
+/// One pill: assembled or exploded, for designs of more than one part, then the section tool and,
+/// for designs with bought parts to draw, whether those show.
+fn toolbar(ui: &mut Ui, t: &Theme, at: Pos2, st: &mut ModelState, can_explode: bool, bought: bool) {
     let lead = layout_width(ui, can_explode);
     let on = st.section.is_some();
-    let (pill, clicked) = tools_pill(ui, t, at, lead, &[Some((icons::SCISSORS, on, if on { "Remove section" } else { "Section view" }))], "tools");
-    if clicked.is_some() {
-        st.section = if on { None } else { Some(Section::default()) };
+    let mut tools = vec![Some((icons::SCISSORS, on, if on { "Remove section" } else { "Section view" }))];
+    if bought {
+        tools.push(Some((icons::SCREW, st.no_bought, if st.no_bought { "Show hardware" } else { "Hide hardware" })));
+    }
+    let (pill, clicked) = tools_pill(ui, t, at, lead, &tools, "tools");
+    match clicked {
+        Some(0) => st.section = if on { None } else { Some(Section::default()) },
+        Some(_) => st.no_bought = !st.no_bought,
+        None => {}
     }
     // The control's thumb slides over (and the parts glide) as it changes; with one part it fades
     // and the pill shrinks to the tool.

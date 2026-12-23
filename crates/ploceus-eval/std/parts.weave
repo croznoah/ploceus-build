@@ -1,61 +1,8 @@
-// Standard reference parts: motors, servos, bearings, cells and fans.
+// Library parts that are not in the catalogue because it has the same thing in more sizes
+// (`std.ball_bearing(608)`, `std.fan("40x10")`). Designs use these names, so they stay.
 //
 // Every number below was read from the source named above its component. Frames are given
 // per part; a part placed `on` a face stands on it with its own +z pointing out of the face.
-
-// ---------------------------------------------------------------------------------------
-// NEMA 17 stepper motor, 42.3 mm flange
-// Source: Nanotec, drawing "ST4118L1804-A" (front view and mounting, side view), mm.
-//   https://www.nanotec.com/fileadmin/files/Datenblaetter/Schrittmotoren/ST4118/L/ST4118L1804-A.pdf
-//   - flange square 42.3 +/-0.5, corners cut on a dia 54 circle (modelled as 45-degree
-//     chamfers whose ends lie on that circle)
-//   - 4x M3, depth 4.5 min., on a square 31 +/-0.2
-//   - centring pilot dia 22 (0/-0.05), standing 2 +/-0.5 proud of the flange face
-//   - shaft dia 5 (0/-0.012), 24 +/-0.5 from the flange face
-//   - body 48.5 +/-1 long behind the flange face (this model; other lengths: pass `length`)
-// Frame: the flange (mounting) face at z = 0; the body grows +z, the pilot and shaft point -z.
-// Placed `on plate.bottom` it hangs under the plate with the shaft up through it.
-component nema17(length: 48.5) {
-  body  = polygon([[21.15, -(sqrt(27 * 27 - 21.15 * 21.15))], [21.15, sqrt(27 * 27 - 21.15 * 21.15)], [sqrt(27 * 27 - 21.15 * 21.15), 21.15], [-(sqrt(27 * 27 - 21.15 * 21.15)), 21.15], [-21.15, sqrt(27 * 27 - 21.15 * 21.15)], [-21.15, -(sqrt(27 * 27 - 21.15 * 21.15))], [-(sqrt(27 * 27 - 21.15 * 21.15)), -21.15], [sqrt(27 * 27 - 21.15 * 21.15), -21.15]], h: length)
-  holes = cut hole(d: 3, depth: 4.5) on body.bottom at corners(31, 31)
-  pilot = add cylinder(d: 22, h: 2) on body.bottom
-  shaft = add cylinder(d: 5, h: 24 - 2) on pilot.top
-}
-
-// ---------------------------------------------------------------------------------------
-// TowerPro SG90 micro servo
-// Source: Tower Pro (the maker), product page "SG90 Digital", configure table and its
-//   dimension figure (A to F).
-//   https://www.towerpro.com.tw/product/sg90-7/
-//   figure: http://torqpro.com/wp-content/uploads/2014/07/%E5%B0%8F%E9%A6%AC%E9%81%94%E5%B0%BA%E5%AF%B8%E6%A8%99%E7%A4%BA%E5%9C%96B.jpg
-//   - B 22.7 case length, D 12.2 width, E 32.3 length over the mounting ears
-//   - C 27 from the base to the top of the case, A 30.3 to the top of the output spline
-//   - F 17 from the base to the underside of the mounting ears
-// The page gives no ear thickness, hole positions, or output-shaft position, so these are
-// envelopes: `ears` fills E x D from the ears' underside (F) to the case top (C), and
-// `output` fills the case footprint from C to A.
-// Frame: base at z = 0, output up (+z), length along x.
-component sg90() {
-  body   = box(22.7, 12.2, h: 27)
-  ears   = add box(32.3, 12.2, h: 27 - 17) at {x: 0, y: 0, z: 17}
-  output = add box(22.7, 12.2, h: 30.3 - 27) on body.top
-}
-
-// ---------------------------------------------------------------------------------------
-// TowerPro MG90S micro servo (metal gears)
-// Source: Tower Pro (the maker), product page "MG90S", configure table, with the same A to F
-//   dimension figure as the SG90 above.
-//   https://towerpro.com.tw/product/mg90s-3/
-//   - B 22.8 case length, D 12.4 width, E 32.1 length over the mounting ears
-//   - C 28.4 from the base to the top of the case, A 32.5 to the top of the output spline
-//   - F 18.5 from the base to the underside of the mounting ears
-//   (The page's specification line says 22.8 x 12.2 x 28.5; the table is used here.)
-// Envelopes as for the SG90. Frame: base at z = 0, output up (+z), length along x.
-component mg90s() {
-  body   = box(22.8, 12.4, h: 28.4)
-  ears   = add box(32.1, 12.4, h: 28.4 - 18.5) at {x: 0, y: 0, z: 18.5}
-  output = add box(22.8, 12.4, h: 32.5 - 28.4) on body.top
-}
 
 // ---------------------------------------------------------------------------------------
 // 608 deep groove ball bearing
@@ -104,4 +51,30 @@ component fan_40x10() {
 component fan_30x10() {
   frame = box(30, 30, h: 10.5)
   holes = cut hole(d: 3) on frame.top at corners(24, 24) through
+}
+
+// ---------------------------------------------------------------------------------------
+// 28BYJ-48 geared stepper motor (5 V and 12 V versions share the outline)
+// Source: Changzhou Fulling Motor Co., datasheet "BYJ series Geared Step Motor
+//   28BYJ48-12-300-01", "DIMENSIONS (mm)".
+//   https://www.raspberrypi-spy.co.uk/wp-content/uploads/2012/07/Stepper-Motor-28BJY-48-Datasheet.pdf
+//   - body dia 28, 19 long behind the mounting face
+//   - 2 mounting holes dia 4.2 +/-0.1, 35 +/-0.1 apart, in tabs 7 wide with R3.5 ends
+//   - output shaft dia 5 (0/-0.1), 10 +/-0.5 out from the mounting face, with two flats
+//     3 (0/-0.15) apart over its last 6 +/-0.2; its axis 8 +/-0.1 off the body's centre,
+//     across from the hole line
+//   - the wire cover 14.5 wide, reaching 17.5 from the body's centre on the far side
+// Not on the drawing: the tabs' thickness (1 mm used) and the boss under the shaft (the
+// "1.5" step; its diameter is not given, so it is left out); the cover is taken the body's
+// full length. Frame: the mounting face at z = 0, the body growing +z, the shaft pointing -z
+// at y = +8 (placed `on plate.bottom` the motor hangs under the plate, its shaft up
+// through it, as for the NEMA 17), the holes along x, the wire cover toward -y.
+component stepper_28byj48() {
+  body    = cylinder(d: 28, h: 19)
+  tabs    = add slot(42, 7, h: 1) at {x: 0, y: 0, z: 0}
+  holes   = cut hole(d: 4.2) on tabs.top at [{x: -17.5, y: 0}, {x: 17.5, y: 0}] through
+  cover   = add box(14.5, 17.5, h: 19) at {x: 0, y: -17.5 / 2, z: 0}
+  shaft   = add cylinder(d: 5, h: 10) on body.bottom at {x: 0, y: 8}
+  flat_a  = cut box(x: 6, y: 1, z: 6) at {x: 0, y: 8 + 1.5 + 0.5, z: -10}
+  flat_b  = cut box(x: 6, y: 1, z: 6) at {x: 0, y: 8 - 1.5 - 0.5, z: -10}
 }

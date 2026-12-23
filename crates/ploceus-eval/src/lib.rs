@@ -42,6 +42,7 @@ mod text;
 mod validate;
 pub mod hardware;
 pub mod motion;
+pub mod catalog;
 pub mod stdparts;
 pub mod value;
 pub mod printer;
@@ -117,6 +118,9 @@ pub struct Model {
     pub collisions: Vec<motion::Collision>,
     /// Parts made, hardware bought, reference parts.
     pub bom: Vec<hardware::BomLine>,
+    /// Each `hardware` line, and each reference part the catalogue has: what it is, where it
+    /// sits and what was found along it.
+    pub hardware: Vec<hardware::Line>,
     /// The files the design uses and includes besides its own: problems in them have spans
     /// in their own range (render them with [`Model::render`]).
     pub sources: Sources,
@@ -489,6 +493,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         loop_joints: Vec::new(),
         collisions: Vec::new(),
         bom: Vec::new(),
+        hardware: Vec::new(),
         sources: plan.sources.clone(),
         part_files: Vec::new(),
         printer: printer::Printer::default(),

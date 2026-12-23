@@ -1,0 +1,1099 @@
+// Batteries, switches, controls, displays, boards, sensors, connectors and power supplies.
+//
+// Sizes are from the makers' drawings and product pages named beside them; `none` where they do
+// not say. Boards and boxes stand on z = 0. A thing that goes in a panel has the panel's face at
+// z = 0: its front up, its body and terminals down -z. Pins and small parts on boards are drawn
+// to be recognised, not to fit to.
+
+catalog battery "Battery, round" {
+  kind:  battery
+  words: ["round battery", "battery", "dry cell"]
+  group: "Batteries and holders"
+  hole:  d + 0.5
+  depth: height
+  look:  {body: green_plastic, nub: nickel}
+  sizes: [d, height]
+  "AAA":    [10.5, 44.5] @"https://data.energizer.com/pdfs/EN92EU0126.pdf"
+  "AA":     [14.5, 50.5] @"https://courses.egr.uh.edu/ECE/ECE2100/Archive/Spring%202024%20Honors/E91.pdf"
+  "C":      [26.2, 50] @"https://files.batteryjunction.com/frontend/files/E93.pdf"
+  "D":      [34.2, 61.5] @"https://assets.rs-online.com/v1698850126/Datasheets/1f892b7d8b6a53313aab8974f6aafce4.pdf"
+  "CR123A": [17, 34.5] @"https://data.energizer.com/pdfs/123.pdf"
+  // The nub is drawn a third of the diameter: only its largest size is standardised.
+  body = cylinder(d: d, h: height - 1)
+  nub  = add cylinder(d: d / 3, h: 1) on body.top
+}
+
+catalog battery_9v "9 V block battery" @"Energizer 522 product datasheet; https://www-users.york.ac.uk/~mjf5/zergling/Datasheet/E522.pdf" {
+  kind:  battery
+  words: ["9v battery", "9 volt battery", "block battery", "pp3", "pp3 battery", "9v"]
+  group: "Batteries and holders"
+  look:  {body: black_plastic, snaps: nickel}
+  sizes: [width, thickness, body_h, height, snap_pitch]
+  "PP3": [26.5, 17.5, 46.4, 48.5, 12.95]
+  body  = rounded_box(width, thickness, h: body_h, r: 2)
+  snaps = add cylinder(d: 6, h: height - body_h) on body.top at row(2, snap_pitch)
+}
+
+catalog lithium_cell "Lithium-ion cell, round" {
+  kind:  battery
+  words: ["lithium cell", "li-ion cell", "li-ion battery", "lithium ion cell", "lithium battery", "cell"]
+  group: "Batteries and holders"
+  hole:  d + 0.5
+  depth: height
+  look:  {body: blue_plastic, nub: nickel}
+  sizes: [d, height]
+  "14500":            [14.6, 52.3] @"Keeppower product page; https://www.keeppower.com.cn/products_detail.php?id=678"
+  "14500-14500-E150": [14.2, 49.3] @"Keeppower product page; https://keeppower.com/product/14500-1500mah-keeppower-14500-e150-li-ion-rechargeable-battery-cell/"
+  "16340":            [16.9, 35.9] @"Keeppower product page; https://keeppower.com.cn/products_detail.php?id=354"
+  "18650":            [18.5, 65.3] @"https://files.batteryjunction.com/frontend/files/Panasonic-NCR18650B.pdf"
+  "18650-1781":       [18, 69] @"https://www.adafruit.com/product/1781"
+  "21700":            [21.25, 70.8] @"https://shop.aceongroup.com/cdn/shop/files/RLII-CSI-1618_Samsung_50E_DATASHEET.pdf"
+  "26650":            [26.46, 65.65] @"Lithium Werks 26650 Power Cell datasheet; https://lithiumwerks.com/wp-content/uploads/2022/08/26650-Power-Cell-080322.pdf"
+  "32700":            [32.7, 70.7] @"Keeppower product page; https://keeppower.com.cn/products_detail.php?id=836"
+  body = cylinder(d: d, h: height - 0.8)
+  nub  = add cylinder(d: 0.4 * d, h: 0.8) on body.top
+}
+
+catalog coin_cell "Coin cell" {
+  kind:  battery
+  words: ["coin cell", "coin battery", "button cell", "coin cell battery"]
+  group: "Batteries and holders"
+  hole:  d + 0.4
+  depth: height
+  look:  {body: nickel, cap: steel}
+  sizes: [d, height]
+  "CR2032": [20, 3.2] @"Energizer CR2032 datasheet; https://assets.rs-online.com/v1698850139/Datasheets/fcff0b16226da70e14ee78f55512077d.pdf"
+  "LR44":   [11.6, 5.4] @"Energizer A76 datasheet; https://nonprod.docs.rs-online.com/aab7/0900766b81108009.pdf"
+  "CR1025": [10, 2.5] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR1216": [12.5, 1.6] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR1220": [12.5, 2] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR1225": [12.5, 2.5] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR1616": [16, 1.6] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR1620": [16, 2] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR1632": [16, 3.2] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR2016": [20, 1.6] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR2025": [20, 2.5] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR2320": [23, 2] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR2325": [23, 2.5] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR2430": [24.5, 3] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR2450": [24.5, 5] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  "CR2477": [24.5, 7.7] @"Renata Scope of Supply Consumer (2016), table of lithium 3 V cells; https://cdn-reichelt.de/documents/datenblatt/D500/RENATA_XXX_DB.pdf"
+  body = cylinder(d: d, h: 0.75 * height)
+  cap  = add cylinder(d: 0.82 * d, h: 0.25 * height) on body.top
+}
+
+catalog lipo_battery "LiPo battery pack" {
+  kind:  battery
+  words: ["lipo battery", "lipo", "lipo pack", "li-po battery"]
+  group: "Batteries and holders"
+  note:  "Leave room round a pouch cell: it swells as it ages."
+  look:  aluminium
+  sizes: [length, width, thickness]
+  "100mAh":           [31, 11.5, 3.8] @"https://www.adafruit.com/product/1570"
+  "150mAh":           [26.02, 19.75, 3.8] @"https://www.adafruit.com/product/1317"
+  "350mAh":           [36, 19.6, 5.2] @"https://www.adafruit.com/product/2750"
+  "350mAhshortcable": [32.5, 25, 5] @"https://www.adafruit.com/product/4237"
+  "400mAh-feather":   [36, 17, 7.8] @"https://www.adafruit.com/product/3898"
+  "420mAhshortcable": [35, 24, 5.2] @"https://www.adafruit.com/product/4236"
+  "500mAh":           [36, 29, 4.75] @"https://www.adafruit.com/product/1578"
+  "1200mAh":          [62, 34, 5] @"https://www.adafruit.com/product/258"
+  "2000mAh":          [60, 36, 7] @"https://www.adafruit.com/product/2011"
+  "2500mAh":          [60, 50, 7.3] @"https://www.adafruit.com/product/328"
+  "4400mAhpack":      [69, 37, 18] @"https://www.adafruit.com/product/354"
+  "6600mAhpack":      [69, 54, 18] @"https://www.adafruit.com/product/353"
+  "10050mAhpack":     [66.6, 55.3, 18.7] @"https://www.adafruit.com/product/5035"
+  body = rounded_box(length, width, h: thickness, r: min(1.5, 0.2 * thickness))
+}
+
+catalog lipo_battery_sparkfun "LiPo battery pack, SparkFun" {
+  kind:  battery
+  words: ["sparkfun lipo battery", "sparkfun lipo"]
+  group: "Batteries and holders"
+  note:  "Leave room round a pouch cell: it swells as it ages."
+  look:  aluminium
+  sizes: [length, width, thickness]
+  "400mAh": [36.9, 26.5, 5] @"https://www.sparkfun.com/lithium-ion-battery-400mah.html"
+  "2Ah":    [68.8, 49.2, 5.6] @"https://www.sparkfun.com/lithium-ion-battery-2ah.html"
+  body = rounded_box(length, width, h: thickness, r: min(1.5, 0.2 * thickness))
+}
+
+catalog battery_holder_18650 "18650 battery holder" @"Keystone catalog K75 p. 29, '18650' Lithium-Ion Battery Holders; https://www.keyelco.com/userAssets/file/K75p29.pdf" {
+  kind:  battery_holder
+  words: ["18650 battery holder", "18650 holder"]
+  group: "Batteries and holders"
+  look:  black_plastic
+  sizes: [cells, length, width, height]
+  "1043": [1, 77.1, 20.7, 18]
+  "1042": [1, 77.1, 20.7, 18]
+  "1049": [2, 77.1, 39.8, 18]
+  "1048": [2, 77.1, 39.8, 18]
+  // The height is with the cell in; the cradle reaches its middle.
+  body = box(length, width, h: 0.62 * height)
+  bays = cut cylinder(d: 18.4, h: length - 7) at grid(1, cells, 1, width / cells, centre: {x: -(length - 7) / 2, y: 0, z: height - 9.2}) along +x
+}
+
+catalog battery_holder_21700 "21700 battery holder" @"Keystone catalog K75 p. 30; https://www.keyelco.com/userAssets/file/K75p30.pdf" {
+  kind:  battery_holder
+  words: ["21700 battery holder", "21700 holder"]
+  group: "Batteries and holders"
+  look:  black_plastic
+  sizes: [cells, length, width, height]
+  "1121": [1, 82.2, 23.1, 21.6]
+  "1122": [1, 82.2, 23.1, 21.6]
+  "1123": [2, 82.2, 45.1, 21.6]
+  "1124": [2, 82.2, 45.1, 21.6]
+  // The height is with the cell in; the cradle reaches its middle.
+  body = box(length, width, h: 0.62 * height)
+  bays = cut cylinder(d: 21.4, h: length - 7) at grid(1, cells, 1, width / cells, centre: {x: -(length - 7) / 2, y: 0, z: height - 10.7}) along +x
+}
+
+catalog battery_holder_18350 "18350 battery holder" @"Keystone catalog K75 p. 28; https://www.keyelco.com/userAssets/file/K75p28.pdf" {
+  kind:  battery_holder
+  words: ["18350 battery holder", "18350 holder"]
+  group: "Batteries and holders"
+  look:  black_plastic
+  sizes: [cells, length, width, height]
+  "1095": [1, 44.45, 20.7, 18]
+  "1096": [1, 44.4, 20.7, 18]
+  "1097": [2, 45.2, 39.8, 18]
+  "1098": [2, 45.2, 39.8, 18]
+  // The height is with the cell in; the cradle reaches its middle.
+  body = box(length, width, h: 0.62 * height)
+  bays = cut cylinder(d: 18.4, h: length - 7) at grid(1, cells, 1, width / cells, centre: {x: -(length - 7) / 2, y: 0, z: height - 9.2}) along +x
+}
+
+catalog battery_holder_26650 "26650 battery holder" @"Keystone catalog K75 p. 30; https://www.keyelco.com/userAssets/file/K75p30.pdf" {
+  kind:  battery_holder
+  words: ["26650 battery holder", "26650 holder"]
+  group: "Batteries and holders"
+  look:  black_plastic
+  sizes: [cells, length, width, height]
+  "1106": [1, 76.8, 29, 26]
+  "1108": [2, 76.8, 55.9, 26]
+  // The height is with the cell in; the cradle reaches its middle.
+  body = box(length, width, h: 0.62 * height)
+  bays = cut cylinder(d: 26.4, h: length - 7) at grid(1, cells, 1, width / cells, centre: {x: -(length - 7) / 2, y: 0, z: height - 13.2}) along +x
+}
+
+catalog battery_holder_aa "AA and AAA battery holder, open" {
+  kind:  battery_holder
+  words: ["open battery holder", "aa battery holder", "aaa battery holder", "aa holder", "aaa holder"]
+  group: "Batteries and holders"
+  look:  black_plastic
+  sizes: [cells, length, width, height, holes, hole_d]
+  "AAx1-2460":  [1, 57, 16.9, 13.9, 2, 2.5] @"Keystone catalog K75 p. 32; https://www.keyelco.com/userAssets/file/K75p32.pdf"
+  "AAx2-2462":  [2, 59.5, 32.9, 16, 2, 3.1] @"Keystone catalog K75 p. 32; https://www.keyelco.com/userAssets/file/K75p32.pdf"
+  "AAx3-2464":  [3, 58, 48.3, 17, 2, 3.3] @"Keystone catalog K75 p. 32; https://www.keyelco.com/userAssets/file/K75p32.pdf"
+  "AAx4-2477":  [4, 58, 63, 16, 2, 2.9] @"Keystone catalog K75 p. 32; https://www.keyelco.com/userAssets/file/K75p32.pdf"
+  "AAAx1-2466": [1, 50, 13, 12.7, none, none] @"Keystone catalog K75 p. 32; https://www.keyelco.com/userAssets/file/K75p32.pdf"
+  "AAAx2-2468": [2, 53, 24.6, 13, 3, 2.9] @"Keystone catalog K75 p. 32; https://www.keyelco.com/userAssets/file/K75p32.pdf"
+  "AAAx3-2479": [3, 52.7, 37.5, 13, 2, 3.2] @"Keystone catalog K75 p. 32; https://www.keyelco.com/userAssets/file/K75p32.pdf"
+  "AAAx4-2481": [4, 53, 50.3, 13, 2, 2.36] @"Keystone catalog K75 p. 32; https://www.keyelco.com/userAssets/file/K75p32.pdf"
+  "AAx2-2474":  [2, 58, 31.8, 16, none, none] @"Keystone catalog K75 p. 33; https://www.keyelco.com/userAssets/file/K75p33.pdf"
+  "AAx3-2475":  [3, 58, 48.3, 17, none, none] @"Keystone catalog K75 p. 33; https://www.keyelco.com/userAssets/file/K75p33.pdf"
+  "AAx4-2476":  [4, 58, 30.5, 28, none, none] @"Keystone catalog K75 p. 33; https://www.keyelco.com/userAssets/file/K75p33.pdf"
+  body = box(length, width, h: height)
+  tray = cut box(length - 5, width - 2.5, h: height) at {x: 0, y: 0, z: 1.8}
+}
+
+catalog battery_holder_board "Battery holder for boards" @"Keystone catalog K75 p. 24, THM low profile and ultra low profile holders; https://www.keyelco.com/userAssets/file/K75p24.pdf" {
+  kind:  battery_holder
+  words: ["board battery holder", "pcb battery holder", "keystone battery holder"]
+  group: "Batteries and holders"
+  look:  black_plastic
+  sizes: [cells, length, width, height, pin_pitch, pin_hole]
+  "108":  [1, 34.5, 16.3, 16.1, 29.5, 1.19]
+  "1028": [1, 59.9, 16.3, 16.1, 54.9, 1.19]
+  "1029": [1, 43.2, 18.3, 18.1, 38.1, 1.19]
+  "1021": [1, 54.4, 12.7, 11.3, 49.1, 1.19]
+  "1023": [2, 54.4, 22.2, 11.3, 49.1, 1.19]
+  "1015": [1, 59.9, 15.5, 15.3, 54.9, 1.19]
+  "1013": [2, 59.9, 30, 15.3, 54.9, 1.19]
+  "1017": [1, 34.5, 15.5, 15.3, 29.4, 1.19]
+  "1019": [1, 42.9, 18.3, 17.3, 37.8, 1.19]
+  "1099": [2, 42.9, 36.6, 17.3, 37.8, 1.19]
+  body = box(length, width, h: height)
+  tray = cut box(length - 5, width - 2.5, h: height) at {x: 0, y: 0, z: 1.8}
+}
+
+catalog coin_cell_retainer "Coin cell retainer" @"Keystone catalog K75 p. 10, Thru Hole coin cell retainers; https://www.keyelco.com/userAssets/file/K75p10.pdf" {
+  kind:  battery_holder
+  words: ["coin cell retainer", "coin cell clip"]
+  group: "Batteries and holders"
+  look:  steel
+  sizes: [cell_d, height, length, width, leg_pitch]
+  "2997": [11.6, 6, 12.1, 14.9, 13.2]
+  "3001": [12, 3, 12.1, 14.9, 13.2]
+  "3013": [16, 4, 15.1, 18.4, 16.9]
+  "3027": [20, 2.2, 19.9, 22.6, 21.1]
+  "3003": [20, 4, 19.9, 22.6, 21.1]
+  "3005": [23, 4, 21.1, 25.5, 23.9]
+  "3011": [23, 6.1, 20.8, 25.5, 23.9]
+  "3007": [24, 4, 23.3, 26.8, 25.4]
+  "3009": [24, 5.8, 22.6, 26.9, 25.4]
+  "3039": [24, 8.5, 22.6, 26.9, 25.4]
+  "3047": [30, 4.2, 25.9, 34, 31.2]
+  body = box(length, leg_pitch, h: 0.25) at {x: 0, y: 0, z: height - 0.25}
+  legs = add box(0.35 * length, 0.25, h: height) at [{x: 0, y: leg_pitch / 2 - 0.13, z: 0}, {x: 0, y: 0.13 - leg_pitch / 2, z: 0}]
+  wings = add box(0.35 * length, width, h: 0.25) at {x: 0, y: 0, z: height - 0.25}
+}
+
+catalog coin_cell_holder "Coin cell holder, round" {
+  kind:  battery_holder
+  words: ["coin cell holder", "coin battery holder", "cr2032 holder"]
+  group: "Batteries and holders"
+  look:  {body: black_plastic, clip: nickel}
+  sizes: [cell_d, od, length, height, pin_pitch, pin_hole]
+  "103":    [20, 22.8, 28.7, 8.5, 20.5, 1.27] @"Keystone catalog K75 p. 5; https://www.keyelco.com/userAssets/file/K75p5.pdf"
+  "106":    [20, 27.8, 31, 8.5, 20.5, 1.27] @"Keystone catalog K75 p. 5; https://www.keyelco.com/userAssets/file/K75p5.pdf"
+  "1026":   [20, 27.8, 31, 11.5, 20.5, 1.27] @"Keystone catalog K75 p. 5; https://www.keyelco.com/userAssets/file/K75p5.pdf"
+  "101":    [20, 22.8, 28.7, 10.5, 20.5, 1.27] @"Keystone catalog K75 p. 5; https://www.keyelco.com/userAssets/file/K75p5.pdf"
+  "1066":   [20, 23, 27.7, 9.85, 20, 0.89] @"Keystone catalog K75 p. 6; https://www.keyelco.com/userAssets/file/K75p6.pdf"
+  "104":    [23, 25.4, 29.2, 8.5, 20.5, 1.4] @"Keystone catalog K75 p. 6; https://www.keyelco.com/userAssets/file/K75p6.pdf"
+  "107":    [23, 27.8, 31, 8.5, 20.5, 1.4] @"Keystone catalog K75 p. 6; https://www.keyelco.com/userAssets/file/K75p6.pdf"
+  "1027":   [23, 27.8, 31, 11.5, 20.5, 1.4] @"Keystone catalog K75 p. 6; https://www.keyelco.com/userAssets/file/K75p6.pdf"
+  "105":    [24, 27.8, 31, 8.5, 20.5, none] @"Keystone catalog K75 p. 7; https://www.keyelco.com/userAssets/file/K75p7.pdf"
+  "1025":   [24, 27.8, 31, 11.5, 20.5, none] @"Keystone catalog K75 p. 7; https://www.keyelco.com/userAssets/file/K75p7.pdf"
+  "1025-7": [24, 27.8, 31, 12.8, 20.5, none] @"Keystone catalog K75 p. 7; https://www.keyelco.com/userAssets/file/K75p7.pdf"
+  body = cylinder(d: od, h: height - 0.5)
+  bay  = cut cylinder(d: min(cell_d + 0.4, od - 1), h: height) at {x: 0, y: 0, z: 2}
+  clip = add box(length - od + 1, 5, h: 0.5) at {x: length / 2 - 0.5, y: 0, z: height - 0.5}
+}
+
+catalog coin_cell_holder_smt "Coin cell holder, surface mount" {
+  kind:  battery_holder
+  words: ["smt coin cell holder", "smd coin cell holder"]
+  group: "Batteries and holders"
+  look:  {body: black_plastic, tabs: nickel}
+  sizes: [cell_d, width, length, height, tab_l, pad_gap]
+  "1061": [20, 22.8, 23.65, 7.4, 4, 17.9] @"Keystone catalog K75 p. 5; https://www.keyelco.com/userAssets/file/K75p5.pdf"
+  "1063": [20, 22.8, 23.65, 7.4, 7.1, 17.9] @"Keystone catalog K75 p. 5; https://www.keyelco.com/userAssets/file/K75p5.pdf"
+  "1062": [20, 22.8, 23.65, 10.3, 4, 17.9] @"Keystone catalog K75 p. 5; https://www.keyelco.com/userAssets/file/K75p5.pdf"
+  "1064": [20, 22.8, 23.65, 10.3, 7.1, 17.9] @"Keystone catalog K75 p. 5; https://www.keyelco.com/userAssets/file/K75p5.pdf"
+  "1071": [23, 25.4, 23.6, 7.4, 4, 17.9] @"Keystone catalog K75 p. 6; https://www.keyelco.com/userAssets/file/K75p6.pdf"
+  "1073": [23, 25.4, 23.6, 7.4, 7.1, 17.9] @"Keystone catalog K75 p. 6; https://www.keyelco.com/userAssets/file/K75p6.pdf"
+  body = rounded_box(length, width, h: height, r: 4)
+  bay  = cut cylinder(d: min(cell_d + 0.3, length - 1.2), h: height) at {x: 0, y: 0, z: 1.5}
+  tabs = add box(length + 2 * tab_l, 4, h: 0.3) at {x: 0, y: 0, z: 0}
+}
+
+catalog microswitch "Subminiature microswitch" @"Omron SS Subminiature Basic Switch datasheet, pp. 159-160; https://docs.rs-online.com/8670/0900766b80356235.pdf" {
+  kind:  switch
+  words: ["microswitch", "micro switch", "limit switch", "endstop", "endstop switch", "subminiature switch"]
+  group: "Switches and buttons"
+  look:  {body: black_plastic, lever: steel, button: red_plastic, pins: brass}
+  sizes: [length, height, thickness, hole_pitch, hole_d, hole_x, hole_z, lever_l, operating_h]
+  "SS-5":   [19.8, 10.2, 6.4, 9.5, 2.35, 5.1, 2.9, 0, 8.4]
+  "SS-5GL": [19.8, 10.2, 6.4, 9.5, 2.35, 5.1, 2.9, 14.5, 8.8]
+  body   = box(length, height, h: thickness)
+  holes  = cut hole(d: hole_d) on body.top at [{x: hole_x - length / 2, y: hole_z - height / 2}, {x: hole_x + hole_pitch - length / 2, y: hole_z - height / 2}] through
+  button = add box(2, 2, h: 2.5) at {x: 2, y: height / 2 + 0.7, z: thickness / 2 - 1.25}
+  lever  = add box(max(2, lever_l), 0.3, h: 4) at {x: 2 + min(1, lever_l) * (length / 2 - 4 - lever_l / 2), y: height / 2 + 1.5, z: thickness / 2 - 2}
+  hinge  = add box(0.8, 2.2, h: 4) at {x: 2 + min(1, lever_l) * (length / 2 - 4.5), y: height / 2 + 0.7, z: thickness / 2 - 2}
+  pins   = add box(3.2, 6.4, h: 0.5) at [{x: 1.6 - length / 2, y: -height / 2 - 3, z: thickness / 2}, {x: 10.4 - length / 2, y: -height / 2 - 3, z: thickness / 2}, {x: 17.7 - length / 2, y: -height / 2 - 3, z: thickness / 2}]
+}
+
+catalog microswitch_v "Miniature snap switch, V size" @"Omron V snap action switch datasheet, p. 1007 Dimensions; https://docs.rs-online.com/94d7/0900766b8138f60a.pdf" {
+  kind:  switch
+  words: ["v microswitch", "v limit switch", "large microswitch", "miniature snap switch"]
+  group: "Switches and buttons"
+  look:  {body: black_plastic, lever: steel, button: red_plastic}
+  sizes: [length, height, thickness, hole_dx, hole_dy, hole_d, hole_edge, lever_l]
+  "V-15G-1C5-K": [27.8, 15.9, 10.3, 22.2, 10.3, 2.9, 2.8, 0]
+  "V-15G1":      [27.8, 15.9, 10.3, 22.2, 10.3, 2.9, 2.8, 22.1]
+  "V-15G2":      [27.8, 15.9, 10.3, 22.2, 10.3, 2.9, 2.8, 35.6]
+  "V-15G3":      [27.8, 15.9, 10.3, 22.2, 10.3, 2.9, 2.8, 59.4]
+  body   = box(length, height, h: thickness)
+  holes  = cut hole(d: hole_d) on body.top at [{x: length / 2 - hole_edge, y: height / 2 - hole_edge}, {x: length / 2 - hole_edge - hole_dx, y: height / 2 - hole_edge - hole_dy}] through
+  button = add box(2.8, 2, h: 3) at {x: length / 2 - hole_edge - 20.2 + 0.4, y: height / 2 + 0.5, z: thickness / 2 - 1.5}
+  hinge  = add box(0.8, 2.2, h: 5) at {x: length / 2 - hole_edge - 19.8 + min(1, lever_l) * 19, y: height / 2 + 0.7, z: thickness / 2 - 2.5}
+  lever  = add box(max(2.8, lever_l), 0.5, h: 5) at {x: length / 2 - hole_edge - 19.8 + min(1, lever_l) * (19.8 - lever_l / 2), y: height / 2 + 1.5, z: thickness / 2 - 2.5}
+}
+
+catalog toggle_switch "Toggle switch" {
+  kind:  switch
+  words: ["toggle switch", "toggle", "mini toggle switch"]
+  group: "Switches and buttons"
+  hole:  thread_d + 0.4
+  sits:  face
+  look:  {body: blue_plastic, bushing: nickel, lever: chrome, pins: brass}
+  sizes: [body_w, body_h, body_l, thread_d, bushing_l, lever_l, lever_d, terminal_l, panel_max]
+  "M2012": [7.9, 13, 9.4, 6.35, 8.9, 10.5, 2.8, 4.5, none] @"NKK Switches Series M (bushing) catalogue, page A62; https://www.nkkswitches.com/pdf/MtogglesBushing.pdf"
+  "M2022": [12.7, 13, 9.4, 6.35, 8.9, 10.5, 2.8, 4.5, none] @"NKK Switches Series M (bushing) catalogue, page A62; https://www.nkkswitches.com/pdf/MtogglesBushing.pdf"
+  "M2032": [17.5, 13, 11.5, 6.35, 8.9, 10.5, 2.8, 4.5, none] @"NKK Switches Series M (bushing) catalogue, page A62; https://www.nkkswitches.com/pdf/MtogglesBushing.pdf"
+  "S2A":   [18, 30, 18, 12, 10, 17.5, 6, 5.7, 4] @"NKK Switches Series S catalogue, page A102; https://www.nkkswitches.com/pdf/stoggleslowcap.pdf"
+  "S6A":   [18.6, 31.2, 20, 12, 10, 17.5, 6, 5.7, 4] @"NKK Switches Series S catalogue, page A102; https://www.nkkswitches.com/pdf/stoggleslowcap.pdf"
+  body    = box(body_w, body_h, h: body_l) at {x: 0, y: 0, z: -body_l - 2}
+  bushing = add cylinder(d: thread_d, h: bushing_l) at {x: 0, y: 0, z: -2}
+  lever   = add cylinder(d: lever_d, h: lever_l + 2) at {x: 0, y: 0, z: bushing_l - 3} tilt 12 toward +y
+  pins    = add box(2, 0.8, h: terminal_l) at [{x: 0, y: 0, z: -body_l - 2 - terminal_l}, {x: 0, y: body_h / 3, z: -body_l - 2 - terminal_l}, {x: 0, y: -body_h / 3, z: -body_l - 2 - terminal_l}]
+}
+
+catalog rocker_switch "Rocker switch" @"Wurth WS-RSTV 471016264142 datasheet; https://www.we-online.com/catalog/datasheet/471016264142.pdf" {
+  kind:   switch
+  words:  ["rocker switch", "rocker", "power switch", "kcd1"]
+  group:  "Switches and buttons"
+  cutout: [cutout_l, cutout_w]
+  sits:   face
+  note:   "The opening is for a 2 to 3 mm panel; thinner ones need it a little shorter."
+  look:   black_plastic
+  sizes: [bezel_l, bezel_w, bezel_h, rocker_h, body_l, body_w, body_h, terminal_l, cutout_l, cutout_w]
+  "21x15": [21, 15, 2, 4, 19, 12.9, 13, 8.7, 19.8, 12.9]
+  bezel  = rounded_box(bezel_l, bezel_w, h: bezel_h, r: 1)
+  rocker = add box(0.75 * bezel_l, 0.65 * bezel_w, h: rocker_h) on bezel.top
+  body   = add box(body_l, body_w, h: body_h) on bezel.bottom
+  pins   = add box(0.8, 4.75, h: terminal_l) at [{x: 5, y: 0, z: -body_h - terminal_l}, {x: -5, y: 0, z: -body_h - terminal_l}]
+}
+
+catalog round_rocker_switch "Round rocker switch" @"ZF KC round rocker datasheet 2024-08-15; https://switches-sensors.zf.com/wp-content/uploads/2025/04/Rocker_KC_Datasheet_2024-08-15.pdf" {
+  kind:  switch
+  words: ["round rocker switch", "round rocker"]
+  group: "Switches and buttons"
+  hole:  d
+  sits:  face
+  note:  "The depth behind the panel is not on the maker's sheet: drawn 15 mm."
+  look:  black_plastic
+  sizes: [d, bezel_d, front_h, terminal_l, terminal_pitch, panel_min, panel_max]
+  "20": [20.2, 25, 14, 8.3, 7.1, 1.5, 2.5]
+  bezel  = cylinder(d: bezel_d, h: 2)
+  rocker = add box(0.7 * d, 0.5 * d, h: front_h - 2) on bezel.top
+  body   = add cylinder(d: d - 0.4, h: 15) on bezel.bottom
+  pins   = add box(0.8, 4.8, h: terminal_l) at [{x: terminal_pitch / 2, y: 0, z: -15 - terminal_l}, {x: -terminal_pitch / 2, y: 0, z: -15 - terminal_l}]
+}
+
+catalog slide_switch "Slide switch" @"E-Switch EG series catalogue, p. 186; https://eecs.engineering.oregonstate.edu/education/inventory_datasheets/P441-1419962880.pdf" {
+  kind:  switch
+  words: ["slide switch", "slider switch"]
+  group: "Switches and buttons"
+  sits:  face
+  look:  {plate: steel, body: black_plastic, slider: black_plastic, pins: brass}
+  sizes: [plate_l, hole_pitch, hole_d, body_w, body_h, actuator, actuator_h, travel, pin_pitch]
+  "EG1201":  [19, 15.5, 2.3, 5.8, 5, 3, 4, 3, 3]
+  "EG1201A": [19, 15.5, 2.3, 5.8, 5, 3, 5.5, 3, 3]
+  "EG1205":  [26, 21, 3.3, 5.8, 6, 3, 4, 3, 3]
+  "EG1205A": [26, 21, 3.3, 5.8, 6, 3, 5.5, 3, 3]
+  plate  = box(plate_l, body_w, h: 0.5) at {x: 0, y: 0, z: -0.5}
+  holes  = cut hole(d: hole_d) on plate.top at row(2, hole_pitch) through
+  body   = add box(hole_pitch - hole_d - 1, body_w, h: body_h) at {x: 0, y: 0, z: -body_h - 0.4}
+  slider = add box(actuator, actuator, h: actuator_h + 0.4) at {x: travel / 2, y: 0, z: -0.4}
+  pins   = add box(1, 0.5, h: 3.5) at [{x: 0, y: 0, z: -body_h - 3.8}, {x: pin_pitch, y: 0, z: -body_h - 3.8}, {x: -pin_pitch, y: 0, z: -body_h - 3.8}]
+}
+
+catalog tactile_switch_smt "Tactile switch 6x6, surface mount" @"Omron B3FS datasheet, Dimensions; https://static.rapidonline.com/pdf/05-6271_v1.pdf" {
+  kind:  switch
+  words: ["smt tactile switch", "smd tactile switch", "smd button"]
+  group: "Switches and buttons"
+  look:  {body: black_plastic, button: black_plastic, legs: steel}
+  sizes: [side, height, body_h, button_d, span, pin_pitch]
+  "6x6x3.1": [6, 3.1, 2.6, 3, 8, 4.5]
+  "6x6x4.3": [6, 4.3, 2.6, 3, 8, 4.5]
+  "6x6x7.3": [6, 7.3, 2.6, 2.4, 8, 4.5]
+  body   = box(side, side, h: body_h)
+  button = add cylinder(d: button_d, h: height - body_h) on body.top
+  legs   = add box(span, 0.7, h: 0.3) at [{x: 0, y: pin_pitch / 2, z: 0}, {x: 0, y: -pin_pitch / 2, z: 0}]
+}
+
+catalog tactile_switch "Tactile switch 6x6" @"Omron B3F datasheet, https://assets.rs-online.com/v1698873428/Datasheets/518b559f95e86ff706b873c16b1ea4db.pdf" {
+  kind:  switch
+  words: ["tactile switch", "tact switch", "6x6 tactile switch", "push button", "tactile button", "momentary button"]
+  group: "Switches and buttons"
+  look:  {body: black_plastic, button: black_plastic, legs: steel}
+  sizes: [side, height, row_pitch]
+  "6x6x4.3": [6, 4.3, 6.5]
+  "6x6x5":   [6, 5, 6.5]
+  "6x6x7.3": [6, 7.3, 6.5]
+  // Body 3.5 high and a 3.5 button, as the maker draws the type.
+  body   = box(side, side, h: 3.5)
+  button = add cylinder(d: 3.5, h: height - 3.5) on body.top
+  legs   = add box(row_pitch, 0.7, h: 0.3) at [{x: 0, y: 2.25, z: 0}, {x: 0, y: -2.25, z: 0}]
+  pins   = add box(0.3, 0.7, h: 3.5) at [{x: row_pitch / 2 - 0.15, y: 2.25, z: -3.5}, {x: row_pitch / 2 - 0.15, y: -2.25, z: -3.5}, {x: 0.15 - row_pitch / 2, y: 2.25, z: -3.5}, {x: 0.15 - row_pitch / 2, y: -2.25, z: -3.5}]
+}
+
+catalog tactile_switch_12 "Tactile switch 12x12" @"Omron B3F datasheet, https://assets.rs-online.com/v1698873428/Datasheets/518b559f95e86ff706b873c16b1ea4db.pdf" {
+  kind:  switch
+  words: ["12mm tactile switch", "12x12 tactile switch", "large tactile switch"]
+  group: "Switches and buttons"
+  look:  {body: black_plastic, button: black_plastic, legs: steel}
+  sizes: [side, height, body_h, button_d, row_pitch, pin_pitch]
+  "12x12x4.3": [12, 4.3, 3.5, 7.1, 12.5, 5]
+  "12x12x7.3": [12, 7.3, 3.5, 7.1, 12.5, 5]
+  body   = box(side, side, h: body_h)
+  button = add cylinder(d: button_d, h: height - body_h) on body.top
+  legs   = add box(row_pitch, 1, h: 0.3) at [{x: 0, y: pin_pitch / 2, z: 0}, {x: 0, y: -pin_pitch / 2, z: 0}]
+  pins   = add box(0.3, 1, h: 3.5) at [{x: row_pitch / 2 - 0.15, y: pin_pitch / 2, z: -3.5}, {x: row_pitch / 2 - 0.15, y: -pin_pitch / 2, z: -3.5}, {x: 0.15 - row_pitch / 2, y: pin_pitch / 2, z: -3.5}, {x: 0.15 - row_pitch / 2, y: -pin_pitch / 2, z: -3.5}]
+}
+
+catalog panel_button "Panel push button, metal" {
+  kind:  switch
+  words: ["panel push button", "metal push button", "panel button", "vandal switch", "push button switch"]
+  group: "Switches and buttons"
+  hole:  d + 0.2
+  sits:  face
+  look:  {bezel: steel, button: steel, barrel: steel, nut: nickel, back: black_plastic}
+  sizes: [d, across_flat, bezel_d, bezel_h, depth_behind, nut_flats, panel_max]
+  "16":          [16, none, 18, 1.5, 35.3, 19, 13] @"https://cdn-shop.adafruit.com/datasheets/metal16mmbuttons.jpg and https://www.adafruit.com/product/481"
+  "16-Schurter": [16.1, 15.15, 19, 1.75, 33.4, none, 6] @"Schurter MSM 16 datasheet; https://docs.rs-online.com/69b2/0900766b8163f22d.pdf"
+  "19-Schurter": [19, 18.15, 22, 1.75, 33.4, 22, 6] @"Schurter MSM datasheet 105.9501; https://nonprod.docs.rs-online.com/464d/0900766b806f8741.pdf"
+  "22-Schurter": [22, 21.15, 25, 1.75, 33.4, none, 6] @"Schurter MSM datasheet 105.9501; https://nonprod.docs.rs-online.com/464d/0900766b806f8741.pdf"
+  "30-Schurter": [30, 28.85, 34, 2.05, 33.1, 36, 5] @"Schurter MSM datasheet 105.9501; https://nonprod.docs.rs-online.com/464d/0900766b806f8741.pdf"
+  bezel  = cylinder(d: bezel_d, h: bezel_h)
+  button = add cylinder(d: 0.72 * bezel_d, h: 0.6) on bezel.top
+  barrel = add cylinder(d: d, h: 0.55 * depth_behind) on bezel.bottom
+  nut    = add cylinder(d: 1.2 * d, h: 2.5) at {x: 0, y: 0, z: -7}
+  back   = add cylinder(d: 0.8 * d, h: depth_behind) on bezel.bottom
+}
+
+catalog arcade_button "Arcade button" @"https://cdn-shop.adafruit.com/product-files/3489/3489_diagram_v2.jpeg and https://www.adafruit.com/product/3489" {
+  kind:  switch
+  words: ["arcade button", "arcade switch"]
+  group: "Switches and buttons"
+  hole:  d
+  sits:  face
+  look:  {bezel: red_plastic, button: white_plastic, barrel: black_plastic, back: black_plastic}
+  sizes: [d, bezel_d, bezel_h, button_d, button_h, barrel_l, terminal_l, panel_max]
+  "30": [30, 33.3, 4.7, 22.65, 4.85, 28.6, 4.7, 20]
+  bezel  = cylinder(d: bezel_d, h: bezel_h)
+  button = add cylinder(d: button_d, h: button_h) on bezel.top
+  barrel = add cylinder(d: d - 2, h: barrel_l) on bezel.bottom
+  back   = add box(2.8, 0.5, h: terminal_l) at [{x: 5, y: 0, z: -barrel_l - terminal_l}, {x: -5, y: 0, z: -barrel_l - terminal_l}]
+}
+
+catalog key_switch "Mechanical key switch" @"Kailh PG1350 sheet CPG135001D01; https://p.globalsources.com/IMAGES/PDT/SPEC/629/K1236190629.pdf" {
+  kind:   switch
+  words:  ["key switch", "keyswitch", "keyboard switch", "choc switch", "mechanical switch"]
+  group:  "Switches and buttons"
+  cutout: [body + 0.1, body + 0.1]
+  sits:   face
+  look:   {lip: black_plastic, stem: white_plastic, pins: brass}
+  sizes: [width, depth_across, body, clip_w, front_h, body_h, pin_l, lip_t, travel]
+  "PG1350": [15, 15, 13.8, 14.5, 5.8, 2.2, 3, 0.8, 3]
+  lip  = box(width, depth_across, h: lip_t)
+  top  = add box(width - 1.6, depth_across - 1.6, h: 0.5 * front_h) on lip.top
+  stem = add box(10, 4.5, h: front_h - lip_t) on lip.top
+  case = add box(body, body, h: body_h) on lip.bottom
+  pins = add cylinder(d: 3.4, h: pin_l) at {x: 0, y: 0, z: -body_h - pin_l}
+}
+
+catalog rotary_encoder(l: 20) "Rotary encoder" @"Bourns PEC11R Series datasheet, Product Dimensions; https://www.bourns.com/docs/product-datasheets/pec11r.pdf" {
+  kind:  encoder
+  words: ["rotary encoder", "encoder", "ec11", "pec11r"]
+  group: "Knobs, encoders and potentiometers"
+  hole:  thread_d + 0.4
+  sits:  face
+  look:  {body: steel, bushing: brass, shaft: aluminium, pins: brass}
+  sizes: [body_w, body_h, body_l, thread_d, shaft_d, shaft_flat, span, pin_pitch]
+  "PEC11R-1N": [12.5, 13.4, 5.5, 7, 6, 4.5, 14, 5]
+  "PEC11R-1S": [12.5, 13.4, 6.5, 7, 6, 4.5, 14, 5]
+  "PEC11R-2N": [12.5, 13.4, 5.5, 7, 6, 4.5, 10.2, 5]
+  "PEC11R-2S": [12.5, 13.4, 6.5, 7, 6, 4.5, 10.2, 5]
+  "PEC11R-4N": [12.5, 13.4, 6.5, 7, 6, 4.5, 14, 5]
+  "PEC11R-4S": [12.5, 13.4, 6.5, 7, 6, 4.5, 14, 5]
+  // The bushing sticks out 7 and the shaft l, both from the panel's back (Bourns shaft table: 15, 20, 25, 30).
+  body    = box(body_w, body_h, h: body_l) at {x: 0, y: 0, z: -body_l}
+  bushing = add cylinder(d: thread_d, h: min(7, l / 3)) on body.top
+  shaft   = add cylinder(d: shaft_d, h: l) on body.top
+  flat    = cut box(shaft_d + 1, shaft_d, h: l - 8) at {x: 0, y: shaft_flat, z: 8}
+  pins    = add box(1, 6, h: 0.4) at [{x: 0, y: -body_h / 2 - 2, z: -body_l / 2}, {x: pin_pitch / 2, y: -body_h / 2 - 2, z: -body_l / 2}, {x: -pin_pitch / 2, y: -body_h / 2 - 2, z: -body_l / 2}]
+}
+
+catalog potentiometer(l: 20) "Potentiometer, 16 mm" @"TT Electronics / BI Technologies P160 datasheet, Outline Drawing and Shaft Types; https://cdn-shop.adafruit.com/datasheets/p160.pdf" {
+  kind:  potentiometer
+  words: ["potentiometer", "pot", "16mm potentiometer", "rotary potentiometer"]
+  group: "Knobs, encoders and potentiometers"
+  hole:  panel_hole
+  sits:  face
+  look:  {body: steel, bushing: brass, shaft: aluminium, pins: brass}
+  sizes: [d, plate_d, body_l, thread_d, bushing_l, shaft_d, panel_hole, tab_r, pin_pitch, pins_end]
+  "P160KNP": [16.5, 17, 9.5, 7, 6.5, 6, 7.5, 7.8, 5, 13]
+  "P160KN":  [16.5, 17, 9.5, 7, 6.5, 6, 7.5, 7.8, 5, 12.5]
+  body    = cylinder(d: d, h: body_l) at {x: 0, y: 0, z: -body_l}
+  bushing = add cylinder(d: thread_d, h: bushing_l) on body.top
+  shaft   = add cylinder(d: shaft_d, h: l) on body.top
+  tab     = add box(2.8, 1.2, h: 2.2) at {x: 0, y: tab_r, z: -0.2}
+  pins    = add box(1.5, pins_end, h: 0.6) at [{x: 0, y: -pins_end / 2, z: -4}, {x: pin_pitch, y: -pins_end / 2, z: -4}, {x: -pin_pitch, y: -pins_end / 2, z: -4}]
+}
+
+catalog potentiometer_9mm(l: 20) "Potentiometer, 9 mm" @"Bourns PTV09 Series datasheet, Product Dimensions; https://www.bourns.com/docs/product-datasheets/ptv09.pdf" {
+  kind:  potentiometer
+  words: ["9mm potentiometer", "small potentiometer", "ptv09"]
+  group: "Knobs, encoders and potentiometers"
+  hole:  bushing_d + 0.4
+  sits:  face
+  look:  {body: blue_plastic, bushing: black_plastic, shaft: black_plastic, pins: brass}
+  sizes: [body_w, body_l, bushing_d, bushing_l, axis_top, pins_from_axis, pin_pitch, shaft_d, shaft_flat]
+  "PTV09A-1": [10, 6.8, 6.8, 4.5, 5.5, 7, 5, 6, 4.5]
+  body    = box(body_w, 2 * axis_top, h: body_l) at {x: 0, y: 0, z: -body_l}
+  bushing = add cylinder(d: bushing_d, h: bushing_l) on body.top
+  shaft   = add cylinder(d: shaft_d, h: l - body_l) on body.top
+  flat    = cut box(shaft_d + 1, shaft_d, h: 7) at {x: 0, y: shaft_flat, z: l - body_l - 7}
+  pins    = add box(0.8, 0.5, h: 4) at [{x: 0, y: 0.3 - axis_top, z: -body_l - 3.5}, {x: pin_pitch / 2, y: 0.3 - axis_top, z: -body_l - 3.5}, {x: -pin_pitch / 2, y: 0.3 - axis_top, z: -body_l - 3.5}]
+}
+
+catalog joystick "Thumb joystick" @"https://www.adafruit.com/product/512" {
+  kind:  sensor
+  words: ["thumb joystick", "joystick", "analog joystick"]
+  group: "Knobs, encoders and potentiometers"
+  look:  {body: black_pcb, box: black_plastic, cap: black_plastic}
+  sizes: [length, width, height]
+  "512": [38.1, 38.1, 31.75]
+  body = box(length, width, h: 1.6)
+  box  = add box(16, 16, h: 0.4 * height) on body.top
+  stem = add cylinder(d: 8, h: 0.3 * height) on box.top
+  cap  = add cylinder(d: 24, h: height - 1.6 - 0.65 * height) on stem.top
+}
+
+catalog led "LED, round" {
+  kind:  led
+  words: ["led", "round led", "indicator led"]
+  group: "Displays and lights"
+  hole:  d + 0.2
+  sits:  floor
+  look:  {flange: red_plastic, lens: red_plastic, dome: red_plastic, pins: steel}
+  sizes: [d, flange_d, flange_t, length, pin_pitch]
+  "3":  [2.9, 3.2, 1, 4.6, 2.54] @"https://www.kingbrightusa.com/images/catalog/SPEC/WP710A10ID.pdf"
+  "5":  [5, 5.9, 1, 8.6, 2.54] @"https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf"
+  "10": [10, 11, 2, 13.5, 2.54] @"https://www.kingbrightusa.com/images/catalog/SPEC/WP813ID.pdf"
+  flange = cylinder(d: flange_d, h: flange_t)
+  lens   = add cylinder(d: d, h: length - d / 2) at {x: 0, y: 0, z: 0}
+  dome   = add dome(d: d, h: d / 2) on lens.top
+  pins   = add box(0.5, 0.5, h: 10) at [{x: pin_pitch / 2, y: 0, z: -10}, {x: -pin_pitch / 2, y: 0, z: -10}]
+}
+
+catalog led_holder "LED bezel holder" @"https://www.adafruit.com/product/2171" {
+  kind:  led
+  words: ["led holder", "led bezel", "led mount"]
+  group: "Displays and lights"
+  hole:  d
+  sits:  face
+  look:  chrome
+  sizes: [d, bezel_d, length]
+  "10": [13, 16, 18]
+  bezel = cylinder(d: bezel_d, h: 2)
+  barrel = add cylinder(d: d, h: length - 2) on bezel.bottom
+  bore  = cut hole(d: 10) on bezel.top through
+}
+
+catalog seven_segment "Seven-segment display" @"https://www.kingbrightusa.com/images/catalog/SPEC/SA56-11EWA.pdf" {
+  kind:   display
+  words:  ["seven segment display", "7 segment display", "seven segment", "digit display"]
+  group:  "Displays and lights"
+  cutout: [width + 0.4, height + 0.4]
+  look:   {body: black_plastic, pins: steel}
+  sizes: [width, height, depth, row_pitch, pin_l]
+  "0.56": [12.7, 19.05, 8, 15.24, 4]
+  body = box(width, height, h: depth)
+  pins = add cylinder(d: 0.5, h: pin_l) at [{x: 0, y: row_pitch / 2, z: -pin_l}, {x: 2.54, y: row_pitch / 2, z: -pin_l}, {x: -2.54, y: row_pitch / 2, z: -pin_l}, {x: 5.08, y: row_pitch / 2, z: -pin_l}, {x: -5.08, y: row_pitch / 2, z: -pin_l}, {x: 0, y: -row_pitch / 2, z: -pin_l}, {x: 2.54, y: -row_pitch / 2, z: -pin_l}, {x: -2.54, y: -row_pitch / 2, z: -pin_l}, {x: 5.08, y: -row_pitch / 2, z: -pin_l}, {x: -5.08, y: -row_pitch / 2, z: -pin_l}]
+}
+
+catalog character_lcd "Character LCD" {
+  kind:   display
+  words:  ["character lcd", "lcd", "lcd display", "text lcd"]
+  group:  "Displays and lights"
+  cutout: [bezel_w + 0.5, bezel_h + 0.5]
+  look:   {board: pcb, bezel: black_steel, screen: blue_plastic}
+  sizes: [width, height, pcb_t, hole_d, hole_x, hole_y, bezel_w, bezel_h, view_w, view_h, front]
+  "1602": [80, 36, 1.6, 2.5, 75, 31, 71.3, 26.8, 64.5, 13.8, 8.9] @"https://cdn-shop.adafruit.com/datasheets/TC1602A-01T.pdf"
+  "2004": [98, 60, 1.6, 3, 93, 55, 97, 39.5, 76, 26, 9.9] @"https://cdn-shop.adafruit.com/datasheets/TC2004A-01.pdf"
+  board  = box(width, height, h: pcb_t)
+  holes  = cut hole(d: hole_d) on board.top at corners(hole_x, hole_y) through
+  bezel  = add box(bezel_w, bezel_h, h: front - pcb_t) on board.top
+  window = cut box(view_w, view_h, h: 1) at {x: 0, y: 0, z: front - 1}
+  screen = add box(view_w, view_h, h: 0.3) at {x: 0, y: 0, z: front - 1}
+}
+
+catalog oled_display "Display board" {
+  kind:   display
+  words:  ["display board", "oled display", "oled", "tft display", "oled screen"]
+  group:  "Displays and lights"
+  cutout: [screen_w + 0.5, screen_h + 0.5]
+  look:   {board: blue_pcb, screen: black_plastic}
+  sizes: [width, height, hole_d, hole_x, hole_y, screen_w, screen_h]
+  "OLED-1.3-128x64-938":   [35.56, 33.02, 2.54, 30.48, 27.94, 34.54, 23.11] @"Adafruit fabrication print, https://cdn-learn.adafruit.com/assets/assets/000/087/765/"
+  "OLED-0.91-128x32-4440": [33.02, 21.84, 2.54, 27.94, 16.51, 29.97, 11.43] @"Adafruit fabrication print, https://cdn-learn.adafruit.com/assets/assets/000/087/766/"
+  // The screen is drawn in the middle and 1.6 high; the sheet gives neither.
+  board  = rounded_box(width, height, h: 1.6, r: 2)
+  holes  = cut hole(d: hole_d) on board.top at corners(hole_x, hole_y) through
+  screen = add box(min(screen_w, width - 0.2), min(screen_h, height - 0.2), h: 1.6) on board.top
+}
+
+catalog led_ring "LED ring" {
+  kind:  led
+  words: ["led ring", "neopixel ring", "rgb led ring"]
+  group: "Displays and lights"
+  look:  {board: black_pcb, lamps: white_plastic}
+  sizes: [od, id, thickness, leds]
+  "12": [36.8, 23.3, 3.6, 12] @"https://www.adafruit.com/product/1643"
+  "16": [44.5, 31.7, 3.6, 16] @"https://www.adafruit.com/product/1463"
+  "24": [65.5, 52.3, 3.2, 24] @"https://www.adafruit.com/product/1586"
+  "60": [157.48, 144.78, 2, 60] @"https://www.adafruit.com/product/1768"
+  // Adafruit lists 6.7 for the small rings; its guide measures them at 3.6.
+  board = tube(od: od, id: id, h: thickness / 2)
+  lamps = add box(min(5, (od - id) / 2 - 0.6), min(5, (od - id) / 2 - 0.6), h: thickness / 2) at circle(leds, d: (od + id) / 2, centre: {z: thickness / 2}) along +z spin outward
+}
+
+catalog led_stick "LED stick and matrix" {
+  kind:  led
+  words: ["led stick", "led matrix", "neopixel stick", "neopixel matrix"]
+  group: "Displays and lights"
+  look:  {board: black_pcb, lamps: white_plastic}
+  sizes: [length, width, thickness, rows]
+  "8x1": [51.1, 10.22, 3.19, 1] @"https://www.adafruit.com/product/1426"
+  "8x8": [71.17, 71.17, 3.28, 8] @"https://www.adafruit.com/product/1487"
+  board = box(length, width, h: 1.6)
+  lamps = add box(5, 5, h: thickness - 1.6) on board.top at grid(8, rows, length / 8, max(width / 8, 6))
+}
+
+catalog led_strip(l: 100) "LED strip" @"https://www.adafruit.com/product/1460" {
+  kind:  led
+  words: ["led strip", "neopixel strip", "rgb led strip"]
+  group: "Displays and lights"
+  look:  {tape: white_plastic, lamps: yellow_plastic}
+  sizes: [width, thickness, pitch]
+  "bare-10":  [10, 1.85, 33]
+  "cased-12": [12.5, 4, 33]
+  tape  = box(l, width, h: 0.4)
+  lamps = add box(5, 5, h: thickness - 0.4) on tape.top at row(3, pitch)
+}
+
+catalog raspberry_pi_3 "Raspberry Pi 3" {
+  kind:  board
+  words: ["raspberry pi 3", "rpi 3", "pi 3"]
+  group: "Boards"
+  look:  {board: pcb, chip: black_plastic, usb: steel, usb_a: steel, hdmi: steel, audio: black_plastic, gpio: black_plastic}
+  sizes: [length, width, hole_d, usb_edge, usb_h, gpio_x, gpio_y, gpio_h]
+  "B+": [85, 56, 2.75, 29, 16, 32.5, 52.5, 8.5] @"https://pip-assets.raspberrypi.com/categories/532-raspberry-pi-3-model-b/documents/RP-008337-DS-2-raspberry-pi-3-b-plus-mechanical-drawing.pdf"
+  "A+": [65, 56, 2.75, 31.5, 7, 32.5, 52.5, 8.5] @"https://pip-assets.raspberrypi.com/categories/512-raspberry-pi-3-model-a/documents/RP-008330-DS-1-raspberry-pi-3-a-plus-mechanical-drawing.pdf"
+  // Origin at the board's middle; the maker's drawing measures from its lower left corner.
+  board = rounded_box(length, width, h: 1.4, r: 3)
+  holes = cut hole(d: hole_d) on board.top at [{x: 3.5 - length / 2, y: 3.5 - width / 2}, {x: 61.5 - length / 2, y: 3.5 - width / 2}, {x: 3.5 - length / 2, y: 52.5 - width / 2}, {x: 61.5 - length / 2, y: 52.5 - width / 2}] through
+  gpio  = add box(51, 5, h: gpio_h) at {x: gpio_x - length / 2, y: gpio_y - width / 2, z: 1.4}
+  usb   = add box(7.5, 5.5, h: 2.6) at {x: 10.6 - length / 2, y: 2 - width / 2, z: 1.4}
+  hdmi  = add box(15, 11.5, h: 6.5) at {x: 32 - length / 2, y: 4.5 - width / 2, z: 1.4}
+  audio = add box(7, 12.5, h: 6) at {x: 53.5 - length / 2, y: 5 - width / 2, z: 1.4}
+  usb_a = add box(17, 13.2, h: usb_h) at {x: length / 2 - 6.5, y: usb_edge - width / 2, z: 1.4}
+  chip  = add box(14, 14, h: 1.4) at {x: 27 - length / 2, y: 32 - width / 2, z: 1.4}
+}
+
+catalog raspberry_pi_pico_2 "Raspberry Pi Pico 2" @"Raspberry Pi Pico 2 datasheet, section 3 Mechanical specification, fig. 3; https://pip-assets.raspberrypi.com/categories/1005-raspberry-pi-pico-2/documents/RP-008299-DS-3-pico-2-datasheet.pdf" {
+  kind:  board
+  words: ["raspberry pi pico 2", "pico 2", "rpi pico 2"]
+  group: "Boards"
+  look:  {board: pcb, chip: black_plastic, usb: steel}
+  sizes: [length, width, thickness, hole_d, hole_dx, hole_y, pin_rows, usb_out]
+  "RP2350": [51, 21, 1, 2.1, 11.4, 2, 17.78, 1.3]
+  board = box(length, width, h: thickness)
+  holes = cut hole(d: hole_d) on board.top at corners(length - 2 * hole_y, hole_dx) through
+  usb   = add box(5.6, 8, h: 2.7) at {x: 2.8 - usb_out - length / 2, y: 0, z: thickness}
+  chip  = add box(7, 7, h: 0.9) on board.top
+}
+
+catalog arduino_uno_r4 "Arduino Uno R4" {
+  kind:  board
+  words: ["arduino uno r4", "uno r4"]
+  group: "Boards"
+  look:  {board: blue_pcb, chip: black_plastic, usb: steel, header_a: black_plastic, header_b: black_plastic}
+  sizes: [length, width, hole_d, header_h]
+  "Minima": [68.58, 53.34, 3.2, 8.5] @"https://docs.arduino.cc/resources/datasheets/ABX00080-datasheet.pdf"
+  "WiFi":   [68.58, 53.34, 3.2, 8.5] @"https://docs.arduino.cc/resources/datasheets/ABX00087-datasheet.pdf"
+  board = box(length, width, h: 1.6)
+  holes = cut hole(d: hole_d) on board.top at [{x: 13.97 - length / 2, y: 2.54 - width / 2}, {x: 15.24 - length / 2, y: 50.8 - width / 2}, {x: 66.04 - length / 2, y: 7.62 - width / 2}, {x: 66.04 - length / 2, y: 35.56 - width / 2}] through
+  usb   = add box(7.5, 9, h: 3.3) at {x: 3 - length / 2, y: width / 4 - 1, z: 1.6}
+  header_a = add box(46, 2.5, h: 8.5) at {x: length / 2 - 28, y: width / 2 - 2.54, z: 1.6}
+  header_b = add box(36, 2.5, h: 8.5) at {x: length / 2 - 22, y: 2.54 - width / 2, z: 1.6}
+  chip  = add box(10, 10, h: 1.4) on board.top
+}
+
+catalog arduino_mkr "Arduino MKR" @"https://docs.arduino.cc/resources/datasheets/ABX00023-datasheet.pdf" {
+  kind:  board
+  words: ["arduino mkr"]
+  group: "Boards"
+  look:  {board: blue_pcb, chip: black_plastic, usb: steel, header_a: black_plastic, header_b: black_plastic}
+  sizes: [length, width, hole_d]
+  "1010": [61.5, 25, 2.25]
+  board = box(length, width, h: 1.6)
+  holes = cut hole(d: hole_d) on board.top at corners(length - 4.62, width - 4.62) through
+  usb   = add box(5.6, 8, h: 2.7) at {x: 2 - length / 2, y: 0, z: 1.6}
+  header_a = add box(36, 2.5, h: 8.5) at {x: 4, y: width / 2 - 2.54, z: 1.6}
+  header_b = add box(36, 2.5, h: 8.5) at {x: 4, y: 2.54 - width / 2, z: 1.6}
+  chip  = add box(10, 10, h: 1.4) on board.top
+}
+
+catalog teensy "Teensy" {
+  kind:  board
+  words: ["teensy", "teensy board"]
+  group: "Boards"
+  look:  {board: pcb, chip: black_plastic, usb: steel, header_a: black_plastic, header_b: black_plastic}
+  sizes: [length, width, pcb_t, row_pitch, pins, pin_pitch, usb_out]
+  "4.0": [35.56, 17.78, 1.57, 15.24, 14, 2.54, 0.7] @"https://www.pjrc.com/teensy/dimensions_teensy40.png"
+  "4.1": [60.96, 17.78, 1.57, 15.24, 24, 2.54, 0.7] @"https://www.pjrc.com/teensy/dimensions_teensy41.png"
+  board = box(length, width, h: pcb_t)
+  usb   = add box(5, 7.5, h: 2.5) at {x: 2.5 - usb_out - length / 2, y: 0, z: pcb_t}
+  chip  = add box(10, 10, h: 1.3) on board.top
+  header_a = add box(pins * pin_pitch, 2.5, h: 2.5) at {x: 0, y: row_pitch / 2, z: -2.5}
+  header_b = add box(pins * pin_pitch, 2.5, h: 2.5) at {x: 0, y: -row_pitch / 2, z: -2.5}
+}
+
+catalog esp32_devkit "ESP32 development board" {
+  kind:  board
+  words: ["esp32 development board", "esp32 devkit", "esp32", "esp32 board"]
+  group: "Boards"
+  note:  "Clones differ in width and in the gap between the pin rows: measure yours."
+  look:  {board: black_pcb, usb: steel, header_a: black_plastic, header_b: black_plastic, module: steel}
+  sizes: [length, width, row_pitch, pins, pin_pitch]
+  "ESP32-S3": [62.74, 25.4, 22.86, 22, 2.54] @"https://dl.espressif.com/dl/schematics/esp_idf/DXF_ESP32-S3-DevKitC-1_V1.1_20220429.pdf"
+  "ESP32-C3": [38.91, 25.4, 22.86, 15, 2.54] @"https://dl.espressif.com/dl/schematics/DIMENSION_ESP32-C3-DEVKITM-1_V1_20200915AA.pdf"
+  board  = box(length, width, h: 1.6)
+  usb    = add box(5.6, 8, h: 2.7) at {x: 2.4 - length / 2, y: 0, z: 1.6}
+  module = add box(18, 18, h: 3.1) at {x: length / 2 - 9, y: 0, z: 1.6}
+  header_a = add box(pins * pin_pitch, 2.5, h: 2.5) at {x: 0, y: row_pitch / 2, z: -2.5}
+  header_b = add box(pins * pin_pitch, 2.5, h: 2.5) at {x: 0, y: -row_pitch / 2, z: -2.5}
+}
+
+catalog feather "Feather board" @"https://learn.adafruit.com/adafruit-feather/feather-specification" {
+  kind:  board
+  words: ["feather", "feather board", "adafruit feather"]
+  group: "Boards"
+  look:  {board: black_pcb, chip: black_plastic, usb: steel}
+  sizes: [length, width, hole_d, row_pitch]
+  "51x23": [50.8, 22.86, 2.54, 20.32]
+  board = rounded_box(length, width, h: 1.6, r: 2.5)
+  holes = cut hole(d: hole_d) on board.top at corners(length - 5.08, width - 5.08) through
+  usb   = add box(7.5, 9, h: 3.3) at {x: 3.2 - length / 2, y: 0, z: 1.6}
+  chip  = add box(9, 9, h: 1.4) on board.top
+}
+
+catalog small_board "Small board, outline" {
+  kind:  board
+  words: ["small board", "xiao", "seeed xiao", "micro bit", "microbit"]
+  group: "Boards"
+  look:  {board: black_pcb, chip: black_plastic}
+  sizes: [length, width]
+  "XIAO-ESP32C3": [21, 17.8] @"https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/"
+  "microbit-V2":  [51.6, 42] @"https://tech.microbit.org/hardware/schematic/"
+  board = rounded_box(length, width, h: 1.6, r: 2)
+  chip  = add box(6, 6, h: 1.2) on board.top
+}
+
+catalog stepper_driver "Stepper driver board" {
+  kind:  board
+  words: ["stepper driver", "stepper driver board", "stepstick"]
+  group: "Boards"
+  look:  {board: pcb, chip: black_plastic, header_a: black_plastic, header_b: black_plastic}
+  sizes: [length, width, pcb_t, part_h, row_pitch, pins, pin_pitch, depth_with_pins]
+  "A4988":   [20.3, 15.2, 1.57, 1.8, 12.7, 8, 2.54, 8.5] @"https://www.pololu.com/file/0J1082/a4988-stepper-motor-driver-carrier-dimension-diagram.pdf"
+  "DRV8825": [20.3, 15.2, 1.57, 1.8, 12.7, 8, 2.54, 8.5] @"https://www.pololu.com/file/0J1075/drv8825-stepper-motor-driver-carrier-high-current-dimension-diagram.pdf"
+  board = box(length, width, h: pcb_t)
+  chip  = add box(5, 5, h: part_h) on board.top
+  header_a = add box(pins * pin_pitch, 2.5, h: 2.5) at {x: 0, y: row_pitch / 2, z: -2.5}
+  header_b = add box(pins * pin_pitch, 2.5, h: 2.5) at {x: 0, y: -row_pitch / 2, z: -2.5}
+}
+
+catalog power_module "Power and relay module, outline" {
+  kind:  board
+  words: ["power module", "motor driver", "buck converter", "relay module", "buck module", "l298n", "relay"]
+  group: "Boards"
+  note:  "Makers differ, and none gives its hole positions: measure yours."
+  look:  {board: pcb, parts: black_plastic}
+  sizes: [length, width, height]
+  "L298N":           [54, 44, 28] @"https://protosupplies.com/product/l298n-dual-h-bridge-motor-control-module/"
+  "relay-1ch-large": [50, 25, 18.5] @"Handson Technology 1-channel relay guide, page 2; https://handsontec.com/dataspecs/module/Relay%20Module/1Ch-relay%20Opto.pdf"
+  "relay-1ch-small": [43, 18, 20] @"https://protosupplies.com/product/relay-module-5v-x-1/"
+  "LM2596S":         [43, 21, 13] @"https://protosupplies.com/product/lm2596s-adjustable-dc-dc-step-down-module/"
+  "MP1584":          [23, 17, 5] @"https://protosupplies.com/product/mp1584-mini-adjustable-dc-dc-step-down-module/"
+  board = box(length, width, h: 1.6)
+  parts = add box(0.5 * length, 0.6 * width, h: height - 1.6) on board.top
+}
+
+catalog camera_module "Raspberry Pi camera module" {
+  kind:  sensor
+  words: ["camera module", "raspberry pi camera", "rpi camera", "pi camera"]
+  group: "Sensors"
+  look:  {board: pcb, lens_box: black_plastic, lens: glass, ribbon: black_plastic}
+  sizes: [width, height, hole_d, hole_dx, hole_y1, hole_y2, lens_y, lens_side, lens_d]
+  "2": [25, 23.862, 2.2, 21, 2, 14.5, 14.4, 8.5, none] @"https://pip-assets.raspberrypi.com/categories/1205-design-files/documents/RP-008149-DS-1-camera-module-2-mechanical-drawing.pdf"
+  "3": [25, 23.862, 2.2, 21, 2, 14.5, 14.4, 10.8, 5.75] @"https://pip-assets.raspberrypi.com/categories/1207-design-files/documents/RP-008153-DS-1-camera-module-3-standard-mechanical-drawing.pdf"
+  board    = box(width, height, h: 1.1)
+  holes    = cut hole(d: hole_d) on board.top at [{x: hole_dx / 2, y: hole_y1 - height / 2}, {x: -hole_dx / 2, y: hole_y1 - height / 2}, {x: hole_dx / 2, y: hole_y2 - height / 2}, {x: -hole_dx / 2, y: hole_y2 - height / 2}] through
+  lens_box = add box(lens_side, lens_side, h: 4) at {x: 0, y: lens_y - height / 2, z: 1.1}
+  lens     = add cylinder(d: 0.65 * lens_side, h: 2) on lens_box.top
+  ribbon   = add box(20.8, 5.5, h: 2.7) at {x: 0, y: height / 2 - 2.8, z: -2.7}
+}
+
+catalog sensor_board "Sensor breakout board" {
+  kind:  sensor
+  words: ["sensor board", "sensor breakout", "breakout board"]
+  group: "Sensors"
+  look:  {board: blue_pcb, chip: black_plastic, plugs: black_plastic}
+  sizes: [length, width, hole_x, hole_y]
+  "BME280":   [25.4, 17.78, 20.32, 12.7] @"https://cdn-learn.adafruit.com/assets/assets/000/097/134/ and https://www.adafruit.com/product/2652"
+  "VL53L0X":  [25.4, 17.78, 20.32, 12.7] @"https://cdn-learn.adafruit.com/assets/assets/000/093/508/ and https://learn.adafruit.com/adafruit-vl53l0x-micro-lidar-distance-sensor-breakout/downloads"
+  "MPU-6050": [26, 17.8, 20.32, 12.7] @"https://cdn-learn.adafruit.com/assets/assets/000/083/295/ and https://www.adafruit.com/product/3886"
+  board = rounded_box(length, width, h: 1.6, r: 2.5)
+  holes = cut hole(d: 2.5) on board.top at corners(hole_x, hole_y) through
+  chip  = add box(3, 3, h: 1) on board.top
+  plugs = add box(4, 6, h: 3) at [{x: length / 2 - 2, y: 0, z: 1.6}, {x: 2 - length / 2, y: 0, z: 1.6}]
+}
+
+catalog sensor_module "Sensor module, outline" {
+  kind:  sensor
+  words: ["sensor module", "ultrasonic sensor", "pir sensor", "motion sensor", "distance sensor", "humidity sensor", "rfid reader"]
+  group: "Sensors"
+  note:  "Outline only: these are made by many, and the parts on them move about."
+  look:  {board: blue_pcb, parts: white_plastic}
+  sizes: [length, width, height, hole_pitch, hole_d]
+  "HC-SR04":   [45, 20, 15, none, none] @"https://cdn.sparkfun.com/datasheets/Sensors/Proximity/HCSR04.pdf"
+  "PIR-189":   [32.34, 24.03, 24.66, 28, 2] @"https://www.adafruit.com/product/189"
+  "HC-SR505":  [25, 10, 12, none, none] @"https://protosupplies.com/product/hc-sr505-mini-pir-motion-sensing-module/"
+  "DHT22":     [25.1, 15.1, 7.7, none, 3] @"Aosong DHT22 datasheet, page 4; https://cdn.sparkfun.com/assets/f/7/d/9/c/DHT22.pdf"
+  "ESP32-CAM": [40.5, 27, 4.5, none, none] @"ESP32-CAM V1.0 datasheet, page 2; https://www.elecrow.com/download/product/DTC42499M/ESP32-CAM_datasheet.pdf"
+  board = box(length, width, h: 1.6)
+  parts = add box(0.7 * length, 0.7 * width, h: height - 1.6) on board.top
+}
+
+catalog load_cell "Load cell, bar" @"https://cdn.sparkfun.com/datasheets/Sensors/ForceFlex/TAL220M4M5Update.pdf" {
+  kind:  sensor
+  words: ["load cell", "bar load cell", "weight sensor", "strain gauge"]
+  group: "Sensors"
+  look:  aluminium
+  sizes: [length, width, height, hole_1, hole_2]
+  "TAL220": [80, 12.7, 12.7, 5, 20]
+  body  = box(length, width, h: height)
+  waist = cut cylinder(d: 0.7 * height, h: width) at [{x: 4, y: width / 2, z: height / 2}, {x: -4, y: width / 2, z: height / 2}] along -y
+  holes_a = cut hole(d: 4) on body.top at [{x: length / 2 - hole_1, y: 0}, {x: length / 2 - hole_2, y: 0}] through
+  holes_b = cut hole(d: 5) on body.top at [{x: hole_1 - length / 2, y: 0}, {x: hole_2 - length / 2, y: 0}] through
+}
+
+catalog proximity_sensor "Inductive proximity sensor" @"https://voltiq.ru/datasheets/LJ12A3.pdf" {
+  kind:  sensor
+  words: ["proximity sensor", "inductive sensor", "inductive proximity sensor"]
+  group: "Sensors"
+  hole:  d + 0.5
+  sits:  face
+  look:  {body: brass, face: blue_plastic, nuts: nickel}
+  sizes: [d, length, nut_flats, nut_t]
+  "LJ12A3-2-Z": [12, 50, 17, 4]
+  "LJ12A3-4-Z": [12, 58, 17, 4]
+  // The panel is between the two nuts.
+  body = cylinder(d: d, h: length) at {x: 0, y: 0, z: 14 - length}
+  face = add cylinder(d: 0.85 * d, h: 0.5) on body.top
+  nuts = add hex(af: nut_flats, h: nut_t) at [{x: 0, y: 0, z: 0}, {x: 0, y: 0, z: -3 - nut_t}]
+}
+
+catalog reed_switch "Reed switch" @"Standex-Meder KSK-1A35 datasheet; https://media.onlinecomponents.com/productfiles/mf-mdr/44400398084747560datasheet_reed_switch_ksk-1a35.pdf" {
+  kind:  sensor
+  words: ["reed switch", "magnetic switch", "reed sensor"]
+  group: "Sensors"
+  look:  {glass: glass, leads: nickel}
+  sizes: [d, glass_l, length]
+  "10.5x2.2": [2.2, 10.5, 34.5]
+  glass = cylinder(d: d, h: glass_l) at {x: -glass_l / 2, y: 0, z: d / 2} along +x
+  leads = add box(length, 1.2, h: 0.2) at {x: 0, y: 0, z: d / 2 - 0.1}
+}
+
+catalog iec_inlet "IEC C14 mains inlet" @"Schurter 6100-3 datasheet, Dimensions [mm]; https://www.schurter.com/en/datasheet/typ_6100-3.pdf" {
+  kind:   connector
+  words:  ["iec inlet", "iec c14 inlet", "c14 inlet", "mains inlet", "power inlet", "iec socket"]
+  group:  "Connectors"
+  cutout: [cut_l, cut_h]
+  corner: cut_r
+  sits:   face
+  look:   {flange: black_plastic, body: black_plastic, blades: brass}
+  sizes: [flange_l, flange_h, hole_pitch, hole_d, body_l, body_h, front, depth_behind, cut_l, cut_h, cut_r]
+  "6100-3": [48, 23, 40, 3.5, 27.5, 19.5, 2.5, 23.5, 28, 20, 3]
+  flange = polygon([[-flange_l / 2, -3], [-flange_l / 2, 3], [-14, flange_h / 2], [14, flange_h / 2], [flange_l / 2, 3], [flange_l / 2, -3], [14, -flange_h / 2], [-14, -flange_h / 2]], h: 2.5)
+  holes  = cut hole(d: hole_d) on flange.top at row(2, hole_pitch) through
+  body   = add rounded_box(body_l, body_h, h: depth_behind - 6, r: 2.5) on flange.bottom
+  collar = add rounded_box(body_l, body_h, h: front, r: 2.5) on flange.top
+  mouth  = cut rounded_box(24, 16, h: 15, r: 2) at {x: 0, y: 0, z: 2.5 + front - 15}
+  blades = add box(2, 4, h: 14) at [{x: 0, y: 2, z: 5 - 15}, {x: 7, y: -2, z: 5 - 15}, {x: -7, y: -2, z: 5 - 15}]
+  tails  = add box(0.8, 6.3, h: 7) at [{x: 0, y: 2, z: -depth_behind}, {x: 7, y: -2, z: -depth_behind}, {x: -7, y: -2, z: -depth_behind}]
+}
+
+catalog xlr_socket "XLR panel socket" @"Neutrik NC3FD-L-1 drawing; https://www.neutrik.com/media/8392/download/nc3fd-l-1-3.pdf?v=1" {
+  kind:  connector
+  words: ["xlr socket", "xlr connector", "xlr"]
+  group: "Connectors"
+  hole:  d
+  sits:  face
+  look:  {flange: black_steel, barrel: black_plastic}
+  sizes: [width, height, flange_t, front, depth_behind, d, screw_dx, screw_dy, screw_hole]
+  "NC3FD-L-1": [26, 31, 2, 2.7, 16.3, 23.6, 19, 24, 3.1]
+  flange = rounded_box(width, height, h: front, r: 3)
+  holes  = cut hole(d: screw_hole) on flange.top at [{x: screw_dx / 2, y: -screw_dy / 2}, {x: -screw_dx / 2, y: screw_dy / 2}] through
+  barrel = add cylinder(d: d - 0.4, h: depth_behind) on flange.bottom
+  mouth  = cut cylinder(d: 19, h: 12) at {x: 0, y: 0, z: front - 12}
+}
+
+catalog keystone_jack "RJ45 keystone jack" @"Keystone catalog M65 p. 101; https://assets.rs-online.com/v1699718447/Datasheets/25258801bb57f80e53505a7ce13bebd2.pdf" {
+  kind:   connector
+  words:  ["keystone jack", "rj45 keystone", "rj45 jack", "ethernet jack", "keystone"]
+  group:  "Connectors"
+  cutout: [cut_w, cut_h]
+  sits:   face
+  look:   white_plastic
+  sizes: [width, height, front_h, front_l, cut_w, cut_h]
+  "946": [16.6, 22.3, 16, 8.8, 15, 20]
+  // How deep it is behind the panel is not on the sheet: drawn 22.
+  front = box(cut_w - 0.4, front_h, h: front_l) at {x: 0, y: 0, z: -front_l + 1.5}
+  back  = add box(width, height, h: 22) at {x: 0, y: 0, z: -front_l - 20.5}
+  mouth = cut box(11.7, 7, h: 12) at {x: 0, y: 0, z: -10.5}
+}
+
+catalog sma_bulkhead "SMA bulkhead socket" {
+  kind:  connector
+  words: ["sma bulkhead", "sma connector", "sma socket", "sma"]
+  group: "Connectors"
+  hole:  d + 0.15
+  sits:  face
+  look:  gold
+  sizes: [d, length, base_d, pin_l, nut_flats, nut_t, panel_max]
+  "60312042641504": [6.35, 24.77, 7.92, 3.94, 8, 2, 10.5] @"https://www.we-online.com/components/products/datasheet/60312042641504.pdf"
+  "60332042111504": [6.35, 20.83, 7.92, 3.94, 8, 2, 10.5] @"https://www.we-online.com/components/products/datasheet/60332042111504.pdf"
+  // Drawn with 4 mm of barrel behind the panel and the nut in front of it.
+  barrel = cylinder(d: d, h: length - pin_l) at {x: 0, y: 0, z: -4}
+  base   = add cylinder(d: base_d, h: 1.5) at {x: 0, y: 0, z: -5.5}
+  nut    = add hex(af: nut_flats, h: nut_t) at {x: 0, y: 0, z: 0}
+  pins   = add cylinder(d: 1, h: pin_l) at {x: 0, y: 0, z: -5.4 - pin_l}
+  bore   = cut cylinder(d: 4.6, h: 3) at {x: 0, y: 0, z: length - pin_l - 7}
+}
+
+catalog aviation_socket "GX aviation socket" @"Renhotec GX Series presentation, https://renhotecpro.com/wp-content/uploads/2022/08/GX-Series-Aviation-Connectors-Presentation.pdf" {
+  kind:  connector
+  words: ["aviation socket", "gx socket", "gx12", "gx16", "aviation connector", "gx connector"]
+  group: "Connectors"
+  hole:  d + 0.3
+  sits:  face
+  look:  {flange: nickel, front: nickel, barrel: nickel, insert: black_plastic}
+  sizes: [d, front_d, flange_d, length, front_l, nut_flats, across_flat]
+  "GX12": [12, 13, 15, 15.6, 5, 15, 11]
+  "GX16": [16, 16, 19, 15.6, 5, 19, 14.6]
+  flange = cylinder(d: flange_d, h: 1.5)
+  front  = add cylinder(d: front_d, h: front_l) at {x: 0, y: 0, z: 0}
+  barrel = add cylinder(d: d, h: length - front_l) on flange.bottom
+  mouth  = cut cylinder(d: front_d - 2.5, h: 4) at {x: 0, y: 0, z: front_l - 4}
+  insert = add cylinder(d: front_d - 2.5, h: 1) at {x: 0, y: 0, z: front_l - 4}
+  pins   = add cylinder(d: 1.2, h: 5) at circle(3, d: 0.45 * d, centre: {z: front_l - length - 5}) along +z
+}
+
+catalog aviation_plug "GX aviation plug" @"Renhotec GX Series presentation, https://renhotecpro.com/wp-content/uploads/2022/08/GX-Series-Aviation-Connectors-Presentation.pdf" {
+  kind:  connector
+  words: ["aviation plug", "gx plug"]
+  group: "Connectors"
+  look:  nickel
+  sizes: [ring_d, ring_l, length, cable_bore]
+  "GX12": [15, 6, 34, 5.8]
+  "GX16": [18.3, 6.5, 35.5, 6.5]
+  ring  = cylinder(d: ring_d, h: ring_l)
+  shell = add cone(d1: 0.92 * ring_d, d2: 0.7 * ring_d, h: length - ring_l - 8) on ring.top
+  clamp = add cylinder(d: 0.62 * ring_d, h: 8) on shell.top
+  bore  = cut hole(d: cable_bore) on clamp.top through
+}
+
+catalog xt_connector "XT battery connector" {
+  kind:  connector
+  words: ["xt connector", "xt60", "xt30", "xt90", "battery connector"]
+  group: "Connectors"
+  look:  {body: yellow_plastic, pins: gold}
+  sizes: [width, height, length, overall]
+  "XT60-F":    [8.1, 15.5, 15.7, 20.2] @"Amass XT60 drawing; https://mrsdprojects.ri.cmu.edu/2025teamb/wp-content/uploads/sites/84/2025/05/xt60.pdf"
+  "XT60-M":    [8.1, 15.5, 16, 20.5] @"Amass XT60 drawing; https://mrsdprojects.ri.cmu.edu/2025teamb/wp-content/uploads/sites/84/2025/05/xt60.pdf"
+  "XT30UPB-M": [5.6, 10.2, 10.7, 13.7] @"Amass XT30UPB30-M sheet; https://atta.szlcsc.com/upload/public/pdf/source/20230412/7B5DFEF57C9EA5273853390C734B3AC5.pdf"
+  "XT90PB-M":  [10.9, 22.5, 20.7, 24] @"Amass XT90(2+2)PB-M sheet; https://atta.szlcsc.com/upload/public/pdf/source/20231221/03D4A1348EE1B009519FC3118C23062B.pdf"
+  body = box(height, width, h: length)
+  edge = cut box(3, 3, h: length) at [{x: height / 2, y: width / 2, z: 0}, {x: height / 2, y: -width / 2, z: 0}] along +z spin 45
+  pins = add cylinder(d: 0.45 * width, h: overall - length) at [{x: 0.23 * height, y: 0, z: length - overall}, {x: -0.23 * height, y: 0, z: length - overall}]
+}
+
+catalog dc_jack "DC power jack, panel" @"Switch Electronics DC-022 sheet 210009; https://cdn.shopify.com/s/files/1/0695/1347/8453/files/210009.pdf" {
+  kind:  connector
+  words: ["dc jack", "dc power jack", "barrel jack", "dc socket", "power jack", "dc022", "dc-022"]
+  group: "Connectors"
+  hole:  d + 0.2
+  sits:  face
+  look:  {flange: black_plastic, barrel: nickel, nut: nickel, tails: brass}
+  sizes: [d, flange_d, flange_t, body_l, terminal_l, bore, nut_flats, nut_t]
+  "5.5x2.1": [12, 14, 2, 11.8, 4.5, 6.3, 15, 2]
+  flange = cylinder(d: flange_d, h: flange_t)
+  barrel = add cylinder(d: d, h: body_l) on flange.bottom
+  nut    = add hex(af: nut_flats, h: nut_t) at {x: 0, y: 0, z: -3 - nut_t}
+  mouth  = cut cylinder(d: bore, h: 10) at {x: 0, y: 0, z: flange_t - 10}
+  pin    = add cylinder(d: 2.1, h: 9) at {x: 0, y: 0, z: flange_t - 10}
+  tails  = add box(2, 0.5, h: terminal_l) at [{x: 3, y: 0, z: -body_l - terminal_l}, {x: -3, y: 0, z: -body_l - terminal_l}, {x: 0, y: 3, z: -body_l - terminal_l}]
+}
+
+catalog audio_jack "3.5 mm audio jack, panel" @"Cliff FC681375V/VH sheet; https://mm.digikey.com/Volume0/opasdata/d220001/medias/docus/5561/Vert%203,5mm%20Jack%20FC681375V-VH.pdf" {
+  kind:  connector
+  words: ["audio jack", "3.5mm audio jack", "3.5mm jack", "headphone jack", "aux jack"]
+  group: "Connectors"
+  hole:  d + 0.2
+  sits:  face
+  look:  {body: black_plastic, bushing: nickel, nut: nickel}
+  sizes: [d, bushing_l, body_l, body_w, body_h, axis_off, bore, nut_d, nut_t]
+  "M8": [8, 4.5, 13, 10.5, 9, 5, 3.6, 10, 2]
+  body    = box(body_w, body_h, h: body_l) at {x: body_w / 2 - axis_off, y: 0, z: -body_l}
+  bushing = add cylinder(d: d, h: bushing_l) at {x: 0, y: 0, z: 0}
+  nut     = add cylinder(d: nut_d, h: nut_t) at {x: 0, y: 0, z: bushing_l - nut_t}
+  mouth   = cut cylinder(d: bore, h: body_l + bushing_l - 2) at {x: 0, y: 0, z: 2 - body_l}
+}
+
+catalog banana_socket "4 mm banana socket" {
+  kind:  connector
+  words: ["banana socket", "banana jack", "4mm socket", "lab socket"]
+  group: "Connectors"
+  hole:  panel_hole
+  sits:  face
+  look:  {collar: red_plastic, barrel: red_plastic, tail: brass}
+  sizes: [collar_d, collar_l, body_l, d, panel_hole, terminal_l, panel_max]
+  "3266-C": [14.2, 2.8, 21.2, 12, 12, 10, 10] @"Electro-PJP 3266 datasheet; https://static.rapidonline.com/pdf/02-8545_v1.pdf"
+  "3295":   [14.5, 2.8, 21.2, 11.8, 12.2, 4, none] @"Electro-PJP 3295 datasheet; https://docs.rs-online.com/7b33/A700000011254765.pdf"
+  collar = cylinder(d: collar_d, h: collar_l)
+  barrel = add cylinder(d: d, h: body_l) on collar.bottom
+  mouth  = cut cylinder(d: 4.1, h: body_l) at {x: 0, y: 0, z: collar_l - body_l}
+  tail   = add box(4.8, 0.8, h: terminal_l) at {x: 0, y: 0, z: -body_l - terminal_l}
+}
+
+catalog speaker "Speaker, round" {
+  kind:   speaker
+  words:  ["speaker", "round speaker", "loudspeaker"]
+  group:  "Sound"
+  cutout: cutout_d
+  look:   {rim: black_steel, cone_: black_plastic, back: steel}
+  sizes: [d, height, cutout_d]
+  "28": [28, 5.5, 21] @"Visaton datasheet; https://static.chipdip.ru/lib/374/DOC030374406.pdf"
+  "40": [40, 4.3, 36.5] @"Visaton datasheet; https://nonprod.docs.rs-online.com/ccdd/0900766b814fa1ce.pdf"
+  "57": [57, 8.2, 52] @"Visaton datasheet; https://nonprod.docs.rs-online.com/851d/0900766b81342d3b.pdf"
+  rim   = cylinder(d: d, h: 0.25 * height) at {x: 0, y: 0, z: 0.75 * height}
+  back  = add cylinder(d: 0.62 * d, h: 0.8 * height) at {x: 0, y: 0, z: 0}
+  hollow = cut cone(d1: 0.45 * d, d2: 0.85 * d, h: 0.4 * height) at {x: 0, y: 0, z: 0.6 * height}
+  cone_ = add dome(d: 0.3 * d, h: 0.15 * height) at {x: 0, y: 0, z: 0.6 * height}
+}
+
+catalog power_supply "Enclosed power supply, LRS" {
+  kind:  power_supply
+  words: ["power supply", "enclosed power supply", "mean well lrs", "lrs", "psu", "switching power supply"]
+  group: "Power supplies"
+  look:  {body: aluminium}
+  sizes: [length, width, height, screw, hole_1x, hole_1y, hole_2x, hole_2y, terminals, terminal_pitch]
+  "LRS-50":  [99, 82, 30, 3, 20.5, 40.5, 75.5, 40.5, 5, 9.5] @"https://www.meanwell.com/Upload/PDF/LRS-50/LRS-50-SPEC.PDF"
+  "LRS-100": [129, 97, 30, 3, 78, 34, 78, 67, 7, 9.5] @"https://www.meanwell.com/Upload/PDF/LRS-100/LRS-100-SPEC.PDF"
+  "LRS-150": [159, 97, 30, 3, 24, 32, 102, 32, 7, 9.5] @"https://www.meanwell.com/Upload/PDF/LRS-150/LRS-150-SPEC.PDF"
+  "LRS-350": [215, 115, 30, 4, 32.5, 32.5, 182.5, 32.5, 9, 9.5] @"https://www.meanwell.com/Upload/PDF/LRS-350/LRS-350-SPEC.PDF"
+  // Bottom holes are measured from the terminal end and one long side; LRS-350 has a second pair.
+  body = box(length, width, h: height)
+  bay  = cut box(16, width - 4, h: height) at {x: 7 - length / 2, y: 0, z: 14}
+  block = add box(13, terminals * terminal_pitch, h: 8) at {x: 7 - length / 2, y: 0, z: 13.9}
+  holes = cut hole(d: screw, depth: 3) on body.bottom at [{x: hole_1x - length / 2, y: hole_1y - width / 2}, {x: hole_2x - length / 2, y: hole_2y - width / 2}]
+}
+
+catalog power_supply_rs "Enclosed power supply, RS" {
+  kind:  power_supply
+  words: ["mean well rs", "rs power supply", "small power supply"]
+  group: "Power supplies"
+  look:  {body: aluminium, block: black_plastic}
+  sizes: [length, width, height, screw, hole_far, hole_dx, hole_y, terminals, terminal_pitch, terminal_out]
+  "RS-15": [62.5, 51, 28, 3, 14.65, 39.1, 25.25, 5, 7.62, 13] @"https://www.meanwell.com/Upload/PDF/RS-15/RS-15-SPEC.PDF"
+  "RS-25": [78, 51, 28, 3, 11, 55, 25.4, 5, 7.62, 14] @"https://www.meanwell.com/Upload/PDF/RS-25/RS-25-SPEC.PDF"
+  body  = box(length, width, h: height)
+  block = add box(terminal_out + 1, terminals * terminal_pitch, h: 11) at {x: 1 - (length + terminal_out + 1) / 2, y: 0, z: 2}
+  holes = cut hole(d: screw, depth: 3) on body.bottom at [{x: length / 2 - hole_far, y: hole_y - width / 2}, {x: length / 2 - hole_far - hole_dx, y: hole_y - width / 2}]
+}

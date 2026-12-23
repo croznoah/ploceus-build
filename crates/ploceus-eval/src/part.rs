@@ -1770,12 +1770,12 @@ impl Ev {
         pm.body = Some(new_body);
         // Screws pass through clearance, countersunk and counterbored holes: remember where.
         if matches!(mode, Mode::Cut)
-            && let Some(i) = sh.desc.find("(M")
+            && let Some(i) = sh.desc.find('(')
         {
             let spec = &sh.desc[i + 1..];
             let size: String = spec.chars().take_while(|c| !c.is_whitespace() && *c != ')' && *c != ',').collect();
             let passes = ["clearance", "countersunk", "counterbore"].iter().any(|w| spec.split(')').next().unwrap_or("").contains(w));
-            if passes && let Ok(d) = size[1..].parse::<f64>() {
+            if passes && let Some(d) = crate::catalog::thread(&size).map(|t| t.d) {
                 pm.screws.push((name.to_string(), size, d, frames.iter().map(|(f, _)| *f).collect()));
             }
         }
@@ -2329,6 +2329,17 @@ impl Ev {
             .map_err(|m| Fail::D(Diag::error("E0562", m, span)))
     }
 
+    /// A catalogue entry's columns, as values for the lines that draw it.
+    pub(crate) fn size_values(&mut self, c: &ploceus_lang::ast::Component, size: Option<&str>) {
+        let Some(cat) = &c.catalog else { return };
+        let Some(row) = size.and_then(|s| crate::catalog::row_of(cat, s)) else { return };
+        for (k, v) in cat.columns.iter().zip(&cat.rows[row].values) {
+            if let Some(v) = crate::catalog::number(v, &[]) {
+                self.vars.insert(k.name.clone(), Value::Num(v, None));
+            }
+        }
+    }
+
     /// The body a component makes for these arguments, or why there is none; its params are left
     /// among the values (the caller puts them back).
     fn component_built(&mut self, cn: &str, args: &[(String, Value)]) -> R<Result<Body, String>> {
@@ -2344,6 +2355,7 @@ impl Ev {
             };
             self.vars.insert(p.name.clone(), v);
         }
+        self.size_values(&c, args.iter().find(|(k, _)| k == crate::catalog::SIZE).and_then(|(_, v)| if let Value::Str(s) = v { Some(s.as_str()) } else { None }));
         self.building.push(cn.to_string());
         let n0 = self.diags.len();
         let errs0 = self.diags.iter().filter(|d| d.severity == ploceus_lang::diag::Severity::Error).count();

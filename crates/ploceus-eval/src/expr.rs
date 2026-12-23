@@ -11,8 +11,8 @@ use ploceus_lang::diag::{Span, suggest};
 use ploceus_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
-pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "fit", "rib", "gusset", "web", "boss"];
-const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
+pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "revolve", "gear", "sphere", "dome", "hex", "cutout", "fit", "rib", "gusset", "web", "boss"];
+const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "round_down", "round_up", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
 
 pub(crate) type R<T> = Result<T, Fail>;
 
@@ -177,7 +177,7 @@ impl Ev {
                     }
                     return CheckReport { text: text.clone(), pass: None, detail: format!("`{n}` is a measure: compare it with a value, `{text} >= …`"), look: None };
                 }
-                if !matches!(n.as_str(), "min" | "max" | "abs" | "sqrt") {
+                if !matches!(n.as_str(), "min" | "max" | "abs" | "round_down" | "round_up" | "sqrt") {
                     return CheckReport { text, pass: None, detail: format!("`{n}` is not a check: the checks and measures are in `ploceus docs checks`"), look: None };
                 }
             }
@@ -788,6 +788,18 @@ impl Ev {
             // Arguments by name, or in the order of the component's parameters.
             let names: Vec<&str> = c.params.iter().map(|(p, _)| p.name.as_str()).collect();
             let mut out: Vec<(String, Value)> = Vec::new();
+            // A catalogue's entry with sizes: which one comes first, `gearmotor(N20, l: 30)`.
+            let mut args = args;
+            if let Some(cat) = crate::catalog::sizes_of(c) {
+                let sizes = || cat.rows.iter().map(|r| r.size.as_str()).collect::<Vec<_>>().join(", ");
+                let size = args.first().filter(|a| a.name.is_none()).and_then(|a| crate::catalog::size_arg(&a.value));
+                let Some(size) = size else { return Err(Fail::D(Diag::error("E0560", format!("`{n}` comes in sizes: say which first"), s).fix(format!("its sizes are: {}", sizes())))) };
+                if crate::catalog::row_of(cat, &size).is_none() {
+                    return Err(Fail::D(Diag::error("E0560", format!("`{n}` has no size `{size}`"), args[0].value.span).fix(format!("its sizes are: {}", sizes()))));
+                }
+                out.push((crate::catalog::SIZE.to_string(), Value::Str(size)));
+                args = &args[1..];
+            }
             for (i, x) in args.iter().enumerate() {
                 let v = self.eval(&x.value, cur, true)?;
                 let key = match &x.name {
@@ -1050,13 +1062,17 @@ impl Ev {
                 a.finish(&[])?;
                 Value::Num(r, Some(Dim::ANGLE))
             }
-            "abs" | "sqrt" | "sin" | "cos" | "tan" => {
+            "abs" | "round_down" | "round_up" | "sqrt" | "sin" | "cos" | "tan" => {
                 let (v, sp) = a.take(None, Some(0)).ok_or_else(|| err("E0314", format!("`{n}` needs a value"), s))?;
                 a.finish(&[])?;
                 let Value::Num(x, d) = v else { return Err(err("E0314", format!("`{n}` takes a number"), sp)) };
                 match n {
                     "abs" if d == Some(Dim::TEMPERATURE) => Value::Num(ploceus_lang::units::ZERO_C + (x - ploceus_lang::units::ZERO_C).abs(), d),
                     "abs" => Value::Num(x.abs(), d),
+                    // How many fit: a length over a length may fall a hair short of the whole
+                    // number it is (0.3 / 0.1).
+                    "round_down" => Value::Num((x + 1e-9).floor(), d),
+                    "round_up" => Value::Num((x - 1e-9).ceil(), d),
                     "sqrt" => {
                         if x < 0.0 {
                             return Err(err("E0315", "square root of a negative number", sp));
@@ -1086,7 +1102,7 @@ impl Ev {
                 if n == "polygon" {
                     a.named_points(&["h", "depth", "r"]);
                 }
-                let mut sh = shape(n, &mut a, s)?;
+                let mut sh = shape(n, &mut a, s, self.components.own())?;
                 if let crate::value::ShapeKind::Fit { part, clearance } = sh.kind
                     && let Some(p) = self.parts.get(part)
                 {
@@ -1607,7 +1623,12 @@ pub(crate) fn as_len(v: &Value, s: Span) -> R<f64> {
 
 // ---- shapes ----
 
-fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
+/// What the words of a shape's argument name in the catalogue.
+fn self_item<'a>(own: &'a [crate::catalog::Entry], w: &[String], ws: Span) -> R<crate::catalog::Item<'a>> {
+    crate::catalog::find(w, own).map_err(|m| Fail::D(Diag { severity: ploceus_lang::diag::Severity::Error, code: "E0327", ..crate::catalog::unknown(&w.join(" "), &m, ws) }))
+}
+
+fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Shape> {
     // Misspelt argument names explain most "missing argument" errors: report them first.
     let allowed: &[&str] = match n {
         "box" | "block" | "plate" if (a.has("x") || a.has("y") || a.has("z")) => &["x", "y", "z"],
@@ -1623,6 +1644,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "rib" | "gusset" | "web" => &["size", "t", "root", "n"],
         "boss" => &["d", "h", "root"],
         "hex" => &["af", "h", "depth"],
+        "cutout" => &["clearance", "depth"],
         "cone" => &["d1", "d2", "h", "depth"],
         "polygon" => &["h", "depth", "r"],
         "revolve" => &["angle", "start"],
@@ -1726,13 +1748,18 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "hex" => {
             // Across flats, written or from a nut size (`hex(M3 nut)`: a nut trap with 0.3 mm
             // clearance, as deep as the nut plus 0.2 unless `depth` says otherwise).
-            const NUTS: &[(&str, f64, f64)] = &[("M2", 4.0, 1.6), ("M2.5", 5.0, 2.0), ("M3", 5.5, 2.4), ("M4", 7.0, 3.2), ("M5", 8.0, 4.0), ("M6", 10.0, 5.0), ("M8", 13.0, 6.5), ("M10", 17.0, 8.0)];
             let (af, h0, note) = if let Some(af) = a.len("af", None)? {
                 (af, None, String::new())
             } else if let Some((Value::Words(w), ws)) = a.take(None, Some(0)) {
                 let size = w.first().cloned().unwrap_or_default();
-                let Some(&(_, af, t)) = NUTS.iter().find(|(n, ..)| *n == size) else {
-                    return Err(Fail::D(Diag::error("E0327", format!("unknown nut `{}`", w.join(" ")), ws).fix("e.g. hex(M3 nut) or hex(af: 5.5, depth: 2.4)")));
+                let of = |e: &Fail| if let Fail::D(d) = e { d.fix.clone() } else { None };
+                let (af, t) = match crate::catalog::nut(&size).filter(|_| w.len() == 1 || (w.len() == 2 && w[1] == "nut")) {
+                    Some(n) => n,
+                    None => match self_item(own, &w, ws) {
+                        Ok(it) if it.number("hex").is_some() => (it.number("hex").unwrap_or(0.0), it.number("depth").unwrap_or(0.0)),
+                        Ok(it) => return Err(Fail::D(Diag::error("E0327", format!("{} does not sit in a hex pocket", it.label()), ws).fix("e.g. hex(M3 nut), hex(M4 lock nut) or hex(af: 5.5, depth: 2.4)"))),
+                        Err(e) => return Err(Fail::D(Diag::error("E0327", format!("unknown nut `{}`", w.join(" ")), ws).fix(of(&e).unwrap_or_else(|| "e.g. hex(M3 nut) or hex(af: 5.5, depth: 2.4)".into())))),
+                    },
                 };
                 (af + 0.3, Some(t + 0.2), format!(" ({size} nut, {} across flats)", trim(af)))
             } else if let Some((v, vs)) = a.take(None, Some(0)) {
@@ -1791,19 +1818,39 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
         "hole" => {
             let mut note = String::new();
             let mut head: Option<Head> = None;
+            // A bought part's seat: its depth and fit, unless given.
+            let (mut seat_depth, mut seat_fit): (Option<f64>, Option<(String, Span)>) = (None, None);
             let d = if let Some(d) = a.len("d", None)? {
                 d
             } else if let Some((Value::Words(w), ws)) = a.take(None, Some(0)) {
-                let (d, n, h) = screw_hole(&w).ok_or_else(|| {
-                    Fail::D(Diag::error("E0327", format!("unknown hole spec `{}`", w.join(" ")), ws).fix("use e.g. `M3 clearance`, `M3 tap`, `M3 countersunk`, `M3 counterbore`, or give `d: 3.4`"))
-                })?;
-                note = n;
-                head = h;
-                d
+                if let Some((d, n, h)) = screw_hole(&w) {
+                    note = n;
+                    head = h;
+                    d
+                } else {
+                    let hint = "a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`";
+                    let it = self_item(own, &w, ws).map_err(|e| match e {
+                        Fail::D(d) => {
+                            let known = d.message.contains("is not a size");
+                            let fix = d.fix.clone().filter(|_| known).unwrap_or_else(|| hint.to_string());
+                            Fail::D(Diag::error("E0327", if known { d.message.split(", so").next().unwrap_or("").to_string() } else { format!("unknown hole spec `{}`", w.join(" ")) }, ws).fix(fix))
+                        }
+                        e => e,
+                    })?;
+                    let Some(d) = it.number("hole") else {
+                        let l = it.label();
+                        let fix = if it.number("hex").is_some() { format!("cut its pocket with `hex({})`", w.join(" ")) } else if it.cutout().is_some() || it.cutout_d().is_some() { format!("cut its panel opening with `cutout({})`", w.join(" ")) } else { hint.to_string() };
+                        return Err(Fail::D(Diag::error("E0327", format!("{l} does not go in a round hole of its own"), ws).fix(fix)));
+                    };
+                    note = format!(" ({})", it.label());
+                    seat_depth = it.number("depth");
+                    seat_fit = it.word("fit").map(|f| (f.to_string(), ws));
+                    d
+                }
             } else {
                 return Err(Fail::D(Diag::error("E0320", "`hole` needs a diameter", s).fix("e.g. hole(d: 3.4, depth: 6) or hole(M3 clearance, depth: 6)")));
             };
-            let depth = a.len("depth", None)?;
+            let depth = a.len("depth", None)?.or(seat_depth);
             let csk = a.len("csk", None)?;
             let cbore = a.len("cbore", None)?;
             let cbore_depth = a.len("cbore_depth", None)?;
@@ -1846,6 +1893,8 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 }
                 Some((v, ws)) => return Err(Fail::D(Diag::error("E0750", format!("`fit` takes a fit class, got {}", v.describe()), ws).fix("`fit: slide` (press, snug, slide or loose)"))),
             };
+            let seat = seat_fit.is_some() || (seat_depth.is_some() && head.is_none());
+            let fit = fit.or(seat_fit.filter(|_| print.is_none() && flat.is_none() && csk.is_none() && cbore.is_none()));
             a.finish(&["d", "depth", "csk", "cbore", "cbore_depth", "flat", "print", "fit"])?;
             let d = positive(d, "diameter")?;
             if let (Some(_), Some((_, ws))) = (&print, &fit) {
@@ -1866,7 +1915,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 return Ok(Shape { kind, h: depth, desc: format!("hole d{}{label} print {}", trim(d), form.name()) });
             }
             if let Some((class, ws)) = fit {
-                if !note.is_empty() || head.is_some() || csk.is_some() || cbore.is_some() || flat.is_some() {
+                if (!note.is_empty() && !seat) || head.is_some() || csk.is_some() || cbore.is_some() || flat.is_some() {
                     return Err(Fail::D(
                         Diag::error("E0750", "a fit hole is a plain round hole for a shaft or pin: no screw size, head or flat", ws)
                             .fix(format!("give the shaft's diameter: `hole(d: {}, fit: {class})`; screw holes are sized by `hole(M3 clearance)`", trim(d))),
@@ -1874,7 +1923,7 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 }
                 // Cut for a hole standing upright; turned to the way it lies once placed.
                 let k = crate::printing::fits::cut(d, crate::printing::fits::class(&class).unwrap_or(0.0), crate::printer::current().nozzle, crate::printer::current().layer, &crate::printer::current().material, true);
-                return Ok(Shape { kind: ShapeKind::Prism(Profile::circle(k.d / 2.0, "bore")), h: depth, desc: format!("hole d{} fit {class}", trim(d)) });
+                return Ok(Shape { kind: ShapeKind::Prism(Profile::circle(k.d / 2.0, "bore")), h: depth, desc: format!("hole d{} fit {class}{note}", trim(d)) });
             }
             // A D-shaft bore: `flat` is across the flat, from the flat to the far side.
             if let Some(f) = flat {
@@ -1918,6 +1967,25 @@ fn shape(n: &str, a: &mut Args, s: Span) -> R<Shape> {
                 };
             }
             Shape { kind, h: depth, desc: format!("hole d{}{note}", trim(d)) }
+        }
+        // The opening a panel needs for a bought part: `cutout(IEC inlet)`.
+        "cutout" => {
+            let Some((Value::Words(w), ws)) = a.take(None, Some(0)) else {
+                return Err(Fail::D(Diag::error("E0320", "`cutout` takes the part that goes in the opening", s).fix("e.g. `power = cut cutout(C14 inlet) on box.side(-x) through wall`")));
+            };
+            let it = self_item(own, &w, ws)?;
+            let c = a.len("clearance", None)?.unwrap_or(0.0);
+            let depth = a.len("depth", None)?;
+            a.finish(&["clearance", "depth"])?;
+            if let Some((w, h, r)) = it.cutout() {
+                let (w, h) = (w + 2.0 * c, h + 2.0 * c);
+                let profile = if r + c > 0.0 { Profile::rounded_rect(w, h, (r + c).min(0.499 * w.min(h))) } else { Profile::rect(w, h) };
+                Shape { kind: ShapeKind::Prism(profile), h: depth, desc: format!("cutout {}x{} ({})", trim(w), trim(h), it.label()) }
+            } else if let Some(d) = it.cutout_d().or(it.number("hole")) {
+                Shape { kind: ShapeKind::Prism(Profile::circle(d / 2.0 + c, "bore")), h: depth, desc: format!("cutout d{} ({})", trim(d + 2.0 * c), it.label()) }
+            } else {
+                return Err(Fail::D(Diag::error("E0327", format!("the catalogue gives no panel opening for {}", it.label()), ws).fix("cut it by size, or make room for the part itself: `cut fit(part, 0.3)`")));
+            }
         }
         // A round boss whose foot is rounded into the face it stands on (`root:`).
         "boss" => {
@@ -2135,29 +2203,26 @@ pub(crate) fn polygon_fix(why: &str) -> &'static str {
     }
 }
 
-/// ISO 273 medium clearance and ISO 2306 tap-drill diameters; countersinks for ISO 10642
-/// flat heads (90 degrees) and counterbores for ISO 4762 socket heads.
+/// A screw's hole, from the thread tables (`std/threads.weave`): ISO 273 medium clearance,
+/// ISO 2306 tap drills, countersinks for ISO 10642 flat heads (90 degrees) and counterbores for
+/// ISO 4762 socket heads.
 fn screw_hole(words: &[String]) -> Option<(f64, String, Option<Head>)> {
-    // size, clearance, tap, countersink diameter, counterbore diameter, counterbore depth
-    const TABLE: &[(&str, f64, f64, f64, f64, f64)] = &[
-        ("M2", 2.4, 1.6, 4.4, 4.4, 2.2),
-        ("M2.5", 2.9, 2.05, 5.5, 5.5, 2.8),
-        ("M3", 3.4, 2.5, 6.3, 6.5, 3.3),
-        ("M4", 4.5, 3.3, 9.4, 8.0, 4.4),
-        ("M5", 5.5, 4.2, 10.4, 9.5, 5.4),
-        ("M6", 6.6, 5.0, 12.6, 11.0, 6.4),
-        ("M8", 9.0, 6.8, 17.3, 14.0, 8.6),
-        ("M10", 11.0, 8.5, 20.0, 17.5, 10.7),
-    ];
+    const KINDS: &[&str] = &["tap", "printed", "countersunk", "csk", "counterbore", "counterbored", "cbore", "clearance"];
     let size = words.first()?;
-    let &(_, clear, tap, csk, cb, cbd) = TABLE.iter().find(|(n, ..)| n == size)?;
+    if words.len() > 1 && !words[1..].iter().any(|w| KINDS.contains(&w.as_str())) {
+        return None;
+    }
+    let t = crate::catalog::thread(size)?;
+    let (clear, tap) = (t.clearance, t.tap);
     let has = |w: &str| words.iter().any(|x| x == w);
     if has("tap") {
         // Printed holes come out undersize: open tap holes by 0.1 mm.
         Some(if has("printed") { (tap + 0.1, format!(" ({size} tap, printed)"), None) } else { (tap, format!(" ({size} tap)"), None) })
     } else if has("countersunk") || has("csk") {
+        let csk = t.csk?;
         Some((clear, format!(" ({size} countersunk, d{})", trim(csk)), Some(Head::Csk { r: csk / 2.0 })))
     } else if has("counterbore") || has("counterbored") || has("cbore") {
+        let (cb, cbd) = t.cbore?;
         Some((clear, format!(" ({size} counterbore d{}x{})", trim(cb), trim(cbd)), Some(Head::Cbore { r: cb / 2.0, depth: cbd })))
     } else if has("clearance") || words.len() == 1 {
         Some((clear, format!(" ({size} clearance)"), None))

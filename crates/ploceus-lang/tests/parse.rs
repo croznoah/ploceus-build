@@ -124,3 +124,62 @@ fn clause_words_can_be_names() {
     let Item::Assembly { lines, .. } = &file.items[1] else { panic!() };
     assert_eq!(lines[0].clauses.len(), 2);
 }
+
+#[test]
+fn a_catalog_is_a_component_with_a_size_table() {
+    let src = r#"
+catalog ball_bearing(clearance: 0) "Deep groove ball bearing" @"https://maker.example/608" {
+  kind:  bearing
+  words: ["bearing", "ball bearing"]
+  hole:  od + clearance
+  depth: width
+  fit:   press
+  sizes: [bore, od, width, flange]
+  "608":     [8, 22, 7, none]
+  "608-2RS": [8, 22, 7, none] @"https://maker.example/608-2RS"
+  ring = tube(od: od, id: bore, h: width)
+}
+"#;
+    let (file, d) = check(src);
+    assert!(d.is_empty(), "{:?}", errors(src));
+    let Item::Component(c) = &file.items[0] else { panic!() };
+    let cat = c.catalog.as_ref().unwrap();
+    assert_eq!((cat.title.as_str(), cat.rows.len(), cat.columns.len(), c.features.len()), ("Deep groove ball bearing", 2, 4, 1));
+    assert_eq!(cat.rows[1].size, "608-2RS");
+    assert_eq!(cat.rows[1].source.as_deref(), Some("https://maker.example/608-2RS"));
+    // A row must fill its columns, and a field must be one the catalogue has.
+    assert!(errors(&src.replace("[8, 22, 7, none]\n", "[8, 22]\n")).iter().any(|e| e.contains("E0111")));
+    assert!(errors(&src.replace("fit:   press", "fitt:  press")).iter().any(|e| e.contains("E0111") && e.contains("fit")));
+}
+
+#[test]
+fn hardware_names_things_by_their_sizes() {
+    let words = |line: &str| {
+        let (file, d) = check(&format!("part p {{\n  a = box(9, 9, h: 9)\n}}\n{line}\n"));
+        assert!(d.is_empty(), "{line}: {d:?}");
+        let Item::Hardware { words, count, custom, .. } = &file.items[1] else { panic!() };
+        (words.join("|"), *count, *custom)
+    };
+    assert_eq!(words("hardware 608 bearing x2 at p.a"), ("608|bearing".into(), 2, false));
+    assert_eq!(words("hardware 608-2RS bearing x1"), ("608-2RS|bearing".into(), 1, false));
+    assert_eq!(words("hardware 6x3 magnet x4"), ("6x3|magnet".into(), 4, false));
+    assert_eq!(words("hardware M3x5.7 heat-set insert x4"), ("M3x5.7|heat-set|insert".into(), 4, false));
+    assert_eq!(words("hardware 1/4-20x1/2in socket head screw x2"), ("1/4-20x1/2in|socket|head|screw".into(), 2, false));
+    assert_eq!(words("hardware \"Draw latch\" x2"), ("Draw latch".into(), 2, true));
+    assert_eq!(words("hardware M3x14 countersunk x4 at p.a \"lid\""), ("M3x14|countersunk".into(), 4, false));
+}
+
+#[test]
+fn numbers_lead_a_phrase_only_in_a_hole() {
+    let shape = |s: &str| {
+        let (file, d) = check(&format!("part p {{\n  a = box(10, 10, h: 5)\n  b = cut {s} on a.top\n}}\n"));
+        assert!(d.is_empty(), "{s}: {d:?}");
+        let Item::Part(p) = &file.items[0] else { panic!() };
+        let FeatureOp::Shape { shape, .. } = &p.features[1].op else { panic!() };
+        let ExprKind::Call { args, .. } = &shape.kind else { panic!() };
+        args[0].value.kind.clone()
+    };
+    assert_eq!(shape("hole(608 bearing)"), ExprKind::Words(vec!["608".into(), "bearing".into()]));
+    assert_eq!(shape("hole(6x3 magnet)"), ExprKind::Words(vec!["6x3".into(), "magnet".into()]));
+    assert_eq!(shape("hole(d: 3 mm)"), ExprKind::Num { value: 3.0, unit: Some("mm".into()) });
+}

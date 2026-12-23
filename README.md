@@ -26,6 +26,10 @@ the simulations.
 
 - **Exact solids.** Planes, cylinders, cones, spheres, tori and splines, with real fillets, not
   a mesh. Exports STEP, STL and 3MF, and reads STEP.
+- **A catalogue of bought parts.** Over 300 kinds in 7,000 sizes, from screws and bearings to
+  motors, rails, switches and boards, each with its source. `cut hole(608 bearing)` cuts the
+  right hole, `hardware 608 bearing x2 at arm.seats` lists it and checks it fits, and
+  `ploceus hardware` searches them. Each is written in Ploceus itself (`crates/ploceus-eval/std`).
 - **Names, not coordinates.** `on cavity.floor`, `edges(k.bottom, bore)`: faces and edges are
   named after the feature that made them and keep their names through edits.
 - **Checks in the design.** Strength, stiffness, wall thickness, printability, fit, hinges and

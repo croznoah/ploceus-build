@@ -295,18 +295,6 @@ pub(crate) fn clearance() -> f64 {
     crate::printer::current().clearance
 }
 
-/// ISO 4032 hex nuts: size, across flats, height.
-pub const NUTS: &[(&str, f64, f64)] = &[
-    ("M2", 4.0, 1.6),
-    ("M2.5", 5.0, 2.0),
-    ("M3", 5.5, 2.4),
-    ("M4", 7.0, 3.2),
-    ("M5", 8.0, 4.7),
-    ("M6", 10.0, 5.2),
-    ("M8", 13.0, 6.8),
-    ("M10", 16.0, 8.4),
-];
-
 fn shape(spec: MechSpec, h: Option<f64>, desc: String) -> Value {
     Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(crate::freeform::Spec::Mech(Arc::new(spec)))), h, desc }))
 }
@@ -559,8 +547,8 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let side = dir_arg(a, "side_load")?;
             let c = a.len("clearance", None)?;
             a.finish(&["roof", "side_load", "clearance"])?;
-            let Some(&(_, af, nh)) = NUTS.iter().find(|(n, ..)| n.eq_ignore_ascii_case(&size)) else {
-                return Err(Fail::D(Diag::error("E0690", format!("no nut size `{size}`"), s).fix(format!("ISO nut sizes: {}", NUTS.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")))));
+            let Some((af, nh)) = crate::catalog::nut(&size) else {
+                return Err(Fail::D(Diag::error("E0690", format!("no nut size `{size}`"), s).fix(format!("ISO nut sizes: {}", crate::catalog::named("hex_nut").map(|e| e.sizes.join(", ")).unwrap_or_default()))));
             };
             if roof < 0.0 {
                 return Err(err("E0690", "`roof` is the material left over the nut: 0 or more", s));
