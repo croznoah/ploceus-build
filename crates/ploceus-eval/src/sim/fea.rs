@@ -801,6 +801,12 @@ fn decode(t: &str) -> Option<FeaOut> {
     for l in lines {
         let (k, rest) = l.split_once(' ')?;
         if k == "note" {
+            // Earlier runs told loads that cancel out by their sum, next to nothing: many times
+            // off, which no run is. To be solved again.
+            let off = rest.strip_prefix("warning: reactions do not balance the loads (").and_then(|t| t.split('%').next()).and_then(|t| t.parse::<f64>().ok());
+            if off.is_some_and(|off| off > 1e4) {
+                return None;
+            }
             o.notes.push(rest.to_string());
             continue;
         }
@@ -892,6 +898,14 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A saved run that says a balanced load is astronomically out of balance is not used.
+    #[test]
+    fn a_saved_false_imbalance_is_solved_again() {
+        let saved = |off: &str| format!("ploceus-fea 1\ndisp 1 0 0 0 0 0 1\nvm 1 0 0 0 0 0 1\nrun 10 1 true false\nnote warning: reactions do not balance the loads ({off}% off)\n");
+        assert!(decode(&saved(&format!("8131{}.00", "0".repeat(296)))).is_none());
+        assert_eq!(decode(&saved("2.50")).unwrap().notes.len(), 1);
+    }
 
     /// A run out of time answers for the next check of that part, not of its twin (which has the
     /// same key), nor of a check that may take longer.

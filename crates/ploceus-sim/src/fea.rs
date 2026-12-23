@@ -1037,6 +1037,8 @@ pub(crate) struct Model {
     pub system: std::sync::Arc<System>,
     pub threads: usize,
     pub applied_total: P3,
+    /// The sizes of the loads, added up: what `applied_total` is not where they cancel out.
+    pub applied_size: f64,
     /// Elements curved onto the exact surface, and boundary elements held short of it so
     /// they do not fold.
     pub curved: (usize, usize),
@@ -1494,6 +1496,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
     // loads
     let mut f = vec![0.0; 3 * n];
     let mut applied_total = [0.0; 3];
+    let mut applied_size = 0.0;
     let mut tri_loads: Vec<Vec<usize>> = vec![Vec::new(); ntri];
     for (li, l) in problem.loads.iter().enumerate() {
         if let Load::Force { triangles, .. } | Load::Pressure { triangles, .. } = l {
@@ -1522,6 +1525,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
                     }
                 }
                 applied_total = add(applied_total, *force);
+                applied_size += norm(*force);
             }
             Load::Pressure { name, pressure, .. } => {
                 if load_area[li] <= 0.0 {
@@ -1533,6 +1537,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
                         let t = scale(nrm, -pressure);
                         add_traction(&mut f, face, &mesh.nodes, t);
                         applied_total = add(applied_total, scale(t, a));
+                        applied_size += norm(t) * a;
                     }
                 }
             }
@@ -1587,6 +1592,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
                     add_traction(&mut f, &mesh.boundary[fi], &mesh.nodes, t);
                 }
                 applied_total = add(applied_total, *force);
+                applied_size += norm(*force);
             }
             Load::Gravity { g } => {
                 // body force per volume: rho [kg/m^3] * 1e-9 [m^3/mm^3] * g * G0 [m/s^2] = N/mm^3
@@ -1602,6 +1608,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
                         }
                     }
                     applied_total = add(applied_total, scale(b, vol));
+                    applied_size += norm(b) * vol;
                 }
             }
         }
@@ -1621,7 +1628,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
             f[3 * v + a] = p[a * 3] * x[0] + p[a * 3 + 1] * x[1] + p[a * 3 + 2] * x[2];
         }
     }
-    Ok((Model { mesh, d, proj, node_support, node_dirs, f, f_full, system, threads, applied_total, curved }, lin))
+    Ok((Model { mesh, d, proj, node_support, node_dirs, f, f_full, system, threads, applied_total, applied_size, curved }, lin))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1688,6 +1695,8 @@ pub struct FeaResult {
     pub reactions: Vec<Reaction>,
     /// Sum of all applied loads (N).
     pub applied_total: P3,
+    /// Their sizes added up (N): more than the size of their sum where some cancel out.
+    pub applied_size: f64,
     /// Estimated relative error of the stress field (energy-like, 0..1).
     pub error_estimate: f64,
     /// Relative change of the peak von Mises stress in the last refinement, if any.
@@ -1712,6 +1721,12 @@ fn fmt_p(p: P3) -> String {
 }
 
 impl FeaResult {
+    /// By how much the reactions fail to balance the loads, as a share of the loads' sizes (their
+    /// sum may be nothing: the two forces of a twist, the pressure in a closed vessel).
+    pub fn imbalance(&self) -> f64 {
+        let rsum = self.reactions.iter().fold([0.0; 3], |a, r| add(a, r.force));
+        norm(add(rsum, self.applied_total)) / self.applied_size.max(1e-300)
+    }
     /// Agent-readable lines for the digest.
     pub fn summary(&self) -> Vec<String> {
         let mut out = Vec::new();
@@ -2578,6 +2593,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
             max_layer_tension: lt,
             reactions,
             applied_total: s.model.applied_total,
+            applied_size: s.model.applied_size,
             error_estimate: eta,
             peak_change,
             converged: false,
@@ -2748,8 +2764,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         notes.push(format!("note: mesh has very flat elements (min dihedral {:.2} deg); results are still valid but the solve was slower", result.stats.min_dihedral_deg));
     }
     // equilibrium check: reactions balance loads
-    let rsum = result.reactions.iter().fold([0.0; 3], |a, r| add(a, r.force));
-    let imbalance = norm(add(rsum, result.applied_total)) / norm(result.applied_total).max(1e-300);
+    let imbalance = result.imbalance();
     if imbalance > 1e-3 && result.stats.cg_residual <= opts.solver_tolerance * 10.0 {
         notes.push(format!("warning: reactions do not balance the loads ({:.2}% off)", imbalance * 100.0));
     }
@@ -2918,6 +2933,35 @@ mod tests {
         let (held, loose) = (run(at(0.0, 10.0, 10.0)), run(at(20.0, 30.0, 10.0)));
         assert!(held.stats.cg_residual < 1e-6 && held.max_displacement.value > 0.0);
         assert!(loose.stats.cg_residual > USABLE_RESIDUAL && loose.stats.cg_iterations == 0, "{:?}", loose.stats);
+    }
+
+    /// Loads that cancel out are balanced by reactions that do too; ones that are off still show.
+    #[test]
+    fn a_twist_is_in_balance() {
+        let (v, t) = tetmesh::box_surface([0.0; 3], [10.0, 10.0, 30.0]);
+        let on = |k: usize, at: f64| t.iter().enumerate().filter(|(_, x)| x.iter().all(|&i| v[i as usize][k] == at)).map(|x| x.0 as u32).collect::<Vec<u32>>();
+        let push = |x: f64, y: f64| Load::Point { name: format!("at {x}"), point: [x, 5.0, 28.0], force: [0.0, y, 0.0], radius: Some(3.0) };
+        let run = |loads: Vec<Load>| {
+            solve(&FeaProblem {
+                vertices: v.clone(),
+                triangles: t.clone(),
+                material: Elastic::isotropic(2100.0, 0.35, 1.0),
+                supports: vec![Support { name: "bed".into(), triangles: on(2, 0.0), kind: SupportKind::Fixed }],
+                loads,
+                options: FeaOptions { adaptive: false, ..Default::default() },
+            })
+            .unwrap()
+        };
+        let warned = |r: &FeaResult| r.notes.iter().any(|n| n.contains("do not balance"));
+        let mut twist = run(vec![push(0.0, -20.0), push(10.0, 20.0)]);
+        assert!(norm(twist.applied_total) < 1e-9 && (twist.applied_size - 40.0).abs() < 1e-9);
+        assert!(twist.max_displacement.value > 0.0 && twist.imbalance() < 1e-5 && !warned(&twist), "{} {:?}", twist.imbalance(), twist.notes);
+        // One load alone is measured by its own size, as ever.
+        let one = run(vec![push(10.0, 20.0)]);
+        assert!((one.applied_size - norm(one.applied_total)).abs() < 1e-9 && one.imbalance() < 1e-5 && !warned(&one));
+        // Reactions 1 N off of 40 N.
+        twist.reactions[0].force[1] += 1.0;
+        assert!((twist.imbalance() - 0.025).abs() < 1e-4, "{}", twist.imbalance());
     }
 
     #[test]
