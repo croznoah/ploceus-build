@@ -203,7 +203,7 @@ pub fn placeholder(p: &egui::Painter, th: Color32, rect: Rect, glyph: f32) {
     let muted = mix(th, 0.80, INK);
     let size = glyph.min(rect.height()).min(rect.width());
     let r = Rect::from_center_size(rect.center(), vec2(size, size));
-    icons::object_glyph(p, r, surface, bg3, mix(bg3, 0.7, muted), mix(bg3, 0.5, muted), alpha(muted, 0.7));
+    icons::object_glyph(p, r, surface, bg3, mix(bg3, 0.7, muted), alpha(muted, 0.7));
 }
 
 /// The column's width, as in the page it is modelled on.

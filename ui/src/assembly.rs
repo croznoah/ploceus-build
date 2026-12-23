@@ -1,4 +1,4 @@
-//! The motion card over the model: the design's joints. (The exploded view is
+//! The Motion tab's card over the model: the design's joints. (The exploded view is
 //! the Assembled / Exploded switch in the model's toolbar.)
 //!
 //! The joints are the design's own (`assembly` lines, `ploceus_eval::motion`): dragging one
@@ -167,7 +167,7 @@ struct Reset {
 }
 
 impl AssemblyState {
-    /// Drawn: open, or still flying out after `motion_open` turned false.
+    /// Drawn: the Motion tab is up, or the card is still flying out after it.
     /// model_view keeps calling `show` while this holds so the card can leave.
     pub fn shown(&self) -> bool {
         self.vis > 0.0
@@ -287,15 +287,14 @@ fn range_input(ui: &mut Ui, rect: Rect, id: Id, frac: &mut f32, accent: Color32,
     resp
 }
 
-/// The card, positioned inside the model workspace `rect`. Returns whether it
-/// asked to close.
-pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
+/// The card, at the left of the model workspace `rect`, `top` below its top edge.
+/// `open` while the Motion tab is up; after that it flies out.
+pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, open: bool, top: f32) {
     let t = theme(ui.ctx());
-    let Some(project) = app.current().cloned() else { return false };
+    let Some(project) = app.current().cloned() else { return };
     let joints = joints(project.model);
     let now = ui.input(|i| i.time);
     let ctx = ui.ctx().clone();
-    let open = app.editor.model.motion_open;
     let st = &mut app.editor.model.assembly;
     if st.project.is_some_and(|p| p != project.id) {
         st.values.clear();
@@ -311,17 +310,14 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
     let k = tween_mount(&ctx, sid("assembly-fly"), if open { 1.0 } else { 0.0 }, 0.2, Ease::CubicOut, Some(0.0));
     st.vis = k;
     if k <= 0.0 && !open {
-        return false;
+        return;
     }
 
-    // `.assembly`: top 60, left 14, width min(280px, 100% - 28px); narrower
-    // workspaces (container max-width 570) push it down under the toolbar.
-    let narrow = rect.width() <= 570.0;
-    let (top, below) = if narrow { (108.0, 270.0) } else { (60.0, 190.0) };
+    // `.assembly`: left 14, width min(280px, 100% - 28px).
     let w = 280.0f32.min(rect.width() - 28.0);
     let x0 = rect.left() + 14.0;
     let y0 = rect.top() + top - 6.0 * (1.0 - k);
-    let max_h = (rect.height() - below).max(60.0);
+    let max_h = (rect.height() - top - 14.0).max(60.0);
 
     // Measure the rows first.
     let inner_w = w - 2.0 - 12.0;
@@ -392,7 +388,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
     // Over the 3D view: takes drags too, so the view shows no grab through it.
     cui.interact(card, sid("assembly-bg"), Sense::click_and_drag());
 
-    let mut close = false;
     let l = card.left() + 1.0 + 6.0;
     let r = card.right() - 1.0 - 6.0;
 
@@ -420,10 +415,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
         icons::paint(&p, icon, br.center(), size, alpha(fg, en));
         enabled && resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
     };
-    if btn(&mut cui, xc, icons::X, 14.0, true, "close") {
-        close = true;
-    }
-    if btn(&mut cui, xc - 26.0 - 7.0, icons::ROTATE_CCW, 13.0, moved, "reset") {
+    if btn(&mut cui, xc, icons::ROTATE_CCW, 13.0, moved, "reset") {
         st.start_reset(&joints, None, now);
     }
 
@@ -448,7 +440,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
         if empty_h > 0.0 {
             let small = sans(11.0, 400);
             put(&p, pos2(l + 8.0, y + 10.0), Align2::LEFT_TOP, galley(ui, "No joints in this design.", small.clone(), t.text2));
-            put(&p, pos2(l + 8.0, y + 10.0 + small_h + 4.0), Align2::LEFT_TOP, galley_elide(ui, "An assembly block makes parts move.", small, t.muted, row_w));
+            put(&p, pos2(l + 8.0, y + 10.0 + small_h + 4.0), Align2::LEFT_TOP, galley_elide(ui, "Ask for a hinge or a slide to make parts move.", small, t.muted, row_w));
             y += empty_h;
         }
 
@@ -511,5 +503,4 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) -> bool {
     });
 
     cui.painter().rect_stroke(card, cr(16.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
-    close && open
 }

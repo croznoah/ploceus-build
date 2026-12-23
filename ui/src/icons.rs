@@ -160,21 +160,17 @@ pub fn logo(painter: &egui::Painter, rect: Rect, dark: bool) {
     paint_svg(painter, if dark { "logo-dark" } else { "logo" }, &doc, rect.expand(grow), Color32::WHITE);
 }
 
-/// `ObjectGlyph.svelte`: the placeholder part drawing for designs with no model yet.
-pub fn object_glyph(painter: &egui::Painter, rect: Rect, top: Color32, left: Color32, right: Color32, hole: Color32, line: Color32) {
+/// The placeholder for designs with no picture yet: a plain cube, which stands for any part.
+pub fn object_glyph(painter: &egui::Painter, rect: Rect, top: Color32, left: Color32, right: Color32, line: Color32) {
     let c = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
     let la = line.a() as f32 / 255.0;
     let doc = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" fill="none">
-<path d="M60 64 L104 86 L60 108 L16 86 Z" fill="{t}"/><path d="M16 86 L60 108 L60 116 L16 94 Z" fill="{l}"/><path d="M60 108 L104 86 L104 94 L60 116 Z" fill="{r}"/>
-<path d="M44 42 L44 90 A16 8 0 0 0 76 90 L76 42 Z" fill="{l}"/><path d="M60 42 L76 42 L76 90 A16 8 0 0 1 60 98 Z" fill="{r}"/>
-<ellipse cx="60" cy="42" rx="16" ry="8" fill="{t}"/><ellipse cx="60" cy="42" rx="7" ry="3.5" fill="{h}"/>
-<ellipse cx="34" cy="86" rx="5" ry="2.5" fill="{h}"/><ellipse cx="86" cy="86" rx="5" ry="2.5" fill="{h}"/>
-<g stroke="{ln}" stroke-opacity="{la}" stroke-width="1.4" stroke-linejoin="round"><path d="M60 64 L104 86 L60 108 L16 86 Z M16 86 L16 94 L60 116 L104 94 L104 86 M60 108 L60 116"/><path d="M44 42 L44 90 A16 8 0 0 0 76 90 L76 42"/><ellipse cx="60" cy="42" rx="16" ry="8"/></g></svg>"##,
+<path d="M60 8 L105 34 L60 60 L15 34 Z" fill="{t}"/><path d="M15 34 L60 60 L60 112 L15 86 Z" fill="{l}"/><path d="M60 60 L105 34 L105 86 L60 112 Z" fill="{r}"/>
+<path d="M60 8 L105 34 L105 86 L60 112 L15 86 L15 34 Z M15 34 L60 60 L105 34 M60 60 L60 112" stroke="{ln}" stroke-opacity="{la}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg>"##,
         t = c(top),
         l = c(left),
         r = c(right),
-        h = c(hole),
         ln = c(line),
     );
     paint_svg(painter, &format!("glyph{}{}{}", c(top), c(left), c(line)), &doc, rect, Color32::WHITE);

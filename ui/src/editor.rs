@@ -317,6 +317,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "collapse" => e.side_open = !e.side_open,
         "tab" => {
             e.tab = match arg {
+                "motion" => "motion",
                 "hardware" => "hardware",
                 "simulation" => "simulation",
                 "browser" => "browser",
@@ -919,7 +920,12 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     for x in &tabs {
         if frozen { break; }
         let id = x.id;
-        let op = widgets::tween(&ctx, sid.with(("stage-op", id)), if id == cur { 1.0 } else { 0.0 }, 0.22, widgets::ease);
+        // Motion is the Model pane with its joints in hand: the view stays as the tools change.
+        if id == "motion" {
+            continue;
+        }
+        let on = id == cur || (id == "model" && cur == "motion");
+        let op = widgets::tween(&ctx, sid.with(("stage-op", id)), if on { 1.0 } else { 0.0 }, 0.22, widgets::ease);
         if op <= 0.0 {
             continue;
         }
@@ -951,13 +957,14 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
 /// Every stage tab this design can show (View turns some off).
 fn stage_tabs(app: &App) -> Vec<StageTab> {
     let kind = app.current().map(|p| p.model).unwrap_or(crate::data::ModelKind::Empty);
-    let mut tabs = vec![StageTab { id: "model", label: "Model", icon: icons::BOX }, StageTab { id: "code", label: "Code", icon: icons::FILE_CODE }];
+    let mut tabs = vec![StageTab { id: "model", label: "Model", icon: icons::BOX }, StageTab { id: "motion", label: "Motion", icon: icons::MOVE3D }];
     if hardware::has_rows(kind) {
         tabs.push(StageTab { id: "hardware", label: "Hardware", icon: icons::SCREW });
     }
     tabs.push(StageTab { id: "simulation", label: "Checks", icon: icons::LIST_CHECKS });
     tabs.push(StageTab { id: "browser", label: "Browser", icon: icons::GLOBE });
     tabs.push(StageTab { id: "history", label: "History", icon: icons::HISTORY });
+    tabs.push(StageTab { id: "code", label: "Code", icon: icons::FILE_CODE });
     tabs
 }
 

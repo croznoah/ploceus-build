@@ -261,6 +261,7 @@ impl App {
                 }
                 if let Some(tab) = s.strip_prefix("panel-") {
                     e.tab = match tab {
+                        "motion" => "motion",
                         "hardware" => "hardware",
                         "simulation" => "simulation",
                         "browser" => "browser",
@@ -866,7 +867,7 @@ impl App {
             }
             // `tab:hardware`: switch the stage tab once the opened files have built.
             "tab" => {
-                if let Some(t) = ["model", "code", "hardware", "simulation", "history", "browser"].into_iter().find(|t| *t == arg) {
+                if let Some(t) = ["model", "motion", "code", "hardware", "simulation", "history", "browser"].into_iter().find(|t| *t == arg) {
                     self.editor.tab = t;
                 }
             }

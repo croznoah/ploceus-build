@@ -57,7 +57,10 @@ pub struct ModelState {
     pub layout: usize,
     pub measuring: bool,
     pub section: Option<Section>,
-    pub motion_open: bool,
+    /// The Motion tab is up: this view with its joints to move, and none of the Model tab's tools.
+    motion: bool,
+    /// The other tab's layout, measuring and section, for when it comes back.
+    aside: (usize, bool, Option<Section>),
     pub assembly: crate::assembly::AssemblyState,
     /// The parts card: None follows the default (open unless a tool is busy).
     parts_expanded: Option<bool>,
@@ -203,7 +206,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "section" => st.section = if st.section.is_some() { None } else { Some(Section::default()) },
         "parts" => st.parts_expanded = Some(!st.parts_expanded.unwrap_or(true)),
         "layout" => st.layout = 1 - st.layout,
-        "motion" => st.motion_open = !st.motion_open,
+        "motion" => app.editor.tab = if app.editor.tab == "motion" { "model" } else { "motion" },
         // `hover:lid`, `hover:box.cavity`: as pointing at that row of the parts list.
         "hover" => {
             let (part, feature) = arg.split_once('.').map_or((arg, None), |(p, f)| (p, Some(f.to_string())));
@@ -221,9 +224,9 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
                 st.open_features.insert((id, part));
             }
         }
-        // `joint:lid=60`: open the motion card with a joint moved.
+        // `joint:lid=60`: open the Motion tab with a joint moved.
         "joint" => {
-            st.motion_open = true;
+            app.editor.tab = "motion";
             if let Some((j, v)) = arg.split_once('=') {
                 st.assembly.values.insert(j.to_string(), v.parse().unwrap_or(0.0));
             }
@@ -312,6 +315,18 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     });
     let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) else { return };
     let st = &mut app.editor.model;
+    // (Fading out for another tab, the view stays the one it was.)
+    let motion = match app.editor.tab {
+        "motion" => true,
+        "model" => false,
+        _ => st.motion,
+    };
+    if st.motion != motion {
+        st.motion = motion;
+        std::mem::swap(&mut st.layout, &mut st.aside.0);
+        std::mem::swap(&mut st.measuring, &mut st.aside.1);
+        std::mem::swap(&mut st.section, &mut st.aside.2);
+    }
     let mut actions = vec![];
 
     let infos = renderer.parts_info(&rs.device, kind, project.theme);
@@ -339,12 +354,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if st.selected.is_some_and(|s| s.0 != project.id || real.as_ref().is_none_or(|b| b.part(s.1).is_none())) {
         st.selected = None;
     }
-    // Joints to move in the motion card; parts to pull apart in the exploded view.
-    let can_move = real.as_ref().is_some_and(|b| !b.joints.is_empty());
+    // Parts to pull apart in the exploded view.
     let can_explode = printed > 1;
-    if !can_move {
-        st.motion_open = false;
-    }
     // (Once the parts are in: a file's first build lands after the view opens.)
     if has_parts && !can_explode {
         st.layout = 0;
@@ -352,7 +363,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // ------------------------------------------------ keys
     let typing = ui.ctx().memory(|m| m.focused().is_some());
-    if !typing && has_parts {
+    if !typing && has_parts && !motion {
         ui.input(|i| {
             if i.modifiers.command || i.modifiers.alt {
                 return;
@@ -360,9 +371,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             if i.key_pressed(egui::Key::M) {
                 st.measuring = !st.measuring;
                 st.measured.clear();
-                if st.measuring {
-                    st.motion_open = false;
-                }
             }
             if i.key_pressed(egui::Key::Escape) {
                 if !st.measuring && st.selected.is_some() {
@@ -378,9 +386,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // ------------------------------------------------ scene
     let hidden = st.hidden.entry(project.id).or_default().clone();
-    // `motionWeight`: the explode applies only while the motion card is open,
-    // easing in and out over 220ms (cubicOut).
-    let weight = widgets::tween(&ctx, ui.scope_id().with("motion-weight"), if st.motion_open && can_move { 1.0 } else { 0.0 }, 0.22, widgets::cubic_out);
+    // `motionWeight`: the joints are posed only in the Motion tab (Model shows the
+    // design at rest), easing in and out over 220ms (cubicOut).
+    let weight = widgets::tween(&ctx, ui.scope_id().with("motion-weight"), if motion { 1.0 } else { 0.0 }, 0.22, widgets::cubic_out);
     // The exploded view: the printed parts glide apart from the middle and back
     // (650ms, ease in and out), the camera gliding to frame where they end up.
     let ek = widgets::tween(&ctx, ui.scope_id().with(("explode", project.id)), if st.layout == 1 { 1.0 } else { 0.0 }, 0.65, widgets::cubic_in_out);
@@ -573,7 +581,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let mut highlights: Vec<(&'static str, u32, Color32, f32)> = vec![];
     if st.measuring {
         highlights.extend(st.measured.iter().map(|(p, f)| (*p, *f, ORANGE, 0.55)));
-    } else if let Some((_, p, f)) = st.selected {
+    } else if let Some((_, p, f)) = st.selected.filter(|_| !motion) {
         highlights.push((p, f, PICK, 0.62));
     }
     if let Some((p, f)) = st.hovered.filter(|_| st.measuring)
@@ -630,7 +638,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         pick(picks, &offsets, &rotations, |n| rows.iter().any(|r| r.name == n && shown(r)), clip, o, d)
     });
     let hit_face = hit.as_ref().and_then(|h| h.face.map(|f| (h.part, f)));
-    let picking = !st.measuring && real.is_some();
+    let picking = !st.measuring && !motion && real.is_some();
     st.hovered = if st.measuring || picking { hit_face } else { None };
     if picking && resp.clicked() {
         st.selected = hit_face.map(|(p, f)| (project.id, p, f));
@@ -685,10 +693,19 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         c.multiply_opacity(k);
         (c, egui::emath::TSTransform::from_translation(vec2(0.0, 8.0 * (1.0 - k))))
     };
+    // The Model tab's tools fade out for the Motion tab, and back.
+    let tools = widgets::tween(&ctx, ui.scope_id().with("model-tools"), if motion { 0.0 } else { 1.0 }, 0.22, widgets::ease);
     if has_parts {
         let (mut tui, tf) = rise_ui(ui, "toolbar", 0.4);
         tui.with_visual_transform(tf, |ui| {
-            toolbar(ui, &t, ws, st, can_explode, can_move);
+            if tools > 0.0 {
+                let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("model-tools"));
+                bar.multiply_opacity(tools);
+                if motion {
+                    bar.disable();
+                }
+                toolbar(&mut bar, &t, ws, st, can_explode);
+            }
             match view_cube(ui, &t, ws, st.views.get_mut(&project.id).unwrap(), (clo, chi)) {
                 Cube::Turn(to) => {
                     let from = st.views[&project.id].cam;
@@ -720,12 +737,17 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // it mounts) and the section card (flying from y−5 and back, `fly` 180ms
     // cubicOut). Each plays its outro with the state it had.
     let mut iy = ws.top() + 60.0;
+    let mut motion_top = 14.0;
     if let Some(ds) = &doc_status
         && let Some(h) = status_card(ui, &t, ws, iy, ds, &mut actions)
     {
         iy += h + 8.0;
+        // Where the build status, in the middle, would run into the motion card, that goes under it.
+        if ws.width() < 1040.0 {
+            motion_top = iy - ws.top();
+        }
     }
-    if let (Some((_, part, face)), Some(b), false) = (st.selected, real.as_ref(), st.measuring)
+    if let (Some((_, part, face)), Some(b), false) = (st.selected, real.as_ref(), st.measuring || motion)
         && let Some(p) = b.part(part)
     {
         let h = face_card(ui, &t, ws, iy, p, face, &mut st.selected);
@@ -758,11 +780,16 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     section_overlay(ui, &t, ws, iy, &mut st.section, &mut st.section_last, (clo, chi));
 
     // ------------------------------------------------ parts
-    let parts_open = st.parts_expanded.unwrap_or(!st.motion_open && !st.measuring && st.section.is_none() && ws.width() >= 720.0);
+    let parts_open = st.parts_expanded.unwrap_or(!st.measuring && st.section.is_none() && ws.width() >= 720.0);
     // The parts card rises (`rise 240ms var(--ease)`), as the editor mounts.
-    if has_parts {
+    if tools == 0.0 {
+        st.listed = None;
+    } else if has_parts {
         let k = widgets::play(&ctx, mounted, 0.0, 0.24, widgets::ease);
-        let (mut cui, tf) = card_ui(ui, "parts", k, 8.0 * (1.0 - k), None);
+        let (mut cui, tf) = card_ui(ui, "parts", k * tools, 8.0 * (1.0 - k), None);
+        if motion {
+            cui.disable();
+        }
         let hid = st.hidden.entry(project.id).or_default();
         let mut on = None;
         cui.with_visual_transform(tf, |ui| {
@@ -774,8 +801,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    if ((app.editor.model.motion_open && can_move) || app.editor.model.assembly.shown()) && crate::assembly::show(app, ui, ws) {
-        app.editor.model.motion_open = false;
+    if motion || app.editor.model.assembly.shown() {
+        crate::assembly::show(app, ui, ws, motion, motion_top);
     }
     for a in actions {
         match a {
@@ -942,10 +969,9 @@ fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'st
 enum ToolKind {
     Measure,
     Section,
-    Move,
 }
 
-fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: bool, can_move: bool) {
+fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: bool) {
     let top = ws.top() + 14.0;
     // Assembled or exploded, for designs of more than one part. The segmented
     // control's thumb slides over (and the parts glide) as it changes; with one
@@ -968,38 +994,23 @@ fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: b
         x0 += (seg.width() + 8.0) * sk;
     }
 
-    // Tools pill: 3px padding, 28px round tools, 3px gaps; None is the divider.
-    let mut tools: Vec<Option<(ToolKind, &'static str, bool, &'static str)>> = vec![Some((ToolKind::Measure, icons::RULER, st.measuring, "Measure faces (M)"))];
-    tools.push(Some((ToolKind::Section, icons::SCISSORS, st.section.is_some(), if st.section.is_some() { "Remove section" } else { "Section view" })));
-    if can_move {
-        tools.push(None);
-        tools.push(Some((ToolKind::Move, icons::MOVE3D, st.motion_open, "Move joints")));
-    }
-
-    let pill_tools: Vec<Option<(&'static str, bool, &'static str)>> = tools.iter().map(|x| x.map(|(_, ic, on, tip)| (ic, on, tip))).collect();
-    let (_, clicked) = tools_pill(ui, t, pos2(x0, top), &pill_tools, "tools");
-    let Some(kind) = clicked.and_then(|i| tools[i]).map(|x| x.0) else { return };
+    // Tools pill: 3px padding, 28px round tools, 3px gaps.
+    let tools = [
+        (ToolKind::Measure, icons::RULER, st.measuring, "Measure faces (M)"),
+        (ToolKind::Section, icons::SCISSORS, st.section.is_some(), if st.section.is_some() { "Remove section" } else { "Section view" }),
+    ];
+    let (_, clicked) = tools_pill(ui, t, pos2(x0, top), &tools.map(|(_, ic, on, tip)| Some((ic, on, tip))), "tools");
+    let Some(kind) = clicked.map(|i| tools[i].0) else { return };
     match kind {
         ToolKind::Measure => {
             st.measuring = !st.measuring;
             st.measured.clear();
-            if st.measuring {
-                st.motion_open = false;
-            }
         }
         ToolKind::Section => {
             if st.section.is_some() {
                 st.section = None;
             } else {
-                st.motion_open = false;
                 st.section = Some(Section::default());
-            }
-        }
-        ToolKind::Move => {
-            st.motion_open = !st.motion_open;
-            if st.motion_open {
-                st.measuring = false;
-                st.section = None;
             }
         }
     }

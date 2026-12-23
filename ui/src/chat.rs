@@ -3133,9 +3133,9 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
     }
 }
 
-/// Your message, on the right in a soft gray bubble as Claude Code shows it.
-/// A steering message (sent while Ploceus worked) is outlined instead, with its
-/// state above it.
+/// Your message, on the right on the fill and shadow of the open design's tab: a pill
+/// on one line, and the same corners on more. A steering message (sent while Ploceus
+/// worked) has a dashed outline, with its state above it.
 #[allow(clippy::too_many_arguments)]
 fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, attachments: &[Sent], steer: Option<&'static str>, pos: Pos2, w: f32) -> f32 {
     let t = &ctx.t;
@@ -3144,7 +3144,8 @@ fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, att
     let m = mark(&rui);
     let p = rui.painter().clone();
     let max = (w * 0.82).max(120.0);
-    let g = lh(&rui, text, sans(PROSE, 400), t.text, max - 32.0, (PROSE * 1.5).round());
+    let line = (PROSE * 1.5).round();
+    let g = lh(&rui, text, sans(PROSE, 400), t.text, max - 32.0, line);
     let size = vec2(g.size().x + 32.0, g.size().y + 22.0);
     let mut y = pos.y;
     if let Some(s) = steer {
@@ -3179,10 +3180,13 @@ fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, att
         y += 8.;
     }
     let r = Rect::from_min_size(pos2(pos.x + w - size.x, y), size);
+    let round = (line + 22.0) / 2.0;
+    widgets::shadows(&p, r, cr(round), &t.shadow_sm());
+    p.rect_filled(r, cr(round), t.bg);
     if steer.is_some() {
-        dashed(&p, r, 16.0, t.line2);
+        dashed(&p, r, round, t.line2);
     } else {
-        p.rect_filled(r, cr(16.0), t.bg2);
+        p.rect_stroke(r, cr(round), Stroke::new(1.0, t.line), StrokeKind::Inside);
     }
     widgets::selectable_galley(&rui, &p, r.min + vec2(16.0, 11.0), g, t.text, ("user", id));
     let mut end = y + size.y;
@@ -4316,7 +4320,10 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
             } else {
                 let simulation = app.editor.tab == "simulation";
                 let view = if simulation { app.editor.simulation.viewport(design) } else { app.editor.model.views.get(&design) };
-                let tab = if simulation { "simulation" } else { "model" };
+                let tab = match app.editor.tab {
+                    tab @ ("simulation" | "motion") => tab,
+                    _ => "model",
+                };
                 st.capture = view.zip(app.rs.as_ref()).and_then(|(v, rs)| capture::Capture::freeze(ui.ctx(), key, tab, v, rs, now));
                 if st.capture.is_some() {
                     app.editor.tab = tab;

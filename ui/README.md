@@ -55,7 +55,7 @@ cargo run --release
 | `history.rs`, `properties.rs` | The other side panes |
 | `model_view.rs` | Model tab: toolbar, view cube, parts list, measure, section |
 | `model_view/reveal.rs` | What pointing at a part or feature moves: which parts hide it from the camera, and the shortest way each slides clear of it |
-| `tween.rs`, `assembly.rs` | Timing functions and tweens; the motion card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
+| `tween.rs`, `assembly.rs` | Timing functions and tweens; the Motion tab's card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
 | `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
 | `export.rs` | Export ▸ STL, 3MF, STEP: what `ploceus build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
@@ -275,7 +275,7 @@ PLOCEUS_SCENE=editor-gearbox-properties PLOCEUS_SHOT=/tmp/shot.png cargo run
 Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `settings-agents`, `settings-about`,
 `editor-chat`, `editor-chat-build-<state>` (a build's card: `building`, `good`, `warnings`, `checks`, `failed`, `slow`, `memory`, `unsaid`, `stopped`, `rendered`, `again`, `open`; `PLOCEUS_CHAT_T_MS=<ms>` holds the chat's clock there, and the build ends at 1000), `editor-threads`, `editor-history`, `editor-properties`,
 `editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
-`panel-hardware`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
+`panel-hardware`, `panel-motion`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `model-measure`, `model-section`,
 `model-explode`, `menu-model-picker[-<tab>]`, `menu-context`, `tutorial[-<step>[-<variant>]]`,
 `rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
@@ -304,7 +304,7 @@ Other hooks:
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.
 - Extra `PLOCEUS_ACT` actions: `maximize` (the window) and `bed` (turn the print bed
   on for every design; it is off by default).
-- Opened files: acts wait until they have built. `joint:lid=60` opens the motion card with that joint moved. `tab:hardware` (or `simulation`, `code`, `history`) switches the stage tab.
+- Opened files: acts wait until they have built. `joint:lid=60` opens the Motion tab with that joint moved. `tab:hardware` (or `motion`, `simulation`, `code`, `history`) switches the stage tab.
 
 ## Backdrop blur
 
