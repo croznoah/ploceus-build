@@ -481,7 +481,7 @@ def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str
     reqs = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(steps))
     said = f"\nThe designer's last reply to the user (its claims are to be checked, not trusted):\n{reply.strip()[-3000:]}\n" if reply.strip() else ""
     events, secs = run_agent(task, jws, args, prompt=JUDGE.format(requests=reqs, reply=said, accepted=accepted_text(jws / "design.weave")), system=sysf, tools="Read,Glob,Bash,Skill",
-                             model=model or args.judge_model, effort="medium", budget=1.0)
+                             model=model or args.judge_model, effort="medium", budget=2.0)
     s = summarize(events)
     reply = s.get("reply", "")  # the judge's own
     verdict = {"verdict": "fail", "problems": ["judge gave no verdict"], "raw": reply[-500:]}
@@ -493,6 +493,8 @@ def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str
                 break
             except json.JSONDecodeError:
                 pass
+    if not reply.strip() and (s.get("cost") or 0) >= 2.0:
+        verdict["problems"] = ["not judged: the judge's budget ran out before its verdict"]
     verdict["cost"] = s.get("cost")
     verdict["renders"] = s.get("renders")
     if s.get("denied"):

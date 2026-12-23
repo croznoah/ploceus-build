@@ -137,6 +137,18 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
                 if opens && full_length {
                     continue;
                 }
+                // Where the bore comes out into the cut, all the way round: its mouth.
+                if opens {
+                    let (u, w) = { let u = ax.any_perpendicular().normalized(); (u, ax.cross(u).normalized()) };
+                    let mut round = [false; 8];
+                    for q in mine.positions.iter().filter(|q| theirs.positions.iter().any(|t| t.distance(**q) < 0.02)) {
+                        let r = *q - ao;
+                        round[((r.dot(u) >= 0.0) as usize) | (((r.dot(w) >= 0.0) as usize) << 1) | (((r.dot(u).abs() >= r.dot(w).abs()) as usize) << 2)] = true;
+                    }
+                    if round == [true; 8] {
+                        continue;
+                    }
+                }
                 // A thin web is material between them, not air.
                 if !opens {
                     let solid = [(0.31, 0.52, 0.795), (0.31, 0.52, -0.795), (-0.62, 0.41, 0.3)]

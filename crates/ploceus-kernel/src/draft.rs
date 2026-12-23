@@ -82,13 +82,19 @@ pub(crate) fn corner(prev: &Seg, cur: &Seg, d: f64) -> Result<(f64, f64, Vec2), 
     if t_in.cross(t_out).abs() < 1e-9 && t_in.dot(t_out) > 0.0 {
         return Ok((1.0, 0.0, off(cur, 0.0, d).0));
     }
+    // Where the sides meet almost smoothly (two arcs of a gear's flank), a small miss is a long
+    // way along them: a few more steps there, down to rounding.
+    let mut more = if t_in.cross(t_out).abs() < 1e-3 { 3 } else { 0 };
     let (mut a, mut b) = (1.0, 0.0);
     for _ in 0..100 {
         let (pa, da, ..) = off(prev, a, d);
         let (pb, db, ..) = off(cur, b, d);
         let f = pa - pb;
         if f.length() < 1e-13 * (1.0 + pa.length()) {
-            return Ok((a, b, pb));
+            if more == 0 || f.length() == 0.0 {
+                return Ok((a, b, pb));
+            }
+            more -= 1;
         }
         let (x, y) = solve2(da, db * -1.0, f * -1.0).ok_or_else(too_steep)?;
         let k = (0.5 / x.abs().max(y.abs())).min(1.0);

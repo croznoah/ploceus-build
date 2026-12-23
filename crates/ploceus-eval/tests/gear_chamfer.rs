@@ -14,6 +14,19 @@ fn volume(m: &Model, part: &str) -> f64 {
     ploceus_kernel::mass_props(p.body.as_ref().expect("body")).volume
 }
 
+/// On a gear with many teeth the two arcs of a flank meet almost smoothly: the chamfer's
+/// corner there used to be refused (E0520, "the drafted corner could not be fitted").
+#[test]
+fn a_gear_with_many_teeth_takes_its_chamfer() {
+    for gear in ["gear(teeth: 72, module: 1, h: 5, chamfer: 0.3)", "gear(teeth: 60, module: 1.5, h: 5, chamfer: 0.4)", "gear(teeth: 144, module: 1, h: 5, chamfer: 0.3)", "gear(teeth: 72, module: 1, h: 5, helix: 20 deg, chamfer: 0.3)"] {
+        let src = format!("part p {{\n  g = {gear}\n}}\n");
+        let m = evaluate(&src);
+        assert_eq!(m.errors(), 0, "{}", digest(&m, &src, "t.weave"));
+        let v = ploceus_kernel::validate(m.parts[0].body.as_ref().unwrap());
+        assert!(v.problems.is_empty(), "{gear}: {v:?}");
+    }
+}
+
 #[test]
 fn a_chamfered_gear_builds_valid_and_prints_without_support() {
     for gear in ["gear(teeth: 20, module: 2, h: 8, chamfer: 0.4)", "gear(teeth: 24, module: 1.5, h: 6, helix: 20 deg, chamfer: 0.3)", "gear(teeth: 30, module: 2, h: 8, helix: -15 deg, chamfer: 0.4)"] {

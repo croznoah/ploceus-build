@@ -1,0 +1,90 @@
+scissor_jack: Lab scissor lift: 80 x 80 mm platform, 50 to 100 mm, driven by an M8 screw
+built in 588 ms, 20 parts, 4 errors, 6 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 base.soft, E0514 platform.soft, E0321 washer.body, E0574, W0755 inner_r, W0755 inner_l and 4 more (each with its fix under `problems` at the end)
+untested: nothing is modelled in `knob.grip` 12 x 4.4 x 1.3 to 12 x 3.8 x 2.6 mm x12, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part base (PETG): 97 x 80 x 29 mm (x -48.5..48.5, y -40..40, z 0..29), 76,845.4 mm³, 28 faces, keeps 56 ml of water standing after a rinse (9.7 mm deep), 6 holes or loops through
+  soft    fillet                                       FAILED (see problems)
+  (7 more features built; --detail base lists them)
+
+part platform (PETG): 80 x 80 x 24.2 mm (x -40..40, y -40..40, z 25.8..50), 45,530.5 mm³, 22 faces, 4 holes or loops through
+  soft    fillet                                       FAILED (see problems)
+  (5 more features built; --detail platform lists them)
+
+part outer_r (PETG): 81 x 6 x 26 mm (x -40.5..40.5, y 27.5..33.5, z 12.5..38.5), 6,004.5 mm³, 16 faces, 3 holes or loops through
+  body  outer_leg(s: 1)    +6,004.5 mm³  [x -40.5..40.5, y 27.5..33.5, z 12.5..38.5]
+
+part outer_l (PETG): 81 x 6 x 26 mm (x -40.5..40.5, y -33.5..-27.5, z 12.5..38.5), 6,004.5 mm³, 16 faces, 3 holes or loops through
+  body  outer_leg(s: -1)    +6,004.5 mm³  [x -40.5..40.5, y -33.5..-27.5, z 12.5..38.5]
+
+part inner_r (PETG): 81 x 9.4 x 26 mm (x -40.5..40.5, y 21..30.4, z 12.5..38.5), 6,147.8 mm³, 15 faces, 3 holes or loops through
+  body  inner_leg(s: 1)    +6,147.8 mm³  [x -40.5..40.5, y 21..30.4, z 12.5..38.5]
+
+part inner_l (PETG): 81 x 9.4 x 26 mm (x -40.5..40.5, y -30.4..-21, z 12.5..38.5), 6,147.8 mm³, 15 faces, 3 holes or loops through
+  body  inner_leg(s: -1)    +6,147.8 mm³  [x -40.5..40.5, y -30.4..-21, z 12.5..38.5]
+
+part block (PETG): 15 x 41.2 x 19 mm (x 26.5..41.5, y -20.6..20.6, z 8..27), 9,687.6 mm³, 17 faces, 2 holes or loops through
+  (4 features built; --detail block lists them)
+
+part sleeve_ar (PETG): 7.5 x 6.3 x 7.5 mm (x -37.75..-30.25, y 33.5..39.8, z 15.25..22.75), 165.6 mm³, 6 faces, 1 hole or loop through
+  body  sleeve(s: 1, x: -34, z: 19, from: 33.5)      +165.6 mm³  [x -37.75..-30.25, y 33.5..39.8, z 15.25..22.75]
+
+part sleeve_al (PETG): 7.5 x 6.3 x 7.5 mm (x -37.75..-30.25, y -39.8..-33.5, z 15.25..22.75), 165.6 mm³, 6 faces, 1 hole or loop through
+  body  sleeve(s: -1, x: -34, z: 19, from: 33.5)      +165.6 mm³  [x -37.75..-30.25, y -39.8..-33.5, z 15.25..22.75]
+
+part sleeve_er (PETG): 7.5 x 6.3 x 7.5 mm (x 30.25..37.75, y 33.5..39.8, z 28.25..35.75), 165.6 mm³, 6 faces, 1 hole or loop through
+  body  sleeve(s: 1, x: 34, z: 32, from: 33.5)      +165.6 mm³  [x 30.25..37.75, y 33.5..39.8, z 28.25..35.75]
+
+part sleeve_el (PETG): 7.5 x 6.3 x 7.5 mm (x 30.25..37.75, y -39.8..-33.5, z 28.25..35.75), 165.6 mm³, 6 faces, 1 hole or loop through
+  body  sleeve(s: -1, x: 34, z: 32, from: 33.5)      +165.6 mm³  [x 30.25..37.75, y -39.8..-33.5, z 28.25..35.75]
+
+part sleeve_dr (PETG): 7.5 x 12.8 x 7.5 mm (x -37.75..-30.25, y 27..39.8, z 28.25..35.75), 393.8 mm³, 6 faces, 1 hole or loop through
+  body  sleeve(s: 1, x: -34, z: 32, from: 27)      +393.8 mm³  [x -37.75..-30.25, y 27..39.8, z 28.25..35.75]
+
+part sleeve_dl (PETG): 7.5 x 12.8 x 7.5 mm (x -37.75..-30.25, y -39.8..-27, z 28.25..35.75), 393.8 mm³, 6 faces, 1 hole or loop through
+  body  sleeve(s: -1, x: -34, z: 32, from: 27)      +393.8 mm³  [x -37.75..-30.25, y -39.8..-27, z 28.25..35.75]
+
+part sleeve_br (PETG): 7.5 x 19.2 x 7.5 mm (x 30.25..37.75, y 20.6..39.8, z 15.25..22.75), 618.4 mm³, 6 faces, 1 hole or loop through
+  body  sleeve(s: 1, x: 34, z: 19, from: 20.6)      +618.4 mm³  [x 30.25..37.75, y 20.6..39.8, z 15.25..22.75]
+
+part sleeve_bl (PETG): 7.5 x 19.2 x 7.5 mm (x 30.25..37.75, y -39.8..-20.6, z 15.25..22.75), 618.4 mm³, 6 faces, 1 hole or loop through
+  body  sleeve(s: -1, x: 34, z: 19, from: 20.6)      +618.4 mm³  [x 30.25..37.75, y -39.8..-20.6, z 15.25..22.75]
+
+part knob (PETG): 12 x 31.691 x 31.691 mm (x -62.1..-50.1, y -15.846..15.846, z 3.154..34.846), 7,638.7 mm³, 34 faces, 1 hole or loop through
+  (4 more features built; --detail knob lists them)
+
+part bolt (reference): 105.3 x 15.011 x 13 mm (x -60.4..44.9, y -7.506..7.506, z 12.5..25.5), 5,802.2 mm³, 10 faces
+  (2 features built; --detail bolt lists them)
+
+part washer (reference): nothing built
+  body  tube(d: 16, inner: 8.4, h: 1.6)  FAILED (see problems)
+
+part lock_nut (reference): 8 x 15.011 x 13 mm (x -42.3..-34.3, y -7.506..7.506, z 12.5..25.5), 768.7 mm³, 9 faces, 1 hole or loop through
+  (2 features built; --detail lock_nut lists them)
+
+part drive_nut (reference): 6.8 x 15.011 x 13 mm (x 30.6..37.4, y -7.506..7.506, z 12.5..25.5), 653.4 mm³, 9 faces, 1 hole or loop through
+  (2 features built; --detail drive_nut lists them)
+
+checks
+  pass  top(platform) == h_low  (top(platform) is 50 mm)  [C0207]
+  FAIL  top(platform, pose: "bolt=max") == h_high  (top is 97.3 mm (97.302 mm) posed bolt=11316.84, block=39.29, outer_r=54.68, inner_r=109.36, platform=0, sleeve_er=0 [tier: joints posed, closed loops solved])  [C0207]
+  pass  width(platform.deck) == plat  (width(platform.deck) is 80 mm)  [C0204]
+  pass  depth(platform.deck) == plat  (depth(platform.deck) is 80 mm)  [C0205]
+  pass  min_wall(platform) >= 1.6  (min_wall(platform) is 2.052 mm, between `deck.side(+x)` and `slot_r.side[2]` near (39, 36, 32.1))  [C0201]
+  pass  min_wall(base) >= 1.6  (min_wall(base) is 2.25 mm, between `rails.top[1]` and `slot_b.opening` near (14.2, 36, 24.1))  [C0201]
+  pass  min_wall(block) >= 1.6  (min_wall(block) is 3.4 mm, between `body.bottom` and `nut.floor` near (35.2, -2.2, 9.7))  [C0201]
+note[N0311] mechanism: driven by `bolt` from 0° to 11316.84°; `block` ranges 0 mm to 39.29 mm; `block` follows it at 0.003 times its motion (the same way round)
+note[N0300] motion: `bolt` hinge about +x through (0, 0, 19), 0..11316.845° (with `block` following at 0.00347x, and `outer_r`, `inner_r` through their linkage): moves freely, hits nothing
+note[N0311] mechanism: closed loop `block`, `outer_r`, `inner_r` (closed by the second line joining `inner_r` to `block`); driven by `block`, which `bolt` … [more: --detail N0311]
+note[N0201] hardware: 1x M8x100 hex head screw (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M8 lock nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M8 hex nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M8 washer (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M3x25 socket (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M3x16 socket (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x M3x8 socket (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M3x10 countersunk (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make base (97.6 g PETG, 76.8 cm³), platform (57.8 g PETG, 45.5 cm³), outer_r (7.6 g PETG, 6 cm³), outer_l (7.6 g PETG, 6 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `base` to `platform` 0.6 mm at the closest, near (39.5, -40, 25.5); `base` to `outer_r` 0.5 mm at the closest, near (-30.1, … [more: --detail N0110]
+note[N0101] hollows with nothing modelled in them: `knob.grip` 12 x 4.4 x 1.3 to 12 x 3.8 x 2.6 mm x12. If one holds something (a card, a phone, a pen, a … [more: --detail N0101]

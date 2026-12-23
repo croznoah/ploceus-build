@@ -667,7 +667,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 Err(_) => words.iter().any(|w| w.starts_with("countersunk") || w == "flat"),
             };
             let has_csk = pm.features.iter().any(|f| f.name == base && f.summary.contains("countersunk"))
-                || pm.body.as_ref().is_some_and(|b| b.faces.iter().any(|f| f.tag.feature == base && f.tag.role == "countersink"));
+                || pm.body.as_ref().is_some_and(|b| b.faces.iter().any(|f| f.tag.feature == base && f.tag.role.rsplit('.').next() == Some("countersink")));
             if countersunk && !has_csk {
                 ev.diags.push(
                     Diag::warning("W0583", format!("the {what} screws are countersunk, but `{path}` is not a countersunk hole: the screw head will sit above the face"), *span)

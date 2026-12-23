@@ -150,9 +150,10 @@ pub struct Build {
     pub analysis: Option<Arc<ploceus_eval::Model>>,
     /// Fingerprint of all sources read by this build for simulation history.
     pub revision: String,
-    /// The evaluated model, kept only when the design has closed loops (`coupler hinge … on
-    /// rocker`), so the motion card can solve them (`ploceus_eval::loops::pose`).
-    pub loops: Option<std::sync::Arc<ploceus_eval::Model>>,
+    /// What there is to move by hand, and each closed loop solved over its motion: the motion
+    /// card poses the parts from these (`ploceus_eval::drive`).
+    pub inputs: Vec<ploceus_eval::drive::Input>,
+    pub cycles: Vec<ploceus_eval::drive::Cycle>,
 }
 
 /// One load case: its digest head line (`case main: 1 load, 1 support; …`), its lines, and
@@ -208,7 +209,8 @@ impl Build {
             loads: vec![],
             analysis: None,
             revision: String::new(),
-            loops: None,
+            inputs: vec![],
+            cycles: vec![],
         }
     }
 }
@@ -294,7 +296,8 @@ pub fn build(src: &str, path: &Path) -> Build {
         prints: model.prints.clone(),
         strength: model.strength.clone(),
         loads: load_cases(&model),
-        loops: (!model.loop_joints.is_empty()).then(|| model.clone()),
+        inputs: model.inputs.clone(),
+        cycles: model.cycles.clone(),
         analysis: (!model.loads.is_empty()).then_some(model),
         revision: revision.digest().to_string(),
     }

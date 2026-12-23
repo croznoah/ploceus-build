@@ -6,7 +6,7 @@
 use crate::value::Value;
 use crate::{Ev, Status};
 use ploceus_geom::Vec3;
-use ploceus_lang::ast::{BinOp, Expr, ExprKind, File, Item};
+use ploceus_lang::ast::{BinOp, Expr, ExprKind, FeatureOp, File, Item, Mode};
 use ploceus_lang::diag::Diag;
 use ploceus_lang::units::trim;
 
@@ -37,7 +37,9 @@ pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> (Vec<S
             // A texture's grooves and hollows hold nothing, nor does a part pinched in.
             let texture = ["knurl ", "dimples ", "pinch ", "bend ", "twist "].iter().any(|t| f.summary.starts_with(t));
             let blind = !f.summary.contains("through") && !f.summary.starts_with("hole") && !f.summary.starts_with("shell") && !texture;
-            if f.status != Status::Ok || removed < 300.0 || !blind {
+            // What `intersect` leaves is the part itself, not a hollow in it.
+            let kept = file.items.iter().any(|i| matches!(i, Item::Part(p) if p.name.name == pm.name && p.features.iter().any(|x| x.name.name == f.name && matches!(x.op, FeatureOp::Shape { mode: Mode::Intersect, .. }))));
+            if kept || f.status != Status::Ok || removed < 300.0 || !blind {
                 continue;
             }
             let boxes = crate::copy_boxes(pm, f);

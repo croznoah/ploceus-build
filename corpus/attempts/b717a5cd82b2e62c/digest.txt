@@ -1,0 +1,96 @@
+hat holds it, `load 20 N at base.<feature>.top toward -z` and `fixed base.<feature>.<face>`)  [C0303]
+note[N0311] mechanism: driven by `pinion` from 0° to 360°, round and round; `big_gear` ranges -90° to 0°; `big_gear` meshes with it at -0.25 times its motion (the other way round)
+note[N0300] motion: `pinion` hinge about +z through (0, -58.95, 0), 0..360°: see W0570
+note[N0311] mechanism: closed loop `big_gear`, `conrod`, `wiper_left`, `tie_bar`, `wiper_right` (closed by the second line joining `tie_bar` to `wiper_right` … [more: --detail N0311]
+note[N0112] outline: `base` front fills 35% of its hull, 5.75 wide per tall, 4 notches (top-left 22% of the hull, 23% deep; top-right 21% of the hull, 23% … [more: --detail N0112]
+note[N0112] outline: `tie_bar` front fills 100% of its hull, 30.67 wide per tall, no notches, 0 holes; right fills 100% of its hull, 2.79 wide per tall, no … [more: --detail N0112]
+note[N0112] outline: `wiper_left` front fills 79% of its hull, 1.77 wide per tall, 2 notches (top-left 10% of the hull, 38% deep; top-right 10% of the hull, … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `base.plate` within x -108..108, y -74..78; `base.shaft_room` within x -4.5..4.5, y -63.4..-54.5
+note[N0201] hardware: 1x 608 ball bearing at `big_gear.bearing`: in a d22 hole, level with the face
+note[N0201] hardware: 1x 608 ball bearing at `wiper_left.bearing`: in a d22 hole, level with the face
+note[N0201] hardware: 1x 608 ball bearing at `wiper_right.bearing`: in a d22 hole, level with the face
+note[N0201] hardware: 2x M2.5x25 socket at `base.motor_screws`: length not checked (`base.motor_screws` is a plain d2.05 hole, narrower than an M2.5; cut it … [more: --detail N0201]
+note[N0201] hardware: 3x M3x16 countersunk at `base.cap_screws`: length not checked (`base.cap_screws` is a plain d2.5 hole, narrower than an M3; cut it … [more: --detail N0201]
+note[N0201] hardware: 1x M3x10 button head screw at `big_gear.screw`: length not checked (`big_gear.screw` is a plain d2.5 hole, narrower than an M3; cut it … [more: --detail N0201]
+note[N0201] hardware: 2x M3x10 button head screw at `wiper_left.screws`: length not checked (`wiper_left.screws` is a plain d2.5 hole, narrower than an M3; cut … [more: --detail N0201]
+note[N0201] hardware: 1x M3x10 button head screw at `wiper_right.screws`: length not checked (`wiper_right.screws` is a plain d2.5 hole, narrower than an M3; … [more: --detail N0201]
+note[N0201] hardware: 4x M3 large washer (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make base (252.3 g PETG, 198.7 cm³), pinion (1.5 g PETG, 1.2 cm³), big_gear (25.3 g PETG, 19.9 cm³), wiper_left (9.3 g PETG, 7.3 … [more: --detail N0202]
+note[N0110] gaps between parts: `motor` touches `base` over x -10.9..26.1, y -70.1..-47.8, z 10.5; `motor` to `pinion` 0.05 mm at the closest, near (-2.1, … [more: --detail N0110]
+note[N0650] gears: `pinion.g` spur gear 15 teeth, module 1, pressure 20 deg: pitch d 15, tip d 17, root d 12.5, base d 14.1; under 18 teeth the cutter would … [more: --detail N0650]
+note[N0650] gears: `big_gear.g` spur gear 60 teeth, module 1, pressure 20 deg: pitch d 60, tip d 62, root d 57.5, base d 56.38
+note[N0604] print: `base` lies on its -z side as modelled: 216 x 152 x 38.3 mm, 32681.4 mm² on the bed; needs no support
+note[N0604] print: `pinion` lies on its -z side as modelled: 16.9 x 17 x 8 mm, 116.2 mm² on the bed; needs no support
+note[N0604] print: `big_gear` lies on its -z side as modelled: 62 x 62 x 15.8 mm, 2444.6 mm² on the bed; needs no support
+note[N0604] print: `wiper_left` lies on its -z side as modelled: 28 x 102 x 15.8 mm, 1044.2 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `wiper_right` lies on its -z side as modelled: 28 x 82 x 15.8 mm, 814.4 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `conrod` lies on its -z side as modelled: 63.8 x 34.8 x 4 mm, 670.5 mm² on the bed; needs no support
+note[N0604] print: `tie_bar` lies on its -z side as modelled: 127 x 11 x 4 mm, 1308.5 mm² on the bed; needs no support
+note[N0604] print: `cap_gear` lies on its -z side as modelled: 11.5 x 11.5 x 2.5 mm, 93.7 mm² on the bed; needs no support
+note[N0604] print: `cap_left` lies on its -z side as modelled: 11.5 x 11.5 x 2.5 mm, 93.7 mm² on the bed; needs no support
+note[N0604] print: `cap_right` lies on its -z side as modelled: 11.5 x 11.5 x 2.5 mm, 93.7 mm² on the bed; needs no support
+note[N0602] material: `base` PETG 252.3 g solid, about 103.4 g printed, 33.85 m of filament; `pinion` PETG 1.5 g solid, about 1.3 g printed, 0.44 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `base`; plate 2: `pinion`, `big_gear`, … [more: --detail N0603]
+note[N0600] structural: `wiper_left` case main: not a clean beam, plate or pressure vessel (`wiper_left.bearing` faces several ways: a beam needs a flat end), … [more: --detail N0600]
+note[N0600] structural: `wiper_right` case main, FEA: 27,678 quadratic tets, 1482 ms: deflection 0.481 mm at (59.5, 68, 38.5) toward (-0.999, 0.037, 0.005); … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 1 fail); each says which tier answered it
+note[N0702] water: `base` holds 12.4 ml in 6 basin(s), 12.4 ml left after draining: basin 1 on `base.motor_screws.floor`: 0.03 ml, 8 mm deep, lowest at (20.8, … [more: --detail N0702]
+note[N0702] water: `big_gear` holds 2.67 ml in 2 basin(s), 0.66 ml left after draining: basin 1 on `big_gear.bearing.floor`: 2.63 ml, 7 mm deep, lowest at … [more: --detail N0702]
+note[N0702] water: `wiper_left` holds 2.72 ml in 3 basin(s), 0.71 ml left after draining: basin 1 on `wiper_left.screws.floor`: 0.05 ml, 9 mm deep, lowest at … [more: --detail N0702]
+note[N0702] water: `wiper_right` holds 2.67 ml in 2 basin(s), 0.65 ml left after draining: basin 1 on `wiper_right.bearing.floor`: 2.64 ml, 7 mm deep, lowest … [more: --detail N0702]
+note[N0703] balance: `pinion` (1.479 g) turns about the z axis through (0, -58.9, 0): centre of mass (0, -58.9, 34.5) at 0 mm from the axis, inertia 46 g·mm² about it; it spins: unbalance 0 g·mm (balanced)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 55 pairs of parts for overlap (1 overlap); 13 joints … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 3 supports; the loads add up to 20 N toward -x
+    force 10 N over wiper_left.blade.side(+x) (195 mm², 1 face) toward -x on `wiper_left`
+    force 10 N over wiper_right.blade.side(+x) (195 mm², 1 face) toward -x on `wiper_right`
+    fixed wiper_left.bearing on `wiper_left` (609.5 mm², 2 faces, facing +z)
+    fixed wiper_right.bearing on `wiper_right` (609.5 mm², 2 faces, facing +z)
+    fixed base.plate.bottom on `base` (32,682.5 mm², 1 face, facing -z)
+
+problems
+error[E0401] `swing` = 1.396 is outside its range 60..90
+  --> design.weave:4:15
+   |  param swing = 80 deg in 60..90 "how far each wiper sweeps"
+   |                ^^^^^^
+   = fix: use a value in 60..90, or widen the range if this is intended
+error[E0308] base.soft: face `plate.top` has no `.outer` (`plate.top` faces +z)
+  --> design.weave:60:28
+   |  soft = chamfer plate.top.outer 1
+   |                           ^^^^^
+error[E0641] `base.spigots.side(+x)`: `base.spigots` has no face `side(+x)`
+  --> design.weave:141:14
+   |  load 20 N on base.spigots.side(+x)
+   |               ^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: base.spigots.side, base.spigots.top
+warning[W0546] base.glass: `base.glass` (206 x 60 x 1 mm) is open to the top with nothing modelled in it and no check on it, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out
+  --> design.weave:52:3
+   = fix: check what it must take: `check width(base.glass) >= 69.4` (not tried in time, so build it to check), `check depth(base.glass) >= 22.3` (not tried in time, so build it to check). These bounds are the size of `motor`, the largest reference part that fits in it (it is 206 x 60 mm now): change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits
+warning[W0520] parts `pinion` and `big_gear` overlap: 16.538 mm³ of both, within x -3.819..2.987, y -52.449..-50.474, z 30.5..38.5
+  --> design.weave:69:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0599] the design is a figure (`big_gear.eye`, `wiper_left.tail`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:72:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0570] pinion: `pinion` runs into `big_gear` all the way round (16.91 mm³ at most): `pinion.g` against `big_gear.g` within [x 2.94..3.61, y -52.25..-51.04, z 30.56..38.5]; `pinion.g` against `big_gear.g` within [x -0.41..0.65, y -52.45..-50.45, z 30.5..38.5]; `pinion.g` against `big_gear.g` within [x -3.28..-2.22, y -52.37..-51.2, z 30.52..38.5]; also runs into `motor` from 1.62° (free up to there) to 170°, free again after (36.11 mm³ at most): `pinion.g` against `motor.shaft` within [x -2.67..-1.9, y -60.8..-57.1, z 30.5..38.3]; `pinion.g` against `motor.shaft` within [x 1.9..2.75, y -60.8..-57.1, z 30.5..38.3]; also runs into `motor` from 181.72° (free up to there) to 350°, free again after (36.11 mm³ at most): `pinion.g` against `motor.shaft` within [x 1.9..2.75, y -60.8..-57.1, z 30.5..38.3]; `pinion.g` against `motor.shaft` within [x -2.67..-1.9, y -60.8..-57.1, z 30.5..38.3]; also runs into `motor` from 361.72° (free up to there) to 530°, free again after (36.11 mm³ at most): `pinion.g` against `motor.shaft` within [x -2.67..-1.9, y -60.8..-57.1, z 30.5..38.3]; `pinion.g` against `motor.shaft` within [x 1.9..2.75, y -60.8..-57.1, z 30.5..38.3]; also runs into `motor` from 541.72° (free up to there) to 710°, free again after (36.11 mm³ at most): `pinion.g` against `motor.shaft` within [x 1.9..2.75, y -60.8..-57.1, z 30.5..38.3]; `pinion.g` against `motor.shaft` within [x -2.67..-1.9, y -60.8..-57.1, z 30.5..38.3]; also runs into `motor` from 721.72° (free up to there) to 890°, free again after (36.11 mm³ at most): `pinion.g` against `motor.shaft` within [x -2.67..-1.9, y -60.8..-57.1, z 30.5..38.3]; `pinion.g` against `motor.shaft` within [x 1.9..2.75, y -60.8..-57.1, z 30.5..38.3]; also runs into `motor` from 901.72° (free up to there) to 1070°, free again after (36.11 mm³ at most): `pinion.g` against `motor.shaft` within [x 1.9..2.75, y -60.8..-57.1, z 30.5..38.3]; `pinion.g` against `motor.shaft` within [x -2.67..-1.9, y -60.8..-57.1, z 30.5..38.3] (7 collisions over its range, each listed)
+  --> design.weave:115:3
+   = fix: if `big_gear` is fixed to `pinion` (screwed to it, sitting in it) and moves with it, say so in the assembly: `big_gear with pinion`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out)
+warning[W0710] big_gear: `big_gear` and `pinion` are the right distance apart, but as built their teeth run into each other: `big_gear` is turned so a tooth meets a tooth
+  --> design.weave:116:3
+   = fix: turn `big_gear` by 1.5 degrees about its axis (add `spin 1.5` to its gear line, after its `at`), so its teeth sit in `pinion`'s gaps
+summarised: the full digest is 37364 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 5 warnings; 2 of 8 checks FAILED; first error[E0401] swing; fix: use a value in 60..90, or widen the range if this is intended; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 95 ms)
+agent-eval/kit/skills/ploceus-assembly/SKILL.md:127:- `check cycle(crank)` and `check drive_torque(crank, case: …)` drive the whole loop. `check wear(crank, cycles: 100000, case: …) <= 0.2 mm` gives how deep each pin wears over that many cycles (joint forces over the cycle, the material's wear rate: nylon wears about ten times less than PLA) and where parts rub without a joint.
+6:  torque 2 N*m on shaft.end around +z
+9:  load 5 N at clip.tip cycles: 10000 for: 1 year         // comes and goes (fatigue), stays on (creep)
+14:  also buckling, fatigue(p, cycles: N), creep(p, for: 1 year), snap_strain(p.hook),
+15:  hinge_strain(p.f, angle: …), pullout(p.screws), strip_torque, bearing(p.holes, load: …, toward: …)
+86:  check cycle(crank)                           drive one joint through its range: the others'
+89:  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight
+92:  check wear(crank, cycles: 100000, case: work) <= 0.2 mm   how deep each pin wears
+93:                                               (joint forces over the cycle, Archard with the
+94:                                               material's wear rate; nylon wears ~10x less
+100:  balance:  mass, centre of mass, inertia and gravity torque of each part on a hinge

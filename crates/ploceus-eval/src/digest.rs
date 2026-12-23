@@ -38,6 +38,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         }
         if unrun > 0 {
             o += &format!(", {unrun} not run");
+            counts += &format!("; {unrun} check{} NOT RUN (`skip` under `checks` says why)", plural(unrun));
         }
         if looks > 0 {
             o += &format!("; {looks} look{} to judge in the picture", plural(looks));

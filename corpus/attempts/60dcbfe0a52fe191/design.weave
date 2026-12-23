@@ -1,0 +1,185 @@
+design orrery "Desk orrery: one knob drives Earth, Moon and Venus through open gears"
+
+// ---- teeth (all ratios come from these) ----
+// Moon, seen from the Earth arm: 56/14 * 42/14 = 12 turns a year
+// Venus: 1 + 56/32 * 25/70 = 1.625 trips a year (real: 1.6255)
+let n_fix = 56          // still gear on the post
+let n_a = 14            // moon train, first pinion
+let n_b = 42            // moon train, wheel
+let n_c = 14            // moon train, idler
+let n_d = 14            // moon gear
+let n_i = 14            // venus idler
+let n_x = 32            // venus lay gear, lower
+let n_y = 25            // venus lay gear, upper
+let n_v = 70            // venus wheel
+let n_earth = 114       // big wheel that is the Earth's arm
+let n_knob = 38         // 3 knob turns = 1 year
+let mb = 1.5            // module, drive pair (the rest are module 1)
+
+param play = 0.1 in 0.05..0.2       // backlash on each gear
+param slip = 0.2 in 0.1..0.35       // clearance per side, turning fits
+param press = 0.08 in 0..0.2        // clearance per side, push fits
+param zp = 57 in 55..64             // height of the Sun and planets
+
+// ---- axes ----
+let xa = (n_fix + n_a) / 2
+let xc = xa + (n_b + n_c) / 2
+let xe = xc + (n_c + n_d) / 2        // Earth's orbit, 77
+let xx = (n_v + n_y) / 2
+let di = (n_fix + n_i) / 2
+let dx = (n_i + n_x) / 2
+let ix = -(di*di + xx*xx - dx*dx) / (2*xx)
+let iy = sqrt(di*di - ix*ix)
+let yk = -(n_earth + n_knob) * mb / 2
+let moon_r = 16
+let venus_r = 50
+let pin = 5
+let bore = pin + 2*slip
+
+part base material PLA color "#3b2f2a" {
+  foot   = cylinder(d: 124, h: 6)
+  neck   = add box(44, 114, h: 6) at {x: 0, y: yk/2, z: 0}
+  toe    = add cylinder(d: 64, h: 6) at {x: 0, y: yk, z: 0}
+  track  = add tube(od: 90, id: 80, h: 3) at {x: 0, y: 0, z: 6}
+  track2 = add tube(od: 44, id: 36, h: 3) at {x: 0, y: yk, z: 6}
+  post   = add cylinder(d: 12, h: 12) at {x: 0, y: 0, z: 6}
+  key    = add hex(af: 10, h: 13) at {x: 0, y: 0, z: 18}
+  spindle = add cylinder(d: 8, h: zp - 31) at {x: 0, y: 0, z: 31}
+  kpost  = add cylinder(d: 10, h: 19) at {x: 0, y: yk, z: 6}
+  soft   = chamfer foot.bottom.edges 0.6
+}
+
+part knob material PLA color "#c8502d" {
+  g    = gear(teeth: n_knob, module: mb, h: 6, backlash: play, chamfer: 0.4) at {x: 0, y: yk, z: 9} spin 180/n_knob
+  grip = add cylinder(d: 26, h: 15) at {x: 0, y: yk, z: 15}
+  flutes = cut cylinder(d: 4, h: 12) at {x: 13.6, y: yk, z: 18} repeat 12 around grip.side
+  b    = cut cylinder(d: 10 + 2*slip, h: 17) at {x: 0, y: yk, z: 9}
+}
+
+part carrier material PLA color "#d9b45a" {
+  g    = gear(teeth: n_earth, module: mb, h: 6, backlash: play, chamfer: 0.4) at {x: 0, y: 0, z: 9}
+  hub  = add cylinder(d: 22, h: 2.5) at {x: 0, y: 0, z: 15}
+  win1 = cut cylinder(d: 32, h: 8) at {x: 36, y: 43, z: 8}
+  win2 = cut cylinder(d: 32, h: 8) at {x: 0, y: 56, z: 8}
+  win3 = cut cylinder(d: 32, h: 8) at {x: -36, y: 43, z: 8}
+  win4 = cut cylinder(d: 32, h: 8) at {x: 36, y: -43, z: 8}
+  win5 = cut cylinder(d: 32, h: 8) at {x: 0, y: -56, z: 8}
+  win6 = cut cylinder(d: 32, h: 8) at {x: -36, y: -43, z: 8}
+  b    = cut cylinder(d: 12 + 2*slip, h: 12) at {x: 0, y: 0, z: 8}
+  sa   = add cylinder(d: 9, h: 3) at {x: xa, y: 0, z: 15}
+  pa   = add cylinder(d: pin, h: 11.7) at {x: xa, y: 0, z: 18}
+  sc   = add cylinder(d: 9, h: 10) at {x: xc, y: 0, z: 15}
+  pc   = add cylinder(d: pin, h: 4.7) at {x: xc, y: 0, z: 25}
+  se   = add cylinder(d: 9, h: 10) at {x: xe, y: 0, z: 15}
+  pe   = add cylinder(d: pin, h: zp - 25) at {x: xe, y: 0, z: 25}
+  si   = add cylinder(d: 9, h: 3) at {x: ix, y: iy, z: 15}
+  pi_  = add cylinder(d: pin, h: 6) at {x: ix, y: iy, z: 18}
+  sx   = add cylinder(d: 9, h: 3) at {x: -xx, y: 0, z: 15}
+  px   = add cylinder(d: pin, h: 18) at {x: -xx, y: 0, z: 18}
+}
+
+part still_gear material PLA color "#8a8f98" {
+  g   = gear(teeth: n_fix, module: 1, h: 6, backlash: play, chamfer: 0.3) at {x: 0, y: 0, z: 18}
+  hub = add cylinder(d: 18, h: 7.2) at {x: 0, y: 0, z: 24}
+  b   = cut hex(af: 10 + 2*press, h: 15) at {x: 0, y: 0, z: 17}
+}
+
+part moon_wheel material PLA print: flipped color "#6f9bb8" {
+  a = gear(teeth: n_a, module: 1, h: 7, backlash: play) at {x: xa, y: 0, z: 18} spin 180/n_a
+  g = add gear(teeth: n_b, module: 1, h: 5, backlash: play) at {x: xa, y: 0, z: 25}
+  b = cut cylinder(d: bore, h: 14) at {x: xa, y: 0, z: 17}
+}
+part moon_idler material PLA color "#d9b45a" {
+  g = gear(teeth: n_c, module: 1, h: 5, backlash: play, chamfer: 0.3) at {x: xc, y: 0, z: 25} spin 180/n_c
+  b = cut cylinder(d: bore, h: 7) at {x: xc, y: 0, z: 24}
+}
+part moon_gear material PLA color "#6f9bb8" {
+  g = gear(teeth: n_d, module: 1, h: 5, backlash: play, chamfer: 0.3) at {x: xe, y: 0, z: 25}
+  key = add hex(af: 9.2, h: 6) at {x: xe, y: 0, z: 30}
+  b = cut cylinder(d: bore, h: 14) at {x: xe, y: 0, z: 24}
+}
+part moon_arm material PLA color "#8a8f98" {
+  ring = cylinder(d: 15, h: 4) at {x: xe, y: 0, z: 30.6}
+  bar  = add box(6, moon_r, h: 4) at {x: xe, y: moon_r/2, z: 30.6}
+  tip  = add cylinder(d: 7, h: 4) at {x: xe, y: moon_r, z: 30.6}
+  rod  = add cone(5, 3, h: zp - 4 - 34.6) at {x: xe, y: moon_r, z: 34.6}
+  peg  = add cylinder(d: 3, h: 4) at {x: xe, y: moon_r, z: zp - 4}
+  b    = cut hex(af: 9.2 + 2*press, h: 6) at {x: xe, y: 0, z: 30}
+}
+
+part venus_idler material PLA color "#d9b45a" {
+  g = gear(teeth: n_i, module: 1, h: 6, backlash: play, chamfer: 0.3) at {x: ix, y: iy, z: 18} spin 4.4780
+  b = cut cylinder(d: bore, h: 8) at {x: ix, y: iy, z: 17}
+}
+part venus_lay material PLA color "#c98a5a" {
+  g    = gear(teeth: n_x, module: 1, h: 6, backlash: play, chamfer: 0.3) at {x: -xx, y: 0, z: 18} spin 0.0379
+  neck = add cylinder(d: n_y + 2, h: 7) at {x: -xx, y: 0, z: 24}
+  y    = add gear(teeth: n_y, module: 1, h: 6, backlash: play) at {x: -xx, y: 0, z: 31}
+  b    = cut cylinder(d: bore, h: 21) at {x: -xx, y: 0, z: 17}
+}
+part venus_wheel material PLA color "#c98a5a" {
+  g   = gear(teeth: n_v, module: 1, h: 5, backlash: play, chamfer: 0.3) at {x: 0, y: 0, z: 31.5} spin 180/n_v
+  key = add hex(af: 14, h: 6) at {x: 0, y: 0, z: 36.5}
+  win = cut cylinder(d: 14, h: 7) at {x: 21, y: 0, z: 31} repeat 6 around z
+  b   = cut cylinder(d: 8 + 2*slip, h: 13) at {x: 0, y: 0, z: 31}
+}
+part venus_arm material PLA color "#8a8f98" {
+  ring = cylinder(d: 22, h: 4) at {x: 0, y: 0, z: 38}
+  bar  = add box(7, venus_r, h: 4) at {x: 0, y: venus_r/2, z: 38}
+  tip  = add cylinder(d: 8, h: 4) at {x: 0, y: venus_r, z: 38}
+  rod  = add cone(5, 3, h: zp - 4 - 42) at {x: 0, y: venus_r, z: 42}
+  peg  = add cylinder(d: 3, h: 4) at {x: 0, y: venus_r, z: zp - 4}
+  b    = cut hex(af: 14 + 2*press, h: 6) at {x: 0, y: 0, z: 37}
+}
+
+part sun material PLA color "#ffc21a" {
+  ball = sphere(d: 26) at {x: 0, y: 0, z: zp}
+  flat = cut box(30, 30, h: 5) at {x: 0, y: 0, z: zp - 16.5}
+  b    = cut cylinder(d: 8 + 2*press, h: 12) at {x: 0, y: 0, z: zp - 12}
+}
+part earth material PLA color "#2f74c9" {
+  ball = sphere(d: 15) at {x: xe, y: 0, z: zp}
+  flat = cut box(20, 20, h: 5) at {x: xe, y: 0, z: zp - 11.7}
+  b    = cut cylinder(d: pin + 2*press, h: 7.2) at {x: xe, y: 0, z: zp - 7}
+}
+part moon material PLA color "#e4e4e0" {
+  ball = sphere(d: 8) at {x: xe, y: moon_r, z: zp}
+  flat = cut box(10, 10, h: 5) at {x: xe, y: moon_r, z: zp - 8.4}
+  b    = cut cylinder(d: 3 + 2*press, h: 4.2) at {x: xe, y: moon_r, z: zp - 4}
+}
+part venus material PLA color "#efc98a" {
+  ball = sphere(d: 9.5) at {x: 0, y: venus_r, z: zp}
+  flat = cut box(12, 12, h: 5) at {x: 0, y: venus_r, z: zp - 9}
+  b    = cut cylinder(d: 3 + 2*press, h: 4.7) at {x: 0, y: venus_r, z: zp - 4.5}
+}
+
+assembly {
+  knob        hinge +z at {x: 0, y: yk} continuous "turn the knob"
+  carrier     hinge +z at {x: 0, y: 0} gear knob
+  still_gear  with base
+  moon_wheel  hinge +z at {x: xa, y: 0} on carrier follows carrier ratio n_fix/n_a
+  moon_idler  hinge +z at {x: xc, y: 0} on carrier follows carrier ratio -(n_fix/n_a)*(n_b/n_c)
+  moon_gear   hinge +z at {x: xe, y: 0} on carrier follows carrier ratio (n_fix/n_a)*(n_b/n_d)
+  moon_arm    with moon_gear
+  moon        with moon_arm
+  earth       with carrier
+  venus_idler hinge +z at {x: ix, y: iy} on carrier follows carrier ratio n_fix/n_i
+  venus_lay   hinge +z at {x: -xx, y: 0} on carrier follows carrier ratio -n_fix/n_x
+  venus_wheel hinge +z at {x: 0, y: 0} follows carrier ratio 1 + (n_fix/n_x)*(n_y/n_v)
+  venus_arm   with venus_wheel
+  venus       with venus_arm
+  sun         with base
+}
+
+check meshes(knob.g, carrier.g)
+check meshes(still_gear.g, moon_wheel.a)
+check meshes(moon_wheel.g, moon_idler.g)
+check meshes(moon_idler.g, moon_gear.g)
+check meshes(still_gear.g, venus_idler.g)
+check meshes(venus_idler.g, venus_lay.g)
+check meshes(venus_lay.y, venus_wheel.g)
+check fits_bed(base, bed: size(220, 220, 250))
+check fits_bed(carrier, bed: size(220, 220, 250))
+check min_wall(moon_gear) >= 1.4
+check single_solid(base)
+check single_solid(carrier)

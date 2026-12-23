@@ -1,0 +1,27 @@
+Command exited with non-zero status 1
+9.57s 23.67s
+built in 9549 ms, 22 parts, 6 errors, 3 warnings (8 accepted); 5 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+part washers_body (reference): nothing built
+part washers_front (reference): nothing built
+part washers_rear (reference): nothing built
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+error[E0321] washers_body.ring: `tube` has no argument `d`
+   = fix: did you mean `od:` (not tried in time, so build it to check)?
+error[E0321] washers_body.other: `tube` has no argument `d`
+   = fix: did you mean `od:` (not tried in time, so build it to check)?
+error[E0321] washers_front.ring: `tube` has no argument `d`
+   = fix: did you mean `od:` (not tried in time, so build it to check)?
+error[E0321] washers_front.other: `tube` has no argument `d`
+   = fix: did you mean `od:` (not tried in time, so build it to check)?
+error[E0321] washers_rear.ring: `tube` has no argument `d`
+   = fix: did you mean `od:` (not tried in time, so build it to check)?
+error[E0321] washers_rear.other: `tube` has no argument `d`
+   = fix: did you mean `od:` (not tried in time, so build it to check)?
+warning[W0751] lid: `lid` lying on its +z side needs support under 45.1 mm²: `mouth.floor` a flat underside sticking out 1.4 mm over nothing, 33.6 mm² at [x 71.1..72.5, y -12..12, z 83.5]; `pupils.side[1]` overhangs at 89 deg from upright (45 prints), 5.7 mm² at [x 71.1..72.5, y 9.2..13.1, z 98.9..100]; `pupils.side[2]` overhangs at 89 deg from upright (45 p
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] spine: the sharp bottom edge of `spine` on the bed (`rear.top`) flares out about 0.2 mm in the first layer (elephant foot), and `rear_axle` is 0.08 mm beside it at (-41.7, -9.8, 76.4): the flare closes the gap there, so the fit binds (`rear.top` faces -x)
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `rear_axle` about 0.22 mm further off, or where it sits in a hole, open the hole by about 0.44 mm across
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 6 errors, 3 warnings; 5 checks pass; first error[E0321] washers_body.ring; fix: did you mean `od:` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above

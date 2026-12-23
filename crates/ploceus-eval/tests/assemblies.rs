@@ -430,6 +430,13 @@ fn a_gear_train_turns_each_gear_by_the_teeth_down_the_train() {
     assert!(n.contains("`c` ranges 0° to 360°"), "{n}");
     let big: Vec<_> = m.diags.iter().filter(|d| d.code == "W0570" && d.message.contains("over its whole")).collect();
     assert!(big.is_empty(), "{big:#?}");
+    // A ratio is told of what it follows, where that is not the part that is moved.
+    assert!(note(&m, "motion:").contains("`b` following at -0.67x, `c` following `b` at -3x"), "{}", note(&m, "motion:"));
+    // (Teeth that touch stop nothing.)
+    assert!(!note(&m, "motion:").contains("stopped at"), "{}", note(&m, "motion:"));
+    // Teeth with no play touch: said once, with what gives them some.
+    let w: Vec<_> = m.diags.iter().filter(|d| ["W0520", "W0570", "W0710"].contains(&d.code)).collect();
+    assert!(w.len() == 1 && w[0].fix.as_deref().unwrap().contains("backlash: 0.15"), "{w:#?}");
     let c = m.joints.iter().find(|j| j.part == "c").unwrap();
     assert!((ploceus_eval::motion::chained_value(&m.joints, c, "a", 90.0) - 180.0).abs() < 1e-9);
 }

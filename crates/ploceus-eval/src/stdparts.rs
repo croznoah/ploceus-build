@@ -318,7 +318,19 @@ impl Ev {
                     let d = Diag::error("E0582", format!("the standard library has no part `{name}`"), name_span);
                     return Err(match ploceus_lang::diag::suggest(name, names.iter().map(String::as_str)) {
                         Some(x) => d.fix(format!("did you mean `std.{x}`?")),
-                        None => d.fix("`ploceus hardware` lists its parts, `ploceus hardware bearing` those with that word"),
+                        None => {
+                            // By a word of its name: `bearing` is `ball_bearing`, `flanged_bearing`, …
+                            let word = name.trim_end_matches('s');
+                            let mut has: Vec<String> = names.iter().filter(|n| word.len() > 2 && n.split('_').any(|w| w == word)).map(|n| format!("`std.{n}`")).collect();
+                            has.sort();
+                            let more = if has.len() > 6 { ", …" } else { "" };
+                            has.truncate(6);
+                            if has.is_empty() {
+                                d.fix(format!("`ploceus hardware` lists its parts, `ploceus hardware {name}` those with that word"))
+                            } else {
+                                d.fix(format!("those with that word: {}{more} (`ploceus hardware {name}` says what each takes)", has.join(", ")))
+                            }
+                        }
                     });
                 }
             },

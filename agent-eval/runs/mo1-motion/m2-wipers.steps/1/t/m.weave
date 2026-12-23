@@ -1,0 +1,4 @@
+design m "t"
+part it reference { body = std.tt_motor("TT") }
+part w reference { b = std.washer("M3") at {x: 0, y:60, z:0} }
+part b reference { b = std.bearing("608") at {x: 0, y:90, z:0} }

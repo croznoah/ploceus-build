@@ -221,3 +221,80 @@ fn backlash_thins_teeth_and_has_a_limit() {
     assert!((less / (20.0 * 0.2 * 4.5 * 5.0) - 1.0).abs() < 0.25, "{less}");
     assert!(codes(&evaluate(&src.replace("0.2", "0.9"))).contains(&"E0680"));
 }
+
+#[test]
+fn an_error_in_a_let_hides_what_only_waits_on_it() {
+    let m = evaluate("let len = 13 * nosuch\nlet x0 = len / 2\npart a {\n  leaf = box(len, 10, h: 5) at {x: x0}\n}\npart c {\n  leaf = box(len, 10, h: 5) at {y: 30}\n}\n");
+    let errors: Vec<_> = m.diags.iter().filter(|d| d.code.starts_with('E')).collect();
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(errors[0].message.contains("nosuch") && errors[0].message.contains("wait"), "{errors:#?}");
+}
+
+#[test]
+fn pi_is_a_number_in_capitals_too() {
+    let m = evaluate("part a {\n  b = box(10 * PI, 10 * pi, h: 5)\n}\ncheck width(a) >= 31.41\ncheck width(a) <= 31.42\ncheck depth(a) >= 31.41\n");
+    assert!(codes(&m).is_empty(), "{:?}", m.diags);
+    assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?}", m.checks);
+}
+
+#[test]
+fn a_range_is_in_its_values_unit() {
+    let src = |v: &str| format!("param lean = {v} in 60..90\npart a {{\n  b = box(10, 10, h: 5)\n  c = add box(4, 4, h: 9) at {{z: 0}} spin lean\n}}\n");
+    assert!(codes(&evaluate(&src("80 deg"))).is_empty(), "{:?}", evaluate(&src("80 deg")).diags);
+    assert!(!codes(&evaluate(&src("95 deg"))).is_empty());
+}
+
+#[test]
+fn a_load_at_a_point_names_the_part_it_is_on() {
+    let src = "part a material PLA {\n  b = box(40, 10, h: 5)\n}\npart c material PLA {\n  b = box(40, 10, h: 5) at {z: 5}\n}\nfixed a.b.side(-x)\nfixed c.b.side(-x)\nload 5 N at {x: 19, y: 0, z: 5} on c toward -z\ncheck safety_factor(c) >= 1\n";
+    let m = evaluate(src);
+    assert!(!m.diags.iter().any(|d| d.code.starts_with('E')), "{:?}", m.diags);
+    assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks);
+}
+
+#[test]
+fn a_gap_between_two_faces_moved() {
+    let m = evaluate("part a {\n  b = box(10, 10, h: 10)\n}\npart c {\n  b = box(10, 10, h: 10) at {x: 30}\n}\nassembly {\n  c slide -x range [0, 15]\n}\ncheck gap(a.b.side(+x), c.b.side(-x), pose: \"c=15\") <= 5.001\ncheck gap(a.b.side(+x), c.b.side(-x), pose: \"c=15\") >= 4.999\n");
+    assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?} {:?}", m.checks, m.diags);
+}
+
+#[test]
+fn a_pilot_hole_is_no_face() {
+    // `nose` and `eye` name parts of machines too: a screw eye with a pilot hole is no figure.
+    let m = evaluate("part a {\n  b = box(30, 30, h: 5)\n  eye_boss = add cylinder(d: 10, h: 8) on b.top\n  eye_pilot = cut hole(d: 3) on eye_boss.top through\n}\n");
+    assert!(!codes(&m).contains(&"W0599"), "{:?}", m.diags);
+}
+
+#[test]
+fn many_tight_feet_are_one_warning() {
+    let mut s = String::from("part plate print: -z {\n  b = box(120, 30, h: 6)\n  holes = cut cylinder(d: 10.3, h: 8) at [{x: -40, z: -1}, {x: 0, z: -1}, {x: 40, z: -1}]\n}\n");
+    for (i, x) in [-40, 0, 40].iter().enumerate() {
+        s += &format!("part pin{i} print: -z {{\n  b = cylinder(d: 10, h: 12) at {{x: {x}}}\n}}\n");
+    }
+    let m = evaluate(&s);
+    let n = m.diags.iter().filter(|d| d.code == "W0755").count();
+    assert_eq!(n, 1, "{:#?}", m.diags);
+}
+
+#[test]
+fn a_cone_or_dome_cut_at_a_point_reaches_up_like_any_cutter() {
+    // It went down from its point, and all it took off was the 0.25 mm it sticks out by.
+    let cut = |line: &str| {
+        let m = evaluate(&format!("part a {{\n  b = box(60, 60, h: 20)\n  c = {line}\n}}\n"));
+        assert!(!codes(&m).iter().any(|c| c.starts_with('E')), "{line}: {:?}", m.diags);
+        72000.0 - ploceus_kernel::mass_props(m.parts[0].body.as_ref().unwrap()).volume
+    };
+    let cone = |d1: f64, d2: f64, h: f64| std::f64::consts::PI * h / 12.0 * (d1 * d1 + d1 * d2 + d2 * d2);
+    for (line, want) in [
+        ("cut cone(25, 14, h: 5) at {x: 0, y: 0, z: 0}", cone(25.0, 14.0, 5.0)),
+        ("cut cone(14, 25, h: 5) at {x: 0, y: 0, z: 10}", cone(14.0, 25.0, 5.0)),
+        ("cut cone(0, 25, h: 5) at {x: 0, y: 0, z: 10}", cone(0.0, 25.0, 5.0)),
+        ("cut cone(25, 14, h: 5) on b.top", cone(25.0, 14.0, 5.0)),
+        ("cut cone(25, 14, h: 5) at {x: 0, y: 0, z: 0} along +z", cone(25.0, 14.0, 5.0)),
+        ("cut dome(d: 20, h: 6) at {x: 0, y: 0, z: 0}", std::f64::consts::PI * 6.0 * (3.0 * 100.0 + 36.0) / 6.0),
+        ("intersect cone(50, 30, h: 20) at {x: 0, y: 0, z: 0}", 72000.0 - cone(50.0, 30.0, 20.0)),
+    ] {
+        let got = cut(line);
+        assert!((got - want).abs() < 0.5, "{line}: {got} is not {want}");
+    }
+}

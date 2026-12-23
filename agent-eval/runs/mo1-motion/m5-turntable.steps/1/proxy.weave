@@ -1,0 +1,11 @@
+design proxy "p"
+part p material PETG {
+  disc = cylinder(d: 120, h: 5) at {x: 0, y: 0, z: 1}
+  track = add tube(od: 111, id: 105, h: 1) at {x: 0, y: 0, z: 0}
+  hub = add cylinder(d: 50, h: 25) at {x: 0, y: 0, z: -24}
+}
+fixed p.track.bottom
+load 3 kg on p.disc.top
+loadcase lean { load 30 N at {x: 58, y: 0, z: 6} toward -z }
+check safety_factor(p, fine: true) >= 2
+check deflection(p, fine: true) <= 0.3 mm

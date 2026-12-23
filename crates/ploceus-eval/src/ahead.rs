@@ -87,6 +87,7 @@ impl Ev {
     pub(crate) fn copy(&self) -> Ev {
         let reads = Reads::new();
         Ev {
+            valueless: Vec::new(),
             vars: self.vars.with(&reads),
             parts: self.parts.with(&reads),
             part_index: self.part_index.with(&reads),

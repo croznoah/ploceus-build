@@ -1,0 +1,94 @@
+design cat_hatch "Cat feeder hatch: knob, pinion and rack slide a door across a 60 x 60 opening"
+
+param open_w = 60 in 40..80        // clear opening, across
+param open_h = 60 in 40..80        // clear opening, up
+param lap    = 4 in 3..8           // door overlap behind the frame on each edge
+param door_t = 5 in 4..8           // door, rack and pinion thickness
+param wall   = 3 in 2.4..5         // front wall and back cover
+param rim    = 10 in 9..14         // solid border round the channel, holds the screws
+param c      = 0.25 in 0.15..0.4   // sliding clearance per side
+param travel = 65 in 45..90        // door stroke, end wall to end wall
+param m      = 2 in 1.5..2.5       // tooth module
+param teeth  = 14 in 12..18        // pinion teeth
+param rack_n = 13 in 10..18        // rack teeth
+param knob_d = 34 in 28..40
+
+// across: the opening is centred on x = 0; the door is built closed, touching its left stop
+let x0   = -open_w/2 - lap               // door's closing edge = closed stop
+let len  = rack_n * PI * m               // door length = rack length
+let x1   = x0 + len + travel             // open stop
+let xp   = x0 + (len + travel) / 2       // pinion: rack margin equal at both ends
+// up: the frame's lower edge is z = 0
+let zo   = rim + lap                     // bottom of the opening
+let zr   = zo + open_h + lap             // tooth roots = top of the door leaf
+let zpl  = zr + 1.25 * m                 // rack pitch line
+let zc   = zpl + m + 0.4                 // channel ceiling, just over the teeth
+let zp   = zpl + m * teeth / 2           // pinion axis
+let ztop = zc + rim
+let hump = zp + 25
+// front to back: front face is y = 0
+let ch   = door_t + 2 * c                // channel depth
+let yb   = wall + ch                     // back of the frame, front of the cover
+let sh_end = -11                         // front end of the shaft
+
+part frame material PETG print: -y color "#e9e4d8" {
+  body   = rounded_box(x1 - x0 + 2*rim, ztop, h: yb, r: 6) at {x: (x0 + x1)/2, y: yb, z: ztop/2} along -y
+  house  = add rounded_box(64, hump - 60, h: yb, r: 6) at {x: xp, y: yb, z: (hump + 60)/2} along -y
+  track  = cut box(x1 - x0, zc - rim, h: ch) at {x: (x0 + x1)/2, y: yb, z: (zc + rim)/2} along -y
+  gearbox = cut cylinder(d: m*(teeth + 2) + 1.2, h: ch) at {x: xp, y: yb, z: zp} along -y
+  opening = cut box(open_w, open_h, h: yb + 2) at {x: 0, y: yb + 1, z: zo + open_h/2} along -y
+  bore   = cut cylinder(d: 10.4, h: yb + 2) at {x: xp, y: yb + 1, z: zp} along -y
+  pilots = cut hole(M3 tap, depth: 7) at [{x: -15, y: yb, z: 5}, {x: xp, y: yb, z: 5}, {x: 95, y: yb, z: 5},
+    {x: -15, y: yb, z: ztop - 5}, {x: 95, y: yb, z: ztop - 5}, {x: xp - 26, y: yb, z: zp + 5}, {x: xp + 26, y: yb, z: zp + 5}] along -y
+  mounts = cut hole(M4 clearance) at [{x: x0 - 4, y: yb, z: 6}, {x: x1 + 4, y: yb, z: 6}, {x: x0 - 4, y: yb, z: ztop - 6}, {x: x1 + 4, y: yb, z: ztop - 6}] along -y through
+  shut_t = cut text("SHUT", size: 5, h: 0.6) at {x: xp - 21, y: 0, z: zp + 19} along +y spin 180
+  open_t = cut text("OPEN", size: 5, h: 0.6) at {x: xp + 21, y: 0, z: zp + 19} along +y spin 180
+}
+
+part cover material PETG print: +y color "#cfc8b8" {
+  body   = rounded_box(x1 - x0 + 2*rim, ztop, h: wall, r: 6) at {x: (x0 + x1)/2, y: yb, z: ztop/2} along +y
+  house  = add rounded_box(64, hump - 60, h: wall, r: 6) at {x: xp, y: yb, z: (hump + 60)/2} along +y
+  opening = cut box(open_w, open_h, h: wall + 2) at {x: 0, y: yb - 1, z: zo + open_h/2} along +y
+  pin    = add cylinder(d: 6, h: 4) at {x: xp, y: yb, z: zp} along -y
+  screws = cut hole(M3 countersunk) at [{x: -15, y: yb + wall, z: 5}, {x: xp, y: yb + wall, z: 5}, {x: 95, y: yb + wall, z: 5},
+    {x: -15, y: yb + wall, z: ztop - 5}, {x: 95, y: yb + wall, z: ztop - 5}, {x: xp - 26, y: yb + wall, z: zp + 5}, {x: xp + 26, y: yb + wall, z: zp + 5}] along -y through
+  mounts = cut hole(M4 clearance) at [{x: x0 - 4, y: yb + wall, z: 6}, {x: x1 + 4, y: yb + wall, z: 6}, {x: x0 - 4, y: yb + wall, z: ztop - 6}, {x: x1 + 4, y: yb + wall, z: ztop - 6}] along -y through
+}
+
+part door material PETG print: +y color "#e07a3f" {
+  leaf = box(len, zr - rim, h: door_t) at {x: x0 + len/2, y: yb - c, z: (zr + rim)/2} along -y
+  teeth_r = add rack(teeth: rack_n, module: m, h: door_t, back: 4) at {x: x0 + len/2, y: yb - c, z: zpl} along -y
+}
+
+part pinion material PETG print: +y color "#4a5a68" {
+  wheel = gear(teeth: teeth, module: m, h: door_t, backlash: 0.2) at {x: xp, y: yb - c, z: zp} along -y
+  shaft = add cylinder(d: 10, h: wall + c - sh_end) at {x: xp, y: wall + c, z: zp} along -y
+  flat  = cut box(12, 4, h: -0.5 - sh_end + 1) at {x: xp, y: -0.5, z: zp + 5.5} along -y
+  socket = cut cylinder(d: 6.4, h: 4.4) at {x: xp, y: yb - c, z: zp} along -y
+  tap   = cut hole(M3 tap, depth: 10) at {x: xp, y: sh_end, z: zp} along +y
+}
+
+part knob material PETG print: -y color "#4a5a68" {
+  body  = cylinder(d: knob_d, h: 15.4) at {x: xp, y: -0.6, z: zp} along -y
+  socket = cut cylinder(d: 10.3, h: -0.6 - sh_end) at {x: xp, y: -0.6, z: zp} along -y
+  key   = add box(10, 3, h: -0.6 - sh_end) at {x: xp, y: -0.6, z: zp + 5.15} along -y
+  screw = cut hole(M3 clearance) at {x: xp, y: -16, z: zp} along +y through
+  head  = cut cylinder(d: 6.4, h: 3) at {x: xp, y: -16, z: zp} along +y
+}
+
+assembly {
+  pinion hinge -y at {x: xp, z: zp} continuous "turn the knob"
+  knob with pinion
+  door gear pinion range [0, travel] "slides open"
+}
+
+hardware M3x8 countersunk x7 at cover.screws "cover to frame"
+hardware M3x10 socket x1 at knob.screw "knob to shaft"
+
+check single_solid(frame, cover, door, pinion, knob)
+check min_wall(frame, cover, door, pinion, knob) >= 1.4
+check meshes(pinion.wheel, door.teeth_r)
+check width(frame.opening) >= 60
+check height(frame.opening) >= 60
+check fits_bed(frame, cover, bed: size(220, 220, 250))
+check assembly_order()

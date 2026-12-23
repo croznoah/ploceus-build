@@ -1,0 +1,202 @@
+design orrery "Desk orrery: one knob drives Earth, Moon and Venus through open gears"
+
+// ---- gear train ----
+param m = 1.25                 // module of the bevels
+param ms = 1.5                 // module of the Earth and Venus spur gears
+param bl = 0.15                // backlash, given to one gear of each pair
+let n_knob = 14                // bevel on the knob shaft
+let n_bev = 42                 // bevel on the Earth wheel: 3 knob turns = 1 year
+let n_e = 30                   // Earth wheel -> layshaft 20, layshaft 26 -> Venus wheel 24
+let n_l1 = 20                  //   Venus/Earth = 30/20 * 26/24 = 13/8 = 1.625 (real: 1.626)
+let n_l2 = 26
+let n_v = 24
+let n_fix = 144                // still gear the Moon's pinion rolls round: 144/12 = 12 months a year
+let n_moon = 12
+let lay_x = ms * (n_e + n_l1) / 2
+let r_earth = (n_fix + n_moon) / 2     // module 1
+param r_venus = 44
+param a_venus = 130            // where Venus starts, degrees from Earth
+param r_moon = 18
+param a_moon = 60
+
+// ---- running fits ----
+param c = 0.2                  // radial running clearance
+param f = 0.1                  // radial push-fit clearance
+let post_d = 5                 // bought steel dowel
+let vs_d = 9                   // Venus sleeve
+let es_d = 14                  // Earth sleeve
+
+// ---- heights ----
+param base_t = 5
+let gh = 5                             // gear face width
+let z_v = base_t + 0.6
+let z_e = z_v + gh + 0.6
+let z_bev = z_e + gh + 0.8             // underside of the bevel wheel
+let z_ax = z_bev + m * n_knob / 2      // knob shaft axis, through the bevels' apex
+let z_deck = z_ax + 11.25
+let deck_t = 5
+let z_arm = z_deck + deck_t + 1
+let z_arm_top = z_arm + 6
+let z_varm = z_arm_top + 0.5
+let z_varm_top = z_varm + 6
+let z_ball = z_varm_top + 12.5         // Sun, Venus, Earth and Moon centres
+let y_pin = m * n_bev / 2              // big end of the knob bevel
+let y_brg = 35.3                       // inner end of the bearings
+let y_out = 87.4                       // outer end of the bearings
+
+part base material PLA color "#4a3527" {
+  disc = cylinder(d: 152, h: base_t)
+  tongue = add rounded_box(34, 50, h: base_t, r: 8) at {x: 0, y: -65, z: 0}
+  boss = add cylinder(d: 10, h: 5) at {x: 0, y: 0, z: base_t}
+  post_hole = cut hole(d: post_d + 0.1, depth: 9) on boss.top
+  lay_ring = add cylinder(d: 14, h: 0.6) at {x: lay_x, y: 0, z: base_t}
+  lay_axle = add cylinder(d: 8, h: 2 * gh + 0.4) at {x: lay_x, y: 0, z: base_t}
+  pillars = add cylinder(d: 9, h: z_deck - base_t) on disc.top at circle(3, d: 130, start: 90)
+  taps = cut hole(M3 tap, depth: 14) on pillars.top
+  bearing_in = add box(14, 12, h: z_ax + 7 - base_t) at {x: 0, y: -y_brg - 6, z: base_t}
+  bearing_out = add box(14, 12, h: z_ax + 7 - base_t) at {x: 0, y: -y_out + 6, z: base_t}
+  bore = cut cylinder(d: 8 + 2 * c, h: 60) at {x: 0, y: -90, z: z_ax} along +y
+  round = chamfer disc.bottom.edges 0.6
+}
+
+part post reference color "#c8ccd0" {
+  rod = std.dowel_pin("5", l: 70) at {x: 0, y: 0, z: 1}
+}
+
+part venus_wheel material PLA color "#d9a441" {
+  wheel = gear(teeth: n_v, module: ms, h: gh, chamfer: 0.4, backlash: bl) at {x: 0, y: 0, z: z_v}
+  collar = add cylinder(d: 14, h: 0.6) at {x: 0, y: 0, z: z_v + gh}
+  sleeve = add cylinder(d: vs_d, h: z_varm_top - z_v) at {x: 0, y: 0, z: z_v}
+  bore = cut cylinder(d: post_d + 2 * c, h: 80) at {x: 0, y: 0, z: 0}
+  seat = cut cylinder(d: 10.4, h: base_t + 5 - z_v) at {x: 0, y: 0, z: z_v}      // stands on the base's boss
+  key = cut box(20, 2.4, h: 7) at {x: 0, y: 0, z: z_varm}
+  lead = cut cone(11.4, 10.4, h: 0.5) at {x: 0, y: 0, z: z_v}
+}
+
+part layshaft material PLA color "#b8742f" {
+  low = gear(teeth: n_l2, module: ms, h: gh, chamfer: 0.4) at {x: lay_x, y: 0, z: z_v} spin 180 / n_l2
+  high = add gear(teeth: n_l1, module: ms, h: gh + 0.2) at {x: lay_x, y: 0, z: z_v + gh} spin 180 / n_l1
+  bore = cut cylinder(d: 8 + 2 * c, h: 30) at {x: lay_x, y: 0, z: 0}
+}
+
+part earth_wheel material PLA color "#e0b558" {
+  bevel = bevel_gear(teeth: n_bev, module: m, mate: n_knob, face: 8, backlash: bl) at {x: 0, y: 0, z: z_bev}
+  trim = intersect cone(43.1, 63.1, h: 10) at {x: 0, y: 0, z: z_bev}      // 45 degrees under the teeth: prints without support
+  hub = add cylinder(d: 28, h: 3.5) at {x: 0, y: 0, z: z_bev}
+  collar = add cone(41.5, 43.1, h: z_bev - z_e - gh) at {x: 0, y: 0, z: z_e + gh}
+  wheel = add gear(teeth: n_e, module: ms, h: gh, chamfer: 0.4, backlash: bl) at {x: 0, y: 0, z: z_e}
+  sleeve = add cylinder(d: es_d, h: z_arm_top - z_e) at {x: 0, y: 0, z: z_e}
+  bore = cut cylinder(d: vs_d + 2 * c, h: 80) at {x: 0, y: 0, z: 0}
+  key = cut box(20, 3, h: 7) at {x: 0, y: 0, z: z_arm}
+}
+
+
+part knob_pinion material PLA print: -y color "#b8742f" {
+  teeth = bevel_gear(teeth: n_knob, module: m, mate: n_bev, face: 8) at {x: 0, y: -y_pin, z: z_ax} along +y spin 180 / n_knob
+  hub = add cone(13, 19.8, h: 35 - y_pin) at {x: 0, y: -35, z: z_ax} along +y
+  socket = cut hex(af: 5.2 + 2 * f, h: 30) at {x: 0, y: -40, z: z_ax} along +y
+}
+
+part knob material PLA color "#7a1f1f" print: -y {
+  grip = cylinder(d: 30, h: 14) at {x: 0, y: -116, z: z_ax} along +y
+  flutes = cut cylinder(d: 5, h: 20) at {x: 16.4, y: -118, z: z_ax} along +y repeat 12 around grip.side
+  neck = add cylinder(d: 12, h: 102 - y_out - 0.3) at {x: 0, y: -102, z: z_ax} along +y
+  shaft = add cylinder(d: 8, h: 67) at {x: 0, y: -102, z: z_ax} along +y
+  tip = add hex(af: 5.2, h: 15) at {x: 0, y: -35, z: z_ax} along +y
+}
+
+part deck material PLA color "#e0b558" {
+  ring = gear(teeth: n_fix, module: 1, h: deck_t) at {x: 0, y: 0, z: z_deck}
+  open = cut cylinder(d: 118, h: 20) at {x: 0, y: 0, z: z_deck - 5}
+  hub = add cylinder(d: 24, h: deck_t) at {x: 0, y: 0, z: z_deck}
+  spokes = add box(54, 5, h: deck_t) at {x: 35, y: 0, z: z_deck} repeat 6 around z
+  bore = cut cylinder(d: es_d + 2 * c, h: 20) at {x: 0, y: 0, z: z_deck - 5}
+  screws = cut hole(M3 countersunk) on ring.top at circle(3, d: 130, start: 90) through
+  lead = cut cone(es_d + 2 * c + 1.2, es_d + 2 * c, h: 0.6) at {x: 0, y: 0, z: z_deck}
+}
+
+part earth_arm material PLA color "#c9ccd1" {
+  hub = cylinder(d: 22, h: 6) at {x: 0, y: 0, z: z_arm}
+  bar = add box(r_earth, 8, h: 4) at {x: r_earth / 2, y: 0, z: z_arm}
+  boss = add cylinder(d: 13, h: 6) at {x: r_earth, y: 0, z: z_arm}
+  socket = cut cylinder(d: es_d + 2 * f, h: 10) at {x: 0, y: 0, z: z_arm - 1}
+  key = add box(16, 2.8, h: 6) at {x: 0, y: 0, z: z_arm}
+  clear = cut cylinder(d: vs_d + 2 * c, h: 10) at {x: 0, y: 0, z: z_arm - 1}
+  bore = cut cylinder(d: 6 + 2 * c, h: 10) at {x: r_earth, y: 0, z: z_arm - 1}
+  lead = chamfer edges(hub.bottom, [socket, key, clear, bore]) 0.4
+}
+
+part spindle material PLA color "#b8742f" {
+  pinion = gear(teeth: n_moon, module: 1, h: deck_t - 0.6, chamfer: 0.3, backlash: bl) at {x: r_earth, y: 0, z: z_deck + 0.6} spin 180 / n_moon
+  collar = add cylinder(d: 9, h: 0.7) at {x: r_earth, y: 0, z: z_deck + deck_t}
+  shaft = add cylinder(d: 6, h: z_arm_top - 0.6 - z_deck) at {x: r_earth, y: 0, z: z_deck + 0.6}
+  drive = add hex(af: 5, h: z_ball + 2 - z_arm_top) at {x: r_earth, y: 0, z: z_arm_top} 
+}
+
+part moon material PLA color "#d8d8d4" {
+  hub = cylinder(d: 11, h: 5) at {x: r_earth, y: 0, z: z_arm_top + 0.3}
+  bar = add box(r_moon, 5, h: 3) at {x: r_earth + r_moon / 2 * cos(a_moon), y: r_moon / 2 * sin(a_moon), z: z_arm_top + 0.3} spin a_moon
+  foot = add cylinder(d: 5, h: 3) at {x: r_earth + r_moon * cos(a_moon), y: r_moon * sin(a_moon), z: z_arm_top + 0.3}
+  stalk = add cylinder(d: 3, h: z_ball - z_arm_top - 0.3) at {x: r_earth + r_moon * cos(a_moon), y: r_moon * sin(a_moon), z: z_arm_top + 0.3}
+  neck = add cone(3, 5, h: 1.05) at {x: r_earth + r_moon * cos(a_moon), y: r_moon * sin(a_moon), z: z_ball - 2.87}
+  ball = add sphere(d: 6) at {x: r_earth + r_moon * cos(a_moon), y: r_moon * sin(a_moon), z: z_ball}
+  socket = cut hex(af: 5 + 2 * f, h: 10) at {x: r_earth, y: 0, z: z_arm_top - 1}
+  lead = chamfer edges(socket, hub.bottom) 0.4
+}
+
+part earth material PLA color "#2f6fb5" {
+  ball = sphere(d: 16) at {x: r_earth, y: 0, z: z_ball}
+  flat = cut box(20, 20, h: 10) at {x: r_earth, y: 0, z: z_ball - 15.7}
+  socket = cut hex(af: 5 + 2 * f, h: 12) at {x: r_earth, y: 0, z: z_ball - 10}
+  lead = chamfer edges(socket, flat.opening) 0.4
+}
+
+part venus_arm material PLA color "#c9ccd1" {
+  hub = cylinder(d: 17, h: 6) at {x: 0, y: 0, z: z_varm}
+  bar = add box(r_venus, 6, h: 4) at {x: r_venus / 2 * cos(a_venus), y: r_venus / 2 * sin(a_venus), z: z_varm} spin a_venus
+  foot = add cylinder(d: 8, h: 4) at {x: r_venus * cos(a_venus), y: r_venus * sin(a_venus), z: z_varm}
+  stalk = add cylinder(d: 4, h: z_ball + 1 - z_varm) at {x: r_venus * cos(a_venus), y: r_venus * sin(a_venus), z: z_varm}
+  socket = cut cylinder(d: vs_d + 2 * f, h: 10) at {x: 0, y: 0, z: z_varm - 1}
+  key = add box(12, 2.2, h: 6) at {x: 0, y: 0, z: z_varm}
+  clear = cut cylinder(d: post_d + 2 * c, h: 10) at {x: 0, y: 0, z: z_varm - 1}
+  lead = chamfer edges(hub.bottom, [socket, key, clear]) 0.3
+}
+
+part venus material PLA color "#e8c98a" {
+  ball = sphere(d: 11) at {x: r_venus * cos(a_venus), y: r_venus * sin(a_venus), z: z_ball}
+  flat = cut box(14, 14, h: 10) at {x: r_venus * cos(a_venus), y: r_venus * sin(a_venus), z: z_ball - 13.9}
+  socket = cut cylinder(d: 4 + 2 * f, h: 11) at {x: r_venus * cos(a_venus), y: r_venus * sin(a_venus), z: z_ball - 10}
+  lead = cut cone(5.4, 4.2, h: 0.6) at {x: r_venus * cos(a_venus), y: r_venus * sin(a_venus), z: z_ball - 3.9}
+}
+
+part sun material PLA color "#f6b21b" {
+  ball = sphere(d: 26) at {x: 0, y: 0, z: z_ball}
+  flat = cut box(30, 30, h: 10) at {x: 0, y: 0, z: z_ball - 19.2}
+  socket = cut cylinder(d: post_d + 0.1, h: 71 - z_ball + 20) at {x: 0, y: 0, z: z_ball - 20}
+  lead = cut cone(6.3, 5.1, h: 0.6) at {x: 0, y: 0, z: z_ball - 9.2}
+}
+
+assembly {
+  knob_pinion hinge -y at {x: 0, y: 0, z: z_ax} continuous "turn the knob anticlockwise: 3 turns is one year"
+  knob with knob_pinion
+  earth_wheel gear knob_pinion
+  earth_arm with earth_wheel
+  layshaft gear earth_wheel.wheel
+  venus_wheel gear layshaft.low
+  venus_arm with venus_wheel
+  venus with venus_wheel
+  spindle hinge +z at {x: r_earth, y: 0, z: 0} on earth_wheel follows earth_wheel ratio n_fix / n_moon
+  moon with spindle
+  earth with spindle
+}
+
+hardware M3x12 countersunk x3 at deck.screws "deck to pillars"
+hardware 5x70 dowel pin x1 at base.post_hole "centre post"
+
+check meshes(knob_pinion.teeth, earth_wheel.bevel)
+check meshes(earth_wheel.wheel, layshaft.high)
+check meshes(layshaft.low, venus_wheel.wheel)
+check meshes(spindle.pinion, deck.ring)
+check n_fix / n_moon == 12
+check (r_earth - r_moon - 3) - (r_venus + 5.5) >= 3    // Moon's inside sweep clears Venus's outside sweep
+check assembly_order()

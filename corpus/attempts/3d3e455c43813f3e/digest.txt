@@ -1,0 +1,114 @@
+servo_gripper: Parallel gripper for a 9 g micro servo: one horn gear drives two racks, 0 to 50 mm
+built in 372 ms, 9 parts, 3 errors, 4 warnings; 2 of 11 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 cover.rim, E0640 load, W0599 base.ear_pilots, W0731 base.ear_pilots, W0530 pinion, W0527 cover.screws (each with its fix under `problems` at the end)
+
+part servo (reference): 32.2 x 12.2 x 29.9 mm (x -10.7..21.5, y -6.1..6.1, z -18.4..11.5), 7,129.2 mm³, 21 faces, 2 holes or loops through
+  (6 features built; --detail servo lists them)
+
+part horn (reference): 33 x 7 x 4 mm (x -16.5..16.5, y -3.5..3.5, z 8.6..12.6), 287.6 mm³, 14 faces, 1 hole or loop through
+  (4 features built; --detail horn lists them)
+
+part base (PETG): 80.8 x 68 x 13.4 mm (x -40.4..40.4, y -34..34, z 0..13.4), 41,571.9 mm³, 68 faces, 3 holes or loops through
+  (9 more features built; --detail base lists them)
+
+part pinion (PETG): 38 x 38 x 7.6 mm (x -19..19, y -19..19, z 5.3..12.9), 3,797 mm³, 379 faces, 1 hole or loop through
+  (5 more features built; --detail pinion lists them)
+
+part carriage_r (PETG): 40.841 x 19 x 13.2 mm (x -32.987..7.854, y 12..31, z 4.8..18), 5,777.4 mm³, 69 faces
+  (4 more features built; --detail carriage_r lists them)
+
+part carriage_l (PETG): 40.841 x 19 x 13.2 mm (x -7.854..32.987, y -31..-12, z 4.8..18), 5,777.4 mm³, 69 faces
+  (4 more features built; --detail carriage_l lists them)
+
+part cover (PETG): 80.8 x 68 x 4 mm (x -40.4..40.4, y -34..34, z 13.4..17.4), 18,885.2 mm³, 31 faces, 9 holes or loops through
+  rim     chamfer                                           FAILED (see problems)
+  (5 more features built; --detail cover lists them)
+
+part finger_r (PETG): 16 x 36.5 x 58 mm (x -7..9, y -7..29.5, z 18..76), 9,323.4 mm³, 65 faces, 2 holes or loops through
+  (5 more features built; --detail finger_r lists them)
+
+part finger_l (PETG): 16 x 36.5 x 58 mm (x -9..7, y -29.5..7, z 18..76), 9,323.4 mm³, 65 faces, 2 holes or loops through
+  (5 more features built; --detail finger_l lists them)
+
+checks
+  skip  safety_factor(finger_r) >= 2  (nothing loads `finger_r`: add what pushes on it and what holds it, `load 20 N at finger_r.<feature>.top toward -z` and `fixed finger_r.<feature>.<face>`)  [C0303]
+  skip  safety_factor(finger_l) >= 2  (nothing loads `finger_l`: add what pushes on it and what holds it, `load 20 N at finger_l.<feature>.top toward -z` and `fixed finger_l.<feature>.<face>`)  [C0303]
+  skip  deflection(finger_r) <= 1 mm  (nothing loads `finger_r`: add what pushes on it and what holds it, `load 20 N at finger_r.<feature>.top toward -z` and `fixed finger_r.<feature>.<face>`)  [C0301]
+  pass  meshes(pinion.teeth, carriage_r.teeth)  (`pinion.teeth` meshes with `carriage_r.teeth`: pitch line 13 mm from the axis (pitch radius 13), 81.68 mm of travel per turn)  [C0150]
+  pass  meshes(pinion.teeth, carriage_l.teeth)  (`pinion.teeth` meshes with `carriage_l.teeth`: pitch line 13 mm from the axis (pitch radius 13), 81.68 mm of travel per turn)  [C0150]
+  pass  gap(finger_r, finger_l) <= 0.05  (gap(finger_r, finger_l) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(finger_r, finger_l)`, and the play where they should not touch with `clearance(finger_r, finger_l) >= …`)  [C0202]
+  FAIL  gap(finger_r, finger_l, pose: "pinion=max") >= opening - 0.1  (gap is 43.6 mm (43.566 mm) posed pinion=110.18, carriage_r=-25, carriage_l=-25 [tier: joints posed, closed loops solved])  [C0202]
+  pass  single_solid(base, pinion, carriage_r, carriage_l, cover, finger_r, finger_l)  [C0101]
+  FAIL  min_wall(base, pinion, carriage_r, carriage_l, cover) >= 1.4  (min_wall(base, pinion, carriage_r, carriage_l, cover) is 0.2 mm in `pinion` (thinnest of 5 parts; `base` 1.55 mm, `carriage_r` 2 mm, `carriage_l` 2 mm, `cover` 1.76 mm), between `disc.bottom` and `seat.floor` near (-12.2, 1.3, 11))  [C0201]
+  pass  assembly_order()  (1. start with `base`; 2. `carriage_l`: in from +z (8.6 mm along -z); 3. `carriage_r`: in from +z (13.2 mm along -z); 4. `pinion`: in from +z (12.7 mm along -z); 5. `horn`: in from +z (9.4 mm along -z); 6. `cover`: in from +z (4.6 mm along -z); 7. `finger_l`: in from +z (set straight on); 8. `finger_r`: in from +z (58 mm along -z); 9. `servo`: in from -z (11.5 mm along +z); 10. 2 x M3 through `finger_l.screws` into `carriage_l` (driver from +z, clear for 80 mm); 11. 2 x M3 through `finger_r.screws` into `carriage_r` (driver from +z, clear for 80 mm); 12. 6 x M3 through `cover.screws` into `base` (driver from +z, clear for 80 mm) (35 ms))  [C0111]
+  pass  fits_bed(base, cover, bed: size(220, 220, 250))  [C0102]
+note[N0311] mechanism: driven by `pinion` from 0° to 110.18°; `carriage_r` ranges -25 mm to 0 mm; `carriage_l` ranges -25 mm to 0 mm; `carriage_r` meshes with … [more: --detail N0311]
+note[N0300] motion: `pinion` hinge about -z through (0, 0, 0), 0..110.184° (with `carriage_r` following at -0.23x, `carriage_l` following at -0.23x): moves … [more: --detail N0300]
+note[N0200] screws: M3 through `cover.screws` x6 first bite into `base` 4 mm below the hole's face
+note[N0200] screws: M3 through `finger_r.screws` x2 first bite into `carriage_r` 6 mm below the hole's face
+note[N0200] screws: M3 through `finger_l.screws` x2 first bite into `carriage_l` 6 mm below the hole's face
+note[N0112] outline: `base` front fills 100% of its hull, 6.13 wide per tall, no notches, 0 holes; right fills 100% of its hull, 5.11 wide per tall, no … [more: --detail N0112]
+note[N0112] outline: `cover` front fills 100% of its hull, 18.40 wide per tall, no notches, 0 holes; right fills 100% of its hull, 18.40 wide per tall, no … [more: --detail N0112]
+note[N0112] outline: `finger_r` front fills 75% of its hull, 0.27 wide per tall, 1 notch (bottom-left 25% of the hull, 48% deep), 0 holes; right fills 67% of … [more: --detail N0112]
+note[N0201] hardware: 2x M2x6 socket head screw at `base.ear_pilots`: length not checked (`base.ear_pilots` is a plain d1.6 hole, narrower than an M2; cut it … [more: --detail N0201]
+note[N0201] hardware: 6x M3x12 countersunk at `cover.screws`: 12 mm long from the face (head sunk in); thread 8 mm into `base`
+note[N0201] hardware: 2x M3x16 socket at `finger_r.screws`: 16 mm long from under the head; thread 10 mm into `carriage_r`
+note[N0201] hardware: 2x M3x16 socket at `finger_l.screws`: 16 mm long from under the head; thread 10 mm into `carriage_l`
+note[N0202] bill of materials: make base (52.8 g PETG, 41.6 cm³), pinion (4.8 g PETG, 3.8 cm³), carriage_r (7.3 g PETG, 5.8 cm³), carriage_l (7.3 g PETG, 5.8 … [more: --detail N0202]
+note[N0110] gaps between parts: `servo` touches `base` in 2 places: [x -10.7..-6.8, y -6.1..6.1, z 0], [x 17.6..21.5, y -6.1..6.1, z 0]; `servo` to `pinion` … [more: --detail N0110]
+note[N0650] gears: `pinion.teeth` spur gear 26 teeth, module 1, pressure 20 deg: pitch d 26, tip d 28, root d 23.5, base d 24.43
+note[N0650] gears: `carriage_r.teeth` rack, 13 teeth of module 1 (3.14 mm pitch), pressure 20 deg, 40.84 mm long: its pitch line runs along its x through the … [more: --detail N0650]
+note[N0650] gears: `carriage_l.teeth` rack, 13 teeth of module 1 (3.14 mm pitch), pressure 20 deg, 40.84 mm long: its pitch line runs along its x through the … [more: --detail N0650]
+note[N0604] print: `base` lies on its -z side as modelled: 80.8 x 68 x 13.4 mm, 4904.9 mm² on the bed; needs no support; bridges `mounts.floor[1]` 2.5 mm, … [more: --detail N0604]
+note[N0604] print: `pinion` lies on its +z side (`print: +z`): 38 x 38 x 7.6 mm, 952.6 mm² on the bed; needs no support; bridges `seat.floor` 5.7 mm, `seat.floor` 5.7 mm (within the 10 mm it spans)
+note[N0604] print: `carriage_r` lies on its -z side as modelled: 40.8 x 19 x 13.2 mm, 732.7 mm² on the bed; needs no support
+note[N0604] print: `carriage_l` lies on its -z side as modelled: 40.8 x 19 x 13.2 mm, 732.7 mm² on the bed; needs no support
+note[N0604] print: `cover` lies on its -z side as modelled: 80.8 x 68 x 4 mm, 4743.8 mm² on the bed; needs no support
+note[N0604] print: `finger_r` lies on its +x side (`print: +x`): 36.5 x 58 x 16 mm, 1009.7 mm² on the bed; needs no support
+note[N0604] print: `finger_l` lies on its -x side (`print: -x`): 36.5 x 58 x 16 mm, 1009.7 mm² on the bed; needs no support
+note[N0602] material: `base` PETG 52.8 g solid, about 24.3 g printed, 7.96 m of filament; `pinion` PETG 4.8 g solid, about 4.1 g printed, 1.36 m of filament; … [more: --detail N0602]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 1 fail); each says which tier answered it
+note[N0703] balance: `pinion` with `horn` (5.179 g) turns about the z axis through (0, 0, 0): centre of mass (0, 0, 10.3) at 0 mm from the axis, inertia 761 g·mm² about it
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 35 pairs of parts for overlap (0 overlap); 3 joints … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 4 supports
+    fixed carriage_r.rail on `carriage_r` (1,800.9 mm², 6 faces, facing -z tilted 32.5° toward +y)
+    fixed carriage_l.rail on `carriage_l` (1,800.9 mm², 6 faces, facing -z tilted 32.5° toward -y)
+    fixed finger_r.foot.bottom on `finger_r` (439.8 mm², 1 face, facing -z)
+    fixed finger_l.foot.bottom on `finger_l` (439.8 mm², 1 face, facing -z)
+
+problems
+error[E0520] cover.rim: a chamfer of 0.8 mm does not fit on the edge between body.top and screws.countersink[1]: it would reach past the edge of body.top near (40.78, 28.73, 17.40)
+  --> design.weave:95:3
+   |  rim    = chamfer body.top.edges 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `rim    = chamfer body.top.edges 0.4` (tried: it builds): the largest of 0.6, 0.4, 0.25 that does. Or: use a smaller chamfer
+   = kernel: chamfer, blend-trace (reaches-past): body.top (plane), screws.countersink[1] (cone); size 0.8; at (40.783, 28.726, 17.4)
+error[E0640] `load` acts `on` faces or `at` a point, not both
+  --> design.weave:133:14
+   |  load 12 N at {x: 0, y: 0, z: tip_z - 5} on finger_r toward +x
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: keep one
+error[E0640] `load` acts `on` faces or `at` a point, not both
+  --> design.weave:134:14
+   |  load 12 N at {x: 0, y: 0, z: tip_z - 5} on finger_l toward -x
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: keep one
+warning[W0599] the design is a figure (`base.ear_pilots`, `pinion.teeth`, `cover.eye`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:61:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0731] base.ear_pilots: `ear_pilots` breaks into the wall of `well` (the hole on the axis of the `pinion` hinge "servo turns: fingers open") near (19.5, 0.8, 4.8): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:61:3
+   = fix: move or shrink `ear_pilots` to stay 1 mm or more clear of `well` (the least change: its y high side from 0.8 to -12.7 or less): `ear_pilots` spans x -9.4..20.2, y -0.8..0.8, z 0..4.8, `well` x -19.5..19.5, y -11.7..11.7, z 4.8..13.4
+warning[W0530] `pinion` has a wall 0.2 mm thick between `disc.bottom` and `seat.floor` near (-12.2, 1.3, 11) (24 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:67:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0527] cover.screws: only 0.35 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (40.2, 28, 17.4)
+  --> design.weave:94:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+summarised: the full digest is 23355 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 4 warnings; 2 of 11 checks FAILED; first error[E0520] cover.rim; fix: `rim    = chamfer body.top.edges 0.4` (tried: it builds): the largest of 0.6, 0.4, 0.25 that does. Or: use a smaller chamfer; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 77 ms)

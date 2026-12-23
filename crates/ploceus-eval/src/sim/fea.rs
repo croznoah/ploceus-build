@@ -467,7 +467,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         loads.push(Load::gravity([a.x, a.y, a.z]));
     }
     if loads.is_empty() {
-        return Err(Failed::Msg(format!("nothing loads `{}` in case {}", pm.name, case.name)));
+        return Err(Failed::Msg(if skipped.is_empty() {
+            format!("nothing loads `{}` in case {}", pm.name, case.name)
+        } else {
+            format!("{}: write it as a force where it is passed on, the torque over the radius (`load 70 N at {{…}} on {} toward -x`)", skipped.join("; "), pm.name)
+        }));
     }
     let m = &mat.m;
     let density = m.density * 1000.0;

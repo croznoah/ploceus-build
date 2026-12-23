@@ -15,9 +15,10 @@ const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["joint"];
 /// Words that start a clause only in an `assembly` line: the joints beyond hinge and slide
-/// (`ball`, `screw … lead 1.5`, `gear pinion`, `belt pulley`, `cam camshaft`, `roller: 4`) and
+/// (`ball`, `screw … lead 1.5`, `gear pinion`, `belt pulley`, `cam camshaft`, `roller: 4`,
+/// `continuous`) and
 /// the mates (`mate lid.rim to base.rim`, `align pcb.mount to box.pilots`).
-pub const ASSEMBLY_WORDS: &[&str] = &["ball", "screw", "lead", "gear", "belt", "cam", "roller", "mate"];
+pub const ASSEMBLY_WORDS: &[&str] = &["ball", "screw", "lead", "gear", "belt", "cam", "roller", "mate", "continuous"];
 
 pub fn parse(src: &str) -> (File, Vec<Diag>) {
     parse_at(src, 0)
@@ -359,7 +360,18 @@ impl Parser {
             self.bump();
             let r = self.expr()?;
             match r.kind {
-                ExprKind::Range { lo, hi } => Some((*lo, *hi)),
+                ExprKind::Range { lo, hi } => {
+                    let (mut lo, mut hi) = (*lo, *hi);
+                    // `80 deg in 60..90`: plain numbers are in the unit the value is written in.
+                    if let ExprKind::Num { unit: Some(u), .. } = &value.kind
+                        && plain(&lo)
+                        && plain(&hi)
+                    {
+                        in_unit(&mut lo, u);
+                        in_unit(&mut hi, u);
+                    }
+                    Some((lo, hi))
+                }
                 _ => return Err(Diag::error("E0104", "a parameter range is written lo..hi", r.span).fix("e.g. `in 2..6`")),
             }
         } else {
@@ -855,7 +867,8 @@ impl Parser {
                 out.push(Clause { kw, value: Some(Expr { kind: ExprKind::Words(vec![w]), span }) });
                 continue;
             }
-            let value = if self.at_line_end() || (self.at_clause_word() && !self.at_name_after(&kw.name)) || matches!(self.peek(), Tok::Str(_)) {
+            // `continuous` takes nothing after it.
+            let value = if kw.name == "continuous" || self.at_line_end() || (self.at_clause_word() && !self.at_name_after(&kw.name)) || matches!(self.peek(), Tok::Str(_)) {
                 None
             } else {
                 let first = self.expr()?;
@@ -1515,6 +1528,23 @@ fn describe(t: &Tok) -> String {
         Tok::Newline { .. } => "end of line".into(),
         Tok::Sym(s) => format!("`{s}`"),
         Tok::Eof => "end of file".into(),
+    }
+}
+
+/// A number with no unit written (`60`, `-5`).
+fn plain(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Num { unit, .. } => unit.is_none(),
+        ExprKind::Neg(x) => plain(x),
+        _ => false,
+    }
+}
+
+fn in_unit(e: &mut Expr, u: &str) {
+    match &mut e.kind {
+        ExprKind::Num { unit, .. } => *unit = Some(u.to_string()),
+        ExprKind::Neg(x) => in_unit(x, u),
+        _ => {}
     }
 }
 

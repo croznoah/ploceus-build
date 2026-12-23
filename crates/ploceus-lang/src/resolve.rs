@@ -255,6 +255,7 @@ fn check_expr(
             let known = values.contains_key(n)
                 || globals.contains_key(n)
                 || BUILTINS.contains(&n.as_str())
+                || n == "PI"
                 || features.is_some_and(|f| f.iter().any(|x| x == n));
             if !known {
                 let mut cands: Vec<&str> = values.keys().map(String::as_str).collect();
@@ -321,6 +322,7 @@ fn unknown<'a>(name: &str, span: Span, cands: impl Iterator<Item = &'a str>) -> 
     let d = Diag::error("E0206", format!("unknown name `{name}`"), span);
     match suggest(name, cands) {
         Some(s) => d.fix(format!("did you mean `{s}`?")),
+        None if matches!(name, "inf" | "infinity" | "infinite" | "endless") => d.fix("for a hinge that turns round and round, write `continuous` in place of its `range`: `axle hinge +y at {…} continuous`"),
         None => d.fix(format!("define it first with `param {name} = …` or `let {name} = …`")),
     }
 }

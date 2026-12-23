@@ -500,7 +500,7 @@ impl Ev {
         }
         match n {
             "x" | "y" | "z" => return Ok(Value::Dir(format!("+{n}"))),
-            "pi" => return Ok(Value::Num(PI, Some(Dim::NONE))),
+            "pi" | "PI" => return Ok(Value::Num(PI, Some(Dim::NONE))),
             // The printer's material: `material.yield`, `material.softening`.
             "material" => return crate::matprops::design_material(s),
             "std" => {
@@ -598,7 +598,12 @@ impl Ev {
                     let names: Vec<String> = roles.iter().map(|r| format!("{name}.{r}")).collect();
                     return Err(err("E0308", format!("`{name}.{pre}` has no face `{f}`"), s).with_fix(&format!("its faces are: {}", names.join(", "))));
                 }
-                return Err(err("E0308", format!("face `{name}.{}` has no `.{f}`", roles.join(",")), s));
+                let e = err("E0308", format!("face `{name}.{}` has no `.{f}`", roles.join(",")), s);
+                return Err(if matches!(f, "outer" | "outside" | "outline" | "edge" | "rim" | "perimeter") {
+                    e.with_fix(&format!("the edges round it are `{name}.{}.edges`", roles.join(",")))
+                } else {
+                    e
+                });
             }
             Value::Part(i) => {
                 let p = &self.parts[i];
@@ -1130,6 +1135,10 @@ impl Ev {
                 cands.extend(crate::sculpt::NAMES);
                 cands.extend(crate::texture::NAMES);
                 cands.extend(crate::mech::NAMES);
+                if crate::checks::MEASURES.contains(&n) {
+                    return Err(Fail::D(Diag::error("E0316", format!("`{n}(…)` is a measure: a check compares one measure with a value, and they cannot be added, subtracted or used in a `let`"), ns)
+                        .fix(format!("one `check` line for each, against a number worked out from the params: `check {n}(…) >= …`"))));
+                }
                 let d = Diag::error("E0316", format!("unknown shape or function `{n}`"), ns);
                 // Words from other CAD tools, said the way this language says them.
                 let other = match n {
@@ -2228,5 +2237,31 @@ fn screw_hole(words: &[String]) -> Option<(f64, String, Option<Head>)> {
         Some((clear, format!(" ({size} clearance)"), None))
     } else {
         None
+    }
+}
+
+impl Ev {
+    /// A `let` with an error of its own has no value, and every line that uses it fails for
+    /// that alone: those go, and the cause says how many wait on it.
+    pub(crate) fn only_the_cause(&mut self) {
+        if self.valueless.is_empty() {
+            return;
+        }
+        let dead = |d: &Diag, names: &[String]| {
+            names.iter().position(|n| match d.code {
+                "E0206" => d.message.starts_with(&format!("unknown name `{n}`")),
+                "E0323" => d.message.ends_with(&format!("got the words `{n}`")),
+                _ => false,
+            })
+        };
+        let names = std::mem::take(&mut self.valueless);
+        let before = self.diags.len();
+        self.diags.retain(|d| dead(d, &names).is_none());
+        let gone = before - self.diags.len();
+        if gone > 0
+            && let Some(first) = self.diags.iter_mut().filter(|d| d.severity == ploceus_lang::Severity::Error).min_by_key(|d| d.span.start)
+        {
+            first.message += &format!(" ({gone} more line{} wait{} on this)", if gone == 1 { "" } else { "s" }, if gone == 1 { "s" } else { "" });
+        }
     }
 }

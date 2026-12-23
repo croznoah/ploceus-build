@@ -1,0 +1,109 @@
+enus_idler.g` meshes with `venus_lay.g`: centre distance 23 mm (standard 23), contact ratio 1.57, backlash about 0.2 mm, ratio 32:14)  [C0150]
+  skip  meshes(venus_lay.y, venus_wheel.g)  (one of the gears did not build)  [C0150]
+  pass  fits_bed(base, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(carrier, bed: size(220, 220, 250))  [C0102]
+  FAIL  min_wall(moon_gear) >= 1.4  (min_wall(moon_gear) is 1.382 mm, across `g.flank` near (78.3, 5.6, 28.4))  [C0201]
+  pass  single_solid(base)  [C0101]
+  FAIL  single_solid(carrier)  (carrier has 6 solids)  [C0101]
+note[N0311] mechanism: driven by `knob` from 0° to 360°, round and round; `carrier` meshes with it at 1 times its motion (the same way round); `moon_wheel` … [more: --detail N0311]
+note[N0300] motion: `knob` hinge about +z through (0, -114, 0), 0..360°: see W0570
+note[N0202] bill of materials: make base (134.9 g PLA, 108.8 cm³), knob (26.1 g PLA, 21 cm³), carrier (5.2 g PLA, 4.2 cm³), still_gear (18.9 g PLA, 15.3 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `base` touches `knob` over x -22..22, y -136..-92, z 9; `base` touches `still_gear` over x -6..6, y -6..6, z 18; `base` to … [more: --detail N0110]
+note[N0650] gears: `knob.g` spur gear 38 teeth, module 1.5, pressure 20 deg: pitch d 57, tip d 60, root d 53.25, base d 53.56
+note[N0650] gears: `still_gear.g` spur gear 56 teeth, module 1, pressure 20 deg: pitch d 56, tip d 58, root d 53.5, base d 52.62
+note[N0650] gears: `moon_wheel.a` spur gear 14 teeth, module 1, pressure 20 deg: pitch d 14, tip d 16, root d 11.5, base d 13.16; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `moon_wheel.g` spur gear 42 teeth, module 1, pressure 20 deg: pitch d 42, tip d 44, root d 39.5, base d 39.47
+note[N0650] gears: `moon_idler.g` spur gear 14 teeth, module 1, pressure 20 deg: pitch d 14, tip d 16, root d 11.5, base d 13.16; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `moon_gear.g` spur gear 14 teeth, module 1, pressure 20 deg: pitch d 14, tip d 16, root d 11.5, base d 13.16; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `venus_idler.g` spur gear 14 teeth, module 1, pressure 20 deg: pitch d 14, tip d 16, root d 11.5, base d 13.16; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `venus_lay.g` spur gear 32 teeth, module 1, pressure 20 deg: pitch d 32, tip d 34, root d 29.5, base d 30.07
+note[N0650] gears: `venus_lay.y` spur gear 25 teeth, module 1, pressure 20 deg: pitch d 25, tip d 27, root d 22.5, base d 23.49
+note[N0610] print: `sun` (191.2 mm²), `earth` (66.1 mm²), `moon` (15 mm²), `venus` (22 mm²) have no `print:`, so they are judged lying as modelled (-z down), … [more: --detail N0610]
+note[N0604] print: `base` lies on its -z side as modelled: 124 x 208 x 57 mm, 15999.7 mm² on the bed; needs no support
+note[N0604] print: `knob` lies on its -z side as modelled: 59.9 x 60 x 21 mm, 2280.1 mm² on the bed; needs no support; bridges `b.opening` 10.4 mm (within the 15 mm it spans)
+note[N0604] print: `carrier` lies on its -z side as modelled: 133.5 x 31.5 x 42 mm, 691.6 mm² on the bed; needs no support
+note[N0604] print: `still_gear` lies on its -z side as modelled: 58 x 58 x 13.2 mm, 2239.1 mm² on the bed; needs no support
+note[N0604] print: `moon_wheel` lies on its +z side (`print: +z`): 44 x 43.9 x 12 mm, 1341.1 mm² on the bed; needs no support
+note[N0604] print: `moon_idler` lies on its -z side as modelled: 15.7 x 16 x 5 mm, 94.5 mm² on the bed; needs no support
+note[N0604] print: `moon_gear` lies on its -z side as modelled: 16 x 15.7 x 11 mm, 94.5 mm² on the bed; needs no support
+note[N0604] print: `moon_arm` lies on its -z side as modelled: 15 x 27 x 26.4 mm, 172 mm² on the bed; needs no support
+note[N0604] print: `venus_idler` lies on its -z side as modelled: 16 x 15.9 x 6 mm, 94.5 mm² on the bed; needs no support
+note[N0604] print: `venus_lay` lies on its -z side as modelled: 34 x 34 x 19 mm, 700.5 mm² on the bed; needs no support
+note[N0604] print: `venus_wheel` lies on its -z side as modelled: 16.2 x 14 x 6 mm, 169.7 mm² on the bed; needs no support
+note[N0604] print: `venus_arm` lies on its -z side as modelled: 22 x 64.9 x 19 mm, 505 mm² on the bed; needs no support
+note[N0604] print: `sun` lies on its -z side as modelled: 25.9 x 26 x 24.5 mm, 62.9 mm² on the bed; needs support under 1 face (191.2 mm²): `ball.side` … [more: --detail N0604]
+note[N0604] print: `earth` lies on its -z side as modelled: 15 x 14.9 x 14.2 mm, 14.6 mm² on the bed; needs support under 1 face (66.1 mm²): `ball.side` … [more: --detail N0604]
+note[N0604] print: `moon` lies on its -z side as modelled: 7.9 x 7.9 x 7.4 mm, 6 mm² on the bed; needs support under 1 face (15 mm²): `ball.side` overhangs at … [more: --detail N0604]
+note[N0604] print: `venus` lies on its -z side as modelled: 9.4 x 9.4 x 8.8 mm, 12.6 mm² on the bed; needs support under 1 face (22 mm²): `ball.side` overhangs … [more: --detail N0604]
+note[N0602] material: `base` PLA 134.9 g solid, about 55.1 g printed, 18.47 m of filament; `knob` PLA 26.1 g solid, about 12 g printed, 4.02 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `base`, `knob`, `still_gear`, `moon_wheel`, … [more: --detail N0603]
+note[N0702] water: `base` holds 17.56 ml in 2 basin(s), 17.56 ml left after draining: basin 1 on `base.foot.top`: 2.84 ml, 3 mm deep, lowest at (-3.9, -131.1, … [more: --detail N0702]
+note[N0703] balance: `knob` (26.091 g) turns about the z axis through (0, -114, 0): centre of mass (0, -114, 15.3) at 0 mm from the axis, inertia 8226 g·mm² about it; it spins: unbalance 0 g·mm (balanced)
+note[N0703] balance: `carrier` with `earth`, `moon_wheel`, `moon_idler`, `moon_gear`, `moon_arm`, `moon`, `venus_idler`, `venus_lay` (34.689 g) turns about the … [more: --detail N0703]
+note[N0703] balance: `moon_wheel` (9.38 g) turns about the z axis through (35, 0, 0): centre of mass (35, 0, 26.8) at 0 mm from the axis, inertia 1881 g·mm² about it; it spins: unbalance 0 g·mm (balanced)
+note[N0703] balance: `moon_idler` (0.752 g) turns about the z axis through (63, 0, 0): centre of mass (63, 0, 27.5) at 0 mm from the axis, inertia 22 g·mm² about it; it spins: unbalance 0 g·mm (balanced)
+note[N0703] balance: `moon_gear` with `moon_arm`, `moon` (2.608 g) turns about the z axis through (77, 0, 0): centre of mass (77, 5.6, 35.3) at 5.6 mm from the … [more: --detail N0703]
+note[N0703] balance: `venus_idler` (0.904 g) turns about the z axis through (-31.1, 16.1, 0): centre of mass (-31.1, 16.1, 21) at 0 mm from the axis, inertia 26 g·mm² about it; it spins: unbalance 0 g·mm (balanced)
+note[N0703] balance: `venus_lay` (13.821 g) turns about the z axis through (-47.5, 0, 0): centre of mass (-47.5, 0, 26.4) at 0 mm from the axis, inertia 1464 g·mm² about it; it spins: unbalance 0 g·mm (balanced)
+note[N0703] balance: `venus_wheel` with `venus_arm`, `venus` (4.495 g) turns about the z axis through (0, 0, 0): centre of mass (0, 18.7, 42.2) at 18.7 mm from … [more: --detail N0703]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 120 pairs of parts for overlap (2 overlap); 8 joints … [more: --detail N0100]
+
+problems
+error[E0520] carrier.g: a chamfer of 0.4 mm round the gear's bottom outline: the drafted corner could not be fitted
+  --> design.weave:60:3
+   |  g    = gear(teeth: n_earth, module: mb, h: 6, backlash: play, chamfer: 0.4) at {x: 0, y: 0, z: 9}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer (two or three layers: 0.4 mm)
+   = downstream: skipped `carrier.win1`, `carrier.win2`, `carrier.win3`, `carrier.win4`, `carrier.win5`, `carrier.win6`, `carrier.b`; everything else was built, so fixing this line is the whole fix for them
+error[E0520] venus_wheel.g: a chamfer of 0.3 mm round the gear's bottom outline: the drafted corner could not be fitted
+  --> design.weave:121:3
+   |  g   = gear(teeth: n_v, module: 1, h: 5, backlash: play, chamfer: 0.3) at {x: 0, y: 0, z: 31.5} spin 180/n_v
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller chamfer (two or three layers: 0.4 mm)
+   = downstream: skipped `venus_wheel.win`, `venus_wheel.b`; everything else was built, so fixing this line is the whole fix for them
+error[E0713] carrier: `carrier` is not made with a gear shape, so its teeth are not known
+  --> design.weave:158:3
+   |  carrier     hinge +z at {x: 0, y: 0} gear knob
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it with `gear(teeth: …, module: …)` (or `ring_gear`, `bevel_gear`, `rack`, `worm`), or give the ratio: `carrier gear knob ratio -0.5`
+error[E0576] `base` does not move, so `still_gear` has nothing to move with
+  --> design.weave:159:3
+   |  still_gear  with base
+   |  ^^^^^^^^^^^^^^^^^^^^^
+   = fix: delete this line: `still_gear with base` (not tried in time, so build it to check) (a part without a joint stands still with the frame, so `still_gear` stays where it is); only if `base` is meant to move, give it a joint line: `base slide +z range [0, 40]`
+error[E0576] `base` does not move, so `sun` has nothing to move with
+  --> design.weave:171:3
+   |  sun         with base
+   |  ^^^^^^^^^^^^^^^^^^^^^
+   = fix: delete this line: `sun with base` (not tried in time, so build it to check) (a part without a joint stands still with the frame, so `sun` stays where it is); only if `base` is meant to move, give it a joint line: `base slide +z range [0, 40]`
+warning[W0755] 8 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `knob` (0.2 mm from `base`), `moon_wheel` (0.1 mm from `moon_idler`), `moon_arm` (0.08 mm from `moon_gear`), `venus_arm` (0.08 mm from `venus_wheel`), `sun` (0.08 mm from `base`), `earth` (0.08 mm from `carrier`), `moon` (0.08 mm from `moon_arm`), `venus` (0.08 mm from `venus_arm`)
+  --> design.weave:52:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(g.bottom, b) 0.4` in `knob`; `chamfer: 0.3` in `g = gear(…)` in `moon_wheel`; `foot = chamfer edges(ring.bottom, b) 0.4` in `moon_arm`, `venus_arm`; `foot = chamfer edges(flat.opening, b) 0.4` in `sun`, `earth`, `moon`, `venus`
+warning[W0520] parts `base` and `carrier` overlap: 282.743 mm³ of both, within x -6..6, y -6..6, z 15..17.5
+  --> design.weave:59:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0520] parts `base` and `venus_wheel` overlap: 301.593 mm³ of both, within x -4..4, y -4..4, z 36.5..42.5
+  --> design.weave:120:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0751] sun: `sun` lying on its -z side needs support under 191.2 mm²: `ball.side` overhangs at 61 deg from upright (45 prints), 191.2 mm² at [x -9..9.5, y -9.6..10, z 45.5..48.9]
+  --> design.weave:135:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] earth: `earth` lying on its -z side needs support under 66.1 mm²: `ball.side` overhangs at 63 deg from upright (45 prints), 66.1 mm² at [x 71.1..82.8, y -5.3..5.8, z 50.3..52.5]
+  --> design.weave:140:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0754] earth: `earth` lying on its -z side stands 14.2 mm tall on 18.3 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:140:6
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0751] moon: `moon` lying on its -z side needs support under 15 mm²: `ball.side` overhangs at 58 deg from upright (45 prints), 15 mm² at [x 74..80, y 13.1..19.2, z 53.6..54.7]
+  --> design.weave:145:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0754] moon: `moon` lying on its -z side stands 7.4 mm tall on 7.8 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:145:6
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0751] venus: `venus` lying on its -z side needs support under 22 mm²: `ball.side` overhangs at 56 deg from upright (45 prints), 22 mm² at [x -3.6..3.6, y 46.3..53.7, z 53..54.1]
+warning[W0754] venus: `venus` lying on its -z side stands 8.8 mm tall on 14.8 mm² of bed: too small a foot to stay stuck down
+warning[W0570] knob: `carrier`, which `knob` moves, runs into `base` all the way round (282.74 mm³ at most): `carrier.hub` against `base.post` within [x -6..6, y -5.91..5.91, z … [more: --detail knob]
+summarised: the full digest is 32834 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 5 errors, 11 warnings; 2 of 12 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] carrier.g; fix: use a smaller chamfer (two or three layers: 0.4 mm); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 107 ms)

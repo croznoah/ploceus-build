@@ -1,0 +1,9 @@
+built in 471 ms, 8 parts, 1 error, 2 warnings (3 accepted); 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  skip  safety_factor(crank) >= 2  (nothing holds `crank` where it is loaded: add the faces it is held by, `fixed crank.<feature>.<face>`)  [C0303]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+error[E0641] `crank.drive.sides`: `crank.drive` has no face `sides`
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+end: 1 error, 2 warnings; 6 checks pass; first error[E0641] crank.drive.sides; fix: its faces are: crank.drive.bottom, crank.drive.side(+z), crank.drive.side(-z), crank.drive.side(1), crank.drive.side(3), crank.drive.side(4), crank.drive.side(6…; all of them, with fixes, under `problems` above
+real	0m0.481s
+user	0m2.080s

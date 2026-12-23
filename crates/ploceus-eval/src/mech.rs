@@ -208,6 +208,10 @@ pub enum MechSpec {
     Infill(InfillSpec),
 }
 
+/// The gear a component makes with its first line, in the component's own frame: a part that
+/// uses the component has that gear.
+pub type GearIn = (Arc<MechSpec>, Frame);
+
 /// One placed mechanism component of a part: what it is, where (its frame as placed: z out of
 /// the face it is on), and the line that made it.
 #[derive(Clone, Debug)]
@@ -1443,8 +1447,18 @@ fn pin_facts(ev: &Ev, pm: &PartModel, out: &mut Vec<crate::Note>, diags: &mut Ve
 // ---------------------------------------------------------------------------------------
 // `check meshes(a.g, b.g)`
 
+/// Every gear of a part: its feature's name, what it is and where it was placed.
+pub(crate) fn gears_of(ev: &Ev, part: usize) -> Vec<(String, GearSpec, Frame)> {
+    let Some(pm) = ev.parts.get(part) else { return Vec::new() };
+    pm.features.iter().filter(|f| f.status == crate::Status::Ok).filter_map(|f| gear_at(ev, part, &f.name).map(|(g, fr, _)| (f.name.to_string(), g, fr))).collect()
+}
+
 fn gear_at(ev: &Ev, part: usize, feat: &str) -> Option<(GearSpec, Frame, String)> {
-    let pm = ev.parts.get(part)?;
+    gear_in(ev.parts.get(part)?, feat)
+}
+
+/// The gear `feat` of a part or a component is.
+pub(crate) fn gear_in(pm: &PartModel, feat: &str) -> Option<(GearSpec, Frame, String)> {
     let path = format!("{}.{feat}", pm.name);
     if let Some(r) = pm.mechs.iter().find(|r| r.feature == feat)
         && let MechSpec::Gear(g) = r.spec.as_ref()
@@ -1456,6 +1470,16 @@ fn gear_at(ev: &Ev, part: usize, feat: &str) -> Option<(GearSpec, Frame, String)
     let fr = pm.feats.iter().find(|x| x.name == feat)?.instances.first()?.frame;
     let h = f.extent.map(|(lo, hi)| (hi - lo).dot(fr.z).abs()).unwrap_or(0.0);
     Some((GearSpec { h, ..g }, fr, path))
+}
+
+/// How far the second of two gears is turned from sitting in the first's gaps, where
+/// `check meshes` says a tooth meets a tooth (degrees to turn it).
+pub(crate) fn phase_off(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Option<f64> {
+    let (ok, why) = check_meshes(ev, a, b).ok()?;
+    if ok || !why.contains("meets a tooth of") {
+        return None;
+    }
+    why.split("(`spin ").nth(1)?.split('`').next()?.parse().ok()
 }
 
 /// `check meshes(a.g, b.g)`: the two gears named.
@@ -1703,10 +1727,35 @@ pub(crate) fn check_meshes(ev: &Ev, a: (usize, &str), b: (usize, &str)) -> Resul
                 }
                 if best.0 < 0.05 {
                     bad.push(format!("tooth meets tooth: the two share about {} mm³ where they mesh; turn `{p1}` {} deg about its axis (`spin {}` on its line, added to any spin it has)", t1(v), t2(deg), t2(deg)));
+                } else if let Some(what) = crate::motion::beside_teeth(ev, a, b) {
+                    // Turning does not clear it because it is not the teeth that meet.
+                    bad.push(format!("they run into each other beside their teeth, about {} mm³ however `{p1}` is turned: {what}; make that smaller or move it back, clear of the other's teeth", t1(v)));
                 } else {
                     bad.push(format!("the teeth share about {} mm³ however `{p1}` is turned (at least {} mm³): check the centre distance and the face widths", t1(v), t1(best.0)));
                 }
             }
+        }
+    }
+    // The teeth as they are now, after every later feature: turned half a tooth on its own, a
+    // gear in mesh runs into the other. One that does not has lost its teeth, or does not reach.
+    if bad.is_empty()
+        && a.0 != b.0
+        && let (Some(ba), Some(bb)) = (&ev.parts[a.0].body, &ev.parts[b.0].body)
+    {
+        let mp = ploceus_kernel::MeshParams { chord_tol: 0.01, max_angle: 0.2 };
+        let bvh = |b: &ploceus_kernel::Body| crate::checks::cached_bvh(b, crate::reads::body_key(b), &mp);
+        let (first, second) = if swap { (bb, ba) } else { (ba, bb) };
+        let (ta, tb) = (bvh(first), bvh(second));
+        let half = TAU / g1.teeth.max(1) as f64 / 2.0;
+        let turned = |ang: f64| {
+            let (s, c) = ang.dsin_cos();
+            let turn = Frame { x: f1.x * c + f1.y * s, y: f1.y * c - f1.x * s, ..f1 };
+            // Where a point of the part goes when `f1` turns to `turn`.
+            let to = |d: Vec3| turn.x * d.dot(f1.x) + turn.y * d.dot(f1.y) + turn.z * d.dot(f1.z);
+            Frame { origin: turn.origin - to(f1.origin), x: to(Vec3::X), y: to(Vec3::Y), z: to(Vec3::Z) }
+        };
+        if ![half, half / 2.0, -half / 2.0].iter().any(|&k| crate::checks::meshes_may_overlap_posed(&ta, &turned(k), &tb, &Frame::WORLD)) {
+            bad.push(format!("they are placed right, but in the finished parts the teeth do not reach each other: `{p1}` turns half a tooth without touching `{p2}`; look for a later cut or `intersect` that takes the teeth off one of them"));
         }
     }
     let pass = bad.is_empty();

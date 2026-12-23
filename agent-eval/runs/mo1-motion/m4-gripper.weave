@@ -1,0 +1,148 @@
+design servo_gripper "Parallel gripper for a 9 g micro servo: one horn gear drives two racks, 0 to 50 mm"
+
+param opening = 50 in 20..50 "gap between the pads, fully open"
+param finger_h = 58 in 35..70 "finger height above the carriage"
+param slip = 0.25 in 0.15..0.4 "sliding clearance per side"
+param horn_l = 33 in 20..34 "servo horn, tip to tip (the two-arm horn)"
+param horn_w = 5.8 in 4..7 "servo horn width at its hub"
+param horn_t = 1.5 in 1..2.2 "servo horn arm thickness"
+
+// drive: 26 teeth, module 1. Pitch radius 13, so 25 mm a finger is 110 degrees of servo
+let n = 26
+let rp = n/2
+let stroke = opening/2
+let turn = stroke/rp * 180/3.14159265
+let rack_x = -4*3.14159265          // a rack tooth stands at x = 0, in the gear's gap
+let rack_l = 13*3.14159265
+
+// levels: z = 0 is the underside, where the servo's ears sit
+let floor_z = 4.8
+let gear_z = 5.3
+let disc_z = 9.8
+let disc_top = 12.9
+let wall_z = 13.4
+let cover_t = 4
+let foot_z = wall_z + cover_t + 0.6
+let tip_z = foot_z + finger_h
+
+// plan
+let rail_in = 19.6
+let rail_out = 31
+let neck_y = 25.5
+let bay_x = 33.4
+let half_x = bay_x + 10
+let half_y = rail_out + slip + 2.75
+let servo_x = 5.4                   // middle of the case from its shaft
+let ear_pitch = 28
+let end_x = bay_x + 4.8
+
+part servo reference {
+  ears   = box(32.2, 12.2, h: 2.5) at {x: servo_x, y: 0, z: -2.5}
+  case   = add box(22.8, 12.2, h: 22.7) at {x: servo_x, y: 0, z: -18.4}
+  turret = add cylinder(d: 11.8, h: 4) at {x: 0, y: 0, z: 4.3}
+  bump   = add cylinder(d: 5, h: 4) at {x: 6.2, y: 0, z: 4.3}
+  spline = add cylinder(d: 4.8, h: 3.2) at {x: 0, y: 0, z: 8.3}
+  holes  = cut hole(d: 2, depth: 2.5) at [{x: servo_x - ear_pitch/2, y: 0, z: -2.5}, {x: servo_x + ear_pitch/2, y: 0, z: -2.5}] along +z
+}
+
+part horn reference {
+  hub  = cylinder(d: 7, h: disc_top - 0.3 - 8.6) at {x: 0, y: 0, z: 8.6}
+  arms = add polygon([-horn_l/2, -2], [0, -horn_w/2], [horn_l/2, -2], [horn_l/2, 2], [0, horn_w/2], [-horn_l/2, 2], h: horn_t) at {x: 0, y: 0, z: disc_top - 0.3 - horn_t}
+  bore = cut cylinder(d: 4.8, h: 2.9) at {x: 0, y: 0, z: 8.6}
+  screw_way = cut hole(d: 2.2, depth: 6) at {x: 0, y: 0, z: 8.6} along +z
+}
+
+part base material PETG color "#3a4048" {
+  body    = rounded_box(2*half_x, 2*half_y, h: wall_z, r: 5)
+  bay_r   = cut box(2*bay_x, rail_out + slip - 11.7, h: 20) at {x: 0, y: (rail_out + slip + 11.7)/2, z: floor_z}
+  bay_l   = cut box(2*bay_x, rail_out + slip - 11.7, h: 20) at {x: 0, y: -(rail_out + slip + 11.7)/2, z: floor_z}
+  well    = cut cylinder(d: 39, h: 20) at {x: 0, y: 0, z: floor_z}
+  window  = cut box(23.3, 12.7, h: 20) at {x: servo_x, y: 0, z: -1}
+  ear_pilots = cut hole(M2 tap, depth: 3.8) on body.bottom at [{x: servo_x - ear_pitch/2, y: 0}, {x: servo_x + ear_pitch/2, y: 0}]
+  pilots  = cut hole(M3 tap, depth: 9) on body.top at [{x: end_x, y: 28}, {x: -end_x, y: 28}, {x: end_x, y: -28}, {x: -end_x, y: -28}, {x: 27, y: 0}, {x: -27, y: 0}]
+  mounts  = cut hole(M3 tap, depth: 9) on body.bottom at [{x: end_x, y: 12}, {x: -end_x, y: 12}, {x: end_x, y: -12}, {x: -end_x, y: -12}]
+  foot    = chamfer body.bottom.edges 0.6
+}
+
+part pinion material PETG color "#f08a24" print: flipped {
+  teeth  = gear(teeth: n, module: 1, h: disc_z - gear_z, backlash: 0.2) at {x: 0, y: 0, z: gear_z}
+  disc   = add cylinder(d: 38, h: disc_top - disc_z) at {x: 0, y: 0, z: disc_z}
+  cup    = cut cylinder(d: 18.2, h: 3.3) at {x: 0, y: 0, z: gear_z}
+  hub_way = cut cylinder(d: 7.4, h: 10) at {x: 0, y: 0, z: gear_z}
+  seat   = cut polygon([-horn_l/2 - 0.2, -2.15], [0, -horn_w/2 - 0.15], [horn_l/2 + 0.2, -2.15], [horn_l/2 + 0.2, 2.15], [0, horn_w/2 + 0.15], [-horn_l/2 - 0.2, 2.15], h: 5) at {x: 0, y: 0, z: disc_top - 0.3 - horn_t}
+}
+
+part carriage_r material PETG color "#f08a24" {
+  rail  = box(rack_l, rail_out - rail_in, h: wall_z - slip - floor_z) at {x: rack_x, y: (rail_in + rail_out)/2, z: floor_z}
+  teeth = add rack(teeth: 13, module: 1, h: disc_z - 0.4 - floor_z, back: 6) at {x: rack_x, y: rp, z: floor_z} spin 180
+  neck  = add box(14, 7, h: foot_z - floor_z) at {x: 0, y: neck_y, z: floor_z}
+  taps  = cut hole(M3 tap, depth: 11) on neck.top at [{x: -3.75, y: neck_y}, {x: 3.75, y: neck_y}]
+}
+
+part carriage_l material PETG color "#f08a24" {
+  rail  = box(rack_l, rail_out - rail_in, h: wall_z - slip - floor_z) at {x: -rack_x, y: -(rail_in + rail_out)/2, z: floor_z}
+  teeth = add rack(teeth: 13, module: 1, h: disc_z - 0.4 - floor_z, back: 6) at {x: -rack_x, y: -rp, z: floor_z}
+  neck  = add box(14, 7, h: foot_z - floor_z) at {x: 0, y: -neck_y, z: floor_z}
+  taps  = cut hole(M3 tap, depth: 11) on neck.top at [{x: -3.75, y: -neck_y}, {x: 3.75, y: -neck_y}]
+}
+
+part cover material PETG color "#3a4048" {
+  body   = rounded_box(2*half_x, 2*half_y, h: cover_t, r: 5) at {x: 0, y: 0, z: wall_z}
+  slot_r = cut box(stroke + 14 + 0.8, 7 + 2*slip, h: 10) at {x: stroke/2, y: neck_y, z: wall_z - 1}
+  slot_l = cut box(stroke + 14 + 0.8, 7 + 2*slip, h: 10) at {x: -stroke/2, y: -neck_y, z: wall_z - 1}
+  eye    = cut cylinder(d: 10, h: 10) at {x: 0, y: 0, z: wall_z - 1}
+  screws = cut hole(M3 countersunk) on body.top at [{x: end_x, y: 28}, {x: -end_x, y: 28}, {x: end_x, y: -28}, {x: -end_x, y: -28}, {x: 27, y: 0}, {x: -27, y: 0}] through
+  rim    = chamfer body.top.edges 0.8
+}
+
+part finger_r material PETG color "#d9dde2" print: +x {
+  foot  = polygon([-7, 14], [0, 8], [9, 8], [9, 29.5], [-7, 29.5], h: 6) at {x: 0, y: 0, z: foot_z}
+  blade = add polygon([-7, foot_z], [20.5, foot_z], [20.5, foot_z + 6], spline([12, foot_z + 13]), [7, foot_z + 30], [6, tip_z], [-6, tip_z], [-7, foot_z + 30], h: 9) at {x: 0, y: 0, z: 0} along +x
+  screws = cut hole(M3 clearance) on foot.top at [{x: -3.75, y: neck_y}, {x: 3.75, y: neck_y}] through
+  vee   = cut polygon([-3, 0], [0, 3], [3, 0], [0, -3], h: 100) at {x: 0, y: 0, z: foot_z + 14}
+  grip  = cut box(x: 1.2, y: 30, z: 1.2) at [{x: 0, y: 0, z: tip_z - 6}, {x: 0, y: 0, z: tip_z - 10}, {x: 0, y: 0, z: tip_z - 14}, {x: 0, y: 0, z: tip_z - 18}, {x: 0, y: 0, z: tip_z - 22}, {x: 0, y: 0, z: tip_z - 26}]
+}
+
+part finger_l material PETG color "#d9dde2" print: -x {
+  foot  = polygon([7, -14], [0, -8], [-9, -8], [-9, -29.5], [7, -29.5], h: 6) at {x: 0, y: 0, z: foot_z}
+  blade = add polygon([7, foot_z], [-20.5, foot_z], [-20.5, foot_z + 6], spline([-12, foot_z + 13]), [-7, foot_z + 30], [-6, tip_z], [6, tip_z], [7, foot_z + 30], h: 9) at {x: -9, y: 0, z: 0} along +x
+  screws = cut hole(M3 clearance) on foot.top at [{x: -3.75, y: -neck_y}, {x: 3.75, y: -neck_y}] through
+  vee   = cut polygon([-3, 0], [0, 3], [3, 0], [0, -3], h: 100) at {x: 0, y: 0, z: foot_z + 14}
+  grip  = cut box(x: 1.2, y: 30, z: 1.2) at [{x: 0, y: 0, z: tip_z - 6}, {x: 0, y: 0, z: tip_z - 10}, {x: 0, y: 0, z: tip_z - 14}, {x: 0, y: 0, z: tip_z - 18}, {x: 0, y: 0, z: tip_z - 22}, {x: 0, y: 0, z: tip_z - 26}]
+}
+
+assembly {
+  pinion hinge -z at {x: 0, y: 0, z: 0} range [0, turn] "servo turns: fingers open"
+  horn with pinion
+  carriage_r gear pinion
+  carriage_l gear pinion
+  finger_r with carriage_r
+  finger_l with carriage_l
+}
+
+hardware M2x6 socket head screw x2 at base.ear_pilots "servo ears, from below"
+hardware M3x12 countersunk x6 at cover.screws "cover to base"
+hardware M3x16 socket x2 at finger_r.screws "finger to carriage"
+hardware M3x16 socket x2 at finger_l.screws "finger to carriage"
+
+// an SG90 stalls near 0.16 N*m: 6 N a finger; 12 N allows for a knock
+fixed carriage_r.rail
+fixed carriage_l.rail
+fixed finger_r.foot.bottom
+fixed finger_l.foot.bottom
+load 12 N at {x: 9, y: 0, z: tip_z - 5} toward +x
+load 12 N at {x: -9, y: 0, z: tip_z - 5} toward -x
+
+check safety_factor(finger_r) >= 2
+check safety_factor(finger_l) >= 2
+check deflection(finger_r) <= 1 mm
+check meshes(pinion.teeth, carriage_r.teeth)
+check meshes(pinion.teeth, carriage_l.teeth)
+check gap(finger_r, finger_l) <= 0.05
+check gap(finger_r, finger_l, pose: "pinion=max") >= opening - 6.5   // foot corner to blade, below z 24; the pads themselves stand `opening` apart
+check single_solid(base, pinion, carriage_r, carriage_l, cover, finger_r, finger_l)
+check min_wall(pinion, carriage_r, carriage_l, cover) >= 1.2
+check min_wall(base) >= 0.95   // the floor over the servo's two screw pilots; walls are 2.7
+check looks("front: a low wide box, servo hanging below, two straight upright fingers side by side; top: two feet on opposite sides, each beside its own slot", seen: "front: a low wide box with the servo below its middle, two straight upright fingers with grooved inner faces; top: one foot at the back right, one at the front left, each at the end of a straight slot, a round eye in the middle")
+check assembly_order()
+check fits_bed(base, cover, bed: size(220, 220, 250))

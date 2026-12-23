@@ -11,7 +11,9 @@
 //! The first line of a part is its joint in the tree (`on` its parent, or the frame); a second
 //! line for the same part joins it to another part as well (`on` a jointed part, or the frame
 //! when `on` names a part that does not move or is left out). The parts on the loop then move
-//! together: one joint drives (the loop's line with a written `range`, else its first line),
+//! together: one joint drives. When a part of the loop is itself moved from outside (`crank
+//! gear motor`), that part does, over what its gear, belt or cam gives it; else the loop's
+//! `continuous` line, else the one with a written `range`, else its first line,
 //! and ploceus-sim's kinematics (which solves loops) traces the rest over the range: each joint's
 //! range from where it is built, the dead points (a joint turning back), where the driver
 //! locks, the worst transmission angle at each closing pin, a planar four-bar's Grashof type,
@@ -25,7 +27,7 @@ use ploceus_geom::Vec3;
 use ploceus_lang::ast::{File, Item, Statement};
 use ploceus_lang::units::trim;
 use ploceus_lang::{Diag, Span};
-use ploceus_sim::kinematics::{FourBar, Grashof, JointSpec, Link, Mechanism, Sweep, SweepSettings};
+use ploceus_sim::kinematics::{CamProfile, FourBar, Grashof, JointSpec, Link, Mechanism, Sweep, SweepSettings};
 use std::collections::{HashMap, HashSet};
 
 fn r1(x: f64) -> f64 {
@@ -70,14 +72,18 @@ fn joint_lines(file: &File) -> Vec<&Statement> {
 #[derive(Clone, Debug)]
 pub(crate) struct Loop {
     pub members: Vec<String>,
+    /// The members that move with the loop: on its cycle, or following one that is.
+    pub cycle: Vec<String>,
     pub closing: Vec<Joint>,
     pub driver: String,
+    /// What the driver does (degrees or mm), worked out by `drive::trace`.
+    pub range: (f64, f64),
+    /// It solved over that range, without what runs into what (`drive::trace`).
+    pub solved: Option<std::sync::Arc<Sweep>>,
 }
 
-/// The parts on loops (and what rides on them), which the tree's motion check leaves alone.
-pub(crate) fn members(loops: &[Loop]) -> HashSet<String> {
-    loops.iter().flat_map(|l| l.members.iter().cloned()).collect()
-}
+/// The steps a loop is solved in over its range.
+pub(crate) const STEPS: usize = 120;
 
 fn chain(tree: &[Joint], part: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -152,11 +158,14 @@ pub(crate) fn find(ev: &mut Ev, file: &File, tree: &[Joint], closing: Vec<Joint>
     }
     let mut loops = group(tree, good);
     for l in &mut loops {
-        // The driver: the first loop line in the file with a written range, else the first.
         let order: Vec<&str> = lines.iter().map(|s| s.subject.name.as_str()).collect();
         let on_loop = |n: &str| l.members.iter().any(|m| m == n) && tree.iter().any(|j| j.part == n && j.follows.is_none() && j.kind != JointKind::Ball);
-        let ranged = lines.iter().find(|s| on_loop(&s.subject.name) && s.clauses.iter().any(|c| c.kw.name == "range")).map(|s| s.subject.name.clone());
-        l.driver = ranged.or_else(|| order.iter().find(|n| on_loop(n)).map(|n| n.to_string())).unwrap_or_default();
+        let with = |w: &str| lines.iter().find(|s| on_loop(&s.subject.name) && s.clauses.iter().any(|c| c.kw.name == w)).map(|s| s.subject.name.clone());
+        // Moved from outside (worked out by `group`), else the first loop line in the file
+        // that is `continuous`, else with a written range, else the first.
+        if l.driver.is_empty() {
+            l.driver = with("continuous").or_else(|| with("range")).or_else(|| order.iter().find(|n| on_loop(n)).map(|n| n.to_string())).unwrap_or_default();
+        }
         l.members.sort_by_key(|m| order.iter().position(|n| n == m).unwrap_or(usize::MAX));
     }
     loops.retain(|l| !l.driver.is_empty());
@@ -177,7 +186,7 @@ pub(crate) fn group(tree: &[Joint], closing: Vec<Joint>) -> Vec<Loop> {
             }
         }
         let hit: Vec<usize> = (0..loops.len()).filter(|&i| loops[i].members.iter().any(|m| set.contains(m))).collect();
-        let mut merged = Loop { members: set, closing: vec![c], driver: String::new() };
+        let mut merged = Loop { members: set, cycle: Vec::new(), closing: vec![c], driver: String::new(), range: (0.0, 0.0), solved: None };
         for &i in hit.iter().rev() {
             let l = loops.remove(i);
             for m in l.members {
@@ -189,12 +198,45 @@ pub(crate) fn group(tree: &[Joint], closing: Vec<Joint>) -> Vec<Loop> {
         }
         loops.push(merged);
     }
-    // What rides on the loop: joints `on` a member and joints following one (transitively).
+    // What moves a loop from outside: a member that follows a part not on the loop.
+    let leader = |n: &str| tree.iter().find(|j| j.part == n).and_then(|j| j.follows.as_ref()).map(|f| f.0.clone());
+    let leaders = |n: &str| -> Vec<String> {
+        let mut up: Vec<String> = Vec::new();
+        let mut at = leader(n);
+        while let Some(x) = at.filter(|x| !up.contains(x)) {
+            at = leader(&x);
+            up.push(x);
+        }
+        up
+    };
     for l in &mut loops {
+        l.cycle = l.members.clone();
+        let from: Vec<String> = l.members.iter().filter(|m| { let up = leaders(m); !up.is_empty() && !up.iter().any(|x| l.members.contains(x)) }).cloned().collect();
+        match &from[..] {
+            [] => {}
+            [one] => l.driver = one.clone(),
+            // Two or more members geared together outside the loop (a geared five-bar): the
+            // parts between them belong to it, and what moves those drives it.
+            [first, ..] => {
+                l.driver = leaders(first).pop().unwrap_or_else(|| first.clone());
+                for x in from.iter().flat_map(|m| leaders(m)) {
+                    if !l.members.contains(&x) {
+                        l.members.push(x.clone());
+                        l.cycle.push(x);
+                    }
+                }
+            }
+        }
+    }
+    // What rides on the loop: joints `on` a member and joints following one (transitively), but
+    // for those of another loop.
+    for i in 0..loops.len() {
+        let taken: HashSet<String> = loops.iter().enumerate().filter(|(k, _)| *k != i).flat_map(|(_, l)| l.members.iter().cloned()).collect();
+        let l = &mut loops[i];
         loop {
             let more: Vec<String> = tree
                 .iter()
-                .filter(|j| !l.members.contains(&j.part))
+                .filter(|j| !l.members.contains(&j.part) && !taken.contains(&j.part))
                 .filter(|j| j.parent.as_ref().is_some_and(|p| l.members.contains(p)) || j.follows.as_ref().is_some_and(|f| l.members.contains(&f.0)))
                 .map(|j| j.part.clone())
                 .collect();
@@ -232,8 +274,8 @@ pub(crate) struct Built {
 }
 
 /// The loop as a mechanism. `meshes`: give links their meshes and the rest of the design as
-/// the frame (for collisions); `extra_ground`: parts that stand still besides the non-members.
-pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes: bool) -> Option<Built> {
+/// the frame (for collisions), but for the parts named: they move too, by the same input.
+pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes: Option<&HashSet<String>>) -> Option<Built> {
     let mut mech = Mechanism::new();
     mech.ground_name = "the frame".into();
     let mut link_of: HashMap<String, usize> = HashMap::new();
@@ -243,7 +285,7 @@ pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes
         let mut names = vec![j.part.clone()];
         names.extend(j.carries.iter().cloned());
         moving.extend(names.iter().cloned());
-        let link = if meshes {
+        let link = if meshes.is_some() {
             let mesh = mesh_of(parts, &names);
             if mesh.triangles.is_empty() { Link::new(m) } else { Link::with_mesh(m, mesh, 1.24) }
         } else {
@@ -251,8 +293,8 @@ pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes
         };
         link_of.insert(m.clone(), mech.add_link(link));
     }
-    if meshes {
-        let rest: Vec<String> = parts.iter().filter(|p| !moving.contains(&p.name) && !p.fixed && p.body.is_some()).map(|p| p.name.clone()).collect();
+    if let Some(elsewhere) = meshes {
+        let rest: Vec<String> = parts.iter().filter(|p| !moving.contains(&p.name) && !elsewhere.contains(&p.name) && !p.fixed && p.body.is_some()).map(|p| p.name.clone()).collect();
         let g = mesh_of(parts, &rest);
         if !g.triangles.is_empty() {
             mech.ground_mesh = Some(g);
@@ -291,6 +333,11 @@ pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes
         let j = tree.iter().find(|j| &j.part == m)?;
         if let Some((leader, ratio)) = &j.follows {
             let Some(&li) = joint_of.get(leader) else { continue };
+            if let Some(t) = &j.cam {
+                let table = t.iter().map(|(a, l)| (a.to_radians(), *l)).collect();
+                mech.add_joint(JointSpec::cam(&format!("{m} on the cam {leader}"), li, joint_of[m], CamProfile::Table(table)));
+                continue;
+            }
             let lt = tree.iter().find(|x| &x.part == leader).is_some_and(|x| x.turns());
             let deg = std::f64::consts::PI / 180.0;
             let r = match (lt, j.turns()) {
@@ -299,7 +346,7 @@ pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes
                 _ => *ratio,
             };
             mech.add_joint(JointSpec::coupled(&format!("{m} follows {leader}"), li, joint_of[m], r, 0.0));
-        } else if j.parent.as_ref().is_some_and(|p| l.members.contains(p)) && !on_cycle(tree, l, m) {
+        } else if *m != l.driver && !on_cycle(tree, l, m) {
             mech.add_joint(JointSpec::coupled(&format!("{m} held"), drive, joint_of[m], 0.0, 0.0));
             held.push(format!("`{m}`"));
         }
@@ -389,15 +436,26 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
     let ranged = |part: &str| lines.iter().find(|s| s.subject.name == part).is_some_and(|s| s.clauses.iter().any(|c| c.kw.name == "range"));
     let mut checked = 0;
     for l in loops {
-        let Some(built) = build(&ev.parts, tree, l, true) else { continue };
+        // What else the same input moves is not in the way where it is built: the motion check
+        // looks at the two moving.
+        let input = crate::drive::input_of(tree, loops, &l.driver);
+        let mut also = crate::drive::moved(tree, loops, &input);
+        also.push(input.clone());
+        also.retain(|m| !l.members.contains(m));
+        let elsewhere = crate::drive::with_riders(tree, &also);
+        let Some(built) = build(&ev.parts, tree, l, Some(&elsewhere)) else { continue };
         let dj = tree.iter().find(|j| j.part == l.driver).cloned();
         let Some(dj) = dj else { continue };
+        // Told by the input that moves the loop, where gears or belts link the two.
+        let (who, per) = if input == l.driver { (input.clone(), 1.0) } else { crate::drive::ratio_to(tree, &l.driver, &input).map_or((l.driver.clone(), 1.0), |r| (input.clone(), r)) };
+        let limits = ranged(&who);
+        let (from, to) = l.range;
         let span = span_first(&l.driver);
         let conv = |v: f64| if dj.turns() { v.to_radians() } else { v };
         let back = |v: f64| if dj.turns() { v.to_degrees() } else { v };
         let u = dj.unit();
-        let set = SweepSettings { steps: 120, mesh_every: 2, ..SweepSettings::default() };
-        let sw = crate::kin::sweep(&built.mech, built.drive, conv(dj.range.0), conv(dj.range.1), &set);
+        let set = SweepSettings { steps: STEPS, mesh_every: 2, ..SweepSettings::default() };
+        let sw = crate::kin::sweep_on(&built.mech, built.drive, conv(from), conv(to), &set, l.solved.as_deref());
         checked += l.members.len() + l.closing.len();
         let cyc: Vec<String> = l.members.iter().filter(|m| on_cycle(tree, l, m)).map(|m| format!("`{m}`")).collect();
         let closes: Vec<String> = l.closing.iter().map(|c| format!("`{}` to {}", c.part, c.parent.as_deref().map_or("the frame".to_string(), |p| format!("`{p}`")))).collect();
@@ -412,7 +470,11 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
             model.notes.push(crate::Note::new("N0311", format!("mechanism: {}; not traced: {why}", parts.join("; "))));
             continue;
         }
-        parts.push(format!("driven by `{}` from {}{u} to {}{u}", l.driver, trim(r2(dj.range.0)), trim(r2(dj.range.1))));
+        let by = if input == l.driver { String::new() } else { format!(", which `{input}` moves,") };
+        parts.push(format!("driven by `{}`{by} from {}{u} to {}{u}", l.driver, trim(r2(from)), trim(r2(to))));
+        let u = tree.iter().find(|j| j.part == who).map_or(u, |j| j.unit());
+        // Two driver values as the input's, the lower first.
+        let told = |a: f64, b: f64| ((a / per).min(b / per), (a / per).max(b / per));
         let sl = sw.lines();
         for s in sl.iter().skip(1) {
             if s.starts_with("collision:") || s.starts_with("warning:") || s.starts_with("rubbing:") {
@@ -445,7 +507,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
         }
         for (name, mu, at) in transmission(&built, &sw) {
             let low = if mu < 40.0 { " (under 40°: it binds there and needs far more input effort; lengthen the coupler or move the pivots)" } else { "" };
-            parts.push(format!("worst transmission angle at `{name}` {}° (at `{}` = {}{u}){low}", trim(r1(mu)), l.driver, trim(r1(back(at)))));
+            parts.push(format!("worst transmission angle at `{name}` {}° (at `{}` = {}{u}){low}", trim(r1(mu)), l.driver, trim(r1(back(at))), u = dj.unit()));
         }
         // The driver locks.
         if let Some(lk) = sw.lock.as_ref().filter(|_| sw.mobility != 0) {
@@ -455,17 +517,20 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
                 None => "the joints cannot close beyond it".into(),
             };
             // Stuck where it starts: how far it goes the other way.
-            let (lo, hi) = if (lk.at - conv(dj.range.0)).abs() < 1e-6 * (1.0 + lk.at.abs()) {
-                let span = conv(dj.range.1) - conv(dj.range.0);
-                let rev = crate::kin::sweep(&built.mech, built.drive, conv(dj.range.0), conv(dj.range.0) - span, &SweepSettings { steps: 120, mesh_every: 1000, ..SweepSettings::default() });
-                (back(rev.reached.1).ceil(), dj.range.0)
+            let (lo, hi) = if (lk.at - conv(from)).abs() < 1e-6 * (1.0 + lk.at.abs()) {
+                let span = conv(to) - conv(from);
+                let rev = crate::kin::sweep(&built.mech, built.drive, conv(from), conv(from) - span, &SweepSettings { steps: 120, mesh_every: 1000, ..SweepSettings::default() });
+                if to > from { (back(rev.reached.1).ceil(), from) } else { (from, back(rev.reached.1).floor()) }
+            } else if to > from {
+                (from, at.floor())
             } else {
-                (dj.range.0, at.floor())
+                (at.ceil(), from)
             };
-            let mut fix = format!("limit `{}` to what it reaches: `range [{}, {}]`", l.driver, trim(r1(lo)), trim(r1(hi)));
+            let (lo, hi) = told(lo, hi);
+            let mut fix = format!("limit `{}` to what it reaches: `range [{}, {}]`", who, trim(r1(lo)), trim(r1(hi)));
             if let Some((fb, [crank, _, _])) = four_bar(tree, l)
                 && crank == l.driver
-                && dj.range.1 - dj.range.0 >= 359.0
+                && (to - from).abs() >= 359.0
             {
                 // Grashof with the crank shortest: crank + longest other <= the other two.
                 let o = [fb.ground, fb.coupler, fb.rocker];
@@ -476,7 +541,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
                     fix += &format!(", or for a full turn make `{crank}` at most {} mm long (its pin that much closer to its pivot), so it is the shortest link and shortest + longest <= the other two", trim((most * 0.95 * 10.0).floor() / 10.0));
                 }
             }
-            ev.diags.push(Diag::warning("W0711", format!("`{}` cannot go through its range: the loop locks at {}{u} ({why})", l.driver, trim(r1(at))), span).path(l.driver.clone()).fix(fix));
+            ev.diags.push(Diag::warning("W0711", format!("`{}` cannot go through its range: the loop locks at {}{u} ({why})", who, trim(r1(at / per))), span).path(l.driver.clone()).fix(fix));
         }
         // Too free or too stiff.
         if sw.mobility == 0 {
@@ -505,7 +570,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
                 ev.diags.push(
                     Diag::warning("W0721", format!("the loop drives `{m}` from {}{} to {}{}, past its range [{}, {}]: it hits its stop and the loop jams there", trim(r1(lo)), j.unit(), trim(r1(hi)), j.unit(), trim(j.range.0), trim(j.range.1)), span_first(m))
                         .path(m.clone())
-                        .fix(format!("widen `{m}`'s range to `range [{}, {}]`, or limit `{}`'s range so `{m}` stays inside it", trim(r1(lo.floor())), trim(r1(hi.ceil())), l.driver)),
+                        .fix(format!("widen `{m}`'s range to `range [{}, {}]`, or limit `{}`'s range so `{m}` stays inside it", trim(r1(lo.floor())), trim(r1(hi.ceil())), who)),
                 );
             }
         }
@@ -513,44 +578,51 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
         // moving part, at its own joint line (a part that stands still is named by where the
         // hit is).
         let standing = |p: Vec3| -> String {
-            let hit = ev.parts.iter().filter(|q| !l.members.contains(&q.name) && !q.fixed).find(|q| {
+            let hit = ev.parts.iter().filter(|q| !l.members.contains(&q.name) && !elsewhere.contains(&q.name) && !q.fixed).find(|q| {
                 q.body.as_ref().and_then(|b| b.bounds()).is_some_and(|(lo, hi)| p.x >= lo.x - 0.5 && p.y >= lo.y - 0.5 && p.z >= lo.z - 0.5 && p.x <= hi.x + 0.5 && p.y <= hi.y + 0.5 && p.z <= hi.z + 0.5)
             });
             hit.map_or("a part that stands still".to_string(), |q| format!("`{}` (it stands still)", q.name))
         };
         // Meshes are checked every `mesh_every` positions: a hit can start that far before it is seen.
-        let step = (dj.range.1 - dj.range.0).abs() / set.steps.max(1) as f64 * set.mesh_every.max(1) as f64;
+        let step = (to - from).abs() / set.steps.max(1) as f64 * set.mesh_every.max(1) as f64;
         let mut warned: Vec<String> = Vec::new();
         for c in &sw.collisions {
             // The moving part is the subject; the other is a moving part or one that stands still.
             let (mover, other) = if c.a == built.mech.ground_name { (c.b.clone(), standing(c.point)) } else if c.b == built.mech.ground_name { (c.a.clone(), standing(c.point)) } else { (c.a.clone(), format!("`{}`", c.b)) };
+            let (a, b) = told(back(c.first), back(c.last));
+            // (Past a cam there is no telling where the input is then: anywhere in its range.)
+            let (ca, cb) = if who == input { (a, b) } else { tree.iter().find(|j| j.part == input).map_or((a, b), |j| j.range) };
+            model.collisions.push(crate::motion::Collision { joint: input.clone(), other: format!("{} (moving {mover})", other.replace('`', "").replace(" (it stands still)", "")), from: ca, to: cb });
             if warned.contains(&mover) || warned.len() >= 4 {
                 continue;
             }
             warned.push(mover.clone());
-            let (first, last) = (back(c.first).min(back(c.last)), back(c.first).max(back(c.last)));
+            let (first, last) = (a, b);
+            let step = step / per.abs();
+            let (from, to) = told(from, to);
             // A range that stops short of the hit: before it if there is room, else after it.
-            let range = if first - step > dj.range.0 + 1e-9 {
-                format!("range [{}, {}]", trim(r1(dj.range.0)), trim(r1(((first - step) * 10.0).floor() / 10.0)))
+            let range = if first - step > from + 1e-9 {
+                format!("range [{}, {}]", trim(r1(from)), trim(r1(((first - step) * 10.0).floor() / 10.0)))
             } else {
-                format!("range [{}, {}]", trim(r1(((last + step) * 10.0).ceil() / 10.0)), trim(r1(dj.range.1)))
+                format!("range [{}, {}]", trim(r1(((last + step) * 10.0).ceil() / 10.0)), trim(r1(to)))
             };
+            let or_limit = if limits { format!(", or limit `{who}` to `{range}`") } else { String::new() };
             ev.diags.push(
                 Diag::warning(
                     "W0720",
                     format!(
                         "over the cycle `{mover}` runs into {other} from `{}` = {}{u} to {}{u}, up to {} mm deep near {} (deepest at {}{u})",
-                        l.driver,
+                        who,
                         trim(r1(first)),
                         trim(r1(last)),
                         trim(r2(c.depth)),
                         pt(c.point),
-                        trim(r1(back(c.drive_at_deepest)))
+                        trim(r1(back(c.drive_at_deepest) / per))
                     ),
                     if mover == l.driver { span } else { span_first(&mover) },
                 )
                 .path(mover.clone())
-                .fix(format!("move `{mover}` out of the other's path near {} (another layer along the hinge axis, or a shorter link), or limit `{}` to `{range}`", pt(c.point), l.driver)),
+                .fix(format!("move `{mover}` out of the other's path near {} (another layer along the hinge axis, or a shorter link){or_limit}", pt(c.point))),
             );
         }
         if sw.collisions.is_empty() {
@@ -579,22 +651,37 @@ fn val(j: &Joint, v: f64) -> String {
     format!("{}{}", trim(r2(v)), j.unit())
 }
 
-/// Every joint value of the closed loop `driver` is on, with `driver` at `value` (degrees for a
-/// hinge, mm for a slide, from where it is built): the loop solved there by the same solver
-/// and branch-following as its sweep, starting from where it is built. The map holds each
-/// loop member's tree joint (the parts riding on the loop stay where built: 0).
+/// Every joint value of the closed loop `driver` is on (or moves from outside), with `driver` at
+/// `value` (degrees for a hinge, mm for a slide, from where it is built): the loop solved there
+/// by the same solver and branch-following as its sweep, starting from where it is built. The map
+/// holds each loop member's tree joint (the parts riding on the loop stay where built: 0).
 pub fn solve_at(model: &crate::Model, driver: &str, value: f64) -> Result<HashMap<String, f64>, String> {
     let tree = &model.joints;
     let j = tree.iter().find(|j| j.part == driver).ok_or_else(|| format!("`{driver}` has no joint in an `assembly` block"))?;
     let loops = group(tree, model.loop_joints.clone());
-    let Some(l) = loops.iter().find(|l| on_cycle(tree, l, driver)) else {
+    let Some(l) = loops.iter().find(|l| l.driver == driver || on_cycle(tree, l, driver)) else {
         return Ok(HashMap::from([(driver.to_string(), value)]));
     };
-    if j.follows.is_some() || j.kind == JointKind::Ball || j.cam.is_some() {
-        return Err(format!("`{driver}` cannot set the loop: pose a hinge or slide on it that moves on its own"));
+    if j.kind == JointKind::Ball {
+        return Err(format!("`{driver}` cannot set the loop: pose a hinge or slide on it"));
     }
     let l = Loop { driver: driver.to_string(), ..l.clone() };
-    let b = build(&model.parts, tree, &l, false).ok_or_else(|| format!("the loop through `{driver}` could not be set up"))?;
+    // Many turns: what is left over after the whole ones, and what each whole one adds.
+    let turns = if j.turns() && value.abs() > 360.0 { (value / 360.0).trunc() } else { 0.0 };
+    let mut out = solve_to(model, &l, j, value - 360.0 * turns, value)?;
+    if turns != 0.0 {
+        for (m, x) in solve_to(model, &l, j, 360.0 * turns.signum(), value)? {
+            *out.entry(m).or_insert(0.0) += x * turns.abs();
+        }
+    }
+    out.insert(driver.to_string(), value);
+    Ok(out)
+}
+
+/// The loop's joints with its driver `j` at `value`, on the way to `asked`.
+fn solve_to(model: &crate::Model, l: &Loop, j: &Joint, value: f64, asked: f64) -> Result<HashMap<String, f64>, String> {
+    let (tree, driver) = (&model.joints, &l.driver);
+    let b = build(&model.parts, tree, l, None).ok_or_else(|| format!("the loop through `{driver}` could not be set up"))?;
     let conv = |j: &Joint, v: f64| if j.turns() { v.to_radians() } else { v };
     let target = conv(j, value);
     let steps = ((value.abs() / if j.turns() { 2.0 } else { 0.5 }).ceil() as usize).clamp(4, 180);
@@ -604,7 +691,7 @@ pub fn solve_at(model: &crate::Model, driver: &str, value: f64) -> Result<HashMa
     };
     if let Some(lk) = &sw.lock {
         let at = if j.turns() { lk.at.to_degrees() } else { lk.at };
-        return Err(format!("the loop locks at `{driver}` = {} on the way from where it is built, so it cannot reach {}", val(j, at), val(j, value)));
+        return Err(format!("the loop locks at `{driver}` = {} on the way from where it is built, so it cannot reach {}", val(j, at), val(j, asked)));
     }
     let mut out = HashMap::new();
     for (m, &k) in &b.joint_of {
@@ -612,48 +699,86 @@ pub fn solve_at(model: &crate::Model, driver: &str, value: f64) -> Result<HashMa
         let x = last.values.get(k).copied().flatten().unwrap_or(0.0);
         out.insert(m.clone(), if mj.turns() { x.to_degrees() } else { x });
     }
-    out.insert(driver.to_string(), value);
     Ok(out)
 }
 
-/// The joint values for a pose as written (`lid=60, crank=30`): those given, each closed loop
-/// solved from the one joint of it given ([`solve_at`]), and the joints that follow a posed one.
-/// A second value given on the same loop must agree with what the loop gives it.
+/// The joint values for a pose as written (`lid=60, crank=30`): those given, and those of every
+/// joint that moves with them: down gears, belts and cams, through each closed loop (solved from
+/// the one joint of it known, [`solve_at`]), and back up from a driven gear to what drives it.
+/// A second value given for the same motion must agree with what the first gives it.
 pub fn pose(model: &crate::Model, given: &[(String, f64)]) -> Result<HashMap<String, f64>, String> {
     let tree = &model.joints;
     let mut out: HashMap<String, f64> = given.iter().cloned().collect();
-    for l in group(tree, model.loop_joints.clone()) {
-        let on: Vec<&(String, f64)> = given.iter().filter(|(k, _)| on_cycle(tree, &l, k)).collect();
-        let Some((d, v)) = on.first() else { continue };
-        let solved = solve_at(model, d, *v)?;
-        for (k, x) in &on[1..] {
-            let (Some(s), Some(j)) = (solved.get(k), tree.iter().find(|j| &j.part == k)) else { continue };
-            let tol = if j.turns() { 0.5 } else { 0.05 };
-            if (s - x).abs() > tol {
-                return Err(format!("`{k}` and `{d}` are on the same closed loop: with `{d}={}` the loop puts `{k}` at {}, not {}. Give one joint of the loop; it sets the rest", trim(r2(*v)), val(j, *s), val(j, *x)));
-            }
+    let agrees = |d: &str, v: f64, k: &str, s: f64, x: f64, how: &str| -> Result<(), String> {
+        let Some(j) = tree.iter().find(|j| j.part == k) else { return Ok(()) };
+        let tol = if j.turns() { 0.5 } else { 0.05 };
+        if (s - x).abs() > tol {
+            return Err(format!("`{k}` and `{d}` {how}: with `{d}={}` {} puts `{k}` at {}, not {}. Give one of them; it sets the rest", trim(r2(v)), if how.contains("loop") { "the loop" } else { "that" }, val(j, s), val(j, x)));
         }
-        for (k, x) in solved {
-            out.entry(k).or_insert(x);
-        }
-    }
-    // Followers (gears, belts, cams): from what they follow, through chains.
-    for _ in 0..tree.len() {
+        Ok(())
+    };
+    let loops = group(tree, model.loop_joints.clone());
+    let mut solved = vec![false; loops.len()];
+    loop {
         let mut more = false;
+        // Followers, from what they follow.
         for j in tree {
             if let Some((leader, _)) = &j.follows
-                && !out.contains_key(&j.part)
                 && let Some(&v) = out.get(leader)
             {
-                out.insert(j.part.clone(), j.follower_value(v));
+                let x = j.follower_value(v);
+                match out.get(&j.part) {
+                    Some(&g) => agrees(leader, v, &j.part, x, g, "move together")?,
+                    None => {
+                        out.insert(j.part.clone(), x);
+                        more = true;
+                    }
+                }
+            }
+        }
+        if more {
+            continue;
+        }
+        // One loop, from what moves it if that is known, else from the first of its joints that is.
+        for (i, l) in loops.iter().enumerate() {
+            if solved[i] {
+                continue;
+            }
+            let known: Vec<(String, f64)> = given.iter().filter(|(k, _)| on_cycle(tree, l, k)).cloned().chain(tree.iter().filter(|j| l.driver == j.part || on_cycle(tree, l, &j.part)).filter_map(|j| Some((j.part.clone(), *out.get(&j.part)?)))).collect();
+            let Some((d, v)) = known.iter().find(|k| k.0 == l.driver).or(known.first()) else { continue };
+            solved[i] = true;
+            more = true;
+            let at = solve_at(model, d, *v)?;
+            for (k, x) in known.iter().filter(|k| k.0 != *d) {
+                if let Some(s) = at.get(k) {
+                    agrees(d, *v, k, *s, *x, "are on the same closed loop")?;
+                }
+            }
+            for (k, x) in at {
+                out.entry(k).or_insert(x);
+            }
+            break;
+        }
+        if more {
+            continue;
+        }
+        // Back up a gear train: a gear that is turned turns the one that drives it.
+        for j in tree {
+            if let Some((leader, ratio)) = &j.follows
+                && j.cam.is_none()
+                && ratio.abs() > 1e-9
+                && !out.contains_key(leader)
+                && let Some(&v) = out.get(&j.part)
+            {
+                out.insert(leader.clone(), v / ratio);
                 more = true;
+                break;
             }
         }
         if !more {
-            break;
+            return Ok(out);
         }
     }
-    Ok(out)
 }
 
 /// A pose as written (`"lid=60, crank=max"`: degrees for a hinge, mm for a slide, `min` / `max`
@@ -674,7 +799,8 @@ pub fn read_pose(model: &crate::Model, s: &str) -> Result<Vec<(String, f64)>, St
             "max" => j.range.1,
             _ => v.parse().map_err(|_| format!("`{item}`: the value is a number, or `min` / `max` for an end of its range"))?,
         };
-        let full_turn = j.turns() && j.range.1 - j.range.0 >= 360.0 - 1e-9;
+        // (What another part turns goes as far as that does: its own stops, if it has any.)
+        let full_turn = j.endless || j.turns() && j.range.1 - j.range.0 >= 360.0 - 1e-9 || j.follows.is_some() && j.stops.is_none();
         if !full_turn && (x < j.range.0 - 1e-9 || x > j.range.1 + 1e-9) {
             return Err(format!("`{k}={x}` is outside its range {}..{}{}", trim(j.range.0), trim(j.range.1), j.unit()));
         }

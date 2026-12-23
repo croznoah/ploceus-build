@@ -1,0 +1,264 @@
+design walker "Crank-driven walking toy: top crank, bevel gears, lengthwise shaft, four stepping legs"
+
+// ---- mechanism (seen from the side, crank axle at 0,0) ----
+param crank_r  = 9 in 7..10        // crank throw
+param piv_x    = 34                // rocker pivot ahead of each axle
+param piv_z    = 16                // rocker pivot above the axles
+param rocker_l = 20.5              // rocker, pivot to knee
+param bar_l    = 42                // leg, crank pin to knee
+param shank_l  = 46                // leg, crank pin down to the foot
+param foot_x   = 0 in -6..6        // foot ahead of the crank pin
+param foot_r   = 6                 // round sole
+// ---- body ----
+param axle_x   = 40                // axles ahead of and behind the top crank
+param wall     = 3
+param in_w     = 37                // inside width
+param shaft_d  = 8
+param flat     = 1                 // depth of the flat on every shaft
+param run      = 0.4 in 0.3..0.6   // running clearance on diameter
+param grip     = 0.1 in 0..0.3     // push-fit clearance on diameter
+// ---- gears (all six the same 1:1 bevel) ----
+param teeth    = 16
+param module_  = 1.5
+param face_w   = 5
+let rp = teeth * module_ / 2       // also the distance from large end to apex (45 deg cones)
+
+// where the knee sits as built: crank pin toward the front (a) or the back (b)
+let da   = sqrt((piv_x - crank_r) * (piv_x - crank_r) + piv_z * piv_z)
+let db   = sqrt((piv_x + crank_r) * (piv_x + crank_r) + piv_z * piv_z)
+let ga   = atan2(piv_z, piv_x - crank_r) - acos((bar_l * bar_l + da * da - rocker_l * rocker_l) / (2 * bar_l * da))
+let gb   = atan2(piv_z, piv_x + crank_r) - acos((bar_l * bar_l + db * db - rocker_l * rocker_l) / (2 * bar_l * db))
+let kax  = crank_r + bar_l * cos(ga)
+let kaz  = bar_l * sin(ga)
+let kbx  = -crank_r + bar_l * cos(gb)
+let kbz  = bar_l * sin(gb)
+let ra   = atan2(kaz - piv_z, kax - piv_x)    // rocker angles
+let rb   = atan2(kbz - piv_z, kbx - piv_x)
+let zs   = shank_l * cos(ga) - foot_x * sin(ga) + foot_r   // shaft height with the feet on the table
+
+// ---- layers outward from the middle ----
+let yi = in_w / 2
+let yw = yi + wall
+let y_crank  = yw + 0.4
+let crank_t  = 8
+let y_leg    = y_crank + crank_t + 0.3
+let leg_t    = 5
+let y_rock   = yw + 2.7
+let rock_t   = 5
+let foot_in  = 9                   // feet reach in to here, under the body
+let floor_z  = zs - 18
+let deck_z   = zs + 22
+let deck_t   = 4
+let x_back   = -axle_x - 17.5
+let x_front  = axle_x + piv_x + 10
+let bh_x     = 21.5                // the two bulkheads that carry the long shaft
+let bh_t     = 5
+let deck_pts = [{x: -bh_x, y: -14}, {x: -bh_x, y: 14}, {x: bh_x, y: -14}, {x: bh_x, y: 14}, {x: x_front - 6, y: -yi + 3}, {x: x_front - 6, y: yi - 3}]
+
+component dshaft(d, l) {                       // round shaft with a flat toward local +x
+  body = cylinder(d: d, h: l)
+  key  = cut box(d, 2 * d, h: l) at {x: d / 2 - flat + d / 2, y: 0, z: 0}
+}
+component crank_arm() {                        // flat side on the bed, journal up
+  hub   = cylinder(d: 15, h: crank_t)
+  arm   = add box(crank_r, 11, h: crank_t) at {x: crank_r / 2, y: 0, z: 0}
+  tip   = add cylinder(d: 11, h: crank_t) at {x: crank_r, y: 0, z: 0}
+  pin   = add cylinder(d: 6, h: leg_t + 0.6) at {x: crank_r, y: 0, z: crank_t}
+  sock  = cut dshaft(d: shaft_d + grip, l: 5) at {x: 0, y: 0, z: 0} spin -90
+  screw = cut hole(M3 countersunk) on hub.top through
+  tap_  = cut hole(M3 tap, depth: 10.5) on pin.top
+}
+component leg(s) {                             // pin at 0,0; knee along +x; foot along -y * s; z = 0 is the inner face
+  eye   = cylinder(d: 12, h: leg_t)
+  bar   = add box(bar_l, 9, h: leg_t) at {x: bar_l / 2, y: 0, z: 0}
+  knee  = add cylinder(d: 12, h: leg_t) at {x: bar_l, y: 0, z: 0}
+  shank = add box(10, shank_l, h: leg_t) at {x: foot_x / 2, y: -s * shank_l / 2, z: 0}
+  brace = add polygon([4, -s * 4], [20, -s * 4], [4, -s * 20], h: leg_t) at {x: 0, y: 0, z: 0}
+  foot  = add cylinder(d: 2 * foot_r, h: y_leg + leg_t - foot_in) at {x: foot_x, y: -s * shank_l, z: foot_in - y_leg}
+  holes = cut hole(d: 6 + run) on eye.top at [{x: 0, y: 0}, {x: bar_l, y: 0}] through wall
+}
+component rocker() {                           // pivot at 0,0; knee along +x
+  eye   = cylinder(d: 12, h: rock_t)
+  bar   = add box(rocker_l, 10, h: rock_t) at {x: rocker_l / 2, y: 0, z: 0}
+  knee  = add cylinder(d: 11, h: y_leg - 0.3 - y_rock) at {x: rocker_l, y: 0, z: 0}
+  pin   = add cylinder(d: 6, h: leg_t + 0.6) on knee.top
+  hole_ = cut hole(d: 6 + run) on eye.top through
+  tap_  = cut hole(M3 tap, depth: 10) on pin.top
+}
+
+part body material PLA color "#3f8f6b" {
+  shell_ = rounded_box(x_front - x_back, 2 * yw, h: deck_z - floor_z, r: 5) at {x: (x_front + x_back) / 2, y: 0, z: floor_z}
+  bay    = cut rounded_box(2 * (axle_x + 14.5), in_w, h: 60, r: 2) at {x: 0, y: 0, z: floor_z + 2.5}
+  nose   = cut rounded_box(x_front - axle_x - 17.5 - wall, in_w, h: 60, r: 2) at {x: (x_front - wall + axle_x + 17.5) / 2, y: 0, z: floor_z + 2.5}
+  bulk   = add box(bh_t, in_w, h: deck_z - floor_z - 1) at [{x: -bh_x, y: 0, z: floor_z + 1}, {x: bh_x, y: 0, z: floor_z + 1}]
+  posts  = add cylinder(d: 8, h: deck_z - floor_z - 1) at [{x: -bh_x, y: -14, z: floor_z + 1}, {x: -bh_x, y: 14, z: floor_z + 1}, {x: bh_x, y: -14, z: floor_z + 1}, {x: bh_x, y: 14, z: floor_z + 1}, {x: x_front - 6, y: -yi + 3, z: floor_z + 1}, {x: x_front - 6, y: yi - 3, z: floor_z + 1}]
+  seat   = cut cylinder(d: shaft_d + run, h: 60) at {x: -30, y: 0, z: zs} along +x
+  slot_  = cut box(60, shaft_d + run, h: 40) at {x: 0, y: 0, z: zs}
+  axles  = cut cylinder(d: shaft_d + run, h: 80) at [{x: -axle_x, y: -40, z: zs}, {x: axle_x, y: -40, z: zs}] along +y
+  pads   = add cylinder(d: 12, h: 2.4) at [{x: axle_x + piv_x, y: yw, z: zs + piv_z}, {x: -axle_x + piv_x, y: yw, z: zs + piv_z}] along +y mirror y
+  pins   = add cylinder(d: 6, h: 2.4 + rock_t + 0.6) at [{x: axle_x + piv_x, y: yw, z: zs + piv_z}, {x: -axle_x + piv_x, y: yw, z: zs + piv_z}] along +y mirror y
+  ptaps  = cut hole(M3 tap, depth: 9) at [{x: axle_x + piv_x, y: yw + 3 + rock_t, z: zs + piv_z}, {x: -axle_x + piv_x, y: yw + 3 + rock_t, z: zs + piv_z}] along -y mirror y
+  dtaps  = cut hole(M3 tap, depth: 10) at [{x: -bh_x, y: -14, z: deck_z}, {x: -bh_x, y: 14, z: deck_z}, {x: bh_x, y: -14, z: deck_z}, {x: bh_x, y: 14, z: deck_z}, {x: x_front - 6, y: -yi + 3, z: deck_z}, {x: x_front - 6, y: yi - 3, z: deck_z}] along -z
+  eyes   = add cylinder(d: 10, h: 2) at [{x: x_front, y: -9, z: zs + 8}, {x: x_front, y: 9, z: zs + 8}] along +x
+  pupils = cut cylinder(d: 4, h: 1) at [{x: x_front + 1, y: -9, z: zs + 8}, {x: x_front + 1, y: 9, z: zs + 8}] along +x
+}
+
+part deck material PLA print: flipped color "#57b088" {
+  plate_ = rounded_box(x_front - x_back, 2 * yw, h: deck_t, r: 5) at {x: (x_front + x_back) / 2, y: 0, z: deck_z}
+  boss   = add cylinder(d: 15, h: 3.7) at {x: 0, y: 0, z: deck_z} along -z
+  keeps  = add box(bh_t, shaft_d, h: deck_z - zs - shaft_d / 2 - run / 2) at [{x: -bh_x, y: 0, z: zs + shaft_d / 2 + run / 2}, {x: bh_x, y: 0, z: zs + shaft_d / 2 + run / 2}]
+  bore   = cut cylinder(d: shaft_d + run, h: 20) at {x: 0, y: 0, z: deck_z - 8}
+  screws = cut hole(M3 countersunk) on plate_.top at deck_pts through
+}
+
+// ---- drive train ----
+part post material PLA print: +x color "#d9d9d9" {
+  rod  = dshaft(d: shaft_d, l: 21.4) at {x: 0, y: 0, z: zs + 9.9}
+  taps = cut hole(M3 tap, depth: 9) on rod.top
+  tapb = cut hole(M3 tap, depth: 9) on rod.bottom
+}
+part handle material PLA color "#e2703a" {
+  hub   = cylinder(d: 16, h: 8) at {x: 0, y: 0, z: deck_z + deck_t + 0.3}
+  arm   = add box(32, 11, h: 8) at {x: 16, y: 0, z: deck_z + deck_t + 0.3}
+  tip   = add cylinder(d: 14, h: 8) at {x: 32, y: 0, z: deck_z + deck_t + 0.3}
+  knob  = add cylinder(d: 11, h: 18) on tip.top
+  soft  = fillet knob.top.edges 2
+  sock  = cut dshaft(d: shaft_d + grip, l: 5.1) at {x: 0, y: 0, z: deck_z + deck_t + 0.3}
+  screw = cut hole(M3 countersunk) on hub.top through
+}
+part top_gear material PLA color "#f0c040" {
+  cone_ = bevel_gear(teeth: teeth, module: module_, mate: teeth, face: face_w, backlash: 0.15) at {x: 0, y: 0, z: zs + rp} along -z
+  boss  = add cylinder(d: 16, h: 6) at {x: 0, y: 0, z: zs + rp}
+  sock  = cut dshaft(d: shaft_d + grip, l: 20) at {x: 0, y: 0, z: zs + 9.8}
+  screw = cut hole(M3 countersunk) at {x: 0, y: 0, z: zs + 6} along +z through
+}
+part spine material PLA print: +y color "#d9d9d9" {
+  rod = dshaft(d: shaft_d, l: 2 * (axle_x - 6.5)) at {x: -axle_x + 6.5, y: 0, z: zs} along +x
+}
+part spine_gear material PLA print: +x color "#f0c040" {
+  g = bevel_gear(teeth: teeth, module: module_, mate: teeth, face: face_w, backlash: 0.15) at {x: rp, y: 0, z: zs} along -x spin 180 / teeth
+  hub  = add cylinder(d: 16, h: 6.6) at {x: rp, y: 0, z: zs} along +x
+  bore = cut dshaft(d: shaft_d + grip, l: 120) at {x: -60, y: 0, z: zs} along +x
+}
+part front_pinion material PLA print: -x color "#f0c040" {
+  g = bevel_gear(teeth: teeth, module: module_, mate: teeth, face: face_w, backlash: 0.15) at {x: axle_x - rp, y: 0, z: zs} along +x spin 0
+  hub  = add cylinder(d: 16, h: axle_x - rp - bh_x - bh_t / 2 - 0.4) at {x: axle_x - rp, y: 0, z: zs} along -x
+  bore = cut dshaft(d: shaft_d + grip, l: 120) at {x: -60, y: 0, z: zs} along +x
+}
+part rear_pinion material PLA print: +x color "#f0c040" {
+  g = bevel_gear(teeth: teeth, module: module_, mate: teeth, face: face_w, backlash: 0.15) at {x: -axle_x + rp, y: 0, z: zs} along -x spin 0
+  hub  = add cylinder(d: 16, h: axle_x - rp - bh_x - bh_t / 2 - 0.4) at {x: -axle_x + rp, y: 0, z: zs} along +x
+  bore = cut dshaft(d: shaft_d + grip, l: 120) at {x: -60, y: 0, z: zs} along +x
+}
+part front_axle material PLA print: flipped color "#d9d9d9" {
+  rod  = dshaft(d: shaft_d, l: 2 * (y_crank + 4.9)) at {x: axle_x, y: -y_crank - 4.9, z: zs} along +y spin -90
+  taps = cut hole(M3 tap, depth: 10) on rod.top
+  tapb = cut hole(M3 tap, depth: 10) on rod.bottom
+}
+part rear_axle material PLA color "#d9d9d9" {
+  rod  = dshaft(d: shaft_d, l: 2 * (y_crank + 4.9)) at {x: -axle_x, y: -y_crank - 4.9, z: zs} along +y spin 90
+  taps = cut hole(M3 tap, depth: 10) on rod.top
+  tapb = cut hole(M3 tap, depth: 10) on rod.bottom
+}
+part front_gear material PLA print: +y color "#f0c040" {
+  g = bevel_gear(teeth: teeth, module: module_, mate: teeth, face: face_w, backlash: 0.15) at {x: axle_x, y: rp, z: zs} along -y spin 180 / teeth
+  hub  = add cylinder(d: 16, h: yi - rp - 0.3) at {x: axle_x, y: rp, z: zs} along +y
+  bore = cut dshaft(d: shaft_d + grip, l: 120) at {x: axle_x, y: -60, z: zs} along +y spin -90
+}
+part rear_gear material PLA print: -y color "#f0c040" {
+  g = bevel_gear(teeth: teeth, module: module_, mate: teeth, face: face_w, backlash: 0.15) at {x: -axle_x, y: -rp, z: zs} along +y spin 180 / teeth
+  hub  = add cylinder(d: 16, h: yi - rp - 0.3) at {x: -axle_x, y: -rp, z: zs} along -y
+  bore = cut dshaft(d: shaft_d + grip, l: 120) at {x: -axle_x, y: -60, z: zs} along +y spin 90
+}
+
+// ---- legs: front-left and rear-right share one phase, the other two are half a turn later ----
+part crank_fl material PLA print: -y color "#e2703a" {
+  c = crank_arm() at {x: axle_x, y: y_crank, z: zs} along +y spin 0
+}
+part leg_fl material PETG print: +y color "#4a6fa5" {
+  l = leg(s: -1) at {x: axle_x + crank_r, y: y_leg, z: zs} along +y spin -ga
+}
+part rocker_fl material PETG print: -y color "#8a5a83" {
+  r = rocker() at {x: axle_x + piv_x, y: y_rock, z: zs + piv_z} along +y spin -ra
+}
+part crank_fr material PLA print: +y color "#e2703a" {
+  c = crank_arm() at {x: axle_x, y: -y_crank, z: zs} along -y spin 180
+}
+part leg_fr material PETG print: -y color "#7fa3d1" {
+  l = leg(s: 1) at {x: axle_x + -crank_r, y: -y_leg, z: zs} along -y spin gb
+}
+part rocker_fr material PETG print: +y color "#8a5a83" {
+  r = rocker() at {x: axle_x + piv_x, y: -y_rock, z: zs + piv_z} along -y spin rb
+}
+part crank_rl material PLA print: -y color "#e2703a" {
+  c = crank_arm() at {x: -axle_x, y: y_crank, z: zs} along +y spin 180
+}
+part leg_rl material PETG print: +y color "#7fa3d1" {
+  l = leg(s: -1) at {x: -axle_x + -crank_r, y: y_leg, z: zs} along +y spin -gb
+}
+part rocker_rl material PETG print: -y color "#8a5a83" {
+  r = rocker() at {x: -axle_x + piv_x, y: y_rock, z: zs + piv_z} along +y spin -rb
+}
+part crank_rr material PLA print: +y color "#e2703a" {
+  c = crank_arm() at {x: -axle_x, y: -y_crank, z: zs} along -y spin 0
+}
+part leg_rr material PETG print: -y color "#4a6fa5" {
+  l = leg(s: 1) at {x: -axle_x + crank_r, y: -y_leg, z: zs} along -y spin ga
+}
+part rocker_rr material PETG print: +y color "#8a5a83" {
+  r = rocker() at {x: -axle_x + piv_x, y: -y_rock, z: zs + piv_z} along -y spin ra
+}
+
+assembly {
+  handle hinge -z at {x: 0, y: 0, z: zs} continuous "turn the crank clockwise: it walks head first"
+  post with handle
+  top_gear with handle
+  spine_gear gear top_gear
+  spine with spine_gear
+  front_pinion with spine_gear
+  rear_pinion with spine_gear
+  front_gear gear front_pinion
+  front_axle with front_gear
+  rear_gear gear rear_pinion
+  rear_axle with rear_gear
+  crank_fl with front_axle
+  leg_fl hinge +y at {x: axle_x + crank_r, z: zs} on crank_fl
+  rocker_fl hinge +y at {x: axle_x + piv_x, z: zs + piv_z}
+  leg_fl hinge +y at {x: axle_x + kax, z: zs + kaz} on rocker_fl
+  crank_fr with front_axle
+  leg_fr hinge +y at {x: axle_x + -crank_r, z: zs} on crank_fr
+  rocker_fr hinge +y at {x: axle_x + piv_x, z: zs + piv_z}
+  leg_fr hinge +y at {x: axle_x + kbx, z: zs + kbz} on rocker_fr
+  crank_rl with rear_axle
+  leg_rl hinge +y at {x: -axle_x + -crank_r, z: zs} on crank_rl
+  rocker_rl hinge +y at {x: -axle_x + piv_x, z: zs + piv_z}
+  leg_rl hinge +y at {x: -axle_x + kbx, z: zs + kbz} on rocker_rl
+  crank_rr with rear_axle
+  leg_rr hinge +y at {x: -axle_x + crank_r, z: zs} on crank_rr
+  rocker_rr hinge +y at {x: -axle_x + piv_x, z: zs + piv_z}
+  leg_rr hinge +y at {x: -axle_x + kax, z: zs + kaz} on rocker_rr
+}
+
+hardware M3x10 countersunk x6 at deck.screws "deck"
+hardware M3x10 countersunk x1 at handle.screw "handle to post"
+hardware M3x10 countersunk x1 at top_gear.screw "top gear to post"
+hardware M3x10 countersunk x1 at crank_fl.c.screw "crank to axle"
+hardware M3x10 pan head screw x1 at crank_fl.c.tap_ "holds the leg, over a washer"
+hardware M3x10 pan head screw x1 at rocker_fl.r.tap_ "holds the leg at the knee, over a washer"
+hardware M3x10 countersunk x1 at crank_fr.c.screw "crank to axle"
+hardware M3x10 pan head screw x1 at crank_fr.c.tap_ "holds the leg, over a washer"
+hardware M3x10 pan head screw x1 at rocker_fr.r.tap_ "holds the leg at the knee, over a washer"
+hardware M3x10 countersunk x1 at crank_rl.c.screw "crank to axle"
+hardware M3x10 pan head screw x1 at crank_rl.c.tap_ "holds the leg, over a washer"
+hardware M3x10 pan head screw x1 at rocker_rl.r.tap_ "holds the leg at the knee, over a washer"
+hardware M3x10 countersunk x1 at crank_rr.c.screw "crank to axle"
+hardware M3x10 pan head screw x1 at crank_rr.c.tap_ "holds the leg, over a washer"
+hardware M3x10 pan head screw x1 at rocker_rr.r.tap_ "holds the leg at the knee, over a washer"
+hardware M3x8 pan head screw x4 at body.ptaps "holds the rockers, over a washer"
+hardware M3 washer x12
+
+check meshes(top_gear.cone_, spine_gear.g)
+check meshes(front_pinion.g, front_gear.g)
+check meshes(rear_pinion.g, rear_gear.g)
+
+// a hand pressing down on the toy: 20 N on one foot, 10 N across the knob

@@ -86,6 +86,7 @@ How each part prints is a `print:` note: the side on the bed (as modelled, `part
 ```
 fixed bracket.plate.side(-y)                 // faces held still (several: a, b)
 load 20 N at hook.tip toward -z              // a force at a point or a face's middle
+load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
 load 2 kg on shelf.top                       // a weight, spread over the face, down
 pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
 torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
@@ -116,7 +117,7 @@ Each says which tier answered. FEA runs when the part is not a clean beam, plate
 
 ## Parameters
 
-- `param name = value in lo..hi`: the build fails if the value is outside the range. Mark a value a user is expected to set with `@user` after it.
+- `param name = value in lo..hi`: the build fails if the value is outside the range, which is in the value's unit (`param tilt = 80 deg in 60..90`). Mark a value a user is expected to set with `@user` after it.
 - Give every dimension a user might ask to change its own `param`, and derive the rest from it with `let`, so one edit updates everything.
 - Names are lower_snake_case. A feature cannot have the same name as a param.
 

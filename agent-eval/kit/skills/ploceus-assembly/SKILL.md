@@ -11,7 +11,7 @@ Every part is built where it sits in the assembly (parts share one coordinate sy
 assembly {
   lid hinge -x at {y: 20, z: 33} range [0, 110]   "the lid opens backwards"
   drawer slide -y range [0, 120]
-  dial hinge +z                                     // turns all the way round
+  dial hinge +z continuous                          // turns round and round (a knob, a wheel)
   arm hinge base.pin range [-30, 30]                // about the axis of a feature (a pin, a hole)
   cradle hinge +x at {x: 0, y: 0, z: 36} range [-45, 45] on yoke  // nested joint: moves in yoke's frame
   bolt slide [0, -0.2, 1] range [0, 30]             // tilted direction vector (normalized)
@@ -19,11 +19,11 @@ assembly {
 }
 ```
 
-- `hinge <axis>`: turns about the axis (+x, -y, z, a vector `[x, y, z]`, or a feature whose axis it uses) through the point `at {x, y, z}`. `range [from, to]` in degrees from where the part is built; with no range, a full turn.
+- `hinge <axis>`: turns about the axis (+x, -y, z, a vector `[x, y, z]`, or a feature whose axis it uses) through the point `at {x, y, z}`. `range [from, to]` in degrees from where the part is built; `continuous` (or no range) turns round and round.
 - Which way is positive: right-hand rule about the axis (thumb along it, fingers curl the positive way). A lid hinged along its back edge (back at +y) opens upward turning about **-x**. If the build reports the lid running into the box straight away, the axis points the other way.
-- `slide <axis> range [from, to]`: moves along the axis (+x, `[x, y, z]`, or feature axis), in mm.
+- `slide <axis> range [from, to]`: moves along the axis (+x, `[x, y, z]`, or feature axis), in mm. Only a slide that a linkage, `gear`, `cam` or `follows` moves can leave the range out.
 - `on <parent>`: mounts a joint on another moving joint (e.g. a tilt cradle `on yoke` for a pan-tilt gimbal). `--pose yoke=45,cradle=30` composes both transforms.
-- `<part> with <other>`: fixed to `other` (screwed to it, sitting in it) and carried through its motion, so a lid lifts off with the fan screwed to it, and `pose` draws them moved together. They are checked as one piece against everything else.
+- `<part> with <other>`: fixed to `other` (screwed to it, sitting in it) and carried through its motion, so a lid lifts off with the fan screwed to it, and `pose` draws them moved together. They are checked as one piece against everything else. What is fixed to something that stands still (the base) gets no line at all.
 - The digest says `motion: … moves freely, hits nothing`, or warns W0570 with the part it hits, from which angle or distance, and where. Fix by making room (clearance, a rounded or chamfered edge where it swings past, the hinge axis further out) or by limiting the range.
 - A catch it passes near its closed position (a hook over a ridge) is a snap: the digest says `snaps past … passes through 0.6 mm of it`, and that much has to bend. For a joint, contact counts as a snap when it is free on both sides within 15 mm of travel from the modelled pose and at most 2 mm deep (otherwise it reports W0570 and says why). Size it as under Snap fits. A cover pushed on with no joint line is found the same way (at most 1 mm deep): `snaps: cover comes off case up past a catch about 0.4 mm deep`.
 - A joint with a range (a folding crank, a lid) that hits nothing at an end swings or slides on past it: the digest says `nothing stops it at 0°`. Moving freely is then the problem, not a pass: give that end a face it comes to rest against, a detent bump it clicks over, or a snug pin, whichever holds it the way the part is used.
@@ -79,16 +79,29 @@ assembly {
 
 # Joints that drive others
 
+Write one joint for each thing a hand or a motor moves, and say what turns what from there. Everything downstream moves with it, through any number of gears, belts, cams and linkages; the motion check, `pose` and the app's Motion tab all move the whole train from that one input.
+
 ```
 assembly {
-  pinion hinge +z at {x: 0, y: 0, z: 0} range [0, 90]
+  pinion hinge +z at {x: 0, y: 0, z: 0} continuous             // turns round and round: a wheel, a shaft, a crank
   wheel gear pinion            // axis and ratio from the gears' teeth (-20/40); warns if the centres or phase are off
+  hand  gear wheel.small       // a compound gear: which of its gears (left out: the pair that meshes)
+  bar   gear pinion            // a `rack`: slides along its teeth, pi * module * teeth mm a turn
+  table gear screw             // worm and wheel, bevel pair, pinion in a `ring_gear`: the same line
   big belt drive               // pulleys: ratio of their radii, same way round
   lifter cam shaft             // slides away from the shaft, lifted by the cam's outline (a roller: `roller 6`)
+  tray slide +x range [0, 60] follows knob ratio 0.5           // anything else: 0.5 mm a degree of the knob
   nut screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]   // turns and advances 1.5 mm a turn (or the thread's pitch)
   arm ball at {x: 0, y: 0, z: 20} range [0, 40]                // tilts up to 40 degrees every way
 }
 ```
+
+- `continuous` (hinges only) has no stops; a hinge with no `range`, or `range [0, 360]`, is the same. The app gives it a play button and a speed. Give a `range` to what stops, and more than a turn to what turns a few times (`range [0, 1080]`). The motion check looks at up to three turns of what is `continuous`: behind a 36:1 worm that is 30° of the table, and the `motion:` note says so, with the `range` that checks the table's whole turn. Build once with that range, then put `continuous` back.
+- A driven part can have stops of its own: `bar gear pinion range [-10, 40]`. They limit what drives it: a `continuous` pinion then only goes as far as the rack does, and a written range that asks for more is W0721 with the range that fits.
+- Do not give each part of a train its own hinge and range: a second free joint is a second thing to move by hand, and nothing keeps the two in step. A driven part's line may still say its axis: `wheel hinge +z at {x: 30} gear pinion`.
+- A part fixed to a turning one (a wheel on its axle, a crank on a gear) is `with` it, also through another: `crank with shaft`, `knob with crank`. Name whichever part has the teeth, `on` or `gear`: with `wheel with shaft`, `pinion gear wheel` follows the shaft.
+- A bought motor (`std.…`, `reference`) stands still, its own shaft included: hinge the part on that shaft `continuous` about the shaft's axis. The shaft inside its bore is not reported as a collision.
+- What turns in steps (a Geneva wheel, a ratchet) has no line of its own yet: write the driver, and `follows` with the average ratio or its own `range`; check the engaged positions with `pose`.
 
 The digest's `mechanism:` note says what each driven part does over the driver's range (`wheel` ranges -45° to 0°, the cam's lift and where), and W0710 says when a gear pair or cam is set up wrong, with the fix (`spin 4.5` to put teeth between teeth, where the axis goes).
 
@@ -98,14 +111,21 @@ A part joined to two others gets a second line: it closes the loop. Write each p
 
 ```
 assembly {
-  crank   hinge +z at {x: 0, y: 0} range [0, 360]     // the line with a range drives
+  motor   hinge +z at {x: -24} continuous
+  crank   hinge +z at {x: 0, y: 0} gear motor         // turned by the motor: this drives the loop
   coupler hinge +z at {x: 0, y: 15} on crank
   rocker  hinge +z at {x: 40, y: 0}
   coupler hinge +z at {x: 40, y: 35} on rocker        // second line: pinned to the rocker too
+  wiper   gear rocker                                 // and the rocker can drive on
 }
 ```
 
-A slider-crank closes on a slide: `slider slide +y range [-20, 20]` and `rod hinge +z at {…} on slider`. `on` a part that stands still (or no `on`) pins it to the frame. Measure it moved: `check top(deck, pose: "crank=max") >= 70` (top, bottom, width, depth, height, gap, clearance; one joint of a loop sets the rest, `min`/`max` are its range ends); `--pose crank=30` on render and probe solves the loop too. The `mechanism: closed loop …` note gives every joint's range from where it is built, dead points, a four-bar's Grashof type and the worst transmission angle; W0711 a driver that locks (with the range it reaches, or the crank length that turns fully), W0720 parts that hit each other over the cycle, W0721 a joint driven past its written range, W0722 a loop that cannot be put together or flops. `check cycle(crank)` and `check drive_torque(crank, case: …)` drive the whole loop. `check wear(crank, cycles: 100000, case: …) <= 0.2 mm` gives how deep each pin wears over that many cycles (joint forces over the cycle, the material's wear rate: nylon wears about ten times less than PLA) and where parts rub without a joint.
+What drives a loop: the part of it that something outside turns (`gear`, `belt`, `cam`, `follows`), else its `continuous` line, else the line with a `range`. Give the other parts of the loop no range unless they have real stops, slides too: the `mechanism:` note says how far each one goes. A part that should move with the loop but reads `0 to 0` there is not tied into it: pin it to the part that carries it instead of giving it `follows`.
+
+- A pin in a slot (a scotch yoke, a leg on a guide) is a small part of its own: `roller hinge +y at {…} on crank` and `roller slide +x on yoke range [-12, 12]`. A slider-crank closes on a slide: `slider slide +y range [-20, 20]` and `rod hinge +z at {…} on slider`. `on` a part that stands still (or no `on`) pins it to the frame.
+- Measure it moved: `check top(deck, pose: "motor=90") >= 70` (top, bottom, width, depth, height, gap, clearance; one joint sets the rest, `min`/`max` are its range ends; `gap` also takes two faces, `gap(a.jaw.side(+x), b.jaw.side(-x), pose: "screw=max")`). Check both ends of the travel this way: the default pictures show only the built pose; `--pose motor=90` on render and probe moves the whole train too.
+- The `mechanism: closed loop …` note gives every joint's range from where it is built, dead points, a four-bar's Grashof type and the worst transmission angle; W0711 a driver that locks (with the range it reaches, or the crank length that turns fully), W0720 parts that hit each other over the cycle, W0721 a joint driven past its written range, W0722 a loop that cannot be put together or flops.
+- `check cycle(crank)` and `check drive_torque(crank, case: …)` drive the whole loop. `check wear(crank, cycles: 100000, case: …) <= 0.2 mm` gives how deep each pin wears over that many cycles (joint forces over the cycle, the material's wear rate: nylon wears about ten times less than PLA) and where parts rub without a joint.
 
 # Putting it together
 

@@ -1,0 +1,26 @@
+Command exited with non-zero status 1
+9.92s 45.88s
+built in 9871 ms, 5 parts, 2 errors, 11 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  (13 more features built; --detail tub lists them)
+  (7 more features built; --detail front_axle lists them)
+note[N0300] motion: `front_axle` hinge about +y through (51, 0, 77.5), 0..360°: see W0570
+note[N0300] motion: `leg_fl` hinge about +y through (51, 0, 85), 0..360°: see W0570
+note[N0300] motion: `guide_fl` hinge about +y through (51, 0, 53.5), 0..360°: see W0570
+note[N0110] gaps between parts: `tub` to `front_axle` 0.19 mm at the closest, near (45.9, 26.4, 77.2); `tub` to `disc_fl` 0.3 mm at the closest, near (64.5, … [more: --detail N0110]
+error[E0576] leg_fl: `disc_fl` does not move, so `leg_fl` cannot be mounted `on disc_fl`
+error[E0574] how far does it slide? add `range [from, to]` in mm
+end: 2 errors, 11 warnings; first error[E0576] leg_fl; fix: drop `on disc_fl` (not tried in time, so build it to check) from this line: a part that does not move is the frame, so `leg_fl` turns on the frame there; all of them, with fixes, under `problems` above
+8.48s 21.37s
+built in 8472 ms, 7 parts, 0 errors, 13 warnings
+  (13 more features built; --detail tub lists them)
+  (14 more features built; --detail lid lists them)
+  (5 more features built; --detail crank lists them)
+  (7 more features built; --detail handle lists them)
+  (7 more features built; --detail spine lists them)
+  (7 more features built; --detail front_axle lists them)
+  (7 more features built; --detail rear_axle lists them)
+note[N0311] mechanism: driven by `crank` from 0° to 360°, round and round; `spine` ranges 0° to 360°; `front_axle` ranges 0° to 360°; `rear_axle` ranges 0° to … [more: --detail N0311]
+note[N0300] motion: `crank` hinge about +z through (0, 0, 0), 0..360° (with `spine` following at 1x, `front_axle` following at 1x, `rear_axle` following at 1x): moves freely, hits nothing
+note[N0110] gaps between parts: `tub` touches `lid` in 4 places: [x -72.5..-56.2, y -28..28, z 77.5], [x -45.8..45.8, y -28..-5.2, z 77.5], [x -45.8..45.8, y … [more: --detail N0110]
+end: 0 errors, 13 warnings; first warning[W0751] tub; fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper; all of them, with fixes, under `problems` above
