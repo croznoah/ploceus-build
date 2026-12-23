@@ -4187,7 +4187,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     let working = crate::prefs::get().while_working;
     let queues = working == WhileWorking::Queue;
-    let placeholder = if steering && queues {
+    let placeholder = if st.capturing() {
+        "Esc to cancel the screenshot"
+    } else if steering && queues {
         "Queue the next message"
     } else if steering {
         "Steer Ploceus: it reads this at its next step"
@@ -4211,7 +4213,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         s.color = alpha(s.color, 0.6 + 0.4 * lift);
     }
     // How far the plus button's card is up.
-    st.attach &= !steering && st.capture.is_none();
+    st.attach &= !steering && !st.capturing();
     let rise = tb(ui, id.with("attach-card"), st.attach, 0.28, EASE).clamp(0.0, 1.0);
     let card = Rect::from_min_max(pos2(boxr.left(), boxr.top() - ATTACH_H * rise), pos2(boxr.right(), boxr.top() + BOX_R));
     let box_r = CornerRadius { nw: (BOX_R * (1.0 - rise)).round() as u8, ne: (BOX_R * (1.0 - rise)).round() as u8, ..cr(BOX_R) };
@@ -4354,7 +4356,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let send_c = pos2(boxr.right() - 1.0 - 8.0 - SEND / 2.0, boxr.bottom() - 1.0 - 8.0 - 17.0);
     let send_r = Rect::from_center_size(send_c, vec2(SEND, SEND));
     let has_text = attached || !st.text.trim().is_empty();
-    let can_send = has_text && !pending && elsewhere.is_none() && st.capture.is_none();
+    let can_send = has_text && !pending && elsewhere.is_none() && !st.capturing();
     let mode = if steering && !has_text { "stop" } else if steering && queues { "queue" } else if steering { "steer" } else { "send" };
     let mborn = appear(&mut st.seen_c, format!("btn-{mode}"), true, now).unwrap_or(now);
     for other in ["stop", "queue", "steer", "send"] {
@@ -4421,7 +4423,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     // Plus, in the box at the left, halfway down the text: opens the card, and turns into a
     // cross that closes it (or leaves the screenshot being taken).
     let plus = pos2(boxr.left() + 1.0 + 8.0 + SEND / 2.0, boxr.bottom() - 1.0 - 8.0 - ta_h / 2.0);
-    let capturing = st.capture.is_some();
+    let capturing = st.capturing();
     let lit = st.attach || capturing;
     let (add, bg, fg) = ghost(ui, plus, SEND, "attach", !steering && !pending, lit);
     p.circle_filled(plus, SEND / 2.0, bg);
@@ -4432,10 +4434,10 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         icons::paint_rotated(&p, icons::PLUS, plus, 20., fg, turn * std::f32::consts::FRAC_PI_4);
     }
     let plus_r = add.rect;
-    let add = if st.attach { add } else { add.on_hover_text(if capturing { "Cancel screenshot (Esc)" } else if steering { "Add files after this turn" } else { "Add files or a screenshot" }) };
+    let add = if st.attach { add } else { add.on_hover_text(if capturing { "Cancel screenshot" } else if steering { "Add files after this turn" } else { "Add files or a screenshot" }) };
     if add.clicked() {
         if capturing {
-            st.capture = None;
+            st.leave_capture(now);
         } else {
             st.attach = !st.attach;
             (st.picker, st.context) = (None, None);
@@ -4484,10 +4486,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     // While Ploceus works: what Enter and Esc do, if there's room.
-    let tool_active = st.capture.is_some();
-    if let Some(born) = appear(&mut st.seen_c, "keys".into(), steering || tool_active, now) {
+    if let Some(born) = appear(&mut st.seen_c, "keys".into(), steering, now) {
         let q = played(ui.ctx(), born, 0.3, EASE);
-        let hint = if tool_active { "Esc to cancel" } else if has_text && queues { "Enter to queue" } else if has_text { "Enter to steer" } else { "Esc to stop" };
+        let hint = if has_text && queues { "Enter to queue" } else if has_text { "Enter to steer" } else { "Esc to stop" };
         let g = galley(ui, hint, sans(12.0, 450), t.muted);
         if hint_x + g.size().x < trig.left() - 8.0 {
             let mut hp = p.clone();
@@ -4532,20 +4533,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
             }
             Some(Attach::Screenshot) => {
                 st.attach = false;
-                let simulation = app.editor.tab == "simulation";
-                let view = if simulation { app.editor.simulation.viewport(design) } else { app.editor.model.views.get(&design) };
-                let tab = match app.editor.tab {
-                    tab @ ("simulation" | "motion") => tab,
-                    _ => "model",
-                };
-                st.capture = view.zip(app.rs.as_ref()).and_then(|(v, rs)| capture::Capture::freeze(ui.ctx(), key, tab, v, rs, now));
-                if st.capture.is_some() {
-                    app.editor.tab = tab;
-                    ui.ctx().memory_mut(|m| m.surrender_focus(id));
-                } else {
-                    app.editor.tab = "model";
-                    notes.push("The 3D view is still loading. Try capturing again.".into());
-                }
+                st.capture = Some(capture::Capture::begin(key, now));
+                app.editor.tab = "model";
+                ui.ctx().memory_mut(|m| m.surrender_focus(id));
             }
             Some(Attach::Close { write }) => {
                 st.attach = false;

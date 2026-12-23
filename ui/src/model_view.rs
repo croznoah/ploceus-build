@@ -56,6 +56,8 @@ pub struct ModelState {
     pub section: Option<Section>,
     /// The Motion tab is up: this view with its joints to move, and none of the Model tab's tools.
     motion: bool,
+    /// Its joints or its exploded parts are on their way somewhere.
+    moving: bool,
     /// The other tab's layout and section, for when it comes back.
     aside: (usize, Option<Section>),
     pub assembly: crate::assembly::AssemblyState,
@@ -118,6 +120,11 @@ fn faces_of(part: &crate::real::Part, feature: &str) -> Vec<u32> {
 }
 
 impl ModelState {
+    /// The view of `design`, once its camera has stopped moving.
+    pub fn at_rest(&self, design: u32) -> Option<&crate::viewer::View> {
+        self.views.get(&design).filter(|v| v.still() && !self.moving && !self.glide.contains_key(&design))
+    }
+
     /// A file was rebuilt: the menu stays where it is as far as the new build has the same
     /// part, feature and faces.
     pub fn rebuilt(&mut self, old: ModelKind, new: ModelKind) {
@@ -342,6 +349,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // ------------------------------------------------ keys
     let typing = ui.ctx().memory(|m| m.focused().is_some());
+    // The cards and tools over the view leave for a screenshot, by the edge each is at.
+    let away = app.editor.away;
+    let here = 1.0 - away;
     if !typing && has_parts && !motion && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape) && !i.modifiers.any()) {
         st.menu.escape(now);
     }
@@ -355,6 +365,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // (650ms, ease in and out), the camera gliding to frame where they end up.
     let ek = widgets::tween(&ctx, ui.scope_id().with(("explode", project.id)), if st.layout == 1 { 1.0 } else { 0.0 }, 0.65, widgets::cubic_in_out);
     let explode_now = explode_offsets(&rows, ek);
+    st.moving = [(weight, motion), (ek, st.layout == 1)].iter().any(|(k, on)| *k != if *on { 1.0 } else { 0.0 });
     // Joint poses from the motion card: a rotation per moved part, its translation added to the offset.
     let poses = crate::assembly::poses(&st.assembly, kind, weight);
     let add_poses = |mut offs: Vec<(&'static str, Vec3)>| {
@@ -666,7 +677,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if let (Some(k), Some((_, m))) = (dims, &st.measure_cache) {
         let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1);
         let k = k * dims_at.map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.2, widgets::ease));
-        draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k);
+        draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k * here);
     }
 
     // ------------------------------------------------ cursor
@@ -687,13 +698,24 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let rise_ui = |ui: &mut Ui, salt: &str, dur: f32| {
         let k = widgets::play(&ctx, mounted, 0.0, dur, widgets::ease);
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt(salt));
-        c.multiply_opacity(k);
-        (c, egui::emath::TSTransform::from_translation(vec2(0.0, 8.0 * (1.0 - k))))
+        c.multiply_opacity(k * here);
+        (c, vec2(0.0, 8.0 * (1.0 - k)))
+    };
+    // Out past the view's edge for a screenshot, `by` that far, and no further over what is beside it.
+    let leave = |ui: &mut Ui, rise: egui::Vec2, by: egui::Vec2| {
+        let to = rise + by * away;
+        if away > 0.0 {
+            ui.set_clip_rect(ws.intersect(ui.clip_rect()).translate(-to));
+        }
+        egui::emath::TSTransform::from_translation(to)
     };
     // The Model tab's tools fade out for the Motion tab, and back.
     let tools = widgets::tween(&ctx, ui.scope_id().with("model-tools"), if motion { 0.0 } else { 1.0 }, 0.22, widgets::ease);
-    if has_parts {
-        let (mut tui, tf) = rise_ui(ui, "toolbar", 0.4);
+    if away >= 1.0 {
+        // All of it is out of the way.
+    } else if has_parts {
+        let (mut tui, rise) = rise_ui(ui, "toolbar", 0.4);
+        let tf = leave(&mut tui, rise, vec2(0.0, -150.0));
         tui.with_visual_transform(tf, |ui| {
             if tools > 0.0 {
                 let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("model-tools"));
@@ -716,7 +738,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         });
     } else if !built {
         // Blank canvas hint (a file that built with nothing to show has the error card instead).
-        let (mut hui, tf) = rise_ui(ui, "hint", 0.5);
+        let (mut hui, rise) = rise_ui(ui, "hint", 0.5);
+        let tf = leave(&mut hui, rise, vec2(0.0, 60.0));
         hui.with_visual_transform(tf, |ui| {
             let text = if project.bed { format!("Blank canvas · {} × {} × {} mm", project.canvas[0], project.canvas[1], project.canvas[2]) } else { "Blank canvas".to_string() };
             let g = galley(ui, text, sans(12.5, 500), t.muted);
@@ -733,8 +756,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // y−5 and back, `fly` 180ms cubicOut, playing its outro with the state it had).
     let mut iy = ws.top() + 60.0;
     let mut motion_top = 14.0;
-    if let Some(ds) = &doc_status
-        && let Some(h) = status_card(ui, &t, ws, iy, ds, &mut actions)
+    let mut cards = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("cards"));
+    cards.multiply_opacity(here);
+    if away < 1.0
+        && let Some(ds) = &doc_status
+        && let Some(h) = status_card(&mut cards, &t, ws, iy, ds, &mut actions)
     {
         iy += h + 8.0;
         // Where the build status, in the middle, would run into the motion card, that goes under it.
@@ -742,18 +768,20 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             motion_top = iy - ws.top();
         }
     }
-    section_overlay(ui, &t, ws, iy, &mut st.section, &mut st.section_last, (clo, chi));
+    if away < 1.0 {
+        section_overlay(&mut cards, &t, ws, iy, &mut st.section, &mut st.section_last, (clo, chi));
+    }
 
     // ------------------------------------------------ the parts menu
     let menu_open = st.menu.open.unwrap_or(st.section.is_none() && ws.width() >= 720.0);
     // It rises (`rise 240ms var(--ease)`), as the editor mounts.
     let (mut asks, mut unit_menu) = (vec![], None);
-    if tools == 0.0 {
+    if tools == 0.0 || away >= 1.0 {
         st.listed = None;
     } else if has_parts {
         let k = widgets::play(&ctx, mounted, 0.0, 0.24, widgets::ease);
         let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("parts"));
-        cui.multiply_opacity(k * tools);
+        cui.multiply_opacity(k * tools * here);
         if motion {
             cui.disable();
         }
@@ -769,7 +797,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             measured: measurement.as_ref(),
             unit: st.unit,
         };
-        let tf = egui::emath::TSTransform::from_translation(vec2(0.0, 8.0 * (1.0 - k)));
+        let tf = leave(&mut cui, vec2(0.0, 8.0 * (1.0 - k)), vec2(-340.0, 0.0));
         let (on, asked) = cui.with_visual_transform(tf, |ui| menu::show(ui, &shown, ws, &mut st.menu, menu_open)).inner;
         asks = asked;
         if on != st.listed {

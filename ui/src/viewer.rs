@@ -37,7 +37,8 @@ struct Uniforms {
     rot: [f32; 4],
     /// x: light undersides like tops, y: width px, z: height px, w: clip plane enabled
     params: [f32; 4],
-    /// xy: clip-space shadow offset (px), z: alpha per tap, w: how much of the tint is plain colour
+    /// xy: clip-space shadow offset (px), z: alpha per tap; for a part, x: how far its lines are pulled
+    /// to the eye (depth), z: how wide its edges are in a capture (px). w: how much of the tint is plain colour
     jitter: [f32; 4],
     clip: [f32; 4],
     /// Per-part translation (xyz).
@@ -182,7 +183,7 @@ const half_width: f32 = 1.1;
     let side = select(1.0, -1.0, k == 1u || k == 5u);
     let w = half_width * u.extra.y;
     let off = (vec2<f32>(-d.y, d.x) * side - d * 0.5) * w / half;
-    o.clip = vec4<f32>(a.xy + off * a.w, a.z - 0.00004 * a.w, a.w);
+    o.clip = vec4<f32>(a.xy + off * a.w, a.z - u.jitter.x * a.w, a.w);
     o.color = v.color;
     o.world = p;
     return o;
@@ -195,6 +196,37 @@ const half_width: f32 = 1.1;
 
 struct LIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32> };
 struct LOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32>, @location(1) world: vec3<f32> };
+
+// An edge as a quad `u.jitter.z` px wide, for a capture, whose pixels are finer than the screen's.
+struct EIn { @location(0) a: vec3<f32>, @location(1) color: vec4<f32>, @location(2) b: vec3<f32> };
+@vertex fn vs_edge(v: EIn, @builtin(vertex_index) k: u32) -> LOut {
+    var o: LOut;
+    var pa = qrot(v.a) + u.offset.xyz;
+    var pb = qrot(v.b) + u.offset.xyz;
+    var a = u.view_proj * vec4<f32>(pa, 1.0);
+    var b = u.view_proj * vec4<f32>(pb, 1.0);
+    // Cut at the near plane, as a line would be: behind the eye it has no direction on screen.
+    if (a.z < 0.0 && b.z > 0.0) {
+        let t = a.z / (a.z - b.z);
+        a = mix(a, b, t);
+        pa = mix(pa, pb, t);
+    } else if (b.z < 0.0 && a.z > 0.0) {
+        let t = b.z / (b.z - a.z);
+        b = mix(b, a, t);
+        pb = mix(pb, pa, t);
+    }
+    let half = u.params.yz * 0.5;
+    var d = b.xy / b.w * half - a.xy / a.w * half;
+    if (length(d) < 0.0001) { d = vec2<f32>(1.0, 0.0); } else { d = normalize(d); }
+    let far = k == 2u || k == 4u || k == 5u;
+    let side = select(-1.0, 1.0, k == 1u || k == 2u || k == 4u);
+    let c = select(a, b, far);
+    let off = vec2<f32>(-d.y, d.x) * side * 0.5 * u.jitter.z / half;
+    o.clip = vec4<f32>(c.xy + off * c.w, c.z - u.jitter.x * c.w, c.w);
+    o.color = v.color;
+    o.world = select(pa, pb, far);
+    return o;
+}
 
 @vertex fn vs_line(v: LIn) -> LOut {
     var o: LOut;
@@ -347,6 +379,12 @@ impl Camera {
         self.yaw = yaw;
         self.pitch = pitch;
     }
+}
+
+/// Clip space of a `crop` of a view `size` big, from the whole view's.
+fn crop_proj(crop: egui::Rect, size: egui::Vec2) -> Mat4 {
+    let at = crop.center().to_vec2() / size * 2.0 - egui::Vec2::splat(1.0);
+    Mat4::from_scale(vec3(size.x / crop.width(), size.y / crop.height(), 1.0)) * Mat4::from_translation(vec3(-at.x, at.y, 0.0))
 }
 
 fn look_at_rh(eye: Vec3, center: Vec3, up: Vec3) -> Mat4 {
@@ -503,7 +541,7 @@ impl Target {
         buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
             let _ = tx.send(result);
         });
-        rs.device.poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: Some(std::time::Duration::from_millis(250)) }).ok()?;
+        rs.device.poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: Some(std::time::Duration::from_secs(2)) }).ok()?;
         rx.try_recv().ok()?.ok()?;
         let mapped = buffer.slice(..).get_mapped_range().ok()?;
         let mut out = image::RgbaImage::new(w, h);
@@ -640,6 +678,8 @@ pub struct Renderer {
     overlay: wgpu::RenderPipeline,
     flat: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
+    /// The lines' buffers again, each line drawn with a width.
+    wide_lines: wgpu::RenderPipeline,
     outline: wgpu::RenderPipeline,
     bg: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
@@ -689,6 +729,16 @@ impl Renderer {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
         };
+        // (Both ends of a line at once.)
+        let wide_layout = wgpu::VertexBufferLayout {
+            array_stride: 2 * std::mem::size_of::<LineVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &[
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 12, shader_location: 1 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: std::mem::size_of::<LineVertex>() as u64, shader_location: 2 },
+            ],
+        };
         let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
         let pipe = |label: &str,
                     vs: &str,
@@ -734,6 +784,7 @@ impl Renderer {
             overlay: pipe("overlay", "vs_mesh", "fs_mesh", &[Some(tri_layout.clone())], P::TriangleList, Some(wgpu::Face::Back), false, C::LessEqual, offset),
             flat: pipe("flat", "vs_mesh", "fs_flat", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::Less, none),
             lines: pipe("lines", "vs_line", "fs_line", &[Some(line_layout)], P::LineList, None, false, C::LessEqual, none),
+            wide_lines: pipe("wide lines", "vs_edge", "fs_line", &[Some(wide_layout)], P::TriangleList, None, false, C::LessEqual, none),
             bg: pipe("bg", "vs_bg", "fs_bg", &[], P::TriangleList, None, false, C::Always, none),
             outline: pipe("outline", "vs_outline", "fs_outline", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::LessEqual, none),
             shadow: pipe("shadow", "vs_shadow", "fs_shadow", &[Some(tri_layout)], P::TriangleList, Some(wgpu::Face::Back), false, C::Always, none),
@@ -824,6 +875,34 @@ impl Renderer {
             *target = Some(t);
         }
         let t = target.as_ref().unwrap();
+        let proj = cam.view_proj(size[0] as f32 / size[1] as f32);
+        self.draw(rs, t, kind, theme, proj, cam.eye(), o, None);
+        t.tex.unwrap()
+    }
+
+    /// Draw `crop` (pixels) of what a view showed again, at `size`: sharp however small it is.
+    /// None when it can't be: the design was rebuilt meanwhile, or the GPU did not answer.
+    pub fn capture(&mut self, rs: &egui_wgpu::RenderState, scene: &Scene, crop: egui::Rect, size: [u32; 2]) -> Option<image::RgbaImage> {
+        if !self.models.contains_key(&(scene.kind, u32::from_be_bytes(scene.theme.to_array()))) {
+            return None;
+        }
+        let whole = egui::vec2(scene.size[0] as f32, scene.size[1] as f32);
+        // Lines as heavy as on the screen, whatever screen the picture is seen at about the size of.
+        let px = (size[0].max(size[1]) as f32 / 1024.0).max(1.0);
+        let o = RenderOpts { pixels: px, ..scene.opts.clone() };
+        let target = Target::new(&rs.device, size);
+        let proj = crop_proj(crop, whole) * scene.cam.view_proj(whole.x / whole.y);
+        self.draw(rs, &target, scene.kind, scene.theme, proj, scene.cam.eye(), &o, Some((px, whole.x / crop.width())));
+        target.snapshot(rs)
+    }
+
+    /// Draw `kind` into `t`. `close`, for a capture: how wide its edges are (px), and how many times
+    /// closer it is than the camera has it.
+    #[allow(clippy::too_many_arguments)]
+    fn draw(&mut self, rs: &egui_wgpu::RenderState, t: &Target, kind: ModelKind, theme: Color32, proj: Mat4, eye: Vec3, o: &RenderOpts, close: Option<(f32, f32)>) {
+        let (edges, zoom) = (close.map(|c| c.0), close.map_or(1.0, |c| c.1));
+        let device = &rs.device;
+        let size = t.size;
         self.model(device, kind, theme);
         let key = (kind, u32::from_be_bytes(theme.to_array()));
         // Bed grid buffers, per theme.
@@ -845,10 +924,9 @@ impl Renderer {
             grid_key = Some((bk, if empty { Vec3::ZERO } else { at }));
         }
         let model = &self.models[&key];
-        let aspect = size[0] as f32 / size[1] as f32;
         let base = Uniforms {
-            view_proj: cam.view_proj(aspect).to_cols_array_2d(),
-            eye: cam.eye().extend(1.0).to_array(),
+            view_proj: proj.to_cols_array_2d(),
+            eye: eye.extend(1.0).to_array(),
             bg: o.background.map(srgb).unwrap_or_default(),
             rot: [0.0; 4],
             params: [if o.light_below { 1.0 } else { 0.0 }, size[0] as f32, size[1] as f32, if o.clip.is_some() { 1.0 } else { 0.0 }],
@@ -896,6 +974,7 @@ impl Renderer {
                 let l = lin(*c, 1.0);
                 u.tint = [l[0], l[1], l[2], *a];
             }
+            u.jitter = [LINE_PULL / zoom, 0.0, edges.unwrap_or_default(), 0.0];
             let f = part_opacity(o, gp.name);
             // Edges dim a little less than faces (`setFocus`: 0.15 vs 0.12).
             u.fade = [f, if f < 1.0 { 1.0 - (1.0 - f) * (0.85 / 0.88) } else { 1.0 }, o.wire as u8 as f32, 0.0];
@@ -1037,11 +1116,14 @@ impl Renderer {
             };
             light(&mut pass, false);
             if o.edges {
-                pass.set_pipeline(&self.lines);
+                pass.set_pipeline(if edges.is_some() { &self.wide_lines } else { &self.lines });
                 for (i, p) in parts.iter().filter(|(_, p)| p.edge_n > 0) {
                     pass.set_bind_group(0, &self.bind, &[part_slot(*i)]);
                     pass.set_vertex_buffer(0, p.edges.slice(..));
-                    pass.draw(0..p.edge_n, 0..1);
+                    match edges {
+                        Some(_) => pass.draw(0..6, 0..p.edge_n / 2),
+                        None => pass.draw(0..p.edge_n, 0..1),
+                    }
                 }
             }
             {
@@ -1061,7 +1143,6 @@ impl Renderer {
             }
         }
         rs.queue.submit([enc.finish()]);
-        t.tex.unwrap()
     }
 
     /// Drop the GPU models of designs no longer shown (an old build of a file).
@@ -1091,12 +1172,28 @@ fn buffer<T: bytemuck::Pod>(device: &wgpu::Device, data: &[T]) -> wgpu::Buffer {
 
 // ---------------------------------------------------------------- a viewport widget
 
+/// How far lines with a width are pulled to the eye, in depth: over the face beside them, and not
+/// so far that hidden ones show.
+const LINE_PULL: f32 = 0.00004;
+
+/// All that a render of a view depends on.
+#[derive(Clone, PartialEq)]
+pub struct Scene {
+    pub cam: Camera,
+    /// Pixels.
+    pub size: [u32; 2],
+    kind: ModelKind,
+    theme: Color32,
+    opts: RenderOpts,
+}
+
 /// One on-screen 3D view: its camera, target texture and redraw bookkeeping.
 pub struct View {
     pub cam: Camera,
     pub target: Option<Target>,
     pub fitted: bool,
-    last: Option<(Camera, [u32; 2], ModelKind, u32, RenderOpts)>,
+    /// What the target shows.
+    pub last: Option<Scene>,
     /// The coast after a drag: orbit and pan (pointer points) still to apply.
     /// Each 60th of a second applies `DAMPING` of it and keeps the rest.
     inertia: (egui::Vec2, egui::Vec2),
@@ -1147,6 +1244,11 @@ const DAMPING: f32 = 0.09;
 const COAST: f32 = 3.0;
 
 impl View {
+    /// Not coasting on from a drag.
+    pub fn still(&self) -> bool {
+        self.inertia == Default::default()
+    }
+
     /// Render if anything changed, then paint into `rect`. Handles orbit/pan/zoom on `resp`.
     #[allow(clippy::too_many_arguments)]
     pub fn show(
@@ -1220,7 +1322,7 @@ impl View {
                 self.cam.zoom((-s * 0.0015).exp());
             }
         }
-        let key = (self.cam, size, kind, u32::from_be_bytes(theme.to_array()), o.clone());
+        let key = Scene { cam: self.cam, size, kind, theme, opts: o.clone() };
         let rendered = self.last.as_ref() != Some(&key) || self.target.is_none();
         let tex = if rendered {
             let id = renderer.render(rs, &mut self.target, size, kind, theme, &self.cam, &o);
@@ -1409,6 +1511,19 @@ mod tests {
     use super::*;
 
     /// Tall, flat, wide and round designs all touch the picture's sides, less the shadow's room.
+    #[test]
+    fn a_crop_is_the_same_view_closer() {
+        let cam = Camera::iso();
+        let size = egui::vec2(800.0, 500.0);
+        let crop = egui::Rect::from_min_size(egui::pos2(300.0, 200.0), egui::vec2(120.0, 60.0));
+        let p = vec3(4.0, -7.0, 3.0);
+        let on_screen = cam.project(p, size).unwrap();
+        let c = crop_proj(crop, size) * cam.view_proj(size.x / size.y) * p.extend(1.0);
+        let n = c.truncate() / c.w;
+        let at = crop.min + egui::vec2((n.x * 0.5 + 0.5) * crop.width(), (0.5 - n.y * 0.5) * crop.height());
+        assert!(at.distance(on_screen) < 0.01, "{at:?} {on_screen:?}");
+    }
+
     #[test]
     fn thumbnails_fit_the_outline() {
         let boxed = |x: f32, y: f32, z: f32| (0..8).map(|i| vec3(if i & 1 == 0 { 0.0 } else { x }, if i & 2 == 0 { 0.0 } else { y }, if i & 4 == 0 { 0.0 } else { z })).collect::<Vec<_>>();

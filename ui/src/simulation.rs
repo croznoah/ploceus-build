@@ -184,10 +184,6 @@ impl SimulationState {
             }
         }
     }
-
-    pub(crate) fn viewport(&self, design: u32) -> Option<&View> {
-        self.sims.get(&design).map(|s| &s.view)
-    }
 }
 
 // ---------------------------------------------------------------- reading the build

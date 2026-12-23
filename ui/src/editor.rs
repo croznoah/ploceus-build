@@ -55,6 +55,8 @@ pub struct EditorState {
     chat_list: Option<(bool, f64)>,
     /// The floating chat while it is moved or sized (kept once let go of).
     float_moved: Option<[f32; 4]>,
+    /// How far the tools over the 3D view are out of the way of a screenshot (0..1).
+    pub away: f32,
     /// The divider is being dragged (no width transitions meanwhile).
     dragging: bool,
     /// The Simulation pane has been opened in this editor (it mounts shown, so
@@ -137,6 +139,7 @@ impl Default for EditorState {
             mounted_at: f64::NEG_INFINITY,
             stage_rect: None,
             chat_list: None,
+            away: 0.0,
             dragging: false,
             float_moved: None,
             sim_opened: false,
@@ -918,7 +921,17 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     if cur == "simulation" {
         app.editor.sim_opened = true;
     }
-    let frozen = app.active.is_some_and(|design| app.editor.chat.capture_stage(ui, body, design, cur));
+    // Taking a screenshot, the tools over the 3D view leave it, and come back after. Esc, or
+    // another tab, ends it.
+    let modal = app.menu.is_some() || app.settings.is_some() || app.props_window.is_some() || app.rename.is_some();
+    if app.editor.chat.capturing() && (cur != "model" || (!modal && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))) {
+        app.editor.chat.leave_capture(widgets::now(ui));
+    }
+    let away = widgets::tween(&ctx, sid.with("away"), if app.editor.chat.capturing() { 1.0 } else { 0.0 }, 0.36, widgets::ease);
+    app.editor.away = away;
+    // (The live view stays under the frozen one's UI until they have.)
+    let frozen = app.editor.chat.capture_frozen() && away >= 1.0;
+    let mut drawn = false;
     for x in &tabs {
         if frozen { break; }
         let id = x.id;
@@ -944,7 +957,17 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
             "code" => {
                 bui.painter().rect_filled(body, 0.0, t.bg);
             }
-            _ => model_view::show(app, &mut bui, body),
+            _ => {
+                model_view::show(app, &mut bui, body);
+                drawn = true;
+            }
+        }
+    }
+    if let Some(design) = app.active {
+        let e = &mut app.editor;
+        let view = if drawn { e.model.at_rest(design) } else { None };
+        if let Some(note) = e.chat.capture_stage(ui, body, design, view, !frozen, app.renderer.as_mut(), app.rs.as_ref()) {
+            app.notify(note);
         }
     }
     // The card's line border and the bar's rule go over the content (rounded clip).
