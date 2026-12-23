@@ -5,7 +5,7 @@ description: Custom 2D outlines in Ploceus - `polygon([x, y], ...)` with rounded
 
 # Outlines
 
-`polygon(p1, p2, …, h: )` is a prism with any straight-sided outline. Each point is `[x, y]`; write `[x, y, r]` to round that corner with radius `r`, or `r:` to round every corner.
+`polygon(p1, p2, …, h: )` is a prism with any straight-sided outline. Each point is `[x, y]`; write `[x, y, r: 3]` (or `[x, y, 3]`) to round that corner, or `r:` to round every corner.
 
 ```
 // An L-shaped bracket, 20 mm long, inside corner rounded 3 mm, outside corners 1 mm.

@@ -1,0 +1,57 @@
+design bike_hook "Wall hook that hangs a 14 kg bike by its front wheel"
+
+// The wall is y=0, the room is -y. The wheel stands square to the wall, its tyre on the plate.
+mounted on wall
+
+param tyre_w = 45 in 25..60          // tyre width
+param side_gap = 7.5 in 4..12        // room each side of the tyre
+param plate_t = 12 in 10..16
+param plate_h = 150 in 130..180
+param throat = 90 in 80..100         // plate to bar: tyre + rim depth + slack
+param bar_t = 30 in 24..36           // bar, out from the wall
+param bar_h = 30 in 24..32           // bar, up: has to pass between two spokes
+param lip = 12 in 8..14
+param arm_w = 28 in 22..34
+
+let xi = tyre_w/2 + side_gap         // inner face of arm and lip
+let xo = xi + arm_w
+let xt = xi + 16                     // tip
+let yb = plate_t + throat            // wall side of the bar
+let ye = yb + bar_t
+let xl = xo + 34                     // plate, left edge
+let screws = [[-(xo + 18), 20], [-(xo + 18), plate_h - 16], [14, 66], [14, plate_h - 16]]
+
+part hook material PETG color "#e2572b" {
+  plate = polygon([-xl, 0], [34, 0], [34, plate_h, 14], [-xl, plate_h, 14], h: plate_t) at {x: 0, y: 0, z: 0} along -y
+  arm = add polygon([-xo, -1], [-xo, -ye, 30], [xt, -ye, 12], [xt, -(yb - lip), 7], [xi, -(yb - lip), 7], [xi, -yb, 8], [-xi, -yb, 14], [-xi, -1], h: bar_h) at {x: 0, y: 0, z: 0}
+  tip = add polygon([xi, -ye], [xt, -ye, 12], [xt, -(yb - lip), 7], [xi, -(yb - lip), 7], h: bar_h + lip) at {x: 0, y: 0, z: 0}
+  rib = add polygon([-1, 0], [-1, plate_h - 8], [-plate_t - 4, plate_h - 8], [-(ye - 34), bar_h], [-(ye - 34), 0], h: arm_w) at {x: -xo, y: 0, z: 0} along +x
+  seat = fillet edges(arm.top, arm.side(6)) 8
+  soft = fillet edges(tip.top, tip) 3
+  holes = cut hole(d: 6.5, csk: 13) on plate.top at screws through
+}
+
+part wheel reference {
+  tyre = cylinder(d: 708, h: tyre_w) at {x: -tyre_w/2, y: -(plate_t + 354.5), z: -102.5} along +x
+  inside = cut cylinder(d: 586, h: tyre_w + 2) at {x: -tyre_w/2 - 1, y: -(plate_t + 354.5), z: -102.5} along +x
+}
+
+fixed hook.holes
+rests hook.plate.bottom
+
+// Hanging still: the weight down, and the rim wedging outward on the bar (frictionless worst case, about 2x the weight)
+loadcase hanging { load 140 N on hook.arm.top within x -22..22, y -132..-102 toward -z
+                   load 300 N on hook.arm.side(6) within x -22..22 toward -y }
+// Dropped on or leaned on: double weight, double wedging
+loadcase shock { load 280 N on hook.arm.top within x -22..22, y -132..-102 toward -z
+                 load 600 N on hook.arm.side(6) within x -22..22 toward -y }
+// Someone walks into the hanging bike, along the hallway, either way
+loadcase bump_right { load 140 N on hook.arm.top within x -22..22, y -132..-102 toward -z
+                      load 300 N on hook.arm.side(6) within x -22..22 toward -y
+                      load 300 N on hook.tip.side(4) toward +x }
+loadcase bump_left { load 140 N on hook.arm.top within x -22..22, y -132..-102 toward -z
+                     load 300 N on hook.arm.side(6) within x -22..22 toward -y
+                     load 300 N on hook.arm.side(7) toward -x }
+check safety_factor(hook) >= 3
+check deflection(hook) <= 2 mm
+check single_solid(hook)

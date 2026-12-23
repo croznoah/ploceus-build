@@ -1,0 +1,47 @@
+checks
+  skip  safety_factor(clip, case: main, ignore: …, fine: true) >= 2  (`clip` does not build without `screws`, `round_c`)  [C0303]
+  skip  safety_factor(clip, case: tug, ignore: …, fine: true) >= 2  (`clip` does not build without `screws`, `round_c`)  [C0303]
+  skip  safety_factor(clip, case: snap, ignore: …, fine: true) >= 1.2  (`clip` does not build without `screws`, `round_c`)  [C0303]
+  pass  single_solid(clip)  [C0101]
+  pass  min_wall(clip) >= 1.6  (min_wall(clip) is 2.4 mm, between `ring.side` and `bore_c.side` near (-3.7, -48.4, 14.7))  [C0201]
+note[N0201] hardware: 2x 4x30 wood screw at `clip.screws`
+note[N0202] bill of materials: make clip (21.9 g PETG, 17.2 cm³); buy 2x 4x30 wood screw (wall screws); not made here (reference) handle
+note[N0111] sharp outside edges running into the rounds on `clip`: 8 (4 along x [x -31..-13, y -5, z 0] [x -31..-13, y -5, z 22] [x 13..31, y -5, z 0] [x 13..31, y -5, z 22]; 4 along y [x 34, y -2..0, z 0] [x 34, y -2..0, z 22] [x -34, y -2..0, z 0] [x -34, y -2..0, z 22])
+note[N0604] print: `clip` lies on its -z side as modelled: 68 x 50.1 x 22 mm, 793.7 mm² on the bed; needs no support; the load paths from `clip.plate.side(+y)` to `clip.ring.top` run along the layers (the strong way)
+note[N0602] material: `clip` PETG 21.9 g solid, about 11.3 g printed, 3.69 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `clip` case main: not a clean beam, plate or pressure vessel (24.4 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (0, -12.4, 11) (12 x 22 mm, 264 mm²) carries all the load past it to the supports: 0.232 MPa at (-6, -12.4, 0) by beam bending, so its peak stress is at least that (safety factor at … [more: --detail N0600]
+note[N0600] structural: `clip` case tug: not a clean beam, plate or pressure vessel (24.4 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (0, -12.4, 11) (12 x 22 mm, 264 mm²) carries all the load past it to the supports: 1.18 MPa at (-6, -12.4, 0) by beam bending, so its peak stress is at least that (safety factor at most … [more: --detail N0600]
+note[N0593] `handle` is soft and gives way: parts `handle` and `clip` overlap: 491.408 mm³ of both, within x -12..12, y -48..-24, z 0..22
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 9.807 N toward -z
+    force 9.807 N over clip.ring.top (204.4 mm², 1 face) toward -z on `clip`
+    fixed clip.plate.side(+y) on `clip` (204.1 mm², 1 face, facing +y)
+    fixed clip.plate.side(+y) on `clip` (204.1 mm², 1 face, facing +y)
+  case tug: 1 load, 2 supports; the loads add up to 50 N toward -z
+    force 50 N over clip.ring.top (204.4 mm², 1 face) toward -z on `clip`
+    fixed clip.plate.side(+y) on `clip` (204.1 mm², 1 face, facing +y)
+    fixed clip.plate.side(+y) on `clip` (204.1 mm², 1 face, facing +y)
+  case snap: 0 loads, 2 supports
+    fixed clip.plate.side(+y) on `clip` (204.1 mm², 1 face, facing +y)
+    fixed clip.plate.side(+y) on `clip` (204.1 mm², 1 face, facing +y)
+
+problems
+error[E0314] `asin` takes a plain number, got a length (4 more lines wait on this)
+  --> design.weave:14:18
+   |  let tip_a = asin(tip_x / rm)
+   |                   ^^^^^^^^^^
+   = fix: divide two lengths: `asin(a / b)`
+error[E0314] `cos` takes a number, got the words `tip_a`
+  --> design.weave:15:34
+   |  let tip_y = -standoff - rm * cos(tip_a)
+   |                                   ^^^^^
+   = fix: a plain number is read in degrees: `cos(turn)`, `cos(turn/2)`; a unit goes only after a number, `cos(30 deg)`
+error[E0314] clip.mouth: `sin` takes a number, got the words `tip_a`
+  --> design.weave:29:47
+   |  mouth = cut polygon([0, -standoff], [40*sin(tip_a), -standoff - 40*cos(tip_a)], [-40*sin(tip_a), -standoff - 40*cos(tip_a)], h: clip_h) at {x: 0, y: 0, z: 0}
+   |                                              ^^^^^
+   = fix: a plain number is read in degrees: `sin(turn)`, `sin(turn/2)`; a unit goes only after a number, `sin(30 deg)`
+end: 3 errors, 0 warnings; 2 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0314] asin; fix: divide two lengths: `asin(a / b)`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 82 ms)
+wrote top.png (2 views, drawn on the CPU in 47 ms)

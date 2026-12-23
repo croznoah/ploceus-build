@@ -1,0 +1,135 @@
+design coin_sorter "Gravity sorter for 10c, 20c, 50c, 1 and 2 euro coins with five pull-out trays"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA }
+
+param trim  = 0 in -0.5..0.5       // raise or lower every window edge after a test print
+param lean  = 20 in 18..25         // sorting plate leans back from upright, degrees
+param slope = 22 in 20..25         // fall of the rail along the plate, degrees
+param run_l = 10 in 8..14          // window length beyond the coin's own diameter
+
+// Coins in order of diameter (EU specification)
+let d10 = 19.75
+let d20 = 22.25
+let d1e = 23.25
+let d50 = 24.25
+let d2e = 25.75
+// Window heights: 45% of the way up to the next larger coin. The last one passes everything.
+// The rail is level from front to back, so a coin's foot slides forward against the lip and only
+// its top edge leans on the plate (like a ladder on a wall). `sink` is how far that lowers it.
+let chan = 3.6                     // groove between plate and lip
+let sink = (chan - 2.3)*tan(lean)
+let hs = [d10 + 0.45*(d20 - d10) + trim - sink, d20 + 0.45*(d1e - d20) + trim - sink, d1e + 0.45*(d50 - d1e) + trim - sink, d50 + 0.45*(d2e - d50) + trim - sink, d2e + 2]
+
+// Along the plate (x). Inside of the left wall is x = 0
+let lead = 32
+let gap_w = 3.5
+let a1 = lead
+let b1 = a1 + d10 + run_l
+let a2 = b1 + gap_w
+let b2 = a2 + d20 + run_l
+let a3 = b2 + gap_w
+let b3 = a3 + d1e + run_l
+let a4 = b3 + gap_w
+let b4 = a4 + d50 + run_l
+let a5 = b4 + gap_w
+let b5 = a5 + 28.5
+let as = [a1, a2, a3, a4, a5]
+let bs = [b1, b2, b3, b4, b5]
+let iw = b5 + gap_w                // inside width of the housing
+
+// Plate frame: s runs up the plate, n out of its front; s = 0, n = 0 is the back lower edge
+let sn = sin(lean)
+let cs = cos(lean)
+let ts = tan(slope)
+let cc = cos(slope)
+let z0 = 46
+let nv = [0, 0 - cs, sn]
+let plate_t = 3
+let s_low = 26                     // rail height at its low end
+let s_hi = s_low + iw*ts           // and at x = 0
+let hop_x = 41.5                   // width of the taller entry end
+let s_top = s_hi + 38
+let rim = 35                       // plate edge above the rail
+
+// Housing
+let ew = 5
+let fr = -10                       // front of the housing
+let bk = 74                        // inside of the back wall
+let bw = 2.4
+let fl = 2
+let div = 2.2
+let bay = (iw - 4*div)/5
+let tray_w = bay - 0.7
+let zl = z0 + s_top*cs
+let zk = z0 + (s_hi - hop_x*ts + rim)*cs
+let zr = z0 + (s_low + rim)*cs
+
+part housing color "#3d4852" {
+  floor = box(iw + 2*ew, bk + bw - fr, h: fl) at {x: iw/2, y: (bk + bw + fr)/2, z: 0}
+  back  = add polygon([0 - ew, 0], [iw + ew, 0], [iw + ew, zr], [iw, zr], [hop_x, zk], [hop_x, zl], [0 - ew, zl], h: bw) at {x: 0, y: bk + bw, z: 0} along -y
+  // (a cut's outline along nv is seen from behind, so its x runs the other way)
+  // Dividers: upright between trays, then slanting over to the gaps between windows
+  for i in 1..4 {
+    dv[i] = add polygon([i*(bay + div) - div, 0], [i*(bay + div), 0], [i*(bay + div) + 0.3, 44], [bs[i] + gap_w/2 + 1, z0 + (s_low + (iw - bs[i])*ts)*cs - 10], [bs[i] + gap_w/2 + 1, z0 + (s_low + (iw - bs[i])*ts + rim - 4)*cs], [bs[i] + gap_w/2 - 1, z0 + (s_low + (iw - bs[i])*ts + rim - 4)*cs], [bs[i] + gap_w/2 - 1, z0 + (s_low + (iw - bs[i])*ts)*cs - 10], [i*(bay + div) - div, 44], h: bk + 1 - fr) at {x: 0, y: bk + 1, z: 0} along -y
+  }
+  bed = cut polygon([1, 0], [0 - iw - 1, 0], [0 - iw - 1, 200], [1, 200], h: 120) at {x: 0, y: 0.45*cs, z: z0 - 0.45*sn} along nv
+  wl  = add polygon([fr, 0], [bk + bw, 0], [bk + bw, zl], [s_top*sn - 11*cs, zl], [fr, z0 + 5], h: ew) at {x: 0 - ew, y: 0, z: 0} along +x
+  wr  = add polygon([fr, 0], [bk + bw, 0], [bk + bw, zr], [(s_low + rim)*sn - 11*cs, zr], [fr, z0 + 5], h: ew) at {x: iw, y: 0, z: 0} along +x
+  // Grooves the plate slides down into
+  grooves = cut polygon([3, 0], [0 - iw - 3, 0], [0 - iw - 3, 200], [3, 200], h: plate_t + 0.8) at {x: 0, y: 0.45*cs, z: z0 - 0.45*sn} along nv
+}
+
+part sorter print: body.bottom color "#f2b632" {
+  rail = polygon([0.4, s_hi - 6], [iw - 0.4, s_low - 6], [iw - 0.4, s_low + 1], [0.4, s_hi + 1], h: plate_t + chan + 0.1) at {x: 0, y: 0, z: z0} along nv
+  level = cut polygon([-5, z0 + (s_hi + 5*ts)*cs + plate_t*sn], [iw + 5, z0 + (s_low - 5*ts)*cs + plate_t*sn], [iw + 5, 200], [-5, 200], h: 120) at {x: 0, y: 100, z: 0} along -y
+  body = add polygon([-2.6, 0.3], [iw + 2.6, 0.3], [iw + 2.6, s_low + rim], [iw, s_low + rim], [hop_x, s_hi - hop_x*ts + rim], [hop_x, s_top], [-2.6, s_top], h: plate_t) at {x: 0, y: 0, z: z0} along nv
+  // Low lip that keeps the coin's foot in the groove. Keep it low: as a coin turns into its window
+  // its trailing edge swings forward, and hangs on anything taller here
+  lip = add polygon([0.4, s_hi - 6], [iw - 0.4, s_low - 6], [iw - 0.4, s_low - 0.6], [0.4, s_hi - 0.6], h: 2.6) at {x: 0, y: 0 - (plate_t + chan)*cs, z: z0 + (plate_t + chan)*sn} along nv
+  stop = add polygon([b5, s_low - 1], [iw - 0.4, s_low - 1], [iw - 0.4, s_low + 30], [b5, s_low + 30], h: plate_t + chan + 2.6) at {x: 0, y: 0, z: z0} along nv
+  for i in 1..5 {
+    win[i] = cut polygon([0 - as[i], s_low + (iw - as[i])*ts], [0 - bs[i], s_low + (iw - bs[i])*ts], [0 - bs[i], s_low + (iw - bs[i])*ts + hs[i]/cc], [0 - as[i], s_low + (iw - as[i])*ts + hs[i]/cc], h: plate_t + 1) at {x: 0, y: 1 mm*cs, z: z0 - 1 mm*sn} along nv
+  }
+  screws = cut hole(M3 clearance) on body.bottom at [{x: 3.6, z: z0 + (s_hi + 20)*cs}, {x: 37.8, z: z0 + (s_hi + 31)*cs}] through
+}
+
+// Entry funnel: keeps a dropped coin on edge against the plate
+let ni = plate_t + 4.4             // inside of its front sheet
+let no = ni + 4.8
+let sb = s_hi + 3                // its flat lower edge
+let sm = s_hi + 30                 // where the mouth starts to flare
+let su = s_hi + 38
+part funnel print: rib.side(1) color "#f2b632" {
+  rib = polygon([0.4, sb], [6.8, sb], [6.8, su], [0.4, su], h: no - plate_t) at {x: 0, y: 0 - plate_t*cs, z: z0 + plate_t*sn} along nv
+  sheet = add polygon([0.4, sb], [41, sb], [41, su], [0.4, su], h: no - ni) at {x: 0, y: 0 - ni*cs, z: z0 + ni*sn} along nv
+  boss = add polygon([(s_hi + 25)*sn - plate_t*cs, z0 + (s_hi + 25)*cs + plate_t*sn], [(s_hi + 20.5)*sn - (ni + 0.5)*cs, z0 + (s_hi + 20.5)*cs + (ni + 0.5)*sn], [su*sn - (ni + 0.5)*cs, z0 + su*cs + (ni + 0.5)*sn], [su*sn - plate_t*cs, z0 + su*cs + plate_t*sn], h: 6.2) at {x: 34.8, y: 0, z: 0} along +x
+  flare = add polygon([sm*sn - ni*cs, z0 + sm*cs + ni*sn], [(sm - 2)*sn - (no - 0.2)*cs, z0 + (sm - 2)*cs + (no - 0.2)*sn], [su*sn - (no + 8)*cs, z0 + su*cs + (no + 8)*sn], [su*sn - (ni + 7)*cs, z0 + su*cs + (ni + 7)*sn], h: 40.6) at {x: 0.4, y: 0, z: 0} along +x
+  mouth = cut polygon([sm*sn - ni*cs, z0 + sm*cs + ni*sn], [(su + 1)*sn - (ni + 8)*cs, z0 + (su + 1)*cs + (ni + 8)*sn], [(su + 1)*sn - (ni - 1)*cs, z0 + (su + 1)*cs + (ni - 1)*sn], [sm*sn - (ni - 1)*cs, z0 + sm*cs + (ni - 1)*sn], h: 28) at {x: 6.8, y: 0, z: 0} along +x
+  taps = cut hole(M3 tap, depth: 7.4) at [{x: 3.6, y: (s_hi + 20)*sn - plate_t*cs, z: z0 + (s_hi + 20)*cs + plate_t*sn}, {x: 37.8, y: (s_hi + 31)*sn - plate_t*cs, z: z0 + (s_hi + 31)*cs + plate_t*sn}] along nv
+}
+
+let tray_l = bk - 0.5 - fr
+let tray_h = 39
+for i, name in ["10c", "20c", "1€", "50c", "2€"] {
+  part tray[i] color "#e9edf0" {
+    body = rounded_box(tray_w, tray_l, h: tray_h, r: 3) at {x: (i - 1)*(bay + div) + bay/2, y: fr + tray_l/2, z: fl}
+    room = cut pocket(inset: 1.8, depth: tray_h - 1.8, r: 2) on body.top
+    pull = add polygon([fr + 0.5, fl + tray_h], [fr - 9, fl + tray_h], [fr - 9, fl + tray_h - 2], [fr + 0.5, fl + tray_h - 11.5], h: 26) at {x: (i - 1)*(bay + div) + bay/2 - 13, y: 0, z: 0} along +x
+    label = add text(name, size: 12, h: 0.6, bold: true) on body.side(-y) at {z: fl + 14}
+    ease = fillet room.floor.edges 1.5
+  }
+}
+
+assembly {
+  sorter slide [0, sn, cs] range [0, 130] "lift the plate out"
+  funnel with sorter
+  for i in 1..5 { tray[i] slide -y range [0, 100] "pull the tray out" }
+}
+hardware M3x10 pan x2 at sorter.screws "funnel screws, from the back of the plate"
+
+check single_solid(housing, sorter, funnel)
+check fits_bed(housing, sorter, funnel, tray1)
+check min_wall(housing, funnel, tray1) >= 1.6
+check min_wall(sorter) >= 1.6
+check gap(tray1, housing) >= 0
+for i in 1..5 { check single_solid(tray[i]) }

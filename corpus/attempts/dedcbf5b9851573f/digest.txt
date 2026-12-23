@@ -1,0 +1,140 @@
+Ball bearing 6800
+  size:      diameter 10, outside 19, width 5 mm, load 1890 N, static load 840 N
+  source:    NSK Single-Row Deep Groove Ball Bearings, online table; https://www.nsk.com/engineering/products/bearings/ball-bearings/deep-groove-ball-bearings/single-row-deep-groove-ball-bearings.html
+  buy it:    hardware 6800 ball bearing x1 at part.hole
+  its hole:  cut hole(6800 ball bearing) on body.top
+  model it:  part it reference { body = std.ball_bearing("6800") }
+  sizes:     681, MR31, 691, MR41X, MR41XZZ, 681X, 681XZZ, 691X, 691XZZ, 601X, 601XZZ, 682, 682ZZ, MR52, MR52ZZ, 692, 692ZZ, MR62, 602, 602ZZ, MR72, MR72ZZ, 682X, 682XZZ, 692X, 692XZZ, 602X, 602XZZ, MR82X, MR63, … (185 in all: --all)
+Hex nut M4
+  size:      diameter 4, pitch 0.7, flats 7, height 3.2, corners 7.66 mm
+  source:    ISO 4032:2012 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/61668/93b89b8502a943499386155c44018aaa/ISO-4032-2012.pdf
+  buy it:    hardware M4 hex nut x1 at part.hole
+  its pocket: cut hex(M4 hex nut) on body.top
+kit/skills/ploceus-outlines/SKILL.md:16:- Coordinates can be expressions: `[cos(30) * 20, sin(30) * 20]` (trig functions take degrees; also `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `sq
+kit/skills/ploceus-params/SKILL.md:67:- Functions: `min(a, b)`, `max(a, b)`, `abs(x)`, `round_down(x)`, `round_up(x)` (to a whole number), `sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`
+kit/skills/ploceus-shell/SKILL.md:22:- Shell the main outside shape first (with its roundings, domes and chamfers), then add the details: inside posts and bosses on the shell's faces (`wall
+kit/skills/ploceus-shell/SKILL.md:28:The inside faces belong to the shell feature and take the names of the outside faces they follow, with `bottom` as `floor` and `top` as `ceiling`:
+kit/skills/ploceus-shell/SKILL.md:33:| `body.top` (closed shells) | `walls.ceiling` |
+follow_focus: Follow focus: module 0.8 clamp-on lens gear, knob and pinion on a 15 mm rod clamp
+built in 69 ms, 8 parts, 7 errors, 1 warning; 1 of 8 checks FAILED, 6 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0316 ceil, E0328 lens_gear.teeth, E0321 bearing_f.b, E0321 bearing_r.b, E0680 pinion.teeth, E0576 knob and 2 more (each with its fix under `problems` at the end)
+
+part lens (reference): 72 x 90 x 72 mm (x -36..36, y -50..40, z -36..36), 366,435 mm³, 3 faces
+  barrel  cylinder d72 h90 at … along -y      +366,435 mm³  [x -36..36, y -50..40, z -36..36]
+
+part rods (reference): 75 x 170 x 15 mm (x -37.5..37.5, y -110..60, z -92.5..-77.5), 60,083 mm³, 6 faces, 2 SEPARATE SOLIDS (not joined)
+  rod  cylinder d15 h170 along -y x2     +60,083 mm³  [x -37.5..37.5, y -110..60, z -92.5..-77.5]
+
+part lens_gear (PETG): nothing built
+  teeth   gear(teeth: ring_n, module: m, h: 10)  FAILED (see problems)
+  collar  cylinder(r: ring_tip, h: 10)           FAILED (see problems)
+  ears    box 16x10x13                           FAILED (see problems)
+  barrel  cylinder d72 h24                       skipped: uses `teeth`, which failed
+  split   box 1x24x20                            skipped: uses `teeth`, which failed
+  screw   cylinder d3.4 h20                      skipped: uses `teeth`, which failed
+  trap    hex af5.8 (M3 nut, 5.5 across flats)   skipped: uses `teeth`, which failed
+  (0 more features built; --detail lens_gear lists them)
+
+part arm (PETG): 26 x 16 x 35 mm (x 17..43, y -17..-1, z -107..-72), 11,412.3 mm³, 7 faces
+  web       stroke(…, …, w: 18, h: 16)          FAILED (see problems)
+  hub       cylinder d26 h16                    FAILED (see problems)
+  rod_bore  cylinder d15.2 h20                  skipped: uses `web`, which failed
+  slit      box 2x20x24                         skipped: uses `web`, which failed
+  screw     cylinder d4.5 h24                   skipped: uses `web`, which failed
+  trap      hex af7.3 (M4 nut, 7 across flats)  skipped: uses `web`, which failed
+  through   cylinder d16 h20                    skipped: uses `web`, which failed
+  seat_f    cylinder d19.1 h5                   skipped: uses `web`, which failed
+  seat_r    cylinder d19.1 h5                   skipped: uses `web`, which failed
+  (2 more features built; --detail arm lists them)
+
+part bearing_f (reference): nothing built
+  b  tube(d: 19, id: 10, h: 5)  FAILED (see problems)
+
+part bearing_r (reference): nothing built
+  b  tube(d: 19, id: 10, h: 5)  FAILED (see problems)
+
+part pinion (PETG): nothing built
+  teeth     gear(teeth: pinion_n, module: m, h: 8, backlash: 0.2, chamfer: 0.25)  FAILED (see problems)
+  shoulder  cylinder d12.5 h1                                 FAILED (see problems)
+  shaft     cylinder d9.9 h25                                 FAILED (see problems)
+  flat      box 12x10x4                                       skipped: uses `teeth`, which failed
+  bolt      cylinder d4.4 h40                                 skipped: uses `teeth`, which failed
+  trap      hex af7.3 (M4 nut, 7 across flats)                skipped: uses `teeth`, which failed
+  (0 more features built; --detail pinion lists them)
+
+part knob (PETG): nothing built
+  body    cylinder d44 h18     FAILED (see problems)
+  soft    chamfer              skipped: uses `body`, which failed
+  boss    cylinder d12.5 h1.4  FAILED (see problems)
+  grip    cylinder d3.2 h22    skipped: uses `body`, which failed
+  socket  cylinder d10.2 h8.9  skipped: uses `body`, which failed
+  key     box 10x8x1.6         FAILED (see problems)
+  bolt    cylinder d4.5 h30    skipped: uses `body`, which failed
+  head    cylinder d8 h6       skipped: uses `body`, which failed
+  mark    box 1.6x1x11         skipped: uses `body`, which failed
+  (0 more features built; --detail knob lists them)
+
+checks
+  skip  safety_factor(arm) >= 2  (nothing loads `arm`: add what pushes on it and what holds it, `load 20 N at arm.<feature>.top toward -z` and `fixed arm.<feature>.<face>`)  [C0303]
+  skip  deflection(arm) <= 0.5 mm  (nothing loads `arm`: add what pushes on it and what holds it, `load 20 N at arm.<feature>.top toward -z` and `fixed arm.<feature>.<face>`)  [C0301]
+  FAIL  single_solid(lens_gear, arm, pinion, knob)  (lens_gear has 0 solids, pinion has 0 solids, knob has 0 solids)  [C0101]
+  skip  min_wall(arm, knob, pinion) >= 1.6  (`knob` did not build)  [C0201]
+  skip  meshes(pinion, lens_gear)  (`meshes` takes gears like `a.gear`, got a part)  [C0150]
+  skip  gap(knob, lens) >= 5  (`knob` did not build)  [C0202]
+  skip  gap(arm, lens_gear) >= 1  (`lens_gear` did not build)  [C0202]
+  pass  fits_bed(lens_gear, arm, pinion, knob, bed: size(220, 220, 250))  [C0102]
+note[N0303] drops: `lens`, let go where it is modelled, comes to rest on `rods.rod`, `arm.rod_boss` with its centre at (-4.3, -5, -50)
+note[N0202] bill of materials: make arm (14.5 g PETG, 11.4 cm³); buy 6800 ball bearing (front bearing), 6800 ball bearing (rear bearing), M4x40 socket (knob … [more: --detail N0202]
+note[N0604] print: `arm` lies on its -y side (`print: -y`): 26 x 35 x 16 mm, 711.3 mm² on the bed; needs no support
+note[N0602] material: `arm` PETG 14.5 g solid, about 5 g printed, 1.65 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm … [more: --detail N0602]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 0 supports
+
+problems
+error[E0316] unknown shape or function `ceil` (18 more lines wait on this)
+  --> design.weave:16:14
+   |  let ring_n = ceil((bore + 5.8) / m + 2.5)
+   |               ^^^^
+   = fix: shapes: box, block, plate, rounded_box, rounded_plate, cylinder, cone, tube, slot, port, hole, pocket, polygon, stroke, revolve, gear, sphere, ellipsoid, dome, hex, cutout, fit, rib, gusset, web, boss, sweep, loft, spline, path, arc, helix, thread, rect, ellipse, snap_hook, text, import, bend, twist, bulge, pinch, knurl, dimples, bumps, bevel_gear, rack, worm, ring_gear, spring, torsion_spring, flat_spring, living_hinge, flexure, pin_joint, nut_trap, gyroid, lattice
+error[E0328] lens_gear.teeth: `teeth` is a count, got the words `ring_n`
+  --> design.weave:36:24
+   |  teeth  = gear(teeth: ring_n, module: m, h: 10) at {x: 0, y: 10, z: 0} along -y spin ring_spin
+   |                       ^^^^^^
+   = fix: give a plain whole number, e.g. `teeth: 4` (no unit)
+   = downstream: skipped `lens_gear.barrel`, `lens_gear.split`, `lens_gear.screw`, `lens_gear.trap`; 1 check not run (`gap(arm, lens_gear) >= 1`); everything else was built, so fixing this line is the whole fix for them
+error[E0321] bearing_f.b: `tube` has no argument `d`
+  --> design.weave:60:12
+   |  b = tube(d: 19, id: 10, h: 5) at {x: px, y: -1, z: pz} along -y
+   |           ^
+   = fix: did you mean `od:` (tried: it builds)?
+error[E0321] bearing_r.b: `tube` has no argument `d`
+  --> design.weave:63:12
+   |  b = tube(d: 19, id: 10, h: 5) at {x: px, y: -12, z: pz} along -y
+   |           ^
+   = fix: did you mean `od:` (tried: it builds)?
+error[E0680] pinion.teeth: a gear's `chamfer` runs round its bottom outline: it must be more than 0 and at most 0.24 mm here (a third of the module, under half the face width), got 0.25 mm
+  --> design.weave:67:14
+   |  teeth    = gear(teeth: pinion_n, module: m, h: 8, backlash: 0.2, chamfer: 0.25) at {x: px, y: 8, z: pz} along -y spin pin_spin
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `chamfer: 0.24` (two or three layers is enough for the elephant foot)
+   = downstream: skipped `pinion.flat`, `pinion.bolt`, `pinion.trap`; everything else was built, so fixing this line is the whole fix for them
+error[E0576] `knob` does not move, so `pinion` has nothing to move with
+  --> design.weave:89:3
+   |  pinion    with knob
+   |  ^^^^^^^^^^^^^^^^^^^
+   = fix: delete this line: `pinion with knob` (tried: it builds) (a part without a joint stands still with the frame, so `pinion` stays where it is); only if `knob` is meant to move, give it a joint line: `knob slide +z range [0, 40]`
+   = may only come from `pinion.teeth` failing: fix that first, then look at this again
+error[E0576] `pinion` does not move, so `lens_gear` has nothing to follow
+  --> design.weave:90:3
+   |  lens_gear gear pinion
+   |  ^^^^^^^^^^^^^^^^^^^^^
+   = fix: give `pinion` a joint line: `pinion hinge +z at {…} range [0, 90]`
+   = may only come from `lens_gear.teeth` failing: fix that first, then look at this again
+warning[W0520] parts `rods` and `arm` overlap: 2827.433 mm³ of both, within x 22.5..37.5, y -17..-1, z -92.5..-77.5
+  --> design.weave:45:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+summarised: the full digest is 9534 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 7 errors, 1 warning; 1 of 8 checks FAILED; 6 checks NOT RUN (`skip` under `checks` says why); first error[E0316] ceil; fix: shapes: box, block, plate, rounded_box, rounded_plate, cylinder, cone, tube, slot, port, hole, pocket, polygon, stroke, revolve, gear, sphere, ellipsoid, dome, …; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 209 ms)

@@ -1,0 +1,64 @@
+design planter "Self-watering hexagonal herb planter, 130 mm wide: reservoir with a front filling spout, lift-out pot, soil foot"
+
+param width = 130 in 120..160       // over the pot rim, corner to corner (side to side)
+param height = 146 in 125..180
+param wall = 2.6 in 2..4
+param water = 52 in 40..60          // spout lip: the reservoir overflows here, below the soil
+
+// Hexagons are given by a: middle to flat. A flat side faces the front, corners point left and right.
+let k = 2/sqrt(3)                   // middle to sharp corner, over middle to flat
+let rim_c = 12                      // corner radius of the pot rim
+let rim_a = (width/2 + rim_c*(k - 1))/k
+let at_ = rim_a - 2                 // reservoir at its top
+let ab = at_ - 7                    // and at its foot
+let rc = rim_c - 2                  // reservoir corner radius
+let seat = height - 8               // reservoir top edge
+let pot_z = water + 5               // underside of the pot: always an air gap above the water
+let base_t = 3
+let pot_a = at_ - wall - 2.5        // pot under its flared rim
+let pot_ab = pot_a - 4
+let pc = rc - wall - 2.5
+let flare_z = seat - 4              // the 45 degree flare starts here and rests on the reservoir's chamfer
+let flare = rim_a - pot_a
+let foot_d = 40
+let drain_r = (pot_ab + foot_d/2 + 4.5)/2 + 1   // between the foot flange and the pot wall
+
+part reservoir print: auto material PETG color "#e9e4d8" {
+  spout  = loft(polygon([19, 14 - ab], [19, -ab - 1, 3], [10, -ab - 10, 3], [-10, -ab - 10, 3], [-19, -ab - 1, 3], [-19, 14 - ab]), polygon([25, 14 - ab], [25, -ab - 4, 4], [12.5, -ab - 23, 4], [-12.5, -ab - 23, 4], [-25, -ab - 4, 4], [-25, 14 - ab]), at: [0, water])
+  well   = cut loft(polygon([16, 11 - ab], [16, -ab, 1.5], [9, -ab - 7, 1.5], [-9, -ab - 7, 1.5], [-16, -ab, 1.5], [-16, 11 - ab]), polygon([22.2, 11 - ab], [22.2, -ab - 3.2, 2], [11, -ab - 20.2, 2], [-11, -ab - 20.2, 2], [-22.2, -ab - 3.2, 2], [-22.2, 11 - ab]), at: [base_t + 2, water + 1]) at {x: 0, y: 0, z: 0}
+  lip    = fillet edges(spout.top) 0.8
+  shell  = add loft(polygon([for i in 0..5: [k*(ab - 2)*cos(i*60), k*(ab - 2)*sin(i*60)]], r: rc - 2), polygon([for i in 0..5: [k*(ab)*cos(i*60), k*(ab)*sin(i*60)]], r: rc), polygon([for i in 0..5: [k*(at_)*cos(i*60), k*(at_)*sin(i*60)]], r: rc), at: [0, 2, seat], ruled: true) at {x: 0, y: 0, z: 0}
+  tank   = cut loft(polygon([for i in 0..5: [k*(ab - wall - 3)*cos(i*60), k*(ab - wall - 3)*sin(i*60)]], r: rc - wall - 3), polygon([for i in 0..5: [k*(ab - wall)*cos(i*60), k*(ab - wall)*sin(i*60)]], r: rc - wall), polygon([for i in 0..5: [k*(at_ - wall)*cos(i*60), k*(at_ - wall)*sin(i*60)]], r: rc - wall), polygon([for i in 0..5: [k*(at_ - wall + 1.5)*cos(i*60), k*(at_ - wall + 1.5)*sin(i*60)]], r: rc - wall + 1.5), polygon([for i in 0..5: [k*(at_ - wall + 1.5)*cos(i*60), k*(at_ - wall + 1.5)*sin(i*60)]], r: rc - wall + 1.5), at: [base_t, base_t + 3, seat - 1.5, seat, seat + 1], ruled: true) at {x: 0, y: 0, z: 0}
+  window = cut polygon([-10, 8], [10, 8], [10, water - 7], [2, water + 2.5], [-2, water + 2.5], [-10, water - 7], h: 11.5) at {x: 0, y: 8 - ab, z: 0} along -y
+}
+
+part pot print: auto material PETG color "#5f7f63" {
+  body  = loft(polygon([for i in 0..5: [k*(pot_ab - 1)*cos(i*60), k*(pot_ab - 1)*sin(i*60)]], r: pc - 1), polygon([for i in 0..5: [k*(pot_ab)*cos(i*60), k*(pot_ab)*sin(i*60)]], r: pc), polygon([for i in 0..5: [k*(pot_a)*cos(i*60), k*(pot_a)*sin(i*60)]], r: pc), polygon([for i in 0..5: [k*(rim_a)*cos(i*60), k*(rim_a)*sin(i*60)]], r: rim_c), polygon([for i in 0..5: [k*(rim_a)*cos(i*60), k*(rim_a)*sin(i*60)]], r: rim_c), at: [pot_z, pot_z + 1, flare_z, flare_z + flare, height], ruled: true)
+  soil  = cut loft(polygon([for i in 0..5: [k*(pot_ab - wall)*cos(i*60), k*(pot_ab - wall)*sin(i*60)]], r: pc - wall), polygon([for i in 0..5: [k*(pot_a - wall)*cos(i*60), k*(pot_a - wall)*sin(i*60)]], r: pc - wall), polygon([for i in 0..5: [k*(rim_a - wall - 1)*cos(i*60), k*(rim_a - wall - 1)*sin(i*60)]], r: rim_c - wall - 1), polygon([for i in 0..5: [k*(rim_a - wall - 1)*cos(i*60), k*(rim_a - wall - 1)*sin(i*60)]], r: rim_c - wall - 1), at: [pot_z + 2.6, flare_z, height - 1, height + 1], ruled: true) at {x: 0, y: 0, z: 0}
+  seat_hole = cut cylinder(d: foot_d + 0.8, h: 10) at {x: 0, y: 0, z: pot_z - 3}
+  drains = cut cylinder(d: 5, h: 10) at [for i in 0..5: {x: drain_r*cos(i*60), y: drain_r*sin(i*60), z: pot_z - 3}]
+}
+
+part foot print: auto material PETG color "#c9794f" {
+  let z0 = base_t + 1.5
+  let zf = pot_z + 2.6
+  cup    = cylinder(d: foot_d, h: zf - z0 + 2) at {x: 0, y: 0, z: z0}
+  flange = add cone(d1: foot_d, d2: foot_d + 9, h: 4.5) at {x: 0, y: 0, z: zf}
+  bore   = cut cylinder(d: foot_d - 4, h: 80) at {x: 0, y: 0, z: z0 + 2}
+  slots  = cut box(2.5, 30, h: water - 16) at {x: 0, y: foot_d/2, z: z0 + 5} repeat 10 around z
+  weeps  = cut cylinder(d: 3, h: 6) at [for i in 0..5: {x: 10*cos(i*60), y: 10*sin(i*60), z: z0 - 2}]
+}
+
+assembly {
+  pot  slide +z range [0, 150] "lift the pot out"
+  foot with pot
+}
+
+check single_solid(reservoir)
+check single_solid(pot)
+check single_solid(foot)
+check min_wall(reservoir) >= 1.6
+check min_wall(pot) >= 1.6
+check width(pot) == width
+check water_held(reservoir) >= 250 ml
+check gap(foot, reservoir) >= 1

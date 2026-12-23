@@ -11,6 +11,9 @@ const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part"
 /// The fields of a `catalog` besides its table.
 pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth", "fit", "hex", "cutout", "corner", "sits", "look", "usual", "example", "note"];
 /// Words after a load line's value: where it acts and which way.
+/// What a corner's radius is called: `[34, 20, r: 14]`.
+const CORNER: &[&str] = &["r", "radius", "fillet"];
+const LOAD_KINDS: &[&str] = &["load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan"];
 const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in", "within"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["joint"];
@@ -1349,6 +1352,10 @@ impl Parser {
             }
         };
         while let Tok::Ident(w) = self.peek().clone() {
+            // The next load, written deeper than this one to line up with it: a line of its own.
+            if LOAD_KINDS.contains(&w.as_str()) {
+                break;
+            }
             if !LOAD_WORDS.contains(&w.as_str()) {
                 let span = self.span();
                 let d = Diag::error("E0110", format!("`{w}` does not go in a load line"), span);
@@ -1406,13 +1413,15 @@ impl Parser {
                 _ => {}
             }
             let r = (|| {
-                if !matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "load" | "pressure" | "torque" | "fixed" | "rests" | "gravity" | "heat" | "ambient" | "fan")) {
+                if !matches!(self.peek(), Tok::Ident(w) if LOAD_KINDS.contains(&w.as_str())) {
                     let found = describe(self.peek());
                     let span = self.span();
                     return Err(Diag::error("E0110", format!("a load case holds load lines, found {found}"), span).fix("each line is one of: load, pressure, torque, fixed, gravity, heat, ambient, fan"));
                 }
                 let l = self.load_line()?;
-                self.end_statement("this load line")?;
+                if !matches!(self.peek(), Tok::Ident(w) if LOAD_KINDS.contains(&w.as_str())) {
+                    self.end_statement("this load line")?;
+                }
                 Ok(l)
             })();
             match r {
@@ -1592,6 +1601,14 @@ impl Parser {
                     args = vec![Arg { name: None, value: Expr { kind: ExprKind::Call { callee: Box::new(polygon), args: points }, span } }];
                     args.extend(rest);
                 }
+                // What other languages call these two.
+                if let ExprKind::Name(n) = &mut e.kind {
+                    match n.as_str() {
+                        "ceil" => *n = "round_up".into(),
+                        "floor" => *n = "round_down".into(),
+                        _ => {}
+                    }
+                }
                 e = Expr { kind: ExprKind::Call { callee: Box::new(e), args }, span };
             } else if self.is_sym("[") && self.t[self.pos].span.start == self.prev_span().end {
                 self.bump();
@@ -1621,11 +1638,22 @@ impl Parser {
             };
             // `polygon([0, 0], for i in 1..5: [i, 2], h: 4)`: an item of the points it is among.
             let each = name.is_none() && matches!(self.peek(), Tok::Ident(w) if w == "for") && matches!(self.peek2(), Tok::Ident(_));
-            let value = if each { self.for_item()? } else { self.arg_value()? };
+            let mut value = if each { self.for_item()? } else { self.arg_value()? };
+            // `[34, 20] r 14`: the corner's radius after its point.
+            if let ExprKind::List(xy) = &mut value.kind
+                && xy.len() == 2
+                && matches!(self.peek(), Tok::Ident(w) if CORNER.contains(&w.as_str()))
+                && !matches!(self.peek2(), Tok::Sym(":"))
+            {
+                self.bump();
+                xy.push(self.postfix()?);
+                value.span = value.span.to(self.prev_span());
+            }
             args.push(Arg { name, value });
-            // `load: 5 kg at hook.tip`: where a load acts, read as its own `at:` argument.
-            if matches!(self.peek(), Tok::Ident(w) if w == "at") && !matches!(self.peek2(), Tok::Sym(":")) {
-                let kw = self.ident("`at`")?;
+            // `load: 5 kg at hook.tip toward -z`: where a load acts and which way, read as its own
+            // `at:` and `toward:` arguments.
+            while matches!(self.peek(), Tok::Ident(w) if w == "at" || w == "toward") && !matches!(self.peek2(), Tok::Sym(":")) {
+                let kw = self.ident("`at` or `toward`")?;
                 let value = self.expr()?;
                 args.push(Arg { name: Some(kw), value });
             }
@@ -1735,6 +1763,11 @@ impl Parser {
                 self.depth += 1;
                 let mut items = Vec::new();
                 while !self.is_sym("]") {
+                    // `[34, 20, r: 14]`: the corner's radius by its name.
+                    if items.len() == 2 && matches!(self.peek(), Tok::Ident(w) if CORNER.contains(&w.as_str())) && matches!(self.peek2(), Tok::Sym(":")) {
+                        self.bump();
+                        self.bump();
+                    }
                     items.push(self.list_item()?);
                     if !self.eat_sym(",") {
                         break;

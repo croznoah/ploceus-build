@@ -1,0 +1,54 @@
+stump_cup: Tree-stump pencil cup with bark and three little mushrooms
+built in 184 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0341 cup.trunk (each with its fix under `problems` at the end)
+
+part cup (PLA): 65.611 x 34.901 x 56.953 mm (x -35.573..30.038, y -67.552..-32.651, z 15.327..72.28), 14,957.4 mm³, 15 faces, 3 SEPARATE SOLIDS (not joined)
+  trunk   loft(polygon(…), polygon(…), polygon(…), polygon(…), polygon(…), polygon(…), polygon(…), polygon(…), at: …)                    FAILED (see problems)
+  stem1   sweep circle d8.4 along path of 3 points at …       +1,725.5 mm³  [x -11.72..-1.52, y -57.67..-37.41, z 23.24..52.5]
+  cap1    revolve polygon 8 points (3 smooth) at …            +7,361.2 mm³  [x -21.59..6.56, y -67.55..-39.4, z 51.28..72.28]
+  stem2   sweep circle d6.3 along path of 3 points at …         +730.8 mm³  [x 12.31..22.63, y -51.36..-35.51, z 17.93..39.5]
+  cap2    revolve polygon 8 points (3 smooth) at …            +3,093.8 mm³  [x 8.92..30.04, y -58.77..-37.66, z 38.21..53.96]
+  stem3   sweep circle d5.1 along path of 3 points at …         +410.7 mm³  [x -29.58..-19.34, y -45.8..-32.65, z 15.33..33.5]
+  cap3    revolve polygon 8 points (3 smooth) at …            +1,635.4 mm³  [x -35.57..-18.48, y -51.8..-34.7, z 32.17..44.92]
+  cavity  cylinder d72 h104                                 skipped: uses `trunk`, which failed
+  ring1   tube d76/74.4                                     skipped: uses `trunk`, which failed
+  ring2   tube d79.4/78                                     skipped: uses `trunk`, which failed
+
+checks
+  FAIL  single_solid(cup)  (cup has 3 solids)  [C0101]
+  pass  min_wall(cup) >= 1.6  (min_wall(cup) is 5.068 mm, across `stem3.side` near (-27, -43.3, 32))  [C0201]
+  skip  width(cup.cavity) >= 60  (`cup.cavity` has no measured extent)  [C0204]
+  pass  fits_bed(cup, bed: size(220, 220, 250))  [C0102]
+  FAIL  water_held(cup) >= 300 ml  (water_held(cup) is 0 mm³ (0 ml))  [C0211]
+note[N0610] print: `cup` (2 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `cup` lies on its -z side as modelled: 65.6 x 34.9 x 57 mm, 0 mm² on the bed; needs support under 2 faces (2 mm²): `stem1.bottom` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x -6.4, y -43.7, z 23.2]; `stem2.side` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 16.1, y -40.3, z 17.9]
+note[N0602] material: `cup` PLA 18.5 g solid, about 7.5 g printed, 2.52 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+problems
+error[E0341] cup.trunk: the outline crosses itself: the segment from point 79 meets the one from point 81
+  --> design.weave:19:5
+   |  polygon([for i in 0..4*n-1: [
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)
+   = downstream: skipped `cup.cavity`, `cup.ring1`, `cup.ring2`; everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; 2 of 5 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0341] cup.trunk; fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order rou…; all of them, with fixes, under `problems` above
+
+real	0m0.190s
+user	0m0.500s
+sys	0m0.028s
+stump_cup: Tree-stump pencil cup with bark and three little mushrooms
+built in 183 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  single_solid(cup)  (cup has 3 solids)  [C0101]
+  FAIL  water_held(cup) >= 300 ml  (water_held(cup) is 0 mm³ (0 ml))  [C0211]
+error[E0341] cup.trunk: the outline crosses itself: the segment from point 79 meets the one from point 81
+  --> design.weave:19:5
+   |  polygon([for i in 0..4*n-1: [
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)
+   = downstream: skipped `cup.cavity`, `cup.ring1`, `cup.ring2`; everything else was built, so fixing this line is the whole fix for them
+Form (advisory) cup: 15.0 cm³ solid, 11.5% of axis-aligned box, volume centroid 63% up, largest planar face 55 mm². Approx. silhouette fill front/right/top 34/48/54%. Outline (the silhouette's shape): front fills 48% of its hull, 1.16 wide per tall, 2 notches (bottom 50% of the hull, 93% deep; right 2% of the hull, 15% deep), 0 holes; right fills 82% of its hull, 0.62 wide per tall, 3 notches (top-right 6% of the hull, 33% deep; bottom-right 6% of the hull, 23% deep; left 4% of the hull, 26% deep), 0 holes; top fills 74% of its hull, 1.88 wide per tall, 2 notches (top 22% of the hull, 96% deep; left 3% of the hull, 20% deep), 0 holes.
+wrote a.png (1 view, drawn on the CPU in 89 ms)
+Form (advisory) cup: 15.0 cm³ solid, 11.5% of axis-aligned box, volume centroid 63% up, largest planar face 55 mm². Approx. silhouette fill front/right/top 34/48/54%. Outline (the silhouette's shape): front fills 48% of its hull, 1.16 wide per tall, 2 notches (bottom 50% of the hull, 93% deep; right 2% of the hull, 15% deep), 0 holes; right fills 82% of its hull, 0.62 wide per tall, 3 notches (top-right 6% of the hull, 33% deep; bottom-right 6% of the hull, 23% deep; left 4% of the hull, 26% deep), 0 holes; top fills 74% of its hull, 1.88 wide per tall, 2 notches (top 22% of the hull, 96% deep; left 3% of the hull, 20% deep), 0 holes.
+wrote b.png (1 view, drawn on the CPU in 221 ms)

@@ -127,8 +127,9 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
         let two = t[k + 2].tok == Tok::Sym(",");
         let Tok::Ident(var) = &t[k + 1].tok else { unreachable!() };
         let from = if two { k + 5 } else { k + 3 };
-        let eg = "e.g. `for i in 1..8 {` with the lines to repeat below it and `}` after them";
-        let Some(open) = (if t.get(from).is_some_and(|x| x.tok == Tok::Sym("[")) { items(t, from).map_or(from, |x| x.1) } else { from }..t.len()).take_while(|&j| !matches!(t[j].tok, Tok::Newline { .. } | Tok::Eof)).find(|&j| t[j].tok == Tok::Sym("{")) else {
+        let eg = "e.g. `for i in 1..8 {` with the lines to repeat below it and `}` after them, or one line: `for i in 1..8: rib[i] = …`";
+        // (`for i in 1..8: rib[i] = …`: one line, after a colon.)
+        let Some(open) = (if t.get(from).is_some_and(|x| x.tok == Tok::Sym("[")) { items(t, from).map_or(from, |x| x.1) } else { from }..t.len()).take_while(|&j| !matches!(t[j].tok, Tok::Newline { .. } | Tok::Eof)).find(|&j| matches!(t[j].tok, Tok::Sym("{" | ":"))) else {
             return Err(Diag::error("E0101", "a `for` round lines needs `{` at the end of its line", start).fix(eg));
         };
         let range = &t[from..open];
@@ -156,7 +157,20 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
         };
         // Its end.
         let mut depth = 0i32;
-        let Some(close) = (open..t.len()).find(|&j| {
+        let outer = (0..k).rev().find_map(|j| if let Tok::Newline { indent } = t[j].tok { Some(indent) } else { None }).unwrap_or(0);
+        let line = t[open].tok == Tok::Sym(":");
+        let Some(close) = (open + line as usize..t.len()).find(|&j| {
+            if line {
+                // (With the deeper lines that carry it on.)
+                match t[j].tok {
+                    Tok::Sym("{" | "(" | "[") => depth += 1,
+                    Tok::Sym("}" | ")" | "]") if depth > 0 => depth -= 1,
+                    Tok::Sym("}") | Tok::Eof => return true,
+                    Tok::Newline { indent } => return depth == 0 && indent <= outer,
+                    _ => {}
+                }
+                return false;
+            }
             match t[j].tok {
                 Tok::Sym("{") => depth += 1,
                 Tok::Sym("}") => depth -= 1,
@@ -172,8 +186,7 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
             return Err(Diag::error("E0303", format!("`for {var} in {lo}..{hi}` {}", if hi < lo { "counts down: nothing is repeated" } else { "makes too many lines" }), start.to(t[open].span)).fix("the first number is the lower one, and both ends count: `1..8` is eight times"));
         }
         // Lines in a `for` are indented like those round it (a deeper line would carry on the one before).
-        let outer = (0..k).rev().find_map(|j| if let Tok::Newline { indent } = t[j].tok { Some(indent) } else { None }).unwrap_or(0);
-        let inner = body.iter().find_map(|x| if let Tok::Newline { indent } = x.tok { Some(indent) } else { None }).unwrap_or(outer);
+        let inner = body.iter().find_map(|x| if let Tok::Newline { indent } = x.tok { Some(indent) } else { None }).filter(|_| !line).unwrap_or(outer);
         for n in lo..=hi {
             let mut copy: Vec<Token> = Vec::with_capacity(body.len() + 1);
             copy.push(Token { tok: Tok::Newline { indent: outer }, span: start });
@@ -247,6 +260,13 @@ fn blocks(t: &[Token], known: &Known, out: &mut Vec<Token>, made: &mut HashSet<S
                     made.insert(format!("{w}{v}"));
                 }
             }
+        }
+        if line {
+            k = close;
+            if t[k].tok == Tok::Sym("}") {
+                out.push(Token { tok: Tok::Newline { indent: outer }, span: t[k].span });
+            }
+            continue;
         }
         if !matches!(t.get(close + 1).map(|t| &t.tok), Some(Tok::Newline { .. } | Tok::Eof)) {
             out.push(Token { tok: Tok::Newline { indent: outer }, span: t[close].span });

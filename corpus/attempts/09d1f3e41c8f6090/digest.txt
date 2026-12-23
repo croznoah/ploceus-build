@@ -1,0 +1,51 @@
+3:description: Custom 2D outlines in Ploceus - `polygon([x, y], ...)` with rounded corners, `stroke([x, y], ..., w: 5)` for a bent strip of one width (hooks, clips, S and U shapes), extruded into prisms or cut as pockets, side outlines (stands, wedges, ramps, 
+8:`polygon(p1, p2, …, h: )` is a prism with any straight-sided outline. Each point is `[x, y]`; write `[x, y, r]` to round that corner with radius `r`, or `r:` to round every corner.
+11:// An L-shaped bracket, 20 mm long, inside corner rounded 3 mm, outside corners 1 mm.
+12:bracket = polygon([0, 0], [40, 0], [40, 5], [5, 5, 3], [5, 30], [0, 30], h: 20, r: 1)
+17:- The outline must not cross itself, and each corner radius must fit on its two segments. Points can go either way round. A list works too: `polygon(pts, h: 5)` with `let pts = [[0, 0], [10, 0], [0, 10]]`.
+18:- Name a point to name its faces: `polygon([0, 0], toe: [40, 0], [40, 8], …)` makes the side from it `side(toe)` (and a rounded corner there `round(toe)`). A named face stays the same face when points are added before it later; `side(i)` numbers still work.
+19:- Faces: `top`, `bottom`, and `side(i)`, the face swept by the segment from point i to point i + 1 (counted from 1; the last segment closes back to point 1). A rounded corner at point i is `round(i)`. A `side(i)` face takes features like any side face: a sh
+27:s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 54], w: 6, r: 12, h: 10, round: true)
+56:When the corners of an outline follow from lengths and angles rather than known coordinates, write a `sketch` at the top level and let the solver place the points. Give every point a rough starting position (it also picks which solution you mean), pin one w
+82:Constraints: `horizontal(a, b)`, `vertical(a, b)`, `length(a, b, 40)`, `dx(a, b, 25)` / `dy(a, b, 25)` (b is that far from a along x / y), `angle(a, b, 30)`, `parallel(a, b, c, d)`, `perpendicular(a, b, c, d)`, `equal(a, b, c, d)` (same length), `midpoint(m
+88:`revolve(polygon(…))` turns an outline about the placement normal: x is the distance from the axis (x >= 0), y the height. Points on the axis (x = 0) close the solid there; a slanted side may end on the axis (a pointed tip). Between two points on the axis, 
+111:- A ring or bent bar is a revolved circle away from the axis: `polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6])` is a 12 mm round bar (a square with corners rounded by half its side) bent round a 19 mm radius. A C-shaped mug handle on the +x side,
+built in 0 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 , (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `,` or `)` in the argument list, found `r`
+  --> design.weave:25:52
+   |  plate = polygon([-xl, 0], [34, 0], [34, plate_h] r 14, [-xl, plate_h] r 14, h: plate_t) at {x: 0, y: 0, z: 0} along -y
+   |                                                   ^
+   = fix: separate arguments with commas
+error[E0101] expected `,` or `)` in the argument list, found `r`
+  --> design.weave:26:43
+   |  arm = add polygon([-xo, -1], [-xo, -ye] r 30, [xt, -ye] r 12, [xt, -(yb - lip)] r 7, [xi, -(yb - lip)] r 7, [xi, -yb] r 8, [-xi, -yb] r 14, [-xi, -1], h: bar_h) at {x: 0, y: 0, z: 0}
+   |                                          ^
+   = fix: separate arguments with commas
+error[E0101] expected `,` or `)` in the argument list, found `r`
+  --> design.weave:27:42
+   |  tip = add polygon([xi, -ye], [xt, -ye] r 12, [xt, -(yb - lip)] r 7, [xi, -(yb - lip)] r 7, h: bar_h + lip) at {x: 0, y: 0, z: 0}
+   |                                         ^
+   = fix: separate arguments with commas
+end: 3 errors, 0 warnings; first error[E0101] ,; fix: separate arguments with commas; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0101] expected `,` or `)` in the argument list, found `r`
+  --> design.weave:25:52
+   |  plate = polygon([-xl, 0], [34, 0], [34, plate_h] r 14, [-xl, plate_h] r 14, h: plate_t) at {x: 0, y: 0, z: 0} along -y
+   |                                                   ^
+   = fix: separate arguments with commas
+error[E0101] expected `,` or `)` in the argument list, found `r`
+  --> design.weave:26:43
+   |  arm = add polygon([-xo, -1], [-xo, -ye] r 30, [xt, -ye] r 12, [xt, -(yb - lip)] r 7, [xi, -(yb - lip)] r 7, [xi, -yb] r 8, [-xi, -yb] r 14, [-xi, -1], h: bar_h) at {x: 0, y: 0, z: 0}
+   |                                          ^
+   = fix: separate arguments with commas
+error[E0101] expected `,` or `)` in the argument list, found `r`
+  --> design.weave:27:42
+   |  tip = add polygon([xi, -ye], [xt, -ye] r 12, [xt, -(yb - lip)] r 7, [xi, -(yb - lip)] r 7, h: bar_h + lip) at {x: 0, y: 0, z: 0}
+   |                                         ^
+   = fix: separate arguments with commas
+no such part (or it did not build)

@@ -1,0 +1,101 @@
+[
+ {
+  "id": "e01-shelf-pin",
+  "kind": "basic",
+  "steps": [
+   "Replacement shelf pins for my bookcase: 5 mm peg, 9 mm deep, with a flat L-shaped rest for the shelf. I need four on one plate."
+  ]
+ },
+ {
+  "id": "e02-soap-saver",
+  "kind": "basic",
+  "steps": [
+   "Soap dish for the sink edge that drains into the sink. Bar is about 85 x 55 x 25."
+  ]
+ },
+ {
+  "id": "e03-bike-hook",
+  "kind": "strength",
+  "steps": [
+   "Wall hook to hang my bike by the front wheel in the hallway. Bike is 14 kg, tyre 45 mm wide. Must not break, someone will bump into it."
+  ]
+ },
+ {
+  "id": "e04-pen-cup",
+  "kind": "freeform",
+  "steps": [
+   "A pencil cup that looks like a tree stump with bark texture and three little mushrooms growing on the side."
+  ]
+ },
+ {
+  "id": "e05-raspi-case",
+  "kind": "enclosure",
+  "steps": [
+   "Case for a Raspberry Pi 4 with a 30 mm fan in the lid. All ports reachable, held shut with screws, and vents so it doesn't throttle."
+  ]
+ },
+ {
+  "id": "e06-hose-guide",
+  "kind": "mechanism",
+  "steps": [
+   "Garden hose guide on a ground stake: the hose runs round it on a free-spinning roller so it doesn't drag over the flower bed. 19 mm hose."
+  ]
+ },
+ {
+  "id": "e07-headphone",
+  "kind": "strength",
+  "steps": [
+   "Under-desk headphone hanger that swivels out of the way flat against the desk. Desk top is 18 mm thick, screws from below. Headphones 350 g."
+  ]
+ },
+ {
+  "id": "e08-coin-sorter",
+  "kind": "hard",
+  "steps": [
+   "Gravity coin sorter for euro coins: 10c, 20c, 50c, 1 and 2 euro. I drop coins in at the top and they end up in five separate removable tubes or trays."
+  ]
+ },
+ {
+  "id": "e09-owl",
+  "kind": "freeform",
+  "steps": [
+   "Owl bookend, about 150 mm tall, heavy enough or shaped so that it holds up a row of paperbacks. Should look nice from the front, with big eyes and folded wings."
+  ]
+ },
+ {
+  "id": "e10-toolclip",
+  "kind": "snap",
+  "steps": [
+   "Snap-in wall clips for broom handles, 24 mm diameter. Push in from the front with one hand, holds a 1 kg broom, two screws. PETG."
+  ]
+ },
+ {
+  "id": "e11-iris",
+  "kind": "hard",
+  "steps": [
+   "A working iris box: turn the lid ring and the blades open or close over a 60 mm opening. For jewelry."
+  ]
+ },
+ {
+  "id": "e12-planter",
+  "kind": "medium",
+  "steps": [
+   "Self-watering planter for a kitchen herb, 130 mm wide: inner pot, water reservoir below, a wick or soil foot reaching the water, and a way to see or fill the water from outside.",
+   "Make it 20 mm taller and hexagonal."
+  ]
+ },
+ {
+  "id": "e13-gearbox",
+  "kind": "hard",
+  "steps": [
+   "Hand-cranked 1:12 geared winch to lift 2 kg on a 3 mm cord, clamps to a table edge up to 40 mm thick. It must not run back when I let go of the crank."
+  ]
+ },
+ {
+  "id": "e14-camera-slider",
+  "kind": "hard",
+  "steps": [
+   "Follow-focus for my camera lens: a gear ring that clamps on a 72 mm lens barrel, module 0.8, driven by a knob on a 15 mm rod clamp. The knob needs a grippy edge."
+  ]
+ }
+]

@@ -1,0 +1,48 @@
+design soap_dish "Self-draining soap dish: sits on the counter, funnel spout hangs over the sink"
+
+param soap_l = 85 in 60..110
+param soap_w = 55 in 40..75
+param soap_h = 25 in 15..40
+param room = 4 in 2..8          // free space round the bar, each side
+param wall = 3 in 2.4..5
+param reach = 46 in 35..70      // how far the spout hangs past the counter edge
+param spout_w = 26 in 18..40    // outside width of the spout
+param slope = 5 in 3..8         // floor fall, degrees
+
+// y = 0 is the counter edge, the sink is toward -y
+let cx = soap_l/2 + room + wall/2         // wall centre lines
+let front = 3
+let back = front + soap_w + 2*room + wall/2
+let sx = spout_w/2 - wall/2
+let tip_t = 3.2                           // floor thickness at the spout tip
+let floor_back = tip_t + (back + reach) * tan(slope)
+let rib_top = floor_back + 4
+let rim = rib_top + 9
+let soap_y = front + room + soap_w/2
+
+part soap reference color "#e8d9b0" {
+  bar = rounded_box(soap_l, soap_w, h: soap_h, r: 10) at {x: 0, y: soap_y, z: rib_top}
+}
+part counter reference color "#b8bcc0" {
+  slab = box(200, 130, h: 20) at {x: 0, y: 65, z: -20}
+}
+
+part dish material PETG color "#5f8f8b" {
+  // sloped floor, trimmed to the funnel outline
+  base = polygon([-reach, 0], [back, 0], [back, floor_back], [-reach, tip_t], h: 2*cx) at {x: -cx, y: 0, z: 0} along +x
+  outline = intersect polygon([-sx, -reach], [sx, -reach], [sx, -28, 12], [cx, front, 14], [cx, back, 14], [-cx, back, 14], [-cx, front, 14], [-sx, -28, 12], h: 60)
+  rimwall = add stroke([-sx, -reach], [-sx, -28, 12], [-cx, front, 14], [-cx, back, 14], [cx, back, 14], [cx, front, 14], [sx, -28, 12], [sx, -reach], w: wall, h: rim) at {x: 0, y: 0, z: 0}
+  // rim sweeps down toward the spout
+  dip = cut polygon([-reach - 5, 11], [-reach + 6, 11], spline([-22, 14.5], [-4, rim - 2]), [14, rim], [14, rim + 20], [-reach - 5, rim + 20], h: 2*cx + 20) at {x: -cx - 10, y: 0, z: 0} along +x
+  // level ribs with a raised front end that stops the bar
+
+  ribs = add polygon([front - 3, 2], [back - 6, 2], [back - 6, rib_top], [front + 3, rib_top], [front + 1.5, rib_top + 5], [front - 3, rib_top + 5], h: 3) at [for i in -3..3: {x: i*13 - 1.5, y: 0, z: 0}] along +x
+  // stops water creeping back along the underside
+  drip = cut box(spout_w + 10, 2, h: 1.4) at {x: 0, y: -reach + 5, z: 0}
+}
+
+fixed dish.base.bottom within y 0..70
+load 30 N on dish.base within y -46..-36
+check safety_factor(dish) >= 2
+check single_solid(dish)
+check min_wall(dish) >= 1.6

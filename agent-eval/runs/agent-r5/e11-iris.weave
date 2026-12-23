@@ -1,0 +1,103 @@
+design iris_box "jewelry box with a six-blade iris: turn the ring, the blades slide open over a 60 mm opening"
+
+param opening = 60 in 50..70          // clear opening, blades fully open
+param seam = 0.24 in 0.15..0.4        // gap between neighbouring blades
+param blade_t = 3.4 in 3..4
+
+// Each blade is a 60 degree wedge that slides along its own outer edge.
+// In blade i's frame q points out along its middle line, t along its travel.
+let bore = opening/2 + 0.5            // radius of the holes in deck and ring
+let travel = (bore + 0.1 - seam/2) / cos(30)
+let pin_r = bore + 9.5                // radius the drive pins ride on
+let pin_t = -14                       // where the drive slot sits on the blade
+let a0 = asin(pin_t / pin_r)          // pin angle, closed
+let a1 = asin((pin_t + travel) / pin_r)   // pin angle, open
+let turn = a1 - a0
+let rail_q = bore + 5.5
+let rim_r = bore + 31.5
+let out_r = rim_r + 5.3
+
+let shoulder_z = 36                   // the ring's skirt turns on this
+let rim_z = 46
+let deck_z = rim_z + 4.5
+let ring_z = deck_z + blade_t + 0.25
+let top_z = ring_z + 6
+let lock_z = 40
+
+// blade outline, closed, as [q, t]
+let k = tan(30)
+let e = seam/2 / cos(30)
+let q_end = pin_r + 2
+let bp = [[seam, 0], [bore - 2.8, (bore - 2.8)*k - e], [q_end, 8], [q_end, -q_end*k + e]]
+
+part body material PLA color "#31424f" {
+  form = revolve(polygon([0, 0], [out_r - 20, 0], spline([out_r - 10, 11], [out_r - 3, 24]), [out_r, shoulder_z], [rim_r, shoulder_z], [rim_r, rim_z], [0, rim_z]))
+  cavity = cut revolve(polygon([0, 3], [out_r - 25, 3], spline([out_r - 14, 13], [out_r - 11.5, 24]), [rim_r - 8.5, 36], [rim_r - 8.5, rim_z + 1], [0, rim_z + 1])) at {x: 0, y: 0, z: 0}
+  // three arcs for the set-screw tips: they hold the ring down and stop it at both ends
+  for i in 0..2 {
+    arc[i] = cut revolve(polygon([rim_r - 2.4, lock_z - 1.6], [rim_r + 1, lock_z - 1.6], [rim_r + 1, lock_z + 4.95], [rim_r - 2.4, lock_z + 1.55]), start: 30 + 120*i - 1.7, angle: turn + 3.4) at {x: 0, y: 0, z: 0}
+  }
+  screws = cut hole(M3 tap, depth: 9) at [for i in 0..2: {x: (rim_r - 5)*cos(18 + 120*i), y: (rim_r - 5)*sin(18 + 120*i), z: rim_z}] along -z
+}
+
+part deck material PLA color "#31424f" {
+  plate = cylinder(d: 2*rim_r - 0.4, h: deck_z - rim_z) at {x: 0, y: 0, z: rim_z}
+  bore_c = cut hole(d: 2*bore) on plate.top at {x: 0, y: 0} through
+  for i in 0..5 {
+    groove[i] = cut box(4, 23.6 + travel, h: 2.4) at {x: rail_q*cos(60*i) - (travel/2 - 2.5)*sin(60*i), y: rail_q*sin(60*i) + (travel/2 - 2.5)*cos(60*i), z: deck_z - 2.3} spin 60*i
+  }
+  screws = cut hole(M3 countersunk) on plate.top at [for i in 0..2: {x: (rim_r - 5)*cos(18 + 120*i), y: (rim_r - 5)*sin(18 + 120*i)}] through
+}
+
+for i in 0..5 {
+  part blade[i] material PLA print: flipped color "#c9a45c" {
+    leaf = polygon([for p in bp: [p[1]*cos(60*i) - p[2]*sin(60*i), p[1]*sin(60*i) + p[2]*cos(60*i)]], h: blade_t) at {x: 0, y: 0, z: deck_z}
+    rail = add box(3.6, 23, h: 2) at {x: rail_q*cos(60*i) + 2.5*sin(60*i), y: rail_q*sin(60*i) - 2.5*cos(60*i), z: deck_z - 2} spin 60*i
+    drive = cut box(14, 4.3, h: 3) at {x: (pin_r - 1.2)*cos(60*i) - pin_t*sin(60*i), y: (pin_r - 1.2)*sin(60*i) + pin_t*cos(60*i), z: deck_z + 1.6} spin 60*i
+    foot = chamfer edges(leaf.top, drive) 0.4
+    rim = chamfer leaf.top.edges 0.4
+  }
+  part pin[i] reference {
+    dowel = cylinder(d: 4, h: 6) at {x: pin_r*cos(60*i + a0), y: pin_r*sin(60*i + a0), z: deck_z + 1.8}
+  }
+}
+
+part ring material PLA print: flipped color "#e8e2d6" {
+  form = revolve(polygon([bore, ring_z], [rim_r + 0.25, ring_z], [rim_r + 0.25, shoulder_z], [out_r, shoulder_z], [out_r, top_z - 3, 2], [out_r - 3, top_z], [bore + 4, top_z], [bore, top_z - 3.5]))
+  flutes = cut cylinder(d: 8, h: ring_z - shoulder_z + 2) at [for i in 0..35: {x: (out_r + 2.8)*cos(10*i), y: (out_r + 2.8)*sin(10*i), z: shoulder_z - 1}]
+  pins = cut hole(d: 4, depth: deck_z + 7.8 - ring_z) at [for i in 0..5: {x: pin_r*cos(60*i + a0), y: pin_r*sin(60*i + a0), z: ring_z}] along +z
+  for i in 0..2 {
+    lock[i] = cut hole(M3 tap, depth: 8) at {x: (out_r + 0.5)*cos(30 + 120*i), y: (out_r + 0.5)*sin(30 + 120*i), z: lock_z} along [-cos(30 + 120*i), -sin(30 + 120*i), 0]
+  }
+}
+
+assembly {
+  ring hinge +z at {x: 0, y: 0, z: ring_z} range [0, turn] "turn the ring to open"
+  for i in 0..5 {
+    blade[i] slide [-sin(60*i), cos(60*i), 0]
+    pin[i] hinge +z at {x: pin_r*cos(60*i + a0), y: pin_r*sin(60*i + a0), z: ring_z} on ring
+    pin[i] slide [cos(60*i), sin(60*i), 0] on blade[i]
+  }
+}
+
+hardware M3x12 countersunk x3 at deck.screws "deck to body, before the blades go in"
+for i in 0..2 {
+  hardware M3x6 set screw x1 at ring.lock[i] "flush in the flute; the tip runs in the body's arc"
+}
+hardware "4x6 mm steel dowel pin" x6 "pressed into the ring; they drive the blades"
+
+// a fingertip pressing on the closed iris
+fixed blade[0].rail
+load 10 N on blade[0].leaf.top
+check safety_factor(blade[0]) >= 2
+
+check single_solid(body)
+check single_solid(deck)
+check single_solid(ring)
+check single_solid(blade[0])
+check min_wall(blade[0]) >= 1.5
+check min_wall(body) >= 1.6
+check min_wall(ring) >= 1.6
+check gap(blade[0], blade[3], pose: "ring=max") >= opening
+check gap(blade[0], blade[1], pose: "ring=max") >= 0.15
+check gap(blade[0], blade[1]) >= 0.15

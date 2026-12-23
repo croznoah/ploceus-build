@@ -1,0 +1,75 @@
+ploceus: fine FEA of `reservoir` in case main gave no result (3.5 s)
+ploceus: fine FEA of `reservoir` in case main gave no result (3.4 s)
+planter: Self-watering herb planter, 130 mm wide: reservoir with a front filling spout, lift-out pot, soil foot
+built in 4506 ms, 3 parts, 2 errors, 0 warnings; 8 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 pot.body.side(+x), E0641 pot.soil.floor (each with its fix under `problems` at the end)
+
+part reservoir (PETG): 126 x 146.555 x 118 mm (x -63..63, y -83.555..63, z 0..118), 151,698 mm³, 31 faces, keeps 416.3 ml of water standing after a rinse (43 mm deep), 1 hole or loop through
+  lip     fillet 0.8 on 2 edges (1 along `spout`, 1 along `well`)       −47.9 mm³
+
+part pot (PETG): 130 x 130 x 75 mm (x -65..65, y -65..65, z 51..126), 92,545.8 mm³, 19 faces, 9 holes or loops through
+
+part foot (PETG): 49 x 49 x 53.6 mm (x -24.5..24.5, y -24.5..24.5, z 4.5..58.1), 14,615.2 mm³, 52 faces, 16 holes or loops through
+
+checks
+  skip  safety_factor(pot) >= 2  (nothing loads `pot`: add what pushes on it and what holds it, `load 20 N at pot.<feature>.top toward -z` and `fixed pot.<feature>.<face>`)  [C0303]
+  skip  safety_factor(reservoir) >= 2  (it is not a clean beam, plate or pressure vessel (it reaches 46 mm but is 130 mm deep: under 4 times its depth, too stubby for beam theory); and FEA did not run: FEA would need about 468,227 tetrahedra for `reservoir` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `reservoir.well.side` and `reservoir.shell.side(3)` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [well]` in the check's brackets; or give them a larger radius; hand formulas only say it is at most 37.1 (the section through (0, -67.6, 23.7) (36 x 53.2 mm, 519 mm²) carries all the load past it to the supports: 0.0691 MPa at (-25.7, -67.6, 46) by beam bending, so its peak stress is at least that (safety factor at most 652); the 5.76 mm wall pushed at (-0.3, -81.4, 46) bends there to about 1.21 MPa, as a plate), so its strength is not proven)  [C0303]
+  pass  single_solid(reservoir)  [C0101]
+  pass  single_solid(pot)  [C0101]
+  pass  single_solid(foot)  [C0101]
+  pass  min_wall(reservoir) >= 1.6  (min_wall(reservoir) is 2.195 mm, between `spout.side` and `lip.face` near (26.8, -59.8, 45.8))  [C0201]
+  pass  min_wall(pot) >= 1.6  (min_wall(pot) is 2.6 mm, between `body.bottom` and `soil.bottom` near (25.7, 0.6, 52.3))  [C0201]
+  pass  width(pot) == width  (width(pot) is 130 mm)  [C0204]
+  pass  water_held(reservoir) >= 250 ml  (water_held(reservoir) is 416270 mm³ (416.3 ml), up to 43 mm deep, within x -56..56.6, y -80.3..56.2, z 3..46)  [C0211]
+  pass  gap(foot, reservoir) >= 1  (gap(foot, reservoir) is 1.5 mm at the closest, near (20, 0, 3.8), between `foot.cup` and `reservoir.tank`)  [C0202]
+note[N0300] motion: `pot` slide along +z, 0..130 mm: moves freely, hits nothing; nothing stops it at 130 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0102] stands on the table (z 0) on: `reservoir.spout` within x -52..52, y -63..52; `reservoir.shell` within x -52..52, y -47..52
+note[N0202] bill of materials: make reservoir (192.7 g PETG, 151.7 cm³), pot (117.5 g PETG, 92.5 cm³), foot (18.6 g PETG, 14.6 cm³)
+note[N0110] gaps between parts: `reservoir` to `pot` 0.35 mm at the closest, near (-61.2, 0, 117.6); `reservoir` to `foot` 1.5 mm at the closest, near (-3.4, 19.5, 3.8); `pot` to `foot` 0.28 mm at the closest, near (-20.3, 0, 53.7)
+note[N0604] print: `reservoir` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 126 x 146.5 x 118 mm, 8940.6 mm² on … [more: --detail N0604]
+note[N0604] print: `pot` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 130 x 130 x 75 mm, 6993.6 mm² on the bed; needs no support
+note[N0604] print: `foot` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 49 x 48.9 x 53.6 mm, 1210.8 mm² on the … [more: --detail N0604]
+note[N0602] material: `reservoir` PETG 192.7 g solid, about 132.5 g printed, 43.38 m of filament; `pot` PETG 117.5 g solid, about 82.2 g printed, 26.92 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `pot`, `foot`; plate 2: `reservoir`); export writes one 3MF per plate
+note[N0600] structural: `reservoir` case main: not a clean beam, plate or pressure vessel (it reaches 46 mm but is 130 mm deep: under 4 times its depth, too … [more: --detail N0600]
+note[N0702] water: `reservoir` holds 416.3 ml in 1 basin(s), 416.3 ml left after draining: basin 1 on `reservoir.tank.bottom`: 416.3 ml, 43 mm deep, lowest at … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 20 N toward -z
+    force 20 N over reservoir.spout.top (120.8 mm², 1 face) toward -z on `reservoir`
+    fixed reservoir.shell.bottom on `reservoir` (8,947.2 mm², 1 face, facing -z)
+
+problems
+error[E0641] `pot.body.side(+x)`: `pot.body` has no face `side(+x)`
+  --> design.weave:51:7
+   |  fixed pot.body.side(+x)
+   |        ^^^^^^^^^^^^^^^^^
+   = fix: did you mean `pot.body.side(2)` (not tried in time, so build it to check)?
+error[E0641] `pot.soil.floor`: `pot.soil` has no face `floor`
+  --> design.weave:52:14
+   |  load 20 N on pot.soil.floor             // about 2 kg of wet soil and plant
+   |               ^^^^^^^^^^^^^^
+   = fix: its faces are: pot.soil.bottom, pot.soil.side(2), pot.soil.side(3), pot.soil.side(4)
+summarised: the full digest is 8885 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 8 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] pot.body.side(+x); fix: did you mean `pot.body.side(2)` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+planter: Self-watering herb planter, 130 mm wide: reservoir with a front filling spout, lift-out pot, soil foot
+built in 3726 ms, 3 parts, 2 errors, 0 warnings; 8 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0641] `pot.body.side(+x)`: `pot.body` has no face `side(+x)`
+  --> design.weave:51:7
+   |  fixed pot.body.side(+x)
+   |        ^^^^^^^^^^^^^^^^^
+   = fix: did you mean `pot.body.side(2)` (not tried in time, so build it to check)?
+error[E0641] `pot.soil.floor`: `pot.soil` has no face `floor`
+  --> design.weave:52:14
+   |  load 20 N on pot.soil.floor             // about 2 kg of wet soil and plant
+   |               ^^^^^^^^^^^^^^
+   = fix: its faces are: pot.soil.bottom, pot.soil.side(2), pot.soil.side(3), pot.soil.side(4)
+Form (advisory) reservoir: 151.7 cm³ solid, 7.0% of axis-aligned box, volume centroid 39% up, largest planar face 8951 mm². Approx. silhouette fill front/right/top 95/86/73%. Outline (the silhouette's shape): front fills 99% of its hull, 1.07 wide per tall, no notches, 0 holes; right fills 94% of its hull, 1.24 wide per tall, 1 notch (left 5% of the hull, 17% deep), 0 holes; top fills 98% of its hull, 0.86 wide per tall, no notches, 0 holes.
+Form (advisory) pot: 92.5 cm³ solid, 7.3% of axis-aligned box, volume centroid 45% up, largest planar face 6998 mm². Approx. silhouette fill front/right/top 87/87/70%. Outline (the silhouette's shape): front fills 95% of its hull, 1.73 wide per tall, 2 notches (right 2% of the hull, 9% deep; left 2% of the hull, 9% deep), 0 holes; right fills 95% of its hull, 1.73 wide per tall, 2 notches (left 2% of the hull, 9% deep; right 2% of the hull, 9% deep), 0 holes; top fills 88% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) foot: 14.6 cm³ solid, 11.4% of axis-aligned box, volume centroid 49% up, largest planar face 1214 mm². Approx. silhouette fill front/right/top 78/79/77%. Outline (the silhouette's shape): front fills 86% of its hull, 0.91 wide per tall, 2 notches (left 5% of the hull, 9% deep; right 5% of the hull, 9% deep), 3 holes; right fills 87% of its hull, 0.90 wide per tall, 2 notches (right 5% of the hull, 9% deep; left 4% of the hull, 9% deep), 2 holes; top fills 97% of its hull, 1.00 wide per tall, no notches, 6 holes.
+wrote a.png (1 view, drawn on the CPU in 248 ms)
+wrote b.png (1 view, drawn on the CPU in 150 ms)
+Form (advisory) reservoir: 151.7 cm³ solid, 7.0% of axis-aligned box, volume centroid 39% up, largest planar face 8951 mm². Approx. silhouette fill front/right/top 95/86/73%. Outline (the silhouette's shape): front fills 99% of its hull, 1.07 wide per tall, no notches, 0 holes; right fills 94% of its hull, 1.24 wide per tall, 1 notch (left 5% of the hull, 17% deep), 0 holes; top fills 98% of its hull, 0.86 wide per tall, no notches, 0 holes.
+wrote c.png (2 views, drawn on the CPU in 49 ms)

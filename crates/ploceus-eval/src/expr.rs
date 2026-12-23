@@ -80,7 +80,7 @@ impl Ev {
         let text = check_text(e);
         // Structural checks wait for the loads, read after every part is built (`sim`).
         if crate::sim::is_sim_check(e) {
-            return CheckReport { text, pass: None, detail: "worked out once the loads are read".into(), look: None };
+            return CheckReport { text, pass: None, detail: "not worked out: the build stopped before it came to the loads".into(), look: None };
         }
         // Simulated checks run once every part, load and joint is read (`physics::run`).
         if let Some(r) = crate::physics::defer(&text, e) {

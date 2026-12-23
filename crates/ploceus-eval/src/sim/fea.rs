@@ -46,6 +46,49 @@ pub(crate) struct FeaOut {
     /// The first mesh's figures, its refinement out of time: what it was doing and the first
     /// mesh's estimated error (never cached: a later build may finish the refinement).
     pub first_mesh: Option<(String, f64)>,
+    /// The power of two its loads were (`pattern`): another case with the same pattern of loads
+    /// has the same answer, scaled.
+    pub load: f64,
+}
+
+impl FeaOut {
+    /// The answer to the same loads at `load` times their pattern. (By a power of two: to the
+    /// last bit what solving it gives.) `None` where a note tells a stress or force of its own.
+    fn at_load(self, load: f64) -> Option<FeaOut> {
+        let was = if self.load > 0.0 { self.load } else { 1.0 };
+        if was == load {
+            return Some(self);
+        }
+        if self.notes.iter().any(|n| [" MPa", " N", " mm"].iter().any(|u| n.contains(u))) {
+            return None;
+        }
+        let k = load / was;
+        Some(FeaOut {
+            max_disp: self.max_disp * k,
+            vm: self.vm * k,
+            sharp_peak: self.sharp_peak.map(|(x, p)| (x * k, p)),
+            layer_tension: self.layer_tension.map(|(x, p)| (x * k, p)),
+            probes: self.probes.into_iter().map(|(p, d)| (p, d * k)).collect(),
+            buckling: self.buckling.map(|b| b / k),
+            load,
+            ..self
+        })
+    }
+}
+
+/// The power of two at or under the largest push of a case on a part.
+fn pattern(pm: &crate::PartModel, case: &LoadCase) -> f64 {
+    let most = case.loads.iter().filter(|l| l.part == pm.name).map(|l| l.magnitude.abs()).fold(0.0, f64::max);
+    let mut k = 1.0;
+    if most.is_finite() && most > 0.0 {
+        while k > most {
+            k *= 0.5;
+        }
+        while 2.0 * k <= most {
+            k *= 2.0;
+        }
+    }
+    k
 }
 
 pub(crate) const NOT_CACHED: &str = "not in the cache";
@@ -168,6 +211,8 @@ impl Hash {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Effort {
     pub budget: Duration,
+    /// A fine run nobody asked for (`Sim::patient`): sized for its few seconds, not for 20.
+    pub short: bool,
     pub fine: bool,
     pub buckling: bool,
     /// Answer from the cache only (never solve now).
@@ -183,8 +228,8 @@ const FINE_TETS_PER_S: f64 = 10_000.0;
 /// The refinement's allowance of work, in tetrahedra over all a run's meshes
 /// (`FeaOptions::work_tets`): what meshes and solves in the nominal budget on a quiet machine.
 /// The build's runs share its 2 s; a fine run has its 20 s.
-fn work_tets(fine: bool) -> usize {
-    let nominal = if fine { super::FINE_BUDGET } else { Duration::from_secs(2) };
+fn work_tets(eff: Effort) -> usize {
+    let nominal = if eff.short { super::PATIENT_RUN } else if eff.fine { super::FINE_BUDGET } else { Duration::from_secs(2) };
     (nominal.as_secs_f64() * ploceus_sim::fea::TETS_PER_S) as usize
 }
 
@@ -223,7 +268,7 @@ pub fn field(model: &crate::Model, part: &str, case: &str, fine: bool) -> Result
     let (side, how) = model.prints.iter().find(|p| p.part == pm.name).map_or(("-z", crate::printing::How::Modelled), |p| (p.side.as_str(), p.how));
     let mat = super::mat::of(pm, &model.printer, side, how)?;
     let budget = if fine { super::FINE_BUDGET } else { super::BUDGET };
-    let effort = Effort { budget, fine, buckling: false, cache_only: false };
+    let effort = Effort { budget, short: false, fine, buckling: false, cache_only: false };
     let mut result = None;
     let out = run_fine_or_coarser(pm, body, case, &mat, &[], effort, std::time::Instant::now(), Some(&mut result))?;
     let mut field = result.ok_or("Missing nodal results")?;
@@ -493,6 +538,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     for f in patches {
         crate::loads::cut_mesh(&mut mesh, &f.within);
     }
+    ploceus_kernel::tidy(&mut mesh, (0.02 * h0).clamp(0.01, 0.1), 1e-3);
     let vertices: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
     let triangles = mesh.triangles.clone();
     // The triangles of a patch: those of its faces, in its stretch.
@@ -511,7 +557,9 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     // 4: the schedule no longer depends on the clock (results kept by 3 may have been cut
     //    short by a busy machine).
     // 7: what pulls the layers apart at a clamp's rim is judged like the peak there.
-    h.bytes(b"ploceus fea 7");
+    // 8: loads are kept by their pattern (`pattern`), the answer scaled to them.
+    h.bytes(b"ploceus fea 8");
+    let load = pattern(pm, case);
     for p in &mesh.positions {
         h.v(*p);
     }
@@ -539,7 +587,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         match (l.kind, &l.faces) {
             (LoadKind::Force, Some(f)) if l.spread => {
                 h.bytes(b"force");
-                h.v(l.direction * l.magnitude);
+                h.v(l.direction * (l.magnitude / load));
                 let tris = tris_of(f);
                 for t in &tris {
                     h.bytes(&t.to_le_bytes());
@@ -549,12 +597,12 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             (LoadKind::Force, _) => {
                 h.bytes(b"point");
                 h.v(l.point);
-                h.v(l.direction * l.magnitude);
+                h.v(l.direction * (l.magnitude / load));
                 loads.push(Load::point(&l.what, p3(l.point), p3(l.direction * l.magnitude)));
             }
             (LoadKind::Pressure, Some(f)) => {
                 h.bytes(b"pressure");
-                h.f(l.magnitude);
+                h.f(l.magnitude / load);
                 let tris = tris_of(f);
                 for t in &tris {
                     h.bytes(&t.to_le_bytes());
@@ -569,7 +617,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     {
         let a = gv.accel * (1.0 / ploceus_lang::units::G_MM);
         h.bytes(b"gravity");
-        h.v(a);
+        h.v(a * (1.0 / load));
         loads.push(Load::gravity([a.x, a.y, a.z]));
     }
     if loads.is_empty() {
@@ -587,6 +635,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         Elastic::isotropic(m.e_xy, m.poisson, density)
     };
     h.bytes(format!("{material:?}").as_bytes());
+    // A first mesh past this is started coarser (`run_fine_or_coarser`), and then taken as it
+    // comes: what only pushes back is solved for several times over, until what it touches is
+    // settled, and a run nobody asked for has a quarter of the time.
+    let pushes = supports.iter().any(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes);
+    let share = if start < 1.0 { 1.0 } else { (if pushes { 0.4 } else { 1.0 }) * (if eff.short { 0.3 } else { 1.0 }) };
     // A buckling run shares the budget: the static solve first, the eigenvalues in what is left.
     let options = FeaOptions {
         budget: if eff.buckling { eff.budget.mul_f64(0.4) } else { eff.budget },
@@ -596,8 +649,8 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         // A part so thin for its size that its first mesh is past this cannot be solved inside
         // the build's budget (meshing alone would overrun it): refused, with `fine: true`.
         max_tets: if eff.fine { FeaOptions::default().max_tets } else { BUILD_MAX_TETS },
-        work_tets: work_tets(eff.fine),
-        first_max_tets: eff.fine.then(|| (cap_frac * super::FINE_BUDGET.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
+        work_tets: work_tets(eff),
+        first_max_tets: eff.fine.then(|| (cap_frac * share * super::FINE_BUDGET.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
         // A refinement out of time answers with the first mesh, labelled (not cached).
         first_mesh_on_timeout: super::first_mesh_answers(),
         ..FeaOptions::default()
@@ -620,11 +673,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         if let Some(o) = MEMO.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
             let mut ahead = AHEAD.lock().unwrap_or_else(|e| e.into_inner());
             let new = !ploceus_kernel::par::is_spare() && ahead.iter().position(|k| *k == key).map(|i| ahead.swap_remove(i)).is_some();
-            return Some(FeaOut { cached: !new, ..o });
+            return FeaOut { cached: !new, ..o }.at_load(load);
         }
         let o = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| decode(&t))?;
         MEMO.lock().unwrap_or_else(|e| e.into_inner()).insert(key, o.clone());
-        Some(FeaOut { cached: true, ..o })
+        FeaOut { cached: true, ..o }.at_load(load)
     };
     if eff.cache_only {
         return known().ok_or_else(|| Failed::Msg(NOT_CACHED.into()));
@@ -743,6 +796,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             buckling: None,
             cached: false,
             first_mesh: r.first_mesh_only.clone().map(|st| (st, r.error_estimate)),
+            load,
         };
         if let Some(slot) = field {
             *slot = Some(r);
@@ -850,6 +904,7 @@ fn encode(o: &FeaOut) -> String {
         s += &format!("layer {x} {}\n", v(p));
     }
     s += &format!("run {} {} {} {}\n", o.tets, o.ms, o.converged, o.budget_hit);
+    s += &format!("load {}\n", o.load);
     if let Some(b) = o.buckling {
         s += &format!("buckling {b}\n");
     }
@@ -906,6 +961,7 @@ fn decode(t: &str) -> Option<FeaOut> {
                 o.budget_hit = *w.get(3)? == "true";
                 seen += 1;
             }
+            "load" => o.load = f(0)?,
             "buckling" => o.buckling = Some(f(0)?),
             "probe" => o.probes.push((p(0)?, p(3)?)),
             _ => {}
@@ -1012,6 +1068,7 @@ mod tests {
             buckling: Some(3.5),
             cached: false,
             first_mesh: None,
+            load: 64.0,
         };
         let d = decode(&encode(&o)).unwrap();
         assert_eq!(d.tets, 4000);
@@ -1020,6 +1077,12 @@ mod tests {
         assert_eq!(d.sharp_peak, o.sharp_peak);
         assert_eq!(d.buckling, Some(3.5));
         assert_eq!(d.notes, o.notes);
+        // Twice the loads: twice the stress, half the way to buckling, at the same place.
+        let twice = d.clone().at_load(128.0).unwrap();
+        assert_eq!((twice.max_disp, twice.vm, twice.vm_at, twice.buckling), (0.5, 25.0, o.vm_at, Some(1.75)));
+        assert_eq!(twice.probes[0].1, v3(0.0, 0.0, -0.2));
+        // (A note with a stress in it would no longer be true: solved again.)
+        assert!(FeaOut { notes: vec!["40 MPa there".into()], ..d }.at_load(128.0).is_none());
         assert!(decode("ploceus-fea 1\nvm 1 2 3\n").is_none());
     }
 }

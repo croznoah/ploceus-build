@@ -421,7 +421,7 @@ fn faces_and_features_by_their_plain_names() {
 /// Details too fine to solve are left out by the build itself, and it says so.
 #[test]
 fn details_too_fine_to_solve_are_left_out() {
-    let c = evaluate("part arm material PLA {\n  b = box(120, 40, h: 6)\n  h = cut hole(d: 5) through on b.top at row(2, 30, along: y, center: {x: -54, y: 0})\n  t = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: 0}\n  k = fillet t.floor.edges 0.1\n}\nfixed arm.h\nload 20 N on arm.b.side(+x) toward -z\ncheck safety_factor(arm, fine: true) >= 2\n").checks.remove(0);
+    let c = evaluate("part arm material PLA {\n  b = box(150, 60, h: 6)\n  h = cut hole(d: 5) through on b.top at row(2, 50, along: y, center: {x: -69, y: 0})\n  t = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: 12}\n  k = fillet t.floor.edges 0.1\n  t2 = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: 0}\n  k2 = fillet t2.floor.edges 0.1\n  t3 = cut text(\"LOAD LIMIT\", size: 7, depth: 0.4, bold: true) on b.top at {x: 5, y: -12}\n  k3 = fillet t3.floor.edges 0.1\n}\nfixed arm.h\nload 20 N on arm.b.side(+x) toward -z\ncheck safety_factor(arm, fine: true) >= 2\n").checks.remove(0);
     assert!(c.pass == Some(true) && c.detail.contains("left out by the build"), "{}", c.detail);
 }
 
@@ -463,4 +463,106 @@ fn points_can_be_plain_numbers() {
     let (plain, named) = (built(&part("[[10, 5], [-20, 8]]", "[7, 12]")), built(&part("[{x: 10, y: 5}, {x: -20, y: 8}]", "{x: 7, z: 12}")));
     let mid = |m: &Model| ploceus_kernel::mass::mass_props(m.parts[0].body.as_ref().unwrap()).centroid;
     assert!((mid(&plain) - mid(&named)).length() < 1e-12 && plain.parts[0].features[1].summary.contains("x2"));
+}
+
+#[test]
+fn corners_numbers_and_functions_the_way_other_languages_write_them() {
+    let v = |points: &str| volume(&built(&format!("part a {{ p = polygon({points}, h: 5) }}\n")), 0);
+    let want = v("[0, 0, 3], [30, 0], [30, 20], [0, 20]");
+    for p in ["[0, 0, r: 3], [30, 0], [30, 20], [0, 20]", "[0, 0] r 3, [30, 0], [30, 20], [0, 20]", "[0, 0, radius: 3], [30, 0], [30, 20], [0, 20]"] {
+        assert!((v(p) - want).abs() < 1e-9, "{p}");
+    }
+    assert!(want < 3000.0 - 1.0);
+    let m = built("let a = .15\nlet n = ceil(7 / 2) + floor(7 / 2)\npart p { b = box(n * 1 mm, 10 + a, h: 1) }\n");
+    assert!((volume(&m, 0) - 7.0 * 10.15).abs() < 1e-9, "{}", volume(&m, 0));
+}
+
+#[test]
+fn a_for_can_be_one_line_after_a_colon() {
+    let long = built("part p {\n  b = box(40, 20, h: 5)\n  for i in 1..3 {\n    rib[i] = add box(2, 20, h: 4) at {x: i * 10 - 20, y: 0} on b.top\n  }\n  hole = cut hole(d: 2, depth: 5) on b.side(-y)\n}\n");
+    let short = built("part p {\n  b = box(40, 20, h: 5)\n  for i in 1..3: rib[i] = add box(2, 20, h: 4)\n    at {x: i * 10 - 20, y: 0} on b.top\n  hole = cut hole(d: 2, depth: 5) on b.side(-y)\n}\n");
+    let names = |m: &Model| m.parts[0].features.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&long), names(&short));
+    assert_eq!(volume(&long, 0), volume(&short, 0));
+    let m = built("for i, w in [10, 20]: part s[i] { b = box(w, 10, h: 5) at {x: 40 * i, y: 0} }\nassembly { for i in 1..2: s[i] slide +x range [0, 5] }\n");
+    assert_eq!((m.parts.len(), m.joints.len()), (2, 2));
+}
+
+#[test]
+fn loads_line_up_and_point_as_people_write_them() {
+    let bar = "part a material PLA { p = box(20, 60, h: 5) }\n";
+    let m = built(&format!("{bar}loadcase both {{\n  fixed a.p.side(-y)\n  load 10 N on a.p.side(+y) toward -z\n    load 5 N on a.p.side(+y) toward +x\n}}\n"));
+    assert_eq!((m.loads[0].loads.len(), m.loads[0].supports.len()), (2, 1));
+    let m = built(&format!("{bar}fixed a.p.side(-y)\nload 10 N on a.p.side(+y) toward [0, 1, -1]\n"));
+    let d = m.loads[0].loads[0].direction;
+    assert!((d.y - 0.5f64.sqrt()).abs() < 1e-9 && (d.z + 0.5f64.sqrt()).abs() < 1e-9, "{d:?}");
+    // A number without a unit is read as newtons, and the build says so.
+    let m = built(&format!("{bar}let push = 1.7\nfixed a.p.side(-y)\nload push on a.p.side(+y) toward -z\n"));
+    let said = ploceus_eval::loads::digest_lines(&m);
+    assert!(said.contains("no unit in `load push on a.p.side(+y)"), "{said}");
+}
+
+#[test]
+fn what_a_deflection_check_says_is_what_was_worked_out() {
+    let bar = "part a material PLA { p = box(20, 60, h: 5) }\nfixed a.p.side(-y)\nload 10 N on a.p.side(+y) toward -z\n";
+    // Off the part: no answer, where it used to pass with the most the part moves.
+    let m = built(&format!("{bar}check deflection(a, at: {{x: 0, y: 90, z: 2}}) >= 0.5 mm\n"));
+    assert_eq!(m.checks[0].pass, None, "{:?}", m.checks[0]);
+    // A limit the figures round to: enough of them to see which side it is on.
+    let is = |limit: &str| {
+        let m = built(&format!("{bar}check deflection(a) <= {limit} mm\n"));
+        (m.checks[0].pass, m.checks[0].detail.clone())
+    };
+    let text = is("9").1;
+    let v: f64 = text.split(" is ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    let (pass, said) = is(&format!("{v}"));
+    let shown = said.split(" is ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+    assert!(shown.parse::<f64>().unwrap() != v || pass == Some(true), "{said}");
+}
+
+#[test]
+fn ignoring_a_loops_features_takes_every_copy() {
+    let src = "part a material PLA {\n  p = box(20, 60, h: 5)\n  for i in 1..3: bump[i] = add sphere(d: 6) at {x: 0, y: i * 10 - 20} on p.top\n}\nfixed a.p.side(-y)\nload 10 N on a.p.side(+y) toward -z\n";
+    let m = built(&format!("{src}check safety_factor(a, ignore: [bump]) >= 2\ncheck safety_factor(a, ignore: [bump[2]]) >= 2\ncheck safety_factor(a, ignore: [lump]) >= 2\n"));
+    assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks[0]);
+    assert!(m.checks[2].pass.is_none() && m.checks[2].detail.contains("`bump1`"), "{:?}", m.checks[2]);
+}
+
+#[test]
+fn a_slanted_cut_is_where_the_same_add_is() {
+    // What is added on a slanted face and cut again leaves nothing, whichever way the face looks.
+    for side in ["+x", "-x", "+y", "-y"] {
+        let on = |how: &str| format!("  t{how} = {how} polygon([0, 0], [9, 0], [0, 4], h: 3) on b.side({side})\n");
+        let block = "part a {\n  b = loft(rect(40, 30), rect(20, 16), h: 30)\n";
+        let (added, cut) = (built(&format!("{block}{}}}\n", on("add"))), built(&format!("{block}{}}}\n", on("cut"))));
+        let mid = |m: &Model, more: bool| {
+            let whole = built(&format!("{block}}}\n"));
+            let (a, b) = (ploceus_kernel::mass::mass_props(m.parts[0].body.as_ref().unwrap()), ploceus_kernel::mass::mass_props(whole.parts[0].body.as_ref().unwrap()));
+            let dv = a.volume - b.volume;
+            assert!(if more { dv > 1.0 } else { dv < -1.0 }, "{side}: {dv}");
+            (a.centroid * a.volume - b.centroid * b.volume) * (1.0 / dv)
+        };
+        let (up, down) = (mid(&added, true), mid(&cut, false));
+        // Both 1.5 mm from the face, on its two sides: 3 mm apart and no more.
+        assert!(((up - down).length() - 3.0).abs() < 0.05, "{side}: {up:?} {down:?}");
+    }
+}
+
+#[test]
+fn a_screw_with_its_nut_is_said_once_and_drawn() {
+    let src = "part base { b = box(30, 30, h: 10)\n  bore = cut hole(M4 clearance) on b.top through\n  trap = cut hex(M4 nut) on b.bottom }\npart lid { p = box(30, 30, h: 4) at {x: 0, y: 0, z: 10}\n  screw = cut hole(M4 clearance) on p.top through }\nhardware M4x16 socket x1 at lid.screw nut: base.trap\n";
+    let m = built(src);
+    let screws: Vec<&str> = m.notes.iter().filter(|n| n.code == "N0200").map(|n| n.text.as_str()).collect();
+    assert!(screws.iter().all(|t| !t.contains("lid.screw")), "{screws:?}");
+    let drawn = ploceus_eval::hardware::drawn(&m);
+    assert_eq!(drawn.iter().map(|d| d.0.as_str()).collect::<Vec<_>>(), ["lid", "base"], "the screw and its nut");
+    let (lo, hi) = drawn[1].1.bounds().unwrap();
+    assert!(lo.z > -0.5 && hi.z < 4.5, "the nut in its pocket: {lo:?} {hi:?}");
+}
+
+#[test]
+fn a_hook_of_blended_tubes_gets_its_strength() {
+    // Rounds that run out to nothing left the stress mesh doubling for ever, and no answer.
+    let m = built("part hook material PETG {\n  plate = box(x: 40, y: 8, z: 90) at {x: 0, y: 4, z: 0}\n  arm = add sweep(circle(d: 16), along: path([0, 4, 40], [0, -50, 40], [0, -50, 65], r: 14))\n  tip = add sphere(d: 16) at {x: 0, y: -50, z: 65}\n  soft = fillet edges(plate, arm) 5\n}\nfixed hook.plate.side(+y)\nload 60 N at {x: 0, y: -30, z: 48} toward -z\ncheck safety_factor(hook) >= 2\n");
+    assert!(m.checks[0].pass.is_some(), "{:?}", m.checks[0]);
 }

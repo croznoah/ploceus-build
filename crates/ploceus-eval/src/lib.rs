@@ -783,6 +783,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     if let Some(n) = hardware::note(&bom) {
         model.notes.push(n);
     }
+    hardware::said_once(ev, model);
     model.bom = bom;
     // Say what was checked, so a clean build is not read as "the design works".
     let has_ref = ev.parts.iter().any(|p| p.reference);
@@ -935,6 +936,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     if ev.parts.iter().any(|p| p.body.is_some()) {
         model.notes.push(Note::new("N0100", format!("checked: {}. Not checked: {}", checked.join("; "), not.join(", "))));
     }
+    same_motions(model);
     facing::annotate(ev, file);
     lap("phase: facing");
 }
@@ -2374,6 +2376,32 @@ fn blocked_openings(ev: &mut Ev, file: &File) {
         }
     }
     ev.diags.extend(warns);
+}
+
+/// Joints of which the same is to say (five trays alike) are said once: "`tray1`, `tray2`, … slide".
+fn same_motions(model: &mut Model) {
+    let split = |n: &Note| {
+        let t = n.text.strip_prefix("motion: `").filter(|_| n.code == "N0300")?;
+        let (name, rest) = t.split_once("` ")?;
+        // (Its own name further on is "it".)
+        Some((name.to_string(), rest.replace(&format!("`{name}`"), "it")))
+    };
+    let mut k = 0;
+    while k < model.notes.len() {
+        let Some((first, rest)) = split(&model.notes[k]) else {
+            k += 1;
+            continue;
+        };
+        let more: Vec<usize> = (k + 1..model.notes.len()).filter(|&j| split(&model.notes[j]).is_some_and(|x| x.1 == rest)).collect();
+        if more.len() >= 2 {
+            let names: Vec<String> = std::iter::once(first).chain(more.iter().filter_map(|&j| split(&model.notes[j])).map(|x| x.0)).collect();
+            model.notes[k].text = format!("motion: `{}`, each: {rest}", names.join("`, `"));
+            more.into_iter().rev().for_each(|j| {
+                model.notes.remove(j);
+            });
+        }
+        k += 1;
+    }
 }
 
 /// Where each screw through a clearance hole first bites: follow its path past the hole and

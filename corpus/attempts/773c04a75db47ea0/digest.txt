@@ -1,0 +1,120 @@
+coin_sorter: Gravity sorter for 10c, 20c, 50c, 1 and 2 euro coins with five pull-out trays
+built in 601 ms, 8 parts, 2 errors, 5 warnings; 1 of 9 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0323 sorter.win1, E0323 sorter.screws, W0510 housing.bed, W0520 housing, W0755 sorter, W0600 tray3.label and 1 more (each with its fix under `problems` at the end)
+
+part housing (PLA): 217.5 x 86.4 x 150.892 mm (x -5..212.5, y -10..76.4, z 0..150.892), 267,236 mm³, 51 faces
+  (10 more features built; --detail housing lists them)
+
+part sorter (PLA): 212.7 x 51.546 x 105.979 mm (x -2.6..210.1, y -2.634..48.912, z 46.181..152.16), 63,763.7 mm³, 20 faces
+  win1    polygon 4 points h4                    FAILED (see problems)
+  win2    polygon 4 points h4                    FAILED (see problems)
+  win3    polygon 4 points h4                    FAILED (see problems)
+  win4    polygon 4 points h4                    FAILED (see problems)
+  win5    polygon 4 points h4                    FAILED (see problems)
+  screws  hole d3.4 (M3 clearance)               FAILED (see problems)
+  (5 more features built; --detail sorter lists them)
+
+part funnel (PLA): 40.6 x 20.381 x 37.353 mm (x 0.4..41, y 25.812..46.193, z 120.892..158.246), 4,968.8 mm³, 23 faces
+  (6 more features built; --detail funnel lists them)
+
+part tray1 (PLA): 39.2 x 92.5 x 39 mm (x 0.35..39.55, y -19..73.5, z 2..41), 23,366.5 mm³, 52 faces, keeps 106.1 ml of water standing after a rinse (37.2 mm deep)
+  (5 more features built; --detail tray1 lists them)
+
+part tray2 (PLA): 39.2 x 92.5 x 39 mm (x 42.25..81.45, y -19..73.5, z 2..41), 23,378.9 mm³, 57 faces, keeps 106.1 ml of water standing after a rinse (37.2 mm deep)
+  (5 features built; --detail tray2 lists them)
+
+part tray3 (PLA): 39.2 x 92.5 x 39 mm (x 84.15..123.35, y -19..73.5, z 2..41), 23,348.6 mm³, 63 faces, keeps 106.1 ml of water standing after a rinse (37.2 mm deep)
+  (5 more features built; --detail tray3 lists them)
+
+part tray4 (PLA): 39.2 x 92.5 x 39 mm (x 126.05..165.25, y -19..73.5, z 2..41), 23,378.7 mm³, 56 faces, keeps 106.1 ml of water standing after a rinse (37.2 mm deep)
+  (5 features built; --detail tray4 lists them)
+
+part tray5 (PLA): 39.2 x 92.5 x 39 mm (x 167.95..207.15, y -19..73.5, z 2..41), 23,361 mm³, 68 faces, keeps 106.1 ml of water standing after a rinse (37.2 mm deep)
+  (5 features built; --detail tray5 lists them)
+
+checks
+  pass  single_solid(housing, sorter, funnel)  [C0101]
+  pass  fits_bed(housing, sorter, funnel, tray1)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  FAIL  min_wall(housing, sorter, funnel, tray1) >= 1.6  (min_wall(housing, sorter, funnel, tray1) is 1 mm in `funnel` (thinnest of 4 parts; `housing` 1.81 mm, `sorter` 1.2 mm, `tray1` 1.79 mm), between `rib.top` and `taps.floor[1]` near (3.7, 33.7, 139.4))  [C0201]
+  pass  gap(tray1, housing) >= 0  (gap(tray1, housing) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(tray1, housing)`, and the play where they should not touch with `clearance(tray1, housing) >= …`)  [C0202]
+  pass  single_solid(tray1)  [C0101]
+  pass  single_solid(tray2)  [C0101]
+  pass  single_solid(tray3)  [C0101]
+  pass  single_solid(tray4)  [C0101]
+  pass  single_solid(tray5)  [C0101]
+note[N0300] motion: `sorter` slide along (0, 0.42, 0.91), 0..130 mm: see W0570
+note[N0300] motion: `tray1` slide along -y, 0..100 mm: moves freely, hits nothing; nothing stops it at 100 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0300] motion: `tray2` slide along -y, 0..100 mm: moves freely, hits nothing; nothing stops it at 100 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0300] motion: `tray3` slide along -y, 0..100 mm: moves freely, hits nothing; nothing stops it at 100 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0300] motion: `tray4` slide along -y, 0..100 mm: moves freely, hits nothing; nothing stops it at 100 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0300] motion: `tray5` slide along -y, 0..100 mm: moves freely, hits nothing; nothing stops it at 100 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0202] bill of materials: make housing (331.4 g PLA, 267.2 cm³), sorter (79.1 g PLA, 63.8 cm³), funnel (6.2 g PLA, 5 cm³), tray1 (29 g PLA, 23.4 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `housing` to `funnel` 0.4 mm at the closest, near (0.2, 38.9, 150.9); `housing` touches `tray1` over x 0.4..39.6, y -10..73.5, … [more: --detail N0110]
+note[N0604] print: `housing` lies on its -z side as modelled: 217.5 x 86.4 x 150.9 mm, 18792 mm² on the bed; needs no support
+note[N0604] print: `sorter` lies on its body.bottom side (`print: body.bottom`): 212.7 x 115.5 x 9.4 mm, 18781.2 mm² on the bed; needs no support
+note[N0604] print: `funnel` lies on its rib.side(1) side (`print: rib.side(1)`): 40.6 x 14.4 x 34.5 mm, 116.2 mm² on the bed; needs no support
+note[N0604] print: `tray1` lies on its -z side as modelled: 39.2 x 92.5 x 39 mm, 3265.2 mm² on the bed; needs no support
+note[N0604] print: `tray2` lies on its -z side as modelled: 39.2 x 92.5 x 39 mm, 3265.2 mm² on the bed; needs no support
+note[N0604] print: `tray3` lies on its -z side as modelled: 39.2 x 92.5 x 39 mm, 3265.2 mm² on the bed; needs no support
+note[N0604] print: `tray4` lies on its -z side as modelled: 39.2 x 92.5 x 39 mm, 3265.2 mm² on the bed; needs no support
+note[N0604] print: `tray5` lies on its -z side as modelled: 39.2 x 92.5 x 39 mm, 3265.2 mm² on the bed; needs no support
+note[N0602] material: `housing` PLA 331.4 g solid, about 244 g printed, 81.83 m of filament; `sorter` PLA 79.1 g solid, about 49.1 g printed, 16.47 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `housing`; plate 2: `sorter`; plate 3: `funnel`, … [more: --detail N0603]
+note[N0702] water: `tray1` holds 105.47 ml in 1 basin(s), 105.47 ml left after draining: basin 1 on `tray1.room.floor`: 105.47 ml, 37.2 mm deep, lowest at … [more: --detail N0702]
+note[N0702] water: `tray2` holds 105.47 ml in 1 basin(s), 105.47 ml left after draining: basin 1 on `tray2.room.floor`: 105.47 ml, 37.2 mm deep, lowest at … [more: --detail N0702]
+note[N0702] water: `tray3` holds 105.47 ml in 1 basin(s), 105.47 ml left after draining: basin 1 on `tray3.room.floor`: 105.47 ml, 37.2 mm deep, lowest at … [more: --detail N0702]
+note[N0702] water: `tray4` holds 105.47 ml in 1 basin(s), 105.47 ml left after draining: basin 1 on `tray4.room.floor`: 105.47 ml, 37.2 mm deep, lowest at … [more: --detail N0702]
+note[N0702] water: `tray5` holds 105.47 ml in 1 basin(s), 105.47 ml left after draining: basin 1 on `tray5.room.floor`: 105.47 ml, 37.2 mm deep, lowest at … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+
+problems
+error[E0323] sorter.win1: expected a length, got a plain number
+  --> design.weave:85:203
+   |  win[i] = cut polygon([as[i], s_low + (iw - as[i])*ts], [bs[i], s_low + (iw - bs[i])*ts], [bs[i], s_low + (iw - bs[i])*ts + hs[i]/cc], [as[i], s_low + (iw - as[i])*ts + hs[i]/cc], h: plate_t + 1) at {x: 0, y: cs, z: z0 - sn} along nv
+   |                                                                                                                                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+error[E0323] sorter.screws: expected a length, got a plain number
+  --> design.weave:87:38
+   |  screws = cut hole(M3 clearance) at [{x: 3.6, y: (s_hi + 20)*sn + cs, z: z0 + (s_hi + 20)*cs - sn}, {x: 37.8, y: (s_hi + 31)*sn + cs, z: z0 + (s_hi + 31)*cs - sn}] along nv through
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = may only come from `sorter.win1` failing: fix that first, then look at this again
+warning[W0510] housing.bed: `bed` does not change the part
+  --> design.weave:70:3
+   = fix: the cutter misses the body: it cuts x -208.5..1, y -108.485..84.796, z 45.873..277.849, and the part is at x -5..212.5, y -10..76.4, z 0..150.892. Check `on`/`at` and the depth
+warning[W0520] parts `housing` and `sorter` overlap: 2625.437 mm³ of both, within x 40.916..210.1, y -2.634..39.447, z 46.181..130.594
+  --> design.weave:77:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `sorter.win1` failing: fix that first, then look at this again
+warning[W0755] sorter: the sharp bottom edge of `sorter` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `housing` is 0.19 mm beside it at (82.5, 0.1, 46.2): the flare closes the gap there, so the fit binds (`body.bottom` faces +y tilted 25° toward -z)
+  --> design.weave:77:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `housing` about 0.11 mm further off, or where it sits in a hole, open the hole by about 0.4 mm across
+   = may only come from `sorter.win1` failing: fix that first, then look at this again
+warning[W0600] tray3.label: text "1€" at size 11 has gaps down to 0.75 mm (6.7 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:112:17
+   = fix: make it size: 12 or more (18 mm wide then; `\n` in the words starts a new line); `spacing: 0.4` opens the gaps between letters
+warning[W0570] sorter: `sorter` runs into `housing` from 0 mm to 92.08 mm, free again after (2625.44 mm³ at most): `sorter.lip1`, `sorter.lip2` against `housing.dv1` within [x 40.92..64.5, y -2.63..39.45, z 46.18..130.59]; `sorter.lip1`, `sorter.lip2` against `housing.dv2` within [x 82.69..100.25, y -2.63..35.68, z 46.18..122.52]; `sorter.rail`, `sorter.lip1` against `housing.dv3` within [x 124.47..137, y -2.63..31.81, z 46.18..114.21] and 2 more; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+  --> design.weave:118:3
+   = fix: if `housing` is fixed to `sorter` (screwed to it, sitting in it) and moves with it, say so in the assembly: `housing with sorter`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+   = may only come from `sorter.win1` failing: fix that first, then look at this again
+summarised: the full digest is 19472 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 5 warnings; 1 of 9 checks FAILED; first error[E0323] sorter.win1; all of them, with fixes, under `problems` above
+coin_sorter: Gravity sorter for 10c, 20c, 50c, 1 and 2 euro coins with five pull-out trays
+built in 533 ms, 8 parts, 2 errors, 5 warnings; 1 of 9 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(housing, sorter, funnel, tray1) >= 1.6  (min_wall(housing, sorter, funnel, tray1) is 1 mm in `funnel` (thinnest of 4 parts; `housing` 1.81 mm, `sorter` 1.2 mm, `tray1` 1.79 mm), between `rib.top` and `taps.floor[1]` near (3.7, 33.7, 139.4))  [C0201]
+error[E0323] sorter.win1: expected a length, got a plain number
+  --> design.weave:85:203
+   |  win[i] = cut polygon([as[i], s_low + (iw - as[i])*ts], [bs[i], s_low + (iw - bs[i])*ts], [bs[i], s_low + (iw - bs[i])*ts + hs[i]/cc], [as[i], s_low + (iw - as[i])*ts + hs[i]/cc], h: plate_t + 1) at {x: 0, y: cs, z: z0 - sn} along nv
+   |                                                                                                                                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^
+error[E0323] sorter.screws: expected a length, got a plain number
+  --> design.weave:87:38
+   |  screws = cut hole(M3 clearance) at [{x: 3.6, y: (s_hi + 20)*sn + cs, z: z0 + (s_hi + 20)*cs - sn}, {x: 37.8, y: (s_hi + 31)*sn + cs, z: z0 + (s_hi + 31)*cs - sn}] along nv through
+   |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = may only come from `sorter.win1` failing: fix that first, then look at this again
+warning[W0510] housing.bed: `bed` does not change the part
+warning[W0520] parts `housing` and `sorter` overlap: 2625.437 mm³ of both, within x 40.916..210.1, y -2.634..39.447, z 46.181..130.594
+warning[W0755] sorter: the sharp bottom edge of `sorter` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `housing` is 0.19 mm beside it at (82.5, 0.1, 46.2): the flare closes the gap there, so the fit binds (`body.bottom` faces +y tilted 25° toward -z)
+warning[W0600] tray3.label: text "1€" at size 11 has gaps down to 0.75 mm (6.7 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0570] sorter: `sorter` runs into `housing` from 0 mm to 92.08 mm, free again after (2625.44 mm³ at most): `sorter.lip1`, `sorter.lip2` against `housing.dv1` within [x 40.92..64.5, y -2.63..39.45, z 46.18..130.59]; `sorter.lip1`, `sorter.lip2` against `housing.dv2` within [x 82.69..100.25, y -2.63..35.68, z 46.18..122.52]; `sorter.rail`, `sorter.lip1` against `housing.dv3` within [x 124.47..137, y -2.63..31.81, z 46.18..114.21] and 2 more; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch
+wrote a.png (4 views, drawn on the CPU in 132 ms)
+wrote b.png (1 view, drawn on the CPU in 191 ms)

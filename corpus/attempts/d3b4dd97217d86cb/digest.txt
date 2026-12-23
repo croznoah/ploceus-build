@@ -1,0 +1,93 @@
+hose_guide: Ground-stake hose guide with a free-spinning roller
+built in 946 ms, 4 parts, 1 error, 2 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0308 cap.dome, W0755 roller, W0685 stake.trap (each with its fix under `problems` at the end)
+
+part stake (PETG): 54 x 35 x 210.5 mm (x -27..27, y -8..27, z -150..60.5), 64,214.7 mm³, 35 faces, 1 hole or loop through
+  (9 features built; --detail stake lists them)
+
+part roller (PETG): 72 x 72 x 47 mm (x -36..36, y -36..36, z 7.5..54.5), 108,376 mm³, 16 faces, 1 hole or loop through
+  body   revolve polygon 10 points at …      +124,389 mm³  [x -36..36, y -36..36, z 7.5..54.5]
+  bore   hole d20.8 on body.top through     −15,970.3 mm³  [x -10.4..10.4, y -10.4..10.4, z 7.5..54.5]
+  ease   chamfer 0.8 on 1 edge                  −21.4 mm³
+  ease2  chamfer 0.8 on 1 edge                  −21.4 mm³
+
+part cap (PETG): 46 x 46 x 10.5 mm (x -23..23, y -23..23, z 55.5..66), 15,684.6 mm³, 8 faces, 1 hole or loop through
+  body    cylinder d46 h10.5 at …                              +17,450 mm³  [x -23..23, y -23..23, z 55.5..66]
+  socket  cylinder d20.5 h5 at …                              −1,650.3 mm³  [x -10.25..10.25, y -10.25..10.25, z 55.5..60.5]
+  key     box x16 y4 z6 at …                                     +82.8 mm³  [x -6.08..6.08, y -12.25..-8.25, z 55.5..60.5]
+  screw   hole d5.5 (M5 countersunk, d10.4) on body.top at … through, screw heads on the +z side, screws pointing -z        −197.9 mm³  [x -5.2..5.2, y -5.2..5.2, z 60.5..66]
+  dome    fillet                                            FAILED (see problems)
+
+part hose (reference): 178.3 x 178.3 x 26 mm (x -130..48.3, y -48.3..130, z 18..44), 167,481 mm³, 3 faces
+  tube  sweep circle d26 along path of 3 points    +167,481 mm³  [x -130..48.3, y -48.3..130, z 18..44]
+
+checks
+  pass  safety_factor(stake) >= 2  (safety_factor(stake) is 3.52 (against PETG yield 44.6 MPa in the peak's direction; peak 12.7 MPa at (-3.5, 14, -48)) in case main [FEA: 8,463 quadratic tets, 299 ms; it is not a clean beam, plate or pressure vessel (`stake.blade` faces several ways: a beam needs … [more: --detail all]
+  pass  single_solid(stake)  [C0101]
+  pass  single_solid(roller)  [C0101]
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(roller) >= 1.6  (min_wall(roller) is 11.6 mm, between `body.side(5)` and `bore.bore` near (10.4, -12.5, 30))  [C0201]
+  pass  min_wall(cap) >= 1.6  (min_wall(cap) is 5.5 mm, between `body.top` and `socket.opening` near (7.6, 1.5, 63.3))  [C0201]
+  pass  fits_bed(stake, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `roller` hinge about +z through (0, 0, 7.5), 0..360°: moves freely, hits nothing
+note[N0200] screws: M5 through `cap.screw` x1 first bite into `stake` 28 mm below the hole's face (through 5.5 mm of `cap`, then a 22.5 mm gap)
+note[N0102] stands on the table (z -150) on: `stake.blade` within x -3.5..3.5, y -8..-2; `stake.rib` within x -3.5..3.5, y -7..-3
+note[N0303] drops: `hose`, let go where it is modelled, does not stay: it falls clear of everything near x 12, y -11.9, after touching `roller.body`
+note[N0201] hardware: 1x M5x25 countersunk at `cap.screw`: 25 mm long from the face (head sunk in); bites into nothing in the design
+note[N0202] bill of materials: make stake (81.6 g PETG, 64.2 cm³), roller (137.6 g PETG, 108.4 cm³), cap (19.9 g PETG, 15.7 cm³); buy M5x25 countersunk (cap screw, stainless); not made here (reference) hose
+note[N0111] sharp outside edges running into the rounds on `stake`: 2 (2 along z [x 6, y -8, z 7.5..59.5] [x -6, y -8, z 7.5..59.5])
+note[N0110] gaps between parts: `stake` touches `roller` over x -15..15, y -8..15, z 7.5; `stake` touches `cap` over x -9..9, y -7..9, z 60.5; `roller` to … [more: --detail N0110]
+note[N0604] print: `stake` lies on its -y side (`print: -y`): 54 x 210.5 x 35 mm, 5141.5 mm² on the bed; needs no support; the load paths from `stake.blade`, … [more: --detail N0604]
+note[N0604] print: `roller` lies on its -z side as modelled: 72 x 72 x 47 mm, 3340.4 mm² on the bed; needs no support
+note[N0604] print: `cap` lies on its +z side (`print: +z`): 46 x 46 x 10.5 mm, 1573.3 mm² on the bed; needs no support
+note[N0602] material: `stake` PETG 81.6 g solid, about 32.5 g printed, 10.63 m of filament; `roller` PETG 137.6 g solid, about 39.1 g printed, 12.79 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `stake`; plate 2: `roller`, `cap`); export writes one 3MF per plate
+note[N0600] structural: `stake` case main, FEA: 8,463 quadratic tets, 299 ms: deflection 1.41 mm at (0.5, 9, 60.5) toward (-0.004, -0.993, 0.117); stress 12.7 … [more: --detail N0600]
+note[N0600] structural: `stake` case across, FEA: 8,463 quadratic tets, 214 ms: deflection 1.11 mm at (0.5, 9, 60.5) toward (-1, 0, 0.006); stress 11.8 MPa at … [more: --detail N0600]
+note[N0703] balance: `roller` (137.638 g) runs true: its centre of mass is on its axis, inertia 74078 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 100 N toward -y
+    force 100 N over stake.axle.side (2,554.7 mm², 1 face) toward -y on `stake`
+    fixed stake.blade on `stake` (5,673.8 mm², 7 faces, facing -y tilted 15.6° toward -z)
+    fixed stake.rib on `stake` (3,198.5 mm², 5 faces, facing +y tilted 9.5° toward -z)
+  case across: 1 load, 2 supports; the loads add up to 100 N toward -x
+    force 100 N over stake.axle.side (2,554.7 mm², 1 face) toward -x on `stake`
+    fixed stake.blade on `stake` (5,673.8 mm², 7 faces, facing -y tilted 15.6° toward -z)
+    fixed stake.rib on `stake` (3,198.5 mm², 5 faces, facing +y tilted 9.5° toward -z)
+
+problems
+error[E0308] cap.dome: face `body.top` has no `.outer` (`body.top` faces +z)
+  --> design.weave:48:28
+   |  dome   = fillet body.top.outer 3
+   |                           ^^^^^
+   = fix: the edges round it are `body.top.edges`
+warning[W0755] roller: the sharp bottom edge of `roller` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `stake` is 0.01 mm beside it at (-7.8, -8, 7.5): the flare closes the gap there, so the fit binds (`body.bottom` faces -z)
+  --> design.weave:36:6
+   |  part roller material PETG color "#e07a2f" {
+   |       ^^^^^^
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.bottom, ease) 0.4` (tried: it builds, but then W0755 on stake warns, so adapt it) as the part's last line
+warning[W0685] 1 of 1 M5x25 countersunk screws have no nut trap on their axis in `stake.trap`
+  --> design.weave:58:1
+   |  hardware M5x25 countersunk x1 at cap.screw nut: stake.trap "cap screw, stainless"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: put a trap under each screw, at the same points (`at` the same point set)
+summarised: the full digest is 9032 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 7 checks pass; first error[E0308] cap.dome; fix: the edges round it are `body.top.edges`; all of them, with fixes, under `problems` above
+hose_guide: Ground-stake hose guide with a free-spinning roller
+built in 827 ms, 4 parts, 1 error, 2 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0308] cap.dome: face `body.top` has no `.outer` (`body.top` faces +z)
+  --> design.weave:48:28
+   |  dome   = fillet body.top.outer 3
+   |                           ^^^^^
+   = fix: the edges round it are `body.top.edges`
+warning[W0755] roller: the sharp bottom edge of `roller` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `stake` is 0.01 mm beside it at (-7.8, -8, 7.5): the flare closes the gap there, so the fit binds (`body.bottom` faces -z)
+warning[W0685] 1 of 1 M5x25 countersunk screws have no nut trap on their axis in `stake.trap`
+Form (advisory) stake: 64.2 cm³ solid, 16.1% of axis-aligned box, volume centroid 56% up, largest planar face 5142 mm². Approx. silhouette fill front/right/top 50/56/83%. Outline (the silhouette's shape): front fills 72% of its hull, 0.26 wide per tall, 4 notches (left 7% of the hull, 20% deep; right 7% of the hull, 20% deep; top-left 6% of the hull, 24% deep; top-right 6% of the hull, 24% deep), 0 holes; right fills 77% of its hull, 0.17 wide per tall, 2 notches (right 14% of the hull, 38% deep; top-right 9% of the hull, 24% deep), 0 holes; top fills 99% of its hull, 1.54 wide per tall, no notches, 0 holes.
+Form (advisory) roller: 108.4 cm³ solid, 44.5% of axis-aligned box, volume centroid 50% up, largest planar face 3345 mm². Approx. silhouette fill front/right/top 79/79/72%. Outline (the silhouette's shape): front fills 79% of its hull, 1.53 wide per tall, 2 notches (left 10% of the hull, 19% deep; right 10% of the hull, 19% deep), 0 holes; right fills 79% of its hull, 1.53 wide per tall, 2 notches (left 10% of the hull, 19% deep; right 10% of the hull, 19% deep), 0 holes; top fills 91% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) cap: 15.7 cm³ solid, 70.6% of axis-aligned box, volume centroid 52% up, largest planar face 1577 mm². Approx. silhouette fill front/right/top 100/100/77%. Outline (the silhouette's shape): front fills 100% of its hull, 4.33 wide per tall, no notches, 0 holes; right fills 100% of its hull, 4.33 wide per tall, no notches, 0 holes; top fills 98% of its hull, 1.00 wide per tall, no notches, 1 hole.
+wrote a.png (4 views, drawn on the CPU in 85 ms)
+wrote b.png (4 views, drawn on the CPU in 69 ms)
+wrote c.png (4 views, drawn on the CPU in 66 ms)

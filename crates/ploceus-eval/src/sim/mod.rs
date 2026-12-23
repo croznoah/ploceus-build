@@ -447,7 +447,7 @@ impl<'a> Sim<'a> {
         let mut all: Vec<Vec3> = self.probes.get(&i).cloned().unwrap_or_default();
         all.extend(probes.iter().filter(|p| !self.probes.get(&i).is_some_and(|v| v.iter().any(|q| (*q - **p).length() < 1e-9))));
         let t0 = std::time::Instant::now();
-        let out = fea::run(pm, &body, case, &m, &all, fea::Effort { budget, fine: true, buckling, cache_only: false });
+        let out = fea::run(pm, &body, case, &m, &all, fea::Effort { budget, short: true, fine: true, buckling, cache_only: false });
         self.patience = self.patience.saturating_sub(t0.elapsed());
         match out {
             Ok(o) => {
@@ -491,7 +491,7 @@ impl<'a> Sim<'a> {
             let body = pm.body.clone().ok_or_else(|| format!("`{}` did not build", pm.name))?;
             let t0 = std::time::Instant::now();
             let cache_only = (self.variant || reduced_only()) && !fine;
-            let out = fea::run(pm, &body, case, &m, probes, fea::Effort { budget, fine, buckling, cache_only });
+            let out = fea::run(pm, &body, case, &m, probes, fea::Effort { budget, short: false, fine, buckling, cache_only });
             let out = match out {
                 Err(e) if e == fea::NOT_CACHED && !self.variant => Err("screened on the reduced models (`ploceus optimize`): FEA runs when this candidate is confirmed".to_string()),
                 Err(e) if e == fea::NOT_CACHED => Err("variants answer with the reduced models (the build's FEA budget is the design's); make the variant's values the design's to run FEA on it, or ask with `fine: true`".to_string()),
@@ -600,10 +600,13 @@ fn settle(ev: &Ev, file: &File, cases: &mut [LoadCase]) {
                 sim.variant = ev.sim_variant;
                 let a = match sim.fea(ev, i, &case, &points, false, false) {
                     Ok(a) => a,
-                    Err(e) => {
-                        why = Some(e);
-                        break;
-                    }
+                    Err(e) => match sim.patient(ev, i, &case, &points, false) {
+                        Some(a) => a,
+                        None => {
+                            why = Some(e);
+                            break;
+                        }
+                    },
                 };
                 let mut off = 0.0f64;
                 for l in cases[k].loads.iter_mut().filter(|l| l.part == part) {
@@ -850,11 +853,21 @@ fn plainer(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, le
         gone.push(f.strip_prefix(&format!("{part}.")).unwrap_or(&f).to_string());
     }
     let whole = sim.file.items.iter().find_map(|it| if let Item::Part(p) = it { (p.name.name == *part).then_some(p) } else { None }).ok_or_else(|| format!("`ignore:` needs `{part}` written out in this file"))?;
+    // `ignore: [plume]`, `[plume[2]]`: every copy a loop made of it, or that one.
+    gone = gone
+        .into_iter()
+        .flat_map(|f| {
+            let f = f.replace(['[', ']'], "");
+            let copies: Vec<String> = whole.features.iter().map(|x| x.name.name.clone()).filter(|x| x.strip_prefix(f.as_str()).is_some_and(|k| !k.is_empty() && k.bytes().all(|c| c.is_ascii_digit()))).collect();
+            if whole.features.iter().any(|x| x.name.name == f) || copies.is_empty() { vec![f] } else { copies }
+        })
+        .collect();
     if let Some(f) = gone.iter().find(|f| !whole.features.iter().any(|x| x.name.name == **f)) {
-        return Err(format!("`ignore: {f}`: `{part}` has no feature of that name"));
+        return Err(format!("`ignore: {f}`: `{part}` has no feature of that name; it has {}", list(&whole.features.iter().skip(1).map(|x| x.name.name.clone()).collect::<Vec<_>>())));
     }
     if gone.contains(&whole.features[0].name.name) {
-        return Err(format!("`{}` is what `{part}` starts from, so it cannot be left out", whole.features[0].name.name));
+        gone.retain(|f| *f != whole.features[0].name.name);
+        return Err(format!("`{}` is what `{part}` starts from, so it cannot be left out{}", whole.features[0].name.name, if gone.is_empty() { String::new() } else { format!(": `ignore: [{}]`", gone.join(", ")) }));
     }
     let asked = gone.clone();
     let mut plain = whole.clone();
@@ -872,7 +885,8 @@ fn plainer(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, le
     let mut ev = ev.copy();
     let pm = ev.part(&plain);
     if pm.body.is_none() || ev.diags.iter().any(|d| d.severity == ploceus_lang::Severity::Error) {
-        return Err(format!("`{part}` does not build without {}", list(&gone)));
+        let own = ev.diags.iter().find(|d| d.severity == ploceus_lang::Severity::Error).map_or(String::new(), |d| format!(": {}", d.message));
+        return Err(format!("`{part}` does not build without {}{own}", list(&gone)));
     }
     ev.parts[i] = pm;
     let (mut cases, _) = crate::loads::read(&ev, sim.file);
@@ -983,7 +997,18 @@ fn check(ev: &mut Ev, sim: &mut Sim, cases: &[LoadCase], e: &Expr) -> CheckRepor
         Err(why) if why.contains(fea::LONGER) => return skip(longer(&why)),
         Err(why) => return skip(why),
     };
-    let shown = format!("{} is {}{}", crate::expr::check_text(lhs), show_value(m.value, m.dim), m.detail);
+    // (Told apart from the limit where three figures are not: `2 mm` does not say it is past 2 mm.)
+    let mut value = show_value(m.value, m.dim);
+    if let Some(l) = limit.filter(|l| *l != m.value && show_value(*l, m.dim) == value) {
+        let (figures, unit) = value.split_once(' ').map_or((value.as_str(), String::new()), |(v, u)| (v, format!(" {u}")));
+        // One decimal more than the first that shows a difference.
+        let more = (0..6).find(|&n| (m.value - l).abs() * 10f64.powi(n) >= 1.0).map_or(6, |n| n as usize + 1);
+        // (Where it is shown in the unit it is kept in.)
+        if figures.parse::<f64>().is_ok_and(|v| (v - m.value).abs() <= 0.01 * m.value.abs()) {
+            value = format!("{:.more$}{unit}", m.value);
+        }
+    }
+    let shown = format!("{} is {}{}", crate::expr::check_text(lhs), value, m.detail);
     match crate::expr::binary(*op, Value::Num(m.value, Some(m.dim)), limit_v, e.span) {
         Ok(Value::Bool(b)) => {
             let detail = match (&m.fix, b) {
@@ -1258,6 +1283,14 @@ fn structural(ev: &Ev, sim: &mut Sim, cases: &[LoadCase], n: &str, args: &[Arg],
                     Some(p) => a.deflection_at(p),
                     None => (a.max_defl, false),
                 };
+                // The most it moves anywhere says nothing of how much it moves at least there.
+                if let (Some(p), true, false) = (at, peak, less) {
+                    return Err(if a.probe_outside(p) {
+                        format!("{} is not in the part's material, so it has no deflection of its own; name a point on it, `at: {{x: …, y: …, z: …}}`, or a face, `at: {}.<feature>.top`", fmt_pt(p), ev.parts[i].name)
+                    } else {
+                        format!("this tier gives only the most it moves, {} mm at {}, not what it moves at {}; ask with `fine: true` on the check", g(a.max_defl), fmt_pt(a.defl_at), fmt_pt(p))
+                    });
+                }
                 let whr = match (at, peak) {
                     (Some(p), false) => format!(" at {}", fmt_pt(p)),
                     (Some(p), true) if a.probe_outside(p) => format!(

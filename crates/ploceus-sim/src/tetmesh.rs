@@ -2102,6 +2102,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         Ok(mesh)
     };
     let mut rounds = 0;
+    let mut missing_before = usize::MAX;
     let mut started = None;
     loop {
         let round_start = std::time::Instant::now();
@@ -2135,7 +2136,15 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
             });
             return Err(MeshError::Budget { stage: "recovering the surface in the volume mesh", missing: uncovered.len().max(off_faces.len()), at: at.or(off_faces.first().copied()) });
         }
-        if done || rounds >= opts.max_rounds {
+        // More of the surface missing than a round ago, with what is there on it to within a
+        // hundred-thousandth of the part: each split in a sliver of the surface makes two more
+        // like it, and no round will end that. The mesh is the part's as it stands.
+        let runaway = rounds >= 4 && uncovered.len() > missing_before && {
+            let gap = off_faces.iter().map(|&c| index.distance(c)).fold(0.0, f64::max);
+            gap <= 1e-5 * scale_len && (volume(&mesh) - svol).abs() <= 1e-7 * svol
+        };
+        missing_before = uncovered.len();
+        if done || runaway || rounds >= opts.max_rounds {
             return finish(mesh, off_faces, uncovered.len(), rounds, done);
         }
         rounds += 1;

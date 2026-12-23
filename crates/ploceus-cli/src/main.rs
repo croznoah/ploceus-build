@@ -118,6 +118,12 @@ fn help(args: &[String]) -> Option<String> {
 /// solved from the one of its joints named, and followers follow; the joints moved besides
 /// those named are written to `o`.
 fn posed_bodies(model: &ploceus_eval::Model, spec: &str, o: &mut String) -> Result<Vec<Option<ploceus_kernel::Body>>, String> {
+    let frames = posed_frames(model, spec, o)?;
+    Ok(model.parts.iter().zip(frames).map(|(p, f)| p.body.as_ref().zip(f).map(|(b, f)| b.placed(&f))).collect())
+}
+
+/// How far each part moves for the same `--pose` (none: it stays).
+fn posed_frames(model: &ploceus_eval::Model, spec: &str, o: &mut String) -> Result<Vec<Option<ploceus_geom::Frame>>, String> {
     use std::fmt::Write;
     let all = ploceus_eval::loops::read_pose(model, spec).map_err(|e| format!("--pose {spec}: {e}"))?;
     let named = spec.split(',').filter(|i| i.contains('=')).count();
@@ -127,15 +133,13 @@ fn posed_bodies(model: &ploceus_eval::Model, spec: &str, o: &mut String) -> Resu
         let _ = writeln!(o, "posed {}; moved with it: {}", show(&all[..named.min(all.len())]), show(&all[named..]));
     }
     let values: std::collections::HashMap<&str, f64> = all.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-    let mut posed: Vec<Option<ploceus_kernel::Body>> = vec![None; model.parts.len()];
+    let mut posed: Vec<Option<ploceus_geom::Frame>> = vec![None; model.parts.len()];
     if !values.is_empty() {
         for j in &model.joints {
             let xf = ploceus_eval::motion::world_pose(&model.joints, &j.part, &values);
             for name in std::iter::once(&j.part).chain(&j.carries) {
-                if let Some(k) = model.parts.iter().position(|p| p.name == *name)
-                    && let Some(b) = &model.parts[k].body
-                {
-                    posed[k] = Some(b.placed(&xf));
+                if let Some(k) = model.parts.iter().position(|p| p.name == *name) {
+                    posed[k] = Some(xf);
                 }
             }
         }
@@ -146,7 +150,7 @@ fn posed_bodies(model: &ploceus_eval::Model, spec: &str, o: &mut String) -> Resu
 /// The options each command takes. A flag another command takes is named with those commands,
 /// so `probe --pose` or `build --pose` is not silently ignored.
 const BUILD_FLAGS: &[&str] = &["--stl", "--step", "--3mf", "--bom", "--as-modelled", "--with-reference", "--allow-partial", "--allow-invalid", "--json", "--sim", "--look", "--set", "--detail", "--budget", "--strict"];
-const RENDER_FLAGS: &[&str] = &["--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--apart", "--pose", "--style", "--studio", "--top", "--review", "--max-dim", "--at", "--zoom", "--then", "--set", "--detail", "--budget"];
+const RENDER_FLAGS: &[&str] = &["--view", "--azimuth", "--elevation", "--section", "--highlight", "--part", "--apart", "--no-hardware", "--pose", "--style", "--studio", "--top", "--review", "--max-dim", "--at", "--zoom", "--then", "--set", "--detail", "--budget"];
 const COMMAND_FLAGS: &[(&str, &[&str])] = &[
     ("build", BUILD_FLAGS),
     ("inspect", BUILD_FLAGS),
@@ -316,7 +320,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
     if args.first().is_some_and(|a|a=="render") && args.iter().any(|a|a=="--studio"){
         args.extend(["--style".into(),"studio".into()]);
     }
-    let usage = "usage: ploceus build <file.weave> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       ploceus build <file.weave> --look [out.png] [render options]\n       ploceus check <file.weave>\n       ploceus probe <file.weave> x,y,z [x,y,z ...] [--pose part=value,...]\n       ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--pose part=value,...]\n       ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       ploceus hardware [words] [--all] [--weave]
+    let usage = "usage: ploceus build <file.weave> [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--as-modelled] [--with-reference] [--allow-partial] [--allow-invalid] [--json] [--sim fine]\n       ploceus build <file.weave> --look [out.png] [render options]\n       ploceus check <file.weave>\n       ploceus probe <file.weave> x,y,z [x,y,z ...] [--pose part=value,...]\n       ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette] [--view iso|iso-back|front|back|left|right|top|bottom] [--azimuth deg] [--elevation deg] [--section x=0] [--highlight feature,...] [--part name] [--apart] [--no-hardware] [--pose part=value,...]\n       ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]\n       ploceus hardware [words] [--all] [--weave]
   ploceus docs [syntax|std|assembly|checks|sims|printing|params|freeform|features|mechanisms|edit|cli|codes|colours|topics]\n       ploceus inspire <keywords> out.png\n       ploceus compare out.png a.weave b.weave [c.weave]\n       ploceus split <design.weave> [--dry-run]\n       ploceus edit <file.weave> replace|insert-after|insert-before|append|delete|rename|set <target> [text] [--then ...] [--dry-run]\n       ploceus search <keywords>\n       ploceus inspect|verify <file.weave> [--json] [--set name=value]\n       ploceus sweep <file.weave> --param name=start:end:step\n       ploceus optimize <file.weave> --vary name,... --minimize volume|mass [--require checks] [--require \"<check>\"] [--time 30s]\n       ploceus mcp";
     if args.first().is_some_and(|a| a == "docs") {
         let topic = args.get(1).map(String::as_str).unwrap_or("all");
@@ -554,7 +558,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     },
                 };
                 if jargs.iter().any(|a| a == "--review") {
-                    let parts: Vec<_> = model.parts.iter().filter_map(|p| Some(view::Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference, color: view::Part::rgb(p.color.as_deref()) })).collect();
+                    let parts: Vec<_> = model.parts.iter().filter_map(|p| Some(view::Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference, color: view::Part::rgb(p.color.as_deref()), bought: false })).collect();
                     if parts.is_empty() {
                         return ExitCode::FAILURE;
                     }
@@ -603,7 +607,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     .iter()
                     .zip(&posed)
                     .filter(|(p, _)| only.as_ref().map_or(style == view::Style::Engineering || !p.reference, |o| *o == p.name))
-                    .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference, color: view::Part::rgb(p.color.as_deref()) }))
+                    .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference, color: view::Part::rgb(p.color.as_deref()), bought: false }))
                     .collect();
                 if parts.is_empty() {
                     let _ = writeln!(ew, "{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to render" });
@@ -739,6 +743,24 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                         let _ = writeln!(o, "{}", design::observations(part));
                     }
                 }
+                // The screws, nuts and bearings of the `hardware` lines, where they go (a part drawn
+                // alone, or the parts laid out side by side, have none).
+                let mut fitted: Vec<ploceus_kernel::Body> = Vec::new();
+                if only.is_none() && !apart && style != view::Style::Silhouette && !jargs.iter().any(|a| a == "--no-hardware") {
+                    let frames = opt("--pose").and_then(|spec| posed_frames(&model, &spec, &mut String::new()).ok());
+                    for (part, b) in ploceus_eval::hardware::drawn(&model) {
+                        let moved = frames.as_ref().and_then(|f| f[model.parts.iter().position(|p| p.name == part)?]);
+                        fitted.push(moved.map_or(b.clone(), |f| b.placed(&f)));
+                    }
+                }
+                if !fitted.is_empty() {
+                    header += "   HARDWARE STEEL";
+                    if section.is_some() {
+                        header += " (CUT: DARK)";
+                    }
+                }
+                let mut parts = parts;
+                parts.extend(fitted.iter().map(|b| view::Part { name: "hardware", body: b, reference: false, color: Some(view::STEEL), bought: true }));
                 let mut img = view::render(&parts, &views, &view::Options { style, section, highlight, header, looks, apart, focus, zoom });
                 if let Some((mw, mh)) = max_dim {
                     img = img.downscale_max(mw, mh);
@@ -950,7 +972,7 @@ CLI COMMANDS
   ploceus render <file.weave> <out.png> [--style engineering|studio|silhouette]
                [--view iso|iso-back|front|back|left|right|top|bottom]  (comma-separated for up to 4)
                [--azimuth <deg>] [--elevation <deg>]
-               [--section x=0] [--highlight f1,f2] [--part name] [--apart] [--pose p=val,...] [--review]
+               [--section x=0] [--highlight f1,f2] [--part name] [--apart] [--no-hardware] [--pose p=val,...] [--review]
                [--at x,y,z] [--zoom <factor>] [--max-dim WxH] [--then <out2.png> ...]  (reuses the same build for extra renders)
   ploceus drawing <file.weave> <out.svg> [--part name] [--sheet A4|A3] [--png]
   ploceus probe <file.weave> x,y,z [...] [--pose p=val,...]  (each point inside a part, or empty; posed: closed loops solved)

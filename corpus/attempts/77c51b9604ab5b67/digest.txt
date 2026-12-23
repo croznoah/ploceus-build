@@ -1,0 +1,221 @@
+ss  plugs_in(board.u1_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  plugs_in(board.u2_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  plugs_in(board.u3_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  plugs_in(board.u4_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  skip  gap(fan, board) >= 8  (`fan` did not build)  [C0202]
+  FAIL  assembly_order()  (`board`, `case` cannot be put together in any order found, by themselves or some of them first as one piece (223 ms): `board` finds no way out past the rest within its share of the budget. Open a way in for one of them, or change which part holds which)  [C0111]
+  pass  single_solid(case)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(case) >= 1.6  (min_wall(case) is 2 mm, between `body.corner(+x-y)` and `room.corner(+x-y)` near (44, -28.9, 10.3))  [C0201]
+  pass  min_wall(lid) >= 1.6  (min_wall(lid) is 1.6 mm, between `lip_l.side(+x)` and `lip_l.side(-x)` near (-42.1, 6.3, 28.1))  [C0201]
+note[N0201] hardware: 4x M3 nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make case (31.7 g PETG, 25 cm³), lid (17.4 g PETG, 13.7 cm³); buy 4x M2.5x12 pan (case, from below through the board into the … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `case`: 2 (2 along z [x -45.1, y 8, z 0.5..8.8] [x -45.1, y -8, z 0.5..8.8])
+note[N0110] gaps between parts: `board` to `case` 0.4 mm at the closest, near (43.3, 9.8, 7.6); `board` to `lid` 0.4 mm at the closest, near (43.2, 4.4, 24); `case` touches `lid` over x -45.1..45.1, y -33..30.6, z 29.8
+note[N0604] print: `case` lies on its -z side as modelled: 90.2 x 63.6 x 29.8 mm, 5446.8 mm² on the bed; needs support under 2 faces (72.8 mm²): `h_w.side(+z)` … [more: --detail N0604]
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 90.2 x 63.6 x 10.5 mm, 4895 mm² on the bed; needs no support
+note[N0602] material: `case` PETG 31.7 g solid, about 27.8 g printed, 9.12 m of filament; `lid` PETG 17.4 g solid, about 13.9 g printed, 4.56 m of filament; in … [more: --detail N0602]
+note[N0705] simulations: 4 checks simulated after the build (3 pass, 1 fail); each says which tier answered it
+note[N0700] heat: 2 W, in a 30 °C room; hottest 73 °C in `board` at (29, 18.3, 14.6) (`board` up to 73 °C, `case` up to 47.4 °C, `lid` up to 41.7 °C) [tier: … [more: --detail N0700]
+note[N0700] heat: note: `case` (~2.0 mm), `lid` (~2.1 mm) get under 2 cells across at 1.27 mm cells: temperatures through their thickness are averaged (peaks may read low); raise max_cells for detail
+note[N0701] airflow: `case` encloses 140 ml of air with 2 W in it, its air 49.2 °C (19.2 K over the room), 0.17 m³/h through it: 0.91 W leaves through the … [more: --detail N0701]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0304] this list has 2 items, so there is no item 0 (1 more line waits on this)
+  --> design.weave:21:55
+   |  let fan_at = [for i in [-12, 12], j in [-12, 12]: {x: soc[0] + i, y: soc[1] + j}]
+   |                                                        ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+error[E0304] board.chip: this list has 2 items, so there is no item 0
+  --> design.weave:27:42
+   |  chip  = add box(15, 15, h: 2.4) at {x: soc[0], y: soc[1], z: zt}
+   |                                         ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+error[E0323] board.c_in: expected a length, got a size
+  --> design.weave:37:38
+   |  c_in  = cut port(8.34, 2.56, plug: size(12.35, 6.5)) on usbc.side(-y)
+   |                                     ^^^^^^^^^^^^^^^^
+   = downstream: skipped `case.c_w`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `board.chip` failing: fix that first, then look at this again
+error[E0323] board.h1_in: expected a length, got a size
+  --> design.weave:38:36
+   |  h1_in = cut port(6.4, 2.8, plug: size(11.8, 7)) on hdmi1.side(-y)
+   |                                   ^^^^^^^^^^^^^
+   = may only come from `board.chip` failing: fix that first, then look at this again
+error[E0323] board.h2_in: expected a length, got a size
+  --> design.weave:39:36
+   |  h2_in = cut port(6.4, 2.8, plug: size(11.8, 7)) on hdmi2.side(-y)
+   |                                   ^^^^^^^^^^^^^
+   = may only come from `board.chip` failing: fix that first, then look at this again
+error[E0323] board.a_in: expected a length, got a size
+  --> design.weave:40:36
+   |  a_in  = cut port(3.6, 3.6, plug: size(10, 10)) on jack.side(-y)
+   |                                   ^^^^^^^^^^^^
+   = downstream: skipped `case.a_w`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `board.chip` failing: fix that first, then look at this again
+error[E0304] fan.body: this list has 2 items, so there is no item 0
+  --> design.weave:49:34
+   |  body = std.fan("30x10") at {x: soc[0], y: soc[1], z: rim - 10}
+   |                                 ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = downstream: 1 check not run (`gap(fan, board) >= 8`); everything else was built, so fixing this line is the whole fix for them
+error[E0304] case.posts: this list has 2 items, so there is no item 0
+  --> design.weave:55:65
+   |  posts = add cylinder(d: 6.4, h: lift) at [for p in holes: {x: p[0], y: p[1], z: floor}]
+   |                                                                ^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+error[E0304] case.screws: this list has 2 items, so there is no item 0
+  --> design.weave:67:76
+   |  screws = cut hole(M2.5 clearance) on body.bottom at [for p in holes: {x: p[0], y: p[1]}] through
+   |                                                                           ^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `case.posts` failing: fix that first, then look at this again
+error[E0304] case.heads: this list has 2 items, so there is no item 0
+  --> design.weave:68:65
+   |  heads  = cut cylinder(d: 5.6, h: 2.4) at [for p in holes: {x: p[0], y: p[1], z: 0}]
+   |                                                                ^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `case.posts` failing: fix that first, then look at this again
+error[E0304] lid.posts: this list has 2 items, so there is no item 0
+  --> design.weave:74:70
+   |  posts = add cylinder(d: 6, h: above - 0.1) at [for p in holes: {x: p[0], y: p[1], z: zt + 0.1}]
+   |                                                                     ^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = downstream: skipped `lid.taps`; everything else was built, so fixing this line is the whole fix for them
+error[E0304] lid.ring_o: this list has 2 items, so there is no item 0
+  --> design.weave:84:53
+   |  ring_o = cut tube(od: 28, id: 20.4, h: 20) at {x: soc[0], y: soc[1], z: rim - 5}
+   |                                                    ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `lid.posts` failing: fix that first, then look at this again
+error[E0304] lid.ring_i: this list has 2 items, so there is no item 0
+  --> design.weave:85:52
+   |  ring_i = cut tube(od: 16.8, id: 9, h: 20) at {x: soc[0], y: soc[1], z: rim - 5}
+   |                                                   ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `lid.posts` failing: fix that first, then look at this again
+error[E0304] lid.spoke_a: this list has 2 items, so there is no item 0
+  --> design.weave:86:45
+   |  spoke_a = add box(29, 2, h: lid_t) at {x: soc[0], y: soc[1], z: rim}
+   |                                            ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `lid.posts` failing: fix that first, then look at this again
+error[E0304] lid.spoke_b: this list has 2 items, so there is no item 0
+  --> design.weave:87:45
+   |  spoke_b = add box(2, 29, h: lid_t) at {x: soc[0], y: soc[1], z: rim}
+   |                                            ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `lid.posts` failing: fix that first, then look at this again
+error[E0670] depends on `board.chip`, which failed
+  --> design.weave:101:13
+   |  heat 4 W on board.chip.top
+   |              ^^^^^^^^^^^^^^
+   = fix: name a part (`in board`), faces (`on board.chip.top`) or a point on a part
+   = may only come from `board.chip` failing: fix that first, then look at this again
+warning[W0577] `case` and `board` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -45..45.1, y -30.5..28, z 5..23.8). `board` cannot be put in place or taken out as modelled. Moved up it stops after 3.73 mm: `board.card` against `case.body` within [x -45..-43.1, y -5.5..5.5, z 8.93..9.73]. Moved toward +x it stops after 3.73 mm: `board.pi`, `board.usb_a` against `case.gap_x`, `case.body` within [x 41.9..45.1, y -28..28, z 6.4..7.8].
+  --> design.weave:52:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+   = may only come from `board.chip` failing: fix that first, then look at this again
+summarised: the full digest is 22735 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 16 errors, 1 warning; 2 of 19 checks FAILED; 5 checks NOT RUN (`skip` under `checks` says why); first error[E0304] this list has 2 items, so there is no item 0 (1 more line waits on this); fix: items are counted from 1: `[1]` to `[2]`; all of them, with fixes, under `problems` above
+pi4_case: Raspberry Pi 4 case with a 30 mm fan in the lid
+built in 467 ms, 4 parts, 16 errors, 1 warning; 2 of 19 checks FAILED, 5 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  air_rise(case) <= 15 K  (air_rise is 19.2 K (2 W inside, 0.17 m³/h through it); 0.91 W leaves through the walls (0.047 W/K), 1.09 W with the air; opening 138 mm² at (-42.6, -0.3, 3.1) (`case.room.floor`) in 0.04 m³/h (0.08 m/s); opening 214 mm² at (-9.7, -31.9, 9.6) (`case.h_w.side(+z)`) in 0.05 m³/h (0.06 m/s); uncovered opening 870 mm² (over 16 mm across: taken as a vent) at (43.9, -0.7, 15.7) (`case.gap_x.floor`) in 0.09 m³/h (0.03 m/s); opening 46 mm² at (-36, 29.2, 17.9) (`case.vent_y.side(+x)`) out 0 m³/h (0.01 m/s); opening 31 mm² at (-30.1, 29.2, 18) (`case.vent_y.side(-x)`) out 0 m³/h (0.01 m/s); opening 45 mm² at (-24.2, 29.2, 18) (`case.vent_y.side(-x)`) out 0 m³/h (0.01 m/s); opening 31 mm² at (-18.3, 29.2, 18) (`case.vent_y.side(-x)`) out 0 m³/h (0.01 m/s); opening 31 mm² at (-11.9, 29.2, 18) (`case.vent_y.side(+x)`) out 0 m³/h (0.01 m/s); opening 46 mm² at (-6, 29.2, 17.9) (`case.vent_y.side(+x)`) out 0 m³/h (0.01 m/s); opening 31 mm² at (-0.1, 29.2, 18) (`case.vent_y.side(-x)`) out 0 m³/h (0.01 m/s); opening 45 mm² at (5.8, 29.2, 18) (`case.vent_y.side(-x)`) out 0 m³/h (0.01 m/s); opening 31 mm² at (11.7, 29.2, 18) (`case.vent_y.side(-x)`) out 0 m³/h (0.01 m/s); opening 31 mm² at (18.1, 29.2, 18) (`case.vent_y.side(+x)`) out 0 m³/h (0.01 m/s); opening 46 mm² at (24, 29.2, 17.9) (`case.vent_y.side(+x)`) out 0 m³/h (0.01 m/s); opening 31 mm² at (29.9, 29.2, 18) (`case.vent_y.side(-x)`) out 0 m³/h (0.01 m/s); opening 45 mm² at (35.8, 29.2, 18) (`case.vent_y.side(-x)`) out 0 m³/h (0.01 m/s); opening 25 mm² at (-44, -21.2, 19.3) (`case.vent_x.side(-y)`) out 0 m³/h (0.03 m/s); opening 25 mm² at (-44, -14.8, 19.3) (`case.vent_x.side(+y)`) out 0 m³/h (0.03 m/s); opening 37 mm² at (-44, -8.9, 19.3) (`case.vent_x.side(+y)`) out 0 m³/h (0.03 m/s); opening 37 mm² at (-44, 2.9, 19.3) (`case.vent_x.side(-y)`) out 0 m³/h (0.03 m/s); opening 25 mm² at (-44, 8.8, 19.3) (`case.vent_x.side(-y)`) out 0 m³/h (0.03 m/s); opening 25 mm² at (-44, 15.2, 19.3) (`case.vent_x.side(+y)`) out 0 m³/h (0.03 m/s); opening 37 mm² at (-44, 21.1, 19.3) (`case.vent_x.side(+y)`) out 0 m³/h (0.03 m/s); opening 23 mm² at (-44, -3, 19.3) (`case.vent_x.side(+y)`) out 0 m³/h (0.03 m/s); opening 59 mm² at (4.5, -16.4, 31.2) (`lid.csi.side(-x)`) out 0.02 m³/h (0.08 m/s); opening 39 mm² at (-38.7, -0.3, 31.1) (`lid.dsi.side(-x)`) out 0.01 m³/h (0.08 m/s); opening 394 mm² at (-10, 24.6, 31.1) (`lid.gpio.side(+y)`) out 0.11 m³/h (0.08 m/s) [tier: airflow network (each space one mixed air node; openings found on a 1.07 mm grid, up to 16 mm across (wider under a fan, and up to 48 mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))])  [C0402]
+  FAIL  assembly_order()  (`board`, `case` cannot be put together in any order found, by themselves or some of them first as one piece (225 ms): `board` finds no way out past the rest within its share of the budget. Open a way in for one of them, or change which part holds which)  [C0111]
+error[E0304] this list has 2 items, so there is no item 0 (1 more line waits on this)
+  --> design.weave:21:55
+   |  let fan_at = [for i in [-12, 12], j in [-12, 12]: {x: soc[0] + i, y: soc[1] + j}]
+   |                                                        ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+error[E0304] board.chip: this list has 2 items, so there is no item 0
+  --> design.weave:27:42
+   |  chip  = add box(15, 15, h: 2.4) at {x: soc[0], y: soc[1], z: zt}
+   |                                         ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+error[E0323] board.c_in: expected a length, got a size
+  --> design.weave:37:38
+   |  c_in  = cut port(8.34, 2.56, plug: size(12.35, 6.5)) on usbc.side(-y)
+   |                                     ^^^^^^^^^^^^^^^^
+   = downstream: skipped `case.c_w`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `board.chip` failing: fix that first, then look at this again
+error[E0323] board.h1_in: expected a length, got a size
+  --> design.weave:38:36
+   |  h1_in = cut port(6.4, 2.8, plug: size(11.8, 7)) on hdmi1.side(-y)
+   |                                   ^^^^^^^^^^^^^
+   = may only come from `board.chip` failing: fix that first, then look at this again
+error[E0323] board.h2_in: expected a length, got a size
+  --> design.weave:39:36
+   |  h2_in = cut port(6.4, 2.8, plug: size(11.8, 7)) on hdmi2.side(-y)
+   |                                   ^^^^^^^^^^^^^
+   = may only come from `board.chip` failing: fix that first, then look at this again
+error[E0323] board.a_in: expected a length, got a size
+  --> design.weave:40:36
+   |  a_in  = cut port(3.6, 3.6, plug: size(10, 10)) on jack.side(-y)
+   |                                   ^^^^^^^^^^^^
+   = downstream: skipped `case.a_w`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `board.chip` failing: fix that first, then look at this again
+error[E0304] fan.body: this list has 2 items, so there is no item 0
+  --> design.weave:49:34
+   |  body = std.fan("30x10") at {x: soc[0], y: soc[1], z: rim - 10}
+   |                                 ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = downstream: 1 check not run (`gap(fan, board) >= 8`); everything else was built, so fixing this line is the whole fix for them
+error[E0304] case.posts: this list has 2 items, so there is no item 0
+  --> design.weave:55:65
+   |  posts = add cylinder(d: 6.4, h: lift) at [for p in holes: {x: p[0], y: p[1], z: floor}]
+   |                                                                ^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+error[E0304] case.screws: this list has 2 items, so there is no item 0
+  --> design.weave:67:76
+   |  screws = cut hole(M2.5 clearance) on body.bottom at [for p in holes: {x: p[0], y: p[1]}] through
+   |                                                                           ^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `case.posts` failing: fix that first, then look at this again
+error[E0304] case.heads: this list has 2 items, so there is no item 0
+  --> design.weave:68:65
+   |  heads  = cut cylinder(d: 5.6, h: 2.4) at [for p in holes: {x: p[0], y: p[1], z: 0}]
+   |                                                                ^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `case.posts` failing: fix that first, then look at this again
+error[E0304] lid.posts: this list has 2 items, so there is no item 0
+  --> design.weave:74:70
+   |  posts = add cylinder(d: 6, h: above - 0.1) at [for p in holes: {x: p[0], y: p[1], z: zt + 0.1}]
+   |                                                                     ^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = downstream: skipped `lid.taps`; everything else was built, so fixing this line is the whole fix for them
+error[E0304] lid.ring_o: this list has 2 items, so there is no item 0
+  --> design.weave:84:53
+   |  ring_o = cut tube(od: 28, id: 20.4, h: 20) at {x: soc[0], y: soc[1], z: rim - 5}
+   |                                                    ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `lid.posts` failing: fix that first, then look at this again
+error[E0304] lid.ring_i: this list has 2 items, so there is no item 0
+  --> design.weave:85:52
+   |  ring_i = cut tube(od: 16.8, id: 9, h: 20) at {x: soc[0], y: soc[1], z: rim - 5}
+   |                                                   ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `lid.posts` failing: fix that first, then look at this again
+error[E0304] lid.spoke_a: this list has 2 items, so there is no item 0
+  --> design.weave:86:45
+   |  spoke_a = add box(29, 2, h: lid_t) at {x: soc[0], y: soc[1], z: rim}
+   |                                            ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `lid.posts` failing: fix that first, then look at this again
+error[E0304] lid.spoke_b: this list has 2 items, so there is no item 0
+  --> design.weave:87:45
+   |  spoke_b = add box(2, 29, h: lid_t) at {x: soc[0], y: soc[1], z: rim}
+   |                                            ^^^^^^
+   = fix: items are counted from 1: `[1]` to `[2]`
+   = may only come from `lid.posts` failing: fix that first, then look at this again
+error[E0670] depends on `board.chip`, which failed
+  --> design.weave:101:13
+   |  heat 4 W on board.chip.top
+   |              ^^^^^^^^^^^^^^
+   = fix: name a part (`in board`), faces (`on board.chip.top`) or a point on a part
+   = may only come from `board.chip` failing: fix that first, then look at this again
+warning[W0577] `case` and `board` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -45..45.1, y -30.5..28, z 5..23.8). `board` cannot be put in place or taken out as modelled. Moved up it stops after 3.73 mm: `board.card` against `case.body` within [x -45..-43.1, y -5.5..5.5, z 8.93..9.73]. Moved toward +x it stops after 3.73 mm: `board.pi`, `board.usb_a` against `case.gap_x`, `case.body` within [x 41.9..45.1, y -28..28, z 6.4..7.8].
+wrote a.png (4 views, drawn on the CPU in 109 ms)
+wrote b.png (4 views, drawn on the CPU in 92 ms)
+wrote c.png (2 views, drawn on the CPU in 29 ms)

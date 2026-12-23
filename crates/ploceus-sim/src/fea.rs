@@ -2359,6 +2359,21 @@ fn clamped<'a>(model: &'a Model, problem: &'a FeaProblem) -> impl Fn(usize) -> b
     }
 }
 
+/// The rigid clamp a node is held by, or a hair outside of: the spike at a clamp's rim is as
+/// often at the first node past it, where the held stretch ends between two nodes.
+fn clamp_at(model: &Model, problem: &FeaProblem, node: usize, h: f64) -> Option<usize> {
+    if clamped(model, problem)(node) {
+        return Some(model.node_support[node]);
+    }
+    let p = model.mesh.nodes[node];
+    let corner = |i: u32| problem.vertices[i as usize];
+    let near = |t: &u32| {
+        let [a, b, c] = problem.triangles[*t as usize].map(corner);
+        dist(p, tetmesh::closest_on_tri(p, a, b, c)) <= 0.2 * h
+    };
+    problem.supports.iter().position(|s| s.kind == SupportKind::Fixed && s.triangles.iter().any(near))
+}
+
 /// The nodes within two layers of elements of a rigid clamp.
 fn near_clamps(model: &Model, problem: &FeaProblem) -> Vec<bool> {
     let mut near: Vec<bool> = (0..model.mesh.nodes.len()).map(clamped(model, problem)).collect();
@@ -2381,7 +2396,7 @@ fn near_clamps(model: &Model, problem: &FeaProblem) -> Vec<bool> {
 #[allow(clippy::too_many_arguments)]
 fn layers_off_the_rim(model: &Model, problem: &FeaProblem, stress: &[[f64; 6]], size: &SizeGrid, axis: P3, lt: Peak, keep: &dyn Fn(P3) -> bool) -> Peak {
     let mesh = &model.mesh;
-    let Some(node) = mesh.nodes.iter().position(|&p| p == lt.at).filter(|&i| clamped(model, problem)(i)) else { return lt };
+    let Some(clamp) = mesh.nodes.iter().position(|&p| p == lt.at).and_then(|i| clamp_at(model, problem, i, size.at(lt.at))) else { return lt };
     let near = near_clamps(model, problem);
     let pull = |s: &[f64; 6]| {
         let a = axis;
@@ -2395,7 +2410,7 @@ fn layers_off_the_rim(model: &Model, problem: &FeaProblem, stress: &[[f64; 6]], 
         }
     }
     let Some(away) = away.filter(|a| lt.value > 1.15 * a.value) else { return lt };
-    let held = &problem.supports[model.node_support[node]].triangles;
+    let held = &problem.supports[clamp].triangles;
     let line = rim_wall(problem, held, lt.at, size.at(lt.at)).map(|w| (lt.at, w));
     let beside = worst_of(mesh, stress, problem, size, Some(axis), line.as_slice()).1;
     beside.filter(|b| b.value > away.value && b.value < lt.value).unwrap_or(away)
@@ -2405,16 +2420,13 @@ fn layers_off_the_rim(model: &Model, problem: &FeaProblem, stress: &[[f64; 6]], 
 /// peak two element layers away from fixed faces. A clamp that holds every point of a face
 /// rigidly makes a stress spike at its rim that grows with refinement; a real mount (bolts,
 /// glue, a bed) spreads it, so the number away from the rim is the one to judge the part by.
-fn clamp_rim_peak(model: &Model, problem: &FeaProblem, vm: &[f64], pv: Peak, at_sharp: bool) -> Option<(String, Peak, Vec<u32>)> {
+fn clamp_rim_peak(model: &Model, problem: &FeaProblem, vm: &[f64], pv: Peak, size: &SizeGrid, at_sharp: bool) -> Option<(String, Peak, Vec<u32>)> {
     if at_sharp {
         return None;
     }
     let mesh = &model.mesh;
-    let fixed = clamped(model, problem);
     let peak_node = mesh.nodes.iter().position(|&p| p == pv.at)?;
-    if !fixed(peak_node) {
-        return None;
-    }
+    let clamp = clamp_at(model, problem, peak_node, size.at(pv.at))?;
     let near = near_clamps(model, problem);
     let mut away: Option<Peak> = None;
     for (i, &p) in mesh.nodes.iter().enumerate() {
@@ -2426,7 +2438,7 @@ fn clamp_rim_peak(model: &Model, problem: &FeaProblem, vm: &[f64], pv: Peak, at_
     if pv.value <= 1.15 * away.value {
         return None;
     }
-    let held = &problem.supports[model.node_support[peak_node]];
+    let held = &problem.supports[clamp];
     Some((held.name.clone(), away, held.triangles.clone()))
 }
 
@@ -2939,7 +2951,7 @@ pub fn solve(problem: &FeaProblem) -> Result<FeaResult, FeaError> {
         let at_sharp = away.is_some();
         // a peak on the rim of a fixed face never settles either (rigid-clamp spike): track
         // the peak away from the rim instead
-        let rim = clamp_rim_peak(&s.model, problem, &vm, pv, at_sharp).map(|(name, away, held)| {
+        let rim = clamp_rim_peak(&s.model, problem, &vm, pv, &size, at_sharp).map(|(name, away, held)| {
             let line = rim_wall(problem, &held, pv.at, size.at(pv.at)).map(|w| (pv.at, w));
             let bend = worst_of(mesh, &rec.stress, problem, &size, None, line.as_slice()).0;
             (name, bend.filter(|b| b.value > away.value).unwrap_or(away))

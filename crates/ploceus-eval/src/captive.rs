@@ -22,12 +22,22 @@ fn r1(x: f64) -> String {
     trim((x * 10.0 + x.signum() * 1e-7).round() / 10.0)
 }
 
+/// What [`check`] found: how many screws have their nut, the traps' names, whether a screw stops
+/// short of passing through its nut, and where the nuts lie.
+pub(crate) struct Found {
+    pub matched: usize,
+    pub traps: String,
+    pub short: bool,
+    pub nuts: Vec<(String, Frame)>,
+}
+
 /// A nut place: its centre on the screw's axis, its height, the trap's size and whether its
 /// pocket is open toward `open` (world) with nothing over it.
 struct NutAt {
     path: String,
     centre: Vec3,
     axis: Vec3,
+    x: Vec3,
     height: f64,
     size: Option<String>,
     open: Option<Vec3>,
@@ -47,7 +57,7 @@ fn nut_places(ev: &Ev, part: usize, feat: &str, screw_d: f64) -> Vec<NutAt> {
             if let MechSpec::NutTrap(n) = r.spec.as_ref() {
                 let h = n.nh + n.c;
                 let centre = r.frame.origin - r.frame.z * (n.roof.max(0.0) + h / 2.0);
-                out.push(NutAt { path: path.clone(), centre, axis: r.frame.z, height: n.nh, size: Some(n.size.clone()), open: (n.roof <= 0.0).then_some(r.frame.z) });
+                out.push(NutAt { path: path.clone(), centre, axis: r.frame.z, x: r.frame.x, height: n.nh, size: Some(n.size.clone()), open: (n.roof <= 0.0).then_some(r.frame.z) });
             }
         }
         return out;
@@ -57,18 +67,23 @@ fn nut_places(ev: &Ev, part: usize, feat: &str, screw_d: f64) -> Vec<NutAt> {
     if let Some(f) = pm.feats.iter().find(|f| f.name == base) {
         for i in f.copies(copy) {
             let fr: Frame = i.frame;
-            out.push(NutAt { path: path.clone(), centre: fr.origin - fr.z * (nh / 2.0), axis: fr.z, height: nh, size: None, open: Some(fr.z) });
+            out.push(NutAt { path: path.clone(), centre: fr.origin - fr.z * (nh / 2.0), axis: fr.z, x: fr.x, height: nh, size: None, open: Some(fr.z) });
         }
     }
     out
 }
 
+/// Where the nuts in these traps lie, to draw them: their part, and the frame of each one's
+/// underside (z along its axis).
+pub(crate) fn nut_frames(ev: &Ev, traps: &[(usize, String)], d: f64) -> Vec<(String, Frame)> {
+    let one = |(i, f): &(usize, String)| nut_places(ev, *i, f, d).into_iter().map(|n| (ev.parts[*i].name.clone(), Frame { origin: n.centre - n.axis * (n.height / 2.0), x: n.x, y: n.axis.cross(n.x), z: n.axis })).collect::<Vec<_>>();
+    traps.iter().flat_map(one).collect()
+}
+
 /// Check a screw line's `nut:` clause against its screws. `screws`: each placed screw's entry
-/// frame (the screw runs along −z), `d` and `len` its size. Returns how many screws found
-/// their nut, the traps' names (for the bill of materials and the screws' note) and whether
-/// a screw stops short of passing through its nut.
+/// frame (the screw runs along −z), `d` and `len` its size.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, clauses: &[Clause], screws: &[(usize, String, Vec<Frame>)], span: Span, relined: &dyn Fn(&str, Option<&str>) -> String) -> Option<(usize, String, bool)> {
+pub(crate) fn check(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, clauses: &[Clause], screws: &[(usize, String, Vec<Frame>)], span: Span, relined: &dyn Fn(&str, Option<&str>) -> String) -> Option<Found> {
     let c = clauses.iter().find(|c| c.kw.name == "nut")?;
     let Some(e) = c.value.as_ref() else {
         ev.diags.push(Diag::error("E0580", "`nut:` names the nut traps the screws go into", c.kw.span).fix("e.g. `nut: base.traps`"));
@@ -129,7 +144,7 @@ pub(crate) fn traps_on_axis(ev: &Ev, d: f64, screws: &[(usize, String, Vec<Frame
 /// The `nut:` check against the traps given (`auto`: found on the screws' axis, no `nut:`
 /// written): only the screws with a trap on their axis are judged then.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, targets: &[(usize, String)], screws: &[(usize, String, Vec<Frame>)], span: Span, auto: bool, relined: &dyn Fn(&str, Option<&str>) -> String) -> Option<(usize, String, bool)> {
+pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, len: f64, targets: &[(usize, String)], screws: &[(usize, String, Vec<Frame>)], span: Span, auto: bool, relined: &dyn Fn(&str, Option<&str>) -> String) -> Option<Found> {
     let nuts: Vec<NutAt> = targets.iter().flat_map(|(i, f)| nut_places(ev, *i, f, d)).collect();
     let trap_list = targets.iter().map(|(i, f)| format!("{}.{f}", ev.parts[*i].name)).collect::<Vec<_>>().join("`, `");
     let size = format!("M{}", trim(d));
@@ -216,5 +231,5 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
     }
     let found = if auto { format!(" (on their axis; no `nut:` written, `nut: {nut_expr}` says so)") } else { String::new() };
     model.notes.push(crate::Note::new("N0201", format!("hardware: {what} screws into captive nuts in `{trap_list}`{found}: {}", lines.join("; "))));
-    Some((matched, trap_list, short.is_some()))
+    Some(Found { matched, traps: trap_list, short: short.is_some(), nuts: nut_frames(ev, targets, d) })
 }

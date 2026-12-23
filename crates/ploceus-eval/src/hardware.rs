@@ -62,6 +62,9 @@ pub struct Line {
     /// Where each one sits: the part it is in, and the frame (the design's) that its own design
     /// is built in.
     pub placed: Vec<(String, Frame)>,
+    /// The nuts its screws go into, where no line of their own buys them: a design that builds
+    /// one, and where each sits.
+    pub nuts: Option<(String, Vec<(String, Frame)>)>,
     /// What the build found along it.
     pub found: Option<String>,
 }
@@ -626,11 +629,15 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             } else {
                 None
             };
-            if let Some((n, traps, short)) = r {
+            if let Some(crate::captive::Found { matched: n, traps, short, nuts }) = r {
                 // The nuts are bought too (unless a line of their own buys them).
                 let bought = !named && found.iter().all(|(i, f)| nut_lines.iter().any(|(j, g)| j == i && crate::value::split_copy(g).0 == f));
                 if !bought {
                     bom.push(BomLine { count: n as u32, what: format!("M{} nut (captive in `{traps}`)", trim(d)), kind: BomKind::Bought });
+                    let words = [format!("M{}", trim(d)), "nut".to_string()];
+                    if let (Ok(it), Some(l)) = (catalog::find(&words, &own), model.hardware.last_mut()) {
+                        l.nuts = Some((it.design(), nuts));
+                    }
                 }
                 captive = Some((traps, short));
             }
@@ -887,6 +894,7 @@ fn line(th: &Thing, span: Span, count: u32, what: &str, note: &Option<String>) -
         look: it.map(|i| i.entry.look()).unwrap_or_default(),
         at: Vec::new(),
         placed: Vec::new(),
+        nuts: None,
         found: None,
     }
 }
@@ -936,6 +944,43 @@ fn floor_under(pm: &crate::PartModel, fr: &Frame, r: f64) -> Option<f64> {
     // Off the four main directions, where a slot or a flat might be.
     let t = (0..4).map(|k| hit(std::f64::consts::FRAC_PI_2 * k as f64 + 0.3)).fold(f64::INFINITY, f64::min);
     t.is_finite().then_some(t)
+}
+
+/// A screw whose `hardware` line says what it holds in (its thread, its nut) is not also told
+/// where it first meets material, in any of the holes it goes through: only what is in the
+/// driver's way is left of that.
+pub(crate) fn said_once(ev: &Ev, model: &mut Model) {
+    let sure = |l: &Line| l.found.as_ref().is_some_and(|f| f.contains("held by") || f.contains("thread "));
+    let axes: Vec<Frame> = model.hardware.iter().filter(|l| sure(l)).flat_map(|l| l.placed.iter().map(|p| p.1)).collect();
+    let told: Vec<String> = ev
+        .parts
+        .iter()
+        .flat_map(|p| p.screws.iter().map(move |s| (p, s)))
+        .filter(|(_, s)| !s.3.is_empty() && s.3.iter().all(|f| axes.iter().any(|a| a.z.dot(f.z).abs() > 0.999 && (a.origin - f.origin).cross(f.z).length() < 0.3)))
+        .map(|(p, s)| format!("`{}.{}`", p.name, s.0))
+        .collect();
+    model.notes.retain_mut(|n| {
+        let Some(t) = n.text.strip_prefix("screws: ").filter(|_| n.code == "N0200") else { return true };
+        let Some((head, _)) = t.split_once(" through ").filter(|(_, r)| told.iter().any(|k| r.starts_with(k.as_str()))) else { return true };
+        let hole = &t[head.len()..];
+        let hole = &hole[..hole[10..].find('`').map_or(hole.len(), |k| k + 11)];
+        let Some(at) = ["; DRIVER BLOCKED", "` sits over "].iter().filter_map(|w| t.find(w)).min() else { return false };
+        let from = t[..at + 1].rfind("; ").unwrap_or(at);
+        n.text = format!("screws: {head}{hole}: {}", &t[from + 2..]);
+        true
+    });
+}
+
+/// The bought things as solids where they go, each with the part it is in, to draw them: those
+/// the catalogue can build.
+pub fn drawn(model: &Model) -> Vec<(String, Body)> {
+    let sets = model.hardware.iter().flat_map(|l| l.design.as_ref().map(|d| (d, &l.placed)).into_iter().chain(l.nuts.as_ref().map(|n| (&n.0, &n.1)))).filter(|s| !s.1.is_empty());
+    sets.flat_map(|(design, places)| {
+        let own = crate::evaluate(design);
+        let bodies: Vec<Body> = own.parts.into_iter().filter_map(|p| p.body).collect();
+        places.iter().flat_map(|(part, f)| bodies.iter().map(|b| (part.clone(), b.placed(f))).collect::<Vec<_>>()).collect::<Vec<_>>()
+    })
+    .collect()
 }
 
 /// The frame a thing sits in at a hole: a screw under its head; a countersunk one flush; what

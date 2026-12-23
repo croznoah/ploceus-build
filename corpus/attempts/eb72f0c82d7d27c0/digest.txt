@@ -1,0 +1,16 @@
+end: 2 errors, 0 warnings; first error[E0101] ,; fix: separate arguments with commas; all of them, with fixes, under `problems` above
+problems: E0101 ,, E0110 load (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `,` or `)` in the argument list, found `toward`
+  --> design.weave:186:60
+   |  check moves(shaft, load: 30 N at {x: cx + 9, y: 12, z: cz} toward +z, against: [frame, cover, pawl]) <= 1 mm
+   |                                                             ^^^^^^
+   = fix: separate arguments with commas
+error[E0110] `load` does not go in a load line
+  --> design.weave:202:18
+   |  load 40 N at shaft.drive toward -z
+   |  ^^^^
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+end: 2 errors, 0 warnings; first error[E0101] ,; fix: separate arguments with commas; all of them, with fixes, under `problems` above
+nothing to render

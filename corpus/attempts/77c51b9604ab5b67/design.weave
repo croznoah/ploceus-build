@@ -1,0 +1,122 @@
+design pi4_case "Raspberry Pi 4 case with a 30 mm fan in the lid"
+
+param wall  = 2 in 1.8..3
+param floor = 2.4 in 2..4
+param lift  = 4 in 3.5..8         // room under the board (microSD socket, solder tails)
+param above = 22 in 21..35        // board top to lid: USB stacks, or fan + heatsink
+param pcb_t = 1.4 in 1.2..1.7     // measure your board
+param lid_t = 2.4 in 2..4
+
+let zb  = floor + lift            // underside of the board
+let zt  = zb + pcb_t              // top of the board
+let rim = zt + above              // where the lid sits
+let x0  = -43.1                   // inside of the walls, board centred on x = y = 0
+let x1  = 43.1
+let y0  = -31                     // the audio jack sticks out 2.5 mm: the board drops straight in
+let y1  = 28.6
+let cy  = (y0 + y1) / 2
+let outer = size(x1 - x0 + 2*wall, y1 - y0 + 2*wall)
+let holes = [[-39, -24.5], [19, -24.5], [-39, 24.5], [19, 24.5]]
+let soc = [-13.25, 4.5]           // processor, and the fan over it
+let fan_at = [for i in [-12, 12], j in [-12, 12]: {x: soc[0] + i, y: soc[1] + j}]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part board reference color "#2e8b57" {
+  pi    = std.raspberry_pi_4b(pcb_t: pcb_t) at {x: 0, y: 0, z: zb}
+  chip  = add box(15, 15, h: 2.4) at {x: soc[0], y: soc[1], z: zt}
+  usbc  = add box(9, 7.4, h: 3.2) at {x: -31.3, y: -25.6, z: zt}
+  hdmi1 = add box(7, 7.6, h: 3.2) at {x: -16.5, y: -25.7, z: zt}
+  hdmi2 = add box(7, 7.6, h: 3.2) at {x: -3, y: -25.7, z: zt}
+  jack  = add box(7, 15, h: 6) at {x: 11.5, y: -23, z: zt}
+  eth   = add box(21.3, 16, h: 13.5) at {x: 34.85, y: 17.75, z: zt}
+  usb1  = add box(17.5, 14.7, h: 16) at {x: 36.75, y: -1, z: zt}
+  usb2  = add box(17.5, 14.7, h: 16) at {x: 36.75, y: -19, z: zt}
+  sdbox = add box(12, 12, h: 1.4) at {x: -35, y: 0, z: zb - 1.4}
+  card  = add box(15, 11, h: 0.8) at {x: -37.5, y: 0, z: zb - 1.2}
+  c_in  = cut port(8.34, 2.56, plug: size(12.35, 6.5)) on usbc.side(-y)
+  h1_in = cut port(6.4, 2.8, plug: size(11.8, 7)) on hdmi1.side(-y)
+  h2_in = cut port(6.4, 2.8, plug: size(11.8, 7)) on hdmi2.side(-y)
+  a_in  = cut port(3.6, 3.6, plug: size(10, 10)) on jack.side(-y)
+  e_in  = cut port(11.7, 8) on eth.side(+x)
+  u1_in = cut port(12.5, 5.2) on usb1.side(+x) at {z: zt + 12}
+  u2_in = cut port(12.5, 5.2) on usb1.side(+x) at {z: zt + 4.4}
+  u3_in = cut port(12.5, 5.2) on usb2.side(+x) at {z: zt + 12}
+  u4_in = cut port(12.5, 5.2) on usb2.side(+x) at {z: zt + 4.4}
+}
+
+part fan reference color "#333333" {
+  body = std.fan("30x10") at {x: soc[0], y: soc[1], z: rim - 10}
+}
+
+part case color "#e8e6e1" {
+  body  = rounded_box(outer, h: rim, r: 5) at {x: 0, y: cy, z: 0}
+  room  = cut pocket(inset: wall, depth: rim - floor, r: 3) on body.top
+  posts = add cylinder(d: 6.4, h: lift) at [for p in holes: {x: p[0], y: p[1], z: floor}]
+  // -y: power, two micro-HDMI, audio, each as big as the plug's grip
+  c_w   = cut rounded_box(13.4, 8, depth: wall + 1, r: 3) on body.side(-y) at board.c_in
+  h_w   = cut rounded_box(26.4, 8, depth: wall + 1, r: 3) on body.side(-y) at {x: -9.75, z: zt + 1.6}
+  a_w   = cut cylinder(d: 11.4, h: wall + 1) on body.side(-y) at board.a_in
+  // +x: USB and Ethernet stand in one gap, open at the top so the board drops in; the lid closes it
+  gap_x = cut box(10, 53.4, h: rim) at {x: x1 + 4, y: -0.2, z: zt - 0.4}
+  // -x: microSD, open below as well so a finger and thumb can pinch the card
+  sd_w  = cut box(8, 16, h: zt + 2) at {x: x0 - wall + 3, y: 0, z: -1}
+  // the fan's air leaves here
+  vent_y = cut slot(2.6, 15) on body.side(+y) at [for i in 0..12: {x: -36 + i*6, z: zt + 10}] through wall
+  vent_x = cut slot(2.6, 12) on body.side(-x) at [for i in 0..7: {y: -21 + i*6, z: zt + 11.5}] through wall
+  screws = cut hole(M2.5 clearance) on body.bottom at [for p in holes: {x: p[0], y: p[1]}] through
+  heads  = cut cylinder(d: 5.6, h: 2.4) at [for p in holes: {x: p[0], y: p[1], z: 0}]
+  foot   = chamfer body.bottom.edges 0.5
+}
+
+part lid print: flipped color "#c7254e" {
+  plate = rounded_box(outer, h: lid_t, r: 5) at {x: 0, y: cy, z: rim}
+  posts = add cylinder(d: 6, h: above - 0.1) at [for p in holes: {x: p[0], y: p[1], z: zt + 0.1}]
+  taps  = cut hole(M2.5 tap, depth: 12) on posts.bottom at [for p in holes: {x: p[0], y: p[1]}]
+  // closes the gap over the USB and Ethernet sockets
+  over_u = add box(wall, 35, h: above - 16.4) at {x: x1 + wall/2, y: -9.15, z: zt + 16.4}
+  over_e = add box(wall, 17.65, h: above - 13.9) at {x: x1 + wall/2, y: 17.375, z: zt + 13.9}
+  // lip inside the walls
+  lip_f = add box(56, 1.6, h: 2.5) at {x: -7, y: y0 + 1.05, z: rim - 2.5}
+  lip_b = add box(16, 1.6, h: 2.5) at {x: 32, y: y1 - 1.05, z: rim - 2.5}
+  lip_l = add box(1.6, 38, h: 2.5) at {x: x0 + 1.05, y: 0, z: rim - 2.5}
+  // fan inlet: two rings of openings, closed enough to keep fingers out
+  ring_o = cut tube(od: 28, id: 20.4, h: 20) at {x: soc[0], y: soc[1], z: rim - 5}
+  ring_i = cut tube(od: 16.8, id: 9, h: 20) at {x: soc[0], y: soc[1], z: rim - 5}
+  spoke_a = add box(29, 2, h: lid_t) at {x: soc[0], y: soc[1], z: rim}
+  spoke_b = add box(2, 29, h: lid_t) at {x: soc[0], y: soc[1], z: rim}
+  fan_s = cut hole(M3 clearance) on plate.top at fan_at through
+  // GPIO header, and the display and camera ribbons
+  gpio  = cut box(51.6, 6.4, h: 20) at {x: -10, y: 24.5, z: rim - 5}
+  dsi   = cut box(2.4, 18, h: 20) at {x: -38.6, y: 0, z: rim - 0.5}
+  csi   = cut box(2.4, 18, h: 20) at {x: 4.6, y: -16.5, z: rim - 0.5}
+  soft  = chamfer plate.top.edges 0.8
+}
+
+hardware M2.5x12 pan x4 at case.screws "case, from below through the board into the lid"
+hardware M3x16 pan x4 at lid.fan_s "fan"
+hardware M3 nut x4 "under the fan"
+
+ambient 30 degC
+heat 4 W on board.chip.top
+heat 2 W in board
+
+check temperature(board) <= 80 degC
+check keeps_shape(case)
+check keeps_shape(lid)
+check air_rise(case) <= 15 K
+check plugs_in(board.c_in)
+check plugs_in(board.h1_in)
+check plugs_in(board.h2_in)
+check plugs_in(board.a_in)
+check plugs_in(board.e_in)
+check plugs_in(board.u1_in)
+check plugs_in(board.u2_in)
+check plugs_in(board.u3_in)
+check plugs_in(board.u4_in)
+check gap(fan, board) >= 8
+check assembly_order()
+check single_solid(case)
+check single_solid(lid)
+check min_wall(case) >= 1.6
+check min_wall(lid) >= 1.6

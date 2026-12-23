@@ -1,0 +1,101 @@
+ploceus: fine FEA of `arm` in case tug gave no result (12.7 s)
+ploceus: fine FEA of `arm` in case tug gave no result (12.5 s)
+ploceus: fine FEA of `arm` in case headphones gave no result (12.8 s)
+headphone_hanger: Under-desk headphone hanger that swivels flat under the desk
+built in 13366 ms, 3 parts, 1 error, 2 warnings; 5 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 arm.roots, W0524 arm.soft, W0584 arm.nutway (each with its fix under `problems` at the end)
+
+part desk (reference): 300 x 160 x 18 mm (x -150..150, y 0..160, z 0..18), 864,000 mm³, 6 faces
+  top  box 300x160x18 at …      +864,000 mm³  [x -150..150, y 0..160, z 0..18]
+
+part plate (PETG): 78 x 48 x 10.4 mm (x -39..39, y 4..52, z -10.4..0), 24,690.3 mm³, 46 faces, 5 holes or loops through
+  (6 features built; --detail plate lists them)
+
+part arm (PETG): 34 x 107 x 21.5 mm (x -17..17, y -62..45, z -24..-2.5), 41,364.1 mm³, 49 faces, 1 hole or loop through
+  roots   fillet                                            FAILED (see problems)
+  (8 more features built; --detail arm lists them)
+
+checks
+  skip  safety_factor(arm, case: tug) >= 2  (it is not a clean beam, plate or pressure vessel (material reaches 8 mm behind the held face: it is held part way along, not at an end); and FEA did not run: FEA of `arm` did not finish within its budget (20 s: meshing failed: ran out of time building the volume mesh); a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 4.15 (the section through (0, -4.9, -20.3) (8.96 x 34 mm, 242 mm²) carries all the load past it to the supports: 10.9 MPa at (-1.3, -4.8, -15) by beam bending, so its peak stress is at least that (safety factor at most 4.15); the 9 mm wall pushed at (0, -49, -15) bends there to about 1.14 MPa, as a plate), so its strength is not proven)  [C0303]
+  skip  deflection(arm, case: headphones) <= 0.5 mm  (it is not a clean beam, plate or pressure vessel (material reaches 8 mm behind the held face: it is held part way along, not at an end); and FEA did not run: FEA of `arm` did not finish within its budget (20 s: meshing failed: ran out of time refining the surface); a larger radius there (wider facets), or a chamfer, meshes far coarser)  [C0301]
+  pass  single_solid(arm, plate)  [C0101]
+  pass  min_wall(arm, plate) >= 1.6  (min_wall(arm, plate) is 2.678 mm in `arm` (thinnest of 2 parts; `plate` 4.96 mm), between `groove.round(2)` and `soft.face` near (5.6, 42.6, -8.5))  [C0201]
+  pass  gap(arm.lip, desk) >= 1.5  (gap(arm.lip, desk) is 7 mm at the closest, near (17, 28, -3.5), between `arm.neck` and `desk.top`)  [C0202]
+  pass  desk_t - (screw_l - plate_t) >= 3  [C0001]
+  pass  printable(arm, plate)  (`arm` on its -z side needs no support, `plate` on its +z side needs no support)  [C0108]
+note[N0300] motion: `arm` hinge about +z through (0, 28, -24), 0..90°: moves freely, hits nothing; stopped at 0° (`arm` meets `plate`) and 90° (`arm` meets `plate`)
+note[N0200] screws: M5 through `plate.bore` x1 first bite into `desk` 7 mm below the hole's face; `arm` sits over 1 of 1 (8.95 mm out), so drive them before it goes on
+note[N0200] screws: M5 through `arm.bore` x1 go into nothing in the design (as screws into a wall should); `plate` sits over 1 of 1 (3.15 mm out), so drive them before it goes on
+note[N0201] hardware: 4x 4x20 wood screw at `plate.screws`
+note[N0201] hardware: 1x M5x20 hex head screw at `plate.head`: length not checked (`plate.head` is not a round hole; cut it `hole(M5 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0201] hardware: 1x M5 washer at `arm.bore`
+note[N0201] hardware: 1x M5 lock nut at `arm.nutway` (not a hex nut trap)
+note[N0202] bill of materials: make plate (31.4 g PETG, 24.7 cm³), arm (52.5 g PETG, 41.4 cm³); buy 4x 4x20 wood screw, M5x20 hex head screw (pivot, head … [more: --detail N0202]
+note[N0703] balance: `arm` (52.532 g) turns about the z axis through (0, 28, -24): centre of mass (0, -5.4, -16.7) at 33.4 mm from the axis, inertia 115204 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case headphones: 1 load, 2 supports; the loads add up to 3.432 N toward -z
+    force 3.432 N over arm.saddle.side(+z) (1,760.8 mm², 1 face) toward -z on `arm`
+    fixed arm.nutway.floor on `arm` (141.4 mm², 1 face, facing -z)
+    fixed plate.screws on `plate` (434.3 mm², 8 faces, facing -z)
+  case tug: 1 load, 2 supports; the loads add up to 60 N toward -z
+    force 60 N at (0, -49, -15) toward -z on `arm`
+    fixed arm.nutway.floor on `arm` (141.4 mm², 1 face, facing -z)
+    fixed plate.screws on `plate` (434.3 mm², 8 faces, facing -z)
+
+problems
+error[E0520] arm.roots: a fillet of 3 mm does not fit on the edge between lip.bottom and neck.side(+x): lip.bottom is only 2.28 mm wide there
+  --> design.weave:42:3
+   |  roots  = fillet edges(saddle, lip) 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 2.28 mm
+   = kernel: fillet, blend-size (face-too-narrow): lip.bottom (plane), neck.side(+x) (plane), edge 22 (line); size 3; width 2.2803; largest 2.2803
+warning[W0524] arm.soft: 10 outside edges left sharp (the longest 88.5 mm): 1 between hub.bottom and neck.side(+x) (a corner the kernel cannot round yet), 89 mm long, near (17, -16.3, -24); 1 between hub.bottom and neck.side(-x) (a corner the kernel cannot round yet), 89 mm long, near (-17, -16.3, -24); 1 between hub.top and neck.side(+x) (a corner the kernel cannot round yet), 31 mm long, near (17, 12.8, -7); 1 between hub.top and neck.side(-x) (a corner the kernel cannot round yet), 31 mm long, near (-17, 12.8, -7); and 6 more groups (`--detail W0524` lists every one)
+  --> design.weave:43:3
+   = fix: leave them sharp, or round them in a separate fillet (the error there names the edge)
+   = may only come from `arm.roots` failing: fix that first, then look at this again
+warning[W0584] arm.nutway: the M5 lock nut is placed at `arm.nutway` (cylinder d14.5 h8 on hub.bottom at …, also opens through bore.bore), which does not look like a hex nut trap
+  --> design.weave:53:1
+   = fix: cut a nut trap with `cut hex(M5 nut) on <face>`
+   = may only come from `arm.roots` failing: fix that first, then look at this again
+summarised: the full digest is 10676 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 5 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] arm.roots; fix: the largest fillet that fits there is just under 2.28 mm; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `arm` in case headphones gave no result (3.1 s)
+   |  soft   = fillet outside 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: leave them sharp, or round them in a separate fillet (the error there names the edge)
+   - 1 between hub.bottom and neck.side(+x) (a corner the kernel cannot round yet), 89 mm long, near (17, -16.3, -24)
+   - 1 between hub.bottom and neck.side(-x) (a corner the kernel cannot round yet), 89 mm long, near (-17, -16.3, -24)
+   - 1 between hub.top and neck.side(+x) (a corner the kernel cannot round yet), 31 mm long, near (17, 12.8, -7)
+   - 1 between hub.top and neck.side(-x) (a corner the kernel cannot round yet), 31 mm long, near (-17, 12.8, -7)
+   - 1 between neck.side(+x) and saddle.top (a corner the kernel cannot round yet), 11 mm long, near (17, -62, -17.3)
+   - 1 between neck.side(-x) and saddle.top (a corner the kernel cannot round yet), 11 mm long, near (-17, -62, -17.3)
+   - 1 between neck.side(+x) and lip.bottom (a corner the kernel cannot round yet), 8.2 mm long, near (17, -54, -16.1)
+   - 1 between neck.side(-x) and lip.bottom (a corner the kernel cannot round yet), 8.2 mm long, near (-17, -54, -16.1)
+   - 1 between neck.side(+x) and lip.side(3) (a corner the kernel cannot round yet), 5 mm long, near (17, -58, -12)
+   - 1 between neck.side(-x) and lip.side(3) (a corner the kernel cannot round yet), 5 mm long, near (-17, -58, -12)
+   = may only come from `arm.roots` failing: fix that first, then look at this again
+warning[W0584] arm.nutway: the M5 lock nut is placed at `arm.nutway` (cylinder d14.5 h8 on hub.bottom at …, also opens through bore.bore), which does not look like a hex nut trap
+  --> design.weave:53:1
+   = fix: cut a nut trap with `cut hex(M5 nut) on <face>`
+   = may only come from `arm.roots` failing: fix that first, then look at this again
+summarised: the full digest is 12341 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 5 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] arm.roots; fix: the largest fillet that fits there is just under 2.28 mm; all of them, with fixes, under `problems` above
+  `ploceus hardware [words]` searches 7,000 sizes of bought parts and prints how to write each: cut hole(608 bearing), hex(M5 nut), cutout(IEC inlet); hardware 608 bearing x1 at body.seat; m = std.nema17(length: 40), std.raspberry_pi_4b(pcb_t: 1.4), std.phone(w: 75, h: 160, t: 9)
+
+ASSEMBLY & HARDWARE
+  assembly {
+ploceus: fine FEA of `arm` in case tug gave no result (3.1 s)
+headphone_hanger: Under-desk headphone hanger that swivels flat under the desk
+built in 3931 ms, 3 parts, 1 error, 2 warnings; 5 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] arm.roots: a fillet of 3 mm does not fit on the edge between lip.bottom and neck.side(+x): lip.bottom is only 2.28 mm wide there
+  --> design.weave:42:3
+   |  roots  = fillet edges(saddle, lip) 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 2.28 mm
+   = kernel: fillet, blend-size (face-too-narrow): lip.bottom (plane), neck.side(+x) (plane), edge 22 (line); size 3; width 2.2803; largest 2.2803
+warning[W0524] arm.soft: 10 outside edges left sharp (the longest 88.5 mm): 1 between hub.bottom and neck.side(+x) (a corner the kernel cannot round yet), 89 mm long, near (17, -16.3, -24); 1 between hub.bottom and neck.side(-x) (a corner the kernel cannot round yet), 89 mm long, near (-17, -16.3, -24); 1 between hub.top and neck.side(+x) (a corner the kernel cannot round yet), 31 mm long, near (17, 12.8, -7); 1 between hub.top and neck.side(-x) (a corner the kernel cannot round yet), 31 mm long, near (-17, 12.8, -7); and 6 more groups (`--detail W0524` lists every one)
+warning[W0584] arm.nutway: the M5 lock nut is placed at `arm.nutway` (cylinder d14.5 h8 on hub.bottom at …, also opens through bore.bore), which does not look like a hex nut trap
+wrote a.png (2 views, drawn on the CPU in 57 ms)

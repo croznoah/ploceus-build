@@ -1,0 +1,64 @@
+design headphone_hanger "Under-desk headphone hanger that swivels flat under the desk"
+mounted on ceiling
+
+// z = 0 is the underside of the desk, y = 0 its front edge, the desk is on +y
+param desk_t   = 18 in 12..40        // desk top thickness
+param saddle_l = 50 in 35..65        // room for the headband, front to back
+param arm_w    = 34 in 33..38
+param plate_t  = 7 in 6.5..9
+param screw_l  = 20 in 16..25        // wood screw length
+
+let pivot_y = 28
+let arm_bot = -24                    // everything hangs within 24 mm of the desk
+let crown   = -15                    // top of the saddle
+let lip_top = -2.5
+let lip_t   = 9
+let front   = -4 - saddle_l          // inner face of the lip
+let tip     = front - lip_t
+let stop_r  = 11.5
+let k       = stop_r * cos(45)
+let screw_at = [[-31, 12], [31, 12], [-31, 44], [31, 44]]
+
+part desk reference {
+  top = box(300, 160, h: desk_t) at {x: 0, y: 80, z: 0}
+}
+
+part plate material PETG print: flipped {
+  base   = rounded_box(78, 48, h: plate_t, r: 9) at {x: 0, y: pivot_y, z: -plate_t}
+  bore   = cut hole(M5 clearance) on base.bottom at {x: 0, y: pivot_y} through
+  head   = cut hex(af: 8.3, h: 3.8) on base.top at {x: 0, y: pivot_y}
+  screws = cut hole(d: 4.5, csk: 9) on base.bottom at screw_at through
+  peg    = add cylinder(d: 5, h: 3.4) on base.bottom at {x: -k, y: pivot_y + k}
+  ease   = chamfer base.bottom.edges 1
+}
+
+part arm material PETG print: -z {
+  hub    = stroke([0, pivot_y], [0, tip + arm_w/2], w: arm_w, h: lip_top - arm_bot, round: true) at {x: 0, y: 0, z: arm_bot}
+  saddle = cut polygon([pivot_y + 40, 5], [pivot_y + 40, -plate_t], [-4, -plate_t, r: 3], [-6, crown, r: 5], [front, crown, r: 5], [front - 1, 5], h: arm_w + 10) at {x: -arm_w/2 - 5, y: 0, z: 0} along +x
+  bore   = cut hole(M5 clearance) on hub.bottom at {x: 0, y: pivot_y} through
+  nutway = cut cylinder(d: 14.5, h: 8) on hub.bottom at {x: 0, y: pivot_y}
+  groove = cut stroke([k, pivot_y + k], [0, pivot_y + 2*k], [-k, pivot_y + k], w: 5.6, r: stop_r, h: 4, round: true) at {x: 0, y: 0, z: -plate_t} along -z
+  soft   = fillet outside 1.5
+}
+
+assembly {
+  arm hinge +z at {x: 0, y: pivot_y, z: arm_bot} on plate range [0, 90] "swivel under the desk"
+}
+
+hardware 4x20 wood screw x4 at plate.screws
+hardware M5x20 hex head screw x1 at plate.head "pivot, head trapped against the desk"
+hardware M5 washer x1 at arm.bore
+hardware M5 lock nut x1 at arm.nutway "sets the swivel friction"
+
+// 350 g headphones, and a 60 N tug on the outer end of the saddle
+fixed arm.nutway.floor
+fixed plate.screws
+loadcase headphones { load 350 g at {x: 0, y: -4 - saddle_l/2, z: crown} }
+loadcase tug { load 60 N at {x: 0, y: front + 5, z: crown} toward -z }
+check safety_factor(arm, case: tug) >= 2
+check deflection(arm, case: headphones) <= 0.5 mm
+check single_solid(arm, plate)
+check min_wall(arm, plate) >= 1.6
+check gap(arm, desk) >= 1.5
+require desk_t - (screw_l - plate_t) >= 3
+check printable(arm, plate)

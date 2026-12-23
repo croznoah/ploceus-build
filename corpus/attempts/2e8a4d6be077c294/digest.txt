@@ -1,0 +1,90 @@
+  pass  moves(shaft, load: 30 N, at: …, toward: +z, against: …) <= 1 mm  (moves(shaft, load: 30 N, at: …, toward: +z, against: …) is 0.58 mm under 30 N toward up at (1.5, 12, 110.1): it settles, turning 1.3 deg, then is held by `frame.stub` over x -11.6..-6.7, y 40..55, z 106..110.1, `cover.bore` … [more: --detail all]
+  pass  moves(pawl, against: …) <= 1 mm  (moves(pawl, against: …) is 0.95 mm: it settles, turning 0.8 deg, then is held by `frame.posts` over x -48.3..-40.6, y 6.5..55.3, z 117.2..119.7, `shaft.ratchet` over x -15.7..-14.3, y 47.3..53.9, z 123.4)  [C0212]
+  pass  gap(pawl, shaft, pose: "pawl=12,shaft=15") >= 0.5  (gap is 4 mm at the closest, near (-20.6, 55, 126.5), between `pawl.beak` and `shaft.ratchet`, posed pawl=12, shaft=15, middle=-5, drum=1.25 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(pawl, shaft, pose: "pawl=12,shaft=28") >= 0.5  (gap is 3.31 mm (3.306 mm) at the closest, near (-16.8, 55, 128.5), between `pawl.beak` and `shaft.ratchet`, posed pawl=12, shaft=28, middle=-9.33, drum=2.33 [tier: joints posed, closed loops solved])  [C0202]
+  pass  bottom(grip) >= 25  (bottom(grip) is 31.601 mm)  [C0208]
+  pass  gap(cord, frame) >= 10  (gap(cord, frame) is 18.511 mm at the closest, near (-39.4, 46.7, 50), between `cord.fall` and `frame.plate`)  [C0202]
+  pass  assembly_order()  (1. start with `frame`; 2. `table`: in from +x (62 mm along -x); 3. `drum`: in from -x (79.5 mm along +x); 4. `shaft`: in from -y (124 mm along +y); 5. `middle`: in from -y (97 mm along +y); 6. `pawl`: in from -y (124.3 mm along +y); 7. `cover`: in from -y (86.5 mm along … [more: --detail all]
+  skip  safety_factor(frame) >= 2  (nothing holds `frame` where it is loaded: add the faces it is held by, `fixed frame.<feature>.<face>`)  [C0303]
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 13.6 (against PETG yield 45 MPa in the peak's direction; peak 3.31 MPa at (2.5, -12, 98.3)) in case hand [FEA: 20,081 quadratic tets, 2528 ms; it is not a clean beam, plate or pressure vessel (`crank.socket` faces several ways: a beam … [more: --detail all]
+  skip  safety_factor(shaft) >= 2  (it is not a clean beam, plate or pressure vessel (`torque 2.6 N*m on shaft.drive around +y` twists it (a torque): the beam models here bend, they do not twist); and FEA did not run: FEA would need about 233,762 tetrahedra for `shaft` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `shaft.journal.sid
+  skip  safety_factor(pawl) >= 2  (nothing loads `pawl`: add what pushes on it and what holds it, `load 20 N at pawl.<feature>.top toward -z` and `fixed pawl.<feature>.<face>`)  [C0303]
+note[N0300] motion: `shaft` hinge about +y through (-7.53, 0, 110.1), 0..360°: see W0570
+note[N0300] motion: `grip` hinge about +y through (-7.53, 0, 45.1), 0..360° on `shaft`: moves freely, hits nothing
+note[N0300] motion: `pawl` hinge about -y through (-44.98, 0, 114.7), 0..12°: moves freely, hits nothing; stopped at 0° (`pawl` meets `shaft`) and 12° (`pawl` meets `frame`)
+note[N0201] hardware: 4x M4x16 socket at `cover.screws`: 16 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: 1x M4x12 button at `crank.screw`: 12 mm long from under the head; bites into nothing in the design
+note[N0600] structural: `crank` case hand, FEA: 20,081 quadratic tets, 2528 ms: deflection 0.325 mm at (-7.5, -22, 35.1) toward +x; stress 3.31 MPa at (2.5, … [more: --detail N0600]
+note[N0600] structural: `shaft` case hand: not a clean beam, plate or pressure vessel (`torque 2.6 N*m on shaft.drive around +y` twists it (a torque): the beam … [more: --detail N0600]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+end: 2 errors, 7 warnings; 16 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0641] frame.clamp.side(-z); fix: it runs from (-4, 6, -66) to (44, 62, -66); all of them, with fixes, under `problems` above
+problems: E0641 frame.clamp.side(-z), E0642 toward, W0731 cover.arrow, W0600 cover.arrow, W0685 cover.axles, W0685 crank.pin and 2 more (each with its fix under `problems` at the end)
+
+part frame (PETG): 128 x 56 x 206 mm (x -66..62, y 6..62, z -66..140), 251,074 mm³, 75 faces, 3 holes or loops through
+  (13 features built; --detail frame lists them)
+
+part cover (PETG): 128 x 17.5 x 140 mm (x -66..62, y 0..17.5, z 0..140), 99,967.6 mm³, 70 faces, 7 holes or loops through
+  (8 more features built; --detail cover lists them)
+
+part shaft (PETG): 37.855 x 73.6 x 37.855 mm (x -26.456..11.4, y -18.6..55, z 91.175..129.03), 15,679.2 mm³, 222 faces
+  (8 features built; --detail shaft lists them)
+
+part middle (PETG): 57 x 21 x 57 mm (x -18.028..38.972, y 7..28, z 50.425..107.425), 24,554.2 mm³, 1180 faces, 1 hole or loop through
+  (3 features built; --detail middle lists them)
+
+part drum (PETG): 74.998 x 37 x 74.998 mm (x -61.499..13.499, y 18..55, z 12.501..87.499), 62,046.4 mm³, 1162 faces, 2 holes or loops through
+  (7 features built; --detail drum lists them)
+
+part pawl (PETG): 44.982 x 48.8 x 57.295 mm (x -53.482..-8.5, y 6.5..55.3, z 106.205..163.5), 13,228.4 mm³, 20 faces, 1 hole or loop through
+  (4 features built; --detail pawl lists them)
+
+part crank (PETG): 24 x 14 x 87 mm (x -19.528..4.472, y -22..-8, z 35.102..122.102), 17,075.9 mm³, 24 faces, 2 holes or loops through
+  (6 more features built; --detail crank lists them)
+
+part grip (PETG): 27.003 x 57 x 27.003 mm (x -21.03..5.974, y -79.5..-22.5, z 31.601..58.604), 25,629.8 mm³, 8 faces, 1 hole or loop through
+  (3 features built; --detail grip lists them)
+
+part knob (PETG): 40.875 x 42 x 14 mm (x 11.562..52.438, y 10..52, z -120..-106), 16,198.8 mm³, 35 faces, 1 hole or loop through
+  (5 more features built; --detail knob lists them)
+
+part pad (PETG): 28 x 28 x 8 mm (x 18..46, y 17..45, z -48..-40), 4,704.3 mm³, 5 faces
+  (2 features built; --detail pad lists them)
+
+part table (reference): 160 x 200 x 40 mm (x 0..160, y -69..131, z -40..0), 1,280,000 mm³, 6 faces
+  top  box 160x200x40 at …    +1,280,000 mm³  [x 0..160, y -69..131, z -40..0]
+
+part bolt (reference): 15.011 x 13 x 75.3 mm (x 24.494..39.506, y 24.5..37.5, z -119.3..-44), 4,294.3 mm³, 10 faces
+  (2 features built; --detail bolt lists them)
+
+part cord (reference): 3 x 3 x 180 mm (x -41.1..-38.1, y 34.5..37.5, z -130..50), 1,272.3 mm³, 3 faces
+  fall  cylinder d3 h180 at …      +1,272.3 mm³  [x -41.1..-38.1, y 34.5..37.5, z -130..50]
+
+checks
+  pass  ratio == 12  [C0001]
+  pass  meshes(shaft.pinion, middle.wheel)  (`shaft.pinion` meshes with `middle.wheel`: centre distance 36 mm (standard 36), contact ratio 1.56, backlash about 0.2 mm, ratio 36:12)  [C0150]
+  pass  meshes(middle.pinion, drum.wheel)  (`middle.pinion` meshes with `drum.wheel`: centre distance 45 mm (standard 45), contact ratio 1.58, backlash about 0.2 mm, ratio 48:12)  [C0150]
+  pass  single_solid(frame, cover, shaft, middle, drum, pawl, crank, grip, knob, pad)  [C0101]
+  pass  fits_bed(frame, cover)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  min_wall(frame) >= 1.6  (min_wall(frame) is 3.35 mm, between `posts.side[1]` and `taps.bore[1]` near (-47.6, 15.3, 116.7))  [C0201]
+  pass  min_wall(drum) >= 1.6  (min_wall(drum) is 1.915 mm, between `core.side` and `cord_hole.bore` near (-17.7, 32.5, 61.4))  [C0201]
+  pass  width(drum.cord_hole) >= 3  (width(drum.cord_hole) is 24.585 mm)  [C0204]
+  pass  moves(shaft, load: 30 N, at: …, toward: +z, against: …) <= 1 mm  (moves(shaft, load: 30 N, at: …, toward: +z, against: …) is 0.58 mm under 30 N toward up at (1.5, 12, 110.1): it settles, turning 1.3 deg, then is held by `frame.stub` over x -11.6..-6.7, y 40..55, z 106..110.1, `cover.bore` … [more: --detail all]
+  pass  moves(pawl, against: …) <= 1 mm  (moves(pawl, against: …) is 0.95 mm: it settles, turning 0.8 deg, then is held by `frame.posts` over x -48.3..-40.6, y 6.5..55.3, z 117.2..119.7, `shaft.ratchet` over x -15.7..-14.3, y 47.3..53.9, z 123.4)  [C0212]
+  pass  gap(pawl, shaft, pose: "pawl=12,shaft=15") >= 0.5  (gap is 4 mm at the closest, near (-20.6, 55, 126.5), between `pawl.beak` and `shaft.ratchet`, posed pawl=12, shaft=15, middle=-5, drum=1.25 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(pawl, shaft, pose: "pawl=12,shaft=28") >= 0.5  (gap is 3.31 mm (3.306 mm) at the closest, near (-16.8, 55, 128.5), between `pawl.beak` and `shaft.ratchet`, posed pawl=12, shaft=28, middle=-9.33, drum=2.33 [tier: joints posed, closed loops solved])  [C0202]
+  pass  bottom(grip) >= 25  (bottom(grip) is 31.601 mm)  [C0208]
+  pass  gap(cord, frame) >= 10  (gap(cord, frame) is 18.511 mm at the closest, near (-39.4, 46.7, 50), between `cord.fall` and `frame.plate`)  [C0202]
+  pass  assembly_order()  (1. start with `frame`; 2. `table`: in from +x (62 mm along -x); 3. `drum`: in from -x (79.5 mm along +x); 4. `shaft`: in from -y (124 mm along +y); 5. `middle`: in from -y (97 mm along +y); 6. `pawl`: in from -y (124.3 mm along +y); 7. `cover`: in from -y (86.5 mm along … [more: --detail all]
+  skip  safety_factor(frame) >= 2  (nothing holds `frame` where it is loaded: add the faces it is held by, `fixed frame.<feature>.<face>`)  [C0303]
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 13.6 (against PETG yield 45 MPa in the peak's direction; peak 3.31 MPa at (2.5, -12, 98.3)) in case hand [FEA: 20,081 quadratic tets, 2528 ms; it is not a clean beam, plate or pressure vessel (`crank.socket` faces several ways: a beam … [more: --detail all]
+  skip  safety_factor(shaft) >= 2  (it is not a clean beam, plate or pressure vessel (`torque 2.6 N*m on shaft.drive around +y` twists it (a torque): the beam models here bend, they do not twist); and FEA did not run: FEA would need about 233,762 tetrahedra for `shaft` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `shaft.journal.side` and `shaft.flare.side` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [tap, journal, flare]` in the check's brackets; or give them a larger radius)  [C0
+  skip  safety_factor(pawl) >= 2  (nothing loads `pawl`: add what pushes on it and what holds it, `load 20 N at pawl.<feature>.top toward -z` and `fixed pawl.<feature>.<face>`)  [C0303]
+note[N0311] mechanism: driven by `shaft` from 0° to 360°, round and round; `grip` ranges -360° to 0°; `pawl` ranges 0° to 0°; `middle` meshes with it at -0.333 … [more: --detail N0311]
+note[N0300] motion: `shaft` hinge about +y through (-7.53, 0, 110.1), 0..360°: see W0570
+note[N0300] motion: `grip` hinge about +y through (-7.53, 0, 45.1), 0..360° on `shaft`: moves freely, hits nothing
+note[N0300] motion: `pawl` hinge about -y through (-44.98, 0, 114.7), 0..12°: moves freely, hits nothing; stopped at 0° (`pawl` meets `shaft`) and 12° (`pawl` meets `frame`)
+note[N0200] screws: M6 through `frame.axles` x2 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M8 through `frame.screw` x1 first bite into `pad` 23 mm below the hole's face (through 17 mm of `frame`, then a 6 mm gap); driven through `knob.bore`
+note[N0200] screws: M6 through `cover.axles` x2 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M4 through `cover.screws` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M4 through `crank.screw` x1 go into nothing in the design (as screws into a wall should)

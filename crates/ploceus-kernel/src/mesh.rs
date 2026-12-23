@@ -295,6 +295,9 @@ fn tessellate_inner(b: &Body, params: &MeshParams, analysis: Option<(MeshParams,
     twin_samples(b, &mut edge_ts);
     match_cusp_samples(b, &mut edge_ts, params);
     crate::mesh_gap::refine_close_samples(b, &mut edge_ts, params, keep);
+    if let Some((_, h)) = analysis {
+        blunt_cusps(b, &mut edge_ts, (0.02 * h).clamp(0.01, 0.15));
+    }
     finer.sample(b, &mut edge_ts);
     let bare = mesh.clone();
     // Boundary chords that cross each other in a face (two edges of it closer than their
@@ -518,6 +521,79 @@ fn match_cusp_samples(b: &Body, ts: &mut [Vec<f64>], params: &MeshParams) {
                     ts[i].extend(add);
                     ts[i].sort_by(|p, q| if up { p.total_cmp(q) } else { q.total_cmp(p) });
                     ts[i].dedup_by(|p, q| (*p - *q).abs() <= 1e-12 * (1.0 + p.abs()));
+                }
+            }
+        }
+    }
+}
+
+/// Analysis meshes: where two edges of a face leave a vertex in the same direction (a rib flush
+/// with a side whose edge is rounded: its end face runs out in a horn along the round), the
+/// samples kept their chords apart by closing in on the vertex, each half as far as the last.
+/// Elements that small, in an angle that thin, never settle into a volume mesh, and what is there
+/// carries nothing: both edges run straight from the vertex to where they are `gap` apart.
+fn blunt_cusps(b: &Body, ts: &mut [Vec<f64>], gap: f64) {
+    let mut faces_of: Vec<Vec<u32>> = vec![Vec::new(); b.edges.len()];
+    for ce in &b.coedges {
+        faces_of[ce.edge.ix()].push(b.loops[ce.loop_.ix()].face.0);
+    }
+    let mut ends: Vec<Vec<(usize, bool)>> = vec![Vec::new(); b.vertices.len()];
+    for (i, e) in b.edges.iter().enumerate().filter(|(_, e)| e.start != e.end) {
+        ends[e.start.ix()].push((i, true));
+        ends[e.end.ix()].push((i, false));
+    }
+    for (v, at) in ends.iter().enumerate() {
+        let vp = b.vertices[v].point;
+        let leave: Vec<Vec3> = at
+            .iter()
+            .map(|&(i, start)| {
+                let e = &b.edges[i];
+                let (t, sg) = if start { (e.t0, (e.t1 - e.t0).signum()) } else { (e.t1, (e.t0 - e.t1).signum()) };
+                (e.curve.deriv(t) * sg).normalized()
+            })
+            .collect();
+        // Where an edge is `d` from the vertex, on its first half.
+        let out = |(i, start): (usize, bool), d: f64| -> f64 {
+            let e = &b.edges[i];
+            let (from, to) = if start { (e.t0, e.t1) } else { (e.t1, e.t0) };
+            let (mut lo, mut hi) = (0.0, 0.5);
+            for _ in 0..50 {
+                let m = 0.5 * (lo + hi);
+                if e.curve.eval(from + (to - from) * m).distance(vp) < d { lo = m } else { hi = m }
+            }
+            from + (to - from) * hi
+        };
+        for x in 0..at.len() {
+            for y in x + 1..at.len() {
+                let (ea, eb) = (at[x].0, at[y].0);
+                if ea == eb || leave[x].dot(leave[y]) < 1.0 - 1e-6 || !faces_of[ea].iter().any(|f| faces_of[eb].contains(f)) {
+                    continue;
+                }
+                let far = |k: usize| {
+                    let e = &b.edges[at[k].0];
+                    e.curve.eval(0.5 * (e.t0 + e.t1)).distance(vp)
+                };
+                let apart = |d: f64| b.edges[ea].curve.eval(out(at[x], d)).distance(b.edges[eb].curve.eval(out(at[y], d)));
+                let (mut lo, mut hi) = (0.0, far(x).min(far(y)));
+                let gap = gap.min(0.5 * apart(hi));
+                // (Thinner than that all along: a sliver of a face, kept as it is.)
+                if !(hi > 1e-3 && gap > 1e-3) {
+                    continue;
+                }
+                for _ in 0..40 {
+                    let m = 0.5 * (lo + hi);
+                    if apart(m) < gap { lo = m } else { hi = m }
+                }
+                for k in [x, y] {
+                    let (i, start) = at[k];
+                    let e = &b.edges[i];
+                    let stop = out(at[k], hi);
+                    let from = if start { e.t0 } else { e.t1 };
+                    let near = |t: f64| (t - from).abs() < (stop - from).abs() * 1.2 && t != from;
+                    ts[i].retain(|&t| !near(t) || t == e.t0 || t == e.t1);
+                    ts[i].push(stop);
+                    let up = e.t1 >= e.t0;
+                    ts[i].sort_by(|p, q| if up { p.total_cmp(q) } else { q.total_cmp(p) });
                 }
             }
         }

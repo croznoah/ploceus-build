@@ -1,0 +1,52 @@
+design broom_clip "snap-in wall clip for a 24 mm broom handle"
+param handle_d = 24 in 18..32 "handle diameter"
+param grip = 0.6 in 0..1.2 "bore smaller than the handle by this much"
+param arm_t = 2.4 in 1.8..3.6 "spring arm thickness"
+param catch = 1.7 mm in 1..2.5 "how far each arm opens as the handle passes"
+param standoff = 36 in 24..60 "wall to handle centre"
+param clip_h = 22 in 15..35 "height along the handle"
+param plate_w = 68 in 60..90
+param plate_t = 5 in 4..8
+
+let bore = handle_d - grip
+let rm = (bore + arm_t) / 2
+let tip_x = handle_d/2 - catch + arm_t/2
+let tip_a = asin(tip_x / rm)
+let tip_y = -standoff - rm * cos(tip_a)
+let back_y = -standoff + bore/2
+let screw_x = plate_w/2 - 9
+
+// soft: stands for the squeeze; in reality the clip arms open by grip/2 each
+part handle reference soft color "#b98a55" {
+  stick = cylinder(d: handle_d, h: 160) at {x: 0, y: -standoff, z: -70}
+}
+part clip material PETG color "#2f6f8f" {
+  plate = box(plate_w, plate_t, h: clip_h) at {x: 0, y: -plate_t/2, z: 0}
+  round_c = fillet edges(plate.side(-y), plate.side(+x)), edges(plate.side(-y), plate.side(-x)) 3
+  neck  = add polygon([-13, -plate_t + 0.5], [-13, -plate_t], [-6, -plate_t - 7], [-6, back_y + 4], [-8.5, back_y - 1], [8.5, back_y - 1], [6, back_y + 4], [6, -plate_t - 7], [13, -plate_t], [13, -plate_t + 0.5], h: clip_h) at {x: 0, y: 0, z: 0}
+  ring  = add cylinder(d: bore + 2*arm_t, h: clip_h) at {x: 0, y: -standoff, z: 0}
+  bore_c = cut cylinder(d: bore, h: clip_h) at {x: 0, y: -standoff, z: 0}
+  mouth = cut polygon([0, -standoff], [40*sin(tip_a), -standoff - 40*cos(tip_a)], [-40*sin(tip_a), -standoff - 40*cos(tip_a)], h: clip_h) at {x: 0, y: 0, z: 0}
+  lip_r = add stroke([tip_x, tip_y], [tip_x + 5, tip_y - 8], w: arm_t, h: clip_h, round: true) at {x: 0, y: 0, z: 0}
+  lip_l = add stroke([-tip_x, tip_y], [-tip_x - 5, tip_y - 8], w: arm_t, h: clip_h, round: true) at {x: 0, y: 0, z: 0}
+  screws = cut hole(d: 4.5, csk: 9) on plate.side(-y) at [{x: -screw_x, z: clip_h/2}, {x: screw_x, z: clip_h/2}] through
+}
+mounted on wall
+hardware 4x30 wood screw x2 at clip.screws "wall screws"
+// the wall clamps the plate only round each screw
+fixed clip.plate.side(+y) within x (screw_x - 5)..(screw_x + 5)
+fixed clip.plate.side(+y) within x (-screw_x - 5)..(-screw_x + 5)
+// a broom hung head up rests its head on the clip
+load 1 kg on clip.ring.top
+// someone leans on or tugs the hung broom
+loadcase tug { load 50 N on clip.ring.top toward -z }
+// both arms opened as the handle passes the mouth
+loadcase snap {
+  load catch on clip.lip_r toward +x within y (tip_y - 2)..(tip_y + 1)
+  load catch on clip.lip_l toward -x within y (tip_y - 2)..(tip_y + 1)
+}
+check safety_factor(clip, case: main, ignore: [screws, round_c], fine: true) >= 2
+check safety_factor(clip, case: tug, ignore: [screws, round_c], fine: true) >= 2
+check safety_factor(clip, case: snap, ignore: [screws, round_c], fine: true) >= 1.2
+check single_solid(clip)
+check min_wall(clip) >= 1.6

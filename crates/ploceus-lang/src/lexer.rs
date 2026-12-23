@@ -102,7 +102,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                 i += 1;
                 out.push(Token { tok: Tok::Str(s), span: Span::new(start, i) });
             }
-            b'0'..=b'9' => {
+            // `.15`: a number without its nought, where no name or number goes before the dot.
+            c if c.is_ascii_digit() || c == b'.' && b.get(i + 1).is_some_and(u8::is_ascii_digit) && !(i > 0 && (b[i - 1].is_ascii_alphanumeric() || matches!(b[i - 1], b'_' | b'.' | b')' | b']'))) => {
                 let start = i;
                 while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'_') {
                     i += 1;

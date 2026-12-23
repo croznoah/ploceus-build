@@ -776,7 +776,7 @@ impl Ev {
             .iter()
             .map(|(fr, _)| {
                 free && matches!(sh.kind, ShapeKind::Prism(_) | ShapeKind::Sized { .. })
-                    && if fr.z.z.abs() > 1.0 - 1e-9 { fr.y.y < -0.5 } else { fr.y.z < -0.5 }
+                    && if fr.z.z.abs() > 1.0 - 1e-9 { fr.y.y < -0.5 } else { fr.y.z < -1e-9 }
             })
             .collect();
         // `spin <angle>`: turn the feature about its own axis, counter-clockwise seen from
@@ -1179,7 +1179,17 @@ impl Ev {
                     })?,
                 };
                 match turned(&sh.kind, true, on.is_some() || free, depth, span)? {
-                    Some((p, angle)) => stretched(revolve(&turn_start(&fr, &sh.kind), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?, &sh.kind, &fr).map_err(|e| kernel(e, span))?,
+                    Some((p, angle)) => {
+                        // Cut `along` a direction, the turn runs the way an added one does there:
+                        // the other way round about the cutter's axis, which points back.
+                        let (kind, names) = match &sh.kind {
+                            ShapeKind::Revolve { profile, angle, start } if free => {
+                                (ShapeKind::Revolve { profile: profile.clone(), angle: *angle, start: -(start + angle) }, RevolveNames { feature: name, start: "end", end: "start" })
+                            }
+                            k => (k.clone(), RevolveNames::new(name)),
+                        };
+                        stretched(revolve(&turn_start(&fr, &kind), &p, angle, &names).map_err(|e| kernel(e, span))?, &kind, &fr).map_err(|e| kernel(e, span))?
+                    }
                     None => {
                         let names = ExtrudeNames { feature: name, top: "opening", bottom: "floor" };
                         let (start, len) = if on.is_none() && !free {

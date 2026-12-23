@@ -1,0 +1,63 @@
+design planter "Self-watering herb planter, 130 mm wide: reservoir with a front filling spout, lift-out pot, soil foot"
+
+param width = 130 in 110..160       // over the pot rim, the widest point side to side
+param height = 126 in 115..160
+param wall = 2.6 in 2..4
+param water = 46 in 40..50          // spout lip: the reservoir overflows here, below the soil
+
+let rt = width/2 - 2                // reservoir outer radius at its top
+let rb = rt - 9                     // and at its foot
+let seat = height - 8               // reservoir top edge
+let pot_z = water + 5               // underside of the pot: always an air gap above the water
+let base_t = 3
+let rim_r = width/2
+let pot_r = rt - wall - 2.5         // pot outer radius under its flared rim
+let pot_rb = pot_r - 5
+let flare_z = seat - 2.5 - 1        // where the 45 degree flare starts
+let foot_d = 40
+
+part reservoir print: auto material PETG color "#e9e4d8" {
+  spout  = loft(ellipse(46, 26), ellipse(56, 46), at: [[0, 4 - rb, 0], [0, -rb - 7, water]])
+  well   = cut loft(ellipse(40, 20), ellipse(50.4, 40.4), at: [[0, 4 - rb, base_t + 2], [0, -rb - 7.2, water + 1]]) at {x: 0, y: 0, z: 0}
+  lip    = fillet edges(spout.top) 0.8
+  shell  = add revolve(polygon([0, 0], [rb - 2, 0], [rb, 2], spline([rb + 6, seat*0.45]), [rt, seat], [0, seat])) at {x: 0, y: 0, z: 0}
+  tank   = cut revolve(polygon([0, base_t], [rb - wall - 3, base_t], [rb - wall, base_t + 3], spline([rb + 6 - wall, seat*0.45]), [rt - wall, seat - 1.5], [rt - wall + 1.5, seat], [rt - wall + 1.5, seat + 1], [0, seat + 1])) at {x: 0, y: 0, z: 0}
+  window = cut polygon([-10, 9], [10, 9], [10, water - 7], [2, water + 2.5], [-2, water + 2.5], [-10, water - 7], h: 20) at {x: 0, y: -rb + 13, z: 0} along -y
+}
+
+part pot print: auto material PETG color "#5f7f63" {
+  body  = revolve(polygon([0, pot_z], [pot_rb - 1, pot_z], [pot_rb, pot_z + 1], [pot_r, flare_z], [rim_r, flare_z + rim_r - pot_r], [rim_r, height], [0, height]))
+  soil  = cut revolve(polygon([0, pot_z + 2.6], [pot_rb - wall, pot_z + 2.6], [pot_r - wall, flare_z], [rim_r - wall - 1, height - 1], [rim_r - wall - 1, height + 1], [0, height + 1])) at {x: 0, y: 0, z: 0}
+  seat_hole = cut cylinder(d: foot_d + 0.8, h: 10) at {x: 0, y: 0, z: pot_z - 3}
+  drains = cut cylinder(d: 5, h: 10) at [for i in 0..7: {x: 39*cos(i*45), y: 39*sin(i*45), z: pot_z - 3}]
+}
+
+part foot print: auto material PETG color "#c9794f" {
+  let z0 = base_t + 1.5
+  let zf = pot_z + 2.6
+  cup    = cylinder(d: foot_d, h: zf - z0 + 2) at {x: 0, y: 0, z: z0}
+  flange = add cone(d1: foot_d, d2: foot_d + 9, h: 4.5) at {x: 0, y: 0, z: zf}
+  bore   = cut cylinder(d: foot_d - 4, h: 80) at {x: 0, y: 0, z: z0 + 2}
+  slots  = cut box(2.5, 30, h: 30) at {x: 0, y: foot_d/2, z: z0 + 5} repeat 10 around z
+  weeps  = cut cylinder(d: 3, h: 6) at [for i in 0..5: {x: 10*cos(i*60), y: 10*sin(i*60), z: z0 - 2}]
+}
+
+assembly {
+  pot  slide +z range [0, 130] "lift the pot out"
+  foot with pot
+}
+
+fixed reservoir.shell.bottom
+fixed pot.body.side(+x)
+load 20 N on pot.soil.floor             // about 2 kg of wet soil and plant
+load 20 N on reservoir.spout.top        // a hand leaning on the spout
+check safety_factor(pot) >= 2
+check safety_factor(reservoir) >= 2
+check single_solid(reservoir)
+check single_solid(pot)
+check single_solid(foot)
+check min_wall(reservoir) >= 1.6
+check min_wall(pot) >= 1.6
+check width(pot) == width
+check water_held(reservoir) >= 250 ml
+check gap(foot, reservoir) >= 1

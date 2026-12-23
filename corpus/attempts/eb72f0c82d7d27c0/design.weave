@@ -1,0 +1,209 @@
+design winch "Hand-cranked 1:12 geared winch for a table edge: 2 kg on a 3 mm cord, held by a ratchet"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param table_t = 40 in 10..40 @user      // thickness of the table top it is clamped to
+param crank_r = 65 in 55..70 @user      // crank arm, shaft to grip
+param cord_d  = 3 in 2..3
+param m       = 1.5 in 1.25..1.5        // gear module
+param play    = 0.4 in 0.2..0.6         // turning fits, on the diameter
+
+// Gears: 36/12 * 48/12 = 12
+let n1 = 12
+let n2 = 36
+let n3 = 12
+let n4 = 48
+let ratio = (n2 / n1) * (n4 / n3)
+
+// Axes, all along y. The table edge is x = 0, its top z = 0; the table is at +x, the load hangs at -x.
+let dx = -24
+let dz = 50
+let a1 = m * (n3 + n4) / 2
+let a2 = m * (n1 + n2) / 2
+let ix = dx + a1 * cos(40)
+let iz = dz + a1 * sin(40)
+let cx = ix - a2 * cos(60)
+let cz = iz + a2 * sin(60)
+
+// Layers along y, from the crank side
+let t   = 6            // side plates
+let y1  = 7            // stage 1 gears 7..17
+let gw  = 10
+let y2  = 18           // stage 2 gears 18..28
+let yr  = 47           // ratchet 47..55
+let yb  = 56           // inner face of the rear plate
+let ye  = yb + t
+
+// Ratchet, pawl. (tt, u): along the tangent and outward from the shaft at the catch.
+let nr  = 12
+let ro  = 19
+let ri  = 15
+let ang = 115
+let ux = cos(ang)
+let uz = sin(ang)
+let px = cx + 20 * ux - 32 * uz
+let pz = cz + 20 * uz + 32 * ux
+let pawl_tu = [[0.3, 15.6], [10, 17.8], [25, 16], [32, 13], [36, 24], [26, 26], [0.3, 25]]
+let p2 = [46, 106]     // plain pillar
+
+// Clamp
+let web = 14
+let open_h = 50
+let arm = 16
+let sx = 32            // clamp screw
+let ys = 31
+let tip = -table_t - 4
+
+let outline = [[62, 0, 5], [62, 116, 14], [30, 140, 20], [-60, 140, 16], [-66, 60, 30], [-66, 8, 38], [-14, 6, 4], [-14, 0]]
+
+part frame material PETG print: +y {
+  plate = polygon(outline, h: t) at {x: 0, y: ye, z: 0} along -y
+  clamp = add polygon([62, 0, 4], [62, 12, 4], [-web, 12, 3], [-web, -open_h - arm, 10], [52, -open_h - arm, 8], [52, -open_h, 4], [0, -open_h, 7], [0, 0], h: ye - t) at {x: 0, y: ye, z: 0} along -y
+  posts = add cylinder(d: 10, h: yb - t) at [{x: px, y: yb, z: pz}, {x: p2[1], y: yb, z: p2[2]}] along -y
+  mid_boss = add cylinder(d: 14, h: yb - 28.5) at {x: ix, y: yb, z: iz} along -y
+  drum_boss = add cylinder(d: 14, h: 0.6) at {x: dx, y: yb, z: dz} along -y
+  stub_ring = add cylinder(d: 14, h: 0.6) at {x: cx, y: yb, z: cz} along -y
+  stub  = add cylinder(d: 8, h: 16) at {x: cx, y: yb, z: cz} along -y
+  stop  = add cylinder(d: 7, h: 9) at {x: -33, y: yb, z: 135} along -y
+  axles = cut hole(M6 clearance) at [{x: dx, y: ye, z: dz}, {x: ix, y: ye, z: iz}] along -y through
+  axle_nuts = cut hex(M6 lock nut, h: 2.5) at [{x: dx, y: ye, z: dz}, {x: ix, y: ye, z: iz}] along -y
+  taps  = cut hole(M4 tap, depth: 14) at [{x: px, y: t, z: pz}, {x: p2[1], y: t, z: p2[2]}, {x: -5, y: t, z: 6}, {x: 53, y: t, z: 6}] along +y
+  screw = cut hole(M8 clearance, depth: arm + 2) at {x: sx, y: ys, z: -open_h - arm - 1} along +z
+  nut   = cut hex(M8 nut, h: 7) at {x: sx, y: ys, z: -open_h} along -z
+}
+
+part cover material PETG print: -y {
+  plate = polygon(outline, h: t) at {x: 0, y: t, z: 0} along -y
+  drum_boss = add cylinder(d: 16, h: 11.5) at {x: dx, y: t, z: dz} along +y
+  mid_boss  = add cylinder(d: 14, h: 0.6) at {x: ix, y: t, z: iz} along +y
+  shaft_boss = add cylinder(d: 18, h: 0.6) at {x: cx, y: t, z: cz} along +y
+  bore  = cut hole(d: 12 + play) at {x: cx, y: 0, z: cz} along +y through
+  axles = cut hole(M6 clearance) at [{x: dx, y: 0, z: dz}, {x: ix, y: 0, z: iz}] along +y through
+  screws = cut hole(M4 clearance) at [{x: px, y: 0, z: pz}, {x: p2[1], y: 0, z: p2[2]}, {x: -5, y: 0, z: 6}, {x: 53, y: 0, z: 6}] along +y through
+  arrow = cut text("LIFT >", size: 12.5, bold: true, depth: 0.6) on plate.top at {x: 20, z: 122}
+}
+
+// Crank shaft: ratchet, pinion and hex for the crank in one piece
+part shaft material PETG print: +y {
+  ratchet = polygon([for i in 0..(2 * nr - 1): [(ri + (ro - ri) * (1 - i % 2)) * cos(ang + 30 * (i - i % 2) / 2 + 0.01 * (i % 2)), (ri + (ro - ri) * (1 - i % 2)) * sin(ang + 30 * (i - i % 2) / 2 + 0.01 * (i % 2))]], h: 8) at {x: cx, y: 55, z: cz} along -y
+  core    = add cylinder(d: 14, h: 32) at {x: cx, y: 48, z: cz} along -y
+  flare   = add cone(d1: 14, d2: 21, h: 3.5) at {x: cx, y: 17 + 3.5, z: cz} along -y
+  pinion  = add gear(teeth: n1, module: m, h: gw, backlash: 0.2) at {x: cx, y: y1 + gw, z: cz} along -y spin 15
+  journal = add cylinder(d: 12, h: 16) at {x: cx, y: 8, z: cz} along -y
+  drive   = add hex(af: 10, h: 10.6) at {x: cx, y: -8, z: cz} along -y
+  bore    = cut hole(d: 8 + play, depth: 17) at {x: cx, y: 55, z: cz} along -y
+  tap     = cut hole(M4 tap, depth: 14) at {x: cx, y: -18.6, z: cz} along +y
+}
+
+part middle material PETG print: -y {
+  wheel  = gear(teeth: n2, module: m, h: gw, chamfer: 0.4) at {x: ix, y: y1, z: iz} along +y
+  pinion = add gear(teeth: n3, module: m, h: 11, backlash: 0.2) at {x: ix, y: y1 + gw, z: iz} along +y
+  bore   = cut hole(d: 6 + play) at {x: ix, y: y1, z: iz} along +y through
+}
+
+part drum material PETG print: -y {
+  wheel = gear(teeth: n4, module: m, h: gw, chamfer: 0.4) at {x: dx, y: y2, z: dz} along +y spin -1.3
+  core  = add cylinder(d: 28, h: 27) at {x: dx, y: 28, z: dz} along +y
+  cheek = add cone(d1: 28, d2: 48, h: 10) at {x: dx, y: 44, z: dz} along +y
+  rim   = add cylinder(d: 48, h: 1) at {x: dx, y: 54, z: dz} along +y
+  bore  = cut hole(d: 6 + play) at {x: dx, y: y2, z: dz} along +y through
+  cord_hole = cut hole(d: cord_d + 0.8, depth: 40) at {x: dx - 20, y: 32.5, z: dz + 8.6} along +x
+  knot  = cut hole(d: 8, depth: 14) at {x: dx + 20, y: 32.5, z: dz + 8.6} along -x
+}
+
+// Rigid, falls onto the ratchet by its own weight. `soft` because it lifts over each tooth as the crank
+// turns, which a joint line cannot say; the holding is checked with `moves` below.
+part pawl soft material PETG print: +y {
+  beak = polygon([for p in pawl_tu: [cx + p[2] * ux - p[1] * uz, cz + p[2] * uz + p[1] * ux]], h: 8) at {x: 0, y: 55.3, z: 0} along -y
+  hub  = add cylinder(d: 17, h: 48.8) at {x: px, y: 55.3, z: pz} along -y
+  tab  = add stroke([-19, 134], [-12, 144], [-12, 160], w: 7, r: 8, h: 20, round: true) at {x: 0, y: 55.3, z: 0} along -y
+  bore = cut hole(d: 10 + play) at {x: px, y: 55.3, z: pz} along -y through
+}
+
+part crank material PETG print: -y {
+  blade = stroke([cx, cz], [cx, cz - crank_r], w: 20, h: 10, round: true) at {x: 0, y: -12, z: 0} along -y
+  hub   = add cylinder(d: 24, h: 14) at {x: cx, y: -8, z: cz} along -y
+  socket = cut hex(af: 10.3, h: 11) at {x: cx, y: -8, z: cz} along -y
+  screw = cut hole(M4 clearance) at {x: cx, y: -22, z: cz} along +y through
+  pin   = cut hole(M6 clearance) at {x: cx, y: -22, z: cz - crank_r} along +y through
+  nut   = cut hex(M6 lock nut, h: 6) at {x: cx, y: -12, z: cz - crank_r} along -y
+}
+
+part grip material PETG print: +y {
+  body = revolve(polygon([0, 0], [10, 0], [11, 1], spline([13.5, 20], [12, 38]), [13, 54], [10, 57], [0, 57])) at {x: cx, y: -22.5, z: cz - crank_r} along -y
+  bore = cut hole(d: 6 + play) at {x: cx, y: -22.5, z: cz - crank_r} along -y through
+  head = cut hole(d: 11, depth: 8) at {x: cx, y: -79.5, z: cz - crank_r} along +y
+}
+
+part knob material PETG {
+  body = cylinder(d: 42, h: 14) at {x: sx, y: ys, z: tip - 70 - 6}
+  grips = cut cylinder(d: 12, h: 14) at [for i in 0..5: {x: sx + 24 * cos(60 * i), y: ys + 24 * sin(60 * i), z: tip - 76}]
+  bore = cut hole(M8 clearance) at {x: sx, y: ys, z: tip - 76} along +z through
+  head = cut hex(af: 13.3, h: 6) at {x: sx, y: ys, z: tip - 76} along +z
+  soft = fillet body.top.edges 1.5
+}
+
+part pad material PETG print: flipped {
+  body = cylinder(d: 28, h: 8) at {x: sx, y: ys, z: -table_t - 8}
+  seat = cut hole(d: 8.4, depth: 4) on body.bottom
+}
+
+// Bought, and the table
+part table reference { top = box(160, 200, h: table_t) at {x: 80, y: ys, z: -table_t} }
+part bolt reference { body = std.hex_head_screw("M8", l: 70) at {x: sx, y: ys, z: tip - 70} along -z }
+
+part cord reference { fall = cylinder(d: cord_d, h: 180) at {x: dx - 14 - cord_d / 2 - 0.1, y: 36, z: dz - 180} }
+
+assembly {
+  shaft  hinge +y at {x: cx, z: cz} continuous "turn the crank clockwise to lift"
+  crank  with shaft
+  grip   hinge +y at {x: cx, z: cz - crank_r} on crank continuous
+  middle hinge +y at {x: ix, z: iz} gear shaft
+  drum   hinge +y at {x: dx, z: dz} gear middle
+  pawl   hinge -y at {x: px, z: pz} range [0, 12] "hold the tab to lower"
+}
+
+hardware M6x70 socket x2 at cover.axles nut: frame.axle_nuts "axles of the drum and the middle gear"
+hardware M4x16 socket x4 at cover.screws "side plate to frame"
+hardware M4x12 button x1 at crank.screw
+hardware M6x60 socket x1 at crank.pin nut: crank.nut "grip spindle"
+hardware M6 lock nut x2 at frame.axle_nuts
+hardware M6 lock nut x1 at crank.nut
+hardware M8 nut x1 at frame.nut "drops into the clamp arm"
+hardware M8x70 hex head screw x1 at knob.bore "clamp screw"
+hardware M8 nut x1 "locks the knob on the clamp screw"
+
+require ratio == 12
+check meshes(shaft.pinion, middle.wheel)
+check meshes(middle.pinion, drum.wheel)
+check single_solid(frame, cover, shaft, middle, drum, pawl, crank, grip, knob, pad)
+check fits_bed(frame, cover)
+check min_wall(frame) >= 1.6
+check min_wall(drum) >= 1.6
+check width(drum.cord_hole) >= 3
+
+// The ratchet holds: pushed back it stays, pushed the lifting way it turns
+check moves(shaft, load: 30 N at {x: cx + 9, y: 12, z: cz} toward +z, against: [frame, cover, pawl]) <= 1 mm
+check moves(pawl, against: [frame, cover, shaft]) <= 1 mm
+check gap(pawl, shaft, pose: "pawl=12,shaft=15") >= 0.5
+check gap(pawl, shaft, pose: "pawl=12,shaft=28") >= 0.5
+check bottom(grip) >= 25          // knuckles clear the table
+check gap(cord, frame) >= 10
+check assembly_order()
+
+// Strength: twice the 2 kg on the axle; the clamp done up hard; a 40 N hand on the crank; 150 N on the pawl
+fixed frame.clamp.side(-z) within x 0..62, z -1..1
+loadcase lift  { load 40 N on frame.axles toward -z }
+loadcase clamp_up { load 300 N on frame.nut.floor toward -z }
+fixed crank.socket
+fixed shaft.pinion
+fixed pawl.bore
+loadcase hand  { load 40 N at crank.pin toward +x
+                 load 40 N at shaft.drive toward -z
+                 torque 2.6 N*m on shaft.drive around +y }
+loadcase catch { load 150 N at {x: cx + 19 * ux, y: 51, z: cz + 19 * uz} on pawl toward [ -uz, 0, ux] }
+check safety_factor(frame) >= 2
+check safety_factor(crank) >= 2
+check safety_factor(shaft) >= 2
+check safety_factor(pawl) >= 2
+accept W0755 "slicer elephant-foot compensation 0.2 mm"

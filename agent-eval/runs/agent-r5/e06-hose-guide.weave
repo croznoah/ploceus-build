@@ -1,0 +1,71 @@
+design hose_guide "Ground-stake hose guide with a free-spinning roller"
+
+param hose_od = 26 in 17..27 @user "Outside diameter of the hose (19 mm bore hose is about 26)"
+param stake_l = 150 in 100..155 @user "Length in the ground"
+param axle_d = 20 in 18..24
+param spin_gap = 0.4 in 0.3..0.6 "Clearance per side between axle and roller"
+param waist_d = 44 in 40..60 "Roller diameter where the hose runs"
+
+let flat_y = -8                 // the stake prints lying on this plane
+let foot_t = 6
+let ring_z = foot_t + 1.5       // raised ring the roller runs on
+let roller_z = ring_z + 0.3
+let flank = 14                  // 45 degree flanks print without support
+let seat = 11
+let rim = 4
+let roller_h = seat + 2*flank + 2*rim
+let roller_top = roller_z + roller_h
+let lip_r = waist_d/2 + flank
+let mid_z = roller_z + roller_h/2
+let axle_top = roller_top + 6
+let cap_z = roller_top + 1
+let cap_top = axle_top + 5.5
+let run_r = waist_d/2 + hose_od/2 + 0.3
+
+part stake material PETG print: -y color "#3f4a3c" {
+  axle  = cylinder(d: axle_d, h: axle_top)
+  ring  = add cylinder(d: axle_d + 10, h: ring_z) at {x: 0, y: 0, z: 0}
+  foot  = add cylinder(d: 54, h: foot_t) at {x: 0, y: 0, z: 0}
+  blade = add polygon([-16, 1], [16, 1], [16, -stake_l + 45], [2, -stake_l], [-2, -stake_l], [-16, -stake_l + 45], h: 6) at {x: 0, y: flat_y + 6, z: 0} along -y
+  rib   = add polygon([flat_y + 1, 1], [14, 1], [14, -stake_l + 45], [flat_y + 5, -stake_l], [flat_y + 1, -stake_l], h: 7) at {x: -3.5, y: 0, z: 0} along +x
+  level = cut box(x: 80, y: 30, z: 400) at {x: 0, y: flat_y - 15, z: -200}
+  lead  = chamfer axle.top.edges 1
+  bore  = cut cylinder(d: 5.5, h: 40) at {x: 0, y: 0, z: cap_top - 28}
+  trap  = cut nut_trap(M5, side_load: +y, roof: 7.6) on axle.top at {x: 0, y: 0}
+}
+
+part roller material PETG color "#e07a2f" {
+  body = revolve(polygon([0, 0], [lip_r - 1.5, 0], [lip_r, 1.5], [lip_r, rim, 2], [waist_d/2, rim + flank, 6], [waist_d/2, rim + flank + seat, 6], [lip_r, roller_h - rim, 2], [lip_r, roller_h - 1.5], [lip_r - 1.5, roller_h], [0, roller_h])) at {x: 0, y: 0, z: roller_z}
+  bore = cut hole(d: axle_d + 2*spin_gap) on body.top through
+  ease = chamfer edges(body.bottom, bore) 0.8
+  ease2 = chamfer edges(body.top, bore) 0.8
+}
+
+part cap material PETG print: flipped color "#3f4a3c" {
+  body   = cylinder(d: 46, h: cap_top - cap_z) at {x: 0, y: 0, z: cap_z}
+  socket = cut cylinder(d: axle_d + 0.5, h: axle_top - cap_z) at {x: 0, y: 0, z: cap_z}
+  key    = add box(x: 16, y: 4, z: axle_top - cap_z + 1) at {x: 0, y: flat_y - 0.25 - 2, z: cap_z}
+  dome   = chamfer body.top.edges 2.5
+  screw  = cut hole(M5 countersunk) on body.top at {x: 0, y: 0} through
+}
+
+part hose reference color "#4f8f4a" {
+  tube = sweep(circle(d: hose_od), along: path([-130, -run_r, mid_z], [run_r, -run_r, mid_z], [run_r, 130, mid_z], r: run_r))
+}
+
+assembly {
+  roller hinge +z at {x: 0, y: 0, z: roller_z} on stake continuous "spins as the hose is pulled"
+}
+hardware M5x25 countersunk x1 at cap.screw nut: stake.trap "cap screw, stainless"
+
+// a 100 N (10 kg) hose tug, with the top 50 mm of soil taken as too loose to hold
+fixed stake.blade, stake.rib within z -150..-50
+load 100 N on stake.axle.side toward -y
+loadcase across { load 100 N on stake.axle.side toward -x }
+check safety_factor(stake) >= 2
+check single_solid(stake)
+check single_solid(roller)
+check single_solid(cap)
+check min_wall(roller) >= 1.6
+check min_wall(cap) >= 1.6
+check fits_bed(stake, bed: size(220, 220, 250))

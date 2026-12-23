@@ -1,0 +1,72 @@
+planter: Self-watering hexagonal herb planter, 130 mm wide: reservoir with a front filling spout, lift-out pot, soil foot
+built in 1015 ms, 3 parts, 1 error, 0 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 reservoir.lip (each with its fix under `problems` at the end)
+
+part reservoir (PETG): 126 x 127.799 x 138 mm (x -63..63, y -71.899..55.899, z 0..138), 158,513 mm³, 92 faces, keeps 399.3 ml of water standing after a rinse (49 mm deep), 1 hole or loop through
+  spout   loft polygon 6 points to polygon 6 points (ruled) h52   +62,401.4 mm³  [x -25..25, y -71.9..-34.9, z 0..52]
+  well    loft polygon 6 points to polygon 6 points (ruled) h48 at …     −39,144.1 mm³  [x -22.07..22.07, y -68.82..-37.9, z 5..52]
+  lip     fillet                                            not built yet (see problems)
+  shell   loft polygon 6 points to polygon 6 points to polygon 6 points (ruled) h138 at …    +1,294,239 mm³  [x -63..63, y -55.9..55.9, z 0..138]
+  tank    loft polygon 6 points to polygon 6 points to polygon 6 points to polygon 6 points to polygon 6 points (ruled) h136 at …    −1,156,630 mm³  [x -61.9..61.9, y -54.8..54.8, z 3..138]
+  window  polygon 6 points h11.5 at … along -y                −2,352.8 mm³  [x -10..10, y -51.6..-46.41, z 8..54.5]
+
+part pot (PETG): 130 x 115.799 x 89 mm (x -65..65, y -57.899..57.899, z 57..146), 99,093.6 mm³, 94 faces, 7 holes or loops through
+  body       loft polygon 6 points to polygon 6 points to polygon 6 points to polygon 6 points to polygon 6 points (ruled) h89    +763,387 mm³  [x -65..65, y -57.9..57.9, z 57..146]
+  soil       loft polygon 6 points to polygon 6 points to polygon 6 points to polygon 6 points (ruled) h87.4 at …      −660,588 mm³  [x -61.4..61.4, y -54.3..54.3, z 59.6..146]
+  seat_hole  cylinder d40.8 h10 at …                             −3,399.3 mm³  [x -20.4..20.4, y -20.4..20.4, z 57..59.6]
+  drains     cylinder d5 h10 x6                                    −306.3 mm³  [x -39.15..39.15, y -34.24..34.24, z 57..59.6]
+
+part foot (PETG): 49 x 49 x 59.6 mm (x -24.5..24.5, y -24.5..24.5, z 4.5..64.1), 15,747.6 mm³, 52 faces, 16 holes or loops through
+  cup     cylinder d40 h57.1 at …                              +71,754 mm³  [x -20..20, y -20..20, z 4.5..61.6]
+  flange  cone d40/49 h4.5 at …                               +4,509.4 mm³  [x -24.5..24.5, y -24.5..24.5, z 59.6..64.1]
+  bore    cylinder d36 h80 at …                              −58,629.7 mm³  [x -18..18, y -18..18, z 6.5..64.1]
+  slots   box 2.5x30x36 at … repeat … x10, turned about z        −1,801.3 mm³  [x -19.37..19.37, y -20..20, z 9.5..45.5]
+  weeps   cylinder d3 h6 x6                                      −84.8 mm³  [x -11.5..11.5, y -10.16..10.16, z 4.5..6.5]
+
+checks
+  pass  single_solid(reservoir)  [C0101]
+  pass  single_solid(pot)  [C0101]
+  pass  single_solid(foot)  [C0101]
+  pass  min_wall(reservoir) >= 1.6  (min_wall(reservoir) is 2.576 mm, between `shell.round(5)` and `tank.round(5)` near (-26.9, -53, 109.4))  [C0201]
+  pass  min_wall(pot) >= 1.6  (min_wall(pot) is 2.6 mm, between `body.bottom` and `soil.bottom` near (24.7, -44.1, 58.3))  [C0201]
+  pass  width(pot) == width  (width(pot) is 130 mm)  [C0204]
+  pass  water_held(reservoir) >= 250 ml  (water_held(reservoir) is 399303 mm³ (399.3 ml), up to 49 mm deep, within x -54.6..54.8, y -68.3..48.4, z 3..52)  [C0211]
+  pass  gap(foot, reservoir) >= 1  (gap(foot, reservoir) is 1.5 mm at the closest, near (20, 0, 3.8), between `foot.cup` and `reservoir.tank`)  [C0202]
+note[N0300] motion: `pot` slide along +z, 0..150 mm: moves freely, hits nothing; nothing stops it at 150 mm: it slides on past it, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not); stopped at 0 mm (`pot` meets `reservoir`)
+note[N0102] stands on the table (z 0) on: `reservoir.spout` within x -52.9..52.9, y -58.9..46.9; `reservoir.shell` within x -52.9..52.9, y -46.9..46.9
+note[N0202] bill of materials: make reservoir (201.3 g PETG, 158.5 cm³), pot (125.8 g PETG, 99.1 cm³), foot (20 g PETG, 15.7 cm³)
+note[N0110] gaps between parts: `reservoir` touches `pot` over x -61.9..61.9, y -54.8..54.8, z 136.5..138; `reservoir` to `foot` 1.5 mm at the closest, near (-10.7, 16.8, 3.8); `pot` to `foot` 0.28 mm at the closest, near (-20.3, 0, 59.7)
+note[N0604] print: `reservoir` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 126 x 127.8 x 138 mm, 7971.4 mm² on the bed; needs no support; bridges `window.side(4)` 4 mm (within the 15 mm it spans)
+note[N0604] print: `pot` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 130 x 115.8 x 89 mm, 5841.6 mm² on the bed; needs no support
+note[N0604] print: `foot` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 49 x 48.9 x 59.6 mm, 1210.8 mm² on the bed; needs no support; bridges `slots.opening[1]` 2.5 mm, `slots.opening[2]` 2.5 mm, `slots.opening[3]` 2.5 mm (within the 15 mm it spans)
+note[N0602] material: `reservoir` PETG 201.3 g solid, about 139.9 g printed, 45.8 m of filament; `pot` PETG 125.8 g solid, about 88.2 g printed, 28.89 m of filament; `foot` PETG 20 g solid, about 19.3 g printed, 6.32 m of filament; in all PETG 247.5 g, 81.01 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `reservoir`, `foot`; plate 2: `pot`); export writes one 3MF per plate
+note[N0702] water: `reservoir` holds 399.26 ml in 1 basin(s), 399.26 ml left after draining: basin 1 on `reservoir.tank.bottom`: 399.26 ml, 49 mm deep, lowest at (-9.6, -42.8, 3); overflows at (-53.7, 4.5, 52) off the part near (53.6, 18.6, 0) over `reservoir.shell.side(1)`; no drain: it holds it all (a drain hole at (-9.6, -42.8, 3) or a floor sloping to an edge empties it); most rain (98%) leaves underneath near … [more: --detail N0702]
+
+problems
+error[E0904] reservoir.lip: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-24.34, -53.90, 52.00), where spout.round(5) and spout.side(4) meet
+  --> design.weave:29:19
+   |  lip    = fillet edges(spout.top) 0.8
+   |                  ^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (0.6, 0.4, 0.25) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): spout.round(5) (spline), spout.side(4) (spline); at (-24.342, -53.9, 52)
+end: 1 error, 0 warnings; 8 checks pass; first error[E0904] reservoir.lip; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (0.6, 0.…; all of them, with fixes, under `problems` above
+planter: Self-watering hexagonal herb planter, 130 mm wide: reservoir with a front filling spout, lift-out pot, soil foot
+built in 1079 ms, 3 parts, 1 error, 0 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] reservoir.lip: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-24.34, -53.90, 52.00), where spout.round(5) and spout.side(4) meet
+  --> design.weave:29:19
+   |  lip    = fillet edges(spout.top) 0.8
+   |                  ^^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp (smaller sizes tried (0.6, 0.4, 0.25) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): spout.round(5) (spline), spout.side(4) (spline); at (-24.342, -53.9, 52)
+Form (advisory) reservoir: 158.5 cm³ solid, 7.1% of axis-aligned box, volume centroid 41% up, largest planar face 7973 mm². Approx. silhouette fill front/right/top 93/86/71%. Outline (the silhouette's shape): front fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes; right fills 94% of its hull, 0.92 wide per tall, 1 notch (left 5% of the hull, 16% deep), 0 holes; top fills 98% of its hull, 0.99 wide per tall, no notches, 0 holes.
+Form (advisory) pot: 99.1 cm³ solid, 7.4% of axis-aligned box, volume centroid 47% up, largest planar face 5836 mm². Approx. silhouette fill front/right/top 87/86/68%. Outline (the silhouette's shape): front fills 95% of its hull, 1.46 wide per tall, 2 notches (left 2% of the hull, 8% deep; right 2% of the hull, 8% deep), 0 holes; right fills 94% of its hull, 1.30 wide per tall, 2 notches (left 3% of the hull, 9% deep; right 3% of the hull, 9% deep), 0 holes; top fills 87% of its hull, 1.12 wide per tall, no notches, 1 hole.
+Form (advisory) foot: 15.7 cm³ solid, 11.0% of axis-aligned box, volume centroid 49% up, largest planar face 1214 mm². Approx. silhouette fill front/right/top 78/78/77%. Outline (the silhouette's shape): front fills 85% of its hull, 0.82 wide per tall, 2 notches (left 5% of the hull, 9% deep; right 5% of the hull, 9% deep), 3 holes; right fills 86% of its hull, 0.81 wide per tall, 2 notches (right 5% of the hull, 9% deep; left 4% of the hull, 9% deep), 2 holes; top fills 97% of its hull, 1.00 wide per tall, no notches, 6 holes.
+wrote a.png (1 view, drawn on the CPU in 541 ms)
+wrote b.png (1 view, drawn on the CPU in 217 ms)
+Form (advisory) reservoir: 158.5 cm³ solid, 7.1% of axis-aligned box, volume centroid 41% up, largest planar face 7973 mm². Approx. silhouette fill front/right/top 93/86/71%. Outline (the silhouette's shape): front fills 99% of its hull, 0.91 wide per tall, no notches, 0 holes; right fills 94% of its hull, 0.92 wide per tall, 1 notch (left 5% of the hull, 16% deep), 0 holes; top fills 98% of its hull, 0.99 wide per tall, no notches, 0 holes.
+Form (advisory) pot: 99.1 cm³ solid, 7.4% of axis-aligned box, volume centroid 47% up, largest planar face 5836 mm². Approx. silhouette fill front/right/top 87/86/68%. Outline (the silhouette's shape): front fills 95% of its hull, 1.46 wide per tall, 2 notches (left 2% of the hull, 8% deep; right 2% of the hull, 8% deep), 0 holes; right fills 94% of its hull, 1.30 wide per tall, 2 notches (left 3% of the hull, 9% deep; right 3% of the hull, 9% deep), 0 holes; top fills 87% of its hull, 1.12 wide per tall, no notches, 1 hole.
+Form (advisory) foot: 15.7 cm³ solid, 11.0% of axis-aligned box, volume centroid 49% up, largest planar face 1214 mm². Approx. silhouette fill front/right/top 78/78/77%. Outline (the silhouette's shape): front fills 85% of its hull, 0.82 wide per tall, 2 notches (left 5% of the hull, 9% deep; right 5% of the hull, 9% deep), 3 holes; right fills 86% of its hull, 0.81 wide per tall, 2 notches (right 5% of the hull, 9% deep; left 4% of the hull, 9% deep), 2 holes; top fills 97% of its hull, 1.00 wide per tall, no notches, 6 holes.
+wrote c.png (3 views, drawn on the CPU in 145 ms)

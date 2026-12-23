@@ -1,0 +1,53 @@
+3:description: Custom 2D outlines in Ploceus - `polygon([x, y], ...)` with rounded corners, `stroke([x, y], ..., w: 5)` for a bent strip of one width (hooks, clips, S and U shapes), extruded into prisms or cut as pockets, side outlines (stands, wedges, ramps, brackets drawn from the side), and `revolve(...)` for turned parts (shafts, knobs, pulleys, grooves), and constrained sketches (`sketch name { … }`: points placed by lengths, angles, horizontal/vertical instead of computed coordinates). Load when no built-in shape fits, or for anything round in profile.
+8:`polygon(p1, p2, …, h: )` is a prism with any straight-sided outline. Each point is `[x, y]`; write `[x, y, r]` to round that corner with radius `r`, or `r:` to round every corner.
+11:// An L-shaped bracket, 20 mm long, inside corner rounded 3 mm, outside corners 1 mm.
+12:bracket = polygon([0, 0], [40, 0], [40, 5], [5, 5, 3], [5, 30], [0, 30], h: 20, r: 1)
+17:- The outline must not cross itself, and each corner radius must fit on its two segments. Points can go either way round. A list works too: `polygon(pts, h: 5)` with `let pts = [[0, 0], [10, 0], [0, 10]]`.
+18:- Name a point to name its faces: `polygon([0, 0], toe: [40, 0], [40, 8], …)` makes the side from it `side(toe)` (and a rounded corner there `round(toe)`). A named face stays the same face when points are added before it later; `side(i)` numbers still work. A sketch's points are named already (`body.side(b)` is the side from its point `b`).
+19:- Faces: `top`, `bottom`, and `side(i)`, the face swept by the segment from point i to point i + 1 (counted from 1; the last segment closes back to point 1). A rounded corner at point i is `round(i)`. A `side(i)` face takes features like any side face: a shape's first size runs along it, its second up, `h` out of it (`add box(6, 2, h: 1) on body.side(2)` on the segment from [40, 0] to [40, 10] lands at x 40..41, y 2..8).
+27:s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 54], w: 6, r: 12, h: 10, round: true)
+30:- `r:` is the bend radius at the middle of the line, for every bend; `[x, y, r]` sets one. A U-turn is two square bends with `r:` half the distance between the legs. `round: true` puts half a disc round each end point: the shape reaches `w`/2 past it, so an eye for a pin is a hole at the end point.
+75:  outline(a, b, c, round(d, 5), e)
+82:Constraints: `horizontal(a, b)`, `vertical(a, b)`, `length(a, b, 40)`, `dx(a, b, 25)` / `dy(a, b, 25)` (b is that far from a along x / y), `angle(a, b, 30)`, `parallel(a, b, c, d)`, `perpendicular(a, b, c, d)`, `equal(a, b, c, d)` (same length), `midpoint(m, a, b)`, `on_line(p, a, b)`, `symmetric(a, b)` (mirror images across the y axis; `about: x` for the x axis), `fix(a)` or `fix(a, 10, 20)`. `outline(…)` lists the points in order round the shape; `round(p, r)` rounds that corner.
+97:- Faces are `side(i)` and `round(i)` as for polygon, one per segment (segments on the axis make no face). The flat end at the very top is also `top`, the one at the very bottom `bottom`. Look other faces up in the digest or the error fix line, which lists them.
+111:- A ring or bent bar is a revolved circle away from the axis: `polygon([13, -6, 6], [25, -6, 6], [25, 6, 6], [13, 6, 6])` is a 12 mm round bar (a square with corners rounded by half its side) bent round a 19 mm radius. A C-shaped mug handle on the +x side, ends joining the wall:
+121:- Not yet: outlines that end in a sharp point on the axis, arcs other than corner roundings, holes in outlines. Use a small flat on the axis instead of a point. For a ball end or a rounded cap, end the outline flat and add `dome(d: …)` or `sphere(d: …)` on that end face (see `ploceus-shapes`).
+built in 0 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 ], E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `]` to close the list, found `:`
+  --> design.weave:33:71
+   |  outline = intersect polygon([-sx, -reach], [sx, -reach], [sx, -28, r: 12], [cx, front, r: 14], [cx, back, r: 14], [-cx, back, r: 14], [-cx, front, r: 14], [-sx, -28, r: 12], h: 60)
+   |                                                                      ^
+   = fix: a point with a name goes straight in the shape's brackets, not in a list: `polygon([0, 0], right: [19, 0], [19, 4], h: 5)`
+error[E0101] expected `]` to close the list, found `:`
+  --> design.weave:34:51
+   |  rimwall = add stroke([-sx, -reach], [-sx, -28, r: 12], [-cx, front, r: 14], [-cx, back, r: 14], [cx, back, r: 14], [cx, front, r: 14], [sx, -28, r: 12], [sx, -reach], w: wall, h: rim) at {x: 0, y: 0, z: 0}
+   |                                                  ^
+   = fix: a point with a name goes straight in the shape's brackets, not in a list: `polygon([0, 0], right: [19, 0], [19, 4], h: 5)`
+error[E0101] expected `=` after the feature name, found `[`
+  --> design.weave:39:8
+   |  rib[i] = add polygon([front - 3, 2], [back - 6, 2], [back - 6, rib_top], [front + 3, rib_top], [front + 1.5, rib_top + 5], [front - 3, rib_top + 5], h: 3) at {x: i*13 - 1.5, y: 0, z: 0} along +x
+   |     ^
+   = fix: every feature line is `rib = <shape or operation> …`
+end: 3 errors, 0 warnings; first error[E0101] ]; fix: a point with a name goes straight in the shape's brackets, not in a list: `polygon([0, 0], right: [19, 0], [19, 4], h: 5)`; all of them, with fixes, under `problems` above
+built in 1 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0101] expected `]` to close the list, found `:`
+  --> design.weave:33:71
+   |  outline = intersect polygon([-sx, -reach], [sx, -reach], [sx, -28, r: 12], [cx, front, r: 14], [cx, back, r: 14], [-cx, back, r: 14], [-cx, front, r: 14], [-sx, -28, r: 12], h: 60)
+   |                                                                      ^
+   = fix: a point with a name goes straight in the shape's brackets, not in a list: `polygon([0, 0], right: [19, 0], [19, 4], h: 5)`
+error[E0101] expected `]` to close the list, found `:`
+  --> design.weave:34:51
+   |  rimwall = add stroke([-sx, -reach], [-sx, -28, r: 12], [-cx, front, r: 14], [-cx, back, r: 14], [cx, back, r: 14], [cx, front, r: 14], [sx, -28, r: 12], [sx, -reach], w: wall, h: rim) at {x: 0, y: 0, z: 0}
+   |                                                  ^
+   = fix: a point with a name goes straight in the shape's brackets, not in a list: `polygon([0, 0], right: [19, 0], [19, 4], h: 5)`
+error[E0101] expected `=` after the feature name, found `[`
+  --> design.weave:39:8
+   |  rib[i] = add polygon([front - 3, 2], [back - 6, 2], [back - 6, rib_top], [front + 3, rib_top], [front + 1.5, rib_top + 5], [front - 3, rib_top + 5], h: 3) at {x: i*13 - 1.5, y: 0, z: 0} along +x
+   |     ^
+   = fix: every feature line is `rib = <shape or operation> …`
+no such part (or it did not build)

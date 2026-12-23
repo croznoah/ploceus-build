@@ -428,8 +428,9 @@ fn screws_into_captive_nuts() {
     // Lid top at 15; the nut (2.4 + 0.3) sits under 4 of roof: middle at 8 - 1.35 = 6.65.
     let n = note(&m, "hardware: M3x12 socket screws into captive nuts in `base.trap`");
     assert!(n.contains("8.4 mm below") && n.contains("2.5 mm beyond"), "{n}");
-    // The base's hole is screwed from the lid's side: no driver comes to it.
-    assert!(m.notes.iter().any(|n| n.contains("through `base.hole`") && n.contains("driven through `lid.screw`")), "{:?}", m.notes);
+    // Its line says what it holds in: neither hole it goes through is told where it first bites,
+    // and the base's hole, screwed from the lid's side, has no driver coming to it.
+    assert!(!m.notes.iter().any(|n| n.contains("first bite")), "{:?}", m.notes);
     assert!(!m.notes.iter().any(|n| n.contains("DRIVER BLOCKED")), "{:?}", m.notes);
     let short = NUT_SRC.replace("M3x12", "M3x8");
     let m = evaluate(&short);

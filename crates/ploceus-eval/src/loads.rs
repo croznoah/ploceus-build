@@ -70,6 +70,8 @@ pub struct Load {
     /// `load 1.2 mm on clip.lip toward +x`: pushed until it has moved this far (mm). The force
     /// that takes, `magnitude`, is worked out before the case is solved (`sim::settle`).
     pub moved: Option<f64>,
+    /// Its amount has no unit (`load catch on …`, `catch` a plain number): read as N, MPa or N·mm.
+    pub bare: bool,
     /// The line as written.
     pub text: String,
     pub span: Span,
@@ -546,6 +548,11 @@ fn direction(v: &Value) -> Option<Vec3> {
             v3(g("x"), g("y"), g("z"))
         }
         Value::Point(p) => *p,
+        // `toward [0, 1, -1]`, as after `along` and `slide`.
+        Value::List(v) => match v.as_slice() {
+            [Value::Num(x, _), Value::Num(y, _), Value::Num(z, _)] => v3(*x, *y, *z),
+            _ => return None,
+        },
         _ => return None,
     };
     (d.length() > 1e-12).then(|| d.normalized())
@@ -825,6 +832,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             if moved.is_some_and(|x| x <= 0.0) {
                 return Err(vec![Diag::error("E0640", "how far a load pushes is more than 0 mm", value.span).fix("turn it round with `toward` instead of a minus sign")]);
             }
+            let bare = matches!(v, Value::Num(_, None));
             let v = if moved.is_some() { Value::Num(1.0, Some(Dim::FORCE)) } else { v };
             let (mag, is_mass) = magnitude(kind, &v).map_err(|m| vec![Diag::error("E0640", m, value.span).fix(match kind {
                 "pressure" => "e.g. `pressure 0.2 MPa on tank.inside`",
@@ -899,7 +907,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 "torque" => LoadKind::Torque,
                 _ => LoadKind::Force,
             };
-            Ok(Resolved::Load(Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, moved, text, span: l.span }))
+            Ok(Resolved::Load(Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, moved, bare, text, span: l.span }))
         }
     }
 }
@@ -934,7 +942,8 @@ pub fn digest_lines(m: &crate::Model) -> String {
                 }
                 LoadKind::Torque => format!("torque {} {on} around {} on `{}`", show(l.magnitude, Dim::TORQUE), dir_text(l.direction), l.part),
             };
-            lines.push(what);
+            let read = if l.bare { format!(" (no unit in `{}`: read as {})", l.text, match l.kind { LoadKind::Force => "N", LoadKind::Pressure => "MPa", LoadKind::Torque => "N*mm" }) } else { String::new() };
+            lines.push(what + &read);
         }
         for s in &c.supports {
             lines.push(format!("{} {} on `{}` ({} mm², {} face{}, facing {})", if s.pushes { "rests on" } else { "fixed" }, s.what, s.part, thousands(s.faces.area), s.faces.names.len(), if s.faces.names.len() == 1 { "" } else { "s" }, if s.faces.normal.length() > 0.5 { dir_text(s.faces.normal) } else { "several ways".into() }));

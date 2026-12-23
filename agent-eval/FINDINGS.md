@@ -903,3 +903,18 @@ What it turned up, now fixed (`agent_wishes.rs`):
 - Misleading: "stopped at -20°" for a stop met well past the end of the range; "it needs a tapped hole" at a tapped hole; "goes into nothing" for the screws of a design with one part; standing water in a spacer's bore; "the cutter misses the body" without saying where either is; "stands out" (from the wall) taken for a look; a smaller fillet offered last.
 
 Left: snap-on clips and detents have no check of their own (push-on force, how it clicks); a jar thread with 45 degree flanks; servo horns in the catalogue; isolation of vibration; the play of a wobbling hinge.
+
+## Agent round r5 (agent-r5, Opus 5.6 medium, 2026-12-23): 14/14 pass
+
+New prompts from shelf pins to a 1:12 winch, an iris box and a follow focus; judged by eye, every designer interviewed. Mean 289 s, $11.93 ($0.85 each), slower than r4 because of strength checks without an answer: about half of the versions of the bike hook had none, and its designer kept changing the shape to get one.
+
+What it turned up, now fixed (`agent_wishes.rs`, `mesh_tidy.rs`):
+
+- Wrong solid, silent: a cut on some slanted faces came out mirrored against the same `add`; a free-standing `cut revolve(angle:)` turned the other way from the docs.
+- No answer: rounds that run out to nothing (two fillets meeting at zero width) made the stress mesh double its triangles every round. The surface is now tidied before meshing (slivers merged, zero-width horns blunted by at most 0.15 mm, for the analysis only) and a mesh that runs away is stopped early. Every `fine: true` version of the hook answers in 8 to 19 s (20 to 88 s or never before).
+- Wrong answers: a stress peak just outside a clamp's patch failed parts that hold (0.31 where the part's own is 1.93); `deflection(at:)` off the part passed on the part's largest movement; `is 2 mm` failing `<= 2 mm`.
+- Refused, though it was meant to work: `[x, y, r: 3]`, `.15`, `ceil`, `floor`, `toward [0, 1, -1]`, a load line indented deeper, `for i in 1..3: rib[i] = …`, `ignore` of a feature made in a loop.
+- Not to be seen: screws and nuts were missing from the pictures, so designers worked out by hand whether a bolt reaches its nut. `render` now draws them.
+- Said twice or against itself: "first bite into …" for a screw whose nut is named on the next line; the same line for five trays alike.
+
+Left: a check for ratchets and pawls, and for how hard a clip goes on and comes off; a bolt's whole stack in one line; a moulded pin as a joint's stop; a named outline and one's own functions; a tilted working frame; a warning when a cut breaks through a wall it was not aimed at.

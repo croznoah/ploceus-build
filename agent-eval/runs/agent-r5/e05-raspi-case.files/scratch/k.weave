@@ -1,0 +1,4 @@
+design t "t"
+part board reference { body = std.raspberry_pi_4b(pcb_t: 1.4) at {x: 0, y: 0, z: 6} }
+part fan reference { body = std.fan("30x6.5") at {x: 0, y: 0, z: 40} }
+check material(steel).conductivity <= 0

@@ -1,0 +1,65 @@
+bike_hook: Wall hook that hangs a 14 kg bike by its front wheel
+built in 2129 ms, 2 parts, 1 error, 0 warnings; 2 of 3 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0341 hook.arm (each with its fix under `problems` at the end)
+
+part hook (PETG): 138 x 132 x 150 mm (x -92..46, y -132..0, z 0..150), 462,831 mm³, 37 faces, 2 SEPARATE SOLIDS (not joined), 4 holes or loops through
+  plate  polygon 4 points h12 at … along -y                  +225,790 mm³  [x -92..34, y -12..0, z 0..150]
+  arm    polygon(…, …, …, …, …, …, …, …, h: bar_h)                  FAILED (see problems)
+  tip    polygon 4 points h42 at …                          +26,042.8 mm³  [x 30..46, y -132..-90, z 0..42]
+  rib    polygon 5 points h28 at … along +x                  +213,360 mm³  [x -58..-30, y -98..-12, z 0..142]
+  seat   fillet                                            skipped: uses `arm`, which failed
+  soft   fillet 3 on 7 edges                                   −193.8 mm³
+  holes  hole d6.5 csk d13 on plate.top (facing -y) through x4, screw heads on the -y side, screws pointing +y      −2,168 mm³  [x -82.5..20.5, y -12..0, z 13.5..140.5]
+
+part wheel (reference): 45 x 708 x 708 mm (x -22.5..22.5, y -720.5..-12.5, z -456.5..251.5), 5,579,515 mm³, 4 faces, 1 hole or loop through
+  tyre    cylinder d708 h45 at … along +x    +17,716,132 mm³  [x -22.5..22.5, y -720.5..-12.5, z -456.5..251.5]
+  inside  cylinder d586 h47 at … along +x    −12,136,616 mm³  [x -22.5..22.5, y -659.5..-73.5, z -395.5..190.5]
+
+checks
+  FAIL  safety_factor(hook) >= 3  (safety_factor(hook) is 0.0127 at most, in case bump_right (the section through (-31.3, -97.3, 1.1) (3.28 x 5.03 mm, 8.24 mm²) carries all the load past it to the supports: 2856 MPa at (-30, -95.9, 0) by beam bending, so its peak stress is at least that (safety factor at most 0.0127)) [bound at one section; it is held in part by something that only pushes (`rests`); and FEA did not run: FEA's solver did not converge on the first mesh (100,945 tetrahedra, residual 1.0e0), so it has no reliable answer]; fix: make the section through (-31.3, -97.3, 1.1) deeper in the direction it bends (stress goes as 1/depth²) or wider, or shorten the reach from it to the load)  [C0303]
+  skip  deflection(hook) <= 2 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA's solver did not converge on the first mesh (100,945 tetrahedra, residual 1.0e0), so it has no reliable answer)  [C0301]
+  FAIL  single_solid(hook)  (hook has 2 solids)  [C0101]
+note[N0202] bill of materials: make hook (587.8 g PETG, 462.8 cm³); not made here (reference) wheel
+note[N0111] sharp outside edges running into the rounds on `hook`: 1 (1 along z [x 30, y -132, z 0..39])
+note[N0110] gaps between parts: `hook` to `wheel` 7.5 mm at the closest, near (26.3, -97, 39)
+note[N0604] print: `hook` lies on its -z side as modelled: 138 x 132 x 150 mm, 4538.8 mm² on the bed; needs no support; the load paths from `hook.holes`, `hook.plate.bottom` to `hook.tip.side(4)` run along the layers (the strong way)
+note[N0602] material: `hook` PETG 587.8 g solid, about 154.2 g printed, 50.48 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `hook` case bump_right: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (-31.3, -97.3, 1.1) (3.28 x 5.03 mm, 8.24 mm²) carries all the load past it to the supports: 2856 MPa at (-30, -95.9, 0) by beam bending, so its peak stress is at least that (safety factor at most 0.0127); FEA runs when a check reads it (`check stress(hook) <= … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case hanging: 0 loads, 2 supports
+    fixed hook.holes on `hook` (1,277.8 mm², 8 faces, facing -y)
+    rests on hook.plate.bottom on `hook` (18,683.1 mm², 1 face, facing +y)
+  case shock: 0 loads, 2 supports
+    fixed hook.holes on `hook` (1,277.8 mm², 8 faces, facing -y)
+    rests on hook.plate.bottom on `hook` (18,683.1 mm², 1 face, facing +y)
+  case bump_right: 1 load, 2 supports; the loads add up to 300 N toward +x
+    force 300 N over hook.tip.side(4) (1,365 mm², 1 face) toward +x on `hook`
+    fixed hook.holes on `hook` (1,277.8 mm², 8 faces, facing -y)
+    rests on hook.plate.bottom on `hook` (18,683.1 mm², 1 face, facing +y)
+  case bump_left: 0 loads, 2 supports
+    fixed hook.holes on `hook` (1,277.8 mm², 8 faces, facing -y)
+    rests on hook.plate.bottom on `hook` (18,683.1 mm², 1 face, facing +y)
+
+problems
+error[E0341] hook.arm: the corner radii at points 5 and 6 do not fit on the 12 mm segment between them
+  --> design.weave:26:13
+   |  arm = add polygon([-xo, -1], [-xo, -ye, 30], [xt, -ye, 12], [xt, -(yb - lip), 7], [xi, -(yb - lip), 7], [xi, -yb, 8], [-xi, -yb, 14], [-xi, -1], h: bar_h) at {x: 0, y: 0, z: 0}
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+   = downstream: skipped `hook.seat`; everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; 2 of 3 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0341] hook.arm; fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / …; all of them, with fixes, under `problems` above
+bike_hook: Wall hook that hangs a 14 kg bike by its front wheel
+built in 2296 ms, 2 parts, 1 error, 0 warnings; 2 of 3 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(hook) >= 3  (safety_factor(hook) is 0.0127 at most, in case bump_right (the section through (-31.3, -97.3, 1.1) (3.28 x 5.03 mm, 8.24 mm²) carries all the load past it to the supports: 2856 MPa at (-30, -95.9, 0) by beam bending, so its peak stress is at least that (safety factor at most 0.0127)) [bound at one section; it is held in part by something that only pushes (`rests`); and FEA did not run: FEA's solver did not converge on the first mesh (100,945 tetrahedra, residual 1.0e0), so it has no reliable answer]; fix: make the section through (-31.3, -97.3, 1.1) deeper in the direction it bends (stress goes as 1/depth²) or wider, or shorten the reach from it to the load)  [C0303]
+  FAIL  single_solid(hook)  (hook has 2 solids)  [C0101]
+error[E0341] hook.arm: the corner radii at points 5 and 6 do not fit on the 12 mm segment between them
+  --> design.weave:26:13
+   |  arm = add polygon([-xo, -1], [-xo, -ye, 30], [xt, -ye, 12], [xt, -(yb - lip), 7], [xi, -(yb - lip), 7], [xi, -yb, 8], [-xi, -yb, 14], [-xi, -1], h: bar_h) at {x: 0, y: 0, z: 0}
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+   = downstream: skipped `hook.seat`; everything else was built, so fixing this line is the whole fix for them
+wrote a.png (4 views, drawn on the CPU in 31 ms)
+wrote b.png (2 views, drawn on the CPU in 40 ms)

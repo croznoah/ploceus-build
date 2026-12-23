@@ -1,0 +1,32 @@
+design shelf_pins "Four L-shaped shelf pins, 5 mm peg"
+
+param peg_d = 5 in 4.6..5.2      // go to 4.8 if the bookcase holes are tight
+param peg_l = 9 in 6..15         // depth into the bookcase side
+param wide = 14 in 10..20
+param ledge = 10 in 8..20       // how far the rest reaches under the shelf
+param leg = 14 in 10..25         // height of the leg against the bookcase side
+param t = 3 in 2.4..5
+let flat = 0.4                   // flat on top of the peg, level with the rest
+let pitch = wide + 8
+
+// As used: bookcase side is the plane x=0, the peg goes in toward -x, the shelf lies on top.
+// Printed upside down, on the shelf face, so the layers run along the peg.
+for i in 1..4 {
+  part pin[i] material PETG print: flipped {
+    rest = box(x: ledge, y: wide, z: t) at {x: ledge/2, y: (i - 2.5)*pitch, z: leg - t}
+    back = add box(x: t, y: wide, z: leg) at {x: t/2, y: (i - 2.5)*pitch, z: 0}
+    rib  = add polygon([t - 0.5, leg - t + 0.5], [t - 0.5, 3], [ledge - 2, leg - t + 0.5], h: 3) at {x: 0, y: (i - 2.5)*pitch + 1.5, z: 0} along -y
+    peg  = add cylinder(d: peg_d, h: peg_l + 1) at {x: 1, y: (i - 2.5)*pitch, z: leg - peg_d/2 + flat} along -x
+    level = cut box(x: peg_l + 4, y: wide, z: 3) at {x: -peg_l/2, y: (i - 2.5)*pitch, z: leg}
+    lead = chamfer edges(peg.top) 0.6
+  }
+}
+
+// 5 kg on each pin = 20 kg on the shelf, spread evenly
+fixed pin[1].peg
+rests pin[1].back.side(-x)
+load 5 kg on pin[1].rest.top
+check safety_factor(pin[1]) >= 2
+check deflection(pin[1]) <= 0.5 mm
+for i in 1..4 { check single_solid(pin[i]) }
+check min_wall(pin[1]) >= 2.4

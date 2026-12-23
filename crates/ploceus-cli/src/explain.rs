@@ -305,7 +305,7 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     // Pictures.
     if !a.has("--no-render") && !bodies.is_empty() {
-        let mut parts: Vec<crate::view::Part> = bodies.iter().zip(&names).map(|(b, n)| crate::view::Part { name: n.as_str(), body: b, reference: false, color: None }).collect();
+        let mut parts: Vec<crate::view::Part> = bodies.iter().zip(&names).map(|(b, n)| crate::view::Part { name: n.as_str(), body: b, reference: false, color: None, bought: false }).collect();
         // The failure point: a small cube centred on it (drawn grey like the faces not
         // involved, so it shows against the orange ones).
         let marker = point.and_then(|p| {
@@ -313,7 +313,7 @@ pub fn run(args: &[String]) -> ExitCode {
             ploceus_kernel::extrude(&ploceus_geom::Frame::WORLD.offset(p - v3(0.0, 0.0, s / 2.0)), &ploceus_kernel::Profile::rect(s, s), s, &ploceus_kernel::ExtrudeNames::new("failure_point")).ok()
         });
         if let Some(m) = &marker {
-            parts.push(crate::view::Part { name: "failure point", body: m, reference: false, color: None });
+            parts.push(crate::view::Part { name: "failure point", body: m, reference: false, color: None, bought: false });
         }
         let highlight: Vec<String> = hot.iter().map(|(k, f)| format!("{}#{}", names[*k], f.0)).collect();
         let header = format!("EXPLAIN {} {}: {}   ORANGE: FACES INVOLVED, GREY CUBE: THE FAILURE POINT", feat_path.to_uppercase(), diag.code, call.map_or("EVALUATOR REFUSAL, THE PART BEFORE IT".to_string(), |c| format!("{} OPERANDS {}", c.name().to_uppercase(), names.join(", ").to_uppercase())));

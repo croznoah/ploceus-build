@@ -1,0 +1,82 @@
+design owl_bookend "Owl bookend, 150 mm tall, held down by the books standing on its tongue"
+
+param total_h = 150 in 145..160      // to the tips of the ear tufts
+param depth_y = 92 in 84..110        // front to back
+param tongue_l = 98 in 70..130      // reaches under the books
+param tongue_t = 2.4 in 2..4
+param plate_t = 5 in 4..8
+param base_h = 9.1 in 6..14
+
+let cx = -52                         // middle of the owl; the books touch x = 0
+let base_w = 107
+// belly and head are ellipsoids: half sizes and heights of their middles
+let ba = 43
+let bb = 35
+let bc = 60
+let bz = base_h + 43
+let ha = 41
+let hb = 32
+let hc = 33
+let hz = total_h - 41
+let eye_x = 17.5
+let eye_z = hz + 2
+
+part owl material PLA print: -z color "#b98a5a" {
+  plinth = rounded_box(base_w, depth_y, h: base_h, r: 14) at {x: -base_w/2, y: 0, z: 0}
+  belly  = add ellipsoid(2*ba, 2*bb, h: 2*bc) at {x: cx, y: 0, z: bz}
+  head   = add ellipsoid(2*ha, 2*hb, h: 2*hc) at {x: cx, y: 0, z: hz}
+  ruff   = add ellipsoid(80, 73, h: 60) at {x: cx, y: 0, z: bz + 29}   // fills the neck and carries the eye discs
+  under  = cut box(300, 300, h: 100) at {x: cx, y: 0, z: -100}
+  ears   = add loft(ellipse(27, 22), ellipse(17, 14), ellipse(4, 4), at: [[cx - 24, 0, hz + 12], [cx - 28, -1, hz + 27], [cx - 33, -3, total_h]]) at {x: 0, y: 0, z: 0}
+  ears_r = add loft(ellipse(27, 22), ellipse(17, 14), ellipse(4, 4), at: [[cx + 24, 0, hz + 12], [cx + 28, -1, hz + 27], [cx + 33, -3, total_h]]) at {x: 0, y: 0, z: 0}
+
+  // folded wings: three layers of feathers down each side
+  wing3  = add ellipsoid(20, 46, h: 88) at {x: cx - 37, y: 3, z: bz - 1}, {x: cx + 37, y: 3, z: bz - 1}
+  wing2  = add ellipsoid(23, 50, h: 70) at {x: cx - 38, y: 1, z: bz + 10}, {x: cx + 38, y: 1, z: bz + 10}
+  wing1  = add ellipsoid(25, 53, h: 48) at {x: cx - 38, y: 0, z: bz + 22}, {x: cx + 38, y: 0, z: bz + 22}
+
+  // breast feathers, on the belly's surface
+  for r in 0..3 {
+    let n = [3, 4, 3, 2][r + 1]
+    let sink = [1.6, 1.6, 2, 3][r + 1]
+    let fz = bz + 14 - 13 * r
+    plume[r] = add ellipsoid(11, 9, h: 17) at [for k in 0..n-1: {x: cx + (k - (n - 1)/2) * 12.5, y: -bb * sqrt(1 - (((k - (n - 1)/2) * 12.5)/ba)*(((k - (n - 1)/2) * 12.5)/ba) - ((fz - bz)/bc)*((fz - bz)/bc))+ sink, z: fz}]
+  }
+
+  // face
+  disc   = add cone(d1: 48, d2: 37, h: 26) at {x: cx - eye_x, y: -8, z: eye_z}, {x: cx + eye_x, y: -8, z: eye_z} along -y
+  bowl   = cut cone(d1: 27.5, d2: 37.5, h: 5) at {x: cx - eye_x, y: -31.5, z: eye_z}, {x: cx + eye_x, y: -31.5, z: eye_z} along -y
+  iris   = add ellipsoid(26, 12, h: 26) at {x: cx - eye_x, y: -31, z: eye_z}, {x: cx + eye_x, y: -31, z: eye_z}
+  pupil  = cut cone(d1: 13, d2: 23, h: 5) at {x: cx - eye_x + 1.5, y: -34.5, z: eye_z}, {x: cx + eye_x - 1.5, y: -34.5, z: eye_z} along -y
+  glint  = add cylinder(d: 4.5, h: 3) at {x: cx - eye_x + 3.5, y: -33.5, z: eye_z + 3}, {x: cx + eye_x - 0.5, y: -33.5, z: eye_z + 3} along -y
+  beak   = add ellipsoid(14, 18, h: 26) at {x: cx, y: -32, z: eye_z - 11}
+
+  // upright and the tongue the books stand on
+  toes   = add ellipsoid(9, 22, h: 13) at [for s in [-1, 1], t in [-1, 0, 1]: {x: cx + s*16 + t*8, y: -30, z: base_h + 2}]
+  upright = add polygon([-depth_y/2, 0], [depth_y/2, 0], [depth_y/2, 112, 26], [-depth_y/2, 112, 26], h: plate_t) at {x: -plate_t, y: 0, z: 0} along +x
+  rib    = add box(24, 22, h: base_h + 80) at {x: -12, y: 1, z: 0}   // hidden in the wing, stiffens the upright
+  tongue = add rounded_box(tongue_l + 30, depth_y, h: tongue_t, r: 10) at {x: tongue_l/2 - 15, y: 0, z: 0}
+  lead   = chamfer edges(tongue.top, tongue.side(+x)) 1.2
+}
+
+// four paperbacks standing on the tongue, 180 g or so each
+for i in 1..4 {
+  part book[i] reference {
+    block = box(22, 108, h: 178) at {x: 11.1 + (i - 1) * 22.1, y: 6, z: tongue_t}
+  }
+}
+
+fixed owl.plinth.bottom
+fixed owl.tongue.bottom
+loadcase books_lean { load 30 N on owl.upright.top within z 80..112 toward -x }
+check safety_factor(owl, ignore: [belly, under, head, plume[0], plume[1], plume[2], plume[3], ears, ears_r, toes, iris, pupil, glint, beak, wing1, wing2, wing3, disc, bowl, ruff]) >= 2
+check deflection(owl, ignore: [belly, under, head, plume[0], plume[1], plume[2], plume[3], ears, ears_r, toes, iris, pupil, glint, beak, wing1, wing2, wing3, disc, bowl, ruff]) <= 1 mm
+check single_solid(owl)
+check height(owl) >= 148
+check height(owl) <= 152
+check tip_angle(owl) >= 15 deg
+check mass(owl) >= 600 g            // solid on purpose: weight helps it stay put
+check fits_bed(owl, bed: size(220, 220, 250))
+check looks("an owl from the front: two big round eyes, beak, ear tufts, wings folded at its sides, feathered breast", seen: "front: two ringed domed eyes with sunk pupils filling the head, an oval beak between them, two pointed tufts on top, a three-step wing down each side, four rows of oval feathers on the belly, toes on the base; side: layered wing against a rounded upright")
+accept W0750 owl "the listed spots sit on the solid base (probed inside); the sampler catches the base's top layer"
+accept W0751 owl "small removable supports under the two eye rings; keeping the round eyes"

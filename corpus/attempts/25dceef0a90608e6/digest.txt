@@ -1,0 +1,41 @@
+checks
+  FAIL  temperature(board) <= 80 degC  (temperature is 368.5 °C at (-12.3, 5, 9.7) (mean 54.3 °C) with `heat 4 W on board.chip.top`, `heat 2 W in board`, in a 30 °C room [tier: steady conduction on 31832 cells of 1.29 mm (cached by geometry and heat); assumes `board`, `sd_card`, `fan` conduct like a circuit board (0.3 W/m/K), air inside `case` at 33.6 °C from the airflow network, faces inside losing 20 W/m²K to it (convection and radiation)])  [C0400]
+  FAIL  gap(fan, board) >= 8  (gap(fan, board) is 4.278 mm at the closest, near (-0.3, 20.7, 18.1), between `fan.body` and `board.gpio`)  [C0202]
+  FAIL  min_wall(lid) >= 1.6  (min_wall(lid) is 1.271 mm, between `ring_o.outside` and `fan_s.bore[1]` near (-23.6, -5.8, 30.3))  [C0201]
+note[N0200] screws: M2.5 through `case.screws` x4 first bite into `lid` 7.9 mm below the hole's face (through 2.4 mm of `case`, then a 5.5 mm gap)
+note[N0200] screws: M3 through `lid.fan_s` x4 first bite into `board` 24.4 mm below the hole's face (through 2.4 mm of `lid`, then a 22 mm gap)
+note[N0303] drops: `fan`, let go where it is modelled, does not stay: it moves 9.6 mm and comes to rest on `board.chip` with its centre at (-13.3, 4.5, 15), after touching `lid.plate`
+note[N0201] hardware: 4x M2.5x12 pan at `case.screws`: 12 mm long from its seat, 2.4 mm down; thread 6.5 mm into `lid`
+note[N0201] hardware: 4x M3x16 pan at `lid.fan_s`: 16 mm long from its seat, 0.4 mm down; bites into nothing in the design
+note[N0201] hardware: 4x M3 nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make case (31.4 g PETG, 24.8 cm³), lid (18.9 g PETG, 14.9 cm³); buy 4x M2.5x12 pan (case, from below through the board into the … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `case`: 2 (2 along z [x -45.1, y 8, z 0.5..8.8] [x -45.1, y -8, z 0.5..8.8])
+note[N0110] gaps between parts: `board` touches `case` in 4 places: [x -42.2..-35.8, y -27.7..-21.3, z 6.4], [x -42.2..-35.8, y 21.3..27.7, z 6.4], [x … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `lid.ring_o` 28 x 28 x 2.4 mm, `lid.ring_i` 16.8 x 16.8 x 2.4 mm. If one holds something, … [more: --detail N0101]
+note[N0604] print: `case` lies on its -z side as modelled: 90.2 x 63.6 x 29.8 mm, 5312 mm² on the bed; needs support under 3 faces (90.7 mm²): `h_w.side(+z)` a … [more: --detail N0604]
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 90.2 x 63.6 x 24.3 mm, 4206.9 mm² on the bed; needs no support
+note[N0602] material: `case` PETG 31.4 g solid, about 28.1 g printed, 9.2 m of filament; `lid` PETG 18.9 g solid, about 15.9 g printed, 5.21 m of filament; in … [more: --detail N0602]
+note[N0705] simulations: 4 checks simulated after the build (3 pass, 1 fail); each says which tier answered it
+note[N0700] heat: 6 W, in a 30 °C room; hottest 368.5 °C in `board` at (-12.3, 5, 9.7) (`board` up to 368.5 °C, `sd_card` up to 41.6 °C, `fan` up to 33.6 °C, … [more: --detail N0700]
+note[N0700] heat: note: `board` (~2.5 mm), `sd_card` (~0.7 mm), `fan` (~1.8 mm), `case` (~2.0 mm), `lid` (~2.0 mm) get under 2 cells across at 1.29 mm cells: … [more: --detail N0700]
+note[N0700] heat: note: `board`, `fan` have walls thinner than a 1.29 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `case` encloses 114 ml of air with 6 W in it, its air 33.6 °C (3.6 K over the room), 4.99 m³/h through it: 0.17 W leaves through the walls … [more: --detail N0701]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0598] lid.soft: `lid` is not a valid solid after `soft` (faces pass through each other): faces soft.face and soft.face pass through each other near (-2.76, -5.71, 32.05) (by 0.22 mm) (and 2 more like it)
+  --> design.weave:97:3
+   |  soft  = chamfer plate.top.edges 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `soft  = chamfer plate.top.edges 0.6` (tried: it builds): the largest of 0.6, 0.4, 0.25 that does. Or: the shape runs through itself there: make `soft` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0521] case.screws: the M2.5 screws through `case.screws` cross a 5.5 mm gap before they reach `lid`: nothing holds them there
+  --> design.weave:56:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0752] case: `case` lying on its -z side bridges too far: `h_w.side(+z)` a flat underside bridging 20.4 mm, more than the 15 mm the material spans, 40.8 mm² at [x -20..0.4, y -33..-31, z 13.4]; `sd_w.opening` a flat underside bridging 16 mm, more than the 15 mm the material spans, 32 mm² at [x -45.1..-43.1, y -8..8, z 8.8] (`h_w.side(+z)` faces -z, `sd_w.opening` faces -z)
+  --> design.weave:56:6
+   = fix: narrow the opening to 15 mm or less, or split the span with ribs under it: `h_w_rib = add box(1.6, 2, h: 8) at {x: -9.75, y: -32, z: 5.4}` (tried: it builds but does not clear this, so adapt it), `sd_w_rib = add box(2, 1.6, h: 8.8) at {x: -44.1, y: 0, z: 0}` (tried: it builds but does not clear this, so adapt it) as the part's last lines (built and checked: the shorter bridges hold)
+warning[W0753] case: `case` lying on its -z side has round holes lying level that are too big to bridge: `a_w.side` a d11.4 hole lying level: its top arc sags past 10 mm, 17.9 mm² at [x 7.5..15.5, y -33..-31, z 14.8..16.5]
+  --> design.weave:56:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+summarised: the full digest is 19133 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 3 of 19 checks FAILED; first error[E0598] lid.soft; fix: `soft  = chamfer plate.top.edges 0.6` (tried: it builds): the largest of 0.6, 0.4, 0.25 that does. Or: the shape runs through itself there: make `soft` smaller …; all of them, with fixes, under `problems` above

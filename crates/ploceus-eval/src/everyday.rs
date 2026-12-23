@@ -213,7 +213,8 @@ pub fn radial_word(e: &ploceus_lang::ast::Expr) -> Option<bool> {
 
 /// A free feature's frame for an arbitrary direction. Axis directions keep the frames they
 /// always had; any other level or slanted direction has its y as near up (+z) as it can be,
-/// so an outline drawn from the side reads upright.
+/// so an outline drawn from the side reads upright. A cutter (`z` against `dir`) has the x of
+/// what is added there, so its y points down: its outline is turned over with the others'.
 pub fn free_frame(origin: Vec3, z: Vec3, dir: Vec3) -> Frame {
     let axis = [dir.x, dir.y, dir.z].iter().filter(|c| c.abs() > 1e-12).count() == 1;
     if axis {
@@ -223,8 +224,8 @@ pub fn free_frame(origin: Vec3, z: Vec3, dir: Vec3) -> Frame {
     if dir.z.abs() > 1.0 - 1e-9 {
         return Frame::new(origin, z, Vec3::X);
     }
-    // x level and square to the direction: then y = z × x is as near +z as it can be.
-    let x = Vec3::Z.cross(z).normalized();
+    // x level and square to the direction: then y = dir × x is as near +z as it can be.
+    let x = Vec3::Z.cross(dir).normalized();
     Frame { origin, x, y: z.cross(x), z }
 }
 

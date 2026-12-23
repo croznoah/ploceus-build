@@ -1,0 +1,69 @@
+soap_dish: Self-draining soap dish: sits on the counter, funnel spout hangs over the sink
+built in 54 ms, 3 parts, 1 error, 3 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 dish.base.bottom, W0541 dish, W0513 dish.outline, W0640 main (each with its fix under `problems` at the end)
+
+part soap (reference): 85 x 55 x 25 mm (x -42.5..42.5, y 7..62, z 17.13..42.13), 114,729 mm³, 10 faces
+  bar  rounded_box 85x55x25 r10 at …      +114,729 mm³  [x -42.5..42.5, y 7..62, z 17.13..42.13]
+
+part counter (reference): 200 x 130 x 20 mm (x -100..100, y 0..130, z -20..0), 520,000 mm³, 6 faces
+  slab  box 200x130x20 at …      +520,000 mm³  [x -100..100, y 0..130, z -20..0]
+
+part dish (PETG): 99 x 115 x 26.13 mm (x -49.5..49.5, y -46..69, z 0..26.13), 104,667 mm³, 87 faces
+  base     polygon 4 points h96 at … along +x                 +88,965.6 mm³  [x -48..48, y -46..67.5, z 0..13.13]
+  outline  polygon 8 points h60                               −12,793.1 mm³  [x -48..48, y -46..67.5, z 0..13.13]
+  rimwall  stroke 8 points w3 h26.13 at …                     +22,126.1 mm³  [x -49.5..49.5, y -46..69, z 0..26.13]
+  dip      polygon 7 points (2 smooth) h116 at … along +x        −3,428 mm³  [x -49.5..49.5, y -46..14, z 11..26.13]
+  ribs     polygon 6 points h3 along +x x7, touches `base`; 1.07 mm short of `rimwall` near (-40.8, -0.4, 20.1)    +9,869.7 mm³  [x -40.5..40.5, y 0..61.5, z 7.22..22.13]
+  drip     box 36x2x1.4 at …                                      −72.8 mm³  [x -13..13, y -42..-40, z 0..1.4]
+
+checks
+  skip  safety_factor(dish) >= 2  (nothing holds `dish` where it is loaded: add the faces it is held by, `fixed dish.<feature>.<face>`)  [C0303]
+  pass  single_solid(dish)  [C0101]
+  pass  min_wall(dish) >= 1.6  (min_wall(dish) is 2.153 mm, between `base.side(3)` and `drip.opening` near (3.3, -41.9, 2.5))  [C0201]
+note[N0202] bill of materials: make dish (132.9 g PETG, 104.7 cm³); not made here (reference) soap, counter
+note[N0110] gaps between parts: `soap` touches `dish` in 7 places within x -40.5..40.5, y 7..61.5, z 17.1; `counter` touches `dish` over x -49.5..49.5, y 0..69, z 0
+note[N0604] print: `dish` lies on its -z side as modelled: 99 x 115 x 26.1 mm, 8825.6 mm² on the bed; needs no support; bridges `drip.opening` 2 mm (within the 15 mm it spans)
+note[N0602] material: `dish` PETG 132.9 g solid, about 54.5 g printed, 17.85 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 30 N toward +y tilted 3.1° toward +z
+    force 30 N over dish.base (538.8 mm², 3 faces) toward +y tilted 3.1° toward +z on `dish`
+
+problems
+error[E0641] `dish.base.bottom`: `dish.base` has no face `bottom` left in the finished part (cut away, or it ran out of the part) (`dish.base.bottom` faces -x)
+  --> design.weave:44:7
+   |  fixed dish.base.bottom within y 0..70
+   |        ^^^^^^^^^^^^^^^^
+   = fix: its faces are: dish.base.side(1), dish.base.side(3), dish.base.side(4)
+warning[W0541] `dish` comes loose from `counter` with `soap` (142 g) on it: under its weight and theirs and the loads of case `main` (30 N toward +y on `dish.base`) it slides toward +y along `counter.slab`
+  --> design.weave:30:6
+   |  part dish material PETG color "#5f8f8b" {
+   |       ^^^^
+   = fix: hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes
+warning[W0513] dish.outline: `outline` is not placed: it stands at the part's origin (0, 0, 0)
+  --> design.weave:33:3
+   |  outline = intersect polygon([-sx, -reach], [sx, -reach], [sx, -28, 12], [cx, front, 14], [cx, back, 14], [-cx, back, 14], [-cx, front, 14], [-sx, -28, 12], h: 60)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: place it on a face with `on …` (and `at …`), or give its point with `at {x: …, y: …, z: …}`
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:44:1
+   |  fixed dish.base.bottom within y 0..70
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add the faces it is held by: `fixed dish.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests dish.<feature>.bottom` with loads that press it down
+end: 1 error, 3 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] dish.base.bottom; fix: its faces are: dish.base.side(1), dish.base.side(3), dish.base.side(4); all of them, with fixes, under `problems` above
+soap_dish: Self-draining soap dish: sits on the counter, funnel spout hangs over the sink
+built in 57 ms, 3 parts, 1 error, 3 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `dish.base.bottom`: `dish.base` has no face `bottom` left in the finished part (cut away, or it ran out of the part) (`dish.base.bottom` faces -x)
+  --> design.weave:44:7
+   |  fixed dish.base.bottom within y 0..70
+   |        ^^^^^^^^^^^^^^^^
+   = fix: its faces are: dish.base.side(1), dish.base.side(3), dish.base.side(4)
+warning[W0541] `dish` comes loose from `counter` with `soap` (142 g) on it: under its weight and theirs and the loads of case `main` (30 N toward +y on `dish.base`) it slides toward +y along `counter.slab`
+warning[W0513] dish.outline: `outline` is not placed: it stands at the part's origin (0, 0, 0)
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+Form (advisory) dish: 104.7 cm³ solid, 35.2% of axis-aligned box, volume centroid 28% up, largest planar face 8723 mm². Approx. silhouette fill front/right/top 100/84/78%. Outline (the silhouette's shape): front fills 100% of its hull, 3.80 wide per tall, no notches, 0 holes; right fills 96% of its hull, 4.46 wide per tall, 1 notch (left 4% of the hull, 33% deep), 0 holes; top fills 94% of its hull, 0.86 wide per tall, 2 notches (bottom-right 3% of the hull, 32% deep; bottom-left 3% of the hull, 32% deep), 0 holes.
+wrote a.png (4 views, drawn on the CPU in 71 ms)
+wrote b.png (4 views, drawn on the CPU in 62 ms)
+wrote c.png (2 views, drawn on the CPU in 25 ms)

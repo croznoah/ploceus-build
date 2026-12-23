@@ -22,6 +22,9 @@ const STUDIO: [f32; 3] = [0.58, 0.71, 0.75];
 const BG: [f32; 3] = [0.97, 0.97, 0.96];
 const INK: [f32; 3] = [0.12, 0.13, 0.16];
 const CUT: [f32; 3] = [0.86, 0.30, 0.28];
+/// Bought hardware drawn where it goes, and where a section cuts it.
+pub const STEEL: [f32; 3] = [0.70, 0.72, 0.75];
+const STEEL_CUT: [f32; 3] = [0.33, 0.36, 0.41];
 const HI: [f32; 3] = [0.98, 0.62, 0.10];
 const DIM: [f32; 3] = [0.74, 0.77, 0.82];
 const GRID: [f32; 3] = [0.86, 0.87, 0.89];
@@ -144,6 +147,8 @@ pub struct Part<'a> {
     pub reference: bool,
     /// The colour the design gives it (`color "galaxy black"` or `"#e8823a"`), else the palette's.
     pub color: Option<[f32; 3]>,
+    /// A screw, nut or bearing of a `hardware` line: steel, and dark where a section cuts it.
+    pub bought: bool,
 }
 
 impl Part<'_> {
@@ -648,7 +653,7 @@ fn plan(parts: &[Part], prep: &[Prepared], j: &Job) -> (Frame, Camera, Area, (Ve
                     let shade = if back { 0.8 } else { (0.55 + 0.45 * n.dot(light).max(0.0)) as f32 };
                     GHOST.map(|x| (x * shade).min(1.0))
                 } else if back {
-                    CUT
+                    if p.bought { STEEL_CUT } else { CUT }
                 } else {
                     let shade = (0.35 + 0.65 * n.dot(light).max(0.0) + 0.15 * (-n.dot(dir))).min(1.1) as f32;
                     let tint = if !any_hot {
@@ -1035,7 +1040,7 @@ pub fn review(parts: &[Part]) -> Image {
     let t0 = std::time::Instant::now();
     let mut img = Image::new(960, 704);
     let studio = Options { style: Style::Studio, section: None, highlight: vec![], header: String::new(), looks: vec![], apart: false, focus: None, zoom: None };
-    let mut sorted: Vec<_> = parts.iter().map(|p| Part { name: p.name, body: p.body, reference: p.reference, color: p.color }).collect();
+    let mut sorted: Vec<_> = parts.iter().map(|p| Part { name: p.name, body: p.body, reference: p.reference, color: p.color, bought: p.bought }).collect();
     sorted.sort_by_key(|p| p.reference);
     let count = sorted.iter().take_while(|p| !p.reference).count();
     let n = if count == 0 { sorted.len() } else { count };
@@ -1078,7 +1083,7 @@ pub fn board(models: &[Vec<Part>]) -> Image {
             continue;
         }
         let range = all.len()..all.len() + parts.len();
-        all.extend(parts.iter().map(|p| Part { name: p.name, body: p.body, reference: p.reference, color: p.color }));
+        all.extend(parts.iter().map(|p| Part { name: p.name, body: p.body, reference: p.reference, color: p.color, bought: p.bought }));
         jobs.push(Job { px: x, py: 40, pw: 460, ph: 360, view: View::Iso, opts: studio.clone(), single: true, parts: range.clone() });
         for (i, v) in [View::Front, View::Right].into_iter().enumerate() {
             jobs.push(Job { px: x, py: 400 + i * 220, pw: 460, ph: 220, view: v, opts: silhouette.clone(), single: true, parts: range.clone() });
@@ -1100,7 +1105,7 @@ mod tests {
     #[test]
     fn reference_parts_are_ghosts_and_skip_the_palette() {
         let m = ploceus_eval::evaluate("reference shaft {\n  s = cylinder(d: 6, h: 20)\n}\npart knob {\n  k = cylinder(d: 30, h: 15)\n}\npart cap {\n  c = cylinder(d: 10, h: 5) on knob.k.top\n}\n");
-        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()) }).collect();
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false }).collect();
         assert_eq!(colour_names(&parts), ["GRAY GHOST", "BLUE", "ORANGE"]);
         // Alone, a reference part is drawn solid.
         assert_eq!(colour_names(&parts[..1]), ["BLUE"]);
@@ -1157,7 +1162,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/pcb_enclosure.weave");
         let src = std::fs::read_to_string(&path).unwrap();
         let m = ploceus_eval::evaluate_in(&src, path.parent());
-        let parts: Vec<Part> = m.parts.iter().filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference, color: Part::rgb(p.color.as_deref()) })).collect();
+        let parts: Vec<Part> = m.parts.iter().filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false })).collect();
         let sheet = [View::Iso, View::Front, View::Right, View::Top];
         let mut cut = opts(Style::Engineering);
         cut.section = Some(Section { axis: 1, at: 0.0 });
@@ -1183,7 +1188,7 @@ mod tests {
     fn filament_colours_are_drawn_and_named() {
         let m = ploceus_eval::evaluate("part a color \"signal red\" {\n  b = box(30, 20, h: 10)\n}\npart b {\n  c = box(10, 10, h: 10) at {x: 40, y: 0, z: 0}\n}\n");
         assert_eq!(m.errors(), 0);
-        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()) }).collect();
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false }).collect();
         assert_eq!(colour_names(&parts), ["SIGNAL RED", "ORANGE"]);
         for style in [Style::Engineering, Style::Studio] {
             let img = render(&parts, &[View::Front], &opts(style));
@@ -1195,7 +1200,7 @@ mod tests {
     #[test]
     fn studio_shot_reads_a_dark_filament_and_casts_a_shadow() {
         let m = ploceus_eval::evaluate("part a color \"galaxy black\" {\n  b = rounded_box(size(40, 30), h: 20, r: 6)\n}\n");
-        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()) }).collect();
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false }).collect();
         let img = render(&parts, &[View::Iso], &opts(Style::Studio));
         let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         // The part: dark but not a black hole, its faces told apart.
@@ -1213,7 +1218,7 @@ mod tests {
     #[test]
     fn display_meshes_follow_the_view() {
         let m = ploceus_eval::evaluate("part a {\n  b = cylinder(d: 30, h: 10)\n  h = cut hole(d: 3) on b.top at {x: 8, y: 0} through\n}\n");
-        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: false, color: None }).collect();
+        let parts: Vec<Part> = m.parts.iter().map(|p| Part { name: &p.name, body: p.body.as_ref().unwrap(), reference: false, color: None, bought: false }).collect();
         let offsets = vec![v3(0.0, 0.0, 0.0)];
         let job = |pw: usize, ph: usize, zoom: Option<f64>| Job { px: 0, py: 0, pw, ph, view: View::Iso, opts: Options { zoom, ..opts(Style::Engineering) }, single: true, parts: 0..1 };
         let sheet = finest_pixel(&parts, &offsets, &[job(700, 500, None)]);

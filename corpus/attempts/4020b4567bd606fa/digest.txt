@@ -1,0 +1,25 @@
+8:`polygon(p1, p2, …, h: )` is a prism with any straight-sided outline. Each point is `[x, y]`; write `[x, y, r]` to round that corner with radius `r`, or `r:` to round every corner.
+12:bracket = polygon([0, 0], [40, 0], [40, 5], [5, 5, 3], [5, 30], [0, 30], h: 20, r: 1)
+27:s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 54], w: 6, r: 12, h: 10, round: true)
+30:- `r:` is the bend radius at the middle of the line, for every bend; `[x, y, r]` sets one. A U-turn is two square bends with `r:` half the distance between the legs. `round: true` puts half a disc round each end point: the shape reaches `w`/2 past it, so an eye for a pin is a hole at the end point.
+38:- `along +x` or `along -x`: points are (y, z), as in the right view; the shape runs that way from the `at` point.
+82:Constraints: `horizontal(a, b)`, `vertical(a, b)`, `length(a, b, 40)`, `dx(a, b, 25)` / `dy(a, b, 25)` (b is that far from a along x / y), `angle(a, b, 30)`, `parallel(a, b, c, d)`, `perpendicular(a, b, c, d)`, `equal(a, b, c, d)` (same length), `midpoint(m, a, b)`, `on_line(p, a, b)`, `symmetric(a, b)` (mirror images across the y axis; `about: x` for the x axis), `fix(a)` or `fix(a, 10, 20)`. `outline(…)` lists the points in order round the shape; `round(p, r)` rounds that corner.
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 ] (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `]` to close the list, found `:`
+  --> design.weave:37:85
+   |  saddle = cut polygon([pivot_y + 40, 5], [pivot_y + 40, -plate_t], [-4, -plate_t, r: 3], [-6, crown, r: 5], [front, crown, r: 5], [front - 1, 5], h: arm_w + 10) at {x: -arm_w/2 - 5, y: 0, z: 0} along +x
+   |                                                                                    ^
+   = fix: a point with a name goes straight in the shape's brackets, not in a list: `polygon([0, 0], right: [19, 0], [19, 4], h: 5)`
+end: 1 error, 0 warnings; first error[E0101] ]; fix: a point with a name goes straight in the shape's brackets, not in a list: `polygon([0, 0], right: [19, 0], [19, 4], h: 5)`; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0101] expected `]` to close the list, found `:`
+  --> design.weave:37:85
+   |  saddle = cut polygon([pivot_y + 40, 5], [pivot_y + 40, -plate_t], [-4, -plate_t, r: 3], [-6, crown, r: 5], [front, crown, r: 5], [front - 1, 5], h: arm_w + 10) at {x: -arm_w/2 - 5, y: 0, z: 0} along +x
+   |                                                                                    ^
+   = fix: a point with a name goes straight in the shape's brackets, not in a list: `polygon([0, 0], right: [19, 0], [19, 4], h: 5)`
+no such part (or it did not build)

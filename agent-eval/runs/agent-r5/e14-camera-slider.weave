@@ -1,0 +1,123 @@
+design follow_focus "Follow focus: module 0.8 clamp-on lens gear, knob and pinion on a 15 mm rod clamp"
+mounted on pole
+
+// ---- what it fits: measure the barrel and set lens_d ----
+param lens_d = 72 in 60..90            // focus ring outside diameter
+param liner = 0 in 0..1.5              // thickness of rubber tape inside the ring, if used
+param rod_d = 15
+param rod_x = 30                       // 15 mm LWS: rods 60 mm apart ...
+param rod_drop = 85                    // ... 85 mm below the optical axis
+param pinion_n = 60 in 50..70
+param knob_d = 44 in 36..48
+param grips = 30 in 20..36
+
+let m = 0.8                            // film-standard focus gear pitch
+let bore = lens_d + 2 * liner
+let ring_n = round_up((bore + 5.8) / m + 2.5)
+let ring_tip = m * (ring_n + 2) / 2
+let dist = m * (ring_n + pinion_n) / 2
+// The pinion sits where the arm is square to the lens radius: swinging the clamp about the rod sets the mesh
+let rod_r = sqrt(rod_x * rod_x + rod_drop * rod_drop)
+let phi = atan2(-rod_drop, rod_x) + acos(dist / rod_r)
+let px = dist * cos(phi)
+let pz = dist * sin(phi)
+let ring_spin = 90 + 180 / ring_n      // a tooth space, not a tooth, at the split
+let pin_spin = phi + 180 - 180 / pinion_n + (phi - ring_spin) * ring_n / pinion_n
+let ear_z = ring_tip + 5
+
+part lens reference {
+  barrel = cylinder(d: lens_d, h: 90) at {x: 0, y: 40, z: 0} along -y
+}
+part rods reference {
+  rod = cylinder(d: rod_d, h: 170) at [{x: rod_x, y: 60, z: -rod_drop}, {x: -rod_x, y: 60, z: -rod_drop}] along -y
+}
+
+part lens_gear material PETG print: +y color "#2b2f36" {
+  teeth  = gear(teeth: ring_n, module: m, h: 10) at {x: 0, y: 10, z: 0} along -y spin ring_spin
+  collar = add cylinder(r: ring_tip, h: 10) at {x: 0, y: 20, z: 0} along -y
+  ears   = add box(16, 10, h: 13) at {x: 0, y: 15, z: ring_tip - 3}
+  barrel = cut cylinder(d: bore, h: 24) at {x: 0, y: 22, z: 0} along -y
+  split  = cut box(1, 24, h: 20) at {x: 0, y: 10, z: bore / 2 - 3}
+  screw  = cut cylinder(d: 3.4, h: 20) at {x: 10, y: 15, z: ear_z} along -x
+  trap   = cut hex(M3 nut) on ears.side(-x) at {y: 15, z: ear_z} spin 30
+  foot   = chamfer edges(collar.bottom, [barrel, split]) 0.4
+}
+
+part arm material PETG print: -y color "#3a3f47" {
+  web      = stroke([rod_x, -rod_drop], [px, pz], w: 18, h: 16) at {y: -1} along -y
+  rod_boss = add cylinder(d: rod_d + 17, h: 16) at {x: rod_x, y: -1, z: -rod_drop} along -y
+  hub      = add cylinder(d: 26, h: 16) at {x: px, y: -1, z: pz} along -y
+  lugs     = add box(24, 16, h: 23) at {x: rod_x, y: -9, z: -rod_drop - 23}
+  rod_bore = cut cylinder(d: rod_d + 0.2, h: 20) at {x: rod_x, y: 1, z: -rod_drop} along -y
+  slit     = cut box(2, 20, h: 24) at {x: rod_x, y: -9, z: -rod_drop - 24}
+  relief   = fillet edges(rod_bore, slit) 1
+  screw    = cut cylinder(d: 4.5, h: 28) at {x: rod_x + 14, y: -9, z: -rod_drop - 16} along -x
+  trap     = cut hex(M4 nut) on lugs.side(-x) at {y: -9, z: -rod_drop - 16} spin 30
+  through  = cut cylinder(d: 16, h: 20) at {x: px, y: 1, z: pz} along -y
+  seat_f   = cut cylinder(d: 19.1, h: 5) at {x: px, y: -1, z: pz} along -y
+  seat_r   = cut cylinder(d: 19.1, h: 5) at {x: px, y: -12, z: pz} along -y
+  foot     = chamfer edges(web.top, [seat_r, rod_bore, slit, relief]) 0.5
+}
+
+part bearing_f reference {
+  b = tube(od: 19, id: 10, h: 5) at {x: px, y: -1, z: pz} along -y
+}
+part bearing_r reference {
+  b = tube(od: 19, id: 10, h: 5) at {x: px, y: -12, z: pz} along -y
+}
+
+part pinion material PETG print: +y color "#c8452d" {
+  teeth    = gear(teeth: pinion_n, module: m, h: 8, backlash: 0.2, chamfer: 0.24) at {x: px, y: 8, z: pz} along -y spin pin_spin
+  shoulder = add cylinder(d: 12.5, h: 1) at {x: px, y: 0, z: pz} along -y
+  shaft    = add cylinder(d: 9.9, h: 25) at {x: px, y: -1, z: pz} along -y
+  flat     = cut box(12, 10, h: 4) at {x: px, y: -22.5, z: pz + 3.9}
+  bolt     = cut cylinder(d: 4.4, h: 40) at {x: px, y: 10, z: pz} along -y
+  trap     = cut hex(M4 nut) on teeth.bottom at {x: px, z: pz}
+}
+
+part knob material PETG print: -y color "#22252a" {
+  body   = cylinder(d: knob_d, h: 18) at {x: px, y: -18.5, z: pz} along -y
+  soft   = chamfer outside 1.2
+  boss   = add cylinder(d: 13.6, h: 1.4) at {x: px, y: -17.1, z: pz} along -y
+  grip   = cut cylinder(d: 3.2, h: 22) at [for i in 0..grips - 1: {x: px + (knob_d / 2 + 0.5) * cos(i * 360 / grips), y: -16.5, z: pz + (knob_d / 2 + 0.5) * sin(i * 360 / grips)}] along -y
+  socket = cut cylinder(d: 10.2, h: 8.9) at {x: px, y: -17.1, z: pz} along -y
+  key    = add box(10, 8, h: 1.6) at {x: px, y: -22, z: pz + 4.1}
+  bolt   = cut cylinder(d: 4.5, h: 30) at {x: px, y: -40, z: pz} along +y
+  head   = cut cylinder(d: 8, h: 7) at {x: px, y: -30.5, z: pz} along -y
+  mark   = cut box(1.6, 1, h: 11) at {x: px, y: -36.2, z: pz + 7}
+}
+
+assembly {
+  knob      hinge -y at {x: px, y: 0, z: pz} continuous "turn the knob"
+  pinion    with knob
+  lens_gear gear pinion
+}
+
+hardware 6800 ball bearing x1 at arm.seat_f "front bearing"
+hardware 6800 ball bearing x1 at arm.seat_r "rear bearing"
+hardware M4x40 socket x1 at knob.bolt nut: pinion.trap "knob bolt"
+hardware M4x25 socket x1 at arm.screw nut: arm.trap "rod clamp screw"
+hardware M3x18 socket x1 at lens_gear.screw nut: lens_gear.trap "lens ring screw"
+
+// a hand leaning on the knob
+loadcase lean {
+  fixed arm.rod_bore
+  load 50 N on arm.hub toward -z
+}
+check safety_factor(arm) >= 2
+// the rod clamp screw done up firmly: both lugs drawn together, the bore closing on the rod
+loadcase rod_screw {
+  fixed arm.hub
+  rests arm.rod_bore
+  load 400 N on arm.lugs.side(+x) toward -x
+  load 400 N on arm.lugs.side(-x) toward +x
+}
+check deflection(arm) <= 0.5 mm
+
+check single_solid(lens_gear, arm, pinion, knob)
+check min_wall(arm, knob) >= 1.6
+check min_wall(pinion) >= 1.2          // the teeth themselves: module 0.8 is about 1.2 mm thick
+check meshes(pinion.teeth, lens_gear.teeth)
+check gap(knob, lens) >= 5
+check gap(arm, lens_gear) >= 1
+check fits_bed(lens_gear, arm, pinion, knob, bed: size(220, 220, 250))
