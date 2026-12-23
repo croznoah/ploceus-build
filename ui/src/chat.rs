@@ -3082,6 +3082,8 @@ const PROSE: f32 = 14.5;
 const PROSE_LH: f32 = 1.6;
 /// Height of a quiet one-line row (tool calls, thinking, checks).
 const LINE: f32 = 26.0;
+/// Commands and counts in such a row: the fixed-width face runs large, so this reads as `PROSE`.
+const LINE_MONO: f32 = PROSE - 1.0;
 
 #[allow(clippy::too_many_arguments)]
 fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize, pos: Pos2, w: f32) -> f32 {
@@ -3313,16 +3315,16 @@ fn thinking(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
     if *streaming {
         // "Thinking" with the newest lines of the trace fading up under it.
         let age = (ctx.now - *started).max(0.0) as f32;
-        let g = shimmer(ui, "Thinking", sans(13.5, 500), t.muted, t.text, age, w);
+        let g = shimmer(ui, "Thinking", sans(PROSE, 500), t.muted, t.text, age, w);
         let lr = put(&p, pos2(pos.x, cy), Align2::LEFT_CENTER, g);
         if age >= 2.0 {
-            put(&p, pos2(lr.right() + 6.0, cy), Align2::LEFT_CENTER, galley(ui, duration(age.round() as u32), sans(13.0, 450), t.muted));
+            put(&p, pos2(lr.right() + 6.0, cy), Align2::LEFT_CENTER, galley(ui, duration(age.round() as u32), sans(PROSE, 450), t.muted));
         }
         let plain = plain_of(text);
         if plain.is_empty() {
             return LINE;
         }
-        return LINE + newest_lines(ui, t, &plain, sans(12.5, 400), 3, pos2(pos.x, pos.y + LINE), w);
+        return LINE + newest_lines(ui, t, &plain, sans(PROSE, 400), 22.0, 3, pos2(pos.x, pos.y + LINE), w);
     }
     if text.trim().is_empty() {
         return 0.0;
@@ -3331,7 +3333,7 @@ fn thinking(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
     let key = format!("think-{id}");
     let open = st.open.contains(&key);
     let label = if *seconds > 0 { format!("Thought for {}", duration(*seconds)) } else { "Thought".into() };
-    let font = sans(13.5, 500);
+    let font = sans(PROSE, 500);
     let lw = widgets::text_width(ui, &label, font.clone());
     let hit = Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(lw + 6.0 + 22.0 + 6.0, LINE));
     let ls = line_state(ui, hit, ("think", id), open, true);
@@ -3345,22 +3347,21 @@ fn thinking(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
     let mut h = LINE;
     if k > 0.0 {
         let fw = w - 14.0;
-        let mh = md_measure(ui, fw, text, 13.5, 1.55);
+        let mh = md_measure(ui, fw, text, PROSE, PROSE_LH);
         let full = 4.0 + mh + 8.0;
         let (shown, clip) = body_clip(ui, pos.y + LINE, full, k);
         let mut bp = p.with_clip_rect(clip);
         bp.multiply_opacity(slide_opacity(k));
         let top = pos.y + LINE + 4.0 - 4.0 * (1.0 - k);
         bp.rect_filled(Rect::from_min_size(pos2(pos.x + 2.0, top), vec2(1.5, mh)), 1.0, t.line2);
-        md(ui, &bp, pos2(pos.x + 14.0, top), fw, text, 13.5, 1.55, t.text2);
+        md(ui, &bp, pos2(pos.x + 14.0, top), fw, text, PROSE, PROSE_LH, t.text2);
         h += shown;
     }
     h
 }
 
 /// The last `n` lines of a text that is still growing, under a row. Returns their height.
-fn newest_lines(ui: &Ui, t: &Theme, text: &str, font: FontId, n: usize, pos: Pos2, w: f32) -> f32 {
-    let line = 19.0;
+fn newest_lines(ui: &Ui, t: &Theme, text: &str, font: FontId, line: f32, n: usize, pos: Pos2, w: f32) -> f32 {
     let cw = w - 14.0;
     // (A few more than fit, for the fade; not all of a long text, which is laid out anew as it grows.)
     let from = text.trim_end().rmatch_indices('\n').nth(n + 2).map_or(0, |(i, _)| i + 1);
@@ -3429,7 +3430,7 @@ fn status_row(ui: &mut Ui, ctx: &Ctx, born: f64, started: f64, pos: Pos2, w: f32
     let step = (age / 4.0) as usize;
     let into = age - step as f32 * 4.0;
     let x = pos.x + 22.0;
-    let font = sans(13.5, 520);
+    let font = sans(PROSE, 520);
     let swap = if step > 0 { EASE.at(into / 0.35) } else { 1.0 };
     let clip = Rect::from_min_max(pos2(x - 2.0, pos.y), pos2(pos.x + w, pos.y + LINE)).intersect(rui.clip_rect());
     let vp = p.with_clip_rect(clip);
@@ -3445,7 +3446,7 @@ fn status_row(ui: &mut Ui, ctx: &Ctx, born: f64, started: f64, pos: Pos2, w: f32
     np.multiply_opacity(swap);
     let vr = put(&np, pos2(x, cy + 10.0 * (1.0 - swap)), Align2::LEFT_CENTER, g);
     let meta = format!("{} · esc to stop", duration(age as u32));
-    put(&p, pos2(vr.right().max(x + 60.0) + 8.0, cy), Align2::LEFT_CENTER, galley(&rui, meta, sans(12.5, 450), t.muted));
+    put(&p, pos2(vr.right().max(x + 60.0) + 8.0, cy), Align2::LEFT_CENTER, galley(&rui, meta, sans(PROSE, 450), t.muted));
     rui.ctx().request_repaint();
     LINE
 }
@@ -3577,10 +3578,10 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
             (_, "") => format!("Working on {detail}"),
             _ => format!("{label} {}", detail.lines().next().unwrap_or("")),
         };
-        put(&p, pos2(pos.x + 20.0, cy), Align2::LEFT_CENTER, shimmer(ui, &line, sans(13.5, 500), t.text2, t.text, age, w - 24.0));
+        put(&p, pos2(pos.x + 20.0, cy), Align2::LEFT_CENTER, shimmer(ui, &line, sans(PROSE, 500), t.text2, t.text, age, w - 24.0));
         // (The command stays until it prints something.)
         let body = output.as_deref().or(args.as_deref().map(|a| a.trim_start_matches("$ "))).filter(|b| command && !b.trim().is_empty());
-        return LINE + body.map_or(0.0, |b| newest_lines(ui, t, b, mono(12.0, 400), 5, pos2(pos.x, pos.y + LINE), w));
+        return LINE + body.map_or(0.0, |b| newest_lines(ui, t, b, mono(12.0, 400), 19.0, 5, pos2(pos.x, pos.y + LINE), w));
     }
     if let [one] = tools {
         return action_line(st, ui, ctx, &items[*one], pos, w);
@@ -3588,7 +3589,7 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
     let key = format!("x-open-{id}");
     let open = st.open.contains(&key);
     let text = summary(items, tools);
-    let font = sans(13.5, 500);
+    let font = sans(PROSE, 500);
     let failed = tools.iter().any(|&i| matches!(items[i], Item::Tool { error: true, .. }));
     let x0 = if failed { pos.x + 20.0 } else { pos.x };
     let tw = widgets::text_width(ui, &text, font.clone()).min(w - 24.0);
@@ -3650,8 +3651,8 @@ fn action_line(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos
     let key = format!("act-{id}");
     let open = st.open.contains(&key);
     let has_body = args.is_some() || output.is_some();
-    let vf = sans(13.5, 500);
-    let df = if *name == "bash" { mono(12.5, 450) } else { sans(13.5, 500) };
+    let vf = sans(PROSE, 500);
+    let df = if *name == "bash" { mono(LINE_MONO, 450) } else { sans(PROSE, 500) };
     let vw = widgets::text_width(ui, verb, vf.clone());
     let dw = widgets::text_width(ui, detail, df.clone());
     let hit = Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2((20.0 + vw + 5.0 + dw + 24.0 + 6.0).min(w + 6.0), LINE));
@@ -3750,7 +3751,7 @@ fn edit_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
     if *status == Status::Running {
         let sb = appear(&mut st.seen, format!("spin-{id}"), true, ctx.now).unwrap_or(ctx.now);
         spinner(ui, &p, pos2(pos.x + 7.0, cy), 14.0, t.text2, sb);
-        let g = shimmer(ui, &format!("{} {detail}", if label.is_empty() { "Editing" } else { label }), sans(13.5, 500), t.text2, t.text, (ctx.now - sb) as f32, w - 24.0);
+        let g = shimmer(ui, &format!("{} {detail}", if label.is_empty() { "Editing" } else { label }), sans(PROSE, 500), t.text2, t.text, (ctx.now - sb) as f32, w - 24.0);
         put(&p, pos2(pos.x + 20.0, cy), Align2::LEFT_CENTER, g);
         return LINE;
     }
@@ -3760,10 +3761,10 @@ fn edit_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
     let key = format!("edit-{id}");
     let open = st.open.contains(&key);
     let has_body = !lines.is_empty();
-    let vf = sans(13.5, 500);
-    let nf = sans(13.5, 620);
-    let cf = mono(12.5, 500);
-    let width = 20.0 + widgets::text_width(ui, verb(name), vf.clone()) + 5.0 + widgets::text_width(ui, detail, nf.clone()) + 70.0;
+    let vf = sans(PROSE, 500);
+    let nf = sans(PROSE, 620);
+    let cf = mono(LINE_MONO, 500);
+    let width = 20.0 + widgets::text_width(ui, verb(name), vf.clone()) + 5.0 + widgets::text_width(ui, detail, nf.clone()) + 78.0;
     let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(width.min(w + 6.0), LINE)), ("edit-line", id), open, has_body);
     let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
     paint(&p, action_icon(name), pos2(pos.x + 7.0, cy), 14.0, alpha(fg, 0.85));
@@ -3932,7 +3933,7 @@ fn checks_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, checks: &[Che
     let open = st.open.contains(&key);
     let cy = pos.y + LINE / 2.0;
     let title = format!("{} check{} passed", checks.len(), if checks.len() == 1 { "" } else { "s" });
-    let font = sans(13.5, 500);
+    let font = sans(PROSE, 500);
     let tw = widgets::text_width(ui, &title, font.clone());
     let ls = line_state(ui, Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(20.0 + tw + 30.0, LINE)), ("checks-line", id), open, true);
     let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));

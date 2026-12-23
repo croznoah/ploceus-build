@@ -993,16 +993,16 @@ pub fn toggle(ui: &mut Ui, right_center: Pos2, label: &str, on: &mut bool) -> bo
 pub enum MenuItem {
     /// `image`: a picture (texture and its size) drawn in place of the icon, e.g. a part's render.
     /// `sub`: a submenu, opened beside the item when it is hovered.
-    Item { icon: Option<Icon>, image: Option<(egui::TextureId, Vec2)>, label: String, note: Option<String>, shortcut: Option<String>, checked: bool, danger: bool, disabled: bool, sub: Vec<MenuItem>, glyph: Option<Color32> },
+    Item { icon: Option<Icon>, image: Option<(egui::TextureId, Vec2)>, label: String, note: Option<String>, shortcut: Option<String>, checked: bool, danger: bool, disabled: bool, sub: Vec<MenuItem>, glyph: bool },
     Sep,
 }
 
 impl MenuItem {
     pub fn new(icon: impl Into<Icon>, label: impl Into<String>) -> Self {
-        MenuItem::Item { icon: Some(icon.into()), image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![], glyph: None }
+        MenuItem::Item { icon: Some(icon.into()), image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![], glyph: false }
     }
     pub fn plain(label: impl Into<String>) -> Self {
-        MenuItem::Item { icon: None, image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![], glyph: None }
+        MenuItem::Item { icon: None, image: None, label: label.into(), note: None, shortcut: None, checked: false, danger: false, disabled: false, sub: vec![], glyph: false }
     }
     pub fn note(mut self, n: impl Into<String>) -> Self {
         if let MenuItem::Item { note, .. } = &mut self {
@@ -1021,13 +1021,13 @@ impl MenuItem {
     pub fn thumb(self, th: crate::home::Thumb) -> Self {
         match th {
             crate::home::Thumb::Image(tex, size) => self.image(Some((tex, size))),
-            crate::home::Thumb::Placeholder(c) | crate::home::Thumb::Loading(c) => self.glyph(c),
+            crate::home::Thumb::Placeholder | crate::home::Thumb::Loading => self.glyph(),
         }
     }
-    /// The design placeholder glyph, in colour `c`, in place of the icon.
-    pub fn glyph(mut self, c: Color32) -> Self {
+    /// The design placeholder glyph, in place of the icon.
+    pub fn glyph(mut self) -> Self {
         if let MenuItem::Item { glyph, .. } = &mut self {
-            *glyph = Some(c);
+            *glyph = true;
         }
         self
     }
@@ -1123,7 +1123,7 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
                     if let Some(n) = note {
                         iw = iw.max(24.0 + text_width(ui, n, small.clone()));
                     }
-                    if image.is_some() || glyph.is_some() {
+                    if image.is_some() || *glyph {
                         iw += 42.0;
                     } else if icon.is_some() {
                         iw += 25.0;
@@ -1176,8 +1176,8 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
                             let ir = Rect::from_center_size(pos2(x + 16.0, r.center().y), *size * k);
                             p.image(*tex, ir, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(op));
                             x += 42.0;
-                        } else if let Some(c) = glyph {
-                            crate::home::placeholder(p, *c, Rect::from_center_size(pos2(x + 16.0, r.center().y), vec2(32.0, 30.0)), 24.0);
+                        } else if *glyph {
+                            crate::home::placeholder(p, Rect::from_center_size(pos2(x + 16.0, r.center().y), vec2(32.0, 30.0)), 24.0);
                             x += 42.0;
                         } else if let Some(icn) = icon {
                             icons::paint(p, *icn, pos2(x + 7.5, r.center().y), 15.0, ic);

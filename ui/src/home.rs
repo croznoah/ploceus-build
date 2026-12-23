@@ -42,13 +42,13 @@ enum RecentThumb {
     Empty,
 }
 
-/// How a design is pictured: its render, the placeholder glyph in its colour, or
+/// How a design is pictured: its render, the placeholder glyph, or
 /// that glyph pulsing while the render is on its way.
 #[derive(Clone, Copy)]
 pub enum Thumb {
     Image(egui::TextureId, egui::Vec2),
-    Placeholder(Color32),
-    Loading(Color32),
+    Placeholder,
+    Loading,
 }
 
 /// Recent designs built off the main thread, waiting to be rendered.
@@ -77,7 +77,6 @@ pub fn recent_thumb(app: &mut App, path: &Path) -> Thumb {
     if let Some((tex, size)) = open.and_then(crate::drive_thumbs::get) {
         return Thumb::Image(tex, size);
     }
-    let theme = crate::theme::design_theme(path);
     let when = modified(path);
     // An open design's own build is on its way: show the last render of its file
     // meanwhile (even if the file has changed since), never a second build.
@@ -88,8 +87,8 @@ pub fn recent_thumb(app: &mut App, path: &Path) -> Thumb {
     }
     match app.home.thumbs.get(path) {
         Some((w, RecentThumb::Ready(pic))) if *w == when => return Thumb::Image(pic.tex, pic.size),
-        Some((w, RecentThumb::Building)) if *w == when => return app.home.stale.get(path).map_or(Thumb::Loading(theme), |p| Thumb::Image(p.tex, p.size)),
-        Some((w, RecentThumb::Empty)) if *w == when => return Thumb::Placeholder(theme),
+        Some((w, RecentThumb::Building)) if *w == when => return app.home.stale.get(path).map_or(Thumb::Loading, |p| Thumb::Image(p.tex, p.size)),
+        Some((w, RecentThumb::Empty)) if *w == when => return Thumb::Placeholder,
         _ => {}
     }
     let ppp = if app.home.ppp > 0.0 { app.home.ppp } else { 1.5 };
@@ -102,14 +101,14 @@ pub fn recent_thumb(app: &mut App, path: &Path) -> Thumb {
         return out;
     }
     if open.is_some() {
-        return Thumb::Loading(theme);
+        return Thumb::Loading;
     }
     // Keep showing the old render while the changed file builds.
     let old = match app.home.thumbs.remove(path) {
         Some((_, RecentThumb::Ready(pic))) => Some(pic),
         _ => None,
     };
-    let out = old.as_ref().map_or(Thumb::Loading(theme), |p| Thumb::Image(p.tex, p.size));
+    let out = old.as_ref().map_or(Thumb::Loading, |p| Thumb::Image(p.tex, p.size));
     app.home.thumbs.insert(path.to_path_buf(), (when, RecentThumb::Building));
     if let Some(pic) = old {
         app.home.stale.insert(path.to_path_buf(), pic);
@@ -170,8 +169,8 @@ pub fn design_thumb(app: &mut App, pr: &Project) -> Thumb {
     }
     match &pr.file {
         Some(f) => recent_thumb(app, &f.clone()),
-        None if matches!(pr.model, crate::data::ModelKind::Empty) => Thumb::Placeholder(pr.theme),
-        None => Thumb::Loading(pr.theme),
+        None if matches!(pr.model, crate::data::ModelKind::Empty) => Thumb::Placeholder,
+        None => Thumb::Loading,
     }
 }
 
@@ -183,27 +182,26 @@ pub fn paint_thumb(p: &egui::Painter, thumb: Thumb, rect: Rect, glyph: f32) {
         Thumb::Image(tex, ts) => {
             p.image(tex, crate::viewer::thumb_rect(ts, rect), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
-        Thumb::Placeholder(th) => placeholder(p, th, rect, glyph),
-        Thumb::Loading(th) => {
+        Thumb::Placeholder => placeholder(p, rect, glyph),
+        Thumb::Loading => {
             // A slow breath while the render is on its way.
             let now = p.ctx().input(|i| i.time);
             let k = 0.55 + 0.25 * (1.0 + (now * std::f64::consts::TAU / 1.6).cos() as f32) / 2.0;
             let mut lp = p.clone();
             lp.multiply_opacity(k);
-            placeholder(&lp, th, rect, glyph);
+            placeholder(&lp, rect, glyph);
             p.ctx().request_repaint();
         }
     }
 }
 
-/// The placeholder glyph of a design with nothing to show yet, in its colour.
-pub fn placeholder(p: &egui::Painter, th: Color32, rect: Rect, glyph: f32) {
-    let surface = mix(th, 0.06, Color32::WHITE);
-    let bg3 = mix(th, 0.32, Color32::WHITE);
-    let muted = mix(th, 0.80, INK);
+/// The placeholder glyph of a design with nothing to show yet: the same gray for every
+/// design, one that stands out on light and dark alike.
+pub fn placeholder(p: &egui::Painter, rect: Rect, glyph: f32) {
+    use crate::theme::hex;
     let size = glyph.min(rect.height()).min(rect.width());
     let r = Rect::from_center_size(rect.center(), vec2(size, size));
-    icons::object_glyph(p, r, surface, bg3, mix(bg3, 0.7, muted), alpha(muted, 0.7));
+    icons::object_glyph(p, r, hex(0xdcdee2), hex(0xbfc2c8), hex(0xa3a7af), hex(0x7d818a));
 }
 
 /// The column's width, as in the page it is modelled on.
@@ -659,10 +657,6 @@ pub fn remember(app: &mut App, path: &Path) {
     save(&list);
     app.home.recent = Some(list);
 }
-
-// ---------------------------------------------------------------- thumbnails
-
-const INK: Color32 = crate::theme::hex(0x24252a);
 
 // ---------------------------------------------------------------- browser setup
 

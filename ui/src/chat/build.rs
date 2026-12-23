@@ -240,7 +240,7 @@ pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: 
     let ic = pos2(card.left() + PAD + 8.0, cy);
     let x = card.left() + PAD + 26.0;
     let right = card.right() - PAD;
-    let font = sans(13.5, 560);
+    let font = sans(PROSE, 560);
 
     // Building: the box breathes, the word shimmers, and the seconds count.
     let away = step(0.0, 0.16, EASE_OUT);
@@ -258,7 +258,7 @@ pub(super) fn row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, run: 
         if age >= 2.0 {
             let mut sp = op.clone();
             sp.multiply_opacity(EASE.at((age - 2.0) / 0.3));
-            put(&sp, pos2(right, cy), Align2::RIGHT_CENTER, galley(ui, duration(age as u32), sans(12.5, 450), t.muted));
+            put(&sp, pos2(right, cy), Align2::RIGHT_CENTER, galley(ui, duration(age as u32), sans(PROSE, 450), t.muted));
         }
     }
     if room > 0.0 {
@@ -382,7 +382,7 @@ fn pen(p: &Painter, pts: &[Pos2], k: f32, stroke: Stroke) {
 
 /// A count at the card's right end, popping in. Returns its width.
 fn chip(ui: &Ui, p: &Painter, right: Pos2, icon: Option<&'static str>, text: &str, color: Color32, q: f32) -> f32 {
-    let g = galley(ui, text, sans(12.5, 560), color);
+    let g = galley(ui, text, sans(PROSE, 560), color);
     let w = g.size().x + if icon.is_some() { 18.0 } else { 0.0 };
     if q > 0.0 {
         let mut op = p.clone();

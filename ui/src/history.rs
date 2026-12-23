@@ -935,9 +935,9 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
             let pic = match (st.thumbs.get(&v.id), live, st.builds.get(&v.id)) {
                 (Some(pic), _, _) => Some(Thumb::Image(pic.tex, pic.size)),
                 (None, Some((tex, size)), _) => Some(Thumb::Image(tex, size)),
-                (None, None, Some(VBuild::Ready(_) | VBuild::Failed(_))) => Some(Thumb::Placeholder(project.theme)),
-                _ if i < BUILD_AHEAD || selected == Some(i) => Some(Thumb::Loading(project.theme)),
-                _ => Some(Thumb::Placeholder(project.theme)),
+                (None, None, Some(VBuild::Ready(_) | VBuild::Failed(_))) => Some(Thumb::Placeholder),
+                _ if i < BUILD_AHEAD || selected == Some(i) => Some(Thumb::Loading),
+                _ => Some(Thumb::Placeholder),
             };
             if let Some(pic) = pic {
                 crate::home::paint_thumb(&pt, pic, th, glyph);
