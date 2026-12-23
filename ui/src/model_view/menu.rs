@@ -288,7 +288,7 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, ws: Rect, menu: &mut Menu, open: bool
     }
     let settled = menu.heights[depth].min(most.max(120.0));
     let open_w = WIDTH.min(ws.width() - 28.0);
-    let folded_w = if depth == 0 { list_head_width(ui, v).min(open_w) } else { open_w };
+    let folded_w = if depth == 0 { list_head_width(ui, v).min(ws.width() - 28.0) } else { open_w };
     let (was_h, was_w) = menu.from.as_ref().map_or((settled, folded_w), |f| (f.2, f.3));
     let page_h = was_h + (settled - was_h) * slide;
     let folded_w = was_w + (folded_w - was_w) * slide;
@@ -344,18 +344,22 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, ws: Rect, menu: &mut Menu, open: bool
     (target.filter(|_| menu.still.is_none()), asks)
 }
 
-/// The list's name and count.
-fn list_title(v: &Shown) -> (&'static str, String) {
-    let printed = v.rows.iter().filter(|r| !r.reference).count();
-    let refs = v.rows.len() - printed;
-    let refs = if refs > 0 { format!(" · {refs} reference{}", if refs == 1 { "" } else { "s" }) } else { String::new() };
-    ("Parts", format!("{printed}{refs}"))
+/// The list's title, "48 Parts", and what folded it says of those hidden.
+fn list_title(v: &Shown) -> (String, String) {
+    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    let refs = v.rows.iter().filter(|r| r.reference).count();
+    let mut title = count(v.rows.len() - refs, "Part");
+    if refs > 0 {
+        title += &format!(" · {}", count(refs, "reference"));
+    }
+    let hidden = v.rows.iter().filter(|r| v.hidden.contains(r.name)).count();
+    (title, if hidden > 0 { format!(" · {hidden} hidden") } else { String::new() })
 }
 
 /// The card folded to the list's title.
 fn list_head_width(ui: &Ui, v: &Shown) -> f32 {
-    let (title, count) = list_title(v);
-    14.0 + 14.0 + 8.0 + widgets::text_width(ui, title, sans(13.5, 650)) + 7.0 + widgets::text_width(ui, &count, sans(12.5, 500)) + 6.0 + 26.0 + 8.0
+    let (title, hidden) = list_title(v);
+    14.0 + 14.0 + 8.0 + widgets::text_width(ui, &(title + &hidden), sans(13.5, 650)) + 6.0 + 26.0 + 8.0
 }
 
 /// One page of the card, drawn once a frame (twice while two slide past each other).
@@ -406,7 +410,7 @@ impl Page<'_> {
 
     // ------------------------------------------------------------ top lines
 
-    /// Parts, how many, and the search, whose field opens over them.
+    /// How many parts, and the search, whose field opens over them.
     fn list_head(&mut self, ui: &mut Ui, head: Rect, menu: &mut Menu) {
         let t = self.v.t;
         let ctx = ui.ctx().clone();
@@ -422,10 +426,12 @@ impl Page<'_> {
         }
         let mut p = ui.painter().clone();
         p.multiply_opacity(1.0 - ks);
-        let (title, count) = list_title(self.v);
+        let (title, hidden) = list_title(self.v);
         icons::paint(&p, icons::LAYERS, pos2(x + 7.0, cy), 14.0, t.text);
         let g = put(&p, pos2(x + 22.0, cy), Align2::LEFT_CENTER, galley(ui, title, sans(13.5, 650), t.text));
-        put(&p, pos2(g.right() + 7.0, cy + 0.5), Align2::LEFT_CENTER, galley(ui, count, sans(12.5, 500), t.muted));
+        // (Unfolded, the rows show which are hidden.)
+        p.multiply_opacity(1.0 - self.fold.0);
+        put(&p, pos2(g.right(), cy), Align2::LEFT_CENTER, galley(ui, hidden, sans(13.5, 650), t.text));
 
         // The magnifier slides to the left end as the field opens; a cross takes its place.
         let right = head.right() - 8.0 - 26.0 - 2.0 - 13.0;
