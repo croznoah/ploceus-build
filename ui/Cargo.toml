@@ -51,6 +51,10 @@ gix = { version = "0.91.0", default-features = false, features = ["sha1", "index
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The desktop's settings portal, for the System theme (accesskit has it built already).
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Power", "Win32_System_SystemInformation"] }
 

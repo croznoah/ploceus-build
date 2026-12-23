@@ -17,6 +17,16 @@ pub enum ThemeMode {
     System,
 }
 
+impl ThemeMode {
+    fn dark(self, ctx: &Context) -> bool {
+        match self {
+            ThemeMode::Light => false,
+            ThemeMode::Dark => true,
+            ThemeMode::System => crate::system_theme::dark(ctx),
+        }
+    }
+}
+
 /// What a menu's items do once picked.
 #[derive(Clone, Debug)]
 pub enum MenuFor {
@@ -71,6 +81,8 @@ struct VtPending {
 pub struct Vt {
     tex: TextureHandle,
     start: f64,
+    /// The old picture only fades (a theme switch), and neither page moves or changes size.
+    still: bool,
     hero_old: Option<HeroOld>,
     hero: Option<HeroTarget>,
     /// The new hero's rect, as the new page laid it out this frame.
@@ -177,8 +189,13 @@ impl App {
             momentum: Default::default(),
         };
         if let Ok(t) = std::env::var("PLOCEUS_THEME") {
-            app.mode = if t == "dark" { ThemeMode::Dark } else { ThemeMode::Light };
+            app.mode = match t.as_str() {
+                "dark" => ThemeMode::Dark,
+                "system" => ThemeMode::System,
+                _ => ThemeMode::Light,
+            };
         }
+        crate::system_theme::watch(ctx, app.mode == ThemeMode::System);
         // `ploceus-build design.weave` opens the file; a folder adds its `.weave`
         // files to Drive. `PLOCEUS_OPEN` does the same (comma separated).
         let mut paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
@@ -286,12 +303,7 @@ impl App {
     }
 
     pub fn theme(&self, ctx: &Context) -> Theme {
-        let dark = match self.mode {
-            ThemeMode::Light => false,
-            ThemeMode::Dark => true,
-            ThemeMode::System => ctx.system_theme() == Some(egui::Theme::Dark),
-        };
-        if dark { Theme::dark() } else { Theme::light() }
+        if self.mode.dark(ctx) { Theme::dark() } else { Theme::light() }
     }
 
     fn menu_pick(&mut self, _ctx: &Context, target: MenuFor, i: usize) {
@@ -610,9 +622,14 @@ impl App {
             Nav::Open(_) => self.active.is_none(),
             Nav::Home => self.active.is_some(),
             Nav::CloseTab(id) => self.active == Some(id) && self.tabs.len() == 1,
-            Nav::Theme(m) => m != self.mode,
+            // (Not from Light to a System that is light.)
+            Nav::Theme(m) => m.dark(ctx) != self.mode.dark(ctx),
         };
         if !home {
+            // (Back to the theme there is, before a switch away from it began.)
+            if let Nav::Theme(_) = nav {
+                self.vt_pending.take_if(|p| matches!(p.nav, Nav::Theme(_)));
+            }
             self.apply_nav(nav);
             return;
         }
@@ -629,10 +646,8 @@ impl App {
                 self.editor.stage_rect.map(|r| HeroOld { rect: r, cover: t.bg1, radius: 20.0 }),
                 self.active.map(HeroTarget::Card),
             ),
-            Nav::Theme(_) => match (self.active, self.editor.stage_rect) {
-                (Some(_), Some(r)) => (Some(HeroOld { rect: r, cover: t.bg1, radius: 20.0 }), Some(HeroTarget::Stage)),
-                _ => (None, None),
-            },
+            // Nothing goes anywhere: the window as it was fades, over everything, Settings included.
+            Nav::Theme(_) => (None, None),
         };
         let image: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<egui::ColorImage>>>> = Default::default();
         let slot = image.clone();
@@ -667,7 +682,7 @@ impl App {
         self.apply_nav(p.nav);
         if let Some(img) = img {
             let tex = ctx.load_texture("vt-old", (*img).clone(), egui::TextureOptions::LINEAR);
-            self.vt = Some(Vt { tex, start: ctx.input(|i| i.time), hero_old: p.hero_old, hero: p.hero, hero_new: None });
+            self.vt = Some(Vt { tex, start: ctx.input(|i| i.time), still: matches!(p.nav, Nav::Theme(_)), hero_old: p.hero_old, hero: p.hero, hero_new: None });
         }
     }
 
@@ -717,6 +732,9 @@ impl App {
     /// `vt-in` on the live page: scale 1.012 → 1 about the window centre.
     fn vt_root_transform(&self, ctx: &Context) -> Option<egui::emath::TSTransform> {
         let (e, _) = self.vt_progress(ctx)?;
+        if self.vt.as_ref()?.still {
+            return None;
+        }
         let s = 1.012 + (1.0 - 1.012) * e;
         let c = ctx.content_rect().center().to_vec2();
         Some(egui::emath::TSTransform::new(c * (1.0 - s), s))
@@ -748,7 +766,7 @@ impl App {
         // Old root: `vt-out`, to opacity 0 and scale(0.985). Drawn opaque-under-alpha
         // over the opaque live page, which is what `plus-lighter` gives.
         if er < 1.0 {
-            let s = 1.0 - 0.015 * er;
+            let s = if vt.still { 1.0 } else { 1.0 - 0.015 * er };
             let c = screen.center();
             let xf = |r: Rect| Rect::from_min_max(c + (r.min - c) * s, c + (r.max - c) * s);
             let p = ctx.layer_painter(l_old);
@@ -902,7 +920,7 @@ impl App {
         }
     }
 
-    /// Switch theme (Settings): a root cross-fade like the old `setTheme`.
+    /// Switch theme (Settings): the window as it was fades over the new one.
     pub fn set_theme(&mut self, ctx: &Context, mode: ThemeMode) {
         if mode != self.target_mode() {
             crate::prefs::set(|p| p.theme = mode);

@@ -39,6 +39,7 @@ cargo run --release
 |---|---|
 | `main.rs` | Window setup (frameless except on macOS, which keeps its traffic lights) |
 | `app.rs` | `App` state, routing (Drive or editor), menus, toasts, screenshot harness |
+| `system_theme.rs` | Whether the desktop is dark, for the System theme (Linux: asked of the settings portal) |
 | `theme.rs` | `app.css` tokens (light/dark), fonts, shadows, `color-mix`, theme shades |
 | `widgets.rs` | Buttons, pills, segmented, tabs, toggles, fields, menus, text helpers |
 | `icons.rs`, `lucide.rs` | Lucide icons rasterised with resvg at device resolution and tinted |
@@ -271,7 +272,7 @@ Not done yet:
 ## Screenshots
 
 `PLOCEUS_SHOT=out.png` renders for a few frames, saves a screenshot and quits;
-`PLOCEUS_SCENE` puts the UI in a named state and `PLOCEUS_THEME=dark` switches theme.
+`PLOCEUS_SCENE` puts the UI in a named state and `PLOCEUS_THEME=dark` (or `system`) switches theme.
 In shot mode the window is zoomed to 1560 points wide, so shots line up with each other.
 
 ```bash

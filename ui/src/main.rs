@@ -46,6 +46,7 @@ mod real;
 mod rename;
 mod settings;
 mod simulation;
+mod system_theme;
 mod theme;
 mod tutorial;
 mod tween;
