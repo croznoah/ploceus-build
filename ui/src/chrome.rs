@@ -6,8 +6,8 @@ use egui::{Pos2, Rect, ResizeDirection, Sense, Ui, ViewportCommand, pos2, vec2};
 use crate::icons;
 use crate::widgets::{cr, hover, lerp_color, theme};
 
-/// Room macOS's traffic lights take at a header's left (`--lights`).
-pub const LIGHTS: f32 = 88.0;
+/// Room macOS's traffic lights take at a header's left (`--lights`); they don't grow with the app.
+pub const LIGHTS: f32 = 88.0 / crate::app::SCALE;
 
 pub const fn is_mac() -> bool {
     cfg!(target_os = "macos")
@@ -26,6 +26,9 @@ pub fn drag_region(ui: &mut Ui, rect: Rect, salt: &str) {
     }
 }
 
+/// How wide each of the window's controls is.
+pub const CONTROL: f32 = 26.0;
+
 /// Minimise, maximise and close, right-aligned ending at `right`. Returns the left edge.
 pub fn window_controls(ui: &mut Ui, right: f32, cy: f32) -> f32 {
     if is_mac() {
@@ -33,10 +36,10 @@ pub fn window_controls(ui: &mut Ui, right: f32, cy: f32) -> f32 {
     }
     let t = theme(ui.ctx());
     let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-    let mut x = right - 13.0;
+    let mut x = right - CONTROL / 2.0;
     for (i, kind) in ["close", "max", "min"].iter().enumerate() {
         let c = pos2(x, cy);
-        let rect = Rect::from_center_size(c, vec2(26.0, 26.0));
+        let rect = Rect::from_center_size(c, vec2(CONTROL, CONTROL));
         let resp = ui.interact(rect, ui.scope_id().with(("wc", i)), Sense::click());
         let h = hover(ui, &resp);
         let p = ui.painter();
@@ -45,7 +48,7 @@ pub fn window_controls(ui: &mut Ui, right: f32, cy: f32) -> f32 {
         } else {
             (lerp_color(t.bg3, crate::theme::mix(t.text, 0.14, t.bg3), h), t.text)
         };
-        p.rect_filled(rect, cr(13.0), bg);
+        p.rect_filled(rect, cr(CONTROL / 2.0), bg);
         let glyph = match *kind {
             "max" if maximized => "restore",
             k => k,
@@ -60,7 +63,7 @@ pub fn window_controls(ui: &mut Ui, right: f32, cy: f32) -> f32 {
         }
         x -= 32.0;
     }
-    x + 32.0 - 13.0 - 4.0
+    x + 32.0 - CONTROL / 2.0 - 4.0
 }
 
 /// A window control's icon. All of them fill the same box with the same line, measured in whole

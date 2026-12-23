@@ -3054,7 +3054,7 @@ const ASKS: [(&str, &str, &str); 3] = [
 /// A chat with nothing in it, a little above the composer: a question and, once the design has parts (it isn't
 /// `bare`), some things to ask about it. Rise .5s --ease.
 fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f64) {
-    const ROW: f32 = 39.0;
+    const ROW: f32 = 40.0;
     const HEAD: f32 = 30.0;
     let t = theme(ui.ctx());
     let q = played(ui.ctx(), born, 0.5, EASE);
@@ -3063,7 +3063,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f6
     p.multiply_opacity(q.clamp(0.0, 1.0));
     let left = body.left() + 25.0;
     let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, body.right() - 25.0 - left, 21.75);
-    let below = if bare { 6.0 + para.size().y + 8.0 } else { 12.0 + ROW * ASKS.len() as f32 };
+    let below = if bare { 6.0 + para.size().y + 8.0 } else { 16.0 + ROW * ASKS.len() as f32 };
     // Clear of the plus button's card, except where there is too little room.
     let low = body.bottom() - 12.0 - below - HEAD;
     let mut y = (low - ATTACH_H).max(low.min(body.top() + 24.0));
@@ -3074,7 +3074,7 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f6
         put(&p, pos2(left, y + 6.0 + rise), Align2::LEFT_TOP, para);
         return;
     }
-    y += 12.0;
+    y += 16.0;
     for (icon, label, prompt) in ASKS {
         let r = Rect::from_min_max(pos2(body.left() + 12.0, y), pos2(body.right() - 12.0, y + ROW));
         let resp = widgets::click_area(ui, r, ("ask", label));
@@ -4083,12 +4083,12 @@ fn checks_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, checks: &[Che
 const TA_FONT: f32 = PROSE;
 const TA_LINE: f32 = (PROSE * PROSE_LH).round();
 /// The row of controls under the input box.
-const CONTROLS: f32 = 32.0;
+const CONTROLS: f32 = 34.0;
 /// From the box's edge to its controls, inside its border.
-const BOX_PAD: f32 = 10.0;
-const SEND: f32 = 30.0;
+const BOX_PAD: f32 = 11.0;
+const SEND: f32 = 32.0;
 /// The box's corners.
-const BOX_R: f32 = 18.0;
+const BOX_R: f32 = 22.0;
 /// From the box's left edge to its text: the plus button and the room around it.
 const TEXT_X: f32 = 16.0;
 

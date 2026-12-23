@@ -70,7 +70,7 @@ impl Default for Prefs {
         Self {
             theme: ThemeMode::Light,
             chat: Default::default(),
-            chat_width: 500.0,
+            chat_width: 392.0,
             chat_float: None,
             while_working: Default::default(),
             notify: true,

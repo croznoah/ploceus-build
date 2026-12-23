@@ -774,7 +774,7 @@ impl IconBtn {
 pub fn tabs(ui: &mut Ui, left_center: Pos2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, compact: bool) -> Rect {
     let t = theme(ui.ctx());
     let font = sans(13.5, 560);
-    let (h, isz) = (30.0, 15.0);
+    let (h, isz) = (32.0, 15.0);
     let sel = (*selected).min(opts.len().saturating_sub(1));
     let iconic = |i: usize, o: &SegOpt| compact && o.icon.is_some() && i != sel;
     let widths: Vec<f32> = opts

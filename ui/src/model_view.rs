@@ -1211,7 +1211,7 @@ fn view_cube(ui: &mut Ui, t: &Theme, ws: Rect, view: &mut viewer::View, (lo, hi)
         }
     }
     drawn.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let to2 = |v: Vec3| pos2(c.x + v.x, c.y + v.y);
+    let to2 = |v: Vec3| c + vec2(v.x, v.y) * crate::simulation::CUBE;
     let p = ui.painter().clone();
     // drop-shadow(0 4px 5px rgb(0 0 0 / .1)) of the silhouette, approximated by grown copies.
     for (_, _, corners) in &drawn {
@@ -1245,7 +1245,7 @@ fn view_cube(ui: &mut Ui, t: &Theme, ws: Rect, view: &mut viewer::View, (lo, hi)
         resp.clone().on_hover_text(format!("{} view · Drag to orbit", faces[i].0));
     }
     let border = mix(t.surface, 0.79, t.text);
-    let font = sans(12.0, 650);
+    let font = sans(14.0, 650);
     let atlas = ui.ctx().fonts(|f| f.font_image_resolution());
     let dir = vec2(145f32.to_radians().sin(), -(145f32.to_radians().cos()));
     let local = [vec2(-30.0, -30.0), vec2(30.0, -30.0), vec2(30.0, 30.0), vec2(-30.0, 30.0)];

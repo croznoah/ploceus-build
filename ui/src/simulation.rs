@@ -777,6 +777,9 @@ fn trc(ui: &Ui, id: Id, target: Color32, dur: f32, curve: Bezier) -> Color32 {
 
 // ---------------------------------------------------------------- view cube
 
+/// The view cube's size, of one with 60-point sides.
+pub(crate) const CUBE: f32 = 0.85;
+
 /// `ViewCube.svelte`: a 60px CSS cube turned with the camera; drag to orbit. Returns
 /// the face clicked (lowercase), which the caller turns to with `viewOrbit`'s tween.
 pub(crate) fn view_cube(
@@ -791,7 +794,7 @@ pub(crate) fn view_cube(
     let fwd = -dir;
     let right = fwd.cross(Vec3::Z).normalize_or(Vec3::X);
     let up = right.cross(fwd).normalize_or(Vec3::Z);
-    let proj = |p: Vec3| c + vec2(p.dot(right), -p.dot(up));
+    let proj = |p: Vec3| c + vec2(p.dot(right), -p.dot(up)) * CUBE;
     // label, normal, text right, text up, fill (0 odd, 1 even, 2 plain)
     let faces: [(&str, Vec3, Vec3, Vec3, u8); 6] = [
         ("Front", -Vec3::Y, Vec3::X, Vec3::Z, 0),
@@ -902,7 +905,7 @@ pub(crate) fn view_cube(
         let outline = vec![corner(i, 0.0, 0.0), corner(i, 60.0, 0.0), corner(i, 60.0, 60.0), corner(i, 0.0, 60.0)];
         p.add(Shape::closed_line(outline, Stroke::new(1.0, border)));
         // Label: lay the galley out flat, then map its glyph quads onto the face.
-        let g = widgets::galley_ls(ui, f.0, sans(12.0, 650), if on { t.text } else { t.text2 }, -0.01);
+        let g = widgets::galley_ls(ui, f.0, sans(14.0, 650), if on { t.text } else { t.text2 }, -0.01);
         let origin = vec2(30.0 - g.size().x / 2.0, 30.0 - g.size().y / 2.0);
         let mut tm = Mesh::with_texture(egui::TextureId::default());
         for row in &g.rows {

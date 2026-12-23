@@ -403,7 +403,9 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, providers: &mut Providers, t: &Th
         Some(l) => l.title.to_string(),
         None => "Choose your AI".to_string(),
     };
-    let h2 = galley_ls(ui, &title, sans(27.0, 700), t.text, -0.8 / 27.0);
+    // (Smaller where the card is too narrow for it.)
+    let h2 = |size: f32| galley_ls(ui, &title, sans(size, 700), t.text, -0.8 / 27.0);
+    let h2 = h2(27.0 * (copy_w / h2(27.0).size().x).min(1.0));
     let para_text = match lesson {
         Some(l) => l.text.to_string(),
         None => "Ploceus works with the coding agents you already have, on your own plan. Sign in to one or more. Each signs in on its own site and keeps its own sign-in. You can do this later in Settings.".to_string(),
@@ -472,7 +474,11 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, providers: &mut Providers, t: &Th
     if !st.signed_in {
         items.push(("Sign in", icons::KEY_ROUND));
     }
-    let widths: Vec<f32> = items.iter().map(|(l, _)| 16.0 + 15.0 + 6.0 + widgets::text_width(ui, l, nav_font.clone()) + 16.0).collect();
+    // Icon, gap and label, with equal room at both sides: less of it in a narrow card.
+    let words: Vec<f32> = items.iter().map(|(l, _)| 15.0 + 6.0 + widgets::text_width(ui, l, nav_font.clone())).collect();
+    let n = items.len() as f32;
+    let pad = ((inner_w - 10.0 - (n - 1.0) - words.iter().sum::<f32>()) / (2.0 * n)).clamp(4.0, 16.0);
+    let widths: Vec<f32> = words.iter().map(|w| w + 2.0 * pad).collect();
     let nav_w = (widths.iter().sum::<f32>() + (items.len() - 1) as f32 + 10.0).min(inner_w);
     let nav = Rect::from_min_size(pos2(x0 + (inner_w - nav_w) / 2.0, ny), vec2(nav_w, 47.5));
     painter.rect_filled(nav, cr(nav.height() / 2.0), if t.dark { t.page() } else { t.bg1 });
@@ -504,8 +510,8 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, providers: &mut Providers, t: &Th
     for (i, ((label, ic), (r, resp))) in items.iter().zip(&resps).enumerate() {
         let on = tween(ui.ctx(), Id::NULL.with(("tour-topic-fg", i)), if i == cur { 1.0 } else { 0.0 }, 0.2);
         let fg = widgets::lerp_color(t.text2, t.text, on);
-        icons::paint(&painter, Icon::from(*ic), pos2(r.left() + 16.0 + 7.5, r.center().y), 15.0, fg);
-        put(&painter, pos2(r.left() + 16.0 + 15.0 + 6.0, r.center().y), Align2::LEFT_CENTER, galley(ui, *label, nav_font.clone(), fg));
+        icons::paint(&painter, Icon::from(*ic), pos2(r.left() + pad + 7.5, r.center().y), 15.0, fg);
+        put(&painter, pos2(r.left() + pad + 15.0 + 6.0, r.center().y), Align2::LEFT_CENTER, galley(ui, *label, nav_font.clone(), fg));
         if resp.clicked() {
             clicked = Some(i);
         }

@@ -153,6 +153,7 @@ impl App {
         let ctx = &cc.egui_ctx;
         crate::theme::install_fonts(ctx);
         style(ctx);
+        ctx.set_zoom_factor(SCALE);
         // The research browser: fetch Chromium now if it is missing (it starts
         // only when the agent or the Browser tab needs it).
         crate::browser_setup::start(ctx);
@@ -979,6 +980,9 @@ fn set_tutorial_seen() {
     }
 }
 
+/// How much larger than its own points the app is drawn, on top of the screen's scale.
+pub const SCALE: f32 = 1.15;
+
 /// Global egui style: no default frames, our selection and scrollbar look.
 fn style(ctx: &Context) {
     ctx.all_styles_mut(|s| {
@@ -1251,18 +1255,22 @@ impl eframe::App for App {
                 self.act(ctx, &a);
             }
         }
+        // Ctrl+0 is back to the app's own scale (egui's would be to 1).
+        if ctx.input_mut(|i| i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_RESET)) {
+            ctx.set_zoom_factor(SCALE);
+        }
         // Screenshot harness. Screens smaller than the 1560×980 window clamp it, so
-        // zoom until the window is 1560 points wide, matching the reference shots.
+        // zoom until the window is that large at the app's scale, matching the reference shots.
         if let Some(shot) = &mut self.shot {
             // A screen too short for 980pt at that zoom would clip the window's
             // height, so zoom out to fit both and size the window to 1560×980.
             let px = ctx.content_rect().size() * ctx.pixels_per_point();
-            let want = (px.x / 1560.0).min(px.y / 980.0);
+            let want = (px.x / 1560.0).min(px.y / 980.0) * SCALE;
             if (ctx.pixels_per_point() - want).abs() > 0.002 && self.frame < 30 {
                 ctx.set_pixels_per_point(want);
             }
             if self.frame == 12 || self.frame == 24 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(1560.0, 980.0)));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(1560.0, 980.0) / SCALE));
             }
             // Mount animations (up to ~0.9s for Drive's staggered rise) finish first.
             // `PLOCEUS_SHOT_DELAY=s` waits longer (a page loading in the Browser tab),

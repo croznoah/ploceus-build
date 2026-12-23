@@ -151,9 +151,9 @@ impl Default for EditorState {
 /// `--inset`: the editor's padding at the window edges.
 const INSET: f32 = 12.0;
 /// The gap between the side card and the stage.
-const SPLIT: f32 = 12.0;
+const SPLIT: f32 = 13.0;
 /// The header of the side card and of the stage, so that their rules line up.
-pub const HEAD: f32 = 60.0;
+pub const HEAD: f32 = 62.0;
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let t = theme(ui.ctx());
@@ -372,6 +372,7 @@ const ADD: &str = "menu-add";
 /// The top row's height, and one of its tabs'.
 const TOP_H: f32 = 62.0;
 const TAB_H: f32 = 38.0;
+const TAB_GAP: f32 = 6.0;
 
 /// The top row but for the tabs: the chat's toggle, the menu and the window's controls.
 /// Returns the room left for the tabs.
@@ -405,7 +406,9 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) -> Rect {
     }
     app.editor.menubar = open;
     let right = if chrome::is_mac() { rect.right() - INSET } else { chrome::window_controls(ui, rect.right() - 14.0, cy) - 8.0 };
-    let button = Rect::from_center_size(pos2(right - 17.0, cy), vec2(34.0, 34.0));
+    // (As large as those.)
+    let size = if chrome::is_mac() { 34.0 } else { chrome::CONTROL };
+    let button = Rect::from_center_size(pos2(right - size / 2.0, cy), vec2(size, size));
     let asked = app.editor.menu_req.take();
     if round_button(ui, icons::CHEVRON_DOWN, button, MENU, open == Some(MENU)).on_hover_text("Menu").clicked() && !just_closed(app, MENU, now) || asked.is_some() {
         let items = menu_items(app);
@@ -440,7 +443,7 @@ fn round_button(ui: &mut Ui, icon: &'static str, r: Rect, salt: &str, open: bool
     let h = anim(ui, resp.id.with("hover"), resp.hovered() || open, 0.16);
     let p = ui.painter();
     p.rect(r, cr(r.height() / 2.0), lerp_color(t.surface, t.bg3, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
-    icons::paint(p, icon, r.center(), 16.0, lerp_color(t.text2, t.text, h));
+    icons::paint(p, icon, r.center(), if r.height() < 30.0 { 14.0 } else { 16.0 }, lerp_color(t.text2, t.text, h));
     resp
 }
 
@@ -669,18 +672,18 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
     let t = theme(ui.ctx());
     let cy = strip.center().y;
     let font = sans(13.5, 560);
-    // Measure each tab: 1 border + 10 pad + 22 favicon + 7 gap + title + 3 + 24 close + 6 + 1.
-    let chrome_w = 1.0 + 10.0 + 22.0 + 7.0 + 3.0 + 24.0 + 6.0 + 1.0;
+    // Measure each tab: 1 border + 14 pad + 22 favicon + 9 gap + title + 5 + 24 close + 8 + 1.
+    let chrome_w = 1.0 + 14.0 + 22.0 + 9.0 + 5.0 + 24.0 + 8.0 + 1.0;
     let tabs: Vec<(u32, String, crate::data::Project, f32)> = app
         .tabs
         .iter()
         .filter_map(|id| app.projects.iter().find(|p| p.id == *id))
         .map(|p| {
-            let w = (widgets::text_width(ui, &p.title, font.clone()) + chrome_w).min(280.0);
+            let w = (widgets::text_width(ui, &p.title, font.clone()) + chrome_w).min(290.0);
             (p.id, p.title.clone(), p.clone(), w)
         })
         .collect();
-    let total: f32 = tabs.iter().map(|x| x.3).sum::<f32>() + 4.0 * tabs.len().saturating_sub(1) as f32 + 6.0;
+    let total: f32 = tabs.iter().map(|x| x.3).sum::<f32>() + TAB_GAP * tabs.len().saturating_sub(1) as f32 + 6.0;
     let room = (strip.width() - 6.0 - 34.0).max(0.0);
     let max_scroll = (total - room).max(0.0);
     let strip_resp = ui.interact(strip, ui.scope_id().with("strip"), Sense::hover());
@@ -693,7 +696,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
     if app.active.is_some() && app.editor.strip_kept != (app.active, room, total) {
         app.editor.strip_kept = (app.active, room, total);
         if let Some(i) = tabs.iter().position(|x| app.active == Some(x.0)) {
-            let left = tabs[..i].iter().map(|x| x.3 + 4.0).sum::<f32>();
+            let left = tabs[..i].iter().map(|x| x.3 + TAB_GAP).sum::<f32>();
             app.editor.strip_scroll = app.editor.strip_scroll.max(left + tabs[i].3 + 6.0 - room).min(left);
         }
     }
@@ -712,7 +715,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         let resp = cui.interact(r, cui.scope_id().with(("dtab", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
         hovered.push(resp.hovered());
         rects.push((r, resp));
-        x += w + 4.0;
+        x += w + TAB_GAP;
     }
     let mut close = None;
     let mut activate = None;
@@ -730,20 +733,20 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         if i > 0 {
             let prev_active = app.active == Some(tabs[i - 1].0);
             if !active && !prev_active && !hovered[i] && !hovered[i - 1] {
-                let dx = r.left() - 2.0;
+                let dx = r.left() - TAB_GAP / 2.0;
                 p.line_segment([pos2(dx, cy - 9.0), pos2(dx, cy + 9.0)], Stroke::new(1.0, t.line2));
             }
         }
         let fg = if active { t.text } else { lerp_color(t.muted, t.text, h) };
         // Favicon: the design's thumbnail.
-        let fav = Rect::from_center_size(pos2(r.left() + 1.0 + 10.0 + 11.0, cy), vec2(22.0, 22.0));
+        let fav = Rect::from_center_size(pos2(r.left() + 1.0 + 14.0 + 11.0, cy), vec2(22.0, 22.0));
         let pic = crate::home::design_thumb(app, project);
         crate::home::paint_thumb(&p, pic, fav, 20.0);
         let title_w = r.width() - chrome_w;
         let g = galley_elide(&cui, title, font.clone(), fg, title_w);
-        put(&p, pos2(fav.right() + 7.0, cy), Align2::LEFT_CENTER, g);
+        put(&p, pos2(fav.right() + 9.0, cy), Align2::LEFT_CENTER, g);
         // Close.
-        let cr_ = Rect::from_center_size(pos2(r.right() - 1.0 - 6.0 - 12.0, cy), vec2(24.0, 24.0));
+        let cr_ = Rect::from_center_size(pos2(r.right() - 1.0 - 8.0 - 12.0, cy), vec2(24.0, 24.0));
         let cresp = cui.interact(cr_, cui.scope_id().with(("dclose", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Close tab");
         let ch = if cresp.hovered() { 1.0 } else { 0.0 };
         if ch > 0.0 {
@@ -798,14 +801,14 @@ fn side_panel(app: &mut App, ui: &mut Ui, side: Rect, inner: Rect, floating: boo
 
     let card = inner;
     if !floating {
-        sui.painter().rect(card, cr(20.0), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        sui.painter().rect(card, cr(22.0), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
     }
 
     // The composer sits in the card's foot, while the chat shows.
     // `.composer-slot`: its row eases 1fr ↔ 0fr over 0.24s `--ease` (the composer
     // slides off the bottom intact); opacity 0.17s ease-out after 0.04s coming
     // in, 0.14s ease-in going out.
-    const PAD: f32 = 12.0;
+    const PAD: f32 = 13.0;
     let composing = !app.editor.chat.list;
     let (rows, op) = chat::composer_slot(&sui, composing);
     let composer_h = if rows > 0.0 || op > 0.0 {
@@ -902,8 +905,8 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(stage).id_salt("stage-card"));
     let ui = &mut ui;
     let p = ui.painter().clone();
-    widgets::shadows(&p, stage, cr(20.0), &t.shadow_sm());
-    p.rect(stage, cr(20.0), t.bg, Stroke::NONE, StrokeKind::Inside);
+    widgets::shadows(&p, stage, cr(22.0), &t.shadow_sm());
+    p.rect(stage, cr(22.0), t.bg, Stroke::NONE, StrokeKind::Inside);
 
     let real = app.current().is_some_and(|p| p.file.is_some());
     // The Browser tab stays off until the agent first opens a page (or View turns it on).
@@ -1007,9 +1010,9 @@ fn stage_card(app: &mut App, ui: &mut Ui, stage: Rect, corners: bool) {
     let p = ui.painter();
     widgets::hline(p, stage.left() + 1.0, stage.right() - 1.0, bar.bottom() - 0.5, t.line);
     if corners {
-        round_corners(p, stage, 20.0, t.page());
+        round_corners(p, stage, 22.0, t.page());
     }
-    p.rect_stroke(stage, cr(20.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    p.rect_stroke(stage, cr(22.0), Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
 
 /// Every stage tab this design can show (View turns some off).
