@@ -198,3 +198,80 @@ fn spoiled_files_heal_back() {
         }
     }
 }
+
+/// A folder holding `asm.step`, two pins, a plate and an odd-named block, two of them coloured.
+fn assembly_folder(test: &str) -> PathBuf {
+    let m = ploceus_eval::evaluate("part a {\n  body = box(40, 30, h: 5)\n  holes = cut cylinder(d: 6, h: 5) at [{x: -10}, {x: 10}]\n}\npart b {\n  body = cylinder(d: 5.6, h: 20) at {x: -10}\n}\npart c {\n  body = cylinder(d: 5.6, h: 20) at {x: 10}\n}\npart d {\n  body = box(4, 4, h: 4) at {x: 60}\n}\n");
+    assert_eq!(m.errors(), 0, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let body = |k: usize| m.parts[k].body.as_ref().unwrap();
+    let red = Some([1.0, 0.0, 0.0]);
+    let text = step_string("asm", &[
+        StepPart { name: "Base Plate", body: body(0), colour: red },
+        StepPart { name: "Pin", body: body(1), colour: None },
+        StepPart { name: "Pin", body: body(2), colour: None },
+        StepPart { name: "608-2RS (block)", body: body(3), colour: None },
+    ]);
+    let dir = std::env::temp_dir().join(format!("ploceus_step_{test}_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("asm.step"), text).unwrap();
+    dir
+}
+
+fn built(dir: &std::path::Path, src: &str) -> ploceus_eval::Model {
+    ploceus_eval::evaluate_in(src, Some(dir))
+}
+
+/// `include "asm.step"` brings in one named part for each solid, where the file has it; `as`
+/// and `at` name and place them as they do a design file's parts, and joints move them.
+#[test]
+fn include_brings_in_a_part_for_each_solid() {
+    let dir = assembly_folder("include");
+    let names = |m: &ploceus_eval::Model| m.parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    let errors = |m: &ploceus_eval::Model| m.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).map(|d| format!("{} {}", d.code, d.message)).collect::<Vec<_>>();
+    let m = built(&dir, "include \"asm.step\"\n");
+    assert!(errors(&m).is_empty(), "{:?}", errors(&m));
+    assert_eq!(names(&m), ["base_plate", "pin_1", "pin_2", "part_608_2rs_block"]);
+    let v = |m: &ploceus_eval::Model, k: usize| mass_props(m.parts[k].body.as_ref().unwrap());
+    assert!((v(&m, 1).centroid.x + 10.0).abs() < 1e-6 && (v(&m, 2).centroid.x - 10.0).abs() < 1e-6);
+    assert!((v(&m, 3).volume - 64.0).abs() < 1e-6);
+    // Fits inside the file are the file's: said, not warned of.
+    assert!(m.notes.iter().any(|n| n.text.contains("imported together")), "{:?}", m.notes.iter().map(|n| &n.text).collect::<Vec<_>>());
+    // Named, placed and moved by the design that includes it.
+    let m = built(&dir, "include \"asm.step\" as jig at {x: 100}\nassembly {\n  jig_pin_1 slide +z at {x: 90, y: 0, z: 0} range [0, 8]\n}\n");
+    assert!(errors(&m).is_empty(), "{:?}", errors(&m));
+    assert_eq!(names(&m), ["jig_base_plate", "jig_pin_1", "jig_pin_2", "jig_part_608_2rs_block"]);
+    assert!((v(&m, 1).centroid.x - 90.0).abs() < 1e-6);
+    assert_eq!(m.joints.len(), 1);
+    assert!(m.collisions.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `import("asm.step", solid: 2)` is one solid, and is worked on like any shape.
+#[test]
+fn one_solid_of_a_file_is_a_shape_to_work_on() {
+    let dir = assembly_folder("solid");
+    let m = built(&dir, "part plate {\n  body = import(\"asm.step\", solid: 1)\n  slot = cut box(4, 10, h: 20) at {z: -5}\n}\npart bad {\n  body = import(\"asm.step\", solid: 9)\n}\n");
+    let whole = 40.0 * 30.0 * 5.0 - 2.0 * std::f64::consts::PI * 9.0 * 5.0;
+    let got = mass_props(m.parts[0].body.as_ref().unwrap()).volume;
+    assert!((got - (whole - 4.0 * 10.0 * 5.0)).abs() < 1e-6 * whole, "{got}");
+    let e: Vec<_> = m.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).collect();
+    assert_eq!(e.iter().map(|d| d.code).collect::<Vec<_>>(), ["E0614"], "{:?}", e.iter().map(|d| &d.message).collect::<Vec<_>>());
+    assert!(e[0].message.contains("no solid 9") && e[0].message.contains("1 to 4"), "{}", e[0].message);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file changed on disk is read again, and one that cannot be read says why at the line.
+#[test]
+fn an_included_file_is_read_as_it_is_now() {
+    let dir = assembly_folder("reread");
+    let src = "include \"asm.step\"\n";
+    assert_eq!(built(&dir, src).parts.len(), 4);
+    let one = ploceus_eval::evaluate("part solo {\n  body = box(1, 2, h: 3)\n}\n");
+    std::fs::write(dir.join("asm.step"), step_string("solo", &[StepPart { name: "solo", body: one.parts[0].body.as_ref().unwrap(), colour: None }])).unwrap();
+    let m = built(&dir, "include \"asm.step\" as lid\n");
+    assert_eq!(m.parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["lid"]);
+    std::fs::write(dir.join("asm.step"), "nothing").unwrap();
+    let m = built(&dir, src);
+    assert_eq!(m.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).map(|d| d.code).collect::<Vec<_>>(), ["E0610"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

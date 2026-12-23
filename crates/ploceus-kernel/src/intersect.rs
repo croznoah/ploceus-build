@@ -887,7 +887,7 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                 Curve::Section(_) => None,
             }
         }
-        Surface::Torus { frame, major, .. } => match *c {
+        Surface::Torus { frame, major, minor } => match *c {
             Curve::Circle { frame: cf, radius: r } => {
                 // Test near the edge's own middle: on a spindle torus (minor > major) the rest
                 // of a meridian circle crosses the axis, where projecting no longer inverts.
@@ -897,12 +897,19 @@ pub fn pcurve_for(c: &Curve, s: &Surface, t_hint: f64, hint: Vec2) -> Option<PCu
                 let off = cf.origin - frame.origin;
                 let axial = off.dot(frame.z);
                 if cf.z.cross(frame.z).length() < ANG && (off - frame.z * axial).length() < 1e-6 {
-                    // A latitude: v fixed.
-                    let rho = r;
+                    // A latitude: v fixed. On a spindle torus (minor > major), the circle may
+                    // lie on the inner branch where major + minor cos v = -r (u shifted by pi).
+                    let d_out = ((r - major).dhypot(axial) - minor).abs();
+                    let d_in = ((-r - major).dhypot(axial) - minor).abs();
+                    let inner = major <= minor && d_in < d_out;
+                    let rho = if inner { -r } else { r };
                     let v = nearest_branch(axial.datan2(rho - major), hint.y);
-                    let mut pc = latitude(&frame, &cf, 0.0, t_hint, hint.x);
+                    let mut pc = latitude(&frame, &cf, 0.0, t_hint, if inner { hint.x - std::f64::consts::PI } else { hint.x });
                     if let PCurve::Line { origin, .. } = &mut pc {
                         origin.y = v;
+                        if inner {
+                            origin.x = nearest_branch(origin.x + std::f64::consts::PI, hint.x);
+                        }
                     }
                     return Some(pc);
                 }

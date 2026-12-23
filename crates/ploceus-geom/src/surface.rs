@@ -185,10 +185,24 @@ impl Surface {
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
                 v2(angle(l.x, l.y), l.z.datan2(rho))
             }
-            Surface::Torus { frame, major, .. } => {
+            Surface::Torus { frame, major, minor } => {
                 let l = frame.to_local(p);
                 let rho = (l.x * l.x + l.y * l.y).sqrt();
-                v2(angle(l.x, l.y), (l.z).datan2(rho - major).rem_euclid(TAU))
+                let u = angle(l.x, l.y);
+                let v = l.z.datan2(rho - major).rem_euclid(TAU);
+                // On a spindle/horn torus (major <= minor), the tube wraps past the axis so
+                // points can lie on the opposite meridian (u + pi) with major + minor cos v < 0.
+                if major <= minor && rho < minor - major + 1e-6 {
+                    let u2 = (u + PI).rem_euclid(TAU);
+                    let v2 = l.z.datan2(-rho - major).rem_euclid(TAU);
+                    let d1 = self.eval(u, v).distance(p);
+                    let d2 = self.eval(u2, v2).distance(p);
+                    // Only a point that lies on that branch, not one merely nearer to it.
+                    if d2 < 1e-3 * d1 {
+                        return Vec2 { x: u2, y: v2 };
+                    }
+                }
+                v2(u, v)
             }
         }
     }

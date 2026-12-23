@@ -298,7 +298,10 @@ fn nesting(b: &Body, mesh: &Mesh, integ: &[[f64; 5]], tags: &dyn Fn(&[FaceId]) -
                 continue;
             }
             let ((li, hi_), (lj, hj)) = (boxes[i], boxes[j]);
-            if li.x < lj.x || li.y < lj.y || li.z < lj.z || hi_.x > hj.x || hi_.y > hj.y || hi_.z > hj.z {
+            // (With some room: a ball touching the hollow it lies in may stick out of the
+            // hollow's mesh by a chord's sag. The rays below decide.)
+            let r = 0.02 * (hi_ - li).length();
+            if li.x < lj.x - r || li.y < lj.y - r || li.z < lj.z - r || hi_.x > hj.x + r || hi_.y > hj.y + r || hi_.z > hj.z + r {
                 continue;
             }
             let votes = probes[i].iter().filter(|&&p| ray_inside(&tris[j], p)).count();

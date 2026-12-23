@@ -2477,6 +2477,10 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
         .iter()
         .filter_map(|i| if let Item::Part(p) = i { Some(p.modifiers.iter().find(|(k, _)| k.name == "print").and_then(|(_, v)| v.as_ref()).map_or("-z".to_string(), |v| v.name.clone())) } else { None })
         .collect();
+    // The STEP file each part is from: how the parts of one file fit each other was settled in
+    // the CAD program that made it (bolts in holes of their own size, nuts on threads).
+    let from: Vec<Option<&str>> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(crate::import::file_of(p)) } else { None }).collect();
+    let mut left_out: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     let n = ev.parts.len().min(spans.len());
     let dirs = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0)];
     // The pairs to look at, then what comes of each, all of them at once.
@@ -2491,6 +2495,12 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             // Only parts whose boxes meet (one inside, around or against the other).
             let gap = (0..3).map(|k| (ba.0[k] - bb.1[k]).max(bb.0[k] - ba.1[k])).fold(f64::MIN, f64::max);
             if gap > 0.5 {
+                continue;
+            }
+            if let Some(f) = from[i]
+                && from[j] == Some(f)
+            {
+                *left_out.entry(f).or_default() += 1;
                 continue;
             }
             // A lid screwed onto a jar comes off by unscrewing; one that snaps shut comes off by
@@ -2528,6 +2538,9 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             });
             pairs.push(Near { i, j, a, b, ba, bb, tries, key: h.end(), bought: ev.parts[i].reference || ev.parts[j].reference });
         }
+    }
+    for (f, k) in left_out {
+        notes.push(crate::Note::new("N0309", format!("imported together: whether the parts of \"{f}\" come apart from each other ({k} pair{} side by side) is taken from the file, not checked; overlaps are checked, and their fit with every other part", if k == 1 { "" } else { "s" })));
     }
     // The meshes and points of the parts in a pair not looked at before.
     let mut wanted: Vec<(usize, &Body)> = pairs.iter().filter(|p| !crate::cache::remembered::<bool>(&p.ask("free"))).flat_map(|p| [(p.i, p.a), (p.j, p.b)]).collect();

@@ -29,9 +29,23 @@ places parts and gives colours), around a solid whose volume has a closed form:
                           an edge written twice with its vertices 2e-4 mm apart, a vertex 4e-4 mm
                           off its edges
   inside_out              every face pointing inward
+  ball_boss               a peg with a ball on it, the ball's face going over both poles of
+                          its sphere (its axis is across the peg)
+  ball_boss_flag          the same with a small ball cap instead, its orientation flag wrong
+  far_cone                a frustum whose cone is given from the other side of its apex
+  listed_twice            two parts whose solids are listed again for an aspect of their shape,
+                          and one product of two named solids
+  bead_and_groove         a peg with a bead and a groove, each exactly half a tube round it and
+                          with no seam edges: the outer and the inner half have the same edges
+  windows_first           a round wall on a closed spline with two windows, neither boundary
+                          marked as the outer one and a window listed first
+  ball_in_groove          a ball lying in a groove, touching it along an arc both share
+  corner_on_peg           a peg with a block's corner touching it along the peg's own seam
+  pointed_spline          a quarter cone whose side is a spline face that narrows to a point
+  slanted_extrusion       an extruded side whose outline itself runs along the extrusion
 
 For each NAME it writes NAME.step and NAME.vol (and NAME.heal: words each expected healing
-line contains; NAME.bounds; NAME.solids; NAME.colour; NAME.refuse) into the folder given
+line contains; NAME.bounds; NAME.solids; NAME.parts: each solid's name; NAME.colour; NAME.refuse) into the folder given
 (default crates/ploceus-kernel/tests/dialects).
 
     python3 agent-eval/tools/step_dialect_fixtures.py
@@ -351,7 +365,8 @@ def prism(s, outer, h, holes=(), z0=0.0, wrap=False, sides=None, top=None, sense
                 eb = s.edge(vb[k], vb[(k + 1) % n], s.bspline_curve(deg, [P(p, z0) for p in poles], mults, knots))
                 et = s.edge(vt[k], vt[(k + 1) % n], s.bspline_curve(deg, [P(p, zt) for p in poles], mults, knots))
                 if seg[2] == "extrusion":
-                    base = s.bspline_curve(deg, [P(p, z0) for p in poles], mults, knots)
+                    rise = seg[3] if len(seg) > 3 else 0.0
+                    base = s.bspline_curve(deg, [P(p, z0 + rise * p[0]) for p in poles], mults, knots)
                     surf = s.add("SURFACE_OF_LINEAR_EXTRUSION", s.nm, base, s.add("VECTOR", s.nm, s.dir((0, 0, 1)), r(h)))
                 else:
                     surf = s.bspline_surface(deg, 1, [[P(p, z0), P(p, zt)] for p in poles], [deg + 1, deg + 1], [2, 2], [0.0, 1.0], [0.0, 1.0])
@@ -524,7 +539,7 @@ def main():
             refuse="only surfaces")
 
     # Onshape, AP242, metres: an assembly of two placed blocks and a sub-assembly holding a pin.
-    fixture("onshape_assembly_m", onshape_assembly(), 2 * 0.010 * 0.006 * 0.004 * 1e9 + math.pi * 1.5 ** 2 * 12, solids="3", bounds="-21.5 -1.5 0 30 15 14")
+    fixture("onshape_assembly_m", onshape_assembly(), 2 * 0.010 * 0.006 * 0.004 * 1e9 + math.pi * 1.5 ** 2 * 12, solids="3", parts="Block|Block|Pin", bounds="-21.5 -1.5 0 30 15 14")
 
     # FreeCAD (Open CASCADE): a 30 mm cube with a 10 mm cubic void, faces coloured.
     def void(s):
@@ -605,6 +620,28 @@ def main():
     fixture("heal_box", heal_box(), 20 * 10 * 5, heal="joined|turned over|boundar|tolerance")
     fixture("inside_out", inside_out(), 12 * 8 * 5, heal="inside out")
 
+    # Which side of its boundary a spherical face is on, and cones given past their apex.
+    R, rc, L = 15.875, 6.0, 30.0
+    d = math.sqrt(R * R - rc * rc)
+    cap = math.pi * (R - d) ** 2 * (2 * R + d) / 3
+    peg = math.pi * rc * rc * L
+    fixture("ball_boss", single_part("sw", "sw214", "214", "knob", "mm", lambda s: ball_on_peg(s, R, rc, L, True)), peg + 4 / 3 * math.pi * R ** 3 - cap,
+            heal="split into", bounds="0 -15.875 -15.875 %r 15.875 15.875" % (L + d + R))
+    fixture("ball_boss_flag", single_part("sw", "sw214", "214", "knob", "mm", lambda s: ball_on_peg(s, R, rc, L, False)), peg + cap, heal="wound against")
+    fixture("far_cone", single_part("occ", "occ", "214", "funnel", "mm", far_cone), math.pi * 8.0 / 3 * (3 * 3 + 3 * 7 + 7 * 7))
+    fixture("listed_twice", listed_twice(), 10 * 6 * 4 + math.pi * 1.5 ** 2 * 12 + 2 * 3 * 5 + 5 * 3 * 2, solids="4", parts="Plate|Pin|Lid|Base")
+
+    # Round faces with no seam, surfaces that touch, and surfaces given from an odd place.
+    half = math.pi * 1.5 ** 2 / 2
+    tube = lambda side: 2 * math.pi * (6 + side * 4 * 1.5 / (3 * math.pi)) * half
+    fixture("bead_and_groove", single_part("ons", "ons", "242", "peg", "mm", bead_and_groove), math.pi * 36 * 12 + tube(1) - tube(-1), heal="without a seam edge")
+    fixture("windows_first", single_part("occ", "occ", "214", "drum", "mm", windows_first), math.radians(300) / 2 * 100 * 8 - 2 * math.radians(30) / 2 * (100 - 49) * 4)
+    fixture("ball_in_groove", single_part("ons", "ons", "242", "race", "mm", ball_in_groove), math.pi * 36 * 12 - tube(-1) + 4 / 3 * math.pi * 1.5 ** 3, heal="only touch there|without a seam edge")
+    fixture("corner_on_peg", single_part("occ", "occ", "214", "touching", "mm", corner_on_peg), math.pi * 9 * 5 + 12 * 5, heal="only touch there")
+    fixture("pointed_spline", single_part("ons", "ons", "242", "wedge", "mm", pointed_spline), math.pi * 6 ** 2 * 9 / 12)
+    slanted = [("line", (0, 0), (3, 0)), ("line", (3, 0), (3, 1)), ("bez", [(3, 1), (2, 1.4), (1, 0.6), (0, 1)], "extrusion", 4.0), ("line", (0, 1), (0, 0))]
+    fixture("slanted_extrusion", single_part("adsk", "adsk", "214", "Body3", "mm", lambda s: [msb(s, prism(s, slanted, 6.0))]), 18.0)
+
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "../../crates/ploceus-kernel/tests/dialects")
     os.makedirs(out, exist_ok=True)
     for name, (text, vol, extra) in OUT.items():
@@ -617,6 +654,175 @@ def main():
             with open(os.path.join(out, name + "." + k), "w") as f:
                 f.write(v + "\n")
     print("wrote %d fixtures to %s" % (len(OUT), out))
+
+
+def ball_on_peg(s, R, rc, L, big):
+    """A peg along x with a sphere across its end: most of a ball beyond it (its poles are on
+    z, so both are inside the face), or the small cap, written with its flag the wrong way."""
+    d = math.sqrt(R * R - rc * rc)
+    x, z = (1, 0, 0), (0, 0, 1)
+    v0, v1 = s.vertex((0.0, 0.0, rc)), s.vertex((L, 0.0, rc))
+    e0, e1 = s.edge(v0, v0, s.circle((0, 0, 0), rc, x, z)), s.edge(v1, v1, s.circle((L, 0, 0), rc, x, z))
+    es = s.edge(v0, v1, s.line((0.0, 0.0, rc), (L, 0.0, rc)))
+    sph = s.add("SPHERICAL_SURFACE", s.nm, s.axis((L + d if big else L - d, 0, 0)), r(R))
+    return [msb(s, [
+        s.face(s.add("CYLINDRICAL_SURFACE", s.nm, s.axis((0, 0, 0), x, z), r(rc)), [([(e0, True), (es, True), (e1, False), (es, False)], True, True)]),
+        s.face(s.plane((0, 0, 0), (-1, 0, 0), z), [([(e0, False)], True, True)]),
+        s.face(sph, [([(e1, True)], True, True)], sense=big),
+    ])]
+
+
+def far_cone(s):
+    """Radius 3 at the bottom and 7 at z = 8, its cone set up at z = -16 where the same cone,
+    past its apex at z = -6, has radius 5 again (its own axis pointing down)."""
+    p0, p1 = (3.0, 0.0, 0.0), (7.0, 0.0, 8.0)
+    v0, v1 = s.vertex(p0), s.vertex(p1)
+    e0, e1 = s.edge(v0, v0, s.circle((0, 0, 0), 3.0)), s.edge(v1, v1, s.circle((0, 0, 8), 7.0))
+    es = s.edge(v0, v1, s.line(p0, p1))
+    cone = s.add("CONICAL_SURFACE", s.nm, s.axis((0, 0, -16), (0, 0, -1), (1, 0, 0)), r(5.0), r(math.atan(0.5)))
+    return [msb(s, [
+        s.face(cone, [([(e0, True), (es, True), (e1, False), (es, False)], True, True)]),
+        s.face(s.plane((0, 0, 0), (0, 0, -1), (1, 0, 0)), [([(e0, False)], True, True)]),
+        s.face(s.plane((0, 0, 8), (0, 0, 1), (1, 0, 0)), [([(e1, True)], True, True)]),
+    ])]
+
+
+def disc(s, z, up, uses):
+    return s.face(s.plane((0, 0, z), (0, 0, 1 if up else -1), (1, 0, 0)), [(uses, True, True)])
+
+
+def bead_and_groove(s):
+    """A peg of radius 6, 12 high: a bead (radius 1.5) round it at z = 3.5, a groove at z = 8."""
+    def ring(z):
+        v = s.vertex((6.0, 0.0, z))
+        return s.edge(v, v, s.circle((0, 0, z), 6.0))
+    zs = [0.0, 2.0, 5.0, 6.5, 9.5, 12.0]
+    es = [ring(z) for z in zs]
+    cyl = lambda: s.add("CYLINDRICAL_SURFACE", s.nm, s.axis((0, 0, 0)), r(6.0))
+    tor = lambda z: s.add("TOROIDAL_SURFACE", s.nm, s.axis((0, 0, z)), r(6.0), r(1.5))
+    sides = [(cyl(), True), (tor(3.5), True), (cyl(), True), (tor(8.0), False), (cyl(), True)]
+    faces = [s.face(surf, [([(es[k], True)], False, True), ([(es[k + 1], False)], False, True)], sense) for k, (surf, sense) in enumerate(sides)]
+    return [msb(s, faces + [disc(s, 0.0, False, [(es[0], False)]), disc(s, 12.0, True, [(es[-1], True)])])]
+
+
+def windows_first(s):
+    """A drum of radius 10, 8 high, a sixth of it cut away opposite where its spline side starts,
+    with a pocket to radius 7 near one end of the side and another past the start of the spline."""
+    at = lambda rad, q, z: (rad * math.cos(q), rad * math.sin(q), z)
+    w = math.sqrt(0.5)
+    ring = [at(10.0 / (w if k % 2 else 1.0), k * math.pi / 4, 0.0)[:2] for k in range(8)]
+    ring.append(ring[0])
+    side = s.bspline_surface(2, 1, [[(x, y, 0.0), (x, y, 8.0)] for x, y in ring], [3, 2, 2, 2, 3], [2, 2], [0.0, 1.0, 2.0, 3.0, 4.0], [0.0, 1.0], [[w if k % 2 else 1.0] * 2 for k in range(9)])
+    ln = lambda p, q: s.edge(s.vertex(p), s.vertex(q), s.line(p, q))
+    arc = lambda rad, a, b, z: s.edge(s.vertex(at(rad, a, z)), s.vertex(at(rad, b, z)), s.circle((0, 0, z), rad))
+    one = lambda uses: [(uses, True, True)]
+    faces, windows = [], []
+    for mid in (-130, 60):
+        a, b = math.radians(mid - 15), math.radians(mid + 15)
+        z0, z1 = 2.0, 6.0
+        out0, out1, in0, in1 = arc(10.0, a, b, z0), arc(10.0, a, b, z1), arc(7.0, a, b, z0), arc(7.0, a, b, z1)
+        up = {(rad, q): ln(at(rad, q, z0), at(rad, q, z1)) for rad in (7.0, 10.0) for q in (a, b)}
+        go = {(q, z): ln(at(7.0, q, z), at(10.0, q, z)) for q in (a, b) for z in (z0, z1)}
+        windows.append(([(up[10.0, a], True), (out1, True), (up[10.0, b], False), (out0, False)], False, True))
+        faces += [
+            s.face(s.add("CYLINDRICAL_SURFACE", s.nm, s.axis((0, 0, 0)), r(7.0)), one([(in0, True), (up[7.0, b], True), (in1, False), (up[7.0, a], False)])),
+            s.face(s.plane((0, 0, z0), (0, 0, 1), (1, 0, 0)), one([(out0, True), (go[b, z0], False), (in0, False), (go[a, z0], True)])),
+            s.face(s.plane((0, 0, z1), (0, 0, -1), (1, 0, 0)), one([(out1, False), (go[a, z1], False), (in1, True), (go[b, z1], True)])),
+            s.face(s.plane((0, 0, 0), (-math.sin(a), math.cos(a), 0), (0, 0, 1)), one([(up[10.0, a], False), (go[a, z0], False), (up[7.0, a], True), (go[a, z1], True)])),
+            s.face(s.plane((0, 0, 0), (math.sin(b), -math.cos(b), 0), (0, 0, 1)), one([(up[10.0, b], True), (go[b, z1], False), (up[7.0, b], False), (go[b, z0], True)])),
+        ]
+    a, b = math.radians(-150), math.radians(150)
+    bot, top = arc(10.0, a, b, 0.0), arc(10.0, a, b, 8.0)
+    pa, pb = ln(at(10.0, a, 0.0), at(10.0, a, 8.0)), ln(at(10.0, b, 0.0), at(10.0, b, 8.0))
+    mid = ln((0.0, 0.0, 0.0), (0.0, 0.0, 8.0))
+    rim = {(q, z): ln((0.0, 0.0, z), at(10.0, q, z)) for q in (a, b) for z in (0.0, 8.0)}
+    faces += [
+        s.face(side, windows + [([(bot, True), (pb, True), (top, False), (pa, False)], False, True)]),
+        s.face(s.plane((0, 0, 8), (0, 0, 1), (1, 0, 0)), one([(top, True), (rim[b, 8.0], False), (rim[a, 8.0], True)])),
+        s.face(s.plane((0, 0, 0), (0, 0, -1), (1, 0, 0)), one([(bot, False), (rim[a, 0.0], False), (rim[b, 0.0], True)])),
+        s.face(s.plane((0, 0, 0), (math.sin(a), -math.cos(a), 0), (0, 0, 1)), one([(rim[a, 0.0], True), (pa, True), (rim[a, 8.0], False), (mid, False)])),
+        s.face(s.plane((0, 0, 0), (-math.sin(b), math.cos(b), 0), (0, 0, 1)), one([(rim[b, 0.0], False), (mid, True), (rim[b, 8.0], True), (pb, False)])),
+    ]
+    return [msb(s, faces)]
+
+
+def pointed_spline(s):
+    """A quarter of a cone, radius 6 and 9 high, its side a rational spline face whose far row
+    of poles is all the tip."""
+    w = math.sqrt(0.5)
+    tip, mid, a, b = (0.0, 0.0, 9.0), (0.0, 0.0, 0.0), (6.0, 0.0, 0.0), (0.0, 6.0, 0.0)
+    arc = [a, (6.0, 6.0, 0.0), b]
+    side = s.bspline_surface(2, 1, [[p, tip] for p in arc], [3, 3], [2, 2], [0.0, 1.0], [0.0, 1.0], [[1.0] * 2, [w] * 2, [1.0] * 2])
+    ln = lambda p, q: s.edge(s.vertex(p), s.vertex(q), s.line(p, q))
+    rim = s.edge(s.vertex(a), s.vertex(b), s.circle(mid, 6.0))
+    up, ma, mb, at, bt = ln(mid, tip), ln(mid, a), ln(mid, b), ln(a, tip), ln(b, tip)
+    one = lambda uses: [(uses, True, True)]
+    return [msb(s, [
+        s.face(side, one([(rim, True), (bt, True), (at, False)])),
+        s.face(s.plane(mid, (0, 0, -1), (1, 0, 0)), one([(mb, True), (rim, False), (ma, False)])),
+        s.face(s.plane(mid, (0, -1, 0), (1, 0, 0)), one([(ma, True), (at, True), (up, False)])),
+        s.face(s.plane(mid, (-1, 0, 0), (0, 0, 1)), one([(up, True), (bt, False), (mb, False)])),
+    ])]
+
+
+def ball_in_groove(s):
+    """A peg of radius 6, 12 high, a half-round groove (radius 1.5) at z = 6 written in two
+    halves, and a ball that fits it: ball and groove share the arc they touch along."""
+    lo, hi = 4.5, 7.5
+    v = {(x, z): s.vertex((x, 0.0, z)) for x in (6.0, -6.0) for z in (lo, hi)}
+    rings = {z: (s.edge(v[6.0, z], v[-6.0, z], s.circle((0, 0, z), 6.0)), s.edge(v[-6.0, z], v[6.0, z], s.circle((0, 0, z), 6.0))) for z in (lo, hi)}
+    near = s.edge(v[6.0, lo], v[6.0, hi], s.circle((6.0, 0, 6.0), 1.5, (0, 1, 0), (0, 0, -1)))
+    far = s.edge(v[-6.0, lo], v[-6.0, hi], s.circle((-6.0, 0, 6.0), 1.5, (0, -1, 0), (0, 0, -1)))
+    v0, v1 = s.vertex((6.0, 0.0, 0.0)), s.vertex((6.0, 0.0, 12.0))
+    e0, e1 = s.edge(v0, v0, s.circle((0, 0, 0), 6.0)), s.edge(v1, v1, s.circle((0, 0, 12), 6.0))
+    cyl = s.add("CYLINDRICAL_SURFACE", s.nm, s.axis((0, 0, 0)), r(6.0))
+    tor = s.add("TOROIDAL_SURFACE", s.nm, s.axis((0, 0, 6)), r(6.0), r(1.5))
+    (l0, l1), (h0, h1) = rings[lo], rings[hi]
+    return [msb(s, [
+        s.face(cyl, [([(e0, True)], False, True), ([(l1, False), (l0, False)], False, True)]),
+        s.face(tor, [([(l0, True), (far, True), (h0, False), (near, False)], True, True)], False),
+        s.face(tor, [([(l1, True), (near, True), (h1, False), (far, False)], True, True)], False),
+        s.face(cyl, [([(h0, True), (h1, True)], False, True), ([(e1, False)], False, True)]),
+        s.face(s.add("SPHERICAL_SURFACE", s.nm, s.axis((6.0, 0, 6.0)), r(1.5)), [([(near, True), (near, False)], False, True)]),
+        disc(s, 0.0, False, [(e0, False)]), disc(s, 12.0, True, [(e1, True)]),
+    ])]
+
+
+def corner_on_peg(s):
+    """A peg of radius 3 and a block whose corner edge is the peg's seam, in one shell."""
+    made, plain = {}, s.edge
+    def edge(v1, v2, curve, same=True):
+        if v1 == v2:
+            return plain(v1, v2, curve, same)
+        if (v1, v2) not in made:
+            made[v1, v2] = plain(v1, v2, curve, same)
+        return made[v1, v2]
+    s.edge = edge
+    block = [(3.0, 0.0), (6.0, -2.0), (9.0, 0.0), (6.0, 2.0)]
+    return [msb(s, prism(s, [("circle", (0.0, 0.0), 3.0)], 5.0) + prism(s, [("line", block[k], block[(k + 1) % 4]) for k in range(4)], 5.0))]
+
+
+def listed_twice():
+    s = Step("ons")
+    app = app_context(s, "242")
+    ctx = s.units("mm")
+
+    def part(name, breps, again):
+        pd, pds = s.product(name, app)
+        s.add("SHAPE_DEFINITION_REPRESENTATION", pds, brep_shape(s, ctx, breps))
+        if again:
+            aspect = s.add("SHAPE_ASPECT", "''", "'solid'", pds, ".F.")
+            prop = s.add("PROPERTY_DEFINITION", "'shape'", "''", aspect)
+            rep = s.add("SHAPE_REPRESENTATION", "''", s.lst(breps), ctx)
+            s.add("SHAPE_DEFINITION_REPRESENTATION", prop, rep)
+
+    def named(faces, name):
+        return s.add("MANIFOLD_SOLID_BREP", "'%s'" % name, s.add("CLOSED_SHELL", s.nm, s.lst(faces)))
+
+    part("Plate", [msb(s, box_faces(s, (0, 0, 0), (10, 6, 4)))], True)
+    part("Pin", [msb(s, prism(s, [("circle", (20.0, 0.0), 1.5)], 12.0))], True)
+    part("Case", [named(box_faces(s, (30, 0, 0), (32, 3, 5)), "Lid"), named(box_faces(s, (40, 0, 0), (45, 3, 2)), "Base")], False)
+    return s.text(HEADERS["ons"] % "Parts")
 
 
 def dome(s):

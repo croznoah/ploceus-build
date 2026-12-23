@@ -648,7 +648,8 @@ fn tessellate_face(
     let mut snap = Snap::default();
     for &l in &face.loops {
         let mut poly = Vec::new();
-        for &c in &b.loops[l.ix()].coedges {
+        let coedges = &b.loops[l.ix()].coedges;
+        for (i, &c) in coedges.iter().enumerate() {
             let ce = &b.coedges[c.ix()];
             let smp: &[(f64, u32)] = &samples[ce.edge.ix()];
             // Skip the last point: it starts the next coedge.
@@ -657,6 +658,20 @@ fn tessellate_face(
             for k in 0..count {
                 let (t, id) = smp[if ce.forward { k } else { count - k }];
                 poly.push((snap.at(ce.pcurve.eval(t), id), id));
+            }
+            // A spline that narrows to a point there: the outline runs on along the narrowed
+            // side to where the next edge leaves, the same vertex at both its ends. (Without
+            // the first, the outline cuts across the face, and what is past it gets no points.)
+            if let surf @ Surface::Spline(_) = b.surface_of(f) {
+                let ((_, t1), next) = (b.coedge_range(c), coedges[(i + 1) % coedges.len()]);
+                let (end, start) = (ce.pcurve.eval(t1), b.coedges[next.ix()].pcurve.eval(b.coedge_range(next).0));
+                if end.distance(start) > 1e-3 {
+                    let (su, sv) = surf.derivs(end.x, end.y);
+                    if su.length() < 1e-9 || sv.length() < 1e-9 {
+                        let id = smp[if ce.forward { count } else { 0 }].1;
+                        poly.push((snap.at(end, id), id));
+                    }
+                }
             }
         }
         polys.push(poly);
@@ -858,7 +873,7 @@ fn triangulate_face(
 ) -> Vec<(u32, usize)> {
     let face = &b.faces[f.ix()];
     let s = b.surface_of(f).clone();
-    let (su, sv) = s.metric_scale();
+    let (su, sv) = face_scale(&s, polys);
     // (spade refuses coordinates so tiny they are almost denormal: flush them.)
     let flush = |x: f64| if x.abs() < 1e-30 { 0.0 } else { x };
     // Where each boundary point sits along its edge's samples (few faces ask).
@@ -1588,6 +1603,17 @@ fn grid_step(scale: f64, params: &MeshParams) -> f64 {
         2.0 * (1.0 - params.chord_tol / r).dacos()
     };
     a.min(params.max_angle).max(1e-3)
+}
+
+/// About how many mm a unit of u and of v are on a face. A cone's u is measured where the face
+/// is widest, not at the cone's own radius: a file may give a cone from its tip (radius 0),
+/// where all of u is one point, and a face far out would be triangulated as a line.
+fn face_scale(s: &Surface, polys: &[Vec<(Vec2, u32)>]) -> (f64, f64) {
+    let (su, sv) = s.metric_scale();
+    let Surface::Cone { radius, half_angle, .. } = *s else { return (su, sv) };
+    let widest = polys.iter().flatten().map(|p| (radius + p.0.y * half_angle.dtan()).abs()).fold(0.0, f64::max);
+    // (As it was where the cone's radius is about the face's.)
+    if widest.is_finite() && widest > 4.0 * su { (widest, sv) } else { (su, sv) }
 }
 
 fn uv_bounds(polys: &[Vec<(Vec2, u32)>]) -> (Vec2, Vec2) {

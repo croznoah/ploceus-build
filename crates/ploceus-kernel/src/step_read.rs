@@ -31,8 +31,13 @@ const MAX_READ_DEG: usize = 25;
 /// How far a refitted spline may stray from the file's (mm).
 const FIT_TOL: f64 = 1e-6;
 /// The largest gap between an edge's curve and its vertices that is mended (mm): CAD
-/// exporters' own tolerances are far below this; a bigger gap is a broken file, refused.
-const MAX_GAP: f64 = 0.01;
+/// exporters' tolerances are normally far below this; anything larger is refused.
+const MAX_GAP: f64 = 0.02;
+/// The largest gap mended on an edge long enough that it hardly bends it (`LONG_GAP_PART` of
+/// its length), and the furthest an edge may be off its face: exporters do write such files
+/// (0.028 mm between a line and its corner, 0.0501 mm between an edge and its ball).
+const LONG_GAP: f64 = 0.06;
+const LONG_GAP_PART: f64 = 0.02;
 use crate::profile::{Profile, ProfileLoop, Seg};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
@@ -274,6 +279,21 @@ pub struct Imported {
     pub healed: Vec<String>,
     /// Each solid's colour (red, green, blue in 0..1) when the file gives one.
     pub colours: Vec<Option<[f64; 3]>>,
+    /// Each solid by itself, where the assembly puts it, in the order of `body` (whose faces
+    /// are numbered through all of them; these are each numbered from 1).
+    pub parts: Vec<ImportedSolid>,
+}
+
+/// One solid of a STEP file: a part, or one placed copy of a part used several times.
+#[derive(Clone, Debug)]
+pub struct ImportedSolid {
+    /// What the file calls it: its product's name, or its own when the product has several
+    /// solids and names them. Empty when the file does not say. Copies have the same name.
+    pub name: String,
+    pub body: Body,
+    pub colour: Option<[f64; 3]>,
+    /// What was mended in it, one line per kind of repair (on the first of several copies).
+    pub healed: Vec<String>,
 }
 
 fn solid_kind(n: &str) -> bool {
@@ -298,11 +318,75 @@ fn read_step_inner(text: &str) -> Result<Imported, KernelError> {
     }
 }
 
+/// Maximum recursion depth when following STEP entity wrapper chains (prevents stack overflow on cyclic files).
+const MAX_DEPTH: u32 = 32;
+
+/// Decode ISO 10303-21 Part 21 string escapes (`''`, `\X\<hex>`, `\X2\<utf16be>\X0\`, `\S\<c>`).
+fn decode_step_str(raw: &str) -> String {
+    if !raw.contains('\\') && !raw.contains("''") {
+        return raw.to_string();
+    }
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    let hex_byte = |a: u8, b: u8| -> Option<u8> {
+        let d = |c: u8| match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            _ => None,
+        };
+        Some((d(a)? << 4) | d(b)?)
+    };
+    while i < bytes.len() {
+        if bytes[i] == b'\'' && bytes.get(i + 1) == Some(&b'\'') {
+            out.push('\'');
+            i += 2;
+        } else if bytes[i] == b'\\' && raw[i..].starts_with("\\X2\\") {
+            let start = i + 4;
+            if let Some(rel_end) = raw[start..].find("\\X0\\") {
+                let hex = &bytes[start..start + rel_end];
+                let mut units = Vec::with_capacity(hex.len() / 4);
+                let mut j = 0;
+                while j + 3 < hex.len() {
+                    if let (Some(hi), Some(lo)) = (hex_byte(hex[j], hex[j + 1]), hex_byte(hex[j + 2], hex[j + 3])) {
+                        units.push(u16::from_be_bytes([hi, lo]));
+                    }
+                    j += 4;
+                }
+                out.push_str(&String::from_utf16_lossy(&units));
+                i = start + rel_end + 4;
+            } else {
+                out.push('\\');
+                i += 1;
+            }
+        } else if bytes[i] == b'\\' && raw[i..].starts_with("\\X\\") && i + 4 < bytes.len() {
+            if let Some(v) = hex_byte(bytes[i + 3], bytes[i + 4]) {
+                out.push(v as char);
+                i += 5;
+            } else {
+                out.push('\\');
+                i += 1;
+            }
+        } else if bytes[i] == b'\\' && raw[i..].starts_with("\\S\\") && i + 3 < bytes.len() {
+            out.push((bytes[i + 3].wrapping_add(128)) as char);
+            i += 4;
+        } else {
+            let ch = raw[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
 struct Reader<'a, 'b> {
     e: &'b HashMap<u32, Ent<'a>>,
     /// Millimetres per length unit, radians per angle unit, of the representation being read.
     len: f64,
     ang: f64,
+    /// Declared length uncertainty (mm) of the representation being read, if given.
+    unc: f64,
     cache_s: HashMap<u32, Surface>,
     /// What was mended on the way in.
     heals: RefCell<Heals>,
@@ -315,14 +399,30 @@ struct Reader<'a, 'b> {
     /// and edges written twice, once for each face: (the edge used, the same way round).
     valias: HashMap<u32, u32>,
     ealias: HashMap<u32, (u32, bool)>,
-    /// Faces round a cylinder or cone with no seam edge (Parasolid writes them so): the
+    /// Faces round a cylinder, cone, sphere, torus or periodic spline with no seam edge: the
     /// half-plane through the axis a seam is added along.
     seams: HashMap<u32, Cut>,
+    /// Periodic B-spline seam metadata by face id: (along_u, cut_param, surface).
+    spline_seams: HashMap<u32, (bool, f64, Arc<SplineSurface>)>,
+    /// Torus meridian-wrapping seam metadata by face id: cut angle `v` (constant latitude circle).
+    torus_v_seams: HashMap<u32, f64>,
+    /// Conical faces reaching the apex with a wrapping base loop and no seam edge: index of
+    /// the wrapping loop (cut to connect to the cone apex).
+    cone_apex_seams: HashMap<u32, usize>,
+    /// Cylinder faces whose wrapping loops cannot be cut by one full meridian (e.g. helical
+    /// threads): axial bridge `(w0, w1, v0_step, v1_step_opt)`. When `v1_step_opt` is `None`,
+    /// slot 1 comes from `b.split_verts[&(fid, 1)]` (vertex-to-curve cut).
+    bridge_seams: HashMap<u32, (usize, usize, u32, Option<u32>)>,
     /// Spherical faces set up about another axis than the file's (a band round the ball).
     turns: HashMap<u32, Vec3>,
+    /// Spherical faces of the solid being read whose boundary winds round the rest of the
+    /// ball: they go over both poles, or their orientation flag is wrong.
+    big_spheres: std::collections::BTreeSet<u32>,
+    /// Edges of the solid being read that more than two faces use: surfaces touch along them.
+    touching: std::collections::BTreeSet<u32>,
 }
 
-/// A half-plane through a sphere's centre that a spherical face over a pole is split along.
+/// A half-plane through a surface's axis that a seamless round face is cut along.
 #[derive(Clone, Copy, Debug)]
 struct Cut {
     face: u32,
@@ -330,6 +430,8 @@ struct Cut {
     o: Vec3,
     dir: Vec3,
     n: Vec3,
+    /// Indices of the two loops wrapping the axis (the rest are interior holes).
+    wrap: [usize; 2],
 }
 
 /// How a spherical face over a pole is split: about the axis through `c` (a unit direction
@@ -344,7 +446,7 @@ struct Plan {
 
 impl<'a, 'b> Reader<'a, 'b> {
     fn new(e: &'b HashMap<u32, Ent<'a>>) -> Self {
-        Reader { e, len: 1.0, ang: 1.0, cache_s: HashMap::new(), heals: RefCell::new(Heals::default()), cuts: HashMap::new(), plans: HashMap::new(), valias: HashMap::new(), ealias: HashMap::new(), seams: HashMap::new(), turns: HashMap::new() }
+        Reader { e, len: 1.0, ang: 1.0, unc: 0.0, cache_s: HashMap::new(), heals: RefCell::new(Heals::default()), cuts: HashMap::new(), plans: HashMap::new(), valias: HashMap::new(), ealias: HashMap::new(), seams: HashMap::new(), spline_seams: HashMap::new(), torus_v_seams: HashMap::new(), cone_apex_seams: HashMap::new(), bridge_seams: HashMap::new(), turns: HashMap::new(), big_spheres: Default::default(), touching: Default::default() }
     }
     fn heal(&self, k: Kind, id: u32, v: f64) {
         self.heals.borrow_mut().add(k, id, v);
@@ -417,23 +519,66 @@ impl<'a, 'b> Reader<'a, 'b> {
 
     // ---- units ----
 
-    /// Set the length and angle units from a representation context.
+    /// Set the length, angle and uncertainty units from a representation context.
     fn units(&mut self, ctx: u32) {
+        let (old_len, old_ang) = (self.len, self.ang);
         self.len = 1.0;
         self.ang = 1.0;
+        self.unc = 0.0;
         let Ok(e) = self.get(ctx) else { return };
-        let Some(a) = e.part("GLOBAL_UNIT_ASSIGNED_CONTEXT") else { return };
-        let Some(P::List(us)) = a.first() else { return };
-        for u in us {
-            let Ok(id) = Self::refp(u) else { continue };
-            if let Some((kind, f)) = self.unit(id, 0) {
-                match kind {
-                    "LENGTH" => self.len = f,
-                    "ANGLE" => self.ang = f,
-                    _ => {}
+        if let Some(a) = e.part("GLOBAL_UNIT_ASSIGNED_CONTEXT")
+            && let Some(P::List(us)) = a.first()
+        {
+            for u in us {
+                let Ok(id) = Self::refp(u) else { continue };
+                if let Some((kind, f)) = self.unit(id, 0) {
+                    match kind {
+                        "LENGTH" => self.len = f,
+                        "ANGLE" => self.ang = f,
+                        _ => {}
+                    }
                 }
             }
         }
+        if let Some(a) = e.part("GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT")
+            && let Some(P::List(us)) = a.first()
+        {
+            for u in us {
+                let Ok(id) = Self::refp(u) else { continue };
+                let Ok(ue) = self.get(id) else { continue };
+                if let Some(m) = ue.part("UNCERTAINTY_MEASURE_WITH_UNIT")
+                    && m.len() >= 2
+                    && let Ok(val) = Self::num(&m[0])
+                    && let Ok(uid) = Self::refp(&m[1])
+                    && let Some(("LENGTH", f)) = self.unit(uid, 0)
+                {
+                    let mm = (val * f).abs();
+                    if mm.is_finite() && mm > self.unc {
+                        self.unc = mm;
+                    }
+                }
+            }
+        }
+        if self.len != old_len || self.ang != old_ang {
+            self.cache_s.clear();
+        }
+    }
+
+    /// Maximum gap (mm) accepted when mending vertex/edge/face mismatches for the current context.
+    fn max_gap(&self) -> f64 {
+        MAX_GAP.max(self.unc.min(0.2))
+    }
+
+    /// `max_gap` for one edge, more where the edge is long.
+    fn max_edge_gap(&self, c: &Curve, t0: f64, t1: f64) -> f64 {
+        let at = |k: usize| c.eval(t0 + (t1 - t0) * k as f64 / 16.0);
+        let len: f64 = (0..16).map(|k| at(k).distance(at(k + 1))).sum();
+        self.max_gap().max(LONG_GAP.min(LONG_GAP_PART * len))
+    }
+
+    /// Maximum curve-to-surface deviation (mm) accepted in `chain()` for the current context.
+    fn max_face_dev(&self) -> f64 {
+        LONG_GAP.max(self.unc.min(0.2))
     }
 
     /// A unit's kind and size (mm or rad).
@@ -596,6 +741,13 @@ impl<'a, 'b> Reader<'a, 'b> {
     }
 
     fn curve(&self, id: u32) -> R<Curve> {
+        self.curve_d(id, 0)
+    }
+
+    fn curve_d(&self, id: u32, depth: u32) -> R<Curve> {
+        if depth > MAX_DEPTH {
+            return err(format!("curve #{id} references itself in a cycle"));
+        }
         let e = self.get(id)?;
         if e.has("B_SPLINE_CURVE_WITH_KNOTS") || e.has("B_SPLINE_CURVE") && e.has("RATIONAL_B_SPLINE_CURVE") {
             let (deg, k, c, w) = self.spline_parts(id)?;
@@ -635,8 +787,9 @@ impl<'a, 'b> Reader<'a, 'b> {
                 let k = clamped_knots(1, 0.0, *ts.last().unwrap(), &ts[1..ts.len() - 1]);
                 Ok(Curve::Spline(Arc::new(SplineCurve::new(1, k, pts, Vec::new(), false, 0.0))))
             }
-            "SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE" | "BOUNDED_SURFACE_CURVE" => self.curve(Self::refp(&a[1])?),
-            "TRIMMED_CURVE" => self.curve(Self::refp(&a[1])?),
+            "SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE" | "BOUNDED_SURFACE_CURVE" => self.curve_d(Self::refp(&a[1])?, depth + 1),
+            "TRIMMED_CURVE" => self.curve_d(Self::refp(&a[1])?, depth + 1),
+            "HYPERBOLA" | "PARABOLA" => self.unsupported(id, "an unbounded conic curve without endpoints"),
             "BEZIER_CURVE" | "UNIFORM_CURVE" | "QUASI_UNIFORM_CURVE" => {
                 let deg = Self::num(&a[1])? as usize;
                 let pts: Vec<Vec3> = Self::list(&a[2])?.iter().map(|p| self.point(Self::refp(p)?)).collect::<R<_>>()?;
@@ -701,6 +854,13 @@ impl<'a, 'b> Reader<'a, 'b> {
     }
 
     fn surface_new(&self, id: u32, near: &[Vec3]) -> R<Surface> {
+        self.surface_new_d(id, near, 0)
+    }
+
+    fn surface_new_d(&self, id: u32, near: &[Vec3], depth: u32) -> R<Surface> {
+        if depth > MAX_DEPTH {
+            return err(format!("surface #{id} references itself in a cycle"));
+        }
         let e = self.get(id)?;
         if e.has("B_SPLINE_SURFACE_WITH_KNOTS") || e.has("B_SPLINE_SURFACE") && e.has("RATIONAL_B_SPLINE_SURFACE") {
             return self.spline_surface(id);
@@ -720,14 +880,31 @@ impl<'a, 'b> Reader<'a, 'b> {
             "SPHERICAL_SURFACE" => Ok(Surface::Sphere { frame: f()?, radius: Self::num(&a[2])? * self.len }),
             "TOROIDAL_SURFACE" | "DEGENERATE_TOROIDAL_SURFACE" => Ok(Surface::Torus { frame: f()?, major: Self::num(&a[2])? * self.len, minor: Self::num(&a[3])? * self.len }),
             "SURFACE_OF_LINEAR_EXTRUSION" => {
-                // The curve swept along the vector: degree 1 across, over the face's reach.
-                let (du, ku, cu, wu) = self.curve_nurbs(Self::refp(&a[1])?, near)?;
+                let cid = Self::refp(&a[1])?;
                 let (_, v) = self.args(Self::refp(&a[2])?, &["VECTOR"])?;
                 let d = self.direction(Self::refp(&v[1])?)?;
+                // Exact analytic recognition for lines -> Plane and circles -> Cylinder.
+                if let Ok(c) = self.curve(cid) {
+                    match c {
+                        Curve::Line { origin, dir } => {
+                            if let Some(n) = dir.cross(d).try_normalized() {
+                                return Ok(Surface::Plane { frame: Frame::new(origin, n, dir) });
+                            }
+                        }
+                        Curve::Circle { frame, radius } if frame.z.cross(d).length() < 1e-9 => {
+                            return Ok(Surface::Cylinder { frame, radius });
+                        }
+                        _ => {}
+                    }
+                }
+                // The curve swept along the vector: degree 1 across, over the face's reach.
+                let (du, ku, cu, wu) = self.curve_nurbs(cid, near)?;
                 let base = cu.first().copied().unwrap_or(Vec3::ZERO);
-                let ts: Vec<f64> = near.iter().map(|p| (*p - base).dot(d)).collect();
-                let reach = cu.iter().map(|p| (*p - base).dot(d)).chain(ts.iter().copied());
-                let (lo, hi) = reach.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), t| (a.min(t), b.max(t)));
+                let span = |ps: &[Vec3]| ps.iter().map(|p| (*p - base).dot(d)).fold((0.0f64, 0.0f64), |(a, b), t| (a.min(t), b.max(t)));
+                let ((plo, phi), (clo, chi)) = (span(near), span(&cu));
+                // (A curve that itself runs along the vector: how far a point is swept is
+                // measured from the curve's own point under it, not from where it starts.)
+                let (lo, hi) = (plo - chi, phi - clo);
                 let m = 0.1 * (hi - lo) + 1.0;
                 let (lo, hi) = (lo - m, hi + m);
                 let mut ctrl = Vec::with_capacity(2 * cu.len());
@@ -741,18 +918,85 @@ impl<'a, 'b> Reader<'a, 'b> {
                     }
                 }
                 let nu = cu.len();
-                Ok(Surface::Spline(Arc::new(SplineSurface::new(du, 1, ku, vec![lo, lo, hi, hi], nu, 2, ctrl, w, false, false, 0.0))))
+                let closed_u = nu > du + 1
+                    && cu[0].distance(cu[nu - 1]) < 1e-7
+                    && (wu.is_empty() || (wu[0] - wu[nu - 1]).abs() < 1e-12);
+                let ku = if closed_u {
+                    let (a, b) = (ku[du], ku[nu]);
+                    ku.iter().map(|x| (x - a) / (b - a) * TAU).collect::<Vec<f64>>()
+                } else {
+                    ku
+                };
+                Ok(Surface::Spline(Arc::new(SplineSurface::new(du, 1, ku, vec![lo, lo, hi, hi], nu, 2, ctrl, w, closed_u, false, 0.0))))
             }
             "SURFACE_OF_REVOLUTION" => {
-                // A full turn of the profile about the axis: u round it (a rational circle),
-                // v along the profile.
-                let (dv, kv, cv, wv) = self.curve_nurbs(Self::refp(&a[1])?, near)?;
+                let cid = Self::refp(&a[1])?;
                 let (_, ax) = self.args(Self::refp(&a[2])?, &["AXIS1_PLACEMENT"])?;
                 let o = self.point(Self::refp(&ax[1])?)?;
                 let z = match ax.get(2) {
                     Some(P::Ref(r)) => self.direction(*r)?,
                     _ => Vec3::Z,
                 };
+                // Exact analytic recognition for revolved lines/circles (avoids singular
+                // pinched splines at the axis, e.g. revolved flat discs).
+                if let Ok(c) = self.curve(cid) {
+                    match c {
+                        Curve::Line { origin, dir } => {
+                            let dz = dir.dot(z);
+                            let rel = origin - o;
+                            let h0 = rel.dot(z);
+                            let rad_v = rel - z * h0;
+                            if dz.abs() < 1e-9 {
+                                let po = o + z * h0;
+                                let x = rad_v.try_normalized().unwrap_or_else(|| z.any_perpendicular());
+                                return Ok(Surface::Plane { frame: Frame::new(po, z, x) });
+                            }
+                            let perp = dir - z * dz;
+                            if perp.length() < 1e-9 {
+                                let r = rad_v.length();
+                                if r > 1e-9 {
+                                    return Ok(Surface::Cylinder { frame: Frame::new(o, z, rad_v / r), radius: r });
+                                }
+                            } else if rel.dot(dir.cross(z)).abs() < 1e-9 {
+                                // Coplanar slanted line: exact cone.
+                                let r_p = rad_v.length();
+                                let radial = if r_p > 1e-9 { rad_v / r_p } else { (perp / perp.length()).normalized() };
+                                let slope = perp.dot(radial) / dz;
+                                let r0 = r_p - h0 * slope;
+                                let ha = slope.datan();
+                                // Keep frame origin on the positive side of the apex when r0 is tiny/negative.
+                                let (fr_o, r_pos) = if r0 > 1e-6 {
+                                    (o, r0)
+                                } else {
+                                    let shift = (1.0 - r0) / slope;
+                                    (o + z * shift, 1.0)
+                                };
+                                if ha.abs() < 1e-12 {
+                                    return Ok(Surface::Cylinder { frame: Frame::new(o, z, radial), radius: r_p });
+                                }
+                                return Ok(Surface::Cone { frame: Frame::new(fr_o, z, radial), radius: r_pos, half_angle: ha });
+                            }
+                        }
+                        Curve::Circle { frame: cf, radius } => {
+                            let rel = cf.origin - o;
+                            // Meridian plane contains the axis (circle normal perpendicular to axis and passing through it).
+                            if cf.z.dot(z).abs() < 1e-9 && rel.dot(cf.z).abs() < 1e-9 {
+                                let h = rel.dot(z);
+                                let rad_v = rel - z * h;
+                                let major = rad_v.length();
+                                let co = o + z * h;
+                                if major < 1e-9 {
+                                    return Ok(Surface::Sphere { frame: Frame::new(co, z, z.any_perpendicular()), radius });
+                                }
+                                return Ok(Surface::Torus { frame: Frame::new(co, z, rad_v / major), major, minor: radius });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                // A full turn of the profile about the axis: u round it (a rational circle),
+                // v along the profile.
+                let (dv, kv, cv, wv) = self.curve_nurbs(cid, near)?;
                 let x = (cv.iter().map(|p| *p - o - z * (*p - o).dot(z)).fold(Vec3::ZERO, |a, b| if b.length() > a.length() { b } else { a })).try_normalized().unwrap_or_else(|| z.any_perpendicular());
                 let fr = Frame::new(o, z, x);
                 let (ku, cu, wu) = arc_nurbs(&Frame::WORLD, 1.0, 0.0, TAU);
@@ -776,13 +1020,13 @@ impl<'a, 'b> Reader<'a, 'b> {
                 }
                 Ok(Surface::Spline(Arc::new(SplineSurface::new(2, dv, ku, kv, nu, nv, ctrl, w, true, false, 0.0))))
             }
-            "RECTANGULAR_TRIMMED_SURFACE" => self.surface_new(Self::refp(&a[1])?, near),
+            "RECTANGULAR_TRIMMED_SURFACE" => self.surface_new_d(Self::refp(&a[1])?, near, depth + 1),
             "OFFSET_SURFACE" => {
                 // (name, basis, distance, self_intersect): the basis moved along its own
                 // normal. Exact for planes, cylinders, cones, spheres and tori; a B-spline
                 // basis gets a B-spline within the offset tolerance.
                 let base_id = Self::refp(&a[1])?;
-                let base = self.surface_new(base_id, near)?;
+                let base = self.surface_new_d(base_id, near, depth + 1)?;
                 let d = Self::num(&a[2])? * self.len;
                 let s = crate::offset::offset_surface(&base, d).map_err(|e| {
                     let m = format!("offset surface #{id} ({d:.3} mm from #{base_id}) cannot be made: {}", e.message);
@@ -797,8 +1041,65 @@ impl<'a, 'b> Reader<'a, 'b> {
                 }
                 Ok(s)
             }
+            "BEZIER_SURFACE" | "UNIFORM_SURFACE" | "QUASI_UNIFORM_SURFACE" => self.special_spline_surface(id),
             _ => self.unsupported(id, "a face's surface"),
         }
+    }
+
+    fn special_spline_surface(&self, id: u32) -> R<Surface> {
+        let e = self.get(id)?;
+        let (kind, a) = if let Some(b) = e.part("BEZIER_SURFACE") {
+            ("BEZIER_SURFACE", b)
+        } else if let Some(b) = e.part("UNIFORM_SURFACE") {
+            ("UNIFORM_SURFACE", b)
+        } else if let Some(b) = e.part("QUASI_UNIFORM_SURFACE") {
+            ("QUASI_UNIFORM_SURFACE", b)
+        } else {
+            return self.unsupported(id, "a face's surface");
+        };
+        let (du, dv, rows_p) = match e.part("B_SPLINE_SURFACE") {
+            Some(base) => (Self::num(&base[0])? as usize, Self::num(&base[1])? as usize, &base[2]),
+            None => (Self::num(&a[1])? as usize, Self::num(&a[2])? as usize, &a[3]),
+        };
+        let rows: Vec<Vec<Vec3>> = Self::list(rows_p)?.iter().map(|r| Self::list(r)?.iter().map(|p| self.point(Self::refp(p)?)).collect::<R<Vec<_>>>()).collect::<R<_>>()?;
+        let nu = rows.len();
+        let nv = rows.first().map_or(0, |r| r.len());
+        if du < 1 || dv < 1 || du > MAX_READ_DEG || dv > MAX_READ_DEG || nu <= du || nv <= dv || rows.iter().any(|r| r.len() != nv) {
+            return self.unsupported(id, "a face's surface");
+        }
+        let make_knots = |d: usize, n: usize| -> Vec<f64> {
+            match kind {
+                "BEZIER_SURFACE" => clamped_knots(d, 0.0, 1.0, &[]),
+                "UNIFORM_SURFACE" => (0..n + d + 1).map(|i| i as f64).collect(),
+                _ => clamped_knots(d, 0.0, (n - d) as f64, &(1..n - d).map(|i| i as f64).collect::<Vec<_>>()),
+            }
+        };
+        let ku = make_knots(du, nu);
+        let kv = make_knots(dv, nv);
+        let w: Vec<f64> = match e.part("RATIONAL_B_SPLINE_SURFACE") {
+            Some(ra) => Self::list(&ra[0])?.iter().map(|r| Self::list(r)?.iter().map(Self::num).collect::<R<Vec<_>>>()).collect::<R<Vec<_>>>()?.concat(),
+            None => Vec::new(),
+        };
+        if !w.is_empty() && w.len() != nu * nv {
+            return err(format!("B-spline surface #{id} has weights that do not match its poles"));
+        }
+        let ctrl: Vec<Vec3> = rows.concat();
+        let (ku, kv, nu, nv, ctrl, w) = clamp_surface(du, dv, ku, kv, nu, nv, ctrl, w);
+        let (du, dv, ku, kv, nu, nv, ctrl, w) = self.lower_surface(id, du, dv, ku, kv, nu, nv, ctrl, w)?;
+        let same = |p: &dyn Fn(usize) -> Vec3, q: &dyn Fn(usize) -> Vec3, n: usize| (0..n).all(|k| p(k).distance(q(k)) < 1e-7);
+        let closed_u = nu > du + 1 && same(&|j| ctrl[j], &|j| ctrl[(nu - 1) * nv + j], nv) && (w.is_empty() || (0..nv).all(|j| (w[j] - w[(nu - 1) * nv + j]).abs() < 1e-12));
+        let closed_v = nv > dv + 1 && same(&|i| ctrl[i * nv], &|i| ctrl[i * nv + nv - 1], nu) && (w.is_empty() || (0..nu).all(|i| (w[i * nv] - w[i * nv + nv - 1]).abs() < 1e-12));
+        let rescale = |k: Vec<f64>, d: usize, n: usize| {
+            let (a, b) = (k[d], k[n]);
+            k.iter().map(|x| (x - a) / (b - a) * TAU).collect::<Vec<f64>>()
+        };
+        let ku = if closed_u { rescale(ku, du, nu) } else { ku };
+        let kv = if closed_v { rescale(kv, dv, nv) } else { kv };
+        let sp = SplineSurface::new(du, dv, ku, kv, nu, nv, ctrl, w, closed_u, closed_v, 0.0);
+        if let Some(pl) = recognize_plane(&sp) {
+            return Ok(pl);
+        }
+        Ok(Surface::Spline(Arc::new(sp)))
     }
 
     fn spline_surface(&self, id: u32) -> R<Surface> {
@@ -839,7 +1140,11 @@ impl<'a, 'b> Reader<'a, 'b> {
         };
         let ku = if closed_u { rescale(ku, du, nu) } else { ku };
         let kv = if closed_v { rescale(kv, dv, nv) } else { kv };
-        Ok(Surface::Spline(Arc::new(SplineSurface::new(du, dv, ku, kv, nu, nv, ctrl, w, closed_u, closed_v, 0.0))))
+        let sp = SplineSurface::new(du, dv, ku, kv, nu, nv, ctrl, w, closed_u, closed_v, 0.0);
+        if let Some(pl) = recognize_plane(&sp) {
+            return Ok(pl);
+        }
+        Ok(Surface::Spline(Arc::new(sp)))
     }
 
     // ---- topology ----
@@ -856,11 +1161,13 @@ impl<'a, 'b> Reader<'a, 'b> {
         let mut names = Vec::new();
         let mut open_shells = 0;
         let mut same: Vec<(u32, u32)> = Vec::new();
+        // Store pending transform relationships so their representation contexts are known.
+        let mut pending_rel: Vec<(u32, u32, Result<(u32, u32), u32>)> = Vec::new();
         for &id in &ids {
             let e = &self.e[&id];
             if let Some(a) = e.part("PRODUCT") {
                 if let Some(P::Str(s)) = a.first() {
-                    names.push(s.to_string());
+                    names.push(decode_step_str(s));
                 }
             }
             if e.name() == "SHELL_BASED_SURFACE_MODEL" || e.name() == "OPEN_SHELL" {
@@ -890,24 +1197,37 @@ impl<'a, 'b> Reader<'a, 'b> {
                     continue;
                 }
                 let (r1, r2) = (Self::refp(&a[2])?, Self::refp(&a[3])?);
-                let t = match e.part("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
+                match e.part("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
                     Some(t) => {
                         let tid = Self::refp(&t[0])?;
-                        let (_, ida) = self.args(tid, &["ITEM_DEFINED_TRANSFORMATION"])?;
-                        let (i1, i2) = (Self::refp(&ida[2])?, Self::refp(&ida[3])?);
-                        // Item 1 is in the child (rep 1), item 2 in the parent (rep 2): the
-                        // child goes where its item 1 lands on item 2 (as OpenCascade and
-                        // the CAx-IF recommendations read it).
-                        let (f1, f2) = (self.placement(i1, None)?, self.placement(i2, None)?);
-                        Some(compose(&f2, &inverse(&f1)))
+                        if self.get(tid)?.has("CARTESIAN_TRANSFORMATION_OPERATOR_3D") {
+                            pending_rel.push((r1, r2, Err(tid)));
+                        } else {
+                            let (_, ida) = self.args(tid, &["ITEM_DEFINED_TRANSFORMATION"])?;
+                            let (i1, i2) = (Self::refp(&ida[2])?, Self::refp(&ida[3])?);
+                            pending_rel.push((r1, r2, Ok((i1, i2))));
+                        }
                     }
-                    None => None,
-                };
-                match t {
-                    Some(t) => up.entry(r1).or_default().push((r2, t)),
                     // Without a placement the two describe the same shape in the same place
                     // (writers put either one first).
                     None => same.push((r1, r2)),
+                }
+            }
+        }
+        for (r1, r2, xform) in pending_rel {
+            let c1 = rep_items.get(&r1).and_then(|x| x.1);
+            let c2 = rep_items.get(&r2).and_then(|x| x.1);
+            match xform {
+                Ok((i1, i2)) => {
+                    // Item 1 is in the child (rep 1), item 2 in the parent (rep 2): the
+                    // child goes where its item 1 lands on item 2 (as OpenCascade and
+                    // the CAx-IF recommendations read it).
+                    let (f1, f2) = (self.placement(i1, c1.or(c2))?, self.placement(i2, c2.or(c1))?);
+                    up.entry(r1).or_default().push((r2, compose(&f2, &inverse(&f1))));
+                }
+                Err(op) => {
+                    let f = self.placement(op, c1.or(c2))?;
+                    up.entry(r1).or_default().push((r2, f));
                 }
             }
         }
@@ -915,11 +1235,11 @@ impl<'a, 'b> Reader<'a, 'b> {
         let mut group: HashMap<u32, u32> = HashMap::new();
         fn find(g: &mut HashMap<u32, u32>, x: u32) -> u32 {
             let mut r = x;
-            while let Some(&p) = g.get(&r) {
-                if p == r {
-                    break;
+            for _ in 0..64 {
+                match g.get(&r) {
+                    Some(&p) if p != r => r = p,
+                    _ => break,
                 }
-                r = p;
             }
             g.insert(x, r);
             r
@@ -941,22 +1261,44 @@ impl<'a, 'b> Reader<'a, 'b> {
         let up = up_g;
         let mut body = Body::default();
         let mut solids = 0;
+        let mut parts: Vec<ImportedSolid> = Vec::new();
         let mut done: Vec<(u32, [i64; 9])> = Vec::new();
         let mut any = false;
+        // The products' representations, by group: their names. A solid may also be listed
+        // in a representation of something about the part (a shape aspect, a property): that
+        // is the same solid again, where nothing places it, not another one.
+        let mut product: HashMap<u32, String> = HashMap::new();
+        for &id in &ids {
+            if let Some((rep, name)) = self.product_of(id) {
+                product.entry(find(&mut group, rep)).or_insert(name);
+            }
+        }
+        let is_solid = |r: &Self, i: &u32| r.e.get(i).is_some_and(|x| solid_kinds.iter().any(|k| x.has(k)));
+        let mut of_product: std::collections::HashSet<u32> = std::collections::HashSet::new();
+        for (rid, (items, _)) in &rep_items {
+            if product.contains_key(&find(&mut group, *rid)) {
+                of_product.extend(items.iter().copied().filter(|i| is_solid(self, i)));
+            }
+        }
         for &rid in &ids {
             let Some((items, ctx)) = rep_items.get(&rid).cloned() else { continue };
-            let breps: Vec<u32> = items.iter().copied().filter(|i| self.e.get(i).is_some_and(|x| solid_kinds.iter().any(|k| x.has(k)))).collect();
+            let named = product.get(&find(&mut group, rid)).cloned();
+            let breps: Vec<u32> = items.iter().copied().filter(|i| is_solid(self, i) && (named.is_some() || !of_product.contains(i))).collect();
             if breps.is_empty() {
                 continue;
             }
             any = true;
+            // Several solids in one product: their own names, when they tell them apart.
+            let own: Vec<String> = breps.iter().map(|b| self.own_name(*b)).collect();
+            let by_own = named.as_ref().is_none_or(String::is_empty) || (own.len() > 1 && own.iter().all(|n| !n.is_empty()) && own.iter().any(|n| *n != own[0]));
             let places = self.world_places(find(&mut group, rid), &up, &rep_items);
             if let Some(c) = ctx {
                 self.units(c);
             }
-            for &b in &breps {
-                let found = self.solids_of(b)?;
+            for (k, &b) in breps.iter().enumerate() {
+                let (found, mut healed) = self.solids_healed(b)?;
                 let colour = self.colour_of(b, &colours);
+                let name = if by_own { own[k].clone() } else { named.clone().unwrap_or_default() };
                 for p in &places {
                     // The same solid at the same spot, turned the same way, through two
                     // routes: once. (The whole frame: two instances at one origin turned
@@ -967,9 +1309,11 @@ impl<'a, 'b> Reader<'a, 'b> {
                     }
                     done.push(key);
                     for solid in &found {
-                        append(&mut body, &solid.placed(p));
+                        let placed = solid.placed(p);
+                        append(&mut body, &placed);
                         solids += 1;
                         solid_colours.push(colour);
+                        parts.push(ImportedSolid { name: name.clone(), body: placed, colour, healed: std::mem::take(&mut healed) });
                     }
                 }
             }
@@ -979,10 +1323,12 @@ impl<'a, 'b> Reader<'a, 'b> {
             for &id in &ids {
                 if solid_kinds.iter().any(|k| self.e[&id].has(k)) {
                     let colour = self.colour_of(id, &colours);
-                    for solid in self.solids_of(id)? {
+                    let (found, mut healed) = self.solids_healed(id)?;
+                    for solid in found {
                         append(&mut body, &solid);
                         solids += 1;
                         solid_colours.push(colour);
+                        parts.push(ImportedSolid { name: self.own_name(id), body: solid, colour, healed: std::mem::take(&mut healed) });
                     }
                 }
             }
@@ -994,10 +1340,47 @@ impl<'a, 'b> Reader<'a, 'b> {
                 KernelError::new("the STEP file has no solids in it").kind(crate::FaultKind::NoSolids).hint("export the part as a solid (B-rep) body")
             });
         }
-        Ok(Imported { body, solids, names, healed: self.heals.borrow().lines(), colours: solid_colours })
+        // Numbered through the file: `face(7)` is one face, not one of each solid.
+        if solids > 1 {
+            for (i, f) in body.faces.iter_mut().enumerate() {
+                f.tag = Tag::new("import", &format!("face({})", i + 1));
+            }
+        }
+        Ok(Imported { body, solids, names, healed: self.heals.borrow().lines(), colours: solid_colours, parts })
+    }
+
+    /// A SHAPE_DEFINITION_REPRESENTATION of a product (not of an aspect of its shape, or of
+    /// where an assembly uses it): the representation, and the product's name.
+    fn product_of(&self, id: u32) -> Option<(u32, String)> {
+        let a = self.e.get(&id)?.part("SHAPE_DEFINITION_REPRESENTATION")?;
+        let at = |id: u32, kind: &[&str], k: usize| -> Option<u32> { Self::refp(self.args(id, kind).ok()?.1.get(k)?).ok() };
+        let definition = at(Self::refp(a.first()?).ok()?, &["PRODUCT_DEFINITION_SHAPE"], 2)?;
+        let formation = at(definition, &["PRODUCT_DEFINITION", "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS"], 2)?;
+        let product = at(formation, &["PRODUCT_DEFINITION_FORMATION", "PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE"], 2)?;
+        let (_, p) = self.args(product, &["PRODUCT"]).ok()?;
+        // Its name, or its number when it has none.
+        let name = [1, 0].iter().filter_map(|k| if let Some(P::Str(s)) = p.get(*k) { Some(decode_step_str(s).trim().to_string()) } else { None }).find(|s| !s.is_empty());
+        Some((Self::refp(a.get(1)?).ok()?, name.unwrap_or_default()))
+    }
+
+    /// The name a solid has of its own (`MANIFOLD_SOLID_BREP('Lid',…)`), often empty.
+    fn own_name(&self, id: u32) -> String {
+        let of = |a: &[P]| if let Some(P::Str(s)) = a.first() { decode_step_str(s).trim().to_string() } else { String::new() };
+        let Some(e) = self.e.get(&id) else { return String::new() };
+        let own = e.parts.iter().find(|(n, _)| solid_kind(n)).map(|p| of(&p.1)).unwrap_or_default();
+        if own.is_empty() { e.part("REPRESENTATION_ITEM").map(|a| of(a)).unwrap_or_default() } else { own }
     }
 
     /// The solids of a B-rep, or of a surface model's closed shells.
+    /// The solids of an item, and what was mended in them.
+    fn solids_healed(&mut self, id: u32) -> R<(Vec<Body>, Vec<String>)> {
+        let before = std::mem::take(&mut *self.heals.borrow_mut());
+        let found = self.solids_of(id);
+        let here = std::mem::replace(&mut *self.heals.borrow_mut(), before);
+        self.heals.borrow_mut().merge(&here);
+        Ok((found?, here.lines()))
+    }
+
     fn solids_of(&mut self, id: u32) -> R<Vec<Body>> {
         if self.get(id)?.has("SHELL_BASED_SURFACE_MODEL") {
             return Ok(self.surface_model(id)?.0);
@@ -1113,6 +1496,31 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
         match self.get(id)?.name() {
             "AXIS2_PLACEMENT_3D" => r.axis(id),
+            "CARTESIAN_TRANSFORMATION_OPERATOR_3D" => {
+                let (_, a) = self.args(id, &["CARTESIAN_TRANSFORMATION_OPERATOR_3D"])?;
+                // (name, description, axis1, axis2, local_origin, scale, axis3)
+                let o = r.point(Self::refp(&a[4])?)?;
+                let scale = match a.get(5) {
+                    Some(P::Num(s)) => *s,
+                    Some(P::Typed(_, x)) if x.len() == 1 => Self::num(&x[0])?,
+                    _ => 1.0,
+                };
+                if (scale - 1.0).abs() > 1e-6 {
+                    return unsupported(format!("assembly placement #{id} scales geometry by {scale}; Ploceus imports rigid placements only"));
+                }
+                let x = match a.get(2) {
+                    Some(P::Ref(ax1)) => r.direction(*ax1)?,
+                    _ => Vec3::X,
+                };
+                let z = match a.get(6) {
+                    Some(P::Ref(ax3)) => r.direction(*ax3)?,
+                    _ => match a.get(3) {
+                        Some(P::Ref(ax2)) => x.cross(r.direction(*ax2)?).try_normalized().unwrap_or(Vec3::Z),
+                        _ => Vec3::Z,
+                    },
+                };
+                Ok(Frame::new(o, z, x))
+            }
             n => unsupported(format!("assembly placement #{id} is a {n}; Ploceus reads AXIS2_PLACEMENT_3D placements")),
         }
     }
@@ -1194,39 +1602,74 @@ impl<'a, 'b> Reader<'a, 'b> {
     }
 
     /// Build a solid from its shells (the outer one first), splitting spherical faces over a
-    /// pole and building again when the first try finds one.
+    /// pole and adding seams to seamless round faces, rebuilding until none remain.
     fn shells_solid(&mut self, id: u32, shells: &[(u32, bool)], open_ok: bool) -> R<Body> {
         self.find_gaps(shells);
+        self.big_spheres.clear();
         let saved = self.heals.borrow().clone();
-        let mut literal: Vec<u32> = Vec::new();
-        for _ in 0..64 {
-            let mut b = Builder { literal: literal.clone(), ..Builder::default() };
+        let mut turned: Vec<u32> = Vec::new();
+        // The solid with every face as written, once that turned out not to be sound.
+        let mut as_written: Option<(R<Body>, Heals)> = None;
+        let face_count: usize = shells.iter().filter_map(|&(sid, _)| {
+            let (_, a) = self.args(sid, &["CLOSED_SHELL", "OPEN_SHELL"]).ok()?;
+            Some(Self::list(&a[1]).ok()?.len())
+        }).sum();
+        let max_tries = 64 + face_count * 4;
+        for _ in 0..max_tries {
+            let mut b = Builder { turned_spheres: turned.clone(), max_face_dev: self.max_face_dev(), ..Builder::default() };
             match self.build_shells(&mut b, id, shells, open_ok) {
-                // Spherical faces turned over because their boundary looked wound against
-                // them, and then the whole solid inside out: two repairs where none is
-                // needed. Such a face covers its sphere's poles (more than half a ball cut
-                // off to one side, a band round a bored ball): read it as written.
-                Ok(()) if !b.flipped_spheres.is_empty() && {
-                    let mut t = b.body.clone();
-                    crate::step_heal::orient_faces(&mut t);
-                    crate::step_heal::orient_shells(&mut t) > 0
-                } =>
-                {
-                    literal.extend(b.flipped_spheres.iter().copied());
+                Ok(()) => {
+                    // Spherical faces that go round most of their ball are read as the file
+                    // has them. When one of them then runs through or over other faces, it is
+                    // its orientation flag that is wrong: read again with it turned over, and
+                    // keep that if it makes a sound solid.
+                    let face_ids = b.face_ids.clone();
+                    b.touching = !self.touching.is_empty();
+                    if b.touching {
+                        for e in &self.touching {
+                            self.heal(Kind::Touching, *e, 0.0);
+                        }
+                    }
+                    let done = b.finish(id, &self.heals);
+                    let wrong = match &done {
+                        _ if self.big_spheres.is_empty() && as_written.is_none() => return done,
+                        Ok(s) => misread_spheres(s, &face_ids, &self.big_spheres),
+                        Err(_) => Some(self.big_spheres.iter().copied().collect()),
+                    };
+                    let Some(wrong) = wrong else { return done };
+                    if as_written.is_none() {
+                        as_written = Some((done, self.heals.borrow().clone()));
+                    }
+                    if wrong.is_empty() {
+                        break;
+                    }
+                    for f in &wrong {
+                        self.plans.remove(f);
+                        self.big_spheres.remove(f);
+                    }
+                    for cuts in self.cuts.values_mut() {
+                        cuts.retain(|c| !wrong.contains(&c.face));
+                    }
+                    turned.extend(wrong);
                     *self.heals.borrow_mut() = saved.clone();
                 }
-                Ok(()) => return b.finish(id, &self.heals),
                 Err(e) if b.retry => {
                     let _ = e;
                     *self.heals.borrow_mut() = saved.clone();
                 }
+                Err(_) if as_written.is_some() => break,
                 Err(e) => return Err(e),
             }
         }
-        err(format!("solid #{id} has too many spherical faces over a pole to split"))
+        if let Some((done, heals)) = as_written {
+            *self.heals.borrow_mut() = heals;
+            return done;
+        }
+        err(format!("solid #{id} needed too many face splits or synthetic seams (more than {max_tries})"))
     }
 
     fn build_shells(&mut self, b: &mut Builder, id: u32, shells: &[(u32, bool)], open_ok: bool) -> R<()> {
+        let mut saw_retry = false;
         for &(sid, sense) in shells {
             let (kind, a) = self.args(sid, &["CLOSED_SHELL", "OPEN_SHELL"])?;
             if kind == "OPEN_SHELL" && !open_ok {
@@ -1235,25 +1678,51 @@ impl<'a, 'b> Reader<'a, 'b> {
             let shell = b.body.add_shell();
             let faces = Self::list(&a[1])?;
             for f in faces {
-                if let Some((surf, face_sense)) = self.face(b, shell, Self::refp(f)?, sense)? {
-                    // A whole ball or ring, one face bounded only by its seams: Ploceus's
-                    // spheres and tori are built in pieces, so build it as Ploceus would.
-                    if faces.len() > 1 || !sense || !face_sense {
-                        return unsupported(format!("solid #{id} has a whole {} face (#{}) among other faces, which Ploceus cannot read yet", surf.kind(), Self::refp(f)?));
+                let fid = Self::refp(f)?;
+                let res = self.face(b, shell, fid, sense);
+                match res {
+                    Ok(Some((surf, face_sense))) => {
+                        if saw_retry {
+                            continue;
+                        }
+                        // A whole ball or ring, bounded only by its seams: Ploceus's spheres
+                        // and tori are built in pieces, so build it as Ploceus would.
+                        let (frame, profile) = match surf {
+                            Surface::Sphere { frame, radius: r } => (
+                                frame,
+                                Profile { outer: ProfileLoop { segs: vec![Seg::Arc { c: v2(0.0, 0.0), r, a0: -PI / 2.0, sweep: PI, role: "side".into() }, Seg::Line { a: v2(0.0, r), b: v2(0.0, -r), role: "axis".into() }] }, holes: Vec::new() },
+                            ),
+                            Surface::Torus { frame, major, minor } => (frame, Profile { outer: crate::profile::circle_loop(v2(major, 0.0), minor, "side"), holes: Vec::new() }),
+                            _ => unreachable!(),
+                        };
+                        let mut whole = crate::revolve::revolve(&frame, &profile, TAU, &crate::revolve::RevolveNames::new("import"))?;
+                        if !sense || !face_sense {
+                            for f_i in 0..whole.faces.len() {
+                                crate::step_heal::flip_face(&mut whole, crate::topo::FaceId(f_i as u32));
+                            }
+                        }
+                        if faces.len() == 1 {
+                            b.body.shells.pop();
+                            crate::text::append(&mut b.body, &whole);
+                        } else {
+                            let from = b.body.shells.len();
+                            crate::text::append(&mut b.body, &whole);
+                            b.pieces.extend((from..b.body.shells.len()).map(|n| (n, shell.ix())));
+                        }
+                        b.face_ids.resize(b.body.faces.len(), fid);
                     }
-                    let (frame, profile) = match surf {
-                        Surface::Sphere { frame, radius: r } => (
-                            frame,
-                            Profile { outer: ProfileLoop { segs: vec![Seg::Arc { c: v2(0.0, 0.0), r, a0: -PI / 2.0, sweep: PI, role: "side".into() }, Seg::Line { a: v2(0.0, r), b: v2(0.0, -r), role: "axis".into() }] }, holes: Vec::new() },
-                        ),
-                        Surface::Torus { frame, major, minor } => (frame, Profile { outer: crate::profile::circle_loop(v2(major, 0.0), minor, "side"), holes: Vec::new() }),
-                        _ => unreachable!(),
-                    };
-                    let whole = crate::revolve::revolve(&frame, &profile, TAU, &crate::revolve::RevolveNames::new("import"))?;
-                    b.body.shells.pop();
-                    crate::text::append(&mut b.body, &whole);
+                    Ok(None) => {}
+                    Err(_) if b.retry => {
+                        saw_retry = true;
+                        b.retry = false;
+                    }
+                    Err(e) => return Err(e),
                 }
             }
+        }
+        if saw_retry {
+            b.retry = true;
+            return Err(KernelError::new("rebuilding solid with planned face splits/seams"));
         }
         Ok(())
     }
@@ -1310,6 +1779,7 @@ impl<'a, 'b> Reader<'a, 'b> {
                 }
             }
         }
+        self.touching = uses.iter().filter(|u| *u.1 > 2).map(|u| *u.0).collect();
         let ends = |r: &Self, ec: u32| -> Option<(u32, u32)> {
             let (_, ea) = r.args(ec, &["EDGE_CURVE"]).ok()?;
             Some((Self::refp(&ea[1]).ok()?, Self::refp(&ea[2]).ok()?))
@@ -1332,67 +1802,85 @@ impl<'a, 'b> Reader<'a, 'b> {
                 }
             }
         }
-        // Edges used once, written twice.
+        // Edges used once, written twice (spatial hash on midpoint -> O(n) with no cap).
         let once: Vec<u32> = {
             let mut v: Vec<u32> = uses.iter().filter(|(_, n)| **n == 1).map(|(e, _)| *e).collect();
             v.sort_unstable();
             v
         };
-        if once.len() < 2 || once.len() > 4000 {
+        if once.len() < 2 {
             return;
         }
         let geo: Vec<Option<(Curve, f64, f64, bool, (u32, Vec3), (u32, Vec3))>> = once.iter().map(|&ec| self.edge_geom(ec).ok()).collect();
+        let cell = (VERTEX_GAP * 4.0).max(1e-3);
+        let bucket = |p: Vec3| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64, (p.z / cell).floor() as i64);
+        let mut grid: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::with_capacity(once.len());
+        for (i, g) in geo.iter().enumerate() {
+            if let Some((ci, ti0, ti1, _, (ai, pai), (zi, pzi))) = g {
+                if pai.distance(*pzi) < 10.0 * VERTEX_GAP && ai != zi {
+                    continue;
+                }
+                let mid = ci.eval(0.5 * (ti0 + ti1));
+                grid.entry(bucket(mid)).or_default().push(i);
+            }
+        }
         let mut taken = vec![false; once.len()];
         for i in 0..once.len() {
             if taken[i] {
                 continue;
             }
             let Some((ci, ti0, ti1, same_i, (ai, pai), (zi, pzi))) = &geo[i] else { continue };
-            // A short edge stays itself: its whole length is within the gap.
             if pai.distance(*pzi) < 10.0 * VERTEX_GAP && ai != zi {
                 continue;
             }
-            for j in i + 1..once.len() {
-                if taken[j] {
-                    continue;
+            let mid = ci.eval(0.5 * (ti0 + ti1));
+            let (bx, by, bz) = bucket(mid);
+            'search: for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let Some(cands) = grid.get(&(bx + dx, by + dy, bz + dz)) else { continue };
+                        for &j in cands {
+                            if j <= i || taken[j] {
+                                continue;
+                            }
+                            let Some((cj, tj0, tj1, same_j, (aj, paj), (zj, pzj))) = &geo[j] else { continue };
+                            // Same ends (either way round), within the gap.
+                            let fwd = paj.distance(*pai) <= VERTEX_GAP && pzj.distance(*pzi) <= VERTEX_GAP;
+                            let rev = paj.distance(*pzi) <= VERTEX_GAP && pzj.distance(*pai) <= VERTEX_GAP;
+                            if !fwd && !rev {
+                                continue;
+                            }
+                            // Along the same curve: our points near theirs.
+                            let mut worst: f64 = 0.0;
+                            let on = (1..8).all(|k| {
+                                let f = k as f64 / 8.0;
+                                let p = cj.eval(tj0 + (tj1 - tj0) * f);
+                                let q = ci.eval(if fwd { ti0 + (ti1 - ti0) * f } else { ti1 - (ti1 - ti0) * f });
+                                let d = p.distance(q).min(on_edge(ci, *ti0, *ti1, p));
+                                worst = worst.max(d);
+                                d <= VERTEX_GAP
+                            });
+                            if !on || (ai == zi) != (aj == zj) {
+                                continue;
+                            }
+                            taken[i] = true;
+                            taken[j] = true;
+                            if fwd {
+                                self.join_vertices(*ai, *aj);
+                                self.join_vertices(*zi, *zj);
+                            } else {
+                                self.join_vertices(*ai, *zj);
+                                self.join_vertices(*zi, *aj);
+                            }
+                            let gap = worst.max(paj.distance(if fwd { *pai } else { *pzi })).max(pzj.distance(if fwd { *pzi } else { *pai }));
+                            let dir_i = *same_i;
+                            let dir_j = *same_j;
+                            self.ealias.insert(once[j], (once[i], (dir_i == dir_j) == fwd));
+                            self.heal(Kind::EdgeJoin, once[j], gap);
+                            break 'search;
+                        }
+                    }
                 }
-                let Some((cj, tj0, tj1, same_j, (aj, paj), (zj, pzj))) = &geo[j] else { continue };
-                // Same ends (either way round), within the gap.
-                let fwd = paj.distance(*pai) <= VERTEX_GAP && pzj.distance(*pzi) <= VERTEX_GAP;
-                let rev = paj.distance(*pzi) <= VERTEX_GAP && pzj.distance(*pai) <= VERTEX_GAP;
-                if !fwd && !rev {
-                    continue;
-                }
-                // Along the same curve: our points near theirs.
-                let mut worst: f64 = 0.0;
-                let on = (1..8).all(|k| {
-                    let f = k as f64 / 8.0;
-                    let p = cj.eval(tj0 + (tj1 - tj0) * f);
-                    let q = ci.eval(if fwd { ti0 + (ti1 - ti0) * f } else { ti1 - (ti1 - ti0) * f });
-                    let d = p.distance(q).min(on_edge(ci, *ti0, *ti1, p));
-                    worst = worst.max(d);
-                    d <= VERTEX_GAP
-                });
-                if !on || (ai == zi) != (aj == zj) {
-                    continue;
-                }
-                taken[i] = true;
-                taken[j] = true;
-                if fwd {
-                    self.join_vertices(*ai, *aj);
-                    self.join_vertices(*zi, *zj);
-                } else {
-                    self.join_vertices(*ai, *zj);
-                    self.join_vertices(*zi, *aj);
-                }
-                let gap = worst.max(paj.distance(if fwd { *pai } else { *pzi })).max(pzj.distance(if fwd { *pzi } else { *pai }));
-                // Edge j read as edge i: the same way round when both run (in their own
-                // STEP direction) the same way.
-                let dir_i = *same_i;
-                let dir_j = *same_j;
-                self.ealias.insert(once[j], (once[i], (dir_i == dir_j) == fwd));
-                self.heal(Kind::EdgeJoin, once[j], gap);
-                break;
             }
         }
     }
@@ -1448,7 +1936,21 @@ impl<'a, 'b> Reader<'a, 'b> {
                             u.1 = !u.1;
                         }
                     }
+                    // Along an edge and straight back: a slit in the face, where another surface
+                    // touches it. The face goes on across it.
+                    while uses.len() > 1
+                        && let Some(k) = (0..uses.len()).find(|&k| {
+                            let (x, y) = (uses[k], uses[(k + 1) % uses.len()]);
+                            x.0 == y.0 && x.1 != y.1 && self.touching.contains(&x.0)
+                        })
+                    {
+                        self.heal(Kind::Touching, uses[k].0, 0.0);
+                        let next = (k + 1) % uses.len();
+                        uses.remove(k.max(next));
+                        uses.remove(k.min(next));
+                    }
                     if !uses.is_empty() {
+                        self.fix_loop_orient(&mut uses, fid);
                         loops.push((uses, kind == "FACE_OUTER_BOUND"));
                     }
                 }
@@ -1466,11 +1968,17 @@ impl<'a, 'b> Reader<'a, 'b> {
         }
         // Points of the face, for surfaces with unbounded directions.
         let mut near = Vec::new();
+        let swept = a.get(2).and_then(|s| self.get(Self::refp(s).ok()?).ok()).is_some_and(|s| s.has("SURFACE_OF_LINEAR_EXTRUSION"));
         for (uses, _) in &loops {
             for (ec, _) in uses {
                 let (_, ea) = self.args(*ec, &["EDGE_CURVE"])?;
                 for v in [&ea[1], &ea[2]] {
                     near.push(self.vertex_point(Self::refp(v)?)?);
+                }
+                // An extruded surface is made as long as its face: a side that bulges past its
+                // corners counts.
+                if swept && let Ok((c, t0, t1, ..)) = self.edge_geom(*ec) {
+                    near.extend((1..8).map(|k| c.eval(t0 + (t1 - t0) * k as f64 / 8.0)));
                 }
             }
         }
@@ -1482,6 +1990,13 @@ impl<'a, 'b> Reader<'a, 'b> {
                 surf = Surface::Sphere { frame: Frame::new(frame.origin, *axis, axis.any_perpendicular()), radius: *radius };
                 true
             }
+            (Surface::Cone { frame, radius, half_angle }, _) => match far_nappe(frame, *radius, *half_angle, &near) {
+                Some(c) => {
+                    surf = c;
+                    true
+                }
+                None => false,
+            },
             _ => false,
         };
         // A whole sphere or torus bounded only by its seams: Ploceus's face with no loops.
@@ -1527,7 +2042,11 @@ impl<'a, 'b> Reader<'a, 'b> {
                 // A spherical face over a pole: plan how to split it, and build the solid
                 // again with its edges cut where the pieces meet them.
                 b.pole = false;
+                let big = std::mem::take(&mut b.big);
                 if let Some(plan) = self.plan_split(fid, &surf, sense, &loops) {
+                    if big {
+                        self.big_spheres.insert(fid);
+                    }
                     let mut seen = Vec::new();
                     for (uses, _) in &loops {
                         for &(ec, _) in uses {
@@ -1536,7 +2055,7 @@ impl<'a, 'b> Reader<'a, 'b> {
                             }
                             seen.push(ec);
                             for (k, d) in plan.dirs.iter().enumerate() {
-                                self.cuts.entry(ec).or_default().push(Cut { face: fid, k, o: plan.o, dir: *d, n: plan.c.cross(*d) });
+                                self.cuts.entry(ec).or_default().push(Cut { face: fid, k, o: plan.o, dir: *d, n: plan.c.cross(*d), wrap: [0, 1] });
                             }
                         }
                     }
@@ -1554,11 +2073,41 @@ impl<'a, 'b> Reader<'a, 'b> {
                 Err(e)
             }
             Err(e) if b.seamless && poly_loops.is_empty() => {
-                // A face round a cylinder or cone with no seam edge: plan where the seam
-                // goes, and build the solid again with its two boundaries cut there.
+                // A face round a cylinder, cone, torus or periodic spline with no seam edge:
+                // plan where the seam goes, and build the solid again with its two wrapping
+                // boundaries cut there.
                 b.seamless = false;
-                if let Some(cut) = self.plan_seam(&surf, &loops) {
+                if let Surface::Spline(ref sp) = surf
+                    && (sp.closed_u ^ sp.closed_v)
+                    && let Some((along_u, param, wrap)) = self.plan_spline_seam(sp, &loops)
+                {
+                    let cut = Cut { face: fid, k: 0, o: Vec3::ZERO, dir: Vec3::X, n: Vec3::Z, wrap };
+                    self.spline_seams.insert(fid, (along_u, param, Arc::clone(sp)));
                     self.add_seam_plan(b, fid, cut, &loops);
+                } else if let Some(cut) = self.plan_seam(&surf, &loops) {
+                    self.add_seam_plan(b, fid, cut, &loops);
+                } else if let Surface::Torus { frame, major, minor } = surf
+                    && let Some((v_cut, wrap)) = self.plan_torus_v_seam(&surf, &loops)
+                {
+                    let _ = (frame, major, minor);
+                    let cut = Cut { face: fid, k: 0, o: Vec3::ZERO, dir: Vec3::X, n: Vec3::Z, wrap };
+                    self.torus_v_seams.insert(fid, v_cut);
+                    self.add_seam_plan(b, fid, cut, &loops);
+                } else if let Surface::Cone { .. } = surf
+                    && let Some(wrap_li) = self.plan_cone_apex_seam(&surf, &loops)
+                {
+                    self.cone_apex_seams.insert(fid, wrap_li);
+                    self.seams.insert(fid, Cut { face: fid, k: 0, o: Vec3::ZERO, dir: Vec3::X, n: Vec3::Z, wrap: [wrap_li, wrap_li] });
+                    b.retry = true;
+                } else if let Surface::Cylinder { .. } = surf
+                    && let Some((w0, w1, v0, v1_opt, cut_opt)) = self.plan_cyl_bridge_seam(&surf, &loops)
+                {
+                    if let Some((ec1, cut)) = cut_opt {
+                        self.cuts.entry(ec1).or_default().push(Cut { face: fid, k: 1, ..cut });
+                    }
+                    self.bridge_seams.insert(fid, (w0, w1, v0, v1_opt));
+                    self.seams.insert(fid, Cut { face: fid, k: 0, o: Vec3::ZERO, dir: Vec3::X, n: Vec3::Z, wrap: [w0, w1] });
+                    b.retry = true;
                 }
                 Err(e)
             }
@@ -1598,22 +2147,22 @@ impl<'a, 'b> Reader<'a, 'b> {
         axis
     }
 
-    /// Cut the face's two boundaries where its seam goes, and build again.
+    /// Cut the face's two wrapping boundaries where its seam goes, and build again.
     fn add_seam_plan(&mut self, b: &mut Builder, fid: u32, cut: Cut, loops: &[(Vec<(u32, bool)>, bool)]) {
-        for (k, (uses, _)) in loops.iter().enumerate() {
-            for &(ec, _) in uses {
-                self.cuts.entry(ec).or_default().push(Cut { face: fid, k, ..cut });
+        for (slot, &li) in cut.wrap.iter().enumerate() {
+            for &(ec, _) in &loops[li].0 {
+                self.cuts.entry(ec).or_default().push(Cut { face: fid, k: slot, ..cut });
             }
         }
         self.seams.insert(fid, Cut { face: fid, ..cut });
         b.retry = true;
     }
 
-    /// Where a seam goes on a face round a cylinder, cone or sphere that has none: a
-    /// half-plane through the axis that meets each of the face's two boundaries once, inside
-    /// an edge. None when the face is not two boundaries going round the axis.
+    /// Where a seam goes on a face round a cylinder, cone, sphere or torus that has none: a
+    /// half-plane through the axis that meets two of the face's boundaries once each (inside
+    /// an edge) and misses any other (hole) loops.
     fn plan_seam(&self, surf: &Surface, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<Cut> {
-        if loops.len() != 2 {
+        if loops.len() < 2 {
             return None;
         }
         let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
@@ -1624,7 +2173,7 @@ impl<'a, 'b> Reader<'a, 'b> {
         // The axes the boundaries may go round: the surface's own, and (a sphere has every
         // axis through its centre) the one the first boundary winds about.
         let (o, mut axes) = match surf {
-            Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } => (frame.origin, vec![frame.z]),
+            Surface::Cylinder { frame, .. } | Surface::Cone { frame, .. } | Surface::Torus { frame, .. } => (frame.origin, vec![frame.z]),
             Surface::Sphere { frame, .. } => (frame.origin, vec![frame.z]),
             _ => return None,
         };
@@ -1652,7 +2201,8 @@ impl<'a, 'b> Reader<'a, 'b> {
             let a = 0.17 + k0 as f64 * 0.261;
             let dir = e1 * a.dcos() + e2 * a.dsin();
             let n = axis.cross(dir);
-            for lp in geo {
+            let mut hits = Vec::new();
+            for (li, lp) in geo.iter().enumerate() {
                 let mut count = 0;
                 for (c, t0, t1) in lp {
                     for p in [c.eval(*t0), c.eval(*t1)] {
@@ -1662,22 +2212,275 @@ impl<'a, 'b> Reader<'a, 'b> {
                     }
                     count += crossings(c, *t0, *t1, o, dir, n).len();
                 }
-                if count != 1 {
+                if count == 1 {
+                    hits.push(li);
+                } else if count != 0 {
                     continue 'turn;
                 }
             }
-            return Some(Cut { face: 0, k: 0, o, dir, n });
+            if hits.len() == 2 {
+                return Some(Cut { face: 0, k: 0, o, dir, n, wrap: [hits[0], hits[1]] });
+            }
         }
         None
     }
 
-    /// A face round a cylinder or cone with no seam edge, built with a straight seam along
-    /// its surface from where its first boundary meets the planned half-plane to where its
-    /// second does: one loop, the first boundary, up the seam, the second, back down.
+    /// Where a seam goes on a periodic B-spline face (`closed_u ^ closed_v`) with no seam:
+    /// a constant-`u` (or constant-`v`) isoparametric value that crosses exactly two loops
+    /// once each (inside an edge) and misses any other loops.
+    fn plan_spline_seam(&self, sp: &Arc<SplineSurface>, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<(bool, f64, [usize; 2])> {
+        if loops.len() < 2 {
+            return None;
+        }
+        let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
+        if all.iter().any(|e| all.iter().filter(|x| *x == e).count() > 1) {
+            return None;
+        }
+        let geo: Vec<Vec<(Curve, f64, f64)>> = loops.iter().map(|(uses, _)| uses.iter().map(|&(ec, _)| self.edge_geom(ec).ok().map(|g| (g.0, g.1, g.2))).collect::<Option<Vec<_>>>()).collect::<Option<_>>()?;
+        let along_u = sp.closed_u;
+        let (a0, a1) = if along_u { sp.domain_u() } else { sp.domain_v() };
+        let period = a1 - a0;
+        'try_u: for k0 in 0..24 {
+            let val = a0 + period * (0.071 + k0 as f64 / 24.0).rem_euclid(1.0);
+            let mut hits = Vec::new();
+            for (li, lp) in geo.iter().enumerate() {
+                let mut count = 0;
+                for (c, t0, t1) in lp {
+                    for p in [c.eval(*t0), c.eval(*t1)] {
+                        let uv = sp.project(p);
+                        let q = if along_u { uv.x } else { uv.y };
+                        if wrap_diff(q, val, period).abs() < 1e-4 {
+                            continue 'try_u;
+                        }
+                    }
+                    count += spline_iso_crossings(c, *t0, *t1, sp, along_u, val, period).len();
+                }
+                if count == 1 {
+                    hits.push(li);
+                } else if count != 0 {
+                    continue 'try_u;
+                }
+            }
+            if hits.len() == 2 {
+                return Some((along_u, val, [hits[0], hits[1]]));
+            }
+        }
+        None
+    }
+
+    /// Where a constant-`v` (latitude circle) seam goes on a torus elbow whose loops wrap
+    /// the tube (`v`) instead of the major axis (`u`).
+    fn plan_torus_v_seam(&self, surf: &Surface, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<(f64, [usize; 2])> {
+        if loops.len() < 2 {
+            return None;
+        }
+        let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
+        if all.iter().any(|e| all.iter().filter(|x| *x == e).count() > 1) {
+            return None;
+        }
+        let geo: Vec<Vec<(Curve, f64, f64)>> = loops.iter().map(|(uses, _)| uses.iter().map(|&(ec, _)| self.edge_geom(ec).ok().map(|g| (g.0, g.1, g.2))).collect::<Option<Vec<_>>>()).collect::<Option<_>>()?;
+        'try_v: for k0 in 0..24 {
+            let v_cut = (0.17 + k0 as f64 * (TAU / 24.0)).rem_euclid(TAU);
+            let mut hits = Vec::new();
+            for (li, lp) in geo.iter().enumerate() {
+                let mut count = 0;
+                for (c, t0, t1) in lp {
+                    for p in [c.eval(*t0), c.eval(*t1)] {
+                        if wrap_diff(surf.project(p).y, v_cut, TAU).abs() < 1e-4 {
+                            continue 'try_v;
+                        }
+                    }
+                    count += surface_iso_crossings(c, *t0, *t1, surf, false, v_cut, TAU).len();
+                }
+                if count == 1 {
+                    hits.push(li);
+                } else if count != 0 {
+                    continue 'try_v;
+                }
+            }
+            if hits.len() == 2 {
+                return Some((v_cut, [hits[0], hits[1]]));
+            }
+        }
+        None
+    }
+
+    /// Find an unobstructed axial ruling connecting a vertex on one loop to either an aligned
+    /// vertex on another loop or a single curve crossing on another loop (for helical threads
+    /// or folded boundaries that defeat a full meridian cut).
+    fn plan_cyl_bridge_seam(&self, surf: &Surface, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<(usize, usize, u32, Option<u32>, Option<(u32, Cut)>)> {
+        let Surface::Cylinder { frame, radius } = *surf else { return None };
+        if loops.len() < 2 {
+            return None;
+        }
+        let all: Vec<u32> = loops.iter().flat_map(|l| l.0.iter().map(|u| u.0)).collect();
+        if all.iter().any(|e| all.iter().filter(|x| *x == e).count() > 1) {
+            return None;
+        }
+        let geo: Vec<Vec<(u32, Curve, f64, f64)>> = loops.iter().map(|(uses, _)| uses.iter().map(|&(ec, _)| self.edge_geom(ec).ok().map(|g| (ec, g.0, g.1, g.2))).collect::<Option<Vec<_>>>()).collect::<Option<_>>()?;
+        // Collect unique (loop_idx, step_vertex_root, angle, z) for every loop vertex.
+        let mut verts: Vec<(usize, u32, f64, f64)> = Vec::new();
+        for (li, (uses, _)) in loops.iter().enumerate() {
+            for &(ec, _) in uses {
+                let (_, _, _, _, (va, pa), (vz, pz)) = self.edge_geom(ec).ok()?;
+                for (v, p) in [(self.root(va), pa), (self.root(vz), pz)] {
+                    let rel = p - frame.origin;
+                    let u = rel.dot(frame.y).datan2(rel.dot(frame.x));
+                    let z = rel.dot(frame.z);
+                    if !verts.iter().any(|&(l, rv, _, _)| l == li && rv == v) {
+                        verts.push((li, v, u, z));
+                    }
+                }
+            }
+        }
+        let blocked = |dir: Vec3, n: Vec3, z0: f64, z1: f64| {
+            let (zlo, zhi) = if z0 < z1 { (z0, z1) } else { (z1, z0) };
+            let eps = 1e-5 * (zhi - zlo).max(1e-3);
+            geo.iter().flatten().any(|(_, c, t0, t1)| {
+                crossings(c, *t0, *t1, frame.origin, dir, n).into_iter().any(|t| {
+                    let z = (c.eval(t) - frame.origin).dot(frame.z);
+                    z > zlo + eps && z < zhi - eps
+                })
+            })
+        };
+        let ang_tol = (1e-4 * radius.max(1.0) / radius.max(1e-6)).min(1e-3);
+        // 1. Prefer an existing vertex-to-vertex bridge (no edge split needed).
+        let mut best_vv: Option<(f64, usize, usize, u32, u32)> = None;
+        for i in 0..verts.len() {
+            let (l0, v0, u0, z0) = verts[i];
+            for &(l1, v1, u1, z1) in &verts[i + 1..] {
+                if l0 == l1 || wrap_diff(u1, u0, TAU).abs() > ang_tol {
+                    continue;
+                }
+                let dz = (z1 - z0).abs();
+                if dz < ploceus_geom::tol::LINEAR || best_vv.is_some_and(|b| dz >= b.0) {
+                    continue;
+                }
+                let dir = frame.x * u0.dcos() + frame.y * u0.dsin();
+                let n = frame.z.cross(dir);
+                if !blocked(dir, n, z0, z1) {
+                    best_vv = Some((dz, l0, l1, v0, v1));
+                }
+            }
+        }
+        if let Some((_, l0, l1, v0, v1)) = best_vv {
+            return Some((l0, l1, v0, Some(v1), None));
+        }
+        // 2. Fallback: vertex-to-curve bridge cutting an edge of another loop once.
+        let mut best_vc: Option<(f64, usize, usize, u32, u32, Cut)> = None;
+        for &(l0, v0, u0, z0) in &verts {
+            let dir = frame.x * u0.dcos() + frame.y * u0.dsin();
+            let n = frame.z.cross(dir);
+            for (l1, lp) in geo.iter().enumerate() {
+                if l1 == l0 {
+                    continue;
+                }
+                for (ec, c, t0, t1) in lp {
+                    let ts = crossings(c, *t0, *t1, frame.origin, dir, n);
+                    if ts.len() != 1 {
+                        continue;
+                    }
+                    let z1 = (c.eval(ts[0]) - frame.origin).dot(frame.z);
+                    let dz = (z1 - z0).abs();
+                    if dz < ploceus_geom::tol::LINEAR || best_vc.is_some_and(|b| dz >= b.0) {
+                        continue;
+                    }
+                    if !blocked(dir, n, z0, z1) {
+                        let cut = Cut { face: 0, k: 1, o: frame.origin, dir, n, wrap: [l0, l1] };
+                        best_vc = Some((dz, l0, l1, v0, *ec, cut));
+                    }
+                }
+            }
+        }
+        best_vc.map(|(_, l0, l1, v0, ec1, cut)| (l0, l1, v0, None, Some((ec1, cut))))
+    }
+
+    /// Identify the single loop wrapping a cone's axis (for a cone face running to its apex
+    /// with no seam edge, optionally with side hole loops).
+    fn plan_cone_apex_seam(&self, surf: &Surface, loops: &[(Vec<(u32, bool)>, bool)]) -> Option<usize> {
+        let Surface::Cone { frame, radius, half_angle } = *surf else { return None };
+        if half_angle.abs() < 1e-12 || loops.is_empty() {
+            return None;
+        }
+        let apex = frame.origin + frame.z * (-radius / half_angle.dtan());
+        let geo: Vec<Vec<(Curve, f64, f64, bool)>> = loops.iter().map(|(uses, _)| {
+            uses.iter().map(|&(ec, orient)| {
+                let g = self.edge_geom(ec).ok()?;
+                Some((g.0, g.1, g.2, orient == g.3))
+            }).collect::<Option<Vec<_>>>()
+        }).collect::<Option<_>>()?;
+        let size = geo.iter().flatten().map(|(c, t0, _, _)| (c.eval(*t0) - apex).length()).fold(1.0, f64::max);
+        let e1 = frame.z.any_perpendicular();
+        let e2 = frame.z.cross(e1);
+        let dir = e1;
+        let n = e2;
+        let mut wraps = Vec::new();
+        for (li, lp) in geo.iter().enumerate() {
+            // Winding angle around the cone axis across the oriented loop.
+            let mut total = 0.0f64;
+            for (c, t0, t1, fwd) in lp {
+                let mut prev = {
+                    let v = c.eval(*t0) - apex;
+                    v.dot(n).datan2(v.dot(dir))
+                };
+                let mut dt = 0.0f64;
+                for k in 1..=32 {
+                    let t = t0 + (t1 - t0) * k as f64 / 32.0;
+                    let v = c.eval(t) - apex;
+                    let cur = v.dot(n).datan2(v.dot(dir));
+                    dt += wrap_diff(cur, prev, TAU);
+                    prev = cur;
+                }
+                total += if *fwd { dt } else { -dt };
+            }
+            if total.abs() > PI && lp.iter().any(|(c, t0, _, _)| (c.eval(*t0) - apex).length() > 1e-4 * size) {
+                wraps.push(li);
+            }
+        }
+        (wraps.len() == 1).then(|| wraps[0])
+    }
+
+    /// A face round a cylinder, cone, sphere, torus or periodic spline with no seam edge, built
+    /// with a seam along its surface between its two wrapping boundaries (and any extra hole loops kept).
     #[allow(clippy::too_many_arguments)]
     fn seam_face(&mut self, b: &mut Builder, shell: ShellId, sid: SurfId, surf_in: &Surface, fid: u32, sense: bool, loops: &[(Vec<(u32, bool)>, bool)]) -> R<()> {
         let surf = surf_in;
         let fail = || KernelError::new(format!("face #{fid} goes round its {} with no seam edge, and Ploceus could not add one", surf.kind())).hint("split the face in the CAD program before exporting (a round face into two halves), or leave the part out");
+        if let Some(&wrap_li) = self.cone_apex_seams.get(&fid)
+            && let Surface::Cone { frame, radius, half_angle } = *surf
+        {
+            let mut lps = Vec::new();
+            for (uses, _) in loops {
+                let mut lp = Vec::new();
+                for &(ec, orient) in uses {
+                    lp.extend(self.edge_use(b, ec, orient)?);
+                }
+                lps.push(lp);
+            }
+            let start = |b: &Builder, (e, f): (EdgeId, bool)| {
+                let ed = &b.body.edges[e.ix()];
+                if f { ed.start } else { ed.end }
+            };
+            let v_base = start(b, lps[wrap_li][0]);
+            let pa = b.body.vertices[v_base.ix()].point;
+            let apex = frame.origin + frame.z * (-radius / half_angle.dtan());
+            let v_apex = b.body.add_vertex(apex);
+            let dir = (apex - pa).try_normalized().ok_or_else(fail)?;
+            let seam = b.body.add_edge(Curve::Line { origin: pa, dir }, 0.0, pa.distance(apex), v_base, v_apex);
+            let mut lp = lps[wrap_li].clone();
+            lp.push((seam, true));
+            lp.push((seam, false));
+            let mut all_loops = vec![(lp, true)];
+            for (li, hole) in lps.into_iter().enumerate() {
+                if li != wrap_li {
+                    all_loops.push((hole, false));
+                }
+            }
+            b.add_face(shell, sid, surf, sense, fid, all_loops, &self.heals)?;
+            b.seamless = false;
+            self.heal(Kind::Seam, fid, 0.0);
+            return Ok(());
+        }
         let mut lps = Vec::new();
         for (uses, _) in loops {
             let mut lp = Vec::new();
@@ -1690,39 +2493,134 @@ impl<'a, 'b> Reader<'a, 'b> {
             let ed = &b.body.edges[e.ix()];
             if f { ed.start } else { ed.end }
         };
-        let mut ends = Vec::new();
-        for (k, lp) in lps.iter_mut().enumerate() {
-            let x = *b.split_verts.get(&(fid, k)).ok_or_else(fail)?;
-            let i = lp.iter().position(|c| start(b, *c) == x).ok_or_else(fail)?;
-            lp.rotate_left(i);
-            ends.push(x);
-        }
-        let (pa, pb) = (b.body.vertices[ends[0].ix()].point, b.body.vertices[ends[1].ix()].point);
-        let cut = self.seams[&fid];
-        let (seam_curve, t0, t1, surf) = match surf {
-            // On a sphere: the meridian in the half-plane, the sphere set up about the axis
-            // the band goes round (its poles in the holes, off the face).
-            Surface::Sphere { frame, radius } => {
-                let axis = cut.dir.cross(cut.n);
-                let ang = |p: Vec3| ((p - frame.origin).dot(axis)).datan2((p - frame.origin).dot(cut.dir));
-                let (aa, ab) = (ang(pa), ang(pb));
-                let (z, t0, t1) = if ab > aa { (cut.dir.cross(axis), aa, ab) } else { (axis.cross(cut.dir), -aa, -ab) };
-                let c = Curve::Circle { frame: Frame::new(frame.origin, z, cut.dir), radius: *radius };
-                (c, t0, t1, Surface::Sphere { frame: Frame::new(frame.origin, axis, cut.dir), radius: *radius })
+        let (w0, w1, ends) = if let Some(&(bw0, bw1, v0_root, v1_opt)) = self.bridge_seams.get(&fid) {
+            let x0 = *b.verts.get(&v0_root).ok_or_else(fail)?;
+            let i0 = lps[bw0].iter().position(|c| start(b, *c) == x0).ok_or_else(fail)?;
+            lps[bw0].rotate_left(i0);
+            let x1 = match v1_opt {
+                Some(v1_root) => *b.verts.get(&v1_root).ok_or_else(fail)?,
+                None => *b.split_verts.get(&(fid, 1)).ok_or_else(fail)?,
+            };
+            let i1 = lps[bw1].iter().position(|c| start(b, *c) == x1).ok_or_else(fail)?;
+            lps[bw1].rotate_left(i1);
+            (bw0, bw1, vec![x0, x1])
+        } else {
+            let cut = self.seams[&fid];
+            let [w0, w1] = cut.wrap;
+            let mut ends = Vec::new();
+            for (slot, &li) in [w0, w1].iter().enumerate() {
+                let x = *b.split_verts.get(&(fid, slot)).ok_or_else(fail)?;
+                let i = lps[li].iter().position(|c| start(b, *c) == x).ok_or_else(fail)?;
+                lps[li].rotate_left(i);
+                ends.push(x);
             }
-            _ => {
-                let dir = (pb - pa).try_normalized().ok_or_else(fail)?;
-                (Curve::Line { origin: pa, dir }, 0.0, pa.distance(pb), surf.clone())
+            (w0, w1, ends)
+        };
+        let cut = self.seams[&fid];
+        let (pa, pb) = (b.body.vertices[ends[0].ix()].point, b.body.vertices[ends[1].ix()].point);
+        // Round a torus the two boundaries leave two faces to choose from, one each way round
+        // (the outer and the inner half of a tube, both between the same circles): the file
+        // says which by the way the boundary runs, the face on its left seen from outside.
+        // +1 when the face goes on from the first boundary the way the other parameter grows.
+        let onward = |b: &Builder, along_u: bool| -> f64 {
+            let mut turn = 0.0;
+            for &(e, fwd) in &lps[w0] {
+                let ed = &b.body.edges[e.ix()];
+                let at = |k: usize| {
+                    let q = surf.project(ed.curve.eval(ed.t0 + (ed.t1 - ed.t0) * k as f64 / 32.0));
+                    if along_u { q.x } else { q.y }
+                };
+                let d: f64 = (0..32).map(|k| wrap_diff(at(k + 1), at(k), TAU)).sum();
+                turn += if fwd { d } else { -d };
+            }
+            let left = if along_u { 1.0 } else { -1.0 };
+            if (turn > 0.0) == sense { left } else { -left }
+        };
+        let (seam_curve, t0, t1, surf) = if let Some(&v_cut) = self.torus_v_seams.get(&fid)
+            && let Surface::Torus { frame, major, minor } = *surf
+        {
+            // Latitude circle at constant v = v_cut between pa and pb.
+            let r_lat = major + minor * v_cut.dcos();
+            let h_lat = minor * v_cut.dsin();
+            let c_lat = frame.origin + frame.z * h_lat;
+            let ang = |p: Vec3| {
+                let l = frame.dir_to_local(p - c_lat);
+                l.y.datan2(l.x)
+            };
+            let (aa, ab) = (ang(pa), ang(pb));
+            let mut du = (ab - aa).rem_euclid(TAU);
+            let (z, t0, t1) = if onward(b, false) > 0.0 {
+                (frame.z, aa, aa + du)
+            } else {
+                du = TAU - du;
+                (-frame.z, -aa, -aa + du)
+            };
+            let cf = Frame::new(c_lat, z, frame.x);
+            (Curve::Circle { frame: cf, radius: r_lat.abs() }, t0, t1, surf.clone())
+        } else if let Some((along_u, val, sp)) = self.spline_seams.get(&fid).cloned() {
+            let sc = spline_iso_curve(&sp, along_u, val);
+            let uva = sp.project(pa);
+            let uvb = sp.project(pb);
+            let (ta, tb) = if along_u { (uva.y, uvb.y) } else { (uva.x, uvb.x) };
+            let (c2, s0, s1) = if tb >= ta {
+                (sc, ta, tb)
+            } else {
+                let (d0, d1) = sc.domain();
+                (sc.reversed(), d0 + d1 - ta, d0 + d1 - tb)
+            };
+            (Curve::Spline(Arc::new(c2)), s0, s1, surf.clone())
+        } else {
+            match surf {
+                // On a sphere: the meridian in the half-plane, the sphere set up about the axis
+                // the band goes round (its poles in the holes, off the face).
+                Surface::Sphere { frame, radius } => {
+                    let axis = cut.dir.cross(cut.n);
+                    let ang = |p: Vec3| ((p - frame.origin).dot(axis)).datan2((p - frame.origin).dot(cut.dir));
+                    let (aa, ab) = (ang(pa), ang(pb));
+                    let (z, t0, t1) = if ab > aa { (cut.dir.cross(axis), aa, ab) } else { (axis.cross(cut.dir), -aa, -ab) };
+                    let c = Curve::Circle { frame: Frame::new(frame.origin, z, cut.dir), radius: *radius };
+                    (c, t0, t1, Surface::Sphere { frame: Frame::new(frame.origin, axis, cut.dir), radius: *radius })
+                }
+                // On a torus: the meridian circle of radius minor in the half-plane.
+                Surface::Torus { frame, major, minor } => {
+                    let c_mer = frame.origin + cut.dir * *major;
+                    let ang = |p: Vec3| ((p - c_mer).dot(frame.z)).datan2((p - c_mer).dot(cut.dir));
+                    let (aa, ab) = (ang(pa), ang(pb));
+                    let mut dv = (ab - aa).rem_euclid(TAU);
+                    let (z, t0, t1) = if onward(b, true) > 0.0 {
+                        (cut.dir.cross(frame.z), aa, aa + dv)
+                    } else {
+                        dv = TAU - dv;
+                        (frame.z.cross(cut.dir), -aa, -aa + dv)
+                    };
+                    let c = Curve::Circle { frame: Frame::new(c_mer, z, cut.dir), radius: *minor };
+                    (c, t0, t1, surf.clone())
+                }
+                _ => {
+                    let dir = (pb - pa).try_normalized().ok_or_else(fail)?;
+                    (Curve::Line { origin: pa, dir }, 0.0, pa.distance(pb), surf.clone())
+                }
             }
         };
         let sid = if &surf == surf_in { sid } else { b.body.add_surface(surf.clone()) };
         let surf = &surf;
+        let seam_gap = seam_curve.eval(t0).distance(pa).max(seam_curve.eval(t1).distance(pb));
         let seam = b.body.add_edge(seam_curve, t0, t1, ends[0], ends[1]);
-        let mut lp = lps[0].clone();
+        b.body.edges[seam.ix()].tol = ploceus_geom::tol::LINEAR.max(seam_gap * 1.5);
+        if seam_gap > ploceus_geom::tol::LINEAR {
+            self.heal(Kind::Tolerant, fid, seam_gap);
+        }
+        let mut lp = lps[w0].clone();
         lp.push((seam, true));
-        lp.extend(lps[1].iter().copied());
+        lp.extend(lps[w1].iter().copied());
         lp.push((seam, false));
-        b.add_face(shell, sid, surf, sense, fid, vec![(lp, true)], &self.heals)?;
+        let mut all_loops = vec![(lp, true)];
+        for (li, hole) in lps.into_iter().enumerate() {
+            if li != w0 && li != w1 {
+                all_loops.push((hole, false));
+            }
+        }
+        b.add_face(shell, sid, surf, sense, fid, all_loops, &self.heals)?;
         b.seamless = false;
         self.heal(Kind::Seam, fid, 0.0);
         Ok(())
@@ -1730,9 +2628,16 @@ impl<'a, 'b> Reader<'a, 'b> {
 
     /// The Ploceus edges a STEP edge use runs along, in the order the use runs.
     fn edge_use(&mut self, b: &mut Builder, ec: u32, orient: bool) -> R<Vec<(EdgeId, bool)>> {
+        self.edge_use_d(b, ec, orient, 0)
+    }
+
+    fn edge_use_d(&mut self, b: &mut Builder, ec: u32, orient: bool, depth: u32) -> R<Vec<(EdgeId, bool)>> {
+        if depth > MAX_DEPTH {
+            return err(format!("edge #{ec} aliases itself in a cycle"));
+        }
         // An edge written twice: the copy made first.
         if let Some(&(canon, same)) = self.ealias.get(&ec) {
-            return self.edge_use(b, canon, orient == same);
+            return self.edge_use_d(b, canon, orient == same, depth + 1);
         }
         let chain = self.edge(b, ec)?;
         Ok(if orient { chain } else { chain.into_iter().rev().map(|(e, f)| (e, !f)).collect() })
@@ -1911,17 +2816,125 @@ impl<'a, 'b> Reader<'a, 'b> {
         self.point(Self::refp(&va[1])?)
     }
 
+    /// Re-orient `ORIENTED_EDGE` uses in a loop when an exporter flipped a direction flag so
+    /// consecutive edges fail to meet end-to-start (using joined vertex roots).
+    fn fix_loop_orient(&self, uses: &mut [(u32, bool)], fid: u32) {
+        let n = uses.len();
+        if n < 2 {
+            return;
+        }
+        let ends = |ec: u32| -> Option<(u32, u32)> {
+            let ec = self.ealias.get(&ec).map_or(ec, |x| x.0);
+            let (_, ea) = self.args(ec, &["EDGE_CURVE"]).ok()?;
+            Some((self.root(Self::refp(&ea[1]).ok()?), self.root(Self::refp(&ea[2]).ok()?)))
+        };
+        let ep: Vec<(u32, u32)> = match uses.iter().map(|&(ec, _)| ends(ec)).collect() {
+            Some(v) => v,
+            None => return,
+        };
+        let orient_ends = |i: usize, fwd: bool| if fwd { ep[i] } else { (ep[i].1, ep[i].0) };
+        let ok = (0..n).all(|k| orient_ends(k, uses[k].1).1 == orient_ends((k + 1) % n, uses[(k + 1) % n].1).0);
+        if ok {
+            return;
+        }
+        // Try both starting orientations of edge 0 and greedily chain the rest.
+        for start_fwd in [uses[0].1, !uses[0].1] {
+            let mut trial = vec![start_fwd];
+            let mut cur = orient_ends(0, start_fwd).1;
+            let mut good = true;
+            for k in 1..n {
+                let (a, b) = ep[k];
+                if a == cur {
+                    trial.push(true);
+                    cur = b;
+                } else if b == cur {
+                    trial.push(false);
+                    cur = a;
+                } else {
+                    good = false;
+                    break;
+                }
+            }
+            if good && cur == orient_ends(0, start_fwd).0 {
+                let mut flipped = 0usize;
+                for (k, &f) in trial.iter().enumerate() {
+                    if uses[k].1 != f {
+                        uses[k].1 = f;
+                        flipped += 1;
+                    }
+                }
+                if flipped > 0 {
+                    self.heal(Kind::EdgeFlip, fid, flipped as f64);
+                }
+                return;
+            }
+        }
+    }
+
+    /// A curve wrapped through `SURFACE_CURVE` / `SEAM_CURVE` / `TRIMMED_CURVE`, handling
+    /// bounded segments of unbounded conics (`HYPERBOLA`, `PARABOLA`).
+    fn curve_between(&self, id: u32, pa: Vec3, pz: Vec3) -> R<Curve> {
+        self.curve_between_d(id, pa, pz, 0)
+    }
+
+    fn curve_between_d(&self, id: u32, pa: Vec3, pz: Vec3, depth: u32) -> R<Curve> {
+        if depth > MAX_DEPTH {
+            return err(format!("curve #{id} references itself in a cycle"));
+        }
+        let e = self.get(id)?;
+        match e.name() {
+            "SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE" | "BOUNDED_SURFACE_CURVE" | "TRIMMED_CURVE" => {
+                let a = e.parts[0].1.as_slice();
+                self.curve_between_d(Self::refp(&a[1])?, pa, pz, depth + 1)
+            }
+            "HYPERBOLA" => {
+                let a = e.parts[0].1.as_slice();
+                let f = self.axis(Self::refp(&a[1])?)?;
+                let (ra, rb) = (Self::num(&a[2])? * self.len, Self::num(&a[3])? * self.len);
+                let (la, lz) = (f.to_local(pa), f.to_local(pz));
+                let dasinh = |y: f64| {
+                    let a = y.abs();
+                    let v = (a + (a * a + 1.0).sqrt()).dln();
+                    if y < 0.0 { -v } else { v }
+                };
+                let dcosh = |t: f64| {
+                    let s = t.dsinh();
+                    (1.0 + s * s).sqrt()
+                };
+                let (t0, t1) = (dasinh(la.y / rb), dasinh(lz.y / rb));
+                let (tm, dt) = (0.5 * (t0 + t1), 0.5 * (t1 - t0));
+                let w1 = dcosh(dt);
+                let p0 = f.to_world(v3(ra * dcosh(t0), rb * t0.dsinh(), 0.0));
+                let p1 = f.to_world(v3(ra * dcosh(tm) / w1, rb * tm.dsinh() / w1, 0.0));
+                let p2 = f.to_world(v3(ra * dcosh(t1), rb * t1.dsinh(), 0.0));
+                Ok(Curve::Spline(Arc::new(SplineCurve::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], vec![p0, p1, p2], vec![1.0, w1, 1.0], false, 0.0))))
+            }
+            "PARABOLA" => {
+                let a = e.parts[0].1.as_slice();
+                let f = self.axis(Self::refp(&a[1])?)?;
+                let fd = Self::num(&a[2])? * self.len;
+                let (la, lz) = (f.to_local(pa), f.to_local(pz));
+                let (t0, t1) = (la.y, lz.y);
+                let p0 = f.to_world(v3(t0 * t0 / (4.0 * fd), t0, 0.0));
+                let p1 = f.to_world(v3(t0 * t1 / (4.0 * fd), 0.5 * (t0 + t1), 0.0));
+                let p2 = f.to_world(v3(t1 * t1 / (4.0 * fd), t1, 0.0));
+                Ok(Curve::Spline(Arc::new(SplineCurve::new(2, vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0], vec![p0, p1, p2], Vec::new(), false, 0.0))))
+            }
+            _ => self.curve(id),
+        }
+    }
+
     /// An edge's curve, run from the start to the end vertex: (curve, t0, t1, whether it
     /// runs the way the STEP edge does, its start and end vertices with their points).
     #[allow(clippy::type_complexity)]
     fn edge_geom(&self, ec: u32) -> R<(Curve, f64, f64, bool, (u32, Vec3), (u32, Vec3))> {
         let (_, ea) = self.args(ec, &["EDGE_CURVE"])?;
         let (v1, v2) = (Self::refp(&ea[1])?, Self::refp(&ea[2])?);
-        let curve = self.curve(Self::refp(&ea[3])?)?;
         let same = Self::logical(&ea[4]);
         let (p1, p2) = (self.vertex_point(v1)?, self.vertex_point(v2)?);
         let (a, z) = if same { (v1, v2) } else { (v2, v1) };
         let (pa, pz) = if same { (p1, p2) } else { (p2, p1) };
+        let curve = self.curve_between(Self::refp(&ea[3])?, pa, pz)?;
         let closed = a == z;
         let (curve, t0, t1) = params(curve, pa, pz, closed).ok_or_else(|| KernelError::new(format!("edge #{ec} does not run along its curve from one vertex to the other")))?;
         Ok((curve, t0, t1, same, (a, pa), (z, pz)))
@@ -1941,9 +2954,10 @@ impl<'a, 'b> Reader<'a, 'b> {
         // How far the curve's ends are from its vertices (as joined).
         let (qa, qz) = (b.body.vertices[va.ix()].point, b.body.vertices[vz.ix()].point);
         let gap = curve.eval(t0).distance(pa).max(curve.eval(t1).distance(pz)).max(curve.eval(t0).distance(qa)).max(curve.eval(t1).distance(qz));
-        if gap > MAX_GAP {
+        let max_gap = self.max_edge_gap(&curve, t0, t1);
+        if gap > max_gap {
             let at = if curve.eval(t0).distance(pa).max(curve.eval(t0).distance(qa)) >= curve.eval(t1).distance(pz).max(curve.eval(t1).distance(qz)) { a } else { z };
-            return Err(KernelError::new(format!("edge #{ec} in the STEP file ends {gap:.3} mm from its vertex #{at}: more than the {MAX_GAP} mm gap the reader mends"))
+            return Err(KernelError::new(format!("edge #{ec} in the STEP file ends {gap:.3} mm from its vertex #{at}: more than the {max_gap:.3} mm gap the reader mends"))
                 .hint("the file's edges do not meet at their corners; repair the part in its CAD program (or export it again with a finer tolerance)"));
         }
         if gap > ploceus_geom::tol::LINEAR {
@@ -1952,7 +2966,23 @@ impl<'a, 'b> Reader<'a, 'b> {
         // Where the pieces of a split face meet this edge.
         let mut splits: Vec<(f64, (u32, usize))> = Vec::new();
         for cut in self.cuts.get(&ec).into_iter().flatten() {
-            for t in crossings(&curve, t0, t1, cut.o, cut.dir, cut.n) {
+            let ts = if let Some((along_u, val, sp)) = self.spline_seams.get(&cut.face) {
+                let (a0, a1) = if *along_u { sp.domain_u() } else { sp.domain_v() };
+                spline_iso_crossings(&curve, t0, t1, sp, *along_u, *val, a1 - a0)
+            } else if let Some(&v_cut) = self.torus_v_seams.get(&cut.face) {
+                // Find the torus surface from the face entity (stored in self.e).
+                let surf = self.args(cut.face, &["ADVANCED_FACE", "FACE_SURFACE", "FACE"])
+                    .ok()
+                    .and_then(|(_, fa)| fa.get(2).and_then(|p| Self::refp(p).ok()))
+                    .and_then(|sid| self.surface_new(sid, &[]).ok());
+                match surf {
+                    Some(s) => surface_iso_crossings(&curve, t0, t1, &s, false, v_cut, TAU),
+                    None => Vec::new(),
+                }
+            } else {
+                crossings(&curve, t0, t1, cut.o, cut.dir, cut.n)
+            };
+            for t in ts {
                 splits.push((t, (cut.face, cut.k)));
             }
         }
@@ -1961,7 +2991,25 @@ impl<'a, 'b> Reader<'a, 'b> {
         {
             let mut ts = vec![t0];
             let mut vs = vec![va];
+            // Where a cut meets a vertex that is there already (two round faces next to each
+            // other, their seams set at the same angle): that vertex, not a second one with an
+            // edge of no length between them.
+            let same_place = |s: f64, t: f64| {
+                let p = curve.eval(t);
+                p.distance(curve.eval(s)) <= ploceus_geom::tol::LINEAR && p.distance(curve.eval(0.5 * (s + t))) <= ploceus_geom::tol::LINEAR
+            };
             for (t, key) in &splits {
+                let near = if same_place(*ts.last().unwrap(), *t) {
+                    vs.last().copied()
+                } else if same_place(t1, *t) {
+                    Some(vz)
+                } else {
+                    None
+                };
+                if let Some(v) = near {
+                    b.split_verts.insert(*key, v);
+                    continue;
+                }
                 let v = b.body.add_vertex(curve.eval(*t));
                 b.split_verts.insert(*key, v);
                 ts.push(*t);
@@ -1986,6 +3034,41 @@ impl<'a, 'b> Reader<'a, 'b> {
     }
 }
 
+/// Recognize a flat B-spline surface whose control points all lie on one plane within
+/// 1e-8 mm, keeping the spline's natural normal direction (so `OFFSET_SURFACE` stays exact).
+fn recognize_plane(sp: &SplineSurface) -> Option<Surface> {
+    let ctrl = &sp.ctrl;
+    if ctrl.len() < 3 {
+        return None;
+    }
+    let o = ctrl[0];
+    let p1 = ctrl.iter().copied().max_by(|a, b| a.distance(o).total_cmp(&b.distance(o)))?;
+    let v1 = p1 - o;
+    if v1.length() < 1e-9 {
+        return None;
+    }
+    let x = v1 / v1.length();
+    let (p2, max_d) = ctrl.iter().copied().map(|p| {
+        let d = (p - o) - x * (p - o).dot(x);
+        (p, d.length())
+    }).max_by(|a, b| a.1.total_cmp(&b.1))?;
+    if max_d < 1e-9 {
+        return None;
+    }
+    let mut n = x.cross(p2 - o).try_normalized()?;
+    if !ctrl.iter().all(|p| (*p - o).dot(n).abs() < 1e-8) {
+        return None;
+    }
+    // Preserve the spline's natural normal (Su x Sv) at the domain midpoint.
+    let ((u0, u1), (v0, v1_)) = (sp.domain_u(), sp.domain_v());
+    let dd = sp.derivs(0.5 * (u0 + u1), 0.5 * (v0 + v1_));
+    let nat = dd[1][0].cross(dd[0][1]);
+    if nat.length() > 1e-9 && n.dot(nat) < 0.0 {
+        n = -n;
+    }
+    Some(Surface::Plane { frame: Frame::new(o, n, x) })
+}
+
 /// How far `p` is from the part of a curve over [t0, t1] (infinite when its nearest point
 /// on the whole curve is outside the range: two half circles share a circle, not a range).
 fn on_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
@@ -1999,6 +3082,120 @@ fn on_edge(c: &Curve, t0: f64, t1: f64, p: Vec3) -> f64 {
         }
     }
     if t >= t0 - 1e-9 && t <= t1 + 1e-9 { c.eval(t).distance(p) } else { f64::INFINITY }
+}
+
+/// Signed shortest wrapped difference `(a - b)` in `[-period/2, period/2]`.
+fn wrap_diff(a: f64, b: f64, period: f64) -> f64 {
+    let mut d = (a - b).rem_euclid(period);
+    if d > 0.5 * period {
+        d -= period;
+    }
+    d
+}
+
+/// Where a curve over `[t0, t1]` crosses a constant isoparametric line on a periodic surface.
+fn surface_iso_crossings(c: &Curve, t0: f64, t1: f64, surf: &Surface, along_u: bool, val: f64, period: f64) -> Vec<f64> {
+    let m = 128;
+    let g = |t: f64| {
+        let uv = surf.project(c.eval(t));
+        wrap_diff(if along_u { uv.x } else { uv.y }, val, period)
+    };
+    let mut out = Vec::new();
+    let mut prev = (t0, g(t0));
+    for k in 1..=m {
+        let t = t0 + (t1 - t0) * k as f64 / m as f64;
+        let cur = (t, g(t));
+        if (prev.1 < 0.0) != (cur.1 < 0.0) && (cur.1 - prev.1).abs() < 0.25 * period && prev.1 != 0.0 && cur.1 != 0.0 {
+            let (mut lo, mut hi) = (prev.0, cur.0);
+            let neg_lo = prev.1 < 0.0;
+            for _ in 0..80 {
+                let mid = 0.5 * (lo + hi);
+                if (g(mid) < 0.0) == neg_lo {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let t = 0.5 * (lo + hi);
+            if t > t0 + 1e-9 && t < t1 - 1e-9 {
+                out.push(t);
+            }
+        }
+        prev = cur;
+    }
+    out
+}
+
+/// Where a curve over `[t0, t1]` crosses a constant isoparametric line on a periodic B-spline surface.
+fn spline_iso_crossings(c: &Curve, t0: f64, t1: f64, sp: &SplineSurface, along_u: bool, val: f64, period: f64) -> Vec<f64> {
+    let m = 128;
+    let g = |t: f64| {
+        let uv = sp.project(c.eval(t));
+        wrap_diff(if along_u { uv.x } else { uv.y }, val, period)
+    };
+    let mut out = Vec::new();
+    let mut prev = (t0, g(t0));
+    for k in 1..=m {
+        let t = t0 + (t1 - t0) * k as f64 / m as f64;
+        let cur = (t, g(t));
+        // Ignore the opposite wrap-around jump of size ~period/2.
+        if (prev.1 < 0.0) != (cur.1 < 0.0) && (cur.1 - prev.1).abs() < 0.25 * period && prev.1 != 0.0 && cur.1 != 0.0 {
+            let (mut lo, mut hi) = (prev.0, cur.0);
+            let neg_lo = prev.1 < 0.0;
+            for _ in 0..80 {
+                let mid = 0.5 * (lo + hi);
+                if (g(mid) < 0.0) == neg_lo {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let t = 0.5 * (lo + hi);
+            if t > t0 + 1e-9 && t < t1 - 1e-9 {
+                out.push(t);
+            }
+        }
+        prev = cur;
+    }
+    out
+}
+
+/// Exact isoparametric `SplineCurve` extracted from a `SplineSurface` at constant `u` (or `v`).
+fn spline_iso_curve(sp: &SplineSurface, along_u: bool, val: f64) -> SplineCurve {
+    let rational = !sp.weights.is_empty();
+    let (p, knots, n) = if along_u { (sp.du, &sp.ku, sp.nu) } else { (sp.dv, &sp.kv, sp.nv) };
+    let span = ploceus_geom::nurbs::find_span(p, knots, n, val);
+    let b = ploceus_geom::nurbs::ders_basis(span, val, p, 0, knots)[0];
+    let out_n = if along_u { sp.nv } else { sp.nu };
+    let mut ctrl = Vec::with_capacity(out_n);
+    let mut weights = if rational { Vec::with_capacity(out_n) } else { Vec::new() };
+    for j in 0..out_n {
+        let mut h = [0.0f64; 4];
+        for r in 0..=p {
+            let idx = span - p + r;
+            let (pt, w) = if along_u {
+                let k = idx * sp.nv + j;
+                (sp.ctrl[k], if rational { sp.weights[k] } else { 1.0 })
+            } else {
+                let k = j * sp.nv + idx;
+                (sp.ctrl[k], if rational { sp.weights[k] } else { 1.0 })
+            };
+            let br = b[r];
+            h[0] += br * pt.x * w;
+            h[1] += br * pt.y * w;
+            h[2] += br * pt.z * w;
+            h[3] += br * w;
+        }
+        ctrl.push(v3(h[0] / h[3], h[1] / h[3], h[2] / h[3]));
+        if rational {
+            weights.push(h[3]);
+        }
+    }
+    if along_u {
+        SplineCurve::new(sp.dv, sp.kv.clone(), ctrl, weights, sp.closed_v, sp.tol)
+    } else {
+        SplineCurve::new(sp.du, sp.ku.clone(), ctrl, weights, sp.closed_u, sp.tol)
+    }
 }
 
 /// Where a curve over [t0, t1] crosses the half-plane through `o` spanned by the unit
@@ -2211,6 +3408,10 @@ const VERTEX_GAP: f64 = 1e-3;
 #[derive(Default)]
 struct Builder {
     body: Body,
+    /// Shells that are separate pieces of one shell of the file: (the shell, the one it was in).
+    pieces: Vec<(usize, usize)>,
+    /// Surfaces of the solid touch along edges they share.
+    touching: bool,
     verts: HashMap<u32, VertexId>,
     /// Each STEP edge as the Ploceus edges it runs along, from its first vertex to its second.
     edges: HashMap<u32, Vec<(EdgeId, bool)>>,
@@ -2224,10 +3425,11 @@ struct Builder {
     pole: bool,
     /// A face just refused goes round a cylinder or cone with no seam edge.
     seamless: bool,
-    /// Spherical faces turned over because every boundary was wound against them; and
-    /// those to read as written instead (they cover their sphere's poles).
-    flipped_spheres: Vec<u32>,
-    literal: Vec<u32>,
+    /// Spherical faces to turn over when every boundary is wound against them (read as
+    /// written they made the solid pass through itself).
+    turned_spheres: Vec<u32>,
+    /// A face just refused is a spherical face wound against its boundary.
+    big: bool,
     retry: bool,
     /// Split spherical faces: where each half-plane meets the boundary, the middle point,
     /// and the meridian edges from it.
@@ -2236,6 +3438,8 @@ struct Builder {
     meridians: HashMap<(u32, usize), EdgeId>,
     /// Faces with an edge off them by more than the kernel's tolerance, and by how much.
     tolerant: Vec<(u32, f64)>,
+    /// Maximum curve-to-surface deviation accepted when chaining pcurves (mm).
+    max_face_dev: f64,
 }
 
 impl Builder {
@@ -2314,7 +3518,8 @@ impl Builder {
                     KernelError::new(format!("face #{fid} is {what}, which Ploceus cannot read yet")).kind(crate::FaultKind::Unsupported).hint("split such faces in the CAD program before exporting (a ball into halves split across their flat sides, or smaller), or leave the part out")
                 };
                 let Surface::Sphere { frame, radius } = *surf else {
-                    self.seamless = matches!(surf, Surface::Cylinder { .. } | Surface::Cone { .. });
+                    self.seamless = matches!(surf, Surface::Cylinder { .. } | Surface::Cone { .. } | Surface::Torus { .. })
+                        || matches!(surf, Surface::Spline(sp) if sp.closed_u ^ sp.closed_v);
                     return Err(open());
                 };
                 self.pole = true;
@@ -2345,7 +3550,10 @@ impl Builder {
         let surf = &surf;
         // Bring every loop into the outer loop's window, the window to start in [0, 2pi).
         let per = (surf.u_period().is_some(), surf.v_period().is_some());
-        let oi = uv_loops.iter().position(|l| l.1).unwrap_or(0);
+        // (The outer loop is the one the file marks as such, else the one that reaches furthest:
+        // not just the first, which may be a hole.)
+        let reach = |l: &(Vec<(EdgeId, bool, PCurve)>, bool, Vec2, Vec2)| (l.3.x - l.2.x) * (l.3.y - l.2.y);
+        let oi = uv_loops.iter().position(|l| l.1).unwrap_or_else(|| (0..uv_loops.len()).fold(0, |m, k| if reach(&uv_loops[k]) > reach(&uv_loops[m]) { k } else { m }));
         let shift_of = |lo: f64, hi: f64, wlo: f64, whi: f64| -> f64 {
             let mid = (lo + hi) / 2.0;
             if mid >= wlo - 1e-9 && mid <= whi + 1e-9 { 0.0 } else { ((wlo + whi) / 2.0 - mid) / TAU }.round() * TAU
@@ -2367,14 +3575,13 @@ impl Builder {
         if !(0..ls.len()).any(|k| areas[k] * want > 0.0) && areas.iter().any(|a| a.abs() > 0.0) {
             // Every loop wound against the face: its orientation flag disagrees with its
             // boundary. Trust the boundary (its edges are shared with the neighbours, which
-            // settle the rest), and turn the face over. On a sphere it may instead cover
-            // the poles, which the parameters cannot show: read so when the solid says so.
-            if matches!(surf, Surface::Sphere { .. }) {
-                if self.literal.contains(&fid) {
-                    self.pole = true;
-                    return Err(KernelError::new(format!("face #{fid} is a spherical face that covers both poles of its sphere in a way Ploceus cannot read yet")).kind(crate::FaultKind::Unsupported).hint("split such faces in the CAD program before exporting (a ball into halves), or leave the part out"));
-                }
-                self.flipped_spheres.push(fid);
+            // settle the rest), and turn the face over. On a sphere the parameters cannot
+            // tell that from a face that covers the poles (more than half a ball): read so,
+            // as the file has it, unless that was tried and does not make a solid.
+            if matches!(surf, Surface::Sphere { .. }) && (!self.turned_spheres.contains(&fid) || ls.len() >= 2) {
+                self.pole = true;
+                self.big = true;
+                return Err(KernelError::new(format!("face #{fid} is a spherical face that covers both poles of its sphere in a way Ploceus cannot read yet")).kind(crate::FaultKind::Unsupported).hint("split such faces in the CAD program before exporting (a ball into halves), or leave the part out"));
             }
             sense = !sense;
             self.body.faces[face.ix()].sense = sense;
@@ -2406,31 +3613,62 @@ impl Builder {
     #[allow(clippy::type_complexity)]
     fn chain(&mut self, surf: &Surface, fid: u32, loops: &[(Vec<(EdgeId, bool)>, bool)]) -> R<Option<Vec<(Vec<(EdgeId, bool, PCurve)>, bool, Vec2, Vec2)>>> {
         let mut uv_loops: Vec<(Vec<(EdgeId, bool, PCurve)>, bool, Vec2, Vec2)> = Vec::new();
-        for (lp, outer) in loops {
+        let at_cone_apex = |p: Vec3| match surf {
+            Surface::Cone { frame, radius, half_angle } if half_angle.abs() > 1e-12 => {
+                let v_apex = -radius / half_angle.dtan();
+                let apex = frame.origin + frame.z * v_apex;
+                p.distance(apex) < 1e-5 * radius.abs().max(1.0)
+            }
+            _ => false,
+        };
+        for (lp_raw, outer) in loops {
+            // Rotate any conical loop that visits the apex so it starts and ends at the apex:
+            // that keeps the singular u-jump at the closing seam instead of mid-loop.
+            let mut lp = lp_raw.clone();
+            if matches!(surf, Surface::Cone { .. }) && lp.len() > 1 {
+                if let Some(rot) = lp.iter().position(|&(e, fwd)| {
+                    let ed = &self.body.edges[e.ix()];
+                    let t = if fwd { ed.t0 } else { ed.t1 };
+                    at_cone_apex(ed.curve.eval(t))
+                }) {
+                    lp.rotate_left(rot);
+                }
+            }
             let mut out = Vec::new();
             let mut hint: Option<Vec2> = None;
             let mut first: Option<Vec2> = None;
             let (mut lo, mut hi) = (v2(f64::INFINITY, f64::INFINITY), v2(f64::NEG_INFINITY, f64::NEG_INFINITY));
-            for &(e, fwd) in lp {
+            for &(e, fwd) in &lp {
                 let ed = &self.body.edges[e.ix()];
                 let (tf, tt) = if fwd { (ed.t0, ed.t1) } else { (ed.t1, ed.t0) };
                 let c = ed.curve.clone();
-                let h = hint.unwrap_or_else(|| surf.project(c.eval(tf)));
+                let p_start = c.eval(tf);
+                let prev_apex = at_cone_apex(p_start);
+                let h = if prev_apex {
+                    surf.project(c.eval(0.5 * (tf + tt)))
+                } else {
+                    hint.unwrap_or_else(|| surf.project(p_start))
+                };
                 // The exact pcurve, if it starts where the loop is and runs on without
                 // jumping a period (a projected one unwraps about a fixed point); else one
                 // that follows the curve along.
+                let per_u = surf.u_period().is_some();
+                let per_v = surf.v_period().is_some();
                 let smooth = |pc: &PCurve| {
                     let mut prev = pc.eval(tf);
                     (1..=32).all(|k| {
                         let q = pc.eval(tf + (tt - tf) * k as f64 / 32.0);
-                        let ok = q.distance(prev) < 1.0;
+                        let du = (q.x - prev.x).abs();
+                        let dv = (q.y - prev.y).abs();
+                        let ok = (!per_u || du < PI) && (!per_v || dv < PI) && q.x.is_finite() && q.y.is_finite();
                         prev = q;
                         ok
                     })
                 };
                 let pc = crate::intersect::pcurve_for(&c, surf, tf, h)
-                    .filter(|pc| (pc.eval(tf).distance(h) < 1.0 || hint.is_none()) && smooth(pc))
+                    .filter(|pc| (prev_apex || pc.eval(tf).distance(h) < 1.0 || hint.is_none()) && smooth(pc))
                     .unwrap_or_else(|| tracked(&c, surf, tf, tt, h));
+                let pc = settled_ends(pc, &c, surf, tf, tt);
                 let (s, z) = (pc.eval(tf), pc.eval(tt));
                 // On a sphere, an edge that touches a pole (where u means nothing) needs the
                 // sphere turned.
@@ -2449,14 +3687,16 @@ impl Builder {
                     hi = v2(hi.x.max(q.x), hi.y.max(q.y));
                 }
                 hint = Some(z);
-                // How far the edge's curve is from the face: its tolerance.
+                // How far the edge's curve is from the face: sample at 48 intervals (a strict
+                // superset of 6, 8, 12, 16 and 24) so we never under-report an oscillating
+                // B-spline edge's tolerance to `check()` or downstream booleans.
                 let mut dev: f64 = 0.0;
-                for k in 0..=6 {
-                    let t = tf + (tt - tf) * k as f64 / 6.0;
+                for k in 0..=48 {
+                    let t = tf + (tt - tf) * k as f64 / 48.0;
                     let uv = pc.eval(t);
                     dev = dev.max(surf.eval(uv.x, uv.y).distance(c.eval(t)));
                 }
-                if dev > 1e-3 {
+                if dev > self.max_face_dev.max(1e-3) {
                     return Err(KernelError::new(format!("face #{fid}: an edge is {dev:.2e} mm off the face's {}", surf.kind())).hint("the file's edges do not lie on their faces; export it again with a finer tolerance"));
                 }
                 let et = &mut self.body.edges[e.ix()].tol;
@@ -2468,11 +3708,26 @@ impl Builder {
             }
             // The loop must close in (u, v): one that goes round the surface's axis has no
             // seam, or passes over a pole, which Ploceus's faces do not have.
+            // Exception: a conical face meeting its apex closes in 3D at the apex even when
+            // the incoming and outgoing u angles differ.
             if let (Some(a), Some(z)) = (first, hint)
                 && (surf.u_period().is_some() || surf.v_period().is_some())
                 && a.distance(z) > 1e-4
             {
-                return Ok(None);
+                let cone_apex_ok = match surf {
+                    Surface::Cone { frame, radius, half_angle } if half_angle.abs() > 1e-12 => {
+                        let v_apex = -radius / half_angle.dtan();
+                        let tol = 1e-5 * radius.abs().max(1.0);
+                        (a.y - v_apex).abs() < tol && (z.y - v_apex).abs() < tol
+                    }
+                    _ => false,
+                };
+                let uv_gap_ok = (surf.u_period().is_none() || (a.x - z.x).abs() < 0.1)
+                    && (surf.v_period().is_none() || (a.y - z.y).abs() < 0.1)
+                    && surf.eval(a.x, a.y).distance(surf.eval(z.x, z.y)) <= self.max_face_dev.max(1e-3);
+                if !cone_apex_ok && !uv_gap_ok {
+                    return Ok(None);
+                }
             }
             uv_loops.push((out, *outer, lo, hi));
         }
@@ -2481,12 +3736,19 @@ impl Builder {
 
     fn finish(self, id: u32, heals: &RefCell<Heals>) -> R<Body> {
         let mut b = self.body;
+        let mut pieces = self.pieces;
+        if self.touching {
+            for (new, was) in crate::step_heal::separate_touching(&mut b) {
+                let whole = pieces.iter().find(|p| p.0 == was).map_or(was, |p| p.1);
+                pieces.push((new, whole));
+            }
+        }
         // Faces that disagree with their neighbours about which side is outside, and a solid
         // written inside out: turned the right way.
         for f in crate::step_heal::orient_faces(&mut b) {
             heals.borrow_mut().add(Kind::FaceFlip, self.face_ids.get(f.ix()).copied().unwrap_or(0), 0.0);
         }
-        if crate::step_heal::orient_shells(&mut b) > 0 {
+        if crate::step_heal::orient_shells(&mut b, &pieces) > 0 {
             heals.borrow_mut().add(Kind::InsideOut, id, 0.0);
         }
         for (f, d) in &self.tolerant {
@@ -2503,6 +3765,107 @@ impl Builder {
         }
         Ok(b)
     }
+}
+
+/// Which of the spherical faces `big` (each read as most of a ball) make the solid run
+/// through itself, or cover another face on the same ball. None when the solid is sound;
+/// none listed when it is not and they have no part in it. `face_ids`: each face's entity.
+fn misread_spheres(b: &Body, face_ids: &[u32], big: &std::collections::BTreeSet<u32>) -> Option<Vec<u32>> {
+    let of = |f: usize| face_ids.get(f).copied().unwrap_or(0);
+    let mut bad: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+    let v = crate::validate::validate(b);
+    let mut sound = true;
+    for p in v.of_kind(crate::validate::Kind::SelfIntersection) {
+        sound = false;
+        bad.extend(b.faces.iter().enumerate().filter(|(_, f)| p.faces.contains(&f.tag)).map(|(i, _)| of(i)));
+    }
+    // Two faces on one ball lie over each other without passing through each other: does the
+    // middle of another face's largest triangle, seen from the centre, fall on this one?
+    let ball = |f: usize| match b.surfaces[b.faces[f].surface.ix()] {
+        Surface::Sphere { frame, radius } => Some((frame.origin, radius)),
+        _ => None,
+    };
+    let m = crate::mesh::tessellate(b, &crate::mesh::MeshParams { chord_tol: 0.02, ..Default::default() });
+    let corners = |t: &[u32; 3]| t.map(|i| m.positions[i as usize]);
+    let mut middle: HashMap<usize, (f64, Vec3)> = HashMap::new();
+    for (t, f) in m.triangles.iter().zip(&m.tri_face) {
+        if ball(f.ix()).is_some() {
+            let [p, q, r] = corners(t);
+            let area = (q - p).cross(r - p).length();
+            let e = middle.entry(f.ix()).or_insert((0.0, p));
+            if area > e.0 {
+                *e = (area, (p + q + r) / 3.0);
+            }
+        }
+    }
+    for (t, f) in m.triangles.iter().zip(&m.tri_face) {
+        let id = of(f.ix());
+        let Some((o, r)) = ball(f.ix()) else { continue };
+        if !big.contains(&id) || bad.contains(&id) {
+            continue;
+        }
+        let [a, b2, c] = corners(t).map(|p| p - o);
+        let over = middle.iter().any(|(g, (_, mid))| {
+            let same = of(*g) != id && ball(*g).is_some_and(|(o2, r2)| o2.distance(o) < 1e-5 && (r2 - r).abs() < 1e-5);
+            let d = *mid - o;
+            // Inside the cone from the centre over the triangle.
+            let s = [a.cross(b2).dot(d), b2.cross(c).dot(d), c.cross(a).dot(d)];
+            same && d.dot(a + b2 + c) > 0.0 && (s.iter().all(|x| *x > 0.0) || s.iter().all(|x| *x < 0.0))
+        });
+        if over {
+            sound = false;
+            bad.insert(id);
+        }
+    }
+    (!sound).then(|| bad.intersection(big).copied().collect())
+}
+
+/// The cone of a face past its cone's apex (STEP's cones go on through it, narrowing to the
+/// point and widening again): the same surface set up from that side, as Ploceus's cones are,
+/// widening along its own axis. Its outward normal is the same. None for a face on the near
+/// side, or on both.
+fn far_nappe(frame: &Frame, radius: f64, half_angle: f64, near: &[Vec3]) -> Option<Surface> {
+    let ta = half_angle.dtan();
+    let at: Vec<(f64, f64)> = near.iter().map(|p| (*p - frame.origin).dot(frame.z)).map(|h| (h, radius + h * ta)).collect();
+    let (h, r) = at.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1))?;
+    if r > -1e-6 || at.iter().any(|x| x.1 > 1e-6) {
+        return None;
+    }
+    Some(Surface::Cone { frame: Frame::new(frame.origin + frame.z * h, -frame.z, frame.x), radius: -r, half_angle })
+}
+
+/// `pc` with its ends where the edge comes from, on a spline surface that narrows to a point
+/// there. Every (u, v) along the narrowed side is that one point, so projecting it may answer
+/// with any of them: the edge would jump across the face at its very end, and the boundary
+/// would seem to wind the other way.
+fn settled_ends(pc: PCurve, c: &Curve, s: &Surface, tf: f64, tt: f64) -> PCurve {
+    if !matches!(s, Surface::Spline(_)) {
+        return pc;
+    }
+    let settled = |t: f64, other: f64| {
+        let at = pc.eval(t);
+        let (su, sv) = s.derivs(at.x, at.y);
+        let near = pc.eval(t + (other - t) * 1e-4);
+        let q = match (su.length() < 1e-9, sv.length() < 1e-9) {
+            (true, false) => v2(near.x, at.y),
+            (false, true) => v2(at.x, near.y),
+            _ => return None,
+        };
+        (q.distance(at) > 1e-3 && s.eval(q.x, q.y).distance(s.eval(at.x, at.y)) < 1e-7).then_some(q)
+    };
+    let ends = (settled(tf, tt), settled(tt, tf));
+    if ends == (None, None) {
+        return pc;
+    }
+    let n = 64;
+    let mut uv: Vec<Vec2> = (0..=n).map(|k| pc.eval(tf + (tt - tf) * k as f64 / n as f64)).collect();
+    uv[0] = ends.0.unwrap_or(uv[0]);
+    uv[n] = ends.1.unwrap_or(uv[n]);
+    if tf > tt {
+        uv.reverse();
+    }
+    let (t0, t1) = (tf.min(tt), tf.max(tt));
+    PCurve::OnSurface { curve: c.clone(), surf: s.clone(), t_c: t0, uv_c: uv[0], slope: 0.0, vslope: 0.0, track: Some(Arc::new(Track { t0, t1, uv })) }
 }
 
 /// A pcurve that follows the curve's projection, sampled and unwrapped from `hint`: for

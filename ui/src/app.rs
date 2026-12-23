@@ -211,6 +211,8 @@ impl App {
                 for f in home::designs_in(&path).iter().rev() {
                     let _ = app.open_file(f, false);
                 }
+            } else if path.is_file() && ploceus_eval::import::is_step(&path.to_string_lossy()) {
+                home::open_step(&mut app, ctx, &path);
             } else if let Err(e) = app.open_file(&path, true) {
                 eprintln!("ploceus-build: {e}");
                 app.notify(e);
@@ -841,6 +843,10 @@ impl App {
             if p.is_dir() {
                 let n = home::designs_in(&p).iter().filter(|f| self.open_file(f, false).is_ok()).count();
                 self.notify(format!("Added {n} design{} from {}.", if n == 1 { "" } else { "s" }, p.display()));
+                return;
+            }
+            if p.is_file() && ploceus_eval::import::is_step(&p.to_string_lossy()) {
+                home::open_step(self, ctx, &p);
                 return;
             }
             match self.open_file(&p, false) {
