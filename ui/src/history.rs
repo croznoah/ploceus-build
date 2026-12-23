@@ -1130,10 +1130,6 @@ pub(crate) mod motion {
     pub fn ease(x: f32) -> f32 {
         bezier(0.22, 1.0, 0.36, 1.0, x)
     }
-    /// `--spring`: cubic-bezier(0.34, 1.4, 0.64, 1), overshoots.
-    pub fn spring(x: f32) -> f32 {
-        bezier(0.34, 1.4, 0.64, 1.0, x)
-    }
     /// svelte/easing `cubicOut`.
     pub fn cubic_out(x: f32) -> f32 {
         let f = x.clamp(0.0, 1.0) - 1.0;
@@ -1193,10 +1189,6 @@ pub(crate) mod motion {
             mark(ui.input(|i| i.time));
         }
         on
-    }
-    /// The frame the pokes start.
-    pub fn poke_once(ui: &Ui) -> bool {
-        poke(ui) && ui.ctx().cumulative_pass_nr() == 10
     }
     pub fn debug_hover(ui: &Ui, i: usize) -> bool {
         poke(ui) && i == 1

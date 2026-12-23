@@ -147,10 +147,7 @@ pub struct Build {
     pub collisions: Vec<ploceus_eval::motion::Collision>,
     /// The design's `hardware` lines, in its own file and the files it reads.
     pub hardware: Vec<Hardware>,
-    /// The printer the build checked against (its `printer` block, or the defaults), as the
-    /// digest's one line says it.
-    pub printer: String,
-    /// The same printer as values.
+    /// The printer the build checked against (its `printer` block, or the defaults).
     pub machine: ploceus_eval::printer::Printer,
     /// Each made part as it prints: the side down, what needs support there, its mass.
     pub prints: Vec<ploceus_eval::printing::PartPrint>,
@@ -207,7 +204,6 @@ impl Build {
             joints: vec![],
             collisions: vec![],
             hardware: vec![],
-            printer: String::new(),
             machine: Default::default(),
             prints: vec![],
             strength: vec![],
@@ -296,7 +292,6 @@ pub fn build(src: &str, path: &Path) -> Build {
         joints: model.joints.clone(),
         collisions: model.collisions.clone(),
         hardware,
-        printer: model.printer.summary(),
         machine: model.printer.clone(),
         prints: model.prints.clone(),
         strength: model.strength.clone(),

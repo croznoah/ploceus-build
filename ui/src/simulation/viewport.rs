@@ -44,7 +44,7 @@ pub(super) fn show(app: &mut App, ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Th
             let focus = valid && sim.selected.and_then(|i| reads[i].part) == Some(p.name);
             let failed = valid
                 && reads.iter().zip(&b.checks).enumerate().any(|(i, (r, c))| {
-                    r.part == Some(p.name) && c.pass == Some(false) && group.is_none_or(|g| g.checks.contains(&i)) && sim.page != Page::Print
+                    r.part == Some(p.name) && c.pass == Some(false) && group.is_none_or(|g| g.checks.contains(&i))
                 });
             opts.tints.push((
                 p.name,
@@ -395,7 +395,7 @@ fn ramp(p: &egui::Painter, bar: Rect) {
     p.add(Shape::mesh(mesh));
 }
 
-pub(super) fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, min: f32, max: f32, playing: &mut bool) -> egui::Response {
+pub(crate) fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, min: f32, max: f32, playing: &mut bool) -> egui::Response {
     let drag = ui.interact(r, ui.scope_id().with(id), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab);
     if (drag.dragged() || drag.clicked())
         && let Some(pos) = drag.interact_pointer_pos()

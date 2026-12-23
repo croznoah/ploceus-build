@@ -52,7 +52,9 @@ cargo run --release
 | `backdrop.rs` | Blurred backdrops: cards over the 3D view, and the page behind modals |
 | `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History, Properties) |
 | `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
-| `history.rs`, `properties.rs` | The other side panes |
+| `history.rs` | The History pane |
+| `pages.rs` | The window with its pages down the side that Settings and Properties are |
+| `properties.rs` | Properties: General and Printer (`properties/printer.rs`) |
 | `model_view.rs` | Model tab: toolbar, view cube, section, clicking parts and faces, showing the open part alone |
 | `model_view/menu.rs` | The parts menu: every part, and a page for each with what is measured of it over its features |
 | `model_view/measure.rs` | What a feature, a face or two faces measure (size, area, diameter, distance, angle), and the dimensions drawn on the model |
@@ -94,8 +96,10 @@ readings, playback, forces, **Run finer solve**, **Compare runs** and **Export
 report** (Markdown in the design's `exports` folder). **Printability** turns the
 model to show what needs support.
 
-**Print setup** holds material, side on the bed, infill, walls and bed size. All
-of these edits are written to the `.weave` source (`simulation/source.rs`) and
+How the parts print is on the **Printer** page of Properties
+(`properties/printer.rs`): the canvas (the printer's build volume), infill,
+walls, and each part's material and side on the bed. **Printed in**, on a
+Strength page, opens it at that part. All of these edits are written to the `.weave` source (`simulation/source.rs`) and
 the design rebuilds. Infill and walls change weight and filament, not strength.
 
 Completed solves are stored under `simulation-v1` in the app configuration
@@ -275,7 +279,7 @@ PLOCEUS_SCENE=editor-gearbox-properties PLOCEUS_SHOT=/tmp/shot.png cargo run
 ```
 
 Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `settings-agents`, `settings-about`,
-`editor-chat`, `editor-chat-build-<state>` (a build's card: `building`, `good`, `warnings`, `checks`, `failed`, `slow`, `memory`, `unsaid`, `stopped`, `rendered`, `again`, `open`; `PLOCEUS_CHAT_T_MS=<ms>` holds the chat's clock there, and the build ends at 1000), `editor-threads`, `editor-history`, `editor-properties`,
+`editor-chat`, `editor-chat-build-<state>` (a build's card: `building`, `good`, `warnings`, `checks`, `failed`, `slow`, `memory`, `unsaid`, `stopped`, `rendered`, `again`, `open`; `PLOCEUS_CHAT_T_MS=<ms>` holds the chat's clock there, and the build ends at 1000), `editor-threads`, `editor-history`, `editor-properties[-printer[-bottom]]`,
 `editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-hardware`, `panel-motion`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
 `model-section`,
@@ -287,7 +291,7 @@ with none, the app stays on Home. There are no sample designs.
 Other hooks:
 
 - `PLOCEUS_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
-  `theme`, `settings[:agents|about]`, `layout` (assembled / exploded), `explode`, `section`,
+  `theme`, `settings[:agents|about]`, `properties[:printer]`, `layout` (assembled / exploded), `explode`, `section`,
   `tutorial`, `rename`. In the parts menu: `part:<part>[.<feature>]` and `face:<part>.<face>[+<part>.<face>]` open a part's page
   and measure the feature or faces, `back`, `compare` and `search:<text>` press its buttons, and `hover:<part>[.<feature>]` acts as
   pointing at a row of it, which lights it up on the model.

@@ -312,7 +312,9 @@ fn floating_chat(app: &mut App, ctx: &egui::Context, body: Rect, open: f32) {
 pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let e = &mut app.editor;
     match name {
-        "side" if arg == "2" => app.props_window = Some(properties::Window::new()),
+        // `properties:printer`: a page of Properties.
+        "properties" => app.props_window = Some(properties::named(arg)),
+        "side" if arg == "2" => properties::open(app),
         "side" => e.tab = "history",
         "collapse" => e.side_open = !e.side_open,
         "tab" => {
@@ -556,7 +558,7 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
                     history::open_external(&dir.display().to_string());
                 }
             }
-            (6, _) => app.props_window = Some(crate::properties::Window::new()),
+            (6, _) => properties::open(app),
             (8, _) => app.navigate(ctx, crate::app::Nav::Home),
             (9, _) => {
                 if let Some(id) = app.active {
@@ -626,7 +628,7 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     } else if key(egui::Key::O) {
         crate::home::open_design(app);
     } else if key(egui::Key::I) && app.active.is_some() {
-        app.props_window = Some(crate::properties::Window::new());
+        properties::open(app);
     } else if key(egui::Key::Comma) {
         app.settings = Some(Default::default());
     } else if key(egui::Key::W)

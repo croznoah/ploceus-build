@@ -1,4 +1,4 @@
-//! The Checks panel: the list of questions, a page for each, and Print setup. Edits are
+//! The Checks panel: the list of questions and a page for each. Edits are
 //! queued until the borrowed build has been drawn.
 use super::answers::{self, Answer, Group, Status};
 use super::*;
@@ -8,14 +8,7 @@ pub(super) fn show(ui: &mut Ui, aside: Rect, sim: &mut Sim, t: &Theme, frame: &F
     let mut panel = widgets::child(ui, aside, ("simulation-panel", frame.project.id));
     let ui = &mut panel;
     ui.painter().rect_filled(aside, 0., t.bg);
-    let mut body = aside.shrink2(vec2(11., 0.));
-    if sim.page == Page::List {
-        let card = Rect::from_min_max(pos2(body.left() + 5., body.bottom() - 76.), pos2(body.right() - 5., body.bottom() - 16.));
-        body.max.y = card.top() - 8.;
-        if print_card(ui, t, card, b) {
-            sim.go(Page::Print);
-        }
-    }
+    let body = aside.shrink2(vec2(11., 0.));
     let mut content = widgets::child(ui, body, "body");
     content.spacing_mut().item_spacing = vec2(8., 10.);
     egui::ScrollArea::vertical().id_salt(("sim-scroll", sim.page)).auto_shrink([false, false]).show(&mut content, |ui| {
@@ -48,7 +41,6 @@ pub(super) fn show(ui: &mut Ui, aside: Rect, sim: &mut Sim, t: &Theme, frame: &F
                 Page::List => list(ui, t, sim, frame),
                 Page::Group(Group::Strength) => strength(ui, t, sim, frame, log, actions),
                 Page::Group(g) => other(ui, t, sim, frame, g, log, actions),
-                Page::Print => print_setup(ui, t, sim, frame, actions),
             }
         });
         ui.add_space(18.);
@@ -108,22 +100,6 @@ fn row(ui: &mut Ui, t: &Theme, a: &Answer) -> bool {
     widgets::put(p, at.center(), Align2::CENTER_CENTER, word);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {}", a.group.name(), a.status.word())));
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
-}
-
-fn print_card(ui: &mut Ui, t: &Theme, r: Rect, b: &Build) -> bool {
-    let resp = ui.interact(r, ui.scope_id().with("print-setup"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    let p = ui.painter();
-    p.rect(r, 14., if resp.hovered() { t.bg1 } else { t.surface }, Stroke::new(1., t.line2), egui::StrokeKind::Inside);
-    let edit = p.text(r.right_center() - vec2(14., 0.), Align2::RIGHT_CENTER, "Edit", sans(13., 650), t.text);
-    let left = r.left_center() + vec2(14., 0.);
-    p.text(left - vec2(0., 9.), Align2::LEFT_CENTER, "Print setup", sans(13.5, 650), t.text);
-    widgets::put(
-        p,
-        left + vec2(0., 10.),
-        Align2::LEFT_CENTER,
-        widgets::galley_elide(ui, &answers::print_line(b), sans(12.5, 400), t.text2, edit.left() - left.x - 10.),
-    );
-    resp.clicked()
 }
 
 fn back(ui: &mut Ui, t: &Theme, text: &str) -> bool {
@@ -243,7 +219,7 @@ fn strength(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, log: &[cra
             widgets::hline(ui.painter(), at.left(), at.right(), at.bottom(), if resp.hovered() { t.text } else { t.muted });
             widgets::put(ui.painter(), r.right_center(), Align2::RIGHT_CENTER, g);
             if resp.clicked() {
-                sim.go(Page::Print);
+                actions.printer = Some(part.into());
             }
         }
     });
@@ -345,9 +321,9 @@ fn cases(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>) {
             }
         }
     } else {
-        combo(ui, t, "case-menu", &names[sim.choice.min(names.len() - 1)], width, |ui| {
+        widgets::combo(ui, t, "case-menu", &names[sim.choice.min(names.len() - 1)], width, |ui| {
             for (k, name) in names.iter().enumerate() {
-                if menu_item(ui, t, name, k == sim.choice) {
+                if widgets::menu_item(ui, t, name, k == sim.choice) {
                     sim.choice = k;
                 }
             }
@@ -627,148 +603,7 @@ fn common_parts(ui: &mut Ui, t: &Theme, frame: &Frame<'_>, log: &[crate::real::B
     });
 }
 
-// ---------------------------------------------------------------- print setup
-
-const SIDES: [(&str, Option<&str>); 7] = [
-    ("As modelled", None),
-    ("Pick for me", Some("auto")),
-    ("Upside down", Some("flipped")),
-    ("Left side", Some("-x")),
-    ("Right side", Some("+x")),
-    ("Front", Some("-y")),
-    ("Back", Some("+y")),
-];
-
-fn print_setup(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &mut Actions) {
-    let b = frame.build;
-    let sub = if frame.building { "Building…" } else { "" };
-    heading(ui, t, "Print setup", sub);
-    let parts: Vec<&str> = b.prints.iter().map(|p| p.part.as_str()).collect();
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.;
-        if parts.len() > 1 {
-            sim.print.part = sim.print.part.min(parts.len() - 1);
-            let shown = runs::pretty(parts[sim.print.part]);
-            setting(ui, t, "Part", |ui| {
-                combo(ui, t, "print-part", &shown, 150., |ui| {
-                    for (k, p) in parts.iter().enumerate() {
-                        if menu_item(ui, t, &runs::pretty(p), k == sim.print.part) {
-                            sim.print.part = k;
-                        }
-                    }
-                });
-            });
-        }
-        if let Some(p) = b.prints.get(sim.print.part.min(parts.len().saturating_sub(1))) {
-            let here = source::has_part(frame.text, &p.part);
-            if here {
-                setting(ui, t, "Material", |ui| {
-                    combo(ui, t, "print-material", &p.material, 150., |ui| {
-                        for m in ploceus_eval::material::MATERIALS.iter() {
-                            if menu_item(ui, t, m.name, m.name == p.material)
-                                && let Some((r, new)) = source::part_word(frame.text, &p.part, "material", Some(source::material_word(m)))
-                            {
-                                actions.replace(frame.text, r, new, &mut sim.slip);
-                            }
-                        }
-                    });
-                });
-            } else {
-                fact_row(ui, t, "Material", &p.material);
-            }
-            let now = match p.how {
-                ploceus_eval::printing::How::Modelled => None,
-                ploceus_eval::printing::How::Auto => Some("auto"),
-                ploceus_eval::printing::How::Written if p.side == "+z" => Some("flipped"),
-                ploceus_eval::printing::How::Written => Some(p.side.as_str()).filter(|s| *s != "-z"),
-            };
-            let shown = SIDES.iter().find(|s| s.1 == now).map_or("As modelled", |s| s.0);
-            if here {
-                setting(ui, t, "Side on the bed", |ui| {
-                    combo(ui, t, "print-side", shown, 150., |ui| {
-                        for (name, side) in SIDES {
-                            if menu_item(ui, t, name, side == now)
-                                && let Some((r, new)) = source::part_word(frame.text, &p.part, "print", side)
-                            {
-                                actions.replace(frame.text, r, new, &mut sim.slip);
-                            }
-                        }
-                    });
-                });
-            } else {
-                fact_row(ui, t, "Side on the bed", shown);
-            }
-            if now == Some("auto") {
-                fact_row(ui, t, "Picked", answers::side_words(&p.side));
-            }
-        }
-        let infill = sim.print.infill.unwrap_or((b.machine.infill * 100.) as f32);
-        setting(ui, t, &format!("Infill, {}%", trim(infill as f64)), |ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(150., 24.), Sense::hover());
-            let mut v = infill;
-            let resp = viewport::track(ui, t, r.shrink2(vec2(7., 0.)), "infill", &mut v, 0., 100., &mut false);
-            if resp.dragged() || resp.clicked() {
-                sim.print.infill = Some((v / 5.).round() * 5.);
-            }
-            if (resp.drag_stopped() || resp.clicked())
-                && let Some(v) = sim.print.infill
-            {
-                let (r, new) = source::printer_value(frame.text, "infill", &trim(v as f64));
-                actions.replace(frame.text, r, new, &mut sim.slip);
-            }
-        });
-        let walls = b.machine.walls;
-        setting(ui, t, "Walls", |ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(150., 34.), Sense::hover());
-            ui.painter().rect(r, 9., t.surface, Stroke::new(1., t.line2), egui::StrokeKind::Inside);
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, trim(walls), sans(13., 560), t.text);
-            for (icon, x, to) in [(icons::MINUS, r.left() + 17., walls - 1.), (icons::PLUS, r.right() - 17., walls + 1.)] {
-                let ok = (1. ..=20.).contains(&to) && !frame.building;
-                if widgets::IconBtn::new(icon).size(26.).icon_size(14.).enabled(ok).show(ui, pos2(x, r.center().y), ("walls", to > walls)).clicked() && ok {
-                    let (r, new) = source::printer_value(frame.text, "walls", &trim(to));
-                    actions.replace(frame.text, r, new, &mut sim.slip);
-                }
-            }
-        });
-        let [x, y, z] = b.machine.bed;
-        let bed = if z.is_finite() { format!("{} × {} × {} mm", trim(x), trim(y), trim(z)) } else { format!("{} × {} mm", trim(x), trim(y)) };
-        if let Some(new) = field_row(ui, t, sim, "Printer bed", &bed, &bed, Slot::Bed, None) {
-            match bed_size(&new) {
-                Some(d) => actions.bed = Some(d),
-                None => sim.slip = Some("A bed is three sizes in mm, like 256 × 256 × 256.".into()),
-            }
-        }
-        let y = ui.cursor().top();
-        widgets::hline(ui.painter(), ui.cursor().left(), ui.cursor().left() + ui.available_width(), y, t.line);
-    });
-    if let Some(slip) = &sim.slip {
-        amber(ui, t, slip);
-    }
-    let printed: Vec<_> = b.prints.iter().filter_map(|p| p.estimate.as_ref()).collect();
-    if !printed.is_empty() {
-        let (g, m) = printed.iter().fold((0., 0.), |(g, m), e| (g + e.printed, m + e.length));
-        note(ui, t, &format!("Prints at about {} g, with {} m of filament.", answers::figures(g), answers::figures(m)));
-    }
-    note(ui, t, "Supports, export and strength all use the same side on the bed.");
-    amber(ui, t, "Infill and walls change weight and filament only. Strength still assumes solid plastic.");
-}
-
-fn bed_size(s: &str) -> Option<[f32; 3]> {
-    let v: Vec<f32> = s.split(['×', 'x', ',', '*']).map(|p| p.trim().trim_end_matches("mm").trim().parse().ok()).collect::<Option<_>>()?;
-    let v: [f32; 3] = v.try_into().ok()?;
-    v.iter().all(|x| (20. ..=2000.).contains(x)).then_some(v)
-}
-
 // ---------------------------------------------------------------- rows and fields
-
-/// A label on the left and a control on the right.
-fn setting(ui: &mut Ui, t: &Theme, label: &str, add: impl FnOnce(&mut Ui)) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 50.), Sense::hover());
-    widgets::hline(ui.painter(), r.left(), r.right(), r.top(), t.line);
-    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, label, sans(13., 400), t.text);
-    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt(("setting", label.split(',').next())).layout(egui::Layout::right_to_left(egui::Align::Center)));
-    add(&mut c);
-}
 
 fn fact_row(ui: &mut Ui, t: &Theme, label: &str, value: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.), Sense::hover());
@@ -860,39 +695,6 @@ fn names_a_face(b: &Build, path: &str) -> bool {
     })
 }
 
-fn popup_frame(t: &Theme) -> egui::Frame {
-    egui::Frame::NONE.fill(t.surface).stroke(Stroke::new(1., t.line2)).inner_margin(6).corner_radius(13.).shadow(t.shadow()[0])
-}
-
-/// A button that opens a menu of choices, showing the one in use.
-fn combo(ui: &mut Ui, t: &Theme, salt: &str, shown: &str, width: f32, add: impl FnOnce(&mut Ui)) {
-    let (r, _) = ui.allocate_exact_size(vec2(width, 34.), Sense::hover());
-    let resp = ui.interact(r, ui.scope_id().with(salt), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, shown));
-    let popup = egui::Popup::menu(&resp).width(width).gap(4.).frame(popup_frame(t));
-    let p = ui.painter();
-    p.rect(r, 9., t.surface, Stroke::new(1., if popup.is_open() { t.text } else if resp.hovered() { t.muted } else { t.line2 }), egui::StrokeKind::Inside);
-    widgets::put(p, r.left_center() + vec2(11., 0.), Align2::LEFT_CENTER, widgets::galley_elide(ui, shown, sans(13., 560), t.text, r.width() - 38.));
-    icons::paint(p, icons::CHEVRON_DOWN, r.right_center() - vec2(15., 0.), 14., t.text2);
-    popup.show(|ui| {
-        ui.set_width((width - 12.).max(150.));
-        egui::ScrollArea::vertical().max_height(300.).show(ui, add);
-    });
-}
-
-fn menu_item(ui: &mut Ui, t: &Theme, name: &str, on: bool) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::click());
-    let p = ui.painter();
-    if resp.hovered() {
-        p.rect_filled(r, 8., t.bg2);
-    }
-    widgets::put(p, r.left_center() + vec2(9., 0.), Align2::LEFT_CENTER, widgets::galley_elide(ui, name, sans(13., if on { 650 } else { 500 }), t.text, r.width() - 34.));
-    if on {
-        icons::paint(p, icons::CHECK, r.right_center() - vec2(13., 0.), 13., t.text);
-    }
-    resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on
-}
-
 // ---------------------------------------------------------------- adding tests
 
 /// "Add a load": how much, on what, held by what, and the margin wanted, written as the
@@ -948,9 +750,9 @@ fn loading(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, actions: &m
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.), Sense::hover());
         ui.painter().text(r.left_center(), Align2::LEFT_CENTER, "Pushes", sans(12.5, 400), t.text);
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("new-way").layout(egui::Layout::right_to_left(egui::Align::Center)));
-        combo(&mut c, t, "new-way-menu", WAYS[l.way].0, 168f32.min(r.width() - 60.), |ui| {
+        widgets::combo(&mut c, t, "new-way-menu", WAYS[l.way].0, 168f32.min(r.width() - 60.), |ui| {
             for (k, (name, _)) in WAYS.iter().enumerate() {
-                if menu_item(ui, t, name, k == l.way) {
+                if widgets::menu_item(ui, t, name, k == l.way) {
                     sim.loading.way = k;
                 }
             }

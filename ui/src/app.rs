@@ -236,9 +236,9 @@ impl App {
                 if s.ends_with("history") || s.contains("-history-") {
                     e.tab = "history";
                 }
-                // editor-properties[-…]: the Properties window open.
-                if s.ends_with("properties") || s.contains("-properties-") {
-                    self.props_window = Some(crate::properties::Window::new());
+                // editor-properties[-<page>[-bottom]]: the Properties window open.
+                if let Some((_, page)) = s.split_once("-properties") {
+                    self.props_window = Some(crate::properties::named(page.trim_start_matches('-')));
                 }
                 let e = &mut self.editor;
                 // editor-gearbox-history-preview[-current|-overlay]: a version previewed.

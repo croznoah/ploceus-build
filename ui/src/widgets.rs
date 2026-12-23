@@ -959,6 +959,41 @@ fn badge(ui: &Ui, p: &Painter, id: Id, on: bool, c: Pos2, color: Color32) {
     p.circle_filled(c + vec2(0.0, 4.0 * (1.0 - k)), r, alpha(color, k.clamp(0.0, 1.0)));
 }
 
+// ---------------------------------------------------------------- choices
+
+fn popup_frame(t: &Theme) -> egui::Frame {
+    egui::Frame::NONE.fill(t.surface).stroke(Stroke::new(1., t.line2)).inner_margin(6).corner_radius(13.).shadow(t.shadow()[0])
+}
+
+/// A button that opens a menu of choices, showing the one in use.
+pub fn combo(ui: &mut Ui, t: &Theme, salt: &str, shown: &str, width: f32, add: impl FnOnce(&mut Ui)) {
+    let (r, _) = ui.allocate_exact_size(vec2(width, 34.), Sense::hover());
+    let resp = ui.interact(r, ui.scope_id().with(salt), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, shown));
+    let popup = egui::Popup::menu(&resp).width(width).gap(4.).frame(popup_frame(t));
+    let p = ui.painter();
+    p.rect(r, 9., t.surface, Stroke::new(1., if popup.is_open() { t.text } else if resp.hovered() { t.muted } else { t.line2 }), egui::StrokeKind::Inside);
+    put(p, r.left_center() + vec2(11., 0.), Align2::LEFT_CENTER, galley_elide(ui, shown, sans(13., 560), t.text, r.width() - 38.));
+    icons::paint(p, icons::CHEVRON_DOWN, r.right_center() - vec2(15., 0.), 14., t.text2);
+    popup.show(|ui| {
+        ui.set_width((width - 12.).max(150.));
+        egui::ScrollArea::vertical().max_height(300.).show(ui, add);
+    });
+}
+
+pub fn menu_item(ui: &mut Ui, t: &Theme, name: &str, on: bool) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::click());
+    let p = ui.painter();
+    if resp.hovered() {
+        p.rect_filled(r, 8., t.bg2);
+    }
+    put(p, r.left_center() + vec2(9., 0.), Align2::LEFT_CENTER, galley_elide(ui, name, sans(13., if on { 650 } else { 500 }), t.text, r.width() - 34.));
+    if on {
+        icons::paint(p, icons::CHECK, r.right_center() - vec2(13., 0.), 13., t.text);
+    }
+    resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on
+}
+
 // ---------------------------------------------------------------- toggle
 
 pub const TOGGLE: Vec2 = vec2(38.0, 22.0);

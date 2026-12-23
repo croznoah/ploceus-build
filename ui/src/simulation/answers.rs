@@ -481,7 +481,7 @@ pub fn side_words(side: &str) -> &'static str {
     }
 }
 
-/// How one part lies, in the words of the Print setup page.
+/// How one part lies, in the words of Properties › Printer.
 pub fn lies(p: &ploceus_eval::printing::PartPrint) -> &'static str {
     match p.how {
         ploceus_eval::printing::How::Modelled => "as modelled",

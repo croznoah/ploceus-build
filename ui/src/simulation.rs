@@ -1,12 +1,16 @@
 //! The Checks tab: what the build found, sorted into a few plain questions with one answer
 //! each, and the setup behind them. The 3D solve that colours the model runs on its own and
-//! never changes the design; loads, supports and print settings edited here are written to it.
+//! never changes the design; loads and supports edited here are written to it.
 mod answers;
 mod field;
 mod panel;
 mod runs;
-mod source;
+pub(crate) mod source;
 mod viewport;
+
+pub(crate) use answers::{figures, side_words};
+pub(crate) use runs::pretty;
+pub(crate) use viewport::track;
 
 use std::collections::HashMap;
 
@@ -27,7 +31,6 @@ enum Page {
     #[default]
     List,
     Group(answers::Group),
-    Print,
 }
 
 /// A value being edited in the panel; the numbers are where its line starts in the source.
@@ -37,18 +40,10 @@ enum Slot {
     Place(u32),
     /// The line, and which of its faces.
     Held(u32, usize),
-    Bed,
     NewLoad,
     NewPlace,
     NewHeld,
     NewMargin,
-}
-
-/// Print setup while it is being changed (the build has the rest).
-#[derive(Default)]
-struct PrintDraft {
-    part: usize,
-    infill: Option<f32>,
 }
 
 #[derive(Default)]
@@ -74,7 +69,6 @@ struct Sim {
     /// Why the last edit was not written.
     slip: Option<String>,
     loading: Loading,
-    print: PrintDraft,
     wire: bool,
     /// The section view, as in the model view, and its state for the card's outro.
     section: Option<crate::model_view::Section>,
@@ -177,11 +171,10 @@ pub struct SimulationState {
 }
 
 impl SimulationState {
-    /// `PLOCEUS_ACT=check:strength` (or a group's name, `print`, `details`), for screenshots.
+    /// `PLOCEUS_ACT=check:strength` (or a group's name, `details`), for screenshots.
     pub(crate) fn act(&mut self, design: u32, arg: &str) {
         let sim = self.sims.entry(design).or_default();
         match arg {
-            "print" => sim.go(Page::Print),
             "details" => sim.details = !sim.details,
             "add" => sim.loading.open = true,
             _ => {
@@ -278,7 +271,8 @@ struct Actions {
     write: Option<String>,
     fine: Option<(String, String)>,
     edit: Option<source::Edit>,
-    bed: Option<[f32; 3]>,
+    /// Open Properties at the printer, on this part.
+    printer: Option<String>,
     export: bool,
 }
 impl Actions {
@@ -293,6 +287,18 @@ impl Actions {
             Err(e) => *slip = Some(format!("Not changed: {e}")),
         }
     }
+}
+
+/// Make an edit of a design's source, and say what became of it.
+pub(crate) fn change(app: &mut App, id: u32, (range, new): source::Edit, now: f64) {
+    let Some(doc) = app.docs.get_mut(&id) else { return };
+    let clean = !doc.dirty();
+    let r = doc.apply_edit(range, &new, now);
+    app.notify(match r {
+        Ok(()) if clean => "Changed in the design; rebuilding".to_string(),
+        Ok(()) => "Changed in the design (unsaved, with your other edits)".to_string(),
+        Err(_) => "Changed, but the file could not be written".to_string(),
+    });
 }
 
 pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
@@ -339,7 +345,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         sim.probe = None;
         sim.edit = None;
         sim.pick = None;
-        sim.print.infill = None;
         sim.case = sim.case.min(cases.len().saturating_sub(1));
         sim.choice = sim.choice.min(choices.len().saturating_sub(1));
         sim.reset_field();
@@ -380,7 +385,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     panel::show(ui, aside, sim, &t, &frame, &doc.log, &mut actions);
     ui.painter().rect_filled(grip, 2., color);
-    let Actions { ask, write, fine, edit, bed, export, run } = actions;
+    let Actions { ask, write, fine, edit, printer, export, run } = actions;
     if let Some(run) = run {
         sim.open_run(run, &frame, ui.ctx());
     }
@@ -392,20 +397,13 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         app.editor.side_open = true;
         app.editor.chat.suggest(&prompt);
     }
-    if let Some((range, new)) = edit
-        && let Some(doc) = app.docs.get_mut(&id)
-        && doc.text == text
+    if let Some(edit) = edit
+        && app.docs.get(&id).is_some_and(|d| d.text == text)
     {
-        let clean = !doc.dirty();
-        let r = doc.apply_edit(range, &new, now);
-        app.notify(match r {
-            Ok(()) if clean => "Changed in the design; rebuilding".to_string(),
-            Ok(()) => "Changed in the design (unsaved, with your other edits)".to_string(),
-            Err(_) => "Changed, but the file could not be written".to_string(),
-        });
+        change(app, id, edit, now);
     }
-    if let Some(dims) = bed {
-        crate::properties::write_printer(app, id, dims, now);
+    if let Some(part) = printer {
+        crate::properties::open_printer(app, &part);
     }
     // Fine FEA on a structural check: `fine: true` in its call, written into the source.
     if let Some((text, to)) = fine
