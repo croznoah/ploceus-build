@@ -54,8 +54,8 @@ fn every_example_validates_clean() {
             }
         }
     }
-    files.push(format!("{root}/gear_pair/gear_pair.weave").into());
-    files.push(format!("{root}/pcb_enclosure/enclosure.weave").into());
+    files.push(format!("{root}/gear_pair/design.weave").into());
+    files.push(format!("{root}/pcb_enclosure/design.weave").into());
     assert!(files.len() >= 20);
     for f in files {
         let src = std::fs::read_to_string(&f).unwrap();

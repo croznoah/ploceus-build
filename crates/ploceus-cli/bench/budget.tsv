@@ -34,7 +34,7 @@ examples/designs/vent.weave	4.2607	27.4
 examples/designs/vessel.weave	48.6697	312.7
 examples/dice_tower.weave	5.2149	33.5
 examples/four_bar.weave	1.7052	11.0
-examples/gear_pair/gear_pair.weave	6.0781	39.1
+examples/gear_pair/design.weave	6.0781	39.1
 examples/hinged_box.weave	11.3935	73.2
 examples/knurled_knob.weave	71.7226	460.8
 examples/loaded_bracket.weave	2.3815	15.3
@@ -42,7 +42,7 @@ examples/mechanisms.weave	61.9012	397.7
 examples/name_mug.weave	32.9024	211.4
 examples/optimize_hook.weave	0.4243	2.7
 examples/pcb_enclosure.weave	21.1748	136.0
-examples/pcb_enclosure/enclosure.weave	21.1788	136.1
+examples/pcb_enclosure/design.weave	21.1788	136.1
 examples/pegboard_hook.weave	22.4402	144.2
 examples/perforated_plate.weave	13.7275	88.2
 examples/pressure_tube.weave	1.7418	11.2

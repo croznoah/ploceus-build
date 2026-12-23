@@ -141,7 +141,7 @@ fn several_files() {
     let _ = std::fs::remove_dir_all(&work);
     copy_dir(&root.join("pcb_enclosure"), &work.join("enc"));
     copy_dir(&root.join("gear_pair"), &work.join("gears"));
-    let enc = work.join("enc/enclosure.weave");
+    let enc = work.join("enc/design.weave");
     let all = |want: &[&str], got: Vec<String>, what: &str| {
         let mut got = got;
         got.sort();
@@ -187,7 +187,7 @@ fn several_files() {
     warm_and_fresh(&work.join("enc/parts/box.weave"));
 
     // One file included twice with different values, one of them placed.
-    let gears = work.join("gears/gear_pair.weave");
+    let gears = work.join("gears/design.weave");
     warm_and_fresh(&gears);
     all(&[], warm_and_fresh(&gears), "no change");
     edit(&gears, "param z_small = 20", "param z_small = 21");

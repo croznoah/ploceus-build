@@ -196,19 +196,15 @@ impl App {
             };
         }
         crate::system_theme::watch(ctx, app.mode == ThemeMode::System);
-        // `ploceus-build design.weave` opens the file; a folder adds its `.weave`
-        // files to Drive. `PLOCEUS_OPEN` does the same (comma separated).
+        // `ploceus-build design.weave` opens the file; a folder adds its
+        // designs to Drive. `PLOCEUS_OPEN` does the same (comma separated).
         let mut paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
         if let Ok(v) = std::env::var("PLOCEUS_OPEN") {
             paths.extend(v.split(',').filter(|s| !s.trim().is_empty()).map(|s| std::path::PathBuf::from(s.trim())));
         }
         for path in paths {
             if path.is_dir() {
-                let mut files: Vec<_> = std::fs::read_dir(&path)
-                    .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|e| e == "weave")).collect())
-                    .unwrap_or_default();
-                files.sort();
-                for f in files.iter().rev() {
+                for f in home::designs_in(&path).iter().rev() {
                     let _ = app.open_file(f, false);
                 }
             } else if let Err(e) = app.open_file(&path, true) {
@@ -335,7 +331,7 @@ impl App {
         }
         let id = self.projects.iter().map(|p| p.id).max().unwrap_or(0) + 1;
         let doc = crate::real::Doc::open(id, path.clone()).map_err(|e| format!("Can't read {}: {e}", path.display()))?;
-        let title = path.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_else(|| "Design".into());
+        let title = home::file_title(&path);
         self.projects.insert(0, Project {
             id,
             title,
@@ -841,14 +837,7 @@ impl App {
         if submit {
             let p = std::path::PathBuf::from(path.trim());
             if p.is_dir() {
-                let mut n = 0;
-                if let Ok(d) = std::fs::read_dir(&p) {
-                    for e in d.flatten() {
-                        if e.path().extension().is_some_and(|x| x == "weave") && self.open_file(&e.path(), false).is_ok() {
-                            n += 1;
-                        }
-                    }
-                }
+                let n = home::designs_in(&p).iter().filter(|f| self.open_file(f, false).is_ok()).count();
                 self.notify(format!("Added {n} design{} from {}.", if n == 1 { "" } else { "s" }, p.display()));
                 return;
             }

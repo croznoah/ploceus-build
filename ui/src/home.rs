@@ -483,7 +483,26 @@ pub fn recent(app: &mut App) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// A design file's title, from its `design name "Title"` line (else its file name).
+/// The name of a design's own file in its folder; the others there are pieces of it.
+pub const ENTRY: &str = "design.weave";
+
+/// The designs in a folder: its `design.weave` alone, else every `.weave` file but the shared
+/// params, the one named after the folder first.
+pub fn designs_in(folder: &Path) -> Vec<PathBuf> {
+    let entry = folder.join(ENTRY);
+    if entry.is_file() {
+        return vec![entry];
+    }
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder)
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "weave") && p.is_file()).collect())
+        .unwrap_or_default();
+    files.retain(|p| p.file_name().is_some_and(|n| n != "params.weave"));
+    files.sort_by_key(|p| (p.file_stem() != folder.file_name(), p.clone()));
+    files
+}
+
+/// A design file's title, from its `design name "Title"` line (else its file name, or its
+/// folder's for a `design.weave`).
 pub fn file_title(path: &Path) -> String {
     // Read once per change of the file: it is asked for every frame.
     thread_local! {
@@ -506,7 +525,10 @@ fn read_title(path: &Path) -> String {
             Some(l[a + 1..b].trim().to_string()).filter(|t| !t.is_empty())
         })
     });
-    from_file.unwrap_or_else(|| path.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default())
+    from_file.unwrap_or_else(|| {
+        let own = if path.file_name().is_some_and(|n| n == ENTRY) { path.parent().and_then(Path::file_name) } else { path.file_stem() };
+        own.map(|s| s.to_string_lossy().replace(['_', '-'], " ")).unwrap_or_default()
+    })
 }
 
 /// Open a design by its path (File ▸ Open recent).
@@ -565,7 +587,7 @@ fn open_path(app: &mut App, ctx: &egui::Context, f: &Path) {
     }
 }
 
-/// Make a new design in `folder`: the folder, `<name>.weave` in it (its `design`
+/// Make a new design in `folder`: the folder, `design.weave` in it (its `design`
 /// line named after the folder) and a git repository holding that first version;
 /// then add it and remember it. A folder that already holds a design is opened
 /// as it is (nothing is overwritten).
@@ -583,11 +605,10 @@ fn create_design(app: &mut App, folder: &Path) -> Option<u32> {
         app.notify(format!("{} is a file: pick a name for a new folder.", folder.display()));
         return None;
     }
-    let existing = std::fs::read_dir(folder).ok().and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "weave") && p.is_file()));
-    let path = match existing {
+    let path = match designs_in(folder).into_iter().next() {
         Some(p) => p,
         None => {
-            let path = folder.join(format!("{name}.weave"));
+            let path = folder.join(ENTRY);
             let title = stem.replace(['_', '-'], " ");
             let title = title.trim();
             let text = format!("design {name} \"{}\"\n", if title.is_empty() { "New design" } else { title }.replace('"', "'"));
@@ -713,5 +734,29 @@ fn setup_card(ui: &mut Ui, r: Rect, t: &Theme) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folders_design_is_its_design_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("bird_feeder");
+        std::fs::create_dir_all(folder.join("parts")).unwrap();
+        let names = |f: &Path| designs_in(f).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert!(names(&folder).is_empty());
+        // Named before `design.weave` was the name: the one called what the folder is, first.
+        for f in ["params.weave", "arm.weave", "bird_feeder.weave", "notes.md"] {
+            std::fs::write(folder.join(f), "").unwrap();
+        }
+        assert_eq!(names(&folder), ["bird_feeder.weave", "arm.weave"]);
+        std::fs::write(folder.join(ENTRY), "").unwrap();
+        assert_eq!(names(&folder), [ENTRY]);
+        // With no `design` line it is called what its folder is.
+        assert_eq!(file_title(&folder.join(ENTRY)), "bird feeder");
+        assert_eq!(file_title(&folder.join("arm.weave")), "arm");
     }
 }

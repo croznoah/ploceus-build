@@ -62,10 +62,10 @@ examples/dice_tower	w=50 h=150 wall=2.5 slope=50	valid
 examples/dice_tower	w=50 h=150 wall=3.25 slope=35	valid
 examples/dice_tower	w=50 h=200 wall=2.5 slope=35	valid
 examples/dice_tower	w=65 h=150 wall=2.5 slope=35	valid
-examples/gear_pair/gear_pair	z_small=12	valid
-examples/gear_pair/gear_pair	z_small=16	valid
-examples/gear_pair/gear_pair	z_small=40	valid
-examples/gear_pair/gear_pair	z_small=60	valid
+examples/gear_pair/design	z_small=12	valid
+examples/gear_pair/design	z_small=16	valid
+examples/gear_pair/design	z_small=40	valid
+examples/gear_pair/design	z_small=60	valid
 examples/loaded_bracket	width=20 reach=40 plate_t=3	valid
 examples/loaded_bracket	width=20 reach=60 plate_t=5	valid
 examples/loaded_bracket	width=30 reach=40 plate_t=5	valid

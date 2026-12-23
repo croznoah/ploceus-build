@@ -205,7 +205,8 @@ pub fn discover(root: &Path) -> Vec<String> {
 pub fn name_of(path: &str) -> String {
     let p = path.strip_suffix(".weave").unwrap_or(path);
     let p = p.strip_prefix("corpus/").or_else(|| p.strip_prefix("agent-eval/")).unwrap_or(p);
-    p.strip_suffix("/design").unwrap_or(p).to_string()
+    // (An example keeps it: `pcb_enclosure/design.weave` is beside `pcb_enclosure.weave`.)
+    if p.starts_with("examples/") { p.to_string() } else { p.strip_suffix("/design").unwrap_or(p).to_string() }
 }
 
 pub fn source_of(path: &str) -> String {
@@ -517,5 +518,6 @@ mod tests {
         assert_eq!(name_of("corpus/runs/b6/h-hook.weave"), "runs/b6/h-hook");
         assert_eq!(name_of("agent-eval/refs2/dice/design.weave"), "refs2/dice");
         assert_eq!(name_of("examples/dice_tower.weave"), "examples/dice_tower");
+        assert_eq!(name_of("examples/pcb_enclosure/design.weave"), "examples/pcb_enclosure/design");
     }
 }

@@ -1011,7 +1011,7 @@ examples/designs/vent	examples/designs/vent.weave	example	length=44:30..52	valid
 examples/designs/vessel	examples/designs/vessel.weave	example	height=108:90..145	valid	5600	
 examples/dice_tower	examples/dice_tower.weave	example	w=50:40..80,h=150:100..200,wall=2.5:1.6..4,slope=35:25..50	valid	1000	
 examples/four_bar	examples/four_bar.weave	example	-	valid	1000	
-examples/gear_pair/gear_pair	examples/gear_pair/gear_pair.weave	example	z_small=20:12..60	valid	1000	
+examples/gear_pair/design	examples/gear_pair/design.weave	example	z_small=20:12..60	valid	1000	
 examples/hinged_box	examples/hinged_box.weave	example	-	valid	1000	
 examples/knurled_knob	examples/knurled_knob.weave	example	-	valid	3900	
 examples/loaded_bracket	examples/loaded_bracket.weave	example	width=30:20..60,reach=60:40..120,plate_t=5:3..8	valid	1000	
@@ -1019,7 +1019,7 @@ examples/mechanisms	examples/mechanisms.weave	example	-	valid	5400
 examples/name_mug	examples/name_mug.weave	example	-	valid	2400	
 examples/optimize_hook	examples/optimize_hook.weave	example	arm_t=6:3..9,arm_w=10:6..14	valid	1000	
 examples/pcb_enclosure	examples/pcb_enclosure.weave	example	pcb_l=70:50..120,pcb_w=50:35..100,comp_h=20:12..40,wall=2.4:1.8..4,floor_t=2.4:1.8..4,lid_t=3.6:3.4..5.5,corner_r=4:2..6,standoff_h=6:3..10,clear_x=2.5:2.2..6,top_clear=2.6:1.5..8,boss=9.2:8.6..11,fit=0.3:0.25..0.5,vent_w=2.4:1.8..3.5,vent_pitch=6:4.5..9,side_vents=7:3..9,lid_vents=6:3..9,lip_t=1.8:1.2..3,lip_h=2:1.5..4,nut_roof=1.6:1.2..1.8	valid	1900	
-examples/pcb_enclosure/enclosure	examples/pcb_enclosure/enclosure.weave	example	-	valid	1800	
+examples/pcb_enclosure/design	examples/pcb_enclosure/design.weave	example	-	valid	1800	
 examples/pegboard_hook	examples/pegboard_hook.weave	example	board_t=6:3..7,hole_d=6.35:5..7,pitch=25.4:25..26	valid	1700	
 examples/perforated_plate	examples/perforated_plate.weave	example	-	valid	1600	
 examples/pressure_tube	examples/pressure_tube.weave	example	-	valid	1000	
