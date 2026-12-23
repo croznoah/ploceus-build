@@ -431,7 +431,7 @@ impl Page<'_> {
         let g = put(&p, pos2(x + 22.0, cy), Align2::LEFT_CENTER, galley(ui, title, sans(13.5, 650), t.text));
         // (Unfolded, the rows show which are hidden.)
         p.multiply_opacity(1.0 - self.fold.0);
-        put(&p, pos2(g.right(), cy), Align2::LEFT_CENTER, galley(ui, hidden, sans(13.5, 650), t.text));
+        put(&p, pos2(g.right(), cy), Align2::LEFT_CENTER, galley(ui, hidden, sans(13.5, 650), t.muted));
 
         // The magnifier slides to the left end as the field opens; a cross takes its place.
         let right = head.right() - 8.0 - 26.0 - 2.0 - 13.0;
@@ -618,13 +618,14 @@ impl Page<'_> {
             }
             let fade = 1.0 - 0.55 * widgets::anim_with(ui_, id.with(("off", row.name)), off, 0.2, widgets::css_ease);
             self.preview(ui_.painter(), row.name, Rect::from_min_size(pos2(rr.left() + 6.0, cy - 15.0), vec2(34.0, 30.0)), fade);
-            let chevron = pos2(rr.right() - 4.0 - 13.0, cy);
-            let eye = pos2(chevron.x - 27.0, cy);
+            // (Under the top line's own two buttons.)
+            let chevron = pos2(rr.right() - 13.0, cy);
+            let eye = pos2(chevron.x - 28.0, cy);
             let x = rr.left() + 52.0;
             let g = galley_elide(ui_, &row.label, sans(13.5, 560), alpha(t.text, fade), eye.x - 13.0 - 6.0 - x);
             put(ui_.painter(), pos2(x, cy), Align2::LEFT_CENTER, g);
             self.eye(ui_, eye, row.name);
-            icons::paint(ui_.painter(), icons::CHEVRON_RIGHT, chevron, 13.0, lerp_color(t.muted, t.text, hv));
+            icons::paint(ui_.painter(), icons::CHEVRON_RIGHT, chevron, 14.0, lerp_color(t.muted, t.text, hv));
             y += ROW * rk;
 
             // Its features found (`ul.features { transition:slide 180ms cubicOut }`).

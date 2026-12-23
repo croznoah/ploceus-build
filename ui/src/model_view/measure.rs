@@ -537,7 +537,7 @@ pub(super) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
     let to = |v: Vec3| cam.project(v, ws.size()).map(|q| q + ws.min.to_vec2());
     let len = |d: f32| format!("{} {}", length_text(d, unit), UNITS[unit].0);
     let label = m.pair.as_ref().and_then(|_| m.headline(unit)).map(|(_, n, u)| format!("{n} {u}")).unwrap_or_default();
-    let dims = Dims { ui, t, p: &p };
+    let dims = Dims { ui, t, p: &p, tags: Default::default() };
     // A dimension's ends that a face's marker would cover, and which way is out.
     let mut ends: Vec<(Pos2, egui::Vec2)> = vec![];
     if let Some(pair) = &m.pair {
@@ -654,7 +654,8 @@ pub(super) fn draw_measure(ui: &Ui, t: &Theme, ws: Rect, cam: &Camera, m: &Measu
         if let Some((e, out)) = ends.iter().find(|(e, _)| e.distance(q) < 18.0) {
             q = *e + *out * 18.0;
         }
-        badge(ui, &p, q, i, true);
+        let r = clear_of(Rect::from_center_size(q, vec2(22.0, 22.0)), &dims.tags.borrow());
+        badge(ui, &p, r.center(), i, true);
     }
 }
 
@@ -670,6 +671,20 @@ struct Dims<'a> {
     ui: &'a Ui,
     t: &'a Theme,
     p: &'a egui::Painter,
+    /// Where the values are, for nothing else to cover them.
+    tags: std::cell::RefCell<Vec<Rect>>,
+}
+
+/// `r` moved the shortest way off `taken`, with a small gap.
+fn clear_of(mut r: Rect, taken: &[Rect]) -> Rect {
+    const GAP: f32 = 3.0;
+    // (Off one may be onto the next: a few goes, then it stays where it got to.)
+    for _ in 0..4 {
+        let Some(t) = taken.iter().map(|t| t.expand(GAP - 0.5)).find(|t| t.intersects(r)) else { break };
+        let ways = [vec2(t.left() - r.right() - 0.5, 0.0), vec2(t.right() - r.left() + 0.5, 0.0), vec2(0.0, t.top() - r.bottom() - 0.5), vec2(0.0, t.bottom() - r.top() + 0.5)];
+        r = r.translate(ways.into_iter().min_by(|a, b| a.length().total_cmp(&b.length())).unwrap_or_default());
+    }
+    r
 }
 
 impl Dims<'_> {
@@ -700,7 +715,8 @@ impl Dims<'_> {
     /// The value on a tag at `at`.
     fn tag(&self, at: Pos2, text: &str) {
         let g = galley(self.ui, text, mono(11.5, 600), self.t.text);
-        let r = Rect::from_center_size(at, g.size() + vec2(16.0, 9.0));
+        let r = clear_of(Rect::from_center_size(at, g.size() + vec2(16.0, 9.0)), &self.tags.borrow());
+        self.tags.borrow_mut().push(r);
         widgets::shadows(self.p, r, cr(8.0), &self.t.shadow_sm());
         self.p.rect(r, cr(8.0), self.t.surface, Stroke::new(1.0, self.t.line), StrokeKind::Inside);
         put(self.p, r.center(), Align2::CENTER_CENTER, g);
@@ -709,6 +725,11 @@ impl Dims<'_> {
     /// A dimension from `a` to `b`: the line, arrows at both ends (inside, or
     /// outside pointing in when it is too short for them), the value on it.
     fn dimension(&self, a: Pos2, b: Pos2, text: &str) {
+        self.dimension_out(a, b, None, text);
+    }
+
+    /// The same, with the value on the side `out` when it does not fit on the line.
+    fn dimension_out(&self, a: Pos2, b: Pos2, out: Option<egui::Vec2>, text: &str) {
         let d = b - a;
         let l = d.length();
         if l < 1.0 {
@@ -736,7 +757,11 @@ impl Dims<'_> {
             self.tag(mid, text);
         } else {
             let n = vec2(-u.y, u.x);
-            let n = if n.y > 0.0 || (n.y == 0.0 && n.x > 0.0) { -n } else { n };
+            let flip = match out {
+                Some(out) => n.dot(out) < 0.0,
+                None => n.y > 0.0 || (n.y == 0.0 && n.x > 0.0),
+            };
+            let n = if flip { -n } else { n };
             let off = (n.x * tag_w / 2.0).abs() + (n.y * 11.0).abs() + 8.0;
             self.tag(mid + n * off, text);
         }
@@ -788,7 +813,8 @@ impl Dims<'_> {
     fn set_out(&self, a: Pos2, b: Pos2, by: egui::Vec2, text: &str) {
         self.extension(a, a + by);
         self.extension(b, b + by);
-        self.dimension(a + by, b + by, text);
+        // (Away from what it measures, not back over it.)
+        self.dimension_out(a + by, b + by, Some(by), text);
     }
 }
 
@@ -864,5 +890,15 @@ mod tests {
         assert_eq!(holes.headline(0), Some(("Diameter", "4".into(), "mm".into())));
         let lines = holes.details(0);
         assert!(lines.contains(&("Count", "2".into())) && lines.contains(&("Length", "5 mm".into())), "{lines:?}");
+    }
+
+    #[test]
+    fn nothing_covers_a_value() {
+        let tag = Rect::from_center_size(pos2(100.0, 100.0), vec2(80.0, 24.0));
+        let badge = Rect::from_center_size(pos2(110.0, 104.0), vec2(22.0, 22.0));
+        let moved = clear_of(badge, &[tag]);
+        assert!(!moved.intersects(tag) && moved.center().x == 110.0 && moved.top() > tag.bottom(), "{moved:?}");
+        // One already clear stays.
+        assert_eq!(clear_of(moved, &[tag]), moved);
     }
 }
