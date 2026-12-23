@@ -35,7 +35,6 @@ pub struct Face {
 
 pub struct Feature {
     pub name: String,
-    pub summary: String,
     /// "" when built, else why not ("failed", "skipped: ...", "not built yet").
     pub status: String,
 }
@@ -530,7 +529,6 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
         .iter()
         .map(|f| Feature {
             name: f.name.clone(),
-            summary: f.summary.clone(),
             status: match &f.status {
                 ploceus_eval::Status::Ok => String::new(),
                 ploceus_eval::Status::Failed => "failed".into(),

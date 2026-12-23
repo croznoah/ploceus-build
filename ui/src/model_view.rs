@@ -1,8 +1,7 @@
 //! The Model tab (`ModelView.svelte` + `ViewCube.svelte`): the 3D viewport with
 //! its floating toolbar (assembled or exploded, section), view cube and parts menu
 //! (`menu.rs`). Clicking a part opens its page in the menu, with the other parts out of
-//! the way; clicking one of its faces measures it, and names it as the language does
-//! (`part.feature.role`).
+//! the way; clicking one of its features there, or a side of it here, measures that.
 
 mod measure;
 mod menu;
@@ -19,7 +18,7 @@ use crate::icons;
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
 use crate::viewer::{self, Camera, RenderOpts};
 use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley, galley_elide, lerp_color, put, theme};
-use measure::{MeasureKey, Measurement, draw_measure, measure};
+use measure::{MeasureKey, Measurement, draw_measure, measure, measure_feature};
 use menu::{Ask, Menu, Place, pretty};
 use reveal::{Look, Target};
 
@@ -62,7 +61,7 @@ pub struct ModelState {
     pub assembly: crate::assembly::AssemblyState,
     menu: Menu,
     hidden: HashMap<u32, HashSet<&'static str>>,
-    /// What the menu's faces measure, and what it was worked out for.
+    /// What the menu's feature or faces measure, and what it was worked out for.
     measure_cache: Option<(MeasureKey, Measurement)>,
     /// The part and face under the pointer.
     hovered: Option<(&'static str, u32)>,
@@ -80,18 +79,16 @@ pub struct ModelState {
     pick_cache: HashMap<ModelKind, Vec<PickPart>>,
     /// The camera glide (`viewOrbit`): from, to, start.
     glide: HashMap<u32, (Camera, Camera, f64)>,
-    /// Each part's opacity: eases down for one to see through (`reveal::Plan::faint`), and back.
+    /// Each part's opacity: eases down for one to see through (`reveal::plan`), and back.
     faint: HashMap<&'static str, f32>,
     /// What the pointer is on in the parts menu.
     listed: Option<Target>,
     /// The same by hand, for screenshots (`PLOCEUS_ACT=hover:part.feature`).
     held: Option<Target>,
-    /// What is being made visible, and how; with what it was worked out for.
-    revealed: Option<(RevealKey, reveal::Plan)>,
-    /// What to make visible next, and since when: passing over a row moves nothing.
+    /// What is being made visible, and the parts seen through for it.
+    revealed: Option<(RevealKey, Vec<&'static str>)>,
+    /// What to make visible next, and since when: passing over a row changes nothing.
     reveal_next: (Option<RevealKey>, f64),
-    /// Parts slid out of the way, or on the way there or back: from, to, start.
-    slides: HashMap<&'static str, (Vec3, Vec3, f64)>,
     /// What is lit, and how much: what the menu is on, what is under the pointer, and those
     /// fading after them.
     lit: Vec<(Target, f32)>,
@@ -109,18 +106,8 @@ struct RevealKey {
     look: Look,
 }
 
-/// A part is in the way once it hides this share of what the menu points at, or of a part under
-/// the pointer in the view: there most of it is in sight already, and little should move.
+/// A part is in the way once it hides this share of what the menu is on.
 const HIDES: f32 = 0.05;
-const HIDES_OVER: f32 = 0.3;
-
-/// How long a part takes to slide out of the way.
-const SLIDE: f32 = 0.42;
-
-/// Where a slide is now.
-fn slide_at(&(from, to, start): &(Vec3, Vec3, f64), now: f64) -> Vec3 {
-    from.lerp(to, widgets::cubic_in_out((((now - start) as f32) / SLIDE).clamp(0.0, 1.0)))
-}
 
 /// The faces a feature made, and those it was merged into.
 fn faces_of(part: &crate::real::Part, feature: &str) -> Vec<u32> {
@@ -193,7 +180,7 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let id = app.active.unwrap_or(0);
     let st = &mut app.editor.model;
     match name {
-        // `part:lid`, `part:lid.screws`: that part's page, with a feature open.
+        // `part:lid`, `part:lid.screws`: that part's page, with a feature measured.
         // `face:lid.3`, `face:lid.3+box.0`: what that face measures, or the two.
         "part" => {
             let (part, feature) = arg.split_once('.').map_or((arg, None), |(p, f)| (p, Some(f.to_string())));
@@ -208,7 +195,6 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         }
         "back" => st.menu.escape(now),
         "compare" => st.menu.go(Place { comparing: true, ..st.menu.at.clone() }, now),
-        "details" => st.menu.details = !st.menu.details,
         "search" => st.menu.search = Some(arg.to_string()),
         "section" => st.section = if st.section.is_some() { None } else { Some(Section::default()) },
         "parts" => st.menu.open = Some(!st.menu.open.unwrap_or(true)),
@@ -218,12 +204,6 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
         "hover" => {
             let (part, feature) = arg.split_once('.').map_or((arg, None), |(p, f)| (p, Some(f.to_string())));
             st.held = (!part.is_empty()).then(|| Target { feature, ..Target::part(crate::real::intern(part)) });
-        }
-        "features" => {
-            let part = crate::real::intern(arg);
-            if !st.menu.unfolded.remove(part) {
-                st.menu.unfolded.insert(part);
-            }
         }
         // `joint:lid=60`: open the Motion tab with a joint moved.
         "joint" => {
@@ -259,7 +239,7 @@ struct PartRow {
     lo: Vec3,
     hi: Vec3,
     dims: [f32; 3],
-    /// The part's features (the list under its chevron).
+    /// The part's features, by name.
     features: Vec<String>,
 }
 
@@ -280,7 +260,8 @@ fn mm(v: f32) -> String {
 
 fn length_text(d: f32, unit: usize) -> String {
     let (sym, _, scale, dec) = UNITS[unit];
-    trimmed(if sym == "mm" { mm(d) } else { format!("{:.*}", dec, d / scale) })
+    let s = trimmed(if sym == "mm" { mm(d) } else { format!("{:.*}", dec, d / scale) });
+    if s == "-0" { "0".into() } else { s }
 }
 
 /// Without the zeros at its end: "7.20" → "7.2", "11.00" → "11".
@@ -385,7 +366,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
         offs
     };
-    let mut offsets = add_poses(explode_now.clone());
+    let offsets = add_poses(explode_now.clone());
     // Where the parts are headed, for framing, the section's span and the view cube.
     let target_offsets = add_poses(explode_offsets(&rows, if st.layout == 1 { 1.0 } else { 0.0 }));
     // Measurements are of the design as assembled (posed, not pulled apart).
@@ -476,17 +457,17 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // see-through only if it hides it whole: the edges of a hole show where it is.)
     let on: Vec<Target> = match &st.menu.at {
         _ if motion => vec![],
-        at if depth == 2 => at.faces.iter().map(|&(part, face)| Target { face: Some(face), ..Target::part(part) }).collect(),
+        at if !at.faces.is_empty() => at.faces.iter().map(|&(part, face)| Target { face: Some(face), ..Target::part(part) }).collect(),
         Place { part: Some(part), feature: Some(f), .. } => vec![Target { feature: Some(f.clone()), ..Target::part(part) }],
         _ => vec![],
     };
-    let (in_list, look) = (pointed.is_some(), |share, own| Look { cam: view.cam, size: ws.size(), clip, share, own });
+    // (Only on a part's page: among all the parts nothing gives way, they just light up.)
+    let (in_list, look) = (pointed.is_some(), |own| Look { cam: view.cam, clip, share: HIDES, own });
     let mut next = pointed
         .clone()
-        .map(|t| (t, look(HIDES, 0.15)))
-        .or(on.first().map(|t| (t.clone(), look(HIDES, 0.03))))
-        // In the view the whole part comes into sight, not each feature the pointer passes over.
-        .or(over.filter(|_| depth == 0).map(|(part, _)| (Target::part(part), look(HIDES_OVER, 0.15))))
+        .map(|t| (t, look(0.15)))
+        .or(on.first().map(|t| (t.clone(), look(0.03))))
+        .filter(|_| depth > 0)
         .map(|(target, look)| RevealKey { target, kind, layout: st.layout, hidden: hidden_list.clone(), look });
     // Turning the view keeps what is in sight in sight.
     if ui.input(|i| i.pointer.any_down()) {
@@ -519,27 +500,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                     let p = picks.iter().find(|p| p.name == key.target.part)?;
                     Some(p.face.iter().enumerate().filter(|(_, f)| faces.contains(f)).map(|(i, _)| i).collect())
                 });
-                let plan = reveal::plan(key.target.part, of.as_ref(), &bodies, &key.look);
-                (key, plan)
+                let faint = reveal::plan(key.target.part, of.as_ref(), &bodies, &key.look);
+                (key, faint)
             });
-            for r in &rows {
-                let to = st.revealed.as_ref().and_then(|(_, p)| p.moves.iter().find(|m| m.0 == r.name)).map_or(Vec3::ZERO, |m| m.1);
-                let was = st.slides.get(r.name).copied().unwrap_or((Vec3::ZERO, Vec3::ZERO, 0.0));
-                if was.1 != to {
-                    st.slides.insert(r.name, (slide_at(&was, now), to, now));
-                }
-            }
-        }
-    }
-    st.slides.retain(|_, s| s.1 != Vec3::ZERO || now - s.2 < SLIDE as f64);
-    for (name, s) in &st.slides {
-        let by = slide_at(s, now);
-        match offsets.iter_mut().find(|o| o.0 == *name) {
-            Some(o) => o.1 += by,
-            None => offsets.push((name, by)),
-        }
-        if now - s.2 < SLIDE as f64 {
-            ctx.request_repaint();
         }
     }
     // Easing 22% of the way per 60th of a second, snapping within 0.005: how much of a part to
@@ -554,7 +517,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     };
     let mut opacity: Vec<(&'static str, f32)> = vec![];
     for r in &rows {
-        let through = st.revealed.as_ref().is_some_and(|(_, p)| p.faint.contains(&r.name));
+        let through = st.revealed.as_ref().is_some_and(|(_, faint)| faint.contains(&r.name));
         let v = st.faint.entry(r.name).or_insert(1.0);
         ease(v, if through { 0.2 } else { 1.0 });
         // The parts not shown alone go, and come back, with the camera's glide.
@@ -572,7 +535,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         if depth == 0 { Target::part(part) } else { Target { part, feature, face: Some(face) } }
     });
     let mut light: Vec<(Target, f32)> = vec![];
-    // (A face of the open feature stands out from the rest of it.)
+    // (A face of the measured feature stands out from the rest of it.)
     let within = pointed.as_ref().or(over.as_ref()).is_some_and(|p| p.face.is_some());
     light.extend(on.into_iter().map(|t| {
         let k = if within && t.face.is_none() { 0.45 } else { 1.0 };
@@ -669,7 +632,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.hovered = hit;
         ctx.request_repaint();
     }
-    // A click opens the part, then measures its faces; on nothing, it goes back.
+    // A click opens the part, then measures its sides; on nothing, it goes back.
     if resp.clicked()
         && !motion
         && let Some(b) = real.as_deref()
@@ -681,20 +644,27 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.menu.go(to, now);
     }
     let mut measurement = None;
-    if !motion && !st.menu.at.faces.is_empty() {
-        let faces = &st.menu.at.faces;
-        let key = MeasureKey::new(kind, faces, &rotations, &pose_offsets);
+    let at = &st.menu.at;
+    // The whole feature, when none of its faces is picked.
+    let feature = at.part.zip(at.feature.clone()).filter(|_| at.faces.is_empty());
+    if !motion && (!at.faces.is_empty() || feature.is_some()) {
+        let key = MeasureKey::new(kind, &at.faces, feature.clone(), &rotations, &pose_offsets);
         if st.measure_cache.as_ref().is_none_or(|(k, _)| *k != key) {
-            let m = measure(picks, real.as_deref(), faces, &rotations, &pose_offsets);
+            let m = match &feature {
+                Some((part, f)) => real.as_deref().and_then(|b| measure_feature(picks, b, part, &faces_of(b.part(part)?, f), &rotations, &pose_offsets)).unwrap_or_default(),
+                None => measure(picks, real.as_deref(), &at.faces, &rotations, &pose_offsets),
+            };
             st.measure_cache = Some((key, m));
         }
         measurement = st.measure_cache.as_ref().map(|c| c.1.clone());
     }
     // Its dimensions fade in on the model with each new measurement, and out with the last.
-    let dims_at = widgets::appeared(&ctx, ui.scope_id().with(("dims", &st.menu.at.faces)), measurement.is_some());
-    let dims = widgets::transition(&ctx, ui.scope_id().with("dims"), measurement.is_some(), 0.18, widgets::cubic_out);
+    // (Not where the part itself is hidden.)
+    let drawn = measurement.is_some() && !st.menu.at.parts().iter().any(|p| hidden.contains(p));
+    let dims_at = widgets::appeared(&ctx, ui.scope_id().with(("dims", &st.menu.at.faces, &feature)), drawn);
+    let dims = widgets::transition(&ctx, ui.scope_id().with("dims"), drawn, 0.18, widgets::cubic_out);
     if let (Some(k), Some((_, m))) = (dims, &st.measure_cache) {
-        let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1) + st.slides.get(n).map_or(Vec3::ZERO, |s| slide_at(s, now));
+        let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1);
         let k = k * dims_at.map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.2, widgets::ease));
         draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k);
     }

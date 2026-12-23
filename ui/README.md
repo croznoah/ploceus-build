@@ -54,9 +54,9 @@ cargo run --release
 | `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
 | `history.rs`, `properties.rs` | The other side panes |
 | `model_view.rs` | Model tab: toolbar, view cube, section, clicking parts and faces, showing the open part alone |
-| `model_view/menu.rs` | The parts menu: every part, a part's features and their faces, and what a face measures, each a page of one card |
-| `model_view/measure.rs` | What a face or two measure (area, size, diameter, distance, angle), and the dimensions drawn on the model |
-| `model_view/reveal.rs` | What pointing at a part or feature moves: which parts hide it from the camera, and the shortest way each slides clear of it |
+| `model_view/menu.rs` | The parts menu: every part, and a page for each with what is measured of it over its features |
+| `model_view/measure.rs` | What a feature, a face or two faces measure (size, area, diameter, distance, angle), and the dimensions drawn on the model |
+| `model_view/reveal.rs` | Which parts to see through so that what the parts menu is on can be seen |
 | `tween.rs`, `assembly.rs` | Timing functions and tweens; the Motion tab's card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
 | `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
@@ -288,9 +288,9 @@ Other hooks:
 
 - `PLOCEUS_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
   `theme`, `settings[:agents|about]`, `layout` (assembled / exploded), `explode`, `section`,
-  `tutorial`, `rename`. In the parts menu: `part:<part>[.<feature>]` and `face:<part>.<face>[+<part>.<face>]` open a page,
-  `back`, `compare`, `details` and `search:<text>` press its buttons, `features:<part>` opens a part's feature list, and `hover:<part>[.<feature>]` acts as pointing at
-  a row of it: it lights up, and the parts in front of it slide out of the way.
+  `tutorial`, `rename`. In the parts menu: `part:<part>[.<feature>]` and `face:<part>.<face>[+<part>.<face>]` open a part's page
+  and measure the feature or faces, `back`, `compare` and `search:<text>` press its buttons, and `hover:<part>[.<feature>]` acts as
+  pointing at a row of it, which lights it up on the model.
 - `PLOCEUS_FREEZE=<s>`: every animation reports `s` seconds since it started, to
   capture motion mid-way. `PLOCEUS_ANIM_FREEZE=<s>` is the per-module variant
   used by the tour, Rename dialog, history and browser
