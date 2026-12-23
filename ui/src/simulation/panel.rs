@@ -888,7 +888,7 @@ fn fields(ui: &mut Ui, t: &Theme, sim: &mut Sim) {
     if sim.selected.is_none() {
         let thumb = Rect::from_min_size(r.min + vec2(5., 5. + 46. * y), vec2(r.width() - 10., 46.));
         widgets::shadows(p, thumb, widgets::cr(15.), &t.shadow_sm());
-        p.rect(thumb, 15., t.surface, Stroke::new(1., t.line), egui::StrokeKind::Inside);
+        p.rect(thumb, 15., t.thumb(), Stroke::new(1., t.line), egui::StrokeKind::Inside);
     }
     for (k, (name, unit)) in field::METRICS.iter().enumerate() {
         let row = Rect::from_min_size(r.min + vec2(5., 5. + 46. * k as f32), vec2(r.width() - 10., 46.));

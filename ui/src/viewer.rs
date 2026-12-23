@@ -466,7 +466,7 @@ fn tri_vertices(parts: &ModelPart, color: Color32, alpha: f32) -> Vec<TriVertex>
 fn bed(center: Vec3, z: f32, dark: bool, (w, d, h): (f32, f32, f32), volume: bool) -> (Vec<TriVertex>, Vec<LineVertex>) {
     let hex = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
     let o = vec3(center.x, center.y, z);
-    let plate_c = lin(hex(if dark { 0x242424 } else { 0xf5f6f8 }), 1.0);
+    let plate_c = lin(hex(if dark { 0x232428 } else { 0xf3f5f8 }), 1.0);
     let p = |x: f32, y: f32, zz: f32| (o + vec3(x, y, zz)).to_array();
     let n = [0.0, 0.0, 1.0];
     let tri = [(-w / 2.0, -d / 2.0), (w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, d / 2.0)]
@@ -474,8 +474,8 @@ fn bed(center: Vec3, z: f32, dark: bool, (w, d, h): (f32, f32, f32), volume: boo
         .map(|&(x, y)| TriVertex { pos: p(x, y, -0.05), normal: n, color: plate_c })
         .collect();
     let mut lines = vec![];
-    let minor = lin(hex(if dark { 0x36363b } else { 0xdcdde1 }), 1.0);
-    let major = lin(hex(if dark { 0x46464d } else { 0xc8c9cf }), 1.0);
+    let minor = lin(hex(if dark { 0x34363c } else { 0xdde1e6 }), 1.0);
+    let major = lin(hex(if dark { 0x45474e } else { 0xc8cdd4 }), 1.0);
     let mut x = -w / 2.0;
     while x <= w / 2.0 + 0.01 {
         let c = if (x % 50.0).abs() < 0.01 { major } else { minor };
@@ -491,7 +491,7 @@ fn bed(center: Vec3, z: f32, dark: bool, (w, d, h): (f32, f32, f32), volume: boo
         y += 10.0;
     }
     // Volume outline and bed border.
-    let edge = lin(hex(if dark { 0x55555d } else { 0xb9bac1 }), 0.35);
+    let edge = lin(hex(if dark { 0x55575f } else { 0xb8bdc6 }), 0.35);
     let corners = [(-w / 2.0, -d / 2.0), (w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, d / 2.0)];
     for i in (0..4).filter(|_| volume) {
         let (a, b) = (corners[i], corners[(i + 1) % 4]);
@@ -500,7 +500,7 @@ fn bed(center: Vec3, z: f32, dark: bool, (w, d, h): (f32, f32, f32), volume: boo
         lines.push(LineVertex { pos: p(a.0, a.1, 0.0), color: edge });
         lines.push(LineVertex { pos: p(a.0, a.1, h), color: edge });
     }
-    let border = lin(hex(if dark { 0x6a6a73 } else { 0xa9aab1 }), 0.9);
+    let border = lin(hex(if dark { 0x696b75 } else { 0xa7adb7 }), 0.9);
     for i in 0..4 {
         let (a, b) = (corners[i], corners[(i + 1) % 4]);
         lines.push(LineVertex { pos: p(a.0, a.1, 0.0), color: border });

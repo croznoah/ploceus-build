@@ -467,7 +467,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect, open: bool, top: f32) {
             let marks: Vec<(f32, f32)> = j.clashes.iter().map(|c| (at(c.from), at(c.to))).collect();
             let mut f = at(v).clamp(0.0, 1.0);
             let id = sid(("assembly-joint", j.name));
-            let resp = range_input(ui, sr, id, &mut f, lerp_color(t.accent, t.warn, ck), &marks, t.warn);
+            let resp = range_input(ui, sr, id, &mut f, lerp_color(t.slider, t.warn, ck), &marks, t.warn);
             if resp.double_clicked() {
                 st_ptr.start_reset(&joints, Some(j.name), now);
             } else if resp.is_pointer_button_down_on() || resp.dragged() {

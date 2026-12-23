@@ -270,13 +270,15 @@ mod tests {
     #[test]
     fn the_background_has_each_themes_colours() {
         use crate::theme::Theme;
-        let (light, dark) = (super::background(&Theme::light()), super::background(&Theme::dark()));
-        for d in [&light, &dark] {
+        let [light, dark] = [Theme::light(), Theme::dark()].map(|t| {
+            let d = super::background(&t);
             assert!(!d.contains("var(") && !d.contains("@media"));
-            resvg::usvg::Tree::from_str(d, &Default::default(), &Default::default()).unwrap();
-        }
-        // On the tiles' own surface.
-        assert!(light.contains(r##"fill="#ffffff""##) && dark.contains(r##"fill="#262626""##));
+            resvg::usvg::Tree::from_str(&d, &Default::default(), &Default::default()).unwrap();
+            // On the tiles' own surface.
+            let c = t.surface;
+            assert!(d.contains(&format!("fill=\"#{:02x}{:02x}{:02x}\"", c.r(), c.g(), c.b())));
+            d
+        });
         assert_ne!(light, dark);
     }
 }

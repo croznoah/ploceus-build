@@ -439,7 +439,7 @@ fn round_button(ui: &mut Ui, icon: &'static str, r: Rect, salt: &str, open: bool
     let resp = ui.interact(r, ui.scope_id().with(("round", salt)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
     let h = anim(ui, resp.id.with("hover"), resp.hovered() || open, 0.16);
     let p = ui.painter();
-    p.rect(r, cr(r.height() / 2.0), lerp_color(t.bg, t.bg3, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
+    p.rect(r, cr(r.height() / 2.0), lerp_color(t.surface, t.bg3, h), Stroke::new(1.0, t.line), StrokeKind::Inside);
     icons::paint(p, icon, r.center(), 16.0, lerp_color(t.text2, t.text, h));
     resp
 }
@@ -722,7 +722,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         let h = if resp.hovered() { 1.0 } else { 0.0 };
         if active {
             widgets::shadows(&p, *r, cr(12.0), &t.shadow_sm());
-            p.rect(*r, cr(12.0), t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
+            p.rect(*r, cr(12.0), if t.dark { t.bg3 } else { t.bg }, Stroke::new(1.0, t.line), StrokeKind::Inside);
         } else if h > 0.0 {
             p.rect_filled(*r, cr(12.0), alpha(t.bg2, h));
         }
@@ -747,7 +747,7 @@ fn design_tabs(app: &mut App, ui: &mut Ui, strip: Rect) {
         let cresp = cui.interact(cr_, cui.scope_id().with(("dclose", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Close tab");
         let ch = if cresp.hovered() { 1.0 } else { 0.0 };
         if ch > 0.0 {
-            p.rect_filled(cr_, cr(7.0), alpha(if active { t.bg2 } else { t.bg3 }, ch));
+            p.rect_filled(cr_, cr(7.0), alpha(if active != t.dark { t.bg2 } else if active { t.line2 } else { t.bg3 }, ch));
         }
         icons::paint(&p, icons::X, cr_.center(), 14.0, lerp_color(fg, t.text, ch));
         if cresp.clicked() {

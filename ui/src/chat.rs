@@ -2641,7 +2641,7 @@ fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, design: u32, now: f64)
     let d = st.design(design);
     let current = d.current;
     let title = current.and_then(|id| d.threads.iter().find(|t| t.id == id)).map(|t| t.title.clone()).filter(|_| !list).unwrap_or_else(|| if list { "Chats" } else { "Chat" }.into());
-    icons::mono_mark(&p, Rect::from_center_size(pos2(bar.left() + 20.0 + 11.0, cy), vec2(22.0, 22.0)), t.text);
+    icons::logo(&p, Rect::from_center_size(pos2(bar.left() + 20.0 + 11.0, cy), vec2(22.0, 22.0)), t.dark);
 
     let button = |ui: &mut Ui, x: f32, icon: &'static str, salt: &str, tip: &str| {
         widgets::IconBtn::new(ic(icon, 17.0)).ghost().size(32.0).icon_size(17.0).show(ui, pos2(x, cy), salt).on_hover_text(tip)
@@ -3051,11 +3051,10 @@ const ASKS: [(&str, &str, &str); 3] = [
     (icons::LIST_CHECKS, "Check for design issues", "Check this design for issues: fit, strength, collisions and printing."),
 ];
 
-/// A chat with nothing in it, over the composer: the bird, a question and, once the design has
-/// parts (it isn't `bare`), some things to ask about it. Rise .5s --ease.
+/// A chat with nothing in it, a little above the composer: a question and, once the design has parts (it isn't
+/// `bare`), some things to ask about it. Rise .5s --ease.
 fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f64) {
     const ROW: f32 = 39.0;
-    const MARK: f32 = 56.0;
     const HEAD: f32 = 30.0;
     let t = theme(ui.ctx());
     let q = played(ui.ctx(), born, 0.5, EASE);
@@ -3065,10 +3064,9 @@ fn empty_state(st: &mut ChatState, ui: &mut Ui, body: Rect, bare: bool, born: f6
     let left = body.left() + 25.0;
     let para = lh(ui, "Describe a part, or share a link to one.", sans(14.5, 400), t.text2, body.right() - 25.0 - left, 21.75);
     let below = if bare { 6.0 + para.size().y + 8.0 } else { 12.0 + ROW * ASKS.len() as f32 };
-    let mut y = body.bottom() - 12.0 - below - HEAD;
-    if y - 22.0 - MARK > body.top() + 12.0 {
-        icons::mono_mark(&p, Rect::from_min_size(pos2(left, y - 22.0 - MARK + rise), vec2(MARK, MARK)), t.text);
-    }
+    // Clear of the plus button's card, except where there is too little room.
+    let low = body.bottom() - 12.0 - below - HEAD;
+    let mut y = (low - ATTACH_H).max(low.min(body.top() + 24.0));
     let head = if bare { "What are we building?" } else { "How can I help?" };
     put(&p, pos2(left, y + HEAD / 2.0 + rise), Align2::LEFT_CENTER, galley_ls(ui, head, sans(22.0, 650), t.text, -0.4 / 22.0));
     y += HEAD;
@@ -4129,11 +4127,6 @@ pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
     app.active.map_or(0., |d| st.tray_height(ui, d)) + 1.0 + banner + 6.0 + textarea_height(ui, &st.text, width) + CONTROLS + BOX_PAD + 1.0
 }
 
-/// What the composer's box, and the card that rises from behind it, are filled with.
-fn box_fill(t: &Theme) -> Color32 {
-    if t.dark { t.bg2 } else { t.surface }
-}
-
 /// The composer in the foot of the side card, filling `rect`: a rounded box with the text, and
 /// under it plus, the model, the context ring and send. Plus slides a card up
 /// from behind the box, which squares its top corners to meet it.
@@ -4195,9 +4188,9 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     widgets::shadows(&p, boxr, box_r, &sh);
     if rise > 0.0 {
         // (Its foot, behind the box's corners while they turn; the rest is drawn over the chat.)
-        p.with_clip_rect(p.clip_rect().intersect(boxr)).rect(card, corners(true, false, BOX_R as u8), box_fill(&t), Stroke::new(1.0, border), StrokeKind::Inside);
+        p.with_clip_rect(p.clip_rect().intersect(boxr)).rect(card, corners(true, false, BOX_R as u8), t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
     }
-    p.rect(boxr, box_r, box_fill(&t), Stroke::new(1.0, border), StrokeKind::Inside);
+    p.rect(boxr, box_r, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
     // A click on the box's empty space focuses the text.
     let card_resp = ui.interact(boxr, id.with("card"), Sense::click());
     if card_resp.clicked() {
@@ -4399,7 +4392,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let capturing = st.capturing();
     let lit = st.attach || capturing;
     let (add, bg, fg) = ghost(ui, plus, SEND, "attach", !steering && !pending, lit);
-    p.circle(plus, SEND / 2.0 - 0.5, mix(t.bg3, 0.4, box_fill(&t)), Stroke::new(1.0, t.line2));
+    p.circle(plus, SEND / 2.0 - 0.5, mix(t.bg3, 0.4, t.surface), Stroke::new(1.0, t.line2));
     p.circle_filled(plus, SEND / 2.0, bg);
     let turn = tween(ui.ctx(), id.with("attach-turn"), if lit { 1.0 } else { 0.0 }, 0.3, 0.0, SPRING);
     if pending {
@@ -4542,7 +4535,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
 
 /// The plus button's card holds its options side by side, each a card of its own this tall,
 /// with this much room around and between them.
-const ATTACH_TILE: f32 = 80.0;
+const ATTACH_TILE: f32 = 48.0;
 const ATTACH_PAD: f32 = 10.0;
 const ATTACH_H: f32 = 1.0 + ATTACH_PAD + ATTACH_TILE + ATTACH_PAD;
 
@@ -4567,12 +4560,17 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
         let p = ui.painter().clone();
         let round = corners(true, false, BOX_R as u8);
         widgets::shadows(&p, card, round, &t.shadow_sm());
-        p.rect(card, round, box_fill(t), Stroke::new(1.0, border), StrokeKind::Inside);
+        p.rect(card, round, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
         let tiles = [
             (icons::UPLOAD, "Upload files", true, Attach::Files),
             (icons::SCREENSHOT, "Take a screenshot", can_capture, Attach::Screenshot),
         ];
         let w = (card.width() - 2.0 - 3.0 * ATTACH_PAD) / 2.0;
+        const ICON: f32 = 18.0;
+        const GAP: f32 = 9.0;
+        // (Both labels are set smaller in a narrow chat, for the longer to fit.)
+        let wide = tiles.iter().map(|x| widgets::text_width(ui, x.1, sans(PROSE, PROSE_WEIGHT))).fold(1.0, f32::max);
+        let size = PROSE * ((w - 16.0 - ICON - GAP) / wide).min(1.0);
         for (n, (icon, label, enabled, pick)) in tiles.into_iter().enumerate() {
             let at = pos2(card.left() + 1.0 + ATTACH_PAD + (w + ATTACH_PAD) * n as f32, card.top() + 1.0 + ATTACH_PAD);
             let r = Rect::from_min_size(at, vec2(w, ATTACH_TILE));
@@ -4585,8 +4583,11 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
             tp.multiply_opacity(rise);
             tp.rect(r, cr(12.0), lerp_color(t.bg1, t.bg2, h), Stroke::new(1.0, lerp_color(t.line, t.line2, h)), StrokeKind::Inside);
             let (ink, fg) = if enabled { (lerp_color(t.text2, t.text, h), t.text) } else { (t.muted, t.muted) };
-            paint(&tp, icon, pos2(r.center().x, r.top() + 29.0), 20.0, ink);
-            put(&tp, pos2(r.center().x, r.bottom() - 23.0), Align2::CENTER_CENTER, galley(ui, label, sans(PROSE, PROSE_WEIGHT), fg));
+            // The icon and its label, centred as one.
+            let text = galley(ui, label, sans(size, PROSE_WEIGHT), fg);
+            let x = r.center().x - (ICON + GAP + text.size().x) / 2.0;
+            paint(&tp, icon, pos2(x + ICON / 2.0, r.center().y), ICON, ink);
+            put(&tp, pos2(x + ICON + GAP, r.center().y), Align2::LEFT_CENTER, text);
             transform_since(ui, m, r.center(), press, egui::Vec2::ZERO);
             if resp.clicked() {
                 out = Some(pick);
@@ -4832,7 +4833,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
         put(&p, pos2(rect.left() + 16.0, top + 18.0), Align2::LEFT_CENTER, galley(ui, "Effort", sans(12.5, 560), t.text2));
         let (efforts, now_id) = (st.efforts(), st.effort_now());
         let track = Rect::from_min_size(pos2(rect.left() + 12.0, top + 34.0), vec2(width - 24.0, 36.0));
-        p.rect(track, cr(18.0), t.bg2, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        p.rect(track, cr(18.0), t.track(), Stroke::new(1.0, t.line), StrokeKind::Inside);
         if efforts.is_empty() {
             put(&p, track.center(), Align2::CENTER_CENTER, galley(ui, "This model has no effort levels", sans(12.5, 480), t.muted));
         }
@@ -4864,7 +4865,7 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
             let tw = tween(ui.ctx(), eid.with("w"), cells[sel].width(), 0.28, 0.0, EASE);
             let thumb = Rect::from_min_size(pos2(tx, cells[sel].top()), vec2(tw, cells[sel].height()));
             widgets::shadows(&p, thumb, cr(14.0), &t.shadow_sm());
-            p.rect(thumb, cr(14.0), t.surface, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+            p.rect(thumb, cr(14.0), t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
         }
         for (i, ((id, word), r)) in efforts.iter().zip(&names).zip(&cells).enumerate() {
             let resp = ui.interact(*r, gid(("picker-effort", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);

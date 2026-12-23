@@ -901,7 +901,7 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
     let rect = align.anchor_size(pos, vec2(total, h + 8.0));
     let p = ui.painter().clone();
     if !bare {
-        p.rect(rect, cr(rect.height() / 2.0), t.bg2, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        p.rect(rect, cr(rect.height() / 2.0), t.track(), Stroke::new(1.0, t.line), StrokeKind::Inside);
     }
     let id = ui.scope_id().with(("seg", id_salt));
     // Thumb slides between options.
@@ -916,7 +916,7 @@ pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts
     let tw = tween(ui.ctx(), id.with("tw"), widths[sel], 0.32, ease);
     let thumb = Rect::from_min_size(pos2(tx, rect.top() + 4.0), vec2(tw, h));
     shadows(&p, thumb, cr(h / 2.0), &t.shadow_sm());
-    p.rect(thumb, cr(h / 2.0), t.surface, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    p.rect(thumb, cr(h / 2.0), t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
     for (i, o) in opts.iter().enumerate() {
         let r = Rect::from_min_size(pos2(xs[i], rect.top() + 4.0), vec2(widths[i], h));
         let resp = ui.interact(r, id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);

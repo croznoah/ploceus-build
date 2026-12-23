@@ -475,7 +475,7 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, providers: &mut Providers, t: &Th
     let widths: Vec<f32> = items.iter().map(|(l, _)| 16.0 + 15.0 + 6.0 + widgets::text_width(ui, l, nav_font.clone()) + 16.0).collect();
     let nav_w = (widths.iter().sum::<f32>() + (items.len() - 1) as f32 + 10.0).min(inner_w);
     let nav = Rect::from_min_size(pos2(x0 + (inner_w - nav_w) / 2.0, ny), vec2(nav_w, 47.5));
-    painter.rect_filled(nav, cr(nav.height() / 2.0), t.bg1);
+    painter.rect_filled(nav, cr(nav.height() / 2.0), if t.dark { t.page() } else { t.bg1 });
     let mut xs = vec![];
     let mut nx = nav.left() + 5.0;
     for bw in &widths {
@@ -500,7 +500,7 @@ fn dialog(ui: &mut Ui, st: &mut TutorialState, providers: &mut Providers, t: &Th
     let pw = tween(ui.ctx(), Id::NULL.with("tour-nav-w"), widths[cur], 0.32);
     let pill = Rect::from_min_size(pos2(px, nav.top() + 5.0), vec2(pw, 37.5));
     widgets::shadows(&painter, pill, cr(pill.height() / 2.0), &t.shadow_sm());
-    painter.rect_filled(pill, cr(pill.height() / 2.0), t.surface);
+    painter.rect_filled(pill, cr(pill.height() / 2.0), t.thumb());
     for (i, ((label, ic), (r, resp))) in items.iter().zip(&resps).enumerate() {
         let on = tween(ui.ctx(), Id::NULL.with(("tour-topic-fg", i)), if i == cur { 1.0 } else { 0.0 }, 0.2);
         let fg = widgets::lerp_color(t.text2, t.text, on);
@@ -976,7 +976,7 @@ fn segmented(ui: &mut Ui, center: Pos2, salt: &str, labels: &[&str], sel: &mut u
     let widths: Vec<f32> = labels.iter().map(|l| pad * 2.0 + widgets::text_width(ui, l, font.clone())).collect();
     let rect = Rect::from_center_size(center, vec2(widths.iter().sum::<f32>() + 8.0, h + 8.0));
     let p = ui.painter().clone();
-    p.rect(rect, cr(rect.height() / 2.0), t.bg2, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    p.rect(rect, cr(rect.height() / 2.0), t.track(), Stroke::new(1.0, t.line), StrokeKind::Inside);
     let mut xs = vec![];
     let mut x = rect.left() + 4.0;
     for w in &widths {
@@ -989,7 +989,7 @@ fn segmented(ui: &mut Ui, center: Pos2, salt: &str, labels: &[&str], sel: &mut u
     let tw = tween(&ctx, id.with("w"), widths[s], 0.32);
     let thumb = Rect::from_min_size(pos2(tx, rect.top() + 4.0), vec2(tw, h));
     widgets::shadows(&p, thumb, cr(h / 2.0), &t.shadow_sm());
-    p.rect(thumb, cr(h / 2.0), t.surface, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    p.rect(thumb, cr(h / 2.0), t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
     let idle = mix(t.text2, 0.5, t.muted);
     for (i, l) in labels.iter().enumerate() {
         let r = Rect::from_min_size(pos2(xs[i], rect.top() + 4.0), vec2(widths[i], h));
@@ -1021,10 +1021,9 @@ fn range(ui: &mut Ui, rect: Rect, salt: &str, value: &mut i32, min: i32, max: i3
     let cy = rect.center().y;
     let p = ui.painter();
     let track = Rect::from_min_max(pos2(rect.left(), cy - 4.0), pos2(rect.right(), cy + 4.0));
-    let (fill, border) = if t.dark { (hex(0x3d3d3d), hex(0x5f5f5f)) } else { (hex(0xefefef), hex(0xd0d0d0)) };
-    p.rect(track, cr(4.0), fill, Stroke::new(1.0, border), StrokeKind::Inside);
-    p.rect_filled(Rect::from_min_max(track.min, pos2(tx, track.bottom())), cr(4.0), t.accent);
-    p.circle_filled(pos2(tx, cy), 8.0, t.accent);
+    p.rect(track, cr(4.0), t.bg3, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    p.rect_filled(Rect::from_min_max(track.min, pos2(tx, track.bottom())), cr(4.0), t.slider);
+    p.circle_filled(pos2(tx, cy), 8.0, t.slider);
 }
 
 // ---------------------------------------------------------------- TourModel

@@ -406,8 +406,8 @@ pub(crate) fn track(ui: &mut Ui, t: &Theme, r: Rect, id: &str, value: &mut f32, 
     let thumb = r.left_center() + vec2(r.width() * (*value - min) / (max - min), 0.);
     let p = ui.painter();
     p.line_segment([r.left_center(), r.right_center()], Stroke::new(5., t.line2));
-    p.line_segment([r.left_center(), thumb], Stroke::new(5., t.text));
-    p.circle(thumb, 7., t.surface, Stroke::new(2., t.text));
+    p.line_segment([r.left_center(), thumb], Stroke::new(5., t.slider));
+    p.circle(thumb, 7., t.surface, Stroke::new(2., t.slider));
     let percent = (*value - min) / (max - min) * 100.;
     drag.on_hover_text(format!("{percent:.0}%"))
 }

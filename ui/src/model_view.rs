@@ -1419,11 +1419,11 @@ fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option
     let cy = r.center().y;
     // X / Y / Z: a small segmented with 26px square options.
     let seg = Rect::from_min_size(pos2(r.left() + 5.0, cy - 17.0), vec2(seg_w, 34.0));
-    p.rect(seg, cr(17.0), t.bg2, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    p.rect(seg, cr(17.0), t.track(), Stroke::new(1.0, t.line), StrokeKind::Inside);
     let tx = widgets::tween(ui.ctx(), ui.scope_id().with("sec-axis"), s.axis as f32, 0.32, widgets::ease);
     let thumb = Rect::from_min_size(pos2(seg.left() + 4.0 + tx * 26.0, seg.top() + 4.0), vec2(26.0, 26.0));
     widgets::shadows(&p, thumb, cr(13.0), &t.shadow_sm());
-    p.rect(thumb, cr(13.0), t.surface, Stroke::new(1.0, t.line2), StrokeKind::Inside);
+    p.rect(thumb, cr(13.0), t.thumb(), Stroke::new(1.0, t.line2), StrokeKind::Inside);
     for (i, l) in ["X", "Y", "Z"].iter().enumerate() {
         let br = Rect::from_min_size(pos2(seg.left() + 4.0 + i as f32 * 26.0, seg.top() + 4.0), vec2(26.0, 26.0));
         let resp = ui.interact(br, ui.scope_id().with(("sec-ax", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
@@ -1448,8 +1448,8 @@ fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option
     let track = Rect::from_min_max(pos2(sl.left() + 2.0, cy - 2.0), pos2(sl.right() - 2.0, cy + 2.0));
     p.rect_filled(track, cr(2.0), t.bg3);
     let kx = sl.left() + 8.0 + k * (sl.width() - 16.0);
-    p.rect_filled(Rect::from_min_max(track.min, pos2(kx, track.max.y)), cr(2.0), t.accent);
-    p.circle(pos2(kx, cy), 8.0, t.accent, Stroke::new(2.0, t.surface));
+    p.rect_filled(Rect::from_min_max(track.min, pos2(kx, track.max.y)), cr(2.0), t.slider);
+    p.circle(pos2(kx, cy), 8.0, t.slider, Stroke::new(2.0, t.surface));
     widgets::text(ui, &p, pos2(sl.right() + 8.0, cy), Align2::LEFT_CENTER, &at_text, mono(11.5, 500), t.muted);
     // Flip and remove.
     let fx = sl.right() + 8.0 + at_w + 8.0 + 14.0;

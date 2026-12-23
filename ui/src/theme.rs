@@ -1,5 +1,5 @@
-//! Design tokens from the old app's `app.css`: monochrome, the accent is ink in
-//! light mode and paper in dark mode. Colour is reserved for part swatches and status.
+//! Design tokens: cool greys in light mode, near-blacks a touch warm in dark mode, and ink (or
+//! paper, in dark mode) for the accent. Colour is kept for sliders, part swatches and status.
 
 use egui::{Color32, FontFamily, FontId, Shadow};
 
@@ -20,6 +20,8 @@ pub struct Theme {
     pub accent: Color32,
     pub accent_hover: Color32,
     pub on_accent: Color32,
+    /// A slider's knob and the filled part of its track.
+    pub slider: Color32,
     pub accent_bg: Color32,
     pub ok: Color32,
     pub ok_bg: Color32,
@@ -78,75 +80,87 @@ impl Theme {
         Self {
             dark: false,
             bg: hex(0xffffff),
-            bg1: hex(0xf7f7f8),
-            bg2: hex(0xf0f0f2),
-            bg3: hex(0xe7e7ea),
+            bg1: hex(0xf5f7f9),
+            bg2: hex(0xeff1f3),
+            bg3: hex(0xe6e8ec),
             surface: hex(0xffffff),
-            raised: rgba(255, 255, 255, 0.86),
-            line: hex(0xebebee),
-            line2: hex(0xdcdce1),
-            text: hex(0x111113),
-            text2: hex(0x4a4b52),
-            muted: hex(0x8b8c94),
-            accent: hex(0x111113),
-            accent_hover: hex(0x2c2c30),
+            raised: rgba(255, 255, 255, 0.9),
+            line: hex(0xe7e8eb),
+            line2: hex(0xdcdfe4),
+            text: hex(0x161718),
+            text2: hex(0x494d54),
+            muted: hex(0x6d7178),
+            accent: hex(0x161718),
+            accent_hover: hex(0x2f3237),
             on_accent: hex(0xffffff),
-            accent_bg: rgba(17, 17, 19, 0.06),
+            slider: hex(0x3771c2),
+            accent_bg: rgba(22, 23, 24, 0.06),
             ok: hex(0x1f9d5c),
             ok_bg: rgba(31, 157, 92, 0.09),
             bad: hex(0xd93a3a),
             bad_bg: rgba(217, 58, 58, 0.08),
-            warn: hex(0xb7791f),
-            warn_bg: rgba(183, 121, 31, 0.1),
-            scrim: rgba(250, 250, 251, 0.7),
-            viewer: hex(0xffffff),
-            tile: hex(0xf5f6f8),
+            warn: hex(0x8a5a12),
+            warn_bg: rgba(255, 170, 40, 0.17),
+            scrim: rgba(241, 243, 244, 0.7),
+            viewer: hex(0xf8fafb),
+            tile: hex(0xf5f7f9),
             h_bg: hex(0xffffff),
-            h_soft: hex(0xf5f6f8),
-            h_line: hex(0xe4e6eb),
-            h_ink: hex(0x1c2027),
-            h_muted: hex(0x656c78),
+            h_soft: hex(0xf5f7f9),
+            h_line: hex(0xe3e5e9),
+            h_ink: hex(0x161718),
+            h_muted: hex(0x646870),
         }
     }
 
     pub fn dark() -> Self {
         Self {
             dark: true,
-            bg: hex(0x1f1f1f),
-            bg1: hex(0x232323),
-            bg2: hex(0x2a2a2a),
-            bg3: hex(0x333333),
-            surface: hex(0x262626),
-            raised: rgba(41, 41, 41, 0.86),
-            line: hex(0x2f2f2f),
-            line2: hex(0x3d3d3d),
-            text: hex(0xf4f4f5),
-            text2: hex(0xb6b6bd),
-            muted: hex(0x7d7d86),
-            accent: hex(0xf4f4f5),
+            bg: hex(0x232325),
+            bg1: hex(0x28282a),
+            bg2: hex(0x353438),
+            bg3: hex(0x403f44),
+            surface: hex(0x2e2d30),
+            raised: rgba(42, 42, 44, 0.9),
+            line: hex(0x353538),
+            line2: hex(0x464649),
+            text: hex(0xf7f7f9),
+            text2: hex(0xbfbec3),
+            muted: hex(0x95949a),
+            accent: hex(0xf7f7f9),
             accent_hover: hex(0xffffff),
-            on_accent: hex(0x1f1f1f),
+            on_accent: hex(0x1b1a1d),
+            slider: hex(0xdfebff),
             accent_bg: rgba(255, 255, 255, 0.08),
             ok: hex(0x4cc38a),
             ok_bg: rgba(76, 195, 138, 0.1),
             bad: hex(0xff6b6b),
             bad_bg: rgba(255, 107, 107, 0.1),
-            warn: hex(0xe8b04a),
-            warn_bg: rgba(232, 176, 74, 0.1),
-            scrim: rgba(31, 31, 31, 0.7),
-            viewer: hex(0x18181b),
-            tile: hex(0x242424),
-            h_bg: hex(0x1f1f1f),
-            h_soft: hex(0x2a2a2a),
-            h_line: hex(0x363636),
-            h_ink: hex(0xf8f9fb),
-            h_muted: hex(0xabb1bb),
+            warn: hex(0xebb357),
+            warn_bg: rgba(235, 179, 87, 0.1),
+            scrim: rgba(27, 26, 29, 0.7),
+            viewer: hex(0x1d1e22),
+            tile: hex(0x2a2a2c),
+            h_bg: hex(0x1b1a1d),
+            h_soft: hex(0x232325),
+            h_line: hex(0x363639),
+            h_ink: hex(0xf7f7f9),
+            h_muted: hex(0xa2a1a5),
         }
     }
 
     /// The editor's page, behind the cards: a step darker than they are in both themes.
     pub fn page(&self) -> Color32 {
-        if self.dark { hex(0x181818) } else { self.bg1 }
+        hex(if self.dark { 0x1b1a1d } else { 0xf1f3f4 })
+    }
+
+    /// A segmented control's track.
+    pub fn track(&self) -> Color32 {
+        if self.dark { self.page() } else { self.bg2 }
+    }
+
+    /// The thumb on it, over the option in use: lighter than the track in both themes.
+    pub fn thumb(&self) -> Color32 {
+        if self.dark { self.bg3 } else { self.surface }
     }
 
     /// `--shadow-sm`
