@@ -1,6 +1,6 @@
-//! Home: the start page. The logo and a line about the app, Open design as the
-//! main action with New design, Tutorial and Settings beside it, and the
-//! designs opened recently (remembered between runs) under it.
+//! Home: the start page. The logo, the app's name and a line about it, with Open design
+//! and New design under them and a drawing of parts beside them; then the designs opened
+//! recently (remembered between runs), and Tutorial and Settings at the foot.
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,7 @@ use crate::chrome;
 use crate::data::Project;
 use crate::icons;
 use crate::theme::{Theme, alpha, mix, mono, sans};
-use crate::widgets::{self, Pill, anim, cr, galley, galley_elide, galley_wrap, put, theme};
+use crate::widgets::{self, MenuItem, Pill, anim, cr, galley, galley_elide, galley_wrap, put, theme};
 
 #[derive(Default)]
 pub struct HomeState {
@@ -32,6 +32,8 @@ pub struct HomeState {
     /// For loading renders from the disk cache, and their pixels per point.
     ctx: Option<egui::Context>,
     ppp: f32,
+    /// The recent design whose menu was opened last.
+    menu_for: Option<PathBuf>,
 }
 
 enum RecentThumb {
@@ -204,10 +206,19 @@ pub fn placeholder(p: &egui::Painter, rect: Rect, glyph: f32) {
     icons::object_glyph(p, r, hex(0xdcdee2), hex(0xbfc2c8), hex(0xa3a7af), hex(0x7d818a));
 }
 
-/// The column's width, as in the page it is modelled on.
-const COL: f32 = 560.0;
-/// How many recent designs show.
+/// The column's width.
+const COL: f32 = 704.0;
+/// How many recent designs show at most (fewer in a short window).
 const SHOWN: usize = 6;
+/// A recent design's row.
+const ROW: f32 = 70.0;
+/// From a row's left edge to its text, past the thumbnail.
+const ROW_TEXT: f32 = 68.0;
+/// The drawing beside the name: its size, and how far it reaches past the column's right edge.
+const ART: egui::Vec2 = vec2(330.0, 260.0);
+const ART_OUT: f32 = 29.0;
+/// The menu of a recent design.
+const ROW_MENU: &str = "home-row";
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let t = theme(ui.ctx());
@@ -226,61 +237,60 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // `rise`: the column fades in and settles 8px, 0.5s --ease.
     let q = widgets::play(ui.ctx(), start, 0.0, 0.5, widgets::ease);
     let col_w = COL.min(full.width() - 48.0);
-    let rows = recent.len().min(SHOWN);
-    let list_h = if rows == 0 { 64.0 } else { rows as f32 * 56.0 + 8.0 };
     let setup_h = setup_card_height(ui, col_w);
-    let total = 52.0 + 22.0 + 26.0 + 26.0 + 48.0 + 12.0 + 42.0 + 48.0 + 24.0 + list_h + setup_h;
-    let left = full.center().x - col_w / 2.0;
-    let mut y = (full.center().y - total / 2.0 + 30.0).max(bar.bottom() + 24.0) + 8.0 * (1.0 - q);
+    // The drawing, the Recent line, and the links at the foot; the list takes what is left.
+    let (head, foot) = (ART.y + 37.0, 45.0);
+    let around = head + setup_h + 8.0 + foot;
+    let fit = ((full.height() - 40.0 - around) / ROW).floor().max(1.0) as usize;
+    let rows = recent.len().min(SHOWN).min(fit);
+    let list_h = rows.max(1) as f32 * ROW + 8.0;
+    let left = (full.center().x - col_w / 2.0).round();
+    let top = (full.center().y - (around - 8.0 + list_h) / 2.0).max(full.top() + 20.0).round() + 8.0 * (1.0 - q);
     let mut ui = widgets::child(ui, full, "home-col");
     ui.multiply_opacity(q);
     let ui = &mut ui;
     let p = ui.painter().clone();
 
+    // ------------------------------------------------ name, actions and drawing
+    art(&p, Rect::from_min_size(pos2(left + col_w + ART_OUT - ART.x, top), ART), t.dark);
+    let logo = Rect::from_min_size(pos2(left, top + 52.0), vec2(44.0, 44.0));
+    icons::logo(&p, logo, t.dark);
+    put(&p, pos2(logo.right() + 15.0, logo.center().y), Align2::LEFT_CENTER, galley(ui, "Ploceus Build", sans(33.0, 700), t.h_ink));
+    put(&p, pos2(left, top + 121.0), Align2::LEFT_CENTER, galley(ui, "Design printable parts with agents", sans(17.0, 500), t.h_muted));
+    let y = top + 157.0;
+    let open = button(ui, &t, pos2(left, y), "home-open", icons::FOLDER_OPEN, "Open design…", true);
+    if open.clicked() {
+        pick_file(app, false);
+    }
+    if button(ui, &t, pos2(open.rect.right() + 10.0, y), "home-new", icons::PLUS, "New design", false).clicked() {
+        pick_file(app, true);
+    }
+
+    let mut y = top + ART.y;
     if setup_h > 0.0 {
         setup_card(ui, Rect::from_min_size(pos2(left, y), vec2(col_w, setup_h - 24.0)), &t);
         y += setup_h;
     }
 
-    // ------------------------------------------------ logo and line
-    let logo = Rect::from_min_size(pos2(left, y), vec2(52.0, 52.0));
-    icons::logo(&p, logo, t.dark);
-    y += 52.0 + 22.0;
-    put(&p, pos2(left, y), Align2::LEFT_TOP, galley(ui, "Design printable parts with agents", sans(17.0, 600), t.h_ink));
-    y += 26.0 + 26.0;
-
-    // ------------------------------------------------ actions
-    let open = Rect::from_min_size(pos2(left, y), vec2(col_w, 48.0));
-    if button(ui, &t, open, "home-open", icons::FOLDER_OPEN, "Open design…", true).clicked() {
-        pick_file(app, false);
-    }
-    y += 48.0 + 12.0;
-    let bw = (col_w - 2.0 * 12.0) / 3.0;
-    let acts: [(&str, &'static str); 3] = [(icons::PLUS, "New design"), (icons::CIRCLE_HELP, "Tutorial"), (icons::SETTINGS, "Settings")];
-    for (i, (ic, label)) in acts.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(left + i as f32 * (bw + 12.0), y), vec2(bw, 42.0));
-        if button(ui, &t, r, ("home-act", i), ic, label, false).clicked() {
-            match i {
-                0 => pick_file(app, true),
-                1 => app.tutorial = Some(Default::default()),
-                _ => app.settings = Some(Default::default()),
-            }
-        }
-    }
-    y += 42.0 + 48.0;
-
     // ------------------------------------------------ recent
-    put(&p, pos2(left, y + 12.0), Align2::LEFT_CENTER, galley(ui, "Recent", sans(13.0, 600), t.h_muted));
-    if !recent.is_empty() {
-        let r = widgets::text(ui, &p, pos2(left + col_w, y + 12.0), Align2::RIGHT_CENTER, "Clear", sans(13.0, 600), t.accent);
-        if widgets::click_area(ui, r.expand(4.0), "home-clear").on_hover_text("Forget the recent designs (the files stay)").clicked() {
-            save(&[]);
-            app.home.recent = Some(vec![]);
-        }
+    put(&p, pos2(left, y + 11.0), Align2::LEFT_CENTER, galley(ui, "Recent designs", sans(15.5, 650), t.h_ink));
+    if !recent.is_empty() && quiet(ui, &t, pos2(left + col_w, y + 11.0), Align2::RIGHT_CENTER, "home-clear", None, "Clear").on_hover_text("Forget the recent designs (the files stay)").clicked() {
+        save(&[]);
+        app.home.recent = Some(vec![]);
     }
-    y += 24.0 + 10.0;
+    y = y - ART.y + head;
     let card = Rect::from_min_size(pos2(left, y), vec2(col_w, list_h));
-    p.rect(card, cr(14.0), alpha(t.h_soft, 0.7), Stroke::new(1.0, t.h_line), StrokeKind::Inside);
+    p.rect(card, cr(20.0), alpha(t.h_soft, 0.7), Stroke::new(1.0, t.h_line), StrokeKind::Inside);
+
+    // ------------------------------------------------ tutorial and settings
+    let fy = card.bottom() + foot - 11.0;
+    if quiet(ui, &t, pos2(left, fy), Align2::LEFT_CENTER, "home-tutorial", Some(icons::CIRCLE_HELP), "Tutorial").clicked() {
+        app.tutorial = Some(Default::default());
+    }
+    if quiet(ui, &t, pos2(left + col_w, fy), Align2::RIGHT_CENTER, "home-settings", Some(icons::SETTINGS), "Settings").clicked() {
+        app.settings = Some(Default::default());
+    }
+
     if rows == 0 {
         put(&p, card.center(), Align2::CENTER_CENTER, galley(ui, "Designs you open show up here.", sans(13.5, 500), t.h_muted));
         return;
@@ -290,12 +300,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     // Faint rules between the rows, from the text's edge (drawn first: a hovered
     // row's highlight covers them).
     for i in 1..rows {
-        let y = ry + 56.0 * i as f32;
-        let x0 = card.left() + 4.0 + 10.0 + 38.0 + 12.0;
-        widgets::hline(&p, x0, card.right() - 14.0, y.round() + 0.5, alpha(t.h_line, 0.7));
+        let y = ry + ROW * i as f32;
+        widgets::hline(&p, card.left() + 4.0 + ROW_TEXT, card.right() - 20.0, y.round() + 0.5, t.h_line);
     }
-    for path in recent.iter().take(SHOWN) {
-        let r = Rect::from_min_size(pos2(card.left() + 4.0, ry), vec2(card.width() - 8.0, 56.0));
+    for path in recent.iter().take(rows) {
+        let r = Rect::from_min_size(pos2(card.left() + 4.0, ry), vec2(card.width() - 8.0, ROW));
         match recent_row(app, ui, &t, r, path) {
             Some(RowAct::Open) => match app.open_file(path, false) {
                 Ok(id) => {
@@ -307,10 +316,26 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     forget = Some(path.clone());
                 }
             },
-            Some(RowAct::Forget) => forget = Some(path.clone()),
+            Some(RowAct::Menu(at)) => {
+                app.home.menu_for = Some(path.clone());
+                let items = vec![MenuItem::new(icons::FOLDER_OPEN, "Show in folder"), MenuItem::new(icons::X, "Remove from Recent")];
+                app.open_custom_menu(ui.ctx(), ROW_MENU, items, at, true);
+            }
             None => {}
         }
-        ry += 56.0;
+        ry += ROW;
+    }
+    if let Some(i) = app.take_pick(ROW_MENU)
+        && let Some(path) = app.home.menu_for.take()
+    {
+        match i {
+            0 => {
+                if let Some(folder) = path.parent() {
+                    crate::history::open_external(&folder.display().to_string());
+                }
+            }
+            _ => forget = Some(path),
+        }
     }
     if let Some(f) = forget {
         let list: Vec<PathBuf> = recent.into_iter().filter(|p| *p != f).collect();
@@ -319,23 +344,51 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 }
 
-enum RowAct {
-    Open,
-    Forget,
+/// The drawing beside the name (`assets/home-art.svg`), its metal and lines in the theme's greys.
+fn art(p: &egui::Painter, rect: Rect, dark: bool) {
+    const FILE: &str = include_str!("../assets/home-art.svg");
+    // Name, light, dark. The gear is the logo's yellow in both.
+    const COLOURS: [(&str, &str, &str); 11] = [
+        ("top0", "#fcfdfe", "#666c78"),
+        ("top1", "#e2e6ee", "#484d57"),
+        ("side0", "#eef1f6", "#5d636f"),
+        ("side1", "#c3c9d4", "#3c4049"),
+        ("side2", "#98a1b1", "#292c33"),
+        ("edge", "#858c9a", "#949ba8"),
+        ("gold", "#a86c00", "#8a5800"),
+        ("rule", "#a9b0bf", "#6f7682"),
+        ("grid", "#e2e5ec", "#383a3f"),
+        ("shade", "#aeb6c6", "#000000"),
+        ("socket", "#4f5766", "#17191d"),
+    ];
+    fn doc(dark: bool) -> String {
+        COLOURS.iter().fold(FILE.to_string(), |d, (name, l, k)| d.replace(&format!("var(--{name})"), if dark { k } else { l }))
+    }
+    thread_local! {
+        static DOCS: (String, String) = (doc(false), doc(true));
+    }
+    DOCS.with(|(l, d)| icons::paint_svg(p, if dark { "home-art-dark" } else { "home-art" }, if dark { d } else { l }, rect, Color32::WHITE));
 }
 
-/// One recent design: its thumbnail (once it is loaded), name and folder.
+enum RowAct {
+    Open,
+    /// Open its menu, its top right corner here.
+    Menu(egui::Pos2),
+}
+
+/// One recent design: its thumbnail (once it is loaded), name, folder and menu.
 fn recent_row(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> Option<RowAct> {
     let p = ui.painter().clone();
     let id = ui.scope_id().with(("recent", path));
     let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    let h = anim(ui, id.with("hover"), resp.hovered(), 0.15);
+    let menu_open = app.menu_open(ROW_MENU) && app.home.menu_for.as_deref() == Some(path);
+    let h = anim(ui, id.with("hover"), resp.hovered() || menu_open, 0.15);
     if h > 0.0 {
-        p.rect_filled(r, cr(10.0), alpha(t.h_bg, h));
+        p.rect_filled(r, cr(16.0), alpha(t.h_bg, h));
     }
     let project: Option<Project> = app.projects.iter().find(|pr| pr.file.as_deref() == Some(path)).cloned();
     let open = project.as_ref().is_some_and(|pr| app.tabs.contains(&pr.id));
-    let thumb = Rect::from_min_size(pos2(r.left() + 10.0, r.center().y - 19.0), vec2(38.0, 38.0));
+    let thumb = Rect::from_min_size(pos2(r.left() + 10.0, r.center().y - 23.0), vec2(44.0, 46.0));
     let hero = project.as_ref().and_then(|pr| {
         app.home.hero_rects.push((pr.id, HeroOld { rect: thumb, cover: t.h_bg, radius: 9.0 }));
         app.vt_hero_layer(ui.ctx(), HeroTarget::Card(pr.id), thumb).map(|(layer, clip, op)| {
@@ -346,33 +399,32 @@ fn recent_row(app: &mut App, ui: &mut Ui, t: &Theme, r: Rect, path: &Path) -> Op
     });
     let tp = hero.as_ref().unwrap_or(&p);
     let pic = recent_thumb(app, path);
-    paint_thumb(tp, pic, thumb, 26.0);
+    paint_thumb(tp, pic, thumb, 30.0);
     let title = project.as_ref().map(|pr| pr.title.clone()).unwrap_or_else(|| file_title(path));
+    // Titles often go on to describe the design ("Coat hook: slim plate, …"): its name is enough here.
+    let title = title.split_once(": ").map_or(title.as_str(), |(name, _)| name);
     let folder = path.parent().map(|d| tilde(d)).unwrap_or_default();
-    let tx = thumb.right() + 12.0;
-    let right = r.right() - 44.0 - if open { 60.0 } else { 0.0 };
-    put(&p, pos2(tx, r.center().y - 1.0), Align2::LEFT_BOTTOM, galley_elide(ui, &title, sans(14.5, 600), t.h_ink, right - tx));
-    put(&p, pos2(tx, r.center().y + 1.0), Align2::LEFT_TOP, galley_elide(ui, &folder, mono(11.5, 400), t.h_muted, right - tx));
+    let tx = r.left() + ROW_TEXT;
+    let right = r.right() - 56.0 - if open { 60.0 } else { 0.0 };
+    put(&p, pos2(tx, r.center().y), Align2::LEFT_BOTTOM, galley_elide(ui, title, sans(14.5, 600), t.h_ink, right - tx));
+    put(&p, pos2(tx, r.center().y + 2.0), Align2::LEFT_TOP, galley_elide(ui, &folder, mono(11.5, 400), t.h_muted, right - tx));
     if open {
         let g = galley(ui, "Open", sans(11.5, 600), t.on_accent);
-        let chip = Rect::from_min_size(pos2(r.right() - 44.0 - 50.0, r.center().y - 11.0), vec2(g.size().x + 18.0, 22.0));
+        let chip = Rect::from_min_size(pos2(r.right() - 56.0 - 50.0, r.center().y - 11.0), vec2(g.size().x + 18.0, 22.0));
         p.rect_filled(chip, cr(11.0), t.accent);
         put(&p, chip.center(), Align2::CENTER_CENTER, g);
     }
-    // Forget it (shown on hover).
-    let x = pos2(r.right() - 22.0, r.center().y);
-    let xr = Rect::from_center_size(x, vec2(28.0, 28.0));
-    let xresp = ui.interact(xr, id.with("forget"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text("Remove from Recent");
-    let xh = anim(ui, id.with("xh"), xresp.hovered(), 0.15);
-    let shown = h.max(xh);
-    if shown > 0.0 {
-        if xh > 0.0 {
-            p.rect_filled(xr, cr(8.0), alpha(t.h_soft, xh));
-        }
-        icons::paint(&p, icons::X, x, 14.0, alpha(t.h_muted, shown));
+    // Its menu.
+    let mr = Rect::from_center_size(pos2(r.right() - 27.0, r.center().y), vec2(32.0, 32.0));
+    let mresp = ui.interact(mr, id.with("menu"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    mresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "More"));
+    let mh = anim(ui, id.with("mh"), mresp.hovered() || menu_open, 0.15);
+    if mh > 0.0 {
+        p.rect_filled(mr, cr(10.0), alpha(t.h_line, mh));
     }
-    if xresp.clicked() {
-        return Some(RowAct::Forget);
+    icons::paint(&p, icons::ELLIPSIS, mr.center(), 17.0, widgets::lerp_color(t.h_muted, t.h_ink, mh));
+    if mresp.clicked() || resp.secondary_clicked() {
+        return Some(RowAct::Menu(mr.right_bottom() + vec2(0.0, 6.0)));
     }
     resp.clicked().then_some(RowAct::Open)
 }
@@ -386,20 +438,42 @@ fn tilde(d: &Path) -> String {
     }
 }
 
-/// A button: the main one filled with the accent, the others quiet with a hairline.
-fn button(ui: &mut Ui, t: &Theme, r: Rect, salt: impl std::hash::Hash + std::fmt::Debug, ic: &'static str, label: &str, main: bool) -> egui::Response {
+/// A pill button with its left top corner at `at`: the main one filled with the accent, the
+/// other quiet with a hairline.
+fn button(ui: &mut Ui, t: &Theme, at: egui::Pos2, salt: &str, ic: &'static str, label: &str, main: bool) -> egui::Response {
+    let g = galley(ui, label, sans(14.5, 600), if main { t.on_accent } else { t.h_ink });
+    let r = Rect::from_min_size(at, vec2(20.0 + 17.0 + 10.0 + g.size().x + 20.0, 42.0));
     let resp = ui.interact(r, ui.scope_id().with(salt), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     let h = anim(ui, resp.id.with("hover"), resp.hovered(), 0.15);
     let p = ui.painter();
-    let (fg, x0) = if main {
-        p.rect_filled(r, cr(10.0), widgets::lerp_color(t.accent, t.accent_hover, h));
-        (t.on_accent, r.left() + 16.0)
+    let round = cr(r.height() / 2.0);
+    widgets::shadows(p, r, round, &t.shadow_sm());
+    let fg = if main {
+        p.rect_filled(r, round, widgets::lerp_color(t.accent, t.accent_hover, h));
+        t.on_accent
     } else {
-        p.rect(r, cr(10.0), widgets::lerp_color(t.surface, mix(t.h_soft, 0.6, t.surface), h), Stroke::new(1.0, t.h_line), StrokeKind::Inside);
-        (t.h_ink, r.left() + 14.0)
+        p.rect(r, round, widgets::lerp_color(t.surface, mix(t.h_soft, 0.6, t.surface), h), Stroke::new(1.0, t.line2), StrokeKind::Inside);
+        t.h_ink
     };
-    icons::paint(p, ic, pos2(x0 + 8.0, r.center().y), 16.0, fg);
-    widgets::text(ui, p, pos2(x0 + 26.0, r.center().y), Align2::LEFT_CENTER, label, sans(if main { 14.5 } else { 13.5 }, 600), fg);
+    icons::paint(p, ic, pos2(r.left() + 20.0 + 8.5, r.center().y), 17.0, fg);
+    put(p, pos2(r.left() + 20.0 + 17.0 + 10.0, r.center().y), Align2::LEFT_CENTER, g);
+    resp
+}
+
+/// Words that act when clicked, with an icon before them or none: grey, ink when hovered.
+fn quiet(ui: &mut Ui, t: &Theme, at: egui::Pos2, align: Align2, salt: &str, ic: Option<&'static str>, label: &str) -> egui::Response {
+    let lead = if ic.is_some() { 24.0 } else { 0.0 };
+    let font = sans(13.5, 560);
+    let r = align.anchor_size(at, vec2(lead + widgets::text_width(ui, label, font.clone()), 22.0));
+    let resp = widgets::click_area(ui, r.expand(6.0), salt);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let fg = widgets::lerp_color(t.h_muted, t.h_ink, anim(ui, resp.id.with("hover"), resp.hovered(), 0.15));
+    let p = ui.painter();
+    if let Some(ic) = ic {
+        icons::paint(p, ic, pos2(r.left() + 8.5, r.center().y), 16.0, fg);
+    }
+    widgets::text(ui, p, pos2(r.left() + lead, r.center().y), Align2::LEFT_CENTER, label, font, fg);
     resp
 }
 
