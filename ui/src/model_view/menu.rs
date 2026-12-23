@@ -459,23 +459,11 @@ impl Page<'_> {
         self.fold_button(ui, head, menu);
     }
 
-    /// The way back to the list, and the unit.
+    /// The way back to the list.
     fn crumbs(&mut self, ui: &mut Ui, head: Rect, menu: &mut Menu) {
         let t = self.v.t;
         let cy = head.center().y;
         self.fold_button(ui, head, menu);
-        // The unit.
-        let g = galley(ui, UNITS[self.v.unit].0, sans(12.5, 560), t.text2);
-        let gw = g.size().x;
-        let ur = Rect::from_min_size(pos2(head.right() - 8.0 - 26.0 - 4.0 - gw - 30.0, cy - 13.0), vec2(gw + 30.0, 26.0));
-        let resp = self.press(ui, ur, self.id.with("unit")).on_hover_text("Units");
-        let hv = widgets::hover_css(ui, &resp);
-        ui.painter().rect_filled(ur, cr(8.0), alpha(t.accent_bg, hv));
-        put(ui.painter(), pos2(ur.left() + 8.0, cy), Align2::LEFT_CENTER, g);
-        icons::paint(ui.painter(), icons::CHEVRON_DOWN, pos2(ur.right() - 13.0, cy), 12.0, t.muted);
-        if resp.clicked() {
-            self.asks.push(Ask::Unit(pos2(ur.left(), ur.bottom() + 6.0)));
-        }
         // The way back.
         let x = head.left() + 8.0;
         let g = galley(ui, "Parts", sans(13.0, 600), t.text);
@@ -487,6 +475,26 @@ impl Page<'_> {
         put(ui.painter(), pos2(x + 22.0, cy), Align2::LEFT_CENTER, g);
         if resp.clicked() {
             self.asks.push(Ask::Go(Place::default()));
+        }
+    }
+
+    /// How wide the unit is, with its chevron.
+    fn unit_width(&self, ui: &Ui) -> f32 {
+        widgets::text_width(ui, UNITS[self.v.unit].0, sans(12.5, 560)) + 30.0
+    }
+
+    /// The unit, which opens the others: its right end at `right`.
+    fn unit(&mut self, ui: &mut Ui, right: f32, cy: f32) {
+        let t = self.v.t;
+        let w = self.unit_width(ui);
+        let r = Rect::from_min_size(pos2(right - w, cy - 13.0), vec2(w, 26.0));
+        let resp = self.press(ui, r, self.id.with("unit")).on_hover_text("Units");
+        let hv = widgets::hover_css(ui, &resp);
+        ui.painter().rect_filled(r, cr(8.0), alpha(t.accent_bg, hv));
+        put(ui.painter(), pos2(r.left() + 8.0, cy), Align2::LEFT_CENTER, galley(ui, UNITS[self.v.unit].0, sans(12.5, 560), t.text2));
+        icons::paint(ui.painter(), icons::CHEVRON_DOWN, pos2(r.right() - 13.0, cy), 12.0, t.muted);
+        if resp.clicked() {
+            self.asks.push(Ask::Unit(pos2(r.left(), r.bottom() + 6.0)));
         }
     }
 
@@ -800,6 +808,8 @@ impl Page<'_> {
             self.values(&mut mui, r, &last, (second, compare, lines_h), menu, now);
             self.live = live;
         }
+        // The unit stays, at the end of the first line of either.
+        self.unit(ui, r.right() - 8.0, r.top() + HINT / 2.0 + (6.0 + FACE / 2.0 - HINT / 2.0) * k);
         widgets::hline(ui.painter(), r.left() + 1.0, r.right() - 1.0, r.bottom() - 0.5, t.line);
         if self.live && self.place.comparing {
             ctx.request_repaint();
@@ -812,6 +822,8 @@ impl Page<'_> {
         let (left, right) = (r.left() + 14.0, r.right() - 14.0);
         let (place, m) = last;
         let pair = place.faces.len() == 2;
+        // The crosses, left of the unit.
+        let cross = r.right() - 8.0 - self.unit_width(ui) - 2.0 - 13.0;
         let mut y = r.top() + 6.0;
         for i in 0..2 {
             let k = if i == 0 { 1.0 } else { second };
@@ -844,9 +856,9 @@ impl Page<'_> {
                 // (Dropped, and sliding shut.)
                 _ => continue,
             };
-            put(ui_.painter(), pos2(x, cy), Align2::LEFT_CENTER, galley_elide(ui_, &title, sans(13.5, 600), t.text, right - 26.0 - x));
+            put(ui_.painter(), pos2(x, cy), Align2::LEFT_CENTER, galley_elide(ui_, &title, sans(13.5, 600), t.text, cross - 13.0 - 6.0 - x));
             let tip = if i == 0 && !pair { "Clear (Esc)" } else if pair { "Drop this side" } else { "Stop comparing (Esc)" };
-            if self.button(ui_, pos2(right - 7.0, cy), ("drop", i), icons::X, 13.0, 0.0, tip) {
+            if self.button(ui_, pos2(cross, cy), ("drop", i), icons::X, 13.0, 0.0, tip) {
                 let to = match (i, place.faces.as_slice()) {
                     (0, [_, b]) => v.build.map(|build| Place::face(build, b.0, b.1)).unwrap_or_default(),
                     (1, [a, ..]) => Place { faces: vec![*a], comparing: false, ..place.clone() },
