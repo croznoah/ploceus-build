@@ -258,13 +258,11 @@ impl App {
                     self.props_window = Some(crate::properties::named(page.trim_start_matches('-')));
                 }
                 let e = &mut self.editor;
-                // editor-gearbox-history-preview[-current|-overlay]: a version previewed.
+                // editor-gearbox-history-preview[-compare]: a version previewed, or compared with the current one.
                 if s.contains("history-preview") {
                     e.tab = "history";
-                    let cmp = if s.ends_with("current") { 1 } else if s.ends_with("overlay") { 2 } else { 0 };
-                    let id = if gear { 2 } else { 1 };
                     let i = std::env::var("PLOCEUS_PREVIEW_INDEX").ok().and_then(|v| v.parse().ok()).unwrap_or(if gear { 4 } else { 1 });
-                    crate::history::preview(self, id, i, cmp);
+                    crate::history::preview(self, i, s.ends_with("compare"));
                 }
                 // editor-history-origin: the origin's address form, half typed.
                 let e = &mut self.editor;

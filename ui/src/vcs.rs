@@ -425,6 +425,67 @@ pub fn extract(folder: &Path, id: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Make the folder's files `want`, where the current version has `have` (nothing else is touched).
+fn put_files(repo: &gix::Repository, folder: &Path, have: &BTreeMap<String, gix::ObjectId>, want: &BTreeMap<String, gix::ObjectId>) -> Result<()> {
+    for path in have.keys().filter(|p| !want.contains_key(*p)) {
+        let _ = std::fs::remove_file(folder.join(path));
+    }
+    for (path, blob) in want {
+        let to = folder.join(path);
+        if let Some(d) = to.parent() {
+            std::fs::create_dir_all(d).map_err(err)?;
+        }
+        let data = repo.find_object(*blob).map_err(err)?.detach().data;
+        std::fs::write(to, data).map_err(err)?;
+    }
+    Ok(())
+}
+
+/// The branch the folder is on (none: on no branch), and every branch it has, by name.
+pub fn branches(folder: &Path) -> (Option<String>, Vec<String>) {
+    let Ok(repo) = gix::open(folder) else { return (None, vec![]) };
+    let on = repo.head_name().ok().flatten().map(|n| n.shorten().to_str_lossy().into_owned());
+    let mut all: Vec<String> = repo
+        .references()
+        .ok()
+        .and_then(|r| r.local_branches().ok().map(|b| b.filter_map(|b| b.ok()).map(|b| b.name().shorten().to_str_lossy().into_owned()).collect()))
+        .unwrap_or_default();
+    all.sort();
+    (on, all)
+}
+
+/// Put the folder on `branch`, its files those of the branch's newest version. Changes not yet
+/// saved are saved first, on the branch left. Not to one without the file `needs`.
+pub fn switch(folder: &Path, branch: &str, needs: Option<&Path>) -> Result<()> {
+    use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
+    let repo = open(folder)?;
+    let name = format!("refs/heads/{branch}");
+    let mut to = repo.find_reference(name.as_str()).map_err(err)?;
+    let id = to.peel_to_id().map_err(err)?.detach();
+    let tree = repo.find_commit(id).map_err(err)?.tree_id().map_err(err)?.detach();
+    let want = tree_files(&repo, tree)?;
+    if let Some(f) = needs
+        && !want.contains_key(&f.to_string_lossy().replace('\\', "/"))
+    {
+        return Err(format!("it has no {}", f.display()));
+    }
+    commit_all(folder, &message("Save changes before switching branch", "", &[]))?;
+    let have = head_tree(&repo).and_then(|t| tree_files(&repo, t).ok()).unwrap_or_default();
+    put_files(&repo, folder, &have, &want)?;
+    repo.edit_reference(RefEdit {
+        change: Change::Update {
+            log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: format!("checkout: moving to {branch}").into() },
+            expected: PreviousValue::Any,
+            new: gix::refs::Target::Symbolic(name.as_str().try_into().map_err(err)?),
+        },
+        name: "HEAD".try_into().map_err(err)?,
+        deref: false,
+    })
+    .map_err(err)?;
+    sync_index(&repo, tree);
+    Ok(())
+}
+
 /// Bring version `id`'s files back into the folder as a new version: files it
 /// has are written, files the current version keeps and it lacks are removed
 /// (nothing else is touched). Changes not yet saved are saved first.
@@ -434,17 +495,7 @@ pub fn restore(folder: &Path, id: &str, label: &str) -> Result<Option<String>> {
     let target = repo.find_commit(gix::ObjectId::from_hex(id.as_bytes()).map_err(err)?).map_err(err)?;
     let want = tree_files(&repo, target.tree_id().map_err(err)?.detach())?;
     let have = head_tree(&repo).and_then(|t| tree_files(&repo, t).ok()).unwrap_or_default();
-    for path in have.keys().filter(|p| !want.contains_key(*p)) {
-        let _ = std::fs::remove_file(folder.join(path));
-    }
-    for (path, blob) in &want {
-        let to = folder.join(path);
-        if let Some(d) = to.parent() {
-            std::fs::create_dir_all(d).map_err(err)?;
-        }
-        let data = repo.find_object(*blob).map_err(err)?.detach().data;
-        std::fs::write(to, data).map_err(err)?;
-    }
+    put_files(&repo, folder, &have, &want)?;
     drop(target);
     drop(repo);
     commit_all(folder, &message(&format!("Restore the version from {label}"), "", &[(RESTORED_TRAILER, id)]))
@@ -494,6 +545,40 @@ mod tests {
             assert_eq!(String::from_utf8_lossy(&o.stdout), "", "git status");
         }
         let _ = second;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn switching_branches_saves_and_swaps_the_files() {
+        let dir = std::env::temp_dir().join(format!("ploceus-vcs-branch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (file, extra) = (dir.join("box.weave"), dir.join("lid.weave"));
+        std::fs::write(&file, "one").unwrap();
+        init(&dir, Some("Start the design")).unwrap();
+        let (on, all) = branches(&dir);
+        let first = on.unwrap();
+        assert_eq!(all, [first.clone()]);
+        // A second branch at the same version, then a change on the first that isn't saved.
+        let head = log(&dir, 1).unwrap()[0].id.clone();
+        std::fs::write(dir.join(".git/refs/heads/wide"), format!("{head}\n")).unwrap();
+        std::fs::write(&file, "two").unwrap();
+        std::fs::write(&extra, "lid").unwrap();
+        switch(&dir, "wide", Some(Path::new("box.weave"))).unwrap();
+        assert_eq!(branches(&dir), (Some("wide".into()), vec![first.clone(), "wide".into()]));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one");
+        assert!(!extra.exists() && changes(&dir).is_empty());
+        // A version saved here is this branch's alone, and going back brings the change back.
+        std::fs::write(&file, "three").unwrap();
+        commit_all(&dir, "Wider").unwrap().unwrap();
+        switch(&dir, &first, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "two");
+        assert!(extra.exists() && changes(&dir).is_empty());
+        assert_eq!(log(&dir, 9).unwrap()[0].summary, "Save changes before switching branch");
+        // Not to one without the design, or one that isn't there: nothing changes.
+        assert!(switch(&dir, "wide", Some(Path::new("lid.weave"))).is_err());
+        assert!(switch(&dir, "nope", None).is_err());
+        assert_eq!(branches(&dir).0, Some(first));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

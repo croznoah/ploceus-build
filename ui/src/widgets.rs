@@ -417,23 +417,6 @@ pub fn card_blur(painter: &Painter, rect: Rect, radius: f32, fill: Color32, bord
     painter.rect(rect, cr(radius), fill, border.map(|c| Stroke::new(1.0, c)).unwrap_or(Stroke::NONE), StrokeKind::Inside);
 }
 
-/// Inset of a panel floating over a stage's 3D view (Simulation, History).
-pub const FLOAT_GAP: f32 = 12.0;
-pub const FLOAT_RADIUS: f32 = 16.0;
-
-/// Where a floating side panel `width` wide sits in a stage `rect`.
-pub fn floating_rect(rect: Rect, width: f32) -> Rect {
-    Rect::from_min_max(pos2(rect.right() - FLOAT_GAP - width, rect.top() + FLOAT_GAP), rect.max - Vec2::splat(FLOAT_GAP))
-}
-
-/// A side panel floating over a 3D view: shadow, the view blurred behind a
-/// slightly translucent fill, and a hairline border. It also takes the pointer,
-/// so drags and scrolls over its empty parts don't reach the view under it.
-pub fn floating_panel(ui: &mut Ui, rect: Rect, t: &Theme, id_salt: &str) {
-    ui.interact(rect, ui.scope_id().with(id_salt), Sense::click_and_drag());
-    card_blur(ui.painter(), rect, FLOAT_RADIUS, t.bg.gamma_multiply(0.9), Some(t.line), &t.shadow(), 24.0);
-}
-
 pub fn cr(r: f32) -> CornerRadius {
     CornerRadius::same(r.round().clamp(0.0, 255.0) as u8)
 }

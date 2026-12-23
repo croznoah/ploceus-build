@@ -699,6 +699,11 @@ impl ChatState {
         self.designs.get_mut(&key.0).and_then(|d| d.threads.iter_mut().find(|t| t.id == key.1))
     }
 
+    /// An agent is working on `design`.
+    pub fn working_on(&self, design: u32) -> bool {
+        self.run.as_ref().is_some_and(|r| r.design == design)
+    }
+
     /// A design's chats changed: saved soon (the app writes them beside its file).
     pub fn mark_dirty(&mut self, design: u32) {
         self.dirty.insert(design);
@@ -1951,7 +1956,7 @@ fn md_text_at(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, text: &str, size: f32,
 /// `.md`: paragraphs, headings, lists, tables, code blocks, quotes and rules.
 /// Returns the height used.
 #[allow(clippy::too_many_arguments)]
-fn md(ui: &Ui, p: &Painter, pos: Pos2, w: f32, text: &str, size: f32, lh_em: f32, color: Color32) -> f32 {
+pub(crate) fn md(ui: &Ui, p: &Painter, pos: Pos2, w: f32, text: &str, size: f32, lh_em: f32, color: Color32) -> f32 {
     let t = theme(ui.ctx());
     let line_h = (size * lh_em).round();
     let paint = color != Color32::TRANSPARENT;
@@ -2177,7 +2182,7 @@ fn md_table(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, w: f32, align: &[Align2]
 }
 
 /// Height `md` would use, without painting.
-fn md_measure(ui: &Ui, w: f32, text: &str, size: f32, lh_em: f32) -> f32 {
+pub(crate) fn md_measure(ui: &Ui, w: f32, text: &str, size: f32, lh_em: f32) -> f32 {
     let p = ui.painter().clone().with_clip_rect(Rect::NOTHING);
     md(ui, &p, pos2(0.0, 0.0), w, text, size, lh_em, Color32::TRANSPARENT)
 }

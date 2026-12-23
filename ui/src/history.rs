@@ -1,12 +1,14 @@
 //! History stage tab: the design's versions, kept in git ([`crate::vcs`]).
 //!
 //! The 3D view is the Model tab's own (same camera, same render settings), with
-//! the versions in a panel floating on the right: newest first, grouped by day,
-//! each with who made it (and with which agent), its thumbnail, and a rail
-//! connecting the dots. Picking a version builds it (from git, unpacked in the
-//! user's cache) and shows it in the view under a bar: this version, the
-//! current design, or both overlaid, and Restore. Every git action is a button:
-//! save a version, restore one, start the history, open the folder.
+//! the versions in a panel at its right: newest first, grouped by day, each a
+//! card with its picture, beside a ruler whose marker points at the one picked.
+//! Picking a version builds it (from git, unpacked in the user's cache) and
+//! shows it in the view. The panel's foot says who made it (and with which
+//! agent) and what changed, and compares or restores it: a line over the view, dragged
+//! from side to side, has the version at its left and the current design at
+//! its right. Every git action is a button: save a version, restore one, start
+//! the history, open the folder.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,10 +20,10 @@ use crate::app::App;
 use crate::home::Thumb;
 use crate::data::ModelKind;
 use crate::icons;
-use crate::theme::{Theme, hex, sans};
+use crate::theme::{Theme, mono, sans};
 use crate::vcs::{self, Repo, Version};
 use crate::viewer::{Camera, RenderOpts, View};
-use crate::widgets::{self, MenuItem, SegOpt, cr, galley, galley_lh, put, theme};
+use crate::widgets::{self, MenuItem, Pill, cr, galley, galley_lh, put, theme};
 
 /// Bumped whenever a version is saved anywhere: every History reloads its log.
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -46,16 +48,25 @@ enum VBuild {
 pub struct HistoryState {
     /// The version previewed, by commit id (none: the current design).
     selected: Option<String>,
-    /// While previewing: 0 this version, 1 the current design, 2 both overlaid.
-    compare: usize,
-    /// The view drawing the current design over the version (Overlay).
-    ghost: View,
+    /// While previewing: the version and the current design are side by side.
+    compare: bool,
+    /// Where the line between them is, across the open part of the view (0..1), and when it came.
+    split: f32,
+    compare_at: f64,
+    /// The view drawing the version at the line's left.
+    before: View,
+    /// The version whose whole message the panel's foot shows.
+    expanded: Option<String>,
+    /// When it was opened: the list keeps the version's card in sight as it gets shorter.
+    expanded_at: f64,
+    /// When the commit id was copied.
+    copied_at: Option<f64>,
     cube_drag: Option<(Pos2, bool)>,
     tween: Option<(f64, Camera, Camera)>,
-    /// The version the preview bar shows (kept while it closes).
-    bar_for: Option<usize>,
     /// The version the open context menu is for, with its actions.
     menu_for: Option<(usize, Vec<Act>)>,
+    /// The branches the open branch menu lists.
+    menu_branches: Vec<String>,
     /// When the version list (re)mounted, for the rise animation.
     enter_at: f64,
     list_for: Option<u32>,
@@ -71,7 +82,10 @@ pub struct HistoryState {
     /// Files changed since the last version.
     changes: Vec<String>,
     /// A version to preview once the log is read (screenshot scenes): index and comparison.
-    pending: Option<(usize, usize)>,
+    pending: Option<(usize, bool)>,
+    /// The branch the design is on (none: on no branch), and every one there is.
+    branch: Option<String>,
+    branches: Vec<String>,
     /// The `origin` remote, and the address being typed to set it.
     origin: Option<String>,
     origin_edit: Option<String>,
@@ -97,14 +111,22 @@ enum Act {
     CopyId,
 }
 
-const PAD: [f32; 3] = [6.0, 10.0, 16.0]; // top, sides, bottom
+/// The panel's header, from its edges to what is in it, and the list's foot.
+const HEAD: f32 = 58.0;
+const PAD: f32 = 24.0;
+/// From the panel's left edge to the ruler's right end, and to the cards; and the cards to its right edge.
+const RAIL: f32 = 35.0;
+const CARDS: f32 = 46.0;
+const CARDS_R: f32 = 18.0;
+/// Between two of the ruler's lines.
+const TICK: f32 = 12.0;
 const HEAD_LH: f32 = 18.0;
-const LINE: f32 = 13.5 * 1.4;
+const LINE: f32 = 20.0;
 /// Versions shown at most, and how many of the newest get built for thumbnails.
 const MAX_VERSIONS: usize = 200;
 const BUILD_AHEAD: usize = 24;
 /// Height version thumbnails are rendered at, in points.
-const THUMB_PT: f32 = 64.0;
+const THUMB_PT: f32 = 84.0;
 
 /// Old versions built at once: a few, leaving cores for the app and the agent.
 fn parallel_builds() -> usize {
@@ -136,18 +158,21 @@ fn load_cached(st: &mut HistoryState, entry: &Path, theme: Color32, ctx: &egui::
     }
 }
 
-struct Laid {
-    top: f32,
-    h: f32,
-    headline: std::sync::Arc<egui::Galley>,
-    linked: bool,
+pub fn end_preview(app: &mut App) {
+    let st = &mut app.editor.history;
+    st.selected = None;
+    st.expanded = None;
 }
 
-const GHOST: Color32 = hex(0x609aff);
-const COMPARE: [&str; 3] = ["This version", "Current", "Overlay"];
-
-pub fn end_preview(app: &mut App) {
-    app.editor.history.selected = None;
+/// Compare version `i` with the current design; of the newest, which is the current design
+/// (unless there are unsaved changes), the one before it.
+fn compare(st: &mut HistoryState, i: usize, now: f64) {
+    let i = if i == 0 && st.changes.is_empty() { 1 } else { i };
+    let Some(v) = st.log.get(i) else { return };
+    st.selected = Some(v.id.clone());
+    st.compare = true;
+    st.split = 0.5;
+    st.compare_at = now;
 }
 
 /// Open the origin's address form with `text` typed (screenshot scenes).
@@ -156,7 +181,7 @@ pub fn edit_origin(app: &mut App, text: &str) {
 }
 
 /// Preview the `i`th version (screenshot scenes), when the design has that many.
-pub fn preview(app: &mut App, _id: u32, i: usize, compare: usize) {
+pub fn preview(app: &mut App, i: usize, compare: bool) {
     app.editor.history.pending = Some((i, compare));
 }
 
@@ -194,6 +219,7 @@ fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64) {
     if repo == Repo::Own {
         st.log = vcs::log(folder, MAX_VERSIONS).unwrap_or_default();
         st.origin = vcs::origin(folder);
+        (st.branch, st.branches) = vcs::branches(folder);
         st.changes = vcs::changes(folder);
         if st.me.is_none() {
             st.me = Some(vcs::identity(folder));
@@ -206,7 +232,9 @@ fn refresh(st: &mut HistoryState, folder: Option<&Path>, now: f64) {
     st.repo = Some(repo);
     if let Some((i, cmp)) = st.pending.take_if(|_| !st.log.is_empty()) {
         st.selected = st.log.get(i).map(|v| v.id.clone());
-        st.compare = cmp;
+        if cmp {
+            compare(st, i, now);
+        }
     }
     if st.selected.as_ref().is_some_and(|s| !st.log.iter().any(|v| &v.id == s)) {
         st.selected = None;
@@ -307,10 +335,10 @@ fn clock(unix: i64) -> String {
     format!("{h12}:{:02} {ampm}", t.minute)
 }
 
-const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-/// "Today", "Yesterday", or "Wednesday, December 16" (with the year when it isn't this one).
+/// "Today", "Yesterday", or "Wednesday, Dec 16" (with the year when it isn't this one).
 fn day(unix: i64) -> String {
     let now = crate::agent::Local::at(crate::agent::unix_now());
     let t = crate::agent::Local::at(unix);
@@ -334,11 +362,32 @@ fn initials(name: &str) -> String {
     a + &words.next().unwrap_or_default()
 }
 
-/// A steady colour per person.
-fn person_color(email: &str) -> Color32 {
-    let h = email.bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
-    const C: [u32; 8] = [0x4a6fa1, 0x7a5aa6, 0x2f8f83, 0xb0603a, 0x8a6d1f, 0xa84d6b, 0x3f7fbf, 0x5b8a3a];
-    hex(C[(h % 8) as usize])
+/// When a version was made, short: "12:40 PM", after its day unless that is today.
+fn when(v: &Version) -> String {
+    let d = day(v.time);
+    match d.as_str() {
+        "Today" => clock(v.time),
+        // ("Monday, Dec 21": the date says which Monday.)
+        d => format!("{}, {}", d.split(", ").last().unwrap_or(d), clock(v.time)),
+    }
+}
+
+/// The start of what the agent said about a version, as plain words: its first
+/// paragraph, without Markdown's marks.
+fn gist(body: &str) -> String {
+    let para = body.split("\n\n").map(str::trim).find(|b| !b.is_empty() && !b.starts_with(['#', '|', '-', '>', '`']) && !b.starts_with("* ")).unwrap_or("");
+    let mut out = String::new();
+    let mut rest = para;
+    // `[words](address)` keeps its words.
+    while let Some(i) = rest.find('[') {
+        let link = rest[i..].find("](").and_then(|m| rest[i + m..].find(')').map(|e| (i + m, i + m + e)));
+        let Some((m, e)) = link else { break };
+        out += &rest[..i];
+        out += &rest[i + 1..m];
+        rest = &rest[e + 1..];
+    }
+    out += rest;
+    out.replace("**", "").replace('`', "").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Open a folder or an address with the system's handler.
@@ -370,34 +419,41 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         load_cached(&mut app.editor.history, &entry, project.theme, ui.ctx());
         pump_builds(&mut app.editor.history, &entry, ui.ctx());
     }
-    let width = 372f32.min(rect.width() * 0.42).round();
-    let panel = widgets::floating_rect(rect, width);
-    let free = Rect::from_min_max(rect.min, pos2(panel.left() - widgets::FLOAT_GAP, rect.bottom()));
+    let width = (rect.width() * 0.42).clamp(300.0, 400.0).round();
+    let panel = rect.with_min_x(rect.right() - width);
+    let free = rect.with_max_x(panel.left());
 
-    // Keys while previewing: Escape ends it, the arrows flip what is compared.
+    // Keys while previewing: Escape goes a step back, the arrows move the line.
     let st = &mut app.editor.history;
     let mut selected = st.selected.as_ref().and_then(|s| st.log.iter().position(|v| &v.id == s));
     let idle = app.menu.is_none() && app.settings.is_none() && ui.ctx().memory(|m| m.focused().is_none());
     if selected.is_some() && idle {
         let (esc, l, r) = ui.input(|i| (i.key_pressed(Key::Escape), i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight)));
         if esc {
-            st.selected = None;
-            selected = None;
+            if st.expanded.take().is_some() {
+                // (Its message is folded again.)
+            } else if st.compare {
+                st.compare = false;
+            } else {
+                st.selected = None;
+                selected = None;
+            }
         } else if l || r {
-            st.compare = (st.compare + if r { 1 } else { 2 }) % 3;
+            st.split = (st.split + if r { 0.04 } else { -0.04 }).clamp(0.0, 1.0);
         }
     }
     if selected.is_none() {
-        st.compare = 0;
+        st.compare = false;
     }
-    let compare = st.compare;
+    let comparing = st.compare;
     // What the view shows: the version (once built), or the current design.
     let version_kind = selected.and_then(|i| ready(st, &st.log[i].id));
-    let kind = match (selected, compare) {
-        (Some(_), 0 | 2) => version_kind.unwrap_or(ModelKind::Empty),
-        _ => project.model,
-    };
-    let ghost = selected.is_some() && compare == 2 && version_kind.is_some();
+    let kind = if selected.is_some() && !comparing { version_kind.unwrap_or(ModelKind::Empty) } else { project.model };
+    // Where the line is: it comes in from the left, and stops with its circle inside the view.
+    let line_x = comparing.then(|| {
+        let k = motion::keyframe(ui, st.compare_at, 0.5, motion::ease);
+        (free.left() + free.width() * st.split * k).clamp(free.left() + KNOB, (free.right() - KNOB).max(free.left() + KNOB))
+    });
 
     // ---- the 3D view: the Model tab's own view and camera, drawn the same way.
     let bed = crate::model_view::bed3(&project);
@@ -457,28 +513,30 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let shift = -(rect.right() - free.right()) / 2.0 * k;
         view.cam.pan(shift, 0.0, rect.height());
         let o = RenderOpts { background: Some(t.viewer), grid: project.bed, dark: t.dark, edges: app.editor.edges, bed, ..Default::default() };
-        view.show(ui, renderer, &rs, rect, &resp, kind, project.theme, o);
-        // Overlay: the current design drawn over the version as a blue ghost.
-        if ghost {
-            let names: Vec<&'static str> = renderer.parts_info(&rs.device, project.model, project.theme).iter().map(|p| p.0).collect();
-            st.ghost.cam = view.cam;
-            st.ghost.fitted = true;
-            st.ghost.backdrop = false;
-            let og = RenderOpts {
-                dark: t.dark,
-                tints: names.iter().map(|n| (*n, GHOST, 0.6)).collect(),
-                opacity: names.iter().map(|n| (*n, 0.45)).collect(),
-                bed,
-                ..Default::default()
-            };
-            let none = ui.interact(Rect::NOTHING, ui.scope_id().with("history-ghost"), Sense::hover());
-            st.ghost.show(ui, renderer, &rs, rect, &none, project.model, project.theme, og);
+        view.show(ui, renderer, &rs, rect, &resp, kind, project.theme, o.clone());
+        // Compared: the version, seen the same way, over the view left of the line.
+        if let Some(x) = line_x {
+            let left = rect.with_max_x(x);
+            let mut bui = widgets::child(ui, rect, "history-before");
+            bui.set_clip_rect(left.intersect(ui.clip_rect()));
+            if let Some(k) = version_kind {
+                st.before.cam = view.cam;
+                st.before.fitted = true;
+                st.before.backdrop = false;
+                let none = bui.interact(Rect::NOTHING, bui.scope_id().with("history-before"), Sense::hover());
+                st.before.show(&mut bui, renderer, &rs, rect, &none, k, project.theme, o);
+            } else {
+                bui.painter().rect_filled(left, 0.0, t.viewer);
+            }
         }
         view.cam.pan(-shift, 0.0, rect.height());
         // `.canvas { animation: fade 0.5s }` as the tab opens.
         let fade = widgets::play(ui.ctx(), app.editor.mounted_at, 0.0, 0.5, widgets::ease);
         if fade < 1.0 {
             ui.painter().rect_filled(rect, 0.0, t.bg.gamma_multiply(1.0 - fade));
+        }
+        if let Some(x) = line_x {
+            divider(app, ui, free, x, selected, &t);
         }
         // View cube, top right of the open part of the view.
         let view = app.editor.model.views.entry(project.id).or_default();
@@ -491,7 +549,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     // A version still building (or that failed) says so in the middle of the view.
-    if let Some(i) = selected.filter(|_| compare != 1) {
+    if let Some(i) = selected {
         let st = &app.editor.history;
         let note = match st.builds.get(&st.log[i].id) {
             Some(VBuild::Failed(e)) => Some(format!("Couldn't build this version: {e}.")),
@@ -500,91 +558,316 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             _ => Some("Building this version…".to_string()),
         };
         if let Some(note) = note {
-            widgets::text(ui, ui.painter(), free.center(), Align2::CENTER_CENTER, &note, sans(13.0, 520), t.muted);
+            let side = line_x.map_or(free, |x| free.with_max_x(x - KNOB)).shrink2(vec2(16.0, 0.0));
+            let g = galley_lh(ui, &note, sans(13.0, 520), t.muted, side.width().max(60.0), 19.0, 6);
+            if side.width() >= 110.0 {
+                put(ui.painter(), side.center(), Align2::CENTER_CENTER, g);
+            }
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
         }
     }
 
     // ---- preview bar, floating at the bottom of the view
-    preview_bar(app, ui, free, selected, &t);
 
-    // ---- the versions, in the floating panel
+    // ---- the versions, in the panel
     let mut pui = widgets::child(ui, panel, "history-panel");
-    widgets::floating_panel(&mut pui, panel, &t, "history-panel-card");
-    let inner = panel.shrink(1.0);
-    let head = Rect::from_min_size(inner.min, vec2(inner.width(), 54.0));
+    // (It takes the pointer, so drags and scrolls on it don't reach the view.)
+    pui.interact(panel, pui.scope_id().with("history-panel-bg"), Sense::click_and_drag());
     let p = pui.painter().clone();
-    widgets::text(&pui, &p, pos2(head.left() + 18.0, head.center().y), Align2::LEFT_CENTER, "History", sans(15.0, 650), t.text);
-    let mut body = Rect::from_min_max(pos2(inner.left(), head.bottom() + 1.0), inner.max - vec2(0.0, 6.0));
-    if app.editor.history.repo == Some(Repo::Own) {
-        origin_button(app, &mut pui, head, &t);
-        if app.editor.history.origin_edit.is_some() {
-            body.min.y = origin_form(app, &mut pui, body, &t);
-        }
+    p.rect_filled(panel, 0.0, t.bg);
+    p.vline(panel.left() + 0.5, panel.y_range(), Stroke::new(1.0, t.line));
+    let st = &app.editor.history;
+    let own = st.repo == Some(Repo::Own);
+    let versions = own && !st.log.is_empty();
+    let head = Rect::from_min_size(panel.min, vec2(panel.width(), HEAD));
+    header(app, &mut pui, head, own, &t);
+    let mut body = Rect::from_min_max(pos2(panel.left() + 1.0, head.bottom()), panel.max);
+    if versions {
+        body.max.y = foot(app, &mut pui, body, selected.unwrap_or(0), &t);
     }
-    widgets::hline(&p, inner.left(), inner.right(), head.bottom() + 0.5, t.line);
+    if own && app.editor.history.origin_edit.is_some() {
+        body.min.y = origin_form(app, &mut pui, body, &t);
+    }
     versions_list(app, &mut pui, body);
 }
 
-/// The header's right side: "Add origin" when the design isn't shared anywhere
-/// yet; else the origin's address, with a menu to change, copy or remove it.
-fn origin_button(app: &mut App, ui: &mut Ui, head: Rect, t: &Theme) {
-    let st = &app.editor.history;
-    let h = 30.0;
-    let font = sans(12.5, 560);
-    let pill = match &st.origin {
-        Some(url) => {
-            let label = vcs::origin_label(url);
-            let max = head.width() - 18.0 - 110.0;
-            let label = widgets::galley_elide(ui, &label, font.clone(), t.text, max - 50.0).text().to_string();
-            widgets::Pill::new(Box::leak(label.into_boxed_str())).icon(icons::GLOBE).icon_right(icons::CHEVRON_DOWN).height(h).pad(11.0).font(font).icon_size(13.0)
+/// The circle on the line between the versions compared.
+const KNOB: f32 = 21.0;
+
+/// The line between the versions compared, at `x`: drag it (or its circle) to show more of
+/// one or the other. Each side is named at the foot of the view.
+fn divider(app: &mut App, ui: &mut Ui, free: Rect, x: f32, selected: Option<usize>, t: &Theme) {
+    let st = &mut app.editor.history;
+    let id = ui.scope_id().with("history-line");
+    let grab = Rect::from_center_size(pos2(x, free.center().y), vec2(2.0 * KNOB, free.height()));
+    let resp = ui.interact(grab, id, Sense::click_and_drag()).on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal);
+    if resp.dragged()
+        && let Some(at) = resp.interact_pointer_pos()
+    {
+        st.compare_at = f64::NEG_INFINITY;
+        // (The line stays where in the circle it was taken.)
+        let off = ui.input(|i| i.pointer.press_origin()).filter(|_| resp.drag_started()).map(|o| o.x - x);
+        let off = ui.data_mut(|d| {
+            let o = d.get_temp_mut_or(id, 0.0f32);
+            *o = off.unwrap_or(*o);
+            *o
+        });
+        st.split = ((at.x - off - free.left()) / free.width()).clamp(0.0, 1.0);
+        ui.ctx().request_repaint();
+    }
+    if resp.double_clicked() {
+        st.split = 0.5;
+    }
+    let p = ui.painter().with_clip_rect(free.intersect(ui.clip_rect()));
+    let lit = widgets::anim_with(ui, id.with("lit"), resp.hovered() || resp.dragged(), 0.16, widgets::css_ease);
+
+    // Which side is which, while there is room for its name.
+    let left = selected.and_then(|i| st.log.get(i)).map(when).unwrap_or_default();
+    for (label, side) in [(left.as_str(), free.with_max_x(x)), ("Current", free.with_min_x(x))] {
+        let g = galley(ui, label, sans(12.5, 600), t.text);
+        let size = vec2(g.size().x + 24.0, 30.0);
+        let k = ((side.width() - KNOB - size.x - 24.0) / 24.0).clamp(0.0, 1.0);
+        if k <= 0.0 {
+            continue;
         }
-        None => widgets::Pill::new("Add origin").icon(icons::PLUS).height(h).pad(11.0).font(font).icon_size(13.0),
-    };
-    let w = pill.width(ui);
-    let r = Rect::from_min_size(pos2(head.right() - 14.0 - w, head.center().y - h / 2.0), vec2(w, h));
+        let cx = if side.left() == x { side.right() - 16.0 - size.x / 2.0 } else { side.left() + 16.0 + size.x / 2.0 };
+        let r = Rect::from_center_size(pos2(cx, free.bottom() - 16.0 - size.y / 2.0), size);
+        let mut lp = p.clone();
+        lp.multiply_opacity(k);
+        widgets::card(&lp, r, size.y / 2.0, t.raised, Some(t.line), &t.shadow_sm());
+        put(&lp, r.center(), Align2::CENTER_CENTER, g);
+    }
+
+    // White in both themes, with a soft edge that keeps it clear of a light view.
+    let line = Rect::from_center_size(pos2(x, free.center().y), vec2(3.0, free.height()));
+    for (grow, a) in [(3.0, 10), (2.0, 14), (1.0, 26)] {
+        p.rect_filled(line.expand2(vec2(grow, 0.0)), 0.0, Color32::from_black_alpha(a));
+    }
+    p.rect_filled(line, 0.0, Color32::WHITE);
+    let c = pos2(x, free.center().y);
+    let r = KNOB - 2.0 + lit;
+    let knob = Rect::from_center_size(c, egui::Vec2::splat(2.0 * r));
+    widgets::shadows(&p, knob, cr(r), &t.shadow());
+    p.circle(c, r, Color32::WHITE, Stroke::new(1.0, Color32::from_black_alpha(26)));
+    icons::paint(&p, icons::CHEVRONS_LEFT_RIGHT, c, 19.0, Color32::from_rgb(0x16, 0x17, 0x18));
+}
+
+/// The panel's title, and the branch with its menu.
+fn header(app: &mut App, ui: &mut Ui, head: Rect, own: bool, t: &Theme) {
+    let cy = head.center().y + 2.0;
+    let p = ui.painter().clone();
+    let title = widgets::text(ui, &p, pos2(head.left() + PAD, cy), Align2::LEFT_CENTER, "Version history", sans(17.0, 650), t.text);
+    if own {
+        branch_menu(app, ui, pos2(head.right() - CARDS_R, cy), head.right() - CARDS_R - title.right() - 14.0, t);
+    }
+}
+
+/// The branch the design is on, right-aligned at `at` and at most `room` wide. Its menu has the
+/// others, and where the design is shared.
+fn branch_menu(app: &mut App, ui: &mut Ui, at: Pos2, room: f32, t: &Theme) {
+    const KEY: &str = "history-branch";
+    let st = &app.editor.history;
+    let font = sans(13.0, 560);
+    let name = st.branch.clone().unwrap_or_else(|| "No branch".into());
+    let label = widgets::galley_elide(ui, &name, font.clone(), t.text, (room - 24.0 - 14.0 - 14.0 - 14.0).max(24.0));
+    // (The galley's own text is the whole name: what shows of it is its glyphs.)
+    let label: String = label.rows.iter().flat_map(|r| r.glyphs.iter().map(|g| g.chr)).collect();
+    let pill = Pill::new(&label).icon(icons::GIT_BRANCH).icon_right(icons::CHEVRON_DOWN).height(32.0).pad(12.0).font(font).icon_size(14.0);
+    let r = Align2::RIGHT_CENTER.anchor_size(at, vec2(pill.width(ui), 32.0));
     let tip = match &st.origin {
-        Some(url) => format!("origin: {url}"),
-        None => "Set where this design is shared: a git repository on GitHub or any other host".into(),
+        Some(url) => format!("Branch {name}, shared at {}", vcs::origin_label(url)),
+        None => format!("Branch {name}"),
     };
-    let resp = pill.show_in(ui, r).on_hover_text(tip);
-    if resp.clicked() {
-        if st.origin.is_some() {
-            let items = vec![
-                MenuItem::new(icons::PENCIL, "Change origin"),
+    let branches = st.branches.clone();
+    if pill.show_in(ui, r).on_hover_text(tip).clicked() {
+        // (Not under an agent's hands: it would find other files than it left.)
+        let busy = app.active.is_some_and(|d| app.editor.chat.working_on(d));
+        let mut items: Vec<MenuItem> =
+            branches.iter().map(|b| MenuItem::new(icons::GIT_BRANCH, b).checked(st.branch.as_ref() == Some(b)).disabled(busy && st.branch.as_ref() != Some(b))).collect();
+        if !items.is_empty() {
+            items.push(MenuItem::Sep);
+        }
+        match &st.origin {
+            Some(url) => items.extend([
+                MenuItem::new(icons::PENCIL, "Change origin").note(vcs::origin_label(url)),
                 MenuItem::new(icons::COPY, "Copy address"),
                 MenuItem::new(icons::EXTERNAL_LINK, "Open in browser"),
                 MenuItem::new(icons::TRASH2, "Remove origin").danger(),
-            ];
-            app.open_custom_menu(ui.ctx(), "history-origin", items, r.left_bottom() + vec2(0.0, 6.0), false);
+            ]),
+            None => items.push(MenuItem::new(icons::GLOBE, "Add origin")),
+        }
+        app.open_custom_menu(ui.ctx(), KEY, items, r.right_bottom() + vec2(0.0, 6.0), true);
+        app.editor.history.menu_branches = branches;
+    }
+    let Some(k) = app.take_pick(KEY) else { return };
+    let st = &mut app.editor.history;
+    let Some(folder) = st.folder.clone() else { return };
+    // (By the names the menu showed: the list may have been read again since.)
+    let names = std::mem::take(&mut st.menu_branches);
+    if let Some(b) = names.get(k) {
+        if st.branch.as_ref() != Some(b) {
+            switch_branch(app, &folder, b);
+        }
+        return;
+    }
+    let k = k - names.len() - usize::from(!names.is_empty());
+    match (st.origin.clone(), k) {
+        (Some(url), 0) => st.origin_edit = Some(url),
+        (Some(url), 1) => ui.ctx().copy_text(url),
+        (Some(url), 2) => open_external(&format!("https://{}", vcs::origin_label(&url))),
+        (Some(_), _) => match vcs::set_origin(&folder, None) {
+            Ok(()) => bump(),
+            Err(e) => app.notify(format!("Couldn't remove the origin: {e}")),
+        },
+        (None, _) => st.origin_edit = Some(String::new()),
+    }
+}
+
+/// Put the design on `branch`: its files become that branch's.
+fn switch_branch(app: &mut App, folder: &Path, branch: &str) {
+    let entry = app.current().and_then(|p| p.file.clone());
+    let rel = entry.as_deref().and_then(|f| f.strip_prefix(folder).ok()).map(Path::to_path_buf);
+    match vcs::switch(folder, branch, rel.as_deref()) {
+        Ok(()) => {
+            end_preview(app);
+            bump();
+            // The open files are read again at once.
+            for d in app.docs.values_mut() {
+                d.touch();
+            }
+        }
+        Err(e) => app.notify(format!("Couldn't switch to {branch}: {e}")),
+    }
+}
+
+/// The panel's foot, about version `i`: who made it, its id, what changed, and what can be
+/// done with it. Returns its top.
+fn foot(app: &mut App, ui: &mut Ui, body: Rect, i: usize, t: &Theme) -> f32 {
+    let now = widgets::now(ui);
+    let st = &mut app.editor.history;
+    let Some(v) = st.log.get(i).cloned() else { return body.bottom() };
+    let (x0, x1) = (body.left() + PAD - 1.0, body.right() - PAD);
+    let w = x1 - x0;
+    let newest = i == 0 && st.changes.is_empty();
+    // What was done: the start of the message (none in a short window, which keeps its room for
+    // the list), and all of it once opened, scrolled when it is long.
+    let text = if body.height() < 460.0 { String::new() } else { gist(&v.body) };
+    let about = (!text.is_empty()).then(|| galley_lh(ui, &text, sans(13.5, 450), t.text2, w, 21.0, 3));
+    let more = about.as_ref().map_or(!v.body.trim().is_empty(), |g| g.elided || v.body.trim().contains("\n\n"));
+    let open = more && st.expanded.as_ref() == Some(&v.id);
+    let k = widgets::tween(ui.ctx(), ui.scope_id().with(("history-more", &v.id)), if open { 1.0 } else { 0.0 }, 0.3, widgets::ease);
+    let short_h = about.as_ref().map_or(0.0, |g| g.size().y);
+    let full_h = if k > 0.0 { crate::chat::md_measure(ui, w - 6.0, &v.body, 13.5, 21.0 / 13.5) } else { 0.0 };
+    let fixed = 18.0 + 30.0 + 14.0 + if more { 26.0 } else { 0.0 } + 16.0 + 40.0 + 20.0;
+    // (The list keeps room for a card.)
+    let long_h = full_h.min(body.height() - fixed - 160.0).max(short_h);
+    let text_h = short_h + (long_h - short_h) * k;
+    let h = fixed + text_h - if text_h == 0.0 && !more { 14.0 } else { 0.0 };
+    let top = body.bottom() - h;
+    let p = ui.painter().clone();
+    widgets::hline(&p, body.left(), body.right(), top + 0.5, t.line);
+
+    // Who: their initials, their name, and the agent; the commit's id at the right.
+    let cy = top + 18.0 + 15.0;
+    p.circle_filled(pos2(x0 + 13.0, cy), 13.0, t.bg2);
+    put(&p, pos2(x0 + 13.0, cy), Align2::CENTER_CENTER, galley(ui, initials(&v.author), sans(10.5, 700), t.text));
+    let copied = st.copied_at.is_some_and(|at| now - at < 1.6);
+    if copied {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
+    }
+    let short = galley(ui, &v.id[..v.id.len().min(7)], mono(12.5, 500), t.text2);
+    let chip = Rect::from_min_max(pos2(x1 - short.size().x - 12.0 - 8.0 - 14.0 - 12.0, cy - 15.0), pos2(x1, cy + 15.0));
+    let resp = widgets::click_area(ui, chip, "history-id").on_hover_text("Copy the commit id");
+    p.rect_filled(chip, cr(15.0), widgets::lerp_color(t.bg2, t.bg3, widgets::hover(ui, &resp)));
+    put(&p, pos2(chip.left() + 12.0, cy), Align2::LEFT_CENTER, short);
+    icons::paint(&p, if copied { icons::CHECK } else { icons::COPY }, pos2(chip.right() - 12.0 - 7.0, cy), 14.0, t.text2);
+    if resp.clicked() {
+        ui.ctx().copy_text(v.id.clone());
+        st.copied_at = Some(now);
+    }
+    let you = st.me.as_ref().is_some_and(|m| !m.1.is_empty() && m.1 == v.email);
+    let mut job = egui::text::LayoutJob::default();
+    job.append(if you { "You" } else { &v.author }, 0.0, egui::TextFormat::simple(sans(13.5, 620), t.text));
+    if let Some(a) = &v.agent {
+        job.append(&format!("with {}", agent_name(a)), 6.0, egui::TextFormat::simple(sans(13.5, 480), t.muted));
+    }
+    job.wrap = egui::text::TextWrapping::truncate_at_width((chip.left() - 10.0 - (x0 + 34.0)).max(20.0));
+    let g = ui.fonts_mut(|f| f.layout_job(job));
+    put(&p, pos2(x0 + 34.0, cy), Align2::LEFT_CENTER, g);
+    let mut y = top + 18.0 + 30.0;
+    if text_h > 0.0 || more {
+        y += 14.0;
+    }
+    let area = Rect::from_min_size(pos2(x0, y), vec2(w, text_h));
+    if k > 0.0 {
+        let mut mui = widgets::child(ui, area.with_max_x(x1 + 12.0), "history-message");
+        mui.set_clip_rect(mui.max_rect().intersect(ui.clip_rect()));
+        egui::ScrollArea::vertical().id_salt(("history-message", &v.id)).auto_shrink([false, false]).show(&mut mui, |ui| {
+            let at = ui.max_rect().min;
+            let p = ui.painter().clone();
+            crate::chat::md(ui, &p, at, w - 6.0, &v.body, 13.5, 21.0 / 13.5, t.text2);
+            ui.allocate_rect(Rect::from_min_size(at, vec2(w, full_h)), Sense::hover());
+        });
+    } else if let Some(g) = about {
+        put(&p, area.min, Align2::LEFT_TOP, g);
+    }
+    y += text_h;
+    if more {
+        let g = galley(ui, if open { "Show less" } else { "Read more" }, sans(13.5, 600), t.text);
+        let r = Rect::from_min_size(pos2(x0, y + 5.0), vec2(g.size().x, 21.0));
+        let resp = widgets::click_area(ui, r.expand2(vec2(6.0, 3.0)), "history-read-more");
+        put(&p, r.left_center(), Align2::LEFT_CENTER, g);
+        if widgets::hover(ui, &resp) > 0.0 {
+            p.hline(r.x_range(), r.bottom() - 1.0, Stroke::new(1.0, t.text.gamma_multiply(widgets::hover(ui, &resp))));
+        }
+        if resp.clicked() {
+            st.expanded = (!open).then(|| v.id.clone());
+            st.expanded_at = now;
+        }
+        y += 26.0;
+    }
+
+    // Compare and Restore, sharing the row.
+    y += 16.0;
+    let half = (w - 10.0) / 2.0;
+    let font = sans(14.0, 600);
+    let comparing = st.compare;
+    let first = if comparing { Pill::new("Done").icon(icons::CHECK) } else { Pill::new("Compare").icon(icons::SQUARE_SPLIT) };
+    let first = first.enabled(comparing || !newest || st.log.len() > 1).height(40.0).font(font.clone()).icon_size(16.0);
+    let first = first.show_in(ui, Rect::from_min_size(pos2(x0, y), vec2(half, 40.0)));
+    let first = first.on_hover_text(if comparing { "Stop comparing" } else if newest { "Compare the version before with the current design" } else { "Compare this version with the current design" });
+    let second = Pill::new("Restore").primary().icon(icons::ROTATE_CCW).enabled(!newest).height(40.0).font(font).icon_size(16.0);
+    let second = second.show_in(ui, Rect::from_min_size(pos2(x0 + half + 10.0, y), vec2(half, 40.0)));
+    let second = second.on_hover_text(if newest { "This is the current design" } else { "Bring this version's files back, as a new version" });
+    if first.clicked() {
+        if comparing {
+            st.compare = false;
         } else {
-            app.editor.history.origin_edit = Some(String::new());
+            compare(st, i, now);
         }
     }
-    if let Some(k) = app.take_pick("history-origin") {
-        let st = &mut app.editor.history;
-        let (Some(folder), Some(url)) = (st.folder.clone(), st.origin.clone()) else { return };
-        match k {
-            0 => st.origin_edit = Some(url),
-            1 => ui.ctx().copy_text(url),
-            2 => {
-                open_external(&format!("https://{}", vcs::origin_label(&url)));
-            }
-            3 => match vcs::set_origin(&folder, None) {
-                Ok(()) => bump(),
-                Err(e) => app.notify(format!("Couldn't remove the origin: {e}")),
-            },
-            _ => {}
-        }
+    if second.clicked() && !newest {
+        restore_version(app, &v);
+    }
+    top
+}
+
+/// Show the chat version `v` was made in.
+fn show_chat(app: &mut App, v: &Version) {
+    let Some(id) = app.active else { return };
+    if chat_of(v).is_some_and(|thread| app.editor.chat.open_thread(id, thread)) {
+        app.editor.side_open = true;
+    } else {
+        app.notify("That chat isn't on this computer.".into());
     }
 }
 
 /// Typing the origin's address, under the header: the field, Save and Cancel.
 /// Returns where the list starts.
 fn origin_form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
-    let top = body.top() + 12.0;
-    let x0 = body.left() + 16.0;
-    let w = body.width() - 32.0;
+    let top = body.top() + 4.0;
+    let x0 = body.left() + PAD - 1.0;
+    let w = body.right() - CARDS_R - x0;
     widgets::text(ui, ui.painter(), pos2(x0, top + 8.0), Align2::LEFT_CENTER, "Repository address", sans(12.0, 600), t.text2);
     let field = Rect::from_min_size(pos2(x0, top + 22.0), vec2(w, 34.0));
     ui.painter().rect(field, cr(10.0), t.bg, Stroke::new(1.0, t.line2), StrokeKind::Inside);
@@ -616,6 +899,7 @@ fn origin_form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
     let cancelled = cancel.show_in(ui, Rect::from_min_size(pos2(x0 + w - sw - 8.0 - cw, by), vec2(cw, 30.0))).clicked();
     let bottom = by + 30.0 + 14.0;
     widgets::hline(ui.painter(), body.left(), body.right(), bottom - 0.5, t.line);
+    let bottom = bottom + 14.0;
     let st = &mut app.editor.history;
     if cancelled || esc {
         st.origin_edit = None;
@@ -634,84 +918,11 @@ fn origin_form(app: &mut App, ui: &mut Ui, body: Rect, t: &Theme) -> f32 {
     bottom
 }
 
-/// The bar over the view while a version is previewed: what is shown, the
-/// A/B/overlay switch, Restore and close. It floats at the bottom of the view,
-/// rising and fading in, and back out when the preview ends.
-fn preview_bar(app: &mut App, ui: &mut Ui, free: Rect, selected: Option<usize>, t: &Theme) {
-    let st = &mut app.editor.history;
-    if selected.is_some() {
-        st.bar_for = selected;
-    }
-    let Some(k) = widgets::transition(ui.ctx(), ui.scope_id().with("history-bar"), selected.is_some(), 0.3, widgets::ease) else {
-        st.bar_for = None;
-        return;
-    };
-    let Some(v) = st.bar_for.and_then(|i| st.log.get(i)).cloned() else { return };
-    let mut compare = st.compare;
-
-    let font = sans(13.0, 500);
-    let bold = sans(13.0, 650);
-    // Overlay names only the version: the swatch after it names the ghost.
-    let lead = ["Previewing", "Current design vs.", ""][compare];
-    let d = day(v.time);
-    let d = d.split(',').next().unwrap_or(&d).to_string();
-    let time = clock(v.time);
-    let when = if (d == "Today" || d == "Yesterday") && !lead.is_empty() { format!("{} {time}", d.to_lowercase()) } else { format!("{d} {time}") };
-    let seg_font = sans(12.5, 560);
-    let seg_w: f32 = COMPARE.iter().map(|l| widgets::text_width(ui, l, seg_font.clone()) + 22.0).sum::<f32>() + 6.0;
-    let restore = widgets::Pill::new("Restore").primary().icon(icons::ROTATE_CCW).height(30.0).pad(13.0).font(sans(12.5, 600)).icon_size(13.0);
-    let restore_w = restore.width(ui);
-    let legend_w = if compare == 2 { 10.0 + 18.0 + widgets::text_width(ui, "Current design", sans(12.0, 510)) } else { 0.0 };
-    let fixed = 16.0 + 15.0 + 9.0 + 6.0 + 14.0 + seg_w + 8.0 + restore_w + 7.0 + legend_w;
-    let room = free.width() - 32.0;
-    let text_w = widgets::text_width(ui, lead, font.clone()) + 4.0 + widgets::text_width(ui, &when, bold.clone()) + 6.0;
-    let text_w = text_w.min((room - fixed).max(60.0));
-    let w = (fixed + text_w).min(room);
-    let h = 44.0;
-    let dy = 10.0 * (1.0 - k);
-    let bar = Rect::from_center_size(pos2(free.center().x, free.bottom() - 20.0 - h / 2.0 + dy), vec2(w, h));
-
-    let mut bui = widgets::child(ui, bar.expand(24.0), "history-bar-ui");
-    bui.multiply_opacity(k);
-    bui.interact(bar, bui.scope_id().with("bar-bg"), Sense::click_and_drag());
-    let p = bui.painter().clone();
-    widgets::card_blur(&p, bar, h / 2.0, t.bg.gamma_multiply(0.9), Some(t.line), &t.shadow(), 24.0);
-    let mut x = bar.left() + 16.0;
-    let cy = bar.center().y;
-    icons::paint(&p, icons::icon(icons::EYE).stroke(round_stroke(15.0)), pos2(x + 7.5, cy), 15.0, t.text2);
-    x += 15.0 + 9.0;
-    let mut job = egui::text::LayoutJob::default();
-    job.append(lead, 0.0, egui::TextFormat::simple(font, t.text2));
-    job.append(&when, if lead.is_empty() { 0.0 } else { 4.0 }, egui::TextFormat::simple(bold, t.text));
-    job.wrap = egui::text::TextWrapping::truncate_at_width(text_w);
-    let g = bui.fonts_mut(|f| f.layout_job(job));
-    p.galley(pos2(x, cy - g.size().y / 2.0), g, t.text);
-    x += text_w;
-    if compare == 2 {
-        x += 10.0;
-        let sw = Rect::from_center_size(pos2(x + 5.0, cy), vec2(10.0, 10.0));
-        p.rect(sw, cr(3.0), GHOST.gamma_multiply(0.4), Stroke::new(1.0, GHOST), StrokeKind::Inside);
-        widgets::text(&bui, &p, pos2(x + 18.0, cy), Align2::LEFT_CENTER, "Current design", sans(12.0, 510), t.muted);
-    }
-    // Right to left: Restore, the switch. (Esc, or picking the current version, ends the preview.)
-    let rr = Rect::from_min_size(pos2(bar.right() - 7.0 - restore_w, cy - 15.0), vec2(restore_w, 30.0));
-    let restored = restore.show_in(&mut bui, rr).on_hover_text("Bring this version's files back, as a new version").clicked();
-    let opts: Vec<SegOpt> = COMPARE.iter().map(|l| SegOpt::label(l)).collect();
-    widgets::segmented(&mut bui, pos2(rr.left() - 8.0, cy), Align2::RIGHT_CENTER, "history-compare", &opts, &mut compare, true);
-
-    let st = &mut app.editor.history;
-    if selected.is_some() {
-        st.compare = compare;
-    }
-    if restored && selected.is_some() {
-        restore_version(app, &v);
-    }
-}
-
 /// Restore `v`: its files come back as a new version, and the preview ends.
 fn restore_version(app: &mut App, v: &Version) {
     let st = &mut app.editor.history;
     st.selected = None;
+    st.expanded = None;
     let Some(folder) = st.folder.clone() else { return };
     let d = day(v.time);
     let d = d.split(',').next().unwrap_or("");
@@ -730,11 +941,6 @@ fn restore_version(app: &mut App, v: &Version) {
         }
         Err(e) => app.notify(format!("Couldn't restore that version: {e}")),
     }
-}
-
-/// The 1.4-weight stroke used across the app's icons, for an icon drawn `size` points.
-fn round_stroke(size: f32) -> f32 {
-    ((1.4 * 24.0 / size) * 20.0).round() / 20.0
 }
 
 fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
@@ -801,7 +1007,6 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
     let st = &app.editor.history;
     let list = st.log.clone();
     let dirty = !st.changes.is_empty();
-    let me = st.me.clone().unwrap_or_default();
     let selected = st.selected.as_ref().and_then(|s| list.iter().position(|v| &v.id == s));
     let mut clicked: Option<(usize, Option<Act>)> = None;
     let mut menu_req: Option<(usize, Pos2)> = None;
@@ -810,138 +1015,118 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
     let rise = motion::keyframe(&ui, enter_at, 0.35, motion::ease);
     let days: Vec<String> = list.iter().map(|v| day(v.time)).collect();
 
+    // A card's height, the middle of its picture, and where its words start.
+    const CARD_H: f32 = 108.0;
+    const PIC_X: f32 = 47.0;
+    const TEXT_X: f32 = 96.0;
+    const GAP: f32 = 12.0;
     egui::ScrollArea::vertical().id_salt("history-scroll").auto_shrink([false, false]).show(&mut ui, |ui| {
-        let width = rect.width();
-        let left = ui.max_rect().left() + PAD[1];
-        let vw = width - PAD[1] * 2.0;
-        let mut y = ui.max_rect().top() + PAD[0];
+        let origin = ui.max_rect().min;
+        let (left, right) = (origin.x - 1.0 + CARDS, origin.x + rect.width() - CARDS_R);
         let dy = 8.0 * (1.0 - rise);
-
-        // Layout pass.
-        let mut heads: Vec<(f32, &str)> = vec![];
-        let mut laid: Vec<Laid> = vec![];
-        for (i, v) in list.iter().enumerate() {
-            if i == 0 || days[i - 1] != days[i] {
-                y += 16.0;
-                heads.push((y, &days[i]));
-                y += HEAD_LH + 6.0;
-            }
-            let sys = v.restored.is_some() || (v.root && v.agent.is_none());
-            let thumb = if sys { 44.0 } else { 64.0 };
-            let body_w = vw - 8.0 - 14.0 - 10.0 - thumb - 12.0 - 10.0;
-            let (font, color) = if sys { (sans(13.0, 500), t.text2) } else { (sans(13.5, 560), t.text) };
-            let headline = clamp2(ui, &v.summary, font, color, body_w);
-            let body_h = headline.size().y.max(LINE) + 3.0 + 20.0 + 2.0 + 20.0;
-            let h = 10.0 + body_h.max(thumb) + 11.0;
-            let linked = days.get(i + 1).is_some_and(|n| *n == days[i]);
-            laid.push(Laid { top: y + dy, h, headline, linked });
-            y += h;
-        }
-        y += PAD[2];
-        let total = Rect::from_min_max(ui.max_rect().min, pos2(ui.max_rect().right(), y));
-        ui.allocate_rect(total, Sense::hover());
-
         let p = ui.painter().clone();
-        for (hy, d) in heads {
-            widgets::text(ui, &p, pos2(left + 8.0, hy + HEAD_LH / 2.0), Align2::LEFT_CENTER, d, sans(12.0, 650), t.muted);
-        }
-        let mut p = p;
-        p.multiply_opacity(rise);
+        let mut rp = p.clone();
+        rp.multiply_opacity(rise);
 
-        // Interaction + backgrounds first, so the connectors sit on top of every row.
-        for (i, l) in laid.iter().enumerate() {
-            let r = Rect::from_min_size(pos2(left, l.top), vec2(vw, l.h));
-            let id = ui.scope_id().with(("version", &list[i].id));
-            let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            let chosen = selected.map_or(i == 0, |s| s == i);
-            let hovered = ui.rect_contains_pointer(r) || motion::debug_hover(ui, i);
-            let target = if chosen { t.bg2 } else if hovered { t.bg1 } else { Color32::TRANSPARENT };
-            let bg = motion::color(ui, id.with("bg"), target, 0.2, motion::ease);
-            if bg.a() > 0 {
-                p.rect_filled(r, cr(16.0), bg);
+        // Where everything is: a heading for each day, its cards, and a ruler beside them.
+        let mut y = origin.y + 2.0;
+        let mut cards: Vec<(usize, Rect)> = vec![];
+        let mut days_at: Vec<(f32, f32)> = vec![];
+        for i in 0..list.len() {
+            if i == 0 || days[i - 1] != days[i] {
+                y += if i == 0 { 0.0 } else { 10.0 };
+                widgets::text(ui, &p, pos2(origin.x - 1.0 + PAD, y + HEAD_LH / 2.0), Align2::LEFT_CENTER, &days[i], sans(13.5, 500), t.muted);
+                y += HEAD_LH + 14.0;
+                days_at.push((y, y));
             }
+            cards.push((i, Rect::from_min_max(pos2(left, y + dy), pos2(right, y + dy + CARD_H))));
+            if let Some(d) = days_at.last_mut() {
+                d.1 = y + CARD_H;
+            }
+            y += CARD_H + GAP;
+        }
+        ui.allocate_rect(Rect::from_min_max(origin, pos2(ui.max_rect().right(), y + 8.0)), Sense::hover());
+
+        // The ruler: a line every so often, each fifth a long one.
+        let rail = origin.x - 1.0 + RAIL;
+        for (a, b) in days_at {
+            for n in 0..((b - a - 8.0) / TICK) as usize + 1 {
+                let ty = a + 5.0 + n as f32 * TICK;
+                let (len, c) = if n % 5 == 4 { (13.0, t.muted) } else { (6.5, t.line2) };
+                rp.hline(rail - len..=rail, ty, Stroke::new(1.0, c));
+            }
+        }
+        // Its marker, at the version picked (the newest when none is).
+        if let Some((_, r)) = cards.iter().find(|(i, _)| *i == selected.unwrap_or(0)) {
+            let my = origin.y + widgets::tween(ui.ctx(), ui.scope_id().with("history-marker"), r.center().y - dy - origin.y, 0.32, widgets::ease);
+            let (x0, x1, h) = (rail - 16.0, rail + 3.0, 7.0);
+            // (Past its corners the page shows, so that no line touches it.)
+            rp.rect_filled(Rect::from_min_max(pos2(x0 - 1.0, my - h - 2.0), pos2(x1 + 1.0, my + h + 2.0)), 0.0, t.bg);
+            rp.rect_filled(Rect::from_min_max(pos2(x0, my - h), pos2(x1 - 6.0, my + h)), cr(3.5), t.accent);
+            rp.add(egui::Shape::convex_polygon(vec![pos2(x1 - 10.0, my - h), pos2(x1 - 6.0, my - h), pos2(x1, my), pos2(x1 - 6.0, my + h), pos2(x1 - 10.0, my + h)], t.accent, Stroke::NONE));
+        }
+
+        for (i, r) in cards {
+            let v = &list[i];
+            let id = ui.scope_id().with(("version", &v.id));
+            let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             if resp.clicked() {
                 clicked = Some((i, None));
             }
             if resp.secondary_clicked() {
                 menu_req = Some((i, resp.interact_pointer_pos().unwrap_or(r.center())));
             }
-        }
-        for l in &laid {
-            if l.linked {
-                let x = left + 14.0;
-                let seg = Rect::from_min_max(pos2(x, l.top + 30.0), pos2(x + 2.0, l.top + l.h + 11.0));
-                p.rect_filled(seg, cr(1.0), t.line2);
-            }
-        }
-
-        // Contents.
-        for (i, (v, l)) in list.iter().zip(&laid).enumerate() {
-            let current = i == 0;
-            let sys = v.restored.is_some() || (v.root && v.agent.is_none());
-            let r = Rect::from_min_size(pos2(left, l.top), vec2(vw, l.h));
-            let top = r.top() + 10.0;
-            let rail_c = r.left() + 8.0 + 7.0;
-            let c = pos2(rail_c, top + 5.0 + 4.5);
-            if current {
-                p.circle_filled(c, 4.5, t.text);
-            } else {
-                p.circle(c, 3.5, t.bg, Stroke::new(2.0, t.muted));
-            }
-
-            // The rendering, at the left (no tile: just the design), then the message,
-            // when, and who made it (with which agent).
-            let ts = if sys { 44.0 } else { 64.0 };
-            let th = Rect::from_min_size(pos2(r.left() + 8.0 + 14.0 + 10.0 + (64.0 - ts) / 2.0, top), vec2(ts, ts));
-            let bx = r.left() + 8.0 + 14.0 + 10.0 + 64.0 + 12.0;
-            put(&p, pos2(bx, top), Align2::LEFT_TOP, l.headline.clone());
-            let sub_top = top + l.headline.size().y.max(LINE) + 3.0;
-            let sub_c = sub_top + 10.0;
-            let sub_max = r.right() - 10.0 - bx;
-            // The time, with the Current tag (Edited: changed since).
-            let tr = widgets::text(ui, &p, pos2(bx, sub_c), Align2::LEFT_CENTER, &clock(v.time), sans(12.0, 500), t.muted);
-            if current {
-                let (label, fill, fg, line) = if dirty { ("Edited since", t.bg, t.text2, t.line2) } else { ("Current", t.accent, t.on_accent, t.accent) };
-                let g = galley(ui, label, sans(11.0, 620), fg);
-                let tag = Rect::from_min_size(pos2(tr.right() + 8.0, sub_top), vec2(g.size().x + 16.0, 20.0));
-                p.rect(tag, cr(10.0), fill, Stroke::new(1.0, line), StrokeKind::Inside);
-                put(&p, pos2(tag.left() + 8.0, tag.center().y), Align2::LEFT_CENTER, g);
-            }
-            // Who made it: their initials on their colour, their name, and the agent.
-            let wc = sub_c + 22.0;
-            p.circle_filled(pos2(bx + 8.0, wc), 8.0, person_color(&v.email));
-            put(&p, pos2(bx + 8.0, wc), Align2::CENTER_CENTER, galley(ui, initials(&v.author), sans(7.5, 700), Color32::WHITE));
-            let who = if !me.1.is_empty() && v.email == me.1 { "You".to_string() } else { v.author.clone() };
-            let mut job = egui::text::LayoutJob::default();
-            job.append(&who, 0.0, egui::TextFormat::simple(sans(12.0, 600), t.text2));
-            if let Some(a) = &v.agent {
-                job.append(" with ", 0.0, egui::TextFormat::simple(sans(12.0, 500), t.muted));
-                job.append(agent_name(a), 0.0, egui::TextFormat::simple(sans(12.0, 600), t.text2));
-            }
-            job.wrap = egui::text::TextWrapping::truncate_at_width((sub_max - 22.0).max(20.0));
-            let g = ui.fonts_mut(|f| f.layout_job(job));
-            put(&p, pos2(bx + 22.0, wc), Align2::LEFT_CENTER, g);
-
-            // The rendering.
-            let mut pt = p.clone();
-            if sys {
-                pt.multiply_opacity(0.85);
-            }
-            // The same picture as everywhere else: the design alone, no tile; the
-            // current version is the live render when nothing changed since.
             let st = &app.editor.history;
-            let live = (current && !dirty).then(|| crate::drive_thumbs::get(&project)).flatten();
-            let glyph = ts * 0.6;
-            let pic = match (st.thumbs.get(&v.id), live, st.builds.get(&v.id)) {
+            if st.expanded.as_ref() == Some(&v.id) && now - st.expanded_at < 0.5 {
+                ui.scroll_to_rect_animation(r.expand(12.0), None, egui::style::ScrollAnimation::none());
+            }
+            if !ui.is_rect_visible(r.expand(20.0)) {
+                continue;
+            }
+            let chosen = selected.unwrap_or(0) == i;
+            let hovered = ui.rect_contains_pointer(r) || motion::debug_hover(ui, i);
+            let ring = motion::scalar(ui, id.with("ring"), if chosen { 1.0 } else { 0.0 }, 0.2, motion::ease);
+            let bg = motion::color(ui, id.with("bg"), if hovered && !chosen { t.bg1 } else { t.bg }, 0.16, motion::ease);
+            let round = cr(20.0);
+            rp.rect(r, round, bg, Stroke::new(1.0 + ring, widgets::lerp_color(t.line2, t.text, ring)), StrokeKind::Inside);
+
+            // The picture: the design alone. The current version's is the live render when nothing
+            // changed since.
+            let st = &app.editor.history;
+            let at = Rect::from_center_size(pos2(r.left() + PIC_X, r.center().y), egui::Vec2::splat(THUMB_PT));
+            let live = (i == 0 && !dirty).then(|| crate::drive_thumbs::get(&project)).flatten();
+            let thumb = match (st.thumbs.get(&v.id), live, st.builds.get(&v.id)) {
                 (Some(pic), _, _) => Some(Thumb::Image(pic.tex, pic.size)),
                 (None, Some((tex, size)), _) => Some(Thumb::Image(tex, size)),
-                (None, None, Some(VBuild::Ready(_) | VBuild::Failed(_))) => Some(Thumb::Placeholder),
+                (None, None, Some(VBuild::Ready(_) | VBuild::Failed(_))) => None,
                 _ if i < BUILD_AHEAD || selected == Some(i) => Some(Thumb::Loading),
-                _ => Some(Thumb::Placeholder),
+                _ => None,
             };
-            if let Some(pic) = pic {
-                crate::home::paint_thumb(&pt, pic, th, glyph);
+            match thumb {
+                Some(th) => crate::home::paint_thumb(&rp, th, at, THUMB_PT * 0.5),
+                None => icons::paint(&rp, icons::icon(icons::BOX).stroke(1.6), at.center(), 26.0, t.muted),
             }
+
+            // When, whether it is the current one (or was, before unsaved changes), and what was asked.
+            let x = r.left() + TEXT_X;
+            let w = r.right() - 14.0 - x;
+            let title = clamp2(ui, &v.summary, sans(14.5, 600), t.text, w);
+            let row = 18.0;
+            let block = row + 3.0 + title.size().y;
+            let ty = r.center().y - block / 2.0;
+            let tr = widgets::text(ui, &rp, pos2(x, ty + row / 2.0), Align2::LEFT_CENTER, &clock(v.time), sans(13.0, 500), t.muted);
+            if i == 0 {
+                let c = ty + row / 2.0;
+                rp.vline(tr.right() + 10.0, c - 6.0..=c + 6.0, Stroke::new(1.0, t.line2));
+                let room = r.right() - 12.0 - (tr.right() + 20.0);
+                let label = match dirty {
+                    false => "Current",
+                    true if widgets::text_width(ui, "Edited since", sans(13.0, 580)) > room => "Edited",
+                    true => "Edited since",
+                };
+                widgets::text(ui, &rp, pos2(tr.right() + 20.0, c), Align2::LEFT_CENTER, label, sans(13.0, 580), t.text);
+            }
+            put(&rp, pos2(x, ty + row + 3.0), Align2::LEFT_TOP, title);
         }
     });
 
@@ -988,20 +1173,15 @@ fn versions_list(app: &mut App, ui: &mut Ui, rect: Rect) {
         let pick = if i == 0 && !dirty { None } else { Some(list[i].id.clone()) };
         let st = &mut app.editor.history;
         match act {
-            None | Some(Act::Preview) => st.selected = pick,
-            Some(Act::Compare) => {
+            None => {
                 st.selected = pick;
-                st.compare = 2;
             }
-            Some(Act::OpenChat) => {
-                if let Some(thread) = chat_of(&list[i])
-                    && app.editor.chat.open_thread(project.id, thread)
-                {
-                    app.editor.side_open = true;
-                } else {
-                    app.notify("That chat isn't on this computer.".into());
-                }
+            Some(Act::Preview) => {
+                st.selected = pick;
+                st.compare = false;
             }
+            Some(Act::Compare) => compare(st, i, now),
+            Some(Act::OpenChat) => show_chat(app, &list[i]),
             _ => {}
         }
     }
@@ -1263,5 +1443,15 @@ pub(crate) mod motion {
         let v = transition(ui, id, &c, dur, curve);
         let b = |x: f32| x.round().clamp(0.0, 255.0) as u8;
         Color32::from_rgba_premultiplied(b(v[0]), b(v[1]), b(v[2]), b(v[3]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_gist_is_the_first_paragraph_in_plain_words() {
+        assert_eq!(super::gist("# Done\n\nMade **two** `M4` holes,\nsee [the page](https://a.b).\n\n- more"), "Made two M4 holes, see the page.");
+        assert_eq!(super::gist("**Bold** start [open"), "Bold start [open");
+        assert_eq!(super::gist("- only\n- a list"), "");
     }
 }
