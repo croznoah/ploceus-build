@@ -313,7 +313,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("C0105", "looks: a look goal, judged in the picture"),
     ("C0120", "installs_over: a part goes on over something already in place (a cable, rod or pipe, taken as endless), by a straight move square to it"),
     ("C0110", "assembles: a part can be put in place (or taken out) past the others, by up to four straight moves or turns"),
-    ("C0111", "assembly_order: an order the parts and screws go in, each put in past the parts already there, with a screwdriver's way in at each screw"),
+    ("C0111", "assembly_order: an order the parts and screws go in, each (or some put together first, as one piece) past the parts already there, with a screwdriver's way in at each screw"),
     ("C0150", "meshes: two gears run together (module, hand, centre distance, contact)"),
     ("C0201", "min_wall: the thinnest wall"),
     ("C0202", "gap: the clearance between two parts or features"),

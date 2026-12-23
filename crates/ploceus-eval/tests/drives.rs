@@ -389,3 +389,71 @@ fn a_loop_is_exact_between_its_steps() {
         close(moves.values("crank", v)["piston"], want, 1e-4);
     }
 }
+
+/// A sun (20 teeth), a planet (16) on a carrier and a ring (52) round them, with the joint lines
+/// given.
+fn planets(joints: &str) -> Model {
+    let src = "part sun {\n  g = gear(teeth: 20, module: 1, h: 6, backlash: 0.2)\n}\npart planet {\n  g = gear(teeth: 16, module: 1, h: 6, backlash: 0.2) at {x: 18} spin 180/16\n  bore = cut hole(d: 5.6) on g.top through\n}\npart ring {\n  g = ring_gear(teeth: 52, module: 1, h: 6, rim: 4, backlash: 0.2) at {x: 0, y: 0, z: 0} spin 0\n}\npart carrier {\n  plate = cylinder(d: 44, h: 4) at {z: 7}\n  pin = add cylinder(d: 5, h: 6) at {x: 18, z: 1}\n}\n";
+    evaluate(&format!("{src}assembly {{\n{joints}}}\n"))
+}
+
+/// A planet that rolls round a gear standing still, or one that turns, gets its ratio from the
+/// teeth, as gears on fixed axes do.
+#[test]
+fn a_gear_on_a_carrier_is_turned_by_its_teeth() {
+    // Round a sun that stands still, and in a ring that does.
+    let on = "  carrier hinge +z at {x: 0, y: 0} continuous\n  planet hinge +z at {x: 18, y: 0} on carrier";
+    let m = planets(&format!("{on} gear sun\n"));
+    assert_eq!(m.errors(), 0, "{:#?}", msgs(&m));
+    close(follows(&m, "planet"), 20.0 / 16.0, 1e-9);
+    // (The ring is not turned with it, so the planet's teeth do run into the ring's.)
+    let m = planets(&format!("{on} gear ring\n  sun hinge +z at {{x: 0, y: 0}} gear planet\n"));
+    assert_eq!(m.errors(), 0, "{:#?}", msgs(&m));
+    close(follows(&m, "planet"), -52.0 / 16.0, 1e-9);
+    close(follows(&m, "sun"), 1.0 + 52.0 / 20.0, 1e-9);
+    assert_eq!(m.inputs.len(), 1, "{:?}", m.inputs);
+    assert!(!m.diags.iter().any(|d| d.code == "W0570" && d.message.contains("`sun`")), "{:#?}", msgs(&m));
+    // Axes that point the other way change signs only.
+    let m = planets("  carrier hinge +z at {x: 0, y: 0} continuous\n  planet hinge -z at {x: 18, y: 0} on carrier gear ring\n  sun hinge -z at {x: 0, y: 0} gear planet\n");
+    close(follows(&m, "planet"), 52.0 / 16.0, 1e-9);
+    close(follows(&m, "sun"), -(1.0 + 52.0 / 20.0), 1e-9);
+}
+
+/// The sun turned by hand, the carrier and the planets after it: the planet by the teeth, for one
+/// unit of the carrier, whatever the order of the lines.
+#[test]
+fn a_planet_goes_with_a_sun_that_turns() {
+    let m = planets("  planet hinge +z at {x: 18, y: 0} on carrier gear sun\n  carrier hinge +z at {x: 0, y: 0} follows sun ratio 1/(1 + 52/20)\n  sun hinge +z at {x: 0, y: 0} continuous\n");
+    assert_eq!(m.errors(), 0, "{:#?}", msgs(&m));
+    let moves = Moves { joints: &m.joints, cycles: &m.cycles };
+    let v = moves.values("sun", 36.0);
+    close(v["carrier"], 10.0, 1e-9);
+    // In the carrier's frame the sun turned 26°: the planet 26 * 20/16 the other way.
+    close(v["planet"], -26.0 * 20.0 / 16.0, 1e-9);
+}
+
+#[test]
+fn a_gear_on_a_carrier_that_cannot_be_worked_out_is_told_why() {
+    let e = |m: &Model| m.diags.iter().find(|d| d.code == "E0713").unwrap_or_else(|| panic!("{:#?}", msgs(m))).message.clone();
+    // Two hands: a differential.
+    let m = planets("  sun hinge +z at {x: 0, y: 0} continuous\n  carrier hinge +z at {x: 0, y: 0} continuous\n  planet hinge +z at {x: 18, y: 0} on carrier gear sun\n");
+    assert!(e(&m).contains("`sun` and `carrier` each move by themselves"), "{:#?}", msgs(&m));
+    // A carrier that turns about another point leaves the still gear.
+    let m = planets("  carrier hinge +z at {x: 5, y: 0} continuous\n  planet hinge +z at {x: 18, y: 0} on carrier gear sun\n");
+    assert!(e(&m).contains("`sun` is not on the axis `carrier` turns about"), "{:#?}", msgs(&m));
+    // Fixed to what it rides on.
+    let m = planets("  carrier hinge +z at {x: 0, y: 0} continuous\n  sun with carrier\n  planet hinge +z at {x: 18, y: 0} on carrier gear sun\n");
+    assert!(e(&m).contains("`sun` is fixed to `carrier`"), "{:#?}", msgs(&m));
+}
+
+/// Tooth on tooth on a carrier is told with the turn that cures it.
+#[test]
+fn a_planet_tooth_on_tooth_is_told_its_spin() {
+    let src = "part sun {\n  g = gear(teeth: 20, module: 1, h: 6, backlash: 0.2)\n}\npart planet {\n  g = gear(teeth: 16, module: 1, h: 6, backlash: 0.2) at {x: 18} spin SPIN\n}\npart carrier {\n  plate = cylinder(d: 44, h: 4) at {z: 7}\n}\nassembly {\n  carrier hinge +z at {x: 0, y: 0} continuous\n  planet hinge +z at {x: 18, y: 0} on carrier gear sun\n}\n";
+    let m = evaluate(&src.replace("SPIN", "0"));
+    let d = m.diags.iter().find(|d| d.code == "W0710").unwrap_or_else(|| panic!("{:#?}", msgs(&m)));
+    assert!(d.fix.as_deref().unwrap().contains("add `spin "), "{:#?}", msgs(&m));
+    assert!(m.diags.len() == 1, "told once: {:#?}", msgs(&m));
+    let m = evaluate(&src.replace("SPIN", "180/16"));
+    assert!(m.diags.is_empty(), "{:#?}", msgs(&m));
+}

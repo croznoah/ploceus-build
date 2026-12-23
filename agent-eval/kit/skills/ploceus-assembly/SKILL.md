@@ -130,7 +130,7 @@ What drives a loop: the part of it that something outside turns (`gear`, `belt`,
 # Putting it together
 
 - `check assembles(pcb, box)`: a way to get `pcb` into place past `box` (or past every other part, `assembles(lid)`), of up to four moves: slides, drops and turns, checked against the parts' real shapes. It says the way in (`in from +z (22.6 mm along -z)`), or what stops it straight out each way. `budget: 5 s` searches longer. A reference that goes on past the model (a cable bundle, a pipe, a rail) is `part cables reference endless: y`, so the way in cannot slide off its end.
-- `check assembly_order()`: the order parts and screws go in, from the largest part (or `first: base`), with a screwdriver's straight way in to every screw when it goes in; when nothing fits it says what holds what.
+- `check assembly_order()`: the order parts and screws go in, from the largest part (or `first: base`), with a screwdriver's straight way in to every screw when it goes in. Parts that only go in together (a shaft with its gears between two walls, a knob screwed on from inside the lid) are found by themselves and told as one step: ``2. `shaft` with `gear_a`, `gear_b` on it, as one piece: in from +z; put together before that: (…)``. When nothing fits it says what holds what.
 - `check stackup(pcb, lid) >= 1.5`: the gap from `pcb` to `lid` through the parts that rest on each other between them, less every length's tolerance (the printer's and the material's shrink; bought parts ±0.1): worst case. `stackup_rss(…)` is the statistical (RSS) gap. Name the chain if it is not found: `stackup(pcb, box, lid)`; `tolerance: 0.15` sets each length's base tolerance.
 
 # Snap fits

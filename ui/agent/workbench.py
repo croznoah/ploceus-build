@@ -35,6 +35,8 @@ INPUTS = {".weave", ".step", ".stp", ".ttf", ".otf"}
 # Per-call limits of the shell (named in the tool description and the kill message).
 WALL_LIMIT = 100
 CPU_LIMIT = 90
+# How long a command that ran out of time gets to say what it was doing.
+TELL = 3
 MEMORY_LIMIT_GB = 4
 
 SHELL_TOOL = {
@@ -469,6 +471,16 @@ def limits():
             pass  # macOS does not limit address space
 
 
+def alive(p):
+    """Whether anything of the command's process group still runs (POSIX only)."""
+    p.poll()
+    try:
+        os.killpg(p.pid, 0)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
 def run_command(command, cwd, env, log, stopped=lambda: False):
     """Run `command` in Bash with its output in `log`: (exit code, whether it ran out of time).
     It ends early, with no exit code, once `stopped()`. Whatever it left running is stopped too."""
@@ -491,6 +503,13 @@ def run_command(command, cwd, env, log, stopped=lambda: False):
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
         else:
             try:
+                # Out of time: a build still running says what it knows when asked to end. (Only
+                # the build is asked: what reads its output through a pipe has to stay.)
+                if p.poll() is None and time.monotonic() >= end and shutil.which("pkill"):
+                    asked = subprocess.run(["pkill", "-TERM", "-g", str(p.pid), "-x", "ploceus"], capture_output=True).returncode == 0
+                    last = time.monotonic() + (TELL if asked else 0)
+                    while time.monotonic() < last and alive(p):
+                        time.sleep(0.05)
                 os.killpg(p.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 pass

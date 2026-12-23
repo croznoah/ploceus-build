@@ -846,7 +846,7 @@ Prompts (`tasks_motion2.json`): m1 flapping bird, m2 wipers, m3 rack door, m4 gr
 
 Fixed, with tests in `drives.rs` and `agent_findings.rs`: all of the above. Cold motion checks: turntable 25 s to 0.2 s, orrery (with its teeth) 45 s to 0.3 s, the walker with a hub too wide from killed at 100 s to a 5 s build that names the hub.
 
-Left: fine FEA on several parts adds up past the tool's limit, with nothing printed until all are done; E0520 on curved bodies without a cause; no `check` for how far a part can slide along its own axis (a shaft with 4 mm of end play "moves freely"); no solid backing option for a bevel gear; thread friction is not in `drive_torque`; W0755's chamfer sometimes does not fit (E0520, E0904).
+Left: fine FEA on several parts adds up past the tool's limit; E0520 on curved bodies without a cause; no `check` for how far a part can slide along its own axis (a shaft with 4 mm of end play "moves freely"); no solid backing option for a bevel gear; thread friction is not in `drive_torque`; W0755's chamfer sometimes does not fit (E0520, E0904).
 
 ## Motion round mo2 (mo2-motion-again, Opus 5.6 medium): the three that struggled, again
 
@@ -862,4 +862,10 @@ What it turned up, now fixed (`gear_chamfer.rs`, `drives.rs`, `looks.rs`):
 - W0599 called a turntable a figure, for a shaft's `tail` and a crank's `nose`.
 - Docs: a worked worm and wheel (its module is `module * cos(lead)`), a planet round a still sun, no line for what is fixed to the base.
 
-Left: `check assembly_order` knows no sub-assemblies; `check top(…)` takes no feature inside a component; a killed build prints nothing; `gear` between parts on a moving carrier (the ratio and `spin` worked out as for fixed axes); teeth that align themselves; `min_wall` measures tooth flanks; no smallest gap over a whole cycle; `crank.grip.side(-z)` lists the faces but not `grip.side toward -z`.
+Done after the round, each from a trace above:
+
+- A build that comes to the shell's processor-time limit says so before it is ended (exit 124): what was running and for how long, what took longest, which checks and stages were not looked at, and the digest of what was done. A call past the wall-clock limit is asked to end first, so a build gets the same last word.
+- `gear` works between a part on a turning carrier and one off it (planets, a compound train round a still gear). The orrery's seven ratios, worked out by hand in the run, come out the same from the teeth.
+- `check assembly_order` finds parts that only go in together. The walker's order, which had none, now has its long shaft with seven parts on it going in as one piece.
+
+Left: `check top(…)` takes no feature inside a component; teeth that align themselves; `min_wall` measures tooth flanks; no smallest gap over a whole cycle; `crank.grip.side(-z)` lists the faces but not `grip.side toward -z`.

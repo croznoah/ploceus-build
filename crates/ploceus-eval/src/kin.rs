@@ -181,6 +181,101 @@ fn mesh_ratio(lead: &GearAt, lj: &Joint, mine: &GearAt, j: &Joint) -> Result<f64
     Ok(same.signum() * g1.teeth as f64 / g2.teeth as f64)
 }
 
+/// Whose joint turns a gear: its own, or that of what it is fixed to (`wheel with shaft`).
+pub(crate) fn turned_by<'a>(joints: &'a [Joint], gear: &str) -> Option<&'a Joint> {
+    joints.iter().find(|j| j.part == gear).or_else(|| joints.iter().find(|j| j.carries.iter().any(|c| c == gear)))
+}
+
+/// Two gears of which one rides on a turning part (a planet on its carrier): how the driven one
+/// turns, as the joint it goes with and its ratio, and the leader as a hinge to mesh with.
+///
+/// Seen from the carrier both only turn, by their teeth. A gear off the carrier, on the same
+/// axis, turns there by its own turn less the carrier's: backwards by the carrier's when it
+/// stands still. Everything must come from one input, or the ratio is not one number.
+struct Rides {
+    follows: (String, f64),
+    leader: Joint,
+}
+
+/// `None`: neither rides on a part the other does not (their joints say it all).
+fn rides(joints: &[Joint], k: usize, leader: &str, lead: &GearAt, mine: &GearAt) -> Option<Result<Rides, String>> {
+    let j = &joints[k];
+    let find = |n: &str| joints.iter().find(|x| x.part == n);
+    let lj = turned_by(joints, leader);
+    let above = lj.and_then(|l| l.parent.clone());
+    if above == j.parent {
+        return None;
+    }
+    Some((|| {
+        // The carrier: the one the other gear is not on, but beside.
+        let mine_on = j.parent.as_deref().and_then(find);
+        let theirs_on = above.as_deref().and_then(find);
+        let c = match (mine_on, theirs_on) {
+            (Some(c), _) if c.parent == above => c,
+            (_, Some(c)) if c.parent == j.parent => c,
+            _ => return Err("they ride on parts that turn about different centres".to_string()),
+        };
+        let driven_rides = j.parent.as_deref() == Some(c.part.as_str());
+        if lj.is_some_and(|l| l.part == c.part) {
+            return Err(format!("`{leader}` is fixed to `{}`, which `{}` rides on: teeth that mesh there hold it still", c.part, j.part));
+        }
+        if c.part == j.part {
+            return Err(format!("`{leader}` rides on it: turn `{leader}`, and give `{}` the ratio it goes round at", j.part));
+        }
+        if !c.turns() {
+            return Err(format!("`{}` does not turn", c.part));
+        }
+        let a = c.axis.normalized();
+        // The gear off the carrier turns about the carrier's own axis, or it does not stay in mesh.
+        let (off, name, at, axis) = if driven_rides { (lj, leader, lj.map_or(lead.2.origin, |l| l.point), lj.map_or(lead.2.z, |l| l.axis)) } else { (Some(j), j.part.as_str(), j.point, j.axis) };
+        let q = at - c.point;
+        let miss = (q - a * q.dot(a)).length();
+        if miss > 0.05 * lead.1.m || axis.normalized().dot(a).abs() < 1.0 - 1e-6 {
+            return Err(format!("`{name}` is not on the axis `{}` turns about, so `{}` rolls away from it", c.part, if driven_rides { j.part.as_str() } else { leader }));
+        }
+        let way = off.map_or(1.0, |o| o.axis.normalized().dot(a).signum());
+        // Both as hinges of the carrier's frame.
+        let about = |point: Vec3| Joint { part: name.to_string(), kind: JointKind::Hinge, lead: 0.0, axis: a, point, ..c.clone() };
+        let (lead_in, mine_in) = if driven_rides { (about(at), j.clone()) } else { (lj.cloned().ok_or("it does not move")?, about(at)) };
+        let teeth = mesh_ratio(lead, &lead_in, mine, &mine_in)?;
+        // How far each goes for one unit of the carrier.
+        let per = |part: &str| -> Result<f64, String> {
+            let (root_c, kc) = root_of(joints, &c.part, &j.part)?;
+            let (root, kp) = root_of(joints, part, &j.part)?;
+            if root != root_c {
+                return Err(format!("`{root}` and `{root_c}` each move by themselves, so how far `{}` goes for one of them is not one number: let one follow the other (or say `follows` with the ratio)", j.part));
+            }
+            Ok(kp / kc)
+        };
+        let ratio = match (driven_rides, lj) {
+            (true, None) => -teeth,
+            (true, Some(l)) => teeth * (way * per(&l.part)? - 1.0),
+            (false, Some(l)) => way * (1.0 + teeth * per(&l.part)?),
+            (false, None) => return Err("it does not move".into()),
+        };
+        Ok(Rides { follows: (c.part.clone(), ratio), leader: lead_in })
+    })())
+}
+
+/// The joint that moves `part` by gears, belts and ratios, and how far `part` goes for one unit of
+/// it. Not through `not`, whose own ratio is being worked out.
+fn root_of(joints: &[Joint], part: &str, not: &str) -> Result<(String, f64), String> {
+    let (mut at, mut k) = (part.to_string(), 1.0);
+    for _ in 0..=joints.len() {
+        let j = joints.iter().find(|j| j.part == at).ok_or_else(|| format!("`{at}` does not move"))?;
+        if j.part == not {
+            return Err(format!("`{part}` is itself moved by `{not}`"));
+        }
+        let Some((l, r)) = &j.follows else { return Ok((at, k)) };
+        if j.cam.is_some() || !r.is_finite() || *r == 0.0 {
+            return Err(format!("how far `{}` goes is not a fixed part of `{l}`'s turn", j.part));
+        }
+        k *= r;
+        at = l.clone();
+    }
+    Err(format!("`{part}` follows itself"))
+}
+
 /// The radius of a part's largest round face about the axis through `p` along `d` (a
 /// pulley's rim), or of its furthest point from that axis.
 fn radius_about(ev: &Ev, part: usize, p: Vec3, d: Vec3) -> Option<f64> {
@@ -333,17 +428,27 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
     // The turn advised for each gear built tooth on tooth (its teeth into its leader's gaps).
     let mut advised: Vec<(String, f64)> = Vec::new();
     // A leader before what it drives: a gear's axis and way round come from its own line.
-    let depth = |joints: &[Joint], k: usize| -> usize {
-        let (mut at, mut n) = (k, 0);
-        while let Some(l) = joints[at].coupling.as_ref().and(joints[at].follows.as_ref()).and_then(|f| joints.iter().position(|j| j.part == f.0))
-            && n <= joints.len()
-        {
-            (at, n) = (l, n + 1);
-        }
-        n
-    };
+    // And what either rides on before both (a planet's carrier).
+    let after: Vec<Vec<usize>> = joints
+        .iter()
+        .map(|j| {
+            let at = |n: &String| joints.iter().position(|x| x.part == *n);
+            let leader = j.coupling.as_ref().and(j.follows.as_ref()).and_then(|f| at(&f.0));
+            let on = |j: &Joint| j.parent.as_ref().and_then(at);
+            let mut deps: Vec<usize> = leader.into_iter().collect();
+            if j.coupling.is_some() {
+                deps.extend(on(j));
+                deps.extend(leader.and_then(|l| on(&joints[l])));
+            }
+            deps
+        })
+        .collect();
+    let mut depth = vec![0usize; joints.len()];
+    for _ in 0..joints.len() {
+        depth = after.iter().map(|d| d.iter().map(|&d| (1 + depth[d]).min(joints.len())).max().unwrap_or(0)).collect();
+    }
     let mut order: Vec<usize> = (0..joints.len()).collect();
-    order.sort_by_key(|&k| depth(joints, k));
+    order.sort_by_key(|&k| depth[k]);
     for k in order {
         let Some((word, leader, named)) = joints[k].coupling.clone() else { continue };
         let part = joints[k].part.clone();
@@ -351,7 +456,8 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
         let Some(&fi) = ev.part_index.get(&part) else { continue };
         // (A gear fixed to a shaft, `wheel with shaft`: the shaft has the joint, the wheel the teeth.)
         let mover = joints[k].follows.as_ref().map_or(leader.clone(), |f| f.0.clone());
-        let lead_joint = joints.iter().find(|j| j.part == mover).cloned();
+        let mut lead_joint = joints.iter().find(|j| j.part == mover).cloned();
+        let mut goes_with = mover.clone();
         let li = ev.part_index.get(&leader).copied();
         let explicit = joints[k].follows.as_ref().map(|f| f.1).filter(|r| r.is_finite());
         let fail = |ev: &mut Ev, msg: String, fix: String| ev.diags.push(Diag::error("E0713", msg, span).path(part.clone()).fix(fix));
@@ -385,8 +491,24 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
                 }
                 // (A gear that did not build has its own error, which is the one to fix.)
                 let not_made = |ev: &mut Ev, who: &str| if !not_built(ev, who) { fail(ev, format!("`{who}` is not made with a gear shape, so its teeth are not known"), format!("make it with `gear(teeth: …, module: …)` (or `ring_gear`, `bevel_gear`, `rack`, `worm`), or give the ratio: `{part} gear {leader} ratio -0.5`")) };
+                // One of the two on a turning part the other is not on.
+                let ridden = match (explicit, &mine, &theirs) {
+                    (None, Some(m), Some(t)) => rides(joints, k, &leader, t, m),
+                    _ => None,
+                };
                 let ratio = match (explicit, &mine, &theirs, &lead_joint) {
                     (Some(r), ..) => r,
+                    (None, Some(m), Some(t), _) if let Some(r) = ridden => match r {
+                        Ok(r) => {
+                            lead_joint = Some(r.leader);
+                            goes_with = r.follows.0;
+                            r.follows.1
+                        }
+                        Err(why) => {
+                            fail(ev, format!("`{part}` cannot be turned by `{leader}`: {why}"), format!("put both on the carrier's axis or on the carrier so they mesh (`check meshes({leader}.{}, {part}.{})` says how), or give the turn yourself: `{part} … follows <carrier> ratio 2.5`", t.0, m.0));
+                            1.0
+                        }
+                    },
                     (None, None, ..) => {
                         not_made(ev, &part);
                         1.0
@@ -405,7 +527,7 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
                         }
                     },
                 };
-                joints[k].follows = Some((mover.clone(), ratio));
+                joints[k].follows = Some((goes_with, ratio));
                 let spur = |g: &Option<GearAt>| g.as_ref().filter(|g| g.1.kind == GearKind::Spur).map(|g| (g.1.teeth as u32, g.1.m, g.2));
                 // Other kinds, by what `check meshes` knows of them.
                 if let (Some(m), Some(t), Some(li)) = (&mine, &theirs, li)
@@ -624,6 +746,8 @@ pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> 
                 parts.push(format!("cam `{}` lifts `{}` from {} mm (at {}°) to {} mm (at {}°) per turn", j.part, f.part, trim(r2(lo)), trim(r2(alo)), trim(r2(hi)), trim(r2(ahi))));
             } else if let Some((_, r)) = &f.follows {
                 let how = match f.coupling.as_ref().map(|c| c.0.as_str()) {
+                    // (Its ratio is to the carrier's turn, not to the gear's it meshes with.)
+                    Some("gear") if f.coupling.as_ref().is_some_and(|c| turned_by(joints, &c.1).is_none_or(|t| Some(&t.part) != f.follows.as_ref().map(|x| &x.0))) => "goes with it",
                     Some("gear") => "meshes with it",
                     Some("belt") => "is belted to it",
                     _ => "follows it",

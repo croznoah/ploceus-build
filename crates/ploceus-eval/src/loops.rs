@@ -436,6 +436,7 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &mut crate::Model, tree: &[
     let ranged = |part: &str| lines.iter().find(|s| s.subject.name == part).is_some_and(|s| s.clauses.iter().any(|c| c.kw.name == "range"));
     let mut checked = 0;
     for l in loops {
+        let _doing = ploceus_kernel::times::doing(|| format!("moving `{}` and its loop", l.driver));
         // What else the same input moves is not in the way where it is built: the motion check
         // looks at the two moving.
         let input = crate::drive::input_of(tree, loops, &l.driver);

@@ -494,7 +494,7 @@ pub(crate) fn run(ev: &mut Ev, file: &File, model: &mut Model) {
         }
         sim.pending = todo.len().max(1);
         ev.vars = d.vars;
-        let r = check(ev, &mut sim, &cases, &d.expr);
+        let r = ploceus_kernel::times::timed(|| format!("check: {}", model.checks.get(d.index).map_or("a simulation", |c| c.text.as_str())), || check(ev, &mut sim, &cases, &d.expr));
         if let Some(slot) = model.checks.get_mut(d.index) {
             *slot = r;
         }

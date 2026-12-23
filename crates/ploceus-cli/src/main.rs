@@ -28,6 +28,7 @@ mod export;
 mod font;
 mod gate;
 mod hardware;
+mod limit;
 mod history;
 mod mcp;
 mod mcp_edit;

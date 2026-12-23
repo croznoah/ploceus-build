@@ -82,6 +82,7 @@ mod neartree;
 mod nnls;
 mod note;
 pub mod fixes;
+pub mod progress;
 pub use note::Note;
 
 use ploceus_geom::math::Math;
@@ -592,6 +593,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let mut early = None;
     run_unit(ev, src, plan, 0, over, model, Some((file, &mut early)));
     lap("phase: parts and checks");
+    progress::keep(ev, model, false);
     if !given.is_empty() {
         let d = variant::unused(&given, file, plan);
         ev.diags.extend(d);
@@ -646,6 +648,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     lap("phase: validate");
     let (pairs, clashes) = if go(Phase::Overlaps) { overlaps(ev, file) } else { (0, 0) };
     lap("phase: overlaps");
+    progress::keep(ev, model, true);
     let joints = scoped(ev, file, units, motion::joints);
     // A part's second joint line closes a loop: the loop's parts are traced together.
     let (mut joints, closing) = loops::split(joints);
@@ -655,8 +658,10 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     motion::unranged(ev, &mut joints, &found, &cycles);
     let (moving, snapped) = if go(Phase::Motion) { motion::check(ev, file, model, &joints, &found, &cycles) } else { (0, Vec::new()) };
     lap("phase: motion");
+    progress::keep(ev, model, true);
     let moving = moving + if go(Phase::Loops) { loops::check(ev, file, model, &joints, &found) } else { 0 };
     lap("phase: loops");
+    progress::keep(ev, model, true);
     model.loop_joints = found.iter().flat_map(|l| l.closing.iter().cloned()).collect();
     model.inputs = drive::inputs(&joints, &found, &cycles);
     model.cycles = cycles;
@@ -679,14 +684,17 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         lap("phase: snap facts");
         checks::thin_walls(ev, file);
         lap("phase: thin walls");
+        progress::keep(ev, model, true);
         model.notes.extend(checks::thread_pairs(ev, file));
     }
     let (uses, meshes) = if go(Phase::Uses) { checks::use_notes(ev) } else { (Vec::new(), ev.parts.iter().map(|_| None).collect()) };
     model.notes.extend(uses);
     lap("phase: use notes");
+    progress::keep(ev, model, true);
     model.joints = joints;
     let screwed = screw_paths(ev, file, model);
     lap("phase: screw paths");
+    progress::keep(ev, model, true);
     if go(Phase::Openings) {
         blocked_openings(ev, file);
         floor_openings(ev, file);
@@ -700,6 +708,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     }
     let let_go = if go(Phase::Settle) { settle::settle(ev, file, model, &meshes, &screwed) } else { 0 };
     lap("phase: settle");
+    progress::keep(ev, model, true);
     ev.screwed = screwed.clone();
     let bom = if !go(Phase::Hardware) {
         Vec::new()
@@ -717,6 +726,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         holewall::check(ev, file, model, &bolts);
     }
     lap("phase: hardware");
+    progress::keep(ev, model, true);
     if let Some(phase) = spare {
         if phase == Phase::Physics {
             physics::run(ev, file, model);
@@ -821,6 +831,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     }
     let near = if go(Phase::Gaps) { gaps(ev) } else { Vec::new() };
     lap("phase: sharp edges, gaps");
+    progress::keep(ev, model, true);
     if !near.is_empty() {
         model.notes.push(Note::new("N0110", format!("gaps between parts: {}", near.join("; "))));
     }
@@ -835,6 +846,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     let unported = sockets::unported(ev, file);
     ev.diags.extend(unported);
     lap("phase: hollows, sockets");
+    progress::keep(ev, model, true);
     if !empty.is_empty() {
         let n = empty.len();
         empty.truncate(6);
@@ -855,11 +867,13 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         printing::finish(ev, file, model, &meshes);
     }
     lap("phase: printing");
+    progress::keep(ev, model, true);
     // The structural simulations read the loads: the checks that waited for them, and facts.
     if go(Phase::Simulations) {
         sim::run(ev, file, model);
     }
     lap("phase: simulations");
+    progress::keep(ev, model, true);
     // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
     if go(Phase::Physics) {
         physics::run(ev, file, model);
@@ -2766,6 +2780,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                 plan::read_endless(ev, p, &pm);
                 ev.parts.push(pm, key);
                 ev.part_unit.push(u);
+                progress::keep(ev, model, true);
             }
             // Registered before the items are run: built where they are used.
             Item::Component(_) => {}
@@ -2784,6 +2799,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                     ev.sim_checks.push(sim::Deferred { index: model.checks.len(), expr: expr.clone(), vars: ev.vars.clone() });
                 }
                 model.checks.push(r);
+                progress::keep(ev, model, true);
             }
             Item::Include { span, path, .. } => match unit.children.get(&span.start) {
                 Some(&files::Child::Unit(c)) if !plan.units[c].broken => {

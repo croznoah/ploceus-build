@@ -195,6 +195,13 @@ pub(crate) fn free_run(m: &Solid, p: &Pose, obs: &[&Solid], d: Vec3) -> Stop {
     free_run_w(m, p, obs, d, &AtomicU64::new(0))
 }
 
+/// Whether `m`, where it is, slides clear of `o` straight along `d`, and the rays that took.
+pub(crate) fn slides_out(m: &Solid, o: &Solid, d: Vec3) -> (bool, u64) {
+    let work = AtomicU64::new(0);
+    let free = free_run_w(m, &Pose::at(m.centre), &[o], d, &work).t.is_infinite();
+    (free, work.into_inner())
+}
+
 /// `free_run`, adding the rays it casts to `work`.
 fn free_run_w(m: &Solid, p: &Pose, obs: &[&Solid], d: Vec3, work: &AtomicU64) -> Stop {
     let mut rays = 0u64;

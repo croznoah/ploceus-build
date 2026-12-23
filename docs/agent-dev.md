@@ -266,7 +266,7 @@ try (`Fuse::mend`): the curve followed from each loose end in every pair of face
 samples builds on the Mac (about a minute for three designs) and lists the hottest functions,
 with their callers under `--stacks`.
 
-`PLOCEUS_TIMES=1 ploceus build F.weave` prints how long each stage of one build took, on any machine.
+`PLOCEUS_TIMES=1 ploceus build F.weave` prints how long each stage of one build took, on any machine. Under a processor-time limit (`ulimit -t 90`, the agent's shell) a build that comes near it prints what it was doing and the digest so far, and exits 124 (`crates/ploceus-cli/src/limit.rs`).
 
 ### How a build is spread over the cores (ploceus_kernel::par)
 

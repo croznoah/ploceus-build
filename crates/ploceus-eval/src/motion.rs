@@ -1366,6 +1366,7 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
     let expanded: Vec<Joint> = joints.iter().flat_map(crate::kin::ball_tilts).collect();
     let joints = &expanded[..];
     for (ji, j) in joints.iter().enumerate() {
+        let _doing = ploceus_kernel::times::doing(|| format!("moving `{}` through its range", j.part));
         // A loop's own joints: only its driver, when that moves something else besides.
         let moved = crate::drive::moved(joints, loops, &j.part);
         let own = loop_of(&j.part);
@@ -1627,11 +1628,15 @@ pub(crate) fn check(ev: &mut Ev, file: &ploceus_lang::ast::File, model: &mut Mod
         }
         let mut teeth: Vec<(String, String)> = Vec::new();
         hits.retain(|(name, _, _, _, _, _, at)| {
-            let other = name.split([' ', '(']).next().unwrap_or(name);
+            let still = name.split([' ', '(']).next().unwrap_or(name);
+            // (`sun (following planet)`: the planet rolls round a sun that stands still.)
+            let rolls = name.split_once("(following ").map(|x| x.1.trim_end_matches(')')).filter(|f| joints.iter().any(|x| x.part == *f && x.coupling.as_ref().is_some_and(|c| c.0 == "gear" && c.1 == still)));
+            let other = rolls.unwrap_or(still);
             let pair = if name.contains("(turned by ") { name.split("(turned by ").nth(1).map_or("", |x| x.trim_end_matches(')')) } else { j.part.as_str() };
             // (A gear fixed to what turns: `wheel with shaft`.)
             let pair = joints.iter().find(|x| x.part == other).and_then(|x| x.coupling.as_ref().filter(|_| x.follows.as_ref().is_some_and(|f| f.0 == pair))).map_or(pair, |c| c.1.as_str());
-            if name.contains("(following ") || name.contains("(moving against ") || !told_as_teeth(ev, other, pair) || !(only_teeth(ev, at) || told_beside(ev, other, pair)) {
+            let pair = if rolls.is_some() { still } else { pair };
+            if (name.contains("(following ") && rolls.is_none()) || name.contains("(moving against ") || !told_as_teeth(ev, other, pair) || !(only_teeth(ev, at) || told_beside(ev, other, pair)) {
                 return true;
             }
             teeth.push((other.to_string(), pair.to_string()));

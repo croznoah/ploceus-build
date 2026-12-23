@@ -457,7 +457,9 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
             })
             .collect();
         let s = r.build(&values, !optimize)?;
-        let _ = writeln!(out, "{}{}", if optimize { "screen " } else { "" }, row(&r, &s));
+        let line = format!("{}{}", if optimize { "screen " } else { "" }, row(&r, &s));
+        ploceus_eval::progress::said(&line);
+        let _ = writeln!(out, "{line}");
         samples.push(s);
     }
     if skipped > 0 {
