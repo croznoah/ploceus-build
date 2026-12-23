@@ -6,7 +6,7 @@
 //! calls open to an IN / OUT card; thinking shows as "Thought for 9s ›". While
 //! Ploceus works, a status line (a turning spark, a shimmering verb, the time)
 //! closes the transcript and Esc stops it. The chat list (`ThreadBar.svelte`),
-//! model picker and context popover keep the old app's design.
+//! model picker keeps the old app's design.
 //!
 //! Each design keeps its chats here. Sending a message runs Ploceus's real agent
 //! (the user's own Claude Code, Codex or Antigravity, `agent.rs`) in the design's folder and
@@ -190,8 +190,6 @@ pub struct ChatState {
     picker: Option<Picker>,
     /// The plus button's card is open.
     attach: bool,
-    /// The context popover: when it opened.
-    context: Option<f64>,
     run: Option<Run>,
     /// Expanded disclosures (work, tool groups, actions, thinking, checks).
     open: HashSet<String>,
@@ -275,7 +273,6 @@ impl Default for ChatState {
             had_focus: false,
             picker: None,
             attach: false,
-            context: None,
             run: None,
             open: HashSet::new(),
             next_id: 1000,
@@ -2479,42 +2476,6 @@ fn spinner(ui: &Ui, p: &Painter, center: Pos2, size: f32, color: Color32, born: 
     ui.ctx().request_repaint();
 }
 
-/// A ring arc from `a0` to `a1` (radians from 12 o'clock, clockwise).
-#[allow(clippy::too_many_arguments)]
-fn arc(p: &Painter, c: Pos2, r: f32, width: f32, a0: f32, a1: f32, color: Color32, round: bool) {
-    if a1 <= a0 {
-        return;
-    }
-    let n = ((a1 - a0) / 0.04).ceil().max(2.0) as usize;
-    let at = |a: f32, rr: f32| c + vec2(a.sin(), -a.cos()) * rr;
-    let mut mesh = egui::Mesh::default();
-    for i in 0..=n {
-        let a = a0 + (a1 - a0) * i as f32 / n as f32;
-        mesh.colored_vertex(at(a, r - width / 2.0), color);
-        mesh.colored_vertex(at(a, r + width / 2.0), color);
-        if i > 0 {
-            let k = (i * 2) as u32;
-            mesh.add_triangle(k - 2, k - 1, k);
-            mesh.add_triangle(k - 1, k, k + 1);
-        }
-    }
-    p.add(mesh);
-    if round {
-        p.circle_filled(at(a0, r), width / 2.0, color);
-        p.circle_filled(at(a1, r), width / 2.0, color);
-    }
-}
-
-/// CSS `hsl(h s l)`.
-fn hsl(h: f32, s: f32, l: f32) -> Color32 {
-    let a = s * l.min(1.0 - l);
-    let f = |n: f32| {
-        let k = (n + h / 30.0) % 12.0;
-        (255.0 * (l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0))).round() as u8
-    };
-    Color32::from_rgb(f(0.0), f(8.0), f(4.0))
-}
-
 fn corners(top: bool, bottom: bool, r: u8) -> CornerRadius {
     CornerRadius { nw: if top { r } else { 0 }, ne: if top { r } else { 0 }, sw: if bottom { r } else { 0 }, se: if bottom { r } else { 0 } }
 }
@@ -4133,7 +4094,7 @@ pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
 }
 
 /// The composer in the foot of the side card, filling `rect`: a rounded box with the text, and
-/// under it plus, the model, the context ring and send. Plus slides a card up
+/// under it plus, the model and send. Plus slides a card up
 /// from behind the box, which squares its top corners to meet it.
 pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
@@ -4209,7 +4170,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     if focused && steering && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
         (send, how) = (true, working.other());
     }
-    if steering && (focused || st.had_focus) && st.picker.is_none() && st.context.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if steering && (focused || st.had_focus) && st.picker.is_none() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         st.stop(now);
     }
     st.had_focus = focused;
@@ -4379,7 +4340,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    // The rest of the row: plus, the model with its effort, and the context ring by send.
+    // The rest of the row: plus, and the model with its effort.
     let ghost = |ui: &mut Ui, c: Pos2, size: f32, salt: &str, enabled: bool, active: bool| -> (egui::Response, Color32, Color32) {
         let r = Rect::from_center_size(c, vec2(size, size));
         let resp = ui.interact(r, id.with(salt), if enabled { Sense::click() } else { Sense::hover() });
@@ -4412,29 +4373,8 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
             st.leave_capture(now);
         } else {
             st.attach = !st.attach;
-            (st.picker, st.context) = (None, None);
+            st.picker = None;
         }
-    }
-
-    // Context ring: a 16px ring whose fill and hue follow how full it is.
-    let meter_c = pos2(send_r.left() - 6.0 - 14.0, cy);
-    let window = st.providers.of(&st.model).window;
-    let used: f32 = context_parts(st, design, current).iter().sum();
-    let share = (used / window).min(1.0);
-    let (mresp, mbg, _) = ghost(ui, meter_c, 28.0, "context-meter", true, false);
-    let mresp = mresp.on_hover_text(format!("Context: {} used ({} of {} tokens)", pct(used, window), compact(used), compact(window)));
-    let mbg = if st.context.is_some() { t.bg3 } else { mbg };
-    p.circle_filled(meter_c, 14.0, mbg);
-    arc(&p, meter_c, 6.5, 1.8, 0.0, TAU, mix(t.text, 0.16, Color32::TRANSPARENT), false);
-    let shown = tween(ui.ctx(), id.with("share"), share, 0.5, 0.0, EASE);
-    let fill = tc(ui, id.with("fill"), fill_color(share), 0.5, EASE);
-    if used > 0.0 {
-        arc(&p, meter_c, 6.5, 1.8, 0.0, (TAU * shown).max(0.001), fill, true);
-    }
-    let mr = Rect::from_center_size(meter_c, vec2(28.0, 28.0));
-    if mresp.clicked() {
-        st.context = if st.context.is_some() { None } else { Some(now) };
-        st.picker = None;
     }
 
     // Model and effort: "Sonnet 5.5  Medium", one quiet button.
@@ -4446,10 +4386,10 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let tx = plus_r.right() + 5.0;
     let wide = |eg: &Galley| 9.0 + ng.size().x + if eg.size().x > 0.0 { 6.0 + eg.size().x } else { 0.0 } + 4.0 + 12.0 + 7.0;
     // (With a long model name in a narrow chat there is no room for the effort.)
-    if tx + wide(&eg) > mr.left() - 4.0 {
+    if tx + wide(&eg) > send_r.left() - 6.0 {
         eg = effort(ui, String::new());
     }
-    let trig = Rect::from_min_size(pos2(tx, cy - 14.0), vec2(wide(&eg).min(mr.left() - 4.0 - tx), 28.0));
+    let trig = Rect::from_min_size(pos2(tx, cy - 14.0), vec2(wide(&eg).min(send_r.left() - 6.0 - tx), 28.0));
     let tresp = widgets::click_area(ui, trig, "model-picker").on_hover_text("Model and effort for the next message");
     let th = tb(ui, tresp.id.with("hover"), tresp.hovered() || st.picker.is_some(), 0.15, EASE);
     p.rect_filled(trig, cr(14.0), alpha(t.bg3, th));
@@ -4459,7 +4399,6 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     paint_rot(&p, icons::CHEVRON_DOWN, pos2(er.right() + 4.0 + 6.0, cy), 14.0, t.muted, open_k * std::f32::consts::PI);
     if tresp.clicked() {
         st.picker = if st.picker.is_some() { None } else { Some(Picker::new(now)) };
-        st.context = None;
     }
 
     // While Ploceus works: what Enter and Esc do, if there's room.
@@ -4468,7 +4407,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         let hint = if has_text && queues { "Enter to queue" } else if has_text { "Enter to steer" } else { "Esc to stop" };
         let g = galley(ui, hint, sans(12.0, 450), t.muted);
         let hint_x = trig.right() + 6.0;
-        if hint_x + g.size().x < mr.left() - 6.0 {
+        if hint_x + g.size().x < send_r.left() - 8.0 {
             let mut hp = p.clone();
             hp.multiply_opacity(q.clamp(0.0, 1.0));
             put(&hp, pos2(hint_x + 4.0 * (1.0 - q), cy), Align2::LEFT_CENTER, g);
@@ -4486,7 +4425,6 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
                 pk.tab = x.rsplit('-').next().and_then(|n| n.parse().ok()).unwrap_or(0);
                 st.picker = Some(pk);
             }
-            Some("menu-context") => st.context = Some(now),
             Some("menu-attach") => st.attach = true,
             _ => {}
         }
@@ -4526,12 +4464,6 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     if st.picker.is_some() {
         picker_popup(st, ui.ctx(), &t, now, trig, rect);
-    }
-    if let Some(opened) = st.context {
-        let width = 300.0f32.min(rect.width());
-        if context_popup(st, ui.ctx(), &t, now, opened, pos2(rect.right(), mr.top() - 8.0), width, mr, design, current) {
-            st.context = None;
-        }
     }
     for n in notes {
         app.notify(n);
@@ -4607,53 +4539,6 @@ fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32,
         }
     }
     out
-}
-
-/// Tokens per part: system, tools, your messages, images, replies, tool results.
-fn context_parts(st: &ChatState, design: u32, current: Option<u64>) -> [f32; 6] {
-    let mut parts = [5800.0, 4000.0, 0.0, 0.0, 0.0, 0.0];
-    let Some(th) = current.and_then(|c| st.designs.get(&design)?.threads.iter().find(|t| t.id == c)) else { return parts };
-    for it in &th.items {
-        match it {
-            Item::User { text, .. } => parts[2] += (text.len() as f32 / 3.6 + 12.0).round(),
-            Item::Assistant { text, .. } | Item::Thinking { text, .. } => parts[4] += (text.len() as f32 / 3.8 + 20.0).round(),
-            Item::Tool { args, output, .. } => {
-                parts[4] += 60.0 + args.as_ref().map_or(0.0, |a| (a.len() as f32 / 3.4).round());
-                parts[5] += 900.0 + output.as_ref().map_or(0.0, |o| (o.len() as f32 / 3.4).round());
-            }
-            _ => {}
-        }
-    }
-    parts
-}
-
-/// `Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 })`, "k" lower case.
-fn compact(n: f32) -> String {
-    let one = |v: f32| {
-        let r = (v * 10.0).round() / 10.0;
-        if r.fract() == 0.0 { format!("{}", r as i64) } else { format!("{r:.1}") }
-    };
-    if n < 999.5 {
-        format!("{}", n.round() as i64)
-    } else if n < 999_950.0 {
-        format!("{}k", one(n / 1000.0))
-    } else {
-        format!("{}M", one(n / 1_000_000.0))
-    }
-}
-
-fn pct(n: f32, window: f32) -> String {
-    let v = (n / window).min(1.0) * 100.0;
-    if v > 0.0 && v < 1.0 { "<1%".into() } else { format!("{}%", v.round() as i64) }
-}
-
-/// The ring's hue slides from blue (empty) through green and amber to red (full).
-fn fill_color(share: f32) -> Color32 {
-    const STOPS: [(f32, f32); 5] = [(0.0, 217.0), (0.45, 160.0), (0.7, 40.0), (0.85, 18.0), (1.0, 0.0)];
-    let i = STOPS.iter().position(|(at, _)| *at >= share).unwrap_or(4).max(1);
-    let ((a, ha), (b, hb)) = (STOPS[i - 1], STOPS[i]);
-    let hue = ha + (hb - ha) * (share - a) / if b - a == 0.0 { 1.0 } else { b - a };
-    hsl(hue.round(), 0.88, 0.56)
 }
 
 // ---------------------------------------------------------------- ModelPicker.svelte
@@ -4903,102 +4788,6 @@ fn picker_popup(st: &mut ChatState, ctx: &egui::Context, t: &Theme, now: f64, tr
     } else {
         st.picker = Some(pk);
     }
-}
-
-// ---------------------------------------------------------------- ContextMeter.svelte
-
-const PARTS: [(&str, u32); 6] = [
-    ("System prompt", 0x8e8f99),
-    ("Tool definitions", 0x8b5cf6),
-    ("Your messages", 0x3b82f6),
-    ("Images", 0xf59e0b),
-    ("Replies & tool calls", 0x10b981),
-    ("Tool results", 0x06b6d4),
-];
-
-/// The breakdown popover, right-aligned to the panel above the meter. Returns
-/// true when it should close.
-#[allow(clippy::too_many_arguments)]
-fn context_popup(st: &ChatState, ctx: &egui::Context, t: &Theme, now: f64, opened: f64, anchor: Pos2, width: f32, meter: Rect, design: u32, current: Option<u64>) -> bool {
-    let age = (now - opened) as f32;
-    // .pop: pop .22s --ease from the bottom right; it closes at once.
-    let (op, sc, dy) = pop(played(ctx, opened, 0.22, EASE));
-    let window = st.providers.of(&st.model).window;
-    let parts = context_parts(st, design, current);
-    let used: f32 = parts.iter().sum();
-    let available = (window - used).max(0.0);
-    let resp = egui::Area::new(gid("context-popover")).order(egui::Order::Foreground).pivot(Align2::RIGHT_BOTTOM).fixed_pos(anchor).constrain(false).show(ctx, |ui| {
-        ui.set_opacity(op);
-        let m = mark(ui);
-        let foot = lh(ui, "Ploceus trims older images and tool output as the chat grows.", sans(12.0, 400), t.text2, width - 2.0 - 32.0 - 14.0 - 8.0, 17.4);
-        // li: padding 5px 1px, 13px / 19.5.
-        let li = 29.5;
-        let h = 1.0 + 102.0 + 1.0 + 9.0 + li * 6.0 + 9.0 + 1.0 + 43.5 + 1.0 + 24.0 + foot.size().y + 1.0;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, h), Sense::click());
-        let p = ui.painter().clone();
-        widgets::card(&p, rect, 20.0, t.surface, None, &t.shadow_lg());
-        let l = rect.left() + 1.0;
-        // .top: padding 18px 16px 16px; a 68px conic chart with a 54px hole.
-        let track = mix(t.text, 0.10, t.surface);
-        let cc = pos2(l + 16.0 + 34.0, rect.top() + 1.0 + 18.0 + 34.0);
-        let total = window.max(used);
-        arc(&p, cc, 30.5, 7.0, 0.0, TAU, track, false);
-        let mut acc = 0.0;
-        for ((_, col), tokens) in PARTS.iter().zip(parts) {
-            if tokens <= 0.0 {
-                continue;
-            }
-            let a0 = acc / total * TAU;
-            acc += tokens;
-            arc(&p, cc, 30.5, 7.0, a0, (acc / total * TAU).max(a0 + 0.012), hex(*col), false);
-        }
-        let share = used / window;
-        let lvl = if share >= 0.9 { t.bad } else if share >= 0.7 { t.warn } else { t.text };
-        put(&p, cc, Align2::CENTER_CENTER, galley_ls(ui, &pct(used, window), sans(17.0, 710), lvl, -0.5 / 17.0));
-        let tx = l + 16.0 + 68.0 + 14.0;
-        let ty = cc.y - 65.5 / 2.0;
-        put(&p, pos2(tx, ty + 12.0), Align2::LEFT_CENTER, galley_ls(ui, "Context window", sans(16.0, 700), t.text, -0.35 / 16.0));
-        put(&p, pos2(tx, ty + 26.0 + 9.75), Align2::LEFT_CENTER, galley(ui, format!("{} of {} tokens used", compact(used), compact(window)), sans(13.0, 520), t.text));
-        put(&p, pos2(tx, ty + 26.0 + 19.5 + 2.0 + 9.0), Align2::LEFT_CENTER, galley(ui, format!("{} · Estimated", st.model_label()), sans(12.0, 400), t.text2));
-        // ul: margin 0 16px, padding-top 9, a rule above.
-        let ul_l = l + 16.0;
-        let ul_r = rect.right() - 1.0 - 16.0;
-        let mut y = rect.top() + 1.0 + 102.0;
-        widgets::hline(&p, ul_l, ul_r, y + 0.5, t.line);
-        y += 1.0 + 9.0;
-        // grid 9px | 1fr | auto | 38px, gap 9.
-        let row = |y: f32, h: f32, color: Color32, label: &str, n: &str, pc: &str, zero: bool, free: bool| {
-            let cy = y + h / 2.0;
-            let x = ul_l + 1.0;
-            p.circle_filled(pos2(x + 4.5, cy), 4.5, if zero { alpha(color, 0.45) } else { color });
-            let fg = if zero { t.text2 } else { t.text };
-            let wt = if free { 650 } else { 510 };
-            put(&p, pos2(x + 9.0 + 9.0, cy), Align2::LEFT_CENTER, galley(ui, label, sans(13.0, wt), fg));
-            put(&p, pos2(ul_r - 1.0, cy), Align2::RIGHT_CENTER, galley(ui, pc, sans(13.0, wt), t.text2));
-            put(&p, pos2(ul_r - 1.0 - 38.0 - 9.0, cy), Align2::RIGHT_CENTER, galley(ui, n, sans(13.0, if free { 650 } else { 630 }), fg));
-        };
-        for ((label, col), tokens) in PARTS.iter().zip(parts) {
-            row(y, li, hex(*col), label, &compact(tokens), &pct(tokens, window), tokens <= 0.0, false);
-            y += li;
-        }
-        // .free: border-top, margin-top 9, padding-block 12.
-        y += 9.0;
-        widgets::hline(&p, ul_l, ul_r, y + 0.5, t.line);
-        y += 1.0;
-        row(y, 43.5, track, "Available", &compact(available), &pct(available, window), false, true);
-        y += 43.5;
-        // .foot: padding 12px 16px, bg-1, a rule above.
-        let fr = Rect::from_min_max(pos2(rect.left() + 1.0, y), pos2(rect.right() - 1.0, rect.bottom() - 1.0));
-        p.rect_filled(fr, corners(false, true, 19), t.bg1);
-        widgets::hline(&p, fr.left(), fr.right(), y + 0.5, t.line);
-        paint(&p, icons::INFO, pos2(fr.left() + 16.0 + 7.0, y + 1.0 + 12.0 + 2.0 + 7.0), 14.0, t.text2);
-        p.galley(pos2(fr.left() + 16.0 + 14.0 + 8.0, y + 1.0 + 12.0), foot, t.text2);
-        p.rect_stroke(rect, cr(20.0), Stroke::new(1.0, t.line2), StrokeKind::Inside);
-        transform_since(ui, m, rect.max, sc, vec2(0.0, dy));
-    });
-    let full = resp.response.rect;
-    let away = age > 0.05 && ctx.input(|i| i.pointer.any_pressed()) && ctx.pointer_interact_pos().is_some_and(|q| !full.contains(q) && !meter.contains(q));
-    away || ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
 /// A stable id from a salt.

@@ -49,8 +49,6 @@ pub struct Provider {
     product: &'static str,
     /// The company's mark (`brands`) and whether it is in colour or tinted like text.
     mark: (&'static str, bool),
-    /// About how many tokens a chat holds.
-    pub window: f32,
     pub state: State,
     version: String,
     account: String,
@@ -106,12 +104,11 @@ pub struct Providers {
 
 impl Providers {
     pub fn new(fake: bool) -> Self {
-        let p = |id, name, product, mark, window, models: &[(&str, &str)]| Provider {
+        let p = |id, name, product, mark, models: &[(&str, &str)]| Provider {
             id,
             name,
             product,
             mark,
-            window,
             state: State::Checking,
             version: String::new(),
             account: String::new(),
@@ -122,10 +119,10 @@ impl Providers {
         };
         let mut s = Self {
             list: vec![
-                p("claude", "Claude", "Claude Code", (crate::brands::CLAUDE_COLOR, true), 200_000.0, &[("sonnet", "Sonnet"), ("opus", "Opus")]),
-                p("codex", "Codex", "Codex", (crate::brands::OPENAI, false), 258_400.0, &[("", "Codex default")]),
-                p("antigravity", "Antigravity", "Antigravity CLI", (crate::brands::GOOGLE_COLOR, true), 1_048_576.0, &[("", "Antigravity default")]),
-                p(ENDPOINT, "Custom endpoint", "", (icons::GLOBE, false), 200_000.0, &[]),
+                p("claude", "Claude", "Claude Code", (crate::brands::CLAUDE_COLOR, true), &[("sonnet", "Sonnet"), ("opus", "Opus")]),
+                p("codex", "Codex", "Codex", (crate::brands::OPENAI, false), &[("", "Codex default")]),
+                p("antigravity", "Antigravity", "Antigravity CLI", (crate::brands::GOOGLE_COLOR, true), &[("", "Antigravity default")]),
+                p(ENDPOINT, "Custom endpoint", "", (icons::GLOBE, false), &[]),
             ],
             session: None,
             queue: vec![],
