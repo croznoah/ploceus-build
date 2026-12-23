@@ -66,7 +66,8 @@ enum Item {
     Checks { id: u64, items: Vec<Check> },
     /// `cost`: what the turn cost (API-equivalent), for real runs; `others`: other
     /// models it used, for the hover text.
-    /// The footer of a turn. `stopped`: Esc or the stop button ended it.
+    /// The end of a turn: its work folds into one line (`Seg::Worked`). `stopped`: Esc or the
+    /// stop button ended it.
     Turn { id: u64, seconds: u32, time: String, model: &'static str, cost: Option<f64>, others: String, stopped: bool },
     /// Something the user should know: the agent being set up, or an error in plain words.
     Notice { id: u64, text: String, error: bool },
@@ -192,6 +193,8 @@ pub struct ChatState {
     /// sees Esc, so "Esc stops Ploceus" asks about the frame before.
     had_focus: bool,
     picker: Option<Picker>,
+    /// The plus button's card is open.
+    attach: bool,
     /// The context popover: when it opened.
     context: Option<f64>,
     run: Option<Run>,
@@ -234,6 +237,9 @@ pub struct ChatState {
     next_up: Option<(u32, u64)>,
     /// A waiting message's button was pressed: the message, and whether to send it now or drop it.
     queued_act: Option<(u64, bool)>,
+    /// The chat last drawn with Ploceus at work in it, and on which pass: a turn that ends
+    /// in view folds its work away, one from before is folded already.
+    watched: Option<(u64, u64)>,
     /// Each design's file as last shown, for messages that go while it is not.
     paths: HashMap<u32, Option<PathBuf>>,
     /// Screenshot scenes play the fake run instead of the agent.
@@ -270,6 +276,7 @@ impl Default for ChatState {
             drafts: HashMap::new(),
             had_focus: false,
             picker: None,
+            attach: false,
             context: None,
             run: None,
             open: HashSet::new(),
@@ -294,6 +301,7 @@ impl Default for ChatState {
             alerts: vec![],
             next_up: None,
             queued_act: None,
+            watched: None,
             paths: HashMap::new(),
             fake,
             dirty: HashSet::new(),
@@ -737,8 +745,8 @@ impl ChatState {
         }
     }
 
-    /// The run in this chat ends: running calls and live thinking settle, and the
-    /// footer says how long it took.
+    /// The run in this chat ends: running calls and live thinking settle, and its work
+    /// folds into a line that says how long it took.
     fn end_run(&mut self, key: (u32, u64), now: f64, trouble: Option<Chime>) {
         let Some(run) = self.run.take_if(|r| (r.design, r.thread) == key) else { return };
         let id = self.id();
@@ -1706,7 +1714,7 @@ fn md_job(text: &str, size: f32, line_h: f32, color: Color32, accent: Color32, w
         let c = if st.link { accent } else { color };
         let mut fmt = if st.code {
             out.codes.push((*at, *at + n));
-            TextFormat { font_id: mono(size * 0.84, 450), color: c, line_height: Some(line_h), ..Default::default() }
+            TextFormat { font_id: mono(size * 0.84, PROSE_WEIGHT), color: c, line_height: Some(line_h), ..Default::default() }
         } else {
             TextFormat { font_id: sans(size, if st.strong { bold } else { weight }), color: c, line_height: Some(line_h), ..Default::default() }
         };
@@ -1956,12 +1964,12 @@ fn md(ui: &Ui, p: &Painter, pos: Pos2, w: f32, text: &str, size: f32, lh_em: f32
         }
         match b {
             MdBlock::Para(s) => {
-                y += md_text(ui, p, &t, pos2(pos.x, y), s, size, line_h, color, 400, 650, w);
+                y += md_text(ui, p, &t, pos2(pos.x, y), s, size, line_h, color, PROSE_WEIGHT, PROSE_BOLD, w);
             }
             MdBlock::Heading(level, s) => {
                 let hs = size * [1.36, 1.22, 1.1, 1.0, 0.95, 0.9][(*level as usize - 1).min(5)];
                 let fg = if paint && *level >= 5 { t.text2 } else { color };
-                let h = md_text(ui, p, &t, pos2(pos.x, y), s, hs, (hs * 1.3).round(), fg, 650, 650, w);
+                let h = md_text(ui, p, &t, pos2(pos.x, y), s, hs, (hs * 1.3).round(), fg, PROSE_BOLD, PROSE_BOLD, w);
                 y += h + size * 0.45 - gap;
             }
             MdBlock::List(items) => {
@@ -1975,7 +1983,7 @@ fn md(ui: &Ui, p: &Painter, pos: Pos2, w: f32, text: &str, size: f32, lh_em: f32
                     let x = pos.x + it.depth as f32 * step;
                     let first = line_h / 2.0;
                     let (tx, tw) = (x + indent, w - indent - it.depth as f32 * step);
-                    let h = md_text_at(ui, p, &t, pos2(tx, y), &it.text, size, line_h, color, 400, 650, tw, n as u64 + 1);
+                    let h = md_text_at(ui, p, &t, pos2(tx, y), &it.text, size, line_h, color, PROSE_WEIGHT, PROSE_BOLD, tw, n as u64 + 1);
                     if paint {
                         let mc = pos2(x + size * 0.72, y + first + 0.5);
                         match (&it.number, it.task) {
@@ -2038,9 +2046,9 @@ fn md(ui: &Ui, p: &Painter, pos: Pos2, w: f32, text: &str, size: f32, lh_em: f32
 fn md_code(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, w: f32, lang: &str, text: &str, size: f32, color: Color32) -> f32 {
     let paint = color != Color32::TRANSPARENT;
     let fs = (size * 0.84).round();
-    let lh = (fs * 1.5).round();
+    let lh = (fs * PROSE_LH).round();
     let (px, py) = ((size * 0.85).round(), (size * 0.65).round());
-    let font = mono(fs, 400);
+    let font = mono(fs, PROSE_WEIGHT);
     let highlight = paint && matches!(lang.to_ascii_lowercase().as_str(), "weave" | "ploceus" | "rust" | "rs" | "js" | "javascript" | "ts" | "typescript" | "c" | "cpp" | "c++" | "java" | "go" | "json" | "swift" | "kotlin");
     let mut job = LayoutJob::default();
     let pal = palette(t);
@@ -2086,9 +2094,9 @@ fn md_table(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, w: f32, align: &[Align2]
     let lh = (ts * 1.4).round();
     let py = (ts * 0.42).round();
     let n = align.len();
-    let weight = |r: usize| if r == 0 { 650 } else { 400 };
+    let weight = |r: usize| if r == 0 { PROSE_BOLD } else { PROSE_WEIGHT };
     let all: Vec<&[String]> = std::iter::once(head).chain(rows.iter().map(|r| r.as_slice())).collect();
-    let layout = |s: &str, r: usize, wrap: f32| ui.fonts_mut(|f| f.layout_job(md_job(s, ts, lh, Color32::WHITE, Color32::WHITE, weight(r), 650, wrap).job));
+    let layout = |s: &str, r: usize, wrap: f32| ui.fonts_mut(|f| f.layout_job(md_job(s, ts, lh, Color32::WHITE, Color32::WHITE, weight(r), PROSE_BOLD, wrap).job));
     // Natural (one-line) width and longest-word width of every column.
     // `body`: the natural width of the body cells only (and the header's
     // longest word), so when room is short the header wraps first.
@@ -2157,7 +2165,7 @@ fn md_table(ui: &Ui, p: &Painter, t: &Theme, pos: Pos2, w: f32, align: &[Align2]
                 }
             };
             let fg = if r == 0 && paint { t.text } else { color };
-            md_text_at(ui, p, t, pos2(x + px + dx.max(0.0), y + py), s, ts, lh, fg, weight(r), 650, cw + 0.5, (r * n + c) as u64 + 1);
+            md_text_at(ui, p, t, pos2(x + px + dx.max(0.0), y + py), s, ts, lh, fg, weight(r), PROSE_BOLD, cw + 0.5, (r * n + c) as u64 + 1);
             x += cw + 2.0 * px;
         }
         y += heights[r];
@@ -2549,7 +2557,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 }
                 st.text = "Also round the corners".into();
             }
-            // The run ends 0.1s in: the pill tucks away, "Worked for" slides in.
+            // The run ends 0.1s in: the pill tucks away, the work folds into "Worked for".
             Some("editor-chat-end") => {
                 st.design(design).current = Some(1);
                 st.send(design, "Make the door 1 mm thicker.".into(), now, None);
@@ -2842,12 +2850,14 @@ fn palette(t: &Theme) -> Palette {
 /// One entry of the transcript: an item, a run of tool calls (with no prose
 /// between them) shown as one line, or a lone file change shown with its diff. The newest build
 /// of a run has a card (`run`: the first call of its run), and what came before and after it a
-/// line each.
+/// line each. `Worked` is what a finished turn did on the way to its reply (`turn`: its
+/// `Item::Turn`), as one line that opens to all of it.
 enum Seg {
     Item(usize),
     Explore { id: u64, tools: Vec<usize> },
     Edit(usize),
     Build { run: u64, item: usize },
+    Worked { turn: usize, inner: Vec<Seg> },
 }
 
 fn is_edit(name: &str) -> bool {
@@ -2873,7 +2883,49 @@ fn fold(items: &[Item], run: Vec<usize>, out: &mut Vec<Seg>) {
     }
 }
 
+/// The transcript: each finished turn with its work folded, then the turn under way as it is.
 fn segments(items: &[Item]) -> Vec<Seg> {
+    let mut out = vec![];
+    let mut from = 0;
+    for (at, it) in items.iter().enumerate() {
+        if let Item::Turn { stopped, .. } = it {
+            turn_segments(items, from, at, *stopped, &mut out);
+            from = at + 1;
+        }
+    }
+    out.extend(rows(items, from..items.len()));
+    out
+}
+
+/// A finished turn, `items[from..turn]`: what was asked, its work as one line, and its reply.
+/// The reply is the last thing said, wherever the turn ended; your messages and notices stay
+/// in view too.
+fn turn_segments(items: &[Item], from: usize, turn: usize, stopped: bool, out: &mut Vec<Seg>) {
+    let said = |i: usize| matches!(&items[i], Item::Assistant { text, .. } if !text.trim().is_empty());
+    let last = (from..turn).rev().find(|&i| said(i));
+    let first = last.map(|l| (from..l).rev().take_while(|&i| matches!(items[i], Item::Assistant { .. })).last().unwrap_or(l));
+    let reply = |i: usize| first.zip(last).is_some_and(|(a, b)| (a..=b).contains(&i));
+    let user = |i: usize| matches!(items[i], Item::User { .. });
+    let (work, shown): (Vec<usize>, Vec<usize>) = (from..turn).partition(|&i| match &items[i] {
+        Item::Assistant { .. } => said(i) && !reply(i),
+        Item::User { .. } | Item::Notice { .. } => false,
+        _ => true,
+    });
+    if work.is_empty() && !stopped {
+        out.extend(rows(items, shown));
+        return;
+    }
+    // The line goes where the work began, after any message sent while it went on.
+    let began = work.first().copied().unwrap_or_else(|| (from..turn).find(|&i| !user(i)).unwrap_or(turn));
+    let ended = work.last().copied().unwrap_or(began);
+    let (before, after): (Vec<usize>, Vec<usize>) = shown.into_iter().partition(|&i| i < began || (user(i) && i < ended));
+    out.extend(rows(items, before));
+    out.push(Seg::Worked { turn, inner: rows(items, work) });
+    out.extend(rows(items, after));
+}
+
+/// The items at `at`, runs of tool calls folded.
+fn rows(items: &[Item], at: impl IntoIterator<Item = usize>) -> Vec<Seg> {
     let mut out: Vec<Seg> = vec![];
     // A run of tool calls and the thinking between them (no prose) folds into one line.
     let mut run: Vec<usize> = vec![];
@@ -2899,8 +2951,8 @@ fn segments(items: &[Item]) -> Vec<Seg> {
         fold(items, after, out);
         out.extend(tail.into_iter().map(Seg::Item));
     };
-    for (i, it) in items.iter().enumerate() {
-        match it {
+    for i in at {
+        match &items[i] {
             Item::Tool { .. } | Item::Thinking { .. } => run.push(i),
             Item::Assistant { text, .. } if text.trim().is_empty() => {}
             _ => {
@@ -2923,9 +2975,8 @@ fn tooly(items: &[Item], s: &Seg) -> bool {
 
 fn seg_gap(items: &[Item], prev: &Seg, cur: &Seg) -> f32 {
     match (prev, cur) {
-        (_, Seg::Item(i)) if matches!(items[*i], Item::Turn { .. }) => 8.0,
         (Seg::Item(i), _) if matches!(items[*i], Item::User { .. }) => 16.0,
-        (Seg::Item(i), _) if matches!(items[*i], Item::Turn { .. }) => 22.0,
+        (_, Seg::Item(i)) if matches!(items[*i], Item::User { .. }) => 24.0,
         (a, b) if tooly(items, a) && tooly(items, b) => if matches!(a, Seg::Build { .. }) || matches!(b, Seg::Build { .. }) { 6.0 } else { 2.0 },
         _ => 12.0,
     }
@@ -2948,6 +2999,18 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, now: f64)
     }
 
     let segs = segments(&items);
+    // A turn that just ended here: its work, in view until now, folds away.
+    let pass = ui.ctx().cumulative_pass_nr();
+    if let (Some((chat, at)), Some(Seg::Worked { turn, .. })) = (st.watched, segs.iter().rfind(|s| matches!(s, Seg::Worked { .. })))
+        && Some(chat) == current
+        && at + 1 >= pass
+        && !st.seen.contains_key(&format!("turn-{}", item_id(&items[*turn])))
+    {
+        st.seen.insert(format!("fold-{}", item_id(&items[*turn])), now);
+    }
+    if running {
+        st.watched = current.map(|c| (c, pass));
+    }
     let status_born = appear(&mut st.seen, "status".into(), running, now);
     let started = st.run.as_ref().map(|r| r.started).unwrap_or(now);
 
@@ -2989,12 +3052,7 @@ fn chat_body(st: &mut ChatState, ui: &mut Ui, body: Rect, design: u32, now: f64)
                 y += seg_gap(&items, &segs[n - 1], s);
             }
             let pos = pos2(x0, y);
-            y += match s {
-                Seg::Item(i) => item_row(st, ui, &ctx, &items, *i, pos, cw),
-                Seg::Explore { id, tools } => explore_row(st, ui, &ctx, &items, *id, tools, pos, cw),
-                Seg::Edit(i) => edit_row(st, ui, &ctx, &items[*i], pos, cw),
-                Seg::Build { run, item } => build::row(st, ui, &ctx, &items[*item], *run, pos, cw),
-            };
+            y += seg_row(st, ui, &ctx, &items, s, pos, cw);
         }
         if let Some(born) = status_born {
             y += if segs.is_empty() { 0.0 } else { 14.0 };
@@ -3079,11 +3137,24 @@ fn row_ui(ui: &mut Ui, pos: Pos2, w: f32, born: f64, secs: f32, rise: f32, salt:
 }
 
 const PROSE: f32 = 14.5;
-const PROSE_LH: f32 = 1.6;
+/// Line height and weights of messages, yours and the agent's.
+const PROSE_LH: f32 = 1.45;
+const PROSE_WEIGHT: u16 = 500;
+const PROSE_BOLD: u16 = 700;
 /// Height of a quiet one-line row (tool calls, thinking, checks).
 const LINE: f32 = 26.0;
 /// Commands and counts in such a row: the fixed-width face runs large, so this reads as `PROSE`.
 const LINE_MONO: f32 = PROSE - 1.0;
+
+fn seg_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], s: &Seg, pos: Pos2, w: f32) -> f32 {
+    match s {
+        Seg::Item(i) => item_row(st, ui, ctx, items, *i, pos, w),
+        Seg::Explore { id, tools } => explore_row(st, ui, ctx, items, *id, tools, pos, w),
+        Seg::Edit(i) => edit_row(st, ui, ctx, &items[*i], pos, w),
+        Seg::Build { run, item } => build::row(st, ui, ctx, &items[*item], *run, pos, w),
+        Seg::Worked { turn, inner } => worked_row(st, ui, ctx, items, &items[*turn], inner, pos, w),
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize, pos: Pos2, w: f32) -> f32 {
@@ -3097,32 +3168,8 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
             md(&rui, &p, pos, w, text, PROSE, PROSE_LH, t.text)
         }
         Item::Checks { id, items: checks } => checks_row(st, ui, ctx, *id, checks, pos, w),
-        Item::Turn { id, seconds, time, model, cost, others, stopped } => {
-            // A quiet footer: how long the turn took, what it cost, the model, the time.
-            let born = appear(&mut st.seen, format!("turn-{id}"), true, ctx.now).unwrap_or(ctx.now);
-            let (rui, pos, _) = row_ui(ui, pos, w, born, 0.5, 0.0, ("turn", id));
-            let p = rui.painter().clone();
-            let cy = pos.y + 9.0;
-            let font = sans(12.0, 450);
-            let mut r = put(&p, pos2(pos.x, cy), Align2::LEFT_CENTER, galley(&rui, format!("{} {}", if *stopped { "Stopped after" } else { "Worked for" }, duration(*seconds)), font.clone(), t.muted));
-            if let Some(c) = cost {
-                let r1 = put(&p, pos2(r.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, "·", font.clone(), t.muted));
-                let cr_ = put(&p, pos2(r1.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, money(*c), font.clone(), t.muted));
-                let _ = ui
-                    .interact(cr_, ui.scope_id().with(("cost", id)), Sense::hover())
-                    .on_hover_text(format!("${c:.4} at API prices. On a Claude subscription, this is not charged: it is what the turn would cost through the API."));
-                r = cr_;
-            }
-            let r = put(&p, pos2(r.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, "·", font.clone(), t.muted));
-            let rr = put(&p, pos2(r.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, *model, font.clone(), t.muted));
-            let why = if others.is_empty() { format!("Ran on {model}") } else { format!("Ran on {model}, with {others}") };
-            let _ = ui.interact(rr, ui.scope_id().with(("route", id)), Sense::hover()).on_hover_text(why);
-            let r = put(&p, pos2(rr.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, "·", font.clone(), t.muted));
-            put(&p, pos2(r.right() + 6.0, cy), Align2::LEFT_CENTER, galley(&rui, time.as_str(), font, t.muted));
-            18.0
-        }
         Item::Thinking { .. } => thinking(st, ui, ctx, &items[i], pos, w),
-        Item::Tool { .. } => 0.0,
+        Item::Tool { .. } | Item::Turn { .. } => 0.0,
         Item::Notice { id, text, error } => {
             // An icon in the margin and the words beside it: red for an error.
             let born = appear(&mut st.seen, format!("n-{id}"), true, ctx.now).unwrap_or(ctx.now);
@@ -3130,7 +3177,7 @@ fn item_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], i: usize
             let p = rui.painter().clone();
             let (ic, col) = if *error { (icons::CIRCLE_ALERT, t.bad) } else { (icons::INFO, t.text2) };
             paint(&p, ic, pos2(pos.x + 8.0, pos.y + 11.0), 15.0, col);
-            md(&rui, &p, pos2(pos.x + 24.0, pos.y), w - 24.0, text, 13.5, 1.55, t.text2)
+            md(&rui, &p, pos2(pos.x + 24.0, pos.y), w - 24.0, text, 13.5, PROSE_LH, t.text2)
         }
     }
 }
@@ -3146,8 +3193,8 @@ fn user_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, text: &str, att
     let m = mark(&rui);
     let p = rui.painter().clone();
     let max = (w * 0.82).max(120.0);
-    let line = (PROSE * 1.5).round();
-    let g = lh(&rui, text, sans(PROSE, 400), t.text, max - 32.0, line);
+    let line = (PROSE * PROSE_LH).round();
+    let g = lh(&rui, text, sans(PROSE, PROSE_WEIGHT), t.text, max - 32.0, line);
     let size = vec2(g.size().x + 32.0, g.size().y + 22.0);
     let mut y = pos.y;
     if let Some(s) = steer {
@@ -3324,7 +3371,7 @@ fn thinking(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, item: &Item, pos: Pos2, 
         if plain.is_empty() {
             return LINE;
         }
-        return LINE + newest_lines(ui, t, &plain, sans(PROSE, 400), 22.0, 3, pos2(pos.x, pos.y + LINE), w);
+        return LINE + newest_lines(ui, t, &plain, sans(PROSE, PROSE_WEIGHT), (PROSE * PROSE_LH).round(), 3, pos2(pos.x, pos.y + LINE), w);
     }
     if text.trim().is_empty() {
         return 0.0;
@@ -3633,6 +3680,74 @@ fn explore_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], id: u
     bui.painter().rect_filled(Rect::from_min_size(pos2(pos.x + 2.0, pos.y + LINE + 4.0), vec2(1.5, full - 10.0)), 1.0, t.line2);
     ui.ctx().data_mut(|d| d.insert_temp(hid, full));
     LINE + shown
+}
+
+/// What a finished turn did before its reply, as one line ("Worked for 48s") that opens to
+/// all of it, as a run of calls does. When the turn ends in view, its work folds up into the line.
+#[allow(clippy::too_many_arguments)]
+fn worked_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, items: &[Item], turn: &Item, inner: &[Seg], pos: Pos2, w: f32) -> f32 {
+    let Item::Turn { id, seconds, time, model, cost, others, stopped } = turn else { return 0.0 };
+    let t = &ctx.t;
+    let born = appear(&mut st.seen, format!("turn-{id}"), true, ctx.now).unwrap_or(ctx.now);
+    // How far the work has folded up since the turn ended here (1: all of it).
+    let folded = st.seen.get(&format!("fold-{id}")).map_or(1.0, |&at| played(ui.ctx(), at, 0.36, EASE).clamp(0.0, 1.0));
+    let (mut rui, pos, _) = row_ui(ui, pos, w, born, 0.3, 0.0, ("turn", id));
+    // The line makes its own room as it comes in.
+    let line = LINE * folded;
+    let key = format!("work-{id}");
+    let open = st.open.contains(&key);
+    let text = format!("{} {}", if *stopped { "Stopped after" } else { "Worked for" }, duration(*seconds));
+    let font = sans(PROSE, 500);
+    let tw = widgets::text_width(&rui, &text, font.clone());
+    let hit = Rect::from_min_size(pos2(pos.x - 6.0, pos.y), vec2(tw + 6.0 + 22.0 + 6.0, line));
+    let mut ls = line_state(&mut rui, hit, ("work-line", id), open, !inner.is_empty());
+    let mut about = format!("{model} · {time}");
+    if !others.is_empty() {
+        about = format!("{model}, with {others} · {time}");
+    }
+    if let Some(c) = cost {
+        about += &format!("\n{} at API prices. On a subscription, this is not charged.", money(*c));
+    }
+    ls.resp = ls.resp.on_hover_text(about);
+    let fg = lerp_color(t.text2, t.text, ls.hover.max(ls.turn * 0.6));
+    let p = rui.painter().with_clip_rect(rui.clip_rect().intersect(Rect::from_x_y_ranges(rui.clip_rect().x_range(), pos.y..=pos.y + line)));
+    let cy = pos.y + line - LINE / 2.0;
+    let lr = put(&p, pos2(pos.x, cy), Align2::LEFT_CENTER, galley(&rui, &text, font, fg));
+    if inner.is_empty() {
+        return line;
+    }
+    chevron(&p, lr.right() + 3.0, cy, ls.turn, alpha(fg, 0.8));
+    if ls.resp.clicked() {
+        toggle(&mut st.open, &key);
+    }
+    let k = tb(ui, gid(("work-k", id)), open, 0.26, CUBIC_OUT).max(1.0 - folded);
+    if k <= 0.0 {
+        return line;
+    }
+    // (Whole while fully open: its height is only known once drawn.)
+    let hid = gid(("work-full", id));
+    let top = pos.y + line;
+    let prev = ui.ctx().data(|d| d.get_temp::<f32>(hid)).unwrap_or(LINE * inner.len() as f32 + 4.0);
+    let (shown, clip) = body_clip(ui, top, if k >= 1.0 { f32::INFINITY } else { prev }, k);
+    let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(pos.x, top), vec2(w, 4000.0))).id_salt(("work-body", id)));
+    bui.set_clip_rect(clip);
+    bui.set_opacity(bui.opacity() * slide_opacity(k));
+    let opened = appear(&mut st.seen, format!("work-opened-{id}"), open, ctx.now);
+    let mut y = top + 2.0 * folded;
+    for (n, s) in inner.iter().enumerate() {
+        if n > 0 {
+            y += seg_gap(items, &inner[n - 1], s);
+        }
+        let q = opened.map_or(1.0, |o| played(bui.ctx(), o + 0.03 * n.min(12) as f64, 0.25, EASE));
+        let lp = pos2(pos.x + 14.0 * folded + 6.0 * (1.0 - q), y);
+        let mut lui = bui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(lp, vec2(w - 14.0, 4000.0))).id_salt(("work-seg", id, n)));
+        lui.set_opacity(lui.opacity() * q.clamp(0.0, 1.0));
+        y += seg_row(st, &mut lui, ctx, items, s, lp, w - 14.0);
+    }
+    let full = y + 4.0 * folded - top;
+    bui.painter().rect_filled(Rect::from_min_size(pos2(pos.x + 2.0, top + 4.0), vec2(1.5, (full - 10.0).max(0.0))), 1.0, alpha(t.line2, folded));
+    ui.ctx().data_mut(|d| d.insert_temp(hid, full));
+    line + if k >= 1.0 { full } else { shown }
 }
 
 /// One call on its own line: icon, verb, what it worked on. With arguments or
@@ -3991,22 +4106,27 @@ fn checks_row(st: &mut ChatState, ui: &mut Ui, ctx: &Ctx, id: u64, checks: &[Che
 
 // ================================================================ Composer.svelte
 
-const TA_FONT: f32 = 15.0;
-const TA_LINE: f32 = 22.0;
+/// What you type looks as it will once sent.
+const TA_FONT: f32 = PROSE;
+const TA_LINE: f32 = (PROSE * PROSE_LH).round();
 /// The row of controls under the input box.
 const CONTROLS: f32 = 32.0;
 const SEND: f32 = 30.0;
+/// The box's corners.
+const BOX_R: f32 = 14.0;
+/// From the box's left edge to its text: the plus button and the room around it.
+const TEXT_X: f32 = 1.0 + 8.0 + SEND + 6.0;
 
 fn text_layout(ui: &Ui, text: &str, color: Color32, wrap: f32) -> Arc<Galley> {
     let mut job = LayoutJob::default();
-    job.append(text, 0.0, TextFormat { font_id: sans(TA_FONT, 400), color, line_height: Some(TA_LINE), ..Default::default() });
+    job.append(text, 0.0, TextFormat { font_id: sans(TA_FONT, PROSE_WEIGHT), color, line_height: Some(TA_LINE), ..Default::default() });
     job.wrap = TextWrapping { max_width: wrap, ..Default::default() };
     ui.fonts_mut(|f| f.layout_job(job))
 }
 
-/// The text's width inside a box `width` wide: padding and the send button.
+/// The text's width inside a box `width` wide: between the plus and send buttons.
 fn ta_width(width: f32) -> f32 {
-    width - 2.0 - 14.0 - 8.0 - SEND - 8.0
+    width - TEXT_X - 8.0 - SEND - 8.0 - 1.0
 }
 
 /// The textarea's height: its rows plus 6px padding above and below, 34..240.
@@ -4038,7 +4158,8 @@ pub fn composer_height(app: &App, ui: &Ui, width: f32) -> f32 {
 }
 
 /// The composer under the side panel, filling `rect`: a rounded input box with
-/// send inside it, and a quiet row of controls below.
+/// plus and send inside it, and a quiet row of controls below. Plus slides a card up
+/// from behind the box, which squares its top corners to meet it.
 pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let t = theme(ui.ctx());
     let Some(design) = app.active else { return };
@@ -4089,8 +4210,17 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     for s in sh.iter_mut() {
         s.color = alpha(s.color, 0.6 + 0.4 * lift);
     }
-    widgets::shadows(&p, boxr, cr(14.0), &sh);
-    p.rect(boxr, cr(14.0), t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
+    // How far the plus button's card is up.
+    st.attach &= !steering && st.capture.is_none();
+    let rise = tb(ui, id.with("attach-card"), st.attach, 0.28, EASE).clamp(0.0, 1.0);
+    let card = Rect::from_min_max(pos2(boxr.left(), boxr.top() - ATTACH_H * rise), pos2(boxr.right(), boxr.top() + BOX_R));
+    let box_r = CornerRadius { nw: (BOX_R * (1.0 - rise)).round() as u8, ne: (BOX_R * (1.0 - rise)).round() as u8, ..cr(BOX_R) };
+    widgets::shadows(&p, boxr, box_r, &sh);
+    if rise > 0.0 {
+        // (Its foot, behind the box's corners while they turn; the rest is drawn over the chat.)
+        p.with_clip_rect(p.clip_rect().intersect(boxr)).rect(card, corners(true, false, BOX_R as u8), t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
+    }
+    p.rect(boxr, box_r, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
     // A click on the box's empty space focuses the text.
     let card_resp = ui.interact(boxr, id.with("card"), Sense::click());
     if card_resp.clicked() {
@@ -4117,7 +4247,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         let b = Rect::from_min_size(pos2(boxr.left() + 1.0, top), vec2(boxr.width() - 2.0, BANNER));
         let mut bp = p.clone();
         bp.multiply_opacity(q.clamp(0.0, 1.0));
-        bp.rect_filled(b, corners(true, false, 13), t.bg1);
+        bp.rect_filled(b, corners(true, false, box_r.nw.saturating_sub(1)), t.bg1);
         widgets::hline(&bp, b.left(), b.right(), b.bottom() - 0.5, t.line);
         let cy = b.center().y;
         working_dots(ui, &bp, pos2(b.left() + 14.0 + 5.0, cy), 10.0, t.text, born);
@@ -4178,7 +4308,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     let attached = draft.active().next().is_some();
     let dragging = ui.input(|i| !i.raw.hovered_files.is_empty());
     if dragging {
-        p.rect_stroke(boxr, cr(14.), Stroke::new(2., t.accent), StrokeKind::Inside);
+        p.rect_stroke(boxr, box_r, Stroke::new(2., t.accent), StrokeKind::Inside);
     }
     let placeholder = if dragging {
         "Drop files to attach"
@@ -4189,12 +4319,12 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     };
     // The text: padding 6px 10px inside the box's 8px.
     let ta_h = textarea_height(ui, &st.text, rect.width());
-    let inner = Rect::from_min_size(pos2(boxr.left() + 1.0 + 14.0, top + 8.0 + 6.0), vec2(ta_width(rect.width()), ta_h - 12.0));
+    let inner = Rect::from_min_size(pos2(boxr.left() + TEXT_X, top + 8.0 + 6.0), vec2(ta_width(rect.width()), ta_h - 12.0));
     if card_resp.hovered() && ui.ctx().pointer_hover_pos().is_some_and(|q| inner.expand(6.0).contains(q)) {
         ui.ctx().set_cursor_icon(CursorIcon::Text);
     }
     if st.text.is_empty() {
-        put(&p, pos2(inner.left(), inner.top() + TA_LINE / 2.0), Align2::LEFT_CENTER, galley_elide(ui, placeholder, sans(TA_FONT, 400), t.muted, inner.width()));
+        put(&p, pos2(inner.left(), inner.top() + TA_LINE / 2.0), Align2::LEFT_CENTER, galley_elide(ui, placeholder, sans(TA_FONT, PROSE_WEIGHT), t.muted, inner.width()));
     }
     let mut tui = ui.new_child(egui::UiBuilder::new().max_rect(inner).id_salt("composer-ta"));
     tui.set_clip_rect(inner.intersect(ui.clip_rect()));
@@ -4205,7 +4335,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         .id(id)
         .frame(egui::Frame::NONE)
         .margin(egui::Margin::ZERO)
-        .font(sans(TA_FONT, 400))
+        .font(sans(TA_FONT, PROSE_WEIGHT))
         .text_color(t.text)
         .desired_rows(1)
         .desired_width(inner.width())
@@ -4274,13 +4404,11 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    // The controls under the box: attach and select on the left; the model,
-    // its effort and the context ring on the right.
+    // The controls under the box: the model, its effort and the context ring.
     let cy = boxr.bottom() + 4.0 + CONTROLS / 2.0;
-    let left = rect.left() + 4.0;
     let right = rect.right() - 4.0;
-    let ghost = |ui: &mut Ui, c: Pos2, salt: &str, enabled: bool, active: bool| -> (egui::Response, Color32, Color32) {
-        let r = Rect::from_center_size(c, vec2(28.0, 28.0));
+    let ghost = |ui: &mut Ui, c: Pos2, size: f32, salt: &str, enabled: bool, active: bool| -> (egui::Response, Color32, Color32) {
+        let r = Rect::from_center_size(c, vec2(size, size));
         let resp = ui.interact(r, id.with(salt), if enabled { Sense::click() } else { Sense::hover() });
         if enabled && resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -4289,63 +4417,38 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         let fg = tc(ui, resp.id.with("fg"), if active { t.on_accent } else if !enabled { t.muted } else if resp.hovered() { t.text } else { t.text2 }, 0.18, EASE);
         (resp, bg, fg)
     };
-    let plus = pos2(left + 14., cy);
-    let (add, bg, fg) = ghost(ui, plus, "attach", !steering && !pending, false);
-    p.circle_filled(plus, 14., bg);
+
+    // Plus, in the box at the left, halfway down the text: opens the card, and turns into a
+    // cross that closes it (or leaves the screenshot being taken).
+    let plus = pos2(boxr.left() + 1.0 + 8.0 + SEND / 2.0, boxr.bottom() - 1.0 - 8.0 - ta_h / 2.0);
+    let capturing = st.capture.is_some();
+    let lit = st.attach || capturing;
+    let (add, bg, fg) = ghost(ui, plus, SEND, "attach", !steering && !pending, lit);
+    p.circle_filled(plus, SEND / 2.0, bg);
+    let turn = tween(ui.ctx(), id.with("attach-turn"), if lit { 1.0 } else { 0.0 }, 0.3, 0.0, SPRING);
     if pending {
         widgets::spinner(ui, plus, 16., t.muted);
     } else {
-        paint(&p, icons::PLUS, plus, 22., fg);
+        icons::paint_rotated(&p, icons::PLUS, plus, 20., fg, turn * std::f32::consts::FRAC_PI_4);
     }
-    if add.on_hover_text(if steering { "Attach files after this turn" } else { "Attach files or paste an image" }).clicked() {
-        st.drafts.entry(key).or_default().load(ui.ctx(), None);
-        ui.ctx().memory_mut(|m| m.request_focus(id));
-    }
-    let left = left + 32.;
-    let mut hint_x = left;
-    if let Some(born) = appear(&mut st.seen_c, "capture".into(), can_capture, now) {
-        let (op, s, dy) = pop(played(ui.ctx(), born, 0.3, SPRING));
-        let mut sp = p.clone();
-        sp.multiply_opacity(op);
-        let center = pos2(left + 14., cy);
-        let active = st.capture.is_some();
-        let (shot, bg, fg) = ghost(ui, center, "screenshot", !steering, active);
-        let m = mark(ui);
-        sp.circle_filled(center, 14., bg);
-        paint(&sp, icons::SCREENSHOT, center, 19., fg);
-        transform_since(ui, m, center, s, vec2(0., dy));
-        let hint = if active { "Cancel screenshot (Esc)" } else if steering { "Capture after this turn" } else { "Screenshot and markup" };
-        if shot.on_hover_text(hint).clicked() {
-            if active {
-                st.capture = None;
-            } else {
-                let simulation = app.editor.tab == "simulation";
-                let view = if simulation { app.editor.simulation.viewport(design) } else { app.editor.model.views.get(&design) };
-                let tab = match app.editor.tab {
-                    tab @ ("simulation" | "motion") => tab,
-                    _ => "model",
-                };
-                st.capture = view.zip(app.rs.as_ref()).and_then(|(v, rs)| capture::Capture::freeze(ui.ctx(), key, tab, v, rs, now));
-                if st.capture.is_some() {
-                    app.editor.tab = tab;
-                    st.picker = None;
-                    st.context = None;
-                    ui.ctx().memory_mut(|m| m.surrender_focus(id));
-                } else {
-                    app.editor.tab = "model";
-                    notes.push("The 3D view is still loading. Try capturing again.".into());
-                }
-            }
+    let plus_r = add.rect;
+    let add = if st.attach { add } else { add.on_hover_text(if capturing { "Cancel screenshot (Esc)" } else if steering { "Add files after this turn" } else { "Add files or a screenshot" }) };
+    if add.clicked() {
+        if capturing {
+            st.capture = None;
+        } else {
+            st.attach = !st.attach;
+            (st.picker, st.context) = (None, None);
         }
-        hint_x = center.x + 22.;
     }
+    let hint_x = boxr.left() + 14.0;
 
     // Context ring: a 16px ring whose fill and hue follow how full it is.
     let meter_c = pos2(right - 14.0, cy);
     let window = st.providers.of(&st.model).window;
     let used: f32 = context_parts(st, design, current).iter().sum();
     let share = (used / window).min(1.0);
-    let (mresp, mbg, _) = ghost(ui, meter_c, "context-meter", true, false);
+    let (mresp, mbg, _) = ghost(ui, meter_c, 28.0, "context-meter", true, false);
     let mresp = mresp.on_hover_text(format!("Context: {} used ({} of {} tokens)", pct(used, window), compact(used), compact(window)));
     let mbg = if st.context.is_some() { t.bg3 } else { mbg };
     p.circle_filled(meter_c, 14.0, mbg);
@@ -4405,6 +4508,7 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
                 st.picker = Some(pk);
             }
             Some("menu-context") => st.context = Some(now),
+            Some("menu-attach") => st.attach = true,
             _ => {}
         }
     }
@@ -4419,6 +4523,39 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
+    if rise > 0.0 {
+        match attach_card(ui.ctx(), &t, card, boxr.top(), rise, border, plus_r, st.attach, can_capture) {
+            Some(Attach::Files) => {
+                st.attach = false;
+                st.drafts.entry(key).or_default().load(ui.ctx(), None);
+                ui.ctx().memory_mut(|m| m.request_focus(id));
+            }
+            Some(Attach::Screenshot) => {
+                st.attach = false;
+                let simulation = app.editor.tab == "simulation";
+                let view = if simulation { app.editor.simulation.viewport(design) } else { app.editor.model.views.get(&design) };
+                let tab = match app.editor.tab {
+                    tab @ ("simulation" | "motion") => tab,
+                    _ => "model",
+                };
+                st.capture = view.zip(app.rs.as_ref()).and_then(|(v, rs)| capture::Capture::freeze(ui.ctx(), key, tab, v, rs, now));
+                if st.capture.is_some() {
+                    app.editor.tab = tab;
+                    ui.ctx().memory_mut(|m| m.surrender_focus(id));
+                } else {
+                    app.editor.tab = "model";
+                    notes.push("The 3D view is still loading. Try capturing again.".into());
+                }
+            }
+            Some(Attach::Close { write }) => {
+                st.attach = false;
+                if write {
+                    ui.ctx().memory_mut(|m| m.request_focus(id));
+                }
+            }
+            None => {}
+        }
+    }
     if st.picker.is_some() {
         picker_popup(st, ui.ctx(), &t, now, trig, rect);
     }
@@ -4431,6 +4568,69 @@ pub fn composer(app: &mut App, ui: &mut Ui, rect: Rect) {
     for n in notes {
         app.notify(n);
     }
+}
+
+/// The plus button's card holds its options side by side, each a card of its own this tall,
+/// with this much room around and between them.
+const ATTACH_TILE: f32 = 80.0;
+const ATTACH_PAD: f32 = 10.0;
+const ATTACH_H: f32 = 1.0 + ATTACH_PAD + ATTACH_TILE + ATTACH_PAD;
+
+enum Attach {
+    Files,
+    Screenshot,
+    /// `write`: back to the text.
+    Close { write: bool },
+}
+
+/// What the plus button offers, on a card that rises (`rise`, 0..1) from behind the composer's
+/// box, whose top is at `seam`. `border` is the box's, so the two read as one. Esc, or a press
+/// anywhere but here and on `plus`, closes it.
+#[allow(clippy::too_many_arguments)]
+fn attach_card(ctx: &egui::Context, t: &Theme, card: Rect, seam: f32, rise: f32, border: Color32, plus: Rect, open: bool, can_capture: bool) -> Option<Attach> {
+    let seen = Rect::from_min_max(card.min, pos2(card.right(), seam));
+    let mut out = None;
+    egui::Area::new(gid("attach-card")).order(egui::Order::Foreground).fixed_pos(seen.min).constrain(false).show(ctx, |ui| {
+        ui.allocate_rect(seen, Sense::click());
+        let screen = ctx.content_rect();
+        ui.set_clip_rect(Rect::from_min_max(screen.min, pos2(screen.right(), seam)));
+        let p = ui.painter().clone();
+        let round = corners(true, false, BOX_R as u8);
+        widgets::shadows(&p, card, round, &t.shadow_sm());
+        p.rect(card, round, t.surface, Stroke::new(1.0, border), StrokeKind::Inside);
+        let tiles = [
+            (icons::UPLOAD, "Upload files", true, Attach::Files),
+            (icons::SCREENSHOT, "Take a screenshot", can_capture, Attach::Screenshot),
+        ];
+        let w = (card.width() - 2.0 - 3.0 * ATTACH_PAD) / 2.0;
+        for (n, (icon, label, enabled, pick)) in tiles.into_iter().enumerate() {
+            let at = pos2(card.left() + 1.0 + ATTACH_PAD + (w + ATTACH_PAD) * n as f32, card.top() + 1.0 + ATTACH_PAD);
+            let r = Rect::from_min_size(at, vec2(w, ATTACH_TILE));
+            let resp = ui.interact(r, gid(("attach-tile", n)), if open && enabled { Sense::click() } else { Sense::hover() });
+            let resp = if enabled { resp.on_hover_cursor(CursorIcon::PointingHand) } else { resp.on_hover_text("There is no model to capture yet") };
+            let h = tb(ui, resp.id.with("hover"), open && enabled && resp.hovered(), 0.16, EASE);
+            let press = tween(ui.ctx(), resp.id.with("press"), if resp.is_pointer_button_down_on() && enabled { 0.97 } else { 1.0 }, 0.25, 0.0, SPRING);
+            let m = mark(ui);
+            let mut tp = p.clone();
+            tp.multiply_opacity(rise);
+            tp.rect(r, cr(12.0), lerp_color(t.bg1, t.bg2, h), Stroke::new(1.0, lerp_color(t.line, t.line2, h)), StrokeKind::Inside);
+            let (ink, fg) = if enabled { (lerp_color(t.text2, t.text, h), t.text) } else { (t.muted, t.muted) };
+            paint(&tp, icon, pos2(r.center().x, r.top() + 29.0), 20.0, ink);
+            put(&tp, pos2(r.center().x, r.bottom() - 23.0), Align2::CENTER_CENTER, galley(ui, label, sans(PROSE, PROSE_WEIGHT), fg));
+            transform_since(ui, m, r.center(), press, egui::Vec2::ZERO);
+            if resp.clicked() {
+                out = Some(pick);
+            }
+        }
+    });
+    if open && out.is_none() {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            out = Some(Attach::Close { write: true });
+        } else if ctx.input(|i| i.pointer.any_pressed()) && ctx.pointer_interact_pos().is_some_and(|q| !seen.contains(q) && !plus.contains(q)) {
+            out = Some(Attach::Close { write: false });
+        }
+    }
+    out
 }
 
 /// Tokens per part: system, tools, your messages, images, replies, tool results.
@@ -4985,6 +5185,7 @@ mod tests {
                 Seg::Explore { tools, .. } => format!("group {tools:?}"),
                 Seg::Edit(i) => format!("edit {i}"),
                 Seg::Build { run, item } => format!("build {item} of {run}"),
+                Seg::Worked { .. } => "worked".into(),
             })
             .collect();
         assert_eq!(shape, ["group [0, 1]", "item 2", "group [3, 4, 5]", "item 6", "edit 7"]);
@@ -5004,10 +5205,37 @@ mod tests {
                 Seg::Explore { tools, .. } => format!("group {tools:?}"),
                 Seg::Edit(i) => format!("edit {i}"),
                 Seg::Build { run, item } => format!("build {item} of {run}"),
+                Seg::Worked { .. } => "worked".into(),
             })
             .collect();
         assert_eq!(shape, ["build 0 of 1", "item 1", "group [2, 3, 4]", "build 5 of 3", "group [6]"]);
         assert_eq!(super::summary(&items, &[0, 1]), "Read 2 files");
+        // A finished turn folds its work; its reply, your messages and notices stay in view.
+        fn show(segs: &[Seg]) -> Vec<String> {
+            segs.iter()
+                .map(|s| match s {
+                    Seg::Item(i) => format!("{i}"),
+                    Seg::Explore { tools, .. } => format!("group {tools:?}"),
+                    Seg::Edit(i) => format!("edit {i}"),
+                    Seg::Build { item, .. } => format!("build {item}"),
+                    Seg::Worked { inner, .. } => format!("worked ({})", show(inner).join(", ")),
+                })
+                .collect()
+        }
+        let shape = |items: &[Item]| show(&super::segments(items));
+        let user = |id| Item::User { id, text: "a".into(), attachments: vec![].into(), steer: None };
+        let say = |id| Item::Assistant { id, text: "b".into() };
+        let think = |id| Item::Thinking { id, text: "c".into(), seconds: 1, streaming: false, started: 0.0 };
+        let end = |id, stopped| Item::Turn { id, seconds: 1, time: String::new(), model: "M", cost: None, others: String::new(), stopped };
+        let read = |id| tool(id, "read_file", "a.md");
+        let turn = vec![user(1), think(2), say(3), read(4), read(5), say(6), end(7, false), user(8), think(9)];
+        assert_eq!(shape(&turn), ["0", "worked (1, 2, group [3, 4])", "5", "7", "8"], "the turn under way is not folded");
+        assert_eq!(shape(&[user(1), say(2), end(3, false)]), ["0", "1"], "no work, no line");
+        assert_eq!(shape(&[user(1), read(2), user(3), think(4), say(5), user(6), end(7, false)]), ["0", "2", "worked (group [1], 3)", "4", "5"], "a message sent meanwhile");
+        let oops = Item::Notice { id: 9, text: "d".into(), error: true };
+        assert_eq!(shape(&[user(1), read(2), oops, end(3, false)]), ["0", "worked (group [1])", "2"], "an error");
+        assert_eq!(shape(&[user(1), say(2), read(3), end(4, true)]), ["0", "1", "worked (group [2])"], "stopped after its last words");
+        assert_eq!(shape(&[user(1), end(2, true)]), ["0", "worked ()"], "stopped at once");
         assert_eq!(super::summary(&items, &[3, 4, 5]), "Edited design.weave, built it 2 times");
     }
 }
