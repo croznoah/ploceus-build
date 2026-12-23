@@ -3823,6 +3823,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ploceus-drawing"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "ploceus-eval",
+ "ploceus-geom",
+ "ploceus-kernel",
+]
+
+[[package]]
 name = "ploceus-eval"
 version = "0.1.0"
 dependencies = [
@@ -3890,6 +3900,7 @@ dependencies = [
  "image",
  "libc",
  "memmap2",
+ "ploceus-drawing",
  "ploceus-eval",
  "ploceus-geom",
  "ploceus-kernel",

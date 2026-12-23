@@ -63,7 +63,7 @@ cargo run --release
 | `tween.rs`, `assembly.rs` | Timing functions and tweens; the Motion tab's card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
 | `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
 | `files.rs` | File icons, size labels and Ploceus syntax colours for the Code tab (which lists the design's real folder), and shared CSS-like motion |
-| `export.rs` | Export ▸ STL, 3MF, STEP: what `ploceus build --stl/--3mf/--step` writes, on a worker thread, into `exports/` beside the design |
+| `export.rs` | Export ▸ STL, 3MF, STEP, Drawing: what `ploceus build --stl/--3mf/--step` writes, and the sheets of `ploceus drawing` as one PDF, on a worker thread, into `exports/` beside the design and named after it |
 | `viewer.rs` | wgpu renderer: lighting, edges, bed, section, thumbnails |
 | `models.rs` | Meshes for the 3D view (the kernel's) and their feature edges |
 | `access.rs` | The model and effort new messages run on |

@@ -477,7 +477,12 @@ fn open_menu(app: &mut App, ctx: &egui::Context, i: usize, button: Rect, switchi
     let items = match i {
         0 => file_items(app),
         1 => view_items(app).0,
-        2 => crate::export::FORMATS.iter().map(|(name, icon, note)| MenuItem::new(*icon, *name).note(*note)).collect(),
+        2 => {
+            // The models, then the drawing on its own.
+            let mut items: Vec<MenuItem> = crate::export::FORMATS.iter().map(|(name, icon, note)| MenuItem::new(*icon, *name).note(*note)).collect();
+            items.insert(crate::export::MODELS, MenuItem::Sep);
+            items
+        }
         _ => vec![
             MenuItem::new(icons::CIRCLE_HELP, "Tutorial"),
             MenuItem::new(icons::BOOK_OPEN, "Keyboard shortcuts"),
@@ -601,7 +606,7 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
         }
     }
     if let Some(j) = app.take_pick(MENUS[2].0)
-        && let Some(&(format, _, _)) = crate::export::FORMATS.get(j)
+        && let Some(&(format, _, _)) = crate::export::FORMATS.get(if j > crate::export::MODELS { j - 1 } else { j })
     {
         let doc = app.active.and_then(|id| app.docs.get(&id)).map(|d| (d.text.clone(), d.path.clone()));
         match doc {

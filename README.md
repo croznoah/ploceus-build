@@ -87,7 +87,8 @@ browser visits the pages it looks up. Nothing goes to the Ploceus project.
 | `crates/ploceus-geom`, `crates/ploceus-kernel` | Curves, surfaces and solids; booleans, fillets, meshes, STEP |
 | `crates/ploceus-eval` | Builds a design and runs its checks |
 | `crates/ploceus-sim` | Strength, heat, airflow, water and motion |
-| `crates/ploceus-render`, `crates/ploceus-cli` | Pictures; the `ploceus` command |
+| `crates/ploceus-render`, `crates/ploceus-drawing` | Pictures; engineering drawings |
+| `crates/ploceus-cli` | The `ploceus` command |
 | `ui` | The desktop app |
 | `examples` | Designs to learn from |
 | `corpus` | Over a thousand designs that every kernel change is tested on |

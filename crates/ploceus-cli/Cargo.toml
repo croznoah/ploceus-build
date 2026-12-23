@@ -18,6 +18,7 @@ ploceus-kernel.workspace = true
 ploceus-lang.workspace = true
 ploceus-eval.workspace = true
 ploceus-render.workspace = true
+ploceus-drawing.workspace = true
 miniz_oxide = "0.8"
 regex = "1"
 

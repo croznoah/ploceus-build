@@ -540,7 +540,7 @@ fn report(path: &std::path::Path, b: &Build, sim: &Sim) -> std::io::Result<Strin
     let dir = path.with_file_name("exports");
     std::fs::create_dir_all(&dir)?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-    let file = dir.join(format!("{}-checks-{stamp}.md", path.file_stem().unwrap_or_default().to_string_lossy()));
+    let file = dir.join(format!("{} checks {stamp}.md", crate::export::name(b.design.as_ref(), path)));
     let mut w = std::fs::File::create_new(&file)?;
     writeln!(w, "# Checks report\n\n{}\n", path.display())?;
     if sim.historical() {

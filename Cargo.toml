@@ -14,6 +14,7 @@ ploceus-lang = { path = "crates/ploceus-lang" }
 ploceus-eval = { path = "crates/ploceus-eval" }
 ploceus-sim = { path = "crates/ploceus-sim" }
 ploceus-render = { path = "crates/ploceus-render" }
+ploceus-drawing = { path = "crates/ploceus-drawing" }
 
 [profile.dev]
 opt-level = 1

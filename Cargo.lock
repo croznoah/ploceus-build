@@ -604,6 +604,7 @@ dependencies = [
  "libc",
  "miniz_oxide",
  "ploceus-cli-testmods",
+ "ploceus-drawing",
  "ploceus-eval",
  "ploceus-geom",
  "ploceus-kernel",
@@ -616,6 +617,16 @@ dependencies = [
 [[package]]
 name = "ploceus-cli-testmods"
 version = "0.1.0"
+
+[[package]]
+name = "ploceus-drawing"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "ploceus-eval",
+ "ploceus-geom",
+ "ploceus-kernel",
+]
 
 [[package]]
 name = "ploceus-eval"

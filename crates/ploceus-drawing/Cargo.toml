@@ -1,0 +1,13 @@
+[package]
+name = "ploceus-drawing"
+description = "2D engineering drawings of parts: views, dimensions, hole callouts and a title block, as SVG or PDF"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version = "1.100"
+
+[dependencies]
+ploceus-geom.workspace = true
+ploceus-kernel.workspace = true
+ploceus-eval.workspace = true
+miniz_oxide = "0.8"
