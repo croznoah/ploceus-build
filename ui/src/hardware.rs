@@ -320,7 +320,7 @@ fn card_ui(ui: &mut Ui, st: &mut HardwareState, card: Rect, row: &Row, t: &Theme
         p.rect_filled(card, cr(16.0), t.surface);
         let r = picture_rect(card);
         let pic = st.picture(ui.ctx(), row, r.size(), 1.0, Color32::TRANSPARENT);
-        p.rect_filled(r, egui::CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, t.viewer);
+        p.rect_filled(r, egui::CornerRadius { nw: 16, ne: 16, sw: 0, se: 0 }, t.tile);
         paint_picture(ui, pic, r, t);
         let g = widgets::galley_elide(ui, &row.name, sans(14.5, 600), t.text, card.width() - 32.0);
         let cut = g.elided;

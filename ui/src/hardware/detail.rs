@@ -298,7 +298,7 @@ fn solid(build: Build, curves: Vec<Curve>, now: f64) -> Solid {
 /// The part in `pane`, which is on its way to being `view`.
 fn view_ui(app: &mut App, ui: &mut Ui, d: &mut Detail, view: Rect, pane: Rect, live: bool, t: &Theme) {
     let ctx = ui.ctx().clone();
-    ui.painter().rect_filled(pane, cr(ROUND), t.viewer);
+    ui.painter().rect_filled(pane, cr(ROUND), t.tile);
     // As large in the pane as on the card, growing with it.
     let whole = (view.height() / 2.0 / 1.4).min(view.width() / 2.0 / 1.4).max(1.0);
     let card = (d.from.1.width() / 3.6).min(d.from.1.height() / 2.025);
@@ -344,7 +344,7 @@ fn view_ui(app: &mut App, ui: &mut Ui, d: &mut Detail, view: Rect, pane: Rect, l
             outlines.push((part.name, vec![*f], ORANGE, *v));
         }
     }
-    let o = RenderOpts { background: Some(t.viewer), dark: t.dark, glows, outlines, pixels: ctx.pixels_per_point(), ..Default::default() };
+    let o = RenderOpts { background: Some(t.tile), dark: t.dark, glows, outlines, pixels: ctx.pixels_per_point(), ..Default::default() };
     let resp = ui.interact(view, ui.scope_id().with("part-view"), if live { Sense::click_and_drag() } else { Sense::empty() });
     let tf = TSTransform::from_translation(pane.center().to_vec2()) * TSTransform::from_scaling(s) * TSTransform::from_translation(-view.center().to_vec2());
     let mut c = widgets::child(ui, pane, "solid");

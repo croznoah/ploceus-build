@@ -25,8 +25,10 @@ const MAX_HIGHLIGHTS: usize = 6;
 /// Groups of faces lit together (what the parts menu shows, and what fades after it).
 const MAX_GLOWS: usize = 8;
 /// The base slot, the shadow taps, the parts, the bed, the highlights, the glows and their outlines,
-/// then what is bought, a slot for each part it is in.
-const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + 2 * MAX_GLOWS + MAX_PARTS;
+/// then what is bought, a slot for each part it is in, then the bed's lines over the parts.
+const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + 2 * MAX_GLOWS + MAX_PARTS + 1;
+/// How strongly the bed's lines show over the parts, seen from below through the bed.
+const BED_OVER: f32 = 0.35;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -133,7 +135,8 @@ fn clipped(p: vec3<f32>) -> bool {
     var alpha = i.color.a;
     if (u.extra.x > 0.5) { alpha = 1.0; }
     alpha *= u.fade.x;
-    let ground = vec3<f32>(0.0578, 0.0685, 0.0908);
+    // Bright enough that an underside keeps its part's colour.
+    let ground = vec3<f32>(0.76, 0.78, 0.82);
     let hemi = mix(ground, vec3<f32>(1.0), 0.5 * n.z + 0.5) * 1.6;
     let lk = normalize(vec3<f32>(1.0, -1.4, 2.0));
     let lf = normalize(vec3<f32>(-1.5, 1.0, 0.6));
@@ -241,7 +244,7 @@ struct EIn { @location(0) a: vec3<f32>, @location(1) color: vec4<f32>, @location
 @fragment fn fs_line(i: LOut) -> @location(0) vec4<f32> {
     if (clipped(i.world)) { discard; }
     let a = i.color.a * u.fade.y;
-    return vec4<f32>(i.color.rgb * a, a);
+    return vec4<f32>(mix(i.color.rgb, u.tint.rgb, u.jitter.w) * a, a);
 }
 
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -463,7 +466,7 @@ fn tri_vertices(parts: &ModelPart, color: Color32, alpha: f32) -> Vec<TriVertex>
 fn bed(center: Vec3, z: f32, dark: bool, (w, d, h): (f32, f32, f32), volume: bool) -> (Vec<TriVertex>, Vec<LineVertex>) {
     let hex = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
     let o = vec3(center.x, center.y, z);
-    let plate_c = lin(hex(if dark { 0x18181b } else { 0xffffff }), if dark { 0.9 } else { 0.95 });
+    let plate_c = lin(hex(if dark { 0x242424 } else { 0xf5f6f8 }), 1.0);
     let p = |x: f32, y: f32, zz: f32| (o + vec3(x, y, zz)).to_array();
     let n = [0.0, 0.0, 1.0];
     let tri = [(-w / 2.0, -d / 2.0), (w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, -d / 2.0), (w / 2.0, d / 2.0), (-w / 2.0, d / 2.0)]
@@ -471,8 +474,8 @@ fn bed(center: Vec3, z: f32, dark: bool, (w, d, h): (f32, f32, f32), volume: boo
         .map(|&(x, y)| TriVertex { pos: p(x, y, -0.05), normal: n, color: plate_c })
         .collect();
     let mut lines = vec![];
-    let minor = lin(hex(if dark { 0x2c2c31 } else { 0xe6e7ea }), 1.0);
-    let major = lin(hex(if dark { 0x3a3a40 } else { 0xd3d4d9 }), 1.0);
+    let minor = lin(hex(if dark { 0x36363b } else { 0xdcdde1 }), 1.0);
+    let major = lin(hex(if dark { 0x46464d } else { 0xc8c9cf }), 1.0);
     let mut x = -w / 2.0;
     while x <= w / 2.0 + 0.01 {
         let c = if (x % 50.0).abs() < 0.01 { major } else { minor };
@@ -1006,7 +1009,18 @@ impl Renderer {
         if let Some((_, at)) = grid_key {
             let mut u = base;
             u.offset = at.extend(0.0).to_array();
+            // A section cuts the parts, not the bed.
+            u.params[3] = 0.0;
             put(&mut slots, 1 + SHADOW_TAPS + MAX_PARTS, &u);
+            u.jitter = [LINE_PULL / zoom, 0.0, edges.unwrap_or(1.0), 0.0];
+            u.fade[1] = BED_OVER;
+            if o.dark {
+                // The dark bed's own lines would be lost on a part.
+                u.tint = lin(Color32::from_rgb(0xa0, 0xa0, 0xa8), 1.0);
+                u.jitter[3] = 1.0;
+                u.fade[1] = 0.12;
+            }
+            put(&mut slots, SLOTS - 1, &u);
         }
         // Highlighted faces: the part's own slot, tinted.
         let mut highlights: Vec<(usize, u32, u32, &GpuPart)> = vec![];
@@ -1163,6 +1177,14 @@ impl Renderer {
                 }
             }
             light(&mut pass, true);
+            // From below, the bed is in front of the parts: its lines go over them, faintly, and the
+            // plate stays clear.
+            if let Some((_, _, lines, lines_n)) = grid_key.filter(|(_, at)| eye.z < at.z).and_then(|(k, _)| model.grid.get(&k)) {
+                pass.set_bind_group(0, &self.bind, &[((SLOTS - 1) as u64 * SLOT) as u32]);
+                pass.set_pipeline(&self.wide_lines);
+                pass.set_vertex_buffer(0, lines.slice(..));
+                pass.draw(0..6, 0..lines_n / 2);
+            }
             pass.set_pipeline(&self.outline);
             for (slot, buf, n) in &outlines {
                 pass.set_bind_group(0, &self.bind, &[(*slot as u64 * SLOT) as u32]);

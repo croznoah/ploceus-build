@@ -11,7 +11,7 @@ use std::sync::Arc;
 use egui::{TextureHandle, TextureId, Vec2};
 
 /// Bump when the renderer's look changes, so older pictures are not reused.
-const LOOK: &str = "2";
+const LOOK: &str = "3";
 
 /// What keeps a preview's texture alive: the render target it was drawn into,
 /// or the texture it was loaded into from disk.

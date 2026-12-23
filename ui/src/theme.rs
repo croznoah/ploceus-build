@@ -30,6 +30,8 @@ pub struct Theme {
     pub scrim: Color32,
     /// The 3D viewer's background, a solid fill.
     pub viewer: Color32,
+    /// Behind a picture of a bought part, on a card.
+    pub tile: Color32,
     // Drive (home) palette, which follows the Ploceus Design hub.
     pub h_bg: Color32,
     pub h_soft: Color32,
@@ -97,7 +99,8 @@ impl Theme {
             warn: hex(0xb7791f),
             warn_bg: rgba(183, 121, 31, 0.1),
             scrim: rgba(250, 250, 251, 0.7),
-            viewer: hex(0xf5f6f8),
+            viewer: hex(0xffffff),
+            tile: hex(0xf5f6f8),
             h_bg: hex(0xffffff),
             h_soft: hex(0xf5f6f8),
             h_line: hex(0xe4e6eb),
@@ -131,7 +134,8 @@ impl Theme {
             warn: hex(0xe8b04a),
             warn_bg: rgba(232, 176, 74, 0.1),
             scrim: rgba(31, 31, 31, 0.7),
-            viewer: hex(0x242424),
+            viewer: hex(0x18181b),
+            tile: hex(0x242424),
             h_bg: hex(0x1f1f1f),
             h_soft: hex(0x2a2a2a),
             h_line: hex(0x363636),
