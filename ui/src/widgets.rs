@@ -1111,6 +1111,9 @@ struct Panel {
     clicked: Option<usize>,
 }
 
+/// How wide a menu gets; a longer label ends in an ellipsis, and shows whole when hovered.
+const MENU_MAX: f32 = 320.0;
+
 /// Draw one menu card of `items` at `pos` (`pivot` corner), popping in by `k`
 /// (`animation: pop 0.18s var(--ease)`: from opacity 0, `scale(0.96) translateY(4px)`,
 /// from the anchored corner). `held`: an item drawn hovered (its submenu is open).
@@ -1149,6 +1152,7 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
                 }
             }
         }
+        w = w.min(MENU_MAX - 12.0);
         let total_h: f32 = heights.iter().sum::<f32>() + 12.0;
         let (rect, _) = ui.allocate_exact_size(vec2(w + 12.0, total_h), Sense::hover());
         let s = 0.96 + 0.04 * k;
@@ -1194,12 +1198,6 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
                             x += 25.0;
                         }
                         let lf = if *checked && icon.is_none() { sans(14.0, 600) } else { font.clone() };
-                        if let Some(n) = note {
-                            text(ui, p, pos2(x, r.center().y + 1.0), Align2::LEFT_BOTTOM, label, lf, fg);
-                            text(ui, p, pos2(x, r.center().y + 1.0), Align2::LEFT_TOP, n, small.clone(), alpha(t.muted, op));
-                        } else {
-                            text(ui, p, pos2(x, r.center().y), Align2::LEFT_CENTER, label, lf, fg);
-                        }
                         let mut rx = r.right() - 12.0;
                         if !sub.is_empty() {
                             icons::paint(p, icons::CHEVRON_RIGHT, pos2(rx - 7.5, r.center().y), 15.0, ic);
@@ -1209,8 +1207,28 @@ fn menu_panel(ctx: &egui::Context, id: Id, pos: Pos2, pivot: Align2, items: &[Me
                             rx -= 25.0;
                         }
                         if let Some(s) = shortcut {
-                            text(ui, p, pos2(rx, r.center().y), Align2::RIGHT_CENTER, s, sans(12.5, 500), alpha(t.muted, op));
+                            rx = text(ui, p, pos2(rx, r.center().y), Align2::RIGHT_CENTER, s, sans(12.5, 500), alpha(t.muted, op)).left() - 16.0;
                         }
+                        // The words, in what the rest leaves.
+                        let room = rx - x;
+                        let g = galley_elide(ui, label, lf, fg, room);
+                        let mut cut = g.elided;
+                        if let Some(n) = note {
+                            put(p, pos2(x, r.center().y + 1.0), Align2::LEFT_BOTTOM, g);
+                            let g = galley_elide(ui, n, small.clone(), alpha(t.muted, op), room);
+                            cut |= g.elided;
+                            put(p, pos2(x, r.center().y + 1.0), Align2::LEFT_TOP, g);
+                        } else {
+                            put(p, pos2(x, r.center().y), Align2::LEFT_CENTER, g);
+                        }
+                        let resp = if cut {
+                            resp.on_hover_text(match note {
+                                Some(n) => format!("{label}\n{n}"),
+                                None => label.clone(),
+                            })
+                        } else {
+                            resp
+                        };
                         if resp.clicked() {
                             out.clicked = Some(i);
                         }

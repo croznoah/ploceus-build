@@ -478,7 +478,6 @@ fn recent_items(app: &mut App, n: usize) -> Vec<MenuItem> {
 fn menu_items(app: &mut App) -> Vec<MenuItem> {
     let has_design = app.active.is_some();
     let file = app.current().and_then(|p| p.file.clone());
-    let recent = recent_items(app, 10);
     // The models, then the drawing on its own.
     let mut export: Vec<MenuItem> = crate::export::FORMATS.iter().map(|(name, icon, note)| MenuItem::new(*icon, *name).note(*note)).collect();
     export.insert(crate::export::MODELS, MenuItem::Sep);
@@ -489,20 +488,12 @@ fn menu_items(app: &mut App) -> Vec<MenuItem> {
         MenuItem::new(icons::INFO, "About Ploceus"),
     ];
     vec![
-        MenuItem::new(icons::PLUS, "New design…").shortcut("Ctrl+N"),
-        MenuItem::new(icons::FOLDER_OPEN, "Open…").shortcut("Ctrl+O"),
-        MenuItem::new(icons::CLOCK3, "Open recent").sub(recent),
-        MenuItem::Sep,
-        MenuItem::new(icons::PENCIL, "Rename…").disabled(!has_design),
         MenuItem::new(icons::FOLDER, "Show in folder").disabled(file.is_none()),
         MenuItem::new(icons::SLIDERS_HORIZONTAL, "Properties…").shortcut("Ctrl+I").disabled(!has_design),
         MenuItem::Sep,
         MenuItem::new(icons::EYE, "View").sub(view_items(app).0),
         MenuItem::new(icons::UPLOAD, "Export").sub(export),
         MenuItem::new(icons::CIRCLE_HELP, "Help").sub(help),
-        MenuItem::Sep,
-        MenuItem::new(icons::LAYOUT_GRID, "All designs"),
-        MenuItem::new(icons::X, "Close tab").shortcut("Ctrl+W").disabled(!has_design),
         MenuItem::Sep,
         MenuItem::new(icons::SETTINGS, "Settings…").shortcut("Ctrl+,"),
     ]
@@ -549,32 +540,18 @@ fn menu_picks(app: &mut App, ctx: &egui::Context) {
         None => {}
     }
     match app.take_pick(MENU).map(widgets::sub_pick) {
-        Some((0, _)) => crate::home::new_design(app),
-        Some((1, _)) => crate::home::open_design(app),
-        Some((2, Some(j))) => open_recent(app, ctx, j),
-        Some((4, _)) => {
-            if let Some(p) = app.current() {
-                app.rename = Some(crate::rename::RenameState::new(p.id, &p.title.clone()));
-            }
-        }
-        Some((5, _)) => {
+        Some((0, _)) => {
             if let Some(dir) = app.current().and_then(|p| p.file.clone()).and_then(|f| f.parent().map(|d| d.to_path_buf())) {
                 history::open_external(&dir.display().to_string());
             }
         }
-        Some((6, _)) => properties::open(app),
-        Some((8, Some(j))) => pick_view(app, j),
-        Some((9, Some(j))) => pick_export(app, ctx, j),
-        Some((10, Some(0))) => app.tutorial = Some(Default::default()),
-        Some((10, Some(1))) => app.notify("Ctrl+N new design · Ctrl+O open · Ctrl+W close tab · Ctrl+B chat · Ctrl+, settings · Shift+drag pan".into()),
-        Some((10, Some(3))) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
-        Some((12, _)) => app.navigate(ctx, crate::app::Nav::Home),
-        Some((13, _)) => {
-            if let Some(id) = app.active {
-                app.navigate(ctx, crate::app::Nav::CloseTab(id));
-            }
-        }
-        Some((15, _)) => app.settings = Some(Default::default()),
+        Some((1, _)) => properties::open(app),
+        Some((3, Some(j))) => pick_view(app, j),
+        Some((4, Some(j))) => pick_export(app, ctx, j),
+        Some((5, Some(0))) => app.tutorial = Some(Default::default()),
+        Some((5, Some(1))) => app.notify("Ctrl+N new design · Ctrl+O open · Ctrl+W close tab · Ctrl+B chat · Ctrl+, settings · Shift+drag pan".into()),
+        Some((5, Some(3))) => app.settings = Some(crate::settings::SettingsState::at(crate::settings::Tab::About)),
+        Some((7, _)) => app.settings = Some(Default::default()),
         _ => {}
     }
     if let Some(r) = app.editor.export.as_ref().and_then(|j| j.poll()) {
