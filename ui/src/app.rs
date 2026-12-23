@@ -1004,7 +1004,7 @@ fn apply_visuals(ctx: &Context, t: &Theme) {
     ctx.set_visuals(v);
 }
 
-/// `PLOCEUS_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:text:abc,ms:key:Enter"`: input at
+/// `PLOCEUS_INPUT="ms:move:x:y,ms:down[:right],ms:up[:right],ms:wheel:dy,ms:text:abc,ms:key:Enter"`: input at
 /// milliseconds after launch, in points. For testing hover, drag and their motion
 /// without a real mouse; `PLOCEUS_FRAMELOG=1` prints each frame's time and
 /// `PLOCEUS_EXIT_MS` closes the window.
@@ -1016,7 +1016,7 @@ fn parse_input() -> Vec<(f64, egui::Event)> {
             let f: Vec<&str> = e.trim().split(':').collect();
             let t = f.first()?.parse::<f64>().ok()? / 1000.0;
             let num = |i: usize| f.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
-            let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let button = |pressed| egui::Event::PointerButton { pos, button: if f.get(2) == Some(&"right") { egui::PointerButton::Secondary } else { egui::PointerButton::Primary }, pressed, modifiers: Default::default() };
             let ev = match *f.get(1)? {
                 "move" => {
                     pos = egui::pos2(num(2), num(3));

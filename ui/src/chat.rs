@@ -77,11 +77,6 @@ enum Item {
 struct Thread {
     id: u64,
     title: String,
-    /// The overview's day heading and "last used" line.
-    period: String,
-    when: String,
-    /// Sort key, newest first.
-    stamp: f64,
     items: Vec<Item>,
     /// The CLI's session for this chat, "<provider>:<session>" (to resume it).
     session: Option<String>,
@@ -252,6 +247,8 @@ pub struct ChatState {
     pub open_settings: bool,
     /// Designs whose chats changed since saved, and when each was last saved.
     dirty: HashSet<u32>,
+    /// The chat a right click in the list opened its menu for.
+    menu_for: Option<(u32, u64)>,
     saved_at: HashMap<u32, f64>,
 }
 
@@ -263,6 +260,7 @@ impl Default for ChatState {
         let saved = crate::access::choice().filter(|_| !fake);
         let model = saved.as_ref().map(|c| &c.model).and_then(|m| if m.contains(':') { Some(m.clone()) } else { Some(format!("claude:{m}")) }).filter(|m| providers.list.iter().any(|p| m.starts_with(&format!("{}:", p.id))));
         Self {
+            menu_for: None,
             list: false,
             designs: HashMap::new(),
             text: String::new(),
@@ -543,15 +541,12 @@ impl ChatState {
                 if subject.chars().count() > 44 {
                     title = title.trim_end().to_string() + "…";
                 }
-                d.threads.push(Thread { id: tid, title, period: String::new(), when: String::new(), stamp: 0.0, items: vec![], session: None, used: None });
+                d.threads.push(Thread { id: tid, title, items: vec![], session: None, used: None });
                 d.current = Some(tid);
                 tid
             }
         };
         let Some(th) = d.threads.iter_mut().find(|t| t.id == thread) else { return };
-        th.stamp = now + 100.0;
-        th.period = "Today".into();
-        th.when = format!("Today at {}", if fake { clock(now) } else { clock_now() });
         let before = if steering { String::new() } else { history(&th.items) };
         th.items.push(Item::User { id, text: text.clone(), attachments, steer: steering.then_some("pending") });
         queued_last(&mut th.items);
@@ -738,6 +733,22 @@ impl ChatState {
         self.designs.insert(design, Design { threads, current });
     }
 
+    /// Delete a chat for good, unless Ploceus works in it.
+    fn delete(&mut self, key: (u32, u64)) {
+        let (design, thread) = key;
+        if self.running_in(design, Some(thread)) {
+            return;
+        }
+        let d = self.design(design);
+        d.threads.retain(|t| t.id != thread);
+        if d.current == Some(thread) {
+            d.current = None;
+        }
+        self.live.remove(&key);
+        self.drafts.remove(&(design, Some(thread)));
+        self.dirty.insert(design);
+    }
+
     fn note(&mut self, key: (u32, u64), text: &str, error: bool) {
         let id = self.id();
         if let Some(th) = self.thread_mut(key) {
@@ -761,6 +772,7 @@ impl ChatState {
         }
         let time = clock_now();
         if let Some(th) = self.thread_mut(key) {
+            th.used = th.used.map(|_| agent::unix_now());
             settle(&mut th.items, now);
             // What this turn was asked (its first message after the last turn) and its last words.
             let from = th.items.iter().rposition(|i| matches!(i, Item::Turn { .. })).map_or(0, |i| i + 1);
@@ -1139,7 +1151,6 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
     let text = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
     let opt = |v: &serde_json::Value| v.as_str().map(String::from);
     let now = agent::unix_now();
-    let today = agent::Local::at(now);
     let mut out = vec![];
     for t in v["threads"].as_array().into_iter().flatten() {
         let mut items = vec![];
@@ -1178,13 +1189,9 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
         }
         settle(&mut items, 0.0);
         let used = t["used"].as_i64().unwrap_or(now);
-        let (period, when) = when_used(&today, &agent::Local::at(used));
         out.push(Thread {
             id: t["id"].as_u64().unwrap_or(0),
             title: text(&t["title"]),
-            period,
-            when,
-            stamp: (used - now) as f64,
             items,
             session: opt(&t["session"]),
             used: Some(used),
@@ -1193,25 +1200,18 @@ fn load_json(v: &serde_json::Value) -> Vec<Thread> {
     out
 }
 
-/// The overview's day heading and "last used" line for a chat used at `t`.
-fn when_used(today: &agent::Local, t: &agent::Local) -> (String, String) {
-    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let ago = today.days - t.days;
-    let day = match ago {
-        ..=0 => "Today".to_string(),
-        1 => "Yesterday".to_string(),
-        2..=6 => DAYS[t.weekday as usize % 7].to_string(),
-        _ => format!("{} {}", MONTHS[(t.month as usize + 11) % 12], t.day),
-    };
-    let period = match ago {
-        ..=0 => "Today",
-        1 => "Yesterday",
-        2..=6 => "Previous 7 days",
-        7..=29 => "Previous 30 days",
-        _ => "Older",
-    };
-    (period.to_string(), format!("{day} at {}", t.clock()))
+/// How long ago a chat was last used, as short as can be: "now", "5m", "3h", "1d", "5w", "2y".
+fn age(secs: i64) -> String {
+    const HOUR: i64 = 3600;
+    const DAY: i64 = 24 * HOUR;
+    match secs {
+        ..60 => "now".into(),
+        ..HOUR => format!("{}m", secs / 60),
+        ..DAY => format!("{}h", secs / HOUR),
+        _ if secs < 7 * DAY => format!("{}d", secs / DAY),
+        _ if secs < 365 * DAY => format!("{}w", secs / (7 * DAY)),
+        _ => format!("{}y", secs / (365 * DAY)),
+    }
 }
 
 fn item_id(i: &Item) -> u64 {
@@ -2510,12 +2510,6 @@ fn hsl(h: f32, s: f32, l: f32) -> Color32 {
     Color32::from_rgb(f(0.0), f(8.0), f(4.0))
 }
 
-/// `--bad-bg` composited over `base`.
-fn bad_on(t: &Theme, base: Color32) -> Color32 {
-    let a = t.bad_bg.a() as f32 / 255.0;
-    mix(Color32::from_rgb(t.bad.r(), t.bad.g(), t.bad.b()), a, base)
-}
-
 fn corners(top: bool, bottom: bool, r: u8) -> CornerRadius {
     CornerRadius { nw: if top { r } else { 0 }, ne: if top { r } else { 0 }, sw: if bottom { r } else { 0 }, se: if bottom { r } else { 0 } }
 }
@@ -2609,7 +2603,21 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let bar = Rect::from_min_size(col.min, vec2(col.width(), 56.0));
     let pad = 12.0;
     if st.list {
-        overview(st, &mut cui, col, bar, pad, border, design, now);
+        let menu_up = st.menu_for;
+        if let Some((thread, at)) = overview(st, &mut cui, col, bar, pad, design, now) {
+            let busy = st.running_in(design, Some(thread));
+            st.menu_for = Some((design, thread));
+            let item = widgets::MenuItem::new(icons::TRASH2, "Delete").danger().disabled(busy);
+            app.open_custom_menu(ui.ctx(), "chat-row", vec![if busy { item.note("Working") } else { item }], at, false);
+        } else if menu_up.is_some() {
+            let picked = app.take_pick("chat-row").is_some();
+            let st = &mut app.editor.chat;
+            if picked && let Some(key) = st.menu_for.take() {
+                st.delete(key);
+            } else if !app.menu_open("chat-row") {
+                app.editor.chat.menu_for = None;
+            }
+        }
     } else {
         let current = st.design(design).current;
         st.open_chat(design, current);
@@ -2664,25 +2672,18 @@ fn thread_bar(st: &mut ChatState, ui: &mut Ui, bar: Rect, pad: f32, border: f32,
     let _ = ui.interact(r, gid(("chat-title", design, current)), Sense::hover()).on_hover_text(&title);
 }
 
-/// The list of this design's chats, in the History panel's manner: a header
-/// ("Chats" and New chat), then rows grouped under day labels,
-/// each with its title and when it was last used. The open chat
-/// is highlighted; rows rise in on mount and show a delete button on hover.
+/// The list of this design's chats: a long New chat button, then a row for each, the last used
+/// first: its title on one line and how long ago that was, or Ploceus's working dots while it works
+/// there. The open chat is highlighted; rows rise in on mount. Returns the chat right clicked, and where.
 #[allow(clippy::too_many_arguments)]
-fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, border: f32, design: u32, now: f64) {
+fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, design: u32, now: f64) -> Option<(u64, Pos2)> {
     let t = theme(ui.ctx());
-    let p = ui.painter().clone();
-    widgets::hline(&p, bar.left(), bar.right(), bar.bottom() - 0.5, alpha(t.line, border));
-    let cy = bar.center().y;
-    let mut threads: Vec<Thread> = st.design(design).threads.iter().filter(|t| !t.items.is_empty()).cloned().collect();
-    threads.sort_by(|a, b| b.stamp.total_cmp(&a.stamp));
+    let mut threads: Vec<(u64, String, Option<i64>)> = st.design(design).threads.iter().filter(|t| !t.items.is_empty()).map(|t| (t.id, t.title.replace('\n', " "), t.used)).collect();
+    threads.sort_by_key(|(id, _, used)| std::cmp::Reverse((used.unwrap_or(i64::MAX), *id)));
     let current = st.design(design).current;
 
-    // Header: the title and New chat.
-    put(&p, pos2(bar.left() + pad + 6.0, cy), Align2::LEFT_CENTER, galley(ui, "Chats", sans(15.0, 650), t.text));
-    let nb = widgets::Pill::new("New chat").icon(ic(icons::SQUARE_PEN, 14.0)).icon_size(14.0).height(30.0).pad(12.0).font(sans(13.0, 600));
-    let nw = nb.width(ui);
-    if nb.show_in(ui, Rect::from_min_size(pos2(bar.right() - pad - nw, cy - 15.0), vec2(nw, 30.0))).on_hover_text("New chat in this design").clicked() {
+    let new = widgets::Pill::new("New chat").icon(ic(icons::SQUARE_PEN, 15.0)).icon_size(15.0).height(36.0).font(sans(13.5, 600));
+    if new.show_in(ui, Rect::from_center_size(bar.center(), vec2(bar.width() - 2.0 * pad, 36.0))).clicked() {
         st.design(design).current = None;
         st.list = false;
     }
@@ -2692,116 +2693,71 @@ fn overview(st: &mut ChatState, ui: &mut Ui, rect: Rect, bar: Rect, pad: f32, bo
     lui.set_clip_rect(list.intersect(ui.clip_rect()));
     let running = st.run.as_ref().filter(|r| r.design == design).map(|r| r.thread);
     let mounted = st.mounted_at;
-    let mut pick = None;
-    let mut delete = None;
+    let menu_for = st.menu_for.filter(|k| k.0 == design).map(|k| k.1);
+    let (mut pick, mut menu) = (None, None);
     let seen = &mut st.seen;
+    let today = agent::unix_now();
+    // (The ages go on while the list is open.)
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(30));
     egui::ScrollArea::vertical().id_salt(("chat-list-scroll", design)).auto_shrink([false, false]).show(&mut lui, |ui| {
+        const ROW: f32 = 40.0;
         let top = ui.max_rect().top();
-        let x0 = list.left() + 10.0;
-        let w = list.width() - 20.0;
+        let (x0, w) = (list.left() + pad, list.width() - 2.0 * pad);
         let p = ui.painter().clone();
-        let mut y = top + 6.0;
+        let mut y = top + 2.0;
         if threads.is_empty() {
             let c = pos2(list.center().x, top + list.height() * 0.38);
             p.circle_filled(c - vec2(0.0, 34.0), 22.0, t.bg2);
             paint(&p, icons::MESSAGE_SQUARE_TEXT, c - vec2(0.0, 34.0), 20.0, t.text2);
             put(&p, c + vec2(0.0, 6.0), Align2::CENTER_CENTER, galley(ui, "No chats yet", sans(14.0, 620), t.text));
             put(&p, c + vec2(0.0, 28.0), Align2::CENTER_CENTER, galley(ui, "Send a message to start one.", sans(13.0, 450), t.text2));
-            y += 1.0;
         }
-        let tfont = sans(13.5, 560);
-        let mfont = sans(12.0, 500);
-        let tw = w - 12.0 - 40.0;
-        let mut k = 0;
-        let mut n_row = 0usize;
-        while k < threads.len() {
-            let period = threads[k].period.clone();
-            let group: Vec<&Thread> = threads[k..].iter().take_while(|t| t.period == period).collect();
-            k += group.len();
-            // Day labels as History's: 12 / 650 muted.
-            y += 12.0;
-            let rise = played(ui.ctx(), mounted + 0.03 * n_row as f64, 0.35, EASE);
-            let mut hp = p.clone();
-            hp.multiply_opacity(rise.clamp(0.0, 1.0));
-            put(&hp, pos2(x0 + 12.0, y + 9.0 + 6.0 * (1.0 - rise)), Align2::LEFT_CENTER, galley(ui, &period, sans(12.0, 650), t.muted));
-            y += 18.0 + 6.0;
-            for th in group {
-                let g = widgets::galley_lh(ui, &th.title, tfont.clone(), t.text, tw, 19.0, 2);
-                let h = 10.0 + g.size().y + 3.0 + 18.0 + 10.0;
-                let row = Rect::from_min_size(pos2(x0, y), vec2(w, h));
-                // Rows rise in one after another (`rise`: 8px, .35s --ease, 30ms apart).
-                let rise = played(ui.ctx(), mounted + 0.03 * (n_row + 1) as f64, 0.35, EASE);
-                n_row += 1;
-                let mut rp = p.clone();
-                rp.multiply_opacity(rise.clamp(0.0, 1.0));
-                let dy = 8.0 * (1.0 - rise);
-                let resp = ui.interact(row, ui.scope_id().with(("thread", th.id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-                let over = ui.rect_contains_pointer(row);
-                let chosen = current == Some(th.id);
-                let target = if chosen { t.bg2 } else if over { t.bg1 } else { alpha(t.bg1, 0.0) };
-                let bg = tc(ui, resp.id.with("bg"), target, 0.2, EASE);
-                let rr = row.translate(vec2(0.0, dy));
-                if bg.a() > 0 {
-                    rp.rect_filled(rr, cr(14.0), bg);
-                }
-                let tx = rr.left() + 12.0;
-                let gh = g.size().y;
-                put(&rp, pos2(tx, rr.top() + 10.0), Align2::LEFT_TOP, g);
-                let my = rr.top() + 10.0 + gh + 3.0 + 9.0;
-                let msgs = th.items.iter().filter(|i| matches!(i, Item::User { .. })).count();
-                let meta = format!("{} · {} message{}", th.when, msgs, if msgs == 1 { "" } else { "s" });
-                put(&rp, pos2(tx, my), Align2::LEFT_CENTER, galley(ui, &meta, mfont.clone(), t.muted));
-
-                // Right centre: Ploceus's working dots while it works in this chat;
-                // otherwise delete, on hover.
-                let busy = running == Some(th.id);
-                let db = Rect::from_center_size(pos2(rr.right() - 8.0 - 14.0, rr.center().y), vec2(28.0, 28.0));
-                if let Some(born) = appear(seen, format!("dots-{}", th.id), busy, now) {
-                    working_dots(ui, &rp, db.center(), 12.0, t.text, born);
-                    let _ = ui.interact(db, ui.scope_id().with(("working", th.id)), Sense::hover()).on_hover_text("Ploceus is working in this chat");
-                }
-                let dop = if busy { 0.0 } else { tb(ui, resp.id.with("del-op"), over, 0.15, CSS_EASE) };
-                let dresp = ui.interact(db, ui.scope_id().with(("del", th.id)), if busy || !over { Sense::hover() } else { Sense::click() });
-                let dh = over && !busy && dresp.hovered();
-                if dh {
-                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                } else if over && busy && dresp.hovered() {
-                    ui.ctx().set_cursor_icon(CursorIcon::Default);
-                }
-                let dbg = tc(ui, dresp.id.with("bg"), if dh { bad_on(&t, t.bg) } else { alpha(t.bg, 0.0) }, 0.15, CSS_EASE);
-                let dfg = tc(ui, dresp.id.with("fg"), if busy { t.muted } else if dh { t.bad } else { t.text2 }, 0.15, CSS_EASE);
-                if dop > 0.0 {
-                    rp.circle_filled(db.center(), 14.0, alpha(dbg, dop));
-                    paint(&rp, icons::TRASH2, db.center(), 15.0, alpha(dfg, dop));
-                }
-                let mut on_delete = false;
-                if over && !busy {
-                    let dresp = dresp.on_hover_text(if busy { "Stop Ploceus before deleting this chat" } else { "Delete" });
-                    on_delete = dresp.hovered();
-                    if dresp.clicked() && !busy {
-                        delete = Some(th.id);
-                    }
-                }
-                if resp.clicked() && !on_delete {
-                    pick = Some(th.id);
-                }
-                y += h + 2.0;
+        for (n, (id, title, used)) in threads.iter().enumerate() {
+            let row = Rect::from_min_size(pos2(x0, y), vec2(w, ROW));
+            y += ROW + 2.0;
+            // Rows rise in one after another (`rise`: 8px, .35s --ease, 30ms apart).
+            let rise = played(ui.ctx(), mounted + 0.03 * n.min(20) as f64, 0.35, EASE);
+            let mut rp = p.clone();
+            rp.multiply_opacity(rise.clamp(0.0, 1.0));
+            let resp = ui.interact(row, ui.scope_id().with(("thread", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            let target = if current == Some(*id) {
+                t.bg2
+            } else if resp.hovered() || menu_for == Some(*id) {
+                t.bg1
+            } else {
+                alpha(t.bg1, 0.0)
+            };
+            let bg = tc(ui, resp.id.with("bg"), target, 0.2, EASE);
+            let r = row.translate(vec2(0.0, 8.0 * (1.0 - rise)));
+            if bg.a() > 0 {
+                rp.rect_filled(r, cr(ROW / 2.0), bg);
+            }
+            let (left, right, cy) = (r.left() + 16.0, r.right() - 16.0, r.center().y);
+            let busy = running == Some(*id);
+            let side = if let Some(born) = appear(seen, format!("dots-{id}"), busy, now) {
+                working_dots(ui, &rp, pos2(right - 6.0, cy), 12.0, t.text, born);
+                12.0
+            } else {
+                let g = galley(ui, &age(today - used.unwrap_or(today)), sans(12.5, 480), t.muted);
+                put(&rp, pos2(right, cy), Align2::RIGHT_CENTER, g).width()
+            };
+            let g = galley_elide(ui, title, sans(13.5, 540), t.text, (right - side - 14.0 - left).max(20.0));
+            put(&rp, pos2(left, cy), Align2::LEFT_CENTER, g);
+            if resp.secondary_clicked() {
+                menu = Some((*id, resp.interact_pointer_pos().unwrap_or(r.center())));
+            }
+            if resp.clicked() {
+                pick = Some(*id);
             }
         }
-        y += 14.0;
+        y += 10.0;
         ui.allocate_rect(Rect::from_min_max(pos2(list.left(), top), pos2(list.right(), y)), Sense::hover());
     });
-    let d = st.design(design);
-    if let Some(id) = delete {
-        d.threads.retain(|t| t.id != id);
-        if d.current == Some(id) {
-            d.current = None;
-        }
-    }
     if let Some(id) = pick {
-        d.current = Some(id);
+        st.design(design).current = Some(id);
         st.list = false;
     }
+    menu
 }
 
 struct Ctx {
@@ -5116,7 +5072,7 @@ mod tests {
         let user = |id: u64, steer| Item::User { id, text: format!("m{id}"), attachments: vec![].into(), steer };
         let mut st = ChatState::default();
         let items = vec![user(1, None), user(2, Some("queued")), user(3, Some("queued"))];
-        st.design(7).threads.push(Thread { id: 9, title: "t".into(), period: String::new(), when: String::new(), stamp: 0.0, items, session: None, used: None });
+        st.design(7).threads.push(Thread { id: 9, title: "t".into(), items, session: None, used: None });
         st.design(7).current = Some(9);
         st.run = Some(Run { design: 7, thread: 9, started: 0.0, stage: 0, live: true });
         // What the turn adds goes above them, and they are not part of what was said.
@@ -5279,7 +5235,7 @@ mod md_tests {
         use serde_json::json;
         let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
         let key = (1, 7);
-        let th = super::Thread { id: 7, title: String::new(), period: String::new(), when: String::new(), stamp: 0.0, items: vec![], session: None, used: None };
+        let th = super::Thread { id: 7, title: String::new(), items: vec![], session: None, used: None };
         st.designs.insert(1, super::Design { threads: vec![th], current: Some(7) });
         st.live.insert(key, Default::default());
         let shell = |command: &str| json!({"type": "tool_use", "id": "t", "name": "mcp__ploceus__shell", "input": {"command": command}});
@@ -5309,12 +5265,32 @@ mod md_tests {
     }
 
     #[test]
+    fn ages_are_short() {
+        const DAY: i64 = 86400;
+        let of = [-5, 59, 60, 3599, 3600, DAY - 1, DAY, 7 * DAY - 1, 7 * DAY, 36 * DAY, 364 * DAY, 800 * DAY].map(super::age);
+        assert_eq!(of, ["now", "now", "1m", "59m", "1h", "23h", "1d", "6d", "1w", "5w", "52w", "2y"]);
+    }
+
+    #[test]
+    fn a_deleted_chat_is_not_saved() {
+        let mut st = super::ChatState::default();
+        let chat = |id: u64| serde_json::json!({"id": id, "title": "t", "used": id, "items": [{"k": "assistant", "id": id + 10, "text": "hi"}]});
+        st.load(1, &serde_json::json!({"threads": [chat(1), chat(2)]}));
+        assert!(st.saves(0.0).is_empty());
+        st.delete((1, 2));
+        assert_eq!(st.designs[&1].current, None);
+        let saved = st.saves(0.0);
+        let ids: Vec<_> = saved[0].1["threads"].as_array().unwrap().iter().map(|t| t["id"].as_u64().unwrap()).collect();
+        assert_eq!(ids, [1]);
+    }
+
+    #[test]
     fn a_build_gets_its_result() {
         use super::Built;
         use serde_json::json;
         let mut st = super::ChatState { providers: crate::providers::Providers::new(true), ..Default::default() };
         let key = (1, 7);
-        let th = super::Thread { id: 7, title: String::new(), period: String::new(), when: String::new(), stamp: 0.0, items: vec![], session: None, used: Some(1) };
+        let th = super::Thread { id: 7, title: String::new(), items: vec![], session: None, used: Some(1) };
         st.designs.insert(1, super::Design { threads: vec![th], current: Some(7) });
         st.live.insert(key, Default::default());
         let call = |id: &str, partial: bool| json!({"type": "tool_use", "id": id, "name": "mcp__ploceus__shell", "input": {"command": "ploceus build a.weave"}, "partial": partial});

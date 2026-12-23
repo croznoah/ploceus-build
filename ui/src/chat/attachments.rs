@@ -417,9 +417,6 @@ mod tests {
         let thread = Thread {
             id: 1,
             title: "Test".into(),
-            period: String::new(),
-            when: String::new(),
-            stamp: 0.,
             items: vec![Item::User { id: 2, text: "Test".into(), attachments: items, steer: None }],
             session: None,
             used: Some(1),

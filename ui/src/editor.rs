@@ -14,7 +14,6 @@ use crate::{browser, chat, chrome, code, hardware, history, model_view, properti
 
 pub struct EditorState {
     pub side_open: bool,
-    pub side_width: f32,
     /// Stage tab: model, hardware, simulation, browser, files, history or properties.
     pub tab: &'static str,
     /// Show feature edges on the model (Properties toggles it).
@@ -116,7 +115,6 @@ impl Default for EditorState {
     fn default() -> Self {
         Self {
             side_open: true,
-            side_width: 420.0,
             tab: "model",
             edges: true,
             strip_scroll: 0.0,
@@ -185,7 +183,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let position = crate::prefs::get().chat;
     let floating = position == ChatPosition::Floating;
     let right = position == ChatPosition::Right;
-    let side_w = if floating { 0.0 } else { app.editor.side_width * open };
+    let side_width = side_width(crate::prefs::get().chat_width, body);
+    let side_w = if floating { 0.0 } else { side_width * open };
     let split = if floating { 0.0 } else { SPLIT * open };
     let (side, gap, stage) = if right {
         let side = Rect::from_min_max(pos2(body.right() - side_w, body.top()), body.max);
@@ -199,7 +198,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
     if side_w > 0.5 {
         // The inner column keeps its width, against the stage, while the panel slides shut.
-        let width = app.editor.side_width;
+        let width = side_width;
         let x = if right { side.left() } else { side.right() - width };
         side_panel(app, ui, side, Rect::from_min_size(pos2(x, side.top()), vec2(width, side.height())), false);
     }
@@ -226,6 +225,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// How wide the chat at the side is: as it was left, as far as the stage keeps some room.
+fn side_width(kept: f32, body: Rect) -> f32 {
+    kept.clamp(340.0, (body.width() - 420.0).clamp(340.0, 720.0))
+}
+
 /// The floating chat's room: this much of the card shows round the chat inside it.
 const FLOAT_PAD: f32 = 8.0;
 const FLOAT_MIN: egui::Vec2 = vec2(340.0, 320.0);
@@ -234,8 +238,8 @@ const FLOAT_MIN: egui::Vec2 = vec2(340.0, 320.0);
 /// clear of the view cube above it.
 fn float_rect(kept: Option<[f32; 4]>, body: Rect) -> Rect {
     let [x, y, w, h] = kept.unwrap_or_else(|| {
-        let h = (body.height() - 270.0).clamp(FLOAT_MIN.y, 640.0);
-        [body.width() - 400.0 - 16.0, (body.height() - 16.0 - h).max(66.0), 400.0, h]
+        let h = (body.height() - 270.0).clamp(FLOAT_MIN.y, 760.0);
+        [body.width() - 480.0 - 16.0, (body.height() - 16.0 - h).max(66.0), 480.0, h]
     });
     let size = vec2(w.clamp(FLOAT_MIN.x, (body.width() - 16.0).max(FLOAT_MIN.x)), h.clamp(FLOAT_MIN.y, (body.height() - 16.0).max(FLOAT_MIN.y)));
     let at = vec2(x.min(body.width() - size.x - 8.0).max(8.0), y.min(body.height() - size.y - 8.0).max(8.0));
@@ -836,9 +840,12 @@ fn divider(app: &mut App, ui: &mut Ui, rect: Rect, body: Rect, right: bool) {
                 app.editor.side_open = true;
             }
             if app.editor.side_open {
-                app.editor.side_width = w.clamp(340.0, 720.0);
+                crate::prefs::hold(|p| p.chat_width = side_width(w, body));
             }
         }
+    }
+    if resp.drag_stopped() {
+        crate::prefs::keep();
     }
     app.editor.dragging = resp.dragged();
     // The grip (`.divider::after`): opacity 0.2s (CSS `ease`), height 40 → 64 over

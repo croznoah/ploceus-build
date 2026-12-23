@@ -129,7 +129,7 @@ fn general(app: &mut App, ui: &mut Ui, page: &mut Page) {
     }
 
     (p.chat, p.while_working, p.keep_awake) = (PLACES[place], WAYS[way], AWAKE[awake]);
-    prefs::set(|kept| *kept = prefs::Prefs { theme: kept.theme, chat_float: kept.chat_float, ..p });
+    prefs::set(|kept| *kept = prefs::Prefs { theme: kept.theme, chat_width: kept.chat_width, chat_float: kept.chat_float, ..p });
     app.set_theme(ui.ctx(), THEMES[theme]);
 }
 

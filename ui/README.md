@@ -45,7 +45,7 @@ cargo run --release
 | `chrome.rs` | Window drag regions, window controls, resize edges |
 | `drive.rs`, `drive_thumbs.rs` | Home screen and its design thumbnails |
 | `settings.rs` | Settings: General, Agents and About |
-| `prefs.rs` | What Settings › General keeps (`preferences.json` in the settings folder) |
+| `prefs.rs` | What Settings › General keeps, and the chat's size (`preferences.json` in the settings folder) |
 | `alerts.rs`, `awake.rs` | Desktop notifications and chimes; keeping the computer from sleeping |
 | `tutorial.rs`, `rename.rs` | The first-run tour and the Rename dialog |
 | `blur.rs` | GPU gaussian blur (downsample + separable gaussian) for CSS `backdrop-filter` |
@@ -305,7 +305,7 @@ Other hooks:
   never shows by itself in screenshot runs.
 - `PLOCEUS_BENCH=1` prints `first-frame` on stdout once the first frame has been
   presented, for timing startup from outside.
-- `PLOCEUS_INPUT="ms:move:x:y,ms:down,ms:up,ms:wheel:dy,ms:swipe:dy,ms:lift,ms:text:abc,ms:paste-image:/tmp/reference.png,ms:key:Enter"` plays input at
+- `PLOCEUS_INPUT="ms:move:x:y,ms:down[:right],ms:up[:right],ms:wheel:dy,ms:swipe:dy,ms:lift,ms:text:abc,ms:paste-image:/tmp/reference.png,ms:key:Enter"` plays input at
   milliseconds after launch (positions in points), for testing hover, drag and
   their motion without a real mouse. `PLOCEUS_FRAMELOG=1` prints every frame's time
   (and the window size), and `PLOCEUS_EXIT_MS=<ms>` closes the window.

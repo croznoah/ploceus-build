@@ -53,6 +53,8 @@ pub enum KeepAwake {
 pub struct Prefs {
     pub theme: ThemeMode,
     pub chat: ChatPosition,
+    /// How wide the chat is at the side.
+    pub chat_width: f32,
     /// The floating chat: its left and top inside the editor's body, its width and height.
     /// None until it is moved.
     pub chat_float: Option<[f32; 4]>,
@@ -68,6 +70,7 @@ impl Default for Prefs {
         Self {
             theme: ThemeMode::Light,
             chat: Default::default(),
+            chat_width: 500.0,
             chat_float: None,
             while_working: Default::default(),
             notify: true,
@@ -141,7 +144,7 @@ mod tests {
     fn kept_and_read_back() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("a/preferences.json");
-        let p = Prefs { theme: ThemeMode::Dark, chat: ChatPosition::Floating, chat_float: Some([1.0, 2.0, 400.0, 500.0]), while_working: WhileWorking::Queue, notify: false, keep_awake: KeepAwake::Working, ..Default::default() };
+        let p = Prefs { theme: ThemeMode::Dark, chat: ChatPosition::Floating, chat_width: 610.0, chat_float: Some([1.0, 2.0, 400.0, 500.0]), while_working: WhileWorking::Queue, notify: false, keep_awake: KeepAwake::Working, ..Default::default() };
         write(&f, &p).unwrap();
         assert_eq!(read(&f), p);
         // An older or newer file: what it has is kept, the rest is the default.
