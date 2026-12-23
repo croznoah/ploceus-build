@@ -334,8 +334,13 @@ impl Ev {
 
     fn build_feature(&mut self, pm: &mut PartModel, name: &str, mode: Mode, sh: &crate::value::Shape, clauses: &[Clause], span: Span) -> R<String> {
         let fit = matches!(sh.kind, ShapeKind::Fit { .. });
+        let mut comp_gear: Option<crate::mech::GearIn> = None;
         let comp: Option<Body> = match &sh.kind {
-            ShapeKind::Component { name: cn, args } => Some(self.component_body(cn, args, name, span)?),
+            ShapeKind::Component { name: cn, args } => {
+                let (b, gear) = self.component_body(cn, args, name, span)?;
+                comp_gear = gear.filter(|_| mode != Mode::Cut);
+                Some(b)
+            }
             ShapeKind::Fit { part, clearance } => {
                 let other = self.parts.get(*part).and_then(|p| p.body.as_ref()).ok_or_else(|| Fail::D(Diag::error("E0328", "that part did not build (or is written below this one)", span).fix("write the part to fit around above this one")))?;
                 if clauses.iter().any(|c| matches!(c.kw.name.as_str(), "on" | "at" | "along")) {
@@ -1036,6 +1041,9 @@ impl Ev {
                 }
                 if let Some(spec) = crate::mech::spec_of(&sh.kind) {
                     pm.mechs.push(crate::mech::MechRec { feature: name.to_string(), spec: spec.clone(), cutting, frame: fr, span });
+                }
+                if let Some((spec, inner)) = &comp_gear {
+                    pm.mechs.push(crate::mech::MechRec { feature: name.to_string(), spec: spec.clone(), cutting, frame: stands.compose(inner), span });
                 }
                 // Sized where it lands: a nut trap's slot out to the edge, a hinge's groove.
                 let refit = crate::mech::refit(&sh.kind, pm.body.as_ref(), &fr, name, span)?;
@@ -2288,7 +2296,7 @@ impl Ev {
     /// frame. Its faces are renamed for the feature using it: the faces of the component's first
     /// feature keep their names (`posts.top`), the others are prefixed by the inner feature
     /// (`posts.bore.bore`; `posts.bore` names them all).
-    fn component_body(&mut self, cn: &str, args: &[(String, Value)], feature: &str, span: Span) -> R<Body> {
+    fn component_body(&mut self, cn: &str, args: &[(String, Value)], feature: &str, span: Span) -> R<(Body, Option<crate::mech::GearIn>)> {
         let key = format!("{cn}{args:?}");
         let built = match self.comp_cache.get(&key) {
             Some((r, read)) => {
@@ -2317,14 +2325,14 @@ impl Ev {
             }
         };
         built
-            .map(|mut b| {
+            .map(|(mut b, gear)| {
                 for f in &mut b.faces {
                     f.tag.feature = feature.to_string();
                     for m in &mut f.merged {
                         m.feature = feature.to_string();
                     }
                 }
-                b
+                (b, gear)
             })
             .map_err(|m| Fail::D(Diag::error("E0562", m, span)))
     }
@@ -2342,7 +2350,7 @@ impl Ev {
 
     /// The body a component makes for these arguments, or why there is none; its params are left
     /// among the values (the caller puts them back).
-    fn component_built(&mut self, cn: &str, args: &[(String, Value)]) -> R<Result<Body, String>> {
+    fn component_built(&mut self, cn: &str, args: &[(String, Value)]) -> R<Result<(Body, Option<crate::mech::GearIn>), String>> {
         self.vars.enter();
         let c = self.components.get(cn).cloned().expect("dispatched only for components");
         for (p, def) in &c.params {
@@ -2375,6 +2383,7 @@ impl Ev {
                 self.diags.push(e);
             }
         }
+        let gear = c.features.first().and_then(|f| crate::mech::gear_in(&pm, &f.name.name)).map(|(g, fr, _)| (std::sync::Arc::new(crate::mech::MechSpec::Gear(g)), fr));
         Ok(match pm.body {
             Some(mut b) if errs == 0 && pm.failed.is_empty() => {
                 let first = c.features.first().map(|f| f.name.name.clone()).unwrap_or_default();
@@ -2390,7 +2399,7 @@ impl Ev {
                         rename(m);
                     }
                 }
-                Ok(b)
+                Ok((b, gear))
             }
             _ if self.comp_origin.contains_key(cn) => Err(format!("component `{cn}` did not build: the error is shown at the `use` line")),
             _ => Err(format!("component `{cn}` did not build: its errors are shown on its own lines")),
@@ -4363,8 +4372,9 @@ fn select_edges(body: &Body, sels: &[EdgeSel]) -> Vec<EdgeId> {
 }
 
 /// The (radius, height) profile of a revolved shape, heights measured from the placement face
-/// (negative into the part for cutters, which also stick out MARGIN above the face).
-fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: Span) -> R<Option<(Profile, f64)>> {
+/// (negative into the part for cutters, which also stick out MARGIN above the face). A cutter
+/// that is not `sunk` into a face stands at its point and reaches up, like an added shape.
+fn turned(kind: &ShapeKind, cutting: bool, sunk: bool, len: f64, span: Span) -> R<Option<(Profile, f64)>> {
     let poly = |pts: &[(f64, f64, &str)]| {
         let n = pts.len();
         let segs = (0..n)
@@ -4375,7 +4385,7 @@ fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: S
         Profile { outer: ProfileLoop { segs }, holes: vec![] }
     };
     if let ShapeKind::Revolve { profile, angle, .. } = kind {
-        let p = if cutting && flip_revolve { flip_y(profile) } else { profile.clone() };
+        let p = if cutting && sunk { flip_y(profile) } else { profile.clone() };
         return Ok(Some((p, *angle)));
     }
     let arc = |c: ploceus_geom::Vec2, r: f64, a0: f64, a1: f64, role: &str| Seg::Arc { c, r, a0, sweep: a1 - a0, role: role.into() };
@@ -4390,7 +4400,7 @@ fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: S
         }
         ShapeKind::Dome { a, h } => {
             let big = (a * a + h * h) / (2.0 * h); // the sphere's radius
-            let segs = if cutting {
+            let segs = if cutting && sunk {
                 let c = v2(0.0, big - h);
                 vec![
                     arc(c, big, -FRAC_PI_2, (h - big).datan2(a), "side"),
@@ -4407,6 +4417,7 @@ fn turned(kind: &ShapeKind, cutting: bool, flip_revolve: bool, len: f64, span: S
         _ => {}
     }
     Ok(Some((match *kind {
+        ShapeKind::Cone { r0, r1 } if cutting && !sunk => poly(&[(0.0, 0.0, "floor"), (r0, 0.0, "side"), (r1, len, "opening"), (0.0, len, "axis")]),
         ShapeKind::Cone { r0, .. } if cutting && r0 <= 0.0 => {
             return Err(Fail::D(Diag::error("E0905", "a cone cut into a face needs an opening there: d1 (at the face) is 0", span).fix("give d1 the opening's diameter; d2 (the far end) may be 0 for a pointed pit")));
         }

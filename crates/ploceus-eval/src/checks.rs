@@ -1175,6 +1175,28 @@ impl Ev {
         Ok((pm, feat))
     }
 
+    /// What a gap is measured from: a part, a feature, or one face (`pad.blade.side(+x)`).
+    pub(crate) fn gap_target(&self, e: &Expr) -> Result<(&PartModel, Option<String>), String> {
+        let text = crate::expr::render(e);
+        let mut names = text.splitn(3, '.');
+        if let (Some(part), Some(feat), Some(role)) = (names.next(), names.next(), names.next())
+            && let Some(pm) = self.part_index.get(part).and_then(|&i| self.parts.get(i))
+            && let Some(b) = pm.body.as_ref()
+        {
+            let of: Vec<&str> = b.faces.iter().flat_map(|f| std::iter::once(&f.tag).chain(&f.merged)).filter(|t| t.feature == feat).map(|t| t.role.as_str()).collect();
+            if of.contains(&role) {
+                return Ok((pm, Some(format!("{feat}.{role}"))));
+            }
+            if !of.is_empty() {
+                let mut have: Vec<String> = of.iter().map(|r| format!("{part}.{feat}.{r}")).collect();
+                have.sort();
+                have.dedup();
+                return Err(format!("`{part}.{feat}` has no face `{role}`; its faces are: {}", have.join(", ")));
+            }
+        }
+        self.measure_target(e)
+    }
+
     /// `part`, `part.feature`, or `part.feature[k]`: one copy of a feature made several times
     /// (counted from 1 in the order its places were written).
     pub(crate) fn measure_target_copy(&self, e: &Expr) -> Result<(&PartModel, Option<String>, Option<u32>), String> {
@@ -1355,7 +1377,7 @@ impl Ev {
                 return Ok((v, Dim::LENGTH));
             }
         }
-        let (pm, feat) = self.measure_target(first)?;
+        let (pm, feat) = if name == "gap" { self.gap_target(first)? } else { self.measure_target(first)? };
         // As printed: the support it needs, its printed mass and filament (`printing`).
         if crate::printing::MEASURES.contains(&name) {
             if let Some(f) = &feat {
@@ -1409,8 +1431,8 @@ impl Ev {
             }
             "gap" => {
                 let second = pos.get(1).ok_or("`gap` needs two parts: gap(lid, box)")?;
-                let (pb, feat_b) = self.measure_target(second)?;
-                gap_of(pm, feat.as_deref(), pb, feat_b.as_deref()).map(|g| (g, Dim::LENGTH))
+                let (pb, feat_b) = self.gap_target(second)?;
+                gap_of(pm, feat.as_deref(), pb, feat_b.as_deref()).map(|g| (g.0, Dim::LENGTH))
             }
             "tip_angle" => {
                 let mut group = vec![pm];
@@ -1441,7 +1463,7 @@ impl Ev {
 }
 
 /// The smallest gap between two parts (or their features' faces), as `gap(a, b)` measures it.
-pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b: Option<&str>) -> Result<f64, String> {
+pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b: Option<&str>) -> Result<(f64, Vec3), String> {
     let (a, b) = (pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?, pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?);
     let params = MeshParams { chord_tol: 0.02, max_angle: 0.25 };
     let (ma_full, mb_full) = (ploceus_kernel::tessellate(a, &params), ploceus_kernel::tessellate(b, &params));
@@ -1450,7 +1472,11 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
         let keep: Vec<bool> = body
             .faces
             .iter()
-            .map(|face| face.tag.feature == fname || face.merged.iter().any(|t| t.feature == fname))
+            .map(|face| {
+                // `blade`, or one face of it: `blade.bottom`.
+                let is = |t: &ploceus_kernel::Tag| t.feature == fname || fname.strip_prefix(t.feature.as_str()).and_then(|r| r.strip_prefix('.')) == Some(t.role.as_str());
+                is(&face.tag) || face.merged.iter().any(is)
+            })
             .collect();
         if !keep.iter().any(|&k| k) {
             return Err(format!("`{part_name}` has no faces left from `{fname}`"));
@@ -1495,7 +1521,7 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
     let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
     // The meshes' facets cut inside curves: settle it on the exact faces nearest
     // there (a 0.4 mm gap round a pin measures 0.4, not 0.397).
-    Ok(crate::exact_gap(a, &ma, b, &mb, m, d))
+    Ok((crate::exact_gap(a, &ma, b, &mb, m, d), m))
 }
 
 // ---------------------------------------------------------------------------------------

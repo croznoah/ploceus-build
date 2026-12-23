@@ -832,3 +832,40 @@ Prompts: u33 umbrella hook, u34 cable chain, u35 moka pot handle, u36 planetary 
 Fixed, with tests in `crates/ploceus-eval/tests/agent_findings.rs`: all of the above. Left: W0591 for an `accept` that matches only at some parameter values, repeated warnings grouped over copies, a time limit on the motion check that says what it skipped, joints on repeated parts.
 
 Open after u8: `u1-unseen/u6-tape-dispenser` passed in round 1 and no longer builds (E0520 at `frame.soft`, a 1.5 mm fillet on `base.top.edges`; already broken at 3fe4e79, not bisected further). The corpus did not catch it because the unseen rounds' designs are not in it: add them. NURBS copies of plain shapes nearly touching (as in some STEP files) still fail booleans that the plain shapes pass; recognising flat and round NURBS faces on import would cover most.
+
+## Motion round mo1 (mo1-motion, Opus 5.6 medium): 7/8 pass
+
+Prompts (`tasks_motion2.json`): m1 flapping bird, m2 wipers, m3 rack door, m4 gripper, m5 worm turntable, m6 orrery, m7 screw jack, m8 walking toy; each needs gears, linkages, racks, screws or cams that drive one another. $11.68 agent + $4.79 judge. Every trace and interview was read. It ran on the rewritten motion code (`drive.rs`: one input moves a whole train; `continuous`; stops on driven parts limit their driver); what follows is what it still got wrong.
+
+- Time, the biggest cost: in m5, m6 and m8 builds were killed at the 90 s CPU limit with nothing printed, and the agents spent most of their calls bisecting their own designs. Causes: a pair of gears that clash was measured exactly at 149 positions; two sleeves on one axis likewise; parts with more than one gear had no shortcut.
+- Wrong solid, silent: `cut cone(…)` and `intersect cone(…)` placed by `at` alone went down from the point (the docs say up), so only the 0.25 mm the cutter sticks out by was cut. It cost m5 a search, took all the teeth off a gear in m6 (its fail), and three designs in `corpus/new` had it unnoticed.
+- Wrong answers: `check meshes` passed on the gear with no teeth; a linkage behind a reduction gear "does not return to its start"; a wheel with three gears was checked against the wrong one; W0731 for a bore's own mouth; a motor's own shaft as a collision.
+- Refused, though it was meant to work: `on` and `gear` a part that is `with` another; `with` a part that is itself carried; a slide in a linkage without a range, which the docs said to leave out; `PI`; `param x = 80 deg in 60..90`.
+- One mistake told many times: teeth that clash as W0520, W0570 and W0710; elephant foot once a part (34 lines on one design); every line that uses a `let` with an error.
+- Misleading: W0521 "an 11 mm gap" for tap holes 1 mm to the side of their screws; W0710 "check the centre distance" when a hub ran into the teeth.
+
+Fixed, with tests in `drives.rs` and `agent_findings.rs`: all of the above. Cold motion checks: turntable 25 s to 0.2 s, orrery (with its teeth) 45 s to 0.3 s, the walker with a hub too wide from killed at 100 s to a 5 s build that names the hub.
+
+Left: fine FEA on several parts adds up past the tool's limit; E0520 on curved bodies without a cause; no `check` for how far a part can slide along its own axis (a shaft with 4 mm of end play "moves freely"); no solid backing option for a bevel gear; thread friction is not in `drive_torque`; W0755's chamfer sometimes does not fit (E0520, E0904).
+
+## Motion round mo2 (mo2-motion-again, Opus 5.6 medium): the three that struggled, again
+
+m5 turntable, m6 orrery and m8 walker on the build with mo1's fixes. 3/3 pass (m8 on a second grading: the first judge's $1 ran out before its verdict, which `run.py` counted as a fail; it now gets $2 and says so). $4.33 agent + $2.97 judge. m5 took 10 turns and m6 8, neither with a killed build; m8 had four.
+
+What it turned up, now fixed (`gear_chamfer.rs`, `drives.rs`, `looks.rs`):
+
+- `gear(teeth: 72, chamfer: 0.3)` and other gears with many teeth: E0520 "the drafted corner could not be fitted", with a hint to use the size that had just failed. The two arcs of a flank meet at 3e-5 rad, where the corner's last rounding error is 1e-7 mm along the tooth; the corner is now solved down to rounding there.
+- "moves freely, hits nothing" for `continuous` did not say how much was looked at (up to three turns of the input, 30° of a table behind a 36:1 worm). Both agents claimed more than that. The note now says it, with the `range` that covers the whole turn.
+- m8's killed builds, two causes. A bevel gear inside a `component` was no gear to `gear` or `check meshes`, and the motion check then ran on a guessed ratio; a component that starts with a gear now gives its part that gear, and motion is not checked while a ratio is unknown. And a gear turned through one that stands still (a design half written) was measured exactly at every step; a clash between parts with many faces that comes again and again is now told from about ten: killed at 90 s of processor time to a 5.6 s build.
+- W0583 on a countersunk hole inside a component, which is one; `^` was answered with "remove it".
+- A gear that failed to build was also "not made with a gear shape" (E0713).
+- W0599 called a turntable a figure, for a shaft's `tail` and a crank's `nose`.
+- Docs: a worked worm and wheel (its module is `module * cos(lead)`), a planet round a still sun, no line for what is fixed to the base.
+
+Done after the round, each from a trace above:
+
+- A build that comes to the shell's processor-time limit says so before it is ended (exit 124): what was running and for how long, what took longest, which checks and stages were not looked at, and the digest of what was done. A call past the wall-clock limit is asked to end first, so a build gets the same last word.
+- `gear` works between a part on a turning carrier and one off it (planets, a compound train round a still gear). The orrery's seven ratios, worked out by hand in the run, come out the same from the teeth.
+- `check assembly_order` finds parts that only go in together. The walker's order, which had none, now has its long shaft with seven parts on it going in as one piece.
+
+Left: `check top(…)` takes no feature inside a component; teeth that align themselves; `min_wall` measures tooth flanks; no smallest gap over a whole cycle; `crank.grip.side(-z)` lists the faces but not `grip.side toward -z`.

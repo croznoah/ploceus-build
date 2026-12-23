@@ -18,6 +18,7 @@ mod blend_walls;
 mod refs;
 pub mod budget;
 mod joint;
+pub mod drive;
 pub mod looks;
 mod rigid;
 mod settle;
@@ -81,6 +82,7 @@ mod neartree;
 mod nnls;
 mod note;
 pub mod fixes;
+pub mod progress;
 pub use note::Note;
 
 use ploceus_geom::math::Math;
@@ -113,6 +115,10 @@ pub struct Model {
     /// Joints that close kinematic loops: a part's second joint line (`coupler hinge +z at {…}
     /// on rocker`), joining it to a second part.
     pub loop_joints: Vec<motion::Joint>,
+    /// Each closed loop solved over its driver's motion.
+    pub cycles: Vec<drive::Cycle>,
+    /// The joints nothing else moves, each with what it moves and how far it goes.
+    pub inputs: Vec<drive::Input>,
     /// What the motion check found each moving part running into (the W0570 warnings), as
     /// ranges of the joint's value.
     pub collisions: Vec<motion::Collision>,
@@ -375,6 +381,8 @@ pub(crate) fn placed_box(f: &Frame, (lo, hi): (Vec3, Vec3)) -> (Vec3, Vec3) {
 
 pub(crate) struct Ev {
     pub vars: reads::Vars,
+    /// The `let`s and `param`s whose own line has an error, so they have no value.
+    pub valueless: Vec<String>,
     pub parts: reads::Parts,
     pub part_index: reads::Names,
     pub diags: Vec<Diag>,
@@ -383,7 +391,7 @@ pub(crate) struct Ev {
     /// `component` items by name, and bodies already built for a set of arguments (each with
     /// what building it read).
     pub components: reads::Comps,
-    pub comp_cache: HashMap<String, (Result<ploceus_kernel::Body, String>, Vec<reads::Dep>)>,
+    pub comp_cache: HashMap<String, (Result<(ploceus_kernel::Body, Option<mech::GearIn>), String>, Vec<reads::Dep>)>,
     pub building: Vec<String>,
     /// The design file's folder, for `use "…"`.
     pub base_dir: Option<std::path::PathBuf>,
@@ -460,6 +468,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     let reads = reads::Reads::new();
     let mut ev = Ev {
         vars: reads::Vars::new(&reads),
+        valueless: Vec::new(),
         parts: reads::Parts::new(&reads),
         part_index: reads::Names::new(&reads),
         diags,
@@ -491,6 +500,8 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         elapsed_ms: 0.0,
         joints: Vec::new(),
         loop_joints: Vec::new(),
+        cycles: Vec::new(),
+        inputs: Vec::new(),
         collisions: Vec::new(),
         bom: Vec::new(),
         hardware: Vec::new(),
@@ -528,6 +539,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
             true
         }
     });
+    ev.only_the_cause();
     if plan.sources.files.is_empty() {
         ev.diags.sort_by_key(|d| d.span.start);
     } else {
@@ -581,6 +593,7 @@ fn run(ev: &mut Ev, src: &str, file: &File, plan: &files::Plan, model: &mut Mode
     let mut early = None;
     run_unit(ev, src, plan, 0, over, model, Some((file, &mut early)));
     lap("phase: parts and checks");
+    progress::keep(ev, model, false);
     if !given.is_empty() {
         let d = variant::unused(&given, file, plan);
         ev.diags.extend(d);
@@ -635,17 +648,23 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     lap("phase: validate");
     let (pairs, clashes) = if go(Phase::Overlaps) { overlaps(ev, file) } else { (0, 0) };
     lap("phase: overlaps");
+    progress::keep(ev, model, true);
     let joints = scoped(ev, file, units, motion::joints);
     // A part's second joint line closes a loop: the loop's parts are traced together.
-    let (joints, closing) = loops::split(joints);
-    let found = loops::find(ev, file, &joints, closing);
-    let on_loops = loops::members(&found);
-    let free: Vec<motion::Joint> = joints.iter().filter(|j| !on_loops.contains(&j.part)).cloned().collect();
-    let (moving, snapped) = if go(Phase::Motion) { motion::check(ev, file, model, &free) } else { (0, Vec::new()) };
+    let (mut joints, closing) = loops::split(joints);
+    drive::limit(ev, &mut joints);
+    let mut found = loops::find(ev, file, &joints, closing);
+    let cycles = drive::trace(ev, &joints, &mut found);
+    motion::unranged(ev, &mut joints, &found, &cycles);
+    let (moving, snapped) = if go(Phase::Motion) { motion::check(ev, file, model, &joints, &found, &cycles) } else { (0, Vec::new()) };
     lap("phase: motion");
+    progress::keep(ev, model, true);
     let moving = moving + if go(Phase::Loops) { loops::check(ev, file, model, &joints, &found) } else { 0 };
     lap("phase: loops");
+    progress::keep(ev, model, true);
     model.loop_joints = found.iter().flat_map(|l| l.closing.iter().cloned()).collect();
+    model.inputs = drive::inputs(&joints, &found, &cycles);
+    model.cycles = cycles;
     if go(Phase::Locked) {
         model.notes.extend(motion::locked(ev, file, &snapped));
     }
@@ -665,14 +684,17 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         lap("phase: snap facts");
         checks::thin_walls(ev, file);
         lap("phase: thin walls");
+        progress::keep(ev, model, true);
         model.notes.extend(checks::thread_pairs(ev, file));
     }
     let (uses, meshes) = if go(Phase::Uses) { checks::use_notes(ev) } else { (Vec::new(), ev.parts.iter().map(|_| None).collect()) };
     model.notes.extend(uses);
     lap("phase: use notes");
+    progress::keep(ev, model, true);
     model.joints = joints;
     let screwed = screw_paths(ev, file, model);
     lap("phase: screw paths");
+    progress::keep(ev, model, true);
     if go(Phase::Openings) {
         blocked_openings(ev, file);
         floor_openings(ev, file);
@@ -686,6 +708,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     }
     let let_go = if go(Phase::Settle) { settle::settle(ev, file, model, &meshes, &screwed) } else { 0 };
     lap("phase: settle");
+    progress::keep(ev, model, true);
     ev.screwed = screwed.clone();
     let bom = if !go(Phase::Hardware) {
         Vec::new()
@@ -703,6 +726,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         holewall::check(ev, file, model, &bolts);
     }
     lap("phase: hardware");
+    progress::keep(ev, model, true);
     if let Some(phase) = spare {
         if phase == Phase::Physics {
             physics::run(ev, file, model);
@@ -807,6 +831,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     }
     let near = if go(Phase::Gaps) { gaps(ev) } else { Vec::new() };
     lap("phase: sharp edges, gaps");
+    progress::keep(ev, model, true);
     if !near.is_empty() {
         model.notes.push(Note::new("N0110", format!("gaps between parts: {}", near.join("; "))));
     }
@@ -821,6 +846,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     let unported = sockets::unported(ev, file);
     ev.diags.extend(unported);
     lap("phase: hollows, sockets");
+    progress::keep(ev, model, true);
     if !empty.is_empty() {
         let n = empty.len();
         empty.truncate(6);
@@ -841,11 +867,13 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         printing::finish(ev, file, model, &meshes);
     }
     lap("phase: printing");
+    progress::keep(ev, model, true);
     // The structural simulations read the loads: the checks that waited for them, and facts.
     if go(Phase::Simulations) {
         sim::run(ev, file, model);
     }
     lap("phase: simulations");
+    progress::keep(ev, model, true);
     // Heat, airflow, water, expansion, dynamics and mechanisms: deferred `check`s and facts.
     if go(Phase::Physics) {
         physics::run(ev, file, model);
@@ -2437,7 +2465,32 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 // held together (no standard screw is long enough to be sure of it).
                 // (An insert at the far side of the gap closes it.)
                 let held = frames.first().is_some_and(|f| inserts.iter().any(|x| x.part != pi && x.on_axis(*d, f.origin, -f.z).is_some_and(|a| a - own.unwrap_or(0.0) < 2.0)));
+                // The hole meant for it is there, but to one side: that is what is wrong, not air.
+                let beside = || {
+                    frames.iter().find_map(|f| {
+                        ev.parts.iter().enumerate().filter(|(q, _)| *q != pi).find_map(|(_, q)| {
+                            q.features.iter().filter(|r| r.summary.starts_with("hole") && r.summary.contains(" tap")).find_map(|r| {
+                                q.feats.iter().filter(|x| x.name == r.name).flat_map(|x| &x.instances).find_map(|i| {
+                                    let off = i.frame.origin - f.origin;
+                                    let side = off - f.z * off.dot(f.z);
+                                    (i.frame.z.dot(f.z).abs() > 0.999 && (0.1..*d).contains(&side.length())).then(|| (format!("{}.{}", q.name, r.name), side))
+                                })
+                            })
+                        })
+                    })
+                };
                 if let Some(th) = own
+                    && lo - th >= 2.0
+                    && !held
+                    && let Some((tap, side)) = beside()
+                {
+                    let way: Vec<String> = [("x", side.x), ("y", side.y), ("z", side.z)].iter().filter(|c| c.1.abs() > 0.005).map(|c| format!("{} mm in {}", t((c.1 * 100.0).round() / 100.0), c.0)).collect();
+                    warns.push(
+                        Diag::warning("W0521", format!("the {size} screws through `{}.{feat}` miss their holes: `{tap}` is {} from the screw's axis", pm.name, way.join(" and ")), span_of(&pm.name))
+                            .path(format!("{}.{feat}", pm.name))
+                            .fix(format!("give both the same points: one `let` list for `{}.{feat}` and `{tap}`", pm.name)),
+                    );
+                } else if let Some(th) = own
                     && lo - th >= 2.0
                     && !held
                 {
@@ -2697,7 +2750,10 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                 Ok(v) => {
                     ev.vars.insert(name.name.clone(), v);
                 }
-                Err(e) => ev.report(e, None),
+                Err(e) => {
+                    ev.report(e, None);
+                    ev.valueless.push(name.name.clone());
+                }
             },
             Item::Part(p) => {
                 let mark = ev.diags.len();
@@ -2724,6 +2780,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                 plan::read_endless(ev, p, &pm);
                 ev.parts.push(pm, key);
                 ev.part_unit.push(u);
+                progress::keep(ev, model, true);
             }
             // Registered before the items are run: built where they are used.
             Item::Component(_) => {}
@@ -2742,6 +2799,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
                     ev.sim_checks.push(sim::Deferred { index: model.checks.len(), expr: expr.clone(), vars: ev.vars.clone() });
                 }
                 model.checks.push(r);
+                progress::keep(ev, model, true);
             }
             Item::Include { span, path, .. } => match unit.children.get(&span.start) {
                 Some(&files::Child::Unit(c)) if !plan.units[c].broken => {

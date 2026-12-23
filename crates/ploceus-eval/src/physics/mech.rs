@@ -83,6 +83,11 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
         let Some((leader, ratio)) = &j.follows else { continue };
         let Some(l) = joints.iter().position(|x| &x.part == leader) else { continue };
         let deg = std::f64::consts::PI / 180.0;
+        if let Some(t) = &j.cam {
+            let table = t.iter().map(|(a, x)| (a.to_radians(), *x)).collect();
+            mech.add_joint(JointSpec::cam(&format!("{} on the cam {leader}", j.part), index[l], index[k], ploceus_sim::kinematics::CamProfile::Table(table)));
+            continue;
+        }
         let r = match (joints[l].turns(), j.turns()) {
             (true, false) => ratio / deg,
             (false, true) => ratio * deg,
@@ -91,7 +96,6 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
         mech.add_joint(JointSpec::coupled(&format!("{} follows {leader}", j.part), index[l], index[k], r, 0.0));
     }
     // A part's second joint line closes a loop: its parts move together, none is held.
-    let looped = crate::loops::looped(cx.model);
     for c in &cx.model.loop_joints {
         let Some(b) = joints.iter().position(|x| x.part == c.part) else { continue };
         let a = c.parent.as_ref().and_then(|p| joints.iter().position(|x| &x.part == p)).map(|p| link_of[p]);
@@ -105,8 +109,15 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
     }
     let mut held = Vec::new();
     if let Some(d) = drive {
+        let loops = crate::loops::group(joints, cx.model.loop_joints.clone());
+        // (A joint in the middle of a loop drives it too.)
+        let mut with = crate::drive::moved(joints, &loops, &joints[d].part);
+        for l in loops.iter().filter(|l| l.cycle.contains(&joints[d].part)) {
+            with.extend(l.cycle.iter().cloned());
+            with.extend(l.cycle.iter().flat_map(|m| crate::drive::moved(joints, &loops, m)));
+        }
         for (k, j) in joints.iter().enumerate() {
-            if k == d || j.follows.is_some() || (looped.contains(&j.part) && looped.contains(&joints[d].part)) {
+            if k == d || j.follows.is_some() || with.contains(&j.part) {
                 continue;
             }
             mech.add_joint(JointSpec::coupled(&format!("{} held", j.part), index[d], index[k], 0.0, 0.0));
@@ -140,7 +151,23 @@ pub(super) fn driven<'a>(cx: &'a Cx, args: &[Arg], what: &str) -> Res<(usize, &'
         return Err(format!("`{name}` turns on a ball joint, which tilts every way: drive a hinge, slide or screw (`{what}(…)` on the joint that moves it)"));
     }
     let s = if j.turns() { std::f64::consts::PI / 180.0 } else { 1.0 };
-    Ok((k, j, (j.range.0 * s, j.range.1 * s)))
+    // Round and round: until everything it moves is back where it was.
+    let turns = if j.endless { moves(cx).repeats_after(&name).unwrap_or(1) } else { 1 };
+    Ok((k, j, (j.range.0 * s, j.range.1 * s * f64::from(turns))))
+}
+
+fn moves<'a>(cx: &'a Cx) -> crate::drive::Moves<'a> {
+    crate::drive::Moves { joints: &cx.model.joints, cycles: &cx.model.cycles }
+}
+
+/// Turns of an endless input from `a` to `b`, as [`driven`] gives them (else 1).
+pub(super) fn turns_of(j: &Joint, a: f64, b: f64) -> f64 {
+    if j.endless { ((b - a) / std::f64::consts::TAU).round().max(1.0) } else { 1.0 }
+}
+
+/// Steps for a sweep of so many turns.
+pub(super) fn steps_for(steps: usize, turns: f64) -> usize {
+    steps * (turns as usize).clamp(1, 4)
 }
 
 /// A load case's forces on the moving links, and the links' weight.
@@ -183,17 +210,21 @@ pub(super) fn loads_for(cx: &Cx, args: &[Arg], mech: &Mechanism) -> Res<(Vec<Loa
     Ok((loads, text))
 }
 
-fn sweep_settings() -> SweepSettings {
-    SweepSettings { steps: 90, mesh_every: 3, ..SweepSettings::default() }
-}
-
 /// `cycle(crank)`.
 pub(crate) fn cycle(cx: &Cx, args: &[Arg]) -> Res<Answer> {
-    let (k, _, (a, b)) = driven(cx, args, "cycle")?;
+    let (k, j, (a, b)) = driven(cx, args, "cycle")?;
     let (mech, index, held) = mechanism(cx, Some(k))?;
-    let sw = crate::kin::sweep(&mech, index[k], a, b, &sweep_settings());
+    let turns = turns_of(j, a, b);
+    let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: steps_for(90, turns), mesh_every: 3, ..SweepSettings::default() });
     let pass = sw.lock.is_none() && sw.collisions.is_empty();
-    let lines = sw.lines();
+    let mut lines = sw.lines();
+    if turns > 1.0 {
+        lines.push(format!("everything is back where it started after {turns} turns of `{}`", j.part));
+    } else if j.endless && moves(cx).repeats_after(&j.part).is_none() {
+        // Gears whose ratio never comes out even are not a linkage that went astray.
+        lines.retain(|l| !l.contains("does not come back to its start"));
+        lines.push(format!("one turn of `{}`; what it gears is back where it started only after more than 12", j.part));
+    }
     Ok(Answer::Verdict(pass, format!("{}{} [tier: kinematic sweep, {} steps (parts checked every 3rd)]", lines.join("; "), held_text(&held), sw.samples.len())))
 }
 
@@ -202,7 +233,7 @@ pub(crate) fn drive_torque(cx: &Cx, args: &[Arg]) -> Res<Answer> {
     let (k, j, (a, b)) = driven(cx, args, "drive_torque")?;
     let (mech, index, held) = mechanism(cx, Some(k))?;
     let (loads, text) = loads_for(cx, args, &mech)?;
-    let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: 90, mesh_every: 1000, ..SweepSettings::default() });
+    let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: steps_for(90, turns_of(j, a, b)), mesh_every: 1000, ..SweepSettings::default() });
     if sw.samples.is_empty() {
         return Err("the mechanism could not be assembled at its start".into());
     }

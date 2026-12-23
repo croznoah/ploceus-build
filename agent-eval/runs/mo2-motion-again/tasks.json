@@ -1,0 +1,41 @@
+[
+ {
+  "id": "m5-turntable",
+  "kind": "unseen-worm",
+  "judge": true,
+  "steps": [
+   "A slow photo turntable: a hand crank turns a worm, the worm turns a wheel under a 120 mm round platform, and the platform turns round and round without wobbling. Say how many crank turns make one platform turn."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "m6-orrery",
+  "kind": "unseen-gears",
+  "judge": true,
+  "steps": [
+   "A little desk orrery: turning one knob carries the Earth round the Sun, spins the Moon round the Earth about 12 times for each of those trips, and carries Venus round faster than the Earth. All driven by gears you can see."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "m8-walker",
+  "kind": "unseen-walker",
+  "judge": true,
+  "steps": [
+   "A crank-driven walking toy with four legs a side is too much, so make it two legs a side: one crank handle on top drives, through bevel gears, a shaft along the body that makes all four legs step, left and right out of step with each other."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ }
+]

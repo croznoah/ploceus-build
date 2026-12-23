@@ -430,6 +430,13 @@ fn a_gear_train_turns_each_gear_by_the_teeth_down_the_train() {
     assert!(n.contains("`c` ranges 0° to 360°"), "{n}");
     let big: Vec<_> = m.diags.iter().filter(|d| d.code == "W0570" && d.message.contains("over its whole")).collect();
     assert!(big.is_empty(), "{big:#?}");
+    // A ratio is told of what it follows, where that is not the part that is moved.
+    assert!(note(&m, "motion:").contains("`b` following at -0.67x, `c` following `b` at -3x"), "{}", note(&m, "motion:"));
+    // (Teeth that touch stop nothing.)
+    assert!(!note(&m, "motion:").contains("stopped at"), "{}", note(&m, "motion:"));
+    // Teeth with no play touch: said once, with what gives them some.
+    let w: Vec<_> = m.diags.iter().filter(|d| ["W0520", "W0570", "W0710"].contains(&d.code)).collect();
+    assert!(w.len() == 1 && w[0].fix.as_deref().unwrap().contains("backlash: 0.15"), "{w:#?}");
     let c = m.joints.iter().find(|j| j.part == "c").unwrap();
     assert!((ploceus_eval::motion::chained_value(&m.joints, c, "a", 90.0) - 180.0).abs() < 1e-9);
 }
@@ -493,4 +500,32 @@ fn a_ball_joint_meets_a_post_between_the_directions_its_tilts_are_checked_in() {
     let m = build(src);
     assert!(m.diags.iter().any(|d| d.code == "W0570" && d.message.contains("`arm` runs into `base`") && d.message.contains("base.post")), "{:#?}", m.diags);
     assert!(m.notes.iter().any(|n| n.contains("tilted 40° from +z and swung all the way round it")), "{:#?}", m.notes);
+}
+
+/// A shaft with a collar and a wheel on each side of it, between two walls with slots open at the
+/// top: none of the three comes out by itself, all together lift out.
+const SHAFT: &str = "part frame {\n  floor = box(60, 40, h: 4)\n  left = add box(4, 40, h: 40) on floor.top at {x: -28, y: 0}\n  right = add box(4, 40, h: 40) on floor.top at {x: 28, y: 0}\n  slots = cut box(70, 6.6, h: 24) at {x: 0, y: 0, z: 25}\n}\npart shaft {\n  rod = cylinder(d: 6, h: 70) at {x: -35, y: 0, z: 30} along +x\n  collar = add cylinder(d: 12, h: 6) at {x: -3, y: 0, z: 30} along +x\n}\npart wheel_a {\n  w = cylinder(d: 24, h: 20) at {x: -24, y: 0, z: 30} along +x\n  b = cut cylinder(d: 6.3, h: 30) at {x: -30, y: 0, z: 30} along +x\n}\npart wheel_b {\n  w = cylinder(d: 24, h: 20) at {x: 4, y: 0, z: 30} along +x\n  b = cut cylinder(d: 6.3, h: 30) at {x: 0, y: 0, z: 30} along +x\n}\ncheck assembly_order(first: frame)\n";
+
+#[test]
+fn a_shaft_with_its_wheels_goes_in_as_one_piece() {
+    let m = evaluate(SHAFT);
+    let c = check(&m, "assembly_order(first: frame)");
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.detail.contains("1. start with `frame`; 2. `shaft` with `wheel_a`, `wheel_b` on it, ") && c.detail.contains("as one piece: in from +z"), "{}", c.detail);
+    assert!(c.detail.contains("`wheel_a`: in from -x") && c.detail.contains("`wheel_b`: in from +x"), "{}", c.detail);
+    // Holes in place of the slots: there is no way in, and it is said of them.
+    let m = evaluate(&SHAFT.replace("slots = cut box(70, 6.6, h: 24) at {x: 0, y: 0, z: 25}", "slots = cut cylinder(d: 6.6, h: 70) at {x: -35, y: 0, z: 30} along +x"));
+    let c = check(&m, "assembly_order(first: frame)");
+    assert_eq!(c.pass, Some(false), "{}", c.detail);
+    assert!(c.detail.contains("or some of them first as one piece"), "{}", c.detail);
+}
+
+#[test]
+fn what_is_screwed_from_inside_is_screwed_before_it_goes_on() {
+    // The knob on the lid, its screw from below: the box's floor is in the driver's way.
+    let src = "part tub {\n  body = box(60, 60, h: 30)\n  room = cut box(54, 54, h: 26) on body.top\n}\npart lid {\n  plate = box(60, 60, h: 4) at {x: 0, y: 0, z: 30}\n  screw = cut hole(M3 clearance) on plate.bottom through\n}\npart knob {\n  grip = cylinder(d: 16, h: 14) at {x: 0, y: 0, z: 34}\n  pilot = cut hole(d: 2.5, depth: 10) on grip.bottom\n}\ncheck assembly_order(first: tub)\n";
+    let m = evaluate(src);
+    let c = check(&m, "assembly_order(first: tub)");
+    assert_eq!(c.pass, Some(true), "{}", c.detail);
+    assert!(c.detail.contains("`lid` with `knob` on it, as one piece: in from +z") && c.detail.contains("M3 through `lid.screw` into `knob` (driver from -z"), "{}", c.detail);
 }

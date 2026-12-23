@@ -1,0 +1,214 @@
+known name `xp`
+  --> design.weave:52:44
+   |  pin    = add cylinder(d: 6, h: 4) at {x: xp, y: yb, z: zp} along -y
+   |                                           ^^
+   = fix: did you mean `x0` (tried: it builds)?
+error[E0323] door.leaf: expected a length, got the words `len`
+  --> design.weave:59:14
+   |  leaf = box(len, zr - rim, h: door_t) at {x: x0 + len/2, y: yb - c, z: (zr + rim)/2} along -y
+   |             ^^^
+error[E0206] door.teeth_r: unknown name `len`
+  --> design.weave:60:80
+   |  teeth_r = add rack(teeth: rack_n, module: m, h: door_t, back: 4) at {x: x0 + len/2, y: yb - c, z: zpl} along -y
+   |                                                                               ^^^
+   = fix: features can only use features defined above them
+error[E0206] pinion.wheel: unknown name `xp`
+  --> design.weave:64:74
+   |  wheel = gear(teeth: teeth, module: m, h: door_t, backlash: 0.2) at {x: xp, y: yb - c, z: zp} along -y
+   |                                                                         ^^
+   = fix: did you mean `x0` (tried: as written it does not build here, so adapt it)?
+   = downstream: skipped `pinion.flat`, `pinion.socket`, `pinion.tap`; everything else was built, so fixing this line is the whole fix for them
+error[E0206] pinion.shaft: unknown name `xp`
+  --> design.weave:65:60
+   |  shaft = add cylinder(d: 10, h: wall + c - sh_end) at {x: xp, y: wall + c, z: zp} along -y
+   |                                                           ^^
+   = fix: did you mean `x0` (tried: it builds)?
+error[E0206] knob.body: unknown name `xp`
+  --> design.weave:72:47
+   |  body  = cylinder(d: knob_d, h: 15.4) at {x: xp, y: -0.6, z: zp} along -y
+   |                                              ^^
+   = fix: did you mean `x0` (tried: as written it does not build here, so adapt it)?
+   = downstream: skipped `knob.socket`, `knob.screw`, `knob.head`; everything else was built, so fixing this line is the whole fix for them
+error[E0206] knob.key: unknown name `xp`
+  --> design.weave:74:51
+   |  key   = add box(10, 3, h: -0.6 - sh_end) at {x: xp, y: -0.6, z: zp + 5.15} along -y
+   |                                                  ^^
+   = fix: did you mean `x0` (tried: it builds)?
+error[E0206] unknown name `xp`
+  --> design.weave:80:26
+   |  pinion hinge -y at {x: xp, z: zp} continuous "turn the knob"
+   |                         ^^
+   = fix: did you mean `x0` (tried: it builds)?
+error[E0576] `pinion` does not move, so `knob` has nothing to move with
+  --> design.weave:81:3
+   |  knob with pinion
+   |  ^^^^^^^^^^^^^^^^
+   = fix: delete this line: `knob with pinion` (tried: it builds) (a part without a joint stands still with the frame, so `knob` stays where it is); only if `pinion` is meant to move, give it a joint line: `pinion slide +z range [0, 40]`
+error[E0713] door: `door` is not made with a gear shape, so its teeth are not known
+  --> design.weave:82:3
+   |  door gear pinion range [0, travel] "slides open"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it with `gear(teeth: …, module: …)` (or `ring_gear`, `bevel_gear`, `rack`, `worm`), or give the ratio: `door gear pinion ratio -0.5`
+error[E0576] `pinion` does not move, so `door` has nothing to follow
+  --> design.weave:82:3
+   |  door gear pinion range [0, travel] "slides open"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give `pinion` a joint line: `pinion hinge +z at {…} range [0, 90]`
+summarised: the full digest is 9651 characters, over the budget of 8000; shortened: feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 18 errors, 0 warnings; 1 of 7 checks FAILED; first error[E0206] PI; fix: define it first with `param PI = …` or `let PI = …`; all of them, with fixes, under `problems` above
+nothing to render
+cat_hatch: Cat feeder hatch: knob, pinion and rack slide a door across a 60 x 60 opening
+built in 4 ms, 5 parts, 18 errors, 0 warnings; 1 of 7 checks FAILED, 4 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0206 PI, E0206 len, E0206 frame.body, E0206 frame.house, E0206 cover.body, E0206 cover.house and 10 more (each with its fix under `problems` at the end)
+
+part frame (PETG): nothing built
+  body     rounded_box(x1 - x0 + 2 * rim, ztop, h: yb, r: 6)  FAILED (see problems)
+  house    rounded_box 64x59.5x8.5 r6                        FAILED (see problems)
+  track    box(x1 - x0, zc - rim, h: ch)                     skipped: uses `body`, which failed
+  gearbox  cylinder d33.2 h5.5                               skipped: uses `body`, which failed
+  opening  box 60x60x10.5                                    skipped: uses `body`, which failed
+  bore     cylinder d10.4 h10.5                              skipped: uses `body`, which failed
+  pilots   hole d2.5 (M3 tap)                                skipped: uses `body`, which failed
+  mounts   hole d4.5 (M4 clearance)                          skipped: uses `body`, which failed
+  shut_t   text "SHUT" size 5 h0.6                           skipped: uses `body`, which failed
+  open_t   text "OPEN" size 5 h0.6                           skipped: uses `body`, which failed
+  (0 more features built; --detail frame lists them)
+
+part cover (PETG): nothing built
+  body     rounded_box(x1 - x0 + 2 * rim, ztop, h: wall, r: 6)  FAILED (see problems)
+  house    rounded_box 64x59.5x3 r6                          FAILED (see problems)
+  opening  box 60x60x5                                       skipped: uses `body`, which failed
+  pin      cylinder d6 h4                                    FAILED (see problems)
+  screws   hole d3.4 (M3 countersunk, d6.3)                  skipped: uses `body`, which failed
+  mounts   hole d4.5 (M4 clearance)                          skipped: uses `body`, which failed
+  (0 more features built; --detail cover lists them)
+
+part door (PETG): nothing built
+  leaf     box(len, zr - rim, h: door_t)  FAILED (see problems)
+  teeth_r  rack 13 teeth m2 h5            FAILED (see problems)
+  (0 more features built; --detail door lists them)
+
+part pinion (PETG): nothing built
+  wheel   gear 14 teeth m2, backlash 0.2  FAILED (see problems)
+  shaft   cylinder d10 h14.25             FAILED (see problems)
+  flat    box 12x4x11.5                   skipped: uses `wheel`, which failed
+  socket  cylinder d6.4 h4.4              skipped: uses `wheel`, which failed
+  tap     hole d2.5 (M3 tap)              skipped: uses `wheel`, which failed
+  (0 more features built; --detail pinion lists them)
+
+part knob (PETG): nothing built
+  body    cylinder d34 h15.4        FAILED (see problems)
+  socket  cylinder d10.3 h10.4      skipped: uses `body`, which failed
+  key     box 10x3x10.4             FAILED (see problems)
+  screw   hole d3.4 (M3 clearance)  skipped: uses `body`, which failed
+  head    cylinder d6.4 h3          skipped: uses `body`, which failed
+  (0 more features built; --detail knob lists them)
+
+checks
+  FAIL  single_solid(frame, cover, door, pinion, knob)  (frame has 0 solids, cover has 0 solids, door has 0 solids, pinion has 0 solids, knob has 0 solids)  [C0101]
+  skip  min_wall(frame, cover, door, pinion, knob) >= 1.4  (`frame` did not build)  [C0201]
+  skip  meshes(pinion.wheel, door.teeth_r)  (one of the gears did not build)  [C0150]
+  skip  width(frame.opening) >= 60  (`frame.opening` has no measured extent)  [C0204]
+  skip  height(frame.opening) >= 60  (`frame.opening` has no measured extent)  [C0206]
+  pass  fits_bed(frame, cover, bed: size(220, 220, 250))  [C0102]
+  pass  assembly_order()  (one part: nothing to put together)  [C0111]
+note[N0202] bill of materials: make nothing; buy 7x M3x8 countersunk (cover to frame), M3x10 socket (knob to shaft)
+
+problems
+error[E0206] unknown name `PI`
+  --> design.weave:18:21
+   |  let len  = rack_n * PI * m               // door length = rack length
+   |                      ^^
+   = fix: define it first with `param PI = …` or `let PI = …`
+error[E0206] unknown name `len`
+  --> design.weave:19:17
+   |  let x1   = x0 + len + travel             // open stop
+   |                  ^^^
+   = fix: features can only use features defined above them
+error[E0206] unknown name `len`
+  --> design.weave:20:18
+   |  let xp   = x0 + (len + travel) / 2       // pinion: rack margin equal at both ends
+   |                   ^^^
+   = fix: features can only use features defined above them
+error[E0206] frame.body: unknown name `x1`
+  --> design.weave:35:24
+   |  body   = rounded_box(x1 - x0 + 2*rim, ztop, h: yb, r: 6) at {x: (x0 + x1)/2, y: yb, z: ztop/2} along -y
+   |                       ^^
+   = fix: did you mean `x0` (tried: as written it does not build here, so adapt it)?
+   = downstream: skipped `frame.track`, `frame.gearbox`, `frame.opening`, `frame.bore`, `frame.pilots`, `frame.mounts`, `frame.shut_t`, `frame.open_t`; 1 check not run (`min_wall(frame, cover, door, pinion, knob) >= 1.4`); everything else was built, so fixing this line is the whole fix for them
+error[E0206] frame.house: unknown name `xp`
+  --> design.weave:36:63
+   |  house  = add rounded_box(64, hump - 60, h: yb, r: 6) at {x: xp, y: yb, z: (hump + 60)/2} along -y
+   |                                                              ^^
+   = fix: did you mean `zp` (tried: it builds)?
+error[E0206] cover.body: unknown name `x1`
+  --> design.weave:49:24
+   |  body   = rounded_box(x1 - x0 + 2*rim, ztop, h: wall, r: 6) at {x: (x0 + x1)/2, y: yb, z: ztop/2} along +y
+   |                       ^^
+   = fix: did you mean `x0` (tried: as written it does not build here, so adapt it)?
+   = downstream: skipped `cover.opening`, `cover.screws`, `cover.mounts`; everything else was built, so fixing this line is the whole fix for them
+error[E0206] cover.house: unknown name `xp`
+  --> design.weave:50:65
+   |  house  = add rounded_box(64, hump - 60, h: wall, r: 6) at {x: xp, y: yb, z: (hump + 60)/2} along +y
+   |                                                                ^^
+   = fix: did you mean `zp` (tried: it builds)?
+error[E0206] cover.pin: unknown name `xp`
+  --> design.weave:52:44
+   |  pin    = add cylinder(d: 6, h: 4) at {x: xp, y: yb, z: zp} along -y
+   |                                           ^^
+   = fix: did you mean `zp` (tried: it builds)?
+error[E0323] door.leaf: expected a length, got the words `len`
+  --> design.weave:59:14
+   |  leaf = box(len, zr - rim, h: door_t) at {x: x0 + len/2, y: yb - c, z: (zr + rim)/2} along -y
+   |             ^^^
+error[E0206] door.teeth_r: unknown name `len`
+  --> design.weave:60:80
+   |  teeth_r = add rack(teeth: rack_n, module: m, h: door_t, back: 4) at {x: x0 + len/2, y: yb - c, z: zpl} along -y
+   |                                                                               ^^^
+   = fix: features can only use features defined above them
+error[E0206] pinion.wheel: unknown name `xp`
+  --> design.weave:64:74
+   |  wheel = gear(teeth: teeth, module: m, h: door_t, backlash: 0.2) at {x: xp, y: yb - c, z: zp} along -y
+   |                                                                         ^^
+   = fix: did you mean `zp` (tried: as written it does not build here, so adapt it)?
+   = downstream: skipped `pinion.flat`, `pinion.socket`, `pinion.tap`; everything else was built, so fixing this line is the whole fix for them
+error[E0206] pinion.shaft: unknown name `xp`
+  --> design.weave:65:60
+   |  shaft = add cylinder(d: 10, h: wall + c - sh_end) at {x: xp, y: wall + c, z: zp} along -y
+   |                                                           ^^
+   = fix: did you mean `zp` (tried: it builds)?
+error[E0206] knob.body: unknown name `xp`
+  --> design.weave:72:47
+   |  body  = cylinder(d: knob_d, h: 15.4) at {x: xp, y: -0.6, z: zp} along -y
+   |                                              ^^
+   = fix: did you mean `zp` (tried: as written it does not build here, so adapt it)?
+   = downstream: skipped `knob.socket`, `knob.screw`, `knob.head`; everything else was built, so fixing this line is the whole fix for them
+error[E0206] knob.key: unknown name `xp`
+  --> design.weave:74:51
+   |  key   = add box(10, 3, h: -0.6 - sh_end) at {x: xp, y: -0.6, z: zp + 5.15} along -y
+   |                                                  ^^
+   = fix: did you mean `zp` (tried: it builds)?
+error[E0206] unknown name `xp`
+  --> design.weave:80:26
+   |  pinion hinge -y at {x: xp, z: zp} continuous "turn the knob"
+   |                         ^^
+   = fix: did you mean `zp` (tried: it builds)?
+error[E0576] `pinion` does not move, so `knob` has nothing to move with
+  --> design.weave:81:3
+   |  knob with pinion
+   |  ^^^^^^^^^^^^^^^^
+   = fix: delete this line: `knob with pinion` (tried: it builds) (a part without a joint stands still with the frame, so `knob` stays where it is); only if `pinion` is meant to move, give it a joint line: `pinion slide +z range [0, 40]`
+error[E0713] door: `door` is not made with a gear shape, so its teeth are not known
+  --> design.weave:82:3
+   |  door gear pinion range [0, travel] "slides open"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it with `gear(teeth: …, module: …)` (or `ring_gear`, `bevel_gear`, `rack`, `worm`), or give the ratio: `door gear pinion ratio -0.5`
+error[E0576] `pinion` does not move, so `door` has nothing to follow
+  --> design.weave:82:3
+   |  door gear pinion range [0, travel] "slides open"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give `pinion` a joint line: `pinion hinge +z at {…} range [0, 90]`
+summarised: the full digest is 9651 characters, over the budget of 8000; shortened: feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 18 errors, 0 warnings; 1 of 7 checks FAILED; first error[E0206] PI; fix: define it first with `param PI = …` or `let PI = …`; all of them, with fixes, under `problems` above
+nothing to render

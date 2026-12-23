@@ -1,0 +1,14 @@
+Command terminated by signal 9
+30.74s 90.16s
+Command exited with non-zero status 1
+2.04s 1.40s
+built in 2020 ms, 5 parts, 8 errors, 0 warnings; 1 check pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  (8 features built; --detail handle lists them)
+part washers_body (reference): nothing built
+part washers_front (reference): nothing built
+part washers_rear (reference): nothing built
+  pass  safety_factor(leg_fr) >= 2  (safety_factor(leg_fr) is 2.99 (against PLA yield 48.8 MPa in the peak's direction; peak 16.3 MPa at (45.8, -40.4, 58.5)) in case lean [FEA: 11,497 quadratic tets, 1944 ms; it is not a clean beam, plate or pressure vessel (it is held by `leg_fr.body.eye`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)]; assumes solid plastic (100% infill): sparse
+  skip  safety_factor(disc_fr) >= 2  (no part `disc_fr` (write the check below the parts))  [C0303]
+  skip  safety_factor(handle) >= 2  (it is not a clean beam, plate or pressure vessel (`handle.socket` faces several ways: a beam needs a flat end); and FEA did not run: the build's 2 s simulation budget was used by FEA of `leg_fr` (case lean); for a run of up to 20 s (cached once done), write the check as `check safety_factor(handle, fine: true) >= 2`, or build with `--sim fine`; the section through (8.5, 0, 114.9) 
+note[N0600] structural: `leg_fr` case lean, FEA: 11,497 quadratic tets, 1944 ms: deflection 2.6 mm at (51, -12.8, 0) toward +y tilted 30.5° toward +z; stress … [more: --detail N0600]

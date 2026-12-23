@@ -59,9 +59,15 @@ const ANATOMY: &[&str] = &[
 /// drone a `wing` and an `antenna`, a bracket mounting `ears`, a joint a `tongue`).
 const ONLY_ANATOMY: &[&str] = &["eye", "nose", "tail", "whisker", "paw", "snout", "muzzle", "mane", "beak", "pupil", "eyebrow", "cheek", "nostril", "belly", "hoof", "tusk", "fang", "smile"];
 
+/// What a mechanical feature is named for: `ear_pilots` are screw holes, not ears.
+const MECHANICAL: &[&str] = &["pilot", "screw", "bolt", "bore", "boss", "mount", "clearance", "relief", "seat", "pin", "gear", "tap", "nut"];
+
 /// The anatomy word a feature or part name is, if any (`ear_l`, `eyes`, `left_ear2`).
 fn anatomy(name: &str) -> Option<&'static str> {
     let lower = name.to_lowercase();
+    if lower.split(|c: char| !c.is_ascii_alphabetic()).any(|w| MECHANICAL.contains(&w.strip_suffix('s').unwrap_or(w))) {
+        return None;
+    }
     for w in lower.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()) {
         let sing = w.strip_suffix("es").filter(|s| ANATOMY.contains(s)).or_else(|| w.strip_suffix('s')).unwrap_or(w);
         if let Some(a) = ANATOMY.iter().find(|a| **a == w || **a == sing) {
@@ -72,14 +78,22 @@ fn anatomy(name: &str) -> Option<&'static str> {
 }
 
 /// The design is a figure: the distinct anatomy names among its parts and features, with the
-/// span of the first (two or more, else none).
+/// span of the first (two or more, else none). They are together on one part, or parts of
+/// their own: an `eye` on a rod and a `tail` on a lever are how a linkage is named.
 pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
     let mut found: Vec<(&'static str, String, Span)> = Vec::new();
+    let mut whole: Vec<&'static str> = Vec::new();
+    let mut on_one = false;
     for i in &file.items {
         let Item::Part(p) = i else { continue };
         if p.modifiers.iter().any(|(k, _)| k.name == "reference") {
             continue;
         }
+        whole.extend(anatomy(&p.name.name));
+        let mut here: Vec<&'static str> = p.features.iter().filter_map(|f| anatomy(&f.name.name)).collect();
+        here.sort_unstable();
+        here.dedup();
+        on_one |= here.len() >= 2;
         let names = std::iter::once((p.name.name.clone(), p.name.span)).chain(p.features.iter().map(|f| (format!("{}.{}", p.name.name, f.name.name), f.name.span)));
         for (n, sp) in names {
             let last = n.rsplit('.').next().unwrap_or(&n).to_string();
@@ -90,7 +104,9 @@ pub fn figure(file: &File) -> Option<(Vec<String>, Span)> {
             }
         }
     }
-    (found.len() >= 2 && found.iter().any(|(a, _, _)| ONLY_ANATOMY.contains(a))).then(|| (found.iter().map(|(_, n, _)| n.clone()).collect(), found[0].2))
+    // (A shaft has a `tail` and a crank a `nose`: those two alone are a machine.)
+    let shafts = found.iter().all(|(a, _, _)| ["nose", "tail", "tooth", "teeth", "tongue", "mouth"].contains(a));
+    (found.len() >= 2 && !shafts && (on_one || !whole.is_empty()) && found.iter().any(|(a, _, _)| ONLY_ANATOMY.contains(a))).then(|| (found.iter().map(|(_, n, _)| n.clone()).collect(), found[0].2))
 }
 
 /// The first words of `line` that ask for a look, if any.

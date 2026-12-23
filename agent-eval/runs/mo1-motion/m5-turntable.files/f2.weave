@@ -1,0 +1,98 @@
+design photo_turntable "Hand-cranked worm turntable: 36 crank turns make one platform turn"
+
+param plat_d = 120 in 100..160 "platform diameter"
+param teeth  = 36 in 24..40 "wheel teeth = crank turns per platform turn"
+param m      = 1.5 "axial module of the worm"
+param worm_d = 16 "worm pitch diameter"
+param ax     = 40 "height of the crank axis"
+param throw  = 22 "crank radius"
+param run    = 0.2 "running clearance per side"
+
+let pa    = 20 deg
+let lead  = atan(m / worm_d)               // lead angle, one start
+let cy    = -(m * teeth + worm_d) / 2      // worm axis
+let rim_z = ax + 17                        // track the platform runs on
+let body_d = plat_d - 6
+let bx    = 55                             // outer face of the crank boss
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part base material PETG color "#2f3437" print: -z {
+  shell  = cylinder(d: body_d, h: rim_z)
+  cavity = cut cylinder(d: body_d - 11, h: rim_z) at {x: 0, y: 0, z: 4}
+  boss   = add box(x: 30, y: 37, z: rim_z) at {x: bx - 15, y: cy, z: 0}
+  pillar = add box(x: 12, y: 18, z: ax + 9) at {x: -21.2, y: cy, z: 0}
+  post   = add cylinder(d: 34, h: ax - 8) at {x: 0, y: 0, z: 0}
+  bore   = cut cylinder(d: 14 + 2*run, h: ax) at {x: 0, y: 0, z: -1}
+  recess = cut revolve(polygon([0, 0], [12.5, 0], [12.5, 1.5], [7.2, 6.8], [0, 6.8])) at {x: 0, y: 0, z: 0}   // 45 degrees: prints without support
+  near   = cut hole(d: 20 + 2*run, depth: 31, print: teardrop) on boss.side(+x) at {y: cy, z: ax}
+  far    = cut cylinder(d: 8 + 2*run, h: 20) at {x: -30, y: cy, z: ax} along +x
+  screws = cut hole(M3 tap, depth: 12) on boss.side(+x) at [{y: cy - 13, z: ax - 8}, {y: cy + 13, z: ax - 8}, {y: cy - 13, z: ax + 8}, {y: cy + 13, z: ax + 8}]
+  feet   = cut cylinder(d: 8.4, h: 1.2) at [{x: 46, y: -44, z: 0}, {x: 36, y: 36, z: 0}, {x: -36, y: 36, z: 0}, {x: -36, y: -36, z: 0}]
+  foot   = chamfer edges(shell.bottom, feet) 0.4
+}
+
+part platform material PETG color "#f2f0ea" print: +z {
+  disc    = cylinder(d: plat_d, h: 5) at {x: 0, y: 0, z: rim_z + 1}
+  track   = add tube(od: body_d - 3, id: body_d - 9, h: 1) at {x: 0, y: 0, z: rim_z}
+  wheel   = add gear(teeth: teeth, module: m * cos(lead), h: rim_z + 1 - (ax - 7), helix: lead, pressure: pa, backlash: 0.2) at {x: 0, y: 0, z: ax - 7} spin 4.87
+  spindle = add cylinder(d: 14, h: ax - 7 - 6.3) at {x: 0, y: 0, z: 6.3}
+  pin     = cut hole(M4 tap, depth: 14) on spindle.bottom
+  edge    = chamfer disc.top.edges 0.8
+}
+
+part keeper material PETG color "#2f3437" print: -z {
+  disc  = cone(24.2, 14.6, h: 4.8) at {x: 0, y: 0, z: 1.5}
+  screw = cut hole(M4 countersunk) on disc.bottom through
+}
+
+part worm_shaft material PETG color "#e0812b" print: +x {
+  journal = cylinder(d: 20, h: bx - 0.1 - 18) at {x: 18, y: cy, z: ax} along +x
+  thread  = add worm(module: m, d: worm_d, l: 31, pressure: pa) at {x: -13, y: cy, z: ax} along +x
+  collar  = add cylinder(d: 12, h: 2.3) at {x: -15.1, y: cy, z: ax} along +x
+  tail    = add cylinder(d: 8, h: 12) at {x: -26.8, y: cy, z: ax} along +x
+  socket  = cut hex(af: 9.6, h: 10.5) on journal.top
+  screw   = cut hole(M4 tap, depth: 26) on journal.top
+  lead_in = chamfer journal.top.edges 0.6
+}
+
+part retainer material PETG color "#2f3437" print: -x {
+  plate_  = box(x: 4, y: 37, z: 26) at {x: bx + 2, y: cy, z: ax - 13}
+  neck    = cut cylinder(d: 13, h: 10) at {x: bx - 2, y: cy, z: ax} along +x
+  screws  = cut hole(M3 countersunk) on plate_.side(+x) at [{y: cy - 13, z: ax - 8}, {y: cy + 13, z: ax - 8}, {y: cy - 13, z: ax + 8}, {y: cy + 13, z: ax + 8}] through
+}
+
+part crank material PETG color "#e0812b" print: +x {
+  hub    = cylinder(d: 18, h: 9) at {x: bx + 8, y: cy, z: ax} along +x
+  arm    = add box(x: 9, y: 13, z: throw) at {x: bx + 12.5, y: cy, z: ax}
+  tip    = add cylinder(d: 13, h: 9) at {x: bx + 8, y: cy, z: ax + throw} along +x
+  collar = add cylinder(d: 12, h: 8.3) at {x: bx - 0.1, y: cy, z: ax} along +x
+  drive  = add hex(af: 9, h: 10.2) at {x: bx - 10.2, y: cy, z: ax} along +x
+  screw  = cut hole(M4 countersunk) on hub.top through
+  pivot  = cut hole(M4 tap) on tip.top through
+}
+
+part knob material PETG color "#2f3437" print: -x {
+  grip = cylinder(d: 13, h: 20) at {x: bx + 17.4, y: cy, z: ax + throw} along +x
+  screw = cut hole(M4 counterbore) on grip.top through
+  soft = chamfer grip.top.edges 1
+}
+
+part rubber_feet reference {
+  pads = cylinder(d: 8, h: 2.2) at [{x: 46, y: -44, z: -1}, {x: 36, y: 36, z: -1}, {x: -36, y: 36, z: -1}, {x: -36, y: -36, z: -1}]
+}
+
+
+hardware M3x12 countersunk x4 at retainer.screws "hold the worm in"
+hardware M4x40 countersunk x1 at crank.screw "crank to worm"
+hardware M4x16 countersunk x1 at keeper.screw "keeper to spindle"
+hardware M4x25 socket x1 at knob.screw "knob axle, leave it just loose"
+hardware "stick-on rubber foot 8 x 2.2 mm" x4
+
+check meshes(worm_shaft.thread, platform.wheel)
+check single_solid(base)
+check single_solid(platform)
+check single_solid(worm_shaft)
+check single_solid(crank)
+check width(platform.disc) == plat_d
+

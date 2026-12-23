@@ -246,6 +246,8 @@ enum Spot {
 struct Resolver<'a> {
     ev: &'a Ev,
     meshes: HashMap<usize, Mesh>,
+    /// The part a point must be on, where the line names it.
+    only: Option<usize>,
 }
 
 fn located(code: &'static str, msg: impl Into<String>, span: Span, fix: impl Into<String>) -> Diag {
@@ -339,7 +341,7 @@ impl Resolver<'_> {
     fn point(&mut self, q: Vec3, span: Span) -> Result<Spot, Option<Diag>> {
         let mut best: Option<(f64, usize, Vec3)> = None;
         for i in 0..self.ev.parts.len() {
-            if self.ev.parts[i].reference {
+            if self.ev.parts[i].reference || self.only.is_some_and(|k| k != i) {
                 continue;
             }
             let Some(m) = self.mesh(i) else { continue };
@@ -465,7 +467,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     if shared.is_empty() && named.is_empty() {
         return (Vec::new(), diags);
     }
-    let mut r = Resolver { ev, meshes: HashMap::new() };
+    let mut r = Resolver { ev, meshes: HashMap::new(), only: None };
     // Each line once: a shared line is in every case, but reported once.
     let mut resolved: HashMap<(u32, u32), Option<Resolved>> = HashMap::new();
     let mut all: Vec<&LoadLine> = shared.clone();
@@ -618,7 +620,14 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             let (target, spread) = match (clause("on"), clause("at")) {
                 (Some(e), None) => (e, true),
                 (None, Some(e)) => (e, false),
-                (Some(_), Some(e)) => return Err(vec![Diag::error("E0640", format!("`{kind}` acts `on` faces or `at` a point, not both"), e.span).fix("keep one")]),
+                // `load 5 N at {…} on pinion`: where two parts touch, the one it pushes on.
+                (Some(p), Some(e)) if matches!(r.eval(p), Ok(Value::Part(_))) => {
+                    if let Ok(Value::Part(i)) = r.eval(p) {
+                        r.only = Some(i);
+                    }
+                    (e, false)
+                }
+                (Some(_), Some(e)) => return Err(vec![Diag::error("E0640", format!("`{kind}` acts `on` faces or `at` a point, not both"), e.span).fix("keep one; with `at` a point, `on` can name the part it pushes on where two touch: `load 5 N at {x: 0, y: 0, z: 10} on pinion toward -x`")]),
                 (None, None) => {
                     let ex = match kind {
                         "pressure" => "pressure 0.2 MPa on tank.inside",
@@ -628,7 +637,9 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                     return Err(vec![Diag::error("E0640", format!("`{kind}` needs where it acts"), l.kind.span).fix(format!("e.g. `{ex}`"))]);
                 }
             };
-            let spot = r.spot(target).map_err(err1)?;
+            let spot = r.spot(target);
+            r.only = None;
+            let spot = spot.map_err(err1)?;
             let (part, point, faces) = match spot {
                 Spot::Faces(i, f) => {
                     let at = f.nearest(f.centroid);

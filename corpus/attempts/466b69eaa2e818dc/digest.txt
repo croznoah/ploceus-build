@@ -1,0 +1,15 @@
+  pass  top(platform) == h_low  (top(platform) is 50 mm)  [C0207]
+  pass  top(platform, pose: "bolt=max") == h_high  (top is 100 mm posed bolt=11316.84, block=39.29, outer_r=54.68, inner_r=109.36, platform=50, sleeve_er=0 [tier: joints posed, closed loops solved])  [C0207]
+  pass  drive_torque(bolt, case: lift) <= 0.3 N*m  (drive_torque is 11 N·mm at `bolt` = 0° against `load 1 kg on platform.deck.top` and the parts' weight; the most a joint carries is 55.39 N at `inner_r on block`; `sleeve_er` held where built (drive one joint at a time) [tier: quasi-static through the mechanism (virtual work), 91 positions])  [C0420]
+note[N0300] motion: `bolt` hinge about +x through (0, 0, 19), 0..11316.845° (with `block` following at 0.00347x, and `outer_r`, `inner_r`, `platform` through their linkage): moves freely, hits nothing
+problems
+error[E0574] how far does it slide? add `range [from, to]` in mm
+  --> fast.weave:162:3
+   |  sleeve_er slide -x on platform
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+warning[W0640] load case `lift` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> fast.weave:190:10
+   = fix: add the faces it is held by: `fixed platform.<feature>.<face>` (where it is screwed, clamped or stands)
+summarised: the full digest is 22643 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 8 checks pass; first error[E0574] how far does it slide? add `range [from, to]` in mm; all of them, with fixes, under `problems` above
+wrote hi.png (2 views, drawn on the CPU in 236 ms)

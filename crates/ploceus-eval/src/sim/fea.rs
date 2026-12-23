@@ -205,6 +205,7 @@ pub fn field(model: &crate::Model, part: &str, case: &str, fine: bool) -> Result
 
 #[allow(clippy::too_many_arguments)]
 fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, t0: std::time::Instant, mut field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, String> {
+    let _doing = ploceus_kernel::times::doing(|| format!("strength of `{}` in load case {}", pm.name, case.name));
     match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0, field.as_deref_mut()) {
         Ok(o) => Ok(o),
         Err(Failed::Msg(m)) => Err(m),
@@ -467,7 +468,11 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         loads.push(Load::gravity([a.x, a.y, a.z]));
     }
     if loads.is_empty() {
-        return Err(Failed::Msg(format!("nothing loads `{}` in case {}", pm.name, case.name)));
+        return Err(Failed::Msg(if skipped.is_empty() {
+            format!("nothing loads `{}` in case {}", pm.name, case.name)
+        } else {
+            format!("{}: write it as a force where it is passed on, the torque over the radius (`load 70 N at {{…}} on {} toward -x`)", skipped.join("; "), pm.name)
+        }));
     }
     let m = &mat.m;
     let density = m.density * 1000.0;

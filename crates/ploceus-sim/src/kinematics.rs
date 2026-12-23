@@ -775,8 +775,10 @@ fn turning_points(samples: &[Sample], j: usize, periodic: bool, range: Option<(f
                     let value = if ra > 0.0 { value.max(va).max(vb) } else { value.min(va).min(vb) };
                     (da + dd * f, value)
                 };
-                let at = if periodic && at >= samples[0].drive + period { at - period } else { at };
-                if !out.iter().any(|e: &Extreme| (e.drive_at - at).abs() < 1e-9 * period.abs().max(1.0)) && (!periodic || seq[p].0 < samples[0].drive + period) {
+                // (`period` is negative when it is driven backwards.)
+                let past = |x: f64| (x - samples[0].drive) * period.signum() >= period.abs();
+                let at = if periodic && past(at) { at - period } else { at };
+                if !out.iter().any(|e: &Extreme| (e.drive_at - at).abs() < 1e-9 * period.abs().max(1.0)) && (!periodic || !past(seq[p].0)) {
                     out.push(Extreme { joint: j, value, drive_at: at, max: ra > 0.0 });
                 }
             }
@@ -976,6 +978,16 @@ impl Mechanism {
             out.extremes.extend(turning_points(&out.samples, j, out.full_turn && out.closes, out.ranges[j]));
         }
         self.mesh_checks(&s, set, &mut out);
+        out.warnings.extend(warnings);
+        out
+    }
+
+    /// A sweep solved before without meshes, for the same joints and steps: what runs into what
+    /// along it, with the meshes this mechanism has.
+    pub fn checked(&self, solved: &Sweep, set: &SweepSettings) -> Sweep {
+        let mut out = solved.clone();
+        let warnings = std::mem::take(&mut out.warnings);
+        self.mesh_checks(&Solver::new(self), set, &mut out);
         out.warnings.extend(warnings);
         out
     }

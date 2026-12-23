@@ -1,0 +1,117 @@
+> design.weave:72:6
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0755] crank: the sharp bottom edges of `crank` on the bed (`hub.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `bore` edge 0.12 mm from `screw` at (63, -30.7, 42.7), `key` edge 0.17 mm from `screw` at (63, -31, 43.2); at the nearest the flare closes the gap, so the fit binds (`hub.bottom` faces -x)
+  --> design.weave:81:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(hub.bottom, [bore, key]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0710] wheel: `wheel` and `screw` do not mesh: `wheel.g` does not mesh with `screw.thread`: tooth meets tooth: the two share about 86.8 mm³ where they mesh; turn `wheel.g` 3.33 deg about its axis (`spin 3.33` on its line, added to any spin it has); centre distance 35 mm, ratio 36:1, lead angle 5.36 deg; the wheel can back-drive the worm
+  --> design.weave:94:3
+   = fix: change what it says, then `check meshes(screw.thread, wheel.g)`
+summarised: the full digest is 22617 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 6 warnings; 1 of 8 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] crank.grip.side(-z); fix: its faces are: crank.grip.side, crank.grip.top; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 128 ms)
+turntable: Hand-cranked photo turntable: worm drive, 120 mm platform
+built in 1788 ms, 9 parts, 1 error, 6 warnings; 1 of 8 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 crank.grip.side(-z), W0752 wheel, W0755 wheel, W0751 screw, W0754 screw, W0755 crank and 1 more (each with its fix under `problems` at the end)
+
+part base (PETG): 116 x 114 x 55 mm (x -57..59, y -57..57, z 0..55), 163,425 mm³, 45 faces, 2 holes or loops through
+  (12 features built; --detail base lists them)
+
+part bushing (PETG): 44.85 x 33 x 29 mm (x 17.15..62, y -51.5..-18.5, z 25.5..54.5), 11,278 mm³, 21 faces, 5 holes or loops through
+  (4 features built; --detail bushing lists them)
+
+part bearing_top (reference): 32 x 32 x 7 mm (x -16..16, y -16..16, z 27..34), 3,238.5 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail bearing_top lists them)
+
+part bearing_low (reference): 32 x 32 x 7 mm (x -16..16, y -16..16, z 5..12), 3,238.5 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail bearing_low lists them)
+
+part wheel (PETG): 56.987 x 56.987 x 39.5 mm (x -28.493..28.493, y -28.493..28.493, z 5.5..45), 30,404.1 mm³, 523 faces, keeps 0.8 ml of water standing after a rinse (2.5 mm deep), 4 holes or loops through
+  (7 more features built; --detail wheel lists them)
+
+part platform (PETG): 120 x 120 x 20 mm (x -60..60, y -60..60, z 43..63), 91,704.1 mm³, 16 faces
+  (5 features built; --detail platform lists them)
+
+part cap (PETG): 23.5 x 23.5 x 4 mm (x -11.75..11.75, y -11.75..11.75, z 1..5), 1,613.5 mm³, 5 faces, 1 hole or loop through
+  (2 features built; --detail cap lists them)
+
+part screw (PETG): 99.85 x 19 x 19 mm (x -25.85..74, y -44.5..-25.5, z 30.5..49.5), 11,429.7 mm³, 22 faces
+  (6 more features built; --detail screw lists them)
+
+part crank (PETG): 34 x 20 x 42 mm (x 63..97, y -45..-25, z 8..50), 8,589.5 mm³, 14 faces, 1 hole or loop through
+  (8 more features built; --detail crank lists them)
+
+checks
+  FAIL  meshes(screw.thread, wheel.g)  (`wheel.g` does not mesh with `screw.thread`: tooth meets tooth: the two share about 86.8 mm³ where they mesh; turn `wheel.g` 3.33 deg about its axis (`spin 3.33` on its line, added to any spin it has); centre distance 35 mm, ratio 36:1, lead angle 5.36 deg; the wheel can back-drive the worm)  [C0150]
+  pass  gap(platform, base) >= 1.5  (gap(platform, base) is 2 mm)  [C0202]
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(platform)  [C0101]
+  pass  min_wall(base) >= 1.6  (min_wall(base) is 2.755 mm, between `post.top` and `blind.side` near (-20.2, -34.7, 47.6))  [C0201]
+  pass  safety_factor(platform) >= 2  (safety_factor(platform) is 416 (against PETG yield 45 MPa in the peak's direction; peak 0.108 MPa at (-28.6, -27.3, 63)) in case main [FEA: 23,621 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (material reaches 2 mm behind the held face: it is held part way along, not at an end)]; at a sharp inside edge near (1, -25, 56.3) the linear stress has no finite value (FEA shows 0.312 MPa and rising as the mesh refines): round that edge; the figures here are away from it; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+  pass  deflection(platform) <= 0.3 mm  (deflection(platform) is 0.017 mm at (56, -21.6, 57) in case main [FEA: 23,621 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (material reaches 2 mm behind the held face: it is held part way along, not at an end)]; at a sharp inside edge near (1, -25, 56.3) the linear stress has no finite value (FEA shows 0.312 MPa and rising as the mesh refines): round that edge; the figures here are away from it; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0301]
+  skip  safety_factor(crank) >= 2  (nothing loads `crank`: add what pushes on it and what holds it, `load 20 N at crank.<feature>.top toward -z` and `fixed crank.<feature>.<face>`)  [C0303]
+note[N0311] mechanism: driven by `screw` from 0° to 360°, round and round; `wheel` meshes with it at -0.028 times its motion (the other way round)
+note[N0300] motion: `screw` hinge about +x through (0, -35, 40), 0..360° (with `wheel` following at -0.0278x): only its gears run into each other, see W0710
+note[N0200] screws: M3 through `bushing.screws` x4 first bite into `base` 3 mm below the hole's face
+note[N0200] screws: M3 through `wheel.screws` x4 first bite into `platform` 10 mm below the hole's face; DRIVER BLOCKED for 4 of 4: straight out of the hole, … [more: --detail N0200]
+note[N0200] screws: M4 through `cap.screw` x1 first bite into `wheel` 4.5 mm below the hole's face (through 4 mm of `cap`, then a 0.5 mm gap)
+note[N0200] screws: M3 through `crank.bolt` x1 first bite into `screw` 3.5 mm below the hole's face
+note[N0102] stands on the table (z 0) on: `base.drum` within x -57..59, y -57..57; `base.house` within x 26.2..59, y -53.5..-16.5; `base.seat_b` within x … [more: --detail N0102]
+note[N0201] hardware: 1x 6804 ball bearing at `base.seat_t`: in a d32.1 hole, 8 mm below the face
+note[N0201] hardware: 1x 6804 ball bearing at `base.seat_b`: in a d32.1 hole right through
+note[N0201] hardware: 4x M3x16 countersunk at `wheel.screws`: 16 mm long from the face (head sunk in); thread 6 mm into `platform`
+note[N0201] hardware: 4x M3x12 countersunk at `bushing.screws`: 12 mm long from the face (head sunk in); thread 9 mm into `base`
+note[N0201] hardware: 1x M4x16 countersunk at `cap.screw`: 16 mm long from the face (head sunk in); thread 11.5 mm into `wheel`
+note[N0201] hardware: 1x M3x12 socket at `crank.bolt`: 12 mm long from under the head; thread 8.5 mm into `screw`
+note[N0202] bill of materials: make base (207.6 g PETG, 163.4 cm³), bushing (14.3 g PETG, 11.3 cm³), wheel (38.6 g PETG, 30.4 cm³), platform (116.5 g PETG, … [more: --detail N0202]
+note[N0110] gaps between parts: `base` touches `bushing` over x 59, y -50..-20.1, z 25.5..54.5; `base` touches `bearing_top` over x -16..16, y -16..16, z 27; … [more: --detail N0110]
+note[N0650] gears: `wheel.g` helical gear 36 teeth, module 1.493, pressure 20 deg: pitch d 54, tip d 56.99, root d 50.27, base d 50.72, helix 5.4 deg right hand (transverse module 1.5), axial overlap 0.2
+note[N0650] gears: `screw.thread` worm, axial module 1.5, 1 start right hand, pitch d 16, tip d 19, root d 12.25, lead 4.71 mm, lead angle 5.36 deg: a wheel … [more: --detail N0650]
+note[N0604] print: `wheel` lies on its +z side (`print: +z`): 57 x 57 x 39.5 mm, 1886.6 mm² on the bed; needs support under 1 face (318.4 mm²): `centre.floor` … [more: --detail N0604]
+note[N0604] print: `platform` lies on its +z side (`print: +z`): 120 x 120 x 20 mm, 10923.8 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `cap` lies on its -z side as modelled: 23.5 x 23.5 x 4 mm, 363 mm² on the bed; needs no support
+note[N0604] print: `screw` lies on its -x side (`print: -x`): 19 x 19 x 99.9 mm, 111.9 mm² on the bed; needs support under 2 faces (897.1 mm²): `thread.flank` … [more: --detail N0604]
+note[N0604] print: `crank` lies on its -x side (`print: -x`): 20 x 42 x 34 mm, 530.6 mm² on the bed; needs no support; bridges `bore.floor` 8.4 mm (within the 10 mm it spans)
+note[N0602] material: `wheel` PETG 38.6 g solid, about 15.5 g printed, 5.07 m of filament; `platform` PETG 116.5 g solid, about 41.2 g printed, 13.48 m of … [more: --detail N0602]
+note[N0600] structural: `platform` case main, FEA: 23,621 quadratic tets, from the cache: deflection 0.0173 mm at (56, -21.6, 57) toward (-0.071, 0.027, … [more: --detail N0600]
+note[N0702] water: `wheel` holds 0.79 ml in 1 basin(s), 0.79 ml left after draining: basin 1 on `wheel.centre.floor`: 0.79 ml, 2.5 mm deep, lowest at (-2.6, … [more: --detail N0702]
+note[N0703] balance: `screw` with `crank` (25.424 g) turns about the x axis through (0, -35, 40): centre of mass (40.6, -35, 34.5) at 5.5 mm from the axis, … [more: --detail N0703]
+note[N0703] balance: `wheel` with `platform`, `cap` (157.127 g) turns about the z axis through (0, 0, 35): centre of mass (0, 0, 51.1) at 0 mm from the axis, … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (bed, material assumed); walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 35 pairs of parts for overlap (1 overlap); 2 joints … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 29.42 N toward -z
+    force 29.42 N over platform.disc.top (10,935.9 mm², 1 face) toward -z on `platform`
+    fixed platform.hub.bottom on `platform` (1,629.7 mm², 1 face, facing -z)
+    fixed crank.bore.side on `crank` (260.9 mm², 1 face, facing +z)
+
+problems
+error[E0641] `crank.grip.side(-z)`: `crank.grip` has no face `side(-z)`
+  --> design.weave:117:14
+   |  load 20 N on crank.grip.side(-z)
+   |               ^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: crank.grip.side, crank.grip.top
+warning[W0752] wheel: `wheel` lying on its +z side bridges too far: `centre.floor` a flat underside bridging 20.1 mm, more than the 10 mm the material spans, 318.4 mm² at [x -10.1..10.1, y -10.1..10.1, z 42.5] (`centre.floor` faces +z)
+  --> design.weave:48:6
+   = fix: narrow the opening to 10 mm or less, or add a rib across it
+warning[W0755] wheel: the sharp bottom edge of `wheel` on the bed (`g.top`) flares out about 0.2 mm in the first layer (elephant foot), and `screw` is 0.01 mm beside it at (-4.7, -27, 45): the flare closes the gap there, so the fit binds (`g.top` faces +z)
+  --> design.weave:48:6
+   = fix: chamfer the gear's bottom outline: add `chamfer: 0.4` to `g = gear(…)`
+warning[W0751] screw: `screw` lying on its -x side needs support under 897.1 mm²: `thread.flank` overhangs at 71 deg from upright (45 prints), 732.1 mm² at [x -11.6..9.2, y -44.5..-25.5, z 30.5..49.5]; `thrust.bottom` a flat underside sticking out 3.4 mm over nothing, 165 mm² at [x 14, y -44.5..-25.5, z 30.5..49.5] (`thrust.bottom` faces -x)
+  --> design.weave:72:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0754] screw: `screw` lying on its -x side stands 99.9 mm tall on 111.9 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:72:6
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0755] crank: the sharp bottom edges of `crank` on the bed (`hub.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `bore` edge 0.12 mm from `screw` at (63, -30.7, 42.7), `key` edge 0.17 mm from `screw` at (63, -31, 43.2); at the nearest the flare closes the gap, so the fit binds (`hub.bottom` faces -x)
+  --> design.weave:81:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(hub.bottom, [bore, key]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0710] wheel: `wheel` and `screw` do not mesh: `wheel.g` does not mesh with `screw.thread`: tooth meets tooth: the two share about 86.8 mm³ where they mesh; turn `wheel.g` 3.33 deg about its axis (`spin 3.33` on its line, added to any spin it has); centre distance 35 mm, ratio 36:1, lead angle 5.36 deg; the wheel can back-drive the worm
+  --> design.weave:94:3
+   = fix: change what it says, then `check meshes(screw.thread, wheel.g)`
+summarised: the full digest is 22638 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 6 warnings; 1 of 8 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] crank.grip.side(-z); fix: its faces are: crank.grip.side, crank.grip.top; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 166 ms)
+wrote b.png (4 views, drawn on the CPU in 151 ms)
+wrote c.png (4 views, drawn on the CPU in 133 ms)

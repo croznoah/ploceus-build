@@ -170,6 +170,17 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
         self.assertIn("started", txt)
 
     @unittest.skipUnless(wb.bash() and os.name != "nt", "requires POSIX")
+    def test_a_command_out_of_time_gets_a_last_word(self):
+        old = wb.WALL_LIMIT
+        wb.WALL_LIMIT = 1
+        try:
+            # Something called `ploceus`, its output through a pipe.
+            out = self.b.shell({"command": "printf '%s\\n' '#!/bin/bash' 'trap \"echo last word; exit\" TERM; while :; do sleep 0.05; done' > ploceus; chmod +x ploceus; ./ploceus build d.weave | cat"})
+        finally:
+            wb.WALL_LIMIT = old
+        self.assertRegex(out[0]["text"], r"(?m)^last word$")
+
+    @unittest.skipUnless(wb.bash() and os.name != "nt", "requires POSIX")
     def test_background_jobs_end_with_the_call(self):
         t = time.monotonic()
         out = self.b.shell({"command": "sleep 60 & echo $!"})[0]["text"]

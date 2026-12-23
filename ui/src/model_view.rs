@@ -4,7 +4,7 @@
 //! the way; clicking one of its features there, or a side of it here, measures that.
 
 pub(crate) mod measure;
-mod menu;
+pub(crate) mod menu;
 mod reveal;
 
 use std::collections::{HashMap, HashSet};
@@ -79,7 +79,7 @@ pub struct ModelState {
     pub(crate) unit: usize,
     pub(crate) views: HashMap<u32, viewer::View>,
     pub(crate) framed_for: HashMap<u32, usize>,
-    previews: HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
+    pub(crate) previews: HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
     preview_targets: Vec<((ModelKind, u32, &'static str), viewer::Target)>,
     pick_cache: HashMap<ModelKind, Vec<PickPart>>,
     /// The camera glide (`viewOrbit`): from, to, start.
@@ -87,7 +87,7 @@ pub struct ModelState {
     /// Each part's opacity: eases down for one to see through (`reveal::plan`), and back.
     faint: HashMap<&'static str, f32>,
     /// What the pointer is on in the parts menu.
-    listed: Option<Target>,
+    pub listed: Option<Target>,
     /// The same by hand, for screenshots (`PLOCEUS_ACT=hover:part.feature`).
     held: Option<Target>,
     /// What is being made visible, and the parts seen through for it.
@@ -237,6 +237,16 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
             if let Some((j, v)) = arg.split_once('=') {
                 st.assembly.values.insert(j.to_string(), v.parse().unwrap_or(0.0));
             }
+        }
+        // `moves:axle`: with the parts it moves folded out.
+        "moves" => {
+            app.editor.tab = "motion";
+            st.assembly.unfolded = Some(arg.to_string());
+        }
+        // `play:axle`: open the Motion tab with a joint turning by itself.
+        "play" => {
+            app.editor.tab = "motion";
+            st.assembly.playing.insert(arg.to_string(), true);
         }
         "explode" => st.layout = 1,
         "cube" => {
@@ -845,7 +855,9 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // It rises (`rise 240ms var(--ease)`), as the editor mounts.
     let (mut asks, mut unit_menu, mut details) = (vec![], None, None);
     if tools == 0.0 || away >= 1.0 {
-        st.listed = None;
+        if !motion {
+            st.listed = None;
+        }
     } else if has_parts {
         let k = widgets::play(&ctx, mounted, 0.0, 0.24, widgets::ease);
         let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("parts"));
@@ -909,7 +921,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     if motion || app.editor.model.assembly.shown() {
-        crate::assembly::show(app, ui, ws, motion, motion_top);
+        // A part pointed at in the motion card lights up, as in the parts menu.
+        let on = crate::assembly::show(app, ui, ws, motion, motion_top).map(Target::part);
+        if motion && app.editor.model.listed != on {
+            app.editor.model.listed = on;
+            ctx.request_repaint();
+        }
     }
     for a in actions {
         match a {

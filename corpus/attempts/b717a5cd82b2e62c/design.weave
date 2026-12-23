@@ -1,0 +1,150 @@
+design wiper_demo "Tabletop windscreen-wiper demo: motor pinion, big gear, crank linkage, two wipers in step"
+
+// ---- main sizes ----
+param swing = 80 deg in 60..90 "how far each wiper sweeps"
+param pitch = 116 "distance between the two wiper pivots"
+param reach = 68 "pivot to blade tip"
+param lever = 28 "pivot to conrod pin on the driven wiper"
+param mod = 1
+param pinion_teeth = 15
+param gear_teeth = 60
+param base_t = 6
+param fit = 0.3 "running clearance on the link pins, on diameter"
+
+// ---- linkage: the gear centre sits on the line through both ends of the lever's swing,
+//      so both strokes take the same time and the swing is exactly 2*asin(crank/lever) ----
+let crank = lever * sin(swing / 2)
+let px = pitch / 2
+let gy = -lever * cos(swing / 2)
+let rod_l = px                                  // conrod length
+let ty = -lever - gy                            // lever pin seen from the gear centre, lever at mid swing
+let tl = sqrt(px * px + ty * ty)
+let ca = atan2(ty, -px) - acos((crank * crank + tl * tl - rod_l * rod_l) / (2 * crank * tl))
+let cx = crank * cos(ca)
+let cy = gy + crank * sin(ca)
+let ra = atan2(-lever - cy, -px - cx)           // conrod direction as built
+let tie_y = 24                                  // tie-bar pins, out along the arms
+let my = gy - mod * (pinion_teeth + gear_teeth) / 2
+
+// ---- levels ----
+let zm = 10.5                                   // motor underside: its lower shaft end clears the table
+let zg = 30.5                                   // underside of gear and wipers
+let zt = zg + 8                                 // their top, flush with the bearings
+let zl = zt + 3.5                               // underside of the links
+let link_t = 4
+let pin_top = zl + link_t + 0.3
+
+component link_pin() {                          // shoulder, pin, screw hole; stands on z = 0
+  shoulder = cylinder(d: 10, h: zl - 0.2 - zg - 5)
+  pin = add cylinder(d: 6, h: pin_top - zl + 0.2) on shoulder.top
+}
+component bearing_cap() {
+  body = cylinder(d: 11.5, h: 2.5)
+  screw = cut hole(M3 countersunk) on body.top through
+}
+
+part motor reference {
+  body = std.tt_motor("TT") at {x: 0, y: my, z: zm}
+}
+
+part base material PETG color "#39424e" {
+  plate = rounded_box(216, 152, h: base_t, r: 10) at {x: 0, y: 2, z: 0}
+  glass = cut rounded_box(206, 60, h: 1, r: 14) at {x: 0, y: 44, z: base_t - 1}
+  seat = add box(37, 24, h: zm - base_t) at {x: 7.6, y: my, z: base_t}
+  shaft_room = cut cylinder(d: 9, h: zm) at {x: 0, y: my, z: 0}
+  motor_screws = cut hole(M2.5 tap, depth: 8) on seat.top at [{x: 20.1, y: my - 8.75}, {x: 20.1, y: my + 8.75}]
+  posts = add cylinder(d: 12, h: zg + 1 - base_t) at [{x: 0, y: gy, z: base_t}, {x: -px, y: 0, z: base_t}, {x: px, y: 0, z: base_t}]
+  flare = add cone(20, 12, h: 6) at [{x: 0, y: gy, z: base_t}, {x: -px, y: 0, z: base_t}, {x: px, y: 0, z: base_t}]
+  spigots = add cylinder(d: 7.9, h: 6.8) on posts.top
+  cap_screws = cut hole(M3 tap, depth: 15) on spigots.top
+  soft = chamfer plate.top.outer 1
+}
+
+part pinion material PETG color "#e8a33a" {
+  g = gear(teeth: pinion_teeth, module: mod, h: 8, backlash: 0.15, chamfer: 0.3) at {x: 0, y: my, z: zg}
+  bore = cut cylinder(d: 5.6, h: 8) at {x: 0, y: my, z: zg}
+  flats = add box(4.6, 1.4, h: 8) at [{x: 0, y: my + 2.6, z: zg}, {x: 0, y: my - 2.6, z: zg}]
+}
+
+part big_gear material PETG color "#3a7bd5" {
+  g = gear(teeth: gear_teeth, module: mod, h: 8, chamfer: 0.3) at {x: 0, y: gy, z: zg}
+  bearing = cut hole(608 ball bearing) on g.top at {x: 0, y: gy}
+  eye = cut cylinder(d: 18, h: 8) at {x: 0, y: gy, z: zg}
+  shoulder = add cylinder(d: 10, h: zl - 0.2 - zt) at {x: cx, y: cy, z: zt}
+  pin = add cylinder(d: 6, h: pin_top - zl + 0.2) on shoulder.top
+  screw = cut hole(M3 tap, depth: 9) on pin.top
+}
+
+part wiper_left material PETG color "#d8433b" {
+  hub = cylinder(d: 28, h: 8) at {x: -px, y: 0, z: zg}
+  arm = add polygon([-px - 6, 0], [-px + 6, 0], [-px + 4, 45], [-px - 4, 45], h: 5) at {x: 0, y: 0, z: zg}
+  blade = add rounded_box(7, reach - 34, h: 8, r: 2) at {x: -px, y: (reach + 34) / 2, z: zg}
+  tail = add polygon([-px - 6, 0], [-px + 6, 0], [-px + 6, -lever], [-px - 6, -lever], h: 5) at {x: 0, y: 0, z: zg}
+  tail_end = add cylinder(d: 12, h: 5) at {x: -px, y: -lever, z: zg}
+  bearing = cut hole(608 ball bearing) on hub.top
+  eye = cut cylinder(d: 18, h: 8) at {x: -px, y: 0, z: zg}
+  pins = add link_pin() at [{x: -px, y: tie_y, z: zg + 5}, {x: -px, y: -lever, z: zg + 5}]
+  screws = cut hole(M3 tap, depth: 9) on pins.pin.top
+}
+
+part wiper_right material PETG color "#d8433b" {
+  hub = cylinder(d: 28, h: 8) at {x: px, y: 0, z: zg}
+  arm = add polygon([px - 6, 0], [px + 6, 0], [px + 4, 45], [px - 4, 45], h: 5) at {x: 0, y: 0, z: zg}
+  blade = add rounded_box(7, reach - 34, h: 8, r: 2) at {x: px, y: (reach + 34) / 2, z: zg}
+  bearing = cut hole(608 ball bearing) on hub.top
+  eye = cut cylinder(d: 18, h: 8) at {x: px, y: 0, z: zg}
+  pins = add link_pin() at {x: px, y: tie_y, z: zg + 5}
+  screws = cut hole(M3 tap, depth: 9) on pins.pin.top
+}
+
+part conrod material PETG color "#e9e4d8" {
+  bar = slot(rod_l + 11, 11, h: link_t) at {x: (cx - px) / 2, y: (cy - lever) / 2, z: zl} spin ra
+  bores = cut cylinder(d: 6 + fit, h: link_t) at [{x: cx, y: cy, z: zl}, {x: -px, y: -lever, z: zl}]
+}
+
+part tie_bar material PETG color "#e9e4d8" {
+  bar = slot(pitch + 11, 11, h: link_t) at {x: 0, y: tie_y, z: zl}
+  bores = cut cylinder(d: 6 + fit, h: link_t) at [{x: -px, y: tie_y, z: zl}, {x: px, y: tie_y, z: zl}]
+}
+
+part cap_gear material PETG color "#39424e" { body = bearing_cap() at {x: 0, y: gy, z: zt} }
+part cap_left material PETG color "#39424e" { body = bearing_cap() at {x: -px, y: 0, z: zt} }
+part cap_right material PETG color "#39424e" { body = bearing_cap() at {x: px, y: 0, z: zt} }
+
+assembly {
+  pinion      hinge +z at {x: 0, y: my} continuous "motor runs all day"
+  big_gear    gear pinion
+  conrod      hinge +z at {x: cx, y: cy} on big_gear
+  wiper_left  hinge +z at {x: -px, y: 0}
+  conrod      hinge +z at {x: -px, y: -lever} on wiper_left
+  tie_bar     hinge +z at {x: -px, y: tie_y} on wiper_left
+  wiper_right hinge +z at {x: px, y: 0}
+  tie_bar     hinge +z at {x: px, y: tie_y} on wiper_right
+}
+
+hardware 608 ball bearing x1 at big_gear.bearing
+hardware 608 ball bearing x1 at wiper_left.bearing
+hardware 608 ball bearing x1 at wiper_right.bearing
+hardware M2.5x25 socket x2 at base.motor_screws "motor screws"
+hardware M3x16 countersunk x3 at base.cap_screws "bearing cap screws"
+hardware M3x10 button head screw x1 at big_gear.screw "link screws"
+hardware M3x10 button head screw x2 at wiper_left.screws "link screws"
+hardware M3x10 button head screw x1 at wiper_right.screws "link screws"
+hardware M3 large washer x4 "under the link screws"
+
+// a finger stopping a blade, or leaning on it
+fixed wiper_left.bearing
+fixed wiper_right.bearing
+fixed base.plate.bottom
+load 10 N on wiper_left.blade.side(+x)
+load 10 N on wiper_right.blade.side(+x)
+load 20 N on base.spigots.side(+x)
+
+check single_solid(base, pinion, big_gear, wiper_left, wiper_right, conrod, tie_bar)
+check min_wall(base, pinion, big_gear, wiper_left, wiper_right, conrod, tie_bar) >= 1
+check fits_bed(base, bed: size(220, 220, 250))
+check meshes(pinion.g, big_gear.g)
+check cycle(pinion)
+check safety_factor(wiper_left) >= 2
+check safety_factor(wiper_right) >= 2
+check safety_factor(base) >= 2

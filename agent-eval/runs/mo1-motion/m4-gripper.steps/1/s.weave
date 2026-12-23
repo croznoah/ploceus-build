@@ -1,0 +1,2 @@
+design s "s"
+part it reference { body = std.sg90() }

@@ -1,0 +1,209 @@
+design scissor_jack "Lab scissor lift: 80 x 80 mm platform, 50 to 100 mm, driven by an M8 screw"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// ---- what it has to do
+param plat   = 80 in 80..120 @user "platform side"
+param h_low  = 50 "platform top, lowest"
+param h_high = 100 "platform top, highest"
+param pitch  = 1.25 "M8 thread pitch"
+
+// ---- scissor geometry (pins, in the xz plane)
+param px     = 34 "pins at -px and +px when low"
+param base_z = 19 "height of the base pins and of the screw"
+param top_d  = 18 "platform pins below the platform top"
+let rise0  = h_low - base_z - top_d                       // pin to pin height, low
+let rise1  = h_high - base_z - top_d                      // pin to pin height, high
+let leg_l  = sqrt(4 * px * px + rise0 * rise0)            // leg, pin to pin
+let x_high = sqrt(leg_l * leg_l - rise1 * rise1) - px     // sliding pins, high
+let stroke = px - x_high                                  // travel of the nut block
+let turns  = stroke / pitch
+let top_z  = h_low - top_d
+let mid_z  = (base_z + top_z) / 2
+let ux = 2 * px / leg_l
+let uz = rise0 / leg_l
+
+// ---- layers across the width, from the outside in: rail, outer leg, inner leg, nut block
+param rail  = 6
+param leg_t = 6 in 5..8
+param gap_y = 0.5
+let rail_c = plat / 2 - rail / 2
+let out_c  = plat / 2 - rail - gap_y - leg_t / 2
+let in_c   = out_c - gap_y - leg_t
+let blk_y  = in_c - leg_t / 2 - 0.4                       // half width of the nut block
+param leg_w = 13
+param pin_d = 7.5 "sleeves the joints turn and slide on"
+param play  = 0.4 "sleeve in its hole or slot, on the diameter"
+let run_d  = pin_d + play
+let rail_h = (rise0 - 0.6) / 2                            // rail past the pin centre
+let end_x  = 42.5                                         // inner face of the screw wall
+param wall = 6
+
+component leg_bar(yc, up) {                               // up 1: rises toward +x, -1: toward -x
+  bar  = polygon([-px * up - uz * leg_w / 2 * up, base_z + ux * leg_w / 2], [-px * up + uz * leg_w / 2 * up, base_z - ux * leg_w / 2], [px * up + uz * leg_w / 2 * up, top_z - ux * leg_w / 2], [px * up - uz * leg_w / 2 * up, top_z + ux * leg_w / 2], h: leg_t) at {x: 0, y: yc - leg_t / 2, z: 0} along +y
+  foot = add cylinder(d: leg_w, h: leg_t) at {x: -px * up, y: yc - leg_t / 2, z: base_z} along +y
+  head = add cylinder(d: leg_w, h: leg_t) at {x: px * up, y: yc - leg_t / 2, z: top_z} along +y
+  hub  = add cylinder(d: 16, h: leg_t) at {x: 0, y: yc - leg_t / 2, z: mid_z} along +y
+}
+
+component outer_leg(s) {                                  // s: +1 back side, -1 front side
+  leg    = leg_bar(yc: s * out_c, up: 1)
+  tap_a  = cut cylinder(d: 2.5, h: leg_t + 2) at {x: -px, y: s * out_c - leg_t / 2 - 1, z: base_z} along +y
+  tap_e  = cut cylinder(d: 2.5, h: leg_t + 2) at {x: px, y: s * out_c - leg_t / 2 - 1, z: top_z} along +y
+  seat   = cut cylinder(d: 9.2, h: 4) at {x: 0, y: s * (out_c - leg_t / 2 + 1) - 2, z: mid_z} along +y
+  screw  = cut cylinder(d: 3.4, h: leg_t + 2) at {x: 0, y: s * out_c - leg_t / 2 - 1, z: mid_z} along +y
+  sink   = cut cone(5.1 - s * 1.7, 5.1 + s * 1.7, h: 1.7) at {x: 0, y: s * (out_c + leg_t / 2 - 0.85) - 0.85, z: mid_z} along +y
+}
+
+component inner_leg(s) {
+  leg    = leg_bar(yc: s * in_c, up: -1)
+  boss   = add cylinder(d: 8.8, h: 3.9) at {x: 0, y: s * (in_c + leg_t / 2 + 1.45) - 1.95, z: mid_z} along +y
+  bore_b = cut cylinder(d: run_d, h: leg_t + 2) at {x: px, y: s * in_c - leg_t / 2 - 1, z: base_z} along +y
+  tap_d  = cut cylinder(d: 2.5, h: leg_t + 2) at {x: -px, y: s * in_c - leg_t / 2 - 1, z: top_z} along +y
+  tap_c  = cut cylinder(d: 2.5, h: leg_t + 8) at {x: 0, y: s * in_c - leg_t / 2 - 4, z: mid_z} along +y
+}
+
+component sleeve(s, x, z, from) {                         // from the leg or block out to just inside the rail's face
+  body = cylinder(d: pin_d, h: plat / 2 - 0.2 - from) at {x: x, y: s * (plat / 2 - 0.2 + from) / 2 - (plat / 2 - 0.2 - from) / 2, z: z} along +y
+  hole = cut cylinder(d: 3.4, h: 40) at {x: x, y: s * 30 - 20, z: z} along +y
+  sink = cut cylinder(d: 5.8, h: 4.2) at {x: x, y: s * (plat / 2 - 0.2 - 3.2 + 2.1) - 2.1, z: z} along +y
+}
+
+part base material PETG print: -x color "#3d4650" {
+  floor  = box(2 * (end_x + wall), plat, h: 5)
+  rails  = add box(2 * (end_x + wall), rail, h: base_z + rail_h) at {x: 0, y: rail_c, z: 0} mirror y
+  front  = add box(wall, plat, h: base_z + 10) at {x: -end_x - wall / 2, y: 0, z: 0}   // takes the pull of the screw
+  screw  = cut cylinder(d: 8.6, h: 2 * (end_x + wall) + 2) at {x: -end_x - wall - 1, y: 0, z: base_z} along +x
+  hole_a = cut cylinder(d: run_d, h: plat + 2) at {x: -px, y: -plat / 2 - 1, z: base_z} along +y
+  slot_b = cut box(stroke, plat + 2, h: run_d) at {x: (px + x_high) / 2, y: 0, z: base_z - run_d / 2}
+  slot_r = cut cylinder(d: run_d, h: plat + 2) at [{x: x_high, y: -plat / 2 - 1, z: base_z}, {x: px, y: -plat / 2 - 1, z: base_z}] along +y
+  foot   = chamfer edges(floor.side(-x), screw) 0.4
+}
+
+part platform material PETG print: -x color "#e07b2f" {
+  deck   = box(plat, plat, h: 5) at {x: 0, y: 0, z: h_low - 5}
+  rails  = add box(plat, rail, h: top_d + rail_h - 5) at {x: 0, y: rail_c, z: top_z - rail_h} mirror y
+  hole_d = cut cylinder(d: run_d, h: plat + 2) at {x: -px, y: -plat / 2 - 1, z: top_z} along +y
+  slot_e = cut box(stroke, plat + 2, h: run_d) at {x: (px + x_high) / 2, y: 0, z: top_z - run_d / 2}
+  slot_r = cut cylinder(d: run_d, h: plat + 2) at [{x: x_high, y: -plat / 2 - 1, z: top_z}, {x: px, y: -plat / 2 - 1, z: top_z}] along +y
+  soft   = chamfer deck.top.edges 0.8
+}
+
+part outer_r material PETG print: +y color "#c9ced4" { body = outer_leg(s: 1) }
+part outer_l material PETG print: -y color "#c9ced4" { body = outer_leg(s: -1) }
+part inner_r material PETG print: -y color "#9aa3ad" {
+  body = inner_leg(s: 1)
+  foot = chamfer edges(body.bottom, body) 0.4
+}
+part inner_l material PETG print: +y color "#9aa3ad" {
+  body = inner_leg(s: -1)
+  foot = chamfer edges(body.top, body) 0.4
+}
+
+part block material PETG color "#e07b2f" {                // carries the M8 nut, pulls the inner legs' feet
+  body  = box(15, 2 * blk_y, h: 19) at {x: px, y: 0, z: base_z - 11}
+  bore  = cut cylinder(d: 8.6, h: 20) at {x: px - 10, y: 0, z: base_z} along +x
+  nut   = cut box(7.2, 13.4, h: 20) at {x: px, y: 0, z: base_z - 7.6}
+  taps  = cut cylinder(d: 2.5, h: 10) at {x: px, y: blk_y - 9.8, z: base_z} along +y mirror y
+}
+
+let leg_o = out_c + leg_t / 2
+let leg_i = in_c + leg_t / 2
+part sleeve_ar material PETG print: -y { body = sleeve(s: 1,  x: -px, z: base_z, from: leg_o) }
+part sleeve_al material PETG print: +y { body = sleeve(s: -1, x: -px, z: base_z, from: leg_o) }
+part sleeve_er material PETG print: -y { body = sleeve(s: 1,  x: px,  z: top_z,  from: leg_o) }
+part sleeve_el material PETG print: +y { body = sleeve(s: -1, x: px,  z: top_z,  from: leg_o) }
+part sleeve_dr material PETG print: -y { body = sleeve(s: 1,  x: -px, z: top_z,  from: leg_i) }
+part sleeve_dl material PETG print: +y { body = sleeve(s: -1, x: -px, z: top_z,  from: leg_i) }
+part sleeve_br material PETG print: -y { body = sleeve(s: 1,  x: px,  z: base_z, from: blk_y) }
+part sleeve_bl material PETG print: +y { body = sleeve(s: -1, x: px,  z: base_z, from: blk_y) }
+
+let knob_x = -end_x - wall - 1.6                          // washer between knob and base
+part knob material PETG print: +x color "#e07b2f" {
+  body  = cylinder(d: 32, h: 12) at {x: knob_x, y: 0, z: base_z} along -x
+  grip  = cut cylinder(d: 5, h: 14) at [for i in 0..11: {x: knob_x + 1, y: 17 * cos(i * 30), z: base_z + 17 * sin(i * 30)}] along -x
+  bore  = cut cylinder(d: 8.4, h: 14) at {x: knob_x + 1, y: 0, z: base_z} along -x
+  head  = cut hex(af: 13.2, h: 8) at {x: knob_x - 5, y: 0, z: base_z} along -x
+  foot  = chamfer edges(body.bottom, bore) 0.4
+}
+
+part bolt reference {                                     // M8 x 100, threaded to the head
+  head  = hex(af: 13, h: 5.3) at {x: knob_x - 5, y: 0, z: base_z} along -x
+  shank = add cylinder(d: 8, h: 100) at {x: knob_x - 5, y: 0, z: base_z} along +x
+}
+part washer reference { 
+  body = cylinder(d: 16, h: 1.6) at {x: knob_x, y: 0, z: base_z} along +x
+  bore = cut cylinder(d: 8.4, h: 4) at {x: knob_x - 1, y: 0, z: base_z} along +x
+}
+part lock_nut reference {
+  body = hex(af: 13, h: 8) at {x: -end_x + 0.2, y: 0, z: base_z} along +x
+  bore = cut cylinder(d: 8, h: 10) at {x: -end_x - 0.8, y: 0, z: base_z} along +x
+}
+part drive_nut reference {
+  body = hex(af: 13, h: 6.8) at {x: px - 3.4, y: 0, z: base_z} along +x spin 30
+  bore = cut cylinder(d: 8, h: 10) at {x: px - 5, y: 0, z: base_z} along +x
+}
+
+assembly {
+  bolt      hinge +x at {x: 0, y: 0, z: base_z} range [0, 360 * turns] "turn clockwise to raise"
+  knob      with bolt
+  washer    with bolt
+  lock_nut  with bolt
+  block     slide -x follows bolt ratio pitch / 360
+  drive_nut with block
+  sleeve_br with block
+  sleeve_bl with block
+  outer_r   hinge -y at {x: -px, z: base_z}
+  inner_r   hinge +y at {x: 0, z: mid_z} on outer_r
+  inner_r   hinge +y at {x: px, z: base_z} on block
+  platform  slide +z range [0, h_high - h_low]
+  platform  hinge +y at {x: -px, z: top_z} on inner_r
+  sleeve_er hinge +y at {x: px, z: top_z} on outer_r
+  sleeve_er slide -x on platform
+  outer_l   with outer_r
+  inner_l   with inner_r
+  sleeve_ar with outer_r
+  sleeve_al with outer_r
+  sleeve_el with sleeve_er
+  sleeve_dr with inner_r
+  sleeve_dl with inner_r
+}
+
+hardware M8x100 hex head screw x1 "the lifting screw, head in the knob"
+hardware M8 lock nut x1 "inside the end wall, keeps the screw in"
+hardware M8 hex nut x1 "in the block"
+hardware M8 washer x1 "between knob and base"
+hardware M3x25 socket x2 "sleeves into the nut block"
+hardware M3x16 socket x2 "platform pivot sleeves into the inner legs"
+hardware M3x8 socket x4 "short sleeves into the outer legs"
+hardware M3x10 countersunk x2 "leg crossings"
+
+check top(platform) == h_low
+check top(platform, pose: "bolt=max") == h_high
+check width(platform.deck) == plat
+check depth(platform.deck) == plat
+check min_wall(platform) >= 1.6
+check min_wall(base) >= 1.6
+check min_wall(block) >= 1.6
+
+// ---- 1 kg at any height. Lowest is the worst for the screw: 9.8 N * 2 px / rise0 = 51 N; 80 N allows for friction.
+// Each leg is tested as if it carried everything alone.
+fixed base.floor.bottom, platform.hole_d, platform.slot_r, inner_r.body.boss, outer_r.body.seat, block.nut
+load 1 kg on platform.deck.top
+load 1 kg on base.slot_b
+load 80 N on base.floor.side(-x) toward +x
+load 80 N on block.taps toward +x
+load 80 N on inner_r.body.bore_b toward -x
+load 80 N on outer_r.body.tap_a toward +x
+loadcase corner { load 1 kg at {x: plat / 2 - 2, y: plat / 2 - 2, z: h_low} }
+loadcase bending {
+  load 1 kg on inner_r.body.bore_b toward +z
+  load 1 kg on outer_r.body.tap_e
+}
+check safety_factor(platform, fine: true) >= 2
+check deflection(platform, fine: true) <= 0.5 mm
+check safety_factor(base, fine: true) >= 2
+check safety_factor(block, fine: true) >= 2
+check safety_factor(inner_r, fine: true) >= 2
+check safety_factor(outer_r, fine: true) >= 2
+check top(platform, pose: "bolt=5658") >= 75

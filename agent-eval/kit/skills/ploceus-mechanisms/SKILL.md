@@ -13,16 +13,37 @@ Each of these is a shape like `box`: `add` or `cut` it, place it `on` a face or 
 |---|---|
 | `gear(teeth: , module: , h: , helix: 20 deg)` | helical: `helix` is the tooth angle, + right hand, − left hand |
 | `gear(…, chamfer: 0.4)` | a plain or helical gear with its bottom outline chamfered at 45 degrees for the first layer (meshing gears printed on the bed otherwise flare into each other, W0755); up to a third of the module |
-| `bevel_gear(teeth: , module: , mate: , face: )` | `mate:` the other gear's teeth (90 deg shafts), or `cone:` its pitch cone angle; `shaft:` another shaft angle |
+| `bevel_gear(teeth: , module: , mate: , face: )` | `mate:` the other gear's teeth (90 deg shafts), or `cone:` its pitch cone angle; `shaft:` another shaft angle. Its origin is the middle of its large end and the teeth narrow along its z toward the apex, where both gears' axes meet: put each `rp / tan(cone)` back from there (the `gears:` note says how far). A hub goes behind the large end (`along` the other way), no wider than the teeth's root there, or it runs into the other gear |
 | `rack(teeth: , module: , h: )` | pitch line along its x through the point it is placed at, teeth toward +y; `back:` the solid behind the roots |
-| `worm(module: , d: , l: )` | a screw along its z; `starts:` 1 to 6, `left: true`. Its note gives the wheel that runs with it (a helical gear) |
+| `worm(module: , d: , l: )` | a screw along its z; `starts:` 1 to 6, `left: true`. The wheel for it is a helical gear cut at the worm's lead angle (below) |
 | `ring_gear(teeth: , module: , h: )` | internal teeth; `rim:` how thick the ring is outside its teeth's roots (default 2.5 modules); the digest gives the outside diameter |
 
 All take `pressure:` (default 20 deg), and all but the worm take `backlash: 0.15`: the teeth made that much thinner at the pitch circle, the play printed teeth need (both gears' add up, so give it to one of a pair; without it the teeth touch and the motion check says so).
 
-A gear that rides on a turning part and rolls round another (a planet on its carrier): `planet hinge +z at {…} on carrier follows carrier ratio -n_ring / n_planet`; with the ring still, the sun `follows carrier ratio 1 + n_ring / n_sun`. Every moving gear is checked against every other over the whole range.
+A gear that rides on a turning part and rolls round another (a planet on its carrier) is written with `gear` too: `planet hinge +z at {…} on carrier gear ring` (or `gear sun`: name the one that stands still, or the one that turns with the same input), then `sun hinge +z at {…} gear planet`. The ratio and any `spin` advice come from the teeth, as on fixed axes; the note gives the ratio to the carrier's turn. The gear off the carrier must sit on the carrier's own axis, and one input must move everything: with sun and carrier each turned by hand (a differential), let one follow the other. To write it yourself: with the ring still, `planet … on carrier follows carrier ratio -n_ring / n_planet` and `sun follows carrier ratio 1 + n_ring / n_sun`; round a still sun with no ring, `planet … follows carrier ratio n_sun / n_planet`. Every moving gear is checked against every other over the whole range.
 
-Write `check meshes(a.g, b.g)` for each pair that runs together: it checks module, pressure angle, hands, the centre distance (or apexes, or the worm's lead angle), that teeth go into spaces, and reports the contact ratio and backlash. When it fails it says what to change, for example the `spin` that puts a tooth into a space.
+A worm and its wheel: the wheel takes the worm's lead angle as its helix, the same hand, and `module * cos(lead)` as its module (with the worm's own module it does not mesh).
+
+```weave
+let m = 1.5
+let worm_d = 16
+let teeth = 36
+let lead = atan(m / worm_d)                       // of a worm with 1 start; 2 starts: atan(2*m / worm_d)
+let apart = worm_d/2 + m*teeth/2                  // between the two axes
+part screw {
+  thread = worm(module: m, d: worm_d, l: 28) at {x: -14, y: -apart, z: 6} along +x
+}
+part wheel {
+  g = gear(teeth: teeth, module: m * cos(lead), h: 12, helix: lead, backlash: 0.2) spin 3.06
+}
+assembly {
+  screw hinge +x at {x: 0, y: -apart, z: 6} continuous
+  wheel gear screw
+}
+check meshes(screw.thread, wheel.g)               // gives the `spin` that puts a tooth into a space (above)
+```
+
+Write `check meshes(a.g, b.g)` for each pair that runs together: it checks module, pressure angle, hands, the centre distance (or apexes, or the worm's lead angle), that teeth go into spaces and still reach each other in the finished parts (a later `intersect` or cut can take them off), and reports the contact ratio and backlash. When it fails it says what to change, for example the `spin` that puts a tooth into a space.
 
 ## Springs
 

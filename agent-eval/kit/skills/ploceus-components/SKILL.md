@@ -37,6 +37,7 @@ Edit the component once to change every use.
 ## Faces of a component
 
 - The faces of its first feature keep their names: `posts.top`, `posts.side`.
+- A gear that is its first line is the part's gear: with `g = wheel(…)` in both parts, `b gear a` and `check meshes(a.g, b.g)` work as with a gear written there. A gear on a later line is not known to them.
 - Faces of its other features are reached through them: `posts.bore` is every face of its `bore`, and `posts.bore.floor` is one of them.
 
 ```

@@ -449,6 +449,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     let kept = |code: &str, part: &str| file.items.iter().any(|it| matches!(it, Item::Accept { code: c, path: Some(p), .. } if c.name == code && p.name.split('.').any(|s| s == part)));
     let span_of = |name: &str| file.items.iter().find_map(|it| if let Item::Part(q) = it && q.name.name == name { Some(q.name.span) } else { None }).unwrap_or_default();
     let mut diags = Vec::new();
+    let mut tight: Vec<Tight> = Vec::new();
     // Printing problems are warnings once the design says it is printed: a `printer { }` block,
     // or `print:` on any of its parts (then every made part is printed, the ones without it
     // lying as modelled).
@@ -573,7 +574,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 );
             }
         }
-        diags.extend(elephant_foot(ev, *i, pp, meshes, span, &p, strict, &model.loads, file.items.iter().find_map(|it| if let Item::Part(q) = it && q.name.name == pp.part { Some(q) } else { None })));
+        diags.extend(elephant_foot(ev, *i, pp, meshes, span, &p, strict, &mut tight, &model.loads, file.items.iter().find_map(|it| if let Item::Part(q) = it && q.name.name == pp.part { Some(q) } else { None })));
         // Fit holes in a part whose side is picked were sized lying as modelled: where the
         // picked side turns a hole from upright to level (or back), it prints the wrong size.
         if pp.how == How::Auto && pp.side != "-z" {
@@ -613,6 +614,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             }
         }
     }
+    one_for_all_feet(&mut diags, tight, p.layer.max(0.1) / 2.0 + 0.1);
     ev.diags.extend(diags);
     // Mass and filament, all parts in one note.
     let mut lines = Vec::new();
@@ -1034,10 +1036,51 @@ fn foot_chamfer(ev: &mut Ev, i: usize, pp: &PartPrint, ast: Option<&ploceus_lang
     Foot::None
 }
 
+/// A part whose bed edges bind on another (W0755): how close, on which, and what clears it.
+struct Tight {
+    part: String,
+    gap: f64,
+    other: String,
+    change: String,
+}
+
+/// Three parts or more that all bind in the first layer have one cause and one answer: one
+/// warning, naming each and what to change in it, not the same one again for every part.
+fn one_for_all_feet(diags: &mut Vec<Diag>, tight: Vec<Tight>, squash: f64) {
+    if tight.len() < 3 {
+        return;
+    }
+    let Some(at) = diags.iter().position(|d| d.code == "W0755") else { return };
+    let span = diags[at].span;
+    diags.retain(|d| d.code != "W0755");
+    let mm = |x: f64| trim((x * 100.0).round() / 100.0);
+    let (n, shown) = (tight.len(), 12);
+    let rest = |what: &str| if n > shown { format!(", and {} more {what}", n - shown) } else { String::new() };
+    let who: Vec<String> = tight.iter().take(shown).map(|t| format!("`{}` ({} mm from `{}`)", t.part, mm(t.gap), t.other)).collect();
+    // The same change in several parts said once.
+    let mut same: Vec<(&str, Vec<&str>)> = Vec::new();
+    for t in tight.iter() {
+        match same.iter_mut().find(|x| x.0 == t.change) {
+            Some(x) => x.1.push(&t.part),
+            None => same.push((&t.change, vec![&t.part])),
+        }
+    }
+    let what: Vec<String> = same.iter().take(shown).map(|(c, on)| format!("{c} in {}", on.iter().map(|p| format!("`{p}`")).collect::<Vec<_>>().join(", "))).collect();
+    diags.insert(
+        at,
+        Diag::warning("W0755", format!("{n} parts have a sharp bottom edge in a close fit, where the first layer flares out about {} mm (elephant foot) and binds: {}{}", mm(squash), who.join(", "), rest("parts")), span).fix(format!(
+            "nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to {} mm, which clears all of them, and keep this with `accept W0755 \"slicer compensates the first layer\"`; or chamfer each bottom edge: {}{}",
+            mm(squash),
+            what.join("; "),
+            if same.len() > shown { "; and the rest in the same way" } else { "" }
+        )),
+    );
+}
+
 /// W0755 and W0756: a sharp edge on the bed flares out by the first layer's squash (elephant
 /// foot); where it meets a fit (another part closer beside it than the flare and a working
 /// gap, or a fit hole) the fit binds.
-fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], span: Span, p: &Printer, strict: bool, loads: &[LoadCase], ast: Option<&ploceus_lang::ast::Part>) -> Vec<Diag> {
+fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>], span: Span, p: &Printer, strict: bool, tight: &mut Vec<Tight>, loads: &[LoadCase], ast: Option<&ploceus_lang::ast::Part>) -> Vec<Diag> {
     let mut out = Vec::new();
     let Some(prep) = prepared(&ev.parts[i], meshes.get(i).and_then(|m| m.as_ref())) else { return out };
     let m = &prep.mesh;
@@ -1174,6 +1217,12 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
                 }
             }
         };
+        // What to change, as short as it can be said, for one warning over many parts.
+        let change = match gear {
+            Some(g) => format!("`chamfer: {}` in `{} = gear(…)`", trim(crate::gear_chamfer::fitting(g, size)), g.name),
+            None => fix.split('`').find(|l| l.contains(" = chamfer ")).map_or_else(|| format!("widen the gap to {} mm", mm(squash + margin)), |l| format!("`{l}`")),
+        };
+        tight.push(Tight { part: pm.name.clone(), gap: worst.d, other: ev.parts[worst.j].name.clone(), change });
         out.push(
             Diag::warning("W0755", format!("the sharp bottom {edges} of `{}` on the bed ({shown}) flare{} out about {} mm in the first layer (elephant foot), {whom}", pm.name, if here.len() == 1 { "s" } else { "" }, trim(squash)), span)
                 .path(pm.name.clone())

@@ -67,6 +67,10 @@ pub fn cli(args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
         ew.push_str(&err);
         return ExitCode::from(code);
     }
+    if !STAYS.load(Ordering::Relaxed) {
+        let a = args.clone();
+        return crate::limit::watched(&a, || crate::cli(args, o, ew));
+    }
     crate::cli(args, o, ew)
 }
 

@@ -1,0 +1,191 @@
+design flapping_bird "Hand-cranked shelf automaton: turn the crank and the bird bobs and flaps both wings"
+
+// ---- main sizes (mm) ----
+param box_w = 90                    // box, left to right
+param box_d = 70                    // box, front to back
+param wall  = 4
+param throw = 8 in 6..8             // eccentric throw: the bird bobs twice this
+param lever = 16 in 15..17          // wing pivot to link pin: shorter flaps further
+param span  = 74 in 60..85          // length of one wing past its pivot
+param c     = 0.25                  // running clearance per side
+param crank_r = 24                  // crank radius
+
+// ---- heights ----
+let zs  = 42                        // crankshaft
+let zl  = 84                        // underside of the lid
+let lid_t = 4
+let zt  = zl + lid_t                // top of the lid
+let w   = zs + 88                   // wing pivots, as built
+
+// ---- crank mechanism, built with the eccentric 15 degrees above level ----
+let rod_l = 28
+let ey  = throw * cos(15 deg)
+let ez  = zs + throw * sin(15 deg)
+let pz  = ez + sqrt(rod_l * rod_l - ey * ey)      // pin in the push rod
+let ecc_d = 2 * (throw + 8.7)
+let hx  = box_w / 2 - wall - 0.4    // eccentric hub ends just inside the wall
+let cx  = box_w / 2 + 0.6           // crank starts just outside it
+
+// ---- wing linkage ----
+let sx  = 21.5                      // wing pivot
+let lx  = sx + lever                // link pins
+let lz  = w - 5.5                   // link pin under the wing
+let az  = zt + 7                    // link pin on the lid
+
+part case material PLA color "#2f5d62" {
+  body   = rounded_box(box_w, box_d, h: zl, r: 6)
+  cavity = cut pocket(inset: wall, depth: zl - 3, r: 2) on body.top
+  posts  = add box(10, 10, h: zl - 3) at corners(box_w - 2*wall - 10, box_d - 2*wall - 10) on cavity.floor
+  screws = cut hole(M3 tap, depth: 14) on body.top at corners(box_w - 2*wall - 10, box_d - 2*wall - 10)
+  bore   = cut cylinder(d: 10.7, h: box_w + 2) at {x: -box_w/2 - 1, y: 0, z: zs} along +x
+  peaks  = cut polygon([-3.77, zs + 3.77], [3.77, zs + 3.77], [0, zs + 7.54], h: box_w + 2) at {x: -box_w/2 - 1} along +x   // 45 degree roof: prints without support
+  window = cut polygon([-22, 20, 3], [22, 20, 3], [22, 50, 3], [0, 72, 3], [-22, 50, 3], h: wall + 2) at {y: -box_d/2 + wall + 1} along -y   // birdhouse window
+  foot   = chamfer body.bottom.edges 0.6
+}
+
+part lid material PLA color "#7fa650" {
+  plate  = rounded_plate(box_w, box_d, t: lid_t, r: 6) at {x: 0, y: 0, z: zl}
+  collar = add rounded_box(24, 20, h: 14, r: 5) at {x: 0, y: 0, z: zt}
+  guide  = cut box(14 + 2*c, 10 + 2*c, h: 30) at {x: 0, y: 0, z: zl - 5}
+  screws = cut hole(M3 countersunk) on plate.top at corners(box_w - 2*wall - 10, box_d - 2*wall - 10) through
+  ears   = add box(8, 4, h: az - zt) at [{x: lx, y: 4.4, z: zt}, {x: lx, y: -4.4, z: zt}, {x: -lx, y: 4.4, z: zt}, {x: -lx, y: -4.4, z: zt}]
+  rounds = add cylinder(d: 8, h: 4) at [{x: lx, y: 2.4, z: az}, {x: lx, y: -6.4, z: az}, {x: -lx, y: 2.4, z: az}, {x: -lx, y: -6.4, z: az}] along +y
+  pin_a  = cut cylinder(d: 2.6, h: 6) at [{x: lx, y: -7, z: az}, {x: -lx, y: -7, z: az}] along +y
+  pin_b  = cut cylinder(d: 3.3, h: 6) at [{x: lx, y: 1.5, z: az}, {x: -lx, y: 1.5, z: az}] along +y
+  foot   = chamfer edges(plate.bottom, guide) 0.4
+}
+
+part shaft material PLA print: +z color "#c9a66b" {
+  rod  = cylinder(d: 10, h: cx + 6.7 + box_w/2) at {x: -box_w/2, y: 0, z: zs} along +x
+  flat = cut box(200, 12, h: 4) at {x: 0, y: 0, z: zs + 3.4}
+  tap  = cut hole(M3 tap, depth: 12) on rod.top
+}
+
+part eccentric material PLA print: -x color "#d9822b" {
+  disc = cylinder(d: ecc_d, h: 7) at {x: -3.5, y: ey, z: ez} along +x
+  hub  = add cylinder(d: 17, h: hx - 3) at {x: 3, y: 0, z: zs} along +x
+  bore = cut cylinder(d: 10.2, h: 60) at {x: -10, y: 0, z: zs} along +x
+  key  = add box(x: hx + 2.9, y: 5.6, z: 2.6) at {x: (hx - 2.9)/2, y: 0, z: zs + 3.52}
+  ease = cut cylinder(d: 1.6, h: 60) at [{x: -10, y: 3.67, z: zs + 3.4}, {x: -10, y: -3.67, z: zs + 3.4}] along +x
+  grub = cut cylinder(d: 2.6, h: 12) at {x: hx - 8, y: 0, z: zs + 2}
+  foot = chamfer edges(disc.bottom, bore) 0.4
+}
+
+part crank material PLA print: -x color "#d9822b" {
+  hub  = cylinder(d: 18, h: 10) at {x: cx, y: 0, z: zs} along +x
+  arm  = add box(x: 10, y: 12, z: crank_r) at {x: cx + 5, y: 0, z: zs}
+  tip  = add cylinder(d: 14, h: 10) at {x: cx, y: 0, z: zs + crank_r} along +x
+  knob = add cylinder(d: 12, h: 24) at {x: cx + 9, y: 0, z: zs + crank_r} along +x
+  soft = fillet knob.top.edges 3
+  bore = cut cylinder(d: 10.2, h: 8) at {x: cx - 1, y: 0, z: zs} along +x
+  key  = add box(x: 6.4, y: 5.6, z: 2.6) at {x: cx + 3.8, y: 0, z: zs + 3.52}
+  ease = cut cylinder(d: 1.6, h: 8) at [{x: cx - 1, y: 3.67, z: zs + 3.4}, {x: cx - 1, y: -3.67, z: zs + 3.4}] along +x
+  bolt = cut cylinder(d: 3.4, h: 12) at {x: cx, y: 0, z: zs} along +x
+  foot = chamfer edges(hub.bottom, bore) 0.4
+}
+
+part conrod material PLA print: -x color "#e8d8b0" {
+  ring = cylinder(d: ecc_d + 2*c + 8, h: 5) at {x: -2.5, y: ey, z: ez} along +x
+  bar  = add box(5, 8, h: rod_l) at {x: 0, y: ey, z: ez} tilt asin(ey / rod_l) toward -y
+  eye  = add cylinder(d: 9, h: 5) at {x: -2.5, y: 0, z: pz} along +x
+  bore = cut cylinder(d: ecc_d + 2*c, h: 10) at {x: -5, y: ey, z: ez} along +x
+  pin  = cut cylinder(d: 3.4, h: 10) at {x: -5, y: 0, z: pz} along +x
+  foot = chamfer edges(ring.bottom, bore) 0.4
+}
+
+part pushrod material PLA print: -y color "#e8d8b0" {
+  bar  = box(14, 10, h: w - 0.3 - pz + 5) at {x: 0, y: 0, z: pz - 5}
+  fork = cut box(5.6, 12, h: 14) at {x: 0, y: 0, z: pz - 6}
+  pin_a = cut cylinder(d: 3.3, h: 6) at {x: 2, y: 0, z: pz} along +x
+  pin_b = cut cylinder(d: 2.6, h: 6) at {x: -8, y: 0, z: pz} along +x
+  tap  = cut cylinder(d: 2.6, h: 12) at {x: 8, y: 0, z: w - 7.5} along -x
+  foot = chamfer bar.side(-y).edges 0.4
+}
+
+part bird material PLA color "#3b7dc4" {
+  body  = revolve(polygon([0, 0], [5, 0], spline([11, 8], [16, 15.5]), [18, 22], [18, 50], spline([16.4, 58], [11, 64.5]), [4, 68], [0, 68])) at {x: 0, y: 36, z: w + 2} along -y
+  belly = cut box(60, 90, h: 20) at {x: 0, y: 0, z: w - 32}
+  head  = add sphere(d: 27) at {x: 0, y: -22, z: w + 18}
+  beak  = add cone(9, 2, h: 13) at {x: 0, y: -33, z: w + 18} along -y
+  eyes  = cut sphere(d: 5) at [{x: 11, y: -29, z: w + 22}, {x: -11, y: -29, z: w + 22}]
+  tail  = add polygon([18, w - 2], [30, w - 2], [64, w + 26], [58, w + 32], [18, w + 14], h: 16) at {x: -8} along +x
+  lugs  = add box(12, 4.8, h: 9) at [{x: sx - 6, y: 9.6, z: w - 4.5}, {x: sx - 6, y: -9.6, z: w - 4.5}, {x: 6 - sx, y: 9.6, z: w - 4.5}, {x: 6 - sx, y: -9.6, z: w - 4.5}]
+  noses = add cylinder(d: 9, h: 4.8) at [{x: sx, y: 7.2, z: w}, {x: sx, y: -12, z: w}, {x: -sx, y: 7.2, z: w}, {x: -sx, y: -12, z: w}] along +y
+  relief = cut cylinder(d: 10.6, h: 14.2) at [{x: sx, y: -7.1, z: w}, {x: -sx, y: -7.1, z: w}] along +y
+  pin_a = cut cylinder(d: 2.6, h: 6) at [{x: sx, y: -12.6, z: w}, {x: -sx, y: -12.6, z: w}] along +y
+  pin_b = cut cylinder(d: 3.3, h: 6) at [{x: sx, y: 6.6, z: w}, {x: -sx, y: 6.6, z: w}] along +y
+  socket = cut box(14.3, 10.3, h: 13) at {x: 0, y: 0, z: w - 13}
+  bolt  = cut cylinder(d: 3.4, h: 16) at {x: 21, y: 0, z: w - 7.5} along -x
+  sink  = cut cylinder(d: 6.2, h: 12) at {x: 22.5, y: 0, z: w - 7.5} along -x
+  foot  = chamfer edges(belly.opening, socket) 0.4
+}
+
+part wing_r material PLA print: flipped color "#f2c14e" {
+  barrel = cylinder(d: 8, h: 13.4) at {x: sx, y: -6.7, z: w} along +y
+  blade  = add polygon([sx - 2.8, -6.7], [sx + 6, -6.7], [sx + 6, -14], spline([sx + 28, -20], [sx + 54, -10]), [sx + span, 12], [sx + span - 14, 13], [sx + span - 18, 22], [sx + span - 31, 19], [sx + span - 36, 28], [sx + 22, 21], [sx + 6, 20], [sx + 6, 6.7], [sx - 2.8, 6.7], h: 3) at {z: w + 1}
+  ears   = add box(8, 4, h: 7) at [{x: lx, y: 4.4, z: lz}, {x: lx, y: -4.4, z: lz}]
+  rounds = add cylinder(d: 8, h: 4) at [{x: lx, y: 2.4, z: lz}, {x: lx, y: -6.4, z: lz}] along +y
+  hinge_bore = cut cylinder(d: 3.4, h: 20) at {x: sx, y: -10, z: w} along +y
+  pin_a  = cut cylinder(d: 2.6, h: 6) at {x: lx, y: -7, z: lz} along +y
+  pin_b  = cut cylinder(d: 3.3, h: 6) at {x: lx, y: 1.5, z: lz} along +y
+}
+
+part wing_l material PLA print: flipped color "#f2c14e" {
+  barrel = cylinder(d: 8, h: 13.4) at {x: -sx, y: -6.7, z: w} along +y
+  blade  = add polygon([2.8 - sx, -6.7], [-sx - 6, -6.7], [-sx - 6, -14], spline([-sx - 28, -20], [-sx - 54, -10]), [-sx - span, 12], [-sx - span + 14, 13], [-sx - span + 18, 22], [-sx - span + 31, 19], [-sx - span + 36, 28], [-sx - 22, 21], [-sx - 6, 20], [-sx - 6, 6.7], [2.8 - sx, 6.7], h: 3) at {z: w + 1}
+  ears   = add box(8, 4, h: 7) at [{x: -lx, y: 4.4, z: lz}, {x: -lx, y: -4.4, z: lz}]
+  rounds = add cylinder(d: 8, h: 4) at [{x: -lx, y: 2.4, z: lz}, {x: -lx, y: -6.4, z: lz}] along +y
+  hinge_bore = cut cylinder(d: 3.4, h: 20) at {x: -sx, y: -10, z: w} along +y
+  pin_a  = cut cylinder(d: 2.6, h: 6) at {x: -lx, y: -7, z: lz} along +y
+  pin_b  = cut cylinder(d: 3.3, h: 6) at {x: -lx, y: 1.5, z: lz} along +y
+}
+
+part link_r material PLA print: -y color "#e8d8b0" {
+  bar  = box(5, 4, h: lz - az) at {x: lx, y: 0, z: az}
+  eyes = add cylinder(d: 8, h: 4) at [{x: lx, y: -2, z: az}, {x: lx, y: -2, z: lz}] along +y
+  pins = cut cylinder(d: 3.4, h: 8) at [{x: lx, y: -4, z: az}, {x: lx, y: -4, z: lz}] along +y
+}
+
+part link_l material PLA print: -y color "#e8d8b0" {
+  bar  = box(5, 4, h: lz - az) at {x: -lx, y: 0, z: az}
+  eyes = add cylinder(d: 8, h: 4) at [{x: -lx, y: -2, z: az}, {x: -lx, y: -2, z: lz}] along +y
+  pins = cut cylinder(d: 3.4, h: 8) at [{x: -lx, y: -4, z: az}, {x: -lx, y: -4, z: lz}] along +y
+}
+
+assembly {
+  shaft     hinge +x at {y: 0, z: zs} continuous "turn the crank"
+  crank     with shaft
+  eccentric with shaft
+  conrod    hinge +x at {y: ey, z: ez} on shaft
+  pushrod   slide +z range [-12, 12]
+  conrod    hinge +x at {y: 0, z: pz} on pushrod
+  bird      with pushrod
+  wing_r    hinge +y at {x: sx, z: w} on pushrod
+  link_r    hinge +y at {x: lx, z: lz} on wing_r
+  link_r    hinge +y at {x: lx, z: az}
+  wing_l    hinge +y at {x: -sx, z: w} on pushrod
+  link_l    hinge +y at {x: -lx, z: lz} on wing_l
+  link_l    hinge +y at {x: -lx, z: az}
+}
+
+hardware M3x12 countersunk x4 at lid.screws "lid to box"
+hardware M3x12 socket x1 at crank.bolt "crank to shaft"
+hardware M3x4 set screw x1 at eccentric.grub "eccentric to the shaft's flat"
+hardware M3x16 socket x1 at pushrod.pin_a "conrod pin"
+hardware M3x12 socket x1 at bird.bolt "bird to push rod"
+hardware M3x25 socket x2 at bird.pin_b "wing pivots"
+hardware M3x16 socket x1 at wing_r.pin_b "link pin, right wing"
+hardware M3x16 socket x1 at wing_l.pin_b "link pin, left wing"
+hardware M3x16 socket x2 at lid.pin_b "link pins on the lid"
+
+// a firm 15 N push on the knob, with the shaft end held
+fixed crank.bore
+load 15 N on crank.knob.side toward +y
+check safety_factor(crank) >= 2
+
+check single_solid(case)
+check single_solid(bird)
+check min_wall(case) >= 1.6
+check cycle(shaft)
+check top(bird, pose: "shaft=75") - top(bird, pose: "shaft=255") >= 15
+check looks("front: a round blue bird on a post above a box, a wing spread to each side, a birdhouse-shaped window showing the crankshaft; side: beak forward, tail raised, crank handle on the box side; top: wings mirror each other with feathered rear edges")

@@ -1,0 +1,159 @@
+m: t
+built in 9 ms, 3 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0582 b.b (each with its fix under `problems` at the end)
+
+part it (reference): 69.4 x 22.3 x 36.9 mm (x -16..53.4, y -11.15..11.15, z -9.1..27.8), 23,168 mm³, 26 faces, 2 holes or loops through
+  body    box 37.2x22.3x18.7 at …                +15,512.8 mm³  [x -11..26.2, y -11.15..11.15, z 0..18.7]
+  can     cylinder d18.7 h27.2 at … along +x      +7,470.4 mm³  [x 26.2..53.4, y -9.35..9.35, z 0..18.7]
+  tab     box 5x5x3 at …                               +75 mm³  [x -16..-11, y -2.5..2.5, z 7.85..10.85]
+  holes   hole d2.8 on body.top through x2          −230.3 mm³  [x 18.7..21.5, y -10.15..10.15, z 0..18.7]
+  shaft   cylinder d5.5 h36.9 at …                  +432.4 mm³  [x -2.75..2.75, y -2.75..2.75, z -9.1..27.8]
+  flat_a  box 6.5x5.5x9.1 at …                       −23.1 mm³  [x -2.03..2.03, y 1.85..7.35, z -9.1..0]
+  flat_b  box 6.5x5.5x9.1 at …                       −23.1 mm³  [x -2.03..2.03, y -7.35..-1.85, z -9.1..0]
+  flat_c  box 6.5x5.5x9.1 at …                       −23.1 mm³  [x -2.03..2.03, y 1.85..7.35, z 18.7..27.8]
+  flat_d  box 6.5x5.5x9.1 at …                       −23.1 mm³  [x -2.03..2.03, y -7.35..-1.85, z 18.7..27.8]
+
+part w (reference): 7 x 7 x 0.5 mm (x -3.5..3.5, y 56.5..63.5, z 0..0.5), 15.2 mm³, 4 faces, 1 hole or loop through
+  b  tube d7/3.2       +15.2 mm³  [x -3.5..3.5, y 56.5..63.5, z 0..0.5]
+
+part b (reference): nothing built
+  b  std.bearing  FAILED (see problems)
+note[N0202] bill of materials: make nothing; not made here (reference) it, w
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0582] b.b: the standard library has no part `bearing`
+  --> m.weave:4:28
+   |  part b reference { b = std.bearing("608") at {x: 0, y:90, z:0} }
+   |                             ^^^^^^^
+   = fix: `ploceus hardware` lists its parts, `ploceus hardware bearing` those with that word
+end: 1 error, 0 warnings; first error[E0582] b.b; fix: `ploceus hardware` lists its parts, `ploceus hardware bearing` those with that word; all of them, with fixes, under `problems` above
+m: t
+built in 8 ms, 3 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0582 b.b (each with its fix under `problems` at the end)
+
+part it (reference): 69.4 x 22.3 x 36.9 mm (x -16..53.4, y -11.15..11.15, z -9.1..27.8), 23,168 mm³, 26 faces, 2 holes or loops through
+  body    box 37.2x22.3x18.7 at …                +15,512.8 mm³  [x -11..26.2, y -11.15..11.15, z 0..18.7]
+  can     cylinder d18.7 h27.2 at … along +x      +7,470.4 mm³  [x 26.2..53.4, y -9.35..9.35, z 0..18.7]
+  tab     box 5x5x3 at …                               +75 mm³  [x -16..-11, y -2.5..2.5, z 7.85..10.85]
+  holes   hole d2.8 on body.top through x2          −230.3 mm³  [x 18.7..21.5, y -10.15..10.15, z 0..18.7]
+  shaft   cylinder d5.5 h36.9 at …                  +432.4 mm³  [x -2.75..2.75, y -2.75..2.75, z -9.1..27.8]
+  flat_a  box 6.5x5.5x9.1 at …                       −23.1 mm³  [x -2.03..2.03, y 1.85..7.35, z -9.1..0]
+  flat_b  box 6.5x5.5x9.1 at …                       −23.1 mm³  [x -2.03..2.03, y -7.35..-1.85, z -9.1..0]
+  flat_c  box 6.5x5.5x9.1 at …                       −23.1 mm³  [x -2.03..2.03, y 1.85..7.35, z 18.7..27.8]
+  flat_d  box 6.5x5.5x9.1 at …                       −23.1 mm³  [x -2.03..2.03, y -7.35..-1.85, z 18.7..27.8]
+
+part w (reference): 7 x 7 x 0.5 mm (x -3.5..3.5, y 56.5..63.5, z 0..0.5), 15.2 mm³, 4 faces, 1 hole or loop through
+  b  tube d7/3.2       +15.2 mm³  [x -3.5..3.5, y 56.5..63.5, z 0..0.5]
+
+part b (reference): nothing built
+  b  std.bearing  FAILED (see problems)
+note[N0202] bill of materials: make nothing; not made here (reference) it, w
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0582] b.b: the standard library has no part `bearing`
+  --> m.weave:4:28
+   |  part b reference { b = std.bearing("608") at {x: 0, y:90, z:0} }
+   |                             ^^^^^^^
+   = fix: `ploceus hardware` lists its parts, `ploceus hardware bearing` those with that word
+end: 1 error, 0 warnings; first error[E0582] b.b; fix: `ploceus hardware` lists its parts, `ploceus hardware bearing` those with that word; all of them, with fixes, under `problems` above
+wrote m.png (4 views, drawn on the CPU in 38 ms)
+---
+name: ploceus-components
+description: Components in Ploceus - your own reusable shapes with parameters (`component standoff(h, d: 7) { … }`, then `add standoff(h: 8) on floor at holes`), part families, and component libraries brought in with `use "lib.weave"`. Load when a group of features repeats, appears in several parts, or a design grows past a few parts.
+---
+
+# Components
+
+A component is a small part with parameters, used like a shape. Write it once and use it as often as needed.
+
+```
+component standoff(h, d: 7) {             // h must be given; d defaults to 7
+  body = cylinder(d: d, h: h)
+  bore = cut hole(M3 tap, depth: h - 1) on body.top
+}
+
+part box {
+  body  = box(80, 60, h: 30)
+  cav   = cut pocket(inset: 2, depth: 28) on body.top
+  posts = add standoff(h: 6) on cav.floor at corners(60, 40)    // four of them
+  big   = add standoff(12, d: 10) on body.side(-x) at {z: 15}  // values in order, or by name
+}
+
+part board reference {                                           // what the posts hold
+  pcb   = box(70, 50, h: 1.6) at {x: 0, y: 0, z: 8}
+  holes = cut hole(d: 3.2) on pcb.top at corners(60, 40) through
+}
+```
+
+Inside the braces are ordinary feature lines. The component is built in its own space: z = 0 is the face it will stand on, and +z points out of that face. Draw it standing up from z = 0, centred on x = 0, y = 0 where it should sit on its point.
+
+- `add comp(…) on face at points`: stands on the face, one copy per point, like any shape.
+- `cut comp(…) on face at …`: sunk into the face; the component's +z goes into the part. Draw the material to remove as if it stood on the face (a vent grille: `slots = box(30, 3, h: 2) at [{y: -4}, {y: 0}, {y: 4}]`).
+- First line of a part: `part spacer { body = standoff(h: 25) }` makes a part from it. A family of sizes is one part per size, each with its own line.
+
+Edit the component once to change every use.
+
+## Faces of a component
+
+- The faces of its first feature keep their names: `posts.top`, `posts.side`.
+- Faces of its other features are reached through them: `posts.bore` is every face of its `bore`, and `posts.bore.floor` is one of them.
+
+```
+pins = cut hole(d: 1.5, depth: 2) on posts.bore.floor
+lip  = chamfer posts.top.edges 0.5
+```
+
+A component's parameters work only inside it. Values it needs from the design are passed in as arguments: `add clip(w: wall) …`.
+
+## Big designs: several files
+
+```
+use "lib/hardware.weave"     // its components can now be used here
+```
+
+- `use` brings in the `component` blocks of another file, and its params and lets (not its parts). The path is relative to this file. Library components should still get their sizes as arguments.
+- Put the parts the user keeps reusing in a library (standoffs, clips, hinge knuckles, feet, mounting bosses), and the design-specific parts in the design file.
+- If a library component fails, the error is shown at the `use` line, with the line number in the library. Build the library file on its own to see it in full.
+- A component library: once a group of features appears in more than one part, or in more than one design.
+- Parts in their own files: run `ploceus split design.weave` when the user wants them, or past about ten parts (load `ploceus-files`).
+- One file per part, an assembly that includes them, shared sizes in a params file: load `ploceus-files`.
+SYNTAX
+  design my_part "Short description"
+  param wall = 2.4 in 1.6..5 @user "Optional note"
+  let outer = size(pcb_l + 2*wall, pcb_w + 2*wall)
+
+  // Part modifiers: reference | fixed | material <PLA|PETG|ABS|steel|...> | print: <side|flipped> | dropped
+  //   | color "galaxy black" (a filament colour: `ploceus docs colours`) or "#rrggbb" (how it is drawn in renders, the app and exports)
+  part desk reference fixed {
+    slab = box(100, 60, h: 25) at {x: 0, y: 0, z: 0}
+  }
+  part body material PETG color "#e8823a" {
+    base   = rounded_box(outer, h: 20, r: 4)
+    cavity = cut pocket(inset: wall, depth: 18, r: 2) on base.top
+    holes  = cut hole(M3 clearance) on base.top at corners(40, 30) through
+    side_h = cut hole(d: 4) on base.side(-y) at {z: 10} through wall
+    deep_h = cut cylinder(d: 4) on base.side(+x) at {z: 10} through 12
+    fil    = fillet base.top.edges 1.5
+    ch     = chamfer edges(base.top, cavity) 0.6
+  }
+
+  // Shapes: box(x:,y:,z:), rounded_box, plate, rounded_plate, cylinder, tube, sphere, cone(d1,d2,h:),
+  //         hex(M3 nut|af:), slot, pocket(inset:,depth:,r:) (requires inset:; else cut rounded_box),
+  //         hole(M3 clearance|tap|d:,flat:), port(w,h) (30 mm straight clear room + 3 mm radius + 4 mm cable exit),
+  //         gear, snap_hook(w:,overlap:,release:) on <face> toward +y [mirror y] (opts: t:,l:,lead:; flex room behind),
+  //         text("HI",size:,h:)
+  // Freeform (`ploceus docs freeform`): polygon(..., spline(...)), revolve, sweep(..., along: path(...)),
+  //   loft(a, b, h:), draft, thread, bend/twist/bulge/pinch, wrapped text, knurl/dimples/bumps, blends
+  // Long tails, one topic each: `ploceus docs sims` (loads, supports, load cases, heat, water, motion),
+  //   `assembly` (joints, mates), `printing` (printer, print sides, fits), `params` (units, variants),
+  //   `freeform`, `features`, `mechanisms`, `edit` (changing lines by name), `codes`; `ploceus docs topics`
+  // Rules:
+  //   First feature in a part makes the body (no verb); later features MUST start with add|cut|intersect (bend/twist/bulge/pinch excepted).
+  //   Keep all feature lines in a part at the same indent (extra indent = line continuation, E0106).
+  //   `on <face> at {x, y}` uses world coordinates on that face plane.
+  //   `through` cuts all the way; `through wall` measures the local wall; `through <expr>` cuts exact length.
+  //   W0577 (locked together) means a non-print-in-place part cannot physically be inserted/assembled.

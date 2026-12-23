@@ -533,7 +533,7 @@ pub fn chamfered(frame: &Frame, profile: &Profile, h: f64, twist: f64, c: f64, f
     let band = crate::draft::extrude_drafted(frame, &at_c, c, -1.0, c, &crate::extrude::ExtrudeNames { feature, top: "__joint", bottom: "bottom" })
         .map_err(|e| {
             let m = format!("a chamfer of {c} mm round the gear's bottom outline: {}", e.message);
-            KernelError { hint: None, ..e.reworded(m).within(crate::FaultOp::Gear) }.hint("use a smaller chamfer (two or three layers: 0.4 mm)")
+            KernelError { hint: None, ..e.reworded(m).within(crate::FaultOp::Gear) }.hint("use a smaller chamfer, or leave `chamfer:` out and give the gear pair more play")
         })?;
     let up = Frame { origin: frame.to_world(v3(0.0, 0.0, c)), ..*frame };
     // The gear above, from c up, in a frame turned with the teeth.

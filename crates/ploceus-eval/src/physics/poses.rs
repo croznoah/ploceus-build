@@ -227,9 +227,10 @@ pub(crate) fn posed_measure(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]
         "gap" => {
             let pos = positional(&rest);
             let (Some(a), Some(b)) = (pos.first(), pos.get(1)) else { return Err("`gap` needs two parts: gap(lid, box, pose: \"…\")".into()) };
-            let ((pa, fa), (pb, fb)) = (cx.ev.measure_target(a)?, cx.ev.measure_target(b)?);
+            let ((pa, fa), (pb, fb)) = (cx.ev.gap_target(a)?, cx.ev.gap_target(b)?);
             let (qa, qb) = (posed_part(cx, pa, &values), posed_part(cx, pb, &values));
-            (crate::checks::gap_of(qa.as_ref().unwrap_or(pa), fa.as_deref(), qb.as_ref().unwrap_or(pb), fb.as_deref())?, String::new())
+            let (d, at) = crate::checks::gap_of(qa.as_ref().unwrap_or(pa), fa.as_deref(), qb.as_ref().unwrap_or(pb), fb.as_deref())?;
+            (d, format!(" at the closest, near {},", crate::checks::pt(at)))
         }
         "clearance" => crate::seat::clearance_with(cx.ev, &rest, &|p| posed_part(cx, p, &values))?,
         _ => {

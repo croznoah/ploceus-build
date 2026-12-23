@@ -7,13 +7,20 @@
 //! it bites into (the first part along the hole's axis beyond its own). Parts fixed in the
 //! world (`fixed` reference parts: a desk, a wall) stay to the end. The order to assemble is
 //! the reverse; at a step where nothing can come out, what is stuck and why is the answer.
+//!
+//! Some parts only come out together: a shaft with the gears on it, between the walls of a box.
+//! When no part comes straight out by itself, the smallest set that does as one piece is taken:
+//! a part, whatever it runs into along a direction, whatever those run into, and so on, with all
+//! that a screw holds to any of them ([`Pairs`]). Such a set is put together first, so it must
+//! come apart by itself in turn.
 
 use ploceus_geom::math::Math;
-use crate::plan::{Solid, dir_word, plan};
+use crate::plan::{Solid, dir_word, plan, slides_out};
 use crate::{Ev, PartModel};
 use ploceus_geom::{Frame, Vec3};
 use ploceus_lang::ast::{Arg, ExprKind};
 use ploceus_lang::units::trim;
+use std::collections::HashMap;
 use std::time::Instant;
 
 fn r1(x: f64) -> f64 {
@@ -83,6 +90,256 @@ fn bites(ev: &Ev, own: usize, fr: &Frame, d: f64) -> Option<usize> {
 enum Step {
     Part { i: usize, how: String },
     Screws { g: usize, driver: String },
+    /// Parts put together first: all of them, those it starts from, how the rest go on (as taken off), and
+    /// the direction the whole comes out along.
+    Group { set: Vec<usize>, start: Vec<usize>, steps: Vec<Step>, out: Vec3 },
+}
+
+/// Which part runs into which, slid straight along each direction, each asked once.
+struct Pairs {
+    dirs: Vec<Vec3>,
+    known: HashMap<(usize, usize, usize), bool>,
+    rays: u64,
+}
+
+impl Pairs {
+    fn new(parts: &[usize], solids: &[Option<Solid>]) -> Pairs {
+        let mut dirs = vec![Vec3::Z, -Vec3::Z, Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y];
+        for (_, a) in parts.iter().filter_map(|&i| solids[i].as_ref()).flat_map(|s| s.axes.iter()) {
+            if let Some(a) = a.try_normalized() {
+                for d in [a, -a] {
+                    if dirs.len() < 14 && !dirs.iter().any(|x| x.dot(d) > 1.0 - 1e-6) {
+                        dirs.push(d);
+                    }
+                }
+            }
+        }
+        Pairs { dirs, known: HashMap::new(), rays: 0 }
+    }
+
+    /// Ask which of `others` part `a` runs into along direction `k`, on all cores, in order.
+    /// False: there is no budget left to ask.
+    fn ask(&mut self, a: usize, k: usize, others: &[usize], solids: &[Option<Solid>], most: u64) -> bool {
+        let ask: Vec<usize> = others.iter().copied().filter(|b| *b != a && !self.known.contains_key(&(a, *b, k))).collect();
+        if ask.is_empty() {
+            return true;
+        }
+        if self.rays > most {
+            return false;
+        }
+        let d = self.dirs[k];
+        let found = ploceus_kernel::par::map(&ask, |&b| match (&solids[a], &solids[b]) {
+            (Some(x), Some(y)) => slides_out(x, y, d),
+            _ => (true, 0),
+        });
+        for (&b, (free, rays)) in ask.iter().zip(found) {
+            self.known.insert((a, b, k), !free);
+            self.rays += rays;
+        }
+        true
+    }
+
+    /// The part the others of a set are put on: the one in their way the most (the shaft its
+    /// wheels are on), then the largest.
+    fn middle(&mut self, ev: &Ev, set: &[usize], solids: &[Option<Solid>], most: u64) -> Option<usize> {
+        for &a in set {
+            for k in 0..self.dirs.len() {
+                if !self.ask(a, k, set, solids, most) {
+                    return largest(ev, set);
+                }
+            }
+        }
+        let held = |a: usize| set.iter().filter(|&&b| b != a).map(|&b| (0..self.dirs.len()).filter(|&k| self.known[&(b, a, k)]).count()).sum::<usize>();
+        let top = set.iter().map(|&a| held(a)).max()?;
+        largest(ev, &set.iter().copied().filter(|&a| held(a) == top).collect::<Vec<_>>())
+    }
+
+    /// The least set of `left` with `i` in it that comes out along direction `k` as one piece:
+    /// none when it takes a part that stays.
+    fn set(&mut self, i: usize, k: usize, left: &[usize], stays: &dyn Fn(usize) -> bool, tied: &[Vec<usize>], solids: &[Option<Solid>], most: u64) -> Option<Vec<usize>> {
+        let mut set = vec![i];
+        let mut at = 0;
+        while at < set.len() {
+            let a = set[at];
+            at += 1;
+            let with: Vec<usize> = tied.iter().filter(|t| t.contains(&a)).flatten().copied().collect();
+            if !self.ask(a, k, left, solids, most) {
+                return None;
+            }
+            for b in left.iter().copied().filter(|&b| b != a && self.known[&(a, b, k)]).chain(with) {
+                if stays(b) {
+                    return None;
+                }
+                if !set.contains(&b) {
+                    set.push(b);
+                }
+            }
+        }
+        set.sort_unstable();
+        Some(set)
+    }
+}
+
+/// What taking a set of parts apart needs to know, and what it has spent.
+struct Work<'a> {
+    ev: &'a Ev,
+    solids: &'a [Option<Solid>],
+    screws: &'a [Screws],
+    fixed: &'a [usize],
+    budget: f64,
+    per_part: f64,
+    /// The budget is counted in the planner's work (rays cast), not the clock, so the verdict
+    /// does not change with how busy the machine is.
+    spent_ms: f64,
+    pairs: Pairs,
+    /// What asking for sets of parts may take (rays): as much again as for single parts.
+    most: u64,
+}
+
+/// The steps apart, and the parts left at the end; or the parts that are stuck, why, and whether
+/// the budget ran out on them.
+type Apart = Result<(Vec<Step>, Vec<usize>), (Vec<usize>, String, bool)>;
+
+impl Work<'_> {
+    /// Take `left` apart down to `first` (and what is fixed).
+    fn apart(&mut self, mut left: Vec<usize>, mut screws_left: Vec<usize>, first: Option<usize>) -> Apart {
+        let (ev, screws) = (self.ev, self.screws);
+        let mut out: Vec<Step> = Vec::new();
+        loop {
+            let stays = |i: usize| self.fixed.contains(&i) || Some(i) == first;
+            let movable: Vec<usize> = left.iter().copied().filter(|&i| !stays(i)).collect();
+            let solids = self.solids;
+            let present: Vec<&Solid> = left.iter().filter_map(|&i| solids[i].as_ref()).collect();
+            // Screws out first: those the driver can reach.
+            if let Some(k) = screws_left.iter().position(|&g| screws[g].frames.iter().all(|fr| driver_blocked(fr, screws[g].d, &present).is_none())) {
+                let g = screws_left.remove(k);
+                let fr = screws[g].frames[0];
+                out.push(Step::Screws { g, driver: format!("driver from {}, clear for {} mm", dir_word(fr.z), trim(REACH)) });
+                continue;
+            }
+            let base_only = movable.is_empty() || left.len() == 1;
+            if base_only {
+                break;
+            }
+            // A part no screw left holds, that comes out past the rest. Smaller parts first.
+            // Try parts that come straight out (depth 0, slides only) before running multi-step
+            // searches with turns on a part currently blocked by another part that lifts right off.
+            let mut order = movable.clone();
+            order.sort_by(|&a, &b| ev.parts[a].mass_props().map_or(0.0, |m| m.volume).total_cmp(&ev.parts[b].mass_props().map_or(0.0, |m| m.volume)));
+            let mut removed = None;
+            let mut reasons: Vec<String> = Vec::new();
+            let mut unheld: Vec<usize> = Vec::new();
+            for &i in &order {
+                if let Some(&g) = screws_left.iter().find(|&&g| screws[g].part == i || screws[g].into.contains(&i)) {
+                    let s = &screws[g];
+                    let blocker = s.frames.iter().find_map(|fr| driver_blocked(fr, s.d, &present));
+                    reasons.push(format!(
+                        "`{}` is held by the {} screws through `{}.{}`{}",
+                        ev.parts[i].name,
+                        s.size,
+                        ev.parts[s.part].name,
+                        s.feature,
+                        blocker.map(|(b, t)| format!(", and `{b}` blocks the driver {} mm above them", trim(r1(t)))).unwrap_or_default()
+                    ));
+                    continue;
+                }
+                if self.solids[i].is_some() {
+                    unheld.push(i);
+                }
+            }
+            // Pass 1: fast straight-out check (depth 0, no turns).
+            for &i in &unheld {
+                if self.spent_ms > self.budget {
+                    break;
+                }
+                let Some(m) = solids[i].as_ref() else { continue };
+                let obs: Vec<&Solid> = left.iter().filter(|&&j| j != i).filter_map(|&j| solids[j].as_ref()).collect();
+                let p = crate::plan::plan_straight(m, &obs, self.per_part * 0.2);
+                self.spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
+                if let Some(w) = p.way_in() {
+                    removed = Some((i, w));
+                    break;
+                }
+            }
+            // Parts that come straight out only together, as one piece.
+            if removed.is_none()
+                && let Some((set, step)) = self.group(&left, &screws_left, &movable, &stays)
+            {
+                left.retain(|j| !set.contains(j));
+                screws_left.retain(|&g| !set.contains(&screws[g].part));
+                out.push(step);
+                continue;
+            }
+            // Pass 2: full multi-step planner with turns only when no unheld part comes straight out.
+            if removed.is_none() {
+                for &i in &unheld {
+                    if self.spent_ms > self.budget {
+                        break;
+                    }
+                    let Some(m) = solids[i].as_ref() else { continue };
+                    let obs: Vec<&Solid> = left.iter().filter(|&&j| j != i).filter_map(|&j| solids[j].as_ref()).collect();
+                    let p = plan(m, &obs, 3, self.per_part);
+                    self.spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
+                    match p.way_in() {
+                        Some(w) => {
+                            removed = Some((i, w));
+                            break;
+                        }
+                        None => reasons.push(format!("`{}` finds no way out past the rest{}", ev.parts[i].name, if p.out_of_time { " within its share of the budget" } else { "" })),
+                    }
+                }
+            }
+            match removed {
+                Some((i, how)) => {
+                    left.retain(|&j| j != i);
+                    out.push(Step::Part { i, how });
+                }
+                None => {
+                    let over = self.spent_ms > self.budget || self.pairs.rays > self.most;
+                    return Err((left, format!("{}{}", reasons.join("; "), if over { " (the time budget ran out: try `budget: 8 s`)" } else { "" }), over));
+                }
+            }
+        }
+        Ok((out, left))
+    }
+
+    /// The smallest set of two or more parts that comes straight out as one piece and then comes
+    /// apart by itself.
+    fn group(&mut self, left: &[usize], screws_left: &[usize], movable: &[usize], stays: &dyn Fn(usize) -> bool) -> Option<(Vec<usize>, Step)> {
+        let screws = self.screws;
+        let tied: Vec<Vec<usize>> = screws_left.iter().map(|&g| std::iter::once(screws[g].part).chain(screws[g].into.iter().copied()).collect()).collect();
+        let mut sets: Vec<(Vec<usize>, usize)> = Vec::new();
+        for &i in movable {
+            for k in 0..self.pairs.dirs.len() {
+                if let Some(s) = self.pairs.set(i, k, left, stays, &tied, self.solids, self.most)
+                    && s.len() > 1
+                    && s.len() < left.len()
+                    && !sets.iter().any(|x| x.0 == s)
+                {
+                    sets.push((s, k));
+                }
+            }
+        }
+        sets.sort_by_key(|s| s.0.len());
+        for (set, k) in sets.into_iter().take(6) {
+            let inside: Vec<usize> = screws_left.iter().copied().filter(|&g| set.contains(&screws[g].part)).collect();
+            let start = self.pairs.middle(self.ev, &set, self.solids, self.most);
+            if let Ok((steps, start)) = self.apart(set.clone(), inside, start) {
+                let out = self.pairs.dirs[k];
+                return Some((set.clone(), Step::Group { set, start, steps, out }));
+            }
+        }
+        None
+    }
+}
+
+/// The part a set of parts is put together from: its largest made part (the box, not the board
+/// that goes in it).
+fn largest(ev: &Ev, of: &[usize]) -> Option<usize> {
+    let vol = |i: usize| ev.parts[i].mass_props().map_or(0.0, |m| m.volume);
+    let made: Vec<usize> = of.iter().copied().filter(|&i| !ev.parts[i].reference).collect();
+    let pool = if made.is_empty() { of } else { &made };
+    pool.iter().copied().max_by(|&a, &b| vol(a).total_cmp(&vol(b)))
 }
 
 /// `check assembly_order()`: an order the parts and screws go in. `first: base` names the
@@ -133,134 +390,51 @@ pub(crate) fn check_order(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, String
     };
     let own: Vec<bool> = screws.iter().map(|g| !carried(g)).collect();
     let fixed: Vec<usize> = parts.iter().copied().filter(|&i| ev.parts[i].fixed).collect();
-    // The part it starts from: the one named, else the largest made part (the box, not the
-    // board that goes in it).
-    let vol = |i: usize| ev.parts[i].mass_props().map_or(0.0, |m| m.volume);
-    let first = first.or_else(|| {
-        if !fixed.is_empty() {
-            return None;
-        }
-        let made: Vec<usize> = parts.iter().copied().filter(|&i| !ev.parts[i].reference).collect();
-        let pool = if made.is_empty() { &parts } else { &made };
-        pool.iter().copied().max_by(|&a, &b| vol(a).total_cmp(&vol(b)))
-    });
-    let mut left: Vec<usize> = parts.clone();
-    let mut screws_left: Vec<usize> = (0..screws.len()).filter(|&g| own[g] && !screws[g].into.is_empty()).collect();
-    let mut out: Vec<Step> = Vec::new();
-    let mut stuck: Option<String> = None;
+    // The part it starts from: the one named, else the largest made part.
+    let first = first.or_else(|| if fixed.is_empty() { largest(ev, &parts) } else { None });
+    let screws_left: Vec<usize> = (0..screws.len()).filter(|&g| own[g] && !screws[g].into.is_empty()).collect();
     let per_part = (budget / parts.len() as f64).clamp(150.0, 1200.0);
-    // The budget is counted in the planner's work (rays cast), not the clock, so the verdict
-    // does not change with how busy the machine is.
-    let mut spent_ms = 0.0f64;
-    loop {
-        let movable: Vec<usize> = left.iter().copied().filter(|i| !fixed.contains(i) && Some(*i) != first).collect();
-        let present: Vec<&Solid> = left.iter().filter_map(|&i| solids[i].as_ref()).collect();
-        // Screws out first: those the driver can reach.
-        if let Some(k) = screws_left.iter().position(|&g| screws[g].frames.iter().all(|fr| driver_blocked(fr, screws[g].d, &present).is_none())) {
-            let g = screws_left.remove(k);
-            let fr = screws[g].frames[0];
-            out.push(Step::Screws { g, driver: format!("driver from {}, clear for {} mm", dir_word(fr.z), trim(REACH)) });
-            continue;
-        }
-        let base_only = movable.is_empty() || left.len() == 1;
-        if base_only {
-            break;
-        }
-        // A part no screw left holds, that comes out past the rest. Smaller parts first.
-        // Try parts that come straight out (depth 0, slides only) before running multi-step
-        // searches with turns on a part currently blocked by another part that lifts right off.
-        let mut order = movable.clone();
-        order.sort_by(|&a, &b| ev.parts[a].mass_props().map_or(0.0, |m| m.volume).total_cmp(&ev.parts[b].mass_props().map_or(0.0, |m| m.volume)));
-        let mut removed = None;
-        let mut reasons: Vec<String> = Vec::new();
-        let mut unheld: Vec<usize> = Vec::new();
-        for &i in &order {
-            if let Some(&g) = screws_left.iter().find(|&&g| screws[g].part == i || screws[g].into.contains(&i)) {
-                let s = &screws[g];
-                let blocker = s.frames.iter().find_map(|fr| driver_blocked(fr, s.d, &present));
-                reasons.push(format!(
-                    "`{}` is held by the {} screws through `{}.{}`{}",
-                    ev.parts[i].name,
-                    s.size,
-                    ev.parts[s.part].name,
-                    s.feature,
-                    blocker.map(|(b, t)| format!(", and `{b}` blocks the driver {} mm above them", trim(r1(t)))).unwrap_or_default()
-                ));
-                continue;
-            }
-            if solids[i].is_some() {
-                unheld.push(i);
-            }
-        }
-        // Pass 1: fast straight-out check (depth 0, no turns).
-        for &i in &unheld {
-            if spent_ms > budget {
-                break;
-            }
-            let Some(m) = solids[i].as_ref() else { continue };
-            let obs: Vec<&Solid> = left.iter().filter(|&&j| j != i).filter_map(|&j| solids[j].as_ref()).collect();
-            let p = crate::plan::plan_straight(m, &obs, per_part * 0.2);
-            spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
-            if let Some(w) = p.way_in() {
-                removed = Some((i, w));
-                break;
-            }
-        }
-        // Pass 2: full multi-step planner with turns only when no unheld part comes straight out.
-        if removed.is_none() {
-            for &i in &unheld {
-                if spent_ms > budget {
-                    break;
-                }
-                let Some(m) = solids[i].as_ref() else { continue };
-                let obs: Vec<&Solid> = left.iter().filter(|&&j| j != i).filter_map(|&j| solids[j].as_ref()).collect();
-                let p = plan(m, &obs, 3, per_part);
-                spent_ms += p.rays as f64 / crate::plan::RAYS_PER_MS;
-                match p.way_in() {
-                    Some(w) => {
-                        removed = Some((i, w));
-                        break;
-                    }
-                    None => reasons.push(format!("`{}` finds no way out past the rest{}", ev.parts[i].name, if p.out_of_time { " within its share of the budget" } else { "" })),
-                }
-            }
-        }
-        match removed {
-            Some((i, how)) => {
-                left.retain(|&j| j != i);
-                out.push(Step::Part { i, how });
-            }
-            None => {
-                let over = spent_ms > budget;
-                stuck = Some(format!("{}{}", reasons.join("; "), if over { " (the time budget ran out: try `budget: 8 s`)" } else { "" }));
-                break;
-            }
-        }
-    }
+    let mut work = Work { ev, solids: &solids, screws: &screws, fixed: &fixed, budget, per_part, spent_ms: 0.0, pairs: Pairs::new(&parts, &solids), most: (budget * crate::plan::RAYS_PER_MS) as u64 };
+    let done = work.apart(parts.clone(), screws_left, first);
     let ms = t0.elapsed().as_secs_f64() * 1e3;
     let name = |i: usize| ev.parts[i].name.clone();
-    if let Some(why) = stuck {
-        let left_names: Vec<String> = left.iter().map(|&i| format!("`{}`", name(i))).collect();
-        let over = why.contains("time budget");
-        let detail = format!("{} cannot be put together in any order found ({} ms): {why}. Open a way in for one of them, or change which part holds which", left_names.join(", "), ms.round());
-        return Ok((if over { None } else { Some(false) }, detail));
-    }
+    let (out, left) = match done {
+        Ok(d) => d,
+        Err((left, why, over)) => {
+            let left_names: Vec<String> = left.iter().map(|&i| format!("`{}`", name(i))).collect();
+            let detail = format!("{} cannot be put together in any order found, by themselves or some of them first as one piece ({} ms): {why}. Open a way in for one of them, or change which part holds which", left_names.join(", "), ms.round());
+            return Ok((if over { None } else { Some(false) }, detail));
+        }
+    };
     // Assembly is the reverse of taking it apart.
-    let mut steps: Vec<String> = Vec::new();
-    let mut bases: Vec<String> = left.iter().map(|&i| format!("`{}`", name(i))).collect();
-    bases.sort();
-    steps.push(format!("1. start with {}", bases.join(" and ")));
+    let mut steps: Vec<String> = vec![format!("1. start with {}", names(ev, &left, " and "))];
     for (k, s) in out.iter().rev().enumerate() {
-        let n = k + 2;
-        steps.push(match s {
-            Step::Part { i, how } => format!("{n}. `{}`: {how}", name(*i)),
-            Step::Screws { g, driver } => {
-                let s = &screws[*g];
-                format!("{n}. {} x {} through `{}.{}` into `{}` ({driver})", s.frames.len(), s.size, name(s.part), s.feature, s.into.iter().map(|&j| name(j)).collect::<Vec<_>>().join("`, `"))
-            }
-        });
+        steps.push(format!("{}. {}", k + 2, told(ev, &screws, s)));
     }
     let unheld = screws.iter().zip(&own).filter(|(s, o)| **o && s.into.is_empty()).count();
     let tail = if unheld > 0 { format!("; {unheld} screw hole group{} bite into nothing modelled, so not in the order", if unheld == 1 { "" } else { "s" }) } else { String::new() };
     Ok((Some(true), format!("{} ({} ms{tail})", steps.join("; "), ms.round())))
+}
+
+fn names(ev: &Ev, of: &[usize], between: &str) -> String {
+    let mut n: Vec<String> = of.iter().map(|&i| format!("`{}`", ev.parts[i].name)).collect();
+    n.sort();
+    n.join(between)
+}
+
+/// One step, in words.
+fn told(ev: &Ev, screws: &[Screws], s: &Step) -> String {
+    let name = |i: usize| ev.parts[i].name.clone();
+    match s {
+        Step::Part { i, how } => format!("`{}`: {how}", name(*i)),
+        Step::Screws { g, driver } => {
+            let s = &screws[*g];
+            format!("{} x {} through `{}.{}` into `{}` ({driver})", s.frames.len(), s.size, name(s.part), s.feature, s.into.iter().map(|&j| name(j)).collect::<Vec<_>>().join("`, `"))
+        }
+        Step::Group { set, start, steps, out } => {
+            let rest: Vec<usize> = set.iter().copied().filter(|i| !start.contains(i)).collect();
+            let on: Vec<String> = std::iter::once(format!("start with {}", names(ev, start, " and "))).chain(steps.iter().rev().map(|s| told(ev, screws, s))).collect();
+            format!("{} with {} on it, as one piece: in from {}; put together before that: ({})", names(ev, start, " and "), names(ev, &rest, ", "), dir_word(*out), on.join(", then "))
+        }
+    }
 }

@@ -53,3 +53,10 @@ fn notes_inside_the_parts_are_not_requirements() {
     assert_eq!(codes(&m), ["W0599"]);
     assert_eq!(&src[m.diags[0].span.start as usize..m.diags[0].span.end as usize], "// a present for my sister");
 }
+
+/// A shaft's `tail` and a crank's `nose` are not a figure's.
+#[test]
+fn a_shaft_with_a_tail_is_no_figure() {
+    let m = ploceus_eval::evaluate("part screw {\n  shaft = cylinder(d: 10, h: 40)\n  tail = add cylinder(d: 8, h: 10) at {z: 40}\n  nose = add cylinder(d: 8, h: 10) at {z: -10}\n}\n");
+    assert!(!codes(&m).contains(&"W0599"), "{:?}", m.diags);
+}

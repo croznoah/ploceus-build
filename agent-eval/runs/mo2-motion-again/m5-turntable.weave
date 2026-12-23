@@ -1,0 +1,126 @@
+design turntable "Hand-cranked photo turntable: worm drive, 120 mm platform"
+
+param teeth    = 36 in 24..40      // one start worm: crank turns per platform turn
+param mod      = 1.5 in 1.25..1.75
+param worm_d   = 16 in 14..18      // worm pitch diameter
+param plat_d   = 120 in 100..160
+param axis_z   = 40 in 38..50      // worm axis height, leaves finger room under the crank
+printer { nozzle: 0.4, layer: 0.2 }
+param play     = 0.25 in 0.15..0.4 // running clearance per side
+
+let lead_ang = atan(mod / worm_d)
+let cd     = worm_d / 2 + mod * teeth / 2
+let wy     = -cd
+let wh     = 10                    // wheel thickness
+let w_bot  = axis_z - wh / 2
+let w_top  = axis_z + wh / 2
+let case_z = axis_z + 15
+let plat_z = case_z + 2
+let brg_top = w_bot - 1
+
+// ---------- Fixed ----------
+part base material PETG fixed color "#3b4350" {
+  drum   = cylinder(d: plat_d - 6, h: case_z)
+  room   = cut cylinder(d: plat_d - 12, h: case_z) at {x: 0, y: 0, z: 4}
+  tower  = add cylinder(d: 40, h: brg_top - 3) at {x: 0, y: 0, z: 3}
+  house  = add rounded_box(33, 37, h: case_z, r: 4) at {x: 42.5, y: wy, z: 0}
+  post   = add box(12, 20, h: axis_z + 9) at {x: -23.3, y: wy, z: 0}
+  bore   = cut cylinder(d: 28, h: 60) at {x: 0, y: 0, z: -1}
+  seat_t = cut cylinder(d: 32.1, h: 20) at {x: 0, y: 0, z: brg_top - 7}
+  seat_b = cut cylinder(d: 32.1, h: 13) at {x: 0, y: 0, z: -1}
+  tunnel = cut cylinder(d: 19.8, h: 50) at {x: 20, y: wy, z: axis_z} along +x
+  blind  = cut cylinder(d: 12 + 2*play, h: 9) at {x: -26, y: wy, z: axis_z} along +x
+  pilots = cut hole(M3 tap, depth: 12) on house.side(+x) at [{y: wy - 11.5, z: axis_z - 9.5}, {y: wy + 11.5, z: axis_z - 9.5}, {y: wy - 11.5, z: axis_z + 9.5}, {y: wy + 11.5, z: axis_z + 9.5}]
+  lip    = chamfer drum.top.edges 0.8
+  feet   = cut cylinder(d: 12.5, h: 1) on drum.bottom at [{x: 50, y: wy - 8}, {x: 36, y: 38}, {x: -38, y: 36}, {x: -38, y: -36}]
+}
+
+part bushing material PETG print: +x fixed color "#e08a3c" {
+  flange = rounded_box(33, 29, h: 3, r: 4) at {x: 59, y: wy, z: axis_z} along +x
+  sleeve = add cylinder(d: 19.5, h: 41.85) at {x: 17.15, y: wy, z: axis_z} along +x
+  run    = cut cylinder(d: 10 + 2*play, h: 60) at {x: 10, y: wy, z: axis_z} along +x
+  screws = cut hole(M3 countersunk) on flange.top at [{y: wy - 11.5, z: axis_z - 9.5}, {y: wy + 11.5, z: axis_z - 9.5}, {y: wy - 11.5, z: axis_z + 9.5}, {y: wy + 11.5, z: axis_z + 9.5}] through
+}
+
+part bearing_top reference { body = std.ball_bearing("6804") at {x: 0, y: 0, z: brg_top - 7} }
+part bearing_low reference { body = std.ball_bearing("6804") at {x: 0, y: 0, z: 5} }
+
+// ---------- Platform side ----------
+part wheel material PETG print: flipped color "#e08a3c" {
+  g      = gear(teeth: teeth, module: mod * cos(lead_ang), h: wh, helix: lead_ang, backlash: 0.2, chamfer: 0.4) at {x: 0, y: 0, z: w_top} along -z spin 4.72
+  collar = add cylinder(d: 23.5, h: 1) at {x: 0, y: 0, z: brg_top}
+  stem   = add cylinder(d: 19.95, h: brg_top - 5.5) at {x: 0, y: 0, z: 5.5}
+  centre = cut cylinder(d: 10, h: 3) at {x: 0, y: 0, z: w_top - 2.5}
+  screws = cut hole(M3 countersunk) on g.top at circle(4, d: 37) through
+  pull   = cut hole(M4 tap, depth: 16) on stem.bottom
+  lead   = chamfer edges(stem.bottom, stem) 0.6
+}
+
+part platform material PETG print: flipped color "#f2f2ee" {
+  disc   = cylinder(d: plat_d, h: 6) at {x: 0, y: 0, z: plat_z}
+  hub    = add cylinder(d: 50, h: plat_z - w_top) at {x: 0, y: 0, z: w_top}
+  spigot = add cylinder(d: 9.8, h: 2) at {x: 0, y: 0, z: w_top - 2}
+  pilots = cut hole(M3 tap, depth: 8) on hub.bottom at circle(4, d: 37)
+  rim    = chamfer disc.top.edges 1
+}
+
+part cap material PETG color "#e08a3c" {
+  disc  = cylinder(d: 23.5, h: 4) at {x: 0, y: 0, z: 1}
+  screw = cut hole(M4 countersunk) on disc.bottom through
+}
+
+// ---------- Crank side ----------
+part screw material PETG print: -y color "#e08a3c" {
+  thread = worm(module: mod, d: worm_d, l: 28) at {x: -14, y: wy, z: axis_z} along +x
+  journal = add cylinder(d: 12, h: 11.85) at {x: -25.85, y: wy, z: axis_z} along +x
+  thrust = add cylinder(d: 19, h: 3) at {x: 14, y: wy, z: axis_z} along +x
+  shaft  = add cylinder(d: 10, h: 45.7) at {x: 17, y: wy, z: axis_z} along +x
+  drive  = add cylinder(d: 9, h: 11.3) at {x: 62.7, y: wy, z: axis_z} along +x
+  flat   = cut box(x: 11.3, y: 4, z: 12) at {x: 68.35, y: wy + 5, z: axis_z - 6}
+  bed    = cut box(x: 40, y: 2, z: 12) at {x: 0, y: wy - worm_d/2 - mod - 0.5, z: axis_z - 6}   // 0.5 mm flat on the crests to lie on the bed
+  pull   = cut hole(M3 tap, depth: 14) on drive.top
+}
+
+part crank material PETG print: -x color "#3b4350" {
+  hub    = cylinder(d: 20, h: 14.5) at {x: 63, y: wy, z: axis_z} along +x
+  arm    = add box(x: 6, y: 12, z: 24) at {x: 66, y: wy, z: axis_z - 24}
+  tip    = add cylinder(d: 16, h: 6) at {x: 63, y: wy, z: axis_z - 24} along +x
+  grip   = add cylinder(d: 12, h: 28) at {x: 69, y: wy, z: axis_z - 24} along +x
+  bore   = cut cylinder(d: 9.7, h: 11.3) at {x: 63, y: wy, z: axis_z} along +x
+  key    = add box(x: 11.3, y: 3, z: 10) at {x: 68.65, y: wy + 4.85, z: axis_z - 5}   // D flat drives the shaft
+  bolt   = cut hole(M3 clearance) on hub.top through
+  soft   = fillet grip.top.edges 2
+}
+assembly {
+  screw hinge +x at {x: 0, y: wy, z: axis_z} continuous "turn the crank"
+  crank with screw
+  wheel gear screw
+  platform with wheel
+  cap with wheel
+}
+check meshes(screw.thread, wheel.g)
+check gap(platform, base) >= 1.5
+check single_solid(base)
+check single_solid(platform)
+check min_wall(base) >= 1.6
+
+hardware 6804 ball bearing x1 at base.seat_t
+hardware 6804 ball bearing x1 at base.seat_b
+hardware M3x16 countersunk x4 at wheel.screws "wheel to platform, fitted before the wheel goes in the base"
+hardware M3x12 countersunk x4 at bushing.screws "worm bushing"
+hardware M4x16 countersunk x1 at cap.screw "clamps both bearings"
+hardware M3x12 socket x1 at crank.bolt "crank"
+
+// Assumed loads: 3 kg subject on the platform, a 20 N push on the crank grip
+fixed platform.hub.bottom
+load 3 kg on platform.disc.top
+check safety_factor(platform) >= 2
+check deflection(platform) <= 0.3 mm
+fixed crank.bore.side
+load 20 N on crank.grip.side toward -z
+check safety_factor(crank, fine: true) >= 2
+
+// The worm prints lying down with slicer supports: standing up, its thread flanks would droop
+accept W0750 screw "printed lying on supports, so the thread flanks come out clean"
+accept W0751 screw "printed lying on supports, so the thread flanks come out clean"
+accept W0754 screw "supports and a brim hold it down"

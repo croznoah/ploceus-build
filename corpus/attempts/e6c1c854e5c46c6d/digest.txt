@@ -1,0 +1,56 @@
+Command exited with non-zero status 1
+22.85s 421580KB
+built in 22745 ms, 19 parts, 2 errors, 33 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  (13 more features built; --detail tub lists them)
+  (13 more features built; --detail lid lists them)
+  (5 more features built; --detail crank lists them)
+  (7 more features built; --detail handle lists them)
+  (7 more features built; --detail spine lists them)
+  (7 more features built; --detail front_axle lists them)
+  (7 more features built; --detail rear_axle lists them)
+error[E0205] feature `screws` has the same name as a `param` or `let` of the design
+error[E0520] lid.soft: a fillet of 2 mm does not fit on the edge between shell.top and wells.side[1]: shell.top is only 1.13 mm wide there
+warning[W0527] crank_disc.screw: only 0.85 mm of material is left around screw hole `screw` (to the part's edge or another hole), near (0, 3.6, 6)
+warning[W0751] tub: `tub` lying on its -z side needs support under 361.9 mm²: `bossr.side[1]` overhangs at 89 deg from upright (45 prints), 48.7 mm² at [x 47.1..54.4, y -34.5..-28, z 48..49.8]; `bossr.side[2]` overhangs at 89 deg from upright (45 prints), 48.7 mm² at [x -54.9..-47.6, y -34.5..-28, z 48..49.8]; `bossl.side[1]` overhangs at 89 deg from upright (45 prints), 48.7 mm² at [x 47.1..54.4,
+warning[W0755] lid: the sharp bottom edge of `lid` on the bed (`shell.top`) flares out about 0.2 mm in the first layer (elephant foot), and `crank` is 0.2 mm beside it at (4.7, -2.1, 110): the flare closes the gap there, so the fit binds (`shell.top` faces +z)
+warning[W0599] the design is a figure (`lid.eyes`, `lid.pupils`, `lid.mouth`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0751] crank: `crank` lying on its -z side needs support under 231.2 mm²: `hub.bottom` a flat underside sticking out 1.6 mm over nothing, 138 mm² at [x -14.5..14.5, y -14.5..14.5, z 90.5]; `gear.tip` overhangs at 49 deg from upright (45 prints), 93.2 mm² at [x -15.8..15.8, y -15.6..15.6, z 86.3..90.5] (`hub.bottom` faces -z)
+warning[W0755] crank: the sharp bottom edge of `crank` on the bed (`gear.top`) flares out about 0.2 mm in the first layer (elephant foot), and `spine` is 0.08 mm beside it at (-9.8, -0.6, 86.3): the flare closes the gap there, so the fit binds (`gear.top` faces -z)
+warning[W0755] handle: the sharp bottom edge of `handle` on the bed (`hub.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `crank` is 0.11 mm beside it at (3.6, -3.6, 110.3): the flare closes the gap there, so the fit binds (`hub.bottom` faces -z)
+warning[W0520] parts `crank` and `spine` overlap: 10.7 mm³ of both, within x -15.2..-11.9, y -5.6..5.6, z 88.8..91.6
+warning[W0751] spine: `spine` lying on its -x side needs support under 316.7 mm²: `rhub.bottom` a flat underside sticking out 1.5 mm over nothing, 126.3 mm² at [x -37.5, y … [more: --detail spine]
+warning[W0755] spine: the sharp bottom edge of `spine` on the bed (`rear.top`) flares out about 0.2 mm in the first layer (elephant foot), and `rear_axle` is 0 mm beside it at … [more: --detail spine]
+warning[W0520] parts `spine` and `front_axle` overlap: 49.5 mm³ of both, within x 36.1..41.7, y 9..15.2, z 71.4..82.6
+warning[W0751] front_axle: `front_axle` lying on its +y side needs support under 64.3 mm²: `shaft.top` a flat underside sticking out 2.1 mm over nothing, 32.8 mm² at [x 46..56, y … [more: --detail front_axle]
+warning[W0754] front_axle: `front_axle` lying on its +y side stands 62.6 mm tall on 40 mm² of bed: too small a foot to stay stuck down
+warning[W0755] front_axle: the sharp bottom edge of `front_axle` on the bed (`keyl.top`) flares out about 0.2 mm in the first layer (elephant foot), and `disc_fl` is 0.1 mm beside … [more: --detail front_axle]
+warning[W0520] parts `spine` and `rear_axle` overlap: 49.5 mm³ of both, within x -41.7..-36.1, y -15.2..-9, z 71.4..82.6
+warning[W0751] rear_axle: `rear_axle` lying on its -y side needs support under 64.3 mm²: `shaft.bottom` a flat underside sticking out 2.1 mm over nothing, 32.8 mm² at [x -56..-46, … [more: --detail rear_axle]
+warning[W0754] rear_axle: `rear_axle` lying on its -y side stands 62.6 mm tall on 40 mm² of bed: too small a foot to stay stuck down
+warning[W0755] rear_axle: the sharp bottom edge of `rear_axle` on the bed (`keyr.top`) flares out about 0.2 mm in the first layer (elephant foot), and `disc_rr` is 0.1 mm beside … [more: --detail rear_axle]
+warning[W0520] parts `front_axle` and `disc_fl` overlap: 9.8 mm³ of both, within x 47.6..54.4, y 28.3..31.3, z 73.6..74.1
+warning[W0755] disc_fl: the sharp bottom edge of `disc_fl` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `front_axle` is 0.11 mm … [more: --detail disc_fl]
+warning[W0520] parts `disc_fl` and `leg_fl` overlap: 6.752 mm³ of both, within x 49.342..52.658, y 34.8..40.8, z 72.5..73
+warning[W0755] leg_fl: the sharp bottom edge of `leg_fl` on the bed (`body.side(+y)`) flares out about 0.2 mm in the first layer (elephant foot), and `disc_fl` is 0.09 mm beside … [more: --detail leg_fl]
+warning[W0755] guide_fl: the sharp bottom edge of `guide_fl` on the bed (`body.flange.side(+y)`) flares out about 0.2 mm in the first layer (elephant foot), and `tub` is 0.23 mm … [more: --detail guide_fl]
+warning[W0755] disc_fr: the sharp bottom edge of `disc_fr` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `front_axle` is 0.11 mm … [more: --detail disc_fr]
+warning[W0755] leg_fr: the sharp bottom edge of `leg_fr` on the bed (`body.side(-y)`) flares out about 0.2 mm in the first layer (elephant foot), and `guide_fr` is 0.2 mm beside … [more: --detail leg_fr]
+warning[W0755] guide_fr: the sharp bottom edge of `guide_fr` on the bed (`body.flange.side(-y)`) flares out about 0.2 mm in the first layer (elephant foot), and `tub` is 0.2 mm … [more: --detail guide_fr]
+warning[W0520] parts `rear_axle` and `disc_rl` overlap: 9.8 mm³ of both, within x -54.4..-47.6, y 28.3..31.3, z 79.9..80.4
+warning[W0755] disc_rl: the sharp bottom edge of `disc_rl` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `rear_axle` is 0.11 mm beside … [more: --detail disc_rl]
+warning[W0755] leg_rl: the sharp bottom edge of `leg_rl` on the bed (`body.side(+y)`) flares out about 0.2 mm in the first layer (elephant foot), and `guide_rl` is 0.2 mm beside … [more: --detail leg_rl]
+part disc_fl (PLA): 27 x 12.8 x 27 mm (x 37.5..64.5, y 28.3..41.1, z 63.5..90.5), 3,386.6 mm³, 14 faces, 1 hole or loop through
+  body  crank_disc(reach: 6.8) at … along +y      +3,386.6 mm³  [x 37.5..64.5, y 28.3..41.1, z 63.5..90.5]
+
+part leg_fl (PLA): 18 x 28 x 79 mm (x 42..60, y 12.8..40.8, z 14..93), 10,732.9 mm³, 14 faces, 2 holes or loops through
+  body  leg(s: 1) at …     +10,732.9 mm³  [x 42..60, y 12.8..40.8, z 14..93]
+
+--
+part disc_fr (PLA): 27 x 12.8 x 27 mm (x 37.5..64.5, y -41.1..-28.3, z 63.5..90.5), 3,386.6 mm³, 14 faces, 1 hole or loop through
+  body  crank_disc(reach: 6.8) at … along -y spin 180      +3,386.6 mm³  [x 37.5..64.5, y -41.1..-28.3, z 63.5..90.5]
+
+part leg_fr (PLA): 18 x 28 x 79 mm (x 42..60, y -40.8..-12.8, z 0..79), 10,732.9 mm³, 14 faces, 2 holes or loops through
+  body  leg(s: -1) at …     +10,732.9 mm³  [x 42..60, y -40.8..-12.8, z 0..79]
+
+note[N0110] gaps between parts: `tub` touches `lid` in 4 places: [x -71..-56.2, y -28..28, z 77], [x -45.8..45.8, y -28..-5.2, z 77], [x -45.8..45.8, y … [more: --detail N0110]

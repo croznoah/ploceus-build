@@ -551,6 +551,8 @@ pub fn verify(model: &mut Model, src: &str, dir: Option<&Path>, budget: Duration
     // checks and simulations all run again), so when the build alone took longer than the
     // budget no trial can finish in it: say "not tried" at once instead of spending the budget
     // for nothing (and keeping threads busy into the next build).
+    crate::progress::finished(model);
+    let _doing = ploceus_kernel::times::doing(|| "trying out the fixes".into());
     let outcomes = if model.elapsed_ms > budget.as_secs_f64() * 1000.0 { vec![Outcome::NotTried; cands.len()] } else { trial(model, src, &cands, dir, budget) };
     // Marks to put into each fix text: (position, text), applied from the end.
     let mut marks: Vec<Vec<(usize, String)>> = vec![Vec::new(); model.diags.len()];

@@ -1,0 +1,19 @@
+ploceus: fine FEA of `leg_fr` in case lean (up to 20 s)...
+ploceus: fine FEA of `leg_fr` in case lean took 28 s (55,941 tetrahedra)
+ploceus: fine FEA of `disc_fr` in case lean (up to 20 s)...
+ploceus: fine FEA of `disc_fr` in case lean took 24.5 s (59,598 tetrahedra)
+ploceus: fine FEA of `handle` in case turn (up to 20 s)...
+ploceus: fine FEA of `handle` in case turn took 12.5 s (52,452 tetrahedra)
+Command exited with non-zero status 1
+72.07s 82.43s
+built in 71591 ms, 22 parts, 1 error, 1 warning (10 accepted); 2 of 9 checks FAILED, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(leg_fr, fine: true) >= 2  (safety_factor(leg_fr, fine: true) is 1.07 (against the layer bond: 28 MPa of tension across the layers, PLA holds 30 MPa; peak 34.1 MPa at (51.4, -40.4, 66.8)) in case lean [FEA: 55,941 quadratic tets, 28042 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel
+  FAIL  safety_factor(disc_fr, fine: true) >= 2  (safety_factor(disc_fr, fine: true) is 1.64 (against the layer bond: 18.3 MPa of tension across the layers, PLA holds 30 MPa; peak 21.5 MPa at (53, -28.9, 74.5)) in case lean [FEA: 59,598 quadratic tets, 24496 ms; fine FEA on request; it is not a clean beam, plate or pressure vess
+  skip  safety_factor(tub, fine: true) >= 2  (nothing loads `tub`: add what pushes on it and what holds it, `load 20 N at tub.<feature>.top toward -z` and `fixed tub.<feature>.<face>`)  [C0303]
+  pass  safety_factor(handle, fine: true) >= 2  (safety_factor(handle, fine: true) is 2.72 (against the layer bond: 11 MPa of tension across the layers, PLA holds 30 MPa; peak 14.1 MPa at (3.6, -2.6, 111.4)) in case turn [FEA: 52,452 quadratic tets, 12480 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel 
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+error[E0304] only a feature made several times can be indexed, like `posts[2]`; got face `pinr.side`
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 1 error, 1 warning; 2 of 9 checks FAILED; first error[E0304] posts[2]; all of them, with fixes, under `problems` above

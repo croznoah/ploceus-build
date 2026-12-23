@@ -1,0 +1,106 @@
+[
+ {
+  "id": "m1-flapping-bird",
+  "kind": "unseen-automaton",
+  "judge": true,
+  "steps": [
+   "A hand-cranked bird automaton for a shelf: turning the crank on the side of a small box makes the bird above it flap both wings and bob up and down. It should keep going for as long as you turn the crank."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "m2-wipers",
+  "kind": "unseen-linkage",
+  "judge": true,
+  "steps": [
+   "A tabletop demo of car windscreen wipers: a small motor pinion turns a big gear all day long, and a linkage from that gear swings two wiper arms side by side, together, about 80 degrees each. Everything sits on one flat base plate."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "m3-rack-door",
+  "kind": "unseen-rack",
+  "judge": true,
+  "steps": [
+   "A cat feeder hatch: a knob turns a pinion, the pinion slides a rack, and the rack opens a 60 x 60 mm sliding door in a frame. The door must stop fully open and fully closed, and the knob should not turn past that."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "m4-gripper",
+  "kind": "unseen-gripper",
+  "judge": true,
+  "steps": [
+   "A robot gripper for a 9 g micro servo: one servo horn gear opens and closes two fingers whose tips stay parallel to each other, from 0 to 50 mm apart."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "m5-turntable",
+  "kind": "unseen-worm",
+  "judge": true,
+  "steps": [
+   "A slow photo turntable: a hand crank turns a worm, the worm turns a wheel under a 120 mm round platform, and the platform turns round and round without wobbling. Say how many crank turns make one platform turn."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "m6-orrery",
+  "kind": "unseen-gears",
+  "judge": true,
+  "steps": [
+   "A little desk orrery: turning one knob carries the Earth round the Sun, spins the Moon round the Earth about 12 times for each of those trips, and carries Venus round faster than the Earth. All driven by gears you can see."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "m7-screw-jack",
+  "kind": "unseen-screw",
+  "judge": true,
+  "steps": [
+   "A lab lifting platform, scissor type: a screw with a knob at one end closes the scissor legs and raises an 80 x 80 mm platform from 50 to 100 mm. It has to hold 1 kg at any height."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ },
+ {
+  "id": "m8-walker",
+  "kind": "unseen-walker",
+  "judge": true,
+  "steps": [
+   "A crank-driven walking toy with four legs a side is too much, so make it two legs a side: one crank handle on top drives, through bevel gears, a shaft along the body that makes all four legs step, left and right out of step with each other."
+  ],
+  "checks": [
+   {
+    "what": "errors"
+   }
+  ]
+ }
+]

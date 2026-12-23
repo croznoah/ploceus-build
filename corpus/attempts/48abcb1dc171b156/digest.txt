@@ -1,0 +1,35 @@
+./ploceus-outlines/SKILL.md:16:- Coordinates can be expressions: `[cos(30) * 20, sin(30) * 20]` (trig functions take degrees; also `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `sqrt`, `abs`, `min`, `max`). For a curve from a formula write `[for i in 0..8: [i * 5, 3 * sin(i * 45)]]` (9 points: both ends included).
+./ploceus-params/SKILL.md:66:- Functions: `min(a, b)`, `max(a, b)`, `abs(x)`, `round_down(x)`, `round_up(x)` (to a whole number), `sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)`, `pi`.
+76:`printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only). Walls under two nozzle lines warn (W0530), lettering thinner than that (W0600) or under one layer (W0602) warns, a made part larger than the bed warns (W0620, as it lies when printed, `print: -y` included), `fits_bed(part)` uses its bed, and parts with no `material` are made of its material. Without it the digest's `printer:` note says what was assumed (0.4 mm, 0.2 mm, 220 x 220 x 250 mm, PLA). `infill: 15, walls: 2, filament: 1.75 mm` set the printed-mass estimate (the `material:` note, `check printed_mass(box) <= 20 g`).
+77-
+78-How each part prints is a `print:` note: the side on the bed (as modelled, `part box print: -y {`, or `print: auto` to have it picked for least support and a load path along the layers), and the faces that need support, bridges and islands there. With a `printer` block, or `print:` on the part, those are warnings (W0750–W0754) whose fix turns the part or reshapes the face; `check printable(box)` makes it a check. Fits: `cut hole(d: 8, fit: slide)` (press, snug, slide, loose) is cut larger for the nozzle, the way the hole lies as printed and the material's shrink; `clearance(slide)` is the gap a side for parts that slide together. Exports (`--3mf`, `--stl`) are in print pose, laid out on the bed. `ploceus docs printing` lists it all.
+79-
+80-## Variants
+81-
+82-`variant small { width: 40, wall: 1.6 }`: the design with those params changed (values may use the design's: `width: width * 2`). Every build builds and checks each variant with the design; the digest's `variants` block gives each one's sizes, its failed checks and the problems the design itself does not have. A name that is not a param, or a value outside its range, is an error on the variant's line.
+83-
+84-## Loads, supports and strength checks
+./ploceus-assembly/SKILL.md:103:- A bought motor (`std.…`, `reference`) stands still, its own shaft included: hinge the part on that shaft `continuous` about the shaft's axis. The shaft inside its bore is not reported as a collision.
+./ploceus-assembly/SKILL.md:125:- A pin in a slot (a scotch yoke, a leg on a guide) is a small part of its own: `roller hinge +y at {…} on crank` and `roller slide +x on yoke range [-12, 12]`. A slider-crank closes on a slide: `slider slide +y range [-20, 20]`
+./ploceus-assembly/SKILL.md:128:- `check cycle(crank)` and `check drive_torque(crank, case: …)` drive the whole loop. `check wear(crank, cycles: 100000, case: …) <= 0.2 mm` gives how deep each pin wears over that many cycles (joint forces over the cycle, the m
+./ploceus-assembly/SKILL.md:145:- Overlap 0.5 to 1 mm, counted from where the arm stands: clearance between the arm and the wall it rides over takes away from it. The arm needs room behind it to bend that far (nothing within `overlap` of its back).
+./ploceus-components/SKILL.md:31:- `add comp(…) on face at points`: stands on the face, one copy per point, like any shape.
+./ploceus-edges/SKILL.md:39:| `boss.bottom.edges` | the base of an added feature, where it stands on the part (filleting it adds material) |
+./ploceus-errors/SKILL.md:59:| W0750–W0754 | lying the way it prints (with a `printer` block or `print:` on any part; N0610 names parts judged as modelled): an island in mid-air, faces past 45 degrees or ledges that need support, a bridge longer than the mater
+./ploceus-errors/SKILL.md:72:| E0515 | that face no longer exists | a later feature cut it away; or it is an added feature's `bottom`, the face it stands on, which is inside the part (use its `top`, or the face it was placed on) |
+./ploceus-errors/SKILL.md:117:| W0543 | a passage from the underside the part stands on up to a reference part (a cable route to a device's port) is walled in all round at the floor: the table shuts it | a groove from it out to an edge of the underside, feet u
+./ploceus-errors/SKILL.md:135:| W0513 | a feature after the first has no `on`, `at` or `along`, so it stands at the origin | place it: `on face at …`, or `at {x, y, z}` (check a placement did not end up inside a `//` comment) |
+./ploceus-errors/SKILL.md:138:| W0522 | the part itself stands straight out from a screw hole, so no screwdriver reaches it | move the hole, or cut an access hole in front of it |
+./ploceus-files/SKILL.md:86:- A part file can include the part it fits or stands on (`include "box.weave"` in the lid file, then `on box.cavity`, `fit(box, 0.3)`, `skip: box.bosses`). Built alone, the lid file builds the box too; inside the assembly, the box i
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0003 ^ (each with its fix under `problems` at the end)
+
+problems
+error[E0003] unexpected character `^`
+  --> design.weave:27:34
+   |  let da   = sqrt((piv_x - crank_r)^2 + piv_z^2)
+   |                                   ^
+   = fix: remove it
+end: 1 error, 0 warnings; first error[E0003] ^; fix: remove it; all of them, with fixes, under `problems` above
+nothing to render

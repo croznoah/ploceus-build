@@ -1,0 +1,268 @@
+design walker "Crank-driven four-legged walking toy: top crank, bevel gears, one shaft along the body"
+
+// ---- sizes (mm). +x is the front, +y the left side ----
+param ax     = 51  in 50..56     // front and rear axles, from the middle
+param throw  = 7.5 in 7..8       // crank throw: step length and lift
+param leg_l  = 62  in 58..70     // crank pin to foot centre
+param drop   = 24  in 24..25     // axle down to the guide pin
+param play   = 0.2 in 0.15..0.3  // running clearance per side
+let foot_r = 8
+let zs  = throw + leg_l + foot_r // height of all the lying shafts
+let am  = 13.5                   // bevel gear: back of the teeth to its apex
+let toe = 9.26                   // bevel gear: front of the teeth to its apex
+let sd  = 10                     // shaft diameter
+let hw  = 28                     // half the body's width
+let wall = 4
+let hl  = ax + 21.5               // half the body's length
+let y1  = hw + 0.3               // crank disc, inner face
+let y2  = y1 + 7                 // crank disc, outer face
+let y3  = y2 + 0.5               // leg, inner face
+let y4  = y3 + 8                 // leg, outer face
+let y5  = y4 + 0.3               // crank pin end
+let zp  = zs - drop              // guide pin height
+let ztop = zs + 33               // top of the lid
+let lidpts = corners(2 * hl - 13, 2 * hw - 14)
+
+let rib = 25.7                   // cross walls that carry the shaft along the body
+// ---- repeated pieces ----
+// A leg: z = 0 is the ground side of its foot. s = 1 left, -1 right.
+component leg(s) {
+  bar  = box(22, 8, h: leg_l) at {x: 0, y: s * (y3 + 4), z: foot_r}
+  head = add cylinder(d: 22, h: 8) at {x: 0, y: s * (y3 + 4) - 4, z: foot_r + leg_l} along +y
+  sole = add cylinder(d: 2 * foot_r, h: 30) at {x: 0, y: s * (y4 - 15) - 15, z: foot_r} along +y
+  eye  = cut cylinder(d: 6 + 2 * play, h: 10) at {x: 0, y: s * (y3 + 4) - 5, z: foot_r + leg_l} along +y
+  slit = cut box(10 + 2 * play, 10, h: 2 * throw + 11) at {x: 0, y: s * (y3 + 4), z: foot_r + leg_l - drop - throw - 5.5}
+}
+// The block that turns on the body's guide pin and slides in the leg's slot; z = 0 is the pin's axis.
+component guide(s) {
+  block  = box(10, 8.3, h: 10) at {x: 0, y: s * (y3 + 4.15), z: -5}
+  flange = add box(15, 1.8, h: 10) at {x: 0, y: s * (y3 + 9.2), z: -5}
+  bore   = cut cylinder(d: 6.7, h: 14) at {x: 0, y: s * (y3 + 5) - 7, z: 0} along +y
+}
+// A crank disc, drawn lying on its inner face, its pin toward local +y. The socket is off
+// centre by 0.3, so the disc only goes on its axle with the pin on the right side.
+component crank_disc(reach) {
+  disc   = cylinder(d: 27, h: 7)
+  pin    = add cylinder(d: 6, h: reach + 1) at {x: 0, y: throw, z: 6}
+  socket = cut box(7.2, 6.6, h: 3.2) at {x: 0, y: -0.3, z: 0}
+}
+
+// ---- body ----
+part tub material PLA color "#3f7fbf" {
+  shell  = rounded_box(2 * hl, 2 * hw, h: 32, r: 8) at {x: 0, y: 0, z: zs - 32}
+  cavity = cut pocket(inset: wall, depth: 29, r: 4) on shell.top
+  posts  = add cylinder(d: 10, h: 30) at [{x: hl - 6.5, y: hw - 6, z: zs - 30}, {x: hl - 6.5, y: 6 - hw, z: zs - 30}, {x: 6.5 - hl, y: hw - 6, z: zs - 30}, {x: 6.5 - hl, y: 6 - hw, z: zs - 30}]
+  ribs   = add box(4, 2 * hw - 4, h: 30) at [{x: rib, y: 0, z: zs - 30}, {x: -rib, y: 0, z: zs - 30}]
+  axles  = cut cylinder(d: sd + 2 * play, h: 80) at [{x: ax, y: -40, z: zs}, {x: -ax, y: -40, z: zs}] along +y
+  spine  = cut cylinder(d: sd + 2 * play, h: 60) at {x: -30, y: 0, z: zs} along +x
+  bossl  = add cylinder(d: 10, h: y3 - 0.3 - hw + 2) at [{x: ax, y: hw - 2, z: zp}, {x: -ax, y: hw - 2, z: zp}] along +y
+  bossr  = add cylinder(d: 10, h: y3 - 0.3 - hw + 2) at [{x: ax, y: 2 - hw, z: zp}, {x: -ax, y: 2 - hw, z: zp}] along -y
+  pinl   = add cylinder(d: 6, h: 10.5) on bossl.top
+  pinr   = add cylinder(d: 6, h: 10.5) on bossr.top
+  tapl   = cut hole(M3 tap, depth: 10) on pinl.top
+  tapr   = cut hole(M3 tap, depth: 10) on pinr.top
+  lidtap = cut hole(M3 tap, depth: 11) on posts.top
+}
+part lid material PLA color "#3f7fbf" print: flipped {
+  shell  = rounded_box(2 * hl, 2 * hw, h: 33, r: 8) at {x: 0, y: 0, z: zs}
+  cavity = cut pocket(inset: wall, depth: 30, r: 4) on shell.bottom
+  posts  = add cylinder(d: 11, h: 31) at [{x: hl - 6.5, y: hw - 6, z: zs}, {x: hl - 6.5, y: 6 - hw, z: zs}, {x: 6.5 - hl, y: hw - 6, z: zs}, {x: 6.5 - hl, y: 6 - hw, z: zs}]
+  ribs   = add box(4, 2 * hw - 4, h: 31) at [{x: rib, y: 0, z: zs}, {x: -rib, y: 0, z: zs}]
+  boss   = add cylinder(d: 18, h: 8.7) at {x: 0, y: 0, z: zs + 23.3}
+  axles  = cut cylinder(d: sd + 2 * play, h: 80) at [{x: ax, y: -40, z: zs}, {x: -ax, y: -40, z: zs}] along +y
+  spine  = cut cylinder(d: sd + 2 * play, h: 60) at {x: -30, y: 0, z: zs} along +x
+  bore   = cut cylinder(d: sd + 2 * play, h: 20) at {x: 0, y: 0, z: zs + 20}
+  wells  = cut cylinder(d: 6.6, h: 30) at [{x: hl - 6.5, y: hw - 6, z: zs + 6}, {x: hl - 6.5, y: 6 - hw, z: zs + 6}, {x: 6.5 - hl, y: hw - 6, z: zs + 6}, {x: 6.5 - hl, y: 6 - hw, z: zs + 6}]
+  screws = cut hole(M3 clearance) on wells.floor through
+  eyes   = cut cylinder(d: 10, h: 5) at [{x: hl - 1.4, y: 12, z: zs + 20}, {x: hl - 1.4, y: -12, z: zs + 20}] along +x
+  pupils = add cylinder(d: 5, h: 1.6) at [{x: hl - 1.6, y: 11, z: zs + 20}, {x: hl - 1.6, y: -11, z: zs + 20}] along +x
+  mouth  = cut box(5, 24, h: 2.4) at {x: hl + 1.1, y: 0, z: zs + 6}
+  soft   = chamfer shell.top.edges 1.5
+}
+
+// ---- drive ----
+part crank material PLA color "#e8a33d" {
+  gear  = bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6, backlash: 0.2) at {x: 0, y: 0, z: zs + am} along -z spin 15
+  hub   = add cone(21, sd, h: 5.5) at {x: 0, y: 0, z: zs + am}
+  shaft = add cylinder(d: sd, h: ztop + 0.3 - zs - am) at {x: 0, y: 0, z: zs + am}
+  collar = add cylinder(d: 15, h: 6) at {x: 0, y: 0, z: zs + 17}   // runs under the lid's boss: the crank cannot lift
+  key   = add box(7, 6.4, h: 4.2) at {x: 0, y: -0.3, z: ztop + 0.2}
+  tap   = cut hole(M3 tap, depth: 12) on key.top at {x: 0, y: 0}
+}
+part handle material PLA color "#d8483e" {
+  hub    = cylinder(d: 20, h: 8) at {x: 0, y: 0, z: ztop + 0.3}
+  arm    = add box(34, 12, h: 8) at {x: 17, y: 0, z: ztop + 0.3}
+  tip    = add cylinder(d: 16, h: 8) at {x: 34, y: 0, z: ztop + 0.3}
+  grip   = add cylinder(d: 12, h: 25) at {x: 34, y: 0, z: ztop + 7.3}
+  socket = cut box(7.2, 6.6, h: 4.3) at {x: 0, y: -0.3, z: ztop + 0.3}
+  screw  = cut hole(M3 countersunk) on hub.top at {x: 0, y: 0} through
+  soft   = fillet grip.top.edges 3
+  foot   = chamfer edges(hub.bottom, socket) 0.6
+}
+part spine material PLA color "#e8a33d" print: -x {
+  shaft  = cylinder(d: sd, h: 2 * (ax - toe - 0.5)) at {x: toe + 0.5 - ax, y: 0, z: zs} along +x
+  middle = add bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6) at {x: -am, y: 0, z: zs} along +x
+  mhub   = add cone(21, sd, h: 5.5) at {x: -am, y: 0, z: zs} along -x
+  front  = add bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6) at {x: ax - am, y: 0, z: zs} along +x
+  fhub   = add cone(21, sd, h: 5.5) at {x: ax - am, y: 0, z: zs} along -x
+  rear   = add bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6) at {x: am - ax, y: 0, z: zs} along -x
+  rhub   = add cone(21, sd, h: 5.5) at {x: am - ax, y: 0, z: zs} along +x
+  fstop  = add cylinder(d: 15, h: 5) at {x: rib + 2.3, y: 0, z: zs} along +x      // collars against the cross walls:
+  rstop  = add cylinder(d: 15, h: 5) at {x: -rib - 2.3, y: 0, z: zs} along -x     // the shaft cannot slide endways
+}
+part front_axle material PLA color "#e8a33d" print: +y {
+  shaft = cylinder(d: sd, h: 2 * y1) at {x: ax, y: -y1, z: zs} along +y
+  gear  = add bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6, backlash: 0.2) at {x: ax, y: am, z: zs} along -y spin 15
+  hub   = add cone(21, sd, h: 5.5) at {x: ax, y: am, z: zs} along +y
+  keyl  = add box(x: 7, y: 4, z: 6.4) at {x: ax, y: y1 - 1, z: zs - 0.3} along +y
+  keyr  = add box(x: 7, y: 4, z: 6.4) at {x: ax, y: 1 - y1, z: zs + 0.3} along -y
+  tapl  = cut hole(M3 tap, depth: 13) on keyl.top at {x: ax, z: zs}
+  tapr  = cut hole(M3 tap, depth: 13) on keyr.top at {x: ax, z: zs}
+  foot  = chamfer edges(keyl.top, keyl) 0.4
+}
+part rear_axle material PLA color "#e8a33d" print: -y {
+  shaft = cylinder(d: sd, h: 2 * y1) at {x: -ax, y: -y1, z: zs} along +y
+  gear  = add bevel_gear(teeth: 12, module: 2.25, mate: 12, face: 6, backlash: 0.2) at {x: -ax, y: -am, z: zs} along +y spin 15
+  hub   = add cone(21, sd, h: 5.5) at {x: -ax, y: -am, z: zs} along -y
+  keyl  = add box(x: 7, y: 4, z: 6.4) at {x: -ax, y: y1 - 1, z: zs - -0.3} along +y
+  keyr  = add box(x: 7, y: 4, z: 6.4) at {x: -ax, y: 1 - y1, z: zs + -0.3} along -y
+  tapl  = cut hole(M3 tap, depth: 13) on keyl.top at {x: -ax, z: zs}
+  tapr  = cut hole(M3 tap, depth: 13) on keyr.top at {x: -ax, z: zs}
+  foot  = chamfer edges(keyr.top, keyr) 0.4
+}
+
+// ---- legs: front left + rear right up, the other two down, as built ----
+part disc_fl material PLA color "#d8483e" print: -y {
+  body = crank_disc(reach: y5 - y2) at {x: ax, y: y1, z: zs} along +y spin 180
+  screw = cut hole(M3 countersunk) on body.top at {x: ax, z: zs} through
+  tap   = cut hole(M3 tap, depth: 10) on body.pin.top
+  foot  = chamfer edges(body.bottom, body) 0.6
+}
+part leg_fl material PLA color "#f2c14e" print: +y {
+  body = leg(s: 1) at {x: ax, y: 0, z: 2 * throw}
+  foot = chamfer edges(body.side(+y), body) 0.4
+}
+part guide_fl material PLA color "#d8483e" print: +y { body = guide(s: 1) at {x: ax, y: 0, z: zp} }
+part disc_fr material PLA color "#d8483e" print: +y {
+  body = crank_disc(reach: y5 - y2) at {x: ax, y: -y1, z: zs} along -y spin 180
+  screw = cut hole(M3 countersunk) on body.top at {x: ax, z: zs} through
+  tap   = cut hole(M3 tap, depth: 10) on body.pin.top
+  foot  = chamfer edges(body.bottom, body) 0.6
+}
+part leg_fr material PLA color "#f2c14e" print: -y {
+  body = leg(s: -1) at {x: ax, y: 0, z: 0}
+  foot = chamfer edges(body.side(-y), body) 0.4
+}
+part guide_fr material PLA color "#d8483e" print: -y { body = guide(s: -1) at {x: ax, y: 0, z: zp} }
+part disc_rl material PLA color "#d8483e" print: -y {
+  body = crank_disc(reach: y5 - y2) at {x: -ax, y: y1, z: zs} along +y
+  screw = cut hole(M3 countersunk) on body.top at {x: -ax, z: zs} through
+  tap   = cut hole(M3 tap, depth: 10) on body.pin.top
+  foot  = chamfer edges(body.bottom, body) 0.6
+}
+part leg_rl material PLA color "#f2c14e" print: +y {
+  body = leg(s: 1) at {x: -ax, y: 0, z: 0}
+  foot = chamfer edges(body.side(+y), body) 0.4
+}
+part guide_rl material PLA color "#d8483e" print: +y { body = guide(s: 1) at {x: -ax, y: 0, z: zp} }
+part disc_rr material PLA color "#d8483e" print: +y {
+  body = crank_disc(reach: y5 - y2) at {x: -ax, y: -y1, z: zs} along -y
+  screw = cut hole(M3 countersunk) on body.top at {x: -ax, z: zs} through
+  tap   = cut hole(M3 tap, depth: 10) on body.pin.top
+  foot  = chamfer edges(body.bottom, body) 0.6
+}
+part leg_rr material PLA color "#f2c14e" print: -y {
+  body = leg(s: -1) at {x: -ax, y: 0, z: 2 * throw}
+  foot = chamfer edges(body.side(-y), body) 0.4
+}
+part guide_rr material PLA color "#d8483e" print: -y { body = guide(s: -1) at {x: -ax, y: 0, z: zp} }
+
+// ---- bought washers, 9 x 0.8 mm, that keep the legs and guides on ----
+part washers_body reference { ring = tube(od: 9, id: 3.2, h: 0.8) at [{x: ax, y: y4 + 2.4, z: zp}, {x: -ax, y: y4 + 2.4, z: zp}] along +y
+  other = add tube(od: 9, id: 3.2, h: 0.8) at [{x: ax, y: -y4 - 2.4, z: zp}, {x: -ax, y: -y4 - 2.4, z: zp}] along -y }
+part washers_front reference { ring = tube(od: 9, id: 3.2, h: 0.8) at {x: ax, y: y5, z: zs + throw} along +y
+  other = add tube(od: 9, id: 3.2, h: 0.8) at {x: ax, y: -y5, z: zs - throw} along -y }
+part washers_rear reference { ring = tube(od: 9, id: 3.2, h: 0.8) at {x: -ax, y: y5, z: zs - throw} along +y
+  other = add tube(od: 9, id: 3.2, h: 0.8) at {x: -ax, y: -y5, z: zs + throw} along -y }
+
+assembly {
+  washers_front with front_axle
+  washers_rear with rear_axle
+  crank  hinge +z at {x: 0, y: 0} continuous "turn the handle"
+  handle with crank
+  spine  hinge +x at {y: 0, z: zs} gear crank
+  front_axle hinge +y at {x: ax, z: zs} gear spine.front
+  rear_axle  hinge +y at {x: -ax, z: zs} gear spine.rear
+  disc_fl with front_axle
+  leg_fl hinge +y at {x: ax, z: zs + throw} on front_axle
+  guide_fl hinge +y at {x: ax, z: zp}
+  guide_fl slide +z on leg_fl range [-0.4, 2 * throw + 0.4]
+  disc_fr with front_axle
+  leg_fr hinge +y at {x: ax, z: zs - throw} on front_axle
+  guide_fr hinge +y at {x: ax, z: zp}
+  guide_fr slide +z on leg_fr range [-2 * throw - 0.4, 0.4]
+  disc_rl with rear_axle
+  leg_rl hinge +y at {x: -ax, z: zs - throw} on rear_axle
+  guide_rl hinge +y at {x: -ax, z: zp}
+  guide_rl slide +z on leg_rl range [-2 * throw - 0.4, 0.4]
+  disc_rr with rear_axle
+  leg_rr hinge +y at {x: -ax, z: zs + throw} on rear_axle
+  guide_rr hinge +y at {x: -ax, z: zp}
+  guide_rr slide +z on leg_rr range [-0.4, 2 * throw + 0.4]
+}
+
+hardware M3x12 pan x4 at lid.screws "lid, down the four wells"
+hardware M3x10 countersunk x1 at handle.screw "handle"
+hardware M3x12 countersunk x1 at disc_fl.screw "crank disc on its axle"
+hardware M3x10 pan x1 at disc_fl.tap "holds the leg, over a 9 mm washer"
+hardware M3x12 countersunk x1 at disc_fr.screw "crank disc on its axle"
+hardware M3x10 pan x1 at disc_fr.tap "holds the leg, over a 9 mm washer"
+hardware M3x12 countersunk x1 at disc_rl.screw "crank disc on its axle"
+hardware M3x10 pan x1 at disc_rl.tap "holds the leg, over a 9 mm washer"
+hardware M3x12 countersunk x1 at disc_rr.screw "crank disc on its axle"
+hardware M3x10 pan x1 at disc_rr.tap "holds the leg, over a 9 mm washer"
+hardware M3x10 pan x2 at tub.tapl "holds the guide, over a 9 mm washer"
+hardware M3x10 pan x2 at tub.tapr "holds the guide, over a 9 mm washer"
+hardware "M3 large washer 9 x 0.8 mm (DIN 9021)" x8
+
+check meshes(crank.gear, spine.middle)
+check meshes(spine.front, front_axle.gear)
+check meshes(spine.rear, rear_axle.gear)
+check cycle(crank)
+// the gait: front right + rear left on the ground, the other two up; half a turn later the other way round
+check bottom(leg_fr, pose: "crank=0") <= 0.1
+check bottom(leg_rl, pose: "crank=0") <= 0.1
+check bottom(leg_fl, pose: "crank=0") >= 14
+check bottom(leg_rr, pose: "crank=0") >= 14
+check bottom(leg_fl, pose: "crank=-180") <= 0.1
+check bottom(leg_rr, pose: "crank=-180") <= 0.1
+check bottom(leg_fr, pose: "crank=-180") >= 14
+check bottom(leg_rl, pose: "crank=-180") >= 14
+check gap(spine.fstop, tub.ribs) <= 0.5
+check gap(crank.collar, lid.boss) <= 0.5
+check fits_bed(tub, bed: size(220, 220, 250))
+check looks("front: a blue box face with two round eyes and a straight mouth, a yellow leg each side; side: a long low box on two yellow legs with red crank discs, a red crank handle on top", seen: "front: a tall blue box with two round eyes above a straight mouth slot, one yellow leg with a round foot on each side, a red handle on top; side: a long blue box, two yellow legs with red discs behind them, one leg higher than the other, a red crank handle on top")
+
+// ---- strength: a child leaning on the toy (40 N on one foot) and forcing the handle (20 N) ----
+fixed leg_fr.body.eye
+fixed disc_fr.body.socket, disc_fr.screw
+fixed handle.socket
+loadcase lean {
+  load 40 N on leg_fr.body.sole.side toward +z
+  load 40 N on disc_fr.body.pin.side toward +z
+}
+loadcase turn { load 20 N on handle.grip.side toward +y }
+check safety_factor(leg_fr, fine: true) >= 2
+check safety_factor(disc_fr, fine: true) >= 2
+check safety_factor(handle, fine: true) >= 2
+
+accept W0751 tub "four short round bosses: a little support under each, on the outside"
+accept W0751 crank "tooth tips lean 52 degrees at the small end: prints without support"
+accept W0751 spine "support under the flat backs of two gears, clear of the tooth faces"
+accept W0751 front_axle "support under the flat back of the gear, clear of the tooth faces"
+accept W0751 rear_axle "support under the flat back of the gear, clear of the tooth faces"
+accept W0754 front_axle "print with a brim"
+accept W0754 rear_axle "print with a brim"
+accept W0751 lid "1.4 mm ledges in the eyes and mouth: they print without support"
+accept W0755 spine "small end of the teeth: trim the first layer with a knife"
+accept W0755 crank "small end of the teeth: trim the first layer with a knife"

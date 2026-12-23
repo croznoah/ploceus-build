@@ -193,6 +193,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                     let hint = match ch {
                         '#' => "comments start with //",
                         '\'' => "strings use double quotes",
+                        '^' => "there is no power sign: write `x * x` for a square",
                         _ => "remove it",
                     };
                     return Err(Diag::error("E0003", format!("unexpected character `{ch}`"), Span::new(i, i + ch.len_utf8())).fix(hint));

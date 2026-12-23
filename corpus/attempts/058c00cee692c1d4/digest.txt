@@ -1,0 +1,30 @@
+3:  load 20 N at hook.tip toward -z              // a force at a point or a face's middle
+6:  torque 2 N*m on shaft.end around +z
+9:  load 5 N at clip.tip cycles: 10000 for: 1 year         // comes and goes (fatigue), stays on (creep)
+15:  hinge_strain(p.f, angle: …), pullout(p.screws), strip_torque, bearing(p.holes, load: …, toward: …)
+89:  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight
+100:  balance:  mass, centre of mass, inertia and gravity torque of each part on a hinge
+  pass  min_wall(frame, cover, door, pinion, knob) >= 1.4  (min_wall(frame, cover, door, pinion, knob) is 1.5 mm in `frame` (thinnest of 5 parts; `cover` 3 mm, `door` 4.71 mm, `pinion` 2.25 mm, `knob` 1.7 mm), between `body.top` and `pilots.floor[1]` near (-14.4, 0.8, 6.1))  [C0201]
+  skip  safety_factor(pinion, case: stop) >= 2  (load case `stop` does not both load and hold `pinion`)  [C0303]
+  pass  safety_factor(door, case: paw) >= 2  (safety_factor(door, case: paw) is 89.9 (against PETG yield 45 MPa along the beam (along the layers); peak 0.501 MPa at (-34, 3.3, 10)) in case paw [reduced: beam fixed at both ends 81.7 mm along +x, section 6 deep × 71.9 wide, 431 mm²; clean case, 4395% from the limit, so FEA was not needed]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+    fixed pinion.flat on `pinion` (82.4 mm², 2 faces, facing +z tilted 5.6° toward -y)
+    fixed door.leaf.side(-x) on `door` (408 mm², 1 face, facing -x)
+    fixed door.leaf.side(+x) on `door` (408 mm², 1 face, facing +x)
+    fixed pinion.flat on `pinion` (82.4 mm², 2 faces, facing +z tilted 5.6° toward -y)
+    fixed door.leaf.side(-x) on `door` (408 mm², 1 face, facing -x)
+    fixed door.leaf.side(+x) on `door` (408 mm², 1 face, facing +x)
+error[E0640] `load` acts `on` faces or `at` a point, not both
+   = fix: keep one
+end: 1 error, 0 warnings; 9 checks pass; first error[E0640] load; fix: keep one; all of them, with fixes, under `problems` above
+=====
+  pass  min_wall(frame, cover, door, pinion, knob) >= 1.4  (min_wall(frame, cover, door, pinion, knob) is 1.5 mm in `frame` (thinnest of 5 parts; `cover` 3 mm, `door` 4.71 mm, `pinion` 2.25 mm, `knob` 1.7 mm), between `body.top` and `pilots.floor[1]` near (-14.4, 0.8, 6.1))  [C0201]
+  skip  safety_factor(pinion, case: stop) >= 2  (it is not a clean beam, plate or pressure vessel (`torque 1 N*m on pinion.wheel around +y` twists it (a torque): the beam models here bend, they do not twist); and FEA did not run: nothing loads `pinion` in case stop)  [C0303]
+  pass  safety_factor(door, case: paw) >= 2  (safety_factor(door, case: paw) is 89.9 (against PETG yield 45 MPa along the beam (along the layers); peak 0.501 MPa at (-34, 3.3, 10)) in case paw [reduced: beam fixed at both ends 81.7 mm along +x, section 6 deep × 71.9 wide, 431 mm²; clean case, 4395% from the limit, so FEA was not needed]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+    fixed pinion.flat on `pinion` (82.4 mm², 2 faces, facing +z tilted 5.6° toward -y)
+    fixed door.leaf.side(-x) on `door` (408 mm², 1 face, facing -x)
+    fixed door.leaf.side(+x) on `door` (408 mm², 1 face, facing +x)
+    fixed pinion.flat on `pinion` (82.4 mm², 2 faces, facing +z tilted 5.6° toward -y)
+    fixed door.leaf.side(-x) on `door` (408 mm², 1 face, facing -x)
+    fixed door.leaf.side(+x) on `door` (408 mm², 1 face, facing +x)
+end: 0 errors, 0 warnings; 9 checks pass
+=====

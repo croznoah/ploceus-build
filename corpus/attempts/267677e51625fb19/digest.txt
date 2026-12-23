@@ -1,0 +1,40 @@
+error[E0904] eccentric.foot: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-3.50, 4.24, 44.84), where disc.bottom and ease.side[1] meet
+   = fix: `foot = chamfer edges(disc.bottom, bore) 0.3` (tried: it builds): the largest of 0.3, 0.2, 0.1 that does. Or: that corner is where `disc` and `ease` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+error[E0904] crank.foot: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (45.60, 4.24, 44.84), where hub.bottom and ease.side[1] meet
+   = fix: that corner is where `hub` and `ease` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+error[E0520] bird.lugs: the shapes meet too close to an edge or a corner to tell which way they pass it, near (17.881, 12.000, 129.933)
+   = fix: move one shape by 0.01 mm or more, or change its size by as much
+warning[W0753] case: `case` lying on its -z side has round holes lying level that are too big to bridge: `bore.side` a d10.7 hole lying level: its top arc sags past 10 mm, 4.6 mm² at [x -45..45, y 3.5..4.3, z 45.2..46.1]
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0751] eccentric: `eccentric` lying on its -x side needs support under 7.2 mm²: `key.side(-x)` a flat underside sticking out 1.5 mm over nothing, 7.2 mm² at [x -2.9, y -2.8..2.8, z 45.5..47.1]
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] eccentric: the sharp bottom edges of `eccentric` on the bed (`disc.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `bore` edge 0.06 mm from `shaft` at (-3.5, -5, 43), `ease` edge 0.14 mm from `shaft` at (-3.5, 4.2, 44.8); at the nearest the flare closes the gap, so the fit binds (`disc.bottom` faces -x)
+   = fix: chamfer the bottom edges: `foot2 = chamfer disc.bottom.edges 0.4` (tried: it builds) as the part's last line
+warning[W0751] crank: `crank` lying on its -x side needs support under 7.2 mm²: `key.side(-x)` a flat underside sticking out 1.5 mm over nothing, 7.2 mm² at [x 46.2, y -2.8..2.8, z 45.5..47.1]
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] crank: the sharp bottom edges of `crank` on the bed (`hub.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `bore` edge 0.06 mm from `shaft` at (45.6, -5, 43), `ease` edge 0.14 mm from `shaft` at (45.6, 4.2, 44.8); at the nearest the flare closes the gap, so the fit binds (`hub.bottom` faces -x)
+   = fix: chamfer the bottom edges: `foot2 = chamfer hub.bottom.edges 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 3 errors, 6 warnings; 5 checks pass; first error[E0904] eccentric.foot; fix: `foot = chamfer edges(disc.bottom, bore) 0.3` (tried: it builds): the largest of 0.3, 0.2, 0.1 that does. Or: that corner is where `disc` and `ease` meet, not a…; all of them, with fixes, under `problems` above
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 28 (against PLA yield 50 MPa in the peak's direction; peak 1.79 MPa at (55.6, 0, 52.8)) in case main
+  pass  single_solid(case)  [C0101]
+  pass  single_solid(bird)  [C0101]
+  pass  min_wall(case) >= 1.6  (min_wall(case) is 3 mm, between `body.bottom` and `cavity.floor` near (-13, -11.5, 1.5))  [C0201]
+  pass  cycle(shaft)  (mechanism: 10 joints, 1 free motion; driven by `shaft`; `shaft` turns all the way round; `conrod` ranges -360° to 0°; `pushrod` ranges -8
+note[N0201] hardware: 4x M3x12 countersunk at `lid.screws`: 12 mm long from the face (head sunk in); thread 8 mm into `case`
+note[N0201] hardware: 1x M3x12 socket at `crank.bolt`: 12 mm long from under the head; thread 8.7 mm into `shaft`
+note[N0201] hardware: 1x M3x4 set screw at `eccentric.grub`
+note[N0201] hardware: 1x M3x16 socket at `pushrod.pin_a`: 16 mm long from under the head; bites into nothing in the design, its tip 2 mm out past the far side of the 14 mm stack it passes through
+note[N0201] hardware: 1x M3x12 socket at `bird.bolt`: 12 mm long from under the head; thread 8.5 mm into `pushrod`
+note[N0201] hardware: 2x M3x25 socket at `bird.pin_b`: 25 mm long from under the head; bites into nothing in the design, its tip 1 mm out past the far side of the 24 mm stack it passes through
+note[N0201] hardware: 1x M3x16 socket at `wing_r.pin_b`: 16 mm long from under the head; bites into nothing in the design, its tip 3.2 mm out past the far side of the 12.8 mm stack it passes through
+note[N0201] hardware: 1x M3x16 socket at `wing_l.pin_b`: 16 mm long from under the head; bites into nothing in the design, its tip 3.2 mm out past the far side of the 12.8 mm stack it passes through
+note[N0201] hardware: 2x M3x16 socket at `lid.pin_b`: 16 mm long from under the head; bites into nothing in the design, its tip 3.2 mm out past the far side of the 12.8 mm stack it passes through
+note[N0604] print: `case` lies on its -z side as modelled: 90 x 70 x 84 mm, 6083.4 mm² on the bed; needs support under 1 face (4.6 mm²): `bore.side` a d10.7 … [more: --detail N0604]
+note[N0604] print: `bird` lies on its -z side as modelled: 52 x 110 x 44 mm, 838.7 mm² on the bed; needs support under 12 faces (1200.9 mm²): `tail.side(2)` … [more: --detail N0604]
+note[N0600] structural: `crank` case main, FEA: 11,339 quadratic tets, 781 ms: deflection 0.078 mm at (78.4, 0, 70.1) toward +y; stress 1.79 MPa at (55.6, 0, … [more: --detail N0600]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+Form (advisory) link_l: 0.8 cm³ solid, 60.0% of axis-aligned box, volume centroid 50% up, largest planar face 193 mm². Approx. silhouette fill front/right/top 60/100/100%. Outline (the silhouette's shape): front fills 66% of its hull, 0.23 wide per tall, 2 notches (left 14% of the hull, 22% deep; right 13% of the hull, 25% deep), 2 holes; right fills 100% of its hull, 0.11 wide per tall, no notches, 0 holes; top fills 100% of its hull, 2.14 wide per tall, no notches, 0 holes.
+wrote b.png (2 views, drawn on the CPU in 81 ms)
+wrote c.png (1 view, drawn on the CPU in 89 ms)

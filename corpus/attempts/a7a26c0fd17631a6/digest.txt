@@ -1,0 +1,14 @@
+Command exited with non-zero status 1
+18.28s 51.51s
+built in 18226 ms, 6 parts, 1 error, 10 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+note[N0311] mechanism: driven by `crank` from 0° to 360°, round and round; `spine` ranges 0° to 360°; `front_axle` ranges 0° to 360°; `spine` meshes with it at … [more: --detail N0311]
+note[N0300] motion: `crank` hinge about +z through (0, 0, 0), 0..360°: see W0570
+note[N0311] mechanism: closed loop `leg_fl`, `guide_fl` (closed by the second line joining `guide_fl` to `leg_fl`); driven by `guide_fl` from 0° to 360°; … [more: --detail N0311]
+note[N0110] gaps between parts: `crank` to `spine` 0.07 mm at the closest, near (-9.2, 1.1, 87.3); `spine` to `front_axle` 0.07 mm at the closest, near (41.8, … [more: --detail N0110]
+error[E0576] leg_fl: `disc_fl` does not move, so `leg_fl` cannot be mounted `on disc_fl`
+warning[W0570] crank: `crank` runs into `leg_fl (following front_axle)` from 1.82° (free up to there) to 160°, free again after (140.19 mm³ at most): `front_axle.body` against … [more: --detail crank]
+warning[W0722] guide_fl: the loop `leg_fl`, `guide_fl` cannot move: its joints leave no free motion (axes that are not parallel, or a joint too many)
+end: 1 error, 10 warnings; first error[E0576] leg_fl; fix: drop `on disc_fl` (not tried in time, so build it to check) from this line: a part that does not move is the frame, so `leg_fl` turns on the frame there; all of them, with fixes, under `problems` above
+  E0597  `…` stopped after its time budget, while …: it was not built (the part is as it was before this line)
+  N0308  cable: a check on a cable's way out that stopped at its budget without a verdict

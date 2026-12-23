@@ -1,0 +1,54 @@
+2:built in 579 ms, 20 parts, 1 error, 10 warnings; 1 of 7 checks FAILED
+68:  pass  top(platform) == h_low  (top(platform) is 50 mm)  [C0207]
+69:  FAIL  top(platform, pose: "bolt=max") == h_high  (top is 97.3 mm (97.302 mm) posed bolt=11316.84, block=39.29, outer_r=54.68, inner_r=109.36, platform=0, sleeve_er=39.29 [tier: joints posed, closed loops solved])  [C0207]
+75:note[N0311] mechanism: driven by `bolt` from 0° to 11316.84°; `block` ranges 0 mm to 39.29 mm; `block` follows it at 0.003 times its motion (the same way round)
+76:note[N0300] motion: `bolt` hinge about +x through (0, 0, 19), 0..11316.845° (with `block` following at 0.00347x, `sleeve_er` following at 0.00347x, and … [more: --detail N0300]
+77:note[N0311] mechanism: closed loop `block`, `outer_r`, `inner_r` (closed by the second line joining `inner_r` to `block`); driven by `block`, which `bolt` … [more: --detail N0311]
+145:end: 1 error, 10 warnings; 1 of 7 checks FAILED; first error[E0574] how far does it slide? add `range [from, to]` in mm; all of them, with fixes, under `problems` above
+note[N0604] print: `sleeve_dl` lies on its +y side (`print: +y`): 7.5 x 7.5 x 12.8 mm, 34.6 mm² on the bed; needs no support
+note[N0604] print: `sleeve_br` lies on its -y side (`print: -y`): 7.5 x 7.5 x 19.2 mm, 34.6 mm² on the bed; needs no support
+note[N0604] print: `sleeve_bl` lies on its +y side (`print: +y`): 7.5 x 7.5 x 19.2 mm, 34.6 mm² on the bed; needs no support
+note[N0604] print: `knob` lies on its +x side (`print: +x`): 31.7 x 31.7 x 12 mm, 693.1 mm² on the bed; needs no support
+note[N0602] material: `base` PETG 97.6 g solid, about 43.8 g printed, 14.35 m of filament; `platform` PETG 57.8 g solid, about 27.5 g printed, 8.99 m of … [more: --detail N0602]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 1 fail); each says which tier answered it
+note[N0702] water: `base` holds 56.62 ml in 1 basin(s), 56.62 ml left after draining: basin 1 on `base.floor.top`: 56.62 ml, 9.7 mm deep, lowest at (-42.4, … [more: --detail N0702]
+note[N0703] balance: `bolt` with `knob`, `washer`, `lock_nut` (18.138 g) turns about the x axis through (0, 0, 19): centre of mass (-37.5, 0, 19) at 0 mm from … [more: --detail N0703]
+note[N0703] balance: `platform` with `sleeve_er`, `sleeve_el` (58.244 g) turns about the y axis through (-34, 0, 32): centre of mass (-0.7, 0, 44.2) at 35.5 mm … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 184 pairs of parts for overlap (1 overlap); 11 joints … [more: --detail N0100]
+
+problems
+error[E0574] how far does it slide? add `range [from, to]` in mm
+  --> design.weave:150:3
+   |  platform  slide +z
+   |  ^^^^^^^^^^^^^^^^^^
+warning[W0752] base: `base` lying on its -z side bridges too far: `slot_b.opening` a flat underside bridging 39.3 mm, more than the 10 mm the material spans, 471.5 mm² at [x -5.3..34, y -40..40, z 23] (`slot_b.opening` faces -z)
+  --> design.weave:72:6
+   = fix: `slot_b` is the slot `inner_r` runs along as `block` slides (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and give its roof a 45 degree point, which over 39.3 mm rises 19.7 mm; else support it in the slicer and clear the slot out for `inner_r` (the material spans 10 mm)
+warning[W0752] platform: `platform` lying on its +z side bridges too far: `slot_e.floor` a flat underside bridging 39.3 mm, more than the 10 mm the material spans, 471.5 mm² at [x -5.3..34, y -40..40, z 28.1] (`slot_e.floor` faces +z)
+  --> design.weave:82:6
+   = fix: print it on its -x side, `part platform print: -x {` (tried: it builds) (0 mm² of support there), or `slot_e` is the slot `base` runs along as `block` slides (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and print the part on its -x side as above, where `slot_e` stands upright; or give its roof a 45 degree point, which over 39.3 mm rises 19.7 mm; else support it in the slicer and clear the slot out for `base` (the material spans 10 mm)
+warning[W0755] inner_r: the sharp bottom edge of `inner_r` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `sleeve_br` is 0.2 mm beside it at (37.5, 21, 20.7): the flare closes the gap there, so the fit binds (`body.bottom` faces -y)
+  --> design.weave:92:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.bottom, body) 0.4` as the part's last line
+warning[W0755] inner_l: the sharp bottom edge of `inner_l` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `sleeve_bl` is 0.2 mm beside it at (32.6, -21, 15.4): the flare closes the gap there, so the fit binds (`body.top` faces +y)
+  --> design.weave:93:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.top, body) 0.4` as the part's last line
+warning[W0755] knob: the sharp bottom edge of `knob` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `bolt` is 0.2 mm beside it at (-50.1, 2.1, 22.6): the flare closes the gap there, so the fit binds (`body.bottom` faces +x)
+  --> design.weave:114:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.bottom, bore) 0.4` (tried: it builds) as the part's last line
+warning[W0520] parts `block` and `drive_nut` overlap: 15.286 mm³ of both, within x 30.6..37.4, y -7.506..7.506, z 17.605..20.395
+  --> design.weave:133:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0722] block: driving `block` leaves 1 motion(s) of the loop `block`, `outer_r`, `inner_r` free: something in it flops
+  --> design.weave:143:3
+   = fix: join the loose part to one more part (another closing line), or drive it too with `follows`
+warning[W0720] outer_r: over the cycle `outer_r` runs into `platform` from `bolt` = 565.8° to 11316.8°, up to 2.5 mm deep near (34, 33.5, 46.9) (deepest at 1697.5°)
+  --> design.weave:147:3
+   = fix: move `outer_r` out of the other's path near (34, 33.5, 46.9) (another layer along the hinge axis, or a shorter link), or limit `bolt` to `range [0, 377.2]`
+warning[W0720] platform: over the cycle `platform` runs into `base` (it stands still) from `bolt` = 1697.5° to 11316.8°, up to 1.55 mm deep near (10.6, 37.8, 25.2) (deepest at 11316.8°)
+warning[W0720] sleeve_er: over the cycle `sleeve_er` runs into `base` (it stands still) from `bolt` = 3206.4° to 11316.8°, up to 2.6 mm deep near (20.9, 36.6, 12.4) (deepest at 9430.7°)
+summarised: the full digest is 27190 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 10 warnings; 1 of 7 checks FAILED; first error[E0574] how far does it slide? add `range [from, to]` in mm; all of them, with fixes, under `problems` above
+posed bolt=11316.84; moved with it: block=39.29, outer_r=54.68, inner_r=109.36, platform=0, sleeve_er=39.29
+wrote hi.png (4 views, drawn on the CPU in 274 ms)

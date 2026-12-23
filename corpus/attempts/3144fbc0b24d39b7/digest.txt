@@ -1,0 +1,108 @@
+e[N0202] bill of materials: make case (170.7 g PLA, 137.7 cm³), lid (36 g PLA, 29 cm³), shaft (8.9 g PLA, 7.2 cm³), eccentric (12.7 g PLA, 10.3 cm³), crank … [more: --detail N0202]
+note[N0110] gaps between parts: `case` touches `lid` over x -45..45, y -34..34, z 84; `case` to `shaft` 0.24 mm at the closest, near (-45, 4.1, 45.1); `case` … [more: --detail N0110]
+note[N0101] hollows with nothing modelled in them: `case.window` 46 x 4 x 46 mm. If one holds something (a card, a phone, a pen, a board), compare its real … [more: --detail N0101]
+note[N0610] print: `case` (207.3 mm²), `bird` (1212.5 mm²) have no `print:`, so they are judged lying as modelled (-z down), where they need support: add `print: auto` to each to have a side picked, or `print: <side>`
+note[N0604] print: `case` lies on its -z side as modelled: 90 x 68 x 84 mm, 5905.8 mm² on the bed; needs support under 2 faces (207.3 mm²): `window.side` a d46 … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -z side as modelled: 90 x 68 x 18 mm, 5900.1 mm² on the bed; needs no support
+note[N0604] print: `shaft` lies on its +z side (`print: +z`): 97.3 x 10 x 9 mm, 583.8 mm² on the bed; needs support under 1 face (122 mm²): `rod.side` … [more: --detail N0604]
+note[N0604] print: `eccentric` lies on its -x side (`print: -x`): 31.7 x 31 x 44.1 mm, 674.7 mm² on the bed; needs support under 1 face (7.6 mm²): `hub.bottom` … [more: --detail N0604]
+note[N0604] print: `crank` lies on its -x side (`print: -x`): 18 x 39.9 x 33 mm, 445.7 mm² on the bed; needs no support; bridges `bore.floor` 8.9 mm (within the 15 mm it spans)
+note[N0604] print: `conrod` lies on its -x side (`print: -x`): 39.5 x 51.1 x 5 mm, 536.4 mm² on the bed; needs no support
+note[N0604] print: `pushrod` lies on its -y side (`print: -y`): 14 x 63.7 x 10 mm, 819.2 mm² on the bed; needs no support
+note[N0604] print: `bird` lies on its -z side as modelled: 36.4 x 110 x 44 mm, 766.3 mm² on the bed; needs support under 6 faces (1212.5 mm²): `tail.side(2)` … [more: --detail N0604]
+note[N0604] print: `wing_r` lies on its +z side (`print: +z`): 78 x 48 x 13.5 mm, 2250.7 mm² on the bed; needs support under 1 face (39.3 mm²): `barrel.side` … [more: --detail N0604]
+note[N0604] print: `wing_l` lies on its +z side (`print: +z`): 78 x 48 x 13.5 mm, 2250.7 mm² on the bed; needs support under 1 face (42 mm²): `barrel.side` … [more: --detail N0604]
+note[N0604] print: `link_r` lies on its -y side (`print: -y`): 8 x 37.4 x 4 mm, 191.8 mm² on the bed; needs no support
+note[N0604] print: `link_l` lies on its -y side (`print: -y`): 8 x 37.4 x 4 mm, 191.8 mm² on the bed; needs no support
+note[N0602] material: `case` PLA 170.7 g solid, about 79.6 g printed, 26.7 m of filament; `lid` PLA 36 g solid, about 19.5 g printed, 6.55 m of filament; … [more: --detail N0602]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 1 fail); each says which tier answered it
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 66 pairs of parts for overlap (2 overlap); 10 joints … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed crank.bore on `crank` (247.9 mm², 2 faces, facing -x tilted 31.6° toward +z)
+
+problems
+error[E0520] bird.relief: boolean produced an invalid body: edge 8 is used by 1 coedges (a closed solid needs 2); edge 9 is used by 1 coedges (a closed solid needs 2); edge 10 is used by 1 coedges (a closed solid needs 2); edge 13 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=43 E=61 F=25 L=31 S=1 near (17.109, 7.1, 130.13)
+  --> design.weave:104:3
+   |  relief = cut cylinder(d: 10, h: 14.2) at [{x: sx, y: -7.1, z: w}, {x: -sx, y: -7.1, z: w}] along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: subtract, validate (invalid-body): edge 8 (spline); open edges 4; 4 edges without two faces; at (17.109, 7.1, 130.13)
+error[E0520] bird.lugs: the result would have zero thickness along an edge near (16.592, 9.609, 134.500)
+  --> design.weave:105:3
+   |  lugs  = add box(12, 5, h: 9) at [{x: sx - 6, y: 9.6, z: w - 4.5}, {x: sx - 6, y: -9.6, z: w - 4.5}, {x: 6 - sx, y: 9.6, z: w - 4.5}, {x: 6 - sx, y: -9.6, z: w - 4.5}]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+   = kernel: union, zero-thickness (zero-thickness): lugs.top[1] (plane); the solids touch along an edge; at (16.592, 9.609, 134.5)
+error[E0520] bird.noses: the shapes meet too close to an edge or a corner to tell which way they pass it, near (17.570, -9.617, 127.809)
+  --> design.weave:106:3
+   |  noses = add cylinder(d: 9, h: 5) at [{x: sx, y: 7.1, z: w}, {x: sx, y: -12.1, z: w}, {x: -sx, y: 7.1, z: w}, {x: -sx, y: -12.1, z: w}] along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one shape by 0.01 mm or more, or change its size by as much
+   = kernel: union, classify-subface (near-touch); at (17.57, -9.617, 127.809)
+error[E0520] bird.socket: boolean produced an invalid body: edge 19 is used by 1 coedges (a closed solid needs 2); edge 54 is used by 1 coedges (a closed solid needs 2); edge 55 is used by 1 coedges (a closed solid needs 2); edge 59 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=41 E=60 F=26 L=32 S=1 near (7.15, 0, 118)
+  --> design.weave:109:3
+   |  socket = cut box(14.3, 10.3, h: 13) at {x: 0, y: 0, z: w - 13}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: subtract, validate (invalid-body): edge 19 (line); open edges 4; 4 edges without two faces; at (7.15, 0, 118)
+error[E0520] bird.bolt: boolean produced an invalid body: edge 50 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=35 E=51 F=23 L=29 S=1 near (5, -1.7, 122.5)
+  --> design.weave:110:3
+   |  bolt  = cut cylinder(d: 3.4, h: 20) at {x: 5, y: 0, z: w - 7.5} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: subtract, validate (invalid-body): edge 50 (circle); open edges 1; 1 edge without two faces; at (5, -1.7, 122.5)
+error[E0576] wing_r: `bird` does not move, so `wing_r` cannot be mounted `on bird`
+  --> design.weave:154:3
+   |  wing_r    hinge +y at {x: sx, z: w} on bird
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: drop `on bird` (not tried in time, so build it to check) from this line: a part that does not move is the frame, so `wing_r` turns on the frame there
+error[E0576] wing_l: `bird` does not move, so `wing_l` cannot be mounted `on bird`
+  --> design.weave:157:3
+   |  wing_l    hinge +y at {x: -sx, z: w} on bird
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: drop `on bird` (not tried in time, so build it to check) from this line: a part that does not move is the frame, so `wing_l` turns on the frame there
+error[E0642] which way does it push?
+  --> design.weave:174:14
+   |  load 15 N on crank.knob.side
+   |               ^^^^^^^^^^^^^^^
+   = fix: add `toward -z` (or another direction) after where it acts
+warning[W0753] case: `case` lying on its -z side has round holes lying level that are too big to bridge: `window.side` a d46 hole lying level: its top arc sags past 10 mm, 144.4 mm² at [x -16.3..16.3, y -34..-30, z 60.3..67]; `bore.side` a d10.5 hole lying level: its top arc sags past 10 mm, 62.9 mm² at [x -45..45, y -4.1..3.6, z 45.3..47.2]
+  --> design.weave:35:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0755] lid: the sharp bottom edge of `lid` on the bed (`plate.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `pushrod` is 0.25 mm beside it at (-6.3, -5.3, 84): the gap closes to about 0.05 mm there, so the fit binds (`plate.bottom` faces -z)
+  --> design.weave:45:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(plate.bottom, guide) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0599] the design is a figure (`lid.ears`, `conrod.eye`, `bird.belly`, `bird.beak`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:50:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0751] shaft: `shaft` lying on its +z side needs support under 122 mm²: `rod.side` overhangs at 49 deg from upright (45 prints), 122 mm² at [x -45..52.3, y -4..3.8, z 45..46]
+  --> design.weave:56:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] shaft: the sharp bottom edge of `shaft` on the bed (`flat.floor`) flares out about 0.2 mm in the first layer (elephant foot), and `eccentric` is 0.09 mm beside it at (40.6, -3, 46): the flare closes the gap there, so the fit binds (`flat.floor` faces +z)
+  --> design.weave:56:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `eccentric` about 0.21 mm further off, or where it sits in a hole, open the hole by about 0.41 mm across
+warning[W0751] eccentric: `eccentric` lying on its -x side needs support under 7.6 mm²: `hub.bottom` a flat underside sticking out 1 mm over nothing, 7.6 mm² at [x 3, y -8.5..-4.9, z 35..45.6] (`hub.bottom` faces -x)
+  --> design.weave:62:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] eccentric: the sharp bottom edges of `eccentric` on the bed (`disc.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `bore` edge 0.1 mm from `shaft` at (-3.5, 3.4, 45.7), `key` edge 0.12 mm from `shaft` at (-3.5, 2.1, 46.1); at the nearest the flare closes the gap, so the fit binds (`disc.bottom` faces -x)
+  --> design.weave:62:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(disc.bottom, [bore, key]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0755] crank: the sharp bottom edges of `crank` on the bed (`hub.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `bore` edge 0.1 mm from `shaft` at (45.6, 3.4, 45.7), `key` edge 0.12 mm from `shaft` at (45.6, 2.1, 46.1); at the nearest the flare closes the gap, so the fit binds (`hub.bottom` faces -x)
+  --> design.weave:70:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(hub.bottom, [bore, key]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0755] conrod: the sharp bottom edge of `conrod` on the bed (`ring.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `eccentric` is 0.24 mm beside … [more: --detail conrod]
+warning[W0755] pushrod: the sharp bottom edge of `pushrod` on the bed (`bar.side(-y)`) flares out about 0.2 mm in the first layer (elephant foot), and `bird` is 0.23 mm beside it … [more: --detail pushrod]
+warning[W0520] parts `pushrod` and `bird` overlap: 1579.598 mm³ of both, within x -7..7, y -5..5, z 118..129.7
+warning[W0510] bird.pin_a: `pin_a` does not change the part
+warning[W0510] bird.pin_b: `pin_b` does not change the part
+warning[W0751] wing_r: `wing_r` lying on its +z side needs support under 39.3 mm²: `barrel.side` overhangs at 84 deg from upright (45 prints), 39.3 mm² at [x 18.4..21.5, y -6.7..6.7, z 132.5..134]
+warning[W0520] parts `bird` and `wing_l` overlap: 11.232 mm³ of both, within x -18.219..-17.5, y -6.7..4.298, z 128.36..132.285
+warning[W0751] wing_l: `wing_l` lying on its +z side needs support under 42 mm²: `barrel.side` overhangs at 85 deg from upright (45 prints), 42 mm² at [x -21.5..-18.7, y -6.7..6.7, z 132.8..134]
+warning[W0722] wing_r: the loop `wing_r`, `link_r` cannot move: its joints leave no free motion (axes that are not parallel, or a joint too many)
+warning[W0722] wing_l: the loop `wing_l`, `link_l` cannot move: its joints leave no free motion (axes that are not parallel, or a joint too many)
+warning[W0730] wing_r.pin_b: the M3x12 socket at `wing_r.pin_b` ends 0.8 mm inside the 12.8 mm of `wing_r`, `link_r` along its axis, with no thread, nut or part to bite into: it holds nothing
+warning[W0730] wing_l.pin_b: the M3x12 socket at `wing_l.pin_b` ends 0.8 mm inside the 12.8 mm of `wing_l`, `link_l` along its axis, with no thread, nut or part to bite into: it holds nothing
+warning[W0730] lid.pin_b: the M3x12 socket at `lid.pin_b` ends 0.8 mm inside the 12.8 mm of `lid`, `link_r` along its axis, with no thread, nut or part to bite into: it holds nothing
+summarised: the full digest is 40753 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 8 errors, 21 warnings; 1 of 6 checks FAILED; first error[E0520] bird.relief; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 64 ms)

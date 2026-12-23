@@ -113,12 +113,13 @@ pub(crate) fn check(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer> {
         },
         None => 1e5,
     };
-    let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: 120, mesh_every: 2, ..SweepSettings::default() });
+    let turns = super::mech::turns_of(j, a, b);
+    let sw = crate::kin::sweep(&mech, index[k], a, b, &SweepSettings { steps: super::mech::steps_for(120, turns), mesh_every: 2, ..SweepSettings::default() });
     if sw.samples.len() < 2 {
         return Err("the mechanism could not be moved from where it is built".into());
     }
     // A joint that does not turn all the way round goes there and back each cycle.
-    let passes = if sw.full_turn { 1.0 } else { 2.0 };
+    let passes = if sw.full_turn { 1.0 / turns } else { 2.0 };
     let statics: Vec<_> = sw.samples.iter().map(|s| mech.statics(s, index[k], &loads)).collect();
     // Each hinge: the force it carries and how far it turns between positions.
     struct Row {
