@@ -54,6 +54,8 @@ pub struct Part {
     pub faces: Vec<Face>,
     /// Exact B-rep edges, sampled; seams between faces of one surface are left out.
     pub edges: Vec<[Vec3; 2]>,
+    /// The two faces each of `edges` lies between (the same one twice, for an open edge).
+    pub edge_faces: Vec<[u32; 2]>,
     pub lo: Vec3,
     pub hi: Vec3,
     /// mm³
@@ -507,16 +509,19 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
             }
         })
         .collect();
-    let mut edges = vec![];
+    let (mut edges, mut edge_faces) = (vec![], vec![]);
     for (i, e) in body.edges.iter().enumerate() {
         let fs = body.edge_faces(EdgeId(i as u32));
         if fs.len() == 2 && body.surface_of(fs[0]).same_domain(body.surface_of(fs[1]), 1e-6) {
             continue;
         }
+        let Some(&a) = fs.first() else { continue };
+        let sides = [a.0, fs.get(1).unwrap_or(&a).0];
         let n = e.curve.segments_for(e.t1 - e.t0, 0.02, 0.08).max(1);
         let pt = |j: usize| v(e.curve.eval(e.t0 + (e.t1 - e.t0) * j as f64 / n as f64));
         for j in 1..=n {
             edges.push([pt(j - 1), pt(j)]);
+            edge_faces.push(sides);
         }
     }
     let (lo, hi) = body.bounds().map(|(a, b)| (v(a), v(b))).unwrap_or((Vec3::ZERO, Vec3::ZERO));
@@ -544,6 +549,7 @@ fn part(pm: &ploceus_eval::PartModel, body: &ploceus_kernel::Body, scene_mm: f64
         face_ranges,
         faces,
         edges,
+        edge_faces,
         lo,
         hi,
         volume: ploceus_kernel::mass_props(body).volume,

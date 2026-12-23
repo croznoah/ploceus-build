@@ -1,12 +1,11 @@
 //! The Model tab (`ModelView.svelte` + `ViewCube.svelte`): the 3D viewport with
-//! its floating toolbar (assembled or exploded, measure, section, motion), view cube
-//! and parts list. For a design opened
-//! from a `.weave` file, clicking a face selects it and names it as the
-//! language does (`part.feature.role`). Measuring works on faces, as in CAD:
-//! pick one for its area, perimeter and size, two for the distance and angle
-//! between them.
+//! its floating toolbar (assembled or exploded, section), view cube and parts menu
+//! (`menu.rs`). Clicking a part opens its page in the menu, with the other parts out of
+//! the way; clicking one of its faces measures it, and names it as the language does
+//! (`part.feature.role`).
 
 mod measure;
+mod menu;
 mod reveal;
 
 use std::collections::{HashMap, HashSet};
@@ -20,8 +19,9 @@ use crate::icons;
 use crate::theme::{Theme, alpha, hex, mix, mono, sans};
 use crate::viewer::{self, Camera, RenderOpts};
 use crate::widgets::{self, MenuItem, SegOpt, anim, cr, galley, galley_elide, lerp_color, put, theme};
+use measure::{MeasureKey, Measurement, draw_measure, measure};
+use menu::{Ask, Menu, Place, pretty};
 use reveal::{Look, Target};
-use measure::{MeasureKey, Measurement, draw_measure, measure, measure_card};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Section {
@@ -37,7 +37,7 @@ impl Default for Section {
     }
 }
 
-/// `lengthUnits` in measure.js: symbol, label, mm per unit, decimals.
+/// Length units: symbol, label, mm per unit, decimals.
 const UNITS: [(&str, &str, f32, usize); 5] = [
     ("mm", "Millimeters", 1.0, 2),
     ("cm", "Centimeters", 10.0, 3),
@@ -46,35 +46,30 @@ const UNITS: [(&str, &str, f32, usize); 5] = [
     ("ft", "Feet", 304.8, 4),
 ];
 
-/// The measure tool's orange.
+/// What the parts menu is on: its dimensions and the edges round it, and the faces themselves.
 const ORANGE: Color32 = hex(0xf0802e);
-/// A picked face of a real part.
-const PICK: Color32 = hex(0x3b82f6);
+const PEACH: Color32 = hex(0xffb88a);
 
 #[derive(Default)]
 pub struct ModelState {
     /// 0 assembled, 1 exploded
     pub layout: usize,
-    pub measuring: bool,
     pub section: Option<Section>,
     /// The Motion tab is up: this view with its joints to move, and none of the Model tab's tools.
     motion: bool,
-    /// The other tab's layout, measuring and section, for when it comes back.
-    aside: (usize, bool, Option<Section>),
+    /// The other tab's layout and section, for when it comes back.
+    aside: (usize, Option<Section>),
     pub assembly: crate::assembly::AssemblyState,
-    /// The parts card: None follows the default (open unless a tool is busy).
-    parts_expanded: Option<bool>,
+    menu: Menu,
     hidden: HashMap<u32, HashSet<&'static str>>,
-    open_features: HashSet<(u32, &'static str)>,
-    /// The faces picked to measure, in order: part and face.
-    measured: Vec<(&'static str, u32)>,
-    /// What `measured` measures, and what it was worked out for.
+    /// What the menu's faces measure, and what it was worked out for.
     measure_cache: Option<(MeasureKey, Measurement)>,
-    /// The measure card's height last drawn (it slides to the next one).
-    measure_h: f32,
-    /// The picked face (project, part, face) and the one under the pointer.
-    selected: Option<(u32, &'static str, u32)>,
+    /// The part and face under the pointer.
     hovered: Option<(&'static str, u32)>,
+    /// The parts shown alone (none: all of them), and the camera's target and distance to go
+    /// back to.
+    alone: Vec<&'static str>,
+    home: Option<(Vec3, f32)>,
     /// Designs framed with their parts in view (a file's first build refits).
     pub(crate) framed_parts: HashSet<u32>,
     unit: usize,
@@ -87,7 +82,7 @@ pub struct ModelState {
     glide: HashMap<u32, (Camera, Camera, f64)>,
     /// Each part's opacity: eases down for one to see through (`reveal::Plan::faint`), and back.
     faint: HashMap<&'static str, f32>,
-    /// What the pointer is on in the parts list.
+    /// What the pointer is on in the parts menu.
     listed: Option<Target>,
     /// The same by hand, for screenshots (`PLOCEUS_ACT=hover:part.feature`).
     held: Option<Target>,
@@ -97,7 +92,8 @@ pub struct ModelState {
     reveal_next: (Option<RevealKey>, f64),
     /// Parts slid out of the way, or on the way there or back: from, to, start.
     slides: HashMap<&'static str, (Vec3, Vec3, f64)>,
-    /// What is lit, and how much: the one under the pointer, and those fading after it.
+    /// What is lit, and how much: what the menu is on, what is under the pointer, and those
+    /// fading after them.
     lit: Vec<(Target, f32)>,
     /// The section as it was last shown, for the card's outro.
     section_last: Option<Section>,
@@ -113,7 +109,7 @@ struct RevealKey {
     look: Look,
 }
 
-/// A part is in the way once it hides this share of what the list points at, or of a part under
+/// A part is in the way once it hides this share of what the menu points at, or of a part under
 /// the pointer in the view: there most of it is in sight already, and little should move.
 const HIDES: f32 = 0.05;
 const HIDES_OVER: f32 = 0.3;
@@ -135,13 +131,12 @@ fn faces_of(part: &crate::real::Part, feature: &str) -> Vec<u32> {
 }
 
 impl ModelState {
-    /// A file was rebuilt: keep the picked and measured faces if the new build
-    /// has faces of the same name.
+    /// A file was rebuilt: the menu stays where it is as far as the new build has the same
+    /// part, feature and faces.
     pub fn rebuilt(&mut self, old: ModelKind, new: ModelKind) {
         self.measure_cache = None;
         let (Some(a), Some(b)) = (crate::real::get(old), crate::real::get(new)) else {
-            self.selected = None;
-            self.measured.clear();
+            self.menu.at = Place::default();
             return;
         };
         let map = |part: &'static str, face: u32| -> Option<u32> {
@@ -149,8 +144,13 @@ impl ModelState {
             let np = b.part(part)?;
             np.faces.iter().position(|g| g.feature == f.feature && g.role == f.role && g.instance == f.instance).map(|i| i as u32)
         };
-        self.selected = self.selected.and_then(|(pid, part, face)| map(part, face).map(|f| (pid, part, f)));
-        self.measured = self.measured.iter().filter_map(|&(part, face)| map(part, face).map(|f| (part, f))).collect();
+        let at = &mut self.menu.at;
+        at.faces = at.faces.iter().filter_map(|&(part, face)| map(part, face).map(|f| (part, f))).collect();
+        at.comparing &= at.faces.len() == 1;
+        match at.part.and_then(|p| b.part(p)) {
+            Some(p) => at.feature = at.feature.take().filter(|f| p.feature(f).is_some()),
+            None => *at = Place::default(),
+        }
         self.hovered = None;
     }
 
@@ -193,35 +193,36 @@ pub fn act(app: &mut App, ctx: &egui::Context, name: &str, arg: &str) {
     let id = app.active.unwrap_or(0);
     let st = &mut app.editor.model;
     match name {
-        "measure" => st.measuring = !st.measuring,
-        // `measure-faces:a.3+b.0`: measure those faces (part.face).
-        "measure-faces" => {
-            st.measuring = true;
-            st.measured = arg
-                .split('+')
-                .filter_map(|x| x.rsplit_once('.'))
-                .filter_map(|(p, f)| Some((crate::real::intern(p), f.parse().ok()?)))
-                .collect();
+        // `part:lid`, `part:lid.screws`: that part's page, with a feature open.
+        // `face:lid.3`, `face:lid.3+box.0`: what that face measures, or the two.
+        "part" => {
+            let (part, feature) = arg.split_once('.').map_or((arg, None), |(p, f)| (p, Some(f.to_string())));
+            st.menu.go(Place { feature, ..Place::part(crate::real::intern(part)) }, now);
         }
+        "face" => {
+            let faces: Vec<(&'static str, u32)> = arg.split('+').filter_map(|x| x.rsplit_once('.')).filter_map(|(p, f)| Some((crate::real::intern(p), f.parse().ok()?))).collect();
+            let kind = app.projects.iter().find(|p| p.id == id).map(|p| p.model);
+            if let (Some(&(part, face)), Some(b)) = (faces.first(), kind.and_then(crate::real::get)) {
+                st.menu.go(Place { faces, ..Place::face(&b, part, face) }, now);
+            }
+        }
+        "back" => st.menu.escape(now),
+        "compare" => st.menu.go(Place { comparing: true, ..st.menu.at.clone() }, now),
+        "details" => st.menu.details = !st.menu.details,
+        "search" => st.menu.search = Some(arg.to_string()),
         "section" => st.section = if st.section.is_some() { None } else { Some(Section::default()) },
-        "parts" => st.parts_expanded = Some(!st.parts_expanded.unwrap_or(true)),
+        "parts" => st.menu.open = Some(!st.menu.open.unwrap_or(true)),
         "layout" => st.layout = 1 - st.layout,
         "motion" => app.editor.tab = if app.editor.tab == "motion" { "model" } else { "motion" },
-        // `hover:lid`, `hover:box.cavity`: as pointing at that row of the parts list.
+        // `hover:lid`, `hover:box.cavity`: as pointing at that row of the parts menu.
         "hover" => {
             let (part, feature) = arg.split_once('.').map_or((arg, None), |(p, f)| (p, Some(f.to_string())));
-            st.held = (!part.is_empty()).then(|| Target { part: crate::real::intern(part), feature });
+            st.held = (!part.is_empty()).then(|| Target { feature, ..Target::part(crate::real::intern(part)) });
         }
         "features" => {
-            let part: &'static str = match arg {
-                "lid" => "lid",
-                "housing" => "housing",
-                "cover" => "cover",
-                "base" => "base",
-                _ => "box",
-            };
-            if !st.open_features.remove(&(id, part)) {
-                st.open_features.insert((id, part));
+            let part = crate::real::intern(arg);
+            if !st.menu.unfolded.remove(part) {
+                st.menu.unfolded.insert(part);
             }
         }
         // `joint:lid=60`: open the Motion tab with a joint moved.
@@ -263,7 +264,6 @@ struct PartRow {
 }
 
 enum Action {
-    UnitMenu(Pos2),
     /// Show the Code tab (a build's errors).
     OpenCode,
 }
@@ -273,18 +273,18 @@ fn fmt(v: f32) -> String {
     if v >= 100.0 { format!("{v:.0}") } else { format!("{v:.1}") }
 }
 
-/// `mm()` in measure.js: two decimals below 100, one above.
+/// Millimetres: two decimals below 100, one above.
 fn mm(v: f32) -> String {
     if v.abs() >= 100.0 { format!("{v:.1}") } else { format!("{v:.2}") }
 }
 
 fn length_text(d: f32, unit: usize) -> String {
     let (sym, _, scale, dec) = UNITS[unit];
-    if sym == "mm" {
-        return mm(d);
-    }
-    let s = format!("{:.*}", dec, d / scale);
-    // Number(x.toFixed(n)) drops trailing zeros.
+    trimmed(if sym == "mm" { mm(d) } else { format!("{:.*}", dec, d / scale) })
+}
+
+/// Without the zeros at its end: "7.20" → "7.2", "11.00" → "11".
+fn trimmed(s: String) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }
 
@@ -313,6 +313,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         shown: d.shown.and_then(|rev| crate::real::get(ModelKind::File { id: d.id, rev })).is_some_and(|b| b.errors == 0 && d.latest.as_ref().is_none_or(|l| !std::sync::Arc::ptr_eq(l, &b))),
         conflict: d.conflict,
     });
+    let menu_up = app.menu.is_some();
     let (Some(rs), Some(renderer)) = (app.rs.clone(), app.renderer.as_mut()) else { return };
     let st = &mut app.editor.model;
     // (Fading out for another tab, the view stays the one it was.)
@@ -324,8 +325,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     if st.motion != motion {
         st.motion = motion;
         std::mem::swap(&mut st.layout, &mut st.aside.0);
-        std::mem::swap(&mut st.measuring, &mut st.aside.1);
-        std::mem::swap(&mut st.section, &mut st.aside.2);
+        std::mem::swap(&mut st.section, &mut st.aside.1);
     }
     let mut actions = vec![];
 
@@ -338,7 +338,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             let features = real.as_ref().and_then(|b| b.part(name)).map(|p| p.features.iter().map(|f| f.name.clone()).collect()).unwrap_or_default();
             PartRow {
                 name,
-                label: capitalized(&d.map(|d| d.label.to_string()).unwrap_or_else(|| name.replace('_', " "))),
+                label: pretty(name),
                 reference: *reference,
                 lo: *lo,
                 hi: *hi,
@@ -349,10 +349,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         .collect();
     let has_parts = !rows.is_empty();
     let printed = rows.iter().filter(|r| !r.reference).count();
-    let refs = rows.len() - printed;
-
-    if st.selected.is_some_and(|s| s.0 != project.id || real.as_ref().is_none_or(|b| b.part(s.1).is_none())) {
-        st.selected = None;
+    if has_parts && !st.menu.at.parts().iter().all(|p| rows.iter().any(|r| r.name == *p)) {
+        st.menu.at = Place::default();
     }
     // Parts to pull apart in the exploded view.
     let can_explode = printed > 1;
@@ -363,25 +361,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
 
     // ------------------------------------------------ keys
     let typing = ui.ctx().memory(|m| m.focused().is_some());
-    if !typing && has_parts && !motion {
-        ui.input(|i| {
-            if i.modifiers.command || i.modifiers.alt {
-                return;
-            }
-            if i.key_pressed(egui::Key::M) {
-                st.measuring = !st.measuring;
-                st.measured.clear();
-            }
-            if i.key_pressed(egui::Key::Escape) {
-                if !st.measuring && st.selected.is_some() {
-                    st.selected = None;
-                } else if st.measuring && !st.measured.is_empty() {
-                    st.measured.clear();
-                } else {
-                    st.measuring = false;
-                }
-            }
-        });
+    if !typing && has_parts && !motion && !menu_up && ui.input(|i| i.key_pressed(egui::Key::Escape) && !i.modifiers.any()) {
+        st.menu.escape(now);
     }
 
     // ------------------------------------------------ scene
@@ -410,7 +391,12 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     // Measurements are of the design as assembled (posed, not pulled apart).
     let pose_offsets = add_poses(vec![]);
     let rotations: Vec<(&'static str, glam::Quat)> = poses.iter().map(|(n, q, _)| (*n, *q)).collect();
-    let shown = |r: &PartRow| !hidden.contains(r.name);
+    // The part the menu is on is shown alone, with the one it is compared to: the rest fade
+    // out, and back in, thin, while a face to compare to is picked.
+    let alone: Vec<&'static str> = if motion || rows.len() < 2 { vec![] } else { st.menu.at.parts() };
+    let alone = if alone.iter().any(|p| hidden.contains(p)) { vec![] } else { alone };
+    let comparing = st.menu.at.comparing && !motion;
+    let shown = |r: &PartRow| !hidden.contains(r.name) && (alone.is_empty() || comparing || alone.contains(&r.name));
     let (clo, chi) = content_box(&rows, &target_offsets, |_| true);
     // The bed stays under the parts as they move.
     let (dlo, dhi) = content_box(&rows, &offsets, |_| true);
@@ -431,8 +417,29 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         st.framed_for.insert(project.id, st.layout);
     } else if has_parts && st.framed_for.get(&project.id).is_some_and(|l| *l != st.layout) {
         // Switching layouts frames the new layout from the iso direction, gliding there.
-        st.glide.insert(project.id, (view.cam, frame_box(clo, chi, Camera::iso().dir()), now));
+        let to = if alone.is_empty() { frame_box(clo, chi, Camera::iso().dir()) } else { frame_parts(&rows, &target_offsets, &alone, &view.cam) };
+        st.glide.insert(project.id, (view.cam, to, now));
         st.framed_for.insert(project.id, st.layout);
+        st.home = None;
+    }
+    // A part shown alone is framed too, from the side it is seen from; going back to all of
+    // them, so is what was in view before.
+    if st.alone != alone && has_parts {
+        let to = if alone.is_empty() {
+            let (target, dist) = st.home.take().unwrap_or_else(|| {
+                let all = frame_box(clo, chi, view.cam.dir());
+                (all.target, all.dist)
+            });
+            Camera { target, dist, ..view.cam }
+        } else {
+            if st.alone.is_empty() {
+                let c = st.glide.get(&project.id).map_or(view.cam, |g| g.1);
+                st.home = Some((c.target, c.dist));
+            }
+            frame_parts(&rows, &target_offsets, &alone, &view.cam)
+        };
+        st.glide.insert(project.id, (view.cam, to, now));
+        st.alone = alone.clone();
     }
     // The camera glide (`viewOrbit`); dragging or zooming stops it.
     if let Some((from, to, start)) = st.glide.get(&project.id).copied() {
@@ -460,16 +467,26 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     let mut hidden_list: Vec<&'static str> = rows.iter().filter(|r| !shown(r)).map(|r| r.name).collect();
     hidden_list.sort();
 
-    // ------------------------------------------------ what the parts list points at
+    // ------------------------------------------------ what the parts menu points at
     st.pick_cache.entry(kind).or_insert_with(|| pick_parts(kind));
     let pointed = st.held.clone().or_else(|| st.listed.clone()).filter(|p| rows.iter().any(|r| r.name == p.part && shown(r)));
-    // In the view the whole part comes into sight, not each feature the pointer passes over.
-    let over = (!st.measuring).then_some(st.hovered).flatten().filter(|(p, _)| rows.iter().any(|r| r.name == *p && shown(r)));
-    let (in_list, look) = (pointed.is_some(), |share| Look { cam: view.cam, size: ws.size(), clip, share });
+    let over = st.hovered.filter(|(p, _)| rows.iter().any(|r| r.name == *p && shown(r)));
+    let depth = if motion { 0 } else { st.menu.at.depth() };
+    // What the menu is on stays in sight while the pointer is elsewhere. (Its own part turns
+    // see-through only if it hides it whole: the edges of a hole show where it is.)
+    let on: Vec<Target> = match &st.menu.at {
+        _ if motion => vec![],
+        at if depth == 2 => at.faces.iter().map(|&(part, face)| Target { face: Some(face), ..Target::part(part) }).collect(),
+        Place { part: Some(part), feature: Some(f), .. } => vec![Target { feature: Some(f.clone()), ..Target::part(part) }],
+        _ => vec![],
+    };
+    let (in_list, look) = (pointed.is_some(), |share, own| Look { cam: view.cam, size: ws.size(), clip, share, own });
     let mut next = pointed
         .clone()
-        .map(|t| (t, look(HIDES)))
-        .or(over.map(|(part, _)| (Target { part, feature: None }, look(HIDES_OVER))))
+        .map(|t| (t, look(HIDES, 0.15)))
+        .or(on.first().map(|t| (t.clone(), look(HIDES, 0.03))))
+        // In the view the whole part comes into sight, not each feature the pointer passes over.
+        .or(over.filter(|_| depth == 0).map(|(part, _)| (Target::part(part), look(HIDES_OVER, 0.15))))
         .map(|(target, look)| RevealKey { target, kind, layout: st.layout, hidden: hidden_list.clone(), look });
     // Turning the view keeps what is in sight in sight.
     if ui.input(|i| i.pointer.any_down()) {
@@ -494,11 +511,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                         let p = picks.iter().find(|p| p.name == r.name)?;
                         let find = |l: &[(&'static str, Vec3)]| l.iter().find(|o| o.0 == r.name).map_or(Vec3::ZERO, |o| o.1);
                         let rot = rotations.iter().find(|o| o.0 == r.name).map_or(glam::Quat::IDENTITY, |o| o.1);
-                        Some(reveal::Body { name: r.name, reference: r.reference, tris: &p.tris, lo: r.lo, hi: r.hi, rot, off: find(&target_offsets) })
+                        Some(reveal::Body { name: r.name, reference: r.reference || (!alone.is_empty() && !alone.contains(&r.name)), tris: &p.tris, lo: r.lo, hi: r.hi, rot, off: find(&target_offsets) })
                     })
                     .collect();
-                let of: Option<HashSet<usize>> = key.target.feature.as_ref().and_then(|f| {
-                    let faces: HashSet<u32> = faces_of(real.as_ref()?.part(key.target.part)?, f).into_iter().collect();
+                let of: Option<HashSet<usize>> = lit_faces(real.as_deref(), &key.target).and_then(|faces| {
+                    let faces: HashSet<u32> = faces.into_iter().collect();
                     let p = picks.iter().find(|p| p.name == key.target.part)?;
                     Some(p.face.iter().enumerate().filter(|(_, f)| faces.contains(f)).map(|(i, _)| i).collect())
                 });
@@ -540,54 +557,62 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         let through = st.revealed.as_ref().is_some_and(|(_, p)| p.faint.contains(&r.name));
         let v = st.faint.entry(r.name).or_insert(1.0);
         ease(v, if through { 0.2 } else { 1.0 });
-        if *v < 1.0 {
-            opacity.push((r.name, *v));
+        // The parts not shown alone go, and come back, with the camera's glide.
+        let aside = !alone.is_empty() && !alone.contains(&r.name);
+        let there = if aside && comparing { 0.22 } else if aside { 0.0 } else { 1.0 };
+        let v = *v * widgets::tween(&ctx, ui.scope_id().with(("aside", project.id, r.name)), there, 0.36, widgets::cubic_in_out);
+        if v < 1.0 {
+            opacity.push((r.name, v));
         }
     }
-    // Lit: the row pointed at, else the feature under the pointer in the view.
+    // Lit: what the menu is on, and what is pointed at, in it or in the view: a part among the
+    // others, a face on a page further in.
     let over = over.map(|(part, face)| {
         let feature = real.as_ref().and_then(|b| b.part(part)?.faces.get(face as usize)).map(|f| f.feature.clone()).filter(|f| !f.is_empty());
-        Target { part, feature }
+        if depth == 0 { Target::part(part) } else { Target { part, feature, face: Some(face) } }
     });
-    let light = pointed.or(over);
-    if let Some(l) = &light
-        && !st.lit.iter().any(|x| x.0 == *l)
+    let mut light: Vec<(Target, f32)> = vec![];
+    // (A face of the open feature stands out from the rest of it.)
+    let within = pointed.as_ref().or(over.as_ref()).is_some_and(|p| p.face.is_some());
+    light.extend(on.into_iter().map(|t| {
+        let k = if within && t.face.is_none() { 0.45 } else { 1.0 };
+        (t, k)
+    }));
+    // (Stronger from the menu, where the eye still has to find it.)
+    if let Some((t, k)) = pointed.clone().map(|t| (t, 1.0)).or(over.clone().map(|t| (t, 0.65)))
+        && !light.iter().any(|l| l.0.part == t.part && l.0.face == t.face && (t.face.is_some() || l.0.feature == t.feature))
     {
-        st.lit.push((l.clone(), 0.0));
+        light.push((t, k));
     }
-    for (what, k) in &mut st.lit {
-        // (Stronger from the list, where the eye still has to find it.)
-        ease(k, if light.as_ref() != Some(what) { 0.0 } else if in_list { 1.0 } else { 0.5 });
-    }
-    st.lit.retain(|(what, k)| *k > 0.0 || light.as_ref() == Some(what));
-    let (mut tints, mut glows) = (vec![], vec![]);
-    // (The newest first: there is room for a few at once.)
-    for (what, k) in st.lit.iter().rev() {
-        let faces = what.feature.as_ref().and_then(|f| Some(faces_of(real.as_ref()?.part(what.part)?, f))).unwrap_or_default();
-        if faces.is_empty() {
-            tints.push((what.part, PICK, 0.5 * k));
-            // (A reference is too pale for a tint alone to show.)
-            if rows.iter().any(|r| r.name == what.part && r.reference)
-                && let Some(p) = real.as_ref().and_then(|b| b.part(what.part))
-            {
-                glows.push((what.part, (0..p.faces.len() as u32).collect(), PICK, 0.75 * k));
-            }
-        } else {
-            glows.push((what.part, faces, PICK, 0.75 * k));
+    for (l, _) in &light {
+        if !st.lit.iter().any(|x| x.0 == *l) {
+            st.lit.push((l.clone(), 0.0));
         }
     }
-    // Faces of real parts drawn highlighted: the picked one, or the measured ones and the one
-    // under the pointer.
-    let mut highlights: Vec<(&'static str, u32, Color32, f32)> = vec![];
-    if st.measuring {
-        highlights.extend(st.measured.iter().map(|(p, f)| (*p, *f, ORANGE, 0.55)));
-    } else if let Some((_, p, f)) = st.selected.filter(|_| !motion) {
-        highlights.push((p, f, PICK, 0.62));
+    for (what, k) in &mut st.lit {
+        ease(k, light.iter().find(|l| l.0 == *what).map_or(0.0, |l| l.1));
     }
-    if let Some((p, f)) = st.hovered.filter(|_| st.measuring)
-        && !highlights.iter().any(|h| h.0 == p && h.1 == f)
-    {
-        highlights.push((p, f, ORANGE, 0.22));
+    st.lit.retain(|(what, k)| *k > 0.0 || light.iter().any(|l| l.0 == *what));
+    let (mut tints, mut glows, mut outlines) = (vec![], vec![], vec![]);
+    // (Faces over the features they are in. The newest last: there is room for a few at once.)
+    let mut order: Vec<&(Target, f32)> = st.lit.iter().collect();
+    order.sort_by_key(|(what, _)| what.face.is_some());
+    for (what, k) in order.into_iter().rev().take(8).rev() {
+        match lit_faces(real.as_deref(), what).filter(|f| !f.is_empty()) {
+            None => {
+                tints.push((what.part, PEACH, 0.75 * k));
+                // (A reference is too pale for a tint alone to show.)
+                if rows.iter().any(|r| r.name == what.part && r.reference)
+                    && let Some(p) = real.as_ref().and_then(|b| b.part(what.part))
+                {
+                    glows.push((what.part, (0..p.faces.len() as u32).collect(), PEACH, 0.75 * k));
+                }
+            }
+            Some(faces) => {
+                outlines.push((what.part, faces.clone(), ORANGE, *k));
+                glows.push((what.part, faces, PEACH, 0.85 * k));
+            }
+        }
     }
     let o = RenderOpts {
         background: Some(t.viewer),
@@ -602,9 +627,10 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         bed: bed3(&project),
         bed_at,
         opacity,
-        highlights,
         tints,
         glows,
+        outlines,
+        pixels: ctx.pixels_per_point(),
         ..Default::default()
     };
     let resp = ui.interact(ws, ui.scope_id().with("viewport"), Sense::click_and_drag());
@@ -630,55 +656,56 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
 
-    // ------------------------------------------------ measuring
+    // ------------------------------------------------ picking and measuring
     // What is under the pointer (not while orbiting).
     let picks = &st.pick_cache[&kind];
-    let hit = resp.hover_pos().filter(|_| !resp.dragged()).and_then(|pos| {
+    let hit = resp.hover_pos().filter(|_| !resp.dragged() && !motion).and_then(|pos| {
         let (o, d) = cam.ray(pos - ws.min.to_vec2(), ws.size());
-        pick(picks, &offsets, &rotations, |n| rows.iter().any(|r| r.name == n && shown(r)), clip, o, d)
+        // (Of the parts left thin while comparing, only what shows past the ones in view.)
+        let behind = |n: &str| !alone.is_empty() && !alone.contains(&n);
+        pick(picks, &offsets, &rotations, |n| rows.iter().any(|r| r.name == n && shown(r)), behind, clip, o, d)
     });
-    let hit_face = hit.as_ref().and_then(|h| h.face.map(|f| (h.part, f)));
-    let picking = !st.measuring && !motion && real.is_some();
-    st.hovered = if st.measuring || picking { hit_face } else { None };
-    if picking && resp.clicked() {
-        st.selected = hit_face.map(|(p, f)| (project.id, p, f));
+    if st.hovered != hit {
+        st.hovered = hit;
+        ctx.request_repaint();
+    }
+    // A click opens the part, then measures its faces; on nothing, it goes back.
+    if resp.clicked()
+        && !motion
+        && let Some(b) = real.as_deref()
+    {
+        let to = st.menu.at.clicked(b, hit);
+        if hit.is_some() {
+            st.menu.open = Some(true);
+        }
+        st.menu.go(to, now);
     }
     let mut measurement = None;
-    if st.measuring {
-        // A click adds a face to the measurement or takes it out again; a click
-        // on nothing starts over.
-        if resp.clicked() {
-            match hit_face {
-                Some(f) => match st.measured.iter().position(|m| *m == f) {
-                    Some(i) => {
-                        st.measured.remove(i);
-                    }
-                    None => st.measured.push(f),
-                },
-                None => st.measured.clear(),
-            }
-        }
-        st.measured.retain(|(p, _)| rows.iter().any(|r| r.name == *p && shown(r)));
-        let key = MeasureKey::new(kind, &st.measured, &rotations, &pose_offsets);
+    if !motion && !st.menu.at.faces.is_empty() {
+        let faces = &st.menu.at.faces;
+        let key = MeasureKey::new(kind, faces, &rotations, &pose_offsets);
         if st.measure_cache.as_ref().is_none_or(|(k, _)| *k != key) {
-            let m = measure(picks, real.as_deref(), &st.measured, &rotations, &pose_offsets);
+            let m = measure(picks, real.as_deref(), faces, &rotations, &pose_offsets);
             st.measure_cache = Some((key, m));
         }
         measurement = st.measure_cache.as_ref().map(|c| c.1.clone());
-        if let Some(m) = &measurement {
-            let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1) + st.slides.get(n).map_or(Vec3::ZERO, |s| slide_at(s, now));
-            draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit);
-        }
+    }
+    // Its dimensions fade in on the model with each new measurement, and out with the last.
+    let dims_at = widgets::appeared(&ctx, ui.scope_id().with(("dims", &st.menu.at.faces)), measurement.is_some());
+    let dims = widgets::transition(&ctx, ui.scope_id().with("dims"), measurement.is_some(), 0.18, widgets::cubic_out);
+    if let (Some(k), Some((_, m))) = (dims, &st.measure_cache) {
+        let explode_of = |n: &str| explode_now.iter().find(|o| o.0 == n).map_or(Vec3::ZERO, |o| o.1) + st.slides.get(n).map_or(Vec3::ZERO, |s| slide_at(s, now));
+        let k = k * dims_at.map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.2, widgets::ease));
+        draw_measure(ui, &t, ws, &cam, m, &explode_of, st.unit, k);
     }
 
     // ------------------------------------------------ cursor
     // `viewer.js`: OrbitControls' `cursorStyle = "grab"` shows grab over the view
-    // and grabbing while it orbits or pans. A face that can be picked (or
-    // measured) shows the pointer. The cards and tools drawn over the view
-    // below set their own cursors after this one.
+    // and grabbing while it orbits or pans. A part shows the pointer: it opens. The cards
+    // and tools drawn over the view below set their own cursors after this one.
     if resp.dragged() || resp.is_pointer_button_down_on() {
         ctx.set_cursor_icon(CursorIcon::Grabbing);
-    } else if resp.hovered() && (picking || st.measuring) && hit_face.is_some() {
+    } else if resp.hovered() && hit.is_some() {
         ctx.set_cursor_icon(CursorIcon::PointingHand);
     } else if resp.hovered() {
         ctx.set_cursor_icon(CursorIcon::Grab);
@@ -732,10 +759,8 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     // ------------------------------------------------ instructions
-    // Cards stacked under the toolbar: the build status, the picked face, the
-    // measure card (sliding open and shut, `slide` 200ms cubicOut, fading in as
-    // it mounts) and the section card (flying from y−5 and back, `fly` 180ms
-    // cubicOut). Each plays its outro with the state it had.
+    // Cards stacked under the toolbar: the build status and the section card (flying from
+    // y−5 and back, `fly` 180ms cubicOut, playing its outro with the state it had).
     let mut iy = ws.top() + 60.0;
     let mut motion_top = 14.0;
     if let Some(ds) = &doc_status
@@ -747,58 +772,68 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             motion_top = iy - ws.top();
         }
     }
-    if let (Some((_, part, face)), Some(b), false) = (st.selected, real.as_ref(), st.measuring || motion)
-        && let Some(p) = b.part(part)
-    {
-        let h = face_card(ui, &t, ws, iy, p, face, &mut st.selected);
-        iy += h + 8.0;
-    }
-    let sid = ui.scope_id();
-    let appear = |id: &str, on: bool| widgets::appeared(&ctx, sid.with(id), on);
-    let card_ui = |ui: &mut Ui, salt: &str, op: f32, dy: f32, clip: Option<f32>| {
-        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt(salt));
-        c.multiply_opacity(op);
-        if let Some(bottom) = clip {
-            let mut r = c.clip_rect();
-            r.max.y = r.max.y.min(bottom);
-            c.set_clip_rect(r);
-        }
-        (c, egui::emath::TSTransform::from_translation(vec2(0.0, dy)))
-    };
-    let bar_at = appear("measure-bar", st.measuring);
-    if let Some(k) = widgets::transition(&ctx, sid.with("measure-wrap"), st.measuring, 0.2, widgets::cubic_out) {
-        let fade = bar_at.map_or(1.0, |at| widgets::play(&ctx, at, 0.0, 0.16, widgets::ease));
-        let h = st.measure_h;
-        // slide: the height (clipping the card while it runs) and opacity min(t·20, 1) together.
-        let (mut cui, _) = card_ui(ui, "measure-wrap", fade * widgets::slide_opacity(k), 0.0, (k < 1.0).then_some(iy + h * k));
-        let shown_m = if st.measuring { measurement.as_ref() } else { None };
-        // At the left under the toolbar, clear of the model (the parts card
-        // folds away while measuring).
-        let h = measure_card(&mut cui, &t, ws, iy, st, shown_m, &mut actions);
-        st.measure_h = h;
-    }
     section_overlay(ui, &t, ws, iy, &mut st.section, &mut st.section_last, (clo, chi));
 
-    // ------------------------------------------------ parts
-    let parts_open = st.parts_expanded.unwrap_or(!st.measuring && st.section.is_none() && ws.width() >= 720.0);
-    // The parts card rises (`rise 240ms var(--ease)`), as the editor mounts.
+    // ------------------------------------------------ the parts menu
+    let menu_open = st.menu.open.unwrap_or(st.section.is_none() && ws.width() >= 720.0);
+    // It rises (`rise 240ms var(--ease)`), as the editor mounts.
+    let (mut asks, mut unit_menu) = (vec![], None);
     if tools == 0.0 {
         st.listed = None;
     } else if has_parts {
         let k = widgets::play(&ctx, mounted, 0.0, 0.24, widgets::ease);
-        let (mut cui, tf) = card_ui(ui, "parts", k * tools, 8.0 * (1.0 - k), None);
+        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("parts"));
+        cui.multiply_opacity(k * tools);
         if motion {
             cui.disable();
         }
-        let hid = st.hidden.entry(project.id).or_default();
-        let mut on = None;
-        cui.with_visual_transform(tf, |ui| {
-            on = parts_card(ui, &t, ws, &rows, printed, refs, parts_open, &mut st.parts_expanded, hid, &mut st.open_features, &st.previews, &project, light.as_ref());
-        });
+        let none = HashSet::new();
+        let shown = menu::Shown {
+            t: &t,
+            project: &project,
+            rows: &rows,
+            build: real.as_deref(),
+            previews: &st.previews,
+            hidden: st.hidden.get(&project.id).unwrap_or(&none),
+            lit: over.as_ref(),
+            measured: measurement.as_ref(),
+            unit: st.unit,
+        };
+        let tf = egui::emath::TSTransform::from_translation(vec2(0.0, 8.0 * (1.0 - k)));
+        let (on, asked) = cui.with_visual_transform(tf, |ui| menu::show(ui, &shown, ws, &mut st.menu, menu_open)).inner;
+        asks = asked;
         if on != st.listed {
             st.listed = on;
             ctx.request_repaint();
         }
+    }
+    for a in asks {
+        ctx.request_repaint();
+        match a {
+            Ask::Go(to) => {
+                // (Opening a hidden part from the list shows it.)
+                if st.menu.at.depth() == 0
+                    && let Some(p) = to.part
+                {
+                    st.hidden.entry(project.id).or_default().remove(p);
+                }
+                st.menu.go(to, now);
+            }
+            Ask::Eye(part) => {
+                let hidden = st.hidden.entry(project.id).or_default();
+                if !hidden.remove(part) {
+                    hidden.insert(part);
+                }
+            }
+            Ask::Unit(pos) => {
+                let unit = st.unit;
+                let items = UNITS.iter().enumerate().map(|(i, u)| MenuItem::plain(format!("{} ({})", u.1, u.0)).checked(i == unit)).collect();
+                unit_menu = Some((items, pos));
+            }
+        }
+    }
+    if let Some((items, pos)) = unit_menu {
+        app.open_custom_menu(ui.ctx(), "length-unit", items, pos, false);
     }
 
     if motion || app.editor.model.assembly.shown() {
@@ -806,11 +841,6 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
     for a in actions {
         match a {
-            Action::UnitMenu(pos) => {
-                let unit = app.editor.model.unit;
-                let items = UNITS.iter().enumerate().map(|(i, u)| MenuItem::plain(format!("{} ({})", u.1, u.0)).checked(i == unit)).collect();
-                app.open_custom_menu(ui.ctx(), "length-unit", items, pos, false);
-            }
             Action::OpenCode => app.editor.tab = "code",
         }
     }
@@ -879,8 +909,24 @@ pub fn frame_box(lo: Vec3, hi: Vec3, dir: Vec3) -> Camera {
     cam
 }
 
-/// A part's triangles for picking and measuring, each mapped to its face (a
-/// B-rep face for real parts, a flat face of the mesh otherwise).
+/// The camera of `cam`'s side that frames `parts` where `offsets` puts them, with room for their
+/// dimensions round them.
+fn frame_parts(rows: &[PartRow], offsets: &[(&'static str, Vec3)], parts: &[&'static str], cam: &Camera) -> Camera {
+    let (lo, hi) = content_box(rows, offsets, |r| parts.contains(&r.name));
+    let radius = ((hi - lo).length() / 2.0).max(1.5);
+    Camera { target: (lo + hi) / 2.0, dist: (radius / 16f32.to_radians().sin() * 1.35).max(5.0), ..*cam }
+}
+
+/// The faces to light for `what`; none for a whole part.
+fn lit_faces(build: Option<&crate::real::Build>, what: &Target) -> Option<Vec<u32>> {
+    match (what.face, &what.feature) {
+        (Some(f), _) => Some(vec![f]),
+        (None, Some(f)) => Some(faces_of(build?.part(what.part)?, f)),
+        (None, None) => None,
+    }
+}
+
+/// A part's triangles for picking and measuring, each mapped to its B-rep face.
 struct PickPart {
     name: &'static str,
     reference: bool,
@@ -889,24 +935,8 @@ struct PickPart {
 }
 
 fn pick_parts(kind: ModelKind) -> Vec<PickPart> {
-    if let Some(b) = crate::real::get(kind) {
-        return b.parts.iter().map(|p| PickPart { name: p.name, reference: p.reference, tris: p.tris.clone(), face: p.tri_face.clone() }).collect();
-    }
-    crate::models::build(kind)
-        .into_iter()
-        .map(|p| {
-            let tris: Vec<[Vec3; 3]> = p.meshes.iter().flat_map(|(m, _)| m.tris.clone()).collect();
-            // No B-rep faces: the flat faces of the mesh stand in for them.
-            let face = measure::plane_groups(&tris);
-            PickPart { name: p.name, reference: p.reference, tris, face }
-        })
-        .collect()
-}
-
-/// A ray's hit: the part and the face.
-struct Hit {
-    part: &'static str,
-    face: Option<u32>,
+    let Some(b) = crate::real::get(kind) else { return vec![] };
+    b.parts.iter().map(|p| PickPart { name: p.name, reference: p.reference, tris: p.tris.clone(), face: p.tri_face.clone() }).collect()
 }
 
 /// A file's build state, for the status card over the view.
@@ -917,9 +947,11 @@ struct DocStatus {
     conflict: bool,
 }
 
-/// Closest hit of a ray with the shown parts' triangles (section-clipped).
-fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'static str, glam::Quat)], shown: impl Fn(&str) -> bool, clip: Option<(Vec3, f32)>, o: Vec3, d: Vec3) -> Option<Hit> {
-    let mut best: Option<(f32, Hit)> = None;
+/// Closest hit of a ray with the shown parts' triangles (section-clipped): the part and the face.
+/// Those `behind` are only hit where no other is.
+#[allow(clippy::too_many_arguments)]
+fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'static str, glam::Quat)], shown: impl Fn(&str) -> bool, behind: impl Fn(&str) -> bool, clip: Option<(Vec3, f32)>, o: Vec3, d: Vec3) -> Option<(&'static str, u32)> {
+    let mut best: Option<((bool, bool, f32), (&'static str, u32))> = None;
     for pp in parts.iter().filter(|p| shown(p.name)) {
         let name = &pp.name;
         let off = offsets.iter().find(|x| x.0 == *name).map(|x| x.1).unwrap_or(Vec3::ZERO);
@@ -947,7 +979,7 @@ fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'st
             let dist = e2.dot(q) * inv;
             // Reference parts are see-through: a click goes through them to the
             // printed parts, and picks a reference only where nothing else is.
-            let rank = dist + if pp.reference { 1e9 } else { 0.0 };
+            let rank = (behind(name), pp.reference, dist);
             if dist <= 0.0 || best.as_ref().is_some_and(|b| b.0 <= rank) {
                 continue;
             }
@@ -957,19 +989,13 @@ fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'st
                     continue;
                 }
             }
-            best = Some((rank, Hit { part: pp.name, face: pp.face.get(ti).copied() }));
+            best = Some((rank, (pp.name, pp.face[ti])));
         }
     }
     best.map(|(_, h)| h)
 }
 
 // ---------------------------------------------------------------- toolbar
-
-#[derive(Clone, Copy, PartialEq)]
-enum ToolKind {
-    Measure,
-    Section,
-}
 
 fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: bool) {
     let top = ws.top() + 14.0;
@@ -995,24 +1021,10 @@ fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: b
     }
 
     // Tools pill: 3px padding, 28px round tools, 3px gaps.
-    let tools = [
-        (ToolKind::Measure, icons::RULER, st.measuring, "Measure faces (M)"),
-        (ToolKind::Section, icons::SCISSORS, st.section.is_some(), if st.section.is_some() { "Remove section" } else { "Section view" }),
-    ];
-    let (_, clicked) = tools_pill(ui, t, pos2(x0, top), &tools.map(|(_, ic, on, tip)| Some((ic, on, tip))), "tools");
-    let Some(kind) = clicked.map(|i| tools[i].0) else { return };
-    match kind {
-        ToolKind::Measure => {
-            st.measuring = !st.measuring;
-            st.measured.clear();
-        }
-        ToolKind::Section => {
-            if st.section.is_some() {
-                st.section = None;
-            } else {
-                st.section = Some(Section::default());
-            }
-        }
+    let on = st.section.is_some();
+    let (_, clicked) = tools_pill(ui, t, pos2(x0, top), &[Some((icons::SCISSORS, on, if on { "Remove section" } else { "Section view" }))], "tools");
+    if clicked.is_some() {
+        st.section = if on { None } else { Some(Section::default()) };
     }
 }
 
@@ -1234,7 +1246,7 @@ fn point_in_quad(p: Pos2, q: &[Pos2]) -> bool {
     true
 }
 
-// ---------------------------------------------------------------- measure
+// ---------------------------------------------------------------- cards
 
 /// A card or tool over the view takes the pointer, as one over the canvas does
 /// in the DOM: its padding shows the default cursor rather than the view's grab.
@@ -1365,209 +1377,6 @@ fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option
     *section = Some(s);
 }
 
-// ---------------------------------------------------------------- parts
-
-/// The gap holding the rule between the printed parts and the references.
-const SEP: f32 = 9.0;
-
-/// "phone mount" → "Phone mount".
-fn capitalized(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
-}
-
-#[allow(clippy::too_many_arguments)]
-fn parts_card(
-    ui: &mut Ui,
-    t: &Theme,
-    ws: Rect,
-    rows: &[PartRow],
-    printed: usize,
-    refs: usize,
-    open: bool,
-    expanded: &mut Option<bool>,
-    hidden: &mut HashSet<&'static str>,
-    open_features: &mut HashSet<(u32, &'static str)>,
-    previews: &HashMap<(ModelKind, u32, &'static str), (egui::TextureId, egui::Vec2)>,
-    project: &data::Project,
-    lit: Option<&Target>,
-) -> Option<Target> {
-    let mut on = None;
-    let id = ui.scope_id().with("parts");
-    // `.parts`: width 240ms, padding and radius 200ms (`--ease`); the list's
-    // height 240ms `--ease` and opacity 160ms ease-out opening, 220ms and 100ms
-    // closing; the chevron 220ms.
-    let k = anim(ui, id.with("open"), open, 0.24);
-    let kp = anim(ui, id.with("pad"), open, 0.2);
-    let kh = widgets::tween(ui.ctx(), id.with("list-h"), if open { 1.0 } else { 0.0 }, if open { 0.24 } else { 0.22 }, widgets::ease);
-    let ko = widgets::tween(ui.ctx(), id.with("list-op"), if open { 1.0 } else { 0.0 }, if open { 0.16 } else { 0.1 }, widgets::ease_out);
-    let kc = anim(ui, id.with("chev"), open, 0.22);
-    let head_text = format!("{} Part{}{}", printed, if printed == 1 { "" } else { "s" }, if refs > 0 { format!(" · {refs} Reference{}", if refs == 1 { "" } else { "s" }) } else { String::new() });
-    let head_font = sans(12.5, 600);
-    let head_w = 8.0 + 13.0 + 6.0 + widgets::text_width(ui, &head_text, head_font.clone()) + 6.0 + 14.0 + 8.0;
-    let with_features = rows.iter().any(|r| !r.features.is_empty());
-    // Printed parts on top; the references under a rule.
-    let rows: Vec<&PartRow> = rows.iter().filter(|r| !r.reference).chain(rows.iter().filter(|r| r.reference)).collect();
-    let split = rows.iter().position(|r| r.reference).filter(|&i| i > 0);
-
-    // Rows are 49px, plus any open feature lists; each list slides open and
-    // shut (`ul.features { transition:slide 180ms cubicOut }`).
-    let feat_k: Vec<Option<f32>> = rows
-        .iter()
-        .map(|r| widgets::transition_local(ui.ctx(), id.with(("feats", project.id, r.name)), open_features.contains(&(project.id, r.name)), 0.18, widgets::cubic_out))
-        .collect();
-    let mut list_h = if split.is_some() { SEP } else { 0.0 };
-    for (r, fk) in rows.iter().zip(&feat_k) {
-        list_h += 49.0;
-        if let Some(fk) = fk {
-            list_h += (r.features.len() as f32 * 26.0 + 4.0) * fk;
-        }
-    }
-    let full_h = list_h;
-    let list_h = list_h.min(ws.height() * 0.5 - 46.0).max(0.0);
-    let open_w = 264f32.min(ws.width() - 28.0);
-    let folded_w = (head_w + 6.0).min(if ws.width() < 720.0 { 122.0 } else { f32::MAX });
-    let w = folded_w + (open_w - folded_w) * k;
-    let pad = 3.0 + 5.0 * kp;
-    let h = pad * 2.0 + 30.0 + list_h * kh;
-    let r = Rect::from_min_size(pos2(ws.left() + 14.0, ws.bottom() - 14.0 - h), vec2(w, h));
-    let radius = 24.0 - 6.0 * kp;
-    let p = ui.painter().clone();
-    // `.parts`: backdrop-filter blur(12px).
-    widgets::card_blur(&p, r, radius, t.raised, Some(t.line), &t.shadow(), 12.0);
-    cover(ui, r, "parts");
-
-    // Head.
-    let head = Rect::from_min_size(r.min + vec2(pad, pad), vec2(w - pad * 2.0, 30.0));
-    let resp = ui.interact(head, id.with("head"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    let hv = widgets::hover_css(ui, &resp);
-    if hv > 0.0 {
-        p.rect_filled(head, cr(10.0 + 5.0 * (1.0 - kp)), alpha(t.accent_bg, hv));
-    }
-    icons::paint(&p, icons::LAYERS, pos2(head.left() + 8.0 + 6.5, head.center().y), 13.0, t.text);
-    let g = galley_elide(ui, &head_text, head_font, t.text, head.width() - 8.0 - 13.0 - 6.0 - 28.0);
-    put(&p, pos2(head.left() + 8.0 + 13.0 + 6.0, head.center().y), Align2::LEFT_CENTER, g);
-    icons::paint_rotated(&p, icons::CHEVRON_RIGHT, pos2(head.right() - 8.0 - 7.0, head.center().y), 14.0, t.muted, kc * std::f32::consts::FRAC_PI_2);
-    if resp.clicked() {
-        *expanded = Some(!open);
-    }
-    if kh <= 0.0 && ko <= 0.0 {
-        return None;
-    }
-
-    // The list scrolls past half the workspace's height.
-    let list = Rect::from_min_size(pos2(r.left() + pad, head.bottom()), vec2(open_w - pad * 2.0, list_h));
-    let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt("parts-list"));
-    lui.set_clip_rect(list.intersect(r).intersect(ui.clip_rect()));
-    lui.set_opacity(ko);
-    let scroll_id = id.with("scroll");
-    let mut scroll: f32 = ui.ctx().data(|d| d.get_temp(scroll_id)).unwrap_or(0.0);
-    if lui.rect_contains_pointer(list) {
-        scroll -= ui.input(|i| i.smooth_scroll_delta.y);
-    }
-    scroll = scroll.clamp(0.0, (full_h - list_h).max(0.0));
-    ui.ctx().data_mut(|d| d.insert_temp(scroll_id, scroll));
-    let lp = lui.painter().clone();
-    let mut y = list.top() - scroll;
-    let key_theme = u32::from_be_bytes(project.theme.to_array());
-    for (n, (row, fk)) in rows.iter().zip(&feat_k).enumerate() {
-        if split == Some(n) {
-            lp.hline(list.left() + 8.0..=list.right() - 8.0, y + SEP / 2.0, Stroke::new(1.0, t.line2));
-            y += SEP;
-        }
-        let rr = Rect::from_min_size(pos2(list.left(), y), vec2(list.width(), 49.0));
-        let off = hidden.contains(row.name);
-        let feats = &row.features;
-        let resp = lui.interact(rr, id.with(("row", row.name)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if off { "Show part" } else { "Hide part" });
-        // `.part { transition: background 0.15s, opacity 0.2s }`.
-        if resp.hovered() && !off {
-            on = Some(Target { part: row.name, feature: None });
-        }
-        // (Its row shows too when it is what the pointer is on in the view.)
-        let mine = lit.is_some_and(|l| l.part == row.name && (l.feature.is_none() || !open_features.contains(&(project.id, row.name))));
-        let hv = widgets::anim_with(&lui, resp.id.with("bg"), resp.hovered() || mine, 0.15, widgets::css_ease);
-        if hv > 0.0 {
-            lp.rect_filled(rr.shrink2(vec2(0.0, 1.5)), cr(14.0), alpha(t.accent_bg, hv));
-        }
-        let fade = 1.0 - 0.55 * widgets::anim_with(&lui, id.with(("off", row.name)), off, 0.2, widgets::css_ease);
-        // Preview 34×32.
-        let pr = Rect::from_min_size(pos2(rr.left() + 6.0, rr.center().y - 16.0), vec2(34.0, 32.0));
-        if let Some((tex, size)) = previews.get(&(project.model, key_theme, row.name)) {
-            lp.image(*tex, viewer::thumb_rect(*size, pr), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE.gamma_multiply(fade));
-        }
-        let tx = pr.right() + 12.0;
-        let right_pad = if with_features { 40.0 } else { 12.0 };
-        let eye_c = pos2(rr.right() - right_pad - 6.5, rr.center().y);
-        let text_w = eye_c.x - 6.5 - 12.0 - tx;
-        // Name, clipped like the old nowrap overflow.
-        let tp = lp.with_clip_rect(Rect::from_min_max(pos2(tx, rr.top()), pos2(tx + text_w, rr.bottom())).intersect(lp.clip_rect()));
-        let ny = rr.center().y - 8.5;
-        let g = galley(&lui, &row.label, sans(13.0, 600), alpha(t.text, fade));
-        put(&tp, pos2(tx, ny), Align2::LEFT_CENTER, g);
-        let dims = format!("{} mm", row.dims.iter().map(|v| fmt(*v)).collect::<Vec<_>>().join(" × "));
-        // Dimensions overflow visibly (only the name clips).
-        let g = galley(&lui, dims, mono(11.0, 400), alpha(t.muted, fade));
-        put(&lp, pos2(tx, rr.center().y + 9.0), Align2::LEFT_CENTER, g);
-        icons::paint(&lp, if off { icons::EYE_OFF } else { icons::EYE }, eye_c, 13.0, alpha(t.muted, fade));
-        // Features chevron.
-        let mut chev_clicked = false;
-        if !feats.is_empty() {
-            let cr_ = Rect::from_center_size(pos2(rr.right() - 9.0 - 11.0, rr.center().y), vec2(22.0, 22.0));
-            let cresp = lui.interact(cr_, id.with(("fchev", row.name)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-            let ch = widgets::hover_css(&lui, &cresp);
-            if ch > 0.0 {
-                lp.rect_filled(cr_, cr(7.0), alpha(t.bg2, ch));
-            }
-            let is_open = open_features.contains(&(project.id, row.name));
-            let rot = anim(&lui, id.with(("frot", row.name)), is_open, 0.2);
-            icons::paint_rotated(&lp, icons::CHEVRON_RIGHT, cr_.center(), 13.0, lerp_color(t.muted, t.text, ch), rot * std::f32::consts::FRAC_PI_2);
-            if cresp.clicked() {
-                chev_clicked = true;
-                if is_open {
-                    open_features.remove(&(project.id, row.name));
-                } else {
-                    open_features.insert((project.id, row.name));
-                }
-            }
-        }
-        if resp.clicked() && !chev_clicked {
-            if off {
-                hidden.remove(row.name);
-            } else {
-                hidden.insert(row.name);
-            }
-        }
-        y += 49.0;
-        if let Some(fk) = *fk {
-            let full = feats.len() as f32 * 26.0 + 4.0;
-            // Clipped to the part slid open, fading in with it (`slide`).
-            let clip = Rect::from_min_max(pos2(list.left(), y), pos2(list.right(), y + full * fk)).intersect(lp.clip_rect());
-            let mut fp = lp.with_clip_rect(clip);
-            fp.multiply_opacity(widgets::slide_opacity(fk));
-            fp.line_segment([pos2(list.left() + 40.0, y + 2.0), pos2(list.left() + 40.0, y + feats.len() as f32 * 26.0 - 2.0)], Stroke::new(1.0, t.line2));
-            let mut fy = y;
-            for (i, f) in feats.iter().enumerate() {
-                let fr = Rect::from_min_size(pos2(list.left() + 52.0, fy), vec2(list.width() - 52.0, 26.0));
-                let fresp = lui.interact(fr.intersect(clip), id.with(("feat", row.name, i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-                if fresp.hovered() && !off {
-                    on = Some(Target { part: row.name, feature: Some(f.clone()) });
-                }
-                let mine = lit.is_some_and(|l| l.part == row.name && l.feature.as_deref() == Some(f));
-                let fh = widgets::anim_with(&lui, fresp.id.with("bg"), fresp.hovered() || mine, 0.15, widgets::css_ease);
-                if fh > 0.0 {
-                    fp.rect_filled(fr, cr(9.0), alpha(t.accent_bg, fh));
-                }
-                widgets::text(&lui, &fp, pos2(fr.left() + 6.0 + 14.0, fr.center().y), Align2::RIGHT_CENTER, &(i + 1).to_string(), mono(10.5, 500), t.muted);
-                let g = galley_elide(&lui, &f.replace('_', " "), sans(12.0, 560), lerp_color(t.text2, t.text, fh), fr.width() - 40.0);
-                put(&fp, pos2(fr.left() + 6.0 + 14.0 + 8.0, fr.center().y), Align2::LEFT_CENTER, g);
-                fy += 26.0;
-            }
-            y += full * fk;
-        }
-    }
-    on
-}
-
 // ---------------------------------------------------------------- real files
 
 /// Thousands separators for areas and volumes.
@@ -1649,65 +1458,3 @@ fn status_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, ds: &DocStatus, actio
     }
     Some(h)
 }
-
-/// The picked face: its Ploceus name, what made it, its surface and area.
-fn face_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, part: &crate::real::Part, face: u32, selected: &mut Option<(u32, &'static str, u32)>) -> f32 {
-    let Some(f) = part.faces.get(face as usize) else { return 0.0 };
-    let name = part.face_name(face);
-    let feat = part.feature(&f.feature);
-    let summary = feat.map(|x| if x.status.is_empty() { x.summary.clone() } else { format!("{} ({})", x.summary, x.status) }).unwrap_or_default();
-    let mut facts = vec![];
-    let kind = f.surface[..1].to_uppercase() + &f.surface[1..];
-    match (f.plane, f.radius) {
-        (Some((_, n)), _) => facts.push(format!("{kind} · normal {}", direction(n))),
-        (None, Some(r)) => facts.push(format!("{kind} · r {} mm", mm(r as f32))),
-        _ => facts.push(kind),
-    }
-    facts.push(format!("{} mm²", thousands(f.area, if f.area >= 100.0 { 1 } else { 2 })));
-    if f.instance > 0 {
-        let n = part.faces.iter().filter(|g| g.feature == f.feature && g.role == f.role).map(|g| g.instance).max().unwrap_or(f.instance);
-        facts.push(format!("instance {} of {n}", f.instance));
-    }
-    if !f.merged.is_empty() {
-        facts.push(format!("also {}", f.merged.join(", ")));
-    }
-    let facts = facts.join(" · ");
-    let w = 520f32.min(ws.width() - 28.0);
-    let summary_g = (!summary.is_empty()).then(|| widgets::galley_lh(ui, &summary, mono(11.5, 400), t.text2, w - 28.0, 17.0, 2));
-    let h = 58.0 + summary_g.as_ref().map_or(0.0, |g| g.size().y + 4.0);
-    let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, h));
-    let p = ui.painter().clone();
-    widgets::card_blur(&p, r, 14.0, t.raised, Some(t.line), &t.shadow(), 14.0);
-    cover(ui, r, "face-card");
-    let x = r.left() + 14.0;
-    let cy = r.top() + 20.0;
-    p.circle_filled(pos2(x + 4.0, cy), 4.0, PICK);
-    let g = galley_elide(ui, &name, mono(13.0, 650), t.text, w - 14.0 - 16.0 - 76.0);
-    put(&p, pos2(x + 16.0, cy), Align2::LEFT_CENTER, g);
-    // Copy the name (what an edit would write) and close.
-    for (i, (ic, tip)) in [(icons::COPY, "Copy the face's name"), (icons::X, "Clear (Esc)")].iter().enumerate() {
-        let c = pos2(r.right() - 22.0 - (1 - i) as f32 * 32.0, cy);
-        let br = Rect::from_center_size(c, vec2(28.0, 28.0));
-        let resp = ui.interact(br, ui.scope_id().with(("face-btn", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(*tip);
-        let hv = widgets::hover_css(ui, &resp);
-        p.rect_filled(br, cr(14.0), alpha(t.bg2, hv));
-        icons::paint(&p, *ic, c, 14.0, lerp_color(t.text2, t.text, hv));
-        if resp.clicked() {
-            if i == 0 {
-                ui.ctx().copy_text(name.clone());
-            } else {
-                *selected = None;
-            }
-        }
-    }
-    let mut y = r.top() + 33.0;
-    if let Some(g) = summary_g {
-        let gh = g.size().y;
-        put(&p, pos2(x, y), Align2::LEFT_TOP, g);
-        y += gh + 4.0;
-    }
-    let g = galley_elide(ui, &facts, sans(12.0, 500), t.muted, w - 28.0);
-    put(&p, pos2(x, y + 8.0), Align2::LEFT_CENTER, g);
-    h
-}
-

@@ -53,7 +53,9 @@ cargo run --release
 | `editor.rs` | Editor shell: design tabs, chat card, divider, stage card (Model … Files, History, Properties) |
 | `chat.rs` | Chat pane (laid out like Claude Code's desktop app), thread list and composer |
 | `history.rs`, `properties.rs` | The other side panes |
-| `model_view.rs` | Model tab: toolbar, view cube, parts list, measure, section |
+| `model_view.rs` | Model tab: toolbar, view cube, section, clicking parts and faces, showing the open part alone |
+| `model_view/menu.rs` | The parts menu: every part, a part's features and their faces, and what a face measures, each a page of one card |
+| `model_view/measure.rs` | What a face or two measure (area, size, diameter, distance, angle), and the dimensions drawn on the model |
 | `model_view/reveal.rs` | What pointing at a part or feature moves: which parts hide it from the camera, and the shortest way each slides clear of it |
 | `tween.rs`, `assembly.rs` | Timing functions and tweens; the Motion tab's card (the design's joints posed through `ploceus_eval::motion`, W0570 ranges marked) |
 | `simulation.rs` (Checks), `browser.rs`, `hardware.rs` | The other stage tabs (Hardware: the design's `hardware` lines as the build checked them, with the standard library's screw and nut models) |
@@ -276,7 +278,7 @@ Scenes: `drive-list`, `drive-menu`, `drive-sort`, `drive-starred`, `settings`, `
 `editor-chat`, `editor-chat-build-<state>` (a build's card: `building`, `good`, `warnings`, `checks`, `failed`, `slow`, `memory`, `unsaid`, `stopped`, `rendered`, `again`, `open`; `PLOCEUS_CHAT_T_MS=<ms>` holds the chat's clock there, and the build ends at 1000), `editor-threads`, `editor-history`, `editor-properties`,
 `editor-gearbox[-properties]` (opens the first two `PLOCEUS_OPEN` designs), `editor-new`, `editor-new-nochat`,
 `panel-hardware`, `panel-motion`, `panel-simulation`, `panel-browser`, `panel-code` (or `panel-files`),
-`model-measure`, `model-section`,
+`model-section`,
 `model-explode`, `menu-model-picker[-<tab>]`, `menu-context`, `tutorial[-<step>[-<variant>]]`,
 `rename`, `rename-exit`. Editor scenes open the designs given in `PLOCEUS_OPEN`
 (design 1 is the first; a scene containing `enclosure` opens the first three);
@@ -285,9 +287,10 @@ with none, the app stays on Home. There are no sample designs.
 Other hooks:
 
 - `PLOCEUS_ACT=a,b:arg`: actions run once the scene has settled (frame 32), e.g.
-  `theme`, `settings[:agents|about]`, `layout` (assembled / exploded), `explode`, `measure`, `measure-faces:<part>.<face>+…`, `section`,
-  `tutorial`, `rename`. `features:<part>` opens a part's feature list, and `hover:<part>[.<feature>]` acts as pointing at
-  a row of the parts list: it lights up, and the parts in front of it slide out of the way.
+  `theme`, `settings[:agents|about]`, `layout` (assembled / exploded), `explode`, `section`,
+  `tutorial`, `rename`. In the parts menu: `part:<part>[.<feature>]` and `face:<part>.<face>[+<part>.<face>]` open a page,
+  `back`, `compare`, `details` and `search:<text>` press its buttons, `features:<part>` opens a part's feature list, and `hover:<part>[.<feature>]` acts as pointing at
+  a row of it: it lights up, and the parts in front of it slide out of the way.
 - `PLOCEUS_FREEZE=<s>`: every animation reports `s` seconds since it started, to
   capture motion mid-way. `PLOCEUS_ANIM_FREEZE=<s>` is the per-module variant
   used by the tour, Rename dialog, history and browser

@@ -20,12 +20,12 @@ const SLOT: u64 = 256;
 const SHADOW_TAPS: usize = 16;
 /// Uniform slots for per-part draws (offset, tint), after the shadow taps.
 const MAX_PARTS: usize = 48;
-/// Faces drawn again highlighted (picked, hovered, measured).
+/// Faces drawn again highlighted (a load's, what a check points at).
 const MAX_HIGHLIGHTS: usize = 6;
-/// Groups of faces lit together (a feature under the pointer, and those fading after it).
-const MAX_GLOWS: usize = 4;
-/// The base slot, the shadow taps, the parts, the bed, the highlights and the glows.
-const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + MAX_GLOWS;
+/// Groups of faces lit together (what the parts menu shows, and what fades after it).
+const MAX_GLOWS: usize = 8;
+/// The base slot, the shadow taps, the parts, the bed, the highlights, the glows and their outlines.
+const SLOTS: usize = 1 + SHADOW_TAPS + MAX_PARTS + 1 + MAX_HIGHLIGHTS + 2 * MAX_GLOWS;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -37,7 +37,7 @@ struct Uniforms {
     rot: [f32; 4],
     /// x: light undersides like tops, y: width px, z: height px, w: clip plane enabled
     params: [f32; 4],
-    /// xy: clip-space shadow offset (px), z: alpha per tap
+    /// xy: clip-space shadow offset (px), z: alpha per tap, w: how much of the tint is plain colour
     jitter: [f32; 4],
     clip: [f32; 4],
     /// Per-part translation (xyz).
@@ -141,6 +141,8 @@ fn clipped(p: vec3<f32>) -> bool {
     let v = normalize(u.eye.xyz - i.world);
     let h = normalize(lk + v);
     c += vec3<f32>(pow(max(dot(n, h), 0.0), 9.0) * 0.16 * nk);
+    // Lit faces keep their colour in the shade.
+    c = mix(c, u.tint.rgb, u.jitter.w);
     return vec4<f32>(c * alpha * wire, alpha);
 }
 
@@ -162,6 +164,33 @@ fn clipped(p: vec3<f32>) -> bool {
 @fragment fn fs_shadow(i: MOut) -> @location(0) vec4<f32> {
     let a = u.jitter.z;
     return vec4<f32>(vec3<f32>(0.0168, 0.0137, 0.0395) * a, a);
+}
+
+// A line as wide as `half_width` px on each side. Each corner has its own end in `pos` and
+// the line's other end in the normal slot; pulled a hair towards the eye, so the half over the
+// next face shows too.
+const half_width: f32 = 1.1;
+@vertex fn vs_outline(v: MIn, @builtin(vertex_index) idx: u32) -> LOut {
+    var o: LOut;
+    let p = qrot(v.pos) + u.offset.xyz;
+    let a = u.view_proj * vec4<f32>(p, 1.0);
+    let b = u.view_proj * vec4<f32>(qrot(v.normal) + u.offset.xyz, 1.0);
+    let half = u.params.yz * 0.5;
+    var d = b.xy / b.w * half - a.xy / a.w * half;
+    if (length(d) < 0.0001) { d = vec2<f32>(1.0, 0.0); } else { d = normalize(d); }
+    let k = idx % 6u;
+    let side = select(1.0, -1.0, k == 1u || k == 5u);
+    let w = half_width * u.extra.y;
+    let off = (vec2<f32>(-d.y, d.x) * side - d * 0.5) * w / half;
+    o.clip = vec4<f32>(a.xy + off * a.w, a.z - 0.00004 * a.w, a.w);
+    o.color = v.color;
+    o.world = p;
+    return o;
+}
+
+@fragment fn fs_outline(i: LOut) -> @location(0) vec4<f32> {
+    if (clipped(i.world)) { discard; }
+    return vec4<f32>(i.color.rgb * i.color.a, i.color.a);
 }
 
 struct LIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32> };
@@ -564,6 +593,10 @@ pub struct RenderOpts {
     pub highlights: Vec<(&'static str, u32, Color32, f32)>,
     /// Faces of a part lit as one: part, faces, colour, amount. Seen even where the part is faint.
     pub glows: Vec<(&'static str, Vec<u32>, Color32, f32)>,
+    /// The edges round faces of a real part, drawn as heavier lines: part, faces, colour, amount.
+    pub outlines: Vec<(&'static str, Vec<u32>, Color32, f32)>,
+    /// Pixels to a point, for the outlines' width.
+    pub pixels: f32,
 }
 
 fn part_opacity(o: &RenderOpts, name: &str) -> f32 {
@@ -590,6 +623,8 @@ impl Default for RenderOpts {
             opacity: vec![],
             highlights: vec![],
             glows: vec![],
+            outlines: vec![],
+            pixels: 1.0,
             wire: false,
             field: None,
         }
@@ -605,6 +640,7 @@ pub struct Renderer {
     overlay: wgpu::RenderPipeline,
     flat: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
+    outline: wgpu::RenderPipeline,
     bg: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
@@ -699,6 +735,7 @@ impl Renderer {
             flat: pipe("flat", "vs_mesh", "fs_flat", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::Less, none),
             lines: pipe("lines", "vs_line", "fs_line", &[Some(line_layout)], P::LineList, None, false, C::LessEqual, none),
             bg: pipe("bg", "vs_bg", "fs_bg", &[], P::TriangleList, None, false, C::Always, none),
+            outline: pipe("outline", "vs_outline", "fs_outline", &[Some(tri_layout.clone())], P::TriangleList, None, false, C::LessEqual, none),
             shadow: pipe("shadow", "vs_shadow", "fs_shadow", &[Some(tri_layout)], P::TriangleList, Some(wgpu::Face::Back), false, C::Always, none),
             uniforms,
             bind,
@@ -882,6 +919,7 @@ impl Renderer {
             let mut u: Uniforms = bytemuck::pod_read_unaligned(&slots[(1 + SHADOW_TAPS + i.min(MAX_PARTS - 1)) * SLOT as usize..][..std::mem::size_of::<Uniforms>()]);
             let l = lin(*c, 1.0);
             u.tint = [l[0], l[1], l[2], *amount];
+            u.jitter[3] = 0.6 * amount.min(1.0);
             // As it fades out, a faint part's feature goes with the part.
             u.fade[0] = u.fade[0].max(amount.min(1.0).sqrt());
             let slot = hl_base + MAX_HIGHLIGHTS + k;
@@ -899,6 +937,30 @@ impl Renderer {
             u.tint = [l[0], l[1], l[2], *amount];
             put(&mut slots, hl_base + k, &u);
             highlights.push((hl_base + k, first, n, gp));
+        }
+        // Outlined faces: two triangles to each piece of the edges round them.
+        let real = if o.outlines.is_empty() { None } else { crate::real::get(kind) };
+        let mut outlines: Vec<(usize, wgpu::Buffer, u32)> = vec![];
+        for (k, (name, faces, c, amount)) in o.outlines.iter().take(MAX_GLOWS).enumerate() {
+            let Some((i, _)) = model.parts.iter().enumerate().find(|(_, p)| p.name == *name) else { continue };
+            let Some(part) = real.as_ref().and_then(|b| b.part(name)).filter(|_| !o.hidden.contains(name)) else { continue };
+            let faces: std::collections::HashSet<u32> = faces.iter().copied().collect();
+            let color = lin(*c, *amount);
+            let verts: Vec<TriVertex> = part
+                .edges
+                .iter()
+                .zip(&part.edge_faces)
+                .filter(|(_, f)| f.iter().any(|f| faces.contains(f)))
+                .flat_map(|([a, b], _)| [(a, b), (a, b), (b, a), (a, b), (b, a), (b, a)].map(|(p, q)| TriVertex { pos: p.to_array(), normal: q.to_array(), color }))
+                .collect();
+            if verts.is_empty() {
+                continue;
+            }
+            let mut u: Uniforms = bytemuck::pod_read_unaligned(&slots[(1 + SHADOW_TAPS + i.min(MAX_PARTS - 1)) * SLOT as usize..][..std::mem::size_of::<Uniforms>()]);
+            u.extra[1] = o.pixels;
+            let slot = hl_base + MAX_HIGHLIGHTS + MAX_GLOWS + k;
+            put(&mut slots, slot, &u);
+            outlines.push((slot, buffer(device, &verts), verts.len() as u32));
         }
         rs.queue.write_buffer(&self.uniforms, 0, &slots);
 
@@ -964,14 +1026,16 @@ impl Renderer {
                 pass.set_vertex_buffer(0, p.tris.slice(..));
                 pass.draw(0..p.tri_n, 0..1);
             }
-            if !highlights.is_empty() {
+            // (Those of a part that can be seen through go over it, below.)
+            let light = |pass: &mut wgpu::RenderPass, over: bool| {
                 pass.set_pipeline(&self.overlay);
-                for (slot, first, n, p) in &highlights {
+                for (slot, first, n, p) in highlights.iter().filter(|h| solid(h.3) != over) {
                     pass.set_bind_group(0, &self.bind, &[(*slot as u64 * SLOT) as u32]);
                     pass.set_vertex_buffer(0, p.tris.slice(..));
                     pass.draw(*first..*first + *n, 0..1);
                 }
-            }
+            };
+            light(&mut pass, false);
             if o.edges {
                 pass.set_pipeline(&self.lines);
                 for (i, p) in parts.iter().filter(|(_, p)| p.edge_n > 0) {
@@ -987,6 +1051,13 @@ impl Renderer {
                     pass.set_vertex_buffer(0, p.tris.slice(..));
                     pass.draw(0..p.tri_n, 0..1);
                 }
+            }
+            light(&mut pass, true);
+            pass.set_pipeline(&self.outline);
+            for (slot, buf, n) in &outlines {
+                pass.set_bind_group(0, &self.bind, &[(*slot as u64 * SLOT) as u32]);
+                pass.set_vertex_buffer(0, buf.slice(..));
+                pass.draw(0..*n, 0..1);
             }
         }
         rs.queue.submit([enc.finish()]);

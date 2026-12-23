@@ -1,4 +1,4 @@
-//! Showing what the pointer is on in the parts list: which parts hide it from the camera, and how
+//! Showing what the pointer is on in the parts menu: which parts hide it from the camera, and how
 //! far and which way each has to slide to stop hiding it.
 
 use std::collections::HashSet;
@@ -8,11 +8,18 @@ use glam::{Quat, Vec3};
 
 use crate::viewer::Camera;
 
-/// A part, or one of its features.
+/// A part, one of its features, or one face of that.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Target {
     pub part: &'static str,
     pub feature: Option<String>,
+    pub face: Option<u32>,
+}
+
+impl Target {
+    pub fn part(part: &'static str) -> Self {
+        Self { part, feature: None, face: None }
+    }
 }
 
 /// A part on screen: its triangles, and how it is turned and moved.
@@ -45,6 +52,8 @@ pub struct Look {
     pub clip: Option<(Vec3, f32)>,
     /// A part is in the way once it hides this share of the target.
     pub share: f32,
+    /// Its own part is seen through once less than this share of the target is in sight.
+    pub own: f32,
 }
 
 impl Look {
@@ -152,7 +161,7 @@ pub fn plan(part: &str, of: Option<&HashSet<usize>>, bodies: &[Body], look: &Loo
     // What the part hides of itself is no other's doing.
     let skin = (me.hi - me.lo).length() * 1e-3 + 0.02;
     let open: Vec<Vec3> = all.iter().filter(|p| !me.hides(**p, look, skin)).copied().collect();
-    if of.is_some() && !me.reference && (open.len() as f32) < 0.15 * all.len() as f32 {
+    if of.is_some() && !me.reference && (open.len() as f32) < look.own * all.len() as f32 {
         plan.faint.push(me.name);
     }
     let points = if open.len() >= 4 { open } else { all };
@@ -259,7 +268,7 @@ mod tests {
     }
 
     fn iso() -> Look {
-        Look { cam: Camera::iso(), size: egui::vec2(1000.0, 800.0), clip: None, share: 0.05 }
+        Look { cam: Camera::iso(), size: egui::vec2(1000.0, 800.0), clip: None, share: 0.05, own: 0.15 }
     }
 
     fn moved<'a>(mut b: Body<'a>, p: &Plan) -> Body<'a> {

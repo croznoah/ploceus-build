@@ -31,7 +31,6 @@ pub struct Project {
 #[derive(Clone)]
 pub struct Part {
     pub name: &'static str,
-    pub label: &'static str,
     pub dims: [f32; 3],
 }
 
@@ -44,7 +43,6 @@ pub fn parts(kind: ModelKind) -> Vec<Part> {
             .iter()
             .map(|p| Part {
                 name: p.name,
-                label: p.name,
                 dims: (p.hi - p.lo).to_array(),
             })
             .collect();
