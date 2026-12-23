@@ -1,0 +1,47 @@
+bottle_cage: Bike bottle cage, 73 mm bottle, two M5 bosses 64 mm apart, spring arms that lock in the bottle's groove
+built in 652 ms, 2 parts, 1 error, 1 warning (1 accepted); 2 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 cage.sweep_up, W0518 cage.cup (each with its fix under `problems` at the end)
+
+part bottle (reference): 73 x 73 x 247 mm (x -36.5..36.5, y -36.5..36.5, z 3..250), 881,151 mm³, 12 faces
+  body  revolve polygon 13 points    +881,151 mm³  [x -36.5..36.5, y -36.5..36.5, z 3..250]
+
+part cage (PETG): 82 x 86.5 x 138 mm (x -41..41, y -40..46.5, z 0..138), 118,330 mm³, 148 faces, keeps 86.3 ml of water standing after a rinse (22 mm deep), 8 holes or loops through
+  sweep_up  polygon 44 points h120                  FAILED (see problems)
+  (14 more features built; --detail cage lists them)
+
+checks
+  pass  single_solid(cage)  [C0101]
+  pass  min_wall(cage) >= 1.6  (min_wall(cage) is 3 mm, between `arms.bottom` and `bore.floor` near (34.2, 6.2, 1.5))  [C0201]
+  skip  safety_factor(cage, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (it is held by `cage.bolt_lo`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 197,640 tetrahedra for `cage` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 20 s fine budget: the small facets of `cage.arms.side(9)` and `cage.arms.side(2)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 29.1 (the section through (0, 42.4, 54.4) (24 x 113 mm, 2331 mm²) carries all the load past it to the supports: 0.00000459 MPa at (-12, 42.4, 0) by beam bending, so its peak stress is at least that (safety factor at most 9813035); the 4.82 mm wall pushed at (-29.9, -20.5, 123) bends th
+  skip  deflection(cage, case: spread, fine: true) <= 9 mm  (it is not a clean beam, plate or pressure vessel (it is held by `cage.bolt_lo`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 197,640 tetrahedra for `cage` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 20 s fine budget: the small facets of `cage.arms.side(9)` and `cage.arms.side(2)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser)  [C0301]
+note[N0201] hardware: 1x M5x12 socket head screw at `cage.bolt_lo`: 12 mm long from under the head; bites into nothing in the design, its tip 7.9 mm out past the far side of the 4.1 mm stack it passes through
+note[N0201] hardware: 1x M5x12 socket head screw at `cage.bolt_up`: length not checked (`cage.bolt_up` is not a round hole; cut it `hole(M5 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0202] bill of materials: make cage (150.3 g PETG, 118.3 cm³); buy M5x12 socket head screw (lower boss), M5x12 socket head screw (upper boss); not made here (reference) bottle
+note[N0604] print: `cage` lies on its -z side (`print: -z`): 82 x 86.5 x 138 mm, 3879.4 mm² on the bed; needs no support; the load path from `cage.bolt_lo` to … [more: --detail N0604]
+note[N0602] material: `cage` PETG 150.3 g solid, about 81.7 g printed, 26.76 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 … [more: --detail N0602]
+note[N0600] structural: `cage` case spread: not a clean beam, plate or pressure vessel (it is held by `cage.bolt_lo`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0702] water: `cage` holds 81.88 ml in 1 basin(s), 81.88 ml left after draining: basin 1 on `cage.bore.floor`: 81.88 ml, 19 mm deep, lowest at (-4, -36.7, … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0593] `bottle` is soft and gives way: parts `bottle` and `cage` overlap: 316.333 mm³ of both, within x -33.403..33.403, y -23.753..-13.671, z 25..129.966
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case spread: 2 loads, 2 supports
+    force 15 N at (29.9, -20.5, 123) toward +x on `cage`
+    force 15 N at (-29.9, -20.5, 123) toward -x on `cage`
+    fixed cage.bolt_lo on `cage` (70.8 mm², 1 face, facing several ways)
+    fixed cage.bolt_up on `cage` (95.4 mm², 4 faces, facing several ways)
+
+problems
+error[E0520] cage.sweep_up: could not rebuild face arms.side(4): a hole lies outside every boundary
+  --> design.weave:45:3
+   |  sweep_up = intersect polygon([[60, low0], for i in 0..22: [squeeze + rm*cos(i*wrap/22), low0 + rm*i*wrap/22*deg], [-60, tip_low], [-60, top_z + 3], for i in 0..16: [squeeze + rm*cos(100 - i*5), top_z + 3 - (top_z + 3 - spine_top)*i/16], [60, spine_top]], h: 120) at {x: -60, y: 0, z: 0} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: intersect, build-subfaces (rebuild-face): arms.side(4) (cone); pieces 12
+warning[W0518] cage.cup: `cup` covers part of the opening of `mouth`
+  --> design.weave:47:3
+   = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too
+summarised: the full digest is 8670 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 2 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] cage.sweep_up; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 69 ms)

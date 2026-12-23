@@ -297,7 +297,7 @@ fn clamp_rim_peak_is_not_blamed_on_a_far_sharp_edge() {
     let note = text.iter().find(|l| l.contains("rim of fixed support 'wall'")).expect("clamp rim note");
     // the beam-theory root stress is 6 M / (b h^2) = 6 * 1000 / 1000 = 6 MPa; the value away
     // from the rim is near it
-    let away: f64 = note.split("the peak is ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    let away: f64 = note.split("the peak away from it: ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
     assert!(away > 4.0 && away < 7.5, "{away}");
 }
 

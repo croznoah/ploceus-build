@@ -1,0 +1,129 @@
+weather_station: Pole-mounted rain-proof housing for an ESP32 and a BME280
+built in 955 ms, 6 parts, 2 errors, 7 warnings; 2 of 11 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0515 esp.usb_in, E0904 hood.soft, W0755 hood, W0752 carrier, W0526 carrier.arms, W0755 clamp and 3 more (each with its fix under `problems` at the end)
+
+part esp (reference): 28 x 13 x 55 mm (x -14..14, y -4.7..8.3, z 36..91), 6,085.1 mm³, 25 faces
+  usb_in  port 9x3.2 plug 30                       FAILED (see problems)
+  (4 more features built; --detail esp lists them)
+
+part bme (reference): 2.6 x 12 x 15 mm (x -16.8..-14.2, y -10.5..1.5, z 11.5..26.5), 294.3 mm³, 11 faces
+  (2 features built; --detail bme lists them)
+
+part pole (reference, aluminium): 40 x 40 x 220 mm (x -20..20, y 18..58, z -60..160), 52,527.4 mm³, 4 faces, 1 hole or loop through
+  tube  tube d40/36 at …     +52,527.4 mm³  [x -20..20, y 18..58, z -60..160]
+
+part hood (ASA): 76 x 61.5 x 97 mm (x -38..38, y -25..36.5, z 0..97), 97,524 mm³, 163 faces, 13 holes or loops through
+  soft    chamfer                                          not built yet (see problems)
+  (28 more features built; --detail hood lists them)
+
+part carrier (ASA): 49.4 x 23.4 x 84 mm (x -24.7..24.7, y -11.7..11.7, z 4..88), 19,803.6 mm³, 95 faces, 12 holes or loops through
+  (14 more features built; --detail carrier lists them)
+
+part clamp (ASA): 76 x 25 x 45 mm (x -38..38, y 39.5..64.5, z 52..97), 28,055.1 mm³, 18 faces, 4 holes or loops through
+  (5 more features built; --detail clamp lists them)
+
+checks
+  pass  safety_factor(hood) >= 2  (safety_factor(hood) is 11.4 by hand formulas, in case main (the section through (0, 17.1, 78.2) (48.4 x 76 mm, 1850 mm²) carries all the load past it to the supports: 0.141 MPa at (-24.4, 27.5, 52) by beam bending, so its peak stress is at least that (safety … [more: --detail all]
+  FAIL  temperature(esp) <= 80 degC  (temperature is 97.7 °C at (0.4, -3.9, 80) (mean 90 °C) with `heat 0.5 W in esp`, outdoors in summer sun (dark surface) (65 °C) [tier: steady conduction on 13720 cells of 2.48 mm (cached by geometry and heat); assumes `esp`, `bme` conduct like a circuit board (0.3 W/m/K), air inside `carrier` at 65 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation), air inside `carrier` at 84.4 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0400]
+  pass  keeps_shape(hood)  (`hood` (ASA, lightly loaded) at 66 °C with its own heat, outdoors in summer sun (dark surface) (65 °C): PASS, 28 °C below its heat-deflection temperature at 0.45 MPa (94 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 13720 cells of … [more: --detail all]
+  pass  keeps_shape(carrier)  (`carrier` (ASA, unloaded) at 85 °C with its own heat, outdoors in summer sun (dark surface) (65 °C): PASS, 15 °C below its glass transition (100 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 13720 cells of 2.48 mm (cached by … [more: --detail all]
+  skip  plugs_in(esp.usb_in)  (`esp.usb_in` is not a `port`: write the socket as one where it really is, `usb_in = cut port(9, 3.2) on <its face>` in `esp`, so the build knows a plug goes in there)  [C0103]
+  pass  assembly_order()  (1. start with `hood`; 2. `esp`: in from -z (91 mm along +z); 3. `carrier` with `bme` on it, as one piece: in from -z; put together before that: (start with `carrier`, then `bme`: in from -y (13.2 mm along +y)); 4. `pole`: in from +z (157 mm along -z); 5. `clamp`: in from … [more: --detail all]
+  pass  single_solid(hood, carrier, clamp)  [C0101]
+  FAIL  min_wall(hood) >= 1.6  (min_wall(hood) is 1.556 mm, between `aw_r0.side(1)` and `aw_r0.side(3)` near (29.5, -3.3, 11.6))  [C0201]
+  pass  min_wall(carrier) >= 1.2  (min_wall(carrier) is 1.4 mm, between `back.side(-y)` and `tie_b.side(-y)` near (-16.8, 9.2, 56.7))  [C0201]
+  pass  fits_bed(hood, bed: size(220, 220, 250))  [C0102]
+  pass  gap(esp, hood) >= 2  (gap(esp, hood) is 3 mm)  [C0202]
+note[N0300] motion: `carrier` slide along -z, 0..110 mm: moves freely, hits nothing; nothing stops it at 110 mm: it slides on past it, so it stays at an end … [more: --detail N0300]
+note[N0200] screws: M4 through `hood.bolts` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M3 through `carrier.screws` x2 first bite into `hood` 3 mm below the hole's face
+note[N0200] screws: M4 through `clamp.bolts` x4 go into nothing in the design (as screws into a wall should)
+note[N0102] stands on the table (z 0) on: `hood.shell` within x -28..28, y -15..15; `hood.room` within x -25..25, y -12..12
+note[N0201] hardware: 2x M3x12 pan at `carrier.screws`: 12 mm long from under the head; thread 9 mm into `hood`
+note[N0201] hardware: M4x20 pan screws into captive nuts in `hood.nuts` (on their axis; no `nut:` written, `nut: hood.nuts` says so): the nut's middle is 17.9 … [more: --detail N0201]
+note[N0201] hardware: 4x M4x20 pan at `clamp.bolts`: 20 mm long from under the head; too short to pass through the captive nuts in `hood.nuts` (W0685)
+note[N0201] hardware: 4x M4 nut at `hood.nuts`: pocket opens -y; screw `hood.bolts` enters from the same (-y) side; screw `clamp.bolts` enters from the opposite side (pulls nut into seat)
+note[N0202] bill of materials: make hood (104.4 g ASA, 97.5 cm³), carrier (21.2 g ASA, 19.8 cm³), clamp (30 g ASA, 28.1 cm³); buy 2x M3x12 pan (carrier, … [more: --detail N0202]
+note[N0110] gaps between parts: `esp` to `hood` 3 mm at the closest, near (14, -1.5, 92.5); `esp` touches `carrier` in 2 places: [x -14..-8, y -1.5..0.1, z … [more: --detail N0110]
+note[N0604] print: `hood` lies on its +z side (`print: +z`): 76 x 61.5 x 97 mm, 4039.3 mm² on the bed; needs no support; bridges `nuts.side(-z)[1]` 4.2 mm, … [more: --detail N0604]
+note[N0604] print: `carrier` lies on its +y side (`print: +y`): 49.4 x 84 x 23.4 mm, 3995.2 mm² on the bed; needs support under 1 face (72 mm²): … [more: --detail N0604]
+note[N0604] print: `clamp` lies on its -z side as modelled: 76 x 25 x 45 mm, 634.5 mm² on the bed; needs no support
+note[N0602] material: `hood` ASA 104.4 g solid, about 55.4 g printed, 21.52 m of filament; `carrier` ASA 21.2 g solid, about 15.2 g printed, 5.89 m of … [more: --detail N0602]
+note[N0600] structural: `hood` case main: not a clean beam, plate or pressure vessel (it is held by `hood.bolts`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0705] simulations: 3 checks simulated after the build (2 pass, 1 fail); each says which tier answered it
+note[N0700] heat: 0.5 W, outdoors in summer sun (dark surface) (65 °C); hottest 97.7 °C in `esp` at (0.4, -3.9, 80) (`esp` up to 97.7 °C, `hood` up to 66.3 °C, … [more: --detail N0700]
+note[N0700] heat: note: `esp` (~2.3 mm), `bme` (~1.3 mm), `pole` (~2.0 mm), `hood` (~3.9 mm), `carrier` (~2.5 mm) get under 2 cells across at 2.48 mm cells: … [more: --detail N0700]
+note[N0700] heat: note: `pole`, `hood`, `carrier` have walls thinner than a 2.48 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `carrier` encloses 34 ml of air with 0.5 W in it, its air 84.4 °C (19.4 K over the room), 0.03 m³/h through it: one of 2 air spaces joined … [more: --detail N0701]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material ASA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 50 N toward +y
+    force 50 N over hood.shell.side(-y) (3,700 mm², 1 face) toward +y on `hood`
+    fixed hood.bolts on `hood` (288.4 mm², 1 face, facing several ways)
+
+problems
+error[E0515] esp.usb_in: `usb.bottom` is the face `usb` stands on, so it is inside the part (`usb.bottom` faces +y)
+  --> design.weave:47:32
+   |  usb_in = cut port(9, 3.2) on usb.bottom
+   |                               ^^^^^^^^^^
+   = fix: `usb.top` is its far end; to work on the face below it, use the face `usb` was placed on (`usb.top` faces -y)
+error[E0904] hood.soft: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-30.00, 28.00, 97.00), where roof.corner(-x+y) and saddle.side(7) meet
+  --> design.weave:79:20
+   |  soft   = chamfer roof.top.edges 1.5
+   |                   ^^^^^^^^^^^^^^
+   = fix: that corner is where `roof` and `saddle` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): roof.corner(-x+y) (cylinder), saddle.side(7) (plane); at (-30, 28, 97)
+warning[W0755] hood: the sharp bottom edge of `hood` on the bed (`roof.top`) flares out about 0.2 mm in the first layer (elephant foot), and `pole` is 0.16 mm beside it at (8.8, 19.9, 97): the flare closes the gap there, so the fit binds (`roof.top` faces +z)
+  --> design.weave:57:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(roof.top, bore) 0.4` (tried: it builds) as the part's last line
+warning[W0752] carrier: `carrier` lying on its +y side bridges too far: `plug.side(-y)` a flat underside bridging 12 mm, more than the 10 mm the material spans, 72 mm² at [x -6..6, y -9.1, z 4..36] (`plug.side(-y)` faces +y)
+  --> design.weave:82:6
+   = fix: `plug` is the slot `hood` runs along as `carrier` slides (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and split `floor` (with `plug`) into a part of its own lying on its -z side, so `plug` is a vertical through-cut (`part carrier_floor print: -z { … }`, and `carrier_floor with carrier` in the assembly); or give its roof a 45 degree point, which over 12 mm rises 6 mm; else support it in the slicer and clear the slot out for `hood` (the material spans 10 mm)
+warning[W0526] carrier.arms: `arms` stops 2.3 mm short of `floor` near (-17.5, -10.5, 8.2) without touching it
+  --> design.weave:95:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0755] clamp: the sharp bottom edge of `clamp` on the bed (`arc.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `pole` is 0.16 mm beside it at (8.8, 56.1, 52): the flare closes the gap there, so the fit binds (`arc.bottom` faces -z)
+  --> design.weave:102:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(arc.bottom, bore) 0.4` (tried: it builds) as the part's last line
+warning[W0527] clamp.bolts: only 0.75 mm of material is left around screw hole `bolts` (to the part's edge or another hole), near (-35.6, 47.5, 62)
+  --> design.weave:107:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0685] clamp.bolts: the M4x20 pan screws at `clamp.bolts` stop short of passing through their nuts in `hood.nuts` (the nut trap on their axis): the thread does not take the nut's whole height
+  --> design.weave:116:1
+   = fix: use M4x25, and say which nut it goes into: replace the line with `hardware M4x25 pan x4 at clamp.bolts nut: hood.nuts "pole clamp, stainless"` (tried: it builds)
+warning[W0584] hood.nuts: the M4 nut pocket `hood.nuts` opens -y, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side
+  --> design.weave:117:1
+   = fix: open the nut pocket on the far face from the screw head, or trap the nut from the side (for a pushing clamp screw, open toward the pad/workpiece instead)
+summarised: the full digest is 21239 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 7 warnings; 2 of 11 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0515] esp.usb_in; fix: `usb.top` is its far end; to work on the face below it, use the face `usb` was placed on (`usb.top` faces -y); all of them, with fixes, under `problems` above
+weather_station: Pole-mounted rain-proof housing for an ESP32 and a BME280
+built in 726 ms, 6 parts, 2 errors, 7 warnings; 2 of 11 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  temperature(esp) <= 80 degC  (temperature is 97.7 °C at (0.4, -3.9, 80) (mean 90 °C) with `heat 0.5 W in esp`, outdoors in summer sun (dark surface) (65 °C) [tier: steady conduction on 13720 cells of 2.48 mm (cached by geometry and heat); assumes `esp`, `bme` conduct like a circuit board (0.3 W/m/K), air inside `carrier` at 65 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation), air inside `carrier` at 84.4 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0400]
+  FAIL  min_wall(hood) >= 1.6  (min_wall(hood) is 1.556 mm, between `aw_r0.side(1)` and `aw_r0.side(3)` near (29.5, -3.3, 11.6))  [C0201]
+error[E0515] esp.usb_in: `usb.bottom` is the face `usb` stands on, so it is inside the part (`usb.bottom` faces +y)
+  --> design.weave:47:32
+   |  usb_in = cut port(9, 3.2) on usb.bottom
+   |                               ^^^^^^^^^^
+   = fix: `usb.top` is its far end; to work on the face below it, use the face `usb` was placed on (`usb.top` faces -y)
+error[E0904] hood.soft: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-30.00, 28.00, 97.00), where roof.corner(-x+y) and saddle.side(7) meet
+  --> design.weave:79:20
+   |  soft   = chamfer roof.top.edges 1.5
+   |                   ^^^^^^^^^^^^^^
+   = fix: that corner is where `roof` and `saddle` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): roof.corner(-x+y) (cylinder), saddle.side(7) (plane); at (-30, 28, 97)
+warning[W0755] hood: the sharp bottom edge of `hood` on the bed (`roof.top`) flares out about 0.2 mm in the first layer (elephant foot), and `pole` is 0.16 mm beside it at (8.8, 19.9, 97): the flare closes the gap there, so the fit binds (`roof.top` faces +z)
+warning[W0752] carrier: `carrier` lying on its +y side bridges too far: `plug.side(-y)` a flat underside bridging 12 mm, more than the 10 mm the material spans, 72 mm² at [x -6..6, y -9.1, z 4..36] (`plug.side(-y)` faces +y)
+warning[W0526] carrier.arms: `arms` stops 2.3 mm short of `floor` near (-17.5, -10.5, 8.2) without touching it
+warning[W0755] clamp: the sharp bottom edge of `clamp` on the bed (`arc.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `pole` is 0.16 mm beside it at (8.8, 56.1, 52): the flare closes the gap there, so the fit binds (`arc.bottom` faces -z)
+warning[W0527] clamp.bolts: only 0.75 mm of material is left around screw hole `bolts` (to the part's edge or another hole), near (-35.6, 47.5, 62)
+warning[W0685] clamp.bolts: the M4x20 pan screws at `clamp.bolts` stop short of passing through their nuts in `hood.nuts` (the nut trap on their axis): the thread does not take the nut's whole height
+warning[W0584] hood.nuts: the M4 nut pocket `hood.nuts` opens -y, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side
+Form (advisory) hood: 97.5 cm³ solid, 21.5% of axis-aligned box, volume centroid 64% up, largest planar face 4700 mm². Approx. silhouette fill front/right/top 86/67/86%. Outline (the silhouette's shape): front fills 89% of its hull, 0.78 wide per tall, 2 notches (right 4% of the hull, 13% deep; left 4% of the hull, 13% deep), 4 holes; right fills 77% of its hull, 0.63 wide per tall, 2 notches (left 12% of the hull, 16% deep; bottom-right 11% of the hull, 35% deep), 0 holes; top fills 87% of its hull, 1.24 wide per tall, 1 notch (top 12% of the hull, 30% deep), 0 holes.
+Form (advisory) carrier: 19.8 cm³ solid, 20.4% of axis-aligned box, volume centroid 44% up, largest planar face 3995 mm². Approx. silhouette fill front/right/top 100/50/82%. Outline (the silhouette's shape): front fills 100% of its hull, 0.59 wide per tall, no notches, 0 holes; right fills 59% of its hull, 0.28 wide per tall, 3 notches (bottom 26% of the hull, 31% deep; left 11% of the hull, 37% deep; top-right 4% of the hull, 12% deep), 0 holes; top fills 82% of its hull, 2.11 wide per tall, no notches, 3 holes.
+Form (advisory) clamp: 28.1 cm³ solid, 32.8% of axis-aligned box, volume centroid 50% up, largest planar face 682 mm². Approx. silhouette fill front/right/top 98/100/33%. Outline (the silhouette's shape): front fills 98% of its hull, 1.70 wide per tall, no notches, 4 holes; right fills 100% of its hull, 0.56 wide per tall, no notches, 0 holes; top fills 47% of its hull, 3.06 wide per tall, 3 notches (bottom 43% of the hull, 75% deep; left 5% of the hull, 26% deep; right 5% of the hull, 26% deep), 0 holes.
+wrote a.png (4 views, drawn on the CPU in 196 ms)
+wrote b.png (1 view, drawn on the CPU in 181 ms)
+wrote c.png (2 views, drawn on the CPU in 41 ms)

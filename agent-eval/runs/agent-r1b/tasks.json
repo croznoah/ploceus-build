@@ -1,0 +1,95 @@
+[
+ {
+  "id": "a02-chair-foot",
+  "kind": "basic",
+  "steps": [
+   "Caps for the legs of a metal chair. The legs are square tube, 22 mm outside with 1.5 mm walls. The cap should push into the tube, hold by friction, and have a rounded foot that won't scratch the floor."
+  ]
+ },
+ {
+  "id": "a03-name-plate",
+  "kind": "basic-text",
+  "steps": [
+   "A desk name plate that says MAYA CHEN in raised letters, leaning back about 20 degrees so you can read it from a chair. Around 180 mm wide."
+  ]
+ },
+ {
+  "id": "a04-hose-elbow",
+  "kind": "freeform",
+  "steps": [
+   "An adapter for my shop vac: the hose slips over a 35 mm end, and the other end goes over a 40 mm (outside) tool port. It should turn 60 degrees on the way, smoothly inside so chips don't catch."
+  ]
+ },
+ {
+  "id": "a05-trowel",
+  "kind": "sculpt",
+  "steps": [
+   "A small hand trowel for potting plants, printed in one piece: a scooped blade about 60 mm wide and 110 mm long, and a handle that is comfortable to hold. I want to be able to dig in loose soil without it snapping."
+  ]
+ },
+ {
+  "id": "a06-bike-hook",
+  "kind": "strength",
+  "steps": [
+   "A wall hook that holds my bike by its pedal, with the wheels resting against the wall. The bike is 13 kg. Two 6 mm wood screws into a stud."
+  ]
+ },
+ {
+  "id": "a07-nas-fan",
+  "kind": "electronics-heat",
+  "steps": [
+   "A case for a Raspberry Pi 5 with a 2.5 inch SSD under it and a 40 mm fan on top. It runs all day in a cupboard that gets to 30 degrees, so check it stays cool enough. The lid should come off with screws."
+  ]
+ },
+ {
+  "id": "a08-rock-tumbler",
+  "kind": "belt-motion",
+  "steps": [
+   "A little rock tumbler: a NEMA 17 motor drives two rollers with a GT2 belt, and a 90 mm jar lies across the rollers and turns at about a third of the motor's speed. Show me it turning."
+  ]
+ },
+ {
+  "id": "a09-tweezers",
+  "kind": "flexure",
+  "steps": [
+   "Print-in-one-piece tweezers for picking up small screws, about 120 mm long, that are closed when you let go and open when you squeeze them."
+  ]
+ },
+ {
+  "id": "a10-iris",
+  "kind": "very-hard-motion",
+  "steps": [
+   "A mechanical iris like in a camera: turning a ring opens and closes a round-ish hole from about 5 mm to 40 mm with at least six blades. I want to print it and put it on my desk to play with."
+  ]
+ },
+ {
+  "id": "a11-watering-can",
+  "kind": "edit-chain",
+  "steps": [
+   "A small watering can for houseplants, holds about 800 ml.",
+   "The spout needs to be longer and thinner, so I can reach between the leaves, and it shouldn't pour out when the can is full and standing on the table.",
+   "Add a rose, the sprinkler thing, that I can push on the end of the spout and take off again."
+  ]
+ },
+ {
+  "id": "a12-cat-drawer",
+  "kind": "vague",
+  "steps": [
+   "my cat figured out how to open the kitchen drawer. make something to stop her"
+  ]
+ },
+ {
+  "id": "a13-peristaltic",
+  "kind": "very-hard-motion",
+  "steps": [
+   "A peristaltic pump for my plant watering system. NEMA 17 motor, silicone tube 6 mm outside and 4 mm inside, three rollers. I need to be able to open it to change the tube. Tell me how much it pumps per turn."
+  ]
+ },
+ {
+  "id": "a14-counter",
+  "kind": "very-hard-motion",
+  "steps": [
+   "A mechanical hand counter with two digits: each press of a lever adds one, and when the ones wheel goes from 9 to 0 the tens wheel moves up one. The numbers should be on the wheels and show through a window."
+  ]
+ }
+]

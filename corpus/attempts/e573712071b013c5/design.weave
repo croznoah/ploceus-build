@@ -1,0 +1,34 @@
+design camera_plate "Arca-Swiss style quick release plate, 38 mm dovetail, 1/4-20 camera screw recessed underneath"
+
+param width = 38 in 37.5..38.5 "Widest part of the dovetail"
+param length = 50 in 40..100
+param thick = 10 in 9..12
+param land = 1.6 in 1..2.5 "Height of the upright edge below the dovetail"
+param bite = 3.5 in 2.5..4.5 "How far each 45 degree flank runs in"
+param grip = 4.5 in 4..5 "Plastic between screw head and camera: a 3/8 in screw then enters the camera by 5 mm"
+param head_bore = 16 in 12..18 "Room for the screw head"
+
+let hw = width / 2
+let neck = hw - bite
+
+part camera reference {
+  base = box(110, 60, h: 30) at {x: 0, y: 0, z: thick}
+  thread = cut hole(1/4-20 tap, depth: 7) on base.bottom at {x: 0, y: 0}
+}
+
+part plate_body material PETG print: flipped {
+  body = polygon([-hw + 0.6, 0], [hw - 0.6, 0], [hw, 0.6], [hw, land], [neck, land + bite], [neck, thick], [-neck, thick], [-neck, land + bite], [-hw, land], [-hw, 0.6], h: length) at {x: 0, y: length / 2, z: 0} along -y
+  recess = cut cylinder(d: head_bore, h: thick - grip) at {x: 0, y: 0, z: 0}
+  screw = cut hole(1/4-20 clearance) on recess.floor through
+}
+
+hardware 1/4-20x0.375in inch button head screw x1 at plate_body.screw "camera screw"
+
+fixed plate_body.body.side(+x)
+load 120 N on plate_body.recess.floor
+check safety_factor(plate_body) >= 2
+check single_solid(plate_body)
+check min_wall(plate_body) >= 1.6
+check width(plate_body) == 38
+check depth(plate_body) == 50
+check printable(plate_body)

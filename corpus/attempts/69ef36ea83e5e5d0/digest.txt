@@ -1,0 +1,67 @@
+total 0
+drwxr-xr-x. 1 user user  0 Dec 23 14:01 .
+drwx------. 1 user user 98 Dec 23 14:01 ..
+shims: Set of four door shims, 0.8 mm up to 3, 4, 5 and 6 mm
+built in 13 ms, 4 parts, 1 error, 1 warning; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 shim1.label, W0600 shim1.label (each with its fix under `problems` at the end)
+
+part shim1 (PETG): 80 x 30 x 3 mm (x -40..40, y -72..-42, z 0..3), 4,560 mm³, 6 faces
+  body   polygon 4 points h30 at … along -y        +4,560 mm³  [x -40..40, y -72..-42, z 0..3]
+  label  text "3 mm" size 10 h0.4              FAILED (see problems)
+
+part shim2 (PETG): 80 x 30 x 4 mm (x -40..40, y -34..-4, z 0..4), 5,760 mm³, 6 faces
+  body   polygon 4 points h30 at … along -y        +5,760 mm³  [x -40..40, y -34..-4, z 0..4]
+  label  text "4 mm" size 10 h0.4              FAILED (see problems)
+
+part shim3 (PETG): 80 x 30 x 5 mm (x -40..40, y 4..34, z 0..5), 6,960 mm³, 6 faces
+  body   polygon 4 points h30 at … along -y        +6,960 mm³  [x -40..40, y 4..34, z 0..5]
+  label  text "5 mm" size 10 h0.4              FAILED (see problems)
+
+part shim4 (PETG): 80 x 30 x 6 mm (x -40..40, y 42..72, z 0..6), 8,160 mm³, 6 faces
+  body   polygon 4 points h30 at … along -y        +8,160 mm³  [x -40..40, y 42..72, z 0..6]
+  label  text "6 mm" size 10 h0.4              FAILED (see problems)
+
+checks
+  pass  single_solid(shim1)  [C0101]
+  pass  height(shim1) == 3  (height(shim1) is 3 mm)  [C0206]
+  pass  single_solid(shim2)  [C0101]
+  pass  height(shim2) == 4  (height(shim2) is 4 mm)  [C0206]
+  pass  single_solid(shim3)  [C0101]
+  pass  height(shim3) == 5  (height(shim3) is 5 mm)  [C0206]
+  pass  single_solid(shim4)  [C0101]
+  pass  height(shim4) == 6  (height(shim4) is 6 mm)  [C0206]
+note[N0102] stands on the table (z 0) on: `shim1.body` within x -40..40, y -72..-42; `shim2.body` within x -40..40, y -34..-4; `shim3.body` within x -40..40, y 4..34; `shim4.body` within x -40..40, y 42..72
+note[N0202] bill of materials: make shim1 (5.8 g PETG, 4.6 cm³), shim2 (7.3 g PETG, 5.8 cm³), shim3 (8.8 g PETG, 7 cm³), shim4 (10.4 g PETG, 8.2 cm³)
+note[N0110] gaps between parts: `shim1` to `shim2` 8 mm at the closest, near (-40, -38, 0); `shim2` to `shim3` 8 mm at the closest, near (-40, 0, 0); `shim3` to `shim4` 8 mm at the closest, near (-40, 38, 0); 3 other pairs more than 10 mm apart
+note[N0604] print: `shim1` lies on its -z side as modelled: 80 x 30 x 3 mm, 2400 mm² on the bed; needs no support
+note[N0604] print: `shim2` lies on its -z side as modelled: 80 x 30 x 4 mm, 2400 mm² on the bed; needs no support
+note[N0604] print: `shim3` lies on its -z side as modelled: 80 x 30 x 5 mm, 2400 mm² on the bed; needs no support
+note[N0604] print: `shim4` lies on its -z side as modelled: 80 x 30 x 6 mm, 2400 mm² on the bed; needs no support
+note[N0602] material: `shim1` PETG 5.8 g solid, about 5.4 g printed, 1.77 m of filament; `shim2` PETG 7.3 g solid, about 5.8 g printed, 1.88 m of filament; `shim3` PETG 8.8 g solid, about 6.1 g printed, 1.99 m of filament; `shim4` PETG 10.4 g solid, about 6.4 g printed, 2.11 m of filament; in all PETG 23.7 g, 7.76 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: … [more: --detail N0602]
+
+problems
+error[E0514] shim1.label: `body` has no face `side(+z)`
+  --> design.weave:11:57
+   |  label = cut text("{t} mm", size: 10, h: engrave) on body.side(+z) at {x: length/2 - 20}
+   |                                                      ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(3)` (tried: it builds)? (it faces +z tilted 1.6° toward -x)
+warning[W0600] shim1.label: text "3 mm" at size 10 has strokes down to 0.67 mm (29.5 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:11:17
+   |  label = cut text("{t} mm", size: 10, h: engrave) on body.side(+z) at {x: length/2 - 20}
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make it size: 12 or more, or `bold: true` (thicker strokes)
+end: 1 error, 1 warning; 8 checks pass; first error[E0514] shim1.label; fix: did you mean `body.side(3)` (tried: it builds)? (it faces +z tilted 1.6° toward -x); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 33 ms)
+shims: Set of four door shims, 0.8 mm up to 3, 4, 5 and 6 mm
+built in 7 ms, 4 parts, 1 error, 1 warning; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0514] shim1.label: `body` has no face `side(+z)`
+  --> design.weave:11:57
+   |  label = cut text("{t} mm", size: 10, h: engrave) on body.side(+z) at {x: length/2 - 20}
+   |                                                      ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(3)` (tried: it builds)? (it faces +z tilted 1.6° toward -x)
+warning[W0600] shim1.label: text "3 mm" at size 10 has strokes down to 0.67 mm (29.5 mm from its left end): under 0.8 mm will not print cleanly
+wrote b.png (2 views, drawn on the CPU in 23 ms)
+~/Documents/ploceus-agent-tests/rounds/agent-r3/kit/skills/ploceus-placement/SKILL.md:144:A part's first feature can go on a face of a part written above it: `part phone reference { ph = box(75, 9, h: 150) on stand.slot.floor }` stands the phone on the slot's floor, leaning with it; `part lid { plate = plate(60, 40, t: 2) on box.body.top }` sits the lid on the box. Any face works, including a polygon's sloped side: a phone leaning on a stand's back rest is `ph = box(75, 9, h: 150) on stand.body.side(3)`. Its later features go on its own faces. The digest says which way the face points, and the gaps note confirms the contact (`stand touches phone over …`).
+~/Documents/ploceus-agent-tests/rounds/agent-r3/kit/skills/ploceus-outlines/SKILL.md:86:`revolve(polygon(…))` turns an outline about the placement normal: x is the distance from the axis (x >= 0), y the height. Points on the axis (x = 0) close the solid there; a slanted side may end on the axis (a pointed tip). Between two points on the axis, run the outline along it: a single corner touching the axis would pinch the solid to a point (refused).

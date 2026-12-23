@@ -505,7 +505,21 @@ pub(crate) fn thermal_material(cx: &Cx, i: usize) -> (&'static ploceus_sim::soft
 pub(crate) fn pose_values(cx: &Cx, e: &Expr) -> Res<Vec<(String, f64)>> {
     let s = match &e.kind {
         ExprKind::Str(s) => s.clone(),
-        _ => return Err("`pose:` takes joint values in quotes: `pose: \"lid=60, arm=90\"`".into()),
+        // `pose: {lid: 60, arm: swing/2}`: worked out.
+        ExprKind::Record(fields) => {
+            let mut out = Vec::new();
+            for (k, v) in fields {
+                let x = match cx.ev.eval(v, None, true) {
+                    Ok(Value::Num(x, Some(d))) if d == Dim::ANGLE => trim(x.to_degrees()),
+                    Ok(Value::Num(x, _)) => trim(x),
+                    Ok(Value::Words(w)) if w.len() == 1 => w[0].clone(),
+                    _ => return Err(format!("`pose:` takes a number for `{}` (degrees for a hinge, mm for a slide), or `min` / `max`", k.name)),
+                };
+                out.push(format!("{}={x}", k.name));
+            }
+            out.join(", ")
+        }
+        _ => return Err("`pose:` takes joint values: `pose: {lid: 60, arm: 90}`, or in quotes `pose: \"lid=60, arm=90\"`".into()),
     };
     crate::loops::read_pose(cx.model, &s)
 }

@@ -1,0 +1,121 @@
+design pill_week "7-day pill organiser, one print: each lid turns on a captive pin and clicks shut"
+// Drawn as printed: every lid lies open on the bed behind the box. Pose lid1..lid7 = 180 to close.
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param pitch = 25 in 22..29       // one day to the next
+param d     = 33 in 28..45       // box, front to back
+param h     = 22 in 18..32       // box height
+param wall  = 2.4 in 2..3
+param front = 2.8 in 2.6..3.5    // front wall, holds the catch grooves
+param t     = 2.6 in 2.2..4      // lid thickness
+param c     = 0.4 in 0.3..0.5    // gap between parts printed together
+param lidgap = 0.8 in 0.6..1.2   // lid to lid
+param catch = 0.9 in 0.7..1.1    // how far the hook reaches
+param letter = 12 in 8..14
+
+let full = 7 * pitch + wall
+let az  = (h + t) / 2            // hinge axis: half a turn lays a lid on the rim
+let kr  = 4
+let ay  = kr + 0.5
+let g   = kr * 0.7071            // 45 degree tangent under the knuckles
+let pin_d = 3.4
+let kw  = 10                     // lid knuckle width
+let web = pitch - kw - 2 * c     // box knuckle width
+let far = 2 * ay                 // open lid starts here
+let arm_l = 10
+let arm_t = 1.6
+let hook_w = 10
+let lip = 8                      // lid overhang to lift with a thumb
+let lid_d = d + lip
+let slack = 0.3                  // hook arm to box front
+
+part box material PETG color "#e9eef2" {
+  body   = box(full, d, h) at {x: 0, y: -d / 2, z: 0}
+  cells  = cut rounded_box(pitch - wall, d - wall - front, h: h, r: 3) at [for i in 0..6: {x: (i - 3) * pitch, y: (front - wall - d) / 2 + 0, z: 2}]
+  scoop  = fillet cells.bottom.edges 2.9
+  groove = cut box(hook_w + 1.2, 2.4, h: 3.8) at [for i in 0..6: {x: (i - 3) * pitch, y: -d, z: h - arm_l - 2.8}]
+  webs   = add polygon([-1, 0], [ay, 0], [ay, az - 2 * g], [ay + g, az - g], [ay, az], [ay, az + kr], [-1, az + kr], h: web) at [for i in 1..6: {x: (i - 3.5) * pitch - web / 2, y: 0, z: 0}] along +x
+  ends   = add polygon([-1, 0], [ay, 0], [ay, az - 2 * g], [ay + g, az - g], [ay, az], [ay, az + kr], [-1, az + kr], h: (web + wall) / 2) at [{x: -full / 2, y: 0, z: 0}, {x: full / 2 - (web + wall) / 2, y: 0, z: 0}] along +x
+  knuckles = add cylinder(d: 2 * kr, h: web) at [for i in 1..6: {x: (i - 3.5) * pitch - web / 2, y: ay, z: az}] along +x
+  end_knuckles = add cylinder(d: 2 * kr, h: (web + wall) / 2) at [{x: -full / 2, y: ay, z: az}, {x: full / 2 - (web + wall) / 2, y: ay, z: az}] along +x
+  pin    = add cylinder(d: pin_d, h: full - 2) at {x: -full / 2 + 1, y: ay, z: az} along +x
+}
+
+part lid1 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (1 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t + 2.5], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (1 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (1 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * c, h: kw + 2) at {x: (1 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (1 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("M", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (1 - 4) * pitch, y: far + d / 2} spin 180
+}
+part lid2 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (2 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t + 2.5], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (2 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (2 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * c, h: kw + 2) at {x: (2 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (2 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("T", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (2 - 4) * pitch, y: far + d / 2} spin 180
+}
+part lid3 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (3 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t + 2.5], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (3 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (3 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * c, h: kw + 2) at {x: (3 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (3 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("W", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (3 - 4) * pitch, y: far + d / 2} spin 180
+}
+part lid4 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (4 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t + 2.5], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (4 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (4 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * c, h: kw + 2) at {x: (4 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (4 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("T", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (4 - 4) * pitch, y: far + d / 2} spin 180
+}
+part lid5 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (5 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t + 2.5], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (5 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (5 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * c, h: kw + 2) at {x: (5 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (5 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("F", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (5 - 4) * pitch, y: far + d / 2} spin 180
+}
+part lid6 material PETG color "#e08a3c" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (6 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t + 2.5], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (6 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (6 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * c, h: kw + 2) at {x: (6 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (6 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("S", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (6 - 4) * pitch, y: far + d / 2} spin 180
+}
+part lid7 material PETG color "#e08a3c" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (7 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t + 2.5], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (7 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (7 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * c, h: kw + 2) at {x: (7 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (7 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("S", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (7 - 4) * pitch, y: far + d / 2} spin 180
+}
+
+assembly {
+  for i in 1..7 { lid[i] hinge +x at {y: ay, z: az} range [0, 180] "flips shut" }
+}
+
+check single_solid(box)
+check min_wall(box) >= 1.2
+check fits_bed(box)
+check volume(box.cells) >= 80 ml
+for i in 1..7 {
+  check single_solid(lid[i])
+  check gap(box, lid[i]) >= c - 0.01
+  check snap_strain(lid[i].clip) <= 0.03
+}
+for i in 1..6 { check gap(lid[i], lid[i + 1]) >= lidgap - 0.01 }

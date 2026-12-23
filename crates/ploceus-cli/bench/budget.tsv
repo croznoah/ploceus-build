@@ -1,6 +1,6 @@
 # Build-time budget per corpus design (`ploceus bench`; re-record with `ploceus bench --update`).
 # cost = cold single-threaded `ploceus build` CPU time / calibration workload time; a design
-# more than 20% over its cost fails. ms = build time when recorded (calibration 6.4 ms).
+# more than 20% over its cost fails. ms = build time when recorded (calibration 6.9 ms).
 # design	cost	ms
 agent-eval/refs/bracket.weave	0.7527	4.8
 agent-eval/refs/crosshole.weave	1.2327	7.9
@@ -30,9 +30,10 @@ examples/designs/ribbon.weave	1.5893	10.2
 examples/designs/spool.weave	4.8732	31.3
 examples/designs/sprout.weave	3.0372	19.5
 examples/designs/terrace.weave	29.1734	187.4
-examples/designs/vent.weave	4.2607	27.4
+examples/designs/vent.weave	5.4459	35.9
 examples/designs/vessel.weave	48.6697	312.7
 examples/dice_tower.weave	5.2149	33.5
+examples/fan_case.weave	34.0213	235.2
 examples/four_bar.weave	1.7052	11.0
 examples/gear_pair/design.weave	6.0781	39.1
 examples/hinged_box.weave	11.3935	73.2

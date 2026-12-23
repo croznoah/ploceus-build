@@ -68,6 +68,10 @@ fn starved_fea_gives_the_same_figures_or_says_it_ran_out_of_time() {
             if pass.is_some() && c_first(&got, text) {
                 let seen = first.entry(text.clone()).or_insert_with(|| (*pass, detail.clone()));
                 assert_eq!((pass, detail), (&seen.0, &seen.1), "x{scale}: {text}: the first mesh's figures changed with the budget");
+            } else if detail.contains("by hand formulas") {
+                // Far inside the limit, the section alone passes it, and says why FEA did not answer.
+                assert_eq!(pass, pass0, "x{scale}: {text}: {detail}");
+                refused += 1;
             } else if pass.is_some() {
                 assert_eq!((pass, detail), (pass0, detail0), "x{scale}: {text}");
             } else {

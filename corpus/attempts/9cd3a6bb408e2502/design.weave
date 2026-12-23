@@ -1,0 +1,104 @@
+design lattice_lantern "Table lantern with an ogee lattice on four sides, for a 5 W E14 LED bulb"
+
+param tower   = 100 in 96..110 "outside width of the lattice tower"
+param wall    = 3 in 2.4..4
+param cell_w  = 15 in 13..16 "lattice cell width; five cells per side"
+param strut   = 2.4 in 1.8..3.2 "lattice bar width"
+param cable_d = 6 in 5..7 "round two-core mains cable"
+param fit     = 0.4 in 0.3..0.6 "lid clearance per side"
+
+let deck    = 28                 // top of the floor the lampholder stands on
+let rim     = 172                // top of the tower
+let cell_h  = cell_w * 5 / 3     // keeps every lattice edge steeper than 45 degrees, so no support
+let lat_z   = deck + 6 + cell_h / 2
+let lid_z   = rim - 8 - fit      // the lid's 45 degree seat rests on the chamfered rim
+let foot    = tower + 18
+let li      = tower / 2 + fit    // half width of the lid's recess
+let cable_z = 3.4 + cable_d / 2
+
+// Half an ogee cell: a cosine wave, set in by half a bar. t runs 0 (middle) to 1 (tip).
+let slope = pi * cell_w / (2 * cell_h)
+let tip   = 1 - sqrt(4 * strut / cell_w) / pi
+let n     = 9
+let right = [for i in 0..2*n-2: [cell_w/4 * (1 + cos(180 * tip * (n-1-i)/n)) - strut/2 * sqrt(1 + (slope * sin(180 * tip * (n-1-i)/n))^2), cell_h/2 * tip * (n-1-i)/n]]
+let left  = [for i in 0..2*n-2: [-right[2*n-1-i][1], right[2*n-1-i][2]]]
+let left_up = [for i in 0..2*n-2: [-right[i+1][1], right[i+1][2]]]
+let zt    = cell_h / 2 * tip
+
+part holder reference color "#2b2b2b" {   // E14 lampholder, M10x1 bottom entry
+  body   = cylinder(d: 28, h: 57) at {x: 0, y: 0, z: deck}
+  nipple = add cylinder(d: 10, h: 9) on body.bottom
+}
+part nut reference color "#b8b8b8" {
+  body = hex(af: 14, h: 3) at {x: 0, y: 0, z: deck - 8}
+  bore = cut hole(d: 10) on body.top through
+}
+part bulb reference color "#ffd98a" {     // C35 candle; a P45 golf ball also fits
+  body = revolve(polygon([0, 0], [9, 0], [13, 14], spline([17.5, 34], [15, 50], [7, 68]), [2, 78], [0, 78])) at {x: 0, y: 0, z: deck + 57}
+}
+part cable reference soft color "#3a3a3a" {
+  body = sweep(circle(d: cable_d), along: path([0, 0, deck - 9], [0, 0, cable_z], [0, 95, cable_z], r: 12))
+}
+
+part body material PETG color "#24504f" {
+  tower_b = rounded_box(tower, tower, h: rim, r: 12)
+  plinth  = add rounded_box(foot, foot, h: 8, r: 18) at {x: 0, y: 0, z: 0}
+  cove    = add loft(rect(foot - 4, foot - 4, r: 17), rect(tower + 6, tower + 6, r: 14.5), rect(tower + 1.6, tower + 1.6, r: 12.8), rect(tower, tower, r: 12), at: [0, 7, 14, 19]) at {x: 0, y: 0, z: 8}
+  room    = cut pocket(inset: wall, depth: rim - deck, r: 9) on tower_b.top
+  rim_c   = chamfer edges(tower_b.top, tower_b) 2
+
+  // lattice: each cut goes through two opposite walls
+  for k in 0..4 {
+    cells_a[k] = cut polygon([0, zt], spline(right), [0, -zt], spline(left), h: foot + 4) at [for i in -2..2: {x: i * cell_w, y: foot/2 + 2, z: lat_z + k * cell_h}] along -y
+    cells_b[k] = cut polygon([0, zt], spline(right), [0, -zt], spline(left), h: foot + 4) at [for i in -2..2: {x: -foot/2 - 2, y: i * cell_w, z: lat_z + k * cell_h}] along +x
+  }
+  for k in 0..3 {
+    cells_c[k] = cut polygon([0, zt], spline(right), [0, -zt], spline(left), h: foot + 4) at [for i in 0..3: {x: (i - 1.5) * cell_w, y: foot/2 + 2, z: lat_z + (k + 0.5) * cell_h}] along -y
+    cells_d[k] = cut polygon([0, zt], spline(right), [0, -zt], spline(left), h: foot + 4) at [for i in 0..3: {x: -foot/2 - 2, y: (i - 1.5) * cell_w, z: lat_z + (k + 0.5) * cell_h}] along +x
+    half_a[k] = cut polygon([0, zt], spline(left_up), [0, -zt], h: foot + 4) at {x: 2.5 * cell_w, y: -foot/2 - 2, z: lat_z + (k + 0.5) * cell_h} along +y mirror x
+    half_b[k] = cut polygon([0, zt], spline(left_up), [0, -zt], h: foot + 4) at {x: -foot/2 - 2, y: 2.5 * cell_w, z: lat_z + (k + 0.5) * cell_h} along +x mirror y
+  }
+
+  // underneath: nut pocket, cable channel to the back, cord grip
+  nipple_h = cut hole(d: 10.4) at {x: 0, y: 0, z: 10} along +z through 25
+  nut_room = cut cylinder(d: 26, h: deck - 5) at {x: 0, y: 0, z: 0}
+  channel  = cut box(x: cable_d + 1, y: foot/2 + 1, z: cable_z + cable_d/2 - 0.2) at {x: 0, y: foot/4 + 0.5, z: 0}
+  grip_rm  = cut box(x: 34.6, y: 10.6, z: 3.6) at {x: 0, y: 36, z: 0}
+  grip_scr = cut hole(M3 tap printed, depth: 9) on grip_rm.floor at [{x: -12, y: 36}, {x: 12, y: 36}]
+}
+
+part grip material PETG color "#24504f" print: flipped {   // clamps the cable: a tug never reaches the holder
+  bar   = rounded_box(34, 10, h: 3, r: 2) at {x: 0, y: 36, z: 0.6}
+  holes = cut hole(M3 countersunk) on bar.bottom at [{x: -12, y: 36}, {x: 12, y: 36}] through
+}
+hardware M3x10 countersunk socket screw x2 at grip.holes "cord grip screws"
+
+part lid material PETG color "#24504f" {
+  eave   = rounded_box(foot, foot, h: 4, r: 18) at {x: 0, y: 0, z: lid_z}
+  roof   = add loft(rect(foot, foot, r: 18), rect(tower - 7, tower - 7, r: 10), rect(75, 75, r: 8), rect(57, 57, r: 8), rect(41, 41, r: 8), rect(30, 30, r: 10), at: [0, 10, 20, 32, 44, 58]) at {x: 0, y: 0, z: lid_z + 4}
+  finial = add revolve(polygon([0, -2], [13, -2], [13, 2], spline([7, 5], [5.5, 8]), [7, 11], spline([10.5, 16], [8, 22], [3.5, 27]), [1.5, 32], [0, 32])) at {x: 0, y: 0, z: lid_z + 62}
+  recess = cut rounded_box(2*li, 2*li, h: 6, r: 12 + fit) at {x: 0, y: 0, z: lid_z}
+  hollow = cut loft(rect(2*li, 2*li, r: 12 + fit), rect(2*li - 16, 2*li - 16, r: 4 + fit), rect(67, 67, r: 3.5), rect(50, 50, r: 3.5), rect(35, 35, r: 3.5), rect(25, 25, r: 3.5), at: [0, 8, 18, 30, 42, 52], ruled: true) at {x: 0, y: 0, z: lid_z + 6}
+  vent_a = cut polygon([0, zt], spline(right), [0, -zt], spline(left), h: foot + 4) at {x: 0, y: foot/2 + 2, z: lid_z + 30} along -y
+  vent_b = cut polygon([0, zt], spline(right), [0, -zt], spline(left), h: foot + 4) at {x: -foot/2 - 2, y: 0, z: lid_z + 30} along +x
+}
+
+assembly {
+  lid slide +z range [0, 120] "lift off to change the bulb"
+}
+
+heat 5 W in bulb
+ambient 25 degC
+
+check single_solid(body)
+check single_solid(lid)
+check single_solid(grip)
+check min_wall(body) >= 1.6
+check min_wall(lid) >= 1.6
+check gap(bulb, lid) >= 10
+check gap(bulb, body) >= 22          // finger room round the bulb
+check keeps_shape(body)
+check keeps_shape(lid)
+check tip_angle(body, with: lid) >= 15 deg
+check fits_bed(body, bed: size(220, 220, 250))
+check fits_bed(lid, bed: size(220, 220, 250))

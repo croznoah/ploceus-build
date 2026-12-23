@@ -1,0 +1,140 @@
+ece potting trowel, printed flat on its back without supports
+built in 37 ms, 1 part, 6 errors, 0 warnings; 2 of 6 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0204 handle, E0520 scoop.butt, E0641 scoop (each with its fix under `problems` at the end)
+untested: nothing is modelled in `scoop.bevel` 30 x 11 x 6.3 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part scoop (PETG): 31.409 x 147 x 27.053 mm (x -15.705..15.705, y -42..105, z 0..27.053), 71,885 mm³, 18 faces
+  trough   polygon 8 points h114 at … along -y                +30,064.7 mm³  [x -30..30, y -110..4, z 0..19]
+  outline  polygon 8 points h20 at …                           −5,115.4 mm³  [x -30..30, y -110..4, z 0..19]
+  bevel    polygon 4 points h62 at … along +x                    −346.6 mm³  [x -15..15, y -110..-99, z 1.5..7.76]
+  handle   loft polygon 8 points to polygon 8 points to polygon 8 points to polygon 8 points to polygon 8 points to polygon 8 points to polygon 8 points (smooth) h147 at … along +y     +47,282.3 mm³  [x -15.7..15.7, y -42..105, z 0..27.05]
+  butt     fillet                                            FAILED (see problems)
+
+checks
+  pass  single_solid(scoop)  [C0101]
+  FAIL  width(scoop) >= 59.5  (width(scoop) is 31.409 mm)  [C0204]
+  pass  min_wall(scoop) >= 1.2  (min_wall(scoop) is 2.337 mm, between `handle.round(8)` and `handle.side(4)` near (-5.2, -41.9, 1.2))  [C0201]
+  skip  safety_factor(scoop) >= 2  (nothing loads `scoop`: add what pushes on it and what holds it, `load 20 N at scoop.<feature>.top toward -z` and `fixed scoop.<feature>.<face>`)  [C0303]
+  pass  fits_bed(scoop)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  FAIL  printable(scoop)  (`scoop` on its -z side needs 1056.8 mm² of support: `handle.round(1)` overhangs at 83 deg from upright (45 prints), 265.7 mm² at [x 5.2..9.5, y -42..105, z 0..1]; `handle.round(8)` overhangs at 83 deg from upright (45 prints), 265.3 mm² at [x -9.5..-5.2, y -42..105, z 0..1] (on its +y side: 0 mm², `print: +y`))  [C0108]
+note[N0101] hollows with nothing modelled in them: `scoop.bevel` 30 x 11 x 6.3 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0604] print: `scoop` lies on its -z side (`print: -z`): 31.4 x 147 x 27.1 mm, 1803.1 mm² on the bed; needs support under 6 faces (1056.8 mm²): `handle.round(1)` overhangs at 83 deg from upright (45 prints), 265.7 mm² at [x 5.2..9.5, y -42..105, z 0..1]; `handle.round(8)` overhangs at 83 deg from upright (45 prints), 265.3 mm² at [x -9.5..-5.2, y -42..105, z 0..1]; `handle.side(1)` overhangs at 48 deg from upright (45 prints), 260.7 mm² at [x 5.3..14.2, y -42..100.7, z 0.1..5.6]; and 3 more; lying on its +y side it needs 0 mm² (`print: +y`, or `print: auto` to pick)
+note[N0602] material: `scoop` PETG 91.3 g solid, about 24.9 g printed, 8.14 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case push: 0 loads, 1 support
+    fixed scoop.handle.top on `scoop` (547.7 mm², 1 face, facing +y)
+  case pry: 0 loads, 1 support
+    fixed scoop.handle.top on `scoop` (547.7 mm², 1 face, facing +y)
+  case lift: 0 loads, 1 support
+    fixed scoop.handle.top on `scoop` (547.7 mm², 1 face, facing +y)
+  case twist: 0 loads, 1 support
+    fixed scoop.handle.top on `scoop` (547.7 mm², 1 face, facing +y)
+
+problems
+error[E0204] `handle` must say how it changes the body
+  --> design.weave:22:3
+   |  handle = loft(
+   |  ^^^^^^
+   = fix: write `handle = add …`, `cut …` or `intersect …`
+error[E0520] scoop.butt: a fillet of 4 mm does not fit on the edge between handle.top and handle.round(1): no ball of that size touches both faces near (8.38, 105.00, 0.88)
+  --> design.weave:31:3
+   |  butt = fillet handle.top.edges 4
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `butt = fillet handle.top.edges 2` (tried: it builds): the largest of 3, 2, 1.2 that does. Or: use a smaller fillet
+   = kernel: fillet, blend-trace; size 4; at (8.379, 105, 0.879)
+error[E0641] the point (0, -110, 1) is 68 mm from the nearest part, `scoop` (its surface is nearest at (0, -42, 1))
+  --> design.weave:36:31
+   |  loadcase push { load 150 N at {x: 0, y: -blade_l, z: 1} toward +y }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`scoop.<feature>.<face>`)
+error[E0641] the point (0, -102, 3) is 60 mm from the nearest part, `scoop` (its surface is nearest at (0, -42, 2.4))
+  --> design.weave:37:30
+   |  loadcase pry  { load 80 N at {x: 0, y: -blade_l + 8, z: 3} toward -z }
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`scoop.<feature>.<face>`)
+error[E0641] the point (0, -102, 0) is 60 mm from the nearest part, `scoop` (its surface is nearest at (0, -42, 0))
+  --> design.weave:38:30
+   |  loadcase lift { load 80 N at {x: 0, y: -blade_l + 8, z: 0} toward +z }
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`scoop.<feature>.<face>`)
+error[E0641] the point (28, -40, 19) is 26.6 mm from the nearest part, `scoop` (its surface is nearest at (7.3, -33, 3.9))
+  --> design.weave:39:31
+   |  loadcase twist { load 40 N at {x: blade_w/2 - 2, y: -40, z: depth} toward -z }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`scoop.<feature>.<face>`)
+end: 6 errors, 0 warnings; 2 of 6 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0204] handle; fix: write `handle = add …`, `cut …` or `intersect …`; all of them, with fixes, under `problems` above
+trowel: one-piece potting trowel, printed flat on its back without supports
+built in 37 ms, 1 part, 6 errors, 0 warnings; 2 of 6 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0204 handle, E0520 scoop.butt, E0641 scoop (each with its fix under `problems` at the end)
+untested: nothing is modelled in `scoop.bevel` 30 x 11 x 6.3 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part scoop (PETG): 31.409 x 147 x 27.053 mm (x -15.705..15.705, y -42..105, z 0..27.053), 71,885 mm³, 18 faces
+  trough   polygon 8 points h114 at … along -y                +30,064.7 mm³  [x -30..30, y -110..4, z 0..19]
+  outline  polygon 8 points h20 at …                           −5,115.4 mm³  [x -30..30, y -110..4, z 0..19]
+  bevel    polygon 4 points h62 at … along +x                    −346.6 mm³  [x -15..15, y -110..-99, z 1.5..7.76]
+  handle   loft polygon 8 points to polygon 8 points to polygon 8 points to polygon 8 points to polygon 8 points to polygon 8 points to polygon 8 points (smooth) h147 at … along +y     +47,282.3 mm³  [x -15.7..15.7, y -42..105, z 0..27.05]
+  butt     fillet                                            FAILED (see problems)
+
+checks
+  pass  single_solid(scoop)  [C0101]
+  FAIL  width(scoop) >= 59.5  (width(scoop) is 31.409 mm)  [C0204]
+  pass  min_wall(scoop) >= 1.2  (min_wall(scoop) is 2.337 mm, between `handle.round(8)` and `handle.side(4)` near (-5.2, -41.9, 1.2))  [C0201]
+  skip  safety_factor(scoop) >= 2  (nothing loads `scoop`: add what pushes on it and what holds it, `load 20 N at scoop.<feature>.top toward -z` and `fixed scoop.<feature>.<face>`)  [C0303]
+  pass  fits_bed(scoop)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  FAIL  printable(scoop)  (`scoop` on its -z side needs 1056.8 mm² of support: `handle.round(1)` overhangs at 83 deg from upright (45 prints), 265.7 mm² at [x 5.2..9.5, y -42..105, z 0..1]; `handle.round(8)` overhangs at 83 deg from upright (45 prints), 265.3 mm² at [x -9.5..-5.2, y -42..105, z 0..1] (on its +y side: 0 mm², `print: +y`))  [C0108]
+note[N0101] hollows with nothing modelled in them: `scoop.bevel` 30 x 11 x 6.3 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0604] print: `scoop` lies on its -z side (`print: -z`): 31.4 x 147 x 27.1 mm, 1803.1 mm² on the bed; needs support under 6 faces (1056.8 mm²): `handle.round(1)` overhangs at 83 deg from upright (45 prints), 265.7 mm² at [x 5.2..9.5, y -42..105, z 0..1]; `handle.round(8)` overhangs at 83 deg from upright (45 prints), 265.3 mm² at [x -9.5..-5.2, y -42..105, z 0..1]; `handle.side(1)` overhangs at 48 deg from upright (45 prints), 260.7 mm² at [x 5.3..14.2, y -42..100.7, z 0.1..5.6]; and 3 more; lying on its +y side it needs 0 mm² (`print: +y`, or `print: auto` to pick)
+note[N0602] material: `scoop` PETG 91.3 g solid, about 24.9 g printed, 8.14 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case push: 0 loads, 1 support
+    fixed scoop.handle.top on `scoop` (547.7 mm², 1 face, facing +y)
+  case pry: 0 loads, 1 support
+    fixed scoop.handle.top on `scoop` (547.7 mm², 1 face, facing +y)
+  case lift: 0 loads, 1 support
+    fixed scoop.handle.top on `scoop` (547.7 mm², 1 face, facing +y)
+  case twist: 0 loads, 1 support
+    fixed scoop.handle.top on `scoop` (547.7 mm², 1 face, facing +y)
+
+problems
+error[E0204] `handle` must say how it changes the body
+  --> design.weave:22:3
+   |  handle = loft(
+   |  ^^^^^^
+   = fix: write `handle = add …`, `cut …` or `intersect …`
+error[E0520] scoop.butt: a fillet of 4 mm does not fit on the edge between handle.top and handle.round(1): no ball of that size touches both faces near (8.38, 105.00, 0.88)
+  --> design.weave:31:3
+   |  butt = fillet handle.top.edges 4
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `butt = fillet handle.top.edges 2` (tried: it builds): the largest of 3, 2, 1.2 that does. Or: use a smaller fillet
+   = kernel: fillet, blend-trace; size 4; at (8.379, 105, 0.879)
+error[E0641] the point (0, -110, 1) is 68 mm from the nearest part, `scoop` (its surface is nearest at (0, -42, 1))
+  --> design.weave:36:31
+   |  loadcase push { load 150 N at {x: 0, y: -blade_l, z: 1} toward +y }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`scoop.<feature>.<face>`)
+error[E0641] the point (0, -102, 3) is 60 mm from the nearest part, `scoop` (its surface is nearest at (0, -42, 2.4))
+  --> design.weave:37:30
+   |  loadcase pry  { load 80 N at {x: 0, y: -blade_l + 8, z: 3} toward -z }
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`scoop.<feature>.<face>`)
+error[E0641] the point (0, -102, 0) is 60 mm from the nearest part, `scoop` (its surface is nearest at (0, -42, 0))
+  --> design.weave:38:30
+   |  loadcase lift { load 80 N at {x: 0, y: -blade_l + 8, z: 0} toward +z }
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`scoop.<feature>.<face>`)
+error[E0641] the point (28, -40, 19) is 26.6 mm from the nearest part, `scoop` (its surface is nearest at (7.3, -33, 3.9))
+  --> design.weave:39:31
+   |  loadcase twist { load 40 N at {x: blade_w/2 - 2, y: -40, z: depth} toward -z }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`scoop.<feature>.<face>`)
+end: 6 errors, 0 warnings; 2 of 6 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0204] handle; fix: write `handle = add …`, `cut …` or `intersect …`; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 45 ms)
+wrote b.png (4 views, drawn on the CPU in 37 ms)

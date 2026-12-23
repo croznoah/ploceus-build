@@ -1,0 +1,94 @@
+Battery, round AA
+  size:      diameter 14.5, height 50.5 mm
+  source:    https://courses.egr.uh.edu/ECE/ECE2100/Archive/Spring%202024%20Honors/E91.pdf
+  buy it:    hardware AA round battery x1 at part.hole
+  its hole:  cut hole(AA round battery) on body.top
+  model it:  part it reference { body = std.battery("AA") }
+  sizes:     AAA, AA, C, D, CR123A
+battery_tray: Drawer tray for 12 standing AA cells
+built in 253 ms, 13 parts, 1 error, 0 warnings; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0321 tray.grooves (each with its fix under `problems` at the end)
+
+part tray (PLA): 77.1 x 76.1 x 24.4 mm (x -38.55..38.55, y -38.05..38.05, z 0..24.4), 93,626.8 mm³, 54 faces, keeps 48.5 ml of water standing after a rinse (22 mm deep)
+  base     rounded_box 77.1x76.1x24.4 r6    +142,408 mm³  [x -38.55..38.55, y -38.05..38.05, z 0..24.4]
+  wells    hole d15.3 on base.top x12      −48,537.4 mm³  [x -36.15..36.15, y -35.65..35.65, z 2.4..24.4]
+  grooves  box x79.1 y7.9 z12             FAILED (see problems)
+  lead     chamfer 0.8 on 12 edges              −191 mm³
+  foot     chamfer 0.6 on 8 edges              −53.1 mm³
+
+part cell1 (reference): 14.5 x 14.5 x 50.5 mm (x -35.75..-21.25, y -35.25..-20.75, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x -35.75..-21.25, y -35.25..-20.75, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x -31.25..-25.75, y -30.75..-25.25, z 51.4..52.9]
+
+part cell2 (reference): 14.5 x 14.5 x 50.5 mm (x -35.75..-21.25, y -7.25..7.25, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x -35.75..-21.25, y -7.25..7.25, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x -31.25..-25.75, y -2.75..2.75, z 51.4..52.9]
+
+part cell3 (reference): 14.5 x 14.5 x 50.5 mm (x -35.75..-21.25, y 20.75..35.25, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x -35.75..-21.25, y 20.75..35.25, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x -31.25..-25.75, y 25.25..30.75, z 51.4..52.9]
+
+part cell4 (reference): 14.5 x 14.5 x 50.5 mm (x -16.75..-2.25, y -35.25..-20.75, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x -16.75..-2.25, y -35.25..-20.75, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x -12.25..-6.75, y -30.75..-25.25, z 51.4..52.9]
+
+part cell5 (reference): 14.5 x 14.5 x 50.5 mm (x -16.75..-2.25, y -7.25..7.25, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x -16.75..-2.25, y -7.25..7.25, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x -12.25..-6.75, y -2.75..2.75, z 51.4..52.9]
+
+part cell6 (reference): 14.5 x 14.5 x 50.5 mm (x -16.75..-2.25, y 20.75..35.25, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x -16.75..-2.25, y 20.75..35.25, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x -12.25..-6.75, y 25.25..30.75, z 51.4..52.9]
+
+part cell7 (reference): 14.5 x 14.5 x 50.5 mm (x 2.25..16.75, y -35.25..-20.75, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x 2.25..16.75, y -35.25..-20.75, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x 6.75..12.25, y -30.75..-25.25, z 51.4..52.9]
+
+part cell8 (reference): 14.5 x 14.5 x 50.5 mm (x 2.25..16.75, y -7.25..7.25, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x 2.25..16.75, y -7.25..7.25, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x 6.75..12.25, y -2.75..2.75, z 51.4..52.9]
+
+part cell9 (reference): 14.5 x 14.5 x 50.5 mm (x 2.25..16.75, y 20.75..35.25, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x 2.25..16.75, y 20.75..35.25, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x 6.75..12.25, y 25.25..30.75, z 51.4..52.9]
+
+part cell10 (reference): 14.5 x 14.5 x 50.5 mm (x 21.25..35.75, y -35.25..-20.75, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x 21.25..35.75, y -35.25..-20.75, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x 25.75..31.25, y -30.75..-25.25, z 51.4..52.9]
+
+part cell11 (reference): 14.5 x 14.5 x 50.5 mm (x 21.25..35.75, y -7.25..7.25, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x 21.25..35.75, y -7.25..7.25, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x 25.75..31.25, y -2.75..2.75, z 51.4..52.9]
+
+part cell12 (reference): 14.5 x 14.5 x 50.5 mm (x 21.25..35.75, y 20.75..35.25, z 2.4..52.9), 8,127 mm³, 5 faces
+  can  cylinder d14.5 h49 at …          +8,091.4 mm³  [x 21.25..35.75, y 20.75..35.25, z 2.4..51.4]
+  nub  cylinder d5.5 h1.5 on can.top       +35.6 mm³  [x 25.75..31.25, y 25.25..30.75, z 51.4..52.9]
+
+checks
+  pass  single_solid(tray)  [C0101]
+  pass  min_wall(tray) >= 1.6  (min_wall(tray) is 2.4 mm, between `base.bottom` and `wells.floor[1]` near (-21, -26.9, 1.2))  [C0201]
+  pass  fits_bed(tray, bed: size(220, 220, 250))  [C0102]
+note[N0202] bill of materials: make tray (116.1 g PLA, 93.6 cm³); not made here (reference) cell1, cell2, cell3, cell4, cell5, cell6, cell7, cell8, cell9, cell10, cell11, cell12
+note[N0110] gaps between parts: `tray` touches `cell1` over x -35.7..-21.3, y -35.2..-20.8, z 2.4; `tray` touches `cell2` over x -35.7..-21.3, y -7.2..7.2, z 2.4; `tray` touches `cell3` over x -35.7..-21.3, y 20.8..35.2, z 2.4; `tray` touches `cell4` over x -16.7..-2.3, y -35.2..-20.8, z 2.4; `tray` touches `cell5` over x -16.7..-2.3, y -7.2..7.2, z 2.4; `tray` touches `cell6` over x -16.7..-2.3, y 20.8..35.2, z … [more: --detail N0110]
+note[N0604] print: `tray` lies on its -z side as modelled: 77.1 x 76.1 x 24.4 mm, 5658.8 mm² on the bed; needs no support
+note[N0602] material: `tray` PLA 116.1 g solid, about 45.8 g printed, 15.35 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `tray` holds 48.31 ml in 12 basin(s), 48.31 ml left after draining: basin 1 on `tray.wells.floor`: 4.02 ml, 22 mm deep, lowest at (-28.3, -35.4, 2.4); overflows at (-34.3, -21.8, 24.4) into basin 5; no drain: it holds it all (a drain hole at (-28.3, -35.4, 2.4) or a floor sloping to an edge empties it); basin 2 on `tray.wells.floor`: 4.03 ml, 22 mm deep, lowest at (-9.1, -35.4, 2.4); overflows at … [more: --detail N0702]
+
+problems
+error[E0321] tray.grooves: `row` has no argument `along`
+  --> design.weave:20:99
+   |  grooves = cut box(x: outer.x + 2, y: pitch_y - ridge, z: groove) on base.top at row(2, pitch_y, along: y)
+   |                                                                                                  ^^^^^
+   = fix: `row` takes n, pitch, center, centre
+end: 1 error, 0 warnings; 3 checks pass; first error[E0321] tray.grooves; fix: `row` takes n, pitch, center, centre; all of them, with fixes, under `problems` above
+battery_tray: Drawer tray for 12 standing AA cells
+built in 215 ms, 13 parts, 1 error, 0 warnings; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0321] tray.grooves: `row` has no argument `along`
+  --> design.weave:20:99
+   |  grooves = cut box(x: outer.x + 2, y: pitch_y - ridge, z: groove) on base.top at row(2, pitch_y, along: y)
+   |                                                                                                  ^^^^^
+   = fix: `row` takes n, pitch, center, centre
+wrote a.png (2 views, drawn on the CPU in 320 ms)
+wrote b.png (1 view, drawn on the CPU in 982 ms)

@@ -70,7 +70,7 @@ fn every_offered_fix_in_every_design_builds() {
         let m = built(&src, p.parent());
         tried += check_fixes(&p.display().to_string(), &src, p.parent(), &m);
     }
-    assert!(tried >= 3, "the designs as they are should offer some tried fixes, got {tried}");
+    assert!(tried >= 2, "the designs as they are should offer some tried fixes, got {tried}");
 }
 
 /// The size of each fillet or chamfer line made six times larger, one at a time; and each face

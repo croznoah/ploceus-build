@@ -1,0 +1,16 @@
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0110 W (each with its fix under `problems` at the end)
+
+problems
+error[E0110] `W` does not go in a load line
+  --> design.weave:114:15
+   |  heat pi_watts W in pi
+   |                ^
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+error[E0110] `W` does not go in a load line
+  --> design.weave:115:16
+   |  heat ssd_watts W in ssd
+   |                 ^
+   = fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on
+end: 2 errors, 0 warnings; first error[E0110] W; fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10…; all of them, with fixes, under `problems` above

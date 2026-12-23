@@ -1,0 +1,94 @@
+ploceus: fine FEA of `tweezers` in case main (up to 20 s)...
+ploceus: fine FEA of `tweezers` in case main took 3.2 s (95,928 tetrahedra)
+ploceus: fine FEA of `tweezers` in case main took 3.2 s (95,928 tetrahedra)
+checks
+  pass  single_solid(tweezers)  [C0101]
+  pass  min_wall(tweezers) >= 1.6  (min_wall(tweezers) is 1.948 mm, between `jaw_b.side(3)` and `jaw_b.round(5)` near (119.1, 1.1, 1.3))  [C0201]
+  pass  width(tweezers) == 120  (width(tweezers) is 120 mm)  [C0204]
+  pass  deflection(tweezers, fine: true) >= 3  (deflection(tweezers, fine: true) is 3.79 mm at (120, -1.3, 3.3) in case main [FEA: 95,928 quadratic tets, 3212 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (14.3 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0301]
+  pass  deflection(tweezers, fine: true) <= 6.5  (deflection(tweezers, fine: true) is 3.79 mm at (120, -1.3, 3.3) in case main [FEA: 95,928 quadratic tets, 3212 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (14.3 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0301]
+  pass  safety_factor(tweezers, fine: true) >= 2  (safety_factor(tweezers, fine: true) is 4.44 (against PETG yield 45 MPa in the peak's direction; peak 10.1 MPa at (14.7, 1.7, 4.8)) in case main [FEA: 95,928 quadratic tets, 3212 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (14.3 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+  FAIL  printable(tweezers)  (`tweezers` on its -z side needs 47 mm² of support: `over.bottom` a flat underside sticking out 5.9 mm over nothing, 47 mm² at [x 69..82, y -5.6..4.3, z 5.2])  [C0108]
+note[N0102] stands on the table (z 0) on: `tweezers.rear` within x 0..120, y -12..12; `tweezers.under` within x 69..82, y -4.3..5.6; `tweezers.jaw_a` within x … [more: --detail N0102]
+note[N0101] hollows with nothing modelled in them: `tweezers.slim` 28 x 14.3 x 6 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0610] print: `tweezers` (47 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `tweezers` lies on its -z side as modelled: 120 x 24 x 10 mm, 959.6 mm² on the bed; needs support under 1 face (47 mm²): `over.bottom` a … [more: --detail N0604]
+note[N0602] material: `tweezers` PETG 11.5 g solid, about 7.8 g printed, 2.55 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `tweezers` case main, FEA: 95,928 quadratic tets, 3212 ms: deflection 3.79 mm at (120, -1.3, 3.3) toward -y tilted 4.6° toward -x; … [more: --detail N0600]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping … [more: --detail N0100]
+note[N0590] accepted W0526 `tweezers.over` ("the arms must slide past each other"): `over` stops 0.4 mm short of `under` near (77.2, -2.3, 5) without touching it
+note[N0590] accepted W0526 `tweezers.jaw_a` ("moving gap between the arms"): `jaw_a` stops 1.55 mm short of `over` near (81.6, -0.3, 5.5) without touching it
+note[N0590] accepted W0526 `tweezers.jaw_b` ("moving gap between the arms and jaws"): `jaw_b` stops 1.55 mm short of `under` near (81.6, 0.3, 1.8), 0.3 mm short of `jaw_a` near (120, 0, 10) without touching it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 1 support
+    force 5 N at (51, 12, 5) toward -y on `tweezers`
+    force 5 N at (51, -12, 5) toward +y on `tweezers`
+    fixed tweezers.rear.side(18) on `tweezers` (50 mm², 1 face, facing -x)
+
+problems
+error[E0904] tweezers.soft: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (42.46, -12.00, 0.00), where rear.side(3) and grip_b.side[1] meet
+  --> design.weave:27:18
+   |  soft = chamfer [rear.top.edges, rear.bottom.edges] 0.5
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `rear` and `grip_b` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): rear.side(3) (plane), grip_b.side[1] (cylinder); at (42.461, -12, 0)
+summarised: the full digest is 9443 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 1 of 7 checks FAILED; first error[E0904] tweezers.soft; fix: that corner is where `rear` and `grip_b` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`…; all of them, with fixes, under `problems` above
+tweezers: Self-closing screw tweezers: the arms cross, so squeezing opens the tips
+built in 71 ms, 1 part, 1 error, 0 warnings (3 accepted); 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 tweezers.soft (each with its fix under `problems` at the end)
+untested: nothing is modelled in `tweezers.slim` 28 x 14.3 x 6 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part tweezers (PETG): 120 x 24 x 10 mm (x 0..120, y -12..12, z 0..10), 9,060.7 mm³, 108 faces
+  rear    polygon 18 points h10                               +6,217.2 mm³  [x 0..72.22, y -12..12, z 0..10]
+  under   polygon 4 points h4.8 at …                            +274.1 mm³  [x 69..83, y -6.4..5.59, z 0..4.8]
+  over    polygon 4 points h4.8 at …, touches `rear`; 0.4 mm short of `under` near (77.2, -2.3, 5)        +274.1 mm³  [x 69..83, y -5.59..6.4, z 5.2..10]
+  jaw_a   polygon 8 points h10 at …, touches `rear`, `under`; 1.55 mm short of `over` near (81.6, -0.3, 5.5)      +1,482.2 mm³  [x 79.78..120, y -8.01..-0.15, z 0..10]
+  jaw_b   polygon 8 points h10 at …, touches `rear`, `over`; 1.55 mm short of `under` near (81.6, 0.3, 1.8), 0.3 mm short of `jaw_a` near (120, 0, 10)      +1,482.2 mm³  [x 79.78..120, y 0.15..8.01, z 0..10]
+  slim    polygon 4 points h30 at … along -y                      −535 mm³  [x 92..120, y -7.14..7.14, z 4.01..10]
+  seat_s  polygon 4 points h12 at …                               −6.5 mm³  [x 114.2..115.8, y -0.95..0.95, z 0..5.25]
+  seat_l  polygon 4 points h12 at …                              −21.5 mm³  [x 107.7..110.3, y -1.45..1.45, z 0..6.64]
+  grip_a  cylinder d2.4 h12 x6                                   −53.1 mm³  [x 42.46..59.54, y 11.4..12, z 0..10]
+  grip_b  cylinder d2.4 h12 x6                                   −53.1 mm³  [x 42.46..59.54, y -12..-11.4, z 0..10]
+  soft    chamfer                                           not built yet (see problems)
+
+checks
+  pass  single_solid(tweezers)  [C0101]
+  pass  min_wall(tweezers) >= 1.6  (min_wall(tweezers) is 1.948 mm, between `jaw_b.side(3)` and `jaw_b.round(5)` near (119.1, 1.1, 1.3))  [C0201]
+  pass  width(tweezers) == 120  (width(tweezers) is 120 mm)  [C0204]
+  pass  deflection(tweezers, fine: true) >= 3  (deflection(tweezers, fine: true) is 3.79 mm at (120, -1.3, 3.3) in case main [FEA: 95,928 quadratic tets, from the cache; fine FEA on request; it is not a clean beam, plate or pressure vessel (14.3 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0301]
+  pass  deflection(tweezers, fine: true) <= 6.5  (deflection(tweezers, fine: true) is 3.79 mm at (120, -1.3, 3.3) in case main [FEA: 95,928 quadratic tets, from the cache; fine FEA on request; it is not a clean beam, plate or pressure vessel (14.3 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0301]
+  pass  safety_factor(tweezers, fine: true) >= 2  (safety_factor(tweezers, fine: true) is 4.44 (against PETG yield 45 MPa in the peak's direction; peak 10.1 MPa at (14.7, 1.7, 4.8)) in case main [FEA: 95,928 quadratic tets, from the cache; fine FEA on request; it is not a clean beam, plate or pressure vessel (14.3 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+  FAIL  printable(tweezers)  (`tweezers` on its -z side needs 47 mm² of support: `over.bottom` a flat underside sticking out 5.9 mm over nothing, 47 mm² at [x 69..82, y -5.6..4.3, z 5.2])  [C0108]
+note[N0102] stands on the table (z 0) on: `tweezers.rear` within x 0..120, y -12..12; `tweezers.under` within x 69..82, y -4.3..5.6; `tweezers.jaw_a` within x … [more: --detail N0102]
+note[N0101] hollows with nothing modelled in them: `tweezers.slim` 28 x 14.3 x 6 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0610] print: `tweezers` (47 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `tweezers` lies on its -z side as modelled: 120 x 24 x 10 mm, 959.6 mm² on the bed; needs support under 1 face (47 mm²): `over.bottom` a … [more: --detail N0604]
+note[N0602] material: `tweezers` PETG 11.5 g solid, about 7.8 g printed, 2.55 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `tweezers` case main, FEA: 95,928 quadratic tets, from the cache: deflection 3.79 mm at (120, -1.3, 3.3) toward -y tilted 4.6° toward … [more: --detail N0600]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping … [more: --detail N0100]
+note[N0590] accepted W0526 `tweezers.over` ("the arms must slide past each other"): `over` stops 0.4 mm short of `under` near (77.2, -2.3, 5) without touching it
+note[N0590] accepted W0526 `tweezers.jaw_a` ("moving gap between the arms"): `jaw_a` stops 1.55 mm short of `over` near (81.6, -0.3, 5.5) without touching it
+note[N0590] accepted W0526 `tweezers.jaw_b` ("moving gap between the arms and jaws"): `jaw_b` stops 1.55 mm short of `under` near (81.6, 0.3, 1.8), 0.3 mm short of `jaw_a` near (120, 0, 10) without touching it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 1 support
+    force 5 N at (51, 12, 5) toward -y on `tweezers`
+    force 5 N at (51, -12, 5) toward +y on `tweezers`
+    fixed tweezers.rear.side(18) on `tweezers` (50 mm², 1 face, facing -x)
+
+problems
+error[E0904] tweezers.soft: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (42.46, -12.00, 0.00), where rear.side(3) and grip_b.side[1] meet
+  --> design.weave:27:18
+   |  soft = chamfer [rear.top.edges, rear.bottom.edges] 0.5
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `rear` and `grip_b` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (0.4, 0.25, 0.15) do not build either)
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): rear.side(3) (plane), grip_b.side[1] (cylinder); at (42.461, -12, 0)
+summarised: the full digest is 9529 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 1 of 7 checks FAILED; first error[E0904] tweezers.soft; fix: that corner is where `rear` and `grip_b` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`…; all of them, with fixes, under `problems` above
+wrote a.png (2 views, drawn on the CPU in 25 ms)
+wrote b.png (2 views, drawn on the CPU in 42 ms)

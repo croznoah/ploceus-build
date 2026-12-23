@@ -1,0 +1,61 @@
+design turtle "Sea turtle paperweight, 110 mm long, filled with 100 g of steel shot through a screw plug underneath"
+
+param dome_h  = 26 in 24..32         // shell height above its rim
+param groove  = 0.9 in 0.6..1.2      // depth of the lines between the shell plates
+param line_w  = 1.6 in 1.2..2        // width of those lines
+param fit     = 0.5 in 0.4..0.8      // clearance on the plug thread, on the diameter
+let rim_z    = 10
+let thread_d = 20
+let pitch    = 2.5
+let floor_z  = 9                     // top of the solid floor the plug screws into
+let core     = 1 - groove / 30       // the core under the plates, as a scale
+
+// Shell outline seen from above, head toward +x; every level of the shell is this times a scale
+let oval = [[33, 0], [27, 17], [8, 28], [-14, 24.5], [-32, 13], [-41, 0], [-32, -13], [-14, -24.5], [8, -28], [27, -17]]
+
+part turtle material PLA color "#4f9d82" {
+  // Shell plates: a full dome, grooved right through, then filled again by a core a little smaller
+  plates = loft(
+    spline([for p in oval: [p[1], p[2]]]),
+    spline([for p in oval: [p[1]*0.968, p[2]*0.968]]),
+    spline([for p in oval: [p[1]*0.866, p[2]*0.866]]),
+    spline([for p in oval: [p[1]*0.714, p[2]*0.714]]),
+    spline([for p in oval: [p[1]*0.527, p[2]*0.527]]),
+    spline([for p in oval: [p[1]*0.341, p[2]*0.341]]),
+    spline([for p in oval: [p[1]*0.17, p[2]*0.17]]),
+    at: [0, 0.25*dome_h, 0.5*dome_h, 0.7*dome_h, 0.85*dome_h, 0.94*dome_h, 0.985*dome_h]) at {x: 0, y: 0, z: rim_z}
+  zig = cut stroke([45, 3], [26, 4.5], [17, 10], [9, 5.5], [0, 11], [-9, 5.5], [-18, 10], [-27, 4.5], [-50, 3], w: line_w, h: 60) at {x: 0, y: 0, z: 0} mirror y
+  rungs = cut box(line_w, 11, h: 60) at {x: 9, y: 0, z: 0}, {x: -9, y: 0, z: 0}
+  rung_f = cut box(line_w, 9, h: 60) at {x: 26, y: 0, z: 0}, {x: -27, y: 0, z: 0}
+  ray_f = cut stroke([17, 10], [25, 45], w: line_w, h: 60) at {x: 0, y: 0, z: 0} mirror y
+  ray_m = cut stroke([0, 11], [-2, 45], w: line_w, h: 60) at {x: 0, y: 0, z: 0} mirror y
+  ray_r = cut stroke([-18, 10], [-28, 45], w: line_w, h: 60) at {x: 0, y: 0, z: 0} mirror y
+  heart = add loft(
+    spline([for p in oval: [p[1]*core, p[2]*core]]),
+    spline([for p in oval: [p[1]*0.968*core, p[2]*0.968*core]]),
+    spline([for p in oval: [p[1]*0.866*core, p[2]*0.866*core]]),
+    spline([for p in oval: [p[1]*0.714*core, p[2]*0.714*core]]),
+    spline([for p in oval: [p[1]*0.527*core, p[2]*0.527*core]]),
+    spline([for p in oval: [p[1]*0.341*core, p[2]*0.341*core]]),
+    spline([for p in oval: [p[1]*0.17*core, p[2]*0.17*core]]),
+    at: [0, 0.25*(dome_h-groove), 0.5*(dome_h-groove), 0.7*(dome_h-groove), 0.85*(dome_h-groove), 0.94*(dome_h-groove), 0.985*(dome_h-groove)]) at {x: 0, y: 0, z: rim_z}
+
+  // Belly, flaring out to the shell's rim
+  belly = add loft(spline([for p in oval: [p[1]*0.86, p[2]*0.86]]), spline([for p in oval: [p[1]*1.0, p[2]*1.0]]), h: 8) at {x: 0, y: 0, z: 0}
+  rim   = add spline([for p in oval: [p[1]*1.06, p[2]*1.06]], h: 4.4) at {x: 0, y: 0, z: 7}
+  rim_r = fillet [rim.top.edges, rim.bottom.edges] 1.6
+
+  // Flippers lie flat on the table
+  fore  = add spline([25, 12], [31, 24], [30, 35], [21, 45], [6, 51], [-5, 50], [3, 43], [11, 35], [11, 25], [8, 12], h: 7) at {x: 0, y: 0, z: 0} mirror y
+  fore_r = fillet fore.top.edges 3
+  hind  = add spline([-22, 8], [-26, 20], [-35, 29], [-46, 32], [-51, 28], [-46, 21], [-40, 8], h: 6) at {x: 0, y: 0, z: 0} mirror y
+  hind_r = fillet hind.top.edges 2.6
+  tail  = add spline([-30, 7], [-44, 4.5], [-54, 1.6], [-54, -1.6], [-44, -4.5], [-30, -7], h: 6) at {x: 0, y: 0, z: 0}
+  tail_r = fillet tail.top.edges 1.4
+
+  // Head
+  neck  = add sweep(circle(d: 17), along: spline([20, 0, 9], [30, 0, 9.5], [40, 0, 10.5])) at {x: 0, y: 0, z: 0}
+  head  = add sphere(d: 25) at {x: 42.5, y: 0, z: 10}
+  eyes  = add sphere(d: 6) at {x: 49.2, y: 7.6, z: 15} mirror y
+  level = cut box(140, 140, h: 20) at {x: 0, y: 0, z: -20}
+}

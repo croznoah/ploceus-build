@@ -1,0 +1,67 @@
+built in 900 ms, 6 parts, 1 error, 1 warning (1 accepted); 1 of 16 checks FAILED
+problems: E0532 box.mouth, W0755 box (each with its fix under `problems` at the end)
+
+  (3 features built; --detail rail lists them)
+
+  (4 features built; --detail relay lists them)
+
+  (5 features built; --detail esp lists them)
+
+  mouth    chamfer                                           FAILED (see problems)
+
+  (9 features built; --detail lid lists them)
+
+
+checks
+  pass  temperature(relay) <= 85 degC  (temperature is 79.3 °C at (21.6, -21.5, -7) (mean 74.1 °C) with `heat 2 W in relay`, `heat 1 W in esp`, in a 45 °C room [tier: steady conduction on 19298 cells of 2.11 mm (cached by geometry and heat); assumes `relay`, `esp` conduct like a circuit board (0.3 … [more: --detail all]
+  pass  temperature(esp) <= 85 degC  (temperature is 84.4 °C at (-31, -25.7, -0.6) (mean 75.6 °C) with `heat 2 W in relay`, `heat 1 W in esp`, in a 45 °C room [tier: steady conduction on 19298 cells of 2.11 mm (cached by geometry and heat); assumes `relay`, `esp` conduct like a circuit board (0.3 … [more: --detail all]
+  pass  air_rise(box) <= 15 K  (air_rise is 11.1 K (3 W inside, 0.61 m³/h through it); 0.9 W leaves through the walls (0.081 W/K), 2.1 W with the air; opening 722 mm² at (31.3, -19.6, -31.6) (`box.wires.side(+y)`) in 0.19 m³/h (0.07 m/s); opening 621 mm² at (-54, -20.2, -24.4) (`box.room.side(-z)`) … [more: --detail all]
+  pass  keeps_shape(box)  (`box` (ASA, unloaded) at 71 °C with its own heat, in a 45 °C room: PASS, 29 °C below its glass transition (100 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 19298 cells of 2.11 mm (cached by geometry and heat); assumes `relay`, `esp` … [more: --detail all]
+  pass  keeps_shape(lid)  (`lid` (ASA, unloaded) at 53 °C with its own heat, in a 45 °C room: PASS, 47 °C below its glass transition (100 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 19298 cells of 2.11 mm (cached by geometry and heat); assumes `relay`, `esp` … [more: --detail all]
+  pass  keeps_shape(foot)  (`foot` (ASA, lightly loaded) at 49 °C with its own heat, in a 45 °C room: PASS, 45 °C below its heat-deflection temperature at 0.45 MPa (94 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 19298 cells of 2.11 mm (cached by geometry and … [more: --detail all]
+  FAIL  safety_factor(foot, fine: true) >= 2  (safety_factor(foot, fine: true) is 1.95 (against ASA yield 39.9 MPa in the peak's direction; peak 20.5 MPa at (41.8, 1.6, -20.2)) in case release [FEA: 77,174 quadratic tets, from the cache; fine FEA on request; it is not a clean beam, plate or pressure vessel (`foot.screws` faces several ways: a beam needs a flat end)]; assumes solid plastic (100% infill): sparse infill
+  pass  deflection(foot, case: release, fine: true) >= 1.8 mm  (deflection(foot, case: release, fine: true) is 2.89 mm at (0, 9.4, -19) in case release [FEA: 77,174 quadratic tets, from the cache; fine FEA on request; it is not a clean beam, plate or pressure vessel (`foot.screws` faces several … [more: --detail all]
+  pass  plugs_in(esp.usb_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  latched(lid.hook_t, box)  (`lid.hook_t` x2 latched on `box`: each holding face has `box` 0.92 mm behind it, toward the root, over 0.54 mm of its 0.9 mm catch; its 50 deg holding face lets it pull off)  [C0107]
+  pass  latched(lid.hook_b, box)  (`lid.hook_b` latched on `box`: each holding face has `box` 0.92 mm behind it, toward the root, over 0.54 mm of its 0.9 mm catch; its 50 deg holding face lets it pull off)  [C0107]
+  pass  latched(lid.hook_r, box)  (`lid.hook_r` latched on `box`: each holding face has `box` 0.92 mm behind it, toward the root, over 0.54 mm of its 0.9 mm catch; its 50 deg holding face lets it pull off)  [C0107]
+  pass  single_solid(box)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  single_solid(foot)  [C0101]
+  pass  min_wall(box) >= 1.6  (min_wall(box) is 1.6 mm, between `clip_a.front` and `clip_a.back` near (-43.2, -17.4, 15.1))  [C0201]
+note[N0301] snaps: `box` comes off `esp` toward +y past a catch 0.8 mm deep: something must bend that far each time it goes on and comes off (see Snap fits in … [more: --detail N0301]
+note[N0301] snaps: `lid` comes off `box` toward -y past a catch 0.6 mm deep: something must bend that far each time it goes on and comes off (see Snap fits in … [more: --detail N0301]
+note[N0307] snap hooks: `box.clip_a`: arm 1.6 thick, 8 wide, 22.3 long out along -y, bending toward +z as it goes on; catch 1.1 mm toward -z, its holding face … [more: --detail N0307]
+note[N0307] snap hooks: `box.clip_b`: arm 1.6 thick, 8 wide, 22.3 long out along -y, bending toward -z as it goes on; catch 1.1 mm toward +z, its holding face … [more: --detail N0307]
+note[N0307] snap hooks: `lid.hook_t` x2: arm 1.6 thick, 14 wide, 20 long out along +y, bending toward -z as it goes on; catch 0.9 mm toward +z, its holding … [more: --detail N0307]
+note[N0307] snap hooks: `lid.hook_b`: arm 1.6 thick, 14 wide, 20 long out along +y, bending toward +z as it goes on; catch 0.9 mm toward -z, its holding face … [more: --detail N0307]
+note[N0307] snap hooks: `lid.hook_r`: arm 1.6 thick, 14 wide, 20 long out along +y, bending toward -x as it goes on; catch 0.9 mm toward +x, its holding face … [more: --detail N0307]
+note[N0200] screws: M3 through `foot.screws` x4 first bite into `box` 5.32 mm below the hole's face (through 5 mm of `foot`, then a 0.32 mm gap); `rail` sits over 2 of 4 (6.45 mm out), so drive them before it goes on
+note[N0201] hardware: 4x M3x12 countersunk at `foot.screws`: 12 mm long from the face (head sunk in); thread 6.5 mm into `box`
+note[N0201] hardware: 4x M3x8 pan at `relay.mount`: 8 mm long from under the head; thread 6.4 mm into `box`
+note[N0202] bill of materials: make box (64.1 g ASA, 59.9 cm³), lid (28.8 g ASA, 26.9 cm³), foot (28.3 g ASA, 26.5 cm³); buy 4x M3x12 countersunk (rail foot), … [more: --detail N0202]
+note[N0110] gaps between parts: `rail` to `box` 5 mm at the closest, near (-74.2, 2.5, -16.7); `rail` touches `foot` in 2 places: [x -48..48, y 5, z … [more: --detail N0110]
+note[N0604] print: `box` lies on its +y side (`print: +y`): 150.8 x 65.8 x 37 mm, 9611.5 mm² on the bed; needs no support; bridges `taps.floor[1]` 2.5 mm, … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -y side (`print: -y`): 154.8 x 65.8 x 24.4 mm, 9199.2 mm² on the bed; needs no support
+note[N0604] print: `foot` lies on its -y side (`print: -y`): 96 x 70.8 x 9.4 mm, 4918.8 mm² on the bed; needs support under 2 faces (169.8 mm²): `hook.side(2)` … [more: --detail N0604]
+note[N0602] material: `box` ASA 64.1 g solid, about 48.4 g printed, 18.81 m of filament; `lid` ASA 28.8 g solid, about 23 g printed, 8.93 m of filament; `foot` … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `box`, `foot`; plate 2: `lid`); export writes one 3MF per plate
+note[N0600] structural: `foot` case tug, FEA: 116,001 quadratic tets, from the cache: deflection 0.017 mm at (0, 9.4, 22) toward +z tilted 32.3° toward -y; … [more: --detail N0600]
+note[N0600] structural: `foot` case pull, FEA: 45,238 quadratic tets, from the cache: deflection 0.0316 mm at (0, 5, 27) toward +y tilted 3.3° toward -z; … [more: --detail N0600]
+note[N0600] structural: `foot` case release, FEA: 77,174 quadratic tets, from the cache: deflection 2.89 mm at (0, 9.4, -19) toward -z tilted 0.1° toward +y; … [more: --detail N0600]
+note[N0705] simulations: 6 checks simulated after the build (6 pass, 0 fail); each says which tier answered it
+note[N0700] heat: 3 W, in a 45 °C room; hottest 84.4 °C in `esp` at (-31, -25.7, -0.6) (`rail` up to 46.9 °C, `relay` up to 79.3 °C, `esp` up to 84.4 °C, `box` … [more: --detail N0700]
+note[N0700] heat: note: `rail` (~1.0 mm), `relay` (~4.1 mm), `esp` (~2.1 mm), `box` (~2.4 mm), `lid` (~2.2 mm), `foot` (~3.6 mm) get under 2 cells across at … [more: --detail N0700]
+note[N0700] heat: note: `rail`, `relay`, `esp`, `box`, `lid` have walls thinner than a 2.11 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+--
+problems
+error[E0532] box.mouth: `edges(body.bottom, taps)` matches no sharp edges of the part
+  --> design.weave:81:19
+   |  mouth = chamfer edges(body.bottom, taps) 0.4
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+warning[W0755] box: the sharp bottom edge of `box` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `foot` is 0.18 mm beside it at (-34.9, 0, 22): the flare closes the gap there, so the fit binds (`body.bottom` faces +y)
+  --> design.weave:63:6
+   = fix: chamfer the bottom edge: `foot2 = chamfer edges(body.bottom, foot) 0.4` (tried: it builds) as the part's last line
+summarised: the full digest is 22020 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 1 of 16 checks FAILED; first error[E0532] box.mouth; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above

@@ -1,0 +1,63 @@
+hose_clip: Snap-in garden hose clip for a fence post, one 4 mm wood screw
+built in 92 ms, 2 parts, 1 error, 0 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 clip.root (each with its fix under `problems` at the end)
+
+part hose (reference): 20 x 20 x 80 mm (x -10..10, y -10..10, z -30..50), 25,132.7 mm³, 3 faces
+  body  cylinder d20 h80 at …     +25,132.7 mm³  [x -10..10, y -10..10, z -30..50]
+
+part clip (PETG): 28 x 26.947 x 20 mm (x -14..14, y -10.947..16, z 0..20), 5,606.1 mm³, 34 faces, 1 hole or loop through
+  base   box 28x5.5x20 at …                                    +3,080 mm³  [x -14..14, y 10.5..16, z 0..20]
+  round  fillet 1.2 on 4 edges                                  −24.7 mm³
+  ring   cylinder d25.8 h20 at …                             +9,966.5 mm³  [x -12.9..12.9, y -12.9..10.5, z 0..20]
+  bore   cylinder d20.6 h20 at …                             −6,665.8 mm³  [x -10.3..10.3, y -10.3..10.3, z 0..20]
+  gap    box 17x30x20 at …                                     −993.3 mm³  [x -8.5..8.5, y -9.7..-6.21, z 0..20]
+  lip_r  stroke 2 points w2.6 h20 at …                         +201.3 mm³  [x 9.78..13.55, y -10.95..-6.21, z 0..20]
+  lip_l  stroke 2 points w2.6 h20 at …                         +201.3 mm³  [x -13.55..-9.78, y -10.95..-6.21, z 0..20]
+  root   fillet                                            not built yet (see problems)
+  screw  hole d4.5 csk d8.8 on base.side(-y) at … through, screw heads on the -y side, screws pointing +y        −145.2 mm³  [x -4.4..4.4, y 10.25..16, z 5.6..14.4]
+  head   cylinder d9 h10.5 at … along +y                        −14.1 mm³  [x -4.5..4.5, y 9.26..10.5, z 5.5..14.5]
+
+checks
+  pass  single_solid(clip)  [C0101]
+  pass  min_wall(clip) >= 2  (min_wall(clip) is 2.595 mm, between `lip_r.round(2)` and `lip_r.side(3)` near (12.2, -9.6, 6.7))  [C0201]
+  skip  safety_factor(clip) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA would need about 306,519 tetrahedra for `clip` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `clip.head.side` and `clip.screw.countersink` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 22.4 (the section through (-2.9, 10.5, 9.7) (20 x 20.4 mm, 332 mm²) carries all the load past it to the supports: 0 MPa at (7.5, 10.5, 0) by beam bending, so its peak stress is at least that (safety factor at most 44999987876984); the 3.19 mm wall pushed at (-13, -8.5, 10) bends there to about 2.01 MPa, as a plate), so its strength is not proven)  [C0303]
+note[N0201] hardware: 1x 4x30 wood screw at `clip.screw`
+note[N0202] bill of materials: make clip (7.1 g PETG, 5.6 cm³); buy 4x30 wood screw (into the post, driven through the mouth); not made here (reference) hose
+note[N0111] sharp outside edges running into the rounds on `clip`: 10 (6 along x within [x -12.8..12.8, y 10.5..16, z 0..20]; 4 along y [x 14, y 11.7..14.8, z 0] [x 14, y 11.7..14.8, z 20] [x -14, y 11.7..14.8, z 0] [x -14, y 11.7..14.8, z 20])
+note[N0110] gaps between parts: `hose` to `clip` 0.29 mm at the closest, near (9.5, 3.5, 13.5)
+note[N0604] print: `clip` lies on its -z side as modelled: 28 x 26.9 x 20 mm, 288.4 mm² on the bed; needs no support; the load paths from `clip.screw`, `clip.base.side(+y)` to `clip.bore` run along the layers (the strong way)
+note[N0602] material: `clip` PETG 7.1 g solid, about 4.8 g printed, 1.57 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `clip` case snap_in: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (-2.9, 10.5, 9.7) (20 x 20.4 mm, 332 mm²) carries all the load past it to the supports: 0 MPa at (7.5, 10.5, 0) by beam bending, so its peak stress is at least that (safety factor at most 44999987876984); FEA runs when a check reads it (`check stress(clip) <= … [more: --detail N0600]
+note[N0600] structural: `clip` case tug: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (-2.8, 10.5, 9.5) (20 x 20.5 mm, 326 mm²) carries all the load past it to the supports: 0.366 MPa at (-12.8, 10.5, 19.8) by beam bending, so its peak stress is at least that (safety factor at most 123); FEA runs when a check reads it (`check stress(clip) <= … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case snap_in: 2 loads, 2 supports
+    force 25 N over clip.lip_r (197.5 mm², 5 faces) toward +x on `clip`
+    force 25 N over clip.lip_l (197.5 mm², 5 faces) toward -x on `clip`
+    fixed clip.screw on `clip` (110.9 mm², 2 faces, facing -y)
+    rests on clip.base.side(+y) on `clip` (496.1 mm², 1 face, facing +y)
+  case tug: 1 load, 2 supports; the loads add up to 50 N toward -z
+    force 50 N over clip.bore (848.4 mm², 1 face) toward -z on `clip`
+    fixed clip.screw on `clip` (110.9 mm², 2 faces, facing -y)
+    rests on clip.base.side(+y) on `clip` (496.1 mm², 1 face, facing +y)
+
+problems
+error[E0904] clip.root: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (11.31, -6.21, 0.00), where base.bottom and lip_r.round(4) meet
+  --> design.weave:31:18
+   |  root  = fillet edges(ring, base) 2
+   |                 ^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `base` and `lip_r` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (1.5, 1, 0.6) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): base.bottom (plane), lip_r.round(4) (cylinder); at (11.308, -6.208, 0)
+end: 1 error, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] clip.root; fix: that corner is where `base` and `lip_r` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`ed…; all of them, with fixes, under `problems` above
+hose_clip: Snap-in garden hose clip for a fence post, one 4 mm wood screw
+built in 89 ms, 2 parts, 1 error, 0 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] clip.root: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (11.31, -6.21, 0.00), where base.bottom and lip_r.round(4) meet
+  --> design.weave:31:18
+   |  root  = fillet edges(ring, base) 2
+   |                 ^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `base` and `lip_r` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (1.5, 1, 0.6) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): base.bottom (plane), lip_r.round(4) (cylinder); at (11.308, -6.208, 0)
+wrote a.png (3 views, drawn on the CPU in 48 ms)
+wrote b.png (1 view, drawn on the CPU in 88 ms)

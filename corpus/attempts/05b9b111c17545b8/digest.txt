@@ -1,0 +1,117 @@
+ploceus: fine FEA of `trowel` in case pry gave no result (3.7 s)
+ploceus: fine FEA of `trowel` in case pry gave no result (3.7 s)
+trowel: One-piece potting trowel, prints lying flat without supports
+built in 3886 ms, 1 part, 2 errors, 0 warnings; 1 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 trowel.butt, E0904 trowel.rim (each with its fix under `problems` at the end)
+
+part trowel (PETG): 218 x 60.253 x 23.714 mm (x -108..110, y -30.126..30.126, z 0..23.714), 87,289.5 mm³, 20 faces, keeps 0.8 ml of water standing after a rinse (21.3 mm deep), 1 hole or loop through
+  blade   polygon 4 points h110 at … along +x                 +290,400 mm³  [x 0..110, y -53..53, z 0..40]
+  hollow  polygon 4 points h112 at … along +x                 −237,232 mm³  [x 0..110, y -47.91..47.91, z 3.6..40]
+  plan    polygon 16 points (12 smooth) h60 at …             −31,082.2 mm³  [x 0..110, y -30.13..30.13, z 0..22.22]
+  bevel   polygon 4 points h80 at … along -y                    −230.8 mm³  [x 96..110, y -13.75..13.75, z 1.55..6.01]
+  grip    loft ellipse 24x23 flat 4.37 to ellipse 29x27 flat 5.13 to ellipse 31x29 flat 5.51 to ellipse 27x26 flat 4.94 to ellipse 24x24 flat 4.56 to ellipse 19x17 flat 3.23 to ellipse 9x5.4 flat 1.026 (smooth) h170 at … along +x     +66,287.6 mm³  [x -108..62, y -15.75..15.75, z 0..23.71]
+  hang    hole d7 at … along -z through                         −852.2 mm³  [x -97.5..-90.5, y -3.5..3.5, z 0..22.82]
+  butt    fillet                                            not built yet (see problems)
+  rim     fillet                                            not built yet (see problems)
+
+checks
+  pass  single_solid(trowel)  [C0101]
+  pass  min_wall(trowel) >= 1.2  (min_wall(trowel) is 1.527 mm, between `blade.side(2)` and `bevel.side(1)` near (110.1, -1, 0.8))  [C0201]
+  pass  width(trowel.plan) >= 109  (width(trowel.plan) is 110 mm)  [C0204]
+  FAIL  safety_factor(trowel) >= 2  (safety_factor(trowel) is 1.89 at most, in case pry (the section through (-107.8, 0, 8.6) (18.7 x 24.1 mm, 377 mm²) carries all the load past it to the supports: 23.8 MPa at (-107.6, 0, 18.8) by beam bending, so its peak stress is at least that (safety factor at most 1.89)) [bound at one section; it is not a clean beam, plate or pressure vessel (10.9 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)); and FEA did not run: FEA of `trowel` did not finish within its budget (4.8 s: meshing failed: ran out of time recovering the surface in the volume mesh (17402 surface triangles still missing from the volume mesh, the first near (96.0, -6.6, 3.6))): the mesher was still fitting the facets of `trowel.bevel.side(4)`; check it without `fine: true` first, or round that edge with a larger radius]; fix: make the section through (-107.8, 0, 8.6) deeper in the direction it bends (stress goes as 1/depth²) or wider, or shorten the reach from it to the load)  [C0303]
+  pass  fits_bed(trowel, bed: size(220, 220, 250))  [C0102]
+note[N0604] print: `trowel` lies on its -z side (`print: -z`): 218 x 60.2 x 23.7 mm, 5116.6 mm² on the bed; needs no support; the load paths from `trowel.grip.bottom` to `…` run along the layers (the strong way)
+note[N0602] material: `trowel` PETG 110.9 g solid, about 64.2 g printed, 21.01 m of filament (printed with 4 walls, 4 top and bottom layers and 40% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `trowel` case pry: not a clean beam, plate or pressure vessel (10.9 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (-107.8, 0, 8.6) (18.7 x 24.1 mm, 377 mm²) carries all the load past it to the supports: 23.8 MPa at (-107.6, 0, 18.8) by beam bending, so its peak stress is at least that (safety … [more: --detail N0600]
+note[N0600] structural: `trowel` case lift: not a clean beam, plate or pressure vessel (10.9 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (-107.8, 0, 8.6) (18.7 x 24.1 mm, 377 mm²) carries all the load past it to the supports: 23.8 MPa at (-107.6, 0, 18.8) by beam bending, so its peak stress is at least that (safety … [more: --detail N0600]
+note[N0600] structural: `trowel` case push: not a clean beam, plate or pressure vessel (10.9 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (106.4, 0, 1) (2.08 x 12.4 mm, 25.7 mm²) carries all the load past it to the supports: 15.4 MPa at (106.4, -6.2, 0) by beam bending, so its peak stress is at least that (safety factor … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (nozzle, layer, material assumed); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case pry: 1 load, 1 support; the loads add up to 100 N toward -z
+    force 100 N at (104.1, 0, 2.4) toward -z on `trowel`
+    fixed trowel.grip.bottom on `trowel` (376 mm², 1 face, facing -x)
+  case lift: 1 load, 1 support; the loads add up to 100 N toward +z
+    force 100 N at (104.1, 0, 2.4) toward +z on `trowel`
+    fixed trowel.grip.bottom on `trowel` (376 mm², 1 face, facing -x)
+  case push: 1 load, 1 support; the loads add up to 200 N toward -x
+    force 200 N at (110, 0, 0.7) toward -x on `trowel`
+    fixed trowel.grip.bottom on `trowel` (376 mm², 1 face, facing -x)
+
+problems
+error[E0904] trowel.butt: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-108.00, -9.42, 0.00), where blade.side(2) and grip.side(1) meet
+  --> design.weave:29:19
+   |  butt   = fillet grip.bottom.edges 5
+   |                  ^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `blade` and `grip` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): blade.side(2) (plane), grip.side(1) (spline); at (-108, -9.415, 0)
+error[E0904] trowel.rim: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (0.61, -11.67, 4.75), where hollow.round(2) and grip.side(1) meet
+  --> design.weave:30:19
+   |  rim    = fillet edges(hollow, plan) 1
+   |                  ^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `hollow` and `grip` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): hollow.round(2) (cylinder), grip.side(1) (spline); at (0.615, -11.666, 4.75)
+end: 2 errors, 0 warnings; 1 of 5 checks FAILED; first error[E0904] trowel.butt; fix: that corner is where `blade` and `grip` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`ed…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 113 ms)
+ploceus: fine FEA of `trowel` in case pry gave no result (3.1 s)
+ploceus: fine FEA of `trowel` in case pry gave no result (3.1 s)
+trowel: One-piece potting trowel, prints lying flat without supports
+built in 3598 ms, 1 part, 2 errors, 0 warnings; 1 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  safety_factor(trowel) >= 2  (safety_factor(trowel) is 1.89 at most, in case pry (the section through (-107.8, 0, 8.6) (18.7 x 24.1 mm, 377 mm²) carries all the load past it to the supports: 23.8 MPa at (-107.6, 0, 18.8) by beam bending, so its peak stress is at least that (safety factor at most 1.89)) [bound at one section; it is not a clean beam, plate or pressure vessel (10.9 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)); and FEA did not run: FEA of `trowel` did not finish within its budget (4.67 s: meshing failed: ran out of time recovering the surface in the volume mesh (17402 surface triangles still missing from the volume mesh, the first near (96.0, -6.6, 3.6))): the mesher was still fitting the facets of `trowel.bevel.side(4)`; check it without `fine: true` first, or round that edge with a larger radius]; fix: make the section through (-107.8, 0, 8.6) deeper in the direction it bends (stress goes as 1/depth²) or wider, or shorten the reach from it to the load)  [C0303]
+error[E0904] trowel.butt: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-108.00, -9.42, 0.00), where blade.side(2) and grip.side(1) meet
+  --> design.weave:29:19
+   |  butt   = fillet grip.bottom.edges 5
+   |                  ^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `blade` and `grip` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): blade.side(2) (plane), grip.side(1) (spline); at (-108, -9.415, 0)
+error[E0904] trowel.rim: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (0.61, -11.67, 4.75), where hollow.round(2) and grip.side(1) meet
+  --> design.weave:30:19
+   |  rim    = fillet edges(hollow, plan) 1
+   |                  ^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `hollow` and `grip` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): hollow.round(2) (cylinder), grip.side(1) (spline); at (0.615, -11.666, 4.75)
+Form (advisory) trowel: 87.3 cm³ solid, 28.0% of axis-aligned box, volume centroid 38% up, largest planar face 5120 mm². Approx. silhouette fill front/right/top 80/55/61%. Outline (the silhouette's shape): front fills 93% of its hull, 9.18 wide per tall, 1 notch (top 5% of the hull, 29% deep), 0 holes; right fills 72% of its hull, 2.56 wide per tall, 2 notches (top-left 14% of the hull, 46% deep; top-right 14% of the hull, 46% deep), 0 holes; top fills 83% of its hull, 3.63 wide per tall, 2 notches (bottom 8% of the hull, 28% deep; top 8% of the hull, 28% deep), 1 hole.
+wrote b.png (4 views, drawn on the CPU in 60 ms)
+## Variants
+
+`variant small { width: 40, wall: 1.6 }`: the design with those params changed (values may use the design's: `width: width * 2`). Every build builds and checks each variant with the design; the digest's `variants` block gives each one's sizes, its failed checks and the problems the design itself does not have. A name that is not a param, or a value outside its range, is an error on the variant's line.
+
+## Loads, supports and strength checks
+
+```
+fixed bracket.screws                         // held: screwed, glued or clamped there (several: a, b)
+rests bracket.plate.side(+y)                 // lies against a wall or table, which only pushes back
+load 20 N at hook.tip toward -z              // a force at a point or a face's middle
+load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
+load 2 kg on shelf.top                       // a weight, spread over the face, down
+pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
+torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
+gravity                                      // the made parts' own weight (`gravity toward -y`)
+loadcase lean { load 150 N on bracket.arm.side(+z) }
+load 5 N at clip.tip cycles: 10000 for: 1 year   // comes and goes; stays on (fatigue, creep)
+```
+
+Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
+
+Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is weaker. The numbers are for solid plastic: `infill:` and gyroid or lattice cores are not in them, so leave margin.
+
+```
+check deflection(bracket, at: bracket.lip.top) <= 1 mm
+check stress(bracket) <= bracket.material.yield / 2
+check safety_factor(bracket, case: lean) >= 2      // one case; otherwise the worst
+check buckling(post) >= 3
+check fatigue(clip, cycles: 10000) >= 1             // or `cycles:` on the load line
+check creep(shelf, for: 1 year) <= 2 mm             // or `for:` on the load line; `temp: 40 degC`
+check snap_strain(lid.clip) <= 0.02                 // a snap_hook as it passes its catch
+check hinge_strain(box.hinge, angle: 180 deg) <= 0.05
+check pullout(lid.screws) >= 200 N                  // the hardware line's screws or inserts
+check strip_torque(lid.screws) >= 0.5 N*m
+check bearing(strap.holes, load: 300 N, toward: +x) >= 2
+```
+
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. A thin-walled vessel can need more elements than fit: the skip then says what hand formulas give. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
+
+## Parameters
+

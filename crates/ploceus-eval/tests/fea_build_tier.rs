@@ -112,7 +112,7 @@ fn a_branching_part_no_model_takes_still_gets_a_bound_at_the_section_carrying_th
     let note = m.notes.iter().find(|n| n.text.starts_with("structural: `s`")).expect("structural note");
     assert!(note.text.contains("not a clean beam, plate or pressure vessel"), "{}", note.text);
     // 6 M / (b t²) at the stem just above the spike: 6 × 5 × 300 / (24 × 36) = 10.4 MPa.
-    let at = note.text.split("carries all the load between its supports and its loads: ").nth(1).unwrap_or_else(|| panic!("no bound: {}", note.text));
+    let at = note.text.split("carries all the load past it to the supports: ").nth(1).unwrap_or_else(|| panic!("no bound: {}", note.text));
     let mpa: f64 = at.split(' ').next().unwrap().parse().unwrap();
     assert!((9.0..=11.5).contains(&mpa), "{mpa}: {}", note.text);
     assert!(note.text.contains("6 x 24 mm") && note.text.contains("at least that"), "{}", note.text);

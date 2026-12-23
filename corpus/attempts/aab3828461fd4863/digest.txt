@@ -1,0 +1,27 @@
+8:`polygon(p1, p2, …, h: )` is a prism with any straight-sided outline. Each point is `[x, y]`; write `[x, y, r]` to round that corner with radius `r`, or `r:` to round every corner.
+17:- The outline must not cross itself, and each corner radius must fit on its two segments. Points can go either way round. A list works too: `polygon(pts, h: 5)` with `let pts = [[0, 0], [10, 0], [0, 10]]`.
+18:- Name a point to name its faces: `polygon([0, 0], toe: [40, 0], [40, 8], …)` makes the side from it `side(toe)` (and a rounded corner there `round(toe)`). A named face stays the same face when points are added before it later; `side(i)` numbers still work. A sketch's points are named already (`body.side(b)` is the side from its point `b`).
+19:- Faces: `top`, `bottom`, and `side(i)`, the face swept by the segment from point i to point i + 1 (counted from 1; the last segment closes back to point 1). A rounded corner at point i is `round(i)`. A `side(i)` face takes features like any side face: a shape's first size runs along it, its second up, `h` out of it (`add box(6, 2, h: 1) on body.side(2)` on the segment from [40, 0] to [40, 10] lands at x 40..41, y 2..8).
+73:  outline(a, b, c, round(d, 5), e)
+80:Constraints: `horizontal(a, b)`, `vertical(a, b)`, `length(a, b, 40)`, `dx(a, b, 25)` / `dy(a, b, 25)` (b is that far from a along x / y), `angle(a, b, 30)`, `parallel(a, b, c, d)`, `perpendicular(a, b, c, d)`, `equal(a, b, c, d)` (same length), `midpoint(m, a, b)`, `on_line(p, a, b)`, `symmetric(a, b)` (mirror images across the y axis; `about: x` for the x axis), `fix(a)` or `fix(a, 10, 20)`. `outline(…)` lists the points in order round the shape; `round(p, r)` rounds that corner.
+95:- Faces are `side(i)` and `round(i)` as for polygon, one per segment (segments on the axis make no face). The flat end at the very top is also `top`, the one at the very bottom `bottom`. Look other faces up in the digest or the error fix line, which lists them.
+119:- Not yet: outlines that end in a sharp point on the axis, arcs other than corner roundings, holes in outlines. Use a small flat on the axis instead of a point. For a ball end or a rounded cap, end the outline flat and add `dome(d: …)` or `sphere(d: …)` on that end face (see `ploceus-shapes`).
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 ] (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `]` to close the list, found `:`
+  --> design.weave:29:83
+   |  lip = add polygon([-hw, thick - 0.01], [hw, thick - 0.01], [hw, thick + lip_h, r: 3], [-hw, thick + lip_h, r: 3], h: lip_t) at {x: 0, y: length / 2, z: 0} along -y
+   |                                                                                  ^
+   = fix: write `]` before this
+end: 1 error, 0 warnings; first error[E0101] ]; fix: write `]` before this; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0101] expected `]` to close the list, found `:`
+  --> design.weave:29:83
+   |  lip = add polygon([-hw, thick - 0.01], [hw, thick - 0.01], [hw, thick + lip_h, r: 3], [-hw, thick + lip_h, r: 3], h: lip_t) at {x: 0, y: length / 2, z: 0} along -y
+   |                                                                                  ^
+   = fix: write `]` before this
+no such part (or it did not build)

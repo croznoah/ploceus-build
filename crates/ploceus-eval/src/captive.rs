@@ -157,9 +157,10 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
                 unmatched += 1;
                 continue;
             };
-            let _ = pi;
+            // (From under the head, where it is sunk in.)
+            let seat = crate::hardware::head_seat(&ev.parts[*pi], feat, fr, d);
             let at = (n.centre - fr.origin).dot(dir);
-            let far = at + n.height / 2.0;
+            let far = at + n.height / 2.0 - seat;
             if len < far + 0.25 * d - 1e-9 {
                 let need = LENGTHS.iter().copied().find(|l| *l >= far + 0.25 * d).unwrap_or((far + d).ceil());
                 if short.as_ref().is_none_or(|s| s.0 > len - far) {
@@ -185,12 +186,13 @@ pub(crate) fn check_traps(ev: &mut Ev, model: &mut Model, what: &str, d: f64, le
                 let spare = len - far;
                 let end = if spare >= 0.0 {
                     format!("the screw passes {} mm beyond it", r1(spare))
-                } else if len < at - n.height / 2.0 {
-                    format!("the screw ends {} mm before it reaches the nut", r1(at - n.height / 2.0 - len))
+                } else if len < far - n.height {
+                    format!("the screw ends {} mm before it reaches the nut", r1(far - n.height - len))
                 } else {
                     format!("the screw ends {} mm short of the nut's far face", r1(-spare))
                 };
-                lines.push(format!("the nut's middle is {} mm below the hole's face and {end}", r1(at)));
+                let sunk = if seat > 0.0 { format!(", the head's seat {} mm below it", r1(seat)) } else { String::new() };
+                lines.push(format!("the nut's middle is {} mm below the hole's face{sunk} and {end}", r1(at)));
             }
         }
     }

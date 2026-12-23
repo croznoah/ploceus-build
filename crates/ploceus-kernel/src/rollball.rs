@@ -1412,6 +1412,27 @@ fn past<T>(f: impl FnOnce() -> T) -> T {
     r
 }
 
+/// Whether the ball at the vertex between segments `kp` and `k` touches the face that changes
+/// there off the seam between its two pieces.
+fn off_seam(b: &Body, segs: &[Seg], cxs: &[SegCx], kp: usize, k: usize, st: &St) -> bool {
+    let (sp, sn) = (&segs[kp], &segs[k]);
+    let v = match (cxs[kp].vertex, cxs[k].vertex) {
+        (Some(v), _) | (_, Some(v)) => v,
+        _ => {
+            let ed = &b.edges[sn.edge.ix()];
+            if sn.tb > sn.ta { ed.start } else { ed.end }
+        }
+    };
+    [(sp.left, sn.left, st.p1), (sp.right, sn.right, st.p2)].into_iter().any(|(f, g, p)| {
+        f != g
+            && b.edges_at(v).iter().any(|&o| {
+                let fs = b.edge_faces(o);
+                let e = &b.edges[o.ix()];
+                fs.contains(&f) && fs.contains(&g) && e.curve.eval(e.curve.project(p).clamp(e.t0, e.t1)).distance(p) > 1e-6
+            })
+    })
+}
+
 /// Where segment `kp` runs on smoothly into segment `k` but the faces on one side change
 /// across a line (a seam) that leans away from the edge, the ball crosses that line before
 /// or after the vertex: the station where it touches the line itself, which both faces
@@ -1625,6 +1646,20 @@ fn cap_station(cx: &SegCx, t_end: f64, v: Vec3, guess: Option<&St>) -> Option<St
     None
 }
 
+/// Whether `p` is on face `f` after all, where the sampled outline (its chords cut a curved
+/// edge short) says it is not: by the outline's own curves, or on one of its edges.
+fn just_on(b: &Body, f: FaceId, sf: &Surface, poly: &FacePoly, p: Vec3) -> bool {
+    let uv = poly.unwrap_u(sf, sf.project(p));
+    if sf.eval(uv.x, uv.y).distance(p) > 1e-6 || poly.boundary_distance(uv) > 0.1 {
+        return false;
+    }
+    crate::uvpoly::loops_contain(&face_loops(b, f), uv) == Some(true)
+        || b.edges_of_face(f).into_iter().any(|e| {
+            let e = &b.edges[e.ix()];
+            e.curve.eval(e.curve.project(p).clamp(e.t0, e.t1)).distance(p) <= 1e-6
+        })
+}
+
 /// Does the cross-section fit on its faces? Its contact points must lie on them.
 fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind: BlendKind) -> Result<(), KernelError> {
     for ((s, f), &(oa, ob)) in segs.iter().zip(fits).zip(orig) {
@@ -1672,7 +1707,7 @@ fn check_fit(b: &Body, segs: &[Seg], orig: &[(f64, f64)], fits: &[Fitted], kind:
             }
             for (k, p) in [st.p1, st.p2].into_iter().enumerate() {
                 let (sf, poly) = &polys[k];
-                if !point_on_face(sf, poly, p, 1e-6) {
+                if !point_on_face(sf, poly, p, 1e-6) && !just_on(b, if k == 0 { s.left } else { s.right }, sf, poly, p) {
                     let (fa, fb) = if k == 0 { (s.left, s.right) } else { (s.right, s.left) };
                     // Past a smooth edge of the face onto the face it runs on into (a ball's
                     // two halves): the blend would have to roll across it, which it does not
@@ -1848,6 +1883,17 @@ fn joint_curve(st: &St, kind: BlendKind) -> Option<(Curve, f64, f64)> {
 
 #[allow(clippy::too_many_arguments)]
 fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str) -> Result<Tool, KernelError> {
+    let first = build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, false);
+    // Where the ball leaves a face over a smooth edge that leans away from the vertex: joined
+    // where it crosses that edge instead.
+    match first {
+        Err(e) if kind == BlendKind::Fillet => build_tool_with(b, segs, orig, ran_on, cxs, closed, kind, constant, feature, true).map_err(|_| e),
+        r => r,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_tool_with(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cxs: &[SegCx], closed: bool, kind: BlendKind, constant: bool, feature: &str, seams: bool) -> Result<Tool, KernelError> {
     let m = segs.len();
     let name = |f: FaceId| b.faces[f.ix()].tag.to_string();
     let nofit = |k: usize, why: String| {
@@ -1899,9 +1945,22 @@ fn build_tool(b: &Body, segs: &[Seg], orig: &[(f64, f64)], ran_on: [bool; 2], cx
             let kp = (k + m - 1) % m;
             let a = cxs[k].solve(segs[k].ta, None);
             let p = cxs[kp].solve(segs[kp].tb, None);
-            let same = |a: &St, p: &St| a.c.distance(p.c) <= fit_tol() && a.p1.distance(p.p1) <= fit_tol() && a.p2.distance(p.p2) <= fit_tol();
+            // (The way a fitted edge runs at its end is known to a few times the fit.)
+            let near = if seams { 5.0 * fit_tol() } else { fit_tol() };
+            let same = |a: &St, p: &St| a.c.distance(p.c) <= near && a.p1.distance(p.p1) <= near && a.p2.distance(p.p2) <= near;
             match (a, p) {
-                (Some(a), Some(p)) if same(&a, &p) => Some(a),
+                (Some(a), Some(p)) if same(&a, &p) => {
+                    // Between two pieces of one smooth surface the ball is the same on both,
+                    // but where their seam leans away from the edge it touches it elsewhere.
+                    let off = seams && off_seam(b, segs, cxs, kp, k, &a);
+                    let cr = if off { crossing(b, segs, cxs, kp, k, kind) } else { None };
+                    if let Some((before, after)) = cr {
+                        jt[j] = Some((before, after));
+                        Some(after)
+                    } else {
+                        Some(a)
+                    }
+                }
                 (a, p) => {
                     // The faces on one side change across a line that leans away from the
                     // edge: the ball crosses it before or after the vertex.

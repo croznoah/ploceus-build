@@ -1,0 +1,72 @@
+// A powered board in a case with a fan: every connector reachable, everything screwed down,
+// and the heat worked out.
+design fan_case "case for an 85 x 56 mm board with a 40 mm fan in the lid"
+
+param wall = 2.4 in 2..4
+param side = 11 in 10..16      // board end to wall: room for the lid's screw posts
+param lift = 6 in 5..10        // under the board
+let bl = 85
+let bw = 56
+let iy = bw + 1                // the plugs' faces stand almost at the -y wall
+let ih = 36
+let top = wall + ih            // where the lid sits
+let pts = corners(58, 49, center: {x: -10})   // the board's holes
+let ends = corners(bl + 2*side - 10, iy - 10)   // lid screws
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part board reference {
+  pcb  = box(bl, bw, h: 1.6) at {x: 0, y: 0, z: wall + lift}
+  chip = add box(15, 15, h: 2.4) on pcb.top at {x: -5, y: 5}
+  usb  = add box(x: 9, y: 7.4, z: 3.2) on pcb.top at {x: -31, y: -bw/2 + 3.7}
+  hdmi = add box(x: 15, y: 11, z: 6) on pcb.top at {x: 0, y: -bw/2 + 5.5}
+  mount = cut hole(d: 2.7) on pcb.top at pts through
+  usb_in  = cut port(9, 3.2) on usb.side(-y)
+  hdmi_in = cut port(15, 6) on hdmi.side(-y)
+}
+part sink reference material aluminium {      // a metal: heat spreads through it
+  base = box(26, 26, h: 10) at {x: -5, y: 5, z: wall + lift + 1.6 + 2.4}
+  fins = cut box(2.5, 28, h: 8) at row(5, 5) + {x: -5, y: 5, z: wall + lift + 1.6 + 2.4 + 2}
+}
+part fan reference {
+  frame = box(40, 40, h: 10) at {x: 0, y: 0, z: top - 10}
+  bore  = cut cylinder(d: 37, h: 12) at {x: 0, y: 0, z: top - 11}
+  holes = cut hole(d: 3.4) on frame.top at corners(32, 32) through
+}
+part case {
+  body  = rounded_box(bl + 2*side + 2*wall, iy + 2*wall, h: top, r: 4)
+  room  = cut pocket(inset: wall, depth: ih, r: 2) on body.top
+  posts = add cylinder(d: 6, h: lift) on room.floor at pts
+  pilot = cut hole(M2.5 tap, depth: lift + 0.6) on posts.top at pts
+  boss  = add cylinder(d: 9, h: ih) on room.floor at ends
+  taps  = cut hole(M3 tap, depth: 14) on boss.top at ends
+  usb_w  = cut rounded_box(12, 7, depth: wall + 1, r: 3) on body.side(-y) at board.usb_in
+  hdmi_w = cut rounded_box(18, 10, depth: wall + 1, r: 4.5) on body.side(-y) at board.hdmi_in
+  vents = cut slot(2.4, 16) on body.side(+y) at row(9, 7) through wall     // where the fan's air leaves
+  foot  = chamfer body.bottom.edges 0.4
+}
+part lid print: flipped {
+  plate = rounded_box(bl + 2*side + 2*wall, iy + 2*wall, h: 3, r: 4) at {x: 0, y: 0, z: top}
+  inlet = cut tube(od: 36, id: 30, h: 3) on plate.top at {x: 0, y: 0} through
+  ring  = cut tube(od: 26, id: 16, h: 3) on plate.top at {x: 0, y: 0} through
+  spokes = add box(38, 3, h: 3) at {x: 0, y: 0, z: top}
+  across = add box(3, 38, h: 3) at {x: 0, y: 0, z: top}
+  fan_s = cut hole(M3 clearance) on plate.top at corners(32, 32) through
+  lid_s = cut hole(M3 clearance) on plate.top at ends through
+  soft  = chamfer plate.top.edges 0.8
+}
+hardware M2.5x8 pan x4 at board.mount "board"
+hardware M3x12 pan x4 at lid.lid_s "lid"
+hardware M3x16 pan x4 at lid.fan_s "fan"
+hardware M3 nut x4 "behind the fan"
+
+heat 2.5 W on board.chip.top
+ambient 30 degC
+check temperature(board) <= 80 degC
+check keeps_shape(case)
+check plugs_in(board.usb_in)
+check plugs_in(board.hdmi_in)
+check gap(fan, sink) >= 3
+check assembly_order()
+check min_wall(case) >= 1.6
+check single_solid(lid)

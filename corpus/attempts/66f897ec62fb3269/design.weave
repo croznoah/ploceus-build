@@ -1,0 +1,149 @@
+design desk_iris "Eight-blade mechanical iris on a desk dock: turn the front ring, the hole goes from 5 to 40 mm"
+
+// Front is -y. The iris axis runs along y at height `hub_z`.
+// Each blade is a 45 degree wedge that slides sideways along its neighbour, so the hole is a true octagon at every size.
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA }
+
+param open_min = 5 in 4..10 "Smallest hole, flat to flat"
+param open_max = 40 in 30..40 "Largest hole, round"
+param blade_t = 2.2 in 1.6..2.6 "Blade thickness"
+param slide_gap = 0.2 in 0.1..0.35 "Clearance each side of keels, pins and ring"
+param edge_gap = 0.12 in 0.05..0.25 "How far each blade edge stands back from the shared line"
+
+let across = 96                     // body, flat to flat
+let hub_z = across/2 + 4            // the dock's floor is 4 mm
+let pin_u = 26                      // the pin's distance from the axis, along the blade
+let v0 = open_min/2/cos(22.5)       // blade tip radius, closed
+let v1 = (open_max/2 + 0.3)/cos(22.5)  // blade tip radius, open: just hidden behind the round window
+let travel = v1 - v0
+let turn = travel/pin_u*180/pi      // ring slots are involutes: the hole grows evenly with the turn
+let key_l = 10
+let pin_d = 4
+let slot_h = pin_d/2 + slide_gap
+let rc = across/2/cos(22.5)         // body corner radius
+let screw_r = 45.6
+
+// Depths, measured forward from the back
+let back_t = 3
+let web_f = back_t + blade_t + 0.3
+let web_t = 2.5
+let cap_f = web_f + web_t
+let ring_f = cap_f + 0.2
+let flange_t = 4
+let face_f = ring_f + flange_t + 0.2
+let front_f = face_f + 3
+let collar_h = 10
+
+let octagon = [for i in 0..7: [rc*cos(22.5 + 45*i), rc*sin(22.5 + 45*i)]]
+let screws = [for i in 0..3: {x: screw_r*cos(22.5 + 90*i), z: hub_z + screw_r*sin(22.5 + 90*i)}]
+
+// A blade lying on its back, pointing at angle `a`: wedge, keel for the fixed guide, pin for the ring
+component blade(a) {
+  leaf = polygon([(edge_gap/sin(22.5))*cos(a) - (v0)*sin(a), (edge_gap/sin(22.5))*sin(a) + (v0)*cos(a)],
+    [(22)*cos(a) - (v0 + (22 - edge_gap/sin(22.5))*tan(22.5))*sin(a), (22)*sin(a) + (v0 + (22 - edge_gap/sin(22.5))*tan(22.5))*cos(a)],
+    [(29.5)*cos(a) - (v0 + 6)*sin(a), (29.5)*sin(a) + (v0 + 6)*cos(a)],
+    [(29.5)*cos(a) - (v0 - 6)*sin(a), (29.5)*sin(a) + (v0 - 6)*cos(a)],
+    [(22)*cos(a) - (v0 - (22 - edge_gap/sin(22.5))*tan(22.5))*sin(a), (22)*sin(a) + (v0 - (22 - edge_gap/sin(22.5))*tan(22.5))*cos(a)], h: blade_t)
+  keel = add polygon([(pin_u - pin_d/2)*cos(a) - (v0 - key_l/2)*sin(a), (pin_u - pin_d/2)*sin(a) + (v0 - key_l/2)*cos(a)],
+    [(pin_u + pin_d/2)*cos(a) - (v0 - key_l/2)*sin(a), (pin_u + pin_d/2)*sin(a) + (v0 - key_l/2)*cos(a)],
+    [(pin_u + pin_d/2)*cos(a) - (v0 + key_l/2)*sin(a), (pin_u + pin_d/2)*sin(a) + (v0 + key_l/2)*cos(a)],
+    [(pin_u - pin_d/2)*cos(a) - (v0 + key_l/2)*sin(a), (pin_u - pin_d/2)*sin(a) + (v0 + key_l/2)*cos(a)], h: web_t - 0.05, r: 0.8) on leaf.top at {x: 0, y: 0}
+  pin  = add cylinder(d: pin_d, h: 2.6) at {x: pin_u*cos(a) - v0*sin(a), y: pin_u*sin(a) + v0*cos(a), z: blade_t + web_t - 0.05}
+  lead = chamfer pin.top.edges 0.4
+  foot = chamfer leaf.bottom.edges 0.3        // the flared first layer must not rub the next blade
+}
+
+part back material PLA print: +y color "#2b2f36" {
+  plate  = polygon(octagon, h: back_t, r: 3) at {x: 0, y: 0, z: hub_z} along -y
+  window = cut cylinder(d: open_max, h: back_t) at {x: 0, y: 0, z: hub_z} along -y
+  holes  = cut hole(M3 countersunk) on plate.bottom at screws through
+  foot   = chamfer edges(plate.bottom, plate) 0.6
+}
+
+part body material PLA print: -y color "#2b2f36" {
+  block  = polygon(octagon, h: cap_f - back_t, r: 3) at {x: 0, y: -back_t, z: hub_z} along -y
+  bay    = cut cylinder(d: 83, h: web_f - back_t) at {x: 0, y: -back_t, z: hub_z} along -y
+  window = cut cylinder(d: open_max, h: cap_f) at {x: 0, y: 0, z: hub_z} along -y
+  guides = cut polygon([(pin_u - slot_h)*cos(22.5) - (v0 - key_l/2 - slide_gap)*sin(22.5), (pin_u - slot_h)*sin(22.5) + (v0 - key_l/2 - slide_gap)*cos(22.5)],
+    [(pin_u + slot_h)*cos(22.5) - (v0 - key_l/2 - slide_gap)*sin(22.5), (pin_u + slot_h)*sin(22.5) + (v0 - key_l/2 - slide_gap)*cos(22.5)],
+    [(pin_u + slot_h)*cos(22.5) - (v1 + key_l/2 + slide_gap)*sin(22.5), (pin_u + slot_h)*sin(22.5) + (v1 + key_l/2 + slide_gap)*cos(22.5)],
+    [(pin_u - slot_h)*cos(22.5) - (v1 + key_l/2 + slide_gap)*sin(22.5), (pin_u - slot_h)*sin(22.5) + (v1 + key_l/2 + slide_gap)*cos(22.5)], h: cap_f, r: 1) at {x: 0, y: 0, z: hub_z} along -y repeat 8 around bay.side
+  holes  = cut hole(M3 clearance) on block.bottom at screws through
+  foot   = chamfer edges(block.top, [block, guides, window]) 0.4
+}
+
+part ring material PLA print: +y color "#e8823a" {
+  flange = cylinder(d: 79, h: flange_t) at {x: 0, y: -ring_f, z: hub_z} along -y
+  collar = add cylinder(d: 62, h: collar_h) on flange.top
+  brim   = chamfer collar.top.edges 0.8
+  grip   = cut knurl(pitch: 3.2, depth: 0.7) on collar.side
+  bore   = cut cylinder(d: open_max + 0.4, h: 40) at {x: 0, y: 0, z: hub_z} along -y
+  mouth  = chamfer edges(collar.top, bore) 5.5
+  slots  = cut polygon([[(pin_u - slot_h)*cos(22.5 - turn*0) - (v0 - slot_h)*sin(22.5 - turn*0), (pin_u - slot_h)*sin(22.5 - turn*0) + (v0 - slot_h)*cos(22.5 - turn*0)],
+    for i in 0..16: [(pin_u)*cos(22.5 - turn*i/16) - (v0 + travel*i/16 - slot_h)*sin(22.5 - turn*i/16), (pin_u)*sin(22.5 - turn*i/16) + (v0 + travel*i/16 - slot_h)*cos(22.5 - turn*i/16)],
+    [(pin_u + slot_h)*cos(22.5 - turn*1) - (v1 - slot_h)*sin(22.5 - turn*1), (pin_u + slot_h)*sin(22.5 - turn*1) + (v1 - slot_h)*cos(22.5 - turn*1)],
+    [(pin_u + slot_h)*cos(22.5 - turn*1) - (v1 + slot_h)*sin(22.5 - turn*1), (pin_u + slot_h)*sin(22.5 - turn*1) + (v1 + slot_h)*cos(22.5 - turn*1)],
+    for i in 0..16: [(pin_u)*cos(22.5 - turn*(1 - i/16)) - (v1 - travel*i/16 + slot_h)*sin(22.5 - turn*(1 - i/16)), (pin_u)*sin(22.5 - turn*(1 - i/16)) + (v1 - travel*i/16 + slot_h)*cos(22.5 - turn*(1 - i/16))],
+    [(pin_u - slot_h)*cos(22.5 - turn*0) - (v0 + slot_h)*sin(22.5 - turn*0), (pin_u - slot_h)*sin(22.5 - turn*0) + (v0 + slot_h)*cos(22.5 - turn*0)]], h: 2.8) at {x: 0, y: -ring_f, z: hub_z} along -y repeat 8 around flange.side
+  foot   = chamfer edges(flange.bottom, [flange, slots]) 0.4
+  mark   = cut box(1.6, 2.6, depth: 0.8) on collar.top at {x: 27.4*cos(90 - turn/2), z: hub_z + 27.4*sin(90 - turn/2)} spin -turn/2
+}
+
+part cap material PLA print: -y color "#2b2f36" {
+  shell_ = polygon(octagon, h: front_f - cap_f, r: 3) at {x: 0, y: -cap_f, z: hub_z} along -y
+  bay    = cut cylinder(d: 79 + 2*slide_gap + 0.2, h: face_f - cap_f) at {x: 0, y: -cap_f, z: hub_z} along -y
+  mouth  = cut cylinder(d: 62.8, h: 40) at {x: 0, y: 0, z: hub_z} along -y
+  soft   = chamfer edges(shell_.top, shell_) 1
+  pilots = cut hole(M3 tap, depth: 6.4) on shell_.bottom at screws
+  tick5  = cut box(0.9, 2.4, depth: 0.6) on shell_.top at {x: 34*cos(90 - turn/2 + turn*(5 - open_min)/(open_max - open_min)), z: hub_z + 34*sin(90 - turn/2 + turn*(5 - open_min)/(open_max - open_min))} spin (90 - turn/2 + turn*(5 - open_min)/(open_max - open_min)) - 90
+  num5   = cut text("5", size: 5.5, depth: 0.6, bold: true) on shell_.top at {x: 40*cos(90 - turn/2 + turn*(5 - open_min)/(open_max - open_min)), z: hub_z + 40*sin(90 - turn/2 + turn*(5 - open_min)/(open_max - open_min))} spin (90 - turn/2 + turn*(5 - open_min)/(open_max - open_min)) - 90
+  tick10  = cut box(0.9, 2.4, depth: 0.6) on shell_.top at {x: 34*cos(90 - turn/2 + turn*(10 - open_min)/(open_max - open_min)), z: hub_z + 34*sin(90 - turn/2 + turn*(10 - open_min)/(open_max - open_min))} spin (90 - turn/2 + turn*(10 - open_min)/(open_max - open_min)) - 90
+  tick20  = cut box(0.9, 2.4, depth: 0.6) on shell_.top at {x: 34*cos(90 - turn/2 + turn*(20 - open_min)/(open_max - open_min)), z: hub_z + 34*sin(90 - turn/2 + turn*(20 - open_min)/(open_max - open_min))} spin (90 - turn/2 + turn*(20 - open_min)/(open_max - open_min)) - 90
+  num20   = cut text("20", size: 5.5, depth: 0.6, bold: true) on shell_.top at {x: 40*cos(90 - turn/2 + turn*(20 - open_min)/(open_max - open_min)), z: hub_z + 40*sin(90 - turn/2 + turn*(20 - open_min)/(open_max - open_min))} spin (90 - turn/2 + turn*(20 - open_min)/(open_max - open_min)) - 90
+  tick30  = cut box(0.9, 2.4, depth: 0.6) on shell_.top at {x: 34*cos(90 - turn/2 + turn*(30 - open_min)/(open_max - open_min)), z: hub_z + 34*sin(90 - turn/2 + turn*(30 - open_min)/(open_max - open_min))} spin (90 - turn/2 + turn*(30 - open_min)/(open_max - open_min)) - 90
+  tick40  = cut box(0.9, 2.4, depth: 0.6) on shell_.top at {x: 34*cos(90 - turn/2 + turn*(40 - open_min)/(open_max - open_min)), z: hub_z + 34*sin(90 - turn/2 + turn*(40 - open_min)/(open_max - open_min))} spin (90 - turn/2 + turn*(40 - open_min)/(open_max - open_min)) - 90
+  num40   = cut text("40", size: 5.5, depth: 0.6, bold: true) on shell_.top at {x: 40*cos(90 - turn/2 + turn*(40 - open_min)/(open_max - open_min)), z: hub_z + 40*sin(90 - turn/2 + turn*(40 - open_min)/(open_max - open_min))} spin (90 - turn/2 + turn*(40 - open_min)/(open_max - open_min)) - 90
+}
+
+part blade1 material PLA print: +y color "#b9c0c8" { b = blade(a: 22.5) at {x: 0, y: -back_t - 0.15, z: hub_z} along -y }
+part blade2 material PLA print: +y color "#b9c0c8" { b = blade(a: 67.5) at {x: 0, y: -back_t - 0.15, z: hub_z} along -y }
+part blade3 material PLA print: +y color "#b9c0c8" { b = blade(a: 112.5) at {x: 0, y: -back_t - 0.15, z: hub_z} along -y }
+part blade4 material PLA print: +y color "#b9c0c8" { b = blade(a: 157.5) at {x: 0, y: -back_t - 0.15, z: hub_z} along -y }
+part blade5 material PLA print: +y color "#b9c0c8" { b = blade(a: 202.5) at {x: 0, y: -back_t - 0.15, z: hub_z} along -y }
+part blade6 material PLA print: +y color "#b9c0c8" { b = blade(a: 247.5) at {x: 0, y: -back_t - 0.15, z: hub_z} along -y }
+part blade7 material PLA print: +y color "#b9c0c8" { b = blade(a: 292.5) at {x: 0, y: -back_t - 0.15, z: hub_z} along -y }
+part blade8 material PLA print: +y color "#b9c0c8" { b = blade(a: 337.5) at {x: 0, y: -back_t - 0.15, z: hub_z} along -y }
+
+// The iris drops into the dock and lifts out again to hold in the hand
+part dock material PLA color "#2b2f36" {
+  // Seen from the right: (y, z)
+  foot   = polygon([-44, 0], [22, 0], [22, 6, 2], [8, 15, 2], [-19, 15, 1], [-26, 7, 4], [-44, 5, 2], h: 90) at {x: 45, y: 0, z: 0} along -x
+  seat   = cut polygon([for i in 0..7: [(rc + 0.3)*cos(22.5 + 45*i), (rc + 0.3)*sin(22.5 + 45*i)]], h: front_f + 0.6, r: 3) at {x: 0, y: 0.3, z: hub_z} along -y
+  ends   = chamfer [foot.top.edges, foot.bottom.edges] 1.2
+}
+
+assembly {
+  ring hinge -y at {x: 0, z: hub_z} range [0, turn] "turn the ring"
+  blade1 slide [-sin(22.5), 0, cos(22.5)] follows ring ratio travel/turn
+  blade2 slide [-sin(67.5), 0, cos(67.5)] follows ring ratio travel/turn
+  blade3 slide [-sin(112.5), 0, cos(112.5)] follows ring ratio travel/turn
+  blade4 slide [-sin(157.5), 0, cos(157.5)] follows ring ratio travel/turn
+  blade5 slide [-sin(202.5), 0, cos(202.5)] follows ring ratio travel/turn
+  blade6 slide [-sin(247.5), 0, cos(247.5)] follows ring ratio travel/turn
+  blade7 slide [-sin(292.5), 0, cos(292.5)] follows ring ratio travel/turn
+  blade8 slide [-sin(337.5), 0, cos(337.5)] follows ring ratio travel/turn
+}
+
+hardware M3x14 countersunk x4 at back.holes "from the back, through the body, into the cap"
+
+check single_solid(body)
+check single_solid(ring)
+check single_solid(cap)
+check single_solid(blade1)
+check min_wall(ring) >= 1.2
+check min_wall(body) >= 1.6
+check gap(ring, cap) >= 0.15
+check gap(blade1, blade2) >= 0.2
+check gap(blade1, blade2, pose: "ring=max") >= 0.2
+check gap(blade1, body, pose: "ring=max") >= 0.1
+check assembly_order()

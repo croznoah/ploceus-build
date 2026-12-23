@@ -1,0 +1,99 @@
+built in 0 ms, 0 parts, 9 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0108 flipped, E0103 body, E0103 grip, E0103 soft, E0103 top_edge, E0103 bore_c and 3 more (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `flipped` is not something a part can be
+  --> design.weave:38:24
+   |  part lid material PETG flipped color "#2f7f86" {
+   |                         ^^^^^^^
+   = fix: after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest) and `color "#e8823a"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color "#e8823a" {`
+error[E0103] `body` does not start an item
+  --> design.weave:39:3
+   |  body = cylinder(d: grip_d, h: ceiling + roof)
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `grip` does not start an item
+  --> design.weave:40:3
+   |  grip = cut cylinder(d: cut_d, h: ceiling + roof + 2) at circle(scallops, d: grip_d + cut_d - 2*scallop_deep) through
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `soft` does not start an item
+  --> design.weave:41:3
+   |  soft = fillet edges(body.side, grip) 2
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `top_edge` does not start an item
+  --> design.weave:42:3
+   |  top_edge = chamfer body.top.edges 1.2
+   |  ^^^^^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `bore_c` does not start an item
+  --> design.weave:43:3
+   |  bore_c = cut cylinder(d: bore, depth: ceiling) on body.bottom
+   |  ^^^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `lead` does not start an item
+  --> design.weave:44:3
+   |  lead = chamfer edges(body.bottom, bore_c) 0.6
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `thread` does not start an item
+  --> design.weave:45:3
+   |  thread = add sweep(polygon([0.4, -1.4], [-ridge, -0.4], [-ridge, 0.4], [0.4, 1.4]), along: helix(d: bore, pitch: pitch, turns: turns)) at {x: 0, y: 0, z: start_z}
+   |  ^^^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+  --> design.weave:46:1
+   |  }
+   |  ^
+   = fix: nothing is open here: remove this `}`, or the earlier one that closed the block too soon
+end: 9 errors, 0 warnings; first error[E0108] flipped; fix: after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on…; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 9 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0108] `flipped` is not something a part can be
+  --> design.weave:38:24
+   |  part lid material PETG flipped color "#2f7f86" {
+   |                         ^^^^^^^
+   = fix: after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest) and `color "#e8823a"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color "#e8823a" {`
+error[E0103] `body` does not start an item
+  --> design.weave:39:3
+   |  body = cylinder(d: grip_d, h: ceiling + roof)
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `grip` does not start an item
+  --> design.weave:40:3
+   |  grip = cut cylinder(d: cut_d, h: ceiling + roof + 2) at circle(scallops, d: grip_d + cut_d - 2*scallop_deep) through
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `soft` does not start an item
+  --> design.weave:41:3
+   |  soft = fillet edges(body.side, grip) 2
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `top_edge` does not start an item
+  --> design.weave:42:3
+   |  top_edge = chamfer body.top.edges 1.2
+   |  ^^^^^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `bore_c` does not start an item
+  --> design.weave:43:3
+   |  bore_c = cut cylinder(d: bore, depth: ceiling) on body.bottom
+   |  ^^^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `lead` does not start an item
+  --> design.weave:44:3
+   |  lead = chamfer edges(body.bottom, bore_c) 0.6
+   |  ^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `thread` does not start an item
+  --> design.weave:45:3
+   |  thread = add sweep(polygon([0.4, -1.4], [-ridge, -0.4], [-ridge, 0.4], [0.4, 1.4]), along: helix(d: bore, pitch: pitch, turns: turns)) at {x: 0, y: 0, z: start_z}
+   |  ^^^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+  --> design.weave:46:1
+   |  }
+   |  ^
+   = fix: nothing is open here: remove this `}`, or the earlier one that closed the block too soon
+nothing to render

@@ -1,0 +1,179 @@
+---
+name: ploceus-sims
+description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 40 mm on case.back`, `check temperature(board)`, `check air_rise(case)`), water and drains, thermal fits, tipping, sliding and drop checks, and driving a mechanism (`cycle`, `drive_torque`, `wear`); with a complete case for a powered board and fan. Load before designing a case for electronics or anything hot, wet or driven.
+---
+
+# What the build can simulate
+
+(The same text as `ploceus docs sims`. Strength is in `ploceus-params`, under Loads.)
+
+```text
+SIMULATION: heat, air, water, expansion, motion
+
+These run after the build, from lines and checks in the design's own file. Every answer
+says which tier gave it (closed form, reduced model, voxel solve, rigid-body run), what it
+assumed and what it skipped. Reduced models run on every build; solves are cached by
+geometry and inputs and kept within a ~2 s budget; runs with momentum happen only for the
+checks that ask for them.
+
+Heat (top level, or inside a `loadcase name { ... }`):
+  ambient car                 environment preset (room, sunny_window, outdoor_sun, car,
+                              car_dashboard, printer_enclosure, heated_bed, heated_bed_abs,
+                              hot_drink, dishwasher, boiling_water, engine_bay)
+  ambient 35 degC             or a temperature
+  heat 2 W in board           a part that makes heat (all through it)
+  heat 0.5 W on board.top     on faces; `at {x, y, z}` for a spot
+  heat 60 degC on cup.base    a face held at a temperature (a hot drink, a heated bed)
+  fan 40 mm on case.back toward -y   a fan over a vent (blowing in unless `toward` points out)
+  Reference parts named *fan* over a vent count as fans too.
+
+  check temperature(board) <= 70 degC          hottest point of a part (voxel solve)
+  check keeps_shape(case, in: car)             softening limit (glass transition / heat
+                                               deflection) against the environment plus the
+                                               part's own heat; `load: none|light|heavy|8 MPa`,
+                                               `margin: 10 K`
+  check air_rise(case) <= 15 K                 air inside an enclosure over ambient
+  check airflow(case) >= 2 m3/h                air through its vents (found as holes through
+                                               the enclosure walls)
+  check airflow(case, cfd: true) >= 2 m3/h     adds a coarse flow field inside (on request,
+                                               about a second): flow per opening against the
+                                               network, and where the air is dead
+  Vents are holes up to 16 mm across (a 48 mm round hole or 44 mm slot in a flat wall when
+  the heat is otherwise in no enclosure: "uncovered opening"; one opening alone moves no air). Bays joined by a hole in an inner wall, or a channel, are
+  solved together, an air node each; the digest gives what each inner opening carries.
+
+Water:
+  check drain_time(tray) <= 30 s               every basin empties through its drains
+                                               (never if one has none)
+  check water_left(tray) <= 1 ml               what stays after draining (tension, sills)
+  The digest names each basin by its nearest face, where it spills and how it drains.
+
+Expansion:
+  check thermal_fit(axle, wheel, -20 degC..60 degC)
+      round fits found from the geometry: binds, works loose, a press fit lets go or splits
+      its hub; parts that only touch are checked as a span fixed at both ends.
+
+Standing and falling:
+  check stays_upright(lamp, push: 5 N)         `toward: +x`, `at: lamp.top` or `at: 90 mm`, `with: [shade]`,
+                                               `dynamic: true` forces the run with momentum
+  check stays_put(dish, slope: 10 deg)         slides, tips or rolls away on a tilted surface
+  check survives_drop(case, from: 1 m)         hardest first contact against the elastic
+                                               energy of the material round it
+  check tip_angle(stand, pose: "arm=90") >= 15 deg     posed by the joints
+  check tip_angle(stand, case: phone) >= 10 deg        with a load case's forces
+  check water_held(dish, pose: "tray=20") <= 1 ml
+
+Mechanisms (from the `assembly` joints):
+  check top(lift.deck, pose: "arm=max") >= 70  measured posed (also bottom, width, depth, height,
+                                               gap, clearance): one joint of a closed loop sets
+                                               the rest; `min` / `max` are its range's ends
+  check cycle(crank)                           drive one joint through its range: the others'
+                                               ranges, dead points, collisions, rubbing
+                                               (joints nothing couples are held where built)
+  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight
+  check holds_at(lid, 60, friction: 30 N*mm)   `spring: 2 N*mm/deg`, `rest: 0`
+  check drive_time(lid, motor: 0.2 N*m, speed: 30 rpm) <= 2 s
+  check wear(crank, cycles: 100000, case: work) <= 0.2 mm   how deep each pin wears
+                                               (joint forces over the cycle, Archard with the
+                                               material's wear rate; nylon wears ~10x less
+                                               than PLA); also where parts rub without a joint
+  Linkages: a part's second joint line closes a loop (`coupler hinge +z at {…} on rocker`);
+  these checks drive the whole loop.
+
+Every build also notes:
+  balance:  mass, centre of mass, inertia and gravity torque of each part on a hinge
+            (unbalance for parts that spin all the way round)
+  W0670     a heavy part that is mostly solid core: hollow it with `void = shell 3`, or say
+            the weight is wanted with `check mass(part) >= ...`
+
+Sizing by simulation (`ploceus optimize`, `ploceus sweep`; any check constrains it):
+  ploceus optimize design.weave --vary arm_t,arm_w --minimize mass --require checks
+  ploceus optimize design.weave --vary arm_t --minimize mass --require "deflection(hook) <= 1 mm" --require "safety_factor(hook) >= 2"
+            samples are screened on the reduced models, the lightest confirmed with the full
+            tiered rule (FEA near a limit, cached); it bisects towards the lighter failing
+            neighbour, keeps to `--time 30s`, and prints the values to set and each constraint
+            ACTIVE (stops it getting lighter) or slack, with its value and tier. A part no
+            reduced model fits is left `open` by the screen and confirmed by FEA (about 2 s a
+            sample: give `--time`); `unanswered lighter` and `mesh-sensitive` lines say where
+            the simulation, not the design, stopped it.
+```
+
+- A bought metal thing (a heatsink, an aluminium plate) is its own part with its metal: `part sink reference material aluminium { … }`. A reference part with no material conducts like a circuit board, so a heatsink drawn as part of the board does nothing.
+- Give the heat where it is made (`heat 2.5 W on board.chip.top`), not to the whole board, when a chip runs hot.
+
+# A case for a powered board, with a fan
+
+Builds with no warnings and every check passing. Copy what fits: the board and its plugs as reference parts, `port` in each socket so `plugs_in` tests a real plug, one `let` of points for the board's holes used by the posts, the pilot holes and the board, posts in the corners for the lid's screws clear of the board, openings cut `at` the sockets, vents where the fan's air leaves.
+
+```weave
+design fan_case "case for an 85 x 56 mm board with a 40 mm fan in the lid"
+
+param wall = 2.4 in 2..4
+param side = 11 in 10..16      // board end to wall: room for the lid's screw posts
+param lift = 6 in 5..10        // under the board
+let bl = 85
+let bw = 56
+let iy = bw + 1                // the plugs' faces stand almost at the -y wall
+let ih = 36
+let top = wall + ih            // where the lid sits
+let pts = corners(58, 49, center: {x: -10})   // the board's holes
+let ends = corners(bl + 2*side - 10, iy - 10)   // lid screws
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part board reference {
+  pcb  = box(bl, bw, h: 1.6) at {x: 0, y: 0, z: wall + lift}
+  chip = add box(15, 15, h: 2.4) on pcb.top at {x: -5, y: 5}
+  usb  = add box(x: 9, y: 7.4, z: 3.2) on pcb.top at {x: -31, y: -bw/2 + 3.7}
+  hdmi = add box(x: 15, y: 11, z: 6) on pcb.top at {x: 0, y: -bw/2 + 5.5}
+  mount = cut hole(d: 2.7) on pcb.top at pts through
+  usb_in  = cut port(9, 3.2) on usb.side(-y)
+  hdmi_in = cut port(15, 6) on hdmi.side(-y)
+}
+part sink reference material aluminium {      // a metal: heat spreads through it
+  base = box(26, 26, h: 10) at {x: -5, y: 5, z: wall + lift + 1.6 + 2.4}
+  fins = cut box(2.5, 28, h: 8) at row(5, 5) + {x: -5, y: 5, z: wall + lift + 1.6 + 2.4 + 2}
+}
+part fan reference {
+  frame = box(40, 40, h: 10) at {x: 0, y: 0, z: top - 10}
+  bore  = cut cylinder(d: 37, h: 12) at {x: 0, y: 0, z: top - 11}
+  holes = cut hole(d: 3.4) on frame.top at corners(32, 32) through
+}
+part case {
+  body  = rounded_box(bl + 2*side + 2*wall, iy + 2*wall, h: top, r: 4)
+  room  = cut pocket(inset: wall, depth: ih, r: 2) on body.top
+  posts = add cylinder(d: 6, h: lift) on room.floor at pts
+  pilot = cut hole(M2.5 tap, depth: lift + 0.6) on posts.top at pts
+  boss  = add cylinder(d: 9, h: ih) on room.floor at ends
+  taps  = cut hole(M3 tap, depth: 14) on boss.top at ends
+  usb_w  = cut rounded_box(12, 7, depth: wall + 1, r: 3) on body.side(-y) at board.usb_in
+  hdmi_w = cut rounded_box(18, 10, depth: wall + 1, r: 4.5) on body.side(-y) at board.hdmi_in
+  vents = cut slot(2.4, 16) on body.side(+y) at row(9, 7) through wall     // where the fan's air leaves
+  foot  = chamfer body.bottom.edges 0.4
+}
+part lid print: flipped {
+  plate = rounded_box(bl + 2*side + 2*wall, iy + 2*wall, h: 3, r: 4) at {x: 0, y: 0, z: top}
+  inlet = cut tube(od: 36, id: 30, h: 3) on plate.top at {x: 0, y: 0} through
+  ring  = cut tube(od: 26, id: 16, h: 3) on plate.top at {x: 0, y: 0} through
+  spokes = add box(38, 3, h: 3) at {x: 0, y: 0, z: top}
+  across = add box(3, 38, h: 3) at {x: 0, y: 0, z: top}
+  fan_s = cut hole(M3 clearance) on plate.top at corners(32, 32) through
+  lid_s = cut hole(M3 clearance) on plate.top at ends through
+  soft  = chamfer plate.top.edges 0.8
+}
+hardware M2.5x8 pan x4 at board.mount "board"
+hardware M3x12 pan x4 at lid.lid_s "lid"
+hardware M3x16 pan x4 at lid.fan_s "fan"
+hardware M3 nut x4 "behind the fan"
+
+heat 2.5 W on board.chip.top
+ambient 30 degC
+check temperature(board) <= 80 degC
+check keeps_shape(case)
+check plugs_in(board.usb_in)
+check plugs_in(board.hdmi_in)
+check gap(fan, sink) >= 3
+check assembly_order()
+check min_wall(case) >= 1.6
+check single_solid(lid)
+```

@@ -1,0 +1,115 @@
+dice_tower: Castle turret dice tower with a walled tray, for 16 mm dice
+built in 3062 ms, 4 parts, 7 errors, 4 warnings; 4 of 7 checks FAILED
+problems: E0598 turret.shell, E0520 turret.base, E0520 turret.gate_n, E0520 turret.door, E0520 turret.slits, E0520 turret.stone_a7 and 5 more (each with its fix under `problems` at the end)
+
+  base      box 124x96x31                                     FAILED (see problems)
+  gate_n    box 8x10x30                                       FAILED (see problems)
+  door      polygon 9 points (2 smooth) h18                   FAILED (see problems)
+  slits     polygon 13 points h3                              FAILED (see problems)
+  stone_a7  box 3x11x6                                        FAILED (see problems)
+  stone_b7  box 3x8x6                                         FAILED (see problems)
+  (37 more features built; --detail turret lists them)
+
+
+
+
+checks
+  FAIL  single_solid(turret)  (turret has 3 solids)  [C0101]
+  pass  min_wall(turret) >= 1.6  (min_wall(turret) is 3.5 mm, between `post.side[2]` and `cup.side[2]` near (53.7, -131.3, 36))  [C0201]
+  pass  height(turret) < 200  (height(turret) is 190 mm)  [C0206]
+  pass  fits_bed(turret, bed: size(220, 220, 250))  [C0102]
+  FAIL  lands(die_a, in: turret.hollow, against: …)  (`die_a` stops on `turret.shell` over x -10.3..4.9, y -24.3..-3.7, z 176 with its centre at (0, -14, 184) and never reaches `turret.hollow`)  [C0104]
+  FAIL  lands(die_b, in: turret.hollow, against: …)  (`die_b` stops on `turret.shell` over x -3.3..11.8, y 4.2..25.3, z 176, `turret.shell` near (15.3, 18.3, 181.2) with its centre at (8, 14, 184) and never reaches `turret.hollow`)  [C0104]
+  FAIL  lands(die_c, in: turret.hollow, against: …)  (`die_c` stops on `turret.shell` over x -26..-10, y -6..10, z 176 with its centre at (-18, 2, 184) and never reaches `turret.hollow`)  [C0104]
+note[N0303] drops: `die_a`, let go where it is modelled, comes to rest on `turret.shell` with its centre at (-2, -7.6, 186.2)
+note[N0303] drops: `die_c`, let go where it is modelled, comes to rest on `turret.shell` with its centre at (-18, 2, 183.9)
+note[N0202] bill of materials: make turret (682.3 g PLA, 550.2 cm³); not made here (reference) die_a, die_b, die_c
+note[N0110] gaps between parts: `turret` to `die_a` 6.01 mm at the closest, near (-4.8, -24.3, 179); `turret` to `die_b` 7.04 mm at the closest, near (-1.8, 11.8, 178.5); 1 other pair more than 10 mm apart
+note[N0101] hollows open to the top with nothing modelled in them: `turret.gaps` 5 x 12 x 14 to 11.7 x 11.7 x 14 mm x8, `turret.cup` 13 x 13 x 6 mm x2. If one … [more: --detail N0101]
+note[N0610] print: `turret` (251.7 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `turret` lies on its -z side as modelled: 140 x 180 x 190 mm, 6689.2 mm² on the bed; needs support under 22 faces (251.7 mm²): `stone_c4.bottom` a flat underside sticking out 1.4 mm over nothing (held at one end only, so it is no bridge), 12.7 mm² at [x -40.1..-35.9, y 4.7..15.7, z 70]; `stone_a1.bottom` a flat underside sticking out 1.4 mm over nothing (held at one end only, so it is no bridge), 12.7 mm² at [x -15.7..-4.7, y 35.9..40.1, z 28]; `stone_a4.bottom` a flat underside sticking out 1.4 mm over nothing (held at one end only, so it is no bridge), 12.7 mm² at [x 35.9..40.1, y -15.7..-4.7, z 70]; and 19 more
+note[N0602] material: `turret` PLA 682.3 g solid, about 197.1 g printed, 66.1 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 … [more: --detail N0602]
+note[N0702] water: `turret` holds 378.6 ml in 1 basin(s), 378.6 ml left after draining: basin 1 on `turret.ramp.side(4)`: 378.6 ml, 88.5 mm deep, lowest at … [more: --detail N0702]
+
+problems
+error[E0598] turret.shell: `turret` is not a valid solid after `shell` (faces pass through each other): faces upper.side(2) and shell.side(9) pass through each other near (9.24, 34.13, 171.13) (by 0.49 mm)
+  --> design.weave:36:3
+   |  shell = add revolve(polygon([r, 0], [ro + 4, 0], [ro + 4, 8], [ro, 14], [ro, rim - 18], [ro + 5, rim - 11], [ro + 5, tower_h], [ro + 0.5, tower_h], [ro + 0.5, rim], [r, rim - 6])) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `shell` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+error[E0520] turret.base: boolean produced an invalid body: edge 11 is used by 1 coedges (a closed solid needs 2); edge 139 is used by 1 coedges (a closed solid needs 2); edge 140 is used by 1 coedges (a closed solid needs 2); edge 141 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=107 E=167 F=61 L=61 S=1 near (0, -32, 16.5)
+  --> design.weave:40:3
+   |  base   = add box(tray_w, tray_d, h: tray_h + 7) at {x: 0, y: (yb + yf)/2, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: union, validate (invalid-body): edge 11 (line); open edges 4; 4 edges without two faces; at (0, -32, 16.5)
+error[E0520] turret.gate_n: the shapes meet too close to an edge or a corner to tell which way they pass it, near (-12.500, -44.000, 64.000)
+  --> design.weave:53:3
+   |  gate_n = cut box(8, 10, h: 30) at [{x: -16.5, y: gy, z: 61}, {x: 0, y: gy, z: 61}, {x: 16.5, y: gy, z: 61}]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one shape by 0.01 mm or more, or change its size by as much
+   = kernel: subtract, classify-subface (near-touch); at (-12.5, -44, 64)
+error[E0520] turret.door: the shapes meet too close to an edge or a corner to tell which way they pass it, near (0.000, -27.000, 19.625)
+  --> design.weave:54:3
+   |  door   = cut polygon([-door_w/2, floor_t], [door_w/2, floor_t], [door_w/2, door_h - 28], spline([door_w/2 - 3.5, door_h - 21]), [door_w/4, door_h - 12], [0, door_h], [-door_w/4, door_h - 12], spline([-door_w/2 + 3.5, door_h - 21]), [-door_w/2, door_h - 28], h: -gy + 1 - r + 8) at {x: 0, y: gy - 1, z: 0} along +y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one shape by 0.01 mm or more, or change its size by as much
+   = kernel: subtract, classify-subface (near-touch); at (0, -27, 19.625)
+error[E0520] turret.slits: the shapes meet too close to an edge or a corner to tell which way they pass it, near (-2.000, -38.949, 99.500)
+  --> design.weave:59:3
+   |  slits  = cut polygon([-2, -15], [2, -15], [2, -2], [6, -2], [6, 2], [2, 2], [2, 13], [0, 16], [-2, 13], [-2, 2], [-6, 2], [-6, -2], [-2, -2], h: 3) at {x: 0, y: -(ro + 1), z: 108} along +y repeat 4 around z
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one shape by 0.01 mm or more, or change its size by as much
+   = kernel: subtract, classify-subface (near-touch); at (-2, -38.949, 99.5)
+error[E0520] turret.stone_a7: boolean produced an invalid body: edge 83 is used by 1 coedges (a closed solid needs 2); edge 84 is used by 1 coedges (a closed solid needs 2); edge 389 is used by 1 coedges (a closed solid needs 2); edge 391 is used by 1 coedges (a closed solid needs 2); edge 392 is used by 1 coedges (a closed solid needs 2); edge 393 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=259 E=394 F=150 L=160 S=3 near (-27.577, -27.577, 118)
+  --> design.weave:65:5
+   |  stone_a[i] = add box(3, 11, h: 6) at {x: (ro - 0.5)*cos(i*80 + 25), y: (ro - 0.5)*sin(i*80 + 25), z: 14 + i*14} spin i*80 + 25
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: union, validate (invalid-body): edge 83 (circle); open edges 6; 6 edges without two faces; at (-27.577, -27.577, 118)
+error[E0520] turret.stone_b7: boolean produced an invalid body: edge 82 is used by 1 coedges (a closed solid needs 2); edge 390 is used by 1 coedges (a closed solid needs 2); edge 393 is used by 1 coedges (a closed solid needs 2); edge 394 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=259 E=395 F=151 L=161 S=3 near (-21.745, -32.375, 122)
+  --> design.weave:66:5
+   |  stone_b[i] = add box(3, 8, h: 6) at {x: (ro - 0.5)*cos(i*80 + 42), y: (ro - 0.5)*sin(i*80 + 42), z: 21 + i*14} spin i*80 + 42
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: union, validate (invalid-body): edge 82 (line); open edges 4; 4 edges without two faces; at (-21.745, -32.375, 122)
+warning[W0510] turret.notch_f: `notch_f` does not change the part
+  --> design.weave:42:3
+   = fix: the cutter misses the body: check `on`/`at` and the depth
+warning[W0510] turret.notch_s: `notch_s` does not change the part
+  --> design.weave:43:3
+   = fix: the cutter misses the body: check `on`/`at` and the depth
+warning[W0510] turret.sill: `sill` does not change the part
+  --> design.weave:57:3
+   = fix: the added shape lies inside the body
+warning[W0548] `die_b` is modelled 6.1 mm above where it comes to rest on `turret.shell`: nothing holds it there, so everything checked with it there (its fit, a plug reaching it, tipping) is off by that much
+  --> design.weave:75:6
+   = fix: model `die_b` resting where it really sits (stand its first feature on the face it rests on: `on turret.<face>`), or, if something should hold it up there, add that ledge or support
+summarised: the full digest is 17329 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 7 errors, 4 warnings; 4 of 7 checks FAILED; first error[E0598] turret.shell; fix: the shape runs through itself there: make `shell` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path mu…; all of them, with fixes, under `problems` above
+== t
+built in 2060 ms, 4 parts, 7 errors, 4 warnings; 4 of 7 checks FAILED
+  base      box 124x96x31                                     FAILED (see problems)
+  gate_n    box 8x10x30                                       FAILED (see problems)
+  door      polygon 9 points (2 smooth) h18                   FAILED (see problems)
+  slits     polygon 13 points h3                              FAILED (see problems)
+  stone_a7  box 3x11x6                                        FAILED (see problems)
+  stone_b7  box 3x8x6                                         FAILED (see problems)
+  FAIL  single_solid(turret)  (turret has 3 solids)  [C0101]
+  FAIL  lands(die_a, in: turret.hollow, against: …, friction: 0.45)  (`die_a` stops on `turret.shell` over x -10.3..4.9, y -24.3..-3.7, z 176 with its centre at (0, -14, 184) and never reaches `turret.hollow`)  [C0104]
+  FAIL  lands(die_b, in: turret.hollow, against: …, friction: 0.45)  (`die_b` stops on `turret.shell` over x -3.3..11.8, y 4.2..25.3, z 176, `turret.shell` near (15.3, 18.3, 181.2) with its centre at (8, 14, 184) and never reaches `turret.hollow`)  [C0104]
+  FAIL  lands(die_c, in: turret.hollow, against: …, friction: 0.45)  (`die_c` stops on `turret.shell` over x -26..-10, y -6..10, z 176 with its centre at (-18, 2, 184) and never reaches `turret.hollow`)  [C0104]
+note[N0303] drops: `die_a`, let go where it is modelled, comes to rest on `turret.shell` with its centre at (-2, -7.6, 186.2)
+note[N0303] drops: `die_c`, let go where it is modelled, comes to rest on `turret.shell` with its centre at (-18, 2, 183.9)
+end: 7 errors, 4 warnings; 4 of 7 checks FAILED; first error[E0598] turret.shell; fix: the shape runs through itself there: make `shell` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path mu…; all of them, with fixes, under `problems` above
+== u
+built in 2503 ms, 4 parts, 7 errors, 4 warnings; 3 of 7 checks FAILED, 1 not run
+  base      box 124x96x31                                     FAILED (see problems)
+  gate_n    box 8x10x30                                       FAILED (see problems)
+  door      polygon 9 points (2 smooth) h18                   FAILED (see problems)
+  slits     polygon 13 points h3                              FAILED (see problems)
+  stone_a7  box 3x11x6                                        FAILED (see problems)
+  stone_b7  box 3x8x6                                         FAILED (see problems)
+  FAIL  single_solid(turret)  (turret has 3 solids)  [C0101]
+  skip  lands(die_a, in: turret.hollow, against: …)  (`die_a` overlaps `turret.shell` by 6.04 mm near (28.1, -9.2, 182) as modelled: model it where it rests, touching or clear, so its motion can be followed)  [C0104]
+  FAIL  lands(die_b, in: turret.hollow, against: …)  (`die_b` stops on `turret.shell` over x -14.7..2.7, y 11.3..28.7, z 176 with its centre at (-6, 20, 184) and never reaches `turret.hollow`)  [C0104]
+  FAIL  lands(die_c, in: turret.hollow, against: …)  (`die_c` stops on `turret.shell` over x 13.8..15.4, y -17.6..3.2, z 175.8, `turret.shell` near (15.8, -18.3, 178.5) with its centre at (17.4, -6.9, 183.3) and never reaches `turret.hollow`)  [C0104]
+note[N0303] drops: `die_c`, let go where it is modelled, comes to rest on `turret.shell` with its centre at (12.8, -12.5, 183.6)
+end: 7 errors, 4 warnings; 3 of 7 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0598] turret.shell; fix: the shape runs through itself there: make `shell` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path mu…; 

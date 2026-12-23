@@ -1,0 +1,96 @@
+design turtle "Sea turtle paperweight, 110 mm long, filled with 100 g of steel shot through a screw plug underneath"
+
+param dome_h  = 26 in 25..32         // shell height above its rim
+param groove  = 0.9 in 0.6..1.2      // depth of the lines between the shell plates
+param line_w  = 1.6 in 1.2..2        // width of those lines
+param fit     = 0.5 in 0.4..0.8      // clearance on the plug thread, on the diameter
+let rim_z    = 10
+let thread_d = 20
+let pitch    = 2
+let floor_z  = 9                     // top of the solid floor the plug screws into
+let core     = 1 - groove / 30       // the core under the plates, as a scale
+let core_h   = dome_h - groove
+
+// Shell outline seen from above, head toward +x; every level of the shell is this times a scale
+let oval = [[33, 0], [27, 17], [8, 28], [-14, 24.5], [-32, 13], [-41, 0], [-32, -13], [-14, -24.5], [8, -28], [27, -17]]
+
+part turtle print: -z material PLA color "#4f9d82" {
+  // Head and neck
+  neck  = sweep(circle(d: 18), along: spline([20, 0, 6], [30, 0, 6], [40, 0, 6.6])) at {x: 0, y: 0, z: 0}
+  head  = add sphere(d: 25) at {x: 42.5, y: 0, z: 9}
+  nape  = blend head to neck 4
+
+  // Belly, flaring out to the shell's rim
+  belly = add loft(spline([for p in oval: [p[1]*0.86, p[2]*0.86]]), spline([for p in oval: [p[1]*0.98, p[2]*0.98]]), h: 10.2) at {x: 0, y: 0, z: 0}
+
+  // Flippers and tail lie on the table: ovals strung along a curve, cut level at z = 0 further down
+  fore  = add loft(ellipse(17, 11), ellipse(18, 11), ellipse(15, 10), ellipse(10, 7.6), ellipse(4, 4),
+    along: spline([15, 12, 1.2], [22, 28, 1.2], [15, 41, 1.2], [-5, 49, 0]), at: [0, 0.35, 0.7, 0.92, 1]) at {x: 0, y: 0, z: 0} mirror y
+  hind  = add loft(ellipse(12, 10), ellipse(14, 10), ellipse(12.5, 9), ellipse(4, 4),
+    along: spline([-24, 8, 1.2], [-31, 20, 1.2], [-47, 29, 0]), at: [0, 0.45, 0.85, 1]) at {x: 0, y: 0, z: 0} mirror y
+  tail  = add loft(ellipse(17, 10), ellipse(11, 9), ellipse(7.5, 7), ellipse(4, 4), along: spline([-30, 0, 1.2], [-44, 0, 1.2], [-54.9, 0, 0]), at: [0, 0.55, 0.88, 1]) at {x: 0, y: 0, z: 0}
+
+  // Shell plates: a full dome, grooved right through, then filled again by a core a little smaller
+  plates = add loft(
+    spline([for p in oval: [p[1]*1, p[2]*1]]),
+    spline([for p in oval: [p[1]*0.968, p[2]*0.968]]),
+    spline([for p in oval: [p[1]*0.866, p[2]*0.866]]),
+    spline([for p in oval: [p[1]*0.714, p[2]*0.714]]),
+    spline([for p in oval: [p[1]*0.527, p[2]*0.527]]),
+    spline([for p in oval: [p[1]*0.341, p[2]*0.341]]),
+    spline([for p in oval: [p[1]*0.17, p[2]*0.17]]),
+    at: [0*dome_h, 0.25*dome_h, 0.5*dome_h, 0.7*dome_h, 0.85*dome_h, 0.94*dome_h, 0.985*dome_h]) at {x: 0, y: 0, z: rim_z}
+  zig = cut stroke([33.5, 3], [26, 4.5], [17, 10], [9, 5.5], [0, 11], [-9, 5.5], [-18, 10], [-27, 4.5], [-50, 3], w: line_w, h: 60) at {x: 0, y: 0, z: 10.2} mirror y
+  rungs = cut box(line_w, 11, h: 60) at {x: 9, y: 0, z: 10.2}, {x: -9, y: 0, z: 10.2}
+  rung_e = cut box(line_w, 9, h: 60) at {x: 26, y: 0, z: 10.2}, {x: -27, y: 0, z: 10.2}
+  ray_f = cut stroke([17, 10], [25, 45], w: line_w, h: 60) at {x: 0, y: 0, z: 10.2} mirror y
+  ray_m = cut stroke([0, 11], [-2, 45], w: line_w, h: 60) at {x: 0, y: 0, z: 10.2} mirror y
+  ray_r = cut stroke([-18, 10], [-28, 45], w: line_w, h: 60) at {x: 0, y: 0, z: 10.2} mirror y
+  heart = add loft(
+    spline([for p in oval: [p[1]*1*core, p[2]*1*core]]),
+    spline([for p in oval: [p[1]*0.968*core, p[2]*0.968*core]]),
+    spline([for p in oval: [p[1]*0.866*core, p[2]*0.866*core]]),
+    spline([for p in oval: [p[1]*0.714*core, p[2]*0.714*core]]),
+    spline([for p in oval: [p[1]*0.527*core, p[2]*0.527*core]]),
+    spline([for p in oval: [p[1]*0.341*core, p[2]*0.341*core]]),
+    spline([for p in oval: [p[1]*0.17*core, p[2]*0.17*core]]),
+    at: [0*core_h, 0.25*core_h, 0.5*core_h, 0.7*core_h, 0.85*core_h, 0.94*core_h, 0.985*core_h]) at {x: 0, y: 0, z: rim_z}
+
+  // Rounded rim round the shell
+  rim   = add loft(spline([for p in oval: [p[1]*0.88, p[2]*0.88]]), spline([for p in oval: [p[1]*0.965, p[2]*0.965]]), spline([for p in oval: [p[1]*1.04, p[2]*1.04]]), spline([for p in oval: [p[1]*1.065, p[2]*1.065]]), spline([for p in oval: [p[1]*1.045, p[2]*1.045]]), spline([for p in oval: [p[1]*0.97, p[2]*0.97]]),
+    at: [0, 3.2, 6.2, 7.6, 8.7, 9.6]) at {x: 0, y: 0, z: 2.8}
+
+  // Face
+  eyes  = add sphere(d: 6.4) at {x: 49.2, y: 7.2, z: 14} mirror y
+  smile = cut sweep(circle(d: 1.5), along: spline(
+    [for i in -4..4: [42.5 + 12.5*cos(i*11)*cos(i*i*1.1 - 20), 12.5*sin(i*11)*cos(i*i*1.1 - 20), 9 + 12.5*sin(i*i*1.1 - 20)]])) at {x: 0, y: 0, z: 0}
+  level = cut box(160, 160, h: 20) at {x: 0, y: 0, z: -20}
+
+  // Room for the shot; its roof slopes 45 degrees, so it prints without support
+  cavity = cut loft(ellipse(52, 42), ellipse(52, 42), ellipse(23, 13), at: [0, 9, 22.5], ruled: true) at {x: -1, y: 0, z: floor_z}
+  seat   = cut cone(d1: 27, d2: 20, depth: 3.5) at {x: 0, y: 0, z: 0}
+  neck_t = cut thread(d: thread_d + fit, pitch: pitch, depth: floor_z + 1, real: true) at {x: 0, y: 0, z: 0}
+}
+
+part plug print: -z material PLA color "#e8d9b0" {
+  head   = cone(26.2, 20, h: 3.1) at {x: 0, y: 0, z: 0.4}       // sits 0.4 mm up inside, so the turtle never rocks on it
+  screw  = add thread(d: thread_d, pitch: pitch, l: floor_z - 3.5, real: true, mates: turtle.neck_t) on head.top
+  coin   = cut slot(20, 2.6, depth: 2) on head.bottom
+  foot   = chamfer edges(head.bottom, head) 0.4
+}
+
+assembly {
+  plug screw -z at {x: 0, y: 0, z: 0} lead pitch range [0, 1440] "unscrew with a coin"
+}
+
+check looks("top: teardrop shell with hexagon plates, round head, two long swept front flippers, two short hind flippers, small tail; front: domed shell behind a round head with two eyes and a smile; side: low dome with a rounded rim, head and flippers resting on the table",
+  seen: "top: teardrop shell with a row of hexagon plates and side plates, round head, two long curved front flippers swept back, two short hind flippers, short tail; front: dome behind a round head with two bulging eyes and a wide smile; side: low smooth dome over a rounded rim, head and flippers flat on the table")
+accept W0751 turtle "only the 1.5 mm smile groove and slivers in the plate lines overhang; they print cleanly unsupported"
+accept W0526 turtle.heart "the natural crease between the back of the head and the shell; the neck joins them below"
+check single_solid(turtle)
+check single_solid(plug)
+check width(turtle) >= 109
+check width(turtle) <= 111
+check volume(turtle.cavity) >= 25 ml          // 100 g of steel shot, loosely poured at 4.3 g/ml, is 23.3 ml
+check min_wall(turtle) >= 1.6
+check fits_bed(turtle, bed: size(220, 220, 250))

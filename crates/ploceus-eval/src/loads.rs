@@ -34,6 +34,8 @@ pub struct LoadCase {
     pub supports: Vec<Support>,
     /// Self-weight, when the case has a `gravity` line.
     pub gravity: Option<Gravity>,
+    /// Why the force behind a `load 1.2 mm …` could not be found: nothing is solved then.
+    pub refused: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +67,9 @@ pub struct Load {
     pub direction: Vec3,
     /// N for a force, MPa for a pressure, N·mm for a torque.
     pub magnitude: f64,
+    /// `load 1.2 mm on clip.lip toward +x`: pushed until it has moved this far (mm). The force
+    /// that takes, `magnitude`, is worked out before the case is solved (`sim::settle`).
+    pub moved: Option<f64>,
     /// The line as written.
     pub text: String,
     pub span: Span,
@@ -88,6 +93,8 @@ impl Load {
 /// Faces held still.
 #[derive(Clone, Debug)]
 pub struct Support {
+    /// Lies against something there (`rests`): it pushes back, never pulls.
+    pub pushes: bool,
     pub part: String,
     pub what: String,
     pub faces: FacePatch,
@@ -125,6 +132,68 @@ pub struct FacePatch {
     /// Area-weighted mean outward normal (unit; zero when the faces face every way, like a
     /// whole cylinder's side).
     pub normal: Vec3,
+    /// Only this stretch of the faces (`within x -90..-30`): axis (0 to 2), from, to.
+    pub within: Vec<(usize, f64, f64)>,
+}
+
+fn along(p: Vec3, axis: usize) -> f64 {
+    [p.x, p.y, p.z][axis]
+}
+
+/// Whether `p` lies in the stretch.
+pub(crate) fn in_stretch(p: Vec3, within: &[(usize, f64, f64)]) -> bool {
+    within.iter().all(|&(k, lo, hi)| (lo..=hi).contains(&along(p, k)))
+}
+
+/// Cut a mesh's triangles where the ends of a stretch cross them (the mesh stays closed), so
+/// that each lies inside or outside it. A corner within 0.02 mm of an end counts as on it.
+pub(crate) fn cut_mesh(m: &mut Mesh, within: &[(usize, f64, f64)]) {
+    for &(k, lo, hi) in within {
+        for at in [lo, hi] {
+            let off = |p: Vec3| {
+                let d = along(p, k) - at;
+                if d.abs() < 0.02 { 0.0 } else { d }
+            };
+            let mut made: HashMap<(u32, u32), u32> = HashMap::new();
+            let (mut tris, mut faces) = (Vec::with_capacity(m.triangles.len()), Vec::with_capacity(m.triangles.len()));
+            for (t, f) in std::mem::take(&mut m.triangles).into_iter().zip(std::mem::take(&mut m.tri_face)) {
+                let d = t.map(|i| off(m.positions[i as usize]));
+                if !(d.iter().any(|x| *x > 0.0) && d.iter().any(|x| *x < 0.0)) {
+                    tris.push(t);
+                    faces.push(f);
+                    continue;
+                }
+                // The corners of its part above and its part below, in order.
+                let (mut up, mut down) = (Vec::new(), Vec::new());
+                for i in 0..3 {
+                    let j = (i + 1) % 3;
+                    if d[i] >= 0.0 {
+                        up.push(t[i]);
+                    }
+                    if d[i] <= 0.0 {
+                        down.push(t[i]);
+                    }
+                    if d[i] * d[j] < 0.0 {
+                        let (a, b, da, db) = if t[i] < t[j] { (t[i], t[j], d[i], d[j]) } else { (t[j], t[i], d[j], d[i]) };
+                        let v = *made.entry((a, b)).or_insert_with(|| {
+                            let (p, q) = (m.positions[a as usize], m.positions[b as usize]);
+                            m.positions.push(p + (q - p) * (da / (da - db)));
+                            m.positions.len() as u32 - 1
+                        });
+                        up.push(v);
+                        down.push(v);
+                    }
+                }
+                for part in [up, down] {
+                    for w in part[1..].windows(2) {
+                        tris.push([part[0], w[0], w[1]]);
+                        faces.push(f);
+                    }
+                }
+            }
+            (m.triangles, m.tri_face) = (tris, faces);
+        }
+    }
 }
 
 fn tri_area(t: &[Vec3; 3]) -> f64 {
@@ -135,6 +204,38 @@ impl FacePatch {
     /// What the triangles' areas add up to.
     pub fn mesh_area(&self) -> f64 {
         self.triangles.iter().map(tri_area).sum()
+    }
+
+    /// What of it lies in a stretch along the axes.
+    fn within(&self, stretch: Vec<(usize, f64, f64)>) -> FacePatch {
+        let mut p = FacePatch { names: self.names.clone(), ..FacePatch::default() };
+        let (mut c, mut n) = (Vec3::ZERO, Vec3::ZERO);
+        for (i, t) in self.triangles.iter().enumerate() {
+            let k = self.areas[i] / tri_area(t);
+            let mut m = Mesh { positions: t.to_vec(), triangles: vec![[0, 1, 2]], tri_face: vec![ploceus_kernel::FaceId(self.face_of[i] as u32)] };
+            cut_mesh(&mut m, &stretch);
+            for t in &m.triangles {
+                let t = t.map(|i| m.positions[i as usize]);
+                let mid = (t[0] + t[1] + t[2]) * (1.0 / 3.0);
+                let a = tri_area(&t) * k;
+                if a <= 1e-14 || !in_stretch(mid, &stretch) {
+                    continue;
+                }
+                p.area += a;
+                c = c + mid * a;
+                n = n + self.normals[i] * a;
+                p.triangles.push(t);
+                p.normals.push(self.normals[i]);
+                p.face_of.push(self.face_of[i]);
+                p.areas.push(a);
+            }
+        }
+        if p.area > 0.0 {
+            p.centroid = c * (1.0 / p.area);
+            p.normal = if n.length() > 1e-6 * p.area { n.normalized() } else { Vec3::ZERO };
+        }
+        p.within = stretch;
+        p
     }
 
     /// The same triangles, with the exact area and centroid of the faces `faces` of `b`.
@@ -304,7 +405,30 @@ impl Resolver<'_> {
             return Err(Some(located("E0641", format!("`{part}` did not build, so `{what}` has no faces"), span, "fix the part first")));
         };
         let sel = FaceSel::of(feat, roles.clone());
-        let picked: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| sel.has(&f.tag)).map(|(k, _)| k).collect();
+        let mut picked: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| sel.has(&f.tag)).map(|(k, _)| k).collect();
+        // `side(-y)` of an outline whose sides have numbers or names of their own: the one that
+        // faces that way.
+        let mut leaning: Option<String> = None;
+        if picked.is_empty()
+            && let Some(want) = roles.as_ref().and_then(|r| <&[String; 1]>::try_from(r.as_slice()).ok()).and_then(|[r]| r.strip_prefix("side(")?.strip_suffix(')')).and_then(world_way)
+        {
+            let of: Vec<usize> = body.faces.iter().enumerate().filter(|(_, f)| f.tag.feature == sel.feature).map(|(k, _)| k).collect();
+            if let Some(m) = self.mesh(i) {
+                let mut ways: Vec<(f64, usize)> = of
+                    .iter()
+                    .filter_map(|&k| {
+                        let p = FacePatch::from_mesh(m, |f| f == k, Vec::new());
+                        let n = p.normals.iter().zip(&p.areas).fold(Vec3::ZERO, |s, (n, a)| s + *n * *a);
+                        Some((n.try_normalized()?.dot(want), k))
+                    })
+                    .collect();
+                ways.sort_by(|a, b| b.0.total_cmp(&a.0));
+                picked = ways.iter().filter(|w| w.0 > 0.999).map(|w| w.1).collect();
+                if picked.is_empty() {
+                    leaning = ways.first().filter(|w| w.0 > 0.6).map(|w| body.faces[w.1].tag.role.clone());
+                }
+            }
+        }
         if picked.is_empty() {
             let base = sel.feature.clone();
             let mut present: Vec<String> = body.faces.iter().filter(|f| f.tag.feature == base).map(|f| f.tag.role.clone()).collect();
@@ -314,10 +438,11 @@ impl Resolver<'_> {
             let made = self.ev.parts[i].feats.iter().find(|f| f.name == base).is_some_and(|f| f.instances.iter().any(|inst| inst.faces.iter().any(|(r, _)| roles.as_ref().is_some_and(|rs| rs.contains(r)))));
             let msg = match &roles {
                 Some(r) if !made => format!("`{what}`: `{part}.{}` has no face `{}`", sel.feature, r.join(",")),
-                Some(r) => format!("`{what}`: `{part}.{}` has no face `{}` left in the finished part (a later feature removed it)", sel.feature, r.join(",")),
+                Some(r) => format!("`{what}`: `{part}.{}` has no face `{}` left in the finished part (cut away, or it ran out of the part)", sel.feature, r.join(",")),
                 None => format!("`{what}`: `{part}.{}` has no faces left in the finished part (a later feature removed them)", sel.feature),
             };
             let fix = match (&roles, present.is_empty()) {
+                _ if let Some(r) = &leaning => format!("did you mean `{part}.{}.{r}`? It is the one nearest to facing that way", sel.feature),
                 (_, true) => "name a face that is still there (the digest lists each feature)".to_string(),
                 (Some(r), false) => match r.first().and_then(|r| suggest(r, present.iter().map(String::as_str))) {
                     Some(s) => format!("did you mean `{part}.{}.{s}`?", sel.feature),
@@ -354,6 +479,12 @@ impl Resolver<'_> {
         }
         match best {
             Some((d, i, p)) if d <= 1.0 => Ok(Spot::Point(i, p)),
+            Some((d, i, p)) if self.ev.parts[i].body.as_ref().is_some_and(|b| crate::inside_body(b, q)) => Err(Some(located(
+                "E0641",
+                format!("the point {} is inside `{}`, {} mm under its surface", crate::checks::pt(q), self.ev.parts[i].name, trim((d * 10.0).round() / 10.0)),
+                span,
+                format!("put it on the surface: the nearest point of it is {}", crate::checks::pt(p)),
+            ))),
             Some((d, i, p)) => Err(Some(located(
                 "E0641",
                 format!("the point {} is {} mm from the nearest part, `{}` (its surface is nearest at {})", crate::checks::pt(q), trim((d * 10.0).round() / 10.0), self.ev.parts[i].name, crate::checks::pt(p)),
@@ -469,13 +600,14 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     }
     let mut r = Resolver { ev, meshes: HashMap::new(), only: None };
     // Each line once: a shared line is in every case, but reported once.
-    let mut resolved: HashMap<(u32, u32), Option<Resolved>> = HashMap::new();
+    // (By the line itself: lines a `for` repeats are written in one place.)
+    let mut resolved: HashMap<*const LoadLine, Option<Resolved>> = HashMap::new();
     let mut all: Vec<&LoadLine> = shared.clone();
     for (_, _, ls) in &named {
         all.extend(ls.iter().copied());
     }
     for l in &all {
-        let k = (l.span.start, l.span.end);
+        let k = *l as *const LoadLine;
         if resolved.contains_key(&k) {
             continue;
         }
@@ -489,7 +621,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
         resolved.insert(k, res);
     }
     // Top-level supports and gravity hold in every case; top-level loads are the case `main`.
-    let common: Vec<&LoadLine> = shared.iter().copied().filter(|l| matches!(l.kind.name.as_str(), "fixed" | "gravity")).collect();
+    let common: Vec<&LoadLine> = shared.iter().copied().filter(|l| matches!(l.kind.name.as_str(), "fixed" | "rests" | "gravity")).collect();
     let mut cases: Vec<(String, Vec<&LoadLine>)> = Vec::new();
     if named.is_empty() || shared.len() > common.len() {
         cases.push(("main".to_string(), shared.clone()));
@@ -497,9 +629,9 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     cases.extend(named.iter().map(|(n, _, ls)| (n.clone(), common.iter().copied().chain(ls.iter().copied()).collect())));
     let mut out = Vec::new();
     for (name, lines) in cases {
-        let mut case = LoadCase { name: name.clone(), loads: Vec::new(), supports: Vec::new(), gravity: None };
+        let mut case = LoadCase { name: name.clone(), loads: Vec::new(), supports: Vec::new(), gravity: None, refused: None };
         for l in lines {
-            match resolved.get(&(l.span.start, l.span.end)).cloned().flatten() {
+            match resolved.get(&(l as *const LoadLine)).cloned().flatten() {
                 Some(Resolved::Load(x)) => case.loads.push(x),
                 Some(Resolved::Supports(s)) => case.supports.extend(s),
                 // A case's own `gravity` replaces the shared one.
@@ -508,7 +640,9 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
             }
         }
         // Nothing holds the parts: a solver has nothing to push against.
-        if case.supports.is_empty() && (!case.loads.is_empty() || case.gravity.is_some()) {
+        // (Standing on something is enough while the loads press it down.)
+        let pressed = |s: &Support| case.loads.iter().any(|l| l.part == s.part && l.resultant().dot(s.faces.normal) > 1e-9) || case.gravity.as_ref().is_some_and(|g| g.accel.dot(s.faces.normal) > 0.0);
+        if !case.supports.iter().any(|s| !s.pushes || pressed(s)) && (!case.loads.is_empty() || case.gravity.is_some()) {
             let span = named.iter().find(|(n, _, _)| *n == name).map(|x| x.1).or_else(|| shared.first().map(|l| l.span)).unwrap_or_default();
             let parts: Vec<String> = {
                 let mut v: Vec<String> = case.loads.iter().map(|l| l.part.clone()).collect();
@@ -518,7 +652,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
             let on = parts.first().cloned().unwrap_or_else(|| "part".into());
             diags.push(
                 Diag::warning("W0640", format!("load case `{name}` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"), span)
-                    .fix(format!("add the faces it is held by: `fixed {on}.<feature>.<face>` (where it is screwed, clamped or stands)")),
+                    .fix(format!("add the faces it is held by: `fixed {on}.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests {on}.<feature>.bottom` with loads that press it down")),
             );
         }
         out.push(case);
@@ -529,7 +663,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
 /// Whether the design has load lines outside any `loadcase` other than `fixed` and `gravity`
 /// (they make the case `main`).
 fn lines_outside(file: &File) -> bool {
-    file.items.iter().any(|it| matches!(it, Item::Loads { case: None, lines, .. } if lines.iter().any(|l| !matches!(l.kind.name.as_str(), "fixed" | "gravity") && !crate::physics::is_sim_line(&l.kind.name))))
+    file.items.iter().any(|it| matches!(it, Item::Loads { case: None, lines, .. } if lines.iter().any(|l| !matches!(l.kind.name.as_str(), "fixed" | "rests" | "gravity") && !crate::physics::is_sim_line(&l.kind.name))))
 }
 
 #[derive(Clone)]
@@ -537,6 +671,30 @@ enum Resolved {
     Load(Load),
     Supports(Vec<Support>),
     Gravity(Gravity),
+}
+
+/// `within x -90..-30, z 0..20`, or `within {x: -90..-30}`.
+fn stretch_of(r: &Resolver, e: &Expr) -> Result<Vec<(usize, f64, f64)>, Vec<Diag>> {
+    let bad = |span| vec![Diag::error("E0640", "`within` takes a stretch along x, y or z", span).fix("e.g. `fixed grip.body within x -90..-30`, or two at once: `within x 0..40, z 10..20`")];
+    let ExprKind::Record(sides) = &e.kind else { return Err(bad(e.span)) };
+    let mut out = Vec::new();
+    for (axis, v) in sides {
+        let k = match axis.name.as_str() {
+            "x" => 0,
+            "y" => 1,
+            "z" => 2,
+            _ => return Err(bad(axis.span)),
+        };
+        let ExprKind::Range { lo, hi } = &v.kind else { return Err(bad(v.span)) };
+        let num = |e: &Expr| match r.eval(e) {
+            Ok(Value::Num(x, d)) if d.is_none_or(|d| d == Dim::LENGTH || d.is_none()) => Ok(x),
+            Ok(_) => Err(bad(e.span)),
+            Err(d) => Err(d.into_iter().collect()),
+        };
+        let (a, b) = (num(lo)?, num(hi)?);
+        out.push((k, a.min(b), a.max(b)));
+    }
+    if out.is_empty() { Err(bad(e.span)) } else { Ok(out) }
 }
 
 fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
@@ -557,17 +715,34 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
     let err1 = |d: Option<Diag>| d.into_iter().collect::<Vec<_>>();
     // Clauses a kind of line does not take.
     let allowed: &[&str] = match kind {
-        "fixed" => &["on"],
+        "fixed" | "rests" => &["on", "within"],
         "gravity" => &["toward"],
-        "pressure" => &["on", "at", "cycles", "for"],
+        "pressure" => &["on", "at", "within", "cycles", "for"],
         "torque" => &["on", "at", "around", "cycles", "for"],
-        _ => &["on", "at", "toward", "cycles", "for"],
+        _ => &["on", "at", "toward", "within", "cycles", "for"],
     };
     if let Some(c) = l.clauses.iter().find(|c| !allowed.contains(&c.kw.name.as_str())) {
         return Err(vec![Diag::error("E0640", format!("`{kind}` does not take `{}`", c.kw.name), c.kw.span).fix(format!("`{kind}` takes {}", allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")))]);
     }
+    let stretch = match clause("within") {
+        None => None,
+        Some(e) => Some((stretch_of(r, e)?, e.span)),
+    };
+    // The stretch of the faces the line is about.
+    let part_of = |i: usize, f: FacePatch, what: &str, r: &Resolver| -> Result<FacePatch, Vec<Diag>> {
+        let Some((w, span)) = &stretch else { return Ok(f) };
+        let p = f.within(w.clone());
+        if p.area > 0.0 {
+            return Ok(p);
+        }
+        let mut b = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        for q in f.triangles.iter().flatten() {
+            b = (b.0.min(*q), b.1.max(*q));
+        }
+        Err(vec![Diag::error("E0641", format!("nothing of `{what}` lies within that stretch of `{}`", r.ev.parts[i].name), *span).fix(format!("it runs from {} to {}", crate::checks::pt(b.0), crate::checks::pt(b.1)))])
+    };
     match kind {
-        "fixed" => {
+        "fixed" | "rests" => {
             let target = clause("on").expect("the parser gives `fixed` its faces");
             let items: Vec<&Expr> = match &target.kind {
                 ExprKind::List(v) => v.iter().collect(),
@@ -577,8 +752,11 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             let mut errs = Vec::new();
             for e in items {
                 match r.spot(e) {
-                    Ok(Spot::Faces(i, faces)) => out.push(Support { part: r.ev.parts[i].name.clone(), what: crate::expr::render(e), faces, span: e.span }),
-                    Ok(Spot::Point(..)) => errs.push(Diag::error("E0641", "`fixed` holds faces, not a point", e.span).fix("name the faces it is held by: `fixed wall.back`")),
+                    Ok(Spot::Faces(i, faces)) => match part_of(i, faces, &crate::expr::render(e), r) {
+                        Ok(faces) => out.push(Support { pushes: kind == "rests", part: r.ev.parts[i].name.clone(), what: crate::expr::render(e), faces, span: e.span }),
+                        Err(d) => errs.extend(d),
+                    },
+                    Ok(Spot::Point(..)) => errs.push(Diag::error("E0641", format!("`{kind}` holds faces, not a point"), e.span).fix("name the faces it is held by: `fixed wall.back`")),
                     Err(d) => errs.extend(d),
                 }
             }
@@ -612,6 +790,15 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
         _ => {
             let value = l.value.as_ref().expect("the parser gives a load its amount");
             let v = r.eval(value).map_err(err1)?;
+            // `load 1.2 mm on clip.lip toward +x`: how far it is pushed, not how hard.
+            let moved = match &v {
+                Value::Num(x, Some(d)) if kind == "load" && *d == Dim::LENGTH => Some(*x),
+                _ => None,
+            };
+            if moved.is_some_and(|x| x <= 0.0) {
+                return Err(vec![Diag::error("E0640", "how far a load pushes is more than 0 mm", value.span).fix("turn it round with `toward` instead of a minus sign")]);
+            }
+            let v = if moved.is_some() { Value::Num(1.0, Some(Dim::FORCE)) } else { v };
             let (mag, is_mass) = magnitude(kind, &v).map_err(|m| vec![Diag::error("E0640", m, value.span).fix(match kind {
                 "pressure" => "e.g. `pressure 0.2 MPa on tank.inside`",
                 "torque" => "e.g. `torque 2 N*m on shaft.end around +z`",
@@ -642,11 +829,15 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             let spot = spot.map_err(err1)?;
             let (part, point, faces) = match spot {
                 Spot::Faces(i, f) => {
+                    let f = part_of(i, f, &crate::expr::render(target), r)?;
                     let at = f.nearest(f.centroid);
                     (i, at, Some(f))
                 }
                 Spot::Point(i, p) => (i, p, None),
             };
+            if let (Some((_, span)), None) = (&stretch, &faces) {
+                return Err(vec![Diag::error("E0640", "`within` picks a stretch of faces, and this acts at a point", *span).fix("leave it out, or name faces: `load 20 N on shelf.top within x 0..40`")]);
+            }
             if kind == "pressure" && faces.is_none() {
                 return Err(vec![Diag::error("E0641", "a pressure acts on faces, not at a point", target.span).fix("name the faces it pushes on: `pressure 0.2 MPa on tank.inside`")]);
             }
@@ -681,7 +872,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 "torque" => LoadKind::Torque,
                 _ => LoadKind::Force,
             };
-            Ok(Resolved::Load(Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, text, span: l.span }))
+            Ok(Resolved::Load(Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, moved, text, span: l.span }))
         }
     }
 }
@@ -706,7 +897,8 @@ pub fn digest_lines(m: &crate::Model) -> String {
             let what = match l.kind {
                 LoadKind::Force => {
                     total = total + l.resultant();
-                    format!("force {} {on} toward {} on `{}`", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
+                    let how = l.moved.map_or(String::new(), |d| if c.refused.is_some() { format!(" (to push it {} mm: not worked out)", trim(d)) } else { format!(" (what pushing it {} mm takes)", trim(d)) });
+                    format!("force {}{how} {on} toward {} on `{}`", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
                 }
                 LoadKind::Pressure => {
                     let r = l.resultant();
@@ -718,7 +910,7 @@ pub fn digest_lines(m: &crate::Model) -> String {
             lines.push(what);
         }
         for s in &c.supports {
-            lines.push(format!("fixed {} on `{}` ({} mm², {} face{}, facing {})", s.what, s.part, thousands(s.faces.area), s.faces.names.len(), if s.faces.names.len() == 1 { "" } else { "s" }, if s.faces.normal.length() > 0.5 { dir_text(s.faces.normal) } else { "several ways".into() }));
+            lines.push(format!("{} {} on `{}` ({} mm², {} face{}, facing {})", if s.pushes { "rests on" } else { "fixed" }, s.what, s.part, thousands(s.faces.area), s.faces.names.len(), if s.faces.names.len() == 1 { "" } else { "s" }, if s.faces.normal.length() > 0.5 { dir_text(s.faces.normal) } else { "several ways".into() }));
         }
         if let Some(g) = &c.gravity {
             let w: Vec<String> = g
@@ -742,4 +934,15 @@ pub fn digest_lines(m: &crate::Model) -> String {
 
 fn thousands(v: f64) -> String {
     crate::digest::thousands(v)
+}
+
+/// `+x` as a direction.
+fn world_way(d: &str) -> Option<Vec3> {
+    let s = if d.starts_with('-') { -1.0 } else { 1.0 };
+    match d.strip_prefix(['+', '-'])? {
+        "x" => Some(Vec3::X * s),
+        "y" => Some(Vec3::Y * s),
+        "z" => Some(Vec3::Z * s),
+        _ => None,
+    }
 }

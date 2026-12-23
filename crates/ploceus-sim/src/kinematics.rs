@@ -1565,7 +1565,11 @@ impl Sweep {
                 let ex: Vec<&Extreme> = self.extremes.iter().filter(|e| e.joint == j).collect();
                 let mut s = format!("`{}` ranges {} to {}", self.name(j), self.v(j, *lo), self.v(j, *hi));
                 if !ex.is_empty() {
-                    let at: Vec<String> = ex.iter().map(|e| format!("{} at `{}` = {}", self.v(j, e.value), self.name(d), self.v(d, e.drive_at))).collect();
+                    let more = ex.len().saturating_sub(4);
+                    let mut at: Vec<String> = ex.iter().take(4).map(|e| format!("{} at `{}` = {}", self.v(j, e.value), self.name(d), self.v(d, e.drive_at))).collect();
+                    if more > 0 {
+                        at.push(format!("and {more} more"));
+                    }
                     s += &format!("; turns back at {} (toggle positions: driven from `{}` these are dead points)", at.join(", "), self.name(j));
                 }
                 out.push(s);

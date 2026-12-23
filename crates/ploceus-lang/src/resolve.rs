@@ -301,7 +301,9 @@ fn check_expr(
         ExprKind::List(xs) => xs.iter().for_each(|x| rec(x, diags)),
         ExprKind::For { var, lo, hi, body } => {
             rec(lo, diags);
-            rec(hi, diags);
+            if let Some(hi) = hi {
+                rec(hi, diags);
+            }
             // One meaning per name, so an edit that renames a param never reaches a `for`'s own.
             if values.contains_key(&var.name) || globals.contains_key(&var.name) || features.is_some_and(|f| f.contains(&var.name)) {
                 diags.push(Diag::error("E0205", format!("`for {0}` has the same name as something else in the design", var.name), var.span).fix("use another name for the `for` number"));

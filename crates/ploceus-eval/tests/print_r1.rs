@@ -39,18 +39,18 @@ fn clip(gap: f64) -> String {
 #[test]
 fn elephant_foot_warns_only_where_the_flare_closes_the_gap() {
     // The first layer flares about 0.2 mm: a 0.5 mm gap still leaves 0.3 mm, a working fit.
-    for gap in [0.3, 0.5] {
+    for gap in [0.25, 0.3, 0.5] {
         let src = clip(gap);
         let m = evaluate(&src);
         assert!(!codes(&m).contains(&"W0755"), "{gap}: {}", digest(&m, &src, "t.weave"));
     }
-    let src = clip(0.25);
+    let src = clip(0.15);
     let m = evaluate(&src);
     let w = m.diags.iter().find(|d| d.code == "W0755").unwrap_or_else(|| panic!("{}", digest(&m, &src, "t.weave")));
-    assert!(w.message.contains("`wall` is 0.25 mm beside it") && w.message.contains("the gap closes to about 0.05 mm"), "{}", w.message);
+    assert!(w.message.contains("`wall` is 0.15 mm beside it") && w.message.contains("the flare closes the gap"), "{}", w.message);
 }
 
-const SHELF: &str = "param bezel = 28\nparam slope = 25\nparam t = 4\nparam clr = 0.3\nlet lip_t = 2.5\nlet lclr = clr\nlet y_front = -lclr - lip_t\nlet y_back = y_front + 70\nlet s = tan(slope)\nlet leg_h = 38\nlet leg_t = 5\nlet lip_h = 9\nlet fence_h = 6\nlet y0 = bezel + clr\nlet foot_y = y0 + leg_h * s\npart monitor reference {\n  bez = polygon([0, 0], [bezel, 0], [bezel + 60 * s, -60], [0, -60], h: 300) at {x: -150, y: 0, z: 0} along +x\n}\npart shelf material PLA print: -x {\n  seat  = box(160, y0 - y_front, h: t) at {x: 0, y: (y_front + y0) / 2, z: 0}\n  deck  = add box(160, y_back - y0, h: t) at {x: 0, y: (y0 + y_back) / 2, z: 0}\n  lip   = add polygon([y_front, 0], [-lclr, 0], [-lclr, -lip_h], [y_front + 1, -lip_h], [y_front, -lip_h + 1], h: 160) at {x: -80, y: 0, z: 0} along +x\n  leg   = add polygon([y0, 0], [foot_y, -leg_h], [foot_y + leg_t, -leg_h], [y0 + leg_t + 2, 0], h: 160) at {x: -80, y: 0, z: 0} along +x\n  brace = add polygon([foot_y + 1, -leg_h + 4], [foot_y + leg_t, -leg_h], [y_back - 4, 0], [y_back - 10, 0], h: 160) at {x: -80, y: 0, z: 0} along +x\n  fence = add polygon([y_front, t], [y_front, t + fence_h], [y_front + 2, t + fence_h], [y_front + 4, t], h: 160) at {x: -80, y: 0, z: 0} along +x\n  soft  = chamfer fence.top.edges 0.6\n}\n";
+const SHELF: &str = "param bezel = 28\nparam slope = 25\nparam t = 4\nparam clr = 0.15\nlet lip_t = 2.5\nlet lclr = clr\nlet y_front = -lclr - lip_t\nlet y_back = y_front + 70\nlet s = tan(slope)\nlet leg_h = 38\nlet leg_t = 5\nlet lip_h = 9\nlet fence_h = 6\nlet y0 = bezel + clr\nlet foot_y = y0 + leg_h * s\npart monitor reference {\n  bez = polygon([0, 0], [bezel, 0], [bezel + 60 * s, -60], [0, -60], h: 300) at {x: -150, y: 0, z: 0} along +x\n}\npart shelf material PLA print: -x {\n  seat  = box(160, y0 - y_front, h: t) at {x: 0, y: (y_front + y0) / 2, z: 0}\n  deck  = add box(160, y_back - y0, h: t) at {x: 0, y: (y0 + y_back) / 2, z: 0}\n  lip   = add polygon([y_front, 0], [-lclr, 0], [-lclr, -lip_h], [y_front + 1, -lip_h], [y_front, -lip_h + 1], h: 160) at {x: -80, y: 0, z: 0} along +x\n  leg   = add polygon([y0, 0], [foot_y, -leg_h], [foot_y + leg_t, -leg_h], [y0 + leg_t + 2, 0], h: 160) at {x: -80, y: 0, z: 0} along +x\n  brace = add polygon([foot_y + 1, -leg_h + 4], [foot_y + leg_t, -leg_h], [y_back - 4, 0], [y_back - 10, 0], h: 160) at {x: -80, y: 0, z: 0} along +x\n  fence = add polygon([y_front, t], [y_front, t + fence_h], [y_front + 2, t + fence_h], [y_front + 4, t], h: 160) at {x: -80, y: 0, z: 0} along +x\n  soft  = chamfer fence.top.edges 0.6\n}\n";
 
 #[test]
 fn every_binding_edge_of_a_bed_face_is_named_and_one_chamfer_clears_them() {
@@ -59,7 +59,7 @@ fn every_binding_edge_of_a_bed_face_is_named_and_one_chamfer_clears_them() {
     assert_eq!(w.len(), 1, "{}", digest(&m, SHELF, "t.weave"));
     assert!(w[0].message.contains("`seat` edge") && w[0].message.contains("`leg` edge"), "{}", w[0].message);
     let fix = w[0].fix.clone().unwrap();
-    assert!(fix.contains(&format!("`foot = chamfer edges(seat.side(-x), [seat, leg]) 0.4`{BUILDS}")), "{fix}");
+    assert!(fix.contains(&format!("`foot = chamfer edges(seat.side(-x), [seat, lip, leg]) 0.4`{BUILDS}")), "{fix}");
     offered_clears(&m, SHELF, "W0755");
 }
 

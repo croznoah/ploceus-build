@@ -1,0 +1,66 @@
+design watering_can "houseplant watering can, 800 ml with room below the rim"
+param wall = 2.4 in 2..3            // body wall
+param height = 138 in 138..155      // rim height
+param belly = 102 in 98..104        // widest diameter
+param mouth = 80 in 78..84          // filling opening, outside diameter
+param grip = 19 in 15..22           // handle width
+param bore = 6 in 6..8               // spout opening
+param reach = 150 in 145..152       // spout tip, from the middle of the can
+let tip_z = height + 20             // spout tip well above the rim: a full can cannot run out of it standing
+let floor_t = 3
+let R = belly / 2
+let M = mouth / 2
+param clearance_rose = 0.2 in 0.1..0.5 // more: the rose slides further on before it wedges
+param rose_d = 36 in 32..44         // sprinkler face
+param rose_hole = 1.4 in 1.0..2.0   // sprinkler holes
+param rose_on = 0 in 0..1            // 1: on the spout; 0: beside the can, face down, ready to print
+let run = reach - 36                // the spout is straight, from [36, 0, 18] inside the can to its tip
+let rise = tip_z - 18
+let len = sqrt(run * run + rise * rise)
+let ux = run / len
+let uz = rise / len
+let tip_d = bore + 3.8              // spout end, outside
+let seat = 14                       // tapered end of the spout that the rose wedges on
+let taper = 1.2                     // how much wider the taper is at its back
+let fit = clearance_rose
+let ts = tip_d / 2 + fit / 2        // rose socket radius at the spout end
+let back = R + 37                   // handle centre line: about 30 mm of finger room
+
+part can material PETG print: -z color "#5f8f7b" {
+  body = revolve(polygon([0, 0], [R - 6, 0], spline([R - 1, 12], [R, 40], [R - 4, 90]), [M, height], [0, height])) at {x: 0, y: 0, z: 0}
+  spout = add loft(circle(d: 19), circle(d: tip_d + taper), circle(d: tip_d), along: path([36, 0, 18], [reach, 0, tip_z]), at: [0, len - seat, len], ruled: true) at {x: 0, y: 0, z: 0}
+  handle = add sweep(ellipse(grip, 13), along: path([-(R - 12), 0, 8], [-back, 0, 58], [-back, 0, height - 11 - back + M - 6], [-(M - 6), 0, height - 10], r: 15)) at {x: 0, y: 0, z: 0}
+  cavity = cut revolve(polygon([0, floor_t], [R - 6 - wall, floor_t], spline([R - 1 - wall, 14], [R - wall, 40], [R - 4 - wall, 90]), [M - wall, height], [0, height])) at {x: 0, y: 0, z: 0}
+  channel = cut loft(circle(d: 14), circle(d: bore), along: path([36, 0, 18], [reach, 0, tip_z])) at {x: 0, y: 0, z: 0}
+  roots = fillet edges(handle, body) 3
+  neck = fillet edges(spout, body) 3
+  rim = fillet edges(body.top, cavity), edges(body.top, body) 0.9
+}
+let rr = rose_d / 2
+let rc = rr - 2
+let deep = 2 + rc - ts            // where the 45 degree inside cone meets the chamber
+let k = taper / 2 / seat
+
+// push-on sprinkler: s runs along the spout, 0 at its end
+part rose material PETG print: -z color "#d9a441" {
+  cup = revolve(polygon([ts + 12 * k, -12], [ts + 2.4, -12], [ts + 2.4, 1.6], [rr, 1.6 + rr - ts - 2.4], [rr, deep + 2.6], [0, deep + 2.6], [0, deep + 1], [rc, deep + 1], [rc, deep], [ts, 2], [ts, 0])) at {x: rose_on * reach + (1 - rose_on) * 85, y: (rose_on - 1) * 60, z: rose_on * tip_z + (1 - rose_on) * (deep + 2.6)} along [ux * rose_on, 0, uz * rose_on - (1 - rose_on)]
+  h0 = cut cylinder(d: rose_hole, depth: 5) on cup.top
+  h1 = cut cylinder(d: rose_hole, depth: 5) on cup.top at circle(8, d: rc * 0.8)
+  h2 = cut cylinder(d: rose_hole, depth: 5) on cup.top at circle(16, d: rc * 1.6)
+}
+assembly {
+  rose slide [ux, 0, uz] range [0, 40] "pull off"
+}
+fixed can.body.bottom
+load 25 N at {x: -(back - 6.5), y: 0, z: 64.5} on can toward +z     // full can, 1.1 kg, lifted with a jerk
+loadcase knock { load 10 N on can.spout.top toward -z }   // spout tip bumped or leaned on
+accept W0751 can "only the small root fillet under the handle arches over; it bridges without support"
+variant print_layout { rose_on: 0 }
+check safety_factor(can) >= 2
+check single_solid(can)
+check min_wall(can) >= 1.6
+check water_held(can) >= 800 ml
+check top(can.spout) >= height + 15
+check single_solid(rose)
+check min_wall(rose) >= 1.5
+check fits_bed(can, bed: size(220, 220, 250))

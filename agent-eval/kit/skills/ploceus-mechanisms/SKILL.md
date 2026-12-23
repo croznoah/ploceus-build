@@ -22,6 +22,49 @@ All take `pressure:` (default 20 deg), and all but the worm take `backlash: 0.15
 
 A gear that rides on a turning part and rolls round another (a planet on its carrier) is written with `gear` too: `planet hinge +z at {…} on carrier gear ring` (or `gear sun`: name the one that stands still, or the one that turns with the same input), then `sun hinge +z at {…} gear planet`. The ratio and any `spin` advice come from the teeth, as on fixed axes; the note gives the ratio to the carrier's turn. The gear off the carrier must sit on the carrier's own axis, and one input must move everything: with sun and carrier each turned by hand (a differential), let one follow the other. To write it yourself: with the ring still, `planet … on carrier follows carrier ratio -n_ring / n_planet` and `sun follows carrier ratio 1 + n_ring / n_sun`; round a still sun with no ring, `planet … follows carrier ratio n_sun / n_planet`. Every moving gear is checked against every other over the whole range.
 
+A whole planetary drive (the sun is turned, the ring stands still in the housing, the carrier turns 1 + ring/sun times slower). It builds with no warnings; change the numbers, keep the joints:
+
+```weave
+param m = 1.5 in 1.2..2                 // module, the same for every gear
+let sun_n = 15
+let planet_n = 15
+let ring_n = sun_n + 2 * planet_n       // so the teeth fit; (sun_n + ring_n) / 3 is whole, so 3 planets space evenly
+let rc = m * (sun_n + planet_n) / 2     // from the middle to a planet's
+
+part housing {
+  floor = cylinder(d: 86, h: 3)
+  teeth = add ring_gear(teeth: ring_n, module: m, h: 12, rim: 7) on floor.top
+  post  = add cylinder(d: 8, h: 8) on floor.top
+}
+part sun {
+  g     = gear(teeth: sun_n, module: m, h: 10, chamfer: 0.4) at {x: 0, y: 0, z: 3.4}
+  shaft = add hex(af: 10, h: 14) on g.top
+  bore  = cut hole(d: 8.5, depth: 8) on g.bottom
+}
+for i in 1..3 {
+  part planet[i] {
+    g    = gear(teeth: planet_n, module: m, h: 10, backlash: 0.3, chamfer: 0.4) at {x: rc * cos(i * 120), y: rc * sin(i * 120), z: 3.4}
+    bore = cut hole(d: 8.5) on g.top through
+  }
+}
+part carrier flipped {
+  disc = cylinder(d: 66, h: 4) at {x: 0, y: 0, z: 15.3}
+  pins = add cylinder(d: 8, h: 11) on disc.bottom at circle(3, r: rc)
+  bore = cut hole(d: 14) on disc.top through
+}
+assembly {
+  sun     hinge +z at {x: 0, y: 0} continuous
+  carrier hinge +z at {x: 0, y: 0} follows sun ratio sun_n / (sun_n + ring_n)
+  for i in 1..3 {
+    planet[i] hinge +z at {x: rc * cos(i * 120), y: rc * sin(i * 120)} on carrier gear housing
+  }
+}
+check meshes(sun.g, planet[1].g)
+check meshes(planet[1].g, housing.teeth)
+```
+
+It is checked over three turns of the sun; `range [0, 1440]` in place of `continuous` checks a whole turn of the carrier.
+
 A worm and its wheel: the wheel takes the worm's lead angle as its helix, the same hand, and `module * cos(lead)` as its module (with the worm's own module it does not mesh).
 
 ```weave

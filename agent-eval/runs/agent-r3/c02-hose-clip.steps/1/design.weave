@@ -1,0 +1,48 @@
+design hose_clip "Snap-in garden hose clip for a fence post, one 4 mm wood screw"
+mounted on wall
+
+param hose_d = 20 in 12..32       // outside diameter of the hose
+param play   = 0.3 in 0..1        // room around the hose, per side
+param arm    = 2.4 in 2..4        // thickness of the springy arms
+param grip   = 2.5 in 1..5          // how much narrower the mouth is than the hose
+param back   = 7.5 in 4..10       // plastic under the screw head
+param length = 25 in 12..40       // along the hose
+param base_w = 28 in 20..50
+
+let ri    = hose_d/2 + play
+let mouth = hose_d - grip
+let seat  = ri + 0.2              // screw-head plane, just behind the hose
+let rear  = seat + back           // face against the post
+let tip_x = mouth/2 + arm/2
+let tip_y = -sqrt((ri + arm/2)*(ri + arm/2) - tip_x*tip_x)
+
+part hose reference {
+  body = cylinder(d: hose_d, h: 80) at {x: 0, y: 0, z: length/2 - 40}
+}
+
+part clip material PETG {
+  base  = box(base_w, back, h: length) at {x: 0, y: seat + back/2, z: 0}
+  round = fillet base.edges(z) 1.2
+  ring  = add cylinder(d: 2*(ri + arm), h: length) at {x: 0, y: 0, z: 0}
+  root  = fillet edges(ring.side, base.side(-y)) 2
+  bore  = cut cylinder(d: 2*ri, h: length) at {x: 0, y: 0, z: 0}
+  gap   = cut polygon([0, 0], [-3*tip_x, 3*tip_y], [3*tip_x, 3*tip_y], h: length) at {x: 0, y: 0, z: 0}
+  lip_r = add stroke([tip_x - 0.58*arm/2, tip_y + 0.815*arm/2], [tip_x + 3.2, tip_y - 4.5], w: arm, h: length, round: true) at {x: 0, y: 0, z: 0}
+  lip_l = add stroke([-tip_x + 0.58*arm/2, tip_y + 0.815*arm/2], [-tip_x - 3.2, tip_y - 4.5], w: arm, h: length, round: true) at {x: 0, y: 0, z: 0}
+  screw = cut hole(d: 4.5, csk: 9) on base.side(-y) at {x: 0, z: length/2} through
+  head  = cut cylinder(d: 9, h: seat) at {x: 0, y: 0, z: length/2} along +y
+}
+
+hardware 4x30 wood screw x1 at clip.screw "into the post, driven through the mouth"
+
+fixed clip.screw
+rests clip.base.side(+y)
+loadcase snap_in {                // arms spread about 1 mm each; the soft hose squashes the rest
+  load 32 N on clip.lip_r toward +x
+  load 32 N on clip.lip_l toward -x
+}
+loadcase tug { load 50 N on clip.bore toward -z }   // someone dragging the hose along the post
+
+check single_solid(clip)
+check min_wall(clip) >= 2
+check safety_factor(clip, fine: true) >= 2

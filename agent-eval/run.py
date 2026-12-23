@@ -24,13 +24,16 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
-PLOCEUS = REPO / "target" / "release" / "ploceus"
+# A round can run on a frozen copy of both, so the source can be worked on meanwhile.
+PLOCEUS = Path(os.environ.get("PLOCEUS_EVAL_BIN", REPO / "target" / "release" / "ploceus"))
+KIT = Path(os.environ.get("PLOCEUS_EVAL_KIT", ROOT / "kit"))
 sys.path.insert(0, str(REPO / "ui" / "agent"))
 import workbench
 import openrouter  # noqa: E402
@@ -68,7 +71,7 @@ def workspace(task: dict, run_dir: Path) -> Path:
     if ws.exists():
         shutil.rmtree(ws)
     (ws / ".claude").mkdir(parents=True)
-    shutil.copytree(ROOT / "kit" / "skills", ws / ".claude" / "skills")
+    shutil.copytree(KIT / "skills", ws / ".claude" / "skills")
     (ws / "bin").mkdir()
     (ws / "bin" / "ploceus").symlink_to(PLOCEUS)
     if task.get("start"):
@@ -106,11 +109,11 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         if not openrouter.env(env, orm):
             sys.exit(openrouter.NO_KEY)
         model = orm
-    prompt_path = system or ROOT / "kit" / ("system.md" if args.build_tool else "system_cli.md")
+    prompt_path = system or KIT / ("system.md" if args.build_tool else "system_cli.md")
     freehand = system is None and args.variant == "H" and args.build_tool
     if freehand:
         tools = ""
-        prompt_path = ROOT / "kit" / "system_freehand.md"
+        prompt_path = KIT / "system_freehand.md"
     allowed = [workbench.SHELL] if freehand else ([t for t in tools.split(",") if t != "Bash"] + ["Bash(ploceus:*)"])
     cmd = [
         claude_bin(), "-p", prompt if prompt is not None else task["prompt"],
@@ -135,7 +138,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
             cfg["mcpServers"]["ploceus"]["env"] = {"PLOCEUS_CAPTURE_ATTEMPTS": str(Path(capture).resolve())}
         if freehand:
             cfg["mcpServers"]["ploceus"] = workbench.Session(
-                PLOCEUS, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills", capture=capture or None
+                PLOCEUS, ws, ws.parent / f".workbench-{ws.name}", docs=KIT / "skills", capture=capture or None
             ).server()
         cmd += ["--mcp-config", json.dumps(cfg)]
         if not freehand:
@@ -154,18 +157,29 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
         cmd += ["--input-format", "stream-json"]
         stdin = json.dumps({"type":"user", "message":{"role":"user","content":workbench.message(prompt)}})+"\n"
     t0 = time.time()
-    try:
-        p = subprocess.run(cmd, input=stdin, cwd=ws, env=env, capture_output=True, text=True, timeout=args.timeout)
-    except subprocess.TimeoutExpired as te:
-        out = te.stdout.decode() if isinstance(te.stdout, bytes) else (te.stdout or "")
-        p = subprocess.CompletedProcess(cmd, -9, out, f"timed out after {args.timeout} s")
-    secs = time.time() - t0
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin else subprocess.DEVNULL, cwd=ws, env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    late = threading.Timer(args.timeout, p.kill)
+    late.start()
+    err = []
+    reader = threading.Thread(target=lambda: err.append(p.stderr.read()), daemon=True)
+    reader.start()
+    if stdin:
+        p.stdin.write(stdin)
+        p.stdin.close()
     events = []
-    for line in p.stdout.splitlines():
+    for line in p.stdout:
         try:
-            events.append(json.loads(line))
-        except json.JSONDecodeError:
+            # `at`: seconds since the start, to tell the model's time from the tools'.
+            events.append({**json.loads(line), "at": round(time.time() - t0, 2)})
+        except (json.JSONDecodeError, TypeError):
             pass
+    p.wait()
+    timed_out = not late.is_alive()
+    late.cancel()
+    reader.join(5)
+    p.stderr_text = f"timed out after {args.timeout} s" if timed_out else "".join(err)
+    secs = time.time() - t0
     if orm is not None:
         # The CLI prices by Claude's table; these models cost what OpenRouter charges.
         global _PRICES
@@ -182,7 +196,7 @@ def run_agent(task: dict, ws: Path, args, prompt: str | None = None, session: st
                 e["total_cost_usd"] = None if None in prices else sum(
                     openrouter.cost(u or {}, pr) for u, pr in zip(usage.values(), prices))
     if p.returncode != 0 and not any(e.get("type") == "result" for e in events):
-        events.append({"type": "harness_error", "code": p.returncode, "stderr": p.stderr[-2000:]})
+        events.append({"type": "harness_error", "code": p.returncode, "stderr": p.stderr_text[-2000:]})
     return events, secs
 
 
@@ -469,7 +483,7 @@ def judge(task: dict, ws: Path, args, steps: list[str] | None = None, model: str
     if jws.exists():
         shutil.rmtree(jws)
     (jws / ".claude").mkdir(parents=True)
-    shutil.copytree(ROOT / "kit" / "skills", jws / ".claude" / "skills")
+    shutil.copytree(KIT / "skills", jws / ".claude" / "skills")
     (jws / "bin").mkdir()
     (jws / "bin" / "ploceus").symlink_to(PLOCEUS)
     shutil.copy(ws / "design.weave", jws / "design.weave")
@@ -530,7 +544,7 @@ def run_one(task, rep, args, out_dir):
     session = str(uuid.uuid4())  # kept, so the agent can be interviewed afterwards
     # ms[0] is the starting file (None without one), ms[i] the design after step i.
     events, secs, ms = [], 0.0, [measure(ws)]
-    bench = (workbench.Session(PLOCEUS, ws, ws.parent / ".workbench", docs=ROOT / "kit" / "skills")
+    bench = (workbench.Session(PLOCEUS, ws, ws.parent / f".workbench-{ws.name}", docs=KIT / "skills")
              if args.variant == "H" and args.build_tool else None)
     workflow = []
     for i, prompt in enumerate(steps):

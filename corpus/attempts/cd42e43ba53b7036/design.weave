@@ -1,0 +1,48 @@
+design glasses_wall "organic wall holder for three pairs of glasses, taped to the wall"
+
+// Wall is the plane y = 0, the room is at -y. Bottom perch is at z = 0.
+param pitch  = 65 in 62..68      // height between two pairs
+param sway   = 8 in 0..12        // side-to-side wander of the perches
+param thick  = 10 in 8..14       // body thickness off the wall
+param reach  = 46 in 40..52      // resting length for folded glasses
+param perch_w = 13 in 10..14     // narrower than the bridge of small frames
+
+part holder material PLA print: +y color "#c9b79c" {
+  body = spline([sway - 13, -44], [sway - 2, -36], [sway + 13, -26], [sway + 24, -13], [sway + 27, 4], [sway + 14, 0.38*pitch],
+                [11, 0.62*pitch], [-sway + 23, pitch], [14, 1.36*pitch], [18, 1.64*pitch],
+                [sway + 22, 2*pitch], [sway + 14, 2*pitch + 20], [sway + 2, 2*pitch + 31], [sway - 5, 2*pitch + 41],
+                [sway - 13, 2*pitch + 34], [sway - 21, 2*pitch + 17], [sway - 22, 2*pitch - 3], [-14, 1.62*pitch],
+                [-sway - 17, 1.36*pitch], [-sway - 26, pitch], [-sway - 18, 0.64*pitch],
+                [-15, 0.38*pitch], [sway - 24, 0], [sway - 24, -18], [sway - 20, -35], h: thick) at {x: 0, y: 0, z: 0} along -y
+  soft = fillet body.top.edges 7
+  // Petals: level where the glasses rest, thinning and curling up at the tip
+  for i in 0..2 {
+    perch[i] = add loft(ellipse(35, 35), ellipse(22, 21), ellipse(perch_w + 2.5, 14), ellipse(perch_w + 0.5, 12), ellipse(perch_w, 11),
+                        ellipse(perch_w, 9.5), ellipse(perch_w, 8), ellipse(perch_w - 0.5, 6.5), ellipse(perch_w - 3, 5),
+                        at: [[0, 0, 0], [0, 0, 3], [0, 0, 8], [0, 0, 15], [0, 1, 28],
+                             [0, 4, reach - 4], [0, 8, reach + 3], [0, 13, reach + 9], [0, 16, reach + 12.5]])
+               at {x: sway * cos(i * 180), y: 0.5 - thick, z: i * pitch} along -y
+    tip[i] = fillet perch[i].top.edges 2
+  }
+}
+
+// A typical pair, 140 mm wide, folded: shows the space it needs
+for i in 0..2 {
+  part glasses[i] reference color "#33383f" {
+    front = rounded_box(140, 46, h: 4, r: 14) at {x: sway * cos(i * 180), y: -thick - reach + 10, z: i * pitch - 6} along -y
+    lens  = cut rounded_box(48, 38, h: 10, r: 13) at {x: sway * cos(i * 180) - 35, y: -thick - reach + 13, z: i * pitch - 6}, {x: sway * cos(i * 180) + 35, y: -thick - reach + 13, z: i * pitch - 6} along -y
+    nose  = cut polygon([-14, -40], [14, -40], [9, 5, 5], [6, 13.2, 3], [-6, 13.2, 3], [-9, 5, 5], h: 10) at {x: sway * cos(i * 180), y: -thick - reach + 13, z: i * pitch - 4.5} along -y
+    arm_l = add box(x: 4, y: 28, z: 5) at {x: sway * cos(i * 180) - 67, y: -thick - reach + 23, z: i * pitch + 8.5}
+    arm_r = add box(x: 4, y: 20, z: 5) at {x: sway * cos(i * 180) + 67, y: -thick - reach + 19, z: i * pitch + 8.5}
+    fold_l = add box(x: 134, y: 4, z: 5) at {x: sway * cos(i * 180), y: -thick - reach + 35, z: i * pitch + 8.5}
+    fold_r = add box(x: 134, y: 4, z: 5) at {x: sway * cos(i * 180), y: -thick - reach + 27, z: i * pitch + 8.5}
+  }
+}
+
+fixed holder.body.bottom                     // taped over its whole back
+load 30 N on holder.perch[2] toward -z       // a hand pushing down on a perch
+check safety_factor(holder) >= 3
+check single_solid(holder)
+check min_wall(holder) >= 1.6
+check fits_bed(holder, bed: size(220, 220, 250))
+check looks("front: one flowing stem that swells three times, wandering left and right, tapered at both ends; side: three slim petals curling up at the tip")

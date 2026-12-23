@@ -1,0 +1,10 @@
+== 11 2.5
+  pass  safety_factor(scoop) >= 2  (safety_factor(scoop) is 3.08 (against PETG yield 45 MPa along the beam (along the layers); peak 14.6 MPa at (-3.5, 105, 23.5)) in case pry [reduced: cantilever beam 207 mm along -y, section 25.1 deep × 28.3 wide, 598 mm²; cl
+error[E0904] scoop.soft: a fillet along a curved edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at (-15.00, 100.32, 14.41), between handle.side(6) and butt.round(6)
+end: 1 error, 0 warnings; 6 checks pass; first error[E0904] scoop.soft; fix: `soft = fillet edges(butt, [handle.side(4), handle.side(3), handle.side(5), handle.round(3), handle.round(4), handle.round(5), handle.round(6)]) 1.25` (tried: i…; all of them, with fi
+== 12 2.5
+  pass  safety_factor(scoop) >= 2  (safety_factor(scoop) is 2.56 (against PETG yield 45 MPa along the beam (along the layers); peak 17.6 MPa at (-3.5, 105, 23.5)) in case pry [reduced: cantilever beam 207 mm along -y, section 25.1 deep × 28.3 wide, 598 mm²; FE
+end: 0 errors, 0 warnings; 6 checks pass
+base.weave
+design.weave
+t.weave

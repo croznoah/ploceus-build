@@ -1,0 +1,21 @@
+built in 1 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 : (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `:` after the range, found `,`
+  --> design.weave:31:29
+   |  let rpts = [for a in [-1, 1], b in [-1, 1]: {x: rx + a*relay_hole_x/2, z: rz + b*relay_hole_z/2}]
+   |                              ^
+   = fix: write it like `[for i in 0..8: [i * 5, 0]]` (i is 0, 1, … 8, both ends included), or `[for p in pts: [p[1], 5]]` for each item of a list
+error[E0101] expected `:` after the range, found `,`
+  --> design.weave:32:29
+   |  let epts = [for a in [-1, 1], b in [-1, 1]: {x: ex + a*el/2, z: b*ew/2}]
+   |                              ^
+   = fix: write it like `[for i in 0..8: [i * 5, 0]]` (i is 0, 1, … 8, both ends included), or `[for p in pts: [p[1], 5]]` for each item of a list
+error[E0101] expected `:` after the range, found `,`
+  --> design.weave:68:82
+   |  crad  = add box(5.6, 6, h: esp_up + pcb + 1) on room.floor at [for a in [-1, 1], b in [-1, 1]: {x: ex + a*(el/2 + 0.3), z: b*(ew/2 + 0.5)}]
+   |                                                                                 ^
+   = fix: write it like `[for i in 0..8: [i * 5, 0]]` (i is 0, 1, … 8, both ends included), or `[for p in pts: [p[1], 5]]` for each item of a list
+end: 3 errors, 0 warnings; first error[E0101] :; fix: write it like `[for i in 0..8: [i * 5, 0]]` (i is 0, 1, … 8, both ends included), or `[for p in pts: [p[1], 5]]` for each item of a list; all of them, with fixes, under `problems` above

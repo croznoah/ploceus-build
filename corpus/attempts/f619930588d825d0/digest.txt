@@ -1,0 +1,64 @@
+scissor_lift: Desk scissor lift: 100 x 80 mm deck, 40 to 100 mm high, raised by an M6 threaded rod
+built in 116 ms, 10 parts, 2 errors, 7 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0321 washers.outer, E0321 washers.inner, W0556 frame_a, W0751 frame_a, W0556 frame_b, W0751 frame_b and 3 more (each with its fix under `problems` at the end)
+
+part base (PETG): 112.966 x 80 x 19.5 mm (x -56.483..56.483, y -40..40, z 0..19.5), 44,696.7 mm³, 48 faces, 4 holes or loops through
+  (7 features built; --detail base lists them)
+
+part carriage (PETG): 13 x 54.8 x 15.5 mm (x 37.783..50.783, y -27.4..27.4, z 4..19.5), 9,771.1 mm³, 18 faces, 2 holes or loops through
+  (4 features built; --detail carriage lists them)
+
+part frame_a (PETG): 99.649 x 55 x 27.486 mm (x -49.791..49.858, y -27.5..27.5, z 6.492..33.978), 17,165.3 mm³, 40 faces, stays on `pin_base`, `carriage` as modelled, settling 1.94 mm
+  (5 more features built; --detail frame_a lists them)
+
+part frame_b (PETG): 99.649 x 68 x 27.486 mm (x -49.858..49.791, y -34..34, z 6.492..33.978), 18,497.7 mm³, 36 faces, 4 holes or loops through
+  (5 more features built; --detail frame_b lists them)
+
+part deck (PETG): 100 x 80 x 20.5 mm (x -50..50, y -40..40, z 19.5..40), 40,703.5 mm³, 31 faces, 1 hole or loop through
+  (5 more features built; --detail deck lists them)
+
+part knob (PETG): 16 x 21.629 x 21.629 mm (x -74.083..-58.083, y -10.815..10.815, z 1.185..22.815), 4,777.9 mm³, 26 faces, 1 hole or loop through
+  (4 more features built; --detail knob lists them)
+
+part rod (reference): 130 x 6 x 6 mm (x -73.517..56.483, y -3..3, z 9..15), 3,675.7 mm³, 3 faces
+  body  cylinder d6 h130    +3,675.7 mm³  [x -73.52..56.48, y -3..3, z 9..15]
+
+part washers (reference): nothing built
+  outer  tube(d: 12, inner: 6.4, h: 1.5)  FAILED (see problems)
+  inner  tube(d: 12, inner: 6.4, h: 1.5)  FAILED (see problems)
+  (0 more features built; --detail washers lists them)
+
+part collar_nut (reference): 6 x 11.547 x 10 mm (x -49.283..-43.283, y -5.774..5.774, z 7..17), 298.6 mm³, 13 faces, 1 hole or loop through
+  (4 features built; --detail collar_nut lists them)
+
+part pin_base (reference): 4 x 69.8 x 4 mm (x -46.283..-42.283, y -34.9..34.9, z 10..14), 301.6 mm³, 6 faces, 2 SEPARATE SOLIDS (not joined)
+  body  cylinder d4 h12 at … along +y mirror … x2, mirrored          +301.6 mm³  [x -46.28..-42.28, y -34.9..34.9, z 10..14]
+note[N0301] snaps: `pin_base` comes off `base` toward -y past a catch 0.63 mm deep: something must bend that far each time it goes on and comes off (see Snap … [more: --detail N0301]
+note[N0202] bill of materials: make base (56.8 g PETG, 44.7 cm³), carriage (12.4 g PETG, 9.8 cm³), frame_a (21.8 g PETG, 17.2 cm³), frame_b (23.5 g PETG, 18.5 … [more: --detail N0202]
+note[N0110] gaps between parts: `base` touches `carriage` over x 37.8..50.8, y -27.4..27.4, z 4; `base` to `frame_a` 0.5 mm at the closest, near (-37.8, 27.8, … [more: --detail N0110]
+note[N0610] print: `frame_a` (1567.8 mm²), `frame_b` (1685.4 mm²) have no `print:`, so they are judged lying as modelled (-z down), where they need support: … [more: --detail N0610]
+note[N0604] print: `base` lies on its -z side as modelled: 113 x 80 x 19.5 mm, 9015 mm² on the bed; needs no support
+note[N0604] print: `carriage` lies on its -z side as modelled: 13 x 54.8 x 15.5 mm, 712.4 mm² on the bed; needs no support
+note[N0604] print: `frame_a` lies on its -z side as modelled: 99.6 x 55 x 27.5 mm, 0 mm² on the bed; needs support under 6 faces (1567.8 mm²): `tie.side(1)` … [more: --detail N0604]
+note[N0604] print: `frame_b` lies on its -z side as modelled: 99.6 x 68 x 27.5 mm, 0 mm² on the bed; needs support under 6 faces (1685.4 mm²): `tie.side(1)` … [more: --detail N0604]
+note[N0604] print: `deck` lies on its +z side (`print: +z`): 100 x 80 x 20.5 mm, 7943.9 mm² on the bed; needs no support
+note[N0604] print: `knob` lies on its +x side (`print: +x`): 21.6 x 21.6 x 16 mm, 322.5 mm² on the bed; needs no support
+note[N0602] material: `base` PETG 56.8 g solid, about 29.7 g printed, 9.73 m of filament; `carriage` PETG 12.4 g solid, about 5.8 g printed, 1.89 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `base`, `carriage`, `frame_b`, `deck`, `knob`; plate 2: `frame_a`); export writes one 3MF per plate
+
+problems
+error[E0321] washers.outer: `tube` has no argument `d`
+  --> design.weave:96:16
+   |  outer = tube(d: 12, inner: 6.4, h: 1.5) at {x: -base_l / 2 - 1.55, y: 0, z: zb} along +x
+   |               ^
+   = fix: did you mean `od:` (tried: as written it does not build here, so adapt it)?
+error[E0321] washers.inner: `tube` has no argument `d`
+  --> design.weave:97:20
+   |  inner = add tube(d: 12, inner: 6.4, h: 1.5) at {x: -xw + 0.1, y: 0, z: zb} along +x
+   |                   ^
+   = fix: did you mean `od:` (tried: as written it does not build here, so adapt it)?
+~/Documents/ploceus-agent-tests/rounds/agent-r2/kit/skills/ploceus-shapes/SKILL.md:19:| `tube(od: , id: , h: )` or `tube(od: , wall: , h: )` | | `top`, `bottom`, round `outside` and `bore` |
+~/Documents/ploceus-agent-tests/rounds/agent-r2/kit/skills/ploceus-sims/SKILL.md:156:  inlet = cut tube(od: 36, id: 30, h: 3) on plate.top at {x: 0, y: 0} through
+~/Documents/ploceus-agent-tests/rounds/agent-r2/kit/skills/ploceus-sims/SKILL.md:157:  ring  = cut tube(od: 26, id: 16, h: 3) on plate.top at {x: 0, y: 0} through
+46:- `repeat 6 around z` turns the whole feature about an axis, 6 in all: `tooth = add polygon([12, -3], [20, 0], [12, 3], h: 10) at {x: 0, y: 0, z: 0} repeat 6 around z`. The axis is `x`, `y` or `z` through the part's origin, or a round face's own (`repeat 4 around hub.side`). Use it for spokes, teeth, slots and any shape placed freely; `tooth[2]` is the second copy.

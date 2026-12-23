@@ -1,0 +1,12 @@
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+part c material PETG {
+  cup = polygon([for i in 0..19: [40*cos(i*18), 40*sin(i*18)]], h: 22)
+  spine = add box(24, 9.5, h: 60) at {x: 0, y: 41.75, z: 0}
+  bore = cut polygon([for i in 0..19: [37*cos(i*18), 37*sin(i*18)]], h: 30) at {x: 0, y: 0, z: 3}
+  drain = cut polygon([for i in 0..9: [22*cos(i*36), 22*sin(i*36)]], h: 30) at {x: 0, y: 0, z: -5}
+  h = cut box(10, 5.4, h: 10) at {x: 0, y: 39.7, z: 31}
+}
+fixed c.spine.side(+y) within z 31..60
+load 42 N on c.bore.floor
+check safety_factor(c, fine: true) >= 2
+check deflection(c, fine: true) <= 2 mm

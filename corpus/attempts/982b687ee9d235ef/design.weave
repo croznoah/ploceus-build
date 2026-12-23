@@ -1,0 +1,59 @@
+design pedal_hook "wall hook that holds a bike by its pedal, wheels against the wall"
+
+// Wall face is y = 0; the tray points toward -y. z = 0 is where the tray meets the wall plate.
+param pedal_l = 112 in 95..125     // room for the pedal, wall end to crank end
+param width   = 90 in 80..110      // across the wall
+param slope   = 20 in 12..28       // tray drops outward by the bike's lean, degrees
+param slot_w  = 42 in 38..46       // the crank arm hangs down through here
+param wall    = 9 in 7..12         // plate, tray and brace
+param lip_h   = 16 in 12..20       // horns above the tray
+let lip_t  = 10
+let top_z  = 90
+let foot_z = -115
+let c = cos(slope)
+let s = sin(slope)
+// ends of the tray: inner lip face at tray level
+let fy = -(wall + pedal_l*c)
+let fz = -pedal_l*s
+// screws, both in reach above the tray
+let screw_lo = 28
+let screw_hi = 74
+
+part stud reference {
+  body = box(45, 90, h: 260) at {x: 0, y: 45, z: -140}
+}
+part pedal reference {
+  body = polygon([-wall - 2*c - 0.3*s, -2*s + 0.3*c], [-wall - 107*c - 0.3*s, -107*s + 0.3*c], [-wall - 107*c - 18*s, -107*s + 18*c], [-wall - 2*c - 18*s, -2*s + 18*c], h: 100) at {x: -50, y: 0, z: 0} along +x
+  crank = add polygon([-wall - 107*c - 5*s, -107*s + 5*c], [-wall - 128*c - 5*s, -128*s + 5*c], [-wall - 128*c - 14*s, -128*s + 14*c], [-wall - 107*c - 14*s, -107*s + 14*c], h: 14) at {x: -7, y: 0, z: 0} along +x
+  arm = add polygon([-wall - 114*c - 26*s, -114*s + 26*c], [-wall - 128*c - 26*s, -128*s + 26*c], [-wall - 128*c + 160*s, -128*s - 160*c], [-wall - 114*c + 160*s, -114*s - 160*c], h: 34) at {x: -17, y: 0, z: 0} along +x
+}
+
+part hook material PETG print: -x color "#e2662b" {
+  body = polygon(back: [0, foot_z, 2], [0, top_z, 2], [-wall, top_z, 5], tray: [-wall, 0, 3], horn: [fy, fz, 2], [fy - lip_h*s, fz + lip_h*c, 4], front: [fy - lip_t*c - lip_h*s, fz - lip_t*s + lip_h*c, 4], [fy - lip_t*c + wall*s, fz - lip_t*s - wall*c, 5], [-wall, foot_z, 4], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  window = cut polygon([-wall, -wall/c, 5], [fy + 16*c, fz + 16*s - wall/c, 5], [-wall, foot_z + 16, 5], h: width + 2) at {x: -width/2 - 1, y: 0, z: 0} along +x
+  // the slot follows the crank arm: square to the tray, so it runs back toward the wall below
+  slot = cut polygon([fy + 30*s, fz - 30*c], [fy - 40*s, fz + 40*c], [fy - 60, fz + 40], [fy - 60, fz - 40], h: slot_w) at {x: -slot_w/2, y: 0, z: 0} along +x
+  screws = cut hole(d: 6.5, csk: 12.6) on body.side(-y) at [{x: 0, z: screw_lo}, {x: 0, z: screw_hi}] through
+}
+hardware 6x80 wood screw x2 at hook.screws "into the stud"
+
+accept W0751 hook "small support under the upper horn only, open at the front and easy to pull out; printing on the side keeps the layers along the load"
+
+fixed hook.screws
+rests hook.body.side(back)
+// 13 kg hanging, and the lean of the bike pulling the pedal outward
+loadcase hanging {
+  load 130 N on hook.body.side(tray)
+  load 60 N on hook.body.side(horn) toward -y
+}
+// bike dropped in or leaned on: about 3 times its weight, all on the front end of the tray
+loadcase dropped_in { load 400 N at {x: 0, y: fy + 12, z: fz + 12*s/c} on hook toward -z }
+// bike tugged straight off the wall, caught by one horn
+loadcase tugged { load 150 N at {x: 33, y: fy - 8*s, z: fz + 8*c} on hook toward -y }
+// bike knocked sideways, crank against one horn
+loadcase knocked { load 100 N at {x: 21, y: fy - 5*c - 8*s, z: fz - 5*s + 8*c} on hook toward +x }
+check safety_factor(hook) >= 3
+check deflection(hook) <= 2 mm
+check gap(pedal, hook) >= 0.2
+check single_solid(hook)
+check min_wall(hook) >= 6

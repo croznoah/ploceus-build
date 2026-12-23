@@ -1294,6 +1294,22 @@ impl Warp for Twist {
     }
 }
 
+/// Scaled about `frame`'s origin: by `x` and `y` along its x and y axes (a ball into an
+/// ellipsoid). Lengths along its z stay.
+#[derive(Clone, Copy, Debug)]
+pub struct Stretch {
+    pub frame: Frame,
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Warp for Stretch {
+    fn map(&self, _zone: usize, p: Vec3) -> Vec3 {
+        let q = self.frame.to_local(p);
+        self.frame.to_world(v3(q.x * self.x, q.y * self.y, q.z))
+    }
+}
+
 /// Swell (amount > 0) or pinch (amount < 0) the body about the line through `centre` along
 /// `along`: over [s0, s1] each cross-section is scaled about that line so its points at
 /// `reach` from it move out by `amount`, most at the middle and smoothly less to nothing at

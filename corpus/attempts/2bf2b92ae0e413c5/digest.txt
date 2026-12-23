@@ -1,0 +1,86 @@
+turtle: Sea turtle paperweight, 110 mm long, filled with 100 g of steel shot through a screw plug underneath
+built in 1780 ms, 1 part, 4 errors, 3 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 turtle.rim_r, E0520 turtle.fore, E0904 turtle.hind_r, E0904 turtle.tail_r, W0526 turtle.belly, W0599 turtle.belly and 1 more (each with its fix under `problems` at the end)
+
+part turtle (PLA): 109.249 x 64.71 x 35.61 mm (x -54.249..55, y -32.355..32.355, z 0..35.61), 96,156.8 mm³, 88 faces
+  rim_r   fillet                                            FAILED (see problems)
+  fore    spline outline through 10 points h7               FAILED (see problems)
+  fore_r  fillet                                            skipped: uses `fore`, which failed
+  hind_r  fillet                                            not built yet (see problems)
+  tail_r  fillet                                            not built yet (see problems)
+  (16 more features built; --detail turtle lists them)
+note[N0112] outline: `turtle` front fills 92% of its hull, 3.07 wide per tall, 2 notches (top-right 4% of the hull, 24% deep; bottom-left 3% of the hull, 14% … [more: --detail N0112]
+note[N0101] hollows open to the top with nothing modelled in them: `turtle.zig` 73.3 x 9.1 x 24.9 mm x2, `turtle.rungs` 1.6 x 10.1 x 25.1 to 1.6 x 10.1 x 25.4 … [more: --detail N0101]
+note[N0610] print: `turtle` (601.6 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `turtle` lies on its -z side as modelled: 109.2 x 64.7 x 35.6 mm, 3496.6 mm² on the bed; needs support under 4 faces (601.6 mm²): … [more: --detail N0604]
+note[N0602] material: `turtle` PLA 119.2 g solid, about 32 g printed, 10.71 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 … [more: --detail N0602]
+
+problems
+error[E0520] turtle.rim_r: a fillet of 1.6 mm does not fit on the edge between rim.top and zig.side(1)[1]: rim.top is only 0.48 mm wide there
+  --> design.weave:46:3
+   |  rim_r = fillet [rim.top.edges, rim.bottom.edges] 1.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.48 mm
+   = kernel: fillet, blend-size (face-too-narrow): rim.top (plane), zig.side(1)[1] (plane), edge 70 (line); size 1.6; width 0.4761; largest 0.4761
+error[E0520] turtle.fore: boolean produced an invalid body: edge 200 is used by 1 coedges (a closed solid needs 2); edge 203 is used by 1 coedges (a closed solid needs 2); edge 211 is used by 1 coedges (a closed solid needs 2); edge 276 is used by 1 coedges (a closed solid needs 2); edge 289 is used by 1 coedges (a closed solid needs 2); edge 290 is used by 1 coedges (a closed solid needs 2); edge 291 is used by 1 coedges (a closed solid needs 2); edge 292 is used by 1 coedges (a closed solid needs 2); edge 293 is used by 1 coedges (a closed solid needs 2); edge 294 is used by 1 coedges (a closed solid needs 2); edge 295 is used by 1 coedges (a closed solid needs 2); edge 296 is used by 1 coedges (a closed solid needs 2); edge 297 is used by 1 coedges (a closed solid needs 2); edge 298 is used by 1 coedges (a closed solid needs 2); edge 299 is used by 1 coedges (a closed solid needs 2); edge 300 is used by 1 coedges (a closed solid needs 2); edge 301 is used by 1 coedges (a closed solid needs 2); edge 302 is used by 1 coedges (a closed solid needs 2); edge 303 is used by 1 coedges (a closed solid needs 2); edge 304 is used by 1 coedges (a closed solid needs 2); edge 305 is used by 1 coedges (a closed solid needs 2); edge 306 is used by 1 coedges (a closed solid needs 2); edge 307 is used by 1 coedges (a closed solid needs 2); edge 308 is used by 1 coedges (a closed solid needs 2); edge 309 is used by 1 coedges (a closed solid needs 2); edge 310 is used by 1 coedges (a closed solid needs 2); edge 311 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=238 E=313 F=78 L=80 S=1 near (31.244, 7.71, 7)
+  --> design.weave:49:3
+   |  fore  = add spline([25, 12], [31, 24], [30, 35], [21, 45], [6, 51], [-5, 50], [3, 43], [11, 35], [11, 25], [8, 12], h: 7) at {x: 0, y: 0, z: 0} mirror y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: union, validate (invalid-body): edge 200 (spline); open edges 27; 27 edges without two faces; at (31.244, 7.71, 7)
+   = downstream: skipped `turtle.fore_r`; everything else was built, so fixing this line is the whole fix for them
+error[E0904] turtle.hind_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-37.06, 6.24, 6.00), where belly.side and hind.side[1] meet
+  --> design.weave:52:19
+   |  hind_r = fillet hind.top.edges 2.6
+   |                  ^^^^^^^^^^^^^^
+   = fix: that corner is where `belly` and `hind` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): belly.side (spline), hind.side[1] (spline); at (-37.062, 6.237, 6)
+error[E0904] turtle.tail_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-24.41, 17.61, 6.00), where belly.side and hind.side[1] meet
+  --> design.weave:54:19
+   |  tail_r = fillet tail.top.edges 1.4
+   |                  ^^^^^^^^^^^^^^
+   = fix: that corner is where `belly` and `hind` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): belly.side (spline), hind.side[1] (spline); at (-24.412, 17.613, 6)
+warning[W0526] turtle.belly: `belly` stops 2 mm short of `plates` near (20.8, -22.8, 9) without touching it
+  --> design.weave:44:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0599] the design is a figure (`turtle.belly`, `turtle.tail`, `turtle.eyes`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:44:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0518] turtle.rim: `rim` covers part of the opening of `zig`, `ray_f`, `ray_m`, `ray_r`
+  --> design.weave:45:3
+   = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too
+summarised: the full digest is 11795 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 3 warnings; first error[E0520] turtle.rim_r; fix: the largest fillet that fits there is just under 0.48 mm; all of them, with fixes, under `problems` above
+turtle: Sea turtle paperweight, 110 mm long, filled with 100 g of steel shot through a screw plug underneath
+built in 1215 ms, 1 part, 4 errors, 3 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0520] turtle.rim_r: a fillet of 1.6 mm does not fit on the edge between rim.top and zig.side(1)[1]: rim.top is only 0.48 mm wide there
+  --> design.weave:46:3
+   |  rim_r = fillet [rim.top.edges, rim.bottom.edges] 1.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.48 mm (smaller sizes tried (1.2, 0.8, 0.5, 0.45) do not build either)
+   = kernel: fillet, blend-size (face-too-narrow): rim.top (plane), zig.side(1)[1] (plane), edge 70 (line); size 1.6; width 0.4761; largest 0.4761
+error[E0520] turtle.fore: boolean produced an invalid body: edge 200 is used by 1 coedges (a closed solid needs 2); edge 203 is used by 1 coedges (a closed solid needs 2); edge 211 is used by 1 coedges (a closed solid needs 2); edge 276 is used by 1 coedges (a closed solid needs 2); edge 289 is used by 1 coedges (a closed solid needs 2); edge 290 is used by 1 coedges (a closed solid needs 2); edge 291 is used by 1 coedges (a closed solid needs 2); edge 292 is used by 1 coedges (a closed solid needs 2); edge 293 is used by 1 coedges (a closed solid needs 2); edge 294 is used by 1 coedges (a closed solid needs 2); edge 295 is used by 1 coedges (a closed solid needs 2); edge 296 is used by 1 coedges (a closed solid needs 2); edge 297 is used by 1 coedges (a closed solid needs 2); edge 298 is used by 1 coedges (a closed solid needs 2); edge 299 is used by 1 coedges (a closed solid needs 2); edge 300 is used by 1 coedges (a closed solid needs 2); edge 301 is used by 1 coedges (a closed solid needs 2); edge 302 is used by 1 coedges (a closed solid needs 2); edge 303 is used by 1 coedges (a closed solid needs 2); edge 304 is used by 1 coedges (a closed solid needs 2); edge 305 is used by 1 coedges (a closed solid needs 2); edge 306 is used by 1 coedges (a closed solid needs 2); edge 307 is used by 1 coedges (a closed solid needs 2); edge 308 is used by 1 coedges (a closed solid needs 2); edge 309 is used by 1 coedges (a closed solid needs 2); edge 310 is used by 1 coedges (a closed solid needs 2); edge 311 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=238 E=313 F=78 L=80 S=1 near (31.244, 7.71, 7)
+  --> design.weave:49:3
+   |  fore  = add spline([25, 12], [31, 24], [30, 35], [21, 45], [6, 51], [-5, 50], [3, 43], [11, 35], [11, 25], [8, 12], h: 7) at {x: 0, y: 0, z: 0} mirror y
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: union, validate (invalid-body): edge 200 (spline); open edges 27; 27 edges without two faces; at (31.244, 7.71, 7)
+   = downstream: skipped `turtle.fore_r`; everything else was built, so fixing this line is the whole fix for them
+error[E0904] turtle.hind_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-37.06, 6.24, 6.00), where belly.side and hind.side[1] meet
+  --> design.weave:52:19
+   |  hind_r = fillet hind.top.edges 2.6
+   |                  ^^^^^^^^^^^^^^
+   = fix: that corner is where `belly` and `hind` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (1.95, 1.3, 0.8) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): belly.side (spline), hind.side[1] (spline); at (-37.062, 6.237, 6)
+error[E0904] turtle.tail_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-24.41, 17.61, 6.00), where belly.side and hind.side[1] meet
+  --> design.weave:54:19
+   |  tail_r = fillet tail.top.edges 1.4
+   |                  ^^^^^^^^^^^^^^
+   = fix: that corner is where `belly` and `hind` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp (smaller sizes tried (1.05, 0.7, 0.4) do not build either)
+   = kernel: fillet, blend-terminate (sharp-curved-corner): belly.side (spline), hind.side[1] (spline); at (-24.412, 17.613, 6)
+warning[W0526] turtle.belly: `belly` stops 2 mm short of `plates` near (20.8, -22.8, 9) without touching it
+warning[W0599] the design is a figure (`turtle.belly`, `turtle.tail`, `turtle.eyes`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0518] turtle.rim: `rim` covers part of the opening of `zig`, `ray_f`, `ray_m`, `ray_r`
+Form (advisory) turtle: 96.2 cm³ solid, 38.2% of axis-aligned box, volume centroid 38% up, largest planar face 3326 mm². Approx. silhouette fill front/right/top 71/77/66%. Outline (the silhouette's shape): front fills 93% of its hull, 3.06 wide per tall, 2 notches (top-right 4% of the hull, 26% deep; left 3% of the hull, 16% deep), 0 holes; right fills 98% of its hull, 1.81 wide per tall, no notches, 0 holes; top fills 82% of its hull, 1.70 wide per tall, 6 notches (top-left 4% of the hull, 20% deep; bottom-left 3% of the hull, 18% deep; bottom-left 3% of the hull, 13% deep; top-left 3% of the hull, 13% deep; …), 0 holes.
+wrote a.png (4 views, drawn on the CPU in 99 ms)

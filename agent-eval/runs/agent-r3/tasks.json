@@ -1,0 +1,101 @@
+[
+ {
+  "id": "c01-shims",
+  "kind": "basic",
+  "steps": [
+   "A set of four door shims, wedges 80 mm long and 30 wide, going from 0.8 mm up to 3, 4, 5 and 6 mm thick. Put the thickness on each one."
+  ]
+ },
+ {
+  "id": "c02-hose-clip",
+  "kind": "basic",
+  "steps": [
+   "Clip to hold a 20 mm garden hose against a fence post. One 4 mm wood screw, hose snaps in from the front."
+  ]
+ },
+ {
+  "id": "c03-key-tag",
+  "kind": "basic",
+  "steps": [
+   "Luggage tag, 85 x 50 mm, with MARTA'S BAG on one side and +44 20 7946 0123 on the other, slot for a 10 mm strap."
+  ]
+ },
+ {
+  "id": "c04-knife-block",
+  "kind": "basic",
+  "steps": [
+   "In-drawer knife holder for 5 kitchen knives, blades up to 210 mm long, spines 1.5 to 3 mm thick. Drawer is 60 mm high inside and 400 deep."
+  ]
+ },
+ {
+  "id": "c05-bottle-cage",
+  "kind": "medium",
+  "steps": [
+   "A bike bottle cage for a standard 73 mm bottle, bolts to the frame's two M5 bosses 64 mm apart. It has to grip on bumpy roads with a full 750 ml bottle."
+  ]
+ },
+ {
+  "id": "c06-toggle",
+  "kind": "hard",
+  "steps": [
+   "A horizontal toggle clamp for my CNC table: push the handle down and the arm presses the work, and it goes over centre so it stays locked. Bolts down with four M5s, pins are 5 mm steel rod."
+  ]
+ },
+ {
+  "id": "c07-lantern",
+  "kind": "medium",
+  "steps": [
+   "Table lantern with a lattice pattern on four sides, for a 5 W E14 LED bulb. The top lifts off to change the bulb and the cable comes out the back at the bottom. Make it pretty."
+  ]
+ },
+ {
+  "id": "c08-duck-automaton",
+  "kind": "hard",
+  "steps": [
+   "A hand cranked wooden-toy style automaton: turn the crank and a duck bobs up and down while its head... ok just the bobbing, plus the waves in front rock left and right. All printed, fits in 150 x 100 x 150."
+  ]
+ },
+ {
+  "id": "c09-microscope",
+  "kind": "medium",
+  "steps": [
+   "Adapter to hold my phone's camera over a microscope eyepiece. Eyepiece is 34 mm outside, phone is a 147 x 71.5 x 7.8 mm slab and the main camera is 17 mm from the top edge and 17 from the left edge seen from the back. I need to be able to centre it."
+  ]
+ },
+ {
+  "id": "c10-tripod-plate",
+  "kind": "edit",
+  "steps": [
+   "Arca-Swiss style quick release plate for a camera, 38 mm wide with 45 degree dovetails, 50 long, with a 1/4 inch camera screw recessed underneath.",
+   "Now make it 70 long, let the screw slide 25 mm along a slot, and add a lip at the back so the camera can't twist."
+  ]
+ },
+ {
+  "id": "c11-greenhouse",
+  "kind": "hard",
+  "steps": [
+   "Automatic-ish vent opener for my mini greenhouse: a worm gear I turn by a knob from outside lifts a 1 kg lid 60 mm at its front edge through an arm. It has to stay where I leave it. Mounts on a 3 mm plywood wall."
+  ]
+ },
+ {
+  "id": "c12-blower",
+  "kind": "medium",
+  "steps": [
+   "A squeeze-free camping fire bellows alternative: hand cranked blower, 80 mm impeller, geared up at least 4 to 1, 20 mm outlet. Bearings are 608s."
+  ]
+ },
+ {
+  "id": "c13-turtle",
+  "kind": "freeform",
+  "steps": [
+   "A sea turtle paperweight about 110 mm long, smooth and friendly, with a space inside for 100 g of steel shot and a plug under it."
+  ]
+ },
+ {
+  "id": "c14-relay-box",
+  "kind": "hard",
+  "steps": [
+   "DIN rail box for an ESP32 board (55 x 28 mm) and a 4-channel relay board (75 x 55 mm, 17 mm tall). Screw terminals along one long side need to be reachable from outside, USB on a short side. Lid snaps on. It sits in a cabinet at 45 degC and the boards make 3 W."
+  ]
+ }
+]

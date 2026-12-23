@@ -101,7 +101,7 @@ assembly {
 - Do not give each part of a train its own hinge and range: a second free joint is a second thing to move by hand, and nothing keeps the two in step. A driven part's line may still say its axis: `wheel hinge +z at {x: 30} gear pinion`.
 - A part fixed to a turning one (a wheel on its axle, a crank on a gear) is `with` it, also through another: `crank with shaft`, `knob with crank`. Name whichever part has the teeth, `on` or `gear`: with `wheel with shaft`, `pinion gear wheel` follows the shaft.
 - A bought motor (`std.…`, `reference`) stands still, its own shaft included: hinge the part on that shaft `continuous` about the shaft's axis. The shaft inside its bore is not reported as a collision.
-- What turns in steps (a Geneva wheel, a ratchet) has no line of its own yet: write the driver, and `follows` with the average ratio or its own `range`; check the engaged positions with `pose`.
+- What turns in steps (a Geneva wheel, a ratchet) has no line of its own yet: write the driver, and `follows` with the average ratio or its own `range`; check the engaged positions with `pose`. A detent or pawl arm that bends as the wheel passes is a part of its own marked `soft` (`part click soft material PETG {`): the build then notes how far it is pushed instead of calling it a collision. The build does not count the steps: check the positions that matter with `pose`.
 
 The digest's `mechanism:` note says what each driven part does over the driver's range (`wheel` ranges -45° to 0°, the cam's lift and where), and W0710 says when a gear pair or cam is set up wrong, with the fix (`spin 4.5` to put teeth between teeth, where the axis goes).
 
@@ -233,7 +233,7 @@ part holder {
 }
 ```
 
-`fit(part, clearance)` is the other part grown by the clearance (default 0.3 mm), cut where that part is: no `on` or `at`. The part to fit must be written above. Its faces are named `slot.<face of the other part>`. To leave the cavity open (a meter slot open at the top), make sure the part sticks out of the holder there, or cut the opening with a separate feature.
+`fit(part, clearance)` is the other part grown by the clearance (default 0.3 mm), cut where that part is: no `on` or `at`. For a socket, `plug_room = cut fit(board.usb)` cuts the room the plug of that `port` needs (what `plugs_in` checks: 3.3 mm all round, 30 mm straight out). The part to fit must be written above. Its faces are named `slot.<face of the other part>`. To leave the cavity open (a meter slot open at the top), make sure the part sticks out of the holder there, or cut the opening with a separate feature.
 
 # A bought part from a STEP file
 
@@ -278,4 +278,4 @@ The digest ends with `bill of materials: make … ; buy … ; not made here (ref
 rib = add polygon([[0, 0], [30, 0], [0, 20]], h: 3) on base.top at {x: 20, y: 10} mirror x
 ```
 
-Copies made with `at` and a point set (`at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, `at around(8)` on a round face) are the way to repeat a feature; there is no separate `repeat`.
+Copies made with `at` and a point set (`at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, `at around(8)` on a round face) are the way to repeat a feature (a free shape turned about an axis: `repeat 6 around z`). Whole parts, joints or lines with a different size or text each time: `for i in 1..8 { … }` (see `ploceus-params`, Values).

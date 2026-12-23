@@ -20,7 +20,7 @@ use crate::{Ev, Fail, Model, PartModel};
 use ploceus_geom::{Frame, Vec3, v3};
 use ploceus_kernel::{BoolOp, Body, boolean, mass_props};
 use ploceus_lang::ast::{ExprKind, File, Item, Statement};
-use ploceus_lang::units::trim;
+use ploceus_lang::units::{Dim, trim};
 use ploceus_lang::{Diag, Span};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -473,6 +473,8 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     let mut axis: Option<Vec3> = None;
     let mut point: Option<Vec3> = None;
     let mut range: Option<(f64, f64)> = None;
+    // The unit its ends were given in, if any.
+    let mut range_in: Option<(Dim, Span)> = None;
     let mut follows: Option<(String, f64)> = None;
     let mut explicit_ratio: Option<(f64, Span)> = None;
     let mut parent: Option<String> = None;
@@ -585,7 +587,11 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
             "range" => {
                 let (v, s) = val(ev, c)?;
                 let nums: Vec<f64> = match &v {
-                    Value::List(xs) => xs.iter().filter_map(|x| if let Value::Num(n, _) = x { Some(*n) } else { None }).collect(),
+                    // (An angle is kept in radians; a hinge's range is in degrees.)
+                    Value::List(xs) => {
+                        range_in = xs.iter().filter_map(|x| if let Value::Num(_, Some(d)) = x { Some(*d) } else { None }).find(|d| !d.is_none()).map(|d| (d, s));
+                        xs.iter().filter_map(|x| if let Value::Num(n, d) = x { Some(if *d == Some(Dim::ANGLE) { (n.to_degrees() * 1e9).round() / 1e9 } else { *n }) } else { None }).collect()
+                    }
                     Value::Size(xs) => xs.clone(),
                     _ => vec![],
                 };
@@ -664,6 +670,12 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
             return Err(err("E0576", format!("how does `{part}` move?"), st.span).fix(format!("`{part} hinge +x at {{y: 30, z: 40}} range [0, 110]` or `{part} slide +y range [0, 50]`")));
         }
     };
+    if let Some((d, s)) = range_in {
+        let (want, unit) = if kind == JointKind::Slide { (Dim::LENGTH, "mm") } else { (Dim::ANGLE, "degrees") };
+        if !d.same_kind(want) {
+            return Err(err("E0574", format!("the range of this joint is in {unit}, got {d}"), s).fix("e.g. `range [0, 110]` (degrees for a hinge or a screw, mm for a slide)"));
+        }
+    }
     if let Some((c, leader, _)) = &coupling {
         if follows.is_some() {
             return Err(err("E0713", format!("`{part}` follows one joint: `{c} {leader}` or `follows`, not both"), st.span));
@@ -1979,8 +1991,8 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                     .map(|(f, ..)| (&f.part, travel(f)))
                     .filter(|(_, d)| *d > 1.0)
                     .min_by(|a, b| a.1.total_cmp(&b.1));
-                let turns = ((r1 - r0) / 360.0).round();
-                let seen = if turns > 1.0 { format!("{turns} turns") } else { "one turn".to_string() };
+                let turns = ((r1 - r0) / 36.0).round() / 10.0;
+                let seen = if turns > 1.0 { format!("{} turns", trim(turns)) } else { "one turn".to_string() };
                 let short = match slowest {
                     Some((f, d)) if d < 340.0 => format!(
                         "; checked over {seen} of `{}`, in which `{f}` turns only {}°: with `range [0, {}]` on `{}` it is checked over the whole turn of `{f}`",
@@ -2043,8 +2055,8 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
         }
         let fix = match fix_for {
             _ if teeth_touch => "the gears' teeth touch with no play between them: give one gear of each pair `backlash: 0.15` (its teeth that much thinner); a `meshes` check on the pair says how much play it has".to_string(),
-            Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}", p = j.part),
-            None => format!("make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}"),
+            Some(name) => format!("if `{name}` is fixed to `{p}` (screwed to it, sitting in it) and moves with it, say so in the assembly: `{name} with {p}`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name", p = j.part),
+            None => format!("make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out){or_limit}; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name"),
         };
         let n = parts_msg.len();
         let mut msg = parts_msg.join("; ");
@@ -2471,11 +2483,14 @@ impl Near<'_> {
 pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> Vec<crate::Note> {
     let mut notes: Vec<crate::Note> = Vec::new();
     let spans: Vec<Span> = file.items.iter().filter_map(|i| if let Item::Part(p) = i { Some(p.name.span) } else { None }).collect();
+    let soft: Vec<&str> = file.items.iter().filter(|i| crate::accept::is_soft(i)).filter_map(|i| if let Item::Part(p) = i { Some(p.name.name.as_str()) } else { None }).collect();
     // `print: -y`: the side each part lies on, on the bed (`-z`, as modelled, by default).
     let sides: Vec<String> = file
         .items
         .iter()
         .filter_map(|i| if let Item::Part(p) = i { Some(p.modifiers.iter().find(|(k, _)| k.name == "print").and_then(|(_, v)| v.as_ref()).map_or("-z".to_string(), |v| v.name.clone())) } else { None })
+        .enumerate()
+        .map(|(i, s)| if crate::printing::pose::names_face(&s) { ev.parts.get(i).and_then(|pm| crate::printing::pose::on_face(pm, &s)).unwrap_or_else(|| "-z".into()) } else { s })
         .collect();
     let n = ev.parts.len().min(spans.len());
     let dirs = [v3(1.0, 0.0, 0.0), v3(-1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 1.0), v3(0.0, 0.0, -1.0)];
@@ -2496,6 +2511,9 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             // A lid screwed onto a jar comes off by unscrewing; one that snaps shut comes off by
             // its joint, bending past the catch.
             if crate::checks::screwed(ev, i, j) {
+                continue;
+            }
+            if soft.iter().any(|s| *s == ev.parts[i].name || *s == ev.parts[j].name) {
                 continue;
             }
             if snapped.iter().any(|(p, q)| (*p == ev.parts[i].name && *q == ev.parts[j].name) || (*q == ev.parts[i].name && *p == ev.parts[j].name)) {

@@ -1,0 +1,132 @@
+design counter "two-digit press counter: a lever pawl steps the ones wheel, a deep notch carries the tens"
+
+param ones_digit = 9 in 0..9   // the digits it is drawn showing (9 shows the carry: 09 goes to 10)
+param tens_digit = 0 in 0..9
+param wall = 2.4 in 2..3.2
+param throw = 13.5 in 13..14.5 // lever travel, degrees
+param run = 0.15               // running clearance per side on the pins
+
+// Everything is laid out round the wheel axis at y 0, z zc
+let zc = 27 + wall
+let xw = 18.8                  // inside half width
+let lane = 3.4                 // half width of the gap between the drums where the pawl works
+let py = -12
+let pz = zc + 24.3             // lever pivot
+let top_in = zc + 28.4
+let top_out = top_in + wall
+
+// Ratchets: both share one pawl. The tens teeth stay below the ones' normal roots.
+let R = 13                     // ones tooth tip
+let r_norm = 11.6              // ones normal root
+let r_deep = 9.2               // ones deep notch (the carry)
+let Rt = 11                    // tens tooth tip
+let rt_root = 9
+let ea = atan2(-24.3, 12) - 16 // where the pawl ends its push, degrees
+let rf = 10.2                  // pawl tip radius there
+let ey = cos(ea)
+let ez = sin(ea)
+
+// Drum
+let ap = 19                    // axis to digit face
+let cr = ap / cos(18)
+let star_r = 18.6
+let lp = 5 + 0.3               // lever bore
+let nd = 1.7                   // detent notch depth
+
+part body material PETG print: -x color "#2f3e4e" {
+  shell  = polygon([-21.2 - wall, 0, 5], [32 + wall, 0, 5], [32 + wall, top_out, 5], [-21.2 - wall, top_out, 5], h: 2 * xw + wall) at {x: -xw - wall, y: 0, z: 0} along +x
+  cavity = cut polygon([-21.2, wall, 2.6], [32, wall, 2.6], [32, top_in, 2.6], [-21.2, top_in, 2.6], h: 2 * xw + 1) at {x: -xw, y: 0, z: 0} along +x
+  columns = add cylinder(d: 6.2, h: 2 * xw) at [{x: -xw, y: -19.9, z: zc + 25.5}, {x: -xw, y: -19.9, z: zc - 15.5}, {x: -xw, y: 29.2, z: zc - 24.2}, {x: -xw, y: 31, z: zc + 16}] along +x
+  mouth  = cut box(x: xw + lane + 1, y: 45.8, z: wall + 2) at {x: (xw + 1 - lane) / 2, y: 5.9, z: top_in - 1}
+  axle   = add cylinder(d: 6, h: 2 * xw + 1.8) at {x: -xw, y: 0, z: zc} along +x
+  collar = add cylinder(d: 10, h: 0.3) at {x: -xw, y: 0, z: zc} along +x
+  pin    = add cylinder(d: 5, h: 2 * xw + 1.8) at {x: -xw, y: py, z: pz} along +x
+  rail   = add polygon([14, wall - 0.5], [31, wall - 0.5], [31, wall + 4], [14, wall + 4], h: 2 * xw) at {x: -xw, y: 0, z: 0} along +x
+  groove = cut polygon([17, wall], [25, wall], [23.5, wall + 4.1], [18.5, wall + 4.1], h: 2 * xw + 1) at {x: -xw, y: 0, z: 0} along +x
+  shelf  = add box(x: 14, y: 11.6, z: 3) at {x: -xw + 7, y: 26.7, z: zc - 1}
+  seat   = cut cylinder(d: 5.6, h: 2) at {x: -10.5, y: 25, z: zc + 0.8}
+  windows = cut rounded_box(10.6, 11, depth: wall + 1, r: 1.5) on shell.side(-y) at [{x: -8.9, z: zc}, {x: 8.9, z: zc}]
+  screws = cut hole(M3 tap printed, depth: 12) at [{x: xw, y: -19.9, z: zc + 25.5}, {x: xw, y: -19.9, z: zc - 15.5}, {x: xw, y: 29.2, z: zc - 24.2}, {x: xw, y: 31, z: zc + 16}] along -x
+  soft   = chamfer windows.opening.edges 1.2
+}
+
+part tens material PLA print: -x color "#f4f1e8" {
+  star    = cylinder(d: 2 * star_r, h: 4.2) at {x: -18.4, y: 0, z: zc} along +x
+  drum    = add polygon([for i in 0..9: [cr * cos(162 + 36 * (i - tens_digit)), cr * sin(162 + 36 * (i - tens_digit))]], h: 11) at {x: -14.4, y: 0, z: zc} along +x
+  ratchet = add cylinder(d: 2 * Rt, h: 3.4) at {x: -3.6, y: 0, z: zc} along +x
+  teeth   = cut polygon([rt_root * cos(ea), rt_root * sin(ea)], [rt_root * cos(ea + 11), rt_root * sin(ea + 11)], [Rt * cos(ea + 33), Rt * sin(ea + 33)], [15 * cos(ea + 33), 15 * sin(ea + 33)], [15 * cos(ea), 15 * sin(ea)], h: 3.7) at {x: -3.4, y: 0, z: zc} along +x repeat 10 around star.side
+  clicks  = cut polygon([0, -star_r + nd, 0.6], [2.9, -star_r - 0.75], [-2.9, -star_r - 0.75], h: 5) at {x: -19.4, y: 0, z: zc} along +x repeat 10 around star.side
+  bore    = cut cylinder(d: 6 + 2 * run, h: 44) at {x: -22, y: 0, z: zc} along +x
+  n0 = cut text("0", size: 8.5, depth: 0.6, bold: true) on drum.side(1) spin 90 + 90 * cos(180 + 36 * (0 - tens_digit)) / abs(cos(180 + 36 * (0 - tens_digit)))
+  n1 = cut text("1", size: 8.5, depth: 0.6, bold: true) on drum.side(2) spin 90 + 90 * cos(180 + 36 * (1 - tens_digit)) / abs(cos(180 + 36 * (1 - tens_digit)))
+  n2 = cut text("2", size: 8.5, depth: 0.6, bold: true) on drum.side(3) spin 90 + 90 * cos(180 + 36 * (2 - tens_digit)) / abs(cos(180 + 36 * (2 - tens_digit)))
+  n3 = cut text("3", size: 8.5, depth: 0.6, bold: true) on drum.side(4) spin 90 + 90 * cos(180 + 36 * (3 - tens_digit)) / abs(cos(180 + 36 * (3 - tens_digit)))
+  n4 = cut text("4", size: 8.5, depth: 0.6, bold: true) on drum.side(5) spin 90 + 90 * cos(180 + 36 * (4 - tens_digit)) / abs(cos(180 + 36 * (4 - tens_digit)))
+  n5 = cut text("5", size: 8.5, depth: 0.6, bold: true) on drum.side(6) spin 90 + 90 * cos(180 + 36 * (5 - tens_digit)) / abs(cos(180 + 36 * (5 - tens_digit)))
+  n6 = cut text("6", size: 8.5, depth: 0.6, bold: true) on drum.side(7) spin 90 + 90 * cos(180 + 36 * (6 - tens_digit)) / abs(cos(180 + 36 * (6 - tens_digit)))
+  n7 = cut text("7", size: 8.5, depth: 0.6, bold: true) on drum.side(8) spin 90 + 90 * cos(180 + 36 * (7 - tens_digit)) / abs(cos(180 + 36 * (7 - tens_digit)))
+  n8 = cut text("8", size: 8.5, depth: 0.6, bold: true) on drum.side(9) spin 90 + 90 * cos(180 + 36 * (8 - tens_digit)) / abs(cos(180 + 36 * (8 - tens_digit)))
+  n9 = cut text("9", size: 8.5, depth: 0.6, bold: true) on drum.side(10) spin 90 + 90 * cos(180 + 36 * (9 - tens_digit)) / abs(cos(180 + 36 * (9 - tens_digit)))
+}
+
+part ones material PLA print: +x color "#f4f1e8" {
+  star    = cylinder(d: 2 * star_r, h: 4.2) at {x: 14.2, y: 0, z: zc} along +x
+  drum    = add polygon([for i in 0..9: [cr * cos(162 + 36 * (i - ones_digit)), cr * sin(162 + 36 * (i - ones_digit))]], h: 11) at {x: 3.4, y: 0, z: zc} along +x
+  ratchet = add cylinder(d: 2 * R, h: 3.4) at {x: 0.2, y: 0, z: zc} along +x
+  teeth   = cut polygon([r_norm * cos(ea), r_norm * sin(ea)], [r_norm * cos(ea + 11), r_norm * sin(ea + 11)], [R * cos(ea + 33), R * sin(ea + 33)], [15 * cos(ea + 33), 15 * sin(ea + 33)], [15 * cos(ea), 15 * sin(ea)], h: 3.7) at {x: -0.3, y: 0, z: zc} along +x repeat 10 around star.side
+  carry   = cut polygon([r_deep * cos((ea + 36 * (10 - ones_digit))), r_deep * sin((ea + 36 * (10 - ones_digit)))], [r_deep * cos((ea + 36 * (10 - ones_digit)) + 11), r_deep * sin((ea + 36 * (10 - ones_digit)) + 11)], [R * cos((ea + 36 * (10 - ones_digit)) + 33), R * sin((ea + 36 * (10 - ones_digit)) + 33)], [15 * cos((ea + 36 * (10 - ones_digit)) + 33), 15 * sin((ea + 36 * (10 - ones_digit)) + 33)], [15 * cos((ea + 36 * (10 - ones_digit))), 15 * sin((ea + 36 * (10 - ones_digit)))], h: 3.7) at {x: -0.3, y: 0, z: zc} along +x   // the one deep notch
+  clicks  = cut polygon([0, -star_r + nd, 0.6], [2.9, -star_r - 0.75], [-2.9, -star_r - 0.75], h: 5) at {x: 14.4, y: 0, z: zc} along +x repeat 10 around star.side
+  bore    = cut cylinder(d: 6 + 2 * run, h: 44) at {x: -22, y: 0, z: zc} along +x
+  n0 = cut text("0", size: 8.5, depth: 0.6, bold: true) on drum.side(1) spin 90 + 90 * cos(180 + 36 * (0 - ones_digit)) / abs(cos(180 + 36 * (0 - ones_digit)))
+  n1 = cut text("1", size: 8.5, depth: 0.6, bold: true) on drum.side(2) spin 90 + 90 * cos(180 + 36 * (1 - ones_digit)) / abs(cos(180 + 36 * (1 - ones_digit)))
+  n2 = cut text("2", size: 8.5, depth: 0.6, bold: true) on drum.side(3) spin 90 + 90 * cos(180 + 36 * (2 - ones_digit)) / abs(cos(180 + 36 * (2 - ones_digit)))
+  n3 = cut text("3", size: 8.5, depth: 0.6, bold: true) on drum.side(4) spin 90 + 90 * cos(180 + 36 * (3 - ones_digit)) / abs(cos(180 + 36 * (3 - ones_digit)))
+  n4 = cut text("4", size: 8.5, depth: 0.6, bold: true) on drum.side(5) spin 90 + 90 * cos(180 + 36 * (4 - ones_digit)) / abs(cos(180 + 36 * (4 - ones_digit)))
+  n5 = cut text("5", size: 8.5, depth: 0.6, bold: true) on drum.side(6) spin 90 + 90 * cos(180 + 36 * (5 - ones_digit)) / abs(cos(180 + 36 * (5 - ones_digit)))
+  n6 = cut text("6", size: 8.5, depth: 0.6, bold: true) on drum.side(7) spin 90 + 90 * cos(180 + 36 * (6 - ones_digit)) / abs(cos(180 + 36 * (6 - ones_digit)))
+  n7 = cut text("7", size: 8.5, depth: 0.6, bold: true) on drum.side(8) spin 90 + 90 * cos(180 + 36 * (7 - ones_digit)) / abs(cos(180 + 36 * (7 - ones_digit)))
+  n8 = cut text("8", size: 8.5, depth: 0.6, bold: true) on drum.side(9) spin 90 + 90 * cos(180 + 36 * (8 - ones_digit)) / abs(cos(180 + 36 * (8 - ones_digit)))
+  n9 = cut text("9", size: 8.5, depth: 0.6, bold: true) on drum.side(10) spin 90 + 90 * cos(180 + 36 * (9 - ones_digit)) / abs(cos(180 + 36 * (9 - ones_digit)))
+}
+
+// Drawn pressed, about its pivot, then turned up to rest by `spin throw`. The thin arm is the pawl's own spring.
+part lever material PETG print: +x color "#e4572e" {
+  hub   = cylinder(d: 9, h: 21.4) at {x: -18.4, y: py, z: pz} along +x
+  web   = add polygon([1.5, 7.2], [38, 7.2], [37, -9.3, 3], [35.5, -36.8, 1.5], [32, -36.8], [31.8, -10.3, 4], [26, -3.8, 4], [0, -3.8], h: 6) at {x: -3, y: py, z: pz} along +x spin throw
+  pawl  = add polygon([(rf + 0) * ey - 0.05 * ez - py, (rf + 0) * ez + 0.05 * ey - 24.3], [(rf + 5) * ey - 0.05 * ez - py, (rf + 5) * ez + 0.05 * ey - 24.3], [(rf + 5) * ey - 19.5 * ez - py, (rf + 5) * ez + 19.5 * ey - 24.3], [(rf + 4.2) * ey - 19.5 * ez - py, (rf + 4.2) * ez + 19.5 * ey - 24.3], [(rf + 4.2) * ey - 4.6 * ez - py, (rf + 4.2) * ez + 4.6 * ey - 24.3], [(rf + 0) * ey - 0.8 * ez - py, (rf + 0) * ez + 0.8 * ey - 24.3], h: 6) at {x: -3, y: py, z: pz} along +x spin throw
+  pad   = add polygon([1.5, 6.5], [49, 6.5, 1.2], [49, 10.3, 1.8], [6, 10.3, 3], h: 21) at {x: -18, y: py, z: pz} along +x spin throw
+  lug   = add box(x: 15.5, y: 6, z: 4.4) at {x: -10.25, y: 24.6, z: top_in - 4.45}   // meets the roof: rest stop
+  nub   = add cylinder(d: 3, h: 2.5) at {x: -10.5, y: 25, z: top_in - 4.45} along -z
+  bore  = cut cylinder(d: lp, h: 30) at {x: -22, y: py, z: pz} along +x
+}
+
+part click_tens material PETG print: -x color "#9aa5b1" {
+  foot = polygon([17.2, wall + 0.05], [24.8, wall + 0.05], [23.3, wall + 4], [18.7, wall + 4], h: 18.5) at {x: -18.7, y: 0, z: 0} along +x
+  arm  = add polygon([18.7, wall + 3], [23.3, wall + 3], [23.3, zc - 19.7, 1], [2, zc - 19.7], [0, zc - star_r + nd - 0.15, 0.7], [-2, zc - 19.7], [-2, zc - 21.3], [18.7, zc - 21.3, 1], h: 3.8) at {x: -18.7, y: 0, z: 0} along +x
+}
+
+part click_ones material PETG print: +x color "#9aa5b1" {
+  foot = polygon([17.2, wall + 0.05], [24.8, wall + 0.05], [23.3, wall + 4], [18.7, wall + 4], h: 18.5) at {x: 0.2, y: 0, z: 0} along +x
+  arm  = add polygon([18.7, wall + 3], [23.3, wall + 3], [23.3, zc - 19.7, 1], [2, zc - 19.7], [0, zc - star_r + nd - 0.15, 0.7], [-2, zc - 19.7], [-2, zc - 21.3], [18.7, zc - 21.3, 1], h: 3.8) at {x: 14.9, y: 0, z: 0} along +x
+}
+
+part cover material PETG print: +x color "#2f3e4e" {
+  plate  = polygon([-21.2 - wall, 0, 5], [32 + wall, 0, 5], [32 + wall, top_out, 5], [-21.2 - wall, top_out, 5], h: 3.2) at {x: xw, y: 0, z: 0} along +x
+  roof   = add box(x: xw - lane - 0.1 + 0.5, y: 45.4, z: wall) at {x: (xw + 0.5 + lane + 0.1) / 2, y: 5.9, z: top_in}   // closes the slot the lever slides in through
+  boss   = add cylinder(d: 9, h: xw - 3.3 + 0.5) at {x: 3.3, y: py, z: pz} along +x
+  collar = add cylinder(d: 10, h: 0.8) at {x: xw - 0.3, y: 0, z: zc} along +x
+  s_pin  = cut cylinder(d: 5.3, h: xw - 3.3 + 3) at {x: 2.3, y: py, z: pz} along +x
+  s_axle = cut cylinder(d: 6.3, h: 3) at {x: xw - 1, y: 0, z: zc} along +x
+  holes  = cut hole(M3 clearance, depth: 5) at [{x: xw + 3.2, y: -19.9, z: zc + 25.5}, {x: xw + 3.2, y: -19.9, z: zc - 15.5}, {x: xw + 3.2, y: 29.2, z: zc - 24.2}, {x: xw + 3.2, y: 31, z: zc + 16}] along -x
+}
+
+assembly {
+  lever hinge -x at {y: py, z: pz} range [0, throw] "press"
+  ones  hinge -x at {y: 0, z: zc} follows lever ratio 36 / throw
+  tens  hinge -x at {y: 0, z: zc} follows lever ratio 36 / throw   // only on the 9 to 0 press, as drawn
+}
+
+hardware M3x12 pan x4 at cover.holes "cover screws"
+check single_solid(body)
+check single_solid(lever)
+check single_solid(cover)

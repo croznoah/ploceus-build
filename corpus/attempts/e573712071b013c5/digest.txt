@@ -1,0 +1,52 @@
+camera_plate: Arca-Swiss style quick release plate, 38 mm dovetail, 1/4-20 camera screw recessed underneath
+built in 7 ms, 2 parts, 3 errors, 0 warnings; 5 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0327 camera.thread, E0327 plate_body.screw, E0641 plate_body.recess.floor (each with its fix under `problems` at the end)
+
+part camera (reference): 110 x 60 x 30 mm (x -55..55, y -30..30, z 10..40), 198,000 mm³, 6 faces
+  base    box 110x60x30 at …            +198,000 mm³  [x -55..55, y -30..30, z 10..40]
+  thread  hole(1/4-20 tap, depth: 7)  FAILED (see problems)
+
+part plate_body (PETG): 38 x 50 x 10 mm (x -19..19, y -25..25, z 0..10), 15,548.7 mm³, 14 faces
+  body    polygon 10 points h50 at … along -y     +16,654.5 mm³  [x -19..19, y -25..25, z 0..10]
+  recess  cylinder d16 h5.5 at …                   −1,105.8 mm³  [x -8..8, y -8..8, z 0..5.5]
+  screw   hole(1/4-20 clearance)                 FAILED (see problems)
+
+checks
+  skip  safety_factor(plate_body) >= 2  (nothing loads `plate_body`: add what pushes on it and what holds it, `load 20 N at plate_body.<feature>.top toward -z` and `fixed plate_body.<feature>.<face>`)  [C0303]
+  pass  single_solid(plate_body)  [C0101]
+  pass  min_wall(plate_body) >= 1.6  (min_wall(plate_body) is 4.5 mm, between `body.side(6)` and `recess.opening` near (7.9, -1.1, 7.8))  [C0201]
+  pass  width(plate_body) == 38  (width(plate_body) is 38 mm)  [C0204]
+  pass  depth(plate_body) == 50  (depth(plate_body) is 50 mm)  [C0205]
+  pass  printable(plate_body)  (`plate_body` on its +z side needs no support)  [C0108]
+note[N0202] bill of materials: make plate_body (19.7 g PETG, 15.5 cm³); buy 1/4-20x0.375in inch button head screw (camera screw); not made here (reference) camera
+note[N0110] gaps between parts: `camera` touches `plate_body` over x -15.5..15.5, y -25..25, z 10
+note[N0101] hollows open to the top with nothing modelled in them: `plate_body.recess` 16 x 16 x 5.5 mm. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit
+note[N0604] print: `plate_body` lies on its +z side (`print: +z`): 38 x 50 x 10 mm, 1550 mm² on the bed; needs no support
+note[N0602] material: `plate_body` PETG 19.7 g solid, about 7.9 g printed, 2.58 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed plate_body.body.side(+x) on `plate_body` (295 mm², 2 faces, facing +x)
+
+problems
+error[E0327] camera.thread: unknown hole spec `1/4-20 tap`
+  --> design.weave:16:21
+   |  thread = cut hole(1/4-20 tap, depth: 7) on base.bottom at {x: 0, y: 0}
+   |                    ^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+error[E0327] plate_body.screw: unknown hole spec `1/4-20 clearance`
+  --> design.weave:22:20
+   |  screw = cut hole(1/4-20 clearance) on recess.floor through
+   |                   ^^^^^^^^^^^^^^^^
+   = fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`
+error[E0641] `plate_body.recess.floor`: `plate_body.recess` has no face `floor` left in the finished part (a later feature removed it) (`plate_body.recess.floor` faces +z)
+  --> design.weave:28:15
+   |  load 120 N on plate_body.recess.floor
+   |                ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: plate_body.recess.opening, plate_body.recess.side
+end: 3 errors, 0 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0327] camera.thread; fix: a screw's hole is `M3 clearance`, `M3 tap`, `M3 countersunk` or `M3 counterbore`; a bought part's is its name, `608 bearing` or `M3 insert`; or give `d: 3.4`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 50 ms)
+~/Documents/ploceus-agent-tests/rounds/agent-r3/kit/skills/ploceus-outlines/SKILL.md:18:- Name a point to name its faces: `polygon([0, 0], toe: [40, 0], [40, 8], …)` makes the side from it `side(toe)` (and a rounded corner there `round(toe)`). A named face stays the same face when points are added before it later; `side(i)` numbers still work. A sketch's points are named already (`body.side(b)` is the side from its point `b`).
+~/Documents/ploceus-agent-tests/rounds/agent-r3/kit/skills/ploceus-outlines/SKILL.md:82:The digest prints the solved points and says whether the sketch is fully constrained. If not (W0590), it names the points that can still move: their starting positions decide, so add a constraint or check them. E0595 names constraints that contradict each other. The sketch name is used like a list of points: `polygon(side, h: 4)`, `pocket` outlines, `revolve(side, …)`.
+~/Documents/ploceus-agent-tests/rounds/agent-r3/kit/skills/ploceus-params/SKILL.md:47:- `installs_over(cap, cables)`: the part goes on over something already in place, taken as running on past its ends (a cable with a plug at each end, a fixed rod or pipe), so not threaded over an end: only a straight move square to it, through an opening at least as wide. Says which way the opening faces, or how much too narrow it is (a clip that must flex). `opening: +z` asks for that side (a rod lifted out upward); `along: z` when what is in place is not plainly long and thin.

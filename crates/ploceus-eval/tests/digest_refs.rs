@@ -146,12 +146,15 @@ fn checks_are_findings_with_codes() {
 // ---------------------------------------------------------------- 9.2: the digest's budget
 
 #[test]
-fn a_digest_within_budget_is_unchanged() {
+fn a_digest_within_budget_only_shortens_its_notes() {
     let path = root().join("examples/sensor_box.weave");
     let src = std::fs::read_to_string(&path).unwrap();
     let m = evaluate_in(&src, path.parent());
     let full = digest(&m, &src, "s.weave");
-    assert_eq!(digest_with(&m, &src, "s.weave", &DigestOpts::default()), full);
+    let short = digest_with(&m, &src, "s.weave", &DigestOpts::default());
+    let rest = |d: &str| d.lines().filter(|l| !l.starts_with("note[") && !l.starts_with("  pass")).map(String::from).collect::<Vec<_>>();
+    assert_eq!(rest(&short), rest(&full));
+    assert!(short.len() <= full.len());
     assert_eq!(digest_with(&m, &src, "s.weave", &DigestOpts { budget: 0, detail: vec![] }), full);
 }
 

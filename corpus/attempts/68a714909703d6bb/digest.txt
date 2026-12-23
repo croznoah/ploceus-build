@@ -1,0 +1,74 @@
+duck_automaton: hand-cranked toy: a duck bobs while two waves rock in front of it
+built in 994 ms, 14 parts, 1 error, 5 warnings (1 accepted); 2 of 7 checks FAILED, 1 not run; 1 look to judge in the picture
+problems: E0642, W0751 duck, W0520 beak, W0720 shaft, W0710 duck, W0553 (each with its fix under `problems` at the end)
+  (5 features built; --detail frame lists them)
+  (4 features built; --detail crank lists them)
+  (3 features built; --detail lifter lists them)
+  (2 features built; --detail ecc_back lists them)
+  (3 features built; --detail ecc_front lists them)
+  ring  tube d23.5/19.5 at … along -y        +540.4 mm³  [x -11.75..11.75, y -32..-28, z 29.75..53.25]
+  (4 features built; --detail wave_back lists them)
+  (4 features built; --detail wave_front lists them)
+  (3 features built; --detail pin lists them)
+  body  polygon 11 points (3 smooth) h10 at … along -y      +1,562.2 mm³  [x 28.5..52.07, y -5..5, z 113.89..125.5]
+  pin  cylinder d6 h24 at … along -y        +678.6 mm³  [x 23..29, y -12.5..11.5, z 119.5..125.5]
+checks
+  skip  safety_factor(crank) >= 2  (nothing loads `crank`: add what pushes on it and what holds it, `load 20 N at crank.<feature>.top toward -z` and `fixed crank.<feature>.<face>`)  [C0303]
+  pass  single_solid(frame, shaft, crank, lifter, ecc_back, ecc_front, wave_back, wave_front, pin, duck, beak)  [C0101]
+  pass  min_wall(frame, crank, lifter, wave_back, wave_front, duck) >= 1.6  (min_wall(frame, crank, lifter, wave_back, wave_front, duck) is 1.8 mm in `crank` (thinnest of 6 parts; `frame` 2.96 mm, `lifter` 1.93 mm, `wave_back` 3.25 mm, `wave_front` 3.25 mm, `duck` 5.27 mm), between `arm.top` and … [more: --detail all]
+  pass  top(duck, pose: "shaft=180") <= 148  (top is 134 mm (133.544 mm) posed shaft=180, duck=1, wave_back=0, roller_back=-180, wave_front=0, roller_front=-180 [tier: joints posed, closed loops solved])  [C0207]
+  FAIL  top(duck, pose: "shaft=180") >= db + 56 + bob - 0.3  (top is 134 mm (133.544 mm) posed shaft=180, duck=1, wave_back=0, roller_back=-180, wave_front=0, roller_front=-180 [tier: joints posed, closed loops solved])  [C0207]
+  FAIL  cycle(shaft)  (mechanism: 9 joints, 1 free motion; driven by `shaft`; `shaft` turns all the way round; `duck` ranges 0 mm to 1 mm; turns back at 1 mm at `shaft` = 43.7°, 1 mm at `shaft` = 45.7°, 1 mm at `shaft` = 49.9°, 1 mm at `shaft` = 54.3°, 1 mm at `shaft` = 59.9°, 1 mm at `shaft` = 65.7°, 1 mm at `shaft` = 69.9°, 1 mm at `shaft` = 74.3°, 1 mm at `shaft` = 79.9°, 1 mm at `shaft` = 85.7°, 1 mm at `shaft` = 89.9°, 1 mm at `shaft` = 94.3°, 1 mm at `shaft` = 99.9°, 1 mm at `shaft` = 105.7°, 1 mm at `shaft` = 110°, 1 mm at `shaft` = 114.3°, 1 mm at `shaft` = 119.9°, 1 mm at `shaft` = 125.7°, 1 mm at `shaft` = 130°, 1 mm at `shaft` = 134.3°, 1 mm at `shaft` = 139.9°, 1 mm at `shaft` = 145.7°, 1 mm at `shaft` = 150°, 1 mm at `shaft` = 154.3°, 1 mm at `shaft` = 159.9°, 1 mm at `shaft` = 165.7°, 1 mm at `shaft` = 170°, 1 mm at `shaft` = 174.3°, 1 mm at `shaft` = 179.9°, 1 mm at `shaft` = 185.7°, 1 mm at `shaft` = 190°, 1 mm at `shaft` = 194.3°, 1 mm at `shaft` = 199.9°, 1 mm at `shaft` = 205.7°, 1 mm at `shaft` = 210°, 1 mm at `shaft` = 214.3°, 1 mm at `shaft` = 220°, 1 mm at `shaft` = 225.7°, 1 mm at `shaft` = 230°, 1 mm at `shaft` = 234.3°, 1 mm at `shaft` = 240°, 1 mm at `shaft` = 245.7°, 1 mm at `shaft` = 250°, 1 mm at `shaft` = 254.3°, 1 mm at `shaft` = 260°, 1 mm at `shaft` = 265.7°, 1 mm at `shaft` = 270°, 1 mm at `shaft` = 274.3°, 1 mm at `shaft` = 280°, 1 mm at `shaft` = 285.7°, 1 mm at `shaft` = 290°, 1 mm at `shaft` = 294.3°, 1 mm at `shaft` = 300.1°, 1 mm at `s
+  pass  assembly_order()  (1. start with `frame`; 2. `duck`: in from +z (30.5 mm along -z); 3. `wave_back`: in from +z (127.54 mm along -z); 4. `wave_front`: in from +z (127.54 mm along -z); 5. `crank`: in from +z (124.04 mm along -z); 6. `lifter`: in from +x (69.97 mm along -x); 7. `shaft`: in … [more: --detail all]
+  look  looks("a toy duck riding on two rows of rocking waves, on a wooden box with a crank at the back")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed crank.bore on `crank` (229.4 mm², 3 faces, facing -y)
+problems
+error[E0642] which way does it push?
+  --> design.weave:125:14
+   |  load 20 N on crank.knob.side
+   |               ^^^^^^^^^^^^^^^
+   = fix: add `toward -z` (or another direction) after where it acts
+warning[W0751] duck: `duck` lying on its +y side needs support under 48.3 mm²: `beak_slot.side(-y)` a flat underside sticking out 3.2 mm over nothing (held at one end only, so it is no bridge), 47.8 mm² at [x 28..36.2, y -5.2, z 116.5..122.8]; `soft.face` overhangs at 90 deg from upright (45 prints), 0.5 mm² at [x -36.8..32, y -11..-8, z 100.1..115.6] (`beak_slot.side(-y)` faces +y)
+  --> design.weave:91:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0520] parts `beak` and `eye` overlap: 6.375 mm³ of both, within x 28.5..29, y -5..5, z 120.842..122.65
+  --> design.weave:103:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0720] shaft: over the cycle `shaft` runs into `duck` from `shaft` = 48° to 312°, up to 3.47 mm deep near (0, 7, 45.5) (deepest at 246°)
+  --> design.weave:108:3
+   = fix: move `shaft` out of the other's path near (0, 7, 45.5) (another layer along the hinge axis, or a shorter link)
+warning[W0710] duck: `duck` rests on the cam `lifter`, but as built it is 3.5 mm clear of it at the cam's 0°: its travel is counted from touching
+  --> design.weave:113:3
+   = fix: move `duck` 3.5 mm toward the cam so it touches the cam
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:134:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 20681 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 5 warnings; 2 of 7 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0642] which way does it push?; fix: add `toward -z` (or another direction) after where it acts; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 79 ms)
+note[N0311] mechanism: closed loop `shaft`, `wave_back`, `roller_back`, `wave_front`, `roller_front` (closed by the second line joining `roller_front` to … [more: --detail N0311]
+note[N0604] print: `duck` lies on its +y side (`print: +y`): 79.1 x 88 x 24.5 mm, 3065.1 mm² on the bed; needs support under 2 faces (48.3 mm²): … [more: --detail N0604]
+problems: E0642, W0751 duck, W0520 beak, W0720 shaft, W0710 duck, W0553 (each with its fix under `problems` at the end)
+
+part frame (PLA): 110 x 73 x 75 mm (x -55..55, y -41..32, z 0..75), 143,104 mm³, 31 faces, 5 holes or loops through
+  (5 features built; --detail frame lists them)
+--
+note[N0590] accepted W0755 ("slicer elephant-foot compensation of 0.2 mm, on by default in the common slicers"): 8 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `shaft` (0.07 mm from `crank`), `crank` (0.07 mm from `shaft`), `lifter` (0.07 mm from `duck`), `ecc_back` (0.07 mm from `shaft`), `wave_back` (0.09 mm from `frame`), `wave_front` (0.09 mm from `frame`), `duck` (0.09 mm from `lifter`), `beak` (0.12 mm from `eye`)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+--
+warning[W0751] duck: `duck` lying on its +y side needs support under 48.3 mm²: `beak_slot.side(-y)` a flat underside sticking out 3.2 mm over nothing (held at one end only, so it is no bridge), 47.8 mm² at [x 28..36.2, y -5.2, z 116.5..122.8]; `soft.face` overhangs at 90 deg from upright (45 prints), 0.5 mm² at [x -36.8..32, y -11..-8, z 100.1..115.6] (`beak_slot.side(-y)` faces +y)
+  --> design.weave:91:6
+   |  part duck material PLA color "#ffc928" print: +y {
+   |       ^^^^
+--
+warning[W0720] shaft: over the cycle `shaft` runs into `duck` from `shaft` = 48° to 312°, up to 3.47 mm deep near (0, 7, 45.5) (deepest at 246°)
+  --> design.weave:108:3
+   = fix: move `shaft` out of the other's path near (0, 7, 45.5) (another layer along the hinge axis, or a shorter link)
+warning[W0710] duck: `duck` rests on the cam `lifter`, but as built it is 3.5 mm clear of it at the cam's 0°: its travel is counted from touching
+  --> design.weave:113:3
+   |  duck slide +z cam lifter
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^

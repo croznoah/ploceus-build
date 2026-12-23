@@ -1,0 +1,94 @@
+=== [ux, 0, uz]
+problems: E0101 [, E0103 shell_, E0103 h0, E0103 h1, E0103 h2, E0101 } (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a side: +x, -x, +y, -y, +z or -z, found `[`
+  --> t.weave:38:32
+   |  part rose material PETG print: [ux, 0, uz] color "#d9a441" {
+   |                                 ^
+error[E0103] `shell_` does not start an item
+  --> t.weave:43:3
+   |  shell_ = revolve(polygon([ts + 12 * k, -12], [ts + 2.4, -12], [ts + 2.4, 1.6], [rr, 1.6 + rr - ts - 2.4], [rr, deep + 2.6], [0, deep + 2.6], [0, deep + 1], [rc, deep + 1], [rc, deep], [ts, 2], [ts, 0])) at {x: reach, y: 0, z: tip_z} along [ux, 0, uz]
+   |  ^^^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `h0` does not start an item
+  --> t.weave:44:3
+   |  h0 = cut cylinder(d: rose_hole, depth: 5) on shell_.top
+   |  ^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `h1` does not start an item
+  --> t.weave:45:3
+   |  h1 = cut cylinder(d: rose_hole, depth: 5) on shell_.top at circle(8, d: rc * 0.86)
+   |  ^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `h2` does not start an item
+  --> t.weave:46:3
+   |  h2 = cut cylinder(d: rose_hole, depth: 5) on shell_.top at circle(16, d: rc * 1.7)
+   |  ^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+  --> t.weave:47:1
+   |  }
+   |  ^
+   = fix: nothing is open here: remove this `}`, or the earlier one that closed the block too soon
+end: 6 errors, 0 warnings; first error[E0101] [; all of them, with fixes, under `problems` above
+=== [0.63, 0, 0.77]
+problems: E0101 [, E0103 shell_, E0103 h0, E0103 h1, E0103 h2, E0101 } (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a side: +x, -x, +y, -y, +z or -z, found `[`
+  --> t.weave:38:32
+   |  part rose material PETG print: [0.63, 0, 0.77] color "#d9a441" {
+   |                                 ^
+error[E0103] `shell_` does not start an item
+  --> t.weave:43:3
+   |  shell_ = revolve(polygon([ts + 12 * k, -12], [ts + 2.4, -12], [ts + 2.4, 1.6], [rr, 1.6 + rr - ts - 2.4], [rr, deep + 2.6], [0, deep + 2.6], [0, deep + 1], [rc, deep + 1], [rc, deep], [ts, 2], [ts, 0])) at {x: reach, y: 0, z: tip_z} along [ux, 0, uz]
+   |  ^^^^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `h0` does not start an item
+  --> t.weave:44:3
+   |  h0 = cut cylinder(d: rose_hole, depth: 5) on shell_.top
+   |  ^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `h1` does not start an item
+  --> t.weave:45:3
+   |  h1 = cut cylinder(d: rose_hole, depth: 5) on shell_.top at circle(8, d: rc * 0.86)
+   |  ^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0103] `h2` does not start an item
+  --> t.weave:46:3
+   |  h2 = cut cylinder(d: rose_hole, depth: 5) on shell_.top at circle(16, d: rc * 1.7)
+   |  ^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+  --> t.weave:47:1
+   |  }
+   |  ^
+   = fix: nothing is open here: remove this `}`, or the earlier one that closed the block too soon
+end: 6 errors, 0 warnings; first error[E0101] [; all of them, with fixes, under `problems` above
+=== auto
+problems: E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `=` after the feature name, found `rr`
+  --> t.weave:39:7
+   |  let rr = rose_d / 2
+   |      ^^
+   = fix: every feature line is `let = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `rc`
+  --> t.weave:40:7
+   |  let rc = rr - 2
+   |      ^^
+   = fix: every feature line is `let = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `deep`
+  --> t.weave:41:7
+   |  let deep = 2 + rc - ts            // where the 45 degree inside cone meets the chamber
+   |      ^^^^
+   = fix: every feature line is `let = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `k`
+  --> t.weave:42:7
+   |  let k = taper / 2 / seat
+   |      ^
+   = fix: every feature line is `let = <shape or operation> …`
+end: 4 errors, 0 warnings; first error[E0101] =; fix: every feature line is `let = <shape or operation> …`; all of them, with fixes, under `problems` above
+nothing to render

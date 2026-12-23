@@ -185,7 +185,7 @@ pub(crate) fn build(args: &Json, ploceus: &Path) -> Result<Vec<Json>, String> {
     let _ = ploceus;
     let dir = TempDir::new()?;
     let out = dir.0.join("view.png");
-    let mut cmd: Vec<String> = vec!["render".into(), file.clone(), out.to_string_lossy().into_owned()];
+    let mut cmd: Vec<String> = vec!["build".into(), file.clone(), "--look".into(), out.to_string_lossy().into_owned()];
     for k in ["section", "view", "highlight", "part", "style"] {
         if let Some(v) = args.get(k).filter(|v| v.truthy()) {
             cmd.extend([format!("--{k}"), v.py_str()]);

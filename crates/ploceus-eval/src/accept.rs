@@ -37,12 +37,32 @@ fn covers(want: Option<&str>, d: &Diag) -> bool {
         && d.message.match_indices(&format!("`{feat}")).any(|(i, m)| d.message[i + m.len()..].starts_with(['`', '.', '[', '(']))
 }
 
+/// `part tube reference soft { … }`.
+pub(crate) fn is_soft(it: &Item) -> bool {
+    matches!(it, Item::Part(p) if p.modifiers.iter().any(|(k, _)| k.name == "soft"))
+}
+
 /// Apply the `accept` lines of `items` (the design's and the files it includes) to `model`.
 /// `stale`: say when an `accept` matches nothing (not in a variant's build, where a warning the
 /// design has may rightly be absent).
 pub fn apply<'a>(items: impl IntoIterator<Item = &'a Item>, model: &mut Model, stale: bool) {
     let mut new = Vec::new();
     for it in items {
+        // `part tube reference soft`: what presses into it squeezes it, which is what it is for.
+        if is_soft(it)
+            && let Item::Part(p) = it
+        {
+            let named = format!("`{}`", p.name.name);
+            let within = format!("`{}.", p.name.name);
+            for d in std::mem::take(&mut model.diags) {
+                if matches!(d.code, "W0520" | "W0570") && (d.message.contains(&named) || d.message.contains(&within)) {
+                    model.notes.push(Note::new("N0593", format!("{named} is soft and gives way: {}", d.message.lines().next().unwrap_or(""))));
+                    model.accepted.push(Accepted { diag: d, reason: format!("{named} is soft") });
+                } else {
+                    model.diags.push(d);
+                }
+            }
+        }
         let Item::Accept { code, path, reason, .. } = it else { continue };
         // `w0752` is `W0752`: the digest writes codes in capitals.
         let upper = code.name.to_ascii_uppercase();
@@ -67,7 +87,15 @@ pub fn apply<'a>(items: impl IntoIterator<Item = &'a Item>, model: &mut Model, s
             if !stale || model.errors() > 0 {
                 continue;
             }
-            new.push(unmatched(model, c, &line, code.span, path.as_ref()));
+            let d = unmatched(model, c, &line, code.span, path.as_ref());
+            // A real code this build does not report: the warning is gone, which is no problem
+            // of the design's.
+            let elsewhere = path.is_some() && model.diags.iter().map(|d| d.code).chain(model.accepted.iter().map(|a| a.diag.code)).any(|x| x == c);
+            if !elsewhere && crate::codes::CODES.iter().any(|x| x.0 == c) {
+                model.notes.push(Note::new("N0591", format!("`{line}` is no longer needed: this build has no such warning")));
+            } else {
+                new.push(d);
+            }
             continue;
         }
         for d in hit {

@@ -25,3 +25,21 @@ catalog metric_thread "ISO metric thread" @"Pitch, drill and minor diameters: IS
   "M20":  [20, 2.5, 22, 17.5, 40.32, 32, 20.7]
   rod = cylinder(d: d, h: 10 * pitch)
 }
+
+catalog un_thread "UN inch thread" @"Tap drills for 75% thread and free-fit clearance drills: https://www.jlsmithco.com/wp-content/uploads/2020/06/tapping-clearance-hole-table.pdf" {
+  kind: thread
+  sizes: [d, pitch, clear, tap]
+  "4-40":    [2.845, 0.635, 3.26, 2.26]
+  "6-32":    [3.505, 0.7937, 3.8, 2.71]
+  "8-32":    [4.166, 0.7937, 4.5, 3.45]
+  "10-24":   [4.826, 1.0583, 5.11, 3.8]
+  "10-32":   [4.826, 0.7937, 5.11, 4.04]
+  "1/4-20":  [6.35, 1.27, 6.76, 5.11]
+  "1/4-28":  [6.35, 0.9071, 6.76, 5.41]
+  "5/16-18": [7.938, 1.4111, 8.43, 6.53]
+  "5/16-24": [7.938, 1.0583, 8.43, 6.91]
+  "3/8-16":  [9.525, 1.5875, 10.08, 7.94]
+  "3/8-24":  [9.525, 1.0583, 10.08, 8.43]
+  "1/2-13":  [12.7, 1.9538, 13.49, 10.72]
+  rod = cylinder(d: d, h: 10 * pitch)
+}

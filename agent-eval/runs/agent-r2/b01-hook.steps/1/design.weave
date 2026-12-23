@@ -1,0 +1,51 @@
+design hook "S-hook, 60 mm tall, hangs a mug from a 12 mm rail"
+param height = 60 in 56..90
+param rail = 12 in 8..16
+param handle = 15 in 8..18
+param t = 6 in 4..8        // thickness of the bar
+param w = 10 in 6..16      // width across, lies on the bed
+let ru = (rail + 1)/2 + t/2      // centreline radius, rail end
+let rl = (handle + 2)/2 + t/2    // centreline radius, mug end
+let zu = height - t/2 - ru
+let zl = t/2 + rl
+// both curves are centred on x = 0 so the mug hangs straight below the rail
+let s = (ru + rl)/(zu - zl)
+let c = sqrt(1 - s*s)
+let e = 1.2                      // 45 degree edges: no support when printed flat
+let tip = 2                      // rounding of the two ends
+let ruo = ru + t/2
+let rui = ru - t/2
+let rlo = rl + t/2
+let rli = rl - t/2
+let lipu = 5
+let lipl = 10
+
+part rod reference fixed { bar = cylinder(d: rail, h: 80) at {x: 0, y: -40, z: zu + 0.5} along +y }
+part mug_handle reference { loop = cylinder(d: handle, h: 24) at {x: 0, y: -12, z: zl - 1} along +y }
+part hook material PETG print: -y {
+  s_bar = polygon(
+    [(-ruo)*c + (-lipu)*s, zu - (-ruo)*s + (-lipu)*c, tip],
+    [(-ruo)*c + (ruo)*s, zu - (-ruo)*s + (ruo)*c, ruo - 0.01],
+    [(ruo)*c + (ruo)*s, zu - (ruo)*s + (ruo)*c, ruo - 0.01],
+    [(-rli)*c + (-rli)*s, zl - (-rli)*s + (-rli)*c, rli - 0.01],
+    [(rli)*c + (-rli)*s, zl - (rli)*s + (-rli)*c, rli - 0.01],
+    [(rli)*c + (lipl)*s, zl - (rli)*s + (lipl)*c, tip],
+    [(rlo)*c + (lipl)*s, zl - (rlo)*s + (lipl)*c, tip],
+    [(rlo)*c + (-rlo)*s, zl - (rlo)*s + (-rlo)*c, rlo - 0.01],
+    [(-rlo)*c + (-rlo)*s, zl - (-rlo)*s + (-rlo)*c, rlo - 0.01],
+    [(rui)*c + (rui)*s, zu - (rui)*s + (rui)*c, rui - 0.01],
+    [(-rui)*c + (rui)*s, zu - (-rui)*s + (rui)*c, rui - 0.01],
+    [(-rui)*c + (-lipu)*s, zu - (-rui)*s + (-lipu)*c, tip], h: w) at {x: 0, y: w/2, z: 0} along -y
+  soft = chamfer s_bar.top.edges, s_bar.bottom.edges e
+}
+check single_solid(hook)
+check min_wall(hook) >= 4
+check height(hook) >= 59.5
+check gap(hook, rod) >= 0
+check installs_over(hook, rod)
+// held by the upper tip alone: below the rail the bending is the same as when hanging,
+// and the top curve carries the load as well, so this is no easier than the real case
+fixed hook.s_bar.side(11), hook.s_bar.side(12), hook.s_bar.side(1)
+load 2 kg at {x: 0, y: 0, z: t} on hook
+check safety_factor(hook) >= 2
+check deflection(hook) <= 1 mm

@@ -536,6 +536,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 } else {
                     // Check if any screw/bolt shares this axis and pushes toward the open side.
                     let mut load_note = format!("pocket opens {open_dir}");
+                    let mut pulled_in = false;
                     let mut pulled_out = false;
                     for (si, q) in ev.parts.iter().enumerate() {
                         for (sf, _, _, sframes) in &q.screws {
@@ -554,12 +555,13 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                                     pulled_out = true;
                                     load_note += &format!("; screw `{}.{sf}` enters from the same ({open_dir}) side", q.name);
                                 } else {
+                                    pulled_in = true;
                                     load_note += &format!("; screw `{}.{sf}` enters from the opposite side (pulls nut into seat)", q.name);
                                 }
                             }
                         }
                     }
-                    if pulled_out {
+                    if pulled_out && !pulled_in {
                         ev.diags.push(
                             Diag::warning("W0584", format!("the {what} pocket `{path}` opens {open_dir}, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side"), *span)
                                 .path(path.clone())
@@ -676,7 +678,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 );
             }
             // Under the head: a counterbore's floor, or the face itself.
-            let seat = counterbore(pm, &feat, &fr);
+            let seat = head_seat(pm, &feat, &fr, d);
             let start = fr.origin - dir * 0.01;
             let tip = seat + len + 0.01;
             let names: Vec<String> = ev.parts.iter().map(|p| p.name.clone()).collect();
@@ -744,7 +746,7 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                 } else if countersunk {
                     "the face (no countersink; head sits above)".to_string()
                 } else if seat > 0.0 {
-                    format!("the counterbore's floor {} mm down", trim(r1(seat)))
+                    format!("its seat, {} mm down", trim(r1(seat)))
                 } else {
                     "under the head".to_string()
                 },
@@ -771,7 +773,9 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
             let metal = |n: &str| {
                 ev.parts.iter().find(|p| p.name == n).and_then(|p| p.material.as_deref()).and_then(crate::material::lookup).is_some_and(|m| m.density > 2.5)
             };
-            let in_metal = bites.iter().any(|(n, l)| metal(n) && *l >= 0.6 * d);
+            // (A bought part's own holes are tapped by its maker, as deep as they are.)
+            let bought = |n: &str| ev.parts.iter().any(|p| p.name == n && p.reference && p.material.is_none());
+            let in_metal = bites.iter().any(|(n, l)| (metal(n) || bought(n)) && *l >= 0.6 * d);
             // An insert on its axis takes the thread: how much of the screw reaches past its mouth.
             let insert = inserts.iter().filter(|x| x.part != pi).find_map(|x| x.on_axis(d, start, dir).map(|a| (x, tip - a)));
             if let Some((x, l)) = &insert {
@@ -891,6 +895,28 @@ fn counterbore(pm: &crate::PartModel, feat: &str, fr: &Frame) -> f64 {
         })
     };
     pm.body.as_ref().and_then(depth).unwrap_or(0.0)
+}
+
+/// How far under the face a screw goes in at its head comes to rest: on a counterbore's floor,
+/// or in a pocket cut round the hole for it (a hex pocket that keeps a bolt from turning).
+pub(crate) fn head_seat(pm: &crate::PartModel, feat: &str, fr: &Frame, d: f64) -> f64 {
+    let bored = counterbore(pm, feat, fr);
+    let Some(b) = pm.body.as_ref().filter(|_| bored == 0.0) else { return bored };
+    // (A countersunk head's length counts from the face.)
+    let base = crate::value::split_copy(feat).0;
+    if b.faces.iter().any(|f| f.tag.feature == base && f.tag.role.contains("countersink")) {
+        return 0.0;
+    }
+    // Where material starts under the head, round the hole: half of it is enough to rest on.
+    let mut at: Vec<f64> = (0..8)
+        .map(|k| {
+            let a = std::f64::consts::FRAC_PI_4 * k as f64 + 0.3;
+            let o = fr.origin + fr.z * 0.01 + (fr.x * a.dcos() + fr.y * a.dsin()) * (0.5 * d + 0.6);
+            spans(b, o, -fr.z).first().map_or(f64::INFINITY, |s| s.0 - 0.01)
+        })
+        .collect();
+    at.sort_by(|a, b| a.total_cmp(b));
+    if at[4] > 0.2 && at[4] < 15.0 && at[4] - at[2] < 0.05 { at[4] } else { 0.0 }
 }
 
 /// How far down the hole at `fr` a thing `r` in radius goes before it meets the hole's floor or

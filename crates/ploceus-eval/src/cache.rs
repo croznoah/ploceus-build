@@ -111,6 +111,25 @@ pub(crate) fn design_key(src: &str, dir: Option<&std::path::Path>, sources: &cra
     Some(h.end())
 }
 
+/// What the line at `at` says: its text (in a file whose spans start at `base`), and in a file
+/// with `for` round lines also what it was read as: the text alone is the same for each number.
+pub(crate) fn written<'a>(text: &'a str, base: u32, at: Span, read: &dyn std::fmt::Debug) -> std::borrow::Cow<'a, str> {
+    let own = text.get(at.start.saturating_sub(base) as usize..at.end.saturating_sub(base) as usize).unwrap_or(text);
+    if !text.lines().any(|l| l.trim_start().starts_with("for ")) {
+        return own.into();
+    }
+    let (read, mut out) = (format!("{read:?}"), String::from(own));
+    out.push('\n');
+    // (Without its places: they move when a line above is changed.)
+    let mut rest = read.as_str();
+    while let Some(k) = rest.find("Span {") {
+        out.push_str(&rest[..k]);
+        rest = rest[k..].find('}').map_or("", |e| &rest[k + e + 1..]);
+    }
+    out.push_str(rest);
+    out.into()
+}
+
 /// The key of all the design's text: its own and that of the files it uses and includes.
 pub(crate) fn text_key(src: &str, sources: &crate::files::Sources) -> Key {
     let mut h = Fp::new("text");

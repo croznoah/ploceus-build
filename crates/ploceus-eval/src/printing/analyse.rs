@@ -98,6 +98,10 @@ pub struct Prepared {
     round: Vec<Option<(Vec3, Vec3, f64)>>,
     /// Each B-rep face's exact surface, where its normal is worked out exactly.
     exact: Vec<Option<Exact>>,
+    /// The surfaces of the other curved faces (tori, sweeps, lofts), and the normals found on
+    /// them so far, by triangle: looked up only where a flat triangle seems to overhang.
+    curved: Vec<Option<Surface>>,
+    on_curved: Vec<std::sync::OnceLock<Option<Vec3>>>,
     /// Which B-rep faces are flat.
     flat: Vec<bool>,
 }
@@ -175,7 +179,27 @@ impl Prepared {
                 _ => None,
             })
             .collect();
-        Prepared { mesh, across, nbrs, vtris, names, round, exact, flat }
+        let curved: Vec<Option<Surface>> = (0..body.faces.len())
+            .map(|i| Some(body.surface_of(ploceus_kernel::FaceId(i as u32))).filter(|s| matches!(s, Surface::Torus { .. } | Surface::Spline(_))).cloned())
+            .collect();
+        let on_curved = if curved.iter().any(Option::is_some) { vec![std::sync::OnceLock::new(); mesh.triangles.len()] } else { Vec::new() };
+        Prepared { mesh, across, nbrs, vtris, names, round, exact, curved, on_curved, flat }
+    }
+
+    /// The surface's own normal under the middle of triangle `i` of a torus, sweep or loft
+    /// (model coordinates). A narrow band round a bend leans up to 30 degrees off in its flat
+    /// triangles: a 45 degree edge there is no overhang.
+    fn normal_on_curved(&self, i: usize, approx: Vec3) -> Option<Vec3> {
+        let s = self.curved.get(self.mesh.tri_face[i].ix())?.as_ref()?;
+        let n = (*self.on_curved.get(i)?.get_or_init(|| {
+            let t = self.mesh.triangles[i];
+            let mid = t.iter().fold(Vec3::ZERO, |s, &v| s + self.mesh.positions[v as usize]) / 3.0;
+            let uv = s.project(mid);
+            s.normal(uv.x, uv.y).try_normalized()
+        }))?;
+        // (Far from its triangle: the projection landed on another stretch of the surface.)
+        let n = if n.dot(approx) < 0.0 { -n } else { n };
+        (n.dot(approx) > 0.7).then_some(n)
     }
 
     fn name(&self, tri: usize) -> &str {
@@ -205,25 +229,45 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
     a.size = [r6(hi.x - lo.x), r6(hi.y - lo.y), r6(hi.z - lo.z)];
     let bed = lo.z;
     let n_tri = m.triangles.len();
+    let limit = -(OVERHANG_DEG.to_radians().dsin()) - 1e-4;
     let mut normal = Vec::with_capacity(n_tri);
     let mut area = Vec::with_capacity(n_tri);
     let inv = rot.inverse();
-    for (i, t) in m.triangles.iter().enumerate() {
+    let mut flats = Vec::with_capacity(n_tri);
+    for t in &m.triangles {
         let [x, y, z] = t.map(|i| q[i as usize]);
         let c = (y - x).cross(z - x);
         let l = c.length();
         area.push(l / 2.0);
-        let flat = if l > 1e-15 { c / l } else { Vec3::ZERO };
+        flats.push(if l > 1e-15 { c / l } else { Vec3::ZERO });
+    }
+    // Whether the surface under a flat triangle may lean less than the limit though the triangle
+    // leans more: it is off by no more than the triangle and those beside it differ.
+    let limit_deg = OVERHANG_DEG.to_radians();
+    let unsure = |i: usize| {
+        let n = flats[i];
+        let bend = p.across[i].iter().map(|&j| if j == NONE { 1.0 } else { n.dot(flats[j as usize]).clamp(-1.0, 1.0).dacos() }).fold(0.0, f64::max);
+        (-n.z).clamp(-1.0, 1.0).dasin() - bend.max(0.02) < limit_deg
+    };
+    for (i, t) in m.triangles.iter().enumerate() {
+        let flat = flats[i];
         // On a round face, the exact normal at the triangle's middle.
         let exact = p.exact.get(m.tri_face[i].ix()).copied().flatten().and_then(|e| {
             let mid = t.iter().fold(Vec3::ZERO, |s, &v| s + m.positions[v as usize]) / 3.0;
             e.normal(mid, inv.apply(flat)).map(|n| rot.apply(n))
         });
+        let exact = exact.or_else(|| if flat.z < limit && unsure(i) { p.normal_on_curved(i, inv.apply(flat)).map(|n| rot.apply(n)) } else { None });
         normal.push(exact.unwrap_or(flat));
     }
     a.area = area.iter().sum();
-    let limit = -(OVERHANG_DEG.to_radians().dsin()) - 1e-4;
     let level = |n: Vec3| n.z < -0.9995;
+    // A round side that dips a hair below a flat foot is pressed level with it.
+    let foot = (0..n_tri)
+        .filter(|&i| level(normal[i]))
+        .map(|i| (m.triangles[i].iter().map(|&v| q[v as usize].z).fold(f64::MIN, f64::max), area[i]))
+        .filter(|&(z, _)| z < bed + 0.06)
+        .fold((bed, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    let bed = if foot.1 > 10.0 { foot.0.max(bed) } else { bed };
     let first_layer = bed + 0.5 * s.layer.max(0.05);
     let mut kind = vec![0u8; n_tri]; // 0 nothing, 1 bed, 2 overhang (sloped or curved), 3 level underside
     for i in 0..n_tri {
@@ -276,6 +320,8 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
     };
     // A ledge a line or two wide prints out over the edge.
     let two_lines = (2.0 * s.nozzle).max(0.5) + 1e-6;
+    // A shoulder of three or four sags a little and holds (a bearing's stop, a thread's ridge).
+    let few_lines = (4.0 * s.nozzle).max(1.0) + 1e-6;
     // Level undersides: regions of touching level triangles at one height.
     let mut seen = vec![false; n_tri];
     let mut on_region = vec![false; m.positions.len()];
@@ -302,7 +348,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         let mut anchored: Vec<(Vec3, Vec3)> = Vec::new();
         // The features of the walls under its held edges, by length.
         let mut walls: HashMap<&str, f64> = HashMap::new();
-        let mut free = 0usize;
+        let mut free: Vec<(Vec3, Vec3)> = Vec::new();
         for &i in &region {
             let t = m.triangles[i];
             on_region[t[0] as usize] = true;
@@ -324,11 +370,10 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                     let feat = p.name(j as usize).split(['.', '[']).next().unwrap_or("");
                     *walls.entry(feat).or_default() += (q[va as usize] - q[vb as usize]).length();
                 } else {
-                    free += 1;
+                    free.push((q[va as usize], q[vb as usize]));
                 }
             }
         }
-        let _ = free;
         let ar: f64 = region.iter().map(|&i| area[i]).sum();
         // Named after its largest face.
         let mut by: HashMap<&str, f64> = HashMap::new();
@@ -356,18 +401,39 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
         } else {
             None
         };
-        match other {
-            Some(t) if t <= 4.0 * r + 1.0 => {
-                let span = r + t;
-                if span > s.max_bridge {
+        // Else the way a slicer finds to lay its lines from wall to wall: one direction for the
+        // whole face, every line of it ending on a wall both ways (walls not quite facing each
+        // other, or not square to the middle).
+        let across = if other.is_none_or(|t| t > 4.0 * r + 1.0) && r > two_lines {
+            let far: Vec<Vec3> = samples.iter().copied().filter(|&pt| near(pt) > two_lines).collect();
+            let reach = |pt: Vec3, u: Vec3| {
+                let hit = |segs: &[(Vec3, Vec3)]| segs.iter().filter_map(|&(x, y)| ray_seg(pt, u, x, y)).fold(f64::INFINITY, f64::min);
+                let wall = hit(&anchored);
+                (wall.is_finite() && wall <= hit(&free) + 1e-6).then_some(wall)
+            };
+            (0..36)
+                .filter_map(|k| {
+                    let (s, c) = (k as f64 * 5.0).to_radians().dsin_cos();
+                    let u = v3(c, s, 0.0);
+                    far.iter().map(|&pt| Some(reach(pt, u)? + reach(pt, -u)?)).try_fold(0.0f64, |m, x| Some(m.max(x?)))
+                })
+                .reduce(f64::min)
+        } else {
+            None
+        };
+        match other.filter(|t| *t <= 4.0 * r + 1.0).map(|t| r + t).or(across) {
+            Some(span) => {
+                let over = span > s.max_bridge;
+                let b = Issue { face, kind: Kind::Bridge { span: r1(span) }, area: if over { ar } else { 0.0 }, lo: blo, hi: bhi, height, wall: None };
+                if over {
                     a.support += ar;
-                    a.issues.push(Issue { face, kind: Kind::Bridge { span: r1(span) }, area: ar, lo: blo, hi: bhi, height, wall: None });
+                    a.issues.push(b);
                 } else {
-                    a.bridges.push(Issue { face, kind: Kind::Bridge { span: r1(span) }, area: 0.0, lo: blo, hi: bhi, height, wall: None });
+                    a.bridges.push(b);
                 }
             }
             _ => {
-                if r > two_lines {
+                if r > few_lines {
                     a.support += ar;
                     let wall = walls.iter().filter(|w| !w.0.is_empty()).max_by(|x, y| x.1.total_cmp(y.1).then_with(|| y.0.cmp(x.0))).map(|w| w.0.to_string());
                     a.issues.push(Issue { face, kind: Kind::Ledge { reach: r1(r) }, area: ar, lo: blo, hi: bhi, height, wall });
@@ -396,7 +462,14 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
             .flat_map(|&i| (0..3).map(move |e| (i, e)))
             .filter_map(|(i, e)| {
                 let (a, b, j) = (q[m.triangles[i][e] as usize], q[m.triangles[i][(e + 1) % 3] as usize], p.across[i][e]);
-                if j == NONE || m.tri_face[j as usize] == m.tri_face[i] || normal[j as usize].z.abs() > 0.5 {
+                if j == NONE || m.tri_face[j as usize] == m.tri_face[i] {
+                    return None;
+                }
+                // Beside a face lying on the bed (a peg's flat): the bed is the wall.
+                if m.triangles[j as usize].iter().all(|&v| q[v as usize].z < bed + 1e-3) {
+                    return Some((a, b));
+                }
+                if normal[j as usize].z.abs() > 0.5 {
                     return None;
                 }
                 // The wall runs on down from the edge, across it (not up, as a fin's own sides do).
@@ -405,7 +478,7 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
                 ((c - along * c.dot(along)).z < 0.0).then_some((a, b))
             })
             .collect();
-        if !walls.is_empty() && tris.iter().flat_map(|&i| m.triangles[i]).all(|v| walls.iter().any(|&(a, b)| seg_dist(q[v as usize], a, b) <= two_lines)) {
+        if !walls.is_empty() && tris.iter().flat_map(|&i| m.triangles[i]).all(|v| walls.iter().any(|&(a, b)| seg_dist(q[v as usize], a, b) <= few_lines)) {
             continue;
         }
         let (blo, bhi) = model_box(&tris);
@@ -430,6 +503,12 @@ pub fn analyse(p: &Prepared, side: &str, s: &Settings) -> Analysis {
             }
         }
         let deg = tris.iter().map(|&i| (-normal[i].z).clamp(-1.0, 1.0).dasin().to_degrees()).fold(0.0, f64::max);
+        // A few degrees past 45 prints, and so does a slope a few lines wide in all (a round at
+        // the foot of a wall, a thread's flank).
+        let (z0, z1) = tris.iter().flat_map(|&i| m.triangles[i]).map(|v| q[v as usize].z).fold((f64::MAX, f64::MIN), |a, z| (a.0.min(z), a.1.max(z)));
+        if deg <= OVERHANG_DEG + 5.0 || (z1 - z0) * deg.min(89.9).to_radians().dtan() <= few_lines {
+            continue;
+        }
         a.support += ar;
         a.issues.push(Issue { face, kind: Kind::Overhang { deg: deg.round() }, area: ar, lo: blo, hi: bhi, height, wall: None });
     }

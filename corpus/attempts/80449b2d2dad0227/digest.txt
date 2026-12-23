@@ -1,0 +1,132 @@
+2-name: ploceus-params
+3:description: Ploceus file structure - design line, param with ranges, let, units (lengths to stresses, temperatures, times), arithmetic, size() and corners(), check and require, materials and their properties, the printer, variants, loads and supports, and designs with several parts. Load when writing a new design file or adding parameters, checks, a printer, variants or loads.
+4----
+5-
+6-# File structure
+7-
+8-```
+9-design name "one-line description"        // optional, first
+10-
+11-param height = 18 in 10..40                // adjustable value; range is checked on every build
+12-param width  = 60mm                        // a range is optional
+13-param angle  = 30deg
+14-let outer = size(width + 2*wall, 40)       // derived value; cannot be changed directly
+15-let holes = corners(width - 8, 32)
+--
+58-
+59:Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loads, `variant`, `check`/`require`. `//` starts a comment.
+60-
+61-## Values
+62-
+63-- Numbers: `40`, `2.5`, `-3`. A bare number takes the unit the digest prints for what it is compared with or added to: mm for a length, degrees for an angle, g, °C, MPa, N, N·mm, W. Units: lengths `mm cm m inch`, angles `deg rad`, `mm2 cm2 mm3 cm3 ml`, mass `g kg`, force `N kN`, stress `Pa kPa MPa GPa`, time `s min h day year`, temperature `degC` (a difference: `K`), power `W kW`, energy `J`, angular speed `rpm`. Join units with `*` and `/`, no spaces: `N*mm`, `N*m` (torque), `g/cm3`, `m/s`, `m/s2`, `N/mm` (stiffness). Products and quotients carry their units (`20 N / 4 mm2` is 5 MPa) and m
+64-- Materials as values: `material(PETG).yield`, `box.material.softening`, or plain `material` (the printer's): `density`, `E`, `yield`, `poisson`, `softening` (heat-deflection temperature), `glass_transition`, `expansion`, `conductivity`, `specific_heat`. Typical datasheet values, along the layers. `check material.softening - 10 K >= 60 degC`.
+65-- Arithmetic: `+ - * /` and parentheses, e.g. `board_l + 2*wall + 6`.
+66-- Functions: `min(a, b)`, `max(a, b)`, `abs(x)`, `round_down(x)`, `round_up(x)` (to a whole number), `sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)`, `pi`.
+67-- Points from a formula: `[for i in 0..8: [i * 5, 3 * sin(i * 45)]]` is a list with one item for each whole number, **both ends included** (here 9 points). It works wherever a list does, and mixes with written items: `polygon([[0, 0], for i in 0..8: [i * 5, 10 + sin(i * 45)], [40, 0]], h: 4)`, `at [for i in 0..5: {x: i * 8, y: i * i}]`. For a closed outline round a circle stop one short: `spline([for i in 0..23: [20 * cos(i * 15), 20 * sin(i * 15)]], h: 5)`. The ends can be params (`0..n`). To go backwards, subtract: `for i in 0..n: [n - i, 0]`. Use this instead of working coordinates out e
+68-- **The same lines for each number**: `for i in 1..8 { … }` round whole lines writes them once per number (both ends included), at the top level, inside a part and inside `assembly`. A name with the number in brackets is one name for each: `part blade[i] { … }` makes `blade1` to `blade8`, and `blade[3]` names one of them anywhere. In quotes, `"{i}"` is the number:
+69-
+70-```
+71-for i in 1..3 {
+--
+94-
+95:## Variants
+96-
+97:`variant small { width: 40, wall: 1.6 }`: the design with those params changed (values may use the design's: `width: width * 2`). Every build builds and checks each variant with the design; the digest's `variants` block gives each one's sizes, its failed checks and the problems the design itself does not have. A name that is not a param, or a value outside its range, is an error on the variant's line.
+98-
+99-## Loads, supports and strength checks
+100-
+101-```
+102-fixed bracket.screws                         // held: screwed, glued or clamped there (several: a, b)
+103-rests bracket.plate.side(+y)                 // lies against a wall or table, which only pushes back
+104-load 20 N at hook.tip toward -z              // a force at a point or a face's middle
+105-load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
+106-load 2 kg on shelf.top                       // a weight, spread over the face, down
+107-pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
+108-torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
+109-gravity                                      // the made parts' own weight (`gravity toward -y`)
+250:`import("file.step")` reads the solids of a STEP file (AP203, AP214, AP242; millimetres, inches or metres) where the file puts them; `at`, `spin` and `on` move it like any shape. Its faces are `body.face(1)`, `body.face(2)`, …. Use it for reference parts (fits, overlaps, gaps), or `cut` it to make room. Files from SolidWorks, Fusion 360, Onshape and FreeCAD read as they are, assemblies placed 
+78:| E0598 | the part is not a valid solid after that line: faces pass through each other (a helix pitch under its outline's size, a sweep or path folding on itself, a solid wholly inside another), or an open or tangled boundary | follow the fix: make the shape smaller or move it so it does not cross itself; for a broken boundary change a size there a little. A part with E0598 is not exported |
+83:| E0610 | `import(…)`: the file is missing or is not a STEP file | the path is relative to the design; export as STEP (AP214/AP242) |
+84:| E0611 | the STEP file uses something Ploceus cannot read yet (named, with its `#` number) | export the part again as a solid; or model its outline with boxes |
+85:| E0612 | the STEP file has no solids (only surfaces, wires or a mesh) | export a solid body |
+86:| E0613 | a solid in the STEP file is not closed or its edges miss its faces | repair or re-export it in its CAD program |
+87:| W0614 | the STEP file needed mending on the way in: what (gaps joined, faces turned over, splines refitted, domes split) and by how much | nothing if the part measures right; else re-export it as a solid |
+21:The assembly is the file you were asked to work on (`design.weave`; `ploceus split` keeps its name). It is what gets built, opened and exported. A new part goes in a new file under `parts/`, included from `design.weave`.
+96:- `ploceus build design.weave` builds everything; `ploceus build parts/lid.weave` builds the lid with what it includes. `ploceus check`, `render`, `drawing` and `mcp` work the same on either. STEP and 3MF exports have every part.
+67:`cut gyroid(cell: 10, wall: 1, skin: 2)` or `cut lattice(cell: 8, strut: 1.2, skin: 2)` with no `on`: the inside of the part deeper than `skin` becomes the pattern. The modelled part stays solid (views and checks see the outside); the note gives the printed volume and weight, and exported meshes (`--3mf`, `--stl`) carry the core.
+93:How each part prints is a `print:` note: the side on the bed (as modelled, `part box print: -y {`, or `print: auto` to have it picked for least support and a load path along the layers), and the faces that need support, bridges and islands there. With a `printer` block, or `print:` on the part, those are warnings (W0750–W0754) whose fix turns the part or reshapes the face; `check printable(box)
+164:`part board reference { … }` models a bought object (a circuit board, a phone, an SD card, a battery, a shaft) at its real size, where it sits in the assembly. It is drawn in renders as a gray see-through ghost and checked for collisions, but it is not one of the parts you make (`--stl` skips it). Give it what your design must fit around: mounting holes, connectors, buttons. Make a connector a
+ploceus: fine FEA of `can` in case main gave no result (3.2 s)
+ploceus: fine FEA of `can` in case main gave no result (5.8 s)
+watering_can: houseplant watering can, 800 ml with room below the rim
+built in 8947 ms, 2 parts, 1 error, 3 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 can.roots, W0751 rose, W0753 rose, W0754 rose (each with its fix under `problems` at the end)
+
+part can (PETG): 248.3 x 103.448 x 161.094 mm (x -94.5..153.8, y -51.724..51.724, z 0..161.094), 156,617 mm³, 14 faces, keeps 877.3 ml of water standing after a rinse (134.9 mm deep), 2 holes or loops through
+  body     revolve polygon 7 points (3 smooth) at …            +985,917 mm³  [x -51.72..51.72, y -51.72..51.72, z 0..138]
+  spout    loft circle d19 to circle d11 to circle d9.8 (ruled) along path of 2 points (180.54 mm long) at …     +25,007.7 mm³  [x 50.22..153.8, y -8.95..8.95, z 22.68..161.09]
+  handle   sweep ellipse 19x13 along path of 4 points at …     +25,447.4 mm³  [x -94.5..-41.21, y -9.5..9.5, z 8.88..129.81]
+  cavity   revolve polygon 7 points (3 smooth) at …            −867,661 mm³  [x -49.32..49.32, y -49.32..49.32, z 3..138]
+  channel  loft circle d14 to circle d6 (ruled) along path of 2 points (180.54 mm long) at …     −12,004.6 mm³  [x 48.34..152.33, y -6.56..6.56, z 23.6..159.89]
+  roots    fillet                                            FAILED (see problems)
+  rim      fillet 0.9 on 2 edges (1 along `body`, 1 along `cavity`)       −89.4 mm³
+
+part rose (PETG): 37.123 x 36 x 37.44 mm (x 136.685..173.808, y -18..18, z 144.022..181.462), 5,255.6 mm³, 70 faces, 25 holes or loops through
+  cup  revolve polygon 11 points at … along …              +5,320.9 mm³  [x 136.68..173.81, y -18..18, z 144.02..181.46]
+  h0   cylinder d1.4 h5 on cup.top (facing +z tilted 39.2° toward +x), also opens through cup.side(7)         −2.5 mm³  [x 158.3..160.39, y -0.7..0.7, z 168.41..170.54]
+  h1   cylinder d1.4 h5 on cup.top (facing +z tilted 39.2° toward +x) x8, also opens through cup.side(7)        −19.7 mm³  [x 152.96..165.73, y -7.58..7.58, z 164.07..174.88]
+  h2   cylinder d1.4 h5 on cup.top (facing +z tilted 39.2° toward +x) x16, also opens through cup.side(9), cup.side(7)        −43.1 mm³  [x 145.6..170.94, y -14.3..14.3, z 157.19..179.13]
+
+checks
+  pass  safety_factor(can) >= 2  (safety_factor(can) is 260 by hand formulas, in case main (the section through (-0.9, 0, 11.8) (99.8 x 99.9 mm, 961 mm²) carries all the load past it to the supports: 0.116 MPa at (-51.8, -0.2, 11.8) by beam bending, so its peak stress is at least that (safety factor at most 260); the 46.8 mm wall pushed at (-81.5, 0, 64.5) bends there to about 0.0177 MPa, as a plate); corners can take a few times off that, still inside the limit [it is not a clean beam, plate or pressure vessel (30.2 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)); and FEA did not run: FEA of `can` did not finish within its budget (5 s: meshing failed: ran out of time refining the surface); check it without `fine: true` first, or round that edge with a larger radius])  [C0303]
+  pass  single_solid(can)  [C0101]
+  pass  min_wall(can) >= 1.6  (min_wall(can) is 1.996 mm, between `spout.side` and `channel.side` near (147.7, -4, 153.8))  [C0201]
+  pass  water_held(can) >= 800 ml  (water_held(can) is 877317 mm³ (877.3 ml), up to 134.9 mm deep, within x -48.7..137.5, y -49.3..48.5, z 3..137.9)  [C0211]
+  pass  top(can.spout) >= height + 15  (top(can.spout) is 161.094 mm)  [C0207]
+  pass  single_solid(rose)  [C0101]
+  pass  min_wall(rose) >= 1.5  (min_wall(rose) is 1.6 mm, between `cup.top` and `cup.side(7)` near (151.4, -10.7, 176))  [C0201]
+  pass  fits_bed(can, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `rose` slide along (0.63, 0, 0.78), 0..40 mm: moves freely, hits nothing; nothing stops it at 40 mm: it slides on past it, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not); stopped at 0 mm (`rose` meets `can`)
+note[N0202] bill of materials: make can (198.9 g PETG, 156.6 cm³), rose (6.7 g PETG, 5.3 cm³)
+note[N0110] gaps between parts: `can` to `rose` 0.1 mm at the closest, near (144.9, 2.7, 158.5)
+note[N0604] print: `can` lies on its -z side (`print: -z`): 248.3 x 103.4 x 161.1 mm, 6352.4 mm² on the bed; needs support under 1 face (4.9 mm²): `handle.side` overhangs at 48 deg from upright (45 prints), 4.9 mm² at [x -88.3..-79.2, y -4.8..3.9, z 48.1..72.8]; the load path from `can.body.bottom` to `can.spout.top` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0604] print: `rose` lies on its -y side (picked by `print: auto`; as modelled it would need 1297.9 mm² of support): 37.1 x 37.4 x 36 mm, 8.9 mm² on the bed; needs support under 4 faces (373.1 mm²): `cup.side(2)` overhangs at 86 deg from upright (45 prints), 157.8 mm² at [x 137.9..155.5, y -7.4..-4.6, z 145.8..162.2]; `cup.side(11)` overhangs at 84 deg from upright (45 prints), 100.9 mm² at [x 139.4..152.8, y 3.4..5.5, z 146.2..160.3]; `cup.side(4)` overhangs at 83 deg from upright (45 prints), 89.3 mm² at [x 147.7..169.9, y -18..-12.5, z 159.3..178.3]; and 1 more
+note[N0602] material: `can` PETG 198.9 g solid, about 135.7 g printed, 44.42 m of filament; `rose` PETG 6.7 g solid, about 6.5 g printed, 2.14 m of filament; in all PETG 142.3 g, 46.57 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `can`; plate 2: `rose`); export writes one 3MF per plate
+note[N0600] structural: `can` case main: not a clean beam, plate or pressure vessel (30.2 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (-0.9, 0, 11.8) (99.8 x 99.9 mm, 961 mm²) carries all the load past it to the supports: 0.116 MPa at (-51.8, -0.2, 11.8) by beam bending, so its peak stress is at least that (safety factor at most 260); FEA runs when a check reads it (`check stress(can) <= can.material.yield / 2`); PETG printed on its -z side (`print: -z`); solid plastic (100% infill): sparse infill is weaker than this
+note[N0600] structural: `can` case knock: not a clean beam, plate or pressure vessel (30.2 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (92.9, 0, 87.9) (14.6 x 14.7 mm, 90.3 mm²) carries all the load past it to the supports: 2.44 MPa at (98.3, -0.3, 82.8) by beam bending, so its peak stress is at least that (safety factor at most 13.1); FEA runs when a check reads it (`check stress(can) <= can.material.yield / 2`); PETG printed on its -z side (`print: -z`); solid plastic (100% infill): sparse infill is weaker than this
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 25 N toward +z
+    force 25 N at (-81.5, 0, 64.5) toward +z on `can`
+    fixed can.body.bottom on `can` (6,361.7 mm², 1 face, facing -z)
+  case knock: 1 load, 1 support; the loads add up to 10 N toward -z
+    force 10 N over can.spout.top (47.2 mm², 1 face) toward -z on `can`
+    fixed can.body.bottom on `can` (6,361.7 mm², 1 face, facing -z)
+
+problems
+error[E0520] can.roots: could not rebuild face roots.tool1: open boundary at (50.322, 0, 49.365)
+  --> t.weave:34:3
+   |  roots = fillet edges(handle, body), edges(spout, body) 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union in fillet, build-subfaces (rebuild-face): roots.tool1 (cone); pieces 3; at (50.322, 0, 49.365)
+warning[W0751] rose: `rose` lying on its -y side needs support under 348 mm²: `cup.side(2)` overhangs at 86 deg from upright (45 prints), 157.8 mm² at [x 137.9..155.5, y -7.4..-4.6, z 145.8..162.2]; `cup.side(11)` overhangs at 84 deg from upright (45 prints), 100.9 mm² at [x 139.4..152.8, y 3.4..5.5, z 146.2..160.3]; `cup.side(4)` overhangs at 83 deg from upright (45 prints), 89.3 mm² at [x 147.7..169.9, y -18..-12.5, z 159.3..178.3]
+  --> t.weave:43:6
+   |  part rose material PETG print: auto color "#d9a441" {
+   |       ^^^^
+   = fix: it lies on a round: cut a flat across its -y side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed
+warning[W0753] rose: `rose` lying on its -y side has round holes lying level that are too big to bridge: `cup.side(8)` a d32 hole lying level: its top arc sags past 10 mm, 25.1 mm² at [x 149.4..167.6, y 11.3..16, z 160.9..176]
+  --> t.weave:43:6
+   |  part rose material PETG print: auto color "#d9a441" {
+   |       ^^^^
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0754] rose: `rose` lying on its -y side stands 36 mm tall on 13.9 mm² of bed: too small a foot to stay stuck down
+  --> t.weave:43:6
+   |  part rose material PETG print: auto color "#d9a441" {
+   |       ^^^^
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+end: 1 error, 3 warnings; 8 checks pass; first error[E0520] can.roots; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `can` in case main gave no result (3.8 s)
+ploceus: fine FEA of `can` in case main gave no result (3.6 s)

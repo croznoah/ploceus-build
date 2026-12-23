@@ -1,0 +1,49 @@
+ploceus: fine FEA of `hook` in case dropped_in took 3.7 s (44,576 tetrahedra)
+ploceus: fine FEA of `hook` in case dropped_in took 3.5 s (44,576 tetrahedra)
+
+checks
+  FAIL  safety_factor(hook) >= 3  (safety_factor(hook) is 0.408 (against PETG yield 44.9 MPa in the peak's direction; peak 110 MPa at (0.3, -9, 20.6)) in case dropped_in [FEA: 44,576 quadratic tets, 3181 ms; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse infill is weaker than this; fix: make `hook` about 2.72× deeper in the direction it bends near (0.3, -9, 20.6) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  deflection(hook) <= 2 mm  (deflection(hook) is 19.9 mm at (21, -121.2, -48.5) in case dropped_in [FEA: 44,576 quadratic tets, 3181 ms; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse infill is weaker than this; fix: make `hook` about 2.16× deeper in the direction it bends near (21, -121.2, -48.5) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0301]
+  pass  gap(pedal, hook) >= 0.2  (gap(pedal, hook) is 0.288 mm)  [C0202]
+  pass  single_solid(hook)  [C0101]
+  FAIL  min_wall(hook) >= 6  (min_wall(hook) is 0.006 mm, between `body.round(5)` and `slot.side(1)` near (-7, -114.9, -36.6))  [C0201]
+note[N0590] accepted W0751 `hook` ("small support under the upper horn only, open at the front and easy to pull out; printing on the side keeps the layers … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case hanging: 0 loads, 1 support
+    fixed hook.screws on `hook` (501.8 mm², 4 faces, facing -y)
+  case dropped_in: 1 load, 1 support; the loads add up to 400 N toward -z
+    force 400 N at (0, -102.2, -33.9) toward -z on `hook`
+    fixed hook.screws on `hook` (501.8 mm², 4 faces, facing -y)
+  case tugged: 1 load, 1 support; the loads add up to 150 N toward -y
+    force 150 N at (33, -117, -30.8) toward -y on `hook`
+    fixed hook.screws on `hook` (501.8 mm², 4 faces, facing -y)
+  case knocked: 1 load, 1 support; the loads add up to 100 N toward +x
+    force 100 N at (21, -121.7, -32.5) toward +x on `hook`
+    fixed hook.screws on `hook` (501.8 mm², 4 faces, facing -y)
+
+problems
+error[E0641] `hook.body.side(back)`: `hook.body` has no face `side(back)` left in the finished part (a later feature removed it) (`hook.body.side(back)` faces +y)
+  --> design.weave:43:7
+   |  rests hook.body.side(back)
+   |        ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: hook.body.bottom, hook.body.round(1), hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.body.round(7), hook.body.round(8), hook.body.round(9), hook.body.side(1), hook.body.side(2), hook.body.side(3), hook.body.side(4), hook.body.side(5), hook.body.side(6), hook.body.side(7), hook.body.side(8), hook.body.side(9), hook.body.top
+error[E0641] `hook.body.side(tray)`: `hook.body` has no face `side(tray)` left in the finished part (a later feature removed it) (`hook.body.side(tray)` faces +z tilted 20° toward -y)
+  --> design.weave:46:17
+   |  load 130 N on hook.body.side(tray)
+   |                ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: hook.body.bottom, hook.body.round(1), hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.body.round(7), hook.body.round(8), hook.body.round(9), hook.body.side(1), hook.body.side(2), hook.body.side(3), hook.body.side(4), hook.body.side(5), hook.body.side(6), hook.body.side(7), hook.body.side(8), hook.body.side(9), hook.body.top
+error[E0641] `hook.body.side(horn)`: `hook.body` has no face `side(horn)` left in the finished part (a later feature removed it) (`hook.body.side(horn)` faces +y tilted 20° toward +z)
+  --> design.weave:47:16
+   |  load 60 N on hook.body.side(horn) toward -y
+   |               ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: hook.body.bottom, hook.body.round(1), hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.body.round(7), hook.body.round(8), hook.body.round(9), hook.body.side(1), hook.body.side(2), hook.body.side(3), hook.body.side(4), hook.body.side(5), hook.body.side(6), hook.body.side(7), hook.body.side(8), hook.body.side(9), hook.body.top
+warning[W0577] `hook` and `pedal` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -45..45, y -127.99..-10.98, z -115..16.23). `pedal` cannot be put in place or taken out as modelled. Moved up it stops after 8.72 mm: `pedal.arm` against `hook.slot`, `hook.body` within [x -17..17, y -114.93..-105.74, z -58.79..-36.43]. Moved toward +x it stops after 8.72 mm: `pedal.arm`, `pedal.body` against `hook.body` within [x 21..25.72, y -127.98..-109.77, z -56.46..-24.41].
+  --> design.weave:31:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+warning[W0530] `hook` has a wall 0.01 mm thick between `body.round(5)` and `slot.side(1)` near (-7, -114.9, -36.6) (38 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:31:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+summarised: the full digest is 10248 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 2 warnings; 3 of 5 checks FAILED; first error[E0641] hook.body.side(back); fix: its faces are: hook.body.bottom, hook.body.round(1), hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.bo…; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 61 ms)

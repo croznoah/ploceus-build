@@ -105,6 +105,7 @@ impl Ev {
             unit_built: self.unit_built.clone(),
             sim_checks: Vec::new(),
             sim_variant: self.sim_variant,
+            mounted: self.mounted,
             endless: self.endless.clone(),
             held_loads: self.held_loads.clone(),
             screwed: self.screwed.clone(),
@@ -144,7 +145,7 @@ impl Ahead {
             return;
         }
         let later = values_after(items, at);
-        let written = |sp: ploceus_lang::Span| text.0.get(sp.start.saturating_sub(text.1) as usize..sp.end.saturating_sub(text.1) as usize).unwrap_or(text.0);
+        let written = |f: &ploceus_lang::ast::Feature| crate::cache::written(text.0, text.1, f.span, f);
         let todo: Vec<(usize, &Part)> = items
             .iter()
             .enumerate()
@@ -152,7 +153,7 @@ impl Ahead {
             .filter(|(i, _)| !self.done.contains(i))
             .filter_map(|(i, x)| if let Item::Part(p) = x { Some((i, p)) } else { None })
             // (Its own name is not built yet.)
-            .filter(|(_, p)| p.features.iter().all(|f| ready(ev, &written(f.span).replace(&format!("{}.", p.name.name), " "), &later)))
+            .filter(|(_, p)| p.features.iter().all(|f| ready(ev, &written(f).replace(&format!("{}.", p.name.name), " "), &later)))
             .collect();
         if todo.len() < 2 || todo[0].0 != at {
             return;
@@ -199,23 +200,23 @@ impl Ahead {
             return;
         }
         let later = values_after(items, at);
-        let written = |sp: ploceus_lang::Span| text.0.get(sp.start.saturating_sub(text.1) as usize..sp.end.saturating_sub(text.1) as usize).unwrap_or(text.0);
+        let written = |e: &ploceus_lang::ast::Expr| crate::cache::written(text.0, text.1, e.span, e);
         let todo: Vec<(usize, &ploceus_lang::ast::Expr)> = items
             .iter()
             .enumerate()
             .skip(at)
             .filter(|(i, _)| !self.done.contains(i))
             .filter_map(|(i, x)| if let Item::Check { expr, .. } | Item::Require { expr, .. } = x { Some((i, expr)) } else { None })
-            .filter(|(_, e)| ready(ev, written(e.span), &later))
+            .filter(|(_, e)| ready(ev, &written(e), &later))
             .collect();
         self.done.extend(todo.iter().map(|t| t.0));
         // (Those the cache has are quickly said; threads are for the rest.)
-        let todo: Vec<&ploceus_lang::ast::Expr> = todo.into_iter().map(|t| t.1).filter(|e| !ev.check_known(e, written(e.span))).collect();
+        let todo: Vec<&ploceus_lang::ast::Expr> = todo.into_iter().map(|t| t.1).filter(|e| !ev.check_known(e, &written(e))).collect();
         if todo.len() < 2 {
             return;
         }
         each(&todo, |e| {
-            ev.copy().check_kept(e, written(e.span));
+            ev.copy().check_kept(e, &written(e));
         });
     }
 }

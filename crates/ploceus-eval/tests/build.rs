@@ -820,12 +820,11 @@ fn empty_hollows_are_listed() {
     let src = "part holder {\n  body = box(90, 20, h: 35)\n  slot = cut box(80, 5, depth: 30) on body.top\n}\n";
     let m = evaluate(src);
     let r = ploceus_eval::digest(&m, src, "t.weave");
-    // Open to the top, it is a place to put something: a warning until something is modelled in it.
-    assert!(r.contains("W0546") && r.contains("`holder.slot` (80 x 5 x 30 mm)"), "{r}");
+    assert!(r.contains("note[N0101] hollows open to the top with nothing modelled in them") && r.contains("`holder.slot` 80 x 5 x 30 mm"), "{r}");
     let with = format!("{src}part card reference {{\n  c = box(78, 1, h: 50) on holder.slot.floor\n}}\n");
     let m = evaluate(&with);
     let r = ploceus_eval::digest(&m, &with, "t.weave");
-    assert!(!r.contains("hollows with nothing") && !r.contains("W0546"), "{r}");
+    assert!(!r.contains("N0101"), "{r}");
 }
 
 /// A counterbore or countersink deeper than the plate leaves the screw head nothing to sit on.

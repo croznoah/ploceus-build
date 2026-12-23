@@ -1,0 +1,6 @@
+error[E0110] `load` does not go in a load line
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+end: 2 errors, 0 warnings; first error[E0110] load; fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10…; all of them, with fixes, under
+error[E0110] `load` does not go in a load line
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+end: 2 errors, 0 warnings; first error[E0110] load; fix: a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10…; all of them, with fixes, under

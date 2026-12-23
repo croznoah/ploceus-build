@@ -1,0 +1,58 @@
+design bike_pedal_hook "Wall hook that carries a bike by one pedal, wheels leaning on the wall"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(250, 250, 250), material: PETG }
+
+param width    = 90 in 80..120 "Along the wall"
+param tray_l   = 106 in 90..125 "Wall plate to lip: widest pedal (along its axle) + 6"
+param lean     = 20 in 12..26 "Tray slope = how far the bike leans off the wall, degrees"
+param lip_h    = 18 in 14..24 "Lip that stops the pedal sliding off"
+param lip_t    = 7 in 5..9 "Must fit between pedal body and crank arm"
+param axle_gap = 34 in 26..40 "Notch for the pedal axle"
+param plate_t  = 10 in 8..14 "Wall plate"
+param tray_t   = 9 in 7..14 "Tray floor"
+param strut_t  = 9 in 7..14 "Diagonal strut"
+param floor_z  = 128 in 110..150 "Tray floor at the wall, above the hook's bottom"
+param screw_1  = 44 in 40..60 "Lower screw above the tray floor"
+param screw_gap = 38 in 30..60 "Between the two screws"
+
+let s = sin(lean * 1 deg)
+let c = cos(lean * 1 deg)
+let t = s / c
+let u2 = tray_l + lip_t
+let top_z = floor_z + screw_1 + screw_gap + 14
+// front lower corner of the tray, measured out from the plate and up from the bottom
+let fw = u2*c - tray_t*s
+let fz = floor_z - u2*s - tray_t*c
+let st = strut_t * sqrt(fw*fw + fz*fz) / fw
+let iw = (floor_z - tray_t/c - st) / (fz/fw + t)
+
+part hook material PETG print: -x color "#e8823a" {
+  // Seen from the right: (y, z), wall at y = 0. One outline, so the layers run along the load.
+  body = polygon([0, 0], [0, top_z, 3], [-plate_t, top_z, 4], [-plate_t, floor_z, 6], [-plate_t - tray_l*c, floor_z - tray_l*s, 4], [-plate_t - tray_l*c - lip_h*s, floor_z - tray_l*s + lip_h*c, 2.5], [-plate_t - u2*c - lip_h*s, floor_z - u2*s + lip_h*c, 2.5], [-plate_t - fw, fz, 5], [-plate_t, 0, 6], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  window = cut polygon([-plate_t, floor_z - tray_t/c, 8], [-plate_t - iw, st + iw*fz/fw, 5], [-plate_t, st, 8], h: width + 2) at {x: -width/2 - 1, y: 0, z: 0} along +x
+  notch  = cut polygon([-axle_gap/2, 0], [axle_gap/2, 0], [axle_gap/2 + lip_h + 6, -lip_h - 6], [-axle_gap/2 - lip_h - 6, -lip_h - 6], h: lip_t + 6) at {x: 0, y: -plate_t - (tray_l - 1)*c, z: floor_z - (tray_l - 1)*s} along -y tilt lean toward -z
+  screws = cut hole(d: 6.5, csk: 13) on body.side(-y) at [{x: 0, z: floor_z + screw_1}, {x: 0, z: floor_z + screw_1 + screw_gap}] through
+  ease   = chamfer body.top.edges, body.bottom.edges 1
+}
+
+// 100 x 95 x 26 mm flat pedal with its crank up, at rest against the lip
+let px = -plate_t - (tray_l - 95.6)*c
+let pz = floor_z - (tray_l - 95.6)*s + 0.4
+part pedal reference color "#555555" {
+  slab  = polygon([0, 0], [-95*c, -95*s, 5], [-95*c - 26*s, -95*s + 26*c], [-26*s, 26*c], h: 100) at {x: -50, y: px, z: pz} along +x
+  axle  = add polygon([-94*c - 6*s, -94*s + 6*c], [-108*c - 6*s, -108*s + 6*c], [-108*c - 20*s, -108*s + 20*c], [-94*c - 20*s, -94*s + 20*c], h: 14) at {x: -7, y: px, z: pz} along +x
+  crank = add polygon([-107*c - 27*s, -107*s + 27*c], [-120*c - 27*s, -120*s + 27*c], [-120*c + 170*s, -120*s - 170*c], [-107*c + 170*s, -107*s - 170*c], h: 28) at {x: -14, y: px, z: pz} along +x
+}
+
+hardware 6x80 wood screw x2 at hook.screws "into the stud"
+
+// 13 kg bike x 2 for bumps and being dropped in; outward pull = lean of the bike
+fixed hook.screws
+load 26 kg on hook.body.side(4)
+loadcase lip_pull { load 130 N toward -y on hook.body.side(5) }
+loadcase knock { load 26 kg on hook.body.side(4); load 80 N toward +x on hook.body.side(5) }
+check safety_factor(hook) >= 3
+check deflection(hook) <= 1 mm
+check single_solid(hook)
+check min_wall(hook) >= 4
+check gap(hook, pedal) >= 0.1

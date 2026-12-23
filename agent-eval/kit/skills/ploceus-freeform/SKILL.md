@@ -8,6 +8,7 @@ description: Free-form shapes in Ploceus - `sweep(outline, along: path)` for han
 Sweeps and lofts take flat outlines. Any flat shape written without a height is one:
 
 - `circle(d: 6)` (a round outline; `circle(6, d: 40)` with a count is still 6 points on a circle)
+- `ellipse(30, 22)`, an oval; `ellipse(30, 22, flat: 4)` with its lowest 4 mm cut off level (a grip that lies on the bed while it prints). Three or more in a `loft` make a handle that swells and tapers: `loft(ellipse(20, 14), ellipse(30, 22), ellipse(26, 18), ellipse(12, 10), at: [0, 40, 90, 110])`
 - `rect(10, 4)`, `rect(10, 4, r: 1)` (rounded corners)
 - `slot(20, 6)`, `hex(af: 10)`, `polygon([0, 0], [8, 0], [0, 5])`, `box(10, 4)`
 - `spline([0, 0], [30, -4], [42, 12], [25, 30], [5, 22])`: a smooth closed outline through the points (3 or more, in order round it; it must not cross itself).
@@ -24,7 +25,7 @@ Paths:
 - `path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6)`: straight runs with every corner rounded at radius 6 (exact arcs). `[x, y, z, r]` gives one corner its own radius. Corners must be rounded, and each radius must be larger than the outline's reach from its middle.
 - `spline([0, 0, 0], [10, 5, 10], [25, 0, 18])`: a smooth path through 3D points (all points [x, y, z]).
 - `arc(r: 20, angle: 90)`: a quarter circle, leaving the face straight out and bending toward +x.
-- `helix(d: 16, pitch: 5, turns: 4)`: a spring round the feature's axis (start at +x, right hand).
+- `helix(d: 16, pitch: 5, turns: 4)`: a spring round the feature's axis (start at +x, right hand). The outline's +x points away from the axis and its +y **down** the axis: a rib that leans up is drawn leaning down.
 
 ```
 part mug {

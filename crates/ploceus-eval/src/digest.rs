@@ -20,7 +20,11 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         m.elapsed_ms,
         m.parts.len(),
         plural(m.parts.len()),
-        if m.accepted.is_empty() { String::new() } else { format!(" ({} accepted)", m.accepted.len()) }
+        // (What a `soft` part is pressed is listed with them, but nobody accepted it.)
+        match m.accepted.iter().filter(|a| !a.reason.ends_with(" is soft")).count() {
+            0 => String::new(),
+            n => format!(" ({n} accepted)"),
+        }
     );
     // Whether the design does what its checks ask, in the line read first.
     let failed = m.checks.iter().filter(|c| c.pass == Some(false)).count();
@@ -62,12 +66,10 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         seen.truncate(6);
         o += &format!("problems: {}{more} (each with its fix under `problems` at the end)\n", seen.join(", "));
     }
-    // What the counts do not cover, where it cannot be missed: a hollow made to hold something
-    // with nothing modelled in it was never tested.
-    if let Some(h) = m.notes.iter().find_map(|n| n.strip_prefix("hollows with nothing modelled in them: ")) {
-        let list = h.split(". If one holds").next().unwrap_or(h);
-        o += &format!("untested: nothing is modelled in {list}, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part\n");
-    }
+    // The features of each part so far, without where they are: a part just like an earlier one
+    // (twelve cells, eight blades) is said in one line.
+    let mut said: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
+    let mut alike: Vec<(&str, &str)> = Vec::new();
     for (i, p) in m.parts.iter().enumerate() {
         let mut tags = Vec::new();
         if let Some(f) = m.part_file(i) {
@@ -119,7 +121,9 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
             }
             None => "nothing built".into(),
         };
+        let head = o.len();
         o += &format!("\npart {}{tags}: {shape}\n", p.name);
+        let mut like = format!("{tags}|{}|{:?}", p.body.as_ref().map_or(0, |b| b.faces.len()), p.color);
         let w = p.features.iter().map(|f| f.name.len()).max().unwrap_or(0);
         let sw = p.features.iter().map(|f| f.summary.len()).max().unwrap_or(0).min(48);
         // Each feature's own change of volume (the part's total is on its header line).
@@ -145,6 +149,20 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
             let sw2 = sw.max(f.summary.len());
             let vw = 14;
             o += &format!("  {:w$}  {:sw2$}  {state:>vw$}{}\n", f.name, f.summary, at.unwrap_or_default());
+            like += &format!("\n{}|{}|{state}", f.name, f.summary);
+        }
+        let whole = p.features.iter().all(|f| matches!(f.status, Status::Ok));
+        match (said.get(&like), p.body.as_ref().and_then(|b| b.bounds())) {
+            (Some(first), Some((lo, hi))) if whole && !p.features.is_empty() => {
+                alike.push((&p.name, first));
+                o.truncate(head);
+                let r = |v: f64| trim((v * 100.0).round() / 100.0);
+                let settles = p.settles.as_ref().map_or(String::new(), |s| format!(", {s}"));
+                o += &format!("\npart {}{tags}: the same as `{first}`, at x {}..{}, y {}..{}, z {}..{}{settles}\n", p.name, r(lo.x), r(hi.x), r(lo.y), r(hi.y), r(lo.z), r(hi.z));
+            }
+            _ => {
+                said.insert(like, &p.name);
+            }
         }
     }
     if !m.checks.is_empty() {
@@ -160,8 +178,26 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
             o += &format!("  {mark}  {}{detail}  [{}]\n", c.text, crate::finding::check_code(&c.text));
         }
     }
+    // (What a note says of one part, said once for the parts just like it.)
+    let mut notes: Vec<(String, Vec<&str>)> = Vec::new();
     for n in &m.notes {
-        o += &format!("note[{}] {n}\n", n.code);
+        let line = format!("note[{}] {n}", n.code);
+        let twin = alike.iter().find_map(|(p, first)| {
+            let as_first = line.replace(&format!("`{p}`"), &format!("`{first}`")).replace(&format!("`{p}."), &format!("`{first}."));
+            (as_first != line).then(|| notes.iter().position(|(l, _)| *l == as_first)).flatten().map(|k| (k, *p))
+        });
+        match twin {
+            Some((k, p)) => notes[k].1.push(p),
+            None => notes.push((line, Vec::new())),
+        }
+    }
+    for (line, same) in notes {
+        let same: Vec<String> = same.iter().map(|p| format!("`{p}`")).collect();
+        o += &line;
+        if !same.is_empty() {
+            o += &format!(" (the same for {})", same.join(", "));
+        }
+        o.push('\n');
     }
     o += &crate::loads::digest_lines(m);
     o += &crate::variant::digest_lines(m, src);
@@ -170,6 +206,7 @@ pub fn digest(m: &Model, src: &str, file: &str) -> String {
         for d in problems(m) {
             o += &m.render(d, src, file);
             o += &crate::recover::downstream_line(m, d);
+            o += &crate::recover::upstream_line(m, d);
         }
     }
     o += &end_line(m, &counts);

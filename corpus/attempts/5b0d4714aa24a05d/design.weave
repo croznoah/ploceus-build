@@ -1,0 +1,95 @@
+design bottle_cage "Bike bottle cage, 73 mm bottle, two M5 bosses 64 mm apart, spring arms that lock in the bottle's groove"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// The bottle (measure yours)
+param bottle_d = 73 in 72..75 @user "Bottle body diameter"
+param groove_h = 125 in 110..140 @user "Bottle base to middle of its grip groove"
+param groove_depth = 2.5 in 1.5..4 @user "How deep the groove is, per side"
+param boss_pitch = 64 in 60..68
+
+// The cage
+param floor_t = 3 in 2.4..5
+param cup_h = 22 in 16..26 "Closed ring round the bottle's base"
+param cup_wall = 3 in 2.4..5
+param arm_t = 5 in 2.8..7 "Thicker arms grip harder"
+param squeeze = 2.4 in 0..2.5 "Arms sit this much off centre, so the tips press on the bottle"
+param play = 0.5 in 0.2..1
+param wrap = 132 in 115..145 "Degrees from the spine to each arm tip"
+param spine_w = 24 in 20..30
+param bolt_z = 36 in 32..45 "Lower bolt height"
+
+let rb = bottle_d/2
+let ri = rb + play
+let back_y = ri + 9.5
+let groove_z = floor_t + groove_h
+let top_z = groove_z + 10
+let rm = ri + arm_t/2
+let tip_low = groove_z - 20
+let deg = pi/180
+let bolt_hi = bolt_z + boss_pitch
+let spine_top = bolt_hi + 13
+let low0 = tip_low - rm*wrap*deg      // lower edge climbs at 45 deg round the bottle: prints without support
+let rib = 13
+let slit_h = 11
+let zr = low0 + rm*36*deg + 0.5
+let ya = squeeze + rm*cos(38)
+let yb = squeeze + rm*cos(105)
+let yc = squeeze + rm*cos(74)
+let za = low0 + rm*38*deg
+let zb = low0 + rm*105*deg
+let zc = low0 + rm*74*deg
+
+part bottle reference soft {
+  body = revolve(polygon([0, floor_t], [rb - 3, floor_t], [rb, floor_t + 3], [rb, groove_z - 8], [rb - groove_depth, groove_z - 4], [rb - groove_depth, groove_z + 4], [rb, groove_z + 9], [rb, 185], [28, 205], [28, 225], [10, 230], [10, 250], [0, 250]))
+}
+
+part cage material PETG color "#e2572b" print: -z {
+  arms = revolve(polygon([ri, 0], [ri + arm_t, 0], [ri + arm_t, top_z], [ri + 1.5, top_z], [ri, top_z - 2.5], [ri, groove_z + 5.5], [ri - groove_depth, groove_z + 1.5], [ri - groove_depth, groove_z - 1.5], [ri, groove_z - 1.5 - groove_depth])) at {x: 0, y: squeeze, z: 0}
+  // side outline of the arms: 45 deg lower edge, gently rising upper edge
+  sweep_up = intersect polygon([[rm + 5, 0], [squeeze + rm*cos(36), 0], for f in [36, 60, 90, wrap + 8]: [squeeze + rm*cos(f), low0 + rm*f*deg], [-60, top_z - 14], [-60, top_z + 5], [-14, top_z + 5], [rm - 3, spine_top - 2], [rm + 5, spine_top - 2]], h: 120) at {x: -60, y: 0, z: 0} along +x
+  // the arm roots taper in to the spine at 45 deg
+  roots = cut polygon([spine_w/2, zr - 27 + spine_w/2], [27, zr], [27, 0], [spine_w/2, 0], h: 20) at {x: 0, y: squeeze + rm*cos(36), z: 0} along +y mirror x
+  mouth = cut polygon([0, 0], [80*sin(wrap), 80*cos(wrap)], [80*sin(wrap), -90], [-80*sin(wrap), -90], [-80*sin(wrap), 80*cos(wrap)], h: 200) at {x: 0, y: squeeze, z: 0}
+  cup = add cylinder(d: 2*(ri + cup_wall), h: cup_h) at {x: 0, y: 0, z: 0}
+  bore = cut cylinder(d: 2*ri, h: cup_h) at {x: 0, y: 0, z: floor_t}
+  drain = cut cylinder(d: 44, h: 20) at {x: 0, y: 0, z: -5}
+  lead = cut cone(2*ri, 2*ri + 3, h: 1.5) at {x: 0, y: 0, z: cup_h - 1.5}
+  spine = add box(spine_w, back_y - ri, h: spine_top) at {x: 0, y: (back_y + ri)/2, z: 0}
+  // openings climb at about 45 deg like the lower edge, so their roofs print without support
+  slit_a = cut polygon([ya, za + rib], [yb, zb + rib], [yb, zb + rib + slit_h], [ya, za + rib + slit_h], h: 120) at {x: -60, y: 0, z: 0} along +x
+  slit_b = cut polygon([ya, za + 2*rib + slit_h], [yc, zc + 2*rib + slit_h], [yc, zc + 2*rib + 2*slit_h], [ya, za + 2*rib + 2*slit_h], h: 120) at {x: -60, y: 0, z: 0} along +x
+  tips = fillet edges(mouth, arms) 1
+  heads = cut cylinder(d: 10, h: 12.4) at {x: 0, y: ri - 7, z: bolt_z} along +y
+  bolt_lo = cut cylinder(d: 5.5, h: 30) at {x: 0, y: 30, z: bolt_z} along +y
+  head_hi = cut slot(13, 10, h: 12.4) at {x: 0, y: ri - 7, z: bolt_hi} along +y spin 90
+  bolt_up = cut slot(8.5, 5.5, h: 30) at {x: 0, y: 30, z: bolt_hi} along +y spin 90
+  window = cut slot(34, 10, h: 30) at {x: 0, y: 30, z: bolt_z + boss_pitch/2} along +y spin 90
+}
+
+hardware M5x12 socket head screw x1 at cage.bolt_lo "lower boss"
+hardware M5x12 socket head screw x1 at cage.bolt_up "upper boss"
+
+fixed cage.bolt_lo, cage.bolt_up
+let tip_x = ri*sin(wrap - 6)
+let tip_y = squeeze + ri*cos(wrap - 6)
+// bottle going in or out: about 15 N per tip, straight out from the bottle
+loadcase spread {
+  load 11 N at {x: tip_x, y: tip_y, z: groove_z - 5} on cage toward +x
+  load 10 N at {x: tip_x, y: tip_y, z: groove_z - 5} on cage toward -y
+  load 11 N at {x: -tip_x, y: tip_y, z: groove_z - 5} on cage toward -x
+  load 10 N at {x: -tip_x, y: tip_y, z: groove_z - 5} on cage toward -y
+}
+// 5 g bump with 0.85 kg of bottle and water (42 N): up out of the cage and away from the frame at once
+loadcase bump {
+  load 21 N at {x: tip_x, y: tip_y, z: groove_z - 5} on cage toward +z
+  load 21 N at {x: tip_x, y: tip_y, z: groove_z - 5} on cage toward -y
+  load 21 N at {x: -tip_x, y: tip_y, z: groove_z - 5} on cage toward +z
+  load 21 N at {x: -tip_x, y: tip_y, z: groove_z - 5} on cage toward -y
+}
+// the same 42 N slammed down on the cup floor
+loadcase slam { load 42 N on cage.bore.floor }
+check single_solid(cage)
+check min_wall(cage) >= 1.6
+check safety_factor(cage, fine: true) >= 2
+check deflection(cage, case: spread, fine: true) <= 4.5 mm

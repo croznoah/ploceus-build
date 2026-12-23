@@ -244,7 +244,12 @@ pub fn apply_snippet(code: &str, before: &str, d: &ploceus_lang::Diag, src: &str
         return None;
     }
     let path = d.path.as_deref()?;
-    let part = part_named(path.split('.').next()?)?;
+    // "in `case`: `plug_room = …`": a line for another part than the problem's own.
+    let other = before.trim_end().strip_suffix("`:").and_then(|b| b.rsplit_once("in `")).and_then(|(_, n)| part_named(n));
+    let part = match other {
+        Some(p) => p,
+        None => part_named(path.split('.').next()?)?,
+    };
     if let Some(f) = part.features.iter().find(|f| f.name.name == id) {
         // "… in place of both lines: `a = …`": `a`'s line replaced and the refused line, after
         // it, left out.

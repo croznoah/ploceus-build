@@ -1,0 +1,88 @@
+toggle_clamp: Horizontal over-centre toggle clamp: handle down = arm presses the work and locks
+built in 124 ms, 11 parts, 2 errors, 5 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 frame.roots, E0308 frame.rim, W0750 handle, W0751 handle, W0756 link.bore_c, W0577 screw and 1 more (each with its fix under `problems` at the end)
+
+part frame (PETG): 98 x 80 x 60 mm (x -73..25, y -40..40, z 0..60), 138,657 mm³, 52 faces, keeps 0.8 ml of water standing after a rinse (8 mm deep), 8 holes or loops through
+  roots    fillet                                            FAILED (see problems)
+  rim      chamfer                                           FAILED (see problems)
+  (6 more features built; --detail frame lists them)
+
+part arm (PETG): 116 x 14 x 24 mm (x -36..80, y -7..7, z 40..64), 29,626.7 mm³, 57 faces, 3 holes or loops through
+  (6 more features built; --detail arm lists them)
+
+part handle (PETG): 129.5 x 44 x 38.252 mm (x -150..-20.5, y -22..22, z 26.529..64.78), 74,057.6 mm³, 54 faces, 4 holes or loops through
+  (7 more features built; --detail handle lists them)
+
+part link (PETG): 15.18 x 14 x 15.734 mm (x -38.152..-22.972, y -7..7, z 18.292..34.026), 2,385.8 mm³, 10 faces
+  (3 more features built; --detail link lists them)
+
+part pin_a (reference): 5 x 44 x 5 mm (x -2.5..2.5, y -22..22, z 47.5..52.5), 863.9 mm³, 3 faces
+  rod  cylinder d5 h44 at … along -y        +863.9 mm³  [x -2.5..2.5, y -22..22, z 47.5..52.5]
+
+part pin_d_ (reference): the same as `pin_a`, at x -34.5..-29.5, y -22..22, z 15.79..20.79
+
+part pin_b (reference): 5 x 26 x 5 mm (x -30.5..-25.5, y -13..13, z 53.5..58.5), 510.5 mm³, 3 faces
+  rod  cylinder d5 h26 at … along -y        +510.5 mm³  [x -30.5..-25.5, y -13..13, z 53.5..58.5]
+
+part pin_c (reference): the same as `pin_b`, at x -31.62..-26.62, y -13..13, z 31.53..36.53
+
+part screw (reference): 10 x 10 x 63.5 mm (x 65..75, y -5..5, z 21..84.5), 1,826.3 mm³, 32 faces
+  (6 features built; --detail screw lists them)
+
+part work (reference): 70 x 90 x 18 mm (x 50..120, y -45..45, z 0..18), 113,400 mm³, 6 faces
+  stock  box 70x90x18 at …      +113,400 mm³  [x 50..120, y -45..45, z 0..18]
+
+part pad (TPU): 18 x 18 x 6.5 mm (x 61..79, y -9..9, z 18..24.5), 1,442.5 mm³, 11 faces
+  (3 features built; --detail pad lists them)
+
+checks
+  pass  single_solid(frame)  [C0101]
+  pass  single_solid(handle)  [C0101]
+  pass  min_wall(frame) >= 1.6  (min_wall(frame) is 5.434 mm, between `columns.round(2)[1]` and `bore_a.bore` near (0.2, 9.4, 55.3))  [C0201]
+  pass  min_wall(handle) >= 1.6  (min_wall(handle) is 4.501 mm, between `body.round(2)` and `bore_c.bore` near (-29.7, 11.1, 29.3))  [C0201]
+note[N0311] mechanism: closed loop `handle`, `arm`, `link` (closed by the second line joining `handle` to `link`); driven by `handle` from 0° to 94°; `handle … [more: --detail N0311]
+note[N0200] screws: M5 through `frame.bolts` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M5 through `arm.spindle` x1 first bite into `screw` 1 mm below the hole's face; `screw` sits over 1 of 1 (4.65 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `frame.base` within x -73..25, y -40..40; `frame.bolts` (4 copies) within x -62.7..14.8, y -33.7..33.7
+note[N0201] hardware: 4x M5x20 socket head screw at `frame.bolts`: 20 mm long from under the head; bites into nothing in the design, its tip 12 mm out past the far side of the 8 mm stack it passes through
+note[N0202] bill of materials: make frame (176.1 g PETG, 138.7 cm³), arm (37.6 g PETG, 29.6 cm³), handle (94.1 g PETG, 74.1 cm³), link (3 g PETG, 2.4 cm³), pad … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `handle`: 16 (8 along x within [x -76..-27.5, y -22..22, z 42..63.5]; 8 along y within [x -66..-52, y -20..20, z 42..63.5])
+note[N0110] gaps between parts: `frame` to `arm` 0.3 mm at the closest, near (8.1, 7.2, 50.6); `frame` touches `handle` in 2 places: [x -65.7..-51.4, y … [more: --detail N0110]
+note[N0604] print: `frame` lies on its -z side (`print: -z`): 98 x 80 x 60 mm, 7690.2 mm² on the bed; needs no support
+note[N0604] print: `arm` lies on its -y side (`print: -y`): 116 x 24 x 14 mm, 1926.4 mm² on the bed; needs no support
+note[N0604] print: `handle` lies on its +z side (`print: +z`): 129.5 x 44 x 38.2 mm, 0 mm² on the bed; needs support under 5 faces (2717.6 mm²): `body.side(6)` … [more: --detail N0604]
+note[N0604] print: `link` lies on its -y side (`print: -y`): 15.2 x 15.7 x 14 mm, 169.8 mm² on the bed; needs no support
+note[N0604] print: `pad` lies on its -z side as modelled: 18 x 17.9 x 6.5 mm, 209.6 mm² on the bed; needs no support
+note[N0602] material: `frame` PETG 176.1 g solid, about 61.3 g printed, 20.08 m of filament; `arm` PETG 37.6 g solid, about 13.4 g printed, 4.38 m of filament; … [more: --detail N0602]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0520] frame.roots: a fillet of 2.5 mm does not fit on the edge between base.top and cheeks.side(1)[1]: base.top is only 1.26 mm wide there
+  --> design.weave:47:3
+   |  roots   = fillet edges(base.top, cheeks) 2.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `roots   = fillet edges(base.top, cheeks) 0.75` (tried: it builds): the largest of 1.9, 1.6, 1.25, 0.75 that does. Or: the largest fillet that fits there is just under 1.64 mm
+   = kernel: fillet, blend-size (face-too-narrow): base.top (plane), cheeks.side(1)[1] (plane), edge 24 (line); size 2.5; width 1.2642; largest 1.6414
+error[E0308] frame.rim: face `base.top` has no `.outer_edges` (`base.top` faces +z)
+  --> design.weave:49:30
+   |  rim     = chamfer base.top.outer_edges 1
+   |                             ^^^^^^^^^^^
+warning[W0750] handle: `handle` lying on its +z side has an island that starts in mid-air and fails without support: `body.side(6)` starts in mid-air: nothing under it and no wall to grow from, 1002.4 mm² at [x -76..-27.5, y -22..22, z 63.5] (`body.side(6)` faces +z)
+  --> design.weave:61:6
+   = fix: print it on its -x side, `part handle print: -x {` (tried: it builds) (305.3 mm² of support there), or join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall
+warning[W0751] handle: `handle` lying on its +z side needs support under 1715.2 mm²: `grip.corner(+x-y)` overhangs at 88 deg from upright (45 prints), 564.3 mm² at [x -150..-76, y 2..12, z 58.9..64.8]; `grip.corner(-x-y)` overhangs at 88 deg from upright (45 prints), 562 mm² at [x -150..-76, y -12..-2, z 58.9..64.8]; `grip.side(-y)` overhangs at 89 deg from upright (45 prints), 527.5 mm² at [x -150..-76, y -7.3..7.3, z 61.5..64.8]
+  --> design.weave:61:6
+   = fix: print it on its -x side, `part handle print: -x {` (tried: it builds but does not clear this, so adapt it) (305.3 mm² of support there), or it lies on a round: cut a flat across its +z side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed
+warning[W0756] link.bore_c: fit hole `link.bore_c` opens on the bed (`body.top`), where the first layer squashes out about 0.2 mm into it (elephant foot): the fit binds at its mouth (`body.top` faces -y)
+  --> design.weave:71:6
+   = fix: chamfer its mouth: `bore_c_mouth = chamfer edges(body.top, bore_c) 0.4` (tried: it builds, but then W0756 on link.bore_d warns, so adapt it)
+warning[W0577] `screw` and `arm` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x 65..75, y -5..5, z 40..64). `screw` cannot be put in place or taken out as modelled. Moved up it stops after 3.07 mm: `screw.wash_lo`, `screw.nut_lo` against `arm.spindle`, `arm.bar` within [x 65..75, y -5..5, z 40..43.07]. Moved toward +x it stops after 3.07 mm: `screw.shank` against `arm.spindle`, `arm.bar` within [x 71.75..75.57, y -2.5..2.5, z 40..60].
+  --> design.weave:82:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+warning[W0720] arm: over the cycle `arm` runs into `work` (it stands still) from `handle` = 1.6° to 4.7°, up to 0.21 mm deep near (78.1, 0, 17.8) (deepest at 3.1°)
+  --> design.weave:100:3
+   = fix: move `arm` out of the other's path near (78.1, 0, 17.8) (another layer along the hinge axis, or a shorter link), or limit `handle` to `range [6.3, 94]`
+summarised: the full digest is 14671 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 5 warnings; 4 checks pass; first error[E0520] frame.roots; fix: `roots   = fillet edges(base.top, cheeks) 0.75` (tried: it builds): the largest of 1.9, 1.6, 1.25, 0.75 that does. Or: the largest fillet that fits there is jus…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 61 ms)

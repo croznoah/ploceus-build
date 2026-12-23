@@ -120,6 +120,8 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
         self.assertIn("HELLO", self.b.shell({"command": "cat scratch"})[0]["text"])
         self.assertEqual(self.s.check(), [])
         # Identical second build collapses unchanged part feature lists.
+        # (The render printed the short digest, without them.)
+        self.b.shell({"command": "ploceus build design.weave"})
         r2 = self.b.shell({"command": "ploceus build design.weave"})
         txt2 = "\n".join(x["text"] for x in r2 if x["type"] == "text")
         self.assertIn("[unchanged]", txt2)
@@ -252,6 +254,10 @@ class CapturedAttemptsTests(unittest.TestCase):
             self.assertEqual(sorted(p.relative_to(at).as_posix() for p in at.rglob("*") if p.is_file()),
                              ["design.weave", "digest.txt", "meta.tsv", "parts/lid.weave"])
             self.assertIn("main\tdesign.weave", (at / "meta.tsv").read_text())
+            # What the shell printed is kept without the user's name or home folder.
+            home = Path.home()
+            self.assertEqual(wb.nameless(f"{home}/x.md"), "~/x.md")
+            self.assertNotIn(str(home), wb.nameless(f"1 {home.name} {home.name} .\n{home}/y"))
             # Built again unchanged: not kept twice. Changed: a second attempt.
             self.assertIsNone(wb.capture_attempt(dest, root, "design.weave", "again"))
             (root / "design.weave").write_text(BOX.replace("12,12", "14,12"))

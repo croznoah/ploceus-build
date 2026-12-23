@@ -1,0 +1,101 @@
+601:catalog gt2_pulley "Timing pulley, GT2" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/belt-drive-components/timing-belt-pulleys" {
+602-  kind:  pulley
+603:  words: ["gt2 pulley", "timing pulley", "gt2 timing pulley", "belt pulley", "pulley"]
+604-  group: "Belts and pulleys"
+605-  note:  "The teeth are not drawn; od is over them."
+606-  look:  aluminium
+607-  sizes: [teeth, belt_width, bore, od, flange_d, flange_t, tooth_w, hub_d, hub_l, length, screw_z, screw]
+608-  "20T-6-B5":  [20, 6, 5, 12.13, 16, 1, 7, 16, 8, 16, 4, 4]
+609-  "30T-6-B5":  [30, 6, 5, 18.53, 23, 1, 7, 15, 9, 18, 4, 4]
+610-  "45T-6-B5":  [45, 6, 5, 28.12, 32, 1, 7, 20, 9, 18, 4.6, 4]
+611-  "60T-6-B5":  [60, 6, 5, 37.66, 42, 1, 7, 28, 9, 18, 4.6, 4]
+612-  "20T-10-B5": [20, 10, 5, 12.13, 16, 1, 11, 16, 8, 20, 4, 4]
+613-  "30T-10-B5": [30, 10, 5, 18.53, 23, 1, 11, 15, 9, 22, 4, 4]
+614-  "45T-10-B5": [45, 10, 5, 28.12, 32, 1, 11, 20, 9, 22, 4.6, 4]
+615-  "60T-10-B5": [60, 10, 5, 37.66, 42, 1, 11, 28, 9, 22, 4.6, 4]
+616-  "20T-15-B5": [20, 15, 5, 12.13, 16, 1, 16, 16, 8, 25, 4, 4]
+617-  "30T-15-B5": [30, 15, 5, 18.53, 23, 1, 16, 15, 9, 27, 4, 4]
+618-  "45T-15-B5": [45, 15, 5, 28.12, 32, 1, 16, 20, 9, 27, 4.6, 4]
+619-  "60T-15-B5": [60, 15, 5, 37.66, 42, 1, 16, 28, 9, 27, 4.6, 4]
+620-  hub    = cylinder(d: hub_d, h: hub_l)
+621-  body   = add cylinder(d: od, h: length - hub_l) on hub.top
+622-  flange_a = add cylinder(d: flange_d, h: flange_t + 0.05) at {x: 0, y: 0, z: length - 2 * flange_t - tooth_w}
+623-  flange_b = add cylinder(d: flange_d, h: flange_t) at {x: 0, y: 0, z: length - flange_t}
+624-  hole   = cut cylinder(d: bore, h: length + 2) at {x: 0, y: 0, z: -1}
+625-  screws = cut cylinder(d: screw, h: hub_d / 2) at [{x: hub_d / 2 + 0.1, y: 0, z: screw_z}] along -x
+626-}
+627-
+628-catalog gt2_idler "Idler, GT2" @"https://resources.ooznest.co.uk/aluminium-extrusion-system/transmission/belt-drive-components/timing-belt-idlers" {
+Rubber foot, stick-on SJ5302
+  size:      width 7.9, height 2.2, dome 1 mm
+  source:    3M Bumpon Protective Bumpers brochure; https://docs.rs-online.com/72f8/A700000014533095.pdf
+  buy it:    hardware SJ5302 rubber foot x1 at part.hole
+  model it:  part it reference { body = std.rubber_foot("SJ5302") }
+rock_tumbler: Rock tumbler: NEMA 17, GT2 belt, two rollers, 90 mm jar
+built in 53 ms, 9 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0205 rod (each with its fix under `problems` at the end)
+untested: nothing is modelled in `frame.cable` 14 x 5 x 9 mm, `frame.feet` 13 x 13 x 1 mm x4, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part frame (PETG): 139.2 x 116 x 132.962 mm (x -69.6..69.6, y -58..58, z 0..132.962), 242,829 mm³, 80 faces, 10 holes or loops through
+  base    rounded_box 139.2x116x5 r3          +80,697.4 mm³  [x -69.6..69.6, y -58..58, z 0..5]
+  walls   polygon 6 points h6.6 along +x x2    +153,164 mm³  [x -69.6..69.6, y -55..55, z 5..132.96]
+  rails   box 128x5x20 x2                       +18,900 mm³  [x -63..63, y -55..55, z 5..20]
+  nubs_l  cone d16/10 h2 at … along +x           +270.2 mm³  [x -63..-61, y -8..8, z 112.96..128.96]
+  nubs_r  cone d16/10 h2 at … along -x           +270.2 mm³  [x 61..63, y -8..8, z 112.96..128.96]
+  seat_l  cylinder d16.1 h5 along +x x2        −2,035.8 mm³  [x -69.6..-64.6, y -38.05..38.05, z 60.95..77.05]
+  seat_r  cylinder d16.1 h5 along -x x2        −2,035.8 mm³  [x 64.6..69.6, y -38.05..38.05, z 60.95..77.05]
+  bores   cylinder d11 h141.2 along +x x2        −608.2 mm³  [x -64.6..64.6, y -35.5..35.5, z 63.5..74.5]
+  pilot   box x8.6 y22.6 z26.6 at …            −3,967.7 mm³  [x -69.6..-63, y -11.3..11.3, z 15.7..42.3]
+  slots   box x8.6 y3.4 z7.4 x4                  −664.2 mm³  [x -69.6..-63, y -17.2..17.2, z 9.8..48.2]
+  cable   box 14x8x9 at …                          −630 mm³  [x 13..27, y 50..55, z 5..14]
+  feet    cylinder d13 h1 on base.bottom x4      −530.9 mm³  [x -64.1..64.1, y -52.5..52.5, z 0..1]
+
+part motor (reference): 72.5 x 42.3 x 42.3 mm (x -87..-14.5, y -21.15..21.15, z 7.85..50.15), 85,995.9 mm³, 22 faces
+  (4 features built; --detail motor lists them)
+
+part motor_pulley (reference): 16 x 16 x 16 mm (x -88.6..-72.6, y -8..8, z 21..37), 2,237.5 mm³, 9 faces, 2 holes or loops through
+  (6 features built; --detail motor_pulley lists them)
+
+part bearings (reference): 5 x 16 x 16 mm (x -69.6..-64.6, y -38..-22, z 61..77), 856.3 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail bearings lists them)
+
+part shaft_a (reference): 165.2 x 5 x 5 mm (x -88.6..76.6, y -32.5..-27.5, z 66.5..71.5), 3,243.7 mm³, 3 faces
+  rod  cylinder d5 h165.2 at … along +x      +3,243.7 mm³  [x -88.6..76.6, y -32.5..-27.5, z 66.5..71.5]
+
+part shaft_b (reference): 165.2 x 5 x 5 mm (x -88.6..76.6, y 27.5..32.5, z 66.5..71.5), 3,243.7 mm³, 3 faces
+  rod  cylinder d5 h165.2 at … along +x      +3,243.7 mm³  [x -88.6..76.6, y 27.5..32.5, z 66.5..71.5]
+
+part pulley_a (reference): 16 x 16 x 16 mm (x -88.6..-72.6, y -38..-22, z 61..77), 2,237.5 mm³, 9 faces, 2 holes or loops through
+  (6 features built; --detail pulley_a lists them)
+
+part pulley_b (reference): 16 x 16 x 16 mm (x -88.6..-72.6, y 22..38, z 61..77), 2,237.5 mm³, 9 faces, 2 holes or loops through
+  (6 features built; --detail pulley_b lists them)
+
+part belt (reference): 6 x 75 x 55 mm (x -80.1..-74.1, y -37.5..37.5, z 21.5..76.5), 1,679.1 mm³, 14 faces, 1 hole or loop through
+  (2 features built; --detail belt lists them)
+note[N0655] comes apart: `motor` comes off `frame` in two moves: toward +x 29.1 mm, then up (it goes on the other way round: down, then toward -x 29.1 mm)
+note[N0102] stands on the table (z 0) on: `frame.base` within x -69.6..69.6, y -58..58; `frame.feet` (4 copies) within x -64.1..64.1, y -52.5..52.5
+note[N0202] bill of materials: make frame (308.4 g PETG, 242.8 cm³); not made here (reference) motor, motor_pulley, bearings, shaft_a, shaft_b, pulley_a, pulley_b, belt
+note[N0110] gaps between parts: `frame` touches `motor` over x -63, y -21.2..21.2, z 7.9..50.2; `frame` to `motor_pulley` 4.46 mm at the closest, near (-71.1, 9.7, 29); `frame` touches `bearings` over x -64.6, y -38..-22, z 61..77; `frame` to `shaft_a` 3 mm at the closest, near (-63.8, -28.7, 65.2); `frame` to `shaft_b` 3 mm at the closest, near (-63.8, 31.3, 65.2); `frame` to `pulley_a` 3 mm at the closest, near (-71.1, -38, 68.6); `frame` to `pulley_b` 3 mm at the closest, near (-71.1, 22, 68.6); `frame` to `belt` 4.5 mm at the closest, near (-71.9, -17.2, 40.8)
+note[N0101] hollows with nothing modelled in them: `frame.cable` 14 x 5 x 9 mm, `frame.feet` 13 x 13 x 1 mm x4. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0610] print: `frame` (1061.2 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `frame` lies on its -z side as modelled: 139.2 x 116 x 133 mm, 15613.4 mm² on the bed; needs support under 12 faces (1061.2 mm²): … [more: --detail N0604]
+note[N0602] material: `frame` PETG 308.4 g solid, about 131.7 g printed, 43.11 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 8 pairs of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 2 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measu
+
+problems
+error[E0205] feature `rod` has the same name as a `param` or `let` of the design
+  --> design.weave:61:42
+   |  part shaft_a reference color "#d5d8dc" { rod = cylinder(d: rod, h: xp + 16 + xo + 7) at {x: -xp - 16, y: -sy, z: roller_z} along +x }
+   |                                           ^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0205] feature `rod` has the same name as a `param` or `let` of the design
+  --> design.weave:62:42
+   |  part shaft_b reference color "#d5d8dc" { rod = cylinder(d: rod, h: xp + 16 + xo + 7) at {x: -xp - 16, y: sy, z: roller_z} along +x }
+   |                                           ^^^
+   = fix: rename the feature, or the `param` or `let`
+summarised: the full digest is 10116 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; first error[E0205] rod; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 64 ms)

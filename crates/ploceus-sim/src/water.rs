@@ -264,7 +264,7 @@ fn flood(c: &Columns) -> Flood {
                 if !level[b].is_nan() || ca.min(cb) - ba.max(bb) < 0.3 {
                     continue;
                 }
-                level[b] = level[a].max(ba.max(bb)).max(bb).min(cb);
+                level[b] = level[a].max(ba.max(bb));
                 parent[b] = a;
                 heap.push((key(level[b]), b));
             }
@@ -368,28 +368,41 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
     let fa = flood(&plugged);
     let fb = flood(&open);
 
-    // Depth of standing water at each column's sky node.
-    let depth = |c: &Columns, f: &Flood, k: usize| -> f64 {
-        let s = c.sky(k);
-        let base = c.air[k][c.air[k].len() - 1].0;
-        if f.level[s].is_nan() || base == f64::NEG_INFINITY { 0.0 } else { (f.level[s] - base).max(0.0) }
+    // Depth of standing water in a node: up to its level, or to the ceiling over it (under a
+    // can's shoulder, in its spout).
+    let ends = |c: &Columns, s: usize| -> (f64, f64) {
+        let k = c.cell_of(s);
+        c.air[k][s - c.start[k]]
+    };
+    let depth = |c: &Columns, f: &Flood, s: usize| -> f64 {
+        let (base, top) = ends(c, s);
+        if f.level[s].is_nan() || base == f64::NEG_INFINITY { 0.0 } else { (f.level[s].min(top) - base).max(0.0) }
+    };
+    // The same air with the holes open.
+    let opened = |s: usize| -> usize {
+        let k = plugged.cell_of(s);
+        if hole_id[k] != usize::MAX { open.sky(k) } else { open.start[k] + s - plugged.start[k] }
     };
     let on_part = |k: usize| !hits[k].is_empty() || hole_id[k] != usize::MAX;
-    let wet: Vec<bool> = (0..nx * ny).map(|k| on_part(k) && depth(&plugged, &fa, k) > opts.min_depth).collect();
-    // Basins: joined wet columns.
-    let mut basin_of = vec![usize::MAX; nx * ny];
+    let wet: Vec<bool> = (0..plugged.nodes()).map(|s| on_part(plugged.cell_of(s)) && depth(&plugged, &fa, s) > opts.min_depth).collect();
+    // Basins: joined wet air.
+    let mut basin_of = vec![usize::MAX; plugged.nodes()];
     let mut groups: Vec<Vec<usize>> = Vec::new();
-    for k in 0..nx * ny {
+    for k in 0..plugged.nodes() {
         if wet[k] && basin_of[k] == usize::MAX {
             let id = groups.len();
             let mut cells = vec![k];
             basin_of[k] = id;
             let mut i = 0;
             while i < cells.len() {
-                for q in nb(cells[i]) {
-                    if wet[q] && basin_of[q] == usize::MAX {
-                        basin_of[q] = id;
-                        cells.push(q);
+                let (ba, ca) = ends(&plugged, cells[i]);
+                for c in nb(plugged.cell_of(cells[i])) {
+                    for (m, &(bb, cb)) in plugged.air[c].iter().enumerate() {
+                        let q = plugged.start[c] + m;
+                        if wet[q] && basin_of[q] == usize::MAX && ca.min(cb) - ba.max(bb) >= 0.3 {
+                            basin_of[q] = id;
+                            cells.push(q);
+                        }
                     }
                 }
                 i += 1;
@@ -411,29 +424,27 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
         let mut floors = Vec::with_capacity(cells.len());
         for &k in cells {
             let d = depth(&plugged, &fa, k);
-            let base = plugged.air[k][plugged.air[k].len() - 1].0;
-            let (x, y) = plugged.xy(k);
+            let (base, top) = ends(&plugged, k);
+            let (x, y) = plugged.xy(plugged.cell_of(k));
             volume += d * a_cell;
             if d > deepest {
                 deepest = d;
             }
-            level = level.max(fa.level[plugged.sky(k)]);
+            level = level.max(fa.level[k]);
             if base < lowest.0 {
                 lowest = (base, k);
             }
             blo = blo.min(v3(x, y, base));
             bhi = bhi.max(v3(x, y, base + d));
-            floors.push(base);
+            floors.push((base, top));
         }
-        let (lx, ly) = plugged.xy(lowest.1);
+        let (lx, ly) = plugged.xy(plugged.cell_of(lowest.1));
         // The sill: where the flood first came into this basin from outside it.
         let mut sill = (f64::INFINITY, usize::MAX);
         for &k in cells {
-            let s = plugged.sky(k);
-            let p = fa.parent[s];
+            let p = fa.parent[k];
             if p != usize::MAX {
-                let pk = plugged.cell_of(p);
-                if basin_of[pk] != bi && fa.level[p] < sill.0 + 1e-9 {
+                if basin_of[p] != bi && fa.level[p] < sill.0 + 1e-9 {
                     sill = (fa.level[p].max(level), p);
                 }
             }
@@ -451,8 +462,8 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
             let mut to = None;
             while node != usize::MAX {
                 let k = plugged.cell_of(node);
-                if basin_of[k] != usize::MAX && basin_of[k] != bi && plugged.sky(k) == node {
-                    to = Some(SpillTo::Basin(basin_of[k]));
+                if basin_of[node] != usize::MAX && basin_of[node] != bi {
+                    to = Some(SpillTo::Basin(basin_of[node]));
                     break;
                 }
                 if on_part(k) {
@@ -469,7 +480,7 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
             (sill_at, to.unwrap_or(SpillTo::OffPart(last_on_part)))
         };
         // Drain holes inside the basin.
-        let mut hole_ids: Vec<usize> = cells.iter().filter_map(|&k| (hole_id[k] != usize::MAX).then_some(hole_id[k])).collect();
+        let mut hole_ids: Vec<usize> = cells.iter().map(|&s| hole_id[plugged.cell_of(s)]).filter(|&h| h != usize::MAX).collect();
         hole_ids.sort_unstable();
         hole_ids.dedup();
         let mut drains = Vec::new();
@@ -501,9 +512,9 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
         let mut by_tension = 0.0;
         let mut end_level = f64::NEG_INFINITY;
         for &k in cells {
-            let base = plugged.air[k][plugged.air[k].len() - 1].0;
-            let full = fa.level[plugged.sky(k)];
-            let open_d = depth(&open, &fb, k);
+            let (base, top) = ends(&plugged, k);
+            let full = fa.level[k].min(top);
+            let open_d = depth(&open, &fb, opened(k));
             let open_level = if open_d > opts.min_depth { base + open_d } else { base };
             let held = if drains.is_empty() { full } else { open_level.max(cap_level.min(full)) };
             if open_d > opts.min_depth {
@@ -524,7 +535,13 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
             deepest,
             level,
             lowest: to_world(v3(lx, ly, lowest.0)),
-            area: cells.len() as f64 * a_cell,
+            area: {
+                // (Seen from above: a cell once, however many pools it has over each other.)
+                let mut at: Vec<usize> = cells.iter().map(|&s| plugged.cell_of(s)).collect();
+                at.sort_unstable();
+                at.dedup();
+                at.len() as f64 * a_cell
+            },
             lo: to_world(blo),
             hi: to_world(bhi),
             sill: to_world(sill_at),
@@ -621,13 +638,18 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
 /// Time to fall from `from` to `to` (water surface heights) through the drains, with the
 /// basin's plan area at each height from its floor heights. Torricelli: each hole passes
 /// `cd · a · √(2 g (h − held))` while its head is above what surface tension holds.
-fn drain_time(floors: &[f64], a_cell: f64, from: f64, to: f64, drains: &[Drain], hole_z: &[f64], cd: f64) -> f64 {
+fn drain_time(floors: &[(f64, f64)], a_cell: f64, from: f64, to: f64, drains: &[Drain], hole_z: &[f64], cd: f64) -> f64 {
     if from <= to {
         return 0.0;
     }
-    let mut sorted = floors.to_vec();
-    sorted.sort_by(f64::total_cmp);
-    let area_at = |z: f64| sorted.partition_point(|&f| f < z) as f64 * a_cell;
+    // Open water at a height: the floors below it less the ceilings below it.
+    let sorted = |v: &dyn Fn(&(f64, f64)) -> f64| {
+        let mut v: Vec<f64> = floors.iter().map(v).collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    let (from_z, to_z) = (sorted(&|f| f.0), sorted(&|f| f.1));
+    let area_at = |z: f64| (from_z.partition_point(|&f| f < z) - to_z.partition_point(|&f| f < z)) as f64 * a_cell;
     let q_at = |z: f64| -> f64 {
         drains.iter().zip(hole_z).map(|(d, &hz)| {
             let h = z - hz - d.held_head_mm;
@@ -658,7 +680,7 @@ mod tests {
     #[test]
     fn prismatic_drain_is_torricelli() {
         // Area A, one hole a at z = 0, from 10 mm: t = A / (cd a) √(2 H / g).
-        let floors = vec![0.0; 400];
+        let floors = vec![(0.0, SKY); 400];
         let d = Drain { at: Vec3::ZERO, area_mm2: 4.0, diameter_mm: 2.26, held_head_mm: 0.0 };
         let t = drain_time(&floors, 1.0, 10.0, 0.0, &[d], &[0.0], 0.6);
         let exact = 400.0 / (0.6 * 4.0) * (2.0 * 10.0 / G_MM).sqrt();

@@ -1,0 +1,16 @@
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0104 for (each with its fix under `problems` at the end)
+
+problems
+error[E0104] `for` needs a range written lo..hi
+  --> design.weave:70:62
+   |  boss  = add cylinder(d: 6.8, h: top - base_t) at [for p in lid_pts: {x: p.x, y: p.y, z: base_t}]
+   |                                                             ^^^^^^^
+   = fix: write it like `[for i in 0..8: [i * 5, 0]]`: i is 0, 1, … 8, both ends included
+error[E0104] `for` needs a range written lo..hi
+  --> design.weave:93:60
+   |  notch = cut cylinder(d: 7.8, h: deck_t + 2) at [for p in lid_pts: {x: p.x, y: p.y, z: deck_z - 1}]
+   |                                                           ^^^^^^^
+   = fix: write it like `[for i in 0..8: [i * 5, 0]]`: i is 0, 1, … 8, both ends included
+end: 2 errors, 0 warnings; first error[E0104] for; fix: write it like `[for i in 0..8: [i * 5, 0]]`: i is 0, 1, … 8, both ends included; all of them, with fixes, under `problems` above

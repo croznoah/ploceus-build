@@ -149,12 +149,11 @@ impl Ev {
     /// its key, and whether any of it was built.
     pub(crate) fn part_kept(&mut self, p: &Part, text: (&str, u32)) -> (PartModel, Option<Key>, bool) {
         let Some(around) = self.around else { return (self.part(p), None, true) };
-        let written = |sp: Span| text.0.get(sp.start.saturating_sub(text.1) as usize..sp.end.saturating_sub(text.1) as usize).unwrap_or(text.0);
         let empty = PartModel::empty(p);
         let mut key = part_key(&empty);
         if crate::stdparts::is_std(p) {
             // Built whole: its first line's features come from the library's file.
-            let k = Fp::new("library part").key(around).key(key).str(written(p.span)).end();
+            let k = Fp::new("library part").key(around).key(key).str(&cache::written(text.0, text.1, p.span, p)).end();
             if let Some(s) = cache::find(k, self)
                 && let Some(pm) = s.part(p)
             {
@@ -180,7 +179,7 @@ impl Ev {
         // Where its mechanisms were written, counted from their lines.
         let mut lines = Fp::new("lines").end();
         for (i, f) in p.features.iter().enumerate() {
-            let k = Fp::new("line").key(around).key(key).key(lines).str(written(f.span)).end();
+            let k = Fp::new("line").key(around).key(key).key(lines).str(&cache::written(text.0, text.1, f.span, f)).end();
             let mark = self.diags.len();
             if let Some(s) = cache::find(k, self)
                 && let Made::Part(_, at) = &s.made
@@ -332,6 +331,32 @@ impl Ev {
         }
     }
 
+    /// `cut fit(board.usb)`: the room a plug and its cable need in front of a `port`, as wide and
+    /// as long as `plugs_in` looks for.
+    fn plug_opening(&self, part: usize, port: &str, clearance: f64, name: &str, clauses: &[Clause], span: Span) -> R<Body> {
+        let e = |m: String, fix: String| Fail::D(Diag::error("E0328", m, span).fix(fix));
+        if clauses.iter().any(|c| matches!(c.kw.name.as_str(), "on" | "at" | "along")) {
+            return Err(e("`fit` is made where the other part is".into(), "leave out `on`, `at` and `along`".into()));
+        }
+        let (base, copy) = crate::value::split_copy(port);
+        let found = self.parts.get(part).and_then(|p| p.port_size(base).zip(p.feats.iter().find(|f| f.name == base)).map(|s| (p, s)));
+        let Some((_, ((w, h, reach), fi))) = found else {
+            let p = self.parts.get(part).map_or("it", |p| &p.name);
+            return Err(e(format!("`{p}.{base}` is not a `port` that was built"), format!("write the socket as one on `{p}`, above this part: `{base} = cut port(9, 3.2) on <its face>`; or give the whole part, `fit({p}, 0.3)`")));
+        };
+        let inst = match copy {
+            Some(k) => fi.instances.iter().find(|i| i.number == k),
+            None if fi.instances.len() == 1 => fi.instances.first(),
+            None => None,
+        };
+        let Some(inst) = inst else {
+            return Err(e(format!("there are {} of `{base}`: say which", fi.instances.len()), format!("one line for each: `fit(….{base}[1])`")));
+        };
+        let (w, h) = (w + 2.0 * clearance, h + 2.0 * clearance);
+        let names = ExtrudeNames { feature: name, top: "opening", bottom: "floor" };
+        extrude(&inst.frame, &Profile::rounded_rect(w, h, (w.min(h) / 2.0 - 0.01).min(1.0)), reach, &names).map_err(|x| kernel(x, span))
+    }
+
     fn build_feature(&mut self, pm: &mut PartModel, name: &str, mode: Mode, sh: &crate::value::Shape, clauses: &[Clause], span: Span) -> R<String> {
         let fit = matches!(sh.kind, ShapeKind::Fit { .. });
         let mut comp_gear: Option<crate::mech::GearIn> = None;
@@ -341,7 +366,8 @@ impl Ev {
                 comp_gear = gear.filter(|_| mode != Mode::Cut);
                 Some(b)
             }
-            ShapeKind::Fit { part, clearance } => {
+            ShapeKind::Fit { part, clearance, port: Some(port) } => Some(self.plug_opening(*part, port, *clearance, name, clauses, span)?),
+            ShapeKind::Fit { part, clearance, port: None } => {
                 let other = self.parts.get(*part).and_then(|p| p.body.as_ref()).ok_or_else(|| Fail::D(Diag::error("E0328", "that part did not build (or is written below this one)", span).fix("write the part to fit around above this one")))?;
                 if clauses.iter().any(|c| matches!(c.kw.name.as_str(), "on" | "at" | "along")) {
                     return Err(Fail::D(Diag::error("E0328", "`fit` is made where the other part is: leave out `on`, `at` and `along`", span)));
@@ -503,7 +529,11 @@ impl Ev {
             let l = t.frame.to_local(p);
             l.x >= t.lo.x - 1e-6 && l.x <= t.hi.x + 1e-6 && l.y >= t.lo.y - 1e-6 && l.y <= t.hi.y + 1e-6
         };
+        // A set counted from a face's middle (`corners(58, 49)`) is counted from the middle of all
+        // the copies when that puts every point on one of them, and counted from each it does
+        // not: `posts … at pts`, then `holes … on posts.top at pts` is one hole in each post.
         let mut pair = false;
+        let mut whole: Option<Frame> = None;
         if let Some((v, s)) = &at
             && on.is_some()
             && targets.len() > 1
@@ -517,6 +547,16 @@ impl Ev {
             }
             let k = per.iter().map(|x| x.len()).min().unwrap_or(0);
             pair = k > 0 && per.iter().all(|x| x.len() == k) && (0..k).all(|i| per.iter().any(|x| x[i])) && per.iter().any(|x| x.iter().any(|b| !b));
+            let first = &targets[0].frame;
+            let level = |t: &Placed| t.frame.z.dot(first.z) > 1.0 - 1e-9 && first.z.dot(t.frame.origin - first.origin).abs() < 1e-6;
+            if !pair && per.iter().any(|x| x.iter().any(|b| !b)) && targets.iter().all(level) {
+                let mid = targets.iter().fold(Vec3::ZERO, |a, t| a + t.frame.origin) * (1.0 / targets.len() as f64);
+                let all = Frame { origin: mid, ..*first };
+                let raw = self.points(pm, v, *s, &all)?;
+                if raw.iter().all(|p| targets.iter().any(|t| inside(t, *p - t.frame.z * t.frame.z.dot(*p - t.frame.origin)))) {
+                    (pair, whole) = (true, Some(all));
+                }
+            }
         }
         let mut frames: Vec<(Frame, &Placed)> = Vec::new();
         for t in &targets {
@@ -569,7 +609,28 @@ impl Ev {
             let pts: Vec<Vec3> = match &at {
                 None => vec![t.frame.origin],
                 Some((v, s)) => {
-                    let raw = self.points(pm, v, *s, &t.frame)?;
+                    let mut raw = self.points(pm, v, *s, whole.as_ref().unwrap_or(&t.frame))?;
+                    // On a leaning face a coordinate left out follows from the others: `{x: 20}`
+                    // is on the slope, not at the height of its middle.
+                    if !keep && n.x.abs().max(n.y.abs()).max(n.z.abs()) < 1.0 - 1e-9 {
+                        let recs: Vec<&Value> = match v {
+                            Value::List(xs) => xs.iter().collect(),
+                            v => vec![v],
+                        };
+                        if recs.len() == raw.len() {
+                            for (r, p) in recs.iter().zip(&mut raw) {
+                                let Value::Record(keys) = r else { continue };
+                                let off = n.dot(*p - t.frame.origin);
+                                let left = [("x", n.x), ("y", n.y), ("z", n.z)].into_iter().filter(|(k, c)| c.abs() > 1e-6 && !keys.iter().any(|(g, _)| g == k)).max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()));
+                                match left {
+                                    Some(("x", c)) => p.x -= off / c,
+                                    Some(("y", c)) => p.y -= off / c,
+                                    Some((_, c)) => p.z -= off / c,
+                                    None => {}
+                                }
+                            }
+                        }
+                    }
                     // A coordinate off the face's plane is dropped: say so, it is rarely meant.
                     // Only for coordinates written out (`{x: …, z: …}`); points borrowed from
                     // other features are meant to be projected.
@@ -846,7 +907,7 @@ impl Ev {
                 ShapeKind::Cone { r0, .. } => Ok((Profile::circle(*r0, "side"), *fr)),
                 ShapeKind::Hole { r, .. } => Ok((Profile::circle(*r, "bore"), *fr)),
                 ShapeKind::Revolve { profile, .. } => Ok((profile.clone(), *fr)),
-                ShapeKind::Ball { r } => Ok((Profile::circle(*r, "side"), *fr)),
+                ShapeKind::Ball { r, .. } => Ok((Profile::circle(*r, "side"), *fr)),
                 ShapeKind::Dome { a, .. } => Ok((Profile::circle(*a, "side"), *fr)),
                 // Holes shaped for the way the part prints; ribs sized to their corner.
                 ShapeKind::Everyday(spec) => match spec.as_ref() {
@@ -916,6 +977,7 @@ impl Ev {
         let mut insts: Vec<Inst> = Vec::new();
         // Where lettering stands, for joining it to its face without a general boolean.
         let mut text_at: Vec<Frame> = Vec::new();
+        let mut text_off = false;
         // Shapes wrapped onto a curved face: what the direct join needs (`crate::wrap::imprint`).
         let mut wrap_at: Vec<(Profile, crate::wrap::FaceGeom, Frame)> = Vec::new();
         let multi = frames.len() > 1;
@@ -1018,6 +1080,16 @@ impl Ev {
             }
             if crate::text::is_text(sh) {
                 text_at.push(fr);
+                // (Said for the first copy that runs off.)
+                if on.is_some() && !matches!(mode, Mode::Intersect) && through.is_none() && !pm.reference && !text_off
+                    && let Some(body) = &pm.body
+                    && let Some(d) = crate::text::off_the_face(sh, &fr, &on.as_ref().map_or("its face".to_string(), |(v, _)| v.describe()), &|p| crate::inside_body(body, p))
+                {
+                    text_off = true;
+                    let mut d = d.path(format!("{}.{name}", pm.name));
+                    d.span = span;
+                    self.diags.push(d);
+                }
             }
             let tool = if let Some(cb) = &comp {
                 // Added: stands on the face, its +z out of it. Cut: sunk into the face, its +z
@@ -1088,7 +1160,7 @@ impl Ev {
                     })?,
                 };
                 match turned(&sh.kind, true, on.is_some() || free, depth, span)? {
-                    Some((p, angle)) => revolve(&turn_start(&fr, &sh.kind), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?,
+                    Some((p, angle)) => stretched(revolve(&turn_start(&fr, &sh.kind), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?, &sh.kind, &fr).map_err(|e| kernel(e, span))?,
                     None => {
                         let names = ExtrudeNames { feature: name, top: "opening", bottom: "floor" };
                         let (start, len) = if on.is_none() && !free {
@@ -1126,7 +1198,7 @@ impl Ev {
                     _ if matches!(sh.kind, ShapeKind::Revolve { .. } | ShapeKind::Dome { .. }) => 0.0,
                     // A first-feature ball with no point given stands on z = 0 (or on the face it is
                     // put on); a ball given a point (`at {x, y, z}`) is centred there, first or not.
-                    _ if let ShapeKind::Ball { r } = sh.kind => if (matches!(mode, Mode::Base) || pm.body.is_none()) && !(on.is_none() && at.is_some()) { r } else { 0.0 },
+                    _ if let ShapeKind::Ball { r, .. } = sh.kind => if (matches!(mode, Mode::Base) || pm.body.is_none()) && !(on.is_none() && at.is_some()) { r } else { 0.0 },
                     (Some((v, s)), _) => {
                         // `up_to lid.bottom - 0.5`: that face's plane moved out of it (into it).
                         let (v, off) = match v {
@@ -1156,7 +1228,7 @@ impl Ev {
                     _ => (sh.kind.clone(), h, fr),
                 };
                 match turned(&kind_now, false, false, h_now, span)? {
-                    Some((p, angle)) => revolve(&turn_start(&fr_now, &sh.kind), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?,
+                    Some((p, angle)) => stretched(revolve(&pole_in(&turn_start(&fr_now, &sh.kind), &sh.kind, h_now, pm.body.as_ref().filter(|_| on.is_none())), &p, angle, &RevolveNames::new(name)).map_err(|e| kernel(e, span))?, &sh.kind, &fr_now).map_err(|e| kernel(e, span))?,
                     None => {
                         let start = Frame { origin: fr.origin - fr.z * sag, ..fr };
                         if flip_up(&fr) {
@@ -1702,11 +1774,16 @@ impl Ev {
                 let list: Vec<String> = near.iter().map(|(n, d, p)| format!("{} mm short of `{n}` near ({}, {}, {})", trim((d * 100.0).round() / 100.0), trim((p.x * 10.0).round() / 10.0), trim((p.y * 10.0).round() / 10.0), trim((p.z * 10.0).round() / 10.0))).collect();
                 let t = if touches.is_empty() { String::new() } else { format!("touches `{}`; ", touches.join("`, `")) };
                 joins = format!(", {t}{}", list.join(", "));
-                self.diags.push(
+                // Joined elsewhere, a gap wide enough to print open is nearly always meant (arms
+                // that pass each other, a pin beside a wall): the feature's line says it.
+                let slit = near.iter().any(|(_, d, _)| *d < 0.2);
+                if touches.is_empty() || slit {
+                    self.diags.push(
                     Diag::warning("W0526", format!("`{name}` stops {} without touching it", list.join(", ")), span)
                         .path(format!("{}.{name}", pm.name))
                         .fix("if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about"),
-                );
+                    );
+                }
             }
         }
         if matches!(mode, Mode::Base | Mode::Add) {
@@ -1742,6 +1819,16 @@ impl Ev {
                         .fix("make the material under the head thicker (a lid 2 mm thicker than the head's depth, or a boss under each hole), or use a pan-head screw in a plain clearance hole"),
                 );
             }
+        }
+        // A hole that comes out along its side: a pin or screw in it is held by half a wall.
+        if matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && !pm.reference
+            && let Some(out) = open_side(&new_body, name, &frames.iter().map(|f| f.0.z).collect::<Vec<_>>(), &pm.added)
+        {
+            self.diags.push(
+                Diag::warning("W0537", format!("hole `{name}` breaks out along its side, through `{out}`: only part of its wall is left to hold a pin or a screw"), span)
+                    .path(format!("{}.{name}", pm.name))
+                    .fix("move it at least its radius plus 2 mm inside the edge, or make the part reach further round it; for an open notch on purpose, `cut cylinder(…)` or `cut slot(…)`"),
+            );
         }
         // A hole too near an edge or another hole: the web left would crack.
         if matches!(mode, Mode::Cut) && sh.desc.starts_with("hole") && sh.desc.contains("(M") && !pm.reference
@@ -1822,6 +1909,12 @@ impl Ev {
                 None => c.kw.name.clone(),
             })
             .collect();
+        // Which way lettering reads, seen from outside: it is what a face's own directions hide.
+        let mut placed = placed;
+        if let Some(f) = text_at.first().filter(|_| wrap_at.is_empty()) {
+            let near = |v: Vec3| lean_name(v).split(' ').next().unwrap_or("").to_string();
+            placed.push(format!("(reads toward {}, its top toward {})", near(f.x), near(f.y)));
+        }
         let placed = if placed.is_empty() { String::new() } else { format!(" {}", placed.join(" ")) };
         let breaks = if breaks.is_empty() || crate::texture::spec(sh).is_some() {
             // A texture runs out through the face's edges by design (knurl grooves).
@@ -2199,9 +2292,9 @@ impl Ev {
             let (does, done) = if kind == "fillet" { ("rounds", "rounded") } else { ("bevels", "bevelled") };
             return Err(Fail::D(
                 Diag::error("E0904", format!("this {kind} {does} only part of {what}; the rest of the outline could not be {done} after it"), edges.span).fix(if kind == "fillet" {
-                    "round the whole outline in one fillet (`a..b along x` varies its size with position, smooth all the way round), or leave this part sharp".to_string()
+                    "round the whole outline in one fillet (`a..b along x` varies its size with position, smooth all the way round), or write this line higher up, before the feature that crosses this outline was added or cut, or leave this part sharp".to_string()
                 } else {
-                    "a fillet runs round the whole outline in one feature; or leave this part sharp".to_string()
+                    "write this line higher up, before the feature that crosses this outline was added or cut; or use a fillet, which runs round the whole outline in one feature; or leave this part sharp".to_string()
                 }),
             ));
         }
@@ -3331,7 +3424,7 @@ impl Ev {
                     Some((x, dir)) => d.fix(format!("did you mean `{}.{x}`? (it faces {dir})", fs.feature)),
                     None => match role_hint(role, &known) {
                         Some(x) => d.fix(format!("did you mean `{}.{x}`?", fs.feature)),
-                        None => d.fix(format!("its faces are: {}", known.join(", "))),
+                        None => d.fix(format!("its faces are: {}", faces_and_ways(&fi.instances[0].faces))),
                     },
                 }));
             }
@@ -3411,7 +3504,7 @@ impl Ev {
                     Some((x, dir)) => d.fix(format!("did you mean `{feat}.{x}`? (it faces {dir})")),
                     None => match role_hint(role, &known) {
                         Some(x) => d.fix(format!("did you mean `{feat}.{x}`?")),
-                        None => d.fix(format!("its faces are: {}", known.join(", "))),
+                        None => d.fix(format!("its faces are: {}", faces_and_ways(&fi.instances[0].faces))),
                     },
                 }));
             }
@@ -3426,6 +3519,16 @@ impl Ev {
                         ));
                     }
                     let fp = inst.faces.iter().find(|(r, _)| r == role).and_then(|(_, p)| p.as_ref());
+                    // A cut written from its low end up (`at {…, z: 0}` with no `on`) opens at its
+                    // floor: the ceiling is the other end.
+                    if let Some(other) = [("floor", "opening"), ("opening", "floor")].iter().find(|x| x.0 == role).map(|x| x.1)
+                        && body.is_some_and(|b| b.has_tag(&Tag { feature: base.to_string(), role: other.into(), instance: inst.number }))
+                    {
+                        return Err(Fail::D(
+                            Diag::error("E0515", format!("`{feat}.{role}` is where the cut comes out of the part, so there is no face there"), s)
+                                .fix(format!("did you mean `{feat}.{other}`? (the cut's closed end)")),
+                        ));
+                    }
                     return Err(Fail::D(Diag::error("E0515", format!("face `{tag}` no longer exists"), s).fix(crate::refs::gone_fix(body, fp))));
                 }
                 let (_, fp) = inst.faces.iter().find(|(r, _)| r == role).unwrap();
@@ -3489,6 +3592,17 @@ impl Ev {
             Value::Point(p) => vec![*p],
             Value::Points(ps) => ps.clone(),
             Value::LocalPoints(ps) => ps.iter().map(|q| fr.to_world(v3(q.x, q.y, 0.0))).collect(),
+            Value::Extra(x) if let crate::everyday::Extra::RowAlong { n, pitch, dir } = x.as_ref() => {
+                let d = *dir - fr.z * dir.dot(fr.z);
+                if d.length() < 0.1 {
+                    return Err(Fail::D(
+                        Diag::error("E0656", "this row runs `along` the direction its face looks, so it has no way to go across it", s)
+                            .fix("run it along one of the two directions the face spans (on a top those are x and y, on a +y side x and z)"),
+                    ));
+                }
+                let d = d.normalized();
+                (0..*n).map(|i| fr.origin + d * ((i as f64 - (*n as f64 - 1.0) / 2.0) * pitch)).collect()
+            }
             // `row(4, 20, from: posts.top + 3.5)`: measured from a face, across this one.
             Value::Extra(x) if let crate::everyday::Extra::RowFrom { n, pitch, face, offset, across } = x.as_ref() => self.row_from_points(pm, *n, *pitch, face, *offset, across, fr, s)?,
             // `grid(…) + {x: 5}`, `grid(…, center: {x: 10})`: the points moved.
@@ -3634,7 +3748,22 @@ fn axis_role_hint(role: &str, faces: &[(String, Option<FacePlace>)]) -> Option<(
         return None;
     }
     let want = dir_of(dir_str);
-    faces.iter().find(|(_, fp)| fp.as_ref().is_some_and(|p| p.frame.z.dot(want) > 0.99)).map(|(name, _)| (name.clone(), dir_str.to_string()))
+    let mut near: Vec<(f64, &str, Vec3)> = faces.iter().filter_map(|(name, fp)| fp.as_ref().map(|p| (p.frame.z.dot(want), name.as_str(), p.frame.z))).collect();
+    near.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // A leaning side is the one meant when no other comes near facing that way.
+    match near.as_slice() {
+        [(d, name, z), rest @ ..] if *d > 0.99 || (*d > 0.7 && rest.first().is_none_or(|r| r.0 < 0.6)) => Some((name.to_string(), lean_name(*z))),
+        _ => None,
+    }
+}
+
+/// The faces a feature has, each flat one with the way it points when its name does not say.
+fn faces_and_ways(faces: &[(String, Option<FacePlace>)]) -> String {
+    let said = |(r, fp): &(String, Option<FacePlace>)| match fp {
+        Some(p) if !r.contains(&format!("({})", lean_name(p.frame.z))) => format!("{r} (faces {})", lean_name(p.frame.z)),
+        _ => r.clone(),
+    };
+    faces.iter().map(said).collect::<Vec<_>>().join(", ")
 }
 
 /// Faces named by a value (a face, or a list of them) as selectors.
@@ -4394,7 +4523,7 @@ fn turned(kind: &ShapeKind, cutting: bool, sunk: bool, len: f64, span: Span) -> 
     use std::f64::consts::FRAC_PI_2;
     match *kind {
         // Centred `len` above the face (a first feature) or on it.
-        ShapeKind::Ball { r } => {
+        ShapeKind::Ball { r, .. } => {
             let segs = vec![arc(v2(0.0, len), r, -FRAC_PI_2, FRAC_PI_2, "side"), line((0.0, len + r), (0.0, len - r), "axis")];
             return Ok(Some((loop_of(segs), std::f64::consts::TAU)));
         }
@@ -4501,6 +4630,49 @@ fn world_sides(tool: &mut Body, cutting: bool) {
             tool.faces[*i].merged.push(t);
         }
     }
+}
+
+/// A ball added to a body has its pole where it goes in, so the smooth edges between the pieces
+/// of its surface leave the join squarely: a fillet there rolls straight across them.
+fn pole_in(fr: &Frame, kind: &ShapeKind, up: f64, body: Option<&Body>) -> Frame {
+    let (ShapeKind::Ball { r, stretch }, Some(body)) = (kind, body) else { return *fr };
+    let (sx, sy) = stretch.unwrap_or((1.0, 1.0));
+    let c = fr.origin + fr.z * up;
+    // Where the point is with the ellipsoid drawn back into its ball.
+    let round = |p: Vec3| {
+        let d = p - c;
+        fr.x * (d.dot(fr.x) / sx) + fr.y * (d.dot(fr.y) / sy) + fr.z * d.dot(fr.z)
+    };
+    let m = ploceus_kernel::tessellate(body, &ploceus_kernel::MeshParams { chord_tol: 0.05 * r, max_angle: 0.2 });
+    // The body's surface inside the ball, summed as area times direction: square to the join.
+    let mut way = Vec3::ZERO;
+    for t in &m.triangles {
+        let [a, b, c] = t.map(|k| round(m.positions[k as usize]));
+        // (Cut finer than the ball, so a large flat face counts where it is inside.)
+        let long = (b - a).length().max((c - b).length()).max((a - c).length());
+        let n = ((long / (0.25 * r)).ceil() as usize).clamp(1, 24);
+        let area = (b - a).cross(c - a) / (n * n) as f64;
+        for i in 0..n {
+            for j in 0..n - i {
+                let at = |u: f64, v: f64| a + (b - a) * (u / n as f64) + (c - a) * (v / n as f64);
+                let (u, v) = (i as f64, j as f64);
+                if at(u + 1.0 / 3.0, v + 1.0 / 3.0).length() < *r {
+                    way += area;
+                }
+                if i + j + 1 < n && at(u + 2.0 / 3.0, v + 2.0 / 3.0).length() < *r {
+                    way += area;
+                }
+            }
+        }
+    }
+    let Some(z) = way.try_normalized().filter(|_| way.length() > 1e-3 * r * r) else { return *fr };
+    // (An axis it is all but along is that axis.)
+    let z = [fr.x, -fr.x, fr.y, -fr.y, fr.z, -fr.z].into_iter().find(|k| k.dot(z) > 1.0 - 1e-6).unwrap_or(z);
+    if z.dot(fr.z).abs() > 1.0 - 1e-9 {
+        return *fr;
+    }
+    let turned = Frame::new(c, z, if z.dot(fr.x).abs() < 0.9 { fr.x } else { fr.y });
+    Frame { origin: c - turned.z * up, ..turned }
 }
 
 /// A part-way revolve starts `start` round from the frame's x axis.
@@ -4782,12 +4954,21 @@ fn inset_outline(pts: &[ploceus_geom::Vec2], d: f64) -> Option<Vec<ploceus_geom:
 /// A box sized by world axis: its size along a frame axis, which must be square to the world.
 fn axis_size(x: f64, y: f64, z: f64, v: Vec3, span: Span) -> R<f64> {
     let a = Vec3 { x: v.x.abs(), y: v.y.abs(), z: v.z.abs() };
+    let size = |k: &str, s: f64| {
+        if s.is_nan() {
+            return Err(Fail::D(
+                Diag::error("E0329", format!("a box by axis needs all three sizes, `x:`, `y:` and `z:`; `{k}:` is missing"), span)
+                    .fix(format!("add its size along {k}; only a cut with `through` may leave one out, the way it goes (`cut box(x: 12, z: 8) on body.side(+y) through wall`)")),
+            ));
+        }
+        Ok(s)
+    };
     if a.x > 0.9999 {
-        Ok(x)
+        size("x", x)
     } else if a.y > 0.9999 {
-        Ok(y)
+        size("y", y)
     } else if a.z > 0.9999 {
-        Ok(z)
+        size("z", z)
     } else {
         Err(Fail::D(
             Diag::error("E0329", format!("a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point {}", world_dir_name(v)), span)
@@ -4799,6 +4980,38 @@ fn axis_size(x: f64, y: f64, z: f64, v: Vec3, span: Span) -> R<f64> {
 /// The faces on each edge (as `Body::edge_faces` gives them), made once for a whole body:
 /// asked edge by edge on a body of thousands of faces (a knurl), the scan over every coedge
 /// each time adds up.
+/// An ellipsoid: a ball scaled along its face's x and y.
+fn stretched(b: Body, kind: &ShapeKind, fr: &Frame) -> Result<Body, ploceus_kernel::KernelError> {
+    let ShapeKind::Ball { stretch: Some((x, y)), .. } = *kind else { return Ok(b) };
+    let w = ploceus_kernel::deform::Stretch { frame: *fr, x, y };
+    ploceus_kernel::deform::deform(&b, &w, 1e-9).map(|r| r.0)
+}
+
+/// The face of an added shape a hole opens through along most of its length: its bore and that
+/// face share an edge that runs the way the hole goes.
+fn open_side(b: &Body, hole: &str, axes: &[Vec3], added: &[String]) -> Option<String> {
+    let by_edge = faces_by_edge(b);
+    // How far each bore goes, along its axis.
+    let mut long = 0.0f64;
+    let mut open: Vec<(f64, String)> = Vec::new();
+    for (e, fs) in by_edge.iter().enumerate() {
+        let Some(bore) = fs.iter().find(|f| b.faces[f.ix()].tag.feature == hole && matches!(b.faces[f.ix()].tag.role.as_str(), "bore" | "side")) else { continue };
+        let n = b.faces[bore.ix()].tag.instance as usize;
+        let axis = axes.get(n.saturating_sub(1)).copied().unwrap_or(Vec3::Z);
+        if let Some((lo, hi)) = tag_box(b, hole, b.faces[bore.ix()].tag.instance) {
+            long = long.max((hi - lo).dot(v3(axis.x.abs(), axis.y.abs(), axis.z.abs())));
+        }
+        let Some(other) = fs.iter().map(|f| &b.faces[f.ix()].tag).find(|t| t.feature != hole && added.contains(&t.feature)) else { continue };
+        let e = &b.edges[e];
+        if let ploceus_geom::Curve::Line { dir, .. } = e.curve
+            && dir.normalized().dot(axis).abs() > 1.0 - 1e-6
+        {
+            open.push(((e.t1 - e.t0) * dir.length(), other.to_string()));
+        }
+    }
+    open.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).filter(|o| o.0 > 0.6 * long).map(|o| o.1)
+}
+
 fn faces_by_edge(b: &Body) -> Vec<Vec<FaceId>> {
     let mut out = vec![Vec::new(); b.edges.len()];
     for (i, c) in b.coedges.iter().enumerate() {

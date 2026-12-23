@@ -1,0 +1,34 @@
+== 0
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0106 rotate (each with its fix under `problems` at the end)
+error[E0106] `rotate` is not a clause
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `rotate` is not a clause
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 2 errors, 0 warnings; first error[E0106] rotate; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+== 34
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0106 rotate (each with its fix under `problems` at the end)
+error[E0106] `rotate` is not a clause
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `rotate` is not a clause
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 2 errors, 0 warnings; first error[E0106] rotate; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `tweezers` in case main (up to 20 s)...
+ploceus: fine FEA of `tweezers` in case main took 4.9 s (88,571 tetrahedra)
+ploceus: fine FEA of `tweezers` in case main took 4.9 s (88,571 tetrahedra)
+  pass  single_solid(tweezers)  [C0101]
+  pass  min_wall(tweezers) >= 1.6  (min_wall(tweezers) is 1.948 mm, between `jaw_a.round(5)` and `jaw_a.side(3)` near (119.1, -1.1, 1.3))  [C0201]
+  pass  width(tweezers) == 120  (width(tweezers) is 120 mm)  [C0204]
+  pass  deflection(tweezers, fine: true) >= 3  (deflection(tweezers, fine: true) is 3.9 mm at (120, -1.3, 0) in case main [FEA: 88,571 quadratic tets, 4890 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (14.3 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0301]
+  pass  deflection(tweezers, fine: true) <= 6.5  (deflection(tweezers, fine: true) is 3.9 mm at (120, -1.3, 0) in case main [FEA: 88,571 quadratic tets, 4890 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (14.3 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0301]
+  pass  safety_factor(tweezers, fine: true) >= 2  (safety_factor(tweezers, fine: true) is 4.33 (against PETG yield 45 MPa in the peak's direction; peak 10.4 MPa at (14.7, 1.7, 5)) in case main [FEA: 88,571 quadratic tets, 4890 ms; fine FEA on request; it is not a clean beam, plate or pressure vessel (14.3 mm out from where it is held it is in 2 separate pieces (two arms or legs share the load))]; assumes solid plasti
+  FAIL  printable(tweezers)  (`tweezers` on its -z side needs 47 mm² of support: `over.bottom` a flat underside sticking out 5.9 mm over nothing, 47 mm² at [x 69.8..82, y -5.6..4.3, z 5.2])  [C0108]
+note[N0600] structural: `tweezers` case main, FEA: 88,571 quadratic tets, 4890 ms: deflection 3.9 mm at (120, -1.3, 0) toward -y tilted 4.5° toward -x; stress … [more: --detail N0600]
+warning[W0751] tweezers: `tweezers` lying on its -z side needs support under 47 mm²: `over.bottom` a flat underside sticking out 5.9 mm over nothing, 47 mm² at [x 69.8..82, y -5.6..4.3, z 5.2] (`over.bottom` faces -z)
+warning[W0598] tweezers.under: `tweezers` has a sliver after `under`: face soft.face is a sliver only 1.0e-3 mm wide (6.0e-6 mm² over 0.01 mm of edge)
+warning[W0598] tweezers.over: `tweezers` has a sliver after `over`: face soft.face is a sliver only 1.0e-3 mm wide (6.0e-6 mm² over 0.01 mm of edge)
+summarised: the full digest is 9940 characters, over the budget of 8000; shortened: long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 0 errors, 3 warnings; 1 of 7 checks FAILED; first warning[W0751] tweezers; fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper; all of them, with fixes, under `problems` above

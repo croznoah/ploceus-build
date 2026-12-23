@@ -32,7 +32,43 @@ impl Default for DigestOpts {
 
 /// The digest, summarised to fit `opts.budget` (see the module notes).
 pub fn digest_with(m: &Model, src: &str, file: &str, opts: &DigestOpts) -> String {
-    summarise(&crate::digest(m, src, file), opts)
+    summarise(&plain(&crate::digest(m, src, file), opts), opts)
+}
+
+/// What a note may take, and what a check that passed may say, before it is cut.
+const NOTE: usize = 420;
+const PASSED: usize = 300;
+
+/// The digest without what is the same for every design (what was checked, the printer nobody
+/// named), and with long notes and passed checks cut where their figures end. `--detail` has
+/// all of it.
+fn plain(text: &str, opts: &DigestOpts) -> String {
+    if opts.budget == 0 || opts.detail.iter().any(|d| d == "all" || d == "notes") {
+        return text.to_string();
+    }
+    let mut bs = blocks(text);
+    let made = bs.iter().filter(|b| matches!(b.kind, Kind::Part(_)) && !b.lines[0].contains("(reference")).count();
+    bs.retain(|b| {
+        b.kind != Kind::Note || named(b, &opts.detail) || !(b.lines[0].starts_with("note[N0100]") || b.lines[0].starts_with("note[N0103] printer: none given") || made < 2 && b.lines[0].starts_with("note[N0102]"))
+    });
+    for b in &mut bs {
+        if named(b, &opts.detail) {
+            continue;
+        }
+        match b.kind {
+            Kind::Note => {
+                let code: String = b.lines[0].split_once('[').map(|x| x.1.chars().take_while(|c| *c != ']').collect()).unwrap_or_else(|| "notes".into());
+                b.lines[0] = cut(&b.lines[0], NOTE, &code);
+            }
+            Kind::Checks => {
+                for l in b.lines.iter_mut().filter(|l| l.trim_start().starts_with("pass")) {
+                    *l = cut(l, PASSED, "all");
+                }
+            }
+            _ => {}
+        }
+    }
+    bs.iter().flat_map(|b| b.lines.iter()).map(|l| format!("{l}\n")).collect()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +179,27 @@ fn cut(line: &str, n: usize, ask: &str) -> String {
         end = sp;
     }
     format!("{} … [more: --detail {ask}]", &line[..end])
+}
+
+/// What a picture needs beside it: the counts, the checks that failed and each problem's first
+/// line (an error whole, since what it names is not in the picture). The rest of the digest is
+/// `ploceus build`'s to print.
+pub fn brief(text: &str) -> String {
+    let mut o = String::new();
+    for b in blocks(text) {
+        let keep: Vec<&String> = match &b.kind {
+            Kind::Head => b.lines.iter().filter(|l| !l.starts_with("untested:") && !l.starts_with("problems:")).collect(),
+            Kind::Checks => b.lines.iter().filter(|l| l.trim_start().starts_with("FAIL")).collect(),
+            Kind::Problem(level, ..) if level == "error" => b.lines.iter().collect(),
+            Kind::Problem(..) => b.lines.iter().take(1).collect(),
+            _ => Vec::new(),
+        };
+        for l in keep {
+            o += l;
+            o.push('\n');
+        }
+    }
+    o
 }
 
 /// The digest text summarised to fit `opts.budget`.

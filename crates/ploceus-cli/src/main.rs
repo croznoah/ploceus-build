@@ -268,11 +268,14 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
         let _ = writeln!(ew, "{e}");
         return ExitCode::from(2);
     }
+    ploceus_eval::sim::set_patient(matches!(args.first().map(String::as_str), Some("build" | "render" | "inspect" | "verify")));
     // `build --look [out.png]`: build, print the digest and draw the views in one call (the
     // check an agent runs after every change), the same as `render` to look.png.
+    let mut look = false;
     if args.first().is_some_and(|c| c == "build")
         && let Some(i) = args.iter().position(|a| a == "--look")
     {
+        look = true;
         let out = args.get(i + 1).filter(|a| !a.starts_with("--") && a.ends_with(".png")).cloned();
         args.remove(i);
         let out = match out {
@@ -530,7 +533,9 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             if !args.iter().any(|a| a == "--set") {
                 history::after_build(path, &src, &mut model);
             }
-            let _ = write!(o, "{}", ploceus_eval::digest_with(&model, &src, &name, &digest_opts));
+            // `render` itself says only what is wrong: the digest is `build`'s (and `--detail`'s).
+            let digest = ploceus_eval::digest_with(&model, &src, &name, &digest_opts);
+            let _ = write!(o, "{}", if look || !digest_opts.detail.is_empty() { digest } else { ploceus_eval::budget::brief(&digest) });
             validation::attempts::capture(path, &model, o);
             for jargs in jobs {
                 let Some(out) = jargs.first().filter(|a| !a.starts_with("--")) else {
@@ -567,7 +572,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     let _ = writeln!(o, "wrote {out} (review)");
                     continue;
                 }
-                let style = match opt("--style").as_deref() {
+                let mut style = match opt("--style").as_deref() {
                     None | Some("engineering") => view::Style::Engineering,
                     Some("studio") => view::Style::Studio,
                     Some("silhouette") => view::Style::Silhouette,
@@ -577,8 +582,8 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     }
                 };
                 if style != view::Style::Engineering && (opt("--section").is_some() || opt("--highlight").is_some()) {
-                    let _ = writeln!(ew, "sections and highlights require engineering style");
-                    return ExitCode::from(2);
+                    let _ = writeln!(ew, "(drawn in engineering style: sections and highlights are)");
+                    style = view::Style::Engineering;
                 }
                 let only = opt("--part");
                 // `--pose lid=90,drawer=40`: jointed parts drawn moved to those joint values.

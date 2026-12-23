@@ -1,0 +1,135 @@
+design duck_automaton "hand-cranked toy: a duck bobs while two waves rock in front of it"
+
+// Seen from the front (-y). One shaft runs front to back, the crank is behind.
+param bob    = 13  in 8..13     "how far the duck goes up and down"
+param rock   = 3.5 in 2..3.5    "throw of the wave eccentrics: 3.5 rocks them 8 degrees each way"
+param length = 110 in 90..120   "width of the frame"
+
+let az  = 38          // shaft height
+let pz  = 12.5        // wave pivot height
+let e   = bob / 2     // duck cam throw
+let cr  = 13          // duck cam radius
+let fy  = 27          // outer faces of front and back wall
+let t   = 5           // frame walls
+let sy  = 7           // stem and cam middle, front to back
+let sd  = 8           // shaft
+let sf  = 7           // shaft across its flat
+let gt  = 75          // top of the guide ridge
+let db  = gt + 1.5    // duck's underside, at its lowest
+let foot = az - e + cr // where the stem stands on the cam, at its lowest
+let ed  = 19          // wave eccentrics
+let rd  = 23.5        // rollers on them
+let ya  = -28         // back wave, its back face
+let yb  = -32.8       // front wave, its back face
+let wt  = 4           // waves
+
+part frame material PLA color "#d9b27c" print: -x {
+  body   = polygon([-41, 0], [32, 0], [32, 5, 2], [fy, 5], [fy, 64, 3], [16, 64], [13, gt, 1.5], [1, gt, 1.5], [-2, 64], [-fy, 64, 3], [-fy, 5], [-41, 5, 2], h: length) at {x: -length/2, y: 0, z: 0} along +x
+  room   = cut box(x: length + 2, y: 2*(fy - t), z: 54) at {x: 0, y: 0, z: 5}
+  guide  = cut box(20.5, 8.5, h: 30) at {x: 0, y: sy, z: 50}
+  bores  = cut cylinder(d: sd + 0.6, h: 2*fy + 2) at {x: 0, y: -fy - 1, z: az} along +y
+  pivot  = cut cylinder(d: 8.1, h: 8) at {x: 0, y: -fy - 1, z: pz} along +y
+}
+
+part shaft material PLA color "#b98a52" print: +z {
+  rod  = cylinder(d: sd, h: 73.5) at {x: 0, y: -39, z: az} along +y
+  flat = cut box(x: 10, y: 80, z: 3) at {x: 0, y: 0, z: az + sf - sd/2}
+}
+
+part crank material PLA color "#d8432f" print: -y {
+  arm  = stroke([0, 7.5], [0, -29.5], w: 15, h: 9, round: true) at {x: 0, y: fy + 0.6, z: az} along +y
+  knob = add cylinder(d: 11, h: 19) at {x: 0, y: fy + 9.6, z: az - 22} along +y
+  bore = cut hole(d: sd + 0.15, flat: sf + 0.15, depth: 7.2) on arm.bottom at {x: 0, z: az}
+  soft = fillet knob.top.edges 2
+}
+
+part lifter material PLA color "#d8432f" print: +y {
+  disc = cylinder(r: cr, h: 8) at {x: 0, y: sy - 4, z: az - e} along +y
+  hub  = add cylinder(d: 12, h: sy - 4 + fy - t - 0.5) at {x: 0, y: -(fy - t) + 0.5, z: az} along +y
+  bore = cut hole(d: sd + 0.15, flat: sf + 0.15) on disc.top at {x: 0, z: az} through
+}
+
+// The two wave eccentrics are half a turn apart, so the waves rock against each other.
+part ecc_back material PLA color "#b98a52" print: -y {
+  disc = cylinder(d: ed, h: 5) at {x: 0, y: -fy - 5.4, z: az + rock} along +y
+  bore = cut hole(d: sd + 0.15, flat: sf + 0.15) on disc.top at {x: 0, z: az} through
+}
+part ecc_front material PLA color "#ffd24a" print: -y {
+  cap  = cylinder(d: 30, h: 3.5) at {x: 0, y: -40.9, z: az - rock} along +y
+  disc = add cylinder(d: ed, h: 5) at {x: 0, y: -37.4, z: az - rock} along +y
+  bore = cut hole(d: sd + 0.15, flat: sf + 0.15, depth: 6.6) on disc.top at {x: 0, z: az}
+}
+part roller_back material PLA color "#ece3cc" print: -y {
+  ring = tube(od: rd, id: ed + 0.5, h: wt) at {x: 0, y: ya, z: az + rock} along -y
+}
+part roller_front material PLA color "#ece3cc" print: -y {
+  ring = tube(od: rd, id: ed + 0.5, h: wt) at {x: 0, y: yb, z: az - rock} along -y
+}
+
+part wave_back material PLA color "#7cc4e8" print: +y {
+  eye   = cylinder(d: 15, h: wt) at {x: 0, y: ya, z: pz} along -y
+  sea   = add polygon([-7.5, pz], [7.5, pz], [19, 30], [19, 50], spline([36, 54]), [57, 64], [57, 80],
+            spline([48, 90], [38, 80], [28, 90], [18, 80], [8, 90], [-2, 80], [-12, 90], [-22, 80], [-32, 90], [-42, 80], [-51, 90]),
+            [-57, 84], [-57, 64], spline([-36, 54]), [-19, 50], [-19, 30], h: wt) at {x: 0, y: ya, z: 0} along -y
+  track = cut box(x: rd + 0.5, y: 10, z: 2*rock + rd + 1.5) at {x: 0, y: ya - 2, z: az - rock - rd/2 - 0.75}
+  bore  = cut cylinder(d: 8.5, h: 10) at {x: 0, y: ya + 3, z: pz} along -y
+}
+part wave_front material PLA color "#2f7fc1" print: +y {
+  eye   = cylinder(d: 15, h: wt) at {x: 0, y: yb, z: pz} along -y
+  sea   = add polygon([-7.5, pz], [7.5, pz], [19, 30], [19, 48], spline([36, 50]), [57, 58], [57, 74],
+            spline([51, 79], [41, 69], [31, 79], [21, 69], [11, 79], [1, 69], [-9, 79], [-19, 69], [-29, 79], [-39, 69], [-49, 79]),
+            [-57, 70], [-57, 58], spline([-36, 50]), [-19, 48], [-19, 30], h: wt) at {x: 0, y: yb, z: 0} along -y
+  track = cut box(x: rd + 0.5, y: 10, z: 2*rock + rd + 1.5) at {x: 0, y: yb - 2, z: az - rock - rd/2 - 0.75}
+  bore  = cut cylinder(d: 8.5, h: 10) at {x: 0, y: yb + 3, z: pz} along -y
+}
+part pin material PLA color "#ffd24a" print: -y {
+  head  = cylinder(d: 12, h: 3) at {x: 0, y: -40.3, z: pz} along +y
+  shank = add cylinder(d: 8, h: 15.3) on head.top
+  lead  = chamfer shank.top.edges 0.6
+}
+
+part duck material PLA color "#ffc928" print: +y {
+  body = polygon([-26, 0], [24, 0], spline([36, 11], [36, 23], [31, 31], [36, 42], [24, 56], [10, 44], [9, 33], [-6, 28], [-24, 31], [-40, 38], [-39, 20]), h: 22) at {x: 0, y: sy + 4, z: db} along -y
+  soft = fillet body.top.edges 3
+  back = chamfer body.bottom.edges 1.2
+  stem = add box(x: 20, y: 8, z: db + 4 - foot) at {x: 0, y: sy, z: foot}
+  wing = add spline([10, 12], [4, 22], [-12, 24], [-28, 22], [-16, 10], [-2, 7], h: 2.5) at {x: 0, y: sy - 18, z: db} along -y
+  beak_slot = cut box(x: 12, y: 10.3, z: 6.3) at {x: 34, y: sy - 7, z: db + 40}
+  eye_hole  = cut cylinder(d: 6.2, h: 40) at {x: 26, y: 20, z: db + 46} along -y
+}
+part beak material PLA color "#f06a1d" print: +y {
+  body = polygon([28.5, 40.15], [36, 40.15], [36, 38], spline([44, 37.5]), [51, 39.5], spline([52, 42]), [50, 43], spline([43, 45]), [36, 49], [36, 46.15], [28.5, 46.15], h: 10) at {x: 0, y: sy - 2, z: db} along -y
+}
+part eye material PLA color "#202020" print: +y {
+  pin = cylinder(d: 6, h: 24) at {x: 26, y: sy + 4.5, z: db + 46} along -y
+}
+
+assembly {
+  shaft hinge +y at {x: 0, z: az} continuous "turn the crank"
+  crank with shaft
+  lifter with shaft
+  ecc_back with shaft
+  ecc_front with shaft
+  duck slide +z cam lifter
+  beak with duck
+  eye with duck
+  wave_back hinge +y at {x: 0, z: pz}
+  roller_back hinge +y at {x: 0, z: az + rock} on shaft
+  roller_back slide +z on wave_back
+  wave_front hinge +y at {x: 0, z: pz}
+  roller_front hinge +y at {x: 0, z: az - rock} on shaft
+  roller_front slide +z on wave_front
+}
+
+fixed crank.bore
+load 20 N on crank.knob.side
+check safety_factor(crank) >= 2
+
+check single_solid(frame, shaft, crank, lifter, ecc_back, ecc_front, wave_back, wave_front, pin, duck, beak)
+check min_wall(frame, crank, lifter, wave_back, wave_front, duck) >= 1.6
+check top(duck, pose: "shaft=180") <= 148
+check top(duck, pose: "shaft=180") >= db + 56 + bob - 0.3
+check cycle(shaft)
+check assembly_order()
+check looks("a toy duck riding on two rows of rocking waves, on a wooden box with a crank at the back")
+accept W0755 "slicer elephant-foot compensation of 0.2 mm, on by default in the common slicers"

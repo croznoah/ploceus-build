@@ -1,0 +1,30 @@
+design shelf_pin "Shelf pin: 5 mm peg with a flat ledge, print four"
+
+param peg_d = 4.8 in 4.5..5.2      // for a 5 mm hole
+param peg_l = 10 in 6..14          // depth into the side panel
+param ledge_w = 15 in 10..25
+param ledge_d = 12 in 8..20        // how far it reaches under the shelf
+param ledge_t = 4 in 3..6
+param back_h = 12 in 8..20         // back plate height, bears on the panel
+param back_t = 3 in 2..5
+param flat = 0.3 in 0..0.6         // flat along the peg top, sits on the bed
+
+// Panel face is y=0, shelf rests on z=0, peg goes toward -y.
+part pin material PETG print: flipped {
+  ledge = box(ledge_w, ledge_d, h: ledge_t) at {x: 0, y: ledge_d/2, z: -ledge_t}
+  back  = add box(ledge_w, back_t, h: back_h) at {x: 0, y: back_t/2, z: -back_h}
+  rib   = add polygon([back_t - 0.5, -ledge_t + 0.5], [ledge_d - 1, -ledge_t + 0.5], [ledge_d - 1, -ledge_t], [back_t, -back_h + 1], [back_t - 0.5, -back_h + 1], h: 5) at {x: -2.5, y: 0, z: 0} along +x
+  round = fillet [edges(ledge.side(+y), ledge.side(+x)), edges(ledge.side(+y), ledge.side(-x))] 2
+  peg   = add cylinder(d: peg_d, h: peg_l + 1) at {x: 0, y: 1, z: flat - peg_d/2} along -y
+  trim  = cut box(ledge_w + 2, peg_l + ledge_d + 4, h: 3) at {x: 0, y: 0, z: 0}
+  lead  = chamfer edges(peg.top) 0.6
+}
+
+fixed pin.peg
+load 3.75 kg on pin.ledge.top       // 15 kg shelf and books on four pins
+check single_solid(pin)
+check min_wall(pin) >= 1.6
+check width(pin.ledge) == 15
+check safety_factor(pin) >= 2
+check deflection(pin) <= 1 mm
+accept W0751 pin "two layers beside the flat on the peg overhang 0.5 mm: they print without support"

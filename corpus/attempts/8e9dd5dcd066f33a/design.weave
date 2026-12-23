@@ -1,0 +1,39 @@
+design hook "S-hook, 60 mm tall, hangs a mug from a 12 mm rail"
+param height = 60 in 56..90
+param rail = 12 in 8..16
+param handle = 15 in 8..18
+param t = 6 in 4..8        // thickness of the bar
+param w = 10 in 6..16      // width across, lies on the bed
+let ru = (rail + 1)/2 + t/2      // centreline radius, rail end
+let rl = (handle + 2)/2 + t/2    // centreline radius, mug end
+let zu = height - t/2 - ru
+let zl = t/2 + rl
+// both curves are centred on x = 0 so the mug hangs straight below the rail
+let s = (ru + rl)/(zu - zl)
+let c = sqrt(1 - s*s)
+let e = 1.2                      // 45 degree edges: no support when printed flat
+let lipu = 5
+let lipl = 10
+
+part rod reference { bar = cylinder(d: rail, h: 80) at {x: 0, y: -40, z: zu + 0.9} along +y }
+part mug_handle reference { loop = cylinder(d: handle, h: 24) at {x: 0, y: -12, z: zl - 1} along +y }
+part hook material PETG print: -y {
+  s_bar = sweep(polygon([-w/2, -t/2 + e], [-w/2 + e, -t/2], [w/2 - e, -t/2], [w/2, -t/2 + e], [w/2, t/2 - e], [w/2 - e, t/2], [-w/2 + e, t/2], [-w/2, t/2 - e]), along: path(
+    [-ru*c - lipu*s, 0, zu + ru*s - lipu*c],
+    [-ru*c + ru*s, 0, zu + ru*s + ru*c, ru - 0.01],
+    [ru*c + ru*s, 0, zu - ru*s + ru*c, ru - 0.01],
+    [-rl*c - rl*s, 0, zl + rl*s - rl*c, rl - 0.01],
+    [rl*c - rl*s, 0, zl - rl*s - rl*c, rl - 0.01],
+    [rl*c + lipl*s, 0, zl - rl*s + lipl*c]))
+  seat = cut cylinder(d: rail + 0.4, h: w + 2) at {x: 0, y: -w/2 - 1, z: zu + 0.7} along +y   // shallow cradle that centres the rail
+  tips = chamfer s_bar.top.edges, s_bar.bottom.edges 1.2
+}
+check single_solid(hook)
+check min_wall(hook) >= 4
+check height(hook) >= 59.5
+check gap(hook, rod) >= 0
+check installs_over(hook, rod)
+fixed hook.seat
+load 2 kg at {x: 0, y: 0, z: t} on hook
+check safety_factor(hook) >= 2
+check deflection(hook) <= 1 mm

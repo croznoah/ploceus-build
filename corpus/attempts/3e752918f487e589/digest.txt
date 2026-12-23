@@ -1,0 +1,163 @@
+ross-flats plus 0.3 clearance, as deep as the nut plus 0.2 unless `depth:` is given (M2 to M10). Open the pocket away from the load (for a pulling bolt, the far face; for a pushing clamp/jack screw, the face toward the workpiece/pad — otherwise tightening pulls the nut out) | `top`, `bottom`, `side(+y)`, `side(-y)`, `side(i)` |
+| `polygon([x, y], …, h: )`, `revolve(polygon(…))` | any outline, extruded or turned: see `ploceus-outlines` | `top`, `bottom`, `side(i)` per segment (a revolve's flat ends at the very top and bottom are also `top` and `bottom`) |
+| `pocket(inset: , depth: , r: )` | for `cut` only, on a face: the face's outline shrunk by `inset` (round on a cylinder's top, corners `inset` in from a rounded_box's corners), corners rounded by at least `r`. Works on any flat face with straight sides (box, plate, polygon: a hex top gets a hex pocket, an L an L) and on round and rounded faces (cylinder, rounded_box). It goes straight down, so on a body whose sides lean in (a cone, a dome) it cuts through them (W0523): hollow those with `shell`
+| `sphere(d: )` or `sphere(r: )` | a ball. Given a point (`at {x: 0, y: 0, z: 10}`, no `on`) its centre is there, as the first feature or later. As the first feature without a point it stands on z = 0 (or sits on the face it is put `on`); a later `add sphere(d: 10) on post.top` is centred on the face, half sunk into the post. `intersect sphere(d: 27) at {z: 10}` rounds a box's corners like a die | `side` |
+| `dome(d: , h: )` | a round cap with base diameter `d` on the face, `h` high (default `d/2`: a half ball). `add` makes a domed top; `cut` makes a round dimple or socket `h` deep. `h` may be more than `d/2` for a ball socket | `side`, `bottom` |
+| `snap_hook(w: , overlap: )` | a springy arm out of the face with a hook at its end, sized to bend `overlap` without cracking (`t:` 1.6, `l:` worked out, `lead:` 30, `release:` 90). Needs `toward` (the way the hook points, along the face). See Snap fits in ploceus-assembly | `front`, `back`, `catch` (holding face), `land`, `ramp`, `tip`, `side` |
+| `text("PLOCEUS", size: , h: )` | lettering on a flat face: `add` embosses it `h` high, `cut` engraves it `depth:` deep (below) | `top` (`floor` when cut), `side`, `bottom` (`opening`) |
+| `gear(teeth: , module: , h: )` | a spur gear with involute teeth: pitch diameter `module * teeth`, tip diameter `module * (teeth + 2)`, root `module * (teeth - 2.5)`; optional `pressure:` angle (default 20deg). Gears that mesh share a module and sit `module * (teeth1 + teeth2) / 2` apart. A tooth points along +x; if the teeth collide (warning W0520), turn either gear half a tooth with `spin 180 / teeth` (its own teeth), written after `at`: `pinion = gear(teeth: 12, module: 1.5, h: 6) at {x: 27
+
+Accepted spellings: `dia`/`diameter` = `d`, `radius` = `r`, `height` = `h`, `thickness` = `t`, `width` = `w`, `length` = `l`, `outer` = `od`, `inner` = `id`.
+
+When a shape is cut, its `top` is called `opening` and its `bottom` is called `floor`; its sides keep their names. When a feature has several copies, its face names cover all of them: `on posts.top` places something on every post.
+
+## Text
+
+`label = add text("PLOCEUS", size: 8, h: 0.6) on lid.top` or `name = cut text("v2", size: 5, depth: 0.6) on base.bottom at {x: 0, y: -10}`. `size` is the height of the capitals, centred on the point it is placed at; `align: left` or `right` puts the start or end of the text there instead (default `center`). Options: `bold: true`, `spacing: 0.3` (extra mm between letters), `font: "fonts/Mono.ttf"` (a TrueType file next to the design; Figtree is built in). One line per feature: write each line as 
+
+## Height and depth
+
+- `add` needs a height: the shape's `h`/`t`, or `up_to <face>`.
+- `cut` needs a depth: `h:` (box, slot), `depth:` (hole, pocket, slot), or `through` / `through wall` on the feature line.
+
+## Screw holes
+
+Write the screw size and the fit instead of `d`: `hole(M3 clearance)`, `hole(M3 tap, depth: 6)`, `hole(M3 tap printed, depth: 6)` (tap hole opened 0.1 mm for 3D printing), `hole(M3 countersunk)` (flat-head screws, 90°), `hole(M3 counterbore)` (socket-head screws).
+
+| size | M2 | M2.5 | M3 | M4 | M5 | M6 | M8 | M10 |
+|---|---|---|---|---|---|---|---|---|
+| clearance d | 2.4 | 2.9 | 3.4 | 4.5 | 5.5 | 6.6 | 9.0 | 11.0 |
+| tap d | 1.6 | 2.05 | 2.5 | 3.3 | 4.2 | 5.0 | 6.8 | 8.5 |
+| countersink d | 4.4 | 5.5 | 6.3 | 9.4 | 10.4 | 12.6 | 17.3 | 20.0 |
+| counterbore d x depth | 4.4x2.2 | 5.5x2.8 | 6.5x3.3 | 8x4.4 | 9.5x5.4 | 11x6.4 | 14x8.6 | 17.5x10.7 |
+
+Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A countersink or counterbore is cut on the face the hole is placed on.
+
+## Holes printed sideways
+
+counter: two-digit press counter: a lever pawl steps the ones wheel, a deep notch carries the tens
+built in 46 ms, 2 parts, 2 errors, 3 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0304 body.columns, E0304 body.screws, W0530 body, W0751 tens, W0754 tens (each with its fix under `problems` at the end)
+untested: nothing is modelled in `body.mouth` 22.2 x 45.8 x 2.4 mm, `body.groove` 37.6 x 8 x 4 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part body (PETG): 41.8 x 58 x 60.2 mm (x -21.2..20.6, y -23.6..34.4, z 0..60.2), 29,040.1 mm³, 73 faces, 2 holes or loops through
+  shell    polygon 4 points h40 at … along +x                  +138,805 mm³  [x -21.2..18.8, y -23.6..34.4, z 0..60.2]
+  cavity   polygon 4 points h38.6 at … along +x                −110,599 mm³  [x -18.8..18.8, y -21.2..32, z 2.4..57.8]
+  columns  cylinder d6.2 h37.6                               FAILED (see problems)
+  mouth    box x23.2 y45.8 z4.4 at …                           −2,440.2 mm³  [x -3.4..18.8, y -17..28.8, z 57.8..60.2]
+  axle     cylinder d6 h39.4 at … along +x                       +1,114 mm³  [x -18.8..20.6, y -3..3, z 26.4..32.4]
+  collar   cylinder d10 h0.3 at … along +x                        +15.1 mm³  [x -18.8..-18.5, y -5..5, z 24.4..34.4]
+  pin      cylinder d5 h39.4 at … along +x                       +773.6 mm³  [x -18.8..20.6, y -14.5..-9.5, z 51.2..56.2]
+  rail     polygon 4 points h37.6 at … along +x                +2,546.3 mm³  [x -18.8..18.8, y 14..31, z 2.4..6.4]
+  groove   polygon 4 points h38.6 at … along +x                  −983.1 mm³  [x -18.8..18.8, y 17..25, z 2.4..6.4]
+  shelf    box x14 y11.5 z3 at …                                   +462 mm³  [x -18.8..-4.8, y 21..32, z 28.4..31.4]
+  seat     cylinder d6.6 h2 at …                                  −41.1 mm³  [x -13.8..-7.2, y 21.4..28, z 30.2..31.4]
+  windows  rounded_box 10.6x11x3.4 r1.5 on shell.side(-y) x2, also opens through cavity.side(4)      −550.4 mm³  [x -14.2..14.2, y -23.6..-21.2, z 23.9..34.9]
+  screws   hole d2.6 (M3 tap, printed)                       FAILED (see problems)
+  soft     chamfer 1.2 on 16 edges                                −62.1 mm³
+
+part tens (PLA): 18.2 x 38 x 39.956 mm (x -18.4..-0.2, y -19..19, z 9.422..49.378), 17,466.4 mm³, 109 faces, 1 hole or loop through
+  star     cylinder d37.2 h4.2 at … along +x                   +4,564.8 mm³  [x -18.4..-14.2, y -18.6..18.6, z 10.8..48]
+  drum     polygon 10 points h11 at … along +x                +12,685.2 mm³  [x -14.4..-3.4, y -19..19, z 9.42..49.38]
+  ratchet  cylinder d22 h3.4 at … along +x                     +1,216.4 mm³  [x -3.4..-0.2, y -11..11, z 18.4..40.4]
+  teeth    polygon 5 points h4 at … along +x repeat … x10, turned about face `star.side`          −274.4 mm³  [x -3.4..-0.2, y -10.9..10.9, z 18.49..40.31]
+  clicks   polygon 3 points h4 at … along +x repeat … x10, turned about face `star.side`          −129.4 mm³  [x -18.4..-14.4, y -18.18..18.18, z 10.9..47.9]
+  bore     cylinder d6.3 h40 at … along +x                       −567.3 mm³  [x -18.4..-0.2, y -3.15..3.15, z 26.25..32.55]
+  n0       text "0" size 8.5 bold h0.6 on drum.side(1) (facing -y)       −19.1 mm³  [x -12.4..-5.4, y -19..-18.4, z 25..33.78]
+  n1       text "1" size 8.5 bold h0.6 on drum.side(2) (facing -y tilted 36° toward -z)         −9.9 mm³  [x -10.59..-7.21, y -17.86..-12.39, z 14.79..22.01]
+note[N0202] bill of materials: make body (36.9 g PETG, 29 cm³), tens (21.7 g PLA, 17.5 cm³)
+note[N0110] gaps between parts: `body` to `tens` 0.1 mm at the closest, near (-18.5, 5, 29.4)
+note[N0101] hollows with nothing modelled in them: `body.mouth` 22.2 x 45.8 x 2.4 mm, `body.groove` 37.6 x 8 x 4 mm. If one holds something (a card, a phone, a … [more: --detail N0101]
+note[N0610] print: `tens` (470.1 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `body` lies on its -x side (`print: -x`): 58 x 60.2 x 41.8 mm, 3469.2 mm² on the bed; needs no support; bridges `windows.side(+x)[1]` 8 mm, `windows.side(+x)[2]` 8 mm (within the 10 mm it spans)
+note[N0604] print: `tens` lies on its -z side as modelled: 18.2 x 38 x 40 mm, 0 mm² on the bed; needs support under 19 faces (470.1 mm²): `drum.side(3)` … [more: --detail N0604]
+note[N0602] material: `body` PETG 36.9 g solid, about 28.3 g printed, 9.26 m of filament; `tens` PLA 21.7 g solid, about 7.7 g printed, 2.58 m of filament; in … [more: --detail N0602]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least … [more: --detail N0100]
+
+problems
+error[E0304] body.columns: only a feature made several times can be indexed, like `posts[2]`; got a list
+  --> design.weave:39:76
+   |  columns = add cylinder(d: 6.2, h: 2 * xw) at [for i in 1..4: {x: -xw, y: cols[i][1], z: zc + cols[i][2]}] along +x
+   |                                                                           ^^^^^^^
+error[E0304] body.screws: only a feature made several times can be indexed, like `posts[2]`; got a list
+  --> design.weave:49:78
+   |  screws = cut hole(M3 tap printed, depth: 12) at [for i in 1..4: {x: xw, y: cols[i][1], z: zc + cols[i][2]}] along -x
+   |                                                                             ^^^^^^^
+warning[W0530] `body` has a wall 0.4 mm thick between `shelf.side(-y)` and `seat.side` near (-10.6, 21.2, 31) (3 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:36:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0751] tens: `tens` lying on its -z side needs support under 470.1 mm²: `drum.side(3)` overhangs at 72 deg from upright (45 prints), 135.8 mm² at [x -14.4..-3.4, y -11.7..0, z 9.4..13.2]; `drum.side(4)` overhangs at 72 deg from upright (45 prints), 135.8 mm² at [x -14.4..-3.4, y 0..11.7, z 9.4..13.2]; `star.side` overhangs at 81 deg from upright (45 prints), 73.5 mm² at [x -18.4..-14.4, y -14.2..14.2, z 10.9..17.4] (`drum.side(3)` faces -z tilted 18° toward -y, `drum.side(4)` faces -z tilted 18° toward +y)
+  --> design.weave:53:6
+   |  part tens material PLA color "#f4f1e8" {
+   |       ^^^^
+   = fix: print it on its -x side, `part tens print: -x {` (tried: it builds but does not clear this, so adapt it) (120.7 mm² of support there), or it lies on a round: cut a flat across its -z side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed
+warning[W0754] tens: `tens` lying on its -z side stands 40 mm tall on 6.8 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:53:6
+counter: two-digit press counter: a lever pawl steps the ones wheel, a deep notch carries the tens
+built in 46 ms, 2 parts, 2 errors, 3 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0304 body.columns, E0304 body.screws, W0530 body, W0751 tens, W0754 tens (each with its fix under `problems` at the end)
+untested: nothing is modelled in `body.mouth` 22.2 x 45.8 x 2.4 mm, `body.groove` 37.6 x 8 x 4 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part body (PETG): 41.8 x 58 x 60.2 mm (x -21.2..20.6, y -23.6..34.4, z 0..60.2), 29,040.1 mm³, 73 faces, 2 holes or loops through
+  shell    polygon 4 points h40 at … along +x                  +138,805 mm³  [x -21.2..18.8, y -23.6..34.4, z 0..60.2]
+  cavity   polygon 4 points h38.6 at … along +x                −110,599 mm³  [x -18.8..18.8, y -21.2..32, z 2.4..57.8]
+  columns  cylinder d6.2 h37.6                               FAILED (see problems)
+  mouth    box x23.2 y45.8 z4.4 at …                           −2,440.2 mm³  [x -3.4..18.8, y -17..28.8, z 57.8..60.2]
+  axle     cylinder d6 h39.4 at … along +x                       +1,114 mm³  [x -18.8..20.6, y -3..3, z 26.4..32.4]
+  collar   cylinder d10 h0.3 at … along +x                        +15.1 mm³  [x -18.8..-18.5, y -5..5, z 24.4..34.4]
+  pin      cylinder d5 h39.4 at … along +x                       +773.6 mm³  [x -18.8..20.6, y -14.5..-9.5, z 51.2..56.2]
+  rail     polygon 4 points h37.6 at … along +x                +2,546.3 mm³  [x -18.8..18.8, y 14..31, z 2.4..6.4]
+  groove   polygon 4 points h38.6 at … along +x                  −983.1 mm³  [x -18.8..18.8, y 17..25, z 2.4..6.4]
+  shelf    box x14 y11.5 z3 at …                                   +462 mm³  [x -18.8..-4.8, y 21..32, z 28.4..31.4]
+  seat     cylinder d6.6 h2 at …                                  −41.1 mm³  [x -13.8..-7.2, y 21.4..28, z 30.2..31.4]
+  windows  rounded_box 10.6x11x3.4 r1.5 on shell.side(-y) x2, also opens through cavity.side(4)      −550.4 mm³  [x -14.2..14.2, y -23.6..-21.2, z 23.9..34.9]
+  screws   hole d2.6 (M3 tap, printed)                       FAILED (see problems)
+  soft     chamfer 1.2 on 16 edges                                −62.1 mm³
+
+part tens (PLA): 18.2 x 38 x 39.956 mm (x -18.4..-0.2, y -19..19, z 9.422..49.378), 17,466.4 mm³, 109 faces, 1 hole or loop through
+  star     cylinder d37.2 h4.2 at … along +x                   +4,564.8 mm³  [x -18.4..-14.2, y -18.6..18.6, z 10.8..48]
+  drum     polygon 10 points h11 at … along +x                +12,685.2 mm³  [x -14.4..-3.4, y -19..19, z 9.42..49.38]
+  ratchet  cylinder d22 h3.4 at … along +x                     +1,216.4 mm³  [x -3.4..-0.2, y -11..11, z 18.4..40.4]
+  teeth    polygon 5 points h4 at … along +x repeat … x10, turned about face `star.side`          −274.4 mm³  [x -3.4..-0.2, y -10.9..10.9, z 18.49..40.31]
+  clicks   polygon 3 points h4 at … along +x repeat … x10, turned about face `star.side`          −129.4 mm³  [x -18.4..-14.4, y -18.18..18.18, z 10.9..47.9]
+  bore     cylinder d6.3 h40 at … along +x                       −567.3 mm³  [x -18.4..-0.2, y -3.15..3.15, z 26.25..32.55]
+  n0       text "0" size 8.5 bold h0.6 on drum.side(1) (facing -y)       −19.1 mm³  [x -12.4..-5.4, y -19..-18.4, z 25..33.78]
+  n1       text "1" size 8.5 bold h0.6 on drum.side(2) (facing -y tilted 36° toward -z)         −9.9 mm³  [x -10.59..-7.21, y -17.86..-12.39, z 14.79..22.01]
+note[N0202] bill of materials: make body (36.9 g PETG, 29 cm³), tens (21.7 g PLA, 17.5 cm³)
+note[N0110] gaps between parts: `body` to `tens` 0.1 mm at the closest, near (-18.5, 5, 29.4)
+note[N0101] hollows with nothing modelled in them: `body.mouth` 22.2 x 45.8 x 2.4 mm, `body.groove` 37.6 x 8 x 4 mm. If one holds something (a card, a phone, a … [more: --detail N0101]
+note[N0610] print: `tens` (470.1 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `body` lies on its -x side (`print: -x`): 58 x 60.2 x 41.8 mm, 3469.2 mm² on the bed; needs no support; bridges `windows.side(+x)[1]` 8 mm, `windows.side(+x)[2]` 8 mm (within the 10 mm it spans)
+note[N0604] print: `tens` lies on its -z side as modelled: 18.2 x 38 x 40 mm, 0 mm² on the bed; needs support under 19 faces (470.1 mm²): `drum.side(3)` … [more: --detail N0604]
+note[N0602] material: `body` PETG 36.9 g solid, about 28.3 g printed, 9.26 m of filament; `tens` PLA 21.7 g solid, about 7.7 g printed, 2.58 m of filament; in … [more: --detail N0602]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least … [more: --detail N0100]
+
+problems
+error[E0304] body.columns: only a feature made several times can be indexed, like `posts[2]`; got a list
+  --> design.weave:39:76
+   |  columns = add cylinder(d: 6.2, h: 2 * xw) at [for i in 1..4: {x: -xw, y: cols[i][1], z: zc + cols[i][2]}] along +x
+   |                                                                           ^^^^^^^
+error[E0304] body.screws: only a feature made several times can be indexed, like `posts[2]`; got a list
+  --> design.weave:49:78
+   |  screws = cut hole(M3 tap printed, depth: 12) at [for i in 1..4: {x: xw, y: cols[i][1], z: zc + cols[i][2]}] along -x
+   |                                                                             ^^^^^^^
+warning[W0530] `body` has a wall 0.4 mm thick between `shelf.side(-y)` and `seat.side` near (-10.6, 21.2, 31) (3 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:36:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0751] tens: `tens` lying on its -z side needs support under 470.1 mm²: `drum.side(3)` overhangs at 72 deg from upright (45 prints), 135.8 mm² at [x -14.4..-3.4, y -11.7..0, z 9.4..13.2]; `drum.side(4)` overhangs at 72 deg from upright (45 prints), 135.8 mm² at [x -14.4..-3.4, y 0..11.7, z 9.4..13.2]; `star.side` overhangs at 81 deg from upright (45 prints), 73.5 mm² at [x -18.4..-14.4, y -14.2..14.2, z 10.9..17.4] (`drum.side(3)` faces -z tilted 18° toward -y, `drum.side(4)` faces -z tilted 18° toward +y)
+  --> design.weave:53:6
+   |  part tens material PLA color "#f4f1e8" {
+   |       ^^^^
+   = fix: print it on its -x side, `part tens print: -x {` (tried: it builds but does not clear this, so adapt it) (120.7 mm² of support there), or it lies on a round: cut a flat across its -z side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed
+warning[W0754] tens: `tens` lying on its -z side stands 40 mm tall on 6.8 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:53:6
+   |  part tens material PLA color "#f4f1e8" {
+   |       ^^^^
+   = fix: print it on its -x side, `part tens print: -x {` (tried: it builds) (1021.5 mm² on the bed), or widen its foot; a brim in the slicer also helps
+summarised: the full digest is 8941 characters, over the budget of 8000; shortened: long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 3 warnings; first error[E0304] body.columns; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 34 ms)

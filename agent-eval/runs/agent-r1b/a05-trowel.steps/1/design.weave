@@ -1,0 +1,50 @@
+design trowel "one-piece potting trowel, printed flat on its back without supports"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param blade_w = 60 in 52..70       // across the rims
+param blade_l = 110 in 95..112     // shoulder line (y = 0) to tip
+param t = 3.6 in 2.8..5            // blade thickness
+param tip_t = 2 in 1.4..2.6         // thickness of the digging edge
+param depth = 19 in 14..20         // scoop depth, bed to rim
+let raw_w = blade_w + 4               // trough before trimming: leaves an upright rim band
+let floor_w = raw_w - 2 * 0.9 * depth  // sides rise at 48 degrees: no support
+
+part scoop material PETG print: -z color "#3f7d58" {
+  // blade: a trough along y, trimmed to a rounded-shoulder, blunt-point outline
+  trough = polygon([-floor_w/2, 0], [floor_w/2, 0], [raw_w/2, depth], [raw_w/2 - 1.35 * t, depth],
+      [floor_w/2 - 0.45 * t, t, 14], [-floor_w/2 + 0.45 * t, t, 14], [-raw_w/2 + 1.35 * t, depth], [-raw_w/2, depth], h: blade_l + 4)
+      at {x: 0, y: 4, z: 0} along -y
+  outline = intersect polygon([-12, 4], [-blade_w/2, -14, 14], [-blade_w/2, 44 - blade_l, 50], [-10, -blade_l, 11],
+      [10, -blade_l, 11], [blade_w/2, 44 - blade_l, 50], [blade_w/2, -14, 14], [12, 4], h: depth + 1) at {x: 0, y: 0, z: 0}
+  // digging edge: the tip thins from above, and the rims sweep down to it
+  bevel = cut polygon([-blade_l - 1, tip_t - 0.2], [-blade_l + 9, t + 0.05], [-blade_l + 13, t + 0.6], [-blade_l + 46, depth + 1], [-blade_l - 1, depth + 1], h: blade_w + 2)
+      at {x: -blade_w/2 - 1, y: 0, z: 0} along +x
+  // handle: flat-backed rounded sections, from a tang in the blade floor to a domed end
+  handle = add loft(
+      polygon([5.32, 0], [6, -0.896, 0.3], [6, -1.6, 0.3], [5.2, -2.4, 0.3], [-5.2, -2.4, 0.3], [-6, -1.6, 0.3], [-6, -0.896, 0.3], [-5.32, 0]),
+      polygon([6.525, 0], [9.5, -3.92, 2], [9.5, -7.2, 2], [5.7, -11, 2], [-5.7, -11, 2], [-9.5, -7.2, 2], [-9.5, -3.92, 2], [-6.525, 0]),
+      polygon([7.4, 0], [12.5, -6.72, 4], [12.5, -13, 4], [5.5, -20, 5], [-5.5, -20, 5], [-12.5, -13, 4], [-12.5, -6.72, 4], [-7.4, 0]),
+      polygon([9.55, 0], [15.5, -7.84, 5], [15.5, -18, 5], [6.5, -27, 7], [-6.5, -27, 7], [-15.5, -18, 5], [-15.5, -7.84, 5], [-9.55, 0]),
+      polygon([7.975, 0], [13.5, -7.28, 5], [13.5, -16, 5], [5.5, -24, 6], [-5.5, -24, 6], [-13.5, -16, 5], [-13.5, -7.28, 5], [-7.975, 0]),
+      polygon([9.3, 0], [15.25, -7.84, 5], [15.25, -17, 5], [6.25, -26, 7], [-6.25, -26, 7], [-15.25, -17, 5], [-15.25, -7.84, 5], [-9.3, 0]),
+      polygon([8.725, 0], [14.25, -7.28, 5], [14.25, -16, 5], [5.75, -24.5, 6.5], [-5.75, -24.5, 6.5], [-14.25, -16, 5], [-14.25, -7.28, 5], [-8.725, 0]),
+      polygon([7.075, 0], [11.75, -6.16, 4], [11.75, -13.5, 4], [4.75, -20.5, 5], [-4.75, -20.5, 5], [-11.75, -13.5, 4], [-11.75, -6.16, 4], [-7.075, 0]),
+      at: [0, 22, 42, 78, 114, 135, 143, 147]) at {x: 0, y: -42, z: 0} along +y
+  // domed end for the palm; the bed edge stays square so it prints
+  rims = fillet edges(outline, [trough.side(3), trough.side(7)]) 0.75
+}
+
+// Held only at the flat end of the handle (a longer lever than a real grip). Loose soil needs far less than these.
+fixed scoop.handle.top
+loadcase push { load 150 N at {x: 0, y: -blade_l, z: tip_t / 2} toward +y }
+loadcase pry  { load 80 N at {x: 0, y: -blade_l + 8, z: 3} toward -z }
+loadcase lift { load 80 N at {x: 0, y: -blade_l + 8, z: 0} toward +z }
+loadcase twist { load 40 N at {x: blade_w/2 - 2, y: -40, z: depth} toward -z }
+
+check single_solid(scoop)
+check width(scoop) >= 59.5
+check min_wall(scoop) >= 1.2
+check safety_factor(scoop) >= 2
+check fits_bed(scoop)
+check printable(scoop)

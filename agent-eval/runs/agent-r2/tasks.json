@@ -1,0 +1,118 @@
+[
+ {
+  "id": "re05-trowel",
+  "kind": "sculpt",
+  "steps": [
+   "A small hand trowel for potting plants, printed in one piece: a scooped blade about 60 mm wide and 110 mm long, and a handle that is comfortable to hold. I want to be able to dig in loose soil without it snapping."
+  ]
+ },
+ {
+  "id": "re06-bike-hook",
+  "kind": "strength",
+  "steps": [
+   "A wall hook that holds my bike by its pedal, with the wheels resting against the wall. The bike is 13 kg. Two 6 mm wood screws into a stud."
+  ]
+ },
+ {
+  "id": "re07-nas-fan",
+  "kind": "electronics-heat",
+  "steps": [
+   "A case for a Raspberry Pi 5 with a 2.5 inch SSD under it and a 40 mm fan on top. It runs all day in a cupboard that gets to 30 degrees, so check it stays cool enough. The lid should come off with screws."
+  ]
+ },
+ {
+  "id": "re11-watering-can",
+  "kind": "edit-chain",
+  "steps": [
+   "A small watering can for houseplants, holds about 800 ml.",
+   "The spout needs to be longer and thinner, so I can reach between the leaves, and it shouldn't pour out when the can is full and standing on the table.",
+   "Add a rose, the sprinkler thing, that I can push on the end of the spout and take off again."
+  ]
+ },
+ {
+  "id": "b01-hook",
+  "kind": "basic",
+  "steps": [
+   "A plain S-hook, 60 mm tall, to hang mugs from a 12 mm rail. Mug handles are about 15 mm thick."
+  ]
+ },
+ {
+  "id": "b02-battery-tray",
+  "kind": "basic",
+  "steps": [
+   "AA battery tray that sits in a drawer, holds 12 cells standing up, easy to pull them out."
+  ]
+ },
+ {
+  "id": "b03-jar-lid",
+  "kind": "medium",
+  "steps": [
+   "Lost the lid of a jar. The jar's neck has an outside thread 63 mm across the crests, 4 mm pitch, about 1.5 turns, neck 12 mm tall. Make me a screw-on lid with a grip I can turn with wet hands."
+  ]
+ },
+ {
+  "id": "b04-glasses",
+  "kind": "medium",
+  "steps": [
+   "Wall holder for three pairs of glasses, stick it up with double-sided tape. I want it to look nice, sort of organic, not a bracket."
+  ]
+ },
+ {
+  "id": "b05-planetary",
+  "kind": "hard",
+  "steps": [
+   "Show me a planetary gearbox I can print and turn by hand: sun gear with a crank, three planets, fixed ring, output on the carrier. About 4:1. Fits a 100 mm circle."
+  ]
+ },
+ {
+  "id": "b06-tablet-arm",
+  "kind": "hard",
+  "steps": [
+   "Kitchen tablet mount that clamps on a 25 mm thick worktop overhang, holds an iPad 10.9 (248.6 x 179.5 x 7 mm, 477 g), and lets me tilt it.",
+   "I'd also like to be able to turn it to portrait. And can the clamp knob be bigger?"
+  ]
+ },
+ {
+  "id": "b07-pill-box",
+  "kind": "medium",
+  "steps": [
+   "Weekly pill organiser, 7 boxes in a row, each with its own lid that flips open and clicks shut, printed in one piece if that works. Letters for the days on the lids."
+  ]
+ },
+ {
+  "id": "b08-soap",
+  "kind": "basic",
+  "steps": [
+   "soap dish for the shower, must drain, soap shouldnt sit in water. bar is 85x55x25"
+  ]
+ },
+ {
+  "id": "b09-scissor",
+  "kind": "hard",
+  "steps": [
+   "Small scissor lift platform for my desk, 100 x 80 mm top, goes from about 40 to 100 mm high by turning a threaded rod (M6). Should carry a 1 kg camera."
+  ]
+ },
+ {
+  "id": "b10-esp-weather",
+  "kind": "hard",
+  "steps": [
+   "Outdoor housing for a weather sensor: an ESP32 dev board (55 x 28 mm, 13 mm tall with pins, USB-C on the short end) and a BME280 board (15 x 12 mm). Rain must not get in but air must reach the sensor. Mount it on a 40 mm pole. Runs off USB, about 0.5 W."
+  ]
+ },
+ {
+  "id": "b11-dice-tower",
+  "kind": "medium",
+  "steps": [
+   "Dice tower shaped like a little castle turret, dice roll out into a tray at the front. For 16 mm dice. Under 200 mm tall.",
+   "make the tray come off so it packs into the tower"
+  ]
+ },
+ {
+  "id": "b12-chess-knight",
+  "kind": "hard",
+  "steps": [
+   "A chess knight, stylised, about 70 mm tall with a 32 mm round base that matches a normal Staunton set."
+  ]
+ }
+]

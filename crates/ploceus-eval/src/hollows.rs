@@ -1,5 +1,5 @@
 //! Hollows made to hold something (a slot, a pocket, a cup's cavity) with nothing modelled in
-//! them: their fit is unchecked (N0101, and W0546 for one open to the top). Each copy of a
+//! them, open to the top: their fit is unchecked (N0101). Each copy of a
 //! feature made several times is a hollow of its own: sized on its own, and filled or not on
 //! its own.
 
@@ -7,20 +7,18 @@ use crate::value::Value;
 use crate::{Ev, Status};
 use ploceus_geom::Vec3;
 use ploceus_lang::ast::{BinOp, Expr, ExprKind, FeatureOp, File, Item, Mode};
-use ploceus_lang::diag::Diag;
 use ploceus_lang::units::trim;
 
 type Box3 = (Vec3, Vec3);
 
-/// The hollows nothing is modelled in: the N0101 list entries, and the W0546 warnings for
-/// those open to the top with no check on them. `moving` names the parts that move on a joint.
-pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> (Vec<String>, Vec<Diag>) {
+/// The hollows open to the top that nothing is modelled in and no check reads: the N0101 list
+/// entries (what a part is hollowed for, its weight, its look or the air through it, is not
+/// known, so this is no warning). `moving` names the parts that move on a joint.
+pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> Vec<String> {
     // Filled by any other part: a bought one, or a made one (a lid in its groove).
     let all: Vec<(String, Box3)> = ev.parts.iter().enumerate().filter_map(|(i, p)| Some((p.name.clone(), ev.parts.bounds(i)?))).collect();
-    let refs_all: Vec<(String, Box3)> = ev.parts.iter().enumerate().filter(|(_, p)| p.reference).filter_map(|(i, p)| Some((p.name.clone(), ev.parts.bounds(i)?))).collect();
     let checks = check_texts(ev, file, src);
     let mut empty: Vec<String> = Vec::new();
-    let mut holders: Vec<Diag> = Vec::new();
     for pm in ev.parts.iter().filter(|p| !p.reference) {
         let refs: Vec<Box3> = all.iter().filter(|(n, _)| *n != pm.name).map(|x| x.1).collect();
         let mut prev: Option<f64> = None;
@@ -68,30 +66,13 @@ pub(crate) fn find(ev: &Ev, file: &File, src: &str, moving: &[String]) -> (Vec<S
             // A part that moves on a joint is not modelled the way it is used (a lid printed open).
             let moves = moving.iter().any(|m| *m == pm.name);
             // Open at both ends (a slot through a plate, a window through a wall, a channel
-            // out to the edges): not a cup, so not W0546; still listed as untested. Probed
-            // last, only when it decides the warning.
+            // out to the edges): not a cup. Probed last, only when it decides.
             if up && !measured && !moves && !pm.body.as_ref().is_some_and(|b| through(b, &boxes)) {
-                let idle = on_it.iter().find(|(_, idle)| *idle).map_or(String::new(), |(c, _)| {
-                    let c = c.trim().trim_start_matches("check ").trim_start_matches("require ").trim();
-                    format!(" (`check {c}` is true whatever its size, so it tests nothing)")
-                });
-                let span = crate::feat_span(file, &pm.name, &f.name);
-                let shown = if n > 1 { size.clone() + &format!(" x{n}") } else { size.clone() };
-                holders.push(
-                    Diag::warning(
-                        "W0546",
-                        format!("`{name}` ({shown}) is open to the top with nothing modelled in it and no check on it{idle}, so nothing tests what goes in: that it fits, how far it sits below the rim, and that it can be taken out"),
-                        span,
-                    )
-                    .path(name.clone())
-                    .fix(suggest(&name, &boxes.iter().collect::<Vec<_>>(), n, removed, &refs_all)),
-                );
-            } else {
                 empty.push(what);
             }
         }
     }
-    (empty, holders)
+    empty
 }
 
 /// The text of every check, and whether it is always true (`width(x) >= 0`, `volume(x) > 0`).
@@ -179,41 +160,6 @@ fn sizes(open: &[&(u32, Box3)]) -> String {
     let lo = ds.iter().min_by(|a, b| vol(a).total_cmp(&vol(b))).copied().unwrap_or(Vec3::ZERO);
     let hi = ds.iter().max_by(|a, b| vol(a).total_cmp(&vol(b))).copied().unwrap_or(Vec3::ZERO);
     if one(lo) == one(hi) { format!("{} mm", one(lo)) } else { format!("{} to {} mm", one(lo), one(hi)) }
-}
-
-/// Rounded down to a tenth: a bound the hollow meets as it is.
-fn below(x: f64) -> String {
-    trim(((x + 1e-9) * 10.0).floor() / 10.0)
-}
-
-/// Checks to write on an untested hollow, with bounds that hold as it is: from a reference
-/// part that fits in it (what is likely meant to go in), else from its own size, said so.
-fn suggest(name: &str, copies: &[&(u32, Box3)], n: usize, removed: f64, refs: &[(String, Box3)]) -> String {
-    // The smallest copy, filled or not: a check on the feature measures each copy, and the
-    // smallest decides.
-    let least = |k: usize| copies.iter().map(|(_, b)| dims(b)[k]).fold(f64::INFINITY, f64::min);
-    let (w, d) = (least(0), least(1));
-    let fits = refs.iter().filter(|(_, b)| {
-        let s = dims(b);
-        s.x <= w + 1e-9 && s.y <= d + 1e-9
-    });
-    if let Some((rn, rb)) = fits.max_by(|a, b| (dims(&a.1).x * dims(&a.1).y).total_cmp(&(dims(&b.1).x * dims(&b.1).y))) {
-        let s = dims(rb);
-        return format!(
-            "check what it must take: `check width({name}) >= {}`, `check depth({name}) >= {}`. These bounds are the size of `{rn}`, the largest reference part that fits in it (it is {} x {} mm now): change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits",
-            below(s.x),
-            below(s.y),
-            r1(w),
-            r1(d)
-        );
-    }
-    let vol = if n == 1 && removed > 0.0 { format!(", `check volume({name}) >= {} ml`", below(removed / 1000.0)) } else { String::new() };
-    let each = if n > 1 { format!(" (each of the {n} copies is measured, the smallest decides)") } else { String::new() };
-    format!(
-        "check what it must take: `check width({name}) >= {}`, `check depth({name}) >= {}`{vol}{each}. These bounds are its size now, so they pass as it is: change them to the size of what goes in, with play; or model what goes in as a `reference` part where it sits",
-        below(w),
-        below(d)
-    )
 }
 
 #[cfg(test)]

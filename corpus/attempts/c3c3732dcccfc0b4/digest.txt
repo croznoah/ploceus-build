@@ -1,0 +1,93 @@
+planetary_gearbox: Hand-cranked 4:1 planetary gearbox, 96 mm across
+built in 1326 ms, 8 parts, 2 errors, 2 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0321 housing.bolts, E0576 housing, W0527 clamp.bolts, W0581 clamp.bolts (each with its fix under `problems` at the end)
+
+part housing (PLA): 96 x 96 x 18.1 mm (x -48..48, y -48..48, z 0..18.1), 64,757.8 mm³, 549 faces
+  bolts  cylinder d2.6 h10                                 FAILED (see problems)
+  (5 more features built; --detail housing lists them)
+
+part sun (PLA): 27.002 x 27.141 x 24.5 mm (x -13.402..13.6, y -13.57..13.57, z 3.3..27.8), 5,414.9 mm³, 435 faces
+  (5 features built; --detail sun lists them)
+
+part planet1 (PLA): 26.982 x 27.125 x 10 mm (x -25.382..1.6, y 7.222..34.347, z 3.3..13.3), 3,382.5 mm³, 423 faces, 1 hole or loop through
+  (2 features built; --detail planet1 lists them)
+
+part planet2 (PLA): 26.982 x 27.125 x 10 mm (x -25.382..1.6, y -34.347..-7.222, z 3.3..13.3), 3,382.5 mm³, 423 faces, 1 hole or loop through
+  (2 features built; --detail planet2 lists them)
+
+part planet3 (PLA): 26.982 x 27.125 x 10 mm (x 10.618..37.6, y -13.562..13.562, z 3.3..13.3), 3,382.5 mm³, 423 faces, 1 hole or loop through
+  (2 features built; --detail planet3 lists them)
+
+part carrier (PLA): 80.5 x 80.5 x 14.2 mm (x -40.25..40.25, y -40.25..40.25, z 3.6..17.8), 14,666.7 mm³, 44 faces, 4 holes or loops through
+  (12 features built; --detail carrier lists them)
+
+part clamp (PLA): 96 x 96 x 3 mm (x -48..48, y -48..48, z 18.1..21.1), 7,902.8 mm³, 68 faces, 5 holes or loops through
+  (3 more features built; --detail clamp lists them)
+
+part crank (PLA): 51 x 20 x 29 mm (x -10..41, y -10..10, z 22.1..51.1), 7,170.8 mm³, 19 faces, 1 hole or loop through
+  (6 features built; --detail crank lists them)
+
+checks
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 6.08 (against PLA yield 47.1 MPa in the peak's direction; peak 7.75 MPa at (10.1, -2.3, 28.1)) in case main [FEA: 4,629 quadratic tets, 632 ms; it is not a clean beam, plate or pressure vessel (`crank.socket` faces several ways: a beam … [more: --detail all]
+  pass  single_solid(housing)  [C0101]
+  pass  single_solid(carrier)  [C0101]
+  pass  single_solid(sun)  [C0101]
+  pass  single_solid(crank)  [C0101]
+  pass  min_wall(housing) >= 1.6  (min_wall(housing) is 3 mm, between `base.bottom` and `base.top` near (-19.1, -13.1, 1.5))  [C0201]
+  pass  width(housing) <= 100  (width(housing) is 96 mm)  [C0204]
+  pass  fits_bed(housing, bed: size(220, 220, 250))  [C0102]
+note[N0311] mechanism: driven by `sun` from 0° to 360°, round and round; `carrier` follows it at 0.25 times its motion (the same way round); `planet1` goes … [more: --detail N0311]
+note[N0300] motion: `sun` hinge about +z through (0, 0, 3.3), 0..360°: not checked, since how `planet1` turns with it is not known yet (see its error)
+note[N0200] screws: M3 through `clamp.bolts` x4 first bite into `housing` 3 mm below the hole's face
+note[N0200] screws: M3 through `crank.screw` x1 first bite into `sun` 3.3 mm below the hole's face (through 3 mm of `crank`, then a 0.3 mm gap)
+note[N0201] hardware: 4x M3x10 countersunk at `clamp.bolts`: 10 mm long from the face (head sunk in); thread 7 mm into `housing`
+note[N0201] hardware: 1x M3x12 at `crank.screw`: 12 mm long from under the head; thread 8.7 mm into `sun`
+note[N0202] bill of materials: make housing (80.3 g PLA, 64.8 cm³), sun (6.7 g PLA, 5.4 cm³), planet1 (4.2 g PLA, 3.4 cm³), planet2 (4.2 g PLA, 3.4 cm³), … [more: --detail N0202]
+note[N0110] gaps between parts: `housing` to `sun` 0.25 mm at the closest, near (-4, -1, 7.3); `housing` to `planet1` 0.09 mm at the closest, near (-17.3, … [more: --detail N0110]
+note[N0650] gears: `housing.teeth` ring gear 45 teeth, module 1.6, pressure 20 deg: pitch d 72, tip d 68.8, root d 76, base d 67.66, outside d 96; a pinion inside runs on centres m(z_ring − z_pinion)/2
+note[N0650] gears: `sun.g` spur gear 15 teeth, module 1.6, pressure 20 deg: pitch d 24, tip d 27.2, root d 20, base d 22.55; under 18 teeth the cutter would … [more: --detail N0650]
+note[N0650] gears: `planet1.g` spur gear 15 teeth, module 1.6, pressure 20 deg: pitch d 24, tip d 27.2, root d 20, base d 22.55; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `planet2.g` spur gear 15 teeth, module 1.6, pressure 20 deg: pitch d 24, tip d 27.2, root d 20, base d 22.55; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `planet3.g` spur gear 15 teeth, module 1.6, pressure 20 deg: pitch d 24, tip d 27.2, root d 20, base d 22.55; under 18 teeth the cutter … [more: --detail N0650]
+note[N0604] print: `housing` lies on its -z side as modelled: 96 x 96 x 18.1 mm, 7048.7 mm² on the bed; needs no support
+note[N0604] print: `sun` lies on its -z side as modelled: 27 x 27.1 x 24.5 mm, 316.4 mm² on the bed; needs no support; bridges `bore.opening` 8.4 mm (within the 15 mm it spans)
+note[N0604] print: `planet1` lies on its -z side as modelled: 27 x 27.1 x 10 mm, 276.5 mm² on the bed; needs no support
+note[N0604] print: `planet2` lies on its -z side as modelled: 27 x 27.1 x 10 mm, 276.5 mm² on the bed; needs no support
+note[N0604] print: `planet3` lies on its -z side as modelled: 27 x 27.1 x 10 mm, 276.5 mm² on the bed; needs no support
+note[N0604] print: `carrier` lies on its +z side (`print: +z`): 80.5 x 80.5 x 14.2 mm, 3060.9 mm² on the bed; needs no support; bridges `out1.floor` 2.6 mm, … [more: --detail N0604]
+note[N0604] print: `clamp` lies on its -z side as modelled: 96 x 96 x 3 mm, 2663.8 mm² on the bed; needs no support
+note[N0604] print: `crank` lies on its -z side as modelled: 51 x 20 x 29 mm, 645.5 mm² on the bed; needs no support; bridges `socket.opening` 10.3 mm (within … [more: --detail N0604]
+note[N0602] material: `housing` PLA 80.3 g solid, about 35.1 g printed, 11.77 m of filament; `sun` PLA 6.7 g solid, about 4 g printed, 1.33 m of filament; … [more: --detail N0602]
+note[N0600] structural: `crank` case main, FEA: 4,629 quadratic tets, 632 ms: deflection 0.473 mm at (37, 0, 51.1) toward +y; stress 7.75 MPa at (10.1, -2.3, … [more: --detail N0600]
+note[N0703] balance: `sun` with `crank` (15.606 g) turns about the z axis through (0, 0, 3.3): centre of mass (11.4, 0, 22.5) at 11.4 mm from the axis, inertia … [more: --detail N0703]
+note[N0703] balance: `carrier` with `planet1`, `planet2`, `planet3` (30.77 g) turns about the z axis through (0, 0, 13.8): centre of mass (0, 0, 12.1) at 0 mm … [more: --detail N0703]
+note[N0703] balance: `planet1` (4.194 g) turns about the z axis through (-12, 20.8, 3.3): centre of mass (-12, 20.8, 8.3) at 0 mm from the axis, inertia 365 g·mm² about it; it spins: unbalance 0 g·mm (balanced)
+note[N0703] balance: `planet2` (4.194 g) turns about the z axis through (-12, -20.8, 3.3): centre of mass (-12, -20.8, 8.3) at 0 mm from the axis, inertia 365 g·mm² about it; it spins: unbalance 0 g·mm (balanced)
+note[N0703] balance: `planet3` (4.194 g) turns about the z axis through (24, 0, 3.3): centre of mass (24, 0, 8.3) at 0 mm from the axis, inertia 365 g·mm² about it; it spins: unbalance 0 g·mm (balanced)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 30 N toward +y
+    force 30 N over crank.knob (903 mm², 2 faces) toward +y on `crank`
+    fixed crank.socket on `crank` (296.9 mm², 7 faces, facing -z)
+
+problems
+error[E0321] housing.bolts: `circle` has no argument `z`
+  --> design.weave:31:63
+   |  bolts = cut cylinder(d: 2.6, h: 10) at circle(4, r: bolt_r, z: z_top) along -z
+   |                                                              ^
+   = fix: did you mean `n:` (tried: it clears this; then E0328 refuses `n` must be a whole number of at least 1 (got 18.1), so fix that next)?
+error[E0576] `housing` does not move, so `clamp` has nothing to move with
+  --> design.weave:83:3
+   |  clamp   with housing
+   |  ^^^^^^^^^^^^^^^^^^^^
+   = fix: delete this line: `clamp with housing` (tried: it builds) (a part without a joint stands still with the frame, so `clamp` stays where it is); only if `housing` is meant to move, give it a joint line: `housing slide +z range [0, 40]`
+warning[W0527] clamp.bolts: only 0.53 mm of material is left around screw hole `bolts` (to the part's edge or another hole), near (-47.7, 0, 21.1)
+  --> design.weave:63:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0581] clamp.bolts: the M3x10 countersunk screws are 7 mm too long: the hole in `housing` ends 3 mm below the head
+  --> design.weave:85:1
+   = fix: use a 3 mm screw, or make the hole in `housing` deeper
+summarised: the full digest is 14927 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 8 checks pass; first error[E0321] housing.bolts; fix: did you mean `n:` (tried: it clears this; then E0328 refuses `n` must be a whole number of at least 1 (got 18.1), so fix that next)?; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 344 ms)

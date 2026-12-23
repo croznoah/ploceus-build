@@ -39,7 +39,14 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
         Some((v, vs)) => return Err(Fail::D(Diag::error("E0600", format!("`text` takes the words in quotes, got {}", v.describe()), vs).fix("e.g. text(\"PLOCEUS\", size: 8, h: 1)"))),
         None => return Err(Fail::D(Diag::error("E0600", "`text` needs the words to write", s).fix("e.g. text(\"PLOCEUS\", size: 8, h: 1)"))),
     };
-    let size = a.len("size", Some(1))?.ok_or_else(|| Fail::D(Diag::error("E0600", "`text` needs `size`: the height of its capitals", s).fix("e.g. text(\"PLOCEUS\", size: 8, h: 1)")))?;
+    // `\n` in the quotes starts a new line.
+    let words = words.replace("\\n", "\n");
+    let size = a.len("size", Some(1))?;
+    // `fit: 60`: as large as fits in 60 mm across (and no larger than `size:`, when given).
+    let fit = a.len("fit", None)?;
+    if size.is_none() && fit.is_none() {
+        return Err(Fail::D(Diag::error("E0600", "`text` needs `size`, the height of its capitals, or `fit`, the width it may take", s).fix("e.g. text(\"PLOCEUS\", size: 8, h: 1), or text(\"PLOCEUS\", fit: 60, h: 1) for the largest size that is no wider than 60 mm")));
+    }
     let h = a.len("h", None)?;
     let spacing = a.len("spacing", None)?.unwrap_or(0.0);
     let align = match a.take(Some("align"), None) {
@@ -69,15 +76,12 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
         Some((Value::Words(w), fs)) if w.len() == 1 => Some((w[0].clone(), fs)),
         Some((v, vs)) => return Err(Fail::D(Diag::error("E0600", format!("`font` is a font file in quotes, got {}", v.describe()), vs).fix("e.g. font: \"fonts/Inter-Bold.ttf\", next to the design; Figtree is built in"))),
     };
-    a.finish(&["text", "size", "h", "depth", "spacing", "align", "bold", "font"])?;
-    if !(size > 0.0) {
-        return Err(err("E0600", "the text `size` must be positive", s));
+    a.finish(&["text", "size", "fit", "h", "depth", "spacing", "align", "bold", "font"])?;
+    if size.or(fit).is_some_and(|v| v <= 0.0) || fit.is_some_and(|v| v <= 0.0) {
+        return Err(err("E0600", "the text's `size` and `fit` must be positive", s));
     }
     if words.trim().is_empty() {
         return Err(err("E0600", "the text is empty", s));
-    }
-    if words.contains('\n') {
-        return Err(Fail::D(Diag::error("E0600", "`text` writes one line", s).fix("write each line as its own feature, one below the other")));
     }
     let data: std::borrow::Cow<[u8]> = match &font {
         None => ploceus_kernel::text::bundled(bold).into(),
@@ -90,6 +94,22 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
             std::fs::read(&p).map_err(|e| Fail::D(Diag::error("E0600", format!("cannot read the font \"{f}\": {e}"), *fs).fix("give a TrueType (.ttf) file next to the design, or leave out `font` for the built-in Figtree")))?.into()
         }
     };
+    let size = match fit {
+        None => size.unwrap_or(1.0),
+        // (Its width grows in a straight line with its size: two sizes give the line.)
+        Some(w) => {
+            let wide = |size: f64| ploceus_kernel::text::outline(&data, &words, &TextStyle { size, spacing, align }).map(|o| o.hi.x - o.lo.x);
+            let most = match (wide(10.0), wide(20.0)) {
+                (Ok(a), Ok(b)) if b > a => 10.0 + (w - a) * 10.0 / (b - a),
+                _ => 1.0,
+            };
+            let most = (most * 10.0 + 1e-6).floor() / 10.0;
+            if most < 1.0 {
+                return Err(Fail::D(Diag::error("E0600", format!("the text cannot be fitted in {} mm: its letters would be under 1 mm high", trim(w)), s).fix("give it more room, fewer words, or a new line (`\\n` inside the quotes)")));
+            }
+            size.map_or(most, |s| s.min(most))
+        }
+    };
     let style = TextStyle { size, spacing, align };
     let outline = ploceus_kernel::text::outline(&data, &words, &style)
         .map_err(|m| Fail::D(Diag::error("E0600", m, font.as_ref().map_or(s, |f| f.1)).fix("use a TrueType (.ttf) font with outlines (not a bitmap or CFF .otf font)")))?;
@@ -98,7 +118,7 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
     }
     let desc = format!(
         "text \"{}\" size {}{}{}",
-        words,
+        words.replace('\n', "\\n"),
         trim(size),
         if bold { " bold" } else { "" },
         h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()
@@ -156,10 +176,11 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span) -> Vec<Diag> {
         // Size at which the thinnest stroke reaches the limit.
         let thinnest = ink.map_or(f64::INFINITY, |x| x.0).min(gap.map_or(f64::INFINITY, |x| x.0));
         let need = (t.size * min_stroke / thinnest.max(1e-6) * 2.0).ceil() / 2.0;
+        let wide = (t.outline.hi.x - t.outline.lo.x) * need / t.size;
         out.push(
-            Diag::warning("W0600", format!("text \"{}\" at size {} has {}: under {} mm will not print cleanly", t.text, trim(t.size), parts.join("; "), trim(min_stroke)), span)
+            Diag::warning("W0600", format!("text \"{}\" at size {} has {}: under {} mm will not print cleanly", t.text.replace('\n', "\\n"), trim(t.size), parts.join("; "), trim(min_stroke)), span)
                 .path(path.to_string())
-                .fix(format!("make it size: {} or more{}{}", trim(need), if t.bold { "" } else { ", or `bold: true` (thicker strokes)" }, if gap.is_some() { "; `spacing: 0.4` opens the gaps between letters" } else { "" })),
+                .fix(format!("make it size: {} or more ({} mm wide then; `\\n` in the words starts a new line){}{}", trim(need), trim(wide.round()), if t.bold { "" } else { ", or `bold: true` (thicker strokes)" }, if gap.is_some() { "; `spacing: 0.4` opens the gaps between letters" } else { "" })),
         );
     }
     // Raised or sunk less than one layer, the lettering does not show in the print.
@@ -182,6 +203,53 @@ pub(crate) fn notes(sh: &Shape, path: &str, span: Span) -> Vec<Diag> {
         );
     }
     out
+}
+
+/// Lettering that hangs over the edge of the flat face it stands on (W0603): letters cut off, or
+/// standing on air. `solid` says whether the part has material at a point.
+pub(crate) fn off_the_face(sh: &Shape, fr: &Frame, face: &str, solid: &dyn Fn(ploceus_geom::Vec3) -> bool) -> Option<Diag> {
+    let ShapeKind::Freeform(spec) = &sh.kind else { return None };
+    let Spec::Text(t) = spec.as_ref() else { return None };
+    // The outermost points of each letter, eight ways.
+    let mut tips: Vec<ploceus_geom::Vec2> = Vec::new();
+    for p in &t.outline.profiles {
+        let pts: Vec<ploceus_geom::Vec2> = p.outer.segs.iter().flat_map(|s| s.sample(4)).collect();
+        for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+            tips.extend(pts.iter().max_by(|a, b| (a.x * x + a.y * y).total_cmp(&(b.x * x + b.y * y))));
+        }
+    }
+    let on = |k: f64, turned: bool| {
+        tips.iter().filter(|q| {
+            let (x, y) = if turned { (-q.y * k, q.x * k) } else { (q.x * k, q.y * k) };
+            solid(fr.origin + fr.x * x + fr.y * y - fr.z * 0.05)
+        }).count()
+    };
+    if tips.is_empty() || on(1.0, false) == tips.len() {
+        return None;
+    }
+    let dir = |v: ploceus_geom::Vec3| crate::part::lean_name(v);
+    let (w, h) = (t.outline.hi.x - t.outline.lo.x, t.outline.hi.y - t.outline.lo.y);
+    let r = |v: f64| trim((v * 10.0).round() / 10.0);
+    // The largest size that stays on, in half millimetres.
+    let mut size = (t.size * 2.0).ceil() / 2.0 - 0.5;
+    while size >= 2.0 && on(size * 1.03 / t.size, false) < tips.len() {
+        size -= 0.5;
+    }
+    let mut ways: Vec<String> = Vec::new();
+    if on(1.0, true) == tips.len() {
+        ways.push("turn it with `spin 90` (it fits that way)".into());
+    }
+    if size >= 2.0 {
+        ways.push(format!("make it `size: {}`, the largest that stays on here", trim(size)));
+    }
+    ways.push("move it with `at`".into());
+    if !t.text.contains('\n') && t.text.trim().contains(' ') {
+        ways.push("break it into lines (`\\n` in the words)".into());
+    }
+    Some(
+        Diag::warning("W0603", format!("text \"{}\" runs off {face}, or over an opening in it: it is {} mm long along {} and {} mm high, and part of its letters has nothing under it", t.text.replace('\n', "\\n"), r(w), dir(fr.x), r(h)), Span::default())
+            .fix(ways.join(", or ")),
+    )
 }
 
 /// Is this shape lettering? (On a curved face it is wrapped: `crate::wrap`.)

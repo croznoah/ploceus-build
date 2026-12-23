@@ -239,6 +239,10 @@ pub(crate) fn balance_facts(cx: &Cx) -> Vec<String> {
                 if e < 0.05 { " (balanced)".to_string() } else { format!(" (at 600 rpm it shakes its bearing with {} N; centre the mass on the axis to cut it)", trim((m * e * 1e-3 * (600.0f64 * std::f64::consts::TAU / 60.0).powi(2) * 100.0).round() / 100.0)) }
             );
         }
+        // Nothing to say but that it runs true: short, and the same for each of three planets.
+        if full && e < 0.05 {
+            s = format!("balance: {who} ({}) runs true: its centre of mass is on its axis, inertia {} g·mm² about it", show(m * 1e-3, Dim::MASS), trim((i_axis * 1000.0).round()));
+        }
         // Gravity: none about a vertical axis.
         if j.axis.cross(Vec3::Z).length() > 1e-6 && e > 0.05 {
             let steps = 72;

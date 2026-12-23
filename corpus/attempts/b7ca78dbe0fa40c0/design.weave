@@ -1,0 +1,30 @@
+design knight "Stylised Staunton chess knight, 32 mm base, 70 mm tall"
+
+param base_d = 32 in 30..38      // foot diameter
+let br = base_d / 2
+
+part knight material PLA color "#e8dcc0" print: -z {
+  // Turned foot and collar
+  base  = revolve(polygon([0, 0], [br - 0.6, 0], [br, 0.6], [br, 4.6, 1], [br - 1.6, 5.8], [br - 1.6, 7],
+                  spline([br - 4, 9.5], [br - 5.4, 12.5]), [br - 5.6, 15], [br - 3.6, 17.2], [br - 3.6, 18.8, 0.6],
+                  [br - 5, 20.4], [0, 20.4]))
+  // Arched neck, then head as a deep wedge pointing forward (+x), jaw rising at 45 degrees
+  neck  = add loft(ellipse(20.4, 19), ellipse(22, 17), ellipse(19.5, 15.2), ellipse(16, 13.5), ellipse(8, 8),
+                   at: [[0, 0, 0], [0, 0, 10], [-2.5, 0, 22], [-3, 0, 34], [-1, 0, 44]]) at {x: 0, y: 0, z: 19}
+  head  = add loft(rect(11, 23, r: 5), rect(14.4, 26, r: 5), rect(10.6, 15, r: 4), rect(9.4, 8.6, r: 3.6), rect(6.4, 5, r: 2.3),
+                   at: [[0, 0, 0], [0, 0, 7], [0, 0, 13], [0, 0, 17.8], [0, 0.1, 20]]) at {x: -3, y: 0, z: 50} along +x
+  // Mane: a crest of six rounded locks
+  mane  = add polygon([2, 63], spline([-3, 65.6]), [-7.6, 61.2], spline([-11.6, 59.4]), [-11.9, 54.2], spline([-14.9, 51]), [-13.5, 46],
+                  spline([-15.7, 42.6]), [-13.3, 37.5], spline([-15, 34]), [-12.1, 29], spline([-13.6, 25.6]), [-10.6, 20.2], [-4, 20.2], [-4, 50],
+                  h: 5) at {x: 0, y: 2.5, z: 0} along -y
+  ears  = add loft(ellipse(7, 5.6), ellipse(6, 4.8), ellipse(2.4, 2.2), at: [[0, 0, 0], [0, 0.2, 5], [0.8, 0.7, 11]]) at {x: 1, y: 3.3, z: 59} mirror y
+  eyes  = add sphere(d: 3.6) at {x: 6.4, y: 5.3, z: 55} mirror y
+  mouth = cut polygon([13.2, 47], [18, 50.6], [18, 51.5], [13.2, 47.7], h: 20) at {x: 0, y: 10, z: 0} along -y
+  nostril = cut sphere(d: 2) at {x: 14.8, y: 4.7, z: 51.8} mirror y
+  mane_r = fillet mane.top.edges, mane.bottom.edges 0.8
+  nose_r = fillet head.top.edges 0.8
+  ear_r  = fillet ears.top.edges 0.7
+}
+check single_solid(knight)
+check height(knight) >= 69
+check height(knight) <= 71

@@ -1,0 +1,13 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 offset (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `offset` is not a clause
+  --> design.weave:78:73
+   |  back_low   = cut box(x: slot_w, z: 10) on base.side(+y) at row(13, 7) offset {z: 0} through wall
+   |                                                                        ^^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 1 error, 0 warnings; first error[E0106] offset; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+38:- `at row(6, 20)` gives 6 points 20 mm apart along the face's x, centred on the face. `at grid(5, 2, 10, 8)` gives 5 x 2 points, 10 mm apart along x and 8 mm along y. To move a row or grid off-centre, add a coordinate (`at grid(4, 6, 10, 8) + {x: 5}`, part coordinates; `- {y: 3}`), put its middle at a point (`grid(…, center: {x: 12})`), or measure it from a face (`grid(…, from: body.side(-x) - 5)`, rows across).
+39:- `at row(3, 10, from: body.side(-x) - 5)` measures the row from another face: the first point 5 mm into the part from that side, the rest going on away from it (`+ 3.5` is out of the face: `from: post.top + 3.5` starts 3.5 above the post's top, up the wall). `up_to lid.bottom - 0.5` stops 0.5 short of a face the same way.

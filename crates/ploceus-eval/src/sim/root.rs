@@ -1,6 +1,6 @@
 //! A bound for parts no reduced model takes (branching, held in several places, not one
-//! thickness): when every support lies on one side of a plane and every load on the other, and
-//! the part's section in that plane is one piece, all the load passes through that section.
+//! thickness): when every support lies on one side of a plane and the part's section in that
+//! plane is one piece, all the load on the other side of it passes through that section.
 //! Statics then gives the force and moment it carries exactly, and beam bending gives the
 //! stress across it. That is the nominal stress at that section: the part's peak stress is at
 //! least that (the branches, corners and holes past it can only add to it), so it can fail a
@@ -14,7 +14,7 @@ use crate::loads::LoadCase;
 use ploceus_geom::Vec3;
 use ploceus_kernel::Mesh;
 
-/// The most loaded one-piece section between the supports and the loads.
+/// The most loaded one-piece section past the supports.
 #[derive(Clone, Debug)]
 pub(crate) struct Bound {
     /// Nominal stress across the section (MPa): bending, axial and twist, von Mises.
@@ -31,7 +31,7 @@ impl Bound {
     /// What it says, for a skip or a fact.
     pub fn text(&self) -> String {
         format!(
-            "the section through {} ({}) carries all the load between its supports and its loads: {} MPa at {} by beam bending, so its peak stress is at least that (safety factor at most {})",
+            "the section through {} ({}) carries all the load past it to the supports: {} MPa at {} by beam bending, so its peak stress is at least that (safety factor at most {})",
             fmt_pt(self.centre),
             self.size,
             g(self.stress),
@@ -62,10 +62,27 @@ pub(crate) fn bound(pname: &str, mesh: &Mesh, case: &LoadCase, mat: &SimMat) -> 
         return None;
     }
     let cl = pf.iter().fold(Vec3::ZERO, |a, p| a + p.at * p.f.length()) * (1.0 / wsum);
+    // Any plane with the supports on one side and the loads on the other will do: across the
+    // way from the supports to the loads, and square to the part's own axes near it (a peg's
+    // root is a face of the part, not a slanted cut through it).
     let e = (cl - cs).try_normalized()?;
+    let mut ways = vec![e];
+    for a in [Vec3::X, Vec3::Y, Vec3::Z] {
+        let d = a.dot(e);
+        if d.abs() > 0.3 && d.abs() < 0.9999 {
+            ways.push(a * d.signum());
+        }
+    }
+    let ways = ways.into_iter().filter_map(|e| along(mesh, mat, &sups, &pf, weight, cs, e));
+    ways.reduce(|a, b| if b.stress > a.stress { b } else { a })
+}
+
+/// The bound from the sections square to `e`.
+fn along(mesh: &Mesh, mat: &SimMat, sups: &[&[Vec3; 3]], pf: &[super::beam::PF], weight: Option<Vec3>, cs: Vec3, e: Vec3) -> Option<Bound> {
     let proj = |p: Vec3| (p - cs).dot(e);
     let s0 = sups.iter().flat_map(|t| t.iter()).map(|p| proj(*p)).fold(f64::NEG_INFINITY, f64::max);
-    let s1 = pf.iter().map(|p| proj(p.at)).fold(f64::INFINITY, f64::min);
+    // (Sections past the first of the loads carry what is past them.)
+    let s1 = pf.iter().map(|p| proj(p.at)).fold(f64::NEG_INFINITY, f64::max);
     if !(s1 - s0 > 1e-3) {
         return None;
     }
@@ -91,8 +108,10 @@ pub(crate) fn bound(pname: &str, mesh: &Mesh, case: &LoadCase, mat: &SimMat) -> 
     };
     let ds_w = (smax - s0) / 200.0;
     let mut best: Option<Bound> = None;
-    for k in 1..STATIONS {
-        let s = s0 + (s1 - s0) * k as f64 / STATIONS as f64;
+    for k in 0..STATIONS {
+        // The first just inside the last of the supports: where a peg held by its outside comes
+        // out of its hole, all the load is still in the peg, and past it in what the peg is on.
+        let s = if k == 0 { s0 - 1e-3 } else { s0 + (s1 - s0) * k as f64 / STATIONS as f64 };
         let sl = slice(mesh, cs, e, u, v, s);
         if sl.area <= 0.0 || sl.pieces != 1 {
             continue;
@@ -100,7 +119,7 @@ pub(crate) fn bound(pname: &str, mesh: &Mesh, case: &LoadCase, mat: &SimMat) -> 
         let Some(ii) = sl.inv_i() else { continue };
         let c = sl.centroid;
         let (mut f, mut m) = (Vec3::ZERO, Vec3::ZERO);
-        for p in &pf {
+        for p in pf.iter().filter(|p| proj(p.at) > s) {
             f = f + p.f;
             m = m + (p.at - c).cross(p.f);
         }

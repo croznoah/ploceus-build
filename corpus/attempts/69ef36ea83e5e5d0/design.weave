@@ -1,0 +1,15 @@
+design shims "Set of four door shims, 0.8 mm up to 3, 4, 5 and 6 mm"
+param length = 80 in 40..120
+param width = 30 in 20..50
+param tip = 0.8 in 0.6..1.6     // thin end
+param engrave = 0.4 in 0.2..0.8 // depth of the number
+param gap = 8 in 4..20          // space between shims on the bed
+
+for i, t in [3, 4, 5, 6] {
+  part shim[i] material PETG {
+    body  = polygon([0, 0], [length, 0], [length, t], [0, tip], h: width) at {x: -length/2, y: (i - 2.5) * (width + gap) + width/2, z: 0} along -y
+    label = cut text("{t} mm", size: 10, h: engrave) on body.side(+z) at {x: length/2 - 20}
+  }
+  check single_solid(shim[i])
+  check height(shim[i]) == t
+}

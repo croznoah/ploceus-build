@@ -1,6 +1,6 @@
 ---
 name: ploceus-outlines
-description: Custom 2D outlines in Ploceus - `polygon([x, y], ...)` with rounded corners, extruded into prisms or cut as pockets, side outlines (stands, wedges, ramps, brackets drawn from the side), and `revolve(...)` for turned parts (shafts, knobs, pulleys, grooves), and constrained sketches (`sketch name { … }`: points placed by lengths, angles, horizontal/vertical instead of computed coordinates). Load when no built-in shape fits, or for anything round in profile.
+description: Custom 2D outlines in Ploceus - `polygon([x, y], ...)` with rounded corners, `stroke([x, y], ..., w: 5)` for a bent strip of one width (hooks, clips, S and U shapes), extruded into prisms or cut as pockets, side outlines (stands, wedges, ramps, brackets drawn from the side), and `revolve(...)` for turned parts (shafts, knobs, pulleys, grooves), and constrained sketches (`sketch name { … }`: points placed by lengths, angles, horizontal/vertical instead of computed coordinates). Load when no built-in shape fits, or for anything round in profile.
 ---
 
 # Outlines
@@ -18,6 +18,18 @@ bracket = polygon([0, 0], [40, 0], [40, 5], [5, 5, 3], [5, 30], [0, 30], h: 20, 
 - Name a point to name its faces: `polygon([0, 0], toe: [40, 0], [40, 8], …)` makes the side from it `side(toe)` (and a rounded corner there `round(toe)`). A named face stays the same face when points are added before it later; `side(i)` numbers still work. A sketch's points are named already (`body.side(b)` is the side from its point `b`).
 - Faces: `top`, `bottom`, and `side(i)`, the face swept by the segment from point i to point i + 1 (counted from 1; the last segment closes back to point 1). A rounded corner at point i is `round(i)`. A `side(i)` face takes features like any side face: a shape's first size runs along it, its second up, `h` out of it (`add box(6, 2, h: 1) on body.side(2)` on the segment from [40, 0] to [40, 10] lands at x 40..41, y 2..8).
 
+
+## A line of one width: `stroke`
+
+`stroke(p1, p2, …, w: )` is the outline of a line `w` wide through the points, which are its middle. For hooks, clips, S and U shapes, bent-strip brackets and winding channels: give the middle line, not both sides.
+
+```
+s_hook = stroke([14, 8], [14, 0], [-10, 0], [-10, 32], [16, 32], [16, 62], [-12, 62], [-12, 54], w: 6, r: 12, h: 10, round: true)
+```
+
+- `r:` is the bend radius at the middle of the line, for every bend; `[x, y, r]` sets one. A U-turn is two square bends with `r:` half the distance between the legs. `round: true` puts half a disc round each end point: the shape reaches `w`/2 past it, so an eye for a pin is a hole at the end point.
+- `spline([x, y], …)` between two points runs through them smoothly (ends stay square then). Its first and last faces are `side(start)` and `side(end)`; a named point (`tip: [30, 0]`) names the bend there.
+- It goes wherever `polygon` does: `along -y` to draw it from the side, `cut stroke(…, w: 4, depth: 2) on lid.top` for a groove.
 
 ## Shapes drawn from the side
 

@@ -1,0 +1,155 @@
+pill_week: 7-day pill organiser, one print: each lid turns on a captive pin and clicks shut
+built in 663 ms, 8 parts, 9 errors, 8 warnings; 24 checks pass, 7 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0202 full, E0514 box.scoop, E0577 lid1.clip, E0577 lid2.clip, E0577 lid3.clip, E0577 lid4.clip and 11 more (each with its fix under `problems` at the end)
+
+part box (PETG): 177.4 x 41.5 x 22 mm (x -88.7..88.7, y -33..8.5, z 0..22), 52,444 mm³, 157 faces, keeps 89.7 ml of water standing after a rinse (20 mm deep), 7 holes or loops through
+  scoop         fillet                                            FAILED (see problems)
+  (8 more features built; --detail box lists them)
+
+part lid1 (PETG): 24.2 x 49.5 x 16.3 mm (x -87.1..-62.9, y 0.5..50, z 0..16.3), 3,294.7 mm³, 44 faces, 1 hole or loop through
+  clip     snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)  FAILED (see problems)
+  (6 more features built; --detail lid1 lists them)
+
+part lid2 (PETG): 24.2 x 49.5 x 16.3 mm (x -62.1..-37.9, y 0.5..50, z 0..16.3), 3,319.7 mm³, 40 faces, 1 hole or loop through
+  clip     snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)  FAILED (see problems)
+  (6 more features built; --detail lid2 lists them)
+
+part lid3 (PETG): 24.2 x 49.5 x 16.3 mm (x -37.1..-12.9, y 0.5..50, z 0..16.3), 3,287.2 mm³, 45 faces, 1 hole or loop through
+  clip     snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)  FAILED (see problems)
+  (6 more features built; --detail lid3 lists them)
+
+part lid4 (PETG): 24.2 x 49.5 x 16.3 mm (x -12.1..12.1, y 0.5..50, z 0..16.3), 3,319.7 mm³, 40 faces, 1 hole or loop through
+  clip     snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)  FAILED (see problems)
+  (6 more features built; --detail lid4 lists them)
+
+part lid5 (PETG): 24.2 x 49.5 x 16.3 mm (x 12.9..37.1, y 0.5..50, z 0..16.3), 3,316.4 mm³, 42 faces, 1 hole or loop through
+  clip     snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)  FAILED (see problems)
+  (6 more features built; --detail lid5 lists them)
+
+part lid6 (PETG): 24.2 x 49.5 x 16.3 mm (x 37.9..62.1, y 0.5..50, z 0..16.3), 3,310 mm³, 42 faces, 1 hole or loop through
+  clip     snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)  FAILED (see problems)
+  (6 more features built; --detail lid6 lists them)
+
+part lid7 (PETG): 24.2 x 49.5 x 16.3 mm (x 62.9..87.1, y 0.5..50, z 0..16.3), 3,310 mm³, 42 faces, 1 hole or loop through
+  clip     snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)  FAILED (see problems)
+  (6 more features built; --detail lid7 lists them)
+
+checks
+  pass  single_solid(box)  [C0101]
+  pass  min_wall(box) >= 1.2  (min_wall(box) is 1.6 mm, between `cells.side(-y)[1]` and `groove.side(+y)[1]` near (-73.1, -31, 11.7))  [C0201]
+  pass  fits_bed(box)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  volume(box.cells) >= 80 ml  (volume(box.cells) is 86878 mm³ (86.9 ml), all 7 copies together)  [C0203]
+  pass  single_solid(lid1)  [C0101]
+  pass  gap(box, lid1) >= c - 0.01  (gap(box, lid1) is 0.4 mm)  [C0202]
+  skip  snap_strain(lid1.clip) <= 0.03  (`lid1.clip` is not a `snap_hook` (it is snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)))  [C0307]
+  pass  single_solid(lid2)  [C0101]
+  pass  gap(box, lid2) >= c - 0.01  (gap(box, lid2) is 0.4 mm)  [C0202]
+  skip  snap_strain(lid2.clip) <= 0.03  (`lid2.clip` is not a `snap_hook` (it is snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)))  [C0307]
+  pass  single_solid(lid3)  [C0101]
+  pass  gap(box, lid3) >= c - 0.01  (gap(box, lid3) is 0.4 mm)  [C0202]
+  skip  snap_strain(lid3.clip) <= 0.03  (`lid3.clip` is not a `snap_hook` (it is snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)))  [C0307]
+  pass  single_solid(lid4)  [C0101]
+  pass  gap(box, lid4) >= c - 0.01  (gap(box, lid4) is 0.4 mm)  [C0202]
+  skip  snap_strain(lid4.clip) <= 0.03  (`lid4.clip` is not a `snap_hook` (it is snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)))  [C0307]
+  pass  single_solid(lid5)  [C0101]
+  pass  gap(box, lid5) >= c - 0.01  (gap(box, lid5) is 0.4 mm)  [C0202]
+  skip  snap_strain(lid5.clip) <= 0.03  (`lid5.clip` is not a `snap_hook` (it is snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)))  [C0307]
+  pass  single_solid(lid6)  [C0101]
+  pass  gap(box, lid6) >= c - 0.01  (gap(box, lid6) is 0.4 mm)  [C0202]
+  skip  snap_strain(lid6.clip) <= 0.03  (`lid6.clip` is not a `snap_hook` (it is snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)))  [C0307]
+  pass  single_solid(lid7)  [C0101]
+  pass  gap(box, lid7) >= c - 0.01  (gap(box, lid7) is 0.4 mm)  [C0202]
+  skip  snap_strain(lid7.clip) <= 0.03  (`lid7.clip` is not a `snap_hook` (it is snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50)))  [C0307]
+  pass  gap(lid1, lid2) >= lidgap - 0.01  (gap(lid1, lid2) is 0.8 mm)  [C0202]
+  pass  gap(lid2, lid3) >= lidgap - 0.01  (gap(lid2, lid3) is 0.8 mm)  [C0202]
+  pass  gap(lid3, lid4) >= lidgap - 0.01  (gap(lid3, lid4) is 0.8 mm)  [C0202]
+  pass  gap(lid4, lid5) >= lidgap - 0.01  (gap(lid4, lid5) is 0.8 mm)  [C0202]
+  pass  gap(lid5, lid6) >= lidgap - 0.01  (gap(lid5, lid6) is 0.8 mm)  [C0202]
+  pass  gap(lid6, lid7) >= lidgap - 0.01  (gap(lid6, lid7) is 0.8 mm)  [C0202]
+note[N0306] wheels: `lid1`, `lid2`, `lid3`, `lid4`, `lid5`, `lid6`, `lid7` turn on level axes and reach the floor (z = 0), but `box` reaches it too: it rests … [more: --detail N0306]
+note[N0300] motion: `lid1` hinge about +x through (0, 4.5, 12.3), 0..180°: see W0570
+note[N0300] motion: `lid2` hinge about +x through (0, 4.5, 12.3), 0..180°: see W0570
+note[N0300] motion: `lid3` hinge about +x through (0, 4.5, 12.3), 0..180°: see W0570
+note[N0300] motion: `lid4` hinge about +x through (0, 4.5, 12.3), 0..180°: see W0570
+note[N0300] motion: `lid5` hinge about +x through (0, 4.5, 12.3), 0..180°: see W0570
+note[N0300] motion: `lid6` hinge about +x through (0, 4.5, 12.3), 0..180°: see W0570
+note[N0300] motion: `lid7` hinge about +x through (0, 4.5, 12.3), 0..180°: see W0570
+note[N0302] print in place: `lid1` and `box` interlock (around x -87.1..-62.9, y 0.5..8.5, z 0..16.3) and print together, already assembled: they are 0.4 mm … [more: --detail N0302]
+note[N0302] print in place: `lid2` and `box` interlock (around x -62.1..-37.9, y 0.5..8.5, z 0..16.3) and print together, already assembled: they are 0.4 mm … [more: --detail N0302]
+note[N0302] print in place: `lid3` and `box` interlock (around x -37.1..-12.9, y 0.5..8.5, z 0..16.3) and print together, already assembled: they are 0.4 mm … [more: --detail N0302]
+note[N0302] print in place: `lid4` and `box` interlock (around x -12.1..12.1, y 0.5..8.5, z 0..16.3) and print together, already assembled: they are 0.4 mm … [more: --detail N0302]
+note[N0302] print in place: `lid5` and `box` interlock (around x 12.9..37.1, y 0.5..8.5, z 0..16.3) and print together, already assembled: they are 0.4 mm … [more: --detail N0302]
+note[N0302] print in place: `lid6` and `box` interlock (around x 37.9..62.1, y 0.5..8.5, z 0..16.3) and print together, already assembled: they are 0.4 mm … [more: --detail N0302]
+note[N0302] print in place: `lid7` and `box` interlock (around x 62.9..87.1, y 0.5..8.5, z 0..16.3) and print together, already assembled: they are 0.4 mm … [more: --detail N0302]
+note[N0102] stands on the table (z 0) on: `box.body` within x -88.7..88.7, y -33..4.5; `box.webs` (6 copies) within x -69.6..69.6, y 0..4.5; `box.ends` (2 … [more: --detail N0102]
+note[N0202] bill of materials: make box (66.6 g PETG, 52.4 cm³), lid1 (4.2 g PETG, 3.3 cm³), lid2 (4.2 g PETG, 3.3 cm³), lid3 (4.2 g PETG, 3.3 cm³), lid4 (4.2 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `lid1`: 2 (2 along z [x -80, y 4.5, z 0.5..6.6] [x -70, y 4.5, z 0.5..6.6])
+note[N0111] sharp outside edges running into the rounds on `lid2`: 2 (2 along z [x -55, y 4.5, z 0.5..6.6] [x -45, y 4.5, z 0.5..6.6])
+note[N0111] sharp outside edges running into the rounds on `lid3`: 2 (2 along z [x -30, y 4.5, z 0.5..6.6] [x -20, y 4.5, z 0.5..6.6])
+note[N0111] sharp outside edges running into the rounds on `lid4`: 2 (2 along z [x -5, y 4.5, z 0.5..6.6] [x 5, y 4.5, z 0.5..6.6])
+note[N0111] sharp outside edges running into the rounds on `lid5`: 2 (2 along z [x 20, y 4.5, z 0.5..6.6] [x 30, y 4.5, z 0.5..6.6])
+note[N0111] sharp outside edges running into the rounds on `lid6`: 2 (2 along z [x 45, y 4.5, z 0.5..6.6] [x 55, y 4.5, z 0.5..6.6])
+note[N0111] sharp outside edges running into the rounds on `lid7`: 2 (2 along z [x 70, y 4.5, z 0.5..6.6] [x 80, y 4.5, z 0.5..6.6])
+note[N0110] gaps between parts: `box` to `lid1` 0.4 mm at the closest, near (-77.5, 6, 11.1); `box` to `lid2` 0.4 mm at the closest, near (-49.5, 4.2, 10.4); … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `box.groove` 11.2 x 1.2 x 3.8 mm x7. If one holds something, compare its real size with … [more: --detail N0101]
+note[N0604] print: `box` lies on its -z side as modelled: 177.4 x 41.5 x 22 mm, 6312.3 mm² on the bed; needs support under 7 faces (94.1 mm²): … [more: --detail N0604]
+note[N0604] print: `lid1` lies on its -z side as modelled: 24.2 x 49.5 x 16.3 mm, 881.3 mm² on the bed; needs no support; bridges `day.floor` 3.8 mm (within the 10 mm it spans)
+note[N0604] print: `lid2` lies on its -z side as modelled: 24.2 x 49.5 x 16.3 mm, 923 mm² on the bed; needs no support; bridges `day.floor` 6.2 mm (within the 10 mm it spans)
+note[N0604] print: `lid3` lies on its -z side as modelled: 24.2 x 49.5 x 16.3 mm, 868.9 mm² on the bed; needs no support; bridges `day.floor` 3.7 mm (within the 10 mm it spans)
+note[N0604] print: `lid4` lies on its -z side as modelled: 24.2 x 49.5 x 16.3 mm, 923 mm² on the bed; needs no support; bridges `day.floor` 6.2 mm (within the 10 mm it spans)
+note[N0604] print: `lid5` lies on its -z side as modelled: 24.2 x 49.5 x 16.3 mm, 917.4 mm² on the bed; needs no support; bridges `day.floor` 3.2 mm (within the 10 mm it spans)
+note[N0604] print: `lid6` lies on its -z side as modelled: 24.2 x 49.5 x 16.3 mm, 907.3 mm² on the bed; needs no support; bridges `day.floor` 2.5 mm (within the 10 mm it spans)
+note[N0604] print: `lid7` lies on its -z side as modelled: 24.2 x 49.5 x 16.3 mm, 907.3 mm² on the bed; needs no support; bridges `day.floor` 2.4 mm (within the 10 mm it spans)
+note[N0602] material: `box` PETG 66.6 g solid, about 45.6 g printed, 14.92 m of filament; `lid1` PETG 4.2 g solid, about 3.3 g printed, 1.07 m of filament; … [more: --detail N0602]
+note[N0702] water: `box` holds 86.19 ml in 14 basin(s), 86.19 ml left after draining: basin 1 on `box.cells.floor`: 12.1 ml, 20 mm deep, lowest at (-84.7, … [more: --detail N0702]
+note[N0703] balance: `lid1` (4.184 g) turns about the x axis through (0, 4.5, 12.3): centre of mass (-75, 23.9, 3) at 21.5 mm from the axis, inertia 2878 g·mm² … [more: --detail N0703]
+note[N0703] balance: `lid2` (4.216 g) turns about the x axis through (0, 4.5, 12.3): centre of mass (-50, 23.9, 2.9) at 21.5 mm from the axis, inertia 2896 … [more: --detail N0703]
+note[N0703] balance: `lid3` (4.175 g) turns about the x axis through (0, 4.5, 12.3): centre of mass (-25, 23.9, 3) at 21.5 mm from the axis, inertia 2873 g·mm² … [more: --detail N0703]
+note[N0703] balance: `lid4` (4.216 g) turns about the x axis through (0, 4.5, 12.3): centre of mass (0, 23.9, 2.9) at 21.5 mm from the axis, inertia 2896 g·mm² … [more: --detail N0703]
+note[N0703] balance: `lid5` (4.212 g) turns about the x axis through (0, 4.5, 12.3): centre of mass (25, 23.9, 2.9) at 21.5 mm from the axis, inertia 2894 … [more: --detail N0703]
+note[N0703] balance: `lid6` (4.204 g) turns about the x axis through (0, 4.5, 12.3): centre of mass (50, 23.9, 2.9) at 21.5 mm from the axis, inertia 2891 … [more: --detail N0703]
+note[N0703] balance: `lid7` (4.204 g) turns about the x axis through (0, 4.5, 12.3): centre of mass (75, 23.9, 2.9) at 21.5 mm from the axis, inertia 2891 … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0202] `full` is a built-in name
+  --> design.weave:16:5
+   |  let full = 7 * pitch + wall
+   |      ^^^^
+   = fix: choose another name, e.g. `full_size`
+error[E0514] box.scoop: `cells` has no face `bottom`
+  --> design.weave:35:19
+   |  scoop  = fillet cells.bottom.edges 2.9
+   |                  ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `cells.floor` (tried: it builds)? (`cells.floor` faces +z)
+error[E0577] lid1.clip: an arm 1.6 thick bent 0.9 over 10 strains 2.2%, more than a printed part takes over and over (2%)
+  --> design.weave:49:17
+   |  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (1 - 4) * pitch, y: far + d + slack} toward -y
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `l` at least 10.4 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller
+error[E0577] lid2.clip: an arm 1.6 thick bent 0.9 over 10 strains 2.2%, more than a printed part takes over and over (2%)
+  --> design.weave:58:17
+   |  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (2 - 4) * pitch, y: far + d + slack} toward -y
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `l` at least 10.4 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller
+error[E0577] lid3.clip: an arm 1.6 thick bent 0.9 over 10 strains 2.2%, more than a printed part takes over and over (2%)
+  --> design.weave:67:17
+   |  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (3 - 4) * pitch, y: far + d + slack} toward -y
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `l` at least 10.4 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller
+error[E0577] lid4.clip: an arm 1.6 thick bent 0.9 over 10 strains 2.2%, more than a printed part takes over and over (2%)
+  --> design.weave:76:17
+   |  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (4 - 4) * pitch, y: far + d + slack} toward -y
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `l` at least 10.4 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller
+error[E0577] lid5.clip: an arm 1.6 thick bent 0.9 over 10 strains 2.2%, more than a printed part takes over and over (2%)
+  --> design.weave:85:17
+   |  clip    = add snap_hook(w: hook_w, overlap: catch, t: arm_t, l: arm_l, release: 50) on plate.top at {x: (5 - 4) * pitch, y: far + d + slack} toward -y
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `l` at least 10.4 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller
+warning[W0570] lid6: `lid6` runs into `box` from 172.34° (free up to there) to the end of its range (180°) (20 mm³ at most): `lid6.leaf` against `box.body` within [x 45..55, y -2..0, z 20..22]; not a snap: they are still in contact at the end of its range (180°), so it never comes free past a catch
+warning[W0570] lid7: `lid7` runs into `box` from 172.34° (free up to there) to the end of its range (180°) (20 mm³ at most): `lid7.leaf` against `box.body` within [x 70..80, y -2..0, z 20..22]; not a snap: they are still in contact at the end of its range (180°), so it never comes free past a catch
+wrote a.png (4 views, drawn on the CPU in 243 ms)
+wrote b.png (4 views, drawn on the CPU in 314 ms)
+wrote c.png (1 view, drawn on the CPU in 278 ms)

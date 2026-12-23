@@ -1,0 +1,62 @@
+design counter "two-digit press counter: a lever pawl steps the ones wheel, a deep notch carries the tens"
+
+param ones_digit = 9 in 0..9   // the digits it is drawn showing (9 shows the carry: 09 goes to 10)
+param tens_digit = 0 in 0..9
+param wall = 2.4 in 2..3.2
+param throw = 13.5 in 13..14.5 // lever travel, degrees
+param run = 0.15               // running clearance per side on the pins
+
+// Everything is laid out round the wheel axis at y 0, z zc
+let zc = 27 + wall
+let xw = 18.8                  // inside half width
+let lane = 3.4                 // half width of the gap between the drums where the pawl works
+let py = -12
+let pz = zc + 24.3             // lever pivot
+let top_in = zc + 28.4
+let top_out = top_in + wall
+
+// Ratchets: both share one pawl. The tens teeth stay below the ones' normal roots.
+let R = 13                     // ones tooth tip
+let r_norm = 11.6              // ones normal root
+let r_deep = 9.2               // ones deep notch (the carry)
+let Rt = 11                    // tens tooth tip
+let rt_root = 9
+let ea = atan2(-24.3, 12) - 16 // where the pawl ends its push, degrees
+let rf = 10.2                  // pawl tip radius there
+let ey = cos(ea)
+let ez = sin(ea)
+
+// Drum
+let ap = 19                    // axis to digit face
+let cr = ap / cos(18)
+let star_r = 18.6
+let nd = 1.7                   // detent notch depth
+let cols = [[-19.9, 25.5], [-19.9, -15.5], [29.2, -24.2], [31, 16]]
+
+part body material PETG print: -x color "#2f3e4e" {
+  shell  = polygon([-21.2 - wall, 0, 5], [32 + wall, 0, 5], [32 + wall, top_out, 5], [-21.2 - wall, top_out, 5], h: 2 * xw + wall) at {x: -xw - wall, y: 0, z: 0} along +x
+  cavity = cut polygon([-21.2, wall, 2.6], [32, wall, 2.6], [32, top_in, 2.6], [-21.2, top_in, 2.6], h: 2 * xw + 1) at {x: -xw, y: 0, z: 0} along +x
+  columns = add cylinder(d: 6.2, h: 2 * xw) at [for i in 1..4: {x: -xw, y: cols[i][1], z: zc + cols[i][2]}] along +x
+  mouth  = cut box(x: xw + lane + 1, y: 45.8, z: wall + 2) at {x: (xw + 1 - lane) / 2, y: 5.9, z: top_in - 1}
+  axle   = add cylinder(d: 6, h: 2 * xw + 1.8) at {x: -xw, y: 0, z: zc} along +x
+  collar = add cylinder(d: 10, h: 0.3) at {x: -xw, y: 0, z: zc} along +x
+  pin    = add cylinder(d: 5, h: 2 * xw + 1.8) at {x: -xw, y: py, z: pz} along +x
+  rail   = add polygon([14, wall - 0.5], [31, wall - 0.5], [31, wall + 4], [14, wall + 4], h: 2 * xw) at {x: -xw, y: 0, z: 0} along +x
+  groove = cut polygon([17, wall], [25, wall], [23.5, wall + 4.1], [18.5, wall + 4.1], h: 2 * xw + 1) at {x: -xw, y: 0, z: 0} along +x
+  shelf  = add box(x: 14, y: 11.5, z: 3) at {x: -xw + 7, y: 26.75, z: zc - 1}
+  seat   = cut cylinder(d: 6.6, h: 2) at {x: -10.5, y: 24.7, z: zc + 0.8}
+  windows = cut rounded_box(10.6, 11, depth: wall + 1, r: 1.5) on shell.side(-y) at [{x: -8.9, z: zc}, {x: 8.9, z: zc}]
+  screws = cut hole(M3 tap printed, depth: 12) at [for i in 1..4: {x: xw, y: cols[i][1], z: zc + cols[i][2]}] along -x
+  soft   = chamfer windows.opening.edges 1.2
+}
+
+part tens material PLA color "#f4f1e8" {
+  star   = cylinder(d: 2 * star_r, h: 4.2) at {x: -18.4, y: 0, z: zc} along +x
+  drum   = add polygon([for i in 0..9: [cr * cos(162 + 36 * (i - tens_digit)), cr * sin(162 + 36 * (i - tens_digit))]], h: 11) at {x: -14.4, y: 0, z: zc} along +x
+  ratchet = add cylinder(d: 2 * Rt, h: 3.4) at {x: -3.6, y: 0, z: zc} along +x
+  teeth  = cut polygon([rt_root * cos(ea), rt_root * sin(ea)], [rt_root * cos(ea + 11), rt_root * sin(ea + 11)], [Rt * cos(ea + 33), Rt * sin(ea + 33)], [14 * cos(ea + 33), 14 * sin(ea + 33)], [14 * cos(ea), 14 * sin(ea)], h: 4) at {x: -3.4, y: 0, z: zc} along +x repeat 10 around star.side
+  clicks = cut polygon([0, -star_r + nd, 0.6], [2.9, -star_r - 0.75], [-2.9, -star_r - 0.75], h: 4) at {x: -18.4, y: 0, z: zc} along +x repeat 10 around star.side
+  bore   = cut cylinder(d: 6 + 2 * run, h: 40) at {x: -20, y: 0, z: zc} along +x
+  n0 = cut text("0", size: 8.5, depth: 0.6, bold: true) on drum.side(1)
+  n1 = cut text("1", size: 8.5, depth: 0.6, bold: true) on drum.side(2)
+}

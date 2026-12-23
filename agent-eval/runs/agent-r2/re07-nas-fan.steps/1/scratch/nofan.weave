@@ -1,0 +1,151 @@
+design pi5_ssd_case "Raspberry Pi 5 case: 2.5 inch SSD below, 40 mm fan in a screwed lid"
+
+param wall   = 2.8 in 2..4        // side walls
+param base_t = 2.4 in 2..4        // floor
+param ssd_h  = 7 in 5..9.5        // your drive's thickness (7 is usual, 9.5 fits)
+param pcb_t  = 1.6 in 1.2..1.8    // the Pi's board thickness: measure yours
+param sink_h = 10 in 5..10.5        // heatsink on the Pi's processor
+
+// the Pi's board is centred on x = 0, y = 0; its sockets face -y and +x
+let x0 = -55.8                    // inside faces of the walls
+let x1 = 46.2
+let y0 = -32
+let y1 = 52.8
+let cx = (x0 + x1)/2
+let cy = (y0 + y1)/2
+let in_w = x1 - x0
+let in_d = y1 - y0
+let ssd_z = base_t + 1.6          // drive on 1.6 mm pads
+let ssd_y = 10.3
+let ssd_x = x1 - 0.8 - 50         // SATA end near the +x wall
+let deck_z = ssd_z + 9.5 + 3      // tray underside
+let deck_t = 3
+let pi_z = deck_z + deck_t + 5    // board underside
+let pt = pi_z + pcb_t             // board top
+let top = pt + 26                 // lid underside
+let fx = -10                      // fan over the processor
+let fy = 1
+
+let lid_pts  = [{x: -53, y: -31.6}, {x: 42.6, y: -31.6}, {x: 42.6, y: 51}, {x: -53, y: 51}]
+let deck_pts = [{x: -45.5, y: -28.1}, {x: 32, y: -28.1}, {x: -44, y: 48.9}, {x: 32, y: 48.9}]
+let ssd_pts  = [{x: ssd_x + 36, y: ssd_y - 30.86}, {x: ssd_x + 36, y: ssd_y + 30.86}, {x: ssd_x - 40.6, y: ssd_y - 30.86}, {x: ssd_x - 40.6, y: ssd_y + 30.86}]
+let fan_pts  = [{x: fx - 16, y: fy - 16}, {x: fx + 16, y: fy - 16}, {x: fx + 16, y: fy + 16}, {x: fx - 16, y: fy + 16}]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part pi reference {
+  board = std.raspberry_pi_5(pcb_t: pcb_t) at {x: 0, y: 0, z: pi_z}
+  usbc  = add box(x: 9, y: 7.4, z: 3.2) on board.top at {x: -31.3, y: -25.5}
+  hdmi0 = add box(x: 6.6, y: 7.6, z: 3.4) on board.top at {x: -16.7, y: -25.5}
+  hdmi1 = add box(x: 6.6, y: 7.6, z: 3.4) on board.top at {x: -3.3, y: -25.5}
+  eth   = add box(x: 21.3, y: 16, z: 13.5) on board.top at {x: 34.85, y: -17.8}
+  usb3  = add box(x: 17.5, y: 13.2, z: 16) on board.top at {x: 36.75, y: 1.1}
+  usb2  = add box(x: 17.5, y: 13.2, z: 16) on board.top at {x: 36.75, y: 19}
+  power_in = cut port(8.34, 2.56) on usbc.side(-y)
+  hdmi0_in = cut port(6, 2.6) on hdmi0.side(-y)
+  hdmi1_in = cut port(6, 2.6) on hdmi1.side(-y)
+  eth_in   = cut port(11.8, 8) on eth.side(+x)
+  usb3_in  = cut port(12, 4.6) on usb3.side(+x) at {y: 1.1, z: pt + 4.2}
+  usb2_in  = cut port(12, 4.6) on usb2.side(+x) at {y: 19, z: pt + 4.2}
+}
+part chip reference material aluminium {    // the processor under its metal lid
+  body = box(17, 17, h: 2.4) at {x: fx, y: fy, z: pt}
+}
+part sink reference material aluminium {
+  slab = box(40, 40, h: sink_h) at {x: fx, y: fy, z: pt + 2.4}
+  fins = cut box(2.5, 42, h: sink_h) at row(9, 4.2) + {x: fx, y: fy, z: pt + 4.4}
+}
+part ssd reference {
+  drive = box(100, 69.85, h: ssd_h) at {x: ssd_x, y: ssd_y, z: ssd_z}
+  taps  = cut hole(M3 tap, depth: 3) on drive.bottom at ssd_pts
+  sata  = cut port(33, 4) on drive.side(+x)
+}
+
+part case {
+  body  = rounded_box(in_w + 2*wall, in_d + 2*wall, h: top, r: 5) at {x: cx, y: cy, z: 0}
+  room  = cut pocket(inset: wall, depth: top - base_t, r: 2.2) on body.top
+  pads  = add cylinder(d: 9, h: ssd_z - base_t) on room.floor at ssd_pts
+  ssd_s = cut hole(M3 countersunk) on body.bottom at ssd_pts through
+  boss  = add cylinder(d: 6.8, h: top - base_t) on room.floor at lid_pts
+  taps  = cut hole(M3 tap, depth: 14) on boss.top at lid_pts
+  post  = add cylinder(d: 6, h: deck_z - base_t) on room.floor at deck_pts
+  deck_s = cut hole(M2.5 tap, depth: 8) on post.top at deck_pts
+  // sockets
+  front_w = cut rounded_box(45, 9.4, depth: wall + 1, r: 4) on body.side(-y) at {x: -17.9, z: pt + 1.65}
+  eth_w   = cut rounded_box(17, 15.5, depth: wall + 1, r: 1) on body.side(+x) at {y: -17.8, z: pt + 6.9}
+  usb3_w  = cut rounded_box(15.5, 17.5, depth: wall + 1, r: 1) on body.side(+x) at {y: 1.1, z: pt + 8.1}
+  usb2_w  = cut rounded_box(15.5, 17.5, depth: wall + 1, r: 1) on body.side(+x) at {y: 19, z: pt + 8.1}
+  sata_w  = cut polygon([-28, 0], [28, 0], [28, 7], [22, 13], [-22, 13], [-28, 7], h: wall + 2) at {x: x1 - 1, y: ssd_y, z: base_t} along +x
+  // where the fan's air leaves: round the Pi, and round the drive
+  vent_b  = cut slot(3, 22) on body.side(+y) at row(14, 6) + {x: -5 - cx, z: pt + 9 - top/2} through wall
+  vent_l  = cut slot(3, 22) on body.side(-x) at row(10, 6) + {y: 9 - cy, z: pt + 9 - top/2} through wall
+  low_b   = cut slot(3, 9) on body.side(+y) at row(10, 6) + {x: -7 - cx, z: 9 - top/2} through wall
+  low_f   = cut slot(3, 9) on body.side(-y) at row(9, 6) + {x: -7 - cx, z: 9 - top/2} through wall
+  low_l   = cut slot(3, 9) on body.side(-x) at row(10, 6) + {y: 9 - cy, z: 9 - top/2} through wall
+  foot    = chamfer edges(body.bottom, body) 0.5
+}
+
+part tray {                       // carries the Pi over the drive
+  deck  = rounded_box(in_w - 0.8, in_d - 0.8, h: deck_t, r: 2) at {x: cx, y: cy, z: deck_z}
+  notch = cut hole(d: 7.8) on deck.top at lid_pts through
+  stand = add cylinder(d: 6, h: 5) on deck.top at pi.board.holes
+  pilot = cut hole(M2.5 tap, depth: 7) on stand.top at pi.board.holes
+  screws = cut hole(M2.5 clearance) on deck.top at deck_pts through
+  air   = cut slot(4, 36) on deck.top at row(7, 7) + {x: fx - cx, y: 0 - cy} through
+  air_b = cut slot(4, 13) on deck.top at row(12, 7) + {x: -6 - cx, y: 36 - cy} through
+}
+
+part lid print: flipped {
+  plate  = rounded_box(in_w + 2*wall, in_d + 2*wall, h: 3, r: 5) at {x: cx, y: cy, z: top}
+  g1     = cut tube(od: 37, id: 29, h: 3) on plate.top at {x: fx, y: fy} through
+  g2     = cut tube(od: 25, id: 17, h: 3) on plate.top at {x: fx, y: fy} through
+  bar_x  = add box(39, 2.4, h: 3) at {x: fx, y: fy, z: top}
+  bar_y  = add box(2.4, 39, h: 3) at {x: fx, y: fy, z: top}
+  screws = cut hole(M3 clearance) on plate.top at lid_pts through
+  fan_s  = cut hole(M3 clearance) on plate.top at fan_pts through
+  soft   = chamfer edges(plate.top, plate) 0.6
+}
+
+hardware M3x6 countersunk x4 at case.ssd_s "drive, from below"
+hardware M2.5x8 pan x4 at pi.board.holes "Pi to tray"
+hardware M2.5x8 pan x4 at tray.screws "tray to case"
+hardware M3x12 pan x4 at lid.screws "lid"
+hardware M3x16 pan x4 at lid.fan_s "fan"
+hardware M3 nut x4 "behind the fan"
+
+// worst case: the Pi flat out all day, the drive busy
+ambient 30 degC
+heat 6.5 W in chip
+heat 1.5 W in pi
+heat 2.5 W in ssd
+check temperature(chip) <= 70 degC      // it slows itself down from 80
+check temperature(pi) <= 75 degC
+check temperature(ssd) <= 60 degC
+check air_rise(case) <= 15 K
+check airflow(case) >= 4 m3/h
+check keeps_shape(case)
+check keeps_shape(tray)
+check keeps_shape(lid)
+
+// a plug or HAT pushed down on the Pi; something set on the lid
+fixed tray.screws
+fixed lid.screws
+load 40 N on tray.stand.top
+load 3 kg on lid.plate.top
+check safety_factor(tray) >= 2
+check safety_factor(lid) >= 2
+
+check plugs_in(pi.power_in)
+check plugs_in(pi.hdmi0_in)
+check plugs_in(pi.hdmi1_in)
+check plugs_in(pi.eth_in)
+check plugs_in(pi.usb3_in)
+check plugs_in(pi.usb2_in)
+check plugs_in(ssd.sata)
+check assembly_order()
+check min_wall(case) >= 1.6
+accept W0752 case "the socket and drive openings have to be this wide for the plugs; support in them pulls straight out"
+accept W0582 case.ssd_s "the thread is in the drive's metal frame, which takes 3 mm at most"
+check single_solid(case)
+check single_solid(tray)
+check single_solid(lid)

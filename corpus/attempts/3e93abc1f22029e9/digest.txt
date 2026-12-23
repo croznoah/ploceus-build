@@ -1,0 +1,64 @@
+camera_plate: Arca-Swiss style quick release plate, 38 mm dovetail, 70 long, sliding 1/4-20 camera screw, anti-twist lip at the back
+built in 2963 ms, 2 parts, 1 error, 1 warning; 1 of 7 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 plate_body.recess.top, W0753 plate_body (each with its fix under `problems` at the end)
+
+part camera (reference): 110 x 60 x 30 mm (x -55..55, y -30..30, z 10..40), 197,851 mm³, 8 faces
+  base    box 110x60x30 at …                 +198,000 mm³  [x -55..55, y -30..30, z 10..40]
+  thread  hole d5.2 on base.bottom at …        −148.7 mm³  [x -2.6..2.6, y 0.9..6.1, z 10..17]
+
+part plate_body (PETG): 38 x 70 x 16 mm (x -19..19, y -35..35, z 0..16), 21,818.8 mm³, 34 faces, keeps 2.6 ml of water standing after a rinse (10 mm deep), 1 hole or loop through
+  body    polygon 10 points h70 at … along -y     +23,316.3 mm³  [x -19..19, y -35..35, z 0..10]
+  lip     polygon 4 points h5 at … along -y        +1,120.7 mm³  [x -19..19, y 30..35, z 10..16]
+  recess  stroke 2 points w16 h5.5 at …            −1,897.8 mm³  [x -8..8, y -9..16, z 0..5.5]
+  screw   stroke 2 points w6.8 h11 at …              −720.3 mm³  [x -3.4..3.4, y -9..16, z 5.5..10]
+
+checks
+  skip  safety_factor(plate_body) >= 2  (it is not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends); and FEA did not run: FEA of `plate_body` did not finish within its budget (5 s: meshing failed: ran out of time recovering the surface in the volume mesh (23428 surface triangles still missing from the volume mesh, the first near (0.0, -9.0, 5.5))): the mesher was still fitting the facets of `plate_body.recess.opening`; give the edges there a larger radius, or a part with fewer small faces)  [C0303]
+  pass  single_solid(plate_body)  [C0101]
+  pass  min_wall(plate_body) >= 1.6  (min_wall(plate_body) is 4.5 mm, between `body.side(6)` and `recess.opening` near (0.8, 15.9, 7.8))  [C0201]
+  pass  width(plate_body) == 38  (width(plate_body) is 38 mm)  [C0204]
+  pass  depth(plate_body) == 70  (depth(plate_body) is 70 mm)  [C0205]
+  skip  depth(plate_body.screw) - 6.8 == 25  (`depth(…)` is a measure: a check compares one measure with a value, and they cannot be added, subtracted or used in a `let`)  [C0205]
+  FAIL  printable(plate_body)  (`plate_body` on its +y side needs 69 mm² of support: `recess.round(1)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x 0..5.7, y -9..-6.7, z 0..5.5]; `recess.round(4)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x -5.7..0, y -9..-6.7, z 0..5.5])  [C0108]
+note[N0201] hardware: 1x 1/4-20x0.375in inch button head screw at `plate_body.screw`: length not checked (`plate_body.screw` is not a round hole; cut it `hole(M6.35 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0202] bill of materials: make plate_body (27.7 g PETG, 21.8 cm³); buy 1/4-20x0.375in inch button head screw (camera screw); not made here (reference) camera
+note[N0110] gaps between parts: `camera` touches `plate_body` over x -19..19, y -30..30, z 10..16
+note[N0101] hollows open to the top with nothing modelled in them: `plate_body.recess` 16 x 25 x 5.5 mm. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit
+note[N0604] print: `plate_body` lies on its +y side (`print: +y`): 38 x 16 x 70 mm, 557.1 mm² on the bed; needs support under 2 faces (69 mm²): `recess.round(1)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x 0..5.7, y -9..-6.7, z 0..5.5]; `recess.round(4)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x -5.7..0, y -9..-6.7, z 0..5.5]; the load path from … [more: --detail N0604]
+note[N0602] material: `plate_body` PETG 27.7 g solid, about 11.7 g printed, 3.84 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `plate_body` case twist: not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends), so no fast answer; FEA runs when a check reads it (`check stress(plate_body) <= plate_body.material.yield / 2`); PETG printed on its +y side (`print: +y`); solid plastic (100% infill): sparse infill is weaker than this
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 2 supports
+    fixed plate_body.body.side(4) on `plate_body` (346.5 mm², 1 face, facing +x tilted 45° toward +z)
+    fixed plate_body.body.side(8) on `plate_body` (346.5 mm², 1 face, facing -x tilted 45° toward +z)
+  case twist: 1 load, 2 supports; the loads add up to 100 N toward +y
+    force 100 N over plate_body.lip.top (46.1 mm², 1 face) toward +y on `plate_body`
+    fixed plate_body.body.side(4) on `plate_body` (346.5 mm², 1 face, facing +x tilted 45° toward +z)
+    fixed plate_body.body.side(8) on `plate_body` (346.5 mm², 1 face, facing -x tilted 45° toward +z)
+
+problems
+error[E0641] `plate_body.recess.top`: `plate_body.recess` has no face `top`
+  --> design.weave:40:15
+   |  load 120 N on plate_body.recess.top toward +z within y -2..9
+   |                ^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: plate_body.recess.opening, plate_body.recess.round(1), plate_body.recess.round(2), plate_body.recess.round(3), plate_body.recess.round(4), plate_body.recess.side(1), plate_body.recess.side(3)
+warning[W0753] plate_body: `plate_body` lying on its +y side has round holes lying level that are too big to bridge: `recess.round(1)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x 0..5.7, y -9..-6.7, z 0..5.5]; `recess.round(4)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x -5.7..0, y -9..-6.7, z 0..5.5]
+  --> design.weave:27:6
+   |  part plate_body material PETG print: +y {
+   |       ^^^^^^^^^^
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+end: 1 error, 1 warning; 1 of 7 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] plate_body.recess.top; fix: its faces are: plate_body.recess.opening, plate_body.recess.round(1), plate_body.recess.round(2), plate_body.recess.round(3), plate_body.recess.round(4), plate_…; all of them, with fixes, under `problems` above
+camera_plate: Arca-Swiss style quick release plate, 38 mm dovetail, 70 long, sliding 1/4-20 camera screw, anti-twist lip at the back
+built in 2937 ms, 2 parts, 1 error, 1 warning; 1 of 7 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  printable(plate_body)  (`plate_body` on its +y side needs 69 mm² of support: `recess.round(1)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x 0..5.7, y -9..-6.7, z 0..5.5]; `recess.round(4)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x -5.7..0, y -9..-6.7, z 0..5.5])  [C0108]
+error[E0641] `plate_body.recess.top`: `plate_body.recess` has no face `top`
+  --> design.weave:40:15
+   |  load 120 N on plate_body.recess.top toward +z within y -2..9
+   |                ^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: plate_body.recess.opening, plate_body.recess.round(1), plate_body.recess.round(2), plate_body.recess.round(3), plate_body.recess.round(4), plate_body.recess.side(1), plate_body.recess.side(3)
+warning[W0753] plate_body: `plate_body` lying on its +y side has round holes lying level that are too big to bridge: `recess.round(1)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x 0..5.7, y -9..-6.7, z 0..5.5]; `recess.round(4)` a d16 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x -5.7..0, y -9..-6.7, z 0..5.5]
+wrote a.png (2 views, drawn on the CPU in 30 ms)
+wrote b.png (1 view, drawn on the CPU in 104 ms)

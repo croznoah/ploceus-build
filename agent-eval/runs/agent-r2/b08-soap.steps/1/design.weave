@@ -1,0 +1,33 @@
+design soap_dish "open-bottom shower soap dish: soap sits on rounded ribs, water falls straight through"
+param soap_l = 85 in 60..110
+param soap_w = 55 in 40..80
+param soap_h = 25 in 15..45
+param room = 6 in 4..10       // finger and air room around the bar
+param wall = 2.8 in 2..5
+param rib_t = 3.2 in 2.4..5
+param rib_h = 14 in 10..20    // soap underside above the shelf
+param lip = 9 in 5..15        // rim above the ribs
+let inner = size(soap_l + 2*room, soap_w + 2*room)
+let outer = size(inner.x + 2*wall, inner.y + 2*wall)
+let pitch = (inner.x - 25) / 6
+
+part soap reference {
+  bar = rounded_box(soap_l, soap_w, h: soap_h, r: 10) at {x: 0, y: 0, z: rib_h}
+}
+part dish material PETG color "#7fb8b0" {
+  rim  = rounded_box(outer, h: rib_h + lip, r: 15)
+  well = cut rounded_box(inner, h: rib_h + lip + 2, r: 15 - wall) at {x: 0, y: 0, z: -1}
+  ribs = add box(rib_t, inner.y + wall, h: rib_h) at row(7, pitch)
+  soft_ribs = fillet ribs.top.edges 1.2
+  // pointed tunnels, no supports: out through the long sides, and across under the ribs
+  out_y = cut polygon([-3.5, -1], [3.5, -1], [3.5, 3.5], [0, 7], [-3.5, 3.5], h: outer.y + 10) at row(6, pitch) along -y mirror y
+  out_x = cut polygon([-5, -1], [5, -1], [5, 3.5], [0, 8.5], [-5, 3.5], h: outer.x + 10) at {x: -outer.x/2 - 5, y: 0, z: 0} along +x
+  soft_rim = fillet rim.top.edges 1.2
+}
+fixed dish.rim.bottom
+load 100 N on dish.ribs.top
+check safety_factor(dish) >= 2
+check single_solid(dish)
+check min_wall(dish) >= 1.6
+check gap(dish, soap) <= 0.05
+check fits_bed(dish, bed: size(220, 220, 250))

@@ -29,6 +29,8 @@ pub enum Extra {
     /// `row(4, 20, from: posts.top + 3.5)`: a row whose first point lies `offset` out of a
     /// face's plane, running on away from it.
     RowFrom { n: usize, pitch: f64, face: Value, offset: f64, across: Vec<f64> },
+    /// `row(4, 20, along: y)`: a row running that way (part coordinates) across the face it is on.
+    RowAlong { n: usize, pitch: f64, dir: Vec3 },
     /// `grid(3, 2, 10, 10) + {x: 5}`, `grid(…, center: {x: 10})`: points moved by `by` (part
     /// coordinates), after their middle is put at the coordinates in `centre`.
     Moved { points: Value, by: Vec3, centre: Vec<(String, f64)> },
@@ -43,6 +45,7 @@ impl Extra {
             Extra::FaceOffset { face, offset } => format!("an offset of {} mm from {}", trim(*offset), face.describe()),
             Extra::RowFrom { n, across, .. } if across.len() > 1 => format!("a grid of {} points measured from a face", n * across.len()),
             Extra::RowFrom { n, .. } => format!("a row of {n} points measured from a face"),
+            Extra::RowAlong { n, .. } => format!("a row of {n} points"),
             Extra::Moved { points, .. } => format!("{} moved", points.describe()),
             Extra::Law(l) => format!("a size law ({}..{} along {})", trim(l.lo), trim(l.hi), l.dir_name),
         }
@@ -315,7 +318,7 @@ pub struct Gusset {
 pub fn print_up(part: &str) -> (Vec3, String) {
     // `print: auto` is picked after the build: the holes are shaped lying as modelled, and
     // the printing check says if the side it picks turns them (W0758).
-    let side = match crate::printer::current().side_of(part) {
+    let side = match crate::printer::current().side_while_built(part) {
         "auto" => "-z".to_string(),
         s => s.to_string(),
     };

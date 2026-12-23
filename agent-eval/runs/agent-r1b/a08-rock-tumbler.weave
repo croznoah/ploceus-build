@@ -1,0 +1,168 @@
+design rock_tumbler "Rock tumbler: NEMA 17, GT2 belt, two rollers, 90 mm jar"
+// The belt runs round the motor pulley and both roller pulleys, so both rollers turn the same way.
+// Jar speed / motor speed = (motor teeth / roller teeth) * (roller diameter / jar diameter) = 1/3.
+
+param jar_d    = 90 in 80..100
+param jar_l    = 120 in 100..140
+param roller_d = 30 in 26..32      // over the rubber rings: what the jar runs on
+param spread   = 60 in 58..66      // between the roller axes
+param drop     = 40 in 38..46      // motor axis below the roller axes
+param roller_z = 69 in 66..80      // height of the roller axes
+param base_w   = 116 in 110..140
+param base_t   = 5 in 4..8
+param lip      = 2.4 in 2..3       // wall left behind each bearing
+param standoff = 3 in 2..4         // spacer: carries the belt clear of the motor screws
+
+let rod_d  = 5
+let wall   = 5 + lip                          // 625 bearing is 5 wide
+let xi     = jar_l / 2 + 3                    // inner faces of the end walls
+let xo     = xi + wall
+let sy     = spread / 2
+let motor_z = roller_z - drop
+let reach  = jar_d / 2 + roller_d / 2
+let jar_z  = roller_z + sqrt(reach * reach - sy * sy)
+let xp     = xo + standoff                    // inner end of the pulleys
+let ring_x = jar_l / 2 - 25
+let ring_floor = roller_d - 6
+let core_d = roller_d - 3
+let roller_l = 2 * xi - 6
+let speed  = roller_d / jar_d                 // jar turns per motor turn (equal pulleys)
+
+// belt loop: triangle of the three axes, offset by r
+let side = sqrt(sy * sy + drop * drop)
+let bs = sy / side
+let bc = drop / side
+let ri = 6.12
+let ro = 7.5
+
+part frame material ASA color "#2f4858" {
+  base   = rounded_box(2 * xo, base_w, h: base_t, r: 3)
+  walls  = add polygon([-base_w/2 + 3, 0], [base_w/2 - 3, 0], [base_w/2 - 3, roller_z + 4, 10], [14, jar_z + 12, 12], [-14, jar_z + 12, 12], [-base_w/2 + 3, roller_z + 4, 10], h: wall) at [{x: -xo, y: 0, z: 0}, {x: xi, y: 0, z: 0}] along +x
+  rails  = add polygon([-xi - 1, 0], [xi + 1, 0], [xi + 1, 60], [xi - 5, 60], [xi - 34, 20, 8], [-xi + 34, 20, 8], [-xi + 5, 60], [-xi - 1, 60], h: 5) at [{x: 0, y: -base_w/2 + 9, z: 0}, {x: 0, y: base_w/2 - 4, z: 0}] along -y   // sills and buttresses
+  nubs_l = add cone(16, 10, h: 2) at {x: -xi, y: 0, z: jar_z} along +x
+  nubs_r = add cone(16, 10, h: 2) at {x: xi, y: 0, z: jar_z} along -x
+  seat_l = cut cylinder(d: 16.1, h: 5) at [{x: -xo, y: -sy, z: roller_z}, {x: -xo, y: sy, z: roller_z}] along +x
+  seat_r = cut cylinder(d: 16.1, h: 5) at [{x: xo, y: -sy, z: roller_z}, {x: xo, y: sy, z: roller_z}] along -x
+  bores  = cut cylinder(d: 10, h: 2 * xo + 2) at [{x: -xo - 1, y: -sy, z: roller_z}, {x: -xo - 1, y: sy, z: roller_z}] along +x
+  roof_l = cut polygon([-6.2, 4], [6.2, 4], [6.2, 5.6], [2.8, 9], [-2.8, 9], [-6.2, 5.6], h: 5) at [{x: -xo, y: -sy, z: roller_z}, {x: -xo, y: sy, z: roller_z}] along +x    // lets the bearing seats print without support
+  roof_r = cut polygon([-6.2, 4], [6.2, 4], [6.2, 5.6], [2.8, 9], [-2.8, 9], [-6.2, 5.6], h: 5) at [{x: xi + lip, y: -sy, z: roller_z}, {x: xi + lip, y: sy, z: roller_z}] along +x
+  pilot  = cut polygon([-4.6, -13.3], [4.6, -13.3], [11.3, -6.6], [11.3, 6.6], [4.6, 13.3], [-4.6, 13.3], [-11.3, 6.6], [-11.3, -6.6], h: wall + 2) at {x: -xo - 1, y: 0, z: motor_z} along +x
+  slots  = cut box(x: wall + 2, y: 3.4, z: 7.4) at [{x: -xo + wall/2, y: -15.5, z: motor_z - 19.2}, {x: -xo + wall/2, y: 15.5, z: motor_z - 19.2}, {x: -xo + wall/2, y: -15.5, z: motor_z + 11.8}, {x: -xo + wall/2, y: 15.5, z: motor_z + 11.8}]
+  cable  = cut box(14, 8, h: 20) at {x: 0, y: base_w/2 - 6.5, z: base_t}
+  feet   = cut cylinder(d: 8.4, h: 0.8) on base.bottom at corners(2 * xo - 24, base_w - 24)
+}
+
+part motor reference color "#3a3a3d" { m = std.nema17() at {x: -xi, y: 0, z: motor_z} along +x }
+
+part motor_pulley reference color "#c9ccd1" { p = std.gt2_pulley("20T-6-B5") at {x: -xp - 16, y: 0, z: motor_z} along +x }
+
+part bearing_a1 reference color "#b8bcc2" { b = std.ball_bearing("625") at {x: -xo, y: -sy, z: roller_z} along +x }
+part bearing_a2 reference color "#b8bcc2" { b = std.ball_bearing("625") at {x: xi + lip, y: -sy, z: roller_z} along +x }
+part collar_a reference color "#8f949b" { c = std.shaft_collar_din705("5") at {x: xo, y: -sy, z: roller_z} along +x }
+part bearing_b1 reference color "#b8bcc2" { b = std.ball_bearing("625") at {x: -xo, y: sy, z: roller_z} along +x }
+part bearing_b2 reference color "#b8bcc2" { b = std.ball_bearing("625") at {x: xi + lip, y: sy, z: roller_z} along +x }
+part collar_b reference color "#8f949b" { c = std.shaft_collar_din705("5") at {x: xo, y: sy, z: roller_z} along +x }
+part shaft_a reference color "#d5d8dc" { rod = cylinder(d: rod_d, h: xp + 16 + xo + 7) at {x: -xp - 16, y: -sy, z: roller_z} along +x }
+part shaft_b reference color "#d5d8dc" { rod = cylinder(d: rod_d, h: xp + 16 + xo + 7) at {x: -xp - 16, y: sy, z: roller_z} along +x }
+part pulley_a reference color "#c9ccd1" { p = std.gt2_pulley("20T-6-B5") at {x: -xp - 16, y: -sy, z: roller_z} along +x }
+part pulley_b reference color "#c9ccd1" { p = std.gt2_pulley("20T-6-B5") at {x: -xp - 16, y: sy, z: roller_z} along +x }
+
+part belt reference color "#1b1b1d" {
+  loop  = polygon([-(sy + ro*(1+bs)/bc), drop + ro, ro], [sy + ro*(1+bs)/bc, drop + ro, ro], [0, -ro/bs, ro], h: 6) at {x: -xp - 1.5, y: 0, z: motor_z} along -x
+  inner = cut polygon([-(sy + ri*(1+bs)/bc), drop + ri, ri], [sy + ri*(1+bs)/bc, drop + ri, ri], [0, -ri/bs, ri], h: 8) at {x: -xp - 0.5, y: 0, z: motor_z} along -x
+}
+
+part spacer_a material PETG color "#e08a2e" print: -x {       // between the bearing's inner ring and the pulley
+  ring = cylinder(d: 8, h: standoff) at {x: -xp, y: -sy, z: roller_z} along +x
+  bore = cut cylinder(d: rod_d + 0.2, h: standoff + 2) at {x: -xp - 1, y: -sy, z: roller_z} along +x
+  foot = chamfer edges(ring.bottom, bore) 0.4
+}
+part roller_a material PETG color "#e08a2e" print: -x {
+  core    = cylinder(d: core_d, h: roller_l) at {x: -roller_l/2, y: -sy, z: roller_z} along +x
+  grooves = cut revolve(polygon([ring_floor/2, 0], [ring_floor/2 + 3, 0], [ring_floor/2 + 3, 6.2], [ring_floor/2, 3.2])) at [{x: -ring_x - 1.6, y: -sy, z: roller_z}, {x: ring_x - 1.6, y: -sy, z: roller_z}] along +x
+  bore    = cut cylinder(d: rod_d + 0.2, h: roller_l + 2) at {x: -roller_l/2 - 1, y: -sy, z: roller_z} along +x
+  grubs   = cut hole(M3 tap, depth: core_d/2) at [{x: -ring_x - 15, y: -sy, z: roller_z + core_d/2}, {x: ring_x + 15, y: -sy, z: roller_z + core_d/2}] along -z
+  ends    = chamfer edges(core.top) 0.8
+  foot    = chamfer edges(core.bottom, bore) 0.4
+}
+part rings_a reference color "#151515" {            // O-rings, stretched into the grooves
+  r1 = tube(od: roller_d, id: ring_floor, h: 3) at {x: -ring_x - 1.5, y: -sy, z: roller_z} along +x
+  r2 = add tube(od: roller_d, id: ring_floor, h: 3) at {x: ring_x - 1.5, y: -sy, z: roller_z} along +x
+}
+
+part spacer_b material PETG color "#e08a2e" print: -x {       // between the bearing's inner ring and the pulley
+  ring = cylinder(d: 8, h: standoff) at {x: -xp, y: sy, z: roller_z} along +x
+  bore = cut cylinder(d: rod_d + 0.2, h: standoff + 2) at {x: -xp - 1, y: sy, z: roller_z} along +x
+  foot = chamfer edges(ring.bottom, bore) 0.4
+}
+part roller_b material PETG color "#e08a2e" print: -x {
+  core    = cylinder(d: core_d, h: roller_l) at {x: -roller_l/2, y: sy, z: roller_z} along +x
+  grooves = cut revolve(polygon([ring_floor/2, 0], [ring_floor/2 + 3, 0], [ring_floor/2 + 3, 6.2], [ring_floor/2, 3.2])) at [{x: -ring_x - 1.6, y: sy, z: roller_z}, {x: ring_x - 1.6, y: sy, z: roller_z}] along +x
+  bore    = cut cylinder(d: rod_d + 0.2, h: roller_l + 2) at {x: -roller_l/2 - 1, y: sy, z: roller_z} along +x
+  grubs   = cut hole(M3 tap, depth: core_d/2) at [{x: -ring_x - 15, y: sy, z: roller_z + core_d/2}, {x: ring_x + 15, y: sy, z: roller_z + core_d/2}] along -z
+  ends    = chamfer edges(core.top) 0.8
+  foot    = chamfer edges(core.bottom, bore) 0.4
+}
+part rings_b reference color "#151515" {            // O-rings, stretched into the grooves
+  r1 = tube(od: roller_d, id: ring_floor, h: 3) at {x: -ring_x - 1.5, y: sy, z: roller_z} along +x
+  r2 = add tube(od: roller_d, id: ring_floor, h: 3) at {x: ring_x - 1.5, y: sy, z: roller_z} along +x
+}
+
+part jar reference color "#7fb7c9" {                  // your jar, about 1.5 kg loaded
+  body  = cylinder(d: jar_d, h: jar_l - 16) at {x: -jar_l/2, y: 0, z: jar_z} along +x
+  lid   = add cylinder(d: jar_d - 6, h: 16) at {x: jar_l/2 - 16, y: 0, z: jar_z} along +x
+  mark  = cut box(x: 60, y: 9, z: 3) at {x: -8, y: 0, z: jar_z + jar_d/2 - 1.5}     // a stripe, to see it turn
+  mark2 = cut box(x: 2, y: 9, z: 26) at {x: jar_l/2, y: 0, z: jar_z + 12}
+}
+
+assembly {
+  motor_pulley hinge +x at {y: 0, z: motor_z} continuous "motor"
+  pulley_a hinge +x at {y: -sy, z: roller_z} belt motor_pulley
+  pulley_b hinge +x at {y: sy, z: roller_z} belt motor_pulley
+  shaft_a with pulley_a
+  shaft_b with pulley_b
+  roller_a with pulley_a
+  roller_b with pulley_b
+  rings_a with pulley_a
+  rings_b with pulley_b
+  spacer_a with pulley_a
+  spacer_b with pulley_b
+  collar_a with pulley_a
+  collar_b with pulley_b
+  jar hinge +x at {y: 0, z: jar_z} follows motor_pulley ratio -speed
+}
+
+hardware M3x12 button head screw x4 at frame.slots "motor, with M3 washers"
+hardware M3 washer x4
+hardware M3x8 set screw x2 at roller_a.grubs
+hardware M3x8 set screw x2 at roller_b.grubs
+hardware 23x3 o ring x4 "roller tyres"
+hardware SJ5302 rubber foot x4 at frame.feet
+hardware "GT2 closed belt, 200 mm loop (100 teeth), 6 mm wide" x1
+
+// Someone leans on the frame, and a full jar (3 kg allowed for) sits on the bearings
+fixed frame.base.bottom
+load 30 N on frame.seat_l toward -z
+load 30 N on frame.seat_r toward -z
+loadcase shove { load 50 N on frame.nubs_r toward +x }
+check safety_factor(frame, fine: true) >= 2
+
+heat 5 W in motor
+ambient 30 degC
+check keeps_shape(frame)
+
+check single_solid(frame, roller_a, roller_b, spacer_a, spacer_b)
+check min_wall(frame, roller_a) >= 1.2
+check gap(jar, frame) >= 0.8
+check gap(jar, motor) >= 3
+check gap(roller_a, motor) >= 3
+check gap(rings_a, frame) >= 2
+check fits_bed(frame, bed: size(220, 220, 250))
+require abs(speed - 1/3) <= 0.05
+require abs(2 * side + spread + 40 - 200) <= 3       // the 200 mm belt, within the motor slots
+
+accept W0731 roller_a.grubs "the set screw has to reach the shaft through the bore wall"
+accept W0731 roller_b.grubs "the set screw has to reach the shaft through the bore wall"
+accept W0577 rings_a "rubber O-rings stretch over the roller"
+accept W0577 rings_b "rubber O-rings stretch over the roller"
+check deflection(frame, fine: true) <= 3 mm

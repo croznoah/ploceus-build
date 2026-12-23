@@ -1,0 +1,133 @@
+assembly {
+  pinion hinge +z at {x: 0, y: 0, z: 0} continuous             // turns round and round: a wheel, a shaft, a crank
+  wheel gear pinion            // axis and ratio from the gears' teeth (-20/40); warns if the centres or phase are off
+  hand  gear wheel.small       // a compound gear: which of its gears (left out: the pair that meshes)
+  bar   gear pinion            // a `rack`: slides along its teeth, pi * module * teeth mm a turn
+  table gear screw             // worm and wheel, bevel pair, pinion in a `ring_gear`: the same line
+  big belt drive               // pulleys: ratio of their radii, same way round
+  lifter cam shaft             // slides away from the shaft, lifted by the cam's outline (a roller: `roller 6`)
+  tray slide +x range [0, 60] follows knob ratio 0.5           // anything else: 0.5 mm a degree of the knob
+  nut screw +z at {x: 0, y: 0, z: 0} lead 1.5 range [0, 720]   // turns and advances 1.5 mm a turn (or the thread's pitch)
+  arm ball at {x: 0, y: 0, z: 20} range [0, 40]                // tilts up to 40 degrees every way
+}
+```
+
+- `continuous` (hinges only) has no stops; a hinge with no `range`, or `range [0, 360]`, is the same. The app gives it a play button and a speed. Give a `range` to what stops, and more than a turn to what turns a few times (`range [0, 1080]`). The motion check looks at up to three turns of what is `continuous`: behind a 36:1 worm that is 30° of the table, and the `motion:` note says so, with the `range` that checks the table's whole turn. Build once with that range, then put `continuous` back.
+- A driven part can have stops of its own: `bar gear pinion range [-10, 40]`. They limit what drives it: a `continuous` pinion then only goes as far as the rack does, and a written range that asks for more is W0721 with the range that fits.
+- Do not give each part of a train its own hinge and range: a second free joint is a second thing to move by hand, and nothing keeps the two in step. A driven part's line may still say its axis: `wheel hinge +z at {x: 30} gear pinion`.
+- A part fixed to a turning one (a wheel on its axle, a crank on a gear) is `with` it, also through another: `crank with shaft`, `knob with crank`. Name whichever part has the teeth, `on` or `gear`: with `wheel with shaft`, `pinion gear wheel` follows the shaft.
+turtle: Sea turtle paperweight, 110 mm long, filled with 100 g of steel shot through a screw plug underneath
+built in 5150 ms, 2 parts, 5 errors, 3 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 turtle.fore_r, E0520 turtle.hind_r, E0904 turtle.tail_r, E0598 turtle.heart, E0904 turtle.nape, W0599 turtle.tail and 2 more (each with its fix under `problems` at the end)
+
+part turtle (PLA): 109.354 x 102.696 x 35.87 mm (x -54.354..55, y -51.348..51.348, z 0..35.87), 72,962.4 mm³, 123 faces
+  fore_r  fillet                                            FAILED (see problems)
+  hind_r  fillet                                            FAILED (see problems)
+  tail_r  fillet                                            not built yet (see problems)
+  nape    blend                                             not built yet (see problems)
+  (21 more features built; --detail turtle lists them)
+
+part plug (PLA): 26.2 x 26.2 x 8.6 mm (x -13.1..13.1, y -13.1..13.1, z 0.4..9), 2,677.1 mm³, 16 faces
+  (3 more features built; --detail plug lists them)
+
+checks
+  pass  single_solid(turtle)  [C0101]
+  pass  single_solid(plug)  [C0101]
+  pass  width(turtle) >= 109  (width(turtle) is 109.354 mm)  [C0204]
+  pass  width(turtle) <= 111  (width(turtle) is 109.354 mm)  [C0204]
+  pass  volume(turtle.cavity) >= 25 ml  (volume(turtle.cavity) is 29257 mm³ (29.3 ml))  [C0203]
+  FAIL  min_wall(turtle) >= 1.6  (min_wall(turtle) is 1.066 mm, between `heart.side` and `cavity.top` near (-10.9, 5.8, 32.5))  [C0201]
+  pass  fits_bed(turtle, bed: size(220, 220, 250))  [C0102]
+note[N0311] mechanism: driven by `plug` from 0° to 1440°; `plug` advances 8 mm along -z over that (2 mm a turn)
+note[N0300] motion: `plug` screw about -z through (0, 0, 0), 0..1440° at 2 mm a turn (8 mm along): moves freely, hits nothing; checked over 4 turns of `plug`
+note[N0112] outline: `turtle` front fills 92% of its hull, 3.07 wide per tall, 2 notches (top-right 3% of the hull, 21% deep; bottom-left 3% of the hull, 15% … [more: --detail N0112]
+note[N0112] outline: `plug` front fills 90% of its hull, 3.00 wide per tall, 2 notches (left 5% of the hull, 14% deep; right 4% of the hull, 14% deep), 0 … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `turtle.fore` (2 copies) within x -54.3..31.2, y -51.3..51.3; `turtle.hind` (2 copies) within x -51..-22.9, y … [more: --detail N0102]
+note[N0202] bill of materials: make turtle (90.5 g PLA, 73 cm³), plug (3.3 g PLA, 2.7 cm³)
+note[N0110] gaps between parts: `turtle` touches `plug` over x -13.1..13.1, y -13.1..13.1, z 0.4..3.5
+note[N0101] hollows open to the top with nothing modelled in them: `turtle.rung_e` 1.6 x 8.1 x 16.7 to 1.6 x 8.1 x 20.1 mm x2, `turtle.ray_f` 4.5 x 13.4 x 20.7 … [more: --detail N0101]
+note[N0604] print: `turtle` lies on its -z side (`print: -z`): 109.3 x 102.7 x 35.9 mm, 4238.5 mm² on the bed; needs support under 5 faces (502.8 mm²): … [more: --detail N0604]
+note[N0604] print: `plug` lies on its -z side (`print: -z`): 26.2 x 26.2 x 8.6 mm, 485.9 mm² on the bed; needs no support; bridges `coin.floor` 2.6 mm (within the 20 mm it spans)
+note[N0602] material: `turtle` PLA 90.5 g solid, about 35.4 g printed, 11.88 m of filament; `plug` PLA 3.3 g solid, about 2 g printed, 0.66 m of filament; in … [more: --detail N0602]
+
+problems
+error[E0520] turtle.fore_r: a fillet of 3 mm does not fit on the edge between fore.top[1] and fore.side[1]: no ball fits near (-4.91, 50.20, 7.50)
+  --> design.weave:20:3
+   |  fore_r = fillet fore.top.edges 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 3
+error[E0520] turtle.hind_r: a fillet of 2.6 mm does not fit on the edge between hind.top[1] and hind.side[1]: the blend surface needs too many cross-sections
+  --> design.weave:22:3
+   |  hind_r = fillet hind.top.edges 2.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 2.6
+error[E0904] turtle.tail_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-24.73, 5.83, 6.00), where hind.side[1] and tail.side meet
+  --> design.weave:24:19
+   |  tail_r = fillet tail.top.edges 1.5
+   |                  ^^^^^^^^^^^^^^
+   = fix: that corner is where `hind` and `tail` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): hind.side[1] (spline), tail.side (spline); at (-24.732, 5.826, 6)
+error[E0598] turtle.heart: `turtle` is not a valid solid after `heart` (faces pass through each other): faces rungs.side(-x)[2] and heart.side pass through each other near (-9.8, -1.92, 34.24) (by 0.05 mm)
+  --> design.weave:43:3
+   |  heart = add loft(
+   |  ^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `heart` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+error[E0904] turtle.nape: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (33.31, 8.43, 10.92), where rim.side and neck.side meet
+  --> design.weave:62:17
+   |  nape  = blend head to neck 4
+   |                ^^^^^^^^^^^^
+   = fix: that corner is where `rim` and `neck` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): rim.side (spline), neck.side (spline); at (33.311, 8.425, 10.916)
+warning[W0599] the design is a figure (`turtle.tail`, `turtle.belly`, `turtle.eyes`, `turtle.smile`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:23:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0526] turtle.plates: `plates` stops 2.5 mm short of `fore` near (17.9, 16.8, 8.8) without touching it
+  --> design.weave:27:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0755] plug: the sharp bottom edge of `plug` on the bed (`head.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `turtle` is 0 mm beside it at (5.9, 11.7, 0.4): the flare closes the gap there, so the fit binds (`head.bottom` faces -z)
+  --> design.weave:74:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(head.bottom, head) 0.4` (not tried in time, so build it to check) as the part's last line
+summarised: the full digest is 12974 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 5 errors, 3 warnings; 1 of 7 checks FAILED; first error[E0520] turtle.fore_r; fix: use a smaller fillet; all of them, with fixes, under `problems` above
+turtle: Sea turtle paperweight, 110 mm long, filled with 100 g of steel shot through a screw plug underneath
+built in 4727 ms, 2 parts, 5 errors, 3 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(turtle) >= 1.6  (min_wall(turtle) is 1.066 mm, between `heart.side` and `cavity.top` near (-10.9, 5.8, 32.5))  [C0201]
+error[E0520] turtle.fore_r: a fillet of 3 mm does not fit on the edge between fore.top[1] and fore.side[1]: no ball fits near (-4.91, 50.20, 7.50)
+  --> design.weave:20:3
+   |  fore_r = fillet fore.top.edges 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 3
+error[E0520] turtle.hind_r: a fillet of 2.6 mm does not fit on the edge between hind.top[1] and hind.side[1]: the blend surface needs too many cross-sections
+  --> design.weave:22:3
+   |  hind_r = fillet hind.top.edges 2.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 2.6
+error[E0904] turtle.tail_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-24.73, 5.83, 6.00), where hind.side[1] and tail.side meet
+  --> design.weave:24:19
+   |  tail_r = fillet tail.top.edges 1.5
+   |                  ^^^^^^^^^^^^^^
+   = fix: that corner is where `hind` and `tail` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): hind.side[1] (spline), tail.side (spline); at (-24.732, 5.826, 6)
+error[E0598] turtle.heart: `turtle` is not a valid solid after `heart` (faces pass through each other): faces rungs.side(-x)[2] and heart.side pass through each other near (-9.8, -1.92, 34.24) (by 0.05 mm)
+  --> design.weave:43:3
+   |  heart = add loft(
+   |  ^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `heart` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+error[E0904] turtle.nape: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (33.31, 8.43, 10.92), where rim.side and neck.side meet
+  --> design.weave:62:17
+   |  nape  = blend head to neck 4
+   |                ^^^^^^^^^^^^
+   = fix: that corner is where `rim` and `neck` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): rim.side (spline), neck.side (spline); at (33.311, 8.425, 10.916)
+warning[W0599] the design is a figure (`turtle.tail`, `turtle.belly`, `turtle.eyes`, `turtle.smile`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0526] turtle.plates: `plates` stops 2.5 mm short of `fore` near (17.9, 16.8, 8.8) without touching it
+warning[W0755] plug: the sharp bottom edge of `plug` on the bed (`head.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `turtle` is 0 mm beside it at (5.9, 11.7, 0.4): the flare closes the gap there, so the fit binds (`head.bottom` faces -z)
+Form (advisory) turtle: 73.0 cm³ solid, 18.1% of axis-aligned box, volume centroid 30% up, largest planar face 4065 mm². Approx. silhouette fill front/right/top 71/56/51%. Outline (the silhouette's shape): front fills 93% of its hull, 3.06 wide per tall, 2 notches (top-right 3% of the hull, 23% deep; bottom-left 3% of the hull, 15% deep), 0 holes; right fills 83% of its hull, 2.89 wide per tall, 2 notches (left 8% of the hull, 29% deep; right 8% of the hull, 29% deep), 0 holes; top fills 70% of its hull, 1.06 wide per tall, 6 notches (bottom 10% of the hull, 29% deep; top 10% of the hull, 29% deep; top-right 3% of the hull, 21% deep; bottom-right 3% of the hull, 19% deep; …), 0 holes.
+Form (advisory) plug: 2.7 cm³ solid, 45.3% of axis-aligned box, volume centroid 45% up, largest planar face 489 mm². Approx. silhouette fill front/right/top 77/77/78%. Outline (the silhouette's shape): front fills 90% of its hull, 3.02 wide per tall, 2 notches (left 6% of the hull, 15% deep; right 4% of the hull, 15% deep), 0 holes; right fills 91% of its hull, 3.02 wide per tall, 2 notches (right 5% of the hull, 15% deep; left 4% of the hull, 15% deep), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (4 views, drawn on the CPU in 234 ms)

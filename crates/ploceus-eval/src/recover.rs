@@ -124,6 +124,20 @@ pub(crate) fn downstream_line(m: &Model, d: &Diag) -> String {
     format!("   = downstream: {}; everything else was built, so fixing this line is the whole fix for them\n", what.join("; "))
 }
 
+/// The line under a problem that may only be there because a feature before it failed: a screw
+/// "7 mm too long" where the hole it goes into was not cut.
+pub(crate) fn upstream_line(m: &Model, d: &Diag) -> String {
+    let own = d.path.as_deref().unwrap_or("");
+    let failed = chains(m).into_iter().map(|c| c.failed).find(|f| {
+        let Some((part, _)) = f.split_once('.') else { return false };
+        let names = own == part || own.strip_prefix(part).is_some_and(|r| r.starts_with('.')) || d.message.contains(&format!("`{part}`")) || d.message.contains(&format!("`{part}."));
+        // (An error is its own cause unless it stands after the failure in the same part.)
+        let after = m.diags.iter().any(|x| x.severity == Severity::Error && x.path.as_deref() == Some(f) && (d.severity == Severity::Warning || x.span.start < d.span.start));
+        *f != own && names && after
+    });
+    failed.map_or(String::new(), |f| format!("   = may only come from `{f}` failing: fix that first, then look at this again\n"))
+}
+
 /// One difference between the last version that built and this one.
 #[derive(Clone, Debug)]
 enum Change {

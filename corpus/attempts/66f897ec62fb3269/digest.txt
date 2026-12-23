@@ -1,0 +1,82 @@
+problems: E0520 dock.ends, W0521 back.holes, W0755 ring, W0600 cap.num5, W0600 cap.num20, W0600 cap.num40 and 1 more (each with its fix under `problems` at the end)
+untested: nothing is modelled in `back.window` 40 x 3 x 40 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+  (4 more features built; --detail back lists them)
+
+  (6 features built; --detail body lists them)
+
+  (9 more features built; --detail ring lists them)
+
+  (13 more features built; --detail cap lists them)
+
+
+
+
+
+
+
+
+
+  ends  chamfer                               FAILED (see problems)
+  (2 more features built; --detail dock lists them)
+
+checks
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(ring)  [C0101]
+  pass  single_solid(cap)  [C0101]
+  pass  single_solid(blade1)  [C0101]
+  pass  min_wall(ring) >= 1.2  (min_wall(ring) is 1.2 mm, between `flange.top` and `slots.floor[1]` near (31.3, -11.6, 64.8))  [C0201]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 2.4 mm, between `bay.side` and `holes.bore[1]` near (39.5, -3.8, 68.3))  [C0201]
+  pass  gap(ring, cap) >= 0.15  (gap(ring, cap) is 0.2 mm)  [C0202]
+  pass  gap(blade1, blade2) >= 0.2  (gap(blade1, blade2) is 0.24 mm)  [C0202]
+  pass  gap(blade1, blade2, pose: "ring=max") >= 0.2  (gap is 0.24 mm at the closest, near (-5.4, -3.8, 75.3), posed ring=42.46, blade1=19.27, blade2=19.27, blade3=19.27, blade4=19.27, blade5=19.27, blade6=19.27, blade7=19.27, blade8=19.27 [tier: joints posed, closed loops solved])  [C0202]
+  pass  gap(blade1, body, pose: "ring=max") >= 0.1  (gap is 0.15 mm at the closest, near (15.4, -5.4, 72.4), posed ring=42.46, blade1=19.27, blade2=19.27, blade3=19.27, blade4=19.27, blade5=19.27, blade6=19.27, blade7=19.27, blade8=19.27 [tier: joints posed, closed loops solved])  [C0202]
+  pass  assembly_order()  (1. start with `dock`; 2. `ring` with `back`, `blade1`, `blade2`, `blade3`, `blade4`, `blade5`, `blade6`, `blade7`, `blade8`, `body`, `cap` on it, as one piece: in from +z; put together before that: (start with `ring`, then `cap`: in from -y (14.2 mm along +y), then `body`: in from +z (set straight on), then `blade3`: in from +y (7.4 mm along -y), then `blade2`: in from +y (7.4 mm along -y), then `blade4`: in from +y (7.4 mm along -y), then `blade8`: in from +y (7.4 mm along -y), then `blade1`: in from +y (7.4 mm along -y), then `blade6`: in from +y (7.4 mm along -y), then `blade7`: in from +y (7.4 mm along -y), then `blade5`: in from +y (7.4 mm along -y), then `back`: in from +z (set straight on), then 4 x M3 through `back.holes` into `cap` (driver from +y, clear for 80 mm)) (106 ms))  [C0111]
+note[N0311] mechanism: driven by `ring` from 0° to 42.46°; `blade1` ranges 0 mm to 19.27 mm; `blade2` ranges 0 mm to 19.27 mm; `blade3` ranges 0 mm to 19.27 mm; `blade4` ranges 0 mm to 19.27 mm; `blade5` ranges 0 mm to 19.27 mm; `blade6` ranges 0 mm to 19.27 mm; `blade7` ranges 0 mm to 19.27 mm; `blade8` ranges 0 mm to 19.27 mm; `blade1` follows it at 0.454 times its motion (the same way round); `blade2` follows it at 0.454 times its motion (the same way round); `blade3` follows it at 0.454 times its motion (the same way round); `blade4` follows it at 0.454 times its motion (the same way round); `blade5` follows it at 0.454 times its motion (the same way round); `blade6` follows it at 0.454 times its motion (the same way round); `blade7` follows it at 0.454 times its motion (the same way round); `blade8` follows it at 0.454 times its motion (the same way round)
+note[N0300] motion: `ring` hinge about -y through (0, 0, 52), 0..42.457° (with `blade1` following at 0.45x, `blade2` following at 0.45x, `blade3` following at 0.45x, `blade4` following at 0.45x, `blade5` following at 0.45x, `blade6` following at 0.45x, `blade7` following at 0.45x, `blade8` following at 0.45x): moves freely, hits nothing; stopped at 0° (`blade1` meets `body`) and 42.46° (`blade1` meets `body`)
+note[N0200] screws: M3 through `back.holes` x4 first bite into `cap` 8 mm below the hole's face (through 3 mm of `back`, then a 5 mm gap); DRIVER BLOCKED for 1 of 4: straight out of the hole, `dock` is in the way 11.962 mm out (no matter if the head is held there and its nut is what you turn)
+note[N0200] screws: M3 through `body.holes` x4 first bite into `cap` 5 mm below the hole's face; driven through `back.holes`
+note[N0201] hardware: 4x M3x14 countersunk at `back.holes`: 14 mm long from the face (head sunk in); thread 6 mm into `cap`
+note[N0202] bill of materials: make back (23.4 g PLA, 18.9 cm³), body (23.1 g PLA, 18.6 cm³), ring (34.8 g PLA, 28 cm³), cap (31 g PLA, 25 cm³), blade1 (1 g PLA, 0.8 cm³), blade2 (1 g PLA, 0.8 cm³), blade3 (1 g PLA, 0.8 cm³), blade4 (1 g PLA, 0.8 cm³), blade5 (1 g PLA, 0.8 cm³), blade6 (1 g PLA, 0.8 cm³), blade7 (1 g PLA, 0.8 cm³), blade8 (1 g PLA, 0.8 cm³), dock (70.7 g PLA, 57 cm³); buy 4x M3x14 countersunk (from the back, through the body, into the cap)
+note[N0111] sharp outside edges running into the rounds on `ring`: 256 (256 along y within [x -31.2..31.2, y -21.4..-8.6, z 20.8..83.2])
+note[N0110] gaps between parts: `back` touches `body` over x -48..48, y -3, z 4..100; `back` to `ring` 5.2 mm at the closest, near (-24, -5.6, 42); `back` to `cap` 5 mm at the closest, near (20.8, -5.5, 99.1); `back` to `blade1` 0.15 mm at the closest, near (19.6, -3.1, 55.7); `back` to `blade2` 0.15 mm at the closest, near (11.8, -3.1, 68.2); `back` to `blade3` 0.15 mm at the closest, near (-3.7, -3.1, 71.6); `back` to `blade4` 0.15 mm at the closest, near (-16.2, -3.1, 63.8); `back` to `blade5` 0.15 mm at the closest, near (-19.6, -3.1, 48.3); `back` to `blade6` 0.15 mm at the closest, near (-11.8, -3.1, 35.8); `back` to `blade7` 0.15 mm at the closest, near (3.7, -3.1, 32.4); `back` to `blade8` 0.15 mm at the closest, near (20, -3.1, 52); `back` to `dock` 0.28 mm at the closest, near (25, -2.6, 8.9); `body` to `ring` 0.2 mm at the closest, near (13.2, -8.1, 79.4); `body` touches `cap`
+note[N0101] hollows with nothing modelled in them: `back.window` 40 x 3 x 40 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `back`, `body`, `ring`, `cap`; plate 2: `blade1`, `blade2`, `blade3`, `blade4`, `blade5`, `blade6`, `blade7`, `blade8`, `dock`); export writes one 3MF per plate
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `ring` (34.77 g) turns about the y axis through (0, 0, 52): centre of mass (0, -13.7, 52) at 0 mm from the axis, inertia 29090 g·mm² about it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 78 pairs of parts for overlap (0 overlap); 9 joints through their range of motion; walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+problems
+error[E0520] dock.ends: a chamfer of 1.2 mm does not fit on the edge between foot.top and foot.round(5): the edge turns round a corner of radius 1 mm, tighter than the chamfer
+  --> design.weave:122:3
+   |  ends   = chamfer [foot.top.edges, foot.bottom.edges] 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `ends   = chamfer [foot.top.edges, foot.bottom.edges] 0.95` (tried: it builds): the largest of 0.95, 0.9, 0.6, 0.35 that does. Or: the largest chamfer that fits there is just under 1 mm (round the corner more first, or use a smaller chamfer)
+   = kernel: chamfer, blend-size (too-tight): foot.top (plane), foot.round(5) (cylinder), edge 23 (circle); size 1.2; radius 1; largest 1
+warning[W0521] back.holes: the M3 screws through `back.holes` cross a 5 mm gap before they reach `cap`: nothing holds them there
+  --> design.weave:56:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0755] ring: the sharp bottom edge of `ring` on the bed (`flange.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `body` is 0.28 mm beside it at (19.4, -8.2, 46.4): the gap closes to about 0.08 mm there, so the fit binds (`flange.bottom` faces +y)
+  --> design.weave:75:6
+   = fix: chamfer the bottom edge with the earlier chamfer on `flange.bottom`, in one line (a second chamfer meets it at the corners): `foot = chamfer edges(flange.bottom, [flange, slots, bore]) 0.4` (tried: it builds, but then W0755 on body warns, so adapt it) in place of `foot`'s line (`flange.bottom` faces +y)
+warning[W0600] cap.num5: text "5" at size 5.5 has strokes down to 0.69 mm (1.5 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:99:16
+   = fix: make it size: 6.5 or more
+warning[W0600] cap.num20: text "20" at size 5.5 has gaps down to 0.79 mm (4.3 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:102:17
+   = fix: make it size: 6 or more; `spacing: 0.4` opens the gaps between letters
+warning[W0600] cap.num40: text "40" at size 5.5 has gaps down to 0.57 mm (4.8 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:105:17
+   = fix: make it size: 8 or more; `spacing: 0.4` opens the gaps between letters
+warning[W0541] `dock` comes loose: under its own weight nothing holds it
+  --> design.weave:118:6
+   = fix: nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes
+summarised: the full digest is 26460 characters, over the budget of 8000; shortened: feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 6 warnings; 11 checks pass; first error[E0520] dock.ends; fix: `ends   = chamfer [foot.top.edges, foot.bottom.edges] 0.95` (tried: it builds): the largest of 0.95, 0.9, 0.6, 0.35 that does. Or: the largest chamfer that fits…; all of them, with fixes, under `problems` above
+wrote b.png (1 view, drawn on the CPU in 160 ms)
+posed ring=42.46; moved with it: blade1=19.27, blade2=19.27, blade3=19.27, blade4=19.27, blade5=19.27, blade6=19.27, blade7=19.27, blade8=19.27
+wrote c.png (1 view, drawn on the CPU in 158 ms)
+a.png
+b.png
+c.png

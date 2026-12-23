@@ -1,0 +1,82 @@
+glasses_wall: organic wall holder for three pairs of glasses, taped to the wall
+built in 2701 ms, 4 parts, 1 error, 2 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 holder.soft, W0599, W0520 holder (each with its fix under `problems` at the end)
+
+part holder (PLA): 73.102 x 68 x 194.008 mm (x -35.036..38.066, y -68..0, z -35.001..159.007), 118,994 mm³, 9 faces
+  body    spline outline through 20 points h10 at … along -y       +83,572 mm³  [x -35.04..38.07, y -10..0, z -35..159.01]
+  perch0  loft ellipse 34x38 to ellipse 25x29 to ellipse 17x21 to ellipse 14x18 to ellipse 13x17 to ellipse 13x16 to ellipse 13x14 to ellipse 10x10 to ellipse 4x4 (smooth) h58.5 at … along -y     +11,807.5 mm³  [x -8.03..24.03, y -68..-10, z -18.03..20.03]
+  perch1  loft ellipse 34x38 to ellipse 25x29 to ellipse 17x21 to ellipse 14x18 to ellipse 13x17 to ellipse 13x16 to ellipse 13x14 to ellipse 10x10 to ellipse 4x4 (smooth) h58.5 at … along -y     +11,807.5 mm³  [x -24.03..8.03, y -68..-10, z 46.97..85.03]
+  perch2  loft ellipse 34x38 to ellipse 25x29 to ellipse 17x21 to ellipse 14x18 to ellipse 13x17 to ellipse 13x16 to ellipse 13x14 to ellipse 10x10 to ellipse 4x4 (smooth) h58.5 at … along -y     +11,807.5 mm³  [x -8.03..24.03, y -68..-10, z 111.97..150.03]
+  soft    fillet                                            FAILED (see problems)
+
+part glasses0 (reference): 140 x 31 x 46 mm (x -62..78, y -54..-23, z -24.5..21.5), 14,835.8 mm³, 50 faces, 3 holes or loops through
+  (7 features built; --detail glasses0 lists them)
+
+part glasses1 (reference): 140 x 31 x 46 mm (x -78..62, y -54..-23, z 40.5..86.5), 14,835.8 mm³, 50 faces, 3 holes or loops through
+  front   rounded_box 140x46x4 r14 at … along -y       +25,087 mm³  [x -78..62, y -54..-50, z 40.5..86.5]
+  lens    rounded_box 48x38x10 r13 along -y x2       −13,431.4 mm³  [x -67..51, y -54..-50, z 44.5..82.5]
+  nose    polygon 6 points h10 at … along -y          −2,996.3 mm³  [x -20.28..4.28, y -54..-50, z 40.5..78.2]
+  arm_l   box x4 y28 z5 at …                            +548.2 mm³  [x -77..-73, y -51..-23, z 78..83]
+  arm_r   box x4 y20 z5 at …                            +388.2 mm³  [x 57..61, y -51..-31, z 78..83]
+  fold_l  box x134 y4 z5 at …                           +2,640 mm³  [x -73..59, y -27..-23, z 78..83]
+  fold_r  box x134 y4 z5 at …                           +2,600 mm³  [x -73..57, y -35..-31, z 78..83]
+
+part glasses2 (reference): 140 x 31 x 46 mm (x -62..78, y -54..-23, z 105.5..151.5), 14,835.8 mm³, 50 faces, 3 holes or loops through
+  front   rounded_box 140x46x4 r14 at … along -y       +25,087 mm³  [x -62..78, y -54..-50, z 105.5..151.5]
+  lens    rounded_box 48x38x10 r13 along -y x2       −13,431.4 mm³  [x -51..67, y -54..-50, z 109.5..147.5]
+  nose    polygon 6 points h10 at … along -y          −2,996.3 mm³  [x -4.28..20.28, y -54..-50, z 105.5..143.2]
+  arm_l   box x4 y28 z5 at …                            +548.2 mm³  [x -61..-57, y -51..-23, z 143..148]
+  arm_r   box x4 y20 z5 at …                            +388.2 mm³  [x 73..77, y -51..-31, z 143..148]
+  fold_l  box x134 y4 z5 at …                           +2,640 mm³  [x -57..75, y -27..-23, z 143..148]
+  fold_r  box x134 y4 z5 at …                           +2,600 mm³  [x -57..73, y -35..-31, z 143..148]
+
+checks
+  pass  safety_factor(holder) >= 3  (safety_factor(holder) is 94.8 by hand formulas, in case main (the section through (8, -53.5, 137.6) (13 x 17 mm, 169 mm²) carries all the load past it to the supports: 0.128 MPa at (8.7, -60.6, 134.1) by beam bending, so its peak stress is at least that (safety … [more: --detail all]
+  pass  single_solid(holder)  [C0101]
+  pass  min_wall(holder) >= 1.6  (min_wall(holder) is 10 mm, between `body.bottom` and `body.top` near (25.8, -5, 135))  [C0201]
+  pass  fits_bed(holder, bed: size(220, 220, 250))  [C0102]
+note[N0112] outline: `holder` front fills 76% of its hull, 0.38 wide per tall, 3 notches (right 16% of the hull, 37% deep; top-left 3% of the hull, 24% deep; bottom-left 3% of the hull, 23% deep), 0 holes; right fills 41% of its hull, 0.35 wide per tall, 4 notches (bottom-left 24% of the hull, 36% deep; top 24% of the hull, 35% deep; top 6% of the hull, 10% deep; bottom 4% of the hull, 16% deep), 0 holes; top fills … [more: --detail N0112]
+note[N0202] bill of materials: make holder (147.6 g PLA, 119 cm³); not made here (reference) glasses0, glasses1, glasses2
+note[N0604] print: `holder` lies on its +y side (`print: +y`): 73.1 x 194 x 68 mm, 8351.5 mm² on the bed; needs no support; the load path from `holder.body.bottom` to `holder.perch2` runs along the layers (the strong way)
+note[N0602] material: `holder` PLA 147.6 g solid, about 47.6 g printed, 15.97 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `holder` case main: not a clean beam, plate or pressure vessel (10.2 mm out from where it is held it is in 3 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (8, -53.5, 137.6) (13 x 17 mm, 169 mm²) carries all the load past it to the supports: 0.128 MPa at (8.7, -60.6, 134.1) by beam bending, so its peak stress is at least that (safety … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 30 N toward -z
+    force 30 N over holder.perch2 (3,322.3 mm², 2 faces) toward -z on `holder`
+    fixed holder.body.bottom on `holder` (8,357.2 mm², 1 face, facing +y)
+
+problems
+error[E0520] holder.soft: a fillet of 6 mm does not fit on the edge between body.top and body.side: it would reach past the edge of body.top near (12.98, -10.00, 114.07)
+  --> design.weave:24:3
+   |  soft = fillet body.top.edges 6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace (reaches-past): body.top (plane), body.side (spline); size 6; at (12.975, -10, 114.073)
+warning[W0599] the requirements ask for a look ("organic wall holder for three pairs of glasses, taped to the wall": "organic"), but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:1:1
+   |  design glasses_wall "organic wall holder for three pairs of glasses, taped to the wall"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0520] parts `holder` and `glasses0` overlap: 2.555 mm³ of both, within x 5.031..10.969, y -54..-52.041, z 13.2..14.059
+  --> design.weave:29:8
+   |  part glasses[i] reference color "#33383f" {
+   |       ^^^^^^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+summarised: the full digest is 8144 characters, over the budget of 8000; shortened: feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 4 checks pass; first error[E0520] holder.soft; fix: use a smaller fillet; all of them, with fixes, under `problems` above
+glasses_wall: organic wall holder for three pairs of glasses, taped to the wall
+built in 2451 ms, 4 parts, 1 error, 2 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] holder.soft: a fillet of 6 mm does not fit on the edge between body.top and body.side: it would reach past the edge of body.top near (12.98, -10.00, 114.07)
+  --> design.weave:24:3
+   |  soft = fillet body.top.edges 6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace (reaches-past): body.top (plane), body.side (spline); size 6; at (12.975, -10, 114.073)
+warning[W0599] the requirements ask for a look ("organic wall holder for three pairs of glasses, taped to the wall": "organic"), but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0520] parts `holder` and `glasses0` overlap: 2.555 mm³ of both, within x 5.031..10.969, y -54..-52.041, z 13.2..14.059
+Form (advisory) holder: 119.0 cm³ solid, 12.3% of axis-aligned box, volume centroid 49% up, largest planar face 8357 mm². Approx. silhouette fill front/right/top 59/37/47%. Outline (the silhouette's shape): front fills 76% of its hull, 0.38 wide per tall, 3 notches (right 17% of the hull, 36% deep; top-left 3% of the hull, 25% deep; bottom-left 3% of the hull, 22% deep), 0 holes; right fills 43% of its hull, 0.35 wide per tall, 4 notches (bottom-left 24% of the hull, 35% deep; top-left 24% of the hull, 36% deep; top 6% of the hull, 10% deep; bottom 4% of the hull, 16% deep), 0 holes; top fills 65% of its hull, 1.08 wide per tall, 3 notches (right 16% of the hull, 33% deep; left 14% of the hull, 28% deep; bottom 4% of the hull, 73% deep), 0 holes.
+wrote a.png (4 views, drawn on the CPU in 177 ms)
+wrote b.png (4 views, drawn on the CPU in 162 ms)

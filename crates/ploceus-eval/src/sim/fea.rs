@@ -10,6 +10,7 @@
 
 use super::{Answer, Probe, SimMat, g};
 use crate::loads::{LoadCase, LoadKind};
+use ploceus_geom::math::Math;
 use ploceus_geom::{Vec3, v3};
 use ploceus_kernel::{Body, MeshParams};
 use ploceus_sim::fea::{Elastic, FeaOptions, FeaProblem, Load, Support};
@@ -177,7 +178,7 @@ pub(crate) struct Effort {
 /// multigrid setup and the solve of about this many quadratic elements fit the budget, with
 /// time left to refine). Taken of the nominal fine budget, never the time left or a test's
 /// scaled budget, so the first mesh is the same on any machine.
-const FINE_TETS_PER_S: f64 = 5_000.0;
+const FINE_TETS_PER_S: f64 = 6_000.0;
 
 /// The refinement's allowance of work, in tetrahedra over all a run's meshes
 /// (`FeaOptions::work_tets`): what meshes and solves in the nominal budget on a quiet machine.
@@ -202,10 +203,11 @@ pub(crate) fn run(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &Sim
     let r = run_fine_or_coarser(pm, body, case, mat, probes, eff, t0, None);
     if eff.fine && !r.as_ref().is_ok_and(|o| o.cached) && !r.as_ref().is_err_and(|e| e == NOT_CACHED) {
         let took = g((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0);
-        match &r {
+        // Only a run long enough to wonder about (a build that runs out of time says what it was at).
+        if t0.elapsed() >= Duration::from_secs(3) { match &r {
             Ok(o) => eprintln!("ploceus: fine FEA of `{}` in case {} took {took} s ({} tetrahedra)", pm.name, case.name, crate::digest::thousands(o.tets as f64)),
             Err(_) => eprintln!("ploceus: fine FEA of `{}` in case {} gave no result ({took} s)", pm.name, case.name),
-        }
+        } }
     }
     r
 }
@@ -287,10 +289,11 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                 ),
             };
             Err(format!(
-                "FEA would need about {} tetrahedra for `{}` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the {} s fine budget{why}; a larger radius there (wider facets), or a chamfer, meshes far coarser",
+                "FEA would need about {} tetrahedra for `{}` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the {} s fine budget{why}; {}",
                 crate::digest::thousands(est as f64),
                 pm.name,
-                g(eff.budget.as_secs_f64())
+                g(eff.budget.as_secs_f64()),
+                plainer_with(pm, case, &faces)
             ))
         }
     }
@@ -407,6 +410,69 @@ fn spread_line(pm: &crate::PartModel, body: &Body, mesh: &ploceus_kernel::Mesh, 
 }
 
 #[allow(clippy::too_many_arguments)]
+/// What to do about features too fine for the mesh: leave them out of the check, unless the
+/// loads or supports are on them or the part starts from them.
+fn plainer_with(pm: &crate::PartModel, case: &LoadCase, faces: &[String]) -> String {
+    let used = |f: &str| case.supports.iter().map(|s| (&s.part, &s.faces)).chain(case.loads.iter().filter_map(|l| Some((&l.part, l.faces.as_ref()?)))).any(|(p, x)| *p == pm.name && x.names.iter().any(|n| n.split('.').next().is_some_and(|n| crate::value::split_copy(n).0 == f)));
+    let mut out: Vec<&str> = faces.iter().filter_map(|f| f.split('.').nth(1)).filter(|f| pm.features.first().is_none_or(|x| x.name != **f) && !used(f)).collect();
+    out.dedup();
+    if out.is_empty() {
+        return "a larger radius there (wider facets), or a chamfer, meshes far coarser".into();
+    }
+    format!("if what they do is not what is being checked, leave them out of it: `ignore: [{}]` in the check's brackets; or give them a larger radius", out.join(", "))
+}
+
+/// Whether a part held by nothing but what it `rests` on stands there: the loads press it on, and
+/// their line meets the ground within its feet. An error when it would tip over.
+fn stands(pm: &crate::PartModel, case: &LoadCase) -> Result<bool, Failed> {
+    let feet: Vec<&crate::loads::Support> = case.supports.iter().filter(|s| s.part == pm.name).collect();
+    let Some(first) = feet.first() else { return Ok(false) };
+    let n = first.faces.normal;
+    if n.length() < 0.5 || feet.iter().any(|s| s.faces.normal.dot(n) < 0.99) {
+        return Ok(false);
+    }
+    // Force, and moment about the feet's middle.
+    let o = first.faces.centroid;
+    let (mut f, mut m) = (Vec3::ZERO, Vec3::ZERO);
+    let mut add = |force: Vec3, at: Vec3| {
+        f = f + force;
+        m = m + (at - o).cross(force);
+    };
+    for l in case.loads.iter().filter(|l| l.part == pm.name) {
+        match (l.kind, &l.faces) {
+            (LoadKind::Torque, _) => {}
+            (_, Some(p)) if l.spread => add(l.resultant(), p.centroid),
+            _ => add(l.resultant(), l.point),
+        }
+    }
+    if let Some(g) = &case.gravity {
+        g.parts.iter().filter(|p| p.0 == pm.name).for_each(|p| add(g.accel * p.1, p.2));
+    }
+    for l in case.loads.iter().filter(|l| l.part == pm.name && l.kind == LoadKind::Torque) {
+        m = m + l.direction * l.magnitude;
+    }
+    let down = f.dot(n);
+    if down <= 1e-9 {
+        return Ok(false);
+    }
+    // Where the whole push goes through the ground.
+    let at = o + n.cross(m) * (1.0 / down);
+    let at = at - n * (at - o).dot(n);
+    let side = if n.x.abs() < 0.9 { n.cross(Vec3::X).normalized() } else { n.cross(Vec3::Y).normalized() };
+    let up = n.cross(side);
+    // Inside the feet's hull: in every direction some foot reaches further.
+    let tips = (0..36).any(|k| {
+        let a = k as f64 * std::f64::consts::TAU / 36.0;
+        let d = side * a.dcos() + up * a.dsin();
+        let reach = feet.iter().flat_map(|s| s.faces.triangles.iter().flatten()).map(|p| (*p - o).dot(d)).fold(f64::NEG_INFINITY, f64::max);
+        (at - o).dot(d) > reach
+    });
+    if tips {
+        return Err(Failed::Msg(format!("`{}` tips over in case {}: its loads pass outside what it `rests` on, so add what holds it (`fixed` on its screws), or give it a wider foot", pm.name, case.name)));
+    }
+    Ok(true)
+}
+
 fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
     // Curved faces in near-equilateral triangles (fine: inside rounds and holes four to a
     // quarter turn), no longer than the first mesh's elements: a small round then sets small
@@ -416,21 +482,35 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     // stress raisers) take one.
     let initial_tets = ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize;
     let h0 = ploceus_sim::fea::auto_size(ploceus_kernel::mass::mass_props(body).volume.abs(), initial_tets);
-    let mesh = ploceus_kernel::tessellate_for_analysis(
+    let mut mesh = ploceus_kernel::tessellate_for_analysis(
         body,
         &if eff.fine && fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } },
         &MeshParams { chord_tol: 0.35, max_angle: 1.6 },
         h0,
     );
+    // The ends of the stretches held or pushed on (`within`) become edges of the mesh.
+    let patches = case.supports.iter().filter(|s| s.part == pm.name).map(|s| &s.faces).chain(case.loads.iter().filter(|l| l.part == pm.name).filter_map(|l| l.faces.as_ref()));
+    for f in patches {
+        crate::loads::cut_mesh(&mut mesh, &f.within);
+    }
     let vertices: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
     let triangles = mesh.triangles.clone();
-    let tris_of = |faces: &[usize]| -> Vec<u32> { mesh.tri_face.iter().enumerate().filter(|(_, f)| faces.contains(&f.ix())).map(|(i, _)| i as u32).collect() };
+    // The triangles of a patch: those of its faces, in its stretch.
+    let tris_of = |f: &crate::loads::FacePatch| -> Vec<u32> {
+        let mut faces = f.face_of.clone();
+        faces.dedup();
+        let mid = |i: usize| {
+            let [a, b, c] = mesh.triangles[i].map(|k| mesh.positions[k as usize]);
+            (a + b + c) * (1.0 / 3.0)
+        };
+        mesh.tri_face.iter().enumerate().filter(|(i, g)| faces.contains(&g.ix()) && (f.within.is_empty() || crate::loads::in_stretch(mid(*i), &f.within))).map(|(i, _)| i as u32).collect()
+    };
     let mut h = Hash::new();
     // 2: peaks under point loads and within one element of sharp edges are filtered anew.
     // 3: a point load keeps the patch of its first mesh as the mesh refines.
     // 4: the schedule no longer depends on the clock (results kept by 3 may have been cut
     //    short by a busy machine).
-    h.bytes(b"ploceus fea 4");
+    h.bytes(b"ploceus fea 6");
     for p in &mesh.positions {
         h.v(*p);
     }
@@ -441,17 +521,15 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     }
     let mut supports = Vec::new();
     for s in case.supports.iter().filter(|s| s.part == pm.name) {
-        let mut faces = s.faces.face_of.clone();
-        faces.dedup();
-        let tris = tris_of(&faces);
-        h.bytes(b"fixed");
+        let tris = tris_of(&s.faces);
+        h.bytes(if s.pushes { b"rests 3" as &[u8] } else { b"fixed" });
         for t in &tris {
             h.bytes(&t.to_le_bytes());
         }
-        supports.push(Support::fixed(&s.what, tris));
+        supports.push(if s.pushes { Support::pushes(&s.what, tris) } else { Support::fixed(&s.what, tris) });
     }
-    if supports.is_empty() {
-        return Err(Failed::Msg(format!("nothing holds `{}` in case {}", pm.name, case.name)));
+    if supports.iter().all(|s| s.kind == ploceus_sim::fea::SupportKind::Pushes) && !stands(pm, case)? {
+        return Err(Failed::Msg(format!("nothing holds `{}` in case {}{}", pm.name, case.name, if supports.is_empty() { "" } else { ": `rests` only pushes back, so and nothing presses it on there, so add what holds it, `fixed` on its screw holes or seats" })));
     }
     let mut loads = Vec::new();
     let mut skipped = Vec::new();
@@ -459,11 +537,9 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         let p3 = |v: Vec3| [v.x, v.y, v.z];
         match (l.kind, &l.faces) {
             (LoadKind::Force, Some(f)) if l.spread => {
-                let mut faces = f.face_of.clone();
-                faces.dedup();
                 h.bytes(b"force");
                 h.v(l.direction * l.magnitude);
-                let tris = tris_of(&faces);
+                let tris = tris_of(f);
                 for t in &tris {
                     h.bytes(&t.to_le_bytes());
                 }
@@ -476,11 +552,9 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                 loads.push(Load::point(&l.what, p3(l.point), p3(l.direction * l.magnitude)));
             }
             (LoadKind::Pressure, Some(f)) => {
-                let mut faces = f.face_of.clone();
-                faces.dedup();
                 h.bytes(b"pressure");
                 h.f(l.magnitude);
-                let tris = tris_of(&faces);
+                let tris = tris_of(f);
                 for t in &tris {
                     h.bytes(&t.to_le_bytes());
                 }
@@ -565,11 +639,6 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             surfaces: body.faces.iter().enumerate().map(|(i, _)| body.surface_of(ploceus_kernel::topo::FaceId(i as u32)).clone()).collect(),
         })));
         let t0 = std::time::Instant::now();
-        // Fine runs take seconds: say on stderr what is running, so a build cut short by a time
-        // limit still shows what was slow (`run` says how long it took).
-        if eff.fine && fine_facets {
-            eprintln!("ploceus: fine FEA of `{}` in case {} (up to {} s)...", pm.name, case.name, g(eff.budget.as_secs_f64()));
-        }
         let clock = ploceus_sim::budget::CpuClock::start();
         let r = ploceus_sim::fea::solve(&problem);
         if matches!(r, Err(ploceus_sim::fea::FeaError::OutOfTime { .. } | ploceus_sim::fea::FeaError::Mesh(ploceus_sim::tetmesh::MeshError::Budget { .. }))) {
@@ -597,7 +666,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
                 FeaError::Mesh(MeshError::Budget { at, .. }) => {
                     let face = at.and_then(|p| face_at(pm, body, &mesh, p));
                     return Failed::Msg(format!(
-                        "FEA of `{}` did not finish within its budget ({} s: {e}){}; check it without `fine: true` first, or round that edge with a larger radius",
+                        "FEA of `{}` did not finish within its budget ({} s: {e}){}; give the edges there a larger radius, or a part with fewer small faces",
                         pm.name,
                         g(eff.budget.as_secs_f64()),
                         face.map(|f| format!(": the mesher was still fitting the facets of `{f}`")).unwrap_or_default()
@@ -651,7 +720,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         // A point not in the material (a face's middle over a slot or a gap) has no displacement of
         // its own: NaN, so the check answers with the peak and says why, never 0.
         let probes_out = probes.iter().map(|p| (*p, r.displacement_at([p.x, p.y, p.z]).map(pv).unwrap_or(v3(f64::NAN, f64::NAN, f64::NAN)))).collect();
-        let mut notes: Vec<String> = r.notes.iter().filter(|n| !n.contains("is under the point load")).cloned().collect();
+        let mut notes: Vec<String> = r.notes.iter().filter(|n| !n.contains("is under the point load") && !n.contains("the peak von Mises stress")).cloned().collect();
         notes.extend(load_note);
         notes.extend(skipped);
         let mut out = FeaOut {
@@ -858,7 +927,7 @@ pub(crate) fn answer(o: &FeaOut, mat: &SimMat) -> Answer {
     }
     let mut notes = o.notes.clone();
     if let Some((x, p)) = o.sharp_peak {
-        notes.push(format!("at a sharp inside edge near {} the linear stress has no finite value (FEA shows {} MPa and rising as the mesh refines): round that edge; the figures here are away from it", super::fmt_pt(p), g(x)));
+        notes.push(format!("FEA's own peak, {} MPa at {}, is a spike at a sharp inside corner or a clamp's rim, with no finite value; judged by what the section there carries", g(x), super::fmt_pt(p)));
     }
     if o.budget_hit {
         notes.push("FEA stopped refining at its allowance of elements before the peak settled: these are from its last mesh, coarser than asked".into());

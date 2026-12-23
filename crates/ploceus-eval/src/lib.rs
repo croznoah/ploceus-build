@@ -79,6 +79,7 @@ pub mod sim;
 pub mod physics;
 mod kept;
 mod neartree;
+mod stroke;
 mod swept;
 mod nnls;
 mod note;
@@ -413,6 +414,8 @@ pub(crate) struct Ev {
     pub unit_built: HashMap<usize, (Vec<String>, Option<Frame>)>,
     /// Structural checks waiting for the loads (`sim`).
     pub sim_checks: Vec<sim::Deferred>,
+    /// `mounted on wall`: the design stands on no table.
+    pub mounted: bool,
     /// Building a variant: automatic FEA is the design's alone (its 2 s budget), variants read
     /// the reduced models and the FEA cache.
     pub sim_variant: bool,
@@ -495,6 +498,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         held_loads: Vec::new(),
         screwed: Vec::new(),
         sim_variant: variant.is_some(),
+        mounted: file.items.iter().any(|i| matches!(i, Item::Settings { kind, .. } if kind.name == "mounted")),
     };
     let mut model = Model {
         design: None,
@@ -552,6 +556,20 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         // In reading order: an included file's problems where its `include` line is.
         ev.diags.sort_by_cached_key(|d| plan.sources.order(d.span));
     }
+    // `print: tie.bottom` is worked with as the way that face looks: said by its name.
+    if model.printer.sides.iter().any(|(_, s)| printing::pose::names_face(s)) {
+        let plain = printing::pose::plain;
+        for d in &mut ev.diags {
+            d.message = plain(&d.message);
+            d.fix = d.fix.as_deref().map(plain);
+        }
+        for n in &mut model.notes {
+            n.text = plain(&n.text);
+        }
+        for c in &mut model.checks {
+            c.detail = plain(&c.detail);
+        }
+    }
     model.diags = ev.diags;
     model.part_files = ev.part_unit.iter().map(|&u| plan.units[u].file).collect();
     model.parts = ev.parts.into_vec();
@@ -571,7 +589,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
     }
     // Warnings the designer accepted, with why: notes, out of the count (see `accept`).
     let accepts = plan.units.iter().filter(|u| !u.broken).flat_map(|u| u.ast.items.iter());
-    if accepts.clone().any(|i| matches!(i, Item::Accept { .. })) {
+    if accepts.clone().any(|i| matches!(i, Item::Accept { .. }) || accept::is_soft(i)) {
         // A variant reports only what the design does not: whether an `accept` matches anything
         // is judged once, on the design itself.
         accept::apply(accepts, &mut model, variant.is_none());
@@ -672,7 +690,10 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     model.inputs = drive::inputs(&joints, &found, &cycles);
     model.cycles = cycles;
     if go(Phase::Locked) {
-        model.notes.extend(motion::locked(ev, file, &snapped));
+        // A pair that screws together comes apart by unscrewing, and a soft one by stretching.
+        let mut free = snapped.clone();
+        free.extend(joints.iter().filter(|j| j.kind == motion::JointKind::Screw).filter_map(|j| Some((j.part.clone(), j.parent.clone()?))));
+        model.notes.extend(motion::locked(ev, file, &free));
     }
     lap("phase: locked");
     if matches!(spare, Some(Phase::Motion | Phase::Loops | Phase::Locked)) {
@@ -845,8 +866,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     // in them: their fit is unchecked. Listed with their sizes, to compare with what goes in.
     // A part that moves on a joint is not modelled the way it is used (a lid printed open).
     let moving: Vec<String> = model.joints.iter().map(|j| j.part.clone()).collect();
-    let (mut empty, holders) = if go(Phase::Hollows) { hollows::find(ev, file, src, &moving) } else { Default::default() };
-    ev.diags.extend(holders);
+    let mut empty = if go(Phase::Hollows) { hollows::find(ev, file, src, &moving) } else { Default::default() };
     // A held device (a phone in a stand) whose socket is not modelled: charging in place is
     // untested (`sockets`).
     let unported = sockets::unported(ev, file);
@@ -857,7 +877,7 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
         let n = empty.len();
         empty.truncate(6);
         model.notes.push(Note::new("N0101", format!(
-            "hollows with nothing modelled in them: {}{}. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit",
+            "hollows open to the top with nothing modelled in them: {}{}. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit",
             empty.join(", "),
             if n > 6 { format!(" and {} more", n - 6) } else { String::new() }
         )));
@@ -886,7 +906,11 @@ pub(crate) fn after(ev: &mut Ev, src: &str, file: &File, units: &[usize], model:
     }
     lap("phase: physics");
     if ev.parts.iter().any(|p| p.body.is_some() && !p.reference) {
-        model.notes.push(Note::new("N0103", model.printer.summary()));
+        // Parts that all name their own material: the printer's is not used.
+        let mut own: Vec<&str> = Vec::new();
+        let all = ev.parts.iter().filter(|p| p.body.is_some() && !p.reference).all(|p| p.material.as_deref().inspect(|m| if !own.contains(m) { own.push(m) }).is_some());
+        let text = if all && !model.printer.given.contains(&"material") { model.printer.summary_with(&own.join(", ")) } else { model.printer.summary() };
+        model.notes.push(Note::new("N0103", text));
     }
     if ev.parts.iter().any(|p| p.body.is_some()) {
         model.notes.push(Note::new("N0100", format!("checked: {}. Not checked: {}", checked.join("; "), not.join(", "))));
@@ -1617,7 +1641,16 @@ impl TriTree {
     }
 }
 
-/// Closest point to `p` on triangle abc (Ericson, Real-Time Collision Detection 5.1.5).
+/// The face of `mesh` nearest to `p`.
+pub(crate) fn nearest_face(mesh: &ploceus_kernel::Mesh, p: Vec3) -> Option<ploceus_kernel::FaceId> {
+    let to = |t: &[u32; 3]| {
+        let [x, y, z] = t.map(|k| mesh.positions[k as usize]);
+        closest_on_triangle(p, x, y, z).distance(p)
+    };
+    let at = (0..mesh.triangles.len()).map(|i| (to(&mesh.triangles[i]), i)).min_by(|u, v| u.0.total_cmp(&v.0))?.1;
+    Some(mesh.tri_face[at])
+}
+
 /// The gap between two bodies found on their meshes (`d`, near `m`), settled on the exact
 /// faces whose facets are nearest there: each point moved in turn to the exact surface nearest
 /// the other. Kept only if it agrees with the meshes to within their sag.
@@ -1665,6 +1698,7 @@ pub(crate) fn exact_gap(a: &Body, ma: &ploceus_kernel::Mesh, b: &Body, mb: &ploc
     if (e - d).abs() <= 0.05 && inside(a, &fa, pa) && inside(b, &fb, pb) { e } else { d }
 }
 
+/// Closest point to `p` on triangle abc (Ericson, Real-Time Collision Detection 5.1.5).
 fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
@@ -1714,12 +1748,7 @@ impl Ev {
     /// that a made part gets into, the copy, how far out, and that part. None if `feat` is not
     /// a port that built.
     pub(crate) fn plug_blocked(&self, pm: &PartModel, feat: &str) -> Option<(usize, Vec<(u32, f64, String)>, f64)> {
-        let r = pm.features.iter().find(|r| r.name == feat && r.status == Status::Ok && r.summary.starts_with("port "))?;
-        let words: Vec<&str> = r.summary.strip_prefix("port ")?.split_whitespace().collect();
-        let size = *words.first()?;
-        let reach = words.iter().position(|w| *w == "plug").and_then(|k| words.get(k + 1)).and_then(|v| v.parse::<f64>().ok()).unwrap_or(PLUG_OUT);
-        let mut it = size.split('x').filter_map(|v| v.parse::<f64>().ok());
-        let (w, h) = (it.next()?, it.next()?);
+        let (w, h, reach) = pm.port_size(feat)?;
         let fi = pm.feats.iter().find(|f| f.name == feat)?;
         // The table the design stands on (its lowest made point) is in the way too.
         let table = self.lowest_made();
@@ -1754,9 +1783,39 @@ impl Ev {
     }
 }
 
+impl PartModel {
+    /// A `port`'s width and height, and how far out its plug and cable reach.
+    pub(crate) fn port_size(&self, feat: &str) -> Option<(f64, f64, f64)> {
+        let r = self.features.iter().find(|r| r.name == feat && r.status == Status::Ok && r.summary.starts_with("port "))?;
+        let words: Vec<&str> = r.summary.strip_prefix("port ")?.split_whitespace().collect();
+        let reach = words.iter().position(|w| *w == "plug").and_then(|k| words.get(k + 1)).and_then(|v| v.parse::<f64>().ok()).unwrap_or(PLUG_OUT);
+        let mut it = words.first()?.split('x').filter_map(|v| v.parse::<f64>().ok());
+        Some((it.next()?, it.next()?, reach))
+    }
+}
+
 impl Ev {
-    /// The lowest level any made part reaches: the table it stands on.
+    /// What room the plug of a port needs, in the design's own directions, and the line that
+    /// makes it when a made part is in the way (`; it needs x -8..8, z 2..12 clear …`).
+    pub(crate) fn plug_room(&self, pm: &PartModel, feat: &str, blocker: &str) -> String {
+        let Some(((w, h, _), f)) = pm.port_size(feat).zip(pm.feats.iter().find(|f| f.name == feat).and_then(|f| f.instances.first()).map(|i| i.frame)) else { return String::new() };
+        let half = |a: f64, b: f64| (a * (w / 2.0 + PLUG_ROUND)).abs() + (b * (h / 2.0 + PLUG_ROUND)).abs();
+        let r = |v: f64| trim1((v * 10.0).round() / 10.0);
+        let span: Vec<String> = [("x", f.origin.x, half(f.x.x, f.y.x), f.z.x), ("y", f.origin.y, half(f.x.y, f.y.y), f.z.y), ("z", f.origin.z, half(f.x.z, f.y.z), f.z.z)]
+            .into_iter()
+            .filter(|(_, _, _, out)| out.abs() < 0.5)
+            .map(|(n, o, d, _)| format!("{n} {}..{}", r(o - d), r(o + d)))
+            .collect();
+        let line = if blocker == "the table" { String::new() } else { format!("; `plug_room = cut fit({}.{feat})` in `{blocker}` makes that room", pm.name) };
+        format!("; it needs {} clear{line}", span.join(", "))
+    }
+
+    /// The lowest level any made part reaches: the table it stands on. Infinite when there is
+    /// none (`mounted on wall`).
     fn lowest_made(&self) -> f64 {
+        if self.mounted {
+            return f64::INFINITY;
+        }
         (0..self.parts.len()).filter(|&i| !self.parts[i].reference).filter_map(|i| self.parts.bounds(i)).map(|b| b.0.z).fold(f64::INFINITY, f64::min)
     }
 
@@ -1866,6 +1925,8 @@ fn cable_route(ev: &Ev, start: Vec3, turn: &mut Option<plugturn::Turn>) -> Optio
         return None;
     }
     let table = made.iter().map(|m| m.1.0.z).fold(f64::INFINITY, f64::min);
+    // (Mounted on a wall: well below it is open too.)
+    let table = if ev.mounted { table - 60.0 } else { table };
     let (mut lo, mut hi) = (start, start);
     for m in &made {
         lo = lo.min(m.1.0);
@@ -2004,7 +2065,7 @@ fn port_reach(ev: &mut Ev, file: &File) -> Vec<Note> {
                     let turn;
                     let key = || {
                         let mut h = reads::Fp::new("cable route");
-                        h.of(&end);
+                        h.of(&end).int(ev.mounted as usize);
                         (0..ev.parts.len()).for_each(|i| {
                             h.key(ev.parts.body(i)).int(ev.parts[i].reference as usize);
                         });
@@ -2029,7 +2090,7 @@ fn port_reach(ev: &mut Ev, file: &File) -> Vec<Note> {
                         Some(Err(())) => warns.push(
                             Diag::warning("W0554", format!("the cable from `{}.{}`{which} has no way out: past the end of its plug ({} mm out) it is closed in", pm.name, r.name, trim1(reach)), feat_span(file, &pm.name, &r.name))
                                 .path(format!("{}.{}", pm.name, r.name))
-                                .fix("open a channel at least 5 mm wide from the end of the plug out of the design, ideally a groove open on one side so the cable is pressed in"),
+                                .fix("open a channel at least 5 mm wide from the end of the plug out of the design, ideally a groove open on one side so the cable is pressed in (the table under the design closes it in too: if it hangs on a wall or a pole, write `mounted on wall` at the top level)"),
                         ),
                         Some(Ok(Some((closed, at)))) => warns.push(
                             Diag::warning("W0554", format!("the cable from `{}.{}`{which} leaves through a passage closed all round for {} mm near {} that a plug does not fit through: a cable has a plug at its other end too, so it cannot be threaded through or laid in", pm.name, r.name, trim1(closed), crate::checks::pt(at)), feat_span(file, &pm.name, &r.name))
@@ -2042,17 +2103,23 @@ fn port_reach(ev: &mut Ev, file: &File) -> Vec<Note> {
             }
             for (num, t, o) in hits {
                 let which = if n > 1 { format!(" [{num}]") } else { String::new() };
+                let copy = if n > 1 { format!("[{num}]") } else { String::new() };
+                let room = format!("cut room for the plug in `{o}`: `plug_room = cut fit({}.{}{copy})` as its last line, and leave a way out for its cable; or raise or turn what holds it so the port faces open space", pm.name, r.name);
                 warns.push(
                     Diag::warning(
                         "W0545",
                         format!(
-                            "a plug cannot go into `{}.{}`{which}: {} is in the way {} mm out from it (a plug and its cable need about {PLUG_ROUND} mm round the port and {} mm straight out of it)",
-                            pm.name, r.name, if o == "the table" { o.clone() } else { format!("`{o}`") }, trim1(t), trim1(reach)
+                            "a plug cannot go into `{}.{}`{which}: {} is in the way {} mm out from it (a plug and its cable need about {PLUG_ROUND} mm round the port and {} mm straight out of it{})",
+                            pm.name, r.name, if o == "the table" { o.clone() } else { format!("`{o}`") }, trim1(t), trim1(reach), ev.plug_room(pm, &r.name, "the table")
                         ),
                         feat_span(file, &pm.name, &r.name),
                     )
                     .path(format!("{}.{}", pm.name, r.name))
-                    .fix("cut room for the plug in front of the port (the port's size plus 6 mm, as long as its plug: 30 mm unless the port says `plug:`) and a way out for its cable, or raise or turn what holds it so the port faces open space"),
+                    .fix(if o == "the table" {
+                        "raise it so the plug clears the table, or turn it so the port faces open space; if it hangs on a wall or a pole and nothing is under it, say so once at the top level: `mounted on wall`"
+                    } else {
+                        &room
+                    }),
                 );
             }
         }
@@ -2471,6 +2538,31 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 // held together (no standard screw is long enough to be sure of it).
                 // (An insert at the far side of the gap closes it.)
                 let held = frames.first().is_some_and(|f| inserts.iter().any(|x| x.part != pi && x.on_axis(*d, f.origin, -f.z).is_some_and(|a| a - own.unwrap_or(0.0) < 2.0)));
+                // Or a captive nut on its way or just past the gap.
+                let held = held || {
+                    let to = [(pi, feat.clone(), frames.clone())];
+                    !captive::traps_on_axis(ev, *d, &to, &|_, _, _, near| near < lo + 10.0).is_empty()
+                };
+                // Or something else clamped there, that the screw goes through on its way (a fan, a
+                // middle plate): material round the screw most of the way across.
+                let held = held
+                    || frames.first().is_some_and(|f| {
+                        let (a, b) = (own.unwrap_or(0.0), lo);
+                        let n = 12;
+                        let round = |down: f64| {
+                                let c = f.origin - f.z * down;
+                                ev.parts.iter().enumerate().filter(|(q, _)| *q != pi).any(|(_, q)| {
+                                    q.body.as_ref().is_some_and(|b| {
+                                        (0..8).filter(|j| {
+                                            let (s, cs) = (*j as f64 * std::f64::consts::FRAC_PI_4).dsin_cos();
+                                            crate::inside_body(b, c + (f.x * cs + f.y * s) * (0.8 * d))
+                                        }).count() >= 4
+                                    })
+                                })
+                        };
+                        // (Or right under it, 2.5 mm of it: a flange, its nut behind it.)
+                        [0.3, 1.0, 1.7, 2.4].iter().all(|k| round(a + k)) || (0..n).filter(|k| round(a + (b - a) * (*k as f64 + 0.5) / n as f64)).count() * 3 >= n * 2
+                    });
                 // The hole meant for it is there, but to one side: that is what is wrong, not air.
                 let beside = || {
                     frames.iter().find_map(|f| {
@@ -2542,7 +2634,11 @@ fn screw_paths(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<(String, Stri
                 String::new()
             } else {
                 let (_, t0, q0) = &blocked[0];
-                format!("; DRIVER BLOCKED for {} of {n}: straight out of the hole, `{q0}` is in the way {} mm out (no matter if the head is held there and its nut is what you turn)", blocked.len(), t(*t0))
+                if *q0 == pm.name {
+                    format!("; DRIVER BLOCKED for {} of {n}: straight out of the hole, `{q0}` is in the way {} mm out (no matter if the head is held there and its nut is what you turn)", blocked.len(), t(*t0))
+                } else {
+                    format!("; `{q0}` sits over {} of {n} ({} mm out), so drive them before it goes on", blocked.len(), t(*t0))
+                }
             };
             let reach = match &through {
                 Some(o) => format!("{reach}; driven through `{o}`"),
@@ -2637,7 +2733,7 @@ fn overlaps(ev: &mut Ev, file: &File) -> (usize, usize) {
         }
         let (na, nb) = (ev.parts[i].name.clone(), ev.parts[j].name.clone());
         clashes += 1;
-        let fix = checks::step_fix(ev, i, j).unwrap_or_else(|| "parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)".to_string());
+        let fix = checks::step_fix(ev, i, j).unwrap_or_else(|| "parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`".to_string());
         ev.diags.push(
             Diag::warning(
                 "W0520",
@@ -2800,7 +2896,7 @@ fn run_unit(ev: &mut Ev, src: &str, plan: &files::Plan, u: usize, mut over: file
             Item::Sketch { name, lines, .. } => sketch::solve(ev, name, lines, model),
             Item::Check { expr, .. } | Item::Require { expr, .. } => {
                 ahead.checks(ev, &unit.ast.items, at, (text, base));
-                let r = ploceus_kernel::times::timed(|| format!("check: {}", src.get(expr.span.start as usize..expr.span.end as usize).unwrap_or("?")), || ev.check_kept(expr, written(expr.span)));
+                let r = ploceus_kernel::times::timed(|| format!("check: {}", src.get(expr.span.start as usize..expr.span.end as usize).unwrap_or("?")), || ev.check_kept(expr, &cache::written(text, base, expr.span, expr)));
                 if sim::is_sim_check(expr) {
                     ev.sim_checks.push(sim::Deferred { index: model.checks.len(), expr: expr.clone(), vars: ev.vars.clone() });
                 }

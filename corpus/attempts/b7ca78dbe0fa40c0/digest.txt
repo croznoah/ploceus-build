@@ -1,0 +1,50 @@
+knight: Stylised Staunton chess knight, 32 mm base, 70 mm tall
+built in 1740 ms, 1 part, 2 errors, 2 warnings; 3 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 knight.mane_r, E0904 knight.nose_r, W0599, W0751 knight (each with its fix under `problems` at the end)
+
+part knight (PLA): 33 x 32 x 70 mm (x -16..17, y -16..16, z 0..70), 23,498.6 mm³, 54 faces
+  base     revolve polygon 13 points (2 smooth)               +11,086.5 mm³  [x -16..16, y -16..16, z 0..20.4]
+  neck     loft ellipse 20.4x19 to ellipse 22x17 to ellipse 19.5x15.2 to ellipse 16x13.5 to ellipse 8x8 (smooth) h44 at …      +9,345.8 mm³  [x -12.38..11.13, y -9.36..9.36, z 20.4..63]
+  head     loft rect 11x23 r5 to rect 14.4x26 r5 to rect 10.6x15 r4 to rect 9.4x8.6 r3.6 to rect 6.4x5 r2.3 (smooth) h20 at … along +x      +2,240.2 mm³  [x -2.51..17, y -7.27..7.27, z 38.89..63.44]
+  mane     polygon 15 points (6 smooth) h5 at … along -y         +640.7 mm³  [x -15.73..1.53, y -2.5..2.5, z 20.36..65.61]
+  ears     loft ellipse 7x5.6 to ellipse 6x4.8 to ellipse 2.4x2.2 (smooth) h11 at … mirror +y x2, mirrored        +209.7 mm³  [x -2.21..4.15, y -6.05..6.05, z 60.11..70]
+  eyes     sphere d3.6 at … mirror +y x2, mirrored                 +4.7 mm³  [x 5.46..8.12, y -7.1..7.1, z 53.58..56.42]
+  mouth    polygon 4 points h20 at … along -y                     −25.5 mm³  [x 13.2..17, y -5.02..5.02, z 47..50.71]
+  nostril  sphere d2 at … mirror +y x2, mirrored                     −3 mm³  [x 13.8..15.56, y -4.98..4.98, z 50.8..52.67]
+  mane_r   fillet                                            not built yet (see problems)
+  nose_r   fillet                                            not built yet (see problems)
+  ear_r    fillet 0.7 on 2 edges                                   −0.7 mm³
+
+checks
+  pass  single_solid(knight)  [C0101]
+  pass  height(knight) >= 69  (height(knight) is 70 mm)  [C0206]
+  pass  height(knight) <= 71  (height(knight) is 70 mm)  [C0206]
+note[N0112] outline: `knight` front fills 80% of its hull, 0.47 wide per tall, 3 notches (right 11% of the hull, 28% deep; bottom-left 5% of the hull, 16% deep; top-right 2% of the hull, 22% deep), 0 holes; right fills 81% of its hull, 0.45 wide per tall, 3 notches (left 9% of the hull, 27% deep; right 8% of the hull, 27% deep; top 1% of the hull, 7% deep), 0 holes; top fills 98% of its hull, 1.05 wide per tall, no … [more: --detail N0112]
+note[N0604] print: `knight` lies on its -z side (`print: -z`): 33 x 32 x 70 mm, 741.8 mm² on the bed; needs support under 4 faces (105.4 mm²): `mouth.side(3)` overhangs at 52 deg from upright (45 prints), 42.3 mm² at [x 13.2..17, y -5..5, z 47.7..50.7]; `head.side(-y)` overhangs at 59 deg from upright (45 prints), 25.4 mm² at [x 8.4..17, y -1.5..1.5, z 41..47.6]; `head.corner(-x-y)` overhangs at 58 deg from upright … [more: --detail N0604]
+note[N0602] material: `knight` PLA 29.1 g solid, about 10 g printed, 3.36 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+problems
+error[E0904] knight.mane_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-10.74, -2.50, 20.36), where base.side(11) and mane.side(11) meet
+  --> design.weave:24:19
+   |  mane_r = fillet mane.top.edges, mane.bottom.edges 0.8
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `base` and `mane` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): base.side(11) (cone), mane.side(11) (spline); at (-10.745, -2.5, 20.364)
+error[E0904] knight.nose_r: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (17.00, 3.20, 49.85), where head.corner(+x-y) and mouth.side(1) meet
+  --> design.weave:25:19
+   |  nose_r = fillet head.top.edges 0.8
+   |                  ^^^^^^^^^^^^^^
+   = fix: that corner is where `head` and `mouth` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): head.corner(+x-y) (spline), mouth.side(1) (plane); at (17, 3.199, 49.85)
+warning[W0599] the requirements ask for a look ("Stylised Staunton chess knight, 32 mm base, 70 mm tall": "stylised"), but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:1:1
+   |  design knight "Stylised Staunton chess knight, 32 mm base, 70 mm tall"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0751] knight: `knight` lying on its -z side needs support under 105.4 mm²: `mouth.side(3)` overhangs at 52 deg from upright (45 prints), 42.3 mm² at [x 13.2..17, y -5..5, z 47.7..50.7]; `head.side(-y)` overhangs at 59 deg from upright (45 prints), 25.4 mm² at [x 8.4..17, y -1.5..1.5, z 41..47.6]; `head.corner(-x-y)` overhangs at 58 deg from upright (45 prints), 19 mm² at [x 5.5..17, y -5..-0.9, z 39..47.7] (`mouth.side(3)` faces -z tilted 38.4° toward +x)
+  --> design.weave:6:6
+   |  part knight material PLA color "#e8dcc0" print: -z {
+   |       ^^^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+end: 2 errors, 2 warnings; 3 checks pass; first error[E0904] knight.mane_r; fix: that corner is where `base` and `mane` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edg…; all of them, with fixes, under `problems` above

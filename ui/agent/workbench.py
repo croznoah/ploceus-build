@@ -145,6 +145,13 @@ def attempt_hash(named):
     return f"{h:016x}"
 
 
+def nameless(text: str) -> str:
+    """Shell output to keep in the repo: without the home folder's path or the user's name."""
+    home = Path.home()
+    text = text.replace(str(home), "~")
+    return re.sub(rf"\b{re.escape(home.name)}\b", "user", text) if len(home.name) > 2 else text
+
+
 def capture_attempt(dest, root, main, digest, source="workbench"):
     """Keep a design that built with an error or refusal: its .weave files as built, its
     digest and meta.tsv, in dest/<hash>/ (once per distinct design). `ploceus cluster` and
@@ -165,7 +172,7 @@ def capture_attempt(dest, root, main, digest, source="workbench"):
         for name, data in named:
             (at / name).parent.mkdir(parents=True, exist_ok=True)
             (at / name).write_bytes(data)
-        (at / "digest.txt").write_text(digest)
+        (at / "digest.txt").write_text(nameless(digest))
         # Written last: an attempt with meta.tsv is complete.
         (at / "meta.tsv").write_text(f"main\t{main}\nsource\t{source}\nwhen\t{time.strftime('%Y-%m-%d')}\n")
     except OSError:
@@ -652,6 +659,7 @@ class Bridge:
         self.last_warn = 0
         self.last_stale = False
         self.closed = False  # the CLI has gone: nobody waits for an answer
+        self.made: dict[Path, bytes] = {}  # the design files this shell added, as it left them
 
     def _meter(self):
         elapsed = time.monotonic() - self.t0
@@ -703,11 +711,12 @@ class Bridge:
 
         copy_refs(s.root, s.mirror)
         self.calls += 1
+        began = time.time()
         with self.log(args["command"]) as log:
             returncode, timed_out = run_command(args["command"], s.mirror, shell_env(s.binary, s.docs), log, stopped)
             log.seek(0, 2)
             size = log.tell()
-            log.seek(max(0, size - 14000))
+            log.seek(max(0, size - 20000))
             output = log.read().decode(errors="replace")
 
         errs, warns, _, built = extract_counts(output)
@@ -731,7 +740,14 @@ class Bridge:
         if returncode is None and not timed_out:
             killed = "The user stopped this command. Output so far is below."
         head = killed if killed else f"Shell exit {returncode}"
-        content = [text(head + "\n" + ("…truncated…\n" if size > 14000 else "") + output)]
+        content = [text(head + "\n" + ("…truncated…\n" if size > 20000 else "") + output)]
+
+        # A design file this shell added and has now removed goes from the design too, unless
+        # someone changed it since. (The user's own files are never removed.)
+        for f in [f for f in self.made if f in original and not (s.mirror / f).exists()]:
+            kept = self.made.pop(f)
+            if f != Path(s.file) and (s.root / f).is_file() and (s.root / f).read_bytes() == kept:
+                (s.root / f).unlink()
 
         changes = []
         for f in files(s.mirror):
@@ -747,6 +763,8 @@ class Bridge:
             if target.resolve() != target or target.is_symlink() or (target.read_bytes() if target.exists() else None) != original.get(f):
                 raise ValueError(f"{f} changed outside shell. Re-read it first.")
             changes.append((target, data))
+            if f not in original or f in self.made:
+                self.made[f] = data
         for path, data in changes:
             path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
@@ -762,6 +780,10 @@ class Bridge:
                 path = (s.mirror / rel).resolve()
                 if not path.is_relative_to(s.mirror) or not path.is_file() or path.stat().st_size > MAX_IMAGE:
                     content.append(text(f"(image not found or invalid: {rel})"))
+                    continue
+                # Drawn by an earlier call although this one was to draw it: it shows the design before.
+                if path.stat().st_mtime < began - 1 and re.search(r"\bploceus\s+render\b|--look\b", args["command"]) and path.name in args["command"]:
+                    content.append(text(f"({rel} was not drawn again: nothing new to show)"))
                     continue
                 png = path.read_bytes()
                 if not png.startswith(b"\x89PNG\r\n\x1a\n"):

@@ -5,6 +5,7 @@
 //! material of parts that name none. Without the block the defaults below are used, and the
 //! digest says they were assumed.
 
+use ploceus_geom::math::Math;
 use crate::value::Value;
 use crate::{Ev, Fail};
 use ploceus_lang::ast::{Expr, File, Ident, Item};
@@ -61,16 +62,30 @@ impl Printer {
     pub fn side_of(&self, part: &str) -> &str {
         self.sides.iter().find(|(p, _)| p == part).map_or("-z", |(_, s)| s.as_str())
     }
+    /// The same while the part is being built, when `print: tie.bottom` names a face not there
+    /// yet: as modelled.
+    pub fn side_while_built(&self, part: &str) -> &str {
+        Some(self.side_of(part)).filter(|s| !crate::printing::pose::names_face(s)).unwrap_or("-z")
+    }
     pub fn bed_text(&self) -> String {
         format!("{} x {} x {} mm", trim(self.bed[0]), trim(self.bed[1]), trim(self.bed[2]))
     }
     /// One line for the digest: the values, and which were assumed.
     pub fn summary(&self) -> String {
-        let vals = format!("nozzle {} mm, layer {} mm, bed {}, material {}", trim(self.nozzle), trim(self.layer), self.bed_text(), self.material);
+        self.said(&self.material, false)
+    }
+
+    /// The same where the parts name their materials themselves.
+    pub(crate) fn summary_with(&self, materials: &str) -> String {
+        self.said(materials, true)
+    }
+
+    fn said(&self, material: &str, own: bool) -> String {
+        let vals = format!("nozzle {} mm, layer {} mm, bed {}, material {material}{}", trim(self.nozzle), trim(self.layer), self.bed_text(), if own { " (as the parts say)" } else { "" });
         if !self.written {
             return format!("printer: none given, so assumed {vals}; walls under {} mm are flagged. Write `printer {{ nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }}` for yours", trim(self.min_wall()));
         }
-        let assumed: Vec<&str> = ["nozzle", "layer", "bed", "material"].into_iter().filter(|k| !self.given.contains(k)).collect();
+        let assumed: Vec<&str> = ["nozzle", "layer", "bed", "material"].into_iter().filter(|k| !self.given.contains(k) && !(own && *k == "material")).collect();
         let vals = if self.given.contains(&"clearance") { format!("{vals}, clearance {} mm between parts printed together", trim(self.clearance)) } else { vals };
         if assumed.is_empty() {
             format!("printer: {vals}; walls under {} mm are flagged", trim(self.min_wall()))
@@ -253,8 +268,18 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
         let d = hi - lo;
         let part = file.items.iter().find_map(|i| if let Item::Part(q) = i && q.name.name == pm.name { Some(q) } else { None });
         let side = crate::printing::side_for(pm, &[], None).0;
-        let pose = print_pose([d.x, d.y, d.z], &side);
-        if fits(&pose, &p.bed) {
+        if let Some(s) = p.sides.iter().find(|(n, _)| *n == pm.name).map(|x| &x.1).filter(|s| crate::printing::pose::names_face(s))
+            && pm.body.is_some()
+            && crate::printing::pose::on_face(pm, s).is_none()
+        {
+            let at = part.and_then(|q| q.modifiers.iter().find(|(k, _)| k.name == "print")).and_then(|(_, v)| v.as_ref()).map(|v| v.span).unwrap_or_default();
+            out.push(
+                Diag::error("E0108", format!("`print: {s}`: `{}` has no flat face `{s}` to lie on", pm.name), at)
+                    .fix("name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`"),
+            );
+        }
+        let pose = pose_of(pm, &side);
+        if lies_on(pm, &side, &p.bed) {
             continue;
         }
         let span = part.map(|q| q.name.span).unwrap_or_default();
@@ -278,7 +303,7 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
             out.push(
                 Diag::warning(
                     "W0630",
-                    format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed Ploceus assumed ({}), even turned a quarter turn", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text(), if p.written { "the printer gives no `bed:`" } else { "no printer given" }),
+                    format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed Ploceus assumed ({}), whichever way it is turned", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text(), if p.written { "the printer gives no `bed:`" } else { "no printer given" }),
                     span,
                 )
                 .path(pm.name.clone())
@@ -291,7 +316,7 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
             continue;
         }
         out.push(
-            Diag::warning("W0620", format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed, even turned a quarter turn", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text()), span)
+            Diag::warning("W0620", format!("`{}` is {} x {} x {} mm{how} and does not fit the {} bed, whichever way it is turned", pm.name, trim(d.x), trim(d.y), trim(d.z), p.bed_text()), span)
                 .path(pm.name.clone())
                 .fix(fix),
         );
@@ -299,7 +324,39 @@ pub(crate) fn bed_fit(ev: &Ev, file: &File, p: &Printer) -> Vec<Diag> {
     out
 }
 
-/// Whether a box of size `d` fits the bed as it stands or turned a quarter turn about z.
+/// Whether a part lying on `side` fits the bed turned any way on it (a long can lies corner to
+/// corner on a bed shorter than it).
+pub(crate) fn lies_on(pm: &crate::PartModel, side: &str, bed: &[f64; 3]) -> bool {
+    let Some(b) = pm.body.as_ref() else { return false };
+    let pose = pose_of(pm, side);
+    if fits(&pose, bed) {
+        return true;
+    }
+    let (long, across) = (pose[0].max(pose[1]), bed[0].dhypot(bed[1]));
+    if pose[2] > bed[2] + 1e-6 || long > across {
+        return false;
+    }
+    let m = ploceus_kernel::tessellate(b, &ploceus_kernel::MeshParams { chord_tol: 0.2, max_angle: 0.5 });
+    let at: Vec<(f64, f64)> = m
+        .positions
+        .iter()
+        .map(|p| if side.ends_with(']') {
+            let q = crate::printing::pose::Rot::for_side(side).apply(*p);
+            (q.x, q.y)
+        } else { match side.trim_start_matches(['+', '-']) {
+            "x" => (p.y, p.z),
+            "y" => (p.x, p.z),
+            _ => (p.x, p.y),
+        } })
+        .collect();
+    (1..90).any(|k| {
+        let (s, c) = (k as f64).to_radians().dsin_cos();
+        let span = |f: &dyn Fn(&(f64, f64)) -> f64| at.iter().map(f).fold((f64::INFINITY, f64::NEG_INFINITY), |a, x| (a.0.min(x), a.1.max(x)));
+        let (u, v) = (span(&|p| p.0 * c + p.1 * s), span(&|p| p.1 * c - p.0 * s));
+        fits(&[u.1 - u.0, v.1 - v.0, pose[2]], bed)
+    })
+}
+
 pub(crate) fn fits(d: &[f64; 3], bed: &[f64; 3]) -> bool {
     let tol = 1e-6;
     d[2] <= bed[2] + tol && ((d[0] <= bed[0] + tol && d[1] <= bed[1] + tol) || (d[1] <= bed[0] + tol && d[0] <= bed[1] + tol))
@@ -307,6 +364,22 @@ pub(crate) fn fits(d: &[f64; 3], bed: &[f64; 3]) -> bool {
 
 /// A part's size as it lies on the bed with its `side` down (`-z` as modelled, `-y`, `+x` …):
 /// the axis it stands on becomes the height.
+/// The size `pm` takes on the bed lying on `side`: across, across, and up.
+pub(crate) fn pose_of(pm: &crate::PartModel, side: &str) -> [f64; 3] {
+    let Some((lo, hi)) = pm.body.as_ref().and_then(|b| b.bounds()) else { return [0.0; 3] };
+    let d = hi - lo;
+    if !side.ends_with(']') {
+        return print_pose([d.x, d.y, d.z], side);
+    }
+    let r = crate::printing::pose::Rot::for_side(side);
+    let m = ploceus_kernel::tessellate(pm.body.as_ref().expect("has bounds"), &ploceus_kernel::MeshParams { chord_tol: 0.2, max_angle: 0.5 });
+    let far = |f: fn(ploceus_geom::Vec3) -> f64| {
+        let (a, b) = m.positions.iter().map(|p| f(r.apply(*p))).fold((f64::INFINITY, f64::NEG_INFINITY), |a, x| (a.0.min(x), a.1.max(x)));
+        b - a
+    };
+    [far(|p| p.x), far(|p| p.y), far(|p| p.z)]
+}
+
 pub(crate) fn print_pose(d: [f64; 3], side: &str) -> [f64; 3] {
     match side.trim_start_matches(['+', '-']) {
         "x" => [d[1], d[2], d[0]],

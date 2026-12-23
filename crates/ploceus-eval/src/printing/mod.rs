@@ -108,12 +108,14 @@ pub fn material_of(pm: &PartModel, p: &Printer) -> String {
 /// The printer and material's limits for the analysis.
 pub fn settings(p: &Printer, material: &str) -> Settings {
     let name = crate::material::lookup(material).map_or("", |m| m.name);
+    // (Spans that come out clean enough to leave as they are, sagging by a layer or so: the top of
+    // an opening for a plug is one.)
     let max_bridge = match name {
-        "PLA" => 15.0,
-        "PETG" | "ABS" | "ASA" | "HIPS" => 10.0,
-        "Polycarbonate" | "Nylon PA12" | "Nylon PA6" => 8.0,
-        "TPU" | "Polypropylene" => 5.0,
-        _ => 10.0,
+        "PLA" => 20.0,
+        "PETG" | "ABS" | "ASA" | "HIPS" => 15.0,
+        "Polycarbonate" | "Nylon PA12" | "Nylon PA6" => 10.0,
+        "TPU" | "Polypropylene" => 6.0,
+        _ => 15.0,
     };
     let max_hole = if matches!(name, "TPU" | "Polypropylene") { 6.0 } else { 10.0 };
     Settings { nozzle: p.nozzle, layer: p.layer, max_bridge, max_hole }
@@ -125,6 +127,8 @@ pub fn settings(p: &Printer, material: &str) -> Settings {
 struct Kept {
     prepared: OnceLock<Arc<Prepared>>,
     sides: [Option<Analysis>; 6],
+    /// Lying on a face at a slant (`print: tie.bottom`).
+    slant: HashMap<String, Analysis>,
 }
 
 /// The key of everything an analysis reads: the body, and the printer's and material's limits.
@@ -152,8 +156,14 @@ fn analysis(pm: &PartModel, side: &str, seed: Option<&Mesh>) -> Option<Analysis>
 
 /// The analysis `analyses` has made.
 fn known(key: Key, side: &str) -> Option<Analysis> {
-    let k = SIDES.iter().position(|s| *s == side)?;
-    CACHE.with(|c| c.borrow().get(&key)?.sides[k].clone())
+    CACHE.with(|c| {
+        let c = c.borrow();
+        let kept = c.get(&key)?;
+        match SIDES.iter().position(|s| *s == side) {
+            Some(k) => kept.sides[k].clone(),
+            None => kept.slant.get(side).cloned(),
+        }
+    })
 }
 
 /// Makes the analyses of `pm` lying on `sides` that are not made yet, on all cores.
@@ -163,7 +173,12 @@ fn analyses(pm: &PartModel, key: Key, sides: &[&str], seed: Option<&Mesh>) {
     let s = settings(&p, &material_of(pm, &p));
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
-        let Kept { prepared, sides: done } = c.entry(key).or_default();
+        let Kept { prepared, sides: done, slant } = c.entry(key).or_default();
+        for side in sides.iter().filter(|s| !SIDES.contains(s)) {
+            if !slant.contains_key(*side) {
+                slant.insert(side.to_string(), analyse::analyse(prepared.get_or_init(|| prepare(key, body, seed)), side, &s));
+            }
+        }
         let todo: Vec<usize> = (0..SIDES.len()).filter(|&k| sides.contains(&SIDES[k]) && done[k].is_none()).collect();
         let made = crate::cache::memo_all(
             &todo,
@@ -243,6 +258,8 @@ pub(crate) fn side_for(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>) 
                 .min_by(|x, y| (x.1 - if x.0 == "-z" { 5.0 } else { 0.0 }).total_cmp(&(y.1 - if y.0 == "-z" { 5.0 } else { 0.0 })));
             (best.map_or("-z".into(), |b| b.0), How::Auto)
         }
+        // `print: tie.bottom`: the way that face looks.
+        Some(s) if pose::names_face(s) => (pose::on_face(pm, s).unwrap_or_else(|| "-z".into()), How::Written),
         Some(s) => (s.to_string(), How::Written),
     }
 }
@@ -254,6 +271,7 @@ pub(crate) fn part_print(pm: &PartModel, loads: &[LoadCase], seed: Option<&Mesh>
     let key = print_key(pm)?;
     analyses(pm, key, &SIDES, seed);
     let (side, how) = side_for(pm, loads, seed);
+    analyses(pm, key, &[&side], seed);
     let analysis = known(key, &side)?;
     let mut sides = Vec::new();
     let mut small_feet = Vec::new();
@@ -319,8 +337,8 @@ fn at(lo: Vec3, hi: Vec3) -> String {
 
 fn issue_text(i: &analyse::Issue, s: &Settings) -> String {
     let what = match &i.kind {
-        Kind::Overhang { deg } => format!("overhangs at {} deg from upright (45 prints)", trim(*deg)),
-        Kind::Ledge { reach } => format!("a flat underside sticking out {} mm over nothing", trim(*reach)),
+        Kind::Overhang { deg } => format!("overhangs at {} deg from upright (50 prints)", trim(*deg)),
+        Kind::Ledge { reach } => format!("a flat underside sticking out {} mm over nothing (held at one end only, so it is no bridge)", trim(*reach)),
         Kind::Bridge { span } => format!("a flat underside bridging {} mm, more than the {} mm the material spans", trim(*span), trim(s.max_bridge)),
         Kind::Island => "starts in mid-air: nothing under it and no wall to grow from".to_string(),
         Kind::Hole { d } => format!("a d{} hole lying level: its top arc sags past {} mm", trim(*d), trim(s.max_hole)),
@@ -385,6 +403,27 @@ fn note(pp: &PartPrint, p: &Printer) -> String {
         }
     }
     t
+}
+
+/// A flat face at a slant that the part lies on with next to no support, where it is modelled
+/// leaning: `tie.bottom`.
+fn flat_of_its_own(pm: &PartModel, pp: &PartPrint) -> Option<String> {
+    let b = pm.body.as_ref()?;
+    let mut by: HashMap<String, f64> = HashMap::new();
+    for (i, f) in b.faces.iter().enumerate() {
+        let id = ploceus_kernel::FaceId(i as u32);
+        if let ploceus_geom::Surface::Plane { .. } = b.surface_of(id)
+            && SIDES.iter().all(|s| (pose::side_dir(s) - b.face_normal(id, 0.0, 0.0)).length() > 1e-6)
+        {
+            *by.entry(format!("{}.{}", f.tag.feature, f.tag.role)).or_default() += ploceus_kernel::face_area_centroid(b, id).0;
+        }
+    }
+    let mut faces: Vec<(String, f64)> = by.into_iter().filter(|x| x.1 > 50.0 && x.1 > 2.0 * pp.analysis.contact).collect();
+    faces.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    faces.truncate(4);
+    faces.into_iter().map(|f| f.0).find(|f| {
+        pose::on_face(pm, f).and_then(|s| analysis(pm, &s, None)).is_some_and(|a| a.islands == 0 && a.support < 0.1 * pp.analysis.support && !small_foot(&a))
+    })
 }
 
 /// The fix for a part's printability warning: turn it where that helps, else the shape fix.
@@ -503,7 +542,11 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 let braces: Vec<String> = over.iter().take(if kept("W0751", &pp.part) { 0 } else { 3 }).filter_map(|x| brace(ev, *i, pp, x, &s, &mut taken).or_else(|| fixes::rib_brace(ev, *i, pp, x, &s, &mut taken))).collect();
                 // A round underside that lies on the bed: there is no edge to chamfer.
                 let rests = over.iter().all(|x| matches!(x.kind, Kind::Overhang { .. })) && a.foot < 0.25 * area;
-                let shape = if braces.is_empty() && rests {
+                let own = flat_of_its_own(&ev.parts[*i], pp);
+                let leans = own.is_some();
+                let shape = if let Some(f) = own {
+                    format!("it is only modelled leaning: `part {} print: {f} {{` lays that flat face on the bed, where it needs no support", pp.part)
+                } else if braces.is_empty() && rests {
                     format!("it lies on a round: cut a flat across its {} side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed", pp.side)
                 } else if braces.is_empty() {
                     "chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper".to_string()
@@ -516,7 +559,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                 diags.push(
                     Diag::warning("W0751", format!("`{}` lying on its {} side needs support under {} mm²: {}", pp.part, pp.side, r1(area), list(&over)), span)
                         .path(pp.part.clone())
-                        .fix(fix_for(pp, &shape)),
+                        .fix(if leans { shape } else { fix_for(pp, &shape) }),
                 );
             }
             if !long.is_empty() {
@@ -1124,7 +1167,9 @@ fn elephant_foot(ev: &mut Ev, i: usize, pp: &PartPrint, meshes: &[Option<Mesh>],
     // A gap wider than the flare plus a working clearance (0.1 mm at a 0.4 mm nozzle, between
     // a snug and a sliding fit) still works once the first layer flares into it.
     let margin = 0.1 * p.nozzle / 0.4;
-    let reach = squash + margin - 1e-3;
+    // Only a gap the flare closes: slicers take most of it off by default (elephant foot
+    // compensation), so a fit it only comes near is no problem.
+    let reach = squash + 1e-3;
     let mut trees: Vec<(usize, std::sync::Arc<crate::KeptTree>)> = Vec::new();
     // Boxes from the meshes: a B-rep's exact box is slow on curved faces (a gear's flanks, a
     // spring's coil), and the 1 mm margin below covers the meshes' sag.
@@ -1252,7 +1297,7 @@ pub(crate) fn check_printable(parts: &[&PartModel], loads: &[LoadCase]) -> (bool
         };
         let a = &pp.analysis;
         let s = settings(&p, &pp.material);
-        let fits = crate::printer::fits(&a.size, &p.bed);
+        let fits = crate::printer::lies_on(pm, &pp.side, &p.bed);
         if a.issues.is_empty() && fits {
             good.push(format!("`{}` on its {} side needs no support", pm.name, pp.side));
             continue;

@@ -1,0 +1,93 @@
+== 2.5
+ploceus: fine FEA of `can` in case main gave no result (3.2 s)
+ploceus: fine FEA of `can` in case main gave no result (6.5 s)
+built in 12936 ms, 2 parts, 1 error, 2 warnings; 8 checks pass
+error[E0520] can.neck: could not rebuild face neck.tool1: open boundary at (50.322, 0, 49.365)
+end: 1 error, 2 warnings; 8 checks pass; first error[E0520] can.neck; fix: a fillet of 2.5 mm may be too big for these edges; try a smaller size; all of them, with fixes, under `problems` above
+== 2
+ploceus: fine FEA of `can` in case main gave no result (3.5 s)
+ploceus: fine FEA of `can` in case main gave no result (5.9 s)
+built in 12597 ms, 2 parts, 1 error, 2 warnings; 8 checks pass
+error[E0520] can.neck: could not rebuild face neck.tool1: open boundary at (50.322, 0, 49.365)
+end: 1 error, 2 warnings; 8 checks pass; first error[E0520] can.neck; fix: a fillet of 2 mm may be too big for these edges; try a smaller size; all of them, with fixes, under `problems` above
+== 3
+ploceus: fine FEA of `can` in case main gave no result (3.3 s)
+ploceus: fine FEA of `can` in case main gave no result (6.1 s)
+built in 13105 ms, 2 parts, 1 error, 2 warnings; 8 checks pass
+error[E0520] can.neck: could not rebuild face neck.tool1: open boundary at (50.322, 0, 49.365)
+end: 1 error, 2 warnings; 8 checks pass; first error[E0520] can.neck; fix: a fillet of 3 mm may be too big for these edges; try a smaller size; all of them, with fixes, under `problems` above
+watering_can: houseplant watering can, 800 ml with room below the rim
+built in 13105 ms, 2 parts, 1 error, 2 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 can.neck, W0751 rose, W0754 rose (each with its fix under `problems` at the end)
+
+part can (PETG): 248.3 x 103.448 x 161.094 mm (x -94.5..153.8, y -51.724..51.724, z 0..161.094), 157,083 mm³, 18 faces, keeps 877.3 ml of water standing after a rinse (134.9 mm deep), 2 holes or loops through
+  body     revolve polygon 7 points (3 smooth) at …            +985,917 mm³  [x -51.72..51.72, y -51.72..51.72, z 0..138]
+  spout    loft circle d19 to circle d11 to circle d9.8 (ruled) along path of 2 points (180.54 mm long) at …     +25,007.7 mm³  [x 50.22..153.8, y -8.95..8.95, z 22.68..161.09]
+  handle   sweep ellipse 19x13 along path of 4 points at …     +25,447.4 mm³  [x -94.5..-41.21, y -9.5..9.5, z 8.88..129.81]
+  cavity   revolve polygon 7 points (3 smooth) at …            −867,661 mm³  [x -49.32..49.32, y -49.32..49.32, z 3..138]
+  channel  loft circle d14 to circle d6 (ruled) along path of 2 points (180.54 mm long) at …     −12,004.6 mm³  [x 48.34..152.33, y -6.56..6.56, z 23.6..159.89]
+  roots    fillet 3 on 2 edges                                   +466.6 mm³
+  neck     fillet                                            FAILED (see problems)
+  rim      fillet 0.9 on 2 edges (1 along `body`, 1 along `cavity`)       −89.4 mm³
+
+part rose (PETG): 37.123 x 36 x 37.44 mm (x 136.685..173.808, y -18..18, z 144.022..181.462), 5,259.3 mm³, 35 faces, 25 holes or loops through
+  cup  revolve polygon 11 points at … along …              +5,320.9 mm³  [x 136.68..173.81, y -18..18, z 144.02..181.46]
+  h0   cylinder d1.4 h5 on cup.top (facing +z tilted 39.2° toward +x), also opens through cup.side(7)         −2.5 mm³  [x 158.3..160.39, y -0.7..0.7, z 168.41..170.54]
+  h1   cylinder d1.4 h5 on cup.top (facing +z tilted 39.2° toward +x) x8, also opens through cup.side(7)        −19.7 mm³  [x 153.33..165.36, y -7.1..7.1, z 164.37..174.58]
+  h2   cylinder d1.4 h5 on cup.top (facing +z tilted 39.2° toward +x) x16, also opens through cup.side(7)        −39.4 mm³  [x 148.37..170.32, y -13.5..13.5, z 160.33..178.62]
+
+checks
+  pass  safety_factor(can) >= 2  (safety_factor(can) is 260 by hand formulas, in case main (the section through (-0.4, 0, 10.7) (99.2 x 99.2 mm, 976 mm²) carries all the load past it to the supports: 0.115 MPa at (-50.8, 0.5, 10.7) by beam bending, so its peak stress is at least that (safety factor … [more: --detail all]
+  pass  single_solid(can)  [C0101]
+  pass  min_wall(can) >= 1.6  (min_wall(can) is 1.996 mm, between `spout.side` and `channel.side` near (147.7, -4, 153.8))  [C0201]
+  pass  water_held(can) >= 800 ml  (water_held(can) is 877317 mm³ (877.3 ml), up to 134.9 mm deep, within x -48.7..137.5, y -49.3..48.5, z 3..137.9)  [C0211]
+  pass  top(can.spout) >= height + 15  (top(can.spout) is 161.094 mm)  [C0207]
+  pass  single_solid(rose)  [C0101]
+  pass  min_wall(rose) >= 1.5  (min_wall(rose) is 1.6 mm, between `cup.top` and `cup.side(7)` near (150.8, 6.6, 176.4))  [C0201]
+  pass  fits_bed(can, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `rose` slide along (0.63, 0, 0.78), 0..40 mm: moves freely, hits nothing; nothing stops it at 40 mm: it slides on past it, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not); stopped at 0 mm (`rose` meets `can`)
+note[N0202] bill of materials: make can (199.5 g PETG, 157.1 cm³), rose (6.7 g PETG, 5.3 cm³)
+note[N0110] gaps between parts: `can` to `rose` 0.1 mm at the closest, near (144.9, 2.7, 158.5)
+note[N0604] print: `can` lies on its -z side (`print: -z`): 248.3 x 103.4 x 161.1 mm, 6352.4 mm² on the bed; needs support under 2 faces (46.7 mm²): … [more: --detail N0604]
+note[N0604] print: `rose` lies on its -z side (`print: -z`): 37.1 x 36 x 37.4 mm, 0 mm² on the bed; needs support under 3 faces (1297.9 mm²): `cup.side(7)` … [more: --detail N0604]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `can`; plate 2: `rose`); export writes one 3MF per plate
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 25 N toward +z
+    force 25 N at (-81.5, 0, 64.5) toward +z on `can`
+    fixed can.body.bottom on `can` (6,361.7 mm², 1 face, facing -z)
+  case knock: 1 load, 1 support; the loads add up to 10 N toward -z
+    force 10 N over can.spout.top (47.2 mm², 1 face) toward -z on `can`
+    fixed can.body.bottom on `can` (6,361.7 mm², 1 face, facing -z)
+
+variants (1 built and checked with the design)
+  print_layout (line 58: rose_on 0): can 248.3 x 103.4 x 161.1 mm, rose 36 x 36 x 27.6 mm; 8 checks pass; no problems the design does not have
+
+problems
+error[E0520] can.neck: could not rebuild face neck.tool1: open boundary at (50.322, 0, 49.365)
+  --> t.weave:36:3
+   |  neck = fillet edges(spout, body) 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a fillet of 3 mm may be too big for these edges; try a smaller size
+   = kernel: union in fillet, build-subfaces (rebuild-face): neck.tool1 (cone); pieces 228; at (50.322, 0, 49.365)
+warning[W0751] rose: `rose` lying on its -z side needs support under 1297.9 mm²: `cup.side(7)` overhangs at 51 deg from upright (45 prints), 763 mm² at [x 146.4..171.2, y -16..16, z 158.8..179]; `cup.side(3)` overhangs at 84 deg from upright (45 prints), 458.7 mm² at [x 153.5..171.7, y -16.8..17.2, z 154.6..164.2]; `cup.bottom` overhangs at 51 deg from upright (45 prints), 76.2 mm² at [x 136.7..148.2, y -7.4..7.4, z 144..153.4] (`cup.side(7)` faces -z tilted 39.2° toward -x, `cup.bottom` faces -
+  --> t.weave:45:6
+   |  part rose material PETG print: -z color "#d9a441" {
+   |       ^^^^
+   = fix: it lies on a round: cut a flat across its -z side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed
+warning[W0754] rose: `rose` lying on its -z side stands 37.4 mm tall on 0.3 mm² of bed: too small a foot to stay stuck down
+  --> t.weave:45:6
+   |  part rose material PETG print: -z color "#d9a441" {
+   |       ^^^^
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+summarised: the full digest is 8925 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 8 checks pass; first error[E0520] can.neck; fix: a fillet of 3 mm may be too big for these edges; try a smaller size; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `can` in case main gave no result (3.2 s)
+ploceus: fine FEA of `can` in case main gave no result (6.9 s)
+built in 11695 ms, 2 parts, 1 error, 0 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+note[N0604] print: `can` lies on its -z side (`print: -z`): 248.3 x 103.4 x 161.1 mm, 6352.4 mm² on the bed; needs support under 2 faces (46.7 mm²): `roots.face` overhangs at 85 deg from upright (45 prints), 41.8 mm² at [x -51.1..-46.7, y -5.1..5.3, z 101.4..104.6]; `handle.side` overhangs at 48 deg from upright (45 prints), 4.9 mm² at [x -88.3..-79.2, y -4.8..3.9, z 48.1..72.8]; the load path from `can.body.bottom` to `can.spout.top` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0604] print: `rose` lies on its -z side (`print: -z`): 36 x 36 x 27.6 mm, 976.3 mm² on the bed; needs no support
+error[E0520] can.neck: could not rebuild face neck.tool1: open boundary at (50.322, 0, 49.365)
+end: 1 error, 0 warnings; 8 checks pass; first error[E0520] can.neck; fix: a fillet of 3 mm may be too big for these edges; try a smaller size; all of them, with fixes, under `problems` above

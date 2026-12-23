@@ -1103,6 +1103,8 @@ fn not_walls(pm: &PartModel) -> (Vec<String>, Vec<&str>) {
 fn non_text_walls(pm: &PartModel, b: &Body, under: f64) -> Vec<Wall> {
     let (skip, text) = not_walls(pm);
     let mut ws = walls(b, &skip, under);
+    // (A wall written as just the limit is not under it.)
+    ws.retain(|w| w.thick < under - 1e-3);
     if !text.is_empty() {
         ws.retain(|w| !(text.contains(&b.faces[w.faces.0.ix()].tag.feature.as_str()) && text.contains(&b.faces[w.faces.1.ix()].tag.feature.as_str())));
     }
@@ -1423,6 +1425,14 @@ impl Ev {
         Ok((pm, feat))
     }
 
+    /// `gap(a, b)` and where it is.
+    pub(crate) fn measure_gap(&self, args: &[ploceus_lang::ast::Arg]) -> Result<(f64, String), String> {
+        let pos: Vec<&Expr> = args.iter().filter(|a| a.name.is_none()).map(|a| &a.value).collect();
+        let [a, b, ..] = pos.as_slice() else { return Err("`gap` needs two parts: gap(lid, box)".into()) };
+        let ((pa, fa), (pb, fb)) = (self.gap_target(a)?, self.gap_target(b)?);
+        gap_of(pa, fa.as_deref(), pb, fb.as_deref()).map(|g| (g.0, g.2))
+    }
+
     /// What a gap is measured from: a part, a feature, or one face (`pad.blade.side(+x)`).
     pub(crate) fn gap_target(&self, e: &Expr) -> Result<(&PartModel, Option<String>), String> {
         let text = crate::expr::render(e);
@@ -1711,7 +1721,7 @@ impl Ev {
 }
 
 /// The smallest gap between two parts (or their features' faces), as `gap(a, b)` measures it.
-pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b: Option<&str>) -> Result<(f64, Vec3), String> {
+pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b: Option<&str>) -> Result<(f64, Vec3, String), String> {
     let (a, b) = (pm.body.as_ref().ok_or_else(|| format!("`{}` did not build", pm.name))?, pb.body.as_ref().ok_or_else(|| format!("`{}` did not build", pb.name))?);
     let params = MeshParams { chord_tol: 0.02, max_angle: 0.25 };
     let (ma_full, mb_full) = (ploceus_kernel::tessellate(a, &params), ploceus_kernel::tessellate(b, &params));
@@ -1769,7 +1779,11 @@ pub(crate) fn gap_of(pm: &PartModel, feat: Option<&str>, pb: &PartModel, feat_b:
     let (d, m) = if d1 <= d2 { (d1, m1) } else { (d2, m2) };
     // The meshes' facets cut inside curves: settle it on the exact faces nearest
     // there (a 0.4 mm gap round a pin measures 0.4, not 0.397).
-    Ok((crate::exact_gap(a, &ma, b, &mb, m, d), m))
+    let face = |body: &Body, mesh: &ploceus_kernel::Mesh, part: &str| {
+        crate::nearest_face(mesh, m).map_or(part.to_string(), |f| format!("{part}.{}", body.faces[f.ix()].tag.feature))
+    };
+    let whose = format!(" at the closest, near {}, between `{}` and `{}`", pt(m), face(a, &ma, &pm.name), face(b, &mb, &pb.name));
+    Ok((crate::exact_gap(a, &ma, b, &mb, m, d), m, whose))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1892,7 +1906,7 @@ pub(crate) fn use_notes(ev: &mut Ev) -> (Vec<crate::Note>, Vec<Option<Mesh>>) {
         if pools.volume >= 500.0 && !covered {
             wet.push((i, pools.volume / 1000.0, pools.deepest));
         }
-        if held {
+        if held || ev.mounted {
             continue;
         }
         // What rests on it: reference objects touching it from above its floor.
@@ -1989,12 +2003,12 @@ pub(crate) fn water_held(b: &Body) -> Pools {
 
 /// Pools on a body meshed as [`water_held`] and [`use_notes`] both do.
 fn pools_key(body: crate::reads::Key, on_counter: bool) -> crate::reads::Key {
-    Fp::new("pools").key(body).int(on_counter as usize).end()
+    Fp::new("pools 2").key(body).int(on_counter as usize).end()
 }
 
 /// A priority flood spends much of its time running across a flat floor. Keep the
 /// current height's frontier in a bit set, in the same highest-node-first order as
-/// the heap. A ceiling can make a new level *lower*, so still check the heap first.
+/// the heap, which still holds other heights: checked first.
 /// Each node enters once. Larger maps use the heap for everything.
 struct Flood {
     other: std::collections::BinaryHeap<(std::cmp::Reverse<i64>, usize)>,
@@ -2157,24 +2171,29 @@ pub(crate) fn water_held_mesh(m: &Mesh, on_counter: bool) -> Pools {
                 if !level[b].is_nan() || ca.min(cb) - ba.max(bb) < 0.3 {
                     continue;
                 }
-                level[b] = level[a].max(ba.max(bb)).max(bb).min(cb);
+                // (A ceiling on the way is no lid on the level: water under it is pressed up past it.)
+                level[b] = level[a].max(ba.max(bb));
                 heap.push(level[b], b);
             }
         }
     }
-    // Water held where rain falls, the air open to the sky. Shallower than a fifth of a
+    // Water held: up to its level, or to the ceiling over it (under a can's shoulder, in its
+    // spout). Air nothing reaches is closed in and holds none. Shallower than a fifth of a
     // millimetre is a film, not a pool (and facet noise).
     let mut out = Pools { volume: 0.0, deepest: 0.0, lo: v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), hi: v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY) };
-    for k in 0..nx * ny {
-        let n = start[k + 1] - 1;
-        let base = air[n].0;
-        let d = if level[n].is_nan() { 0.0 } else { level[n] - base };
+    for n in 0..air.len() {
+        let (base, top) = air[n];
+        if level[n].is_nan() || base == f64::NEG_INFINITY {
+            continue;
+        }
+        let d = level[n].min(top) - base;
         if d > 0.2 {
+            let k = cell_of[n];
             let (x, y) = at(k % nx, k / nx);
             out.volume += d * cell * cell;
             out.deepest = out.deepest.max(d);
             out.lo = v3(out.lo.x.min(x), out.lo.y.min(y), out.lo.z.min(base));
-            out.hi = v3(out.hi.x.max(x), out.hi.y.max(y), out.hi.z.max(level[n]));
+            out.hi = v3(out.hi.x.max(x), out.hi.y.max(y), out.hi.z.max(base + d));
         }
     }
     if out.volume == 0.0 { none } else { out }

@@ -1,0 +1,24 @@
+problems
+error[E0201] `lp` is defined twice
+  --> design.weave:34:5
+   |  let lp = 5 + 0.3               // lever bore
+   |      ^^
+   = fix: rename one of them
+warning[W0751] lever: `lever` lying on its +x side needs support under 5.6 mm²: `nub.side` overhangs at 84 deg from upright (45 prints), 5.6 mm² at [x -9.6..-9, y 23.8..26.2, z 51.6..54.1]
+  --> design.weave:96:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0570] lever: `ones`, which `lever` moves, runs into `click_ones` from 0.57° (free up to there) to 12.75°, free again after (5.55 mm³ at most): `ones.star`, `ones.clicks` against `click_ones.arm`, `click_ones.ease` within [x 14.9..18.4, y -1.14..1.14, z 10.83..11.89]; also `tens`, which `lever` moves, runs into `click_tens` from 0.57° (free up to there) to 12.75°, free again after (5.56 mm³ at most): `tens.star`, `tens.clicks` against `click_tens.arm` within [x -18.4..-14.9, y -1.14..1.14, z 10.84..11.89] (2 collisions over its range, each listed)
+  --> design.weave:130:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`
+summarised: the full digest is 25884 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 7 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0201] lp; fix: rename one of them; all of them, with fixes, under `problems` above
+checks
+  pass  safety_factor(lever) >= 2  (safety_factor(lever) is 11.2 (against PETG yield 39.7 MPa in the peak's direction; peak 3.53 MPa at (0.5, -1.6, 52.3)) in case main [FEA: 32,293 quadratic tets, 1001 ms; it is not a clean beam, plate or pressure vessel (it is held by `lever.bore.side`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end)]; at a sharp inside edge near (2.5, -12, 58.3) the linear stress has no finite value (FEA shows 32.4 MPa and rising as the mesh refines): round that edge; the figures here are away from it; assumes solid plastic (100% infill): sparse infill is weaker than this)  [C0303]
+  skip  safety_factor(body) >= 2  (it is not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends); and FEA did not run: FEA would need more than 15,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check (meshing failed: mesh would need about 32649 tetrahedra (cap 15000); use an element size of at least 6.986 mm))  [C0303]
+  pass  assembly_order()  (1. start with `body`; 2. `click_tens`: in from +x (39.3 mm along -x); 3. `tens`: in from +x (39 mm along -x); 4. `lever`: in from +x (39 mm along -x); 5. `ones`: in from +x (20.4 mm along -x); 6. `click_ones`: in from +x (20.4 mm along -x); 7. `cover`: in from +x (17.3 mm along -x); 8. 4 x M3 through `cover.holes` into `body` (driver from +x, clear for 80 mm) (31 ms))  [C0111]
+  pass  visible(ones.drum.side(10))  (88.3% of it is seen of 105 mm², seen straight on; `body` covers 12%; `>= 90` asks for more than half)  [C0209]
+  pass  visible(tens.drum.side(1))  (88.2% of it is seen of 104 mm², seen straight on; `body` covers 12%; `>= 90` asks for more than half)  [C0209]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(lever)  [C0101]
+  pass  single_solid(cover)  [C0101]
+note[N0311] mechanism: driven by `lever` from 0° to 13.5°; `ones` ranges 0° to 36°; `tens` ranges 0° to 36°; `ones` follows it at 2.667 times its motion (the … [more: --detail N0311]

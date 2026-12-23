@@ -127,7 +127,9 @@ pub enum ShapeKind {
     /// height (into the part for cuts).
     Revolve { profile: Profile, angle: f64, start: f64 },
     /// A ball centred on the placement point (a first feature stands on z = 0).
-    Ball { r: f64 },
+    /// A sphere; `stretch`: scaled by these along the face's x and y (an ellipsoid, `r` its
+    /// half height).
+    Ball { r: f64, stretch: Option<(f64, f64)> },
     /// A spherical cap: base circle of radius `a` on the face, `h` high (or deep).
     Dome { a: f64, h: f64 },
     /// A user's `component`, with its arguments: built in its own frame (z = 0 on the face
@@ -135,7 +137,7 @@ pub enum ShapeKind {
     Component { name: String, args: Vec<(String, Value)> },
     /// Another part grown by a clearance, where it is: `cut fit(phone, 0.3)` makes the
     /// cavity it fits in.
-    Fit { part: usize, clearance: f64 },
+    Fit { part: usize, clearance: f64, port: Option<String> },
     /// A sweep, loft or thread (or a path, which only `sweep` uses): built in its own frame
     /// like a component.
     Freeform(std::sync::Arc<crate::freeform::Spec>),

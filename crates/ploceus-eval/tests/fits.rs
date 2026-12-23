@@ -297,14 +297,12 @@ fn points_go_on_the_faces_they_lie_on() {
 }
 
 #[test]
-fn an_empty_holder_is_a_warning_until_something_or_a_check_fills_it() {
+fn an_empty_holder_is_noted_until_something_or_a_check_fills_it() {
+    let empty = |src: &str| evaluate(src).notes.iter().any(|n| n.code == "N0101" && n.contains("`org.pod`"));
     let src = "part org material PLA {\n  body = box(80, 60, h: 40)\n  pod = cut box(50, 40, depth: 30) on body.top\n}\n";
-    let m = evaluate(src);
-    assert!(m.diags.iter().any(|d| d.code == "W0546" && d.message.contains("`org.pod`")), "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
-    let m = evaluate(&format!("{src}check volume(org.pod) >= 50 ml\n"));
-    assert!(!codes(&m).contains(&"W0546"));
-    let m = evaluate(&format!("{src}part thing reference {{\n  t = box(40, 30, h: 35) on org.pod.floor\n}}\n"));
-    assert!(!codes(&m).contains(&"W0546"));
+    assert!(empty(src));
+    assert!(!empty(&format!("{src}check volume(org.pod) >= 50 ml\n")));
+    assert!(!empty(&format!("{src}part thing reference {{\n  t = box(40, 30, h: 35) on org.pod.floor\n}}\n")));
 }
 
 #[test]

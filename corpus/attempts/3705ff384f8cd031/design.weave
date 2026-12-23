@@ -1,0 +1,44 @@
+design hose_elbow "60 degree shop vac adapter: 35 mm hose spigot to a socket over a 40 mm tool port"
+
+param port_od = 40 in 38..42 "Outside diameter of the tool port"
+param port_fit = 0.4 in 0.1..0.8 "Added to the socket diameter so it slides on"
+param hose_end = 35 in 33..37 "Outside diameter of the end the hose slips over"
+param turn = 60 in 30..75 "Turn, degrees"
+param wall = 2.6 in 2..4
+param socket_l = 30 in 20..45
+param spigot_l = 35 in 25..50
+param bend_r = 48 in 40..80 "Radius of the bend's centre line"
+param port_id = 36 in 30..37 "Assumed bore of the tool port"
+
+let socket_d = port_od + port_fit
+let bore_in = port_id + 1               // wider than the port's own bore: no lip facing the chips
+let bore_out = hose_end - 2*wall
+let lead = 3
+let leg = bend_r*tan(turn deg/2) + lead
+let sx = sin(turn deg)
+let sz = cos(turn deg)
+let cz = socket_l + leg                 // where the two centre lines cross
+let ex = leg*sx
+let ez = cz + leg*sz                    // root of the spigot
+
+part tool_port reference {
+  pipe = tube(od: port_od, id: port_id, h: socket_l + 20) at {x: 0, y: 0, z: -20}
+}
+
+part elbow material PETG color "#e8823a" {
+  socket = cylinder(d: socket_d + 2*wall, h: socket_l)
+  bend = add loft(circle(d: socket_d + 2*wall), circle(d: hose_end), along: path([0, 0, 0], [0, 0, leg], [ex, 0, leg + leg*sz], r: bend_r)) at {x: 0, y: 0, z: socket_l}
+  spigot = add cylinder(d: hose_end, h: spigot_l) at {x: ex, y: 0, z: ez} along [sx, 0, sz]
+  seat = cut cylinder(d: socket_d, h: socket_l) at {x: 0, y: 0, z: 0}
+  duct = cut loft(circle(d: bore_in), circle(d: bore_out), along: path([0, 0, 0], [0, 0, leg], [ex, 0, leg + leg*sz], r: bend_r)) at {x: 0, y: 0, z: socket_l}
+  outlet = cut cylinder(d: bore_out, h: spigot_l) at {x: ex, y: 0, z: ez} along [sx, 0, sz]
+  lead_in = chamfer edges(socket.bottom, seat) 1
+  tip = chamfer spigot.top.edges 1
+}
+
+fixed elbow.seat
+load 50 N on elbow.spigot toward -z     // hose tugged or snagged
+check safety_factor(elbow) >= 2
+check single_solid(elbow)
+check min_wall(elbow) >= 1.5
+check gap(elbow, tool_port) >= 0

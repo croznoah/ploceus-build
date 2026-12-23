@@ -1,0 +1,156 @@
+design pill_week "7-day pill organiser, one print: each lid turns on a captive pin and clicks shut"
+// Drawn as printed: every lid lies open on the bed behind the box. Pose lid1..lid7 = 180 to close.
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param pitch = 25 in 22..29       // one day to the next
+param d     = 33 in 28..45       // box, front to back
+param h     = 22 in 18..32       // box height
+param wall  = 2.4 in 2..3
+param t     = 2.6 in 2.2..4      // lid thickness
+param c     = 0.4 in 0.3..0.5    // gap between parts printed together
+param lidgap = 0.8 in 0.6..1.2   // lid to lid
+param play = 0.3 in 0.3..0.4     // pin to bore, all round
+param click = 0.85 in 0.7..0.95  // hook over ridge; the hinge play takes up to `play` of it
+param letter = 12 in 8..14
+
+let total = 7 * pitch + wall
+let az  = (h + t) / 2            // hinge axis: half a turn lays a lid on the rim
+let kr  = 4
+let ay  = kr + 0.5
+let g   = kr * 0.7071            // 45 degree tangent under the knuckles
+let pin_d = 3.4
+let kw  = 10                     // lid knuckle width
+let web = pitch - kw - 2 * c     // box knuckle width
+let far = 2 * ay                 // open lid starts here
+let arm_l = 15.5
+let zc = h - arm_l               // height of the hook's tip when shut
+let arm_t = 1.3
+let hook_o = 1.0
+let hook_w = 10
+let lip = 10                     // lid overhang to lift with a thumb
+let lid_d = d + lip
+let clear = 1.25                 // hook tip to box front: its arc must miss the rim
+let slack = clear + hook_o       // arm to box front
+let rp = clear + click           // ridge stands out this far
+
+part box material PETG color "#e9eef2" {
+  body   = box(total, d, h) at {x: 0, y: -d / 2, z: 0}
+  cells  = cut rounded_box(pitch - wall, d - 2 * wall, h: h, r: 3) at [for i in 0..6: {x: (i - 3) * pitch, y: -d / 2, z: 2}]
+  scoop  = fillet cells.floor.edges 2.9
+  ridges = add polygon([-d + 1, zc + click + 0.2 - rp], [-d, zc + click + 0.2 - rp], [-d - rp, zc + click + 0.2], [-d - rp, zc + click + 0.8], [-d, zc + click + 0.8 + rp], [-d + 1, zc + click + 0.8 + rp], h: hook_w + 2) at [for i in 0..6: {x: (i - 3) * pitch - hook_w / 2 - 1, y: 0, z: 0}] along +x
+  webs   = add polygon([-1, 0], [ay, 0], [ay, az - 2 * g], [ay + g, az - g], [ay, az], [ay, az + kr], [-1, az + kr], h: web) at [for i in 1..6: {x: (i - 3.5) * pitch - web / 2, y: 0, z: 0}] along +x
+  ends   = add polygon([-1, 0], [ay, 0], [ay, az - 2 * g], [ay + g, az - g], [ay, az], [ay, az + kr], [-1, az + kr], h: (web + wall) / 2) at [{x: -total / 2, y: 0, z: 0}, {x: total / 2 - (web + wall) / 2, y: 0, z: 0}] along +x
+  knuckles = add cylinder(d: 2 * kr, h: web) at [for i in 1..6: {x: (i - 3.5) * pitch - web / 2, y: ay, z: az}] along +x
+  end_knuckles = add cylinder(d: 2 * kr, h: (web + wall) / 2) at [{x: -total / 2, y: ay, z: az}, {x: total / 2 - (web + wall) / 2, y: ay, z: az}] along +x
+  corners_f = fillet edges(body.side(-y), body.side(+x)), edges(body.side(-y), body.side(-x)) 2.5
+  pin    = add cylinder(d: pin_d, h: total - 2) at {x: -total / 2 + 1, y: ay, z: az} along +x
+}
+
+part lid1 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (1 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (1 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (1 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * play, h: kw + 2) at {x: (1 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: hook_o, t: arm_t, l: arm_l, release: 45) on plate.top at {x: (1 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("M", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (1 - 4) * pitch, y: far + d / 2 + 2}
+}
+part lid2 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (2 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (2 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (2 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * play, h: kw + 2) at {x: (2 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: hook_o, t: arm_t, l: arm_l, release: 45) on plate.top at {x: (2 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("T", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (2 - 4) * pitch, y: far + d / 2 + 2}
+}
+part lid3 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (3 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (3 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (3 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * play, h: kw + 2) at {x: (3 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: hook_o, t: arm_t, l: arm_l, release: 45) on plate.top at {x: (3 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("W", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (3 - 4) * pitch, y: far + d / 2 + 2}
+}
+part lid4 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (4 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (4 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (4 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * play, h: kw + 2) at {x: (4 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: hook_o, t: arm_t, l: arm_l, release: 45) on plate.top at {x: (4 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("T", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (4 - 4) * pitch, y: far + d / 2 + 2}
+}
+part lid5 material PETG color "#2f9e94" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (5 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (5 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (5 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * play, h: kw + 2) at {x: (5 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: hook_o, t: arm_t, l: arm_l, release: 45) on plate.top at {x: (5 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("F", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (5 - 4) * pitch, y: far + d / 2 + 2}
+}
+part lid6 material PETG color "#e08a3c" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (6 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (6 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (6 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * play, h: kw + 2) at {x: (6 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: hook_o, t: arm_t, l: arm_l, release: 45) on plate.top at {x: (6 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("S", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (6 - 4) * pitch, y: far + d / 2 + 2}
+}
+part lid7 material PETG color "#e08a3c" {
+  plate   = rounded_box(pitch - lidgap, lid_d, h: t, r: 2) at {x: (7 - 4) * pitch, y: far + lid_d / 2, z: 0}
+  leaf    = add polygon([ay, 0], [far + 2, 0], [far + 2, t], [far - 0.5, t], [far - 0.5, az], [ay, az], [ay - g, az - g], [ay, az - 2 * g], h: kw) at {x: (7 - 4) * pitch - kw / 2, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 2 * kr, h: kw) at {x: (7 - 4) * pitch - kw / 2, y: ay, z: az} along +x
+  bore    = cut cylinder(d: pin_d + 2 * play, h: kw + 2) at {x: (7 - 4) * pitch - kw / 2 - 1, y: ay, z: az} along +x
+  clip    = add snap_hook(w: hook_w, overlap: hook_o, t: arm_t, l: arm_l, release: 45) on plate.top at {x: (7 - 4) * pitch, y: far + d + slack} toward -y
+  soft    = chamfer plate.bottom.edges 0.5
+  day     = cut text("S", size: letter, depth: 0.6, bold: true) on plate.bottom at {x: (7 - 4) * pitch, y: far + d / 2 + 2}
+}
+
+accept W0526 box.pin "the pin passes 2.8 mm behind the box on purpose; the lid knuckles turn round it there"
+
+assembly {
+  lid1 hinge +x at {y: ay, z: az} range [0, 180] "flips shut"
+  lid2 hinge +x at {y: ay, z: az} range [0, 180] "flips shut"
+  lid3 hinge +x at {y: ay, z: az} range [0, 180] "flips shut"
+  lid4 hinge +x at {y: ay, z: az} range [0, 180] "flips shut"
+  lid5 hinge +x at {y: ay, z: az} range [0, 180] "flips shut"
+  lid6 hinge +x at {y: ay, z: az} range [0, 180] "flips shut"
+  lid7 hinge +x at {y: ay, z: az} range [0, 180] "flips shut"
+}
+
+check click - play >= 0.4
+check single_solid(box)
+check min_wall(box) >= 1.6
+check fits_bed(box)
+check volume(box.cells) >= 80 ml
+check single_solid(lid1)
+check gap(box, lid1) >= play - 0.01
+check snap_strain(lid1.clip) <= 0.01
+check single_solid(lid2)
+check gap(box, lid2) >= play - 0.01
+check snap_strain(lid2.clip) <= 0.01
+check single_solid(lid3)
+check gap(box, lid3) >= play - 0.01
+check snap_strain(lid3.clip) <= 0.01
+check single_solid(lid4)
+check gap(box, lid4) >= play - 0.01
+check snap_strain(lid4.clip) <= 0.01
+check single_solid(lid5)
+check gap(box, lid5) >= play - 0.01
+check snap_strain(lid5.clip) <= 0.01
+check single_solid(lid6)
+check gap(box, lid6) >= play - 0.01
+check snap_strain(lid6.clip) <= 0.01
+check single_solid(lid7)
+check gap(box, lid7) >= play - 0.01
+check snap_strain(lid7.clip) <= 0.01
+check gap(lid1, lid2) >= lidgap - 0.01
+check gap(lid2, lid3) >= lidgap - 0.01
+check gap(lid3, lid4) >= lidgap - 0.01
+check gap(lid4, lid5) >= lidgap - 0.01
+check gap(lid5, lid6) >= lidgap - 0.01
+check gap(lid6, lid7) >= lidgap - 0.01

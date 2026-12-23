@@ -626,7 +626,9 @@ pub(crate) fn resolve(ev: &mut Ev, file: &File, joints: &mut [Joint]) {
                         joints[k].axis = d;
                     }
                 }
-                match cam_setup(ev, &lj, &joints[k], joints[k].roller) {
+                // (A cam riding on its shaft pushes with its own outline, not the shaft's.)
+                let disc = Joint { part: leader.clone(), ..lj.clone() };
+                match cam_setup(ev, &disc, &joints[k], joints[k].roller) {
                     Ok(cs) => {
                         let l0 = cs.profile.lift(0.0);
                         let table: Vec<(f64, f64)> = (0..180).map(|i| {

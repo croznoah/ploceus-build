@@ -50,8 +50,34 @@ pub fn bundled(bold: bool) -> &'static [u8] {
     if bold { FIGTREE_BOLD } else { FIGTREE_REGULAR }
 }
 
-/// Lay out `text` in the font and turn its glyphs into exact profiles.
+/// From one line of a text to the next, in heights of its capitals.
+const LINE: f64 = 1.6;
+
+/// Lay out `text` in the font and turn its glyphs into exact profiles. Lines (`\n`) stand one
+/// below the other, each placed by `align`, the block's middle at the origin.
 pub fn outline(font_data: &[u8], text: &str, style: &TextStyle) -> Result<TextOutline, String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    if lines.len() < 2 {
+        return line_outline(font_data, text, style);
+    }
+    let mut all = TextOutline { profiles: Vec::new(), lo: v2(f64::INFINITY, f64::INFINITY), hi: v2(f64::NEG_INFINITY, f64::NEG_INFINITY), missing: Vec::new(), overlapping: Vec::new() };
+    for (i, l) in lines.iter().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
+        let o = line_outline(font_data, l, style)?;
+        let d = v2(0.0, ((lines.len() - 1) as f64 / 2.0 - i as f64) * LINE * style.size);
+        all.profiles.extend(o.profiles.iter().map(|p| Profile { outer: shift(&p.outer, d), holes: p.holes.iter().map(|h| shift(h, d)).collect() }.normalized()));
+        (all.lo, all.hi) = (v2(all.lo.x.min(o.lo.x), all.lo.y.min(o.lo.y + d.y)), v2(all.hi.x.max(o.hi.x), all.hi.y.max(o.hi.y + d.y)));
+        all.missing.extend(o.missing);
+    }
+    if all.profiles.is_empty() {
+        return Err("the text has no visible characters".into());
+    }
+    all.missing.sort_unstable();
+    all.missing.dedup();
+    all.overlapping = clusters(&all.profiles);
+    Ok(all)
+}
+
+fn line_outline(font_data: &[u8], text: &str, style: &TextStyle) -> Result<TextOutline, String> {
     let font = Font::parse(font_data)?;
     if !(style.size > 0.0) {
         return Err("the text size must be positive".into());

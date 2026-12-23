@@ -10,6 +10,7 @@ pub mod diag;
 pub mod filament;
 pub mod lexer;
 pub mod parser;
+mod repeat;
 pub mod resolve;
 pub mod units;
 

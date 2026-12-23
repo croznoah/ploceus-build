@@ -20,7 +20,7 @@ use std::sync::Arc;
 const THREAD_TOL: f64 = 1e-6;
 
 /// Functions this module evaluates.
-pub const NAMES: &[&str] = &["sweep", "loft", "spline", "path", "arc", "helix", "thread", "rect", "snap_hook"];
+pub const NAMES: &[&str] = &["sweep", "loft", "spline", "path", "arc", "helix", "thread", "rect", "ellipse", "snap_hook"];
 
 #[derive(Clone, Debug)]
 pub enum PathSpec {
@@ -274,6 +274,33 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             }
             Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(Profile::rounded_rect(w, d, r)), h, desc: format!("rect {}x{}{}", trim(w), trim(d), if r > 0.0 { format!(" r{}", trim(r)) } else { String::new() }) }))
         }
+        // An oval w x d; `flat: 3` cuts its lowest 3 mm off level (a grip that lies on the bed).
+        "ellipse" => {
+            let w = a.req_len("w", Some(0))?;
+            let d = a.req_len("d", Some(1))?;
+            let flat = a.len("flat", None)?.unwrap_or(0.0);
+            let h = a.len("h", None)?;
+            a.finish(&["w", "d", "flat", "h", "depth"])?;
+            if !(w > 0.0 && d > 0.0) {
+                return Err(err("E0324", "an ellipse needs a positive width and depth", s));
+            }
+            if !(0.0..0.9 * d).contains(&flat) {
+                return Err(err("E0325", format!("`flat: {}` is how much is cut off the ellipse's lower side: from 0 to less than its depth ({})", trim(flat), trim(d)), s));
+            }
+            let at = |t: f64| v2(w / 2.0 * t.dcos(), d / 2.0 * t.dsin());
+            let bad = |m: String| Fail::D(Diag::error("E0573", m, s));
+            let prof = if flat == 0.0 {
+                let pts: Vec<_> = (0..16).map(|k| at(std::f64::consts::TAU * k as f64 / 16.0)).collect();
+                Profile { outer: ploceus_kernel::profile::spline_loop(&pts, "side").map_err(bad)?, holes: vec![] }
+            } else {
+                let from = (2.0 * flat / d - 1.0).dasin();
+                let turn = std::f64::consts::PI - 2.0 * from;
+                let pts: Vec<_> = (0..=16).map(|k| (at(from + turn * k as f64 / 16.0), 0.0, k > 0 && k < 16)).collect();
+                ploceus_kernel::profile::polygon_smooth(&pts).map_err(bad)?
+            };
+            let cut = if flat > 0.0 { format!(" flat {}", trim(flat)) } else { String::new() };
+            Value::Shape(Box::new(Shape { kind: ShapeKind::Prism(prof), h, desc: format!("ellipse {}x{}{cut}", trim(w), trim(d)) }))
+        }
         "spline" => {
             let h = a.len("h", None)?;
             let items = point_list(a);
@@ -386,7 +413,13 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
                 Some((pv, ps)) => Some(path_of(&pv, ps)?),
                 None => None,
             };
-            let items: Vec<(Value, Span)> = a.pos.drain(..).flatten().collect();
+            let mut items: Vec<(Value, Span)> = a.pos.drain(..).flatten().collect();
+            // `loft([a, b], h: 20)`: the outlines in one list.
+            if let [(Value::List(l), at)] = items.as_slice()
+                && l.iter().all(|v| matches!(v, Value::Shape(_)))
+            {
+                items = l.iter().map(|v| (v.clone(), *at)).collect();
+            }
             a.finish(&["h", "depth", "at", "ruled", "along", "rail"])?;
             if items.len() < 2 {
                 return Err(Fail::D(Diag::error("E0575", "a loft needs at least two outlines", s).fix("e.g. loft(rect(40, 40), circle(d: 30), h: 25)")));

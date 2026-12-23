@@ -45,7 +45,7 @@ fn defaults_are_stated_in_the_digest() {
 
 #[test]
 fn the_bed_is_checked_and_used_by_fits_bed() {
-    let big = "part long {\n  b = box(240, 30, h: 10)\n}\n";
+    let big = "part long {\n  b = box(340, 30, h: 10)\n}\n";
     // No printer: the default bed is a guess, so no warning; `fits_bed` uses it and says so.
     let src = format!("{big}check fits_bed(long)\n");
     let m = evaluate(&src);
@@ -53,14 +53,19 @@ fn the_bed_is_checked_and_used_by_fits_bed() {
     assert_eq!(m.checks[0].pass, Some(false), "{:?}", m.checks);
     assert!(m.checks[0].detail.contains("on the 220 x 220 x 250 mm assumed"), "{:?}", m.checks);
     // A printer's bed: the warning, and `fits_bed` without `bed:`.
-    let src = format!("printer {{ bed: size(256, 256, 256) }}\n{big}check fits_bed(long)\n");
+    let src = format!("printer {{ bed: size(350, 350, 256) }}\n{big}check fits_bed(long)\n");
     let m = evaluate(&src);
     assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks);
     let src = format!("printer {{ bed: size(200, 200, 200) }}\n{big}check fits_bed(long)\n");
     let m = evaluate(&src);
     let r = rendered(&m, &src);
-    assert!(r.contains("W0620") && r.contains("`long` is 240 x 30 x 10 mm") && r.contains("200 x 200 x 200 mm bed"), "{r}");
+    assert!(r.contains("W0620") && r.contains("`long` is 340 x 30 x 10 mm") && r.contains("200 x 200 x 200 mm bed"), "{r}");
     assert_eq!(m.checks[0].pass, Some(false));
+    // Longer than the bed, it still fits corner to corner; a square that long does not.
+    for (y, ok) in [(30, true), (100, false)] {
+        let m = evaluate(&format!("printer {{ bed: size(200, 200, 200) }}\npart p {{\n  b = box(240, {y}, h: 10)\n}}\ncheck fits_bed(p)\n"));
+        assert_eq!((m.checks[0].pass, m.diags.iter().any(|d| d.code == "W0620")), (Some(ok), !ok), "{y}");
+    }
     // Turned a quarter turn it fits: 210 long on a 220 x 150 bed, along y.
     let src = "printer { bed: size(150, 220, 100) }\npart p {\n  b = box(210, 30, h: 10)\n}\ncheck fits_bed(p)\n";
     let m = evaluate(src);

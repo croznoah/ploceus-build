@@ -1,0 +1,45 @@
+design glasses_wall "organic wall holder for three pairs of glasses, taped to the wall"
+
+// Wall is the plane y = 0, the room is at -y. Bottom perch is at z = 0.
+param pitch  = 65 in 62..68      // height between two pairs
+param sway   = 8 in 0..12        // side-to-side wander of the perches
+param thick  = 10 in 8..14       // body thickness off the wall
+param reach  = 46 in 40..52      // resting length for folded glasses
+param perch_w = 13 in 10..14     // narrower than the bridge of small frames
+
+part holder material PLA print: +y color "#c9b79c" {
+  body = spline([sway + 2, -35], [sway + 23, -24], [sway + 30, 0], [sway + 19, 0.38*pitch],
+                [12, 0.62*pitch], [-sway + 26, pitch], [16, 1.36*pitch], [16, 1.64*pitch],
+                [sway + 22, 2*pitch], [sway + 14, 2*pitch + 22], [sway - 1, 2*pitch + 29],
+                [sway - 16, 2*pitch + 21], [sway - 23, 2*pitch], [-13, 1.62*pitch],
+                [-sway - 19, 1.36*pitch], [-sway - 27, pitch], [-sway - 18, 0.64*pitch],
+                [-17, 0.38*pitch], [sway - 29, 0], [sway - 20, -24], h: thick) at {x: 0, y: 0, z: 0} along -y
+  for i in 0..2 {
+    perch[i] = add loft(ellipse(34, 38), ellipse(25, 29), ellipse(17, 21), ellipse(perch_w + 1, 18), ellipse(perch_w, 17),
+                        ellipse(perch_w, 16), ellipse(perch_w, 14), ellipse(perch_w - 3, 10), ellipse(4, 4),
+                        at: [[0, 0, 0], [0, 0, 2.5], [0, 0.3, 7], [0, 1, 14], [0, 2.5, 28],
+                             [0, 5, reach - 4], [0, 11, reach + 5], [0, 15, reach + 10], [0, 17, reach + 12.5]])
+               at {x: sway * cos(i * 180), y: 0.5 - thick, z: i * pitch} along -y
+  }
+  soft = fillet body.top.edges 6
+}
+
+// A typical pair, 140 mm wide, folded: shows the space it needs
+for i in 0..2 {
+  part glasses[i] reference color "#33383f" {
+    front = rounded_box(140, 46, h: 4, r: 14) at {x: sway * cos(i * 180), y: -thick - reach + 6, z: i * pitch - 1.5} along -y
+    lens  = cut rounded_box(48, 38, h: 10, r: 13) at {x: sway * cos(i * 180) - 35, y: -thick - reach + 9, z: i * pitch - 1.5}, {x: sway * cos(i * 180) + 35, y: -thick - reach + 9, z: i * pitch - 1.5} along -y
+    nose  = cut polygon([-14, -40], [14, -40], [9, 5, 5], [6, 13.2, 3], [-6, 13.2, 3], [-9, 5, 5], h: 10) at {x: sway * cos(i * 180), y: -thick - reach + 9, z: i * pitch} along -y
+    arm_l = add box(x: 4, y: 28, z: 5) at {x: sway * cos(i * 180) - 67, y: -thick - reach + 19, z: i * pitch + 13}
+    arm_r = add box(x: 4, y: 20, z: 5) at {x: sway * cos(i * 180) + 67, y: -thick - reach + 15, z: i * pitch + 13}
+    fold_l = add box(x: 134, y: 4, z: 5) at {x: sway * cos(i * 180), y: -thick - reach + 31, z: i * pitch + 13}
+    fold_r = add box(x: 134, y: 4, z: 5) at {x: sway * cos(i * 180), y: -thick - reach + 23, z: i * pitch + 13}
+  }
+}
+
+fixed holder.body.bottom                     // taped over its whole back
+load 30 N on holder.perch[2] toward -z       // a hand pushing down on a perch
+check safety_factor(holder) >= 3
+check single_solid(holder)
+check min_wall(holder) >= 1.6
+check fits_bed(holder, bed: size(220, 220, 250))

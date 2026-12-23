@@ -1,0 +1,147 @@
+design weather_station "Pole-mounted rain-proof housing for an ESP32 and a BME280"
+
+// ---- what it holds ----
+param esp_l = 55 in 48..60        // ESP32 board, stands on its USB end
+param esp_w = 28 in 25..31
+param esp_t = 13 in 11..15        // over the pins
+param bme_l = 15 in 12..18        // BME280 board
+param bme_w = 12 in 10..14
+param pole_d = 40 in 36..45
+// ---- housing ----
+param wall = 3 in 2.4..4
+param fit = 0.3 in 0.2..0.5       // carrier to hood, per side
+param eave = 10 in 6..14          // roof overhang
+
+let iw = esp_w + 22               // inside of the hood
+let id = esp_t + 11
+let ow = iw + 2*wall
+let od = id + 2*wall
+let z_floor = 4                   // floor is recessed inside the skirt
+let z_bulk = 33                   // underside of the shelf between sensor bay and electronics
+let z_esp = z_bulk + 3
+let z_ceil = z_esp + esp_l + 3
+let top = z_ceil + 3
+let by = id/2 - fit - 3.2         // front of the carrier's back plate
+let esp_y = by - 0.2 - esp_t/2
+let usb_y = by - 0.2 - (esp_t - 1.6)
+let sx = -15                      // sensor board plane
+let sz = 19                       // sensor board centre height
+let sy = -id/2 + 1.5              // its front edge
+let bx = iw/2 - 3.5
+let bfy = -id/2 + 3.5
+let bosses = [{x: -bx, y: bfy}, {x: bx, y: bfy}]
+let pole_y = od/2 + 3 + pole_d/2
+let ear_x = 32.5
+let clamp_h = 45
+let clamp_z = top - clamp_h
+let bz1 = clamp_z + 10
+let bz2 = clamp_z + 28
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: ASA }
+
+part esp reference color "#26374a" {
+  pcb  = box(esp_w, 1.6, h: esp_l) at {x: 0, y: usb_y + 2.4, z: z_esp}
+  can  = add box(x: 18, y: 3.2, z: 25) on pcb.side(-y) at {x: 0, z: z_esp + esp_l - 14}
+  usb  = add box(x: 9, y: 3.2, z: 7.4) on pcb.side(-y) at {x: 0, z: z_esp + 3.7}
+  pins = add box(x: 2.5, y: esp_t - 4.8, z: 48) on pcb.side(+y) at [{x: -esp_w/2 + 1.3, z: z_esp + esp_l/2}, {x: esp_w/2 - 1.3, z: z_esp + esp_l/2}]
+  usb_in = cut port(9, 3.2) on usb.side(-z)
+}
+part bme reference color "#7a3fa0" {
+  pcb  = box(1.6, bme_w, h: bme_l) at {x: sx, y: sy + bme_w/2, z: sz - bme_l/2}
+  chip = add box(x: 1, y: 2.5, z: 2.5) on pcb.side(-x) at {y: sy + bme_w/2 + 2, z: sz}
+}
+part pole reference material aluminium {
+  tube = tube(od: pole_d, id: pole_d - 4, h: 220) at {x: 0, y: pole_y, z: -60}
+}
+
+part hood material ASA print: flipped color "#eceae4" {
+  roof   = rounded_box(ow + 2*eave, od/2 + eave + 28, h: 10, r: 8) at {x: 0, y: (28 - od/2 - eave)/2, z: top - 10}
+  soft   = chamfer roof.top.edges 1.5
+  drip   = cut rounded_box(ow + 2*eave - 5, od/2 + eave + 28 - 5, h: 7, r: 5.5) at {x: 0, y: (28 - od/2 - eave)/2, z: top - 10}
+  shell  = add rounded_box(ow, od, h: top, r: 5) at {x: 0, y: 0, z: 0}
+  saddle = add polygon([-24, od/2 - 1], [24, od/2 - 1], [28, 28], [ow/2 + eave, 28], [ow/2 + eave, pole_y - 1.5], [-ow/2 - eave, pole_y - 1.5], [-ow/2 - eave, 28], [-28, 28], h: clamp_h) at {x: 0, y: 0, z: clamp_z}
+  bore   = cut cylinder(d: pole_d + 0.4, h: 140) at {x: 0, y: pole_y, z: -10}
+  // louvers: each slot climbs inwards at 45 deg behind an awning
+  for i in 0..2 {
+    aw_f[i] = add polygon([-od/2 + 0.5, 12.5 + 8*i], [-od/2 - 6, 6 + 8*i], [-od/2 - 6, 8.7 + 8*i], [-od/2 + 0.5, 15.2 + 8*i], h: 40) at {x: -20, y: 0, z: 0} along +x
+    aw_l[i] = add polygon([-ow/2 + 0.5, 12.5 + 8*i], [-ow/2 - 6, 6 + 8*i], [-ow/2 - 6, 8.7 + 8*i], [-ow/2 + 0.5, 15.2 + 8*i], h: 20) at {x: 0, y: -10, z: 0} along +y
+    aw_r[i] = add polygon([ow/2 - 0.5, 12.5 + 8*i], [ow/2 + 6, 6 + 8*i], [ow/2 + 6, 8.7 + 8*i], [ow/2 - 0.5, 15.2 + 8*i], h: 20) at {x: 0, y: -10, z: 0} along +y
+  }
+  room   = cut box(iw, id, h: z_ceil + 1) at {x: 0, y: 0, z: -1}
+  for i in 0..2 {
+    sl_f[i] = cut polygon([-od/2 - 0.2, 7.8 + 8*i], [-od/2 - 0.2, 11.8 + 8*i], [-id/2 + 0.2, 12.2 + wall + 8*i], [-id/2 + 0.2, 8.2 + wall + 8*i], h: 30) at {x: -15, y: 0, z: 0} along +x
+    sl_l[i] = cut polygon([-ow/2 - 0.2, 7.8 + 8*i], [-ow/2 - 0.2, 11.8 + 8*i], [-iw/2 + 0.2, 12.2 + wall + 8*i], [-iw/2 + 0.2, 8.2 + wall + 8*i], h: 11) at {x: 0, y: -4, z: 0} along +y
+    sl_r[i] = cut polygon([ow/2 + 0.2, 7.8 + 8*i], [ow/2 + 0.2, 11.8 + 8*i], [iw/2 - 0.2, 12.2 + wall + 8*i], [iw/2 - 0.2, 8.2 + wall + 8*i], h: 11) at {x: 0, y: -4, z: 0} along +y
+  }
+  // warm air leaves up here, hidden behind the drip lip of the roof
+  high_f = cut box(8, wall + 2, h: 3) at [{x: -11, y: -id/2 - wall/2, z: z_ceil - 3.5}, {x: 0, y: -id/2 - wall/2, z: z_ceil - 3.5}, {x: 11, y: -id/2 - wall/2, z: z_ceil - 3.5}]
+  high_s = cut box(iw + 2*wall + 2, 9, h: 3) at {x: 0, y: 2, z: z_ceil - 3.5}
+  boss   = add box(7.4, 7.4, h: z_ceil - z_floor - 3 + 0.5) at [{x: -bx - 0.2, y: bfy - 0.2, z: z_floor + 3}, {x: bx + 0.2, y: bfy - 0.2, z: z_floor + 3}]
+  pilot  = cut hole(M3 tap, depth: 14) on boss.bottom at bosses
+  bolts  = cut hole(M4 clearance) at [{x: -ear_x, y: pole_y - 1.5, z: bz1}, {x: ear_x, y: pole_y - 1.5, z: bz1}, {x: -ear_x, y: pole_y - 1.5, z: bz2}, {x: ear_x, y: pole_y - 1.5, z: bz2}] along -y through 12
+  nuts   = cut hex(M4 nut, h: 3.4) at [{x: -ear_x, y: 28, z: bz1}, {x: ear_x, y: 28, z: bz1}, {x: -ear_x, y: 28, z: bz2}, {x: ear_x, y: 28, z: bz2}] along +y
+  foot   = chamfer edges(roof.top, bore) 0.4
+}
+
+part carrier material ASA print: +y color "#4d5a63" {
+  back   = box(iw - 2*fit, 3.2, h: z_ceil - 6 - z_floor) at {x: 0, y: by + 1.6, z: z_floor}
+  floor  = add box(iw - 2*fit, id - 2*fit, h: 3) at {x: 0, y: 0, z: z_floor}
+  shelf  = add box(iw - 2*fit, id - 2*fit, h: 3) at {x: 0, y: 0, z: z_bulk}
+  corner = cut box(8.4, 8.4, h: 5) at [{x: -iw/2 + 3.8, y: -id/2 + 3.8, z: z_bulk - 1}, {x: iw/2 - 3.8, y: -id/2 + 3.8, z: z_bulk - 1}]
+  // the USB plug comes up through both
+  plug   = cut rounded_box(17, 13, h: z_bulk + 4, r: 3.6) at {x: 0, y: usb_y, z: 0}
+  wires  = cut box(5, 5, h: 5) at {x: -13, y: -id/2 + 2.4, z: z_bulk - 1}
+  // ESP32: side walls locate it, a cable tie through the back holds it
+  cheeks = add box(2.4, esp_t - 1.5, h: 12) at [{x: -esp_w/2 - 1.5, y: by - (esp_t - 1.5)/2, z: z_esp}, {x: esp_w/2 + 1.5, y: by - (esp_t - 1.5)/2, z: z_esp}]
+  upper  = add box(2.4, esp_t - 1.5, h: 8) at [{x: -esp_w/2 - 1.5, y: by - (esp_t - 1.5)/2, z: z_esp + 33}, {x: esp_w/2 + 1.5, y: by - (esp_t - 1.5)/2, z: z_esp + 33}]
+  window = cut box(18, 6, h: 14) at [{x: 0, y: by + 1.6, z: z_esp + 3}, {x: 0, y: by + 1.6, z: z_esp + 27}]   // air behind the board
+  tie    = cut box(2.2, 8, h: 4) at [{x: -esp_w/2 - 4.2, y: by + 1.6, z: z_esp + 20}, {x: esp_w/2 + 4.2, y: by + 1.6, z: z_esp + 20}]
+  tie_b  = cut box(esp_w + 10.6, 1.8, h: 4) at {x: 0, y: id/2 - fit - 0.9, z: z_esp + 20}
+  // BME280: slides into two grooves from the front, the hood closes them
+  rail   = add box(5, by - sy + 0.5, h: sz - bme_l/2 + 0.8 - z_floor) at {x: sx, y: (by + sy + 0.5)/2, z: z_floor}
+  arm    = add box(5, by - sy + 0.5, h: 3) at {x: sx, y: (by + sy + 0.5)/2, z: sz + bme_l/2 - 0.8}
+  groove = cut box(2, bme_w + 1.3, h: bme_l + 0.4) at {x: sx, y: sy + bme_w/2 - 0.45, z: sz - bme_l/2 - 0.2}
+  vent_l = cut box(3, 12, h: 5) at {x: -20.4, y: 1.5, z: 3}
+  rise   = cut box(4, 9, h: 5) at [{x: -20.5, y: 2, z: z_bulk - 1}, {x: 20.5, y: 2, z: z_bulk - 1}]
+  vent_r = cut box(9, 2.4, h: 5) at [{x: 16, y: -2.5, z: 3}, {x: 16, y: 1.7, z: 3}, {x: 16, y: 5.9, z: 3}]
+  screws = cut hole(M3 clearance) on floor.bottom at bosses through 3
+}
+
+part clamp material ASA color "#eceae4" {
+  arc    = cylinder(d: pole_d + 13, h: clamp_h) at {x: 0, y: pole_y, z: clamp_z}
+  ears   = add rounded_box(ow + 2*eave, 8, h: clamp_h, r: 0.8) at {x: 0, y: pole_y + 5.5, z: clamp_z}
+  half   = cut box(100, 60, h: clamp_h + 2) at {x: 0, y: pole_y + 1.5 - 30, z: clamp_z - 1}
+  bore   = cut cylinder(d: pole_d + 0.4, h: clamp_h + 2) at {x: 0, y: pole_y, z: clamp_z - 1}
+  foot   = chamfer edges(arc.bottom, bore) 0.4
+  bolts  = cut hole(M4 clearance) on ears.side(+y) at [{x: -ear_x, z: bz1}, {x: ear_x, z: bz1}, {x: -ear_x, z: bz2}, {x: ear_x, z: bz2}] through
+}
+
+assembly {
+  carrier slide -z range [0, 110] "drop the carrier out"
+  esp with carrier
+  bme with carrier
+}
+hardware M3x12 pan x2 at carrier.screws "carrier, stainless"
+hardware M4x25 pan x4 at clamp.bolts nut: hood.nuts "pole clamp, stainless"
+hardware M4 nut x4 at hood.nuts "pole clamp"
+
+// 50 N: storm wind is about 10 N on this size, the rest is someone pulling on it
+fixed hood.bolts
+load 50 N on hood.shell.side(-y)
+check safety_factor(hood) >= 2
+
+heat 0.5 W in esp
+ambient 50 degC                  // 40 degC day, light-coloured shell in full sun
+check temperature(esp) <= 85 degC   // the ESP32 module's rating
+check temperature(bme) <= 52 degC   // reads within 2 K of the air round it
+check keeps_shape(hood, in: outdoor_sun)
+check keeps_shape(carrier, in: outdoor_sun)
+
+check plugs_in(esp.usb_in)
+check assembly_order()
+check single_solid(hood, carrier, clamp)
+check min_wall(hood) >= 1.6
+check min_wall(carrier) >= 1.2
+check fits_bed(hood, bed: size(220, 220, 250))
+check gap(esp, hood) >= 2
+accept W0554 esp.usb_in "hangs on a pole: the cable leaves straight down, there is no table under it"

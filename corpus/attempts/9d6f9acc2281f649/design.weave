@@ -1,0 +1,42 @@
+design trowel "One-piece potting trowel, prints lying flat without supports"
+
+param blade_w = 60 in 54..70      // blade width
+param blade_l = 110 in 105..125   // blade length, shoulder to tip
+param wall = 3.6 in 3..5          // blade thickness
+param flat_w = 26 in 22..30       // flat keel under the blade (lies on the bed)
+param grip_l = 108 in 100..125    // handle length behind the blade
+param grip_w = 31 in 27..36       // widest part of the grip
+param grip_h = 29 in 25..33       // tallest oval of the grip, before its underside is levelled
+
+let hw = blade_w / 2
+let hf = flat_w / 2
+let kf = wall * 0.414             // keeps the 45 degree sides as thick as the floor
+let lv = 0.19                     // share of each oval levelled off underneath: no supports
+let up = 0.5 - lv                 // height of each oval's middle, as a share of its height
+
+printer { bed: size(220, 220, 250), infill: 40, walls: 4 }
+
+part trowel material PETG print: -z color "#4f8a5b" {
+  // scoop: flat keel, 45 degree sides, rounded inside
+  blade  = polygon([-hf - 40, 40], [-hf, 0], [hf, 0], [hf + 40, 40], h: blade_l) at {x: 0, y: 0, z: 0} along +x
+  hollow = cut polygon([-hf + kf - 60, wall + 60], [-hf + kf, wall], [hf - kf, wall], [hf - kf + 60, wall + 60], r: 12, h: blade_l + 2) at {x: -1, y: 0, z: 0} along +x
+  plan   = intersect polygon([0, -11], spline([9, -20], [24, -hw + 1.5], [42, -hw], [64, -hw + 3], [86, -19], [blade_l - 7, -9]), [blade_l, -3], [blade_l, 3], spline([blade_l - 7, 9], [86, 19], [64, hw - 3], [42, hw], [24, hw - 1.5], [9, 20]), [0, 11], h: 60) at {x: 0, y: 0, z: -1}
+  // digging edge: the tip thins to 1.4 mm
+  bevel  = cut polygon([blade_l - 26, 12], [blade_l, 1.4], [blade_l + 2, 1.4], [blade_l + 2, 40], [blade_l - 26, 40], h: 80) at {x: 0, y: 40, z: 0} along -y
+  rim    = fillet edges(hollow, plan) 1.2
+  // grip runs on into the scoop as a long spine
+  grip   = add loft(ellipse(14, 15, flat: 15 * lv), ellipse(22, 21.5, flat: 21.5 * lv), ellipse(28, 26.5, flat: 26.5 * lv), ellipse(grip_w, grip_h, flat: grip_h * lv), ellipse(27, 26, flat: 26 * lv), ellipse(24, 24, flat: 24 * lv), ellipse(19, 17, flat: 17 * lv), ellipse(9, 5.4, flat: 5.4 * lv), at: [[0, 15 * up, 0], [0, 21.5 * up, 4], [0, 26.5 * up, 14], [0, grip_h * up, 42], [0, 26 * up, 84], [0, 24 * up, grip_l], [0, 17 * up, grip_l + 28], [0, 5.4 * up, grip_l + 62]]) at {x: -grip_l, y: 0, z: 0} along +x
+  hang   = cut hole(d: 7) at {x: -grip_l + 14, y: 0, z: 40} along -z through
+}
+
+// 100 N (10 kg) on the tip, held at the far end of the handle (worse than a hand round it)
+fixed trowel.hang
+loadcase pry { load 100 N on {x: 104, y: 0, z: 1.8} toward -z }
+loadcase lift { load 100 N on {x: 104, y: 0, z: 1.8} toward +z }
+loadcase push { load 200 N on {x: 110, y: 0, z: 0.7} toward -x }
+
+check single_solid(trowel)
+check min_wall(trowel) >= 1.2
+check width(trowel.plan) >= 109
+check safety_factor(trowel) >= 2
+check fits_bed(trowel, bed: size(220, 220, 250))

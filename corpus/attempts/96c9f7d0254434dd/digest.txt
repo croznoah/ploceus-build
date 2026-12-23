@@ -1,0 +1,82 @@
+lattice_lantern: Table lantern with an ogee lattice on four sides, for a 5 W E14 LED bulb
+built in 5504 ms, 7 parts, 1 error, 3 warnings (2 accepted); 12 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0515 body.grip_scr, W0581 grip.holes, W0751 lid, W0752 lid (each with its fix under `problems` at the end)
+
+part holder (reference): 28 x 28 x 66 mm (x -14..14, y -14..14, z 19..85), 35,804.7 mm³, 5 faces
+  (2 features built; --detail holder lists them)
+
+part nut (reference): 16.166 x 14 x 3 mm (x -8.083..8.083, y -7..7, z 20..23), 273.6 mm³, 9 faces, 1 hole or loop through
+  (2 features built; --detail nut lists them)
+
+part bulb (reference): 35.042 x 35.042 x 78 mm (x -17.521..17.521, y -17.521..17.521, z 85..163), 43,346.6 mm³, 4 faces
+  body  revolve polygon 8 points (3 smooth) at …     +43,346.6 mm³  [x -17.52..17.52, y -17.52..17.52, z 85..163]
+
+part cable (reference): 6 x 98 x 15.6 mm (x -3..3, y -3..95, z 3.4..19), 2,896.7 mm³, 3 faces
+  body  sweep circle d6 along path of 3 points    +2,896.7 mm³  [x -3..3, y -3..95, z 3.4..19]
+
+part body (PETG): 118 x 118 x 172 mm (x -59..59, y -59..59, z 0..172), 399,336 mm³, 451 faces, 197 holes or loops through
+  grip_scr  hole d2.6 (M3 tap, printed)                       FAILED (see problems)
+  (35 more features built; --detail body lists them)
+
+part grip (PETG): 34 x 10 x 3 mm (x -17..17, y 31..41, z 0.6..3.6), 926.4 mm³, 14 faces, 2 holes or loops through
+  (2 more features built; --detail grip lists them)
+
+part lid (PETG): 118 x 118 x 94 mm (x -59..59, y -59..59, z 163.6..257.6), 75,345.4 mm³, 83 faces, 4 holes or loops through
+  (7 more features built; --detail lid lists them)
+
+checks
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  single_solid(grip)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 2.134 mm, between `cells_a4.side(19)[3]` and `cells_c3.side(1)[2]` near (-0.9, -47.3, 136.6))  [C0201]
+  pass  min_wall(lid) >= 1.6  (min_wall(lid) is 1.684 mm, between `roof.corner(-x+y)` and `hollow.corner(-x+y)` near (-19.7, 19.5, 207.9))  [C0201]
+  pass  gap(bulb, lid) >= 10  (gap(bulb, lid) is 40.034 mm at the closest, near (-1.3, 17.7, 175.3), between `bulb.body` and `lid.hollow`)  [C0202]
+  pass  gap(bulb, body) >= 22  (gap(bulb, body) is 29.699 mm at the closest, near (-2, 32.2, 117), between `bulb.body` and `body.room`)  [C0202]
+  pass  keeps_shape(body)  (`body` (PETG, unloaded) at 29 °C with its own heat, in a 25 °C room: PASS, 51 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 10786 cells of 3.77 mm (cached by geometry and heat); assumes `holder`, … [more: --detail all]
+  pass  keeps_shape(lid)  (`lid` (PETG, unloaded) at 30 °C with its own heat, in a 25 °C room: PASS, 50 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 10786 cells of 3.77 mm (cached by geometry and heat); assumes `holder`, `nut`, … [more: --detail all]
+  pass  tip_angle(body, with: lid) >= 15 deg  (tip_angle(body, with: lid) is 45.5 deg)  [C0210]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(lid, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `lid` slide along +z, 0..120 mm: moves freely, hits nothing; nothing stops it at 120 mm: it slides on past it, so it stays at an end only … [more: --detail N0300]
+note[N0200] screws: M3 through `grip.holes` x2 first bite into `body` 3 mm below the hole's face
+note[N0102] stands on the table (z 0) on: `body.tower_b` within x -59..59, y -59..59; `body.plinth` within x -59..59, y -59..59; `body.nut_room` within x … [more: --detail N0102]
+note[N0201] hardware: 2x M3x10 countersunk socket screw at `grip.holes`: 10 mm long from the face (head sunk in); thread 7 mm into `body`
+note[N0202] bill of materials: make body (507.2 g PETG, 399.3 cm³), grip (1.2 g PETG, 0.9 cm³), lid (95.7 g PETG, 75.3 cm³); buy 2x M3x10 countersunk socket … [more: --detail N0202]
+note[N0110] gaps between parts: `holder` touches `body` over x -14..14, y -14..14, z 28; `nut` touches `body` over x -8.1..8.1, y -7..7, z 23; `bulb` to `body` … [more: --detail N0110]
+note[N0610] print: `body` (444.3 mm²), `lid` (874.8 mm²) have no `print:`, so they are judged lying as modelled (-z down), where they need support: add `print: auto` to each to have a side picked, or `print: <side>`
+note[N0604] print: `body` lies on its -z side as modelled: 118 x 118 x 172 mm, 12498.1 mm² on the bed; needs support under 1 face (444.3 mm²): … [more: --detail N0604]
+note[N0604] print: `grip` lies on its +z side (`print: +z`): 34 x 10 x 3 mm, 318.5 mm² on the bed; needs no support
+note[N0604] print: `lid` lies on its -z side as modelled: 118 x 118 x 94 mm, 3616.2 mm² on the bed; needs support under 5 faces (874.8 mm²): `hollow.top` a … [more: --detail N0604]
+note[N0602] material: `body` PETG 507.2 g solid, about 195.7 g printed, 64.07 m of filament; `grip` PETG 1.2 g solid, about 1 g printed, 0.33 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `body`, `grip`; plate 2: `lid`); export writes one 3MF per plate
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+note[N0700] heat: 5 W, in a 25 °C room; hottest 117 °C in `bulb` at (-0.6, -0.6, 118.8) (`holder` up to 58.5 °C, `nut` up to 26.5 °C, `bulb` up to 117 °C, … [more: --detail N0700]
+note[N0700] heat: note: `nut` (~1.3 mm), `cable` (~2.9 mm), `body` (~6.3 mm), `grip` (~2.0 mm), `lid` (~3.4 mm) get under 2 cells across at 3.77 mm cells: … [more: --detail N0700]
+note[N0700] heat: note: `nut`, `body`, `lid` have walls thinner than a 3.77 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `body` encloses 1422 ml of air with 5 W in it, its air 29.8 °C (4.8 K over the room), 2.46 m³/h through it: 1.06 W leaves through the … [more: --detail N0701]
+note[N0593] `cable` is soft and gives way: parts `cable` and `body` overlap: 12.494 mm³ of both, within x -1.077..1.077, y 12.955..56.248, z 9.2..9.4
+note[N0593] `cable` is soft and gives way: parts `cable` and `grip` overlap: 2.892 mm³ of both, within x -1.077..1.077, y 31..41, z 3.4..3.6
+
+problems
+error[E0515] body.grip_scr: face `grip_rm.floor` no longer exists (`grip_rm.floor` faces +z)
+  --> design.weave:67:52
+   |  grip_scr = cut hole(M3 tap printed, depth: 9) on grip_rm.floor at [{x: -12, y: 36}, {x: 12, y: 36}]
+   |                                                   ^^^^^^^^^^^^^
+   = fix: a later feature covered or cut it away, or the cut ran out of the part there and left no such face; over its middle the face facing the same way is now `room.floor` (28 mm further out): write `on room.floor`, or place this feature before the one that removed it (`room.floor` faces +z)
+warning[W0581] grip.holes: the M3x10 countersunk socket screw screws are 7 mm too long: the hole in `body` ends 3 mm below the head
+  --> design.weave:74:1
+   = fix: use a 3 mm screw, or make the hole in `body` deeper
+warning[W0751] lid: `lid` lying on its -z side needs support under 260.7 mm²: `hollow.corner(+x+y)` overhangs at 51 deg from upright (45 prints), 65.2 mm² at [x 30.9..42.3, y 30.9..42.3, z 177.6..187.6]; `hollow.corner(+x-y)` overhangs at 51 deg from upright (45 prints), 65.2 mm² at [x 30.9..42.3, y -42.3..-30.9, z 177.6..187.6]; `hollow.corner(-x+y)` overhangs at 51 deg from upright (45 prints), 65.2 mm² at [x -42.3..-30.9, y 30.9..42.3, z 177.6..187.6]
+  --> design.weave:76:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0752] lid: `lid` lying on its -z side bridges too far: `hollow.top` a flat underside bridging 25 mm, more than the 15 mm the material spans, 614 mm² at [x -12.5..12.5, y -12.5..12.5, z 221.6] (`hollow.top` faces -z)
+  --> design.weave:76:6
+   = fix: `hollow` is the slot `body` runs along as `lid` slides (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and give its roof a 45 degree point, which over 25 mm rises 12.5 mm; else support it in the slicer and clear the slot out for `body` (the material spans 15 mm)
+summarised: the full digest is 16616 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 12 checks pass; first error[E0515] body.grip_scr; fix: a later feature covered or cut it away, or the cut ran out of the part there and left no such face; over its middle the face facing the same way is now `room.fl…; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 379 ms)
+
+real	0m5.957s
+user	0m22.818s
+sys	0m0.808s

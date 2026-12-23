@@ -428,6 +428,34 @@ impl Profile {
         Ok(p)
     }
 
+    /// An outline of lines and arcs turned 90 degrees, with its `(+x)` sides now named `(+y)` and so on.
+    pub fn quarter_turn(mut self) -> Profile {
+        let t = |p: Vec2| v2(-p.y, p.x);
+        let named = |r: &str| {
+            for (a, b) in [("(+x)", "(+y)"), ("(+y)", "(-x)"), ("(-x)", "(-y)"), ("(-y)", "(+x)")] {
+                if let Some(h) = r.strip_suffix(a) {
+                    return format!("{h}{b}");
+                }
+            }
+            r.to_string()
+        };
+        for s in self.outer.segs.iter_mut() {
+            match s {
+                Seg::Line { a, b, role } => {
+                    (*a, *b) = (t(*a), t(*b));
+                    *role = named(role);
+                }
+                Seg::Arc { c, a0, role, .. } => {
+                    *c = t(*c);
+                    *a0 += PI / 2.0;
+                    *role = named(role);
+                }
+                _ => {}
+            }
+        }
+        self
+    }
+
     pub fn slot(l: f64, w: f64) -> Profile {
         let r = w / 2.0;
         let h = (l - w).max(0.0) / 2.0;

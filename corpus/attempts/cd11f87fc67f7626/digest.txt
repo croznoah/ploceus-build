@@ -1,0 +1,80 @@
+hook: S-hook, 60 mm tall, hangs a mug from a 12 mm rail
+built in 1186 ms, 3 parts, 2 errors, 2 warnings; 1 of 7 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0640 fixed, E0641 hook, W0520 rod, W0751 hook (each with its fix under `problems` at the end)
+
+part rod (reference): 12 x 80 x 12 mm (x -6..6, y -40..40, z 42..54), 9,047.8 mm³, 3 faces
+  bar  cylinder d12 h80 at … along +y      +9,047.8 mm³  [x -6..6, y -40..40, z 42..54]
+
+part mug_handle (reference): 15 x 24 x 15 mm (x -7.5..7.5, y -12..12, z 6..21), 4,241.2 mm³, 3 faces
+  loop  cylinder d15 h24 at … along +y      +4,241.2 mm³  [x -7.5..7.5, y -12..12, z 6..21]
+
+part hook (PETG): 35.106 x 6 x 64.008 mm (x -16.504..18.602, y -3..3, z -2.004..62.004), 6,164 mm³, 26 faces
+  s_bar  sweep rect 6x10 r1.5 along path of 6 points    +6,181.2 mm³  [x -16.5..19.09, y -3..3, z -2..62]
+  tips   fillet 1.2 on 16 edges                            −17.1 mm³
+
+checks
+  pass  single_solid(hook)  [C0101]
+  pass  min_wall(hook) >= 4  (min_wall(hook) is 4.743 mm, between `s_bar.corner(+x+y)` and `s_bar.side(-x)` near (1.1, -0.8, 61.2))  [C0201]
+  pass  height(hook) >= 59.5  (height(hook) is 64.008 mm)  [C0206]
+  pass  gap(hook, rod) >= 0  (gap(hook, rod) is 0.001 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(hook, rod)`, and the play where they should not touch with `clearance(hook, rod) >= …`)  [C0202]
+  FAIL  installs_over(hook, rod)  (`hook` cannot go on over `rod` with `rod` in place (taken as running on past its ends along +y, as a cable with a plug at each end or a fixed pipe does, so not threaded over an end): every straight way on is closed. The least closed is through the side facing [-0.91, 0, 0.42], where 10.1 mm of the 11.8 mm across `rod` is in the way: open `hook` to its edge there (a slot out through the rim, as wide as `rod` plus clearance), split it in two, or hinge it (they overlap as modelled: `hook` presses on `rod`))  [C0120]
+  skip  safety_factor(hook) >= 2  (nothing loads `hook`: add what pushes on it and what holds it, `load 20 N at hook.<feature>.top toward -z` and `fixed hook.<feature>.<face>`)  [C0303]
+  skip  deflection(hook) <= 1 mm  (nothing loads `hook`: add what pushes on it and what holds it, `load 20 N at hook.<feature>.top toward -z` and `fixed hook.<feature>.<face>`)  [C0301]
+note[N0202] bill of materials: make hook (7.8 g PETG, 6.2 cm³); not made here (reference) rod, mug_handle
+note[N0604] print: `hook` lies on its -y side (`print: -y`): 35.1 x 64 x 6 mm, 727.4 mm² on the bed; needs support under 4 faces (184.4 mm²): `s_bar.corner(-x+y)` overhangs at 81 deg from upright (45 prints), 86 mm² at [x -13.3..14.1, y -3..-1.5, z 6.9..61.6]; `s_bar.corner(-x-y)` overhangs at 73 deg from upright (45 prints), 85.5 mm² at [x -16.2..18, y -3..-2.3, z -1.6..53.1]; `tips.face` overhangs at 68 deg from … [more: --detail N0604]
+note[N0602] material: `hook` PETG 7.8 g solid, about 4.1 g printed, 1.34 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 0 supports
+
+problems
+error[E0640] `fixed` does not take `at`
+  --> design.weave:34:12
+   |  fixed hook at {x: 0, y: 0, z: height - t}
+   |             ^^
+   = fix: `fixed` takes `on`
+error[E0641] the point (0, 0, 6) is 2 mm from the nearest part, `hook` (its surface is nearest at (0, 0, 8))
+  --> design.weave:35:14
+   |  load 2 kg at {x: 0, y: 0, z: t} on hook
+   |               ^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`hook.<feature>.<face>`)
+warning[W0520] parts `rod` and `hook` overlap: 198.072 mm³ of both, within x -6..6, y -3..3, z 42.176..54
+  --> design.weave:19:6
+   |  part hook material PETG print: -y {
+   |       ^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0751] hook: `hook` lying on its -y side needs support under 184.4 mm²: `s_bar.corner(-x+y)` overhangs at 81 deg from upright (45 prints), 86 mm² at [x -13.3..14.1, y -3..-1.5, z 6.9..61.6]; `s_bar.corner(-x-y)` overhangs at 73 deg from upright (45 prints), 85.5 mm² at [x -16.2..18, y -3..-2.3, z -1.6..53.1]; `tips.face` overhangs at 68 deg from upright (45 prints), 12.2 mm² at [x -13.6..18.3, y -3..-2.5, z 11.1..53.5]
+  --> design.weave:19:6
+   |  part hook material PETG print: -y {
+   |       ^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+end: 2 errors, 2 warnings; 1 of 7 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0640] fixed; fix: `fixed` takes `on`; all of them, with fixes, under `problems` above
+hook: S-hook, 60 mm tall, hangs a mug from a 12 mm rail
+built in 1257 ms, 3 parts, 2 errors, 2 warnings; 1 of 7 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  installs_over(hook, rod)  (`hook` cannot go on over `rod` with `rod` in place (taken as running on past its ends along +y, as a cable with a plug at each end or a fixed pipe does, so not threaded over an end): every straight way on is closed. The least closed is through the side facing [-0.91, 0, 0.42], where 10.1 mm of the 11.8 mm across `rod` is in the way: open `hook` to its edge there (a slot out through the rim, as wide as `rod` plus clearance), split it in two, or hinge it (they overlap as modelled: `hook` presses on `rod`))  [C0120]
+error[E0640] `fixed` does not take `at`
+  --> design.weave:34:12
+   |  fixed hook at {x: 0, y: 0, z: height - t}
+   |             ^^
+   = fix: `fixed` takes `on`
+error[E0641] the point (0, 0, 6) is 2 mm from the nearest part, `hook` (its surface is nearest at (0, 0, 8))
+  --> design.weave:35:14
+   |  load 2 kg at {x: 0, y: 0, z: t} on hook
+   |               ^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`hook.<feature>.<face>`)
+warning[W0520] parts `rod` and `hook` overlap: 198.072 mm³ of both, within x -6..6, y -3..3, z 42.176..54
+warning[W0751] hook: `hook` lying on its -y side needs support under 184.4 mm²: `s_bar.corner(-x+y)` overhangs at 81 deg from upright (45 prints), 86 mm² at [x -13.3..14.1, y -3..-1.5, z 6.9..61.6]; `s_bar.corner(-x-y)` overhangs at 73 deg from upright (45 prints), 85.5 mm² at [x -16.2..18, y -3..-2.3, z -1.6..53.1]; `tips.face` overhangs at 68 deg from upright (45 prints), 12.2 mm² at [x -13.6..18.3, y -3..-2.5, z 11.1..53.5]
+wrote b.png (2 views, drawn on the CPU in 223 ms)
+~/Documents/ploceus-agent-tests/rounds/agent-r2/kit/skills/ploceus-params/SKILL.md:102:fixed bracket.screws                         // held: screwed, glued or clamped there (several: a, b)
+9:round = fillet body.edges(along: z) 3        // the vertical edges, radius 3
+24:A fillet line is `name = fillet <edges> <radius>`; a chamfer line is `name = chamfer <edges> <size>` (equal setback on both faces). Each is its own feature line, after the features that made the edges. Convex edges lose material, inside (concave) edges gain it.
+42:Edges where two faces meet smoothly (a flat side running into a rounded corner) are skipped automatically, so `rounded.top.edges` is the whole outline loop. The digest reports how many edges were found: `fillet 2 on 8 edges`. Check that count.
+44:The digest says which features the chosen edges run along: `fillet 1 on 9 edges (8 along body, 1 along mount)` means the rim of the hole `mount` was rounded too. If that is not what you meant, select with `edges(face, feature)`, or round before cutting the holes.
+46:Faces made by a fillet belong to the fillet feature, not to `body`. So after `vert = fillet body.edges(along: z) 5`, the outer edge of the top face is `edges(body.top, [body, vert])`: where the top meets the box's sides or the rounded corners.
+51:- Several edges at once: a whole outline, with mitred corners where neighbouring edges meet at a sharp corner, as in any CAD tool. This covers a box's top outline (`fillet body.top.edges 2`), the rim of a rectangular hole or cutout (`fillet slot.opening.edges 1`), the foot of a rectangular boss (`fillet boss.bottom.edges 2`) and the floor of a sharp-cornered pocket or shell (`fillet cavity.floor.edges 1`). Edges that meet smoothly are fine too.
+52:- Every edge of a corner at once: `fillet body.edges 3` on a box rounds all 12 edges and makes each corner a ball (a soap-bar shape). This works wherever three edges meet and all three are in the fillet.
+57:vert  = fillet body.edges(along: z) 4
+58:top   = fillet body.top.edges 4
+62:- Different sizes in turn: `fillet body.top.edges(along: x) 4` then `fillet body.top.edges(along: y) 2` builds; a later round runs on into the earlier ones. A fillet bigger than the corner it runs round (vertical edges rounded 2, then the top loop 5) is refused with the largest size that fits.

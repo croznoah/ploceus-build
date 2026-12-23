@@ -88,7 +88,7 @@ pub(crate) fn orient(sh: &Shape, axis: Option<Vec3>, part: &str, own: Option<&st
     let Some((d, name)) = parse(&sh.desc) else { return (None, String::new()) };
     let Some(c) = class(name) else { return (None, String::new()) };
     let p = crate::printer::current();
-    let declared = p.side_of(part).to_string();
+    let declared = p.side_while_built(part).to_string();
     let side = if declared == "auto" { "-z".to_string() } else { declared.clone() };
     let up = -super::pose::side_dir(&side);
     let upright = axis.is_none_or(|a| a.normalized().dot(up).abs() >= 0.9);

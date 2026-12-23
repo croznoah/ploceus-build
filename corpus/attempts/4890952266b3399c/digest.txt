@@ -1,0 +1,118 @@
+, z 0..10]
+  slim    polygon 4 points h30 at … along -y                      −535 mm³  [x 92..120, y -7.14..7.14, z 4.01..10]
+  seat_s  polygon 4 points h12 at …                               −6.5 mm³  [x 114.2..115.8, y -0.95..0.95, z 0..5.25]
+  seat_l  polygon 4 points h12 at …                              −21.5 mm³  [x 107.7..110.3, y -1.45..1.45, z 0..6.64]
+  grip_a  cylinder d2.4 h12 x6                                   −53.1 mm³  [x 42.46..59.54, y 11.4..12, z 0..10]
+  grip_b  cylinder d2.4 h12 x6                                   −53.1 mm³  [x 42.46..59.54, y -12..-11.4, z 0..10]
+
+checks
+  pass  single_solid(tweezers)  [C0101]
+  pass  min_wall(tweezers) >= 1.6  (min_wall(tweezers) is 1.948 mm, between `jaw_b.side(3)` and `jaw_b.round(5)` near (119.1, 1.1, 1.3))  [C0201]
+  pass  width(tweezers) == 120  (width(tweezers) is 120 mm)  [C0204]
+  skip  deflection(tweezers) >= 3  (nothing holds `tweezers` where it is loaded: add the faces it is held by, `fixed tweezers.<feature>.<face>`)  [C0301]
+  skip  deflection(tweezers) <= 6.5  (nothing holds `tweezers` where it is loaded: add the faces it is held by, `fixed tweezers.<feature>.<face>`)  [C0301]
+  skip  safety_factor(tweezers) >= 2  (nothing holds `tweezers` where it is loaded: add the faces it is held by, `fixed tweezers.<feature>.<face>`)  [C0303]
+  FAIL  printable(tweezers)  (`tweezers` on its -z side needs 57.6 mm² of support: `over.bottom` a flat underside sticking out 6.5 mm over nothing, 57.6 mm² at [x 69..83, y -7.1..6.4, z 5.2])  [C0108]
+note[N0102] stands on the table (z 0) on: `tweezers.rear` within x 0..120, y -12..12; `tweezers.under` within x 69..83, y -6.4..7.1; `tweezers.jaw_a` within x … [more: --detail N0102]
+note[N0101] hollows with nothing modelled in them: `tweezers.slim` 28 x 14.3 x 6 mm. If one holds something (a card, a phone, a pen, a board), compare its real … [more: --detail N0101]
+note[N0610] print: `tweezers` (57.6 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `tweezers` lies on its -z side as modelled: 120 x 24 x 10 mm, 948.8 mm² on the bed; needs support under 1 face (57.6 mm²): `over.bottom` a … [more: --detail N0604]
+note[N0602] material: `tweezers` PETG 11.4 g solid, about 7.7 g printed, 2.53 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 … [more: --detail N0602]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 0 supports
+    force 5 N at (51, 12, 5) toward -y on `tweezers`
+    force 5 N at (51, -12, 5) toward +y on `tweezers`
+
+problems
+error[E0641] `tweezers.rear.side(-x)`: `tweezers.rear` has no face `side(-x)` left in the finished part (a later feature removed it)
+  --> design.weave:29:7
+   |  fixed tweezers.rear.side(-x)
+   |        ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `tweezers.rear.side(1)` (tried: it builds)? (`tweezers.rear.side(1)` faces -y)
+warning[W0526] tweezers.over: `over` stops 0.4 mm short of `under` near (77.3, -2.2, 5) without touching it
+  --> design.weave:17:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0526] tweezers.jaw_a: `jaw_a` stops 1.55 mm short of `over` near (81.6, -0.3, 8.2) without touching it
+  --> design.weave:19:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0526] tweezers.jaw_b: `jaw_b` stops 1.55 mm short of `under` near (81.6, 0.3, 3.6), 0.3 mm short of `jaw_a` near (120, 0, 10) without touching it
+  --> design.weave:20:3
+   |  jaw_b = add polygon([82, 0.93], [86.5, 3.93, 4], [104, g, 6], [120, g], [120, 1.8 + g, 0.8], [106, 4.2, 10], [86, 8.4, 6], [82, 5.73], h: h) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:29:1
+   |  fixed tweezers.rear.side(-x)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add the faces it is held by: `fixed tweezers.<feature>.<face>` (where it is screwed, clamped or stands)
+summarised: the full digest is 8895 characters, over the budget of 8000; shortened: long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 1 of 7 checks FAILED; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0641] tweezers.rear.side(-x); fix: did you mean `tweezers.rear.side(1)` (tried: it builds)? (`tweezers.rear.side(1)` faces -y); all of them, with fixes, under `problems` above
+tweezers: Self-closing screw tweezers: the arms cross, so squeezing opens the tips
+built in 24 ms, 1 part, 1 error, 4 warnings; 1 of 7 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 tweezers.rear.side(-x), W0526 tweezers.over, W0526 tweezers.jaw_a, W0526 tweezers.jaw_b, W0640 main (each with its fix under `problems` at the end)
+untested: nothing is modelled in `tweezers.slim` 28 x 14.3 x 6 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part tweezers (PETG): 120 x 24 x 10 mm (x 0..120, y -12..12, z 0..10), 8,948.4 mm³, 110 faces
+  rear    polygon 18 points h10                               +6,109.9 mm³  [x 0..70, y -12..12, z 0..10]
+  under   polygon 4 points h4.8 at …                            +299.6 mm³  [x 69..83, y -6.4..7.06, z 0..4.8]
+  over    polygon 4 points h4.8 at …, touches `rear`; 0.4 mm short of `under` near (77.3, -2.2, 5)        +299.6 mm³  [x 69..83, y -7.06..6.4, z 5.2..10]
+  jaw_a   polygon 8 points h10 at …, touches `rear`, `under`; 1.55 mm short of `over` near (81.6, -0.3, 8.2)      +1,454.2 mm³  [x 82..120, y -8.01..-0.15, z 0..10]
+  jaw_b   polygon 8 points h10 at …, touches `rear`, `over`; 1.55 mm short of `under` near (81.6, 0.3, 3.6), 0.3 mm short of `jaw_a` near (120, 0, 10)      +1,454.2 mm³  [x 82..120, y 0.15..8.01, z 0..10]
+  slim    polygon 4 points h30 at … along -y                      −535 mm³  [x 92..120, y -7.14..7.14, z 4.01..10]
+  seat_s  polygon 4 points h12 at …                               −6.5 mm³  [x 114.2..115.8, y -0.95..0.95, z 0..5.25]
+  seat_l  polygon 4 points h12 at …                              −21.5 mm³  [x 107.7..110.3, y -1.45..1.45, z 0..6.64]
+  grip_a  cylinder d2.4 h12 x6                                   −53.1 mm³  [x 42.46..59.54, y 11.4..12, z 0..10]
+  grip_b  cylinder d2.4 h12 x6                                   −53.1 mm³  [x 42.46..59.54, y -12..-11.4, z 0..10]
+
+checks
+  pass  single_solid(tweezers)  [C0101]
+  pass  min_wall(tweezers) >= 1.6  (min_wall(tweezers) is 1.948 mm, between `jaw_b.side(3)` and `jaw_b.round(5)` near (119.1, 1.1, 1.3))  [C0201]
+  pass  width(tweezers) == 120  (width(tweezers) is 120 mm)  [C0204]
+  skip  deflection(tweezers) >= 3  (nothing holds `tweezers` where it is loaded: add the faces it is held by, `fixed tweezers.<feature>.<face>`)  [C0301]
+  skip  deflection(tweezers) <= 6.5  (nothing holds `tweezers` where it is loaded: add the faces it is held by, `fixed tweezers.<feature>.<face>`)  [C0301]
+  skip  safety_factor(tweezers) >= 2  (nothing holds `tweezers` where it is loaded: add the faces it is held by, `fixed tweezers.<feature>.<face>`)  [C0303]
+  FAIL  printable(tweezers)  (`tweezers` on its -z side needs 57.6 mm² of support: `over.bottom` a flat underside sticking out 6.5 mm over nothing, 57.6 mm² at [x 69..83, y -7.1..6.4, z 5.2])  [C0108]
+note[N0102] stands on the table (z 0) on: `tweezers.rear` within x 0..120, y -12..12; `tweezers.under` within x 69..83, y -6.4..7.1; `tweezers.jaw_a` within x … [more: --detail N0102]
+note[N0101] hollows with nothing modelled in them: `tweezers.slim` 28 x 14.3 x 6 mm. If one holds something (a card, a phone, a pen, a board), compare its real … [more: --detail N0101]
+note[N0610] print: `tweezers` (57.6 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `tweezers` lies on its -z side as modelled: 120 x 24 x 10 mm, 948.8 mm² on the bed; needs support under 1 face (57.6 mm²): `over.bottom` a … [more: --detail N0604]
+note[N0602] material: `tweezers` PETG 11.4 g solid, about 7.7 g printed, 2.53 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 … [more: --detail N0602]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 0 supports
+    force 5 N at (51, 12, 5) toward -y on `tweezers`
+    force 5 N at (51, -12, 5) toward +y on `tweezers`
+
+problems
+error[E0641] `tweezers.rear.side(-x)`: `tweezers.rear` has no face `side(-x)` left in the finished part (a later feature removed it)
+  --> design.weave:29:7
+   |  fixed tweezers.rear.side(-x)
+   |        ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `tweezers.rear.side(1)` (tried: it builds)? (`tweezers.rear.side(1)` faces -y)
+warning[W0526] tweezers.over: `over` stops 0.4 mm short of `under` near (77.3, -2.2, 5) without touching it
+  --> design.weave:17:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0526] tweezers.jaw_a: `jaw_a` stops 1.55 mm short of `over` near (81.6, -0.3, 8.2) without touching it
+  --> design.weave:19:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0526] tweezers.jaw_b: `jaw_b` stops 1.55 mm short of `under` near (81.6, 0.3, 3.6), 0.3 mm short of `jaw_a` near (120, 0, 10) without touching it
+  --> design.weave:20:3
+   |  jaw_b = add polygon([82, 0.93], [86.5, 3.93, 4], [104, g, 6], [120, g], [120, 1.8 + g, 0.8], [106, 4.2, 10], [86, 8.4, 6], [82, 5.73], h: h) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:29:1
+   |  fixed tweezers.rear.side(-x)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add the faces it is held by: `fixed tweezers.<feature>.<face>` (where it is screwed, clamped or stands)
+summarised: the full digest is 8895 characters, over the budget of 8000; shortened: long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 1 of 7 checks FAILED; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0641] tweezers.rear.side(-x); fix: did you mean `tweezers.rear.side(1)` (tried: it builds)? (`tweezers.rear.side(1)` faces -y); all of them, with fixes, under `problems` above
+wrote a.png (2 views, drawn on the CPU in 22 ms)
+wrote b.png (1 view, drawn on the CPU in 91 ms)
+wrote c.png (1 view, drawn on the CPU in 63 ms)

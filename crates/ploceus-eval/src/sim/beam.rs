@@ -10,6 +10,7 @@
 //! corners: Roark/Peterson stress concentration with the fillet that brings it down (7.S5).
 
 use super::section::{Slice, slice};
+use ploceus_geom::math::Math;
 use super::{Answer, Corner, Probe, SimMat, fmt_pt, g};
 use crate::loads::{LoadCase, LoadKind};
 use ploceus_geom::Vec3;
@@ -363,10 +364,16 @@ pub(crate) fn solve(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     let comp = -ext[0].1;
     let bend0 = sig[0];
     let buckling = if comp > 0.0 {
-        let imin = in_reach.iter().map(|&k| slices[k].i_min()).fold(f64::INFINITY, f64::min);
-        let k_eff = if both { 0.5 } else { 2.0 };
-        let pcr = std::f64::consts::PI.powi(2) * e_mod * imin / (k_eff * length).powi(2);
-        Some((pcr / comp, format!("Euler column {}, {} mm, least I {} mm⁴: buckles at {} N against {} N", if both { "fixed at both ends" } else { "fixed at one end, free at the other" }, g(length), g(imin), g(pcr), g(comp))))
+        // The energy form with the first mode of an even column as the shape, each section's own
+        // stiffness weighed by the bending there: a thin tip of a cantilever bends little, so it
+        // does not set the whole column's load (the least I over the whole length did).
+        let turn = if both { 2.0 } else { 0.5 } * std::f64::consts::PI;
+        let least: Vec<(f64, f64)> = in_reach.iter().map(|&k| (((ss[k] - ss[in_reach[0]]) / reach).clamp(0.0, 1.0), slices[k].i_min())).filter(|(_, i)| *i > 0.0).collect();
+        let imin = least.iter().map(|x| x.1).fold(f64::INFINITY, f64::min);
+        let slope: f64 = least.iter().map(|(x, _)| (turn / reach * (turn * x).dsin()).powi(2)).sum();
+        let give: f64 = least.iter().map(|(x, i)| (turn * x).dcos().powi(2) / (e_mod * i)).sum();
+        let pcr = if give > 0.0 { slope / give } else { f64::INFINITY };
+        Some((pcr / comp, format!("Euler column {}, {} mm, I from {} mm⁴ up: buckles at {} N against {} N", if both { "fixed at both ends" } else { "fixed at one end, free at the other" }, g(reach), g(imin), g(pcr), g(comp))))
     } else {
         None
     };

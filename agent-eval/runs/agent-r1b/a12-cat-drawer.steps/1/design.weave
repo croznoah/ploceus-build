@@ -1,0 +1,68 @@
+design cat_drawer_latch "Hidden spring latch that keeps a cat from opening a kitchen drawer"
+
+// World: z = 0 is the underside of the cabinet rail (or worktop) above the drawer,
+// y = 0 is the inside face of the closed drawer front, +y runs into the cabinet.
+param free_pull = 28 in 22..35 "how far the drawer opens before it catches: finger room"
+param catch_y   = 28 in 24..40 "rear face of the catch, behind the drawer front"
+param drop      = 20 in 16..40 "how far the catch hangs below the rail"
+param overlap   = 6 in 4..8 "how far the barb stands up behind the catch"
+param arm_t     = 2.4 in 2..3.6 "spring arm thickness: thicker is harder to press"
+param latch_w   = 20 in 16..26
+param lean      = 12 in 8..15 "undercut angle, degrees: pulling locks it tighter"
+
+let rib    = 4
+let inner  = latch_w + 8              // 4 mm sideways slack each side
+let catch_w = inner + 2*rib
+let k      = tan(lean)
+let arm_top = -drop - 2               // 2 mm clear under the catch
+let barb_top = -drop + overlap
+let barb_y = catch_y + free_pull      // barb face, drawer shut
+let arm_end = barb_y + 17
+let plate_bot = arm_top - 42
+let base_t = 4
+
+part cabinet_rail reference fixed color "#c9b79c" {
+  rail = box(120, 90, h: 18) at {x: 0, y: 45, z: 0}
+}
+part drawer_front reference color "#e9e6df" {
+  front = box(120, 18, h: 155) at {x: 0, y: -9, z: -140}
+}
+
+part latch material PETG print: -x color "#e8823a" {
+  arm   = polygon([0, arm_top], [0, plate_bot], [base_t, plate_bot], [base_t, arm_top - arm_t - 5], [base_t + 5, arm_top - arm_t], [arm_end, arm_top - arm_t], [arm_end, arm_top], h: latch_w) at {x: -latch_w/2, y: 0, z: 0} along +x
+  barb  = add polygon([barb_y + k*(barb_top - arm_top + 1), arm_top - 1], [barb_y, barb_top], [barb_y + 4, barb_top], [arm_end, arm_top], [arm_end, arm_top - 1], h: latch_w) at {x: -latch_w/2, y: 0, z: 0} along +x
+  slots = cut slot(11, 4.5) on arm.side(1) at [{x: 0, z: arm_top - 15}, {x: 0, z: arm_top - 33}] spin 90 through 6
+}
+
+part catch fixed material PETG print: flipped color "#3f7f8c" {
+  plate_ = box(catch_w, 44, h: 4) at {x: 0, y: catch_y + 17, z: -4}
+  tab   = add polygon([catch_y - 5, 0], [catch_y - 5, -drop + 4], [catch_y - 2, -drop], [catch_y + k*overlap, -drop], [catch_y - k*(drop - overlap), 0], h: catch_w) at {x: -catch_w/2, y: 0, z: 0} along +x
+  ribs  = add polygon([catch_y - 4, 0], [catch_y - 4, -drop + 3], [catch_y, -drop + 3], [catch_y + 36, -5], [catch_y + 36, 0], h: rib) at [{x: -catch_w/2, y: 0, z: 0}, {x: catch_w/2 - rib, y: 0, z: 0}] along +x
+  slots = cut slot(12, 4.5) on plate_.bottom at [{x: -7, y: catch_y + 14}, {x: 7, y: catch_y + 14}] spin 90 through 5
+  lock  = cut hole(d: 4.5) on plate_.bottom at {x: 0, y: catch_y + 29} through
+}
+
+assembly {
+  latch slide -y range [0, free_pull - 0.3] "pull the drawer: it stops here"
+  drawer_front with latch
+}
+
+fixed latch.arm.side(1)
+fixed catch.plate_.top
+// The cat hauling on a latched drawer: 60 N (about 6 kg) on the hooked faces.
+loadcase cat_pull {
+  load 60 N on latch.barb.side(1)
+  load 60 N on catch.tab.side(4)
+}
+// A finger pressing the arm down, just in front of the catch, to let go.
+loadcase finger_press {
+  load 10 N at {x: 0, y: barb_y - 10, z: arm_top} on latch toward -z
+}
+
+check single_solid(latch, catch)
+check min_wall(latch, catch) >= 2
+check safety_factor(latch) >= 2
+check safety_factor(latch, case: cat_pull) >= 2
+check safety_factor(catch) >= 2
+check fits_bed(latch, catch, bed: size(180, 180, 180))
+check deflection(latch) <= 12 mm

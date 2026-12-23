@@ -1,0 +1,75 @@
+design knife_tray "In-drawer holder for 5 knives, edge down, handles toward you"
+
+param n_gap = 36 in 34..45 "Spacing between knives (finger room)"
+param blade_l = 210 in 120..210 "Longest blade"
+param slot_w = 3.8 in 3.4..4.5 "Slot width: 3 mm spine + 0.8"
+param block_h = 44 in 40..50 "Top of the blade block"
+param rest_l = 50 in 35..70 "Length of the handle rest"
+param seat_h = 27 in 25..30 "Height the handles lie at"
+param fit = 0.25 in 0.15..0.4 "Gap per side in the dovetails"
+let drawer_h = 60
+let drawer_d = 400
+let foot = 1                    // how far the stick-on feet stand out
+let slot_l = blade_l + 2
+let block_l = slot_l + 3
+let drawer_y = block_l + 2 - drawer_d/2   // holder pushed to the back of the drawer
+let W = 4*n_gap + 30
+let slot_wall = 2.0
+let floor_t = 2.0
+let front_t = 13
+let rest_h = seat_h + 3
+let xs = [-2*n_gap, -n_gap, 0, n_gap, 2*n_gap]
+let fx = W/2 - 6.5
+let cell_y0 = front_t
+let cell_l = block_l - front_t - 2.4
+let side_w = W/2 - 2*n_gap - slot_w/2 - slot_wall - 2.4
+let dx = fit * 1.07             // dovetail flank gap, measured square to the flank
+
+part drawer reference fixed {
+  base  = box(W + 26, drawer_d + 24, h: 3) at {x: 0, y: drawer_y, z: -foot - 3}
+  back  = add box(W + 26, 12, h: drawer_h) at {x: 0, y: drawer_y + drawer_d/2 + 6, z: -foot}
+  front = add box(W + 26, 12, h: drawer_h) at {x: 0, y: drawer_y - drawer_d/2 - 6, z: -foot}
+}
+
+// Blade block: smooth top on the bed, hollow from below
+part block material PETG print: flipped color "#3b4a54" {
+  body  = rounded_box(W, block_l, h: block_h, r: 5) at {x: 0, y: block_l/2, z: 0}
+  cells = cut box(n_gap - slot_w - 2*slot_wall, cell_l, h: block_h - 2.4) at [for i in [-1.5, -0.5, 0.5, 1.5]: {x: i*n_gap, y: cell_y0 + cell_l/2, z: 0}]
+  sides = cut box(side_w, block_l - 2*front_t, h: block_h - 2.4) at [for s in [-1, 1]: {x: s*(W/2 - 2.4 - side_w/2), y: block_l/2, z: 0}]
+  ribs  = add box(n_gap - slot_w - 2*slot_wall + 1, 2, h: block_h - 1) at [for i in [-1.5, -0.5, 0.5, 1.5]: {x: i*n_gap, y: block_l/2, z: 0}]
+  slots = cut box(slot_w, slot_l, h: block_h) at [for x in xs: {x: x, y: slot_l/2, z: floor_t}]
+  sock  = cut polygon([-5 - dx, -1], [5 + dx, -1], [5 + dx, 0], [8 + dx + 0.1, 8 + fit], [-8 - dx - 0.1, 8 + fit], [-5 - dx, 0], h: rest_h + 0.4) at [{x: -1.5*n_gap, y: 0, z: 0}, {x: 1.5*n_gap, y: 0, z: 0}]
+  feet  = cut cylinder(d: 8.4, h: 1) at [{x: -fx, y: 6.5, z: 0}, {x: fx, y: 6.5, z: 0}, {x: -fx, y: block_l - 6.5, z: 0}, {x: fx, y: block_l - 6.5, z: 0}]
+  lead  = chamfer edges(body.top, slots) 1
+}
+
+// Handle rest: a shallow cradle in line with each slot
+part rest material PETG color "#c9824a" {
+  body    = rounded_box(W, rest_l, h: rest_h, r: 5) at {x: 0, y: -rest_l/2 - 0.2, z: 0}
+  tongues = add polygon([-5, -1], [5, -1], [5, 0], [8, 8], [-8, 8], [-5, 0], h: rest_h) at [{x: -1.5*n_gap, y: 0, z: 0}, {x: 1.5*n_gap, y: 0, z: 0}]
+  cradles = cut polygon([-11, 0], [11, 0], [15, 4], [-15, 4], h: rest_l + 2) at [for x in xs: {x: x, y: 0.8, z: seat_h}] along -y
+  feet    = cut cylinder(d: 8.4, h: 1) at [{x: -fx, y: 6.3 - rest_l, z: 0}, {x: fx, y: 6.3 - rest_l, z: 0}]
+  foot_ch = chamfer edges(body.bottom) 0.4
+}
+
+part bumpers reference {
+  a = cylinder(d: 8, h: 2) at [{x: -fx, y: 6.5, z: -foot}, {x: fx, y: 6.5, z: -foot}, {x: -fx, y: block_l - 6.5, z: -foot}, {x: fx, y: block_l - 6.5, z: -foot}, {x: -fx, y: 6.3 - rest_l, z: -foot}, {x: fx, y: 6.3 - rest_l, z: -foot}]
+}
+
+// Example knives: [blade length, blade height, spine, handle length, handle height]
+let knives = [[210, 48, 3, 130, 25], [210, 38, 2.5, 130, 25], [200, 30, 2, 125, 24], [150, 28, 2, 115, 22], [90, 20, 1.5, 105, 20]]
+for i, k in knives {
+  part knife[i] reference {
+    handle = rounded_box(20, k[4], h: k[5], r: 5) at {x: xs[i], y: -k[4]/2 - 0.6, z: seat_h + 0.1}
+    blade  = add polygon([-0.1, seat_h + k[5] - k[2]], [k[1]*0.6, seat_h + k[5] - k[2]], [k[1], seat_h + k[5] - 4], [k[1], seat_h + k[5]], [-0.7, seat_h + k[5]], [-0.7, seat_h + k[5] - 10], [-0.1, seat_h + k[5] - 10], h: k[3]) at {x: xs[i] - k[3]/2, y: 0, z: 0} along +x
+  }
+}
+
+check single_solid(block)
+check single_solid(rest)
+check min_wall(block) >= 1.6
+check min_wall(rest) >= 1.6
+check gap(block, rest) >= 0.15
+check top(knife[1]) <= drawer_h - foot - 3
+check fits_bed(block, bed: size(220, 220, 250))
+check fits_bed(rest, bed: size(220, 220, 250))

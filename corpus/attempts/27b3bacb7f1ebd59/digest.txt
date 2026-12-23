@@ -1,0 +1,18 @@
+   |                 ^^^^^^^
+   = fix: did you mean `block_h` (tried: it builds)?
+end: 1 error, 0 warnings; 8 checks pass; first error[E0206] block_l; fix: did you mean `block_h` (tried: it builds)?; all of them, with fixes, under `problems` above
+13:let drawer_y = block_l + 2 - drawer_d/2   // holder pushed to the back of the drawer
+29:  base  = box(W + 26, drawer_d + 24, h: 3) at {x: 0, y: drawer_y, z: -foot - 3}
+30:  back  = add box(W + 26, 12, h: drawer_h) at {x: 0, y: drawer_y + drawer_d/2 + 6, z: -foot}
+31:  front = add box(W + 26, 12, h: drawer_h) at {x: 0, y: drawer_y - drawer_d/2 - 6, z: -foot}
+knife_tray: In-drawer holder for 5 knives, edge down, handles toward you
+built in 96 ms, 9 parts, 1 error, 0 warnings; 8 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0206] unknown name `block_l` (3 more lines wait on this)
+  --> design.weave:13:16
+   |  let drawer_y = block_l + 2 - drawer_d/2   // holder pushed to the back of the drawer
+   |                 ^^^^^^^
+   = fix: did you mean `block_h` (tried: it builds)?
+wrote a.png (1 view, drawn on the CPU in 138 ms)
+Form (advisory) block: 403.7 cm³ solid, 24.5% of axis-aligned box, volume centroid 56% up, largest planar face 31212 mm². Approx. silhouette fill front/right/top 100/100/100%. Outline (the silhouette's shape): front fills 100% of its hull, 4.00 wide per tall, no notches, 0 holes; right fills 100% of its hull, 4.88 wide per tall, no notches, 0 holes; top fills 100% of its hull, 0.81 wide per tall, no notches, 0 holes.
+wrote b.png (2 views, drawn on the CPU in 178 ms)

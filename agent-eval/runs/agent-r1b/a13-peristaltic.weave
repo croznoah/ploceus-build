@@ -1,0 +1,154 @@
+design peristaltic_pump "Three-roller peristaltic pump on a NEMA 17, lid opens by hand for tube changes"
+
+// ---- tube ----
+param tube_od = 6 in 5..7 @user "silicone tube outside"
+param tube_id = 4 in 3..5 @user "silicone tube inside"
+param squeeze = 0.2 in 0.1..0.35 "how much the two flattened walls are pressed; raise if it leaks back, lower if the motor stalls"
+// ---- pump head ----
+param track_r = 30 in 29..34 "radius of the wall the tube lies against"
+param roller_d = 16 in 15..17
+param shaft_flat = 4.5 in 4..5 "shaft size across its flat; 5 = plain round shaft"
+// Pumps about 1.7 ml a turn: tube bore area x 2 pi x tx (2.13 ml) less 3 x 0.14 ml squeezed out under the rollers
+param side = 6 in 5..10 "wall outside the track"
+
+let tube_wall = (tube_od - tube_id) / 2
+let gap_r = 2 * tube_wall * (1 - squeeze)      // roller to track
+let rc = track_r - gap_r - roller_d / 2        // roller axle circle
+let tx = track_r - tube_od / 2                 // tube centreline
+let ax = rc * cos(30)
+let ay = rc / 2
+let lobe = 4.8
+let tip = rc + 2 * lobe
+let well_r = rc + lobe + 1                     // below the tube: leaves a ledge that carries it
+let grip = tube_od - 0.6                       // tube is held here so it cannot creep
+
+// heights, motor face at 0
+let floor_t = 4
+let z_base = 7
+let z_roll = 11.5
+let roll_h = 11
+let z_tube = z_roll + roll_h / 2
+let z_cap = z_roll + roll_h + 0.5
+let z_lid = z_cap + 4.4
+
+let half = track_r + side
+let front = track_r + 11
+let screws = [{x: -(half - 6), y: half - 6}, {x: half - 6, y: half - 6}, {x: 0, y: -(front - 5)}]
+
+part body material PETG color "#2f4858" {
+  base    = rounded_box(2 * half, half + front, h: z_lid, r: 6) at {x: 0, y: (half - front) / 2, z: 0}
+  track   = cut cylinder(d: 2 * track_r, h: 30) at {x: 0, y: 0, z: z_roll - 0.5}
+  legs    = cut box(2 * track_r, track_r + 1, h: 30) at {x: 0, y: -(track_r + 1) / 2, z: z_roll - 0.5}
+  well    = cut cylinder(d: 2 * well_r, h: 30) at {x: 0, y: 0, z: floor_t}
+  collar  = add cylinder(d: 13, h: 2) at {x: 0, y: 0, z: floor_t}          // keeps a leak off the motor shaft
+  shaft_h = cut cylinder(d: 8, h: 20) at {x: 0, y: 0, z: -1}
+  pilot   = cut cylinder(d: 22.5, h: 2.2) at {x: 0, y: 0, z: 0}
+  motor_h = cut hole(M3 countersunk) at [{x: 15.5, y: 15.5, z: floor_t}, {x: -15.5, y: 15.5, z: floor_t}, {x: 15.5, y: -15.5, z: floor_t}, {x: -15.5, y: -15.5, z: floor_t}] along -z through
+  necks   = cut cylinder(d: grip, h: 14) at [{x: -tx, y: -front - 1, z: z_tube}, {x: tx, y: -front - 1, z: z_tube}] along +y
+  slots   = cut box(grip, 14, h: 20) at [{x: -tx, y: -front + 6, z: z_tube}, {x: tx, y: -front + 6, z: z_tube}]
+  drain   = cut cylinder(d: 4, h: 20) at {x: 0, y: -front - 1, z: floor_t + 2} along +y
+  inserts = cut hole(M3x5.7 heat set insert) on base.top at screws
+  relief  = cut cylinder(d: 3.4, h: 14) on base.top at screws
+  fingers = cut box(5, 20, h: 6) at [{x: -half, y: -8, z: z_lid - 6}, {x: half, y: -8, z: z_lid - 6}]   // to get under the lid
+  soft    = chamfer base.bottom.edges 0.8
+}
+
+part motor reference color "#888888" {
+  m    = std.nema17() on body.base.bottom at {x: 0, y: 0}
+  flat = cut box(6, 6, h: 19) at {x: 0, y: shaft_flat - 2.5 + 3, z: 5.5}
+}
+
+part rotor material PETG color "#e8823a" {
+  tri   = polygon([0, tip, lobe], [-tip * cos(30), -tip / 2, lobe], [tip * cos(30), -tip / 2, lobe], h: 4) at {x: 0, y: 0, z: z_base}
+  hub   = add cylinder(d: 22, h: z_cap - z_base - 4) on tri.top at {x: 0, y: 0}
+  seats = add cone(7.4, 5.6, h: 0.5) on tri.top at [{x: 0, y: rc}, {x: -ax, y: -ay}, {x: ax, y: -ay}]
+  bore  = cut cylinder(d: 5.2, h: 40) at {x: 0, y: 0, z: 0}
+  key   = add box(4.4, 1.2, h: z_cap - z_base) at {x: 0, y: shaft_flat - 2.5 + 0.1 + 0.6, z: z_base}
+  axles = cut hole(d: 3.2) at [{x: 0, y: rc, z: z_roll}, {x: -ax, y: -ay, z: z_roll}, {x: ax, y: -ay, z: z_roll}] along -z through
+  nuts  = cut hex(M3 nut, h: 2.6) on tri.bottom at [{x: 0, y: rc}, {x: -ax, y: -ay}, {x: ax, y: -ay}]
+  foot  = cut cone(6.4, 5, h: 0.7) at {x: 0, y: 0, z: z_base}
+}
+
+part cap material PETG color "#e8823a" print: flipped {
+  tri   = polygon([0, tip, lobe], [-tip * cos(30), -tip / 2, lobe], [tip * cos(30), -tip / 2, lobe], h: 3.4) at {x: 0, y: 0, z: z_cap}
+  seats = add cone(7.4, 5.6, h: 0.4) on tri.bottom at [{x: 0, y: rc}, {x: -ax, y: -ay}, {x: ax, y: -ay}]
+  tip_h = cut cylinder(d: 5.6, h: 1) at {x: 0, y: 0, z: z_cap}            // rotor rests on the shaft end here
+  axles = cut hole(d: 3.2, csk: 6.6) on tri.top at [{x: 0, y: rc}, {x: -ax, y: -ay}, {x: ax, y: -ay}] through
+}
+
+part roller_a material PETG color "#f2efe6" {
+  body = cylinder(d: roller_d, h: roll_h) at {x: 0, y: rc, z: z_roll}
+  low  = cut hole(623 ball bearing) on body.bottom
+  high = cut hole(623 ball bearing) on body.top
+  thru = cut cylinder(d: 8, h: 30) at {x: 0, y: rc, z: 0}
+  ease = chamfer edges(body) 0.6
+}
+part roller_b material PETG color "#f2efe6" {
+  body = cylinder(d: roller_d, h: roll_h) at {x: -ax, y: -ay, z: z_roll}
+  low  = cut hole(623 ball bearing) on body.bottom
+  high = cut hole(623 ball bearing) on body.top
+  thru = cut cylinder(d: 8, h: 30) at {x: -ax, y: -ay, z: 0}
+  ease = chamfer edges(body) 0.6
+}
+part roller_c material PETG color "#f2efe6" {
+  body = cylinder(d: roller_d, h: roll_h) at {x: ax, y: -ay, z: z_roll}
+  low  = cut hole(623 ball bearing) on body.bottom
+  high = cut hole(623 ball bearing) on body.top
+  thru = cut cylinder(d: 8, h: 30) at {x: ax, y: -ay, z: 0}
+  ease = chamfer edges(body) 0.6
+}
+
+part lid material PETG color "#5c8a97" print: flipped {
+  plate   = rounded_box(2 * half, half + front, h: 3, r: 6) at {x: 0, y: (half - front) / 2, z: z_lid}
+  ring    = add tube(od: 2 * track_r - 0.6, id: 2 * well_r + 0.4, h: 4) on plate.bottom at {x: 0, y: 0}
+  tongues = add box(x: grip - 0.5, y: 9, z: z_lid - z_tube - grip / 2) on plate.bottom at [{x: -tx, y: -front + 5}, {x: tx, y: -front + 5}]
+  bolts   = cut hole(M3 clearance) on plate.top at screws through
+  soft    = chamfer plate.top.edges 0.8
+}
+
+part tube reference color "#d8eef5" {
+  run  = sweep(circle(d: tube_od), along: path([-tx, -front - 25, z_tube], [-tx, tx, z_tube], [tx, tx, z_tube], [tx, -front - 25, z_tube], r: tx - 0.01))
+}
+
+assembly {
+  rotor    hinge +z at {x: 0, y: 0, z: 0} continuous "the motor turns the rotor"
+  cap      with rotor
+  roller_a with rotor
+  roller_b with rotor
+  roller_c with rotor
+  lid      slide +z range [0, 60] "lift off to change the tube"
+}
+
+hardware 48.5 nema 17 stepper motor x1 "pump motor"
+hardware M3x8 countersunk x4 at body.motor_h "motor screws"
+hardware M3x5.7 heat set insert x3 at body.inserts "lid inserts"
+hardware M3x12 thumb screw x3 at lid.bolts "lid thumb screws"
+hardware M3x20 countersunk x3 at cap.axles nut: rotor.nuts "roller axles"
+hardware 623 ball bearing x1 at roller_a.low "roller bearings"
+hardware 623 ball bearing x1 at roller_a.high "roller bearings"
+hardware 623 ball bearing x1 at roller_b.low "roller bearings"
+hardware 623 ball bearing x1 at roller_b.high "roller bearings"
+hardware 623 ball bearing x1 at roller_c.low "roller bearings"
+hardware 623 ball bearing x1 at roller_c.high "roller bearings"
+
+// 30 N on the roller axles: about twice what it takes to flatten this tube
+fixed rotor.bore
+load 30 N on rotor.axles toward -y
+check safety_factor(rotor, fine: true) >= 2
+check single_solid(body, rotor, cap, lid)
+check min_wall(body, rotor, cap, lid) >= 1.2
+check gap(rotor, body) >= 0.8
+check gap(cap, lid) >= 0.8
+check gap(roller_a.body.side, body.track.side) >= gap_r - 0.05
+check gap(roller_a.body.side, body.track.side) <= gap_r + 0.05
+check fits_bed(body, lid, bed: size(220, 220, 250))
+
+accept W0752 body.pilot "2 mm high recess for the motor boss: a few easily peeled supports"
+accept W0731 body.drain "the drain has to open into the well; nothing turns in the well wall"
+accept W0751 roller_a "1 mm shoulder that stops the bearing; prints as is"
+accept W0751 roller_b "1 mm shoulder that stops the bearing; prints as is"
+accept W0751 roller_c "1 mm shoulder that stops the bearing; prints as is"
+accept W0520 body "the tube is soft and is pinched where it leaves the body so it cannot creep"
+accept W0570 rotor "the rollers squeeze the tube: that is the pump"
+accept W0570 lid "the lid tongues press the tube into its slots"
+accept W0582 body.motor_h "the motor has metal threads 4.5 mm deep"

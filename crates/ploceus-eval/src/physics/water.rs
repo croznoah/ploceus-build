@@ -24,7 +24,8 @@ fn analyse_at(m: &ploceus_kernel::Mesh, on_counter: bool, cell: Option<f64>) -> 
     (*WATER.get(key, || water::analyse(&super::solid_mesh(m), &WaterOptions { on_counter, cell, ..WaterOptions::default() }), |_| true)).clone()
 }
 
-/// The facts' coarser grid: about 1/120 of the footprint (the checks use the finer default).
+/// The facts' grid: 1/120 of the footprint, never finer than 0.4 mm; 1/200, as the checks', for
+/// a part with a way through it (coarser, water leaks through a can's thin sloping spout).
 fn facts_cell(m: &ploceus_kernel::Mesh) -> Option<f64> {
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     for p in &m.positions {
@@ -32,7 +33,10 @@ fn facts_cell(m: &ploceus_kernel::Mesh) -> Option<f64> {
         hi = [hi[0].max(p.x), hi[1].max(p.y)];
     }
     let span = (hi[0] - lo[0]).max(hi[1] - lo[1]);
-    span.is_finite().then(|| (span / 120.0).max(0.4))
+    // (Corners less edges plus faces: 2 for a solid with no way through it, 0 for a ring.)
+    let used = m.triangles.iter().flatten().collect::<std::collections::HashSet<_>>().len() as i64;
+    let through = used - m.triangles.len() as i64 / 2 < 2;
+    span.is_finite().then(|| (span / if through { 200.0 } else { 120.0 }).max(0.4))
 }
 
 /// Whether a part stands on the table (its bottom is the lowest of the design) rather than
@@ -40,6 +44,10 @@ fn facts_cell(m: &ploceus_kernel::Mesh) -> Option<f64> {
 fn on_counter(cx: &Cx, i: usize) -> bool {
     let low = |k: usize| cx.ev.parts[k].body.as_ref().and_then(|b| b.bounds()).map(|b| b.0.z);
     let Some(mine) = low(i) else { return true };
+    // (`mounted on wall`: nothing stands on anything.)
+    if cx.ev.mounted {
+        return false;
+    }
     !(0..cx.ev.parts.len()).any(|k| k != i && !cx.ev.parts[k].fixed && low(k).is_some_and(|z| z < mine - 0.1))
 }
 

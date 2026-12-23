@@ -29,6 +29,22 @@ part vase material PLA {
 }
 ```
 
+# Animals, figures and grips
+
+Build them from `ellipsoid(w, d, h:)` and `sphere(d:)`, join one, round the join, then add the next; cut the flat foot last. A turtle's body and head:
+
+```text
+part tortoise material PLA print: -z {
+  shell = ellipsoid(80, 64, h: 56) at {x: 0, y: 0, z: 0}
+  head  = add ellipsoid(26, 20, h: 24) at {x: 44, y: 0, z: 6}
+  neck  = fillet edges(shell, head) 4
+  legs  = add ellipsoid(24, 18, h: 22) at corners(56, 46)
+  foot  = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -63}
+}
+```
+
+Let each piece go well into the body (a third of its size), clear of the next one. If a fillet is refused, move that piece 2 or 3 mm along the body, or leave that join sharp. A smooth outline that is not round is a `loft` of `ellipse(…)`s instead (ploceus-freeform).
+
 # Text and outlines on a curved face
 
 Text placed on a round face (`on mug.side`, a cone, a ball) is wrapped onto it: each letter keeps its size along the face, and cut text's floors follow the face at the same depth everywhere (a cylinder `depth` smaller). A flat outline (`box`, `slot`, `polygon`, `spline` outlines) wraps the same way when you write `wrap` after it; without `wrap` it is placed straight, as before.

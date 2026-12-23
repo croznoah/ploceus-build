@@ -1,0 +1,70 @@
+5, -43.8, 24.8) (`body.video.side(-z)`) out 0.21 m³/h (0.26 m/s); opening 91 mm² at (-25.5, -43.8, 25.3) (`body.power.side(+z)`) out 0.08 m³/h (0.26 m/s); opening 256 mm² at (53.4, -30.6, 30.7) (`body.net.side(+z)`) out 0.24 m³/h (0.26 m/s); opening 43 mm² at (-53.3, -32.1, 30.7) (`body.left_high.side(-y)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (-53.3, -24.3, 30.7) (`body.left_high.side(-y)`) out 0.04 m³/h (0.26 m/s); opening 242 mm² at (53.4, -11.6, 31.7) (`body.usb_a.side(+y)`) out 0.22 m³/h (0.26 m/s); opening 57 mm² at (-53.3, -16, 30.7) (`body.left_high.side(+y)`) out 0.05 m³/h (0.26 m/s); opening 43 mm² at (-53.3, -7.7, 30.7) (`body.left_high.side(+y)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (-53.3, 0.1, 30.7) (`body.left_high.side(+y)`) out 0.04 m³/h (0.26 m/s); opening 258 mm² at (53.4, 6.4, 31.7) (`body.usb_a.side(+y)`) out 0.24 m³/h (0.26 m/s); opening 43 mm² at (-53.3, 7.9, 30.7) (`body.left_high.side(-y)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (-53.3, 15.7, 30.7) (`body.left_high.side(-y)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (-53.3, 24.4, 30.7) (`body.left_high.side(+y)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (-53.3, 32.2, 30.7) (`body.left_high.side(+y)`) out 0.04 m³/h (0.26 m/s); opening 57 mm² at (-44, 43.4, 30.7) (`body.back_high.side(+x)`) out 0.05 m³/h (0.26 m/s); opening 43 mm² at (-35.7, 43.4, 30.7) (`body.back_high.side(+x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (-27.9, 43.4, 30.7) (`body.back_high.side(+x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (-20.1, 43.4, 30.7) (`body.back_high.side(-x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (-12.3, 43.4, 30.7) (`body.back_high.side(-x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (-3.6, 43.4, 30.7) (`body.back_high.side(+x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (4.2, 43.4, 30.7) (`body.back_high.side(+x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (12, 43.4, 30.7) (`body.back_high.side(+x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (19.8, 43.4, 30.7) (`body.back_high.side(-x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (27.6, 43.4, 30.7) (`body.back_high.side(-x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (36.4, 43.4, 30.7) (`body.back_high.side(+x)`) out 0.04 m³/h (0.26 m/s); opening 43 mm² at (44.2, 43.4, 30.7) (`body.back_high.side(+x)`) out 0.04 m³/h (0.26 m/s); opening 88 mm² at (-14.8, -21.6, 50.2) (`lid.ring1.outside`) out 0.08 m³/h (0.26 m/s); opening 9 mm² at (-20, -26.9, 50.2) (`lid.fan_screws.bore`) out 0.01 m³/h (0.26 m/s); opening 9 mm² at (11.9, -26.9, 50.2) (`lid.fan_screws.bore`) out 0.01 m³/h (0.26 m/s); 40 mm fan (`fan 40 mm on lid.plate.top toward -z`, in) at (3.4, -3.6, 50.2) (`lid.ring2.outside`) blows 10.17 m³/h; opening 9 mm² at (-20.1, 5, 50.2) (`lid.fan_screws.bore`) out 0.01 m³/h (0.26 m/s) [tier: airflow network (each space one mixed air node; openings found on a 0.97 mm grid, up to 16 mm across (wider under a fan, and up to 48 mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))])  [C0402]
+  FAIL  temperature(pi) <= 75 degC  (temperature is 108.9 °C at (40.6, -30.8, 30.3) (mean 74.7 °C) with `heat 8 W in pi`, `heat 2.5 W in ssd`, in a 30 °C room [tier: steady conduction on 32871 cells of 1.84 mm (cached by geometry and heat); assumes `pi`, `ssd`, `fan`, `fan_nuts` conduct like a circuit board (0.3 W/m/K), air inside `body` at 32.4 °C from the airflow network, faces inside losing 20 W/m²K to it (convection and radiation)])  [C0400]
+  pass  temperature(ssd) <= 60 degC  (temperature is 43.5 °C at (29.5, 0.4, 10.1) (mean 41.2 °C) with `heat 8 W in pi`, `heat 2.5 W in ssd`, in a 30 °C room [tier: steady conduction on 32871 cells of 1.84 mm (cached by geometry and heat); assumes `pi`, `ssd`, `fan`, `fan_nuts` conduct like a circuit board (0.3 W/m/K), air inside `body` at 32.4 °C from the airflow network, faces inside losing 20 W/m²K to it (convection and radiation)])  [C0400]
+  pass  keeps_shape(body)  (`body` (PETG, unloaded) at 36 °C with its own heat, in a 30 °C room: PASS, 44 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 32871 cells of 1.84 mm (cached by geometry and heat); assumes `pi`, `ssd`, `fan`, `fan_nuts` conduct like a circuit board (0.3 W/m/K), air inside `body` at 32.4 °C from the airflow network, faces inside losing 20 W/m²K to it (convection and radiation)])  [C0401]
+  pass  keeps_shape(lid)  (`lid` (PETG, lightly loaded) at 32 °C with its own heat, in a 30 °C room: PASS, 38 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 32871 cells of 1.84 mm (cached by geometry and heat); assumes `pi`, `ssd`, `fan`, `fan_nuts` conduct like a circuit board (0.3 W/m/K), air inside `body` at 32.4 °C from the airflow network, faces inside losing 20 W/m²K to it (convection and radiation)])  [C0401]
+  pass  keeps_shape(tray)  (`tray` (PETG, unloaded) at 43 °C with its own heat, in a 30 °C room: PASS, 37 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 32871 cells of 1.84 mm (cached by geometry and heat); assumes `pi`, `ssd`, `fan`, `fan_nuts` conduct like a circuit board (0.3 W/m/K), air inside `body` at 32.4 °C from the airflow network, faces inside losing 20 W/m²K to it (convection and radiation)])  [C0401]
+  skip  safety_factor(lid) >= 2  (nothing holds `lid` where it is loaded: add the faces it is held by, `fixed lid.<feature>.<face>`)  [C0303]
+  skip  deflection(lid) <= 1 mm  (nothing holds `lid` where it is loaded: add the faces it is held by, `fixed lid.<feature>.<face>`)  [C0301]
+  pass  single_solid(body, lid, tray)  [C0101]
+  FAIL  min_wall(body, lid, tray) >= 1.6  (min_wall(body, lid, tray) is 1.201 mm in `tray` (thinnest of 3 parts; `body` 2.05 mm, `lid` 1.6 mm), between `plate.side(+y)` and `fix.bore[1]` near (-40.1, 41.5, 15))  [C0201]
+  pass  fits_bed(body, lid, tray, bed: size(220, 220, 250))  [C0102]
+  pass  gap(fan, pi) >= 5  (gap(fan, pi) is 12.146 mm)  [C0202]
+  pass  gap(ssd, body) >= 0.5  (gap(ssd, body) is 0.983 mm)  [C0202]
+  pass  assembly_order()  (1. start with `body`; 2. `ssd`: in from +z (42 mm along -z); 3. `tray`: in from +z (35 mm along -z); 4. 4 x M3 through `tray.fix` into `body` (driver from +z, clear for 80 mm); 5. 4 x M3 through `tray.ssd_screws` into `ssd` (driver from +z, clear for 80 mm); 6. `pi`: in from +z (26.6 mm along -z); 7. `fan_nuts`: in from +z (12.4 mm along -z); 8. `fan`: in from +z (10 mm along -z); 9. `lid`: in from +z (set straight on); 10. 4 x M3 through `lid.fan_screws` into `fan_nuts` (driver from +z, clear for 80 mm); 11. 4 x M3 through `lid.screws` into `body` (driver from +z, clear for 80 mm) (20 ms))  [C0111]
+note[N0300] motion: `lid` slide along +z, 0..60 mm: moves freely, hits nothing; nothing stops it at 60 mm: it slides on past it, so it stays at an end only if … [more: --detail N0300]
+note[N0200] screws: M3 through `tray.ssd_screws` x4 first bite into `ssd` 2.4 mm below the hole's face; DRIVER BLOCKED for 4 of 4: straight out of the hole, … [more: --detail N0200]
+note[N0200] screws: M3 through `tray.fix` x4 first bite into `body` 2.4 mm below the hole's face; DRIVER BLOCKED for 4 of 4: straight out of the hole, `lid` is … [more: --detail N0200]
+note[N0200] screws: M3 through `lid.screws` x4 first bite into `body` 9.5 mm below the hole's face (through 2.6 mm of `lid`, then a 6.9 mm gap)
+note[N0200] screws: M3 through `lid.fan_screws` x4 first bite into `fan_nuts` 12.8 mm below the hole's face (through 2.8 mm of `lid`, then a 10 mm gap)
+note[N0102] stands on the table (z 0) on: `body.base` within x -59.6..59.6, y -50.1..50.1; `body.pillars` (4 copies) within x -59.6..59.6, y -50.1..50.1
+note[N0201] hardware: 4x M3x5.7 heat set insert at `body.inserts`: the screws through `lid.screws` thread into them
+note[N0201] hardware: 4x M3x8 countersunk at `lid.screws`: 8 mm long from the face (head sunk in); bites into nothing in the design, 5.2 mm of it past the mouth of the insert in `body.inserts`
+note[N0201] hardware: 4x M3x16 socket at `lid.fan_screws`: 16 mm long from under the head; thread 2.4 mm into `fan_nuts`
+note[N0201] hardware: 4x M3 nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x M3x5 socket at `tray.ssd_screws`: 5 mm long from under the head; thread 2.6 mm into `ssd`
+note[N0201] hardware: 4x M3x10 socket at `tray.fix`: 10 mm long from under the head; thread 7.6 mm into `body`
+note[N0201] hardware: 4x M2.5x8 socket at `pi.holes`: 8 mm long from under the head; thread 6.4 mm into `tray`
+note[N0202] bill of materials: make tray (23.4 g PETG, 18.4 cm³), body (88.8 g PETG, 69.9 cm³), lid (32.6 g PETG, 25.6 cm³); buy 4x M3x5.7 heat set insert, 4x … [more: --detail N0202]
+note[N0110] gaps between parts: `pi` touches `tray` in 4 places: [x -36.3..-30.3, y -40.3..-34.3, z 21.8], [x -36.3..-30.3, y 8.7..14.7, z 21.8], [x … [more: --detail N0110]
+note[N0610] print: `body` (345.6 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `tray` lies on its -z side as modelled: 102 x 84.2 x 8.4 mm, 7422.6 mm² on the bed; needs no support
+note[N0604] print: `body` lies on its -z side as modelled: 119.2 x 100.2 x 48.4 mm, 10010.7 mm² on the bed; needs support under 6 faces (345.6 mm²): … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -z side as modelled: 119.2 x 100.2 x 2.8 mm, 8793.4 mm² on the bed; needs no support
+note[N0602] material: `tray` PETG 23.4 g solid, about 19.1 g printed, 6.24 m of filament; `body` PETG 88.8 g solid, about 67.3 g printed, 22.02 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `body`, `lid`; plate 2: `tray`); export writes one 3MF per plate
+note[N0705] simulations: 7 checks simulated after the build (6 pass, 1 fail); each says which tier answered it
+note[N0700] heat: 10.5 W, in a 30 °C room; hottest 108.9 °C in `pi` at (40.6, -30.8, 30.3) (`pi` up to 108.9 °C, `ssd` up to 43.5 °C, `fan` up to 32.4 °C, … [more: --detail N0700]
+note[N0700] heat: note: `pi` (~3.0 mm), `fan` (~2.2 mm), `fan_nuts` (~1.0 mm), `tray` (~2.1 mm), `body` (~2.4 mm), `lid` (~2.4 mm) get under 2 cells across at … [more: --detail N0700]
+note[N0700] heat: note: `fan`, `fan_nuts`, `tray`, `body`, `lid` have walls thinner than a 1.84 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `body` encloses 267 ml of air with 8 W in it, its air 32.4 °C (2.4 K over the room), 10.17 m³/h through it: 0.18 W leaves through the … [more: --detail N0701]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { … [more: --detail N0103]
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 15 pairs of parts for overlap (0 overlap); 1 joint … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 50 N toward -z
+    force 50 N over lid.plate.top (9,118.9 mm², 1 face) toward -z on `lid`
+    fixed body.base.bottom on `body` (10,013.7 mm², 1 face, facing -z)
+
+problems
+error[E0641] `lid.corners_.bottom`: `lid.corners_` has no face `bottom` left in the finished part (a later feature removed it) (`lid.corners_.bottom` faces -z)
+  --> design.weave:129:7
+   |  fixed lid.corners_.bottom
+   |        ^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: lid.corners_.side
+warning[W0521] lid.fan_screws: the M3 screws through `lid.fan_screws` cross a 10 mm gap before they reach `fan_nuts`: nothing holds them there
+  --> design.weave:87:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0582] lid.fan_screws: the M3x16 socket screws bite only 2.4 mm into `fan_nuts`: in plastic a screw wants about twice its diameter (6 mm) of thread
+  --> design.weave:108:1
+   = fix: use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)
+warning[W0582] tray.ssd_screws: the M3x5 socket screws bite only 2.6 mm into `ssd`: in plastic a screw wants about twice its diameter (6 mm) of thread
+  --> design.weave:110:1
+   = fix: use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)
+warning[W0740] `lid` is loaded in case `main` (50 N) and screwed to `body`, `fan_nuts`: the solver does not carry loads across screws and there is no `fixed` on it, so its strength under this load is not checked
+  --> design.weave:130:1
+   = fix: add `fixed lid.<feature>.<face>` on the face screwed to `body` (its stress is then solved as if the screws held that face rigidly)
+summarised: the full digest is 32315 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 2 of 15 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] lid.corners_.bottom; fix: its faces are: lid.corners_.side; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 104 ms)
+wrote b.png (4 views, drawn on the CPU in 116 ms)

@@ -1,0 +1,49 @@
+design camera_plate "Arca-Swiss style quick release plate, 38 mm dovetail, 70 long, sliding 1/4-20 camera screw, anti-twist lip at the back"
+
+param width = 38 in 37.5..38.5 "Widest part of the dovetail"
+param length = 70 in 65..100
+param thick = 10 in 9..12
+param land = 1.6 in 1..2.5 "Height of the upright edge below the dovetail"
+param bite = 3.5 in 2.5..4.5 "How far each 45 degree flank runs in"
+param grip = 4.5 in 4..5 "Plastic between screw head and camera: a 3/8 in screw then enters the camera by 5 mm"
+param head_bore = 16 in 12..18 "Room for the screw head"
+param slide = 25 in 10..30 "Screw travel along the plate"
+param lip_t = 5 in 4..7 "Lip thickness"
+param lip_h = 6 in 4..10 "Lip height above the camera seat; low, to clear a screen"
+param near = 14 in 12..20 "Shortest distance from the lip to the screw"
+
+let hw = width / 2
+let neck = hw - bite
+let lip_y = length / 2 - lip_t        // face the camera's back rests on
+let slot_y = lip_y - near - slide / 2 // middle of the slot
+
+// Shown with the screw in the middle of its travel, back of the camera against the lip
+part camera reference {
+  base = box(110, 60, h: 30) at {x: 0, y: lip_y - 30, z: thick}
+  thread = cut hole(d: 5.2, depth: 7) on base.bottom at {x: 0, y: slot_y}
+}
+
+// Printed standing on the back end: no support, and clean dovetail flanks
+part plate_body material PETG print: +y {
+  body = polygon([-hw + 0.6, 0], [hw - 0.6, 0], [hw, 0.6], [hw, land], [neck, land + bite], [neck, thick], [-neck, thick], [-neck, land + bite], [-hw, land], [-hw, 0.6], h: length) at {x: 0, y: length / 2, z: 0} along -y
+  lip = add polygon([-hw, thick - 0.01], [hw, thick - 0.01], [hw, thick + lip_h] r 3, [-hw, thick + lip_h] r 3, h: lip_t) at {x: 0, y: length / 2, z: 0} along -y
+  recess = cut stroke([0, slot_y - slide / 2], [0, slot_y + slide / 2], w: head_bore, h: thick - grip, round: true) at {x: 0, y: 0, z: 0}
+  screw = cut stroke([0, slot_y - slide / 2], [0, slot_y + slide / 2], w: 6.8, h: thick + 1, round: true) at {x: 0, y: 0, z: 0}
+}
+
+hardware 1/4-20x0.375in inch button head screw x1 at plate_body.screw "camera screw"
+
+// The clamp holds both 45 degree flanks
+fixed plate_body.body.side(4)
+fixed plate_body.body.side(8)
+// A 2 kg camera tipped on its side pulls the screw with about 100 N, here over one head's length of the slot
+load 120 N on plate_body.recess.top toward +z within y -2..9
+// Twisting the camera with about 1.2 Nm presses one end of the lip
+loadcase twist { load 100 N on plate_body.lip.top toward +y within x 11..19 }
+check safety_factor(plate_body) >= 2
+check single_solid(plate_body)
+check min_wall(plate_body) >= 1.6
+check width(plate_body) == 38
+check depth(plate_body) == 70
+check depth(plate_body.screw) - 6.8 == 25
+check printable(plate_body)

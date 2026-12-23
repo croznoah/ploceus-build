@@ -1,0 +1,60 @@
+watering_can: houseplant watering can, 800 ml with room below the rim
+built in 634 ms, 1 part, 2 errors, 0 warnings; 4 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0574 can.handle, E0641 can (each with its fix under `problems` at the end)
+
+part can (PETG): 174.724 x 103.448 x 142 mm (x -51.724..123, y -51.724..51.724, z 0..142), 130,429 mm³, 12 faces, keeps 880.8 ml of water standing after a rinse (135 mm deep), 1 hole or loop through
+  body     revolve polygon 7 points (3 smooth) at …            +985,917 mm³  [x -51.72..51.72, y -51.72..51.72, z 0..138]
+  spout    loft circle d26 to circle d21 to circle d17 to circle d14 (smooth) h124 at …     +26,587.4 mm³  [x 49.76..123, y -11.59..11.59, z 21.81..142]
+  handle   sweep ellipse 19x13 along path of 4 points        FAILED (see problems)
+  cavity   revolve polygon 7 points (3 smooth) at …            −867,661 mm³  [x -49.32..49.32, y -49.32..49.32, z 3..138]
+  channel  loft circle d20 to circle d15.6 to circle d12 to circle d9 (smooth) h124 at …     −14,324.6 mm³  [x 48.03..120.5, y -8.9..8.9, z 22.57..142]
+  roots    fillet                                            skipped: uses `handle`, which failed
+  rim      fillet 0.9 on 2 edges (1 along `body`, 1 along `cavity`)       −89.4 mm³
+
+checks
+  skip  safety_factor(can) >= 2  (nothing loads `can`: add what pushes on it and what holds it, `load 20 N at can.<feature>.top toward -z` and `fixed can.<feature>.<face>`)  [C0303]
+  pass  single_solid(can)  [C0101]
+  pass  min_wall(can) >= 1.6  (min_wall(can) is 1.938 mm, between `spout.side` and `channel.side` near (107.6, 0, 138.7))  [C0201]
+  pass  water_held(can) >= 800 ml  (water_held(can) is 880791 mm³ (880.8 ml), up to 135 mm deep, within x -48.9..117, y -48.9..48.3, z 3..138)  [C0211]
+  pass  fits_bed(can, bed: size(220, 220, 250))  [C0102]
+note[N0604] print: `can` lies on its -z side (`print: -z`): 174.7 x 103.4 x 142 mm, 6352.4 mm² on the bed; needs no support
+note[N0602] material: `can` PETG 165.6 g solid, about 124 g printed, 40.59 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `can` holds 880.88 ml in 1 basin(s), 880.88 ml left after draining: basin 1 on `can.cavity.bottom`: 880.88 ml, 135 mm deep, lowest at (-7.6, -41.6, 3); overflows at (30, 23.9, 138) off the part near (-51.2, -4.9, 33) over `can.body.side(2)`; no drain: it holds it all (a drain hole at (-7.6, -41.6, 3) or a floor sloping to an edge empties it); most rain (51%) leaves over the edge near (-51.2, -0.1, 34.8) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed can.body.bottom on `can` (6,361.7 mm², 1 face, facing -z)
+
+problems
+error[E0574] can.handle: the corner radii at the ends of the line from point 2 to 3 need 20.963 mm, the line is 11.000 mm
+  --> design.weave:16:3
+   |  handle = add sweep(ellipse(grip, 13), along: path([-42, 0, 9], [-90, 0, 59], [-90, 0, height - 68], [-34, 0, height - 10], r: 26)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach
+   = downstream: skipped `can.roots`; everything else was built, so fixing this line is the whole fix for them
+error[E0641] the point (-90, 0, 70) is 41 mm from the nearest part, `can` (its surface is nearest at (-49.1, -0.1, 66.9))
+  --> design.weave:23:14
+   |  load 25 N at {x: -90, y: 0, z: 70} on can toward +z     // full can, 1.1 kg, lifted with a jerk
+   |               ^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`can.<feature>.<face>`)
+end: 2 errors, 0 warnings; 4 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0574] can.handle; fix: e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach; all of them, with fixes, under `problems` above
+watering_can: houseplant watering can, 800 ml with room below the rim
+built in 730 ms, 1 part, 2 errors, 0 warnings; 4 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0574] can.handle: the corner radii at the ends of the line from point 2 to 3 need 20.963 mm, the line is 11.000 mm
+  --> design.weave:16:3
+   |  handle = add sweep(ellipse(grip, 13), along: path([-42, 0, 9], [-90, 0, 59], [-90, 0, height - 68], [-34, 0, height - 10], r: 26)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: e.g. path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6): corners rounded at radius 6, larger than the outline's reach
+   = downstream: skipped `can.roots`; everything else was built, so fixing this line is the whole fix for them
+error[E0641] the point (-90, 0, 70) is 41 mm from the nearest part, `can` (its surface is nearest at (-49.1, -0.1, 66.9))
+  --> design.weave:23:14
+   |  load 25 N at {x: -90, y: 0, z: 70} on can toward +z     // full can, 1.1 kg, lifted with a jerk
+   |               ^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`can.<feature>.<face>`)
+Form (advisory) can: 130.4 cm³ solid, 5.1% of axis-aligned box, volume centroid 41% up, largest planar face 6362 mm². Approx. silhouette fill front/right/top 60/90/53%. Outline (the silhouette's shape): front fills 81% of its hull, 1.23 wide per tall, 2 notches (top-right 15% of the hull, 62% deep; right 3% of the hull, 42% deep), 0 holes; right fills 98% of its hull, 0.73 wide per tall, no notches, 0 holes; top fills 82% of its hull, 1.70 wide per tall, 2 notches (bottom-right 9% of the hull, 38% deep; top-right 9% of the hull, 37% deep), 0 holes.
+wrote a.png (4 views, drawn on the CPU in 178 ms)
+wrote b.png (1 view, drawn on the CPU in 194 ms)

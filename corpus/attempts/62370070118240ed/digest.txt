@@ -1,0 +1,127 @@
+ on it and what holds it, `load 20 N at hook.<feature>.top toward -z` and `fixed hook.<feature>.<face>`)  [C0303]
+  skip  deflection(hook) <= 1 mm  (nothing loads `hook`: add what pushes on it and what holds it, `load 20 N at hook.<feature>.top toward -z` and `fixed hook.<feature>.<face>`)  [C0301]
+  pass  single_solid(hook)  [C0101]
+  FAIL  min_wall(hook) >= 4  (min_wall(hook) is 0.008 mm, between `body.round(5)` and `notch.side(1)` near (-5.7, -106.1, 93))  [C0201]
+  FAIL  gap(hook, pedal) >= 0.1  (gap(hook, pedal) is 0.007 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(hook, pedal)`, and the play where they should not touch with `clearance(hook, pedal) >= …`)  [C0202]
+note[N0201] hardware: 2x 6x80 wood screw at `hook.screws`
+note[N0202] bill of materials: make hook (502.1 g PETG, 395.3 cm³); buy 2x 6x80 wood screw (into the stud); not made here (reference) pedal
+note[N0604] print: `hook` lies on its -x side (`print: -x`): 121.6 x 224 x 90 mm, 4598.3 mm² on the bed; needs no support
+note[N0602] material: `hook` PETG 502.1 g solid, about 163.7 g printed, 53.59 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 … [more: --detail N0602]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 250 x 250 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed hook.screws on `hook` (557.2 mm², 4 faces, facing -y)
+  case lip_pull: 0 loads, 1 support
+    fixed hook.screws on `hook` (557.2 mm², 4 faces, facing -y)
+  case knock: 0 loads, 1 support
+    fixed hook.screws on `hook` (557.2 mm², 4 faces, facing -y)
+
+problems
+error[E0641] `hook.body.side(tray)`: `hook.body` has no face `side(tray)` left in the finished part (a later feature removed it) (`hook.body.side(tray)` faces +z tilted 20° toward -y)
+  --> design.weave:50:15
+   |  load 26 kg on hook.body.side(tray)
+   |                ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: hook.body.bottom, hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.body.round(7), hook.body.round(8), hook.body.round(9), hook.body.side(1), hook.body.side(2), hook.body.side(3), hook.body.side(4), hook.body.side(5), hook.body.side(6), hook.body.side(7), hook.body.side(8), hook.body.side(9), hook.body.top
+error[E0641] `hook.body.side(lip)`: `hook.body` has no face `side(lip)` left in the finished part (a later feature removed it) (`hook.body.side(lip)` faces +y tilted 20° toward +z)
+  --> design.weave:51:45
+   |  loadcase lip_pull { load 130 N toward -y on hook.body.side(lip) }
+   |                                              ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `hook.body.side(1)` (tried: it builds)? (`hook.body.side(1)` faces +y)
+error[E0641] `hook.body.side(tray)`: `hook.body` has no face `side(tray)` left in the finished part (a later feature removed it) (`hook.body.side(tray)` faces +z tilted 20° toward -y)
+  --> design.weave:52:32
+   |  loadcase knock { load 26 kg on hook.body.side(tray); load 80 N toward +x on hook.body.side(lip) }
+   |                                 ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: hook.body.bottom, hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.body.round(7), hook.body.round(8), hook.body.round(9), hook.body.side(1), hook.body.side(2), hook.body.side(3), hook.body.side(4), hook.body.side(5), hook.body.side(6), hook.body.side(7), hook.body.side(8), hook.body.side(9), hook.body.top
+error[E0641] `hook.body.side(lip)`: `hook.body` has no face `side(lip)` left in the finished part (a later feature removed it) (`hook.body.side(lip)` faces +y tilted 20° toward +z)
+  --> design.weave:52:77
+   |  loadcase knock { load 26 kg on hook.body.side(tray); load 80 N toward +x on hook.body.side(lip) }
+   |                                                                              ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `hook.body.side(1)` (tried: it builds)? (`hook.body.side(1)` faces +y)
+warning[W0530] `hook` has a wall 0.01 mm thick between `body.round(5)` and `notch.side(1)` near (-5.7, -106.1, 93) (53 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:29:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0755] hook: the sharp bottom edge of `hook` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `pedal` is 0.02 mm beside it at (-45, -106.9, 92.9): the flare closes the gap there, so the fit binds (`body.bottom` faces -x)
+  --> design.weave:29:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `pedal` about 0.28 mm further off, or where it sits in a hole, open the hole by about 0.57 mm across
+warning[W0520] parts `hook` and `pedal` overlap: 1331.994 mm³ of both, within x -45..45, y -121.637..-106.802, z 91.946..107.956
+  --> design.weave:40:6
+   |  part pedal reference color "#555555" {
+   |       ^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+summarised: the full digest is 8084 characters, over the budget of 8000; shortened: long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 3 warnings; 2 of 5 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] hook.body.side(tray); fix: its faces are: hook.body.bottom, hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.body.round(7), hook.bo…; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 43 ms)
+bike_pedal_hook: Wall hook that carries a bike by one pedal, wheels leaning on the wall
+built in 77 ms, 2 parts, 4 errors, 3 warnings; 2 of 5 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 hook.body.side(tray), E0641 hook.body.side(lip), W0530 hook, W0755 hook, W0520 hook (each with its fix under `problems` at the end)
+
+part hook (PETG): 90 x 121.637 x 224 mm (x -45..45, y -121.637..0, z 0..224), 395,329 mm³, 36 faces, 5 holes or loops through
+  body    polygon 9 points h90 at … along +x                  +852,417 mm³  [x -45..45, y -121.64..0, z 0..224]
+  window  polygon 3 points h92 at … along +x                  −438,678 mm³  [x -45..45, y -97.98..-10, z 19.88..115]
+  notch   polygon 4 points h13 at … along -y tilt lean toward -z     −17,458.3 mm³  [x -41..41, y -116.19..-92.25, z 69.99..95.08]
+  screws  hole d6.5 csk d13 on body.side(-y) through x2, screw heads on the -y side, screws pointing +y      −951.2 mm³  [x -6.5..6.5, y -10..0, z 165.5..216.5]
+
+part pedal (reference): 100 x 121.998 x 225.222 mm (x -50..50, y -142.134..-20.137, z -76.352..148.87), 321,060 mm³, 16 faces
+  slab   polygon 4 points h100 at … along +x      +247,000 mm³  [x -50..50, y -118.3..-20.14, z 91.95..148.87]
+  axle   polygon 4 points h14 at … along +x         +2,548 mm³  [x -7..7, y -128.46..-111.46, z 93.14..110.74]
+  crank  polygon 4 points h28 at … along +x        +71,512 mm³  [x -14..14, y -142.13..-62.54, z -76.35..113.21]
+
+checks
+  skip  safety_factor(hook) >= 3  (nothing loads `hook`: add what pushes on it and what holds it, `load 20 N at hook.<feature>.top toward -z` and `fixed hook.<feature>.<face>`)  [C0303]
+  skip  deflection(hook) <= 1 mm  (nothing loads `hook`: add what pushes on it and what holds it, `load 20 N at hook.<feature>.top toward -z` and `fixed hook.<feature>.<face>`)  [C0301]
+  pass  single_solid(hook)  [C0101]
+  FAIL  min_wall(hook) >= 4  (min_wall(hook) is 0.008 mm, between `body.round(5)` and `notch.side(1)` near (-5.7, -106.1, 93))  [C0201]
+  FAIL  gap(hook, pedal) >= 0.1  (gap(hook, pedal) is 0.007 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(hook, pedal)`, and the play where they should not touch with `clearance(hook, pedal) >= …`)  [C0202]
+note[N0201] hardware: 2x 6x80 wood screw at `hook.screws`
+note[N0202] bill of materials: make hook (502.1 g PETG, 395.3 cm³); buy 2x 6x80 wood screw (into the stud); not made here (reference) pedal
+note[N0604] print: `hook` lies on its -x side (`print: -x`): 121.6 x 224 x 90 mm, 4598.3 mm² on the bed; needs no support
+note[N0602] material: `hook` PETG 502.1 g solid, about 163.7 g printed, 53.59 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 … [more: --detail N0602]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 250 x 250 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed hook.screws on `hook` (557.2 mm², 4 faces, facing -y)
+  case lip_pull: 0 loads, 1 support
+    fixed hook.screws on `hook` (557.2 mm², 4 faces, facing -y)
+  case knock: 0 loads, 1 support
+    fixed hook.screws on `hook` (557.2 mm², 4 faces, facing -y)
+
+problems
+error[E0641] `hook.body.side(tray)`: `hook.body` has no face `side(tray)` left in the finished part (a later feature removed it) (`hook.body.side(tray)` faces +z tilted 20° toward -y)
+  --> design.weave:50:15
+   |  load 26 kg on hook.body.side(tray)
+   |                ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: hook.body.bottom, hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.body.round(7), hook.body.round(8), hook.body.round(9), hook.body.side(1), hook.body.side(2), hook.body.side(3), hook.body.side(4), hook.body.side(5), hook.body.side(6), hook.body.side(7), hook.body.side(8), hook.body.side(9), hook.body.top
+error[E0641] `hook.body.side(lip)`: `hook.body` has no face `side(lip)` left in the finished part (a later feature removed it) (`hook.body.side(lip)` faces +y tilted 20° toward +z)
+  --> design.weave:51:45
+   |  loadcase lip_pull { load 130 N toward -y on hook.body.side(lip) }
+   |                                              ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `hook.body.side(1)` (tried: it builds)? (`hook.body.side(1)` faces +y)
+error[E0641] `hook.body.side(tray)`: `hook.body` has no face `side(tray)` left in the finished part (a later feature removed it) (`hook.body.side(tray)` faces +z tilted 20° toward -y)
+  --> design.weave:52:32
+   |  loadcase knock { load 26 kg on hook.body.side(tray); load 80 N toward +x on hook.body.side(lip) }
+   |                                 ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: hook.body.bottom, hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.body.round(7), hook.body.round(8), hook.body.round(9), hook.body.side(1), hook.body.side(2), hook.body.side(3), hook.body.side(4), hook.body.side(5), hook.body.side(6), hook.body.side(7), hook.body.side(8), hook.body.side(9), hook.body.top
+error[E0641] `hook.body.side(lip)`: `hook.body` has no face `side(lip)` left in the finished part (a later feature removed it) (`hook.body.side(lip)` faces +y tilted 20° toward +z)
+  --> design.weave:52:77
+   |  loadcase knock { load 26 kg on hook.body.side(tray); load 80 N toward +x on hook.body.side(lip) }
+   |                                                                              ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `hook.body.side(1)` (tried: it builds)? (`hook.body.side(1)` faces +y)
+warning[W0530] `hook` has a wall 0.01 mm thick between `body.round(5)` and `notch.side(1)` near (-5.7, -106.1, 93) (53 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:29:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0755] hook: the sharp bottom edge of `hook` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `pedal` is 0.02 mm beside it at (-45, -106.9, 92.9): the flare closes the gap there, so the fit binds (`body.bottom` faces -x)
+  --> design.weave:29:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `pedal` about 0.28 mm further off, or where it sits in a hole, open the hole by about 0.57 mm across
+warning[W0520] parts `hook` and `pedal` overlap: 1331.994 mm³ of both, within x -45..45, y -121.637..-106.802, z 91.946..107.956
+  --> design.weave:40:6
+   |  part pedal reference color "#555555" {
+   |       ^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+summarised: the full digest is 8084 characters, over the budget of 8000; shortened: long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 3 warnings; 2 of 5 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] hook.body.side(tray); fix: its faces are: hook.body.bottom, hook.body.round(2), hook.body.round(3), hook.body.round(4), hook.body.round(5), hook.body.round(6), hook.body.round(7), hook.bo…; all of them, with fixes, under `problems` above
+wrote b.png (2 views, drawn on the CPU in 32 ms)

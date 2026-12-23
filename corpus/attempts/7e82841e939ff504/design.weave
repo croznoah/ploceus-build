@@ -1,0 +1,34 @@
+design watering_can "Small houseplant watering can, 800 ml, prints in one piece"
+
+param wall = 2.4 in 2..4            // watertight with solid walls
+param floor_t = 3 in 2.4..5
+param body_h = 125 in 118..150
+param r_base = 50 in 46..56
+param r_belly = 54 in 50..60
+param r_mouth = 44 in 38..50
+param spout_bore = 8 in 6..10       // at the tip
+param spout_wall = 2 in 1.6..3
+param grip_x = 93 in 90..112        // middle of the grip from the can's axis
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, walls: 6 }
+
+part can material PETG color "#5f8f7b" {
+  body   = revolve(polygon([0, 0], [r_base, 0], spline([r_belly, 45], [r_belly - 3, 90]), [r_mouth, body_h], [0, body_h]))
+  // narrow spout: leaves low, rises steeper than 45 deg, tip above the brim
+  spout  = add loft(circle(d: 24), circle(d: 17), circle(d: spout_bore + 2*spout_wall), along: spline([38, 0, 18], [66, 0, 53], [88, 0, 93], [110, 0, body_h + 10])) at {x: 0, y: 0, z: 0}
+  handle = add sweep(rect(20, 10, r: 4), along: path([-44, 0, 13], [-grip_x, 0, 62], [-grip_x, 0, body_h - 11], [-41, 0, body_h - 11], r: 14)) at {x: 0, y: 0, z: 0}
+  roots  = fillet edges(handle, body) 3
+  collar = fillet edges(spout, body) 3
+  cavity = cut revolve(polygon([0, floor_t], [r_base - wall, floor_t], spline([r_belly - wall, 45], [r_belly - 3 - wall, 90]), [r_mouth - wall, body_h], [0, body_h])) at {x: 0, y: 0, z: 0}
+  bore   = cut loft(circle(d: 24 - 2*spout_wall), circle(d: 17 - 2*spout_wall), circle(d: spout_bore), along: spline([38, 0, 18], [66, 0, 53], [88, 0, 93], [110, 0, body_h + 10])) at {x: 0, y: 0, z: 0}
+  rim    = fillet edges(body.top, cavity) 0.9
+}
+
+// full can is about 1 kg; 3 kg allows for snatching it up by the handle
+fixed can.handle.side(-y)
+load 3 kg on can.cavity.bottom
+check safety_factor(can) >= 2
+
+check single_solid(can)
+check min_wall(can) >= 1.6
+check volume(can.cavity) >= 850 ml   // to the brim; 800 ml leaves headroom

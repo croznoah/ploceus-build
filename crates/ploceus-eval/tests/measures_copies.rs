@@ -67,71 +67,44 @@ fn a_named_argument_a_measure_does_not_take_is_refused() {
     assert!(c.detail.contains("`a` has no joint"), "{}", c.detail);
 }
 
-/// Two 9.5 mm blind pockets 32 mm apart on the back of a plate (an owl's keyholes).
-const POCKETS: &str = "part plate {\n  body = box(x: 80, y: 10, z: 60) at {x: 0, y: -5, z: 0}\n  pocket = cut cylinder(d: 9.5, h: 6) at [{x: 16, y: 0, z: 30}, {x: -16, y: 0, z: 30}] along -y\n}\n";
+/// The note of hollows with nothing in them, if there are any.
+fn hollows(src: &str) -> String {
+    let m = evaluate(src);
+    assert_eq!(m.errors(), 0, "{:?}", msgs(&m));
+    m.notes.iter().find(|n| n.code == "N0101").map(|n| n.to_string()).unwrap_or_default()
+}
+
+/// Two 20 mm wells in a block.
+const WELLS: &str = "part plate {\n  body = box(80, 40, h: 20)\n  well = cut cylinder(d: 20, depth: 12) on body.top at [{x: 20}, {x: -20}]\n}\n";
 
 #[test]
 fn a_hollow_made_several_times_is_listed_per_copy() {
-    let m = evaluate(POCKETS);
-    let n = m.notes.iter().find(|n| n.starts_with("hollows with nothing")).expect("N0101");
-    assert!(n.contains("`plate.pocket` 9.5 x 6 x 9.5 mm x2"), "{n}");
-    assert!(!n.contains("41.5"), "{n}");
+    let n = hollows(WELLS);
+    assert!(n.contains("`plate.well` 20 x 20 x 12 mm x2"), "{n}");
     // Something in one of them: the other is still empty, by its number.
-    let m = evaluate(&format!("{POCKETS}part screw reference {{\n  s = cylinder(d: 4, h: 10) at {{x: 16, y: 3, z: 30}} along -y\n}}\n"));
-    let n = m.notes.iter().find(|n| n.starts_with("hollows with nothing")).expect("N0101");
-    assert!(n.contains("`plate.pocket` [2] (1 of 2 copies) 9.5 x 6 x 9.5 mm"), "{n}");
+    let n = hollows(&format!("{WELLS}part cell reference {{\n  s = cylinder(d: 18, h: 30) at {{x: 20, y: 0, z: 8}}\n}}\n"));
+    assert!(n.contains("`plate.well` [2] (1 of 2 copies)"), "{n}");
 }
 
 #[test]
 fn a_cut_through_a_plate_is_not_a_cup() {
-    // A channel and three slots cut right through a 6 mm plate: no W0546, still untested.
-    let src = "part comb material PETG {\n  base  = box(60, 30, h: 6)\n  chan  = cut box(50, 7, h: 8) at {x: 5, y: 5, z: -1}\n  slots = cut cylinder(d: 6.5, h: 8) at {x: -9, y: -4, z: -1}, {x: 0, y: -4, z: -1}, {x: 9, y: -4, z: -1}\n}\n";
-    let m = evaluate(src);
-    assert!(!codes(&m).contains(&"W0546"), "{:?}", msgs(&m));
-    let n = m.notes.iter().find(|n| n.starts_with("hollows with nothing")).expect("N0101");
-    assert!(n.contains("`comb.slots` 6.5 x 6.5 x 6 mm x3"), "{n}");
-    // A window through a wall (a dice tower's exit) neither.
-    let m = evaluate("part t material PLA {\n  body = box(50, 50, h: 80)\n  bore = cut pocket(inset: 2.5, depth: 77.5) on body.top\n  exit = cut box(45, 4.5, h: 30) at {x: 0, y: -23.75, z: 6}\n}\npart d reference {\n  d = box(16, 16, h: 16) at {x: 0, y: 0, z: 40}\n}\n");
-    assert!(!m.diags.iter().any(|d| d.code == "W0546" && d.message.contains("t.exit")), "{:?}", msgs(&m));
+    // A channel and three slots cut right through a 6 mm plate, a window through a wall (a dice
+    // tower's exit), pockets in a back: nothing is put in those.
+    for src in [
+        "part comb material PETG {\n  base  = box(60, 30, h: 6)\n  chan  = cut box(50, 7, h: 8) at {x: 5, y: 5, z: -1}\n  slots = cut cylinder(d: 6.5, h: 8) at {x: -9, y: -4, z: -1}, {x: 0, y: -4, z: -1}, {x: 9, y: -4, z: -1}\n}\n",
+        "part t material PLA {\n  body = box(50, 50, h: 80)\n  bore = cut pocket(inset: 2.5, depth: 77.5) on body.top\n  exit = cut box(45, 4.5, h: 30) at {x: 0, y: -23.75, z: 6}\n}\npart d reference {\n  d = box(16, 16, h: 16) at {x: 0, y: 0, z: 40}\n}\n",
+        "part plate {\n  body = box(x: 80, y: 10, z: 60) at {x: 0, y: -5, z: 0}\n  pocket = cut cylinder(d: 9.5, h: 6) at [{x: 16, y: 0, z: 30}, {x: -16, y: 0, z: 30}] along -y\n}\n",
+    ] {
+        assert_eq!(hollows(src), "", "{src}");
+    }
 }
-
-/// A blind 20 x 10 pocket 6 mm deep in the top of a block.
-const CUP: &str = "part p material PETG {\n  base = box(60, 40, h: 10)\n  slot = cut box(20, 10, h: 8) at {x: 0, y: 0, z: 4}\n}\n";
 
 #[test]
 fn a_check_true_of_any_size_does_not_count_as_measuring_a_hollow() {
-    let m = evaluate(&format!("{CUP}check width(p.slot) >= 0\n"));
-    let w = m.diags.iter().find(|d| d.code == "W0546").unwrap_or_else(|| panic!("{:?}", msgs(&m)));
-    assert!(w.message.contains("tests nothing") && !w.message.contains("check check"), "{}", w.message);
-    let m = evaluate(&format!("{CUP}check width(p.slot) >= 18\n"));
-    assert!(!codes(&m).contains(&"W0546"), "{:?}", msgs(&m));
-}
-
-/// Every check a fix line offers, added to the design, passes.
-fn offered_checks_pass(src: &str, feat: &str) -> Vec<String> {
-    let m = evaluate(src);
-    let w = m.diags.iter().find(|d| d.code == "W0546" && d.message.contains(feat)).unwrap_or_else(|| panic!("{:?}", msgs(&m)));
-    let fix = w.fix.clone().unwrap_or_default();
-    let lines: Vec<String> = fix.split('`').skip(1).step_by(2).filter(|s| s.starts_with("check ")).map(str::to_string).collect();
-    assert!(!lines.is_empty(), "{fix}");
-    for l in &lines {
-        let m = evaluate(&format!("{src}{l}\n"));
-        let c = m.checks.last().unwrap();
-        assert_eq!(c.pass, Some(true), "{l}: {}", c.detail);
-    }
-    lines
-}
-
-#[test]
-fn an_untested_hollow_is_offered_checks_it_meets_as_it_is() {
-    let lines = offered_checks_pass(CUP, "p.slot");
-    assert!(lines.iter().any(|l| l == "check width(p.slot) >= 20"), "{lines:?}");
-    assert!(lines.iter().any(|l| l.starts_with("check volume(p.slot) >= 1.2 ml")), "{lines:?}");
-    // The dice tower's tray: from the reference die that fits in it, not 30 mm or 350 ml.
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/dice_tower.weave")).unwrap();
-    let lines = offered_checks_pass(&src, "tray.well");
-    assert!(lines.iter().any(|l| l == "check width(tray.well) >= 22"), "{lines:?}");
-    assert!(!lines.iter().any(|l| l.contains(">= 30") || l.contains("350 ml")), "{lines:?}");
+    // A blind 20 x 10 pocket 6 mm deep in the top of a block.
+    let cup = "part p material PETG {\n  base = box(60, 40, h: 10)\n  slot = cut box(20, 10, h: 8) at {x: 0, y: 0, z: 4}\n}\n";
+    assert!(hollows(&format!("{cup}check width(p.slot) >= 0\n")).contains("p.slot"));
+    assert_eq!(hollows(&format!("{cup}check width(p.slot) >= 18\n")), "");
 }
 
 #[test]
@@ -168,12 +141,10 @@ fn a_cup_with_a_drain_hole_is_still_a_cup() {
     // A planter: a deep well with a small drain hole in the middle of its floor. Through its
     // middle it is open top and bottom, but the floor round the hole holds what goes in.
     let src = "part pot material PETG {\n  body  = box(80, 80, h: 70)\n  well  = cut box(70, 70, h: 70) at {x: 0, y: 0, z: 5}\n  drain = cut cylinder(d: 8, h: 20) at {x: 0, y: 0, z: -5}\n}\n";
-    let m = evaluate(src);
-    assert!(m.diags.iter().any(|d| d.code == "W0546" && d.message.contains("pot.well")), "{:?}", msgs(&m));
+    assert!(hollows(src).contains("pot.well"), "{}", hollows(src));
     // Several pockets, each with its own small hole through the floor: still pockets.
     let src = "part p material PETG {\n  base  = box(90, 40, h: 20)\n  cups  = cut box(24, 24, h: 20) at {x: -28, y: 0, z: 4}, {x: 28, y: 0, z: 4}\n  holes = cut cylinder(d: 3, h: 10) at {x: -28, y: 0, z: -2}, {x: 28, y: 0, z: -2}\n}\n";
-    let m = evaluate(src);
-    assert!(m.diags.iter().any(|d| d.code == "W0546" && d.message.contains("p.cups")), "{:?}", msgs(&m));
+    assert!(hollows(src).contains("p.cups"), "{}", hollows(src));
 }
 
 #[test]

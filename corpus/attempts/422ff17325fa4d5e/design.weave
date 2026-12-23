@@ -1,0 +1,29 @@
+design hook "S-hook, 60 mm tall, hangs a mug from a 12 mm rail"
+param height = 60 in 56..90
+param rail = 12 in 8..16
+param handle = 15 in 8..18
+param t = 6 in 4..8        // thickness of the bar
+param w = 10 in 6..16      // width across, lies on the bed
+let ru = (rail + 1)/2 + t/2      // centreline radius, rail end
+let rl = (handle + 2)/2 + t/2    // centreline radius, mug end
+let zu = height - t/2 - ru
+let zl = t/2 + rl
+// both curves are centred on x = 0 so the mug hangs straight below the rail
+let s = (ru + rl)/(zu - zl)
+let c = sqrt(1 - s*s)
+let lipu = 5
+let lipl = 10
+
+part rod reference { bar = cylinder(d: rail, h: 80) at {x: 0, y: -40, z: zu + 0.5} along +y }
+part hook material PETG print: -y {
+  s_bar = sweep(rect(t, w, r: 1.5), along: path(
+    [-ru*c - lipu*s, 0, zu + ru*s - lipu*c],
+    [-ru*c + ru*s, 0, zu + ru*s + ru*c],
+    [ru*c + ru*s, 0, zu - ru*s + ru*c],
+    [-rl*c - rl*s, 0, zl + rl*s - rl*c],
+    [rl*c - rl*s, 0, zl - rl*s - rl*c],
+    [rl*c + lipl*s, 0, zl - rl*s + lipl*c], r: [ru - 0.01, ru - 0.01, rl - 0.01, rl - 0.01]))
+}
+check single_solid(hook)
+check min_wall(hook) >= 4
+check height(hook) >= 59.5

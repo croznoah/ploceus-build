@@ -1,0 +1,13 @@
+nothing to render
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 , (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a value, found `,`
+  --> design.weave:35:34
+   |  ease   = chamfer body.top.edges, body.bottom.edges 1
+   |                                 ^
+   = fix: several values go in a list: `[a.top.edges, b.top.edges]`
+end: 1 error, 0 warnings; first error[E0101] ,; fix: several values go in a list: `[a.top.edges, b.top.edges]`; all of them, with fixes, under `problems` above
+no such part (or it did not build)

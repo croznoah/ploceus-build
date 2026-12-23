@@ -1,0 +1,170 @@
+design tablet_mount "Worktop clamp mount for an iPad 10.9: tilts, and turns between landscape and portrait"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param worktop_t = 25 in 18..38 @user "Worktop thickness; the screw takes up the difference"
+param tab_w = 248.6 @user "Tablet width, landscape"
+param tab_h = 179.5 @user "Tablet height, landscape"
+param tab_t = 7 in 5..12 @user "Tablet thickness (add the case, if any)"
+param play = 0.8 "Room for the tablet in its channel"
+param frame_w = 40 in 34..50
+param spine_t = 24
+param mast_d = 28
+param hinge_y = 52 "Tilt axis, back from the worktop edge"
+param hinge_z = 137 "Tilt axis, above the worktop"
+param knob_room = 34 "Tilt axis to the back plate: fingers behind it"
+param plate_w = 205
+param plate_t = 6
+param disc_t = 10 "Swivel plate on the tilt bracket"
+param disc_w = 76
+param turn_x = 88 "Swivel axis to the tablet's right edge (its lower edge in portrait)"
+param turn_z = 68 "Swivel axis to the tablet's lower edge in landscape"
+param stop_r = 27 "Radius of the quarter-turn stop"
+param clamp_knob_d = 64 in 42..80 @user "Clamp knob diameter"
+param ear_t = 10
+param side_gap = 0.3
+param screw_y = 24 "Clamp screw, back from the worktop edge"
+
+let jaw_top = -50                       // takes worktops up to 38 mm with room to open
+let jaw_t = 18
+let pad_h = 8
+let edge = -7                           // spine's inner face; the corner radius sits in front of the worktop edge
+let rear = hinge_y - knob_room          // back of the back plate
+let disc_f = rear - disc_t              // swivel face
+let boss_h = 0.8                        // raised bearing face on the cradle's back
+let back = disc_f - boss_h              // back of the cradle plate
+let front = back - plate_t              // the tablet leans on this face
+let tab_z = hinge_z - turn_z         // tablet's lower edge
+let ledge_t = 5
+let lip_t = 4
+let ledge_d = plate_t + tab_t + play + lip_t
+let ear_x = frame_w / 2 + side_gap
+let ear_out = ear_x + ear_t
+let tip_z = -worktop_t - pad_h + 5      // screw tip, 5 deep in the pad
+let head_z = tip_z - 60                 // under the head of the M8x60
+let r_h = mast_d / 2
+let right = turn_x + 0.5 + ledge_t      // outer face of the side ledge
+let left = right - plate_w
+let low = tab_z - ledge_t
+let high = hinge_z + 76
+let mid_z = tab_z + tab_h / 2           // USB-C socket, middle of the short side
+
+part worktop reference fixed {
+  slab = box(420, 300, h: worktop_t) at {x: 0, y: 150, z: -worktop_t}
+}
+
+part tablet reference {
+  body = box(tab_w, tab_t, h: tab_h) at {x: turn_x - tab_w / 2, y: front - tab_t / 2, z: tab_z}
+  usb  = cut port(8.34, 2.56) on body.side(+x) spin 90
+}
+
+part frame material PETG print: -x color "#3b4048" {
+  body  = polygon([edge - spine_t, jaw_top - jaw_t, 5], [44, jaw_top - jaw_t, 5], [44, jaw_top, 3], [edge, jaw_top, 7], [edge, 0, 7], [82, 0, 1], [82, 12, 4], [hinge_y + r_h, 20, 14], [hinge_y + r_h, hinge_z], [hinge_y - r_h, hinge_z], [hinge_y - r_h, 18, 12], [edge - spine_t, 18, 11], h: frame_w) at {x: -frame_w / 2, y: 0, z: 0} along +x
+  head  = add cylinder(d: mast_d, h: frame_w) at {x: -frame_w / 2, y: hinge_y, z: hinge_z} along +x
+  pivot = cut hole(M6 clearance) at {x: 0, y: hinge_y, z: hinge_z} along +x through
+  screw = cut hole(M8 clearance) at {x: 0, y: screw_y, z: jaw_top - jaw_t - 1} along +z through jaw_t + 2
+  trap  = cut hex(M8 hex nut) at {x: 0, y: screw_y, z: jaw_top} along -z spin 30
+  foot  = chamfer edges(body.bottom, body) 0.4
+}
+
+part bracket material PETG print: -y color "#3b4048" {
+  disc  = rounded_box(disc_w, disc_w, h: disc_t, r: 12) at {x: 0, y: disc_f, z: hinge_z} along +y
+  ear_r = add polygon([rear - 1, hinge_z - disc_w / 2 + 3], [rear, hinge_z - disc_w / 2 + 3], [hinge_y + r_h, hinge_z - 8.2, 13.5], [hinge_y + r_h, hinge_z + 8.2, 13.5], [rear, hinge_z + disc_w / 2 - 3], [rear - 1, hinge_z + disc_w / 2 - 3], h: ear_t) at {x: ear_x, y: 0, z: 0} along +x
+  ear_l = add polygon([rear - 1, hinge_z - disc_w / 2 + 3], [rear, hinge_z - disc_w / 2 + 3], [hinge_y + r_h, hinge_z - 8.2, 13.5], [hinge_y + r_h, hinge_z + 8.2, 13.5], [rear, hinge_z + disc_w / 2 - 3], [rear - 1, hinge_z + disc_w / 2 - 3], h: ear_t) at {x: -ear_out, y: 0, z: 0} along +x
+  pivot = cut hole(M6 clearance) at {x: -ear_out + 4.5, y: hinge_y, z: hinge_z} along +x through 2 * ear_out - 4
+  trap  = cut hex(M6 hex nut, h: 4.5) at {x: -ear_out, y: hinge_y, z: hinge_z} along +x spin 30
+  swivel = cut hole(M6 clearance) at {x: 0, y: disc_f, z: hinge_z} along +y through disc_t
+  nut   = cut hex(M6 lock nut, h: 5) at {x: 0, y: rear, z: hinge_z} along -y
+  // quarter-turn groove for the cradle's stop pin
+  arc   = cut revolve(polygon([stop_r - 3.4, 0], [stop_r + 3.4, 0], [stop_r + 3.4, 4.5], [stop_r - 3.4, 4.5]), angle: 104.6, start: 37.7) at {x: 0, y: disc_f, z: hinge_z} along +y
+}
+
+part cradle material PETG print: -z color "#e8823a" {
+  plate = polygon([left, low], [right, low], [right, high, 14], [left, high, 14], h: plate_t) at {x: 0, y: front, z: 0} along +y
+  ledge = add box(plate_w, ledge_d, h: ledge_t) at {x: (left + right) / 2, y: back - ledge_d / 2, z: low}
+  lip   = add box(plate_w, lip_t, h: ledge_t + 7) at {x: (left + right) / 2, y: back - ledge_d + lip_t / 2, z: low}
+  side  = add box(ledge_t, ledge_d, h: high - low - 14) at {x: right - ledge_t / 2, y: back - ledge_d / 2, z: low}
+  side_lip = add box(ledge_t + 7.5, lip_t, h: high - low - 14) at {x: right - (ledge_t + 7.5) / 2, y: back - ledge_d + lip_t / 2, z: low}
+  boss  = add cylinder(d: 74, h: boss_h) at {x: 0, y: back, z: hinge_z} along +y
+  // USB-C plug passes the side ledge; the sloped top prints without support
+  usb   = cut polygon([front, mid_z - 9], [front, mid_z + 9], [front - 20, mid_z + 29], [front - 20, mid_z - 9], h: 30) at {x: right - 20, y: 0, z: 0} along +x
+  usb_b = cut polygon([front - 1, mid_z - 9], [front + 2, mid_z - 9], [front + 2, mid_z + 9], [front - 1, mid_z + 12], h: 30) at {x: turn_x, y: 0, z: 0} along +x
+  corner = cut polygon([right + 1, low - 1], [right + 1, low + 8.5], [right - 8.5, low - 1], h: 60) at {x: 0, y: back - 40, z: 0} along +y
+  swivel = cut hole(M6 countersunk) at {x: 0, y: front, z: hinge_z} along +y through plate_t + boss_h
+  slots = cut slot(90, 10) on plate.top at [{x: -96, z: hinge_z + 5}, {x: -78, z: hinge_z + 5}, {x: -60, z: hinge_z + 5}, {x: 54, z: hinge_z + 5}, {x: 71, z: hinge_z + 5}] spin 90 through
+  pin   = add box(6, 6, h: 4) at {x: -stop_r * cos(45), y: disc_f, z: hinge_z + stop_r * sin(45)} along +y spin 45
+}
+
+part tilt_knob material PETG print: -x color "#3b4048" {
+  body  = cylinder(d: 36, h: 13) at {x: ear_out + side_gap, y: hinge_y, z: hinge_z} along +x
+  grip  = cut cylinder(d: 11, h: 40) at [for i in 0..5: {x: ear_out - 5, y: hinge_y + 20.5 * cos(i * 60), z: hinge_z + 20.5 * sin(i * 60)}] along +x
+  bore  = cut hole(M6 clearance) at {x: 0, y: hinge_y, z: hinge_z} along +x through
+  trap  = cut hex(M6 hex nut, h: 7) on body.top
+  soft  = chamfer body.top.edges 1
+}
+
+part clamp_knob material PETG print: +z color "#e8823a" {
+  body  = cylinder(d: clamp_knob_d, h: 20) at {x: 0, y: screw_y, z: head_z - 14}
+  grip  = cut cylinder(d: 16, h: 40) at [for i in 0..7: {x: (clamp_knob_d / 2 + 4) * cos(i * 45), y: screw_y + (clamp_knob_d / 2 + 4) * sin(i * 45), z: head_z - 24}]
+  bore  = cut hole(M8 clearance) on body.bottom through
+  head  = cut hex(M8 hex nut, h: 14) on body.bottom
+  soft  = chamfer body.bottom.edges 1.5
+}
+
+part pad material PETG print: +z color "#3b4048" {
+  body  = cylinder(d: 34, h: pad_h) at {x: 0, y: screw_y, z: -worktop_t - pad_h}
+  seat  = cut hole(d: 8.2, depth: 5) on body.bottom
+  soft  = chamfer body.bottom.edges 2
+}
+
+assembly {
+  bracket hinge -x at {y: hinge_y, z: hinge_z} range [0, 75] "tilt back"
+  cradle hinge +y at {x: 0, z: hinge_z} on bracket range [0, 90] "turn to portrait"
+  tablet with cradle
+  tilt_knob with bracket
+  clamp_knob slide -z range [0, 41 - worktop_t] "unscrew the clamp"
+  pad with clamp_knob
+}
+
+hardware M6x70 hex head screw x1 at bracket.pivot nut: tilt_knob.trap "tilt axis, head in the left ear"
+hardware M6 hex nut x1 at tilt_knob.trap
+hardware M6x20 countersunk x1 at cradle.swivel nut: bracket.nut "swivel, set to a firm turn"
+hardware M6 lock nut x1 at bracket.nut "nylon insert, so the swivel keeps its setting"
+hardware M8x60 hex head screw x1 at clamp_knob.bore nut: frame.trap "clamp screw"
+hardware M8 hex nut x1 at frame.trap "clamp thread"
+hardware M8 hex nut x1 "on top of the knob, locks the knob to the screw"
+
+// Clamped at 600 N; 30 N push on the tablet's top edge; 50 N leaned on either ledge
+fixed frame.body.side(5)
+loadcase clamp { load 600 N on frame.trap.floor toward -z }
+loadcase push {
+  load 30 N on frame.head toward +y
+  torque 2.7 N*m on frame.head around -x
+}
+fixed bracket.pivot
+fixed cradle.boss.top                   // clamped face to face by the swivel screw
+loadcase tilt { load 95 N at {x: 0, y: disc_f, z: hinge_z + 36} on bracket toward +y }   // same moment as 30 N at the tablet's edge
+loadcase touch { load 20 N at {x: left + 12, y: front, z: hinge_z + 55} on cradle toward +y }
+loadcase lean { load 50 N on cradle.ledge.top toward -z }
+loadcase lean_portrait { load 50 N on cradle.side.side(-x) toward +x }
+
+check safety_factor(frame, fine: true) >= 2
+check safety_factor(cradle) >= 2
+check safety_factor(bracket) >= 2
+check deflection(frame, case: push, fine: true) <= 2 mm
+check deflection(cradle, case: touch) <= 4 mm
+check single_solid(frame)
+check single_solid(cradle)
+check single_solid(bracket)
+check min_wall(cradle) >= 1.6
+check min_wall(bracket) >= 1.6
+check min_wall(frame) >= 1.6
+check fits_bed(cradle)
+check fits_bed(bracket)
+check fits_bed(frame)
+check plugs_in(tablet.usb)
+check gap(cradle, worktop) >= 15
+check visible(tablet.body.side(-y)) >= 90
+
+accept W0685 bracket.pivot "head is sunk 4.5 mm in the ear: the tip ends 0.6 mm past the nut (N0201)"
+accept W0521 bracket.swivel "the swivel screw ends in the lock nut in bracket.nut; it is not meant to reach the frame"

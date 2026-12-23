@@ -1,0 +1,139 @@
+cat_drawer_latch: Hidden spring latch that keeps a cat from opening a kitchen drawer
+built in 8 ms, 4 parts, 5 errors, 0 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0325 latch.slots, E0325 catch.slots, E0641 latch.arm.side(-y), E0641 latch.barb.side(-y), E0641 catch.tab.side(+y) (each with its fix under `problems` at the end)
+
+part cabinet_rail (reference): 120 x 90 x 18 mm (x -60..60, y 0..90, z 0..18), 194,400 mm³, 6 faces
+  rail  box 120x90x18 at …      +194,400 mm³  [x -60..60, y 0..90, z 0..18]
+
+part drawer_front (reference): 120 x 18 x 155 mm (x -60..60, y -18..0, z -140..15), 334,800 mm³, 6 faces
+  front  box 120x18x155 at …      +334,800 mm³  [x -60..60, y -18..0, z -140..15]
+
+part latch (PETG): 20 x 73 x 50 mm (x -10..10, y 0..73, z -64..-14), 9,294 mm³, 12 faces
+  arm    polygon 7 points h20 at … along +x        +7,750 mm³  [x -10..10, y 0..73, z -64..-22]
+  barb   polygon 5 points h20 at … along +x        +1,544 mm³  [x -10..10, y 56..73, z -22..-14]
+  slots  slot(4.5, 11)                         FAILED (see problems)
+
+part catch (PETG): 36 x 44 x 20 mm (x -18..18, y 23..67, z -20..0), 10,785.4 mm³, 16 faces, 1 hole or loop through
+  plate_  box 36x44x4 at …                               +6,336 mm³  [x -18..18, y 23..67, z -4..0]
+  tab     polygon 5 points h36 at … along +x           +2,419.1 mm³  [x -18..18, y 23..29.28, z -20..-4]
+  ribs    polygon 5 points h4 along +x x2              +2,093.9 mm³  [x -18..18, y 25.87..64, z -16.8..-4]
+  slots   slot(4.5, 12)                              FAILED (see problems)
+  lock    hole d4.5 on plate_.bottom at … through         −63.6 mm³  [x -2.25..2.25, y 54.75..59.25, z -4..0]
+
+checks
+  pass  single_solid(latch, catch)  [C0101]
+  pass  min_wall(latch, catch) >= 2.4  (min_wall(latch, catch) is 2.741 mm in `catch` (thinnest of 2 parts; `latch` 3 mm), between `tab.side(2)` and `tab.side(4)` near (4.7, 28, -20.4))  [C0201]
+  skip  safety_factor(latch) >= 2  (nothing loads `latch`: add what pushes on it and what holds it, `load 20 N at latch.<feature>.top toward -z` and `fixed latch.<feature>.<face>`)  [C0303]
+  skip  safety_factor(catch) >= 2  (nothing loads `catch`: add what pushes on it and what holds it, `load 20 N at catch.<feature>.top toward -z` and `fixed catch.<feature>.<face>`)  [C0303]
+  pass  fits_bed(latch, catch, bed: size(180, 180, 180))  [C0102]
+note[N0300] motion: `latch` slide along -y, 0..27.7 mm: moves freely, hits nothing; stopped at 0 mm (`latch` meets `cabinet_rail`) and 27.7 mm (`latch` meets `catch`)
+note[N0202] bill of materials: make latch (11.8 g PETG, 9.3 cm³), catch (13.7 g PETG, 10.8 cm³); not made here (reference) cabinet_rail, drawer_front
+note[N0110] gaps between parts: `cabinet_rail` touches `catch` over x -18..18, y 23..67, z 0; `drawer_front` touches `latch` over x -10..10, y 0, z -64..-22; `latch` to `catch` 2 mm at the closest, near (1, 26.1, -21); 2 other pairs more than 10 mm apart
+note[N0604] print: `latch` lies on its -x side (`print: -x`): 73 x 50 x 20 mm, 464.7 mm² on the bed; needs no support
+note[N0602] material: `latch` PETG 11.8 g solid, about 7.2 g printed, 2.36 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 5 pairs of parts for overlap (0 overlap); 1 joint through its range of motion; walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed catch.plate_.top on `catch` (1,568.1 mm², 1 face, facing +z)
+
+problems
+error[E0325] latch.slots: slot width 11 is more than its length 4.5
+  --> design.weave:34:15
+   |  slots = cut slot(4.5, 11) on arm.side(-y) at [{x: 0, z: arm_top - 15}, {x: 0, z: arm_top - 33}] through 6
+   |              ^^^^^^^^^^^^^
+   = fix: write slot(length, width)
+error[E0325] catch.slots: slot width 12 is more than its length 4.5
+  --> design.weave:41:15
+   |  slots = cut slot(4.5, 12) on plate_.bottom at [{x: -7, y: catch_y + 14}, {x: 7, y: catch_y + 14}] through 5
+   |              ^^^^^^^^^^^^^
+   = fix: write slot(length, width)
+error[E0641] `latch.arm.side(-y)`: `latch.arm` has no face `side(-y)` left in the finished part (a later feature removed it)
+  --> design.weave:50:7
+   |  fixed latch.arm.side(-y)
+   |        ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `latch.arm.side(1)` (tried: it builds)? (`latch.arm.side(1)` faces -y)
+error[E0641] `latch.barb.side(-y)`: `latch.barb` has no face `side(-y)`
+  --> design.weave:52:14
+   |  load 60 N on latch.barb.side(-y) toward +y
+   |               ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `latch.barb.side(1)` (tried: it builds)? (`latch.barb.side(1)` faces -y tilted 12° toward -z)
+error[E0641] `catch.tab.side(+y)`: `catch.tab` has no face `side(+y)`
+  --> design.weave:53:14
+   |  load 60 N on catch.tab.side(+y) toward -y
+   |               ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `catch.tab.side(2)` (tried: it builds)? (`catch.tab.side(2)` faces -y tilted 36.9° toward -z)
+end: 5 errors, 0 warnings; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0325] latch.slots; fix: write slot(length, width); all of them, with fixes, under `problems` above
+cat_drawer_latch: Hidden spring latch that keeps a cat from opening a kitchen drawer
+built in 8 ms, 4 parts, 5 errors, 0 warnings; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0325 latch.slots, E0325 catch.slots, E0641 latch.arm.side(-y), E0641 latch.barb.side(-y), E0641 catch.tab.side(+y) (each with its fix under `problems` at the end)
+
+part cabinet_rail (reference): 120 x 90 x 18 mm (x -60..60, y 0..90, z 0..18), 194,400 mm³, 6 faces
+  rail  box 120x90x18 at …      +194,400 mm³  [x -60..60, y 0..90, z 0..18]
+
+part drawer_front (reference): 120 x 18 x 155 mm (x -60..60, y -18..0, z -140..15), 334,800 mm³, 6 faces
+  front  box 120x18x155 at …      +334,800 mm³  [x -60..60, y -18..0, z -140..15]
+
+part latch (PETG): 20 x 73 x 50 mm (x -10..10, y 0..73, z -64..-14), 9,294 mm³, 12 faces
+  arm    polygon 7 points h20 at … along +x        +7,750 mm³  [x -10..10, y 0..73, z -64..-22]
+  barb   polygon 5 points h20 at … along +x        +1,544 mm³  [x -10..10, y 56..73, z -22..-14]
+  slots  slot(4.5, 11)                         FAILED (see problems)
+
+part catch (PETG): 36 x 44 x 20 mm (x -18..18, y 23..67, z -20..0), 10,785.4 mm³, 16 faces, 1 hole or loop through
+  plate_  box 36x44x4 at …                               +6,336 mm³  [x -18..18, y 23..67, z -4..0]
+  tab     polygon 5 points h36 at … along +x           +2,419.1 mm³  [x -18..18, y 23..29.28, z -20..-4]
+  ribs    polygon 5 points h4 along +x x2              +2,093.9 mm³  [x -18..18, y 25.87..64, z -16.8..-4]
+  slots   slot(4.5, 12)                              FAILED (see problems)
+  lock    hole d4.5 on plate_.bottom at … through         −63.6 mm³  [x -2.25..2.25, y 54.75..59.25, z -4..0]
+
+checks
+  pass  single_solid(latch, catch)  [C0101]
+  pass  min_wall(latch, catch) >= 2.4  (min_wall(latch, catch) is 2.741 mm in `catch` (thinnest of 2 parts; `latch` 3 mm), between `tab.side(2)` and `tab.side(4)` near (4.7, 28, -20.4))  [C0201]
+  skip  safety_factor(latch) >= 2  (nothing loads `latch`: add what pushes on it and what holds it, `load 20 N at latch.<feature>.top toward -z` and `fixed latch.<feature>.<face>`)  [C0303]
+  skip  safety_factor(catch) >= 2  (nothing loads `catch`: add what pushes on it and what holds it, `load 20 N at catch.<feature>.top toward -z` and `fixed catch.<feature>.<face>`)  [C0303]
+  pass  fits_bed(latch, catch, bed: size(180, 180, 180))  [C0102]
+note[N0300] motion: `latch` slide along -y, 0..27.7 mm: moves freely, hits nothing; stopped at 0 mm (`latch` meets `cabinet_rail`) and 27.7 mm (`latch` meets `catch`)
+note[N0202] bill of materials: make latch (11.8 g PETG, 9.3 cm³), catch (13.7 g PETG, 10.8 cm³); not made here (reference) cabinet_rail, drawer_front
+note[N0110] gaps between parts: `cabinet_rail` touches `catch` over x -18..18, y 23..67, z 0; `drawer_front` touches `latch` over x -10..10, y 0, z -64..-22; `latch` to `catch` 2 mm at the closest, near (1, 26.1, -21); 2 other pairs more than 10 mm apart
+note[N0604] print: `latch` lies on its -x side (`print: -x`): 73 x 50 x 20 mm, 464.7 mm² on the bed; needs no support
+note[N0602] material: `latch` PETG 11.8 g solid, about 7.2 g printed, 2.36 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 5 pairs of parts for overlap (0 overlap); 1 joint through its range of motion; walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed catch.plate_.top on `catch` (1,568.1 mm², 1 face, facing +z)
+
+problems
+error[E0325] latch.slots: slot width 11 is more than its length 4.5
+  --> design.weave:34:15
+   |  slots = cut slot(4.5, 11) on arm.side(-y) at [{x: 0, z: arm_top - 15}, {x: 0, z: arm_top - 33}] through 6
+   |              ^^^^^^^^^^^^^
+   = fix: write slot(length, width)
+error[E0325] catch.slots: slot width 12 is more than its length 4.5
+  --> design.weave:41:15
+   |  slots = cut slot(4.5, 12) on plate_.bottom at [{x: -7, y: catch_y + 14}, {x: 7, y: catch_y + 14}] through 5
+   |              ^^^^^^^^^^^^^
+   = fix: write slot(length, width)
+error[E0641] `latch.arm.side(-y)`: `latch.arm` has no face `side(-y)` left in the finished part (a later feature removed it)
+  --> design.weave:50:7
+   |  fixed latch.arm.side(-y)
+   |        ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `latch.arm.side(1)` (tried: it builds)? (`latch.arm.side(1)` faces -y)
+error[E0641] `latch.barb.side(-y)`: `latch.barb` has no face `side(-y)`
+  --> design.weave:52:14
+   |  load 60 N on latch.barb.side(-y) toward +y
+   |               ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `latch.barb.side(1)` (tried: it builds)? (`latch.barb.side(1)` faces -y tilted 12° toward -z)
+error[E0641] `catch.tab.side(+y)`: `catch.tab` has no face `side(+y)`
+  --> design.weave:53:14
+   |  load 60 N on catch.tab.side(+y) toward -y
+   |               ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `catch.tab.side(2)` (tried: it builds)? (`catch.tab.side(2)` faces -y tilted 36.9° toward -z)
+end: 5 errors, 0 warnings; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0325] latch.slots; fix: write slot(length, width); all of them, with fixes, under `problems` above
+wrote a.png (1 view, drawn on the CPU in 82 ms)
+wrote b.png (2 views, drawn on the CPU in 27 ms)
+wrote c.png (1 view, drawn on the CPU in 75 ms)

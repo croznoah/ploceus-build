@@ -1,0 +1,135 @@
+design din_relay_box "DIN rail box for an ESP32 board and a 4-channel relay board, snap-on lid"
+// As mounted: rail along x, +z up, cabinet wall at the back (+y), lid at the front (-y).
+
+param wall  = 2.4 in 2..4
+param floor = 3 in 2.4..5
+param ih    = 32 in 30..45           // inside depth, floor to lid
+param relay_hole_x = 69 in 60..71 @user   // relay board's hole spacing: measure yours
+param relay_hole_z = 49 in 40..51 @user
+param relay_h  = 17 in 15..22        // relay board, underside to top
+param relay_up = 8 in 7..12          // relay board above the floor
+param esp_up   = 20 in 12..21        // room for the pins and their plugs behind the ESP32
+param term_in  = 4.5 in 3..8 @user   // board edge to the line of terminal screws
+param slit     = 7 in 5..10          // screwdriver slot; under 12 keeps fingers out
+param c = 0.3                        // sliding clearance
+
+let el = 55
+let ew = 28
+let rl = 75
+let rw = 55
+let pcb = 1.6
+let iw = 1 + el + 10 + rl + 5        // USB gap, ESP32, wiring gap, relays, hook room
+let iz = 1 + rw + 5
+let ow = iw + 2*wall
+let oz = iz + 2*wall
+let front = -(floor + ih)            // y of the box rim
+let ex = -iw/2 + 1 + el/2            // board middles
+let rx = iw/2 - 5 - rl/2
+let rz = -iz/2 + 1 + rw/2
+let ey = -(floor + esp_up)           // y of the boards' undersides
+let ry = -(floor + relay_up)
+let rpts = [for a in [-1, 1], b in [-1, 1]: {x: rx + a*relay_hole_x/2, z: rz + b*relay_hole_z/2}]
+let epts = [for a in [-1, 1], b in [-1, 1]: {x: ex + a*el/2, z: b*ew/2}]
+let win_w = 66                       // wire opening
+let win_top = ry - pcb - 10.4        // y where the lid's apron ends
+let hl = 16                          // lid hook length
+let pt = 5                           // rail foot thickness = rail front
+let fpts = [{x: -33, z: 22}, {x: 33, z: 22}, {x: -33, z: -9}, {x: 33, z: -9}]
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+mounted on wall
+
+part rail reference material steel {      // TS35 x 7.5
+  lips = box(x: 220, y: 1, z: 35) at {x: 0, y: pt + 0.5, z: -17.5}
+  hat  = add box(x: 220, y: 7.5, z: 27) at {x: 0, y: pt + 3.75, z: -13.5}
+  chan = cut box(x: 222, y: 6.5, z: 25) at {x: 0, y: pt + 3.25, z: -12.5}
+}
+part relay reference {
+  board = box(rl, rw, h: pcb) at {x: rx, y: ry, z: rz} along -y
+  mount = cut hole(d: 3.2) on board.top at rpts through
+  terms = add box(61, 8, h: 10) on board.top at {x: rx, z: rz - rw/2 + term_in}
+  cubes = add box(15.4, 19, h: relay_h - pcb) on board.top at [for i in 0..3: {x: rx - 25.5 + 17*i, z: rz - 5}]
+}
+part esp reference {
+  board = box(el, ew, h: pcb) at {x: ex, y: ey, z: 0} along -y
+  can   = add box(18, 16, h: 3.2) on board.top at {x: ex + 14, z: 0}
+  usb   = add box(7.4, 9, h: 3.2) on board.top at {x: ex - el/2 + 3.2, z: 0}
+  usb_in = cut port(9, 3.2) on usb.side(-x)
+  pins  = add box(48, 2.5, h: 11) on board.bottom at [{x: ex, z: -12.7}, {x: ex, z: 12.7}]
+}
+
+part box print: +y color "#4a4f55" {
+  body  = rounded_box(ow, oz, h: floor + ih, r: 4) at {x: 0, y: 0, z: 0} along -y
+  room  = cut pocket(inset: wall, depth: ih, r: 1.6) on body.top
+  posts = add cylinder(d: 7, h: relay_up) on room.floor at rpts
+  pilot = cut hole(M3 tap, depth: relay_up - 1) on posts.top at rpts
+  boss  = add cylinder(d: 8, h: 3.4) on room.floor at fpts          // blind: no metal inside
+  taps  = cut hole(M3 tap, depth: 5.2) on body.bottom at fpts
+  crad  = add box(6, 6, h: esp_up + pcb + 1) on room.floor at [for a in [-1, 1], b in [-1, 1]: {x: ex + a*(el/2 + (a > 0 ? 0.5 : -2)), z: b*(ew/2 + 0.5)}]
+  seat  = cut box(el + 0.6, ew + 0.6, h: 10) at {x: ex, y: ey, z: 0} along -y
+  clip_a = add snap_hook(w: 8, overlap: 1.1, l: esp_up + pcb + 0.4, release: 60) on room.floor at {x: ex, z: ew/2 + c} toward -z
+  clip_b = add snap_hook(w: 8, overlap: 1.1, l: esp_up + pcb + 0.4, release: 60) on room.floor at {x: ex, z: -ew/2 - c} toward +z
+  wires = cut box(x: win_w, y: front*-1 + ry - pcb + 0.6 + 1, z: wall + 2) at {x: rx, y: (front - 1 + ry - pcb + 0.6)/2, z: -oz/2 - 1}
+  usb_w = cut rounded_box(9, 14, depth: wall + 0.5, r: 3) on body.side(-x) at esp.usb_in
+  vent_t = cut slot(2.6, 16) on body.side(+z) at [for i in 0..8: {x: -28 + 7*i, y: -15}] through wall
+  vent_u = cut slot(2.6, 16) on body.side(+z) at [for i in 0..2: {x: -64 + 7*i, y: -15}] through wall
+  vent_b = cut slot(2.6, 16) on body.side(-z) at [for i in 0..6: {x: -66 + 7*i, y: -14}] through wall
+  catch_t = cut box(x: 9, y: 3.2, z: wall + 2) at [{x: -45, y: front + hl - 0.4, z: oz/2 - wall - 1}, {x: 45, y: front + hl - 0.4, z: oz/2 - wall - 1}, {x: -45, y: front + hl - 0.4, z: -oz/2 - 1}]
+  catch_r = cut box(x: wall + 2, y: 3.2, z: 9) at {x: ow/2 - wall/2, y: front + hl - 0.4, z: -4.5}
+  foot  = chamfer body.bottom.edges 0.4
+}
+
+part lid print: -y color "#d9dcdf" {
+  plate = rounded_box(ow, oz, h: 2.4, r: 4) at {x: 0, y: front, z: 0} along -y
+  grip  = add rounded_box(ow + 4, 22, h: 2.4, r: 2) at {x: 0, y: front, z: 0} along -y
+  slot_t = cut slot(win_w, slit) on plate.top at {x: rx, z: rz - rw/2 + term_in} through
+  apron = add box(win_w - 2*c, wall, h: win_top - front) on plate.bottom at {x: rx, z: -oz/2 + wall/2}
+  tabs  = add box(10, 1.6, h: 3) on plate.bottom at [{x: -62, z: iz/2 - 1.1}, {x: 62, z: iz/2 - 1.1}, {x: -62, z: -iz/2 + 1.1}, {x: -20, z: -iz/2 + 1.1}]
+  hook_t = add snap_hook(w: 8, overlap: 0.9, l: hl, release: 50) on plate.bottom at [{x: -45, z: iz/2 - c}, {x: 45, z: iz/2 - c}] toward +z
+  hook_b = add snap_hook(w: 8, overlap: 0.9, l: hl, release: 50) on plate.bottom at {x: -45, z: -iz/2 + c} toward -z
+  hook_r = add snap_hook(w: 8, overlap: 0.9, l: hl, release: 50) on plate.bottom at {x: iw/2 - c, z: 0} toward +x
+  edge  = chamfer plate.top.edges 0.6
+}
+
+part foot print: -y color "#e8823a" {        // rail foot: fixed hook on top, sprung jaw below
+  base  = box(x: 80, y: pt, z: 57) at {x: 0, y: pt/2, z: -30}
+  gap_a = cut box(x: 68, y: pt + 2, z: 2.2) at {x: 0, y: pt/2, z: -18.7}      // above the beams
+  gap_b = cut box(x: 25, y: pt + 2, z: 5.4) at [{x: -21.5, y: pt/2, z: -25.6}, {x: 21.5, y: pt/2, z: -25.6}]
+  gap_c = cut box(x: 25, y: pt + 2, z: 5) at [{x: -21.5, y: pt/2, z: -32}, {x: 21.5, y: pt/2, z: -32}]
+  jaw   = add box(x: 18, y: pt, z: 26) at {x: 0, y: pt/2, z: -43.8}
+  grab  = add polygon([pt - 1, -17.8], [pt + 1.4, -17.8], [pt + 1.4, -15.7], [pt + 2.2, -15.7], [pt + 4.4, -18], [pt + 4.4, -22], [pt - 1, -22], h: 18) at {x: -9, y: 0, z: 0} along +x
+  hook  = add polygon([pt - 1, 17.7], [pt + 1.4, 17.7], [pt + 1.4, 15.5], [pt + 3, 15.5], [pt + 4.4, 17], [pt + 4.4, 22], [pt - 1, 22], h: 60) at {x: -30, y: 0, z: 0} along +x
+  pry   = cut box(x: 8, y: pt + 2, z: 3) at {x: 0, y: pt/2, z: -40.5}
+  screws = cut hole(M3 countersunk) on base.side(+y) at fpts through
+}
+
+assembly {
+  lid slide -y range [0, 50] "pull the lid off"
+}
+hardware M3x10 countersunk x4 at foot.screws "rail foot"
+hardware M3x8 pan x4 at relay.mount "relay board"
+
+ambient 45 degC
+heat 2 W in relay
+heat 1 W in esp
+check temperature(relay) <= 70 degC
+check temperature(esp) <= 80 degC
+check air_rise(box) <= 15 K
+check keeps_shape(box)
+check keeps_shape(lid)
+check keeps_shape(foot)
+
+fixed foot.screws
+loadcase tug { load 40 N on foot.hook toward +z }
+loadcase pull { load 30 N on foot.hook toward +y }
+loadcase release { load 8 N on foot.pry toward -z }
+check safety_factor(foot) >= 2
+
+check plugs_in(esp.usb_in)
+check latched(lid.hook_t, box)
+check latched(lid.hook_b, box)
+check latched(lid.hook_r, box)
+check single_solid(box)
+check single_solid(lid)
+check single_solid(foot)
+check min_wall(box) >= 1.6

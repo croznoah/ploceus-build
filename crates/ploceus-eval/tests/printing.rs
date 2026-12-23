@@ -72,12 +72,12 @@ fn a_tunnel_ceiling_bridges_its_width() {
     assert!(pp.analysis.issues.is_empty(), "{:?}", pp.analysis.issues);
     assert_eq!(pp.analysis.bridges.len(), 1);
     assert_eq!(pp.analysis.bridges[0].kind, Kind::Bridge { span: 8.0 });
-    // PETG spans 10 mm: a 20 mm tunnel is a warning, its fix narrows it or turns the part.
+    // PETG spans 15 mm: a 20 mm tunnel is a warning, its fix narrows it or turns the part.
     let m = evaluate(&src(20.0));
     let pp = print(&m, "arch");
     assert_eq!(pp.analysis.issues[0].kind, Kind::Bridge { span: 20.0 });
     let w = m.diags.iter().find(|d| d.code == "W0752").expect("W0752");
-    assert!(w.message.contains("bridging 20 mm, more than the 10 mm"), "{}", w.message);
+    assert!(w.message.contains("bridging 20 mm, more than the 15 mm"), "{}", w.message);
     // Standing on its end the tunnel is a straight shaft up: nothing to bridge.
     // Turned so the tunnel's 10 mm height is the span, or standing on end: no long bridge.
     let fix = w.fix.as_deref().unwrap();

@@ -1,0 +1,68 @@
+problems: E0520 holder.tip0, W0530 holder, W0553 (each with its fix under `problems` at the end)
+
+part holder (PLA): 69.302 x 68 x 215.062 mm (x -34.007..35.295, y -68..0, z -44.046..171.016), 99,438.9 mm³, 14 faces
+  body    spline outline through 25 points h10 at … along -y     +81,019.4 mm³  [x -34.01..35.29, y -10..0, z -44.05..171.02]
+  soft    fillet 7 on 1 edge                                  −5,060.9 mm³
+  perch0  loft ellipse 35x35 to ellipse 22x21 to ellipse 15.5x14 to ellipse 13.5x12 to ellipse 13x11 to ellipse 13x9.5 to ellipse 13x8 to ellipse 12.5x6.5 to ellipse 10x5 (smooth) h58.5 at … along -y      +7,824.4 mm³  [x -8.28..24.28, y -68..-10, z -16.19..18.5]
+  tip0    fillet                                            FAILED (see problems)
+  perch1  loft ellipse 35x35 to ellipse 22x21 to ellipse 15.5x14 to ellipse 13.5x12 to ellipse 13x11 to ellipse 13x9.5 to ellipse 13x8 to ellipse 12.5x6.5 to ellipse 10x5 (smooth) h58.5 at … along -y      +7,824.4 mm³  [x -24.28..8.31, y -68..-9.95, z 48.81..83.5]
+  tip1    fillet                                            FAILED (see problems)
+  perch2  loft ellipse 35x35 to ellipse 22x21 to ellipse 15.5x14 to ellipse 13.5x12 to ellipse 13x11 to ellipse 13x9.5 to ellipse 13x8 to ellipse 12.5x6.5 to ellipse 10x5 (smooth) h58.5 at … along -y      +7,831.7 mm³  [x -8.68..25.49, y -68..-9.5, z 113.81..148.5]
+  tip2    fillet                                            FAILED (see problems)
+
+part glasses0 (reference): 140 x 31 x 46 mm (x -62..78, y -50..-19, z -29..17), 14,835.8 mm³, 50 faces, 3 holes or loops through
+  (7 features built; --detail glasses0 lists them)
+
+part glasses1 (reference): 140 x 31 x 46 mm (x -78..62, y -50..-19, z 36..82), 14,835.8 mm³, 50 faces, 3 holes or loops through
+  (7 features built; --detail glasses1 lists them)
+
+part glasses2 (reference): 140 x 31 x 46 mm (x -62..78, y -50..-19, z 101..147), 14,835.8 mm³, 50 faces, 3 holes or loops through
+  (7 features built; --detail glasses2 lists them)
+
+checks
+checks
+  pass  safety_factor(holder) >= 3  (safety_factor(holder) is 137 by hand formulas, in case main (the section through (8.1, -60.5, 139.9) (6.38 x 13.2 mm, 65.2 mm²) carries all the load past it to the supports: 0.277 MPa at (8, -63.2, 138.4) by beam bending, so its peak stress is at least that … [more: --detail all]
+  pass  safety_factor(holder) >= 3  (safety_factor(holder) is 137 by hand formulas, in case main (the section through (8.1, -60.5, 139.9) (6.38 x 13.2 mm, 65.2 mm²) carries all the load past it to the supports: 0.277 MPa at (8, -63.2, 138.4) by beam bending, so its peak stress is at least that … [more: --detail all]
+  pass  single_solid(holder)  [C0101]
+  pass  single_solid(holder)  [C0101]
+  FAIL  min_wall(holder) >= 1.6  (min_wall(holder) is 0.03 mm, between `perch2.side` and `perch2.bottom` near (25.4, -9.5, 128.5))  [C0201]
+  FAIL  min_wall(holder) >= 1.6  (min_wall(holder) is 0.03 mm, between `perch2.side` and `perch2.bottom` near (25.4, -9.5, 128.5))  [C0201]
+  pass  fits_bed(holder, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(holder, bed: size(220, 220, 250))  [C0102]
+  look  looks("front: one flowing stem that swells three times, wandering left and right, tapered at both ends; side: three slim petals curling up at the tip")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+  look  looks("front: one flowing stem that swells three times, wandering left and right, tapered at both ends; side: three slim petals curling up at the tip")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0655] comes apart: `glasses0` comes off `holder` in two moves: up 11.2 mm, then toward -y (it goes on the other way round: toward +y, then down 11.2 mm)
+note[N0655] comes apart: `glasses0` comes off `holder` in two moves: up 11.2 mm, then toward -y (it goes on the other way round: toward +y, then down 11.2 mm)
+note[N0655] comes apart: `glasses1` comes off `holder` in two moves: up 11.2 mm, then toward -y (it goes on the other way round: toward +y, then down 11.2 mm)
+note[N0112] outline: `holder` front fills 74% of its hull, 0.33 wide per tall, 3 notches (right 16% of the hull, 37% deep; bottom-left 4% of the hull, 23% deep; top-left 4% of the hull, 27% deep), 0 holes; right fills 33% of its hull, 0.32 wide per tall, 4 notches (bottom-left 26% of the hull, 34% deep; top-left 26% of the hull, 34% deep; top 10% of the hull, 15% deep; bottom 6% of the hull, 18% deep), 0 holes; top … [more: --detail N0112]
+note[N0202] bill of materials: make holder (123.3 g PLA, 99.4 cm³); not made here (reference) glasses0, glasses1, glasses2
+note[N0111] sharp outside edges running into the rounds on `holder`: 1 (1 curved [x 18.5..25.5, y -9.5, z 116..129.5])
+note[N0110] gaps between parts: `holder` to `glasses0` 0.37 mm at the closest, near (8, -50, 8.5); `holder` to `glasses1` 0.37 mm at the closest, near (-8, -50, 73.5); `holder` to `glasses2` 0.37 mm at the closest, near (8, -50, 138.5)
+note[N0604] print: `holder` lies on its +y side (`print: +y`): 69.3 x 215.1 x 68 mm, 8099 mm² on the bed; needs support under 1 face (10.2 mm²): `perch2.bottom` a flat underside sticking out 1 mm over nothing (held at one end only, so it is no bridge), 10.2 mm² at [x 18.5..25.5, y -9.5, z 116..129.5]; the load path from `holder.body.bottom` to `holder.perch2` runs along the layers (the strong way)
+note[N0602] material: `holder` PLA 123.3 g solid, about 41.3 g printed, 13.84 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `holder` case main: not a clean beam, plate or pressure vessel (10.2 mm out from where it is held it is in 3 separate pieces (two arms or legs share the load)), so no fast answer but a bound: the section through (8.1, -60.5, 139.9) (6.38 x 13.2 mm, 65.2 mm²) carries all the load past it to the supports: 0.277 MPa at (8, -63.2, 138.4) by beam bending, so its peak stress is at least that … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 30 N toward -z
+    force 30 N over holder.perch2 (2,883.1 mm², 3 faces) toward -z on `holder`
+    fixed holder.body.bottom on `holder` (8,101.9 mm², 1 face, facing +y)
+
+problems
+error[E0520] holder.tip0: a fillet of 2 mm does not fit on the edge between perch0.top and perch0.side: no ball of that size touches both faces near (13.00, -68.00, 16.00)
+  --> design.weave:25:5
+   |  tip[i] = fillet perch[i].top.edges 2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 2; at (13, -68, 16)
+warning[W0530] `holder` has a wall 0.03 mm thick between `perch2.side` and `perch2.bottom` near (25.4, -9.5, 128.5) (12 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:10:6
+   |  part holder material PLA print: +y color "#c9b79c" {
+   |       ^^^^^^
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:48:7
+   |  check looks("front: one flowing stem that swells three times, wandering left and right, tapered at both ends; side: three slim petals curling up at the tip")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 9508 characters, over the budget of 8000; shortened: feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 1 of 4 checks FAILED; first error[E0520] holder.tip0; fix: use a smaller fillet; all of them, with fixes, under `problems` above

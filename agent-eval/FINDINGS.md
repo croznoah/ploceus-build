@@ -869,3 +869,22 @@ Done after the round, each from a trace above:
 - `check assembly_order` finds parts that only go in together. The walker's order, which had none, now has its long shaft with seven parts on it going in as one piece.
 
 Left: `check top(…)` takes no feature inside a component; teeth that align themselves; `min_wall` measures tooth flanks; no smallest gap over a whole cycle; `crank.grip.side(-z)` lists the faces but not `grip.side toward -z`.
+
+## Agent rounds r1 to r3 (agent-r1, agent-r1b, agent-r2, agent-r3; Opus 5.6 medium, 2026-12-22 and 23)
+
+New prompts from a door shim to a geared blower, each designer interviewed afterwards, the designs judged by eye from pictures (no judge model). Runs in `runs/agent-r*`. What was added to the language is in the skills; the tests are in `agent_wishes.rs`.
+
+| Round | Passed | Mean time | Agent cost |
+|---|---|---|---|
+| r2 (16 runs) | 16/16 | 281 s | $14.31 |
+| r3 (14 runs, new prompts) | 14/14 | 218 s | $13.16 |
+
+What r3 turned up, now fixed:
+
+- Wrong answers. `range [0, 90 deg]` was read as 1.57 degrees, as was any end worked out from an angle, with no word about it. Two `let`s that need each other gave a part that did not build and "0 errors". A cam that rides `with` a shaft pushed with the shaft's outline. A hole out through the side of its part was not said. "0 mm² on the bed" for a flat foot with a round side 0.035 mm below it.
+- Could not be written: an ellipsoid; text that fits a width or has two lines; a load given as a distance; a strength check without lettering and small rounds; `hole(1/4-20 clearance)`; two loops in one list; a pose worked out from values.
+- Not what was meant: `stroke(…, round: true)` rounded its ends inside the end points (three arms too short).
+- Refused, though it was meant to work: a fillet where a ball or ellipsoid joins another body. 9 of 60 random joins built, now 46. The blend joined two pieces of one smooth surface at the vertex, though the ball crosses their seam elsewhere; the face test cut a curved seam short by its chord; and a ball's seams grazed the join (its pole now points into the body).
+- Said too much or wrongly: dozens of dead points for a cam that stands still; a safety factor of "at most 44999987876984"; "(1 accepted)" for a `soft` part.
+
+Left: a fillet whose contact line crosses a seam that its edge does not (14 of the 60 joins); legs of ellipsoids sometimes give "could not decide whether a face is inside"; W0685 reads the way a screw runs from its bore and gets a `cut cylinder` wrong; no proof that a split clamp grips; a worm's screwed-in path in `assembly_order`; the inner face of a freely placed pocket is `opening`, on a face it is `floor`.

@@ -64,10 +64,26 @@ Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loa
 - Materials as values: `material(PETG).yield`, `box.material.softening`, or plain `material` (the printer's): `density`, `E`, `yield`, `poisson`, `softening` (heat-deflection temperature), `glass_transition`, `expansion`, `conductivity`, `specific_heat`. Typical datasheet values, along the layers. `check material.softening - 10 K >= 60 degC`.
 - Arithmetic: `+ - * /` and parentheses, e.g. `board_l + 2*wall + 6`.
 - Functions: `min(a, b)`, `max(a, b)`, `abs(x)`, `round_down(x)`, `round_up(x)` (to a whole number), `sqrt(x)`, `sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)`, `pi`.
-- Points from a formula: `[for i in 0..8: [i * 5, 3 * sin(i * 45)]]` is a list with one item for each whole number, **both ends included** (here 9 points). It works wherever a list does, and mixes with written items: `polygon([[0, 0], for i in 0..8: [i * 5, 10 + sin(i * 45)], [40, 0]], h: 4)`, `at [for i in 0..5: {x: i * 8, y: i * i}]`. For a closed outline round a circle stop one short: `spline([for i in 0..23: [20 * cos(i * 15), 20 * sin(i * 15)]], h: 5)`. The ends can be params (`0..n`). To go backwards, subtract: `for i in 0..n: [n - i, 0]`. Use this instead of working coordinates out elsewhere and pasting them, so the params still change the shape.
+- Points from a formula: `[for i in 0..8: [i * 5, 3 * sin(i * 45)]]` is a list with one item for each whole number, **both ends included** (here 9 points). Two at once, for a field of points: `[for i in 0..2, j in 0..3: {x: i * 20, y: j * 15}]`. It works wherever a list does, and mixes with written items: `polygon([[0, 0], for i in 0..8: [i * 5, 10 + sin(i * 45)], [40, 0]], h: 4)`, `at [for i in 0..5: {x: i * 8, y: i * i}]`. For a closed outline round a circle stop one short: `spline([for i in 0..23: [20 * cos(i * 15), 20 * sin(i * 15)]], h: 5)`. The ends can be params (`0..n`). To go backwards, subtract: `for i in 0..n: [n - i, 0]`. Use this instead of working coordinates out elsewhere and pasting them, so the params still change the shape.
+- **The same lines for each number**: `for i in 1..8 { … }` round whole lines writes them once per number (both ends included), at the top level, inside a part and inside `assembly`. A name with the number in brackets is one name for each: `part blade[i] { … }` makes `blade1` to `blade8`, and `blade[3]` names one of them anywhere. In quotes, `"{i}"` is the number:
+
+```
+for i in 1..3 {
+  part roller[i] material PETG {
+    body = cylinder(d: 16, h: 10) at {x: 25 * cos(i * 120), y: 25 * sin(i * 120), z: 5}
+    mark = cut text("{i}", size: 5, depth: 0.6) on body.top
+  }
+}
+assembly {
+  for i in 1..3 { roller[i] hinge +z at {x: 25 * cos(i * 120), y: 25 * sin(i * 120), z: 5} continuous }
+}
+for i in 1..3 { check gap(roller[i], base) >= 0.5 }
+```
+- Over a list instead of a range: `for p in pts: [p[1], p[2] + 3]` inside a list, and round whole lines `for w in [4, 8] { … }`. Two names give the number too, from 1: `for i, day in ["Mon", "Tue"] { part lid[i] { body = box(20, 20, 3) at {x: i * 22}; name = cut text(day, size: 6, depth: 0.6) on body.top } }`. A `let` written as a list works by its name (`for i, day in days {`).
+- One item of a list: `cols[2]`, `cols[2][1]`, counted from 1.
 - `size(w, d)` / `size(w, d, h)`: a size; `outer.x` reads one value back.
 - `corners(w, d)`: 4 points at the corners of a w x d rectangle centred on a face.
-- `row(n, pitch)`: n points in a line along the face's x, centred. `grid(nx, ny, px, py)`: an nx x ny grid, centred (`py` defaults to `px`).
+- `row(n, pitch)`: n points in a line along the face's x, centred; `row(n, pitch, along: z)` runs that way (part directions) on any face. `grid(nx, ny, px, py)`: an nx x ny grid, centred (`py` defaults to `px`).
 - Points: `{x: 10, y: -5}`; lists of points: `[{x: -12}, {x: 12}]`.
 - Features: `body.top` (a face), `posts` (its copies' positions), `win.corners(inset: 1)`, `boss.center`.
 
@@ -75,7 +91,7 @@ Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loa
 
 `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }`, once per design (constants only). Walls under two nozzle lines warn (W0530), lettering thinner than that (W0600) or under one layer (W0602) warns, a made part larger than the bed warns (W0620, as it lies when printed, `print: -y` included), `fits_bed(part)` uses its bed, and parts with no `material` are made of its material. Without it the digest's `printer:` note says what was assumed (0.4 mm, 0.2 mm, 220 x 220 x 250 mm, PLA). `infill: 15, walls: 2, filament: 1.75 mm` set the printed-mass estimate (the `material:` note, `check printed_mass(box) <= 20 g`).
 
-How each part prints is a `print:` note: the side on the bed (as modelled, `part box print: -y {`, or `print: auto` to have it picked for least support and a load path along the layers), and the faces that need support, bridges and islands there. With a `printer` block, or `print:` on the part, those are warnings (W0750–W0754) whose fix turns the part or reshapes the face; `check printable(box)` makes it a check. Fits: `cut hole(d: 8, fit: slide)` (press, snug, slide, loose) is cut larger for the nozzle, the way the hole lies as printed and the material's shrink; `clearance(slide)` is the gap a side for parts that slide together. Exports (`--3mf`, `--stl`) are in print pose, laid out on the bed. `ploceus docs printing` lists it all.
+How each part prints is a `print:` note: the side on the bed (as modelled, `part box print: -y {`, or `part frame print: tie.bottom {` for a flat face at any slant, `flipped` for upside down, or `print: auto` to have it picked for least support and a load path along the layers), and the faces that need support, bridges and islands there. With a `printer` block, or `print:` on the part, those are warnings (W0750–W0754) whose fix turns the part or reshapes the face; `check printable(box)` makes it a check. Fits: `cut hole(d: 8, fit: slide)` (press, snug, slide, loose) is cut larger for the nozzle, the way the hole lies as printed and the material's shrink; `clearance(slide)` is the gap a side for parts that slide together. Exports (`--3mf`, `--stl`) are in print pose, laid out on the bed. `ploceus docs printing` lists it all.
 
 ## Variants
 
@@ -84,7 +100,10 @@ How each part prints is a `print:` note: the side on the bed (as modelled, `part
 ## Loads, supports and strength checks
 
 ```
-fixed bracket.plate.side(-y)                 // faces held still (several: a, b)
+fixed bracket.screws                         // held: screwed, glued or clamped there (several: a, b)
+rests bracket.plate.side(+y)                 // lies against a wall or table, which only pushes back
+load 1.25 mm on clip.lip toward +x             // pushed that far (a snap arm, a clip opened): the build finds the force and says it
+load 30 N on bar.body.side(+z) within x 80..100   // only that stretch of the faces (also after `fixed`, `rests`, `pressure`; `within x 0..40, z 10..20`)
 load 20 N at hook.tip toward -z              // a force at a point or a face's middle
 load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
 load 2 kg on shelf.top                       // a weight, spread over the face, down
@@ -113,7 +132,7 @@ check strip_torque(lid.screws) >= 0.5 N*m
 check bearing(strap.holes, load: 300 N, toward: +x) >= 2
 ```
 
-Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, inside the build's 2 s budget, and is cached (the next build with the same shape and loads is instant); `fine: true` on a check asks for a fine run (up to 20 s): use it when a check is skipped because FEA did not finish in the build's time, rather than deleting the check. A failed check carries a fix line.
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details that carry nothing but need a very fine mesh (lettering, tiny rounds, screw heads) can be left out of a check: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written. A part held only by `rests` stands: it is solved as long as the loads press it down inside its feet, and the build says when they tip it over. When no solve answers, the check is skipped and says what hand formulas give ("at most 40"): that is not proof, so make the shape easier to mesh (fewer tiny faces, no slivers where shapes nearly line up) or say in your reply that it is not proven. A `rests` wall is as stiff as plastic 10 mm thick. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
 
 ## Parameters
 

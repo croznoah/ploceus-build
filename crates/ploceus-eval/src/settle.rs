@@ -672,7 +672,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             }
             // Standing on its own bottom, the lowest thing in the design, and it only drops
             // straight down, not turning: it stands on the table (a tray on the desk under a wall plate).
-            End::FellOut | End::TooFar | End::Steps if bi.0.z <= scene.0.z + 0.5 && stands(i) && o.turned.to_degrees() < 1.0 && o.shift.z < -0.9 * o.shift.length() => {
+            End::FellOut | End::TooFar | End::Steps if bi.0.z <= scene.0.z + 0.5 && stands(i) && o.turned.to_degrees() < (if (0..n).any(|k| hung[k] && touching(i, k)) { 1.0 } else { 10.0 }) && o.shift.z < -0.9 * o.shift.length() => {
                 let from: Vec<String> = (0..n).filter(|&k| hung[k] && touching(i, k)).map(|k| format!("`{}`", ev.parts[k].name)).collect();
                 facts.push((i, format!("taken as standing on a table at z {} (its bottom is the lowest in the design): with nothing under it, it drops straight off {}", trim((bi.0.z * 10.0).round() / 10.0), list(&from, 3))));
             }

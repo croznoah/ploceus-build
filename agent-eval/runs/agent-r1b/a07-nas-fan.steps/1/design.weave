@@ -1,0 +1,155 @@
+design pi5_ssd_case "Raspberry Pi 5 case with a 2.5 inch SSD underneath and a 40 mm fan in the screw-on lid"
+
+// ---- bought parts, measure yours ----
+param pcb_t = 1.6 in 1.2..1.8        // Pi board thickness
+param ssd_t = 7 in 5..9.5            // SSD thickness
+
+// ---- case ----
+param wall = 2.4 in 2..4
+param lid_t = 3.4 in 2.8..3.6         // M3x16 fan screws still fill the nut
+param ssd_air = 4 in 3..10           // air under the SSD
+param slot_w = 3 in 2..4             // vent slots, too narrow for a finger
+
+let ix = 52                          // half the inside length
+let iy = 43.5                        // half the inside depth
+let px = ix + 2.6                    // corner pillars, outside the electronics
+let py = iy + 2.6
+let ssd_z = wall + ssd_air
+let tray_z = ssd_z + ssd_t           // the SSD hangs under the tray
+let tray_t = 2.4
+let pi_z = tray_z + tray_t + 6
+let pcb_top = pi_z + pcb_t
+let pi_x = ix - 0.8 - 45.5           // USB and network sockets just behind the +x wall
+let pi_y = -iy + 1.7 + 28            // USB-C and HDMI just behind the -y wall
+let fan_x = -4
+let fan_y = pi_y + 2
+let fan_z = pcb_top + 20.5
+let rim = fan_z + 10                 // the fan hangs under the lid
+let post_y = iy - 3.9
+
+part pi reference color "#2e8b57" {
+  board = std.raspberry_pi_5(pcb_t: pcb_t) at {x: pi_x, y: pi_y, z: pi_z}
+}
+
+part sockets reference color "#b8bcc2" {   // typical sizes, the makers' drawing gives only their places
+  usb1  = box(17.5, 13.1, h: 16) at {x: pi_x + 36.75, y: pi_y + 1.1, z: pcb_top}
+  usb2  = add box(17.5, 13.1, h: 16) at {x: pi_x + 36.75, y: pi_y + 19, z: pcb_top}
+  lan   = add box(21, 16, h: 13.5) at {x: pi_x + 35, y: pi_y - 17.8, z: pcb_top}
+  usbc  = add box(9, 7.4, h: 3.2) at {x: pi_x - 31.3, y: pi_y - 25.5, z: pcb_top}
+  hdmi1 = add box(6.6, 7.6, h: 3.4) at {x: pi_x - 16.7, y: pi_y - 25.4, z: pcb_top}
+  hdmi2 = add box(6.6, 7.6, h: 3.4) at {x: pi_x - 3.3, y: pi_y - 25.4, z: pcb_top}
+}
+
+// The processor with a stick-on aluminium heatsink. The Pi needs one: the fan alone is not enough at full load
+part cpu reference material aluminium color "#8f979f" {
+  chip = box(17, 17, h: 2.4) at {x: pi_x - 10, y: pi_y + 2, z: pcb_top}
+  sink = add box(40, 30, h: 2.5) at {x: pi_x - 10, y: pi_y + 2, z: pcb_top + 2.4}
+  fins = add box(1.5, 30, h: 11) on sink.top at row(8, 5.5)
+}
+
+part ssd reference color "#30343a" {   // label side down, screw holes up (SFF-8201)
+  body  = box(100, 69.85, h: ssd_t) at {x: ix - 51, y: 0, z: ssd_z}
+  holes = cut hole(M3 tap, depth: 3) on body.top at [{x: ix - 15, y: 30.86}, {x: ix - 15, y: -30.86}, {x: ix - 91.6, y: 30.86}, {x: ix - 91.6, y: -30.86}]
+}
+
+part fan reference color "#22262b" {
+  body = std.fan("40x10") at {x: fan_x, y: fan_y, z: fan_z}
+}
+
+part fan_nuts reference color "#b8bcc2" {
+  nuts = hex(af: 5.5, h: 2.4) at [{x: fan_x + 16, y: fan_y + 16, z: fan_z - 2.4}, {x: fan_x - 16, y: fan_y + 16, z: fan_z - 2.4}, {x: fan_x + 16, y: fan_y - 16, z: fan_z - 2.4}, {x: fan_x - 16, y: fan_y - 16, z: fan_z - 2.4}]
+  thread = cut hole(M3 tap) on nuts.bottom at fan.body.holes through
+}
+
+part tray material PETG color "#d98236" {
+  plate = rounded_box(2*ix - 2, 2*iy - 0.8, h: tray_t, r: 5) at {x: -0.5, y: 0, z: tray_z}
+  posts = add cylinder(d: 6, h: 6) on plate.top at pi.holes
+  pi_screws = cut hole(M2.5 tap, depth: 6.8) on posts.top at pi.holes
+  ssd_screws = cut hole(M3 clearance) on plate.top at ssd.holes through
+  fix = cut hole(M3 clearance) on plate.top at [{x: -40, y: post_y}, {x: 40, y: post_y}, {x: -40, y: -post_y}, {x: 40, y: -post_y}] through
+  air = cut slot(44, 5) on plate.top at [{x: -4, y: -18}, {x: -4, y: -9}, {x: -4, y: 0}, {x: -4, y: 20}, {x: -4, y: 29}] through
+}
+
+part body material PETG color "#e9e6df" {
+  base    = rounded_box(2*(ix + wall), 2*(iy + wall), h: rim, r: 5)
+  pillars = add cylinder(d: 10, h: rim) at [{x: px, y: py}, {x: -px, y: py}, {x: px, y: -py}, {x: -px, y: -py}]
+  inside  = cut pocket(inset: wall, depth: rim - wall, r: 3) on base.top
+  rests   = add cylinder(d: 8, h: tray_z - wall) on inside.floor at tray.fix
+  rest_screws = cut hole(M3 tap, depth: 9) on rests.top at tray.fix
+  inserts = cut hole(M3x5.7 heat set insert) on pillars.top at [{x: px, y: py}, {x: -px, y: py}, {x: px, y: -py}, {x: -px, y: -py}]
+
+  // sockets, sized for the moulded plugs
+  power = cut box(x: 12.4, y: wall, z: 8) on base.side(-y) at {x: pi_x - 31.3, z: pcb_top + 1.6}
+  video = cut box(x: 26, y: wall, z: 8.4) on base.side(-y) at {x: pi_x - 10, z: pcb_top + 1.7}
+  usb_a = cut box(x: wall, y: 15.2, z: 17.4) on base.side(+x) at [{y: pi_y + 1.1, z: pcb_top + 8.2}, {y: pi_y + 19, z: pcb_top + 8.2}]
+  net   = cut box(x: wall, y: 17.2, z: 14.8) on base.side(+x) at {y: pi_y - 17.8, z: pcb_top + 7}
+  sata  = cut box(x: wall, y: 58, z: 14) on base.side(+x) at {y: 0, z: ssd_z + ssd_t/2 + 0.5}
+
+  // air out: beside the SSD and beside the board
+  back_low   = cut box(x: slot_w, y: wall, z: 11) on base.side(+y) at row(12, 8, center: {x: 0, z: ssd_z + ssd_t/2})
+  front_low  = cut box(x: slot_w, y: wall, z: 11) on base.side(-y) at row(12, 8, center: {x: 0, z: ssd_z + ssd_t/2})
+  back_high  = cut box(x: slot_w, y: wall, z: 15) on base.side(+y) at row(12, 8, center: {x: 0, z: pcb_top + 7})
+  left_low   = cut box(x: wall, y: slot_w, z: 11) on base.side(-x) at row(9, 8, center: {y: 0, z: ssd_z + ssd_t/2})
+  left_high  = cut box(x: wall, y: slot_w, z: 15) on base.side(-x) at row(9, 8, center: {y: 0, z: pcb_top + 7})
+}
+
+part lid material PETG color "#d98236" {
+  plate   = rounded_box(2*(ix + wall), 2*(iy + wall), h: lid_t, r: 5) at {x: 0, y: 0, z: rim}
+  corners_ = add cylinder(d: 10, h: lid_t) at [{x: px, y: py, z: rim}, {x: -px, y: py, z: rim}, {x: px, y: -py, z: rim}, {x: -px, y: -py, z: rim}]
+  screws  = cut hole(M3 countersunk) on plate.top at [{x: px, y: py}, {x: -px, y: py}, {x: px, y: -py}, {x: -px, y: -py}] through
+  fan_screws = cut hole(M3 clearance) on plate.top at fan.body.holes through
+  mouth   = cut cylinder(d: 37, h: lid_t) on plate.top at {x: fan_x, y: fan_y} through
+  ring1   = add tube(od: 29.6, id: 26.4, h: lid_t) at {x: fan_x, y: fan_y, z: rim}
+  ring2   = add tube(od: 18, id: 14.8, h: lid_t) at {x: fan_x, y: fan_y, z: rim}
+  bar_x   = add box(38, 2, h: lid_t) at {x: fan_x, y: fan_y, z: rim}
+  bar_y   = add box(2, 38, h: lid_t) at {x: fan_x, y: fan_y, z: rim}
+  edge    = chamfer edges(plate.bottom) 0.4
+}
+
+assembly {
+  lid slide +z range [0, 60] "lift the lid off"
+  fan with lid
+  fan_nuts with lid
+}
+
+hardware M3x5.7 heat set insert x4 at body.inserts
+hardware M3x8 countersunk x4 at lid.screws "lid"
+hardware M3x16 socket x4 at lid.fan_screws "fan, nut under it"
+hardware M3 nut x4
+hardware M3x5 socket x4 at tray.ssd_screws "SSD"
+hardware M3x10 socket x4 at tray.fix "tray to case"
+hardware M2.5x8 socket x4 at pi.board.holes "Pi to tray"
+
+// ---- heat: a cupboard at 30 degrees, all day ----
+ambient 30 degC
+heat 5.5 W in cpu              // Pi 5 busy: 8 W in all
+heat 2.5 W in pi
+heat 2.5 W in ssd
+fan 40 mm on lid.plate.top toward -z
+check airflow(body) >= 4 m3/h
+check air_rise(body) <= 12 K
+check temperature(cpu) <= 75 degC     // the Pi slows itself from 80
+check temperature(pi) <= 75 degC
+check temperature(ssd) <= 60 degC
+check keeps_shape(body)
+check keeps_shape(lid)
+check keeps_shape(tray)
+
+// something put down on the lid, or a hand leaning on it
+fixed body.base.bottom
+fixed lid.corners_.side
+load 50 N on lid.plate.top
+check safety_factor(lid, fine: true) >= 2
+check deflection(lid, fine: true) <= 1 mm
+
+accept W0521 lid.fan_screws "the gap is the fan itself, clamped between the lid and the nuts"
+accept W0582 lid.fan_screws "steel nut, full thread"
+accept W0582 tray.ssd_screws "metal drive case, its holes are only 3 mm deep"
+
+check single_solid(body, lid, tray)
+check min_wall(body, lid, tray) >= 1.6
+check fits_bed(body, lid, tray, bed: size(220, 220, 250))
+check gap(fan, cpu) >= 3
+check gap(fan_nuts, cpu) >= 1
+check gap(ssd, body) >= 0.5
+check assembly_order()

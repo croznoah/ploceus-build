@@ -1,0 +1,7 @@
+design t "t"
+part board reference {
+  body = std.raspberry_pi_5(pcb_t: 1.6) at {x: 0, y: 0, z: 6}
+}
+part fan reference {
+  body = std.fan("40x10") at {x: 0, y: 0, z: 40}
+}

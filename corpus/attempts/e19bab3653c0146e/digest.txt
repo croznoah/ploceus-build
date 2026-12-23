@@ -1,0 +1,37 @@
+
+FREEFORM (more: the ploceus-freeform and ploceus-sculpt skills)
+  polygon([x,y], [x,y], spline([x,y], [x,y]), h: 10)              // square brackets; a smooth run
+  revolve(polygon([0,0],[r,0],spline([r1,z1],[r2,z2]),[r3,z3],[0,z3]))  // flat into the axis r=0
+  sweep(circle(d:12)|rect(w,h,r:2), along: path([x,y,z],...,r:18))  // also helix(d:, pitch:, turns:)
+  loft(rect(40,24,r:6), circle(d:20), h: 30)                      // or at: [0, 10, 48] per outline
+  loft(circle(d:20), rect(12,12), along: path(...))               // along a spine
+  loft(circle(d:30), rect(20,20,r:4), h: 60, rail: path(..., smooth: true))   // shaped by a rail
+  boss = add box(20, 15, h: 12) on base.top draft 3               // sides lean in (cuts: toward the floor)
+  stud = add thread(M8, l: 20) on base.top                        // cosmetic; real: true for a printed thread
+  screw = add thread(d: 12, pitch: 1.75, l: 40, real: true, mates: base.nut) on head.top   // turned to mesh with it
+  curl = bend(90 deg, toward: +z, r: 5, at: 30) | twist(45 deg, along: +z) | bulge(4) | pinch(3, from:, to:)
+                                                                  // own line, no verb: the whole part
+  cut text("HI", size: 8, depth: 0.6) on mug.side at {angle: 0, z: 40}   // wrapped round a curved face
+  cut knurl(pitch: 1.6, depth: 0.5) | cut dimples(d: 3, depth: 0.5) | add bumps(d: 2, h: 0.6) on <face>
+  eyes = add sphere(d: 8) on body.side(2) at {angle: -20, z: 45}  // features on a revolved spline's side
+  neck_in = blend head to neck 4                                  // where two features meet: G2 unless `continuity: G1`
+  soft = fillet body.top.edges 3 continuity: G2                   // a curvature-continuous round
+32:- `volume(part)`: the solid's volume; `volume(part.feature)`: what that feature added or removed when it was made (the room a cavity gives for things put in it). It does not see later cuts: for how much liquid it holds, use `water_held(part)`. Units `mm3`, `cm3`, `ml`.
+45:- `visible(phone.body.side(-y))` or `visible(phone.screen)`: the percent of those faces seen straight on, nothing of another part in front (a screen, a label, a button, a light); says what covers the rest. `check visible(phone.body.side(-y)) >= 90`; with no number, more than half of it must be se
+160:  body = gear(teeth: 12, module: 1.5, h: 6) at {x: 1.5 * (12 + 24) / 2, y: 60} spin 180 / 12  // centre distance from the wheel, turned half a tooth so teeth meet gaps
+nothing to render
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0001 (each with its fix under `problems` at the end)
+
+problems
+error[E0001] string is not closed on this line
+  --> design.weave:1:24
+   |  design lattice_lantern "Table lantern with an ogee lattice on four sides, for a 5 W for k in 0..4 {
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add a closing "
+end: 1 error, 0 warnings; first error[E0001] string is not closed on this line; fix: add a closing "; all of them, with fixes, under `problems` above
+
+real	0m0.002s
+user	0m0.002s
+sys	0m0.003s

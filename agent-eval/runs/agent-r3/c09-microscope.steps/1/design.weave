@@ -1,0 +1,124 @@
+design microscope_phone_adapter "Phone over a microscope eyepiece, with X/Y centring"
+
+param phone_l = 147 in 130..170 @user "Phone length"
+param phone_w = 71.5 in 65..85 @user "Phone width"
+param phone_t = 7.8 in 6..12 @user "Phone thickness"
+param cam_top = 17 in 8..40 @user "Camera centre from the top edge"
+param cam_left = 17 in 8..40 @user "Camera centre from the left edge, seen from the back"
+param eye_d = 34 in 28..36 @user "Eyepiece outside diameter"
+param eye_play = 0.5 in 0.2..1 "Bore minus eyepiece, before clamping"
+param shift_x = 0 in -5..5 "Where the collar is set, left-right"
+param shift_y = 0 in -5..5 "Where the collar is set, up-down"
+param jaw_open = 0 in 0..4 "Jaw drawn back to let the phone out"
+param floor_t = 6 in 5..9 "Tray floor: also the depth for the camera bump"
+
+// Origin = main camera axis. Seen from above the phone is screen up, so its back-left camera is on the RIGHT.
+let clr = 0.3
+let xr = cam_left              // phone edge by the camera
+let xl = cam_left - phone_w    // far long edge
+let yt = cam_top
+let yb = cam_top - phone_l
+let ym = (yt + yb) / 2
+let lip = floor_t + phone_t + 0.3
+let wallt = 4
+let tl = xl - 5.5              // tray outline
+let tr = xr + clr + wallt
+let tt = yt + clr + wallt
+let tb = yb - clr - wallt
+let jaw_y = -95
+let jbolt_x = xl + 17
+let bolt_a = -35               // cross-slot bolt, left of the collar
+let bolt_b = -35               // cross-slot bolt, below the collar
+let head_z = floor_t - 3.2
+let bore = eye_d + eye_play
+let ring_d = bore + 7
+let ear_r = ring_d / 2 + 11
+let q = sqrt(0.5)
+
+part phone reference color "#30343a" {
+  slab = rounded_box(phone_w, phone_l, h: phone_t, r: 9) at {x: (xl + xr) / 2, y: ym, z: floor_t}
+  lens = add cylinder(d: 14, h: 3) at {x: 0, y: 0, z: floor_t - 3}
+  usb = cut port(8.34, 2.56) on slab.side(-y)
+}
+
+part eyepiece reference fixed color "#8a8f96" {
+  tube = cylinder(d: eye_d, h: 60) at {x: shift_x, y: shift_y, z: -68}
+  glass = cut cylinder(d: 22, h: 2) on tube.top
+}
+
+part tray material PETG color "#e8a33a" {
+  base = box(x: tr - tl, y: tt - tb, z: floor_t) at {x: (tl + tr) / 2, y: (tt + tb) / 2, z: 0}
+  corners_r = fillet base.edges(z) 5
+  top_wall = add box(x: 45, y: wallt, z: 6) at {x: -8, y: tt - wallt / 2, z: floor_t}
+  stops = add box(x: 14, y: wallt, z: 6) at [{x: xl + 12, y: tb + wallt / 2, z: floor_t}, {x: xr - 12, y: tb + wallt / 2, z: floor_t}]
+  hook_top = add polygon([xr + clr, 0], [tr, 0], [tr, lip + 2.4], [xr - 1.4, lip + 2.4], [xr - 1.4, lip + 1.7], [xr + clr, lip], h: 18) at {x: 0, y: 14, z: 0} along -y
+  hook_low = add polygon([xr + clr, 0], [tr, 0], [tr, lip + 2.4], [xr - 1.4, lip + 2.4], [xr - 1.4, lip + 1.7], [xr + clr, lip], h: 40) at {x: 0, y: jaw_y + 20, z: 0} along -y
+  cam_window = cut rounded_box(38, 38, h: floor_t + 2, r: 5) at {x: xr - 20, y: yt - 20, z: -1}
+  slot_a = cut slot(14.5, 4.5) on base.bottom at {x: bolt_a, y: 0} through
+  head_a = cut box(x: 18.5, y: 7.4, z: 10) at {x: bolt_a, y: 0, z: head_z}
+  slot_b = cut box(x: 4.5, y: 14.5, z: 20) at {x: 0, y: bolt_b, z: -5}
+  head_b = cut box(x: 7.4, y: 18.5, z: 10) at {x: 0, y: bolt_b, z: head_z}
+  jaw_notch = cut box(x: 8, y: 36.6, z: 20) at {x: xl + 1.5 - 4, y: jaw_y, z: -1}
+  jaw_hole = cut cylinder(d: 4.5, h: 20) at {x: jbolt_x, y: jaw_y, z: -5}
+  jaw_head = cut box(x: 8.6, y: 7.4, z: 10) at {x: jbolt_x, y: jaw_y, z: head_z}
+  light_mid = cut rounded_box(36, 40, h: 20, r: 6) at {x: -8, y: -87, z: -5}
+  plug_room = cut fit(phone.usb)
+}
+
+part collar print: flipped material PETG color "#3a7bd5" {
+  flange = polygon([-45, 12], [-45, -15], [-15, -45], [12, -45], [18, -12], [-12, 18], h: 5) at {x: shift_x, y: shift_y, z: -5}
+  fr = fillet flange.edges(z) 4
+  ring = add cylinder(d: ring_d, h: 33) at {x: shift_x, y: shift_y, z: -33}
+  ears = add box(24, 13, h: 33) at {x: shift_x + (ear_r - 6) * q, y: shift_y + (ear_r - 6) * q, z: -33} spin 45
+  bore_c = cut cylinder(d: bore, h: 28) at {x: shift_x, y: shift_y, z: -33}
+  view = cut cylinder(d: 26, h: 20) at {x: shift_x, y: shift_y, z: -10}
+  slit = cut box(40, 2.5, h: 40) at {x: shift_x + 32 * q, y: shift_y + 32 * q, z: -36} spin 45
+  leadin = chamfer edges(ring.bottom, bore_c) 0.8
+  fslot_a = cut box(x: 4.5, y: 14.5, z: 20) at {x: bolt_a + 0 + shift_x, y: shift_y, z: -15}
+  fslot_b = cut box(x: 14.5, y: 4.5, z: 20) at {x: shift_x, y: bolt_b + shift_y, z: -15}
+  ear_hole = cut cylinder(d: 4.5, h: 40) at {x: shift_x + ear_r * q + 20 * q, y: shift_y + ear_r * q - 20 * q, z: -20} along [-1, 1, 0]
+}
+
+part jaw print: -y material PETG color "#3a7bd5" {
+  prof = polygon([xl - 5, -5], [jbolt_x + 9, -5], [jbolt_x + 9, 0], [xl, 0], [xl, lip], [xl + 1.7, lip + 1.7], [xl + 1.7, lip + 2.4], [xl - 5, lip + 2.4], h: 36) at {x: -jaw_open, y: jaw_y + 18, z: 0} along -y
+  jslot = cut box(x: 9.5, y: 4.5, z: 20) at {x: jbolt_x - 1.5 + 0 - jaw_open + 3, y: jaw_y, z: -10}
+}
+
+for i, p in [[bolt_a + shift_x, 0, 0], [0, bolt_b + shift_y, 90], [jbolt_x, jaw_y, 0]] {
+  part bolt[i] reference color "#c8ccd0" { body = std.hex_head_screw("M4", l: 16) at {x: p[1], y: p[2], z: head_z} spin p[3] }
+  part wash[i] reference color "#c8ccd0" { body = std.washer("M4") at {x: p[1], y: p[2], z: -5.8} }
+  part wing[i] reference color "#c8ccd0" { body = std.wing_nut("M4") at {x: p[1], y: p[2], z: -5.8} along -z }
+}
+
+part clamp_bolt reference color "#c8ccd0" { body = std.hex_head_screw("M4", l: 25) at {x: shift_x + ear_r * q + 9.3 * q, y: shift_y + ear_r * q - 9.3 * q, z: -20} along [1, -1, 0] }
+part clamp_wing reference color "#c8ccd0" { body = std.wing_nut("M4") at {x: shift_x + ear_r * q - 7.4 * q, y: shift_y + ear_r * q + 7.4 * q, z: -20} along [-1, 1, 0] }
+
+// A finger pressing the far end of the screen, 10 N, with the phone's weight
+loadcase tap {
+  fixed tray.slot_a, tray.slot_b
+  load 12 N on tray.stops.top
+}
+// Tightening the eyepiece clamp by hand
+loadcase clamp {
+  fixed collar.fslot_a, collar.fslot_b
+  load 40 N on collar.ears.side(+y)
+  load 40 N on collar.ears.side(-y)
+}
+
+hardware M4x16 hex head screw x3 "two for centring, one for the jaw"
+hardware M4x25 hex head screw x1 "eyepiece clamp"
+hardware M4 washer x5
+hardware M4 wing nut x4
+
+check single_solid(tray)
+check single_solid(collar)
+check single_solid(jaw)
+check min_wall(tray) >= 1.6
+check min_wall(collar) >= 1.6
+check min_wall(jaw) >= 1.6
+check fits_bed(tray, bed: size(220, 220, 250))
+check safety_factor(tray, case: tap) >= 2
+check deflection(tray, case: tap) <= 3 mm
+check safety_factor(collar, case: clamp) >= 2
+check deflection(collar, case: clamp) >= 0.5 mm   // must flex enough to grip
+accept W0755 tray "the jaw foot and collar flange lie flat under the tray; a sideways flare does not bind them"

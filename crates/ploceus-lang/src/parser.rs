@@ -7,11 +7,11 @@ use crate::lexer::{SAME_LINE, Tok, Token, lex};
 
 /// Words that start a clause after a feature's shape.
 pub const CLAUSE_WORDS: &[&str] = &["on", "in", "at", "through", "up_to", "tilt", "spin", "toward", "along", "repeat", "mirror", "draft", "align", "to", "joint", "nut", "hinge", "slide", "range", "with", "follows", "ratio", "continuity", "wrap", "between"];
-const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "gravity", "loadcase", "heat", "ambient", "fan"];
+const ITEM_WORDS: &[&str] = &["design", "use", "include", "param", "let", "part", "component", "catalog", "sketch", "assembly", "check", "require", "hardware", "accept", "printer", "variant", "load", "pressure", "torque", "fixed", "rests", "gravity", "loadcase", "heat", "ambient", "fan", "mounted"];
 /// The fields of a `catalog` besides its table.
 pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth", "fit", "hex", "cutout", "corner", "sits", "look", "usual", "example", "note"];
 /// Words after a load line's value: where it acts and which way.
-const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in"];
+const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in", "within"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["joint"];
 /// Words that start a clause only in an `assembly` line: the joints beyond hinge and slide
@@ -27,7 +27,7 @@ pub fn parse(src: &str) -> (File, Vec<Diag>) {
 /// Parse a file whose text starts at `base` in a design's spans (a file it uses or includes):
 /// every span is offset by `base`, so spans from different files never collide.
 pub fn parse_at(src: &str, base: u32) -> (File, Vec<Diag>) {
-    let tokens = match lex(src) {
+    let tokens = match lex(src).and_then(crate::repeat::expand) {
         Ok(mut t) => {
             if base > 0 {
                 for tok in &mut t {
@@ -41,10 +41,145 @@ pub fn parse_at(src: &str, base: u32) -> (File, Vec<Diag>) {
             return (File { items: vec![] }, vec![d]);
         }
     };
-    let mut p = Parser { src: src.to_string(), base, t: tokens, pos: 0, depth: 0, stmt_indent: 0, diags: vec![], in_assembly: false, part_name: String::new(), accepts: vec![] };
+    let mut p = Parser { src: src.to_string(), base, t: tokens, pos: 0, depth: 0, stmt_indent: 0, lets: vec![], diags: vec![], in_assembly: false, part_name: String::new(), accepts: vec![] };
     let mut items = p.file();
     items.append(&mut p.accepts);
-    (File { items }, p.diags)
+    (File { items: values_first(items) }, p.diags)
+}
+
+/// A `let` that is used before it is written is moved up to where it is needed, when all it is
+/// made of is params and other `let`s: values have no order of their own.
+fn values_first(items: Vec<Item>) -> Vec<Item> {
+    use std::collections::HashMap;
+    let named = |it: &Item| match it {
+        Item::Let { name, .. } => Some(name.name.clone()),
+        Item::Param(p) => Some(p.name.name.clone()),
+        _ => None,
+    };
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for (k, it) in items.iter().enumerate() {
+        if let Some(n) = named(it) {
+            at.entry(n).or_insert(k);
+        }
+    }
+    let uses: Vec<Vec<String>> = items
+        .iter()
+        .map(|it| {
+            let mut out = Vec::new();
+            match it {
+                Item::Let { value, .. } => names(value, &mut out),
+                Item::Param(p) => {
+                    names(&p.value, &mut out);
+                    p.range.iter().for_each(|(a, b)| {
+                        names(a, &mut out);
+                        names(b, &mut out);
+                    });
+                }
+                _ => {}
+            }
+            out
+        })
+        .collect();
+    let other: std::collections::HashSet<&str> = items.iter().filter_map(|it| if let Item::Part(p) = it { Some(p.name.name.as_str()) } else { None }).collect();
+    // Item `k` and what it needs, in order; false when it goes round in a circle or needs a part.
+    fn bring(k: usize, at: &HashMap<String, usize>, uses: &[Vec<String>], other: &std::collections::HashSet<&str>, done: &[bool], path: &mut Vec<usize>, out: &mut Vec<usize>) -> bool {
+        if done[k] || out.contains(&k) {
+            return true;
+        }
+        if path.contains(&k) {
+            return false;
+        }
+        path.push(k);
+        let ok = uses[k].iter().all(|n| !other.contains(n.as_str()) && at.get(n).is_none_or(|&j| bring(j, at, uses, other, done, path, out)));
+        path.pop();
+        if ok {
+            out.push(k);
+        }
+        ok
+    }
+    // Before the first part, every value that needs no part; before a value, what it needs.
+    let first_part = items.iter().position(|it| !matches!(it, Item::Design { .. } | Item::Let { .. } | Item::Param(_) | Item::Settings { .. } | Item::Include { .. } | Item::Use { .. })).unwrap_or(items.len());
+    // (What an `include` brings is known only after it.)
+    let brought = items[first_part..].iter().any(|it| matches!(it, Item::Include { .. } | Item::Use { .. }));
+    let mut done = vec![false; items.len()];
+    let mut order: Vec<usize> = Vec::new();
+    for k in 0..items.len() {
+        let mut early: Vec<usize> = Vec::new();
+        if k == first_part && !brought {
+            early.extend((k..items.len()).filter(|&j| matches!(items[j], Item::Let { .. })));
+        }
+        if !done[k] {
+            early.extend(uses[k].iter().filter_map(|n| at.get(n).copied()).filter(|&j| j > k));
+        }
+        for j in early {
+            let mut first = Vec::new();
+            if bring(j, &at, &uses, &other, &done, &mut if k == first_part { Vec::new() } else { vec![k] }, &mut first) {
+                for f in first {
+                    done[f] = true;
+                    order.push(f);
+                }
+            }
+        }
+        if !done[k] {
+            done[k] = true;
+            order.push(k);
+        }
+    }
+    let mut items: Vec<Option<Item>> = items.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|k| items[k].take()).collect()
+}
+
+/// Every name a feature's line reads.
+pub fn feature_uses(f: &Feature) -> Vec<String> {
+    let mut out = Vec::new();
+    let clauses = match &f.op {
+        FeatureOp::Shape { shape, clauses, .. } => {
+            names(shape, &mut out);
+            clauses
+        }
+        FeatureOp::Dress { edges, size, clauses, .. } => {
+            names(edges, &mut out);
+            names(size, &mut out);
+            clauses
+        }
+    };
+    clauses.iter().filter_map(|c| c.value.as_ref()).for_each(|v| names(v, &mut out));
+    out
+}
+
+/// Every name an expression reads.
+fn names(e: &Expr, out: &mut Vec<String>) {
+    match &e.kind {
+        ExprKind::Name(n) => out.push(n.clone()),
+        ExprKind::Field { base, .. } => names(base, out),
+        ExprKind::Call { args, .. } => args.iter().for_each(|a| names(&a.value, out)),
+        ExprKind::Index { base, index } => {
+            names(base, out);
+            names(index, out);
+        }
+        ExprKind::Binary { lhs, rhs, .. } => {
+            names(lhs, out);
+            names(rhs, out);
+        }
+        ExprKind::Neg(x) => names(x, out),
+        ExprKind::Range { lo, hi } => {
+            names(lo, out);
+            names(hi, out);
+        }
+        ExprKind::Record(fs) => fs.iter().for_each(|f| names(&f.1, out)),
+        ExprKind::List(xs) => xs.iter().for_each(|x| names(x, out)),
+        ExprKind::For { var, lo, hi, body } => {
+            names(lo, out);
+            if let Some(h) = hi {
+                names(h, out);
+            }
+            let mut inner = Vec::new();
+            names(body, &mut inner);
+            out.extend(inner.into_iter().filter(|n| *n != var.name));
+        }
+        ExprKind::Words(w) => out.extend(w.iter().cloned()),
+        ExprKind::Num { .. } | ExprKind::Str(_) | ExprKind::Bool(_) => {}
+    }
 }
 
 struct Parser {
@@ -64,6 +199,8 @@ struct Parser {
     part_name: String,
     /// `accept` lines written inside parts: lines of the design, naming the part.
     accepts: Vec<Item>,
+    /// `let` lines written inside parts: values of the design, given before the part.
+    lets: Vec<Item>,
 }
 
 type PResult<T> = Result<T, Diag>;
@@ -234,7 +371,10 @@ impl Parser {
                 break;
             }
             match self.item() {
-                Ok(item) => items.push(item),
+                Ok(item) => {
+                    items.append(&mut self.lets);
+                    items.push(item);
+                }
                 Err(d) => {
                     self.diags.push(d);
                     self.recover();
@@ -303,11 +443,22 @@ impl Parser {
             "accept" => self.accept()?,
             "printer" | "variant" => self.settings()?,
             // `heat`, `ambient` and `fan` are the thermal and airflow lines (ploceus-eval `sim`).
-            "load" | "pressure" | "torque" | "fixed" | "gravity" | "heat" | "ambient" | "fan" => {
+            "load" | "pressure" | "torque" | "fixed" | "rests" | "gravity" | "heat" | "ambient" | "fan" => {
                 let line = self.load_line()?;
                 Item::Loads { case: None, span: line.span, lines: vec![line] }
             }
             "loadcase" => self.load_case()?,
+            // `mounted on wall`: nothing stands on a table.
+            "mounted" => {
+                let kw = self.ident("mounted")?;
+                let on = if matches!(self.peek(), Tok::Ident(w) if w == "on" || w == "to" || w == "under") {
+                    self.bump();
+                    self.ident("what it is mounted on: wall, pole, ceiling, desk …")?
+                } else {
+                    return Err(self.unexpected("`on`").fix("write `mounted on wall` (or `pole`, `ceiling`, `desk`): nothing is then taken to stand on a table"));
+                };
+                Item::Settings { kind: kw, name: Some(on), fields: Vec::new(), span: start.to(self.prev_span()) }
+            }
             other => {
                 let mut d = Diag::error("E0103", format!("`{other}` does not start an item"), start);
                 if let Tok::Sym("=") = self.peek2() {
@@ -386,6 +537,22 @@ impl Parser {
         let start = self.bump().span;
         let name = self.ident("a part name")?;
         let mut modifiers = Vec::new();
+        if let Err(d) = self.modifiers(&name, &mut modifiers) {
+            // A slip in the part's first line: its features are still read, so that one problem
+            // is not followed by one for every line of the part.
+            let open = (self.pos..self.t.len()).take_while(|&k| !matches!(self.t[k].tok, Tok::Newline { .. } | Tok::Eof)).find(|&k| self.t[k].tok == Tok::Sym("{"));
+            let Some(k) = open else { return Err(d) };
+            self.diags.push(d);
+            self.pos = k;
+        }
+        self.part_name = name.name.clone();
+        let features = self.feature_block();
+        self.part_name.clear();
+        Ok(Part { name, modifiers, features: features?, span: start.to(self.prev_span()) })
+    }
+
+    /// What stands between a part's name and its `{`.
+    fn modifiers(&mut self, name: &Ident, modifiers: &mut Vec<(Ident, Option<Ident>)>) -> PResult<()> {
         while !self.is_sym("{") {
             if self.is_sym("=") {
                 let eq = self.bump().span;
@@ -393,9 +560,14 @@ impl Parser {
                     .fix(format!("write `part {} reference {{ body = std.nema17() at … }}`", name.name)));
             }
             let key = self.ident("`{` to start the part's features")?;
-            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "print" | "dropped" | "color" | "colour" | "endless") {
+            // `part lid flipped`: printed upside down.
+            if key.name == "flipped" {
+                modifiers.push((Ident { name: "print".into(), span: key.span }, Some(Ident { name: "+z".into(), span: key.span })));
+                continue;
+            }
+            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "print" | "dropped" | "soft" | "color" | "colour" | "endless") {
                 return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
-                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
+                    .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material PETG`, `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
             }
             let value = if matches!(key.name.as_str(), "color" | "colour") {
                 // `color "#e8823a"`: how the part is drawn (and exported). Parts without one
@@ -423,6 +595,11 @@ impl Parser {
                 }
                 let at = self.span();
                 let sign = if self.eat_sym("-") { "-" } else if self.eat_sym("+") { "+" } else { "" };
+                // `print: tie.bottom`: lying on that flat face of its own.
+                if sign.is_empty() && matches!(self.peek2(), Tok::Sym("." | "(")) {
+                    modifiers.push((key, Some(self.dotted("a flat face of the part")?)));
+                    continue;
+                }
                 let axis = self.ident("a side: +x, -x, +y, -y, +z or -z")?;
                 // `print: flipped`: upside down, its top on the bed.
                 if sign.is_empty() && axis.name == "flipped" {
@@ -435,7 +612,7 @@ impl Parser {
                     continue;
                 }
                 if sign.is_empty() || !matches!(axis.name.as_str(), "x" | "y" | "z") {
-                    return Err(Diag::error("E0108", format!("`print: {sign}{}` is not a side", axis.name), at.to(axis.span)).fix("`print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), or `auto` (picked for support, strength and bed contact)"));
+                    return Err(Diag::error("E0108", format!("`print: {sign}{}` is not a side", axis.name), at.to(axis.span)).fix("`print: -y` (the -y side on the bed): one of +x, -x, +y, -y, +z, -z, `flipped` (upside down), a flat face of the part (`print: body.side(+x)`), or `auto` (picked for support, strength and bed contact)"));
                 }
                 Some(Ident { name: format!("{sign}{}", axis.name), span: at.to(axis.span) })
             } else if self.eat_sym(":") || key.name == "material" {
@@ -445,10 +622,7 @@ impl Parser {
             };
             modifiers.push((key, value));
         }
-        self.part_name = name.name.clone();
-        let features = self.feature_block();
-        self.part_name.clear();
-        Ok(Part { name, modifiers, features: features?, span: start.to(self.prev_span()) })
+        Ok(())
     }
 
     /// `sketch name { [name =] expr … }`: one definition or constraint per line.
@@ -665,6 +839,17 @@ impl Parser {
                 }
                 continue;
             }
+            // `let wall = 3` in a part: a value of the design, like one written above it.
+            if !self.part_name.is_empty() && self.is_word("let") && matches!(self.peek2(), Tok::Ident(_)) {
+                match self.item() {
+                    Ok(it) => self.lets.push(it),
+                    Err(d) => {
+                        self.diags.push(d);
+                        self.recover();
+                    }
+                }
+                continue;
+            }
             match self.feature() {
                 Ok(f) => features.push(f),
                 Err(d) => {
@@ -707,7 +892,16 @@ impl Parser {
         let op = match self.peek().clone() {
             Tok::Ident(w) if w == "fillet" || w == "chamfer" => {
                 let kind = self.ident("fillet or chamfer")?;
-                let edges = self.postfix()?;
+                let mut edges = self.postfix()?;
+                // `fillet a.edges, b.edges 2` is `fillet [a.edges, b.edges] 2`.
+                if self.is_sym(",") {
+                    let mut items = vec![edges];
+                    while self.eat_sym(",") {
+                        items.push(self.postfix()?);
+                    }
+                    let span = items[0].span.to(items[items.len() - 1].span);
+                    edges = Expr { kind: ExprKind::List(items), span };
+                }
                 let mut size = self.additive()?;
                 // `2..5`: a size that varies along the edges.
                 if self.eat_sym("..") {
@@ -846,6 +1040,8 @@ impl Parser {
                 const SIZES: &[&str] = &["depth", "h", "height", "d", "r", "w", "t", "thickness", "width", "length"];
                 d = if w == "around" {
                     d.fix("copies turned about an axis are written `repeat 6 around z` (6 in all, about the part's z axis); on a round face, `on hub.side at around(6)`")
+                } else if matches!(w.as_str(), "rotate" | "rotated" | "rotation" | "angle" | "turn" | "turned") {
+                    d.fix("turned about the way it faces it is `spin 90`; leaned over it is `tilt 20 toward +x`")
                 } else if SIZES.contains(&w.as_str()) {
                     d.fix(format!("sizes go inside the shape's parentheses: `cut box(20, 10, {w}: 5) on …`, `hole(d: 3, depth: 6)`"))
                 } else { match suggest(&w, CLAUSE_WORDS.iter().copied()) {
@@ -988,6 +1184,35 @@ impl Parser {
         Ok(Item::Include { path, args, name, clauses, span: start.to(self.prev_span()) })
     }
 
+    /// `tie.bottom`, `body.side(-z)`, `holes[2]`: a name as warnings and faces are written.
+    fn dotted(&mut self, what: &str) -> PResult<Ident> {
+        let first = self.ident(what)?;
+        let mut name = first.name;
+        let mut span = first.span;
+        loop {
+            if self.is_sym(".") {
+                self.bump();
+                let next = self.ident("a name after `.`")?;
+                name = format!("{name}.{}", next.name);
+                span = span.to(next.span);
+            } else if self.is_sym("(") || self.is_sym("[") {
+                // A face or an index, as the warning writes it: `side(-z)`, `holes[2]`.
+                let close = if self.is_sym("(") { ")" } else { "]" };
+                name.push_str(&describe_bare(&self.bump().tok));
+                self.depth += 1;
+                while !self.is_sym(close) && !matches!(self.peek(), Tok::Eof | Tok::Str(_)) {
+                    name.push_str(&describe_bare(&self.bump().tok));
+                }
+                self.depth -= 1;
+                span = span.to(self.expect_sym(close, "to close it")?);
+                name.push_str(close);
+            } else {
+                break;
+            }
+        }
+        Ok(Ident { name, span })
+    }
+
     /// `printer { nozzle: 0.4 mm, layer: 0.2 mm }` or `variant small { width: 40 }`: `key: value`
     /// pairs, separated by commas or line breaks.
     fn settings(&mut self) -> PResult<Item> {
@@ -1072,10 +1297,10 @@ impl Parser {
         let kind = self.ident("load, pressure, torque, fixed or gravity")?;
         let mut clauses = Vec::new();
         let value = match kind.name.as_str() {
-            "fixed" => {
+            "fixed" | "rests" => {
                 let at = self.span();
                 if self.at_line_end() {
-                    return Err(Diag::error("E0110", "`fixed` needs the faces that are held", at).fix("e.g. `fixed wall.back` or `fixed base.bottom, base.side(-x)`"));
+                    return Err(Diag::error("E0110", format!("`{}` needs the faces that are held", kind.name), at).fix("e.g. `fixed hook.screws` (screwed or glued there) and `rests hook.back` (lies against the wall there: it pushes back, never pulls)"));
                 }
                 let first = self.additive()?;
                 let mut items = vec![first];
@@ -1105,7 +1330,17 @@ impl Parser {
                     };
                     return Err(self.unexpected("how much").fix(format!("e.g. `{ex}`")));
                 }
-                Some(self.additive()?)
+                let v = self.additive()?;
+                // `heat pi_watts W in pi`: a number from a param, with its unit after it.
+                Some(match self.peek().clone() {
+                    Tok::Ident(w) if !LOAD_WORDS.contains(&w.as_str()) && crate::units::is_unit(&w) => {
+                        let at = self.bump().span;
+                        let one = Expr { kind: ExprKind::Num { value: 1.0, unit: Some(w) }, span: at };
+                        let span = v.span.to(at);
+                        Expr { kind: ExprKind::Binary { op: BinOp::Mul, lhs: Box::new(v), rhs: Box::new(one) }, span }
+                    }
+                    _ => v,
+                })
             }
         };
         while let Tok::Ident(w) = self.peek().clone() {
@@ -1121,6 +1356,21 @@ impl Parser {
             self.eat_sym(":");
             if self.at_line_end() {
                 return Err(self.unexpected(&format!("a value after `{}`", kw.name)));
+            }
+            // `within x -90..-30, z 0..20`: the stretch of the faces it is about.
+            if kw.name == "within" && matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "x" | "y" | "z")) {
+                let start = self.span();
+                let mut sides = Vec::new();
+                loop {
+                    let axis = self.ident("x, y or z")?;
+                    self.eat_sym(":");
+                    sides.push((axis, self.expr()?));
+                    if !self.eat_sym(",") {
+                        break;
+                    }
+                }
+                clauses.push(Clause { kw, value: Some(Expr { kind: ExprKind::Record(sides), span: start.to(self.prev_span()) }) });
+                continue;
             }
             let value = self.additive()?;
             clauses.push(Clause { kw, value: Some(value) });
@@ -1151,7 +1401,7 @@ impl Parser {
                 _ => {}
             }
             let r = (|| {
-                if !matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "load" | "pressure" | "torque" | "fixed" | "gravity" | "heat" | "ambient" | "fan")) {
+                if !matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "load" | "pressure" | "torque" | "fixed" | "rests" | "gravity" | "heat" | "ambient" | "fan")) {
                     let found = describe(self.peek());
                     let span = self.span();
                     return Err(Diag::error("E0110", format!("a load case holds load lines, found {found}"), span).fix("each line is one of: load, pressure, torque, fixed, gravity, heat, ambient, fan"));
@@ -1200,31 +1450,7 @@ impl Parser {
             self.bump();
         }
         let path = if let Tok::Ident(_) = self.peek() {
-            let first = self.ident("a part or part.feature")?;
-            let mut name = first.name;
-            let mut span = first.span;
-            loop {
-                if self.is_sym(".") {
-                    self.bump();
-                    let next = self.ident("a name after `.`")?;
-                    name = format!("{name}.{}", next.name);
-                    span = span.to(next.span);
-                } else if self.is_sym("(") || self.is_sym("[") {
-                    // A face or an index, as the warning writes it: `side(-z)`, `holes[2]`.
-                    let close = if self.is_sym("(") { ")" } else { "]" };
-                    name.push_str(&describe_bare(&self.bump().tok));
-                    self.depth += 1;
-                    while !self.is_sym(close) && !matches!(self.peek(), Tok::Eof | Tok::Str(_)) {
-                        name.push_str(&describe_bare(&self.bump().tok));
-                    }
-                    self.depth -= 1;
-                    span = span.to(self.expect_sym(close, "to close it")?);
-                    name.push_str(close);
-                } else {
-                    break;
-                }
-            }
-            Some(Ident { name, span })
+            Some(self.dotted("a part or part.feature")?)
         } else {
             None
         };
@@ -1344,8 +1570,22 @@ impl Parser {
                 e = Expr { kind: ExprKind::Field { base: Box::new(e), field }, span };
             } else if self.is_sym("(") && self.t[self.pos].span.start == self.prev_span().end {
                 // A call only when `(` touches the callee: `f(x)` not `f (x)`.
-                let args = self.args()?;
+                let mut args = self.args()?;
                 let span = e.span.to(self.prev_span());
+                let own = |a: &Arg| a.name.is_none();
+                if args.iter().any(|a| own(a) && matches!(a.value.kind, ExprKind::For { .. })) {
+                    let (items, rest): (Vec<_>, Vec<_>) = args.into_iter().partition(own);
+                    let list = Expr { kind: ExprKind::List(items.into_iter().map(|a| a.value).collect()), span };
+                    args = vec![Arg { name: None, value: list }];
+                    args.extend(rest);
+                }
+                // `revolve([0, 0], [10, 0], [10, 20], …)`: the outline's points, without `polygon`.
+                if matches!(&e.kind, ExprKind::Name(n) if n == "revolve") && args.iter().find(|a| own(a)).is_some_and(|a| matches!(a.value.kind, ExprKind::List(_))) {
+                    let (points, rest): (Vec<_>, Vec<_>) = args.into_iter().partition(own);
+                    let polygon = Expr { kind: ExprKind::Name("polygon".into()), span: e.span };
+                    args = vec![Arg { name: None, value: Expr { kind: ExprKind::Call { callee: Box::new(polygon), args: points }, span } }];
+                    args.extend(rest);
+                }
                 e = Expr { kind: ExprKind::Call { callee: Box::new(e), args }, span };
             } else if self.is_sym("[") && self.t[self.pos].span.start == self.prev_span().end {
                 self.bump();
@@ -1373,7 +1613,9 @@ impl Parser {
             } else {
                 None
             };
-            let value = self.arg_value()?;
+            // `polygon([0, 0], for i in 1..5: [i, 2], h: 4)`: an item of the points it is among.
+            let each = name.is_none() && matches!(self.peek(), Tok::Ident(w) if w == "for") && matches!(self.peek2(), Tok::Ident(_));
+            let value = if each { self.for_item()? } else { self.arg_value()? };
             args.push(Arg { name, value });
             // `load: 5 kg at hook.tip`: where a load acts, read as its own `at:` argument.
             if matches!(self.peek(), Tok::Ident(w) if w == "at") && !matches!(self.peek2(), Tok::Sym(":")) {
@@ -1426,21 +1668,31 @@ impl Parser {
 
     /// `for i in 0..8: [i * 5, 0]`, an item of a list.
     fn for_item(&mut self) -> PResult<Expr> {
-        const FORM: &str = "write it like `[for i in 0..8: [i * 5, 0]]`: i is 0, 1, … 8, both ends included";
+        const FORM: &str = "write it like `[for i in 0..8: [i * 5, 0]]` (i is 0, 1, … 8, both ends included), or `[for p in pts: [p[1], 5]]` for each item of a list";
         let start = self.bump().span;
+        self.for_names(start, FORM)
+    }
+
+    /// `i in 0..8: …` or, one inside the other, `i in 0..8, j in 0..3: …`.
+    fn for_names(&mut self, start: Span, form: &str) -> PResult<Expr> {
         let var = self.ident("a name for the number, like i")?;
         if !self.is_word("in") {
-            return Err(self.unexpected("`in` after the name").fix(FORM));
+            return Err(self.unexpected("`in` after the name").fix(form));
         }
         self.bump();
         let range = self.expr()?;
-        let ExprKind::Range { lo, hi } = range.kind else {
-            return Err(Diag::error("E0104", "`for` needs a range written lo..hi", range.span).fix(FORM));
+        let (lo, hi) = match range.kind {
+            ExprKind::Range { lo, hi } => (lo, Some(hi)),
+            _ => (Box::new(range), None),
         };
-        if !self.eat_sym(":") {
-            return Err(self.unexpected("`:` after the range").fix(FORM));
-        }
-        let body = self.list_item()?;
+        let body = if self.is_sym(",") && matches!(self.peek2(), Tok::Ident(_)) {
+            self.bump();
+            self.for_names(start, form)?
+        } else if self.eat_sym(":") {
+            self.list_item()?
+        } else {
+            return Err(self.unexpected("`:` after the range").fix(form));
+        };
         Ok(Expr { span: start.to(body.span), kind: ExprKind::For { var, lo, hi, body: Box::new(body) } })
     }
 
@@ -1483,6 +1735,9 @@ impl Parser {
                     }
                 }
                 self.depth -= 1;
+                if self.is_sym(":") && matches!(items.last(), Some(Expr { kind: ExprKind::Name(_), .. })) {
+                    return Err(self.unexpected("`]` to close the list").fix("a point with a name goes straight in the shape's brackets, not in a list: `polygon([0, 0], right: [19, 0], [19, 4], h: 5)`"));
+                }
                 self.expect_sym("]", "to close the list")?;
                 Ok(Expr { kind: ExprKind::List(items), span: span.to(self.prev_span()) })
             }

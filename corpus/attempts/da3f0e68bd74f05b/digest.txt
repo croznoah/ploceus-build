@@ -1,0 +1,64 @@
+camera_plate: Arca-Swiss style quick release plate, 38 mm dovetail, 1/4-20 camera screw recessed underneath
+built in 13 ms, 2 parts, 2 errors, 1 warning; 5 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0641 plate_body.body.side(right), E0641 plate_body.body.side(left), W0640 main (each with its fix under `problems` at the end)
+
+part camera (reference): 110 x 60 x 30 mm (x -55..55, y -30..30, z 10..40), 197,851 mm³, 8 faces
+  base    box 110x60x30 at …                 +198,000 mm³  [x -55..55, y -30..30, z 10..40]
+  thread  hole d5.2 on base.bottom at …        −148.7 mm³  [x -2.6..2.6, y -2.6..2.6, z 10..17]
+
+part plate_body (PETG): 38 x 50 x 10 mm (x -19..19, y -25..25, z 0..10), 15,385.2 mm³, 15 faces, keeps 1.3 ml of water standing after a rinse (10 mm deep), 1 hole or loop through
+  body    polygon 10 points h50 at … along -y                +16,654.5 mm³  [x -19..19, y -25..25, z 0..10]
+  recess  cylinder d16 h5.5 on body.side(under) (facing -z) at …      −1,105.8 mm³  [x -8..8, y -8..8, z 0..5.5]
+  screw   hole d6.8 on recess.floor (facing -z) through         −163.4 mm³  [x -3.4..3.4, y -3.4..3.4, z 5.5..10]
+
+checks
+  skip  safety_factor(plate_body) >= 2  (nothing holds `plate_body` where it is loaded: add the faces it is held by, `fixed plate_body.<feature>.<face>`)  [C0303]
+  pass  single_solid(plate_body)  [C0101]
+  pass  min_wall(plate_body) >= 1.6  (min_wall(plate_body) is 4.5 mm, between `body.side(6)` and `recess.floor` near (6.4, -0.4, 7.8))  [C0201]
+  pass  width(plate_body) == 38  (width(plate_body) is 38 mm)  [C0204]
+  pass  depth(plate_body) == 50  (depth(plate_body) is 50 mm)  [C0205]
+  pass  printable(plate_body)  (`plate_body` on its +z side needs no support)  [C0108]
+note[N0201] hardware: 1x 1/4-20x0.375in inch button head screw at `plate_body.screw`: 9.525 mm long from under the head; thread 5 mm into `camera`
+note[N0202] bill of materials: make plate_body (19.5 g PETG, 15.4 cm³); buy 1/4-20x0.375in inch button head screw (camera screw); not made here (reference) camera
+note[N0110] gaps between parts: `camera` touches `plate_body` over x -15.5..15.5, y -25..25, z 10
+note[N0604] print: `plate_body` lies on its +z side (`print: +z`): 38 x 50 x 10 mm, 1514.2 mm² on the bed; needs no support
+note[N0602] material: `plate_body` PETG 19.5 g solid, about 7.9 g printed, 2.58 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 120 N toward +z
+    force 120 N over plate_body.recess.floor (164.7 mm², 1 face) toward +z on `plate_body`
+
+problems
+error[E0641] `plate_body.body.side(right)`: `plate_body.body` has no face `side(right)` left in the finished part (a later feature removed it) (`plate_body.body.side(right)` faces +z tilted 45° toward +x)
+  --> design.weave:28:7
+   |  fixed plate_body.body.side(right)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: plate_body.body.bottom, plate_body.body.side(1), plate_body.body.side(10), plate_body.body.side(2), plate_body.body.side(3), plate_body.body.side(4), plate_body.body.side(5), plate_body.body.side(6), plate_body.body.side(7), plate_body.body.side(8), plate_body.body.side(9), plate_body.body.top
+error[E0641] `plate_body.body.side(left)`: `plate_body.body` has no face `side(left)` left in the finished part (a later feature removed it) (`plate_body.body.side(left)` faces +z tilted 45° toward -x)
+  --> design.weave:29:7
+   |  fixed plate_body.body.side(left)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: plate_body.body.bottom, plate_body.body.side(1), plate_body.body.side(10), plate_body.body.side(2), plate_body.body.side(3), plate_body.body.side(4), plate_body.body.side(5), plate_body.body.side(6), plate_body.body.side(7), plate_body.body.side(8), plate_body.body.side(9), plate_body.body.top
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:28:1
+   |  fixed plate_body.body.side(right)
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: add the faces it is held by: `fixed plate_body.<feature>.<face>` (where it is screwed, clamped or stands)
+end: 2 errors, 1 warning; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] plate_body.body.side(right); fix: its faces are: plate_body.body.bottom, plate_body.body.side(1), plate_body.body.side(10), plate_body.body.side(2), plate_body.body.side(3), plate_body.body.side…; all of them, with fixes, under `problems` above
+camera_plate: Arca-Swiss style quick release plate, 38 mm dovetail, 1/4-20 camera screw recessed underneath
+built in 14 ms, 2 parts, 2 errors, 1 warning; 5 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0641] `plate_body.body.side(right)`: `plate_body.body` has no face `side(right)` left in the finished part (a later feature removed it) (`plate_body.body.side(right)` faces +z tilted 45° toward +x)
+  --> design.weave:28:7
+   |  fixed plate_body.body.side(right)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: plate_body.body.bottom, plate_body.body.side(1), plate_body.body.side(10), plate_body.body.side(2), plate_body.body.side(3), plate_body.body.side(4), plate_body.body.side(5), plate_body.body.side(6), plate_body.body.side(7), plate_body.body.side(8), plate_body.body.side(9), plate_body.body.top
+error[E0641] `plate_body.body.side(left)`: `plate_body.body` has no face `side(left)` left in the finished part (a later feature removed it) (`plate_body.body.side(left)` faces +z tilted 45° toward -x)
+  --> design.weave:29:7
+   |  fixed plate_body.body.side(left)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: plate_body.body.bottom, plate_body.body.side(1), plate_body.body.side(10), plate_body.body.side(2), plate_body.body.side(3), plate_body.body.side(4), plate_body.body.side(5), plate_body.body.side(6), plate_body.body.side(7), plate_body.body.side(8), plate_body.body.side(9), plate_body.body.top
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+wrote out.png (2 views, drawn on the CPU in 29 ms)
+wrote sec.png (1 view, drawn on the CPU in 96 ms)

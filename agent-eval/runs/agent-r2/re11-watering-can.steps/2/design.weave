@@ -1,0 +1,33 @@
+design watering_can "houseplant watering can, 800 ml with room below the rim"
+param wall = 2.4 in 2..3            // body wall
+param height = 138 in 138..155      // rim height
+param belly = 102 in 98..104        // widest diameter
+param mouth = 80 in 78..84          // filling opening, outside diameter
+param grip = 19 in 15..22           // handle width
+param bore = 6 in 6..8               // spout opening
+param reach = 150 in 145..152       // spout tip, from the middle of the can
+let tip_z = height + 20             // spout tip well above the rim: a full can cannot run out of it standing
+let floor_t = 3
+let R = belly / 2
+let M = mouth / 2
+let back = R + 37                   // handle centre line: about 30 mm of finger room
+
+part can material PETG print: -z color "#5f8f7b" {
+  body = revolve(polygon([0, 0], [R - 6, 0], spline([R - 1, 12], [R, 40], [R - 4, 90]), [M, height], [0, height])) at {x: 0, y: 0, z: 0}
+  spout = add loft(circle(d: 22), circle(d: 17), circle(d: bore + 7.4), circle(d: bore + 4.6), at: [[36, 0, 18], [62, 0, 52], [reach - 48, 0, tip_z - 56], [reach, 0, tip_z]]) at {x: 0, y: 0, z: 0}
+  handle = add sweep(ellipse(grip, 13), along: path([-(R - 12), 0, 8], [-back, 0, 58], [-back, 0, height - 11 - back + M - 6], [-(M - 6), 0, height - 10], r: 15)) at {x: 0, y: 0, z: 0}
+  cavity = cut revolve(polygon([0, floor_t], [R - 6 - wall, floor_t], spline([R - 1 - wall, 14], [R - wall, 40], [R - 4 - wall, 90]), [M - wall, height], [0, height])) at {x: 0, y: 0, z: 0}
+  channel = cut loft(circle(d: 16.5), circle(d: 12), circle(d: bore + 2.8), circle(d: bore), at: [[36, 0, 18], [62, 0, 52], [reach - 48, 0, tip_z - 56], [reach, 0, tip_z]]) at {x: 0, y: 0, z: 0}
+  roots = fillet edges(handle, body), edges(spout, body) 3
+  rim = fillet edges(body.top, cavity), edges(body.top, body) 0.9
+}
+fixed can.body.bottom
+load 25 N at {x: -(back - 6.5), y: 0, z: 64.5} on can toward +z     // full can, 1.1 kg, lifted with a jerk
+loadcase knock { load 10 N on can.spout.top toward -z }   // spout tip bumped or leaned on
+accept W0751 can "only the small root fillet under the handle arches over; it bridges without support"
+check safety_factor(can) >= 2
+check single_solid(can)
+check min_wall(can) >= 1.6
+check water_held(can) >= 800 ml
+check top(can.spout) >= height + 15
+check fits_bed(can, bed: size(220, 220, 250))

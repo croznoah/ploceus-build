@@ -1,0 +1,159 @@
+case touch gave no result (4.1 s)
+tablet_mount: Worktop clamp mount with friction tilt for an iPad 10.9
+built in 8888 ms, 7 parts, 2 errors, 9 warnings; 1 of 12 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0321 tablet.body, E0323 pad.seat, W0521 frame.screw, W0751 frame, W0755 frame, W0753 holder and 5 more (each with its fix under `problems` at the end)
+
+part worktop (reference): 420 x 300 x 25 mm (x -210..210, y 0..300, z -25..0), 3,150,000 mm³, 6 faces
+  slab  box 420x300x25 at …    +3,150,000 mm³  [x -210..210, y 0..300, z -25..0]
+
+part tablet (reference): nothing built
+  body  rounded_box(x: tab_w, y: tab_t, z: tab_h, r: 2)  FAILED (see problems)
+
+part frame (PETG): 40 x 101 x 205 mm (x -20..20, y -19..82, z -66..139), 262,750 mm³, 33 faces, 2 holes or loops through
+  (5 more features built; --detail frame lists them)
+
+part holder (PETG): 196 x 64.8 x 155.75 mm (x -98..98, y 1.2..66, z 29.25..185), 188,510 mm³, 55 faces, 6 holes or loops through
+  (12 more features built; --detail holder lists them)
+
+part tilt_knob (PETG): 17 x 34.829 x 36 mm (x 30.6..47.6, y 34.585..69.415, z 107..143), 14,069.4 mm³, 40 faces, 1 hole or loop through
+  (5 features built; --detail tilt_knob lists them)
+
+part clamp_knob (PETG): 40.615 x 42 x 18 mm (x -20.307..20.307, y 3..45, z -94..-76), 19,815.8 mm³, 29 faces, 1 hole or loop through
+  (5 more features built; --detail clamp_knob lists them)
+
+part pad (PETG): 34 x 34 x 8 mm (x -17..17, y 7..41, z -33..-25), 7,058.1 mm³, 4 faces
+  seat  hole(d: 8.2, depth: 5, flat: true)  FAILED (see problems)
+  (2 more features built; --detail pad lists them)
+
+checks
+  FAIL  safety_factor(frame) >= 2  (safety_factor(frame) is 1.38 (against PETG yield 38.6 MPa in the peak's direction; peak 27.9 MPa at (-19.5, -0.2, 0)) in case clamp [FEA: 15,829 quadratic tets, 1638 ms; it is not a clean beam, plate or pressure vessel (material reaches 66 mm behind the held face: it is held part way along, not at an end)]; assumes solid plastic (100% infill): sparse infill is weaker than this; fix: make `frame` about 1.21× deeper in the direction it bends near (-19.5, -0.2, 0) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  safety_factor(holder) >= 2  (safety_factor(holder) is 13.5 by hand formulas, in case touch (the section through (30.8, 14.4, 98.8) (16.8 x 156 mm, 877 mm²) carries all the load past it to the supports: 1.15 MPa at (30.8, 1.2, 42.3) by beam bending, so its peak stress is at least that … [more: --detail all]
+  pass  deflection(frame, case: push) <= 2 mm  (deflection(frame, case: push) is 0.134 mm at (0, 52, 139) in case push [FEA: 15,829 quadratic tets, 1601 ms; it is not a clean beam, plate or pressure vessel (`torque 2.7 N*m on frame.head around -x` twists it (a torque): the beam models here bend, … [more: --detail all]
+  skip  deflection(holder, case: touch) <= 3 mm  (it is not a clean beam, plate or pressure vessel (it is held by `holder.pivot`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA of `holder` did not finish within its budget (5 s: meshing failed: ran out of time recovering the surface in the volume mesh (6 surface triangles still missing from the volume mesh, the first near (96.0, 18.0, 183.5))): the mesher was still fitting the facets of `holder.top_r.face`; check it without `fine: true` first, or round that edge with a larger radius)  [C0301]
+  pass  single_solid(frame)  [C0101]
+  pass  single_solid(holder)  [C0101]
+  pass  min_wall(holder) >= 1.6  (min_wall(holder) is 4 mm, between `ledge.side(-y)` and `lip.side(+y)` near (-68.3, 3.2, 37.9))  [C0201]
+  pass  min_wall(frame) >= 1.6  (min_wall(frame) is 9 mm, between `body.side(1)` and `trap.floor` near (3.3, 28.4, -61.5))  [C0201]
+  pass  fits_bed(holder)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  fits_bed(frame)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  gap(holder, worktop) >= 15  (gap(holder, worktop) is 29.25 mm)  [C0202]
+  skip  visible(tablet.body.side(-y)) >= 90  (give the faces to see: a feature (`visible(phone.screen)`) or a face (`visible(phone.body.side(-y))`))  [C0209]
+note[N0300] motion: `holder` hinge about -x through (0, 52, 125), 0..75°: moves freely, hits nothing; nothing stops it at 75°: it swings on past it, so it … [more: --detail N0300]
+note[N0300] motion: `clamp_knob` slide along -z, 0..15 mm: moves freely, hits nothing; stopped at 0 mm (`clamp_knob` meets `worktop`) and 15 mm (`clamp_knob` meets `frame`)
+note[N0305] stability: `frame` tips over if tilted 3 deg, over the edge of its footprint near x 0, y 39. A bump or a reach knocks it over: widen or lengthen the base on that side, or keep the weight lower
+note[N0200] screws: M6 through `frame.pivot` x1 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M8 through `frame.screw` x1 first bite into `pad` 34 mm below the hole's face (through 17 mm of `frame`, then a 17 mm gap); `clamp_knob` sits over 1 of 1 (8.95 mm out), so drive them before it goes on
+note[N0200] screws: M6 through `holder.pivot` x1 go into nothing in the design (as screws into a wall should); driven through `frame.pivot`
+note[N0200] screws: M6 through `tilt_knob.bore` x1 go into nothing in the design (as screws into a wall should); driven through `holder.pivot`
+note[N0200] screws: M8 through `clamp_knob.bore` x1 go into nothing in the design (as screws into a wall should); `frame` sits over 1 of 1 (9.95 mm out), so drive them before it goes on
+note[N0102] stands on the table (z -94) on: `clamp_knob.body` within x -20.3..20.3, y 3..45; `clamp_knob.grip` (6 copies) within x -20.3..20.3, y 3.7..44.3; `clamp_knob.head` within x -7.7..7.7, y 17.4..30.7
+note[N0201] hardware: M6x70 hex head screw screws into captive nuts in `tilt_knob.trap`: the nut's middle is 191.6 mm below the hole's face and the screw ends 119 mm before it reaches the nut
+note[N0201] hardware: 1x M6x70 hex head screw at `holder.pivot`: 70 mm long from under the head; too short to pass through the captive nuts in `tilt_knob.trap` (W0685)
+note[N0201] hardware: 1x M6 hex nut at `tilt_knob.trap`: pocket opens +x; screw `frame.pivot` enters from the opposite side (pulls nut into seat); screw … [more: --detail N0201]
+note[N0201] hardware: 1x M8x60 hex head screw at `clamp_knob.bore`: 60 mm long from under the head; bites into nothing in the design, its tip 48 mm out past the far side of the 12 mm stack it passes through
+note[N0201] hardware: 1x M8 hex nut at `frame.trap`: pocket opens +z; screw `frame.screw` enters from the opposite side (pulls nut into seat); screw `clamp_knob.bore` enters from the same (+z) side
+note[N0201] hardware: 1x M8 hex nut at `clamp_knob.lock`: pocket opens +z; screw `frame.screw` enters from the opposite side (pulls nut into seat); screw `clamp_knob.bore` enters from the same (+z) side
+note[N0202] bill of materials: make frame (333.7 g PETG, 262.7 cm³), holder (239.4 g PETG, 188.5 cm³), tilt_knob (17.9 g PETG, 14.1 cm³), clamp_knob (25.2 g … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `holder`: 4 (4 along z [x 98, y 13, z 35.3..183.5] [x -98, y 13, z 35.3..183.5] [x 98, y 18, z 29.3..183.5] [x -98, y 18, z 29.3..183.5])
+note[N0111] sharp outside edges running into the rounds on `tilt_knob`: 12 (12 along x within [x 30.6..46.6, y 34.6..69.4, z 107.6..142.4])
+note[N0110] gaps between parts: `worktop` touches `frame` over x -20..20, y 0..81.2, z 0; `worktop` touches `pad` over x -17..17, y 7..41, z -25; `frame` to … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `frame.trap` 15.4 x 13.3 x 7 mm. If one holds something, compare its real size with these, … [more: --detail N0101]
+note[N0604] print: `frame` lies on its -x side (`print: -x`): 101 x 205 x 40 mm, 6609.5 mm² on the bed; needs support under 2 faces (107.5 mm²): `trap.side(6)` … [more: --detail N0604]
+note[N0604] print: `holder` lies on its -z side (`print: -z`): 196 x 64.8 x 155.8 mm, 3080.6 mm² on the bed; needs support under 4 faces (234.1 mm²): … [more: --detail N0604]
+note[N0604] print: `tilt_knob` lies on its -x side (`print: -x`): 34.8 x 36 x 17 mm, 870.3 mm² on the bed; needs no support
+note[N0604] print: `clamp_knob` lies on its -z side (`print: -z`): 40.6 x 42 x 18 mm, 1076.3 mm² on the bed; needs support under 1 face (90.4 mm²): … [more: --detail N0604]
+note[N0604] print: `pad` lies on its +z side (`print: +z`): 34 x 34 x 8 mm, 904.4 mm² on the bed; needs no support
+note[N0602] material: `frame` PETG 333.7 g solid, about 88.6 g printed, 29 m of filament; `holder` PETG 239.4 g solid, about 107.6 g printed, 35.23 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `frame`, `holder`, `pad`; plate 2: `tilt_knob`, `clamp_knob`); export writes one 3MF per plate
+note[N0600] structural: `frame` case clamp, FEA: 15,829 quadratic tets, 1638 ms: deflection 2.62 mm at (0, 43.3, -63.5) toward -z tilted 37° toward -y; stress … [more: --detail N0600]
+note[N0600] structural: `frame` case push, FEA: 15,829 quadratic tets, 1601 ms: deflection 0.134 mm at (0, 52, 139) toward +y; stress 0.797 MPa at (-14, 37.9, … [more: --detail N0600]
+note[N0600] structural: `holder` case touch: not a clean beam, plate or pressure vessel (it is held by `holder.pivot`, round or many-sided faces (holes, pins, … [more: --detail N0600]
+note[N0600] structural: `holder` case lean: not a clean beam, plate or pressure vessel (it is held by `holder.pivot`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0703] balance: `holder` with `tilt_knob` (257.276 g) turns about the x axis through (0, 52, 125): centre of mass (2.7, 22, 103.3) at 37.1 mm from the … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case clamp: 1 load, 2 supports; the loads add up to 400 N toward -z
+    force 400 N over frame.trap.floor (89.6 mm², 1 face) toward -z on `frame`
+    fixed frame.body.side(5) on `frame` (3,240 mm², 1 face, facing -z)
+    fixed holder.pivot on `holder` (321.4 mm², 1 face, facing several ways)
+  case push: 2 loads, 2 supports; the loads add up to 30 N toward +y
+    force 30 N over frame.head (1,759.3 mm², 1 face) toward +y on `frame`
+    torque 2.7 N·m over frame.head (1,759.3 mm², 1 face) around -x on `frame`
+    fixed frame.body.side(5) on `frame` (3,240 mm², 1 face, facing -z)
+    fixed holder.pivot on `holder` (321.4 mm², 1 face, facing several ways)
+  case touch: 1 load, 2 supports; the loads add up to 30 N toward +y
+    force 30 N at (60, 13, 183) toward +y on `holder`
+    fixed frame.body.side(5) on `frame` (3,240 mm², 1 face, facing -z)
+    fixed holder.pivot on `holder` (321.4 mm², 1 face, facing several ways)
+  case lean: 1 load, 2 supports; the loads add up to 50 N toward -z
+    force 50 N over holder.ledge.top (1,388.6 mm², 1 face) toward -z on `holder`
+    fixed frame.body.side(5) on `frame` (3,240 mm², 1 face, facing -z)
+    fixed holder.pivot on `holder` (321.4 mm², 1 face, facing several ways)
+
+problems
+error[E0321] tablet.body: `rounded_box` has no argument `x`
+  --> design.weave:43:22
+   |  body = rounded_box(x: tab_w, y: tab_t, z: tab_h, r: 2) at {x: 0, y: front - tab_t / 2, z: tab_z}
+   |                     ^
+   = fix: did you mean `w:` (not tried in time, so build it to check)?
+error[E0323] pad.seat: `flat:` is a length: the across-flat size of a D-shaped hole, from the flat to the far side of the round
+  --> design.weave:87:44
+   |  seat  = cut hole(d: 8.2, depth: 5, flat: true) on body.bottom
+   |                                           ^^^^
+   = fix: e.g. `hole(d: 6, flat: 5.5)` for a 6 mm D-shaft. A blind hole's floor is flat already: leave `flat` out
+warning[W0521] frame.screw: the M8 screws through `frame.screw` cross a 17 mm gap before they reach `pad`: nothing holds them there
+  --> design.weave:46:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0751] frame: `frame` lying on its -x side needs support under 107.5 mm²: `trap.side(6)` overhangs at 60 deg from upright (45 prints), 53.8 mm² at [x 3.8..7.7, y 17.3..24, z -57..-50]; `trap.side(1)` overhangs at 60 deg from upright (45 prints), 53.8 mm² at [x 3.8..7.7, y 24..30.7, z -57..-50] (`trap.side(6)` faces -x tilted 30° toward +y, `trap.side(1)` faces -x tilted 30° toward -y)
+  --> design.weave:46:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] frame: the sharp bottom edge of `frame` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `worktop` is 0.03 mm beside it at (-20, 81.3, 0): the flare closes the gap there, so the fit binds (`body.bottom` faces -x)
+  --> design.weave:46:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.bottom, body) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0753] holder: `holder` lying on its -z side has round holes lying level that are too big to bridge: `slots.end(+x)[1]` a d16 hole lying level: its top arc sags past 10 mm, 58.5 mm² at [x -85.4..-74.6, y 13..18, z 163.9..166]; `slots.end(+x)[2]` a d16 hole lying level: its top arc sags past 10 mm, 58.5 mm² at [x -59.4..-48.6, y 13..18, z 163.9..166]; `slots.end(+x)[3]` a d16 hole lying level: its top arc sags past 10 mm, 58.5 mm² at [x 48.6..59.4, y 13..18, z 163.9..166]
+  --> design.weave:54:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0752] clamp_knob: `clamp_knob` lying on its -z side bridges too far: `head.floor` a flat underside bridging 13.3 mm, more than the 10 mm the material spans, 90.4 mm² at [x -7.7..7.7, y 17.4..30.7, z -88] (`head.floor` faces -z)
+  --> design.weave:77:6
+   = fix: narrow the opening to 10 mm or less, or add a rib across it
+warning[W0685] holder.pivot: the M6x70 hex head screw screws at `holder.pivot` stop short of passing through their nuts in `tilt_knob.trap`: the thread does not take the nut's whole height
+  --> design.weave:99:1
+   = fix: use M6x201: replace the line with `hardware M6x201 hex head screw x1 at holder.pivot nut: tilt_knob.trap "tilt axis, head in the left ear"` (not tried in time, so build it to check)
+warning[W0685] 1 of 1 M8x60 hex head screw screws have no nut trap on their axis in `frame.trap`
+  --> design.weave:101:1
+   = fix: put a trap under each screw, at the same points (`at` the same point set)
+warning[W0584] frame.trap: the M8 hex nut pocket `frame.trap` opens +z, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side
+  --> design.weave:102:1
+   = fix: open the nut pocket on the far face from the screw head, or trap the nut from the side (for a pushing clamp screw, open toward the pad/workpiece instead)
+warning[W0584] clamp_knob.lock: the M8 hex nut pocket `clamp_knob.lock` opens +z, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side
+summarised: the full digest is 22873 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 9 warnings; 1 of 12 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0321] tablet.body; fix: did you mean `w:` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `holder` in case lean gave no result (8.5 s)
+tablet_mount: Worktop clamp mount with friction tilt for an iPad 10.9
+built in 13638 ms, 7 parts, 2 errors, 9 warnings; 1 of 12 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  safety_factor(frame) >= 2  (safety_factor(frame) is 1.38 (against PETG yield 38.6 MPa in the peak's direction; peak 27.9 MPa at (-19.5, -0.2, 0)) in case clamp [FEA: 15,829 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (material reaches 66 mm behind the held face: it is held part way along, not at an end)]; assumes solid plastic (100% infill): sparse infill is weaker than this; fix: make `frame` about 1.21× deeper in the direction it bends near (-19.5, -0.2, 0) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+error[E0321] tablet.body: `rounded_box` has no argument `x`
+  --> design.weave:43:22
+   |  body = rounded_box(x: tab_w, y: tab_t, z: tab_h, r: 2) at {x: 0, y: front - tab_t / 2, z: tab_z}
+   |                     ^
+   = fix: did you mean `w:` (not tried in time, so build it to check)?
+error[E0323] pad.seat: `flat:` is a length: the across-flat size of a D-shaped hole, from the flat to the far side of the round
+  --> design.weave:87:44
+   |  seat  = cut hole(d: 8.2, depth: 5, flat: true) on body.bottom
+   |                                           ^^^^
+   = fix: e.g. `hole(d: 6, flat: 5.5)` for a 6 mm D-shaft. A blind hole's floor is flat already: leave `flat` out
+warning[W0521] frame.screw: the M8 screws through `frame.screw` cross a 17 mm gap before they reach `pad`: nothing holds them there
+warning[W0751] frame: `frame` lying on its -x side needs support under 107.5 mm²: `trap.side(6)` overhangs at 60 deg from upright (45 prints), 53.8 mm² at [x 3.8..7.7, y 17.3..24, z -57..-50]; `trap.side(1)` overhangs at 60 deg from upright (45 prints), 53.8 mm² at [x 3.8..7.7, y 24..30.7, z -57..-50] (`trap.side(6)` faces -x tilted 30° toward +y, `trap.side(1)` faces -x tilted 30° toward -y)
+warning[W0755] frame: the sharp bottom edge of `frame` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `worktop` is 0.03 mm beside it at (-20, 81.3, 0): the flare closes the gap there, so the fit binds (`body.bottom` faces -x)
+warning[W0753] holder: `holder` lying on its -z side has round holes lying level that are too big to bridge: `slots.end(+x)[1]` a d16 hole lying level: its top arc sags past 10 mm, 58.5 mm² at [x -85.4..-74.6, y 13..18, z 163.9..166]; `slots.end(+x)[2]` a d16 hole lying level: its top arc sags past 10 mm, 58.5 mm² at [x -59.4..-48.6, y 13..18, z 163.9..166]; `slots.end(+x)[3]` a d16 hole lying level: its top arc sags past 10 mm, 58.5 mm² at [x 48.6..59.4, y 13..18, z 163.9..166]
+warning[W0752] clamp_knob: `clamp_knob` lying on its -z side bridges too far: `head.floor` a flat underside bridging 13.3 mm, more than the 10 mm the material spans, 90.4 mm² at [x -7.7..7.7, y 17.4..30.7, z -88] (`head.floor` faces -z)
+warning[W0685] holder.pivot: the M6x70 hex head screw screws at `holder.pivot` stop short of passing through their nuts in `tilt_knob.trap`: the thread does not take the nut's whole height
+warning[W0685] 1 of 1 M8x60 hex head screw screws have no nut trap on their axis in `frame.trap`
+warning[W0584] frame.trap: the M8 hex nut pocket `frame.trap` opens +z, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side
+warning[W0584] clamp_knob.lock: the M8 hex nut pocket `clamp_knob.lock` opens +z, the same side a screw enters from: tightening a pulling screw can pull the nut toward its open side
+wrote a.png (4 views, drawn on the CPU in 191 ms)
+wrote b.png (1 view, drawn on the CPU in 228 ms)
+wrote c.png (1 view, drawn on the CPU in 158 ms)

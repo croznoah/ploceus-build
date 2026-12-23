@@ -358,7 +358,7 @@ fn find(src: &str, file: &File, target: &str) -> Result<Target, String> {
     }
 }
 
-const LINE_KINDS: &[&str] = &["check", "require", "hardware", "load", "pressure", "torque", "fixed", "gravity", "heat", "ambient", "fan", "use", "include"];
+const LINE_KINDS: &[&str] = &["check", "require", "hardware", "load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "use", "include"];
 
 fn not_found(target: &str, all: &[Target]) -> String {
     let names: Vec<String> = all
@@ -436,6 +436,7 @@ fn line_kind(it: &Item) -> Option<&'static str> {
             Some("pressure") => "pressure",
             Some("torque") => "torque",
             Some("fixed") => "fixed",
+        Some("rests") => "rests",
             Some("gravity") => "gravity",
             Some("heat") => "heat",
             Some("ambient") => "ambient",
@@ -449,7 +450,7 @@ fn line_kind(it: &Item) -> Option<&'static str> {
 /// A check (or other line) by its words or its number among lines of its kind (1-based).
 fn line_item(src: &str, file: &File, kind: &'static str, words: &str) -> Result<Target, String> {
     // `load:` also finds pressure, torque, fixed and gravity lines.
-    let loads = ["load", "pressure", "torque", "fixed", "gravity"];
+    let loads = ["load", "pressure", "torque", "fixed", "rests", "gravity"];
     let of_kind: Vec<(&Item, &'static str)> = file
         .items
         .iter()
@@ -693,7 +694,9 @@ fn each_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a Expr, &Scope<'a>)) {
             }
             ExprKind::For { lo, hi, body, .. } => {
                 walk(lo, s, f);
-                walk(hi, s, f);
+                if let Some(hi) = hi {
+                    walk(hi, s, f);
+                }
                 walk(body, s, f);
             }
             ExprKind::Num { .. } | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Name(_) | ExprKind::Words(_) => {}

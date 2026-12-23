@@ -1,0 +1,176 @@
+design scissor_lift "Desk scissor lift: 100 x 80 mm deck, 40 to 100 mm high, raised by an M6 threaded rod"
+
+param deck_l = 100 in 100..130        // deck length, x
+param deck_w = 80 in 80..110          // deck width, y
+param low = 40 in 40..44              // deck height, lowered
+param rise = 60 in 40..62             // lift
+param deck_t = 3.2 in 2.4..5
+param arm_t = 6 in 5..7               // arm thickness, y
+param arm_h = 11 in 10..12            // arm height
+param play = 0.5 in 0.4..0.8          // side gap between moving layers
+param skirt_t = 5.5 in 5..7
+
+let floor_t = 4
+let zb = 12                           // lower pivots and rod axis
+let zp = low - 12                     // upper pivots, lowered
+let arm_l = 90                        // pivot to pivot
+let h1 = zp - zb
+let th1 = asin(h1 / arm_l)
+let th2 = asin((h1 + rise) / arm_l)
+let span1 = arm_l * cos(th1)
+let span2 = arm_l * cos(th2)
+let xf = -span1 / 2                   // fixed pivots
+let xs = span1 / 2                    // sliding pivots, lowered
+let xr = xf + span2                   // sliding pivots, raised
+let travel = span1 - span2
+let c1 = cos(th1)
+let s1 = sin(th1)
+let zm = (zb + zp) / 2
+// layers across y, from the outside in
+let yd = deck_w / 2
+let yb = yd - skirt_t - play          // outer face of the outer frame
+let ya = yb - arm_t - play            // outer face of the inner frame
+let yl = ya + play                    // inner face of the base lugs
+let a = arm_l / 2 + arm_h / 2         // half length of an arm
+let b = arm_h / 2
+let cw = 13                           // carriage, along x
+let xw = xs + cw / 2 + 0.2            // inner face of the end walls
+let wt = 5.5
+let base_l = 2 * (xw + wt)
+let load_n = 40 N                     // 1 kg camera plus 30 N of hand
+let thrust = 225 N                    // load_n / tan(th1): the pull in the rod when lowered
+
+part base material PETG color "#3d4650" {
+  plate = rounded_box(base_l, deck_w, h: floor_t, r: 3)
+  walls = add box(wt, 32, h: 15.5) at {x: xw + wt / 2, y: 0, z: floor_t} mirror x
+  ribs = add polygon([-xw - 1, floor_t - 1], [-xw + 12, floor_t - 1], [-xw + 12, floor_t], [-xw, floor_t + 13], [-xw - 1, floor_t + 13], h: 4) at {x: 0, y: 15, z: 0} along -y mirror y
+  lugs = add box(13, 7, h: zb + 5.5 - floor_t) at {x: xf, y: yl + 3.5, z: floor_t} mirror y
+  stops = add box(6, 6, h: 9) at {x: xr - cw / 2 - 3.3, y: 12.5, z: floor_t} mirror y
+  rod_holes = cut hole(d: 6.5, depth: base_l + 2) at {x: -base_l / 2 - 1, y: 0, z: zb} along +x
+  pins = cut hole(d: 4, fit: press, depth: 9) at {x: xf, y: yl + 8, z: zb} along -y mirror y
+}
+
+part carriage material PETG color "#e08a2e" {
+  block = box(cw, 2 * (ya - 0.1), h: 15.5) at {x: xs, y: 0, z: floor_t}
+  rod_hole = cut hole(d: 6.6) on block.side(+x) at {y: 0, z: zb} through
+  nut = cut nut_trap(M6, side_load: +z, roof: 3.6) on block.side(+x) at {y: 0, z: zb}
+  pins = cut hole(d: 4, fit: slide, depth: 10.5) at {x: xs, y: ya - 0.1, z: zb} along -y mirror y
+}
+
+// The two frames are modelled lying flat, as they print; the assembly block pins them in place.
+// Inner frame: base lugs (left) up to the deck grooves (right)
+part frame_a material PETG print: -z color "#5b8fb0" {
+  tie = box(10, 2 * ya, h: arm_h) at {x: arm_l / 2, y: 0, z: 0}
+  arms = add polygon([-a, 0, b - 0.05], [a, 0, b - 0.05], [a, arm_h, b - 0.05], [-a, arm_h, b - 0.05], h: arm_t) at {x: 0, y: ya, z: 0} along -y mirror y
+  low_pins = cut hole(d: 4, fit: slide, depth: arm_t - 1.2) at {x: -arm_l / 2, y: ya, z: b} along -y mirror y
+  mid_pins = cut hole(d: 4, fit: slide, depth: arm_t - 1.2) at {x: 0, y: ya, z: b} along -y mirror y
+  top_pins = cut hole(d: 4, fit: press, depth: 10.5) at {x: arm_l / 2, y: ya, z: b} along -y mirror y
+}
+
+// Outer frame: deck skirts (left) down to the carriage (right)
+part frame_b material PETG print: -z color "#7fb3a0" {
+  tie = box(10, 2 * yb, h: arm_h) at {x: -arm_l / 2, y: 0, z: 0}
+  arms = add polygon([-a, 0, b - 0.05], [a, 0, b - 0.05], [a, arm_h, b - 0.05], [-a, arm_h, b - 0.05], h: arm_t) at {x: 0, y: yb, z: 0} along -y mirror y
+  low_pins = cut hole(d: 4, fit: press, depth: arm_t + 0.4) at {x: arm_l / 2, y: yb, z: b} along -y mirror y
+  mid_pins = cut hole(d: 4, fit: press, depth: arm_t + 0.4) at {x: 0, y: yb, z: b} along -y mirror y
+  top_pins = cut hole(d: 4, fit: slide, depth: 10.7) at {x: -arm_l / 2, y: yb, z: b} along -y mirror y
+}
+
+part deck material PETG print: flipped color "#3d4650" {
+  plate = rounded_box(deck_l, deck_w, h: deck_t + 17.3, r: 1.5) at {x: 0, y: 0, z: low - deck_t - 17.3}
+  hollow = cut box(deck_l + 2, deck_w - 2 * skirt_t, h: 17.3) at {x: 0, y: 0, z: low - deck_t - 17.3}
+  // flat bearing face above, 45 degree lip below: prints without support, keeps the pins in
+  grooves = cut polygon([yd - skirt_t - 0.1, zp + 2.1], [yd - 2.3, zp + 2.1], [yd - 2.3, zp - 2.4], [yd - skirt_t - 0.1, zp - 5.7], h: 60) at {x: xr - 3.5, y: 0, z: 0} along +x mirror y
+  pins = cut hole(d: 4, fit: press, depth: skirt_t + 1) at {x: xf, y: yd, z: zp} along -y mirror y
+  camera_hole = cut hole(d: 6.6) on plate.top at {x: 0, y: 0} through
+}
+
+part knob material PETG print: +x color "#e08a2e" {
+  body = cylinder(d: 22, h: 16) at {x: -base_l / 2 - 1.6, y: 0, z: zb} along -x
+  flutes = cut cylinder(d: 5, h: 20) at {x: -base_l / 2, y: 0, z: zb + 12.3} along -x repeat 8 around body.side
+  rod_hole = cut hole(d: 6.3) on body.top through
+  nut = cut hex(M6 lock nut, depth: 6.2) on body.top
+  foot = chamfer edges(body.bottom, rod_hole) 0.5
+}
+
+part rod reference { body = std.threaded_rod("M6", l: 130) at {x: base_l / 2 - 130, y: 0, z: zb} along +x }
+part washers reference {
+  outer = tube(od: 12, id: 6.4, h: 1.5) at {x: -base_l / 2 - 1.55, y: 0, z: zb} along +x
+  inner = add tube(od: 12, id: 6.4, h: 1.5) at {x: -xw + 0.1, y: 0, z: zb} along +x
+}
+part collar_nut reference { body = std.lock_nut("M6") at {x: -xw + 1.7, y: 0, z: zb} along +x }
+// 4 mm steel dowel pins, one each side (i = 0 at -y, 1 at +y)
+for i in 0..1 {
+  part pin_base[i] reference { body = cylinder(d: 4, h: 12) at {x: xf, y: (2 * i - 1) * (ya - 4.6 + 6) - 6, z: zb} along +y }
+  part pin_carriage[i] reference { body = cylinder(d: 4, h: 16) at {x: xs, y: (2 * i - 1) * (yb - 16.1 + 8) - 8, z: zb} along +y }
+  part pin_mid[i] reference { body = cylinder(d: 4, h: 10) at {x: 0, y: (2 * i - 1) * (ya - 4.6 + 5) - 5, z: zm} along +y }
+  part pin_slide[i] reference { body = cylinder(d: 4, h: 20) at {x: xs, y: (2 * i - 1) * (ya - 10.3 + 10) - 10, z: zp} along +y }
+  part pin_deck[i] reference { body = cylinder(d: 4, h: 16) at {x: xf, y: (2 * i - 1) * (yd - 16.5 + 8) - 8, z: zp} along +y }
+}
+
+assembly {
+  align frame_a.low_pins[1] to pin_base1.body
+  align frame_a.top_pins[1] to pin_slide1.body
+  align frame_b.top_pins[1] to pin_deck1.body
+  align frame_b.low_pins[1] to pin_carriage1.body
+  knob hinge -x at {y: 0, z: zb} range [0, travel * 360] "turn clockwise to raise"
+  rod with knob
+  washers with knob
+  collar_nut with knob
+  carriage slide -x follows knob ratio 1 / 360          // M6: 1 mm a turn
+  frame_b hinge +y at {x: xs, z: zb} on carriage
+  frame_a hinge -y at {x: xf, z: zb}
+  frame_b hinge +y at {x: 0, z: zm} on frame_a
+  deck hinge +y at {x: xf, z: zp} on frame_b
+  pin_slide1 hinge +y at {x: xs, z: zp} on frame_a
+  pin_slide1 slide +x on deck
+  pin_slide0 with frame_a
+  for i in 0..1 { pin_carriage[i] with carriage }
+  for i in 0..1 { pin_mid[i] with frame_a }
+  for i in 0..1 { pin_deck[i] with deck }
+}
+
+hardware M6x130 threaded rod x1 at base.rod_holes "lead screw"
+hardware M6 hex nut x1 at carriage.nut
+hardware M6 lock nut x2 "one in the knob, one as the collar inside the end wall"
+hardware M6 washer x2 "both sides of the knob-end wall"
+hardware 4x12 dowel pin x2 at base.pins
+hardware 4x16 dowel pin x2 at frame_b.low_pins
+hardware 4x10 dowel pin x2 at frame_b.mid_pins
+hardware 4x20 dowel pin x2 at frame_a.top_pins
+hardware 4x16 dowel pin x2 at deck.pins
+
+fixed base.plate.bottom
+load thrust on base.walls[2].side(-x) toward +x
+fixed carriage.pins
+load thrust on carriage.nut toward -x
+fixed frame_a.mid_pins, frame_a.low_pins
+load load_n on frame_a.top_pins toward -z
+fixed frame_b.mid_pins, frame_b.top_pins
+load load_n on frame_b.low_pins toward +z
+fixed deck.pins, deck.grooves
+load load_n on deck.plate.top
+
+loadcase lift { load 1 kg on deck.plate.top }
+
+check drive_torque(knob, case: lift) <= 300 N*mm
+check single_solid(base, carriage, frame_a, frame_b, deck, knob)
+check min_wall(base, carriage, deck, knob) >= 1.6
+check min_wall(frame_a, frame_b) >= 1.1               // skin that closes the blind pin bores
+check width(deck) >= 100
+check depth(deck) >= 80
+check top(deck) <= 40.5
+check top(deck) >= 39.5
+check top(deck, pose: "knob=max") >= 99.5
+check top(deck, pose: "knob=max") <= 100.5
+check cycle(knob)
+check gap(deck, base, pose: "knob=0") >= 1
+check safety_factor(base) >= 2
+check safety_factor(carriage) >= 2
+check safety_factor(frame_a) >= 2
+check safety_factor(frame_b) >= 2
+check safety_factor(deck) >= 2
+check deflection(deck) <= 1 mm
+check fits_bed(base, carriage, frame_a, frame_b, deck, knob, bed: size(220, 220, 250))
+accept W0751 frame_a "tilted only as assembled: lay its flat side on the bed in the slicer, then it needs no support"
+accept W0751 frame_b "tilted only as assembled: lay its flat side on the bed in the slicer, then it needs no support"

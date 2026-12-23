@@ -1,0 +1,43 @@
+design chair_foot "Push-in foot cap for 22 mm square tube chair legs"
+param tube_out = 22 in 15..40
+param tube_wall = 1.5 in 0.8..3
+param plug_gap = 0.4 in 0.2..0.8       // room per side around the plug core
+param squeeze = 0.25 in 0..0.5         // how far each rib is oversize, per side: more = tighter
+param plug_h = 20 in 12..35
+param foot_h = 7 in 6..15
+let bore = tube_out - 2*tube_wall
+let core = bore - 2*plug_gap
+let foot_w = tube_out + 2
+let rib_w = core + 2*(plug_gap + squeeze)
+let rib_h = plug_h - 3
+let round_r = 4.5
+let flat = 0.31*round_r                 // trimmed off the round: it then leaves the bed at 45 deg, so no support
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: TPU }
+
+part leg reference {
+  tube = rounded_box(tube_out, tube_out, h: 60, r: 2) at {x: 0, y: 0, z: foot_h}
+  hollow = cut rounded_box(bore, bore, h: 60, r: 0.6) at {x: 0, y: 0, z: foot_h}
+}
+part cap material TPU print: -z color "#2b2d30" {
+  foot  = rounded_box(foot_w, foot_w, h: foot_h + flat, r: 5) at {x: 0, y: 0, z: -flat}
+  round = fillet foot.bottom.edges round_r
+  trim  = cut box(foot_w + 2, foot_w + 2, h: 2) at {x: 0, y: 0, z: -2}
+  bevel = chamfer foot.top.edges 0.8
+  plug  = add rounded_box(core, core, h: plug_h, r: 1.8) on foot.top
+  // four bars right across the plug, their ends stand proud as two ribs a side, tapered at the top to start easily
+  ribs  = add polygon([-rib_w/2, 0], [rib_w/2, 0], [rib_w/2, rib_h - 4], [core/2 - 0.2, rib_h], [0.2 - core/2, rib_h], h: 1.6) at {x: 0, y: 5.8, z: foot_h} along -y repeat 4 around z
+  well  = cut pocket(inset: 2.6, depth: plug_h - 1, r: 1) on plug.top   // hollow, so the walls can flex
+  lead  = chamfer edges(plug.top, plug) 0.8
+}
+// The bevel leaves a seat about as wide as the tube's rim, so the load below lands where the steel does.
+fixed cap.trim
+loadcase sitting { load 35 kg on cap.foot.top }   // 120 kg person, a bit uneven over four legs
+loadcase tipped { load 60 kg on cap.foot.top }    // the same person rocked back onto two legs
+check safety_factor(cap, case: sitting, fine: true) >= 2
+check safety_factor(cap, case: tipped, fine: true) >= 1
+check deflection(cap, case: sitting, fine: true) <= 1 mm
+check single_solid(cap)
+check min_wall(cap) >= 1.6
+check width(cap.well) >= 12
+accept W0520 leg "the ribs are meant to be oversize: that squeeze is the friction grip"

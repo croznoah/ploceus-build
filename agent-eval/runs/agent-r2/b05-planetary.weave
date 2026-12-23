@@ -1,0 +1,99 @@
+design planetary_gearbox "Hand-cranked 4:1 planetary gearbox, 98 mm across"
+
+// Ratio = 1 + n_ring / n_sun = 4. Ring = sun + 2 * planet; (sun + ring) / 3 is whole, so 3 planets space evenly.
+param m = 1.6 in 1.4..1.65          // gear module
+param od = 98 in 97..99             // housing diameter
+param play = 0.25 in 0.15..0.4      // running clearance per side
+let n_sun = 15
+let n_planet = 15
+let n_ring = n_sun + 2 * n_planet
+let rc = m * (n_sun + n_planet) / 2 // sun to planet centres
+let root_r = m * n_ring / 2 + 1.25 * m
+
+let floor_t = 3
+let gear_h = 10
+let z_gear = floor_t + 0.3
+let z_teeth = z_gear + gear_h + 0.3 // top of the ring teeth: the carrier's track
+let z_car = z_teeth + 0.2
+let car_t = 4
+let z_top = z_car + car_t + 0.3     // housing rim
+let clamp_t = 3
+let z_crank = z_top + clamp_t + 1
+let car_r = 39.5
+let bolt_r = 43.5
+let bolt_sq = bolt_r * sqrt(2)     // four bolts on the diagonals, clear of the dial ticks
+let arm_l = 34
+
+part housing material PLA color "#34495e" {
+  base  = cylinder(d: od, h: floor_t)
+  teeth = add ring_gear(teeth: n_ring, module: m, h: z_teeth - floor_t, rim: od / 2 - root_r) at {x: 0, y: 0, z: floor_t}
+  wall  = add tube(od: od, id: 2 * (car_r + play), h: z_top - z_teeth) at {x: 0, y: 0, z: z_teeth}
+  pilot = add cylinder(d: 8, h: 6) at {x: 0, y: 0, z: floor_t}
+  bolts = cut cylinder(d: 2.6, h: 10) on wall.top at corners(bolt_sq, bolt_sq)
+  foot  = chamfer base.bottom.edges 0.6
+}
+
+part sun material PLA color "#e67e22" {
+  g      = gear(teeth: n_sun, module: m, h: gear_h, chamfer: 0.4) at {x: 0, y: 0, z: z_gear}
+  shaft  = add cylinder(d: 12, h: z_crank - z_gear - gear_h) on g.top
+  drive  = add hex(af: 10, h: 5.7) on shaft.top
+  bore   = cut cylinder(d: 8 + 2 * play, h: 6.6) at {x: 0, y: 0, z: z_gear}
+  thread = cut hole(M3 tap, depth: 11) on drive.top
+}
+
+for i in 1..3 {
+  part planet[i] material PLA color "#f1c40f" {
+    g    = gear(teeth: n_planet, module: m, h: gear_h, backlash: 0.3, chamfer: 0.4) at {x: rc * cos(i * 120), y: rc * sin(i * 120), z: z_gear}
+    bore = cut hole(d: 10 + 2 * play) on g.top through
+  }
+}
+
+part carrier material PLA print: +z color "#2a9d8f" {
+  disc = cylinder(d: 2 * car_r, h: car_t) at {x: 0, y: 0, z: z_car}
+  for i in 1..3 {
+    pin[i] = add cylinder(d: 10, h: z_car - z_gear - 0.3) at {x: rc * cos(i * 120), y: rc * sin(i * 120), z: z_car} along -z
+    out[i] = cut cylinder(d: 2.6, h: 9) at {x: rc * cos(i * 120), y: rc * sin(i * 120), z: z_car + car_t} along -z
+    win[i] = cut polygon([11 * cos(i*120+17), 11 * sin(i*120+17)], [34 * cos(i*120+17), 34 * sin(i*120+17)], [34.5 * cos(i*120+38), 34.5 * sin(i*120+38)], [34.5 * cos(i*120+60), 34.5 * sin(i*120+60)], [34.5 * cos(i*120+82), 34.5 * sin(i*120+82)], [34 * cos(i*120+103), 34 * sin(i*120+103)], [11 * cos(i*120+103), 11 * sin(i*120+103)], [11.5 * cos(i*120+60), 11.5 * sin(i*120+60)], h: car_t + 2) at {x: 0, y: 0, z: z_car - 1}
+  }
+  bore    = cut cylinder(d: 12 + 2 * play, h: car_t + 2) at {x: 0, y: 0, z: z_car - 1}
+  pointer = cut polygon([30, -3.5], [36.5, 0], [30, 3.5], h: 1) at {x: 0, y: 0, z: z_car + car_t - 0.8}
+}
+
+part clamp material PLA color "#ecf0f1" {
+  ring  = tube(od: od, id: 75, h: clamp_t) at {x: 0, y: 0, z: z_top}
+  bolts = cut hole(M3 countersunk) on ring.top at corners(bolt_sq, bolt_sq) through
+  ticks = cut box(x: 5, y: 1.2, z: 0.6) at {x: 41.5, y: 0, z: z_top + clamp_t - 0.6} repeat 12 around z
+}
+
+part crank material PLA color "#c0392b" {
+  hub    = cylinder(d: 20, h: 9) at {x: 0, y: 0, z: z_crank}
+  arm    = add slot(arm_l + 14, 14, h: 6) at {x: arm_l / 2, y: 0, z: z_crank}
+  knob   = add revolve(polygon([0, 0], [5.5, 0], spline([5, 5], [6.5, 14], [6.2, 20]), [3, 23], [0, 23])) at {x: arm_l, y: 0, z: z_crank + 6}
+  socket = cut hex(af: 10.3, h: 6) at {x: 0, y: 0, z: z_crank}
+  screw  = cut hole(M3 clearance) on hub.top through
+  soft   = chamfer hub.top.edges 0.8
+}
+
+assembly {
+  sun     hinge +z at {x: 0, y: 0, z: z_gear} continuous "turn the crank"
+  crank   with sun
+  carrier hinge +z at {x: 0, y: 0, z: z_car} follows sun ratio n_sun / (n_sun + n_ring)
+  for i in 1..3 {
+    planet[i] hinge +z at {x: rc * cos(i * 120), y: rc * sin(i * 120), z: z_gear} on carrier gear housing
+  }
+}
+hardware M3x10 countersunk x4 at clamp.bolts "clamp ring bolts"
+hardware M3x12 x1 at crank.screw "crank screw"
+
+fixed crank.socket
+load 30 N on crank.knob toward +y
+check safety_factor(crank) >= 2
+check meshes(sun.g, planet[1].g)
+check meshes(planet[1].g, housing.teeth)
+check single_solid(housing)
+check single_solid(carrier)
+check single_solid(sun)
+check single_solid(crank)
+check min_wall(housing) >= 1.6
+check width(housing) <= 100
+check fits_bed(housing, bed: size(220, 220, 250))

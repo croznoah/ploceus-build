@@ -1,0 +1,138 @@
+` at 32.4 °C from the airflow network, faces inside losing 20 W/m²K to it (convection and radiation)])  [C0400]
+  pass  temperature(ssd) <= 60 degC  (temperature is 43.6 °C at (-7.7, 9, 6) (mean 41.2 °C) with `heat 6.5 W on pi.chip.top`, `heat 1.5 W in pi`, `heat 2.5 W in ssd`, in a 30 °C room [tier: steady conduction on 39036 cells of 1.73 mm (cached by geometry and heat); assumes `pi`, `ssd`, `fan` conduct … [more: --detail all]
+  pass  air_rise(case) <= 15 K  (air_rise is 2.36 K (8 W inside, 10.17 m³/h through it); 0.18 W leaves through the walls (0.074 W/K), 7.82 W with the air; opening 8422 mm² at (-4.4, 9.6, 9.8) (`case.room.floor`) out 8.28 m³/h (0.27 m/s); opening 135 mm² at (-30.4, -33.5, 30) … [more: --detail all]
+  pass  airflow(case) >= 4 m3/h  (airflow is 10.188 m³/h through 35 opening(s) with 8 W inside; 0.18 W leaves through the walls (0.074 W/K), 7.82 W with the air; opening 8422 mm² at (-4.4, 9.6, 9.8) (`case.room.floor`) out 8.28 m³/h (0.27 m/s); opening 135 mm² at (-30.4, -33.5, 30) … [more: --detail all]
+  pass  keeps_shape(case)  (`case` (PETG, unloaded) at 36 °C with its own heat, in a 30 °C room: PASS, 44 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 39036 cells of 1.73 mm (cached by geometry and heat); assumes `pi`, `ssd`, … [more: --detail all]
+  pass  keeps_shape(tray)  (`tray` (PETG, lightly loaded) at 34 °C with its own heat, in a 30 °C room: PASS, 36 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 39036 cells of 1.73 mm (cached by geometry and … [more: --detail all]
+  pass  keeps_shape(lid)  (`lid` (PETG, lightly loaded) at 31 °C with its own heat, in a 30 °C room: PASS, 39 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 39036 cells of 1.73 mm (cached by geometry and … [more: --detail all]
+  FAIL  safety_factor(tray) >= 2  (safety_factor(tray) is 0.755 (against the layer bond: 42.4 MPa of tension across the layers, PETG holds 32 MPa; peak 27.9 MPa at (29.7, 45.1, 19.1)) in case main [FEA: 96,680 quadratic tets, 4730 ms; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse infill is weaker than this; fix: make `tray` about 1.63× deeper in the direction it bends near (29.7, 45.1, 19.1) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  safety_factor(lid) >= 2  (safety_factor(lid) is 2553 by hand formulas, in case main (the section through (44.4, 9.3, 53.2) (3 x 88.1 mm, 260 mm²) carries all the load past it to the supports: 0.0176 MPa at (44.4, -34, 54.7) by beam bending, so its peak stress is at least that (safety factor … [more: --detail all]
+  FAIL  plugs_in(pi.power_in)  (`case` is in the way 3.8 mm out from it)  [C0103]
+  FAIL  plugs_in(pi.hdmi0_in)  (`case` is in the way 3.8 mm out from it)  [C0103]
+  FAIL  plugs_in(pi.hdmi1_in)  (`case` is in the way 3.8 mm out from it)  [C0103]
+  pass  plugs_in(pi.eth_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  plugs_in(pi.usb3_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  plugs_in(pi.usb2_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  FAIL  plugs_in(ssd.sata)  (`case` is in the way 0.5 mm out from it)  [C0103]
+  pass  gap(fan, sink) >= 3  (gap(fan, sink) is 3.6 mm)  [C0202]
+  pass  assembly_order()  (1. start with `case`; 2. `ssd`: in from +z (48.1 mm along -z); 3. `tray`: in from +z (35.6 mm along -z); 4. `pi`: in from +z (27.6 mm along -z); 5. `sink`: in from +z (23.6 mm along -z); 6. `fan`: in from +z (10 mm along -z); 7. 3 x M2.5 through `tray.screws` into `case` … [more: --detail all]
+  FAIL  min_wall(case) >= 1.6  (min_wall(case) is 0.134 mm, between `power_w.corner(-x+y)` and `low_f.end(-y)[1]` near (-36.7, -32.9, 30.7))  [C0201]
+  pass  single_solid(case)  [C0101]
+  pass  single_solid(tray)  [C0101]
+  pass  single_solid(lid)  [C0101]
+note[N0200] screws: M3 through `case.ssd_s` x4 first bite into `ssd` 3.6 mm below the hole's face (through 2.4 mm of `case`, then a 1.2 mm gap)
+note[N0200] screws: M2.5 through `tray.screws` x3 first bite into `case` 3 mm below the hole's face; `lid` sits over 3 of 3 (32.55 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `lid.screws` x4 first bite into `case` 3 mm below the hole's face
+note[N0200] screws: M3 through `lid.fan_s` x4 first bite into `pi` 29 mm below the hole's face (through 3 mm of `lid`, then a 26 mm gap)
+note[N0303] drops: `fan`, let go where it is modelled, does not stay: it moves 3.6 mm and comes to rest on `sink.slab` with its centre at (-10, 1, 42.9), after touching `lid.plate`
+note[N0201] hardware: 4x M3x6 countersunk at `case.ssd_s`: 6 mm long from the face (head sunk in); thread 2.4 mm into `ssd`
+note[N0201] hardware: 4x M2.5x8 pan at `pi.holes`: 8 mm long from under the head; thread 6.4 mm into `tray`
+note[N0201] hardware: 3x M2.5x8 pan at `tray.screws`: 8 mm long from under the head; thread 5 mm into `case`
+note[N0201] hardware: 4x M3x12 pan at `lid.screws`: 12 mm long from under the head; thread 9 mm into `case`
+note[N0201] hardware: 4x M3x16 pan at `lid.fan_s`: 16 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: 4x M3 nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make case (93.7 g PETG, 73.8 cm³), tray (26 g PETG, 20.4 cm³), lid (33.2 g PETG, 26.1 cm³); buy 4x M3x6 countersunk (drive, from … [more: --detail N0202]
+note[N0110] gaps between parts: `pi` to `case` 0.2 mm at the closest, near (42.5, -28.1, 24.1); `pi` touches `tray` in 4 places: [x -42..-36, y -27.5..-21.5, z … [more: --detail N0110]
+note[N0604] print: `case` lies on its -z side as modelled: 107.6 x 88.4 x 51.7 mm, 9112.3 mm² on the bed; needs support under 9 faces (350.6 mm²): … [more: --detail N0604]
+note[N0604] print: `tray` lies on its -z side as modelled: 101.2 x 81.8 x 8 mm, 6660.8 mm² on the bed; needs support under 1 face (6.5 mm²): `air.opening[1]` a … [more: --detail N0604]
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 107.6 x 88.2 x 3 mm, 8097.4 mm² on the bed; needs no support; the load path from `lid.screws` to `lid.plate.top` runs along the layers (the strong way)
+note[N0602] material: `case` PETG 93.7 g solid, about 66.9 g printed, 21.91 m of filament; `tray` PETG 26 g solid, about 19.3 g printed, 6.33 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `case`, `lid`; plate 2: `tray`); export writes one 3MF per plate
+note[N0600] structural: `tray` case main, FEA: 96,680 quadratic tets, 4730 ms: deflection 4.54 mm at (45.8, -29.4, 16.1) toward (-0.011, 0.019, -1); stress … [more: --detail N0600]
+note[N0600] structural: `lid` case main: not a clean beam, plate or pressure vessel (it is held by `lid.screws`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0705] simulations: 7 checks simulated after the build (6 pass, 1 fail); each says which tier answered it
+note[N0700] heat: 10.5 W, in a 30 °C room; hottest 136.6 °C in `pi` at (-11.2, 0.4, 26.7) (`pi` up to 136.6 °C, `sink` up to 79.3 °C, `ssd` up to 43.6 °C, … [more: --detail N0700]
+note[N0700] heat: note: `pi` (~2.6 mm), `sink` (~1.9 mm), `fan` (~2.2 mm), `case` (~2.6 mm), `tray` (~2.4 mm), `lid` (~2.6 mm) get under 2 cells across at 1.73 … [more: --detail N0700]
+note[N0700] heat: note: `pi`, `fan`, `case`, `tray`, `lid` have walls thinner than a 1.73 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `case` encloses 267 ml of air with 8 W in it, its air 32.4 °C (2.4 K over the room), 10.17 m³/h through it: 0.18 W leaves through the … [more: --detail N0701]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports; the loads add up to 69.42 N toward -z
+    force 40 N over tray.stand.top (99.9 mm², 1 face) toward -z on `tray`
+    force 29.42 N over lid.plate.top (8,093.2 mm², 1 face) toward -z on `lid`
+    fixed tray.screws on `tray` (54.7 mm², 1 face, facing several ways)
+    fixed lid.screws on `lid` (94 mm², 1 face, facing several ways)
+
+problems
+error[E0519] case.vent_b: no wall behind this point: going into the face at (29.2, 53.4, 59.55) meets no material, so the point is off the face
+  --> design.weave:83:81
+   |  vent_b  = cut slot(3, 22) on body.side(+y) at row(14, 6) + {x: -5, z: pt + 8} through wall
+   |                                                                                ^^^^^^^
+   = fix: move the point onto the face (the part spans x -58.6..49, y -35..53.4, z 0..51.7); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+error[E0519] case.vent_l: no wall behind this point: going into the face at (-58.6, 45.3, 59.55) meets no material, so the point is off the face
+  --> design.weave:84:80
+   |  vent_l  = cut slot(3, 22) on body.side(-x) at row(10, 6) + {y: 9, z: pt + 8} through wall
+   |                                                                               ^^^^^^^
+   = fix: move the point onto the face (the part spans x -58.6..49, y -35..53.4, z 0..51.7); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+error[E0598] lid.soft: `lid` is not a valid solid after `soft` (faces pass through each other): faces soft.face and soft.face pass through each other near (42.85, -34.04, 54.66) (by 0.07 mm) (and 1 more like it)
+  --> design.weave:109:3
+   |  soft   = chamfer plate.top.edges 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `soft` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0545] pi.power_in: a plug cannot go into `pi.power_in`: `case` is in the way 3.8 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it)
+  --> design.weave:45:3
+   = fix: cut room for the plug in front of the port (the port's size plus 6 mm, as long as its plug: 30 mm unless the port says `plug:`) and a way out for its cable, or raise or turn what holds it so the port faces open space
+warning[W0545] pi.hdmi0_in: a plug cannot go into `pi.hdmi0_in`: `case` is in the way 3.8 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it)
+  --> design.weave:46:3
+   = fix: cut room for the plug in front of the port (the port's size plus 6 mm, as long as its plug: 30 mm unless the port says `plug:`) and a way out for its cable, or raise or turn what holds it so the port faces open space
+warning[W0545] pi.hdmi1_in: a plug cannot go into `pi.hdmi1_in`: `case` is in the way 3.8 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it)
+  --> design.weave:47:3
+   = fix: cut room for the plug in front of the port (the port's size plus 6 mm, as long as its plug: 30 mm unless the port says `plug:`) and a way out for its cable, or raise or turn what holds it so the port faces open space
+warning[W0545] ssd.sata: a plug cannot go into `ssd.sata`: `case` is in the way 0.5 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it)
+  --> design.weave:59:3
+   = fix: cut room for the plug in front of the port (the port's size plus 6 mm, as long as its plug: 30 mm unless the port says `plug:`) and a way out for its cable, or raise or turn what holds it so the port faces open space
+warning[W0530] `case` has a wall 0.13 mm thick between `power_w.corner(-x+y)` and `low_f.end(-y)[1]` near (-36.7, -32.9, 30.7) (4 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:65:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0530] `tray` has a wall 0.22 mm thick between `pilot.bore[3]` and `air.side(-x)[1]` near (-37.9, 24.2, 18.2) (6 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:91:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0751] tray: `tray` lying on its -z side needs support under 6.5 mm²: `air.opening[1]` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 6.5 mm² at [x -37.8..-36, y 21.8..26.8, z 19.3]
+  --> design.weave:91:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0527] tray.screws: only 0.85 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-44, 49.8, 19.1)
+  --> design.weave:96:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+warning[W0731] tray.air: `air` leaves only 0.18 mm of wall around `pilot` (the hole on the axis of the M2.5x8 pan) near (-37.9, 24.5, 17.1): that thin a wall cracks under the load
+warning[W0582] case.ssd_s: the M3x6 countersunk screws bite only 2.4 mm into `ssd`: in plastic a screw wants about twice its diameter (6 mm) of thread
+summarised: the full digest is 28114 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 10 warnings; 7 of 22 checks FAILED; first error[E0519] case.vent_b; fix: move the point onto the face (the part spans x -58.6..49, y -35..53.4, z 0..51.7); a notch that opens at the rim is a cut whose shape reaches past the edge, cen…; all of them, with fixes, under `problems` above
+pi5_ssd_case: Raspberry Pi 5 case: 2.5 inch SSD below, 40 mm fan in a screwed lid
+built in 658 ms, 7 parts, 3 errors, 10 warnings; 7 of 22 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  temperature(pi) <= 75 degC  (temperature is 136.6 °C at (-11.2, 0.4, 26.7) (mean 44.9 °C) with `heat 6.5 W on pi.chip.top`, `heat 1.5 W in pi`, `heat 2.5 W in ssd`, in a 30 °C room [tier: steady conduction on 39036 cells of 1.73 mm (cached by geometry and heat); assumes `pi`, `ssd`, `fan` conduct like a circuit board (0.3 W/m/K), air inside `case` at 32.4 °C from the airflow network, faces inside losing 20 W/m²K to it (convection and radiation)])  [C0400]
+  FAIL  safety_factor(tray) >= 2  (safety_factor(tray) is 0.755 (against the layer bond: 42.4 MPa of tension across the layers, PETG holds 32 MPa; peak 27.9 MPa at (29.7, 45.1, 19.1)) in case main [FEA: 96,680 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse infill is weaker than this; fix: make `tray` about 1.63× deeper in the direction it bends near (29.7, 45.1, 19.1) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  FAIL  plugs_in(pi.power_in)  (`case` is in the way 3.8 mm out from it)  [C0103]
+  FAIL  plugs_in(pi.hdmi0_in)  (`case` is in the way 3.8 mm out from it)  [C0103]
+  FAIL  plugs_in(pi.hdmi1_in)  (`case` is in the way 3.8 mm out from it)  [C0103]
+  FAIL  plugs_in(ssd.sata)  (`case` is in the way 0.5 mm out from it)  [C0103]
+  FAIL  min_wall(case) >= 1.6  (min_wall(case) is 0.134 mm, between `power_w.corner(-x+y)` and `low_f.end(-y)[1]` near (-36.7, -32.9, 30.7))  [C0201]
+error[E0519] case.vent_b: no wall behind this point: going into the face at (29.2, 53.4, 59.55) meets no material, so the point is off the face
+  --> design.weave:83:81
+   |  vent_b  = cut slot(3, 22) on body.side(+y) at row(14, 6) + {x: -5, z: pt + 8} through wall
+   |                                                                                ^^^^^^^
+   = fix: move the point onto the face (the part spans x -58.6..49, y -35..53.4, z 0..51.7); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+error[E0519] case.vent_l: no wall behind this point: going into the face at (-58.6, 45.3, 59.55) meets no material, so the point is off the face
+  --> design.weave:84:80
+   |  vent_l  = cut slot(3, 22) on body.side(-x) at row(10, 6) + {y: 9, z: pt + 8} through wall
+   |                                                                               ^^^^^^^
+   = fix: move the point onto the face (the part spans x -58.6..49, y -35..53.4, z 0..51.7); a notch that opens at the rim is a cut whose shape reaches past the edge, centred inside it
+error[E0598] lid.soft: `lid` is not a valid solid after `soft` (faces pass through each other): faces soft.face and soft.face pass through each other near (42.85, -34.04, 54.66) (by 0.07 mm) (and 1 more like it)
+  --> design.weave:109:3
+   |  soft   = chamfer plate.top.edges 0.8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `soft` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0545] pi.power_in: a plug cannot go into `pi.power_in`: `case` is in the way 3.8 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it)
+warning[W0545] pi.hdmi0_in: a plug cannot go into `pi.hdmi0_in`: `case` is in the way 3.8 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it)
+warning[W0545] pi.hdmi1_in: a plug cannot go into `pi.hdmi1_in`: `case` is in the way 3.8 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it)
+warning[W0545] ssd.sata: a plug cannot go into `ssd.sata`: `case` is in the way 0.5 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it)
+warning[W0530] `case` has a wall 0.13 mm thick between `power_w.corner(-x+y)` and `low_f.end(-y)[1]` near (-36.7, -32.9, 30.7) (4 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+warning[W0530] `tray` has a wall 0.22 mm thick between `pilot.bore[3]` and `air.side(-x)[1]` near (-37.9, 24.2, 18.2) (6 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+warning[W0751] tray: `tray` lying on its -z side needs support under 6.5 mm²: `air.opening[1]` a flat underside sticking out 1.8 mm over nothing (held at one end only, so it is no bridge), 6.5 mm² at [x -37.8..-36, y 21.8..26.8, z 19.3]
+warning[W0527] tray.screws: only 0.85 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-44, 49.8, 19.1)
+warning[W0731] tray.air: `air` leaves only 0.18 mm of wall around `pilot` (the hole on the axis of the M2.5x8 pan) near (-37.9, 24.5, 17.1): that thin a wall cracks under the load
+warning[W0582] case.ssd_s: the M3x6 countersunk screws bite only 2.4 mm into `ssd`: in plastic a screw wants about twice its diameter (6 mm) of thread
+wrote a.png (4 views, drawn on the CPU in 464 ms)
+wrote b.png (1 view, drawn on the CPU in 338 ms)
+wrote c.png (1 view, drawn on the CPU in 529 ms)

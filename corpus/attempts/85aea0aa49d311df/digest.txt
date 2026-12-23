@@ -1,0 +1,67 @@
+dice_tower: Castle turret dice tower; the tray slides into the keep under it. For 16 mm dice
+built in 627 ms, 6 parts, 1 error, 3 warnings; 1 of 11 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0576 turret, W0530 turret, W0526 turret.post, W0570 tray (each with its fix under `problems` at the end)
+
+part turret (PLA): 139 x 98 x 160 mm (x -69.5..69.5, y -45..53, z 30..190), 456,120 mm³, 414 faces, keeps 16.5 ml of water standing after a rinse (4 mm deep), 10 holes or loops through
+  (46 more features built; --detail turret lists them)
+
+part keep (PLA): 139 x 98 x 30 mm (x -69.5..69.5, y -45..53, z 0..30), 45,410.4 mm³, 86 faces
+  (7 features built; --detail keep lists them)
+
+part tray (PLA): 109 x 92 x 28 mm (x -54.5..54.5, y -127.5..-35.5, z 0..28), 51,925.2 mm³, 78 faces, keeps 133.9 ml of water standing after a rinse (15 mm deep)
+  (7 more features built; --detail tray lists them)
+
+part die_a (reference): 20.507 x 20.507 x 16 mm (x -10.254..10.254, y -24.254..-3.746, z 182..198), 4,096 mm³, 6 faces
+
+part die_b (reference): 22.541 x 22.541 x 16 mm (x -3.271..19.271, y 2.729..25.271, z 182..198), 4,096 mm³, 6 faces
+
+part die_c (reference): 16 x 16 x 16 mm (x -26..-10, y -6..10, z 204..220), 4,096 mm³, 6 faces
+
+checks
+  pass  single_solid(turret)  [C0101]
+  pass  single_solid(keep)  [C0101]
+  pass  single_solid(tray)  [C0101]
+  FAIL  min_wall(turret) >= 1.6  (min_wall(turret) is 0.135 mm, between `shell.side(4)` and `par_ns.side(+y)[4]` near (14.7, 36.1, 53.7))  [C0201]
+  pass  min_wall(keep) >= 1.6  (min_wall(keep) is 3 mm, between `walls.side(+x)` and `bay.side(4)` near (56.5, -43.6, 10))  [C0201]
+  pass  min_wall(tray) >= 1.4  (min_wall(tray) is 2.4 mm, between `body.side(3)` and `hollow.side(3)` near (53.3, -121.5, 19))  [C0201]
+  pass  top(turret) < 200  (top(turret) is 190 mm)  [C0207]
+  pass  fits_bed(turret, bed: size(220, 220, 250))  [C0102]
+  pass  lands(die_a, in: tray, against: …)  (`die_a` comes to rest on `tray` with its centre at (-1.5, -55.2, 11), after touching `turret.lower`, `turret.ramp`, `turret.sill`, `turret.par_ns`, `turret.deck_l`)  [C0104]
+  pass  lands(die_b, in: tray, against: …)  (`die_b` comes to rest on `tray` with its centre at (9.1, -55.1, 11), after touching `turret.upper`, `turret.lower`, `turret.ramp`, `turret.par_ns`, `turret.deck_l`)  [C0104]
+  pass  lands(die_c, in: tray, against: …)  (`die_c` comes to rest on `tray` with its centre at (-11.2, -55.1, 11), after touching `turret.upper`, `turret.lower`, `turret.cheek_l`, `turret.ramp`, `turret.par_ns`, `turret.sill`, `turret.deck_l`)  [C0104]
+note[N0300] motion: `tray` slide along +y, 0..84 mm: see W0570
+note[N0102] stands on the table (z 0) on: `keep.walls` within x -69.5..69.5, y -45..53; `keep.bast` (4 copies) within x -69.5..69.5, y -45..53; `keep.bay` … [more: --detail N0102]
+note[N0303] drops: `die_a`, let go where it is modelled, comes to rest on `tray.hollow` with its centre at (0.3, -55.3, 11), after touching `turret.lower`, `turret.ramp`, `turret.par_ns`, `turret.deck_l`
+note[N0303] drops: `die_b`, let go where it is modelled, comes to rest on `tray.hollow` with its centre at (7.3, -55.2, 11), after touching `turret.upper`, `turret.lower`, `turret.ramp`, `turret.par_ns` and 2 more
+note[N0303] drops: `die_c`, let go where it is modelled, comes to rest on `turret.ramp`, `turret.relief` with its centre at (-11.2, -28.8, 58.9), after … [more: --detail N0303]
+note[N0201] hardware: 4x M3x12 pan at `turret.screws`: 12 mm long from under the head; thread 7 mm into `keep`
+note[N0202] bill of materials: make turret (565.6 g PLA, 456.1 cm³), keep (56.3 g PLA, 45.4 cm³), tray (64.4 g PLA, 51.9 cm³); buy 4x M3x12 pan (turret to keep); not made here (reference) die_a, die_b, die_c
+note[N0110] gaps between parts: `turret` touches `keep` over x -69.5..69.5, y -45..53, z 30; `turret` to `tray` 2 mm at the closest, near (54, -44, 29); `keep` … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `turret.gaps` 5 x 12 x 13 to 11.7 x 11.7 x 13 mm x8, `turret.cup` 9 x 9 x 14 mm x4, … [more: --detail N0101]
+note[N0610] print: `turret` (1959.4 mm²), `keep` (120 mm²) need support lying as modelled; nothing says how the design prints yet, so these are notes, not … [more: --detail N0610]
+note[N0604] print: `turret` lies on its -z side as modelled: 139 x 98 x 160 mm, 11637.5 mm² on the bed; needs support under 28 faces (1959.4 mm²): … [more: --detail N0604]
+note[N0604] print: `keep` lies on its -z side as modelled: 139 x 98 x 30 mm, 2187.2 mm² on the bed; needs support under 10 faces (120 mm²): `blockb.bottom[1]` … [more: --detail N0604]
+note[N0604] print: `tray` lies on its -z side as modelled: 109 x 92 x 28 mm, 9292 mm² on the bed; needs no support
+note[N0602] material: `turret` PLA 565.6 g solid, about 188.7 g printed, 63.26 m of filament; `keep` PLA 56.3 g solid, about 32.1 g printed, 10.78 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `turret`, `keep`; plate 2: `tray`); export writes one 3MF per plate
+note[N0702] water: `turret` holds 19.09 ml in 5 basin(s), 18.9 ml left after draining: basin 1 on `turret.cup.floor`: 0.6 ml, 10 mm deep, lowest at (-64.2, … [more: --detail N0702]
+note[N0702] water: `tray` holds 134.47 ml in 1 basin(s), 134.47 ml left after draining: basin 1 on `tray.hollow.side(1)`: 134.47 ml, 15 mm deep, lowest at … [more: --detail N0702]
+
+problems
+error[E0576] `turret` does not move, so `keep` has nothing to move with
+  --> design.weave:113:3
+   |  keep with turret
+   |  ^^^^^^^^^^^^^^^^
+   = fix: delete this line: `keep with turret` (tried: it builds) (a part without a joint stands still with the frame, so `keep` stays where it is); only if `turret` is meant to move, give it a joint line: `turret slide +z range [0, 40]`
+warning[W0530] `turret` has a wall 0.13 mm thick between `shell.side(4)` and `par_ns.side(+y)[4]` near (14.7, 36.1, 53.7) (52 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:38:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0526] turret.post: `post` stops 1.1 mm short of `par_b` near (-55.5, 48.8, 42), 1.1 mm short of `par_f` near (55.5, -40.8, 42) without touching it
+  --> design.weave:65:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0570] tray: `tray` runs into `keep` from 0.9 mm (free up to there) to 80.5 mm, free again after (1.69 mm³ at most): `tray.body` against `keep.click`, `keep.taps` within [x 54.3..54.5, y -39.24..-38.76, z 8..26]; `tray.body` against `keep.click`, `keep.taps` within [x -54.5..-54.3, y -39.24..-38.76, z 8..26]; free on both sides, but contact extends past the 15 mm snap window from the modelled pose
+  --> design.weave:114:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`
+summarised: the full digest is 17192 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 1 of 11 checks FAILED; first error[E0576] turret; fix: delete this line: `keep with turret` (tried: it builds) (a part without a joint stands still with the frame, so `keep` stays where it is); only if `turret` is m…; all of them, with fixes, under `problems` above

@@ -1,0 +1,89 @@
+design dice_tower "Castle turret dice tower with a walled tray, for 16 mm dice"
+
+param die = 16 in 12..16
+param tower_h = 190 in 185..198       // battlement tips
+param bore = 70 in 68..72             // inside diameter of the shaft
+param wall = 4 in 3..5
+param floor_t = 3 in 2..5
+param door_w = 44 in 36..46
+param lip = 6 in 4..8                  // step the dice tip over into the tray
+param door_h = 52 in 48..52
+param tray_w = 124 in 110..150        // outside
+param tray_d = 96 in 80..120          // from the tray's back wall to its front
+param tray_h = 24 in 18..35           // to the foot of the battlements
+
+let r = bore / 2
+let ro = r + wall
+let rim = tower_h - 14                // floor of the gaps in the battlements
+let zu = 133                          // tip height of the upper baffle
+let zl = 89                           // tip height of the lower baffle
+let reach = r + 1                     // baffles pass the middle by 1 mm: no straight drop
+let yb = -32                          // tray back wall, outer side
+let yf = yb - tray_d                  // tray front, outer side
+let tw = 3                            // tray wall
+let gy = -(ro + 5)                    // front of the gatehouse
+param slope = 0.84 in 0.75..0.9        // exit ramp, rise per mm (0.84 is 40 degrees), straight to the lip
+let zg = floor_t + lip                // ramp height at the gate
+
+part turret material PLA color "#a9a59b" {
+  // Inside: the baffles slope 45 degrees above and below, so they need no support
+  ramp  = polygon([-r - 1, 0], [r + 1, 0], [r + 1, zg + slope*(r + 1 - gy)], [-r - 1, zg + slope*(-r - 1 - gy)], h: 2*ro) at {x: -ro, y: 0, z: 0} along +x
+  upper = add polygon([r + 1, zu - reach - 1], [r - reach, zu], [r + 1, zu + reach + 1], h: 2*ro) at {x: -ro, y: 0, z: 0} along +x
+  lower = add polygon([-r - 1, zl - reach - 1], [-r + reach, zl], [-r - 1, zl + reach + 1], h: 2*ro) at {x: -ro, y: 0, z: 0} along +x
+  // Straight side walls in line with the gate; their sloped tops steer dice to the middle
+  cheek_r = add polygon([door_w/2, 0], [r + 1, 0], [r + 1, 80 + (r + 1 - door_w/2)*1.2], [door_w/2, 80], h: 2*ro) at {x: 0, y: -ro, z: 0} along +y
+  cheek_l = add polygon([-door_w/2, 0], [-r - 1, 0], [-r - 1, 80 + (r + 1 - door_w/2)*1.2], [-door_w/2, 80], h: 2*ro) at {x: 0, y: -ro, z: 0} along +y
+  round = intersect cylinder(d: bore + 1, h: 200) at {x: 0, y: 0, z: 0}
+
+  // Shell: plinth, shaft, flared top with a funnel
+  shell = add revolve(polygon([r, 0], [ro + 4, 0], [ro + 4, 8], [ro, 14], [ro, rim - 18], [ro + 5, rim - 11], [ro + 5, tower_h], [ro + 0.5, tower_h], [ro + 0.5, rim], [r, rim - 6])) at {x: 0, y: 0, z: 0}
+  gaps  = cut box(12, 30, h: 30) at {x: 0, y: ro, z: rim} repeat 8 around z
+
+  // Tray
+  base   = add box(tray_w, tray_d, h: tray_h + 7) at {x: 0, y: (yb + yf)/2, z: 0}
+  hollow = cut box(tray_w - 2*tw, -yf - tw - ro, h: 60) at {x: 0, y: (yf + tw - ro)/2, z: floor_t}
+  notch_f = cut box(9, 20, h: 20) at [{x: -36, y: yf, z: tray_h}, {x: -18, y: yf, z: tray_h}, {x: 0, y: yf, z: tray_h}, {x: 18, y: yf, z: tray_h}, {x: 36, y: yf, z: tray_h}]
+  notch_s = cut box(tray_w + 10, 9, h: 20) at [{x: 0, y: yf + 24, z: tray_h}, {x: 0, y: yf + 42, z: tray_h}, {x: 0, y: yf + 60, z: tray_h}, {x: 0, y: yf + 78, z: tray_h}]
+
+  // Little round towers on the tray's front corners
+  post   = add cylinder(d: 20, h: tray_h + 16) at [{x: -tray_w/2 + 2, y: yf + 2, z: 0}, {x: tray_w/2 - 2, y: yf + 2, z: 0}]
+  cup    = cut cylinder(d: 13, h: 20) at [{x: -tray_w/2 + 2, y: yf + 2, z: tray_h + 10}, {x: tray_w/2 - 2, y: yf + 2, z: tray_h + 10}]
+  cren_x = cut box(24, 5, h: 20) at [{x: -tray_w/2 + 2, y: yf + 2, z: tray_h + 10}, {x: tray_w/2 - 2, y: yf + 2, z: tray_h + 10}]
+  cren_y = cut box(5, 24, h: 20) at [{x: -tray_w/2 + 2, y: yf + 2, z: tray_h + 10}, {x: tray_w/2 - 2, y: yf + 2, z: tray_h + 10}]
+
+  // Gatehouse: its back follows the round wall, so the shaft stays clear
+  gate   = add polygon([-29, gy], [29, gy], [29, -(r + 2)*cos(48)], [(r + 2)*sin(48), -(r + 2)*cos(48)], [(r + 2)*sin(36), -(r + 2)*cos(36)], [(r + 2)*sin(24), -(r + 2)*cos(24)], [(r + 2)*sin(12), -(r + 2)*cos(12)], [(r + 2)*sin(0), -(r + 2)*cos(0)], [-(r + 2)*sin(12), -(r + 2)*cos(12)], [-(r + 2)*sin(24), -(r + 2)*cos(24)], [-(r + 2)*sin(36), -(r + 2)*cos(36)], [-(r + 2)*sin(48), -(r + 2)*cos(48)], [-29, -(r + 2)*cos(48)], h: 67) at {x: 0, y: 0, z: 0}
+  gate_n = cut box(8, 10, h: 30) at [{x: -16.5, y: gy, z: 61}, {x: 0, y: gy, z: 61}, {x: 16.5, y: gy, z: 61}]
+  door   = cut polygon([-door_w/2, floor_t], [door_w/2, floor_t], [door_w/2, door_h - door_w/2 + 7], [7, door_h], [-7, door_h], [-door_w/2, door_h - door_w/2 + 7], h: -gy + 1 - r + 8) at {x: 0, y: gy - 1, z: 0} along +y
+
+  // Stonework: cross-shaped arrow slits (blind) and proud blocks
+  // Behind the arch the opening is full height, so a die's top corner cannot catch
+  relief = cut polygon([gy + 7, 30], [-r + 8, 30], [-r + 8, zl - r + 6.6], [gy + 7, zl + gy + 5.6], h: door_w) at {x: -door_w/2, y: 0, z: 0} along +x
+  sill   = add polygon([gy, 0], [-r + 10, 0], [-r + 10, zg + slope*(-r + 10 - gy)], [gy, zg], h: door_w) at {x: -door_w/2, y: 0, z: 0} along +x
+
+  slits  = cut polygon([-2, -15], [2, -15], [2, -2], [6, -2], [6, 2], [2, 2], [2, 13], [0, 16], [-2, 13], [-2, 2], [-6, 2], [-6, -2], [-2, -2], h: 3) at {x: 0, y: -(ro + 1), z: 108} along +y repeat 4 around z
+  for i in 1..2 {
+    stone_a[i] = add box(3, 11, h: 6) at {x: (ro - 0.5)*cos(i*80 + 25), y: (ro - 0.5)*sin(i*80 + 25), z: 14 + i*14} spin i*80 + 25
+    stone_b[i] = add box(3, 8, h: 6) at {x: (ro - 0.5)*cos(i*80 + 42), y: (ro - 0.5)*sin(i*80 + 42), z: 21 + i*14} spin i*80 + 42
+  }
+  for i in 4..9 {
+    stone_a[i] = add box(3, 11, h: 6) at {x: (ro - 0.5)*cos(i*80 + 25), y: (ro - 0.5)*sin(i*80 + 25), z: 14 + i*14} spin i*80 + 25
+    stone_b[i] = add box(3, 8, h: 6) at {x: (ro - 0.5)*cos(i*80 + 42), y: (ro - 0.5)*sin(i*80 + 42), z: 21 + i*14} spin i*80 + 42
+  }
+  for i in 2..9 {
+    stone_c[i] = add box(3, 11, h: 6) at {x: (ro - 0.5)*cos(i*80 + 205), y: (ro - 0.5)*sin(i*80 + 205), z: 14 + i*14} spin i*80 + 205
+  }
+}
+
+// Dice let go at the top, in different places and turned differently
+part die_a reference color "#c0392b" { cube = box(die, die, h: die) at {x: 0, y: -14, z: 182} spin 20 }
+part die_b reference color "#2c6fbb" { cube = box(die, die, h: die) at {x: 8, y: 14, z: 182} spin 50 }
+part die_c reference color "#e0b030" { cube = box(die, die, h: die) at {x: -18, y: 2, z: 204} spin 0 }
+
+check single_solid(turret)
+check min_wall(turret) >= 1.6
+check height(turret) < 200
+check fits_bed(turret, bed: size(220, 220, 250))
+check lands(die_a, in: turret.hollow, against: [turret])
+check lands(die_b, in: turret.hollow, against: [turret])
+check lands(die_c, in: turret.hollow, against: [turret])

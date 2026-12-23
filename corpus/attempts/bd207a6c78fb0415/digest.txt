@@ -1,0 +1,34 @@
+bottle_cage: Bike bottle cage, 73 mm bottle, two M5 bosses 64 mm apart, spring arms that lock in the bottle's groove
+built in 42 ms, 2 parts, 1 error, 1 warning (1 accepted)
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0323 cage.sweep_up, W0518 cage.cup (each with its fix under `problems` at the end)
+
+part bottle (reference): 73 x 73 x 247 mm (x -36.5..36.5, y -36.5..36.5, z 3..250), 881,151 mm³, 12 faces
+  body  revolve polygon 13 points    +881,151 mm³  [x -36.5..36.5, y -36.5..36.5, z 3..250]
+
+part cage (PETG): 82 x 86.5 x 138 mm (x -41..41, y -40..46.5, z 0..138), 134,018 mm³, 26 faces, keeps 81.5 ml of water standing after a rinse (19 mm deep)
+  arms      revolve polygon 9 points at …      +138,353 mm³  [x -41..41, y -39.8..42.2, z 0..138]
+  sweep_up  polygon(…, h: 120)               FAILED (see problems)
+  mouth     polygon 5 points h200 at …        −36,894.3 mm³  [x -30.47..30.47, y -26.23..-21.89, z 0..138]
+  cup       cylinder d80 h22 at …              +100,461 mm³  [x -37..37, y -40..38.2, z 0..22]
+  spine     box 24x15.5x113 at …              +27,555.1 mm³  [x -12..12, y 31..46.5, z 0..113]
+  bore      cylinder d74 h113 at …              −95,457 mm³  [x -37..37, y -37..37, z 3..116]
+note[N0202] bill of materials: make cage (170.2 g PETG, 134 cm³); not made here (reference) bottle
+note[N0604] print: `cage` lies on its -z side (`print: -z`): 82 x 86.5 x 138 mm, 5395.4 mm² on the bed; needs no support
+note[N0602] material: `cage` PETG 170.2 g solid, about 87.6 g printed, 28.67 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0702] water: `cage` holds 81.6 ml in 1 basin(s), 81.6 ml left after draining: basin 1 on `cage.bore.floor`: 81.6 ml, 19 mm deep, lowest at (-4, -36.7, 3); overflows at (22.8, 29.4, 22) off the part near (41, 1.3, 0) over `cage.arms.side(2)`; no drain: it holds it all (a drain hole at (-4, -36.7, 3) or a floor sloping to an edge empties it); most rain (92%) leaves over the edge near (-0.1, -33.1, 22) [tier: … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0593] `bottle` is soft and gives way: parts `bottle` and `cage` overlap: 23.12 mm³ of both, within x -33.403..33.403, y -23.753..-13.671, z 116..129.966
+
+problems
+error[E0323] cage.sweep_up: expected a length, got a list
+  --> design.weave:41:32
+   |  sweep_up = intersect polygon([[60, low0], for i in 0..22: [squeeze + rm*cos(i*wrap/22), low0 + rm*i*wrap/22*deg], [-60, tip_low], [-60, top_z], [-10, top_z], spline([5, top_z - 1], [22, spine_top + 5]), [rm - 2, spine_top], [60, spine_top]], h: 120) at {x: -60, y: 0, z: 0} along +x
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+warning[W0518] cage.cup: `cup` covers part of the opening of `mouth`
+  --> design.weave:43:3
+   |  cup = add cylinder(d: 2*(ri + cup_wall), h: cup_h) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too
+end: 1 error, 1 warning; first error[E0323] cage.sweep_up; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 50 ms)

@@ -1,0 +1,75 @@
+ploceus: fine FEA of `trowel` in case push took 3.1 s (74,393 tetrahedra)
+ploceus: fine FEA of `trowel` in case push took 3.1 s (74,393 tetrahedra)
+trowel: One-piece potting trowel, prints lying flat without supports
+built in 3886 ms, 1 part, 3 errors, 0 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0700 trowel.rim, E0641 trowel (each with its fix under `problems` at the end)
+
+part trowel (PETG): 218 x 60.253 x 23.492 mm (x -108..110, y -30.126..30.126, z 0..23.492), 85,627.5 mm³, 22 faces, keeps 0.8 ml of water standing after a rinse (20.7 mm deep), 1 hole or loop through
+  blade   polygon 4 points h110 at … along +x                 +290,400 mm³  [x 0..110, y -53..53, z 0..40]
+  hollow  polygon 4 points h112 at … along +x                 −237,232 mm³  [x 0..110, y -47.91..47.91, z 3.6..40]
+  plan    polygon 16 points (12 smooth) h60 at …             −31,082.2 mm³  [x 0..110, y -30.13..30.13, z 0..22.22]
+  bevel   polygon 5 points h80 at … along -y                     −54.7 mm³  [x 84..110, y -19.92..19.92, z 1.4..12.01]
+  rim     fillet                                            FAILED (see problems)
+  grip    loft ellipse 14x15 flat 2.85 to ellipse 22x21.5 flat 4.085 to ellipse 28x26.5 flat 5.035 to ellipse 31x29 flat 5.51 to ellipse 27x26 flat 4.94 to ellipse 24x24 flat 4.56 to ellipse 19x17 flat 3.23 to ellipse 9x5.4 flat 1.026 (smooth) h170 at … along +x     +64,418.8 mm³  [x -108..62, y -15.5..15.5, z 0..23.49]
+  hang    hole d7 at … along -z through                         −821.6 mm³  [x -97.5..-90.5, y -3.5..3.5, z 0..21.88]
+
+checks
+  pass  single_solid(trowel)  [C0101]
+  pass  min_wall(trowel) >= 1.2  (min_wall(trowel) is 1.278 mm, between `blade.side(2)` and `bevel.side(1)` near (110.2, -1, 0.6))  [C0201]
+  pass  width(trowel.plan) >= 109  (width(trowel.plan) is 110 mm)  [C0204]
+  pass  safety_factor(trowel) >= 2  (safety_factor(trowel) is 2.94 (against yield 44.6 MPa along the part, by beam bending: the section through (106.7, 0, 1.3) (2.7 x 12 mm, 31.8 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 15.2 MPa at (106.6, 6, 0)) in case push … [more: --detail all]
+  pass  fits_bed(trowel, bed: size(220, 220, 250))  [C0102]
+note[N0604] print: `trowel` lies on its -z side (`print: -z`): 218 x 60.2 x 23.5 mm, 5066.2 mm² on the bed; needs no support; the load path from `trowel.hang` to `…` runs along the layers (the strong way)
+note[N0602] material: `trowel` PETG 108.7 g solid, about 63.1 g printed, 20.64 m of filament (printed with 4 walls, 4 top and bottom layers and 40% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `trowel` case push, FEA: 74,393 quadratic tets, 2942 ms: deflection 1.39 mm at (110, -0.4, 0) toward (-0.147, -0.002, -0.989); stress 15.2 MPa at (106.6, 6, 0); safety factor 2.94 against yield 44.6 MPa along the part, by beam bending: the section through (106.7, 0, 1.3) (2.7 x 12 mm, 31.8 mm²) carries all the load, more than FEA shows beside the sharp edge there; pulls the layers apart at … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA (nozzle, layer, material assumed); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case pry: 0 loads, 1 support
+    fixed trowel.hang on `trowel` (466.8 mm², 1 face, facing -x)
+  case lift: 0 loads, 1 support
+    fixed trowel.hang on `trowel` (466.8 mm², 1 face, facing -x)
+  case push: 1 load, 1 support; the loads add up to 200 N toward -x
+    force 200 N at (110, 0, 0.7) toward -x on `trowel`
+    fixed trowel.hang on `trowel` (466.8 mm², 1 face, facing -x)
+
+problems
+error[E0700] trowel.rim: a round of 1.2 leaves a wall 0.29 mm thick between rim.end and rim.end near (82.8, 18.4, 10.5)
+  --> design.weave:26:3
+   |  rim    = fillet edges(hollow, plan) 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `fillet outside` rounds what it can and lists what it left sharp
+error[E0641] the point (104, 0, 1.8) is 1.8 mm from the nearest part, `trowel` (its surface is nearest at (104, 0, 0))
+  --> design.weave:34:30
+   |  loadcase pry { load 100 N on {x: 104, y: 0, z: 1.8} toward -z }
+   |                               ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`trowel.<feature>.<face>`)
+error[E0641] the point (104, 0, 1.8) is 1.8 mm from the nearest part, `trowel` (its surface is nearest at (104, 0, 0))
+  --> design.weave:35:31
+   |  loadcase lift { load 100 N on {x: 104, y: 0, z: 1.8} toward +z }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`trowel.<feature>.<face>`)
+end: 3 errors, 0 warnings; 5 checks pass; first error[E0700] trowel.rim; fix: use a smaller fillet, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `fillet outside` rounds what it…; all of them, with fixes, under `problems` above
+trowel: One-piece potting trowel, prints lying flat without supports
+built in 924 ms, 1 part, 3 errors, 0 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0700] trowel.rim: a round of 1.2 leaves a wall 0.29 mm thick between rim.end and rim.end near (82.8, 18.4, 10.5)
+  --> design.weave:26:3
+   |  rim    = fillet edges(hollow, plan) 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `rim    = fillet edges(hollow, plan) 0.35` (tried: it builds): the largest of 0.9, 0.6, 0.35 that does. Or: use a smaller fillet, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `fillet outside` rounds what it can and lists what it left sharp
+error[E0641] the point (104, 0, 1.8) is 1.8 mm from the nearest part, `trowel` (its surface is nearest at (104, 0, 0))
+  --> design.weave:34:30
+   |  loadcase pry { load 100 N on {x: 104, y: 0, z: 1.8} toward -z }
+   |                               ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`trowel.<feature>.<face>`)
+error[E0641] the point (104, 0, 1.8) is 1.8 mm from the nearest part, `trowel` (its surface is nearest at (104, 0, 0))
+  --> design.weave:35:31
+   |  loadcase lift { load 100 N on {x: 104, y: 0, z: 1.8} toward +z }
+   |                                ^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`trowel.<feature>.<face>`)
+Form (advisory) trowel: 85.6 cm³ solid, 27.7% of axis-aligned box, volume centroid 37% up, largest planar face 5069 mm². Approx. silhouette fill front/right/top 80/55/61%. Outline (the silhouette's shape): front fills 94% of its hull, 9.18 wide per tall, 1 notch (top 5% of the hull, 29% deep), 0 holes; right fills 72% of its hull, 2.56 wide per tall, 2 notches (top-left 14% of the hull, 46% deep; top-right 14% of the hull, 46% deep), 0 holes; top fills 83% of its hull, 3.63 wide per tall, 2 notches (top 8% of the hull, 28% deep; bottom 8% of the hull, 28% deep), 1 hole.
+wrote b.png (4 views, drawn on the CPU in 72 ms)
+Form (advisory) trowel: 85.6 cm³ solid, 27.7% of axis-aligned box, volume centroid 37% up, largest planar face 5069 mm². Approx. silhouette fill front/right/top 80/55/61%. Outline (the silhouette's shape): front fills 94% of its hull, 9.18 wide per tall, 1 notch (top 5% of the hull, 29% deep), 0 holes; right fills 72% of its hull, 2.56 wide per tall, 2 notches (top-left 14% of the hull, 46% deep; top-right 14% of the hull, 46% deep), 0 holes; top fills 83% of its hull, 3.63 wide per tall, 2 notches (top 8% of the hull, 28% deep; bottom 8% of the hull, 28% deep), 1 hole.
+wrote c.png (1 view, drawn on the CPU in 237 ms)

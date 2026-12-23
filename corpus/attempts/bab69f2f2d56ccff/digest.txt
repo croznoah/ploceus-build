@@ -1,0 +1,59 @@
+bottle_cage: Bike bottle cage, 73 mm bottle, two M5 bosses 64 mm apart, spring arms that lock in the bottle's groove
+built in 540 ms, 2 parts, 3 errors, 1 warning (1 accepted); 2 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 cage.sweep_up, E0341 cage.slit1, E0520 cage.lead, W0518 cage.cup (each with its fix under `problems` at the end)
+
+part bottle (reference): 73 x 73 x 247 mm (x -36.5..36.5, y -36.5..36.5, z 3..250), 881,151 mm³, 12 faces
+  body  revolve polygon 13 points    +881,151 mm³  [x -36.5..36.5, y -36.5..36.5, z 3..250]
+
+part cage (PETG): 82 x 86.5 x 138 mm (x -41..41, y -40..46.5, z 0..138), 120,500 mm³, 99 faces, keeps 86.1 ml of water standing after a rinse (22 mm deep), 6 holes or loops through
+  sweep_up  polygon 48 points h120                  FAILED (see problems)
+  slit1     polygon(…, h: 120)                      FAILED (see problems)
+  lead      chamfer                                 FAILED (see problems)
+  (12 more features built; --detail cage lists them)
+
+checks
+  pass  single_solid(cage)  [C0101]
+  pass  min_wall(cage) >= 1.6  (min_wall(cage) is 3 mm, between `arms.bottom` and `bore.floor` near (34.2, 6.2, 1.5))  [C0201]
+  skip  safety_factor(cage) >= 2  (it is not a clean beam, plate or pressure vessel (it is held by `cage.bolt_lo`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 194,342 tetrahedra for `cage` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `cage.arms.side(2)` and `cage.arms.side(9)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 29.1 (the section through (0, 42.4, 54.4) (24 x 113 mm, 2331 mm²) carries all the load past it to the supports: 0.00000453 MPa at (-12, 42.4, 0) by beam bending, so its peak stress is at least that (safety factor at most 9943174); the 4.82 mm wall pushed at (-29.9, -20.5, 123) bends there to about 
+  skip  deflection(cage, case: spread) <= 9 mm  (it is not a clean beam, plate or pressure vessel (it is held by `cage.bolt_lo`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 194,342 tetrahedra for `cage` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `cage.arms.side(2)` and `cage.arms.side(9)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser)  [C0301]
+note[N0201] hardware: 1x M5x12 socket head screw at `cage.bolt_lo`: 12 mm long from under the head; bites into nothing in the design, its tip 7.9 mm out past the far side of the 4.1 mm stack it passes through
+note[N0201] hardware: 1x M5x12 socket head screw at `cage.bolt_up`: length not checked (`cage.bolt_up` is not a round hole; cut it `hole(M5 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0202] bill of materials: make cage (153 g PETG, 120.5 cm³); buy M5x12 socket head screw (lower boss), M5x12 socket head screw (upper boss); not made here (reference) bottle
+note[N0604] print: `cage` lies on its -z side (`print: -z`): 82 x 86.5 x 138 mm, 3879.4 mm² on the bed; needs no support; the load path from `cage.bolt_lo` to … [more: --detail N0604]
+note[N0602] material: `cage` PETG 153 g solid, about 82.5 g printed, 27 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm … [more: --detail N0602]
+note[N0600] structural: `cage` case spread: not a clean beam, plate or pressure vessel (it is held by `cage.bolt_lo`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0702] water: `cage` holds 81.63 ml in 1 basin(s), 81.63 ml left after draining: basin 1 on `cage.bore.floor`: 81.63 ml, 19 mm deep, lowest at (-4, -36.7, … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0593] `bottle` is soft and gives way: parts `bottle` and `cage` overlap: 23.12 mm³ of both, within x -33.403..33.403, y -23.753..-13.671, z 116..129.966
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case spread: 2 loads, 2 supports
+    force 15 N at (29.9, -20.5, 123) toward +x on `cage`
+    force 15 N at (-29.9, -20.5, 123) toward -x on `cage`
+    fixed cage.bolt_lo on `cage` (70.8 mm², 1 face, facing several ways)
+    fixed cage.bolt_up on `cage` (95.4 mm², 4 faces, facing several ways)
+
+problems
+error[E0520] cage.sweep_up: boolean produced an invalid body: edge 47 is used by 1 coedges (a closed solid needs 2); edge 48 is used by 1 coedges (a closed solid needs 2); edge 49 is used by 1 coedges (a closed solid needs 2); edge 51 is used by 1 coedges (a closed solid needs 2); edge 52 is used by 1 coedges (a closed solid needs 2); edge 53 is used by 1 coedges (a closed solid needs 2); edge 54 is used by 1 coedges (a closed solid needs 2); edge 55 is used by 1 coedges (a closed solid needs 2); edge 56 is used by 1 coedges (a closed solid needs 2); edge 57 is used by 1 coedges (a closed solid needs 2); edge 58 is used by 1 coedges (a closed solid needs 2); edge 84 is used by 1 coedges (a closed solid needs 2); edge 85 is used by 1 coedges (a closed solid needs 2); edge 86 is used by 1 coedges (a closed solid needs 2); edge 87 is used by 1 coedges (a closed solid needs 2); edge 88 is us
+  --> design.weave:45:3
+   |  sweep_up = intersect polygon([[60, low0], for i in 0..22: [squeeze + rm*cos(i*wrap/22), low0 + rm*i*wrap/22*deg], [-60, tip_low], [-60, top_z], for i in 0..20: [squeeze + rm*cos(100 - i*4), top_z - (top_z - spine_top)*(1 - cos(i*9))/2], [60, spine_top]], h: 120) at {x: -60, y: 0, z: 0} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: intersect, validate (invalid-body): edge 47 (section); open edges 32; 32 edges without two faces; at (40.994, 0.519, 137.201)
+error[E0341] cage.slit1: the outline crosses itself: the segment from point 9 meets the one from point 17
+  --> design.weave:53:19
+   |  slit[k] = cut polygon([for i in 0..12: [squeeze + rm*cos(s0 + i*(s1 - s0)/12), low0 + rib + k*(slit_h + rib) + rm*(s0 + i*(s1 - s0)/12)*deg], for i in 0..12: [squeeze + rm*cos(s1 - i*(s1 - s0)/12), low0 + rib + k*(slit_h + rib) + slit_h + rm*(s1 - k*22 - i*(s1 - k*22 - s0)/12)*deg]], h: 120) at {x: -60, y: 0, z: 0} along +x
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for these values one side runs across another: move the points so the outline goes round once without crossing (work each point out from the params in order round the outline, so a long side cannot pass a short one)
+error[E0520] cage.lead: a chamfer of 1 mm does not fit on the edge between cup.top and arms.side(9): cup.top is only 0.19 mm wide there
+  --> design.weave:60:3
+   |  lead = chamfer cup.top.edges 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest chamfer that fits there is just under 0.19 mm (smaller sizes tried (0.75, 0.5, 0.3, 0.15) do not build either)
+   = kernel: chamfer, blend-size (face-too-narrow): cup.top (plane), arms.side(9) (cylinder), edge 119 (circle); size 1; width 0.1876; largest 0.1876
+warning[W0518] cage.cup: `cup` covers part of the opening of `mouth`
+  --> design.weave:47:3
+   = fix: what goes through that opening (a cable, a plug, a screw) is blocked where this sits: move one of them clear (compare their [x … y … z …] ranges), or cut the opening again after this feature if it should go through it too
+summarised: the full digest is 11581 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 1 warning; 2 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] cage.sweep_up; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 59 ms)

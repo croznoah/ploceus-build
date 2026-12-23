@@ -1,0 +1,60 @@
+design jar_lid "Screw-on jar lid with deep finger scallops for wet hands"
+
+// Measured on the jar
+param neck_d = 63 in 58..70         // across the thread crests
+param pitch = 4 in 3..6
+param turns = 1.5 in 1..2
+param neck_h = 12 in 10..20         // rim down to the shoulder
+
+// Fit
+param fit = 0.8 in 0.4..1.4         // play on the diameter: raise if tight, lower if loose
+param bite = 0.8 in 0.5..1.1        // how far the lid's thread reaches in behind the jar's, per side
+param liner_t = 1 in 0.5..2         // soft sealing disc
+
+// Grip
+param grip_d = 76 in 74..90
+param scallops = 12 in 8..16
+param scallop_deep = 3 in 2..4
+param roof = 3 in 2..5
+
+let bore = neck_d + fit
+let ridge = fit/2 + bite
+let rim_z = neck_h - 1.5            // open edge stops 1.5 mm above the shoulder
+let ceiling = rim_z + liner_t
+let start_z = 1.5
+let cut_d = 16
+
+part jar reference {
+  shoulder = cylinder(d: 84, h: 8) at {x: 0, y: 0, z: rim_z - neck_h - 8}
+  neck = add cylinder(d: neck_d - 2.6, h: neck_h) on shoulder.top
+  ridge_j = add sweep(polygon([-0.4, -0.9], [1.3, -0.5], [1.3, 0.5], [-0.4, 0.9]), along: helix(d: neck_d - 2.6, pitch: pitch, turns: turns)) at {x: 0, y: 0, z: start_z + 1.85}
+  mouth = cut cylinder(d: neck_d - 9, depth: neck_h + 6) on neck.top
+}
+
+part liner reference {
+  disc = cylinder(d: neck_d - 2.2, h: liner_t) at {x: 0, y: 0, z: rim_z}
+}
+
+part lid material PETG print: +z color "#2f7f86" {
+  body = cylinder(d: grip_d, h: ceiling + roof)
+  grip = cut cylinder(d: cut_d, h: ceiling + roof + 2) at circle(scallops, d: grip_d + cut_d - 2*scallop_deep) through
+  soft = fillet edges(body.side, grip) 2
+  top_edge = chamfer body.top.edges 1.2
+  low_edge = chamfer body.bottom.edges 0.6
+  bore_c = cut cylinder(d: bore, depth: ceiling) on body.bottom
+  lead = chamfer edges(body.bottom, bore_c) 0.4
+  // the flank toward the roof is 45 degrees: it prints without support and pulls the lid down
+  // both ends fade into the wall over 15 mm, so it starts easily
+  thread = add loft(polygon([0.4, -0.9 - ridge], [-0.1, -0.4 - ridge], [-0.1, 0.4], [0.4, 1.1]), polygon([0.4, -0.9 - ridge], [-ridge, -0.4], [-ridge, 0.4], [0.4, 1.1]), polygon([0.4, -0.9 - ridge], [-ridge, -0.4], [-ridge, 0.4], [0.4, 1.1]), polygon([0.4, -0.9 - ridge], [-0.1, -0.4 - ridge], [-0.1, 0.4], [0.4, 1.1]), along: helix(d: bore, pitch: pitch, turns: turns), at: [0, 0.05, 0.95, 1], ruled: true) at {x: 0, y: 0, z: start_z}
+}
+
+fixed lid.thread
+// 5 N*m, a hard twist: two fingers pushing on opposite sides
+load 70 N at {x: 36, y: 0, z: 7} on lid toward -y
+load 70 N at {x: -36, y: 0, z: 7} on lid toward +y
+check safety_factor(lid) >= 2
+accept W0577 lid "it unscrews: checked over 2.5 turns, it comes off freely"
+accept W0751 lid "2 mm2 at 49 degrees where the thread fades out: a ridge 1 mm deep prints clean there"
+check single_solid(lid)
+check min_wall(lid) >= 2
+check fits_bed(lid, bed: size(220, 220, 250))

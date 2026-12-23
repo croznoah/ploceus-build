@@ -1,0 +1,90 @@
+PRINTING (the design side; slicing and print time are the slicer's)
+  part bracket print: -y { … }     // the side on the bed: +x -x +y -y +z -z, or flipped (+z)
+  part bracket print: auto { … }   // picked: least support, load paths along the layers, bed contact
+  printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG,
+            infill: 15, walls: 2, filament: 1.75 mm }   // the last three only for the mass estimate
+  Every build: a `print:` note per made part (side, size, bed contact, each face that needs support
+  with where it is, bridges, islands, a side that needs less) and a `material:` note (mass solid and
+  as printed, filament). With a `printer` block, or `print:` on the part, they are warnings:
+  W0750 island, W0751 overhang or ledge, W0752 bridge too long, W0753 level hole too big to bridge,
+  W0754 too small a foot. Their fix turns the part where that helps, and keeps a loaded part's
+  load path along the layers. A ledge's fix also gives a brace where one fits, built and checked
+  before it is offered: `cap_brace = chamfer edges(cap.bottom, shaft) 11` (a 45 degree slope),
+  or where no chamfer fits a rib, `arm_rib = add rib(size: 25, t: 10) between stem.side(+x) and
+  arm.bottom` (a sloped underside too). An island's fix gives a post under it, a long bridge's
+  ribs splitting it, a level plain hole's `print: teardrop`; each line built and checked.
+FITS
+  bore = cut hole(d: 8, fit: slide) on body.top through   // a hole an 8 mm shaft slides in
+  fit classes: press, snug, slide, loose. The cut is larger by the class's clearance (scaled with
+  the nozzle), by what a printed hole loses (more lying level than standing upright, as the part
+  prints), and by the material's shrink; the feature line says each.
+  clearance(slide)   // the gap a side for that fit: check gap(lid, box) >= clearance(slide)
+FIRST LAYER
+  W0755 a sharp bottom edge on the bed beside another part flares into it (elephant foot);
+  W0756 a fit hole opening on the bed is squeezed at its mouth. The fix line is the chamfer.
+CHECKS
+  check printable(bracket, lid)          // no support, islands or long bridges; fits the bed
+  check overhang_area(bracket) <= 50     // mm² that needs support, lying as it prints
+  check printed_mass(bracket) <= 20 g    // with walls and infill
+  check filament(bracket) <= 5000        // mm of filament
+EXPORT
+  ploceus build d.weave --3mf out.3mf      // each part in its print pose, laid out on the bed, one file
+                                         // per plate (out-plate2.3mf, …), material and colour per part
+  --stl <dir> writes each part in its print pose too; --as-modelled keeps assembly positions.
+  A part that is not one solid, or whose mesh is not closed and manifold, is not exported.
+not exported: the build has 1 error, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built
+watering_can: Small houseplant watering can, 800 ml, with a push-on rose
+built in 913 ms, 2 parts, 1 error, 1 warning (2 accepted); 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0710 can.tip.bottom, W0520 can (each with its fix under `problems` at the end)
+
+part can (PETG): 258.196 x 108.143 x 160.728 mm (x -98..160.196, y -54.072..54.072, z 0..160.728), 155,521 mm³, 43 faces, keeps 217.2 ml of water standing after a rinse (121.9 mm deep), 2 holes or loops through
+  body     revolve polygon 6 points (2 smooth)               +1,038,261 mm³  [x -54.07..54.07, y -54.07..54.07, z 0..125]
+  spout    loft circle d19 to circle d13 to circle d10.1 (smooth) along spline path through 4 points (169.59 mm long) at …     +19,719.6 mm³  [x 52.31..151.95, y -8.64..8.64, z 20.19..150.14]
+  tip      cone d10.1/8.9 h14 on spout.top (facing +z tilted 38.5° toward +x)       +993.7 mm³  [x 144.05..160.2, y -5.05..5.05, z 143.86..160.73]
+  handle   sweep rect 20x10 r4 along path of 4 points at …     +27,962.9 mm³  [x -98..-44.73, y -10..10, z 13.11..119]
+  roots    fillet 1.5 on 16 edges                                 +91.5 mm³
+  collar   fillet 1.5 on 3 edges                                  +49.6 mm³
+  cavity   revolve polygon 6 points (2 smooth) at …            −920,251 mm³  [x -51.7..51.7, y -51.7..51.7, z 3..125]
+  bore     loft circle d15.4 to circle d9.4 to circle d5.5 (smooth) along spline path through 4 points (169.59 mm long) at …     −10,739.3 mm³  [x 49.67..150.15, y -7.01..7.01, z 19.83..148.71]
+  tipbore  cylinder d5.5 h14.5 on tip.top (facing +z tilted 38.5° toward +x), also opens through bore.side       −332.6 mm³  [x 145.85..158.87, y -2.75..2.75, z 145.29..159.67]
+  mark     cylinder d93.5 h1.2 at …                              −159.5 mm³  [x -46.75..46.75, y -46.75..46.75, z 102.4..103.6]
+  rim      fillet 0.9 on 1 edge                                   −75.1 mm³
+
+part rose (PETG): 36 x 36 x 28.529 mm (x -18..18, y -18..18, z 0..28.529), 5,765.1 mm³, 50 faces, 19 holes or loops through
+  body  revolve polygon 6 points                           +13,483.1 mm³  [x -18..18, y -18..18, z 0..28.53]
+  room  revolve polygon 6 points at …                       −7,613.1 mm³  [x -16..16, y -16..16, z 1.8..28.53]
+  jet0  hole d1.5 on body.bottom through wall                   −3.2 mm³  [x -0.75..0.75, y -0.75..0.75, z 0..1.8]
+  jet1  hole d1.5 on body.bottom through wall x6, `room` is 15 mm in from the outside, behind the opening       −19.1 mm³  [x -6.25..6.25, y -5.51..5.51, z 0..1.8]
+  jet2  hole d1.5 on body.bottom through wall x12, `room` is 9 mm in from the outside, behind the opening       −38.2 mm³  [x -12.25..12.25, y -12.25..12.25, z 0..1.8]
+  lead  chamfer 0.5 on 1 edge                                     −4 mm³
+  foot  chamfer 0.6 on 20 edges (1 along `body`, 1 along `jet0`, 6 along `jet1`, 12 along `jet2`)       −40.5 mm³
+
+checks
+  pass  single_solid(can)  [C0101]
+  pass  min_wall(can) >= 1.6  (min_wall(can) is 1.751 mm, between `spout.side` and `bore.side` near (76.4, -5, 53.7))  [C0201]
+  pass  volume(can.cavity) >= 850 ml  (volume(can.cavity) is 920251 mm³ (920.3 ml))  [C0203]
+  pass  bottom(can.bore) >= floor_t  (bottom(can.bore) is 19.831 mm)  [C0208]
+  FAIL  top(can.bore) >= body_h + 20 + spout_bore  (top(can.bore) is 148.712 mm)  [C0207]
+  pass  single_solid(rose)  [C0101]
+  pass  min_wall(rose) >= 1.6  (min_wall(rose) is 1.8 mm, between `body.bottom` and `room.bottom` near (2.2, -0.4, 0.9))  [C0201]
+note[N0102] stands on the table (z 0) on: `can.body` within x -50..50, y -50..50; `rose.body` within x -17.4..17.4, y -17.4..17.4
+note[N0202] bill of materials: make can (197.5 g PETG, 155.5 cm³), rose (7.3 g PETG, 5.8 cm³)
+note[N0604] print: `can` lies on its -z side as modelled: 258.2 x 108.1 x 160.7 mm, 7843.7 mm² on the bed; needs support under 6 faces (698.1 mm²): `handle.side(+y)` overhangs at 90 deg from upright (45 prints), 448.6 mm² at [x -85.8..-49, y -6..6, z 105.9..109]; `handle.corner(-x+y)` overhangs at 87 deg from upright (45 prints), 114.6 mm² at [x -85.5..-48, y 6..8.8, z 106.2..110.2]; `handle.corner(+x+y)` overhangs at 87 deg from upright (45 prints), 114.6 mm² at [x -85.5..-48, y -8.8..-6, z 106.2..110.2]; and 3 more
+note[N0604] print: `rose` lies on its -z side as modelled: 36 x 36 x 28.5 mm, 840.4 mm² on the bed; needs no support
+note[N0602] material: `can` PETG 197.5 g solid, about 197.5 g printed, 64.66 m of filament; `rose` PETG 7.3 g solid, about 7.3 g printed, 2.4 m of filament; in all PETG 204.8 g, 67.06 m (printed with 6 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `can`; plate 2: `rose`); export writes one 3MF per plate
+note[N0702] water: `can` holds 170.53 ml in 1 basin(s), 170.53 ml left after draining: basin 1 on `can.cavity.bottom`: 170.53 ml, 31.2 mm deep, lowest at (-10.8, -39.9, 3); overflows at (27.9, 33.2, 34.2) off the part near (58.1, 7.4, 0) over `can.body.side(2)`; no drain: it holds it all (a drain hole at (-10.8, -39.9, 3) or a floor sloping to an edge empties it); most rain (52%) leaves underneath near (58.1, 7.4, 0) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable need
+note[N0590] accepted W0620 `can` ("prints turned 45 deg on the bed: 190 x 190 mm footprint"): `can` is 258.196 x 108.143 x 160.728 mm and does not fit the 220 x 220 x 250 mm bed, even turned a quarter turn
+note[N0590] accepted W0751 `can` ("flat underside is a 36 mm bridge held at both ends"): `can` lying on its -z side needs support under 698.1 mm²: `handle.side(+y)` overhangs at 90 deg from upright (45 prints), 448.6 mm² at [x -85.8..-49, y -6..6, z 105.9..109]; `handle.corner(-x+y)` overhangs at 87 deg from upright (45 prints), 114.6 mm² at [x -85.5..-48, y 6..8.8, z 106.2..110.2]; `handle.corner(+x+y)` overhangs at 87 deg from upright (45 prints), 114.6 mm² at [x -85.5..-48, y -8.8..-6, z 106.2..110.2]
+
+problems
+error[E0710] `can.tip.bottom` has no flat face to align with (`can.tip.bottom` faces -z tilted 38.5° toward -x)
+  --> design.weave:59:26
+   = fix: its flat faces are `can.tip.top`
+warning[W0520] parts `can` and `rose` overlap: 1987.549 mm³ of both, within x -18..18, y -18..18, z 0..3
+  --> design.weave:49:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+end: 1 error, 1 warning; 1 of 7 checks FAILED; first error[E0710] can.tip.bottom; fix: its flat faces are `can.tip.top`; all of them, with fixes, under `problems` above

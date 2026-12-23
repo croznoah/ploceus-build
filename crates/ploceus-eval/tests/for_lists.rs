@@ -39,7 +39,7 @@ fn mistakes_are_named() {
         ("[for i in 0..2.5: [i, 0]]", "E0303", "whole numbers"),
         ("[for i in 3..0: [i, 0]]", "E0303", "0..3"),
         ("[for i in 0..100000: [i, 0]]", "E0303", "more than"),
-        ("[for i in 0: [i, 0]]", "E0104", "lo..hi"),
+        ("[for i in 0: [i, 0]]", "E0303", "0..8"),
         ("[for i 0..3: [i, 0]]", "E0101", "for i in 0..8"),
         ("[for n in 0..3: [n, n * n]]", "E0205", "same name"),
         ("[for i in 0..3: [i, i * k]]", "E0206", "`k`"),

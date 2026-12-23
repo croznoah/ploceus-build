@@ -85,7 +85,7 @@ fn rename(e: &mut Expr, from: &str, to: &str) {
         }
         ExprKind::Record(fs) => fs.iter_mut().for_each(|(_, x)| rename(x, from, to)),
         ExprKind::List(xs) => xs.iter_mut().for_each(|x| rename(x, from, to)),
-        ExprKind::For { lo, hi, body, .. } => [lo, hi, body].into_iter().for_each(|x| rename(x, from, to)),
+        ExprKind::For { lo, hi, body, .. } => [lo, body].into_iter().chain(hi).for_each(|x| rename(x, from, to)),
         _ => {}
     }
 }

@@ -1,0 +1,165 @@
+design greenhouse_vent "Hand-cranked worm vent opener for a mini greenhouse lid, on a 3 mm plywood wall"
+// x along the wall, +y into the greenhouse, z = 0 at the wall's top edge (underside of the closed lid)
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param lift = 60 in 30..70 @user          // opening at the lid's front edge
+param lid_depth = 300 in 250..500 @user  // front edge to rear hinge line
+param lid_t = 6 in 3..20 @user           // lid thickness
+param ply = 3 in 2..6 @user              // wall thickness
+param arm = 70 in 60..90                 // axle to lift pin
+param rest_angle = 12 deg in 5..20           // arm below level when closed
+
+// worm drive: one start, lead angle 4.3 deg, so the lid cannot turn it back
+let m = 1.5
+let worm_d = 20
+let teeth = 36
+let press = 28                           // steeper flanks than the usual 20: the worm prints standing up
+let lead = atan(m / worm_d)
+let apart = worm_d/2 + m*teeth/2
+
+// positions
+let plate_t = 6
+let yc = 35                              // axle, from the wall's inner face
+let zc = -14                             // axle, below the lid
+let zw = zc - apart                      // worm axis
+let hinge_y = lid_depth - ply            // lid hinge line; the lid's front is flush with the wall's outside
+let drop = arm*sin(rest_angle) - zc      // lift pin below the lid's underside
+let phi = asin(lift / lid_depth)         // lid angle when open
+let swing = asin((-drop + (hinge_y - yc)*sin(phi) - zc*cos(phi)) / arm) - phi + rest_angle
+let knob_turn = swing / 1 deg * teeth     // degrees of knob, closed to open
+let pin_y = yc + arm*cos(rest_angle)
+let pin_z = zc - arm*sin(rest_angle)
+let web_y = yc + 20.5                    // rear worm bearing
+let web_t = 7
+let out_t = 4                            // outside plate
+let bolts = [{x: -27, z: -13}, {x: 27, z: -13}, {x: -27, z: -64}, {x: 27, z: -64}]
+let bolts_lid = [{x: -18, y: pin_y - 11}, {x: 18, y: pin_y - 11}, {x: -18, y: pin_y + 11}, {x: 18, y: pin_y + 11}]
+// end stop: the rocker's tail lands on a ledge 1.5 deg past fully open
+let tail_a = 160 deg
+let stop_a = tail_a + swing + 1.5 deg - 180 deg  // slope of the ledge's top
+let s14 = -14*tan(stop_a) - 4/cos(stop_a)
+let s29 = -29*tan(stop_a) - 4/cos(stop_a)
+
+part wall reference material plywood {
+  sheet = box(200, ply, h: 160) at {x: 0, y: -ply/2, z: -160}
+  shaft_hole = cut hole(d: 25) on sheet.side(-y) at {x: 0, z: zw} through
+  bolt_holes = cut hole(M4 clearance) on sheet.side(-y) at bolts through
+}
+
+part lid reference material plywood {
+  panel = box(300, lid_depth, h: lid_t) at {x: 0, y: hinge_y - lid_depth/2, z: 0}
+  bolt_holes = cut hole(M4 clearance) on panel.top at bolts_lid through
+}
+
+part housing material PETG color "#3f6f52" print: -y {
+  plate = box(x: 68, y: plate_t, z: 68) at {x: 0, y: plate_t/2, z: -72}
+  round_c = fillet edges(plate.side(+x), plate.top) 6
+  cheek = add polygon([6.5, zc + 11], [12.5, zc + 11], [12.5, zc - 16], [18, zc - 16], [18, zw - 11], [12.5, zw - 11], [12.5, zc - 23], [6.5, zc - 23], h: web_y + web_t - 1) at {x: 0, y: 1, z: 0} along +y mirror x
+  web = add box(x: 30, y: web_t, z: 20) at {x: 0, y: web_y + web_t/2, z: zw - 11}
+  gusset = add polygon([13, web_y - 5.5], [13, web_y + 1], [7, web_y + 1], [7, web_y + 0], h: 20) at {x: 0, y: 0, z: zw - 11} mirror x
+  ledge = add polygon([yc - 14, zc + s14], [yc - 14, zc + s14 - 4], [3, zc - 21.5], [3, zc + s29 - 0.8], h: 15) at {x: -7.5, y: 0, z: 0} along +x
+  trim = cut polygon([yc + 12, zc + 20], [yc + 40, zc + 20], [yc + 40, zc - 17], [yc + 27, zc - 17], h: 60) at {x: -30, y: 0, z: 0} along +x
+  axle = cut hole(d: 6.3) at {x: -30, y: yc, z: zc} along +x through
+  front_bore = cut cylinder(d: 24.5, h: plate_t + 2) at {x: 0, y: -1, z: zw} along +y
+  rear_bore = cut cylinder(d: 12.4, h: web_t + 2) at {x: 0, y: web_y - 1, z: zw} along +y
+  screws = cut hole(M4 clearance) on plate.side(-y) at bolts through
+  traps = cut nut_trap(M4) on plate.side(+y) at bolts
+}
+
+part worm_shaft material PETG color "#d9a441" print: +y {
+  thread = worm(module: m, d: worm_d, l: 30, pressure: press) at {x: 0, y: yc - 15, z: zw} along +y
+  core = add cylinder(d: 16.2, h: web_y - 0.3 - 5) at {x: 0, y: 5, z: zw} along +y
+  tail = add cylinder(d: 12, h: web_t + 2) at {x: 0, y: web_y - 0.5, z: zw} along +y
+  journal = add cylinder(d: 24, h: ply + plate_t + 1 - 0.2) at {x: 0, y: -ply + 0.2, z: zw} along +y
+  flare = add cone(24, 16.2, h: 4) at {x: 0, y: plate_t + 1, z: zw} along +y
+  stem = add cylinder(d: 12, h: out_t + 17) at {x: 0, y: -ply + 0.4, z: zw} along -y
+  flat = cut box(x: 14, y: 16.5, z: 4) at {x: 0, y: -ply - out_t - 0.7 - 8.25, z: zw + 4.2}
+  tap = cut hole(M4 tap, depth: 16) on stem.top
+  rear_cone = chamfer edges(core.top, core) 1.9
+}
+
+part outer_plate material PETG color "#3f6f52" print: +y {
+  plate = box(x: 68, y: out_t, z: 68) at {x: 0, y: -ply - out_t/2, z: -72}
+  round_c = fillet edges(plate.side(+x), plate.top) 6
+  bore = cut cylinder(d: 12.5, h: 20) at {x: 0, y: 0, z: zw} along -y
+  screws = cut hole(M4 clearance) on plate.side(-y) at bolts through
+  word = cut text("OPEN", size: 8, bold: true, depth: 0.8) on plate.side(-y) at {x: 5, z: -15}
+  arrow = cut polygon([-23, -15], [-17, -19.5], [-17, -16.2], [-12.5, -16.2], [-12.5, -13.8], [-17, -13.8], [-17, -10.5], h: 0.8) at {x: 0, y: -ply - out_t + 0.8, z: 0} along -y
+}
+
+part knob material PETG color "#d9a441" print: -y {
+  body = cylinder(d: 46, h: 22) at {x: 0, y: -ply - out_t - 0.7, z: zw} along -y
+  grips = cut cylinder(d: 9, h: 40) at [for i in 0..7: {x: 25*cos(i*45 + 22.5), y: 0, z: zw + 25*sin(i*45 + 22.5)}] along -y
+  socket = cut cylinder(d: 12.3, h: 16.7) at {x: 0, y: -ply - out_t - 0.7, z: zw} along -y
+  key = add box(x: 12, y: 16.7, z: 2.6) at {x: 0, y: -ply - out_t - 0.7 - 8.35, z: zw + 4.4}
+  screw = cut hole(M4 countersunk) on body.top through
+  soft = chamfer edges(body.top, body) 1
+}
+
+part rocker material PETG color "#c8553d" print: -x {
+  g = gear(teeth: teeth, module: m*cos(lead), h: 12, helix: lead, pressure: press, backlash: 0.2, chamfer: 0.4) at {x: -6, y: yc, z: zc} along +x spin 9.31
+  relief = cut polygon([0, 0], [50*cos(-rest_angle), 50*sin(-rest_angle)], [50, 50], [-50, 50], [-50, -50*tan(45)], h: 20) at {x: -10, y: yc, z: zc} along +x
+  hub = add cylinder(d: 22, h: 12) at {x: -6, y: yc, z: zc} along +x
+  bar = add stroke([0, 0], [arm*cos(rest_angle), -arm*sin(rest_angle)], w: 15, round: true, h: 12) at {x: -6, y: yc, z: zc} along +x
+  tail = add stroke([0, 0], [20*cos(tail_a), 20*sin(tail_a)], w: 8, h: 12) at {x: -6, y: yc, z: zc} along +x
+  axle = cut hole(d: 6.3) at {x: -10, y: yc, z: zc} along +x through
+  eye = cut hole(d: 5.3) at {x: -10, y: pin_y, z: pin_z} along +x through
+  foot = chamfer edges(g.bottom, [axle, eye, bar]) 0.4
+}
+
+part lid_bracket material PETG color "#3f6f52" print: flipped {
+  flange = box(50, 36, h: 5) at {x: 0, y: pin_y, z: -5}
+  round_c = fillet edges(flange.side(+x), flange.side(+y)) 5
+  ears = add polygon([pin_y - 17, -4], [pin_y - 11.5, -drop - 7], [pin_y + 11.5, -drop - 7], [pin_y + 17, -4], h: 4) at {x: 6.6, y: 0, z: 0} along +x mirror x
+  track = cut slot(17.5, 5.5) on ears.top at {y: pin_y, z: pin_z} through
+  screws = cut hole(M4 clearance) on flange.top at bolts_lid through
+}
+
+part pin reference material steel {
+  rod = cylinder(d: 5, h: 30) at {x: -13, y: pin_y, z: pin_z} along +x
+}
+
+part axle_bolt reference material steel {
+  rod = cylinder(d: 6, h: 35) at {x: -13, y: yc, z: zc} along +x
+}
+
+assembly {
+  worm_shaft hinge -y at {x: 0, z: zw} range [0, knob_turn] "turn the knob"
+  knob with worm_shaft
+  rocker hinge +x at {y: yc, z: zc} gear worm_shaft
+  pin hinge +x at {y: pin_y, z: pin_z} on rocker
+  lid hinge -x at {y: hinge_y, z: 0}
+  lid_bracket with lid
+  pin slide +y on lid_bracket
+}
+
+hardware M4x20 socket x4 at outer_plate.screws nut: housing.traps "through the plywood"
+hardware M4x16 countersunk x1 at knob.screw "knob"
+hardware M4x16 socket x4 at lid.bolt_holes "lid bracket, with washers and nuts below"
+hardware "M4 nut + washer" x4 "lid bracket"
+hardware "M6x35 hex bolt + nyloc nut + 2 washers" x1 "rocker axle, nut left just loose"
+hardware "M5x30 hex bolt + nyloc nut" x1 "lift pin, nut left just loose"
+
+// strength: the whole 1 kg on the pin plus a 10 N gust = 20 N (the hinge really carries about a third)
+let design_load = 20 N
+fixed housing.screws
+rests housing.plate.side(-y)
+fixed lid_bracket.screws
+load design_load on housing.axle toward -z
+load design_load * arm / 27 on housing.axle toward +y
+load design_load on lid_bracket.track toward +z
+
+check meshes(worm_shaft.thread, rocker.g)
+check single_solid(housing, worm_shaft, outer_plate, knob, rocker, lid_bracket)
+check min_wall(housing, outer_plate, knob, rocker, lid_bracket) >= 1.6
+check safety_factor(housing) >= 2
+check safety_factor(lid_bracket) >= 2
+check top(lid, pose: "worm_shaft=max") >= lift + lid_t*cos(phi) - 0.2   // front lower edge up by `lift`
+check tan(lead) * cos(press) <= 0.1     // holds down to a friction coefficient of 0.1
+check assembles(worm_shaft, housing)
+check assembles(rocker, housing)
+check swing >= 30 deg
+check looks("front: a round fluted knob on a flat plate with OPEN and an arrow; side: an arm from a housing behind the wall up to a bracket under the lid", seen: "front: a round fluted knob on a rounded square plate reading OPEN with a left arrow; side: a housing behind the wall, a sloping arm, a slotted bracket under the lid")
+accept W0751 worm_shaft.thread "thread flanks overhang when the worm prints standing up; it is a bearing thread, not a visible one"
+accept W0754 worm_shaft "print with a brim"

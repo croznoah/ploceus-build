@@ -1,0 +1,40 @@
+design chair_foot "Push-in foot cap for 22 mm square tube chair legs"
+param tube_out = 22 in 15..40
+param tube_wall = 1.5 in 0.8..3
+param plug_gap = 0.4 in 0.2..0.8       // room per side around the plug core
+param squeeze = 0.25 in 0..0.5         // how far each rib is oversize, per side: more = tighter
+param plug_h = 20 in 12..35
+param foot_h = 9 in 7..15
+let bore = tube_out - 2*tube_wall
+let core = bore - 2*plug_gap
+let foot_w = tube_out + 2
+let rib_w = core + 2*(plug_gap + squeeze)
+let rib_h = plug_h - 3
+let flat = 0.4                         // trimmed off the round so its first layers print without support
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: TPU }
+
+part leg reference {
+  tube = rounded_box(tube_out, tube_out, h: 60, r: 2) at {x: 0, y: 0, z: foot_h}
+  hollow = cut rounded_box(bore, bore, h: 60, r: 0.6) at {x: 0, y: 0, z: foot_h}
+}
+part cap material TPU print: -z color "#2b2d30" {
+  foot  = rounded_box(foot_w, foot_w, h: foot_h + flat, r: 5) at {x: 0, y: 0, z: -flat}
+  round = fillet foot.bottom.edges 4
+  trim  = cut box(foot_w + 2, foot_w + 2, h: 2) at {x: 0, y: 0, z: -2}
+  plug  = add rounded_box(core, core, h: plug_h, r: 1.8) on foot.top
+  ribs_x = add box(rib_w, 1.6, h: rib_h) at [{x: 0, y: -5, z: foot_h}, {x: 0, y: 5, z: foot_h}]
+  ribs_y = add box(1.6, rib_w, h: rib_h) at [{x: -5, y: 0, z: foot_h}, {x: 5, y: 0, z: foot_h}]
+  lead_x = chamfer ribs_x.top.edges 0.6
+  lead_y = chamfer ribs_y.top.edges 0.6
+  well  = cut pocket(inset: 2.6, depth: plug_h - 1, r: 1) on plug.top   // hollow, so the walls can flex
+  lead  = chamfer edges(plug.top, plug) 0.8
+}
+// 150 kg sitter tipped back onto two legs: 75 kg on one cap
+fixed cap.trim
+load 75 kg on cap.foot.top
+check safety_factor(cap) >= 2
+check deflection(cap) <= 1 mm
+check single_solid(cap)
+check min_wall(cap) >= 1.6
+check width(cap.well) >= 12

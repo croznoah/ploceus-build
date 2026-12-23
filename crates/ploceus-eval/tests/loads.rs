@@ -164,7 +164,7 @@ fn bad_references_and_amounts_are_located_with_a_fix() {
         ("load 20 N at br.arm.top toward sideways\nfixed br.base.bottom\n", &["E0206", "unknown name `sideways`"]),
         ("load 20 N near br.arm.top\n", &["E0110", "`at` a point or face, `on` faces it spreads over"]),
         ("load 20 N at br.arm.top towards -z\n", &["E0110", "did you mean `toward`?"]),
-        ("fixed\n", &["E0110", "fixed wall.back"]),
+        ("fixed\n", &["E0110", "fixed hook.screws", "rests hook.back"]),
         ("load 20 N on br.arm.top\n", &["W0640", "nothing holding the parts still", "fixed br."]),
         ("fixed {x: 0, y: 0, z: 0}\n", &["`fixed` holds faces, not a point"]),
         ("loadcase a {\n  load 1 N on br.arm.top\n}\nloadcase a {\n  load 2 N on br.arm.top\n}\nfixed br.base.bottom\n", &["E0643"]),

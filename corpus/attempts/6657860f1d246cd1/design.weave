@@ -1,0 +1,77 @@
+design watering_can "Small houseplant watering can, 800 ml, with a push-on rose"
+
+param wall = 2.4 in 2..4            // watertight with solid walls
+param floor_t = 3 in 2.4..5
+param body_h = 125 in 118..150
+param r_base = 50 in 46..56
+param r_belly = 54 in 50..60
+param r_mouth = 44 in 38..50
+param spout_bore = 5.5 in 4.5..8       // at the tip
+param spout_wall = 1.8 in 1.7..3
+param reach = 148 in 125..152       // where the tapered spout end starts, from the can's axis
+param tip_rise = 22 in 18..35       // the same point above the rim
+
+// push fit: matching tapers, so it wedges tight whatever the printer's error
+let taper_l = 14
+let taper_d1 = 10.1                 // at the spout
+let taper_d2 = 8.9                  // at the very tip
+let slope = (taper_d1 - taper_d2) / 2 / taper_l
+param fit_gap = 0 in 0..0.3         // extra on the socket's diameter if it stops too early
+param rose_d = 36 in 30..44
+param jet_d = 1.5 in 1.2..2
+param grip_x = 93 in 90..112        // middle of the grip from the can's axis
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, walls: 6 }
+
+accept W0620 can "prints turned 45 deg on the bed: 190 x 190 mm footprint"
+accept W0751 can.handle "flat underside is a 36 mm bridge held at both ends"
+
+part can material PETG color "#5f8f7b" {
+  body   = revolve(polygon([0, 0], [r_base, 0], spline([r_belly, 45], [r_belly - 3, 90]), [r_mouth, body_h], [0, body_h]))
+  // narrow spout: leaves low, rises steeper than 45 deg, tip above the brim
+  spout  = add loft(circle(d: 19), circle(d: 13), circle(d: taper_d1), along: spline([38, 0, 18], [38 + 0.32*(reach - 38), 0, 18 + 0.30*(body_h + tip_rise - 18)], [38 + 0.67*(reach - 38), 0, 18 + 0.65*(body_h + tip_rise - 18)], [reach, 0, body_h + tip_rise])) at {x: 0, y: 0, z: 0}
+  tip    = add cone(taper_d1, taper_d2, h: taper_l) on spout.top
+  handle = add sweep(rect(20, 10, r: 4), along: path([-44, 0, 13], [-grip_x, 0, 62], [-grip_x, 0, body_h - 11], [-41, 0, body_h - 11], r: 14)) at {x: 0, y: 0, z: 0}
+  roots  = fillet edges(handle, body) 1.5
+  collar = fillet edges(spout, body) 1.5
+  cavity = cut revolve(polygon([0, floor_t], [r_base - wall, floor_t], spline([r_belly - wall, 45], [r_belly - 3 - wall, 90]), [r_mouth - wall, body_h], [0, body_h])) at {x: 0, y: 0, z: 0}
+  bore   = cut loft(circle(d: 19 - 2*spout_wall), circle(d: 13 - 2*spout_wall), circle(d: spout_bore), along: spline([38, 0, 18], [38 + 0.32*(reach - 38), 0, 18 + 0.30*(body_h + tip_rise - 18)], [38 + 0.67*(reach - 38), 0, 18 + 0.65*(body_h + tip_rise - 18)], [reach, 0, body_h + tip_rise])) at {x: 0, y: 0, z: 0}
+  tipbore = cut cylinder(d: spout_bore, depth: taper_l + 0.5) on tip.top
+  mark   = cut cylinder(d: 2*r_mouth + 5.5, h: 1.2) at {x: 0, y: 0, z: body_h - 22.6}   // engraved ring inside: 800 ml
+  rim    = fillet edges(body.top, cavity) 0.9
+}
+
+let sock_r = taper_d2/2 + fit_gap/2  // socket radius at its deep end, where the spout tip stops
+
+// drawn as it prints: spray face down, socket up
+component rose_shape(dia, jet, rs, slope, sock: 12.5) {   // sock stops 1.5 mm short of the taper's thick end: room to push on tighter
+  body  = revolve(polygon([0, 0], [dia/2, 0], [dia/2, 5.83], [7, dia/2 - 1.17], [7, dia/2 + 2.4 - rs + sock], [0, dia/2 + 2.4 - rs + sock]))
+  room  = cut revolve(polygon([0, 1.8], [dia/2 - 2, 1.8], [dia/2 - 2, 5], [rs + 0.6, dia/2 + 2.4 - rs], [rs, dia/2 + 2.4 - rs], [rs + sock*slope, dia/2 + 2.4 - rs + sock], [0, dia/2 + 2.4 - rs + sock])) at {x: 0, y: 0, z: 0}
+  foot  = chamfer body.bottom.edges 0.6
+  jet0  = cut hole(d: jet) on body.bottom through wall
+  jet1  = cut hole(d: jet) on body.bottom at circle(6, d: 0.32*dia) through wall
+  jet2  = cut hole(d: jet) on body.bottom at circle(12, d: 0.64*dia) through wall
+  lead  = chamfer edges(body.top, room) 0.5
+}
+// the one to print, taken off and stood beside the can
+part rose material PETG color "#d9a441" {
+  head = rose_shape(rose_d, jet_d, sock_r, slope) at {x: 95, y: -75, z: 0}
+}
+// the same rose pushed on: shows and checks the fit, not printed
+part rose_on reference color "#d9a441" {
+  head = rose_shape(rose_d, jet_d, sock_r, slope)
+}
+assembly {
+  align rose_on.head.room.side(4) to can.tip.top   // spout tip level with the socket's deep end
+  align rose_on.head to can.tip
+  rose_on slide can.tip range [0, 40] "pull the rose off"
+}
+
+check single_solid(can)
+check min_wall(can) >= 1.6
+check volume(can.cavity) >= 850 ml   // to the brim; 800 ml leaves headroom
+check bottom(can.bore) >= floor_t
+check top(can.tipbore) >= body_h + 20 + spout_bore  // the whole spout mouth is above the rim: a brim-full can standing level cannot pour
+
+check single_solid(rose)
+check min_wall(rose) >= 1.6

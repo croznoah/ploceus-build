@@ -1,0 +1,24 @@
+design name_plate "Desk name plate, face leaning back 20 degrees"
+
+param plate_w = 180 in 120..220
+param plate_h = 44 in 35..70
+param lean = 20 in 10..35
+param base_d = 44 in 35..70
+param top_t = 6 in 4..12
+param letter = 18 in 12..26
+param raise = 1.6 in 1..3
+
+let top_y = plate_h * tan(lean)
+
+part plate material PLA color "#26364a" {
+  body = polygon([0, 0], [base_d, 0], [base_d, 5], [top_y + top_t, plate_h], [top_y, plate_h], h: plate_w) at {x: -plate_w/2, y: 0, z: 0} along +x
+  soft = fillet [edges(body.side(4), body.side(5)), edges(body.side(3), body.side(4)), edges(body.side(5), body.top), edges(body.side(5), body.bottom), edges(body.side(4), body.top), edges(body.side(4), body.bottom), edges(body.side(3), body.top), edges(body.side(3), body.bottom)] 1.5
+  name = add text("MAYA CHEN", size: letter, h: raise, bold: true, spacing: 0.6) on body.side(5)   // the leaning front
+}
+
+check single_solid(plate)
+check width(plate) >= 175
+check width(plate) <= 185
+check min_wall(plate) >= 1.6
+check width(plate.name) <= plate_w - 16
+check looks("MAYA CHEN reads clearly, centred on the leaning front", seen: "front: MAYA CHEN in bold capitals, one line, even margins left and right; right: a wedge, letters standing proud of the front that leans back; iso: plain wedge with softened edges")

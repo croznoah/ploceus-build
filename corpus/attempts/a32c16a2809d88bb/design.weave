@@ -1,0 +1,194 @@
+design fire_blower "hand-cranked camp fire blower: 80 mm impeller, 20:1 gear-up, 20 mm outlet, six 608 bearings"
+
+// Turn the crank CLOCKWISE (seen from above): the volute is wound for it, and it tightens both M8 joints.
+
+param impeller_d = 80
+param outlet_d   = 20
+param teeth_1 = 60      // crank gear
+param teeth_2 = 12      // compound pinion, driven by the crank gear
+param teeth_3 = 56      // compound wheel
+param teeth_4 = 14      // impeller pinion
+param mod_a   = 1.5     // crank stage
+param mod_b   = 1.25    // impeller stage
+param wall    = 3
+param crank_r = 70 in 55..85
+param shaft_d = 8       // bore of a 608
+param slip    = 8.2     // hole for a slip fit on the M8 bolts
+
+let ratio = (teeth_1 / teeth_2) * (teeth_3 / teeth_4)
+
+// Shaft axes: impeller at the origin, crank behind it on -x, compound shaft where both centre distances meet
+let ca = mod_a * (teeth_1 + teeth_2) / 2
+let cb = mod_b * (teeth_3 + teeth_4) / 2
+let cx = -58
+let kx = (cb * cb - ca * ca + cx * cx) / (2 * cx)
+let ky = sqrt(cb * cb - kx * kx)
+
+// Levels
+let z_floor = 13        // top of the bottom plate, floor of the blower chamber
+let z_ceil  = 35        // ceiling of the chamber
+let z_deck  = 44        // top of the housing, floor of the gearbox
+let z_low   = 45        // top of the lower bearings (1 proud, so only the inner ring touches a gear)
+let z_high  = 64        // underside of the upper bearings
+let z_top   = 73
+let noz_y = 52
+let noz_z = 25
+
+let outline = [[-109, -60, 30], [54, -60, 30], [54, 81, 13], [-109, 81, 40]]
+let posts   = [[-95, -46], [41, -46], [-24, -54], [45, 72], [12, 73], [-88, 60]]
+let axes    = [[0, 0], [cx, 0], [kx, ky]]
+
+part bottom_plate material PETG print: flipped color "#3b4148" {
+  plate  = polygon(outline, h: 3) at {x: 0, y: 0, z: 10}
+  feet   = add cylinder(d: 15, h: 10) at [for p in posts: {x: p[1], y: p[2], z: 0}]
+  inlet  = cut hole(d: 40) on plate.top at {x: 0, y: 0} through
+  guard  = add box(41, 2, h: 3) at [for i in 0..3: {x: 0, y: -12 + 8 * i, z: 10}]
+  screws = cut hole(M4 clearance) on plate.top at [for p in posts: {x: p[1], y: p[2]}] through
+  heads  = cut cylinder(d: 8.5, h: 7) at [for p in posts: {x: p[1], y: p[2], z: 0}]
+  grip_s = cut hole(M4 clearance) on plate.top at [{x: -80, y: 0}, {x: -98, y: 0}] through
+}
+
+part housing material PETG print: flipped color "#e2632b" {
+  body    = polygon(outline, h: z_deck - z_floor) at {x: 0, y: 0, z: z_floor}
+  spigot  = add cylinder(d: outlet_d + 5, h: 24) at {x: 54, y: noz_y, z: noz_z} along +x
+  crest   = add polygon([-8.8, 8.8], [8.8, 8.8], [1.5, 16.1], [1.5, 19], [-1.5, 19], [-1.5, 16.1], h: 24) at {x: 54, y: noz_y, z: noz_z} along +x
+  // Volute: radius grows from 44 at the tongue to 62 at the throat, clockwise
+  volute  = cut polygon([for i in 0..48: [(44 + 18 * i / 48) * cos(70 - i * 340 / 48), (44 + 18 * i / 48) * sin(70 - i * 340 / 48)]], h: z_ceil - z_floor) at {x: 0, y: 0, z: z_floor}
+  throat  = cut box(51, 20, h: z_ceil - z_floor) at {x: 25.5, y: noz_y, z: z_floor}
+  tongue  = cut box(10, 8, h: z_ceil - z_floor) at {x: 15, y: 40, z: z_floor}
+  outlet  = cut cylinder(d: outlet_d, h: 40) at {x: 45, y: noz_y, z: noz_z} along +x
+  socket  = cut box(45, 40.6, h: z_ceil - z_floor) at {x: -87.5, y: 0, z: z_floor}
+  seats   = cut hole(608 bearing, depth: 6) on body.top at [for p in axes: {x: p[1], y: p[2]}]
+  shaft   = cut hole(d: 14) on body.top at {x: 0, y: 0} through
+  screws  = cut hole(M4 clearance) on body.top at [for p in posts: {x: p[1], y: p[2]}] through
+  sockets = cut hole(d: 9.8, depth: 3) on body.top at [for p in posts: {x: p[1], y: p[2]}]
+  grip_i  = cut hole(d: 5.6, depth: 8.4) on socket.opening at [{x: -80, y: 0}, {x: -98, y: 0}]
+}
+
+part cover material PETG print: flipped color "#e2632b" {
+  body   = polygon(outline, h: z_top - z_deck) at {x: 0, y: 0, z: z_deck}
+  round  = fillet body.top.edges 2
+  cavity = cut pocket(inset: wall, depth: z_top - z_deck - 3) on body.bottom
+  bosses = add cylinder(d: 28, h: 6) at [for p in axes: {x: p[1], y: p[2], z: 65}]
+  posts  = add cylinder(d: 12, h: 27) at [for p in posts: {x: p[1], y: p[2], z: z_deck}]
+  pegs   = add cylinder(d: 9.4, h: 2.6) at [for p in posts: {x: p[1], y: p[2], z: z_deck - 2.6}]
+  seats  = cut hole(608 bearing, depth: 6) on bosses.bottom
+  exit   = cut hole(d: 14) on body.top at {x: cx, y: 0} through
+  inserts = cut hole(M4x8.1 heat set insert, depth: 13) on pegs.bottom
+}
+
+part impeller material PETG print: flipped color "#f2c14e" {
+  back   = cylinder(d: impeller_d, h: 2) at {x: 0, y: 0, z: 31}
+  blades = add stroke([19 * cos(-24), 19 * sin(-24)], spline([28 * cos(-10), 28 * sin(-10)]), [42, 0], w: 2.4, h: 16.5) at {x: 0, y: 0, z: 15} repeat 10 around z
+  trim   = intersect cylinder(d: impeller_d, h: 30) at {x: 0, y: 0, z: 10}
+  hub    = add cylinder(d: 20, h: 14) at {x: 0, y: 0, z: 18}
+  bore   = cut cylinder(d: slip, h: 30) at {x: 0, y: 0, z: 10}
+  head   = cut hex(af: 13.3, h: 10) at {x: 0, y: 0, z: 15}
+}
+
+part impeller_spacer material PETG color "#3b4148" {
+  ring = tube(od: 11.6, id: slip, h: 6) at {x: 0, y: 0, z: 33}
+}
+
+part impeller_pinion material PETG print: flipped color "#f2c14e" {
+  teeth = gear(teeth: teeth_4, module: mod_b, h: 8.5, backlash: 0.2) at {x: 0, y: 0, z: 46}
+  nose  = add cylinder(d: 11.6, h: 1.5) at {x: 0, y: 0, z: z_low}
+  hub   = add cylinder(d: 19.6, h: 7.2) at {x: 0, y: 0, z: 54.5}
+  bore  = cut cylinder(d: slip, h: 30) at {x: 0, y: 0, z: 40}
+  trap  = cut hex(M8 nut) on hub.top
+}
+
+part compound_gear material PETG color "#8fb8c9" {
+  wheel  = gear(teeth: teeth_3, module: mod_b, h: 8.5, chamfer: 0.4) at {x: kx, y: ky, z: z_low}
+  relief = cut tube(od: 25, id: 11.6, h: 0.8) at {x: kx, y: ky, z: z_low}
+  pinion = add gear(teeth: teeth_2, module: mod_a, h: 9.5, backlash: 0.2) at {x: kx, y: ky, z: 53.5}
+  nose   = add cylinder(d: 11.6, h: 0.7) at {x: kx, y: ky, z: 63}
+  bore   = cut cylinder(d: 8.05, h: 30) at {x: kx, y: ky, z: 40}
+}
+
+part crank_gear material PETG print: flipped color "#8fb8c9" {
+  wheel  = gear(teeth: teeth_1, module: mod_a, h: 9) at {x: cx, y: 0, z: 55}
+  hub    = add cylinder(d: 21, h: 9) at {x: cx, y: 0, z: 46}
+  relief = cut tube(od: 30, id: 11.6, h: 1.5) at {x: cx, y: 0, z: z_high - 1.5}
+  bore   = cut cylinder(d: slip, h: 30) at {x: cx, y: 0, z: 40}
+  trap   = cut hex(M8 nut) on hub.bottom
+}
+
+part crank_spacer material PETG color "#3b4148" {
+  ring = tube(od: 11.6, id: slip, h: 4) at {x: cx, y: 0, z: 70}
+}
+
+part crank material PETG color "#3b4148" {
+  arm     = slot(crank_r + 26, 26, h: 9) at {x: cx - crank_r / 2, y: 0, z: 74}
+  hub     = add cylinder(d: 26, h: 15) at {x: cx, y: 0, z: 74}
+  spindle = add boss(d: 11, h: 27, root: 1.5) on arm.top at {x: cx - crank_r, y: 0}
+  bore    = cut cylinder(d: slip, h: 30) at {x: cx, y: 0, z: 70}
+  head    = cut hex(af: 13.3, h: 10) at {x: cx, y: 0, z: 83}
+  insert  = cut hole(M5x9.5 heat set insert, depth: 11) on spindle.top
+  soft    = chamfer edges(arm.top, arm) 1
+}
+
+part knob material PETG print: flipped color "#e2632b" {
+  body = revolve(polygon([0, 0], [10, 0], spline([13.5, 8], [13, 20], [14.5, 28]), [11, 34], [0, 34])) at {x: cx - crank_r, y: 0, z: 83.5}
+  bore = cut cylinder(d: 11.5, h: 40) at {x: cx - crank_r, y: 0, z: 80}
+  root = cut cone(15, 11.5, h: 1.75) at {x: cx - crank_r, y: 0, z: 83.5}
+  cup  = cut cylinder(d: 16.5, h: 20) at {x: cx - crank_r, y: 0, z: 109.5}
+}
+
+part grip material PETG color "#3b4148" {
+  tongue = box(43, 40, h: z_ceil - z_floor - 0.3) at {x: -88, y: 0, z: z_floor + 0.1}
+  handle = add loft(ellipse(46, 30, flat: 4), ellipse(36, 29, flat: 4), ellipse(40, 32, flat: 4), ellipse(30, 26, flat: 4), at: [[0, 0, 0], [0, -0.5, 30], [0, 1, 70], [0, -2, 108]]) at {x: -109.3, y: 0, z: z_floor + 11.1} along -x
+  tip    = fillet handle.top.edges 5
+  screws = cut hole(M4 clearance) on tongue.top at [{x: -80, y: 0}, {x: -98, y: 0}] through
+}
+
+// Bought parts, drawn to check the fits
+part impeller_bolt reference {
+  shank = cylinder(d: shaft_d, h: 45) at {x: 0, y: 0, z: 25}
+  head  = add hex(af: 13, h: 5.3) at {x: 0, y: 0, z: 19.7}
+}
+part crank_bolt reference {
+  shank = cylinder(d: shaft_d, h: 45) at {x: cx, y: 0, z: 38}
+  head  = add hex(af: 13, h: 5.3) at {x: cx, y: 0, z: 83}
+}
+part pin reference {
+  body = cylinder(d: shaft_d, h: 32) at {x: kx, y: ky, z: 38.5}
+}
+for i, p in axes {
+  part low_bearing[i] reference { ring = tube(od: 22, id: 8, h: 7) at {x: p[1], y: p[2], z: z_low - 7} }
+  part high_bearing[i] reference { ring = tube(od: 22, id: 8, h: 7) at {x: p[1], y: p[2], z: z_high} }
+}
+
+assembly {
+  crank           hinge +z at {x: cx, y: 0, z: 74} continuous "turn clockwise"
+  crank_gear      with crank
+  crank_bolt      with crank
+  crank_spacer    with crank
+  knob            with crank
+  compound_gear   hinge +z at {x: kx, y: ky, z: 45} gear crank_gear
+  pin             with compound_gear
+  impeller_pinion hinge +z at {x: 0, y: 0, z: 45} gear compound_gear
+  impeller        with impeller_pinion
+  impeller_bolt   with impeller_pinion
+  impeller_spacer with impeller_pinion
+}
+
+hardware 608 bearing x3 at housing.seats "2RS, sealed"
+hardware 608 bearing x3 at cover.seats "2RS, sealed"
+hardware M8x45 hex head screw x1 at crank.bore nut: crank_gear.trap "crank shaft"
+hardware M8x45 hex head screw x1 at impeller.bore nut: impeller_pinion.trap "impeller shaft"
+hardware 8x32 dowel pin x1 at compound_gear.bore "middle shaft, pressed in"
+hardware M4x45 socket x6 at bottom_plate.screws "case, from below"
+hardware M4x8.1 heat set insert x6 at cover.inserts
+hardware M4x30 socket x2 at bottom_plate.grip_s "grip, from below"
+hardware M4x8.1 heat set insert x2 at housing.grip_i
+hardware M5x9.5 heat set insert x1 at crank.insert
+hardware M5x10 button x1 at crank.insert "knob, with a 15 mm M5 washer"
+
+check ratio >= 4
+check width(impeller.back) == 80
+check width(housing.outlet) >= 20
+for p in [bottom_plate, housing, cover, impeller, impeller_pinion, compound_gear, crank_gear, crank, knob, grip] { check single_solid(p) }
+check fits_bed(housing, bed: size(220, 220, 250))
+check min_wall(housing) >= 1.6
+check min_wall(impeller) >= 1.6

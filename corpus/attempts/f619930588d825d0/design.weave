@@ -1,0 +1,100 @@
+design scissor_lift "Desk scissor lift: 100 x 80 mm deck, 40 to 100 mm high, raised by an M6 threaded rod"
+
+param deck_l = 100 in 100..130        // deck length, x
+param deck_w = 80 in 80..110          // deck width, y
+param low = 40 in 40..44              // deck height, lowered
+param rise = 60 in 40..62             // lift
+param deck_t = 3.2 in 2.4..5
+param arm_t = 6 in 5..7               // arm thickness, y
+param arm_h = 11 in 10..12            // arm height
+param play = 0.5 in 0.4..0.8          // side gap between moving layers
+param skirt_t = 5.5 in 5..7
+
+let floor_t = 4
+let zb = 12                           // lower pivots and rod axis
+let zp = low - 12                     // upper pivots, lowered
+let arm_l = 90                        // pivot to pivot
+let h1 = zp - zb
+let th1 = asin(h1 / arm_l)
+let th2 = asin((h1 + rise) / arm_l)
+let span1 = arm_l * cos(th1)
+let span2 = arm_l * cos(th2)
+let xf = -span1 / 2                   // fixed pivots
+let xs = span1 / 2                    // sliding pivots, lowered
+let xr = xf + span2                   // sliding pivots, raised
+let travel = span1 - span2
+let c1 = cos(th1)
+let s1 = sin(th1)
+let zm = (zb + zp) / 2
+// layers across y, from the outside in
+let yd = deck_w / 2
+let yb = yd - skirt_t - play          // outer face of the outer frame
+let ya = yb - arm_t - play            // outer face of the inner frame
+let yl = ya + play                    // inner face of the base lugs
+let a = arm_l / 2 + arm_h / 2         // half length of an arm
+let b = arm_h / 2
+let cw = 13                           // carriage, along x
+let xw = xs + cw / 2 + 0.2            // inner face of the end walls
+let wt = 5.5
+let base_l = 2 * (xw + wt)
+let load_n = 40 N                     // 1 kg camera plus 30 N of hand
+let thrust = 225 N                    // load_n / tan(th1): the pull in the rod when lowered
+
+part base material PETG color "#3d4650" {
+  plate = rounded_box(base_l, deck_w, h: floor_t, r: 5)
+  walls = add box(wt, 32, h: 15.5) at {x: xw + wt / 2, y: 0, z: floor_t} mirror x
+  ribs = add polygon([-xw - 1, floor_t - 1], [-xw + 12, floor_t - 1], [-xw + 12, floor_t], [-xw, floor_t + 13], [-xw - 1, floor_t + 13], h: 4) at {x: 0, y: 15, z: 0} along -y mirror y
+  lugs = add box(13, 7, h: zb + 5.5 - floor_t) at {x: xf, y: yl + 3.5, z: floor_t} mirror y
+  stops = add box(6, 6, h: 9) at {x: xr - cw / 2 - 3.3, y: 12.5, z: floor_t} mirror y
+  rod_holes = cut hole(d: 6.5, depth: base_l + 2) at {x: -base_l / 2 - 1, y: 0, z: zb} along +x
+  pins = cut hole(d: 4, fit: press, depth: 9) at {x: xf, y: yl + 8, z: zb} along -y mirror y
+}
+
+part carriage material PETG color "#e08a2e" {
+  block = box(cw, 2 * (ya - 0.1), h: 15.5) at {x: xs, y: 0, z: floor_t}
+  rod_hole = cut hole(d: 6.6) on block.side(+x) at {y: 0, z: zb} through
+  nut = cut nut_trap(M6, side_load: +z, roof: 3.6) on block.side(+x) at {y: 0, z: zb}
+  pins = cut hole(d: 4, fit: slide, depth: 10.5) at {x: xs, y: ya - 0.1, z: zb} along -y mirror y
+}
+
+// Inner frame: base lugs (left) up to the deck groove (right)
+part frame_a material PETG color "#5b8fb0" {
+  tie = polygon([xs - 5 * c1 + b * s1, zp - 5 * s1 - b * c1], [xs + 5 * c1 + b * s1, zp + 5 * s1 - b * c1, 2], [xs + 5 * c1 - b * s1, zp + 5 * s1 + b * c1, 2], [xs - 5 * c1 - b * s1, zp - 5 * s1 + b * c1], h: 2 * ya - 2) at {x: 0, y: ya - 1, z: 0} along -y
+  arms = add polygon([-a * c1 + b * s1, zm - a * s1 - b * c1, b - 0.05], [a * c1 + b * s1, zm + a * s1 - b * c1, b - 0.05], [a * c1 - b * s1, zm + a * s1 + b * c1, b - 0.05], [-a * c1 - b * s1, zm - a * s1 + b * c1, b - 0.05], h: arm_t) at {x: 0, y: ya, z: 0} along -y mirror y
+  low_pins = cut hole(d: 4, fit: slide, depth: arm_t - 1.2) at {x: xf, y: ya, z: zb} along -y mirror y
+  mid_pins = cut hole(d: 4, fit: slide, depth: arm_t - 1.2) at {x: 0, y: ya, z: zm} along -y mirror y
+  top_pins = cut hole(d: 4, fit: press, depth: 10.5) at {x: xs, y: ya, z: zp} along -y mirror y
+}
+
+// Outer frame: deck skirt (left) down to the carriage (right)
+part frame_b material PETG color "#7fb3a0" {
+  tie = polygon([xf - 5 * c1 - b * s1, zp + 5 * s1 - b * c1, 2], [xf + 5 * c1 - b * s1, zp - 5 * s1 - b * c1], [xf + 5 * c1 + b * s1, zp - 5 * s1 + b * c1], [xf - 5 * c1 + b * s1, zp + 5 * s1 + b * c1, 2], h: 2 * yb - 2) at {x: 0, y: yb - 1, z: 0} along -y
+  arms = add polygon([-a * c1 - b * s1, zm + a * s1 - b * c1, b - 0.05], [a * c1 - b * s1, zm - a * s1 - b * c1, b - 0.05], [a * c1 + b * s1, zm - a * s1 + b * c1, b - 0.05], [-a * c1 + b * s1, zm + a * s1 + b * c1, b - 0.05], h: arm_t) at {x: 0, y: yb, z: 0} along -y mirror y
+  low_pins = cut hole(d: 4, fit: press, depth: arm_t + 0.4) at {x: xs, y: yb, z: zb} along -y mirror y
+  mid_pins = cut hole(d: 4, fit: press, depth: arm_t + 0.4) at {x: 0, y: yb, z: zm} along -y mirror y
+  top_pins = cut hole(d: 4, fit: slide, depth: 10.7) at {x: xf, y: yb, z: zp} along -y mirror y
+}
+
+part deck material PETG print: flipped color "#3d4650" {
+  plate = rounded_box(deck_l, deck_w, h: deck_t, r: 5) at {x: 0, y: 0, z: low - deck_t}
+  skirts = add box(deck_l - 10, skirt_t, h: 17.3) at {x: 0, y: yd - skirt_t / 2, z: low - deck_t - 17.3} mirror y
+  // flat bearing face above, 45 degree lip below: prints without support, keeps the pins in
+  grooves = cut polygon([yd - skirt_t - 0.1, zp + 2.1], [yd - 2.3, zp + 2.1], [yd - 2.3, zp - 2.4], [yd - skirt_t - 0.1, zp - 5.7], h: 60) at {x: xr - 3.5, y: 0, z: 0} along +x mirror y
+  pins = cut hole(d: 4, fit: press, depth: skirt_t + 1) at {x: xf, y: yd, z: zp} along -y mirror y
+  camera_hole = cut hole(d: 6.6) on plate.top at {x: 0, y: 0} through
+}
+
+part knob material PETG print: +x color "#e08a2e" {
+  body = cylinder(d: 22, h: 16) at {x: -base_l / 2 - 1.6, y: 0, z: zb} along -x
+  flutes = cut cylinder(d: 5, h: 20) at {x: -base_l / 2, y: 0, z: zb + 12.3} along -x repeat 8 around body.side
+  rod_hole = cut hole(d: 6.3) on body.top through
+  nut = cut hex(M6 lock nut, depth: 6.2) on body.top
+}
+
+part rod reference { body = std.threaded_rod("M6", l: 130) at {x: base_l / 2 - 130, y: 0, z: zb} along +x }
+part washers reference {
+  outer = tube(d: 12, inner: 6.4, h: 1.5) at {x: -base_l / 2 - 1.55, y: 0, z: zb} along +x
+  inner = add tube(d: 12, inner: 6.4, h: 1.5) at {x: -xw + 0.1, y: 0, z: zb} along +x
+}
+part collar_nut reference { body = std.lock_nut("M6") at {x: -xw + 1.7, y: 0, z: zb} along +x }
+part pin_base reference { body = cylinder(d: 4, h: 12) at {x: xf, y: ya - 4.6, z: zb} along +y mirror [y] }

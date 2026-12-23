@@ -1,0 +1,34 @@
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 , (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a value, found `,`
+  --> design.weave:15:31
+   |  ends = fillet body.top.edges, body.bottom.edges 1.5
+   |                              ^
+   = fix: several values go in a list: `[a.top.edges, b.top.edges]`
+error[E0101] expected a value, found `,`
+  --> design.weave:16:51
+   |  ridge = fillet edges(body.side(4), body.side(5)), edges(body.side(3), body.side(4)) 1.5
+   |                                                  ^
+   = fix: several values go in a list: `[a.top.edges, b.top.edges]`
+end: 2 errors, 0 warnings; first error[E0101] ,; fix: several values go in a list: `[a.top.edges, b.top.edges]`; all of them, with fixes, under `problems` above
+nothing to render
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 , (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected a value, found `,`
+  --> design.weave:15:31
+   |  ends = fillet body.top.edges, body.bottom.edges 1.5
+   |                              ^
+   = fix: several values go in a list: `[a.top.edges, b.top.edges]`
+error[E0101] expected a value, found `,`
+  --> design.weave:16:51
+   |  ridge = fillet edges(body.side(4), body.side(5)), edges(body.side(3), body.side(4)) 1.5
+   |                                                  ^
+   = fix: several values go in a list: `[a.top.edges, b.top.edges]`
+end: 2 errors, 0 warnings; first error[E0101] ,; fix: several values go in a list: `[a.top.edges, b.top.edges]`; all of them, with fixes, under `problems` above
+nothing to render

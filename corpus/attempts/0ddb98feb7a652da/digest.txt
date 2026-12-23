@@ -1,0 +1,108 @@
+           +5,212.7 mm³  [x -12..12, y -12..12, z -0.4..9]
+  round   fillet 4 on 8 edges                            −280.9 mm³
+  trim    box 26x26x2 at …                               −133.3 mm³  [x -9.74..9.74, y -9.74..9.74, z -0.4..0]
+  plug    rounded_box 18.2x18.2x20 r1.8 on foot.top    +6,569.2 mm³  [x -9.1..9.1, y -9.1..9.1, z 9..29]
+  ribs_x  box 19.5x1.6x17 x2                              +70.7 mm³  [x -9.75..9.75, y -5.8..5.8, z 9..26]
+  ribs_y  box 1.6x19.5x17 x2                              +70.7 mm³  [x -5.8..5.8, y -9.75..9.75, z 9..26]
+  lead_x  chamfer                                    FAILED (see problems)
+  lead_y  chamfer                                    FAILED (see problems)
+  well    pocket inset 2.6 on plug.top                 −3,194.7 mm³  [x -6.5..6.5, y -6.5..6.5, z 10..29]
+  lead    chamfer 0.8 on 8 edges                          −21.8 mm³
+
+checks
+  skip  safety_factor(cap) >= 2  (it is not a clean beam, plate or pressure vessel (it reaches 9 mm but is 24 mm deep: under 4 times its depth, too stubby for beam theory); and FEA did not run: FEA would need more than 15,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check (meshing failed: mesh would need about 17186 tetrahedra (cap 15000); use an element size of at least 3.610 mm); the section through (0.1, -0.1, 0.3) (20.3 x 20.4 mm, 401 mm²) carries all the load between its supports and its loads: 1.94 MPa at (-8.7, 9.4, 0.1) by beam bending, so its peak stress is at least that (safety factor at most 2.35), within the limit, so only FEA can pass it)  [C0303]
+  skip  deflection(cap) <= 1 mm  (it is not a clean beam, plate or pressure vessel (it reaches 9 mm but is 24 mm deep: under 4 times its depth, too stubby for beam theory); and FEA did not run: FEA would need more than 15,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check (meshing failed: mesh would need about 17186 tetrahedra (cap 15000); use an element size of at least 3.610 mm))  [C0301]
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(cap) >= 1.6  (min_wall(cap) is 1.6 mm, between `ribs_x.side(-y)[1]` and `ribs_x.side(+y)[1]` near (-9.3, -5, 14.7))  [C0201]
+  pass  width(cap.well) >= 12  (width(cap.well) is 13 mm)  [C0204]
+note[N0202] bill of materials: make cap (10 g TPU, 8.3 cm³); not made here (reference) leg
+note[N0604] print: `cap` lies on its -z side (`print: -z`): 24 x 24 x 29 mm, 373 mm² on the bed; needs support under 1 face (84.8 mm²): `round.face` overhangs at 59 deg from upright (45 prints), 84.8 mm² at [x -10.7..10.7, y -10.7..10.7, z 0..0.6]; the load path from `cap.trim` to `cap.foot.top` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0602] material: `cap` TPU 10 g solid, about 5.3 g printed, 1.84 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `cap` case main: not a clean beam, plate or pressure vessel (it reaches 9 mm but is 24 mm deep: under 4 times its depth, too stubby for … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 735.499 N toward -z
+    force 735.499 N over cap.foot.top (217.8 mm², 1 face) toward -z on `cap`
+    fixed cap.trim on `cap` (373.3 mm², 1 face, facing -z)
+
+problems
+error[E0520] cap.lead_x: the result would have zero thickness along an edge near (9.425, -5.000, 26.000)
+  --> design.weave:28:3
+   |  lead_x = chamfer ribs_x.top.edges 0.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `lead_x = chamfer ribs_x.top.edges 0.3` (tried: it builds): the largest of 0.45, 0.3, 0.2 that does. Or: there, `ribs_x` and `plug` are less than 1.2 mm apart (twice the chamfer), so the chamfer has no room: use a chamfer under half that gap (just under 0.33 mm), leave out the edges along `plug` (`edges(face, feature)` picks edges between two features), or chamfer before `plug` is made
+   = kernel: chamfer, junction-check (zero-thickness): ribs_x.top[1] (plane), edge 92 (line), edge 125 (line); width 0.65; size 0.6; largest 0.325; the chamfers eat ribs_x.top[1] whole; at (9.425, -5, 26)
+error[E0520] cap.lead_y: the result would have zero thickness along an edge near (-5.000, -9.425, 26.000)
+  --> design.weave:29:3
+   |  lead_y = chamfer ribs_y.top.edges 0.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `lead_y = chamfer ribs_y.top.edges 0.3` (tried: it builds): the largest of 0.45, 0.3, 0.2 that does. Or: there, `ribs_y` and `plug` are less than 1.2 mm apart (twice the chamfer), so the chamfer has no room: use a chamfer under half that gap (just under 0.33 mm), leave out the edges along `plug` (`edges(face, feature)` picks edges between two features), or chamfer before `plug` is made
+   = kernel: chamfer, junction-check (zero-thickness): ribs_y.top[1] (plane), edge 81 (line), edge 141 (line); width 0.65; size 0.6; largest 0.325; the chamfers eat ribs_y.top[1] whole; at (-5, -9.425, 26)
+warning[W0520] parts `leg` and `cap` overlap: 54.4 mm³ of both, within x -9.75..9.75, y -9.75..9.75, z 9..26
+  --> design.weave:21:6
+   |  part cap material TPU print: -z color "#2b2d30" {
+   |       ^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+summarised: the full digest is 8355 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] cap.lead_x; fix: `lead_x = chamfer ribs_x.top.edges 0.3` (tried: it builds): the largest of 0.45, 0.3, 0.2 that does. Or: there, `ribs_x` and `plug` are less than 1.2 mm apart (…; all of them, with fixes, under `problems` above
+chair_foot: Push-in foot cap for 22 mm square tube chair legs
+built in 49 ms, 2 parts, 2 errors, 1 warning; 3 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 cap.lead_x, E0520 cap.lead_y, W0520 leg (each with its fix under `problems` at the end)
+
+part leg (reference): 22 x 22 x 60 mm (x -11..11, y -11..11, z 9..69), 7,192.5 mm³, 18 faces, 1 hole or loop through
+  (2 features built; --detail leg lists them)
+
+part cap (TPU): 24 x 24 x 29 mm (x -12..12, y -12..12, z 0..29), 8,292.7 mm³, 76 faces, keeps 3.1 ml of water standing after a rinse (19 mm deep)
+  foot    rounded_box 24x24x9.4 r5 at …                +5,212.7 mm³  [x -12..12, y -12..12, z -0.4..9]
+  round   fillet 4 on 8 edges                            −280.9 mm³
+  trim    box 26x26x2 at …                               −133.3 mm³  [x -9.74..9.74, y -9.74..9.74, z -0.4..0]
+  plug    rounded_box 18.2x18.2x20 r1.8 on foot.top    +6,569.2 mm³  [x -9.1..9.1, y -9.1..9.1, z 9..29]
+  ribs_x  box 19.5x1.6x17 x2                              +70.7 mm³  [x -9.75..9.75, y -5.8..5.8, z 9..26]
+  ribs_y  box 1.6x19.5x17 x2                              +70.7 mm³  [x -5.8..5.8, y -9.75..9.75, z 9..26]
+  lead_x  chamfer                                    FAILED (see problems)
+  lead_y  chamfer                                    FAILED (see problems)
+  well    pocket inset 2.6 on plug.top                 −3,194.7 mm³  [x -6.5..6.5, y -6.5..6.5, z 10..29]
+  lead    chamfer 0.8 on 8 edges                          −21.8 mm³
+
+checks
+  skip  safety_factor(cap) >= 2  (it is not a clean beam, plate or pressure vessel (it reaches 9 mm but is 24 mm deep: under 4 times its depth, too stubby for beam theory); and FEA did not run: FEA would need more than 15,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check (meshing failed: mesh would need about 17186 tetrahedra (cap 15000); use an element size of at least 3.610 mm); the section through (0.1, -0.1, 0.3) (20.3 x 20.4 mm, 401 mm²) carries all the load between its supports and its loads: 1.94 MPa at (-8.7, 9.4, 0.1) by beam bending, so its peak stress is at least that (safety factor at most 2.35), within the limit, so only FEA can pass it)  [C0303]
+  skip  deflection(cap) <= 1 mm  (it is not a clean beam, plate or pressure vessel (it reaches 9 mm but is 24 mm deep: under 4 times its depth, too stubby for beam theory); and FEA did not run: FEA would need more than 15,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check (meshing failed: mesh would need about 17186 tetrahedra (cap 15000); use an element size of at least 3.610 mm))  [C0301]
+  pass  single_solid(cap)  [C0101]
+  pass  min_wall(cap) >= 1.6  (min_wall(cap) is 1.6 mm, between `ribs_x.side(-y)[1]` and `ribs_x.side(+y)[1]` near (-9.3, -5, 14.7))  [C0201]
+  pass  width(cap.well) >= 12  (width(cap.well) is 13 mm)  [C0204]
+note[N0202] bill of materials: make cap (10 g TPU, 8.3 cm³); not made here (reference) leg
+note[N0604] print: `cap` lies on its -z side (`print: -z`): 24 x 24 x 29 mm, 373 mm² on the bed; needs support under 1 face (84.8 mm²): `round.face` overhangs at 59 deg from upright (45 prints), 84.8 mm² at [x -10.7..10.7, y -10.7..10.7, z 0..0.6]; the load path from `cap.trim` to `cap.foot.top` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0602] material: `cap` TPU 10 g solid, about 5.3 g printed, 1.84 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `cap` case main: not a clean beam, plate or pressure vessel (it reaches 9 mm but is 24 mm deep: under 4 times its depth, too stubby for … [more: --detail N0600]
+note[N0702] water: `cap` holds 3.11 ml in 1 basin(s), 3.11 ml left after draining: basin 1 on `cap.well.floor`: 3.11 ml, 19 mm deep, lowest at (-6.2, -6.2, 10); overflows at (5.8, 6.6, 29) off the part near (5.8, 11.8, 9) over `cap.foot.top`; no drain: it holds it all (a drain hole at (-6.2, -6.2, 10) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near (0, 0, 9) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material TPU; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (1 overlap); walls at least … [more: --detail N0100]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 735.499 N toward -z
+    force 735.499 N over cap.foot.top (217.8 mm², 1 face) toward -z on `cap`
+    fixed cap.trim on `cap` (373.3 mm², 1 face, facing -z)
+
+problems
+error[E0520] cap.lead_x: the result would have zero thickness along an edge near (9.425, -5.000, 26.000)
+  --> design.weave:28:3
+   |  lead_x = chamfer ribs_x.top.edges 0.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `lead_x = chamfer ribs_x.top.edges 0.3` (tried: it builds): the largest of 0.45, 0.3, 0.2 that does. Or: there, `ribs_x` and `plug` are less than 1.2 mm apart (twice the chamfer), so the chamfer has no room: use a chamfer under half that gap (just under 0.33 mm), leave out the edges along `plug` (`edges(face, feature)` picks edges between two features), or chamfer before `plug` is made
+   = kernel: chamfer, junction-check (zero-thickness): ribs_x.top[1] (plane), edge 92 (line), edge 125 (line); width 0.65; size 0.6; largest 0.325; the chamfers eat ribs_x.top[1] whole; at (9.425, -5, 26)
+error[E0520] cap.lead_y: the result would have zero thickness along an edge near (-5.000, -9.425, 26.000)
+  --> design.weave:29:3
+   |  lead_y = chamfer ribs_y.top.edges 0.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `lead_y = chamfer ribs_y.top.edges 0.3` (tried: it builds): the largest of 0.45, 0.3, 0.2 that does. Or: there, `ribs_y` and `plug` are less than 1.2 mm apart (twice the chamfer), so the chamfer has no room: use a chamfer under half that gap (just under 0.33 mm), leave out the edges along `plug` (`edges(face, feature)` picks edges between two features), or chamfer before `plug` is made
+   = kernel: chamfer, junction-check (zero-thickness): ribs_y.top[1] (plane), edge 81 (line), edge 141 (line); width 0.65; size 0.6; largest 0.325; the chamfers eat ribs_y.top[1] whole; at (-5, -9.425, 26)
+warning[W0520] parts `leg` and `cap` overlap: 54.4 mm³ of both, within x -9.75..9.75, y -9.75..9.75, z 9..26
+  --> design.weave:21:6
+   |  part cap material TPU print: -z color "#2b2d30" {
+   |       ^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+summarised: the full digest is 8355 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 3 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] cap.lead_x; fix: `lead_x = chamfer ribs_x.top.edges 0.3` (tried: it builds): the largest of 0.45, 0.3, 0.2 that does. Or: there, `ribs_x` and `plug` are less than 1.2 mm apart (…; all of them, with fixes, under `problems` above
+wrote b.png (3 views, drawn on the CPU in 39 ms)
+wrote c.png (4 views, drawn on the CPU in 49 ms)

@@ -1,0 +1,38 @@
+not exported: the build has 1 error, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built
+built in 1920 ms, 3 parts, 1 error, 2 warnings (2 accepted); 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0311, W0520 can, W0570 rose_on (each with its fix under `problems` at the end)
+part can (PETG): 258.196 x 108.143 x 160.728 mm (x -98..160.196, y -54.072..54.072, z 0..160.728), 155,521 mm³, 43 faces, keeps 217.2 ml of water standing after a rinse (121.9 mm deep), 2 holes or loops through
+part rose (PETG): 36 x 36 x 28.45 mm (x 77..113, y -93..-57, z 0..28.45), 5,783.4 mm³, 32 faces, 19 holes or loops through
+  head  rose_shape(dia: 36, jet: 1.5, rs: 4.45, slope: 0.043) at …      +5,783.4 mm³  [x 77..113, y -93..-57, z 0..28.45]
+part rose_on (reference): 36.901 x 36 x 37.454 mm (x 4.193..41.094, y -18..18, z -27.439..10.015), 5,783.4 mm³, 32 faces, 19 holes or loops through
+  head  rose_shape(dia: 36, jet: 1.5, rs: 4.45, slope: 0.043)    +5,783.4 mm³  [x 3.82..49.7, y -18..18, z -27.81..16.86]
+  pass  single_solid(can)  [C0101]
+  pass  min_wall(can) >= 1.6  (min_wall(can) is 1.751 mm, between `spout.side` and `bore.side` near (76.4, -5, 53.7))  [C0201]
+  pass  volume(can.cavity) >= 850 ml  (volume(can.cavity) is 920251 mm³ (920.3 ml))  [C0203]
+  pass  bottom(can.bore) >= floor_t  (bottom(can.bore) is 19.831 mm)  [C0208]
+  pass  top(can.tipbore) >= body_h + 20 + spout_bore  (top(can.tipbore) is 159.67 mm)  [C0207]
+  pass  single_solid(rose)  [C0101]
+  pass  min_wall(rose) >= 1.6  (min_wall(rose) is 1.8 mm, between `head.bottom` and `head.room.bottom` near (87.6, -69.6, 0.9))  [C0201]
+note[N0310] mate: `rose_on` placed by 1 line: `rose_on.head` on the axes of `can.tip`; moved (23.22, 0, -18.46) mm, turned 38.49 degrees about +y; still free: slides along (0.62, 0, 0.78), turns about (0.62, 0, 0.78) through (19.06, 0, -15.16): kept where it was built along it. Add a line that fixes it (`align rose_on.<holes> to <part>.<holes>`, or a second face) if that matters
+note[N0300] motion: `rose_on` slide along (0.62, 0, 0.78), 0..40 mm: see W0570
+note[N0202] bill of materials: make can (197.5 g PETG, 155.5 cm³), rose (7.3 g PETG, 5.8 cm³); not made here (reference) rose_on
+note[N0604] print: `can` lies on its -z side as modelled: 258.2 x 108.1 x 160.7 mm, 7843.7 mm² on the bed; needs support under 6 faces (698.1 mm²): `handle.side(+y)` overhangs at 90 deg from upright (45 prints), 448.6 mm² at [x -85.8..-49, y -6..6, z 105.9..109]; `handle.corner(-x+y)` overhangs at 87 deg from upright (45 prints), 114.6 mm² at [x -85.5..-48, y 6..8.8, z 106.2..110.2]; `handle.corner(+x+y)` overhangs at 87 deg from upright (45 prints), 114.6 mm² at [x -85.5..-48, y -8.8..-6, z 106.2..110.2]; and 3 more
+note[N0604] print: `rose` lies on its -z side as modelled: 36 x 36 x 28.5 mm, 914.5 mm² on the bed; needs no support
+note[N0602] material: `can` PETG 197.5 g solid, about 197.5 g printed, 64.66 m of filament; `rose` PETG 7.3 g solid, about 7.3 g printed, 2.4 m of filament; in all PETG 204.9 g, 67.06 m (printed with 6 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `can`; plate 2: `rose`); export writes one 3MF per plate
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0590] accepted W0620 `can` ("prints turned 45 deg on the bed: 190 x 190 mm footprint"): `can` is 258.196 x 108.143 x 160.728 mm and does not fit the 220 x 220 x 250 mm bed, even turned a quarter turn
+note[N0590] accepted W0751 `can` ("flat underside is a 36 mm bridge held at both ends"): `can` lying on its -z side needs support under 698.1 mm²: … [more: --detail N0590]
+error[E0311] face `head.room.side(1),room.bottom,room.side(2),room.side(3),room.side(+z),room.side(4),room.side(5)` has no `.side(…)`
+warning[W0520] parts `can` and `rose_on` overlap: 316.25 mm³ of both, within x 14.841..41.094, y -7..7, z 0..3
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`)
+warning[W0570] rose_on: `rose_on` runs into `can` over its whole 0..40 mm (1004.83 mm³ at most): `rose_on.head.lead`, `rose_on.head.room` against `can.collar`, `can.body` within [x 36.09..54.56, y -17.78..17.78, z 0..27.9]; not a snap: they are in contact over the whole range, never free on either side of a catch
+   = fix: if `can` is fixed to `rose_on` (screwed to it, sitting in it) and moves with it, say so in the assembly: `can with rose_on`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`
+end: 1 error, 2 warnings; 7 checks pass; first error[E0311] face `head.room.side(1),room.bottom,room.side(2),room.side(3),room.side(+z),room.side(4),room.side(5)` has no `.side(…)`; all of them, with fixes, under `problems` above
+ls: cannot access 'stl': No such file or directory
+Traceback (most recent call last):
+  File "~/Documents/ploceus-agent-tests/tmp/work/agent-r1b/a11-watering-can/.workbench-a11-watering-can/work/flood.py", line 3, in <module>
+    f=glob.glob('stl/*.stl')[0];d=open(f,'rb').read();n=int.from_bytes(d[80:84],'little')
+      ~~~~~~~~~~~~~~~~~~~~~~^^^
+IndexError: list index out of range

@@ -1,0 +1,63 @@
+ploceus: fine FEA of `hook` in case main gave no result (10.3 s)
+hook: S-hook, 60 mm tall, hangs a mug from a 12 mm rail
+built in 10754 ms, 3 parts, 1 error, 1 warning; 5 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 hook.tips, W0751 hook (each with its fix under `problems` at the end)
+
+part rod (reference): 12 x 80 x 12 mm (x -6..6, y -40..40, z 42.4..54.4), 9,047.8 mm³, 3 faces
+  bar  cylinder d12 h80 at … along +y      +9,047.8 mm³  [x -6..6, y -40..40, z 42.4..54.4]
+
+part mug_handle (reference): 15 x 24 x 15 mm (x -7.5..7.5, y -12..12, z 6..21), 4,241.2 mm³, 3 faces
+  loop  cylinder d15 h24 at … along +y      +4,241.2 mm³  [x -7.5..7.5, y -12..12, z 6..21]
+
+part hook (PETG): 32.053 x 10 x 60.008 mm (x -14.504..17.549, y -5..5, z -0.004..60.004), 6,051.1 mm³, 12 faces
+  s_bar  sweep polygon 8 points along path of 6 points    +6,080.2 mm³  [x -14.5..17.55, y -5..5, z 0..60]
+  seat   cylinder d12.4 h12 at … along +y                    −29.1 mm³  [x -5.52..5.72, y -4.2..4.2, z 50.6..54.4]
+  tips   chamfer                                        not built yet (see problems)
+
+checks
+  pass  single_solid(hook)  [C0101]
+  pass  min_wall(hook) >= 4  (min_wall(hook) is 5.604 mm, between `s_bar.side(6)` and `seat.side` near (-0.2, -1.3, 57.2))  [C0201]
+  pass  height(hook) >= 59.5  (height(hook) is 60.008 mm)  [C0206]
+  pass  gap(hook, rod) >= 0  (gap(hook, rod) is 0.001 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(hook, rod)`, and the play where they should not touch with `clearance(hook, rod) >= …`)  [C0202]
+  pass  installs_over(hook, rod)  (`hook` goes on over `rod` through its opening facing [-0.64, 0, -0.77] (`hook` moving [-0.64, 0, -0.77] onto it), with `rod` in place and taken as running on past its ends along +y (no threading over an end); 1 of 72 straight ways on are open)  [C0120]
+  skip  safety_factor(hook) >= 2  (it is not a clean beam, plate or pressure vessel (`hook.seat` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `hook` did not finish within its budget (5.0 s, stopped solving the first mesh; it had 10.2 s of processor time in 7.5 s, 4.3 s of it waiting for a core, the machine's load 14 on 8 cores: the machine was busy, so it may finish on a quieter build); a run that cannot finish gives no figure rather than a different one; by hand formulas the section through (-11.1, 0, 17.2) (6.22 x 10 mm, 58.8 mm²) carries all the load past it to the supports: 4.21 MPa at (-8, -3.8, 17.2) by beam bending, so its peak stress is at least that (safety factor at most 10.7); the 6 mm wall pushed at (0, 0, 6) bends there to about 0.918 MPa, as a plate: too close to the limit to pass on those alone)  [C0303]
+  skip  deflection(hook) <= 1 mm  (it is not a clean beam, plate or pressure vessel (`hook.seat` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `hook` did not finish within its budget (5.0 s, stopped solving the first mesh; it had 10.2 s of processor time in 7.5 s, 4.3 s of it waiting for a core, the machine's load 14 on 8 cores: the machine was busy, so it may finish on a quieter build); a run that cannot finish gives no figure rather than a different one)  [C0301]
+note[N0303] drops: `rod`, let go where it is modelled, does not stay: it falls clear of everything near x -22.5, y 0.1, after touching `hook.seat`, `hook.s_bar`
+note[N0202] bill of materials: make hook (7.7 g PETG, 6.1 cm³); not made here (reference) rod, mug_handle
+note[N0110] gaps between parts: `rod` touches `hook` over x -3.2..3.3, y -4.2..4.2, z 53.4..54.4; `mug_handle` touches `hook` over x -1.8..1.6, y -3.8..3.8, z 6..6.2
+note[N0604] print: `hook` lies on its -y side (`print: -y`): 32 x 60 x 10 mm, 382.3 mm² on the bed; needs support under 2 faces (106.5 mm²): `s_bar.side(1)` overhangs at 63 deg from upright (45 prints), 53.8 mm² at [x -14.5..11.2, y -5..-3.8, z 0..55.2]; `s_bar.side(7)` overhangs at 77 deg from upright (45 prints), 52.7 mm² at [x -9.7..12.9, y -5..-3.8, z 4.8..60]; the load path from `hook.seat` to `…` runs along … [more: --detail N0604]
+note[N0602] material: `hook` PETG 7.7 g solid, about 4.2 g printed, 1.36 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `hook` case main: not a clean beam, plate or pressure vessel (`hook.seat` faces several ways: a beam needs a flat end), so no fast answer but a bound: the section through (-11.1, 0, 17.2) (6.22 x 10 mm, 58.8 mm²) carries all the load past it to the supports: 4.21 MPa at (-8, -3.8, 17.2) by beam bending, so its peak stress is at least that (safety factor at most 10.7); FEA runs when a check … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 19.613 N toward -z
+    force 19.613 N at (0, 0, 6) toward -z on `hook`
+    fixed hook.seat on `hook` (114.6 mm², 1 face, facing -z tilted 2° toward -x)
+
+problems
+error[E0904] hook.tips: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-9.12, -5.00, 48.54), where s_bar.side(1) and s_bar.side(8) meet
+  --> design.weave:29:18
+   |  tips = chamfer s_bar.top.edges, s_bar.bottom.edges 1.2
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is point 1 of `s_bar`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): s_bar.side(1) (spline), s_bar.side(8) (spline); at (-9.122, -5, 48.543)
+warning[W0751] hook: `hook` lying on its -y side needs support under 106.5 mm²: `s_bar.side(1)` overhangs at 63 deg from upright (45 prints), 53.8 mm² at [x -14.5..11.2, y -5..-3.8, z 0..55.2]; `s_bar.side(7)` overhangs at 77 deg from upright (45 prints), 52.7 mm² at [x -9.7..12.9, y -5..-3.8, z 4.8..60]
+  --> design.weave:20:6
+   |  part hook material PETG print: -y {
+   |       ^^^^
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+end: 1 error, 1 warning; 5 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0904] hook.tips; fix: that corner is point 1 of `s_bar`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the…; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `hook` in case main gave no result (7.6 s)
+ploceus: fine FEA of `hook` in case main gave no result (15 s)
+hook: S-hook, 60 mm tall, hangs a mug from a 12 mm rail
+built in 15378 ms, 3 parts, 1 error, 1 warning; 5 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] hook.tips: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-9.12, -5.00, 48.54), where s_bar.side(1) and s_bar.side(8) meet
+  --> design.weave:29:18
+   |  tips = chamfer s_bar.top.edges, s_bar.bottom.edges 1.2
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is point 1 of `s_bar`'s outline; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): s_bar.side(1) (spline), s_bar.side(8) (spline); at (-9.122, -5, 48.543)
+warning[W0751] hook: `hook` lying on its -y side needs support under 106.5 mm²: `s_bar.side(1)` overhangs at 63 deg from upright (45 prints), 53.8 mm² at [x -14.5..11.2, y -5..-3.8, z 0..55.2]; `s_bar.side(7)` overhangs at 77 deg from upright (45 prints), 52.7 mm² at [x -9.7..12.9, y -5..-3.8, z 4.8..60]
+wrote b.png (4 views, drawn on the CPU in 161 ms)

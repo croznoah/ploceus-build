@@ -1,0 +1,121 @@
+hook: S-hook, 60 mm tall, hangs a mug from a 12 mm rail
+built in 6 ms, 2 parts, 1 error, 0 warnings; 1 of 3 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0323 hook.s_bar (each with its fix under `problems` at the end)
+
+part rod (reference): 12 x 80 x 12 mm (x -6..6, y -40..40, z 42..54), 9,047.8 mm³, 3 faces
+  bar  cylinder d12 h80 at … along +y      +9,047.8 mm³  [x -6..6, y -40..40, z 42..54]
+
+part hook (PETG): nothing built
+  s_bar  sweep(rect(t, w, r: 1.5), along: path(…, …, …, …, …, …, r: …))                FAILED (see problems)
+
+checks
+  FAIL  single_solid(hook)  (hook has 0 solids)  [C0101]
+  skip  min_wall(hook) >= 4  (`hook` did not build)  [C0201]
+  skip  height(hook) >= 59.5  (`hook` did not build)  [C0206]
+note[N0202] bill of materials: make nothing; not made here (reference) rod
+
+problems
+error[E0323] hook.s_bar: expected a length, got a list
+  --> design.weave:25:48
+   |  [rl*c + lipl*s, 0, zl - rl*s + lipl*c], r: [ru - 0.01, ru - 0.01, rl - 0.01, rl - 0.01]))
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = downstream: 2 checks not run (`min_wall(hook) >= 4`, `height(hook) >= 59.5`); everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; 1 of 3 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0323] hook.s_bar; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 140 ms)
+hook: S-hook, 60 mm tall, hangs a mug from a 12 mm rail
+built in 2 ms, 2 parts, 1 error, 0 warnings; 1 of 3 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  single_solid(hook)  (hook has 0 solids)  [C0101]
+error[E0323] hook.s_bar: expected a length, got a list
+  --> design.weave:25:48
+   |  [rl*c + lipl*s, 0, zl - rl*s + lipl*c], r: [ru - 0.01, ru - 0.01, rl - 0.01, rl - 0.01]))
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = downstream: 2 checks not run (`min_wall(hook) >= 4`, `height(hook) >= 59.5`); everything else was built, so fixing this line is the whole fix for them
+wrote b.png (2 views, drawn on the CPU in 124 ms)
+41:- `moves(part)`, `moves(part, load: 2 kg at part.tip)`: let go where it is modelled, with the other parts held fixed, how far it moves (mm, the most any point of it goes) before something holds it. For anything hung, pinned or resting on another part: a hook on a pegboard, a shelf on pins, a bracket on pegs, a lid on a box. The detail says what holds it and where, or how it comes loose ("it turns 76 deg about `board.panel` near (…) and falls clear of everything"). `check moves(hook, load: 2 kg at hook.tip) <= 1 mm`.
+42-  - `load:` a force (`20 N`) or the weight of a mass (`2 kg`, `500 g`), straight down unless `toward: +y`; `at` where it acts: a point `{x, y, z}` or a feature of the part (`hook.tip`: its middle). No load: its own weight only.
+43:  - `against: [board, pins]`: only these are held fixed (default: every other part). `friction: 0.5` (default 0.3, about PLA on PLA; `0` for none).
+44-- `looks("…")`: a look the design must have, in words ("a cat's face from the front: round head, pointed ears, whiskers"). Nothing measures it: every render prints it above the views to judge the picture against. Until you add `seen: "front: …; side: …"`, what the views really show in plain shapes, it is a warning (W0553).
+45-- `visible(phone.body.side(-y))` or `visible(phone.screen)`: the percent of those faces seen straight on, nothing of another part in front (a screen, a label, a button, a light); says what covers the rest. `check visible(phone.body.side(-y)) >= 90`; with no number, more than half of it must be seen.
+46-- `plugs_in(phone.usb)`: a plug and its cable can reach that `port` (a socket cut with `port(w, h)`): about 3 mm of room round it and 30 mm straight out of its face (the plug and the first bend of its cable; `port(9, 3.2, plug: 40)` for a longer one), the table included, clear of every made part. Fails with what is in the way and how far out. Every build then follows the cable from the plug's end out of the design (W0554 when it cannot get out, or only through a closed tunnel a plug cannot pass).
+47:- `installs_over(cap, cables)`: the part goes on over something already in place, taken as running on past its ends (a cable with a plug at each end, a fixed rod or pipe), so not threaded over an end: only a straight move square to it, through an opening at least as wide. Says which way the opening faces, or how much too narrow it is (a clip that must flex). `opening: +z` asks for that side (a rod lifted out upward); `along: z` when what is in place is not plainly long and thin.
+48-- `lands(part, in: tray)` (or `on:`): let go where it is modelled, does it come to rest on that part (or `tower.tray`, a feature)? Pass or fail, with where it stopped and what it touched on the way: "`die` stops on `tower.baffle2` … and never reaches `tray`". For paths of falling things: a die through a dice tower, a coin into a bank, a pill down a chute. Model the falling thing as a `reference` part at its real size where it is dropped in, and its target. Takes `against:` and `friction:` too: with two dice in one tower, give each `against: [tower, tray]` so the other does not get in its way.
+49-
+50-  Both follow the part slowly, step by step: no speed, no bounce, no tumbling. It slides wherever friction cannot hold it, tips over edges and falls, and stops where it is held (a die stops on any flat stretch, so slope the path all the way to where it should end up; a die turning over a baffle's tip needs a gap wider than its diagonal, 1.4 times its size). Not modelled: strength and bending (parts are rigid), springs and snap fits, glue (screws are modelled: a screw through a part's hole into another part, or from another part into its tapped hole, holds it as a pin with a head; the detail names them), and the friction of a jammed fit beyond the simple friction cone. Model parts touching or apart, not overlapping: an overlap of more than 0.15 mm is reported instead of a value.
+51-
+52-  Every build also does this by itself, with what is modelled:
+53-  - A `reference` part touching nothing, with something under it (a die in the top of a tower, a coin over a slot, a phone above its slot), is dropped. A `drops:` note says where it comes to rest and what it touched on the way. If it was let go inside a made part (walls all round it) and stops still inside it, walls rising past it, that is warning W0540: the die never comes out.
+54-  - To have it *placed* where it comes to rest, write `dropped` on it: `part phone reference dropped { … }`, modelled close to where and how it will rest, touching nothing, after the parts it lands on: the drop only settles it, so start it in the pose it should end in. The build lets it fall and moves it there (a `dropped:` note says how far it fell and turned and what it rests on), and every check after it (`tip_angle(stand, with: phone)`, overlaps, gaps) sees it at rest. Read the note: it names what it rests on and how low its lowest point went; check that against where you meant it to go. Use it instead of working out a leaning phone's exact position by hand.
+55-  - A made part held up by another part (a hook on a board, a shelf on pins, a caddy straddling a rim, a knob on a shaft) is let go with the `reference` parts resting on it as loads, their weight from their volume and material (solid PLA if they name none, so a box standing for headphones weighs as much as solid plastic: give it `material` or a size close to the real weight). Its part line says what it `stays on` (when that is a reference part, or it carries one), or W0541 says it comes loose and how. Parts joined by screws (a screw hole whose screw bites into the other part, or into nothing modelled: a wall) and parts in an `assembly` joint are left where they are.
+56-
+57-Turn every measurable item of your requirements list into one of these, so an edit that breaks one shows as a FAIL line.
+58-
+59-Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loads, `variant`, `check`/`require`. `//` starts a comment.
+--
+102:fixed bracket.screws                         // held: screwed, glued or clamped there (several: a, b)
+103-rests bracket.plate.side(+y)                 // lies against a wall or table, which only pushes back
+104:load 20 N at hook.tip toward -z              // a force at a point or a face's middle
+105:load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
+106-load 2 kg on shelf.top                       // a weight, spread over the face, down
+107-pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
+108-torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
+109-gravity                                      // the made parts' own weight (`gravity toward -y`)
+110-loadcase lean { load 150 N on bracket.arm.side(+z) }
+111:load 5 N at clip.tip cycles: 10000 for: 1 year   // comes and goes; stays on (fatigue, creep)
+112-```
+113-
+114:Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
+115-
+116-Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is weaker. The numbers are for solid plastic: `infill:` and gyroid or lattice cores are not in them, so leave margin.
+117-
+118-```
+119-check deflection(bracket, at: bracket.lip.top) <= 1 mm
+120-check stress(bracket) <= bracket.material.yield / 2
+121-check safety_factor(bracket, case: lean) >= 2      // one case; otherwise the worst
+122-check buckling(post) >= 3
+123-check fatigue(clip, cycles: 10000) >= 1             // or `cycles:` on the load line
+124-check creep(shelf, for: 1 year) <= 2 mm             // or `for:` on the load line; `temp: 40 degC`
+125-check snap_strain(lid.clip) <= 0.02                 // a snap_hook as it passes its catch
+126-check hinge_strain(box.hinge, angle: 180 deg) <= 0.05
+--
+132:Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. A thin-walled vessel can need more elements than fit: the skip then says what hand formulas give. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
+133-
+134-## Parameters
+135-
+136-- `param name = value in lo..hi`: the build fails if the value is outside the range, which is in the value's unit (`param tilt = 80 deg in 60..90`). Mark a value a user is expected to set with `@user` after it.
+137-- Give every dimension a user might ask to change its own `param`, and derive the rest from it with `let`, so one edit updates everything.
+138-- Names are lower_snake_case. A feature cannot have the same name as a param.
+139-
+140-## Parts
+141-
+142-Each `part` is a separate solid, built on its own. Features refer only to faces of their own part, but all parts share one coordinate system, so put each where it is when the object is assembled: give the part's first feature a position with `at {x, y, z}`. Compute positions from the same params and `let`s, so they follow when sizes change.
+143-
+144-```
+3:description: Free-form shapes in Ploceus - `sweep(outline, along: path)` for handles, tubes, rails, springs and bent wire; `loft(...)` for shapes that blend from one outline to another (square to round, tapering towers, vases); smooth closed `spline([x, y], ...)` outlines; `draft` on added or cut shapes (tapered sides for moulds and bosses); `thread(M8, ...)` screw threads. Load when a shape curves along a path, changes outline along its height, has organic outlines, or needs a thread or draft.
+4----
+5-
+6-# Outlines
+7-
+8-Sweeps and lofts take flat outlines. Any flat shape written without a height is one:
+9-
+--
+22:`sweep(outline, along: path)` runs the outline along a path. The path starts at the feature's spot (on the face it is placed on, or the part origin) and its coordinates are in that face's frame: x and y across the face, z straight out of it (into the part for a cut). The outline stands square to the path; its x is the face's x where the path leaves the face straight out.
+23-
+24-Paths:
+25-- `path([0, 0, 0], [0, 0, 20], [30, 0, 20], r: 6)`: straight runs with every corner rounded at radius 6 (exact arcs). `[x, y, z, r]` gives one corner its own radius. Corners must be rounded, and each radius must be larger than the outline's reach from its middle.
+26-- `spline([0, 0, 0], [10, 5, 10], [25, 0, 18])`: a smooth path through 3D points (all points [x, y, z]).
+27-- `arc(r: 20, angle: 90)`: a quarter circle, leaving the face straight out and bending toward +x.
+28-- `helix(d: 16, pitch: 5, turns: 4)`: a spring round the feature's axis (start at +x, right hand).
+--
+34:  handle = add sweep(rect(12, 8, r: 3), along: path([0, 0, 0], [0, 0, 25], [0, 60, 25], [0, 60, 0], r: 12))
+35-             on body.side at {angle: 90, z: 20}
+36-}
+37-part spring {
+38:  coil = sweep(circle(d: 2), along: helix(d: 16, pitch: 5, turns: 6)) at {x: 70, y: 0, z: 0}
+39-}
+40-check water_held(mug) >= 350 ml     // what it holds as it stands, every cut and handle included
+41-```
+42-
+43-Faces: `name.bottom` (the start), `name.top` (the end: place things on it, `knob = add cylinder(d: 6, h: 4) on handle.top`), and the sides named after the outline's own sides (`name.side` for a circle; `side(+x)` and so on for a rect, as drawn in the outline). Errors: a path bending tighter than the outline reaches (E0520 "bends tighter"): use larger radii or a smaller outline.
+44-

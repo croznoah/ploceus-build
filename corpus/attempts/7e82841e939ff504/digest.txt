@@ -1,0 +1,118 @@
+so `x`, `y`); works on a face too: `body.side(+x).edges(along: y)` |
+37:| `edges(a, b)` | where a face of `a` meets a face of `b`; each of `a`, `b` is a feature (all its faces), a face, or a list of them: `edges(plate.top, holes)`, `edges(body.top, body.side(-y))`, `edges(body.top, [body, corners])` |
+38:| `holes.opening.edges` | the rim of a cut where it meets the face it was cut into (the hole's mouth) |
+42:Edges where two faces meet smoothly (a flat side running into a rounded corner) are skipped automatically, so `rounded.top.edges` is the whole outline loop. The digest reports how many edges were found: `fillet 2 on 8 edges`. Check that count.
+44:The digest says which features the chosen edges run along: `fillet 1 on 9 edges (8 along body, 1 along mount)` means the rim of the hole `mount` was rounded too. If that is not what you meant, select with `edges(face, feature)`, or round before cutting the holes.
+46:Faces made by a fillet belong to the fillet feature, not to `body`. So after `vert = fillet body.edges(along: z) 5`, the outer edge of the top face is `edges(body.top, [body, vert])`: where the top meets the box's sides or the rounded corners.
+50:- Any sharp edge between two faces, whatever the faces are: flat, cylinders, cones, domes and spheres, tori, revolves, spline outlines, smooth lofts and sweeps. Straight edges between flat faces and round edges where a flat face meets a round one square-on are exact (cylinders, tori); other edges get a rolling-ball round that touches both faces all along (a cone's rim, a dome's foot, a pipe joining a pipe, the curved side of a `spline` outline).
+51:- Several edges at once: a whole outline, with mitred corners where neighbouring edges meet at a sharp corner, as in any CAD tool. This covers a box's top outline (`fillet body.top.edges 2`), the rim of a rectangular hole or cutout (`fillet slot.opening.edges 1`), the foot of a rectangular boss (`fillet boss.bottom.edges 2`) and the floor of a sharp-cornered pocket or shell (`fillet cavity.floor.edges 1`). Edges that meet smoothly are fine too.
+57:vert  = fillet body.edges(along: z) 4
+61:- The other order works too, but the corner is not smooth: rounding the top loop first and the vertical edges after runs each vertical round up through the crease where two top rounds meet. Round the vertical edges first for a smooth corner.
+62:- Different sizes in turn: `fillet body.top.edges(along: x) 4` then `fillet body.top.edges(along: y) 2` builds; a later round runs on into the earlier ones. A fillet bigger than the corner it runs round (vertical edges rounded 2, then the top loop 5) is refused with the largest size that fits.
+65:- Rounds crossing earlier rounds: a groove or slot cut across a rounded edge has a rim that runs over the round; `fillet edges(groove, [body, round]) 0.5` rounds it all the way round. A boss on a plate with `fillet [plate.edges, boss.edges] 1` (outside edges and the boss's foot together) builds too.
+73:ramp  = fillet body.top.edges(along: x) 1..4     // radius 1 at the -x end, 4 at the +x end
+74:bevel = chamfer body.top.edges(along: y) 0.5..2  // 0.5 at -y, 2 at +y
+77:`lo` is at the end toward -x (or -y, -z: along whichever axis the edges run furthest); write `4..1` for the other way. Each chain of edges that runs on smoothly varies from `lo` to `hi` over its whole length; edges meeting at a sharp corner are separate chains, each varying on its own. Where they meet in a corner that turns back (the rim of a sharp-cornered hole or pocket, the foot of a sharp-cornered boss) that would leave a step at every corner, so it is refused (E0904): round the corners and use `along`. A closed loop (a hole's rim, a cylinder's top, a rounded outline) has no start or end, so plain `lo..hi` refuses it (E0520): use `along` (below). `fillet outside` takes one size.
+watering_can: Small houseplant watering can, 800 ml, prints in one piece
+built in 727 ms, 1 part, 2 errors, 0 warnings; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 can.roots, E0700 can.collar (each with its fix under `problems` at the end)
+untested: nothing is modelled in `can.cavity` 103.4 x 103.4 x 122 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part can (PETG): 213.298 x 108.143 x 137.817 mm (x -98..115.298, y -54.072..54.072, z 0..137.817), 155,237 mm³, 18 faces, keeps 193.7 ml of water standing after a rinse (122 mm deep), 2 holes or loops through
+  body    revolve polygon 6 points (2 smooth)               +1,038,261 mm³  [x -54.07..54.07, y -54.07..54.07, z 0..125]
+  spout   loft circle d24 to circle d17 to circle d12 (smooth) along spline path through 4 points (137.95 mm long) at …     +24,672.7 mm³  [x 51.84..115.3, y -10.83..10.83, z 16.34..137.82]
+  handle  sweep rect 20x10 r4 along path of 4 points at …     +27,962.9 mm³  [x -98..-44.73, y -10..10, z 13.11..119]
+  roots   fillet                                            FAILED (see problems)
+  collar  fillet                                            FAILED (see problems)
+  cavity  revolve polygon 6 points (2 smooth) at …            −920,251 mm³  [x -51.7..51.7, y -51.7..51.7, z 3..125]
+  bore    loft circle d20 to circle d13 to circle d8 (smooth) along spline path through 4 points (137.95 mm long) at …     −15,333.8 mm³  [x 49.25..113.53, y -9.03..9.03, z 16.17..136.88]
+  rim     fillet 0.9 on 1 edge                                   −75.1 mm³
+
+checks
+  skip  safety_factor(can) >= 2  (it is not a clean beam, plate or pressure vessel (`can.handle.side(-y)` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need more than 15,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check (meshing failed: mesh would need about 49480 tetrahedra (cap 15000); use an element size of at least 13.578 mm); the section through (-10.6, 0, 62.5) (106 x 146 mm, 994 mm²) carries all the load between its supports and its loads: 0.0296 MPa at (40.6, 16.9, 125) by beam bending, so its peak stress is at least that (safety factor at most 1133), within the limit, so only FEA can pass it)  [C0303]
+  pass  single_solid(can)  [C0101]
+  pass  min_wall(can) >= 1.6  (min_wall(can) is 1.997 mm, between `spout.side` and `bore.side` near (55.3, -1, 53.1))  [C0201]
+  pass  volume(can.cavity) >= 850 ml  (volume(can.cavity) is 920251 mm³ (920.3 ml))  [C0203]
+note[N0101] hollows with nothing modelled in them: `can.cavity` 103.4 x 103.4 x 122 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0604] print: `can` lies on its -z side as modelled: 213.3 x 108.1 x 137.8 mm, 7843.7 mm² on the bed; needs support under 5 faces (698.8 mm²): `handle.side(+y)` overhangs at 90 deg from upright (45 prints), 459.3 mm² at [x -85.5..-47.1, y -6..6, z 106.2..109]; `handle.corner(+x+y)` overhangs at 87 deg from upright (45 prints), 119 mm² at [x -85.6..-46.4, y -8.8..-6, z 106.2..110.2]; `handle.corner(-x+y)` overhangs at 87 deg from upright (45 prints), 118.9 mm² at [x -85.6..-46.4, y 6..8.9, z 106.2..110.2]; and 2 more; the load path from `can.handle.side(-y)` to `can.cavity.bottom` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0602] material: `can` PETG 197.2 g solid, about 197.2 g printed, 64.54 m of filament (printed with 6 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `can` case main: not a clean beam, plate or pressure vessel (`can.handle.side(-y)` faces several ways: a beam needs a flat end), so no fast answer but a bound: the section through (-10.6, 0, 62.5) (106 x 146 mm, 994 mm²) carries all the load between its supports and its loads: 0.0296 MPa at (40.6, 16.9, 125) by beam bending, so its peak stress is at least that (safety factor at most 1133); FEA runs when a check reads it (`check stress(can) <= can.material.yield / 2`); PETG taken as printed as modelled, its -z side down (say `print: auto` or another side on the part); solid plastic (100% infill): sparse infill is weaker than this
+note[N0702] water: `can` holds 198.88 ml in 1 basin(s), 198.88 ml left after draining: basin 1 on `can.cavity.bottom`: 198.88 ml, 121.9 mm deep, lowest at (-8.2, -40.6, 3); overflows at (23.8, 35.8, 124.9) off the part near (54, 9.1, 44.6) over `can.spout.side`; no drain: it holds it all (a drain hole at (-8.2, -40.6, 3) or a floor sloping to an edge empties it); most rain (56%) leaves over the edge near (62, 9.1, 52.7) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 29.42 N toward -z
+    force 29.42 N over can.cavity.bottom (7,118.1 mm², 1 face) toward -z on `can`
+    fixed can.handle.side(-y) on `can` (2,024.4 mm², 1 face, facing -x tilted 3.4° toward +z)
+
+problems
+error[E0520] can.roots: a fillet of 3 mm does not fit on the edge between handle.side(+x) and body.side(2): no ball of that size touches both faces near (-51.20, -10.00, 18.79)
+  --> design.weave:20:3
+   |  roots  = fillet edges(handle, body) 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `roots  = fillet edges(handle, body) 1.5` (tried: it builds): the largest of 2.25, 1.5, 0.9 that does. Or: use a smaller fillet
+   = kernel: fillet, blend-trace; size 3; at (-51.204, -10, 18.789)
+error[E0700] can.collar: a round of 3 leaves a wall 0 mm thick between collar.face and collar.face near (56.5, 0, 60.2)
+  --> design.weave:21:3
+   |  collar = fillet edges(spout, body) 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `collar = fillet edges(spout, body) 1.5` (tried: it builds): the largest of 2.25, 1.5, 0.9 that does. Or: use a smaller fillet, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `fillet outside` rounds what it can and lists what it left sharp
+end: 2 errors, 0 warnings; 3 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] can.roots; fix: `roots  = fillet edges(handle, body) 1.5` (tried: it builds): the largest of 2.25, 1.5, 0.9 that does. Or: use a smaller fillet; all of them, with fixes, under `problems` above
+watering_can: Small houseplant watering can, 800 ml, prints in one piece
+built in 732 ms, 1 part, 2 errors, 0 warnings; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 can.roots, E0700 can.collar (each with its fix under `problems` at the end)
+untested: nothing is modelled in `can.cavity` 103.4 x 103.4 x 122 mm, so whether what goes in fits, stands and comes out is not checked; add a `check` on it, or model what goes in as a `reference` part
+
+part can (PETG): 213.298 x 108.143 x 137.817 mm (x -98..115.298, y -54.072..54.072, z 0..137.817), 155,237 mm³, 18 faces, keeps 193.7 ml of water standing after a rinse (122 mm deep), 2 holes or loops through
+  body    revolve polygon 6 points (2 smooth)               +1,038,261 mm³  [x -54.07..54.07, y -54.07..54.07, z 0..125]
+  spout   loft circle d24 to circle d17 to circle d12 (smooth) along spline path through 4 points (137.95 mm long) at …     +24,672.7 mm³  [x 51.84..115.3, y -10.83..10.83, z 16.34..137.82]
+  handle  sweep rect 20x10 r4 along path of 4 points at …     +27,962.9 mm³  [x -98..-44.73, y -10..10, z 13.11..119]
+  roots   fillet                                            FAILED (see problems)
+  collar  fillet                                            FAILED (see problems)
+  cavity  revolve polygon 6 points (2 smooth) at …            −920,251 mm³  [x -51.7..51.7, y -51.7..51.7, z 3..125]
+  bore    loft circle d20 to circle d13 to circle d8 (smooth) along spline path through 4 points (137.95 mm long) at …     −15,333.8 mm³  [x 49.25..113.53, y -9.03..9.03, z 16.17..136.88]
+  rim     fillet 0.9 on 1 edge                                   −75.1 mm³
+
+checks
+  skip  safety_factor(can) >= 2  (it is not a clean beam, plate or pressure vessel (`can.handle.side(-y)` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need more than 15,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check (meshing failed: mesh would need about 49480 tetrahedra (cap 15000); use an element size of at least 13.578 mm); the section through (-10.6, 0, 62.5) (106 x 146 mm, 994 mm²) carries all the load between its supports and its loads: 0.0296 MPa at (40.6, 16.9, 125) by beam bending, so its peak stress is at least that (safety factor at most 1133), within the limit, so only FEA can pass it)  [C0303]
+  pass  single_solid(can)  [C0101]
+  pass  min_wall(can) >= 1.6  (min_wall(can) is 1.997 mm, between `spout.side` and `bore.side` near (55.3, -1, 53.1))  [C0201]
+  pass  volume(can.cavity) >= 850 ml  (volume(can.cavity) is 920251 mm³ (920.3 ml))  [C0203]
+note[N0101] hollows with nothing modelled in them: `can.cavity` 103.4 x 103.4 x 122 mm. If one holds something (a card, a phone, a pen, a board), compare its real size with these, or add it as a `reference` part there so the build checks the fit
+note[N0604] print: `can` lies on its -z side as modelled: 213.3 x 108.1 x 137.8 mm, 7843.7 mm² on the bed; needs support under 5 faces (698.8 mm²): `handle.side(+y)` overhangs at 90 deg from upright (45 prints), 459.3 mm² at [x -85.5..-47.1, y -6..6, z 106.2..109]; `handle.corner(+x+y)` overhangs at 87 deg from upright (45 prints), 119 mm² at [x -85.6..-46.4, y -8.8..-6, z 106.2..110.2]; `handle.corner(-x+y)` overhangs at 87 deg from upright (45 prints), 118.9 mm² at [x -85.6..-46.4, y 6..8.9, z 106.2..110.2]; and 2 more; the load path from `can.handle.side(-y)` to `can.cavity.bottom` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0602] material: `can` PETG 197.2 g solid, about 197.2 g printed, 64.54 m of filament (printed with 6 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `can` case main: not a clean beam, plate or pressure vessel (`can.handle.side(-y)` faces several ways: a beam needs a flat end), so no fast answer but a bound: the section through (-10.6, 0, 62.5) (106 x 146 mm, 994 mm²) carries all the load between its supports and its loads: 0.0296 MPa at (40.6, 16.9, 125) by beam bending, so its peak stress is at least that (safety factor at most 1133); FEA runs when a check reads it (`check stress(can) <= can.material.yield / 2`); PETG taken as printed as modelled, its -z side down (say `print: auto` or another side on the part); solid plastic (100% infill): sparse infill is weaker than this
+note[N0702] water: `can` holds 198.88 ml in 1 basin(s), 198.88 ml left after draining: basin 1 on `can.cavity.bottom`: 198.88 ml, 121.9 mm deep, lowest at (-8.2, -40.6, 3); overflows at (23.8, 35.8, 124.9) off the part near (54, 9.1, 44.6) over `can.spout.side`; no drain: it holds it all (a drain hole at (-8.2, -40.6, 3) or a floor sloping to an edge empties it); most rain (56%) leaves over the edge near (62, 9.1, 52.7) [tier: water columns, Torricelli drains; `check drain_time(…)`, `check water_left(…)`]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 29.42 N toward -z
+    force 29.42 N over can.cavity.bottom (7,118.1 mm², 1 face) toward -z on `can`
+    fixed can.handle.side(-y) on `can` (2,024.4 mm², 1 face, facing -x tilted 3.4° toward +z)
+
+problems
+error[E0520] can.roots: a fillet of 3 mm does not fit on the edge between handle.side(+x) and body.side(2): no ball of that size touches both faces near (-51.20, -10.00, 18.79)
+  --> design.weave:20:3
+   |  roots  = fillet edges(handle, body) 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `roots  = fillet edges(handle, body) 1.5` (tried: it builds): the largest of 2.25, 1.5, 0.9 that does. Or: use a smaller fillet
+   = kernel: fillet, blend-trace; size 3; at (-51.204, -10, 18.789)
+error[E0700] can.collar: a round of 3 leaves a wall 0 mm thick between collar.face and collar.face near (56.5, 0, 60.2)
+  --> design.weave:21:3
+   |  collar = fillet edges(spout, body) 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `collar = fillet edges(spout, body) 1.5` (tried: it builds): the largest of 2.25, 1.5, 0.9 that does. Or: use a smaller fillet, or leave out the edges there (`edges(face, feature)` picks the edges between two named faces or features); `fillet outside` rounds what it can and lists what it left sharp
+end: 2 errors, 0 warnings; 3 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] can.roots; fix: `roots  = fillet edges(handle, body) 1.5` (tried: it builds): the largest of 2.25, 1.5, 0.9 that does. Or: use a smaller fillet; all of them, with fixes, under `problems` above
+Form (advisory) can: 155.2 cm³ solid, 4.9% of axis-aligned box, volume centroid 41% up, largest planar face 7854 mm². Approx. silhouette fill front/right/top 55/87/48%. Outline (the silhouette's shape): front fills 74% of its hull, 1.54 wide per tall, 2 notches (top-right 13% of the hull, 60% deep; bottom-left 1% of the hull, 19% deep), 1 hole; right fills 96% of its hull, 0.78 wide per tall, 2 notches (top 2% of the hull, 8% deep; top 2% of the hull, 8% deep), 0 holes; top fills 77% of its hull, 1.97 wide per tall, 4 notches (top-right 6% of the hull, 35% deep; bottom-right 6% of the hull, 35% deep; bottom-left 5% of the hull, 29% deep; top-left 5% of the hull, 28% deep), 0 holes.
+wrote a.png (1 view, drawn on the CPU in 243 ms)
+wrote b.png (1 view, drawn on the CPU in 112 ms)
+  ploceus build <file.weave> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--json]
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import numpy,scipy;print('np')
+    ^^^^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'scipy'. Did you mean: 'copy'?

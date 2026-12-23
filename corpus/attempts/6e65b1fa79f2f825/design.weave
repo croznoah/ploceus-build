@@ -1,0 +1,46 @@
+design tweezers "Self-closing screw tweezers: the arms cross, so squeezing opens the tips"
+
+param h = 10 in 8..12            // height as printed (flat on the bed)
+param lap_gap = 0.4 in 0.3..0.6  // air between the crossing arms
+param tip_gap = 0.3 in 0.2..0.5  // slit between the jaws as printed
+param tip_h = 4 in 3..6
+param pinch = 5                  // N, each finger
+
+let g = tip_gap/2
+let half = (h - lap_gap)/2
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, walls: 4, infill: 100 }
+
+part tweezers material PETG print: -z {
+  // tail and both springy arms, back to the crossing
+  rear = polygon([0, -5.5, 3], [14, -5.5, 15], [40, -12, 15], [62.6, -12, 8], [72.22, -5.6], [70, -2.27], [61.4, -8, 6], [40, -8, 13], [14, -1.5, 1.2], [14, 1.5, 1.2], [40, 8, 13], [61.4, 8, 6], [70, 2.27], [72.22, 5.6], [62.6, 12, 8], [40, 12, 15], [14, 5.5, 15], [0, 5.5, 3], h: h)
+  soft = chamfer [rear.top.edges, rear.bottom.edges] 0.5
+  // half-height crossing: one arm passes under the other
+  under = add polygon([72.02, 5.73], [83, -1.6], [83, -6.4], [69.8, 2.4], h: half) at {x: 0, y: 0, z: 0}
+  over  = add polygon([72.02, -5.73], [83, 1.6], [83, 6.4], [69.8, -2.4], h: half) at {x: 0, y: 0, z: h - half}
+  // jaws, full height down to the bed
+  jaw_a = add polygon([82, -0.93], [86.5, -3.93, 4], [104, -g, 6], [120, -g], [120, -1.8 - g, 0.8], [106, -4.2, 10], [86, -8.4, 6], [79.78, -4.26], h: h) at {x: 0, y: 0, z: 0}
+  jaw_b = add polygon([82, 0.93], [86.5, 3.93, 4], [104, g, 6], [120, g], [120, 1.8 + g, 0.8], [106, 4.2, 10], [86, 8.4, 6], [79.78, 4.26], h: h) at {x: 0, y: 0, z: 0}
+  slim  = cut polygon([92, h], [121, tip_h - 0.2], [121, h + 1], [92, h + 1], h: 30) at {x: 0, y: 15, z: 0} along -y
+  // V seats across the jaws for a screw shank
+  seat_s = cut polygon([114.05, 0], [115, -0.95], [115.95, 0], [115, 0.95], h: h + 2) at {x: 0, y: 0, z: -1}
+  seat_l = cut polygon([107.55, 0], [109, -1.45], [110.45, 0], [109, 1.45], h: h + 2) at {x: 0, y: 0, z: -1}
+  foot  = cut polygon([-0.6, 0], [0.6, 0], [0, 0.6], h: 18) at {x: 103, y: 0, z: 0} along +x   // keeps a squashed first layer from fusing the jaws
+  grip_a = cut polygon([-0.8, 0.8], [0, 0], [0.8, 0.8], [0, 1.6], h: h + 2) at [for i in 0..5: {x: 43.5 + i*3, y: 11.4, z: -1}]
+  grip_b = cut polygon([-0.8, 0.8], [0, 0], [0.8, 0.8], [0, 1.6], h: h + 2) at [for i in 0..5: {x: 43.5 + i*3, y: -13, z: -1}]
+}
+
+accept W0526 tweezers.over "the arms must slide past each other"
+accept W0526 tweezers.jaw_a "moving gap between the arms"
+accept W0526 tweezers.jaw_b "moving gap between the arms and jaws"
+
+fixed tweezers.rear.side(18)
+load pinch * 1 N at {x: 51, y: 12, z: h/2} toward -y
+load pinch * 1 N at {x: 51, y: -12, z: h/2} toward +y
+check single_solid(tweezers)
+check min_wall(tweezers) >= 1.6
+check width(tweezers) == 120
+check deflection(tweezers, fine: true) >= 3
+check deflection(tweezers, fine: true) <= 6.5
+check safety_factor(tweezers, fine: true) >= 2
+check printable(tweezers)

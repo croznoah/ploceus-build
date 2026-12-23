@@ -1,0 +1,30 @@
+design watering_can "houseplant watering can, 800 ml with room below the rim"
+param wall = 2.4 in 2..3            // body wall
+param height = 138 in 138..155      // rim height
+param belly = 102 in 98..104        // widest diameter
+param mouth = 80 in 78..84          // filling opening, outside diameter
+param grip = 19 in 15..22           // handle width
+param bore = 9 in 7..10             // spout opening
+let tip_z = height + 4              // the spout ends above the rim, so the can fills to the rim
+let floor_t = 3
+let R = belly / 2
+let M = mouth / 2
+let back = R + 37                   // handle centre line: about 30 mm of finger room
+
+part can material PETG print: -z color "#5f8f7b" {
+  body = revolve(polygon([0, 0], [R - 6, 0], spline([R - 1, 12], [R, 40], [R - 4, 90]), [M, height], [0, height])) at {x: 0, y: 0, z: 0}
+  spout = add loft(circle(d: 26), circle(d: 21), circle(d: 17), circle(d: bore + 5), at: [[36, 0, 18], [60, 0, 52], [84, 0, 97], [116, 0, tip_z]]) at {x: 0, y: 0, z: 0}
+  handle = add sweep(ellipse(grip, 13), along: path([-(R - 9), 0, 8], [-back, 0, 56], [-back, 0, height - 11 - back + M - 6], [-(M - 6), 0, height - 10], r: 18)) at {x: 0, y: 0, z: 0}
+  cavity = cut revolve(polygon([0, floor_t], [R - 6 - wall, floor_t], spline([R - 1 - wall, 14], [R - wall, 40], [R - 4 - wall, 90]), [M - wall, height], [0, height])) at {x: 0, y: 0, z: 0}
+  channel = cut loft(circle(d: 20), circle(d: 15.6), circle(d: 12), circle(d: bore), at: [[36, 0, 18], [60, 0, 52], [84, 0, 97], [116, 0, tip_z]]) at {x: 0, y: 0, z: 0}
+  roots = fillet edges(handle, body), edges(spout, body) 3
+  rim = fillet edges(body.top, cavity), edges(body.top, body) 0.9
+}
+fixed can.body.bottom
+load 25 N at {x: -(back - 6.5), y: 0, z: 64.5} on can toward +z     // full can, 1.1 kg, lifted with a jerk
+accept W0751 can "only the small root fillet under the handle arches over; it bridges without support"
+check safety_factor(can) >= 2
+check single_solid(can)
+check min_wall(can) >= 1.6
+check water_held(can) >= 800 ml
+check fits_bed(can, bed: size(220, 220, 250))

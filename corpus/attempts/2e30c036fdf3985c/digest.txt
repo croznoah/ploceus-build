@@ -1,0 +1,111 @@
+microscope_phone_adapter: Phone over a microscope eyepiece, with X/Y centring
+built in 128 ms, 14 parts, 2 errors, 4 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0329 collar.ears, E0329 collar.slit, W0549 phone, W0755 tray, W0510 collar.ear_hole, W0520 tray (each with its fix under `problems` at the end)
+
+part phone (reference): 71.5 x 147 x 10.8 mm (x -54.5..17, y -130..17, z 3..13.8), 81,901.4 mm³, 12 faces
+  (2 more features built; --detail phone lists them)
+
+part eyepiece (reference): 34 x 34 x 60 mm (x -17..17, y -17..17, z -68..-8), 53,715 mm³, 5 faces
+  (2 features built; --detail eyepiece lists them)
+
+part tray (PETG): 81.3 x 155.6 x 16.5 mm (x -60..21.3, y -134.3..21.3, z 0..16.5), 60,137.6 mm³, 78 faces, 5 holes or loops through
+  (15 more features built; --detail tray lists them)
+
+part collar (PETG): 65.75 x 65.75 x 33 mm (x -45..20.75, y -45..20.75, z -33..0), 25,187.8 mm³, 27 faces, stays on `tray`, `wash1`, `wash2` as modelled, 3 holes or loops through
+  ears      box x24 y13 z33                     FAILED (see problems)
+  slit      box x40 y2.5 z40                    FAILED (see problems)
+  (9 more features built; --detail collar lists them)
+
+part jaw (PETG): 31 x 36 x 21.5 mm (x -59.5..-28.5, y -113..-77, z -5..16.5), 8,431.1 mm³, 14 faces, stays on `tray`, `phone`, `wash3` as modelled, 1 hole or loop through
+  (2 features built; --detail jaw lists them)
+
+part bolt1 (reference): 8.083 x 7 x 18.8 mm (x -39.041..-30.959, y -3.5..3.5, z -13.2..5.6), 319.9 mm³, 10 faces
+  (2 features built; --detail bolt1 lists them)
+
+part wash1 (reference): 9 x 9 x 0.8 mm (x -39.5..-30.5, y -4.5..4.5, z -5.8..-5), 39.3 mm³, 4 faces, 1 hole or loop through
+  body  tube d9/4.3       +39.3 mm³  [x -39.5..-30.5, y -4.5..4.5, z -5.8..-5]
+
+part wing1 (reference): 19.681 x 8 x 10.5 mm (x -44.841..-25.159, y -4..4, z -16.3..-5.8), 299.4 mm³, 22 faces, 1 hole or loop through
+  (3 features built; --detail wing1 lists them)
+
+part bolt2 (reference): the same as `bolt1`, at x -4.04..4.04, y -38.5..-31.5, z -13.2..5.6
+
+part wash2 (reference): the same as `wash1`, at x -4.5..4.5, y -39.5..-30.5, z -5.8..-5
+
+part wing2 (reference): the same as `wing1`, at x -9.84..9.84, y -39..-31, z -16.3..-5.8
+
+part bolt3 (reference): the same as `bolt1`, at x -41.54..-33.46, y -98.5..-91.5, z -13.2..5.6
+
+part wash3 (reference): the same as `wash1`, at x -42..-33, y -99.5..-90.5, z -5.8..-5
+
+part wing3 (reference): the same as `wing1`, at x -47.34..-27.66, y -99..-91, z -16.3..-5.8
+
+checks
+  pass  single_solid(tray)  [C0101]
+  pass  single_solid(collar)  [C0101]
+  pass  single_solid(jaw)  [C0101]
+  pass  min_wall(tray) >= 1.6  (min_wall(tray) is 2.8 mm, between `base.bottom` and `head_a.floor` near (-33.3, 3.2, 1.4))  [C0201]
+  pass  min_wall(collar) >= 1.6  (min_wall(collar) is 3.5 mm, between `ring.side` and `bore_c.side` near (4.4, 18.5, -23.7))  [C0201]
+  pass  min_wall(jaw) >= 1.6  (min_wall(jaw) is 2.75 mm, between `prof.side(2)` and `jslot.side(+x)` near (-29.9, -95.8, -3.3))  [C0201]
+  pass  fits_bed(tray, bed: size(220, 220, 250))  [C0102]
+note[N0655] comes apart: `tray` comes off `phone` in two moves: toward +x 1.9 mm, then down (it goes on the other way round: up, then toward -x 1.9 mm)
+note[N0201] hardware: 3x M4x16 hex head screw (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 1x M4x25 hex head screw (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 5x M4 washer (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x M4 wing nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make tray (76.4 g PETG, 60.1 cm³), collar (32 g PETG, 25.2 cm³), jaw (10.7 g PETG, 8.4 cm³); buy 3x M4x16 hex head screw (two … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `tray`: 13 (6 along x within [x -55..16.3, y -134.3..21.3, z 0..6]; 7 along y within [x -60..21.3, y -129.3..16.3, z 0..6])
+note[N0111] sharp outside edges running into the rounds on `collar`: 12 (2 along y [x -45, y -13.3..8.7, z -5] [x -45, y -13.3..8.7, z 0]; 6 slanted within [x … [more: --detail N0111]
+note[N0110] gaps between parts: `phone` touches `tray` over x -54.5..17, y -130..17, z 6; `phone` to `collar` 6 mm at the closest, near (17, 8, 3); `phone` … [more: --detail N0110]
+note[N0604] print: `tray` lies on its -z side as modelled: 81.3 x 155.6 x 16.5 mm, 9400.3 mm² on the bed; needs no support
+note[N0604] print: `collar` lies on its +z side (`print: +z`): 65.8 x 65.7 x 33 mm, 2705.2 mm² on the bed; needs no support
+note[N0604] print: `jaw` lies on its -y side (`print: -y`): 31 x 21.5 x 36 mm, 240.1 mm² on the bed; needs no support; bridges `jslot.side(+y)` 9.5 mm (within the 15 mm it spans)
+note[N0602] material: `tray` PETG 76.4 g solid, about 35.3 g printed, 11.54 m of filament; `collar` PETG 32 g solid, about 17.7 g printed, 5.81 m of filament; … [more: --detail N0602]
+
+problems
+error[E0329] collar.ears: a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point (0.707, 0.707, 0)
+  --> design.weave:70:3
+   |  ears = add box(x: 24, y: 13, z: 33) at {x: shift_x + (ear_r - 6) * q, y: shift_y + (ear_r - 6) * q, z: -33} spin 45
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`
+error[E0329] collar.slit: a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point (0.707, 0.707, 0)
+  --> design.weave:73:3
+   |  slit = cut box(x: 40, y: 2.5, z: 40) at {x: shift_x + 32 * q, y: shift_y + 32 * q, z: -36} spin 45
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`
+warning[W0549] phone: `phone` is held by `tray` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `tray` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
+  --> design.weave:38:6
+   = fix: make it the library device, which carries its socket, as `phone`'s first line: `body = std.phone(w: 71.5, h: 147, t: 10.8)` (tried: as written it does not build here, so adapt it) (it stands upright in the library, so lay it down as it lies here: `at {x: -18.8, y: -130, z: 8.4} along +y` in place of its placement; `port_x:` if the socket is off-centre); or cut its socket where it really is, `usb = cut port(8.34, 2.56) on <its face>`. The build then checks the plug and its cable every time
+warning[W0755] tray: the sharp bottom edge of `tray` on the bed (`base.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `jaw` is 0.01 mm beside it at (-37.3, -97.2, 0): the flare closes the gap there, so the fit binds (`base.bottom` faces -z)
+  --> design.weave:48:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `jaw` about 0.29 mm further off, or where it sits in a hole, open the hole by about 0.59 mm across
+warning[W0510] collar.ear_hole: `ear_hole` does not change the part
+  --> design.weave:77:3
+   = fix: the cutter misses the body: check `on`/`at` and the depth
+warning[W0520] parts `tray` and `bolt2` overlap: 1.131 mm³ of both, within x -4.041..4.041, y -35.591..-34.409, z 2.8..5.6
+  --> design.weave:86:8
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+summarised: the full digest is 12923 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 4 warnings; 7 checks pass; first error[E0329] collar.ears; fix: give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`; all of them, with fixes, under `problems` above
+microscope_phone_adapter: Phone over a microscope eyepiece, with X/Y centring
+built in 126 ms, 14 parts, 2 errors, 4 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0329] collar.ears: a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point (0.707, 0.707, 0)
+  --> design.weave:70:3
+   |  ears = add box(x: 24, y: 13, z: 33) at {x: shift_x + (ear_r - 6) * q, y: shift_y + (ear_r - 6) * q, z: -33} spin 45
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`
+error[E0329] collar.slit: a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point (0.707, 0.707, 0)
+  --> design.weave:73:3
+   |  slit = cut box(x: 40, y: 2.5, z: 40) at {x: shift_x + 32 * q, y: shift_y + 32 * q, z: -36} spin 45
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`
+warning[W0549] phone: `phone` is held by `tray` and is a phone that charges through a socket, but no `port` is modelled on it: whether a plug fits, whether `tray` or the table is in its way and whether its cable gets out are untested, so do not claim it charges in place
+warning[W0755] tray: the sharp bottom edge of `tray` on the bed (`base.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `jaw` is 0.01 mm beside it at (-37.3, -97.2, 0): the flare closes the gap there, so the fit binds (`base.bottom` faces -z)
+warning[W0510] collar.ear_hole: `ear_hole` does not change the part
+warning[W0520] parts `tray` and `bolt2` overlap: 1.131 mm³ of both, within x -4.041..4.041, y -35.591..-34.409, z 2.8..5.6
+wrote a.png (2 views, drawn on the CPU in 63 ms)
+wrote b.png (2 views, drawn on the CPU in 42 ms)
+./ploceus-edges/SKILL.md:89:- Directions: `along x`, `along -y`, `along z`, or a vector `along [1, 1, 0]`. `4..1 along -x` is the same as `1..4 along x`.
+./ploceus-placement/SKILL.md:137:- Directions: +x, -x, +y, -y, +z, -z, any vector (`along [1, 0, 1]`, `along {x: 1, y: 1}`), or a flat face, out of it (`along body.side(+x)`). For a box, `h` runs along the direction; with `along ±x` its `w` is along y and `d` along z.

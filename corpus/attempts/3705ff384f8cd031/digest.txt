@@ -1,0 +1,98 @@
+hose_elbow: 60 degree shop vac adapter: 35 mm hose spigot to a socket over a 40 mm tool port
+built in 47 ms, 2 parts, 3 errors, 0 warnings; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0314 tan, E0314 sin, E0314 cos (each with its fix under `problems` at the end)
+
+part tool_port (reference): 40 x 40 x 50 mm (x -20..20, y -20..20, z -20..30), 11,938.1 mm³, 4 faces, 1 hole or loop through
+  pipe  tube d40/36 at …     +11,938.1 mm³  [x -20..20, y -20..20, z -20..30]
+
+part elbow (PETG): 45.6 x 45.6 x 30 mm (x -22.8..22.8, y -22.8..22.8, z 0..30), 10,472.4 mm³, 5 faces, 1 hole or loop through
+  socket   cylinder d45.6 h30                                 +48,993.8 mm³  [x -22.8..22.8, y -22.8..22.8, z 0..30]
+  bend     loft(circle(d: socket_d + 2 * wall), circle(d: hose_end), along: path(…, …, …, r: bend_r))        FAILED (see problems)
+  spigot   cylinder d35 h35                                  FAILED (see problems)
+  seat     cylinder d40.4 h30 at …                            −38,456.9 mm³  [x -20.2..20.2, y -20.2..20.2, z 0..30]
+  duct     loft(circle(d: bore_in), circle(d: bore_out), along: path(…, …, …, r: bend_r))        FAILED (see problems)
+  outlet   cylinder d29.8 h35                                FAILED (see problems)
+  lead_in  chamfer 1 on 1 edge                                    −64.5 mm³
+  tip      chamfer                                           skipped: uses `spigot`, which failed
+
+checks
+  skip  safety_factor(elbow) >= 2  (nothing loads `elbow`: add what pushes on it and what holds it, `load 20 N at elbow.<feature>.top toward -z` and `fixed elbow.<feature>.<face>`)  [C0303]
+  pass  single_solid(elbow)  [C0101]
+  pass  min_wall(elbow) >= 1.5  (min_wall(elbow) is 2.6 mm, between `socket.side` and `seat.side` near (-19, -10.1, 20))  [C0201]
+  pass  gap(elbow, tool_port) >= 0  (gap(elbow, tool_port) is 0.2 mm)  [C0202]
+note[N0202] bill of materials: make elbow (13.3 g PETG, 10.5 cm³); not made here (reference) tool_port
+note[N0110] gaps between parts: `tool_port` to `elbow` 0.2 mm at the closest, near (-5.1, -19.4, 3.9)
+note[N0604] print: `elbow` lies on its -z side as modelled: 45.6 x 45.6 x 30 mm, 220.9 mm² on the bed; needs no support
+note[N0602] material: `elbow` PETG 13.3 g solid, about 10.4 g printed, 3.4 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed elbow.seat on `elbow` (3,680.7 mm², 1 face, facing several ways)
+
+problems
+error[E0314] `tan` takes a number (7 more lines wait on this)
+  --> design.weave:17:22
+   |  let leg = bend_r*tan(turn deg/2) + lead
+   |                       ^^^^^^^^^^
+error[E0314] `sin` takes a number
+  --> design.weave:18:14
+   |  let sx = sin(turn deg)
+   |               ^^^^^^^^
+error[E0314] `cos` takes a number
+  --> design.weave:19:14
+   |  let sz = cos(turn deg)
+   |               ^^^^^^^^
+end: 3 errors, 0 warnings; 3 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0314] tan; all of them, with fixes, under `problems` above
+hose_elbow: 60 degree shop vac adapter: 35 mm hose spigot to a socket over a 40 mm tool port
+built in 46 ms, 2 parts, 3 errors, 0 warnings; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0314 tan, E0314 sin, E0314 cos (each with its fix under `problems` at the end)
+
+part tool_port (reference): 40 x 40 x 50 mm (x -20..20, y -20..20, z -20..30), 11,938.1 mm³, 4 faces, 1 hole or loop through
+  pipe  tube d40/36 at …     +11,938.1 mm³  [x -20..20, y -20..20, z -20..30]
+
+part elbow (PETG): 45.6 x 45.6 x 30 mm (x -22.8..22.8, y -22.8..22.8, z 0..30), 10,472.4 mm³, 5 faces, 1 hole or loop through
+  socket   cylinder d45.6 h30                                 +48,993.8 mm³  [x -22.8..22.8, y -22.8..22.8, z 0..30]
+  bend     loft(circle(d: socket_d + 2 * wall), circle(d: hose_end), along: path(…, …, …, r: bend_r))        FAILED (see problems)
+  spigot   cylinder d35 h35                                  FAILED (see problems)
+  seat     cylinder d40.4 h30 at …                            −38,456.9 mm³  [x -20.2..20.2, y -20.2..20.2, z 0..30]
+  duct     loft(circle(d: bore_in), circle(d: bore_out), along: path(…, …, …, r: bend_r))        FAILED (see problems)
+  outlet   cylinder d29.8 h35                                FAILED (see problems)
+  lead_in  chamfer 1 on 1 edge                                    −64.5 mm³
+  tip      chamfer                                           skipped: uses `spigot`, which failed
+
+checks
+  skip  safety_factor(elbow) >= 2  (nothing loads `elbow`: add what pushes on it and what holds it, `load 20 N at elbow.<feature>.top toward -z` and `fixed elbow.<feature>.<face>`)  [C0303]
+  pass  single_solid(elbow)  [C0101]
+  pass  min_wall(elbow) >= 1.5  (min_wall(elbow) is 2.6 mm, between `socket.side` and `seat.side` near (-19, -10.1, 20))  [C0201]
+  pass  gap(elbow, tool_port) >= 0  (gap(elbow, tool_port) is 0.2 mm)  [C0202]
+note[N0202] bill of materials: make elbow (13.3 g PETG, 10.5 cm³); not made here (reference) tool_port
+note[N0110] gaps between parts: `tool_port` to `elbow` 0.2 mm at the closest, near (-5.1, -19.4, 3.9)
+note[N0604] print: `elbow` lies on its -z side as modelled: 45.6 x 45.6 x 30 mm, 220.9 mm² on the bed; needs no support
+note[N0602] material: `elbow` PETG 13.3 g solid, about 10.4 g printed, 3.4 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed elbow.seat on `elbow` (3,680.7 mm², 1 face, facing several ways)
+
+problems
+error[E0314] `tan` takes a number (7 more lines wait on this)
+  --> design.weave:17:22
+   |  let leg = bend_r*tan(turn deg/2) + lead
+   |                       ^^^^^^^^^^
+error[E0314] `sin` takes a number
+  --> design.weave:18:14
+   |  let sx = sin(turn deg)
+   |               ^^^^^^^^
+error[E0314] `cos` takes a number
+  --> design.weave:19:14
+   |  let sz = cos(turn deg)
+   |               ^^^^^^^^
+end: 3 errors, 0 warnings; 3 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0314] tan; all of them, with fixes, under `problems` above
+wrote a.png (1 view, drawn on the CPU in 102 ms)
+wrote b.png (1 view, drawn on the CPU in 122 ms)

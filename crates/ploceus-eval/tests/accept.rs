@@ -3,8 +3,7 @@
 //! accepted. (From the u21 scissor lift: its requested slot bridged too far, and the only way to
 //! 0 warnings was to drop the slot.)
 
-use ploceus_eval::{Model, digest, evaluate, fixes, json};
-use std::time::Duration;
+use ploceus_eval::{Model, digest, evaluate, json};
 
 /// A slot cut along a wall that prints upside down: its roof bridges 39 mm (W0752).
 const SLOT: &str = "design s \"slot bridge\"
@@ -43,34 +42,17 @@ fn an_accepted_warning_is_a_note_with_its_reason_and_not_counted() {
 }
 
 #[test]
-fn an_accept_that_matches_nothing_warns_and_suggests() {
-    // A code the build does not report: near one it does.
-    let src = format!("{SLOT}accept W0753 flipped \"why\"\n");
-    let m = evaluate(&src);
-    let d = digest(&m, &src, "s.weave");
-    assert_eq!(codes(&m), ["W0752", "W0591"], "{d}");
-    assert!(d.contains("warning[W0591] `accept W0753 flipped` matches no warning this build reports, so it accepts nothing (the warnings this build reports: W0752 flipped)"), "{d}");
-    assert!(d.contains("= fix: did you mean `W0752`?"), "{d}");
-    // A feature the warning is not about.
+fn an_accept_that_matches_nothing_is_noted_when_stale_and_warned_when_wrong() {
+    // A real warning's code this build does not report (cured since, or not there today): a note.
+    for src in [format!("{SLOT}accept W0753 flipped \"why\"\n"), format!("{}accept W0752 flipped \"why\"\n", SLOT.replace("print: flipped", ""))] {
+        let m = evaluate(&src);
+        assert!(!codes(&m).contains(&"W0591"), "{}", digest(&m, &src, "s.weave"));
+        assert!(m.notes.iter().any(|n| n.code == "N0591"), "{:?}", m.notes);
+    }
+    // A feature the warning is not about: it was meant to accept something, and does not.
     let src = format!("{SLOT}accept W0752 flipped.plate \"why\"\n");
     let m = evaluate(&src);
     assert_eq!(codes(&m), ["W0752", "W0591"], "{}", digest(&m, &src, "s.weave"));
-    // A warning since cured: the accept is stale.
-    let cured = SLOT.replace("print: flipped", "");
-    let src = format!("{cured}accept W0752 flipped \"why\"\n");
-    let m = evaluate(&src);
-    let d = digest(&m, &src, "s.weave");
-    assert_eq!(codes(&m), ["W0591"], "{d}");
-    assert!(d.contains("this build reports no warnings") && d.contains("remove this line"), "{d}");
-}
-
-#[test]
-fn the_did_you_mean_fix_is_tried_and_builds() {
-    let src = format!("{SLOT}accept W0753 flipped \"why\"\n");
-    let mut m = evaluate(&src);
-    fixes::verify(&mut m, &src, None, Duration::from_secs(5));
-    let w = m.diags.iter().find(|d| d.code == "W0591").expect("W0591");
-    assert_eq!(fixes::offered(w.fix.as_deref().unwrap_or("")), ["W0752"], "{:?}", w.fix);
 }
 
 #[test]
