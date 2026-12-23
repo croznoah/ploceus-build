@@ -711,6 +711,25 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     };
     // The Model tab's tools fade out for the Motion tab, and back.
     let tools = widgets::tween(&ctx, ui.scope_id().with("model-tools"), if motion { 0.0 } else { 1.0 }, 0.22, widgets::ease);
+    // The parts menu is at the top left, and the cube at the top right: the toolbar and the cards
+    // under it are in the middle of the view, or as near to it as clears them.
+    let (menu_w, menu_k) = st.menu.beside;
+    let menu_w = if has_parts { (14.0 + menu_w) * tools } else { 0.0 };
+    let bar_w = toolbar_width(ui, can_explode);
+    let bar_x = between(ws, menu_w, 14.0 + 118.0, bar_w);
+    // (With no room for it up there, it is at the bottom, and the menu stops short of it.)
+    let low = has_parts && bar_x.is_none();
+    let bar_at = match bar_x {
+        Some(x) => pos2(x - bar_w / 2.0, ws.top() + 14.0),
+        // Down and out for a screenshot, as the rest of the tools go up.
+        None => pos2(ws.center().x - bar_w / 2.0, ws.bottom() - 14.0 - 34.0 + 210.0 * away),
+    };
+    // (Folded, the menu is over the cards, not beside them.)
+    let card_room = |w: f32| match between(ws, menu_w * menu_k, 0.0, w) {
+        Some(x) => Rect::from_center_size(pos2(x, ws.center().y), vec2(w + 28.0, ws.height())),
+        None if ws.width() - menu_w * menu_k > 300.0 => Rect::from_min_max(pos2(ws.left() + menu_w * menu_k, ws.top()), ws.max),
+        None => ws,
+    };
     if away >= 1.0 {
         // All of it is out of the way.
     } else if has_parts {
@@ -723,7 +742,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
                 if motion {
                     bar.disable();
                 }
-                toolbar(&mut bar, &t, ws, st, can_explode);
+                toolbar(&mut bar, &t, bar_at, st, can_explode);
             }
             match view_cube(ui, &t, ws, st.views.get_mut(&project.id).unwrap(), (clo, chi)) {
                 Cube::Turn(to) => {
@@ -760,7 +779,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
     cards.multiply_opacity(here);
     if away < 1.0
         && let Some(ds) = &doc_status
-        && let Some(h) = status_card(&mut cards, &t, ws, iy, ds, &mut actions)
+        && let Some(h) = status_card(&mut cards, &t, card_room(396.0), iy, ds, &mut actions)
     {
         iy += h + 8.0;
         // Where the build status, in the middle, would run into the motion card, that goes under it.
@@ -769,7 +788,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         }
     }
     if away < 1.0 {
-        section_overlay(&mut cards, &t, ws, iy, &mut st.section, &mut st.section_last, (clo, chi));
+        section_overlay(&mut cards, &t, card_room(388.0), iy, &mut st.section, &mut st.section_last, (clo, chi));
     }
 
     // ------------------------------------------------ the parts menu
@@ -785,6 +804,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         if motion {
             cui.disable();
         }
+        let room = if low { ws.with_max_y(ws.bottom() - 34.0 - 14.0) } else { ws };
         let none = HashSet::new();
         let shown = menu::Shown {
             t: &t,
@@ -798,7 +818,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             unit: st.unit,
         };
         let tf = leave(&mut cui, vec2(0.0, 8.0 * (1.0 - k)), vec2(-340.0, 0.0));
-        let (on, asked) = cui.with_visual_transform(tf, |ui| menu::show(ui, &shown, ws, &mut st.menu, menu_open)).inner;
+        let (on, asked) = cui.with_visual_transform(tf, |ui| menu::show(ui, &shown, room, &mut st.menu, menu_open)).inner;
         asks = asked;
         if on != st.listed {
             st.listed = on;
@@ -995,15 +1015,41 @@ fn pick(parts: &[PickPart], offsets: &[(&'static str, Vec3)], rotations: &[(&'st
 
 // ---------------------------------------------------------------- toolbar
 
-fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: bool) {
-    let top = ws.top() + 14.0;
-    // Assembled or exploded, for designs of more than one part. The segmented
-    // control's thumb slides over (and the parts glide) as it changes; with one
-    // part it fades and shrinks away and the tools slide into its place.
-    let ctx = ui.ctx().clone();
-    let sid = ui.scope_id().with("layout-seg");
-    let sk = widgets::tween(&ctx, sid, if can_explode { 1.0 } else { 0.0 }, 0.24, widgets::ease);
-    let mut x0 = ws.left() + 14.0;
+/// The middle of something `w` wide in the view: the view's own middle, or as near to it as clears
+/// what takes `left` and `right` of its sides. None if it does not fit between them.
+fn between(ws: Rect, left: f32, right: f32, w: f32) -> Option<f32> {
+    const GAP: f32 = 6.0;
+    let (lo, hi) = (ws.left() + left + GAP + w / 2.0, ws.right() - right - GAP - w / 2.0);
+    (lo <= hi).then(|| ws.center().x.clamp(lo, hi))
+}
+
+const LAYOUTS: [SegOpt; 2] = [SegOpt::label("Assembled"), SegOpt::label("Exploded")];
+
+/// How far the layout control is shown: it goes for a design of one part.
+fn layout_shown(ui: &Ui, can_explode: bool) -> f32 {
+    widgets::tween(ui.ctx(), egui::Id::NULL.with("layout-seg"), if can_explode { 1.0 } else { 0.0 }, 0.24, widgets::ease)
+}
+
+/// The layout control's room in the toolbar's pill, with the rule after it.
+fn layout_width(ui: &Ui, can_explode: bool) -> f32 {
+    (widgets::segmented_width(ui, &LAYOUTS, true) + 3.0) * layout_shown(ui, can_explode)
+}
+
+fn toolbar_width(ui: &Ui, can_explode: bool) -> f32 {
+    layout_width(ui, can_explode) + 34.0
+}
+
+/// One pill: assembled or exploded, for designs of more than one part, then the section tool.
+fn toolbar(ui: &mut Ui, t: &Theme, at: Pos2, st: &mut ModelState, can_explode: bool) {
+    let lead = layout_width(ui, can_explode);
+    let on = st.section.is_some();
+    let (pill, clicked) = tools_pill(ui, t, at, lead, &[Some((icons::SCISSORS, on, if on { "Remove section" } else { "Section view" }))], "tools");
+    if clicked.is_some() {
+        st.section = if on { None } else { Some(Section::default()) };
+    }
+    // The control's thumb slides over (and the parts glide) as it changes; with one part it fades
+    // and the pill shrinks to the tool.
+    let sk = layout_shown(ui, can_explode);
     if sk > 0.0 {
         let mut layout = st.layout;
         let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()).id_salt("layout-seg-ui"));
@@ -1011,27 +1057,24 @@ fn toolbar(ui: &mut Ui, t: &Theme, ws: Rect, st: &mut ModelState, can_explode: b
         if !can_explode {
             sui.disable();
         }
-        let seg = widgets::segmented_with(&mut sui, pos2(x0, top), Align2::LEFT_TOP, "layout", &[SegOpt::label("Assembled"), SegOpt::label("Exploded")], &mut layout, true, true);
-        if layout != st.layout && can_explode {
+        if sk < 1.0 {
+            sui.set_clip_rect(pill.intersect(ui.clip_rect()));
+        }
+        let x = pill.left() + lead - 2.0;
+        sui.painter().line_segment([pos2(x, pill.center().y - 8.0), pos2(x, pill.center().y + 8.0)], Stroke::new(1.0, t.line2));
+        widgets::segmented_with(&mut sui, at, Align2::LEFT_TOP, "layout", &LAYOUTS, &mut layout, true, true);
+        if can_explode {
             st.layout = layout;
         }
-        x0 += (seg.width() + 8.0) * sk;
-    }
-
-    // Tools pill: 3px padding, 28px round tools, 3px gaps.
-    let on = st.section.is_some();
-    let (_, clicked) = tools_pill(ui, t, pos2(x0, top), &[Some((icons::SCISSORS, on, if on { "Remove section" } else { "Section view" }))], "tools");
-    if clicked.is_some() {
-        st.section = if on { None } else { Some(Section::default()) };
     }
 }
 
 /// The view's tools pill (`.tools`): round 28px tools on a raised, blurred
 /// pill, 3px padding and gaps; `None` is a divider. Shared by the model and
-/// simulation views. Returns the pill and the index of the tool clicked.
-pub(crate) fn tools_pill(ui: &mut Ui, t: &Theme, at: Pos2, tools: &[Option<(&'static str, bool, &'static str)>], salt: &str) -> (Rect, Option<usize>) {
+/// simulation views. `lead` is left free before the tools. Returns the pill and the index of the tool clicked.
+pub(crate) fn tools_pill(ui: &mut Ui, t: &Theme, at: Pos2, lead: f32, tools: &[Option<(&'static str, bool, &'static str)>], salt: &str) -> (Rect, Option<usize>) {
     let n_tools = tools.iter().filter(|x| x.is_some()).count();
-    let w = 6.0 + n_tools as f32 * 28.0 + (tools.len() - n_tools) as f32 * 5.0 + (tools.len().max(1) - 1) as f32 * 3.0;
+    let w = lead + 6.0 + n_tools as f32 * 28.0 + (tools.len() - n_tools) as f32 * 5.0 + (tools.len().max(1) - 1) as f32 * 3.0;
     let pill = Rect::from_min_size(at, vec2(w, 34.0));
     let p = ui.painter().clone();
     // `.tools { background: var(--raised); backdrop-filter: blur(12px); box-shadow: var(--shadow-sm) }`.
@@ -1039,7 +1082,7 @@ pub(crate) fn tools_pill(ui: &mut Ui, t: &Theme, at: Pos2, tools: &[Option<(&'st
     cover(ui, pill, salt);
     widgets::backdrop_blur(&p, pill, 17.0, 12.0);
     p.rect_filled(pill, cr(17.0), t.raised);
-    let mut x = pill.left() + 3.0;
+    let mut x = pill.left() + lead + 3.0;
     let cy = pill.center().y;
     let mut clicked = None;
     for (i, tool) in tools.iter().enumerate() {
@@ -1306,7 +1349,7 @@ fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option
     let at_text = format!("{} mm", mm(s.at));
     let at_w = widgets::text_width(ui, &at_text, mono(11.5, 500));
     let seg_w = 3.0 * 26.0 + 8.0;
-    let w = 4.0 + seg_w + 8.0 + 150.0 + 8.0 + at_w + 8.0 + 28.0 + 8.0 + 28.0 + 6.0;
+    let w = 4.0 + seg_w + 8.0 + 150.0 + 8.0 + at_w + 8.0 + 28.0 + 2.0 + 28.0 + 8.0;
     let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, 44.0));
     let p = ui.painter().clone();
     // `.section-card`: backdrop-filter blur(14px).
@@ -1350,11 +1393,12 @@ fn section_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, section: &mut Option
     // Flip and remove.
     let fx = sl.right() + 8.0 + at_w + 8.0 + 14.0;
     for (i, (ic, tip)) in [(icons::FLIP_VERTICAL2, "Keep the other side"), (icons::X, "Remove section")].iter().enumerate() {
-        let c = pos2(fx + i as f32 * 36.0, cy);
+        let c = pos2(fx + i as f32 * 30.0, cy);
         let br = Rect::from_center_size(c, vec2(28.0, 28.0));
         let resp = ui.interact(br, ui.scope_id().with(("sec-btn", i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).on_hover_text(*tip);
         let h = widgets::hover_css(ui, &resp);
-        p.rect_filled(br, cr(14.0), alpha(t.bg2, h));
+        // The cross is on a faint round of its own, stronger under the pointer.
+        p.rect_filled(br, cr(14.0), if i == 0 { alpha(t.bg2, h) } else { alpha(t.text, 0.07 + 0.05 * h) });
         let fg = lerp_color(t.text2, t.text, h);
         if i == 0 {
             // `.section-card .tool svg { transition: rotate 220ms var(--ease) }`.
@@ -1429,7 +1473,7 @@ fn status_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, ds: &DocStatus, actio
     } else {
         (icons::LOADER_CIRCLE, t.muted, "Building…".to_string(), String::new())
     };
-    let w = 420f32.min(ws.width() - 28.0);
+    let w = 396f32.min(ws.width() - 28.0);
     let h = if detail.is_empty() { 40.0 } else { 54.0 };
     let r = Rect::from_min_size(pos2(ws.center().x - w / 2.0, top), vec2(w, h));
     let p = ui.painter().clone();
@@ -1455,4 +1499,18 @@ fn status_card(ui: &mut Ui, t: &Theme, ws: Rect, top: f32, ds: &DocStatus, actio
         }
     }
     Some(h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_toolbar_clears_what_is_beside_it() {
+        let view = |w: f32| Rect::from_min_size(pos2(100.0, 50.0), vec2(w, 800.0));
+        // In the middle where there is room, against the menu where there is less, else not there.
+        assert_eq!(between(view(1000.0), 314.0, 132.0, 220.0), Some(600.0));
+        assert_eq!(between(view(700.0), 314.0, 132.0, 220.0), Some(100.0 + 314.0 + 6.0 + 110.0));
+        assert_eq!(between(view(600.0), 314.0, 132.0, 220.0), None);
+    }
 }

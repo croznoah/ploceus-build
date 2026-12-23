@@ -1,4 +1,4 @@
-//! The parts menu, at the lower left of the Model tab: one card with two pages. The first lists
+//! The parts menu, at the top left of the Model tab: one card with two pages. The first lists
 //! the design's parts, with a search. A part (clicked here or on the model) has a page of its
 //! own: its size, then what is measured of it, then its features. A feature clicked there is
 //! measured whole; a side clicked on the model by itself, or to another.
@@ -136,6 +136,8 @@ pub(super) struct Menu {
     /// How much of the part's page is what is measured.
     measured_h: f32,
     shown: (f32, f32),
+    /// The card's width as last drawn, and how far it is unfolded, for what is beside it.
+    pub beside: (f32, f32),
     /// What was last measured, for it to fade out.
     measured: Option<(Place, Measurement)>,
     /// What was just copied, and when.
@@ -278,8 +280,8 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, ws: Rect, menu: &mut Menu, open: bool
     if slide >= 1.0 {
         menu.from = None;
     }
-    // A part's page may take what is under the toolbar; the list keeps to two thirds of the view.
-    let most = if depth == 0 { ws.height() * 0.66 } else { ws.height() - 14.0 - 60.0 - HEAD - 8.0 };
+    // A part's page may take the view's whole height; the list keeps to two thirds of it.
+    let most = if depth == 0 { ws.height() * 0.66 } else { ws.height() - 28.0 - HEAD };
     // (The measurement's part of it as it is now, for the card to grow with it, not after it.)
     if depth == 1 {
         let page = Page { v, id: id.with(("page", depth)), live: true, place: &place, fold: (k, open), target: None, asks: vec![] };
@@ -297,7 +299,8 @@ pub(super) fn show(ui: &mut Ui, v: &Shown, ws: Rect, menu: &mut Menu, open: bool
     let w = folded_w + (open_w - folded_w) * k;
     let head_h = HEAD_FOLDED + (HEAD - HEAD_FOLDED) * kp;
     let h = head_h + page_h * kh;
-    let r = Rect::from_min_size(pos2(ws.left() + 14.0, ws.bottom() - 14.0 - h), vec2(w, h));
+    let r = Rect::from_min_size(ws.min + vec2(14.0, 14.0), vec2(w, h));
+    menu.beside = (w, k);
     widgets::card_blur(ui.painter(), r, 18.0, v.t.raised, Some(v.t.line), &v.t.shadow(), 12.0);
     cover(ui, r, "parts-menu");
     if kh > 0.0 {

@@ -857,7 +857,7 @@ impl<'a> SegOpt<'a> {
         self.scale = k;
         self
     }
-    pub fn label(label: &'a str) -> Self {
+    pub const fn label(label: &'a str) -> Self {
         Self { icon: None, label, badge: false, scale: 1.0 }
     }
     pub fn both(icon: impl Into<Icon>, label: &'a str) -> Self {
@@ -891,27 +891,19 @@ pub fn segmented(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[S
     segmented_with(ui, pos, align, id_salt, opts, selected, sm, false)
 }
 
-/// `segmented`, optionally `.float` (over the 3D view: raised track with a small shadow).
+/// `segmented`, optionally `bare`: with no track of its own, in a pill it shares with other tools.
 #[allow(clippy::too_many_arguments)]
-pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, sm: bool, float: bool) -> Rect {
+pub fn segmented_with(ui: &mut Ui, pos: Pos2, align: Align2, id_salt: &str, opts: &[SegOpt], selected: &mut usize, sm: bool, bare: bool) -> Rect {
     let t = theme(ui.ctx());
     let (h, pad, font, isz) = seg_size(sm);
     let widths = seg_widths(ui, opts, sm);
     let total = widths.iter().sum::<f32>() + 6.0 + 2.0;
     let rect = align.anchor_size(pos, vec2(total, h + 8.0));
     let p = ui.painter().clone();
-    if float {
-        // `.float :global(.segmented) { backdrop-filter: blur(12px); box-shadow: var(--shadow-sm) }`.
-        shadows(&p, rect, cr(rect.height() / 2.0), &t.shadow_sm());
-        backdrop_blur(&p, rect, rect.height() / 2.0, 12.0);
+    if !bare {
+        p.rect(rect, cr(rect.height() / 2.0), t.bg2, Stroke::new(1.0, t.line), StrokeKind::Inside);
     }
-    p.rect(rect, cr(rect.height() / 2.0), if float { t.raised } else { t.bg2 }, Stroke::new(1.0, t.line), StrokeKind::Inside);
     let id = ui.scope_id().with(("seg", id_salt));
-    if float {
-        // Floating over the 3D view, its padding takes the pointer (default
-        // cursor) rather than letting the view's grab show through.
-        let _ = ui.interact(rect, id.with("bg"), Sense::click_and_drag());
-    }
     // Thumb slides between options.
     let mut x = rect.left() + 4.0;
     let mut xs = vec![];

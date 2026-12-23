@@ -428,7 +428,7 @@ fn toolbar(ui: &mut Ui, rect: Rect, sim: &mut Sim, t: &Theme, bounds: (Vec3, Vec
         Some((icons::SCISSORS, sim.section.is_some(), if sim.section.is_some() { "Remove section" } else { "Section view" })),
     ];
     let at = pos2(words.right() + 8., words.center().y - 17.);
-    match crate::model_view::tools_pill(ui, t, at, &tools, "sim-tools").1 {
+    match crate::model_view::tools_pill(ui, t, at, 0.0, &tools, "sim-tools").1 {
         Some(0) => sim.wire = !sim.wire,
         Some(1) => sim.section = if sim.section.is_some() { None } else { Some(crate::model_view::Section::default()) },
         _ => {}
