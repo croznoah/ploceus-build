@@ -1,7 +1,7 @@
 //! The sheet a flat pattern is drawn on: what is cut, where it is bent and how, for the shop that
 //! folds it. (The cutter reads the DXF.)
 
-use crate::layout::round_call;
+use crate::layout::{Mark, round_call};
 use crate::*;
 use ploceus_eval::making::pattern::{Cut, Flat};
 
@@ -134,8 +134,9 @@ fn pattern(f: &Flat, s: f64) -> Builder {
             x.clear();
         }
     }
-    b.places_under(&hs.iter().map(|x| (s * x, num(*x), false)).collect::<Vec<_>>());
-    b.places_beside(&vs.iter().rev().map(|y| (r.y1 - s * y, num(*y), false)).collect::<Vec<_>>());
+    let mark = |at: f64, v: f64| Mark { at, says: num(v), exact: false, from: None };
+    b.places_along(&hs.iter().map(|x| mark(s * x, *x)).collect::<Vec<_>>(), false, 0.0);
+    b.places_beside(&vs.iter().rev().map(|y| mark(r.y1 - s * y, *y)).collect::<Vec<_>>(), false);
     // Its size on the sides those leave free.
     let (y, at) = if hs.is_empty() { (r.y1, r.y1 + 8.0) } else { (r.y0, r.y0 - 8.0) };
     b.hdim(r.x0, r.x1, y, at, &num(f.size.x));
@@ -162,20 +163,53 @@ fn pattern(f: &Flat, s: f64) -> Builder {
     b
 }
 
-/// The sheets of these parts: each part, and after it its flat pattern when it is bent. (One cut
-/// flat is already drawn flat.)
-pub fn sheets<'m>(model: &'m Model, parts: &[&'m PartModel], sheet: Sheet, date: &str) -> Vec<(&'m PartModel, bool, Doc)> {
-    let bent = |p: &PartModel| model.makings.iter().find(|m| m.part == p.name).and_then(|m| m.flat.as_ref()?.as_ref().ok()).filter(|f| !f.folds.is_empty());
-    let count = parts.iter().map(|p| 1 + bent(p).is_some() as usize).sum();
-    let mut out: Vec<(&PartModel, bool, Doc)> = Vec::new();
-    for &p in parts {
-        let page = |i: usize| Options { sheet, date: date.into(), page: (i + 1, count) };
-        if let Some(d) = drawing(model, p, &page(out.len())) {
-            out.push((p, false, d));
+/// Which of a part's sheets one is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The part, or the next of the sheets it takes.
+    Part(usize),
+    /// Its flat pattern.
+    Flat,
+}
+
+impl Kind {
+    /// What it adds to a file's name.
+    pub fn suffix(self) -> String {
+        match self {
+            Kind::Part(0) => String::new(),
+            Kind::Part(i) => format!("-{}", i + 1),
+            Kind::Flat => "-flat".into(),
         }
-        if let Some(f) = bent(p) {
-            let d = flat_drawing(model, p, f, &page(out.len()));
-            out.push((p, true, d));
+    }
+}
+
+pub struct Page<'m> {
+    pub part: &'m PartModel,
+    pub kind: Kind,
+    pub doc: Doc,
+}
+
+/// Every sheet of these parts, in order: each part, then its flat pattern where it is bent.
+pub fn sheets<'m>(model: &'m Model, parts: &[&'m PartModel], sheet: Sheet, date: &str) -> Vec<Page<'m>> {
+    let bent = |p: &PartModel| model.makings.iter().find(|m| m.part == p.name).and_then(|m| m.flat.as_ref()?.as_ref().ok()).filter(|f| !f.folds.is_empty());
+    // (How many there are is known once they are drawn.)
+    let opts = Options { sheet, date: date.into(), page: (0, 0) };
+    let mut out: Vec<Page> = Vec::new();
+    for &part in parts {
+        out.extend(drawing(model, part, &opts).into_iter().enumerate().map(|(i, doc)| Page { part, kind: Kind::Part(i), doc }));
+        if let Some(f) = bent(part) {
+            out.push(Page { part, kind: Kind::Flat, doc: flat_drawing(model, part, f, &opts) });
+        }
+    }
+    let count = out.len();
+    let blank = format!("{} 0/0", sheet.name());
+    for (i, p) in out.iter_mut().enumerate() {
+        for it in &mut p.doc.items {
+            if let Item::Text { s, .. } = it
+                && *s == blank
+            {
+                *s = format!("{} {}/{count}", sheet.name(), i + 1);
+            }
         }
     }
     out
@@ -190,17 +224,17 @@ mod tests {
         let m = ploceus_eval::evaluate("part s material al5052 made: sheet {\n  b = box(80, 20, h: 2)\n  h = cut hole(d: 5) on b.top at {x: -20, y: 0} through\n  c = bend(90 deg, toward: +z, r: 3, at: 10)\n}\npart p material plywood made: cut {\n  b = box(80, 20, h: 6) at {x: 0, y: 60, z: 0}\n}\n");
         assert_eq!(m.errors(), 0);
         let all = sheets(&m, &drawn(&m), Sheet::A4, "2026-01-01");
-        assert_eq!(all.iter().map(|x| (x.0.name.as_str(), x.1)).collect::<Vec<_>>(), [("s", false), ("s", true), ("p", false)]);
-        let says: Vec<&str> = all[1].2.items.iter().filter_map(|i| if let Item::Text { s, .. } = i { Some(s.as_str()) } else { None }).collect();
+        assert_eq!(all.iter().map(|x| (x.part.name.as_str(), x.kind)).collect::<Vec<_>>(), [("s", Kind::Part(0)), ("s", Kind::Flat), ("p", Kind::Part(0))]);
+        let says: Vec<&str> = all[1].doc.items.iter().filter_map(|i| if let Item::Text { s, .. } = i { Some(s.as_str()) } else { None }).collect();
         // Its size and the bend, from the corner; how it is bent; the hole; which sheet this is.
         for want in ["79.75", "20", "53.02", "A", "90°", "UP", "3", "Ø5", "A4 2/3", "FLAT PATTERN", "SHEET 2 mm THICK"] {
             assert!(says.contains(&want), "{want}: {says:?}");
         }
         // As large as fits, and the letter clear of its line.
-        assert_eq!(all[1].2.scale, "2:1");
-        let letter = all[1].2.items.iter().find_map(|i| match i { Item::Text { x, y, s, size, anchor, vertical, .. } if s == "A" && *size > DIM => Some(Builder::text_rect(*x, *y, s, *size, *anchor, *vertical)), _ => None }).unwrap();
+        assert_eq!(all[1].doc.scale, "2:1");
+        let letter = all[1].doc.items.iter().find_map(|i| match i { Item::Text { x, y, s, size, anchor, vertical, .. } if s == "A" && *size > DIM => Some(Builder::text_rect(*x, *y, s, *size, *anchor, *vertical)), _ => None }).unwrap();
         let on = |p: &(f64, f64)| p.0 > letter.x0 && p.0 < letter.x1;
-        assert!(!all[1].2.items.iter().any(|i| matches!(i, Item::Line { pts, pen: Pen::Hidden } if pts.iter().any(on))));
+        assert!(!all[1].doc.items.iter().any(|i| matches!(i, Item::Line { pts, pen: Pen::Hidden } if pts.iter().any(on))));
         let dxf = to_dxf(m.makings[0].flat.as_ref().unwrap().as_ref().unwrap());
         // Pairs of lines all through, one closed outline, one hole, one bend; no layer with nothing on it.
         assert_eq!(dxf.lines().count() % 2, 0);

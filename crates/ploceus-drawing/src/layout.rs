@@ -7,8 +7,13 @@
 //!
 //! A size is given once, on the view with room for it; a view with the same lines as another is
 //! left out; and a long part lies along the sheet.
+//!
+//! What the sheet has to say for the part to be made from it alone is worked out first (`cover`).
+//! What would crowd a view goes on a larger one of its own, on a sheet after this, and shapes with
+//! no sizes to give follow as tables of points (`sections`).
 
 use super::*;
+use crate::cover::{self, Cover};
 
 /// A view on the way to the sheet, drawn with its outline's top left corner at (0, 0).
 struct Group<'a> {
@@ -18,6 +23,31 @@ struct Group<'a> {
     /// Steps of a turned part, said over it.
     over: Vec<Over>,
     ords: (Vec<f64>, Vec<f64>),
+}
+
+/// A place along a view, given from its zero.
+pub(crate) struct Mark {
+    /// Where on the paper.
+    pub at: f64,
+    pub says: String,
+    pub exact: bool,
+    /// How near the view's side what is there comes; none for a middle, which has its own line.
+    pub from: Option<f64>,
+}
+
+/// A place on the view that shows it best, in the view's own directions.
+struct Stand {
+    at: f64,
+    middle: bool,
+    /// How far what is there goes, the other way.
+    span: Option<(f64, f64)>,
+}
+
+impl Stand {
+    /// Whether it is among those off the sheet: its edges and steps from 1, its middles from 2.
+    fn off(&self, off: u8) -> bool {
+        off >= if self.middle { 2 } else { 1 }
+    }
 }
 
 /// Something pointed out.
@@ -115,27 +145,41 @@ impl Builder {
         })
     }
 
-    /// Places along the bottom of the view, each from one zero: where, what it says, whether exact.
-    pub(crate) fn places_under(&mut self, all: &[(f64, String, bool)]) {
-        let y = self.views[0].y1;
-        let want: Vec<f64> = all.iter().map(|a| a.0).collect();
+    /// Places along the bottom of the view (or its top), each from one zero, `drop` further off it.
+    pub(crate) fn places_along(&mut self, all: &[Mark], over: bool, drop: f64) {
+        // (Drawn as they are under it, and turned over.)
+        let (y, k) = if over { (self.views[0].y0, -1.0) } else { (self.views[0].y1, 1.0) };
+        let want: Vec<f64> = all.iter().map(|a| a.at).collect();
         // (Crowded ones go right, off the corner where the others are.)
         let (mut from, corner) = (f64::NEG_INFINITY, want.first().map_or(0.0, |w| w.min(self.views[0].x0)));
-        for ((x, says, exact), at) in all.iter().zip(spread(&want, DIM + 1.2)) {
-            let at = at.max(corner).max(from);
-            from = at + DIM + 1.2;
-            self.line(vec![(*x, y + 1.0), (*x, y + 3.0), (at, y + 5.0)], Pen::Thin);
-            self.text(at + DIM * 0.35, y + 6.2, says, DIM, Anchor::End, true, TextKind::Dim);
-            self.taken.push(Rect { x0: x.min(at) - 0.3, y0: y + 0.5, x1: x.max(at) + 0.3, y1: y + 5.0 });
-            if *exact {
+        let mut ats = spread(&want, DIM + 1.2);
+        for at in &mut ats {
+            *at = at.max(corner).max(from);
+            from = *at + DIM + 1.2;
+        }
+        // (Over it, clear of what is up its right side.)
+        let mut to = if over { self.views[0].x1 + 1.0 } else { f64::INFINITY };
+        for at in ats.iter_mut().rev() {
+            *at = at.min(to);
+            to = *at - DIM - 1.2;
+        }
+        let edge = y;
+        let y = y + drop * k;
+        for (Mark { at: x, says, exact, from: start }, at) in all.iter().zip(ats) {
+            // (One off the view begins under what is beside it.)
+            let top = if *x < self.views[0].x0 - 0.5 { y } else { edge };
+            self.line(vec![(*x, start.unwrap_or(top) + k), (*x, y + 3.0 * k), (at, y + 5.0 * k)], Pen::Thin);
+            self.text(at + DIM * 0.35, y + 6.2 * k, says, DIM, if over { Anchor::Start } else { Anchor::End }, true, TextKind::Dim);
+            self.taken.push(Rect { x0: x.min(at) - 0.3, y0: y + (0.5 * k).min(5.0 * k), x1: x.max(at) + 0.3, y1: y + (0.5 * k).max(5.0 * k) });
+            if *exact && !over {
                 self.boxed(at - 1.9, y + 5.4, at + 1.9, y + 7.0 + text_w(says, DIM));
             }
         }
     }
-    /// The same up its left side (sorted down the page).
-    pub(crate) fn places_beside(&mut self, all: &[(f64, String, bool)]) {
-        let x = self.views[0].x0;
-        let want: Vec<f64> = all.iter().map(|a| a.0).collect();
+    /// The same up its left side, or its right (sorted down the page).
+    pub(crate) fn places_beside(&mut self, all: &[Mark], right: bool) {
+        let (x, k) = if right { (self.views[0].x1, -1.0) } else { (self.views[0].x0, 1.0) };
+        let want: Vec<f64> = all.iter().map(|a| a.at).collect();
         // (Crowded ones go up, off the corner.)
         let mut ats = spread(&want, DIM + 1.2);
         let mut to = want.last().map_or(0.0, |w| w.max(self.views[0].y1));
@@ -143,11 +187,18 @@ impl Builder {
             *at = at.min(to);
             to = *at - DIM - 1.2;
         }
-        for ((y, says, exact), at) in all.iter().zip(ats) {
-            self.line(vec![(x - 1.0, *y), (x - 3.0, *y), (x - 5.0, at)], Pen::Thin);
-            self.text(x - 6.2, at + DIM * 0.35, says, DIM, Anchor::End, false, TextKind::Dim);
-            self.taken.push(Rect { x0: x - 5.0, y0: y.min(at) - 0.3, x1: x - 0.5, y1: y.max(at) + 0.3 });
-            if *exact {
+        if right {
+            let mut from = self.views[0].y0 - 1.0;
+            for at in &mut ats {
+                *at = at.max(from);
+                from = *at + DIM + 1.2;
+            }
+        }
+        for (Mark { at: y, says, exact, from: start }, at) in all.iter().zip(ats) {
+            self.line(vec![(start.unwrap_or(x) - k, *y), (x - 3.0 * k, *y), (x - 5.0 * k, at)], Pen::Thin);
+            self.text(x - 6.2 * k, at + DIM * 0.35, says, DIM, if right { Anchor::Start } else { Anchor::End }, false, TextKind::Dim);
+            self.taken.push(Rect { x0: x + (-5.0 * k).min(-0.5 * k), y0: y.min(at) - 0.3, x1: x + (-5.0 * k).max(-0.5 * k), y1: y.max(at) + 0.3 });
+            if *exact && !right {
                 self.boxed(x - 7.0 - text_w(says, DIM), at - 1.9, x - 5.4, at + 1.9);
             }
         }
@@ -413,9 +464,11 @@ fn same_lines(a: &Proj, b: &Proj, diag: f64) -> bool {
     within(&p, &q) && within(&q, &p)
 }
 
-/// The drawing of one part.
-pub fn drawing(model: &Model, part: &PartModel, opts: &Options) -> Option<Doc> {
-    let prep = Prep::new(part.body.as_ref()?);
+/// A part's sheets: all of it on the first where that is clear, and the views too busy for that each
+/// on one of their own.
+pub fn drawing(model: &Model, part: &PartModel, opts: &Options) -> Vec<Doc> {
+    let Some(body) = &part.body else { return Vec::new() };
+    let prep = Prep::new(body);
     let rounds = rounds(&prep, Some(part));
     let sheet = Paper::of(opts.sheet);
     let turn = turned_to(&prep, &rounds, (sheet.region.x1 - sheet.region.x0, sheet.region.y1 - sheet.region.y0));
@@ -426,17 +479,35 @@ pub fn drawing(model: &Model, part: &PartModel, opts: &Options) -> Option<Doc> {
     let twin = |v: &(View, Proj)| !faced(&v.0) && same_lines(&v.1, &front.1, prep.diag);
     let shown: Vec<&(View, Proj)> = if twin(&right) { vec![&front, &top] } else if twin(&top) { vec![&front, &right] } else { vec![&front, &top, &right] };
 
-    let job = Job { model, part, opts, prep: &prep, rounds: &rounds, shown, iso: &iso, paper: sheet };
+    let mut job = Job { model, part, opts, prep: &prep, rounds: &rounds, shown, iso: &iso, paper: sheet, cover: None, aims: Vec::new(), stands: Vec::new() };
+    let cover = Cover::of(&prep, part, &rounds, turn, &|rd| job.called(rd), &|rd| job.is_turned(rd), &|rd| job.shown.iter().any(|v| v.0.sees(rd) && job.whole(v.0, rd.centre())));
+    job.aims = job.shown.iter().map(|v| cover.aims(&prep, v.0)).collect();
+    job.stands = job.stand(&cover);
+    job.cover = Some(cover);
+    let mut out = Vec::new();
     // The largest scale it all fits at. Many callouts want a smaller one; past two steps down the
     // rest of them go in the notes.
-    let bare = SCALES.iter().position(|s| job.lay_out(*s, Some(0)).is_some()).unwrap_or(SCALES.len() - 1);
-    for s in SCALES.iter().skip(bare).take(3) {
-        if let Some(d) = job.lay_out(*s, None) {
-            return Some(d);
-        }
-    }
-    let last = SCALES[(bare + 1).min(SCALES.len() - 1)];
-    (0..12).rev().find_map(|most| job.lay_out(last, Some(most)).or_else(|| job.lay_out(SCALES[bare], Some(most)))).or_else(|| job.set_out(SCALES[bare], Some(0), true))
+    let n = job.shown.len();
+    // How much of each view's places is on a sheet of its own: none, its edges and steps, or the
+    // middles of what is round too.
+    let least = |s: f64| -> Vec<u8> { (0..n).map(|i| (0..2).find(|&k| !job.crowded(i, s, k)).unwrap_or(2)).collect() };
+    let bare = SCALES.iter().position(|s| job.lay_out(*s, Some(0), &vec![2; n]).is_some()).unwrap_or(SCALES.len() - 1);
+    let tries = || SCALES.iter().skip(bare).take(3);
+    let full = tries().take(2).find_map(|s| Some((job.lay_out(*s, None, &vec![0; n])?, vec![0; n])));
+    let found = full
+        .or_else(|| tries().find_map(|s| Some((job.lay_out(*s, None, &least(s.0))?, least(s.0)))))
+        .or_else(|| (1..3).find_map(|k| tries().find_map(|s| Some((job.lay_out(*s, None, &vec![k; n])?, vec![k; n])))));
+    let ((first, rest), off) = found.unwrap_or_else(|| {
+        let last = SCALES[(bare + 1).min(SCALES.len() - 1)];
+        let all = vec![2; n];
+        let d = (0..12).rev().find_map(|most| job.lay_out(last, Some(most), &all).or_else(|| job.lay_out(SCALES[bare], Some(most), &all)));
+        (d.unwrap_or_else(|| job.set_out(SCALES[bare], Some(0), true, &all).expect("forced")), all)
+    });
+    out.push(first);
+    out.extend((0..n).filter(|&i| job.stands[i].iter().flatten().any(|s| s.off(off[i]))).flat_map(|i| job.alone(i, off[i])));
+    out.extend(job.more_notes(&rest));
+    out.extend(sections::sheets(model, part, opts, &prep, turn, &job.cover.as_ref().expect("set").free));
+    out
 }
 
 struct Job<'a> {
@@ -448,11 +519,15 @@ struct Job<'a> {
     shown: Vec<&'a (View, Proj)>,
     iso: &'a (View, Proj),
     paper: Paper,
+    cover: Option<Cover>,
+    /// For each view: where what the cover says can point, and the places it shows (across, up).
+    aims: Vec<Vec<Vec<cover::Aim>>>,
+    stands: Vec<[Vec<Stand>; 2]>,
 }
 
-/// A length inside the part that has limits.
+/// A length inside the part that is given between arrows.
 struct Inside {
-    line: usize,
+    line: Option<usize>,
     across: bool,
     span: (f64, f64),
     from: [Option<f64>; 2],
@@ -460,13 +535,151 @@ struct Inside {
 }
 
 impl<'a> Job<'a> {
-    fn lay_out(&self, scale: (f64, &str), most: Option<usize>) -> Option<Doc> {
-        self.set_out(scale, most, false)
+    fn lay_out(&self, scale: (f64, &str), most: Option<usize>, off: &[u8]) -> Option<(Doc, Vec<String>)> {
+        if (0..off.len()).any(|i| off[i] < 2 && self.crowded(i, scale.0, off[i])) {
+            return None;
+        }
+        self.set_out(scale, most, false, off)
+    }
+
+    /// Whether something round has a callout of its own.
+    fn called(&self, rd: &Round) -> bool {
+        (rd.is_hole() || (!rd.concave && rd.dia.is_some() && rd.coverage >= 0.55 && !self.is_turned(rd))) && self.shown.iter().any(|v| v.0.sees(rd))
+    }
+
+    /// Each place on the view that shows it best.
+    fn stand(&self, cover: &Cover) -> Vec<[Vec<Stand>; 2]> {
+        let mut out: Vec<[Vec<Stand>; 2]> = self.shown.iter().map(|_| Default::default()).collect();
+        let turn = self.shown[0].0.turn;
+        let t = [turn.x, turn.y, turn.z];
+        let marks = Marks::of(self.model, self.part);
+        let near = |a: f64, b: f64| (a - b).abs() < 0.005;
+        for p in &cover.places {
+            let d = t[p.dir];
+            let mut best: Option<(f64, usize, bool, f64, Option<(f64, f64)>)> = None;
+            for (i, (v, proj)) in self.shown.iter().enumerate() {
+                let (r, u, look) = v.basis();
+                let (h0, h1, v0, v1) = extents(self.prep, *v);
+                let (across, sign, (lo, hi)) = if d.dot(r).abs() > 0.5 { (true, d.dot(r), (h0, h1)) } else if d.dot(u).abs() > 0.5 { (false, d.dot(u), (v0, v1)) } else { continue };
+                let at = p.at * sign;
+                // (Its ends are its size.)
+                if near(at, lo) || near(at, hi) {
+                    best = None;
+                    break;
+                }
+                let end = |x: f64| near(x * sign, lo) || near(x * sign, hi);
+                if !p.middle && marks.lengths(d).iter().any(|l| (near(l.1, p.at) && end(l.2)) || (near(l.2, p.at) && end(l.1))) {
+                    best = None;
+                    break;
+                }
+                let (long, span) = line_at(proj, across, at);
+                let shows = p.seen.is_none_or(|s| look.dot(t[s]).abs() > 0.5);
+                let worth = if shows { 1e6 } else { 0.0 } + long - 1e-6 * i as f64;
+                if best.is_none_or(|b| worth > b.0) {
+                    best = Some((worth, i, across, at, span));
+                }
+            }
+            let Some((_, i, across, at, span)) = best else { continue };
+            let on = &mut out[i][if across { 0 } else { 1 }];
+            match on.iter_mut().find(|s| near(s.at, at)) {
+                Some(s) => {
+                    s.middle |= p.middle;
+                    s.span = s.span.filter(|_| !s.middle);
+                }
+                None => on.push(Stand { at, middle: p.middle, span: span.filter(|_| !p.middle) }),
+            }
+        }
+        for x in out.iter_mut().flatten() {
+            x.sort_by(|a, b| a.at.total_cmp(&b.at));
+        }
+        out
+    }
+
+    /// Whether a view has more places along a side than there is room for beside it, at a scale and
+    /// with some of them off it.
+    fn crowded(&self, i: usize, s: f64, off: u8) -> bool {
+        let (h0, h1, v0, v1) = extents(self.prep, self.shown[i].0);
+        [h1 - h0, v1 - v0].iter().zip(&self.stands[i]).any(|(long, all)| {
+            let n = all.iter().filter(|x| !x.off(off)).count() + 1;
+            n > 3 && n as f64 * (DIM + 1.2) > s * long + 14.0
+        })
+    }
+
+    /// A view on a sheet to itself, as large as fits, with where all its edges and steps are: on
+    /// several, a stretch of them each, when that is too many to read.
+    fn alone(&self, i: usize, off: u8) -> Vec<Doc> {
+        let (v, proj) = self.shown[i];
+        let marks = Marks::of(self.model, self.part);
+        let (h0, h1, v0, v1) = extents(self.prep, *v);
+        let region = &self.paper.region;
+        let (aw, ah) = (region.x1 - region.x0, region.y1 - region.y0);
+        // (Labels along a side stay short of the corners, where others are.)
+        let room = |s: f64, long: f64| ((s * long + 5.0) / (DIM + 1.2)) as usize;
+        let count = |k: usize| self.stands[i][k].iter().filter(|x| x.off(off)).count() + 3;
+        let made = |(s, scale): (f64, &'static str), (now, of): (usize, usize)| {
+            let p = Placed { view: *v, proj, h0, h1, v0, v1, x0: 0.0, y0: 0.0, s };
+            let mut g = vec![Group { b: Builder::local(p.rect()), p, calls: Vec::new(), over: Vec::new(), ords: Default::default() }];
+            self.lines(&mut g);
+            let mut g = g.remove(0);
+            let (r, u, t) = v.basis();
+            let zero = (marks.zero(r, t).unwrap_or(h0), marks.zero(u, t).unwrap_or(v0));
+            let moved = (zero.0 - h0).abs() > 1e-6 || (zero.1 - v0).abs() > 1e-6;
+            for (k, (z, lo, hi)) in [(zero.0, h0, h1), (zero.1, v0, v1)].into_iter().enumerate() {
+                let steps: Vec<&Stand> = self.stands[i][k].iter().filter(|s| s.off(off)).collect();
+                if steps.is_empty() {
+                    continue;
+                }
+                let mut at: Vec<(f64, Option<(f64, f64)>)> = steps.iter().map(|s| (s.at, s.span)).collect();
+                at.extend([(z, None), (lo, None), (hi, None)]);
+                at.sort_by(|a, b| a.0.total_cmp(&b.0));
+                at.dedup_by(|a, b| (a.0 - b.0).abs() < 0.005);
+                if of > 1 {
+                    let n = at.len();
+                    at = at.into_iter().enumerate().filter(|(j, x)| j * of / n == now || (x.0 - z).abs() < 0.005).map(|x| x.1).collect();
+                }
+                let both = z > lo + 0.005 && z < hi - 0.005;
+                let says = |x: f64| num(if both { x - z } else { (x - z).abs() });
+                // More than one side holds: every other one across from it.
+                let two = at.len() > room(s, hi - lo);
+                for far in [false, true] {
+                    let mut on: Vec<Mark> = at.iter().enumerate().filter(|(j, _)| (two && j % 2 == 1) == far).map(|(_, (x, span))| {
+                        let from = span.map(|(a, b)| if k == 0 { g.p.p(0.0, if far { b } else { a }).1 } else { g.p.p(if far { b } else { a }, 0.0).0 });
+                        Mark { at: if k == 0 { g.p.p(*x, 0.0).0 } else { g.p.p(0.0, *x).1 }, says: says(*x), exact: false, from }
+                    }).collect();
+                    if k == 0 {
+                        g.b.places_along(&on, far, 0.0);
+                    } else {
+                        on.reverse();
+                        g.b.places_beside(&on, far);
+                    }
+                }
+            }
+            let y = g.b.extent().y1 + 6.0;
+            g.b.name_view(&format!("{}: {}", v.kind.label(), if off > 1 { "WHERE EVERYTHING IS" } else { "EDGES AND STEPS" }), y);
+            (g.b, scale, moved)
+        };
+        let fits = |x: &(Builder, &str, bool)| { let e = x.0.extent(); e.x1 - e.x0 <= aw && e.y1 - e.y0 <= ah };
+        let on = || SCALES.iter().filter(|s| s.0 * (h1 - h0) <= aw && s.0 * (v1 - v0) <= ah);
+        // On as few sheets as hold them, then as large as goes.
+        let holds = |s: f64, of: usize| [(0, h1 - h0), (1, v1 - v0)].iter().all(|&(k, long)| (count(k)).div_ceil(of) + (of > 1) as usize <= 2 * room(s, long));
+        let (scale, of) = (1..=12)
+            .find_map(|of| on().find(|s| holds(s.0, of) && (0..of).all(|j| fits(&made(**s, (j, of))))).map(|s| (*s, of)))
+            .unwrap_or_else(|| (pick_scale((0.6 * aw / (h1 - h0)).min(0.6 * ah / (v1 - v0))), 12));
+        (0..of).map(|j| {
+            let (g, scale, moved) = made(scale, (j, of));
+            let mut b = Builder::local(self.paper.region);
+            b.line(self.paper.border(), Pen::Frame);
+            title_block(&mut b, self.paper.title, self.model, self.part, self.opts, scale);
+            let e = g.extent();
+            b.items.extend(g.moved(region.x0 + (aw - e.x1 + e.x0) / 2.0 - e.x0, region.y0 + (ah - e.y1 + e.y0) / 2.0 - e.y0));
+            let _ = self.notes(&mut b, &marks, Vec::new(), true, moved);
+            Doc { w: self.paper.w, h: self.paper.h, items: b.items, scale: scale.to_string() }
+        }).collect()
     }
 
     /// The sheet at a scale, if it fits (or anyway, when `force`d), with at most so many callouts on
     /// each view.
-    fn set_out(&self, (s, scale): (f64, &str), most: Option<usize>, force: bool) -> Option<Doc> {
+    fn set_out(&self, (s, scale): (f64, &str), most: Option<usize>, force: bool, off: &[u8]) -> Option<(Doc, Vec<String>)> {
         let marks = Marks::of(self.model, self.part);
         let mut groups: Vec<Group> = self.shown.iter().map(|(v, proj)| {
             let (h0, h1, v0, v1) = extents(self.prep, *v);
@@ -483,8 +696,17 @@ impl<'a> Job<'a> {
         let mut placed_from_datums = false;
         self.lines(&mut groups);
         self.gather(&mut groups, &marks);
-        self.sizes(&mut groups, &marks, &mut placed_from_datums);
+        self.sizes(&mut groups, &marks, &mut placed_from_datums, off);
         let mut notes: Vec<String> = Vec::new();
+        if (0..off.len()).any(|i| self.stands[i].iter().flatten().any(|s| s.off(off[i]))) {
+            notes.push(if off.iter().any(|k| *k > 1) { "WHERE EVERYTHING IS: ON THIS PART'S NEXT SHEETS" } else { "THE OTHER EDGES AND STEPS ARE ON THIS PART'S NEXT SHEETS" }.into());
+        }
+        if self.cover.iter().any(|c| !c.free.is_empty()) {
+            notes.push("CURVED SHAPE: OUTLINES AND THEIR POINTS ON THIS PART'S NEXT SHEETS".into());
+        }
+        notes.extend(self.cover.iter().flat_map(|c| c.notes.iter().cloned()));
+        let nowhere = |i: usize| self.aims.iter().all(|a| a[i].is_empty());
+        notes.extend(self.cover.iter().flat_map(|c| c.says.iter().enumerate()).filter(|(i, _)| nowhere(*i)).map(|(_, s)| s.says.clone()));
         self.datums(&mut groups, &marks);
         for g in &mut groups {
             if let Some(n) = most
@@ -587,8 +809,8 @@ impl<'a> Job<'a> {
             b.items.extend(g.b.moved(at.0, at.1));
         }
         picture(&mut b, self.prep, self.iso, (cx, cy - 4.0), si, if si_txt == scale { None } else { Some(si_txt) });
-        self.notes(&mut b, &marks, notes, holes, placed_from_datums);
-        Some(Doc { w: self.paper.w, h: self.paper.h, items: b.items, scale: scale.to_string() })
+        let rest = self.notes(&mut b, &marks, notes, holes, placed_from_datums);
+        Some((Doc { w: self.paper.w, h: self.paper.h, items: b.items, scale: scale.to_string() }, rest))
     }
 
     /// The views' own lines: hidden, centre, visible.
@@ -653,7 +875,7 @@ impl<'a> Job<'a> {
             let vr = g.p.rect();
             let mut all: Vec<(Vec<Row>, Vec<&Round>, Vec<usize>)> = Vec::new();
             for rd in self.rounds.iter().filter(|rd| g.p.view.sees(rd)) {
-                if !(rd.is_hole() || (!rd.concave && rd.dia.is_some() && rd.coverage >= 0.55 && !self.is_turned(rd))) {
+                if !self.called(rd) || self.cover.as_ref().is_some_and(|c| rd.faces.iter().all(|f| c.named[*f])) {
                     continue;
                 }
                 let mut key: Vec<Row> = rd.callout_with(&|d| marks.across(&rd.faces, d)).into_iter().map(Row::Text).collect();
@@ -685,6 +907,20 @@ impl<'a> Job<'a> {
                 outermost(&mut spots, &vr);
                 g.calls.push(Call { rows, from, spots });
             }
+        }
+
+        // Rounded and cut edges, and the like: on the view that shows most of them from the side.
+        for (i, s) in self.cover.iter().flat_map(|c| c.says.iter().enumerate()) {
+            let worth = |v: usize| self.aims[v][i].iter().map(|a| if a.2 { 0.3 } else { 1.0 } * a.3).sum::<f64>() / (4.0 + groups[v].calls.len() as f64);
+            let Some(v) = (0..groups.len()).filter(|&v| !self.aims[v][i].is_empty()).max_by(|&a, &b| worth(a).total_cmp(&worth(b)).then(b.cmp(&a))) else { continue };
+            let g = &mut groups[v];
+            let mut spots: Vec<Spot> = self.aims[v][i].iter().map(|(at, out, behind, _)| Spot { at: g.p.p(at.x, at.y), r: 0.0, away: (out.x, -out.y), least: if *behind { -2.0 } else { 0.1 }, worse: if *behind { 25.0 } else { 0.0 }, end: End::Arrow }).collect();
+            spots.sort_by(|a, b| a.worse.total_cmp(&b.worse));
+            let seen = spots.iter().filter(|s| s.worse == 0.0).count();
+            spots.truncate(if seen > 0 { seen } else { spots.len() });
+            outermost(&mut spots, &g.p.rect());
+            let says = if s.count > 1 { format!("{}x {}", s.count, s.says) } else { s.says.clone() };
+            g.calls.push(Call { rows: vec![Row::Text(says)], from: Vec::new(), spots });
         }
 
         // Flat faces, and round ones seen from the side: on the line each is there, or else on the
@@ -749,12 +985,14 @@ impl<'a> Job<'a> {
 
     /// Sizes: where its holes and steps are, under a view and to its left; each length of the whole
     /// once, on the view with room for it; and those inside it that have limits.
-    fn sizes(&self, groups: &mut [Group], marks: &Marks, from_datums: &mut bool) {
+    fn sizes(&self, groups: &mut [Group], marks: &Marks, from_datums: &mut bool, off: &[u8]) {
         const TIER: f64 = 6.5;
         // (The first stands far enough off for a datum to fit under it.)
         let first = if marks.bare_datum() { 13.0 } else { 8.0 };
         let near = |a: f64, b: f64| (a - b).abs() < 0.005;
-        for g in groups.iter_mut() {
+        // A step or two with nothing else along that side: between arrows, as the whole is.
+        let mut few: Vec<Vec<Inside>> = groups.iter().map(|_| Vec::new()).collect();
+        for (i, g) in groups.iter_mut().enumerate() {
             let (r, u, t) = g.p.view.basis();
             let zero = (marks.zero(r, t).unwrap_or(g.p.h0), marks.zero(u, t).unwrap_or(g.p.v0));
             let (mut hs, mut vs, mut exact) = (vec![0.0], vec![0.0], (Vec::new(), Vec::new()));
@@ -764,16 +1002,32 @@ impl<'a> Job<'a> {
                 if marks.placed(rd) {
                     exact.0.push(at.0);
                     exact.1.push(at.1);
-                } else if self.whole(g.p.view, c) {
-                    continue;
+                    hs.push(at.0);
+                    vs.push(at.1);
                 }
-                hs.push(at.0);
-                vs.push(at.1);
             }
             for rd in self.turned(g.p.view) {
                 hs.extend(rd.breaks.iter().map(|h| (rd.o + rd.dir * *h).dot(r) - zero.0));
             }
-            for x in [&mut hs, &mut vs] {
+            let ends = [(g.p.h0, g.p.h1), (g.p.v0, g.p.v1)];
+            for (k, x) in [&mut hs, &mut vs].into_iter().enumerate() {
+                let z = if k == 0 { zero.0 } else { zero.1 };
+                let (lo, hi) = ends[k];
+                x.extend(self.stands[i][k].iter().filter(|s| s.middle && !s.off(off[i])).map(|s| s.at - z));
+                let steps: Vec<&Stand> = self.stands[i][k].iter().filter(|s| !s.middle && !s.off(off[i])).collect();
+                if x.iter().all(|v| near(*v, 0.0)) && steps.len() <= 2 && near(z, lo) {
+                    // From the end it is a wall's thickness from, or else the near one.
+                    few[i].extend(steps.iter().map(|s| {
+                        let (a, b) = if hi - s.at < 0.2 * (hi - lo) { (s.at, hi) } else { (lo, s.at) };
+                        Inside { line: None, across: k == 0, span: (a, b), from: [s.span.map(|q| q.0).filter(|_| a == s.at), s.span.map(|q| q.0).filter(|_| b == s.at)], says: num(b - a) }
+                    }));
+                } else {
+                    x.extend(steps.iter().map(|s| s.at - z));
+                }
+                // (From a datum inside it, its ends too.)
+                if x.len() > 1 && !near(z, lo) && !near(z, hi) {
+                    x.extend([lo - z, hi - z]);
+                }
                 x.sort_by(f64::total_cmp);
                 x.dedup_by(|a, b| near(*a, *b));
                 if x.len() < 2 {
@@ -788,11 +1042,16 @@ impl<'a> Job<'a> {
                 let both = x.iter().any(|v| *v < -0.005) && x.iter().any(|v| *v > 0.005);
                 x.iter().map(|v| num(if both { *v } else { v.abs() })).collect()
             };
-            let under: Vec<_> = hs.iter().zip(says(&hs)).map(|(x, s)| (g.p.p(zero.0 + x, 0.0).0, s, exact.0.iter().any(|e| near(*e, *x)))).collect();
-            let mut left: Vec<_> = vs.iter().zip(says(&vs)).map(|(y, s)| (g.p.p(0.0, zero.1 + y).1, s, exact.1.iter().any(|e| near(*e, *y)))).collect();
+            let start = |k: usize, at: f64| self.stands[i][k].iter().find(|s| near(s.at, at)).and_then(|s| s.span).map(|s| s.0);
+            let under: Vec<_> = hs.iter().zip(says(&hs)).map(|(x, says)| Mark { at: g.p.p(zero.0 + x, 0.0).0, says, exact: exact.0.iter().any(|e| near(*e, *x)), from: start(0, zero.0 + x).map(|v| g.p.p(0.0, v).1) }).collect();
+            let mut left: Vec<_> = vs.iter().zip(says(&vs)).map(|(y, says)| Mark { at: g.p.p(0.0, zero.1 + y).1, says, exact: exact.1.iter().any(|e| near(*e, *y)), from: start(1, zero.1 + y).map(|h| g.p.p(h, 0.0).0) }).collect();
             left.reverse();
-            g.b.places_under(&under);
-            g.b.places_beside(&left);
+            // (Where both go on past the corner, those along it stay clear of the others.)
+            let (side, foot) = (g.b.views[0].x0, g.b.views[0].y1);
+            let past = left.iter().map(|m| m.at - foot).fold(0.0, f64::max);
+            let drop = if past > 0.5 && under.iter().any(|m| m.at < side - 0.5) { past + DIM } else { 0.0 };
+            g.b.places_along(&under, false, drop);
+            g.b.places_beside(&left, false);
             g.ords = (hs, vs);
         }
 
@@ -804,6 +1063,18 @@ impl<'a> Job<'a> {
                 let best = groups.iter().enumerate().filter_map(|(i, g)| self.inside(g, dir, line, a, z, &says).map(|x| (i, x))).max_by(|a, b| (a.1.0 - 1e-6 * a.0 as f64).total_cmp(&(b.1.0 - 1e-6 * b.0 as f64)));
                 if let Some((i, (_, x))) = best {
                     lines[i].push(x);
+                }
+            }
+            for (g, (lines, few)) in groups.iter().zip(lines.iter_mut().zip(few.iter_mut())) {
+                let (r, u, _) = g.p.view.basis();
+                let mine = |x: &Inside| dir.dot(if x.across { r } else { u }).abs() > 0.5;
+                // (Given as the view has them; they are turned back below.)
+                for mut x in few.extract_if(.., |x| mine(x)) {
+                    if dir.dot(if x.across { r } else { u }) < 0.0 {
+                        x.span = (-x.span.1, -x.span.0);
+                        x.from.reverse();
+                    }
+                    lines.push(x);
                 }
             }
             let across = |g: &Group| { let (r, u, _) = g.p.view.basis(); if dir.dot(r).abs() > 0.5 { Some(true) } else if dir.dot(u).abs() > 0.5 { Some(false) } else { None } };
@@ -822,7 +1093,7 @@ impl<'a> Job<'a> {
                 let mut inner = std::mem::take(&mut lines[i]);
                 inner.sort_by(|a, b| (a.span.1 - a.span.0).total_cmp(&(b.span.1 - b.span.0)));
                 for x in inner {
-                    marks.drew(x.line);
+                    x.line.into_iter().for_each(|l| marks.drew(l));
                     let (p, q) = if flip { (-x.span.1, -x.span.0) } else { x.span };
                     let from = if flip { [x.from[1], x.from[0]] } else { x.from };
                     if x.across {
@@ -840,7 +1111,7 @@ impl<'a> Job<'a> {
                 // (A round part has its size as a diameter; steps along it end at its length.)
                 let (lo, hi) = if a { (g.p.h0, g.p.h1) } else { (g.p.v0, g.p.v1) };
                 let ords = if a { &g.ords.0 } else { &g.ords.1 };
-                let said = ords.first().is_some_and(|x| near(*x, 0.0)) && ords.last().is_some_and(|x| near(*x, hi - lo));
+                let said = ords.len() > 1 && near(ords[ords.len() - 1] - ords[0], hi - lo);
                 if limits.is_empty() && (said || self.as_diameter(dir, hi - lo)) {
                     continue;
                 }
@@ -870,22 +1141,8 @@ impl<'a> Job<'a> {
             return None;
         }
         let sign = if across { dir.dot(r) } else { dir.dot(u) };
-        let end = |at: f64| {
-            let (mut long, mut near) = (0.0, None::<f64>);
-            for (pl, worth) in g.p.proj.visible.iter().map(|p| (p, 1.0)).chain(g.p.proj.hidden.iter().map(|p| (p, 0.2))) {
-                for s in pl.windows(2) {
-                    let of = |q: &Vec2| if across { (q.x, q.y) } else { (q.y, q.x) };
-                    let (p, q) = (of(&s[0]), of(&s[1]));
-                    if (p.0 - at * sign).abs() < 5e-3 && (q.0 - at * sign).abs() < 5e-3 {
-                        long += worth * (p.1 - q.1).abs();
-                        near = Some(near.unwrap_or(f64::INFINITY).min(p.1).min(q.1));
-                    }
-                }
-            }
-            (long, near)
-        };
-        let (e, f) = (end(a), end(z));
-        Some((e.0.min(f.0), Inside { line, across, span: (a, z), from: [e.1, f.1], says: says.into() }))
+        let (e, f) = (line_at(g.p.proj, across, a * sign), line_at(g.p.proj, across, z * sign));
+        Some((e.0.min(f.0), Inside { line: Some(line), across, span: (a, z), from: [e.1.map(|s| s.0), f.1.map(|s| s.0)], says: says.into() }))
     }
 
     /// A turned part's steps: those with something said of them over it, the rest across it.
@@ -913,8 +1170,32 @@ impl<'a> Job<'a> {
         }
     }
 
-    /// Notes, bottom left: what the sheet is read by, and what found no room on its views.
-    fn notes(&self, b: &mut Builder, marks: &Marks, more: Vec<String>, holes: bool, from_datums: bool) {
+    /// What the first sheet had no room to note.
+    fn more_notes(&self, rest: &[String]) -> Vec<Doc> {
+        let region = self.paper.region;
+        const SIZE: f64 = 2.2;
+        let mut lines: &[(f64, String)] = &wrapped(rest, 1, SIZE, region.x1 - region.x0);
+        let rows = ((region.y1 - region.y0) / (SIZE * 1.8)) as usize - 1;
+        let mut out = Vec::new();
+        while !lines.is_empty() {
+            let (now, later) = lines.split_at(rows.min(lines.len()));
+            let mut b = Builder::local(region);
+            b.line(self.paper.border(), Pen::Frame);
+            title_block(&mut b, self.paper.title, self.model, self.part, self.opts, "NONE");
+            b.label(region.x0, region.y0 + SIZE, "MORE NOTES", 2.5, Anchor::Start, true);
+            for (i, (x, says)) in now.iter().enumerate() {
+                b.label(region.x0 + x, region.y0 + SIZE * (1.0 + 1.8 * (i + 1) as f64), says, SIZE, Anchor::Start, false);
+            }
+            write_notes(&mut b, &self.paper, &["DIMENSIONS IN MILLIMETRES".into(), sections::XYZ.into()]);
+            out.push(Doc { w: self.paper.w, h: self.paper.h, items: b.items, scale: "NONE".into() });
+            lines = later;
+        }
+        out
+    }
+
+    /// Notes, bottom left: what the sheet is read by, and what found no room on its views. What
+    /// they have no room for themselves is given back.
+    fn notes(&self, b: &mut Builder, marks: &Marks, more: Vec<String>, holes: bool, from_datums: bool) -> Vec<String> {
         let mut all = vec!["DIMENSIONS IN MILLIMETRES".to_string()];
         if holes {
             all.push(if from_datums { "POSITIONS FROM THE ZEROS OF EACH VIEW, ON ITS DATUMS" } else { "POSITIONS FROM THE LOWER LEFT CORNER OF EACH VIEW" }.into());
@@ -930,17 +1211,50 @@ impl<'a> Job<'a> {
         if self.part.reference {
             all.push("REFERENCE PART: NOT MANUFACTURED FROM THIS DRAWING".into());
         }
-        let (nx, ny, end) = (self.paper.frame.x0 + 3.0, self.paper.title.y0 + 4.0, self.paper.title.x0);
-        b.label(nx, ny, "NOTES", 2.5, Anchor::Start, true);
-        // Six lines fit; more go in two columns, closer.
-        let columns = if all.len() > 6 { 2 } else { 1 };
-        let rows = all.len().div_ceil(columns);
-        let (step, wide) = (3.4f64.min(20.4 / rows as f64), (end - nx - 1.0) / columns as f64);
-        for (i, n) in all.iter().enumerate() {
-            let says = format!("{}. {n}", i + 1);
-            let size = (0.65 * step).min(2.2).min((wide - 3.0) / text_w(&says, 1.0));
-            b.label(nx + wide * (i / rows) as f64, ny + step * (i % rows + 1) as f64, &says, size, Anchor::Start, false);
+        // (Small print is no use to who has to read it.)
+        let room = |n: &[String]| wrapped(n, 1, 1.6, self.paper.title.x0 - self.paper.frame.x0 - 6.0).len() as f64 * 1.6 * 1.55 <= 20.8;
+        let mut rest = Vec::new();
+        if !room(&all) {
+            let told = "THE OTHER NOTES ARE ON THIS PART'S NEXT SHEETS".to_string();
+            let keep = (0..all.len()).rev().find(|&k| room(&[&all[..k], &[told.clone()]].concat())).unwrap_or(0);
+            rest = all.split_off(keep);
+            all.push(told);
         }
+        write_notes(b, &self.paper, &all);
+        rest
+    }
+}
+
+/// Notes numbered from `first`, on lines no longer than `long`: how far in each stands, and what it says.
+fn wrapped(all: &[String], first: usize, size: f64, long: f64) -> Vec<(f64, String)> {
+    let mut out: Vec<(f64, String)> = Vec::new();
+    for (i, n) in all.iter().enumerate() {
+        let head = format!("{}. ", i + first);
+        let (mut line, mut at) = (head.clone(), 0.0);
+        for w in n.split(' ') {
+            let next = if line == head || line.is_empty() { format!("{line}{w}") } else { format!("{line} {w}") };
+            if at + text_w(&next, size) > long && line != head && !line.is_empty() {
+                out.push((at, std::mem::replace(&mut line, w.into())));
+                at = text_w(&head, size);
+            } else {
+                line = next;
+            }
+        }
+        out.push((at, line));
+    }
+    out
+}
+
+/// Numbered notes left of the title block.
+pub(crate) fn write_notes(b: &mut Builder, paper: &Paper, all: &[String]) {
+    let (nx, ny, end) = (paper.frame.x0 + 3.0, paper.title.y0 + 4.0, paper.title.x0);
+    b.label(nx, ny, "NOTES", 2.5, Anchor::Start, true);
+    // As large as they fit in the room there is, long ones on several lines.
+    let wrap = |size: f64| wrapped(all, 1, size, end - nx - 3.0);
+    let fits = |size: &f64| wrap(*size).len() as f64 * size * 1.55 <= 20.8;
+    let size = [2.2, 2.0, 1.8, 1.6, 1.4, 1.2, 1.0, 0.8].into_iter().find(fits).unwrap_or(0.7);
+    for (i, (x, says)) in wrap(size).iter().enumerate() {
+        b.label(nx + x, ny + size * 1.55 * (i + 1) as f64, says, size, Anchor::Start, false);
     }
 }
 
@@ -984,6 +1298,25 @@ fn sides(calls: Vec<Call>, view: &Rect) -> (Vec<Call>, Vec<Call>) {
         left.push(c);
     }
     (left, right)
+}
+
+/// How much of a line square to a view's side is drawn there (a hidden one counts for less), and how
+/// far what comes to it goes.
+fn line_at(proj: &Proj, across: bool, at: f64) -> (f64, Option<(f64, f64)>) {
+    let (mut long, mut span) = (0.0, None::<(f64, f64)>);
+    for (pl, worth) in proj.visible.iter().map(|p| (p, 1.0)).chain(proj.hidden.iter().map(|p| (p, 0.2))) {
+        let of = |q: &Vec2| if across { (q.x, q.y) } else { (q.y, q.x) };
+        for q in pl.iter().map(of).filter(|q| (q.0 - at).abs() < 5e-3) {
+            span = Some(span.map_or((q.1, q.1), |s| (s.0.min(q.1), s.1.max(q.1))));
+        }
+        for s in pl.windows(2) {
+            let (p, q) = (of(&s[0]), of(&s[1]));
+            if (p.0 - at).abs() < 5e-3 && (q.0 - at).abs() < 5e-3 {
+                long += worth * (p.1 - q.1).abs();
+            }
+        }
+    }
+    (long, span)
 }
 
 fn extents(prep: &Prep, v: View) -> (f64, f64, f64, f64) {

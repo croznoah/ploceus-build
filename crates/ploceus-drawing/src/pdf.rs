@@ -156,7 +156,7 @@ mod tests {
         let m = ploceus_eval::evaluate("design d \"Two — parts\"\npart a material PLA {\n  b = box(40, 20, h: 10)\n  h = cut hole(d: 4) on b.top through\n}\npart c material PLA {\n  b = box(5, 5, h: 5) at {x: 60}\n}\n");
         assert_eq!(m.errors(), 0);
         let parts = drawn(&m);
-        let docs: Vec<Doc> = parts.iter().enumerate().map(|(i, p)| drawing(&m, p, &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (i + 1, parts.len()) }).unwrap()).collect();
+        let docs: Vec<Doc> = parts.iter().enumerate().flat_map(|(i, p)| drawing(&m, p, &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (i + 1, parts.len()) })).collect();
         let pdf = to_pdf(&docs, "Two — parts");
         let find = |what: &str, from: usize| pdf[from..].windows(what.len()).position(|w| w == what.as_bytes()).map(|i| i + from);
         assert!(find("/Count 2 /Kids", 0).is_some() && find("/MediaBox [0 0 841.890 595.276]", 0).is_some());

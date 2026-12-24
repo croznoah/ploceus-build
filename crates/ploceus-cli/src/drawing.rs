@@ -189,15 +189,15 @@ pub fn run(args: &[String], src: &str, path: &str, name: &str, o: &mut String, e
     }
     let stem = out.strip_suffix(".svg").unwrap_or(out);
     let date = today();
-    for (p, flat, doc) in sheets(&model, &parts, sheet, &date) {
+    for Page { part: p, kind, doc } in sheets(&model, &parts, sheet, &date) {
         let of = if parts.len() == 1 { String::new() } else { format!("-{}", p.name) };
-        let file = format!("{stem}{of}{}.svg", if flat { "-flat" } else { "" });
+        let file = format!("{stem}{of}{}.svg", kind.suffix());
         if let Err(e) = std::fs::write(&file, to_svg(&doc)) {
             let _ = writeln!(ew, "cannot write {file}: {e}");
             return ExitCode::from(2);
         }
         let mass = ploceus_eval::material::mass_of(p).map_or("mass unknown (material not in the table)".to_string(), |(g, m)| format!("{} {m}", mass_text(g)));
-        let _ = writeln!(o, "wrote {file} ({} {}, {} {}, {mass})", if flat { "flat pattern of" } else { "part" }, p.name, sheet.name(), doc.scale);
+        let _ = writeln!(o, "wrote {file} ({} {}, {} {}, {mass})", if kind == Kind::Flat { "flat pattern of" } else { "part" }, p.name, sheet.name(), doc.scale);
         if png {
             let pf = format!("{}.png", file.strip_suffix(".svg").unwrap_or(&file));
             if let Err(e) = std::fs::write(&pf, to_png(&doc, 7.0)) {

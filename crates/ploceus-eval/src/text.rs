@@ -117,10 +117,12 @@ pub(crate) fn call(base_dir: Option<&std::path::Path>, a: &mut Args, s: Span) ->
         return Err(Fail::D(Diag::error("E0600", "none of the characters are in the font", s).fix("write letters, digits and common punctuation")));
     }
     let desc = format!(
-        "text \"{}\" size {}{}{}",
+        "text \"{}\" size {}{}{}{}{}",
         words.replace('\n', "\\n"),
         trim(size),
         if bold { " bold" } else { "" },
+        font.as_ref().filter(|f| !f.0.eq_ignore_ascii_case("figtree")).map_or(String::new(), |f| format!(" font {}", f.0)),
+        if spacing.abs() > 1e-9 { format!(" spacing {}", trim(spacing)) } else { String::new() },
         h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()
     );
     let spec = TextSpec { text: words, outline, size, bold };

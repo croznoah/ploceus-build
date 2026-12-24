@@ -140,7 +140,7 @@ fn run(format: &str, src: &str, path: &Path) -> Result<String, String> {
             let day = crate::agent::Local::at(crate::agent::unix_now());
             let date = format!("{:04}-{:02}-{:02}", day.year, day.month, day.day);
             let parts = drawn(&model);
-            let sheets: Vec<_> = sheets(&model, &parts, Sheet::A4, &date).into_iter().map(|x| x.2).collect();
+            let sheets: Vec<_> = sheets(&model, &parts, Sheet::A4, &date).into_iter().map(|x| x.doc).collect();
             let f = out.join(format!("{name}.pdf"));
             std::fs::write(&f, to_pdf(&sheets, &name)).map_err(|e| format!("Cannot write {}: {e}", f.display()))?;
             let n = sheets.len();

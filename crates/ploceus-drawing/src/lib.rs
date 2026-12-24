@@ -1,9 +1,11 @@
 //! 2D engineering drawings of parts: as SVG for `ploceus drawing`, and as one PDF for the app's
 //! Export ▸ Drawing.
 //!
-//! Each part gets one sheet: front, top and right views in third-angle projection, a small
+//! Each part gets a sheet: front, top and right views in third-angle projection, a small
 //! isometric view, a border and a title block (design, part, material, mass, scale, units,
-//! date, sheet).
+//! date, sheet). It has more where one cannot hold all that the part is made from: a shop is to
+//! need the drawing and nothing else, so every face is said (`cover`), curved ones as points
+//! (`sections`).
 //!
 //! Lines come from the exact B-rep, not the mesh: edges are sampled from their curves, and
 //! the outlines of round faces (silhouettes) are traced where the surface normal is square
@@ -29,14 +31,16 @@ use ploceus_kernel::{Body, EdgeId, FaceId, Mesh, MeshParams};
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
+mod cover;
 mod dxf;
 mod exact;
 mod flat;
 mod layout;
 mod pdf;
+mod sections;
 pub use dxf::to_dxf;
 use exact::{End, Marks, Row, Spot};
-pub use flat::{flat_drawing, sheets};
+pub use flat::{Kind, Page, flat_drawing, sheets};
 pub use layout::drawing;
 use layout::Paper;
 pub use pdf::to_pdf;
@@ -1483,7 +1487,7 @@ mod tests {
         assert!(rounds[0].is_hole() && rounds[0].through());
         assert_eq!(rounds[0].callout(), vec!["Ø4 THRU".to_string()]);
 
-        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).unwrap();
+        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).remove(0);
         let texts = |k: TextKind| doc.items.iter().filter_map(|it| match it { Item::Text { s, kind, .. } if *kind == k => Some(s.clone()), _ => None }).collect::<Vec<_>>();
         let dims = texts(TextKind::Dim);
         // Each overall size once (40 x 20 x 10), and the hole's position in the top view from its
@@ -1537,7 +1541,7 @@ mod tests {
 
     fn sheet(src: &str) -> (Doc, Vec<String>, Vec<String>) {
         let (m, i) = part(src);
-        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).unwrap();
+        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).remove(0);
         let of = |label: bool| doc.items.iter().filter_map(|it| match it { Item::Text { s, kind, .. } if (*kind == TextKind::Label) == label => Some(s.clone()), _ => None }).collect::<Vec<_>>();
         let (said, labels) = (of(false), of(true));
         (doc, said, labels)
@@ -1627,9 +1631,10 @@ mod tests {
             let each: Vec<_> = files.iter().map(|f| sc.spawn(move || {
                 let m = ploceus_eval::evaluate(&std::fs::read_to_string(f).unwrap());
                 let mut wrong = Vec::new();
-                for (p, paper) in m.parts.iter().flat_map(|p| [(p, Sheet::A4), (p, Sheet::A3)]) {
-                    let Some(doc) = drawing(&m, p, &Options { sheet: paper, date: "2026-01-01".into(), page: (1, 1) }) else { continue };
-                    let name = format!("{} {} {paper:?}", f.file_stem().unwrap().to_string_lossy(), p.name);
+                let each = m.parts.iter().flat_map(|p| [(p, Sheet::A4), (p, Sheet::A3)]).flat_map(|(p, paper)| drawing(&m, p, &Options { sheet: paper, date: "2026-01-01".into(), page: (1, 1) }).into_iter().enumerate().map(move |(i, d)| (p, paper, i, d)));
+                for (p, paper, i, doc) in each {
+                    let name = format!("{} {} {paper:?} {}", f.file_stem().unwrap().to_string_lossy(), p.name, i + 1);
+                    
                     let words: Vec<(Rect, &str)> = doc.items.iter().filter_map(|i| match i {
                         Item::Text { x, y, s, size, anchor, vertical, .. } => Some((Builder::text_rect(*x, *y, s, *size, *anchor, *vertical).grow(-0.15), s.as_str())),
                         _ => None,
@@ -1650,6 +1655,110 @@ mod tests {
             each.into_iter().flat_map(|t| t.join().unwrap()).collect()
         });
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// All that is written on a part's sheets, but for its mass, scale and sheet numbers.
+    fn said(m: &Model, name: &str) -> Vec<String> {
+        let p = m.parts.iter().find(|p| p.name == name).unwrap();
+        let docs = drawing(m, p, &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) });
+        let mut all: Vec<String> = Vec::new();
+        for d in &docs {
+            all.extend(d.items.iter().filter_map(|i| if let Item::Text { s, .. } = i { (!s.ends_with(" g") && *s != d.scale && !s.starts_with("ISOMETRIC")).then(|| s.clone()) } else { None }));
+        }
+        all.sort();
+        all
+    }
+
+    /// The shop has the drawing and no model: a number that changes the shape has to change what is said.
+    #[test]
+    fn no_size_of_a_part_can_change_without_its_sheets_saying_so() {
+        let src = "part a material al6061 {\n  b = box(60, 40, h: 12)\n  boss = add cylinder(d: 18, h: 9) on b.top at {x: 7, y: 4}\n  bore = cut hole(d: 8, depth: 13) on boss.top\n  pocket = cut rounded_box(14, 11, h: 5, r: 2) on b.top at {x: -17, y: 6}\n  slot = cut slot(l: 12, w: 5) on b.bottom at {x: 14, y: -12} through\n  side = cut hole(d: 3, depth: 7) on b.side(-y) at {x: 3, z: 7}\n  soft = chamfer edges(b.top, b) 1\n}\npart c material PLA {\n  d = cone(d1: 30, d2: 18, h: 25)\n  w = cut polygon([[1, 2], [9, 3], [5, 12]], h: 60) at {x: 0, y: 30, z: 4} along -y\n}\npart e material PLA {\n  t = tube(od: 60, wall: 3, h: 30)\n  r = cut hole(d: 5, depth: 6) on t.outside at around(12, z: 11, start: 15)\n}\n";
+        let shape = |m: &Model, name: &str| -> Vec<[i64; 3]> {
+            let b = m.parts.iter().find(|p| p.name == name).unwrap().body.as_ref().unwrap();
+            let lo = b.bounds().unwrap().0;
+            let mut p: Vec<[i64; 3]> = b.edges.iter().flat_map(|e| [0.0, 0.37, 1.0].map(|k| e.curve.eval(e.t0 + k * (e.t1 - e.t0)) - lo)).map(|v| [v.x, v.y, v.z].map(|x| (x * 20.0).round() as i64)).collect();
+            p.sort();
+            p
+        };
+        let was = ploceus_eval::evaluate(src);
+        assert_eq!(was.errors(), 0, "{}", ploceus_eval::digest(&was, src, "t.weave"));
+        let (bytes, mut numbers, mut i) = (src.as_bytes(), Vec::new(), 0);
+        while i < bytes.len() {
+            let from = i;
+            i += 1;
+            if !bytes[from].is_ascii_digit() || bytes[from - 1].is_ascii_alphanumeric() {
+                continue;
+            }
+            while bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            numbers.push((from, i));
+        }
+        let before = ["a", "c", "e"].map(|n| (n, shape(&was, n), said(&was, n)));
+        let tried = std::sync::atomic::AtomicUsize::new(0);
+        let try_one = |&(from, i): &(usize, usize)| {
+            let old: f64 = src[from..i].parse().unwrap();
+            let now = ploceus_eval::evaluate(&format!("{}{}{}", &src[..from], old + (0.03 * old).max(0.3), &src[i..]));
+            if now.errors() > 0 {
+                return;
+            }
+            for (n, form, sheets) in &before {
+                if *form != shape(&now, n) {
+                    tried.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    assert_ne!(*sheets, said(&now, n), "`{n}` changed and its sheets did not: {old} in `{}`", src[..from].lines().last().unwrap());
+                }
+            }
+        };
+        std::thread::scope(|s| {
+            for k in 0..4 {
+                let (numbers, try_one) = (&numbers, &try_one);
+                s.spawn(move || numbers.iter().skip(k).step_by(4).for_each(try_one));
+            }
+        });
+        let tried = tried.into_inner();
+        assert!(tried > 40, "{tried}");
+    }
+
+    #[test]
+    fn heights_of_steps_are_given_once() {
+        let (m, _) = part("part a material al6061 {\n  b = box(80, 50, h: 12)\n  boss = add box(40, 30, h: 18) on b.top\n  h = cut hole(d: 6, depth: 5) on b.top at {x: 32, y: 17}\n}\n");
+        let all = said(&m, "a");
+        let count = |s: &str| all.iter().filter(|x| *x == s).count();
+        assert_eq!((count("12"), count("30")), (1, 1), "{all:?}");
+        // (How deep the hole is, is in its callout.)
+        assert!(all.contains(&"Ø6 x 5 DEEP".into()) && count("7") == 0, "{all:?}");
+    }
+
+    #[test]
+    fn what_is_alike_is_noted_once() {
+        let (m, _) = part("part a material PLA {\n  t = tube(od: 100, wall: 2, h: 80)\n  r1 = cut hole(d: 6, depth: 6) on t.outside at around(18, z: 14)\n  r2 = cut hole(d: 6, depth: 6) on t.outside at around(18, z: 42)\n}\npart b material PLA {\n  p = box(60, 60, h: 6)\n  one = cut text(\"1\", size: 7, depth: 0.6) on p.top at {x: -12, y: 0}\n  two = cut text(\"2\", size: 7, depth: 0.6) on p.top at {x: 12, y: 0}\n  up = add text(\"UP\", size: 7, h: 0.6) on p.top at {x: 0, y: 18}\n}\n");
+        let has = |all: &[String], s: &str| assert_eq!(all.iter().filter(|x| x.contains(s)).count(), 1, "{s}: {all:?}");
+        let a = said(&m, "a");
+        // (All round the tube's own axis, whichever hole is tried first.)
+        has(&a, "18x Ø6 EQUALLY SPACED ALL ROUND X 50, Y 50, AT Z 14 AND 42");
+        assert!(!a.iter().any(|x| x.contains("THROUGH (")), "{a:?}");
+        let b = said(&m, "b");
+        has(&b, "TEXT \"1\" AND \"2\" SIZE 7, CUT IN 0.6");
+        has(&b, "TEXT \"UP\" SIZE 7, RAISED 0.6");
+        has(&b, "FIGTREE");
+    }
+
+    #[test]
+    fn a_busy_part_and_a_curved_one_take_more_sheets() {
+        let opts = Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) };
+        let text = |d: &Doc| d.items.iter().filter_map(|i| if let Item::Text { s, .. } = i { Some(s.clone()) } else { None }).collect::<Vec<_>>();
+        let (m, i) = part("part a material PLA {\n  b = box(200, 200, h: 4)\n  h = cut hole(d: 4) on b.top at grid(12, 12, px: 15, py: 15) through\n}\n");
+        let docs = drawing(&m, &m.parts[i], &opts);
+        assert!(text(&docs[0]).contains(&"144x Ø4 THRU".into()), "{:?}", text(&docs[0]));
+        assert!(docs.len() > 1 && text(&docs[1]).contains(&"TOP: WHERE EVERYTHING IS".into()) && text(&docs[1]).contains(&"17.5".into()), "{:?}", docs.iter().map(text).collect::<Vec<_>>());
+
+        // Points of a shape with no sizes to give: at both its ends, and between.
+        let (m, i) = part("part v material PLA {\n  l = loft(circle(d: 40), rect(30, 30), h: 50)\n}\n");
+        let docs = drawing(&m, &m.parts[i], &opts);
+        let all: Vec<String> = docs[1..].iter().flat_map(text).collect();
+        for h in ["Z = 0", "Z = 25", "Z = 50"] {
+            assert!(all.contains(&h.into()), "{h}: {all:?}");
+        }
     }
 
     #[test]

@@ -1267,7 +1267,8 @@ pub(crate) fn facts(ev: &mut Ev, model: &mut Model) {
     model.notes.extend(notes);
 }
 
-fn spur_from_summary(s: &str) -> Option<GearSpec> {
+/// The gear a `gear(…)` line made, from what is said of it.
+pub fn spur_from_summary(s: &str) -> Option<GearSpec> {
     let rest = s.strip_prefix("gear ")?;
     let mut w = rest.split_whitespace();
     let teeth: usize = w.next()?.parse().ok()?;
@@ -1275,7 +1276,8 @@ fn spur_from_summary(s: &str) -> Option<GearSpec> {
         return None;
     }
     let m: f64 = w.next()?.strip_prefix('m')?.parse().ok()?;
-    Some(GearSpec { kind: GearKind::Spur, teeth, m, alpha: 20f64.to_radians(), helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0, chamfer: 0.0, backlash: 0.0 })
+    let alpha = rest.split(" pressure ").nth(1).and_then(|p| p.split(' ').next()?.parse().ok()).unwrap_or(20f64);
+    Some(GearSpec { kind: GearKind::Spur, teeth, m, alpha: alpha.to_radians(), helix: 0.0, h: 0.0, cone: 0.0, starts: 0, d: 0.0, rim: 0.0, back: 0.0, chamfer: 0.0, backlash: 0.0 })
 }
 
 fn hinge_facts(pm: &PartModel, r: &MechRec, hs: &HingeSpec, up: Vec3, out: &mut Vec<crate::Note>, diags: &mut Vec<Diag>) {

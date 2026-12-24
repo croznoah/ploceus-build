@@ -3,6 +3,17 @@
 Every change made to the checks since the `checks-ui` branch, newest first. Each entry says what
 changed, what it does to results, and where the code is. Add to the top when the checks change.
 
+## Drawings a shop can work from without the 3D model
+
+- **Every face is said.** Heights of steps, edges, pockets, slots, radii, chamfers, slopes, cones and balls now have their sizes and
+  places. Before, a drawing had the overall sizes and the holes, and a step's height was missing.
+- **In the notes:** teeth, module and pressure angle of gears, threads, knurls, lettering and its font, and holes at an angle.
+  What is alike is one note: `18x Ø6 EQUALLY SPACED ALL ROUND X 50, Y 50, AT Z 14, 42 AND 70`.
+- **More sheets where one is too busy.** A crowded view is drawn again, larger, on a sheet of its own. Lofts, sweeps and other curved shapes
+  get tables of points along their outlines, or their width all along where they are round. The notes say how near these are (0.05 to 0.4 mm).
+- **Held to it by a test:** each number of a design is changed a little, and the sheets have to change with the shape.
+- Code: `cover.rs`, `sections.rs` and `layout.rs` in `crates/ploceus-drawing/src/`.
+
 ## Tolerances, and drawings laid out again
 
 - **How exact a part has to be.** `datum A arm.base.bottom`, `tolerance arm.bore H7` (or `0.05`, `limits [0, 0.02]`, `position 0.1 to A, B`,

@@ -2421,7 +2421,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
                 return Err(err("E0329", "`pressure` must be between 5 and 35 degrees (20 is standard)", s));
             }
             let profile = Profile::spur_gear(teeth, m, pressure).map_err(|e| Fail::D(Diag::error("E0329", e, s).fix("use more teeth or a smaller module")))?;
-            Shape { kind: ShapeKind::Prism(profile), h, desc: format!("gear {} teeth m{}", teeth, trim(m)) }
+            Shape { kind: ShapeKind::Prism(profile), h, desc: format!("gear {} teeth m{}{}", teeth, trim(m), if (pressure.to_degrees() - 20.0).abs() > 1e-6 { format!(" pressure {} deg", trim(pressure.to_degrees())) } else { String::new() }) }
         }
         "dome" => {
             let d = a.req_len("d", Some(0))?;

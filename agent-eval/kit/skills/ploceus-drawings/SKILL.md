@@ -125,7 +125,10 @@ tolerance shaft general fine
 
 # The drawing
 
-`ploceus drawing x.weave out.svg --png` writes a sheet for each part (`--part arm` for one, `--sheet A3` for room), and a second one
-of the flat pattern for a bent part. It lays itself out: front, top and right views at the largest scale that fits,
+`ploceus drawing x.weave out.svg --png` writes the sheets for each part (`--part arm` for one, `--sheet A3` for room), and one
+of the flat pattern for a bent part. They are all a shop needs, without the 3D model: every step, edge, hole, radius, chamfer and
+slope has its size and place, and gears, threads, knurls and lettering are in the notes. A part too busy for one sheet goes on to
+`-2`, `-3`: a view on its own, larger, or for lofts, sweeps and other curved shapes tables of points along outlines (within the
+distance the notes say). Send them all. Fewer odd sizes and plain shapes in place of curved ones make a drawing a shop can work from. It lays itself out: front, top and right views at the largest scale that fits,
 long parts lying along the sheet, each size given once, holes counted and called out, then these lines where they belong.
 There is nothing to place. Look at the PNG before you hand it over. What has no room or shows in no view is in the notes, in words.
