@@ -1,6 +1,17 @@
 //! Advisory measurements, never engineering failures.
 use crate::view::Part;
 
+/// The parts whose form is worth a line: the three largest, not each pin.
+pub fn worth_telling<'a>(parts: &'a [Part<'a>]) -> Vec<&'a Part<'a>> {
+    let size = |p: &Part| p.body.bounds().map_or(0.0, |(lo, hi)| (hi - lo).length());
+    let mut out: Vec<&Part> = parts.iter().collect();
+    out.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    let most = out.first().map_or(0.0, |p| size(p));
+    out.retain(|p| size(p) > 0.3 * most);
+    out.truncate(3);
+    out
+}
+
 pub fn observations(part: &Part) -> String {
     let b = part.body;
     let (lo, hi) = b.bounds().unwrap_or_default();
@@ -17,15 +28,13 @@ pub fn observations(part: &Part) -> String {
     let [of, or, ot] = crate::view::outlines(b);
     let outline = |s: Option<ploceus_render::outline::Stats>| s.map_or("nothing".to_string(), |s| ploceus_render::outline::describe(&s));
     let shape = format!(" Outline (the silhouette's shape): front {}; right {}; top {}.", outline(of), outline(or), outline(ot));
-    let question = if fill > 75.0 { " Does the entire footprint need that height? Consider local supports or underside relief where fit allows." } else { "" };
     format!(
-        "Form (advisory) {}: {:.1} cm³ solid, {:.1}% of axis-aligned box, volume centroid {:.0}% up, largest planar face {:.0} mm². Approx. silhouette fill front/right/top {front:.0}/{right:.0}/{top:.0}%.{shape}{}",
+        "Form (advisory) {}: {:.1} cm³ solid, {:.1}% of axis-aligned box, volume centroid {:.0}% up, largest planar face {:.0} mm². Approx. silhouette fill front/right/top {front:.0}/{right:.0}/{top:.0}%.{shape}",
         part.name,
         mass.volume / 1000.0,
         fill,
         centre,
-        largest,
-        question
+        largest
     )
 }
 

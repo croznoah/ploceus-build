@@ -16,6 +16,7 @@ pub mod multigrid;  // the FEA solver's preconditioner and the solver around it
 pub mod reduced;    // beams/plates/shells found from geometry: fast deflection/stress
 pub mod modal;      // natural frequencies and how a part moves at each
 pub mod nonlinear;  // large bending, rubbery materials
+mod spine;          // how joined parts move about each other, to solve them in fewer steps
 pub mod assembly;   // several parts pressed, glued and screwed together
 pub mod lighten;    // where material carries nothing: topology optimisation
 pub mod buckling;   // linear eigenvalue buckling
@@ -24,6 +25,7 @@ pub mod infill;     // solid walls round sparse infill, for the FEA
 pub mod creep;      // creep under constant load over time
 pub mod fasteners;  // pull-out, bearing, inserts, thread stripping, snap/hinge strain
 pub mod regions;    // connected regions of a grid of cells, for the thermal and airflow solvers
+pub mod still;      // how well still air cools a wall, a floor or a gap between fins
 pub mod thermal;    // steady heat conduction
 pub mod airflow;    // network model of openings, ducts and fans
 pub mod airflow_cfd; // coarse potential-flow CFD of an enclosure's air, on request

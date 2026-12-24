@@ -59,7 +59,7 @@ fn then(p: &FeaProblem, r: &ShakeResult, carried: Vec<Carried>, pushed: Option<L
 }
 
 fn weight(end: &[u32]) -> Vec<Carried> {
-    vec![Carried { on: CarriedOn::Triangles(end.to_vec()), kg: KG }]
+    vec![Carried { on: CarriedOn::Triangles(end.to_vec()), kg: KG, high: [0.0; 3] }]
 }
 
 fn stress_halfway(r: &FeaResult) -> f64 {

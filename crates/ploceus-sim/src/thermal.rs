@@ -81,6 +81,9 @@ pub enum Boundary {
     Insulated { region: Region },
     /// Its own film coefficient and air temperature (a fan blowing on one side).
     Film { region: Region, h: f64, air_c: f64 },
+    /// Still air of this temperature: what it takes goes by how the surface lies in it and what is
+    /// across from it ([`crate::still`]).
+    Still { region: Region, air_c: f64 },
 }
 
 #[derive(Clone, Debug)]
@@ -91,6 +94,10 @@ pub struct ThermalSetup {
     pub ambient_c: f64,
     /// Film coefficient from outside faces to the room, W/(m²·K). Still air ≈ 5–10, a fan ≈ 25–100.
     pub h_outside: f64,
+    /// The room's air is still and goes by how each surface lies in it, instead of `h_outside`.
+    pub still: bool,
+    /// What stands in heat's way where two parts lie on each other, m² K/W: 0 for one piece.
+    pub contact: f64,
     /// Film coefficient from walls to the air sealed inside an enclosure, W/(m²·K).
     pub h_inside: f64,
     /// Air exchange of each enclosed pocket with the room, W/K (= mass flow × cp; from
@@ -102,7 +109,7 @@ pub struct ThermalSetup {
 
 impl ThermalSetup {
     pub fn new(parts: Vec<ThermalPart>, ambient_c: f64) -> Self {
-        ThermalSetup { parts, sources: Vec::new(), ambient_c, h_outside: 8.0, h_inside: 4.0, vent_w_per_k: 0.0, boundaries: Vec::new() }
+        ThermalSetup { parts, sources: Vec::new(), ambient_c, h_outside: 8.0, still: false, contact: 0.0, h_inside: 4.0, vent_w_per_k: 0.0, boundaries: Vec::new() }
     }
 }
 
@@ -167,8 +174,20 @@ pub struct ThermalResult {
     /// Assumptions and limits worth telling the reader.
     pub notes: Vec<String>,
     pub ambient_c: f64,
+    /// What surfaces in still air lose to it and by radiating, W/(m² K) over all of them.
+    pub still: Option<StillAir>,
     /// Temperature at every solid cell (centre, owner part, °C), for pictures and probes.
     pub field: Vec<(Vec3, u16, f64)>,
+}
+
+/// How much still air took.
+#[derive(Clone, Copy, Debug)]
+pub struct StillAir {
+    /// W/(m² K), with what is radiated, over all surfaces that lie in it.
+    pub all: f64,
+    /// The same of those with another wall near across from them, how far off that is in the
+    /// middle of them (mm), and how much of all the surface they are.
+    pub gaps: Option<(f64, f64, f64)>,
 }
 
 impl ThermalResult {
@@ -525,9 +544,13 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         Room,
         Fixed(f64),
         Film(f64, f64),
+        /// In still air of this temperature.
+        Still(f64, crate::still::Spot, f64),
         Cavity(u32),
     }
     let mut faces: Vec<Face> = Vec::new();
+    let whose = |c: usize| (owner[c] != EMPTY).then_some(owner[c]);
+    let air_cells = crate::still::Cells { n, cell, whose: &whose };
     // (Solid cells never touch the grid's edge.)
     let beside = [-1, 1, -(nx as isize), nx as isize, -((nx * ny) as isize), (nx * ny) as isize];
     for u in 0..n_solid {
@@ -538,7 +561,8 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             if owner[d] != EMPTY {
                 let v = unknown[d] as usize;
                 if v > u {
-                    let g = area / (dx / (2.0 * ku) + dx / (2.0 * k_of(v)));
+                    let joint = if owner[d] == owner[c] { 0.0 } else { setup.contact };
+                    let g = area / (dx / (2.0 * ku) + joint + dx / (2.0 * k_of(v)));
                     edges.push((u as u32, v as u32, g));
                 }
                 continue;
@@ -550,15 +574,24 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                 faces.push(Face { u: u as u32, r_half, kind: FaceKind::Cavity(air[d]), eps });
                 continue;
             }
+            let still = |air_c: f64| {
+                let (spot, open) = air_cells.look(d, dir);
+                FaceKind::Still(air_c, spot, open)
+            };
             let mut kind = FaceKind::Room;
+            let mut rests = setup.still.then_some(setup.ambient_c);
             let fc = if setup.boundaries.is_empty() { Vec3::ZERO } else { at_of(u) + off() };
             for b in &setup.boundaries {
                 match *b {
-                    Boundary::Fixed { region, temp_c } if region.contains(fc) => kind = FaceKind::Fixed(temp_c),
-                    Boundary::Insulated { region } if region.contains(fc) => kind = FaceKind::Film(0.0, setup.ambient_c),
-                    Boundary::Film { region, h, air_c } if region.contains(fc) => kind = FaceKind::Film(h, air_c),
+                    Boundary::Fixed { region, temp_c } if region.contains(fc) => (kind, rests) = (FaceKind::Fixed(temp_c), None),
+                    Boundary::Insulated { region } if region.contains(fc) => (kind, rests) = (FaceKind::Film(0.0, setup.ambient_c), None),
+                    Boundary::Film { region, h, air_c } if region.contains(fc) => (kind, rests) = (FaceKind::Film(h, air_c), None),
+                    Boundary::Still { region, air_c } if region.contains(fc) => rests = Some(air_c),
                     _ => {}
                 }
+            }
+            if let Some(air_c) = rests {
+                kind = still(air_c);
             }
             if matches!(kind, FaceKind::Film(h, _) if h == 0.0) {
                 continue;
@@ -606,7 +639,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     // Radiation is linearised about the current surface temperature and re-solved until
     // the surface temperatures settle (three passes are plenty for printed parts).
     let ta_k = setup.ambient_c + 273.15;
-    let any_rad = faces.iter().any(|f| f.eps > 0.0 && matches!(f.kind, FaceKind::Room));
+    let any_rad = faces.iter().any(|f| f.eps > 0.0 && matches!(f.kind, FaceKind::Room)) || faces.iter().any(|f| matches!(f.kind, FaceKind::Still(..)));
     let mut t = vec![setup.ambient_c; n_unk];
     let mut iterations = 0;
     let mut residual = 0.0;
@@ -643,6 +676,11 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                     if h > 0.0 {
                         sinks_out.push((f.u, area / (f.r_half + 1.0 / h), setup.ambient_c, false));
                     }
+                }
+                FaceKind::Still(air, spot, open) => {
+                    let (ts, ta) = (t[u] + 273.15, air + 273.15);
+                    let h = spot.film(t[u] - air) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta);
+                    sinks_out.push((f.u, area / (f.r_half + 1.0 / h), air, false));
                 }
                 FaceKind::Fixed(tf) => sinks_out.push((f.u, area / f.r_half, tf, true)),
                 FaceKind::Film(h, ta) => sinks_out.push((f.u, area / (f.r_half + 1.0 / h), ta, false)),
@@ -807,7 +845,25 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             Some((times, frames, tops, settled))
         }
     };
+    let still = {
+        // (By area: every face is as large.)
+        let (mut all, mut near, mut wide) = ((0.0, 0usize), 0.0, Vec::new());
+        for f in &faces {
+            if let FaceKind::Still(air, spot, open) = f.kind {
+                let (ts, ta) = (t[f.u as usize] + 273.15, air + 273.15);
+                let h = spot.film(ts - ta) + open * f.eps * SIGMA * (ts * ts + ta * ta) * (ts + ta);
+                all = (all.0 + h, all.1 + 1);
+                if let crate::still::Spot::Gap { wide: w, .. } = spot {
+                    near += h;
+                    wide.push(w);
+                }
+            }
+        }
+        wide.sort_by(f64::total_cmp);
+        (all.1 > 0).then(|| StillAir { all: all.0 / all.1 as f64, gaps: wide.get(wide.len() / 2).map(|w| (near / wide.len() as f64, *w, wide.len() as f64 / all.1 as f64)) })
+    };
     let steady = ThermalResult {
+        still,
         max_c: parts[hottest].max_c,
         at: parts[hottest].at,
         hottest,

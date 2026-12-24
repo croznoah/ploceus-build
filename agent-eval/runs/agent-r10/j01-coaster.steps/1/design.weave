@@ -1,0 +1,31 @@
+design coasters "Set of four stacking round coasters with raised hexagons and a drip rim"
+
+param d = 95 in 85..110          // outside diameter
+param floor_t = 2.2 in 1.6..4    // solid floor under the grooves
+param hex_h = 1.6 in 1..3        // groove depth between the hexagons
+param rim_h = 1.8 in 1..3        // rim above the hexagon tops
+param groove = 2 in 1.5..3       // gap between hexagons
+
+let ro = d / 2
+let foot = ro - 4.4              // foot radius, 45 degree flare up to the rim
+let basin = foot - 0.7           // basin floor radius, 45 degree wall inside
+let deck = floor_t + hex_h       // glass stands here, also the stacking pitch
+let top = deck + rim_h
+let pitch = (basin - 1.3) / 3.13
+let hx = (pitch - groove) / 2    // half across flats
+let hc = hx / cos(30)            // centre to corner
+let far = pitch * sqrt(7)
+
+for i in 1..4 {
+  part coaster[i] material PETG color "#2f6f73" {
+    dish = revolve(polygon([0, 0], [foot, 0], [ro, 4.4, r: 0.4], [ro, top, r: 0.5], [basin + top - floor_t, top, r: 0.5], [basin, floor_t], [0, floor_t])) at {x: 0, y: 0, z: (i - 1) * deck}
+    tiles = add polygon([0, hc], [-hx, hc / 2], [-hx, -hc / 2], [0, -hc], [hx, -hc / 2], [hx, hc / 2], h: hex_h + 0.2) at [for a in 0..5, k in 1..5: {x: [pitch, 2 * pitch, pitch * sqrt(3), far, far][k] * cos(a * 60 + [0, 0, 30, 19.107, 40.893][k]), y: [pitch, 2 * pitch, pitch * sqrt(3), far, far][k] * sin(a * 60 + [0, 0, 30, 19.107, 40.893][k]), z: (i - 1) * deck + floor_t - 0.2}]
+    middle = add polygon([0, hc], [-hx, hc / 2], [-hx, -hc / 2], [0, -hc], [hx, -hc / 2], [hx, hc / 2], h: hex_h + 0.2) at {x: 0, y: 0, z: (i - 1) * deck + floor_t - 0.2}
+  }
+}
+
+check single_solid(coaster[1])
+check min_wall(coaster[1]) >= 1.6
+check width(coaster[1]) == d
+check water_held(coaster[4]) >= 8 ml
+check fits_bed(coaster[1], bed: size(220, 220, 250))

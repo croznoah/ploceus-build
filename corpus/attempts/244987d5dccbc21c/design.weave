@@ -1,0 +1,23 @@
+design feather_bookmark "thin feather-shaped bookmark with raised quill and engraved barbs"
+param vane_t = 0.8 in 0.6..1.2      // vane thickness
+param quill_h = 0.4 in 0.2..0.8     // quill height above the vane
+param groove = 0.2 in 0.1..0.3      // barb line depth
+param bend = 7 in 0..10             // sideways sweep of the feather
+
+// quill centre line: x = bend * (y/70)^2, y from -70 (stem) to 72 (tip)
+let q(y) = bend * (y / 70) * (y / 70)
+
+part feather material PETG color "#2f7f86" {
+  vane = polygon([q(-36), -36], spline([q(-28) + 7, -29], [q(-10) + 12, -10], [q(15) + 14, 15], [q(42) + 12, 42], [q(60) + 7, 61]), [q(74), 74, r: 0.8], spline([q(58) - 6, 58], [q(40) - 9, 40], [q(15) - 11, 15], [q(-10) - 10, -10], [q(-28) - 6, -28]), h: vane_t)
+  for i in 0..15: barb_r[i] = cut stroke([q(-30 + i*6) + 1.6, -30 + i*6], [q(-30 + i*6) + 9, -24 + i*6], [q(-30 + i*6) + 22, -10 + i*6], w: 0.6, r: 12, h: 2) at {x: 0, y: 0, z: vane_t - groove}
+  for i in 0..15: barb_l[i] = cut stroke([q(-30 + i*6) - 1.6, -30 + i*6], [q(-30 + i*6) - 8, -24 + i*6], [q(-30 + i*6) - 20, -10 + i*6], w: 0.6, r: 12, h: 2) at {x: 0, y: 0, z: vane_t - groove}
+  // splits in the vane, as in a real feather
+  split_1 = cut polygon([q(-14) + 5, -11], [q(-14) + 20, 5], [q(-14) + 20, 1.5], h: 3) at {x: 0, y: 0, z: -1}
+  split_2 = cut polygon([q(28) + 5, 31], [q(28) + 20, 47], [q(28) + 20, 43], h: 3) at {x: 0, y: 0, z: -1}
+  split_3 = cut polygon([q(10) - 4.5, 13], [q(10) - 18, 27], [q(10) - 18, 23], h: 3) at {x: 0, y: 0, z: -1}
+  quill = add polygon([q(-70) - 1.5, -70, r: 0.8], spline([q(-35) - 1.5, -35], [q(0) - 1.2, 0], [q(35) - 0.9, 35]), [q(68) - 0.5, 68], [q(68) + 0.5, 68], spline([q(35) + 0.9, 35], [q(0) + 1.2, 0], [q(-35) + 1.5, -35]), [q(-70) + 1.5, -70, r: 0.8], h: vane_t + quill_h) at {x: 0, y: 0, z: 0}
+}
+check single_solid(feather)
+check height(feather) <= 1.6
+check min_wall(feather) >= 0.55
+check looks("a slim, slightly curved feather with a quill and barbs")

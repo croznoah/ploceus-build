@@ -1,0 +1,28 @@
+design spacer_ring "Turned aluminium spacer ring that slides on a 12 mm shaft"
+
+param shaft_d = 12 in 6..20       // the shaft it slides on
+param outer_d = 30 in 24..60
+param length  = 12 in 5..40
+param edge    = 0.5 in 0.2..1     // chamfer on all four edges
+
+part ring material al6082 made: machined {
+  body  = cylinder(d: outer_d, h: length)
+  bore  = cut hole(d: shaft_d) on body.top through
+  outer = chamfer edges(body.top, body) edge
+  under = chamfer edges(body.bottom, body) edge
+  lead  = chamfer edges(body.top, bore) edge
+  lead2 = chamfer edges(body.bottom, bore) edge
+}
+
+datum A ring.bore
+tolerance ring.bore H7                              // slides on by hand, no play to feel
+tolerance ring.body.top perpendicularity 0.03 to A
+tolerance ring.body.bottom perpendicularity 0.03 to A
+tolerance height(ring) 0.05
+tolerance ring general medium
+finish ring.bore Ra 1.6
+
+check single_solid(ring)
+check width(ring) == outer_d
+check height(ring) == length
+check min_wall(ring) >= 1.6

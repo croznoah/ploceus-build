@@ -1,0 +1,73 @@
+ploceus: fine FEA of `body` in case main gave no result (3.6 s)
+ploceus: fine FEA of `body` in case main gave no result (5.3 s)
+camera_dolly: Motorised three-wheel table dolly for a phone: one driven rear wheel, steered front wheel with a radius dial
+built in 6395 ms, 17 parts, 3 errors, 20 warnings; 2 of 12 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0202 slot, E0314 body.num1, E0904 body.soften, W0545 phone.usb, W0520 switch, W0522 body.axle and 17 more (each with its fix under `problems` at the end)
+
+part motor (reference): 12 x 37.9 x 10 mm (x -51..-39, y 14.7..52.6, z 15..25), 3,162.3 mm³, 21 faces
+  (7 features built; --detail motor lists them)
+
+problems
+error[E0202] `slot` is a built-in name
+  --> design.weave:24:5
+   |  let slot = phone_t + 1                  // room for a phone, 0.5 mm a side
+   |      ^^^^
+   = fix: choose another name, e.g. `slot_size`
+error[E0314] body.num1: `{abs(r) / 10}` in this text: `abs` takes a number, got the words `r`
+  --> design.weave:79:23
+   |  num[i] = cut text("{abs(r) / 10}", size: 3.6, depth: 0.5) on shell.top at {x: xf + 26.3 * cos(atan(base / r)), y: 26.3 * sin(atan(base / r))} spin -90
+   |                    ^^^^^^^^^^^^^^^
+   = fix: braces hold a param, a `let` or a sum of them
+error[E0904] body.soften: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (28.71, -1.33, 42.00), where unit.side and unit.side meet
+  --> design.weave:83:20
+   |  soften = chamfer shell.top.edges 1.2
+   |                   ^^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): unit.side (spline), unit.side (plane); at (28.709, -1.329, 42)
+   = may only come from `body.num1` failing: fix that first, then look at this again
+warning[W0545] phone.usb: a plug cannot go into `phone.usb`: `cradle` is in the way 0.5 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it; it needs x -25.2..-10.8, y -4.3..4.3 clear)
+  --> design.weave:40:6
+   = fix: cut room for the plug in `cradle`: `plug_room = cut fit(phone.usb)` (not tried in time, so build it to check) as its last line, and leave a way out for its cable; or raise or turn what holds it so the port faces open space
+warning[W0520] parts `switch` and `body` overlap: 188.856 mm³ of both, within x -65..-62.6, y -27.95..-15.05, z 15.5..34.5
+  --> design.weave:46:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `body.num1` failing: fix that first, then look at this again
+warning[W0522] body.axle: no straight screwdriver path to `body.axle` (copy 1): `body` itself is in the way 1.15 mm out from the hole
+  --> design.weave:46:6
+   = fix: move the hole where a driver can reach it straight on, or cut an access hole in front of it
+   = may only come from `body.num1` failing: fix that first, then look at this again
+warning[W0536] body.post: `post` touches `body` at a single point near (-61.2, 39.8, 12.5) without joining it there: zero thickness there, so it prints with a crack or a pinch there
+  --> design.weave:53:3
+   = fix: move `post` by (-0.5, 0, 0) mm (x, y, z; tried: it then joins the part as one solid); or, for a separate piece, leave a gap of 1 mm or more
+   = may only come from `body.num1` failing: fix that first, then look at this again
+warning[W0527] body.face_screws: only 0.8 mm of material is left around screw hole `face_screws` (to the part's edge or another hole), near (-50.8, 42.6, 20)
+  --> design.weave:60:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+   = may only come from `body.num1` failing: fix that first, then look at this again
+warning[W0527] body.axle: only 0.7 mm of material is left around screw hole `axle` (to the part's edge or another hole), near (-48, -45, 20.6)
+  --> design.weave:64:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+   = may only come from `body.num1` failing: fix that first, then look at this again
+warning[W0600] body.unit: text "R cm" at size 4 has strokes down to 0.27 mm (10.3 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:82:16
+   = fix: make it size: 12.5 or more (38 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes)
+   = may only come from `body.num1` failing: fix that first, then look at this again
+warning[W0751] wheel_drive: `wheel_drive` lying on its +y side needs support under 169.1 mm²: `seat.round(1)` overhangs at 83 deg from upright (50 prints), 169.1 mm² at [x -63..-27, y 48.5..49.1, z 2..38]
+  --> design.weave:101:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] wheel_free: `wheel_free` lying on its -z side needs support under 170.5 mm²: `disc.side` overhangs at 85 deg from upright (50 prints), 105.9 mm² at [x -57.8..-31.2, … [more: --detail wheel_free]
+warning[W0754] wheel_free: `wheel_free` lying on its -z side stands 37 mm tall on 14.9 mm² of bed: too small a foot to stay stuck down
+warning[W0751] wheel_front: `wheel_front` lying on its -z side needs support under 120.9 mm²: `disc.side` overhangs at 87 deg from upright (50 prints), 80.9 mm² at [x 45.4..64.6, … [more: --detail wheel_front]
+warning[W0754] wheel_front: `wheel_front` lying on its -z side stands 25 mm tall on 9.4 mm² of bed: too small a foot to stay stuck down
+warning[W0751] fork: `fork` lying on its +z side needs support under 1282.1 mm²: `crown.top` a flat underside sticking out 13.5 mm over nothing (held at one end only, so it is no … [more: --detail fork]
+warning[W0755] fork: the sharp bottom edge of `fork` on the bed (`key.top`) flares out about 0.2 mm in the first layer (elephant foot), and `dial` is 0.15 mm beside it at (49.5, … [more: --detail fork]
+warning[W0527] cradle.pan: only 0.3 mm of material is left around screw hole `pan` (to the part's edge or another hole), near (-18, -5.4, 50)
+warning[W0587] `M1.6x5 countersunk` is not a size the catalogue has of countersunk socket screw, so nothing about it was checked
+warning[W0583] body.face_screws: the M1.6x5 countersunk screws are countersunk, but `body.face_screws` is not a countersunk hole: the screw head will sit above the face
+warning[W0581] body.face_screws: the M1.6x5 countersunk screws are 0.6 mm too long: the hole in `motor` ends 4.4 mm below the head
+warning[W0582] body.face_screws: the M1.6x5 countersunk screws bite only 0.6 mm into `motor`: in plastic a screw wants about twice its diameter (3.2 mm) of thread
+warning[W0588] body.axle: the hole `body.axle` is d5.5, too small for the 6.5x10 shoulder screw: it goes in a d6.5 hole
+summarised: the full digest is 42163 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 20 warnings; 2 of 12 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0202] slot; fix: choose another name, e.g. `slot_size`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 392 ms)

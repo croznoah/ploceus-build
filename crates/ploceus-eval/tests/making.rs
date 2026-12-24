@@ -212,3 +212,63 @@ mod flat {
         assert!(m.checks[0].pass.is_none() && m.checks[0].detail.contains("made: sheet"), "{:?}", m.checks);
     }
 }
+
+/// The tray's size is what was asked for, it is one thickness all over, and it lies flat as the
+/// four walls folded down: each adds its height less what the bend saves.
+#[test]
+fn a_folded_tray_is_one_bent_sheet_with_its_walls_named() {
+    let m = build("part tray material ss304 made: sheet {\n  body = folded_tray(300, 200, h: 45, t: 1.5, r: 1.5)\n  out = cut hole(d: 10) on body.bottom at {x: 100, y: 50} through 3\n  hang = cut hole(d: 5) on body.back.side(+y) at {x: 0, z: 25} through 5\n  left = cut hole(d: 5) on body.left.side(-x) at {y: 0, z: 25} through 5\n}\ncheck makeable(tray)\ncheck width(tray) == 300\ncheck depth(tray) == 200\ncheck height(tray) == 45\ncheck single_solid(tray)\n");
+    assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?}", m.checks.iter().map(|c| &c.detail).collect::<Vec<_>>());
+    assert!(m.checks[0].detail.contains("4 bends"), "{}", m.checks[0].detail);
+    let at = |f: &str| m.parts[0].features.iter().find(|x| x.name == f).unwrap().summary.clone();
+    assert!(at("hang").contains("body.back.side(+y)"), "{}", at("hang"));
+    // Sizes no sheet folds to are refused where the tray is, not inside the shape.
+    let bad = ploceus_eval::evaluate("part tray material ss304 {\n  body = folded_tray(20, 10, h: 3)\n}\n");
+    let d = bad.diags.iter().find(|d| d.code == "E0562").expect("refused");
+    assert!(d.message.contains("`folded_tray` cannot be made with these sizes"), "{}", d.message);
+    assert_eq!(bad.errors(), 1);
+    // A wall that is not there says which are.
+    let none = ploceus_eval::evaluate("part tray material ss304 {\n  body = folded_tray(100, 80, h: 30)\n  h = cut hole(d: 5) on body.back.side(nose) through 5\n}\n");
+    let d = none.diags.iter().find(|d| d.code == "E0311").expect("refused");
+    assert!(d.fix.as_deref().unwrap_or("").contains("`.side(+y)`"), "{:?}", d.fix);
+}
+
+/// A design's own component of the same name is the one used.
+#[test]
+fn a_component_of_the_design_goes_before_a_shape_of_that_name() {
+    let m = build("component folded_tray(w) {\n  b = box(w, w, h: 2)\n}\npart p material PLA {\n  body = folded_tray(30)\n}\ncheck height(p) == 2\n");
+    assert_eq!(m.checks[0].pass, Some(true));
+}
+
+/// What has square corners goes all the way into a routed opening, and the bit gets into every
+/// corner of it: a plain box cannot be cut, this can.
+#[test]
+fn a_routed_opening_takes_a_square_tab() {
+    let m = build("part panel material plywood made: cut {\n  body = box(200, 120, h: 18)\n  mouth = cut routed_box(80.2, 18.2, h: 20, bit: 6) at {x: 0, y: 0, z: -1}\n}\npart tab material plywood made: cut {\n  body = box(80, 18, h: 60) at {x: 0, y: 0, z: -20}\n}\ncheck gap(tab, panel) >= 0.09\ncheck makeable(panel)\n");
+    assert!(m.checks.iter().all(|c| c.pass == Some(true)), "{:?}", m.checks.iter().map(|c| &c.detail).collect::<Vec<_>>());
+}
+
+/// Every point as far from its neighbours as asked, all of them inside, none missing.
+#[test]
+fn hexgrid_is_a_honeycomb() {
+    let points = |of: &str| {
+        let m = build(&format!("part p material PLA {{\n  body = box(200, 200, h: 4)\n  h = cut hole(d: 4) on body.top at {of} through\n}}\n"));
+        let s = m.parts[0].features[1].summary.clone();
+        s.rsplit_once(" x").map_or(1, |x| x.1.trim().parse::<usize>().unwrap())
+    };
+    // Six round one, then twelve round those.
+    assert_eq!(points("hexgrid(10, d: 21)"), 7);
+    assert_eq!(points("hexgrid(10, d: 41)"), 19);
+    // Rows 8.66 apart: five of them in 40, of 5, 4, 5, 4, 5.
+    assert_eq!(points("hexgrid(10, w: 41, h: 40)"), 23);
+    let bad = ploceus_eval::evaluate("part p material PLA {\n  body = box(200, 200, h: 4)\n  h = cut hole(d: 4) on body.top at hexgrid(10) through\n}\n");
+    assert!(bad.diags.iter().any(|d| d.code == "E0320" && d.message.contains("`d:` for a circle")), "{:?}", bad.diags);
+}
+
+/// Copies longer than they are far apart run into each other: said so, not "in the air".
+#[test]
+fn copies_that_run_into_each_other_are_not_in_the_air() {
+    let m = ploceus_eval::evaluate("part p material PLA {\n  body = box(200, 60, h: 4)\n  v = cut slot(20, 3) on body.top at row(5, 15) through\n}\n");
+    let d = m.diags.iter().find(|d| d.code == "W0514").expect("told");
+    assert!(d.message.contains("run into each other"), "{}", d.message);
+}

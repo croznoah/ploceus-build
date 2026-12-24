@@ -1,0 +1,93 @@
+design bike_rack "Welded rear rack, 10 x 1.5 mm steel tube, 20 kg, four M5 eyelets"
+
+// Origin: middle of the bike, on the line through the two lower eyelets. +y is backward, +z up.
+param od = 10 in 8..12                      // tube
+param bore = 7 in 5..8
+param tab_t = 5 in 4..6                     // laser-cut lugs
+param low_span = 145 in 125..175 @user      // over the outer faces of the lower eyelets
+param up_rise = 360 in 340..375 @user       // upper eyelets above the lower ones
+param up_fwd = 170 in 140..200 @user        // upper eyelets in front of the lower ones
+param up_span = 100 in 80..130 @user        // over the outer faces of the upper eyelets
+param deck_z = 395 in 390..420              // middle of the deck tubes
+param deck_back = 205 in 180..260
+param tyre_r = 361 in 330..365 @user        // 700 x 50
+param bend_r = 30 in 25..40                 // to the middle of the tube
+
+let lx = low_span/2 + tab_t/2               // plane of the legs and rails
+let ux = up_span/2 + tab_t/2
+let bar_y = [-35, 25, 90, 148]
+let leg_low = [[-17, 24], [1, 24], [20, 24]]   // y, z where the front, middle and back leg start
+let leg_top = [-50, 60, 168]                    // y where they meet the rail
+let sides = [-1, 1]
+let leg_j = [1, 2, 3, 1, 2, 3]              // front, middle, back; left side then right
+let leg_x = [-1, -1, -1, 1, 1, 1]
+let lean = [for j in 1..3: (leg_top[j] - leg_low[j][1])/(deck_z - leg_low[j][2])]
+let leg_run(n, short, up: 0) = path([leg_x[n]*(lx - 0.1), leg_low[leg_j[n]][1] + up*lean[leg_j[n]], leg_low[leg_j[n]][2] + up], [leg_x[n]*(lx - 0.1), leg_top[leg_j[n]], deck_z - short])
+// crosstube just behind the seat stays, on the slanting stretch of the rail: takes the sideways sway
+let front_y = 65 - up_fwd
+let front_f = 17/50
+let front_x = ux + front_f*(lx - ux)
+let front_z = up_rise + 26 + front_f*(deck_z - up_rise - 26)
+// The rail is one bent tube, drawn as its stretches: front bend (s: side, up: end cap), straight, rear hoop
+let y1 = -60
+let y2 = deck_back - 45
+let front_run(s, up: 0) = path([s*lx, y1, deck_z], [s*lx, 98 - up_fwd, deck_z], [s*ux, 48 - up_fwd, up_rise + 26], [s*ux, 18 + up - up_fwd, up_rise + 10 + up*16/30], r: bend_r)
+let hoop_run = path([-lx, y2, deck_z], [-lx, deck_back, deck_z], [lx, deck_back, deck_z], [lx, y2, deck_z], r: bend_r)
+
+let low_lug(t) = polygon([-9, -9, r: 8.5], [9, -9, r: 8.5], [34, 36, r: 3], [-29, 36, r: 3], h: t)
+let up_lug(t) = polygon([-9, -4, r: 6], [2, -10, r: 6], [41, 11, r: 3], [32, 28, r: 3], [-4, 10, r: 6], h: t)
+
+part rack material s355 color "#30343a" {
+  // the bent rail runs from one seat stay round the back to the other
+  rail = cylinder(d: od, h: y2 - y1) at {x: -lx, y: y1, z: deck_z} along +y
+  hoop = add sweep(circle(d: od), along: hoop_run) at {x: 0, y: 0, z: 0}
+  rail_r = add cylinder(d: od, h: y2 - y1) at {x: lx, y: y1, z: deck_z} along +y
+  for i in 1..2: front[i] = add sweep(circle(d: od), along: front_run(sides[i])) at {x: 0, y: 0, z: 0}
+  for n in 1..6: leg[n] = add sweep(circle(d: od), along: leg_run(n, 0)) at {x: 0, y: 0, z: 0}
+  for k in 1..4: bar[k] = add cylinder(d: od, h: 2*lx) at {x: -lx, y: bar_y[k], z: deck_z - 0.1} along +x
+  front_bar = add cylinder(d: od, h: 2*front_x) at {x: -front_x, y: front_y, z: front_z - 0.1} along +x
+  // tube ends are welded shut; the bores stop at the wall of the tube they are welded to
+  hoop_in = cut sweep(circle(d: bore), along: hoop_run) at {x: 0, y: 0, z: 0}
+  for i in 1..2 {
+    rail_in[i] = cut cylinder(d: bore, h: y2 - y1) at {x: sides[i]*lx, y: y1, z: deck_z} along +y
+    front_in[i] = cut sweep(circle(d: bore), along: front_run(sides[i], up: 3)) at {x: 0, y: 0, z: 0}
+  }
+  for n in 1..6: leg_in[n] = cut sweep(circle(d: bore), along: leg_run(n, od/2 + 1.6, up: 2.5)) at {x: 0, y: 0, z: 0}
+  for k in 1..4: bar_in[k] = cut cylinder(d: bore, h: 2*lx - od - 1) at {x: od/2 + 0.5 - lx, y: bar_y[k], z: deck_z - 0.1} along +x
+  fbar_in = cut cylinder(d: bore, h: 2*front_x - od - 3) at {x: od/2 + 1.5 - front_x, y: front_y, z: front_z - 0.1} along +x
+  for i in 1..2 {
+    low_tab[i] = add low_lug(tab_t) at {x: sides[i]*lx - tab_t/2, y: 0, z: 0} along +x
+    up_tab[i]  = add up_lug(tab_t) at {x: sides[i]*ux - tab_t/2, y: -up_fwd, z: up_rise} along +x
+  }
+  eye_l = cut hole(M5 clearance) on low_tab[1].bottom at {y: 0, z: 0} through tab_t
+  eye_r = cut hole(M5 clearance) on low_tab[2].top at {y: 0, z: 0} through tab_t
+  eye_ul = cut hole(M5 clearance) on up_tab[1].bottom at {y: -up_fwd, z: up_rise} through tab_t
+  eye_ur = cut hole(M5 clearance) on up_tab[2].top at {y: -up_fwd, z: up_rise} through tab_t
+}
+
+// the bike, as assumed: threaded eyelets and the tyre
+for i in 1..2 {
+  part dropout[i] reference {
+    boss = cylinder(d: 14, h: 8) at {x: sides[i]*(low_span/2 - 4) - 4, y: 0, z: 0} along +x
+    thread = cut hole(M5 tap) on boss.top at {y: 0, z: 0} through
+  }
+  part stay[i] reference {
+    boss = cylinder(d: 12, h: 10) at {x: sides[i]*(up_span/2 - 5) - 5, y: -up_fwd, z: up_rise} along +x
+    thread = cut hole(M5 tap) on boss.top at {y: -up_fwd, z: up_rise} through
+  }
+}
+part tyre reference { ring = tube(od: 2*tyre_r, id: 2*tyre_r - 90, h: 50) at {x: -25, y: 0, z: 0} along +x }
+
+hardware M5x12 button x1 at rack.eye_l "stainless A2-70, washer, medium threadlocker"
+hardware M5x12 button x1 at rack.eye_r "as the first"
+hardware M5x12 button x1 at rack.eye_ul
+hardware M5x12 button x1 at rack.eye_ur
+
+// Strength: thin tube on this scale is too fine for the built-in solver, so it was worked out apart, as a
+// 3D beam frame (10 x 1.5 tube, held at the four eyelets). Highest stress next to a weld, per 1 g of 20 kg:
+// on the deck 8 MPa, two 10 kg bags 8 MPa, all on one side 16 MPa, all at the back end 24 MPa.
+// Welds on cobbles: 0 to 2 g swings 17 MPa; Eurocode 3 class 36 / 1.35 lasts without limit below 19.6 MPa.
+// A change of od, bore, leg_top or bar_y needs that worked out again.
+check single_solid(rack)
+check gap(rack, tyre) >= 20
+check mass(rack) <= 1.6 kg

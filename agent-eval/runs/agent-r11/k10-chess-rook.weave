@@ -1,0 +1,31 @@
+design rook "Chess rook, 60 mm high, with a spiral staircase visible through its windows"
+
+param height = 60 in 56..70          // overall height
+param base_d = 34 in 32..44          // foot diameter
+param bore_r = 9.5 in 9.2..10        // stairwell radius
+param newel_d = 4 in 3.5..7            // central column
+param win_w = 6.4 in 4..6.4          // window width
+param win_h = 14 in 10..15           // window height to the point of the arch
+let floor_z = 4
+let deck_z = height - 8              // the stairs come out on this deck
+let rise = (deck_z - floor_z) / 40   // 40 steps
+let turn = 18                        // degrees per step: two full turns
+let rb = base_d / 2
+let sill = floor_z + 7*rise + 0.15    // sills keep step with the treads, so no slivers
+let tier = 14*rise
+let sr = bore_r + 1.3                // steps bite into the wall
+let window = polygon([-win_w/2, 0], [win_w/2, 0], [win_w/2, win_h - win_w*0.65], [0, win_h], [-win_w/2, win_h - win_w*0.65])
+
+part rook material PLA color "#e9dfc8" print: auto {
+  newel = cylinder(d: newel_d, h: deck_z - 1) at {x: 0, y: 0, z: 1}
+  for i in 0..39: tread[i] = add polygon([0, 0], [sr*cos(i*turn + 4), sr*sin(i*turn + 4)], [sr*cos(i*turn + 26), sr*sin(i*turn + 26)], h: rise + 0.9) at {x: 0, y: 0, z: floor_z + i*rise - 0.9}
+  tower = add revolve(polygon([0, 0], [rb, 0, r: 0.6], [rb, 4, r: 1], [rb - 2, 5.5], [rb - 2, 7.5, r: 0.8], [13, 10.5], [12, height - 17], [15.5, height - 13, r: 0.6], [15.5, height], [12.6, height], [12.6, deck_z], [bore_r, deck_z], [bore_r, floor_z], [0, floor_z])) at {x: 0, y: 0, z: 0}
+  // the windows stop at the stairwell, so the steps stay whole behind them
+  low   = cut window(h: 10) at {x: 0, y: -8.6, z: sill} along -y repeat 6 around z
+  high  = cut window(h: 10) at {x: 0, y: -8.6, z: sill + tier} along -y repeat 6 around z
+  gaps  = cut box(4.6, 10, h: 20) at {x: 0, y: 15, z: height - 5} repeat 6 around z
+}
+check single_solid(rook)
+check height(rook) == 60
+check min_wall(rook) >= 1
+accept W0751 rook "each step overhangs the one below by at most 3 mm and is held by the column and, between windows, by the wall; prints without support with good cooling"

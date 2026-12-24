@@ -1,0 +1,31 @@
+design sink_plug "Soft tapered plug for a 45 mm sink drain, with a pull loop"
+
+param drain_d = 45 in 30..60      // measured inside diameter of the drain
+param taper_h = 16 in 10..25      // height of the tapered seat
+param squeeze = 1.5 in 0.5..3     // how much wider than the drain the top is
+param lead = 3 in 1..5            // how much narrower than the drain the bottom is
+param rim_d = 56 in 40..75        // lip that lies over the drain edge
+param rim_t = 3 in 2..5
+param loop_w = 6 in 4..10         // thickness of the loop band
+
+let r_low = (drain_d - lead) / 2
+let r_top = (drain_d + squeeze) / 2
+let z_top = taper_h + rim_t
+
+// The drain in the sink, for the fit only
+part drain reference {
+  sink = cylinder(d: 90, h: taper_h) at {x: 0, y: 0, z: 0}
+  bore = cut hole(d: drain_d) on sink.top at {x: 0, y: 0} through
+}
+
+part plug material TPU soft color "#2f6f8f" {
+  body = revolve(polygon([0, 0], [r_low - 1.5, 0], [r_low, 1.5], [r_top, taper_h], [rim_d / 2, taper_h], [rim_d / 2, z_top - 1], [rim_d / 2 - 1, z_top], [0, z_top]))
+  // Finger loop: one round band, both feet sunk in the plug
+  loop = add sweep(ellipse(10, loop_w), along: path([-15, 0, z_top - 2], [-15, 0, z_top + 16], [0, 0, z_top + 33], [15, 0, z_top + 16], [15, 0, z_top - 2], r: 9)) at {x: 0, y: 0, z: 0}
+}
+
+fixed plug.body.side(+x)
+load 30 N on plug.loop toward +z
+check single_solid(plug)
+check min_wall(plug) >= 2.5
+check safety_factor(plug) >= 2

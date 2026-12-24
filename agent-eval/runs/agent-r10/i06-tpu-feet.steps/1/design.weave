@@ -1,0 +1,52 @@
+design tpu_foot "Vibration foot for a 2020 extrusion printer frame: print 4"
+
+param printer_mass = 12 kg in 4..25 @user
+param foot_w = 30 in 24..40        // across the extrusion
+param foot_l = 30 in 20..50        // along the extrusion
+param foot_h = 20 in 16..30        // table to frame
+param spring_t = 2.1 in 1.6..6     // side walls: thicker = stiffer
+param plate_t = 4 in 3..6        // top and bottom
+param stop_gap = 3.5 in 2.5..6     // travel until the inner stop touches
+param neck_w = 5.8 in 5..6.4       // slot mouth is 6.0 to 6.2
+param barb_w = 7.4 in 6.4..8.5     // catches behind the slot lips
+param slit_w = 2.0 in 1.4..2.6     // lets the two legs close
+param lip_t = 2.1 in 1.8..2.6      // slot lip thickness, with play
+
+let hw = foot_w / 2
+let iw = hw - spring_t
+let zt = foot_h
+let r_out = 7
+let weight = printer_mass * 9.81 m/s2 / 4   // on each foot
+let stop_h = foot_h - 2*plate_t - stop_gap
+
+part frame reference {
+  bar = box(20, 60, h: 20) at {x: 0, y: 0, z: zt}
+  mouth = cut box(6.13, 60, h: 1.8) at {x: 0, y: 0, z: zt}
+  channel = cut box(11, 60, h: 4.3) at {x: 0, y: 0, z: zt + 1.8}
+}
+
+part foot material TPU print: -y color "#2b2f36" {
+  body = polygon([-hw, 0, r: r_out], [hw, 0, r: r_out], [hw, zt, r: r_out], [-hw, zt, r: r_out], h: foot_l) at {x: 0, y: foot_l/2, z: 0} along -y
+  window = cut polygon([-iw, plate_t, r: 4.5], [iw, plate_t, r: 4.5], [iw, zt - plate_t, r: 4.5], [-iw, zt - plate_t, r: 4.5], h: foot_l) at {x: 0, y: foot_l/2, z: 0} along -y
+  stop = add polygon([-6, plate_t - 0.5], [6, plate_t - 0.5], [5, plate_t + stop_h, r: 1], [-5, plate_t + stop_h, r: 1], h: foot_l) at {x: 0, y: foot_l/2, z: 0} along -y
+  plug = add polygon([-neck_w/2, zt - 0.5], [neck_w/2, zt - 0.5], [neck_w/2, zt + lip_t], [barb_w/2, zt + lip_t + 0.7], [barb_w/2, zt + lip_t + 1.2], [neck_w/2 - 0.7, zt + 5.6], [0.7 - neck_w/2, zt + 5.6], [-barb_w/2, zt + lip_t + 1.2], [-barb_w/2, zt + lip_t + 0.7], [-neck_w/2, zt + lip_t], h: foot_l) at {x: 0, y: foot_l/2, z: 0} along -y
+  slit = cut box(slit_w, foot_l, h: 8) at {x: 0, y: 0, z: zt - 1.2}
+  bed_edge = chamfer edges(body.top, [body, plug]) 0.4
+}
+
+// held against the flat underside of the frame, the table pushed up into it
+fixed foot.body.side(+z)
+loadcase one_mm { load 1 mm on foot.body.side(-z) toward +z }
+loadcase two_mm { load 2 mm on foot.body.side(-z) toward +z }
+// the frame shaken sideways across the foot, and a leg pressed in through the slot mouth
+loadcase shake { load 3 N on foot.body.side(-z) toward +x }
+loadcase push_in { load 0.65 mm on foot.plug.side(4) toward -x }
+check flex(foot, case: shake, fine: true) <= 0.5 mm
+check flex_force(foot, case: push_in, fine: true) <= 30 N
+check flex_strain(foot, case: push_in, fine: true) <= 0.2
+check flex_force(foot, case: one_mm, fine: true) <= weight
+check flex_force(foot, case: two_mm, fine: true) >= weight
+check flex_strain(foot, case: two_mm, fine: true) <= 0.15
+check single_solid(foot)
+check min_wall(foot) >= 1.6
+check printable(foot)

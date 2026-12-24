@@ -1,0 +1,74 @@
+checks
+  pass  single_solid(octopus)  [C0101]
+  pass  water_held(octopus) <= 1 ml  (water_held(octopus) is 0 mm³ (0 ml))  [C0211]
+  pass  tip_angle(octopus, with: …) >= 15 deg  (tip_angle(octopus, with: …) is 46.6 deg)  [C0210]
+  pass  fits_bed(octopus, bed: size(220, 220, 250))  [C0102]
+  skip  safety_factor(octopus, ignore: …) >= 2  (a load or support of case razor_side is on a feature that `ignore:` leaves out (`arm_r`, `foot1`, `foot2`, `foot3`, `foot4`, `foot5`, `foot6`, `tip_r`, `tip1`, `tip2`, `tip3`, `tip4`, `tip5`, `tip6`): keep that one)  [C0303]
+  look  looks("front: round head with two big black eyes and a smile, an arm winding up on each side; top: six arms curling flat on the counter and one coil round each handle")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `octopus` front fills 57% of its hull, 1.51 wide per tall, 3 notches (top 32% of the hull, 89% deep; left 6% of the hull, 20% deep; right … [more: --detail N0112]
+note[N0112] outline: `eye1` front fills 98% of its hull, 1.07 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.88 wide per tall, no notches, … [more: --detail N0112]
+note[N0112] outline: `eye2` front fills 98% of its hull, 1.07 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.88 wide per tall, no notches, … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `octopus.skirt` within x -68.9..67.9, y -57..57; `octopus.arm_b` within x -64..-29.9, y -12.4..4.5; `octopus.arm_r` … [more: --detail N0102]
+note[N0202] bill of materials: make octopus (297.7 g PETG, 234.4 cm³), eye1 (1 g PETG, 0.8 cm³), eye2 (1 g PETG, 0.8 cm³); not made here (reference) toothbrush, razor
+note[N0111] sharp outside edges running into the rounds on `octopus`: 6 (6 curved within [x -18.6..18.6, y -42.9..42.9, z 0.6..3.3])
+note[N0110] gaps between parts: `octopus` touches `eye1` over x -16.8..-5.8, y -29..-24.3, z 41.5..53.5; `octopus` touches `eye2` over x 5.8..16.8, y … [more: --detail N0110]
+note[N0610] print: `octopus` (2524.8 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `octopus` lies on its -z side as modelled: 143.6 x 119.5 x 94.4 mm, 2598.8 mm² on the bed; needs support under 31 faces (2524.8 mm²): … [more: --detail N0604]
+note[N0604] print: `eye1` lies on its ball.bottom side (`print: ball.bottom`): 12 x 12 x 7.6 mm, 111.9 mm² on the bed; needs no support
+note[N0604] print: `eye2` lies on its ball.bottom side (`print: ball.bottom`): 12 x 12 x 7.6 mm, 111.9 mm² on the bed; needs no support
+note[N0602] material: `octopus` PETG 297.7 g solid, about 297.7 g printed, 97.45 m of filament; `eye1` PETG 1 g solid, about 1 g printed, 0.32 m of filament; … [more: --detail N0602]
+note[N0600] structural: `octopus` case main: not a clean beam, plate or pressure vessel (`octopus.skirt.side` faces several ways: a beam needs a flat end), so … [more: --detail N0600]
+note[N0600] structural: `octopus` case razor_side: not a clean beam, plate or pressure vessel (`octopus.skirt.side` faces several ways: a beam needs a flat … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 10 N toward -y
+    force 10 N over octopus.arm_b.side (403.4 mm², 1 face) toward -y on `octopus`
+    fixed octopus.skirt.side on `octopus` (1,878.9 mm², 1 face, facing +z tilted 1° toward -y)
+  case razor_side: 1 load, 1 support; the loads add up to 10 N toward -y
+    force 10 N over octopus.arm_r.side (395.2 mm², 1 face) toward -y on `octopus`
+    fixed octopus.skirt.side on `octopus` (1,878.9 mm², 1 face, facing +z tilted 1° toward -y)
+
+problems
+error[E0598] octopus.leg_r1: `octopus` is not a valid solid after `leg_r1` (faces pass through each other): faces arm_r.side and leg_r1.side(1) pass through each other near (56.68, -2.54, 8.82) (by 0.06 mm)
+  --> design.weave:69:3
+   |  leg_r1 = add stroke([0, 0], [0.990*(razor_d/2 + slack + 3), -0.139*(razor_d/2 + slack + 3)], w: 4, h: rest_z, round: true) at {x: xr, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `leg_r1` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0750] octopus: `octopus` lying on its -z side has 5 islands that start in mid-air and fail without support: `blush.face` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x -22.1, y -23.3, z 35.7]; `blush.face` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 22.5, y -22.9, z 35.7]; `smile.round(8)` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 0, y -32.1, z 38.5]
+  --> design.weave:39:6
+   = fix: join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall
+warning[W0751] octopus: `octopus` lying on its -z side needs support under 2450.9 mm²: `arm_b.side` overhangs at 86 deg from upright (50 prints), 594.7 mm² at [x -70.1..-29.3, y -18.5..16.9, z 0..89.3]; `arm_r.side` overhangs at 85 deg from upright (50 prints), 526.1 mm² at [x 29..68.7, y -17.9..15.9, z 0..89.3]; `foot3.side` overhangs at 83 deg from upright (50 prints), 194.6 mm² at [x 20.2..49.1, y -42..-18.7, z 0..1.5]
+  --> design.weave:39:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] octopus: `octopus` lying on its -z side has round holes lying level that are too big to bridge: `socks.side[2]` a d12.4 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x 6.6..16.7, y -31.1..-24.7, z 51.2..53.9]; `socks.side[1]` a d12.4 hole lying level: its top arc sags past 10 mm, 34.4 mm² at [x -17.2..-7.1, y -31.4..-24.9, z 51.4..53.9]
+  --> design.weave:39:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:127:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 18498 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 4 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0598] octopus.leg_r1; fix: the shape runs through itself there: make `leg_r1` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path m…; all of them, with fixes, under `problems` above
+== brush_d=28 razor_d=12
+built in 7213 ms, 5 parts, 2 errors, 1 warning; 4 checks pass, 1 not run; 1 look to judge in the picture
+part octopus (PETG): 152.59 x 119.506 x 95.733 mm (x -84.287..68.303, y -59.753..59.753, z -0.019..95.714), 238,009 mm³, 157 faces
+  pass  single_solid(octopus)  [C0101]
+  pass  water_held(octopus) <= 1 ml  (water_held(octopus) is 0 mm³ (0 ml))  [C0211]
+  pass  tip_angle(octopus, with: …) >= 15 deg  (tip_angle(octopus, with: …) is 42 deg)  [C0210]
+  pass  fits_bed(octopus, bed: size(220, 220, 250))  [C0102]
+  skip  safety_factor(octopus, ignore: …) >= 2  (`octopus` does not build without `arm_r`, `foot1`, `foot2`, `foot3`, `foot4`, `foot5`, `foot6`, `tip_r`, `tip1`, `tip2`, `tip3`, `tip4`, `tip5`, `tip6`: could not rebuild face arm_b.side: edges cross without a shared vertex near (-44.525, -24.433, 93.
+error[E0598] octopus.leg_r1: `octopus` is not a valid solid after `leg_r1` (faces pass through each other): faces arm_r.side and leg_r1.side(1) pass through each other near (54.89, -2.5, 9.1) (by 0.05 mm)
+error[E0520] octopus.tip_b: could not rebuild face arm_b.side: edges cross without a shared vertex near (-44.525, -24.433, 93.698)
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+== brush_d=11 razor_d=20
+built in 13585 ms, 5 parts, 1 error, 4 warnings; 4 checks pass, 1 not run; 1 look to judge in the picture
+part octopus (PETG): 143.597 x 119.506 x 94.59 mm (x -67.306..76.291, y -59.753..59.753, z -0.013..94.576), 234,445 mm³, 160 faces
+  pass  single_solid(octopus)  [C0101]
+  pass  water_held(octopus) <= 1 ml  (water_held(octopus) is 0 mm³ (0 ml))  [C0211]
+  pass  tip_angle(octopus, with: …) >= 15 deg  (tip_angle(octopus, with: …) is 45.4 deg)  [C0210]
+  pass  fits_bed(octopus, bed: size(220, 220, 250))  [C0102]
+  skip  safety_factor(octopus, ignore: …) >= 2  (a load or support of case razor_side is on a feature that `ignore:` leaves out (`arm_r`, `foot1`, `foot2`, `foot3`, `foot4`, `foot5`, `foot6`, `tip_r`, `tip1`, `tip2`, `tip3`, `tip4`, `tip5`, `tip6`): keep that one)  [C0303]
+error[E0598] octopus.leg_b1: `octopus` is not a valid solid after `leg_b1` (faces pass through each other): faces arm_b.side and leg_b1.side(3) pass through each other near (-54.13, -2.46, 9.1) (by 0.05 mm)
+warning[W0750] octopus: `octopus` lying on its -z side has 5 islands that start in mid-air and fail without support: `blush.face` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x -22.1, y -23.3, z 35.7]; `blush.face` starts in mid-air: nothing under it and no wall to grow fr
+warning[W0751] octopus: `octopus` lying on its -z side needs support under 2391 mm²: `arm_r.side` overhangs at 86 deg from upright (50 prints), 839.8 mm² at [x 29..74.4, y -20.3..19.1, z 0..89.4]; `arm_b.side` overhangs at 85 deg from upright (50 prints), 221.2 mm² at [x -62..-29.3, y -15.8..6.2, z 
+warning[W0753] octopus: `octopus` lying on its -z side has round holes lying level that are too big to bridge: `socks.side[2]` a d12.4 hole lying level: its top arc sags past 10 mm, 34.5 mm² at [x 6.6..16.7, y -31.1..-24.7, z 51.2..53.9]; `socks.side[1]` a d12.4 hole lying level: its top arc sags pa
+warning[W0553] this look has not been judged: nothing says what the pictures show against it

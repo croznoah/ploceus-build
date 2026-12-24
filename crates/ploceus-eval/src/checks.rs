@@ -2014,7 +2014,7 @@ pub(crate) fn water_held(b: &Body) -> Pools {
 
 /// Pools on a body meshed as [`water_held`] and [`use_notes`] both do.
 fn pools_key(body: crate::reads::Key, on_counter: bool) -> crate::reads::Key {
-    Fp::new("pools 2").key(body).int(on_counter as usize).end()
+    Fp::new("pools 3").key(body).int(on_counter as usize).end()
 }
 
 /// A priority flood spends much of its time running across a flat floor. Keep the
@@ -2123,7 +2123,8 @@ pub(crate) fn water_held_mesh(m: &Mesh, on_counter: bool) -> Pools {
     // A column whose crossings do not pair up (a ray through an edge) keeps only its lowest
     // and highest surface, as if solid between.
     const SKY: f64 = f64::INFINITY;
-    let under = if on_counter { floor } else { f64::NEG_INFINITY };
+    let through: Vec<bool> = hits.iter().map(|h| h.is_empty()).collect();
+    let under = if on_counter && !ploceus_sim::water::is_a_ring(&through, nx) { floor } else { f64::NEG_INFINITY };
     // Store all the air intervals together, with both directions of the index.
     // The flood now goes from a node to its cell without searching the column offsets.
     let mut start = Vec::with_capacity(nx * ny + 1);

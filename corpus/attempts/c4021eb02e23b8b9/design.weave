@@ -1,0 +1,168 @@
+design sand_timer_flipper "Crank-driven sand timer flipper: one crank turn = one 180 degree flip, hard stop plus click"
+
+// ---- the timer ----
+param timer_d = 45 in 35..60
+param timer_h = 110 in 80..130
+param fit = 0.3 in 0.1..0.8              // play round the timer, per side
+// ---- gears ----
+param m = 1.5 in 1..2
+param crank_n = 20
+param wheel_n = 40
+param arm_l = 32 in 25..38
+// ---- click ----
+param arm_t = 3 in 2..4                  // detent leaf thickness: stiffer click when thicker
+param click = 1.6 in 1..2.2              // how far the nose drops into its notch
+param bias = 1.5 in 0..3                 // notches sit this many degrees past the stops, so the spring presses onto them
+
+let az = timer_h/2 + 35                  // flip axis height
+let cd = m*(crank_n + wheel_n)/2         // gear centre distance
+let cy = -0.8*cd                         // crank axis, 3-4-5 triangle from the flip axis
+let cz = az - 0.6*cd
+let hz = timer_h/2 + fit                 // half the timer room
+let rin = timer_d/2 + 0.5                // rails, inner face
+let rout = rin + 8
+let boss = rout + 5
+let px = boss + 0.5                      // right post, inner face
+let pt = 12
+let lx = px + pt + 0.3                   // cam layer
+let gx = lx + 7.5                        // gear layer
+let ax = gx + 11                         // crank arm
+let rd = 17                              // cam disc radius
+let lug = 8                              // stop lug width
+let pl = 10                              // left post thickness
+
+// 45 degree flat-topped roof over a level bore, so the post prints without support
+let roof(r, h: 5) = polygon([-0.707*r, 0.707*r], [-0.414*r, r], [0.414*r, r], [0.707*r, 0.707*r], [0, 0], h: h)
+
+part timer reference {
+  glass = cylinder(d: timer_d, h: timer_h) at {x: 0, y: 0, z: az - timer_h/2}
+}
+
+part base material PETG color "#3b4a54" {
+  plate = rounded_box(130, 112, h: 8, r: 12) at {x: 9, y: 0, z: 0}
+  right = add polygon([-50, 4], [46, 4], [46, az - 8, r: 10], [18, az + 18, r: 14], [-18, az + 18, r: 14], [-54, az - 20, r: 12], [-54, 4], h: pt) at {x: px, y: 0, z: 0} along +x
+  left  = add polygon([-32, 4], [32, 4], [17, az + 17, r: 14], [-17, az + 17, r: 14], h: pl) at {x: -px - pl, y: 0, z: 0} along +x
+  // both stop faces lie in one plane, so the travel is 180 degrees whatever the lug measures
+  stop_b = add polygon([px + pt - 1, az - lug/2], [px + pt + 7, az - lug/2], [px + pt + 7, az - lug/2 - 3], [px + pt - 1, az - lug/2 - 11], h: 8) at {x: 0, y: 27, z: 0} along -y
+  stop_f = add polygon([px + pt - 1, az - lug/2], [px + pt + 7, az - lug/2], [px + pt + 7, az - lug/2 - 3], [px + pt - 1, az - lug/2 - 11], h: 8) at {x: 0, y: -19, z: 0} along -y
+  bore_r = cut hole(d: 14.4, depth: pt + 2) at {x: px - 1, y: 0, z: az} along +x
+  bore_l = cut hole(d: 14.4, depth: pl + 2) at {x: -px - pl - 1, y: 0, z: az} along +x
+  bore_c = cut hole(d: 12.4, depth: pt + 2) at {x: px - 1, y: cy, z: cz} along +x
+  keep_c = cut cylinder(d: 20, h: 5) at {x: px - 1, y: cy, z: cz} along +x
+  click_s = cut hole(d: 2.5, depth: 10) at [{x: px + pt, y: 37, z: az - 16}, {x: px + pt, y: 37, z: az - 27}] along -x
+  roof_r = cut roof(7.2, h: pt + 2) at {x: px - 1, y: 0, z: az} along +x
+  roof_l = cut roof(7.2, h: pl + 2) at {x: -px - pl - 1, y: 0, z: az} along +x
+  roof_c = cut roof(6.2, h: pt + 2) at {x: px - 1, y: cy, z: cz} along +x
+  roof_k = cut roof(10, h: 5) at {x: px - 1, y: cy, z: cz} along +x
+  foot = chamfer plate.top.edges 1
+}
+
+part frame material PETG color "#d9a441" {
+  cup   = cylinder(d: timer_d + 7, h: 8) at {x: 0, y: 0, z: az - hz - 4}
+  webs  = add box(2*rout, 20, h: 8) at {x: 0, y: 0, z: az - hz - 4}
+  rail  = add box(8, 20, h: 2*hz - 4) at [{x: rin + 4, y: 0, z: az - hz}, {x: -rin - 4, y: 0, z: az - hz}]
+  bossr = add polygon([rout - 1, az - 14], [boss, az - 8], [boss, az + 8], [rout - 1, az + 14], h: 20) at {x: 0, y: 10, z: 0} along -y
+  bossl = add polygon([-rout + 1, az - 14], [-boss, az - 8], [-boss, az + 8], [-rout + 1, az + 14], h: 20) at {x: 0, y: 10, z: 0} along -y
+  room  = cut cylinder(d: timer_d + 2*fit, h: 2*hz + 10) at {x: 0, y: 0, z: az - hz}
+  key   = cut box(x: 6, y: 11.2, z: 8.2) at {x: rout + 3, y: 0, z: az - 4.1}
+  spig  = cut hole(d: 9.2, depth: 5) at {x: -boss, y: 0, z: az} along +x
+  tap_r = cut hole(M4 tap, depth: 13) at {x: boss, y: 0, z: az} along -x
+  tap_l = cut hole(M4 tap, depth: 13) at {x: -boss, y: 0, z: az} along +x
+  cap_t = cut hole(M3 tap, depth: 14) at [{x: rin + 3.7, y: 0, z: az + hz - 4}, {x: -rin - 3.7, y: 0, z: az + hz - 4}] along -z
+}
+
+part cap material PETG color "#d9a441" print: flipped {
+  disc = cylinder(d: timer_d + 7, h: 8) at {x: 0, y: 0, z: az + hz - 4}
+  ears = add box(2*rout + 2, 20, h: 8) at {x: 0, y: 0, z: az + hz - 4}
+  room = cut cylinder(d: timer_d + 2*fit, h: 5) at {x: 0, y: 0, z: az + hz - 5}
+  screws = cut hole(M3 countersunk) on ears.top at [{x: rin + 3.7, y: 0}, {x: -rin - 3.7, y: 0}] through
+  soft = chamfer disc.top.edges 0.8
+}
+
+part wheel material PETG print: +x color "#c8553d" {
+  g    = gear(teeth: wheel_n, module: m, h: 10, backlash: 0.2) at {x: gx, y: 0, z: az} along +x
+  cam  = add cylinder(d: 2*rd, h: gx - lx + 1) at {x: lx, y: 0, z: az} along +x
+  lug_ = add box(x: gx - lx + 1, y: 14, z: lug) at {x: (gx + lx + 1)/2, y: 19, z: az - lug/2}
+  journal = add cylinder(d: 14, h: lx - boss + 1) at {x: boss, y: 0, z: az} along +x
+  key  = add box(x: 5.6, y: 11, z: 8) at {x: boss - 1.8, y: 0, z: az - 4}
+  notch_a = cut polygon([0, 0], [-6, -6], [6, -6], h: 6.9) at {x: lx - 0.1, y: (rd - click - 0.4)*sin(bias), z: az - (rd - click - 0.4)*cos(bias)} along +x
+  notch_b = cut polygon([0, 0], [6, 6], [-6, 6], h: 6.9) at {x: lx - 0.1, y: (rd - click - 0.4)*sin(bias), z: az + (rd - click - 0.4)*cos(bias)} along +x
+  thru = cut hole(d: 4.5, depth: 50) at {x: gx + 11, y: 0, z: az} along -x
+  head = cut cylinder(d: 8, h: 6) at {x: boss + 25, y: 0, z: az} along +x
+}
+
+part crank material PETG print: +x color "#3b8ea5" {
+  arm  = stroke([cy, cz], [cy, cz - arm_l], w: 18, h: 8, round: true) at {x: ax, y: 0, z: 0} along +x
+  hub  = add cylinder(d: 34, h: 8) at {x: ax, y: cy, z: cz} along +x
+  g    = add gear(teeth: crank_n, module: m, h: ax - gx) at {x: gx, y: cy, z: cz} along +x
+  collar = add cylinder(d: 18, h: gx - lx) at {x: lx, y: cy, z: cz} along +x
+  journal = add cylinder(d: 12, h: lx - px - 3.7) at {x: px + 3.7, y: cy, z: cz} along +x
+  tap  = cut hole(M4 tap, depth: 16) at {x: px + 3.7, y: cy, z: cz} along +x
+  grip = cut hole(M4 tap) at {x: ax + 8, y: cy, z: cz - arm_l} along -x through
+}
+
+part keeper material PETG print: +x color "#3b8ea5" {          // holds the crank in the post, from inside
+  disc = cylinder(d: 18, h: 3.4) at {x: px + 0.3, y: cy, z: cz} along +x
+  hole = cut hole(M4 countersunk) on disc.bottom through
+}
+
+part knob material PETG print: +x color "#d9a441" {
+  body = cylinder(d: 18, h: 31) at {x: ax + 8.4, y: cy, z: cz - arm_l} along +x
+  bore = cut hole(d: 4.5, depth: 40) at {x: ax + 40, y: cy, z: cz - arm_l} along -x
+  head = cut cylinder(d: 8, h: 10) at {x: ax + 34.6, y: cy, z: cz - arm_l} along +x
+  soft = fillet body.top.edges 3
+}
+
+part pivot material PETG print: -x color "#c8553d" {
+  flange = cylinder(d: 20, h: 7.5) at {x: -px - pl - 0.3, y: 0, z: az} along -x
+  journal = add cylinder(d: 14, h: pl + 0.8) at {x: -px - pl - 0.3, y: 0, z: az} along +x
+  spigot = add cylinder(d: 9, h: 4.6) at {x: -boss, y: 0, z: az} along +x
+  thru = cut hole(d: 4.5, depth: 40) at {x: -px - pl - 10, y: 0, z: az} along +x
+  head = cut cylinder(d: 8, h: 10) at {x: -boss - 14, y: 0, z: az} along -x
+}
+
+part clip soft material PETG print: -x color "#e8e2d0" {
+  mount = box(x: 6.5, y: 13, z: 21) at {x: px + pt + 3.25, y: 37.5, z: az - 32}
+  leaf  = add box(x: 6, y: 36, z: arm_t) at {x: px + pt + 3.5, y: 14, z: az - rd - click - arm_t}
+  nose  = add polygon([-3.2, -rd - click - 0.5], [0, -rd + click - 0.4, r: 1], [3.2, -rd - click - 0.5], h: 6) at {x: px + pt + 0.5, y: 0, z: az} along +x
+  screws = cut hole(M3 clearance) on mount.side(+x) at [{y: 37, z: az - 16}, {y: 37, z: az - 27}] through
+}
+
+assembly {
+  crank  hinge -x at {y: cy, z: cz} range [0, 360] "one full crank turn flips the timer"
+  wheel  hinge +x at {y: 0, z: az} gear crank
+  frame  with wheel
+  cap    with frame
+  timer  with frame
+  pivot  with frame
+  keeper with crank
+  knob   with crank
+}
+hardware M4x35 socket x1 at wheel.head "wheel to frame"
+hardware M4x25 socket x1 at pivot.head "pivot to frame"
+hardware M4x35 socket x1 at knob.head "knob axle"
+hardware M4x16 countersunk x1 at keeper.hole "keeps the crank in"
+hardware M3x12 countersunk x2 at cap.screws "timer cap"
+hardware M3x12 button x2 at clip.screws "click spring"
+
+check meshes(crank.g, wheel.g)
+for p in [base, frame, cap, wheel, crank, knob, pivot, clip]: check single_solid(p)
+check min_wall(wheel) >= 1.2
+check min_wall(frame) >= 1.6
+check min_wall(clip) >= 1.6
+check assembly_order()
+
+// a hard 30 N push on the knob arrives at the stop as about 83 N
+fixed base.plate.bottom
+load 85 N on base.stop_b.side(+z)
+check safety_factor(base) >= 3
+fixed wheel.key
+load 85 N on wheel.lug_.bottom toward +z
+check safety_factor(wheel) >= 3
+fixed crank.journal
+load 30 N on crank.grip toward +y
+check safety_factor(crank) >= 3
+fixed clip.mount.side(-x)
+load 1.6 mm on clip.nose toward -z
+check flex_strain(clip) <= 0.015
+check flex_force(clip) <= 8 N

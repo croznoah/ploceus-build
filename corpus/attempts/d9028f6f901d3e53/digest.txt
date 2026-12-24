@@ -1,0 +1,56 @@
+== 3.3
+built in 1432 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED
+  bit_r  fillet                                            FAILED (see problems)
+  FAIL  makeable(trivet)  (`trivet`, machined: 132 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(1)[1]` and `mid.side(3)[1]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+error[E0520] trivet.bit_r: could not rebuild face bit_r.end: edges cross without a shared vertex near (47.04, -21.685, 3.3)
+   = kernel: subtract in fillet, build-subfaces (crossing-edges): bit_r.end (plane); pieces 5; at (47.04, -21.685, 3.3)
+end: 1 error, 0 warnings; 2 of 5 checks FAILED; first error[E0520] trivet.bit_r; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again …; a
+== 3.35
+built in 1457 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED
+  bit_r  fillet                                            FAILED (see problems)
+  FAIL  makeable(trivet)  (`trivet`, machined: 132 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(1)[1]` and `mid.side(3)[1]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+error[E0520] trivet.bit_r: could not rebuild face bit_r.end: edges cross without a shared vertex near (47.04, -21.685, 3.35)
+   = kernel: subtract in fillet, build-subfaces (crossing-edges): bit_r.end (plane); pieces 5; at (47.04, -21.685, 3.35)
+end: 1 error, 0 warnings; 2 of 5 checks FAILED; first error[E0520] trivet.bit_r; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again …; a
+== 3.4
+built in 1119 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED
+  bit_r  fillet                                            FAILED (see problems)
+  FAIL  makeable(trivet)  (`trivet`, machined: 132 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(1)[1]` and `mid.side(3)[1]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+error[E0520] trivet.bit_r: could not rebuild face bit_r.end: edges cross without a shared vertex near (47.04, -21.685, 3.4)
+   = kernel: subtract in fillet, build-subfaces (crossing-edges): bit_r.end (plane); pieces 5; at (47.04, -21.685, 3.4)
+end: 1 error, 0 warnings; 2 of 5 checks FAILED; first error[E0520] trivet.bit_r; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again …; a
+== 3.45
+built in 811 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED
+  bit_r  fillet                                            FAILED (see problems)
+  FAIL  makeable(trivet)  (`trivet`, machined: 132 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(1)[1]` and `mid.side(3)[1]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+error[E0520] trivet.bit_r: could not rebuild face bit_r.start: edges cross without a shared vertex near (71.986, -15.819, 3.45)
+   = kernel: subtract in fillet, build-subfaces (crossing-edges): bit_r.start (plane); pieces 5; at (71.986, -15.819, 3.45)
+end: 1 error, 0 warnings; 2 of 5 checks FAILED; first error[E0520] trivet.bit_r; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again …; a
+== 3.55
+built in 987 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED
+  bit_r  fillet                                            FAILED (see problems)
+  FAIL  makeable(trivet)  (`trivet`, machined: 132 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(1)[1]` and `mid.side(3)[1]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+error[E0520] trivet.bit_r: could not rebuild face bit_r.start: edges cross without a shared vertex near (13.302, 18.039, 3.55)
+   = kernel: subtract in fillet, build-subfaces (crossing-edges): bit_r.start (plane); pieces 5; at (13.302, 18.039, 3.55)
+end: 1 error, 0 warnings; 2 of 5 checks FAILED; first error[E0520] trivet.bit_r; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again …; a
+== 3.6
+built in 814 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED
+  bit_r  fillet                                            FAILED (see problems)
+  FAIL  makeable(trivet)  (`trivet`, machined: 132 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(1)[1]` and `mid.side(3)[1]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+error[E0520] trivet.bit_r: could not rebuild face bit_r.end: edges cross without a shared vertex near (47.04, -21.685, 3.6)
+   = kernel: subtract in fillet, build-subfaces (crossing-edges): bit_r.end (plane); pieces 5; at (47.04, -21.685, 3.6)
+end: 1 error, 0 warnings; 2 of 5 checks FAILED; first error[E0520] trivet.bit_r; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again …; a
+== 3.75
+built in 790 ms, 1 part, 1 error, 0 warnings; 2 of 5 checks FAILED
+  bit_r  fillet                                            FAILED (see problems)
+  FAIL  makeable(trivet)  (`trivet`, machined: 132 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(1)[1]` and `mid.side(3)[1]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+error[E0520] trivet.bit_r: could not rebuild face bit_r.end: edges cross without a shared vertex near (47.04, -21.685, 3.75)
+   = kernel: subtract in fillet, build-subfaces (crossing-edges): bit_r.end (plane); pieces 5; at (47.04, -21.685, 3.75)
+end: 1 error, 0 warnings; 2 of 5 checks FAILED; first error[E0520] trivet.bit_r; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again …; a

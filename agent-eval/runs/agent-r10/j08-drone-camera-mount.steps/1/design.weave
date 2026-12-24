@@ -1,0 +1,126 @@
+design drone_camera_mount "Vibration-isolating action camera mount: rigid cradle hung on four soft TPU loops"
+
+// camera, as given: width x depth x height
+param cam_w = 71 in 50..90
+param cam_d = 34 in 20..50
+param cam_h = 50 in 35..70
+param fit = 0.3 in 0.2..0.8        // room round the camera, each side
+param wall = 2.4 in 2..4
+param lip_t = 2 in 1.6..4          // front lip the camera is pulled against
+param deck_t = 3.2 in 3..5
+param plate_t = 3.2 in 3..5
+// TPU loops: loop_t sets how soft the mount is
+param loop_d = 22 in 18..30
+param loop_t = 1.6 in 1.2..3
+param loop_w = 9 in 8.5..12
+param pad_t = 3.4 in 3..5          // the lock nut sits 1 mm deep in it
+param iso_x = 26 in 20..30
+param iso_y = 11.5 in 9..14
+// holes to the drone: slots, fits hole spacings 96..112 along x
+param drone_x = 52 in 50..60
+param drone_y = 15 in 8..20
+
+let front = -cam_d/2 - lip_t
+let back = cam_d/2 - 2
+let out_w = cam_w + 2*fit + 2*wall
+let cam_z = wall + fit
+let deck_z = cam_z + cam_h + fit
+let loop_z = deck_z + deck_t
+let plate_z = loop_z + loop_d
+let mid_y = (front + back)/2
+let strap_x = out_w/2 + 2.8         // middle of the strap's legs
+let strap_z = 14
+// loops 1 and 4 face front, 2 and 3 face sideways: a loop is soft in its own plane and stiffer across it,
+// so two each way make the mount about equally soft in x and y
+let isos = [[-iso_x, -iso_y], [iso_x, -iso_y], [-iso_x, iso_y], [iso_x, iso_y]]
+
+part camera reference {
+  body = box(cam_w, cam_d, h: cam_h) at {x: 0, y: 0, z: cam_z}
+}
+
+part top_plate material PETG print: flipped {
+  base = rounded_box(2*drone_x + 18, 2*drone_y + 14, h: plate_t, r: 7) at {x: 0, y: 0, z: plate_z}
+  drone = cut slot(11.4, 3.4) on base.bottom at [for sx in [-1, 1], sy in [-1, 1]: {x: sx*drone_x, y: sy*drone_y}] through
+  screws = cut hole(M3 countersunk) on base.top at [for p in isos: {x: p[1], y: p[2]}] through
+  tie = cut hole(d: 5) on base.top at [{x: 0, y: -7}, {x: 0, y: 7}] through
+  tie_way = cut box(3.6, 14, h: 1.6) at {x: 0, y: 0, z: plate_z + plate_t - 1.6}
+  light = cut rounded_box(11, 26, h: 20, r: 4) at [{x: -11, y: 0, z: plate_z - 5}, {x: 11, y: 0, z: plate_z - 5}]
+  soft = chamfer base.bottom.edges 0.6
+}
+
+for k in 0..1 {
+  part loop[3*k + 1] material TPU print: -y {
+    ring = cylinder(d: loop_d, h: loop_w) at {x: isos[3*k + 1][1], y: isos[3*k + 1][2] + loop_w/2, z: loop_z + loop_d/2} along -y
+    bore = cut cylinder(d: loop_d - 2*loop_t, h: loop_w + 2) at {x: isos[3*k + 1][1], y: isos[3*k + 1][2] + loop_w/2 + 1, z: loop_z + loop_d/2} along -y
+    foot = add box(9, loop_w, h: pad_t) at {x: isos[3*k + 1][1], y: isos[3*k + 1][2], z: loop_z}
+    head = add box(9, loop_w, h: pad_t) at {x: isos[3*k + 1][1], y: isos[3*k + 1][2], z: loop_z + loop_d - pad_t}
+    hole_top = cut hole(M3 clearance) on head.top at {x: isos[3*k + 1][1], y: isos[3*k + 1][2]} through pad_t
+    hole_foot = cut hole(M3 clearance) on foot.bottom at {x: isos[3*k + 1][1], y: isos[3*k + 1][2]} through pad_t
+    nut_top = cut hex(M3 lock nut, h: 1) at {x: isos[3*k + 1][1], y: isos[3*k + 1][2], z: loop_z + loop_d - pad_t}
+    nut_foot = cut hex(M3 lock nut, h: 1) at {x: isos[3*k + 1][1], y: isos[3*k + 1][2], z: loop_z + pad_t - 1}
+  }
+  part loop[k + 2] material TPU print: -x {
+    ring = cylinder(d: loop_d, h: loop_w) at {x: isos[k + 2][1] + loop_w/2, y: isos[k + 2][2], z: loop_z + loop_d/2} along -x
+    bore = cut cylinder(d: loop_d - 2*loop_t, h: loop_w + 2) at {x: isos[k + 2][1] + loop_w/2 + 1, y: isos[k + 2][2], z: loop_z + loop_d/2} along -x
+    foot = add box(loop_w, 9, h: pad_t) at {x: isos[k + 2][1], y: isos[k + 2][2], z: loop_z}
+    head = add box(loop_w, 9, h: pad_t) at {x: isos[k + 2][1], y: isos[k + 2][2], z: loop_z + loop_d - pad_t}
+    hole_top = cut hole(M3 clearance) on head.top at {x: isos[k + 2][1], y: isos[k + 2][2]} through pad_t
+    hole_foot = cut hole(M3 clearance) on foot.bottom at {x: isos[k + 2][1], y: isos[k + 2][2]} through pad_t
+    nut_top = cut hex(M3 lock nut, h: 1) at {x: isos[k + 2][1], y: isos[k + 2][2], z: loop_z + loop_d - pad_t}
+    nut_foot = cut hex(M3 lock nut, h: 1) at {x: isos[k + 2][1], y: isos[k + 2][2], z: loop_z + pad_t - 1}
+  }
+}
+
+part cradle material PETG print: -y {
+  frame = box(out_w, back - front, h: loop_z) at {x: 0, y: mid_y, z: 0}
+  deck = add box(out_w, cam_d/2 - front, h: deck_t) at {x: 0, y: (cam_d/2 + front)/2, z: deck_z}
+  ears = add box(out_w + 13, 5, h: 24) at {x: 0, y: front + 2.5, z: 2}
+  room = cut box(cam_w + 2*fit, cam_d + 10, h: cam_h + 2*fit) at {x: 0, y: 5, z: wall}
+  view_low = cut box(cam_w - 5, 20, h: 40) at {x: 0, y: front, z: wall + 3}
+  view = cut box(cam_w + 2*fit, 20, h: deck_z - 28) at {x: 0, y: front, z: 28}
+  // strap ends drop into these pockets from the front, their necks through the open notch
+  neck = cut box(8, 20, h: 9) at [{x: -strap_x - 2.6, y: front, z: strap_z - 4.5}, {x: strap_x + 2.6, y: front, z: strap_z - 4.5}]
+  pocket_t = cut box(3, 5.8, h: 14.8) at [{x: -strap_x, y: front, z: strap_z - 7.4}, {x: strap_x, y: front, z: strap_z - 7.4}]
+  screws = cut hole(M3 countersunk) on room.side(-z) at [for p in isos: {x: p[1], y: p[2]}] through deck_t
+  tie = cut cylinder(d: 5, h: 10) at [{x: 0, y: -7, z: deck_z - 1}, {x: 0, y: 7, z: deck_z - 1}]
+  tie_way = cut box(3.6, 14, h: 1.7) at {x: 0, y: 0, z: deck_z}
+  door = cut box(200, 18, h: 14) at {x: 0, y: -1, z: 33}
+  vent = cut box(14, 20, h: 10) at [{x: -12, y: -1, z: -3}, {x: 12, y: -1, z: -3}]
+  // screwdriver ways up through the floor to the four loop screws; the rear two are open notches
+  driver_front = cut cylinder(d: 7.5, h: 10) at [{x: -iso_x, y: -iso_y, z: -3}, {x: iso_x, y: -iso_y, z: -3}]
+  driver_back = cut box(7.5, 12, h: 10) at [{x: -iso_x, y: iso_y + 2.2, z: -3}, {x: iso_x, y: iso_y + 2.2, z: -3}]
+}
+
+part strap material TPU soft print: -z {
+  band = stroke([-strap_x, front + 0.4], [-strap_x, cam_d/2 + 0.2], [strap_x, cam_d/2 + 0.2], [strap_x, front + 0.4], w: 2.4, r: 5, h: 14) at {x: 0, y: 0, z: strap_z - 7}
+  // narrow necks: the ends stay as T-heads
+  neck_low = cut box(4, 4, h: 3) at [{x: -strap_x, y: front + 4.8, z: strap_z - 7}, {x: strap_x, y: front + 4.8, z: strap_z - 7}]
+  neck_high = cut box(4, 4, h: 3) at [{x: -strap_x, y: front + 4.8, z: strap_z + 4}, {x: strap_x, y: front + 4.8, z: strap_z + 4}]
+  foot = chamfer band.bottom.edges 0.4
+}
+
+for i in 1..4 {
+  hardware M3x10 countersunk x1 at cradle.screws[i] nut: loop[i].nut_foot "from inside the cradle"
+  hardware M3x10 countersunk x1 at top_plate.screws[i] nut: loop[i].nut_top "from above"
+}
+check single_solid(top_plate, cradle, strap)
+check single_solid(loop[1])
+check min_wall(cradle, top_plate) >= 1.4
+check min_wall(loop[1]) >= 1.5
+check fits_bed(top_plate, bed: size(220, 220, 250))
+
+// Strength: 10 g knock on camera plus cradle (0.19 kg); the strap's pull on the cradle's ears
+fixed top_plate.drone
+fixed cradle.screws
+fixed loop[1].head.top
+load 20 N on top_plate.screws toward -z
+load 15 N on cradle.room.side(+z)
+load 20 N on cradle.pocket_t toward +y
+loadcase hover { load 47 g on loop[1].foot.bottom toward -z }
+loadcase knock { load 4.7 N on loop[1].foot.bottom toward -z }
+check safety_factor(top_plate) >= 3
+check safety_factor(cradle) >= 3
+check flex_strain(loop[1], case: knock) <= 0.15
+// must ring far below the motors: under 90 Hz / 1.41 = 64 Hz to isolate at all
+check natural_frequency(loop[1], case: hover) <= 45 Hz
+check gap(top_plate, cradle) >= 20

@@ -42,7 +42,7 @@ part plate material al6061 {
   trap = cut hex(M5 nut) on body.top at {x: 30, y: 0}
   inlet = cut cutout(IEC inlet) on body.top at {x: 30, y: -25} through   // the panel opening it needs
 }
-part motor reference { m = std.stepper_motor("ST4118L1804") at {x: 0, y: 0, z: 40} }
+part motor reference { m = std.stepper_motor("ST4118L1804") at {x: 0, y: 0, z: 36} }
 hardware 608 bearing x1 at plate.seat                              // to buy, and checked against its hole
 hardware 6x3 magnet x1 at plate.mag
 hardware M5 nut x1 at plate.trap

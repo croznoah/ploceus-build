@@ -1,0 +1,92 @@
+design motor_mount "NEMA 17 mount for 2020 extrusion with an 8 mm screw belt tensioner"
+
+// x = along extrusion and belt, belt pulls the motor toward +x. Extrusion centred on y=0, z=0.
+param travel = 8 in 4..12          // belt take-up
+param t = 6 in 5..8                // top plates
+param lip = 3 in 2.4..4            // guide lip between extrusion and motor
+param motor_l = 48.5 in 20..60     // motor body length
+let top = 10                       // top face of the 2020
+let slide_gap = 0.2
+let lip_y = top + slide_gap
+let my = lip_y + lip + 0.65 + 21.15   // motor axis
+let jy = 18                        // tension screw axis
+let jz = 1
+let ear_x0 = -42
+let ear_t = 10
+let blk_x1 = ear_x0 - travel       // block face: the mount stops here at full take-up
+let blk_t = 12
+let blk_l = 22
+let ear_y1 = 25
+let drop = 18
+
+part rail reference {
+  body = std.v_slot("2020", length: 200) at {x: -75, y: 0, z: 0} along +x
+}
+part motor reference {
+  body = std.nema17(length: motor_l) at {x: 0, y: my, z: top} along -z
+}
+part pulley reference {            // GT2 20T, 16 mm long
+  body = cylinder(d: 16, h: 16) at {x: 0, y: my, z: top + t + 1.5}
+  bore = cut hole(d: 5) on body.top through
+}
+
+part mount material ASA print: flipped {
+  plate  = polygon([ear_x0, -10, r: 3], [28, -10, r: 3], [28, 14, r: 3], [22, 20, r: 3], [22, my + 22, r: 4], [-22, my + 22, r: 4], [-22, ear_y1, r: 4], [ear_x0, ear_y1, r: 3], h: t) at {x: 0, y: 0, z: top}
+  guide  = add box(28 - ear_x0, lip, h: drop) at {x: (28 + ear_x0)/2, y: lip_y + lip/2, z: top - drop}
+  ear    = add box(ear_t, ear_y1 - lip_y, h: drop) at {x: ear_x0 + ear_t/2, y: (ear_y1 + lip_y)/2, z: top - drop}
+  pilot  = cut hole(d: 22.6) on plate.top at {x: 0, y: my} through
+  m3_back  = cut hole(M3 clearance) on plate.top at [{x: -15.5, y: my - 15.5}, {x: -15.5, y: my + 15.5}] through
+  m3_front = cut hole(M3 clearance) on plate.top at [{x: 15.5, y: my - 15.5}, {x: 15.5, y: my + 15.5}] through
+  locks  = cut hole(M5 clearance) on plate.top at [{x: -30, y: 0}, {x: 18, y: 0}] through
+  jack   = cut hole(M4 clearance) on ear.side(-x) at {y: jy, z: jz} through ear_t
+  trap   = cut hex(M4 nut, depth: 5) on ear.side(+x) at {y: jy, z: jz}
+}
+
+part block material ASA print: flipped {
+  plate = box(blk_l, ear_y1 + 10, h: t) at {x: blk_x1 - blk_l/2, y: (ear_y1 - 10)/2, z: top}
+  ear   = add box(blk_t, ear_y1 - lip_y, h: drop) at {x: blk_x1 - blk_t/2, y: (ear_y1 + lip_y)/2, z: top - drop}
+  guide = add box(blk_l, lip, h: drop) at {x: blk_x1 - blk_l/2, y: lip_y + lip/2, z: top - drop}
+  lock  = cut hole(M5 clearance) on plate.top at {x: blk_x1 - blk_l/2, y: 0} through
+  jack  = cut hole(M4 clearance) on ear.side(-x) at {y: jy, z: jz} through blk_t
+}
+
+assembly {
+  mount slide -x range [0, travel] "turn the tension screw, then lock"
+  motor with mount
+  pulley with mount
+}
+
+hardware M5x12 socket x2 at mount.locks "the two locking screws"
+hardware M5 washer x2 at mount.locks
+hardware M5x12 socket x1 at block.lock "holds the tensioner block"
+hardware M5 washer x1 at block.lock
+hardware "M5 T-nut for 2020 slot 6" x3
+hardware M3x10 socket x4 "motor screws"
+hardware M4x30 socket x1 at block.jack nut: mount.trap "tension screw"
+hardware M4 washer x1 at block.jack
+
+// Belt 40 N at the pulley, 16 mm above the flange: sideways push plus a 0.64 N*m tilting couple
+ambient 35 degC
+heat 60 degC on motor.body
+fixed mount.locks
+rests mount.plate.bottom within y -10..10
+loadcase belt {
+  load 40 N on mount.pilot.side toward +x
+  load 21 N on mount.m3_back toward +z
+  load 21 N on mount.m3_front toward -z
+  load 0.4 kg on mount.plate.top within y 14..60
+}
+fixed block.lock
+rests block.guide.side(-y)
+loadcase tension { load 120 N on block.ear.side(-x) toward +x }   // 3x belt pull: a heavy hand on the key
+
+check single_solid(mount)
+check single_solid(block)
+check min_wall(mount) >= 2
+check safety_factor(mount, case: belt) >= 3
+check safety_factor(block, case: tension) >= 2
+check deflection(mount, case: belt) <= 0.3 mm
+check heat_safety(mount, case: belt) >= 2
+check creep(mount, for: 1 year, temp: 60 degC, case: belt) <= 0.5 mm
+check temperature(mount) <= 75 degC
+check fits_bed(mount, bed: size(220, 220, 250))

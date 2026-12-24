@@ -1,0 +1,85 @@
+bento_box: Bento box 180 x 120 x 55 with a lid that snaps on both long sides and a removable divider
+built in 14313 ms, 3 parts, 2 errors, 2 warnings; 1 of 8 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 box.cove, E0321 lid.hollow, W0520 lid, W0570 lid (each with its fix under `problems` at the end)
+
+part box (PETG): 180 x 120 x 52.6 mm (x -90..90, y -60..60, z 0..52.6), 135,206 mm³, 131 faces, keeps 979 ml of water standing after a rinse (50.2 mm deep)
+  cove    fillet                                            FAILED (see problems)
+  (7 more features built; --detail box lists them)
+
+part lid (PETG, printed): 180 x 120 x 22.878 mm (x -90..90, y -60..60, z 32.122..55), 113,577 mm³, 91 faces
+  hollow  tub(grow: -fit - 1.8, h: lip_h)                   FAILED (see problems)
+  (4 more features built; --detail lid lists them)
+
+part divider (PETG, printed): 2 x 114.4 x 49.7 mm (x -1..1, y -57.2..57.2, z 2.4..52.1), 11,316.9 mm³, 12 faces
+  panel  polygon 10 points h2 at … along +x     +11,316.9 mm³  [x -1..1, y -57.2..57.2, z 2.4..52.1]
+
+checks
+  skip  assembly_safety(lid) >= 2  (How the parts round of `lid` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0439]
+  pass  single_solid(box, lid, divider)  [C0101]
+  pass  min_wall(box, lid, divider) >= 1.5  (min_wall(box, lid, divider) is 1.6 mm in `lid` (thinnest of 3 parts; `box` 2 mm, `divider` 2 mm), between `hooks.front[1]` and `hooks.back[1]` near (-55, 58.9, 41.3))  [C0201]
+  pass  latched(lid.hooks, box)  (`lid.hooks` x4 latched on `box`: each holding face has `box` 0.15 mm behind it, toward the root, over 0.96 mm of its 1.2 mm catch; its 50 deg holding face lets it pull off)  [C0107]
+  pass  snap_strain(lid.hooks) <= 0.015  (snap_strain(lid.hooks) is 0.00889 (0.889% at the root of a 1.6 × 18 mm arm bent 1.2 mm; PETG allows 0.75% over and over across the layers; 11.4 N to bend it, 12.1 N to push it on, 26.4 N to pull it off; PETG printed on its +z side (`print: +z`)); the arm … [more: --detail all]
+  FAIL  gap(divider, lid) >= 0.3  (gap(divider, lid) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(divider, lid)`, and the play where they should not touch with `clearance(divider, lid) >= …`)  [C0202]
+  pass  volume(box.cavity) >= 800 ml  (volume(box.cavity) is 982198 mm³ (982.2 ml))  [C0203]
+  pass  fits_bed(box, lid, divider, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `lid` slide along +z, 0..70 mm: see W0570
+note[N0301] snaps: `lid` comes off `box` up past a catch 0.9 mm deep: something must bend that far each time it goes on and comes off (see Snap fits in … [more: --detail N0301]
+note[N0307] snap hooks: `lid.hooks` x4: arm 1.6 thick, 30 wide, 18 long out along -z, bending toward +y as it goes on; catch 1.2 mm toward -y, its holding face … [more: --detail N0307]
+note[N0202] bill of materials: make box (171.7 g PETG, 135.2 cm³), lid (144.2 g PETG, 113.6 cm³), divider (14.4 g PETG, 11.3 cm³)
+note[N0110] gaps between parts: `box` touches `lid` over x -90..90, y -60..60, z 52.6; `box` touches `divider` over x -1..1, y -53.7..53.7, z 2.4
+note[N0604] print: `box` lies on its -z side as modelled: 180 x 120 x 52.6 mm, 20755.6 mm² on the bed; needs no support
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 180 x 120 x 22.9 mm, 20869.6 mm² on the bed; needs no support
+note[N0604] print: `divider` lies on its -x side (`print: -x`): 114.4 x 49.7 x 2 mm, 5658.4 mm² on the bed; needs no support
+note[N0602] material: `box` PETG 171.7 g solid, about 171.7 g printed, 56.21 m of filament; `lid` PETG 144.2 g solid, about 144.2 g printed, 47.22 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `box`, `divider`; plate 2: `lid`); export writes one 3MF per plate
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(lid) >= 2`; each says which tier answered it
+note[N0702] water: `box` fills with up to 966.39 ml in 1 basin(s), 966.39 ml stays after draining: basin 1 on `box.cavity.floor`: 966.39 ml, 50.2 mm deep, … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 50 N toward -z
+    force 50 N over lid.plate.top (20,872 mm², 1 face) toward -z on `lid`
+    fixed box.base.bottom on `box` (20,758 mm², 1 face, facing -z)
+
+problems
+error[E0520] box.cove: a fillet of 2.5 mm does not fit on the edge between cavity.floor and cavity.round(2): the edge turns round a corner of radius 2 mm, tighter than the fillet
+  --> design.weave:39:3
+   |  cove   = fillet cavity.floor.edges 2.5       // no sharp corner for food to stick in
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 2 mm (round the corner more first, or use a smaller fillet)
+   = kernel: fillet, blend-size (too-tight): cavity.floor (plane), cavity.round(2) (cylinder), edge 68 (circle); size 2.5; radius 2; largest 2
+error[E0321] lid.hollow: `tub` cannot grow by -2.1 mm: a side or a round of it would vanish, or it has a spline side
+  --> design.weave:50:16
+   |  hollow = cut tub(grow: -fit - 1.8, h: lip_h) at {x: 0, y: 0, z: rim - lip_h}
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller `grow:`, larger rounds, or a second outline drawn at the size wanted
+warning[W0520] parts `lid` and `divider` overlap: 547 mm³ of both, within x -1..1, y -54.7..54.7, z 49.6..52.1
+  --> design.weave:55:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `lid.hollow` failing: fix that first, then look at this again
+warning[W0570] lid: `lid` runs into `divider` from 0 mm to 2.25 mm, free again after (547 mm³ at most): `lid.lip`, `lid.hooks` against `divider.panel` within [x -1..1, y -54.7..54.7, z 49.6..52.1]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch; also runs into `box` from 0.15 mm (free up to there) to 17.5 mm, free again after (168.16 mm³ at most): `lid.hooks` against `box.bays`, `box.base` within [x -65..-35, y 56.9..57.8, z 43.14..45.86]; `lid.hooks` against `box.bays`, `box.base` within [x 35..65, y 56.9..57.8, z 43.14..45.86]; `lid.hooks` against `box.bays`, `box.base` within [x -65..-35, y -57.8..-56.9, z 43.14..45.86] and 1 more (2 collisions over its range, each listed)
+  --> design.weave:62:3
+   = fix: if `divider` is fixed to `lid` (screwed to it, sitting in it) and moves with it, say so in the assembly: `divider with lid`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+   = may only come from `box.cove` failing: fix that first, then look at this again
+summarised: the full digest is 10257 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 1 of 8 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] box.cove; fix: the largest fillet that fits there is just under 2 mm (round the corner more first, or use a smaller fillet); all of them, with fixes, under `problems` above
+bento_box: Bento box 180 x 120 x 55 with a lid that snaps on both long sides and a removable divider
+built in 14214 ms, 3 parts, 2 errors, 2 warnings; 1 of 8 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  gap(divider, lid) >= 0.3  (gap(divider, lid) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(divider, lid)`, and the play where they should not touch with `clearance(divider, lid) >= …`)  [C0202]
+error[E0520] box.cove: a fillet of 2.5 mm does not fit on the edge between cavity.floor and cavity.round(2): the edge turns round a corner of radius 2 mm, tighter than the fillet
+  --> design.weave:39:3
+   |  cove   = fillet cavity.floor.edges 2.5       // no sharp corner for food to stick in
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 2 mm (round the corner more first, or use a smaller fillet)
+   = kernel: fillet, blend-size (too-tight): cavity.floor (plane), cavity.round(2) (cylinder), edge 68 (circle); size 2.5; radius 2; largest 2
+error[E0321] lid.hollow: `tub` cannot grow by -2.1 mm: a side or a round of it would vanish, or it has a spline side
+  --> design.weave:50:16
+   |  hollow = cut tub(grow: -fit - 1.8, h: lip_h) at {x: 0, y: 0, z: rim - lip_h}
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a smaller `grow:`, larger rounds, or a second outline drawn at the size wanted
+warning[W0520] parts `lid` and `divider` overlap: 547 mm³ of both, within x -1..1, y -54.7..54.7, z 49.6..52.1
+warning[W0570] lid: `lid` runs into `divider` from 0 mm to 2.25 mm, free again after (547 mm³ at most): `lid.lip`, `lid.hooks` against `divider.panel` within [x -1..1, y -54.7..54.7, z 49.6..52.1]; not a snap: they are in contact from the start of its range (0 mm), so there is no free side before a catch; also runs into `box` from 0.15 mm (free up to there) to 17.5 mm, free again after (168.16 mm³ at most): `lid.hooks` against `box.bays`, `box.base` within [x -65..-35, y 56.9..57.8, z 43.14..45.86]; `lid.hooks` against `box.bays`, `box.base` within [x 35..65, y 56.9..57.8, z 43.14..45.86]; `lid.hooks` against `box.bays`, `box.base` within [x -65..-35, y -57.8..-56.9, z 43.14..45.86] and 1 more (2 collisions over its range, each listed)
+wrote a.png (2 views, drawn on the CPU in 52 ms)
+wrote b.png (1 view, drawn on the CPU in 116 ms)
+wrote c.png (4 views, drawn on the CPU in 103 ms)

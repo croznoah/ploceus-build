@@ -64,6 +64,12 @@ impl Weld {
             Kind::Butt { checked } => format!("butt, right through{}, {} mm thick", if checked { " and checked" } else { "" }, trim((10.0 * self.thick.0).round() / 10.0)),
         }
     }
+    /// All of its bead is along one straight line, which it bends about.
+    pub fn one_line(&self) -> bool {
+        let Some((first, _)) = self.beads.first() else { return false };
+        let (a, d) = (vec(first.ends[0]), (vec(first.ends[1]) - vec(first.ends[0])).normalized());
+        matches!(self.kind, Kind::Fillet(_)) && self.beads.iter().flat_map(|b| b.0.ends).all(|e| d.cross(vec(e) - a).length() < 0.5)
+    }
     fn joins(&self, a: &str, b: &str) -> bool {
         (self.names.0 == a && self.names.1 == b) || (self.names.0 == b && self.names.1 == a)
     }
@@ -449,6 +455,10 @@ fn line(ev: &Ev, (a, b): (&Expr, &Expr), kind: &str, size: Option<&Expr>, checke
         warned(format!("a {} mm bead is too small for parts {} mm thick: they take its heat away before it melts in", mm(leg), mm(thinner)), format!("`fillet {} mm` or more", mm(least)));
     } else if leg > 1.2 * thinner + 0.01 {
         warned(format!("a {} mm bead is large for a part {} mm thick: it melts through or warps it, and adds nothing to its strength", mm(leg), mm(thinner)), format!("`fillet {} mm`", mm(thinner.max(1.0))));
+    }
+    let flush: f64 = edges(ba, bb).iter().filter(|e| e.flush && !e.bore).map(|e| (e.ends[1] - e.ends[0]).length()).sum();
+    if on.is_none() && flush > 0.5 && w.one_line() {
+        warned(format!("the two are flush for {} mm of where they touch, which leaves a corner on one side only: {} mm of bead in one line, which bends open about that line", mm(flush), mm(w.length)), "let the one it stands on go on past it by a few mm more than the bead, so that there is a corner on both sides, or weld it right through: `butt`".into());
     }
     if tight > 0.02 * (w.length + tight) {
         warned(format!("{} mm of its {} mm has no room for a {} mm bead", mm(tight), mm(w.length + tight), mm(leg)), "make the bead smaller, or leave room for it: the part it lies on has to go on for a leg's length past the corner, and the other to stand as high".into());

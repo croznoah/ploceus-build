@@ -1,0 +1,117 @@
+design robot_arm_joint "MG996R arm joint: the servo drives one side, a 624 ball bearing carries the other"
+
+// The arm turns about the y axis through x 0, z axis_z. y 0 is the face of the servo horn.
+param reach     = 150 in 60..200      // pivot to payload
+param axis_z    = 60 in 56..90        // pivot above the table
+param payload   = 0.3 in 0.05..0.5    // kg
+// Servo: measure yours, clones differ
+param servo_l   = 40.7 in 39..42
+param servo_w   = 20 in 19..21
+param shaft_off = 10.2 in 9..11       // shaft axis to the near end of the case
+param ear_top   = 29.1 in 27..31      // case bottom to the shaft side of the ears
+param horn_top  = 44.5 in 42..48      // case bottom to the outer face of the mounted horn
+param horn_pcd  = 14 in 12..16        // horn thread circle, 4x M3
+// Printed parts
+param wall_t    = 6 in 5..8
+param base_t    = 8 in 7..12
+param hub_t     = 13 in 13..13.5
+param beam_t    = 12 in 8..13
+
+let case_y  = -horn_top               // back of the servo case
+let wall_y  = case_y + ear_top        // outer face of the servo wall
+let mid_z   = axis_z + shaft_off - servo_l / 2
+let ear_pts = [for i in [-5, 5], j in [-24.75, 24.75]: {x: i, z: mid_z + j}]
+let brg_y   = hub_t + 1               // inner side of the bearing
+let cheek_y = hub_t + 1.5             // inner side of the bearing cheek
+let foot_y  = cheek_y + 17
+let horn_pts(px) = [for a in [45, 135, 225, 315]: {x: px + horn_pcd / 2 * cos(a), z: axis_z + horn_pcd / 2 * sin(a)}]
+
+part servo reference {
+  case  = box(x: servo_w, y: 36.6, z: servo_l) at {x: 0, y: case_y + 18.3, z: mid_z - servo_l / 2}
+  ears  = add box(x: servo_w, y: 2.5, z: 53.6) at {x: 0, y: wall_y - 1.25, z: mid_z - 26.8}
+  shaft = add cylinder(d: 5.9, h: 6.1) at {x: 0, y: case_y + 36.6, z: axis_z} along +y
+  holes = cut cylinder(d: 4.4, h: 4) at [for p in ear_pts: {x: p.x, y: wall_y - 3, z: p.z}] along +y
+}
+
+part horn reference {                 // bought: aluminium disc horn, 25 teeth, 20 mm, 4x M3
+  disc = cylinder(d: 20, h: 3) at {x: 0, y: -3, z: axis_z} along +y
+  bore = cut cylinder(d: 6, h: 1.8) at {x: 0, y: -3, z: axis_z} along +y
+  mid  = cut cylinder(d: 3.2, h: 4) at {x: 0, y: -3.5, z: axis_z} along +y
+  taps = cut hole(M3 tap) on disc.top at horn_pts(0) through
+}
+
+part bearing reference {
+  body = std.ball_bearing("624") at {x: 0, y: brg_y, z: axis_z} along +y
+}
+
+part base material PETG print: -y {
+  plate  = polygon([-48, wall_y], [48, wall_y], [48, wall_y + 70, r: 5], [-48, wall_y + 70, r: 5], h: base_t)
+  wall   = add box(x: 46, y: wall_t, z: mid_z + 31 - base_t) at {x: 0, y: wall_y + wall_t / 2, z: base_t}
+  ribs   = add polygon([wall_y + wall_t, base_t], [wall_y + wall_t + 22, base_t], [wall_y + wall_t, base_t + 30], h: 5) at [{x: -23, y: 0, z: 0}, {x: 18, y: 0, z: 0}] along +x
+  window = cut box(x: servo_w + 0.6, y: wall_t + 2, z: servo_l + 0.6) at {x: 0, y: wall_y + wall_t / 2, z: mid_z - servo_l / 2 - 0.3}
+  ears   = cut hole(M4 clearance) on wall.side(-y) at ear_pts through wall
+  mounts = cut hole(M5 clearance) on plate.top at [{x: -40, y: wall_y + 9}, {x: 40, y: wall_y + 9}, {x: -40, y: wall_y + 61}, {x: 40, y: wall_y + 61}] through
+  feet   = cut hole(M4 clearance) on plate.top at [{x: -14, y: foot_y}, {x: 14, y: foot_y}] through
+  traps  = cut hex(M4 nut, depth: 5) on plate.bottom at [{x: -14, y: foot_y}, {x: 14, y: foot_y}]
+  lead   = chamfer edges(wall.side(-y), window) 0.5
+}
+
+part cheek material PETG print: -y {
+  plate  = polygon([-24, base_t], [24, base_t], [15, axis_z + 15, r: 13], [-15, axis_z + 15, r: 13], h: 8.5) at {x: 0, y: cheek_y, z: 0} along +y
+  foot   = add box(x: 48, y: 26, z: 8) at {x: 0, y: cheek_y + 13, z: base_t}
+  ribs   = add polygon([cheek_y + 8, base_t + 8], [cheek_y + 26, base_t + 8], [cheek_y + 8, base_t + 32], h: 5) at {x: -2.5, y: 0, z: 0} along +x
+  seat   = cut cylinder(d: 13.3, h: 5.5) at {x: 0, y: cheek_y, z: axis_z} along +y
+  access = cut cylinder(d: 10, h: 12) at {x: 0, y: cheek_y, z: axis_z} along +y
+  slots  = cut rounded_box(4.5, 8, h: 10, r: 2.2) on foot.top at [{x: -14, y: foot_y}, {x: 14, y: foot_y}] through
+  lead   = chamfer edges(plate.bottom, seat) 0.5
+  lip    = chamfer edges(seat.floor, access) 1.5
+}
+
+part arm material PETG print: -y {
+  hub    = cylinder(d: 30, h: hub_t) at {x: 0, y: 0, z: axis_z} along +y
+  beam   = add polygon([0, axis_z - 14], [reach, axis_z - 11], [reach, axis_z + 11], [0, axis_z + 14], h: beam_t) at {x: 0, y: 0, z: 0} along +y
+  tip    = add cylinder(d: 26, h: beam_t) at {x: reach, y: 0, z: axis_z} along +y
+  boss   = add cylinder(d: 6.6, h: 1) on hub.top
+  axle   = cut hole(d: 4.2) on boss.top through
+  trap   = cut hex(M4 nut, depth: 7.4) on hub.bottom
+  screws = cut hole(d: 3.3) on hub.top at horn_pts(0) through
+  heads  = cut hole(d: 6.2, depth: hub_t - 9) on hub.top at horn_pts(0)
+  tool   = cut hole(M3 clearance) on tip.top at horn_pts(reach) through
+  centre = cut hole(d: 8) on tip.top through
+  window = cut polygon([24, axis_z - 7, r: 3], [reach - 22, axis_z - 5, r: 3], [reach - 22, axis_z + 5, r: 3], [24, axis_z + 7, r: 3], h: beam_t + 2) at {x: 0, y: -1, z: 0} along +y
+}
+
+assembly {
+  arm  hinge -y at {x: 0, z: axis_z} range [0, 180] "turn the arm"
+  horn with arm
+}
+
+hardware M4x12 socket x4 at base.ears "servo screws"
+hardware M4 nut x4 at base.ears "on the inside of the servo wall"
+hardware M3x12 socket x4 at arm.screws "arm to horn"
+hardware M4x16 socket x1 at bearing.body.bore nut: arm.trap "bearing axle"
+hardware M4x16 socket x2 at cheek.slots nut: base.traps "cheek screws"
+
+fixed base.mounts
+fixed arm.screws
+rests arm.trap
+load payload * 30 N on arm.tip.side toward -z    // 3x for starting, stopping and knocks
+fixed cheek.slots
+load 50 N on cheek.seat toward -z
+loadcase knock {
+  load 10 N on arm.tip.top toward -y             // bumped sideways
+  load 30 N on base.wall.top toward +y
+}
+check safety_factor(arm) >= 2
+check safety_factor(cheek) >= 2
+check safety_factor(base) >= 2
+check deflection(arm, case: main) <= 1 mm
+check single_solid(base, cheek, arm)
+check min_wall(base, cheek, arm) >= 1.2
+check gap(arm, base) >= 2
+check gap(arm, cheek) >= 0.4
+check fits_bed(base, cheek, arm, bed: size(220, 220, 250))
+check looks("front: upright plate with the servo in a window, long tapered arm with a round end; side: U-shaped yoke, arm between the servo wall and the bearing cheek", seen: "front: upright plate with a tall window holding the servo, arm tapering to a round end with five holes; side: servo wall and cheek standing on one plate, the hub between them")
+accept W0521 base.ears "servo screws clamp ear and wall with a plain nut on the inner face"
+accept W0584 base.ears "plain nuts: a hex pocket would break into the servo window"
+accept W0755 base "the servo ears lie flat on this face; the window edge the case passes is chamfered"

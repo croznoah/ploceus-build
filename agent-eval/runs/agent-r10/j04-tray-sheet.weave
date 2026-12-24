@@ -1,0 +1,35 @@
+design drip_tray "Folded stainless drip tray, 300 x 200 x 25 outside, corners welded after folding"
+
+param length = 300 in 150..600     // outside
+param width = 200 in 100..400      // outside
+param height = 25 in 15..60        // outside, floor underside to rim
+param t = 1.5 in 1..2              // sheet
+param r_in = 1.5 in 1..3           // inside bend radius
+param weld_gap = 0.1 in 0..0.5     // each wall stops this short of the other wall's inside face
+param drain_d = 10 in 5..20
+param drain_in = 15 in 12..40      // drain centre from both outside faces
+
+let lx = length - 2*(t + r_in)     // flat floor between the bends
+let ly = width - 2*(t + r_in)
+let xm = length/2 - t/2            // middle of the sheet in the walls
+let ym = width/2 - t/2
+let ex = length - 2*t - 2*weld_gap // long walls, end to end
+let ey = width - 2*t - 2*weld_gap  // short walls, end to end
+let zb = t + r_in                  // top of the bends
+
+part tray material ss304 made: sheet {
+  ends  = stroke([-xm, height], [-xm, t/2], [xm, t/2], [xm, height], w: t, r: r_in + t/2, h: ly) at {x: 0, y: ly/2, z: 0} along -y
+  sides = add stroke([-ym, height], [-ym, t/2], [ym, t/2], [ym, height], w: t, r: r_in + t/2, h: lx) at {x: -lx/2, y: 0, z: 0} along +x
+  // above the bends the walls run on until their inside edges nearly touch: a corner to weld
+  long_walls  = add box(ex, t, h: height - zb) at [{x: 0, y: -ym, z: zb}, {x: 0, y: ym, z: zb}]
+  short_walls = add box(t, ey, h: height - zb) at [{x: -xm, y: 0, z: zb}, {x: xm, y: 0, z: zb}]
+  drain = cut hole(d: drain_d) at {x: length/2 - drain_in, y: -width/2 + drain_in, z: -1} through
+}
+
+check single_solid(tray)
+check makeable(tray)
+check width(tray) == length
+check depth(tray) == width
+check height(tray) == height
+check flat_length(tray) <= 345 mm
+accept W0526 tray.short_walls "open corner on purpose: 0.14 mm between the walls' inside edges, closed by the weld"

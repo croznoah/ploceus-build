@@ -1,0 +1,52 @@
+design bearing_block "608 block. M5 thread 11 deep, edges broken 0.2, back as stock"
+
+param shaft_h  = 20 in 17..40       // plate to shaft centre
+param block_w  = 50 in 46..80
+param block_d  = 16 in 12..30
+param wall_top = 9 in 5..15         // metal over the bearing
+param screw_x  = 17 in 16..30       // each screw from the middle
+param plate_t  = 6 in 3..8          // your plate; M5x16 leaves 10 mm in the thread at 6
+let brg_od = 22
+let brg_w  = 7
+let relief = 19                     // shoulder touches the outer ring only
+let pts = [{x: -screw_x, y: 0}, {x: screw_x, y: 0}]
+
+part block material al6082 made: machined {
+  body   = box(block_w, block_d, h: shaft_h + brg_od/2 + wall_top)
+  corner = chamfer body.side(-y).edges 0.5   // front only: the back would need a third setup
+  seat   = cut hole(d: brg_od, depth: brg_w) on body.side(-y) at {x: 0, z: shaft_h}
+  relief_bore = cut hole(d: relief) on body.side(-y) at {x: 0, z: shaft_h} through
+  taps   = cut hole(M5 tap, depth: 14) on body.bottom at pts
+}
+part plate reference {
+  sheet = box(90, 50, h: plate_t) at {x: 0, y: 0, z: -plate_t}
+  holes = cut hole(M5 clearance) on sheet.bottom at pts through
+}
+
+hardware 608 bearing x1 at block.seat
+hardware M5x16 socket head screw x2 at plate.holes "from below, through the plate"
+
+datum A block.body.bottom           // sits on the plate
+datum B block.seat                  // bearing axis
+datum C block.body.side(-y)         // face the bearing goes in from
+datum D block.body.side(-x)         // end face, places the bore sideways
+
+tolerance block.seat N7                       // light press on the 608's outer ring
+tolerance block.seat parallelism 0.03 to A    // shaft level with the plate
+tolerance block.seat position 0.05 to A, D    // shaft height, and the middle of the block
+tolerance distance(block.body.side(-y), block.seat.floor) limits [0, 0.1]  // bearing never stands proud
+tolerance block.taps position 0.2 to A, B, C  // tapped, plate holes are 5.5
+finish block.seat Ra 0.8
+finish block.body.bottom Ra 1.6
+finish block.body.side(+y) Ra 6.3   // as stock, not machined
+finish block Ra 3.2
+tolerance depth(block) 0.5                    // back face may stay as bar stock
+tolerance block general medium
+
+fixed block.taps
+load 500 N on block.seat toward +z
+check safety_factor(block) >= 2
+check makeable(block)
+check setups(block) <= 3   // counts facing the back; 2 when that face stays as 16 mm bar stock
+check single_solid(block)
+check min_wall(block) >= 3

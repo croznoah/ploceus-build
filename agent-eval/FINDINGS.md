@@ -962,3 +962,25 @@ What it turned up, now fixed (`studies.rs`, `natural_guesses.rs`):
 - New: W0645, a load on the faces that are held.
 
 Left: no strength for thin lattices and hollow figures (130,000 elements and more), nor for TPU pressed far; washers are not counted in a screw's length (W0581); nuts said in two notes; airflow openings listed twice; a check that a bar or bolt blocks a part (`blocked(lid, when: …)`); a spring clip pushed on a bar; a split snap pin; glue and tape as joints; a tilted group of features; areas of one part in another colour; string and cable.
+
+## Agent rounds r9, r10 and r11 (Opus 5.6 medium, 2026-12-24): 14/14 pass each
+
+New prompts for the materials, making, weld, shaking and drawing work: sheet metal, plywood, machined and welded parts, soft rubber, heat sinks, a marble machine, edits of older designs; judged by eye, every designer interviewed.
+
+| Round | Mean | Median | Slowest | Cost |
+|---|---|---|---|---|
+| r9 | 202 s | 180 s | 530 s | $9.00 |
+| r10 | 261 s | 170 s | 1,188 s (marble machine) | $12.21 |
+| r11 | 183 s | 146 s | 457 s | $9.96 |
+
+r8 was 362 s and $14.95. What they turned up, now fixed:
+
+- Wrong answers: torques were skipped by the detailed stress solve; a wooden board counted as strong across its grain as along it; the strain at a leg's root beside a slit read 0.9 % for 6 %; close fins in still air were cooled too well, and parts that only touch passed heat as if they were one; a ring standing in water held 15 ml it lets go; a weight on a bracket shook as if it lay flat (1,780 Hz for 754).
+- No answer: welded tube frames had none within the time; seven of seven checks now answer.
+- Could not be written: a folded tray, a router-cut opening, a honeycomb of points, the height of a weight (all four in `LANGUAGE_LOG.md`).
+- False warnings: a bracket `fixed` to a wall "hovers" over the pipe it holds (W0556); a relief hole into a bore much wider than the screw in it (W0731). Copies that run into each other were "in the air" (W0514).
+- Drawings: the depth of a counterbore was short by its chamfer; countersinks on both ends, and thread callouts.
+- Files: designers wrote DXF and STL files the user never gets. The prompt now says what the Export menu gives.
+- The guides: a new one for sheet, laser and router parts (`ploceus-sheet`); every example fenced as `weave` is now built by a test, which found one with its motor 4 mm in the air.
+
+Left: strength of hinge and lid assemblies with many small parts (say which are costly, `only: [..]`); engraving and vents that make the mesh heavy; a check for snap-in clips and O-ring seals; notes, section views and stock faces on drawings; vibration mounts; loose balls with a driven joint.

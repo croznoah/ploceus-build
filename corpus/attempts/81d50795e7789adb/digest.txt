@@ -1,0 +1,78 @@
+octopus_stand: Octopus that holds a toothbrush and a razor, open underneath so it drains
+built in 399 ms, 1 part, 9 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 octopus.neck, E0520 octopus.arm_b, E0520 octopus.arm_r, E0520 octopus.f1, E0520 octopus.f2, E0520 octopus.f3 and 3 more (each with its fix under `problems` at the end)
+
+part octopus (PETG): 66 x 66 x 47 mm (x -33..33, y -33..33, z 0..47), 120,447 mm³, 5 faces
+  head   sphere d66 at …                                     +150,532 mm³  [x -33..33, y -33..33, z -19..47]
+  skirt  cone d62/46 h26 at …                                  +157.9 mm³  [x -31..31, y -31..31, z 0..1.5]
+  neck   fillet                                            FAILED (see problems)
+  arm_b  loft circle d14 to circle d11 to circle d11 to circle d7 (smooth) along spline path through 14 points (195.04 mm long)  FAILED (see problems)
+  arm_r  loft circle d14 to circle d11 to circle d11 to circle d7 (smooth) along spline path through 14 points (191.08 mm long)  FAILED (see problems)
+  f1     loft circle d15 to circle d11 to circle d5.5 (smooth) along spline path through 6 points (69.09 mm long)  FAILED (see problems)
+  f2     loft circle d15 to circle d11 to circle d5.5 (smooth) along spline path through 6 points (69.09 mm long)  FAILED (see problems)
+  f3     loft circle d15 to circle d11 to circle d5.5 (smooth) along spline path through 6 points (69.09 mm long)  FAILED (see problems)
+  f4     loft circle d15 to circle d11 to circle d5.5 (smooth) along spline path through 6 points (69.09 mm long)  FAILED (see problems)
+  f5     loft circle d15 to circle d11 to circle d5.5 (smooth) along spline path through 6 points (69.09 mm long)  FAILED (see problems)
+  f6     loft circle d15 to circle d11 to circle d5.5 (smooth) along spline path through 6 points (69.09 mm long)  FAILED (see problems)
+  flat   box 400x400x20 at …                                −30,243.1 mm³  [x -33..33, y -33..33, z -19..0]
+note[N0604] print: `octopus` lies on its -z side as modelled: 65.9 x 65.9 x 47 mm, 3012.7 mm² on the bed; needs no support
+note[N0602] material: `octopus` PETG 153 g solid, about 153 g printed, 50.08 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+problems
+error[E0520] octopus.neck: a fillet of 8 mm does not fit on the edge between skirt.bottom and head.side: it would reach past the edge of skirt.bottom near (34.07, 6.01, 0.00)
+  --> design.weave:37:3
+   |  neck  = fillet edges(head, skirt) 8
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet (smaller sizes tried (6, 4, 2.4) do not build either)
+   = kernel: fillet, blend-trace (reaches-past): skirt.bottom (plane), head.side (sphere); size 8; at (34.072, 6.008, 0)
+error[E0520] octopus.arm_b: the path bends tighter near (-62.0, -7.5, 4.8) (radius 3.741 mm) than the outlines reach from it (7.000 mm): the loft would run into itself
+  --> design.weave:38:3
+   |  arm_b = add coil(xb, rb, -1) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `octopus.neck` failing: fix that first, then look at this again
+error[E0520] octopus.arm_r: the path bends tighter near (61.2, -7.2, 4.8) (radius 3.603 mm) than the outlines reach from it (7.000 mm): the loft would run into itself
+  --> design.weave:39:3
+   |  arm_r = add coil(xr, rr, 1) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `octopus.neck` failing: fix that first, then look at this again
+error[E0520] octopus.f1: the path bends tighter near (-48.1, -25.8, 3.1) (radius 4.235 mm) than the outlines reach from it (7.500 mm): the loft would run into itself
+  --> design.weave:40:3
+   |  f1 = add foot(-128, -1) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `octopus.neck` failing: fix that first, then look at this again
+error[E0520] octopus.f2: the path bends tighter near (22.0, -49.9, 3.1) (radius 4.235 mm) than the outlines reach from it (7.500 mm): the loft would run into itself
+  --> design.weave:41:3
+   |  f2 = add foot(-90, 1) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `octopus.neck` failing: fix that first, then look at this again
+error[E0520] octopus.f3: the path bends tighter near (48.1, -25.8, 3.1) (radius 4.235 mm) than the outlines reach from it (7.500 mm): the loft would run into itself
+  --> design.weave:42:3
+   |  f3 = add foot(-52, 1) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `octopus.neck` failing: fix that first, then look at this again
+error[E0520] octopus.f4: the path bends tighter near (48.1, 25.8, 3.1) (radius 4.235 mm) than the outlines reach from it (7.500 mm): the loft would run into itself
+  --> design.weave:43:3
+   |  f4 = add foot(52, -1) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `octopus.neck` failing: fix that first, then look at this again
+error[E0520] octopus.f5: the path bends tighter near (-22.0, 49.9, 3.1) (radius 4.235 mm) than the outlines reach from it (7.500 mm): the loft would run into itself
+  --> design.weave:44:3
+   |  f5 = add foot(90, 1) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `octopus.neck` failing: fix that first, then look at this again
+error[E0520] octopus.f6: the path bends tighter near (-48.1, 25.8, 3.1) (radius 4.235 mm) than the outlines reach from it (7.500 mm): the loft would run into itself
+  --> design.weave:45:3
+   |  f6 = add foot(128, 1) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or smaller outlines
+   = may only come from `octopus.neck` failing: fix that first, then look at this again
+end: 9 errors, 0 warnings; first error[E0520] octopus.neck; fix: use a smaller fillet (smaller sizes tried (6, 4, 2.4) do not build either); all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 105 ms)

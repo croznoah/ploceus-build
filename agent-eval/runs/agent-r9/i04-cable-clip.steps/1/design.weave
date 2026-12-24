@@ -1,0 +1,53 @@
+design cable_clip "snap-on desk-edge clip for three charging cables"
+
+param desk_t = 25 in 15..40        // measure your desk
+param cable_d = 4 in 3..6
+param throat = 3.3 in 2.4..5       // slit the cable is squeezed through
+param width = 44 in 40..60
+param grip = 1.5 in 0.8..2.5       // how far the free nose stands above the desk's underside
+param arm_t = 3 in 2.8..4.5
+param pitch = 13 in 12..16
+
+let seat_r = cable_d / 2 + 0.2
+let seat_z = desk_t + 3 + seat_r
+let block_z = seat_z + 5.2
+let w = throat / 2
+let k = 0.7071
+let cx = [-pitch - 2, -2, pitch - 2]
+
+part desk reference {
+  top = box(160, 90, h: desk_t) at {x: 0, y: 45, z: 0}
+}
+
+for i in 1..3 {
+  part cable[i] reference soft {
+    cord = cylinder(d: cable_d, h: 70) at {x: cx[i], y: 50, z: seat_z} along -y
+  }
+}
+
+part clip material PETG print: -x color "#2f6f73" {
+  // side outline (y, z): top arm, front web, springy lower arm with nose and lead-in
+  body = polygon(
+    [-5, -arm_t - 2.4, r: 5], [6, -arm_t - 2.4], [44, -arm_t - 1.2], [44, -2.2],
+    [7, -2.2, r: 1], [5.5, -0.3], [0, -0.3], [0, desk_t],
+    [41, desk_t], [44, desk_t + 1.5], [44, desk_t + 3, r: 1], [15, desk_t + 3, r: 3],
+    [12, block_z, r: 2], [-5, block_z, r: 1], h: width) at {x: -width / 2, y: 0, z: 0} along +x
+  nose = add polygon([44, -2.2], [37, grip], [34, grip], [29, -2.2], [29, -3], [44, -3], h: width) at {x: -width / 2, y: 0, z: 0} along +x
+  seats = cut cylinder(d: 2 * seat_r, h: 40) at [for c in cx: {x: c, y: 20, z: seat_z}] along -y
+  for i in 1..3: slit[i] = cut polygon(
+    [cx[i] - k * w, seat_z + k * w], [cx[i] + k * w, seat_z - k * w],
+    [cx[i] + k * (3.6 + w), seat_z + k * (3.6 - w)], [cx[i] + k * (12 + w + 2.2), seat_z + k * (12 - w - 2.2)],
+    [cx[i] + k * (12 - w - 2.2), seat_z + k * (12 + w + 2.2)], [cx[i] + k * (3.6 - w), seat_z + k * (3.6 + w)],
+    h: 40) at {x: 0, y: 20, z: 0} along -y
+  ease = chamfer body.top.edges, body.bottom.edges 0.5
+}
+
+fixed clip.body.side(-y)
+load 1.8 mm on clip.nose.side(+z) toward -z       // nose pushed down as it rides under the desk
+check single_solid(clip)
+check min_wall(clip) >= 1.6
+check safety_factor(clip, ignore: [seats, slit, ease]) >= 2
+check fits_bed(clip, bed: size(220, 220, 250))
+
+accept W0520 desk "the nose is drawn unflexed; the overlap is the spring grip"
+accept W0755 clip.body "the overlap is the spring grip, not a sliding fit"

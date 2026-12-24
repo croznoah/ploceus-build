@@ -1,0 +1,103 @@
+ploceus: fine FEA of `mount` in case belt gave no result (7.4 s)
+ploceus: fine FEA of `mount` in case belt took 14.2 s (53,434 tetrahedra)
+motor_mount: NEMA 17 mount for 2020 extrusion with an 8 mm screw belt tensioner
+built in 14469 ms, 5 parts, 1 error, 2 warnings; 1 of 10 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 mount.pilot.side, W0521 mount.locks, W0521 block.lock (each with its fix under `problems` at the end)
+
+part rail (reference): 200 x 20 x 20 mm (x -75..125, y -10..10, z -10..10), 35,969.9 mm³, 47 faces, 1 hole or loop through
+  (6 features built; --detail rail lists them)
+
+part motor (reference): 42.3 x 42.3 x 72.5 mm (x -21.15..21.15, y 13.85..56.15, z -38.5..34), 85,995.9 mm³, 22 faces
+  (4 features built; --detail motor lists them)
+
+part pulley (reference): 16 x 16 x 16 mm (x -8..8, y 27..43, z 17.5..33.5), 2,902.8 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail pulley lists them)
+
+part mount (ASA, printed): 70 x 67 x 24 mm (x -42..28, y -10..57, z -8..16), 25,488.5 mm³, 40 faces, 8 holes or loops through
+  (9 more features built; --detail mount lists them)
+
+part block (ASA, printed): 22 x 35 x 24 mm (x -72..-50, y -10..25, z -8..16), 8,023.4 mm³, 13 faces, 2 holes or loops through
+  (5 more features built; --detail block lists them)
+
+checks
+  pass  single_solid(mount)  [C0101]
+  pass  single_solid(block)  [C0101]
+  pass  min_wall(mount) >= 2  (min_wall(mount) is 3 mm, between `guide.side(-y)` and `guide.side(+y)` near (8, 11.7, -2))  [C0201]
+  pass  safety_factor(mount, case: belt) >= 3  (safety_factor(mount, case: belt) is 13.5 (against ASA yield 39.9 MPa in the peak's direction; peak 2.95 MPa at (-14.1, 49.6, 16)) in case belt [FEA: 53,434 quadratic tets, 6949 ms; fine FEA: the quick one could not answer]; assumes solid, as the … [more: --detail all]
+  pass  safety_factor(block, case: tension) >= 2  (safety_factor(block, case: tension) is 2.78 (against ASA yield 39 MPa in the peak's direction; peak 14.1 MPa at (-62.4, 2.4, 10)) in case tension [FEA: 7,682 quadratic tets, 2412 ms; it is held in part by something that only pushes (`rests`)]; … [more: --detail all]
+  pass  deflection(mount, case: belt) <= 0.3 mm  (deflection(mount, case: belt) is 0.22 mm at (21.5, 54.9, 10) in case belt [FEA: 53,434 quadratic tets, 6949 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker))  [C0301]
+  skip  heat_safety(mount, case: belt) >= 2  (What heat does of `mount` could not be worked out: did not finish within its budget (6.0 s, stopped solving the first mesh; it had 22.1 s of processor time in 10.0 s, 5.3 s of it waiting for a core, the machine's load 11 on 8 cores: the machine was busy, so it may finish on a quieter build); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0432]
+  FAIL  creep(mount, for: 1 year, temp: 60 degC, case: belt) <= 0.5 mm  (creep(mount, for: 1 year, temp: 60 degC, case: belt) is 0.92 mm after 1 year at 60 °C (from 0.22 mm at first; 2.95 MPa peak, creep strain grows it 4.18×) in case belt [FEA: 53,434 quadratic tets, 6949 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `mount` about 1.23× deeper in the direction it bends near (21.5, 54.9, 10) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0306]
+  pass  temperature(mount) <= 75 degC  (temperature is 55.5 °C at (18, 12.4, 1) (mean 42.4 °C) with `heat 60 degC on motor.body`, in a 35 °C room [tier: steady conduction on 16516 cells of 2.14 mm (cached by geometry and heat); assumes `rail`, `motor`, `pulley` conduct like a circuit board (0.3 W/m/K)])  [C0400]
+  pass  fits_bed(mount, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `mount` slide along -x, 0..8 mm: moves freely, hits nothing; nothing stops it at 0 mm: it slides on past it, so it stays at an end only if … [more: --detail N0300]
+note[N0200] screws: M3 through `mount.m3_back` x2 first bite into `motor` 6 mm below the hole's face
+note[N0200] screws: M3 through `mount.m3_front` x2 first bite into `motor` 6 mm below the hole's face
+note[N0200] screws: M5 through `mount.locks` x2 first bite into `rail` 12.1 mm below the hole's face (through 6 mm of `mount`, then a 6.1 mm gap)
+note[N0200] screws: M5 through `block.lock` x1 first bite into `rail` 12.1 mm below the hole's face (through 6 mm of `block`, then a 6.1 mm gap)
+note[N0102] stands on the table (z -8) on: `mount.plate` within x -42..28, y 10.2..25; `mount.guide` within x -42..28, y 10.2..25; `mount.ear` within x … [more: --detail N0102]
+note[N0201] hardware: 2x M5x12 socket at `mount.locks`: 12 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: 2x M5 washer at `mount.locks`
+note[N0201] hardware: 1x M5x12 socket at `block.lock`: 12 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: 1x M5 washer at `block.lock`
+note[N0201] hardware: 3x M5 T-nut for 2020 slot 6 (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 4x M3x10 socket (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: M4x30 socket screws into captive nuts in `mount.trap`: the nut's middle is 26.6 mm below the hole's face and the screw passes 1.8 mm beyond it
+note[N0201] hardware: 1x M4x30 socket at `block.jack`: 30 mm long from under the head; held by the captive nuts in `mount.trap`
+note[N0201] hardware: 1x M4 washer at `block.jack`
+note[N0202] bill of materials: make mount (27.3 g ASA, 25.5 cm³), block (8.6 g ASA, 8 cm³); buy 2x M5x12 socket (the two locking screws), 2x M5 washer, M5x12 … [more: --detail N0202]
+note[N0110] gaps between parts: `rail` touches `mount` in 2 places: [x -42..28, y -10..-3.1, z 10], [x -42..28, y 3..10, z 10]; `rail` touches `block` in 2 … [more: --detail N0110]
+note[N0604] print: `mount` lies on its +z side (`print: +z`): 70 x 67 x 24 mm, 3318.9 mm² on the bed; needs no support; bridges `trap.side(-z)` 4.2 mm (within … [more: --detail N0604]
+note[N0604] print: `block` lies on its +z side (`print: +z`): 22 x 35 x 24 mm, 746.6 mm² on the bed; needs no support; the load path from `block.lock` to … [more: --detail N0604]
+note[N0602] material: `mount` ASA 27.3 g solid, about 27.3 g printed, 10.6 m of filament; `block` ASA 8.6 g solid, about 8.6 g printed, 3.34 m of filament; in … [more: --detail N0602]
+note[N0600] structural: `mount` case belt, FEA: 53,434 quadratic tets, 6949 ms: deflection 0.22 mm at (21.5, 54.9, 10); stress 2.95 MPa at (-14.1, 49.6, 16); … [more: --detail N0600]
+note[N0600] structural: `block` case tension, FEA: 7,682 quadratic tets, 2412 ms: deflection 0.502 mm at (-50, 25, -8) toward (0.882, 0.075, 0.464); stress … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (1 pass, 0 fail), not answered: `heat_safety(mount, case: belt) >= 2`; each says which tier answered it
+note[N0700] heat: `heat 60 degC on motor.body`, in a 35 °C room; hottest 60 °C in `motor` at (15.9, 55.2, -37.4) (`rail` up to 44.9 °C, `motor` up to 60 °C, … [more: --detail N0700]
+note[N0700] heat: note: `rail` (~2.1 mm), `pulley` (~4.1 mm), `mount` (~4.1 mm) get under 2 cells across at 2.14 mm cells: temperatures through their thickness … [more: --detail N0700]
+note[N0700] heat: note: `rail` have walls thinner than a 2.14 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case belt: 3 loads, 4 supports; the loads add up to 3.923 N toward -z
+    force 21 N over mount.m3_back (128.2 mm², 1 face) toward +z on `mount`
+    force 21 N over mount.m3_front (128.2 mm², 1 face) toward -z on `mount`
+    force 3.923 N over mount.plate.top (1,687.6 mm², 1 face) toward -z on `mount`
+    fixed mount.locks on `mount` (207.3 mm², 1 face, facing several ways)
+    rests on mount.plate.bottom on `mount` (1,348.6 mm², 1 face, facing -z)
+    fixed block.lock on `block` (103.7 mm², 1 face, facing several ways)
+    rests on block.guide.side(-y) on `block` (396 mm², 1 face, facing -y)
+  case tension: 1 load, 4 supports; the loads add up to 120 N toward +x
+    force 120 N over block.ear.side(-x) (196.5 mm², 1 face) toward +x on `block`
+    fixed mount.locks on `mount` (207.3 mm², 1 face, facing several ways)
+    rests on mount.plate.bottom on `mount` (1,348.6 mm², 1 face, facing -z)
+    fixed block.lock on `block` (103.7 mm², 1 face, facing several ways)
+    rests on block.guide.side(-y) on `block` (396 mm², 1 face, facing -y)
+
+problems
+error[E0641] `mount.pilot.side`: `mount.pilot` has no face `side`
+  --> design.weave:74:16
+   |  load 40 N on mount.pilot.side toward +x
+   |               ^^^^^^^^^^^^^^^^
+   = fix: its faces are: mount.pilot.bore
+warning[W0521] mount.locks: the M5 screws through `mount.locks` cross a 6.1 mm gap before they reach `rail`: nothing holds them there
+  --> design.weave:33:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+warning[W0521] block.lock: the M5 screws through `block.lock` cross a 6.1 mm gap before they reach `rail`: nothing holds them there
+  --> design.weave:45:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+summarised: the full digest is 14568 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 1 of 10 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] mount.pilot.side; fix: its faces are: mount.pilot.bore; all of them, with fixes, under `problems` above
+119:  ASA                ASA                                 40 MPa    2.0 GPa  1.07   85 C
+motor_mount: NEMA 17 mount for 2020 extrusion with an 8 mm screw belt tensioner
+built in 6156 ms, 5 parts, 1 error, 2 warnings; 1 of 10 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  creep(mount, for: 1 year, temp: 60 degC, case: belt) <= 0.5 mm  (creep(mount, for: 1 year, temp: 60 degC, case: belt) is 0.92 mm after 1 year at 60 °C (from 0.22 mm at first; 2.95 MPa peak, creep strain grows it 4.18×) in case belt [FEA: 53,434 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `mount` about 1.23× deeper in the direction it bends near (21.5, 54.9, 10) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0306]
+error[E0641] `mount.pilot.side`: `mount.pilot` has no face `side`
+  --> design.weave:74:16
+   |  load 40 N on mount.pilot.side toward +x
+   |               ^^^^^^^^^^^^^^^^
+   = fix: its faces are: mount.pilot.bore
+warning[W0521] mount.locks: the M5 screws through `mount.locks` cross a 6.1 mm gap before they reach `rail`: nothing holds them there
+warning[W0521] block.lock: the M5 screws through `block.lock` cross a 6.1 mm gap before they reach `rail`: nothing holds them there
+wrote a.png (4 views, drawn on the CPU in 130 ms)

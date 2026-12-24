@@ -1,0 +1,67 @@
+design hinge "Hinge steel: strap, post plate and four lugs, with the shared sizes"
+mounted on wall
+
+param pin_d = 12 in 10..16 @user "Hinge pin"
+param gate_w = 1100 in 800..1400 @user "Gate width"
+param gate_t = 45 in 35..70 "Gate frame thickness (assumed)"
+param post_t = 100 in 75..150 "Post thickness (assumed)"
+param plate_t = 8 in 6..10 "Strap and post plate"
+param lug_t = 10 in 8..12 "Lugs"
+param strike_t = 6 in 5..8 "Strike plate"
+param eye_play = 0.8 in 0.5..1.2 "Hole over pin, before about 0.2 of zinc"
+param strap_l = 450 in 300..600 "Strap length"
+param gap_hinge = 12 in 8..20 "Pin axis to gate edge, and to post edge"
+param gap_latch = 10 in 6..15 "Gate edge to strike face"
+param latch_z = -400 in -600..-200 "Latch height from the hinge"
+
+let pin_y = -22
+let eye_r = 18
+let edge_x = 16
+let tail_x = 76
+let tail_y = -18
+let wash = 2.5
+// front line of a lug: from the end of its tail, tangent to the eye
+let q_d = sqrt(tail_x * tail_x + (tail_y - pin_y) * (tail_y - pin_y))
+let q_a = asin(eye_r / q_d) + atan((tail_y - pin_y) / tail_x)
+let tan_x = eye_r * sin(q_a)
+let tan_y = pin_y - eye_r * cos(q_a)
+// lug undersides
+let post_lo = -42.5
+let post_hi = 20
+let gate_lo = post_lo + lug_t + wash
+let gate_hi = post_hi + lug_t + wash
+let head_z = gate_hi + lug_t + 1
+
+let strap_pts = [[105, 0], [215, 0], [325, 0], [435, 0]]
+let post_pts = [[-36, 62], [-86, 62], [-36, -66], [-86, -66]]
+let face_x = gap_hinge + gate_w + gap_latch
+let post2_x = face_x + strike_t
+let latch_y = gate_t / 2
+let stop_y = gate_t + 2
+
+part strap material s235 made: cut color "#9aa3a8" {
+  body = polygon([edge_x, -52, r: 6], [90, -52, r: 40], [170, -26, r: 60], [edge_x + strap_l, -22, r: 18], [edge_x + strap_l, 22, r: 18], [170, 26, r: 60], [90, 52, r: 40], [edge_x, 52, r: 6], h: plate_t) at {x: 0, y: 0, z: 0} along -y
+  bolts = cut hole(d: 11) on body.top at [for p in strap_pts: {x: p[1], z: p[2]}] through
+}
+part post_plate material s235 made: cut color "#9aa3a8" {
+  body = polygon([-106, -88, r: 8], [-edge_x, -88, r: 8], [-edge_x, 84, r: 8], [-106, 84, r: 8], h: plate_t) at {x: 0, y: 0, z: 0} along -y
+  bolts = cut hole(d: 11) on body.top at [for p in post_pts: {x: p[1], z: p[2]}] through
+}
+for i, z0 in [post_lo, post_hi] {
+  part post_lug[i] material s235 made: cut color "#828c92" {
+    tail = polygon([-tail_x, -plate_t], [-11, -plate_t], [0, pin_y], [-tan_x, tan_y], [-tail_x, tail_y], h: lug_t) at {x: 0, y: 0, z: z0}
+    eye = add cylinder(d: 2*eye_r, h: lug_t) at {x: 0, y: pin_y, z: z0}
+    bore = cut hole(d: pin_d + eye_play) on eye.top at {x: 0, y: pin_y} through
+  }
+}
+for i, z0 in [gate_lo, gate_hi] {
+  part gate_lug[i] material s235 made: cut color "#828c92" {
+    tail = polygon([tail_x, -plate_t], [11, -plate_t], [0, pin_y], [tan_x, tan_y], [tail_x, tail_y], h: lug_t) at {x: 0, y: 0, z: z0}
+    eye = add cylinder(d: 2*eye_r, h: lug_t) at {x: 0, y: pin_y, z: z0}
+    bore = cut hole(d: pin_d + eye_play) on eye.top at {x: 0, y: pin_y} through
+  }
+}
+weld post_lug[1] to post_plate fillet 5 mm
+weld post_lug[2] to post_plate fillet 5 mm
+weld gate_lug[1] to strap fillet 5 mm
+weld gate_lug[2] to strap fillet 5 mm

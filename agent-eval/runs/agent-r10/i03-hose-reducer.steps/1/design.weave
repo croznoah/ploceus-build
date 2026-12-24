@@ -1,0 +1,37 @@
+design hose_reducer "Shop vac hose (38 mm outside) to sander port (27 mm outside) adapter"
+
+param hose_od = 38 in 30..60       // measured outside of the hose end
+param port_od = 27 in 20..45       // measured outside of the sander port
+param play = 0.4 in 0..1           // mouth is this much larger than the tube, on diameter
+param squeeze = 0.4 in 0..1        // far end is this much smaller than the tube, on diameter
+param wall = 2.4 in 1.6..5
+param hose_l = 32 in 20..50        // depth of the hose socket
+param port_l = 26 in 15..40        // depth of the sander socket
+param cone_l = 14 in 8..40
+param ledge = 1.4 in 0.8..3        // stop for the end of the sander port
+
+let hose_mouth = hose_od + play
+let hose_end = hose_od - squeeze
+let port_mouth = port_od + play
+let port_end = port_od - squeeze
+let throat = port_end - 2*ledge
+let z1 = hose_l + cone_l
+let total = z1 + port_l
+let R1 = hose_mouth/2 + wall
+let R2 = port_mouth/2 + wall
+
+part adapter material PETG {
+  body = revolve(polygon([0, 0], [R1 - 0.6, 0], [R1, 0.6], [R1, hose_l, r: 6], [R2, z1, r: 6], [R2, total - 0.6], [R2 - 0.6, total], [0, total]))
+  hose_socket = cut cone(hose_mouth, hose_end, h: hose_l) at {x: 0, y: 0, z: 0}
+  funnel = cut cone(hose_end, throat, h: cone_l) at {x: 0, y: 0, z: hose_l}
+  port_socket = cut cone(port_end, port_mouth, h: port_l) at {x: 0, y: 0, z: z1}
+  hose_lead = cut cone(hose_mouth + 1.6, hose_mouth, h: 0.8) at {x: 0, y: 0, z: 0}
+  port_lead = cut cone(port_mouth, port_mouth + 1.6, h: 0.8) at {x: 0, y: 0, z: total - 0.8}
+}
+
+// hose tugged sideways while the adapter sits on the sander
+fixed adapter.port_socket.side
+load 40 N on adapter.hose_socket.side toward +x
+check safety_factor(adapter) >= 2
+check single_solid(adapter)
+check min_wall(adapter) >= 1.5

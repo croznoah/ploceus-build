@@ -1,0 +1,76 @@
+.:
+Disc magnet 10x3
+  size:      diameter 10, height 3 mm, hold 17.7 N
+  source:    https://www.supermagnete.de/eng/disc-magnets-neodymium/disc-magnet-10mm-3mm_S-10-03-N
+  buy it:    hardware 10x3 disc magnet x1 at part.hole
+  its hole:  cut hole(10x3 disc magnet) on body.top
+  model it:  part it reference { body = std.magnet("10x3") }
+  sizes:     1x1, 1.5x0.5, 2x0.7, 2x1, 2x2, 2x3, 2x4, 2x5, 2.5x1, 3x1, 3x2, 3x3, 3x6, 3x8, 3x10, 4x1, 4x1.5, 4x2, 4x3, 4x4, 4x5, 4x7, 4x10, 4x12.5, 4x25, 5x1, 5x2, 5x3, 5x4, 5x5, … (110 in all: --all)
+~/Documents/ploceus-agent-tests/rounds/agent-r9/kit/skills/ploceus-shapes/SKILL.md:32:| `gear(teeth: , module: , h: )` | a spur gear with involute teeth: pitch diameter `module * teeth`, tip diameter `module * (teeth + 2)`, root `module * (teeth - 2.5)`; optional `pressure:` angle (default 20deg). Gears that mesh share a module and sit `module * (teeth1 + teeth2) / 2` apart. A tooth points along +x; if the teeth collide (warning W0520), turn either gear half a tooth with `spin 180 / teeth` (its own teeth), written after `at`: `pinion = gear(teeth: 12, module: 1.5, h: 6) at {x: 27, y: 0, z: 0} spin 180 / 12`. A clean build with gears apart by the formula means they mesh; the `checked:` note confirms the pair was tested for overlap. Helical (`helix:`), bevel, rack, worm and ring gears, and `check meshes`: ploceus-mechanisms | `top`, `bottom`, `tip`, `flank`, `root` |
+cactus_magnet: Little potted cactus fridge magnet, 10x3 round magnet pressed into the back
+built in 52 ms, 2 parts, 2 errors, 1 warning; 1 of 2 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0532 cactus.soft, E0532 cactus.soft_pot, W0520 cactus (each with its fix under `problems` at the end)
+
+part cactus (PLA, printed): 42.5 x 10 x 61.1 mm (x -21.25..21.25, y -10..0, z 0..61.1), 11,238.1 mm³, 93 faces
+  trunk     stroke 2 points w20 h7 at … along -y                +6,819.1 mm³  [x -10..10, y -7..0, z 2..55]
+  arm_l     stroke 3 points w8.5 h6 at … along -y               +1,007.9 mm³  [x -21.25..-10, y -6..0, z 20.75..41.25]
+  arm_r     stroke 3 points w8.5 h6 at … along -y               +1,058.9 mm³  [x 10..21.25, y -6..0, z 27.75..49.25]
+  soft      fillet                                            FAILED (see problems)
+  pot       polygon 4 points h8.5 at … along -y                 +1,348.7 mm³  [x -13..13, y -8.5..0, z 0..14]
+  rim       polygon 4 points h10 at … along -y, touches `trunk`, `pot`; 2.75 mm short of `arm_l` near (-10, 0, 19.4)          +786 mm³  [x -15..15, y -10..0, z 12..18]
+  soft_pot  fillet                                            FAILED (see problems)
+  flower    cylinder d5 h7.5 along -y x5                          +409.3 mm³  [x -5.92..5.92, y -7.5..0, z 49.59..61.1]
+  heart     cylinder d4.4 h8.5 at … along -y                       +34.3 mm³  [x -2.2..2.2, y -8.5..-7.5, z 52.8..57.2]
+  spines    stroke 2 points w1.2 h7.7 along -y x6                  +22.4 mm³  [x -5.1..5.1, y -7.7..-7, z 22.4..45.1]
+  seat      cylinder d10.1 h3.1 at … along -y                     −248.4 mm³  [x -5.05..5.05, y -3.1..0, z 24.95..35.05]
+  lead      chamfer 0.3 on 2 edges (1 along `trunk`, 1 along `seat`)        −0.1 mm³
+
+part magnet (reference): 10 x 3 x 10 mm (x -5..5, y -3.1..-0.1, z 25..35), 235.6 mm³, 3 faces
+  disc  cylinder d10 h3 at … along -y        +235.6 mm³  [x -5..5, y -3.1..-0.1, z 25..35]
+
+checks
+  pass  single_solid(cactus)  [C0101]
+  FAIL  min_wall(cactus) >= 1.6  (min_wall(cactus) is 1.2 mm, between `spines.side(1)[1]` and `spines.side(3)[1]` near (-4.5, -7.2, 25.3))  [C0201]
+note[N0202] bill of materials: make cactus (13.9 g PLA, 11.2 cm³); not made here (reference) magnet
+note[N0604] print: `cactus` lies on its +y side (`print: +y`): 42.5 x 61.1 x 10 mm, 1452.2 mm² on the bed; needs no support; bridges `seat.floor` 9.4 mm (within the 20 mm it spans)
+note[N0602] material: `cactus` PLA 13.9 g solid, about 13.9 g printed, 4.67 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+problems
+error[E0532] cactus.soft: `edges(trunk.top, [arm_l.top, arm_r.top])` matches no sharp edges of the part
+  --> design.weave:16:17
+   |  soft = fillet edges(trunk.top, arm_l.top, arm_r.top) 2
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0532] cactus.soft_pot: `edges(pot.top, rim.top)` matches no sharp edges of the part
+  --> design.weave:19:21
+   |  soft_pot = fillet edges(pot.top, rim.top) 1
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+   = may only come from `cactus.soft` failing: fix that first, then look at this again
+warning[W0520] parts `cactus` and `magnet` overlap: 0.965 mm³ of both, within x -5..5, y -3.1..-2.85, z 25..35
+  --> design.weave:26:6
+   |  part magnet reference {
+   |       ^^^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `cactus.soft` failing: fix that first, then look at this again
+end: 2 errors, 1 warning; 1 of 2 checks FAILED; first error[E0532] cactus.soft; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 41 ms)
+cactus_magnet: Little potted cactus fridge magnet, 10x3 round magnet pressed into the back
+built in 42 ms, 2 parts, 2 errors, 1 warning; 1 of 2 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(cactus) >= 1.6  (min_wall(cactus) is 1.2 mm, between `spines.side(1)[1]` and `spines.side(3)[1]` near (-4.5, -7.2, 25.3))  [C0201]
+error[E0532] cactus.soft: `edges(trunk.top, [arm_l.top, arm_r.top])` matches no sharp edges of the part
+  --> design.weave:16:17
+   |  soft = fillet edges(trunk.top, arm_l.top, arm_r.top) 2
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+error[E0532] cactus.soft_pot: `edges(pot.top, rim.top)` matches no sharp edges of the part
+  --> design.weave:19:21
+   |  soft_pot = fillet edges(pot.top, rim.top) 1
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+   = may only come from `cactus.soft` failing: fix that first, then look at this again
+warning[W0520] parts `cactus` and `magnet` overlap: 0.965 mm³ of both, within x -5..5, y -3.1..-2.85, z 25..35
+wrote a.png (3 views, drawn on the CPU in 42 ms)
+wrote b.png (1 view, drawn on the CPU in 78 ms)

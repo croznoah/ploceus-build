@@ -1,0 +1,61 @@
+rook: Chess rook, 60 mm high, with a spiral staircase visible through its windows
+built in 257 ms, 1 part, 2 errors, 0 warnings; 1 of 3 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 rook.tread19, E0598 rook.tread22 (each with its fix under `problems` at the end)
+
+part rook (PLA): 34 x 34 x 60 mm (x -17..17, y -17..17, z 0..60), 18,165.4 mm³, 228 faces, keeps 1.8 ml of water standing after a rinse (8 mm deep), 19 holes or loops through
+  tower    revolve polygon 10 points                          +36,253.1 mm³  [x -17..17, y -17..17, z 0..60]
+  well     cylinder d19 h60 at …                              −15,877.6 mm³  [x -9.5..9.5, y -9.5..9.5, z 4..60]
+  crown    cylinder d25.2 h20 at …                             −1,721.8 mm³  [x -12.6..12.6, y -12.6..12.6, z 52..60]
+  low      polygon 5 points h30 at … along -y repeat … x6, turned about z        −1,516.2 mm³  [x -12.47..12.47, y -12.95..12.95, z 12..26]
+  high     polygon 5 points h30 at … along -y repeat … x6, turned about z        −1,281.4 mm³  [x -12.02..12.02, y -12.45..12.45, z 28.5..42.5]
+  gaps     box 4.6x30x20 at … repeat … x6, turned about z            −402 mm³  [x -14.42..14.42, y -15.5..15.5, z 55..60]
+  newel    cylinder d5 h49 at …                                  +942.5 mm³  [x -2.5..2.5, y -2.5..2.5, z 4..52]
+  tread0   polygon 3 points h3 at …                               +49.8 mm³  [x 1.89..9.43, y 0.3..6.23, z 4..6]
+  tread1   polygon 3 points h3 at …                               +70.4 mm³  [x 0.9..7.78, y 1.43..8.87, z 5..8]
+  tread2   polygon 3 points h3 at …                               +70.4 mm³  [x -1.16..4.31, y 2.23..9.5, z 7..10]
+  tread3   polygon 3 points h3 at …                               +70.4 mm³  [x -5.45..-0.04, y 2.05..9.5, z 9..12]
+  tread4   polygon 3 points h3 at …                               +80.6 mm³  [x -9.98..-1.21, y 1.13..8.31, z 11..14]
+  tread5   polygon 3 points h3 at …                               +84.1 mm³  [x -10.47..-2.1, y -0.17..6.1, z 13..16]
+  tread6   polygon 3 points h3 at …                               +83.1 mm³  [x -10.45..-2.19, y -5.43..0.83, z 15..18]
+  tread7   polygon 3 points h3 at …                               +86.8 mm³  [x -10.31..-1.36, y -7.97..-0.98, z 17..20]
+  tread8   polygon 3 points h3 at …                               +80.5 mm³  [x -5.98..-0.22, y -11.16..-1.94, z 19..22]
+  tread9   polygon 3 points h3 at …                                 +87 mm³  [x -2.14..3.71, y -10.99..-2.3, z 21..24]
+  tread10  polygon 3 points h3 at …                               +70.9 mm³  [x 0.73..8.7, y -9.08..-1.57, z 23..26]
+  tread11  polygon 3 points h3 at …                               +71.3 mm³  [x 1.77..9.64, y -6.72..-0.48, z 25..28]
+  tread12  polygon 3 points h3 at …                               +74.8 mm³  [x 2.39..10.71, y -3.27..3.27, z 27..30]
+  tread13  polygon 3 points h3 at …                                 +93 mm³  [x 1.77..10.78, y 0.48..7.92, z 29..32]
+  tread14  polygon 3 points h3 at …                               +77.2 mm³  [x 0.73..8.7, y 1.57..10.47, z 31..34]
+  tread15  polygon 3 points h3 at …                               +90.9 mm³  [x -2.14..3.71, y 2.3..10.99, z 33..36]
+  tread16  polygon 3 points h3 at …                               +78.9 mm³  [x -5.98..-0.22, y 1.94..11.16, z 35..38]
+  tread17  polygon 3 points h3 at …                                 +87 mm³  [x -10.31..-1.36, y 0.98..7.97, z 37..40]
+  tread18  polygon 3 points h3 at …                               +74.9 mm³  [x -10.34..-2.19, y -0.83..5.43, z 39..42]
+  tread19  polygon 3 points h3                               FAILED (see problems)
+  tread20  polygon 3 points h3 at …                               +99.7 mm³  [x -9.98..-1.21, y -9.8..-1.13, z 43..46]
+  tread21  polygon 3 points h3 at …                               +93.7 mm³  [x -6.42..-0.04, y -11.2..-2.05, z 45..48]
+  tread22  polygon 3 points h3 at …                               +93.7 mm³  [x -1.36..5.08, y -11.12..-2.23, z 47..50]
+  tread23  polygon 3 points h3                               FAILED (see problems)
+
+checks
+  pass  single_solid(rook)  [C0101]
+  pass  height(rook) == 60  (height(rook) is 60 mm)  [C0206]
+  FAIL  min_wall(rook) >= 1.6  (min_wall(rook) is 1.211 mm, between `well.side` and `tread21.side(2)` near (-3.1, -9.6, 45.7))  [C0201]
+note[N0101] hollows open to the top with nothing modelled in them: `rook.well` 19 x 19 x 56 mm, `rook.crown` 25.2 x 25.2 x 8 mm, `rook.gaps` 4.6 x 2.9 x 5 to 28.8 x 31 x 5 mm x6. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit
+note[N0610] print: `rook` (461.2 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `rook` lies on its -z side as modelled: 34 x 34 x 60 mm, 841.7 mm² on the bed; needs support under 19 faces (461.2 mm²): `tread20.bottom` a flat underside sticking out 8.7 mm over nothing (held at one end only, so it is no bridge), 33.2 mm² at [x -10..-1.2, y -9.8..-1.1, z 43]; `tread21.bottom` a flat underside sticking out 5.3 mm over nothing (held at one end only, so it is no bridge), 27.2 mm² … [more: --detail N0604]
+note[N0602] material: `rook` PLA 22.5 g solid, about 22.5 g printed, 7.55 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0702] water: `rook` fills with up to 1.82 ml in 1 basin(s), 1.82 ml stays after draining: basin 1 on `rook.well.floor`: 1.82 ml, 8 mm deep, lowest at (-2.3, -9.2, 4); overflows at (0.1, 9.6, 12) off the part near (0.1, 16.8, 4) over `rook.tower.round(3)`; no drain: it holds it all (a drain hole at (-2.3, -9.2, 4) or a floor sloping to an edge empties it); most rain (95%) leaves over the edge near (-0.1, 0, … [more: --detail N0702]
+
+problems
+error[E0520] rook.tread19: the shapes meet too close to an edge or a corner to tell which way they pass it, near (-9.217, -2.300, 41.000)
+  --> design.weave:27:19
+   |  for i in 0..23: tread[i] = add polygon([0, 0], [sr*cos(i*turn + 7), sr*sin(i*turn + 7)], [sr*cos(i*turn + 41), sr*sin(i*turn + 41)], h: rise + 1) at {x: 0, y: 0, z: floor_z + i*rise - 1}
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one shape by 0.01 mm or more, or change its size by as much
+   = kernel: union, classify-subface (near-touch); at (-9.217, -2.3, 41)
+error[E0598] rook.tread22: `rook` is not a valid solid after `tread22` (faces pass through each other): faces well.side and tread22.top pass through each other near (2.22, -9.22, 50) (by 0.96 mm) (and 2 more like it)
+  --> design.weave:27:19
+   |  for i in 0..23: tread[i] = add polygon([0, 0], [sr*cos(i*turn + 7), sr*sin(i*turn + 7)], [sr*cos(i*turn + 41), sr*sin(i*turn + 41)], h: rise + 1) at {x: 0, y: 0, z: floor_z + i*rise - 1}
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `tread22` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+end: 2 errors, 0 warnings; 1 of 3 checks FAILED; first error[E0520] rook.tread19; fix: move one shape by 0.01 mm or more, or change its size by as much; all of them, with fixes, under `problems` above

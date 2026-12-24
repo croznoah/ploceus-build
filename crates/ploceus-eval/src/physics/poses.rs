@@ -108,10 +108,11 @@ pub(crate) fn tip_angle(cx: &Cx, args: &[ploceus_lang::ast::Arg]) -> Res<Answer>
                         Some(fp) if l.spread => fp.centroid,
                         _ => l.point,
                     };
-                    let at = pose_of(cx, &l.part, &values).to_world(at);
+                    let at = pose_of(cx, &l.part, &values).to_world(at + l.high);
                     forces.push((at, f));
                     used.push(format!("`{}` ({} {})", l.text, show(f.length(), Dim::FORCE), crate::checks::heading(f.normalized())));
                 }
+                LoadKind::Torque if l.of_height => {}
                 LoadKind::Torque => skipped.push(format!("`{}`", l.text)),
             }
         }

@@ -1,0 +1,130 @@
+design octopus_stand "Octopus that holds a toothbrush and a razor, open underneath so it drains"
+
+param brush_d = 16 in 14..30 @user "Thickest part of the toothbrush handle"
+param razor_d = 15 in 12..22 @user "Thickest part of the razor handle"
+param slack   = 1.5 in 0.8..3 "Room round each handle, per side"
+param arm     = 10 in 8..11 "Thickness of the curling arms"
+param tip     = 6 in 5..8 "Arm thickness at its tip"
+param rise    = 78 in 55..85 "Height gained in one turn round a handle"
+param head_d  = 66 in 60..72 "Head"
+
+let eye_d  = 12
+let head_z = 46                                    // middle of the head
+let rest_z = arm + 1                                 // handles stand this far above the counter
+let rb = brush_d/2 + slack + arm/2                 // from the handle's middle to the middle of the arm
+let rr = razor_d/2 + slack + arm/2
+let xb = -(head_d/2 + arm/2 + rb + 1)
+let xr = head_d/2 + arm/2 + rr + 1
+let z0 = arm/2 + 1.5                               // where the climb starts
+
+// Arm: out along the counter, under the handle, then 1.1 turns up round it. s = -1 left, 1 right
+let coil(x, r, s) = loft(circle(d: arm), circle(d: arm), circle(d: tip), along: path(
+    [s*22, r*0.1, arm/2], [x - s*r*0.8, r*0.17, arm/2], [x, r*0.2, arm/2],
+    [x + s*r*0.424, r*0.024, arm/2], [x + s*r*0.6, -r*0.4, arm/2], [x + s*r*0.424, -r*0.824, arm/2 + 0.3], [x, -r, z0],
+    [x - s*r*0.707, -r*0.707, z0 + rise*0.125], [x - s*r, 0, z0 + rise*0.25], [x - s*r*0.707, r*0.707, z0 + rise*0.375],
+    [x, r, z0 + rise*0.5], [x + s*r*0.707, r*0.707, z0 + rise*0.625], [x + s*r, 0, z0 + rise*0.75],
+    [x + s*r*0.707, -r*0.707, z0 + rise*0.875], [x, -r, z0 + rise], [x - s*r*0.75, -r*1.05, z0 + rise*1.11], smooth: true), at: [0, 0.6, 1])
+
+// Arm lying on the counter with a curled tip. a = direction, s = which way it curls
+let foot(a, s) = loft(circle(d: 10.5), circle(d: 8.5), circle(d: 5.5), along: path(
+    [35.0*cos(a) - s*0.0*sin(a), 35.0*sin(a) + s*0.0*cos(a), 4.9],
+    [46.0*cos(a) - s*0.0*sin(a), 46.0*sin(a) + s*0.0*cos(a), 4.6],
+    [53.3*cos(a) - s*3.4*sin(a), 53.3*sin(a) + s*3.4*cos(a), 4.2],
+    [55.4*cos(a) - s*11.1*sin(a), 55.4*sin(a) + s*11.1*cos(a), 3.9],
+    [50.7*cos(a) - s*17.6*sin(a), 50.7*sin(a) + s*17.6*cos(a), 3.6],
+    [43.0*cos(a) - s*17.8*sin(a), 43.0*sin(a) + s*17.8*cos(a), 3.2],
+    [38.7*cos(a) - s*12.9*sin(a), 38.7*sin(a) + s*12.9*cos(a), 2.8], smooth: true))
+let root(a) = loft(circle(d: 19), circle(d: 10.5), along: path([20*cos(a), 20*sin(a), 7], [37*cos(a), 37*sin(a), 4.9]))
+
+part octopus material PETG color "#f07f6a" {
+  head  = sphere(d: head_d) at {x: 0, y: 0, z: head_z}
+  skirt = add cone(60, 46, h: 24) at {x: 0, y: 0, z: 0}
+  neck  = fillet edges(head, skirt) 8
+  arm_b = add coil(xb, rb, -1) at {x: 0, y: 0, z: 0}
+  arm_r = add coil(xr, rr, 1) at {x: 0, y: 0, z: 0}
+  root1 = add root(-130) at {x: 0, y: 0, z: 0}
+  foot1 = add foot(-130, -1) at {x: 0, y: 0, z: 0}
+  root2 = add root(-90) at {x: 0, y: 0, z: 0}
+  foot2 = add foot(-90, 1) at {x: 0, y: 0, z: 0}
+  root3 = add root(-50) at {x: 0, y: 0, z: 0}
+  foot3 = add foot(-50, 1) at {x: 0, y: 0, z: 0}
+  root4 = add root(50) at {x: 0, y: 0, z: 0}
+  foot4 = add foot(50, -1) at {x: 0, y: 0, z: 0}
+  root5 = add root(90) at {x: 0, y: 0, z: 0}
+  foot5 = add foot(90, 1) at {x: 0, y: 0, z: 0}
+  root6 = add root(130) at {x: 0, y: 0, z: 0}
+  foot6 = add foot(130, 1) at {x: 0, y: 0, z: 0}
+  // little legs under each handle: it stands on them, clear of the counter; the tall ends keep its foot in place
+  leg_b4 = add stroke([0, 0], [0.574*(brush_d/2 - 2.5), -0.819*(brush_d/2 - 2.5)], w: 4, h: rest_z, round: true) at {x: xb, y: 0, z: 0}
+  leg_b1 = add stroke([-0.990*0.5*(brush_d/2 + slack + 3), -0.139*0.5*(brush_d/2 + slack + 3)], [-0.990*(brush_d/2 + slack + 3), -0.139*(brush_d/2 + slack + 3)], w: 4, h: rest_z, round: true) at {x: xb, y: 0, z: 0}
+  nub_b1 = add cylinder(d: 6, h: rest_z + 7) at {x: xb - 0.990*(brush_d/2 + slack + 3), y: -0.139*(brush_d/2 + slack + 3), z: 0}
+  cap_b1 = fillet nub_b1.top.edges 2.6
+  leg_b2 = add stroke([0, 0], [-0.574*(brush_d/2 + slack + 3), 0.819*(brush_d/2 + slack + 3)], w: 4, h: rest_z, round: true) at {x: xb, y: 0, z: 0}
+  nub_b2 = add cylinder(d: 6, h: rest_z + 7) at {x: xb - 0.574*(brush_d/2 + slack + 3), y: 0.819*(brush_d/2 + slack + 3), z: 0}
+  cap_b2 = fillet nub_b2.top.edges 2.6
+  leg_b3 = add stroke([0, 0], [0.574*(brush_d/2 + slack + 3), 0.819*(brush_d/2 + slack + 3)], w: 4, h: rest_z, round: true) at {x: xb, y: 0, z: 0}
+  nub_b3 = add cylinder(d: 6, h: rest_z + 7) at {x: xb + 0.574*(brush_d/2 + slack + 3), y: 0.819*(brush_d/2 + slack + 3), z: 0}
+  cap_b3 = fillet nub_b3.top.edges 2.6
+  leg_r4 = add stroke([0, 0], [-0.574*(razor_d/2 - 2.5), -0.819*(razor_d/2 - 2.5)], w: 4, h: rest_z, round: true) at {x: xr, y: 0, z: 0}
+  leg_r1 = add stroke([0.990*0.5*(razor_d/2 + slack + 3), -0.139*0.5*(razor_d/2 + slack + 3)], [0.990*(razor_d/2 + slack + 3), -0.139*(razor_d/2 + slack + 3)], w: 4, h: rest_z, round: true) at {x: xr, y: 0, z: 0}
+  nub_r1 = add cylinder(d: 6, h: rest_z + 7) at {x: xr + 0.990*(razor_d/2 + slack + 3), y: -0.139*(razor_d/2 + slack + 3), z: 0}
+  cap_r1 = fillet nub_r1.top.edges 2.6
+  leg_r2 = add stroke([0, 0], [0.574*(razor_d/2 + slack + 3), 0.819*(razor_d/2 + slack + 3)], w: 4, h: rest_z, round: true) at {x: xr, y: 0, z: 0}
+  nub_r2 = add cylinder(d: 6, h: rest_z + 7) at {x: xr + 0.574*(razor_d/2 + slack + 3), y: 0.819*(razor_d/2 + slack + 3), z: 0}
+  cap_r2 = fillet nub_r2.top.edges 2.6
+  leg_r3 = add stroke([0, 0], [-0.574*(razor_d/2 + slack + 3), 0.819*(razor_d/2 + slack + 3)], w: 4, h: rest_z, round: true) at {x: xr, y: 0, z: 0}
+  nub_r3 = add cylinder(d: 6, h: rest_z + 7) at {x: xr - 0.574*(razor_d/2 + slack + 3), y: 0.819*(razor_d/2 + slack + 3), z: 0}
+  cap_r3 = fillet nub_r3.top.edges 2.6
+  tip_b = fillet arm_b.top.edges tip*0.3
+  tip_r = fillet arm_r.top.edges tip*0.3
+  tip1 = fillet foot1.top.edges 2.4
+  tip2 = fillet foot2.top.edges 2.4
+  tip3 = fillet foot3.top.edges 2.4
+  tip4 = fillet foot4.top.edges 2.4
+  tip5 = fillet foot5.top.edges 2.4
+  tip6 = fillet foot6.top.edges 2.4
+  // face
+  socks  = cut cylinder(d: eye_d + 0.4, depth: 4) on head.side at [{angle: -113, lat: 3}, {angle: -67, lat: 3}]
+  smile  = cut stroke([-6, 2.5], [-3.6, -0.6], [0, -1.8], [3.6, -0.6], [6, 2.5], w: 2.2, r: 3, h: 30, round: true) at {x: 0, y: -29.4*head_d/66, z: head_z - 7} along -y
+  cheeks = add cylinder(d: 8, h: 1.2) on head.side at [{angle: -134, lat: -11}, {angle: -46, lat: -11}]
+  blush  = fillet cheeks.top.edges 1
+  flat  = cut box(400, 400, h: 20) at {x: 0, y: 0, z: -20}
+  // hollow under the body, open to the air between the arms
+  under  = cut cone(42, 4, h: 20) at {x: 0, y: 0, z: 0}
+  vent1 = cut cylinder(d: 7, h: 45) at {x: 0, y: 0, z: 0} along [0.3420, 0.9397, 0]
+  vent2 = cut cylinder(d: 7, h: 45) at {x: 0, y: 0, z: 0} along [-0.3420, 0.9397, 0]
+  vent3 = cut cylinder(d: 7, h: 45) at {x: 0, y: 0, z: 0} along [0.3420, -0.9397, 0]
+  vent4 = cut cylinder(d: 7, h: 45) at {x: 0, y: 0, z: 0} along [-0.3420, -0.9397, 0]
+}
+for i in 1..2 {
+  part eye[i] material PETG color "#1b1b22" print: ball.bottom {
+    ball  = cylinder(d: eye_d, h: 7.6) on octopus.socks[i].floor
+    round = fillet ball.top.edges 3.5
+  }
+}
+
+part toothbrush reference color "#7fb8d8" {
+  handle = cylinder(d: brush_d, h: 120) at {x: xb, y: 0, z: rest_z}
+  stem   = add cone(brush_d, 6, h: 35) on handle.top
+  head   = add box(11, 6, h: 30) on stem.top
+  brist  = add box(9, 10, h: 24) on head.side(-y)
+}
+part razor reference color "#8a8f98" {
+  handle = cylinder(d: razor_d, h: 115) at {x: xr, y: 0, z: rest_z}
+  neck   = add cone(razor_d, 7, h: 15) on handle.top
+  blade  = add box(42, 12, h: 24) on neck.top
+}
+check single_solid(octopus)
+check water_held(octopus) <= 1 ml
+check tip_angle(octopus, with: [toothbrush, razor]) >= 15 deg
+check fits_bed(octopus, bed: size(220, 220, 250))
+
+// a knock from a hand reaching past, at the top of each arm
+fixed octopus.skirt.side
+load 10 N on octopus.arm_b.side toward -y within z 78..90
+check safety_factor(octopus, fine: true, ignore: [arm_r, leg_r1, leg_r2, leg_r3, leg_r4, nub_r1, nub_r2, nub_r3, cap_r1, cap_r2, cap_r3, tip_r, foot1, foot2, foot3, foot4, foot5, foot6]) >= 2
+check looks("front: round head with two big black eyes and a smile, an arm winding up on each side; top: six arms curling flat on the counter and one coil round each handle",
+  seen: "front: round head, two big black eyes, small smile, a wavy arm rising on each side; top: round head, six arms with curled ends, a full ring of arm round each handle")
+accept W0751 octopus "the winding arms are the point of the design: print with tree supports"
+accept W0750 octopus "same supports; the smile and cheeks only start as 1 mm2 specks"
+accept W0753 octopus "the eye covers the top of its socket"

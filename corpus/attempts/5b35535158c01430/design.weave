@@ -1,0 +1,30 @@
+design cactus_magnet "Little potted cactus fridge magnet, 10x3 round magnet pressed into the back"
+
+param magnet_d = 10 in 5..12
+param magnet_t = 3 in 1..4
+param press = 0.1 in -0.1..0.3     // added to the magnet diameter for the pocket
+param body_t = 7 in 6..10          // thickness of the cactus off the fridge
+param pot_t = 8.5 in 7..12
+
+mounted on wall                    // fridge door is the plane y = 0, front faces -y
+let magnet_z = 30
+
+part cactus material PLA print: +y color "#4f9d5b" {
+  trunk = stroke([0, 12], [0, 45], w: 20, h: body_t, round: true) at {x: 0, y: 0, z: 0} along -y
+  arm_l = add stroke([0, 25], [-17, 25], [-17, 37], w: 8.5, r: 6, h: body_t - 1, round: true) at {x: 0, y: 0, z: 0} along -y
+  arm_r = add stroke([0, 32], [17, 32], [17, 45], w: 8.5, r: 6, h: body_t - 1, round: true) at {x: 0, y: 0, z: 0} along -y
+  soft = fillet edges(trunk.top, arm_l.top, arm_r.top) 2
+  pot = add polygon([-10, 0, r: 2], [10, 0, r: 2], [13, 14], [-13, 14], h: pot_t) at {x: 0, y: 0, z: 0} along -y
+  rim = add polygon([-15, 12, r: 1.5], [15, 12, r: 1.5], [15, 18, r: 1.5], [-15, 18, r: 1.5], h: pot_t + 1.5) at {x: 0, y: 0, z: 0} along -y
+  soft_pot = fillet edges(pot.top, rim.top) 1
+  flower = add cylinder(d: 5, h: body_t + 0.5) at [for i in 0..4: {x: 3.6 * sin(i * 72), y: 0, z: 55 + 3.6 * cos(i * 72)}] along -y
+  heart = add cylinder(d: 4.4, h: body_t + 1.5) at {x: 0, y: 0, z: 55} along -y
+  spines = add stroke([0, 0], [0, 3.5], w: 1.2, h: body_t + 0.7, round: true) at [for p in [[-4.5, 23], [4.5, 23], [0, 29], [-4.5, 35], [4.5, 35], [0, 41]]: {x: p[1], y: 0, z: p[2]}] along -y
+  seat = cut cylinder(d: magnet_d + press, h: magnet_t + 0.1) at {x: 0, y: 0, z: magnet_z} along -y
+  lead = chamfer edges(seat) 0.3
+}
+part magnet reference {
+  disc = cylinder(d: magnet_d, h: magnet_t) at {x: 0, y: -0.1, z: magnet_z} along -y
+}
+check single_solid(cactus)
+check min_wall(cactus) >= 1.6

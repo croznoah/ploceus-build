@@ -1,0 +1,37 @@
+design leaf_trivet "Round oak trivet, pierced leaves, routed with one 1/4 inch bit"
+
+param trivet_d = 200 in 190..220 "Outside diameter"
+param stock_t = 20 in 15..25 "Oak board thickness"
+param bit_d = 6.35 "1/4 inch straight or spiral bit"
+param corner_r = 3.5 in 3.3..3.8 "Inside corners: a little over the bit's radius"
+param rib = 5 in 4.5..6 "Width of midribs and side veins"
+
+let q = trivet_d / 200      // the pattern grows with the disc, the ribs do not
+let h = rib / 2
+let k = 0.75                // side veins: mm outward per mm away from the midrib
+let e = h * sqrt(1 + k*k)   // half a vein, measured along the midrib
+let v1 = 36*q               // where the two pairs of veins leave the midrib
+let v2 = 57*q
+let c = cos(30)             // small leaves sit 30 degrees round from the big ones
+
+part trivet material oak grain: x made: machined color "#c49a62" {
+  disc = cylinder(d: trivet_d, h: stock_t)
+  // six big leaves: three openings each side of a midrib, side veins left between them
+  for i, m in [1, -1] {
+    base[i] = cut polygon([21*q, m*h, r: corner_r], [34*q, m*15.5*q, r: 28], [v1 + k*21.5*q - e, m*21.5*q, r: corner_r], [v1 + k*h - e, m*h, r: corner_r], h: stock_t) at {x: 0, y: 0, z: 0} repeat 6 around z
+    belly[i] = cut polygon([v1 + k*h + e, m*h, r: corner_r], [v1 + k*22*q + e, m*22*q, r: corner_r], [61.5*q, m*20.5*q, r: 25], [v2 + k*17*q - e, m*17*q, r: corner_r], [v2 + k*h - e, m*h, r: corner_r], h: stock_t) at {x: 0, y: 0, z: 0} repeat 6 around z
+    tip[i] = cut polygon([v2 + k*h + e, m*h, r: corner_r], [v2 + k*14.5*q + e, m*14.5*q, r: corner_r], [81*q, m*10*q, r: 30], [94*q, m*h, r: corner_r], h: stock_t) at {x: 0, y: 0, z: 0} repeat 6 around z
+  }
+  // a small leaf between each two, near the rim
+  bud = cut polygon([57*q*c, 57*q/2, r: corner_r], [(73*c - 5)*q, (36.5 + 10*c)*q, r: 16], [94*q*c, 47*q, r: corner_r], [(73*c + 5)*q, (36.5 - 10*c)*q, r: 16], h: stock_t) at {x: 0, y: 0, z: 0} repeat 6 around z
+}
+
+// a 10 kg pot, with the trivet bridging a gap across the weak way of the grain
+fixed trivet.disc.bottom within y -100..-85
+fixed trivet.disc.bottom within y 85..100
+load 10 kg on trivet.disc.top
+check safety_factor(trivet) >= 3
+check single_solid(trivet)
+check makeable(trivet)
+check min_wall(trivet) >= 4.4
+check corner_r > bit_d/2

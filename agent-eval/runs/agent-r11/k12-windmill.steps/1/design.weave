@@ -1,0 +1,206 @@
+design whirligig "Garden windmill: a geared rotor makes a wooden man saw a log. All axles and pins are cut from one 4 mm steel rod."
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }
+
+param pole_d = 28 in 20..40          // garden pole (broom handle) it stands on
+param rod = 4 in 3.9..4.1            // steel rod
+param run = 0.4 in 0.3..0.6          // play in holes the rod turns in
+param press = 0 in -0.1..0.2         // added to holes the rod is pushed into
+param rotor_d = 220 in 180..240
+param crank = 5.5 in 4..6            // crank radius: length of the saw stroke
+
+let free = rod + run
+let tight = rod + press
+let m = 1.25
+let zs = 124                         // rotor axle height
+let yg = -30                         // crank axle, one gear pair to the side
+let deck_z = 151                     // deck underside
+let top_z = deck_z + 5
+let yaw_x = -12                      // the head turns to the wind about this line
+let hip_y = -10
+let hip_z = 200
+let tail_z = 196
+let sh_y = -4
+let sh_z = 240
+let hand_y = 24
+let hand_z = 194
+let log_y = 62
+let log_z = 189
+let rotor_x = -41.5                  // back of the rotor
+let xm = 17                          // middle of the man
+
+// ---- what stands still on the pole
+part pole_cap material PETG print: flipped color "#5b4636" {
+  body   = cylinder(d: pole_d + 8, h: 74) at {x: yaw_x, y: 0, z: 0}
+  socket = cut cylinder(d: pole_d + 0.6, depth: 50) on body.bottom
+  seat   = cut hole(d: tight, depth: 22) on body.top
+  screw  = cut hole(d: 3.6) on body.side at {angle: 180, z: 20} through wall
+  soft   = chamfer body.top.edges 2
+}
+
+// ---- the head: deck, bearings, yaw bore
+part frame material PETG print: flipped color "#4f7a4a" {
+  deck    = box(74, 126, h: 5) at {x: 7, y: 21, z: deck_z}
+  round   = fillet deck.edges(z) 6
+  tower_a = add box(40, 22, h: deck_z - zs + 10) at {x: -20, y: 0, z: zs - 10}
+  tower_b = add box(24, 16, h: deck_z - zs + 10) at {x: -12, y: yg, z: zs - 10}
+  ramp    = cut polygon([-41, 140], [-41, 152], [-29, 152], h: 30) at {x: 0, y: 15, z: 0} along -y   // prints without support
+  column  = add cylinder(d: 22, h: 42) at {x: yaw_x, y: 0, z: 76}
+  lugs    = add box(20, 5, h: 16) at [{x: 34, y: -5.2, z: deck_z - 16}, {x: 34, y: 5.2, z: deck_z - 16}]
+  yaw     = cut hole(d: free, depth: 40) at {x: yaw_x, y: 0, z: 76} along +z
+  shaft_b = cut hole(d: free, depth: 40) at {x: -40, y: 0, z: zs} along +x
+  axle_b  = cut hole(d: free, depth: 24) at {x: -24, y: yg, z: zs} along +x
+  slot_p  = cut box(9, 15, h: 5) at {x: xm, y: yg, z: deck_z}
+  planks  = cut box(74, 1, h: 0.6) at [for i in 0..6: {x: 7, y: -20 + i * 15.5, z: top_z - 0.6}]
+  man_s   = cut hole(M3 countersunk) at [{x: xm, y: -14, z: deck_z}, {x: xm, y: 4, z: deck_z}] along +z through
+  log_s   = cut hole(M3 countersunk) at [{x: 1, y: log_y, z: deck_z}, {x: 24, y: log_y, z: deck_z}] along +z through
+  vane_s  = cut hole(M3 clearance, depth: 20) at [{x: 29, y: -10, z: 143}, {x: 39, y: -10, z: 143}] along +y
+}
+
+part vane material PETG print: -y color "#b8402f" {
+  body  = polygon([25, 135], [90, 134], spline([112, 108], [150, 98]), [205, 92], [184, 143], [205, 194], spline([150, 188], [112, 178]), [90, 152], [44.5, 150.5], [25, 150.5], h: 5) at {x: 0, y: 2.5, z: 0} along -y
+  slits = cut slot(38, 5, depth: 5) at [{x: 152, y: 2.5, z: 122}, {x: 152, y: 2.5, z: 143}, {x: 152, y: 2.5, z: 164}] along -y
+  holes = cut hole(M3 clearance, depth: 5) at [{x: 29, y: 2.5, z: 143}, {x: 39, y: 2.5, z: 143}] along -y
+}
+
+// ---- drive
+part rotor material PETG print: +x color "#d8a531" {
+  hub    = cylinder(d: 26, h: 22) at {x: rotor_x, y: 0, z: zs} along -x
+  nose   = fillet hub.top.edges 7
+  blades = add loft(polygon([0, -8.5], [0, -5], [-14, 9], [-14, 5.5]), polygon([0, -14.5], [0, -11], [-26, 15], [-26, 11.5]), h: rotor_d / 2 - 9) at {x: rotor_x, y: 0, z: zs + 9} repeat 6 around hub.side
+  bore   = cut hole(d: rod + 0.1, depth: 17) on hub.bottom
+  grub   = cut hole(M3 tap, depth: 13) at {x: rotor_x - 7, y: 13 * cos(60), z: zs + 13 * sin(60)} along [0, -cos(60), -sin(60)]
+}
+part shaft material aisi1018 { body = cylinder(d: rod, h: 72) at {x: -58, y: 0, z: zs} along +x }
+part pinion material PETG print: +x color "#d8d2c0" {
+  boss  = cylinder(d: 14, h: 7) at {x: 1, y: 0, z: zs} along +x
+  teeth = add gear(teeth: 12, module: m, h: 6, backlash: 0.3) at {x: 8, y: 0, z: zs} along +x
+  bore  = cut hole(d: rod + 0.1, depth: 13) at {x: 1, y: 0, z: zs} along +x
+  grub  = cut hole(M3 tap, depth: 7) at {x: 4.5, y: 0, z: zs - 7} along +z
+}
+part crank_gear material PETG print: +x color "#d8d2c0" {
+  boss  = cylinder(d: 24, h: 7) at {x: 1, y: yg, z: zs} along +x
+  teeth = add gear(teeth: 36, module: m, h: 6) at {x: 8, y: yg, z: zs} along +x spin 5
+  bore  = cut hole(d: rod + 0.1, depth: 13) at {x: 1, y: yg, z: zs} along +x
+  pin_h = cut hole(d: tight, depth: 10) at {x: 14, y: yg + crank, z: zs} along -x
+  grub  = cut hole(M3 tap, depth: 12) at {x: 4.5, y: yg, z: zs - 12} along +z
+}
+part axle material aisi1018 { body = cylinder(d: rod, h: 47) at {x: -33, y: yg, z: zs} along +x }
+part collar material PETG color "#d8d2c0" print: -x {
+  body = cylinder(d: 14, h: 8) at {x: -33, y: yg, z: zs} along +x
+  bore = cut hole(d: rod + 0.1, depth: 8) at {x: -33, y: yg, z: zs} along +x
+  grub = cut hole(M3 tap, depth: 7) at {x: -29, y: yg, z: zs - 7} along +z
+}
+part crank_pin material aisi1018 { body = cylinder(d: rod, h: 15.5) at {x: 4, y: yg + crank, z: zs} along +x }
+part pushrod material PETG print: -x color "#d8d2c0" {
+  bar  = stroke([yg + crank, zs], [yg, tail_z], w: 5, h: 5) at {x: xm - 2.5, y: 0, z: 0} along +x
+  eyes = add cylinder(d: 10, h: 5) at [{x: xm - 2.5, y: yg + crank, z: zs}, {x: xm - 2.5, y: yg, z: tail_z}] along +x
+  hole = cut hole(d: free, depth: 5) at [{x: xm - 2.5, y: yg + crank, z: zs}, {x: xm - 2.5, y: yg, z: tail_z}] along +x
+}
+
+// ---- the man
+part legs material PETG color "#3d4f6b" {
+  base  = box(17, 30, h: 8) at {x: xm, y: -5, z: top_z}
+  leg   = add polygon([-20, top_z], [4, top_z], [4, top_z + 4], [-5, top_z + 9], [-3, 180], [-4, 200, r: 5], [-10, 206, r: 5], [-16, 200, r: 5], [-17, 180], [-17, top_z + 9], h: 5) at [{x: xm - 13.5, y: 0, z: 0}, {x: xm + 8.5, y: 0, z: 0}] along +x
+  hip   = cut hole(d: tight, depth: 27) at {x: xm - 13.5, y: hip_y, z: hip_z} along +x
+  screw = cut hole(d: 2.5, depth: 8) at [{x: xm, y: -14, z: top_z}, {x: xm, y: 4, z: top_z}] along +z
+}
+part hip_pin material aisi1018 { body = cylinder(d: rod, h: 27) at {x: xm - 13.5, y: hip_y, z: hip_z} along +x }
+part man material PETG print: -x color "#c8955a" {
+  body  = polygon([-5, 192, r: 3], [2, 197, r: 3], [7, 212, r: 6], [6, 234, r: 5], [2, 243, r: 1.5], [2, 246, r: 1.5], [10, 246, r: 3], [13, 254, r: 1], [17, 256, r: 1], [13, 261], [13, 264], [21, 265, r: 1], [21, 268, r: 1], [11, 269], [9, 281, r: 4], [-8, 281, r: 4], [-10, 269], [-18, 268, r: 1], [-18, 265, r: 1], [-10, 264], [-10, 250, r: 3], [-6, 245, r: 1.5], [-13, 243, r: 4], [-20, 230, r: 5], [-20, 212, r: 5], [-30, 203, r: 4], [-37, 195, r: 4], [-31, 189, r: 4], h: 16) at {x: xm - 8, y: 0, z: 0} along +x
+  soft  = chamfer body.top.edges, body.bottom.edges 0.8
+  fork  = cut box(x: 6, y: 20, z: 34) at {x: xm, y: -31, z: 175}
+  hip   = cut hole(d: free, depth: 16) at {x: xm - 8, y: hip_y, z: hip_z} along +x
+  shoulder = cut hole(d: free, depth: 16) at {x: xm - 8, y: sh_y, z: sh_z} along +x
+  tail  = cut hole(d: tight, depth: 16) at {x: xm - 8, y: yg, z: tail_z} along +x
+  eye   = cut cylinder(d: 2.6, depth: 0.8) at {x: xm + 8, y: 7, z: 258} along -x
+  eye2  = cut cylinder(d: 2.6, depth: 0.8) at {x: xm - 8, y: 7, z: 258} along +x
+}
+part tail_pin material aisi1018 { body = cylinder(d: rod, h: 16) at {x: xm - 8, y: yg, z: tail_z} along +x }
+part shoulder_pin material aisi1018 { body = cylinder(d: rod, h: 25) at {x: xm - 12.5, y: sh_y, z: sh_z} along +x }
+let arm_line() = stroke([sh_y, sh_z], [5, 214], [hand_y, hand_z], w: 9, r: 8, h: 4, round: true)
+part arm_l material PETG print: -x color "#b0402f" {
+  body = arm_line() at {x: xm - 12.5, y: 0, z: 0} along +x
+  sh   = cut hole(d: tight, depth: 4) at {x: xm - 12.5, y: sh_y, z: sh_z} along +x
+  hand = cut hole(d: free, depth: 4) at {x: xm - 12.5, y: hand_y, z: hand_z} along +x
+}
+part arm_r material PETG print: -x color "#b0402f" {
+  body = arm_line() at {x: xm + 8.5, y: 0, z: 0} along +x
+  sh   = cut hole(d: tight, depth: 4) at {x: xm + 8.5, y: sh_y, z: sh_z} along +x
+  hand = cut hole(d: free, depth: 4) at {x: xm + 8.5, y: hand_y, z: hand_z} along +x
+}
+part hand_pin material aisi1018 { body = cylinder(d: rod, h: 25) at {x: xm - 12.5, y: hand_y, z: hand_z} along +x }
+part saw material PETG print: -x color "#b9bfc4" {
+  blade  = polygon([30, 189.4], [92, 189.4], [92, 193], [87, 198.4], [30, 198.4], h: 2.4) at {x: 9.2, y: 0, z: 0} along +x
+  handle = add polygon([17, 186, r: 4], [32, 186, r: 3], [35, 189.4], [35, 198.4], [30, 203, r: 3], [16, 203, r: 4], h: 2.4) at {x: 9.2, y: 0, z: 0} along +x
+  grip   = add cylinder(d: 10, h: 15.6) at {x: 9.2, y: hand_y, z: hand_z} along +x
+  teeth  = cut polygon([-1.3, -0.1], [1.3, -0.1], [0, 1.4], h: 2.4) at [for i in 0..17: {x: 9.2, y: 39 + i * 3, z: 189.4}] along +x
+  bore   = cut hole(d: tight, depth: 15.6) at {x: 9.2, y: hand_y, z: hand_z} along +x
+}
+
+// ---- the work
+part buck material PETG print: -x color "#d9b77c" {
+  arm_a = stroke([log_y - 17, top_z + 3], [log_y + 17, top_z + 31], w: 6, h: 34) at {x: -4.5, y: 0, z: 0} along +x
+  arm_b = add stroke([log_y + 17, top_z + 3], [log_y - 17, top_z + 31], w: 6, h: 34) at {x: -4.5, y: 0, z: 0} along +x
+  seat  = cut cylinder(d: 28.4, h: 34) at {x: -4.5, y: log_y, z: log_z} along +x
+  post  = add box(34, 10, h: 23) at {x: 12.5, y: log_y, z: top_z}
+  screw = cut hole(d: 3.4, depth: 30) at [{x: 1, y: log_y, z: top_z}, {x: 24, y: log_y, z: top_z}] along +z
+}
+part log material PETG print: -z color "#7a5230" {
+  body   = cylinder(d: 28, h: 44) at {x: -9.5, y: log_y, z: log_z} along +x
+  flat   = cut box(60, 40, h: 10) at {x: 12.5, y: log_y, z: 169}      // lies on the buck, and on the bed
+  window = cut box(3.2, 40, h: 10) at {x: 10.4, y: log_y, z: 189}
+  kerf   = cut box(3.2, 40, h: 10) at {x: 10.4, y: log_y, z: 201}
+  ring1  = cut tube(d: 17, id: 15, h: 0.6) at {x: 33.9, y: log_y, z: log_z} along +x
+  ring2  = cut tube(d: 9, id: 7, h: 0.6) at {x: 33.9, y: log_y, z: log_z} along +x
+  screw  = cut hole(d: 2.5, depth: 8) at [{x: 1, y: log_y, z: 179}, {x: 24, y: log_y, z: 179}] along +z
+}
+part yaw_rod material aisi1018 { body = cylinder(d: rod, h: 64) at {x: yaw_x, y: 0, z: 52} }
+part pole reference material oak { body = cylinder(d: pole_d, h: 300) at {x: yaw_x, y: 0, z: -250} }
+
+assembly {
+  rotor hinge +x at {y: 0, z: zs} continuous "the wind turns it"
+  shaft with rotor
+  pinion with rotor
+  crank_gear hinge +x at {y: yg, z: zs} gear pinion
+  axle with crank_gear
+  collar with crank_gear
+  crank_pin with crank_gear
+  pushrod hinge +x at {y: yg + crank, z: zs} on crank_gear
+  man hinge +x at {y: hip_y, z: hip_z}
+  pushrod hinge +x at {y: yg, z: tail_z} on man
+  tail_pin with man
+  arm_l hinge +x at {y: sh_y, z: sh_z} on man
+  arm_r with arm_l
+  shoulder_pin with arm_l
+  saw slide +y
+  arm_l hinge +x at {y: hand_y, z: hand_z} on saw
+  hand_pin with saw
+}
+
+hardware M3x12 countersunk x2 at frame.man_s "up into the legs"
+hardware M3x35 countersunk x2 at frame.log_s "up through the buck into the log"
+hardware M3x20 socket x2 at frame.vane_s "tail, with nuts"
+hardware M3 nut x2 "for the tail screws"
+hardware M3x8 set screw x2 "rotor and crank gear, onto a filed flat"
+hardware M3x5 set screw x2 "pinion and collar"
+hardware M4 washer x4 "one at each turning face"
+hardware 3.5x16 wood screw x1 at pole_cap.screw "into the pole"
+
+// gust of 20 m/s: about 15 N on the rotor, 5 N sideways on the tail
+fixed vane.holes
+load 5 N on vane.body.top toward -y
+fixed pole_cap.socket
+load 60 N at {x: yaw_x + 2, y: 0, z: 72} on pole_cap toward +x       // the rod prying at the mouth of its hole
+fixed yaw_rod.body.side within z 52..74
+load 17.9 N at {x: yaw_x, y: 0, z: 116} on yaw_rod toward +x           // 15 N at rotor height, carried by the 40 mm bore
+check safety_factor(yaw_rod) >= 1.5
+check safety_factor(vane) >= 3
+check safety_factor(pole_cap) >= 3
+check cycle(rotor)
+check min_wall(frame) >= 1.6
+check single_solid(frame)
+check single_solid(rotor)
+check single_solid(man)
+check looks("side: a folk-art whirligig on a pole, paddle rotor in front, swallow-tail vane behind; right: a flat cut-out man with a brimmed hat pushing a saw through a log on a sawbuck", seen: "side: six yellow slanted blades with a round nose in front, green deck on a brown pole cap, red swallow-tail with three slots behind; right: tan flat man with brimmed hat and pointed nose, red arms on a grey toothed saw that crosses a round brown log on an X-shaped buck, pushrod from a gear to his back")
+accept W0755 "set the slicer's elephant foot compensation to 0.2 mm"
+accept W0751 man.fork "one open slot, 14 mm deep: support there pulls straight out"

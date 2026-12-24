@@ -1,0 +1,45 @@
+sink_plug: Soft tapered plug for a 45 mm sink drain, with a pull loop
+built in 10 ms, 2 parts, 1 error, 0 warnings; 2 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 plug.loop (each with its fix under `problems` at the end)
+
+part drain (reference): 90 x 90 x 16 mm (x -45..45, y -45..45, z 0..16), 76,340.7 mm³, 4 faces, 1 hole or loop through
+  sink  cylinder d90 h16 at …                  +101,787 mm³  [x -45..45, y -45..45, z 0..16]
+  bore  hole d45 on sink.top at … through     −25,446.9 mm³  [x -22.5..22.5, y -22.5..22.5, z 0..16]
+
+part plug (TPU, printed): 56 x 56 x 23.25 mm (x -28..28, y -28..28, z 0..23.25), 29,829.7 mm³, 10 faces
+  body    revolve polygon 8 points                    +40,744.6 mm³  [x -28..28, y -28..28, z 0..23.25]
+  hollow  revolve polygon 5 points at …               −10,914.9 mm³  [x -18.5..18.5, y -18.5..18.5, z 0..20]
+  loop    sweep ellipse 6x10 along path of 5 points  FAILED (see problems)
+
+checks
+  pass  single_solid(plug)  [C0101]
+  skip  safety_factor(plug) >= 2  (nothing loads `plug`: add what pushes on it and what holds it, `load 20 N at plug.<feature>.top toward -z` and `fixed plug.<feature>.<face>`)  [C0303]
+  pass  min_wall(plug) >= 2.4  (min_wall(plug) is 3.09 mm, between `body.side(3)` and `hollow.side(2)` near (19.9, -2.5, 2.3))  [C0201]
+  skip  deflection(plug) <= 15 mm  (nothing loads `plug`: add what pushes on it and what holds it, `load 20 N at plug.<feature>.top toward -z` and `fixed plug.<feature>.<face>`)  [C0301]
+note[N0202] bill of materials: make plug (36.1 g TPU, 29.8 cm³); not made here (reference) drain
+note[N0604] print: `plug` lies on its +z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 56 x 56 x 23.3 mm, 2284.7 mm² on the bed; needs no support
+note[N0602] material: `plug` TPU 36.1 g solid, about 36.1 g printed, 12.4 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0593] `plug` is soft and gives way: parts `drain` and `plug` overlap: 333.107 mm³ of both, within x -23.25..23.25, y -23.25..23.25, z 9.786..16
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed plug.body.side(2) on `plug` (276.6 mm², 1 face, facing -z)
+
+problems
+error[E0520] plug.loop: the path bends tighter near (-15.0, 0.0, 38.0) (radius 3.600 mm) than the outline reaches from it (5.000 mm): the sweep would run into itself
+  --> design.weave:29:3
+   |  loop = add sweep(ellipse(loop_w, 10), along: path([-15, 0, z_top - 2], [-15, 0, z_top + 16], [0, 0, z_top + 33], [15, 0, z_top + 16], [15, 0, z_top - 2], r: loop_w / 2 + 0.6)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline
+end: 1 error, 0 warnings; 2 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] plug.loop; fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline; all of them, with fixes, under `problems` above
+sink_plug: Soft tapered plug for a 45 mm sink drain, with a pull loop
+built in 10 ms, 2 parts, 1 error, 0 warnings; 2 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] plug.loop: the path bends tighter near (-15.0, 0.0, 38.0) (radius 3.600 mm) than the outline reaches from it (5.000 mm): the sweep would run into itself
+  --> design.weave:29:3
+   |  loop = add sweep(ellipse(loop_w, 10), along: path([-15, 0, z_top - 2], [-15, 0, z_top + 16], [0, 0, z_top + 33], [15, 0, z_top + 16], [15, 0, z_top - 2], r: loop_w / 2 + 0.6)) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii (on a spline: move the points there further apart, or draw it as `path(…, r: 20)`), or a smaller outline
+wrote a.png (4 views, drawn on the CPU in 46 ms)
+wrote b.png (4 views, drawn on the CPU in 61 ms)

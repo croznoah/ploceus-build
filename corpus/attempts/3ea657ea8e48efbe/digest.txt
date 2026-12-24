@@ -1,0 +1,110 @@
+3..33, y -33..33, z 13..79]
+  skirt   cone d60/46 h24 at …                               +42,261.2 mm³  [x -30..30, y -30..30, z 0..22.71]
+  neck    fillet 8 on 3 edges                                   +429.4 mm³
+  arm_b   loft circle d10 to circle d10 to circle d6 (smooth) along spline path through 16 points (192.87 mm long) at …     +13,581.3 mm³  [x -72.3..-22, y -19.93..19.45, z -0.31..95.46]
+  arm_r   loft circle d10 to circle d10 to circle d6 (smooth) along spline path through 16 points (188.77 mm long) at …     +13,282.1 mm³  [x 22..71.3, y -19.43..18.95, z -0.31..95.42]
+  tip_b   fillet 2.7 on 1 edge                                   −22.3 mm³
+  tip_r   fillet 2.7 on 1 edge                                   −22.2 mm³
+  tip1    fillet 2.4 on 1 edge                                   −15.3 mm³
+  tip2    fillet 2.4 on 1 edge                                   −15.3 mm³
+  tip3    fillet 2.4 on 1 edge                                   −15.3 mm³
+  tip4    fillet 2.4 on 1 edge                                   −15.3 mm³
+  tip5    fillet 2.4 on 1 edge                                   −15.3 mm³
+  tip6    fillet 2.4 on 1 edge                                   −15.3 mm³
+  socks   cylinder d12.4 h4 on head.side x2                     −895.3 mm³  [x -18.36..18.36, y -32.24..-24.22, z 41.33..53.89]
+  smile   stroke 5 points w2.2 h30 at … along -y                 −96.5 mm³  [x -7.1..7.1, y -32.37..-29.4, z 36.26..42.6]
+  cheeks  cylinder d8 h1.2 on head.side x2                      +132.9 mm³  [x -26.25..26.25, y -26.98..-20.3, z 35.55..43.68]
+  blush   fillet 1 on 2 edges                                    −10.2 mm³
+  flat    box 400x400x20 at …                                 −1,071.6 mm³  [x -72.3..71.3, y -59.75..59.75, z -2.43..0]
+  under   cone d42/4 h20 at …                                −10,199.7 mm³  [x -21..21, y -21..21, z 0..20]
+  vent1   cylinder d7 h45 at … along …                          −192.5 mm³  [x 3.61..13.48, y 16.34..29.2, z 0..3.5]
+  vent2   cylinder d7 h45 at … along …                          −249.7 mm³  [x -18.64..-3.61, y 16.34..42.87, z 0..3.5]
+  vent3   cylinder d7 h45 at … along …                          −249.7 mm³  [x 3.61..18.64, y -42.87..-16.34, z 0..3.5]
+  vent4   cylinder d7 h45 at … along …                          −192.5 mm³  [x -13.48..-3.61, y -29.2..-16.34, z 0..3.5]
+
+part eye1 (PETG, printed): 12.926 x 10.615 x 12.203 mm (x -18.717..-5.791, y -34.911..-24.296, z 41.526..53.729), 773.3 mm³, 4 faces
+  ball   cylinder d12 h7.6 on octopus.socks[1].floor (facing (-0.39, -0.919, 0.052))      +859.5 mm³  [x -19.81..-5.79, y -36.01..-24.3, z 41.53..53.91]
+  round  fillet 3.5 on 1 edge                                   −86.2 mm³
+
+part eye2 (PETG, printed): 12.926 x 10.615 x 12.203 mm (x 5.791..18.717, y -34.911..-24.296, z 41.526..53.729), 773.3 mm³, 4 faces
+  ball   cylinder d12 h7.6 on octopus.socks[2].floor (facing (0.39, -0.919, 0.052))      +859.5 mm³  [x 5.79..19.81, y -36.01..-24.3, z 41.53..53.91]
+  round  fillet 3.5 on 1 edge                                   −86.2 mm³
+
+part toothbrush (reference): 16 x 35 x 185 mm (x -61.5..-45.5, y -27..8, z 11..196), 31,822.7 mm³, 15 faces
+  handle  cylinder d16 h120 at …         +24,127.4 mm³  [x -61.5..-45.5, y -8..8, z 11..131]
+  stem    cone d16/6 h35 on handle.top    +3,555.2 mm³  [x -61.5..-45.5, y -8..8, z 131..166]
+  head    box 11x6x30 on stem.top           +1,980 mm³  [x -59..-48, y -3..3, z 166..196]
+  brist   box 9x10x24 on head.side(-y)      +2,160 mm³  [x -58..-49, y -27..-3, z 176..186]
+
+part razor (reference): 42 x 15 x 154 mm (x 32..74, y -7.5..7.5, z 11..165), 33,906.5 mm³, 9 faces
+  handle  cylinder d15 h115 at …         +20,322.2 mm³  [x 45.5..60.5, y -7.5..7.5, z 11..126]
+  neck    cone d15/7 h15 on handle.top    +1,488.3 mm³  [x 45.5..60.5, y -7.5..7.5, z 126..141]
+  blade   box 42x12x24 on neck.top         +12,096 mm³  [x 32..74, y -6..6, z 141..165]
+
+checks
+  pass  single_solid(octopus)  [C0101]
+  pass  water_held(octopus) <= 1 ml  (water_held(octopus) is 0 mm³ (0 ml))  [C0211]
+  pass  gap(octopus, toothbrush) >= 0  (gap(octopus, toothbrush) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(octopus, toothbrush)`, and the play where they should not touch with `clearance(octopus, toothbrush) >= …`)  [C0202]
+  pass  tip_angle(octopus, with: …) >= 15 deg  (tip_angle(octopus, with: …) is 46.6 deg)  [C0210]
+  pass  fits_bed(octopus, bed: size(220, 220, 250))  [C0102]
+  skip  safety_factor(octopus, ignore: …) >= 2  (`octopus` does not build without `arm_r`, `foot1`, `foot2`, `foot3`, `foot4`, `foot5`, `foot6`, `tip_r`, `tip1`, `tip2`, `tip3`, `tip4`, `tip5`, `tip6`: the shapes touch near (-65.728, 0.808, 5.961) (arm_b.side, leg_b1.side(1), leg_b1.round(2), nub_b1.side) without crossing: faces tangent there, which the kernel cannot settle exactly)  [C0303]
+note[N0112] outline: `octopus` front fills 56% of its hull, 1.51 wide per tall, 3 notches (top 33% of the hull, 89% deep; bottom-left 6% of the hull, 20% deep; right 5% of the hull, 18% deep), 0 holes; right fills 73% of its hull, 1.26 wide per tall, 3 notches (left 14% of the hull, 36% deep; bottom-right 10% of the hull, 28% deep; top 2% of the hull, 18% deep), 0 holes; top fills 70% of its hull, 1.19 wide per tall, 8 notches (top 4% of the hull, 23% deep; bottom 4% of the hull, 23% deep; top-left 3% of the hull, 25% deep; top 3% of the hull, 23% deep; …), 4 holes. The outline is what reads at a glance: compare it with the look (`ploceus render --style silhouette` draws it, with a light line where one shape passes in front of another)
+note[N0112] outline: `eye1` front fills 98% of its hull, 1.07 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.88 wide per tall, no notches, 0 holes; top fills 98% of its hull, 1.23 wide per tall, no notches, 0 holes. The outline is what reads at a glance: compare it with the look (`ploceus render --style silhouette` draws it, with a light line where one shape passes in front of another)
+note[N0112] outline: `eye2` front fills 98% of its hull, 1.07 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.88 wide per tall, no notches, 0 holes; top fills 98% of its hull, 1.23 wide per tall, no notches, 0 holes. The outline is what reads at a glance: compare it with the look (`ploceus render --style silhouette` draws it, with a light line where one shape passes in front of another)
+note[N0102] stands on the table (z 0) on: `octopus.skirt` within x -67.9..66.9, y -57..57; `octopus.arm_b` within x -64..-29.9, y -12.4..4.4; `octopus.arm_r` within x 29.9..63.1, y -12..4.4; `octopus.root1` within x -24.8..-16.2, y -28.8..-20.4; `octopus.foot1` within x -47.1..-21.7, y -40.3..-23.2; `octopus.root2` within x -3.8..3.8, y -36.4..-29.8; `octopus.foot2` within x -2..19, y -57..-36; `octopus.root3` within x 16.2..24.8, y -28.8..-20.4; `octopus.foot3` within x 21.7..47.1, y -40.3..-23.2; `octopus.root4` within x 16.2..24.8, y 20.4..28.8; `octopus.foot4` within x 21.7..47.1, y 23.2..40.3; `octopus.root5` within x -3.8..3.8, y 29.8..36.4; `octopus.foot5` within x -19..2, y 36..57; `octopus.root6` within x -24.8..-16.2, y 20.4..28.8; `octopus.foot6` within x -47.1..-21.7, y 23.2..40.3; `octopus.leg_b4` within x -58.3..-47.9, y -7..11.3; `octopus.leg_b1` within x -67.9..-54.7, y -4.1..1.5; `octopus.leg_b2` within x -62.9..-58.3, y 3..12.3; `octopus.leg_b3` within x -53.4..-44.1, y 0..12.3; `octopus.leg_r4` within x 47.6..57.6, y -6.6..10.9; `octopus.leg_r1` within x 54.2..66.9, y -4.1..1.5; `octopus.leg_r2` within x 57.6..62.1, y 2.9..11.9; `octopus.leg_r3` within x 43.9..53, y 0..11.9; `octopus.under` within x -21..21, y -21..21; `octopus.vent1` within x 3.8..13.5, y 18.3..29.2; `octopus.vent2` within x -13.5..-3.8, y 18.3..29.2; `octopus.vent3` within x 3.8..13.5, y -29.2..-18.3; `octopus.vent4` within x -13.5..-3.8, y -29.2..-18.3
+note[N0202] bill of materials: make octopus (296.9 g PETG, 233.8 cm³), eye1 (1 g PETG, 0.8 cm³), eye2 (1 g PETG, 0.8 cm³); not made here (reference) toothbrush, razor
+note[N0111] sharp outside edges running into the rounds on `octopus`: 6 (6 curved within [x -18.6..18.6, y -42.9..42.9, z 0.6..3.3])
+note[N0110] gaps between parts: `octopus` touches `eye1` over x -16.8..-5.8, y -29..-24.3, z 41.5..53.5; `octopus` touches `eye2` over x 5.8..16.8, y -29..-24.3, z 41.5..53.5; `octopus` touches `toothbrush` over x -61.5..-47.1, y -7..7.7, z 11; `octopus` touches `razor` over x 46.9..60.5, y -6.6..7.2, z 11; 5 other pairs more than 10 mm apart
+note[N0610] print: `octopus` (2506.8 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `octopus` lies on its -z side as modelled: 143.6 x 119.5 x 94.4 mm, 2598 mm² on the bed; needs support under 31 faces (2506.8 mm²): `arm_b.side` overhangs at 85 deg from upright (50 prints), 586.2 mm² at [x -70..-29.3, y -18.4..16.5, z 0..89.3]; `arm_r.side` overhangs at 86 deg from upright (50 prints), 516.5 mm² at [x 29..68.7, y -17.8..15.8, z 0..89.3]; `foot3.side` overhangs at 83 deg from upright (50 prints), 194.6 mm² at [x 20.2..49.1, y -42..-18.7, z 0..1.5]; and 28 more; bridges `under.top` 4 mm (within the 15 mm it spans); the load path from `octopus.skirt.side` to `octopus.arm_r.side` crosses the layers, where a printed part is about half as strong: lying on its -y side (`print: -y`) the layers run along it
+note[N0604] print: `eye1` lies on its ball.bottom side (`print: ball.bottom`): 12 x 12 x 7.6 mm, 111.9 mm² on the bed; needs no support
+note[N0604] print: `eye2` lies on its ball.bottom side (`print: ball.bottom`): 12 x 12 x 7.6 mm, 111.9 mm² on the bed; needs no support
+note[N0602] material: `octopus` PETG 296.9 g solid, about 296.9 g printed, 97.19 m of filament; `eye1` PETG 1 g solid, about 1 g printed, 0.32 m of filament; `eye2` PETG 1 g solid, about 1 g printed, 0.32 m of filament; in all PETG 298.8 g, 97.83 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `octopus` case main: not a clean beam, plate or pressure vessel (`octopus.skirt.side` faces several ways: a beam needs a flat end), so no fast answer but a bound: the section through (-57.7, 13.8, 49.2) (9.61 x 9.86 mm, 74.8 mm²) carries all the load past it to the supports: 3.68 MPa at (-57.7, 18.6, 50.1) by beam bending, so its peak stress is at least that (safety factor at most 8.46); FEA runs when a check reads it (`check stress(octopus) <= octopus.material.yield / 2`); PETG taken as printed as modelled, its -z side down (say `print: auto` or another side on the part); solid, as the design gives no infill (a sparse print is much weaker)
+note[N0600] structural: `octopus` case razor_side: not a clean beam, plate or pressure vessel (`octopus.skirt.side` faces several ways: a beam needs a flat end), so no fast answer but a bound: the section through (57.1, 13.3, 49.3) (9.67 x 9.9 mm, 75.1 mm²) carries all the load past it to the supports: 3.63 MPa at (57.1, 18.1, 50.1) by beam bending, so its peak stress is at least that (safety factor at most 8.57); FEA runs when a check reads it (`check stress(octopus) <= octopus.material.yield / 2`); PETG taken as printed as modelled, its -z side down (say `print: auto` or another side on the part); solid, as the design gives no infill (a sparse print is much weaker)
+note[N0103] printer: none given, so assumed nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG (as the parts say); walls under 0.8 mm are flagged. Write `printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), material: PETG }` for yours
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 9 pairs of parts for overlap (0 overlap); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints); 2 parts let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: strength beyond the load cases written, slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 10 N toward -y
+    force 10 N over octopus.arm_b.side (403.5 mm², 1 face) toward -y on `octopus`
+    fixed octopus.skirt.side on `octopus` (1,878.9 mm², 1 face, facing +z tilted 1° toward -y)
+  case razor_side: 1 load, 1 support; the loads add up to 10 N toward -y
+    force 10 N over octopus.arm_r.side (395.2 mm², 1 face) toward -y on `octopus`
+    fixed octopus.skirt.side on `octopus` (1,878.9 mm², 1 face, facing +z tilted 1° toward -y)
+
+problems
+error[E0520] octopus.nub_b1: the shapes touch near (-65.728, 0.808, 5.961) (arm_b.side, leg_b1.side(1), leg_b1.round(2), nub_b1.side) without crossing: faces tangent there, which the kernel cannot settle exactly
+  --> design.weave:60:3
+   |  nub_b1 = add cylinder(d: 5, h: rest_z + 7) at {x: xb + -0.990*(brush_d/2 + slack + 2.5), y: -0.139*(brush_d/2 + slack + 2.5), z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move `nub_b1` 0.01 mm along +x (tried: it then builds), or make the touching faces either meet exactly flush or cross by at least 0.05 mm
+   = kernel: union, build-subfaces (tangent): leg_b1.side(1) (plane); pieces 6; move 0.01; crossing-edges at build-subfaces; moved 0.01 mm along +x it builds; at (-65.728, 0.808, 5.961)
+   = downstream: skipped `octopus.cap_b1`; everything else was built, so fixing this line is the whole fix for them
+warning[W0599] the design is a figure (`octopus.smile`, `octopus.cheeks`, `eye1`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:88:3
+   |  smile  = cut stroke([-6, 2.5], [-3.6, -0.6], [0, -1.8], [3.6, -0.6], [6, 2.5], w: 2.2, r: 3, h: 30, round: true) at {x: 0, y: -29.4*head_d/66, z: head_z - 7} along -y
+   |  ^^^^^
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+   = may only come from `octopus.nub_b1` failing: fix that first, then look at this again
+end: 1 error, 1 warning; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] octopus.nub_b1; fix: move `nub_b1` 0.01 mm along +x (tried: it then builds), or make the touching faces either meet exactly flush or cross by at least 0.05 mm; all of them, with fixes, under `problems` above
+octopus_stand: Octopus that holds a toothbrush and a razor, open underneath so it drains
+built in 12712 ms, 5 parts, 1 error, 1 warning; 5 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] octopus.nub_b1: the shapes touch near (-65.728, 0.808, 5.961) (arm_b.side, leg_b1.side(1), leg_b1.round(2), nub_b1.side) without crossing: faces tangent there, which the kernel cannot settle exactly
+  --> design.weave:60:3
+   |  nub_b1 = add cylinder(d: 5, h: rest_z + 7) at {x: xb + -0.990*(brush_d/2 + slack + 2.5), y: -0.139*(brush_d/2 + slack + 2.5), z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move `nub_b1` 0.01 mm along +x (tried: it then builds), or make the touching faces either meet exactly flush or cross by at least 0.05 mm
+   = kernel: union, build-subfaces (tangent): leg_b1.side(1) (plane); pieces 6; move 0.01; crossing-edges at build-subfaces; moved 0.01 mm along +x it builds; at (-65.728, 0.808, 5.961)
+   = downstream: skipped `octopus.cap_b1`; everything else was built, so fixing this line is the whole fix for them
+warning[W0599] the design is a figure (`octopus.smile`, `octopus.cheeks`, `eye1`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+Form (advisory) octopus: 233.8 cm³ solid, 14.4% of axis-aligned box, volume centroid 37% up, largest planar face 1069 mm². Approx. silhouette fill front/right/top 53/45/49%. Outline (the silhouette's shape): front fills 56% of its hull, 1.51 wide per tall, 3 notches (top 33% of the hull, 89% deep; bottom-left 6% of the hull, 19% deep; right 5% of the hull, 19% deep), 0 holes; right fills 73% of its hull, 1.27 wide per tall, 3 notches (left 14% of the hull, 36% deep; bottom-right 10% of the hull, 28% deep; top 2% of the hull, 18% deep), 0 holes; top fills 70% of its hull, 1.20 wide per tall, 8 notches (top 4% of the hull, 24% deep; bottom 4% of the hull, 25% deep; top-left 3% of the hull, 24% deep; top-right 3% of the hull, 24% deep; …), 3 holes.
+Form (advisory) eye1: 0.8 cm³ solid, 46.2% of axis-aligned box, volume centroid 51% up, largest planar face 113 mm². Approx. silhouette fill front/right/top 80/85/65%. Outline (the silhouette's shape): front fills 99% of its hull, 1.06 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.87 wide per tall, no notches, 0 holes; top fills 98% of its hull, 1.22 wide per tall, no notches, 0 holes.
+Form (advisory) eye2: 0.8 cm³ solid, 46.2% of axis-aligned box, volume centroid 51% up, largest planar face 113 mm². Approx. silhouette fill front/right/top 80/85/65%. Outline (the silhouette's shape): front fills 99% of its hull, 1.06 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.87 wide per tall, no notches, 0 holes; top fills 98% of its hull, 1.22 wide per tall, no notches, 0 holes.
+wrote b.png (1 view, drawn on the CPU in 305 ms)
+Form (advisory) octopus: 233.8 cm³ solid, 14.4% of axis-aligned box, volume centroid 37% up, largest planar face 1069 mm². Approx. silhouette fill front/right/top 53/45/49%. Outline (the silhouette's shape): front fills 56% of its hull, 1.51 wide per tall, 3 notches (top 33% of the hull, 89% deep; bottom-left 6% of the hull, 19% deep; right 5% of the hull, 19% deep), 0 holes; right fills 73% of its hull, 1.27 wide per tall, 3 notches (left 14% of the hull, 36% deep; bottom-right 10% of the hull, 28% deep; top 2% of the hull, 18% deep), 0 holes; top fills 70% of its hull, 1.20 wide per tall, 8 notches (top 4% of the hull, 24% deep; bottom 4% of the hull, 25% deep; top-left 3% of the hull, 24% deep; top-right 3% of the hull, 24% deep; …), 3 holes.
+Form (advisory) eye1: 0.8 cm³ solid, 46.2% of axis-aligned box, volume centroid 51% up, largest planar face 113 mm². Approx. silhouette fill front/right/top 80/85/65%. Outline (the silhouette's shape): front fills 99% of its hull, 1.06 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.87 wide per tall, no notches, 0 holes; top fills 98% of its hull, 1.22 wide per tall, no notches, 0 holes.
+Form (advisory) eye2: 0.8 cm³ solid, 46.2% of axis-aligned box, volume centroid 51% up, largest planar face 113 mm². Approx. silhouette fill front/right/top 80/85/65%. Outline (the silhouette's shape): front fills 99% of its hull, 1.06 wide per tall, no notches, 0 holes; right fills 99% of its hull, 0.87 wide per tall, no notches, 0 holes; top fills 98% of its hull, 1.22 wide per tall, no notches, 0 holes.
+wrote c.png (1 view, drawn on the CPU in 638 ms)
+wrote d.png (4 views, drawn on the CPU in 162 ms)

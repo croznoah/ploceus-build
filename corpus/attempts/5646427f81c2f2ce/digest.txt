@@ -1,0 +1,39 @@
+built in 16 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101, E0102 [ (each with its fix under `problems` at the end)
+
+problems
+error[E0101] `part link[…]` is for a part made in a `for`
+  --> design.weave:38:10
+   |  part link[1] material PETG {
+   |           ^
+   = fix: inside `for i in 1..6 { … }` write `part link[i]`; a part of its own is `part link1`, and is `link1` wherever it is named
+error[E0101] `part link[…]` is for a part made in a `for`
+  --> design.weave:63:10
+   |  part link[10] material PETG {
+   |           ^
+   = fix: inside `for i in 1..6 { … }` write `part link[i]`; a part of its own is `part link1`, and is `link1` wherever it is named
+error[E0102] unexpected `[` after this assembly line
+  --> design.weave:74:24
+   |  for i in 2..10 { link[i] hinge -y at {x: p * (i - 1), z: c} on link[i - 1] range [0, bend] "bends up, stops straight" }
+   |                       ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 3 errors, 0 warnings; first error[E0101] `part link[…]` is for a part made in a `for`; fix: inside `for i in 1..6 { … }` write `part link[i]`; a part of its own is `part link1`, and is `link1` wherever it is named; all of them, with fixes, under `problems` above
+built in 10 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0101] `part link[…]` is for a part made in a `for`
+  --> design.weave:38:10
+   |  part link[1] material PETG {
+   |           ^
+   = fix: inside `for i in 1..6 { … }` write `part link[i]`; a part of its own is `part link1`, and is `link1` wherever it is named
+error[E0101] `part link[…]` is for a part made in a `for`
+  --> design.weave:63:10
+   |  part link[10] material PETG {
+   |           ^
+   = fix: inside `for i in 1..6 { … }` write `part link[i]`; a part of its own is `part link1`, and is `link1` wherever it is named
+error[E0102] unexpected `[` after this assembly line
+  --> design.weave:74:24
+   |  for i in 2..10 { link[i] hinge -y at {x: p * (i - 1), z: c} on link[i - 1] range [0, bend] "bends up, stops straight" }
+   |                       ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+nothing to render

@@ -273,6 +273,33 @@ fn flood(c: &Columns) -> Flood {
     Flood { level, parent, order }
 }
 
+/// Whether what stands there is a ring or a pipe rather than a vessel with drain holes, by which of
+/// the columns over a grid `nx` wide have nothing in them: one opening straight through takes a
+/// fifth of the room it takes up or more. A counter is no floor to that: it lets go of its water
+/// when it is picked up, or wets the counter.
+pub fn is_a_ring(empty: &[bool], nx: usize) -> bool {
+    let ny = empty.len() / nx;
+    let mut seen: Vec<bool> = empty.iter().map(|e| !e).collect();
+    // The size of the joined empty columns round `k`.
+    let mut group = |k: usize| {
+        let mut stack = vec![k];
+        let mut size = 0;
+        while let Some(k) = stack.pop() {
+            if std::mem::replace(&mut seen[k], true) {
+                continue;
+            }
+            size += 1;
+            let (i, j) = (k % nx, k / nx);
+            stack.extend([(i > 0, k.wrapping_sub(1)), (i + 1 < nx, k + 1), (j > 0, k.wrapping_sub(nx)), (j + 1 < ny, k + nx)].into_iter().filter(|q| q.0).map(|q| q.1));
+        }
+        size
+    };
+    // (The corner is outside: the grid goes past the part all round.)
+    let outside = group(0);
+    let largest = (0..empty.len()).map(&mut group).max().unwrap_or(0);
+    5 * largest >= empty.len() - outside && largest > 0
+}
+
 /// Analyse water on a closed mesh of one part.
 pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
     let (m, rows) = mesh.with_down(opts.down);
@@ -285,7 +312,8 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
     // Column centres a little off round numbers, so they do not fall exactly on a wall.
     let (x0, y0) = (lo.x + (-1.5 + 0.0371) * cell, lo.y + (-1.5 + 0.0619) * cell);
     let hits = m.column_crossings(x0, y0, cell, nx, ny);
-    let under = if opts.on_counter { lo.z } else { f64::NEG_INFINITY };
+    let empty_columns: Vec<bool> = hits.iter().map(|h| h.is_empty()).collect();
+    let under = if opts.on_counter && !is_a_ring(&empty_columns, nx) { lo.z } else { f64::NEG_INFINITY };
     let column_air = |h: &Vec<f64>| -> Vec<(f64, f64)> {
         if h.is_empty() {
             return vec![(under, SKY)];

@@ -28,6 +28,7 @@ pub(crate) fn forces(pname: &str, case: &LoadCase) -> Result<Vec<PF>, String> {
     let mut out = Vec::new();
     for l in case.loads.iter().filter(|l| l.part == pname) {
         match l.kind {
+            LoadKind::Torque if l.of_height => return Err(format!("`{}` stands off it and twists it: the beam models here bend, they do not twist", l.text)),
             LoadKind::Torque => return Err(format!("`{}` twists it (a torque): the beam models here bend, they do not twist", l.text)),
             LoadKind::Force => match (&l.faces, l.spread) {
                 (Some(f), true) => {

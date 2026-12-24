@@ -51,8 +51,44 @@ fn a_strip_rings_as_a_cantilever_and_slower_with_a_weight_on_it() {
     let c = check(&m, "natural_frequency");
     near(value(c), with, 0.03, "with 200 g at its end");
     assert!(c.detail.contains("200 g at `strip.s.side(+x)`"), "{}", c.detail);
+    // Its middle 50 mm past the end, where the end's turning swings it further.
+    let far = built(&format!("{STRIP}load 200 g on strip.s.side(+x) toward -z height 50 mm\ncheck natural_frequency(strip) >= 1 Hz\ncheck deflection(strip) <= 90 mm\n"));
+    let (l, a, ei) = (0.1f64, 0.05f64, e * 0.012 * 0.004f64.powi(3) / 12.0);
+    let gives = (l.powi(3) / 3.0 + a * l * l + a * a * l) / ei;
+    let c = check(&far, "natural_frequency");
+    near(value(c), (1.0 / gives / (0.2 + 0.236 * strip / (gives * k))).sqrt() / std::f64::consts::TAU, 0.03, "200 g past its end");
+    assert!(c.detail.contains("its middle 50 mm off it"), "{}", c.detail);
+    // It bends by the weight and by the twist of it standing off.
+    near(value(check(&far, "deflection")), 1e3 * 0.2 * 9.80665 * (l.powi(3) / 3.0 + a * l * l / 2.0) / ei, 0.04, "how far it hangs");
     near(value(check(&m, "resonance_gap(strip, at")), (with / 10.0 - 1.0).abs(), 0.2, "from 10 Hz");
     assert!(check(&m, "resonance_gap(strip) ").pass.is_none());
+}
+
+#[test]
+fn a_thin_leg_beside_a_slit_is_judged_at_its_root() {
+    // Two legs 2 mm thick and 6 long, a sharp slit between them, one closed by 0.5 mm.
+    let m = built("part plug material TPU { base = box(20, 10, h: 8)\nlegs = add box(6, 10, h: 6) on base.top\nslit = cut box(2, 10, h: 6) at {x: 0, y: 0, z: 8} }\nfixed plug.base.bottom\nload 0.5 mm on plug.legs.side(+x) within z 13..14 toward -x\ncheck flex_strain(plug, fine: true) <= 0.3\n");
+    // 2.6% by the linear solve on five times the elements: the base gives way under it too.
+    let v = value(check(&m, "flex_strain"));
+    assert!((0.023..0.032).contains(&v), "{v}");
+}
+
+#[test]
+fn a_board_bends_easier_across_its_grain() {
+    let board = |grain: &str| built(&format!("part board material oak grain: {grain} {{ b = box(300, 300, h: 12)\n hole = cut box(40, 40, h: 12) at {{x: 60, y: 0, z: 0}} }}\nfixed board.b.side(-x), board.b.side(+x)\nload 60 kg on board.b.top\ncheck safety_factor(board) >= 1\n"));
+    let (along, across) = (board("x"), board("y"));
+    let (a, b) = (value(check(&along, "safety_factor")), value(check(&across, "safety_factor")));
+    assert!(a > 1.8 * b, "{a} along, {b} across");
+}
+
+#[test]
+fn a_shaft_twisted_at_its_end_is_as_strong_as_by_hand() {
+    let m = built("part shaft material \"steel S235\" { rod = cylinder(d: 10, h: 60) }\nfixed shaft.rod.bottom\ntorque 10 N*m on shaft.rod.top around +z\ncheck stress(shaft) <= 500 MPa\ncheck deflection(shaft) <= 1 mm\n");
+    // Shear 16 T / pi d^3, and by von Mises root 3 times that; it turns by T L / G J.
+    let shear = 16.0 * 10_000.0 / (std::f64::consts::PI * 1000.0);
+    near(value(check(&m, "stress(shaft)")), 3f64.sqrt() * shear, 0.1, "stress");
+    let turn = 10_000.0 * 60.0 / (210_000.0 / 2.6 * std::f64::consts::PI * 1e4 / 32.0);
+    near(value(check(&m, "deflection(shaft)")), 5.0 * turn, 0.05, "how far it turns");
 }
 
 #[test]
@@ -444,6 +480,42 @@ fn a_welded_plate_uses_its_beads_as_worked_out_by_hand() {
     let one = built(&format!("{TEE}weld rib to base fillet 5 mm on rib.r.side(+y)\ncheck weld_safety(rib, case: up) >= 1.5\n"));
     assert!((one.welds[0].length - 60.0).abs() < 0.1);
     assert!(value(check(&one, "weld_safety")) < 0.4 * value(check(&m, "weld_safety(rib, case: up)")));
+}
+
+/// Three square tubes, 40 × 40 × 3, welded into a gate 320 high and 360 wide, its feet held.
+fn gate(end: f64) -> String {
+    let tube = |name: &str, h: f64, at: &str| format!("part {name} material S235 {{ b = box(40, 40, h: {h}) at {at}\n c = cut box(34, 34, h: {h}) at {at} }}\n");
+    let mut s = tube("a", 300.0, "{x: -180, y: 0, z: 0}") + &tube("b", 300.0, "{x: 180, y: 0, z: 0}");
+    s += &tube("r", 400.0 + 2.0 * end, &format!("{{x: {}, y: 0, z: 320}} along +x", -200.0 - end));
+    s + "weld a to r fillet 3 mm\nweld b to r fillet 3 mm\nfixed a.b.bottom, b.b.bottom\nload 2000 N on r.b.bottom toward +x\n"
+}
+
+#[test]
+fn a_welded_frame_of_tubes_is_solved_and_sways_as_a_frame_does() {
+    let m = built(&(gate(20.0) + "check weld_safety(a) >= 1.5\ncheck assembly_stress(a) <= 235 MPa\n"));
+    assert!(!m.diags.iter().any(|d| d.code == "W0645"), "a corner on both sides");
+    let w = ploceus_eval::welds::welded(&m, "a", "main", None, false).unwrap();
+    // A gate with stiff corners, pushed sideways: the corners take P h / 2 · 3k / (6k + 1), and the
+    // legs pull and push with that over half the width.
+    let (p, h, l): (f64, f64, f64) = (2000.0, 320.0, 360.0);
+    let k = h / l;
+    let up = p * h / 2.0 * 3.0 * k / (6.0 * k + 1.0) * 2.0 / l;
+    for u in &w.welds {
+        near(u.force, (p / 2.0).hypot(up), 0.05, "through each corner");
+    }
+    let c = check(&m, "assembly_stress(a)");
+    assert!(c.detail.contains("`a` on `r` welded") && c.detail.contains("4 times as wide as a wall is thick"), "{}", c.detail);
+}
+
+#[test]
+fn a_bead_on_one_side_only_is_pointed_out() {
+    let m = built(&(gate(0.0) + "check weld_safety(a) >= 1.5\n"));
+    // (As wide as the rail and flush with its end: only the inner side has a corner.)
+    let said: Vec<_> = m.diags.iter().filter(|d| d.code == "W0645").collect();
+    assert!(said.iter().any(|d| d.message.contains("a corner on one side only")), "{said:?}");
+    let c = check(&m, "weld_safety(a)");
+    assert_eq!(c.pass, Some(false));
+    assert!(c.detail.contains("one line") && c.detail.contains("`butt`") && !c.detail.contains("(`fillet"), "{}", c.detail);
 }
 
 #[test]

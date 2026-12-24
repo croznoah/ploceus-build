@@ -1,0 +1,153 @@
+design gate_hinge_and_strike "Welded strap hinge (make two) and strike plate for a 45 kg, 1.1 m garden gate"
+// x along the closed gate, -y = the side the gate opens towards, z up. Pin axis at x = 0.
+mounted on wall
+
+param pin_d = 12 in 10..16 @user "Hinge pin"
+param gate_w = 1100 in 800..1400 @user "Gate width"
+param gate_t = 45 in 35..70 "Gate frame thickness (assumed)"
+param post_t = 100 in 75..150 "Post thickness (assumed)"
+param plate_t = 8 in 6..10 "Strap and post plate"
+param lug_t = 10 in 8..12 "Lugs"
+param strike_t = 6 in 5..8 "Strike plate"
+param eye_play = 0.8 in 0.5..1.2 "Hole over pin, before about 0.2 of zinc"
+param strap_l = 450 in 300..600 "Strap length"
+param gap_hinge = 12 in 8..20 "Pin axis to gate edge, and to post edge"
+param gap_latch = 10 in 6..15 "Gate edge to strike face"
+param latch_z = -400 in -600..-200 "Latch height from the hinge"
+
+let pin_y = -22
+let eye_r = 18
+let edge_x = 16
+let tail_x = 76
+let tail_y = -18
+let wash = 2.5
+// front line of a lug: from the end of its tail, tangent to the eye
+let q_d = sqrt(tail_x * tail_x + (tail_y - pin_y) * (tail_y - pin_y))
+let q_a = asin(eye_r / q_d) + atan((tail_y - pin_y) / tail_x)
+let tan_x = eye_r * sin(q_a)
+let tan_y = pin_y - eye_r * cos(q_a)
+// lug undersides
+let post_lo = -42.5
+let post_hi = 20
+let gate_lo = post_lo + lug_t + wash
+let gate_hi = post_hi + lug_t + wash
+let head_z = gate_hi + lug_t + 1
+
+let strap_pts = [[105, 0], [215, 0], [325, 0], [435, 0]]
+let post_pts = [[-36, 62], [-86, 62], [-36, -66], [-86, -66]]
+let face_x = gap_hinge + gate_w + gap_latch
+let post2_x = face_x + strike_t
+let latch_y = gate_t / 2
+let stop_y = gate_t + 2
+
+part gate reference {
+  panel = box(x: gate_w, y: gate_t, z: 1100) at {x: gap_hinge + gate_w/2, y: gate_t/2, z: -950}
+  latch = add box(x: 40, y: 12, z: 20) at {x: gap_hinge + gate_w + 2, y: latch_y, z: latch_z - 10}
+  bolts = cut hole(d: 11) on panel.side(-y) at [for p in strap_pts: {x: p[1], z: p[2]}] through
+}
+part post reference fixed {
+  body = box(x: 100, y: post_t, z: 1200) at {x: -gap_hinge - 50, y: post_t/2, z: -1000}
+  bolts = cut hole(d: 11) on body.side(-y) at [for p in post_pts: {x: p[1], z: p[2]}] through
+}
+part latch_post reference fixed {
+  body = box(x: 100, y: post_t, z: 1200) at {x: post2_x + 50, y: post_t/2, z: -1000}
+  mortise = cut box(x: 25, y: 22, z: 55) at {x: post2_x + 12.5, y: latch_y, z: latch_z - 27.5}
+}
+
+part strap material s235 made: cut color "#9aa3a8" {
+  body = polygon([edge_x, -52, r: 6], [90, -52, r: 40], [170, -26, r: 60], [edge_x + strap_l, -22, r: 18], [edge_x + strap_l, 22, r: 18], [170, 26, r: 60], [90, 52, r: 40], [edge_x, 52, r: 6], h: plate_t) at {x: 0, y: 0, z: 0} along -y
+  bolts = cut hole(d: 11) on body.top at [for p in strap_pts: {x: p[1], z: p[2]}] through
+}
+part post_plate material s235 made: cut color "#9aa3a8" {
+  body = polygon([-106, -88, r: 8], [-edge_x, -88, r: 8], [-edge_x, 84, r: 8], [-106, 84, r: 8], h: plate_t) at {x: 0, y: 0, z: 0} along -y
+  bolts = cut hole(d: 11) on body.top at [for p in post_pts: {x: p[1], z: p[2]}] through
+}
+for i, z0 in [post_lo, post_hi] {
+  part post_lug[i] material s235 made: cut color "#828c92" {
+    tail = polygon([-tail_x, -plate_t], [-11, -plate_t], [0, pin_y], [-tan_x, tan_y], [-tail_x, tail_y], h: lug_t) at {x: 0, y: 0, z: z0}
+    eye = add cylinder(d: 2*eye_r, h: lug_t) at {x: 0, y: pin_y, z: z0}
+    bore = cut hole(d: pin_d + eye_play) on eye.top at {x: 0, y: pin_y} through
+  }
+}
+for i, z0 in [gate_lo, gate_hi] {
+  part gate_lug[i] material s235 made: cut color "#828c92" {
+    tail = polygon([tail_x, -plate_t], [11, -plate_t], [0, pin_y], [tan_x, tan_y], [tail_x, tail_y], h: lug_t) at {x: 0, y: 0, z: z0}
+    eye = add cylinder(d: 2*eye_r, h: lug_t) at {x: 0, y: pin_y, z: z0}
+    bore = cut hole(d: pin_d + eye_play) on eye.top at {x: 0, y: pin_y} through
+  }
+}
+part pin material ss316 made: machined color "#c9ced2" {
+  bar = cylinder(d: pin_d, h: head_z + 11 - post_lo + 16) at {x: 0, y: pin_y, z: post_lo - 16}
+  split = cut hole(d: 3.2) on bar.side(-y) at {z: post_lo - 6} through
+  ends = chamfer bar.bottom.edges 1.5
+}
+part pin_head material ss316 made: cut color "#c9ced2" {
+  disc = cylinder(d: 28, h: 6) at {x: 0, y: pin_y, z: head_z}
+  bore = cut hole(d: pin_d) on disc.top at {x: 0, y: pin_y} through
+}
+for i, z0 in [post_lo - wash, post_lo + lug_t, post_hi + lug_t] {
+  part washer[i] reference { body = std.washer("M12") at {x: 0, y: pin_y, z: z0} }
+}
+
+part strike material s235 made: cut color "#9aa3a8" {
+  body = box(x: strike_t, y: 82, z: 160) at {x: face_x + strike_t/2, y: 39, z: latch_z - 80}
+  slot = cut box(x: 20, y: 18, z: 45) at {x: face_x + 3, y: latch_y, z: latch_z - 22.5}
+  screws = cut hole(d: 6.5, csk: 12.5) on body.side(-x) at [for y in [latch_y, 67], z in [-62, 62]: {y: y, z: latch_z + z}] through
+}
+part lip material s235 made: cut color "#828c92" {
+  body = polygon([face_x, -2], [face_x + strike_t, -2], [face_x + strike_t + 14, -26], [face_x + 14, -26], h: 90) at {x: 0, y: 0, z: latch_z - 45}
+}
+part stop material s235 made: cut color "#828c92" {
+  body = box(x: 32, y: strike_t, z: 100) at {x: face_x - 16, y: stop_y + strike_t/2, z: latch_z - 50}
+}
+
+weld post_lug[1] to post_plate fillet 5 mm
+weld post_lug[2] to post_plate fillet 5 mm
+weld gate_lug[1] to strap fillet 5 mm
+weld gate_lug[2] to strap fillet 5 mm
+weld pin_head to pin fillet 4 mm
+weld lip to strike butt
+weld stop to strike fillet 4 mm
+
+assembly {
+  strap hinge -z at {x: 0, y: pin_y} range [0, 120] "gate opens"
+  gate with strap
+  gate_lug[1] with strap
+  gate_lug[2] with strap
+}
+hardware M10x70 hex head screw x4 at strap.bolts "through the gate, washer and nyloc nut, A4 or galvanised"
+hardware M10x130 hex head screw x4 at post_plate.bolts "through the post, washer and nyloc nut"
+hardware 3.2x25 cotter pin x1 at pin.split "A4"
+hardware 6x60 wood screw x4 at strike.screws "A4"
+
+// 45 kg gate and a 100 kg person on its latch end, hinges 800 apart, all of the weight on one hinge:
+// 1.42 kN down, 1.65 kN sideways at the top hinge
+let side_n = 830
+fixed post_plate.bolts
+fixed strap.bolts
+fixed strike.screws
+loadcase closed {
+  load 1420 N on post_lug[2].eye.top toward -z
+  load 830 N on post_lug[1].bore toward +x
+  load 830 N on post_lug[2].bore toward +x
+  load 1420 N on gate_lug[2].eye.bottom toward +z
+  load 830 N on gate_lug[1].bore toward -x
+  load 830 N on gate_lug[2].bore toward -x
+}
+loadcase open90 {
+  load 1420 N on post_lug[2].eye.top toward -z
+  load 830 N on post_lug[1].bore toward -y
+  load 830 N on post_lug[2].bore toward -y
+}
+loadcase slam { load 2000 N on stop.body.side(-y) toward +y }
+check assembly_safety(post_plate, case: closed) >= 2
+check assembly_safety(post_plate, case: open90) >= 2
+check assembly_safety(strap, case: closed) >= 2
+check assembly_safety(strike, case: slam) >= 2
+check weld_safety(post_lug[2]) >= 1.5
+check weld_safety(gate_lug[2]) >= 1.5
+check weld_safety(stop) >= 1.5
+check single_solid(strap, post_plate, strike)
+check makeable(strap, post_plate, strike)
+check gap(gate.latch, strike) >= 2
+check gap(gate.panel, strike) >= 6

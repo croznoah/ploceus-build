@@ -1,0 +1,62 @@
+design pipe_bracket_double "One-screw snap-in wall bracket for two 22 mm copper pipes side by side"
+
+// The wall is the plane y = 0; the bracket stands out toward -y. Pipe axes are z.
+param pipe_d = 22 in 15..28 "outside diameter of the pipes"
+param pitch = 50 in 45..90 "middle of one pipe to the middle of the other"
+param gap_wall = 15 in 12..40 "clear space from the wall to the back of the pipes"
+param play = 0.15 in 0.05..0.4 "clearance round each pipe, per side"
+param arm_t = 2.6 in 2..4 "thickness of the clip arms"
+param clip_h = 20 in 14..30 "length of pipe gripped"
+param wrap = 26 in 15..35 "degrees the arms reach past the middle of the pipe"
+param lip_r = 1.7 in 1.2..2.5 "radius of the rounded lips"
+param foot_t = 8 in 6..10 "thickness of the bar on the wall"
+
+let px = pitch/2
+let r_in = pipe_d/2 + play
+let r_out = r_in + arm_t
+let cy = -(gap_wall + pipe_d/2)
+let lip_x = (r_in + lip_r) * cos(wrap)
+let lip_dy = -(r_in + lip_r) * sin(wrap)
+let sw = 8                          // half the width of each stem
+
+mounted on wall
+
+for i, s in [-1, 1] {
+  part pipe[i] reference fixed {
+    tube = cylinder(d: pipe_d, h: 120) at {x: s*px, y: cy, z: clip_h/2 - 60}
+  }
+}
+
+part bracket material ASA {
+  foot  = polygon([-px - sw - 3, 0], [px + sw + 3, 0], [px + sw + 3, -4, r: 1.5], [px + sw, -7, r: 3], [px + sw, cy + 6], [px - sw, cy + 6], [px - sw, -foot_t, r: 3], [-px + sw, -foot_t, r: 3], [-px + sw, cy + 6], [-px - sw, cy + 6], [-px - sw, -7, r: 3], [-px - sw - 3, -4, r: 1.5], h: clip_h)
+  ring  = add cylinder(d: 2*r_out, h: clip_h) at [{x: -px, y: cy, z: 0}, {x: px, y: cy, z: 0}]
+  mouth_l = cut polygon([-px, cy], [-px + 1.4*lip_x, cy + 1.4*lip_dy], [-px + 1.4*lip_x, cy - 30], [-px - 1.4*lip_x, cy - 30], [-px - 1.4*lip_x, cy + 1.4*lip_dy], h: clip_h) at {x: 0, y: 0, z: 0}
+  mouth_r = cut polygon([px, cy], [px + 1.4*lip_x, cy + 1.4*lip_dy], [px + 1.4*lip_x, cy - 30], [px - 1.4*lip_x, cy - 30], [px - 1.4*lip_x, cy + 1.4*lip_dy], h: clip_h) at {x: 0, y: 0, z: 0}
+  lips_l = add cylinder(r: lip_r, h: clip_h) at [{x: -px - lip_x, y: cy + lip_dy, z: 0}, {x: -px + lip_x, y: cy + lip_dy, z: 0}]
+  lips_r = add cylinder(r: lip_r, h: clip_h) at [{x: px - lip_x, y: cy + lip_dy, z: 0}, {x: px + lip_x, y: cy + lip_dy, z: 0}]
+  bore_l = cut cylinder(d: 2*r_in, h: clip_h) at {x: -px, y: cy, z: 0}
+  bore_r = cut cylinder(d: 2*r_in, h: clip_h) at {x: px, y: cy, z: 0}
+  screw = cut hole(d: 5, csk: 9.6, depth: 20) at {x: 0, y: -foot_t, z: clip_h/2} along +y
+}
+
+hardware 4.5x45 wood screw x1 at bracket.screw "into a wall plug or a stud"
+
+fixed bracket.screw
+rests bracket.foot.side(+y)
+// pipes running sideways, one above the other: each hangs on its lower arm
+loadcase weight {
+  load 50 N on bracket.bore_l toward +x within x (4 - px)..(12 - px)
+  load 50 N on bracket.bore_r toward +x within x (px + 4)..(px + 12)
+}
+loadcase knock { load 50 N on bracket.bore_r toward +y }    // one pipe pushed in
+loadcase pull { load 30 N on bracket.lips_r toward -y }     // one pipe pulled out
+loadcase snap { load 1.2 mm on bracket.lips_r toward +x }
+
+check single_solid(bracket)
+check min_wall(bracket) >= 1.6
+check gap(pipe[1], bracket) >= 0.1
+check gap(pipe[2], bracket) >= 0.1
+check safety_factor(bracket, case: weight) >= 2
+check safety_factor(bracket, case: knock) >= 2
+check safety_factor(bracket, case: pull) >= 2
+check flex_strain(bracket, case: snap) <= 0.02

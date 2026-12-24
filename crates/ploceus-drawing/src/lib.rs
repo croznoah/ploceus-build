@@ -651,7 +651,10 @@ pub struct Round {
     pub dia: Option<f64>,
     /// Countersink: diameter at the face and included angle (degrees).
     pub csk: Option<(f64, f64)>,
-    /// Counterbore: diameter and depth.
+    /// Its faces (at both ends of the hole: one for each).
+    csk_faces: Vec<usize>,
+    csk_ends: usize,
+    /// Counterbore: diameter and depth, from the same end as the hole's own.
     pub cbore: Option<(f64, f64)>,
     /// Is the hole open at its h0 end, at its h1 end?
     pub open: (bool, bool),
@@ -705,16 +708,20 @@ impl Round {
             lines.push(format!("Ø{}{}", num(d), limits(d)));
             return lines;
         }
-        lines.push(if self.through() { format!("Ø{}{} THRU", num(d), limits(d)) } else { format!("Ø{}{} x {} DEEP", num(d), limits(d), num(self.h1 - self.h0)) });
+        let size = if self.through() { format!("Ø{}{} THRU", num(d), limits(d)) } else { format!("Ø{}{} x {} DEEP", num(d), limits(d), num(self.h1 - self.h0)) };
+        // A thread by its own name, and what is drilled for it.
+        let thread = self.notes.iter().find_map(|n| n.strip_prefix('(')?.strip_suffix(')').filter(|n| n.ends_with(" TAP")));
+        match thread {
+            Some(t) => lines.extend([t.to_string(), format!("DRILL {size}")]),
+            None => lines.push(size),
+        }
         if let Some((cd, a)) = self.csk {
-            lines.push(format!("CSK Ø{} x {}°", num(cd), num(a.round())));
+            lines.push(format!("CSK Ø{} x {}°{}", num(cd), num(a.round()), if self.csk_ends > 1 { " BOTH ENDS" } else { "" }));
         }
         if let Some((cd, depth)) = self.cbore {
             lines.push(format!("CBORE Ø{}{} x {} DEEP", num(cd), limits(cd), num(depth)));
         }
-        for n in &self.notes {
-            lines.push(n.clone());
-        }
+        lines.extend(self.notes.iter().filter(|n| thread.is_none_or(|t| n.trim_matches(['(', ')']) != t)).cloned());
         lines
     }
 }
@@ -812,6 +819,8 @@ pub fn rounds(prep: &Prep, part: Option<&PartModel>) -> Vec<Round> {
                 coverage,
                 dia: None,
                 csk: None,
+                csk_faces: Vec::new(),
+                csk_ends: 0,
                 cbore: None,
                 open: (false, false),
                 notes: Vec::new(),
@@ -831,16 +840,28 @@ pub fn rounds(prep: &Prep, part: Option<&PartModel>) -> Vec<Round> {
                 let rb = bore.0;
                 round.dia = Some(2.0 * rb);
                 round.coverage = cov(bore.3);
+                let mut csk_at = Vec::new();
                 for r in c.iter().filter(|r| r.cone) {
                     let (small, big) = (r.rlo.min(r.rhi), r.rlo.max(r.rhi));
                     // A screw head's seat: wider than the bore, but not a funnel.
                     if (small - rb).abs() < 0.02 && big > rb + 0.05 && big < 2.6 * rb {
                         let angle = 2.0 * ((big - small) / (r.hhi - r.hlo)).datan().to_degrees();
-                        round.csk = Some((2.0 * big, angle));
+                        // (Another at the far end is told with this one when they are the same.)
+                        let same = round.csk.is_none_or(|(d, a)| (d - 2.0 * big).abs() < 1e-3 && (a - angle).abs() < 0.01);
+                        if same {
+                            round.csk = Some((2.0 * big, angle));
+                            round.csk_faces.push(r.f);
+                            let at = if r.rlo < r.rhi { r.hhi } else { r.hlo };
+                            if !csk_at.iter().any(|x: &f64| (x - at).abs() < 1e-3) {
+                                csk_at.push(at);
+                            }
+                            round.csk_ends = csk_at.len();
+                        }
                     }
                 }
                 if let Some(cb) = cyls.iter().filter(|x| x.0 > rb + 0.05 && x.0 < 2.6 * rb && cov(x.3) >= 0.45).max_by(|a, b| a.0.total_cmp(&b.0)) {
-                    round.cbore = Some((2.0 * cb.0, cb.2 - cb.1));
+                    // (From the mouth, as the bore's own depth: past a chamfer or a taper there.)
+                    round.cbore = Some((2.0 * cb.0, if cb.1 + cb.2 > bore.1 + bore.2 { h1 - cb.1 } else { cb.2 - h0 }));
                     round.cbore_h = (cb.1, cb.2);
                 }
                 // Open or closed at each end: look along the axis from the middle of the bore.
@@ -1536,12 +1557,31 @@ mod tests {
         let d = r[1].callout();
         assert!(d[0] == "Ø3.4 THRU" && d[1].starts_with("CBORE Ø6.5 x 3.3 DEEP"), "{d:?}");
         let e = r[2].callout();
-        assert!(e[0] == "Ø2.5 x 6 DEEP" && e.contains(&"(M3 TAP)".to_string()), "{e:?}");
+        assert!(e == ["M3 TAP", "DRILL Ø2.5 x 6 DEEP"], "{e:?}");
+    }
+
+    #[test]
+    fn depths_are_from_the_mouth_whatever_is_at_it() {
+        let (m, i) = part(
+            "part p material al6061 {\n  b = box(90, 30, h: 20)\n  seat = cut cylinder(d: 22, h: 7) at {x: -25, y: 0, z: 13}\n  bore = cut hole(d: 12) on seat.floor through\n  lead = chamfer edges(b.top, seat) 0.5\n  \
+             funnel = cut cone(d1: 14, d2: 10, h: 5) at {x: 5, y: 0, z: 20} along -z\n  back = cut cylinder(d: 10, h: 12) at {x: 5, y: 0, z: 8}\n  tap = cut hole(M6 tap) on back.floor through\n  mouth = chamfer edges(b.bottom, tap) 0.5\n  \
+             pin = cut hole(d: 5) on b.top at {x: 30, y: 0} through\n  ends = chamfer edges(pin) 0.5\n}\n",
+        );
+        assert!(m.parts[i].body.is_some(), "{:?}", m.diags);
+        let (_, said, _) = sheet_of(&m, i);
+        let has = |s: &str| assert!(said.iter().any(|x| x.contains(s)), "no `{s}` in {said:?}");
+        for s in ["CBORE Ø22 x 7 DEEP", "0.5 x 45°", "CBORE Ø10 x 12 DEEP", "CONE Ø14 TO Ø10", "M6 TAP", "DRILL Ø5 THRU", "CSK Ø6 x 90° BOTH ENDS"] {
+            has(s);
+        }
     }
 
     fn sheet(src: &str) -> (Doc, Vec<String>, Vec<String>) {
         let (m, i) = part(src);
-        let doc = drawing(&m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).remove(0);
+        sheet_of(&m, i)
+    }
+
+    fn sheet_of(m: &ploceus_eval::Model, i: usize) -> (Doc, Vec<String>, Vec<String>) {
+        let doc = drawing(m, &m.parts[i], &Options { sheet: Sheet::A4, date: "2026-01-01".into(), page: (1, 1) }).remove(0);
         let of = |label: bool| doc.items.iter().filter_map(|it| match it { Item::Text { s, kind, .. } if (*kind == TextKind::Label) == label => Some(s.clone()), _ => None }).collect::<Vec<_>>();
         let (said, labels) = (of(false), of(true));
         (doc, said, labels)

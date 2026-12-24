@@ -698,7 +698,27 @@ fn given(pm: &crate::PartModel, body: &Body, case: &LoadCase, mut mesh: ploceus_
                 }
                 loads.push(Load::pressure(&l.what, tris, l.magnitude));
             }
-            _ => skipped.push(format!("`{}` (a torque) is not applied in FEA yet", l.text)),
+            (LoadKind::Pressure, None) => skipped.push(format!("`{}` names no faces to press on", l.text)),
+            (LoadKind::Torque, f) => {
+                // At a point: over the face that is on.
+                let tris = match f {
+                    Some(f) => tris_of(f),
+                    None => {
+                        let off = |i: usize| {
+                            let [a, b, c] = mesh.triangles[i].map(|k| mesh.positions[k as usize]);
+                            (crate::loads::closest_on_triangle(l.point, a, b, c) - l.point).length()
+                        };
+                        let on = (0..mesh.triangles.len()).min_by(|&a, &b| off(a).total_cmp(&off(b))).map(|i| mesh.tri_face[i]);
+                        (0..mesh.triangles.len()).filter(|&i| Some(mesh.tri_face[i]) == on).map(|i| i as u32).collect()
+                    }
+                };
+                h.bytes(b"torque");
+                h.v(l.direction * (l.magnitude / load));
+                for t in &tris {
+                    h.bytes(&t.to_le_bytes());
+                }
+                loads.push(Load::Torque { name: l.what.clone(), triangles: tris, torque: p3(l.direction * l.magnitude) });
+            }
         }
     }
     if let Some(gv) = &case.gravity
@@ -796,7 +816,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         return Err(Failed::Msg(if skipped.is_empty() {
             format!("nothing loads `{}` in case {}", pm.name, case.name)
         } else {
-            format!("{}: write it as a force where it is passed on, the torque over the radius (`load 70 N at {{…}} on {} toward -x`)", skipped.join("; "), pm.name)
+            skipped.join("; ")
         }));
     }
     let material = elastic(mat);

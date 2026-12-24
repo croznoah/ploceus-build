@@ -1,0 +1,21 @@
+built in 882 ms, 3 parts, 1 error, 0 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0532 lid.clean (each with its fix under `problems` at the end)
+  clean   fillet                                            FAILED (see problems)
+  pass  single_solid(box, lid, divider)  [C0101]
+  pass  min_wall(box, lid, divider) >= 1.5  (min_wall(box, lid, divider) is 1.6 mm in `lid` (thinnest of 3 parts; `box` 2 mm, `divider` 2 mm), between `hooks.front[1]` and `hooks.back[1]` near (-55, 58.9, 39.3))  [C0201]
+  pass  latched(lid.hooks, box)  (`lid.hooks` x4 latched on `box`: each holding face has `box` 0.15 mm behind it, toward the root, over 0.96 mm of its 1.2 mm catch; its 50 deg holding face lets it pull off)  [C0107]
+  pass  snap_strain(lid.hooks) <= 0.0075  (snap_strain(lid.hooks) is 0.00653 (0.653% at the root of a 1.6 × 21 mm arm bent 1.2 mm; PETG allows 0.75% over and over across the layers; 7.17 N to bend it, 7.6 N to push it on, 16.6 N to pull it off; PETG printed on its +z side (`print: +z`)); the arm … [more: --detail all]
+  pass  gap(divider, lid) >= 0.3  (gap(divider, lid) is 0.5 mm at the closest, near (-0.6, 54.1, 52.4), between `divider.panel` and `lid.hollow`)  [C0202]
+  pass  volume(box.cavity) >= 800 ml  (volume(box.cavity) is 979332 mm³ (979.3 ml))  [C0203]
+  pass  fits_bed(box, lid, divider, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `lid` slide along +z, 0..70 mm: snaps past `box`: from 0.38 mm to 5.83 mm it passes through 0.9 mm of it (`lid.hooks` against `box.bays`, … [more: --detail N0300]
+note[N0110] gaps between parts: `box` touches `lid` over x -90..90, y -60..60, z 52.6; `box` touches `divider` over x -0.6..1, y -52.2..52.2, z 2.4; `lid` to `divider` 0.5 mm at the closest, near (0.5, -55.6, 44.4)
+problems
+error[E0532] lid.clean: `edges(plate.bottom, hollow)` matches no sharp edges of the part
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+end: 1 error, 0 warnings; 7 checks pass; first error[E0532] lid.clean; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above
+built in 1500 ms, 3 parts, 1 error, 0 warnings; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0532] lid.clean: `edges(plate.bottom, hollow)` matches no sharp edges of the part
+end: 1 error, 0 warnings; 7 checks pass; first error[E0532] lid.clean; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above

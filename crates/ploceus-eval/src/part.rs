@@ -1465,6 +1465,7 @@ impl Ev {
         });
         let known = pm.features.iter().rev().find(|f| matches!(f.status, Status::Ok)).and_then(|f| f.volume);
         let before = pm.body.as_ref().map(|b| (known.unwrap_or_else(|| ploceus_kernel::body_volume(b)), b.shells.len()));
+        let whole = (matches!(mode, Mode::Cut) && frames.len() > 1).then(|| pm.body.clone()).flatten();
         // The added shape's size, to judge how well it joins (W0516).
         // (Not for a texture: each bump stands on the face by construction.)
         // (Nor for a shape wrapped onto a face: it lies on the face along all of its outline.)
@@ -1764,10 +1765,21 @@ impl Ev {
                         format!("copy {k} at ({}, {}, {}) going in toward {}", trim(f.origin.x), trim(f.origin.y), trim(f.origin.z), lean_name(-f.z))
                     })
                     .collect();
+                // Material was there, but the copies beside it had already cut it: the copies
+                // run into each other.
+                let there = whole.as_ref().is_some_and(|b| {
+                    let into = |k: usize| frames[k - 1].0.origin - frames[k - 1].0.z * 0.01;
+                    missed.iter().all(|&k| ploceus_kernel::query::ray_hits(b, into(k), v3(0.5773, 0.5774, 0.5775).normalized()).len() % 2 == 1)
+                });
+                let (why, fix) = if there {
+                    ("what was there, the copies next to them had already cut: the copies run into each other", "put the copies further apart than they are long (or wide), or turn them with `spin 90`".to_string())
+                } else {
+                    ("they are in the air", format!("check the face and the points: copy {list} starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points"))
+                };
                 self.diags.push(
-                    Diag::warning("W0514", format!("{} of the {} copies of `{name}` cut nothing ({}): they are in the air", missed.len(), frames.len(), at.join("; ")), span)
+                    Diag::warning("W0514", format!("{} of the {} copies of `{name}` cut nothing ({}): {why}", missed.len(), frames.len(), at.join("; ")), span)
                         .path(format!("{}.{name}", pm.name))
-                        .fix(&format!("check the face and the points: copy {list} starts off the body or goes in the wrong way. Name a face by the way it faces if unsure (`block.facing(+z)`), or move or drop those points")),
+                        .fix(&fix),
                 );
             }
         }
@@ -2517,6 +2529,14 @@ impl Ev {
         let pm = self.part(&part);
         self.building.pop();
         let errs = self.diags.iter().filter(|d| d.severity == ploceus_lang::diag::Severity::Error).count() - errs0;
+        // One of Ploceus's own: what is wrong is the sizes it was given.
+        if self.components.built_in(cn) {
+            let new = self.diags.split_off(n0);
+            if errs > 0 || pm.body.is_none() || !pm.failed.is_empty() {
+                let why = new.iter().find(|d| d.severity == ploceus_lang::diag::Severity::Error).map_or("its sizes do not go together".to_string(), |d| d.message.clone());
+                return Ok(Err(format!("`{cn}` cannot be made with these sizes: {why}")));
+            }
+        }
         // From another file: its spans are in that file. Say it once, at the `use` line.
         if let Some((file, _, at)) = self.comp_origin.get(cn).cloned() {
             let new = self.diags.split_off(n0);

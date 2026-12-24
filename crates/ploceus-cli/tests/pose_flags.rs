@@ -28,6 +28,14 @@ fn pose_solves_the_loop_and_unknown_options_are_refused() {
     // As built, the other way round.
     let (_, out, _) = run(&dir, &["probe", "fb.weave", "-14,0,2", "0,14,2"]);
     assert!(out.contains("-14,0,2: empty") && out.contains("0,14,2: inside crank"), "{out}");
+    // A part by the name its file gives it, and one there is none of.
+    std::fs::write(dir.join("two.weave"), "for i in 1..2 { part side[i] material PLA { b = box(10, 10, h: 4) at {x: 20*i} } }\nfixed side[1].b.bottom\nload 10 N on side[1].b.top\ncheck stress(side[1]) <= 9 MPa\n").unwrap();
+    let (code, _, err) = run(&dir, &["render", "two.weave", "v.png", "--part", "side[1]", "--view", "top"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(&dir, &["render", "two.weave", "v.png", "--part", "sid", "--view", "top"]);
+    assert!(code != 0 && err.contains("no part `sid`: there are `side1`, `side2`"), "{err}");
+    let (code, out, err) = run(&dir, &["probe", "two.weave", "20,0,2", "0,0,2"]);
+    assert!(code == 0 && out.contains("20,0,2: inside side1") && out.contains("0,0,2: empty") && !out.contains("errors"), "{out}{err}");
     // An argument that is not a point is said, not dropped.
     let (code, _, err) = run(&dir, &["probe", "fb.weave", "0,0,2", "crank=90"]);
     assert_eq!(code, 2);

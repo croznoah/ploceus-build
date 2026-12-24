@@ -197,10 +197,15 @@ impl HeatRun {
 
     pub fn tier(&self) -> String {
         format!(
-            "tier: steady conduction on {} cells of {} mm (cached by geometry and heat){}{}",
+            "tier: steady conduction on {} cells of {} mm (cached by geometry and heat){}{}{}",
             self.r.cells,
             trim((self.r.cell * 100.0).round() / 100.0),
             if self.r.converged { String::new() } else { ", did not converge: may read low".into() },
+            self.r.still.map_or(String::new(), |s| {
+                // (Told apart where the gaps matter.)
+                let gaps = s.gaps.filter(|g| g.2 > 0.25).map_or(String::new(), |(h, wide, _)| format!(", {} between walls {} mm apart", r1(h), r1(wide)));
+                format!("; still air and radiation take {} W/m²K off its surfaces{gaps}", r1(s.all))
+            }),
             if self.assumed.is_empty() { String::new() } else { format!("; assumes {}", self.assumed.join(", ")) }
         )
     }
@@ -223,7 +228,7 @@ pub(crate) fn hash_setup(s: &ThermalSetup, opts: &ThermalOptions) -> u64 {
         }
         p.mesh.triangles.hash(&mut h);
     }
-    format!("{:?}{:?}{:?}", s.sources, s.boundaries, (s.ambient_c, s.h_outside, s.h_inside, s.vent_w_per_k)).hash(&mut h);
+    format!("{:?}{:?}{:?}", s.sources, s.boundaries, (s.ambient_c, s.h_outside, s.still, s.contact, s.h_inside, s.vent_w_per_k)).hash(&mut h);
     format!("{:?}", (opts.cell, opts.max_cells, opts.tol)).hash(&mut h);
     h.finish()
 }
@@ -248,17 +253,33 @@ pub(crate) fn run(cx: &Cx, case: &str, c: &Climate) -> std::rc::Rc<Res<HeatRun>>
     r
 }
 
+/// What stands in heat's way between two flat faces pressed on each other without paste, m² K/W.
+const DRY: f64 = 1e-4;
+
+/// How well a surface of it radiates, clean and unpainted, against a black one.
+fn radiates(m: &crate::material::Material) -> f64 {
+    use ploceus_sim::material::Class;
+    match m.class {
+        Class::Aluminium | Class::Metal => 0.1,
+        Class::Stainless => 0.2,
+        Class::Steel => 0.3,
+        _ => 0.9,
+    }
+}
+
 fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     let mut parts = Vec::new();
     let mut index = Vec::new();
     let mut assumed = Vec::new();
     let mut ref_assumed = Vec::new();
+    let mut bare = Vec::new();
     for (i, p) in cx.ev.parts.iter().enumerate() {
         if p.body.is_none() || p.fixed {
             continue;
         }
         let Some(m) = cx.mesh(i) else { continue };
         let mut core = None;
+        let mut emissivity = 0.9;
         // (What it holds, J/(m3 K); a circuit board's when not said.)
         let mut holds = 2.0e6;
         let k = if p.reference && p.material.is_none() {
@@ -273,13 +294,17 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
                 core = crate::printing::core_of(p);
             }
             holds = holds_of(p)?;
+            emissivity = radiates(super::made_of(p)?.0);
+            if emissivity < 0.5 {
+                bare.push(format!("`{}`", p.name));
+            }
             tm.k
         };
-        parts.push(ThermalPart { core, holds, ..ThermalPart::new(&p.name, super::solid_mesh(&m), k) });
+        parts.push(ThermalPart { core, holds, emissivity, ..ThermalPart::new(&p.name, super::solid_mesh(&m), k) });
         index.push(i);
     }
     if !ref_assumed.is_empty() {
-        assumed.push(format!("{} conduct like a circuit board (0.3 W/m/K)", ref_assumed.join(", ")));
+        assumed.push(format!("{} like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more)", ref_assumed.join(", ")));
     }
     if parts.iter().any(|p| p.core.is_some()) {
         let i = crate::sim::mat::Inside::of(&crate::printer::current());
@@ -287,6 +312,14 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     }
     let (amb_c, amb_what) = c.ambient.clone().unwrap_or((25.0, "in a 25 °C room (no `ambient` line)".into()));
     let mut setup = ThermalSetup::new(parts, amb_c);
+    setup.still = true;
+    setup.contact = DRY;
+    if setup.parts.len() > 1 {
+        assumed.push("parts that touch lie dry on each other (1 cm² of joint: 1 °C per watt; paste: 0.2)".into());
+    }
+    if !bare.is_empty() {
+        assumed.push(format!("bare metal, which radiates next to nothing (painted or anodised it runs cooler): {}", bare.join(", ")));
+    }
     for s in &c.sources {
         let part = index.iter().position(|&i| i == s.part).ok_or_else(|| format!("`{}` puts heat into `{}`, which is not in the heat solve (a fixed reference part)", s.text, cx.ev.parts[s.part].name))?;
         setup.sources.push(HeatSource { name: s.text.clone(), part, watts: s.watts, region: s.region });
@@ -301,9 +334,11 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             if let Some(t) = e.air_c {
                 // Convection (more with a fan) plus radiation to the walls round it (about
                 // 5 W/m²K for plastics near room temperature), taken to the air temperature.
-                let h = if e.fans > 0 { 15.0 } else { setup.h_inside } + 5.0;
-                setup.boundaries.push(Boundary::Film { region: Region::Box { lo: e.lo, hi: e.hi }, h, air_c: t });
-                let line = format!("air inside `{}` at {} °C from the airflow network, faces inside losing {} W/m²K to it (convection and radiation)", cx.ev.parts[e.part].name, r1(t), trim(h));
+                let region = Region::Box { lo: e.lo, hi: e.hi };
+                let h = 20.0;
+                setup.boundaries.push(if e.fans > 0 { Boundary::Film { region, h, air_c: t } } else { Boundary::Still { region, air_c: t } });
+                let how = if e.fans > 0 { format!(", faces inside losing {} W/m²K to it (convection and radiation)", trim(h)) } else { String::new() };
+                let line = format!("air inside `{}` at {} °C from the airflow network{how}", cx.ev.parts[e.part].name, r1(t));
                 if !assumed.contains(&line) {
                     assumed.push(line);
                 }

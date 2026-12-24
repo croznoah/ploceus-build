@@ -1,0 +1,136 @@
+design board_stack_housing "DIN rail housing for two stacked 100 x 60 mm boards, display in the lid"
+// As used: rail runs along x, +z is up, the lid and display face -y, the rail is behind at +y.
+// y = 0 is the back of the shell, z = 0 the middle of the rail.
+
+param wall  = 2.4 in 2..4
+param floor_t = 3 in 2.4..5 "back wall of the shell"
+param lift  = 6 in 5..12 "room for solder tails under the lower board"
+param stack = 25 in 15..40 "clear height between the boards"
+param disp_h = 7 in 3..14 "display face above the upper board"
+param disp_x = 0 in -20..20 "display centre from the board centre"
+param disp_z = 0 in -10..10
+param rj_z  = 13 in 0..18 "RJ45 centre from the board centre line"
+param dc_z  = -13 in -18..0 "DC jack centre from the board centre line"
+param lid_t = 3 in 2.4..4
+
+let bl = 100
+let bw = 60
+let pcb_t = 1.6
+let in_w = bl + 2                  // 1 mm beside the short edges
+let in_h = bw + 17.2               // air above and below, and the lid screws
+let out_w = in_w + 2*wall
+let out_h = in_h + 2*wall
+let y1 = floor_t + lift            // back face of the lower board
+let y2 = y1 + pcb_t + stack        // back face of the upper board
+let deep = y2 + pcb_t + disp_h + 0.5
+let brd = [[-46, -26], [46, -26], [-46, 26], [46, 26]]       // 4 mm from the corners
+let lidp = [[-47.5, -35], [47.5, -35], [-47.5, 35], [47.5, 35]]
+let clip_t = 5                     // plate between shell and rail
+let clip_up = [[-34, 7], [34, 7]]
+let clip_lo = [[-47.5, -35], [47.5, -35]]
+
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+part lower_board reference color "#1f6b3a" {
+  pcb  = box(x: bl, y: pcb_t, z: bw) at {x: 0, y: -y1 - pcb_t/2, z: -bw/2}
+  mount = cut hole(d: 3.2) on pcb.side(-y) at brd through
+  rj   = add box(x: 21, y: 13.5, z: 16) at {x: -bl/2 + 10.5, y: -y1 - pcb_t - 6.75, z: rj_z - 8}
+  dc   = add box(x: 14.4, y: 11, z: 9) at {x: -bl/2 + 7.2, y: -y1 - pcb_t - 5.5, z: dc_z - 4.5}
+  rj_in = cut port(11.7, 8, depth: 12) on rj.side(-x)
+  dc_in = cut port(6.5, 6.5, depth: 10) on dc.side(-x)
+}
+part upper_board reference color "#1f4f7a" {
+  pcb  = box(x: bl, y: pcb_t, z: bw) at {x: 0, y: -y2 - pcb_t/2, z: -bw/2}
+  mount = cut hole(d: 3.2) on pcb.side(-y) at brd through
+  display = add box(x: 50, y: disp_h, z: 30) at {x: disp_x, y: -y2 - pcb_t - disp_h/2, z: disp_z - 15}
+}
+for i in 1..4 {
+  part standoff[i] reference material brass {
+    body = hex(af: 5.5, h: stack) at {x: brd[i][1], y: -y1 - pcb_t, z: brd[i][2]} along -y
+  }
+}
+part rail reference material steel {      // TS 35 x 7.5
+  web = box(x: 160, y: 1, z: 25) at {x: 0, y: clip_t + 7, z: -12.5}
+  up  = add box(x: 160, y: 7.5, z: 1) at {x: 0, y: clip_t + 3.75, z: 12.5}
+  dn  = add box(x: 160, y: 7.5, z: 1) at {x: 0, y: clip_t + 3.75, z: -13.5}
+  fu  = add box(x: 160, y: 1, z: 5) at {x: 0, y: clip_t + 0.5, z: 12.5}
+  fd  = add box(x: 160, y: 1, z: 5) at {x: 0, y: clip_t + 0.5, z: -17.5}
+}
+
+part shell material PETG print: +y color "#3b4248" {
+  body  = rounded_box(out_w, out_h, h: deep, r: 5) at {x: 0, y: 0, z: 0} along -y
+  room  = cut pocket(inset: wall, depth: deep - floor_t, r: 2.6) on body.top
+  posts = add cylinder(d: 8, h: lift) on room.floor at brd
+  pins  = cut hole(M3x5.7 heat set insert) on posts.top at brd
+  boss  = add cylinder(d: 8.4, h: deep - floor_t) on room.floor at lidp
+  lid_i = cut hole(M3x5.7 heat set insert) on boss.top at lidp
+  pads  = add cylinder(d: 8, h: 3) on room.floor at clip_up
+  up_t  = cut hole(M3 tap, depth: 5) on body.bottom at clip_up
+  lo_t  = cut hole(M3 tap, depth: 9) on body.bottom at clip_lo
+  rj_w  = cut rounded_box(x: wall + 1, y: 15.5, z: 18, r: 1.5) at {x: -out_w/2 + wall/2, y: -y1 - pcb_t - 6.75, z: rj_z - 9}
+  dc_w  = cut cylinder(d: 13, h: wall + 0.6) at {x: -out_w/2 - 0.3, y: -y1 - pcb_t - 6.5, z: dc_z} along +x
+  v_top = cut slot(3, 34) on body.side(+z) at [for i in -4..4: {x: i*9, y: -23}] through wall
+  v_bot = cut slot(3, 34) on body.side(-z) at [for i in -4..4: {x: i*9, y: -23}] through wall
+  foot  = chamfer body.bottom.edges 0.6
+}
+part lid material PETG print: -y color "#d9dcd8" {
+  plate = rounded_box(out_w, out_h, h: lid_t, r: 5) at {x: 0, y: -deep, z: 0} along -y
+  ribs  = add box(x: 70, y: 3, z: 1.8) at [{x: 0, y: -deep + 1.5, z: in_h/2 - 2.1}, {x: 0, y: -deep + 1.5, z: -in_h/2 + 0.3}]
+  window = cut rounded_box(x: 50.6, y: 20, z: 30.6, r: 0.6) at {x: disp_x, y: -deep, z: disp_z - 15.3}
+  screws = cut hole(M3 clearance) on plate.top at lidp through
+  bevel = chamfer edges(plate.top, window) 1.5
+  soft  = chamfer plate.top.edges 0.8
+}
+part clip material PETG print: -y color "#e8823a" {
+  plate = box(x: 105, y: clip_t, z: 64) at {x: 0, y: clip_t/2, z: -40}
+  open  = cut box(x: 85, y: 20, z: 26.5) at {x: 0, y: 0, z: -40.1}      // leaves two legs
+  hook  = add box(x: 60, y: 1.3, z: 6.5) at {x: 0, y: clip_t + 0.65, z: 17.5}
+  lip   = add box(x: 60, y: 3, z: 8.7) at {x: 0, y: clip_t + 2.8, z: 15.3}
+  latch = add box(x: 20, y: clip_t, z: 32) at {x: 0, y: clip_t/2, z: -49.8}
+  b1    = add box(x: 86, y: clip_t, z: 1.8) at {x: 0, y: clip_t/2, z: -23}
+  b2    = add box(x: 86, y: clip_t, z: 1.8) at {x: 0, y: clip_t/2, z: -35}
+  nose  = add polygon([clip_t - 0.01, -23], [clip_t - 0.01, -17.8], [clip_t + 1.3, -17.8], [clip_t + 1.3, -15.8], [clip_t + 2, -15.8], [clip_t + 4.6, -18.8], [clip_t + 4.6, -23], h: 20) at {x: -10, y: 0, z: 0} along +x
+  pry   = cut box(x: 8, y: 20, z: 2.5) at {x: 0, y: 0, z: -47}          // screwdriver, levers on the shell
+  s_up  = cut hole(M3 countersunk) on plate.side(+y) at clip_up through
+  s_lo  = cut hole(M3 countersunk) on plate.side(+y) at clip_lo through
+}
+
+assembly { lid slide -y range [0, 60] "lid off" }
+hardware M3x5.7 heat set insert x4 at shell.pins "under the standoffs"
+hardware M3x5.7 heat set insert x4 at shell.lid_i "lid"
+hardware M3x6 pan x4 at upper_board.mount "upper board into the standoffs"
+hardware M3x8 pan x4 at lid.screws "lid"
+hardware M3x10 countersunk x2 at clip.s_up "clip"
+hardware M3x12 countersunk x2 at clip.s_lo "clip"
+
+heat 3.5 W in lower_board
+heat 1.5 W in upper_board
+ambient 35 degC
+check temperature(lower_board) <= 70 degC
+check temperature(upper_board) <= 70 degC
+check air_rise(shell) <= 15 K
+check keeps_shape(shell)
+check keeps_shape(lid)
+check keeps_shape(clip)
+
+// hangs on the rail; someone tugs a cable down with 40 N
+fixed clip.s_up
+fixed clip.s_lo
+loadcase tug { load 40 N on clip.lip.side(-y) toward +y }
+loadcase release { load 2.2 mm on clip.pry.side(-z) toward -z }
+check safety_factor(clip, case: tug) >= 2
+check flex_strain(clip, case: release) <= 0.02
+check flex_force(clip, case: release) <= 40 N
+
+check plugs_in(lower_board.rj_in)
+check plugs_in(lower_board.dc_in)
+check visible(upper_board.display.side(-y))
+check single_solid(shell)
+check single_solid(lid)
+check single_solid(clip)
+check min_wall(shell) >= 1.6
+check min_wall(lid) >= 1.6
+check min_wall(clip) >= 1.6
+check gap(lid, upper_board) >= 0.2
+check no_overlap(shell, lid, clip, lower_board, upper_board, rail)

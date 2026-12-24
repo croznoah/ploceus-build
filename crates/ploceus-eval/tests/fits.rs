@@ -131,12 +131,12 @@ fn skill_examples_build() {
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path().join("SKILL.md");
         let Ok(doc) = std::fs::read_to_string(&p) else { continue };
-        let mut rest = doc.as_str();
-        while let Some(i) = rest.find("```\n") {
-            let body = &rest[i + 4..];
-            let Some(j) = body.find("\n```") else { break };
-            let code = &body[..j];
-            rest = &body[j + 4..];
+        // (Every second piece between fences is code: ``` or ```weave.)
+        for code in doc.split("\n```").skip(1).step_by(2) {
+            let Some((lang, code)) = code.split_once('\n') else { continue };
+            if !matches!(lang.trim(), "" | "weave") {
+                continue;
+            }
             // Whole designs only: fragments refer to parts and values they leave out.
             if !code.lines().any(|l| l.starts_with("part ")) || code.contains("built in ") || code.contains("use \"") || code.contains("import(") || code.contains("…") || code.contains("...") {
                 continue;

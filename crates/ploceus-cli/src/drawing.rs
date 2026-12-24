@@ -177,14 +177,14 @@ pub fn run(args: &[String], src: &str, path: &str, name: &str, o: &mut String, e
     if model.errors() > 0 {
         let _ = write!(o, "{}", ploceus_eval::digest(&model, src, name));
     }
-    let only = opt("--part");
+    let only = opt("--part").map(|p| crate::part_name(&p));
     // Reference parts stand for bought things: drawn only when asked for by name.
     let parts: Vec<&PartModel> = match &only {
         Some(o) => model.parts.iter().filter(|p| p.body.is_some() && *o == p.name).collect(),
         None => drawn(&model),
     };
     if parts.is_empty() {
-        let _ = writeln!(ew, "{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to draw" });
+        let _ = writeln!(ew, "{}", only.as_ref().map_or("nothing to draw".to_string(), |p| crate::no_such_part(&model, p)));
         return ExitCode::FAILURE;
     }
     let stem = out.strip_suffix(".svg").unwrap_or(out);

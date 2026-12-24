@@ -1,0 +1,17 @@
+nothing to render
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `=` after the feature name, found `[`
+  --> design.weave:77:11
+   |  tick[s, r] = cut box(3.4, 0.8, h: 0.5) at {x: xf + 21.4 * cos(atan(base / r)), y: s * 21.4 * sin(atan(base / r)), z: zt - 0.5} spin s * atan(base / r)
+   |      ^
+   = fix: every feature line is `tick = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `[`
+  --> design.weave:80:10
+   |  num[s, r] = cut text("{r / 10}", size: 3.6, depth: 0.5) on shell.top at {x: xf + 26.3 * cos(atan(base / r)), y: s * 26.3 * sin(atan(base / r))} spin -90
+   |     ^
+   = fix: every feature line is `num = <shape or operation> …`
+end: 2 errors, 0 warnings; first error[E0101] =; fix: every feature line is `tick = <shape or operation> …`; all of them, with fixes, under `problems` above

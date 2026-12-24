@@ -1,0 +1,25 @@
+design drawer_divider "Interlocking drawer divider: print as many as needed, turn the crossing ones upside down"
+param length = 280 in 140..400
+param height = 60 in 30..100
+param thick = 2 in 1.6..4
+param pitch = 70 in 40..100
+param slot_gap = 0.3 in 0.1..0.6      // total play of a 'thick' sheet in the slot
+param depth_gap = 0.4 in 0..1        // slot goes this much past half, so edges sit flush
+let slot_w = thick + slot_gap
+let slot_d = height/2 + depth_gap/2
+
+part divider material PLA print: -y {
+  body = box(length, thick, h: height)
+  slots = cut box(x: slot_w, y: thick + 2, z: slot_d + 1) at [for i in -1..1: {x: i*pitch, y: 0, z: height - slot_d}]
+  foot = chamfer edges(body.side(-y), [slots, body]) 0.4   // elephant foot relief, bed side
+}
+// The same piece, turned upside down and crossing at the middle slot (shown for fit only)
+part crossing reference {
+  body = box(thick, length, h: height)
+  slots = cut box(x: thick + 2, y: slot_w, z: slot_d + 1) at [for i in -1..1: {x: 0, y: i*pitch, z: -1}]
+}
+check single_solid(divider)
+check width(divider) == length
+check height(divider) == height
+check min_wall(divider) >= 1.6
+accept W0630 divider "280 mm length is requested; lies diagonally on a 256 x 256 mm bed"

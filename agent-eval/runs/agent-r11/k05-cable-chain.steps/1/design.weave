@@ -1,0 +1,98 @@
+design cable_chain "Snap-together cable chain: 10 links, 15 x 10 mm inside, bends up only, 40 mm radius"
+
+// Link i runs from joint i-1 (x = p*(i-1)) to joint i (x = p*i). Narrow ears with pins
+// at its -x end snap between the wide ears with holes at the +x end of the link before.
+// Stops: the end of a wide ear meets the next link's shoulder. Below the pin they touch when
+// straight, above it they touch at the full bend.
+param in_w   = 15 in 10..30       // inside width
+param in_h   = 10 in 8..20        // inside height
+param radius = 40 in 35..80       // bend radius, at the pins
+param p      = 20 in 19..26       // pitch, pin to pin
+param floor  = 2 in 1.6..3        // floor and roof
+param t      = 1.8 in 1.6..2.4    // each ear
+param play   = 0.25 in 0.15..0.4  // between the ears, a side
+param bite   = 1.0 in 0.7..1.2    // how far a pin sits in its hole
+param pin_d  = 6
+param pin_c  = 0.15               // round the pin, radial
+
+let h    = in_h + 2 * floor
+let c    = h / 2                  // pin height; also pin to shoulder
+let bend = 2 * asin(p / (2 * radius))
+let y1   = in_w / 2               // narrow ear, inside
+let y2   = y1 + t                 // narrow ear, outside
+let y3   = y2 + play              // wide ear, inside
+let y4   = y3 + t                 // wide ear, outside
+let neck = p - c - 2              // where the narrow wall ends
+let q    = c * tan(22.5)
+
+let ear_in  = polygon([-c, -q], [-q, -c], [neck, -c], [neck, c], [-q, c], [-c, q])
+let ear_out = polygon([c - p, -c], [c, -c], [c, c * tan(bend / 2), r: c], [(c - c * sin(bend)) / cos(bend), c], [c - p, c])
+let tip     = y3 + bite
+let ramp = polygon([-pin_d / 2 - 0.1, y2 + 0.2], [-0.4, tip], [-0.4, tip + 0.3], [-pin_d / 2 - 0.1, tip + 0.3])
+let lead = polygon([c - 1.2, y3 - 0.1], [c - 1.2, y3], [c, y3 + 0.7], [c + 0.1, y3 + 0.7], [c + 0.1, y3 - 0.1])
+
+// the end links carry a screw flange in line with the floor
+param flange = 14 in 11..30
+param screw_y = 7
+
+part link1 material PETG {
+  core = box(neck - c, 2 * y4, h: h) at {x: (c + neck) / 2, y: 0, z: 0}
+  plate = add box(flange + 1, 2 * y4, h: floor) at {x: c - (flange - 1) / 2, y: 0, z: 0}
+  wide = add ear_out(h: t) at [{x: p, y: -y4, z: c}, {x: p, y: y3, z: c}] along +y
+  tongue = add box(p + c - 1 - neck + 1, in_w - 2, h: floor) at {x: (neck - 1 + p + c - 1) / 2, y: 0, z: 0}
+  bore = cut cylinder(d: pin_d + 2 * pin_c, h: 2 * y4 + 2) at {x: p, y: -y4 - 1, z: c} along +y
+  leads = cut lead(h: h + 2) at {x: p, y: 0, z: -1} mirror y
+  way = cut box(neck - c + 2, in_w, h: in_h) at {x: (c + neck) / 2, y: 0, z: floor}
+  ease = chamfer edges(core.side(-x), way.floor) 0.4
+  screws = cut hole(M3 countersunk) on plate.top at [{x: c - flange + 5, y: -screw_y}, {x: c - flange + 5, y: screw_y}] through
+}
+
+for i in 2..9 {
+  part link[i] material PETG {
+    core = box(neck - c, 2 * y4, h: h) at {x: (p * (i - 1)) + (c + neck) / 2, y: 0, z: 0}
+    narrow = add ear_in(h: t) at [{x: (p * (i - 1)), y: -y2, z: c}, {x: (p * (i - 1)), y: y1, z: c}] along +y
+    pins = add cylinder(d: pin_d, h: tip - y2 + 0.5) at {x: (p * (i - 1)), y: y2 - 0.5, z: c} along +y mirror y
+    ramps = cut ramp(h: pin_d + 1) at {x: (p * (i - 1)), y: 0, z: c - pin_d / 2 - 0.5} mirror y
+    wide = add ear_out(h: t) at [{x: (p * i), y: -y4, z: c}, {x: (p * i), y: y3, z: c}] along +y
+    tongue = add box(p + c - 1 - neck + 1, in_w - 2, h: floor) at {x: (p * (i - 1)) + (neck - 1 + p + c - 1) / 2, y: 0, z: 0}
+    bore = cut cylinder(d: pin_d + 2 * pin_c, h: 2 * y4 + 2) at {x: (p * i), y: -y4 - 1, z: c} along +y
+    leads = cut lead(h: h + 2) at {x: (p * i), y: 0, z: -1} mirror y
+    way = cut box(neck - c + 2, in_w, h: in_h) at {x: (p * (i - 1)) + (c + neck) / 2, y: 0, z: floor}
+    ease = chamfer edges(core.side(-x), way.floor) 0.4
+  }
+}
+
+part link10 material PETG {
+  core = box(neck - c, 2 * y4, h: h) at {x: (p * (10 - 1)) + (c + neck) / 2, y: 0, z: 0}
+  plate = add box(flange + 1, 2 * y4, h: floor) at {x: (p * (10 - 1)) + neck + (flange - 1) / 2, y: 0, z: 0}
+  narrow = add ear_in(h: t) at [{x: (p * (10 - 1)), y: -y2, z: c}, {x: (p * (10 - 1)), y: y1, z: c}] along +y
+  pins = add cylinder(d: pin_d, h: tip - y2 + 0.5) at {x: (p * (10 - 1)), y: y2 - 0.5, z: c} along +y mirror y
+  ramps = cut ramp(h: pin_d + 1) at {x: (p * (10 - 1)), y: 0, z: c - pin_d / 2 - 0.5} mirror y
+  way = cut box(neck - c + 2, in_w, h: in_h) at {x: (p * (10 - 1)) + (c + neck) / 2, y: 0, z: floor}
+  ease = chamfer edges(core.side(-x), way.floor) 0.4
+  screws = cut hole(M3 countersunk) on plate.top at [{x: (p * (10 - 1)) + neck + flange - 5, y: -screw_y}, {x: (p * (10 - 1)) + neck + flange - 5, y: screw_y}] through
+}
+
+assembly {
+  link2 hinge -y at {x: p, z: c} on link1 range [0, bend] "bends up, stops straight"
+  for i in 3..9 { link[i] hinge -y at {x: p * (i - 1), z: c} on link[i - 1] range [0, bend] "bends up, stops straight" }
+  link10 hinge -y at {x: p * 9, z: c} on link9 range [0, bend] "bends up, stops straight"
+}
+
+check single_solid(link1, link2, link10)
+check min_wall(link2) >= 1.6
+check depth(link2.way) >= 15
+check height(link2.way) >= 10
+
+// pulled along by its cable and carriage: 50 N on the two pins
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 220), material: PETG, infill: 100, walls: 4 }
+fixed link5.core.side(-x), link5.core.side(+x)
+loadcase pull { load 50 N on link5.pins.side toward +x }
+check safety_factor(link5, case: pull) >= 3
+// snapping on: the wide and narrow ears share the 1 mm bite
+loadcase snap_wide { load 0.9 mm on link5.wide.bottom[2] within x 97..103 toward +y }
+loadcase snap_narrow { load 0.4 mm on link5.pins.top toward -y }
+check flex_strain(link5, case: snap_wide) <= 0.03
+check flex_strain(link5, case: snap_narrow) <= 0.03
+
+accept W0552 link2.core "a cable chain lies on the table and lifts off it link by link; nothing rolls"

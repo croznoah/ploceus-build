@@ -258,6 +258,118 @@ fn stray_arg(args: &[String]) -> Option<String> {
     None
 }
 
+/// The files a build was asked for (`--stl`, `--step`, `--3mf`, `--dxf`, `--bom`): whether a part was
+/// left out of them, or how the command ends when they could not be written.
+fn write_files(model: &ploceus_eval::Model, args: &[String], o: &mut String, ew: &mut String) -> Result<bool, ExitCode> {
+    use std::fmt::Write;
+    let exporting = ["--stl", "--step", "--3mf", "--dxf"].iter().any(|f| args.iter().any(|a| a == f));
+    if exporting && model.errors() > 0 && !args.iter().any(|a| a == "--allow-partial") {
+        let _ = writeln!(ew, "not exported: the build has {} error{}, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built", model.errors(), if model.errors() == 1 { "" } else { "s" });
+        return Err(ExitCode::FAILURE);
+    }
+    if let Some(i) = args.iter().position(|a| a == "--bom") {
+        let Some(out) = args.get(i + 1).filter(|a| !a.starts_with("--")) else {
+            let _ = writeln!(ew, "--bom needs a file to write, like parts.csv");
+            return Err(ExitCode::from(2));
+        };
+        match std::fs::write(out, ploceus_eval::hardware::csv(model)) {
+            Ok(()) => {
+                let _ = writeln!(o, "wrote {out} (parts list)");
+            }
+            Err(e) => {
+                let _ = writeln!(ew, "cannot write {out}: {e}");
+                return Err(ExitCode::FAILURE);
+            }
+        }
+    }
+    // Parts whose mesh or solid failed validation and were left out of the files.
+    let mut refused = false;
+    if let Some(i) = args.iter().position(|a| a == "--stl") {
+        let Some(dir) = args.get(i + 1).map(PathBuf::from) else {
+            let _ = writeln!(ew, "--stl needs a directory");
+            return Err(ExitCode::from(2));
+        };
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            let _ = writeln!(ew, "cannot create {}: {e}", dir.display());
+            return Err(ExitCode::from(2));
+        }
+        for p in &model.parts {
+            let Some(b) = &p.body else { continue };
+            // Reference parts stand for things that already exist: not printed.
+            if p.reference {
+                let _ = writeln!(o, "skipped {} (reference part, not printed)", p.name);
+                continue;
+            }
+            // A lattice or gyroid core is carried in the mesh (the solid keeps the outside).
+            let mesh = ploceus_eval::infill::with_core(p, ploceus_kernel::tessellate_clean(b, &ploceus_kernel::MeshParams::default()), 4_000_000);
+            // In its print pose, on the bed (`--as-modelled`: where it is in the assembly).
+            let solids = p.topology().map_or(1, |t| t.solids);
+            if let Err(e) = gate::single_ok(&p.name, solids, gate::allowed(args)) {
+                let _ = writeln!(ew, "{e}");
+                refused = true;
+                continue;
+            }
+            match gate::mesh_ok(&p.name, b, &mesh, gate::allowed(args)) {
+                Ok(Some(w)) => {
+                    let _ = writeln!(ew, "{w}");
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let _ = writeln!(ew, "{e}");
+                    refused = true;
+                    continue;
+                }
+            }
+            let mesh = if args.iter().any(|a| a == "--as-modelled") { mesh } else { export::alone(model, p, &mesh) };
+            let out = dir.join(format!("{}.stl", p.name));
+            match std::fs::File::create(&out).and_then(|mut f| ploceus_kernel::stl::write_stl(&mesh, &p.name, &mut f)) {
+                Ok(()) => {
+                    let _ = writeln!(o, "wrote {} ({} triangles)", out.display(), mesh.triangles.len());
+                }
+                Err(e) => {
+                    let _ = writeln!(ew, "cannot write {}: {e}", out.display());
+                }
+            }
+        }
+    }
+    match export::run(model, args, o, ew) {
+        Ok(left_out) => refused |= left_out,
+        Err(e) => {
+            let _ = writeln!(ew, "{e}");
+            return Err(ExitCode::from(2));
+        }
+    }
+    Ok(refused)
+}
+
+/// The design without what is worked out of its shapes (checks, loads, welds, tolerances), each
+/// place in it where it was.
+fn shapes_only(src: &str) -> String {
+    use ploceus_lang::ast::Item;
+    let (file, was) = ploceus_lang::parser::parse(src);
+    let mut b = src.as_bytes().to_vec();
+    for i in &file.items {
+        let (Item::Check { span, .. } | Item::Require { span, .. } | Item::Loads { span, .. } | Item::Weld { span, .. } | Item::Precise { span, .. }) = i else { continue };
+        b[span.start as usize..span.end as usize].iter_mut().filter(|c| **c != b'\n').for_each(|c| *c = b' ');
+    }
+    let out = String::from_utf8(b).unwrap_or_else(|_| src.to_string());
+    // (A `for` with nothing left in it does not read.)
+    if ploceus_lang::parser::parse(&out).1.len() > was.len() { src.to_string() } else { out }
+}
+
+/// A part as a file names it is a part as it is told: `side[1]` is `side1`.
+pub(crate) fn part_name(s: &str) -> String {
+    s.replace(['[', ']'], "")
+}
+
+/// No part of that name was drawn: those there are.
+pub(crate) fn no_such_part(model: &ploceus_eval::Model, name: &str) -> String {
+    match model.parts.iter().find(|p| p.name == name) {
+        Some(_) => format!("`{name}` did not build, so there is nothing of it to draw"),
+        None => format!("no part `{name}`: there are {}", model.parts.iter().map(|p| format!("`{}`", p.name)).collect::<Vec<_>>().join(", ")),
+    }
+}
+
 /// One command, its output written to `out` (stdout) and `err` (stderr). The MCP server
 /// calls this in its own process, so the rebuild cache carries over from build to build.
 pub(crate) fn cli(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
@@ -437,83 +549,10 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             if args.iter().any(|a| a=="--strict") && !explore::valid(&model) {
                 return ExitCode::FAILURE;
             }
-            let exporting = ["--stl", "--step", "--3mf", "--dxf"].iter().any(|f| args.iter().any(|a| a == f));
-            if exporting && model.errors() > 0 && !args.iter().any(|a| a == "--allow-partial") {
-                let _ = writeln!(ew, "not exported: the build has {} error{}, so what failed is missing from the files. Fix it, or add --allow-partial to export what was built", model.errors(), if model.errors() == 1 { "" } else { "s" });
-                return ExitCode::FAILURE;
-            }
-            if let Some(i) = args.iter().position(|a| a == "--bom") {
-                let Some(out) = args.get(i + 1).filter(|a| !a.starts_with("--")) else {
-                    let _ = writeln!(ew, "--bom needs a file to write, like parts.csv");
-                    return ExitCode::from(2);
-                };
-                match std::fs::write(out, ploceus_eval::hardware::csv(&model)) {
-                    Ok(()) => {
-                        let _ = writeln!(o, "wrote {out} (parts list)");
-                    }
-                    Err(e) => {
-                        let _ = writeln!(ew, "cannot write {out}: {e}");
-                        return ExitCode::FAILURE;
-                    }
-                }
-            }
-            // Parts whose mesh or solid failed validation and were left out of the files.
-            let mut refused = false;
-            if let Some(i) = args.iter().position(|a| a == "--stl") {
-                let Some(dir) = args.get(i + 1).map(PathBuf::from) else {
-                    let _ = writeln!(ew, "--stl needs a directory");
-                    return ExitCode::from(2);
-                };
-                if let Err(e) = std::fs::create_dir_all(&dir) {
-                    let _ = writeln!(ew, "cannot create {}: {e}", dir.display());
-                    return ExitCode::from(2);
-                }
-                for p in &model.parts {
-                    let Some(b) = &p.body else { continue };
-                    // Reference parts stand for things that already exist: not printed.
-                    if p.reference {
-                        let _ = writeln!(o, "skipped {} (reference part, not printed)", p.name);
-                        continue;
-                    }
-                    // A lattice or gyroid core is carried in the mesh (the solid keeps the outside).
-                    let mesh = ploceus_eval::infill::with_core(p, ploceus_kernel::tessellate_clean(b, &ploceus_kernel::MeshParams::default()), 4_000_000);
-                    // In its print pose, on the bed (`--as-modelled`: where it is in the assembly).
-                    let solids = p.topology().map_or(1, |t| t.solids);
-                    if let Err(e) = gate::single_ok(&p.name, solids, gate::allowed(&args)) {
-                        let _ = writeln!(ew, "{e}");
-                        refused = true;
-                        continue;
-                    }
-                    match gate::mesh_ok(&p.name, b, &mesh, gate::allowed(&args)) {
-                        Ok(Some(w)) => {
-                            let _ = writeln!(ew, "{w}");
-                        }
-                        Ok(None) => {}
-                        Err(e) => {
-                            let _ = writeln!(ew, "{e}");
-                            refused = true;
-                            continue;
-                        }
-                    }
-                    let mesh = if args.iter().any(|a| a == "--as-modelled") { mesh } else { export::alone(&model, p, &mesh) };
-                    let out = dir.join(format!("{}.stl", p.name));
-                    match std::fs::File::create(&out).and_then(|mut f| ploceus_kernel::stl::write_stl(&mesh, &p.name, &mut f)) {
-                        Ok(()) => {
-                            let _ = writeln!(o, "wrote {} ({} triangles)", out.display(), mesh.triangles.len());
-                        }
-                        Err(e) => {
-                            let _ = writeln!(ew, "cannot write {}: {e}", out.display());
-                        }
-                    }
-                }
-            }
-            match export::run(&model, &args, o, ew) {
-                Ok(left_out) => refused |= left_out,
-                Err(e) => {
-                    let _ = writeln!(ew, "{e}");
-                    return ExitCode::from(2);
-                }
-            }
+            let refused = match write_files(&model, &args, o, ew) {
+                Ok(r) => r,
+                Err(code) => return code,
+            };
             if refused {
                 return ExitCode::FAILURE;
             }
@@ -546,6 +585,15 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
             let digest = ploceus_eval::digest_with(&model, &src, &name, &digest_opts);
             let _ = write!(o, "{}", if look || !digest_opts.detail.is_empty() { digest } else { ploceus_eval::budget::brief(&digest) });
             validation::attempts::capture(path, &model, o);
+            // (`build --look … --dxf dir`: the files too.)
+            let refused = if look {
+                match write_files(&model, &args, o, ew) {
+                    Ok(r) => r,
+                    Err(code) => return code,
+                }
+            } else {
+                false
+            };
             for jargs in jobs {
                 let Some(out) = jargs.first().filter(|a| !a.starts_with("--")) else {
                     let _ = writeln!(ew, "{usage}");
@@ -594,7 +642,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     let _ = writeln!(ew, "(drawn in engineering style: sections and highlights are)");
                     style = view::Style::Engineering;
                 }
-                let only = opt("--part");
+                let only = opt("--part").map(|p| part_name(&p));
                 // `--pose lid=90,drawer=40`: jointed parts drawn moved to those joint values.
                 // Nested joints (`on <parent>`) compose in the parent's posed frame.
                 let posed = match opt("--pose") {
@@ -615,7 +663,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     .filter_map(|(p, moved)| moved.as_ref().or(p.body.as_ref()).map(|b| view::Part { name: p.name.as_str(), body: b, reference: p.reference, color: view::Part::rgb(p.color.as_deref()), bought: false }))
                     .collect();
                 if parts.is_empty() {
-                    let _ = writeln!(ew, "{}", if only.is_some() { "no such part (or it did not build)" } else { "nothing to render" });
+                    let _ = writeln!(ew, "{}", only.as_ref().map_or("nothing to render".to_string(), |p| no_such_part(&model, p)));
                     return ExitCode::FAILURE;
                 }
                 let views = if jargs.iter().any(|a| a == "--top") {
@@ -744,7 +792,7 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                     looks.push(line);
                 }
                 if style != view::Style::Engineering {
-                    for part in &parts {
+                    for part in design::worth_telling(&parts) {
                         let _ = writeln!(o, "{}", design::observations(part));
                     }
                 }
@@ -778,12 +826,12 @@ fn command(mut args: Vec<String>, o: &mut String, ew: &mut String) -> ExitCode {
                 let took = view::last_render().map(|(b, ms)| format!(", drawn on the {} in {ms:.0} ms", b.to_uppercase())).unwrap_or_default();
                 let _ = writeln!(o, "wrote {out} ({what}{took})");
             }
-            if model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+            if refused || model.errors() > 0 || model.checks.iter().any(|c| c.pass == Some(false)) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
         }
         "drawing" => drawing::run(&args, &src, path, &name, o, ew),
         "probe" => {
             // ploceus probe <file> x,y,z [x,y,z ...]: is each point inside a part's material?
-            let model = ploceus_eval::evaluate_in(&src, std::path::Path::new(path.as_str()).parent());
+            let model = ploceus_eval::evaluate_in(&shapes_only(&src), std::path::Path::new(path.as_str()).parent());
             if model.errors() > 0 {
                 let _ = writeln!(o, "note: the design has errors; probing what was built");
             }

@@ -1,0 +1,133 @@
+marble_machine: Desktop marble machine: a hand-cranked wheel lifts 16 mm marbles, a zigzag track brings them back
+built in 404 ms, 25 parts, 2 errors, 1 warning; 7 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 panel_a.out_floor, E0641 crank.knob.side, W0755 panel_a (each with its fix under `problems` at the end)
+
+part base_a (PLA): 250 x 122 x 19 mm (x -113..137, y -60..62, z 0..19), 173,885 mm³, 46 faces, 6 holes or loops through
+  (7 features built; --detail base_a lists them)
+
+part base_b (PLA): 167.7 x 122 x 19 mm (x 113.3..281, y -60..62, z 0..19), 121,535 mm³, 36 faces, 4 holes or loops through
+  (5 features built; --detail base_b lists them)
+
+part panel_a (PLA, printed): 228 x 31.5 x 227 mm (x -113..115, y -26.5..5, z 3..230), 239,789 mm³, 67 faces, stays on `base_a`, `crank`, `panel_b` with `waiting`, `queue1`, `queue2` and 3 more (16 g) on it as modelled, settling 0.57 mm, 12 holes or loops through
+  out_floor  sweep polygon 6 points along path of 2 points     FAILED (see problems)
+  (14 more features built; --detail panel_a lists them)
+
+part panel_b (PLA, printed): 167.8 x 30 x 227 mm (x 113.2..281, y -25..5, z 3..230), 266,650 mm³, 64 faces, stays on `base_b`, `base_a` with `roll_2`, `roll_3` (5 g) on it as modelled, 3 holes or loops through
+  (12 features built; --detail panel_b lists them)
+
+part wheel (PLA, printed): 218 x 69.8 x 218 mm (x -109..109, y -40.8..29, z 9..227), 382,179 mm³, 84 faces, keeps 1.1 ml of water standing after a rinse (3.7 mm deep), 7 holes or loops through
+  (9 features built; --detail wheel lists them)
+
+part crank (PLA, printed): 32 x 45.9 x 83 mm (x -16..16, y -72.2..-26.3, z 102..185), 24,001.1 mm³, 16 faces, 3 holes or loops through
+  (7 features built; --detail crank lists them)
+
+part pin1 (PLA, printed): 10 x 17.5 x 7 mm (x -95..-85, y -7.3..10.2, z 10.5..17.5), 443.5 mm³, 9 faces
+  (4 features built; --detail pin1 lists them)
+
+part pin2 (PLA, printed): the same as `pin1`, at x 85..95, y -7.3..10.2, z 10.5..17.5
+
+part pin3 (PLA, printed): the same as `pin1`, at x 121..131, y -7.3..10.2, z 10.5..17.5
+
+part pin4 (PLA, printed): the same as `pin1`, at x 157..167, y -7.3..10.2, z 10.5..17.5
+
+part pin5 (PLA, printed): the same as `pin1`, at x 257..267, y -7.3..10.2, z 10.5..17.5
+
+part crank_pin (PLA, printed): 36 x 10 x 7 mm (x -19.1..16.9, y -38.8..-28.8, z 116..123), 787.8 mm³, 9 faces
+  (4 features built; --detail crank_pin lists them)
+
+part waiting (reference): 16 x 16 x 16 mm (x -12..4, y -9.6..6.4, z 16.75..32.75), 2,144.7 mm³, 3 faces
+  m  sphere d16 at …      +2,144.7 mm³  [x -12..4, y -9.6..6.4, z 16.75..32.75]
+
+part queue1 (reference): the same as `waiting`, at x 3..19, y -16.1..-0.1, z 18.4..34.4
+
+part queue2 (reference): the same as `waiting`, at x 19.4..35.4, y -16.1..-0.1, z 19.66..35.66
+
+part queue3 (reference): the same as `waiting`, at x 35.8..51.8, y -16.1..-0.1, z 20.92..36.92
+
+part queue4 (reference): the same as `waiting`, at x 52.2..68.2, y -16.1..-0.1, z 22.19..38.19
+
+part roll_1 (reference): the same as `waiting`, at x 72..88, y -16.1..-0.1, z 188.3..204.3
+
+part roll_2 (reference): the same as `waiting`, at x 192..208, y -16.1..-0.1, z 150.08..166.08
+
+part roll_3 (reference): the same as `waiting`, at x 172..188, y -16.1..-0.1, z 63.47..79.47
+
+part riding1 (reference): the same as `waiting`, at x -51.3..-35.3, y 7.5..23.5, z 24.8..40.8
+
+part riding2 (reference): the same as `waiting`, at x -87.5..-71.5, y 7.5..23.5, z 57.7..73.7
+
+part riding3 (reference): the same as `waiting`, at x -102.4..-86.4, y 7.5..23.5, z 104.3..120.3
+
+part riding4 (reference): the same as `waiting`, at x -92..-76, y 7.5..23.5, z 152.1..168.1
+
+part riding5 (reference): the same as `waiting`, at x -59.1..-43.1, y 7.5..23.5, z 188.3..204.3
+
+checks
+  skip  safety_factor(crank) >= 2  (nothing loads `crank`: add what pushes on it and what holds it, `load 20 N at crank.<feature>.top toward -z` and `fixed crank.<feature>.<face>`)  [C0303]
+  pass  single_solid(base_a, base_b, panel_a, panel_b, wheel, crank)  [C0101]
+  pass  fits_bed(base_a, base_b, panel_a, panel_b, wheel, crank, bed: size(256, 256, 256))  [C0102]
+  pass  min_wall(wheel) >= 1.6  (min_wall(wheel) is 2.575 mm, between `disc.bottom` and `pockets.floor[6]` near (48.6, 27.7, 190.7))  [C0201]
+  pass  min_wall(crank) >= 1.6  (min_wall(crank) is 4.9 mm, between `hub.bottom` and `key.side` near (9.8, -28.8, 118))  [C0201]
+  pass  gap(wheel, panel_a) >= 0.2  (gap(wheel, panel_a) is 0.239 mm at the closest, near (-6.6, -25.7, 124.3), between `wheel.axle` and `panel_a.bore`)  [C0202]
+  pass  gap(crank, panel_a) >= 0.2  (gap(crank, panel_a) is 0.3 mm at the closest, near (16, -26.2, 118), between `crank.hub` and `panel_a.boss`)  [C0202]
+  pass  cycle(wheel)  (mechanism: 1 joints, 1 free motion; driven by `wheel`; `wheel` turns all the way round; closest approach: `the rest` passes `wheel` at 0.17 mm when `wheel` = 12°, near (-4.8, 6.3, 25.4) [tier: kinematic sweep, 91 steps (parts checked every 3rd)])  [C0421]
+note[N0300] motion: `wheel` hinge about -y through (0, 0, 118), 0..360°: moves freely, hits nothing
+note[N0655] comes apart: `queue1` comes off `panel_a` in two moves: toward -x 7 mm, then toward +y (it goes on the other way round: toward -y, then toward +x 7 mm)
+note[N0655] comes apart: `queue2` comes off `panel_a` in two moves: toward -x 24.1 mm, then toward +y (it goes on the other way round: toward -y, then toward +x 24.1 mm)
+note[N0655] comes apart: `queue3` comes off `panel_a` in two moves: toward -x 41.8 mm, then toward +y (it goes on the other way round: toward -y, then toward +x 41.8 mm)
+note[N0655] comes apart: `queue4` comes off `panel_a` in two moves: toward -x 55.1 mm, then toward +y (it goes on the other way round: toward -y, then toward +x 55.1 mm)
+note[N0655] comes apart: `roll_2` comes off `panel_b` in two moves: toward -x 68.5 mm, then toward -y (it goes on the other way round: toward +y, then toward +x 68.5 mm)
+note[N0655] comes apart: `roll_3` comes off `panel_b` in two moves: toward +x 83.5 mm, then toward -y (it goes on the other way round: toward +y, then toward -x 83.5 mm)
+note[N0655] comes apart: `riding3` comes off `wheel` in two moves: toward +x 0.5 mm, then toward -y (it goes on the other way round: toward +y, then toward -x 0.5 mm)
+note[N0655] comes apart: `riding4` comes off `wheel` in two moves: toward +x 0.4 mm, then toward -y (it goes on the other way round: toward +y, then toward -x 0.4 mm)
+note[N0102] stands on the table (z 0) on: `base_a.slab` within x -113..137, y -60..62; `base_b.slab` within x 113.3..281, y -60..62
+note[N0640] let go: only the first 4 parts held up by others are let go each build; not checked whether `pin3`, `pin4`, `pin5` stay on (check one with `check moves(part, load: …)`)
+note[N0303] drops: `waiting`, let go where it is modelled, does not stay: it moves 5.9 mm and comes to rest on `panel_a.in_floor`, `wheel.disc` with its centre … [more: --detail N0303]
+note[N0201] hardware: 12x 16 mm steel marble (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make base_a (215.6 g PLA, 173.9 cm³), base_b (150.7 g PLA, 121.5 cm³), panel_a (297.3 g PLA, 239.8 cm³), panel_b (330.6 g PLA, … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `wheel`: 4 (4 along y [x 6.5, y -40..-25.7, z 111.8] [x -6.5, y -40..-25.7, z 111.8] [x -6.5, y -40..-25.7, z 124.2] [x 6.5, y -40..-25.7, z 124.2])
+note[N0111] sharp outside edges running into the rounds on `pin1`: 2 (2 along y [x -88.5, y -4.3..9.6, z 10.5] [x -91.5, y -4.3..9.6, z 10.5])
+note[N0111] sharp outside edges running into the rounds on `pin2`: 2 (2 along y [x 91.5, y -4.3..9.6, z 10.5] [x 88.5, y -4.3..9.6, z 10.5])
+note[N0111] sharp outside edges running into the rounds on `pin3`: 2 (2 along y [x 127.5, y -4.3..9.6, z 10.5] [x 124.5, y -4.3..9.6, z 10.5])
+note[N0111] sharp outside edges running into the rounds on `pin4`: 2 (2 along y [x 163.5, y -4.3..9.6, z 10.5] [x 160.5, y -4.3..9.6, z 10.5])
+note[N0111] sharp outside edges running into the rounds on `pin5`: 2 (2 along y [x 263.5, y -4.3..9.6, z 10.5] [x 260.5, y -4.3..9.6, z 10.5])
+note[N0111] sharp outside edges running into the rounds on `crank_pin`: 2 (2 along x [x -16.1..16.3, y -35.3, z 116] [x -16.1..16.3, y -32.3, z 116])
+note[N0110] gaps between parts: `base_a` to `base_b` 0.3 mm at the closest, near (113.2, -60, 0); `base_a` touches `panel_a` over x -113..113, y 0..5, z 3; … [more: --detail N0110]
+note[N0604] print: `base_a` lies on its -z side as modelled: 250 x 122 x 19 mm, 28301 mm² on the bed; needs no support
+note[N0604] print: `base_b` lies on its -z side as modelled: 167.7 x 122 x 19 mm, 19590 mm² on the bed; needs no support
+note[N0604] print: `panel_a` lies on its +y side (`print: +y`): 228 x 227 x 31.5 mm, 40100.8 mm² on the bed; needs no support
+note[N0604] print: `panel_b` lies on its +y side (`print: +y`): 167.8 x 227 x 30 mm, 35811.8 mm² on the bed; needs no support
+note[N0604] print: `wheel` lies on its +y side (`print: +y`): 218 x 218 x 69.8 mm, 31217 mm² on the bed; needs no support
+note[N0604] print: `crank` lies on its +y side (`print: +y`): 32 x 83 x 45.9 mm, 1556.8 mm² on the bed; needs no support
+note[N0604] print: `pin1` lies on its -z side (`print: -z`): 10 x 17.5 x 7 mm, 69.2 mm² on the bed; needs no support (the same for `pin2`, `pin3`, `pin4`, `pin5`)
+note[N0604] print: `crank_pin` lies on its -z side (`print: -z`): 36 x 10 x 7 mm, 124.7 mm² on the bed; needs no support
+note[N0602] material: `base_a` PLA 215.6 g solid, about 107.4 g printed, 36.01 m of filament; `base_b` PLA 150.7 g solid, about 76 g printed, 25.5 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 5 plates of the 256 x 256 x 256 mm bed, each in its print pose (plate 1: `base_a`; plate 2: `panel_a`, `pin1`, `pin2`, … [more: --detail N0603]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0702] water: `wheel` fills with up to 1.26 ml in 5 basin(s), 1.26 ml stays after draining: basin 1 on `wheel.pockets.end(+x)`: 0.24 ml, 3.4 mm deep, … [more: --detail N0702]
+note[N0703] balance: `wheel` with `crank`, `crank_pin`, `riding1`, `riding2`, `riding3`, `riding4`, `riding5` (262.555 g) turns about the y axis through (0, 0, … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 256 x 256 x 256 mm, material PLA (as the parts say); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed crank.bore on `crank` (451.1 mm², 1 face, facing several ways)
+
+problems
+error[E0520] panel_a.out_floor: cannot intersect plate.bottom with out_floor.side(6): a plane meets a spline surface off their common axis (no intersection curve found where they cross)
+  --> design.weave:73:3
+   |  out_floor = add sweep(exit_sec, along: path([0, 0, 0], [66, 0, -66 * s])) at {x: -34, y: 0, z: 198.2 + 16 * s}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user
+   = kernel: union, intersect (cannot-intersect): plate.bottom (plane), out_floor.side(6) (spline); pairs 26
+error[E0641] `crank.knob.side`: `crank.knob` has no face `side`
+  --> design.weave:159:14
+   |  load 30 N on crank.knob.side toward +x
+   |               ^^^^^^^^^^^^^^^
+   = fix: its faces are: crank.knob.side(2), crank.knob.side(5), crank.knob.top
+warning[W0755] 8 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `panel_a` (0.2 mm from `panel_b`), `panel_b` (0.2 mm from `panel_a`), `crank` (0.1 mm from `wheel`), `pin1` (0.1 mm from `base_a`), `pin2` (0.1 mm from `base_a`), `pin3` (0.1 mm from `base_a`), `pin4` (0.1 mm from `base_b`), `pin5` (0.1 mm from `base_b`)
+  --> design.weave:61:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(plate.bottom, plate) 0.4` in `panel_a`; widen the gap to 0.3 mm in `panel_b`, `pin1`, `pin2`, `pin3`, `pin4`, `pin5`; `foot = chamfer edges(hub.bottom, [bore, cheeks]) 0.4` in `crank`
+   = may only come from `panel_a.out_floor` failing: fix that first, then look at this again
+summarised: the full digest is 21204 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 7 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] panel_a.out_floor; fix: this case is not built yet; reordering or renaming the features will not avoid it. Leave this feature out and tell the user; all of them, with fixes, under `problems` above

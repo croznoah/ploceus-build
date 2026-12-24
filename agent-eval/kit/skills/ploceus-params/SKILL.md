@@ -87,6 +87,7 @@ for i in 1..3 { check gap(roller[i], base) >= 0.5 }
 - One item of a list: `cols[2]`, `cols[2][1]`, counted from 1.
 - `size(w, d)` / `size(w, d, h)`: a size; `outer.x` reads one value back.
 - `corners(w, d)`: 4 points at the corners of a w x d rectangle centred on a face.
+- `hexgrid(pitch, d: 80)`: a honeycomb of points within a circle, one in the middle (`w:`, `h:` for a rectangle; `along: y` turns it, `centre: {…}` moves it).
 - `row(n, pitch)`: n points in a line along the face's x, centred; `row(n, pitch, along: z)` runs that way (part directions) on any face. `grid(nx, ny, px, py)`: an nx x ny grid, centred (`py` defaults to `px`).
 - Points: `{x: 10, y: -5}`; lists of points: `[{x: -12}, {x: 12}]`.
 - Features: `body.top` (a face), `posts` (its copies' positions), `win.corners(inset: 1)`, `boss.center`.
@@ -111,6 +112,7 @@ load 30 N on bar.body.side(+z) within x 80..100   // only that stretch of the fa
 load 20 N at hook.tip toward -z              // a force at a point or a face's middle (`along -z` is the same); one place a line
 load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
 load 2 kg on shelf.top                       // a weight, spread over the face, down
+load 1.2 kg on shelf.top height 35 mm        // the same with its middle 35 mm above the face (matters when it shakes or leans)
 load 60 N on wheel.tyre.side toward +y       // a round side is one face: say which way it pushes
 pressure 0.2 MPa on tank.cavity.walls        // pushes into the faces
 torque 2 N*m on shaft.end around +z          // axis: the face's normal if left out
@@ -119,7 +121,7 @@ loadcase lean { load 150 N on bracket.arm.side(+z) }
 load 5 N at clip.tip cycles: 10000 for: 1 year   // comes and goes; stays on (fatigue, creep)
 ```
 
-Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
+Faces are named as anywhere else (`part.feature.face`; `part.feature` is all its faces); a point `{x, y, z}` is put on the nearest part's surface. `fixed` and `gravity` lines outside a `loadcase` hold in every case; other lines outside one make the case `main`, and a check with no `case:` answers for the worst of all cases. The digest's `loads` block lists each case with each load's point or face area, its direction and what the loads add up to.
 
 Every build solves them: a `structural:` note per loaded, held part and case gives deflection, peak stress and safety factor, which model answered (a beam, plate or pressure vessel found from the shape, in milliseconds; or FEA), its assumptions and the print orientation it read; a `stress concentration:` note or W0644 names a sharp inside corner where the section steps and the fillet that brings it down. Strength depends on how it is printed: `part hook material PETG print: -z { … }` says which side is down (default: as modelled, -z; `print: auto` picks one), and pulling across the layers is weaker. A part is taken as solid until `printer { infill: 15, walls: 2 }` says otherwise: then its walls and that infill carry the load, and more walls help more than more infill. Gyroid or lattice cores are not in the numbers, so leave margin.
 
@@ -141,7 +143,7 @@ check spare_material(bracket) <= 0.3                // what carries nothing, and
 
 Shaking by a motor, a fan or a ride (`natural_frequency`, `resonance_gap`, `shake_safety`), strength when hot (`heat_safety`) and arms or TPU that bend far (`flex_force`, `flex_strain`) are in `ploceus-sims`.
 
-Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details too fine to solve (lettering, tiny rounds, screw holes, each under 2% of the part) are left out by the build itself, which says so. To choose them yourself: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written. No simplified copy of the part is needed. A part held only by `rests` stands: it is solved as long as the loads press it down inside its feet, and the build says when they tip it over. When no solve answers, the check is skipped and says what hand formulas give ("at most 40"): that is not proof, so make the shape easier to mesh (fewer tiny faces, no slivers where shapes nearly line up) or say in your reply that it is not proven. A `rests` wall is as stiff as plastic 10 mm thick. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
+Each says which tier answered. FEA runs when the part is not a clean beam, plate or vessel, or the fast answer is within 30% of the limit, and is cached (the next build with the same shape and loads is instant); a check it cannot answer quickly gets a finer run by itself. `fine: true` asks for up to 20 s. Small details too fine to solve (lettering, tiny rounds, screw holes, each under 2% of the part) are left out by the build itself, which says so. To choose them yourself: `check safety_factor(cage, ignore: [heads, label]) >= 2` solves the part as if those lines were not written (also `deflection`, `stress`, `buckling`, `creep`, `fatigue`; not `flex_` or heat checks). No simplified copy of the part is needed. A part held only by `rests` stands: it is solved as long as the loads press it down inside its feet, and the build says when they tip it over. When no solve answers, the check is skipped and says what hand formulas give ("at most 40"): that is not proof, so make the shape easier to mesh (fewer tiny faces, no slivers where shapes nearly line up) or say in your reply that it is not proven. A `rests` wall is as stiff as plastic 10 mm thick. A wall bracket is held by its screws and `rests` on the wall: `fixed` on its whole back would let the wall pull, which no wall does. A failed check carries a fix line.
 
 A mechanism's housing is loaded by what its parts push on it: the stop takes the hand's force, the pivot the hand's force and the stop's together (a lever pressed down with 30 N, 60 mm in front of its pivot, its tail held down by a stop 20 mm behind the pivot: the tail pushes the stop up with 30·60/20 = 90 N, and the pivot takes 30 + 90 = 120 N down).
 
@@ -160,7 +162,7 @@ check safety_factor(body, case: pressed) >= 2
 - A function saves writing the same shape or formula again: `let name(a, b: 5) = …` with a shape, an outline, a number or a point; `b: 5` is what `b` is when left out. It may use params and other functions, and counts in the file it is written in. In its text `"{a}"` is the value given.
 - An outline with a name is given its height where it is used: `let key = polygon(…)`, then `body = key(h: 5)` in one part and `nest = cut key(grow: 0.3, depth: 5) on lid.top` in the other: `grow:` moves every side out (minus: in), so the pocket has the same gap all round.
 - Give every dimension a user might ask to change its own `param`, and derive the rest from it with `let`, so one edit updates everything.
-- Names are lower_snake_case. A feature cannot have the same name as a param.
+- Names are lower_snake_case. A feature cannot have the same name as a param, nor a word of the language (`slot`, `hole`, `row`, `size`: write `slot_` or `slots`).
 
 ## Parts
 

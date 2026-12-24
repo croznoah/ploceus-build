@@ -1,0 +1,7 @@
+design display "display (from board_stack_housing)"
+use "../params.weave"
+
+part display fixed material glass {
+  panel = box(x: 50, y: disp_h, z: 30) at {x: disp_x, y: -y2 - pcb_t - disp_h/2, z: disp_z - 15}
+}
+check visible(display.panel.side(-y))

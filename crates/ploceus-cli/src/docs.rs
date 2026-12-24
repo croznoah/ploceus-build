@@ -11,6 +11,7 @@ pub const TOPICS: &[(&str, &str)] = &[
     ("checks", "check and require lines"),
     ("sims", "loads, supports, load cases, strength checks; heat, air, water, motion"),
     ("materials", "every material by name, giving your own, how a part is made (`made: machined`)"),
+    ("sheet", "folded trays and brackets, laser-cut and router-cut parts, hole patterns, flat patterns"),
     ("tolerances", "how exact: fits (`H7`), limits, `datum`s, shape and position, surface `finish`, the drawing"),
     ("printing", "`printer { }`, the side a part prints on, fits, mass and filament"),
     ("params", "units, params and lets, `variant`s"),
@@ -33,7 +34,8 @@ pub fn topic(name: &str) -> String {
         "colours" | "colors" => crate::view::colours_doc().to_string(),
         "freeform" | "loft" | "sweep" | "revolve" | "spline" | "sculpt" => FREEFORM.to_string(),
         "params" | "units" | "variant" | "variants" | "param" => PARAMS.to_string(),
-        "materials" | "material" | "making" | "machining" | "machined" | "sheet" | "moulding" | "casting" | "metal" => materials(),
+        "materials" | "material" | "making" | "machining" | "machined" | "moulding" | "casting" | "metal" => materials(),
+        "sheet" | "bending" | "folded" | "laser" | "router" | "dogbone" | "dxf" => skill(include_str!("../../../agent-eval/kit/skills/ploceus-sheet/SKILL.md")).to_string(),
         "tolerances" | "tolerance" | "datum" | "datums" | "finish" | "fit" | "drawing" | "drawings" => tolerances().to_string(),
         "edit" | "edits" => EDIT.to_string(),
         "assemblies" | "mates" | "joints" => crate::docs_text("assembly").to_string(),
@@ -44,7 +46,11 @@ pub fn topic(name: &str) -> String {
 
 /// The skill the agent loads is the topic too: one text to keep right.
 fn tolerances() -> &'static str {
-    let all = include_str!("../../../agent-eval/kit/skills/ploceus-drawings/SKILL.md");
+    skill(include_str!("../../../agent-eval/kit/skills/ploceus-drawings/SKILL.md"))
+}
+
+/// A skill's text without its header.
+fn skill(all: &'static str) -> &'static str {
     all.splitn(3, "---\n").nth(2).unwrap_or(all).trim_start()
 }
 
@@ -102,6 +108,7 @@ FLAT PATTERNS
   A `sheet` or `cut` part is also laid flat, read off the finished shape: its outline, what is cut
   through, and a line where it bends. `ploceus build x.weave --dxf dir` writes one per part, mm,
   layers CUT, BEND_UP, BEND_DOWN; `ploceus drawing` adds a sheet with a table of the bends.
+  Folded trays, brackets and router corners: `ploceus docs sheet`.
   What is not cut through (a thread, a countersink) is named as left for after cutting.
   check flat_length(arm) <= 300 mm        // the longer side of the blank; flat_width the shorter
   tolerance arm.bore H7                   // how exact it has to be: `ploceus docs tolerances`

@@ -1,0 +1,126 @@
+design soundbar_tv_bracket "Bolt-together bracket hanging a 3 kg soundbar from the two lower M6 VESA holes of a TV"
+
+param vesa = 200 in 100..200 "spacing of the two TV holes"
+param drop = 120 in 90..145 "MEASURE: VESA hole centre down to the TV's bottom edge"
+param air = 10 in 5..15 "gap between soundbar and TV bottom at the middle setting"
+param bar_l = 900
+param bar_h = 70
+param bar_d = 85
+param clear = 1 in 0.5..3 "room front and back of the soundbar"
+param strap_t = 14 in 12..14
+param arm_t = 16 in 12..18
+param arm_w = 40 in 34..40
+param tray_t = 7 in 6..7
+param beam_h = 18 in 15..24
+param lip_t = 4 in 3..6
+param lip_h = 10 in 6..15
+param half_l = 210 in 180..214
+
+// z = 0 is the underside of the soundbar, y = 0 the back of the TV, -y the viewer
+let tv_z = bar_h + air
+let hole_z = tv_z + drop
+let arm_top = hole_z - 35
+let tray_back = -1
+let bar_y = tray_back - lip_t - clear - bar_d/2
+let tray_d = bar_d + 2*clear + 2*lip_t
+let tray_front = tray_back - tray_d
+let pad_top = arm_top - 97       // the arm is thick below the strap, clear of it one step up
+let rear = strap_t + arm_t
+
+part tv reference {
+  panel = box(970, 60, h: 560) at {x: 0, y: -30, z: tv_z}
+  mount = cut hole(M6 tap, depth: 14) on panel.side(+y) at [{x: -vesa/2, z: hole_z}, {x: vesa/2, z: hole_z}]
+}
+part soundbar reference {
+  body = rounded_box(bar_l, bar_d, h: bar_h, r: 8) at {x: 0, y: bar_y, z: 0}
+}
+
+for i, s in [-1, 1] {
+  part strap[i] material PETG print: +y color "#4b5563" {
+    body  = box(arm_w, strap_t, h: hole_z + 25 - arm_top + 80) at {x: s*vesa/2, y: strap_t/2, z: arm_top - 80}
+    mount = cut hole(M6 clearance) on body.side(+y) at {x: s*vesa/2, z: hole_z} through
+    // six positions, 15 mm apart: the arm goes one step up or down
+    row   = cut hole(M5 countersunk) on body.side(-y) at [for k in 0..5: {x: s*vesa/2, z: arm_top - 70 + 15*k}] through
+    soft  = chamfer body.side(+y).edges 0.8
+  }
+  part arm[i] material PETG print: -x color "#2f6f8f" {
+    body  = polygon([strap_t, arm_top, r: 3], [strap_t, pad_top, r: 6], [3, pad_top - 11, r: 6], [3, -tray_t, r: 3], [tray_front + 2, -tray_t, r: 2], [tray_front + 2, -tray_t - beam_h, r: 8], [rear, -tray_t - beam_h, r: 12], [rear, arm_top, r: 3], h: arm_w) at {x: s*vesa/2 - arm_w/2, y: 0, z: 0} along +x
+    joint = cut hole(M5 clearance) on body.side(+y) at [{x: s*vesa/2, z: arm_top - 55}, {x: s*vesa/2, z: arm_top - 10}] through
+    traps = cut hex(M5 nut, h: 6.2) on body.side(+y) at [{x: s*vesa/2, z: arm_top - 55}, {x: s*vesa/2, z: arm_top - 10}] spin 30
+    seat  = cut hole(M5 clearance) on body.side(-z) at [{x: s*vesa/2, y: -25}, {x: s*vesa/2, y: -70}] through
+    seat_traps = cut hex(M5 nut, h: 6.2) on body.side(-z) at [{x: s*vesa/2, y: -25}, {x: s*vesa/2, y: -70}] spin 30
+    foot  = chamfer body.bottom.edges 0.6
+    foot2 = chamfer body.top.edges 0.6
+  }
+  part tray[i] material PETG color "#4b5563" {
+    floor = box(half_l - 0.3, tray_d, h: tray_t) at {x: s*(half_l + 0.3)/2, y: tray_back - tray_d/2, z: -tray_t}
+    front = add box(half_l - 0.3, lip_t, h: lip_h) at {x: s*(half_l + 0.3)/2, y: tray_front + lip_t/2, z: 0}
+    back  = add box(half_l - 0.3, lip_t, h: lip_h) at {x: s*(half_l + 0.3)/2, y: tray_back - lip_t/2, z: 0}
+    arm_holes = cut hole(M5 countersunk) on floor.top at [{x: s*vesa/2, y: -25}, {x: s*vesa/2, y: -70}] through
+    mid_holes = cut hole(M5 countersunk) on floor.top at [{x: s*25, y: -25}, {x: s*25, y: -70}] through
+    soft  = chamfer front.top.edges 1
+    soft2 = chamfer back.top.edges 1
+  }
+}
+part splice material PETG print: flipped color "#2f6f8f" {
+  body  = rounded_box(90, 76, h: 8, r: 6) at {x: 0, y: tray_back - tray_d/2, z: -tray_t - 8}
+  holes = cut hole(M5 clearance) on body.bottom at [{x: -25, y: -25}, {x: 25, y: -25}, {x: -25, y: -70}, {x: 25, y: -70}] through
+  traps = cut hex(M5 nut, h: 5) on body.bottom at [{x: -25, y: -25}, {x: 25, y: -25}, {x: -25, y: -70}, {x: 25, y: -70}]
+}
+
+mounted on wall
+for i in 1..2 {
+  hardware M6x25 socket x1 at strap[i].mount "into the TV"
+  hardware M6 washer x1 at strap[i].mount
+  hardware M5x30 countersunk x2 at [strap[i].row[2], strap[i].row[5]] nut: arm[i].traps "strap to arm"
+  hardware M5x25 countersunk x2 at tray[i].arm_holes nut: arm[i].seat_traps "tray to arm"
+  hardware M5x16 countersunk x2 at tray[i].mid_holes nut: splice.traps "tray to splice"
+}
+
+// Strength, part by part, every joint passing on its whole load; only one arm is assumed to carry.
+// main: all 3 kg on one arm. pulled: that plus 100 N (10 kg) pulling down on the front edge.
+param weight = 30 "N, 3 kg"
+param pull = 100 "N on the front edge"
+let lever_w = strap_t/2 - bar_y          // middle of the bar to the middle of the strap
+let lever_p = strap_t/2 - tray_front     // front edge to the middle of the strap
+let couple_w = weight*lever_w/45         // N at each of the two strap screws, 45 mm apart
+let couple_p = couple_w + pull*lever_p/45
+for i, s in [-1, 1] {
+  fixed strap[i].mount
+  rests strap[i].body.side(-y) within z hole_z..hole_z + 25     // only the TV's back
+  fixed arm[i].joint
+  rests arm[i].body.side(1) within z arm_top - 60..arm_top     // the strap
+  fixed tray[i].arm_holes
+  rests tray[i].floor.bottom within x s*vesa/2 - arm_w/2..s*vesa/2 + arm_w/2
+}
+for i, s in [-1, 1] {
+  load weight N on tray[i].floor.top toward -z
+  load weight N on arm[i].body.side(+z) within y bar_y - 10..bar_y + 10 toward -z
+  load couple_w N on strap[i].body.side(+y) within z arm_top - 15..arm_top - 5 toward -y
+  load couple_w N on strap[i].body.side(+y) within z arm_top - 60..arm_top - 50 toward +y
+  load weight N on strap[i].body.side(+y) within z arm_top - 60..arm_top toward -z
+}
+loadcase pulled {
+  for i, s in [-1, 1] {
+    load weight N on tray[i].floor.top toward -z
+    load pull N on tray[i].front.top within x s*195 - 15..s*195 + 15 toward -z
+    load (weight + pull) N on arm[i].body.side(+z) within y tray_front + 4..tray_front + 24 toward -z
+    load couple_p N on strap[i].body.side(+y) within z arm_top - 15..arm_top - 5 toward -y
+    load couple_p N on strap[i].body.side(+y) within z arm_top - 60..arm_top - 50 toward +y
+    load (weight + pull) N on strap[i].body.side(+y) within z arm_top - 60..arm_top toward -z
+  }
+}
+
+check single_solid(strap[1], strap[2], arm[1], arm[2], tray[1], tray[2], splice)
+for i in 1..2: check fits_bed(strap[i], arm[i], tray[i], splice, bed: size(220, 220, 250))
+check min_wall(tray[1], arm[1], strap[1], splice) >= 1.6
+check gap(soundbar, tv) >= 5
+check safety_factor(strap[2], case: main) >= 4
+check safety_factor(arm[2], case: main) >= 4
+check safety_factor(tray[2], case: main) >= 4
+check safety_factor(strap[2], case: pulled, fine: true) >= 2
+check safety_factor(arm[2], case: pulled, fine: true) >= 2
+check safety_factor(tray[2], case: pulled, fine: true) >= 2
+check deflection(arm[2], case: main) <= 1 mm
+check deflection(arm[2], case: pulled, fine: true) <= 10 mm
+check assembly_order()

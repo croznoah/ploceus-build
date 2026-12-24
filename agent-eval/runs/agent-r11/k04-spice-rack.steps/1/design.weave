@@ -1,0 +1,58 @@
+design spice_rack "Two-row spice rack for the inside of a cupboard door: 8 jars, one identical shelf per row"
+
+param jar_d = 45 in 40..46 @user
+param jar_h = 100 in 60..120 @user
+param play = 1.5 in 0.8..2.5 "room round each jar"
+param wall = 3 in 2.4..4
+param back = 5 in 4..6 "takes the screw heads"
+param lip = 32 in 25..45 "front rail height"
+param back_h = 76 in 65..90
+param row_pitch = 145 in 138..170 "leaves room to lift a jar over the rail"
+param door_t = 16 in 15..22
+
+let cell = jar_d + play
+let inner = size(4*cell, cell)
+let outer = size(inner.x + 2*wall, inner.y + wall + back)
+let screw_zs = [lip + 10, back_h - 10]  // both above the rail, so a screwdriver goes straight in
+let mid_y = -(back + inner.y/2)
+
+mounted on wall
+
+part door reference fixed {
+  panel = box(300, door_t, h: 330) at {x: 0, y: door_t/2, z: -40}
+}
+
+// The door side is the plane y = 0; the rack grows toward -y, into the cupboard.
+for i in 1..2 {
+  part shelf[i] material PETG {
+    body    = box(outer.x, outer.y, h: back_h) at {x: 0, y: -outer.y/2, z: (i-1)*row_pitch}
+    room    = cut box(inner.x, inner.y, h: back_h) at {x: 0, y: mid_y, z: (i-1)*row_pitch + wall}
+    // the ends slope from the front rail up to the back plate
+    slope   = cut polygon([-outer.y - 1, lip], [-outer.y + wall + 4, lip], [-back, back_h - 4], [-back, back_h + 1], [-outer.y - 1, back_h + 1], h: outer.x + 2) at {x: -outer.x/2 - 1, y: 0, z: (i-1)*row_pitch} along +x
+    screws  = cut hole(d: 4, csk: 7.6) on room.side(+y) at [for s in [-1, 1], h in screw_zs: {x: s*1.75*cell, z: (i-1)*row_pitch + h}] through
+    corners_f = fillet edges(body.side(-y), [body.side(-x), body.side(+x)]) 2
+    foot    = chamfer edges(body.bottom, body.side(+y)) 0.4  // first-layer flare stays clear of the door
+  }
+  part jars[i] reference {
+    glass = cylinder(d: jar_d, h: jar_h) at [for k in 0..3: {x: (k - 1.5)*cell, y: mid_y, z: (i-1)*row_pitch + wall}]
+  }
+  hardware 3.5x16 wood screw x4 at shelf[i].screws "into the door"
+  check single_solid(shelf[i])
+  check min_wall(shelf[i]) >= 1.6
+  check depth(shelf[i]) <= 60
+  check fits_bed(shelf[i], bed: size(220, 220, 250))
+  check printable(shelf[i])
+}
+check gap(jars[1], shelf[2]) >= lip + 2
+// the two shelves are the same, so the lower one is tested: 20 N is four full jars with margin
+fixed shelf[1].screws
+fixed shelf[2].screws
+rests shelf[1].body.side(+y)
+load 20 N on shelf[1].room.floor
+check safety_factor(shelf[1]) >= 3
+check deflection(shelf[1]) <= 1 mm
+printer { infill: 20, walls: 3 }
+// someone catches the rail and pulls it away from the door
+loadcase pull {
+  load 60 N on shelf[1].body.side(-y) toward -y
+}

@@ -1,0 +1,153 @@
+gate_hinge_and_strike: Welded strap hinge (make two) and strike plate for a 45 kg, 1.1 m garden gate
+built in 14224 ms, 17 parts, 1 error, 11 warnings; 1 of 11 checks FAILED, 5 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 pin.split, W0599 post_lug1.tail, W0768 strike, W0769 lip, W0570 strap, W0740 post_lug2 and 4 more (each with its fix under `problems` at the end)
+
+part gate (reference): 1122 x 45 x 1100 mm (x 12..1134, y 0..45, z -950..150), 54,438,174 mm³, 15 faces, 4 holes or loops through
+  (3 features built; --detail gate lists them)
+
+part post (reference): 100 x 100 x 1200 mm (x -112..-12, y 0..100, z -1000..200), 11,961,986 mm³, 10 faces, 4 holes or loops through
+  (2 features built; --detail post lists them)
+
+part latch_post (reference): 100 x 100 x 1200 mm (x 1128..1228, y 0..100, z -1000..200), 11,969,750 mm³, 11 faces
+  (2 features built; --detail latch_post lists them)
+
+part strap (s235, cut): 450 x 8 x 104 mm (x 16..466, y -8..0, z -52..52), 220,941 mm³, 22 faces, 4 holes or loops through
+  (2 more features built; --detail strap lists them)
+
+part post_plate (s235, cut): 90 x 8 x 172 mm (x -106..-16, y -8..0, z -88..84), 120,359 mm³, 14 faces, 4 holes or loops through
+  (2 more features built; --detail post_plate lists them)
+
+part post_lug1 (s235, cut): 94 x 36 x 10 mm (x -76..18, y -40..-4, z -42.5..-32.5), 20,358.8 mm³, 7 faces, 1 hole or loop through
+  (3 features built; --detail post_lug1 lists them)
+
+part post_lug2 (s235, cut): the same as `post_lug1`, at x -76..18, y -40..-4, z 20..30
+
+part gate_lug1 (s235, cut): the same as `post_lug1`, at x -18..76, y -40..-4, z -30..-20
+
+part gate_lug2 (s235, cut): the same as `post_lug1`, at x -18..76, y -40..-4, z 32.5..42.5
+
+part pin (ss316, machined): 12 x 12 x 113 mm (x -6..6, y -28..-16, z -58.5..54.5), 12,741.1 mm³, 4 faces
+  split  hole d3.2                 FAILED (see problems)
+  (2 more features built; --detail pin lists them)
+
+part pin_head (ss316, cut): 28 x 28 x 6 mm (x -14..14, y -36..-8, z 43.5..49.5), 3,015.9 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail pin_head lists them)
+
+part washer1 (reference): 24 x 24 x 2.5 mm (x -12..12, y -34..-10, z -45..-42.5), 799.1 mm³, 4 faces, 1 hole or loop through
+  body  tube d24/13      +799.1 mm³  [x -12..12, y -34..-10, z -45..-42.5]
+
+part washer2 (reference): the same as `washer1`, at x -12..12, y -34..-10, z -32.5..-30
+
+part washer3 (reference): the same as `washer1`, at x -12..12, y -34..-10, z 30..32.5
+
+part strike (s235, cut): 6 x 82 x 160 mm (x 1122..1128, y -2..80, z -480..-320), 72,582.9 mm³, 18 faces, 5 holes or loops through
+  (3 more features built; --detail strike lists them)
+
+part lip (s235, cut): 20 x 24 x 90 mm (x 1122..1142, y -26..-2, z -445..-355), 12,960 mm³, 6 faces
+  body  polygon 4 points h90 at …       +12,960 mm³  [x 1122..1142, y -26..-2, z -445..-355]
+
+part stop (s235, cut): 32 x 6 x 100 mm (x 1090..1122, y 47..53, z -450..-350), 19,200 mm³, 6 faces
+  body  box x32 y6 z100 at …       +19,200 mm³  [x 1090..1122, y 47..53, z -450..-350]
+
+checks
+  skip  assembly_safety(post_plate, case: closed) >= 2  (How the parts round of `post_plate` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0439]
+  skip  assembly_safety(post_plate, case: open90) >= 2  (How the parts round of `post_plate` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0439]
+  skip  assembly_safety(strap, case: closed) >= 2  (How the parts round of `post_plate` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0439]
+  pass  assembly_safety(strike, case: slam) >= 2  (assembly_safety is 7.88 at (1122, 55.8, -396.1) (against Steel S235 yield 235 MPa; peak 29.8 MPa) [4 parts solved together: `latch_post` on `strike` pressed with 940 N, 14% of that slipping, `strike` on `lip` glued, the glue pulled at up to 11.2 … [more: --detail all]
+  skip  weld_safety(post_lug2) >= 1.5  (How the parts round of `post_plate` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0445]
+  skip  weld_safety(gate_lug2) >= 1.5  (How the parts round of `post_plate` could not be worked out: did not finish within its budget (14.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0445]
+  pass  weld_safety(stop) >= 1.5  (weld_safety is 13.4 at (1122, 53, -450): weld stop to strike, fillet 4 mm (throat 2.8 mm), 212 mm long, passes on 2000 N: stressed to 26.8 MPa across its throat, where the code allows 360 [EN 1993-1-8, its own 1.25 in it, for loads as given: it asks for 1.35 to … [more: --detail all]
+  pass  single_solid(strap, post_plate, strike)  [C0101]
+  FAIL  makeable(strap, post_plate, strike)  (`strike`, cut from sheet: not straight through the 6 mm sheet, so machined after it is cut out: `screws.countersink` (4 of them))  [C0109]
+  pass  gap(gate.latch, strike) >= 2  (gap(gate.latch, strike) is 3 mm at the closest, near (1127.4, 15, -396), between `gate.latch` and `strike.slot`)  [C0202]
+  pass  gap(gate.panel, strike) >= 6  (gap(gate.panel, strike) is 10 mm at the closest, near (1117, 0, -479.4), between `gate.panel` and `strike.body`)  [C0202]
+note[N0300] motion: `strap` hinge about -z through (0, -22, 0), 0..120°: see W0570
+note[N0112] outline: `strap` front fills 79% of its hull, 4.38 wide per tall, 2 notches (top 11% of the hull, 29% deep; bottom 9% of the hull, 29% deep), 4 … [more: --detail N0112]
+note[N0112] outline: `post_plate` front fills 98% of its hull, 0.52 wide per tall, no notches, 4 holes; right fills 100% of its hull, 0.04 wide per tall, no … [more: --detail N0112]
+note[N0112] outline: `strike` front fills 100% of its hull, 0.03 wide per tall, no notches, 0 holes; right fills 93% of its hull, 0.51 wide per tall, no … [more: --detail N0112]
+note[N0303] drops: `washer1`, let go where it is modelled, does not stay: it falls clear of everything near x 0, y -22, after touching `post_lug1.tail` (held … [more: --detail N0303]
+note[N0201] hardware: 4x M10x70 hex head screw at `strap.bolts`: 70 mm long from under the head; bites into nothing in the design, its tip 17 mm out past the far side of the 53 mm stack it passes through
+note[N0201] hardware: 4x M10x130 hex head screw at `post_plate.bolts`: 130 mm long from under the head; bites into nothing in the design, its tip 22 mm out past the far side of the 108 mm stack it passes through
+note[N0201] hardware: 4x 6x60 wood screw at `strike.screws`
+note[N0202] bill of materials: make strap (1734.4 g Steel S235, 220.9 cm³), post_plate (944.8 g Steel S235, 120.4 cm³), post_lug1 (159.8 g Steel S235, 20.4 … [more: --detail N0202]
+note[N0110] gaps between parts: `gate` touches `strap` over x 16..466, y 0, z -52..52; `gate` to `post_lug1` 7.06 mm at the closest, near (10.4, -3.1, -40.8); … [more: --detail N0110]
+note[N0760] making: `strap`, cut from sheet, of Steel S235: 8 mm sheet, 450 × 104 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `post_plate`, cut from sheet, of Steel S235: 8 mm sheet, 172 × 90 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `post_lug1`, cut from sheet, of Steel S235: 10 mm sheet, 94 × 36 mm flat; flat, cut straight through, holes and strips wide enough (the same for `post_lug2`, `gate_lug1`, `gate_lug2`)
+note[N0760] making: `pin_head`, cut from sheet, of Stainless 316: 6 mm sheet, 28 × 28 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0760] making: `strike`, cut from sheet, of Steel S235: 6 mm sheet, 160 × 82 mm flat; holes and strips wide enough
+note[N0760] making: `lip`, cut from sheet, of Steel S235: 90 mm sheet, 24 × 20 mm flat; flat, cut straight through
+note[N0760] making: `stop`, cut from sheet, of Steel S235: 6 mm sheet, 100 × 32 mm flat; flat, cut straight through, holes and strips wide enough
+note[N0705] simulations: 7 checks simulated after the build (2 pass, 0 fail), not answered: `assembly_safety(post_plate, case: closed) >= 2`, … [more: --detail N0705]
+note[N0703] balance: `strap` with `gate`, `gate_lug1`, `gate_lug2` (69.557 kg) turns about the z axis through (0, -22, 0): centre of mass (550.6, 21.6, -388.3) … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case closed: 6 loads, 3 supports
+    force 1420 N over post_lug2.eye.top (950.7 mm², 1 face) toward -z on `post_lug2`
+    force 830 N over post_lug1.bore (402.1 mm², 1 face) toward +x on `post_lug1`
+    force 830 N over post_lug2.bore (402.1 mm², 1 face) toward +x on `post_lug2`
+    force 1420 N over gate_lug2.eye.bottom (950.7 mm², 1 face) toward +z on `gate_lug2`
+    force 830 N over gate_lug1.bore (402.1 mm², 1 face) toward -x on `gate_lug1`
+    force 830 N over gate_lug2.bore (402.1 mm², 1 face) toward -x on `gate_lug2`
+    fixed post_plate.bolts on `post_plate` (1,105.8 mm², 1 face, facing several ways)
+    fixed strap.bolts on `strap` (1,105.8 mm², 1 face, facing several ways)
+    fixed strike.screws on `strike` (751.5 mm², 8 faces, facing -x)
+  case open90: 3 loads, 3 supports; the loads add up to 2184.491 N toward -y tilted 40.5° toward -z
+    force 1420 N over post_lug2.eye.top (950.7 mm², 1 face) toward -z on `post_lug2`
+    force 830 N over post_lug1.bore (402.1 mm², 1 face) toward -y on `post_lug1`
+    force 830 N over post_lug2.bore (402.1 mm², 1 face) toward -y on `post_lug2`
+    fixed post_plate.bolts on `post_plate` (1,105.8 mm², 1 face, facing several ways)
+    fixed strap.bolts on `strap` (1,105.8 mm², 1 face, facing several ways)
+    fixed strike.screws on `strike` (751.5 mm², 8 faces, facing -x)
+  case slam: 1 load, 3 supports; the loads add up to 2000 N toward +y
+    force 2000 N over stop.body.side(-y) (3,200 mm², 1 face) toward +y on `stop`
+    fixed post_plate.bolts on `post_plate` (1,105.8 mm², 1 face, facing several ways)
+    fixed strap.bolts on `strap` (1,105.8 mm², 1 face, facing several ways)
+    fixed strike.screws on `strike` (751.5 mm², 8 faces, facing -x)
+
+welds
+  post_lug1 to post_plate: fillet 5 mm (throat 3.5 mm), 140 mm long; Steel S235
+  post_lug2 to post_plate: fillet 5 mm (throat 3.5 mm), 140 mm long; Steel S235
+  gate_lug1 to strap: fillet 5 mm (throat 3.5 mm), 140 mm long; Steel S235
+  gate_lug2 to strap: fillet 5 mm (throat 3.5 mm), 140 mm long; Steel S235
+  pin_head to pin: fillet 4 mm (throat 2.8 mm), 75 mm long; Stainless 316
+  lip to strike: butt, right through, 5.8 mm thick; Steel S235
+  stop to strike: fillet 4 mm (throat 2.8 mm), 212 mm long; Steel S235
+
+problems
+error[E0514] pin.split: `bar` has no face `side(-y)`
+  --> design.weave:81:31
+   |  split = cut hole(d: 3.2) on bar.side(-y) at {z: post_lo - 6} through
+   |                              ^^^^^^^^^^^^
+   = fix: its faces are: side, bottom (faces -z), top (faces +z)
+warning[W0599] the design is a figure (`post_lug1.tail`, `post_lug1.eye`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:67:5
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+warning[W0768] strike: `strike` (Steel S235, cut from sheet): not straight through the 6 mm sheet, so machined after it is cut out: `screws.countersink` (4 of them)
+  --> design.weave:92:6
+   = fix: take it through, or say `made: machined`
+warning[W0769] lip: `lip` (Steel S235, cut from sheet): a strip 5.18 mm wide is left at `body.side(4)` in 90 mm sheet: it warps or burns away (`body.side(4)` faces -x tilted 30.3° toward -y)
+  --> design.weave:97:6
+   = fix: 45 mm or more
+warning[W0570] strap: `strap` runs into `strike` from 0.15° (free up to there) to 0.76°, free again after (1422.31 mm³ at most): `gate.latch` against `strike.body` within [x 1122..1128, y 1.61..13.5, z -410..-390]; free on both sides, but too big to be a snap: 6 mm the way it moves, where a catch is 2 mm at most; also runs into `latch_post` from 0.25° (free up to there) to 0.76°, free again after (1286.65 mm³ at most): `gate.latch` against `latch_post.body` within [x 1128..1134.54, y 1.52..11.5, z -410..-390] (2 collisions over its range, each listed)
+  --> design.weave:113:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+warning[W0740] `post_lug2` is loaded in case `closed` (1645 N) and welded to `post_plate`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:130:3
+   = fix: `check assembly_safety(post_lug2) >= 2` (not tried in time, so build it to check) solves it as one piece with `post_plate`, and `check weld_safety(post_lug2) >= 1.5` (not tried in time, so build it to check) judges the weld
+warning[W0740] `post_lug1` is loaded in case `closed` (830 N) and welded to `post_plate`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:131:3
+   = fix: `check assembly_safety(post_lug1) >= 2` (not tried in time, so build it to check) solves it as one piece with `post_plate`, and `check weld_safety(post_lug1) >= 1.5` (not tried in time, so build it to check) judges the weld
+warning[W0740] `gate_lug2` is loaded in case `closed` (1645 N) and welded to `strap`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:133:3
+   = fix: `check assembly_safety(gate_lug2) >= 2` (not tried in time, so build it to check) solves it as one piece with `strap`, and `check weld_safety(gate_lug2) >= 1.5` (not tried in time, so build it to check) judges the weld
+warning[W0740] `gate_lug1` is loaded in case `closed` (830 N) and welded to `strap`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:134:3
+   = fix: `check assembly_safety(gate_lug1) >= 2` (not tried in time, so build it to check) solves it as one piece with `strap`, and `check weld_safety(gate_lug1) >= 1.5` (not tried in time, so build it to check) judges the weld
+warning[W0740] `post_lug2` is loaded in case `open90` (1645 N) and welded to `post_plate`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `post_lug1` is loaded in case `open90` (830 N) and welded to `post_plate`, with no `fixed` on it, so its strength under this load is not checked yet
+warning[W0740] `stop` is loaded in case `slam` (2000 N) and welded to `strike`, with no `fixed` on it, so its strength under this load is not checked yet
+summarised: the full digest is 21350 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 11 warnings; 1 of 11 checks FAILED; 5 checks NOT RUN (`skip` under `checks` says why); first error[E0514] pin.split; fix: its faces are: side, bottom (faces -z), top (faces +z); all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 132 ms)

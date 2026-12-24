@@ -17,7 +17,7 @@ pub(crate) fn analyse_mesh(m: &ploceus_kernel::Mesh, on_counter: bool) -> WaterR
 /// part rebuilt answers at once.
 fn analyse_at(m: &ploceus_kernel::Mesh, on_counter: bool, cell: Option<f64>) -> WaterResult {
     static WATER: Kept<WaterResult> = Kept::new(48);
-    let mut key = Key::new(3);
+    let mut key = Key::new(4);
     key.mesh(&m.positions, &m.triangles);
     key.word(on_counter as u64);
     key.word(cell.map_or(u64::MAX, f64::to_bits));

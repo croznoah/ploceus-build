@@ -151,7 +151,7 @@ pub fn report(why: &str, design: Option<(&str, &str, &DigestOpts)>) -> (String, 
             }
             o += &format!("not looked at, or not to the end: {}\n", not.join(", "));
         }
-        o += "to get further: only finished simulations are kept for the next build, so first make what was slow simpler, or take that line out while you work on the rest and build with it once at the end\n";
+        o += "to get further: run the same build again first, as every simulation that finished is kept and the rest goes on from there. When the same line stops it twice, make what was slow simpler, or take that line out while you work on the rest and build with it once at the end\n";
     }
     o += "\n";
     for l in &said {

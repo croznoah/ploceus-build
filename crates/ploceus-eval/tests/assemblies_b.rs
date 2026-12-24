@@ -128,6 +128,9 @@ fn a_made_part_modelled_above_where_it_rests_is_a_warning() {
     // Held up there by a hinge: it stays.
     let hinged = format!("{}assembly {{\n  lid hinge -x at {{y: 20, z: 23}} range [0, 90]\n}}\n", lid(22.0, 0.2));
     assert!(!codes(&evaluate(&hinged)).contains(&"W0556"));
+    // Screwed to a wall that is not modelled: `fixed` says so.
+    let held = format!("{}fixed lid\nload 5 N on lid toward -z\n", lid(22.0, 0.2));
+    assert!(!codes(&evaluate(&held)).contains(&"W0556"), "{:?}", msgs(&evaluate(&held)));
 }
 
 // ------------------------------------------------------------------ 6.9 snap hooks

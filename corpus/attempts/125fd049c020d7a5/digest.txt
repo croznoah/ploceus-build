@@ -1,0 +1,28 @@
+built in 0 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0106 depth (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `depth` is not a clause
+  --> design.weave:25:114
+   |  shelf_holes = cut hole(d: screw_d) at [{x: mid, y: -35, z: up + 1}, {x: mid, y: 25 - out, z: up + 1}] along -z depth t + 2
+   |                                                                                                                 ^^^^^
+   = fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`
+error[E0106] `depth` is not a clause
+  --> design.weave:26:101
+   |  wall_holes = cut hole(d: screw_d) at [{x: mid, y: 1, z: 20}, {x: mid, y: 1, z: up - 25}] along -y depth t + 2
+   |                                                                                                    ^^^^^
+   = fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`
+end: 2 errors, 0 warnings; first error[E0106] depth; fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`; all of them, with fixes, under `problems` above
+nothing to render
+ls: cannot access 'dxf': No such file or directory
+53:- `cut hole(d: 3, depth: 5)`: a fixed depth from the face.
+71:pins  = cut hole(d: 3, depth: 4) on hub.side at around(3, z: 6)
+88:vent  = cut hole(d: 3, depth: 8) on ball.side at {angle: 45, lat: 30}
+89:ring  = cut hole(d: 2, depth: 3) on ball.side at around(6, lat: -20)
+91:pin   = cut hole(d: 3, depth: 5) on top.side                                 // the dome's crown
+123:pens  = cut hole(d: 12, depth: 30) on block.top at {x: 15} tilt 15 toward +x  // leans outwards
+140:- `through` cuts the whole line, both ways from the point; or give `depth:`. Not with `on`, `through wall` or `pocket`.
+149:`at board.holes` puts a copy at each copy of `holes`: on a face square to their axis (a lid over the board) at their axis, on any other face (a side wall) at their centre, so `cut box(16, 17, depth: 3) on body.side(+x) at board.usb` is an opening
+153:A feature placed at several points or on several faces has several copies. Its face names cover all of them: `pilots = cut hole(M2 tap, depth: 5) on posts.top` drills every post. Its digest line ends in `x4`.
+174:pilot = cut hole(M3 tap, depth: 8) on boss.top

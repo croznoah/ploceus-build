@@ -1,0 +1,200 @@
+design camera_dolly "Motorised three-wheel table dolly for a phone: one driven rear wheel, steered front wheel with a radius dial"
+
+// ---- what you may want to change ----
+param phone_w = 75 in 60..85 @user      // phone, with its case
+param phone_h = 160 in 120..175 @user
+param phone_t = 10 in 7..13 @user
+param base = 100 in 95..115             // rear axle to steering pivot; the dial's radii are worked out from it
+param wall = 2.4 in 2..4
+param bw = 90 in 88..100                // body width
+
+// ---- layout: +x is forward, the rear axle and the steering pivot lie on y = 0 ----
+let xr = -45                            // rear axle
+let xf = xr + base                      // steering pivot
+let xh = -18                            // holder's turning axis
+let xb = 4                              // battery
+let hy = bw / 2
+let iy = hy - wall                      // inner face of the side walls
+let zr = 20                             // rear axle height = rear wheel radius
+let zf = 14                             // front axle height = front wheel radius
+let zp = 9.5                            // underside, ground clearance
+let zb = 12.5                           // base plate top, walls start
+let zc = 41                             // underside of the deck
+let zt = 45                             // deck top
+let slot_w = phone_t + 1                  // room for a phone, 0.5 mm a side
+let zs = zt + 8                         // floor the phone stands on
+let wy = hy + 6.1                       // middle of a rear wheel
+let posts = [[-58.6, iy - 5.2], [-58.6, 5.2 - iy], [21, iy - 5.2], [21, 5.2 - iy]]
+let outline = polygon([-65, -hy, r: 10], [25, -hy, r: 14], [xf + 33, -24, r: 20], [xf + 33, 24, r: 20], [25, hy, r: 14], [-65, hy, r: 10])
+
+// 45-degree groove an O-ring of 4 mm sits in, its middle r from the axle (prints without support)
+let vee(r) = revolve([r - 2.83, 0], [r + 2, 4.83], [r + 2, -4.83])
+
+// ---- bought parts ----
+part motor reference color "#b0b4b8" { gm = std.gear_motor_n20("N20-HPCB-1000:1") at {x: xr, y: iy, z: zr} along -y }
+part holder18650 reference color "#222222" { h = std.battery_holder_18650("1043") at {x: xb, y: 0, z: zb} spin 90 }
+part cell reference color "#3f7fc4" { c = std.cell_18650() at {x: xb, y: -32.6, z: zb + 10.6} along +y }
+part switch reference color "#202020" { s = std.rocker_switch("21x15") at {x: -65, y: -21.5, z: 26} along -x spin 90 }
+part charger reference color "#1d5fa8" {
+  pcb = box(28, 17.2, h: 1.6) at {x: -65 + wall + 0.4 + 14, y: 0, z: 18}
+  shell = add box(7.3, 9, h: 3.2) at {x: -65 + wall + 0.4 + 3.65, y: 0, z: 19.6}
+  usb = cut port(8.4, 2.6) on shell.side(-x)
+}
+part phone reference color "#30343a" { p = std.phone(w: phone_w, h: phone_h, t: phone_t) at {x: xh, y: 0, z: zs} }
+part tyre_drive soft reference color "#1a1a1a" { o = std.o_ring("32x4") at {x: xr, y: wy, z: zr} along +y }
+part tyre_free soft reference color "#1a1a1a" { o = std.o_ring("32x4") at {x: xr, y: -wy, z: zr} along +y }
+part tyre_front soft reference color "#1a1a1a" { o = std.o_ring("20x4") at {x: xf, y: 0, z: zf} along +y }
+
+// ---- printed parts ----
+part body material PETG color "#2f3b46" print: flipped {
+  shell  = outline(h: zt - zb) at {x: 0, y: 0, z: zb}
+  soften = chamfer shell.top.edges 1.2
+  cavity = cut polygon([-65 + wall, -iy, r: 7], [23, -iy, r: 8], [38, 5 - iy, r: 3], [38, iy - 5, r: 3], [23, iy, r: 8], [-65 + wall, iy, r: 7], h: zc - zb) at {x: 0, y: 0, z: zb}
+  ring   = add cylinder(d: 59, h: zc - zb) at {x: xf, y: 0, z: zb}
+  well   = cut cylinder(d: 54, h: zc - zb) at {x: xf, y: 0, z: zb}
+  pivot  = cut hole(d: 15.4) on shell.top at {x: xf, y: 0} through
+  // base plate screws
+  post   = add cylinder(d: 8, h: zc - zb) at [for p in posts: {x: p[1], y: p[2], z: zb}]
+  pilot  = cut hole(M3 tap, depth: 12) at [for p in posts: {x: p[1], y: p[2], z: zb}] along +z
+  // saddle over the gearbox and motor, its face screwed to the side wall
+  saddle = add box(18, 22, h: zc - 14) at {x: xr, y: iy - 11, z: 14}
+  bay    = cut box(12.4, 24, h: 11.2) at {x: xr, y: iy - 12, z: 14}
+  shaft  = cut box(4.6, wall + 2, h: zr - zb) at {x: xr, y: hy - wall / 2, z: zb}
+  shaft_r = cut cylinder(d: 4.6, h: wall + 2) at {x: xr, y: iy - 1, z: zr} along +y
+  face_screws = cut hole(M1.6 clearance) on shell.side(+y) at [{x: xr - 4.5, z: zr}, {x: xr + 4.5, z: zr}] through wall
+  // axle of the free wheel: shoulder screw against the wall, nut inside
+  collar = add cone(14.6, 11, h: 1.8) at {x: xr, y: -hy, z: zr} along -y
+  axle   = cut hole(M5 clearance) on collar.top at {x: xr, z: zr} through 5
+  // the holder's pivot: lock nut held in a hexagon
+  boss   = add cylinder(d: 15, h: 6.5) at {x: xh, y: 0, z: zc - 6.5}
+  pan    = cut hole(M5 clearance) on shell.top at {x: xh, y: 0} through
+  pan_nut = cut hex(M5 lock nut, depth: 5.2) on boss.bottom
+  // keeps the cell in its holder
+  pads   = add box(12, 5, h: zc - 32.4) at [{x: xb, y: -20, z: 32.4}, {x: xb, y: 20, z: 32.4}]
+  // openings at the back
+  sw     = cut cutout(21x15 rocker switch) on shell.side(-x) at {y: -21.5, z: 26} spin 90 through wall
+  warm   = cut box(x: 6, y: 3, z: 9) at [for y in [-8, -3, 2, 7, 12, 17, 22]: {x: -65 + wall / 2, y: y, z: 29}]
+  plug   = cut fit(charger.usb)
+  // steering scale: radius of the circle in cm, from atan(base / radius)
+  for i, r in [100, 150, 250, 500, -100, -150, -250, -500] {
+    tick[i] = cut box(2.4, 0.8, h: 0.5) at {x: xf + 20.6 * cos(atan(base / r)), y: 20.6 * sin(atan(base / r)), z: zt - 0.5} spin atan(base / r)
+  }
+  for i, r in [10, 25] {
+    num[i] = cut text("{r}", size: 5, depth: 0.5, bold: true) on shell.top at [for m in [-1, 1]: {x: xf + 27.2 * cos(atan(base / r / 10)), y: m * 27.2 * sin(atan(base / r / 10))}] spin -90
+  }
+  tick0  = cut box(2.4, 0.8, h: 0.5) at {x: xf + 20.6, y: 0, z: zt - 0.5}
+  unit   = cut text("R cm", size: 8.5, depth: 0.5, bold: true) on shell.top at {x: xf - 28.5, y: 0} spin -90
+}
+
+part plate material PETG color "#e07a2f" {
+  sheet  = outline(h: zb - zp) at {x: 0, y: 0, z: zp}
+  well   = cut cylinder(d: 54, h: 10) at {x: xf, y: 0, z: zp - 1}
+  screws = cut hole(M3 countersunk) on sheet.bottom at [for p in posts: {x: p[1], y: p[2]}] through
+  saddle = add box(11.6, 22, h: 14.8 - zb) at {x: xr, y: iy - 11.5, z: zb}
+  // fence round the battery holder
+  fence  = add box(25.1, 81.5, h: 5) at {x: xb, y: 0, z: zb}
+  tray   = cut box(21.1, 77.5, h: 6) at {x: xb, y: 0, z: zb}
+  // charger board slides in from the back, the body's wall then keeps it there
+  rails  = add box(29, 22, h: 9) at {x: -47.2, y: 0, z: zb}
+  gutter = cut box(26.7, 14.6, h: 10) at {x: -48.35, y: 0, z: zb}
+  groove = cut box(28.6, 17.8, h: 2) at {x: -48.1, y: 0, z: 17.8}
+  vents  = cut slot(18, 3) on sheet.top at [{x: -47, y: -5}, {x: -47, y: 0}, {x: -47, y: 5}, {x: -30, y: -24}, {x: -30, y: 24}] through
+}
+
+part wheel_drive material PETG color "#e07a2f" print: +y {
+  disc  = cylinder(d: 37, h: 8) at {x: xr, y: wy - 4, z: zr} along +y
+  seat  = cut vee(18) at {x: xr, y: wy, z: zr} along +y
+  bore  = cut fit(motor, 0.05)
+  holes = cut hole(d: 6) on disc.side(+y) at circle(5, d: 20) through
+}
+part wheel_free material PETG color "#e07a2f" print: +y {
+  disc  = cylinder(d: 37, h: 8) at {x: xr, y: 4 - wy, z: zr} along -y
+  seat  = cut vee(18) at {x: xr, y: -wy, z: zr} along +y
+  hub   = add cylinder(d: 12, h: 1.3) on disc.side(-y)
+  bore  = cut hole(6.5x10 shoulder screw) on hub.top through
+  holes = cut hole(d: 6) on disc.side(-y) at circle(5, d: 20) through
+}
+part wheel_front material PETG color "#e07a2f" print: +y {
+  disc  = cylinder(d: 25, h: 8) at {x: xf, y: -4, z: zf} along +y
+  seat  = cut vee(12) at {x: xf, y: 0, z: zf} along +y
+  bore  = cut hole(d: 4.3) on disc.side(+y) through
+}
+
+part fork material PETG color "#8b98a5" print: flipped {
+  crown = cylinder(d: 42, h: zc - 30.5) at {x: xf, y: 0, z: 30.5}
+  arms  = add box(12, 4.2, h: 30.5 - zf) at [{x: xf, y: 7, z: zf}, {x: xf, y: -7, z: zf}]
+  ends  = add cylinder(d: 12, h: 4.2) at [{x: xf, y: 4.9, z: zf}, {x: xf, y: -9.1, z: zf}] along +y
+  pin   = cut cylinder(d: 4, h: 30) at {x: xf, y: -8.1, z: zf} along +y
+  key   = cut box(11.3, 9.3, h: 3.2) at {x: xf, y: 0, z: zc - 3.2}
+  bolt  = cut hole(M4 clearance) on crown.top at {x: xf, y: 0} through
+  nut   = cut hex(M4 lock nut, depth: 5.2) on crown.bottom
+}
+part dial material PETG color "#e07a2f" print: flipped {
+  knob  = cylinder(d: 32, h: 10) at {x: xf, y: 0, z: zt}
+  grip  = cut cylinder(d: 5, h: 12) at circle(12, d: 35, start: 15, centre: {x: xf, y: 0, z: zt - 1})
+  point = add polygon([10, -4.5], [19, 0], [10, 4.5], h: 10) at {x: xf, y: 0, z: zt}
+  stem  = add cylinder(d: 15, h: zt - zc) at {x: xf, y: 0, z: zc}
+  key   = add box(11, 9, h: 2.9) on stem.bottom
+  bolt  = cut hole(M4 countersunk) on knob.top at {x: xf, y: 0} through
+}
+part cradle material PETG color "#e07a2f" {
+  disc  = cylinder(d: 56, h: 8) at {x: xh, y: 0, z: zt}
+  block = add rounded_box(66, slot_w + 10, h: 8, r: 4) at {x: xh, y: 0, z: zt}
+  lip   = add rounded_box(66, 5, h: 18, r: 2) at {x: xh, y: -slot_w / 2 - 2.5, z: zt}
+  back  = add polygon([-33, zt], [33, zt], [25, zt + 74, r: 10], [-25, zt + 74, r: 10], h: 5) at {x: xh, y: slot_w / 2 + 5, z: 0} along -y
+  ribs  = add polygon([slot_w / 2 + 4, zt + 7], [slot_w / 2 + 15, zt + 7], [slot_w / 2 + 4, zt + 54], h: 4) at [{x: xh - 14, y: 0, z: 0}, {x: xh + 10, y: 0, z: 0}] along +x
+  pan   = cut hole(M5 countersunk) on block.top at {x: xh, y: 0} through
+}
+
+assembly {
+  wheel_drive hinge +y at {x: xr, z: zr} continuous "driven by the motor"
+  tyre_drive with wheel_drive
+  wheel_free hinge +y at {x: xr, z: zr} continuous "rolls"
+  tyre_free with wheel_free
+  fork hinge +z at {x: xf, y: 0} range [-45, 45] "steer with the dial"
+  dial with fork
+  wheel_front hinge +y at {x: xf, z: zf} on fork continuous "rolls"
+  tyre_front with wheel_front
+  cradle hinge +z at {x: xh, y: 0} range [-180, 180] "aim the phone"
+  phone with cradle
+}
+
+hardware M3x10 countersunk x4 at plate.screws "base plate to body"
+hardware M1.6x4 socket x2 at body.face_screws "motor face to body"
+hardware 6.5x10 shoulder screw x1 at wheel_free.bore "axle of the free wheel"
+hardware M5 lock nut x1 "on the shoulder screw, inside"
+hardware 4x18 dowel pin x1 at fork.pin "front axle"
+hardware M4x25 countersunk x1 at dial.bolt nut: fork.nut "steering friction"
+hardware M5x20 countersunk x1 at cradle.pan nut: body.pan_nut "aiming friction"
+
+// ---- strength: 10 N pull at the top of the cradle, 30 N hand on the deck ----
+fixed cradle.disc.bottom
+load 10 N on cradle.back.side(+y) toward +y within z 100..119
+check safety_factor(cradle) >= 2
+fixed body.shell.bottom
+load 30 N on body.shell.top toward -z
+check safety_factor(body) >= 2
+fixed fork.crown.top
+load 15 N on fork.pin toward +y
+check safety_factor(fork) >= 2
+
+// ---- charging warms it most ----
+ambient 25 degC
+heat 0.52 W in charger   // 0.4 A charging current, 5 V down to 3.7 V
+check temperature(charger) <= 85 degC
+check keeps_shape(body)
+
+check single_solid(body)
+check single_solid(plate)
+check single_solid(cradle)
+check min_wall(body) >= 1.2   // between the motor screws and its shaft; the walls are 2.4
+check plugs_in(charger.usb)
+check gap(wheel_drive, body) >= 1
+check tip_angle(body, with: [plate, motor, cell, holder18650, wheel_drive, wheel_free, wheel_front, tyre_drive, tyre_free, tyre_front, fork, dial, cradle, phone]) >= 10
+check tip_angle(body, with: [plate, motor, cell, holder18650, wheel_drive, wheel_free, wheel_front, tyre_drive, tyre_free, tyre_front, fork, dial, cradle, phone], pose: "cradle=90") >= 10
+
+accept W0545 phone.usb "the phone is not charged while it stands on the dolly"
+accept W0527 body.face_screws "beside the motor's bay; the maker's hole pitch sets it and the wall runs on"
+accept W0582 body.face_screws "threads into the gearbox's metal face, not plastic"
+accept W0527 cradle.pan "the head lies in the phone slot; lip and backrest stand beside it"
+accept W0600 body.num2 "engraved 0.63 mm lines, wider than one 0.4 mm nozzle line"

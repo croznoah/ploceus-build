@@ -1,0 +1,40 @@
+leaf_trivet: Round oak trivet, pierced leaves, routed with one 1/4 inch bit
+built in 3158 ms, 1 part, 1 error, 0 warnings; 2 of 6 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 trivet.bit_r (each with its fix under `problems` at the end)
+
+part trivet (oak, machined): 200 x 200 x 20 mm (x -100..100, y -100..100, z 0..20), 433,645 mm³, 135 faces, keeps 194.6 ml of water standing after a rinse (20 mm deep), 42 holes or loops through
+  disc   cylinder d200 h20                                   +628,318 mm³  [x -100..100, y -100..100, z 0..20]
+  leaf   polygon 8 points (6 smooth) h20 at … repeat … x6, turned about z        −246,340 mm³  [x -92..92, y -79.67..79.67, z 0..20]
+  mid    polygon 4 points h20 at … repeat … x6, turned about z       +41,679.2 mm³  [x -89.2..89.2, y -78.5..78.5, z 0..20]
+  vein1  stroke 3 points w5 h20 at … repeat … x6, turned about z       +29,715.4 mm³  [x -53.93..53.93, y -57.99..57.99, z 0..20]
+  vein2  stroke 3 points w5 h20 at … repeat … x6, turned about z       +23,166.5 mm³  [x -71.99..71.99, y -70.25..70.25, z 0..20]
+  bud    polygon 6 points (4 smooth) h20 at … repeat … x6, turned about z       −42,893.9 mm³  [x -80.54..80.54, y -93..93, z 0..20]
+  bit_r  fillet                                            FAILED (see problems)
+
+checks
+  pass  safety_factor(trivet) >= 3  (safety_factor(trivet) is 5.22 (across the grain: 1.05 MPa, and Oak holds 5.5 MPa that way; peak 0.752 MPa at (-44.7, -83.7, 0)) in case main [FEA: 33,278 quadratic tets, 1812 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  single_solid(trivet)  [C0101]
+  FAIL  makeable(trivet)  (`trivet`, machined: 132 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(1)[1]` and `mid.side(3)[1]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+  pass  min_wall(trivet) >= 4.4  (min_wall(trivet) is 5 mm, between `vein2.side(2)[2]` and `vein2.side(4)[2]` near (38.6, 49.8, 6.7))  [C0201]
+  pass  corner_r > bit_d / 2  (corner_r is 3.5)  [C0001]
+note[N0101] hollows open to the top with nothing modelled in them: `trivet.leaf` 45.7 x 62.4 x 20 to 72 x 45.2 x 20 mm x6. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit
+note[N0600] structural: `trivet` case main, FEA: 33,278 quadratic tets, 1812 ms: deflection 0.0416 mm at (100, 0, 10) toward (0.005, 0, -1); stress 0.752 MPa at (-44.7, -83.7, 0); safety factor 5.22 across the grain: 1.05 MPa, and Oak holds 5.5 MPa that way; note: stopped refining at 33278 tets (the next mesh, ~1335935 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still … [more: --detail N0600]
+note[N0702] water: `trivet` fills with up to 1.53 ml in 4 basin(s), 1.53 ml stays after draining: basin 1 on `trivet.bud.side(4)`: 0.22 ml, 0.6 mm deep, lowest at (-0.5, -91.4, 19.4); overflows at (-1.5, -59.4, 20) into basin 4; no drain: it holds it all (a drain hole at (-0.5, -91.4, 19.4) or a floor sloping to an edge empties it); basin 2 on `trivet.bud.side(1)`: 0.41 ml, 1.1 mm deep, lowest at (-64.5, 28.6, … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 98.067 N toward -z
+    force 98.067 N over trivet.disc.top (21,682.3 mm², 1 face) toward -z on `trivet`
+    fixed trivet.disc.bottom on `trivet` (1,027.9 mm², 1 face, facing -z)
+    fixed trivet.disc.bottom on `trivet` (1,027.9 mm², 1 face, facing -z)
+
+problems
+error[E0520] trivet.bit_r: could not rebuild face bit_r.start: edges cross without a shared vertex near (53.931, -22.566, 3.5)
+  --> design.weave:26:3
+   |  bit_r = fillet edges([leaf, mid, vein1, vein2, bud], [leaf, mid, vein1, vein2, bud]) corner_r
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: subtract in fillet, build-subfaces (crossing-edges): bit_r.start (plane); pieces 5; at (53.931, -22.566, 3.5)
+end: 1 error, 0 warnings; 2 of 6 checks FAILED; first error[E0520] trivet.bit_r; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again; all of them, with fixes, under `problems` above
+26:  check setups(arm) <= 2                  // how many ways up a machine has to hold it

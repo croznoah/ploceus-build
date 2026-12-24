@@ -1,0 +1,136 @@
+~/Documents/ploceus-agent-tests/rounds/agent-r9/kit/skills/ploceus-errors/SKILL.md:59:| W0750–W0754 | lying the way it prints (with a `printer` block or `print:` on any part; N0610 names parts judged as modelled): an island in mid-air, faces past 50 degrees or ledges more than four line
+~/Documents/ploceus-agent-tests/rounds/agent-r9/kit/skills/ploceus-errors/SKILL.md:61:| W0757, W0758 | `print: auto` picked another side than the part is modelled on: a fit hole sized lying one way prints the other way, or a teardrop hole pointed +z no longer has its point on top | writ
+~/Documents/ploceus-agent-tests/rounds/agent-r9/kit/skills/ploceus-shapes/SKILL.md:62:`hole(d: 5, print: teardrop)` gives the hole a 45-degree point on the side that is up as the part prints (`diamond`: a square on its corner), so its roof needs no support; `print: auto` does that only 
+sand_timer_flipper: Crank-driven sand timer flipper: one crank turn = one 180 degree flip, hard stop plus click
+built in 3614 ms, 10 parts, 2 errors, 6 warnings; 2 of 18 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 cap.soft, E0520 knob.soft, W0753 base, W0755 wheel, W0751 clip, W0710 wheel and 2 more (each with its fix under `problems` at the end)
+
+part timer (reference): 45 x 45 x 110 mm (x -22.5..22.5, y -22.5..22.5, z 35..145), 174,947 mm³, 3 faces
+
+part base (PETG): 130 x 112 x 108 mm (x -56..74, y -56..56, z 0..108), 264,791 mm³, 78 faces, 3 holes or loops through
+  (15 more features built; --detail base lists them)
+
+part frame (PETG): 72 x 52 x 110.6 mm (x -36..36, y -26..26, z 30.7..141.3), 48,233.3 mm³, 37 faces, 2 holes or loops through
+  (11 features built; --detail frame lists them)
+
+part cap (PETG, printed): 64 x 52 x 8 mm (x -32..32, y -26..26, z 141.3..149.3), 12,413.1 mm³, 16 faces, 2 holes or loops through
+  soft    chamfer                                           not built yet (see problems)
+  (4 more features built; --detail cap lists them)
+
+part wheel (PETG, printed): 34.9 x 63 x 63 mm (x 31.4..66.3, y -31.5..31.5, z 58.5..121.5), 36,704.4 mm³, 583 faces, 1 hole or loop through
+  (9 more features built; --detail wheel lists them)
+
+part crank (PETG, printed): 35.1 x 34 x 58 mm (x 40.2..75.3, y -53..-19, z 22..80), 20,821.5 mm³, 135 faces, 1 hole or loop through
+  (7 more features built; --detail crank lists them)
+
+part keeper (PETG, printed): 3.4 x 18 x 18 mm (x 36.8..40.2, y -45..-27, z 54..72), 753.3 mm³, 5 faces, 1 hole or loop through
+  (2 features built; --detail keeper lists them)
+
+part knob (PETG, printed): 31 x 18 x 18 mm (x 75.7..106.7, y -45..-27, z 22..40), 7,230.6 mm³, 6 faces, 1 hole or loop through
+  soft  fillet                            FAILED (see problems)
+  (3 more features built; --detail knob lists them)
+
+part pivot (PETG, printed): 22.9 x 20 x 20 mm (x -54.3..-31.4, y -10..10, z 80..100), 3,799.4 mm³, 10 faces, 1 hole or loop through
+  (5 features built; --detail pivot lists them)
+
+part clip (PETG, printed): 6.5 x 48 x 21 mm (x 48.5..55, y -4..44, z 58..79), 2,330.7 mm³, 16 faces, 2 holes or loops through
+  (4 more features built; --detail clip lists them)
+
+checks
+  FAIL  meshes(crank.g, wheel.g)  (`crank.g` does not mesh with `wheel.g`: a tooth of `crank.g` meets a tooth of `wheel.g` where they mesh: turn `wheel.g` -3.2 deg about its axis (`spin -3.2` on its line, added to any spin it has); centre distance 45 mm (standard 45), contact ratio 1.64, backlash about 0.2 mm, ratio 40:20)  [C0150]
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(frame)  [C0101]
+  pass  single_solid(cap)  [C0101]
+  pass  single_solid(wheel)  [C0101]
+  pass  single_solid(crank)  [C0101]
+  pass  single_solid(knob)  [C0101]
+  pass  single_solid(pivot)  [C0101]
+  pass  single_solid(clip)  [C0101]
+  pass  min_wall(wheel) >= 1.2  (min_wall(wheel) is 2.745 mm, across `g.flank` near (59.6, -27.4, 81))  [C0201]
+  pass  min_wall(frame) >= 1.6  (min_wall(frame) is 2.451 mm, between `rail.side(-x)[1]` and `cap_t.bore[1]` near (24.2, -0.1, 132))  [C0201]
+  pass  min_wall(clip) >= 1.6  (min_wall(clip) is 3 mm, between `leaf.bottom` and `leaf.top` near (51, 19.3, 69.9))  [C0201]
+  pass  assembly_order()  (1. start with `base`; 2. `frame`: in from +z (77.3 mm along -z); 3. `timer`: in from +z (106.3 mm along -z); 4. `clip`: in from +x (25.5 mm along -x); 5. `wheel`: in from +x (42.6 mm along -x); 6. `crank`: in from +x (33.8 mm along -x); 7. `cap`: in from +z (3.7 mm along … [more: --detail all]
+  pass  safety_factor(base) >= 3  (safety_factor(base) is 17.8 (against PETG yield 41.4 MPa in the peak's direction; peak 2.32 MPa at (50.2, 27, 86)) in case main [FEA: 47,330 quadratic tets, 1848 ms; it is not a clean beam, plate or pressure vessel (8.1 mm out from where it is held it is in 2 … [more: --detail all]
+  FAIL  safety_factor(wheel) >= 3  (safety_factor(wheel) is 1.47 at most, in case main (the section through (36, 0, 90) (8 x 11 mm, 72.4 mm²) carries all the load past it to the supports: 20.4 MPa at (36, -5.5, 94) by beam bending, so its peak stress is at least that (safety factor at most 1.47)) [bound at one section; it is not a clean beam, plate or pressure vessel (`wheel.key` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 261,687 tetrahedra for `wheel` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: its walls are thin for its size; if what they do is not what is being checked, leave them out of it: `ignore: [thru, head]` in the check's brackets; or give them a larger radius]; fix: make the section through (36, 0, 90) deeper in the direction it bends (stress goes as 1/depth²) or wider, or shorten the reach from it to the load)  [C0303]
+  pass  safety_factor(crank) >= 3  (safety_factor(crank) is 4.63 (against yield 30 MPa along the part, by beam bending: the section through (48.8, -36, 63) (12 x 12 mm, 104 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 6.48 MPa at (48.8, -30, 63)) in case main … [more: --detail all]
+  pass  flex_strain(clip) <= 0.015  (flex_strain is 0.006 (0.619% at (49.8, 27.8, 71.4); PETG takes 2% over and over), pushed `clip.nose` 1.6 mm with 3.98 N [followed in 3 steps as it turns, with its stiffness as when straight; 3452 quadratic tets]; PETG printed on its -x side (`print: -x`); … [more: --detail all]
+  pass  flex_force(clip) <= 8 N  (flex_force is 3.98 N, pushed `clip.nose` 1.6 mm with 3.98 N; stretched 0.619% at most, PETG takes 2% over and over [followed in 3 steps as it turns, with its stiffness as when straight; 3452 quadratic tets]; PETG printed on its -x side (`print: -x`); assumes solid, … [more: --detail all]
+note[N0311] mechanism: driven by `crank` from 0° to 360°, round and round; `wheel` meshes with it at 0.5 times its motion (the same way round)
+note[N0300] motion: `crank` hinge about -x through (0, -36, 63), 0..360°: see W0570
+note[N0201] hardware: 1x M4x35 socket at `wheel.head`: length not checked (`wheel.head` is a plain d8 hole, much wider than an M4; cut it `hole(M4 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0201] hardware: 1x M4x25 socket at `pivot.head`: length not checked (`pivot.head` is a plain d8 hole, much wider than an M4; cut it `hole(M4 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0201] hardware: 1x M4x35 socket at `knob.head`: length not checked (`knob.head` is a plain d8 hole, much wider than an M4; cut it `hole(M4 clearance)`, or put `at` on the clearance hole the screw goes in through)
+note[N0201] hardware: 1x M4x16 countersunk at `keeper.hole`: 16 mm long from the face (head sunk in); thread 12.6 mm into `crank`
+note[N0201] hardware: 2x M3x12 countersunk at `cap.screws`: 12 mm long from the face (head sunk in); thread 4 mm into `frame`
+note[N0201] hardware: 2x M3x12 button at `clip.screws`: 12 mm long from under the head; thread 5.5 mm into `base`
+note[N0202] bill of materials: make base (336.3 g PETG, 264.8 cm³), frame (61.3 g PETG, 48.2 cm³), cap (15.8 g PETG, 12.4 cm³), wheel (46.6 g PETG, 36.7 cm³), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 8 (4 along z [x 36.5, y 46, z 9..77.6] [x 48.5, y 46, z 9..77.6] [x 36.5, y -54, z 9..65.2] … [more: --detail N0111]
+note[N0110] gaps between parts: `timer` to `frame` 0.29 mm at the closest, near (-22.6, 0, 35); `timer` to `cap` 0.29 mm at the closest, near (-22.6, 0, 145); … [more: --detail N0110]
+note[N0650] gears: `wheel.g` spur gear 40 teeth, module 1.5, pressure 20 deg: pitch d 60, tip d 63, root d 56.25, base d 56.38
+note[N0650] gears: `crank.g` spur gear 20 teeth, module 1.5, pressure 20 deg: pitch d 30, tip d 33, root d 26.25, base d 28.19
+note[N0610] print: `base` (0.9 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `base` lies on its -z side as modelled: 130 x 112 x 108 mm, 14434.1 mm² on the bed; needs support under 1 face (0.9 mm²): `bore_c.bore` a … [more: --detail N0604]
+note[N0604] print: `frame` lies on its -z side as modelled: 72 x 51.9 x 110.6 mm, 2345.9 mm² on the bed; needs no support; bridges `key.opening` 11.2 mm (within the 15 mm it spans)
+note[N0604] print: `cap` lies on its +z side (`print: +z`): 64 x 51.9 x 8 mm, 2324.5 mm² on the bed; needs no support
+note[N0604] print: `wheel` lies on its +x side (`print: +x`): 63 x 63 x 34.9 mm, 2723.8 mm² on the bed; needs no support; bridges `head.opening` 7.9 mm (within … [more: --detail N0604]
+note[N0604] print: `crank` lies on its +x side (`print: +x`): 34 x 58 x 35.1 mm, 1308.2 mm² on the bed; needs no support; the load path from `crank.journal` to … [more: --detail N0604]
+note[N0604] print: `keeper` lies on its +x side (`print: +x`): 18 x 17.9 x 3.4 mm, 236.9 mm² on the bed; needs no support
+note[N0604] print: `knob` lies on its +x side (`print: +x`): 18 x 17.9 x 31 mm, 203.1 mm² on the bed; needs no support; bridges `head.opening` 7.9 mm (within the 15 mm it spans)
+note[N0604] print: `pivot` lies on its -x side (`print: -x`): 20 x 20 x 22.9 mm, 262.6 mm² on the bed; needs no support; bridges `head.opening` 7.9 mm (within the 15 mm it spans)
+note[N0604] print: `clip` lies on its -x side (`print: -x`): 48 x 21 x 6.5 mm, 255.1 mm² on the bed; needs support under 1 face (112.4 mm²): `leaf.side(-x)` a … [more: --detail N0604]
+note[N0602] material: `base` PETG 336.3 g solid, about 336.3 g printed, 110.09 m of filament; `frame` PETG 61.3 g solid, about 61.3 g printed, 20.05 m of … [more: --detail N0602]
+note[N0600] structural: `base` case main, FEA: 47,330 quadratic tets, 1848 ms: deflection 0.17 mm at (48.5, 15.1, 107.8) toward (0.991, 0.016, -0.13); stress … [more: --detail N0600]
+note[N0600] structural: `wheel` case main: not a clean beam, plate or pressure vessel (`wheel.key` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0600] structural: `crank` case main, FEA: 24,860 quadratic tets, 805 ms: deflection 0.145 mm at (75.3, -36, 22) toward +y; stress 6.48 MPa at (48.8, -30, … [more: --detail N0600]
+note[N0600] structural: `clip` case main: not a clean beam, plate or pressure vessel (it reaches 6.1 mm but is 21 mm deep: under 4 times its depth, too stubby … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+note[N0703] balance: `crank` with `keeper`, `knob` (36.583 g) turns about the x axis through (0, -36, 63): centre of mass (70.8, -36, 51.9) at 11.1 mm from the … [more: --detail N0703]
+note[N0703] balance: `wheel` with `frame`, `cap`, `timer`, `pivot` (345.396 g) runs true: its centre of mass is on its axis, inertia 406595 g·mm² about it
+note[N0593] `clip` is soft and gives way: `wheel`, which `crank` moves, runs into `clip` from 3.13° (free up to there) to 340°, free again after (6.82 mm³ at … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 4 loads, 4 supports; the loads add up to 30.284 N toward +y tilted 7.9° toward -z
+    force 85 N over base.stop_b.side(+z) (56 mm², 1 face) toward -z on `base`
+    force 85 N over wheel.lug_.bottom (71.1 mm², 1 face) toward +z on `wheel`
+    force 30 N over crank.grip (82.9 mm², 1 face) toward +y on `crank`
+    force 4.141 N (what pushing it 1.6 mm takes) over clip.nose (44 mm², 3 faces) toward -z on `clip`
+    fixed base.plate.bottom on `base` (14,436.4 mm², 1 face, facing -z)
+    fixed wheel.key on `wheel` (246.9 mm², 5 faces, facing -x)
+    fixed crank.journal on `crank` (428.8 mm², 2 faces, facing -x)
+    fixed clip.mount.side(-x) on `clip` (254.8 mm², 1 face, facing -x)
+
+problems
+error[E0904] cap.soft: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-24.00, 10.00, 149.30), where disc.side and ears.side(+y) meet
+  --> design.weave:79:18
+   |  soft = chamfer disc.top.edges 0.8
+   |                 ^^^^^^^^^^^^^^
+   = fix: that corner is where `disc` and `ears` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): disc.side (cylinder), ears.side(+y) (plane); at (-24, 10, 149.3)
+error[E0520] knob.soft: the result would have zero thickness along an edge near (106.700, -42.500, 31.000)
+  --> design.weave:113:3
+   |  soft = fillet body.top.edges 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: there, `body` and `head` are less than 6 mm apart (twice the fillet), so the fillet has no room: use a fillet under half that gap (just under 2.5 mm), leave out the edges along `head` (`edges(face, feature)` picks edges between two features), or fillet before `head` is made
+   = kernel: fillet, junction-check (zero-thickness): body.top (plane), edge 2 (circle), edge 4 (circle); width 5; size 3; largest 2.5; the fillets eat body.top whole; at (106.7, -42.5, 31)
+warning[W0753] base: `base` lying on its -z side has round holes lying level that are too big to bridge: `bore_c.bore` a d12.4 hole lying level: its top arc sags past 10 mm, 0.9 mm² at [x 40.5..48.5, y -40.4..-31.6, z 67.4..67.5]
+  --> design.weave:41:6
+   = fix: give the hole a 45 degree point on top: add `print: teardrop` to `bore_c = cut hole(…)` (no support under its roof), or turn the part so the hole stands upright
+warning[W0755] wheel: the sharp bottom edge of `wheel` on the bed (`g.top`) flares out about 0.2 mm in the first layer (elephant foot), and `crank` is 0.03 mm beside it at (66.3, -22.4, 68.6): the flare closes the gap there, so the fit binds (`g.top` faces +x)
+  --> design.weave:82:6
+   = fix: chamfer the gear's bottom outline: add `chamfer: 0.4` to `g = gear(…)`
+warning[W0751] clip: `clip` lying on its -x side needs support under 112.4 mm²: `leaf.side(-x)` a flat underside sticking out 35 mm over nothing (held at one end only, so it is no bridge), 112.4 mm² at [x 49, y -4..31, z 68.4..73.8]
+  --> design.weave:124:6
+   = fix: print it on its +x side, `part clip material PETG print: +x {` (not tried in time, so build it to check) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0710] wheel: `wheel` and `crank` are the right distance apart, but as built their teeth run into each other: `wheel` is turned so a tooth meets a tooth
+  --> design.weave:133:3
+   = fix: turn `wheel` by -3.38 degrees about its axis (add `spin -3.38` to its gear line, after its `at`), so its teeth sit in `crank`'s gaps
+warning[W0582] cap.screws: the M3x12 countersunk screws bite only 4 mm into `frame`: in plastic a screw wants about twice its diameter (6 mm) of thread
+  --> design.weave:145:1
+   = fix: use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)
+warning[W0582] clip.screws: the M3x12 button screws bite only 5.5 mm into `base`: in plastic a screw wants about twice its diameter (6 mm) of thread
+  --> design.weave:146:1
+   = fix: use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)
+summarised: the full digest is 26316 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 6 warnings; 2 of 18 checks FAILED; first error[E0904] cap.soft; fix: that corner is where `disc` and `ears` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`ed…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 113 ms)

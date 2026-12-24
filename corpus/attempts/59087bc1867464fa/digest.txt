@@ -1,0 +1,54 @@
+bento_box: Bento box 180 x 120 x 55 with a lid that snaps on both long sides and a removable divider
+built in 894 ms, 3 parts, 2 errors, 1 warning; 7 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 box.heal1, E0532 lid.clean, W0755 divider (each with its fix under `problems` at the end)
+
+part box (PETG): 180 x 120 x 52.6 mm (x -90..90, y -60..60, z 0..52.6), 134,889 mm³, 231 faces, keeps 975.8 ml of water standing after a rinse (50.2 mm deep)
+  heal1   fillet                                            FAILED (see problems)
+  heal3   fillet                                            FAILED (see problems)
+  (10 more features built; --detail box lists them)
+
+part lid (PETG, printed): 180 x 120 x 25.878 mm (x -90..90, y -60..60, z 29.122..55), 65,427.9 mm³, 172 faces
+  plate   rounded_box 180x120x2.4 r13.4 at …                 +51,470.1 mm³  [x -90..90, y -60..60, z 52.6..55]
+  lip     polygon 20 points grown -0.3 h8.5 at …              +154,704 mm³  [x -87.3..87.3, y -57.3..57.3, z 44.6..52.6]
+  hollow  polygon 20 points grown -2.5 h8 at …                −144,840 mm³  [x -85.1..85.1, y -55.1..55.1, z 44.6..52.6]
+  hooks   snap_hook w30 arm 1.6x21 overlap 1.2 (0.7% strain), reaches 23.48 out, pulls off by hand (50 degree holding face) on plate.bottom toward -y mirror +y x4, mirrored    +4,787.6 mm³  [x -65..65, y -59.7..59.7, z 29.12..52.6]
+  lead    chamfer 1.2 on 40 edges                               −406.7 mm³
+  clean   fillet                                            FAILED (see problems)
+  soft    chamfer 1 on 8 edges                                  −287.5 mm³
+
+part divider (PETG, printed): 2 x 114.4 x 49.7 mm (x -1..1, y -57.2..57.2, z 2.4..52.1), 11,246.2 mm³, 12 faces
+  panel  polygon 8 points h2 at … along +x     +11,246.2 mm³  [x -1..1, y -57.2..57.2, z 2.4..52.1]
+
+checks
+  pass  single_solid(box, lid, divider)  [C0101]
+  pass  min_wall(box, lid, divider) >= 1.5  (min_wall(box, lid, divider) is 1.6 mm in `lid` (thinnest of 3 parts; `box` 2 mm, `divider` 2 mm), between `hooks.front[1]` and `hooks.back[1]` near (-55, 58.9, 39.3))  [C0201]
+  pass  latched(lid.hooks, box)  (`lid.hooks` x4 latched on `box`: each holding face has `box` 0.15 mm behind it, toward the root, over 0.96 mm of its 1.2 mm catch; its 50 deg holding face lets it pull off)  [C0107]
+  pass  snap_strain(lid.hooks) <= 0.0075  (snap_strain(lid.hooks) is 0.00653 (0.653% at the root of a 1.6 × 21 mm arm bent 1.2 mm; PETG allows 0.75% over and over across the layers; 7.17 N to bend it, 7.6 N to push it on, 16.6 N to pull it off; PETG printed on its +z side (`print: +z`)); the arm … [more: --detail all]
+  pass  gap(divider, lid) >= 0.3  (gap(divider, lid) is 0.5 mm at the closest, near (-1, 54.1, 52.4), between `divider.panel` and `lid.hollow`)  [C0202]
+  pass  volume(box.cavity) >= 800 ml  (volume(box.cavity) is 979332 mm³ (979.3 ml))  [C0203]
+  pass  fits_bed(box, lid, divider, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `lid` slide along +z, 0..70 mm: snaps past `box`: from 0.38 mm to 5.83 mm it passes through 0.9 mm of it (`lid.hooks` against `box.bays`, … [more: --detail N0300]
+note[N0307] snap hooks: `lid.hooks` x4: arm 1.6 thick, 30 wide, 21 long out along -z, bending toward +y as it goes on; catch 1.2 mm toward -y, its holding face … [more: --detail N0307]
+note[N0202] bill of materials: make box (171.3 g PETG, 134.9 cm³), lid (83.1 g PETG, 65.4 cm³), divider (14.3 g PETG, 11.2 cm³)
+note[N0111] sharp outside edges running into the rounds on `box`: 32 (24 along z within [x -23.3..23.3, y -55.1..55.1, z 3.1..43.1]; 8 along y within [x -3.3..3.3, y -56.6..56.6, z 43.1])
+note[N0110] gaps between parts: `box` touches `lid` over x -90..90, y -60..60, z 52.6; `box` touches `divider` over x -1..1, y -52.2..52.2, z 2.4; `lid` to `divider` 0.5 mm at the closest, near (0.5, -55.6, 44.4)
+
+problems
+error[E0520] box.heal1: a fillet of 1 mm does not fit on the edge between cavity.side(5) and ribs1.side(-x)[3]: `cove` already cut into cavity.side(5) at this corner, leaving it only 1 mm wide there
+  --> design.weave:47:5
+   |  heal[i] = fillet edges(ribs[i], cavity) 1      // no sharp corner beside the slots
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `cove` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size (`cove`'s), in place of both lines: `cove = fillet [cavity.floor.edges, edges(ribs1, cavity)] cove_r` (tried: as written it does not build here, so adapt it)
+   = kernel: fillet, blend-size (face-too-narrow): cavity.side(5) (plane), ribs1.side(-x)[3] (plane), edge 133 (line); size 1; width 0.999; largest 0.999
+error[E0532] lid.clean: `hollow.floor.edges` matches no sharp edges of the part
+  --> design.weave:58:18
+   |  clean = fillet hollow.floor.edges 1.5
+   |                 ^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+warning[W0755] divider: the sharp bottom edge of `divider` on the bed (`panel.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `box` is 0.09 mm beside it at (-1, -52.4, 2.5): the flare closes the gap there, so the fit binds (`panel.bottom` faces -x)
+  --> design.weave:62:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(panel.bottom, panel) 0.4` (tried: it builds) as the part's last line
+   = may only come from `box.heal1` failing: fix that first, then look at this again
+summarised: the full digest is 9153 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 7 checks pass; first error[E0520] box.heal1; fix: `cove` and this fillet meet at the corner, and made one after the other the second has no room: fillet both sets of edges in one fillet, at one size (`cove`'s),…; all of them, with fixes, under `problems` above

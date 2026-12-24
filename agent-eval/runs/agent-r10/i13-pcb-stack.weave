@@ -1,0 +1,40 @@
+design board_stack_housing "DIN rail housing for two stacked 100 x 60 mm boards, display in the lid"
+use "params.weave"
+
+include "parts/lower_board.weave"
+include "parts/upper_board.weave"
+include "parts/display.weave"
+include "parts/standoff.weave"
+include "parts/rail.weave"
+include "parts/shell.weave"
+include "parts/lid.weave"
+include "parts/clip.weave"
+mounted on wall
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+assembly { lid slide -y range [0, 60] "lid off" }
+hardware M3x5.7 heat set insert x4 at shell.pins "under the standoffs"
+hardware M3x5.7 heat set insert x4 at shell.lid_i "lid"
+hardware M3x6 pan x4 at upper_board.mount "upper board into the standoffs"
+hardware M3x8 pan x4 at lid.screws "lid"
+hardware M3x12 countersunk x4 at clip.screws "clip, from behind into the corner posts"
+heat 3.5 W on lower_board.pcb.side(+y)
+heat 1.5 W on upper_board.pcb.side(+y)
+ambient 35 degC
+check temperature(lower_board) <= 70 degC
+check temperature(upper_board) <= 70 degC
+check air_rise(shell) <= 15 K
+check keeps_shape(shell)
+check keeps_shape(lid)
+check keeps_shape(clip)
+// hangs on the rail; someone pulls the box off the wall with 40 N
+fixed clip.screws
+loadcase tug { load 40 N on clip.hook.side(3) toward +y }
+loadcase release { load 1.5 mm on clip.pry.side(-z) toward -z }
+check safety_factor(clip, case: tug) >= 2
+check flex_strain(clip, case: release, fine: true) <= 0.02
+check flex_force(clip, case: release, fine: true) <= 40 N
+check gap(lid, display) >= 0.2
+accept W0584 shell.pins "the threaded stud of each standoff goes into these inserts, not a lid screw"
+accept W0582 upper_board.mount "these screws thread into the standoffs; the inserts below hold the standoff studs"
+accept W0582 clip.screws "these bite 7 mm into the plastic corner posts from behind; the inserts at the front end are for the lid"

@@ -1,0 +1,6 @@
+design t "t"
+part m reference { body = std.gear_motor_n20("N20-HPCB") }
+part c reference { body = std.cell_18650() at {x: 40} }
+part s reference { body = std.slide_switch("EG1201") at {x: 80} }
+part r reference { body = std.rocker_switch("21x15") at {x: 120} }
+part p reference { body = std.phone(w: 75, h: 160, t: 9) at {x: 220} }

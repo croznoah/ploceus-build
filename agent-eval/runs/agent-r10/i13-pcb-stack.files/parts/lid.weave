@@ -1,0 +1,16 @@
+design lid "lid (from board_stack_housing)"
+use "../params.weave"
+
+param lid_t = 3 in 2.4..4
+
+part lid material PETG print: -y color "#d9dcd8" {
+  plate = rounded_box(out_w, out_h, h: lid_t, r: 5) at {x: 0, y: -deep, z: 0} along -y
+  ribs  = add box(x: 70, y: 3, z: 1.8) at [{x: 0, y: -deep + 1.5, z: in_h/2 - 2.1}, {x: 0, y: -deep + 1.5, z: -in_h/2 + 0.3}]
+  window = cut rounded_box(50.8, 30.8, depth: lid_t, r: 0.6) on plate.top at {x: disp_x, z: disp_z}
+  screws = cut hole(M3 clearance) on plate.top at lidp through
+  bevel = chamfer edges(plate.top, window) 1.5
+  vents = cut slot(24, 4) on plate.top at [for i in -1..1, z in [-30, -23, 23, 30]: {x: i*29, z: z}] through
+  soft  = chamfer edges(plate.top, plate) 0.8
+}
+check single_solid(lid)
+check min_wall(lid) >= 1.6

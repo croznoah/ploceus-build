@@ -1292,6 +1292,9 @@ fn pattern<const N: usize, const PAIRS: usize>(team: &Team, from: &[usize], coun
     (Matrix { from: from.to_vec(), parts }, slots)
 }
 
+/// Does each of so many pieces, on the threads a solve has.
+pub type Each<'a> = &'a dyn Fn(usize, &(dyn Fn(usize) + Sync));
+
 /// The equations `a x = b` of a mesh, in their own order, ready to solve.
 pub struct System {
     order: Order,
@@ -1604,19 +1607,26 @@ impl System {
     /// Conjugate gradients on `a x = b` from `x`, until the residual is `opts.tol` of `b`.
     /// `plain`: preconditioned by the diagonal blocks alone.
     pub fn solve(&self, b: &[f64], x: &mut [f64], opts: &CgOptions, plain: bool) -> CgReport {
-        self.solve_with(b, x, opts, plain, None)
+        self.solve_with(b, x, opts, plain, None, None)
+    }
+
+    /// `y = a x`.
+    pub fn product(&self, x: &[f64], y: &mut [f64]) {
+        let (x, mut out) = (self.there(x), vec![0.0; x.len()]);
+        Team::with(self.threads, |team| self.times(team, &x, &mut out, &mut self.a.desk()));
+        self.back(&out, y);
     }
 
     /// The same for `(a + more) x = b`, where `more(x, y)` adds `more x` to `y` (symmetric; the
     /// preconditioner does without it).
-    pub fn solve_with(&self, b: &[f64], x: &mut [f64], opts: &CgOptions, plain: bool, more: Option<&(dyn Fn(&[f64], &mut [f64]) + Sync)>) -> CgReport {
+    pub fn solve_with(&self, b: &[f64], x: &mut [f64], opts: &CgOptions, plain: bool, more: Option<&(dyn Fn(&[f64], &mut [f64]) + Sync)>, aid: Option<&(dyn Fn(Each, &[f64], &mut [f64]) + Sync)>) -> CgReport {
         let dbg = std::env::var_os("PLOCEUS_SIM_DEBUG").is_some();
         let t = Instant::now();
         let (b, mut y) = (self.there(b), self.there(x));
         let rep = Team::with(self.threads, |team| {
             let cycle = (!plain).then(|| self.ready.get_or_init(|| self.cycle(team)));
             let t1 = t.elapsed();
-            let rep = self.iterate(team, cycle, &b, &mut y, opts, more);
+            let rep = self.iterate(team, cycle, &b, &mut y, opts, more, aid);
             if dbg {
                 eprintln!("multigrid setup {t1:?}; pcg {:?} ({} it)", t.elapsed() - t1, rep.iterations);
             }
@@ -1626,7 +1636,7 @@ impl System {
         rep
     }
 
-    fn iterate(&self, team: &Team, cycle: Option<&Cycle>, b: &[f64], y: &mut [f64], opts: &CgOptions, more: Option<&(dyn Fn(&[f64], &mut [f64]) + Sync)>) -> CgReport {
+    fn iterate(&self, team: &Team, cycle: Option<&Cycle>, b: &[f64], y: &mut [f64], opts: &CgOptions, more: Option<&(dyn Fn(&[f64], &mut [f64]) + Sync)>, aid: Option<&(dyn Fn(Each, &[f64], &mut [f64]) + Sync)>) -> CgReport {
         let n = b.len();
         let from = &self.a.from;
         let ns = self.a.parts.len();
@@ -1653,6 +1663,7 @@ impl System {
         times(y, &mut r);
         r.iter_mut().zip(b).for_each(|(r, b)| *r = b - *r);
         let mut room = Room::new(self, cycle);
+        let mut helped = if aid.is_some() { (vec![0.0; n], vec![0.0; n]) } else { Default::default() };
         let (mut p, mut q) = (vec![0.0; n], vec![0.0; n]);
         let enough = (opts.tol * size).powi(2);
         let (mut rr, mut rz, mut it, mut timed_out) = (dot(&r, &r), 1.0, 0, false);
@@ -1680,6 +1691,14 @@ impl System {
                             }
                         }
                     });
+                }
+            }
+            if let Some(aid) = aid {
+                self.back(&r, &mut helped.0);
+                helped.1.fill(0.0);
+                aid(&|n, f| team.run(n, f), &helped.0, &mut helped.1);
+                for (k, &i) in self.order.old.iter().enumerate() {
+                    (0..3).for_each(|d| room.x[3 * k + d] += (helped.1[3 * i as usize + d] / unit) as f32);
                 }
             }
             let z = &room.x;

@@ -1,0 +1,51 @@
+design pipe_bracket "One-screw snap-in wall bracket for a 22 mm copper pipe"
+
+// The wall is the plane y = 0; the bracket stands out toward -y. Pipe axis is z.
+param pipe_d = 22 in 15..28 "outside diameter of the pipe"
+param gap_wall = 15 in 10..40 "clear space from the wall to the back of the pipe"
+param play = 0.15 in 0.05..0.4 "clearance round the pipe, per side"
+param arm_t = 2.6 in 2..4 "thickness of the clip arms"
+param clip_h = 20 in 14..30 "length of pipe gripped"
+param wrap = 26 in 15..35 "degrees the arms reach past the middle of the pipe"
+param lip_r = 1.7 in 1.2..2.5 "radius of the rounded lips"
+
+let r_in = pipe_d/2 + play
+let r_out = r_in + arm_t
+let cy = -(gap_wall + pipe_d/2)
+let lip_x = (r_in + lip_r) * cos(wrap)
+let lip_y = cy - (r_in + lip_r) * sin(wrap)
+let seat_y = -(gap_wall - 2.5)      // face of the screw head, sunk behind the pipe
+
+mounted on wall
+
+part pipe reference fixed {
+  tube = cylinder(d: pipe_d, h: 120) at {x: 0, y: cy, z: clip_h/2 - 60}
+}
+
+part bracket material ASA {
+  foot  = polygon([-15, 0], [15, 0], [15, -4, r: 1.5], [8, -7, r: 5], [8, cy + 6], [-8, cy + 6], [-8, -7, r: 5], [-15, -4, r: 1.5], h: clip_h)
+  ring  = add cylinder(d: 2*r_out, h: clip_h) at {x: 0, y: cy, z: 0}
+  mouth = cut polygon([0, cy], [3*lip_x, 3*(lip_y - cy) + cy], [-3*lip_x, 3*(lip_y - cy) + cy], h: clip_h) at {x: 0, y: 0, z: 0}
+  lips  = add cylinder(r: lip_r, h: clip_h) at [{x: lip_x, y: lip_y, z: 0}, {x: -lip_x, y: lip_y, z: 0}]
+  bore  = cut cylinder(d: 2*r_in, h: clip_h) at {x: 0, y: cy, z: 0}
+  head  = cut cylinder(d: 10, h: 12) at {x: 0, y: seat_y, z: clip_h/2} along -y
+  screw = cut hole(d: 5, csk: 9.6, depth: 20) at {x: 0, y: seat_y, z: clip_h/2} along +y
+}
+
+hardware 4.5x50 wood screw x1 at bracket.screw "into a wall plug or a stud"
+
+fixed bracket.screw
+rests bracket.foot.side(+y)
+loadcase weight { load 50 N on bracket.bore toward +x within x 4..12 }   // sideways pipe: all on the lower arm
+loadcase pull { load 30 N on bracket.lips toward -y }
+loadcase knock { load 50 N on bracket.bore toward +y }
+loadcase snap { load 1.2 mm on bracket.lips toward +x }
+
+check single_solid(bracket)
+check min_wall(bracket) >= 1.6
+check gap(pipe, bracket) >= 0.1
+check safety_factor(bracket, case: weight) >= 2
+check safety_factor(bracket, case: knock) >= 2
+check safety_factor(bracket, case: pull) >= 2
+check flex_strain(bracket, case: snap) <= 0.02
+accept W0556 bracket "held by its screw in the wall, not by resting on the pipe"

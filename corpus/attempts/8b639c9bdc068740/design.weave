@@ -1,0 +1,12 @@
+design washer "Flat steel washer, laser cut from 3 mm sheet"
+param od = 20 in 12..60
+param hole_d = 8.5 in 3..30
+param t = 3 in 1..10
+
+part washer material steel cut {
+  body = cylinder(d: od, h: t)
+  bore = cut hole(d: hole_d) on body.top through
+}
+
+check single_solid(washer)
+check min_wall(washer) >= t

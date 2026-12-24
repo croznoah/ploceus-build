@@ -1,0 +1,21 @@
+design shell "shell (from board_stack_housing)"
+use "../params.weave"
+
+part shell material PETG print: +y color "#3b4248" {
+  body  = rounded_box(out_w, out_h, h: deep, r: 5) at {x: 0, y: 0, z: 0} along -y
+  room  = cut pocket(inset: wall, depth: deep - floor_t, r: 2.6) on body.top
+  posts = add cylinder(d: 8, h: lift) on room.floor at brd
+  pins  = cut hole(M3x5.7 heat set insert) on posts.top at brd
+  boss  = add cylinder(d: 8.4, h: deep - floor_t) on room.floor at lidp
+  lid_i = cut hole(M3x5.7 heat set insert) on boss.top at lidp
+  clip_i = cut hole(M3 tap, depth: 9) on body.bottom at lidp
+  rj_w  = cut rounded_box(15.5, 18, depth: wall + 0.6, r: 1.5) on body.side(-x) at {y: -y1 - pcb_t - 6.75, z: rj_z}
+  dc_w  = cut hole(d: 13, depth: wall + 0.6, print: teardrop) on body.side(-x) at {y: -y1 - pcb_t - 6.5, z: dc_z}
+  v_top = cut slot(5.6, 36) on body.side(+z) at [for i in -5..5: {x: i*8, y: -24}] through wall
+  v_bot = cut slot(5.6, 36) on body.side(-z) at [for i in -5..5: {x: i*8, y: -24}] through wall
+  v_side = cut slot(36, 5.6) on body.side(+x) at [for z in [-28, -20, -12, -4, 4, 12, 20, 28]: {y: -24, z: z}] through wall
+  foot  = chamfer body.bottom.edges 0.6
+  foot2 = chamfer edges(body.bottom, foot) 0.4
+}
+check single_solid(shell)
+check min_wall(shell) >= 1.6

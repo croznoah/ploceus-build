@@ -245,17 +245,20 @@ fn grow(g: &Grid, set: &[bool], r: usize, dilate: bool) -> Vec<bool> {
 
 /// `plugs`: boxes over openings a fan covers that are too wide for the closing (a 38 mm hole
 /// for a 40 mm fan): their empty cells are closed like a vent's, so the space behind them is
-/// still an enclosure, with that opening one vent.
-fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)], close: f64) -> Option<Geometry> {
+/// still an enclosure, with that opening one vent. `stand_in`: reference parts that fill what they
+/// stand in (a display in its window, a socket in its hole).
+fn geometry(cx: &Cx, stand_in: &[usize], plugs: &[(Vec3, Vec3)], close: f64) -> Option<Geometry> {
     let made: Vec<usize> = (0..cx.ev.parts.len()).filter(|&i| !cx.ev.parts[i].reference && cx.ev.parts[i].body.is_some()).collect();
     if made.is_empty() {
         return None;
     }
     let meshes: Vec<(usize, std::rc::Rc<ploceus_kernel::Mesh>)> = made.iter().filter_map(|&i| Some((i, cx.mesh(i)?))).collect();
+    let fill: Vec<(usize, std::rc::Rc<ploceus_kernel::Mesh>)> = stand_in.iter().filter_map(|&i| Some((i, cx.mesh(i)?))).collect();
     let key = {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        for (i, m) in &meshes {
+        meshes.len().hash(&mut h);
+        for (i, m) in meshes.iter().chain(&fill) {
             i.hash(&mut h);
             for p in &m.positions {
                 p.x.to_bits().hash(&mut h);
@@ -273,12 +276,12 @@ fn geometry(cx: &Cx, plugs: &[(Vec3, Vec3)], close: f64) -> Option<Geometry> {
         h.finish()
     };
     static GEO: crate::kept::Kept<Geometry> = crate::kept::Kept::new(64);
-    let mut k = crate::kept::Key::new(5);
+    let mut k = crate::kept::Key::new(6);
     k.word(key);
-    Some((*GEO.get(k, || geometry_now(cx, &made, &meshes, plugs, close), |_| true)).clone())
+    Some((*GEO.get(k, || geometry_now(cx, &made, &meshes, &fill, plugs, close), |_| true)).clone())
 }
 
-fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], plugs: &[(Vec3, Vec3)], close: f64) -> Geometry {
+fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], fill: &[(usize, std::rc::Rc<ploceus_kernel::Mesh>)], plugs: &[(Vec3, Vec3)], close: f64) -> Geometry {
     let (mut lo, mut hi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
     for (_, m) in meshes {
         for p in &m.positions {
@@ -304,7 +307,10 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
     };
     // Solid cells and which part owns them; thin walls keep the cell their middle is in.
     let mut owner = vec![u16::MAX; g.len()];
-    for (pi, (_, m)) in meshes.iter().enumerate() {
+    // Cells of what fills an opening, where no wall is.
+    let mut filled = vec![false; if fill.is_empty() { 0 } else { g.len() }];
+    for (pi, (_, m)) in meshes.iter().chain(fill).enumerate() {
+        let fills = pi >= meshes.len();
         for axis in [2usize, 0, 1] {
             let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
             let comp = |v: Vec3, i: usize| [v.x, v.y, v.z][i];
@@ -326,7 +332,7 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
                         if k1 >= k0 {
                             if axis == 2 {
                                 for k in k0 as usize..=(k1 as usize).min(g.n[axis] - 1) {
-                                    owner[at(k)] = pi as u16;
+                                    if fills { filled[at(k)] = true } else { owner[at(k)] = pi as u16 }
                                 }
                             }
                             continue;
@@ -334,7 +340,9 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
                         let k = (((za + zb) / 2.0 - lo_h) / cell).floor();
                         if k >= 0.0 && (k as usize) < g.n[axis] && zb - za > 1e-9 {
                             let c = at(k as usize);
-                            if owner[c] == u16::MAX {
+                            if fills {
+                                filled[c] = true;
+                            } else if owner[c] == u16::MAX {
                                 owner[c] = pi as u16;
                             }
                         }
@@ -380,7 +388,7 @@ fn geometry_now(cx: &Cx, made: &[usize], meshes: &[(usize, std::rc::Rc<ploceus_k
         (*l, *h) = (*l - half, *h + half);
     }
     // Openings: cells the closing filled, grouped, that touch an inside space and the room.
-    let plug: Vec<bool> = (0..g.len()).map(|c| closed[c] && !solid[c]).collect();
+    let plug: Vec<bool> = (0..g.len()).map(|c| closed[c] && !solid[c] && !filled.get(c).is_some_and(|f| *f)).collect();
     let mut seen = vec![false; g.len()];
     let mut dist = vec![u32::MAX; g.len()];
     let mut vents: Vec<(u32, Vent)> = Vec::new();
@@ -630,10 +638,23 @@ fn flow(net: &Network) -> Result<airflow::AirflowResult, airflow::AirflowError> 
     (*SOLVED.get(k, || airflow::solve(net), |_| true)).clone()
 }
 
+/// Reference parts that keep air out of what they stand in: all but fans.
+fn stand_ins(cx: &Cx, c: &Climate) -> Vec<usize> {
+    let g = v3(3.0, 3.0, 3.0);
+    let blows = |l: Vec3, h: Vec3| c.fans.iter().any(|f| inside(f.at, l - g, h + g) || inside((l + h) * 0.5, f.lo - g, f.hi + g));
+    (0..cx.ev.parts.len())
+        .filter(|&i| {
+            let p = &cx.ev.parts[i];
+            p.reference && !["fan", "blower", "grille", "filter"].iter().any(|w| p.name.to_ascii_lowercase().contains(w)) && p.body.as_ref().and_then(|b| b.bounds()).is_some_and(|(l, h)| !blows(l, h))
+        })
+        .collect()
+}
+
 fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
-    let geo = geometry(cx, &[], CLOSE).ok_or("no made parts")?;
+    let stand_in = stand_ins(cx, c);
+    let geo = geometry(cx, &stand_in, &[], CLOSE).ok_or("no made parts")?;
     let plugs = fan_plugs(cx, c, &geo);
-    let geo = if plugs.is_empty() { geo } else { geometry(cx, &plugs, CLOSE).unwrap_or(geo) };
+    let geo = if plugs.is_empty() { geo } else { geometry(cx, &stand_in, &plugs, CLOSE).unwrap_or(geo) };
     // A heat source or fan in no enclosure: look again closing openings up to 2 x `WIDE`, so an
     // uncovered opening over 16 mm (an open top, a big cut-out) is a vent, not "no enclosure".
     // A fan sits on the wall's outside face, past the air inside by the wall: it is held by an
@@ -643,7 +664,7 @@ fn solve(cx: &Cx, c: &Climate) -> Res<AirRun> {
     let geo = if orphans.is_empty() {
         geo
     } else {
-        match geometry(cx, &plugs, WIDE) {
+        match geometry(cx, &stand_in, &plugs, WIDE) {
             Some(w) if orphans.iter().any(|&(p, by)| held(&w, p, by)) => w,
             _ => geo,
         }

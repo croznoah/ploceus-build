@@ -1,0 +1,75 @@
+design gate_hinge_and_strike "Welded strap hinge (make two) and strike plate for a 45 kg, 1.1 m garden gate"
+// x along the closed gate, -y = the side the gate opens towards, z up. Pin axis at x = 0.
+mounted on wall
+use "hinge.weave"
+include "hinge.weave"
+
+part gate reference {
+  panel = box(x: gate_w, y: gate_t, z: 1100) at {x: gap_hinge + gate_w/2, y: gate_t/2, z: -950}
+  bolts = cut hole(d: 11) on panel.side(-y) at [for p in strap_pts: {x: p[1], z: p[2]}] through
+}
+part latch reference soft {   // sprung bolt of the latch (assumed 12 x 20, 22 throw): the lip pushes it in
+  bolt = box(x: 22, y: 12, z: 20) at {x: gap_hinge + gate_w + 11, y: latch_y, z: latch_z - 10}
+}
+part post reference fixed {
+  body = box(x: 100, y: post_t, z: 1200) at {x: -gap_hinge - 50, y: post_t/2, z: -1000}
+  bolts = cut hole(d: 11) on body.side(-y) at [for p in post_pts: {x: p[1], z: p[2]}] through
+}
+part latch_post reference fixed {
+  body = box(x: 100, y: post_t, z: 1200) at {x: post2_x + 50, y: post_t/2, z: -1000}
+  mortise = cut box(x: 25, y: 22, z: 55) at {x: post2_x + 12.5, y: latch_y, z: latch_z - 27.5}
+}
+
+part pin material ss316 made: machined color "#c9ced2" {
+  bar = cylinder(d: pin_d, h: head_z + 11 - post_lo + 16) at {x: 0, y: pin_y, z: post_lo - 16}
+  split = cut cylinder(d: 3.2, h: 30) at {x: 0, y: pin_y - 15, z: post_lo - 6} along +y
+  ends = chamfer bar.bottom.edges 1.5
+}
+part pin_head material ss316 made: cut color "#c9ced2" {
+  disc = cylinder(d: 28, h: 6) at {x: 0, y: pin_y, z: head_z}
+  bore = cut hole(d: pin_d) on disc.top at {x: 0, y: pin_y} through
+}
+for i, z0 in [post_lo - wash, post_lo + lug_t, post_hi + lug_t] {
+  part washer[i] reference { body = std.washer("M12") at {x: 0, y: pin_y, z: z0} }
+}
+
+part strike material s235 made: cut color "#9aa3a8" {
+  body = box(x: strike_t, y: 82, z: 160) at {x: face_x + strike_t/2, y: 39, z: latch_z - 80}
+  slot = cut box(x: 20, y: 18, z: 45) at {x: face_x + 3, y: latch_y, z: latch_z - 22.5}
+  screws = cut hole(d: 6.5, csk: 12.5) on body.side(-x) at [for y in [latch_y, 67], z in [-62, 62]: {y: y, z: latch_z + z}] through
+}
+part lip material s235 color "#828c92" {
+  body = polygon([face_x, -2], [face_x + strike_t, -2], [face_x + strike_t + 14, -26], [face_x + 14, -26], h: 90) at {x: 0, y: 0, z: latch_z - 45}
+}
+part stop material s235 made: cut color "#828c92" {
+  body = box(x: 32, y: strike_t, z: 100) at {x: face_x - 16, y: stop_y + strike_t/2, z: latch_z - 50}
+}
+
+weld pin_head to pin fillet 4 mm
+weld lip to strike butt
+weld stop to strike fillet 4 mm
+
+assembly {
+  strap hinge -z at {x: 0, y: pin_y} range [0, 120] "gate opens"
+  gate with strap
+  latch with strap
+  gate_lug[1] with strap
+  gate_lug[2] with strap
+}
+hardware M10x70 hex head screw x4 at strap.bolts "through the gate, washer and nyloc nut, A4 or galvanised"
+hardware M10x130 hex head screw x4 at post_plate.bolts "through the post, washer and nyloc nut"
+hardware 3.2x25 cotter pin x1 at pin.split "A4"
+hardware 6x60 wood screw x4 at strike.screws "A4"
+
+fixed strike.screws
+// the gate slammed or blown shut: 2 kN on the stop (assumed)
+loadcase slam { load 2000 N on stop.body.side(-y) toward +y }
+check assembly_safety(strike, case: slam) >= 2
+check assembly_safety(stop, case: slam) >= 2
+check weld_safety(stop) >= 1.5
+check single_solid(strap, post_plate, strike)
+check makeable(strap, post_plate, stop)
+accept W0768 strike "cut out first, then the four screw holes are countersunk with a drill"
+accept W0599 post_lug[1].tail "plain plate hardware, not a figure"
+check gap(latch, strike) >= 2
+check gap(gate.panel, strike) >= 6

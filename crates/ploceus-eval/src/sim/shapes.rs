@@ -25,6 +25,7 @@ pub(crate) fn plate(pm: &crate::PartModel, body: &Body, mesh: &Mesh, case: &Load
     if loads.is_empty() {
         return Err("nothing loads it in this case".into());
     }
+    mat.even_across(nrm)?;
     let bends = super::mat::wall_of(&mat.core, nrm, t).0;
     let mut force = 0.0;
     let mut face_area = 0.0f64;

@@ -1,0 +1,78 @@
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-freeform/SKILL.md:40:check water_held(mug) >= 350 ml     // what it holds as it stands, every cut and handle included
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-freeform/SKILL.md-41-```
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-freeform/SKILL.md-42-
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-freeform/SKILL.md-43-Faces: `name.bottom` (the start), `name.top` (the end: place things on it, `knob = add cylinder(d: 6, h: 4) on handle.top`), and the sides named after the outline's own sides (`name.side` for a circle; `side(+x)` and so on for a rect, as drawn in the outline). Errors: a path bending tighter than the outline reaches (E0520 "bends tighter"): use larger radii or a smaller outline.
+--
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-params/SKILL.md:34:- `volume(part)`: the solid's volume; `volume(part.feature)`: what that feature added or removed when it was made (the room a cavity gives for things put in it). It does not see later cuts: for how much liquid it holds, use `water_held(part)`. Units `mm3`, `cm3`, `ml`.
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-params/SKILL.md-35-- `width(part)`, `depth(part)`, `height(part)`: its size along x, y, z. With `part.feature` these measure the feature’s world-aligned extent at its build step (clipped to stock, not a tilted slot’s local dimensions). A feature made several times is measured copy by copy and every copy must pass; the detail names the worst (`width(comb.slots) is 3 mm (smallest of 24 copies, [3]; …)`); `comb.slots[2]` measures one copy. `bottom(part)`, `top(part)`: the z of its lowest and highest point (`check bottom(body) >= 3`). `volume(part.feature)` counts all copies together. A measure refuses a named argument it does not take.
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-params/SKILL.md-36-- `min_wall(part)`: the thinnest wall between opposite faces (thread ridges are left out).
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-params/SKILL.md-37-- `gap(a, b)`: the closest distance between two parts (0 when they touch or overlap).
+--
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-params/SKILL.md:41:- `water_held(part)`: the water left standing on it after rinsing from above, as it sits on a flat counter, and where it pools. Water in a through-hole stays when the part sits flat on the counter (it has nowhere to go); it runs away only through a gap under the part (feet, a raised base, a channel out to the edge). `check water_held(soap_dish) <= 0.5 ml`.
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-params/SKILL.md-42-
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-params/SKILL.md-43-- `moves(part)`, `moves(part, load: 2 kg at part.tip)`: let go where it is modelled, with the other parts held fixed, how far it moves (mm, the most any point of it goes) before something holds it. For anything hung, pinned or resting on another part: a hook on a pegboard, a shelf on pins, a bracket on pegs, a lid on a box. The detail says what holds it and where, or how it comes loose ("it turns 76 deg about `board.panel` near (…) and falls clear of everything"). `check moves(hook, load: 2 kg at hook.tip) <= 1 mm`.
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-params/SKILL.md-44-  - `load:` a force (`20 N`) or the weight of a mass (`2 kg`, `500 g`), straight down unless `toward: +y`; `at` where it acts: a point `{x, y, z}` or a feature of the part (`hook.tip`: its middle). No load: its own weight only.
+--
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-sims/SKILL.md:134:  check water_held(dish, pose: "tray=20") <= 1 ml
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-sims/SKILL.md-135-
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-sims/SKILL.md-136-Mechanisms (from the `assembly` joints):
+~/Documents/ploceus-agent-tests/rounds/agent-r10/kit/skills/ploceus-sims/SKILL.md-137-  check top(lift.deck, pose: "arm=max") >= 70  measured posed (also bottom, width, depth, height,
+coasters: Set of four stacking round coasters with raised hexagons and a drip rim
+built in 65 ms, 4 parts, 1 error, 2 warnings; 3 of 5 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0341 coaster1.dish, W0556 coaster2, W0526 coaster1.middle (each with its fix under `problems` at the end)
+
+part coaster1 (PETG): 76.019 x 80.272 x 1.8 mm (x -38.01..38.01, y -40.136..40.136, z 2..3.8), 5,850.6 mm³, 248 faces, 31 SEPARATE SOLIDS (not joined)
+  dish    revolve(polygon(…, …, …, …, …, …, …))                FAILED (see problems)
+  tiles   polygon 6 points h1.8 x30                           +5,661.9 mm³  [x -38.01..38.01, y -40.14..40.14, z 2..3.8]
+  middle  polygon 6 points h1.8 at …, 2 mm short of `tiles` near (-5.2, 4.5, 3.5)        +188.7 mm³  [x -5.5..5.5, y -6.35..6.35, z 2..3.8]
+
+part coaster2 (PETG): 76.019 x 80.272 x 1.8 mm (x -38.01..38.01, y -40.136..40.136, z 5.8..7.6), 5,850.6 mm³, 248 faces, 31 SEPARATE SOLIDS (not joined)
+  dish    revolve(polygon(…, …, …, …, …, …, …))                FAILED (see problems)
+  tiles   polygon 6 points h1.8 x30                           +5,661.9 mm³  [x -38.01..38.01, y -40.14..40.14, z 5.8..7.6]
+  middle  polygon 6 points h1.8 at …, 2 mm short of `tiles` near (-5.2, 4.5, 7.3)        +188.7 mm³  [x -5.5..5.5, y -6.35..6.35, z 5.8..7.6]
+
+part coaster3 (PETG): 76.019 x 80.272 x 1.8 mm (x -38.01..38.01, y -40.136..40.136, z 9.6..11.4), 5,850.6 mm³, 248 faces, 31 SEPARATE SOLIDS (not joined)
+  dish    revolve(polygon(…, …, …, …, …, …, …))                FAILED (see problems)
+  tiles   polygon 6 points h1.8 x30                           +5,661.9 mm³  [x -38.01..38.01, y -40.14..40.14, z 9.6..11.4]
+  middle  polygon 6 points h1.8 at …, 2 mm short of `tiles` near (-5.2, 4.5, 11.1)        +188.7 mm³  [x -5.5..5.5, y -6.35..6.35, z 9.6..11.4]
+
+part coaster4 (PETG): 76.019 x 80.272 x 1.8 mm (x -38.01..38.01, y -40.136..40.136, z 13.4..15.2), 5,850.6 mm³, 248 faces, 31 SEPARATE SOLIDS (not joined)
+  dish    revolve(polygon(…, …, …, …, …, …, …))                FAILED (see problems)
+  tiles   polygon 6 points h1.8 x30                           +5,661.9 mm³  [x -38.01..38.01, y -40.14..40.14, z 13.4..15.2]
+  middle  polygon 6 points h1.8 at …, 2 mm short of `tiles` near (-5.2, 4.5, 14.9)        +188.7 mm³  [x -5.5..5.5, y -6.35..6.35, z 13.4..15.2]
+
+checks
+  FAIL  single_solid(coaster1)  (coaster1 has 31 solids)  [C0101]
+  pass  min_wall(coaster1) >= 1.6  (min_wall(coaster1) is 1.8 mm, between `tiles.bottom[1]` and `tiles.top[1]` near (14.8, -1.1, 2.9))  [C0201]
+  FAIL  width(coaster1) == d  (width(coaster1) is 76.019 mm)  [C0204]
+  FAIL  water_held(coaster4) >= 10  (water_held(coaster4) is 0 mm³ (0 ml))  [C0211]
+  pass  fits_bed(coaster1, bed: size(220, 220, 250))  [C0102]
+note[N0102] stands on the table (z 2) on: `coaster1.tiles` (30 copies) within x -38..38, y -40.1..40.1; `coaster1.middle` within x -5.5..5.5, y -6.4..6.4
+note[N0202] bill of materials: make coaster1 (7.4 g PETG, 5.9 cm³), coaster2 (7.4 g PETG, 5.9 cm³), coaster3 (7.4 g PETG, 5.9 cm³), coaster4 (7.4 g PETG, 5.9 cm³)
+note[N0110] gaps between parts: `coaster1` to `coaster2` 2 mm at the closest, near (7.5, 3.2, 4.8); `coaster1` to `coaster3` 5.8 mm at the closest, near (7.5, 3.2, 6.7); `coaster1` to `coaster4` 9.6 mm at the closest, near (7.5, 3.2, 8.6); `coaster2` to `coaster3` 2 mm at the closest, near (7.5, 3.2, 8.6); `coaster2` to `coaster4` 5.8 mm at the closest, near (7.5, 3.2, 10.5); `coaster3` to `coaster4` 2 mm at the … [more: --detail N0110]
+note[N0604] print: `coaster1` lies on its -z side as modelled: 76 x 80.3 x 1.8 mm, 3250.3 mm² on the bed; needs no support
+note[N0604] print: `coaster2` lies on its -z side as modelled: 76 x 80.3 x 1.8 mm, 3250.3 mm² on the bed; needs no support
+note[N0604] print: `coaster3` lies on its -z side as modelled: 76 x 80.3 x 1.8 mm, 3250.3 mm² on the bed; needs no support
+note[N0604] print: `coaster4` lies on its -z side as modelled: 76 x 80.3 x 1.8 mm, 3250.3 mm² on the bed; needs no support
+note[N0602] material: `coaster1` PETG 7.4 g solid, about 7.4 g printed, 2.43 m of filament; `coaster2` PETG 7.4 g solid, about 7.4 g printed, 2.43 m of filament; `coaster3` PETG 7.4 g solid, about 7.4 g printed, 2.43 m of filament; `coaster4` PETG 7.4 g solid, about 7.4 g printed, 2.43 m of filament; in all PETG 29.7 g, 9.73 m (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; … [more: --detail N0602]
+
+problems
+error[E0341] coaster1.dish: the corner radii at points 3 and 4 do not fit on the 0.6 mm segment between them
+  --> design.weave:21:20
+   |  dish = revolve(polygon([0, 0], [foot, 0], [ro, 5, r: 0.6], [ro, top, r: 0.6], [basin + top - floor_t, top, r: 0.6], [basin, floor_t], [0, floor_t])) at {x: 0, y: 0, z: (i - 1) * deck}
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+warning[W0556] coaster2: `coaster2` is made, but modelled 2 mm above where it comes to rest on `coaster1.tiles`, `coaster1.middle`: nothing holds it there, so its fit, gaps and screws are all checked 2 mm away from where it will be
+  --> design.weave:20:8
+   |  part coaster[i] material PETG color "#2f6f73" {
+   |       ^^^^^^^^^^
+   = fix: move `coaster2` down 2 mm so it rests on `coaster1` (its lowest point from z 5.8 to z 3.8), or stand its first feature on the face it sits on (`on coaster1.<face>`); if something holds it up there, model it (screw holes, pins, a ledge, or an `assembly` joint)
+   = may only come from `coaster1.dish` failing: fix that first, then look at this again
+warning[W0526] coaster1.middle: `middle` stops 2 mm short of `tiles` near (-5.2, 4.5, 3.5) without touching it
+  --> design.weave:23:5
+   |  middle = add polygon([0, hc], [-hx, hc / 2], [-hx, -hc / 2], [0, -hc], [hx, -hc / 2], [hx, hc / 2], h: hex_h + 0.2) at {x: 0, y: 0, z: (i - 1) * deck + floor_t - 0.2}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+   = may only come from `coaster1.dish` failing: fix that first, then look at this again
+end: 1 error, 2 warnings; 3 of 5 checks FAILED; first error[E0341] coaster1.dish; fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / …; all of them, with fixes, under `problems` above

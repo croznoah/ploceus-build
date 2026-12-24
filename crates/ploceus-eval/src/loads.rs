@@ -3,6 +3,7 @@
 //! ```text
 //! load 20 N at hook.tip toward -z        // a force at a point (or a face's middle)
 //! load 5 kg on shelf.top                 // a weight spread over a face (down, as a mass)
+//! load 1.2 kg on deck.top height 35 mm   // its middle is that far off the face: it swings there
 //! pressure 0.2 MPa on tank.inside        // pushes on each bit of the faces, into the material
 //! torque 2 N*m on shaft.end around +z    // a twist about an axis (default: the face's normal)
 //! fixed wall.back, wall.side(-x)         // faces held still
@@ -74,6 +75,10 @@ pub struct Load {
     pub bare: bool,
     /// Given as a weight (`load 2 kg on …`): something that sits on it, and moves with it.
     pub weight: bool,
+    /// From where it sits to the middle of that weight, mm (`height 35 mm`); of anything else zero.
+    pub high: Vec3,
+    /// What that height adds to the weight itself, a twist: not a line of its own.
+    pub of_height: bool,
     /// The line as written.
     pub text: String,
     pub span: Span,
@@ -310,7 +315,7 @@ impl FacePatch {
     }
 }
 
-fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+pub(crate) fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
     let (ab, ac, ap) = (b - a, c - a, p - a);
     let (d1, d2) = (ab.dot(ap), ac.dot(ap));
     if d1 <= 0.0 && d2 <= 0.0 {
@@ -689,7 +694,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
         let lost = lines.iter().any(|l| matches!(l.kind.name.as_str(), "fixed" | "rests") && resolved.get(&(*l as *const LoadLine)).is_none_or(|r| r.is_none()));
         for l in lines {
             match resolved.get(&(l as *const LoadLine)).cloned().flatten() {
-                Some(Resolved::Load(x)) => case.loads.push(x),
+                Some(Resolved::Load(x)) => case.loads.extend(x),
                 Some(Resolved::Supports(s)) => case.supports.extend(s),
                 // A case's own `gravity` replaces the shared one.
                 Some(Resolved::Gravity(g)) => case.gravity = Some(g),
@@ -738,7 +743,7 @@ fn lines_outside(file: &File) -> bool {
 
 #[derive(Clone)]
 enum Resolved {
-    Load(Load),
+    Load(Vec<Load>),
     Supports(Vec<Support>),
     Gravity(Gravity),
 }
@@ -789,7 +794,7 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
         "gravity" => &["toward"],
         "pressure" => &["on", "at", "within", "cycles", "for"],
         "torque" => &["on", "at", "around", "cycles", "for"],
-        _ => &["on", "at", "toward", "within", "cycles", "for"],
+        _ => &["on", "at", "toward", "within", "cycles", "for", "height"],
     };
     if let Some(c) = l.clauses.iter().find(|c| !allowed.contains(&c.kw.name.as_str())) {
         return Err(vec![Diag::error("E0640", format!("`{kind}` does not take `{}`", c.kw.name), c.kw.span).fix(format!("`{kind}` takes {}", allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")))]);
@@ -946,7 +951,22 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                 "torque" => LoadKind::Torque,
                 _ => LoadKind::Force,
             };
-            Ok(Resolved::Load(Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, moved, bare, weight: is_mass, text, span: l.span }))
+            let high = match clause("height") {
+                None => Vec3::ZERO,
+                Some(e) if !is_mass => return Err(vec![Diag::error("E0640", "`height` is how far the middle of a weight is from the face it sits on, and this is no weight", e.span).fix("give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put")]),
+                Some(e) => match r.eval(e).map_err(err1)? {
+                    Value::Num(x, d) if x >= 0.0 && d.is_none_or(|d| d == Dim::LENGTH || d.is_none()) => match normal {
+                        Some(n) => n * x,
+                        None => return Err(vec![Diag::error("E0640", "a weight has a height over flat faces, and these look every way", e.span).fix("name the flat face it sits on")]),
+                    },
+                    v => return Err(vec![Diag::error("E0640", format!("`height` takes how far the middle of the weight is from the face, got {}", v.describe()), e.span).fix("e.g. `load 1.2 kg on deck.top height 35 mm`")]),
+                },
+            };
+            let load = Load { kind, part: r.ev.parts[part].name.clone(), what: crate::expr::render(target), point, faces, spread, direction, magnitude: mag, moved, bare, weight: is_mass, high, of_height: false, text, span: l.span };
+            // Off to one side of where it sits (on a wall) it twists that too.
+            let twist = high.cross(direction * mag);
+            let more = (twist.length() > 1e-6 * mag).then(|| Load { kind: LoadKind::Torque, direction: twist.normalized(), magnitude: twist.length(), weight: false, high: Vec3::ZERO, of_height: true, ..load.clone() });
+            Ok(Resolved::Load(std::iter::once(load).chain(more).collect()))
         }
     }
 }
@@ -962,7 +982,7 @@ pub fn digest_lines(m: &crate::Model) -> String {
     for c in &m.loads {
         let mut total = Vec3::ZERO;
         let mut lines = Vec::new();
-        for l in &c.loads {
+        for l in c.loads.iter().filter(|l| !l.of_height) {
             let on = match &l.faces {
                 Some(f) if l.spread => format!("over {} ({} mm², {} face{})", l.what, thousands(f.area), f.names.len(), if f.names.len() == 1 { "" } else { "s" }),
                 Some(_) => format!("at {} {}", l.what, p(l.point)),
@@ -972,7 +992,9 @@ pub fn digest_lines(m: &crate::Model) -> String {
                 LoadKind::Force => {
                     total = total + l.resultant();
                     let how = l.moved.map_or(String::new(), |d| if c.refused.is_some() { format!(" (to push it {} mm: not worked out)", trim(d)) } else { format!(" (what pushing it {} mm takes)", trim(d)) });
-                    format!("force {}{how} {on} toward {} on `{}`", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
+                    let twist = l.high.cross(l.resultant()).length();
+                    let high = if l.high == Vec3::ZERO { String::new() } else { format!(", its middle {} mm off that{}", trim((l.high.length() * 100.0).round() / 100.0), if twist > 1e-6 * l.magnitude { format!(", which twists it with {}", show(twist, Dim::TORQUE)) } else { String::new() }) };
+                    format!("force {}{how} {on} toward {} on `{}`{high}", show(l.magnitude, Dim::FORCE), dir_text(l.direction), l.part)
                 }
                 LoadKind::Pressure => {
                     let r = l.resultant();

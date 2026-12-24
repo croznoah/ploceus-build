@@ -320,6 +320,10 @@ pub enum Load {
     /// Force (N) at a point on the surface, spread over the surface within `radius` mm
     /// (default: about one element), so it does not make a singular spike.
     Point { name: String, point: P3, force: P3, radius: Option<f64> },
+    /// A twist (N mm, right hand about its direction) over the faces, with no push on the whole:
+    /// each bit is pushed sideways to its arm from the faces' middle and as hard as that is long,
+    /// as a stiff thing glued there would.
+    Torque { name: String, triangles: Vec<u32>, torque: P3 },
     /// Self weight: acceleration in multiples of standard gravity (e.g. [0, 0, -1]).
     Gravity { g: P3 },
     /// The part is warmer or cooler than when it was made and held.
@@ -390,7 +394,7 @@ impl Load {
     /// The name the digest uses for this load.
     pub fn name(&self) -> &str {
         match self {
-            Load::Force { name, .. } | Load::Pressure { name, .. } | Load::Point { name, .. } => name,
+            Load::Force { name, .. } | Load::Pressure { name, .. } | Load::Point { name, .. } | Load::Torque { name, .. } => name,
             Load::Gravity { .. } => "gravity",
             Load::Warmth(_) => "warmth",
             Load::Pull(_) => "swinging",
@@ -1343,6 +1347,23 @@ pub(crate) fn add_traction(f: &mut [f64], face: &Face6, nodes: &[P3], t: P3) {
     }
 }
 
+/// How hard points with these arms and shares are to turn, the other way round: `turn = that * twist`.
+pub(crate) fn inertia(of: impl Iterator<Item = (P3, f64)>) -> [f64; 9] {
+    let mut m = [0.0; 9];
+    for (d, a) in of {
+        let dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        (0..9).for_each(|t| m[t] += a * (if t % 4 == 0 { dd } else { 0.0 } - d[t / 3] * d[t % 3]));
+    }
+    // (Points in one line do not say how they turn about it.)
+    let least = 1e-9 * m[0].max(m[4]).max(m[8]) + 1e-300;
+    (0..3).for_each(|k| m[4 * k] += least);
+    sparse::mat3_inv(&m).unwrap_or([0.0; 9])
+}
+
+fn scale3(m: &[f64; 9], v: P3) -> P3 {
+    std::array::from_fn(|i| m[3 * i] * v[0] + m[3 * i + 1] * v[1] + m[3 * i + 2] * v[2])
+}
+
 pub(crate) fn face_area_normal(face: &Face6, nodes: &[P3]) -> (f64, P3, P3) {
     let (a, b, c) = (nodes[face.v[0] as usize], nodes[face.v[1] as usize], nodes[face.v[2] as usize]);
     let cr = cross(sub(b, a), sub(c, a));
@@ -1593,7 +1614,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
         }
     }
     for l in &problem.loads {
-        if let Load::Force { name, triangles, .. } | Load::Pressure { name, triangles, .. } = l {
+        if let Load::Force { name, triangles, .. } | Load::Pressure { name, triangles, .. } | Load::Torque { name, triangles, .. } = l {
             if triangles.is_empty() || triangles.iter().any(|&t| t as usize >= ntri) {
                 return Err(FeaError::EmptySet { name: name.clone() });
             }
@@ -1723,7 +1744,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
     let mut applied_size = 0.0;
     let mut tri_loads: Vec<Vec<usize>> = vec![Vec::new(); ntri];
     for (li, l) in problem.loads.iter().enumerate() {
-        if let Load::Force { triangles, .. } | Load::Pressure { triangles, .. } = l {
+        if let Load::Force { triangles, .. } | Load::Pressure { triangles, .. } | Load::Torque { triangles, .. } = l {
             for &t in triangles {
                 tri_loads[t as usize].push(li);
             }
@@ -1763,6 +1784,19 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
                         applied_total = add(applied_total, scale(t, a));
                         applied_size += norm(t) * a;
                     }
+                }
+            }
+            Load::Torque { name, torque, .. } => {
+                let on: Vec<(u32, f64)> = mesh.boundary.iter().filter(|face| tri_loads[face.source_tri as usize].contains(&li)).flat_map(|face| { let a = face_area_normal(face, &mesh.nodes).0 / 3.0; [3, 4, 5].map(|k| (face.v[k], a)) }).collect();
+                if on.is_empty() || load_area[li] <= 0.0 {
+                    return Err(FeaError::EmptySet { name: name.clone() });
+                }
+                let mid = scale(on.iter().fold([0.0; 3], |s, &(v, a)| add(s, scale(mesh.nodes[v as usize], a))), 1.0 / load_area[li]);
+                let turn = scale3(&inertia(on.iter().map(|&(v, a)| (sub(mesh.nodes[v as usize], mid), a))), *torque);
+                for (v, a) in on {
+                    let push = scale(cross(turn, sub(mesh.nodes[v as usize], mid)), a);
+                    (0..3).for_each(|k| f[3 * v as usize + k] += push[k]);
+                    applied_size += norm(push);
                 }
             }
             Load::Point { point, force, radius, .. } => {
@@ -2113,14 +2147,21 @@ pub(crate) fn element_stresses(mesh: &QuadMesh, d: &[[f64; 6]; 6], u: &[P3], thr
 }
 
 /// The most of a value given per node, off sharp inside edges (within an element of one it has no
-/// finite value) and off what `skip` says.
+/// finite value: an element as they are there, as a thin leg's root would else be left out whole)
+/// and off what `skip` says.
 pub fn peak_off_edges(problem: &FeaProblem, mesh: &QuadMesh, of: &[f64], skip: &dyn Fn(usize) -> bool) -> Peak {
     let volume = crate::tetmesh::enclosed_volume(&problem.vertices, &problem.triangles).abs();
     let h = problem.options.size.unwrap_or_else(|| auto_size(volume, problem.options.initial_tets));
     let sharp = SharpEdges::find(&problem.vertices, &problem.triangles, problem.options.surface.as_ref().map(|s| s.0.as_ref()));
     let mut order: Vec<usize> = (0..of.len()).filter(|&i| !skip(i)).collect();
     order.sort_unstable_by(|&a, &b| of[b].total_cmp(&of[a]));
-    let i = order.iter().copied().find(|&i| !sharp.near(mesh.nodes[i], h)).or(order.first().copied()).unwrap_or(0);
+    let mut own = vec![0.0f64; of.len()];
+    for (e, t) in mesh.tets.iter().enumerate() {
+        let c = mesh.corner_points(e);
+        let l = (6.0 * std::f64::consts::SQRT_2 * crate::tetmesh::tet_volume(c[0], c[1], c[2], c[3]).abs()).dcbrt();
+        t.iter().for_each(|&v| own[v as usize] = own[v as usize].max(l));
+    }
+    let i = order.iter().copied().find(|&i| !sharp.near(mesh.nodes[i], own[i].min(h))).or(order.first().copied()).unwrap_or(0);
     Peak { value: of[i], at: mesh.nodes[i] }
 }
 
@@ -3658,6 +3699,33 @@ mod tests {
         let (held, loose) = (run(at(0.0, 10.0, 10.0)), run(at(20.0, 30.0, 10.0)));
         assert!(held.stats.cg_residual < 1e-6 && held.max_displacement.value > 0.0);
         assert!(loose.stats.cg_residual > USABLE_RESIDUAL && loose.stats.cg_iterations == 0, "{:?}", loose.stats);
+    }
+
+    /// A square bar twisted at its end turns as the books say, and one turned over bends.
+    #[test]
+    fn a_torque_over_a_face_twists_and_bends() {
+        let (v, t) = tetmesh::box_surface([0.0; 3], [10.0, 10.0, 80.0]);
+        let on = |at: f64| t.iter().enumerate().filter(|(_, x)| x.iter().all(|&i| v[i as usize][2] == at)).map(|x| x.0 as u32).collect::<Vec<u32>>();
+        let run = |torque: P3| {
+            solve(&FeaProblem {
+                vertices: v.clone(),
+                triangles: t.clone(),
+                material: Elastic::isotropic(2100.0, 0.35, 1.0),
+                supports: vec![Support { name: "bed".into(), triangles: on(0.0), kind: SupportKind::Fixed }],
+                loads: vec![Load::Torque { name: "twist".into(), triangles: on(80.0), torque }],
+                options: FeaOptions { adaptive: false, ..Default::default() },
+            })
+            .unwrap()
+        };
+        let r = run([0.0, 0.0, 1000.0]);
+        assert!(norm(r.applied_total) < 1e-9);
+        // By its corner's way round: `T L / (0.1406 a^4 G)` times half its diagonal.
+        let turn = 1000.0 * 80.0 / (0.1406 * 1e4 * 2100.0 / 2.7);
+        let far = r.max_displacement.value / (turn * 50f64.sqrt());
+        assert!((far - 1.0).abs() < 0.03, "{far}");
+        // `M L^2 / 2 E I`.
+        let far = run([0.0, 1000.0, 0.0]).max_displacement.value / (1000.0 * 6400.0 / (2.0 * 2100.0 * 1e4 / 12.0));
+        assert!((far - 1.0).abs() < 0.03, "{far}");
     }
 
     /// Loads that cancel out are balanced by reactions that do too; ones that are off still show.

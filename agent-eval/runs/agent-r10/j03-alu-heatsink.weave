@@ -1,0 +1,28 @@
+design heatsink_15w "Passive aluminium heatsink for a 15 W LED, 60 x 60 mm base, M3 holes on a 50 mm square"
+
+// Stands as computed: LED under the base facing down, fins up, open room air all round.
+param side = 60                       // base, square
+param base_t = 6 in 4..10             // spreads the heat, holds the M3 threads
+param fin_h = 80 in 20..120           // from a fin-channel calculation (bare metal, fins up), not the optimistic solver figure
+param fin_t = 1.6 in 1.2..3
+param hole_pitch = 50
+param led_heat = 15                   // W, all of it taken as heat
+let pitch = hole_pitch / 6            // puts the holes in the middle of the outer channels
+
+part led reference material aluminium color "#f2e7b0" {   // stand-in: 28 mm LED on a metal plate
+  board = box(28, 28, h: 1.6) at {x: 0, y: 0, z: -1.6}
+}
+part sink material al6063 {
+  base  = box(side, side, h: base_t)
+  fins  = add box(fin_t, side, h: fin_h) on base.top at [for i in 0..7: {x: (i - 3.5) * pitch, y: 0}]
+  holes = cut hole(M3 tap) on base.bottom at corners(hole_pitch, hole_pitch) through
+}
+
+ambient 30 degC
+heat led_heat W in led
+check temperature(led) <= 80 degC
+check temperature(sink) <= 75 degC
+check single_solid(sink)
+check min_wall(sink) >= 1.5
+check width(sink) <= 60
+check depth(sink) <= 60

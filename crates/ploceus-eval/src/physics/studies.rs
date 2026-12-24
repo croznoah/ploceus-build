@@ -188,7 +188,7 @@ impl Asked<'_, '_> {
             let with = if v.carried.is_empty() {
                 format!(", {} g and nothing on it (a weight on it, `load 200 g on {}.<feature>.<face>`, lowers this)", g(1000.0 * v.result.mass), self.part)
             } else {
-                format!(", {} g with {} on it", g(1000.0 * v.result.mass), v.carried.iter().map(|(w, kg)| format!("{} g at `{w}`", g(1000.0 * kg))).collect::<Vec<_>>().join(" and "))
+                format!(", {} g with {}", g(1000.0 * v.result.mass), studies::on_it(&v.carried))
             };
             let short = match (v.quick, v.result.cut) {
                 (true, _) => "; the longer run did not finish, so this is the quick one's",
@@ -322,7 +322,7 @@ impl Asked<'_, '_> {
             });
             let near = r.rings.iter().copied().min_by(|a, b| (a / r.hz - 1.0).abs().total_cmp(&(b / r.hz - 1.0).abs())).unwrap_or(0.0);
             let what = if ride { format!("{said}{way}, judged at 3× its mean as such shaking is; it goes to and fro {} times a second", g(r.hz)) } else { format!("{said}{way}; worst at {} Hz, and it rings at {} Hz", g(r.hz), g(near)) };
-            let with = if r.carried.is_empty() { String::new() } else { format!(", with {} on it", r.carried.iter().map(|(w, kg)| format!("{} g at `{w}`", g(1000.0 * kg))).collect::<Vec<_>>().join(" and ")) };
+            let with = if r.carried.is_empty() { String::new() } else { format!(", with {}", studies::on_it(&r.carried)) };
             let tier = format!(" [{} ways of ringing, {}% damping{}; {} quadratic tets{piece}]{}{}", r.rings.len(), trim(100.0 * r.damping), if by.damping.is_none() { format!(" (assumed for {}; `damping: 0.03` to say)", r.material) } else { String::new() }, r.swing.mesh.tets.len(), r.skipped.iter().map(|s| format!("; {s}")).collect::<String>(), self.inside());
             let ask = || Ask::Shakes(by.clone());
             // (Close to where it rings, being stiffer helps far more than being thicker does.)
@@ -518,6 +518,11 @@ impl Asked<'_, '_> {
             let head = format!("weld {}, {}, passes on {} N", w.title(), w.said(), g(u.force));
             let care = w.rule.care.iter().map(|c| format!("; {c}")).collect::<String>();
             let grow = |by: f64| match w.kind {
+                // (A bead much larger than the parts are thick is none.)
+                crate::welds::Kind::Fillet(l) if l * by > 1.2 * w.thick.0.min(w.thick.1).max(l) => {
+                    let more = if w.one_line() { "it is in one line and bends about that: a bead on the other side too, where the part it stands on goes on past it, or `butt`" } else { "bead further apart (a wider part, a plate or a gusset in the corner), or `butt`" };
+                    format!("{more}; a larger one alone does not do it")
+                }
                 crate::welds::Kind::Fillet(l) => format!("a longer bead (more of the corner, or a wider part), or a larger one (`fillet {} mm`)", trim((l * by).ceil())),
                 _ => "a thicker part there, or a wider one".to_string(),
             };
@@ -591,7 +596,9 @@ impl Asked<'_, '_> {
             };
             let loose = if r.loose.is_empty() { String::new() } else { format!("; {} comes loose: nothing ends up holding it", r.loose.iter().map(|&k| name(k)).collect::<Vec<_>>().join(" and ")) };
             let joints: Vec<String> = r.joints.iter().filter(|j| j.area.0 > 0.0 || j.area.1 > 0.0).map(|j| {
+                let named = |k: usize| self.cx.ev.parts[t.parts[k]].name.as_str();
                 let how = match j.glued {
+                    true if crate::welds::joined(self.shop.welds, named(j.parts.0), named(j.parts.1)) => "welded".to_string(),
                     true => format!("glued, the glue pulled at up to {} MPa (compare with your glue's strength)", g(j.glue)),
                     false if j.area.1 < 1e-9 => "apart".into(),
                     false => format!("pressed with {} N, {}", g(j.press), if j.slides > 0.9 { "sliding".to_string() } else if j.slides > 0.02 { format!("{}% of that slipping", g((100.0 * j.slides).round())) } else { "not slipping".into() }),
@@ -611,7 +618,8 @@ impl Asked<'_, '_> {
                 }
                 (n, _) => {
                     let (safety, stress, at, why) = &t.strength[me];
-                    let how = || "spread the load over more screws or a larger washer, thicken it round them, or add a rib".to_string();
+                    let welded = self.shop.welds.iter().any(|w| w.parts.0 == t.parts[me] || w.parts.1 == t.parts[me]);
+                    let how = || if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
                     if n == "assembly_stress" {
                         let v = if off { f64::INFINITY } else { *stress };
                         more(v, Dim::PRESSURE, format!(" at {}{loose}{}{tier}", pt(*at), self.fix(v, |_| how())))

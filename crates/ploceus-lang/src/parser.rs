@@ -14,7 +14,7 @@ pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth",
 /// What a corner's radius is called: `[34, 20, r: 14]`.
 const CORNER: &[&str] = &["r", "radius", "fillet"];
 const LOAD_KINDS: &[&str] = &["load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan"];
-const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in", "within"];
+const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in", "within", "height"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["joint"];
 /// Words that start a clause only in an `assembly` line: the joints beyond hinge and slide

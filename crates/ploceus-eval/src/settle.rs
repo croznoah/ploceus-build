@@ -323,7 +323,9 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
     // Made parts too: one touching nothing, over another part, not screwed or jointed, modelled
     // a little above where it would come to rest (a lid 2 mm over its box), is not where it
     // will be, so its fit, gaps and screws are all checked off by that much (W0556).
-    let hovering = crate::hover::hovering(ev, &boxes, meshes, &floating, &fastened);
+    // (Nor one the design says is `fixed`: to a wall, which is not modelled.)
+    let held = |name: &str| fastened(name) || model.loads.iter().any(|c| c.supports.iter().any(|s| !s.pushes && s.part == name));
+    let hovering = crate::hover::hovering(ev, &boxes, meshes, &floating, &held);
     for (&j, o) in hovering.iter().zip(let_go(&hovering)) {
         let pm = &ev.parts[j];
         let Some((o, start)) = o else { continue };
@@ -553,7 +555,7 @@ pub(crate) fn settle(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
             .filter_map(|c| {
                 let ls: Vec<&crate::loads::Load> = c.loads.iter().filter(|l| l.part == pm.name && l.kind != crate::loads::LoadKind::Torque).collect();
                 let text: Vec<String> = ls.iter().map(|l| format!("{} N {} on `{}`", r1(l.resultant().length()), crate::checks::heading(l.resultant()), l.what)).collect();
-                (!ls.is_empty()).then(|| (c.name.clone(), ls.iter().map(|l| (l.resultant(), l.point)).collect(), list(&text, 2)))
+                (!ls.is_empty()).then(|| (c.name.clone(), ls.iter().map(|l| (l.resultant(), l.point + l.high)).collect(), list(&text, 2)))
             })
             .take(2)
             .collect();

@@ -1,0 +1,58 @@
+design kids_step_stool "Slot-together step stool, 5 pieces of 18 mm plywood, no screws, for a 6 mm router bit"
+
+param ply = 18 in 17..19 "Measured thickness of your sheet"
+param fit = 0.2 in 0..0.6 "Slot width minus sheet thickness"
+param bit = 6 in 3..6.35 "Router bit diameter"
+param height = 250 in 200..300 "Floor to standing surface"
+param top_l = 380 in 340..450
+param top_w = 260 in 250..320
+param leg_x = 150 in 130..170 "Middle of the stool to middle of each side"
+param rail_y = 80 in 74..90 "Middle of the stool to middle of each rail"
+param rail_h = 100 in 80..120
+
+let zt = height - ply              // underside of the top
+let zl = zt - rail_h / 2           // where side and rail sit on each other
+let sw = ply + fit                 // slot width
+let foot_y = 150                   // half depth at the floor
+let head_y = 120                   // half depth under the top
+let tab_s = 90                     // tab on each side
+let tab_r = 100                    // tab on each rail
+let rail_l = 2 * leg_x + 60
+let bone = bit + 0.5               // corner relief, a little over the bit
+let e = bone * 0.34                // relief centre in from each corner: the corner itself is cleared
+
+part top material plywood made: cut color "#e3c594" {
+  board = rounded_box(top_l, top_w, h: ply, r: 30) at {x: 0, y: 0, z: zt}
+  for i, s in [-1, 1] {
+    side_slot[i] = cut box(sw, tab_s + fit, h: ply + 2) at {x: s * leg_x, y: 0, z: zt - 1}
+    side_bone[i] = cut cylinder(d: bone, h: ply + 2) at [for a in [-1, 1], b in [-1, 1]: {x: s * leg_x + a * (sw / 2 - e), y: b * ((tab_s + fit) / 2 - e), z: zt - 1}]
+    rail_slot[i] = cut box(tab_r + fit, sw, h: ply + 2) at {x: 0, y: s * rail_y, z: zt - 1}
+    rail_bone[i] = cut cylinder(d: bone, h: ply + 2) at [for a in [-1, 1], b in [-1, 1]: {x: a * ((tab_r + fit) / 2 - e), y: s * rail_y + b * (sw / 2 - e), z: zt - 1}]
+  }
+}
+
+for i, s in [-1, 1] {
+  part side[i] material plywood made: cut color "#d2a86c" {
+    panel = polygon([-foot_y, 0, r: 4], [-foot_y + 62, 0, r: 4], [-foot_y + 80, 50, r: 25], [foot_y - 80, 50, r: 25], [foot_y - 62, 0, r: 4], [foot_y, 0, r: 4], [head_y, zt, r: 4], [tab_s / 2, zt], [tab_s / 2, height], [-tab_s / 2, height], [-tab_s / 2, zt], [-head_y, zt, r: 4], h: ply) at {x: s * leg_x - ply / 2, y: 0, z: 0} along +x
+    slots = cut box(x: ply + 2, y: sw, z: rail_h / 2 + 10) at [for a in [-1, 1]: {x: s * leg_x, y: a * rail_y, z: zl}]
+    slot_bone = cut cylinder(d: bone, h: ply + 2) at [for a in [-1, 1], b in [-1, 1]: {x: s * leg_x - ply / 2 - 1, y: a * rail_y + b * (sw / 2 - e), z: zl + e}] along +x
+    tab_bone = cut cylinder(d: bone, h: ply + 2) at [for a in [-1, 1]: {x: s * leg_x - ply / 2 - 1, y: a * (tab_s / 2 + e), z: zt + e}] along +x
+    grip = cut rounded_box(90, 34, h: ply + 2, r: 15) at {x: s * leg_x - ply / 2 - 1, y: 0, z: zt - 50} along +x
+  }
+  part rail[i] material plywood made: cut color "#c08f52" {
+    panel = polygon([-rail_l / 2, zt - rail_h, r: 12], [rail_l / 2, zt - rail_h, r: 12], [rail_l / 2, zt, r: 4], [tab_r / 2, zt], [tab_r / 2, height], [-tab_r / 2, height], [-tab_r / 2, zt], [-rail_l / 2, zt, r: 4], h: ply) at {x: 0, y: s * rail_y + ply / 2, z: 0} along -y
+    slots = cut box(x: sw, y: ply + 2, z: rail_h / 2 + 10) at [for a in [-1, 1]: {x: a * leg_x, y: s * rail_y, z: zl - rail_h / 2 - 10}]
+    slot_bone = cut cylinder(d: bone, h: ply + 2) at [for a in [-1, 1], b in [-1, 1]: {x: a * leg_x + b * (sw / 2 - e), y: s * rail_y + ply / 2 + 1, z: zl - e}] along -y
+    tab_bone = cut cylinder(d: bone, h: ply + 2) at [for a in [-1, 1]: {x: a * (tab_r / 2 + e), y: s * rail_y + ply / 2 + 1, z: zt + e}] along -y
+  }
+}
+
+// 100 kg: a 40 kg child landing from a hop (2.5 x), or an adult using it
+fixed side[1].panel.side(-z), side[2].panel.side(-z)
+loadcase middle { load 100 kg on top.board.top within x -60..60 }
+loadcase one_end { load 100 kg on top.board.top within x 100..190 }
+
+check single_solid(top, side[1], side[2], rail[1], rail[2])
+check makeable(top, side[1], side[2], rail[1], rail[2])
+check assembly_safety(top, case: middle) >= 3
+check assembly_safety(top, case: one_end) >= 3

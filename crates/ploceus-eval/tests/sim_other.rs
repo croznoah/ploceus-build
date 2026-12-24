@@ -108,12 +108,49 @@ fn heat_in_a_block_rises_about_in_proportion_to_the_power() {
     // Conduction and films are linear; radiation grows faster than linear, so a little under 2.
     let r = b / a;
     assert!(r > 1.6 && r <= 2.02, "doubling the power: rise x{r}");
-    // A bound: all the heat leaves through the block's 6400 mm² at no more than ~8 W/m²K of
-    // film plus radiation (~6 W/m²K) and no less than the film alone.
+    // By hand: its sides lose 1.42 (15 K / 20 mm)^¼ = 7.4 W/m²K to still air, its top 8.2 and its
+    // underside 4.1, 6.8 over all of it; and it radiates 5.3.
+    let m = evaluate(&src(1.0));
+    let film = num_after(&check(&m, "temperature(blk)").detail, "still air and radiation take");
+    close(film, 12.1, 0.1, "what its surfaces lose");
+    // Its surface is so much warmer than the room, its middle some more.
     let area = 2.0 * (40.0 * 40.0 + 2.0 * 40.0 * 20.0) * 1e-6;
-    let lo = 1.0 / (area * 16.0);
-    let hi = 1.0 / (area * 8.0);
-    assert!(b > lo * 0.9 && b < hi * 1.1, "1 W rise {b} K outside {lo}..{hi}");
+    let skin = 1.0 / (area * film);
+    assert!(b > skin && b < 2.0 * skin, "1 W rise {b} K, its surface about {skin}");
+}
+
+#[test]
+fn fins_close_together_are_cooled_less_than_a_plate_and_bare_metal_hardly_radiates() {
+    let sink = |fins: usize, high: f64, material: &str| {
+        let s = format!("part sink material {material} {{\n  base = box(60, 60, h: 6)\n  fins = add box(1.6, 60, h: {high}) on base.top at [for i in 0..{fins}: {{x: -29 + i * 58 / ({fins} - 1), y: 0}}]\n}}\nambient 30 degC\nheat 15 W on sink.base.bottom\ncheck temperature(sink) <= 200 degC\n");
+        let m = evaluate(&s);
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &s));
+        let d = check(&m, "temperature(sink)").detail.clone();
+        (num_after(&d, "temperature is") - 30.0, num_after(&d, "still air and radiation take"), d)
+    };
+    // Eight fins 6.6 mm apart, 80 high: some 2 °C a watt, as sinks of this size are sold with.
+    let (rise, film, said) = sink(8, 80.0, "al6063");
+    assert!((24.0..38.0).contains(&rise) && (4.0..6.0).contains(&film), "{rise} {film}");
+    assert!(said.contains("between walls") && said.contains("bare metal"), "{said}");
+    // Twice as many leave the air no room: they take less than twice as much, and each much less.
+    let (many, thin, _) = sink(16, 80.0, "al6063");
+    assert!(many > 0.75 * rise && thin < 0.65 * film, "{many} {thin}");
+
+}
+
+#[test]
+fn a_display_in_its_window_leaves_only_the_slit_round_it() {
+    let src = |name: &str| format!("part case material PETG {{\n  body = box(80, 60, h: 40)\n  void = shell 2.5\n  low = cut slot(20, 4) on body.side(-x) at {{z: 8}} through wall\n  high = cut slot(20, 4) on body.side(+x) at {{z: 32}} through wall\n  window = cut box(12, 40, h: 14) at {{x: 0, y: -30, z: 13}}\n}}\npart {name} reference {{\n  b = box(11.6, 6, h: 13.6) at {{x: 0, y: -28, z: 13.2}}\n}}\npart board reference {{\n  pcb = box(50, 30, h: 2) at {{x: 0, y: 8, z: 10}}\n}}\nambient 25 degC\nheat 2 W in board\ncheck air_rise(case) <= 90 K\n");
+    let said = |name: &str| {
+        let m = evaluate(&src(name));
+        assert_eq!(m.errors(), 0, "{}", rendered(&m, &src(name)));
+        check(&m, "air_rise(case)").detail.clone()
+    };
+    let (shut, open) = (said("display"), said("grille"));
+    let window = |d: &str| d.split("opening ").find(|o| o.contains("case.window")).map_or(0.0, |o| o.split(' ').next().unwrap().parse::<f64>().unwrap());
+    // The slit round the display, 12 × 14 less 11.6 × 13.6, against all of the window.
+    close(window(&shut), 10.2, 0.4, "the slit");
+    close(window(&open), 168.0, 0.1, "the window");
 }
 
 #[test]

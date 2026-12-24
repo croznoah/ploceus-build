@@ -319,7 +319,11 @@ impl Comps {
     }
     pub fn get(&self, n: &str) -> Option<&Component> {
         self.reads.note(|| Dep::Comp(n.to_string()));
-        self.map.get(n).map(|c| &c.0)
+        self.map.get(n).map(|c| &c.0).or_else(|| crate::stdparts::shape(n))
+    }
+    /// One of Ploceus's own shapes, not one of the design's.
+    pub fn built_in(&self, n: &str) -> bool {
+        !self.map.contains_key(n) && crate::stdparts::shape(n).is_some()
     }
     pub fn contains_key(&self, n: &str) -> bool {
         self.get(n).is_some()

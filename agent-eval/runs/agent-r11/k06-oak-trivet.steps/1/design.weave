@@ -1,0 +1,31 @@
+design leaf_trivet "Round oak trivet, pierced leaves, routed with one 1/4 inch bit"
+
+param trivet_d = 200 in 200..220 "Outside diameter"
+param stock_t = 20 in 15..25 "Oak board thickness"
+param bit_d = 6.35 "1/4 inch straight or spiral bit"
+param corner_r = 3.5 in 3.3..3.8 "Inside corners: a little over the bit's radius"
+param rib = 5 in 4.5..6 "Width of the midribs"
+
+let q = trivet_d / 200      // the pattern grows with the disc, the midribs do not
+let h = rib / 2
+let bow = 5*q               // how far each midrib curves sideways
+let c = cos(30)             // small leaves sit 30 degrees round from the big ones
+
+part trivet material oak grain: x made: machined color "#c49a62" {
+  disc = cylinder(d: trivet_d, h: stock_t)
+  // six big leaves: two openings, one each side of a curved midrib
+  wide = cut polygon([19*q, h, r: corner_r], [57*q, h - bow, r: 90], [97*q, h, r: corner_r], [68*q, 19*q, r: 32], [42*q, 20*q, r: 20], h: stock_t) at {x: 0, y: 0, z: 0} repeat 6 around z
+  slim = cut polygon([19*q, -h, r: corner_r], [40*q, -20*q, r: 20], [66*q, -21*q, r: 32], [93*q, -h, r: corner_r], [57*q, -h - bow, r: 90], h: stock_t) at {x: 0, y: 0, z: 0} repeat 6 around z
+  // a small leaf between each two, near the rim
+  bud = cut polygon([57*q*c, 57*q/2, r: corner_r], [(73*c - 5)*q, (36.5 + 10*c)*q, r: 16], [96*q*c, 48*q, r: corner_r], [(73*c + 5)*q, (36.5 - 10*c)*q, r: 16], h: stock_t) at {x: 0, y: 0, z: 0} repeat 6 around z
+}
+
+// a 10 kg pot, with the trivet bridging a gap across the weak way of the grain
+fixed trivet.disc.bottom within y -100..-85
+fixed trivet.disc.bottom within y 85..100
+load 10 kg on trivet.disc.top
+check safety_factor(trivet, fine: true) >= 2
+check single_solid(trivet)
+check makeable(trivet)
+check min_wall(trivet) >= 4.4
+check corner_r > bit_d/2

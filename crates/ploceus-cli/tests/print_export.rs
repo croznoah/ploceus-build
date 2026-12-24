@@ -147,6 +147,9 @@ fn a_bent_part_is_exported_and_drawn_laid_flat() {
     assert_eq!(files, ["tray.dxf"], "{out}{err}");
     let dxf = std::fs::read_to_string(dir.join("flat/tray.dxf")).unwrap();
     assert!(dxf.contains("BEND_UP") && dxf.contains("CIRCLE") && dxf.trim_end().ends_with("EOF"), "{dxf}");
+    // With a picture of it in the same build too, and a part by the name its file gives it.
+    let (code, out, err) = run(&dir, "a.weave", &["--look", "l.png", "--dxf", "both"]);
+    assert!(code == 0 && dir.join("both/tray.dxf").exists() && dir.join("l.png").exists() && out.contains("tray.dxf"), "{out}{err}");
     // (It says what it wrote, through the helper that keeps builds warm too.)
     let drawn = Command::new(env!("CARGO_BIN_EXE_ploceus")).current_dir(&dir).args(["drawing", "a.weave", "a.svg", "--part", "tray"]).env("PLOCEUS_WARM_DIR", dir.join("run")).output().unwrap();
     let said = String::from_utf8_lossy(&drawn.stdout).into_owned() + &String::from_utf8_lossy(&drawn.stderr);

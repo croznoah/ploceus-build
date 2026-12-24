@@ -1,0 +1,62 @@
+design fox_mask "Light fox half mask for a 9 year old, tied on with an elastic band"
+
+param wall     = 1.6 in 1.4..2.4      // skin thickness
+param face_r   = 80 in 74..88         // inside radius round the face
+param pupils   = 56 in 50..62         // distance between the pupils
+param eye_z    = 48 in 46..52         // eye height above the lower edge (just under the nose)
+param raise    = 0.7 in 0.4..1        // raised areas to paint white
+param brow_t   = 1.4 in 1..2          // extra thickness of the brow
+param band_w   = 10 in 6..12          // widest flat elastic that fits
+
+let r_out  = face_r + wall
+let band_a = 61                       // band holes, degrees round from the nose
+let band_z = 64
+
+// Front is -y, up is +z. It prints standing as worn: the snout is open below.
+part mask material PETG print: -z color "#e8762c" {
+  core  = cylinder(d: 2*face_r, h: 156)
+
+  // the skin: x is measured round the face, so its edges are square, never sharp
+  skin  = add polygon(
+    [-31, 0], [31, 0], [45, 18, r: 3], [60, 0, r: 1], [74, 0, r: 3], [96, 32, r: 10], [97, 74, r: 12],
+    [87, 97, r: 12], [64, 152, r: 4], [24, 98, r: 8], [0, 94, r: 30],
+    [-24, 98, r: 8], [-64, 152, r: 4], [-87, 97, r: 12], [-97, 74, r: 12],
+    [-96, 32, r: 10], [-74, 0, r: 3], [-60, 0, r: 1], [-45, 18, r: 3],
+    h: wall) on core.side at {angle: -90, z: 0} wrap
+
+  // raised areas to paint: white cheeks and inner ears; thicker pads at the band holes
+  cheeks = add polygon([18, 6], [31, 6], [45, 23, r: 3], [61, 3.5, r: 1], [72, 3.5, r: 3], [91, 31, r: 6], [91, 47], spline([70, 34], [44, 31]), [18, 27], h: wall + raise) on core.side at {angle: -90, z: 0} wrap mirror x
+  ears   = add polygon([39, 104, r: 3], [78, 101, r: 3], [63, 138, r: 3], h: wall + raise) on core.side at {angle: -90, z: 0} wrap mirror x
+  pads   = add rect(18, band_w + 10, r: 4, h: wall + 1.2) on core.side at {angle: -90 + band_a, z: band_z}, {angle: -90 - band_a, z: band_z} wrap
+
+  // thicker brow: the skin bends most here when the band pulls
+  brow   = add polygon([0, 63], [32, 66, r: 6], [68, 74, r: 4], [58, 91, r: 6], [26, 92, r: 8], [0, 88], [-26, 92, r: 8], [-58, 91, r: 6], [-68, 74, r: 4], [-32, 66, r: 6], h: wall + brow_t) on core.side at {angle: -90, z: 0} wrap
+
+  snout = add loft(ellipse(60, 88), ellipse(54, 84), ellipse(28, 48), ellipse(10, 8), at: [0, 16, 40, 66]) at {x: 0, y: -(face_r - 2), z: 0}
+  nose  = add ellipsoid(23, 17, h: 20) at {x: 0, y: -(face_r + 40), z: 6.5}
+  foot  = cut box(60, 80, h: 20) at {x: 0, y: -(face_r + 30), z: -20}
+
+  inside = cut cylinder(d: 2*face_r, h: 160) at {x: 0, y: 0, z: 0}
+  hollow = cut loft(ellipse(60 - 2*wall, 88 - 2*wall), ellipse(54 - 2.3*wall, 84 - 2.5*wall), ellipse(28 - 2.4*wall, 48 - 2.6*wall), ellipse(10 - 2.4*wall, 8 - 2.6*wall), at: [-1, 16, 40, 66]) at {x: 0, y: -(face_r - 2), z: 0}
+
+  eyes  = cut spline([pupils/2 - 12.5, eye_z - 5], [pupils/2 - 1, eye_z - 11], [pupils/2 + 12, eye_z - 4], [pupils/2 + 20, eye_z + 12], [pupils/2 + 7, eye_z + 13], [pupils/2 - 6, eye_z + 6], h: 130) at {x: 0, y: 0, z: 0} along -y mirror x
+  lids  = fillet edges(inside.side, eyes) 0.5
+  band  = cut rect(4, band_w + 2, r: 1.9) on inside.side at {angle: -90 + band_a, z: band_z}, {angle: -90 - band_a, z: band_z} through
+}
+
+// a 9 year old's head, for fit only
+part child reference {
+  head = ellipsoid(143, 180, h: 205) at {x: 0, y: -(face_r - 2) + 90, z: 52}
+  tip  = add ellipsoid(28, 36, h: 34) at {x: 0, y: -(face_r - 2), z: 20}
+}
+
+check single_solid(mask)
+check min_wall(mask) >= 1.2
+check mass(mask) <= 60 g
+check gap(mask, child) >= 1
+check fits_bed(mask, bed: size(220, 220, 250))
+
+// strength: a stand-in half mask (snout left out) was solved with 10 N on each side of the band
+check looks("front: two tall pointed ears, slanted almond eyes, a snout narrowing up between them, zigzag cheek fur, raised brow and cheeks; side: snout sloping down to a round nose, ears upright; top: skin curved round the face", seen: "front: two tall pointed ears with raised inner triangles, slanted almond eyes, a snout tapering up between them to the brow, zigzag lower edge, raised brow and cheeks; side: snout sloping down to a round nose, ears upright; top: skin curved round the face")
+accept W0751 mask.eyes "the slanted lids are the look: a little support in the two eye openings, which snaps out; the raised edges are under 1.5 mm"
+accept W0754 mask "print with a brim"

@@ -1,0 +1,18 @@
+design clip "clip (from board_stack_housing)"
+use "../params.weave"
+
+part clip material PETG print: -y color "#e8823a" {
+  plate = box(x: 105, y: clip_t, z: 83) at {x: 0, y: clip_t/2, z: -41.5}
+  open  = cut box(x: 85, y: 20, z: 28) at {x: 0, y: 0, z: -41.6}      // leaves two legs
+  open2 = cut box(x: 85, y: 20, z: 20) at {x: 0, y: 0, z: 24}
+  hook  = add polygon([clip_t - 0.01, 24], [clip_t - 0.01, 17.5], [clip_t + 1.3, 17.5], [clip_t + 1.3, 16.5], [clip_t + 2.5, 15.3], [clip_t + 4.3, 15.3], [clip_t + 4.3, 22.5], [clip_t + 2.8, 24], h: 60) at {x: -30, y: 0, z: 0} along +x
+  latch = add box(x: 20, y: clip_t, z: 32) at {x: 0, y: clip_t/2, z: -49.8}
+  b1    = add box(x: 86, y: clip_t, z: 1.8) at {x: 0, y: clip_t/2, z: -23}
+  b2    = add box(x: 86, y: clip_t, z: 1.8) at {x: 0, y: clip_t/2, z: -35}
+  nose  = add polygon([clip_t - 0.01, -23], [clip_t - 0.01, -17.6], [clip_t + 1.3, -17.6], [clip_t + 1.3, -16.4], [clip_t + 1.9, -16.4], [clip_t + 4.6, -19.1], [clip_t + 4.6, -23], h: 20) at {x: -10, y: 0, z: 0} along +x
+  pry   = cut box(x: 8, y: 20, z: 2.5) at {x: 0, y: 0, z: -47}          // screwdriver, levers on the shell
+  screws = cut hole(M3 countersunk) on plate.side(+y) at lidp through
+  foot  = chamfer edges(plate.side(-y), [screws, plate]) 0.6
+}
+check single_solid(clip)
+check min_wall(clip) >= 1.6

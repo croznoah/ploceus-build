@@ -1,0 +1,75 @@
+design bento_box "Bento box 180 x 120 x 55 with a lid that snaps on both long sides and a removable divider"
+
+param length = 180 in 150..220       // outside, lid closed
+param width  = 120 in 100..160
+param height = 55 in 45..80
+param wall   = 2.4 in 2..3.2
+param lid_t  = 2.4 in 2..3.2
+param fit    = 0.3 in 0.2..0.5       // clearance per side, lid lip and latch
+param hook_w = 30 in 20..34
+param arm    = 18 in 16..22          // free length of the latch arms
+param catch  = 1.2 in 0.8..1.4       // how far the hooks reach
+param div_t  = 2 in 1.6..3
+param div_x  = 0 in -20..20          // divider position: -20, 0 or 20
+
+let rim    = height - lid_t                    // top of the box
+let hx     = 50                                // latches at x = -50 and 50
+let bay    = hook_w + 1.6                      // recess each latch lies in
+let arm_y  = width/2 - 0.3 - 1.6               // front of the arm, its back flush in the wall
+let land_y = arm_y - fit                       // recess face the hook rides over
+let deep_y = land_y - catch - 0.3              // relief under the catch
+let lip_h  = 3
+let catch_z = rim - arm + (catch - fit)/tan(50) + 0.15
+
+// inside outline: it steps in behind the latch recesses, so the wall is never cut through
+let ix = length/2 - wall
+let iy = width/2 - wall
+let jy = deep_y - 2
+let a  = bay/2 + 2
+let b  = a + iy - jy
+let tub = polygon(
+  [-ix, -iy, r: 11], [-hx - b, -iy, r: 2], [-hx - a, -jy, r: 2], [-hx + a, -jy, r: 2], [-hx + b, -iy, r: 2],
+  [hx - b, -iy, r: 2], [hx - a, -jy, r: 2], [hx + a, -jy, r: 2], [hx + b, -iy, r: 2], [ix, -iy, r: 11],
+  [ix, iy, r: 11], [hx + b, iy, r: 2], [hx + a, jy, r: 2], [hx - a, jy, r: 2], [hx - b, iy, r: 2],
+  [-hx + b, iy, r: 2], [-hx + a, jy, r: 2], [-hx - a, jy, r: 2], [-hx - b, iy, r: 2], [-ix, iy, r: 11])
+
+part box material PETG color "#3f6f5f" {
+  base   = rounded_box(length, width, h: rim, r: 13.4)
+  cavity = cut tub(h: rim) at {x: 0, y: 0, z: wall}
+  cove   = fillet cavity.floor.edges 2.5       // no sharp corner for food to stick in
+  bays   = cut polygon([land_y, rim + 1], [land_y, catch_z], [deep_y, catch_z - (land_y - deep_y)/tan(50)], [deep_y, 16], [width/2 + 1, 16 - (width/2 + 1 - deep_y)], [width/2 + 1, rim + 1], h: bay) at [{x: -hx - bay/2, y: 0, z: 0}, {x: hx - bay/2, y: 0, z: 0}] along +x mirror y
+  for i, sx in [-20, 0, 20] {
+    ribs[i] = add box(x: 2, y: 4.5, z: rim - lip_h - 1.5 - wall + 0.5) at [{x: sx - div_t/2 - 1.25, y: iy - 1.75, z: wall - 0.5}, {x: sx + div_t/2 + 1.25, y: iy - 1.75, z: wall - 0.5}] mirror y
+  }
+  foot   = chamfer base.bottom.edges 1.2
+}
+
+part lid material PETG color "#e9dfc8" print: flipped {
+  plate = rounded_box(length, width, h: lid_t, r: 13.4) at {x: 0, y: 0, z: rim}
+  lip   = add tub(grow: -fit, h: lip_h + 0.5) at {x: 0, y: 0, z: rim - lip_h}
+  hollow = cut tub(grow: -fit - 1.8, h: lip_h) at {x: 0, y: 0, z: rim - lip_h}
+  hooks = add snap_hook(w: hook_w, overlap: catch, l: arm, release: 50) on plate.bottom at [{x: -hx, y: arm_y}, {x: hx, y: arm_y}] toward -y mirror y
+  soft  = chamfer plate.top.edges 1
+}
+
+part divider material PETG color "#d9764a" print: -x {
+  let dy = iy - 0.4
+  let ny = iy - fit - 1.8 - 0.8                // steps down to pass under the lid's lip
+  panel = polygon([-dy + 3.5, wall], [dy - 3.5, wall], [dy, wall + 3.5], [dy, rim - lip_h - 0.5], [ny, rim - lip_h - 0.5], [ny, rim - 0.5], [-ny, rim - 0.5], [-ny, rim - lip_h - 0.5], [-dy, rim - lip_h - 0.5], [-dy, wall + 3.5], h: div_t) at {x: div_x - div_t/2, y: 0, z: 0} along +x
+}
+
+assembly {
+  lid slide +z range [0, 70] "press down to snap, lift to open"
+}
+
+fixed box.base.bottom
+load 50 N on lid.plate.top                     // another box or a bag pressing on it
+check assembly_safety(lid) >= 2
+
+check single_solid(box, lid, divider)
+check min_wall(box, lid, divider) >= 1.5
+check latched(lid.hooks, box)
+check snap_strain(lid.hooks) <= 0.015
+check gap(divider, lid) >= 0.3
+check volume(box.cavity) >= 800 ml
+check fits_bed(box, lid, divider, bed: size(220, 220, 250))

@@ -320,7 +320,7 @@ fn vec(p: [f64; 3]) -> Vec3 {
 pub struct Vibration {
     pub result: Arc<ModalResult>,
     /// The weights that sit on it and move with it: where, and kg.
-    pub carried: Vec<(String, f64)>,
+    pub carried: Vec<(String, f64, f64)>,
     /// The longer run that was asked for did not finish: this is the quick one's answer.
     pub quick: bool,
     /// What its material swallows ([`damping`]).
@@ -347,7 +347,7 @@ pub(crate) fn ring(shop: &Shop, part: &str, case: &str, at: Option<f64>, fine: b
 /// How a part rings, kept for all that asks: on a plain mesh, that being a matter of all of it.
 struct Rung {
     mat: SimMat,
-    carried: Vec<(String, f64)>,
+    carried: Vec<(String, f64, f64)>,
     plain: Setting,
     rung: Arc<shaking::Rung>,
     modes: Arc<ModalResult>,
@@ -403,17 +403,27 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, fine: bool, what: For) ->
     Ok(Rung { mat, carried, plain: s, rung: r.0, modes: r.1 })
 }
 
-/// The weights that sit on a part and go with it: as the solver has them, and as said.
-fn riding(case: &LoadCase, part: &str, s: &Setting, k: &mut Key) -> (Vec<Carried>, Vec<(String, f64)>) {
+/// The weights that sit on a part and go with it: as the solver has them, and as said (where, kg,
+/// and how far off it its middle is, mm).
+fn riding(case: &LoadCase, part: &str, s: &Setting, k: &mut Key) -> (Vec<Carried>, Vec<(String, f64, f64)>) {
     let mut out = (Vec::new(), Vec::new());
     for l in case.loads.iter().filter(|l| l.part == part && rides(l)) {
         let kg = l.magnitude / (ploceus_lang::units::G_MM / 1000.0);
         k.num(kg);
         k.point(l.point);
-        out.0.push(Carried { on: match &l.faces { Some(f) if l.spread => CarriedOn::Triangles(s.tris_of(f)), _ => CarriedOn::Point(p3(l.point), 3.0) }, kg });
-        out.1.push((l.what.clone(), kg));
+        k.point(l.high);
+        out.0.push(Carried { high: p3(l.high), on: match &l.faces { Some(f) if l.spread => CarriedOn::Triangles(s.tris_of(f)), _ => CarriedOn::Point(p3(l.point), 3.0) }, kg });
+        out.1.push((l.what.clone(), kg, l.high.length()));
     }
     out
+}
+
+/// `200 g at `strip.s.top``, for each weight a part carries.
+pub(crate) fn on_it(carried: &[(String, f64, f64)]) -> String {
+    let g = |x: f64| ploceus_lang::units::trim(format!("{x:.3e}").parse().unwrap_or(x));
+    let each: Vec<String> = carried.iter().map(|(what, kg, high)| format!("{} g at `{what}`{}", g(1000.0 * kg), if *high > 0.0 { format!(", its middle {} mm off it", g(*high)) } else { String::new() })).collect();
+    let flat = carried.iter().any(|c| c.2 == 0.0);
+    format!("{} on it{}", each.join(" and "), if flat { " (lying flat: one whose middle stands off swings slower, `… height 35 mm` after the face)" } else { "" })
 }
 
 fn rides(l: &crate::loads::Load) -> bool {
@@ -510,7 +520,7 @@ pub struct Shaken {
     pub damping: f64,
     /// What moves, kg, and the weights in that.
     pub mass: f64,
-    pub carried: Vec<(String, f64)>,
+    pub carried: Vec<(String, f64, f64)>,
     pub material: String,
     pub skipped: Vec<String>,
     /// Time ran out before all the ways it rings that were looked for were found.
@@ -660,6 +670,7 @@ fn times(l: Load, by: f64) -> Load {
         Load::Force { name, triangles, force } => Load::Force { name, triangles, force: of(force) },
         Load::Pressure { name, triangles, pressure } => Load::Pressure { name, triangles, pressure: pressure * by },
         Load::Point { name, point, force, radius } => Load::Point { name, point, force: of(force), radius },
+        Load::Torque { name, triangles, torque } => Load::Torque { name, triangles, torque: of(torque) },
         l => l,
     }
 }
@@ -952,12 +963,34 @@ pub fn together(model: &Model, part: &str, case: &str, glued: &Glued, tight: Opt
 }
 
 pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool) -> Res<Together> {
-    static KEPT: Kept<Res<Arc<AssemblyResult>>> = Kept::new(12);
+    match hold_with(shop, part, case, glued, tight, fine, false) {
+        // (Tubes and sheet metal take hundreds of thousands of elements as fine as their walls.)
+        Err(No { big: true, why }) => hold_with(shop, part, case, glued, tight, fine, true).map_err(|n| if n.big { why } else { n.why }),
+        r => r.map_err(|n| n.why),
+    }
+}
+
+/// Why parts were not solved together, and that it was for being too many small pieces.
+#[derive(Clone)]
+struct No {
+    why: String,
+    big: bool,
+}
+impl From<String> for No {
+    fn from(why: String) -> No {
+        No { why, big: false }
+    }
+}
+
+/// `coarse`: with elements several times as wide as a wall is thick, for a frame of tubes, which
+/// would take hundreds of thousands otherwise.
+fn hold_with(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool, coarse: bool) -> Result<Together, No> {
+    static KEPT: Kept<Result<Arc<AssemblyResult>, No>> = Kept::new(12);
     const NEAR: f64 = 0.5;
     shop.part(part)?;
     let case = shop.case(case)?;
     if let Some(why) = &case.refused {
-        return Err(why.clone());
+        return Err(why.clone().into());
     }
     let mut notes = Vec::new();
     let named_here = |p: &PartModel| case.supports.iter().any(|s| s.part == p.name) || case.loads.iter().any(|l| l.part == p.name);
@@ -1022,10 +1055,10 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
     }
     members.sort_unstable();
     if members.len() < 2 {
-        return Err(format!("`{part}` touches no other part and is screwed to none, so there is nothing to hold together: `stress({part})` is its own strength"));
+        return Err(No::from(format!("`{part}` touches no other part and is screwed to none, so there is nothing to hold together: `stress({part})` is its own strength")));
     }
     if members.len() > 12 {
-        return Err(format!("{} parts touch each other here, more than are solved at once (12)", members.len()));
+        return Err(No::from(format!("{} parts touch each other here, more than are solved at once (12)", members.len())));
     }
     let time = budget(fine, 14.0);
     let tets = (if fine { 24_000 } else { 7_000 } / members.len()).clamp(700, 6_000);
@@ -1034,14 +1067,16 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
     let mut key = Key::new(24);
     for &i in &members {
         let p = &shop.parts[i];
-        let (mat, mut s) = shop.setting(&p.name, case, tets, fine, time)?;
+        let (mat, mut s) = shop.set(&p.name, case, tets, fine, coarse, time)?;
         if p.reference && p.material.is_none() {
             notes.push(format!("`{}` is taken to be of {}", p.name, mat.name));
         }
         if p.fixed && s.problem.supports.is_empty() {
             s.problem.supports.push(Support::fixed("fixed", (0..s.problem.triangles.len() as u32).collect()));
         }
-        if !fine {
+        if coarse {
+            s.problem.options.walls = 4.0;
+        } else if !fine {
             // (Quadratic elements up to twice as long as a wall is thick bend as well.)
             s.problem.options.walls = 2.0;
         }
@@ -1053,7 +1088,7 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
         mats.push(mat);
     }
     if problems.iter().all(|p| p.supports.is_empty()) {
-        return Err(format!("nothing holds any of {} in case {}: add the faces one is held by, `fixed <part>.<feature>.<face>`", members.iter().map(|&i| format!("`{}`", shop.parts[i].name)).collect::<Vec<_>>().join(", "), case.name));
+        return Err(No::from(format!("nothing holds any of {} in case {}: add the faces one is held by, `fixed <part>.<feature>.<face>`", members.iter().map(|&i| format!("`{}`", shop.parts[i].name)).collect::<Vec<_>>().join(", "), case.name)));
     }
     let place = |i: usize| members.iter().position(|&m| m == i).expect("a member");
     let mut joints = Vec::new();
@@ -1069,19 +1104,22 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
     if let Glued::These(v) = glued
         && let Some(p) = v.iter().find(|p| !joints.iter().any(|j| j.glued && [j.parts.0, j.parts.1].iter().any(|&k| shop.parts[members[k]].name == **p)))
     {
-        return Err(format!("`glued:` names `{p}`, which touches none of the others it names here: glue parts that lie against each other"));
+        return Err(No::from(format!("`glued:` names `{p}`, which touches none of the others it names here: glue parts that lie against each other")));
     }
     key.text(&format!("{joints:?}"));
     screws.retain(|s| members.contains(&s.from) && members.contains(&s.into));
     let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), ..s.bolt.clone() }).collect();
-    key.text(&format!("{bolts:?} {fine}"));
+    key.text(&format!("{bolts:?} {fine} {coarse}"));
     crate::kept::told(&key)?;
     let r = KEPT.get_or_failed(
         key,
-        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: time, ..Default::default() }).map(Arc::new).map_err(|e| said("How the parts round", part, e, fine)),
+        || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: time, max_tets: if fine || coarse { 120_000 } else { 36_000 }, ..Default::default() }).map(Arc::new).map_err(|e| No { big: matches!(e, FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { .. })), why: said("How the parts round", part, e, fine) }),
         |r| r.is_ok(),
     );
     let result = (*r).clone()?;
+    if coarse {
+        notes.push("its walls are thin for its size, so its elements are up to 4 times as wide as a wall is thick: what goes through a joint is good to about 2%, the stress in the parts to about 10%".into());
+    }
     let strength = result.bodies.iter().zip(&mats).map(|(r, m)| strength(r, m)).collect();
     Ok(Together { parts: members, result, strength, screws: screws.into_iter().map(|s| (s.from, s.into, s.size, s.bolt.preload)).collect(), notes })
 }

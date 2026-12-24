@@ -20,6 +20,23 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("std/parts.weave", include_str!("../std/parts.weave")),
 ];
 
+/// Shapes that go with a way of making (`folded_tray`), used by their names alone.
+const SHAPES: &str = include_str!("../std/making.weave");
+
+fn shapes() -> &'static [ploceus_lang::ast::Component] {
+    static ALL: OnceLock<Vec<ploceus_lang::ast::Component>> = OnceLock::new();
+    ALL.get_or_init(|| ploceus_lang::check(SHAPES).0.items.into_iter().filter_map(|i| if let Item::Component(c) = i { Some(c) } else { None }).collect())
+}
+
+/// The component behind one of those names.
+pub(crate) fn shape(name: &str) -> Option<&'static ploceus_lang::ast::Component> {
+    shapes().iter().find(|c| c.name.name == name)
+}
+
+pub(crate) fn shape_names() -> impl Iterator<Item = &'static str> {
+    shapes().iter().map(|c| c.name.name.as_str())
+}
+
 struct Library {
     files: Vec<File>,
     /// Problems reading the library itself (a test keeps this empty).
@@ -36,6 +53,7 @@ fn library() -> &'static Library {
             diags.extend(ds.iter().map(|d| d.render(src, name)));
             files.push(file);
         }
+        diags.extend(ploceus_lang::check(SHAPES).1.iter().map(|d| d.render(SHAPES, "std/making.weave")));
         Library { files, diags }
     })
 }

@@ -1,0 +1,126 @@
+bearing_block: Milled bearing block for a 608, held by two M5 screws from below
+built in 1196 ms, 2 parts, 1 error, 0 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0532 block.lead (each with its fix under `problems` at the end)
+
+part block (al6082, machined): 50 x 16 x 40 mm (x -25..25, y -8..8, z 0..40), 26,354.9 mm³, 29 faces, 1 hole or loop through
+  body         box 50x16x40                                         +32,000 mm³  [x -25..25, y -8..8, z 0..40]
+  seat         hole d22 on body.side(-y) at …                      −2,660.9 mm³  [x -11..11, y -8..-1, z 9..31]
+  relief_bore  hole d19 on body.side(-y) at … through              −2,551.8 mm³  [x -9.5..9.5, y -1..8, z 10.5..29.5]
+  taps         hole d4.2 (M5 tap) on body.bottom x2                  −360.2 mm³  [x -19.1..19.1, y -2.1..2.1, z 0..13]
+  corner       chamfer 0.5 on 16 edges (12 along `body`, 1 along `seat`, 1 along `relief_bore`, 2 along `taps`)       −72.2 mm³
+  lead         chamfer                                           FAILED (see problems)
+
+part plate (reference): 90 x 50 x 6 mm (x -45..45, y -25..25, z -6..0), 26,714.9 mm³, 8 faces, 2 holes or loops through
+  sheet  box 90x50x6 at …                                     +27,000 mm³  [x -45..45, y -25..25, z -6..0]
+  holes  hole d5.5 (M5 clearance) on sheet.bottom through x2      −285.1 mm³  [x -19.75..19.75, y -2.75..2.75, z -6..0]
+
+checks
+  pass  safety_factor(block) >= 2  (safety_factor(block) is 72.1 (against Aluminium 6082-T6 yield 250 MPa in the peak's direction; peak 3.47 MPa at (15.6, -0.6, 14.3)) in case main [FEA: 52,339 quadratic tets, 1162 ms; fine FEA: the quick one could not answer])  [C0303]
+  pass  makeable(block)  (`block` can be machined: held 3 ways up, cut from -y, +y, -z)  [C0109]
+  pass  single_solid(block)  [C0101]
+  pass  min_wall(block) >= 3  (min_wall(block) is 5.9 mm, between `body.side(-y)` and `taps.bore[1]` near (-17.1, -5, 4.7))  [C0201]
+note[N0201] hardware: 1x 608 bearing at `block.seat`: in a d22 hole, level with the face
+note[N0201] hardware: 2x M5x16 socket head screw at `plate.holes`: 16 mm long from under the head; thread 9.6 mm into `block`
+note[N0202] bill of materials: make block (71.4 g Aluminium 6082-T6, 26.4 cm³); buy 608 bearing, 2x M5x16 socket head screw (from below, through the plate); not made here (reference) plate
+note[N0110] gaps between parts: `block` touches `plate` over x -24.5..24.5, y -7.5..7.5, z 0
+note[N0600] structural: `block` case main, FEA: 52,339 quadratic tets, 1162 ms: deflection 0.00157 mm at (0, -7.5, 40) toward +y tilted 36.1° toward +z; stress 3.47 MPa at (15.6, -0.6, 14.3); safety factor 72.1 against Aluminium 6082-T6 yield 250 MPa in the peak's direction; note: stopped refining at 52339 tets (the next mesh, ~239798 tets, would pass the run's allowance of 40000 tets over all its meshes); peak … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 500 N toward +z
+    force 500 N over block.seat (545.9 mm², 2 faces) toward +z on `block`
+    fixed block.taps on `block` (357.6 mm², 4 faces, facing -z)
+
+precision (on the drawing)
+  block.body.bottom: datum A
+  block.seat: datum B
+  block.body.side(-y): datum C
+  block.seat: Ø22 N7 (-0.007/-0.028): 21.972 to 21.993 mm
+  block.seat: parallelism 0.03 to A
+  block.seat: position 0.05 to A
+  block.taps: position 0.2 to A, B, C
+  block.seat: Ra 0.8
+  block.body.bottom: Ra 1.6
+  block: Ra 3.2
+  block: ISO 2768-1 class m
+
+problems
+error[E0532] block.lead: `edges(body.side(-y), seat)` matches no sharp edges of the part
+  --> design.weave:20:20
+   |  lead   = chamfer edges(body.side(-y), seat) 0.3
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+end: 1 error, 0 warnings; 4 checks pass; first error[E0532] block.lead; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above
+bearing_block: Milled bearing block for a 608, held by two M5 screws from below
+built in 83 ms, 2 parts, 1 error, 0 warnings; 4 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0532] block.lead: `edges(body.side(-y), seat)` matches no sharp edges of the part
+  --> design.weave:20:20
+   |  lead   = chamfer edges(body.side(-y), seat) 0.3
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+wrote a.png (4 views, drawn on the CPU in 96 ms)
+wrote b.png (4 views, drawn on the CPU in 113 ms)
+wrote c.png (4 views, drawn on the CPU in 120 ms)
+bearing_block: Milled bearing block for a 608, held by two M5 screws from below
+built in 62 ms, 2 parts, 1 error, 0 warnings; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0532 block.lead (each with its fix under `problems` at the end)
+
+part block (al6082, machined): 50 x 16 x 40 mm (x -25..25, y -8..8, z 0..40), 26,354.9 mm³, 29 faces, 1 hole or loop through
+  body         box 50x16x40                                         +32,000 mm³  [x -25..25, y -8..8, z 0..40]
+  seat         hole d22 on body.side(-y) at …                      −2,660.9 mm³  [x -11..11, y -8..-1, z 9..31]
+  relief_bore  hole d19 on body.side(-y) at … through              −2,551.8 mm³  [x -9.5..9.5, y -1..8, z 10.5..29.5]
+  taps         hole d4.2 (M5 tap) on body.bottom x2                  −360.2 mm³  [x -19.1..19.1, y -2.1..2.1, z 0..13]
+  corner       chamfer 0.5 on 16 edges (12 along `body`, 1 along `seat`, 1 along `relief_bore`, 2 along `taps`)       −72.2 mm³
+  lead         chamfer                                           FAILED (see problems)
+
+part plate (reference): 90 x 50 x 6 mm (x -45..45, y -25..25, z -6..0), 26,714.9 mm³, 8 faces, 2 holes or loops through
+  sheet  box 90x50x6 at …                                     +27,000 mm³  [x -45..45, y -25..25, z -6..0]
+  holes  hole d5.5 (M5 clearance) on sheet.bottom through x2      −285.1 mm³  [x -19.75..19.75, y -2.75..2.75, z -6..0]
+
+checks
+  skip  safety_factor(block) >= 2  (it is not a clean beam, plate or pressure vessel (`block.taps` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need more than 15,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check (meshing failed: mesh would need about 25471 tetrahedra (cap 15000; elements of 6.083 mm would fit)); hand formulas only say it is at most 361 (the section through (0, 0.7, 27.3) (16.9 x 50 mm, 623 mm²) carries all the load past it to the supports: 0.692 MPa at (24.5, -8, 24.5) by beam bending, so its peak stress is at least that (safety factor at most 361)), so its strength is not proven)  [C0303]
+  pass  makeable(block)  (`block` can be machined: held 3 ways up, cut from -y, +y, -z)  [C0109]
+  pass  single_solid(block)  [C0101]
+  pass  min_wall(block) >= 3  (min_wall(block) is 5.9 mm, between `body.side(-y)` and `taps.bore[1]` near (-17.1, -5, 4.7))  [C0201]
+note[N0201] hardware: 1x 608 bearing at `block.seat`: in a d22 hole, level with the face
+note[N0201] hardware: 2x M5x16 socket head screw at `plate.holes`: 16 mm long from under the head; thread 9.6 mm into `block`
+note[N0202] bill of materials: make block (71.4 g Aluminium 6082-T6, 26.4 cm³); buy 608 bearing, 2x M5x16 socket head screw (from below, through the plate); not made here (reference) plate
+note[N0110] gaps between parts: `block` touches `plate` over x -24.5..24.5, y -7.5..7.5, z 0
+note[N0600] structural: `block` case main: not a clean beam, plate or pressure vessel (`block.taps` faces several ways: a beam needs a flat end), so no fast answer but a bound: the section through (0, 0.7, 27.3) (16.9 x 50 mm, 623 mm²) carries all the load past it to the supports: 0.692 MPa at (24.5, -8, 24.5) by beam bending, so its peak stress is at least that (safety factor at most 361); FEA runs when a check reads it (`check stress(block) <= block.material.yield / 2`); Aluminium 6082-T6 machined, as strong every way
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); standing water and tipping over, as modelled; whether the parts that are not printed can be made the way they say (tool reach, inside corners, bends, draft, walls). Not checked: strength beyond the load cases written, tool paths, cost and the shop's own limits, whether it does its job (write measurable needs as `check` lines; render it and look)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 500 N toward +z
+    force 500 N over block.seat (545.9 mm², 2 faces) toward +z on `block`
+    fixed block.taps on `block` (357.6 mm², 4 faces, facing -z)
+
+precision (on the drawing)
+  block.body.bottom: datum A
+  block.seat: datum B
+  block.body.side(-y): datum C
+  block.seat: Ø22 N7 (-0.007/-0.028): 21.972 to 21.993 mm
+  block.seat: parallelism 0.03 to A
+  block.seat: position 0.05 to A
+  block.taps: position 0.2 to A, B, C
+  block.seat: Ra 0.8
+  block.body.bottom: Ra 1.6
+  block: Ra 3.2
+  block: ISO 2768-1 class m
+
+problems
+error[E0532] block.lead: `edges(body.side(-y), seat)` matches no sharp edges of the part
+  --> design.weave:20:20
+   |  lead   = chamfer edges(body.side(-y), seat) 0.3
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+end: 1 error, 0 warnings; 3 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0532] block.lead; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above
+wrote d.svg (part block, A4 1:1, 71.4 g Aluminium 6082-T6)
+wrote d.png
+a.png
+b.png
+c.png
+d.png
+d.svg
+design.weave

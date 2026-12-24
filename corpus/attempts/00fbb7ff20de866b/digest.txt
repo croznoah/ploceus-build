@@ -1,0 +1,61 @@
+rook: Chess rook, 60 mm high, with a spiral staircase visible through its windows
+built in 815 ms, 1 part, 2 errors, 1 warning; 1 of 3 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 rook.tread12, E0598 rook.tread20, W0530 rook (each with its fix under `problems` at the end)
+
+part rook (PLA): 34 x 34 x 60 mm (x -17..17, y -17..17, z 0..60), 18,525.3 mm³, 175 faces, keeps 1.8 ml of water standing after a rinse (8 mm deep), 12 holes or loops through
+  tread12  polygon 3 points h3                               FAILED (see problems)
+  tread18  polygon 3 points h3                               FAILED (see problems)
+  tread21  polygon 3 points h3                               FAILED (see problems)
+  tread22  polygon 3 points h3                               FAILED (see problems)
+  tread23  polygon 3 points h3                               FAILED (see problems)
+  (26 more features built; --detail rook lists them)
+
+checks
+  pass  single_solid(rook)  [C0101]
+  pass  height(rook) == 60  (height(rook) is 60 mm)  [C0206]
+  FAIL  min_wall(rook) >= 1.6  (min_wall(rook) is 0.402 mm, between `well.side` and `tread19.side(2)` near (-7, -6.8, 42.3))  [C0201]
+note[N0101] hollows open to the top with nothing modelled in them: `rook.well` 19 x 19 x 56 mm, `rook.crown` 25.2 x 25.2 x 8 mm, `rook.gaps` 4.6 x 2.9 x 5 to … [more: --detail N0101]
+note[N0610] print: `rook` (393.2 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `rook` lies on its -z side as modelled: 34 x 34 x 60 mm, 841.7 mm² on the bed; needs support under 17 faces (393.2 mm²): `tread19.bottom` a … [more: --detail N0604]
+note[N0602] material: `rook` PLA 23 g solid, about 23 g printed, 7.7 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0702] water: `rook` fills with up to 1.82 ml in 1 basin(s), 1.82 ml stays after draining: basin 1 on `rook.well.floor`: 1.82 ml, 8 mm deep, lowest at … [more: --detail N0702]
+
+problems
+error[E0520] rook.tread12: the result would have zero thickness along an edge near (2.500, -0.044, 29.000)
+  --> design.weave:26:19
+   |  for i in 0..23: tread[i] = add polygon([0, 0], [sr*cos(i*30 - 1), sr*sin(i*30 - 1)], [sr*cos(i*30 + 31), sr*sin(i*30 + 31)], h: rise + 1) at {x: 0, y: 0, z: floor_z + i*rise - 1}
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+   = kernel: union, zero-thickness (zero-thickness): newel.side (cylinder); the solids touch along an edge; at (2.5, -0.044, 29)
+error[E0598] rook.tread20: `rook` is not a valid solid after `tread20` (faces pass through each other): faces well.side and tread20.top pass through each other near (-4.13, -8.54, 46) (by 0.76 mm) (and 2 more like it)
+  --> design.weave:26:19
+   |  for i in 0..23: tread[i] = add polygon([0, 0], [sr*cos(i*30 - 1), sr*sin(i*30 - 1)], [sr*cos(i*30 + 31), sr*sin(i*30 + 31)], h: rise + 1) at {x: 0, y: 0, z: floor_z + i*rise - 1}
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `tread20` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0530] `rook` has a wall 0.4 mm thick between `well.side` and `tread19.side(2)` near (-7, -6.8, 42.3) (24 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:18:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+   = may only come from `rook.tread12` failing: fix that first, then look at this again
+summarised: the full digest is 8372 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 1 of 3 checks FAILED; first error[E0520] rook.tread12; fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart; all of them, with fixes, under `problems` above
+rook: Chess rook, 60 mm high, with a spiral staircase visible through its windows
+built in 718 ms, 1 part, 2 errors, 1 warning; 1 of 3 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(rook) >= 1.6  (min_wall(rook) is 0.402 mm, between `well.side` and `tread19.side(2)` near (-7, -6.8, 42.3))  [C0201]
+error[E0520] rook.tread12: the result would have zero thickness along an edge near (2.500, -0.044, 29.000)
+  --> design.weave:26:19
+   |  for i in 0..23: tread[i] = add polygon([0, 0], [sr*cos(i*30 - 1), sr*sin(i*30 - 1)], [sr*cos(i*30 + 31), sr*sin(i*30 + 31)], h: rise + 1) at {x: 0, y: 0, z: floor_z + i*rise - 1}
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+   = kernel: union, zero-thickness (zero-thickness): newel.side (cylinder); the solids touch along an edge; at (2.5, -0.044, 29)
+error[E0598] rook.tread20: `rook` is not a valid solid after `tread20` (faces pass through each other): faces well.side and tread20.top pass through each other near (-4.13, -8.54, 46) (by 0.76 mm) (and 2 more like it)
+  --> design.weave:26:19
+   |  for i in 0..23: tread[i] = add polygon([0, 0], [sr*cos(i*30 - 1), sr*sin(i*30 - 1)], [sr*cos(i*30 + 31), sr*sin(i*30 + 31)], h: rise + 1) at {x: 0, y: 0, z: floor_z + i*rise - 1}
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `tread20` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0530] `rook` has a wall 0.4 mm thick between `well.side` and `tread19.side(2)` near (-7, -6.8, 42.3) (24 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+Form (advisory) rook: 18.5 cm³ solid, 26.7% of axis-aligned box, volume centroid 42% up, largest planar face 845 mm². Approx. silhouette fill front/right/top 78/78/78%. Outline (the silhouette's shape): front fills 81% of its hull, 0.56 wide per tall, 3 notches (left 8% of the hull, 16% deep; right 8% of the hull, 16% deep; top 1% of the hull, 8% deep), 3 holes; right fills 81% of its hull, 0.56 wide per tall, 2 notches (left 8% of the hull, 16% deep; right 8% of the hull, 16% deep), 3 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (2 views, drawn on the CPU in 154 ms)
+wrote b.png (1 view, drawn on the CPU in 245 ms)
+wrote c.png (1 view, drawn on the CPU in 254 ms)

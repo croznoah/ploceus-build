@@ -1,0 +1,52 @@
+total 0
+drwxr-xr-x. 1 user user  0 Dec 24 03:54 .
+drwx------. 1 user user 98 Dec 24 03:55 ..
+cat: '*.weave': No such file or directory
+  TPU                TPU                                8.0 MPa  0.026 GPa  1.21   60 C
+  pa12               Nylon PA12                          40 MPa    1.6 GPa  1.01   60 C
+  pa6                Nylon PA6                           50 MPa    2.0 GPa  1.14   60 C
+  placf              PLA-CF                              52 MPa    6.5 GPa  1.29   55 C
+sink_plug: Soft tapered plug for a 45 mm sink drain, with a pull loop
+built in 81 ms, 2 parts, 1 error, 0 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 plug.body.side(+x) (each with its fix under `problems` at the end)
+
+part drain (reference): 90 x 90 x 16 mm (x -45..45, y -45..45, z 0..16), 76,340.7 mm³, 4 faces, 1 hole or loop through
+  sink  cylinder d90 h16 at …                  +101,787 mm³  [x -45..45, y -45..45, z 0..16]
+  bore  hole d45 on sink.top at … through     −25,446.9 mm³  [x -22.5..22.5, y -22.5..22.5, z 0..16]
+
+part plug (TPU): 56 x 56 x 52.397 mm (x -28..28, y -28..28, z 0..52.397), 34,928.1 mm³, 8 faces, 1 hole or loop through
+  body  revolve polygon 8 points                           +31,553.5 mm³  [x -28..28, y -28..28, z 0..19]
+  loop  sweep ellipse 10x6 along path of 5 points at …      +3,374.5 mm³  [x -20..20, y -3..3, z 19..52.4]
+
+checks
+  pass  single_solid(plug)  [C0101]
+  pass  min_wall(plug) >= 2.5  (min_wall(plug) is 3 mm, between `body.side(4)` and `body.top` near (-24.1, -3.9, 17.5))  [C0201]
+  skip  safety_factor(plug) >= 2  (nothing holds `plug` where it is loaded: add the faces it is held by, `fixed plug.<feature>.<face>`)  [C0303]
+note[N0202] bill of materials: make plug (42.3 g TPU, 34.9 cm³); not made here (reference) drain
+note[N0610] print: `plug` (781.7 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `plug` lies on its -z side as modelled: 56 x 56 x 52.4 mm, 1190.5 mm² on the bed; needs support under 2 faces (781.7 mm²): `body.side(4)` a flat underside sticking out 4.8 mm over nothing (held at one end only, so it is no bridge), 763.9 mm² at [x -28..28, y -28..28, z 16]; `loop.side` overhangs at 82 deg from upright (50 prints), 17.8 mm² at [x -2.9..2.9, y -1.6..1.6, z 41.3..43.1]
+note[N0602] material: `plug` TPU 42.3 g solid, about 42.3 g printed, 14.52 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0593] `plug` is soft and gives way: parts `drain` and `plug` overlap: 259.083 mm³ of both, within x -23.25..23.25, y -23.25..23.25, z 11.167..16
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 30 N toward +z
+    force 30 N over plug.loop (1,827.8 mm², 1 face) toward +z on `plug`
+
+problems
+error[E0641] `plug.body.side(+x)`: `plug.body` has no face `side(+x)`
+  --> design.weave:27:7
+   |  fixed plug.body.side(+x)
+   |        ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `plug.body.side(2)` (tried: it builds)?
+end: 1 error, 0 warnings; 2 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] plug.body.side(+x); fix: did you mean `plug.body.side(2)` (tried: it builds)?; all of them, with fixes, under `problems` above
+sink_plug: Soft tapered plug for a 45 mm sink drain, with a pull loop
+built in 89 ms, 2 parts, 1 error, 0 warnings; 2 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `plug.body.side(+x)`: `plug.body` has no face `side(+x)`
+  --> design.weave:27:7
+   |  fixed plug.body.side(+x)
+   |        ^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `plug.body.side(2)` (tried: it builds)?
+wrote a.png (4 views, drawn on the CPU in 37 ms)
+wrote b.png (4 views, drawn on the CPU in 57 ms)

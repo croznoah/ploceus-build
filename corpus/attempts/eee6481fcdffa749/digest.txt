@@ -1,0 +1,44 @@
+ploceus: fine FEA of `bracket` in case spread gave no result (7.5 s)
+ploceus: fine FEA of `bracket` in case spread took 13.1 s (15,536 tetrahedra)
+shelf_bracket: One-piece folded steel shelf bracket, 120 x 150 x 30 mm
+built in 13269 ms, 1 part, 1 error, 0 warnings; 1 of 5 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 bracket.tip_round (each with its fix under `problems` at the end)
+
+part bracket (s235, sheet): 30 x 150 x 120 mm (x 0..30, y -150..0, z 0..120), 35,922.3 mm³, 23 faces, 4 holes or loops through
+  web          polygon 7 points h2 at … along +x         +20,387.7 mm³  [x 0..2, y -150..-4, z 0..116]
+  shelf        stroke 3 points w2 h143 at … along -y      +8,783.7 mm³  [x 0..30, y -150..-7, z 116..120]
+  wall         stroke 3 points w2 h113 at …                 +6,941 mm³  [x 0..30, y -4..0, z 0..113]
+  shelf_holes  hole d5.5 along -z x2                           −95 mm³  [x 14.25..19.75, y -127.75..-32.25, z 118..120]
+  wall_holes   hole d5.5 along -y x2                           −95 mm³  [x 14.25..19.75, y -2..0, z 17.25..97.75]
+  tip_round    fillet                                   FAILED (see problems)
+
+checks
+  pass  single_solid(bracket)  [C0101]
+  FAIL  makeable(bracket)  (`bracket`, bent from sheet: 2 bends tighter than Steel S235 takes: 2 mm inside, where 2 mm sheet needs 3 mm or it cracks)  [C0109]
+  skip  safety_factor(bracket) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: the time a build has for longer runs went on the other cases and parts before case tip of `bracket`: build again and it goes on from there (what is solved is kept), or put `fine: true` on this check; hand formulas only say it is at most 6.52 (the section through (1, -78.5, 115.8) (2 x 143 mm, 286 mm²) carries all the load past it to the supports: 17.7 MPa at (2, -150, 115.8) by beam bending, so its peak stress is at least that (safety factor at most 13.3); the 2 mm wall pushed at (17, -140, 120) bends there to about 36 MPa, as a plate), so its strength is not proven)  [C0303]
+  skip  deflection(bracket) <= 1 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: the time a build has for longer runs went on the other cases and parts before case tip of `bracket`: build again and it goes on from there (what is solved is kept), or put `fine: true` on this check)  [C0301]
+  pass  flat_length(bracket) <= 300 mm  (flat_length(bracket) is 176.304 mm)  [C0220]
+note[N0600] structural: `bracket` case spread, FEA: 15,536 quadratic tets, 5627 ms: deflection 0.598 mm at (30, -150, 120) toward (0.892, 0.119, -0.437); stress 90.6 MPa at (14.3, 0, 95); safety factor 2.59 against Steel S235 yield 235 MPa in the peak's direction; note: stopped refining at 15536 tets (the next mesh, ~70118 tets, would pass the run's allowance of 40000 tets over all its meshes); peak stress may still … [more: --detail N0600]
+note[N0600] structural: `bracket` case tip: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (1, -78.5, 115.8) (2 x 143 mm, 286 mm²) carries all the load past it to the supports: 17.7 MPa at (2, -150, 115.8) by beam bending, so its peak stress is at least that (safety factor at most 13.3); FEA runs when a check reads it (`check stress(bracket) <= … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case spread: 1 load, 2 supports; the loads add up to 98.067 N toward -z
+    force 98.067 N over bracket.shelf.side(+z) (3,670.5 mm², 1 face) toward -z on `bracket`
+    fixed bracket.wall_holes on `bracket` (69.1 mm², 1 face, facing several ways)
+    rests on bracket.wall.side(+y) on `bracket` (2,890.5 mm², 1 face, facing +y)
+  case tip: 1 load, 2 supports; the loads add up to 98.067 N toward -z
+    force 98.067 N over bracket.shelf.side(+z) (520 mm², 1 face) toward -z on `bracket`
+    fixed bracket.wall_holes on `bracket` (69.1 mm², 1 face, facing several ways)
+    rests on bracket.wall.side(+y) on `bracket` (2,890.5 mm², 1 face, facing +y)
+
+problems
+error[E0520] bracket.tip_round: a fillet of 5 mm does not fit on the edge between shelf.side(3) and shelf.side(2): shelf.side(3) is only 2 mm wide there
+  --> design.weave:27:3
+   |  tip_round = fillet edges(shelf.side(end)) 5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 2 mm
+   = kernel: fillet, blend-size (face-too-narrow): shelf.side(3) (plane), shelf.side(2) (plane), edge 44 (line); size 5; width 2; largest 2
+end: 1 error, 0 warnings; 1 of 5 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] bracket.tip_round; fix: the largest fillet that fits there is just under 2 mm; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 54 ms)
+ls: cannot access 'dxf': No such file or directory

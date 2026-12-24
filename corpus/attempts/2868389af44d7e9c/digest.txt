@@ -1,0 +1,125 @@
+built in 2256 ms, 2 parts, 1 error, 1 warning (2 accepted); 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 body.thread, W0581 plug.screw (each with its fix under `problems` at the end)
+  relief  cylinder d14.5 h43 at …                             −6,935.5 mm³  [x -7.25..7.25, y -7.25..7.25, z 58..100]
+  taper   cone d20.5/14.5 h17 on head.top, also opens through relief.side    −1,321.8 mm³  [x -10.25..10.25, y -10.25..10.25, z 83..100]
+  thread  hole d6.8 (M8 tap)                                FAILED (see problems)
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(plug)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 2.373 mm, between `head.side` and `taper.side` near (11.2, -1.6, 99.3))  [C0201]
+  pass  safety_factor(body) >= 2  (safety_factor(body) is 6.77 (against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; peak 109 MPa at (-9.1, 8.5, 63.2)) in case expand [FEA: 27,936 quadratic tets, 849 ms; fine FEA: the quick one could not answer])  [C0303]
+note[N0201] hardware: 1x M8x50 socket head screw at `plug.screw`: 50 mm long from its seat, 0 mm down; thread 16.5 mm into `body`
+note[N0600] structural: `body` case cutting, FEA: 27,936 quadratic tets, 1245 ms: deflection 0.0281 mm at (-1, 12, 100) toward (0.851, -0.525, -0.034); stress 32.2 MPa at (-0.8, 7.2, 59); safety factor 23 against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; note: stopped refining at 27936 tets (the next mesh,
+note[N0600] structural: `body` case expand, FEA: 27,936 quadratic tets, 849 ms: deflection 0.118 mm at (-8.5, -8.5, 100) toward (-0.705, -0.704, -0.086); stress 109 MPa at (-9.1, 8.5, 63.2); safety factor 6.77 against Steel 4140 (pre-hardened) yield 740 MPa in the peak's direction; note: stopped refining at 27936 tets (the next 
+note[N0590] accepted W0731 `body.ends_x` ("stress-relief hole at the slot end is meant to open into the bore; the screw bears on the plug, not here"): `ends_x` breaks into the wall of `relief` (the hole on the axis of the M8x50 socket head screw) near (7.2, 0.2, 60): it bears on a split wall there and the part cracks or works lo
+note[N0590] accepted W0731 `body.ends_y` ("stress-relief hole at the slot end is meant to open into the bore; the screw bears on the plug, not here"): `ends_y` breaks into the wall of `relief` (the hole on the axis of the M8x50 socket head screw) near (1, 7.2, 63.7): it bears on a split wall there and the part cracks or works lo
+    fixed body.shank.side on `body` (2,463 mm², 1 face, facing several ways)
+    pressure 1 MPa over body.taper.side (810.7 mm², 1 face) on `body`, net 140.7 N toward -z
+    fixed body.shank.side on `body` (2,463 mm², 1 face, facing several ways)
+  body.taper.side: profile 0.03 to A
+  body.taper.side: Ra 0.8
+error[E0514] body.thread: `relief` has no face `bottom`
+   |  thread = cut hole(M8 tap, depth: 24) on relief.bottom
+   = fix: did you mean `relief.floor` (not tried in time, so build it to check)? (`relief.floor` faces +z)
+warning[W0581] plug.screw: the M8x50 socket head screw screws are 16.5 mm too long: the hole in `body` ends 33.5 mm below the head
+   = fix: use a 33 mm screw, or make the hole in `body` deeper
+   = may only come from `body.thread` failing: fix that first, then look at this again
+end: 1 error, 1 warning; 6 checks pass; first error[E0514] body.thread; fix: did you mean `relief.floor` (not tried in time, so build it to check)? (`relief.floor` faces +z); all of them, with fixes, under `problems` above
+expanding_mandrel: Expanding lathe mandrel for 25 mm bores, M8 draw screw
+built in 61 ms, 2 parts, 1 error, 1 warning (2 accepted); 5 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 body.thread, W0581 plug.screw (each with its fix under `problems` at the end)
+
+part body (aisi4140, machined): 25 x 25 x 100 mm (x -12.5..12.5, y -12.5..12.5, z 0..100), 24,727.4 mm³, 31 faces
+  shank   cylinder d16 h50                                   +10,053.1 mm³  [x -8..8, y -8..8, z 0..50]
+  head    cylinder d25 h50 on shank.top                      +24,543.7 mm³  [x -12.5..12.5, y -12.5..12.5, z 50..100]
+  relief  cylinder d14.5 h43 at …                             −6,935.5 mm³  [x -7.25..7.25, y -7.25..7.25, z 58..100]
+  taper   cone d20.5/14.5 h17 on head.top, also opens through relief.side    −1,321.8 mm³  [x -10.25..10.25, y -10.25..10.25, z 83..100]
+  thread  hole d6.8 (M8 tap)                                FAILED (see problems)
+  slot_x  box x29 y2 z39 at …                                   −697.2 mm³  [x -12.5..12.5, y -1..1, z 62..100]
+  slot_y  box x2 y29 z39 at …                                   −697.2 mm³  [x -1..1, y -12.5..12.5, z 62..100]
+  ends_x  cylinder d4 h29 at … along +x                          −92.4 mm³  [x -12.5..12.5, y -2..2, z 60..63.73]
+  ends_y  cylinder d4 h29 at … along +y                          −92.4 mm³  [x -2..2, y -12.5..12.5, z 60..63.73]
+  back    chamfer 1 on 1 edge                                    −24.1 mm³
+  nose    chamfer 0.5 on 4 edges                                  −8.7 mm³
+
+part plug (aisi4140, machined): 20.5 x 20.5 x 15 mm (x -10.25..10.25, y -10.25..10.25, z 85..100), 2,113.7 mm³, 6 faces, 1 hole or loop through
+  cone_  cone d15.206/20.5 h15 at …                          +3,782.4 mm³  [x -10.25..10.25, y -10.25..10.25, z 85..100]
+  screw  hole d8.4 cbore d14x8.5 on cone_.top through, screw heads on the +z side, screws pointing -z    −1,668.7 mm³  [x -7..7, y -7..7, z 85..100]
+
+checks
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(plug)  [C0101]
+  pass  makeable(body, plug)  (`body` can be machined: held 6 ways up, cut from -z, +z, +x, -y, +y, -x, `plug` can be machined: held 2 ways up, cut from -z, +z)  [C0109]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 2.373 mm, between `head.side` and `taper.side` near (11.2, -1.6, 99.3))  [C0201]
+  pass  min_wall(plug) >= 1.6  (min_wall(plug) is 2.174 mm, between `cone_.side` and `screw.counterbore` near (-7.1, -3.9, 93.9))  [C0201]
+  skip  safety_factor(body) >= 2  (it is not a clean beam, plate or pressure vessel (it is held by `body.shank.side`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need more than 15,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check (meshing failed: mesh would need about 17021 tetrahedra (cap 15000; elements of 5.139 mm would fit)); hand formulas only say it is at most 24 (the section through (0, 0, 50) (16 x 16 mm, 199 mm²) carries all the load past it to the supports: 30.8 MPa at (8, 0, 50) by beam bending, so its peak stress is at least that (safety factor at most 24)), so its strength is not proven)  [C0303]
+note[N0201] hardware: 1x M8x50 socket head screw at `plug.screw`: 50 mm long from its seat, 0 mm down; thread 16.5 mm into `body`
+note[N0202] bill of materials: make body (194.1 g Steel 4140 (pre-hardened), 24.7 cm³), plug (16.6 g Steel 4140 (pre-hardened), 2.1 cm³); buy M8x50 socket head screw (draw screw, class 12.9)
+note[N0111] sharp outside edges running into the rounds on `body`: 16 (8 along z within [x -12.5..12.5, y -12.5..12.5, z 63.7..99.5]; 4 along y [x 1, y 10.2..12, z 100] [x -1, y 10.2..12, z 100] [x -1, y -12..-10.2, z 100] [x 1, y -12..-10.2, z 100]; 4 along x [x 10.2..12, y 1, z 100] [x -12..-10.2, y 1, z 100] [x -12..-10.2, y -1, z 100] [x 10.2..12, y -1, z 100])
+note[N0110] gaps between parts: `body` touches `plug` over x -10.2..10.2, y -10.2..10.2, z 85..100
+note[N0760] making: `plug`, machined, of Steel 4140 (pre-hardened): held 2 ways up, cut from -z, +z; a cutter reaches every face, no sharp inside corners, 2 holes a drill makes, walls 0.8 mm or more
+note[N0600] structural: `body` case cutting: not a clean beam, plate or pressure vessel (it is held by `body.shank.side`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end), so no fast answer but a bound: the section through (0, 0, 50) (16 x 16 mm, 199 mm²) carries all the load past it to the supports: 30.8 MPa at (8, 0, 50) by beam bending, so its peak stress is at least that (safety factor at most 24); FEA runs when a check reads it (`check stress(body) <= body.material.yield / 2`); Steel 4140 (pre-hardened) machined, as strong every way
+note[N0600] structural: `body` case expand: not a clean beam, plate or pressure vessel (it is held by `body.shank.side`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end), so no fast answer but a bound: the section through (0, 0, 50) (16 x 16 mm, 199 mm²) carries all the load past it to the supports: 0.705 MPa at (2.1, -7.7, 50) by beam bending, so its peak stress is at least that (safety factor at most 1049); FEA runs when a check reads it (`check stress(body) <= body.material.yield / 2`); Steel 4140 (pre-hardened) machined, as strong every way
+note[N0100] checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); 1 pair of parts for overlap (0 overlap); standing water and tipping over, as modelled; whether the parts that are not printed can be made the way they say (tool reach, inside corners, bends, draft, walls); 1 part let go where modelled (held parts with what rests on them, dropped reference parts). Not checked: fit to anything not modelled (add the phone, board or shaft as a `reference` part), strength beyond the load cases written, tool paths, cost and the shop's own limits, whether it does its job (write measurable needs as `check` lines; render it and look)
+note[N0590] accepted W0731 `body.ends_x` ("stress-relief hole at the slot end is meant to open into the bore; the screw bears on the plug, not here"): `ends_x` breaks into the wall of `relief` (the hole on the axis of the M8x50 socket head screw) near (7.2, 0.2, 60): it bears on a split wall there and the part cracks or works loose
+note[N0590] accepted W0731 `body.ends_y` ("stress-relief hole at the slot end is meant to open into the bore; the screw bears on the plug, not here"): `ends_y` breaks into the wall of `relief` (the hole on the axis of the M8x50 socket head screw) near (1, 7.2, 63.7): it bears on a split wall there and the part cracks or works loose
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case cutting: 1 load, 1 support; the loads add up to 500 N toward +x
+    force 500 N over body.head.side (3,552.3 mm², 1 face) toward +x on `body`
+    fixed body.shank.side on `body` (2,463 mm², 1 face, facing several ways)
+  case expand: 1 load, 1 support; the loads add up to 140.7 N toward -z
+    pressure 1 MPa over body.taper.side (810.7 mm², 1 face) on `body`, net 140.7 N toward -z
+    fixed body.shank.side on `body` (2,463 mm², 1 face, facing several ways)
+
+precision (on the drawing)
+  body.shank: datum A
+  body.shank: Ø16 h6 (0/-0.011): 15.989 to 16 mm
+  body.head: Ø25 g6 (-0.007/-0.02): 24.98 to 24.993 mm
+  body.head: runout 0.02 to A
+  body.taper.side: profile 0.03 to A
+  height(body): 100 ±0.2: 99.8 to 100.2 mm
+  body.shank.side: Ra 0.8
+  body.head.side: Ra 0.8
+  body.taper.side: Ra 0.8
+  body: ISO 2768-1 class m
+  plug.screw: datum B
+  plug.cone_.side: profile 0.03 to B
+  plug.cone_.side: Ra 0.8
+  plug: ISO 2768-1 class m
+
+problems
+error[E0514] body.thread: `relief` has no face `bottom`
+  --> design.weave:24:43
+   |  thread = cut hole(M8 tap, depth: 24) on relief.bottom
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `relief.floor`? (`relief.floor` faces +z)
+warning[W0581] plug.screw: the M8x50 socket head screw screws are 16.5 mm too long: the hole in `body` ends 33.5 mm below the head
+  --> design.weave:38:1
+   |  hardware M8x50 socket head screw x1 at plug.screw "draw screw, class 12.9"
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a 33 mm screw, or make the hole in `body` deeper
+   = may only come from `body.thread` failing: fix that first, then look at this again
+end: 1 error, 1 warning; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0514] body.thread; fix: did you mean `relief.floor`? (`relief.floor` faces +z); all of them, with fixes, under `problems` above
+wrote d-body.svg (part body, A4 1:1, 194 g Steel 4140 (pre-hardened))
+wrote d-body.png
+wrote d-plug.svg (part plug, A4 2:1, 16.6 g Steel 4140 (pre-hardened))
+wrote d-plug.png
+expanding_mandrel: Expanding lathe mandrel for 25 mm bores, M8 draw screw
+built in 166 ms, 2 parts, 1 error, 1 warning (2 accepted); 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0514] body.thread: `relief` has no face `bottom`
+  --> design.weave:24:43
+   |  thread = cut hole(M8 tap, depth: 24) on relief.bottom
+   |                                          ^^^^^^^^^^^^^
+   = fix: did you mean `relief.floor` (not tried in time, so build it to check)? (`relief.floor` faces +z)
+warning[W0581] plug.screw: the M8x50 socket head screw screws are 16.5 mm too long: the hole in `body` ends 33.5 mm below the head
+wrote s.png (1 view, drawn on the CPU in 66 ms)
+d-body.svg:>Expanding lathe mandrel for 25 mm bores, M8 draw screw<
+d-body.svg:>Ø14.5 x 42 DEEP<
+d-body.svg:>6. TAPER SIDE: PROFILE 0.03 TO A<
+d-body.svg:>7. TAPER SIDE: Ra 0.8<
+d-plug.svg:>Expanding lathe mandrel for 25 mm bores, M8 draw screw<
+d-plug.svg:>CONE Ø20.5 TO Ø15.21<
+d-plug.svg:>CBORE Ø14 x 8.5 DEEP<

@@ -1,0 +1,110 @@
+robot_arm_joint: MG996R arm joint: the servo drives one side, a 624 ball bearing carries the other
+built in 234 ms, 6 parts, 3 errors, 7 warnings; 1 of 8 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0321 cheek.slots, E0580 nut:, E0641 arm.tip.side(+z), W0521 base.ears, W0752 base, W0599 base.ears and 4 more (each with its fix under `problems` at the end)
+
+part servo (reference): 20 x 42.7 x 53.6 mm (x -10..10, y -44.5..-1.8, z 23.05..76.65), 30,453.7 mm³, 28 faces
+  (4 features built; --detail servo lists them)
+
+part horn (reference): 20 x 3 x 20 mm (x -10..10, y -3..0, z 50..70), 823 mm³, 10 faces, 5 holes or loops through
+  (4 features built; --detail horn lists them)
+
+part bearing (reference): 13 x 5 x 13 mm (x -6.5..6.5, y 15..20, z 53.5..66.5), 567.2 mm³, 12 faces, 1 hole or loop through
+  (3 features built; --detail bearing lists them)
+
+part base (PETG): 96 x 70 x 80.85 mm (x -48..48, y -15.4..54.6, z 0..80.85), 69,266.5 mm³, 50 faces, keeps 1.3 ml of water standing after a rinse (8 mm deep), 11 holes or loops through
+  (9 more features built; --detail base lists them)
+
+part cheek (PETG, printed): 48 x 26 x 67 mm (x -24..24, y 15.5..41.5, z 8..75), 28,593.6 mm³, 19 faces, 1 hole or loop through
+  slots   slot(8, 4.5, spin: 90)                 FAILED (see problems)
+  (5 more features built; --detail cheek lists them)
+
+part arm (PETG, printed): 178 x 15 x 30 mm (x -15..163, y 0..15, z 45..75), 31,814.9 mm³, 42 faces, 11 holes or loops through
+  (11 more features built; --detail arm lists them)
+
+checks
+  skip  safety_factor(arm) >= 2  (nothing loads `arm`: add what pushes on it and what holds it, `load 20 N at arm.<feature>.top toward -z` and `fixed arm.<feature>.<face>`)  [C0303]
+  skip  safety_factor(cheek) >= 2  (nothing holds `cheek` where it is loaded: add the faces it is held by, `fixed cheek.<feature>.<face>`)  [C0303]
+  skip  deflection(arm) <= 1 mm  (nothing loads `arm`: add what pushes on it and what holds it, `load 20 N at arm.<feature>.top toward -z` and `fixed arm.<feature>.<face>`)  [C0301]
+  pass  single_solid(base, cheek, arm)  [C0101]
+  FAIL  min_wall(base, cheek, arm) >= 1.4  (min_wall(base, cheek, arm) is 0.011 mm in `arm` (thinnest of 3 parts; `base` 1.85 mm, `cheek` 3 mm), between `trap.side(6)` and `heads.bore[4]` near (2.3, 8, 56.6))  [C0201]
+  pass  gap(arm, base) >= 2  (gap(arm, base) is 9.4 mm at the closest, near (2.7, -4.7, 74.8), between `arm.hub` and `base.wall`)  [C0202]
+  pass  gap(arm, cheek) >= 0.4  (gap(arm, cheek) is 1.5 mm at the closest, near (15, 14.8, 60), between `arm.hub` and `cheek.plate`)  [C0202]
+  pass  fits_bed(base, cheek, arm, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `arm` hinge about -y through (0, 0, 60), 0..180°: moves freely, hits nothing; nothing stops it at 0° or 180°: it swings on past either, so … [more: --detail N0300]
+note[N0200] screws: M4 through `base.ears` x4 first bite into `cheek` 30.9 mm below the hole's face (through 6 mm of `base`, then a 24.9 mm gap); 2 of 4 meet … [more: --detail N0200]
+note[N0200] screws: M5 through `base.mounts` x4 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M4 through `base.feet` x2 go into nothing in the design (as screws into a wall should); `cheek` sits over 2 of 2 (7.95 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `arm.tool` x4 go into nothing in the design (as screws into a wall should)
+note[N0112] outline: `arm` front fills 63% of its hull, 6.13 wide per tall, 3 notches (top 3% of the hull, 7% deep; bottom 2% of the hull, 7% deep; top-right … [more: --detail N0112]
+note[N0112] outline: `base` front fills 53% of its hull, 1.19 wide per tall, 2 notches (left 16% of the hull, 26% deep; right 16% of the hull, 26% deep), 5 … [more: --detail N0112]
+note[N0112] outline: `cheek` front fills 94% of its hull, 0.72 wide per tall, no notches, 1 hole; right fills 75% of its hull, 0.39 wide per tall, 1 notch … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `base.plate` within x -48..48, y -15.4..54.6; `base.mounts` (4 copies) within x -42.7..42.8, y -9.1..48.3; `base.traps` (2 copies) within x -18.2..18.2, y 28.9..36.2
+note[N0201] hardware: 4x M4x12 socket at `base.ears`: 12 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: 4x M3x8 socket at `arm.screws`: 8 mm long from under the head; thread 3 mm into `horn`
+note[N0201] hardware: M4x16 socket screws into captive nuts in `arm.trap`: the nut's middle is 8.6 mm below the hole's face and the screw passes 5.8 mm beyond it
+note[N0201] hardware: 1x M4x16 socket at `arm.axle`: 16 mm long from under the head; thread 1 mm into `horn`, then the captive nuts in `arm.trap`
+note[N0202] bill of materials: make base (88 g PETG, 69.3 cm³), cheek (36.3 g PETG, 28.6 cm³), arm (40.4 g PETG, 31.8 cm³); buy 4x M4x12 socket (servo screws), … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `base`: 14 (8 along x within [x -43..43, y -15.4..54.6, z 0..80.9]; 6 along y within [x -48..48, y -10.4..49.6, z 0..80.9])
+note[N0110] gaps between parts: `servo` touches `base` in 2 places: [x -10..10, y -15.4, z 23..29.2], [x -10..10, y -15.4, z 70.5..76.7]; `servo` to `arm` 1.93 … [more: --detail N0110]
+note[N0610] print: `base` (134.7 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `base` lies on its -z side as modelled: 96 x 70 x 80.9 mm, 6511.7 mm² on the bed; needs support under 1 face (134.7 mm²): `window.opening` a … [more: --detail N0604]
+note[N0604] print: `cheek` lies on its -y side (`print: -y`): 48 x 67 x 26 mm, 2433.3 mm² on the bed; needs support under 1 face (56.9 mm²): `seat.floor` a … [more: --detail N0604]
+note[N0604] print: `arm` lies on its -y side (`print: -y`): 178 x 30 x 15 mm, 2986 mm² on the bed; needs no support; bridges `trap.floor` 7.3 mm (within the 15 mm it spans)
+note[N0602] material: `base` PETG 88 g solid, about 88 g printed, 28.8 m of filament; `cheek` PETG 36.3 g solid, about 36.3 g printed, 11.89 m of filament; … [more: --detail N0602]
+note[N0703] balance: `arm` with `horn` (41.425 g) turns about the y axis through (0, 0, 60): centre of mass (63.8, 5.3, 60) at 63.8 mm from the axis, inertia … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 3 supports; the loads add up to 50 N toward -z
+    force 50 N over cheek.seat (284.5 mm², 2 faces) toward -z on `cheek`
+    fixed base.mounts on `base` (552.9 mm², 1 face, facing several ways)
+    fixed arm.screws on `arm` (207.3 mm², 1 face, facing several ways)
+    rests on arm.trap on `arm` (234.6 mm², 7 faces, facing -y)
+
+problems
+error[E0321] cheek.slots: `slot` has no argument `spin`
+  --> design.weave:65:29
+   |  slots  = cut slot(8, 4.5, spin: 90) on foot.top at [{x: -14, y: foot_y}, {x: 14, y: foot_y}] through
+   |                            ^^^^
+   = fix: `slot` takes l, w, h, depth
+error[E0580] `nut:` names the nut traps the screws go into
+  --> design.weave:87:39
+   |  hardware M4x12 socket x4 at base.ears nut "servo screws"
+   |                                        ^^^
+   = fix: e.g. `nut: base.traps`
+error[E0641] `arm.tip.side(+z)`: `arm.tip` has no face `side(+z)`
+  --> design.weave:95:24
+   |  load payload * 3 kg on arm.tip.side(+z)          // 3x for starting, stopping and knocks
+   |                         ^^^^^^^^^^^^^^^^
+   = fix: a round side is one face: write `arm.tip.side`, and for a load the way it pushes, `load … on arm.tip.side toward -z`
+warning[W0521] base.ears: the M4 screws through `base.ears` cross a 24.9 mm gap before they reach `cheek`: nothing holds them there
+  --> design.weave:47:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+   = may only come from `cheek.slots` failing: fix that first, then look at this again
+warning[W0752] base: `base` lying on its -z side bridges too far: `window.opening` a flat underside bridging 30.6 mm, more than the 15 mm the material spans, 134.7 mm² at [x -15.3..15.3, y -15.4..-9.4, z 70.5] (`window.opening` faces -z)
+  --> design.weave:47:6
+   = fix: narrow the opening to 15 mm or less, or split the span with ribs under it: `window_rib = add box(1.6, 6, h: 41.3) at {x: 0, y: -12.4, z: 29.2}` (tried: it builds, but then W0520 warns, so adapt it) as the part's last line (built and checked: the shorter bridges hold)
+warning[W0599] the design is a figure (`base.ears`, `cheek`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:52:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+   = may only come from `cheek.slots` failing: fix that first, then look at this again
+warning[W0755] cheek: the sharp bottom edge of `cheek` on the bed (`plate.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `bearing` is 0.07 mm beside it at (6.5, 15.5, 59.2): the flare closes the gap there, so the fit binds (`plate.bottom` faces -y)
+  --> design.weave:59:6
+   = fix: chamfer the bottom edge: `foot2 = chamfer edges(plate.bottom, seat) 0.4` (tried: it builds) as the part's last line
+   = may only come from `cheek.slots` failing: fix that first, then look at this again
+warning[W0530] `arm` has a wall 0.01 mm thick between `trap.side(6)` and `heads.bore[4]` near (2.3, 8, 56.6) (9 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:68:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0731] arm.trap: `trap` breaks into the wall of `heads` (the hole on the axis of the M3x8 socket) near (-2.4, 8, 56.8): it bears on a split wall there and the part cracks or works loose
+  --> design.weave:74:3
+   = fix: move or shrink `trap` to stay 1 mm or more clear of `heads` (the least change: its z top from 63.6 to 51 or less): `trap` spans x -4.2..4.2, y 0..8, z 56.3..63.6, `heads` x -8..8, y 5..14, z 52..68
+warning[W0740] `cheek` is loaded in case `main` (50 N) and screwed to `base`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:97:1
+   = fix: `check assembly_safety(cheek) >= 2` (not tried in time, so build it to check) solves it together with `base`, its screws and the faces between them; or add `fixed cheek.<feature>.<face>` on the face screwed to `base` (quicker, as if the screws held that face rigidly)
+   = may only come from `cheek.slots` failing: fix that first, then look at this again
+summarised: the full digest is 17689 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 7 warnings; 1 of 8 checks FAILED; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0321] cheek.slots; fix: `slot` takes l, w, h, depth; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 291 ms)
+3:description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 40 mm on case.back`, `check temperature(board)`, `check air_rise(case)`), water and drains, thermal fits, tipping, sliding and drop checks, driving a mechanism (`cycle`, `drive_torque`, `wear`), shaking at a motor's speed, strength when hot, snap arms and TPU that bend far, parts screwed or glued together, and where material can go; with a complete case for a powered board and fan. Load before designing a case for electronics or anything hot, wet, driven, shaken, bent far or screwed together.
+143:  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight
+154:  balance:  mass, centre of mass, inertia and gravity torque of each part on a hinge

@@ -506,6 +506,7 @@ fn solve_at(pm: &crate::PartModel, mesh: &Mesh, case: &LoadCase, mat: &SimMat, c
     }
     let pr = prism(mesh)?;
     let Prism { n, u, v, origin, t, ref segs, area } = pr;
+    mat.even_across(n)?;
     // Printed with infill between its faces: as stiff in bending and in its plane, and as heavy,
     // as this much of the solid plate.
     let faced = super::mat::wall_of(&mat.core, n, t);

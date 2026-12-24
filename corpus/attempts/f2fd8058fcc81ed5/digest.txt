@@ -1,0 +1,41 @@
+od10 id7 bars(-35, 25, 90, 150) tops(-50, 60, 170) tube mass 1.25
+  deck 1g {'rail': (10.2, [75.0, 170.0, 395.0]), 'leg': (4.0, [75.0, 170.0, 395.0]), 'bar': (7.5, [0.0, 215.0, 395.0])} u [0.01 0.01 0.03]
+  2x10kg bags 1g {'rail': (7.9, [-75.0, 60.0, 395.0]), 'leg': (2.0, [75.0, 170.0, 395.0]), 'bar': (0.4, [-60.0, -105.0, 389.0])} u [0.   0.01 0.01]
+  20kg one side 1g {'rail': (15.0, [75.0, 60.0, 395.0]), 'leg': (3.7, [75.0, 170.0, 395.0]), 'bar': (2.6, [60.0, -105.0, 389.0])} u [0.01 0.02 0.01]
+  side .1g {'rail': (7.9, [-52.0, -170.0, 360.0]), 'leg': (2.1, [75.0, 20.0, 22.0]), 'bar': (8.5, [-60.0, -105.0, 389.0])} u [0.07 0.01 0.  ]
+  fore-aft .25g {'rail': (3.6, [-52.0, -170.0, 360.0]), 'leg': (0.5, [75.0, -50.0, 395.0]), 'bar': (1.4, [-75.0, 25.0, 395.0])} u [0. 0. 0.]
+  rear bars 20kg 1g {'rail': (29.6, [75.0, 170.0, 395.0]), 'leg': (10.9, [75.0, 170.0, 395.0]), 'bar': (20.4, [0.0, 215.0, 395.0])} u [0.03 0.03 0.09]
+  3g deck+.5side+.5back {'rail': (49.3, [-52.0, -170.0, 360.0]), 'leg': (20.4, [75.0, 170.0, 395.0]), 'bar': (43.6, [-60.0, -105.0, 389.0])} u [0.35 0.04 0.1 ]
+   react [[-2.0, 42.0, 298.0], [-19.0, -216.0, -39.0], [-15.0, 59.0, 300.0], [-62.0, 17.0, 30.0]]
+od10 id7 bars(-35, 25, 90, 150) tops(-50, 60, 170) tube mass 1.25
+  deck 1g {'rail': (10.2, [75.0, 170.0, 395.0]), 'leg': (3.8, [75.0, 170.0, 395.0]), 'bar': (7.5, [0.0, 215.0, 395.0])} u [0.01 0.01 0.03]
+  2x10kg bags 1g {'rail': (8.3, [75.0, 60.0, 395.0]), 'leg': (2.7, [-75.0, 1.0, 22.0]), 'bar': (0.4, [60.0, -105.0, 389.0])} u [0.   0.01 0.01]
+  20kg one side 1g {'rail': (15.6, [75.0, 60.0, 395.0]), 'leg': (5.3, [75.0, 1.0, 22.0]), 'bar': (2.5, [60.0, -105.0, 389.0])} u [0.01 0.02 0.01]
+  side .1g {'rail': (7.6, [-52.0, -170.0, 360.0]), 'leg': (2.2, [-75.0, 20.0, 22.0]), 'bar': (8.4, [60.0, -105.0, 389.0])} u [0.07 0.01 0.  ]
+  fore-aft .25g {'rail': (4.0, [-52.0, -122.0, 386.0]), 'leg': (1.0, [-75.0, -50.0, 395.0]), 'bar': (1.4, [-75.0, 25.0, 395.0])} u [0. 0. 0.]
+  rear bars 20kg 1g {'rail': (29.6, [75.0, 170.0, 395.0]), 'leg': (11.9, [75.0, 170.0, 395.0]), 'bar': (20.4, [0.0, 215.0, 395.0])} u [0.03 0.02 0.1 ]
+  3g deck+.5side+.5back {'rail': (45.0, [-60.0, -105.0, 389.0]), 'leg': (20.4, [75.0, 170.0, 395.0]), 'bar': (43.2, [-60.0, -105.0, 389.0])} u [0.36 0.05 0.1 ]
+   react [[-2.0, 36.0, 321.0], [-18.0, -207.0, -65.0], [-15.0, 56.0, 310.0], [-63.0, 17.0, 24.0]]
+bike_rack: Welded rear rack, 10 x 1.5 mm steel tube, 20 kg, four M5 eyelets
+built in 6587 ms, 6 parts, 1 error, 0 warnings; 3 checks pass, 5 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 rack.up_tab1 (each with its fix under `problems` at the end)
+
+part rack (s355, machined): 159.993 x 374.353 x 409 mm (x -79.993..80, y -154.353..220, z -9..400), 171,772 mm³, 128 faces, 10 sealed hollows (157 x 369.1 x 30 mm round (0, 33.9, 383.5), 7 x 38.9 x 362.4 mm round (-74.9, -34, 207.5), 7 x 64.6 x 362.9 mm round (-74.9, 31.2, 207.5), …), keeps 4.9 ml of water standing after a rinse (2.9 mm deep), 11 holes or loops through
+  up_tab1    polygon 5 points h5                               FAILED (see problems)
+  up_tab2    polygon 5 points h5                               FAILED (see problems)
+  eye_ul     hole d5.5 (M5 clearance)                          skipped: uses `up_tab1`, which failed
+error[E0520] rack.up_tab1: the shapes meet too close to an edge or a corner to tell which way they pass it, near (-52.500, -131.312, 375.367)
+  --> design.weave:50:5
+   |  up_tab[i]  = add up_lug(tab_t) at {x: sides[i]*ux - tab_t/2, y: -up_fwd, z: up_rise} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one shape by 0.01 mm or more, or change its size by as much
+   = kernel: union, classify-subface (near-touch); at (-52.5, -131.312, 375.367)
+25:  skip  safety_factor(rack, case: hit_deck) >= 2.5  (it is not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends); and FEA did not run: FEA would need about 215,513 tetrahedra for `rack` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: its walls are thin for its size; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 69.7 (the section through (0, -39.2, 390.9) (158 x 336 mm, 2391 mm²) carries all the load past it to the supports: 0.833 MPa at (42.6, 218.4, 390.9) by beam bending, so its peak stress is at least
+26:  skip  safety_factor(rack, case: hit_one_side) >= 2.5  (it is not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends); and FEA did not run: FEA would need about 250,817 tetrahedra for `rack` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: its walls are thin for its size; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 5.77 (the section through (0, 17.7, 391.1) (158 x 335 mm, 4002 mm²) carries all the load past it to the supports: 0.383 MPa at (77.8, 191.3, 391.1) by beam bending, so its peak stress is at le
+27:  skip  safety_factor(rack, case: sway) >= 2.5  (it is not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends); and FEA did not run: FEA would need about 215,513 tetrahedra for `rack` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 4.99 s fine budget: its walls are thin for its size; a larger radius there (wider facets), or a chamfer, meshes far coarser; so its strength is not proven)  [C0303]
+28:  skip  deflection(rack, case: sway) <= 1.5 mm  (it is not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends); and FEA did not run: FEA would need about 215,513 tetrahedra for `rack` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 4.99 s fine budget: its walls are thin for its size; a larger radius there (wider facets), or a chamfer, meshes far coarser)  [C0301]
+31:note[N0600] structural: `rack` case hit_deck: not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends), so no fast answer but a bound: the section through (0, -39.2, 390.9) (158 x 336 mm, 2391 mm²) carries all the load past it to the supports: 0.833 MPa at (42.6, 218.4, 390.9) by beam bending, so its peak stress is at least that (safety factor at most 426); FEA runs when a check reads it (`check stress(rack) <= rack.material.yield / 2`); Steel S355 machined, as strong every way
+32:note[N0600] structural: `rack` case hit_one_side: not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends), so no fast answer but a bound: the section through (0, 17.7, 391.1) (158 x 335 mm, 4002 mm²) carries all the load past it to the supports: 0.383 MPa at (77.8, 191.3, 391.1) by beam bending, so its peak stress is at least that (safety factor at most 926); FEA runs when a check reads it (`check stress(rack) <= rack.material.yield / 2`); Steel S355 machined, as strong every way
+33:note[N0600] structural: `rack` case sway: not a clean beam, plate or pressure vessel (it is held in 2 places that are not one flat end or two opposite ends), so no fast answer but a bound: the section through (0, -39.2, 390.9) (158 x 336 mm, 2391 mm²) carries all the load past it to the supports: 0.132 MPa at (78.8, 173, 390.9) by beam bending, so its peak stress is at least that (safety factor at most 2685); FEA runs when a check reads it (`check stress(rack) <= rack.material.yield / 2`); Steel S355 machined, as strong every way
+36:loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)

@@ -1,0 +1,116 @@
+design bedside_lamp "Bedside lamp: one-piece leaf-pattern shade on a round base with an E27 holder and clamped cable"
+
+// Bulb and bought parts (measure yours)
+param bulb_d = 60 in 45..70 "Bulb diameter"
+param bulb_l = 110 in 80..125 "Bulb length with its cap"
+param holder_d = 40 in 34..48 "E27 holder, M10x1 entry"
+param holder_h = 52 in 40..60 "Holder height above the base"
+param cable_d = 6 in 5..6.8 "Round two-core cable"
+
+// Lamp
+param wall = 2.4 in 2..3.2 "Shade wall"
+param fit = 0.3 in 0.2..0.5 "Room each side of the shade in its groove"
+param shade_top = 200 in 180..230 "Top of the shade above the table"
+param leaves = 24 in 18..26 "Leaves in each row"
+
+let base_r = 68
+let base_h = 40
+let ceiling = 32
+let groove_z = 35
+let foot_r = 62
+let cable_z = 16
+let clamp_y = 42
+let holder_top = base_h + holder_h
+let cap_in = 25
+let bulb_z = holder_top - cap_in
+let bulb_top = bulb_z + bulb_l
+let screw_r = 58
+let span = shade_top - 42
+let cover_pts = [for a in [45, 135, 225, 315]: {x: screw_r * cos(a), y: screw_r * sin(a)}]
+
+let leaf(w) = polygon([0, -14], spline([w * 0.375, -7], [w / 2, 0], [w * 0.375, 7]), [0, 14], spline([-w * 0.375, 7], [-w / 2, 0], [-w * 0.375, -7]), h: 30)
+
+part bulb reference color "#fff3d0" {
+  cap   = cylinder(d: 26, h: cap_in) at {x: 0, y: 0, z: bulb_z}
+  neck  = add cone(d1: 30, d2: bulb_d, h: bulb_l - cap_in - bulb_d / 2) at {x: 0, y: 0, z: holder_top}
+  globe = add sphere(d: bulb_d) at {x: 0, y: 0, z: bulb_top - bulb_d / 2}
+}
+
+part holder reference color "#26262b" {
+  shell_ = cylinder(d: holder_d, h: holder_h) at {x: 0, y: 0, z: base_h}
+  mouth  = cut cylinder(d: 27, h: cap_in) at {x: 0, y: 0, z: bulb_z}
+  entry  = cut cylinder(d: 10, h: 20) at {x: 0, y: 0, z: base_h}
+}
+
+part nipple reference color "#c9a24a" {
+  tube_ = cylinder(d: 10, h: 30) at {x: 0, y: 0, z: 23}
+  nut   = add hex(af: 14, h: 3) at {x: 0, y: 0, z: ceiling - 3}
+  bore  = cut cylinder(d: 7, h: 30) at {x: 0, y: 0, z: 23}
+}
+
+part cable reference soft color "#f1f1ec" {
+  run = sweep(circle(d: cable_d), along: path([0, 0, 52], [0, 0, cable_z], [0, 110, cable_z], r: 14))
+}
+
+part base material PETG color "charcoal grey" print: flipped {
+  body    = cylinder(r: base_r, h: base_h)
+  cavity  = cut cylinder(r: base_r - 3, h: ceiling) at {x: 0, y: 0, z: 0}
+  groove  = cut tube(od: 2 * (foot_r + fit), id: 2 * (foot_r - wall - fit), h: 10) at {x: 0, y: 0, z: groove_z}
+  posts   = add cylinder(d: 10, h: ceiling - 3.6) at [for p in cover_pts: {x: p.x, y: p.y, z: 3.6}]
+  for i, a in [45, 135, 225, 315]: rib[i] = add stroke([screw_r * cos(a), screw_r * sin(a)], [66.5 * cos(a), 66.5 * sin(a)], w: 10, h: ceiling - 3.6) at {x: 0, y: 0, z: 3.6}
+  block   = add box(32, 12, h: ceiling - cable_z - 1) at {x: 0, y: clamp_y, z: cable_z + 1}
+  entry   = cut cylinder(d: 10.4, h: 20) at {x: 0, y: 0, z: 25}
+  cable_in = cut cylinder(d: cable_d + 1, h: 20) at {x: 0, y: 55, z: cable_z} along +y
+  saddle  = cut cylinder(d: cable_d - 0.4, h: 14) at {x: 0, y: clamp_y - 7, z: cable_z} along +y
+  pilots  = cut hole(M3 tap, depth: 12) on block.bottom at [{x: -10, y: clamp_y}, {x: 10, y: clamp_y}]
+  taps    = cut hole(M3 tap, depth: 14) on posts.bottom at cover_pts
+  rim_top = chamfer body.top.edges 2
+  cable_lip = chamfer edges(body.side, cable_in) 0.8
+}
+
+part clamp material PETG color "charcoal grey" print: flipped {
+  bar    = rounded_box(32, 12, h: 5, r: 2) at {x: 0, y: clamp_y, z: cable_z - 6}
+  saddle = cut cylinder(d: cable_d - 0.4, h: 14) at {x: 0, y: clamp_y - 7, z: cable_z} along +y
+  holes  = cut hole(M3 clearance) on bar.bottom at [{x: -10, y: clamp_y}, {x: 10, y: clamp_y}] through
+  foot   = chamfer edges(bar.top, [saddle, bar]) 0.5
+}
+
+part cover material PETG color "charcoal grey" {
+  disc  = cylinder(r: base_r - 3 - fit, h: 3) at {x: 0, y: 0, z: 0.6}
+  holes = cut hole(M3 countersunk) on disc.bottom at cover_pts through
+}
+
+part shade material PETG color "signal white" {
+  skin = revolve(polygon([foot_r - wall, groove_z], [foot_r, groove_z], [foot_r, 42], spline([68.5, 42 + span * 0.25], [71, 42 + span * 0.5], [68, 42 + span * 0.75]), [60, shade_top], [60 - wall, shade_top], spline([68 - wall, 42 + span * 0.75], [71 - wall, 42 + span * 0.5], [68.5 - wall, 42 + span * 0.25]), [foot_r - wall, 42]))
+  for i, w in [7, 8.5, 10, 11, 11, 10, 8.5]: row[i] = cut leaf(w) at circle(leaves, d: 100, start: (i % 2) * 180 / leaves, centre: {z: 40 + i * 19}) along outward
+}
+
+assembly {
+  shade slide +z range [0, 170] "lift off to change the bulb"
+}
+
+hardware M3x10 countersunk x4 at cover.holes "cover screws"
+hardware M3x16 pan x2 at clamp.holes "cable clamp screws"
+
+// A 60 N tug on the cable (the usual lamp test), a hand leaning on the shade
+fixed base.body.bottom
+load 60 N on base.block.side(-y) toward +y
+fixed shade.skin.bottom
+load 30 N on shade.skin.top
+
+ambient 35 degC
+heat 9 W in bulb
+
+check single_solid(base, shade, cover, clamp)
+check min_wall(base, shade, cover, clamp) >= 1.6
+check fits_bed(base, shade, bed: size(220, 220, 250))
+check printable(shade)
+check gap(bulb, shade) >= 25
+check shade_top - bulb_top >= 15
+check safety_factor(base) >= 3
+check safety_factor(shade) >= 3
+check temperature(shade) <= 60 degC
+check temperature(base) <= 60 degC
+check keeps_shape(shade)
+check keeps_shape(base)
+check tip_angle(base, with: [shade, holder, bulb]) >= 15 deg

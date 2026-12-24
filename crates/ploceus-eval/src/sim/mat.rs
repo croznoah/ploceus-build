@@ -129,6 +129,14 @@ impl SimMat {
         let used = self.parts_of(s).iter().zip(self.holds_of()).map(|(x, h)| x / h).fold(0.0, f64::max);
         if used > 1e-12 { vm / used } else { self.m.tensile_xy.max(self.m.tensile_z) }
     }
+    /// Whether a plate facing `n` is as strong and stiff all ways in its plane, as the plate models
+    /// take it: a board with its grain in that plane is not, by many times.
+    pub fn even_across(&self, n: Vec3) -> Result<(), String> {
+        if self.m.grain != Grain::Along || self.up.dot(n).abs() > 0.9 {
+            return Ok(());
+        }
+        Err("it is wood with its grain in its plane, much weaker across that than along it: the plate models take a plate the same all ways".into())
+    }
     /// It comes apart along a plane: between layers, or plies.
     pub fn parts_across(&self) -> bool {
         matches!(self.m.grain, Grain::Layers | Grain::Sheet)

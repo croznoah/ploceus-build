@@ -1,0 +1,30 @@
+design rook "Chess rook, 60 mm high, with a spiral staircase visible through its windows"
+
+param height = 60 in 50..90          // overall height
+param base_d = 34 in 30..44          // foot diameter
+param bore_r = 9.5 in 8..10          // stairwell radius
+param newel_d = 5 in 3..7            // central column
+param win_w = 7 in 4..8              // window width
+param win_h = 14 in 8..15            // window height to the point of the arch
+let steps = 24                       // two full turns
+let floor_z = 4
+let deck_z = height - 8              // the stairs come out on this deck
+let rise = (deck_z - floor_z) / steps
+let rb = base_d / 2
+let tier = (deck_z - 25) / 2 + 3
+let sr = bore_r + 0.8                // steps bite into the wall
+let window = polygon([-win_w/2, 0], [win_w/2, 0], [win_w/2, win_h - win_w*0.65], [0, win_h], [-win_w/2, win_h - win_w*0.65])
+
+part rook material PLA color "#e9dfc8" {
+  tower = revolve(polygon([0, 0], [rb, 0, r: 0.6], [rb, 4, r: 1], [rb - 2, 5.5], [rb - 2, 7.5, r: 0.8], [13, 10.5], [12, height - 17], [15.5, height - 13, r: 0.6], [15.5, height], [0, height]))
+  well  = cut cylinder(r: bore_r, h: height) at {x: 0, y: 0, z: floor_z}
+  crown = cut cylinder(r: 12.6, h: 20) at {x: 0, y: 0, z: deck_z}
+  low   = cut window(h: 30) at {x: 0, y: 0, z: 12} along -y repeat 4 around z
+  high  = cut window(h: 30) at {x: 0, y: 0, z: 12 + tier} along -y repeat 4 around z
+  gaps  = cut box(4.6, 30, h: 20) at {x: 0, y: 15, z: height - 5} repeat 6 around z
+  newel = add cylinder(d: newel_d, h: deck_z - floor_z + 1) at {x: 0, y: 0, z: floor_z - 1}
+  for i in 0..23: tread[i] = add polygon([0, 0], [sr*cos(i*30 - 1), sr*sin(i*30 - 1)], [sr*cos(i*30 + 31), sr*sin(i*30 + 31)], h: rise + 1) at {x: 0, y: 0, z: floor_z + i*rise - 1}
+}
+check single_solid(rook)
+check height(rook) == 60
+check min_wall(rook) >= 1.6

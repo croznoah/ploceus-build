@@ -1,0 +1,29 @@
+ploceus: fine FEA of `body` in case main gave no result (7.4 s)
+error[E0641] `body.bay.top`: `body.bay` has no face `top`
+  --> design.weave:175:7
+   |  fixed body.bay.top
+   |        ^^^^^^^^^^^^
+   = fix: its faces are: body.bay.opening, body.bay.side(+x), body.bay.side(-x)
+error[E0641] `body.pivot.side`: `body.pivot` has no face `side`
+  --> design.weave:176:7
+   |  fixed body.pivot.side
+   |        ^^^^^^^^^^^^^^^
+   = fix: its faces are: body.pivot.bore
+summarised: the full digest is 30066 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 12 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] body.bay.top; fix: its faces are: body.bay.opening, body.bay.side(+x), body.bay.side(-x); all of them, with fixes, under `problems` above
+ploceus: fine FEA of `body` in case main gave no result (7.3 s)
+checks
+  pass  safety_factor(cradle) >= 2  (safety_factor(cradle) is 19.3 (against yield 30 MPa along the part, by beam bending: the section through (-18, 8.5, 74.5) (9.72 x 59.6 mm, 336 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 1.56 MPa at (-29.9, 15.2, 74.5)) in … [more: --detail all]
+  skip  safety_factor(body) >= 2  (it is not a clean beam, plate or pressure vessel (0.00325 mm out from where it is held it is in 3 separate pieces (two arms or legs share the load)); and FEA did not run: FEA of `body` did not finish within its budget (4.3 s, stopped solving the first mesh; it had 23.4 s of processor time in 6.5 s, 1.4 s of it waiting for a core, the machine's load 12 on 8 cores: the machine was busy, so it may finish on a quiet
+  pass  safety_factor(fork) >= 2  (safety_factor(fork) is 10.2 (against PETG yield 30 MPa in the peak's direction; peak 2.94 MPa at (61, -4.9, 29.4)) in case main [FEA: 6,190 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (10.5 mm out from where it is held it is in … [more: --detail all]
+  pass  temperature(charger) <= 85 degC  (temperature is 81.8 °C at (-55.8, -0.7, 21.9) (mean 64 °C) with `heat 0.52 W in charger`, in a 25 °C room [tier: steady conduction on 10503 cells of 3.37 mm (cached by geometry and heat); assumes `motor`, `holder18650`, `cell`, `switch`, `charger`, `phone`, … [more: --detail all]
+  pass  keeps_shape(body)  (`body` (PETG, lightly loaded) at 33 °C with its own heat, in a 25 °C room: PASS, 37 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 10503 cells of 3.37 mm (cached by geometry and … [more: --detail all]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(plate)  [C0101]
+  pass  single_solid(cradle)  [C0101]
+  pass  min_wall(body) >= 1.2  (min_wall(body) is 1.301 mm, between `shaft_r.side` and `face_screws.bore[1]` near (-48, 44.2, 20))  [C0201]
+  pass  plugs_in(charger.usb)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  gap(wheel_drive, body) >= 1  (gap(wheel_drive, body) is 2.1 mm at the closest, near (-26.5, 46.1, 20), between `wheel_drive.disc` and `body.shell`)  [C0202]
+  pass  tip_angle(body, with: …) >= 10  (tip_angle(body, with: …) is 21.3 deg)  [C0210]
+  pass  tip_angle(body, with: …, pose: "cradle=90") >= 10  (tip_angle is 21.715 deg for `body` + `plate` + `motor` + `cell` + `holder18650` + `wheel_drive` + `wheel_free` + `wheel_front` + `tyre_drive` + `tyre_free` + `tyre_front` + `fork` + `dial` + `cradle` + `phone` posed cradle=90: centre of … [more: --detail all]
+note[N0306] wheels: `wheel_drive`, `wheel_free`, `wheel_front` turn on level axes and carry it on the floor (z = 1.5); nothing else reaches it

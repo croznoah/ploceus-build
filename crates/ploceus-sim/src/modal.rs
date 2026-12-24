@@ -34,6 +34,18 @@ pub struct ModalOptions {
 pub struct Carried {
     pub on: CarriedOn,
     pub kg: f64,
+    /// From the middle of what it sits on to its own, mm: it goes as that stretch of surface does,
+    /// and swings as that turns.
+    pub high: P3,
+}
+
+/// Carried weights by the nodes they sit on.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Riding {
+    /// Lying flat: so much on each node.
+    flat: Vec<(u32, f64)>,
+    /// Standing off: its mass, and how its middle goes with each node (`Σ B u`).
+    off: Vec<(f64, Vec<(u32, [f64; 9])>)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,12 +103,12 @@ pub(crate) struct Mass<'a> {
     mesh: &'a fea::QuadMesh,
     overlaps: [[f64; 10]; 10],
     of: Vec<f64>,
-    extra: Vec<(u32, f64)>,
+    extra: Riding,
 }
 
 impl<'a> Mass<'a> {
     /// `density`: kg/m^3.
-    pub fn new(mesh: &'a fea::QuadMesh, density: f64, extra: Vec<(u32, f64)>) -> Mass<'a> {
+    pub fn new(mesh: &'a fea::QuadMesh, density: f64, extra: Riding) -> Mass<'a> {
         let of = (0..mesh.tets.len())
             .map(|e| {
                 let p = mesh.corner_points(e);
@@ -107,7 +119,7 @@ impl<'a> Mass<'a> {
         Mass { mesh, overlaps: overlaps(), of, extra }
     }
     pub fn total(&self) -> f64 {
-        self.of.iter().sum::<f64>() + self.extra.iter().map(|e| e.1).sum::<f64>()
+        self.of.iter().sum::<f64>() + self.extra.flat.iter().map(|e| e.1).sum::<f64>() + self.extra.off.iter().map(|e| e.0).sum::<f64>()
     }
     /// `y = M x`.
     pub fn mul(&self, x: &[f64], y: &mut [f64]) {
@@ -123,15 +135,25 @@ impl<'a> Mass<'a> {
                 (0..3).for_each(|k| y[3 * t[a] as usize + k] += m * s[k]);
             }
         }
-        for &(v, m) in &self.extra {
+        for &(v, m) in &self.extra.flat {
             (0..3).for_each(|k| y[3 * v as usize + k] += m * x[3 * v as usize + k]);
+        }
+        for (m, by) in &self.extra.off {
+            let mut goes = [0.0; 3];
+            for (v, b) in by {
+                (0..9).for_each(|t| goes[t / 3] += b[t] * x[3 * *v as usize + t % 3]);
+            }
+            for (v, b) in by {
+                (0..9).for_each(|t| y[3 * *v as usize + t % 3] += m * b[t] * goes[t / 3]);
+            }
         }
     }
 }
 
 /// How each carried weight falls on the nodes: by the area of the faces around them.
-pub(crate) fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Vec<(u32, f64)> {
+pub(crate) fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Riding {
     let mut out: std::collections::BTreeMap<u32, f64> = Default::default();
+    let mut off = Vec::new();
     for c in carried {
         let areas: Vec<(f64, P3)> = mesh.boundary.iter().map(|f| { let (a, _, m) = fea::face_area_normal(f, &mesh.nodes); (a, m) }).collect();
         let faces: Vec<usize> = match &c.on {
@@ -144,13 +166,42 @@ pub(crate) fn on_nodes(mesh: &fea::QuadMesh, carried: &[Carried]) -> Vec<(u32, f
             }
         };
         let all: f64 = faces.iter().map(|&i| areas[i].0).sum();
+        if norm(c.high) > 0.0 {
+            let mut share: std::collections::BTreeMap<u32, f64> = Default::default();
+            for i in faces {
+                for &v in &mesh.boundary[i].v[3..] {
+                    *share.entry(v).or_default() += areas[i].0 / all / 3.0;
+                }
+            }
+            off.push((c.kg, off_by(&share.into_iter().collect::<Vec<_>>(), &mesh.nodes, c.high)));
+            continue;
+        }
         for i in faces {
             for &v in &mesh.boundary[i].v[3..] {
                 *out.entry(v).or_default() += c.kg * areas[i].0 / all / 3.0;
             }
         }
     }
-    out.into_iter().collect()
+    Riding { flat: out.into_iter().collect(), off }
+}
+
+/// How a point `high` off the middle of some nodes goes with them, going and turning as they do on
+/// the whole (by least squares, each by its share): for each node, `goes += B u`.
+fn off_by(share: &[(u32, f64)], nodes: &[P3], high: P3) -> Vec<(u32, [f64; 9])> {
+    let at = |v: u32| nodes[v as usize];
+    let mid: P3 = std::array::from_fn(|k| share.iter().map(|&(v, a)| a * at(v)[k]).sum());
+    let from = |v: u32| -> P3 { std::array::from_fn(|k| at(v)[k] - mid[k]) };
+    let back = fea::inertia(share.iter().map(|&(v, a)| (from(v), a)));
+    let cross = |d: P3| [0.0, -d[2], d[1], d[2], 0.0, -d[0], -d[1], d[0], 0.0];
+    // They turn by `back Σ a d × u`, and the point goes by that turn times `high`.
+    let arm = sparse::mat3_mul(&cross(high.map(|x| -x)), &back);
+    share
+        .iter()
+        .map(|&(v, a)| {
+            let m = sparse::mat3_mul(&arm, &cross(from(v)));
+            (v, std::array::from_fn(|t| a * (if t % 4 == 0 { 1.0 } else { 0.0 } + m[t])))
+        })
+        .collect()
 }
 
 /// Ways of ringing as they are found: each one's `1 / w^2` (kg mm/N) and how it moves.
@@ -165,7 +216,7 @@ pub(crate) struct Ways {
 pub(crate) struct Ringing {
     pub model: fea::Model,
     pub size: SizeGrid,
-    extra: Vec<(u32, f64)>,
+    extra: Riding,
     density: f64,
 }
 

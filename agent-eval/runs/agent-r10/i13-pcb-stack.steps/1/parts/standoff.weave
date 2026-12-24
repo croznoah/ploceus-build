@@ -1,0 +1,11 @@
+design standoff "standoff, standoff, standoff, standoff (from board_stack_housing)"
+use "../params.weave"
+
+for i in 1..4 {
+  part standoff[i] reference material brass {
+    body = hex(af: 5.5, h: stack) at {x: brd[i][1], y: -y1 - pcb_t, z: brd[i][2]} along -y
+    bore = cut hole(M3 tap, depth: 9) on body.top
+    stud = add cylinder(d: 2.9, h: 6) on body.bottom
+  }
+}
+

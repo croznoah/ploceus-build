@@ -1,0 +1,61 @@
+  pass  single_solid(mask)  [C0101]
+  pass  min_wall(mask) >= 1.2  (min_wall(mask) is 1.559 mm, between `skin.top` and `lids.face` near (-29.3, -75.3, 59.4))  [C0201]
+  pass  mass(mask) <= 60 g  (mass(mask) is 52.986 g (PETG, solid as modelled))  [C0213]
+  pass  gap(mask, child) >= 1  (gap(mask, child) is 2.107 mm at the closest, near (6.1, -78.7, 54.3), between `mask.inside` and `child.head`)  [C0202]
+  pass  fits_bed(mask, bed: size(220, 220, 250))  [C0102]
+problems: E0904 mask.soft (each with its fix under `problems` at the end)
+
+part mask (PETG, printed): 152.934 x 100.39 x 147.964 mm (x -76.467..76.467, y -128.5..-28.11, z 0..147.964), 41,721.2 mm³, 122 faces, 4 holes or loops through
+  core    cylinder d160 h156                                +3,136,566 mm³  [x -80..80, y -80..80, z 0..156]
+  skin    polygon 19 points h1.6 on core.side at … wrap, wrapped round the cylinder     +33,446.6 mm³  [x -76.4..76.4, y -81.6..-28.11, z 0..147.96]
+  cheeks  polygon 10 points (2 smooth) h2.3 on core.side at … wrap mirror +x x2, mirrored, wrapped round the cylinder      +2,249.4 mm³  [x -74.69..74.69, y -80.23..-34.26, z 3.5..47]
+  ears    polygon 3 points h2.3 on core.side at … wrap mirror +x x2, mirrored, wrapped round the cylinder        +975.8 mm³  [x -67.18..67.18, y -71.47..-47.13, z 101.36..134.78]
+  pads    rect 18x20 r4 on core.side wrap x2, wrapped round the cylinder      +853.9 mm³  [x -76.47..76.47, y -48.02..-31.3, z 54..74]
+  snout   loft ellipse 60x88 to ellipse 54x84 to ellipse 28x48 to ellipse 10x8 (smooth) h66 at …     +58,436.1 mm³  [x -30..30, y -122.01..-75.9, z 0..66]
+  nose    ellipsoid 23x17x20 at …                             +1,999.6 mm³  [x -11.5..11.5, y -128.5..-113.54, z -3.5..16.5]
+  foot    box 60x80x20 at …                                     −332.3 mm³  [x -30..30, y -128.5..-70, z -3.5..0]
+  inside  cylinder d160 h160 at …                           −3,136,566 mm³  [x -74.9..74.9, y -80..-28.11, z 0..147.96]
+  soft    chamfer                                           not built yet (see problems)
+  hollow  loft ellipse 56.8x84.8 to ellipse 50.32x80 to ellipse 24.16x43.84 to ellipse 6.16x3.84 (smooth) h67 at …     −53,745.9 mm³  [x -28.3..28.3, y -120.39..-74.86, z 0..65.89]
+  eyes    spline outline through 6 points h130 at … along -y mirror +x x2, mirrored      −1,900.7 mm³  [x -48.66..48.66, y -80.14..-63.5, z 36.99..61.73]
+  lids    fillet 0.5 on 2 edges                                   −9.8 mm³
+  band    rect 4x12 r1.9 on inside.side through x2              −251.5 mm³  [x -73.37..73.37, y -41.88..-37.02, z 58..70]
+
+part child (reference): 143 x 198 x 205 mm (x -71.5..71.5, y -96..102, z -50.5..154.5), 2,775,516 mm³, 6 faces
+  head  ellipsoid 143x180x205 at …    +2,762,873 mm³  [x -71.5..71.5, y -78..102, z -50.5..154.5]
+  tip   ellipsoid 28x36x34 at …        +12,643.2 mm³  [x -14..14, y -96..-68.29, z 3..37]
+
+checks
+  pass  single_solid(mask)  [C0101]
+  pass  min_wall(mask) >= 1.2  (min_wall(mask) is 1.559 mm, between `skin.top` and `lids.face` near (-29.3, -75.3, 59.4))  [C0201]
+  pass  mass(mask) <= 60 g  (mass(mask) is 52.986 g (PETG, solid as modelled))  [C0213]
+  pass  gap(mask, child) >= 1  (gap(mask, child) is 2.107 mm at the closest, near (6.1, -78.7, 54.3), between `mask.inside` and `child.head`)  [C0202]
+  pass  fits_bed(mask, bed: size(220, 220, 250))  [C0102]
+  look  looks("front: two tall pointed ears, slanted almond eyes, a snout narrowing up between them, zigzag cheek fur, raised cheeks; side: snout sloping down to a round nose, ears upright; top: skin curved round the face", seen: "front: two tall pointed ears with raised inner triangles, slanted almond eyes, a snout tapering up between them to the brow, zigzag lower edge, raised cheeks; side: snout sloping down to a round nose, ears upright; top: skin curved round the face")  (observation recorded, visual match unverified)  [C0105]
+note[N0112] outline: `mask` front fills 73% of its hull, 1.03 wide per tall, 1 notch (top 19% of the hull, 36% deep), 2 holes; right fills 82% of its hull, 0.67 wide per tall, 2 notches (left 12% of the hull, 58% deep; bottom 1% of the hull, 11% deep), 2 holes; top fills 28% of its hull, 1.53 wide per tall, 3 notches (top 62% of the hull, 52% deep; left 4% of the hull, 23% deep; right 4% of the hull, 23% deep), 0 … [more: --detail N0112]
+note[N0202] bill of materials: make mask (53 g PETG, 41.7 cm³); not made here (reference) child
+note[N0110] gaps between parts: `mask` to `child` 2.1 mm at the closest, near (-6.2, -78.7, 54)
+note[N0604] print: `mask` lies on its -z side (`print: -z`): 152.9 x 100.4 x 147.9 mm, 307 mm² on the bed; needs support under 7 faces (118.9 mm²): `eyes.side[2]` overhangs at 90 deg from upright (50 prints), 36.9 mm² at [x -47.8..-19.6, y -79.2..-64.7, z 51.6..61.7]; `eyes.side[1]` overhangs at 90 deg from upright (50 prints), 36.9 mm² at [x 19.6..47.8, y -79.2..-64.7, z 51.6..61.7]; `lids.face` overhangs at 86 deg … [more: --detail N0604]
+note[N0602] material: `mask` PETG 53 g solid, about 53 g printed, 17.35 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0590] accepted W0751 `mask` ("the slanted lids are the look: a little support in the two eye openings, which snaps out"): `mask` lying on its -z side needs support under 118.9 mm²: `eyes.side[2]` overhangs at 90 deg from upright (50 prints), 36.9 mm² at [x -47.8..-19.6, y -79.2..-64.7, z 51.6..61.7]; `eyes.side[1]` overhangs at 90 deg from upright (50 prints), 36.9 mm² at [x 19.6..47.8, y -79.2..-64.7, z … [more: --detail N0590]
+note[N0590] accepted W0754 `mask` ("print with a brim"): `mask` lying on its -z side stands 147.9 mm tall on 313.7 mm² of bed: too small a foot to stay stuck down
+
+problems
+error[E0904] mask.soft: a chamfer running on smoothly from the edge between skin.side(3) and inside.side to the edge between skin.round(4) and inside.side is not built yet: the faces curve differently where they meet, near (54.31, -58.74, 0.36)
+  --> design.weave:36:20
+   |  soft   = chamfer edges(inside.side) 0.4     // no sharp edge against the skin
+   |                   ^^^^^^^^^^^^^^^^^^
+   = fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp
+   = kernel: chamfer, blend-trace (not-built): skin.side(3) (spline), inside.side (cylinder), skin.round(4) (spline), inside.side (cylinder); at (54.311, -58.739, 0.36)
+end: 1 error, 0 warnings; 5 checks pass; first error[E0904] mask.soft; fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp; all of them, with fixes, under `problems` above
+fox_mask: Light fox half mask for a 9 year old, tied on with an elastic band
+built in 9848 ms, 2 parts, 1 error, 0 warnings (2 accepted); 5 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] mask.soft: a chamfer running on smoothly from the edge between skin.side(3) and inside.side to the edge between skin.round(4) and inside.side is not built yet: the faces curve differently where they meet, near (54.31, -58.74, 0.36)
+  --> design.weave:36:20
+   |  soft   = chamfer edges(inside.side) 0.4     // no sharp edge against the skin
+   |                   ^^^^^^^^^^^^^^^^^^
+   = fix: a fillet runs on across here; or chamfer these edges in separate features, or leave one of them sharp
+   = kernel: chamfer, blend-trace (not-built): skin.side(3) (spline), inside.side (cylinder), skin.round(4) (spline), inside.side (cylinder); at (54.311, -58.739, 0.36)
+Form (advisory) mask: 41.7 cm³ solid, 1.8% of axis-aligned box, volume centroid 37% up, largest planar face 268 mm². Approx. silhouette fill front/right/top 69/49/17%. Outline (the silhouette's shape): front fills 73% of its hull, 1.03 wide per tall, 1 notch (top 19% of the hull, 36% deep), 2 holes; right fills 83% of its hull, 0.68 wide per tall, 2 notches (left 12% of the hull, 59% deep; bottom 1% of the hull, 11% deep), 2 holes; top fills 28% of its hull, 1.53 wide per tall, 3 notches (top 63% of the hull, 52% deep; left 4% of the hull, 26% deep; right 4% of the hull, 26% deep), 0 holes.
+wrote a.png (2 views, drawn on the CPU in 261 ms)

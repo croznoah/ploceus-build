@@ -1,0 +1,15 @@
+built in 25 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0108 cut (each with its fix under `problems` at the end)
+
+problems
+error[E0108] `cut` is not something a part can be
+  --> design.weave:6:28
+   |  part washer material steel cut {
+   |                             ^^^
+   = fix: after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or sheet, cut, moulded, cast, printed), `grain: x` (wood), `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color "#e8823a"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color "#e8823a" {`
+end: 1 error, 0 warnings; first error[E0108] cut; fix: after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or s…; all of them, with fixes, under `problems` above
+nothing to render
+2:  ploceus build <file.weave> [--look [out.png]] [--stl <dir>] [--step <out.step>] [--3mf <out.3mf>] [--dxf <dir>] [--json]
+3:               exports are validated: a part with a broken mesh or solid is left out (--allow-invalid writes it anyway)
+design.weave

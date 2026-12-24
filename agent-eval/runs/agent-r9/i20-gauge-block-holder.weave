@@ -1,0 +1,37 @@
+design fixture_plate "Tool steel fixture plate, 100 x 60 x 15, two 8 mm dowels 80 mm apart, four M6 taps"
+
+param length = 100
+param width = 60
+param thick = 15
+param dowel_d = 8
+param dowel_pitch = 80
+param tap_x = 50 in 20..60   // M6 pattern, along the length
+param tap_y = 40 in 15..44   // and across it
+
+part plate material o1 made: machined {
+  body = box(length, width, h: thick)
+  dowel_a = cut hole(d: dowel_d) on body.top at {x: -dowel_pitch/2, y: 0} through
+  dowel_b = cut hole(d: dowel_d) on body.top at {x: dowel_pitch/2, y: 0} through
+  taps = cut hole(M6 tap) on body.top at corners(tap_x, tap_y) through
+  edge = chamfer edges(body.top, body) 0.5
+  edge_b = chamfer edges(body.bottom, body) 0.5
+}
+
+datum A plate.body.top
+datum B plate.dowel_a
+datum C plate.dowel_b
+
+finish plate.body.top Ra 0.8
+tolerance plate.body.top flatness 0.01
+tolerance plate.dowel_a H7
+tolerance plate.dowel_b H7
+tolerance plate.dowel_a perpendicularity 0.02 to A
+tolerance plate.dowel_b position 0.04 to A, B   // zone 0.04 wide: 80 mm apart, 0.02 either way
+tolerance plate.taps position 0.2 to A, B, C
+tolerance plate general medium
+
+check single_solid(plate)
+check makeable(plate)
+check width(plate) == 100
+check depth(plate) == 60
+check height(plate) == 15

@@ -1,0 +1,106 @@
+design phone_box "Watertight kayak box for a phone: face-seal O-ring, screwed lid"
+
+param phone_l = 160 in 120..180 @user
+param phone_w = 78 in 60..90 @user
+param phone_t = 10 in 6..14 @user
+param room = 1.5 in 1..4          // beside the phone, each side
+param foam = 1.5 in 1..4          // under and over the phone
+param floor_t = 4 in 3..6
+param lid_t = 5 in 4..8
+// O-ring AS568-259: inside 158.34 mm, cord 3.53 mm
+param ring_id = 158.34 in 100..200
+param cord = 3.53 in 2.5..5.4
+param groove_d = 2.75 in 2..4.5   // 22 % squeeze
+param groove_w = 4.6 in 3..7
+param land_in = 4 in 2.5..6       // cavity to groove
+param land_out = 3 in 2.4..6      // groove to outside
+param groove_r = 10.5 in 8..14    // inner corner radius, 3 x cord
+
+let cav = size(phone_l + 2*room, phone_w + 2*room)
+let cav_h = phone_t + 2*foam
+let base_h = floor_t + cav_h
+let gi = size(cav.x + 2*land_in, cav.y + 2*land_in)
+let go = size(gi.x + 2*groove_w, gi.y + 2*groove_w)
+let out = size(go.x + 2*land_out, go.y + 2*land_out)
+let out_r = groove_r + groove_w + land_out
+let sx = go.x/2 + 4.4
+let sy = go.y/2 + 4.4
+let k = (groove_r + groove_w + 4.4) * 0.7071
+let cx = gi.x/2 - groove_r + k
+let cy = gi.y/2 - groove_r + k
+let screws = [[cx, cy], [-cx, cy], [cx, -cy], [-cx, -cy], [30, sy], [-30, sy], [30, -sy], [-30, -sy], [sx, 0], [-sx, 0]]
+let eye_x = -(out.x/2 + 5)
+// how much the ring is stretched round the inner side of its groove
+let inner_len = 2*(gi.x + gi.y) - 8*groove_r + 2*3.14159*groove_r
+let stretch = inner_len / (3.14159 * ring_id) - 1
+let squeeze = (cord - groove_d) / cord
+let fill = 3.14159 * cord * cord / 4 / (groove_d * groove_w)
+
+part phone reference {
+  body = rounded_box(phone_l, phone_w, h: phone_t, r: 8) at {x: 0, y: 0, z: floor_t + foam}
+}
+part pad reference {
+  body = rounded_box(phone_l - 4, phone_w - 4, h: foam, r: 6) at {x: 0, y: 0, z: floor_t}
+}
+
+// the O-ring as it sits squeezed under the lid, against the inner side of its groove
+part ring reference color "#111111" {
+  body = rounded_box(gi.x + 7.1, gi.y + 7.1, h: groove_d, r: groove_r + 3.55) at {x: 0, y: 0, z: base_h - groove_d}
+  open = cut rounded_box(gi, h: groove_d, r: groove_r) at {x: 0, y: 0, z: base_h - groove_d}
+}
+
+part base material PETG color "#f28c28" {
+  body   = rounded_box(out, h: base_h, r: out_r)
+  lugs   = add cylinder(d: 13, h: base_h) at [for p in screws: {x: p[1], y: p[2], z: 0}]
+  tab    = add cylinder(d: 15, h: base_h) at {x: eye_x, y: 24, z: 0}
+  cavity = cut rounded_box(cav, h: cav_h, r: 4) at {x: 0, y: 0, z: floor_t}
+  groove = cut rounded_box(go, h: groove_d, r: groove_r + groove_w) at {x: 0, y: 0, z: base_h - groove_d}
+  island = add rounded_box(gi, h: groove_d, r: groove_r) at {x: 0, y: 0, z: base_h - groove_d}
+  again  = cut rounded_box(cav, h: cav_h, r: 4) at {x: 0, y: 0, z: floor_t}
+  holes  = cut hole(M4 clearance) on body.top at screws through
+  nuts   = cut hex(M4 lock nut, depth: 9) on body.bottom at screws
+  eye    = cut hole(d: 6) on body.top at {x: eye_x, y: 24} through
+  soften = chamfer body.bottom.edges 0.8
+}
+
+part lid material PETG color "#30353a" {
+  plate = rounded_box(out, h: lid_t, r: out_r) at {x: 0, y: 0, z: base_h}
+  lugs  = add cylinder(d: 13, h: lid_t) at [for p in screws: {x: p[1], y: p[2], z: base_h}]
+  holes = cut hole(M4 clearance) on plate.top at screws through
+  pry   = cut box(4, 10, h: 1.2) at {x: -out.x/2, y: 24, z: base_h}
+  soften = chamfer edges(plate.top, plate, lugs) 0.8
+}
+
+accept W0549 phone "the phone is not charged inside a sealed box"
+
+assembly { lid slide +z range [0, 40] "lift off once the screws are out" }
+
+hardware M4x20 socket x10 at lid.holes nut: base.nuts "A4 stainless lid screws, lock nuts"
+hardware M4 washer x10 at lid.holes "A4 stainless"
+
+// ring pushes the lid up: 1.5 N per mm of ring, about 765 N, between the screws
+fixed lid.holes
+loadcase seal {
+  load 257 N on lid.plate.bottom within y 40.5..49.1, x -80..80
+  load 257 N on lid.plate.bottom within y -49.1..-40.5, x -80..80
+  load 125 N on lid.plate.bottom within x 81.5..90.1, y -40..40
+  load 125 N on lid.plate.bottom within x -90.1..-81.5, y -40..40
+}
+loadcase sunk { pressure 0.01 MPa on lid.plate.top }
+fixed base.holes
+loadcase sunk_base { pressure 0.01 MPa on base.body.bottom }
+loadcase leash { load 150 N on base.eye toward -x }
+
+check safety_factor(lid, ignore: [soften, pry], fine: true) >= 2
+check deflection(lid, case: seal, ignore: [soften, pry], fine: true) <= 0.25 mm
+check deflection(lid, case: sunk) <= 1 mm
+check deflection(base, case: sunk_base) <= 1 mm
+check safety_factor(base) >= 2
+check single_solid(base, lid)
+check min_wall(base, lid) >= 1.6
+check fits_bed(base, lid, bed: size(220, 220, 250))
+check squeeze >= 0.18
+check squeeze <= 0.28
+check stretch >= 0
+check stretch <= 0.03
+check fill <= 0.85

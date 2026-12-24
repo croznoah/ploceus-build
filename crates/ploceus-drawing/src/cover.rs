@@ -515,13 +515,7 @@ impl Cover {
                 }
                 faces.iter().for_each(|&f| s.said[f] = true);
             }
-            if rd.csk.is_some() {
-                for &f in &rd.faces {
-                    if matches!(prep.surface(f), Surface::Cone { .. }) {
-                        s.said[f] = true;
-                    }
-                }
-            }
+            rd.csk_faces.iter().for_each(|&f| s.said[f] = true);
             // The floors its depths say, and the ends of a turned part's steps.
             let mut at: Vec<f64> = Vec::new();
             if steps {

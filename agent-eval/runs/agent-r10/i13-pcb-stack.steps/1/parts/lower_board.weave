@@ -1,0 +1,13 @@
+design lower_board "lower_board (from board_stack_housing)"
+use "../params.weave"
+
+part lower_board reference material pcb_cu color "#1f6b3a" {
+  pcb  = box(x: bl, y: pcb_t, z: bw) at {x: 0, y: -y1 - pcb_t/2, z: -bw/2}
+  mount = cut hole(d: 3.2) on pcb.side(-y) at brd through
+  rj   = add box(x: 21, y: 13.5, z: 16) at {x: -bl/2 + 10.5, y: -y1 - pcb_t - 6.75, z: rj_z - 8}
+  dc   = add box(x: 14.4, y: 11, z: 9) at {x: -bl/2 + 7.2, y: -y1 - pcb_t - 5.5, z: dc_z - 4.5}
+  rj_in = cut port(11.7, 8, depth: 12) on rj.side(-x)
+  dc_in = cut port(6.5, 6.5, depth: 10) on dc.side(-x)
+}
+check plugs_in(lower_board.rj_in)
+check plugs_in(lower_board.dc_in)

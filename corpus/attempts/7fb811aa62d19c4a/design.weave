@@ -1,0 +1,60 @@
+design bike_rack "Welded rear rack, 10 x 1.5 mm steel tube, 20 kg, four M5 eyelets"
+
+// Origin: middle of the bike, on the line through the two lower eyelets. +y is backward, +z up.
+param od = 10 in 8..12                      // tube
+param bore = 7 in 5..8
+param tab_t = 5 in 4..6                     // laser-cut lugs
+param low_span = 145 in 125..175 @user      // over the outer faces of the lower eyelets
+param up_rise = 360 in 340..375 @user       // upper eyelets above the lower ones
+param up_fwd = 170 in 140..200 @user        // upper eyelets in front of the lower ones
+param up_span = 100 in 80..130 @user        // over the outer faces of the upper eyelets
+param deck_z = 395 in 390..420              // middle of the deck tubes
+param deck_back = 215 in 180..260
+param tyre_r = 361 in 330..365 @user        // 700 x 50
+param bend_r = 30 in 25..40                 // to the middle of the tube
+
+let lx = low_span/2 + tab_t/2               // plane of the legs and rails
+let ux = up_span/2 + tab_t/2
+let bar_y = [-70, 10, 90, 160]
+let leg_low = [[-13, 22], [16, 22]]         // y, z where the front and back leg start
+let leg_top = [-85, 175]                    // y where they meet the rail
+let sides = [-1, 1]
+let rail_run = path([-ux, 18 - up_fwd, up_rise + 10], [-ux, 48 - up_fwd, up_rise + 26], [-lx, 98 - up_fwd, deck_z], [-lx, deck_back, deck_z], [lx, deck_back, deck_z], [lx, 98 - up_fwd, deck_z], [ux, 48 - up_fwd, up_rise + 26], [ux, 18 - up_fwd, up_rise + 10], r: bend_r)
+
+let low_lug(t) = polygon([-9, -9, r: 8.5], [9, -9, r: 8.5], [30, 34, r: 3], [-26, 34, r: 3], h: t)
+let up_lug(t) = polygon([-9, -4, r: 6], [2, -10, r: 6], [40, 10, r: 3], [31, 27, r: 3], [-4, 10, r: 6], h: t)
+
+part rail material s355 color "#30343a" {
+  body = sweep(circle(d: od), along: rail_run) at {x: 0, y: 0, z: 0}
+  inner = cut sweep(circle(d: bore), along: rail_run) at {x: 0, y: 0, z: 0}
+  slot_l = cut up_lug(tab_t) at {x: -ux - tab_t/2, y: -up_fwd, z: up_rise} along +x
+  slot_r = cut up_lug(tab_t) at {x: ux - tab_t/2, y: -up_fwd, z: up_rise} along +x
+}
+for i in 1..2 {
+  part low_tab[i] material s355 made: cut color "#8a4b2a" {
+    body = low_lug(tab_t) at {x: sides[i]*lx - tab_t/2, y: 0, z: 0} along +x
+    eye  = cut hole(M5 clearance) on body.top at {y: 0, z: 0} through
+  }
+  part up_tab[i] material s355 made: cut color "#8a4b2a" {
+    body = up_lug(tab_t) at {x: sides[i]*ux - tab_t/2, y: -up_fwd, z: up_rise} along +x
+    eye  = cut hole(M5 clearance) on body.top at {y: -up_fwd, z: up_rise} through
+  }
+  for j in 1..2 {
+    part leg[i, j] material s355 color "#30343a" {
+      let x0 = sides[i]*lx
+      let run = path([x0, leg_low[j][1], leg_low[j][2]], [x0, leg_top[j], deck_z - 1])
+      body  = sweep(circle(d: od), along: run) at {x: 0, y: 0, z: 0}
+      inner = cut sweep(circle(d: bore), along: run) at {x: 0, y: 0, z: 0}
+      cope  = cut cylinder(d: od, h: 80) at {x: x0, y: leg_top[j] - 40, z: deck_z} along +y
+      slit  = cut low_lug(tab_t) at {x: x0 - tab_t/2, y: 0, z: 0} along +x
+    }
+  }
+}
+for k in 1..4 {
+  part bar[k] material s355 color "#30343a" {
+    body   = tube(od: od, id: bore, h: 2*lx - 2) at {x: 1 - lx, y: bar_y[k], z: deck_z} along +x
+    cope_l = cut cylinder(d: od, h: 40) at {x: -lx, y: bar_y[k] - 20, z: deck_z} along +y
+    cope_r = cut cylinder(d: od, h: 40) at {x: lx, y: bar_y[k] - 20, z: deck_z} along +y
+  }
+  weld bar[k] to rail fillet 2 mm
+}

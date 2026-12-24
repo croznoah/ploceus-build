@@ -1,0 +1,48 @@
+design fox_mask "Light fox half mask for a 9 year old, tied on with an elastic band"
+
+param wall     = 1.6 in 1.4..2.4      // skin thickness
+param face_r   = 80 in 74..88         // inside radius round the face
+param pupils   = 56 in 50..62         // distance between the pupils
+param eye_z    = 48 in 44..54         // eye height above the lower edge (just under the nose)
+param raise    = 0.7 in 0.4..1        // raised areas to paint white
+param band_w   = 10 in 6..14          // widest flat elastic that fits
+
+let r_out = face_r + wall
+
+// Front is -y, up is +z. It prints standing as worn: the snout is open below.
+part mask material PLA color "#e8762c" {
+  body  = cylinder(d: 2*r_out, h: 156)
+
+  // raised areas, wrapped round the front, trimmed by the outline below
+  cheeks = add polygon([18, -50], [18, 14], spline([42, 21], [70, 30], [96, 52]), [120, 60], [120, -50], h: raise) on body.side at {angle: -90, z: 0} wrap mirror x
+  ears   = add polygon([44, 104, r: 3], [80, 103, r: 3], [62, 137, r: 3], h: raise) on body.side at {angle: -90, z: 0} wrap mirror x
+  pads   = add rect(20, band_w + 12, r: 4, h: 1.2) on body.side at {angle: -90 + 61, z: 62}, {angle: -90 - 61, z: 62} wrap
+
+  outline = intersect polygon(
+    [-30, 0], [30, 0], [42, 18, r: 3], [55, 0, r: 1], [65, 0, r: 2], [76, 32, r: 8], [76.5, 74, r: 10],
+    [73, 94, r: 10], [58, 152, r: 4], [24, 98, r: 8], [0, 94, r: 30],
+    [-24, 98, r: 8], [-58, 152, r: 4], [-73, 94, r: 10],
+    [-76.5, 74, r: 10], [-76, 32, r: 8], [-65, 0, r: 2], [-55, 0, r: 1], [-42, 18, r: 3],
+    h: 130) at {x: 0, y: 0, z: 0} along -y
+
+  snout = add loft(ellipse(60, 88), ellipse(54, 84), ellipse(28, 48), ellipse(10, 8), at: [0, 16, 40, 66]) at {x: 0, y: -(face_r - 2), z: 0}
+  nose  = add ellipsoid(22, 16, h: 17) at {x: 0, y: -(face_r + 40), z: 8}
+  foot  = cut box(60, 60, h: 20) at {x: 0, y: -(face_r + 40), z: -20}
+
+  inside = cut cylinder(d: 2*face_r, h: 160) at {x: 0, y: 0, z: 0}
+  hollow = cut loft(ellipse(60 - 2*wall, 88 - 2*wall), ellipse(54 - 2.3*wall, 84 - 2.5*wall), ellipse(28 - 2.4*wall, 48 - 2.6*wall), ellipse(10 - 2.4*wall, 8 - 2.6*wall), at: [0, 16, 40, 66]) at {x: 0, y: -(face_r - 2), z: 0}
+
+  eyes  = cut polygon([pupils/2 - 16, eye_z - 6], spline([pupils/2 - 2, eye_z - 11], [pupils/2 + 13, eye_z - 4]), [pupils/2 + 21, eye_z + 11], spline([pupils/2 + 4, eye_z + 13], [pupils/2 - 9, eye_z + 7]), h: 130) at {x: 0, y: 0, z: 0} along -y mirror x
+  band  = cut slot(band_w + 2, 4) on body.side at {angle: -90 + 61, z: 62, rot: 90}, {angle: -90 - 61, z: 62, rot: 90} through wall
+}
+
+// a 9 year old's head, for fit only
+part child reference {
+  head = ellipsoid(140, 176, h: 205) at {x: 0, y: -(face_r - 2) + 88, z: -40}
+  tip  = add ellipsoid(28, 36, h: 34) at {x: 0, y: -(face_r - 2), z: 12}
+}
+
+check single_solid(mask)
+check min_wall(mask) >= 1.2
+check volume(mask) <= 50000
+check fits_bed(mask, bed: size(220, 220, 250))

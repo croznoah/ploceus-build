@@ -1,0 +1,45 @@
+cactus_magnet: Little potted cactus fridge magnet, 10x3 round magnet pressed into the back
+built in 87 ms, 2 parts, 2 errors, 0 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 cactus.soft, E0904 cactus.soft_pot (each with its fix under `problems` at the end)
+
+part cactus (PLA, printed): 42.5 x 10 x 61.1 mm (x -21.25..21.25, y -10..0, z 0..61.1), 11,246.3 mm³, 92 faces
+  trunk     stroke 2 points w20 h7 at … along -y                +6,819.1 mm³  [x -10..10, y -7..0, z 2..55]
+  arm_l     stroke 3 points w8.5 h6 at … along -y               +1,007.9 mm³  [x -21.25..-10, y -6..0, z 20.75..41.25]
+  arm_r     stroke 3 points w8.5 h6 at … along -y               +1,058.9 mm³  [x 10..21.25, y -6..0, z 27.75..49.25]
+  soft      fillet                                            FAILED (see problems)
+  pot       polygon 4 points h8.5 at … along -y                 +1,348.7 mm³  [x -13..13, y -8.5..0, z 0..14]
+  rim       polygon 4 points h10 at … along -y, touches `trunk`, `pot`; 2.75 mm short of `arm_l` near (-10, 0, 19.4)          +786 mm³  [x -15..15, y -10..0, z 12..18]
+  soft_pot  fillet                                            not built yet (see problems)
+  flower    cylinder d5 h7.5 along -y x5                          +409.3 mm³  [x -5.92..5.92, y -7.5..0, z 49.59..61.1]
+  heart     cylinder d4.4 h8.5 at … along -y                       +34.3 mm³  [x -2.2..2.2, y -8.5..-7.5, z 52.8..57.2]
+  spines    stroke 2 points w1.6 h7.7 along -y x6                    +32 mm³  [x -5.3..5.3, y -7.7..-7, z 22.2..45.3]
+  seat      cylinder d10.1 h3.1 at … along -y                     −248.4 mm³  [x -5.05..5.05, y -3.1..0, z 28.95..39.05]
+  lead      chamfer 0.3 on 1 edge                                   −1.5 mm³
+
+part magnet (reference): 10 x 3 x 10 mm (x -5..5, y -3.1..-0.1, z 29..39), 235.6 mm³, 3 faces
+  disc  cylinder d10 h3 at … along -y        +235.6 mm³  [x -5..5, y -3.1..-0.1, z 29..39]
+
+checks
+  pass  single_solid(cactus)  [C0101]
+  pass  min_wall(cactus) >= 1.6  (min_wall(cactus) is 1.6 mm, between `spines.side(1)[1]` and `spines.side(3)[1]` near (-4.5, -7.2, 25.3))  [C0201]
+note[N0202] bill of materials: make cactus (13.9 g PLA, 11.2 cm³); not made here (reference) magnet
+note[N0110] gaps between parts: `cactus` touches `magnet` over x -5..5, y -3.1, z 29..39
+note[N0604] print: `cactus` lies on its +y side (`print: +y`): 42.5 x 61.1 x 10 mm, 1452.2 mm² on the bed; needs no support; bridges `seat.floor` 10.1 mm (within the 20 mm it spans)
+note[N0602] material: `cactus` PLA 13.9 g solid, about 13.9 g printed, 4.68 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+problems
+error[E0520] cactus.soft: a fillet of 2 mm does not fit on the edge between trunk.side(1) and arm_r.top: trunk.side(1) is only 1 mm wide there
+  --> design.weave:16:3
+   |  soft = fillet [trunk.top.edges, arm_l.top.edges, arm_r.top.edges] 2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 1 mm (smaller sizes tried (1.5, 1, 0.95, 0.6) do not build either)
+   = kernel: fillet, blend-size (face-too-narrow): trunk.side(1) (plane), arm_r.top (plane), edge 2 (line); size 2; width 1; largest 1
+error[E0904] cactus.soft_pot: too large for these edges, where 0.75 builds: the fillets meet at a corner where 2 of these edges meet near (12.57, -8.50, 12.00), and the result there would leave a step where a round's edge stops short (near (11.67, -8.55, 12.55)): a fillet through that corner is not built yet
+  --> design.weave:19:21
+   |  soft_pot = fillet [pot.top.edges, rim.top.edges] 1
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `soft_pot = fillet [pot.top.edges, rim.top.edges] 0.75` (tried: it builds): the largest of 0.75, 0.5, 0.3 that does. Or: a fillet of 0.75 mm builds through that corner
+   = kernel: fillet, junction-check (tool-step): soft_pot.tool2 (plane); edges at corner 2; leave a step where a round's edge stops short (near (11.67, -8.55, 12.55)); at (12.571, -8.5, 12)
+   = may only come from `cactus.soft` failing: fix that first, then look at this again
+end: 2 errors, 0 warnings; 2 checks pass; first error[E0520] cactus.soft; fix: the largest fillet that fits there is just under 1 mm (smaller sizes tried (1.5, 1, 0.95, 0.6) do not build either); all of them, with fixes, under `problems` above

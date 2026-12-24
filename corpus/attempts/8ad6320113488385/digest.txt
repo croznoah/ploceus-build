@@ -1,0 +1,42 @@
+leaf_trivet: Round oak trivet, pierced leaves, routed with one 1/4 inch bit
+built in 1367 ms, 1 part, 2 errors, 0 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0341 trivet.base1, E0341 trivet.belly1 (each with its fix under `problems` at the end)
+
+part trivet (oak, machined): 200 x 200 x 20 mm (x -100..100, y -100..100, z 0..20), 551,159 mm³, 147 faces, keeps 76.8 ml of water standing after a rinse (20 mm deep), 18 holes or loops through
+  disc    cylinder d200 h20                                   +628,318 mm³  [x -100..100, y -100..100, z 0..20]
+  base1   polygon(…, …, …, …, h: stock_t)                   FAILED (see problems)
+  belly1  polygon(…, …, …, …, …, h: stock_t)                FAILED (see problems)
+  tip1    polygon 4 points h20 at … repeat … x6, turned about z       −18,963.3 mm³  [x -84.43..84.43, y -76.59..76.59, z 0..20]
+  base2   polygon(…, …, …, …, h: stock_t)                   FAILED (see problems)
+  belly2  polygon(…, …, …, …, …, h: stock_t)                FAILED (see problems)
+  tip2    polygon 4 points h20 at … repeat … x6, turned about z       −18,963.3 mm³  [x -84.43..84.43, y -76.59..76.59, z 0..20]
+  bud     polygon 4 points h20 at … repeat … x6, turned about z       −39,232.1 mm³  [x -77.86..77.86, y -89.36..89.36, z 0..20]
+
+checks
+  pass  safety_factor(trivet) >= 3  (safety_factor(trivet) is 12 (against Oak yield 5.56 MPa in its plane (across the grain); peak 0.463 MPa at (33.2, -85.9, 10)) in case main [reduced: flat plate 20 mm thick, 3,378 plate elements on its outline; clean case, 300% from the limit, so FEA was not needed])  [C0303]
+  pass  single_solid(trivet)  [C0101]
+  pass  makeable(trivet)  (`trivet` can be machined: held 2 ways up, cut from -z, +z)  [C0109]
+  pass  min_wall(trivet) >= 4.4  (min_wall(trivet) is 5 mm, between `tip1.side(4)[1]` and `tip2.side(4)[1]` near (73, 0, 13.3))  [C0201]
+  pass  corner_r > bit_d / 2  (corner_r is 3.5)  [C0001]
+note[N0600] structural: `trivet` case main, reduced: flat plate 20 mm thick, 3,378 plate elements on its outline: deflection 0.0348 mm at (100, 0, 10) toward -z; stress 0.463 MPa at (33.2, -85.9, 10); safety factor 12 against Oak yield 5.56 MPa in its plane (across the grain). Assumes Kirchhoff plate bending (Morley elements about 10 mm across), one thickness 20 mm across +z; E 1330 MPa in its plane (Oak); clamped … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 98.067 N toward -z
+    force 98.067 N over trivet.disc.top (27,558 mm², 1 face) toward -z on `trivet`
+    fixed trivet.disc.bottom on `trivet` (1,042.6 mm², 1 face, facing -z)
+    fixed trivet.disc.bottom on `trivet` (1,042.6 mm², 1 face, facing -z)
+
+problems
+error[E0341] trivet.base1: the corner radii at points 2 and 3 do not fit on the 16.155 mm segment between them
+  --> design.weave:21:19
+   |  base[i] = cut polygon([21*q, m*h, r: corner_r], [34*q, m*15.5*q, r: 28], [v1 + k*21.5*q - e, m*21.5*q, r: corner_r], [v1 + k*h - e, m*h, r: corner_r], h: stock_t) at {x: 0, y: 0, z: 0} repeat 6 around z
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+error[E0341] trivet.belly1: the corner radii at points 2 and 3 do not fit on the 6.063 mm segment between them
+  --> design.weave:22:20
+   |  belly[i] = cut polygon([v1 + k*h + e, m*h, r: corner_r], [v1 + k*22*q + e, m*22*q, r: corner_r], [61.5*q, m*20.5*q, r: 25], [v2 + k*17*q - e, m*17*q, r: corner_r], [v2 + k*h - e, m*h, r: corner_r], h: stock_t) at {x: 0, y: 0, z: 0} repeat 6 around z
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+   = may only come from `trivet.base1` failing: fix that first, then look at this again
+end: 2 errors, 0 warnings; 5 checks pass; first error[E0341] trivet.base1; fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / …; all of them, with fixes, under `problems` above

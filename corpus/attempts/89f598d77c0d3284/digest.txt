@@ -1,0 +1,66 @@
+checks
+  pass  single_solid(mask)  [C0101]
+  pass  min_wall(mask) >= 1.2  (min_wall(mask) is 1.566 mm, between `snout.side` and `hollow.side` near (-1.5, -103.6, 36.8))  [C0201]
+  pass  mass(mask) <= 60 g  (mass(mask) is 52.923 g (PETG, solid as modelled))  [C0213]
+  pass  gap(mask, child) >= 1  (gap(mask, child) is 2.107 mm at the closest, near (6.1, -78.7, 54.3), between `mask.inside` and `child.head`)  [C0202]
+  pass  fits_bed(mask, bed: size(220, 220, 250))  [C0102]
+  skip  safety_factor(mask) >= 2  (it is not a clean beam, plate or pressure vessel (`mask.inside.side` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 322,900 tetrahedra for `mask` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `mask.hollow.side` and `mask.snout.side` need elements about as small all along them; `hollow` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike; hand formulas only say it is at most 17.2 (the section through (0, -62.5, 75) (53 x 152 mm, 312 mm²) carries all the load past it to the supports: 0.0962 MPa at (-74.7, -28.6, 75) by beam bending, so its peak stress is at least that (safety factor at most 312); the 5.28 mm wall pushed at (69, -40.5, 64) bends there to about 1.74 MPa, as a plate), so its strength is not proven)  [C0303]
+  look  looks("front: two tall pointed ears, slanted almond eyes, a snout narrowing up between them, zigzag cheek fur, white-able cheeks; side: snout sloping down to a round nose, ears upright; top: skin curved round the face")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `mask` front fills 73% of its hull, 1.03 wide per tall, 1 notch (top 19% of the hull, 36% deep), 2 holes; right fills 82% of its hull, … [more: --detail N0112]
+note[N0202] bill of materials: make mask (52.9 g PETG, 41.7 cm³); not made here (reference) child
+note[N0110] gaps between parts: `mask` to `child` 2.1 mm at the closest, near (-6.2, -78.7, 54)
+note[N0604] print: `mask` lies on its -z side (`print: -z`): 152.9 x 100.4 x 147.9 mm, 307 mm² on the bed; needs support under 6 faces (132.8 mm²): … [more: --detail N0604]
+note[N0602] material: `mask` PETG 52.9 g solid, about 52.9 g printed, 17.33 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `mask` case main: not a clean beam, plate or pressure vessel (`mask.inside.side` faces several ways: a beam needs a flat end), so no … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 20 N toward +y
+    force 20 N over mask.band.side(+x) (45.9 mm², 1 face) toward +y on `mask`
+    fixed mask.inside.side on `mask` (1,012.6 mm², 1 face, facing +y)
+
+problems
+error[E0904] mask.blend: a fillet along a curved edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at (55.97, -59.38, 0.00), between skin.round(4) and skin.top
+  --> design.weave:32:18
+   |  blend = fillet edges(snout, skin) 3
+   |                 ^^^^^^^^^^^^^^^^^^
+   = fix: blend in the other order: round the edges that run into the corner first (say the upright edges of a box), then the outline; or round all of them in one fillet
+   = kernel: fillet, blend-terminate (not-built): skin.round(4) (spline), skin.top (cylinder), edge 40 (spline); at (55.97, -59.379, 0)
+error[E0904] mask.soft: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (12.00, -79.09, 42.00), where eyes.side(1)[1] and eyes.side(4)[1] meet
+  --> design.weave:41:18
+   |  soft  = fillet edges(inside.side) 0.5          // no sharp edge against the skin
+   |                 ^^^^^^^^^^^^^^^^^^
+   = fix: that corner is point 1 of `eyes`'s outline, not of `inside`'s: these edges run on along `eyes`'s faces to it; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): eyes.side(1)[1] (spline), eyes.side(4)[1] (spline); at (12, -79.095, 42)
+warning[W0751] mask: `mask` lying on its -z side needs support under 132.8 mm²: `eyes.side(4)[1]` overhangs at 90 deg from upright (50 prints), 56.5 mm² at [x 19.2..49, y -79.2..-63.2, z 52.2..61]; `eyes.side(4)[2]` overhangs at 90 deg from upright (50 prints), 55.8 mm² at [x -49..-19.7, y -79.2..-63.2, z 52.7..61]; `skin.round(19)` overhangs at 85 deg from upright (50 prints), 7.9 mm² at [x -45.6..-40.7, y -69.9..-66.4, z 15.1..16.2]
+  --> design.weave:15:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0754] mask: `mask` lying on its -z side stands 147.9 mm tall on 313.7 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:15:6
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:61:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 10353 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 3 warnings; 5 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0904] mask.blend; fix: blend in the other order: round the edges that run into the corner first (say the upright edges of a box), then the outline; or round all of them in one fillet; all of them, with fixes, under `problems` above
+fox_mask: Light fox half mask for a 9 year old, tied on with an elastic band
+built in 2363 ms, 2 parts, 2 errors, 3 warnings; 5 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0904] mask.blend: a fillet along a curved edge that ends where two rounded edges meet at a sharp corner is not built yet: the corner is at (55.97, -59.38, 0.00), between skin.round(4) and skin.top
+  --> design.weave:32:18
+   |  blend = fillet edges(snout, skin) 3
+   |                 ^^^^^^^^^^^^^^^^^^
+   = fix: blend in the other order: round the edges that run into the corner first (say the upright edges of a box), then the outline; or round all of them in one fillet
+   = kernel: fillet, blend-terminate (not-built): skin.round(4) (spline), skin.top (cylinder), edge 40 (spline); at (55.97, -59.379, 0)
+error[E0904] mask.soft: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (12.00, -79.09, 42.00), where eyes.side(1)[1] and eyes.side(4)[1] meet
+  --> design.weave:41:18
+   |  soft  = fillet edges(inside.side) 0.5          // no sharp edge against the skin
+   |                 ^^^^^^^^^^^^^^^^^^
+   = fix: that corner is point 1 of `eyes`'s outline, not of `inside`'s: these edges run on along `eyes`'s faces to it; it is next to a smooth run, so it takes no radius: list the point inside that `spline(…)` (without a radius) so the outline runs through it smoothly, then round the outline whole; or fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): eyes.side(1)[1] (spline), eyes.side(4)[1] (spline); at (12, -79.095, 42)
+warning[W0751] mask: `mask` lying on its -z side needs support under 132.8 mm²: `eyes.side(4)[1]` overhangs at 90 deg from upright (50 prints), 56.5 mm² at [x 19.2..49, y -79.2..-63.2, z 52.2..61]; `eyes.side(4)[2]` overhangs at 90 deg from upright (50 prints), 55.8 mm² at [x -49..-19.7, y -79.2..-63.2, z 52.7..61]; `skin.round(19)` overhangs at 85 deg from upright (50 prints), 7.9 mm² at [x -45.6..-40.7, y -69.9..-66.4, z 15.1..16.2]
+warning[W0754] mask: `mask` lying on its -z side stands 147.9 mm tall on 313.7 mm² of bed: too small a foot to stay stuck down
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+Form (advisory) mask: 41.7 cm³ solid, 1.8% of axis-aligned box, volume centroid 37% up, largest planar face 268 mm². Approx. silhouette fill front/right/top 69/49/17%. Outline (the silhouette's shape): front fills 73% of its hull, 1.03 wide per tall, 1 notch (top 19% of the hull, 36% deep), 2 holes; right fills 83% of its hull, 0.68 wide per tall, 2 notches (left 12% of the hull, 59% deep; bottom 1% of the hull, 11% deep), 2 holes; top fills 28% of its hull, 1.53 wide per tall, 3 notches (top 63% of the hull, 52% deep; left 4% of the hull, 26% deep; right 4% of the hull, 26% deep), 0 holes.
+wrote a.png (2 views, drawn on the CPU in 57 ms)
+wrote b.png (2 views, drawn on the CPU in 42 ms)
+wrote c.png (4 views, drawn on the CPU in 102 ms)

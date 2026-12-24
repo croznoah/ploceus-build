@@ -1,0 +1,7 @@
+design upper_board "upper_board (from board_stack_housing)"
+use "../params.weave"
+
+part upper_board reference material pcb_cu color "#1f4f7a" {
+  pcb  = box(x: bl, y: pcb_t, z: bw) at {x: 0, y: -y2 - pcb_t/2, z: -bw/2}
+  mount = cut hole(d: 3.2) on pcb.side(-y) at brd through
+}

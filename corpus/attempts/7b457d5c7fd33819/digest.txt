@@ -1,0 +1,98 @@
+od10 id7 bars(-35, 25, 90, 148) tops(-50, 60, 168) tube mass 1.24
+  deck 1g {'rail': (8.4, [-75.0, 168.0, 395.0]), 'leg': (3.8, [-75.0, 168.0, 395.0]), 'bar': (7.4, [0.0, 205.0, 395.0])} u [0.01 0.   0.03]
+  2x10kg bags 1g {'rail': (7.8, [-75.0, 60.0, 395.0]), 'leg': (2.0, [-75.0, 168.0, 395.0]), 'bar': (0.4, [60.0, -105.0, 389.0])} u [0.   0.01 0.01]
+  20kg one side 1g {'rail': (14.9, [75.0, 60.0, 395.0]), 'leg': (3.6, [75.0, 168.0, 395.0]), 'bar': (2.6, [60.0, -105.0, 389.0])} u [0.01 0.02 0.01]
+  side .1g {'rail': (7.9, [-52.0, -170.0, 360.0]), 'leg': (2.1, [75.0, 20.0, 22.0]), 'bar': (8.4, [60.0, -105.0, 389.0])} u [0.07 0.01 0.  ]
+  fore-aft .25g {'rail': (3.6, [-52.0, -170.0, 360.0]), 'leg': (0.5, [-75.0, -50.0, 395.0]), 'bar': (1.4, [75.0, 25.0, 395.0])} u [0. 0. 0.]
+  rear bars 20kg 1g {'rail': (24.3, [-75.0, 168.0, 395.0]), 'leg': (10.0, [-75.0, 168.0, 395.0]), 'bar': (20.1, [0.0, 205.0, 395.0])} u [0.03 0.02 0.08]
+  3g deck+.5side+.5back {'rail': (49.1, [-52.0, -170.0, 360.0]), 'leg': (20.1, [75.0, 168.0, 395.0]), 'bar': (43.3, [-60.0, -105.0, 389.0])} u [0.34 0.04 0.08]
+   react [[-2.0, 41.0, 297.0], [-19.0, -213.0, -38.0], [-15.0, 57.0, 299.0], [-62.0, 17.0, 30.0]]
+od10 id7 bars(-35, 25, 90, 148) tops(-50, 60, 168) tube mass 1.24
+  deck 1g {'rail': (8.4, [75.0, 168.0, 395.0]), 'leg': (3.7, [-75.0, 168.0, 395.0]), 'bar': (7.4, [0.0, 205.0, 395.0])} u [0.01 0.01 0.03]
+  2x10kg bags 1g {'rail': (8.2, [75.0, 60.0, 395.0]), 'leg': (2.7, [-75.0, 1.0, 22.0]), 'bar': (0.4, [60.0, -105.0, 389.0])} u [0.   0.01 0.01]
+  20kg one side 1g {'rail': (15.5, [75.0, 60.0, 395.0]), 'leg': (5.4, [75.0, 1.0, 22.0]), 'bar': (2.4, [60.0, -105.0, 389.0])} u [0.01 0.02 0.01]
+  side .1g {'rail': (7.6, [-52.0, -170.0, 360.0]), 'leg': (2.2, [-75.0, 20.0, 22.0]), 'bar': (8.3, [60.0, -105.0, 389.0])} u [0.07 0.01 0.  ]
+  fore-aft .25g {'rail': (4.0, [52.0, -122.0, 386.0]), 'leg': (1.0, [75.0, -50.0, 395.0]), 'bar': (1.4, [75.0, 25.0, 395.0])} u [0. 0. 0.]
+  rear bars 20kg 1g {'rail': (24.3, [75.0, 168.0, 395.0]), 'leg': (11.0, [-75.0, 168.0, 395.0]), 'bar': (20.1, [0.0, 205.0, 395.0])} u [0.03 0.02 0.08]
+  3g deck+.5side+.5back {'rail': (44.6, [-60.0, -105.0, 389.0]), 'leg': (20.2, [75.0, 168.0, 395.0]), 'bar': (42.9, [-60.0, -105.0, 389.0])} u [0.35 0.05 0.08]
+   react [[-2.0, 34.0, 320.0], [-18.0, -204.0, -64.0], [-15.0, 54.0, 310.0], [-63.0, 17.0, 24.0]]
+od10 id0 bars(-35, 25, 90, 148) tops(-50, 60, 168) tube mass 2.44
+  deck 1g {'rail': (6.4, [-75.0, 168.0, 395.0]), 'leg': (2.6, [75.0, 168.0, 395.0]), 'bar': (5.6, [0.0, 205.0, 395.0])} u [0.01 0.   0.02]
+  2x10kg bags 1g {'rail': (6.0, [75.0, 60.0, 395.0]), 'leg': (1.3, [-75.0, 168.0, 395.0]), 'bar': (0.3, [-60.0, -105.0, 389.0])} u [0.   0.01 0.  ]
+  20kg one side 1g {'rail': (11.4, [75.0, 60.0, 395.0]), 'leg': (2.4, [75.0, 168.0, 395.0]), 'bar': (2.0, [60.0, -105.0, 389.0])} u [0.01 0.01 0.01]
+  side .1g {'rail': (5.8, [52.0, -170.0, 360.0]), 'leg': (1.6, [75.0, 20.0, 22.0]), 'bar': (6.4, [-60.0, -105.0, 389.0])} u [0.05 0.   0.  ]
+  fore-aft .25g {'rail': (2.6, [-52.0, -170.0, 360.0]), 'leg': (0.4, [-75.0, -50.0, 395.0]), 'bar': (1.0, [-75.0, 25.0, 395.0])} u [0. 0. 0.]
+  rear bars 20kg 1g {'rail': (18.5, [-75.0, 168.0, 395.0]), 'leg': (6.9, [75.0, 168.0, 395.0]), 'bar': (15.3, [0.0, 205.0, 395.0])} u [0.03 0.01 0.05]
+  3g deck+.5side+.5back {'rail': (35.7, [-52.0, -170.0, 360.0]), 'leg': (14.4, [75.0, 168.0, 395.0]), 'bar': (33.0, [-60.0, -105.0, 389.0])} u [0.26 0.03 0.06]
+   react [[-2.0, 41.0, 298.0], [-19.0, -213.0, -39.0], [-15.0, 57.0, 300.0], [-62.0, 17.0, 30.0]]
+bike_rack: Welded rear rack, 10 x 1.5 mm steel tube, 20 kg, four M5 eyelets
+built in 1139 ms, 6 parts, 9 errors, 1 warning; 1 of 3 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0598 rack.rail, E0520 rack.leg2, E0520 rack.bar1, E0520 rack.front_bar, E0520 rack.rail_in, E0520 rack.leg_in1 and 4 more (each with its fix under `problems` at the end)
+
+part rack (s355, machined): 160 x 364.353 x 409 mm (x -80..80, y -154.353..210, z -9..400), 113,372 mm³, 30 faces, 2 SEPARATE SOLIDS (not joined), 2 holes or loops through
+  leg2       sweep circle d10 along path of 2 points           FAILED (see problems)
+  leg3       sweep circle d10 along path of 2 points           FAILED (see problems)
+  leg4       sweep circle d10 along path of 2 points           FAILED (see problems)
+error[E0598] rack.rail: `rack` is not a valid solid after `rail` (faces pass through each other): face rail.side passes through itself near (-70.35, -63.53, 394.69)
+  --> design.weave:40:3
+   |  rail = sweep(circle(d: od), along: rail_run) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `rail` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+error[E0520] rack.leg2: boolean produced an invalid body: edge 11 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=8 E=12 F=8 L=9 S=2 near (-79.9, 60, 395)
+  --> design.weave:41:18
+   |  for n in 1..6: leg[n] = add sweep(circle(d: od), along: leg_run(n, 0)) at {x: 0, y: 0, z: 0}
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: union, validate (invalid-body): edge 11 (spline); open edges 1; 1 edge without two faces; at (-79.9, 60, 395)
+error[E0520] rack.bar1: boolean produced an invalid body: edge 9 is used by 1 coedges (a closed solid needs 2); edge 10 is used by 1 coedges (a closed solid needs 2); edge 12 is used by 1 coedges (a closed solid needs 2); edge 13 is used by 1 coedges (a closed solid needs 2); edge 14 is used by 1 coedges (a closed solid needs 2)
+  --> design.weave:42:18
+   |  for k in 1..4: bar[k] = add cylinder(d: od, h: 2*lx) at {x: -lx, y: bar_y[k], z: deck_z - 0.1} along +x
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: union, validate (invalid-body): edge 9 (circle); open edges 6; 6 edges without two faces; at (-75, -31.836, 391.029)
+   = may only come from `rack.leg2` failing: fix that first, then look at this again
+error[E0520] rack.front_bar: the result would have zero thickness along an edge near (-54.516, -109.175, 391.712)
+  --> design.weave:43:3
+   |  front_bar = add cylinder(d: od, h: 2*front_x) at {x: -front_x, y: front_y, z: front_z - 0.1} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shapes only touch there; move one so they overlap by a visible amount (0.1 mm or more) or stand apart
+   = kernel: union, zero-thickness (zero-thickness): front_bar.side (cylinder); the solids touch along an edge; at (-54.516, -109.175, 391.712)
+--
+error[E0520] rack.rail_in: this came out wrong: cutting shapes of 96163.347 mm³ and 32687.481 mm³ gave 63444.982 mm³
+  --> design.weave:45:3
+   |  rail_in = cut sweep(circle(d: bore), along: rail_bore) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move or resize this feature a little (0.01 mm is enough), or build the shape another way; this is a fault of the kernel, not of the design
+   = may only come from `rack.leg2` failing: fix that first, then look at this again
+error[E0520] rack.leg_in1: boolean produced an invalid body: edge 10 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=8 E=12 F=8 L=9 S=2 near (-78.4, -50, 388.4)
+  --> design.weave:46:18
+   |  for n in 1..6: leg_in[n] = cut sweep(circle(d: bore), along: leg_run(n, od/2 + 1.6, up: 2.5)) at {x: 0, y: 0, z: 0}
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: subtract, validate (invalid-body): edge 10 (spline); open edges 1; 1 edge without two faces; at (-78.4, -50, 388.4)
+   = may only come from `rack.leg2` failing: fix that first, then look at this again
+error[E0520] rack.bar_in1: boolean produced an invalid body: edge 9 is used by 1 coedges (a closed solid needs 2); Euler–Poincaré fails: V=7 E=10 F=7 L=8 S=2 near (69.5, -38.5, 394.9)
+  --> design.weave:47:18
+   |  for k in 1..4: bar_in[k] = cut cylinder(d: bore, h: 2*lx - od - 1) at {x: od/2 + 0.5 - lx, y: bar_y[k], z: deck_z - 0.1} along +x
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = kernel: subtract, validate (invalid-body): edge 9 (circle); open edges 1; 1 edge without two faces; at (69.5, -38.5, 394.9)
+checks
+  FAIL  single_solid(rack)  (rack has 2 solids)  [C0101]
+  pass  gap(rack, tyre) >= 20  (gap(rack, tyre) is 42.789 mm at the closest, near (-37.4, -143.3, 350.2), between `rack.rail` and `tyre.ring`)  [C0202]
+  pass  mass(rack) <= 1.6 kg  (mass(rack) is 889.972 g (Steel S355, solid as modelled))  [C0213]
+note[N0201] hardware: 1x M5x12 button at `rack.eye_l`: 12 mm long from under the head; thread 7 mm into `dropout1`
+note[N0201] hardware: 1x M5x12 button at `rack.eye_r`: 12 mm long from under the head; thread 7 mm into `dropout2`
+note[N0202] bill of materials: make rack (890 g Steel S355, 113.4 cm³); buy M5x12 button (stainless A2-70, washer, medium threadlocker), M5x12 button, M5x12 … [more: --detail N0202]
+note[N0110] gaps between parts: `rack` touches `dropout1` over x -72.5, y -7..7, z -7..7; `rack` touches `dropout2` over x 72.5, y -7..7, z -7..7; 3 other pairs more than 10 mm apart
+
+47:note[N0201] hardware: 1x M5x12 button at `rack.eye_l`: 12 mm long from under the head; thread 7 mm into `dropout1`
+48:note[N0201] hardware: 1x M5x12 button at `rack.eye_r`: 12 mm long from under the head; thread 7 mm into `dropout2`
+49:note[N0202] bill of materials: make rack (890 g Steel S355, 113.4 cm³); buy M5x12 button (stainless A2-70, washer, medium threadlocker), M5x12 button, M5x12 … [more: --detail N0202]
+50:note[N0110] gaps between parts: `rack` touches `dropout1` over x -72.5, y -7..7, z -7..7; `rack` touches `dropout2` over x 72.5, y -7..7, z -7..7; 3 other pairs more than 10 mm apart
+113:summarised: the full digest is 13114 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+joint: one leg to rail joint
+built in 3648 ms, 2 parts, 1 error, 0 warnings; 1 check pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0645 leg (each with its fix under `problems` at the end)
+14:  skip  weld_safety(rail) >= 1.5  (`rail` is not welded to anything: `weld rail to <part> fillet 4 mm`)  [C0445]
+15:  skip  weld_fatigue(rail, cycles: 10000000) >= 1  (`rail` is not welded to anything: `weld rail to <part> fillet 4 mm`)  [C0446]
+16:  pass  assembly_safety(leg) >= 2  (assembly_safety is 439000 at (4.7, 1.8, -1.8) (against Steel S355 yield 355 MPa; peak 0.000809 MPa) [2 parts solved together: `rail` on `leg` apart; 19150 quadratic tets, 8 rounds]; its walls are thin for its size, so its elements are up to 4 times as wide as a wall is thick: what goes through a joint is good to about 2%, the stress in the parts to about 10% [case main])  [C0439]
+31:error[E0645] there is no corner between `leg` and `rail` with room for a fillet

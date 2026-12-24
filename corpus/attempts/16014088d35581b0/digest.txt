@@ -1,0 +1,46 @@
+{"errors":2,"warnings":0,"parts":[{"name":"m","reference":true,"material":null,"made":null,"lo":[-6,-5,-10],"hi":[6,5,24.4],"size":[12,10,34.4],"volume":2742.341217,"area":1318.283736,"faces":21,"solids":1,"voids":0,"through_holes":0,"features":[{"name":"body","status":"ok","summary":"box 12x10x9"},{"name":"motor","status":"ok","summary":"cylinder d12 h15.4 on body.top"},{"name":"sides","status":"ok","summary":"box 12x10x24.4 at …"},{"name":"boss","status":"ok","summary":"cylinder d4 h0.7 at …"},{"name":"shaft","status":"ok","summary":"cylinder d3 h10 at …"},{"name":"flat","status":"ok","summary":"box 4x3x9.3 at …"},{"name":"mounts","status":"ok","summary":"hole d1.6 on body.bottom x2"}]},{"name":"c","reference":true,"material":null,"made":null,"lo":[30.7,-9.3,0],"hi":[49.3,9.3,65.2],"size":[18.6,18.6,65.2],"volume":17715.905929,"area":4353.30494,"faces":3,"solids":1,"voids":0,"through_holes":0,"features":[{"name":"body","status":"ok","summary":"cylinder d18.6 h65.2"}]},{"name":"s","reference":true,"material":null,"made":null,"volume":null,"features":[{"name":"body","status":"failed","summary":"std.slide_switch"}]},{"name":"r","reference":true,"material":null,"made":null,"volume":null,"features":[{"name":"body","status":"failed","summary":"std.rocker_switch"}]},{"name":"p","reference":true,"material":null,"made":null,"lo":[182.5,-4.5,0],"hi":[257.5,4.5,160],"size":[75,9,160],"volume":107858.521571,"area":28368.755606,"faces":15,"solids":1,"voids":0,"through_holes":0,"features":[{"name":"body","status":"ok","summary":"box 75x9x160"},{"name":"usb","status":"ok","summary":"port 8.34x2.56 plug 30 on body.bottom at …"}]}],"checks":[],"diags":[{"severity":"error","code":"E0582","message":"`std.slide_switch` already has a feature `body`"},{"severity":"error","code":"E0582","message":"`std.rocker_switch` already has a feature `body`"}],"accepted":[],"findings":[{"code":"E0582","level":"error","part":"s","feature":"body","face":null,"file":"t.weave","line":4,"col":20,"at":null,"message":"`std.slide_switch` already has a feature `body`","fix":"name this line something else, e.g. `plate`; its features are: holes, body, slider, pins"},{"code":"E0582","level":"error","part":"r","feature":"body","face":null,"file":"t.weave","line":5,"col":20,"at":null,"message":"`std.rocker_switch` already has a feature `body`","fix":"name this line something else, e.g. `bezel`; its features are: rocker, body, pins"},{"code":"N0202","level":"note","part":null,"feature":null,"face":null,"file":null,"line":null,"col":null,"at":null,"message":"bill of materials: make nothing; not made here (reference) m, c, p","fix":null},{"code":"N0100","level":"note","part":null,"feature":null,"face":null,"file":null,"line":null,"col":null,"at":null,"message":"checked: the solids are valid (closed, manifold, outward, no faces crossing, no slivers); walls at least 0.8 mm thick; standing water and tipping over, as modelled; how each part prints (overhangs, bridges, islands and bed contact, lying the way it prints). Not checked: strength (write what pushes on it and what holds it, `load` and `fixed` lines: the build solves them), slicing and print time (the slicer's job), whether it does its job (write measurable needs as `check` lines; render it and look)","fix":null}]}
+t: t
+built in 7 ms, 5 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0582] s.body: `std.slide_switch` already has a feature `body`
+  --> t.weave:4:20
+   |  part s reference { body = std.slide_switch("EG1201") at {x: 80} }
+   |                     ^^^^
+   = fix: name this line something else, e.g. `plate`; its features are: holes, body, slider, pins
+error[E0582] r.body: `std.rocker_switch` already has a feature `body`
+  --> t.weave:5:20
+   |  part r reference { body = std.rocker_switch("21x15") at {x: 120} }
+   |                     ^^^^
+   = fix: name this line something else, e.g. `bezel`; its features are: rocker, body, pins
+wrote t.png (4 views, drawn on the CPU in 29 ms)
+Rocker switch 21x15
+  size:      bezel l 21, bezel w 15, bezel h 2, rocker h 4, body l 19, body w 12.9, body h 13, terminal l 8.7, cutout l 19.8, cutout w 12.9 mm
+  source:    Wurth WS-RSTV 471016264142 datasheet; https://www.we-online.com/catalog/datasheet/471016264142.pdf
+  note:      The opening is for a 2 to 3 mm panel; thinner ones need it a little shorter.
+  buy it:    hardware 21x15 rocker switch x1 at part.hole
+  its panel opening: cut cutout(21x15 rocker switch) on body.side(-y) through
+  model it:  part it reference { body = std.rocker_switch("21x15") }
+
+Switches and buttons
+  Tactile switch 6x6                 6x6x4.3 … 6x6x7.3 (3 sizes)          e.g. 6x6x4.3 tactile switch
+USB-C receptacle
+  source:    https://gct.co/files/drawings/usb4105.pdf
+  buy it:    hardware usb c receptacle x1 at part.hole
+  model it:  part it reference { body = std.usb_c_receptacle() }
+the catalogue has nothing for `charger`. `ploceus hardware` lists what it has
+
+Batteries and holders
+  18650 battery holder               1043 … 1048 (4 sizes)                e.g. 1043 18650 battery holder
+  21700 battery holder               1121 … 1124 (4 sizes)                e.g. 1121 21700 battery holder
+  18350 battery holder               1095 … 1098 (4 sizes)                e.g. 1095 18350 battery holder
+  26650 battery holder               1106 … 1108 (2 sizes)                e.g. 1106 26650 battery holder
+  AA and AAA battery holder, open    AAx1-2460 … AAx4-2476 (11 sizes)     e.g. AAx1-2460 open battery holder
+  Battery holder for boards          108 … 1099 (10 sizes)                e.g. 108 board battery holder
+  Coin cell holder, round            103 … 1025-7 (11 sizes)              e.g. 103 coin cell holder
+  Coin cell holder, surface mount    1061 … 1073 (6 sizes)                e.g. 1061 smt coin cell holder
+3:description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 40 mm on case.back`, `check temperature(board)`, `check air_rise(case)`), water and drains, thermal fits, tipping, sliding and drop checks, driving a mechanism (`cycle`, `drive_torque`, `wear`), shaking at a motor's speed, strength when hot, snap arms and TPU that bend far, parts screwed or glued together, and where material can go; with a complete case for a powered board and fan. Load before designing a case for electronics or anything hot, wet, driven, shaken, bent far or screwed together.
+129:  check stays_put(dish, slope: 10 deg)         slides, tips or rolls away on a tilted surface
+140:  check cycle(crank)                           drive one joint through its range: the others'
+143:  check drive_torque(crank, case: lift) <= 200 N*mm    input effort for a load case + weight
+145:  check drive_time(lid, motor: 0.2 N*m, speed: 30 rpm) <= 2 s
+151:  these checks drive the whole loop.

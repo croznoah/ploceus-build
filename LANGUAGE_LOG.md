@@ -37,6 +37,10 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Shaking welded parts (before round 9) | `weld rib to base fillet 5 mm` then `check shake_safety(rib, by: truck) >= 2`, with only `base` held | "Nothing holds `rib`": a weld did not count | done |
 | How exact a part has to be (materials) | `datum A arm.base.bottom`, `tolerance arm.bore H7`, `tolerance arm.holes position 0.2 to A`, `finish arm.base.top Ra 1.6` | A shop could not be told | done |
 | A range of speeds (materials) | `check shake_distance(arm, at: 2000 rpm..4000 rpm, by: 0.2 mm) <= 0.5 mm` | Shaking could not be checked | done |
+| A box folded from sheet (rounds 9 to 11) | `folded_tray(300, 200, h: 45, t: 1.5, r: 1.5)`: outside sizes, its walls `body.front`, `body.back`, `body.left`, `body.right`. A lid is the same with `along -z` | Trays and enclosures took a page of sums: two crossed channels, their corners cut back by hand | done |
+| An opening a router can cut (rounds 9 to 11) | `cut routed_box(80, 18, h: 20, bit: 6)`: a small round relief in each corner, so a square tab goes in | The place of each relief was worked out by hand | done |
+| Honeycomb of points (rounds 9 to 11) | `cut hex(af: 12, h: 4) at hexgrid(14, d: 70, along: y)`, or `w:` and `h:` for a rectangle | Rows and offsets were written as two loops | done |
+| How high a weight stands (rounds 9 to 11) | `load 1.2 kg on arm.top height 35 mm` | A motor or pump was taken as lying flat on its bracket, which then seemed to shake at twice its real speed | done |
 
 ## Shorter or more natural ways to write things
 
@@ -78,6 +82,8 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Several features in `edges` (round 6) | `chamfer edges(plate.top, hole, slot) 0.5` | needed a list, `[hole, slot]`; without it the error said nothing useful | done |
 | Copies turned about a point (round 6) | `repeat 6 around {x: 40, y: 0}` | only about 0, 0, 0 or a round face, so a part standing elsewhere had its copies scattered | done |
 | An outline from a function, called with its height (round 7) | `let web(g) = polygon(…)`, then `web(2)(h: 4)` | "only named functions can be called" | done |
+| One wall of a component (rounds 9 to 11) | `tray.back.side(+y)` | only all the faces of that line together | done |
+| One of a looped part, for a picture (rounds 9 to 11) | `ploceus render … --part 'side[1]'` | only `side1` | done |
 | A part's own name inside it (round 7) | `add … on base.plate.top` inside `part base` | an error; only `plate.top` | done |
 
 ## Existing lines that now mean something else
@@ -137,6 +143,10 @@ Before that:
 - **A cam fixed to a shaft** (`lifter with shaft`, `duck slide +z cam lifter`) pushes with its own outline. The shaft's was used, so the duck barely moved.
 - **On a slanted face,** a coordinate left out of `at` follows the slope.
 - **Fillets where balls meet:** 46 of 60 random joins build now, 9 before.
+- **Twisting loads count in the detailed stress solve** (rounds 9 to 11). They were left out with a note, so a shaft twisted at its end looked stronger and stiffer than it is.
+- **Wood across its grain:** the quick plate answer took a board as equally strong both ways (15 times safe where it is 3); it now goes to the detailed solve.
+- **A root beside a slit** is judged there: its strain read 0.9 % where it is 6 %, because the search left out too much round a sharp edge.
+- **Heat in still air** between close fins, and across parts that only touch, is no longer too good.
 - **A hole that breaks out along its side** is a warning (W0537).
 - **Small shoulders print:** a ledge or slope up to four lines wide (1.6 mm with a 0.4 mm nozzle), and slopes up to 50°, no longer count as needing support.
 - **Longer bridges are fine:** a flat ceiling may span 20 mm in PLA and 15 mm in PETG (was 15 and 10) before it is flagged; every USB opening was.

@@ -1,0 +1,23 @@
+// Shapes that go with a way of making, usable in any design like `box` (a design's own component
+// of the same name comes first). Each stands on z = 0, its middle at x 0, y 0.
+
+// A box folded from one sheet, open at the top: outside sizes, `t` the sheet, `r` the inside of its
+// bends. Its walls stop `gap` short of each other at the corners (to weld, or leave open), and are
+// slit there down to the bends. Its first line is the floor (`tray.top`, `tray.bottom`); the walls
+// above the bends are `front` (-y), `back`, `left` (-x) and `right`.
+component folded_tray(w, d, h, t: 1.5, r: 1.5, gap: 0.2) {
+  floor   = box(w - 2*(r + t), d - 2*(r + t), h: t)
+  bends_x = add stroke([-(w - t)/2, h], [-(w - t)/2, t/2], [(w - t)/2, t/2], [(w - t)/2, h], w: t, r: r + t/2, h: d - 2*(r + t)) at {x: 0, y: d/2 - r - t, z: 0} along -y
+  bends_y = add stroke([-(d - t)/2, h], [-(d - t)/2, t/2], [(d - t)/2, t/2], [(d - t)/2, h], w: t, r: r + t/2, h: w - 2*(r + t)) at {x: -(w/2 - r - t), y: 0, z: 0} along +x
+  front   = add box(w, t, h: h - r - t - 1) at {x: 0, y: -(d - t)/2, z: r + t + 1}
+  back    = add box(w, t, h: h - r - t - 1) at {x: 0, y: (d - t)/2, z: r + t + 1}
+  left    = add box(t, d - 2*t - 2*gap, h: h - r - t - 1) at {x: -(w - t)/2, y: 0, z: r + t + 1}
+  right   = add box(t, d - 2*t - 2*gap, h: h - r - t - 1) at {x: (w - t)/2, y: 0, z: r + t + 1}
+}
+
+// A square-cornered opening a round cutter can make, `bit` its diameter: each corner has a round
+// relief a little over the bit, so what has square corners goes all the way in.
+component routed_box(w, d, h, bit: 6) {
+  opening = box(w, d, h: h)
+  reliefs = add cylinder(d: 1.08*bit, h: h) at [for a in [-1, 1], b in [-1, 1]: {x: a*(w/2 - 0.367*bit), y: b*(d/2 - 0.367*bit), z: 0}]
+}

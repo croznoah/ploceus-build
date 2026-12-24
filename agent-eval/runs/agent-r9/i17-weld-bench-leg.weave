@@ -1,0 +1,70 @@
+design bench_leg "welded workbench leg frame, square tube 40x40x3"
+
+param width = 700 in 500..900       // length of the top rail
+param high = 850 in 700..950        // floor to underside of the wooden top
+param tube_w = 40 in 30..60
+param tube_t = 3 in 2..5
+param bar_z = 120 in 80..250        // floor to underside of the cross bar
+param plate_t = 5 in 4..8
+param bead = 3 in 3..5              // fillet leg
+param lip = 10 in 8..40             // rail runs past the legs: room for the outer bead
+
+let rail_z = high - plate_t - tube_w
+let leg_x = width/2 - lip - tube_w/2
+let bar_l = 2*leg_x - tube_w
+let inner = tube_w - 2*tube_t
+let r_out = 2*tube_t                // cold-formed tube corners
+let px = width/2 - 35
+let hole_y = 45
+
+part leg_l material s235 color "#4a5560" {
+  body = rounded_box(tube_w, tube_w, h: rail_z, r: r_out) at {x: -leg_x, y: 0, z: 0}
+  bore = cut rounded_box(inner, inner, h: rail_z, r: tube_t) at {x: -leg_x, y: 0, z: 0}
+}
+part leg_r material s235 color "#4a5560" {
+  body = rounded_box(tube_w, tube_w, h: rail_z, r: r_out) at {x: leg_x, y: 0, z: 0}
+  bore = cut rounded_box(inner, inner, h: rail_z, r: tube_t) at {x: leg_x, y: 0, z: 0}
+}
+part rail material s235 color "#4a5560" {
+  body = rounded_box(tube_w, tube_w, h: width, r: r_out) at {x: -width/2, y: 0, z: rail_z + tube_w/2} along +x
+  bore = cut rounded_box(inner, inner, h: width, r: tube_t) at {x: -width/2, y: 0, z: rail_z + tube_w/2} along +x
+}
+part bar material s235 color "#4a5560" {
+  body = rounded_box(tube_w, tube_w, h: bar_l, r: r_out) at {x: -bar_l/2, y: 0, z: bar_z + tube_w/2} along +x
+  bore = cut rounded_box(inner, inner, h: bar_l, r: tube_t) at {x: -bar_l/2, y: 0, z: bar_z + tube_w/2} along +x
+}
+// screws go up from below, either side of the rail; the outer holes are slots so the wood can move
+part plate_l material s235 color "#8a96a3" {
+  body = rounded_box(60, 120, h: plate_t, r: 5) at {x: -px, y: 0, z: high - plate_t}
+  holes = cut slot(16, 7) on body.top at [{x: -px, y: hole_y}, {x: -px, y: -hole_y}] through
+}
+part plate_m material s235 color "#8a96a3" {
+  body = rounded_box(60, 120, h: plate_t, r: 5) at {x: 0, y: 0, z: high - plate_t}
+  holes = cut hole(d: 7) on body.top at [{x: 0, y: hole_y}, {x: 0, y: -hole_y}] through
+}
+part plate_r material s235 color "#8a96a3" {
+  body = rounded_box(60, 120, h: plate_t, r: 5) at {x: px, y: 0, z: high - plate_t}
+  holes = cut slot(16, 7) on body.top at [{x: px, y: hole_y}, {x: px, y: -hole_y}] through
+}
+
+// counted: only the beads across the flat faces. The flush sides are welded too, as a reserve
+weld leg_l to rail fillet bead on leg_l.body.side(+x)
+weld leg_l to rail fillet bead on leg_l.body.side(-x)
+weld leg_r to rail fillet bead on leg_r.body.side(+x)
+weld leg_r to rail fillet bead on leg_r.body.side(-x)
+weld bar to leg_l fillet bead on bar.body.side(+z)
+weld bar to leg_l fillet bead on bar.body.side(-z)
+weld bar to leg_r fillet bead on bar.body.side(+z)
+weld bar to leg_r fillet bead on bar.body.side(-z)
+weld plate_l to rail fillet bead on plate_l.body.side(+x)
+weld plate_l to rail fillet bead on plate_l.body.side(-x)
+weld plate_m to rail fillet bead on plate_m.body.side(+x)
+weld plate_m to rail fillet bead on plate_m.body.side(-x)
+weld plate_r to rail fillet bead on plate_r.body.side(+x)
+weld plate_r to rail fillet bead on plate_r.body.side(-x)
+
+// The whole frame is too big for the weld solver: its worst corner is solved in joint_check.weave
+
+check single_solid(leg_l, leg_r, rail, bar, plate_l, plate_m, plate_r)
+check top(plate_m) == high
+check width(rail) == width

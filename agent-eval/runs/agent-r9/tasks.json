@@ -1,0 +1,103 @@
+[
+ {
+  "id": "i01-drawer-divider",
+  "kind": "easy",
+  "steps": [
+   "I need a drawer divider: 280 mm long, 60 mm high, 2 mm thick, with slots halfway down every 70 mm so I can cross it with the same piece."
+  ]
+ },
+ {
+  "id": "i02-fridge-magnet",
+  "kind": "easy",
+  "steps": [
+   "a little cactus fridge magnet, room in the back for a 10x3 round magnet pressed in"
+  ]
+ },
+ {
+  "id": "i04-cable-clip",
+  "kind": "medium",
+  "steps": [
+   "Snap-on clip for the edge of a 25 mm thick desk that holds three charging cables (4 mm). It should click on and I must be able to pull a cable out with one hand. No screws or glue."
+  ]
+ },
+ {
+  "id": "i05-tv-bracket",
+  "kind": "medium",
+  "steps": [
+   "Bracket to hang a 3 kg soundbar under a TV. It bolts to two M6 VESA holes 200 mm apart at the bottom of the TV, and the soundbar (900 x 70 x 85 mm deep) rests on it. My printer bed is 220 x 220, so make it in pieces that bolt together. Will it hold?"
+  ]
+ },
+ {
+  "id": "i07-lunchbox",
+  "kind": "medium",
+  "steps": [
+   "Bento box 180 x 120 x 55 with a lid that snaps shut on both long sides, and a removable divider inside.",
+   "The lid is hard to line up. Give it a lip that guides it, and round the inside corners so it's easy to clean."
+  ]
+ },
+ {
+  "id": "i09-lamp-rework",
+  "kind": "medium",
+  "steps": [
+   "Bedside lamp for an E27 LED bulb (60 mm diameter, 110 long, 9 W). A shade printed in one piece with a pattern that lets light through, and a base with room for the socket and the cable.",
+   "Nice, but it gets warm in there. Is that ok for PLA? Fix it if not, and make the lamp 20 mm shorter."
+  ]
+ },
+ {
+  "id": "i10-octopus",
+  "kind": "hard",
+  "steps": [
+   "Octopus that holds my toothbrush and razor, cute, tentacles curling up around the handles. Stands next to the sink so it shouldn't collect water."
+  ]
+ },
+ {
+  "id": "i12-sand-timer",
+  "kind": "hard",
+  "steps": [
+   "Hourglass flipper: I turn a crank, a 1:2 gear pair flips a frame holding a sand timer (dia 45 x 110 mm) by exactly 180 degrees and it stops there with a click."
+  ]
+ },
+ {
+  "id": "i15-alu-spacer",
+  "kind": "easy",
+  "steps": [
+   "A spacer ring from aluminium, 30 mm outside, 12 mm long, for a 12 mm shaft it should slide on without wobbling. A local shop turns it, so I need the drawing too."
+  ]
+ },
+ {
+  "id": "i16-sheet-shelf-bracket",
+  "kind": "medium",
+  "steps": [
+   "Small shelf bracket bent from 2 mm steel sheet, 120 mm up the wall, 150 mm out, 30 mm wide. Holds 10 kg. I send it to a laser cutter that also bends, so give me the flat pattern."
+  ]
+ },
+ {
+  "id": "i17-weld-bench-leg",
+  "kind": "hard",
+  "steps": [
+   "A steel leg frame for a workbench, welded from square tube 40x40x3: 700 mm wide, 850 mm high, with a cross bar near the floor and plates on top with holes to screw the wooden top on. Two of these frames carry a bench loaded with 300 kg. Are the welds ok?"
+  ]
+ },
+ {
+  "id": "i18-plywood-stool",
+  "kind": "medium",
+  "steps": [
+   "Kids step stool from 18 mm plywood that slots together without screws, about 250 mm high, a 40 kg child stands on it. I cut it on a CNC router with a 6 mm bit."
+  ]
+ },
+ {
+  "id": "i19-pump-bracket",
+  "kind": "hard",
+  "steps": [
+   "Bracket that holds a small 1.2 kg pump on a machine frame. The motor runs at 2800 rpm and my last bracket cracked after two weeks. 6061 aluminium, milled. The pump has four M5 holes, 60 x 50 mm apart, and I can bolt to a vertical plate.",
+   "Can you make it lighter but still safe against the shaking?"
+  ]
+ },
+ {
+  "id": "i20-gauge-block-holder",
+  "kind": "hard",
+  "steps": [
+   "I need a fixture plate from tool steel, 100 x 60 x 15, two 8 mm dowel holes 80 mm apart that must be exact to a few hundredths, four M6 tapped holes, the top ground flat. Put the tolerances on the drawing so the shop knows what matters."
+  ]
+ }
+]

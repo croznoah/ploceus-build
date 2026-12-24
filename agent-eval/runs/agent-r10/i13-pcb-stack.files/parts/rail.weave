@@ -1,0 +1,10 @@
+design rail "rail (from board_stack_housing)"
+use "../params.weave"
+
+part rail reference material steel {      // TS 35 x 7.5
+  web = box(x: 160, y: 1, z: 25) at {x: 0, y: clip_t + 7, z: -12.5}
+  up  = add box(x: 160, y: 7.5, z: 1) at {x: 0, y: clip_t + 3.75, z: 12.5}
+  dn  = add box(x: 160, y: 7.5, z: 1) at {x: 0, y: clip_t + 3.75, z: -13.5}
+  fu  = add box(x: 160, y: 1, z: 5) at {x: 0, y: clip_t + 0.5, z: 12.5}
+  fd  = add box(x: 160, y: 1, z: 5) at {x: 0, y: clip_t + 0.5, z: -17.5}
+}

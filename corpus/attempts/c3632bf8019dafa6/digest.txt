@@ -1,0 +1,60 @@
+ploceus: fine FEA of `trivet` in case main gave no result (7.4 s)
+leaf_trivet: Round oak trivet, pierced leaves, routed with one 1/4 inch bit
+built in 8138 ms, 1 part, 1 error, 0 warnings; 3 of 6 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0541 trivet.bud (each with its fix under `problems` at the end)
+
+part trivet (oak, machined): 200 x 200 x 20 mm (x -100..100, y -100..100, z 0..20), 464,207 mm³, 123 faces, keeps 164.3 ml of water standing after a rinse (20 mm deep), 36 holes or loops through
+  disc   cylinder d200 h20                                   +628,318 mm³  [x -100..100, y -100..100, z 0..20]
+  leaf   polygon 8 points (6 smooth) h20 at … repeat … x6, turned about z        −259,071 mm³  [x -92..92, y -79.67..79.67, z 0..20]
+  mid    polygon 4 points h20 at … repeat … x6, turned about z       +41,780.9 mm³  [x -88.78..88.78, y -78.14..78.14, z 0..20]
+  vein1  stroke 3 points w5 h20 at … repeat … x6, turned about z       +31,245.1 mm³  [x -54.25..54.25, y -58.47..58.47, z 0..20]
+  vein2  stroke 3 points w5 h20 at … repeat … x6, turned about z       +21,933.6 mm³  [x -71.28..71.28, y -69.23..69.23, z 0..20]
+  bud    polygon 6 points (4 smooth) h20                   FAILED (see problems)
+  bit_r  fillet                                            skipped: uses `bud`, which failed
+
+checks
+  skip  safety_factor(trivet) >= 3  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `trivet` did not finish within its budget (4.7 s, stopped solving the first mesh; it had 32.4 s of processor time in 7.1 s, 2.4 s of it waiting for a core, the machine's load 9 on 8 cores: the machine was busy, so it may finish on a quieter build); a run that cannot finish gives no figure rather than a different one; a command here may use 90 s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part; hand formulas only say it is at most 39 (the section through (-20.2, 0, 0.2) (152 x 200 mm, 18147 mm²) carries all the load past it to the supports: 0.0101 MPa at (52.2, -85.3, 0) by beam bending, so its peak stress is at least that (safety factor at most 544); the 20 mm wall pushed at (0, 0, 20) bends there to about 0.141 MPa, as a plate), so its strength is not proven)  [C0303]
+  pass  single_solid(trivet)  [C0101]
+  FAIL  makeable(trivet)  (`trivet`, machined: 120 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(5)[2]` and `vein1.side(2)[2]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+  FAIL  min_wall(trivet) >= 4.4  (min_wall(trivet) is 2.826 mm, between `leaf.side(5)[1]` and `leaf.side(1)[6]` near (36.9, -21.3, 18.8))  [C0201]
+  pass  corner_r > bit_d / 2  (corner_r is 3.5)  [C0001]
+note[N0101] hollows open to the top with nothing modelled in them: `trivet.leaf` 47.3 x 62.4 x 20 to 72 x 47.1 x 20 mm x6. If one holds something, compare its real size with these, or model it there as a `reference` part so the build checks the fit
+note[N0600] structural: `trivet` case main: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (-20.2, 0, 0.2) (152 x 200 mm, 18147 mm²) carries all the load past it to the supports: 0.0101 MPa at (52.2, -85.3, 0) by beam bending, so its peak stress is at least that (safety factor at most 544); FEA runs when a check reads it (`check stress(trivet) <= … [more: --detail N0600]
+note[N0702] water: `trivet` fills with up to 1.22 ml in 3 basin(s), 1.22 ml stays after draining: basin 1 on `trivet.leaf.side(1)`: 0.59 ml, 18.2 mm deep, lowest at (-2.5, -34.4, 0.9); overflows at (-8.5, -19.4, 20) off the part near (-8.5, 99.6, 20) over `trivet.disc.top`; no drain: it holds it all (a drain hole at (-2.5, -34.4, 0.9) or a floor sloping to an edge empties it); basin 2 on `trivet.leaf.side(5)`: 0.09 … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 98.067 N toward -z
+    force 98.067 N over trivet.disc.top (23,210.4 mm², 1 face) toward -z on `trivet`
+    fixed trivet.disc.bottom on `trivet` (1,069.1 mm², 1 face, facing -z)
+    rests on trivet.disc.bottom on `trivet` (1,069.1 mm², 1 face, facing -z)
+
+problems
+error[E0541] trivet.bud: `repeat` turns copies about an axis: `repeat 6 around z`, around a round face, `repeat 6 around hub.side`, or upright through a point, `repeat 6 around {x: 40, y: 0}`
+  --> design.weave:22:133
+   |  bud   = cut polygon([60, 0], spline([69, 7], [78, 7.5]), [92, 0], spline([78, -7.5], [69, -7]), h: stock_t) at {x: 0, y: 0, z: 0} repeat leaves around {x: 0, y: 0, start: 30}
+   |                                                                                                                                    ^^^^^^
+   = fix: other copies are placed with `at`: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, or on a round face `at around(8)`; `mirror x` adds a mirrored copy
+   = downstream: skipped `trivet.bit_r`; everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; 3 of 6 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0541] trivet.bud; fix: other copies are placed with `at`: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, or on a round face `at around(8)`; `mi…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 75 ms)
+~/Documents/ploceus-agent-tests/rounds/agent-r11/kit/skills/ploceus-assembly/SKILL.md:326:Copies made with `at` and a point set (`at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, `at around(8)` on a round face) are the way to repeat a feature (a free
+~/Documents/ploceus-agent-tests/rounds/agent-r11/kit/skills/ploceus-components/SKILL.md:3:description: Components in Ploceus - your own reusable shapes with parameters (`component standoff(h, d: 7) { … }`, then `add standoff(h: 8) on floor at holes`), part families, and component librar
+~/Documents/ploceus-agent-tests/rounds/agent-r11/kit/skills/ploceus-errors/SKILL.md:99:| E0541 | `repeat` without a count and an axis | `repeat 6 around z`; rows, grids and circles of copies are point sets: `at row(4, 20)` |
+~/Documents/ploceus-agent-tests/rounds/agent-r11/kit/skills/ploceus-errors/SKILL.md:164:Accepted but skipped with an E09xx warning: a fillet along some loft and sweep outlines (E0904: sharp outline corners where the sides are curved, a `ruled` loft's middle crease, a smooth loft with a 
+~/Documents/ploceus-agent-tests/rounds/agent-r11/kit/skills/ploceus-placement/SKILL.md:47:- `repeat 6 around z` turns the whole feature about an axis, 6 in all: `tooth = add polygon([12, -3], [20, 0], [12, 3], h: 10) at {x: 0, y: 0, z: 0} repeat 6 around z`. The axis is `x`, `y` or `z` 
+ploceus: fine FEA of `trivet` in case main gave no result (7.4 s)
+leaf_trivet: Round oak trivet, pierced leaves, routed with one 1/4 inch bit
+built in 7880 ms, 1 part, 1 error, 0 warnings; 3 of 6 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  makeable(trivet)  (`trivet`, machined: 120 sharp inside corners no round cutter leaves, the deepest 20 mm, between `leaf.side(5)[2]` and `vein1.side(2)[2]`)  [C0109]
+  FAIL  setups(trivet) <= 1  (setups(trivet) is 2)  [C0219]
+  FAIL  min_wall(trivet) >= 4.4  (min_wall(trivet) is 2.826 mm, between `leaf.side(5)[1]` and `leaf.side(1)[6]` near (36.9, -21.3, 18.8))  [C0201]
+error[E0541] trivet.bud: `repeat` turns copies about an axis: `repeat 6 around z`, around a round face, `repeat 6 around hub.side`, or upright through a point, `repeat 6 around {x: 40, y: 0}`
+  --> design.weave:22:133
+   |  bud   = cut polygon([60, 0], spline([69, 7], [78, 7.5]), [92, 0], spline([78, -7.5], [69, -7]), h: stock_t) at {x: 0, y: 0, z: 0} repeat leaves around {x: 0, y: 0, start: 30}
+   |                                                                                                                                    ^^^^^^
+   = fix: other copies are placed with `at`: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, or on a round face `at around(8)`; `mirror x` adds a mirrored copy
+   = downstream: skipped `trivet.bit_r`; everything else was built, so fixing this line is the whole fix for them
+wrote b.png (1 view, drawn on the CPU in 114 ms)

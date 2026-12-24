@@ -1,0 +1,103 @@
+[
+ {
+  "id": "k01-bookmark",
+  "kind": "easy",
+  "steps": [
+   "thin bookmark shaped like a feather"
+  ]
+ },
+ {
+  "id": "k02-sink-plug",
+  "kind": "easy",
+  "steps": [
+   "Plug for a 45 mm sink drain, soft, with a loop to pull it out."
+  ]
+ },
+ {
+  "id": "k03-washers-dxf",
+  "kind": "easy",
+  "steps": [
+   "20 mm steel washers, 8.5 mm hole, 3 mm thick, laser cut. Just the file please."
+  ]
+ },
+ {
+  "id": "k04-spice-rack",
+  "kind": "medium",
+  "steps": [
+   "Spice rack for the inside of a cupboard door, for 8 jars 45 mm wide and 100 mm high in two rows. It must not be deeper than 60 mm. Printed, and my printer is 220 x 220."
+  ]
+ },
+ {
+  "id": "k05-cable-chain",
+  "kind": "medium",
+  "steps": [
+   "A cable chain, 10 links, inside 15 x 10 mm, bends to one side only with a radius of about 40 mm. Prints flat in one go or snaps together, your choice."
+  ]
+ },
+ {
+  "id": "k06-oak-trivet",
+  "kind": "medium",
+  "steps": [
+   "A trivet from oak, 200 mm, cut with my 3 axis router with a 1/4 inch bit, pattern of leaves. 20 mm stock."
+  ]
+ },
+ {
+  "id": "k07-sheet-enclosure",
+  "kind": "hard",
+  "steps": [
+   "Enclosure from 1.2 mm galvanised sheet for a power supply 160 x 100 x 45 mm: a base with four bent sides and a lid that overlaps and gets screwed on with M3. Vents on two sides, a hole for a cable gland M16. I want flat patterns of both."
+  ]
+ },
+ {
+  "id": "k08-robot-arm-joint",
+  "kind": "hard",
+  "steps": [
+   "Joint for a robot arm: an MG996R servo turns a 150 mm arm that carries 300 g at its end, the other side runs on a bearing so the servo shaft is not bent. It should turn 180 degrees.",
+   "Can the servo hold it stretched out? Show me it moving through the whole range."
+  ]
+ },
+ {
+  "id": "k09-bike-rack-weld",
+  "kind": "hard",
+  "steps": [
+   "Rear rack for my bike welded from 10 mm steel rod or tube, carries 20 kg, bolts to M5 eyelets at the axle and two on the seat stays 360 mm higher. It will bounce on cobblestones every day."
+  ]
+ },
+ {
+  "id": "k10-chess-rook",
+  "kind": "medium",
+  "steps": [
+   "A chess rook with a spiral staircase you can see through the windows, 60 mm high."
+  ]
+ },
+ {
+  "id": "k11-seal-lid",
+  "kind": "medium",
+  "steps": [
+   "Watertight box for my phone 160 x 78 x 10 mm for kayaking, with an o-ring and a lid held by clips or screws. Tell me which o-ring to buy."
+  ]
+ },
+ {
+  "id": "k12-windmill",
+  "kind": "hard",
+  "steps": [
+   "Little garden windmill that turns in the wind and makes a wooden man saw wood, like the old folk art ones. Printed, uses a 4 mm steel rod."
+  ]
+ },
+ {
+  "id": "k13-lathe-mandrel",
+  "kind": "medium",
+  "steps": [
+   "Expanding mandrel out of steel for holding 25 mm bore parts on my lathe, tightened with an M8 screw. 100 mm long with a 16 mm shank. Drawing with tolerances."
+  ]
+ },
+ {
+  "id": "k14-edit-existing",
+  "kind": "medium",
+  "steps": [
+   "Wall bracket for a 22 mm copper pipe, one screw, holds the pipe 15 mm from the wall.",
+   "make one for two pipes next to each other, 50 mm apart",
+   "actually the second pipe is 15 mm"
+  ]
+ }
+]

@@ -1,0 +1,56 @@
+
+real	0m8.786s
+user	0m10.782s
+sys	0m0.181s
+bike_rack: Welded rear rack, 10 x 1.5 mm steel tube, 20 kg, four M5 eyelets
+built in 8764 ms, 1 part, 4 errors, 3 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 rack.leg1, E0520 rack.bar1, E0520 rack.leg_in4, E0520 rack.low_tab2, W0510 rack.leg_in1, W0598 rack.leg_in2 and 1 more (each with its fix under `problems` at the end)
+
+part rack (s355, machined): 160 x 397.625 x 409 mm (x -80..80, y -177.625..220, z -9..400), 67,307.6 mm³, 54 faces, 7 holes or loops through
+  rail      sweep circle d10 along path of 8 points at …       +68,816.8 mm³  [x -80..80, y -154.35..220, z 365.59..400]
+  leg1      sweep circle d10 along path of 2 points           FAILED (see problems)
+  leg2      sweep circle d10 along path of 2 points at …       +31,624.3 mm³  [x -80..-70, y 11.4..178.3, z 20.04..395]
+error[E0520] rack.leg1: could not rebuild face rail.side: a hole lies outside every boundary
+  --> design.weave:31:18
+   |  for n in 1..4: leg[n] = add sweep(circle(d: od), along: leg_run(n, 0)) at {x: 0, y: 0, z: 0}
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again
+   = kernel: union, build-subfaces (rebuild-face): rail.side (spline); pieces 13
+error[E0520] rack.bar1: the shapes touch near (75.000, -38.000, 390.000) (rail.side, bar1.side, bar1.top) without crossing: faces tangent there, which the kernel cannot settle exactly
+  --> design.weave:32:18
+   |  for k in 1..4: bar[k] = add cylinder(d: od, h: 2*lx) at {x: -lx, y: bar_y[k], z: deck_z} along +x
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move `bar1` 0.01 mm along +z (tried: it then builds), or make the touching faces either meet exactly flush or cross by at least 0.05 mm
+   = kernel: union, build-subfaces (tangent): bar1.side (cylinder); pieces 22; move 0.01; crossing-edges at build-subfaces; moved 0.01 mm along +z it builds; at (75, -38, 390)
+   = may only come from `rack.leg1` failing: fix that first, then look at this again
+error[E0520] rack.leg_in4: this came out wrong: cutting shapes of 51578.811 mm³ and 15392.361 mm³ gave 51588.929 mm³
+  --> design.weave:35:18
+   |  for n in 1..4: leg_in[n] = cut sweep(circle(d: bore), along: leg_run(n, od/2 + 1)) at {x: 0, y: 0, z: 0}
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move or resize this feature a little (0.01 mm is enough), or build the shape another way; this is a fault of the kernel, not of the design
+   = may only come from `rack.leg1` failing: fix that first, then look at this again
+error[E0520] rack.low_tab2: this came out wrong: joining shapes of 63384.835 mm³ and 7852.289 mm³ gave 71248.114 mm³
+  --> design.weave:38:5
+   |  low_tab[i] = add low_lug(tab_t) at {x: sides[i]*lx - tab_t/2, y: 0, z: 0} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move or resize this feature a little (0.01 mm is enough), or build the shape another way; this is a fault of the kernel, not of the design
+   = downstream: skipped `rack.low_eye`; everything else was built, so fixing this line is the whole fix for them
+   = may only come from `rack.leg1` failing: fix that first, then look at this again
+warning[W0510] rack.leg_in1: `leg_in1` does not change the part
+  --> design.weave:35:18
+   = fix: the cutter misses the body: it cuts x -78.5..-71.5, y -61.474..-9.526, z 21.574..389.426, and the part is at x -80..80, y -154.353..220, z 20.039..400. Check `on`/`at` and the depth
+   = may only come from `rack.leg1` failing: fix that first, then look at this again
+warning[W0598] rack.leg_in2: `rack` has a sliver after `leg_in2`: leg_in2.side and leg_in2.bottom meet almost tangentially or almost line up: the edge between them is only 6.8e-5 mm long
+  --> design.weave:35:18
+   = fix: two faces nearly line up or graze each other there: give them the same value so they meet exactly, or move one 0.05 mm or more so they clearly cross or clearly miss
+   = may only come from `rack.leg1` failing: fix that first, then look at this again
+warning[W0510] rack.bar_in1: `bar_in1` does not change the part
+  --> design.weave:36:18
+   = fix: the cutter misses the body: it cuts x -69.5..69.5, y -41.5..-34.5, z 391.5..398.5, and the part is at x -80..80, y -154.353..220, z 20.039..400. Check `on`/`at` and the depth
+   = may only come from `rack.leg1` failing: fix that first, then look at this again
+summarised: the full digest is 8183 characters, over the budget of 8000; shortened: warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 3 warnings; first error[E0520] rack.leg1; fix: the kernel lost track of two curves meeting almost tangentially at that point; change the size there a little (a fillet of 1.25 instead of 1.2) and build again; all of them, with fixes, under `problems` above
+warning[W0598] rack.leg_in2: `rack` has a sliver after `leg_in2`: leg_in2.side and leg_in2.bottom meet almost tangentially or almost line up: the edge between them is only 6.8e-5 mm long
+warning[W0510] rack.bar_in1: `bar_in1` does not change the part
+wrote a.png (4 views, drawn on the CPU in 103 ms)

@@ -1,0 +1,27 @@
+design joint_check "worst corner of bench_leg cut out: leg to top rail, for the weld solver"
+// Cautious: the grooves at the two flush sides count as not welded.
+// Forces from a beam model of the whole frame, feet pinned: 150 kg mid-rail and 500 N sideways.
+// They give 165 N*m, 1016 N down and 405 N across at this weld; the rail is cut where 1016 N makes that moment.
+part leg material s235 {
+  body = rounded_box(40, 40, h: 150, r: 6) at {x: 0, y: 0, z: 0}
+  bore = cut rounded_box(34, 34, h: 150, r: 3) at {x: 0, y: 0, z: 0}
+}
+part rail material s235 {
+  body = rounded_box(40, 40, h: 192, r: 6) at {x: -162, y: 0, z: 170} along +x
+  bore = cut rounded_box(34, 34, h: 192, r: 3) at {x: -162, y: 0, z: 170} along +x
+}
+weld leg to rail fillet 3 mm on leg.body.side(+x)
+weld leg to rail fillet 3 mm on leg.body.side(-x)
+fixed leg.body.bottom
+loadcase shove {
+  load 1016 N on rail.body.side(-x) toward -z
+  load 405 N on rail.body.side(-x) toward +x
+}
+// every day: 150 kg on the frame put on and taken off, 75 N*m at the weld (the 272 N straight down the leg left out: it only presses)
+loadcase daily {
+  load 463 N on rail.body.side(-x) toward -z
+  load 155 N on rail.body.side(-x) toward +x
+}
+check weld_safety(rail, case: shove, fine: true) >= 1.5
+check weld_fatigue(rail, cycles: 100000, case: daily, fine: true) >= 1
+accept W0740 "the tubes' own stress is solved in joint_plain.weave, with the flush sides joined"

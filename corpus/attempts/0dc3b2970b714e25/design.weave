@@ -1,0 +1,167 @@
+design marble_machine "Desktop marble machine: a hand-cranked wheel lifts 16 mm marbles, a zigzag track brings them back"
+// Seen from the front (-y): wheel on the left behind panel_a, zigzag on the right on panel_b.
+// The crank turns clockwise. Pockets lean outwards with depth, so the marbles roll IN at the
+// bottom of the wheel and OUT at its top, by gravity alone.
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(256, 256, 256), infill: 20, walls: 4 }
+
+param ball = 16 in 15.8..16.2
+param pitch_r = 92               // wheel axis to pocket middle
+param pocket_w = 19              // pocket across (radially)
+param pocket_l = 28              // pocket along the rim: time for a marble to drop in, too short for two
+param lean = 15                  // degrees the pockets lean outwards
+param wheel_d = 218
+param zc = 118                   // wheel axis height
+param t = 5                      // panel thickness
+param air = 1.5                  // panel to wheel face
+param boss_l = 26
+param axle_d = 18
+param xj = 113                   // joint between the two panels
+param d = 20.5                   // step from one ramp down to the next
+param w = 12.5                   // flat of the track
+param z1 = 192                   // track height at the start of ramp 1 (x = 30)
+param z6 = 18.4                  // track height at the end of ramp 6 (x = 13)
+param x_l = 119                  // inner faces of the zigzag's end walls
+param x_r = 277
+param drop_gap = 22              // opening a marble falls through
+
+let r_l = x_l + drop_gap         // left and right ramp ends
+let r_r = x_r - drop_gap
+let run = r_r - r_l
+let s = (z1 - z6 - 5 * d) / ((r_r - 30) + (r_r - 13) + 4 * run)   // slope, the same all the way
+let lev = d + s * run
+let e1 = z1 - s * (r_r - 30)     // ramp 1 at its right end
+let e2 = e1 - d                  // ramp 2 there
+let e4 = e2 - 2 * lev
+let e6 = e2 - 4 * lev
+let e3 = e2 - lev                // ramp 3 at its left end
+let e5 = e2 - 3 * lev
+let wy = t + air                 // wheel face
+// track section: flat floor and a 45 degree lip, prints without support with the panel on its back
+let track = polygon([1, -2.6], [-w - 0.8, -2.6], [-w - 11.7, 8.3], [-w - 10, 10], [-w, 0], [1, 0])
+let exit_sec = polygon([t, 0], [-w, -2.45], [-w - 12, 9.55], [-w - 13.7, 7.85], [-w - 0.8, -5.1], [t, -5.1])
+
+part base_a material PLA color "#2f3e4e" {
+  slab  = polygon([-113, -60, r: 12], [xj, -60], [xj, -14], [137, -14], [137, 19], [xj, 19], [xj, 62], [-113, 62, r: 12], h: 6)
+  front = add box(32, 4, h: 13.5) at [{x: -90, y: -2.2, z: 5.5}, {x: 90, y: -2.2, z: 5.5}]
+  back  = add box(32, 4, h: 13.5) at [{x: -90, y: 7.2, z: 5.5}, {x: 90, y: 7.2, z: 5.5}]
+  front2 = add box(19, 4, h: 13.5) at {x: 126, y: -2.2, z: 5.5}
+  back2  = add box(19, 4, h: 13.5) at {x: 126, y: 7.2, z: 5.5}
+  groove = cut box(252, t + 0.4, h: 30) at {x: 12, y: t / 2, z: 3}
+  pins   = cut cylinder(d: 5.2, h: 20) at [{x: -90, y: 12, z: 12.5}, {x: 90, y: 12, z: 12.5}, {x: 126, y: 12, z: 12.5}] along -y
+}
+
+part base_b material PLA color "#2f3e4e" {
+  slab  = polygon([xj + 0.3, -60], [281, -60, r: 12], [281, 62, r: 12], [xj + 0.3, 62], [xj + 0.3, 19.3], [137.3, 19.3], [137.3, -14.3], [xj + 0.3, -14.3], h: 6)
+  front = add box(32, 4, h: 13.5) at [{x: 162, y: -2.2, z: 5.5}, {x: 262, y: -2.2, z: 5.5}]
+  back  = add box(32, 4, h: 13.5) at [{x: 162, y: 7.2, z: 5.5}, {x: 262, y: 7.2, z: 5.5}]
+  groove = cut box(160, t + 0.4, h: 30) at {x: 215, y: t / 2, z: 3}
+  pins   = cut cylinder(d: 5.2, h: 20) at [{x: 162, y: 12, z: 12.5}, {x: 262, y: 12, z: 12.5}] along -y
+}
+
+part panel_a material PLA color "#f2efe6" print: +y {
+  plate = polygon([-113, 3], [xj, 3], [xj, 230], [-113, 230, r: 112], h: t) at {x: 0, y: t, z: 0} along -y
+  // see-through: round openings, and slits that show the marbles climbing (half a marble wide)
+  views = cut cylinder(d: 36, h: 20) at [for i in 0..5: {x: 50 * cos(i * 60), y: 12, z: zc + 50 * sin(i * 60)}] along -y
+  // inlet window at the bottom, exit window at the top; sides flare to the front so a half-in marble is pushed clear
+  in_win  = cut polygon([-17, 6], [-17, 4], [-22, -1], [18, -1], [13, 4], [13, 6], h: 26) at {x: 0, y: 0, z: 13}
+  out_win = cut polygon([-26, 6], [-26, 4], [-31, -1], [31, -1], [26, 4], [26, 6], h: 27) at {x: 0, y: 0, z: 194}
+  boss    = add cylinder(d: 32, h: boss_l + 1) at {x: 0, y: 1, z: zc} along -y
+  // inlet: floor falls towards the wheel, the slanted end turns the queue into it
+  in_floor = add polygon([t, 15.6], [-w, 18.05], [-w - 10, 28.05], [-w - 11.7, 26.35], [-w - 0.8, 15.4], [t, 11]) (h: 37) at {x: -23, y: 0, z: 0} along +x
+  in_stop  = add polygon([-26, 1], [-21, 1], [-21, -6], [-6, -21], [-6, -25], [-26, -25], h: 26) at {x: 0, y: 0, z: 11}
+  // exit: floor falls to the front and to the right
+  out_floor = add sweep(exit_sec, along: path([0, 0, 0], [66, 0, -66 * s])) at {x: -34, y: 0, z: 198.2 + 16 * s}
+  out_stop  = add box(4, 27.5, h: 26) at {x: -33, y: -12.75, z: 192}
+  ramp1 = add sweep(track, along: path([0, 0, 0], [xj - 28, 0, -s * (xj - 28)])) at {x: 30, y: 0, z: z1}
+  ramp6 = add sweep(track, along: path([0, 0, 0], [xj - 11, 0, s * (xj - 11)])) at {x: 13, y: 0, z: z6}
+  trim   = cut box(10, 60, h: 260) at {x: xj + 5, y: 0, z: 0}
+  tongue = add polygon([xj - 1, 0.5], [xj, 0.5], [xj + 2, 2.5], [xj, 4.5], [xj - 1, 4.5], h: 195) at {x: 0, y: 0, z: 25}
+  bore   = cut cylinder(d: axle_d + 0.5, h: 60) at {x: 0, y: 10, z: zc} along -y
+  pins   = cut cylinder(d: 5.4, h: 20) at [{x: -90, y: 12, z: 12.5}, {x: 90, y: 12, z: 12.5}] along -y
+}
+
+part panel_b material PLA color "#f2efe6" print: +y {
+  plate = polygon([xj + 0.2, 3], [281, 3], [281, 204, r: 14], [xj + 0.2, 230], h: t) at {x: 0, y: t, z: 0} along -y
+  wall_l = add box(4, 26, h: e1 + s * run + 6 - (e5 - 5)) at {x: x_l - 2, y: -12, z: e5 - 5}
+  wall_r = add box(4, 26, h: 196 - 24) at {x: x_r + 2, y: -12, z: 24}
+  ramp1 = add sweep(track, along: path([0, 0, 0], [r_r - xj + 2, 0, -s * (r_r - xj + 2)])) at {x: xj - 2, y: 0, z: e1 + s * (r_r - xj + 2) - 0.4}
+  ramp2 = add sweep(track, along: path([0, 0, 0], [run + drop_gap + 2, 0, s * (run + drop_gap + 2)])) at {x: r_l, y: 0, z: e2 - s * run}
+  ramp3 = add sweep(track, along: path([0, 0, 0], [run + drop_gap + 2, 0, -s * (run + drop_gap + 2)])) at {x: x_l - 2, y: 0, z: e3 + s * (drop_gap + 2)}
+  ramp4 = add sweep(track, along: path([0, 0, 0], [run + drop_gap + 2, 0, s * (run + drop_gap + 2)])) at {x: r_l, y: 0, z: e4 - s * run}
+  ramp5 = add sweep(track, along: path([0, 0, 0], [run + drop_gap + 2, 0, -s * (run + drop_gap + 2)])) at {x: x_l - 2, y: 0, z: e5 + s * (drop_gap + 2)}
+  ramp6 = add sweep(track, along: path([0, 0, 0], [x_r + 4 - xj, 0, s * (x_r + 4 - xj)])) at {x: xj - 2, y: 0, z: e6 - s * (r_r - xj + 2) + 0.4}
+  trim   = cut box(10, 60, h: 260) at {x: xj - 4.8, y: 0, z: 0}
+  groove = cut polygon([xj - 1, 0.1], [xj, 0.1], [xj + 2.4, 2.5], [xj, 4.9], [xj - 1, 4.9], h: 240) at {x: 0, y: 0, z: 0}
+  pins   = cut cylinder(d: 5.4, h: 20) at [{x: 126, y: 12, z: 12.5}, {x: 162, y: 12, z: 12.5}, {x: 262, y: 12, z: 12.5}] along -y
+}
+
+part wheel material PLA color "#e2572b" print: +y {
+  disc   = cylinder(d: wheel_d, h: 22.5) at {x: 0, y: wy + 22.5, z: zc} along -y
+  hollow = cut cylinder(d: 156, depth: 19) on disc.top
+  spokes = cut cylinder(d: 36, h: 20) at [for i in 0..5: {x: 50 * cos(i * 60), y: wy + 30, z: zc + 50 * sin(i * 60)}] along -y
+  hub    = add cylinder(d: 30, h: 20.7) at {x: 0, y: wy + 19.5, z: zc} along -y
+  axle   = add cylinder(d: axle_d, h: t + boss_l + 15.1) on hub.top
+  flats  = cut box(10, 30, h: 30) at [{x: 11.5, y: -boss_l - 14.7, z: zc - 15}, {x: -11.5, y: -boss_l - 14.7, z: zc - 15}]
+  pockets = cut slot(pocket_l, pocket_w, depth: 18) on disc.top at {x: 0, z: zc - pitch_r} tilt lean toward -z repeat 12 around disc.side
+  key    = cut cylinder(d: 5.2, h: 40) at {x: -20, y: -boss_l - 7.8, z: zc} along +x
+  lead   = chamfer axle.top.edges 0.8
+}
+
+part crank material PLA color "#2f3e4e" print: +y {
+  hub    = cylinder(d: 32, h: 15) at {x: 0, y: -boss_l - 0.3, z: zc} along -y
+  arm    = add box(18, 8, h: 55) at {x: 0, y: -boss_l - 4.3, z: zc}
+  end    = add cylinder(d: 24, h: 8) at {x: 0, y: -boss_l - 0.3, z: zc + 55} along -y
+  knob   = add revolve(polygon([0, 0], [8, 0], spline([7, 8], [9.5, 24]), [7, 36], [5, 38], [0, 38])) at {x: 0, y: -boss_l - 8.2, z: zc + 55} along -y
+  bore   = cut cylinder(d: axle_d + 0.3, h: 30) at {x: 0, y: -boss_l + 5, z: zc} along -y
+  cheeks = add box(3.5, 15, h: 14) at [{x: 8.45, y: -boss_l - 7.8, z: zc - 7}, {x: -8.45, y: -boss_l - 7.8, z: zc - 7}]
+  key    = cut cylinder(d: 5.2, h: 50) at {x: -25, y: -boss_l - 7.8, z: zc} along +x
+}
+
+// push-in pins, printed lying on their flat
+let pin_x = [-90, 90, 126, 162, 262]
+for i in 1..5 {
+  part pin[i] material PLA color "#e2572b" print: -z {
+    head  = cylinder(d: 10, h: 3) at {x: pin_x[i], y: -7.3, z: 12.5} along +y
+    shank = add cylinder(d: 5, h: 14.5) on head.top
+    flat  = cut box(12, 40, h: 5) at {x: pin_x[i], y: 0, z: 12.5 - 2 - 5}
+    lead  = chamfer shank.top.edges 0.6
+  }
+}
+part crank_pin material PLA color "#e2572b" print: -z {
+  head  = cylinder(d: 10, h: 3) at {x: -19.1, y: -boss_l - 7.8, z: zc} along +x
+  shank = add cylinder(d: 5, h: 33) on head.top
+  flat  = cut box(80, 12, h: 5) at {x: 0, y: -boss_l - 7.8, z: zc - 2 - 5}
+  lead  = chamfer shank.top.edges 0.6
+}
+
+// marbles (bought): waiting, on the track, and riding up in the wheel
+part waiting reference color "#b8bcc2" { m = sphere(d: ball) at {x: -4, y: -1.6, z: 24.75} }
+for i in 1..4 { part queue[i] reference color "#b8bcc2" { m = sphere(d: ball) at {x: 11 + (i - 1) * 16.4, y: -8.1, z: z6 + s * (11 + (i - 1) * 16.4 - 13) + 8.15} } }
+part roll_1 reference color "#b8bcc2" { m = sphere(d: ball) at {x: 80, y: -8.1, z: z1 - s * 50 + 8.15} }
+part roll_2 reference color "#b8bcc2" { m = sphere(d: ball) at {x: 200, y: -8.1, z: e2 - s * (r_r - 200) + 8.15} }
+part roll_3 reference color "#b8bcc2" { m = sphere(d: ball) at {x: 180, y: -8.1, z: e5 - s * (180 - r_l) + 8.15} }
+for i in 1..5 {
+  part riding[i] reference color "#b8bcc2" {
+    m = sphere(d: ball) at {x: -94.4 * sin(i * 30) + 4.5 * cos(i * 30), y: 15.5, z: zc - 94.4 * cos(i * 30) - 4.5 * sin(i * 30) - 1.2}
+  }
+}
+
+assembly {
+  wheel hinge -y at {x: 0, y: 0, z: zc} continuous "turn the crank clockwise"
+  crank with wheel
+  crank_pin with wheel
+  for i in 1..5 { riding[i] with wheel }
+}
+
+hardware "16 mm steel marble" x12
+
+fixed crank.bore
+load 30 N on crank.knob.side toward +x
+check safety_factor(crank) >= 2
+check single_solid(base_a, base_b, panel_a, panel_b, wheel, crank)
+check fits_bed(base_a, base_b, panel_a, panel_b, wheel, crank, bed: size(256, 256, 256))
+check min_wall(wheel) >= 1.6
+check min_wall(crank) >= 1.6
+check gap(wheel, panel_a) >= 0.2
+check gap(crank, panel_a) >= 0.2
+check cycle(wheel)

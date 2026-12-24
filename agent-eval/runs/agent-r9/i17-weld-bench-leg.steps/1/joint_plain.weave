@@ -1,0 +1,25 @@
+design joint_// Square tube corners stand in for flush sides that are welded full: for the stress in the tubes.
+// Forces from a beam model of the whole frame, feet pinned: 150 kg mid-rail and 500 N sideways.
+// They give 165 N*m, 1016 N down and 405 N across at this weld; the rail is cut where 1016 N makes that moment.
+part leg material s235 {
+  body = box(40, 40, h: 150) at {x: 0, y: 0, z: 0}
+  bore = cut box(34, 34, h: 150) at {x: 0, y: 0, z: 0}
+}
+part rail material s235 {
+  body = box(40, 40, h: 192) at {x: -162, y: 0, z: 170} along +x
+  bore = cut box(34, 34, h: 192) at {x: -162, y: 0, z: 170} along +x
+}
+weld leg to rail fillet 3 mm on leg.body.side(+x)
+weld leg to rail fillet 3 mm on leg.body.side(-x)
+fixed leg.body.bottom
+loadcase shove {
+  load 1016 N on rail.body.side(-x) toward -z
+  load 405 N on rail.body.side(-x) toward +x
+}
+// every day: 150 kg on the frame put on and taken off, 75 N*m at the weld
+loadcase daily {
+  load 463 N on rail.body.side(-x) toward -z
+  load 272 N on rail.body.side(+z) within x -20..20 toward -z
+  load 155 N on rail.body.side(-x) toward +x
+}
+check assembly_safety(rail, case: shove, fine: true) >= 2

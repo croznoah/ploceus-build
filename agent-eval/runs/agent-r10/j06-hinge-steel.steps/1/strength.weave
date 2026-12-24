@@ -1,0 +1,33 @@
+design hinge_strength "Hinge weldments under a gate with a person on it"
+mounted on wall
+include "hinge.weave"
+
+// 45 kg gate and a 100 kg person on its latch end, hinges 800 apart, all of the weight on one hinge:
+// 1.42 kN down, 1.65 kN sideways at the top hinge
+fixed post_plate.bolts
+fixed strap.bolts
+loadcase closed {
+  load 1420 N on post_lug[2].eye.top toward -z
+  load 830 N on post_lug[1].bore toward +x
+  load 830 N on post_lug[2].bore toward +x
+  load 1420 N on gate_lug[2].eye.bottom toward +z
+  load 830 N on gate_lug[1].bore toward -x
+  load 830 N on gate_lug[2].bore toward -x
+}
+loadcase open90 {
+  load 1420 N on post_lug[2].eye.top toward -z
+  load 830 N on post_lug[1].bore toward -y
+  load 830 N on post_lug[2].bore toward -y
+}
+
+check assembly_safety(post_plate, case: closed) >= 2
+check assembly_safety(post_plate, case: open90) >= 2
+check assembly_safety(strap, case: closed) >= 2
+check assembly_safety(gate_lug[1], case: closed) >= 2
+check assembly_safety(gate_lug[2], case: closed) >= 2
+check assembly_safety(post_lug[1], case: open90) >= 2
+check assembly_safety(post_lug[2], case: open90) >= 2
+check weld_safety(post_lug[2], case: closed) >= 1.5
+check weld_safety(post_lug[2], case: open90) >= 1.5
+check weld_safety(gate_lug[2], case: closed) >= 1.5
+accept W0599 post_lug[1].tail "plain plate hardware, not a figure"

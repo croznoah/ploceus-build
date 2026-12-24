@@ -16,7 +16,11 @@ Heat (top level, or inside a `loadcase name { ... }`):
   heat 0.5 W on board.top     on faces; `at {x, y, z}` for a spot
   heat 60 degC on cup.base    a face held at a temperature (a hot drink, a heated bed)
   fan 40 mm on case.back toward -y   a fan over a vent (blowing in unless `toward` points out)
-  Reference parts named *fan* over a vent count as fans too.
+  Reference parts named *fan* over a vent count as fans too. Without a fan the air is still: it rises
+  past warm faces, and heat leaves by it and by glow (bare metal glows little: painted or anodised
+  sheds more). Parts that only touch pass heat through a dry joint; a pad or paste is a part of its own.
+  A board with no material counts as bare board (0.3 W/m/K); one with copper planes spreads heat far
+  better: give it `material copper_board from g10 { conductivity: 10 W/m/K }`.
 
   check temperature(board) <= 70 degC          hottest point of a part (voxel solve)
   check keeps_shape(case, in: car)             softening limit (glass transition / heat
@@ -45,7 +49,8 @@ by their heat-deflection temperatures; held faces do not grow):
   check heat_stress(mount, at: 60 degC) <= 10 MPa      all of it at one temperature instead
   check heat_deflection(mount) <= 0.5 mm
 
-Shaking (needs `fixed`; a weight `load 300 g on arm.top` rides along and slows it):
+Shaking (needs `fixed`; a weight `load 300 g on arm.top` rides along and slows it, more so when it
+stands off the face: `load 1.2 kg on arm.top height 35 mm`, its middle 35 mm above):
   check natural_frequency(arm) >= 80 Hz        the slowest way it rings
   check resonance_gap(arm, at: 3000 rpm) >= 0.2    nearest way it rings is 20% off a motor's or
                                                fan's speed (or `at: 50 Hz`)
@@ -84,7 +89,8 @@ Welds (one line for each pair that is welded; the build finds the corner between
                                                it), and aluminium's soft metal beside it
   check weld_fatigue(arm, cycles: 1000000) >= 1    the load comes and goes that often
   Both parts of a material that welds: S235, S355, 1018, 1045, 4140, galvanised; stainless 304, 316,
-  430; aluminium 6061, 6082, 6063, 5052, 3003. Welded parts are solved as one piece in
+  430; aluminium 6061, 6082, 6063, 5052, 3003. A fillet wants a leg
+  of at least 3 mm (5 from 6 mm thick, 6 from 13) or the thinner part's thickness, and at most 1.2 times that. Welded parts are solved as one piece in
   `assembly_` checks and where they ring or shake (`natural_frequency`, `shake_` …), whichever is held.
 
 Material to spare (an answer of up to about 6 s):

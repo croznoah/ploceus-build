@@ -1,0 +1,63 @@
+design pump_bracket "Milled 6061 shelf bracket for a 1.2 kg pump at 2800 rpm, bolted to a vertical plate"
+
+param hole_x = 60 in 30..120 @user      // pump holes, along the wall
+param hole_y = 50 in 30..100 @user      // pump holes, away from the wall
+param back_gap = 28 in 26..60           // wall to the rear pump holes
+param shelf_t = 8 in 8..20
+param plate_t = 8 in 8..20
+param gusset_t = 5 in 5..15
+param tall = 85 in 80..160
+param corner_r = 10 in 6..12            // 20 mm end mill
+param root_r = 5 in 3..6                // bull-nose radius on that cutter
+param wall_x = 56 in 40..100            // M8 wall bolts, across
+param wall_low = 18 in 15..40
+param wall_high = 56 in 50..120
+
+let inner_w = hole_x + 2 * (corner_r + 6)
+let wide = inner_w + 2 * gusset_t
+let deep = back_gap + hole_y + 14
+let mid_y = back_gap + hole_y / 2
+let pump_pts = [[-hole_x/2, back_gap], [hole_x/2, back_gap], [-hole_x/2, back_gap + hole_y], [hole_x/2, back_gap + hole_y]]
+let wall_pts = [[-wall_x/2, wall_low], [wall_x/2, wall_low], [-wall_x/2, wall_high], [wall_x/2, wall_high]]
+
+mounted on wall
+
+part bracket material al6061 made: machined color "#b9c0c8" {
+  block = box(wide, deep, h: tall) at {x: 0, y: deep/2, z: 0}
+  bay = cut rounded_box(inner_w, tall - shelf_t + 40, h: deep - plate_t, r: corner_r) on block.side(+y) at {x: 0, z: (tall - shelf_t - 40)/2}
+  root = fillet edges(bay.floor) root_r
+  slope = cut polygon([plate_t + 6, -1], [deep + 1, tall - shelf_t - 14], [deep + 1, -1], h: wide + 2) at {x: -wide/2 - 1, y: 0, z: 0} along +x
+  pump_holes = cut hole(M5 clearance) on block.top at pump_pts through
+  wall_holes = cut hole(M8 clearance) on bay.floor at wall_pts through
+  shelf_window = cut rounded_box(hole_x - 24, hole_y - 14, h: shelf_t + 2, r: 8) at {x: 0, y: mid_y, z: tall - shelf_t - 1}
+  plate_window = cut rounded_box(wall_x - 26, wall_high - wall_low, h: plate_t, r: 8) on block.side(-y) at {x: 0, z: (wall_low + wall_high)/2} through plate_t + 1
+  ease = chamfer block.top.edges 0.8
+}
+part pump reference color "#5577aa" {     // stand-in: only weight and holes are known
+  foot = box(hole_x + 16, hole_y + 16, h: 5) at {x: 0, y: mid_y, z: tall}
+  motor = add cylinder(d: 60, h: 70) at {x: 0, y: mid_y - 35, z: tall + 33} along +y
+  feet_holes = cut hole(M5 clearance) on foot.top at pump_pts through
+}
+
+hardware M5x25 socket x4 at pump.feet_holes "pump bolts, washers and nyloc nuts below"
+hardware M8x25 socket x4 at bracket.wall_holes "wall bolts, washers"
+
+fixed bracket.wall_holes
+rests bracket.block.side(-y)
+load 1.2 kg on bracket.block.top
+loadcase running { load 60 N on bracket.block.top toward -z }           // about 5 g of shaking
+loadcase running_side { load 60 N on bracket.block.top toward +x }
+loadcase leaning { load 300 N on bracket.block.top within y 82..92 toward -z }
+
+check single_solid(bracket)
+check min_wall(bracket) >= 4.5
+check makeable(bracket)
+check safety_factor(bracket) >= 4
+check deflection(bracket) <= 0.1 mm
+check natural_frequency(bracket) >= 187 Hz          // 4 x the 46.7 Hz running speed
+check resonance_gap(bracket, at: 2800 rpm) >= 0.5
+check resonance_gap(bracket, at: 5600 rpm) >= 0.5   // twice per turn
+check shake_safety(bracket, at: 2800 rpm, case: running, lasts: 20000 h) >= 4
+check shake_safety(bracket, at: 2800 rpm, case: running_side, lasts: 20000 h) >= 4
+check shake_stress(bracket, at: 2800 rpm, case: running) <= 10 MPa
+check mass(bracket) <= 500 g

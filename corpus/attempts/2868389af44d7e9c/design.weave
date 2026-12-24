@@ -1,0 +1,68 @@
+design expanding_mandrel "Expanding lathe mandrel for 25 mm bores, M8 draw screw"
+
+// Axis is z: shank (chuck end) at the bottom, nose at the top.
+param bore_d   = 25 in 24..30          // bore of the work
+param shank_d  = 16 in 14..20
+param total_l  = 100 in 90..130
+param shank_l  = 50 in 40..60
+param taper_d  = 20.5 in 19..21        // large end of the taper, at the nose
+param taper_l  = 17 in 15..20          // half angle 10 deg: above the friction angle, so it lets go
+param plug_l   = 15 in 13..16
+param relief_d = 14.5 in 13..15        // bore behind the taper
+param slot_w   = 2 in 1.5..3
+param slot_l   = 38 in 30..40
+
+let plug_d2 = taper_d - plug_l * (taper_d - relief_d) / taper_l
+let bore_l  = 42                       // nose to the tapped web
+let slot_z  = total_l - slot_l
+
+part body material aisi4140 made: machined {
+  shank  = cylinder(d: shank_d, h: shank_l)
+  head   = add cylinder(d: bore_d, h: total_l - shank_l) on shank.top
+  relief = cut cylinder(d: relief_d, h: bore_l + 1) at {x: 0, y: 0, z: total_l - bore_l}
+  taper  = cut cone(d1: taper_d, d2: relief_d, h: taper_l) on head.top
+  thread = cut hole(M8 tap, depth: 24) on relief.bottom
+  slot_x = cut box(x: bore_d + 4, y: slot_w, z: slot_l + 1) at {x: 0, y: 0, z: slot_z}
+  slot_y = cut box(x: slot_w, y: bore_d + 4, z: slot_l + 1) at {x: 0, y: 0, z: slot_z}
+  ends_x = cut cylinder(d: 4, h: bore_d + 4) at {x: -(bore_d + 4) / 2, y: 0, z: slot_z} along +x
+  ends_y = cut cylinder(d: 4, h: bore_d + 4) at {x: 0, y: -(bore_d + 4) / 2, z: slot_z} along +y
+  back   = chamfer edges(shank.bottom) 1
+  nose   = chamfer edges(head.top, head.side) 0.5
+}
+
+part plug material aisi4140 made: machined {
+  cone_ = cone(d1: plug_d2, d2: taper_d, h: plug_l) at {x: 0, y: 0, z: total_l - plug_l}
+  screw = cut hole(d: 8.4, cbore: 14, cbore_depth: 8.5) on cone_.top through
+}
+
+hardware M8x50 socket head screw x1 at plug.screw "draw screw, class 12.9"
+
+datum A body.shank
+tolerance body.shank h6
+tolerance body.head g6
+tolerance body.head runout 0.02 to A
+tolerance body.taper.side profile 0.03 to A      // angle and place: both tapers must match
+tolerance height(body) 0.2
+finish body.shank.side Ra 0.8
+finish body.head.side Ra 0.8
+finish body.taper.side Ra 0.8
+tolerance body general medium
+datum B plug.screw
+tolerance plug.cone_.side profile 0.03 to B
+finish plug.cone_.side Ra 0.8
+tolerance plug general medium
+
+fixed body.shank.side
+loadcase cutting { load 500 N on body.head.side toward +x }
+// 1 MPa opens the free fingers about 0.24 mm on diameter, six times what a 25 H7 bore needs
+loadcase expand { pressure 1 MPa on body.taper.side }
+
+check single_solid(body)
+check single_solid(plug)
+check makeable(body, plug)
+check min_wall(body) >= 1.6
+check min_wall(plug) >= 1.6
+check safety_factor(body) >= 2
+
+accept W0731 body.ends_x "stress-relief hole at the slot end is meant to open into the bore; the screw bears on the plug, not here"
+accept W0731 body.ends_y "stress-relief hole at the slot end is meant to open into the bore; the screw bears on the plug, not here"

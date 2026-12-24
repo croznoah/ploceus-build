@@ -100,7 +100,7 @@ fn needed(p: &FeaProblem) -> Vec<u32> {
     let mut out: Vec<u32> = p.supports.iter().flat_map(|s| s.triangles.iter().copied()).collect();
     for l in &p.loads {
         match l {
-            Load::Force { triangles, .. } | Load::Pressure { triangles, .. } => out.extend(triangles),
+            Load::Force { triangles, .. } | Load::Pressure { triangles, .. } | Load::Torque { triangles, .. } => out.extend(triangles),
             Load::Point { point, .. } => {
                 let near = |t: &[u32; 3]| norm(sub(*point, closest_on_tri(*point, p.vertices[t[0] as usize], p.vertices[t[1] as usize], p.vertices[t[2] as usize])));
                 out.extend((0..p.triangles.len()).min_by(|&a, &b| near(&p.triangles[a]).total_cmp(&near(&p.triangles[b]))).map(|t| t as u32));

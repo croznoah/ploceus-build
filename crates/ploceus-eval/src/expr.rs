@@ -12,7 +12,7 @@ use ploceus_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
 pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "stroke", "revolve", "gear", "sphere", "ellipsoid", "dome", "hex", "cutout", "fit", "rib", "gusset", "web", "boss"];
-const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "round_down", "round_up", "sqrt", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
+const FUNCS: &[&str] = &["size", "corners", "row", "grid", "hexgrid", "circle", "around", "edges", "min", "max", "abs", "round_down", "round_up", "sqrt", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
 
 pub(crate) type R<T> = Result<T, Fail>;
 
@@ -282,16 +282,21 @@ impl Ev {
             } else {
                 format!("{} is {}{copies_note}", check_text(lhs), ploceus_lang::units::show(v, dim))
             };
-            return match self.eval(rhs, None, false).and_then(|r| {
+            let mut no_unit = String::new();
+            let judged = self.eval(rhs, None, false).and_then(|r| {
                 // Equal to within what a measured solid can say: `depth(a) >= 6` holds at
                 // 5.99999 mm.
+                if dim == Dim::VOLUME && n != "volume" && let Value::Num(x, None) = &r && *x < 1000.0 {
+                    no_unit = format!("; {0} has no unit and is taken as {0} mm³: `{0} ml` is a thousand times that", trim(*x));
+                }
                 let v = match &r {
                     Value::Num(r, _) if (v - r).abs() <= (r.abs() * 1e-4).min(1e-4) => *r,
                     _ => v,
                 };
                 binary(*op, Value::Num(v, Some(dim)), r, e.span)
-            }) {
-                Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown, look: None },
+            });
+            return match judged {
+                Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: shown + &no_unit, look: None },
                 Ok(_) => CheckReport { text, pass: None, detail: "a check compares with <, <=, >, >= or ==".into(), look: None },
                 Err(_) => CheckReport { text, pass: None, detail: format!("{shown}; compare it with {dim}"), look: None },
             };
@@ -809,6 +814,35 @@ impl Ev {
             };
             return Ok(Value::Faces(*pr, name.clone(), roles.iter().map(|r| crate::refs::piece_role(r, &label)).collect()));
         }
+        // `tray.back.side(+y)`: of the faces of a line inside a component, those that look that way.
+        if let Value::Faces(pr, name, roles) = &b
+            && m == "side"
+            && roles.iter().all(|r| r.contains('.'))
+        {
+            let mut out: Vec<String> = Vec::new();
+            for a in args {
+                let word = match self.eval(&a.value, cur, true)? {
+                    Value::Dir(d) => d,
+                    Value::Words(w) if w.len() == 1 => w[0].clone(),
+                    Value::Num(i, None) if i >= 1.0 && i.fract() == 0.0 => format!("{i}"),
+                    v => return Err(err("E0312", format!("`side(…)` takes directions like +x or -y, or a point number of a polygon, got {}", v.describe()), a.value.span)),
+                };
+                let of: Vec<&String> = roles.iter().filter(|r| r.ends_with(&format!(".side({word})"))).collect();
+                if of.is_empty() {
+                    let line = roles.first().and_then(|r| r.rsplit_once('.')).map_or("", |r| r.0);
+                    let mut sides: Vec<&str> = roles.iter().filter_map(|r| r.rsplit_once('.')).map(|r| r.1).collect();
+                    sides.sort_unstable();
+                    sides.dedup();
+                    return Err(err("E0311", format!("`{name}.{line}` has no `side({word})`"), ms).with_fix(&format!("it has {}", sides.iter().map(|s| format!("`.{s}`")).collect::<Vec<_>>().join(", "))));
+                }
+                for r in of {
+                    if !out.contains(r) {
+                        out.push(r.clone());
+                    }
+                }
+            }
+            return Ok(Value::Faces(*pr, name.clone(), out));
+        }
         let Value::Feature(pr, name) = b else {
             return Err(err("E0311", format!("{} has no `.{m}(…)`", b.describe()), ms));
         };
@@ -1109,6 +1143,44 @@ impl Ev {
                 };
                 Value::Extra(Box::new(crate::everyday::Extra::Law(crate::everyday::Law { lo, hi, dir: dir.normalized(), dir_name: name.trim_start_matches('+').to_string(), span, resolved: None })))
             }
+            // `hexgrid(13, d: 84)`: a honeycomb of points this far apart, those within a circle
+            // (or `w:`, `h:`: a rectangle), one in the middle.
+            "hexgrid" => {
+                let pitch = a.req_len("pitch", Some(0))?;
+                let within = match (a.len("d", None)?, a.len("w", None)?, a.len("h", None)?) {
+                    (Some(d), None, None) => (d / 2.0, d / 2.0, true),
+                    (None, Some(w), Some(h)) => (w / 2.0, h / 2.0, false),
+                    _ => return Err(Fail::D(Diag::error("E0320", "`hexgrid` needs what its points lie within: `d:` for a circle, or `w:` and `h:`", s).fix("e.g. hexgrid(13, d: 84 - 12): 12 mm holes 13 mm apart, all inside an 84 mm circle"))),
+                };
+                let up = match a.take(Some("along"), None) {
+                    None => false,
+                    Some((v, sp)) => match crate::everyday::vector(&v).map(|v| v.0) {
+                        Some(d) if d.x == 0.0 && d.z == 0.0 && d.y != 0.0 => true,
+                        Some(d) if d.y == 0.0 && d.z == 0.0 && d.x != 0.0 => false,
+                        _ => return Err(err("E0656", format!("`along:` says which way its straight rows run, x or y, got {}", v.describe()), sp)),
+                    },
+                };
+                let centre = a.take(Some("center"), None).or_else(|| a.take(Some("centre"), None));
+                a.finish(&["pitch", "d", "w", "h", "along", "center", "centre"])?;
+                let (rows, far) = (pitch * 3f64.sqrt() / 2.0, within.0.max(within.1));
+                if !(pitch > 0.0) || far / pitch > 200.0 {
+                    return Err(err("E0320", format!("`hexgrid` with points {} mm apart is {}", ploceus_lang::units::trim(pitch), if pitch > 0.0 { "too many points" } else { "no grid" }), s));
+                }
+                let n = (far / rows).ceil() as i64 + 1;
+                let m = 2 * n;
+                let mut pts = Vec::new();
+                for j in -n..=n {
+                    for i in -m..=m {
+                        let (x, y) = (pitch * (i as f64 + if j % 2 != 0 { 0.5 } else { 0.0 }), rows * j as f64);
+                        let (x, y) = if up { (y, x) } else { (x, y) };
+                        let inside = if within.2 { x * x + y * y <= (within.0 + 1e-6).powi(2) } else { x.abs() <= within.0 + 1e-6 && y.abs() <= within.1 + 1e-6 };
+                        if inside {
+                            pts.push(v2(x, y));
+                        }
+                    }
+                }
+                return moved_to("hexgrid", Value::LocalPoints(pts), centre);
+            }
             "row" | "grid" => {
                 let grid = n == "grid";
                 let nx = a.count(if grid { "nx" } else { "n" }, Some(0))?;
@@ -1407,7 +1479,7 @@ impl Ev {
                     "circle" => Some("as a shape: `cylinder(d:, h:)`; `circle(n, d:)` is a pattern of points for `at`"),
                     _ => None,
                 };
-                let all: Vec<&str> = SHAPES.iter().chain(crate::freeform::NAMES).chain(crate::text::NAMES).chain(crate::import::NAMES).chain(crate::sculpt::NAMES).chain(crate::texture::NAMES).chain(crate::mech::NAMES).copied().collect();
+                let all: Vec<&str> = SHAPES.iter().chain(crate::freeform::NAMES).chain(crate::text::NAMES).chain(crate::import::NAMES).chain(crate::sculpt::NAMES).chain(crate::texture::NAMES).chain(crate::mech::NAMES).copied().chain(crate::stdparts::shape_names()).collect();
                 return Err(Fail::D(match (other, suggest(n, cands)) {
                     (Some(t), _) => d.fix(t.to_string()),
                     (None, Some(x)) => d.fix(format!("did you mean `{x}`?")),
@@ -1851,7 +1923,7 @@ impl Args {
                     ("outer", "od"), ("inner", "id"), ("h", "t"), ("depth", "t"), ("height", "t"),
                 ];
                 let alias = ALIASES.iter().find(|(a, t)| a == n && allowed.contains(t)).map(|x| x.1);
-                if n == "z" && matches!(self.f.as_str(), "circle" | "corners" | "row" | "grid") {
+                if n == "z" && matches!(self.f.as_str(), "circle" | "corners" | "row" | "grid" | "hexgrid") {
                     return Err(Fail::D(d.fix(format!("these points have no height of their own: they lie on the face the feature is `on`, e.g. `cut hole(d: 3) on ring.top at {}(…)`", self.f))));
                 }
                 return Err(Fail::D(match alias.or_else(|| suggest(n, allowed.iter().copied())) {
@@ -1894,7 +1966,7 @@ impl Args {
                 return Err(Fail::D(Diag::error("E0321", format!("`{}` has no second argument `{n}`: it takes `{n}:` once", self.f), ns).fix(format!("keep one `{n}:`"))));
             }
             let d = Diag::error("E0321", format!("`{}` has no argument `{n}`", self.f), ns);
-            if n == "z" && matches!(self.f.as_str(), "circle" | "corners" | "row" | "grid") {
+            if n == "z" && matches!(self.f.as_str(), "circle" | "corners" | "row" | "grid" | "hexgrid") {
                 return Err(Fail::D(d.fix(format!("these points have no height of their own: they lie on the face the feature is `on`, e.g. `cut hole(d: 3) on ring.top at {}(…)`", self.f))));
             }
             return Err(Fail::D(match suggest(&n, allowed.iter().copied()) {

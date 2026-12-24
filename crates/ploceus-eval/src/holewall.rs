@@ -6,7 +6,7 @@
 //! screw is placed in or passes along, screw holes (`hole(M3 clearance)`), and holes on a
 //! hinge's axis. Cuts on the hole's own axis (a nut trap, a counterbore), slits right across
 //! it (a clamp's slot the bolt pulls closed) and mouths open along its whole length (a snap-in
-//! cradle, a collar's slit) are meant to meet it.
+//! cradle, a collar's slit) are meant to meet it, and a bore much wider than the screw in it is not its hole.
 
 use crate::{Ev, Model};
 use ploceus_geom::{Surface, Vec3};
@@ -27,6 +27,12 @@ fn r1(x: f64) -> String {
 fn on_line(p: Vec3, o: Vec3, d: Vec3, tol: f64) -> bool {
     let off = p - o;
     (off - d * off.dot(d)).length() < tol
+}
+
+/// How thick the screw in a label is (`the M8x50 socket head screw`), if it says.
+fn screw_d(what: &str) -> Option<f64> {
+    let size = what.split_whitespace().find_map(|w| w.strip_prefix('M').filter(|r| r.starts_with(|c: char| c.is_ascii_digit())))?;
+    size.split(['x', '×']).next()?.parse().ok()
 }
 
 fn range(lo: Vec3, hi: Vec3) -> String {
@@ -86,6 +92,10 @@ pub(crate) fn check(ev: &mut Ev, file: &File, model: &Model, bolts: &[(Vec3, Vec
             .collect();
         for (ih, (hole, _)) in cuts.iter().enumerate() {
             let Some((_, ax, ao, what)) = bores[ih].clone() else { continue };
+            // A bore half as wide again as the screw is room for it, not what it bears on.
+            if screw_d(&what).is_some_and(|d| 2.0 * bores[ih].as_ref().map_or(0.0, |b| b.0) > 1.5 * d) {
+                continue;
+            }
             let Some((hlo, hhi)) = extent(hole) else { continue };
             // Every other cut, before or after it: the wall is split the same either way. One
             // bore against another is said once, by the later.

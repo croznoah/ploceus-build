@@ -1,0 +1,27 @@
+// Shared by two or more files of board_stack_housing (`use "params.weave"`).
+// As used: rail runs along x, +z is up, the lid and display face -y, the rail is behind at +y.
+// y = 0 is the back of the shell, z = 0 the middle of the rail.
+
+param wall  = 2.4 in 2..4
+param floor_t = 3 in 2.4..5 "back wall of the shell"
+param lift  = 8 in 5..12 "room for solder tails under the lower board"
+param stack = 25 in 15..40 "clear height between the boards"
+param disp_h = 7 in 3..14 "display face above the upper board"
+param disp_x = 0 in -20..20 "display centre from the board centre"
+param disp_z = 0 in -10..10
+param rj_z  = 13 in 0..18 "RJ45 centre from the board centre line"
+param dc_z  = -13 in -18..0 "DC jack centre from the board centre line"
+let bl = 100
+let bw = 60
+let pcb_t = 1.6
+let in_w = bl + 2                  // 1 mm beside the short edges
+let in_h = bw + 20.2               // air above and below, and the lid screws
+let out_w = in_w + 2*wall
+let out_h = in_h + 2*wall
+let y1 = floor_t + lift            // back face of the lower board
+let y2 = y1 + pcb_t + stack        // back face of the upper board
+let deep = y2 + pcb_t + disp_h - 1      // display reaches 1 mm into its window
+let brd = [[-46, -26], [46, -26], [-46, 26], [46, 26]]       // 4 mm from the corners
+let lidp = [[-47.5, -36.5], [47.5, -36.5], [-47.5, 36.5], [47.5, 36.5]]
+let clip_t = 5                     // plate between shell and rail
+material pcb_cu from PETG { conductivity: 10 W/m/K, density: 1.9 g/cm3 }   // FR4 with copper planes, in-plane average

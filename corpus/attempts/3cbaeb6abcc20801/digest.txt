@@ -1,0 +1,61 @@
+ploceus: fine FEA of `body` in case main gave no result (7.4 s)
+ploceus: fine FEA of `body` in case main gave no result (7.4 s)
+checks
+  pass  safety_factor(cradle) >= 2  (safety_factor(cradle) is 19.3 (against yield 30 MPa along the part, by beam bending: the section through (-18, 8.5, 74.5) (9.72 x 59.6 mm, 336 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 1.56 MPa at (-29.9, 15.2, 74.5)) in … [more: --detail all]
+  skip  safety_factor(body) >= 2  (it is not a clean beam, plate or pressure vessel (`body.shaft_r` faces several ways: a beam needs a flat end); and FEA did not run: FEA of `body` did not finish within its budget (4.7 s, stopped solving the first mesh; it had 37.3 s of processor time in 7.0 s, 1.0 s of it waiting for a core, the machine's load 7 on 8 cores: the machine was not busy: the run is too large for this budget); a run that cannot finish gives no figure rather than a different one; a command here may use 9
+  pass  safety_factor(fork) >= 2  (safety_factor(fork) is 10.2 (against PETG yield 30 MPa in the peak's direction; peak 2.94 MPa at (61, -4.9, 29.4)) in case main [FEA: 6,190 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (10.5 mm out from where it is held it is in … [more: --detail all]
+  FAIL  temperature(charger) <= 85 degC  (temperature is 95.9 °C at (-55.8, -0.7, 21.9) (mean 73.6 °C) with `heat 0.65 W in charger`, in a 25 °C room [tier: steady conduction on 10503 cells of 3.37 mm (cached by geometry and heat); assumes `motor`, `holder18650`, `cell`, `switch`, `charger`, `phone`, `tyre_drive`, `tyre_free`, `tyre_front` conduct like a circuit board (0.3 W/m/K), air inside `body` at 32.5 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0400]
+  pass  keeps_shape(body)  (`body` (PETG, lightly loaded) at 35 °C with its own heat, in a 25 °C room: PASS, 35 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 10503 cells of 3.37 mm (cached by geometry and … [more: --detail all]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(plate)  [C0101]
+  pass  single_solid(cradle)  [C0101]
+  FAIL  min_wall(body) >= 1.6  (min_wall(body) is 1.301 mm, between `shaft_r.side` and `face_screws.bore[1]` near (-48, 44.2, 20))  [C0201]
+  pass  plugs_in(charger.usb)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  gap(wheel_drive, body) >= 1  (gap(wheel_drive, body) is 2.1 mm at the closest, near (-26.5, 46.1, 20), between `wheel_drive.disc` and `body.shell`)  [C0202]
+  pass  tip_angle(body, with: …) >= 10  (tip_angle(body, with: …) is 21.3 deg)  [C0210]
+  pass  tip_angle(body, with: …, pose: "cradle=90") >= 10  (tip_angle is 21.715 deg for `body` + `plate` + `motor` + `cell` + `holder18650` + `wheel_drive` + `wheel_free` + `wheel_front` + `tyre_drive` + `tyre_free` + `tyre_front` + `fork` + `dial` + `cradle` + `phone` posed cradle=90: centre of … [more: --detail all]
+note[N0306] wheels: `wheel_drive`, `wheel_free`, `wheel_front` turn on level axes and carry it on the floor (z = 1.5); nothing else reaches it
+note[N0300] motion: `wheel_drive` hinge about +y through (-45, 0, 20), 0..360°: moves freely, hits nothing
+note[N0300] motion: `wheel_free` hinge about +y through (-45, 0, 20), 0..360°: moves freely, hits nothing
+note[N0300] motion: `fork` hinge about +z through (55, 0, 0), -45..45°: moves freely, hits nothing; nothing stops it at -45° or 45°: it swings on past either, … [more: --detail N0300]
+note[N0300] motion: `wheel_front` hinge about +y through (55, 0, 14), 0..360° on `fork`: moves freely, hits nothing
+note[N0300] motion: `cradle` hinge about +z through (-18, 0, 0), -180..180°: moves freely, hits nothing
+problems
+error[E0641] `body.well.floor`: `body.well` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`body.well.floor` faces +z)
+  --> design.weave:176:7
+   |  fixed body.well.floor
+   |        ^^^^^^^^^^^^^^^
+   = fix: its faces are: body.well.opening, body.well.side
+warning[W0751] body: `body` lying on its +z side needs support under 15.5 mm²: `collar.side` overhangs at 85 deg from upright (50 prints), 15.5 mm² at [x -48.9..-41.1, y -46.8..-45, z 23.9..25.5]
+  --> design.weave:49:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0600] body.num2: text "25" at size 5 has strokes down to 0.63 mm (5.6 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:83:18
+   = fix: make it size: 6.5 or more (10 mm wide then; `\n` in the words starts a new line)
+summarised: the full digest is 31010 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 2 of 13 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] body.well.floor; fix: its faces are: body.well.opening, body.well.side; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 239 ms)
+ploceus: fine FEA of `body` in case main gave no result (7.4 s)
+camera_dolly: Motorised three-wheel table dolly for a phone: one driven rear wheel, steered front wheel with a radius dial
+built in 8326 ms, 17 parts, 1 error, 2 warnings (3 accepted); 2 of 13 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  temperature(charger) <= 85 degC  (temperature is 95.9 °C at (-55.8, -0.7, 21.9) (mean 73.6 °C) with `heat 0.65 W in charger`, in a 25 °C room [tier: steady conduction on 10503 cells of 3.37 mm (cached by geometry and heat); assumes `motor`, `holder18650`, `cell`, `switch`, `charger`, `phone`, `tyre_drive`, `tyre_free`, `tyre_front` conduct like a circuit board (0.3 W/m/K), air inside `body` at 32.5 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0400]
+  FAIL  min_wall(body) >= 1.6  (min_wall(body) is 1.301 mm, between `shaft_r.side` and `face_screws.bore[1]` near (-48, 44.2, 20))  [C0201]
+error[E0641] `body.well.floor`: `body.well` has no face `floor` left in the finished part (cut away, or it ran out of the part) (`body.well.floor` faces +z)
+  --> design.weave:176:7
+   |  fixed body.well.floor
+   |        ^^^^^^^^^^^^^^^
+   = fix: its faces are: body.well.opening, body.well.side
+warning[W0751] body: `body` lying on its +z side needs support under 15.5 mm²: `collar.side` overhangs at 85 deg from upright (50 prints), 15.5 mm² at [x -48.9..-41.1, y -46.8..-45, z 23.9..25.5]
+warning[W0600] body.num2: text "25" at size 5 has strokes down to 0.63 mm (5.6 mm from its left end): under 0.8 mm will not print cleanly
+Form (advisory) body: 118.1 cm³ solid, 25.9% of axis-aligned box, volume centroid 66% up, largest planar face 11401 mm². Approx. silhouette fill front/right/top 100/99/86%. Outline (the silhouette's shape): front fills 100% of its hull, 4.73 wide per tall, no notches, 1 hole; right fills 99% of its hull, 2.84 wide per tall, no notches, 0 holes; top fills 97% of its hull, 1.66 wide per tall, no notches, 2 holes.
+Form (advisory) plate: 33.8 cm³ solid, 20.5% of axis-aligned box, volume centroid 18% up, largest planar face 9651 mm². Approx. silhouette fill front/right/top 46/71/71%. Outline (the silhouette's shape): front fills 66% of its hull, 13.00 wide per tall, 2 notches (top-left 18% of the hull, 31% deep; bottom-right 15% of the hull, 42% deep), 0 holes; right fills 85% of its hull, 7.43 wide per tall, 3 notches (top-left 7% of the hull, 31% deep; top-right 7% of the hull, 31% deep; left 1% of the hull, 4% deep), 0 holes; top fills 79% of its hull, 1.70 wide per tall, no notches, 6 holes.
+Form (advisory) wheel_drive: 6.2 cm³ solid, 56.8% of axis-aligned box, volume centroid 50% up, largest planar face 934 mm². Approx. silhouette fill front/right/top 68/92/92%. Outline (the silhouette's shape): front fills 86% of its hull, 1.00 wide per tall, no notches, 5 holes; right fills 93% of its hull, 0.22 wide per tall, 2 notches (top 4% of the hull, 9% deep; bottom 4% of the hull, 9% deep), 0 holes; top fills 93% of its hull, 4.59 wide per tall, 2 notches (left 4% of the hull, 9% deep; right 4% of the hull, 9% deep), 0 holes.
+Form (advisory) wheel_free: 6.1 cm³ solid, 47.9% of axis-aligned box, volume centroid 50% up, largest planar face 901 mm². Approx. silhouette fill front/right/top 66/84/84%. Outline (the silhouette's shape): front fills 83% of its hull, 1.00 wide per tall, no notches, 6 holes; right fills 89% of its hull, 0.25 wide per tall, 4 notches (top 3% of the hull, 9% deep; bottom 3% of the hull, 9% deep; top-left 2% of the hull, 13% deep; bottom-left 2% of the hull, 13% deep), 0 holes; top fills 89% of its hull, 4.00 wide per tall, 4 notches (left 3% of the hull, 9% deep; right 3% of the hull, 9% deep; bottom-left 2% of the hull, 13% deep; bottom-right 2% of the hull, 13% deep), 0 holes.
+Form (advisory) wheel_front: 3.0 cm³ solid, 60.3% of axis-aligned box, volume centroid 50% up, largest planar face 476 mm². Approx. silhouette fill front/right/top 76/89/89%. Outline (the silhouette's shape): front fills 96% of its hull, 1.00 wide per tall, no notches, 1 hole; right fills 89% of its hull, 0.32 wide per tall, 2 notches (top 5% of the hull, 13% deep; bottom 5% of the hull, 13% deep), 0 holes; top fills 89% of its hull, 3.12 wide per tall, 2 notches (left 5% of the hull, 13% deep; right 5% of the hull, 13% deep), 0 holes.
+Form (advisory) fork: 16.0 cm³ solid, 27.5% of axis-aligned box, volume centroid 78% up, largest planar face 1280 mm². Approx. silhouette fill front/right/top 51/45/77%. Outline (the silhouette's shape): front fills 71% of its hull, 1.27 wide per tall, 2 notches (left 15% of the hull, 37% deep; right 15% of the hull, 37% deep), 0 holes; right fills 57% of its hull, 1.27 wide per tall, 3 notches (bottom 20% of the hull, 68% deep; left 12% of the hull, 28% deep; right 12% of the hull, 28% deep), 0 holes; top fills 98% of its hull, 1.00 wide per tall, no notches, 1 hole.
+Form (advisory) dial: 8.4 cm³ solid, 44.6% of axis-aligned box, volume centroid 65% up, largest planar face 708 mm². Approx. silhouette fill front/right/top 75/75/68%. Outline (the silhouette's shape): front fills 87% of its hull, 2.08 wide per tall, 2 notches (bottom-right 7% of the hull, 38% deep; bottom-left 5% of the hull, 29% deep), 0 holes; right fills 88% of its hull, 1.90 wide per tall, 2 notches (bottom-left 6% of the hull, 35% deep; bottom-right 6% of the hull, 35% deep), 0 holes; top fills 92% of its hull, 1.09 wide per tall, 2 notches (right 1% of the hull, 13% deep; right 1% of the hull, 13% deep), 1 hole.
+Form (advisory) cradle: 44.9 cm³ solid, 16.4% of axis-aligned box, volume centroid 27% up, largest planar face 3738 mm². Approx. silhouette fill front/right/top 88/25/72%. Outline (the silhouette's shape): front fills 98% of its hull, 0.89 wide per tall, 2 notches (left 1% of the hull, 9% deep; right 1% of the hull, 9% deep), 0 holes; right fills 41% of its hull, 0.76 wide per tall, 2 notches (bottom-left 43% of the hull, 60% deep; right 15% of the hull, 31% deep), 0 holes; top fills 94% of its hull, 1.18 wide per tall, 2 notches (top-left 1% of the hull, 17% deep; top-right 1% of the hull, 17% deep), 1 hole.
+wrote a.png (review)
+wrote b.png (1 view, drawn on the CPU in 548 ms)
+wrote c.png (1 view, drawn on the CPU in 204 ms)

@@ -1043,6 +1043,11 @@ fn tipping_and_standing_water() {
     assert_eq!(level.checks[0].pass, Some(true), "{:?}", level.checks[0]);
     let high = evaluate(&drain("6"));
     assert!(high.checks[0].pass == Some(false) && high.checks[0].detail.contains("up to 2 mm deep"), "{:?}", high.checks[0]);
+    // A pipe stands open at both ends: the counter is no floor to it, narrow as it may be inside.
+    let pipe = "part pipe material PETG {\n  low = cylinder(d: 50, h: 30)\n  high = add cylinder(d: 40, h: 40) on low.top\n  wide = cut cylinder(d: 44, h: 26) at {x: 0, y: 0, z: 0}\n  bore = cut cylinder(d: 30, h: 70) at {x: 0, y: 0, z: 0}\n  seat = cut cylinder(d: 34, h: 30) at {x: 0, y: 0, z: 40}\n}\ncheck water_held(pipe) <= 0.01 ml\ncheck water_left(pipe) <= 0.5 ml\n";
+    let m = evaluate(pipe);
+    assert_eq!(m.checks[0].pass, Some(true), "{:?}", m.checks[0]);
+    assert!(!ploceus_eval::digest(&m, pipe, "t.weave").contains("of water standing"));
     // A wall-backed phone stand: the phone leans its weight back over the footprint's edge.
     // Exact: centre of mass of a lone 80 x 70 x 5 plate is over its middle, 2.5 mm up.
     let plate = evaluate("part p material PLA {\n  b = box(80, 70, 5)\n}\ncheck tip_angle(p) >= 80 deg\n");

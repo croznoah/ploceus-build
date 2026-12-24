@@ -1,0 +1,38 @@
+design sink_plug "Soft tapered plug for a 45 mm sink drain, with a pull loop"
+
+param drain_d = 45 in 30..60      // measured inside diameter of the drain
+param taper_h = 16 in 10..25      // height of the tapered seat
+param squeeze = 1.5 in 0.5..3     // how much wider than the drain the top is
+param lead = 2 in 1..5            // how much narrower than the drain the bottom is
+param rim_d = 56 in 40..75        // flared lip: rests on the drain edge, prints without support
+param rim_t = 2.5 in 2..5         // upright edge of the lip
+param wall = 3 in 2.4..5          // soft skirt round the hollow underside
+param loop_w = 6 in 4..10         // thickness of the loop band
+
+let r_low = (drain_d - lead) / 2
+let r_top = (drain_d + squeeze) / 2
+let z_lip = taper_h + rim_d / 2 - r_top   // 45 degree flare
+let z_top = z_lip + rim_t
+let r_in = r_low - wall
+
+// The drain in the sink, for the fit only
+part drain reference {
+  sink = cylinder(d: 90, h: taper_h) at {x: 0, y: 0, z: 0}
+  bore = cut hole(d: drain_d) on sink.top at {x: 0, y: 0} through
+}
+
+part plug material TPU soft print: auto color "#2f6f8f" {
+  body = revolve(polygon([0, 0], [r_low - 1.5, 0], [r_low, 1.5], [r_top, taper_h], [rim_d / 2, z_lip], [rim_d / 2, z_top - 1], [rim_d / 2 - 1, z_top], [0, z_top]))
+  // Hollow below so the skirt can give; 45 degree roof prints without support
+  hollow = cut revolve(polygon([0, 0], [r_in, 0], [r_in, 4], [2.5, r_in + 1.5], [0, r_in + 1.5])) at {x: 0, y: 0, z: 0}
+  // Finger loop: one round band, feet sunk in the plug; the peak is pointed inside so it prints without support
+  loop = add polygon([-12 - loop_w, z_top - 2], [-12 - loop_w, z_top + 17, r: 10], [0, z_top + 34, r: 10], [12 + loop_w, z_top + 17, r: 10], [12 + loop_w, z_top - 2], [12, z_top - 2], [12, z_top + 14, r: 6], [0, z_top + 26], [-12, z_top + 14, r: 6], [-12, z_top - 2], h: 10) at {x: 0, y: 5, z: 0} along -y
+  soft_loop = fillet loop.top.edges, loop.bottom.edges 1.5
+}
+
+fixed plug.body.side(2)
+load 30 N on plug.loop toward +z
+check single_solid(plug)
+check safety_factor(plug) >= 2
+check min_wall(plug) >= 2.4
+check deflection(plug) <= 15 mm

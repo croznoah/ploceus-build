@@ -63,7 +63,7 @@ include "parts/box.weave"
 include "parts/lid.weave"
 
 assembly { lid slide +z range [0, 40] "Lid removal" }
-check no_overlap(box, lid, pcb)
+check gap(lid, pcb) >= 1                  // parts that run into each other are always warned about
 ```
 
 ## What goes where

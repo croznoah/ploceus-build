@@ -1,0 +1,41 @@
+design shelf_bracket "One-piece folded steel shelf bracket, 120 x 150 x 30 mm"
+
+// The wall is the plane y = 0; the shelf lies on z = up.
+// One blank: a side web with two flanges, each folded 90 degrees the same way.
+mounted on wall
+
+param t = 2 in 1.5..3          // sheet thickness
+param out = 150 in 100..250    // reach from the wall
+param up = 120 in 80..200      // height on the wall
+param wide = 30 in 25..50      // flange width, outside
+param ri = 3 in 3..4           // inside bend radius: 2 mm S235 cracks if tighter
+param nose = 18 in 14..40      // web height at the front tip
+param foot = 18 in 14..40      // web depth at the bottom
+param relief = 8 in 8..14      // corner notch, so the two bends never meet
+param screw_d = 5.5 in 4..7    // holes for 5 mm pan-head screws
+
+let ro = ri + t
+let mid = (ro + wide) / 2      // middle of the flat of each flange
+let c = t / 2
+
+part bracket material s235 made: sheet {
+  web = polygon([0 - ro, 0], [0 - ro, up - relief], [0 - relief, up - relief], [0 - relief, up - ro], [0 - out, up - ro], [0 - out, up - nose, r: 5], [0 - foot, 0, r: 5], h: t) at {x: 0, y: 0, z: 0} along +x
+  shelf = add stroke([c, up - ro], [c, up - c], [wide, up - c], w: t, r: ri + c, h: out - relief) at {x: 0, y: 0 - relief, z: 0} along -y
+  wall = add stroke([c, 0 - ro], [c, 0 - c], [wide, 0 - c], w: t, r: ri + c, h: up - relief) at {x: 0, y: 0, z: 0}
+  shelf_holes = cut hole(d: screw_d, depth: t + 1) at [{x: mid, y: -35, z: up - t}, {x: mid, y: 25 - out, z: up - t}] along +z
+  wall_holes = cut hole(d: screw_d, depth: t + 1) at [{x: mid, y: 0 - t, z: 20}, {x: mid, y: 0 - t, z: up - 45}, {x: mid, y: 0 - t, z: up - 20}] along +y
+  corners_round = fillet edges(shelf.side(end), shelf.top), edges(wall.side(end), wall.bottom) 5
+}
+
+
+// 10 kg on this one bracket: spread along it, and worst case all on the front 20 mm
+fixed bracket.wall_holes
+rests bracket.wall.side(+y)
+loadcase spread { load 10 kg on bracket.shelf.side(+z) }
+loadcase tip { load 10 kg on bracket.shelf.side(+z) within y -150..-130 }
+
+check single_solid(bracket)
+check makeable(bracket)
+check safety_factor(bracket) >= 2
+check deflection(bracket) <= 1 mm
+check flat_length(bracket) <= 300 mm

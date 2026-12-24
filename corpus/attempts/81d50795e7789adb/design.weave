@@ -1,0 +1,47 @@
+design octopus_stand "Octopus that holds a toothbrush and a razor, open underneath so it drains"
+
+param brush_d = 16 in 10..30 @user "Thickest part of the toothbrush handle"
+param razor_d = 15 in 10..30 @user "Thickest part of the razor handle"
+param slack   = 1.5 in 0.8..3 "Room round each handle, per side"
+param arm     = 11 in 9..13 "Arm thickness where it leaves the body"
+param tip     = 7 in 5..9 "Arm thickness at its tip"
+param rise    = 72 in 55..85 "Height gained in one turn round a handle"
+param head_d  = 66 in 56..76 "Head"
+
+let head_z  = 47
+let rest_z  = 10                                   // handles stand this far above the counter
+let rb = brush_d/2 + slack + arm/2                 // middle of the arm, from the handle's middle
+let rr = razor_d/2 + slack + arm/2
+let xb = -(head_d/2 + arm/2 + rb + 1)
+let xr = head_d/2 + arm/2 + rr + 1
+
+// Arm: out along the counter, under the handle, then 1.1 turns up round it. s = -1 left, 1 right
+let coil(x, r, s) = loft(circle(d: arm + 3), circle(d: arm), circle(d: arm), circle(d: tip), along: path(
+    [s*14, 0, 6], [x - s*r, 0, 5.2], [x, 0, 4.8], [x + s*r*0.5, -r*0.5, 4.8], [x, -r, 6.5],
+    [x - s*r*0.707, -r*0.707, 6.5 + rise*0.125], [x - s*r, 0, 6.5 + rise*0.25], [x - s*r*0.707, r*0.707, 6.5 + rise*0.375],
+    [x, r, 6.5 + rise*0.5], [x + s*r*0.707, r*0.707, 6.5 + rise*0.625], [x + s*r, 0, 6.5 + rise*0.75],
+    [x + s*r*0.707, -r*0.707, 6.5 + rise*0.875], [x, -r, 6.5 + rise], [x - s*(r*0.6 + 1), -r - 1, 14.5 + rise], smooth: true), at: [0, 0.2, 0.55, 1])
+
+// Arm lying on the counter with a curled tip. a = direction, s = which way it curls
+let foot(a, s) = loft(circle(d: arm + 4), circle(d: arm), circle(d: 5.5), along: path(
+    [16*cos(a), 16*sin(a), 6.5],
+    [34*cos(a), 34*sin(a), 5.5],
+    [48*cos(a) - s*3*sin(a), 48*sin(a) + s*3*cos(a), 4.6],
+    [57*cos(a) - s*13*sin(a), 57*sin(a) + s*13*cos(a), 3.8],
+    [50*cos(a) - s*22*sin(a), 50*sin(a) + s*22*cos(a), 3.1],
+    [41.5*cos(a) - s*17*sin(a), 41.5*sin(a) + s*17*cos(a), 2.6], smooth: true), at: [0, 0.4, 1])
+
+part octopus material PETG color "#f07f6a" {
+  head  = sphere(d: head_d) at {x: 0, y: 0, z: head_z - head_d/2}
+  skirt = add cone(62, 46, h: 26) at {x: 0, y: 0, z: 0}
+  neck  = fillet edges(head, skirt) 8
+  arm_b = add coil(xb, rb, -1) at {x: 0, y: 0, z: 0}
+  arm_r = add coil(xr, rr, 1) at {x: 0, y: 0, z: 0}
+  f1 = add foot(-128, -1) at {x: 0, y: 0, z: 0}
+  f2 = add foot(-90, 1) at {x: 0, y: 0, z: 0}
+  f3 = add foot(-52, 1) at {x: 0, y: 0, z: 0}
+  f4 = add foot(52, -1) at {x: 0, y: 0, z: 0}
+  f5 = add foot(90, 1) at {x: 0, y: 0, z: 0}
+  f6 = add foot(128, 1) at {x: 0, y: 0, z: 0}
+  flat = cut box(400, 400, h: 20) at {x: 0, y: 0, z: -20}
+}

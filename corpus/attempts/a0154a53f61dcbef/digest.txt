@@ -1,0 +1,137 @@
+ploceus: fine FEA of `clip` in case release took 3.1 s (39,396 tetrahedra)
+board_stack_housing: DIN rail housing for two stacked 100 x 60 mm boards, display in the lid
+built in 6157 ms, 10 parts, 2 errors, 8 warnings; 6 of 20 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0321 shell.rj_w, E0321 lid.window, W0755 shell, W0751 clip, W0755 clip, W0584 shell.pins and 4 more (each with its fix under `problems` at the end)
+
+part lower_board (reference): 100 x 15.1 x 60 mm (x -50..50, y -24.1..-9, z -30..30), 14,171.4 mm³, 36 faces, 4 holes or loops through
+  (6 more features built; --detail lower_board lists them)
+
+part upper_board (reference): 100 x 8.6 x 60 mm (x -50..50, y -44.2..-35.6, z -30..30), 20,048.5 mm³, 15 faces, 4 holes or loops through
+  (3 more features built; --detail upper_board lists them)
+
+part standoff1 (reference, brass): 6.351 x 25 x 5.5 mm (x -49.175..-42.825, y -35.6..-10.6, z -28.75..-23.25), 654.9 mm³, 8 faces
+  body  hex af5.5 at … along -y        +654.9 mm³  [x -49.18..-42.82, y -35.6..-10.6, z -28.75..-23.25]
+
+part standoff2 (reference, brass): the same as `standoff1`, at x 42.82..49.18, y -35.6..-10.6, z -28.75..-23.25
+
+part standoff3 (reference, brass): the same as `standoff1`, at x -49.18..-42.82, y -35.6..-10.6, z 23.25..28.75
+
+part standoff4 (reference, brass): the same as `standoff1`, at x 42.82..49.18, y -35.6..-10.6, z 23.25..28.75
+
+part rail (reference, steel): 160 x 7.5 x 35 mm (x -80..80, y 5..12.5, z -17.5..17.5), 7,680 mm³, 14 faces
+  (5 features built; --detail rail lists them)
+
+part shell (PETG, printed): 106.8 x 44.7 x 82 mm (x -53.4..53.4, y -44.7..0, z -41..41), 66,829.6 mm³, 140 faces, 19 holes or loops through
+  rj_w   rounded_box(x: wall + 1, y: 15.5, z: 18, r: 1.5)  FAILED (see problems)
+  (13 more features built; --detail shell lists them)
+
+part lid (PETG, printed): 106.8 x 6 x 82 mm (x -53.4..53.4, y -47.7..-41.7, z -41..41), 26,722.1 mm³, 36 faces, 4 holes or loops through
+  window  rounded_box(x: 50.6, y: 20, z: 30.6, r: 0.6)      FAILED (see problems)
+  bevel   chamfer                                           skipped: uses `window`, which failed
+  (4 more features built; --detail lid lists them)
+
+part clip (PETG, printed): 105 x 9.6 x 73.8 mm (x -52.5..52.5, y 0..9.6, z -49.8..24), 29,016.1 mm³, 53 faces, 8 holes or loops through
+  (11 more features built; --detail clip lists them)
+
+checks
+  FAIL  temperature(lower_board) <= 70 degC  (temperature is 115.2 °C at (-34.8, -17.2, 14.3) (mean 84.3 °C) with `heat 3.5 W in lower_board`, `heat 1.5 W in upper_board`, in a 35 °C room [tier: steady conduction on 18747 cells of 2.1 mm (cached by geometry and heat); assumes `lower_board`, `upper_board` conduct like a circuit board (0.3 W/m/K), air inside `shell` at 57.3 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0400]
+  FAIL  temperature(upper_board) <= 70 degC  (temperature is 82.3 °C at (-1.2, -40.3, -0.4) (mean 72.5 °C) with `heat 3.5 W in lower_board`, `heat 1.5 W in upper_board`, in a 35 °C room [tier: steady conduction on 18747 cells of 2.1 mm (cached by geometry and heat); assumes `lower_board`, `upper_board` conduct like a circuit board (0.3 W/m/K), air inside `shell` at 57.3 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0400]
+  FAIL  air_rise(shell) <= 15 K  (air_rise is 22.3 K (5 W inside, 0.45 m³/h through it); 1.78 W leaves through the walls (0.08 W/K), 3.22 W with the air; opening 98 mm² at (-36.3, -22.9, -40.1) (`shell.v_bot.side(-x)`) in 0.05 m³/h (0.13 m/s); opening 98 mm² at (-26.6, -22.9, -40.1) (`shell.v_bot.side(+x)`) in 0.05 m³/h (0.13 m/s); opening 99 mm² at (-17.8, -23, -40.1) (`shell.v_bot.side(+x)`) in 0.05 m³/h (0.13 m/s); opening 98 mm² at (-9.1, -23.2, -40.1) (`shell.v_bot.side(-x)`) in 0.05 m³/h (0.13 m/s); opening 98 mm² at (-0.3, -22.9, -40.1) (`shell.v_bot.side(-x)`) in 0.05 m³/h (0.13 m/s); opening 98 mm² at (9.4, -22.9, -40.1) (`shell.v_bot.side(+x)`) in 0.05 m³/h (0.13 m/s); opening 98 mm² at (18.2, -22.9, -40.1) (`shell.v_bot.side(+x)`) in 0.05 m³/h (0.13 m/s); opening 98 mm² at (27, -23.2, -40.1) (`shell.v_bot.side(-x)`) in 0.05 m³/h (0.13 m/s); opening 98 mm² at (35.8, -22.9, -40.1) (`shell.v_bot.side(-x)`) in 0.05 m³/h (0.13 m/s); opening 132 mm² at (-52.4, -17.1, -13.1) (`shell.dc_w.side`) in 0.03 m³/h (0.07 m/s); opening 98 mm² at (-36.3, -22.9, 39.8) (`shell.v_top.side(-x)`) out 0.05 m³/h (0.15 m/s); opening 98 mm² at (-26.6, -22.9, 39.8) (`shell.v_top.side(+x)`) out 0.05 m³/h (0.15 m/s); opening 99 mm² at (-17.8, -23, 39.8) (`shell.v_top.side(+x)`) out 0.05 m³/h (0.15 m/s); opening 98 mm² at (-9.1, -23.2, 39.8) (`shell.v_top.side(-x)`) out 0.05 m³/h (0.15 m/s); opening 98 mm² at (-0.3, -22.9, 39.8) (`shell.v_top.side(-x)`) out 0.05 m³/h (0.15 m/s); opening 98 mm² at (9.4, -22.9, 39.8) (`shell.v_top.side(+x)`) out 0.05 m³/h (0.15 m/s); opening 98 mm² at (18.2, -22.9, 39.8) (`shell.v_top.side(+x)`) out 0.05 m³/h (0.15 m/s); opening 98 mm² at (27, -23.2, 39.8) (`shell.v_top.side(-x)`) out 0.05 m³/h (0.15 m/s); opening 98 mm² at (35.8, -22.9, 39.8) (`shell.v_top.side(-x)`) out 0.05 m³/h (0.15 m/s) [tier: airflow network (each space one mixed air node; openings found on a 0.97 mm grid, up to 16 mm across (wider under a fan, and up to 48 mm in a flat wall when a heat source is otherwise in no enclosure); sharp-edged, Cd 0.61; the heat put into the air leaves by the openings and through the walls (films 4 and 8 W/m²K))])  [C0402]
+  FAIL  keeps_shape(shell)  (`shell` (PETG, unloaded) at 72 °C with its own heat, in a 35 °C room: MARGINAL, only 8 °C below its glass transition (80 °C), 10 °C asked; it will creep and may warp over time. Materials with 10 °C margin: Polypropylene (13 °C), HIPS (20 °C), Photopolymer resin (24 °C), ASA (28 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 18747 cells of 2.1 mm (cached by geometry and heat); assumes `lower_board`, `upper_board` conduct like a circuit board (0.3 W/m/K), air inside `shell` at 57.3 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)])  [C0401]
+  pass  keeps_shape(lid)  (`lid` (PETG, unloaded) at 43 °C with its own heat, in a 35 °C room: PASS, 37 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 18747 cells of 2.1 mm (cached by geometry and heat); assumes `lower_board`, … [more: --detail all]
+  pass  keeps_shape(clip)  (`clip` (PETG, lightly loaded) at 42 °C with its own heat, in a 35 °C room: PASS, 28 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 18747 cells of 2.1 mm (cached by geometry and … [more: --detail all]
+  pass  safety_factor(clip, case: tug) >= 2  (safety_factor(clip, case: tug) is 15.5 (against PETG yield 45 MPa in the peak's direction; peak 2.91 MPa at (31.6, 0, 9.6)) in case tug [FEA: 39,396 quadratic tets, 1253 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives … [more: --detail all]
+  pass  flex_strain(clip, case: release) <= 0.02  (flex_strain is 0.008, an estimate: time ran out with 65% of the load on, heading for about 0.833% of stretch (if it does not fold before) [2 steps; 9312 quadratic tets]; PETG printed on its -y side (`print: -y`); assumes solid, as the design gives … [more: --detail all]
+  pass  flex_force(clip, case: release) <= 40 N  (flex_force is 23.2 N, an estimate: time ran out with 65% of the load on, heading for about 23.2 N (if it does not fold before) [2 steps; 9312 quadratic tets]; PETG printed on its -y side (`print: -y`); assumes solid, as the design gives no infill (a … [more: --detail all]
+  pass  plugs_in(lower_board.rj_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  pass  plugs_in(lower_board.dc_in)  (a plug and its cable have room in front of it (3 mm round, 30 mm straight out))  [C0103]
+  FAIL  visible(upper_board.display.side(-y))  (0% of it is seen of 1500 mm², seen straight on; `lid` covers 100%; `>= 90` asks for more than half)  [C0209]
+  pass  single_solid(shell)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  single_solid(clip)  [C0101]
+  FAIL  min_wall(shell) >= 1.6  (min_wall(shell) is 1 mm, between `pads.top[1]` and `up_t.floor[1]` near (-33.7, -5.5, 6.5))  [C0201]
+  pass  min_wall(lid) >= 1.6  (min_wall(lid) is 1.8 mm, between `ribs.bottom[1]` and `ribs.top[1]` near (-11.7, -42.7, 37.4))  [C0201]
+  pass  min_wall(clip) >= 1.6  (min_wall(clip) is 1.8 mm, between `b2.bottom` and `b2.top` near (31.7, 3.3, -34.1))  [C0201]
+  pass  gap(lid, upper_board) >= 0.2  (gap(lid, upper_board) is 0.5 mm at the closest, near (13.7, -44.5, 14.3), between `lid.plate` and `upper_board.display`)  [C0202]
+  skip  no_overlap(shell, lid, clip, lower_board, upper_board, rail)  (`no_overlap` is not a check: the checks and measures are in `ploceus docs checks`)  [C0999]
+note[N0300] motion: `lid` slide along -y, 0..60 mm: moves freely, hits nothing; nothing stops it at 60 mm: it slides on past it, so it stays at an end only if … [more: --detail N0300]
+note[N0200] screws: M3 through `clip.s_up`: `rail` sits over 2 of 2 (6.45 mm out), so drive them before it goes on
+note[N0201] hardware: 4x M3x5.7 heat set insert at `shell.pins`
+note[N0201] hardware: 4x M3x5.7 heat set insert at `shell.lid_i`: the screws through `lid.screws` thread into them
+note[N0201] hardware: 4x M3x6 pan at `upper_board.mount`: 6 mm long from under the head; thread 4.4 mm into `standoff1`, 0 mm of it past the mouth of the insert in `shell.pins`
+note[N0201] hardware: 4x M3x8 pan at `lid.screws`: 8 mm long from its seat, 0.4 mm down; bites into nothing in the design, 5.4 mm of it past the mouth of the insert in `shell.lid_i`
+note[N0201] hardware: 2x M3x10 countersunk at `clip.s_up`: 10 mm long from the face (head sunk in); thread 4.5 mm into `shell`
+note[N0201] hardware: 2x M3x12 countersunk at `clip.s_lo`: 12 mm long from the face (head sunk in); thread 6.5 mm into `shell`, 0 mm of it past the mouth of the insert in `shell.lid_i`
+note[N0202] bill of materials: make shell (84.9 g PETG, 66.8 cm³), lid (33.9 g PETG, 26.7 cm³), clip (36.9 g PETG, 29 cm³); buy 4x M3x5.7 heat set insert … [more: --detail N0202]
+note[N0110] gaps between parts: `lower_board` touches `shell` in 4 places: [x -50..-42, y -9, z -30..-22], [x -50..-42, y -9, z 22..30], [x 42..50, y -9, z … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `clip.open` 85 x 5 x 26.4 mm. If one holds something, compare its real size with these, or … [more: --detail N0101]
+note[N0604] print: `shell` lies on its +y side (`print: +y`): 106.8 x 82 x 44.7 mm, 8472.8 mm² on the bed; needs support under 1 face (22.6 mm²): `dc_w.side` a … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -y side (`print: -y`): 106.8 x 82 x 6 mm, 8364.9 mm² on the bed; needs no support
+note[N0604] print: `clip` lies on its -y side (`print: -y`): 105 x 73.8 x 9.6 mm, 5294.2 mm² on the bed; needs support under 2 faces (172 mm²): `lip.side(-y)` … [more: --detail N0604]
+note[N0602] material: `shell` PETG 84.9 g solid, about 84.9 g printed, 27.78 m of filament; `lid` PETG 33.9 g solid, about 33.9 g printed, 11.11 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `shell`, `lid`; plate 2: `clip`); export writes one 3MF per plate
+note[N0600] structural: `clip` case tug, FEA: 39,396 quadratic tets, 1253 ms: deflection 0.0791 mm at (0, 9.3, 24) toward +y tilted 12.1° toward -z; stress … [more: --detail N0600]
+note[N0600] structural: `clip` case release: not a clean beam, plate or pressure vessel (`clip.s_up` faces several ways: a beam needs a flat end), so no fast … [more: --detail N0600]
+note[N0705] simulations: 8 checks simulated after the build (4 pass, 4 fail); each says which tier answered it
+note[N0700] heat: 5 W, in a 35 °C room; hottest 115.2 °C in `lower_board` at (-34.8, -17.2, 14.3) (`lower_board` up to 115.2 °C, `upper_board` up to 82.3 °C, … [more: --detail N0700]
+note[N0700] heat: note: `lower_board` (~1.9 mm), `upper_board` (~2.9 mm), `standoff1` (~2.5 mm), `standoff2` (~2.5 mm), `standoff3` (~2.5 mm), `standoff4` … [more: --detail N0700]
+note[N0700] heat: note: `lower_board`, `standoff2`, `standoff3`, `standoff4`, `rail`, `shell` have walls thinner than a 2.10 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `shell` encloses 319 ml of air with 5 W in it, its air 57.3 °C (22.3 K over the room), 0.45 m³/h through it: 1.78 W leaves through the … [more: --detail N0701]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case tug: 1 load, 2 supports; the loads add up to 40 N toward +y
+    force 40 N over clip.lip.side(-y) (132 mm², 1 face) toward +y on `clip`
+    fixed clip.s_up on `clip` (138.3 mm², 4 faces, facing +y)
+    fixed clip.s_lo on `clip` (138.3 mm², 4 faces, facing +y)
+  case release: 1 load, 2 supports; the loads add up to 13.873 N toward -z
+    force 13.873 N (what pushing it 2.2 mm takes) over clip.pry.side(-z) (40 mm², 1 face) toward -z on `clip`
+    fixed clip.s_up on `clip` (138.3 mm², 4 faces, facing +y)
+    fixed clip.s_lo on `clip` (138.3 mm², 4 faces, facing +y)
+
+problems
+error[E0321] shell.rj_w: `rounded_box` has no argument `x`
+  --> design.weave:71:27
+   |  rj_w  = cut rounded_box(x: wall + 1, y: 15.5, z: 18, r: 1.5) at {x: -out_w/2 + wall/2, y: -y1 - pcb_t - 6.75, z: rj_z - 9}
+   |                          ^
+   = fix: did you mean `w:` (not tried in time, so build it to check)?
+error[E0321] lid.window: `rounded_box` has no argument `x`
+  --> design.weave:80:28
+   |  window = cut rounded_box(x: 50.6, y: 20, z: 30.6, r: 0.6) at {x: disp_x, y: -deep, z: disp_z - 15.3}
+   |                           ^
+   = fix: did you mean `w:` (not tried in time, so build it to check)?
+   = downstream: skipped `lid.bevel`; everything else was built, so fixing this line is the whole fix for them
+warning[W0755] shell: the sharp bottom edge of `shell` on the bed (`body.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `clip` is 0.03 mm beside it at (-50.1, 0, -40): the flare closes the gap there, so the fit binds (`body.bottom` faces +y)
+  --> design.weave:61:6
+   = fix: chamfer the bottom edge: `foot2 = chamfer edges(body.bottom, foot) 0.4` (not tried in time, so build it to check) as the part's last line
+   = may only come from `shell.rj_w` failing: fix that first, then look at this again
+warning[W0751] clip: `clip` lying on its -y side needs support under 172 mm²: `lip.side(-y)` a flat underside sticking out 2.2 mm over nothing (held at one end only, so it is no bridge), 132 mm² at [x -30..30, y 6.3, z 15.3..17.5]; `nose.side(3)` a flat underside sticking out 2 mm over nothing (held at one end only, so it is no bridge), 40 mm² at [x -10..10, y 6.3, z -17.8..-15.8] (`nose.side(3)` faces -y)
+  --> design.weave:85:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] clip: the sharp bottom edges of `clip` on the bed (`plate.side(-y)`) flare out about 0.2 mm in the first layer (elephant foot), and 3 edges have another part beside them closer than 0.3 mm: `s_lo` edge 0.11 mm from `shell` at (46.9, 0, -36.6), `s_up` edge 0.11 mm from `shell` at (-35.6, 0, 6.5), `plate` edge 0.1 mm from `shell` at (-50.5, 0, -40); at the nearest the flare closes the gap, so the fit binds
+  --> design.weave:85:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(plate.side(-y), [s_lo, s_up, plate]) 0.6` (not tried in time, so build it to check) as the part's last line
+   = may only come from `shell.rj_w` failing: fix that first, then look at this again
+warning[W0584] shell.pins: the M3x5.7 heat set insert in `shell.pins` and the screw holes `lid.screws` are not on one axis: 9.1 mm apart
+  --> design.weave:100:1
+   = fix: give both the same points: `at {x: …, y: …}` is in the design's coordinates, but a point set (`corners(…)`, `row(…)`) on a face counts from that face's middle, so faces with different middles put it in different places
+   = may only come from `shell.rj_w` failing: fix that first, then look at this again
+warning[W0581] upper_board.mount: the M3x6 pan screws are 4.4 mm too long: the hole in `standoff1` ends 1.6 mm below the head
+  --> design.weave:102:1
+   = fix: the head is at (-46, -37.2, -26), where the hole starts, and the screw points toward +y: if that is the wrong side, start the hole at its other end; else make the hole in `standoff1` deeper
+warning[W0582] upper_board.mount: the M3x6 pan screws reach only 0 mm into the inserts in `shell.pins`: a thread in brass wants about 2.4 mm
+  --> design.weave:102:1
+   = fix: use a screw 25 mm longer or more
+   = may only come from `shell.rj_w` failing: fix that first, then look at this again
+warning[W0582] clip.s_up: the M3x10 countersunk screws bite only 4.5 mm into `shell`: in plastic a screw wants about twice its diameter (6 mm) of thread
+  --> design.weave:104:1
+   = fix: use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)
+   = may only come from `shell.rj_w` failing: fix that first, then look at this again
+warning[W0582] clip.s_lo: the M3x12 countersunk screws reach only 0 mm into the inserts in `shell.lid_i`: a thread in brass wants about 2.4 mm
+  --> design.weave:105:1
+   = fix: use a screw 41 mm longer or more
+   = may only come from `shell.rj_w` failing: fix that first, then look at this again
+summarised: the full digest is 26147 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 8 warnings; 6 of 20 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0321] shell.rj_w; fix: did you mean `w:` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 152 ms)

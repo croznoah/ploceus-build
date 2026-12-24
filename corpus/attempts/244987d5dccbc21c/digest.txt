@@ -1,0 +1,87 @@
+feather_bookmark: thin feather-shaped bookmark with raised quill and engraved barbs
+built in 5 ms, 1 part, 2 errors, 1 warning; 1 of 3 checks FAILED, 2 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0341 feather.vane, E0341 feather.quill, W0553 (each with its fix under `problems` at the end)
+
+part feather (PETG): nothing built
+  vane      polygon(…, spline(…, …, …, …, …), …, spline(…, …, …, …, …), h: vane_t)                          FAILED (see problems)
+  barb_r0   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r1   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r2   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r3   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r4   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r5   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r6   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r7   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r8   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r9   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r10  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r11  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r12  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r13  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r14  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_r15  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l0   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l1   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l2   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l3   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l4   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l5   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l6   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l7   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l8   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l9   stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l10  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l11  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l12  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l13  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l14  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  barb_l15  stroke 3 points w0.6 h2                           skipped: uses `vane`, which failed
+  split_1   polygon 3 points h3                               skipped: uses `vane`, which failed
+  split_2   polygon 3 points h3                               skipped: uses `vane`, which failed
+  split_3   polygon 3 points h3                               skipped: uses `vane`, which failed
+  quill     polygon(…, spline(…, …, …), …, …, spline(…, …, …), …, h: vane_t + quill_h)                      FAILED (see problems)
+
+checks
+  FAIL  single_solid(feather)  (feather has 0 solids)  [C0101]
+  skip  height(feather) <= 1.6  (`feather` did not build)  [C0206]
+  skip  min_wall(feather) >= 0.55  (`feather` did not build)  [C0201]
+  look  looks("a slim, slightly curved feather with a quill and barbs")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+
+problems
+error[E0341] feather.vane: the corner at point 7 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:11:10
+   |  vane = polygon([q(-36), -36], spline([q(-28) + 7, -29], [q(-10) + 12, -10], [q(15) + 14, 15], [q(42) + 12, 42], [q(60) + 7, 61]), [q(74), 74, r: 0.8], spline([q(58) - 6, 58], [q(40) - 9, 40], [q(15) - 11, 15], [q(-10) - 10, -10], [q(-28) - 6, -28]), h: vane_t)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `feather.barb_r0`, `feather.barb_r1`, `feather.barb_r2`, `feather.barb_r3`, `feather.barb_r4`, `feather.barb_r5`, `feather.barb_r6`, `feather.barb_r7` and 27 more; 2 checks not run (`height(feather) <= 1.6`, `min_wall(feather) >= 0.55`); everything else was built, so fixing this line is the whole fix for them
+error[E0341] feather.quill: the corner at point 1 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:18:15
+   |  quill = add polygon([q(-70) - 1.5, -70, r: 0.8], spline([q(-35) - 1.5, -35], [q(0) - 1.2, 0], [q(35) - 0.9, 35]), [q(68) - 0.5, 68], [q(68) + 0.5, 68], spline([q(35) + 0.9, 35], [q(0) + 1.2, 0], [q(-35) + 1.5, -35]), [q(-70) + 1.5, -70, r: 0.8], h: vane_t + quill_h) at {x: 0, y: 0, z: 0}
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = may only come from `feather.vane` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:23:7
+   |  check looks("a slim, slightly curved feather with a quill and barbs")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 2 errors, 1 warning; 1 of 3 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0341] feather.vane; fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the side…; all of them, with fixes, under `problems` above
+feather_bookmark: thin feather-shaped bookmark with raised quill and engraved barbs
+built in 5 ms, 1 part, 2 errors, 1 warning; 1 of 3 checks FAILED, 2 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  single_solid(feather)  (feather has 0 solids)  [C0101]
+error[E0341] feather.vane: the corner at point 7 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:11:10
+   |  vane = polygon([q(-36), -36], spline([q(-28) + 7, -29], [q(-10) + 12, -10], [q(15) + 14, 15], [q(42) + 12, 42], [q(60) + 7, 61]), [q(74), 74, r: 0.8], spline([q(58) - 6, 58], [q(40) - 9, 40], [q(15) - 11, 15], [q(-10) - 10, -10], [q(-28) - 6, -28]), h: vane_t)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = downstream: skipped `feather.barb_r0`, `feather.barb_r1`, `feather.barb_r2`, `feather.barb_r3`, `feather.barb_r4`, `feather.barb_r5`, `feather.barb_r6`, `feather.barb_r7` and 27 more; 2 checks not run (`height(feather) <= 1.6`, `min_wall(feather) >= 0.55`); everything else was built, so fixing this line is the whole fix for them
+error[E0341] feather.quill: the corner at point 1 is next to a smooth run, so it cannot be rounded (a run meets its corners at an angle)
+  --> design.weave:18:15
+   |  quill = add polygon([q(-70) - 1.5, -70, r: 0.8], spline([q(-35) - 1.5, -35], [q(0) - 1.2, 0], [q(35) - 0.9, 35]), [q(68) - 0.5, 68], [q(68) + 0.5, 68], spline([q(35) + 0.9, 35], [q(0) + 1.2, 0], [q(-35) + 1.5, -35]), [q(-70) + 1.5, -70, r: 0.8], h: vane_t + quill_h) at {x: 0, y: 0, z: 0}
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a corner beside a `spline(…)` run takes no radius: list that point inside the run, without its radius, so the outline runs through it smoothly; or make the sides on both sides of it straight to keep the radius; or drop its radius and leave the corner sharp
+   = may only come from `feather.vane` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+nothing to render

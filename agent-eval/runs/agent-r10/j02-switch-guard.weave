@@ -1,0 +1,44 @@
+design switch_guard "Toddler guard for an 80 x 80 mm rocker light switch, open at the top"
+mounted on wall
+
+// Wall is the plane y=0, the room is toward -y, z is up.
+param plate_w = 80 in 70..100       // switch plate, width and height
+param plate_t = 10 in 5..16         // how far the plate stands off the wall
+param rocker_t = 5 in 2..10         // how far the rocker stands off the plate
+param play = 1.5 in 0.5..4          // room round the plate
+param reach = 35 in 28..50          // finger room in front of the rocker
+param rise = 20 in 10..50           // shield above the top of the plate
+param wall = 2.8 in 2..5
+param tape_w = 20 in 15..30         // tape flange each side
+
+let xi = plate_w/2 + play
+let xo = xi + wall
+let xf = xo + tape_w
+let yi = plate_t + rocker_t + reach
+let yo = yi + wall
+let z0 = wall                       // the floor butts up against the lower edge of the plate
+let top = z0 + plate_w + rise
+
+part switch reference fixed {
+  plate  = box(plate_w, plate_t, h: plate_w) at {x: 0, y: -plate_t/2, z: z0}
+  rocker = add box(55, rocker_t, h: 55) at {x: 0, y: -plate_t - rocker_t/2, z: z0 + plate_w/2 - 27.5}
+}
+
+part guard material PETG {
+  body = polygon([-xf, 0], [-xf, -wall, r: 1.2], [-xo, -wall, r: 3], [-xo, -yo, r: 14], [xo, -yo, r: 14], [xo, -wall, r: 3], [xf, -wall, r: 1.2], [xf, 0], h: top)
+  // rounds the flange corners at the top, 45 degree corners at the bottom (no supports)
+  trim = intersect polygon([-xf + 7, 0], [xf - 7, 0], [xf, 7, r: 4], [xf, top, r: 10], [-xf, top, r: 10], [-xf, 7, r: 4], h: yo + 2) at {x: 0, y: 1, z: 0} along -y
+  room = cut polygon([-xi, 1], [-xi, -yi, r: 11.2], [xi, -yi, r: 11.2], [xi, 1], h: top) at {x: 0, y: 0, z: wall}
+  soft = fillet edges(body.top, room) 1
+}
+
+fixed guard.body.side(+y)                 // taped flanges
+load 100 N on guard.body.side(-y) within z 85..105 toward -y   // child pulling the top edge
+loadcase hang { load 150 N on guard.body.side(-y) within z 85..105 toward -z }
+check safety_factor(guard) >= 2
+check deflection(guard) <= 3 mm
+check safety_factor(guard, case: hang) >= 2
+check single_solid(guard)
+check min_wall(guard) >= 2
+check width(guard.room) >= plate_w + 1
+check fits_bed(guard, bed: size(220, 220, 250))

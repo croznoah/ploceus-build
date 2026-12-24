@@ -1,0 +1,41 @@
+ploceus: fine FEA of `rack` in case hit_bags gave no result (3.5 s)
+ploceus: fine FEA of `rack` in case hit_one_side gave no result (3.5 s)
+bike_rack: Welded rear rack, 10 x 1.5 mm steel tube, 20 kg, four M5 eyelets
+built in 12046 ms, 6 parts, 1 error, 0 warnings; 3 checks pass, 5 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 rack.up_tab1 (each with its fix under `problems` at the end)
+
+part rack (s355, machined): 159.993 x 374.353 x 409 mm (x -79.993..80, y -154.353..220, z -9..400), 171,772 mm³, 128 faces, 10 sealed hollows (157 x 369.1 x 30 mm round (0, 33.9, 383.5), 7 x 38.9 x 362.4 mm round (-74.9, -34, 207.5), 7 x 64.6 x 362.9 mm round (-74.9, 31.2, 207.5), …), keeps 4.9 ml of water standing after a rinse (2.9 mm deep), 11 holes or loops through
+  up_tab1    polygon 5 points h5                               FAILED (see problems)
+error[E0520] rack.up_tab1: the shapes meet too close to an edge or a corner to tell which way they pass it, near (-52.500, -132.505, 374.731)
+  --> design.weave:50:5
+   |  up_tab[i]  = add up_lug(tab_t) at {x: sides[i]*ux - tab_t/2, y: -up_fwd, z: up_rise} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: move one shape by 0.01 mm or more, or change its size by as much
+   = kernel: union, classify-subface (near-touch); at (-52.5, -132.505, 374.731)
+
+real	0m12.147s
+user	0m21.179s
+sys	0m0.742s
+4:built in 12046 ms, 6 parts, 1 error, 0 warnings; 3 checks pass, 5 not run
+5:partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+9:  up_tab1    polygon 5 points h5                               FAILED (see problems)
+10:  up_tab2    polygon 5 points h5                               FAILED (see problems)
+11:  eye_ul     hole d5.5 (M5 clearance)                          skipped: uses `up_tab1`, which failed
+12:  eye_ur     hole d5.5 (M5 clearance)                          skipped: uses `up_tab2`, which failed
+28:checks
+29:  pass  single_solid(rack)  [C0101]
+30:  skip  safety_factor(rack, case: hit_deck) >= 2.5  (it is not a clean beam, plate or pressure vessel (it is held by `rack.eye_l`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 409,332 tetrahedra for `rack` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets o
+31:  skip  safety_factor(rack, case: hit_bags) >= 2.5  (it is not a clean beam, plate or pressure vessel (it is held by `rack.eye_l`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 682,298 tetrahedra for `rack` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets o
+32:  skip  safety_factor(rack, case: hit_one_side) >= 2.5  (it is not a clean beam, plate or pressure vessel (it is held by `rack.eye_l`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA of `rack` did not finish within its budget (4.33 s: meshing failed: ran out of time placing the inside points); a larger radius there (wider facets), or a chamfer, meshes fa
+33:  skip  safety_factor(rack, case: sway) >= 2.5  (it is not a clean beam, plate or pressure vessel (it is held by `rack.eye_l`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 409,332 tetrahedra for `rack` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 3.55 s fine budget: the small facets of
+34:  skip  deflection(rack, case: sway) <= 1.5 mm  (it is not a clean beam, plate or pressure vessel (it is held by `rack.eye_l`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA would need about 409,332 tetrahedra for `rack` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 3.55 s fine budget: the small facets of
+35:  pass  gap(rack, tyre) >= 20  (gap(rack, tyre) is 29.691 mm at the closest, near (-23.3, 24, 375.1), between `rack.bar2` and `tyre.ring`)  [C0202]
+36:  pass  mass(rack) <= 1.6 kg  (mass(rack) is 1.348 kg (Steel S355, solid as modelled))  [C0213]
+41:note[N0600] structural: `rack` case hit_deck: not a clean beam, plate or pressure vessel (it is held by `rack.eye_l`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+42:note[N0600] structural: `rack` case hit_bags: not a clean beam, plate or pressure vessel (it is held by `rack.eye_l`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+43:note[N0600] structural: `rack` case hit_one_side: not a clean beam, plate or pressure vessel (it is held by `rack.eye_l`, round or many-sided faces (holes, … [more: --detail N0600]
+44:note[N0600] structural: `rack` case sway: not a clean beam, plate or pressure vessel (it is held by `rack.eye_l`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+47:loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+77:error[E0520] rack.up_tab1: the shapes meet too close to an edge or a corner to tell which way they pass it, near (-52.500, -132.505, 374.731)
+85:end: 1 error, 0 warnings; 3 checks pass; 5 checks NOT RUN (`skip` under `checks` says why); first error[E0520] rack.up_tab1; fix: move one shape by 0.01 mm or more, or change its size by as much; all of them, with fixes, under `problems` above

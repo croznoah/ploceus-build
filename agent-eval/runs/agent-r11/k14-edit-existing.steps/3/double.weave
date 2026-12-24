@@ -1,0 +1,76 @@
+design pipe_bracket_double "One-screw snap-in wall bracket for a 22 mm and a 15 mm copper pipe side by side"
+
+// The wall is the plane y = 0; the bracket stands out toward -y. Pipe axes are z.
+param pipe_d = 22 in 15..28 "outside diameter of the left pipe"
+param pipe2_d = 15 in 12..28 "outside diameter of the right pipe"
+param pitch = 50 in 45..90 "middle of one pipe to the middle of the other"
+param gap_wall = 15 in 12..40 "clear space from the wall to the back of the pipes"
+param play = 0.15 in 0.05..0.4 "clearance round each pipe, per side"
+param arm_t = 2.6 in 2..4 "thickness of the left clip's arms"
+param arm2_t = 2 in 1.6..4 "thickness of the right clip's arms"
+param clip_h = 20 in 14..30 "length of pipe gripped"
+param wrap = 26 in 15..35 "degrees the arms reach past the middle of the pipe"
+param lip_r = 1.7 in 1.2..2.5 "radius of the rounded lips"
+param foot_t = 8 in 6..10 "thickness of the bar on the wall"
+
+let px = pitch/2
+let r_in = pipe_d/2 + play
+let r_out = r_in + arm_t
+let cy = -(gap_wall + pipe_d/2)
+let lip_x = (r_in + lip_r) * cos(wrap)
+let lip_dy = -(r_in + lip_r) * sin(wrap)
+let sw = 8                          // half the width of the left stem
+let r_in2 = pipe2_d/2 + play
+let r_out2 = r_in2 + arm2_t
+let cy2 = -(gap_wall + pipe2_d/2)
+let lip_x2 = (r_in2 + lip_r) * cos(wrap)
+let lip_dy2 = -(r_in2 + lip_r) * sin(wrap)
+let sw2 = 0.72 * r_in2              // half the width of the right stem
+
+mounted on wall
+
+part pipe22 reference fixed {
+  tube = cylinder(d: pipe_d, h: 120) at {x: -px, y: cy, z: clip_h/2 - 60}
+}
+part pipe15 reference fixed {
+  tube = cylinder(d: pipe2_d, h: 120) at {x: px, y: cy2, z: clip_h/2 - 60}
+}
+
+part bracket material ASA {
+  foot  = polygon([-px - sw - 3, 0], [px + sw2 + 3, 0], [px + sw2 + 3, -4, r: 1.5], [px + sw2, -7, r: 3], [px + sw2, cy2 + 4], [px - sw2, cy2 + 4], [px - sw2, -foot_t, r: 3], [-px + sw, -foot_t, r: 3], [-px + sw, cy + 6], [-px - sw, cy + 6], [-px - sw, -7, r: 3], [-px - sw - 3, -4, r: 1.5], h: clip_h)
+  ring_l = add cylinder(d: 2*r_out, h: clip_h) at {x: -px, y: cy, z: 0}
+  ring_r = add cylinder(d: 2*r_out2, h: clip_h) at {x: px, y: cy2, z: 0}
+  mouth_l = cut polygon([-px, cy], [-px + 1.4*lip_x, cy + 1.4*lip_dy], [-px + 1.4*lip_x, cy - 30], [-px - 1.4*lip_x, cy - 30], [-px - 1.4*lip_x, cy + 1.4*lip_dy], h: clip_h) at {x: 0, y: 0, z: 0}
+  mouth_r = cut polygon([px, cy2], [px + 1.4*lip_x2, cy2 + 1.4*lip_dy2], [px + 1.4*lip_x2, cy2 - 30], [px - 1.4*lip_x2, cy2 - 30], [px - 1.4*lip_x2, cy2 + 1.4*lip_dy2], h: clip_h) at {x: 0, y: 0, z: 0}
+  lips_l = add cylinder(r: lip_r, h: clip_h) at [{x: -px - lip_x, y: cy + lip_dy, z: 0}, {x: -px + lip_x, y: cy + lip_dy, z: 0}]
+  lips_r = add cylinder(r: lip_r, h: clip_h) at [{x: px - lip_x2, y: cy2 + lip_dy2, z: 0}, {x: px + lip_x2, y: cy2 + lip_dy2, z: 0}]
+  bore_l = cut cylinder(d: 2*r_in, h: clip_h) at {x: -px, y: cy, z: 0}
+  bore_r = cut cylinder(d: 2*r_in2, h: clip_h) at {x: px, y: cy2, z: 0}
+  screw = cut hole(d: 5, csk: 9.6, depth: 20) at {x: 0, y: -foot_t, z: clip_h/2} along +y
+}
+
+hardware 4.5x45 wood screw x1 at bracket.screw "into a wall plug or a stud"
+
+fixed bracket.screw
+rests bracket.foot.side(+y)
+// pipes running sideways, one above the other: each hangs on its lower arm
+loadcase weight {
+  load 50 N on bracket.bore_l toward +x within x (4 - px)..(12 - px)
+  load 50 N on bracket.bore_r toward +x within x (px + 3)..(px + 8)
+}
+loadcase knock { load 50 N on bracket.bore_l toward +y }    // one pipe pushed in
+loadcase pull22 { load 30 N on bracket.lips_l toward -y }   // one pipe pulled out
+loadcase pull15 { load 30 N on bracket.lips_r toward -y }
+loadcase snap22 { load 1.2 mm on bracket.lips_l toward +x }
+loadcase snap15 { load 0.85 mm on bracket.lips_r toward +x }
+
+check single_solid(bracket)
+check min_wall(bracket) >= 1.6
+check gap(pipe22, bracket) >= 0.1
+check gap(pipe15, bracket) >= 0.1
+check safety_factor(bracket, case: weight) >= 2
+check safety_factor(bracket, case: knock) >= 2
+check safety_factor(bracket, case: pull22) >= 2
+check safety_factor(bracket, case: pull15) >= 2
+check flex_strain(bracket, case: snap22) <= 0.02
+check flex_strain(bracket, case: snap15) <= 0.02
