@@ -1,0 +1,26 @@
+design door_stop "Non-slip door wedge for a 12 mm gap, printed in TPU"
+param gap = 12 in 8..16 "gap under the door"
+param width = 45 in 30..60
+param len = 120 in 100..150
+let tip = 3
+let heel = gap + 8                      // room to push further in as it wears
+let rise = (heel - tip) / len           // slope of the ramp
+let door_x = (gap - tip) / rise         // where the door's edge bites
+
+part door reference fixed {
+  leaf = box(40, 160, h: 80) at {x: door_x - 20, y: 0, z: gap}
+}
+part wedge soft material TPU print: -y color "#d9572b" {
+  body = polygon([0, 0], [len, 0, r: 3], [len, heel, r: 4], [0, tip, r: 1.2], h: width) at {x: 0, y: width/2, z: 0} along -y
+  tread = cut cylinder(d: 2.4, h: width + 2) at [for i in 1..13: {x: i*len/15, y: -width/2 - 1, z: 0}] along +y
+  ridges = cut cylinder(d: 1.6, h: width + 2) at [for i in 1..15: {x: (i + 1)*len/20, y: -width/2 - 1, z: tip + (i + 1)*len/20*rise}] along +y
+  loop = cut cylinder(d: 6, h: width + 2) at {x: len - 11, y: -width/2 - 1, z: heel/2} along +y
+  foot = chamfer edges(body.top, body) 0.5
+  foot2 = chamfer edges(body.bottom, body) 0.5
+}
+fixed wedge.body.side(-z)
+load 200 N on wedge.body.side(3) within x 50..70
+check single_solid(wedge)
+check min_wall(wedge) >= 1.6
+check atan(rise) <= 10
+check safety_factor(wedge) >= 2

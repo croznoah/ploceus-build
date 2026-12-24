@@ -1,0 +1,54 @@
+fox: Sleeping fox, curled up with its chin on its tail
+built in 879 ms, 1 part, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 fox.body, W0599 fox.belly (each with its fix under `problems` at the end)
+
+part fox (PLA): 92.2 x 79.543 x 78.647 mm (x -45.2..47, y -51.543..28, z -16..62.647), 162,881 mm³, 22 faces, 1 hole or loop through
+  body    loft circle d26 to circle d41 to circle d42 to circle d38 to circle d28 (smooth) along spline path through 14 points (114 mm long)  FAILED (see problems)
+  belly   ellipsoid 50x50x50 at …                            +65,449.8 mm³  [x -25..25, y -22..28, z -16..34]
+  haunch  ellipsoid 40x50x46 at …                            +37,508.8 mm³  [x 11.12..47, y -27..23, z -8..38]
+  tail    loft circle d12 to circle d19 to circle d25 to circle d23 to circle d13 to circle d4 (smooth) along spline path through 7 points (122.26 mm long) at …, touches `haunch`; 0.55 mm short of `belly` near (2.7, -22.1, 9)     +32,116.4 mm³  [x -45.16..46.13, y -47.9..-5.94, z -3.59..21.59]
+  tip     sphere d4.4 at …                                       +22.9 mm³  [x -45.2..-40.82, y -8.05..-4.8, z 6.8..11.2]
+  head    ellipsoid 42x33x38 at … along …, touches `belly`, `tail`; 1.38 mm short of `haunch` near (10.5, -12.3, 25.8)       +23,598.2 mm³  [x -29.78..11.78, y -38.24..0.17, z 14.51..47.5]
+  snout   loft ellipse 27x21 to ellipse 20x15.5 to ellipse 12.5x10 to ellipse 8x7 (smooth) h23 at … along …        +1,595.4 mm³  [x -14.68..6.26, y -49.4..-24.7, z 15.75..32.14]
+  muzzle  blend                                             skipped: uses `body`, which failed
+  nose    ellipsoid 8.6x7.4x7 at … along …                      +118.6 mm³  [x -2.66..5.74, y -51.54..-45.77, z 20.4..27.8]
+  ears    loft ellipse 19x11 to ellipse 14.5x8.5 to ellipse 8x5.5 to ellipse 2.6x2.4 (smooth) h24 at … along … spin 20        +1,236.7 mm³  [x -27.79..-17.09, y -28.44..-11.41, z 38.38..62.64]
+  ear2    loft ellipse 19x11 to ellipse 14.5x8.5 to ellipse 8x5.5 to ellipse 2.6x2.4 (smooth) h24 at … along … spin 20        +1,235.1 mm³  [x -5.89..9.34, y -17.85..-5.61, z 38.26..62.65]
+  eye_l   sweep circle d1.8 along spline path through 5 points  skipped: uses `body`, which failed
+  eye_r   sweep circle d1.8 along spline path through 5 points  skipped: uses `body`, which failed
+  foot    box 200x200x60                                    skipped: uses `body`, which failed
+
+checks
+  pass  single_solid(fox)  [C0101]
+note[N0112] outline: `fox` front fills 79% of its hull, 1.18 wide per tall, 4 notches (top-right 6% of the hull, 30% deep; left 6% of the hull, 22% deep; top 6% of the hull, 21% deep; bottom-left 1% of the hull, 15% deep), 0 holes; right fills 85% of its hull, 1.01 wide per tall, 4 notches (top-right 6% of the hull, 34% deep; top-left 4% of the hull, 35% deep; bottom 3% of the hull, 14% deep; top 1% of the hull, 13% … [more: --detail N0112]
+note[N0610] print: `fox` (3867.8 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `fox` lies on its -z side as modelled: 92.2 x 79.5 x 78.6 mm, 0 mm² on the bed; needs support under 9 faces (3867.8 mm²): `tail.side` overhangs at 88 deg from upright (50 prints), 1603.5 mm² at [x -44.3..44, y -44.7..-7, z -3.6..7.5]; `belly.side` overhangs at 86 deg from upright (50 prints), 1133.7 mm² at [x -17.1..18.1, y -15..21.7, z -16..-7.5]; `haunch.side` overhangs at 88 deg from upright … [more: --detail N0604]
+note[N0602] material: `fox` PLA 202 g solid, about 49.1 g printed, 16.45 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+problems
+error[E0520] fox.body: the path bends tighter (radius 10.868 mm) than the outlines reach from it (21.000 mm): the loft would run into itself
+  --> design.weave:5:3
+   |  body   = loft(circle(d: 26), circle(d: 41), circle(d: 42), circle(d: 38), circle(d: 28), along: spline([17.68, -13.68, 15.0], [22.66, -6.57, 15.0], [24.90, 1.82, 15.0], [24.15, 10.47, 15.0], [20.48, 18.34, 15.0], [14.34, 24.48, 15.0], [6.47, 28.15, 15.0], [-2.18, 28.90, 15.0], [-10.57, 26.66, 15.0], [-17.68, 21.68, 15.0], [-22.66, 14.57, 15.0], [-24.90, 6.18, 15.0], [-24.15, -2.47, 18.0], [-20.48, -10.34, 18.0]), at: [0, 0.22, 0.5, 0.78, 1])
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii, or smaller outlines
+   = downstream: skipped `fox.muzzle`, `fox.eye_l`, `fox.eye_r`, `fox.foot`; everything else was built, so fixing this line is the whole fix for them
+warning[W0599] the design is a figure (`fox.belly`, `fox.tail`, `fox.snout`, `fox.muzzle`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:6:3
+   |  belly  = add ellipsoid(50, 50, h: 50) at {x: 0, y: 3, z: 9}
+   |  ^^^^^
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+   = may only come from `fox.body` failing: fix that first, then look at this again
+end: 1 error, 1 warning; 1 check pass; first error[E0520] fox.body; fix: use larger corner radii, or smaller outlines; all of them, with fixes, under `problems` above
+fox: Sleeping fox, curled up with its chin on its tail
+built in 863 ms, 1 part, 1 error, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] fox.body: the path bends tighter (radius 10.868 mm) than the outlines reach from it (21.000 mm): the loft would run into itself
+  --> design.weave:5:3
+   |  body   = loft(circle(d: 26), circle(d: 41), circle(d: 42), circle(d: 38), circle(d: 28), along: spline([17.68, -13.68, 15.0], [22.66, -6.57, 15.0], [24.90, 1.82, 15.0], [24.15, 10.47, 15.0], [20.48, 18.34, 15.0], [14.34, 24.48, 15.0], [6.47, 28.15, 15.0], [-2.18, 28.90, 15.0], [-10.57, 26.66, 15.0], [-17.68, 21.68, 15.0], [-22.66, 14.57, 15.0], [-24.90, 6.18, 15.0], [-24.15, -2.47, 18.0], [-20.48, -10.34, 18.0]), at: [0, 0.22, 0.5, 0.78, 1])
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use larger corner radii, or smaller outlines
+   = downstream: skipped `fox.muzzle`, `fox.eye_l`, `fox.eye_r`, `fox.foot`; everything else was built, so fixing this line is the whole fix for them
+warning[W0599] the design is a figure (`fox.belly`, `fox.tail`, `fox.snout`, `fox.muzzle`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+Form (advisory) fox: 162.9 cm³ solid, 28.2% of axis-aligned box, volume centroid 39% up, largest planar face 5 mm². Approx. silhouette fill front/right/top 58/59/69%. Outline (the silhouette's shape): front fills 79% of its hull, 1.17 wide per tall, 4 notches (top-right 6% of the hull, 34% deep; left 6% of the hull, 21% deep; top 6% of the hull, 21% deep; bottom-left 1% of the hull, 16% deep), 0 holes; right fills 86% of its hull, 1.01 wide per tall, 4 notches (top-right 5% of the hull, 36% deep; top-left 4% of the hull, 35% deep; bottom 3% of the hull, 16% deep; top 1% of the hull, 14% deep), 0 holes; top fills 92% of its hull, 1.16 wide per tall, 1 notch (left 6% of the hull, 26% deep), 0 holes.
+wrote o.png (4 views, drawn on the CPU in 77 ms)

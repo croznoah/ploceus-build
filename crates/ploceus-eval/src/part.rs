@@ -464,10 +464,10 @@ impl Ev {
                 "wrap" => wrap = Some(c.kw.span),
                 // `repeat 6 around z`; any other `repeat` is a point set's work.
                 "repeat" => {
-                    let v = val(self).ok().filter(|(v, _)| matches!(v, Value::List(l) if l.len() == 2 && matches!(l[1], Value::Dir(_) | Value::Faces(..))));
+                    let v = val(self).ok().filter(|(v, _)| matches!(v, Value::List(l) if l.len() == 2 && matches!(l[1], Value::Dir(_) | Value::Faces(..) | Value::Record(_))));
                     let Some(v) = v else {
                         return Err(Fail::D(
-                            Diag::error("E0541", "`repeat` turns copies about an axis: `repeat 6 around z`, or around a round face, `repeat 6 around hub.side`", c.kw.span)
+                            Diag::error("E0541", "`repeat` turns copies about an axis: `repeat 6 around z`, around a round face, `repeat 6 around hub.side`, or upright through a point, `repeat 6 around {x: 40, y: 0}`", c.kw.span)
                                 .fix("other copies are placed with `at`: `at row(4, 20)`, `at grid(3, 2, 20, 15)`, `at circle(6, d: 40)`, `at corners(50, 30)`, or on a round face `at around(8)`; `mirror x` adds a mirrored copy"),
                         ));
                     };
@@ -1367,10 +1367,27 @@ impl Ev {
                     };
                     Frame::from_normal(Vec3::ZERO, if d.starts_with('-') { -z } else { z })
                 }
+                // Through a point, along the coordinate it leaves out: `{x: 40, y: 0}` is upright.
+                Value::Record(fields) => {
+                    let mut at = [None; 3];
+                    for (k, v) in fields {
+                        if let (Some(i), Value::Num(x, _)) = (["x", "y", "z"].iter().position(|n| n == k), v) {
+                            at[i] = Some(*x);
+                        }
+                    }
+                    let [x, y, z] = at;
+                    let dir = match (x, y, z) {
+                        (Some(_), Some(_), None) => Vec3::Z,
+                        (Some(_), None, Some(_)) => Vec3::Y,
+                        (None, Some(_), Some(_)) => Vec3::X,
+                        _ => return Err(Fail::D(Diag::error("E0541", "`repeat … around` a point takes two of x, y, z: the axis runs along the third", *rs).fix("e.g. `repeat 6 around {x: 40, y: 0}`: the upright axis through there"))),
+                    };
+                    Frame::from_normal(v3(x.unwrap_or(0.0), y.unwrap_or(0.0), z.unwrap_or(0.0)), dir)
+                }
                 v => match self.targets(pm, v, *rs)?.first() {
                     Some(Target::Round(rp)) => rp.axis,
                     Some(Target::Ball(bp)) => bp.axis,
-                    _ => return Err(Fail::D(Diag::error("E0541", format!("{} has no axis to turn copies about", v.describe()), *rs).fix("name a round face (`repeat 6 around hub.side`) or an axis through the part's origin (`repeat 6 around z`)"))),
+                    _ => return Err(Fail::D(Diag::error("E0541", format!("{} has no axis to turn copies about", v.describe()), *rs).fix("name a round face (`repeat 6 around hub.side`) or an axis through 0, 0, 0 (`repeat 6 around z`) or through a point (`repeat 6 around {x: 40, y: 0}`)"))),
                 },
             };
             let home = Frame { origin: axis.to_local(Vec3::ZERO), x: axis.dir_to_local(Vec3::X), y: axis.dir_to_local(Vec3::Y), z: axis.dir_to_local(Vec3::Z) };
@@ -1397,6 +1414,7 @@ impl Ev {
             }
             let about = match &rv[1] {
                 Value::Dir(d) => d.trim_start_matches('+').to_string(),
+                Value::Record(f) => format!("the axis through {}", f.iter().filter_map(|(k, v)| if let Value::Num(x, _) = v { Some(format!("{k} {}", trim(*x))) } else { None }).collect::<Vec<_>>().join(", ")),
                 v => v.describe(),
             };
             extra = format!(" x{}, turned about {about}", tools.len());

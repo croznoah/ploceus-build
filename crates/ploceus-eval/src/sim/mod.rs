@@ -949,6 +949,13 @@ fn lighter(ev: &Ev, sim: &mut Sim, n: &str, args: &[Arg], limit: Option<f64>, le
             Err(e) => said = e,
         }
     }
+    // (Where thin walls are what costs, no detail left out gets it there.)
+    if said.contains("walls are thin for its size")
+        && let (Some(i), Some(tip)) = (said.find("if what they do is not"), said.find("or give them a larger radius"))
+    {
+        said.replace_range(i..tip + "or give them a larger radius".len(), "leaving small details out does not get it there: thicker walls would");
+        return Err(said);
+    }
     // The last word names every detail in the way, not one more each time.
     Err(match named_in(&said) {
         v if !v.is_empty() && gone.len() > asked => said.replacen(&format!("`ignore: [{}]`", v.join(", ")), &format!("`ignore: [{}]`", gone.iter().chain(&v).cloned().collect::<Vec<_>>().join(", ")), 1),

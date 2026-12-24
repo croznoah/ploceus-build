@@ -1,0 +1,29 @@
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0107 x4 (each with its fix under `problems` at the end)
+
+problems
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+  --> design.weave:76:1
+   |  hardware M3x16 at roof.pivot_l "hinge bolt"
+   |  ^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+  --> design.weave:77:1
+   |  hardware M3x16 at roof.pivot_r "hinge bolt"
+   |  ^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+end: 2 errors, 0 warnings; first error[E0107] x4; fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`; all of them, with fixes, under `problems` above
+built in 1 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+  --> design.weave:76:1
+   |  hardware M3x16 at roof.pivot_l "hinge bolt"
+   |  ^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+error[E0107] hardware needs a count like `x4` after its words, before `at`
+  --> design.weave:77:1
+   |  hardware M3x16 at roof.pivot_r "hinge bolt"
+   |  ^^^^^^^^^^^^^^
+   = fix: the size, the kind in plain words, then the count: `hardware M3x14 countersunk x4 at lid.screws`, `hardware M3 heat-set insert x4 at box.inserts`
+nothing to render

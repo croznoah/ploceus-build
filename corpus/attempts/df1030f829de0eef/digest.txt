@@ -1,0 +1,55 @@
+  pass  safety_factor(crank) >= 2  (safety_factor(crank) is 8.62 (against PLA yield 39.4 MPa in the peak's direction; peak 4.57 MPa at (-6, -77, 91)) in case main [FEA: 6,395 quadratic tets, from the cache; it is not a clean beam, plate or pressure vessel (`crank.socket` faces several ways: a beam … [more: --detail all]
+  pass  safety_factor(stand) >= 2  (safety_factor(stand) is 31.9 (against PLA yield 30 MPa in the peak's direction; peak 0.943 MPa at (24.9, -24.1, 10.2)) in case main [FEA: 114,772 quadratic tets, 1599 ms; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse … [more: --detail all]
+note[N0111] sharp outside edges running into the rounds on `stand`: 8 (8 along z within [x -41..41, y -24..24, z 11..66])
+note[N0111] sharp outside edges running into the rounds on `bracket`: 8 (4 along x [x 23..33, y -70, z 13] [x -33..-23, y -70, z 13] [x -33..-23, y -40, z 13] … [more: --detail N0111]
+end: 9 errors, 1 warning; 2 checks pass; 8 checks NOT RUN (`skip` under `checks` says why); first error[E0206] cage; fix: did you mean `cage_r` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above
+error[E0206] unknown name `cage`
+  --> load.weave:96:24
+   |  check meshes(pinion.g, cage.crown)
+   |                         ^^^^
+   = fix: did you mean `cage_r` (not tried in time, so build it to check)?
+error[E0206] unknown name `planet1`
+  --> load.weave:97:14
+   |  check meshes(planet1.g, axle_l.g)
+   |               ^^^^^^^
+   = fix: define it first with `param planet1 = …` or `let planet1 = …`
+error[E0206] unknown name `axle_l`
+  --> load.weave:97:25
+   |  check meshes(planet1.g, axle_l.g)
+   |                          ^^^^^^
+   = fix: define it first with `param axle_l = …` or `let axle_l = …`
+error[E0206] unknown name `planet1`
+  --> load.weave:98:14
+   |  check meshes(planet1.g, axle_r.g)
+   |               ^^^^^^^
+   = fix: define it first with `param planet1 = …` or `let planet1 = …`
+error[E0206] unknown name `axle_r`
+  --> load.weave:98:25
+   |  check meshes(planet1.g, axle_r.g)
+   |                          ^^^^^^
+   = fix: define it first with `param axle_r = …` or `let axle_r = …`
+error[E0206] unknown name `planet2`
+  --> load.weave:99:14
+   |  check meshes(planet2.g, axle_l.g)
+   |               ^^^^^^^
+   = fix: define it first with `param planet2 = …` or `let planet2 = …`
+error[E0206] unknown name `axle_l`
+  --> load.weave:99:25
+   |  check meshes(planet2.g, axle_l.g)
+   |                          ^^^^^^
+   = fix: define it first with `param axle_l = …` or `let axle_l = …`
+error[E0206] unknown name `planet2`
+  --> load.weave:100:14
+   |  check meshes(planet2.g, axle_r.g)
+   |               ^^^^^^^
+   = fix: define it first with `param planet2 = …` or `let planet2 = …`
+error[E0206] unknown name `axle_r`
+  --> load.weave:100:25
+   |  check meshes(planet2.g, axle_r.g)
+   |                          ^^^^^^
+   = fix: define it first with `param axle_r = …` or `let axle_r = …`
+warning[W0753] bracket: `bracket` lying on its -z side has round holes lying level that are too big to bridge: `bore.side` a d12.5 hole lying level: its top arc sags past 10 mm, 32.3 mm² at [x -5.1..4.9, y -66..-44, z 69.7..70.8]
+  --> load.weave:47:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+summarised: the full digest is 14558 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 9 errors, 1 warning; 2 checks pass; 8 checks NOT RUN (`skip` under `checks` says why); first error[E0206] cage; fix: did you mean `cage_r` (not tried in time, so build it to check)?; all of them, with fixes, under `problems` above

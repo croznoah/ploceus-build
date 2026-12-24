@@ -1,0 +1,26 @@
+design fox "Sleeping fox, curled up with its chin on its tail"
+// Viewer stands at -y. The body curls round the back, the tail round the front.
+
+part fox material PLA color "#d9772b" {
+  body   = loft(circle(d: 28), circle(d: 42), circle(d: 43), circle(d: 38), circle(d: 28), along: path([27, -14, 15], [27, 31, 15], [-27, 31, 15], [-27, -10, 15], r: 26.9), at: [0, 0.25, 0.5, 0.78, 1])
+  belly  = add ellipsoid(50, 50, h: 50) at {x: 0, y: 3, z: 9}
+  haunch = add ellipsoid(40, 50, h: 46) at {x: 30, y: -2, z: 15}
+  hip    = blend body to haunch 5
+  tail   = add loft(circle(d: 12), circle(d: 19), circle(d: 25), circle(d: 23), circle(d: 13), circle(d: 4), along: spline([39, 6, 9], [39, -14, 9], [25, -29, 9], [3, -35, 9], [-20, -33, 9], [-39, -21, 9], [-46, -7, 9]), at: [0, 0.2, 0.48, 0.7, 0.9, 1]) at {x: 0, y: 0, z: 0}
+  tip    = add sphere(d: 4.4) at {x: -46, y: -7, z: 9}
+  head   = add ellipsoid(42, 33.0, h: 38) at {x: -9, y: -19, z: 31} along [0.342, -0.940, 0.000]
+  neck   = blend body to head 4
+  snout  = add loft(ellipse(29, 22), ellipse(22, 17), ellipse(14.5, 11.5), ellipse(9, 8), at: [0, 7, 14, 18.5]) at {x: -6.26, y: -26.52, z: 26} along [0.342, -0.940, -0.120]
+  muzzle = blend head to snout 6
+  nose   = add ellipsoid(8.6, 7.4, h: 7) at {x: 0.1, y: -44, z: 24.4} along [0.342, -0.940, 0.000]
+  ear_l  = add loft(ellipse(21, 12), ellipse(17, 10), ellipse(10.5, 7), ellipse(4, 3.6), at: [0, 8, 16, 21.5]) at {x: -20.83, y: -20.11, z: 39} along [-0.234, -0.000, 1.000] spin 110
+  ear_l_tip = fillet ear_l.top.edges 1.7
+  ear_l_in = cut ellipsoid(9, 5, h: 17) at {x: -21.12, y: -25.75, z: 50} along [-0.234, -0.000, 1.000] spin 20
+  ear_r  = add loft(ellipse(21, 12), ellipse(17, 10), ellipse(10.5, 7), ellipse(4, 3.6), at: [0, 8, 16, 21.5]) at {x: 0.78, y: -12.25, z: 39} along [0.179, 0.150, 1.000] spin 110
+  ear_r_tip = fillet ear_r.top.edges 1.7
+  ear_r_in = cut ellipsoid(9, 5, h: 17) at {x: 4.63, y: -16.38, z: 50} along [0.179, 0.150, 1.000] spin 20
+  eye_l  = cut sweep(circle(d: 1.8), along: spline([-9.16, -37.85, 34.2], [-11.18, -38.17, 32.3], [-14.03, -37.91, 31.7], [-17.12, -37.05, 32.7], [-19.9, -35.25, 35.2])) at {x: 0, y: 0, z: 0}
+  eye_r  = cut sweep(circle(d: 1.8), along: spline([3.24, -33.33, 34.2], [4.99, -32.29, 32.3], [7.01, -30.25, 31.7], [8.82, -27.61, 32.7], [9.8, -24.44, 35.2])) at {x: 0, y: 0, z: 0}
+  foot   = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+}
+check single_solid(fox)

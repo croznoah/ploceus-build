@@ -1,0 +1,217 @@
+design desk_lamp "Spring-balanced desk lamp: two 200 mm arms, friction joints, 120 g LED head"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// ---- sizes ----
+param arm_l  = 200 in 160..210     // each arm, pivot to pivot
+param arm_w  = 16 in 14..20
+param arm_t  = 4 in 3..6           // each of the two straps of an arm
+param sink_d = 35 in 30..40 @user  // heatsink of the LED head
+param head_g = 120 in 80..150 @user
+param lean1  = -15 in -20..55      // lower arm as drawn, degrees from upright (+ is forward)
+param lean2  = 75 in 40..120       // upper arm as drawn
+param plate_d = 180 in 160..182    // steel weight in the base
+param plate_t = 10 in 8..12
+
+// ---- balance springs: 0.8x9x60.6, both arms ----
+param a1 = 44 in 34..50            // spring pin above the shoulder
+param b1 = 160 in 120..165         // spring pin along the lower arm
+param a2 = 34 in 28..44            // spring pin above the elbow pivot
+param b2 = 140 in 110..160         // spring pin along the upper arm
+let s2x = -4                       // the elbow's pins sit 4 behind its pivot
+let trim = 7                       // spare pin holes, one up and one down
+
+// ---- layers across the lamp (y) ----
+let slot_w = 11                    // room for the 9 mm spring
+let core   = 19                    // shoulder and elbow blocks
+let boss_t = 1                     // rubbing faces stand 1 proud of the blocks
+let sy     = core/2 + boss_t       // inner face of the straps
+let gap_y  = 2*sy
+
+// ---- pivots, (x, z) ----
+let zp   = 110                     // shoulder height
+let link_x = -26.3
+let link_z = 9.6                   // parallelogram offset from shoulder and from elbow
+let ux1 = sin(lean1)
+let uz1 = cos(lean1)
+let ux2 = sin(lean2)
+let uz2 = cos(lean2)
+let p1x = arm_l*ux1
+let p1z = zp + arm_l*uz1
+let ex  = p1x + 30                 // elbow pivot of the upper arm
+let ez  = p1z
+let hx  = ex + arm_l*ux2           // head pivot
+let hz  = ez + arm_l*uz2
+let reach = 38                     // head pivot to the head's middle
+let cx  = hx + reach
+let base_top = 21
+
+// ================= bought parts =================
+part led_head reference material aluminium color "#c9ced6" {   // 35 mm heatsink, LED and lens below
+  collar = cylinder(d: sink_d, h: 14) at {x: cx, y: 0, z: hz - 7}
+  core   = add cylinder(d: 14, h: 32) at {x: cx, y: 0, z: hz + 7}
+  fins   = add box(sink_d - 1, 1.2, h: 32) at {x: cx, y: 0, z: hz + 7} repeat 8 around z
+  lens   = add cylinder(d: 30, h: 8) at {x: cx, y: 0, z: hz - 15}
+}
+part weight reference material steel {
+  disc = cylinder(d: plate_d, h: plate_t) at {x: 0, y: 0, z: 6.2}
+  eye  = cut hole(d: 30) on disc.top through
+}
+part feet soft reference material TPU {
+  pad = cylinder(d: 14, h: 3) at circle(4, d: 172, start: 45)
+}
+
+// ================= base =================
+part base material PETG color "#2b2f36" {
+  shell_  = cylinder(d: 200, h: base_top - 6) at {x: 0, y: 0, z: 6}
+  cavity  = cut cylinder(d: plate_d + 1, h: 10.4) at {x: 0, y: 0, z: 6}
+  hub     = add cylinder(d: 28, h: 12) at {x: 0, y: 0, z: 6}
+  head_room = cut cylinder(d: 18, h: 8) at {x: 0, y: 0, z: 6}
+  swivel  = cut cylinder(d: 8.4, h: 20) at {x: 0, y: 0, z: 6}
+  stop_groove = cut stroke([for i in 0..30: [24*cos(30 + i*10), 24*sin(30 + i*10)]], w: 6, h: 4, round: true) at {x: 0, y: 0, z: base_top - 2.4}
+  screws  = cut hole(d: 2.6, depth: 11) on shell_.bottom at circle(6, d: 190.6)
+  edge    = chamfer shell_.top.edges 2.5
+}
+part cover material PETG color "#2b2f36" {
+  sheet  = cylinder(d: 200, h: 3) at {x: 0, y: 0, z: 3}
+  access = cut hole(d: 20) on sheet.top through
+  screws = cut hole(M3 countersunk) on sheet.bottom at circle(6, d: 190.6) through
+}
+
+// ================= mast: swivel, shoulder, spring tower =================
+part mast material PETG color "#e8e4da" {
+  disc  = cylinder(d: 64, h: 6) at {x: 0, y: 0, z: base_top}
+  stem  = add loft(rect(44, 36, r: 8), rect(34, core - 0.2, r: 4), at: [[0, 0, base_top + 5], [-3, 0, zp - 24]]) at {x: 0, y: 0, z: 0}
+  block = add polygon([-20, 72], [14, 72], [12, zp + 9], [7, zp + 16], [7, zp + a1 + trim + 7, r: 5], [-7, zp + a1 + trim + 7, r: 5], [-7, zp + 19], [-35, zp + 19, r: 7], [-35, zp + 1, r: 4], h: core) at {x: 0, y: core/2} along -y
+  rub   = add cylinder(d: 18, h: core + 2*boss_t) at {x: 0, y: -sy, z: zp} along +y
+  rub_l = add cylinder(d: 12, h: boss_t + 1) at {x: link_x, y: sy, z: zp + link_z} along -y
+  stop  = add cylinder(d: 8, h: boss_t + arm_t + 0.5) at {x: -13.9, y: -core/2, z: zp + 1.3} along -y
+  slot_ = cut box(60, slot_w, h: 60) at {x: 0, y: 0, z: zp + 15}
+  pivot = cut hole(d: 5.3, depth: 40) at {x: 0, y: -20, z: zp} along +y
+  link_hole = cut hole(d: 4.3, depth: 40) at {x: link_x, y: -20, z: zp + link_z} along +y
+  pins  = cut hole(d: 3.3, depth: 40) at [for i in -1..1: {x: 0, y: -20, z: zp + a1 + i*trim}] along +y
+  bolt  = cut cylinder(d: 8.4, h: 34) at {x: 0, y: 0, z: base_top - 1}
+  nut   = cut box(13.3, 40, h: 8.6) at {x: 0, y: 13.35, z: 37}        // M8 lock nut slides in from +y
+  peg   = add cylinder(d: 5, h: 2) at {x: -24, y: 0, z: base_top - 2}
+}
+
+// ================= arms =================
+for i in 1..2 {
+  let s = 2*i - 3          // -1: the side toward -y, 1: toward +y
+  part lower[i] material PETG print: -y color "#e8823a" {
+    strap = stroke([0, zp], [p1x, p1z], w: arm_w, h: arm_t, round: true) at {x: 0, y: s*(sy + arm_t/2) + arm_t/2} along -y
+    heel  = add stroke([0, zp], [-14*ux1, zp - 14*uz1], w: 8, h: arm_t, round: true) at {x: 0, y: s*(sy + arm_t/2) + arm_t/2} along -y
+    shoulder = cut hole(d: 5.3, depth: 40) at {x: 0, y: -20, z: zp} along +y
+    elbow_   = cut hole(d: 5.3, depth: 40) at {x: p1x, y: -20, z: p1z} along +y
+    pin      = cut hole(d: 3.3, depth: 40) at {x: b1*ux1, y: -20, z: zp + b1*uz1} along +y
+    ties     = cut hole(d: 3.2, depth: 40) at [for t in [45, 53, 110, 118]: {x: t*ux1, y: -20, z: zp + t*uz1}] along +y
+  }
+  part upper[i] material PETG print: -y color "#e8823a" {
+    strap = stroke([ex, ez], [hx, hz], w: arm_w, h: arm_t, round: true) at {x: 0, y: s*(sy + arm_t/2) + arm_t/2} along -y
+    heel  = add stroke([ex, ez], [ex - 14*ux2, ez - 14*uz2], w: 8, h: arm_t, round: true) at {x: 0, y: s*(sy + arm_t/2) + arm_t/2} along -y
+    elbow_ = cut hole(d: 5.3, depth: 40) at {x: ex, y: -20, z: ez} along +y
+    tip    = cut hole(d: 5.3, depth: 40) at {x: hx, y: -20, z: hz} along +y
+    pin    = cut hole(d: 3.3, depth: 40) at {x: ex + b2*ux2, y: -20, z: ez + b2*uz2} along +y
+    ties   = cut hole(d: 3.2, depth: 40) at [for t in [45, 53, 110, 118]: {x: ex + t*ux2, y: -20, z: ez + t*uz2}] along +y
+  }
+}
+part link material PETG print: -y color "#2b2f36" {    // keeps the elbow block upright
+  strap = stroke([link_x, zp + link_z], [p1x + link_x, p1z + link_z], w: 12, h: arm_t, round: true) at {x: 0, y: sy + arm_t} along -y
+  ends  = cut hole(d: 4.3, depth: 40) at [{x: link_x, y: -20, z: zp + link_z}, {x: p1x + link_x, y: -20, z: p1z + link_z}] along +y
+}
+part elbow material PETG color "#e8e4da" {
+  block = polygon([p1x - 35, p1z - 10, r: 5], [ex + 10, ez - 10, r: 5], [ex + 10, ez + 7], [ex + 3, ez + 14], [ex + 3, ez + a2 + trim + 7, r: 5], [ex - 11, ez + a2 + trim + 7, r: 5], [ex - 11, ez + 18], [p1x - 35, p1z + 18, r: 6], h: core) at {x: 0, y: core/2} along -y
+  rub   = add cylinder(d: 18, h: core + 2*boss_t) at [{x: p1x, y: -sy, z: p1z}, {x: ex, y: -sy, z: ez}] along +y
+  rub_l = add cylinder(d: 12, h: boss_t + 1) at {x: p1x + link_x, y: sy, z: p1z + link_z} along -y
+  stop  = add cylinder(d: 7, h: boss_t + arm_t + 0.5) at {x: ex - 5, y: -core/2, z: ez + 13.1} along -y
+  slot_ = cut polygon([ex - 20, ez + 15], [ex, ez + 15], [ex + 14, ez + 3], [ex + 14, ez + 70], [ex - 20, ez + 70], h: slot_w) at {x: 0, y: slot_w/2} along -y
+  lower_hole = cut hole(d: 5.3, depth: 40) at {x: p1x, y: -20, z: p1z} along +y
+  upper_hole = cut hole(d: 5.3, depth: 40) at {x: ex, y: -20, z: ez} along +y
+  link_hole  = cut hole(d: 4.3, depth: 40) at {x: p1x + link_x, y: -20, z: p1z + link_z} along +y
+  pins  = cut hole(d: 3.3, depth: 40) at [for i in -1..1: {x: ex + s2x, y: -20, z: ez + a2 + i*trim}] along +y
+}
+
+// ================= spacers: the spring eyes ride on these =================
+part arm_spacers material PETG print: -y color "#2b2f36" {
+  low = tube(od: 6.8, id: 3.4, h: gap_y - 0.1) at {x: b1*ux1, y: -sy + 0.05, z: zp + b1*uz1} along +y
+}
+part arm_spacer2 material PETG print: -y color "#2b2f36" {
+  up = tube(od: 6.8, id: 3.4, h: gap_y - 0.1) at {x: ex + b2*ux2, y: -sy + 0.05, z: ez + b2*uz2} along +y
+}
+part pin_spacer1 material PETG print: -y color "#2b2f36" {
+  low = tube(od: 6.8, id: 3.4, h: slot_w - 0.2) at {x: 0, y: -slot_w/2 + 0.1, z: zp + a1} along +y
+}
+part pin_spacer2 material PETG print: -y color "#2b2f36" {
+  up = tube(od: 6.8, id: 3.4, h: slot_w - 0.2) at {x: ex + s2x, y: -slot_w/2 + 0.1, z: ez + a2} along +y
+}
+
+// ================= springs, drawn as two telescoping halves so that they stretch when posed =================
+let q1x = b1*ux1
+let q1z = b1*uz1 - a1              // from the tower pin to the arm pin
+let l1  = sqrt(q1x*q1x + q1z*q1z)
+let d1x = q1x/l1
+let d1z = q1z/l1
+let q2x = b2*ux2 - s2x
+let q2z = b2*uz2 - a2
+let l2  = sqrt(q2x*q2x + q2z*q2z)
+let d2x = q2x/l2
+let d2z = q2z/l2
+let coil = 94                      // drawn coil length
+part spring1a reference material steel color "#9aa1ab" {
+  eye  = tube(od: 9, id: 7.4, h: 0.8) at {x: 0, y: -0.4, z: zp + a1} along +y
+  body = add revolve(polygon([2.7, 3.9], for i in 0..45: [4.5 - 0.7*(i - 2*floor(i/2)), 4 + i*2], [2.7, 94.1])) at {x: 0, y: 0, z: zp + a1} along [d1x, 0, d1z]
+}
+part spring1b reference material steel color "#9aa1ab" {
+  eye = tube(od: 9, id: 7.4, h: 0.8) at {x: q1x, y: -0.4, z: zp + a1 + q1z} along +y
+  rod = add cylinder(d: 5, h: 100) at {x: q1x - 4*d1x, y: 0, z: zp + a1 + q1z - 4*d1z} along [-d1x, 0, -d1z]
+}
+part spring2a reference material steel color "#9aa1ab" {
+  eye  = tube(od: 9, id: 7.4, h: 0.8) at {x: ex + s2x, y: -0.4, z: ez + a2} along +y
+  body = add revolve(polygon([2.7, 3.9], for i in 0..45: [4.5 - 0.7*(i - 2*floor(i/2)), 4 + i*2], [2.7, 94.1])) at {x: ex + s2x, y: 0, z: ez + a2} along [d2x, 0, d2z]
+}
+part spring2b reference material steel color "#9aa1ab" {
+  eye = tube(od: 9, id: 7.4, h: 0.8) at {x: ex + s2x + q2x, y: -0.4, z: ez + a2 + q2z} along +y
+  rod = add cylinder(d: 5, h: 100) at {x: ex + s2x + q2x - 4*d2x, y: 0, z: ez + a2 + q2z - 4*d2z} along [-d2x, 0, -d2z]
+}
+
+// ================= head holder =================
+let ring_r = sink_d/2 + 6          // air between ring and heatsink
+part holder material PC color "#2b2f36" {
+  ring  = cylinder(d: 2*ring_r + 7, h: 16) at {x: cx, y: 0, z: hz - 8}
+  pads  = add box(9, 9, h: 16) at [for w in [90, 210, 330]: {x: cx + (ring_r + 3)*cos(w), y: (ring_r + 3)*sin(w), z: hz - 8}]
+  neck  = add box(14, gap_y - 0.2, h: 16) at {x: hx + 7, y: 0, z: hz - 8}
+  knuckle = add cylinder(d: 16, h: gap_y - 0.2) at {x: hx, y: -sy + 0.1, z: hz} along +y
+  tab   = add rounded_box(26, 16, h: 5, r: 5) at {x: cx + ring_r + 14, y: 0, z: hz - 8}
+  bore  = cut cylinder(d: 2*ring_r, h: 20) at {x: cx, y: 0, z: hz - 10}
+  tilt_hole = cut hole(d: 5.3, depth: 40) at {x: hx, y: -20, z: hz} along +y
+  clamp = cut hole(d: 3.4, depth: 40) at {x: cx, y: 0, z: hz} along +y
+  clamp2 = cut hole(d: 3.4, depth: 40) at {x: cx, y: 0, z: hz} along [cos(210), sin(210), 0]
+  clamp3 = cut hole(d: 3.4, depth: 40) at {x: cx, y: 0, z: hz} along [cos(330), sin(330), 0]
+  nut1  = cut hex(af: 5.8, h: 4) at {x: cx, y: ring_r - 1.2, z: hz} along +y
+  nut2  = cut hex(af: 5.8, h: 4) at {x: cx + (ring_r - 1.2)*cos(210), y: (ring_r - 1.2)*sin(210), z: hz} along [cos(210), sin(210), 0]
+  nut3  = cut hex(af: 5.8, h: 4) at {x: cx + (ring_r - 1.2)*cos(330), y: (ring_r - 1.2)*sin(330), z: hz} along [cos(330), sin(330), 0]
+}
+
+assembly {
+  mast   hinge +z at {x: 0, y: 0, z: base_top} range [-148, 148] "swivel"
+  lower1 hinge +y at {x: 0, z: zp} on mast range [-25 - lean1, 60 - lean1] "lower arm"
+  lower2 with lower1
+  arm_spacers with lower1
+  pin_spacer1 with mast
+  link   hinge +y at {x: link_x, z: zp + link_z} on mast
+  elbow  hinge +y at {x: p1x, z: p1z} on lower1
+  elbow  hinge +y at {x: p1x + link_x, z: p1z + link_z} on link
+  pin_spacer2 with elbow
+  upper1 hinge +y at {x: ex, z: ez} on elbow range [35 - lean2, 125 - lean2] "upper arm"
+  upper2 with upper1
+  arm_spacer2 with upper1
+  holder hinge +y at {x: hx, z: hz} on upper1 range [-75, 70] "aim the head"
+  led_head with holder
+  spring1a hinge +y at {x: 0, z: zp + a1} on mast
+  spring1b slide [d1x, 0, d1z] on spring1a
+  spring1b hinge +y at {x: q1x, z: zp + a1 + q1z} on lower1
+  spring2a hinge +y at {x: ex + s2x, z: ez + a2} on elbow
+  spring2b slide [d2x, 0, d2z] on spring2a
+  spring2b hinge +y at {x: ex + s2x + q2x, z: ez + a2 + q2z} on upper1
+}
+check single_solid(base, cover, mast, lower1, upper1, link, elbow, holder)

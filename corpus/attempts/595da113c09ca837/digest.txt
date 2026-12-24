@@ -1,0 +1,134 @@
+FILAMENT COLOURS
+  part body color "galaxy black" {     // by name, or a hex colour: color "#e8823a"
+  Renders draw the part in it (studio style shows it as printed: soft light, ground shadow).
+
+  galaxy black       #26262b
+  jet black          #161617
+  matte black        #202020
+  charcoal grey      #3b3d40
+  space grey         #5a5e64
+  galaxy silver      #9ea2a6
+  silver             #aeb2b6
+  light grey         #c4c6c8
+  signal white       #f1f1ec
+  ivory white        #ece3cc
+  natural            #e4dfcf
+  bone white         #e3d9c2
+  signal red         #c62028
+  lipstick red       #a91530
+  burgundy           #6e1d2b
+  orange             #f06a1d
+  prusa orange       #fa6831
+  terracotta         #bf6440
+  sunflower yellow   #f5c117
+  lemon yellow       #f2e14a
+  gold               #c8a23c
+  copper             #b4693a
+  bronze             #8a6a3b
+  wood               #b48a5c
+  chocolate brown    #563827
+  lime green         #7bc143
+  mint green         #93d6b8
+  forest green       #2f6a3a
+  olive green        #5e6b33
+  army green         #4b5320
+  teal               #1d8a8a
+  sky blue           #79b6e4
+  azure blue         #2f7fc2
+  royal blue         #2446a4
+  navy blue          #1e2a52
+  galaxy purple      #4b2e6e
+geneva: Hand-cranked six-slot Geneva drive: one crank turn moves the numbered wheel one step
+built in 315 ms, 8 parts, 2 errors, 1 warning; 1 of 5 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0321 frame.plate, E0308 knob.soft, W0570 driver (each with its fix under `problems` at the end)
+
+part frame (PLA): nothing built
+  plate       rounded_box(x: 100, y: 6, z: 192, r: 14)  FAILED (see problems)
+  crank_pad   cylinder d24 h1                           skipped: uses `plate`, which failed
+  crank_post  cylinder d14 h13.3                        skipped: uses `plate`, which failed
+  wheel_pad   cylinder d26 h6                           skipped: uses `plate`, which failed
+  wheel_post  cylinder d14 h15.8                        skipped: uses `plate`, which failed
+  key         box x20 y2 z5                             skipped: uses `plate`, which failed
+  crank_tap   hole d2.5 (M3 tap)                        skipped: uses `plate`, which failed
+  wheel_tap   hole d2.5 (M3 tap)                        skipped: uses `plate`, which failed
+  screws      hole d4.5 (M4 countersunk, d9.4)          skipped: uses `plate`, which failed
+  (0 more features built; --detail frame lists them)
+
+part stand (PLA): 140 x 104 x 42 mm (x -70..70, y -60..44, z 0..42), 215,333 mm³, 23 faces, keeps 5.6 ml of water standing after a rinse (8 mm deep)
+  (4 more features built; --detail stand lists them)
+
+part driver (PLA): 94 x 37.7 x 94 mm (x -47..47, y -38.7..-1, z 25..119), 47,087.5 mm³, 14 faces, 1 hole or loop through
+  (8 more features built; --detail driver lists them)
+
+part wheel (PLA): 138.303 x 6.8 x 126.593 mm (x -69.152..69.152, y -13..-6.2, z 88.704..215.296), 48,334.7 mm³, 119 faces, 1 hole or loop through
+  (15 more features built; --detail wheel lists them)
+
+part mask (PLA): 92 x 4 x 97 mm (x -46..46, y -17.8..-13.8, z 106..203), 24,618.4 mm³, 10 faces, 2 holes or loops through
+  (7 more features built; --detail mask lists them)
+
+part cap (PLA): 22 x 3 x 22 mm (x -11..11, y -16.3..-13.3, z 61..83), 1,098.8 mm³, 6 faces, 1 hole or loop through
+  (3 features built; --detail cap lists them)
+
+part knob (PLA): 18 x 30 x 18 mm (x -9..9, y -43.4..-13.4, z 85.5..103.5), 5,198.4 mm³, 6 faces, 1 hole or loop through
+  soft    fillet                                            FAILED (see problems)
+  (3 more features built; --detail knob lists them)
+
+part knob_cap (PLA): 12.2 x 2.2 x 12.2 mm (x -6.1..6.1, y -40.9..-38.7, z 88.4..100.6), 237.2 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail knob_cap lists them)
+
+checks
+  skip  safety_factor(frame) >= 2  (`frame` did not build)  [C0303]
+  pass  safety_factor(driver) >= 2  (safety_factor(driver) is 2.07 (against yield 30 MPa along the part, by beam bending: the section through (0, -13.4, 94.5) (8.91 x 9 mm, 62.8 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 14.5 MPa at (4.5, -13.4, 94.5)) in case … [more: --detail all]
+  FAIL  single_solid(frame, stand, driver, wheel, mask, knob)  (frame has 0 solids)  [C0101]
+  skip  min_wall(frame, stand, driver, wheel, mask, knob) >= 1.6  (`frame` did not build)  [C0201]
+  pass  fits_bed(frame, stand, driver, wheel, mask, bed: size(220, 220, 250))  [C0102]
+note[N0311] mechanism: driven by `driver` from 0° to 360°, round and round; `knob` ranges -360° to 0°; `wheel` follows it at -0.167 times its motion (the other … [more: --detail N0311]
+note[N0300] motion: `driver` hinge about -y through (0, 0, 72), 0..360°: see W0570
+note[N0300] motion: `knob` hinge about -y through (0, 0, 94.5), 0..360° on `driver`: moves freely, hits nothing
+note[N0200] screws: M3 through `mask.screw` x1 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M3 through `cap.screw` x1 go into nothing in the design (as screws into a wall should)
+note[N0201] hardware: 1x M3x12 button at `mask.screw`: 12 mm long from under the head; bites into nothing in the design, its tip 10 mm out past the far side of the 2 mm stack it passes through
+note[N0201] hardware: 1x M3x12 button at `cap.screw`: 12 mm long from under the head; bites into nothing in the design, its tip 9 mm out past the far side of the 3 mm stack it passes through
+note[N0201] hardware: 1x M3x12 button at `knob_cap.screw`: 12 mm long from under the head; thread 9.8 mm into `driver`
+note[N0202] bill of materials: make stand (267 g PLA, 215.3 cm³), driver (58.4 g PLA, 47.1 cm³), wheel (59.9 g PLA, 48.3 cm³), mask (30.5 g PLA, 24.6 cm³), cap … [more: --detail N0202]
+note[N0110] gaps between parts: `stand` to `driver` 7.2 mm at the closest, near (-9.5, 2.6, 26); `driver` to `wheel` 0.34 mm at the closest, near (-27.4, -6.8, … [more: --detail N0110]
+note[N0101] hollows open to the top with nothing modelled in them: `stand.groove` 100.5 x 6.4 x 8 mm. If one holds something, compare its real size with these, … [more: --detail N0101]
+note[N0604] print: `stand` lies on its -z side as modelled: 140 x 104 x 42 mm, 14389.2 mm² on the bed; needs no support
+note[N0604] print: `driver` lies on its +y side (`print: +y`): 94 x 94 x 37.7 mm, 6766.5 mm² on the bed; needs no support; the load path from `driver.bore` to … [more: --detail N0604]
+note[N0604] print: `wheel` lies on its +y side (`print: +y`): 138.3 x 126.6 x 6.8 mm, 8014.5 mm² on the bed; needs no support
+note[N0604] print: `mask` lies on its -y side (`print: -y`): 92 x 97 x 4 mm, 6115.2 mm² on the bed; needs no support
+note[N0604] print: `cap` lies on its +y side (`print: +y`): 22 x 22 x 3 mm, 368.9 mm² on the bed; needs no support
+note[N0604] print: `knob` lies on its +y side (`print: +y`): 18 x 17.9 x 30 mm, 182.7 mm² on the bed; needs no support
+note[N0604] print: `knob_cap` lies on its +y side (`print: +y`): 12.2 x 12.2 x 2.2 mm, 106.7 mm² on the bed; needs no support
+note[N0602] material: `stand` PLA 267 g solid, about 78.1 g printed, 26.18 m of filament; `driver` PLA 58.4 g solid, about 24.2 g printed, 8.13 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `wheel`, `cap`, `knob`, `knob_cap`; plate 2: `stand`, `driver`, `mask`); export writes one 3MF per plate
+note[N0600] structural: `driver` case main, FEA: 16,736 quadratic tets, 266 ms: deflection 0.322 mm at (4.5, -38.7, 94.9) toward (0.978, 0.208, -0.004); stress … [more: --detail N0600]
+note[N0702] water: `stand` holds 5.62 ml in 1 basin(s), 5.62 ml left after draining: basin 1 on `stand.groove.floor`: 5.62 ml, 8 mm deep, lowest at (-49.5, … [more: --detail N0702]
+note[N0703] balance: `driver` with `knob_cap`, `knob` (65.129 g) turns about the y axis through (0, 0, 72): centre of mass (0, -8.4, 77.4) at 5.4 mm from the … [more: --detail N0703]
+note[N0703] balance: `wheel` (59.935 g) runs true: its centre of mass is on its axis, inertia 90841 g·mm² about it
+note[N0703] balance: `knob` (6.446 g) runs true: its centre of mass is on its axis, inertia 338 g·mm² about it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 40 N toward +x
+    force 40 N at driver.peg.top (0.2, -38.7, 95.7) toward +x on `driver`
+    fixed driver.bore on `driver` (546.6 mm², 1 face, facing several ways)
+
+problems
+error[E0321] frame.plate: `rounded_box` has no argument `x`
+  --> design.weave:21:23
+   |  plate = rounded_box(x: 100, y: 6, z: 192, r: 14) at {x: 0, y: 3, z: 4}
+   |                      ^
+   = fix: did you mean `w:` (tried: as written it does not build here, so adapt it)?
+   = downstream: skipped `frame.crank_pad`, `frame.crank_post`, `frame.wheel_pad`, `frame.wheel_post`, `frame.key`, `frame.crank_tap`, `frame.wheel_tap`, `frame.screws`; 2 checks not run (`safety_factor(frame) >= 2`, `min_wall(frame, stand, driver, wheel, mask, knob) >= 1.6`); everything else was built, so fixing this line is the whole fix for them
+error[E0308] knob.soft: face `grip.top` has no `.outer_edges` (`grip.top` faces -y)
+  --> design.weave:82:26
+   |  soft = fillet grip.top.outer_edges 1.2
+   |                         ^^^^^^^^^^^
+warning[W0570] driver: `driver` runs into `wheel` from 1.94° (free up to there) to 170°, free again after (756.16 mm³ at most): `driver.relief`, `driver.lock` against `wheel.slot_5`, `wheel.arcs` within [x -4.99..15.08, y -12.2..-6.2, z 83.91..104.38]; also runs into `wheel` from 190° (free up to there) to 350°, free again after (756.16 mm³ at most): `driver.relief`, `driver.lock` against `wheel.slot_5`, `wheel.arcs` within [x -15.08..4.99, y -12.2..-6.2, z 83.91..104.38]; also runs into `wheel` from 370° (free up to there) to 530°, free again after (756.16 mm³ at most): `driver.relief`, `driver.lock` against `wheel.slot_0`, `wheel.arcs` within [x -4.99..15.08, y -12.2..-6.2, z 83.91..104.38]; also runs into `wheel` from 550° (free up to there) to 710°, free again after (756.16 mm³ at most): `driver.relief`, `driver.lock` against `wheel.slot_0`, `wheel.arcs` within [x -15.08..4.99, y -12.2..-6.2, z 83.91..104.38]; also runs into `wheel` from 730° (free up to there) to 890°, free again after (756.16 mm³ at most): `driver.relief`, `driver.lock` against `wheel.slot_1`, `wheel.arcs` within [x -4.99..15.08, y -12.2..-6.2, z 83.91..104.38]; also runs into `wheel` from 910° (free up to there) to 1070°, free again after (756.16 mm³ at most): `driver.relief`, `driver.lock` against `wheel.slot_1`, `wheel.arcs` within [x -15.08..4.99, y -12.2..-6.2, z 83.91..104.38] (6 collisions over its range, each listed)
+  --> design.weave:91:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out); if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+summarised: the full digest is 16809 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 1 warning; 1 of 5 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0321] frame.plate; fix: did you mean `w:` (tried: as written it does not build here, so adapt it)?; all of them, with fixes, under `problems` above
+wrote o.png (4 views, drawn on the CPU in 43 ms)
+np

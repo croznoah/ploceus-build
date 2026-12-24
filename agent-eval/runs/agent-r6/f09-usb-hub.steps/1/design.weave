@@ -1,0 +1,80 @@
+design usb_hub_holder "under-desk sleeve for a USB hub, slides out to the right past a thumb latch"
+mounted on ceiling
+
+param hub_l = 110 in 60..180   // hub length (x)
+param hub_w = 42 in 25..80     // hub depth (y), ports on the front (-y)
+param hub_h = 24 in 14..40     // hub height
+param clr = 0.4 in 0.2..0.8    // side play
+param wall = 4 in 3.2..5
+param tongue_t = 3 in 2.4..3.2   // latch spring thickness
+param catch = 2 in 1.5..2      // how far the latch stands in front of the hub
+param top_t = 4.5 in 4..7      // plate the screws hold
+param lip = 2.5 in 1.5..4      // how far the front lips cover the hub face
+param air = 3 in 1..5          // air gap under and over the hub
+param tongue_l = 50 in 35..70  // latch spring length
+
+let x0 = -hub_l/2 - clr            // inside of the left stop
+let x1 = hub_l/2 + 5               // right end of the sleeve, past the hub so the front post clears every port
+let yi = hub_w/2 + clr
+let yo = yi + wall
+let hz = wall + air                // underside of hub
+let ceil = hz + hub_h + 0.5 + air
+let zt = ceil + top_t
+let px = hub_l/2 + 0.6             // right end of the port window
+let pz0 = hz + lip
+let pz1 = hz + hub_h - lip
+let cx = hub_l/2 + 0.6             // latch face
+let root = cx - tongue_l
+let screws = [[-hub_l/2 + 14, 14], [-hub_l/2 + 14, -14], [hub_l/2 - 27, 14], [hub_l/2 - 27, -14]]
+
+part hub reference color "#30343a" {
+  body = box(hub_l, hub_w, h: hub_h) at {x: 0, y: 0, z: hz}
+}
+
+part holder material PETG print: -x color "#d9dde0" {
+  shell  = box(x: x1 - x0 + wall, y: 2*yo, z: zt) at {x: (x1 + x0 - wall)/2, y: 0, z: 0}
+  cavity = cut box(x: x1 - x0 + 1, y: 2*yi, z: ceil - wall) at {x: (x1 + x0 + 1)/2, y: 0, z: wall}
+  // rails carry the hub, air passes between them
+  rails  = add box(x: x1 - x0 + 1, y: 3.4, z: air) at [for s in [-1, 1]: {x: (x1 + x0 - 1)/2, y: s*(yi - 1.2), z: wall}]
+  rails_t = add box(x: x1 - x0 + 1, y: 3.4, z: air) at [for s in [-1, 1]: {x: (x1 + x0 - 1)/2, y: s*(yi - 1.2), z: ceil - air}]
+  // front window over the whole port side; the post right of it ties floor to roof
+  ports  = cut polygon([x0, pz0], [px - 3, pz0], [px, pz0 + 3], [px, pz1 - 3], [px - 3, pz1], [x0, pz1], h: wall + 1) at {y: -yi + 0.5} along -y
+  // left window: the power plug wherever it sits on the end
+  jack   = cut box(x: wall + 2, y: hub_w - 8, z: hub_h - 6) at {x: x0 - wall/2, y: 0, z: hz + 3}
+  // finger window behind the right end: pinch the hub through it and the open front
+  pinch  = cut rounded_box(17, hub_h - 6, h: wall + 2, r: 4) at {x: hub_l/2 - 13, y: yi - 1, z: hz + hub_h/2} along +y
+  // screws up into the desk, driver through the floor
+  seats  = cut hole(d: 4.5, csk: 9) at [for p in screws: {x: p[1], y: p[2], z: ceil}] along +z through
+  driver = cut cylinder(d: 9.5, h: wall + 2) at [for p in screws: {x: p[1], y: p[2], z: -1}]
+  // vents
+  vent_f = cut box(x: 40, y: 5, z: wall + 2) at [for y in [-4.5, 4.5]: {x: root - 26, y: y, z: -1}]
+  vent_s = cut box(x: 46, y: 6, z: wall + 2) at [for y in [-14, 14]: {x: -6.5, y: y, z: -1}]
+  vent_b = cut box(x: 32, y: wall + 1, z: 5) at [for i in 0..1, k in 0..2: {x: -hub_l/2 + 19 + i*39, y: yi + wall/2, z: hz + 2.5 + k*7}]
+  // latch: a tongue of the floor, pushed down with the thumb
+  gap    = cut box(x: x1 - root + 1, y: 1, z: wall + 2) at [for y in [-6.5, 6.5]: {x: (x1 + root + 1)/2, y: y, z: -1}]
+  thin   = cut box(x: x1 - root + 1, y: 12.5, z: wall) at {x: (x1 + root + 1)/2, y: 0, z: tongue_t}
+  latch  = add polygon([root - 1, 0], [cx + 17, 0, r: 1.4], [cx + 17, tongue_t, r: 1.4], [cx + 11, tongue_t], [cx + 3, hz + catch, r: 0.6], [cx, hz + catch, r: 0.4], [cx, hz - 0.4], [cx - hz + 0.4 + tongue_t, tongue_t], [root - 1, tongue_t], h: 12) at {y: 6} along -y
+}
+
+assembly {
+  hub slide +x range [0, 125] "press the latch, slide the hub out"
+}
+accept W0577 holder "the latch tongue holds the hub on purpose; pressed down about 3.4 mm it lets the hub out to the right"
+accept W0570 hub "the hub passes over the latch of holder only while the tongue is pressed down (or pushed down by its own ramp going in)"
+accept W0751 holder.latch "2 mm square catch: a square face is what holds the hub; it prints with a slight droop, no support"
+hardware 4x16 wood screw x4 at holder.seats "into the desk"
+
+heat 5 W in hub
+ambient 28 degC
+check temperature(hub) <= 60 degC
+check keeps_shape(holder)
+
+fixed holder.seats
+loadcase snagged_cable { load 50 N on holder.ports toward -y }
+loadcase hanging { load 50 N on holder.rails toward -z }
+loadcase latch_pressed { load 3.4 mm on holder.latch within x 66..73 toward -z }
+check safety_factor(holder) >= 2
+check deflection(holder, case: hanging) <= 1 mm
+check single_solid(holder)
+check min_wall(holder) >= 1.6
+check fits_bed(holder, bed: size(220, 220, 250))

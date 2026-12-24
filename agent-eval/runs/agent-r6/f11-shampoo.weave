@@ -1,0 +1,67 @@
+design shampoo_holder "Shampoo bottle holder that clips sideways onto a 25 mm shower rail"
+
+param rail_d   = 25 in 24..26 "vertical rail diameter"
+param bottle_d = 70 in 60..75 "bottle diameter"
+param wall     = 2.4 in 2..4
+param clip_h   = 28 in 26..30 "tall enough for strength, short enough that the hanging weight jams it on the rail"
+param cup_h    = 58 in 45..80
+param arm      = 5.8 in 5..7 "clip arm behind the grip sleeve"
+
+let cup_id   = bottle_d + 2.4
+let cup_od   = cup_id + 2*wall
+let bore     = rail_d + 1.6            // plastic stays 0.8 clear of the rail
+let seat_d   = rail_d + 4.6            // the grip sleeve sits in here
+let clip_od  = seat_d + 2*arm
+let cup_y    = -(clip_od/2 + 3 + cup_od/2)
+let lip_z    = 2                       // rims that trap the sleeve top and bottom
+let taper    = (seat_d - bore)/2
+let mouth    = rail_d - 2.2            // the rail snaps past this
+let mx       = sqrt((bore/2)*(bore/2) - (mouth/2)*(mouth/2))
+let slv_id   = rail_d - 0.5            // 0.25 mm squeeze all round
+
+part rail reference fixed {
+  tube = cylinder(d: rail_d, h: 400) at {x: 0, y: 0, z: -150}
+}
+part bottle reference {
+  body = cylinder(d: bottle_d, h: 190) at {x: 0, y: cup_y, z: 3}
+}
+
+part holder material PETG color "#e9eef0" {
+  cup    = cylinder(d: cup_od, h: cup_h) at {x: 0, y: cup_y, z: 0}
+  web    = add box(30, 34, h: clip_h) at {x: 0, y: -clip_od/2 - 5, z: 0}
+  ring   = add cylinder(d: clip_od, h: clip_h) at {x: 0, y: 0, z: 0}
+  lip_a  = add stroke([mx + 1, mouth/2 + 3.5], [mx + 9, mouth/2 + 8], w: 6, h: clip_h, round: true) at {x: 0, y: 0, z: 0}
+  lip_b  = add stroke([mx + 1, -mouth/2 - 3.5], [mx + 9, -mouth/2 - 8], w: 6, h: clip_h, round: true) at {x: 0, y: 0, z: 0}
+  inside = cut cylinder(d: cup_id, h: cup_h) at {x: 0, y: cup_y, z: 3}
+  bore_c = cut cylinder(d: bore, h: clip_h + 2) at {x: 0, y: 0, z: -1}
+  seat   = cut cylinder(d: seat_d, h: clip_h - 2*lip_z - taper) at {x: 0, y: 0, z: lip_z}
+  roof   = cut cone(d1: seat_d, d2: bore, h: taper) at {x: 0, y: 0, z: clip_h - lip_z - taper}
+  stops  = add box(4, 4, h: clip_h) at [{x: mx + 2, y: mouth/2 + 2, z: 0}, {x: mx + 2, y: -mouth/2 - 2, z: 0}]   // keep the sleeve from being pushed round
+  gap    = cut box(40, mouth, h: clip_h + 2) at {x: mx + 20, y: 0, z: -1}
+  funnel = cut polygon([mx + 2.5, -mouth/2], [mx + 14, -mouth/2 - 8], [mx + 14, mouth/2 + 8], [mx + 2.5, mouth/2], h: clip_h + 2) at {x: 0, y: 0, z: -1}
+  drain  = cut cylinder(d: 9, h: 10) at [for i in 0..5: {x: 22*cos(i*60), y: cup_y + 22*sin(i*60), z: -1}]
+  drain0 = cut cylinder(d: 14, h: 10) at {x: 0, y: cup_y, z: -1}
+  rim    = chamfer cup.top.edges 0.8
+}
+
+part sleeve soft material TPU color "#3a7f8c" {
+  body  = cylinder(d: seat_d, h: clip_h - 2*lip_z - taper) at {x: 0, y: 0, z: lip_z}
+  top_c = add cone(d1: seat_d, d2: bore, h: taper) at {x: 0, y: 0, z: clip_h - lip_z - taper}
+  hole_ = cut cylinder(d: slv_id, h: clip_h + 2) at {x: 0, y: 0, z: -1}
+  ends  = cut box(20, 40, h: clip_h + 2) at {x: mx - 0.4 + 10, y: 0, z: -1}
+  gap   = cut box(20, mouth - 0.4, h: clip_h + 2) at {x: 10, y: 0, z: -1}
+}
+
+mounted on pole
+// full bottle 6 N + a 40 N push by hand, clip held on the rail
+loadcase weight {
+  fixed holder.seat
+  load 46 N on holder.inside.floor
+}
+check safety_factor(holder, case: weight) >= 2
+check single_solid(holder, sleeve)
+check min_wall(holder) >= 1.6
+check width(holder.inside) >= bottle_d + 1.5
+check fits_bed(holder, sleeve, bed: size(220, 220, 250))
+// tilt lock: friction needed = grip height / (2 x bottle offset); wet TPU on chrome taken as 0.3 or more
+require (clip_h - 2*lip_z)/(2*-cup_y) <= 0.2

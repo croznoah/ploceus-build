@@ -84,7 +84,7 @@ pub(super) fn mechanism(cx: &Cx, drive: Option<usize>) -> Res<(Mechanism, Vec<us
         let Some(l) = joints.iter().position(|x| &x.part == leader) else { continue };
         let deg = std::f64::consts::PI / 180.0;
         if let Some(t) = &j.cam {
-            let table = t.iter().map(|(a, x)| (a.to_radians(), *x)).collect();
+            let table = t.iter().map(|(a, x)| (a.to_radians(), if j.turns() { x.to_radians() } else { *x })).collect();
             mech.add_joint(JointSpec::cam(&format!("{} on the cam {leader}", j.part), index[l], index[k], ploceus_sim::kinematics::CamProfile::Table(table)));
             continue;
         }

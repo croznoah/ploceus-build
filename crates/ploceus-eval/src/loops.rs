@@ -334,7 +334,7 @@ pub(crate) fn build(parts: &[crate::PartModel], tree: &[Joint], l: &Loop, meshes
         if let Some((leader, ratio)) = &j.follows {
             let Some(&li) = joint_of.get(leader) else { continue };
             if let Some(t) = &j.cam {
-                let table = t.iter().map(|(a, l)| (a.to_radians(), *l)).collect();
+                let table = t.iter().map(|(a, l)| (a.to_radians(), if j.turns() { l.to_radians() } else { *l })).collect();
                 mech.add_joint(JointSpec::cam(&format!("{m} on the cam {leader}"), li, joint_of[m], CamProfile::Table(table)));
                 continue;
             }

@@ -1,0 +1,121 @@
+design geneva "Hand-cranked six-slot Geneva drive: one crank turn moves the numbered wheel one step"
+
+// Geneva geometry (six slots): crank radius = c * sin 30, wheel radius = c * cos 30
+param c = 80 in 70..84            // between the two axes
+param pin_d = 8 in 6..9
+param play = 0.25 in 0.15..0.4    // running clearance per side
+let a = c * sin(30)
+let rw = c * cos(30)
+let slot_w = pin_d + 2*play
+let arc_r = a - slot_w/2 - 3      // hollow arcs in the wheel, 3 mm of tip left beside a slot
+let lock_r = arc_r - 0.35         // locking disc that runs in them
+let num_r = 0.425 * c             // where the numbers sit
+let zc = 72                       // crank axis height
+let zw = zc + c                   // wheel axis height
+let post_d = 14
+// Layers, measured forward (-y) from the front of the back plate
+let drv = 1; let web = 4; let whl = 6; let whl_t = 6; let face = 13
+let mask_y = 13.8
+
+part frame material PLA color "#26364d" print: +y {
+  plate = rounded_box(100, 192, h: 6, r: 10) at {x: 0, y: 6, z: 100} along -y
+  crank_pad = add cylinder(d: 24, h: drv) on plate.side(-y) at {x: 0, z: zc}
+  crank_post = add cylinder(d: post_d, h: face + 0.3) on plate.side(-y) at {x: 0, z: zc}
+  wheel_pad = add cylinder(d: 26, h: whl) on plate.side(-y) at {x: 0, z: zw}
+  wheel_post = add cylinder(d: post_d, h: mask_y + 2) on plate.side(-y) at {x: 0, z: zw}
+  key = cut box(x: 20, y: 2, z: 5) at {x: 0, y: -mask_y - 1, z: zw - 10}   // flat: the window goes on one way up
+  crank_tap = cut hole(M3 tap, depth: 13) on crank_post.top
+  wheel_tap = cut hole(M3 tap, depth: 13) on wheel_post.top
+  screws = cut hole(M4 countersunk) on plate.side(-y) at [{x: -40, z: 26}, {x: 40, z: 26}] through
+  foot = chamfer edges(plate.bottom, plate) 0.4
+}
+
+part stand material PLA color "#26364d" {
+  slab = rounded_box(190, 140, h: 12, r: 16) at {x: 0, y: -8, z: 0}
+  back = add box(100, 16, h: 32) at {x: 0, y: 14.2, z: 10}
+  desk_holes = cut hole(M4 countersunk) on slab.top at [{x: -82, y: -65}, {x: 82, y: -65}, {x: -82, y: 49}, {x: 82, y: 49}] through   // screw it to a board or desk
+  soft = chamfer edges(slab.top, slab) 1
+  groove = cut box(100.5, 6.4, h: 40) at {x: 0, y: 3, z: 4}
+  taps = cut hole(M4 tap, depth: 13) on back.side(-y) at [{x: -40, z: 26}, {x: 40, z: 26}]
+}
+
+part driver material PLA color "#e4572e" print: +y {
+  web_disc = cylinder(d: 2*(a + pin_d/2 + 3), h: web) at {x: 0, y: -drv, z: zc} along -y
+  lock = add cylinder(r: lock_r, h: face - drv - web) at {x: 0, y: -drv - web, z: zc} along -y
+  relief = cut cylinder(r: rw + 0.6, h: 20) at {x: 0, y: -drv - web, z: zc - c} along -y
+  pin = add cylinder(d: pin_d, h: 7.6) at {x: 0, y: -drv - web, z: zc - a} along -y
+  peg = add cylinder(d: 10, h: 25.7) at {x: 0, y: -face, z: zc + 22.5} along -y
+  bore = cut cylinder(d: post_d + 2*play, h: 30) at {x: 0, y: 0, z: zc} along -y
+  peg_tap = cut hole(M3 tap, depth: 12) on peg.top
+  lead = chamfer pin.top.edges 0.8
+}
+
+part wheel material PLA color "#f4f1e8" print: +y {
+  disc = cylinder(r: rw, h: whl_t) at {x: 0, y: -whl - 0.2, z: zw} along -y
+  arcs = cut cylinder(r: arc_r, h: 20) at [for i in 0..5: {x: c*sin(i*60), y: 0, z: zw - c*cos(i*60)}] along -y
+  for i in 0..5 {
+    slot_[i] = cut polygon([a - pin_d/2 - 0.8, -slot_w/2, r: 3], [rw + 5, -slot_w/2], [rw + 5, slot_w/2], [a - pin_d/2 - 0.8, slot_w/2, r: 3], h: 20) at {x: 0, y: 0, z: zw} along -y spin i*60
+  }
+  hub = add cylinder(d: 24, h: 1.2) on disc.top at {x: 0, z: zw}   // rubs on the mask before the numbers can
+  bore = cut cylinder(d: post_d + 2*play, h: 30) at {x: 0, y: 0, z: zw} along -y
+  for i in 1..6 {
+    num[i] = add text("{i}", size: 17, h: 0.8) on disc.top at {x: num_r*sin((i - 1)*60), z: zw + num_r*cos((i - 1)*60)} spin -(i - 1)*60
+  }
+}
+
+part mask material PLA color "#2a9d8f" print: -y {
+  disc = cylinder(r: 46, h: 4) at {x: 0, y: -mask_y, z: zw} along -y
+  frame = add cylinder(r: 17, h: 4) at {x: 0, y: -mask_y, z: zw + num_r} along -y
+  window = cut cylinder(r: 12.5, h: 20) at {x: 0, y: 0, z: zw + num_r} along -y
+  socket = cut cylinder(d: post_d + 0.3, h: 2) at {x: 0, y: -mask_y, z: zw} along -y
+  flat = add box(x: 14, y: 2, z: 3) at {x: 0, y: -mask_y - 1, z: zw - 8.15}
+  screw = cut hole(M3 clearance) on disc.top at {x: 0, z: zw} through
+  bevel = chamfer edges(disc.top, window) 1.5
+}
+
+part cap material PLA color "#26364d" print: +y {
+  disc = cylinder(d: 22, h: 3) at {x: 0, y: -face - 0.3, z: zc} along -y
+  screw = cut hole(M3 clearance) on disc.top through
+  soft = chamfer disc.top.edges 0.6
+}
+
+part knob material PLA color "#f2b134" print: +y {
+  grip = cylinder(d: 19, h: 30) at {x: 0, y: -face - 0.4, z: zc + 22.5} along -y
+  soft = fillet grip.top.edges 1.2
+  bore = cut cylinder(d: 10.5, h: 60) at {x: 0, y: 0, z: zc + 22.5} along -y
+  recess = cut cylinder(d: 13.6, h: 5) on grip.top
+}
+
+part knob_cap material PLA color "#26364d" print: +y {
+  disc = cylinder(d: 12.8, h: 2.2) at {x: 0, y: -face - 25.7, z: zc + 22.5} along -y
+  screw = cut hole(M3 clearance) on disc.top through
+}
+
+assembly {
+  driver hinge -y at {x: 0, y: 0, z: zc} continuous "turn the crank"
+  wheel hinge -y at {x: 0, y: 0, z: zw} follows driver ratio -1/6 "one step a turn"
+  knob hinge -y at {x: 0, y: 0, z: zc + 22.5} on driver
+  knob_cap with driver
+}
+
+accept W0570 driver.wheel "the joint line turns the wheel at the average 1/6; the real wheel waits 240 degrees, then steps 60"
+
+hardware M4x16 countersunk x2 at frame.screws "plate to stand"
+hardware M3x12 button x1 at mask.screw "window"
+hardware M3x12 button x1 at cap.screw "crank cap"
+hardware M3x12 button x1 at knob_cap.screw "knob"
+
+// A pupil leaning on the crank
+fixed frame.screws
+fixed driver.bore
+load 40 N on frame.crank_post toward -z
+load 40 N at driver.peg.top toward +x
+check safety_factor(frame) >= 2
+check safety_factor(driver) >= 2
+check single_solid(frame, stand, driver, wheel, mask, knob)
+check min_wall(frame, stand, driver, wheel, mask, knob) >= 1.6
+check fits_bed(frame, stand, driver, wheel, mask, bed: size(220, 220, 250))
+check gap(driver, wheel, pose: "driver=0") >= 0.2      // locked: disc in the hollow arc
+check gap(driver, wheel, pose: "driver=180") >= 0.2    // half way: pin deep in the slot
+check gap(wheel, mask) >= 0.3
+check stays_upright(stand, push: 3 N, at: 95 mm, with: [frame, driver, wheel, mask, knob])

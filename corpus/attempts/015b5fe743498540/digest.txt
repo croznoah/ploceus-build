@@ -1,0 +1,64 @@
+oven_knob: Oven knob for a 6 mm D shaft, bar grip with pointer
+built in 71 ms, 2 parts, 2 errors, 1 warning
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 knob.blend, E0520 knob.rim, W0520 oven (each with its fix under `problems` at the end)
+
+part oven (reference): 120 x 120 x 17 mm (x -60..60, y -60..60, z -3..14), 43,525.6 mm³, 10 faces
+  panel  box 120x120x3 at …         +43,200 mm³  [x -60..60, y -60..60, z -3..0]
+  shaft  cylinder d6 h14 at …        +395.8 mm³  [x -3..3, y -3..3, z 0..14]
+  flat   box 20x20x14 at …            −70.2 mm³  [x -2.54..2.54, y 1.6..21.6, z 0..14]
+
+part knob (ABS): 44 x 44 x 27 mm (x -22..22, y -22..22, z 1..28), 21,606.4 mm³, 31 faces
+  skirt  cone d44/40 h9 at …                                +12,478.4 mm³  [x -22..22, y -22..22, z 1..10]
+  grip   loft rect 17x39 r6 to rect 13x36 r6 (ruled) h18 on skirt.top    +9,586.8 mm³  [x -8.5..8.5, y -19.5..19.5, z 10..28]
+  bore   hole d6.2 flat 4.8 (flat 1.7 from centre) on skirt.bottom        −326 mm³  [x -3.1..3.1, y -1.7..3.1, z 1..14]
+  lead   chamfer 0.6 on 2 edges                                  −3.6 mm³
+  blend  fillet                                            FAILED (see problems)
+  soft   fillet 2.5 on 8 edges                                  −86.8 mm³
+  rim    fillet                                            FAILED (see problems)
+  line   box 2.4x17x1.2 on grip.top at …, also opens through soft.face         −42.4 mm³  [x -1.2..1.2, y 2.5..17.84, z 26.8..28]
+note[N0202] bill of materials: make knob (22.5 g ABS, 21.6 cm³); not made here (reference) oven
+note[N0111] sharp outside edges running into the rounds on `knob`: 4 (2 slanted [x -2.9, y -2.3, z 1] [x 2.9, y -2.3, z 1]; 2 along y [x 1.2, y 2.5..15.7, z 28] [x -1.2, y 2.5..15.7, z 28])
+note[N0604] print: `knob` lies on its -z side as modelled: 44 x 44 x 27 mm, 1479.1 mm² on the bed; needs no support; bridges `bore.floor` 4.8 mm (within the 15 mm it spans)
+note[N0602] material: `knob` ABS 22.5 g solid, about 7.7 g printed, 3.07 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+problems
+error[E0520] knob.blend: a fillet of 1.5 mm does not fit on the edge between skirt.top and grip.corner(+x-y): it would reach past the edge of skirt.top near (3.82, -20.73, 10.00)
+  --> design.weave:28:3
+   |  blend = fillet edges(grip, skirt.top) 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: fillet, blend-trace (reaches-past): skirt.top (plane), grip.corner(+x-y) (spline); size 1.5; at (3.817, -20.735, 10)
+error[E0520] knob.rim: a fillet of 1.2 mm does not fit on the edge between skirt.top and skirt.side: it would reach past the edge of skirt.top near (5.21, 18.31, 10.00)
+  --> design.weave:30:3
+   |  rim   = fillet skirt.top.edges 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet (smaller sizes tried (0.9, 0.6, 0.35) do not build either)
+   = kernel: fillet, blend-trace (reaches-past): skirt.top (plane), skirt.side (cone); size 1.2; at (5.21, 18.311, 10)
+   = may only come from `knob.blend` failing: fix that first, then look at this again
+warning[W0520] parts `oven` and `knob` overlap: 57.835 mm³ of both, within x -2.472..2.472, y -3..-1.7, z 1..14
+  --> design.weave:23:6
+   |  part knob material ABS color "#2b2d30" {
+   |       ^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `knob.blend` failing: fix that first, then look at this again
+end: 2 errors, 1 warning; first error[E0520] knob.blend; fix: use a smaller fillet (smaller sizes tried (1.15, 0.75, 0.45) do not build either); all of them, with fixes, under `problems` above
+wrote o.png (2 views, drawn on the CPU in 39 ms)
+oven_knob: Oven knob for a 6 mm D shaft, bar grip with pointer
+built in 58 ms, 2 parts, 2 errors, 1 warning
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0520] knob.blend: a fillet of 1.5 mm does not fit on the edge between skirt.top and grip.corner(+x-y): it would reach past the edge of skirt.top near (3.82, -20.73, 10.00)
+  --> design.weave:28:3
+   |  blend = fillet edges(grip, skirt.top) 1.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet (smaller sizes tried (1.15, 0.75, 0.45) do not build either)
+   = kernel: fillet, blend-trace (reaches-past): skirt.top (plane), grip.corner(+x-y) (spline); size 1.5; at (3.817, -20.735, 10)
+error[E0520] knob.rim: a fillet of 1.2 mm does not fit on the edge between skirt.top and skirt.side: it would reach past the edge of skirt.top near (5.21, 18.31, 10.00)
+  --> design.weave:30:3
+   |  rim   = fillet skirt.top.edges 1.2
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet (smaller sizes tried (0.9, 0.6, 0.35) do not build either)
+   = kernel: fillet, blend-trace (reaches-past): skirt.top (plane), skirt.side (cone); size 1.2; at (5.21, 18.311, 10)
+   = may only come from `knob.blend` failing: fix that first, then look at this again
+warning[W0520] parts `oven` and `knob` overlap: 57.835 mm³ of both, within x -2.472..2.472, y -3..-1.7, z 1..14
+wrote s.png (4 views, drawn on the CPU in 58 ms)

@@ -1,0 +1,6 @@
+design t "t"
+part s reference {
+  body = std.extension_spring("0.8x9x60.6", l: 120) at {x: 0, y: 0, z: 0}
+}
+part q material PC { b = box(10,10,10) at {x: 40} }
+part q2 material ASA { b = box(10,10,10) at {x: 60} }

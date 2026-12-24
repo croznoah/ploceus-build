@@ -193,6 +193,11 @@ impl Joint {
             (None, None) => v,
         }
     }
+    /// How far it goes in one turn of what it follows, for one that follows in steps.
+    pub fn steps(&self) -> Option<f64> {
+        let t = self.cam.as_ref()?;
+        crate::kin::goes_on(t)
+    }
     pub fn unit(&self) -> &'static str {
         if self.turns() { "°" } else { " mm" }
     }
@@ -484,6 +489,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     let mut range_in: Option<(Dim, Span)> = None;
     let mut follows: Option<(String, f64)> = None;
     let mut explicit_ratio: Option<(f64, Span)> = None;
+    let mut steps: Option<(Vec<(f64, f64)>, Span)> = None;
     let mut parent: Option<String> = None;
     let mut lead: Option<f64> = None;
     let mut thread_pitch: Option<f64> = None;
@@ -655,6 +661,39 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
                 };
                 explicit_ratio = Some((k, s));
             }
+            // `follows crank steps [[0, 0], [135, 0], [225, 90], [360, 90]]`: where it is at each
+            // angle of the crank over one turn, straight in between.
+            "steps" => {
+                let (v, s) = val(ev, c)?;
+                let eg = "e.g. `wheel hinge +z at {…} follows crank steps [[0, 0], [135, 0], [225, 90], [360, 90]]`: [the crank's angle, the wheel's], in order over one turn of the crank; the next turn goes on from where the last left it";
+                let num = |x: &Value| match x {
+                    Value::Num(n, Some(d)) if *d == Dim::ANGLE => Some((n.to_degrees() * 1e9).round() / 1e9),
+                    Value::Num(n, _) => Some(*n),
+                    _ => None,
+                };
+                let pairs: Option<Vec<(f64, f64)>> = match &v {
+                    Value::List(xs) => xs.iter().map(|x| match x {
+                        Value::List(p) if p.len() == 2 => num(&p[0]).zip(num(&p[1])),
+                        _ => None,
+                    }).collect(),
+                    Value::LocalPoints(ps) => Some(ps.iter().map(|p| (p.x, p.y)).collect()),
+                    _ => None,
+                };
+                let Some(mut t) = pairs.filter(|t| t.len() >= 2) else {
+                    return Err(err("E0575", format!("`steps` takes pairs of numbers, got {}", v.describe()), s).fix(eg));
+                };
+                if t[0].0 < 0.0 || t[t.len() - 1].0 > 360.0 + 1e-9 || t.windows(2).any(|w| w[1].0 <= w[0].0) {
+                    return Err(err("E0575", "the first numbers of `steps` go up from 0 to 360 at most: they are angles over one turn", s).fix(eg));
+                }
+                // It stays as it is before the first and after the last.
+                if t[0].0 > 0.0 {
+                    t.insert(0, (0.0, t[0].1));
+                }
+                if t[t.len() - 1].0 < 360.0 - 1e-9 {
+                    t.push((360.0, t[t.len() - 1].1));
+                }
+                steps = Some((t, s));
+            }
             other => {
                 return Err(err("E0575", format!("`{other}` does not belong in an assembly line"), c.kw.span)
                     .fix(format!("an assembly line is `{part} hinge +x at {{…}} range [0, 110]` or `{part} slide +y range [0, 50]` (`continuous` instead of a range for what turns round and round; driven by another part: `gear pinion`, `belt drive`, `cam shaft` or `follows leader ratio -0.5`)")));
@@ -666,6 +705,13 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
             Some((_, r)) => *r = k,
             None if coupling.is_some() => {}
             None => return Err(err("E0575", "`ratio` needs `follows <part>` on the same line", s).fix(format!("e.g. `{part} hinge +z at {{…}} follows pinion ratio {k}`"))),
+        }
+    }
+    if let Some((t, s)) = &steps {
+        match &mut follows {
+            Some((_, r)) if explicit_ratio.is_none() => *r = (t[t.len() - 1].1 - t[0].1) / 360.0,
+            Some(_) => return Err(err("E0575", "`steps` and `ratio` both say how it follows", *s).fix("keep one: `ratio` for a steady motion, `steps` for one that stops and goes")),
+            None => return Err(err("E0575", "`steps` needs `follows <part>` on the same line", *s).fix(format!("e.g. `{part} hinge +z at {{…}} follows crank steps [[0, 0], [135, 0], [225, 90], [360, 90]]`"))),
         }
     }
     // A gear or belt turns on a hinge, a cam's follower slides, unless the line says otherwise.
@@ -722,7 +768,7 @@ fn joint(ev: &mut Ev, st: &Statement) -> Result<Joint, Diag> {
     // tidy for a slide (it has none).
     let point = if kind == JointKind::Slide { Vec3::ZERO } else { point.unwrap_or(Vec3::ZERO) };
     let _ = ExprKind::Name(String::new());
-    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: None, coupling, endless, stops, roller, tilt: None, cone: None, span: st.span })
+    Ok(Joint { part, kind, axis, point, range, label: st.label.clone(), carries: Vec::new(), follows, parent, lead, cam: steps.map(|s| s.0), coupling, endless, stops, roller, tilt: None, cone: None, span: st.span })
 }
 
 fn dir_vec(d: &str) -> Vec3 {
@@ -922,7 +968,18 @@ fn sweep(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Syn
         }
         h.end()
     };
-    crate::cache::memo(key, || runs(vals, j, a, pose_a, b, pose_b, true))
+    crate::cache::memo(key, || {
+        let t = std::time::Instant::now();
+        let found = runs(vals, j, a, pose_a, b, pose_b, true);
+        if let Some(r) = found.iter().max_by(|x, y| x.2.total_cmp(&y.2)) {
+            // (Told if the build is stopped before it gets to say so.)
+            crate::progress::said(&format!("found so far: `{}` runs into `{}` when `{}` is at {}{} ({} mm³): {}", a.name, b.name, j.part, trim(r2(vals[r.0])), j.unit(), trim(r2(r.2)), r.5));
+        }
+        if std::env::var_os("PLOCEUS_MOTION_DEBUG").is_some() {
+            eprintln!("  sweep {} / {}: {} steps, {} runs, {:?}", a.name, b.name, vals.len(), found.len(), t.elapsed());
+        }
+        found
+    })
 }
 
 /// What two sides share at one step of a sweep.
@@ -1228,11 +1285,11 @@ fn turning_about(at: &[Frame]) -> Turning {
     Turning::About(Frame { origin: p, x, y: d.cross(x), z: d })
 }
 
-/// Whether, anywhere in `vals`, a face that is not one of the gears' comes against the other part.
+/// The steps of `vals` at which a face that is not one of the gears' comes against the other part.
 ///
 /// Each gear is its feature's name and its frame. A face that is round about the gear's axis (a
 /// hub, a cone turned on the teeth) looks the same at every tooth too, so it counts with them.
-fn beyond_teeth(vals: &[f64], a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), ta: (&str, &Frame), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync), tb: (&str, &Frame)) -> bool {
+fn beyond_teeth(vals: &[f64], a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), ta: (&str, &Frame), b: Swept, pose_b: &(dyn Fn(f64) -> Frame + Sync), tb: (&str, &Frame)) -> Vec<bool> {
     let key = || {
         let mut h = Fp::new("beyond teeth");
         h.key(a.solid.key()).key(b.solid.key());
@@ -1243,10 +1300,14 @@ fn beyond_teeth(vals: &[f64], a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync), 
         h.end()
     };
     crate::cache::memo(key, || {
-        pairs_of(a, b).into_iter().any(|(a, b)| {
+        let mut at = vec![false; vals.len()];
+        for (a, b) in pairs_of(a, b) {
             let (ra, rb) = (not_round(a, Some(ta.0), ta.1), not_round(b, Some(tb.0), tb.1));
-            meets(vals, &ra, pose_a, b.solid.bvh(), pose_b).contains(&true) || meets(vals, a.solid.bvh(), pose_a, &rb, pose_b).contains(&true)
-        })
+            for met in [meets(vals, &ra, pose_a, b.solid.bvh(), pose_b), meets(vals, a.solid.bvh(), pose_a, &rb, pose_b)] {
+                at.iter_mut().zip(met).for_each(|(x, m)| *x |= m);
+            }
+        }
+        at
     })
 }
 
@@ -1655,6 +1716,10 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
     let (r0, mut r1) = j.range;
     let moves = crate::drive::Moves { joints, cycles };
     let mut steps = if j.turns() { 36 } else { 24 };
+    // What stops and goes meets things in a few degrees of the turn.
+    if j.turns() && followers.iter().any(|(f, ..)| f.steps().is_some()) {
+        steps *= 4;
+    }
     // Round and round: as many turns as the slowest thing it turns needs for one, within
     // reason (a gear half as fast meets things in the second turn).
     if j.endless {
@@ -1777,9 +1842,21 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
         let told = told_as_teeth(ev, &fj.part, geared);
         let as_built = told || ev.diags.iter().any(|d| d.code == "W0520" && d.message.contains(&format!("`{}`", fj.part)) && d.message.contains(&format!("`{geared}`")));
         let mut at: Vec<f64> = (0..=if told { 0 } else { 12 }).map(|k| r0 + tooth * f64::from(k) / 12.0).collect();
-        if !as_built && beyond_teeth(&vals, a, pose_a, (&t.0, &t.2), b, pose_b, (&g.0, &g.2)) {
-            // A hub that comes against the other's teeth: in even steps, all the way.
-            at.extend((0..=steps).map(|k| r0 + coarse * k as f64));
+        let even: Vec<f64> = (0..=steps).map(|k| r0 + coarse * k as f64).collect();
+        let near: Vec<f64> = if as_built { Vec::new() } else { even.iter().zip(beyond_teeth(&even, a, pose_a, (&t.0, &t.2), b, pose_b, (&g.0, &g.2))).filter(|x| x.1).map(|x| *x.0).collect() };
+        if !near.is_empty() {
+            // A hub that comes against the other's teeth: in even steps, wherever it is near.
+            // Where it rubs time and again, a few of them tell as much as all.
+            if near.len() >= 5 {
+                let few: Vec<f64> = (0..5).map(|k| near[k * (near.len() - 1) / 4]).collect();
+                let runs = sweep(&few, fj, a, pose_a, b, pose_b);
+                let n: usize = runs.iter().map(|r| r.1 - r.0 + 1).sum();
+                let beside = |on: &str| !only_teeth(ev, &own_names(ev, joints, on));
+                if n >= 2 && let Some((.., w, c, thin, on)) = runs.into_iter().filter(|r| beside(&r.5)).max_by(|x, y| x.2.total_cmp(&y.2)) {
+                    return Some((vec![(r0, r1, w, c, thin, format!("{on}, at {n} of 5 places looked at"))], None));
+                }
+            }
+            at.extend(near);
             at.sort_by(f64::total_cmp);
             at.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
             return Some((sweep(&at, fj, a, pose_a, b, pose_b).into_iter().map(|(ka, kb, w, c, thin, on)| (at[ka], at[kb], w, c, thin, on)).collect(), None));
@@ -1914,6 +1991,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             .iter()
             .filter(|(f, ..)| f.follows.is_some())
             .map(|(f, r, ..)| match &f.cam {
+                Some(_) if f.steps().is_some() => format!("`{}` following in steps, {}{} a turn", f.part, trim(r2(f.steps().unwrap_or_default())), f.unit()),
                 Some(t) => {
                     let (lo, hi) = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| (l.min(x.1), h.max(x.1)));
                     format!("`{}` pushed by it as a cam, {}..{} mm", f.part, trim(r2(lo)), trim(r2(hi)))
@@ -2032,7 +2110,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
         // Gear teeth that only touch all along: made with no play between them.
         let geared = |part: &str| ev.part_index.get(part).is_some_and(|&k| !crate::mech::gears_of(ev, k).is_empty() || ev.parts[k].features.iter().any(|f| f.summary.contains("gear ") && f.summary.contains(" teeth ")));
         let or_limit = if j.endless { "" } else { ", or limit `range`" };
-        let teeth_touch = hits.iter().all(|h| h.3 < 1.0 && h.0.split(['(', ')', ' ']).filter(|w| geared(w)).count() + usize::from(geared(&j.part)) >= 2);
+        let teeth_touch = hits.iter().all(|h| only_teeth(ev, &h.6)) && hits.iter().all(|h| h.3 < 1.0 && h.0.split(['(', ')', ' ']).filter(|w| geared(w)).count() + usize::from(geared(&j.part)) >= 2);
         for (i, (name, a, b, w, _, _, at)) in hits.into_iter().enumerate() {
             model.collisions.push(Collision { joint: j.part.clone(), other: name.clone(), from: a, to: b });
             let at0 = a <= j.range.0 + 1e-9;

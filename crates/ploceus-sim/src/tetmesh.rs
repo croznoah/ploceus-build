@@ -590,6 +590,10 @@ pub struct TetMeshOptions {
     /// finely (small rounds) in a mostly empty box, whose mesh can come out several times
     /// larger than estimated and then not solve in its budget.
     pub strict_cap: bool,
+    /// The most an element may be across, in thicknesses of the wall it is in: 1 for elements
+    /// about as deep as they are wide; 2 or 3 for flatter ones in a large thin part, which would
+    /// need very many of the first kind.
+    pub walls: f64,
 }
 
 /// Tetrahedra a mesh of `surface` boundary points and `inside` points comes to: fitted to
@@ -601,7 +605,7 @@ pub fn tets_for_points(surface: usize, inside: usize) -> usize {
 
 impl Default for TetMeshOptions {
     fn default() -> Self {
-        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12, deadline: None, strict_cap: false }
+        TetMeshOptions { max_tets: 2_000_000, max_rounds: 12, deadline: None, strict_cap: false, walls: 1.0 }
     }
 }
 
@@ -2036,16 +2040,18 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
         }
     }
     let scale_len = norm(sub(hi, lo));
-    let size = &surface_adapted(size, &vertices, &triangles, lo, hi, &index);
+    let size = &surface_adapted(size, &vertices, &triangles, lo, hi, &index, opts.walls);
     let hmean2 = {
         let n = size.vals.len() as f64;
         (size.vals.iter().map(|h| 1.0 / (h * h * h)).sum::<f64>() / n).dpowf(-1.0 / 3.0)
     };
     let est = estimate_tets(svol, hmean2);
     if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
-        eprintln!("  estimated {est} tets (cap {})", opts.max_tets);
+        eprintln!("  estimated {est} tets (cap {}), walls {}", opts.max_tets, opts.walls);
     }
-    if est > opts.max_tets {
+    // (That spreads the solid's volume evenly over its box: far too many for a thin shell, too
+    // few for one with fine rounds. Counted from the points themselves below, where asked to.)
+    if est > if opts.strict_cap { opts.max_tets.saturating_mul(4) } else { opts.max_tets } {
         let suggested = hmean * (est as f64 / opts.max_tets as f64).dcbrt();
         return Err(MeshError::TooManyElements { estimated: est, cap: opts.max_tets, suggested_size: suggested });
     }
@@ -2188,7 +2194,7 @@ pub fn tetrahedralize(vertices: &[P3], triangles: &[[u32; 3]], size: &SizeGrid, 
 /// The caller's size field, lowered near finely tessellated parts of the surface so surface
 /// triangles can be made near-equilateral (a 0.2 mm wide facet next to 2 mm elements would
 /// force flat tetrahedra), then graded smoothly.
-fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, index: &TriIndex) -> SizeGrid {
+fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, index: &TriIndex, walls: f64) -> SizeGrid {
     let hmax = size.vals.iter().copied().fold(0.0f64, f64::max);
     let mut g = if size.vals.len() == 1 {
         let ext = sub(hi, lo);
@@ -2253,7 +2259,7 @@ fn surface_adapted(size: &SizeGrid, v: &[P3], t: &[[u32; 3]], lo: P3, hi: P3, in
         let cen = scale(add(add(a, b), c), 1.0 / 3.0);
         let h = g.at(cen);
         if let Some(th) = wall_thickness(index, cen, nrm, 1.5 * h) {
-            let target = th.max(floor);
+            let target = (walls * th).max(floor);
             if target < h {
                 g.refine_ball(cen, 0.5 * dist(a, b).max(dist(b, c)).max(dist(c, a)), target);
                 changed = true;

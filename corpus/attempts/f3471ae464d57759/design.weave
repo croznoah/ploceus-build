@@ -1,0 +1,78 @@
+design funnel "Canning funnel with handle and lift-out strainer, sits on the rim of a 70 mm (regular mouth) jar"
+
+param mouth_id = 60 in 57..70      // clear opening inside the glass rim
+param mouth_od = 70 in 66..82      // outside of the jar mouth, over the thread
+param play     = 1.5 in 0.8..3     // gap per side between spout and glass
+param wall     = 2.2 in 1.6..4
+param spout_l  = 22 in 12..35      // reach below the jar rim
+param bowl_d   = 130 in 110..170   // inside, at the top
+param bowl_h   = 46 in 40..80
+param handle_l = 70 in 50..75      // reach past the lip
+param handle_t = 10 in 8..14
+param mesh_d   = 3 in 2..3.2       // strainer holes
+param str_up   = 13 in 12..18      // strainer floor above the neck
+param str_h    = 18 in 14..22      // strainer basket height
+
+let ro = mouth_id/2 - play          // spout outside
+let ri = ro - wall                  // throat
+let rl = mouth_od/2 + 8             // seat outside
+let rt = bowl_d/2
+let k  = (rt - ri)/bowl_h           // bowl run per rise
+let tr = wall*sqrt(1 + k*k)         // bowl wall measured level
+let zt = spout_l + 3 + bowl_h
+let zs = spout_l + 3                // seat top; the bowl starts here, so the neck keeps its wall
+let zf = (rl + zs - ri - tr + k*zs)/(1 + k)  // 45 deg seat flank meets bowl
+
+let rh = rt + tr + 3                // lip outside
+let xe = rh + handle_l
+let z1 = zs + str_up                // strainer floor, underside
+let r1 = ri + k*str_up              // bowl radius there: the basket rests on the bowl wall
+let z2 = z1 + str_h
+let r2 = r1 + k*str_h
+let pitch = (r1 - 3.6)/7
+let zk = zt + 10                    // knob top, clear of the lip
+
+part jar reference {
+  glass  = tube(od: mouth_od - 4, id: mouth_id, h: 60) at {x: 0, y: 0, z: spout_l - 60}
+  thread = add tube(od: mouth_od, id: mouth_id + 2, h: 3) at {x: 0, y: 0, z: spout_l - 8}
+}
+
+part funnel material PETG print: flipped color "#e8913a" {
+  body = revolve(polygon([ri, 0], [ro - 0.8, 0], [ro, 2], [ro, spout_l + 1], [rl, spout_l + 1], [rl, zs], [ri + tr + k*(zf - zs), zf], [rt + tr - k*7, zt - 7], [rt + tr + 3, zt - 3], [rt + tr + 3, zt], [rt, zt], [ri, zs, r: 5]))
+  seat = add tube(od: 2*rl, id: 2*ro - 1, h: 2) at {x: 0, y: 0, z: spout_l}
+  // air leaves the jar through these while it fills
+  vents = cut box(x: rl - ro + 2, y: 4, z: 1.5) at {x: (rl + ro)/2 + 1, y: 0, z: spout_l} repeat 4 around z
+  // flush with the lip, so both lie flat on the bed
+  handle = add polygon([rt - 14, -20], spline([rh, -17], [rh + 22, -10.5], [xe - 24, -13], [xe - 5, -9], [xe, 0], [xe - 5, 9], [xe - 24, 13], [rh + 22, 10.5], [rh, 17]), [rt - 14, 20], h: handle_t) at {x: 0, y: 0, z: zt - handle_t}
+  bowl = cut revolve(polygon([0, zt - 20], [rt - k*20, zt - 20], [rt, zt], [0, zt])) at {x: 0, y: 0, z: 0}
+  hang = cut cylinder(d: 8, h: handle_t + 2) at {x: xe - 13, y: 0, z: zt - handle_t - 1}
+  soft = fillet handle.bottom.edges 2.5
+}
+
+part strainer material PETG color "#f3efe4" {
+  // floor, flared wall and lifting knob in one turned shape
+  basket = revolve(polygon([0, z1], [r1, z1], [r2, z2], [r2 - tr, z2], [r1 - tr + k*2.4, z1 + 2.4], [8, z1 + 2.4], [5.5, z1 + 6], [5.5, zk - 16], [11, zk - 10, r: 2], [11, zk, r: 3], [0, zk]))
+  for n in 2..7: mesh[n] = cut hole(d: mesh_d) on basket.bottom at circle(6*n, d: 2*n*pitch) through 4
+  foot = chamfer edges(basket.bottom, basket) 0.4
+}
+
+assembly {
+  strainer slide +z range [0, 60] "lift out by the knob"
+}
+
+fixed funnel.seat.bottom
+load 50 N on funnel.body.top
+check single_solid(funnel)
+check min_wall(funnel) >= 1.4
+check safety_factor(funnel, fine: true) >= 2
+check fits_bed(funnel, bed: size(220, 220, 250))
+
+// lifting it full by the far end of the handle
+loadcase lift { load 20 N on funnel.handle.bottom within x 110..140 }
+// a spoon pressing food through
+fixed strainer.basket.side(-z)
+load 30 N on strainer.basket.top
+check single_solid(strainer)
+check min_wall(strainer) >= 1.4
+check safety_factor(strainer, fine: true) >= 2
+check fits_bed(strainer, bed: size(220, 220, 250))

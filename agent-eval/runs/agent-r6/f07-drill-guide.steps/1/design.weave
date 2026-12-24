@@ -1,0 +1,60 @@
+design handle_jig "Clamp-on drilling jig for 128 mm cabinet handles, registers on the side and top edge of a 19 mm drawer front"
+
+// --- set these two for your drawer ---
+param edge_to_hole = 50 in 25..60     // side edge of the front to the first hole
+param top_to_hole  = 40 in 25..120    // top edge of the front to the hole line
+// --- handle, front and bushing ---
+param spacing  = 128 in 64..128
+param front_t  = 19 in 12..30
+param bush_od  = 8 in 6..12
+param bush_id  = 5 in 3..8
+param bush_l   = 12 in 8..20          // also the plate thickness: bushing ends flush both sides
+param bush_fit = 0.1 in 0..0.3        // added to the bore diameter, tune to your printer
+// --- body ---
+param fence_t  = 8 in 5..12
+param fence_h  = 15 in 8..18          // stays short of the back of the front
+param margin   = 20 in 14..30
+
+let x2 = edge_to_hole + spacing
+let len = x2 + margin                 // plate reach from the side edge
+let dep = top_to_hole + margin        // plate reach from the top edge
+let fence_l = min(fence_h, front_t - 4)
+let holes = [[edge_to_hole, -top_to_hole], [x2, -top_to_hole]]
+let win_w = spacing - 44
+let win_d = 20
+
+// the front lies face up; its registered corner is at x 0, y 0
+part front reference {
+  panel = box(300, 160, h: front_t) at {x: 150, y: -80, z: 0}
+  bores = cut hole(d: bush_id) on panel.top at holes through
+}
+
+part jig material PETG print: flipped color "#e08a2c" {
+  plate = box(len + fence_t, dep + fence_t, h: bush_l) at {x: (len - fence_t)/2, y: (fence_t - dep)/2, z: front_t}
+  top_fence  = add box(len + fence_t - 14, fence_t, h: fence_l) at {x: (len - fence_t + 14)/2, y: fence_t/2, z: front_t - fence_l}
+  side_fence = add box(fence_t, dep - 6, h: fence_l) at {x: -fence_t/2, y: -(dep + 6)/2, z: front_t - fence_l}
+  // grooves in the inner corners: dust or a proud edge cannot hold the jig off
+  relief_top  = cut box(len + 1, 1.5, h: 1) at {x: (len + 1)/2, y: -0.75, z: front_t}
+  relief_side = cut box(1.5, dep + 1, h: 1) at {x: 0.75, y: -(dep + 1)/2, z: front_t}
+  bores = cut hole(d: bush_od + bush_fit) on plate.top at holes through
+  // window: see the pencil line and the wood, saves plastic
+  window = cut rounded_box(win_w, win_d, h: bush_l + 2, r: 5) at {x: edge_to_hole + spacing/2, y: -top_to_hole, z: front_t - 1}
+  label_top  = cut text("TOP EDGE", size: 8, h: 0.6) on plate.top at {x: edge_to_hole + spacing/2, y: -9}
+  lead = chamfer edges(plate.top, bores) 0.5
+}
+
+for i in 1..2 {
+  part bushing[i] reference color "#b8bec6" {
+    sleeve = cylinder(d: bush_od, h: bush_l) at {x: holes[i][1], y: holes[i][2], z: front_t}
+    bore = cut hole(d: bush_id) on sleeve.top through
+  }
+}
+
+// pushed sideways against the fences while the clamps go on
+fixed jig.plate.bottom
+load 100 N on jig.top_fence.side(+y)
+loadcase side { load 100 N on jig.side_fence.side(-x) }
+check safety_factor(jig) >= 2
+check single_solid(jig)
+check min_wall(jig) >= 4
+check fits_bed(jig, bed: size(220, 220, 250))

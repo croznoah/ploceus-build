@@ -1,0 +1,35 @@
+design fox "Sleeping fox, curled up with its chin on its tail"
+// Seen from the front (-y): the body curls round the back, the tail round the front,
+// the head rests on the tail and looks 20 deg toward +x. The base is cut flat at z = 0.
+
+part fox material PLA color "#d9772b" {
+  // body and hind leg
+  body   = loft(circle(d: 28), circle(d: 42), circle(d: 43), circle(d: 40), circle(d: 38), along: path([27, -14, 15], [27, 31, 15], [-27, 31, 15], [-27, -27, 15], r: 26.9), at: [0, 0.22, 0.44, 0.7, 1])
+  chest  = fillet body.top.edges 17
+  haunch = add ellipsoid(40, 50, h: 46) at {x: 30, y: -2, z: 15}
+  hip    = blend body to haunch 3
+  // head
+  head   = add ellipsoid(42, 33.0, h: 38) at {x: -9, y: -19, z: 31} along [0.342, -0.940, 0.000]
+  snout  = add loft(ellipse(27, 20), ellipse(26, 19), ellipse(16, 12.5), ellipse(9, 8), at: [0, 9, 20, 26.5]) at {x: -9, y: -19, z: 27} along [0.342, -0.940, -0.120]
+  muzzle = blend head to snout 5
+  nose   = add ellipsoid(9, 7.6, h: 7) at {x: 0.1, y: -44, z: 24.6} along [0.342, -0.940, 0.000]
+  ear_l = add loft(ellipse(21, 13), ellipse(18, 11), ellipse(11, 7.5), ellipse(4.4, 4), at: [0, 9, 18, 24]) at {x: -19.08, y: -20.54, z: 36} along [-0.262, -0.010, 1.000] spin 110
+  ear_l_tip = fillet ear_l.top.edges 1.8
+  ear_l_root = blend head to ear_l 2.5
+  ear_l_in = cut ellipsoid(8.5, 5, h: 14) at {x: -21.21, y: -26.96, z: 51} along [-0.276, 0.027, 1.000] spin 20
+  ear_r = add loft(ellipse(21, 13), ellipse(18, 11), ellipse(11, 7.5), ellipse(4.4, 4), at: [0, 9, 18, 24]) at {x: -0.29, y: -13.7, z: 36} along [0.208, 0.161, 1.000] spin 110
+  ear_r_tip = fillet ear_r.top.edges 1.8
+  ear_r_root = blend head to ear_r 2.5
+  ear_r_in = cut ellipsoid(8.5, 5, h: 14) at {x: 5.47, y: -17.24, z: 51} along [0.194, 0.198, 1.000] spin 20
+  eye_l  = cut sweep(circle(d: 1.8), along: spline([-9.16, -37.85, 34.2], [-11.18, -38.17, 32.3], [-14.03, -37.91, 31.7], [-17.12, -37.05, 32.7], [-19.9, -35.25, 35.2])) at {x: 0, y: 0, z: 0}
+  eye_r  = cut sweep(circle(d: 1.8), along: spline([3.24, -33.33, 34.2], [4.99, -32.29, 32.3], [7.01, -30.25, 31.7], [8.82, -27.61, 32.7], [9.8, -24.44, 35.2])) at {x: 0, y: 0, z: 0}
+  // middle and tail
+  belly  = add ellipsoid(56, 60, h: 44) at {x: 2, y: -2, z: 9}
+  tail   = add loft(circle(d: 12), circle(d: 19), circle(d: 25), circle(d: 24), circle(d: 17), circle(d: 8), along: spline([39, 6, 8], [39, -14, 8], [25, -29, 8], [3, -35, 8], [-20, -33, 8], [-37, -23, 8], [-45, -11, 8]), at: [0, 0.2, 0.48, 0.7, 0.88, 1]) at {x: 0, y: 0, z: 0}
+  tip    = add sphere(d: 8.4) at {x: -44.33, y: -12, z: 8}
+  foot   = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+}
+check single_solid(fox)
+check width(fox) >= 95
+check width(fox) <= 105
+check looks("front: a sleeping fox face with two pointed ears, two closed curved eyes and a nose, chin on a thick tail; top: a curled ring of body and tail")

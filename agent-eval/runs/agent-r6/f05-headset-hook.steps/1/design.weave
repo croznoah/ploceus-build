@@ -1,0 +1,41 @@
+design bag_hook "Table-edge hook for a 6 kg backpack"
+
+param table_t = 30 in 15..45      // table thickness
+param t = 12 in 8..14             // thickness of the bent strip
+param wide = 32 in 24..45         // width along the table edge
+param reach = 75 in 60..100       // how far the arm lies on the table
+param throat = 38 in 30..50       // inside width of the hook, for the strap
+param mouth = 28 in 22..40        // opening under the table for the strap
+param lip = 32 in 22..40          // height of the tip over the hook floor
+
+let ease = 2                               // upright stands off the edge; also the inside corner radius
+let xs = t/2 + ease                        // middle of the upright
+let xt = xs - throat - t                   // middle of the tip
+let z_floor = -table_t - mouth - lip       // inside floor of the hook
+let y0 = wide/2
+
+mounted on wall
+
+// The table: its edge is at x = 0, its top at z = 0
+part table reference {
+  slab = box(160, 200, h: table_t) at {x: -80, y: 0, z: -table_t}
+}
+
+part hook material PETG print: -y color "#2f6f8f" {
+  strip = stroke([-reach, t/2], [xs, t/2, r: t/2 + ease], [xs, z_floor - t/2], [xt, z_floor - t/2], [xt, z_floor + lip - t/2], w: t, r: t/2 + 18, h: wide, round: true) at {x: 0, y: y0, z: 0} along -y
+  soft  = fillet outside 2
+}
+
+// The arm only lies on the table; the bag pulls down on the hook floor, which is
+// under the arm, so the weight holds the hook on instead of tipping it off
+let xm = (xs + xt)/2
+rests hook.strip.side(-z) within x -reach..-1, z -1..1
+load 6 kg on hook.strip.side(+z) within x xm-8..xm+8, z z_floor-1..z_floor+3 for: 1 year
+loadcase tug { load 180 N on hook.strip.side(+z) within x xm-8..xm+8, z z_floor-1..z_floor+3 }   // bag dropped on or yanked: 3x its weight
+
+check single_solid(hook)
+check safety_factor(hook) >= 2
+check safety_factor(hook, case: tug) >= 2
+check deflection(hook, case: main) <= 2 mm
+check creep(hook, for: 1 year, case: main) <= 4 mm
+check gap(hook, table) >= 0

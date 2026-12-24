@@ -1,0 +1,51 @@
+== fillet edges(handle.side(1), handle.bottom) 2.5
+built in 2419 ms, 3 parts, 1 error, 1 warning; 1 of 8 checks FAILED, 2 not run
+  FAIL  min_wall(funnel) >= 1.4  (min_wall(funnel) is 0.002 mm, between `body.side(8)` and `body.side(11)` near (34, -48.9, 64.8))  [C0201]
+  skip  safety_factor(funnel, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (material reaches 22 mm behind the held face: it is held part way along, not at an end); and FEA did not run: FEA would need about 803,119 tetrahedra for `funnel` even with its curved faces faceted coarser and a coarse start, more than mesh and solve i
+  skip  safety_factor(strainer, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (`strainer.basket.side(-z)` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 421,010 tetrahedra for `strainer` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 20 s 
+error[E0598] funnel.body: `funnel` is not a valid solid after `body` (faces pass through each other): faces body.side(8) and body.side(11) pass through each other near (31.02, 51.17, 64.9) (by 0.76 mm)
+   = fix: the shape runs through itself there: make `body` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0530] `funnel` has a wall 0 mm thick between `body.side(8)` and `body.side(11)` near (34, -48.9, 64.8) (239 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+end: 1 error, 1 warning; 1 of 8 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0598] funnel.body; fix: the shape runs through itself there: make `body` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path mus…; all of them, with fixes, under `problems` above
+== chamfer edges(handle.side(1), handle.bottom) 1.5
+built in 2374 ms, 3 parts, 1 error, 1 warning; 1 of 8 checks FAILED, 2 not run
+  FAIL  min_wall(funnel) >= 1.4  (min_wall(funnel) is 0.002 mm, between `body.side(8)` and `body.side(11)` near (34, -48.9, 64.8))  [C0201]
+  skip  safety_factor(funnel, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (material reaches 22 mm behind the held face: it is held part way along, not at an end); and FEA did not run: FEA would need about 803,119 tetrahedra for `funnel` even with its curved faces faceted coarser and a coarse start, more than mesh and solve i
+  skip  safety_factor(strainer, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (`strainer.basket.side(-z)` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 421,010 tetrahedra for `strainer` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 20 s 
+error[E0598] funnel.body: `funnel` is not a valid solid after `body` (faces pass through each other): faces body.side(8) and body.side(11) pass through each other near (31.02, 51.17, 64.9) (by 0.76 mm)
+   = fix: the shape runs through itself there: make `body` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0530] `funnel` has a wall 0 mm thick between `body.side(8)` and `body.side(11)` near (34, -48.9, 64.8) (239 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+end: 1 error, 1 warning; 1 of 8 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0598] funnel.body; fix: the shape runs through itself there: make `body` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path mus…; all of them, with fixes, under `problems` above
+== fillet handle.bottom.edges 2.5
+built in 2495 ms, 3 parts, 1 error, 1 warning; 1 of 8 checks FAILED, 2 not run
+  FAIL  min_wall(funnel) >= 1.4  (min_wall(funnel) is 0.002 mm, between `body.side(8)` and `body.side(11)` near (34, -48.9, 64.8))  [C0201]
+  skip  safety_factor(funnel, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (material reaches 22 mm behind the held face: it is held part way along, not at an end); and FEA did not run: FEA would need about 803,119 tetrahedra for `funnel` even with its curved faces faceted coarser and a coarse start, more than mesh and solve i
+  skip  safety_factor(strainer, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (`strainer.basket.side(-z)` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 421,010 tetrahedra for `strainer` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 20 s 
+error[E0598] funnel.body: `funnel` is not a valid solid after `body` (faces pass through each other): faces body.side(8) and body.side(11) pass through each other near (31.02, 51.17, 64.9) (by 0.76 mm)
+   = fix: the shape runs through itself there: make `body` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0530] `funnel` has a wall 0 mm thick between `body.side(8)` and `body.side(11)` near (34, -48.9, 64.8) (239 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+end: 1 error, 1 warning; 1 of 8 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0598] funnel.body; fix: the shape runs through itself there: make `body` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path mus…; all of them, with fixes, under `problems` above
+funnel: Canning funnel with handle and lift-out strainer, sits on the rim of a 70 mm (regular mouth) jar
+built in 2462 ms, 3 parts, 2 errors, 1 warning; 1 of 8 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+  FAIL  min_wall(funnel) >= 1.4  (min_wall(funnel) is 0.036 mm, between `body.side(8)` and `bowl.side(3)` near (45.8, -41.6, 67.3))  [C0201]
+error[E0598] funnel.bowl: `funnel` is not a valid solid after `bowl` (faces pass through each other): faces body.side(8) and bowl.side(3) pass through each other near (54.03, 24.32, 64.19) (by 2.11 mm)
+  --> design.weave:48:3
+   |  bowl = cut revolve(polygon([0, 0], [ri, 0], [ri, zs, r: 5], [rt, zt], [0, zt])) at {x: 0, y: 0, z: 0}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `bowl` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+error[E0904] funnel.soft: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (56.21, -19.40, 61.00), where body.side(7) and handle.side(1) meet
+  --> design.weave:50:17
+   |  soft = fillet handle.bottom.edges 2.5
+   |                ^^^^^^^^^^^^^^^^^^^
+   = fix: that corner is where `body` and `handle` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side(7) (cone), handle.side(1) (plane); at (56.207, -19.403, 61)
+warning[W0530] `funnel` has a wall 0.04 mm thick between `body.side(8)` and `bowl.side(3)` near (45.8, -41.6, 67.3) (114 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+Form (advisory) funnel: 97.2 cm³ solid, 4.6% of axis-aligned box, volume centroid 65% up, largest planar face 4102 mm². Approx. silhouette fill front/right/top 46/61/51%. Outline (the silhouette's shape): front fills 67% of its hull, 3.00 wide per tall, 3 notches (right 27% of the hull, 53% deep; left 4% of the hull, 16% deep; bottom-left 1% of the hull, 6% deep), 0 holes; right fills 84% of its hull, 2.00 wide per tall, 4 notches (left 6% of the hull, 25% deep; right 6% of the hull, 25% deep; bottom-left 2% of the hull, 10% deep; bottom-right 2% of the hull, 10% deep), 0 holes; top fills 75% of its hull, 1.50 wide per tall, 2 notches (bottom-right 7% of the hull, 34% deep; top-right 7% of the hull, 34% deep), 2 holes.
+Form (advisory) strainer: 28.3 cm³ solid, 6.0% of axis-aligned box, volume centroid 29% up, largest planar face 3118 mm². Approx. silhouette fill front/right/top 45/45/69%. Outline (the silhouette's shape): front fills 64% of its hull, 2.44 wide per tall, 2 notches (top-right 18% of the hull, 44% deep; top-left 18% of the hull, 44% deep), 0 holes; right fills 64% of its hull, 2.44 wide per tall, 2 notches (top-left 18% of the hull, 44% deep; top-right 18% of the hull, 44% deep), 0 holes; top fills 87% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (2 views, drawn on the CPU in 68 ms)
+wrote b.png (1 view, drawn on the CPU in 139 ms)
+wrote c.png (2 views, drawn on the CPU in 29 ms)

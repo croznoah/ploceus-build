@@ -1,0 +1,184 @@
+design differential "Hand-cranked car differential on a stand: hold one wheel and the other spins twice as fast"
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PLA }
+
+param axis_h  = 66 in 62..80        // height of the axle above the table
+param crank_r = 32 in 26..34        // crank throw
+param wheel_d = 54 in 44..70
+param play    = 0.25 in 0.15..0.4   // running clearance per side
+
+// Final drive (crank pinion and crown wheel), then the four gears inside the cage
+let m       = 2
+let crown_n = 40
+let pin_n   = 20
+let diff_n  = 14                    // side gears and planets alike: 45 degree cones print without support
+let crown_x = m * pin_n / 2         // crown wheel's large end, from the middle
+let pinion_y = m * crown_n / 2
+let dg      = m * diff_n / 2        // large ends of the inner gears, from the middle
+
+let cage_r  = 29
+let in_x    = 15.5                  // inside faces of the cage
+let out_x   = 24.5                  // outside faces of the cage
+let arm_y   = 18                    // inside faces of the cage's two arms
+let up_x    = 25                    // inner face of the side uprights
+let up_t    = 16
+let bush_d  = 18
+let shaft_d = 10
+let wheel_x = up_x + up_t + 1       // inner face of the wheels
+let front_y = 44                    // inner face of the front upright
+let front_t = 22
+let crank_y = front_y + front_t + 0.8
+
+part stand color "#3f6fb5" {
+  base    = rounded_box(108, 136, h: 7, r: 12) at {x: 0, y: -27}
+  sides   = add box(up_t, 48, h: axis_h - 7) at [{x: -up_x - up_t/2, y: 0, z: 7}, {x: up_x + up_t/2, y: 0, z: 7}]
+  front   = add polygon([-19, 7], [19, 7], [15, axis_h + 15, r: 10], [-15, axis_h + 15, r: 10], h: front_t) at {x: 0, y: -front_y, z: 0} along -y
+  roots   = fillet edges(base.top, sides) 4
+  roots2  = fillet edges(base.top, front) 4
+  saddles = cut cylinder(d: bush_d + 2*play, h: 120) at {x: -60, y: 0, z: axis_h} along +x
+  bore    = cut cylinder(d: 12 + 2*play, h: front_t + 2) at {x: 0, y: -front_y + 1, z: axis_h} along -y
+  taps    = cut hole(M3 tap, depth: 13) on sides.top at [{x: -up_x - up_t/2, y: -18.5}, {x: -up_x - up_t/2, y: 18.5}, {x: up_x + up_t/2, y: -18.5}, {x: up_x + up_t/2, y: 18.5}]
+  feet    = cut cylinder(d: 13, h: 1) on base.bottom at [{x: -42, y: -83}, {x: 42, y: -83}, {x: -42, y: 29}, {x: 42, y: 29}]
+  words   = cut text("HOLD ONE WHEEL", size: 7, h: 0.8) on base.top at {x: 0, y: -77}
+  words2  = cut text("THE OTHER GOES 2x", size: 5.5, h: 0.8) on base.top at {x: 0, y: -88}
+  rim     = chamfer base.top.edges 1
+}
+
+for i, s in [-1, 1] {
+  part strap[i] color "#3f6fb5" {
+    ears  = box(up_t, 48, h: 6) at {x: s * (up_x + up_t/2), y: 0, z: axis_h}
+    arch  = add cylinder(d: 28, h: up_t) at {x: s * (up_x + up_t/2) - up_t/2, y: 0, z: axis_h} along +x
+    below = cut box(up_t + 2, 60, h: 30) at {x: s * (up_x + up_t/2), y: 0, z: axis_h - 30}
+    seat  = cut cylinder(d: bush_d + 2*play, h: up_t + 2) at {x: s * (up_x + up_t/2) - up_t/2 - 1, y: 0, z: axis_h} along +x
+    screws = cut hole(M3 countersunk) on ears.top at [{y: -18.5}, {y: 18.5}] through
+  }
+}
+
+// Crown wheel and cage in one: gears drop in from +x, then the cover closes it
+part cage print: -x color "#e8a33a" {
+  crown  = bevel_gear(teeth: crown_n, module: m, mate: pin_n, face: 10) at {x: -crown_x, y: 0, z: axis_h} along +x
+  back   = add cylinder(d: 76, h: out_x - crown_x) at {x: -crown_x, y: 0, z: axis_h} along -x
+  drum   = add cylinder(d: 2*cage_r, h: in_x + 16) at {x: -16, y: 0, z: axis_h} along +x
+  window = cut box(2*arm_y, 80, h: 2*in_x) at {x: -in_x, y: 0, z: axis_h} along +x
+  recess = cut cylinder(d: 27, h: 3.8) at {x: -in_x, y: 0, z: axis_h} along -x
+  bore   = cut cylinder(d: bush_d + 0.3, h: 20) at {x: -30, y: 0, z: axis_h} along +x
+  slots  = cut box(x: in_x + 3.1, y: 8.3, z: 8.3) at [{x: (in_x - 3.1)/2, y: -22.15, z: axis_h - 4.15}, {x: (in_x - 3.1)/2, y: 22.15, z: axis_h - 4.15}]
+  taps   = cut hole(M3 tap, depth: 12) at [for a in [-1, 1], b in [-1, 1]: {x: in_x, y: a * 22.5, z: axis_h + b * 9}] along -x
+}
+part cover print: +x color "#e8a33a" {
+  disc    = cylinder(d: 2*cage_r, h: out_x - in_x) at {x: in_x, y: 0, z: axis_h} along +x
+  recess  = cut cylinder(d: 27, h: 3.8) at {x: in_x, y: 0, z: axis_h} along +x
+  bore    = cut cylinder(d: bush_d + 0.3, h: 20) at {x: 10, y: 0, z: axis_h} along +x
+  tongues = add box(x: in_x - 4.2, y: 7.6, z: 7.8) at [{x: (in_x + 4.2)/2, y: -22.1, z: axis_h - 3.9}, {x: (in_x + 4.2)/2, y: 22.1, z: axis_h - 3.9}]
+  screws  = cut hole(M3 countersunk) on disc.top at [for a in [-1, 1], b in [-1, 1]: {y: a * 22.5, z: axis_h + b * 9}] through
+}
+part cross_pin print: -x color "#8a8f98" {
+  rod  = cylinder(d: 8, h: 52) at {x: 0, y: -26, z: axis_h} along +y
+  flat = cut box(x: 4, y: 60, z: 10) at {x: -5, y: 0, z: axis_h - 5}
+}
+part planet[1] print: -y color "#d9483b" {
+  g    = bevel_gear(teeth: diff_n, module: m, mate: diff_n, face: 7, backlash: 0.3) at {x: 0, y: dg, z: axis_h} along -y
+  hub  = add cylinder(d: 17, h: arm_y - dg - 0.3) at {x: 0, y: dg, z: axis_h} along +y
+  bore = cut cylinder(d: 8.5, h: 40) at {x: 0, y: 0, z: axis_h} along +y
+}
+part planet[2] print: +y color "#d9483b" {
+  g    = bevel_gear(teeth: diff_n, module: m, mate: diff_n, face: 7, backlash: 0.3) at {x: 0, y: -dg, z: axis_h} along +y
+  hub  = add cylinder(d: 17, h: arm_y - dg - 0.3) at {x: 0, y: -dg, z: axis_h} along -y
+  bore = cut cylinder(d: 8.5, h: 40) at {x: 0, y: 0, z: axis_h} along -y
+}
+
+// Left and right: side gear with its shaft, bushing, wheel
+part axle_l print: +x color "#4caf6d" {
+  g      = bevel_gear(teeth: diff_n, module: m, mate: diff_n, face: 7) at {x: -dg, y: 0, z: axis_h} along +x
+  collar = add cylinder(d: 18, h: 3) at {x: -dg, y: 0, z: axis_h} along -x
+  shaft  = add cylinder(d: shaft_d, h: wheel_x - dg) at {x: -dg, y: 0, z: axis_h} along -x
+  drive  = add hex(af: 8, h: 9.4) on shaft.top
+  tap    = cut hole(M3 tap, depth: 13) on drive.top
+}
+part axle_r print: -x color "#4caf6d" {
+  g      = bevel_gear(teeth: diff_n, module: m, mate: diff_n, face: 7) at {x: dg, y: 0, z: axis_h} along -x
+  collar = add cylinder(d: 18, h: 3) at {x: dg, y: 0, z: axis_h} along +x
+  shaft  = add cylinder(d: shaft_d, h: wheel_x - dg) at {x: dg, y: 0, z: axis_h} along +x
+  drive  = add hex(af: 8, h: 9.4) on shaft.top
+  tap    = cut hole(M3 tap, depth: 13) on drive.top
+}
+part bush_l print: +x color "#c9ccd1" {
+  flange = cylinder(d: 26, h: 2) at {x: -17.2, y: 0, z: axis_h} along -x
+  tube   = add cylinder(d: bush_d, h: wheel_x - 0.6 - 19.2) on flange.top
+  bore   = cut hole(d: shaft_d + 2*play) on tube.top through
+}
+part bush_r print: -x color "#c9ccd1" {
+  flange = cylinder(d: 26, h: 2) at {x: 17.2, y: 0, z: axis_h} along +x
+  tube   = add cylinder(d: bush_d, h: wheel_x - 0.6 - 19.2) on flange.top
+  bore   = cut hole(d: shaft_d + 2*play) on tube.top through
+}
+part wheel_l print: -x color "#2f3338" {
+  disc   = cylinder(d: wheel_d, h: 12) at {x: -wheel_x, y: 0, z: axis_h} along -x
+  socket = cut hex(af: 8.3, h: 9.5) on disc.bottom
+  screw  = cut hole(M3 countersunk) on disc.top through
+  holes  = cut cylinder(d: 9, h: 12) on disc.top at [for k in 1..5: {y: 16 * sin(k * 60), z: axis_h + 16 * cos(k * 60)}] through
+  arrow  = cut polygon([-5.5, 11], [5.5, 11], [0, 22], h: 14) at {x: -wheel_x - 13, y: 0, z: axis_h} along +x
+  soft   = fillet disc.side.edges 2
+}
+part wheel_r print: +x color "#2f3338" {
+  disc   = cylinder(d: wheel_d, h: 12) at {x: wheel_x, y: 0, z: axis_h} along +x
+  socket = cut hex(af: 8.3, h: 9.5) on disc.bottom
+  screw  = cut hole(M3 countersunk) on disc.top through
+  holes  = cut cylinder(d: 9, h: 12) on disc.top at [for k in 1..5: {y: 16 * sin(k * 60), z: axis_h + 16 * cos(k * 60)}] through
+  arrow  = cut polygon([-5.5, 11], [5.5, 11], [0, 22], h: 14) at {x: wheel_x - 1, y: 0, z: axis_h} along +x
+  soft   = fillet disc.side.edges 2
+}
+
+// Crank side
+part pinion print: +y color "#d9483b" {
+  g      = bevel_gear(teeth: pin_n, module: m, mate: crown_n, face: 10, backlash: 0.3) at {x: 0, y: -pinion_y, z: axis_h} along +y
+  collar = add cylinder(d: 26, h: front_y - pinion_y - 0.4) at {x: 0, y: -pinion_y, z: axis_h} along -y
+  shaft  = add cylinder(d: 12, h: crank_y - pinion_y) at {x: 0, y: -pinion_y, z: axis_h} along -y
+  drive  = add hex(af: 10, h: 7.4) on shaft.top
+  tap    = cut hole(M3 tap, depth: 13) on drive.top
+}
+part crank print: +y color "#e8a33a" {
+  arm    = stroke([0, axis_h], [0, axis_h + crank_r], w: 22, h: 10, round: true) at {x: 0, y: -crank_y, z: 0} along -y
+  knob   = add cylinder(d: 16, h: 30) at {x: 0, y: -crank_y - 10, z: axis_h + crank_r} along -y
+  socket = cut hex(af: 10.3, h: 7.5) at {x: 0, y: -crank_y, z: axis_h} along -y
+  screw  = cut hole(M3 countersunk) at {x: 0, y: -crank_y - 10, z: axis_h} along +y through
+  tip    = fillet knob.top.edges 5
+  root   = fillet edges(arm.top, knob) 2
+}
+
+// Shown with the left wheel held still: the right one then turns twice per turn of the cage
+assembly {
+  pinion  hinge +y at {x: 0, z: axis_h} continuous "turn the crank"
+  crank   with pinion
+  cage    hinge +x at {y: 0, z: axis_h} gear pinion
+  cover   with cage
+  cross_pin with cage
+  bush_l  with cage
+  bush_r  with cage
+  planet[1] hinge +y at {x: 0, z: axis_h} on cage gear axle_l
+  planet[2] hinge +y at {x: 0, z: axis_h} on cage gear axle_l
+  axle_r  hinge +x at {y: 0, z: axis_h} gear planet[1]
+  wheel_r with axle_r
+}
+
+hardware M3x16 countersunk x2 at strap[1].screws "bearing straps"
+hardware M3x16 countersunk x2 at strap[2].screws "bearing straps"
+hardware M3x16 countersunk x4 at cover.screws "cage cover"
+hardware M3x12 countersunk x1 at wheel_l.screw "wheel"
+hardware M3x12 countersunk x1 at wheel_r.screw "wheel"
+hardware M3x12 countersunk x1 at crank.screw "crank"
+hardware "12 mm stick-on rubber foot" x4
+
+fixed crank.socket
+load 50 N on crank.knob.side
+fixed stand.base.bottom
+load 80 N on stand.sides.side(+x)
+check safety_factor(crank) >= 2
+check safety_factor(stand) >= 2
+check meshes(pinion.g, cage.crown)
+check meshes(planet[1].g, axle_l.g)
+check meshes(planet[1].g, axle_r.g)
+check meshes(planet[2].g, axle_l.g)
+check meshes(planet[2].g, axle_r.g)
+check single_solid(stand, cage, cover, axle_l, axle_r, pinion, crank, wheel_l, wheel_r)
+check min_wall(cage, cover, axle_l, bush_l, wheel_l, crank) >= 1.6
+check assembly_order()

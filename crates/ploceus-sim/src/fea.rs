@@ -369,6 +369,8 @@ pub struct FeaOptions {
     /// Refuse a first mesh above this many tetrahedra (what can be meshed and solved inside
     /// the budget), before spending any of it: the caller can then try a coarser surface.
     pub first_max_tets: Option<usize>,
+    /// The most an element may be across, in thicknesses of the wall it is in ([`TetMeshOptions::walls`]).
+    pub walls: f64,
     /// When a refined mesh runs out of time, answer with the first mesh (its result says so in
     /// [`FeaResult::first_mesh_only`]) instead of refusing. The first mesh is fixed by the
     /// geometry and the options, so that answer is the same on any machine: time decides only
@@ -413,6 +415,7 @@ impl Default for FeaOptions {
             max_tets: 400_000,
             work_tets: (2.0 * TETS_PER_S) as usize,
             first_max_tets: None,
+            walls: 1.0,
             first_mesh_on_timeout: false,
             surface: None,
         }
@@ -1349,7 +1352,8 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
     let SizeGrid { origin, cell, dims, vals } = size;
     key.nums(origin.iter().chain([cell]).chain(vals));
     dims.iter().for_each(|&n| key.word(n as u64));
-    let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap } = opts;
+    let TetMeshOptions { max_tets, max_rounds, deadline: _, strict_cap, walls } = opts;
+    key.word(walls.to_bits());
     [*max_tets, *max_rounds, *strict_cap as usize].iter().for_each(|&n| key.word(n as u64));
 
     let kept = || MESHES.lock().unwrap_or_else(|e| e.into_inner());
@@ -1444,7 +1448,7 @@ pub(crate) fn build_model(problem: &FeaProblem, size: &SizeGrid, mesh_deadline: 
             }
         }
     }
-    let lin = mesh_of(problem, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, ..Default::default() })?;
+    let lin = mesh_of(problem, size, &TetMeshOptions { max_tets, deadline: mesh_deadline, strict_cap, walls: problem.options.walls, ..Default::default() })?;
     let mut mesh = QuadMesh::from_linear(&lin);
     let curved = match &problem.options.surface {
         Some(sf) => curve_to_surface(&mut mesh, sf.0.as_ref()),

@@ -1,0 +1,102 @@
+[
+ {
+  "id": "f01-cable-grommet",
+  "kind": "basic",
+  "steps": [
+   "Desk grommet for a 60 mm hole in a 25 mm thick desk top, with a cap that has a slot for cables up to 12 mm thick."
+  ]
+ },
+ {
+  "id": "f02-door-stop",
+  "kind": "basic",
+  "steps": [
+   "A door stop wedge that doesn't slide, for a gap of about 12 mm under the door."
+  ]
+ },
+ {
+  "id": "f03-knob",
+  "kind": "basic",
+  "steps": [
+   "Replacement knob for my oven. The shaft is 6 mm with a flat, D shaped, 4.6 mm across the flat, sticks out 14 mm. I need a pointer on it and it should be easy to grip."
+  ]
+ },
+ {
+  "id": "f04-bird-feeder",
+  "kind": "medium",
+  "steps": [
+   "Window bird feeder held by two 40 mm suction cups with a 6 mm neck. Rain must not get in the seeds and I want to refill it without taking it down."
+  ]
+ },
+ {
+  "id": "f05-headset-hook",
+  "kind": "edit",
+  "steps": [
+   "A bag hook that hangs over the edge of a 30 mm thick table and holds a 6 kg backpack.",
+   "My table is actually 38 mm thick and has a rounded edge. Also make it fold so it fits in a pocket."
+  ]
+ },
+ {
+  "id": "f06-geneva",
+  "kind": "hard",
+  "steps": [
+   "A Geneva drive demo for my classroom: hand crank, 6 slots, the output wheel has the numbers 1 to 6 and a window shows one at a time."
+  ]
+ },
+ {
+  "id": "f07-drill-guide",
+  "kind": "medium",
+  "steps": [
+   "Drilling jig for cabinet handles, 128 mm hole spacing, 5 mm holes, must register against the edge and top of the drawer front, drawer fronts are 19 mm thick. I will clamp it. Use steel drill bushings 8 mm outside 12 long."
+  ]
+ },
+ {
+  "id": "f08-fox",
+  "kind": "freeform",
+  "steps": [
+   "A sleeping fox curled up, about 100 mm across, as a little statue. Smooth, cute."
+  ]
+ },
+ {
+  "id": "f09-usb-hub",
+  "kind": "electronics",
+  "steps": [
+   "Under-desk holder for a USB hub 110 x 42 x 24 mm, all ports on the front long side, power jack on the left end. It gets warm, about 5 W. I want to slide the hub out without tools."
+  ]
+ },
+ {
+  "id": "f10-mini-vise",
+  "kind": "hard",
+  "steps": [
+   "A small bench vise I can print: 60 mm wide jaws, opens to 50 mm, M8 threaded rod, clamps to a table up to 35 mm. It should really hold things for filing, say 300 N clamping force."
+  ]
+ },
+ {
+  "id": "f11-shampoo",
+  "kind": "snap",
+  "steps": [
+   "Holder for a 70 mm shampoo bottle on a 25 mm shower rail. Clips on the rail by hand, no screws, and must not slip down with a full 500 ml bottle."
+  ]
+ },
+ {
+  "id": "f12-desk-lamp",
+  "kind": "hard",
+  "steps": [
+   "Balanced arm desk lamp, two arm segments of about 200 mm, springs or counterweight, 120 g LED head with a 35 mm heatsink making 6 W. It must stay where I put it."
+  ]
+ },
+ {
+  "id": "f13-funnel",
+  "kind": "edit",
+  "steps": [
+   "Canning funnel for jars with a 70 mm mouth, sits on the rim.",
+   "Add a handle and a strainer insert that lifts out."
+  ]
+ },
+ {
+  "id": "f14-differential",
+  "kind": "very-hard",
+  "steps": [
+   "A working differential gear like in a car, on a stand with a crank, two output shafts with little wheels so kids can hold one and see the other spin twice as fast."
+  ]
+ }
+]

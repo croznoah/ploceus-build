@@ -1,0 +1,48 @@
+low 37 [(-25, -40, 127, 10.2), (-15, -26, 125, 9.8), (0, 0, 123, 9.6), (15, 26, 125, 9.8), (30, 45, 129, 10.4), (45, 53, 136, 11.4), (60, 50, 145, 12.5)]
+low 44 [(-25, -9, 122, 9.4), (-15, -8, 118, 9.0), (0, 0, 116, 8.7), (15, 8, 118, 9.0), (30, 7, 124, 9.7), (45, -7, 133, 10.9), (60, -30, 143, 12.2)]
+low 51 [(-25, 19, 116, 8.7), (-15, 7, 112, 8.1), (0, 0, 109, 7.8), (15, -7, 112, 8.1), (30, -27, 119, 9.0), (45, -64, 129, 10.4), (60, -109, 142, 12.0)]
+up 27 [(35, 46, 122, 9.4), (45, 52, 126, 10.0), (60, 60, 132, 10.8), (75, 65, 140, 11.8), (90, 70, 147, 12.7), (105, 76, 153, 13.5), (120, 82, 158, 14.2), (125, 84, 160, 14.4)]
+up 34 [(35, 9, 117, 8.8), (45, 4, 122, 9.5), (60, -6, 130, 10.6), (75, -14, 139, 11.7), (90, -17, 148, 12.9), (105, -12, 156, 13.9), (120, 2, 163, 14.8), (125, 8, 165, 15.0)]
+up 41 [(35, -24, 112, 8.2), (45, -43, 118, 9.0), (60, -71, 129, 10.3), (75, -94, 139, 11.7), (90, -105, 150, 13.1), (105, -100, 159, 14.3), (120, -80, 167, 15.4), (125, -70, 170, 15.7)]
+A
+problems: E0574 spring1b, W0722 lower1, W0720 lower1, W0570 spring1a, W0581 holder.clamp (each with its fix under `problems` at the end)
+  skip  bottom(led_head, pose: "lower1=max,upper1=max,holder=-50") >= 25  (`upper1` and `lower1` are on the same closed loop: with `lower1=75` the loop puts `upper1` at 0.96°, not 50°. Give one of them; it sets the rest)  [C0208]
+  skip  tip_angle(base, with: …, pose: "lower1=max,upper1=15,holder=-15") >= 8 deg  (`upper1` and `lower1` are on the same closed loop: with `lower1=75` the loop puts `upper1` at 0.96°, not 15°. Give one of them; it sets the rest)  [C0210]
+note[N0300] motion: `spring1a` hinge about +y through (0, 0, 154), 0..360°: see W0570
+note[N0311] mechanism: closed loop `lower1`, `elbow`, `upper1`, `spring2a`, `spring2b` (closed by the second line joining `spring2b` to `upper1`); driven by … [more: --detail N0311]
+note[N0590] accepted W0751 `mast` ("only the 5 mm stop peg: a touch of support under it"): `mast` lying on its -z side needs support under 36.1 mm²: … [more: --detail N0590]
+note[N0590] accepted W0751 `elbow` ("only the 5 mm stop peg: a touch of support under it"): `elbow` lying on its -z side needs support under 31.6 mm²: … [more: --detail N0590]
+note[N0590] accepted W0755 ("slicer elephant-foot compensation 0.2 mm"): 4 parts have a sharp bottom edge in a close fit, where the first layer flares out … [more: --detail N0590]
+error[E0574] how far does `spring1b` slide? add `range [from, to]` in mm
+warning[W0722] lower1: driving `lower1` leaves 1 motion(s) of the loop `lower1`, `elbow`, `upper1`, `spring2a`, `spring2b` free: something in it flops
+warning[W0720] lower1: over the cycle `lower1` runs into `arm_spacers` (it stands still) from `lower1` = -1.5° to 2.7°, up to 0.79 mm deep near (-38.5, -0.4, 268) (deepest at 1.3°)
+warning[W0570] spring1a: `spring1a` runs into `mast` from 175° (free up to there) to 250°, free again after (3694.51 mm³ at most): `spring1a.rod`, `spring1a.body` against `mast.rub`, `mast.pivot` within [x -19.54..-0.52, y -4.5..4.4, z 60.67..125]; `spring1a.rod`, `spring1a.eye` against `mast.rub`, `mast.bolt` within [x -21.74..-2.31, y -2.5..2.5, z 33.12..125]; free on both sides, but too big to be a snap: 4.97 mm the way it moves, where a catch is 2 mm at most
+end: 1 error, 4 warnings; 2 of 19 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0574] spring1b; fix: e.g. `range [0, 40]`; only a slide that a linkage or a `gear`, `cam` or `follows` moves needs none; all of them, with fixes, under `problems` above
+--pose lower1=75,upper1=15: `upper1` and `lower1` are on the same closed loop: with `lower1=75` the loop puts `upper1` at -5.32°, not 15°. Give one of them; it sets the rest
+warning[W0570] spring1a: `spring1a` runs into `mast` from 175° (free up to there) to 250°, free again after (3694.51 mm³ at most): `spring1a.rod`, `spring1a.body` against `mast.rub`, `mast.pivot` within [x -19.54..-0.52, y -4.5..4.4, z 60.67..125]; `spring1a.rod`, `spring1a.eye` against `mast.rub`, 
+warning[W0581] holder.clamp: the M3x16 socket screws are 2.5 mm too long: the hole in `led_head` ends 13.5 mm below the head
+B
+  pass  bottom(led_head, pose: "lower1=max,upper1=max,holder=-50") >= 25  (bottom is 80.3 mm (80.285 mm) posed lower1=75, upper1=50, holder=-50, link=75, elbow=-75, spring1a=95.97, spring1b=25.11, spring2a=0, spring2b=0 [tier: joints posed, closed loops solved])  [C0208]
+note[N0311] mechanism: closed loop `lower1`, `spring1a`, `spring1b` (closed by the second line joining `spring1b` to `lower1`); driven by `lower1` from -10° to … [more: --detail N0311]
+note[N0590] accepted W0751 `mast` ("only the 5 mm stop peg: a touch of support under it"): `mast` lying on its -z side needs support under 36.1 mm²: … [more: --detail N0590]
+note[N0590] accepted W0751 `elbow` ("only the 5 mm stop peg: a touch of support under it"): `elbow` lying on its -z side needs support under 31.6 mm²: … [more: --detail N0590]
+note[N0590] accepted W0755 ("slicer elephant-foot compensation 0.2 mm"): 4 parts have a sharp bottom edge in a close fit, where the first layer flares out … [more: --detail N0590]
+posed lower1=75, upper1=15; moved with it: link=75, elbow=-75, holder=0, spring1a=95.97, spring1b=25.11, spring2a=0, spring2b=0
+wrote p.png (1 view, drawn on the CPU in 130 ms)
+C
+problems: E0574 spring1b, E0574 spring2b, W0570 upper1, W0570 spring1a, W0570 spring2a, W0581 holder.clamp (each with its fix under `problems` at the end)
+  pass  bottom(led_head, pose: "lower1=max,upper1=max,holder=-50") >= 25  (bottom is 80.3 mm (80.285 mm) posed lower1=75, upper1=50, holder=-50, link=75, elbow=-75 [tier: joints posed, closed loops solved])  [C0208]
+note[N0300] motion: `upper1` hinge about +y through (-21.76, 0, 303.19), -40..50° on `elbow`: see W0570
+note[N0300] motion: `spring1a` hinge about +y through (0, 0, 154), 0..360°: see W0570
+note[N0300] motion: `spring2a` hinge about +y through (-25.76, 0, 337.19), 0..360° on `elbow`: see W0570
+note[N0590] accepted W0751 `mast` ("only the 5 mm stop peg: a touch of support under it"): `mast` lying on its -z side needs support under 36.1 mm²: … [more: --detail N0590]
+note[N0590] accepted W0751 `elbow` ("only the 5 mm stop peg: a touch of support under it"): `elbow` lying on its -z side needs support under 31.6 mm²: … [more: --detail N0590]
+note[N0590] accepted W0755 ("slicer elephant-foot compensation 0.2 mm"): 4 parts have a sharp bottom edge in a close fit, where the first layer flares out … [more: --detail N0590]
+error[E0574] how far does `spring1b` slide? add `range [from, to]` in mm
+error[E0574] how far does `spring2b` slide? add `range [from, to]` in mm
+warning[W0570] upper1: `upper1` runs into `spring2b` from -3.2° (free up to there) to -0.15°, free again after (5.04 mm³ at most): `upper1.pin`, `arm_spacer2.up` against `spring2b.eye` within [x 109.57..116.31, y -0.4..0.4, z 339.99..343.89]; free on both sides, but contact extends past the 15 mm snap window from the modelled pose; also runs into `spring2b` from 0.13° (free up to there) to 2.9°, free again after (5.04 mm³ at most): `upper1.pin`, `arm_spacer2.up` against `spring2b.eye` within [x 
+warning[W0570] spring1a: `spring1a` runs into `mast` from 175° (free up to there) to 250°, free again after (3694.51 mm³ at most): `spring1a.rod`, `spring1a.body` against `mast.rub`, `mast.pivot` within [x -19.54..-0.52, y -4.5..4.4, z 60.67..125]; `spring1a.rod`, `spring1a.eye` against `mast.rub`, `mast.bolt` within [x -21.74..-2.31, y -2.5..2.5, z 33.12..125]; free on both sides, but too big to be a snap: 4.97 mm the way it moves, where a catch is 2 mm at most
+warning[W0570] spring2a: `spring2a` runs into `elbow` from 57.19° (free up to there) to 160°, free again after (1947.87 mm³ at most): `spring2a.body`, `spring2a.rod` against `elbow.link_hole`, `elbow.lower_hole` within [x -86.77..-43.88, y -4.49..4.5, z 296.52..321.19]; `spring2a.rod`, `spring2a.body` against `elbow.link_hole`, `elbow.block` within [x -86.77..-54.73, y -2.5..2.5, z 297.9..321.19]; free on both sides, but too big to be a snap: 6.98 mm the way it moves, where a catch is 2 mm at mo
+end: 2 errors, 4 warnings; 2 of 19 checks FAILED; first error[E0574] spring1b; fix: e.g. `range [0, 40]`; only a slide that a linkage or a `gear`, `cam` or `follows` moves needs none; all of them, with fixes, under `problems` above
+posed lower1=75, upper1=15; moved with it: link=75, elbow=-75
+wrote p.png (1 view, drawn on the CPU in 156 ms)

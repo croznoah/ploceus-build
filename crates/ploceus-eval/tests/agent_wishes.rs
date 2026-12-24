@@ -566,3 +566,64 @@ fn a_hook_of_blended_tubes_gets_its_strength() {
     let m = built("part hook material PETG {\n  plate = box(x: 40, y: 8, z: 90) at {x: 0, y: 4, z: 0}\n  arm = add sweep(circle(d: 16), along: path([0, 4, 40], [0, -50, 40], [0, -50, 65], r: 14))\n  tip = add sphere(d: 16) at {x: 0, y: -50, z: 65}\n  soft = fillet edges(plate, arm) 5\n}\nfixed hook.plate.side(+y)\nload 60 N at {x: 0, y: -30, z: 48} toward -z\ncheck safety_factor(hook) >= 2\n");
     assert!(m.checks[0].pass.is_some(), "{:?}", m.checks[0]);
 }
+
+#[test]
+fn a_named_outline_is_given_its_height_and_grown_for_its_pocket() {
+    let key = "let key = polygon([0, 0], [30, 0], [30, 12], [0, 12])\n";
+    let m = built(&format!("{key}part a {{ body = key(h: 5) }}\npart b {{ body = key(grow: 0.5, h: 5) at {{x: 50, y: 0, z: 0}} }}\npart c {{ body = polygon([0, 0], [30, 0], [30, 12], [0, 12], h: 5) at {{x: 100, y: 0, z: 0}} }}\n"));
+    assert!((volume(&m, 0) - volume(&m, 2)).abs() < 1e-6);
+    assert!((volume(&m, 1) - 31.0 * 13.0 * 5.0).abs() < 1e-6, "{}", volume(&m, 1));
+    let m = evaluate(&format!("{key}part a {{ body = key(grow: -9, h: 5) }}\n"));
+    assert!(m.diags.iter().any(|d| d.code == "E0321" && d.message.contains("cannot grow")), "{:?}", m.diags);
+}
+
+#[test]
+fn ones_own_function_builds_what_its_shape_would() {
+    let m = built("let peg(d, h: 6) = cylinder(d: d, h: h)\npart a { body = peg(4) }\npart b { body = peg(4, h: 12) at {x: 20, y: 0, z: 0} }\n");
+    assert!((volume(&m, 0) * 2.0 - volume(&m, 1)).abs() < 1e-6 && volume(&m, 0) > 75.0);
+}
+
+#[test]
+fn text_takes_values_in_braces() {
+    let with = |words: &str| built(&format!("param gap = 0.3 in 0.1..1\nlet n = 4\npart a {{ body = box(80, 20, h: 5)\n  t = cut text(\"{words}\", size: 8, depth: 1) on body.top }}\n"));
+    assert!((volume(&with("{gap} mm {n * 2}"), 0) - volume(&with("0.3 mm 8"), 0)).abs() < 1e-9);
+    let m = evaluate("part a { body = box(80, 20, h: 5)\n  t = cut text(\"{gapp}\", size: 8, depth: 1) on body.top }\n");
+    assert!(m.diags.iter().any(|d| d.message.contains("{gapp}")), "{:?}", m.diags);
+}
+
+#[test]
+fn edges_takes_several_features_and_two_places_are_refused() {
+    let part = |sel: &str| built(&format!("part a {{ body = box(60, 30, h: 6)\n  p = cut cylinder(d: 8, depth: 3) on body.top at {{x: -15, y: 0}}\n  q = cut cylinder(d: 8, depth: 3) on body.top at {{x: 15, y: 0}}\n  c = chamfer {sel} 0.5 }}\n"));
+    let (a, b) = (part("edges(body.top, p, q)"), part("edges(body.top, [p, q])"));
+    assert_eq!(volume(&a, 0), volume(&b, 0));
+    assert!(volume(&a, 0) < volume(&part("edges(body.top, p)"), 0) - 1.0);
+    let m = evaluate("part a { body = box(9, 9, h: 3) at {x: 1} at {x: 5} }\n");
+    assert!(m.diags.iter().any(|d| d.code == "E0106"), "{:?}", m.diags);
+}
+
+#[test]
+fn a_geneva_wheel_follows_its_crank_in_steps() {
+    let geneva = |slot: f64| format!("let c = 40\nlet r = c * sin(45)\nlet at_pin(a) = -45 - atan2(r * sin(a), c - r * cos(a))\npart crank {{\n  disc = cylinder(d: 2 * r + 10, h: 4)\n  pin = add cylinder(d: 5, h: 8) at {{x: -r, y: 0, z: 4}}\n}}\npart wheel {{\n  disc = cylinder(d: 2 * r, h: 5) at {{x: c, y: 0, z: 5}}\n  for i in 0..3: slot[i] = cut stroke([5, 0], [30, 0], w: {slot}, h: 7, round: true) at {{x: c, y: 0, z: 4}} spin 45 + 90 * i\n}}\nassembly {{\n  crank hinge +z at {{x: 0, y: 0}} continuous\n  wheel hinge +z at {{x: c, y: 0}} follows crank steps [for k in -9..9: [180 + 5 * k, at_pin(5 * k)]]\n}}\n");
+    let m = built(&geneva(5.6));
+    assert!(!m.diags.iter().any(|d| d.code == "W0570" || d.code == "W0711"), "{:?}", m.diags);
+    let said: Vec<&str> = m.notes.iter().map(|n| n.text.as_str()).collect();
+    assert!(said.iter().any(|t| t.contains("-90° on for each turn") && t.contains("ranges -90° to 0°")), "{said:?}");
+    // It stands still until the pin is in, and the next turn goes on from there.
+    let w = m.joints.iter().find(|j| j.part == "wheel").unwrap();
+    for (crank, wheel) in [(0.0, 0.0), (100.0, 0.0), (180.0, -45.0), (300.0, -90.0), (540.0, -135.0), (-180.0, 45.0)] {
+        assert!((w.follower_value(crank) - w.follower_value(0.0) - wheel).abs() < 1e-6, "{crank}: {}", w.follower_value(crank));
+    }
+    // A slot narrower than the pin is met.
+    assert!(built(&geneva(4.6)).diags.iter().any(|d| d.code == "W0570"));
+    let m = evaluate(&geneva(5.6).replace("180 + 5 * k", "180 - 5 * k"));
+    assert!(m.diags.iter().any(|d| d.code == "E0575"), "{:?}", m.diags);
+}
+
+#[test]
+fn copies_turn_about_a_point() {
+    let at = |x: f64, axis: &str| built(&format!("part a {{ hub = cylinder(d: 20, h: 5) at {{x: {x}, y: 0, z: 0}}\n  arm = add box(20, 4, h: 5) at {{x: {}, y: 0, z: 0}} repeat 6 around {axis} }}\n", x + 15.0));
+    let (home, off) = (at(0.0, "z"), at(40.0, "{x: 40, y: 0}"));
+    assert!((volume(&home, 0) - volume(&off, 0)).abs() < 1e-6);
+    let c = ploceus_kernel::mass::mass_props(off.parts[0].body.as_ref().unwrap()).centroid;
+    assert!((c.x - 40.0).abs() < 1e-6 && c.y.abs() < 1e-6, "{c:?}");
+}

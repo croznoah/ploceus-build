@@ -34,6 +34,13 @@ fn r2(x: f64) -> f64 {
     if v == 0.0 { 0.0 } else { v }
 }
 
+/// A table written out over the whole turn (`steps`), its end said too: how far it is on after
+/// one turn, where the next goes on from. (A cam's own ends short of the turn, and comes back.)
+pub(crate) fn goes_on(t: &[(f64, f64)]) -> Option<f64> {
+    let (a, b) = (t.first()?, t.last()?);
+    (b.0 - a.0 >= 360.0 - 1e-9).then_some(b.1 - a.1)
+}
+
 /// A cam follower's travel at cam angle `deg` from its table (one turn, repeating).
 pub(crate) fn cam_at(t: &[(f64, f64)], deg: f64) -> f64 {
     if t.is_empty() {
@@ -41,6 +48,11 @@ pub(crate) fn cam_at(t: &[(f64, f64)], deg: f64) -> f64 {
     }
     let a = deg.rem_euclid(360.0);
     let n = t.len();
+    if let Some(net) = goes_on(t) {
+        let k = t.windows(2).position(|w| a <= w[1].0).unwrap_or(n - 2);
+        let ((a0, l0), (a1, l1)) = (t[k], t[k + 1]);
+        return (deg / 360.0).floor() * net + l0 + (l1 - l0) * (a - a0) / (a1 - a0);
+    }
     for k in 0..n {
         let (a0, l0) = t[k];
         let (a1, l1) = if k + 1 < n { t[k + 1] } else { (t[0].0 + 360.0, t[0].1) };
@@ -689,7 +701,7 @@ pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> 
         let (lt, ft) = (joints[li].turns(), j.turns());
         let name = format!("{} to {}", leader, j.part);
         let spec = match (&j.cam, j.coupling.as_ref().map(|c| c.0.as_str())) {
-            (Some(t), _) => JointSpec::cam(&name, d, f, CamProfile::Table(t.iter().map(|(a, l)| (a.to_radians(), *l)).collect())),
+            (Some(t), _) => JointSpec::cam(&name, d, f, CamProfile::Table(t.iter().map(|(a, l)| (a.to_radians(), if j.turns() { l.to_radians() } else { *l })).collect())),
             (None, Some("gear")) if lt && ft => JointSpec::gear(&name, d, f, *ratio),
             (None, Some("belt")) if lt && ft => JointSpec::belt(&name, d, f, *ratio),
             _ => {
@@ -733,7 +745,9 @@ pub(crate) fn mechanism(ev: &Ev, joints: &[Joint], spans: &[(String, Span)]) -> 
             }
         }
         for f in &driven {
-            if let Some(t) = &f.cam {
+            if let Some(net) = f.steps() {
+                parts.push(format!("`{}` follows `{}` in steps: {}{} on for each turn", f.part, f.follows.as_ref().map_or(j.part.as_str(), |x| &x.0), trim(r2(net)), f.unit()));
+            } else if let Some(t) = &f.cam {
                 let (mut lo, mut hi, mut alo, mut ahi) = (f64::INFINITY, f64::NEG_INFINITY, 0.0, 0.0);
                 for &(a, l) in t {
                     if l < lo {

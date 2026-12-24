@@ -934,7 +934,13 @@ fn triangulate_face(
 ) -> Vec<(u32, usize)> {
     let face = &b.faces[f.ix()];
     let s = b.surface_of(f).clone();
-    let (su, sv) = s.metric_scale();
+    let (mut su, sv) = s.metric_scale();
+    // A cone's is its radius at v = 0, which may lie far off the face, even at the tip: for the
+    // evenly sized triangles of an analysis, the largest on the face.
+    if let (Surface::Cone { radius, half_angle, .. }, Some(_)) = (&s, max_edge) {
+        let (lo, hi) = uv_bounds(polys);
+        su = [lo.y, hi.y].map(|v| (radius + v * half_angle.dtan()).abs()).into_iter().fold(1e-3, f64::max);
+    }
     // (spade refuses coordinates so tiny they are almost denormal: flush them.)
     let flush = |x: f64| if x.abs() < 1e-30 { 0.0 } else { x };
     // Where each boundary point sits along its edge's samples (few faces ask).

@@ -1,0 +1,100 @@
+design bag_hook "Folding table-edge hook for a 6 kg backpack"
+
+param table_t = 38 in 34..40      // table thickness
+param edge_r = 12 in 2..19        // rounding of the table edge; 19 is a full half-round on 38 mm
+param mouth = 28 in 26..28        // opening under the table for the strap
+let blade = 14.2        // width of the hook blade
+let cheek = 7.5           // each side of the upright
+let flange = 7.2          // each side of the arm
+let play = 0.4     // gap a side between folding parts
+
+let lip = 16.5                      // tip above the lower pin; 15 over the hook floor
+let h = 7.5                         // half thickness of the upright, round each pin
+let a = h + 0.3                   // pin to the faces the parts fold past
+let stop_a = h + 0.1              // pin to the stop faces
+let p1 = [9, 7.5]                                // upper pin (x, z)
+let p2 = [9, -table_t - mouth - lip]           // lower pin
+// The two steel pins set the widths: 5x40 for the arm, 5x28 for the upright
+let up_w = blade + 2*play + 2*cheek            // upright
+let arm_w = up_w + 2*play + 2*flange           // arm
+let bag_x = p1[1] - 35.5                       // middle of the hook floor, where the bag hangs
+
+mounted on wall
+
+// Table: edge at x = 0, top at z = 0
+part table reference {
+  slab = polygon([-160, -table_t], [0, -table_t, r: edge_r], [0, 0, r: edge_r], [-160, 0], h: 200) at {x: 0, y: 100, z: 0} along -y
+}
+
+// Upper part: a channel lying open side down on the table. Its back flap stops the upright.
+part arm material PETG print: flipped color "#2f6f8f" {
+  body    = polygon([-64, -p1[2]], [-8, -p1[2], r: 5], [-3, -15, r: 2], [16.3, -15, r: 1.5], [16.3, 4.8], [9.3, 12.3], [-58, 12.3], [-64, 5.8], h: arm_w) at {x: p1[1], y: arm_w/2, z: p1[2]} along -y
+  channel = cut polygon([-80, -30], [-80, a], [stop_a, a, r: stop_a - 0.05], [stop_a, -30], h: up_w + 2*play) at {x: p1[1], y: up_w/2 + play, z: p1[2]} along -y
+  inner   = fillet channel.opening.edges, channel.floor.edges 2
+  pin     = cut hole(5x40 dowel pin, depth: arm_w - 3) on body.top at {x: p1[1], z: p1[2]}
+}
+
+// Middle part: solid at the top, a fork below; the web behind the lower pin stops the hook,
+// the window above it lets the folded hook's tip through, to push it out again
+part upright material PETG print: -x color "#d9dde0" {
+  body  = polygon([-h, p1[2] - p2[2] + h - 6], [-h, -15], [16.3, -15, r: 3], [16.3, p1[2] - p2[2] - 25], [h, p1[2] - p2[2] - 15.7], [h, p1[2] - p2[2] + h, r: h - 0.05], [6 - h, p1[2] - p2[2] + h], h: up_w) at {x: p2[1], y: up_w/2, z: p2[2]} along -y
+  bevel = chamfer body.top.edges, body.bottom.edges 2.3
+  slot_ = cut polygon([-30, -30], [stop_a, -30], [stop_a, 30], [30, 30], [30, 59], [-30, 59], h: blade + 2*play) at {x: p2[1], y: blade/2 + play, z: p2[2]} along -y
+  top_pin = cut cylinder(d: 5.3, h: up_w + 2) at {x: p1[1], y: -up_w/2 - 1, z: p1[2]} along +y
+  pin   = cut hole(5x28 dowel pin, depth: up_w - 1.5) on body.top at {x: p2[1], z: p2[2]}
+}
+
+// Lower part: the hook, with a flat floor for the strap
+part hook material PETG print: -y color "#2f6f8f" {
+  body = polygon([h, -15, r: 1], [-6, -15, r: 4], [-17, -6.8, r: 8], [-56, -6.8, r: 6], [-56, lip, r: 3.4], [-49, lip, r: 3.4], [-49, 1.5, r: 5], [-22, 1.5, r: 8], [-15, h, r: 6], [h, h, r: h - 0.05], h: blade) at {x: p2[1], y: blade/2, z: p2[2]} along -y
+  pin  = cut cylinder(d: 5.3, h: blade + 2) at {x: p2[1], y: -blade/2 - 1, z: p2[2]} along +y
+  soft = chamfer outside 0.8
+}
+
+assembly {
+  upright hinge +y at {x: p1[1], z: p1[2]} on arm range [0, 90] "fold the upright into the arm"
+  hook    hinge +y at {x: p2[1], z: p2[2]} on upright range [0, 90] "fold the hook into the upright"
+}
+// Checked without the table: both joints move freely over the whole range
+accept W0570 upright "only meets the table: it is folded after it is taken off the table"
+accept W0570 hook "only meets the table: it is folded after it is taken off the table"
+hardware 5x40 dowel pin x1 at arm.pin
+hardware 5x28 dowel pin x1 at upright.pin
+
+// Bag weight W hangs 35.5 mm in from the pins; each stop, about 10 mm below its pin, pushes back
+// with W * 35.5 / 10, and the pin pulls the other way with as much
+let w = 58.84                      // 6 kg, in N
+let w3 = 180                       // bag dropped on or yanked: 3x
+let k = 35.5/10
+rests arm.body.side(-z) within x -60..-edge_r, z -1..1
+fixed upright.top_pin
+rests upright.body.side(+x) within z p1[2]-15..p1[2]
+fixed hook.pin
+rests hook.body.side(+x) within z p2[2]-15..p2[2]
+loadcase bag {
+  load w*k N on arm.channel.side(-x) within z p1[2]-15..p1[2]-5 toward +x
+  load w*k N on arm.pin toward -x
+  load w N on arm.pin toward -z
+  load w*k N on upright.slot_.side(-x) within z p2[2]-15..p2[2]-5 toward +x
+  load w*k N on upright.pin toward -x
+  load w N on upright.pin toward -z
+  load w N on hook.body.side(+z) within x bag_x-12..bag_x+12, z p2[2]+0.5..p2[2]+2.5
+}
+loadcase tug {
+  load w3*k N on arm.channel.side(-x) within z p1[2]-15..p1[2]-5 toward +x
+  load w3*k N on arm.pin toward -x
+  load w3 N on arm.pin toward -z
+  load w3*k N on upright.slot_.side(-x) within z p2[2]-15..p2[2]-5 toward +x
+  load w3*k N on upright.pin toward -x
+  load w3 N on upright.pin toward -z
+  load w3 N on hook.body.side(+z) within x bag_x-12..bag_x+12, z p2[2]+0.5..p2[2]+2.5
+}
+check safety_factor(arm, case: tug) >= 2
+check safety_factor(upright, case: tug) >= 2
+check safety_factor(hook, case: tug) >= 2
+check creep(arm, for: 1 year, case: bag) <= 1 mm
+check creep(upright, for: 1 year, case: bag) <= 1 mm
+check creep(hook, for: 1 year, case: bag) <= 1.5 mm
+check single_solid(arm)
+check single_solid(upright)
+check single_solid(hook)

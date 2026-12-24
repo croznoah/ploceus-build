@@ -1,0 +1,72 @@
+door_stop: Non-slip door wedge for a 12 mm gap, printed in TPU
+built in 371 ms, 2 parts, 1 error, 1 warning; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 wedge.body.side(+z), W0755 wedge (each with its fix under `problems` at the end)
+
+part door (reference): 40 x 160 x 80 mm (x 23.529..63.529, y -80..80, z 12..92), 512,000 mm³, 6 faces
+  leaf  box 40x160x80 at …      +512,000 mm³  [x 23.53..63.53, y -80..80, z 12..92]
+
+part wedge (TPU): 120 x 45 x 19.393 mm (x 0..120, y -22.5..22.5, z 0..19.393), 58,515.9 mm³, 66 faces, 1 hole or loop through
+  body    polygon 4 points h45 at … along -y     +61,790.1 mm³  [x 0..120, y -22.5..22.5, z 0..19.39]
+  tread   cylinder d2.4 h47 along +y x13          −1,323.2 mm³  [x 6.8..105.2, y -22.5..22.5, z 0..1.2]
+  ridges  cylinder d1.6 h47 along +y x15            −678.6 mm³  [x 11.74..97.33, y -22.5..22.5, z 3.98..16.79]
+  loop    cylinder d6 h47 at … along +y           −1,272.3 mm³  [x 106..112, y -22.5..22.5, z 7..13]
+
+checks
+  pass  single_solid(wedge)  [C0101]
+  pass  min_wall(wedge) >= 1.6  (min_wall(wedge) is 2.893 mm, between `body.side(3)` and `tread.side[1]` near (7.6, 7.5, 2.6))  [C0201]
+  pass  atan(rise) <= 10  [C0999]
+  skip  safety_factor(wedge) >= 2  (nothing loads `wedge`: add what pushes on it and what holds it, `load 20 N at wedge.<feature>.top toward -z` and `fixed wedge.<feature>.<face>`)  [C0303]
+note[N0303] drops: `door`, let go where it is modelled, does not stay: it moves 2.8 mm and comes to rest on `wedge.body` with its centre at (42.4, 0, 49.5), after touching `wedge.ridges`
+note[N0202] bill of materials: make wedge (70.8 g TPU, 58.5 cm³); not made here (reference) door
+note[N0110] gaps between parts: `door` touches `wedge` over x 63.3..63.5, y -22.4..22.4, z 12
+note[N0604] print: `wedge` lies on its -y side (`print: -y`): 120 x 19.4 x 45 mm, 1301.1 mm² on the bed; needs no support
+note[N0602] material: `wedge` TPU 70.8 g solid, about 25.7 g printed, 8.83 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed wedge.body.side(-z) on `wedge` (3,861 mm², 1 face, facing -z)
+
+problems
+error[E0641] `wedge.body.side(+z)`: `wedge.body` has no face `side(+z)`
+  --> design.weave:20:15
+   |  load 200 N on wedge.body.side(+z) within x 50..70
+   |                ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `wedge.body.side(3)` (not tried in time, so build it to check)? It is the one nearest to facing that way (`wedge.body.side(3)` faces +z tilted 8.1° toward -x)
+warning[W0755] wedge: the sharp bottom edge of `wedge` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `door` is 0.06 mm beside it at (63.1, -22.5, 11.9): the flare closes the gap there, so the fit binds (`body.top` faces -y)
+  --> design.weave:13:6
+   |  part wedge soft material TPU print: -y color "#d9572b" {
+   |       ^^^^^
+   = fix: chamfer the bottom edge: `foot = chamfer edges(body.top, body) 0.5` (tried: it builds) as the part's last line
+end: 1 error, 1 warning; 3 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] wedge.body.side(+z); fix: did you mean `wedge.body.side(3)` (not tried in time, so build it to check)? It is the one nearest to facing that way (`wedge.body.side(3)` faces +z tilted 8.1°…; all of them, with fixes, under `problems` above
+door_stop: Non-slip door wedge for a 12 mm gap, printed in TPU
+built in 370 ms, 2 parts, 1 error, 1 warning; 3 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0641] `wedge.body.side(+z)`: `wedge.body` has no face `side(+z)`
+  --> design.weave:20:15
+   |  load 200 N on wedge.body.side(+z) within x 50..70
+   |                ^^^^^^^^^^^^^^^^^^^
+   = fix: did you mean `wedge.body.side(3)` (not tried in time, so build it to check)? It is the one nearest to facing that way (`wedge.body.side(3)` faces +z tilted 8.1° toward -x)
+warning[W0755] wedge: the sharp bottom edge of `wedge` on the bed (`body.top`) flares out about 0.2 mm in the first layer (elephant foot), and `door` is 0.06 mm beside it at (63.1, -22.5, 11.9): the flare closes the gap there, so the fit binds (`body.top` faces -y)
+wrote a.png (2 views, drawn on the CPU in 141 ms)
+wrote b.png (1 view, drawn on the CPU in 160 ms)
+CHECKS & REQUIREMENTS
+  check single_solid(box, lid)
+  check stress(bracket) <= bracket.material.yield / 2   // needs `load`/`fixed` lines; the rest: `ploceus docs sims`
+  check min_wall(box, lid) >= 1.6                 // each part measured; the thinnest named
+  check fits_bed(box, lid, bed: size(220, 220, 250))
+  check gap(motor.shaft, bracket) >= 1.0          // supports part.feature selectors
+  check width(box.cavity) >= 40                   // also depth(), height(), top(), bottom(), volume()
+  check tip_angle(stand, with: phone) >= 10 deg
+  check visible(phone.body.side(-y)) >= 90
+  check plugs_in(phone.usb)
+  check moves(hook, load: 2 kg at hook.tip) <= 1 mm
+  check lands(die, in: tray, against: [tower, tray])
+  check mass(box) <= 80 g                         // in its material
+  check printable(box)                            // prints without support (`ploceus docs printing`)
+  check material(PETG).softening - 10 K >= 60 degC
+  check assembles(pcb, box)                       // a way in: slides, drops, turns
+  check assembly_order()                          // parts and screws in order, driver access
+  check stackup(pcb, lid) >= 1.5                  // gap less tolerances (stackup_rss: statistical)
+  require wall >= 1.6 @user
+  accept W0752 platform.track "slot was asked for"   // keep a warning that cannot clear without breaking a requirement: an accepted note, not counted

@@ -1,0 +1,32 @@
+design oven_knob "Oven knob for a 6 mm D shaft, bar grip with pointer"
+
+param shaft_d    = 6 in 4..10 "shaft diameter"
+param shaft_flat = 4.6 in 3..9 "flat to the far side of the round"
+param shaft_l    = 14 in 8..25 "shaft sticking out of the panel"
+param fit        = 0.1 in 0..0.3 "play per side in the bore: less = tighter"
+param panel_gap  = 1 in 0.5..4 "air between knob and panel"
+param flat_angle = 0 in 0..359 "turns the pointer round relative to the flat"
+param skirt_d    = 44 in 36..60
+param skirt_h    = 9 in 6..14
+param grip_w     = 13 in 10..18 "thickness of the grip bar"
+param total_h    = 27 in 22..36
+
+let z0 = panel_gap
+
+part oven reference fixed {
+  panel = box(120, 120, h: 3) at {x: 0, y: 0, z: -3}
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: 0}
+  flat  = cut box(20, 20, h: shaft_l) at {x: 0, y: shaft_flat - shaft_d/2 + 10, z: 0}
+}
+
+// The pointer is toward +y (12 o'clock), and so is the shaft's flat at flat_angle 0.
+part knob material ABS color "#2b2d30" {
+  skirt = cone(skirt_d, skirt_d - 4, h: skirt_h) at {x: 0, y: 0, z: z0}
+  grip  = add loft(rect(grip_w + 4, skirt_d - 5, r: 6), rect(grip_w, skirt_d - 8, r: 6), h: total_h - skirt_h) on skirt.top
+  bore  = cut hole(d: shaft_d + 2*fit, flat: shaft_flat + 2*fit, depth: shaft_l - z0) on skirt.bottom
+  lead  = chamfer edges(bore, skirt.bottom) 0.6
+  blend = fillet edges(grip, skirt.top) 1.5
+  soft  = fillet grip.top.edges 2.5
+  rim   = fillet skirt.top.edges 1.2
+  line  = cut box(2.4, skirt_d/2 - 5, h: 1.2) on grip.top at {x: 0, y: skirt_d/4}
+}

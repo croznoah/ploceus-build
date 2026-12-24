@@ -1,0 +1,47 @@
+design oven_knob "Oven knob for a 6 mm D shaft, bar grip with pointer"
+
+param shaft_d    = 6 in 4..10 "shaft diameter"
+param shaft_flat = 4.6 in 3..9 "flat to the far side of the round"
+param shaft_l    = 14 in 8..25 "shaft sticking out of the panel"
+param fit        = 0.1 in 0..0.3 "play per side in the bore: less = tighter"
+param panel_gap  = 1 in 0.5..4 "air between knob and panel"
+param flat_angle = 0 in 0..359 "where the flat sits, anticlockwise from the pointer, seen from the front"
+param skirt_d    = 44 in 42..60
+param skirt_h    = 9 in 6..14
+param grip_w     = 13 in 10..18 "thickness of the grip bar at its top"
+param total_h    = 27 in 22..36
+
+let z0 = panel_gap
+
+let nose = skirt_d/2 - 5      // the pointed end of the bar
+let tail = skirt_d/2 - 6
+
+part oven reference fixed {
+  panel = box(120, 120, h: 3) at {x: 0, y: 0, z: -3}
+  shaft = add cylinder(d: shaft_d, h: shaft_l) at {x: 0, y: 0, z: 0}
+  flat  = cut box(20, 20, h: shaft_l) at {x: -(shaft_flat - shaft_d/2 + 10) * sin(flat_angle), y: (shaft_flat - shaft_d/2 + 10) * cos(flat_angle), z: 0} spin flat_angle
+}
+
+// The pointer is toward +y (12 o'clock), and so is the shaft's flat at flat_angle 0.
+part knob material ABS color "#4a5058" {
+  skirt = cone(skirt_d, skirt_d - 4, h: skirt_h) at {x: 0, y: 0, z: z0}
+  grip  = add polygon([-grip_w/2, -tail, r: 5], [grip_w/2, -tail, r: 5], [grip_w/2, 4, r: 12], [3, nose, r: 2.5], [-3, nose, r: 2.5], [-grip_w/2, 4, r: 12], h: total_h - skirt_h) on skirt.top at {x: 0, y: 0}
+  bore  = cut hole(d: shaft_d + 2*fit, flat: shaft_flat + 2*fit, depth: shaft_l - z0) on skirt.bottom spin 180 - flat_angle
+  lead  = chamfer edges(bore, skirt.bottom) 0.6
+  blend = fillet edges(grip, skirt.top) 1.5
+  soft  = fillet grip.top.edges 2
+  rim   = fillet skirt.top.edges 1.2
+  line  = cut box(2, 20, h: 1.2) on grip.top at {x: 0, y: nose - 9} 
+  mark  = cut box(2, 12, h: total_h) at {x: 0, y: nose + 5.2, z: z0 + skirt_h - 1.5}   // carries the line down the nose and the skirt
+}
+
+// A hard twist: two fingers' push, about 1.5 N*m, held by the shaft's flat alone.
+fixed knob.bore.flat
+load 60 N on knob.grip.side(+x) within y -16..-4 toward -x
+load 60 N at {x: -6.5, y: 4, z: 20} on knob toward +x
+ambient 80 degC
+check single_solid(knob)
+check min_wall(knob) >= 1.6
+check safety_factor(knob) >= 2
+check keeps_shape(knob)
+check gap(knob.skirt.bottom, oven.panel.top) >= 0.5

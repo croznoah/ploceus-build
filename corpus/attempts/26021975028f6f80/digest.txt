@@ -1,0 +1,47 @@
+fox: Sleeping fox, curled up with its chin on its tail
+built in 33110 ms, 1 part, 4 errors, 1 warning; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0904 fox.hip, E0904 fox.neck, E0904 fox.muzzle, E0598 fox.foot, W0599 fox.belly (each with its fix under `problems` at the end)
+
+part fox (PLA): 98.2 x 100.266 x 60.223 mm (x -48.2..50, y -47.832..52.435, z -0.013..60.21), 225,850 mm³, 45 faces, 1 hole or loop through
+  hip        blend                                             not built yet (see problems)
+  neck       blend                                             not built yet (see problems)
+  muzzle     blend                                             not built yet (see problems)
+  (17 more features built; --detail fox lists them)
+
+checks
+  pass  single_solid(fox)  [C0101]
+note[N0112] outline: `fox` front fills 84% of its hull, 1.61 wide per tall, 3 notches (top-right 7% of the hull, 32% deep; top 5% of the hull, 21% deep; left … [more: --detail N0112]
+note[N0610] print: `fox` (6307.1 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `fox` lies on its -z side as modelled: 98.2 x 100.3 x 60.4 mm, 0 mm² on the bed; needs support under 20 faces (6307.1 mm²): `foot.opening` a … [more: --detail N0604]
+note[N0602] material: `fox` PLA 280.1 g solid, about 66.2 g printed, 22.18 m of filament (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm … [more: --detail N0602]
+
+problems
+error[E0904] fox.hip: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (14.78, 3.08, 29.17), where body.side and belly.side meet
+  --> design.weave:8:18
+   |  hip    = blend body to haunch 5
+   |                 ^^^^^^^^^^^^^^
+   = fix: that corner is where `body` and `belly` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (spline), belly.side (sphere); at (14.776, 3.075, 29.166)
+error[E0904] fox.neck: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-26.53, -10.00, 28.99), where body.side and body.top meet
+  --> design.weave:12:18
+   |  neck   = blend body to head 4
+   |                 ^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly, then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): body.side (spline), body.top (plane); at (-26.527, -10, 28.992)
+error[E0904] fox.muzzle: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-15.52, -33.39, 20.96), where tail.side and head.side meet
+  --> design.weave:14:18
+   |  muzzle = blend head to snout 6
+   |                 ^^^^^^^^^^^^^
+   = fix: that corner is where `tail` and `head` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): tail.side (spline), head.side (spline); at (-15.517, -33.39, 20.963)
+error[E0598] fox.foot: `fox` is not a valid solid after `foot` (faces pass through each other): faces tail.side and foot.opening pass through each other near (-23.26, -25.36, 0) (by 0.05 mm)
+  --> design.weave:24:3
+   |  foot   = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `foot` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+warning[W0599] the design is a figure (`fox.belly`, `fox.tail`, `fox.snout`, `fox.muzzle`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:6:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy 
+summarised: the full digest is 8401 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 1 warning; 1 check pass; first error[E0904] fox.hip; fix: that corner is where `body` and `belly` meet, not a point of either outline, so no radius on a point rounds it: fillet only the edges that stop short of it (`ed…; all of them, with fixes, under `problems` above

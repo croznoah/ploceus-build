@@ -238,8 +238,8 @@ fn work_tets(eff: Effort) -> usize {
 enum Failed {
     Msg(String),
     /// The first mesh's estimated tetrahedra, the most that solve in the budget, and the
-    /// faces whose small facets need the small elements.
-    TooBig(usize, usize, Vec<String>),
+    /// faces whose small facets need the small elements; and whether it is thin all over instead.
+    TooBig(usize, usize, (Vec<String>, bool)),
 }
 
 /// Solve part `pm` under `case`, or say why it cannot be solved.
@@ -283,7 +283,7 @@ pub fn field(model: &crate::Model, part: &str, case: &str, fine: bool) -> Result
 #[allow(clippy::too_many_arguments)]
 fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, t0: std::time::Instant, mut field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, String> {
     let _doing = ploceus_kernel::times::doing(|| format!("strength of `{}` in load case {}", pm.name, case.name));
-    match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0, field.as_deref_mut()) {
+    match run_with(pm, body, case, mat, probes, eff, eff.fine, 1.0, 1.0, 1.0, field.as_deref_mut()) {
         Ok(o) => Ok(o),
         Err(Failed::Msg(m)) => Err(m),
         // Fine FEA on a part whose small rounds are faceted finely (a 0.8 mm fillet in 0.16 mm
@@ -295,13 +295,16 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
             // until it fits (estimating is quick), and let the refinement add elements where
             // the stress needs them. Such a mesh takes longer to recover its many small facets
             // than its count says, so it must fit in 60% of what a plain one may have.
+            // Elements here may be twice as wide as the wall they are in is thick: a large thin
+            // shell needs very many of one thickness, and bends as well in flatter ones (within
+            // about a sixth of a fine mesh's peak on a feeder's body and a shower holder).
             let mut start = 1.0;
             let mut est = n;
-            let mut faces = Vec::new();
+            let (mut faces, mut thin) = (Vec::new(), false);
             for _ in 0..4 {
                 start = (start * 0.5 * cap as f64 / est as f64).max(1.0 / 8.0);
                 let left = Effort { budget: eff.budget.saturating_sub(t0.elapsed()), ..eff };
-                match run_with(pm, body, case, mat, probes, left, false, start, 0.6, field.as_deref_mut()) {
+                match run_with(pm, body, case, mat, probes, left, false, start, 2.0, 0.6, field.as_deref_mut()) {
                     Ok(mut o) => {
                         o.notes.push(format!(
                             "fine FEA meshed the inside rounds and holes as coarsely as the build does (two elements to a quarter turn, curved onto the exact faces) and started from a coarser mesh: as asked, its first mesh would need about {} tetrahedra, more than mesh and solve in its {} s",
@@ -316,7 +319,7 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
                         // places the mesh's points, seconds): no use going on
                         let stuck = n2 as f64 > 0.9 * est as f64;
                         est = n2;
-                        faces = f;
+                        (faces, thin) = f;
                         if stuck {
                             break;
                         }
@@ -328,6 +331,7 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
             }
             let why = match faces.len() {
                 0 => String::new(),
+                _ if thin => ": its walls are thin for its size".into(),
                 _ => format!(
                     ": the small facets of {} need elements about as small all along them",
                     faces.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(" and ")
@@ -346,7 +350,7 @@ fn run_fine_or_coarser(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat:
 
 /// The faces whose facets are narrowest, finer than `h` / 4 (they set the element size
 /// around them), as `part.feature.role`, most such facets first; at most two.
-fn fine_faces(pm: &crate::PartModel, body: &Body, mesh: &ploceus_kernel::Mesh, h: f64) -> Vec<String> {
+fn fine_faces(pm: &crate::PartModel, body: &Body, mesh: &ploceus_kernel::Mesh, h: f64) -> (Vec<String>, bool) {
     // only curved faces (a flat face's long thin triangles are not what costs)
     let mut normal: HashMap<usize, (Vec3, bool)> = HashMap::new();
     for (t, f) in mesh.triangles.iter().zip(&mesh.tri_face) {
@@ -369,6 +373,8 @@ fn fine_faces(pm: &crate::PartModel, body: &Body, mesh: &ploceus_kernel::Mesh, h
             *count.entry(f.ix()).or_default() += 1;
         }
     }
+    // (A few small facets on a part that is thin all over are not what costs.)
+    let thin = 3 * count.values().sum::<usize>() < mesh.triangles.len();
     let mut v: Vec<(usize, usize)> = count.into_iter().collect();
     v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let mut out: Vec<String> = Vec::new();
@@ -383,7 +389,7 @@ fn fine_faces(pm: &crate::PartModel, body: &Body, mesh: &ploceus_kernel::Mesh, h
             break;
         }
     }
-    out
+    (out, thin)
 }
 
 /// The face of `body` nearest `p` on its tessellation, as `part.feature.role`.
@@ -518,7 +524,7 @@ fn stands(pm: &crate::PartModel, case: &LoadCase) -> Result<bool, Failed> {
     Ok(true)
 }
 
-fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, cap_frac: f64, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
+fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, probes: &[Vec3], eff: Effort, fine_facets: bool, start: f64, walls: f64, cap_frac: f64, field: Option<&mut Option<ploceus_sim::fea::FeaResult>>) -> Result<FeaOut, Failed> {
     // Curved faces in near-equilateral triangles (fine: inside rounds and holes four to a
     // quarter turn), no longer than the first mesh's elements: a small round then sets small
     // elements only near it, not in strips all along it. The elements are curved onto the
@@ -526,19 +532,32 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
     // takes inside rounds at two to a quarter turn, and convex rounds (outward only, no
     // stress raisers) take one.
     let initial_tets = ((if eff.fine { 15_000.0 } else { 2_500.0 }) * start) as usize;
-    let h0 = ploceus_sim::fea::auto_size(ploceus_kernel::mass::mass_props(body).volume.abs(), initial_tets);
+    let volume = ploceus_kernel::mass::mass_props(body).volume.abs();
+    let h0 = ploceus_sim::fea::auto_size(volume, initial_tets);
     let mut mesh = ploceus_kernel::tessellate_for_analysis(
         body,
         &if eff.fine && fine_facets { MeshParams { chord_tol: 0.02, max_angle: 0.4 } } else { MeshParams { chord_tol: 0.2, max_angle: 0.8 } },
         &MeshParams { chord_tol: 0.35, max_angle: 1.6 },
         h0,
     );
+    // (Coarse facets leave out a little of a round part. More than that is no mesh of this part.)
+    if (mesh.volume() - volume).abs() > 0.1 * volume {
+        mesh = ploceus_kernel::tessellate(body, &MeshParams { chord_tol: 0.1, max_angle: 0.4 });
+    }
     // The ends of the stretches held or pushed on (`within`) become edges of the mesh.
     let patches = case.supports.iter().filter(|s| s.part == pm.name).map(|s| &s.faces).chain(case.loads.iter().filter(|l| l.part == pm.name).filter_map(|l| l.faces.as_ref()));
     for f in patches {
         crate::loads::cut_mesh(&mut mesh, &f.within);
     }
     ploceus_kernel::tidy(&mut mesh, (0.02 * h0).clamp(0.01, 0.1), 1e-3);
+    if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
+        let mut n: HashMap<usize, usize> = HashMap::new();
+        mesh.tri_face.iter().for_each(|f| *n.entry(f.ix()).or_default() += 1);
+        let mut n: Vec<_> = n.into_iter().collect();
+        n.sort_by_key(|x| (std::cmp::Reverse(x.1), x.0));
+        let most: Vec<String> = n.iter().take(8).map(|&(f, k)| format!("{}.{} {k}", body.faces[f].tag.feature, body.faces[f].tag.role)).collect();
+        eprintln!("  faces of `{}` at h0 {h0:.2} (start {start:.2}): {} triangles, {}", pm.name, mesh.triangles.len(), most.join(", "));
+    }
     let vertices: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
     let triangles = mesh.triangles.clone();
     // The triangles of a patch: those of its faces, in its stretch.
@@ -651,11 +670,16 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
         max_tets: if eff.fine { FeaOptions::default().max_tets } else { BUILD_MAX_TETS },
         work_tets: work_tets(eff),
         first_max_tets: eff.fine.then(|| (cap_frac * share * super::FINE_BUDGET.as_secs_f64() * FINE_TETS_PER_S).max(BUILD_MAX_TETS as f64) as usize),
+        walls,
         // A refinement out of time answers with the first mesh, labelled (not cached).
         first_mesh_on_timeout: super::first_mesh_answers(),
         ..FeaOptions::default()
     };
     h.bytes(format!("{} {} {} {} {}", options.initial_tets, options.max_refinements, eff.fine, eff.buckling, options.work_tets).as_bytes());
+    if walls != 1.0 {
+        h.bytes(b"walls");
+        h.f(walls);
+    }
     if fine_facets != eff.fine {
         h.bytes(b"coarse facets");
     }

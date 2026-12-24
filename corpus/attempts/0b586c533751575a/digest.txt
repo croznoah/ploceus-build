@@ -1,0 +1,47 @@
+Extension spring 0.8x9x60.6
+  size:      wire 0.8, outside 9, free l 60.6, travel 128 mm, start 1.5 N, force 19 N, rate 0.13 N/mm
+  source:    https://prokcssmedia.blob.core.windows.net/sys-master-images/h08/hf1/9197766049822/2_Ingold_AG_Federn_ab_Lager_Ressorts_en_stock.pdf
+  note:      Named wire x outside x free length over the loops. It starts to open at start_n; travel is as far as it may be pulled, at force_n.
+  buy it:    hardware 0.8x9x60.6 extension spring x1 at part.hole
+  model it:  part it reference { body = std.extension_spring("0.8x9x60.6") }
+  sizes:     0.5x2.5x7.9, 0.5x2.5x10.9, 0.5x2.5x15.4, 0.5x3.5x9.5, 0.5x3.5x12.5, 0.5x3.5x17, 0.5x3.5x24.5, 0.5x3.5x290, 0.5x5.5x15.7, 0.5x5.5x20.2, 0.5x5.5x27.7, 0.5x5.5x37.7, 0.55x2.8x8.8, 0.55x2.8x12.1, 0.55x2.8x17, 0.55x3.5x9.9, 0.55x3.5x13.2, 0.55x3.5x18.1, 0.55x3.5x26.4, 0.55x6x17.2, 0.55x6x22.1, 0.55x6x30.4, 0.63x3x9.7, 0.63x3x13.5, 0.63x3x19.2, 0.63x4.5x12.1, 0.63x4.5x15.9, 0.63x4.5x21.6, 0.63x4.5x31, 0.63x7x19.9, … (226 in all: --all)
+t: t
+built in 2 ms, 3 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0582 s.body (each with its fix under `problems` at the end)
+
+part s (reference): nothing built
+  body  std.extension_spring  FAILED (see problems)
+
+part q (PC): 10 x 10 x 10 mm (x 35..45, y -5..5, z 0..10), 1,000 mm³, 6 faces
+  b  box 10x10x10 at …        +1,000 mm³  [x 35..45, y -5..5, z 0..10]
+
+part q2 (ASA): 10 x 10 x 10 mm (x 55..65, y -5..5, z 0..10), 1,000 mm³, 6 faces
+  b  box 10x10x10 at …        +1,000 mm³  [x 55..65, y -5..5, z 0..10]
+note[N0102] stands on the table (z 0) on: `q.b` within x 35..45, y -5..5; `q2.b` within x 55..65, y -5..5
+note[N0202] bill of materials: make q (1.2 g Polycarbonate, 1 cm³), q2 (1.1 g ASA, 1 cm³)
+note[N0604] print: `q` lies on its -z side as modelled: 10 x 10 x 10 mm, 100 mm² on the bed; needs no support
+note[N0604] print: `q2` lies on its -z side as modelled: 10 x 10 x 10 mm, 100 mm² on the bed; needs no support
+note[N0602] material: `q` Polycarbonate 1.2 g solid, about 0.7 g printed, 0.25 m of filament; `q2` ASA 1.1 g solid, about 0.6 g printed, 0.25 m of filament; in all Polycarbonate 0.7 g, 0.25 m, ASA 0.6 g, 0.25 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+problems
+error[E0582] s.body: `std.extension_spring` has no setting `l`
+  --> t.weave:3:45
+   |  body = std.extension_spring("0.8x9x60.6", l: 120) at {x: 0, y: 0, z: 0}
+   |                                            ^
+   = fix: `std.extension_spring` takes no settings
+end: 1 error, 0 warnings; first error[E0582] s.body; fix: `std.extension_spring` takes no settings; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 30 ms)
+ploceus_mcp.py
+skills
+system.md
+system_cli.md
+system_freehand.md
+Socket head cap screw M8
+  size:      diameter 8, pitch 1.25, head d 13, head h 8, drive 6, drive depth 4, length 12 mm
+  source:    ISO 4762:2004 Table 1, https://cdn.standards.iteh.ai/samples/34460/06335046afaf46fb8e84d91a3eda001d/ISO-4762-2004.pdf
+  buy it:    hardware M8x12 socket head screw x1 at part.hole
+  model it:  part it reference { body = std.socket_head_screw("M8") }
+Nylon insert lock nut M4
+  size:      diameter 4, pitch 0.7, flats 7, height 5, hex h 2.9 mm
+  source:    Westfield Fasteners product specification DIN 985, Table 1, https://www.westfieldfasteners.co.uk/Standards/Nut-HexNy-M.pdf

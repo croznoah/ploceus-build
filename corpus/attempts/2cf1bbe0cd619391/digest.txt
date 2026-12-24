@@ -1,0 +1,71 @@
+funnel: Canning funnel with handle and lift-out strainer, sits on the rim of a 70 mm (regular mouth) jar
+built in 2556 ms, 3 parts, 1 error, 0 warnings; 6 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 funnel.soft (each with its fix under `problems` at the end)
+
+part jar (reference): 70 x 70 x 60 mm (x -35..35, y -35..35, z -38..22), 36,907.4 mm³, 8 faces, 1 hole or loop through
+  (2 features built; --detail jar lists them)
+
+part funnel (PETG): 211.75 x 141.75 x 71 mm (x -70.875..140.875, y -70.875..70.875, z 0..71), 97,948.5 mm³, 40 faces, 2 holes or loops through
+  body    revolve polygon 12 points                          +76,713.5 mm³  [x -70.88..70.88, y -70.88..70.88, z 0..71]
+  seat    tube d86/56 at …                                      +3,257 mm³  [x -43..43, y -43..43, z 22..24]
+  vents   box x16.5 y4 z1.5 at … repeat … x4, turned about z          −347.6 mm³  [x -43..43, y -43..43, z 22..23.5]
+  handle  polygon 11 points (7 smooth) h10 at …              +22,249.2 mm³  [x 51..140.88, y -20..20, z 61..71]
+  bowl    revolve polygon 4 points at …                         −3,421 mm³  [x 53.01..65, y -19.8..19.8, z 61..71]
+  hang    cylinder d8 h12 at …                                  −502.7 mm³  [x 123.88..131.88, y -4..4, z 61..71]
+  soft    fillet                                            FAILED (see problems)
+
+part strainer (PETG): 104.761 x 104.761 x 43 mm (x -52.38..52.38, y -52.38..52.38, z 38..81), 28,294.2 mm³, 176 faces, 162 holes or loops through
+  (8 features built; --detail strainer lists them)
+
+checks
+  pass  single_solid(funnel)  [C0101]
+  pass  min_wall(funnel) >= 1.4  (min_wall(funnel) is 1.523 mm, between `body.side(2)` and `body.side(12)` near (-5.7, -26.4, 0.4))  [C0201]
+  skip  safety_factor(funnel, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (material reaches 22 mm behind the held face: it is held part way along, not at an end); and FEA did not run: FEA would need about 252,371 tetrahedra for `funnel` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 20 s fine budget: the small facets of `funnel.body.side(7)` and `funnel.body.side(11)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 28.1 (the section through (59.2, 0, 65.8) (10.3 x 77.8 mm, 353 mm²) carries all the load past it to the
+  pass  fits_bed(funnel, bed: size(220, 220, 250))  [C0102]
+  pass  single_solid(strainer)  [C0101]
+  pass  min_wall(strainer) >= 1.4  (min_wall(strainer) is 1.805 mm, between `mesh4.bore[9]` and `mesh5.bore[11]` near (-10.8, -18.7, 38.8))  [C0201]
+  skip  safety_factor(strainer, fine: true) >= 2  (it is not a clean beam, plate or pressure vessel (`strainer.basket.side(-z)` faces several ways: a beam needs a flat end); and FEA did not run: FEA would need about 421,010 tetrahedra for `strainer` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 20 s fine budget: the small facets of `strainer.basket.side(4)` and `strainer.basket.side(2)` need elements about as small all along them; a larger radius there (wider facets), or a chamfer, meshes far coarser; hand formulas only say it is at most 250 (the section through (0, 0, 80.8) (17.8 x 17.9 mm, 250 mm²) carries all the load past it to the support
+  pass  fits_bed(strainer, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `strainer` slide along +z, 0..60 mm: moves freely, hits nothing; nothing stops it at 60 mm: it slides on past it, so it stays at an end … [more: --detail N0300]
+note[N0110] gaps between parts: `jar` touches `funnel` in 4 places: [x -32.9..-2, y -32.9..-2, z 22], [x -32.9..-2, y 2..32.9, z 22], [x 2..32.9, y -32.9..-2, … [more: --detail N0110]
+note[N0604] print: `funnel` lies on its +z side (`print: +z`): 211.7 x 141.7 x 71 mm, 4157.8 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0604] print: `strainer` lies on its -z side as modelled: 104.8 x 104.8 x 43 mm, 3127.6 mm² on the bed; needs no support; the load path from … [more: --detail N0604]
+note[N0600] structural: `funnel` case main: not a clean beam, plate or pressure vessel (material reaches 22 mm behind the held face: it is held part way along, … [more: --detail N0600]
+note[N0600] structural: `strainer` case main: not a clean beam, plate or pressure vessel (`strainer.basket.side(-z)` faces several ways: a beam needs a flat … [more: --detail N0600]
+note[N0600] structural: `funnel` case lift: not a clean beam, plate or pressure vessel (material reaches 22 mm behind the held face: it is held part way along, … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports; the loads add up to 80 N toward -z
+    force 50 N over funnel.body.top (4,157.5 mm², 1 face) toward -z on `funnel`
+    force 30 N over strainer.basket.top (201.1 mm², 1 face) toward -z on `strainer`
+    fixed funnel.seat.bottom on `funnel` (3,025.3 mm², 1 face, facing -z)
+    fixed strainer.basket.side(-z) on `strainer` (10,117 mm², 4 faces, facing -z)
+  case lift: 1 load, 2 supports; the loads add up to 20 N toward +z
+    force 20 N over funnel.handle.bottom (646.3 mm², 1 face) toward +z on `funnel`
+    fixed funnel.seat.bottom on `funnel` (3,025.3 mm², 1 face, facing -z)
+    fixed strainer.basket.side(-z) on `strainer` (10,117 mm², 4 faces, facing -z)
+
+problems
+error[E0520] funnel.soft: a fillet of 2.5 mm does not fit on the edge between handle.side(1) and handle.bottom: handle.side(1) is only 2 mm wide there
+  --> design.weave:49:3
+   |  soft = fillet handle.bottom.edges 2.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 2 mm
+   = kernel: fillet, blend-size (face-too-narrow): handle.side(1) (plane), handle.bottom (plane), edge 96 (line); size 2.5; width 1.9967; largest 1.9967
+summarised: the full digest is 10040 characters, over the budget of 8000; shortened: feature tables, long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 6 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0520] funnel.soft; fix: the largest fillet that fits there is just under 2 mm; all of them, with fixes, under `problems` above
+funnel: Canning funnel with handle and lift-out strainer, sits on the rim of a 70 mm (regular mouth) jar
+built in 2649 ms, 3 parts, 1 error, 0 warnings; 6 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0520] funnel.soft: a fillet of 2.5 mm does not fit on the edge between handle.side(1) and handle.bottom: handle.side(1) is only 2 mm wide there
+  --> design.weave:49:3
+   |  soft = fillet handle.bottom.edges 2.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 2 mm
+   = kernel: fillet, blend-size (face-too-narrow): handle.side(1) (plane), handle.bottom (plane), edge 96 (line); size 2.5; width 1.9967; largest 1.9967
+Form (advisory) funnel: 97.9 cm³ solid, 4.6% of axis-aligned box, volume centroid 65% up, largest planar face 4157 mm². Approx. silhouette fill front/right/top 46/61/51%. Outline (the silhouette's shape): front fills 68% of its hull, 3.00 wide per tall, 3 notches (right 27% of the hull, 53% deep; left 4% of the hull, 16% deep; bottom-left 1% of the hull, 6% deep), 0 holes; right fills 84% of its hull, 2.00 wide per tall, 4 notches (left 6% of the hull, 25% deep; right 6% of the hull, 25% deep; bottom-left 2% of the hull, 10% deep; bottom-right 2% of the hull, 10% deep), 0 holes; top fills 76% of its hull, 1.50 wide per tall, 2 notches (top-right 6% of the hull, 36% deep; bottom-right 6% of the hull, 34% deep), 2 holes.
+Form (advisory) strainer: 28.3 cm³ solid, 6.0% of axis-aligned box, volume centroid 29% up, largest planar face 3118 mm². Approx. silhouette fill front/right/top 45/45/69%. Outline (the silhouette's shape): front fills 64% of its hull, 2.44 wide per tall, 2 notches (top-right 18% of the hull, 44% deep; top-left 18% of the hull, 44% deep), 0 holes; right fills 64% of its hull, 2.44 wide per tall, 2 notches (top-left 18% of the hull, 44% deep; top-right 18% of the hull, 44% deep), 0 holes; top fills 87% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (2 views, drawn on the CPU in 72 ms)
+wrote b.png (1 view, drawn on the CPU in 132 ms)
+wrote c.png (2 views, drawn on the CPU in 49 ms)

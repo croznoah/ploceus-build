@@ -69,7 +69,8 @@ pub enum Follower {
 
 #[derive(Clone, Debug)]
 pub enum CamProfile {
-    /// (cam angle rad, lift mm), repeating every turn; linear between points.
+    /// (cam angle rad, lift mm or the follower's angle rad), repeating every turn; linear between
+    /// points. One written out over the whole turn goes on from its end in the next.
     Table(Vec<(f64, f64)>),
     /// The cam's outline in its own plane (mm, about its axis, at cam angle 0), the follower
     /// kind, and the direction of the follower's line in that plane (rad).
@@ -86,6 +87,12 @@ impl CamProfile {
                 }
                 let th = theta.rem_euclid(TAU);
                 let n = t.len();
+                // Written out over the whole turn: the next turn goes on from where this ends.
+                if t[n - 1].0 - t[0].0 >= TAU - 1e-9 {
+                    let k = t.windows(2).position(|w| th <= w[1].0).unwrap_or(n - 2);
+                    let ((a0, l0), (a1, l1)) = (t[k], t[k + 1]);
+                    return (theta / TAU).floor() * (t[n - 1].1 - t[0].1) + l0 + (l1 - l0) * (th - a0) / (a1 - a0);
+                }
                 for k in 0..n {
                     let (a0, l0) = t[k];
                     let (mut a1, l1) = t[(k + 1) % n];
@@ -625,7 +632,11 @@ impl<'a> Solver<'a> {
                     }
                     JointKind::Cam { cam, follower, profile } => {
                         let lift = profile.lift(val(*cam)) - profile.lift(0.0);
-                        out.push(self.slide(poses, *follower) - lift);
+                        // (A wheel moved on in steps turns: its table is in radians.)
+                        out.push(match self.m.joints[*follower].kind {
+                            JointKind::Revolute { .. } => (val(*follower) - lift) * self.unit(*follower),
+                            _ => self.slide(poses, *follower) - lift,
+                        });
                         tags.push(Tag::Couple(j));
                     }
                     _ => {}

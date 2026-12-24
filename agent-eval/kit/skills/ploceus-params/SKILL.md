@@ -14,6 +14,7 @@ param angle  = 30deg
 let outer = size(width + 2*wall, 40)       // derived value; cannot be changed directly
 let holes = corners(width - 8, 32)
 let odd   = i % 2                          // remainder (inside a `for i in …`)
+let peg(d, h: 6) = cylinder(d: d, h: h)    // a function of your own: `pin = add peg(4) at …`, `peg(4, h: 9)`
 
 part box material PETG { ... features ... }
 part lid { ... }
@@ -149,6 +150,8 @@ check safety_factor(body, case: pressed) >= 2
 
 - `param name = value in lo..hi`: the build fails if the value is outside the range, which is in the value's unit (`param tilt = 80 deg in 60..90`). Mark a value a user is expected to set with `@user` after it.
 - A `let` written in a part belongs to that part, and one in a `for` round parts to that pass (`for i in 1..3 { let w = [46, 22, 36][i] … }`): two parts can each have their own `a`. One written at the top level counts everywhere. Lists count from 1.
+- A function saves writing the same shape or formula again: `let name(a, b: 5) = …` with a shape, an outline, a number or a point; `b: 5` is what `b` is when left out. It may use params and other functions, and counts in the file it is written in. In its text `"{a}"` is the value given.
+- An outline with a name is given its height where it is used: `let key = polygon(…)`, then `body = key(h: 5)` in one part and `nest = cut key(grow: 0.3, depth: 5) on lid.top` in the other: `grow:` moves every side out (minus: in), so the pocket has the same gap all round.
 - Give every dimension a user might ask to change its own `param`, and derive the rest from it with `let`, so one edit updates everything.
 - Names are lower_snake_case. A feature cannot have the same name as a param.
 

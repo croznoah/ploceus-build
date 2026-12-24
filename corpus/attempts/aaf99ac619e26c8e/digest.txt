@@ -1,0 +1,122 @@
+ploceus: fine FEA of `stand` in case main took 6.4 s (106,176 tetrahedra)
+differential: Hand-cranked car differential on a stand: hold one wheel and the other spins twice as fast
+built in 13695 ms, 16 parts, 1 error, 10 warnings; 2 of 10 checks FAILED, 2 not run
+problems: E0642, W0753 stand, W0753 strap1, W0530 cage, W0751 cage, W0755 cage and 5 more (each with its fix under `problems` at the end)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+checks
+  skip  safety_factor(crank) >= 2  (nothing loads `crank`: add what pushes on it and what holds it, `load 20 N at crank.<feature>.top toward -z` and `fixed crank.<feature>.<face>`)  [C0303]
+  pass  safety_factor(stand) >= 2  (safety_factor(stand) is 31.7 (against PLA yield 30 MPa in the peak's direction; peak 0.949 MPa at (-41.1, -24.1, 10.2)) in case main [FEA: 106,176 quadratic tets, 6325 ms; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse … [more: --detail all]
+  FAIL  meshes(pinion.g, cage.crown)  (`pinion.g` does not mesh with `cage.crown`: they run into each other beside their teeth, about 1.9 mm³ however `pinion.g` is turned: `pinion.g` against `cage.back`; make that smaller or move it back, clear of the other's teeth; apexes meet, shaft angle 90 deg, ratio 40:20)  [C0150]
+  pass  meshes(planet1.g, axle_l.g)  (`planet1.g` meshes with `axle_l.g`: apexes meet, shaft angle 90 deg, ratio 14:14)  [C0150]
+  pass  meshes(planet1.g, axle_r.g)  (`planet1.g` meshes with `axle_r.g`: apexes meet, shaft angle 90 deg, ratio 14:14)  [C0150]
+  pass  meshes(planet2.g, axle_l.g)  (`planet2.g` meshes with `axle_l.g`: apexes meet, shaft angle 90 deg, ratio 14:14)  [C0150]
+  pass  meshes(planet2.g, axle_r.g)  (`planet2.g` meshes with `axle_r.g`: apexes meet, shaft angle 90 deg, ratio 14:14)  [C0150]
+  pass  single_solid(stand, cage, cover, axle_l, axle_r, pinion, crank, wheel_l, wheel_r)  [C0101]
+  FAIL  min_wall(cage, cover, axle_l, bush_l, wheel_l, crank) >= 1.6  (min_wall(cage, cover, axle_l, bush_l, wheel_l, crank) is 0.5 mm in `cage` (thinnest of 6 parts; `cover` 3.07 mm, `axle_l` 2.18 mm, `bush_l` 2 mm, `wheel_l` 2.5 mm, `crank` 2.5 mm), between `drum.bottom` and `window.opening` near (-15.8, 14.6, 90.3))  [C0201]
+  skip  assembly_order()  (`stand`, `cage`, `cover`, `cross_pin`, `planet1`, `planet2`, `axle_l`, `axle_r`, `bush_l`, `bush_r`, `pinion` cannot be put together in any order found, by themselves or some of them first as one piece (1297 ms): `cover` is held by the M3 screws through `cover.screws`, and `stand` blocks the driver 0.5 mm above them; `cage` is held by the M3 screws through `cover.screws`, and `stand` blocks the driver 0.5 mm above them; `planet2` finds no way out past the rest within its share of the budget; `planet1` finds no way out past the rest within its share of the budget; `cross_pin` finds no way out past the rest; `bush_r` finds no way out past the rest within its share of the budget; `bush_l` finds no way out past the rest within its share of the budget; `axle_l` finds no way out past the rest within its share of the budget (the time budget ran out: try `budget: 8 s`). Open a way in for one of them, or change which part holds which)  [C0111]
+note[N0311] mechanism: driven by `pinion` from 0° to 360°, round and round; `cage` meshes with it at -0.5 times its motion (the other way round); `planet1` … [more: --detail N0311]
+note[N0300] motion: `pinion` hinge about +y through (0, 0, 66), 0..360° (with `cage` following at -0.5x, `planet1` following `cage` at -1x, `planet2` following … [more: --detail N0300]
+note[N0200] screws: M3 through `cover.screws`: `stand` sits over 4 of 4 (16.45 mm out), so drive them before it goes on
+note[N0102] stands on the table (z 0) on: `stand.base` within x -54..54, y -95..41; `stand.feet` (4 copies) within x -48.5..48.5, y -89.5..35.5
+note[N0201] hardware: 2x M3x16 countersunk at `strap1.screws`: 16 mm long from the face (head sunk in); thread 10 mm into `stand` (the same for `strap2`)
+note[N0201] hardware: 4x M3x16 countersunk at `cover.screws`: 16 mm long from the face (head sunk in); thread 7 mm into `cage`
+note[N0201] hardware: 1x M3x12 countersunk at `wheel_l.screw`: 12 mm long from the face (head sunk in); thread 9.4 mm into `axle_l`
+note[N0201] hardware: 1x M3x12 countersunk at `wheel_r.screw`: 12 mm long from the face (head sunk in); thread 9.4 mm into `axle_r`
+note[N0201] hardware: 1x M3x12 countersunk at `crank.screw`: 12 mm long from the face (head sunk in); thread 9.4 mm into `pinion`
+note[N0201] hardware: 4x 12 mm stick-on rubber foot (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make stand (297.5 g PLA, 240 cm³), strap1 (5.8 g PLA, 4.6 cm³), strap2 (5.8 g PLA, 4.6 cm³), cage (65.3 g PLA, 52.6 cm³), cover … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `stand`: 12 (8 along z within [x -41..41, y -24..24, z 11..66]; 4 slanted [x 15.5..18.8, y -44, z … [more: --detail N0111]
+note[N0110] gaps between parts: `stand` touches `strap1` in 2 places: [x -41..-25, y -24..-9.3, z 66], [x -41..-25, y 9.3..24, z 66]; `stand` touches `strap2` … [more: --detail N0110]
+note[N0650] gears: `cage.crown` bevel gear 40 teeth, module 2, pressure 20 deg: pitch d 80, tip d 84, root d 75, base d 75.18, pitch cone 63.4 deg, face 10, apex 20 mm up its axis (both gears' apexes must meet)
+note[N0650] gears: `planet1.g` bevel gear 14 teeth, module 2, pressure 20 deg: pitch d 28, tip d 32, root d 23, base d 26.31, pitch cone 45 deg, face 7, apex 14 mm up its axis (both gears' apexes must meet)
+note[N0650] gears: `planet2.g` bevel gear 14 teeth, module 2, pressure 20 deg: pitch d 28, tip d 32, root d 23, base d 26.31, pitch cone 45 deg, face 7, apex 14 mm up its axis (both gears' apexes must meet)
+note[N0650] gears: `axle_l.g` bevel gear 14 teeth, module 2, pressure 20 deg: pitch d 28, tip d 32, root d 23, base d 26.31, pitch cone 45 deg, face 7, apex 14 mm up its axis (both gears' apexes must meet)
+note[N0650] gears: `axle_r.g` bevel gear 14 teeth, module 2, pressure 20 deg: pitch d 28, tip d 32, root d 23, base d 26.31, pitch cone 45 deg, face 7, apex 14 mm up its axis (both gears' apexes must meet)
+note[N0650] gears: `pinion.g` bevel gear 20 teeth, module 2, pressure 20 deg: pitch d 40, tip d 44, root d 35, base d 37.59, pitch cone 26.6 deg, face 10, apex 40 mm up its axis (both gears' apexes must meet)
+note[N0604] print: `stand` lies on its -z side as modelled: 108 x 136 x 81 mm, 14036.3 mm² on the bed; needs support under 1 face (224 mm²): `bore.side` a … [more: --detail N0604]
+note[N0604] print: `strap1` lies on its -z side as modelled: 16 x 48 x 14 mm, 454.1 mm² on the bed; needs support under 1 face (232.1 mm²): `seat.side` a d18.5 … [more: --detail N0604]
+note[N0604] print: `strap2` lies on its -z side as modelled: 16 x 48 x 14 mm, 454.1 mm² on the bed; needs support under 1 face (232.1 mm²): `seat.side` a d18.5 … [more: --detail N0604]
+note[N0604] print: `cage` lies on its -x side (`print: -x`): 84 x 84 x 40 mm, 4267.5 mm² on the bed; needs support under 1 face (499.2 mm²): `crown.bottom` a … [more: --detail N0604]
+note[N0604] print: `cover` lies on its +x side (`print: +x`): 58 x 57.9 x 20.3 mm, 2252.1 mm² on the bed; needs no support
+note[N0604] print: `cross_pin` lies on its -x side (`print: -x`): 52 x 8 x 7 mm, 275.2 mm² on the bed; needs no support
+note[N0604] print: `planet1` lies on its -y side (`print: -y`): 33.7 x 34.3 x 8.6 mm, 190.4 mm² on the bed; needs support under 1 face (106 mm²): `g.tip` … [more: --detail N0604]
+note[N0604] print: `planet2` lies on its +y side (`print: +y`): 33.7 x 34.3 x 8.6 mm, 190.4 mm² on the bed; needs support under 1 face (106 mm²): `g.tip` … [more: --detail N0604]
+note[N0604] print: `axle_l` lies on its +x side (`print: +x`): 34.3 x 33.7 x 42.3 mm, 257.5 mm² on the bed; needs support under 1 face (139.1 mm²): `g.tip` … [more: --detail N0604]
+note[N0604] print: `axle_r` lies on its -x side (`print: -x`): 34.3 x 33.7 x 42.3 mm, 257.5 mm² on the bed; needs support under 1 face (139.1 mm²): `g.tip` … [more: --detail N0604]
+note[N0604] print: `bush_l` lies on its +x side (`print: +x`): 26 x 26 x 24.2 mm, 442.7 mm² on the bed; needs no support
+note[N0604] print: `bush_r` lies on its -x side (`print: -x`): 26 x 26 x 24.2 mm, 442.7 mm² on the bed; needs no support
+note[N0604] print: `wheel_l` lies on its -x side (`print: -x`): 54 x 54 x 12 mm, 1553.3 mm² on the bed; needs no support
+note[N0604] print: `wheel_r` lies on its +x side (`print: +x`): 54 x 54 x 12 mm, 1553.3 mm² on the bed; needs no support
+note[N0604] print: `pinion` lies on its +y side (`print: +y`): 44.2 x 44.2 x 43.1 mm, 723.1 mm² on the bed; needs no support
+note[N0604] print: `crank` lies on its +y side (`print: +y`): 22 x 54 x 40 mm, 990.3 mm² on the bed; needs no support; bridges `socket.floor` 10.3 mm (within the 20 mm it spans)
+note[N0602] material: `stand` PLA 297.5 g solid, about 94.9 g printed, 31.81 m of filament; `strap1` PLA 5.8 g solid, about 3.3 g printed, 1.09 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `stand`, `cage`, `cover`, `cross_pin`, `wheel_l`, … [more: --detail N0603]
+note[N0600] structural: `stand` case main: not a clean beam, plate or pressure vessel (6.58 mm out from where it is held it is in 7 separate pieces (two arms … [more: --detail N0600]
+note[N0702] water: `stand` holds 0.73 ml in 28 basin(s), 0.73 ml left after draining: basin 1 on `stand.words2.floor`: 0.02 ml, 0.8 mm deep, lowest at (-38, … [more: --detail N0702]
+note[N0703] balance: `pinion` with `crank` (36.708 g) turns about the y axis through (0, 0, 66): centre of mass (0, -61.8, 78.2) at 12.2 mm from the axis, … [more: --detail N0703]
+note[N0703] balance: `cage` with `cover`, `cross_pin`, `bush_l`, `bush_r`, `planet1`, `planet2` (110.667 g) runs true: its centre of mass is on its axis, inertia 62351 g·mm² about it
+note[N0703] balance: `planet1` (2.934 g) runs true: its centre of mass is on its axis, inertia 228 g·mm² about it
+note[N0703] balance: `planet2` (2.934 g) runs true: its centre of mass is on its axis, inertia 228 g·mm² about it
+note[N0703] balance: `axle_r` with `wheel_r` (33.902 g) turns about the x axis through (0, 0, 66): centre of mass (43, 0, 66.1) at 0.1 mm from the axis, … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PLA; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 80 N toward -x
+    force 80 N over stand.sides.side(+x) (5,011.2 mm², 1 face) toward -x on `stand`
+    fixed crank.socket on `crank` (350.4 mm², 7 faces, facing +y)
+    fixed stand.base.bottom on `stand` (14,033.5 mm², 1 face, facing -z)
+
+problems
+error[E0642] which way does it push?
+  --> design.weave:175:14
+   |  load 50 N on crank.knob.side
+   |               ^^^^^^^^^^^^^^^
+   = fix: add `toward -z` (or another direction) after where it acts
+warning[W0753] stand: `stand` lying on its -z side has round holes lying level that are too big to bridge: `bore.side` a d12.5 hole lying level: its top arc sags past 10 mm, 224 mm² at [x -5.1..4.6, y -66..-44, z 69.7..72.2]
+  --> design.weave:31:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0753] strap1: `strap1` lying on its -z side has round holes lying level that are too big to bridge: `seat.side` a d18.5 hole lying level: its top arc sags past 10 mm, 232.1 mm² at [x -41..-25, y -6.5..6.5, z 72.5..75.3]
+  --> design.weave:47:8
+   = fix: print it on its -x side, `part strap1 print: -x {` (not tried in time, so build it to check) (0 mm² of support there), or turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0530] `cage` has a wall 0.5 mm thick between `drum.bottom` and `window.opening` near (-15.8, 14.6, 90.3) (1 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:57:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0751] cage: `cage` lying on its -x side needs support under 499.2 mm²: `crown.bottom` a flat underside sticking out 4 mm over nothing (held at one end only, so it is no bridge), 499.2 mm² at [x -20, y -42..42, z 24..108] (`crown.bottom` faces -x)
+  --> design.weave:57:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0755] 7 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `cage` (0.1 mm from `bush_l`), `cover` (0.1 mm from `bush_r`), `planet1` (0.11 mm from `axle_r`), `planet2` (0.11 mm from `axle_r`), `axle_l` (0.12 mm from `planet1`), `axle_r` (0.12 mm from `planet1`), `pinion` (0.12 mm from `cage`)
+  --> design.weave:57:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(back.top, bore) 0.4` in `cage`; `foot = chamfer edges(disc.top, bore) 0.4` in `cover`; widen the gap to 0.3 mm in `planet1`, `planet2`, `axle_l`, `axle_r`; `foot = chamfer edges(g.top, g) 0.4` in `pinion`
+warning[W0751] planet1: `planet1` lying on its -y side needs support under 106 mm²: `g.tip` overhangs at 51 deg from upright (50 prints), 106 mm² at [x -16.8..16.8, y 9.1..14, z 48.9..83.1]
+  --> design.weave:81:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] planet2: `planet2` lying on its +y side needs support under 106 mm²: `g.tip` overhangs at 51 deg from upright (50 prints), 106 mm² at [x -16.8..16.8, y -14..-9.1, z 48.9..83.1]
+  --> design.weave:86:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] axle_l: `axle_l` lying on its +x side needs support under 139.1 mm²: `g.tip` overhangs at 51 deg from upright (50 prints), 139.1 mm² at [x -14..-9.1, y -17.1..17.1, z 49.1..82.9]
+  --> design.weave:93:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] axle_r: `axle_r` lying on its -x side needs support under 139.1 mm²: `g.tip` overhangs at 51 deg from upright (50 prints), 139.1 mm² at [x 9.1..14, y -17.1..17.1, z 49.1..82.9]
+warning[W0710] cage: `cage` and `pinion` do not mesh: `pinion.g` does not mesh with `cage.crown`: they run into each other beside their teeth, about 1.9 mm³ however `pinion.g` is … [more: --detail cage]
+summarised: the full digest is 30888 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 10 warnings; 2 of 10 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0642] which way does it push?; fix: add `toward -z` (or another direction) after where it acts; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 1002 ms)
+a.png
+bevel
+design.weave

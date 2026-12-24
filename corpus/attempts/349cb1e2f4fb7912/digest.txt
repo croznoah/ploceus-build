@@ -1,0 +1,118 @@
+desk_lamp: Spring-balanced desk lamp: two 200 mm arms, friction joints, 120 g LED head
+built in 338 ms, 21 parts, 2 errors, 6 warnings; 1 check pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0205 core, E0520 base.edge, W0751 mast, W0754 mast, W0755 lower2, W0751 elbow and 2 more (each with its fix under `problems` at the end)
+
+part led_head (reference, aluminium): 453.343 x 452.843 x 54 mm (x -226.421..226.921, y -226.421..226.421, z 339.949..393.949), 33,958.3 mm³, 56 faces, 8 SEPARATE SOLIDS (not joined)
+  (4 features built; --detail led_head lists them)
+
+part weight (reference, steel): 180 x 180 x 10 mm (x -90..90, y -90..90, z 6.2..16.2), 247,400 mm³, 4 faces, 1 hole or loop through
+  (2 features built; --detail weight lists them)
+
+part feet (reference, TPU): 135.622 x 135.622 x 3 mm (x -67.811..67.811, y -67.811..67.811, z 0..3), 1,847.3 mm³, 12 faces, 4 SEPARATE SOLIDS (not joined)
+
+part base (PETG): 200 x 200 x 15 mm (x -100..100, y -100..100, z 6..21), 205,397 mm³, 87 faces, keeps 1.9 ml of water standing after a rinse (2.4 mm deep), 1 hole or loop through
+  (7 more features built; --detail base lists them)
+
+part cover (PETG): 200 x 200 x 3 mm (x -100..100, y -100..100, z 3..6), 93,055.3 mm³, 16 faces, 7 holes or loops through
+  (3 features built; --detail cover lists them)
+
+part mast (PETG): 67 x 64 x 149 mm (x -35..32, y -32..32, z 19..168), 116,013 mm³, 64 faces, 9 holes or loops through
+  (13 more features built; --detail mast lists them)
+
+part lower1 (PETG): 67.764 x 4 x 218.708 mm (x -59.764..8, y -14.5..-10.5, z 92.477..311.185), 13,568.5 mm³, 19 faces, 7 holes or loops through
+  (6 features built; --detail lower1 lists them)
+
+part upper1 (PETG): 218.708 x 4 x 67.764 mm (x -39.287..179.421, y -14.5..-10.5, z 295.185..362.949), 13,568.5 mm³, 19 faces, 7 holes or loops through
+  (6 features built; --detail upper1 lists them)
+
+part lower2 (PETG): the same as `lower1`, at x -59.76..8, y 10.5..14.5, z 92.48..311.19
+
+part upper2 (PETG): the same as `upper1`, at x -39.29..179.42, y 10.5..14.5, z 295.19..362.95
+
+part link (PETG): 63.764 x 4 x 205.185 mm (x -84.064..-20.3, y 10.5..14.5, z 113.6..318.785), 9,936.2 mm³, 10 faces, 2 holes or loops through
+  (2 features built; --detail link lists them)
+
+part elbow (PETG): 75 x 25.5 x 58 mm (x -86.764..-11.764, y -15..10.5, z 293.185..351.185), 40,862.4 mm³, 47 faces, 9 holes or loops through
+  (9 more features built; --detail elbow lists them)
+
+part arm_spacers (PETG): 6.8 x 20.9 x 6.8 mm (x -44.811..-38.011, y -10.45..10.45, z 261.148..267.948), 569.3 mm³, 4 faces, 1 hole or loop through
+
+part arm_spacer2 (PETG): 6.8 x 20.9 x 6.8 mm (x 110.066..116.866, y -10.45..10.45, z 336.02..342.82), 569.3 mm³, 4 faces, 1 hole or loop through
+
+part pin_spacer1 (PETG): 6.8 x 10.8 x 6.8 mm (x -3.4..3.4, y -5.4..5.4, z 150.6..157.4), 294.2 mm³, 4 faces, 1 hole or loop through
+
+part pin_spacer2 (PETG): 6.8 x 10.8 x 6.8 mm (x -29.164..-22.364, y -5.4..5.4, z 333.785..340.585), 294.2 mm³, 4 faces, 1 hole or loop through
+
+part spring1a (reference, steel): 41.033 x 9 x 93.86 mm (x -36.533..4.5, y -4.5..4.5, z 149.5..243.36), 2,839.3 mm³, 52 faces, 2 SEPARATE SOLIDS (not joined), 2 holes or loops through
+  (2 features built; --detail spring1a lists them)
+
+part spring1b (reference, steel): 43.324 x 5 x 102.768 mm (x -45.911..-2.587, y -2.5..2.5, z 166.28..269.048), 1,978.9 mm³, 8 faces, 1 hole or loop through
+  (2 features built; --detail spring1b lists them)
+
+part spring2a (reference, steel): the same as `spring1a`, at x -30.26..68.37, y -4.5..4.5, z 332.69..343.16
+
+part spring2b (reference, steel): the same as `spring1b`, at x 9.44..117.97, y -2.5..2.5, z 334.92..343.92
+
+part holder (PC): 96.5 x 58 x 16 mm (x 163.421..259.921, y -27..31, z 346.949..362.949), 17,578.9 mm³, 50 faces, 5 holes or loops through
+  (13 more features built; --detail holder lists them)
+
+checks
+note[N0311] mechanism: closed loop `mast`, `lower1`, `link`, `elbow`, `upper1`, `spring1a`, `spring1b`, `spring2a`, `spring2b` (closed by the second line … [more: --detail N0311]
+note[N0200] screws: M3 through `cover.screws` x6 first bite into `base` 3 mm below the hole's face
+note[N0102] stands on the table (z 3) on: `cover.sheet` within x -100..100, y -100..100; `cover.access` within x -10..10, y -10..10; `cover.screws` (6 copies) within x -98.4..98.4, y -85.7..85.7
+note[N0303] drops: `led_head`, let go where it is modelled, falls clear of everything near x 145, y 0
+note[N0303] drops: `feet`, let go where it is modelled, does not stay: it falls clear of everything near x 0, y 0, after touching `cover.sheet`
+note[N0202] bill of materials: make base (260.9 g PETG, 205.4 cm³), cover (118.2 g PETG, 93.1 cm³), mast (147.3 g PETG, 116 cm³), lower1 (17.2 g PETG, 13.6 … [more: --detail N0202]
+note[N0110] gaps between parts: `led_head` to `holder` 5.99 mm at the closest, near (229.5, -4.1, 347.9); `weight` to `base` 0.2 mm at the closest, near (90, … [more: --detail N0110]
+note[N0604] print: `base` lies on its -z side as modelled: 200 x 200 x 15 mm, 6012.5 mm² on the bed; needs support under 2 faces (25296.7 mm²): … [more: --detail N0604]
+note[N0604] print: `cover` lies on its -z side as modelled: 200 x 200 x 3 mm, 30898.9 mm² on the bed; needs no support
+note[N0604] print: `mast` lies on its -z side as modelled: 67 x 64 x 149 mm, 19.3 mm² on the bed; needs support under 2 faces (3172.6 mm²): `disc.bottom` a … [more: --detail N0604]
+note[N0604] print: `lower1` lies on its -y side (`print: -y`): 67.7 x 218.7 x 4 mm, 3392 mm² on the bed; needs no support (the same for `lower2`)
+note[N0604] print: `upper1` lies on its -y side (`print: -y`): 218.7 x 67.7 x 4 mm, 3392 mm² on the bed; needs no support (the same for `upper2`)
+note[N0604] print: `link` lies on its -y side (`print: -y`): 63.8 x 205.2 x 4 mm, 2483.5 mm² on the bed; needs no support
+note[N0604] print: `elbow` lies on its -z side as modelled: 75 x 25.5 x 58 mm, 1235 mm² on the bed; needs support under 3 faces (180.4 mm²): `block.round(1)` … [more: --detail N0604]
+note[N0604] print: `arm_spacers` lies on its -y side (`print: -y`): 6.8 x 6.8 x 20.9 mm, 26.8 mm² on the bed; needs no support
+note[N0604] print: `arm_spacer2` lies on its -y side (`print: -y`): 6.8 x 6.8 x 20.9 mm, 26.8 mm² on the bed; needs no support
+note[N0604] print: `pin_spacer1` lies on its -y side (`print: -y`): 6.8 x 6.8 x 10.8 mm, 26.8 mm² on the bed; needs no support
+note[N0604] print: `pin_spacer2` lies on its -y side (`print: -y`): 6.8 x 6.8 x 10.8 mm, 26.8 mm² on the bed; needs no support
+note[N0604] print: `holder` lies on its -z side as modelled: 96.5 x 58 x 16 mm, 1275.4 mm² on the bed; needs support under 1 face (139.1 mm²): `knuckle.side` … [more: --detail N0604]
+note[N0602] material: `base` PETG 260.9 g solid, about 110.9 g printed, 36.29 m of filament; `cover` PETG 118.2 g solid, about 73.5 g printed, 24.07 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 7 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `lower1`; plate 2: `upper1`; plate 3: `lower2`; … [more: --detail N0603]
+note[N0702] water: `base` holds 1.88 ml in 1 basin(s), 1.88 ml left after draining: basin 1 on `base.stop_groove.floor`: 1.88 ml, 2.4 mm deep, lowest at (-4.5, … [more: --detail N0702]
+note[N0703] balance: `holder` with `led_head` (112.782 g) turns about the y axis through (171.4, 0, 354.9): centre of mass (155.6, 0, 361.5) at 17.2 mm from … [more: --detail N0703]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0205] feature `core` has the same name as a `param` or `let` of the design
+  --> design.weave:52:3
+   |  core   = add cylinder(d: 14, h: 32) at {x: cx, y: 0, z: hz + 7}
+   |  ^^^^
+   = fix: rename the feature, or the `param` or `let`
+error[E0520] base.edge: a chamfer of 2.5 mm does not fit on the edge between stop_groove.side(1) and shell_.top: stop_groove.side(1) is only 2.4 mm wide there
+  --> design.weave:73:3
+   |  edge    = chamfer shell_.top.edges 2.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `edge    = chamfer shell_.top.edges 2.35` (tried: it builds): the largest of 2.35, 1.9, 1.25, 0.75 that does. Or: the largest chamfer that fits there is just under 2.4 mm
+   = kernel: chamfer, blend-size (face-too-narrow): stop_groove.side(1) (plane), shell_.top (plane), edge 11 (line); size 2.5; width 2.4; largest 2.4
+warning[W0751] mast: `mast` lying on its -z side needs support under 3172.6 mm²: `disc.bottom` a flat underside sticking out 53.5 mm over nothing (held at one end only, so it is no bridge), 3136.5 mm² at [x -32..32, y -32..32, z 21]; `stop.side` overhangs at 89 deg from upright (50 prints), 36.1 mm² at [x -16.8..-10.6, y -15..-9.5, z 107.3..109] (`disc.bottom` faces -z)
+  --> design.weave:82:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0754] mast: `mast` lying on its -z side stands 149 mm tall on 19.3 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:82:6
+   = fix: print it on its -x side, `part mast print: -x {` (tried: it builds) (227.8 mm² on the bed), or widen its foot; a brim in the slicer also helps
+warning[W0755] 4 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `lower2` (0.07 mm from `arm_spacers`), `upper2` (0.07 mm from `arm_spacer2`), `link` (0 mm from `mast`), `holder` (0.1 mm from `upper2`)
+  --> design.weave:101:8
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(strap.top, pin) 0.4` in `lower2`, `upper2`; `foot = chamfer edges(strap.top, strap) 0.4` in `link`; `foot = chamfer edges(ring.bottom, neck) 0.4` in `holder`
+warning[W0751] elbow: `elbow` lying on its -z side needs support under 180.4 mm²: `block.round(1)` overhangs at 85 deg from upright (50 prints), 74.4 mm² at [x -85.3..-81.8, y -9.5..9.5, z 293.2..294.6]; `block.round(2)` overhangs at 85 deg from upright (50 prints), 74.4 mm² at [x -16.8..-13.2, y -9.5..9.5, z 293.2..294.6]; `stop.side` overhangs at 89 deg from upright (50 prints), 31.6 mm² at [x -29.3..-23.9, y -15..-9.5, z 312.8..314.3]
+  --> design.weave:122:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] holder: `holder` lying on its -z side needs support under 139.1 mm²: `knuckle.side` overhangs at 86 deg from upright (50 prints), 139.1 mm² at [x 165.5..171.4, y -10.4..10.4, z 346.9..349.6]
+  --> design.weave:179:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0722] mast: the loop `mast`, `lower1`, `link`, `elbow`, `upper1`, `spring1a`, `spring1b`, `spring2a`, `spring2b` cannot be put together as built: cannot put `mast` at -148°: the joints do not close there
+  --> design.weave:196:3
+   = fix: give each closing line the point where the two parts are pinned together as built (both parts reach it), with axes parallel to the other hinges of the loop
+summarised: the full digest is 22815 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 6 warnings; 1 check pass; first error[E0205] core; fix: rename the feature, or the `param` or `let`; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 59 ms)

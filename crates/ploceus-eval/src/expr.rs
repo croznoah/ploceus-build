@@ -827,7 +827,74 @@ impl Ev {
         }
     }
 
+    /// An outline with a name, given its height where it is used: `let shape = polygon(…)`, then
+    /// `body = shape(h: 10)`; `shape(grow: 0.3, h: 4)` is a little larger all round, for the
+    /// pocket that `shape` drops into.
+    fn named_shape(&self, n: &str, sh: &Shape, args: &[Arg], s: Span, cur: Option<&PartModel>) -> R<Value> {
+        let mut a = self.args(n, args, s, cur)?;
+        let h = a.len("h", Some(0))?.or(a.len("depth", None)?);
+        let grow = a.len("grow", None)?;
+        a.finish(&["h", "depth", "grow"])?;
+        let mut sh = sh.clone();
+        if let Some(d) = grow {
+            let ShapeKind::Prism(p) = &sh.kind else {
+                return Err(Fail::D(Diag::error("E0321", format!("only a flat outline can `grow:`; `{n}` is {}", sh.desc), s).fix("a pocket for a whole part is `cut fit(part, 0.3)`")));
+            };
+            let p = p.clone().normalized();
+            let grown = |l: &ploceus_kernel::ProfileLoop| {
+                ploceus_kernel::draft::offset_loop(l, -d).map_err(|_| Fail::D(Diag::error("E0321", format!("`{n}` cannot grow by {} mm: a side or a round of it would vanish, or it has a spline side", trim(d)), s).fix("a smaller `grow:`, larger rounds, or a second outline drawn at the size wanted")))
+            };
+            sh.kind = ShapeKind::Prism(Profile { outer: grown(&p.outer)?, holes: p.holes.iter().map(grown).collect::<R<_>>()? });
+            sh.desc = format!("{} grown {}", sh.desc, trim(d));
+        }
+        if let Some(h) = h {
+            if h <= 0.0 {
+                return Err(err("E0324", format!("height must be positive (got {} mm)", trim(h)), s));
+            }
+            sh.h = Some(h);
+            sh.desc = format!("{} h{}", sh.desc.split(" h").next().unwrap_or(&sh.desc), trim(h));
+        }
+        Ok(Value::Shape(Box::new(sh)))
+    }
+
+    /// `text("{gap} mm")`: a value, or a sum of them, in braces reads as its number.
+    fn filled(&self, t: &str, s: Span, cur: Option<&PartModel>) -> R<String> {
+        let mut out = String::new();
+        let mut rest = t;
+        while let Some(i) = rest.find('{') {
+            let Some(k) = rest[i..].find('}') else { break };
+            let inside = &rest[i + 1..i + k];
+            out += &rest[..i];
+            rest = &rest[i + k + 1..];
+            let (file, bad) = ploceus_lang::parser::parse(&format!("let v = {inside}\n"));
+            let value = match file.items.first() {
+                Some(ploceus_lang::ast::Item::Let { value, .. }) if bad.is_empty() => self.eval(&respanned(value, s), cur, false),
+                _ => return Err(Fail::D(Diag::error("E0316", format!("`{{{inside}}}` in this text is no value"), s).fix("braces hold a param, a `let` or a sum of them: `text(\"{gap} mm\")`"))),
+            };
+            // (Said of the words, not of the whole text: its place is the text's.)
+            let value = value.map_err(|e| match e {
+                Fail::D(d) => {
+                    let near = d.fix.as_deref().and_then(|f| f.strip_prefix("did you mean `")).and_then(|f| f.split('`').next()).map(str::to_string);
+                    let e = Diag::error(d.code, format!("`{{{inside}}}` in this text: {}", d.message), s);
+                    Fail::D(e.fix(near.map_or("braces hold a param, a `let` or a sum of them".into(), |n| format!("write `{{{n}}}` there"))))
+                }
+                e => e,
+            });
+            match value? {
+                Value::Num(x, Some(d)) if d == Dim::ANGLE => out += &trim((x.to_degrees() * 1e3).round() / 1e3),
+                Value::Num(x, _) => out += &trim((x * 1e3).round() / 1e3),
+                Value::Str(w) => out += &w,
+                Value::Words(w) => out += &w.join(" "),
+                v => return Err(Fail::D(Diag::error("E0316", format!("`{{{inside}}}` in this text is {}, not a number or words", v.describe()), s))),
+            }
+        }
+        Ok(out + rest)
+    }
+
     fn call(&self, n: &str, ns: Span, args: &[Arg], s: Span, cur: Option<&PartModel>) -> R<Value> {
+        if let Some(Value::Shape(sh)) = self.vars.get(n) {
+            return self.named_shape(n, sh, args, s, cur);
+        }
         // `clearance(slide)`: the gap a side for a fit class with this printer.
         if n == "clearance" && !self.components.contains_key(n) {
             let names: Vec<&str> = crate::printing::fits::CLASSES.iter().map(|c| c.0).collect();
@@ -1009,10 +1076,16 @@ impl Ev {
                     Fail::D(Diag::error("E0320", "`edges` needs two faces or features", s).fix("e.g. edges(plate.top, holes): where the plate's top meets the holes"))
                 })?;
                 let fa = face_sel(&x, xs)?;
-                let fb = match a.take(Some("and"), Some(1)) {
+                let mut fb = match a.take(Some("and"), Some(1)) {
                     Some((y, ys)) => Some(face_sel(&y, ys)?),
                     None => None,
                 };
+                // `edges(plate.top, holes, slot)`: where the first meets any of the others.
+                for k in 2..a.pos.len() {
+                    if let (Some((y, ys)), Some(fb)) = (a.take(None, Some(k)), &mut fb) {
+                        fb.extend(face_sel(&y, ys)?);
+                    }
+                }
                 let along = along(&mut a)?;
                 a.finish(&["along"])?;
                 Value::Edges(vec![EdgeSel { a: fa, b: fb, along, planes: vec![] }])
@@ -1192,6 +1265,15 @@ impl Ev {
                 for f in a.strings() {
                     self.reads.note(|| crate::reads::Dep::File(dir.map_or_else(|| f.into(), |d| d.join(f))));
                 }
+                if crate::text::NAMES.contains(&n) {
+                    for (v, s) in a.values() {
+                        if let Value::Str(t) = v
+                            && t.contains('{')
+                        {
+                            *t = self.filled(t, s, cur)?;
+                        }
+                    }
+                }
                 if crate::text::NAMES.contains(&n) { crate::text::call(dir, &mut a, s)? } else { crate::import::call(dir, &mut a, s)? }
             }
             _ if crate::sculpt::NAMES.contains(&n) => crate::sculpt::call(n, &mut a, s)?,
@@ -1247,6 +1329,19 @@ impl Ev {
         }
         Ok(a)
     }
+}
+
+/// An expression all of whose words are at `s`.
+fn respanned(e: &Expr, s: Span) -> Expr {
+    let own = |x: &Expr| Box::new(respanned(x, s));
+    let kind = match &e.kind {
+        ExprKind::Binary { op, lhs, rhs } => ExprKind::Binary { op: *op, lhs: own(lhs), rhs: own(rhs) },
+        ExprKind::Neg(x) => ExprKind::Neg(own(x)),
+        ExprKind::Index { base, index } => ExprKind::Index { base: own(base), index: own(index) },
+        ExprKind::Call { callee, args } => ExprKind::Call { callee: own(callee), args: args.iter().map(|a| Arg { name: a.name.clone(), value: respanned(&a.value, s) }).collect() },
+        k => k.clone(),
+    };
+    Expr { kind, span: s }
 }
 
 /// The faces an edge selector starts from: features (all their faces) or named faces of this part.
@@ -1574,6 +1669,10 @@ impl Args {
     /// Every argument that is a piece of text.
     fn strings(&self) -> impl Iterator<Item = &str> {
         self.pos.iter().flatten().map(|x| &x.0).chain(self.named.iter().flatten().map(|x| &x.1)).filter_map(|v| if let Value::Str(t) = v { Some(t.as_str()) } else { None })
+    }
+    /// Every value, to change it.
+    fn values(&mut self) -> impl Iterator<Item = (&mut Value, Span)> {
+        self.pos.iter_mut().flatten().map(|x| (&mut x.0, x.1)).chain(self.named.iter_mut().flatten().map(|x| (&mut x.1, x.2)))
     }
     /// Whether an argument of this name was given.
     pub fn has(&self, name: &str) -> bool {

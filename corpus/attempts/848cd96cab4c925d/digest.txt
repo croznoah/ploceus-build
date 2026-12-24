@@ -1,0 +1,27 @@
+built in 1 ms, 0 parts, 4 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101, E0102 [ (each with its fix under `problems` at the end)
+
+problems
+error[E0101] `part planet[…]` is for a part made in a `for`
+  --> design.weave:78:12
+   |  part planet[1] print: -y color "#d9483b" {
+   |             ^
+   = fix: inside `for i in 1..6 { … }` write `part planet[i]`; a part of its own is `part planet1`, and is `planet1` wherever it is named
+error[E0101] `part planet[…]` is for a part made in a `for`
+  --> design.weave:83:12
+   |  part planet[2] print: +y color "#d9483b" {
+   |             ^
+   = fix: inside `for i in 1..6 { … }` write `part planet[i]`; a part of its own is `part planet1`, and is `planet1` wherever it is named
+error[E0102] unexpected `[` after this assembly line
+  --> design.weave:157:9
+   |  planet[1] hinge +y at {x: 0, z: axis_h} on cage gear axle_l
+   |        ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+error[E0102] unexpected `[` after this assembly line
+  --> design.weave:158:9
+   |  planet[2] hinge +y at {x: 0, z: axis_h} on cage gear axle_l
+   |        ^
+   = fix: put each feature or item on its own line, and continuation lines indented deeper
+end: 4 errors, 0 warnings; first error[E0101] `part planet[…]` is for a part made in a `for`; fix: inside `for i in 1..6 { … }` write `part planet[i]`; a part of its own is `part planet1`, and is `planet1` wherever it is named; all of them, with fixes, under `problems` above
+nothing to render

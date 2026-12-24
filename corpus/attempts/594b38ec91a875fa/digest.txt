@@ -1,0 +1,43 @@
+problems: E0520 fox.hip, E0598 fox.foot, W0553 (each with its fix under `problems` at the end)
+
+part fox (PLA): 98.53 x 100.388 x 59.555 mm (x -48.53..50, y -47.936..52.453, z 0..59.555), 239,483 mm³, 57 faces
+  body        loft circle d28 to circle d42 to circle d43 to circle d40 to circle d38 (smooth) along path of 4 points (133.91 mm long)    +168,277 mm³  [x -46.71..46.29, y -27..52.45, z -6.88..36.88]
+  chest       fillet 17 on 1 edge                                 −5,702.8 mm³
+  haunch      ellipsoid 40x50x46 at …                            +18,352.9 mm³  [x 10.04..50, y -27..12.93, z -8..38]
+  hip         blend                                             FAILED (see problems)
+  head        ellipsoid 42x33x38 at … along …                    +23,715.1 mm³  [x -29.78..11.78, y -38.24..0.24, z 14.5..47.5]
+  snout       loft ellipse 27x20 to ellipse 26x19 to ellipse 16x12.5 to ellipse 9x8 (smooth) h26.5 at … along …        +1,391.1 mm³  [x -14.54..6.12, y -45.33..-26.29, z 16.6..31.62]
+  muzzle      blend G2 5 where `head` meets `snout`, on 3 edges       +12.2 mm³
+  nose        ellipsoid 9x7.6x7 at … along …                        +138.7 mm³  [x -4.22..4.49, y -47.63..-42.06, z 20.8..28.4]
+  eye_l       sweep circle d1.8 along spline path through 5 points at …         −16.8 mm³  [x -20.51..-8.47, y -38.23..-34.46, z 30.79..35.84]
+  eye_r       sweep circle d1.8 along spline path through 5 points at …         −16.8 mm³  [x 2.51..10.19, y -33.83..-23.84, z 30.79..35.84]
+  belly       ellipsoid 56x60x44 at …                            +35,118.6 mm³  [x -20.97..22.46, y -32..21.76, z -13..31]
+  tail        loft circle d12 to circle d19 to circle d25 to circle d24 to circle d17 to circle d8 (smooth) along spline path through 7 points (121.77 mm long) at …       +27,473 mm³  [x -48.5..48.29, y -47.94..-6.99, z -4.68..20.64]
+  tip         sphere d8.4 at …                                       +55.5 mm³  [x -48.53..-43.06, y -12.91..-7.86, z 3.89..11.83]
+  foot        box 200x200x60 at …                                −32,110.8 mm³  [x -39.8..45.16, y -45.09..46.35, z -13..0]
+
+checks
+  pass  single_solid(fox)  [C0101]
+  pass  width(fox) >= 95  (width(fox) is 98.53 mm)  [C0204]
+  pass  width(fox) <= 105  (width(fox) is 98.53 mm)  [C0204]
+  look  looks("front: a sleeping fox face with two pointed ears, two closed curved eyes and a nose, chin on a thick tail; top: a curled ring of body and tail")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+
+problems
+error[E0520] fox.hip: a fillet of 3 mm does not fit on the edge between haunch.side and body.side: the blend surface needs too many cross-sections
+  --> design.weave:10:3
+   |  hip    = blend body to haunch 3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 3
+error[E0598] fox.foot: `fox` is not a valid solid after `foot` (faces pass through each other): faces tail.side and foot.opening pass through each other near (-27.93, -22.63, 0) (by 0.06 mm)
+  --> design.weave:30:3
+   |  foot   = cut box(200, 200, h: 60) at {x: 0, y: 0, z: -60}
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the shape runs through itself there: make `foot` smaller or move it so its faces do not cross (an outline's points must not cross each other; a sweep's path must not cross itself and must bend wider than its outline, and a helix's pitch be larger than the outline it carries)
+   = may only come from `fox.hip` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:35:7
+   |  check looks("front: a sleeping fox face with two pointed ears, two closed curved eyes and a nose, chin on a thick tail; top: a curled ring of body and tail")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 2 errors, 1 warning; 3 checks pass; first error[E0520] fox.hip; fix: use a smaller fillet; all of them, with fixes, under `problems` above

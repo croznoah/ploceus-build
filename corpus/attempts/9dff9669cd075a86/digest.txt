@@ -1,0 +1,21 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 color (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `color` is not a clause
+  --> design.weave:58:138
+   |  num[i] = add text("{i}", size: 17, h: 0.8) on disc.top at {x: num_r*sin((i - 1)*60), z: zw + num_r*cos((i - 1)*60)} spin -(i - 1)*60 color "#1b1b1b"
+   |                                                                                                                                       ^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+end: 1 error, 0 warnings; first error[E0106] color; fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity…; all of them, with fixes, under `problems` above
+nothing to render
+8:`name = [add|cut] shape(...) on <face> at <points> [spin <angle>] [tilt <angle> toward <direction>] [through | through wall | up_to <face>]`, or freely: `name = [add|cut] shape(...) at {x, y, z} along <direction> [through]`
+30:  `slot(10, 5)` on `body.side(-x)` is 10 wide and 5 tall. On a bottom face the shape is seen from below: its x is world +x and its y is world −y (so a D-hole's flat, or a polygon's point [0, 5], lands on the −y side); `spin 180` turns it round. Every feature's line in the digest ends with where it landed, `[x …, y …, z …]`: read it after each build to confirm the sizes went the way you meant.
+111:`spin 30` turns a feature about its own axis by 30 degrees, counter-clockwise seen from outside the face (for a free feature, looking back down its `along` direction). Use it for a slot or box at an angle across a face, a hexagon turned flat-to-flat, or a gear turned half a tooth to mesh.
+139:- `along outward` (or `inward`) points each copy away from (toward) the middle of all of them: `spokes = add cylinder(d: 4, h: 12) at circle(6, d: 16, centre: {z: 5}) along outward` (`centre:` puts the circle round that point; without it, round the origin at z 0). On a face, `spin outward` turns each copy so its length runs radially (slots round a disc).
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import shapely;print(shapely.__version__)
+    ^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'shapely'

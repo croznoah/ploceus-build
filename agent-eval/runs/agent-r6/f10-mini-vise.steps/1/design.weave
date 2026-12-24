@@ -1,0 +1,161 @@
+design mini_vise "60 mm table-clamp bench vise on M8 threaded rod"
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, walls: 6, infill: 60 }
+
+param jaw_w = 60 in 50..80 @user        // jaw width
+param opening = 50 in 30..60 @user      // jaw opening
+param table_max = 35 in 20..45 @user    // thickest table
+param shown = 25 in 0..50               // opening the vise is drawn at
+param slide_gap = 0.3 in 0.2..0.5       // bar to tunnel, each side
+let force = 300 N                       // clamping force
+let clamp_force = 500 N                 // table clamp
+
+// y: clamping direction, -y is the user. z = 0: table top
+let front = -18                         // fixed jaw face
+let axis_z = 22                         // main screw
+let jaw_top = 66
+let jaw_t = 22                          // moving jaw
+let body_back = 56
+let bar_w = 12
+let bar_h = 26
+let bar_x = 18
+let bar_l = opening + 40                // 40 mm stays in the tunnel when open
+let mj = front - shown                  // moving jaw face as drawn
+let arm_top = -table_max - 12
+let arm_t = 18
+let clamp_y = 30
+let nut_af = 13.4
+let nut_h = 7.2
+let nut_y = 10                          // front of main nut slot
+let main_rod_l = opening + 90           // 140 for a 50 mm opening
+let clamp_rod_l = 80
+let washer_t = 1.6
+let bar_c = 6                         // bevel that lets the tunnels print without support
+let knob_h = 28
+let rod_front = mj - jaw_t - washer_t - knob_h + 0.5
+let turns = 360 / 1.25                  // degrees per mm of M8 travel
+let tip_z = -table_max - 4
+let clamp_z = tip_z - clamp_rod_l
+
+part body material PETG print: -x color "#2f5d7c" {
+  frame = polygon([front, arm_top - arm_t, r: 8], [front, jaw_top, r: 1.5], [front + 24, jaw_top, r: 4], [30, 44, r: 12], [body_back, 44, r: 5], [body_back, 0, r: 2], [0, 0, r: 3], [0, arm_top, r: 7], [48, arm_top, r: 3], [48, arm_top - 14, r: 5], [20, arm_top - arm_t, r: 10], h: jaw_w) at {x: -jaw_w/2, y: 0, z: 0} along +x
+  tunnel_a = cut polygon([-bar_x - bar_w/2 - slide_gap, axis_z - bar_h/2 - slide_gap], [-bar_x + bar_w/2 + slide_gap - bar_c, axis_z - bar_h/2 - slide_gap], [-bar_x + bar_w/2 + slide_gap, axis_z - bar_h/2 - slide_gap + bar_c], [-bar_x + bar_w/2 + slide_gap, axis_z + bar_h/2 + slide_gap - bar_c], [-bar_x + bar_w/2 + slide_gap - bar_c, axis_z + bar_h/2 + slide_gap], [-bar_x - bar_w/2 - slide_gap, axis_z + bar_h/2 + slide_gap], h: body_back - front + 2) at {x: 0, y: body_back + 1, z: 0} along -y
+  tunnel_b = cut polygon([bar_x - bar_w/2 - slide_gap, axis_z - bar_h/2 - slide_gap], [bar_x + bar_w/2 + slide_gap - bar_c, axis_z - bar_h/2 - slide_gap], [bar_x + bar_w/2 + slide_gap, axis_z - bar_h/2 - slide_gap + bar_c], [bar_x + bar_w/2 + slide_gap, axis_z + bar_h/2 + slide_gap - bar_c], [bar_x + bar_w/2 + slide_gap - bar_c, axis_z + bar_h/2 + slide_gap], [bar_x - bar_w/2 - slide_gap, axis_z + bar_h/2 + slide_gap], h: body_back - front + 2) at {x: 0, y: body_back + 1, z: 0} along -y
+  screw_bore = cut cylinder(d: 9, h: body_back - front + 2) at {x: 0, y: front - 1, z: axis_z} along +y
+  main_nut = cut hex(af: nut_af, h: nut_h) at {x: 0, y: nut_y, z: axis_z} along +y spin 30
+  main_slot = cut box(x: nut_af, y: nut_h, z: axis_z + 1) at {x: 0, y: nut_y + nut_h/2, z: -1}
+  clamp_bore = cut cylinder(d: 9, h: arm_t + 2) at {x: 0, y: clamp_y, z: arm_top - arm_t - 1}
+  clamp_nut = cut hex(af: nut_af, h: nut_h) at {x: 0, y: clamp_y, z: arm_top - 3 - nut_h} spin 30
+  clamp_slot = cut box(x: nut_af, y: 20, z: nut_h) at {x: 0, y: clamp_y + 10, z: arm_top - 3 - nut_h}
+  grip = cut polygon([front - 1, -1.8], [front, -0.8], [front + 0.8, 0], [front, 0.8], [front - 1, 1.8], h: jaw_w + 2) at [for i in 0..5: {x: -jaw_w/2 - 1, y: 0, z: 40 + i*4}] along +x
+  mouth_a = chamfer edges(frame.side(-y), tunnel_a) 2.4
+  mouth_b = chamfer edges(frame.side(-y), tunnel_b) 2.4
+  foot = chamfer edges(frame.bottom, frame) 0.8
+  foot2 = chamfer edges(frame.top, frame) 0.8
+}
+
+part jaw material PETG print: -y color "#d9822b" {
+  block = box(x: jaw_w, y: jaw_t, z: jaw_top - 4) at {x: 0, y: mj - jaw_t/2, z: 4}
+  bar_a = add polygon([-bar_x - bar_w/2 - 0, axis_z - bar_h/2 - 0], [-bar_x + bar_w/2 + 0 - bar_c, axis_z - bar_h/2 - 0], [-bar_x + bar_w/2 + 0, axis_z - bar_h/2 - 0 + bar_c], [-bar_x + bar_w/2 + 0, axis_z + bar_h/2 + 0 - bar_c], [-bar_x + bar_w/2 + 0 - bar_c, axis_z + bar_h/2 + 0], [-bar_x - bar_w/2 - 0, axis_z + bar_h/2 + 0], h: bar_l + 1) at {x: 0, y: mj + bar_l, z: 0} along -y
+  bar_b = add polygon([bar_x - bar_w/2 - 0, axis_z - bar_h/2 - 0], [bar_x + bar_w/2 + 0 - bar_c, axis_z - bar_h/2 - 0], [bar_x + bar_w/2 + 0, axis_z - bar_h/2 - 0 + bar_c], [bar_x + bar_w/2 + 0, axis_z + bar_h/2 + 0 - bar_c], [bar_x + bar_w/2 + 0 - bar_c, axis_z + bar_h/2 + 0], [bar_x - bar_w/2 - 0, axis_z + bar_h/2 + 0], h: bar_l + 1) at {x: 0, y: mj + bar_l, z: 0} along -y
+  bore = cut cylinder(d: 8.6, h: jaw_t + 2) at {x: 0, y: mj - jaw_t - 1, z: axis_z} along +y
+  keeper = cut cylinder(d: 19, h: 12) at {x: 0, y: mj - 11, z: axis_z} along +y
+  vee_h = cut polygon([mj + 1, -5], [mj - 4, 0], [mj + 1, 5], h: jaw_w + 2) at {x: -jaw_w/2 - 1, y: 0, z: 52} along +x
+  vee_v = cut polygon([-5, mj + 1], [0, mj - 4], [5, mj + 1], h: 40) at {x: 0, y: 0, z: 38}
+  root_a = fillet edges(block, bar_a) 2
+  root_b = fillet edges(block, bar_b) 2
+  soft = chamfer block.top.edges 1
+}
+
+part knob material PETG print: -y color "#d9822b" {
+  grip = cylinder(d: 44, h: 20) at {x: 0, y: rod_front - 0.5, z: axis_z} along +y
+  flutes = cut cylinder(d: 12, h: 22) at [for i in 0..7: {x: 25 * cos(i*45), y: rod_front - 1.5, z: axis_z + 25 * sin(i*45)}] along +y
+  soft = chamfer grip.top.edges 1.2
+  hub = add cylinder(d: 24, h: knob_h - 20) on grip.top
+  bore = cut cylinder(d: 8.4, h: 40) at {x: 0, y: rod_front - 1, z: axis_z} along +y
+  jam = cut cylinder(d: 21, h: 6.25) at {x: 0, y: rod_front - 1.5, z: axis_z} along +y
+  jam_in = cut cone(21, 15.5, h: 2.75) at {x: 0, y: rod_front + 4.75, z: axis_z} along +y
+  trap = cut hex(af: nut_af, h: 16.2) at {x: 0, y: rod_front - 1.5, z: axis_z} along +y
+}
+
+part clamp_knob material PETG color "#d9822b" {
+  grip = cylinder(d: 44, h: 20) at {x: 0, y: clamp_y, z: clamp_z - 0.5}
+  flutes = cut cylinder(d: 12, h: 22) at [for i in 0..7: {x: 25 * cos(i*45), y: clamp_y + 25 * sin(i*45), z: clamp_z - 1.5}]
+  soft = chamfer grip.top.edges 1.2
+  hub = add cylinder(d: 24, h: knob_h - 20) on grip.top
+  bore = cut cylinder(d: 8.4, h: 40) at {x: 0, y: clamp_y, z: clamp_z - 1}
+  jam = cut cylinder(d: 21, h: 6.25) at {x: 0, y: clamp_y, z: clamp_z - 1.5}
+  jam_in = cut cone(21, 15.5, h: 2.75) at {x: 0, y: clamp_y, z: clamp_z + 4.75}
+  trap = cut hex(af: nut_af, h: 16.2) at {x: 0, y: clamp_y, z: clamp_z - 1.5}
+}
+
+part pad material PETG print: flipped color "#d9822b" {
+  disc = cylinder(d: 30, h: 10) at {x: 0, y: clamp_y, z: -table_max - 10}
+  seat = cut cylinder(d: 8.6, h: 7) at {x: 0, y: clamp_y, z: tip_z - 7}
+  soft = chamfer disc.bottom.edges 1.5
+}
+
+part main_rod reference color "#b8bcc2" {
+  rod = cylinder(d: 8, h: main_rod_l) at {x: 0, y: rod_front, z: axis_z} along +y
+}
+part clamp_rod reference color "#b8bcc2" {
+  rod = cylinder(d: 8, h: clamp_rod_l) at {x: 0, y: clamp_y, z: clamp_z}
+}
+part washer reference color "#b8bcc2" {
+  ring = tube(od: 16, id: 8.4, h: washer_t) at {x: 0, y: mj - jaw_t - washer_t, z: axis_z} along +y
+}
+
+part table reference color "#c8a878" {
+  top = box(x: 160, y: 120, z: table_max) at {x: 0, y: 63, z: -table_max}
+}
+
+// nuts, so their seats show and are checked
+part nut_main reference color "#d8dade" { n = hex(af: 13, h: 6.8) at {x: 0, y: nut_y, z: axis_z} along +y spin 30; b = cut cylinder(d: 8.1, h: 9) at {x: 0, y: nut_y - 1, z: axis_z} along +y }
+part nut_keeper reference color "#d8dade" { n = hex(af: 13, h: 8) at {x: 0, y: mj - 10.8, z: axis_z} along +y; b = cut cylinder(d: 8.1, h: 10) at {x: 0, y: mj - 11.8, z: axis_z} along +y }
+part nut_clamp reference color "#d8dade" { n = hex(af: 13, h: 6.8) at {x: 0, y: clamp_y, z: arm_top - 3 - nut_h} spin 30; b = cut cylinder(d: 8.1, h: 9) at {x: 0, y: clamp_y, z: arm_top - 4 - nut_h} }
+part nuts_knob reference color "#d8dade" { n = hex(af: 13, h: 13.6) at {x: 0, y: rod_front + 1.1, z: axis_z} along +y; b = cut cylinder(d: 8.1, h: 16) at {x: 0, y: rod_front, z: axis_z} along +y }
+part nuts_clamp_knob reference color "#d8dade" { n = hex(af: 13, h: 13.6) at {x: 0, y: clamp_y, z: clamp_z + 1.1}; b = cut cylinder(d: 8.1, h: 16) at {x: 0, y: clamp_y, z: clamp_z} }
+
+assembly {
+  main_rod   screw +y at {x: 0, y: 0, z: axis_z} lead 1.25 range [(shown - opening) * turns, shown * turns] "turn the knob"
+  knob       with main_rod
+  washer     with main_rod
+  nut_keeper with main_rod
+  nuts_knob  with main_rod
+  nuts_clamp_knob with clamp_rod
+  jaw        slide +y follows main_rod ratio 1 / turns
+  clamp_rod  screw +z at {x: 0, y: clamp_y, z: 0} lead 1.25 range [-1.5 * turns, 0] "table clamp"
+  clamp_knob with clamp_rod
+  pad        slide +z follows clamp_rod ratio 1 / turns
+}
+
+hardware "M8 x 140 threaded rod (main screw)" x1
+hardware "M8 x 80 threaded rod (table clamp)" x1
+hardware "M8 hex nut" x6
+hardware "M8 nylock nut (jaw retainer)" x1
+hardware "M8 washer" x1
+
+// jaw, wide open: work pushes near the top, the screw pushes back at the washer, the bars are held by the tunnels
+fixed jaw.bar_a within y (mj + bar_l - 40)..(mj + bar_l)
+fixed jaw.bar_b within y (mj + bar_l - 40)..(mj + bar_l)
+loadcase jaw_grip {
+  load force on jaw.block.side(+y) within z 45..66 toward -y
+  load force on jaw.block.side(-y) within x -8..8, z 14..30 toward +y
+}
+fixed body.frame within y 4..53, z -0.5..0.5
+loadcase body_grip {
+  load force on body.frame.side(-y) within z 45..66 toward +y
+  load force on body.main_nut.opening toward -y
+}
+loadcase table_clamp { load clamp_force on body.clamp_nut.opening toward -z }
+loadcase filing { load 150 N on body.frame.side(-y) within z 55..66 toward +x }
+
+check single_solid(body, jaw, knob, clamp_knob, pad)
+check min_wall(body, jaw, knob, clamp_knob, pad) >= 1.6
+check width(jaw.block) >= 60
+check gap(jaw.block.side(+y), body.frame.side(-y), pose: "main_rod=min") >= 49.9
+check safety_factor(jaw) >= 2
+check safety_factor(body, case: body_grip, ignore: [grip, foot, foot2, mouth_a, mouth_b, screw_bore, clamp_bore]) >= 2
+check safety_factor(body, case: table_clamp, ignore: [grip, foot, foot2, mouth_a, mouth_b, screw_bore, clamp_bore]) >= 2
+check safety_factor(body, case: filing, ignore: [grip, foot, foot2, mouth_a, mouth_b, screw_bore, clamp_bore]) >= 2
+check deflection(jaw) <= 1 mm
+check assembles(jaw, body)

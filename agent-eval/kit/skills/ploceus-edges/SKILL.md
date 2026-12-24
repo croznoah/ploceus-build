@@ -34,7 +34,7 @@ Edges are chosen by the faces they bound, using face names (see `ploceus-shapes`
 | `cavity.floor.edges` | around a pocket's floor (inside edges: filleting them adds material) |
 | `body.edges` | every edge of every face `body` made, including where those faces meet other features (a block added on `body` adds edges along `body`'s face; the digest's breakdown `(8 along body, 2 along dock)` shows them). To leave those out, name the faces: `edges(dock.top, dock)` |
 | `body.edges(along: z)` | only straight edges parallel to z (also `x`, `y`); works on a face too: `body.side(+x).edges(along: y)` |
-| `edges(a, b)` | where a face of `a` meets a face of `b`; each of `a`, `b` is a feature (all its faces), a face, or a list of them: `edges(plate.top, holes)`, `edges(body.top, body.side(-y))`, `edges(body.top, [body, corners])` |
+| `edges(a, b)` | where a face of `a` meets a face of `b`; each of `a`, `b` is a feature (all its faces), a face, or a list of them: `edges(plate.top, holes)`, `edges(body.top, body.side(-y))`, `edges(body.top, pocket, slot)` (where the first meets any of the others), `edges(body.top, [body, corners])` |
 | `holes.opening.edges` | the rim of a cut where it meets the face it was cut into (the hole's mouth) |
 | `boss.bottom.edges` | the base of an added feature, where it stands on the part (filleting it adds material) |
 | `[sel1, sel2]` | both sets |

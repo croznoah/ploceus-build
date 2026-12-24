@@ -44,7 +44,7 @@ The shape's own x and y lie in the face:
 - A set's middle elsewhere than the face's: `corners(58, 49, center: {x: -10})` (also `row`, `grid`).
 - `at win.corners(inset: 1.5)` gives the corners of that feature's footprint (its floor or bottom), moved in by the inset.
 - `at boss.center` gives the centre of a feature.
-- `repeat 6 around z` turns the whole feature about an axis, 6 in all: `tooth = add polygon([12, -3], [20, 0], [12, 3], h: 10) at {x: 0, y: 0, z: 0} repeat 6 around z`. The axis is `x`, `y` or `z` through the part's origin, or a round face's own (`repeat 4 around hub.side`). Use it for spokes, teeth, slots and any shape placed freely; `tooth[2]` is the second copy.
+- `repeat 6 around z` turns the whole feature about an axis, 6 in all: `tooth = add polygon([12, -3], [20, 0], [12, 3], h: 10) at {x: 0, y: 0, z: 0} repeat 6 around z`. The axis is `x`, `y` or `z` through 0, 0, 0 (of the whole design, not the part's middle), a round face's own (`repeat 4 around hub.side`), or the one through a point (`repeat 4 around {x: 40, y: 0}`: upright there). Use it for spokes, teeth, slots and any shape placed freely; `tooth[2]` is the second copy.
 
 ## How deep or tall
 

@@ -21,7 +21,7 @@ const UNBUILT: &[&str] = &["joint"];
 /// (`ball`, `screw … lead 1.5`, `gear pinion`, `belt pulley`, `cam camshaft`, `roller: 4`,
 /// `continuous`) and
 /// the mates (`mate lid.rim to base.rim`, `align pcb.mount to box.pilots`).
-pub const ASSEMBLY_WORDS: &[&str] = &["ball", "screw", "lead", "gear", "belt", "cam", "roller", "mate", "continuous"];
+pub const ASSEMBLY_WORDS: &[&str] = &["ball", "screw", "lead", "gear", "belt", "cam", "roller", "steps", "mate", "continuous"];
 
 pub fn parse(src: &str) -> (File, Vec<Diag>) {
     parse_at(src, 0)
@@ -30,7 +30,7 @@ pub fn parse(src: &str) -> (File, Vec<Diag>) {
 /// Parse a file whose text starts at `base` in a design's spans (a file it uses or includes):
 /// every span is offset by `base`, so spans from different files never collide.
 pub fn parse_at(src: &str, base: u32) -> (File, Vec<Diag>) {
-    let tokens = match lex(src).and_then(crate::repeat::expand) {
+    let tokens = match lex(src).and_then(crate::function::expand).and_then(crate::repeat::expand) {
         Ok(mut t) => {
             if base > 0 {
                 for tok in &mut t {
@@ -792,6 +792,13 @@ impl Parser {
         self.end_statement("this size")
     }
 
+    /// Whether the next word stands right against the one before it. (All that a call of one's
+    /// own function stands for has the place of the call.)
+    fn touches(&self) -> bool {
+        let (next, prev) = (self.t[self.pos].span, self.prev_span());
+        next.start == prev.end || next == prev
+    }
+
     /// A word of a bought thing's name: tokens with no space between them read as written
     /// (`608-2RS`, `6x3`, `M3x5.7`, `1/4-20x1/2in`, `heat-set`). `None` when the next token
     /// starts none.
@@ -1059,6 +1066,10 @@ impl Parser {
                 return Err(d);
             }
             let kw = self.ident("a clause")?;
+            if !self.in_assembly && matches!(kw.name.as_str(), "at" | "on" | "spin" | "tilt") && out.iter().any(|c: &Clause| c.kw.name == kw.name) {
+                let fix = if kw.name == "at" { "keep one: several places are a list, `at [{x: 0, y: 5}, {x: 20, y: 5}]`, and a pattern is moved with its `center:`" } else { "keep one of them" };
+                return Err(Diag::error("E0106", format!("`{}` is on this line twice", kw.name), kw.span).fix(fix));
+            }
             self.eat_sym(":");
             // `continuity: G2`: a word, not a value.
             if kw.name == "continuity" {
@@ -1583,7 +1594,7 @@ impl Parser {
                 let field = self.ident("a name after `.`")?;
                 let span = e.span.to(field.span);
                 e = Expr { kind: ExprKind::Field { base: Box::new(e), field }, span };
-            } else if self.is_sym("(") && self.t[self.pos].span.start == self.prev_span().end {
+            } else if self.is_sym("(") && self.touches() {
                 // A call only when `(` touches the callee: `f(x)` not `f (x)`.
                 let mut args = self.args()?;
                 let span = e.span.to(self.prev_span());
@@ -1610,7 +1621,7 @@ impl Parser {
                     }
                 }
                 e = Expr { kind: ExprKind::Call { callee: Box::new(e), args }, span };
-            } else if self.is_sym("[") && self.t[self.pos].span.start == self.prev_span().end {
+            } else if self.is_sym("[") && self.touches() {
                 self.bump();
                 self.depth += 1;
                 let index = self.expr()?;

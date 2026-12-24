@@ -1,0 +1,38 @@
+design funnel "Canning funnel that sits on the rim of a 70 mm (regular mouth) jar"
+
+param mouth_id = 60 in 57..70      // clear opening inside the glass rim
+param mouth_od = 70 in 66..82      // outside of the jar mouth, over the thread
+param play     = 1.5 in 0.8..3     // gap per side between spout and glass
+param wall     = 2.2 in 1.6..4
+param spout_l  = 22 in 12..35      // reach below the jar rim
+param bowl_d   = 130 in 110..170   // inside, at the top
+param bowl_h   = 46 in 40..80
+
+let ro = mouth_id/2 - play          // spout outside
+let ri = ro - wall                  // throat
+let rl = mouth_od/2 + 8             // seat outside
+let rt = bowl_d/2
+let k  = (rt - ri)/bowl_h           // bowl run per rise
+let tr = wall*sqrt(1 + k*k)         // bowl wall measured level
+let zt = spout_l + 3 + bowl_h
+let zs = spout_l + 3                // seat top; the bowl starts here, so the neck keeps its wall
+let zf = (rl + zs - ri - tr + k*zs)/(1 + k)  // 45 deg seat flank meets bowl
+
+part jar reference {
+  glass  = tube(od: mouth_od - 4, id: mouth_id, h: 60) at {x: 0, y: 0, z: spout_l - 60}
+  thread = add tube(od: mouth_od, id: mouth_id + 2, h: 3) at {x: 0, y: 0, z: spout_l - 8}
+}
+
+part funnel material PETG print: flipped color "#e8913a" {
+  body = revolve(polygon([ri, 0], [ro - 0.8, 0], [ro, 2], [ro, spout_l + 1], [rl, spout_l + 1], [rl, zs], [ri + tr + k*(zf - zs), zf], [rt + tr - k*7, zt - 7], [rt + tr + 3, zt - 3], [rt + tr + 3, zt], [rt, zt], [ri, zs, r: 5]))
+  seat = add tube(od: 2*rl, id: 2*ro - 1, h: 2) at {x: 0, y: 0, z: spout_l}
+  // air leaves the jar through these while it fills
+  vents = cut box(x: rl - ro + 2, y: 4, z: 1.5) at {x: (rl + ro)/2 + 1, y: 0, z: spout_l} repeat 4 around z
+}
+
+fixed funnel.seat.bottom
+load 50 N on funnel.body.top
+check single_solid(funnel)
+check min_wall(funnel) >= 1.4
+check safety_factor(funnel, fine: true) >= 2
+check fits_bed(funnel, bed: size(220, 220, 250))

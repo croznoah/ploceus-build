@@ -918,3 +918,16 @@ What it turned up, now fixed (`agent_wishes.rs`, `mesh_tidy.rs`):
 - Said twice or against itself: "first bite into …" for a screw whose nut is named on the next line; the same line for five trays alike.
 
 Left: a check for ratchets and pawls, and for how hard a clip goes on and comes off; a bolt's whole stack in one line; a moulded pin as a joint's stop; a named outline and one's own functions; a tilted working frame; a warning when a cut breaks through a wall it was not aimed at.
+
+## Agent round r6 (agent-r6, Opus 5.6 medium, 2026-12-23): 14/14 pass
+
+New prompts from small everyday parts to a printed differential; judged by eye, every designer interviewed. Mean 327 s, median 226 s, $13.46 ($0.96 each). Slowest: the differential (1,417 s), whose motion check took more processor time than one build may have, so its designer never saw what ran into what.
+
+What it turned up, now fixed (`agent_wishes.rs`):
+
+- No answer: strength of thin-walled parts (a funnel, a bird feeder, a strainer) needed more elements than the time allows, and the message blamed small rounds. A coarser second try (elements up to two walls across) answers; it reads up to 16% high against a fine solve on the parts compared. The analysis mesh of a cone that runs to a small tip was too coarse at its wide end, by a flat triangle across the funnel's bowl; exported meshes were right.
+- Too slow: the motion check of meshed gears looked at every step exactly. It now asks only where something other than teeth is near: 268 s of processor time became 53 s, and a build cut short says what it had found.
+- Could not be written: a function; an outline used twice, or grown for its pocket; motion that stops and goes (a Geneva drive); a value in text; copies turned about a point.
+- Silent: a second `at` on one line replaced the first.
+
+Left: a check for a clip pushed on a round bar, and for whether a clamp or wedge slips; ratchets and pawls; a tilted working frame; loads handed from part to part through an assembly; the net force and torque of a load case in its note.

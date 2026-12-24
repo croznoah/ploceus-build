@@ -1,0 +1,69 @@
+bag_hook: Folding table-edge hook for a 6 kg backpack
+built in 2749 ms, 4 parts, 2 errors, 0 warnings (2 accepted); 2 of 9 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0514 arm.inner, E0520 upright.bevel (each with its fix under `problems` at the end)
+
+part table (reference): 160 x 200 x 38 mm (x -160..0, y -100..100, z -38..0), 1,203,638 mm³, 8 faces
+  slab  polygon 4 points h200 at … along -y    +1,203,638 mm³  [x -160..0, y -100..100, z -38..0]
+
+part arm (PETG): 80.3 x 43.2 x 26.8 mm (x -55..25.3, y -21.6..21.6, z -9..17.8), 35,571.3 mm³, 24 faces, 1 hole or loop through
+  body     polygon 8 points h43.2 at … along -y               +67,223.3 mm³  [x -55..25.3, y -21.6..21.6, z -9..17.8]
+  channel  polygon 4 points h30.8 at … along -y               −31,439.9 mm³  [x -55..16.1, y -15.4..15.4, z -9..13.3]
+  inner    fillet                                            FAILED (see problems)
+  pin      hole d5 (Dowel pin, hardened 5x40) on body.top (facing -y) at …, also opens through channel.opening, channel.floor        −212.1 mm³  [x 6.5..11.5, y -21.6..20, z 3.5..8.5]
+
+part upright (PETG): 22.8 x 30 x 110.5 mm (x 2..24.8, y -15..15, z -97.5..13), 44,447.9 mm³, 20 faces, 3 holes or loops through
+  bevel    chamfer                                           FAILED (see problems)
+  (4 more features built; --detail upright lists them)
+
+part hook (PETG): 63 x 14.2 x 31.5 mm (x -47..16, y -7.1..7.1, z -97.5..-66), 12,381.9 mm³, 65 faces, 1 hole or loop through
+  (3 features built; --detail hook lists them)
+
+checks
+  FAIL  safety_factor(arm, case: tug) >= 2  (safety_factor(arm, case: tug) is 1.51 (against PETG yield 38.3 MPa in the peak's direction; peak 25.4 MPa at (-12.5, -21.6, 0)) in case tug [FEA: 78,155 quadratic tets, 1807 ms; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse infill is weaker than this; fix: make `arm` about 1.16× deeper in the direction it bends near (-12.5, -21.6, 0) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+  pass  safety_factor(upright, case: tug) >= 2  (safety_factor(upright, case: tug) is 5.74 (against PETG yield 45 MPa in the peak's direction; peak 7.83 MPa at (2, -7.5, -80.4)) in case tug [FEA: 34,073 quadratic tets, 2603 ms; fine FEA: the quick one could not answer]; assumes solid plastic (100% … [more: --detail all]
+  pass  safety_factor(hook, case: tug) >= 2  (safety_factor(hook, case: tug) is 2.63 (against PETG yield 45 MPa in the peak's direction; peak 17.1 MPa at (-14.2, 6.3, -80.8)) in case tug [FEA: 64,526 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid plastic … [more: --detail all]
+  pass  creep(arm, for: 1 year, case: bag) <= 1 mm  (creep(arm, for: 1 year, case: bag) is 0.293 mm after 1 year at 23 °C (from 0.147 mm at first; 8.31 MPa peak, creep strain grows it 2×) in case bag [FEA: 78,155 quadratic tets, 2642 ms; fine FEA: the quick one could not answer]; assumes solid … [more: --detail all]
+  FAIL  creep(upright, for: 1 year, case: bag) <= 1 mm  (creep(upright, for: 1 year, case: bag) is 1.09 mm after 1 year at 23 °C (from 0.552 mm at first; 2.56 MPa peak, creep strain grows it 1.97×) in case bag [FEA: 34,073 quadratic tets, 2616 ms; fine FEA: the quick one could not answer]; assumes solid plastic (100% infill): sparse infill is weaker than this; fix: make `upright` about 1.03× deeper in the direction it bends near (22.8, 1.2, -97.5) (deflection goes as 1/depth³), or shorten the span, or add a rib along it)  [C0306]
+  pass  creep(hook, for: 1 year, case: bag) <= 1.5 mm  (creep(hook, for: 1 year, case: bag) is 0.728 mm after 1 year at 23 °C (from 0.367 mm at first; 5.59 MPa peak, creep strain grows it 1.98×) in case bag [FEA: 64,526 quadratic tets, from the cache; fine FEA: the quick one could not answer]; … [more: --detail all]
+  pass  single_solid(arm)  [C0101]
+  pass  single_solid(upright)  [C0101]
+  pass  single_solid(hook)  [C0101]
+note[N0300] motion: `upright` hinge about +y through (9, 0, 6), 0..90°: see W0570
+note[N0300] motion: `hook` hinge about +y through (9, 0, -82.5), 0..90° on `upright`: see W0570
+note[N0201] hardware: 1x 5x40 dowel pin at `arm.pin`: in a d5 hole
+note[N0201] hardware: 1x 5x28 dowel pin at `upright.pin`: in a d5 hole
+note[N0202] bill of materials: make arm (45.2 g PETG, 35.6 cm³), upright (56.4 g PETG, 44.4 cm³), hook (15.7 g PETG, 12.4 cm³); buy 5x40 dowel pin, 5x28 dowel pin; not made here (reference) table
+note[N0110] gaps between parts: `table` touches `arm` in 2 places: [x -55..-11.6, y -21.6..-15.4, z 0], [x -55..-11.4, y 15.4..21.6, z 0]; `table` to `upright` 2 mm at the closest, near (1, 14.4, -26); `arm` to `upright` 0.1 mm at the closest, near (16.1, -14.4, -9); `upright` to `hook` 0.1 mm at the closest, near (16.1, 5.9, -95); 2 other pairs more than 10 mm apart
+note[N0604] print: `arm` lies on its +z side (`print: +z`): 80.3 x 43.2 x 26.8 mm, 2907.4 mm² on the bed; needs no support; the load paths from `arm.body.side(-z)` to `arm.pin` run along the layers (the strong way)
+note[N0604] print: `upright` lies on its -x side (`print: -x`): 30 x 110.5 x 22.8 mm, 2025 mm² on the bed; needs no support; bridges `slot_.side(2)` 15 mm … [more: --detail N0604]
+note[N0604] print: `hook` lies on its -y side (`print: -y`): 63 x 31.5 x 14.2 mm, 724.5 mm² on the bed; needs no support; the load paths from `hook.pin`, … [more: --detail N0604]
+note[N0602] material: `arm` PETG 45.2 g solid, about 19.6 g printed, 6.4 m of filament; `upright` PETG 56.4 g solid, about 21.9 g printed, 7.18 m of filament; `hook` PETG 15.7 g solid, about 6.4 g printed, 2.09 m of filament; in all PETG 47.9 g, 15.67 m (printed with 2 walls, 4 top and bottom layers and 15% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0590] accepted W0570 `upright` ("only meets the table: it is folded after it is taken off the table"): `upright` runs into `table` from 3.52° (free up to … [more: --detail N0590]
+note[N0590] accepted W0570 `hook` ("only meets the table: it is folded after it is taken off the table"): `hook` runs into `table` from 35.35° (free up to … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case bag: 7 loads, 5 supports; the loads add up to 176.52 N toward -z
+  case tug: 7 loads, 5 supports; the loads add up to 540 N toward -z
+
+problems
+error[E0514] arm.inner: `channel` has no face `top`
+  --> design.weave:33:20
+   |  inner   = fillet channel.top.edges, channel.bottom.edges 2
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: side(-z) (faces +z), side(4) (faces +z), side(+x) (faces -x), side(3) (faces -x), round(3), side(+z) (faces -z), side(2) (faces -z), side(-x) (faces +x), side(1) (faces +x), opening (faces -y), floor (faces +y)
+error[E0520] upright.bevel: a chamfer of 2.3 mm does not fit on the edge between body.bottom and body.round(3): the edge turns round a corner of radius 2 mm, tighter than the chamfer
+  --> design.weave:40:3
+   |  bevel = chamfer body.top.edges, body.bottom.edges 2.3
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest chamfer that fits there is just under 2 mm (round the corner more first, or use a smaller chamfer)
+   = kernel: chamfer, blend-size (too-tight): body.bottom (plane), body.round(3) (cylinder), edge 13 (circle); size 2.3; radius 2; largest 2
+summarised: the full digest is 16625 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 2 of 9 checks FAILED; first error[E0514] arm.inner; fix: its faces are: side(-z) (faces +z), side(4) (faces +z), side(+x) (faces -x), side(3) (faces -x), round(3), side(+z) (faces -z), side(2) (faces -z), side(-x) (fa…; all of them, with fixes, under `problems` above
+=====NOTABLE
+problems: E0514 arm.inner, E0520 upright.bevel (each with its fix under `problems` at the end)
+note[N0300] motion: `upright` hinge about +y through (9, 0, 6), 0..90°: moves freely, hits nothing; stopped at 0° (`upright` meets `arm`) and 90° (`upright` meets `arm`)
+note[N0300] motion: `hook` hinge about +y through (9, 0, -82.5), 0..90° on `upright`: moves freely, hits nothing; stopped at 0° (`hook` meets `upright`) and 90° (`hook` meets `upright`)
+error[E0514] arm.inner: `channel` has no face `top`
+error[E0520] upright.bevel: a chamfer of 2.3 mm does not fit on the edge between body.bottom and body.round(3): the edge turns round a corner of radius 2 mm, tighter than the chamfer
+end: 2 errors, 0 warnings; 2 of 9 checks FAILED; first error[E0514] arm.inner; fix: its faces are: side(-z) (faces +z), side(4) (faces +z), side(+x) (faces -x), side(3) (faces -x), round(3), side(+z) (faces -z), side(2) (faces -z), side(-x) (fa…; all of them, with fixes, under `problems` above

@@ -1,0 +1,91 @@
+design window_feeder "Window bird feeder on two 40 mm suction cups, with a rain roof that tips up for refilling"
+mounted on wall
+
+// --- suction cups: measure yours ---
+param neck_d = 6 in 4..8 "suction cup neck diameter"
+param head_d = 10 in 8..13 "button behind the neck"
+param neck_l = 4.4 in 3..7 "neck length between cup and button"
+param cup_h = 14 in 10..18 "window to the back of the feeder, cup pressed on"
+// --- feeder ---
+param width = 140 in 110..150
+param wall = 3 in 2.4..4
+param hopper = 43 in 30..50 "seed space, front to back"
+param tray = 40 in 30..50
+param rim = 22 in 16..28 "height of the perch rim"
+param slope = 14 in 10..20 "roof slope, degrees"
+param overhang = 35 in 25..40 "roof beyond the perch"
+param axis_z = 118 in 110..130
+
+let c = cos(slope)
+let s = sin(slope)
+let yb = -cup_h                    // back of the body
+let ya = yb - 5                    // hinge axis
+let rb = 6.6                       // hinge barrel radius
+let vr = 7                         // roof underside above the axis
+let yh = yb - wall - hopper        // hopper front
+let yt = yh - 2.4                  // front of the divider
+let yf = yt - tray - wall          // front of the body
+let run = (ya - yf) / c            // along the roof to the body front
+let lf = run + overhang / c        // along the roof to its front edge
+let win = width - 2*wall
+let cx = width/2 + 14              // suction cup centres
+let cz = axis_z - 28
+let ear_t = neck_l - 0.4
+let lw = width + 1                 // between the roof's skirts
+
+part glass reference fixed color "#bcd8e4" {
+  pane = box(300, 4, h: 260) at {x: 0, y: 2, z: -40}
+}
+for i, sx in [-1, 1] {
+  part cup[i] reference fixed soft color "#d8e6ea" {
+    disc = cone(d1: 40, d2: 12, h: cup_h) at {x: sx*cx, y: 0, z: cz} along -y
+    neck = add cylinder(d: neck_d, h: neck_l) at {x: sx*cx, y: yb, z: cz} along -y
+    head = add cylinder(d: head_d, h: 3) at {x: sx*cx, y: yb - neck_l, z: cz} along -y
+  }
+}
+
+part body material PETG color "#5f7f5a" {
+  shell = polygon([yb, 0], [yb, axis_z - 4.2], [ya, axis_z], [ya - rb*s, axis_z + rb*c], [yf, axis_z - run*s + rb*c - rb*s*s/c], [yf, 0], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  seeds = cut polygon([yh, wall], [yb - wall, wall + hopper*0.9], [yb - wall, 200], [yh, 200], h: win) at {x: -win/2, y: 0, z: 0} along +x
+  dish  = cut polygon([yt, wall], [yf + wall, wall], [yf + wall, rim], [yf - 5, rim], [yf - 5, 200], [yt, 200], h: win) at {x: -win/2, y: 0, z: 0} along +x
+  barrel = add cylinder(d: 2*rb, h: width) at {x: -width/2, y: ya, z: axis_z} along +x
+  flare = add polygon([yb - 1, axis_z - 13], [yb - wall, axis_z - 11.35], [ya - 4.6, axis_z - 4.7], [ya, axis_z], [yb - 1, axis_z - 3], h: width) at {x: -width/2, y: 0, z: 0} along +x
+  gates = cut polygon([-9, 0], [9, 0], [9, 12], [4, 17], [-4, 17], [-9, 12], h: 4) at [for i in 0..5: {x: (i - 2.5)*22, y: yh + 0.5, z: wall}] along -y
+  drains = cut cylinder(d: 3, h: wall + 2) at [for i in 0..8, j in 0..2: {x: (i - 4)*14, y: yf + wall + 6 + j*13, z: -1}]
+  feet = add box(x: 10, y: cup_h + 1, z: 14) at [{x: -width/2 + 8, y: (yb - 1)/2, z: 0}, {x: width/2 - 8, y: (yb - 1)/2, z: 0}]
+  ear = add polygon([width/2 - 1, cz - 46], [cx + 13, cz - 20], [cx + 13, cz + 5, r: 5], [cx + 7, cz + 11, r: 5], [width/2 - 1, cz + 11], h: ear_t) at {x: 0, y: yb, z: 0} along -y mirror x
+  slots = cut stroke([cx, cz - 14], [cx, cz], w: neck_d + 0.6, h: 20, round: true) at {x: 0, y: yb + 5, z: 0} along -y mirror x
+  entry = cut cylinder(d: head_d + 2, h: 20) at [{x: -cx, y: yb + 5, z: cz - 14}, {x: cx, y: yb + 5, z: cz - 14}] along -y
+  entry_top = cut polygon([-(head_d/2 + 1)*0.7071, (head_d/2 + 1)*0.7071], [0, 0], [(head_d/2 + 1)*0.7071, (head_d/2 + 1)*0.7071], [0, (head_d/2 + 1)*1.4142], h: 20) at [{x: -cx, y: yb + 5, z: cz - 14}, {x: cx, y: yb + 5, z: cz - 14}] along -y  // pointed, prints without support
+  pinch = add cylinder(d: 2, h: ear_t) at [for a in [-1, 1], b in [-1, 1]: {x: a*cx + b*(neck_d/2 + 0.7), y: yb, z: cz - 5}] along -y
+  threads_l = cut hole(M3 tap, depth: 14) at {x: -width/2, y: ya, z: axis_z} along +x
+  threads_r = cut hole(M3 tap, depth: 14) at {x: width/2, y: ya, z: axis_z} along -x
+  perch = fillet edges(shell.side(-y), dish) 1.2
+}
+
+part roof material PETG color "#b5623c" print: slab.side(3) {
+  slab = polygon([ya + 9*c - vr*s, axis_z + 9*s + vr*c], [ya - lf*c - vr*s, axis_z - lf*s + vr*c], [ya - lf*c - (vr+3)*s, axis_z - lf*s + (vr+3)*c], [ya + 9*c - (vr+3)*s, axis_z + 9*s + (vr+3)*c], h: lw + 6) at {x: -lw/2 - 3, y: 0, z: 0} along +x
+  skirt = add polygon([ya + 9*c - (vr+1)*s, axis_z + 9*s + (vr+1)*c], [ya + 6*c + 6*s, axis_z + 6*s - 6*c], [ya - lf*c + 6*s, axis_z - lf*s - 6*c], [ya - lf*c - (vr+1)*s, axis_z - lf*s + (vr+1)*c], h: 3) at [{x: -lw/2 - 3, y: 0, z: 0}, {x: lw/2, y: 0, z: 0}] along +x
+  lip = add polygon([ya - (lf-3)*c - (vr+1)*s, axis_z - (lf-3)*s + (vr+1)*c], [ya - (lf-3)*c + 2*s, axis_z - (lf-3)*s - 2*c], [ya - lf*c + 2*s, axis_z - lf*s - 2*c], [ya - lf*c - (vr+1)*s, axis_z - lf*s + (vr+1)*c], h: lw + 2) at {x: -lw/2 - 1, y: 0, z: 0} along +x
+  pivot_l = cut hole(M3 clearance) at {x: -lw/2 - 3, y: ya, z: axis_z} along +x through 3
+  pivot_r = cut hole(M3 clearance) at {x: lw/2 + 3, y: ya, z: axis_z} along -x through 3
+}
+
+assembly {
+  roof hinge -x at {y: ya, z: axis_z} on body range [0, 106] "tip up to refill"
+}
+hardware M3x16 x1 at roof.pivot_l "hinge bolt"
+hardware M3x16 x1 at roof.pivot_r "hinge bolt"
+
+// full of seed (about 0.4 kg) plus the feeder itself; a pigeon on the rim
+fixed body.slots
+rests body.feet.side(+y)
+load 10 N on body.seeds
+load 6 N on body.dish.side(+z) toward -z
+// strength: the hanging ears carry everything; one ear solved alone (16 N down, 10 N outward) has a margin of 14.9 in solid PETG
+check single_solid(body)
+check single_solid(roof)
+check min_wall(body) >= 1.6
+check min_wall(roof) >= 1.6
+check gap(roof, body) >= 0.3
+check fits_bed(body, bed: size(220, 220, 250))

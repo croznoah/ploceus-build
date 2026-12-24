@@ -1,0 +1,75 @@
+window_feeder: Window bird feeder on two 40 mm suction cups, with a rain roof that tips up for refilling
+built in 819 ms, 5 parts, 1 error, 5 warnings; 6 checks pass, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0108, W0577 body, W0752 body, W0753 body, W0751 roof, W0754 roof (each with its fix under `problems` at the end)
+
+part glass (reference): 300 x 4 x 260 mm (x -150..150, y 0..4, z -40..220), 312,000 mm³, 6 faces
+  pane  box 300x4x260 at …      +312,000 mm³  [x -150..150, y 0..4, z -40..220]
+
+part cup1 (reference): 40 x 21.4 x 40 mm (x -104..-64, y -21.4..0, z 70..110), 8,511.4 mm³, 7 faces
+  (3 features built; --detail cup1 lists them)
+
+part cup2 (reference): the same as `cup1`, at x 64..104, y -21.4..0, z 70..110
+
+part body (PETG): 194 x 105.4 x 124.6 mm (x -97..97, y -105.4..0, z 0..124.6), 323,394 mm³, 111 faces, 32 holes or loops through
+  (15 more features built; --detail body lists them)
+
+part roof (PETG): 147 x 131.093 x 47.97 mm (x -73.5..73.5, y -142.819..-11.727, z 81.91..129.88), 73,233.6 mm³, 16 faces, 2 holes or loops through
+  (5 more features built; --detail roof lists them)
+
+checks
+  skip  safety_factor(body) >= 2  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA would need about 176,941 tetrahedra for `body` even with its curved faces faceted coarser and a coarse start, more than mesh and solve in the 5 s fine budget: the small facets of `body.barrel.side` and `body.entry.side` need elements about as small all along them; if what they do is not what is being checked, leave them out of it: `ignore: [perch, threads_l, threads_r, drains, barrel, entry]` in the check's brackets; or give them a larger radius; hand formulas only say it is at most 56.5 (the section through (0, -86.5, 4.6) (34.5 x 140 mm, 747 mm²) carries all the load past it to the supports: 0.0222 MPa at (-67, -105.4, 25.7) by beam bending, so its peak stress is at least that (safety factor at most 1483); the 3 mm wall pushed at (0, -105.4, 17.9) bends there to about 0.583 MPa, as a plate), so its strength is not proven)  [C0303]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(roof)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 2.4 mm, between `seeds.side(4)` and `dish.side(6)` near (64.3, -61.2, 8.7))  [C0201]
+  pass  min_wall(roof) >= 1.6  (min_wall(roof) is 3 mm, between `slab.side(2)` and `lip.side(1)` near (23.5, -140.4, 93.9))  [C0201]
+  pass  gap(roof, body) >= 0.3  (gap(roof, body) is 0.4 mm at the closest, near (-70, -20.6, 124.6), between `roof.slab` and `body.shell`)  [C0202]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `roof` hinge about -x through (0, -19, 118), 0..106°: moves freely, hits nothing; stopped at 0° (`roof` meets `body`); past 106° it runs on 2 to 8° until `roof` meets `glass`
+note[N0303] drops: `glass`, let go where it is modelled, does not stay: it moves 206 mm and comes to rest on `body.feet`, `body.shell` with its centre at (0, 2, -116), after touching `cup1.disc`, `cup2.disc`
+note[N0201] hardware: 1x M3x16 at `roof.pivot_l`: 16 mm long from under the head; thread 12.5 mm into `body`
+note[N0201] hardware: 1x M3x16 at `roof.pivot_r`: 16 mm long from under the head; thread 12.5 mm into `body`
+note[N0202] bill of materials: make body (410.7 g PETG, 323.4 cm³), roof (93 g PETG, 73.2 cm³); buy M3x16 (hinge bolt), M3x16 (hinge bolt); not made here (reference) glass, cup1, cup2
+note[N0111] sharp outside edges running into the rounds on `body`: 4 (2 along x [x -70..-68.2, y -105.4, z 102.5] [x 68.2..70, y -105.4, z 102.5]; 2 slanted [x … [more: --detail N0111]
+note[N0110] gaps between parts: `glass` touches `body` in 2 places: [x -67..-57, y 0, z 0..14], [x 57..67, y 0, z 0..14]; `cup1` touches `body` over x … [more: --detail N0110]
+note[N0610] print: `body` (297.8 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0604] print: `body` lies on its -z side as modelled: 194 x 105.4 x 124.6 mm, 12888 mm² on the bed; needs support under 5 faces (297.8 mm²): … [more: --detail N0604]
+note[N0604] print: `roof` lies on its -z side (`print: -z`): 147 x 131.1 x 48 mm, 0 mm² on the bed; needs support under 2 faces (786.7 mm²): `skirt.side(2)[1]` … [more: --detail N0604]
+note[N0602] material: `body` PETG 410.7 g solid, about 189.3 g printed, 61.97 m of filament; `roof` PETG 93 g solid, about 58.9 g printed, 19.29 m of filament; … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `roof`; plate 2: `body`); export writes one 3MF per plate
+note[N0600] structural: `body` case main: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (0, -85.3, … [more: --detail N0600]
+note[N0703] balance: `roof` (93.007 g) turns about the x axis through (0, -19, 118): centre of mass (0, -80.5, 110) at 62 mm from the axis, inertia 510087 … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 2 supports; the loads add up to 12.097 N toward -z tilted 34.6° toward +y
+    force 10 N over body.seeds (36,876.2 mm², 5 faces) toward -z tilted 4.9° toward +y on `body`
+    force 6 N over body.shell.side(-y) (3,206 mm², 1 face) toward +y on `body`
+    fixed body.slots on `body` (197.4 mm², 8 faces, facing -z)
+    rests on body.feet.side(+y) on `body` (280 mm², 1 face, facing +y)
+
+problems
+error[E0108] `print: roof.slab.side(+z)`: `roof` has no flat face `roof.slab.side(+z)` to lie on
+  --> design.weave:65:48
+   |  part roof material PETG color "#b5623c" print: roof.slab.side(+z) {
+   |                                                 ^^^^^^^^^^^^^^^^^^
+   = fix: name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`
+warning[W0577] `body` and `cup1` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -97..-64, y -21.4..0, z 70..110). `cup1` cannot be put in place or taken out as modelled. Moved up it stops after 5.23 mm: `cup1.neck` against `body.ear`, `body.slots` within [x -86.99..-81, y -18..-14, z 92.8..98.23]. Moved toward +x it stops after 5.23 mm: `cup1.neck` against `body.slots`, `body.ear` within [x -81.2..-75.77, y -18..-14, z 87.06..92.99].
+  --> design.weave:47:6
+   = fix: make a way in where it stops: open the cut it sits in toward the side it comes out of (a notch open to the edge instead of a closed window), or split the part that holds it, with a lid
+warning[W0752] body: `body` lying on its -z side bridges too far: `gates.opening[1]` a flat underside bridging 38 mm, more than the 15 mm the material spans, 91.2 mm² at [x -63..-25, y -62.4..-60, z 20]; `gates.opening[2]` a flat underside bridging 38 mm, more than the 15 mm the material spans, 91.2 mm² at [x -19..19, y -62.4..-60, z 20]; `gates.opening[3]` a flat underside bridging 38 mm, more than the 15 mm the material spans, 91.2 mm² at [x 25..63, y -62.4..-60, z 20]
+  --> design.weave:47:6
+   = fix: narrow the opening to 15 mm or less, or split the span with ribs under it: `gates_rib = add box(1.6, 2.4, h: 17) at {x: -50.33, y: -61.2, z: 3}, {x: -37.67, y: -61.2, z: 3}` (tried: it builds but does not clear this, so adapt it), `gates_rib2 = add box(1.6, 2.4, h: 17) at {x: -6.33, y: -61.2, z: 3}, {x: 6.33, y: -61.2, z: 3}` (tried: it builds but does not clear this, so adapt it), `gates_rib3 = add box(1.6, 2.4, h: 17) at {x: 37.67, y: -61.2, z: 3}, {x: 50.33, y: -61.2, z: 3}` (tried: it builds but does not clear this, so adapt it) as the part's last lines (built and checked: the shorter bridges hold)
+warning[W0753] body: `body` lying on its -z side has round holes lying level that are too big to bridge: `entry.side[1]` a d12 hole lying level: its top arc sags past 10 mm, 12.1 mm² at [x -88.5..-79.6, y -18..-14, z 80..81]; `entry.side[2]` a d12 hole lying level: its top arc sags past 10 mm, 12.1 mm² at [x 79.5..88.4, y -18..-14, z 80..81]
+  --> design.weave:47:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0751] roof: `roof` lying on its -z side needs support under 786.7 mm²: `skirt.side(2)[1]` overhangs at 76 deg from upright (50 prints), 393.3 mm² at [x -73.5..-70.5, y -138.9..-11.7, z 81.9..113.6]; `skirt.side(2)[2]` overhangs at 76 deg from upright (50 prints), 393.3 mm² at [x 70.5..73.5, y -138.9..-11.7, z 81.9..113.6]
+  --> design.weave:65:6
+   = fix: it is only modelled leaning: `part roof print: slab.side(3) {` (tried: it builds) lays that flat face on the bed, where it needs no support
+warning[W0754] roof: `roof` lying on its -z side stands 48 mm tall on 2.6 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:65:6
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+summarised: the full digest is 13619 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 5 warnings; 6 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0108] `print: roof.slab.side(+z)`: `roof` has no flat face `roof.slab.side(+z)` to lie on; fix: name a flat face as `feature.face` (`print: body.side(+x)`, `print: tie.bottom`), or a side: +x, -x, +y, -y, +z, -z, `flipped`, `auto`; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 54 ms)
+wrote b.png (1 view, drawn on the CPU in 87 ms)
+wrote c.png (2 views, drawn on the CPU in 44 ms)

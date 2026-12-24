@@ -1,0 +1,55 @@
+design grommet "Two-piece desk cable grommet, 60 mm hole, 25 mm top"
+param hole_d = 60 in 50..80        // hole in the desk
+param desk_t = 25 in 15..40        // desk top thickness
+param cable_d = 12 in 4..14        // thickest cable
+param fit = 0.3 in 0.15..0.5       // clearance per side
+param wall = 2.7 in 2..4
+let sleeve_d = hole_d - 2*fit
+let bore_d = sleeve_d - 2*wall
+let flange_d = hole_d + 14
+let flange_h = 5
+let cap_t = 3
+let recess_d = bore_d + 4.4
+let slot_w = cable_d + 1
+let seat = (recess_d - bore_d)/2      // 45 degree seat: prints without support, centres the cap
+let cap_z = flange_h - cap_t - fit     // underside of the cap disc when seated
+let skirt_d = bore_d - 2*fit
+let sleeve_l = desk_t - 4
+
+part desk reference {
+  top = box(160, 120, h: desk_t) at {x: 0, y: 0, z: -desk_t}
+  bore = cut cylinder(d: hole_d, h: desk_t + 2) at {x: 0, y: 0, z: -desk_t - 1}
+}
+part cable reference {
+  cord = cylinder(d: cable_d, h: desk_t + 60) at {x: 12, y: 0, z: -desk_t - 25}
+}
+part body material PETG print: flipped {
+  flange = cylinder(d: flange_d, h: flange_h)
+  sleeve = add cylinder(d: sleeve_d, h: sleeve_l + 1) at {x: 0, y: 0, z: -sleeve_l}
+  recess = cut cylinder(d: recess_d, h: cap_t) at {x: 0, y: 0, z: flange_h - cap_t}
+  ledge = cut cone(d1: bore_d, d2: recess_d, h: seat) at {x: 0, y: 0, z: flange_h - cap_t - seat}
+  bore = cut cylinder(d: bore_d, h: sleeve_l + flange_h + 2) at {x: 0, y: 0, z: -sleeve_l - 1}
+  rim = chamfer edges(flange.top, flange.side) 1.5
+  lead = chamfer edges(sleeve.bottom, sleeve.side) 0.8
+}
+part cap material PETG print: flipped {
+  disc = cylinder(d: recess_d - 2*fit, h: cap_t + fit) at {x: 0, y: 0, z: cap_z}
+  taper = add cone(d1: skirt_d, d2: recess_d - 2*fit, h: seat) at {x: 0, y: 0, z: cap_z - seat}
+  skirt = add cylinder(d: skirt_d, h: 7) at {x: 0, y: 0, z: cap_z - 7}
+  hollow = cut cylinder(d: skirt_d - 4.4, h: 7) at {x: 0, y: 0, z: cap_z - 7}
+  slot_end = cut cylinder(d: slot_w, h: 30) at {x: 0, y: 0, z: -15}
+  slot_run = cut box(hole_d, slot_w, h: 30) at {x: hole_d/2, y: 0, z: -15}
+  soft = chamfer edges(disc.top) 0.6
+}
+assembly {
+  cap slide +z range [0, 30] "lift out"
+}
+fixed body.flange.bottom
+rests cap.taper.side
+load 100 N on cap.disc.top
+check safety_factor(cap) >= 2
+check single_solid(body)
+check single_solid(cap)
+check min_wall(body) >= 1.6
+check min_wall(cap) >= 1.6
+check gap(cap, cable) >= 0.4
