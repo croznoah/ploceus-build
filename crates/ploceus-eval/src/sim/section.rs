@@ -174,13 +174,18 @@ fn inside(segs: &[((f64, f64), (f64, f64))], walls: &[f64]) -> [f64; 6] {
     let n = (4.0 * (hi - lo) / least).clamp(24.0, 160.0) as usize;
     let w = (hi - lo) / n as f64;
     let mut out = [0.0; 6];
-    let (mut cross, mut wall): (Vec<f64>, Vec<(f64, f64)>) = Default::default();
-    for k in 0..n {
-        let y = lo + (k as f64 + 0.5) * w;
-        cross.clear();
-        wall.clear();
-        for (&(p, q), &r) in segs.iter().zip(walls) {
-            if y < p.1.min(q.1) - r || y > p.1.max(q.1) + r {
+    // Per line, where it crosses a side, and its stretches in a wall.
+    let mut lines: Vec<(Vec<f64>, Vec<(f64, f64)>)> = vec![Default::default(); n];
+    for (&(p, q), &r) in segs.iter().zip(walls) {
+        let (low, high) = (p.1.min(q.1) - r, p.1.max(q.1) + r);
+        let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+        let l = (dx * dx + dy * dy).sqrt();
+        // (One more either way: rounding.)
+        let from = (((low - lo) / w).floor() - 1.0).max(0.0) as usize;
+        let to = (((high - lo) / w).ceil() + 1.0).max(0.0) as usize;
+        for (k, (cross, wall)) in lines.iter_mut().enumerate().take(to).skip(from) {
+            let y = lo + (k as f64 + 0.5) * w;
+            if y < low || y > high {
                 continue;
             }
             if (p.1 > y) != (q.1 > y) {
@@ -196,8 +201,6 @@ fn inside(segs: &[((f64, f64), (f64, f64))], walls: &[f64]) -> [f64; 6] {
                     to(c.0 + d.sqrt());
                 }
             }
-            let (dx, dy) = (q.0 - p.0, q.1 - p.1);
-            let l = (dx * dx + dy * dy).sqrt();
             if l > 1e-12 && dy.abs() > 1e-12 {
                 for side in [r, -r] {
                     let t = (y - (p.1 + side * dx / l)) / dy;
@@ -210,6 +213,9 @@ fn inside(segs: &[((f64, f64), (f64, f64))], walls: &[f64]) -> [f64; 6] {
                 wall.push((a, b));
             }
         }
+    }
+    for (k, (cross, wall)) in lines.iter_mut().enumerate() {
+        let y = lo + (k as f64 + 0.5) * w;
         cross.sort_by(f64::total_cmp);
         wall.sort_by(|a, b| a.0.total_cmp(&b.0));
         for c in cross.chunks_exact(2) {

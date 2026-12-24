@@ -20,6 +20,7 @@ use crate::sim::mat::SimMat;
 use crate::{Model, PartModel};
 use ploceus_geom::math::Math;
 use ploceus_geom::{Vec3, v3};
+use ploceus_kernel::par::each;
 pub use ploceus_sim::assembly::JointResult;
 pub use ploceus_sim::fea::QuadMesh;
 use ploceus_sim::assembly::{self, AssemblyOptions, AssemblyResult, Bolt, Joint};
@@ -299,7 +300,13 @@ fn rung(shop: &Shop, part: &str, case: &str, top: f64, fine: bool, what: For) ->
         let reach = shaking::REACH * top;
         let reach = (0..16).map(|i| 4f64.powi(i)).find(|x| *x >= reach).unwrap_or(reach);
         k.num(reach);
-        r = (*KEPT.get_or_failed(k, || made(reach), whole)).clone()?;
+        let first = r.0.clone();
+        let further = || -> One {
+            let r = first.further(reach, time).map_err(|e| said("How it rings", part, e, fine))?;
+            let modes = Arc::new(r.modes());
+            Ok((Arc::new(r), modes))
+        };
+        r = (*KEPT.get_or_failed(k, further, whole)).clone()?;
         if !r.0.covers(top) {
             let e = FeaError::OutOfTime { stage: format!("with {} ways it rings found, not yet as fast as what shakes it", r.1.modes.len()), budget: time, used: None };
             return Err(said("How it rings", part, e, fine));
@@ -480,13 +487,22 @@ pub(crate) fn shake(shop: &Shop, part: &str, case: &str, by: &Shaking, fine: boo
         let mut loads: Vec<Load> = push.into_iter().map(|l| times(l, r.pushed)).collect();
         loads.push(Load::Pull(Pull { at: r.pull.clone(), carried: on.clone() }));
         let solve = |loads: Vec<Load>| ploceus_sim::fea::solve(&ploceus_sim::fea::FeaProblem { loads, ..s.problem.clone() }).map_err(late);
-        let swing = solve(loads)?;
-        let rest = if rest.is_empty() { None } else {
+        // (At once: loads on the same equations take little longer than one.)
+        let mut both = ploceus_kernel::par::map(&[true, false], |&swings| -> Res<Option<Arc<FeaResult>>> {
+            if swings {
+                return solve(loads.clone()).map(|r| Some(Arc::new(r)));
+            }
+            if rest.is_empty() {
+                return Ok(None);
+            }
             static RESTS: Kept<Res<Arc<FeaResult>>> = Kept::new(16);
             let mut k = key(27, &s);
             k.word(pushes as u64);
-            Some((*RESTS.get_or_failed(k, || solve(rest).map(Arc::new), |r| r.is_ok())).clone()?)
-        };
+            (*RESTS.get_or_failed(k, || solve(rest.clone()).map(Arc::new), |r| r.is_ok())).clone().map(Some)
+        });
+        let (rest, swing) = (both.pop().expect("two"), both.pop().expect("two"));
+        let swing = swing?.and_then(Arc::into_inner).expect("solved, and nobody else's");
+        let rest = rest?;
         let peak = if matches!(by.by, ShakenBy::Ride(_)) { PEAKS } else { 1.0 };
         // (A spike at a sharp corner or a clamp's rim has no finite value: judged off it.)
         let top = |r: &FeaResult| r.max_von_mises_away_from_sharp_edges.unwrap_or(r.max_von_mises);
@@ -692,7 +708,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine
         let keeps: Vec<f64> = temps.iter().map(|t| softening::keeps(&tm, *t)).collect();
         // (A spike at a sharp corner or a clamp's rim has no finite value: judged off it.)
         let peak = r.max_von_mises_away_from_sharp_edges.map_or(r.max_von_mises.value, |a| a.value);
-        let takes: Vec<f64> = (0..n).map(|i| mat.takes(&r.stress[i], r.von_mises[i]) * keeps[i]).collect();
+        let takes: Vec<f64> = each(64, n, |i| mat.takes(&r.stress[i], r.von_mises[i]) * keeps[i]);
         let safety: Vec<f64> = (0..n).map(|i| takes[i] / r.von_mises[i].min(peak).max(1e-9)).collect();
         let i = (0..n).filter(|&i| r.von_mises[i] <= peak * 1.000001).min_by(|&a, &b| safety[a].total_cmp(&safety[b])).unwrap_or(0);
         let weakest = Weak { safety: safety[i], at: vec(r.mesh.nodes[i]), stress: r.von_mises[i], temp: temps[i], takes: takes[i] };
@@ -808,7 +824,7 @@ impl Together {
     pub fn used(&self, model: &Model, k: usize) -> Res<Vec<f32>> {
         let mat = fea::material(model, &model.parts[self.parts[k]])?;
         let r = &self.result.bodies[k];
-        Ok(r.von_mises.iter().zip(&r.stress).map(|(v, s)| (v / mat.takes(s, *v)) as f32).collect())
+        Ok(each(64, r.stress.len(), |i| (r.von_mises[i] / mat.takes(&r.stress[i], r.von_mises[i])) as f32))
     }
 }
 

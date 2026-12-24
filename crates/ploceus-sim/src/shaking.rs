@@ -21,11 +21,11 @@
 //! the same forms over the independent swings it is made of (Segalman, SAND98-0260).
 
 use crate::fea::{self, FeaError, FeaProblem, Load, QuadMesh, shape_values};
-use crate::modal::{Carried, Ringing, Ways, hertz};
+use crate::modal::{Carried, Ringing, Steps, Ways, hertz};
 use crate::sparse;
 use crate::tetmesh::{P3, norm};
 use ploceus_geom::math::Math;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Earth's pull, mm/s2.
@@ -145,7 +145,13 @@ struct Swings(Vec<Vec<(usize, f64)>>);
 
 impl Swings {
     fn stress(&self, f: &Fields, node: usize) -> Vec<[f64; 6]> {
-        self.0.iter().map(|s| { let mut out = [0.0; 6]; s.iter().for_each(|&(k, x)| (0..6).for_each(|c| out[c] += x * f.0[k].1[node][c])); out }).collect()
+        (0..self.0.len()).map(|k| self.stress_of(k, f, node)).collect()
+    }
+    #[inline(always)]
+    fn stress_of(&self, swing: usize, f: &Fields, node: usize) -> [f64; 6] {
+        let mut out = [0.0; 6];
+        self.0[swing].iter().for_each(|&(k, x)| { let s = &f.0[k].1[node]; (0..6).for_each(|c| out[c] += x * s[c]) });
+        out
     }
     fn moves(&self, f: &Fields, node: usize) -> Vec<P3> {
         self.0.iter().map(|s| { let mut out = [0.0; 3]; s.iter().for_each(|&(k, x)| (0..3).for_each(|c| out[c] += x * f.0[k].0[node][c])); out }).collect()
@@ -160,9 +166,11 @@ fn round(aa: f64, bb: f64, ab: f64) -> f64 {
 /// How a held part rings, worked out once for all that is asked of it.
 pub struct Rung {
     problem: FeaProblem,
-    r: Ringing,
+    r: Arc<Ringing>,
     mass: f64,
     ways: Ways,
+    /// Where finding them stopped, for whoever needs more.
+    on: Mutex<Option<Steps>>,
     /// It has all the ways that were to be looked for: more are not worth it.
     full: bool,
     time: Duration,
@@ -178,18 +186,26 @@ type Shapes = Vec<Shape>;
 impl Rung {
     /// At least its six slowest ways, and on to `reach` Hz.
     pub fn new(problem: &FeaProblem, carried: &[Carried], reach: f64, budget: Duration) -> Result<Rung, FeaError> {
-        const MOST: usize = 30;
         let start = Instant::now();
         let deadline = start + budget;
-        let r = Ringing::new(problem, carried, deadline)?;
+        Rung::of(problem, Arc::new(Ringing::new(problem, carried, deadline)?), reach, start, deadline, None)
+    }
+    /// The same, on to `reach` Hz: from where this one stopped, to what it comes to from the start.
+    pub fn further(&self, reach: f64, budget: Duration) -> Result<Rung, FeaError> {
+        let start = Instant::now();
+        let on = self.on.lock().unwrap_or_else(|e| e.into_inner()).take();
+        Rung::of(&self.problem, self.r.clone(), reach, start, start + budget, on)
+    }
+    fn of(problem: &FeaProblem, r: Arc<Ringing>, reach: f64, start: Instant, deadline: Instant, on: Option<Steps>) -> Result<Rung, FeaError> {
+        const MOST: usize = 30;
         let mass = r.mass();
         let total = mass.total();
         if !(total > 0.0) {
             return Err(FeaError::NoLoads);
         }
-        let ways = r.ways(&mass, 6, MOST, reach, 140, 1e-4, deadline)?;
+        let (ways, on) = r.ways(&mass, 6, MOST, reach, 140, 1e-4, deadline, on)?;
         drop(mass);
-        Ok(Rung { problem: problem.clone(), mass: total, full: ways.found.len() >= MOST, time: start.elapsed(), rings: OnceLock::new(), along: OnceLock::new(), ways, r })
+        Ok(Rung { problem: problem.clone(), mass: total, full: ways.found.len() >= MOST, time: start.elapsed(), rings: OnceLock::new(), along: OnceLock::new(), on: Mutex::new(Some(on)), ways, r })
     }
     /// Whether it knows enough ways for shaking up to `top` Hz.
     pub fn covers(&self, top: f64) -> bool {
@@ -304,8 +320,12 @@ pub fn shake_rung(rung: &Rung, opts: &ShakeOptions) -> Result<ShakeResult, FeaEr
     };
     let sines = matches!(opts.by, By::Speeds { .. });
     let square = |s: &Swings, i: usize| -> f64 {
-        let t = s.stress(&fields, i);
-        if sines { round(form(&t[0], &t[0]), form(&t[1], &t[1]), form(&t[0], &t[1])) } else { t.iter().map(|t| form(t, t)).sum() }
+        if sines {
+            let t = [s.stress_of(0, &fields, i), s.stress_of(1, &fields, i)];
+            round(form(&t[0], &t[0]), form(&t[1], &t[1]), form(&t[0], &t[1]))
+        } else {
+            (0..s.0.len()).map(|k| { let t = s.stress_of(k, &fields, i); form(&t, &t) }).sum()
+        }
     };
     let far = |s: &Swings, i: usize| -> f64 {
         let t = s.moves(&fields, i);
@@ -509,5 +529,57 @@ impl Anywhere {
             (0..3).for_each(|k| out[k] += n * self.values[*v as usize][k]);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A piece that nothing holds is said to be loose, not given a frequency.
+    #[test]
+    fn a_loose_piece_does_not_ring() {
+        let (mut vertices, mut triangles) = crate::tetmesh::box_surface([0.0; 3], [60.0, 12.0, 4.0]);
+        let end: Vec<u32> = (0..triangles.len() as u32).filter(|&t| triangles[t as usize].iter().all(|&v| vertices[v as usize][0] < 1e-9)).collect();
+        let (more, t) = crate::tetmesh::box_surface([0.0, 0.0, 5.0], [60.0, 12.0, 9.0]);
+        let n = vertices.len() as u32;
+        vertices.extend(more);
+        triangles.extend(t.iter().map(|t| t.map(|i| i + n)));
+        let mut problem = FeaProblem {
+            vertices,
+            triangles,
+            material: crate::fea::Elastic::isotropic(2100.0, 0.35, 1.24e3),
+            supports: vec![crate::fea::Support::fixed("end", end.clone())],
+            loads: Vec::new(),
+            options: crate::fea::FeaOptions { initial_tets: 600, ..Default::default() },
+        };
+        let r = Rung::new(&problem, &[], 10.0, Duration::from_secs(60));
+        assert!(matches!(r, Err(FeaError::NotHeld { .. })));
+        // Held as well, both ring.
+        let half = problem.triangles.len() as u32 / 2;
+        problem.supports.push(crate::fea::Support::fixed("other end", end.iter().map(|t| t + half).collect()));
+        assert!(Rung::new(&problem, &[], 10.0, Duration::from_secs(60)).is_ok());
+    }
+
+    /// Going on from where it stopped finds what looking from the start does, to the last bit.
+    #[test]
+    fn going_on_is_as_from_the_start() {
+        let (vertices, triangles) = crate::tetmesh::box_surface([0.0; 3], [60.0, 12.0, 4.0]);
+        let end: Vec<u32> = (0..triangles.len() as u32).filter(|&t| triangles[t as usize].iter().all(|&v| vertices[v as usize][0] < 1e-9)).collect();
+        let problem = FeaProblem {
+            vertices,
+            triangles,
+            material: crate::fea::Elastic::isotropic(2100.0, 0.35, 1.24e3),
+            supports: vec![crate::fea::Support::fixed("end", end)],
+            loads: Vec::new(),
+            options: crate::fea::FeaOptions { initial_tets: 600, ..Default::default() },
+        };
+        let time = Duration::from_secs(60);
+        let bits = |r: &Rung| r.ways.found.iter().map(|(f, x)| (f.to_bits(), x.iter().map(|v| v.to_bits()).collect::<Vec<u64>>())).collect::<Vec<_>>();
+        let short = Rung::new(&problem, &[], 10.0, time).unwrap();
+        let far = 1.5 * hertz(short.ways.found.last().unwrap().0);
+        let (on, whole) = (short.further(far, time).unwrap(), Rung::new(&problem, &[], far, time).unwrap());
+        assert!(on.ways.found.len() > short.ways.found.len());
+        assert!(bits(&on) == bits(&whole));
     }
 }

@@ -46,7 +46,7 @@
 //! across layers.
 
 use ploceus_geom::math::Math;
-use crate::multigrid::{Element, Elements, System, upper_index};
+use crate::multigrid::{Element, Elements, System, upper_index, worth};
 use crate::sparse::{self, BlockCsr, CgOptions};
 use crate::tetmesh::{self, HashMap, MeshError, P3, SizeGrid, TetMesh, TetMeshOptions, add, cross, dist, dot3, norm, scale, sub, unit};
 use std::time::{Duration, Instant};
@@ -821,6 +821,35 @@ fn tet10_stiffness_over(x: &[P3; 10], c: &[[[[f64; 3]; 3]; 3]; 3], points: impl 
     k
 }
 
+/// The same for many points: their gradients' products are summed first, and the material comes
+/// in once.
+fn tet10_stiffness_many(x: &[P3; 10], c: &[[[[f64; 3]; 3]; 3]; 3], points: impl Iterator<Item = ([f64; 4], f64)>) -> Box<[[f64; 9]; 100]> {
+    // Of gradient `r % 3` of node `r / 3` with `s`'s, for `s / 3 >= r / 3`.
+    let mut m = [[0.0f64; 30]; 30];
+    for (l, share) in points {
+        let (g, det) = iso_gradients(x, l);
+        let (g, w) = (g.as_flattened(), det / 6.0 * share);
+        for (r, to) in m.iter_mut().enumerate() {
+            let f = w * g[r];
+            to[r / 3 * 3..].iter_mut().zip(&g[r / 3 * 3..]).for_each(|(t, g)| *t += f * g);
+        }
+    }
+    let mut k = Box::new([[0.0; 9]; 100]);
+    for a in 0..10 {
+        for b in a..10 {
+            let v: [f64; 9] = std::array::from_fn(|t| {
+                let (i, n) = (t / 3, t % 3);
+                (0..3).map(|j| (0..3).map(|l| c[i][j][n][l] * m[3 * a + j][3 * b + l]).sum::<f64>()).sum()
+            });
+            k[a * 10 + b] = v;
+            if a != b {
+                k[b * 10 + a] = [v[0], v[3], v[6], v[1], v[4], v[7], v[2], v[5], v[8]];
+            }
+        }
+    }
+    k
+}
+
 /// Strain (Voigt, engineering shear) from shape-function gradients and nodal displacements.
 pub(crate) fn strain_of(g: &[P3; 10], u: &[P3; 10]) -> [f64; 6] {
     let mut h = [[0.0; 3]; 3];
@@ -1121,8 +1150,10 @@ pub(crate) struct Model {
     pub f: Vec<f64>,
     /// The load before projection (reactions need it).
     pub f_full: Vec<f64>,
-    /// The equations with the constrained directions held.
-    pub system: std::sync::Arc<System>,
+    /// The equations with the constrained directions held, once somebody asks ([`Self::system`]).
+    equations: std::sync::OnceLock<std::sync::Arc<System>>,
+    /// How much work a factor of them is worth.
+    pub worth: f64,
     pub threads: usize,
     pub applied_total: P3,
     /// The sizes of the loads, added up: what `applied_total` is not where they cancel out.
@@ -1130,6 +1161,13 @@ pub(crate) struct Model {
     /// Elements curved onto the exact surface, and boundary elements held short of it so
     /// they do not fold.
     pub curved: (usize, usize),
+}
+
+impl Model {
+    /// The equations with the constrained directions held.
+    pub fn system(&self) -> &std::sync::Arc<System> {
+        self.equations.get_or_init(|| system_of(&self.mesh, &self.d, &self.proj, &self.springs, self.threads, self.worth))
+    }
 }
 
 /// An element this stiff for its size (10,000 times one with equal sides) is flat, and the solver's
@@ -1180,7 +1218,7 @@ fn stiffness_unscaled(mesh: &QuadMesh, e: usize, c: &[[[[f64; 3]; 3]; 3]; 3]) ->
         if let Some((walls, stiff)) = sparse {
             k.iter_mut().flatten().for_each(|v| *v *= stiff);
             if walls != 0 {
-                let w = tet10_stiffness_over(&x, c, crate::infill::wall_points(walls));
+                let w = tet10_stiffness_many(&x, c, crate::infill::wall_points(walls));
                 k.iter_mut().flatten().zip(w.iter().flatten()).for_each(|(v, w)| *v += (1.0 - stiff) * w);
             }
         }
@@ -1507,10 +1545,62 @@ fn mesh_of(problem: &FeaProblem, size: &SizeGrid, opts: &TetMeshOptions) -> Resu
     )
 }
 
+/// [`crate::infill::printed`], kept for the last few: each load case of a part asks for the same.
+fn printed_of(mesh: &QuadMesh, core: &crate::infill::Core) -> Option<crate::infill::Printed> {
+    #[allow(clippy::type_complexity)]
+    static KEPT: std::sync::Mutex<Vec<([u64; 2], Option<crate::infill::Printed>)>> = std::sync::Mutex::new(Vec::new());
+    let mut key = Key::new();
+    key.word(mesh.tets.len() as u64);
+    mesh.tets.iter().for_each(|t| t.chunks_exact(2).for_each(|p| key.word((p[0] as u64) << 32 | p[1] as u64)));
+    mesh.boundary.iter().for_each(|f| f.v.chunks_exact(2).for_each(|p| key.word((p[0] as u64) << 32 | p[1] as u64)));
+    mesh.curved.iter().for_each(|&c| key.word(c as u64));
+    let crate::infill::Core { stiff, fill, up, sides, flats } = core;
+    key.nums(mesh.nodes.iter().flatten().chain([stiff, fill, sides, flats]).chain(up));
+    let kept = || KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    crate::pool::once(
+        key.0,
+        || kept().iter().find(|k| k.0 == key.0).map(|k| k.1.clone()),
+        || {
+            let made = crate::infill::printed(mesh, core);
+            let mut kept = kept();
+            if kept.len() == 4 {
+                kept.remove(0);
+            }
+            kept.push((key.0, made.clone()));
+            made
+        },
+    )
+}
+
+/// What the equations of a mesh share however it is held and however stiff it is: load cases are
+/// often solved side by side, held in different places, or once warm and once not.
+fn kin_of(mesh: &QuadMesh, worth: f64) -> std::sync::Arc<crate::multigrid::Kin> {
+    #[allow(clippy::type_complexity)]
+    static KIN: std::sync::Mutex<Vec<([u64; 2], std::sync::Arc<crate::multigrid::Kin>)>> = std::sync::Mutex::new(Vec::new());
+    /// Some 10 MB each.
+    const KEPT: usize = 4;
+    let mut key = Key::new();
+    key.word(mesh.tets.len() as u64);
+    mesh.tets.iter().for_each(|t| t.chunks_exact(2).for_each(|p| key.word((p[0] as u64) << 32 | p[1] as u64)));
+    key.nums(mesh.nodes.iter().flatten());
+    key.word(worth.to_bits());
+    let mut all = KIN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = all.iter().position(|k| k.0 == key.0) {
+        let k = all.remove(i);
+        all.push(k);
+    } else {
+        if all.len() == KEPT {
+            all.remove(0);
+        }
+        all.push((key.0, Default::default()));
+    }
+    all[all.len() - 1].1.clone()
+}
+
 /// The equations of a mesh held as `proj` says, or those another load case is solving just now:
 /// what cases differ in is mostly the load. (Too big to keep once nobody is, but for the last one
 /// if it is small: a part's cases are solved one after another.)
-pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(u32, [f64; 9])], threads: usize) -> std::sync::Arc<System> {
+pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], springs: &[(u32, [f64; 9])], threads: usize, worth: f64) -> std::sync::Arc<System> {
     #[allow(clippy::type_complexity)]
     static SYSTEMS: std::sync::Mutex<Vec<([u64; 2], std::sync::Weak<System>)>> = std::sync::Mutex::new(Vec::new());
     let mut key = Key::new();
@@ -1519,6 +1609,7 @@ pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], s
     mesh.curved.iter().for_each(|&c| key.word(c as u64));
     key.nums(mesh.nodes.iter().flatten().chain(d.iter().flatten()).chain(proj.iter().flatten()).chain(springs.iter().flat_map(|s| &s.1)));
     springs.iter().for_each(|s| key.word(s.0 as u64));
+    key.word(worth.to_bits());
     key.nums(&mesh.scale);
     if let Some(p) = &mesh.printed {
         p.walls.iter().for_each(|&w| key.word(w));
@@ -1558,7 +1649,8 @@ pub(crate) fn system_of(mesh: &QuadMesh, d: &[[f64; 6]; 6], proj: &[[f64; 9]], s
                 }
                 el
             };
-            let made = std::sync::Arc::new(System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &blocks, free: proj, at: &mesh.nodes }, threads));
+            let kin = kin_of(mesh, worth);
+            let made = std::sync::Arc::new(System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &blocks, free: proj, at: &mesh.nodes, worth, kin: Some(&kin) }, threads));
             made.prepare();
             let mut all = live();
             all.retain(|s| s.1.strong_count() > 0);
@@ -1605,7 +1697,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
         Some(sf) => curve_to_surface(&mut mesh, sf.0.as_ref()),
         None => (0, 0),
     };
-    mesh.printed = problem.material.core.as_ref().and_then(|c| crate::infill::printed(&mesh, c));
+    mesh.printed = problem.material.core.as_ref().and_then(|c| printed_of(&mesh, c));
     let n = mesh.nodes.len();
     let d = problem.material.stiffness();
     let threads = problem.options.threads;
@@ -1858,7 +1950,6 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
     }
 
     // stiffness
-    let system = system_of(&mesh, &d, &proj, &springs, threads);
     let f_full = f.clone();
     // project the load
     for v in 0..n {
@@ -1871,7 +1962,7 @@ pub(crate) fn build_model_of(problem: &FeaProblem, size: &SizeGrid, mesh_deadlin
             f[3 * v + a] = p[a * 3] * x[0] + p[a * 3 + 1] * x[1] + p[a * 3 + 2] * x[2];
         }
     }
-    Ok((Model { mesh, d, proj, node_support, springs, node_dirs, f, f_full, system, threads, applied_total, applied_size, curved }, lin))
+    Ok((Model { mesh, d, proj, node_support, springs, node_dirs, f, f_full, equations: Default::default(), worth: if lin.stats.poor_tets > 0 { worth::POOR } else { worth::ONCE }, threads, applied_total, applied_size, curved }, lin))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2822,7 +2913,7 @@ pub(crate) fn solve_on(problem: &FeaProblem, size: &SizeGrid, deadline: Option<I
         for _ in 0..40 {
             model.springs = firmest.iter().filter(|s| !away[s.0 as usize]).map(|&(v, k)| (v, k.map(|x| x * firm[0]))).collect();
             firmest.iter().for_each(|s| model.node_support[s.0 as usize] = if away[s.0 as usize] { usize::MAX } else { holds[s.0 as usize] });
-            model.system = system_of(&model.mesh, &model.d, &model.proj, &model.springs, model.threads);
+            model.equations = Default::default();
             // Which side each is on shows long before the solve is exact: roughly at first,
             // closer where the answer starts from.
             cg = solve_system(&model, &model.f, &mut u, tol.max(if firm.len() > 1 || last > 0.05 { 3e-2 } else { 1e-3 }), deadline);
@@ -2926,9 +3017,9 @@ impl Rests {
 /// answer (callers refuse it); below it, with a warning, it is close.
 pub const USABLE_RESIDUAL: f64 = 5e-2;
 
-/// Whether a piece of the mesh that touches no other and that nothing holds has a load on it:
-/// nothing can balance that, so there is no answer to look for.
-fn adrift(model: &Model, f: &[f64]) -> bool {
+/// Which piece of the mesh each node is in (pieces that touch nowhere are apart), and whether each
+/// piece is held at all.
+fn pieces(model: &Model) -> (Vec<u32>, std::collections::BTreeMap<u32, bool>) {
     fn root(up: &mut [u32], mut i: u32) -> u32 {
         while up[i as usize] != i {
             up[i as usize] = up[up[i as usize] as usize];
@@ -2948,14 +3039,33 @@ fn adrift(model: &Model, f: &[f64]) -> bool {
         // (A middle belongs to its edge.)
         t[4..].iter().for_each(|&m| up[m as usize] = a);
     }
-    // Of each piece: whether it is held at all, the sum of its loads and of their sizes.
-    let mut pieces: std::collections::BTreeMap<u32, (bool, P3, f64)> = Default::default();
+    let mut held: std::collections::BTreeMap<u32, bool> = Default::default();
     for i in 0..up.len() {
-        let load = [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
-        let of = pieces.entry(root(&mut up, i as u32)).or_default();
-        *of = (of.0 || model.node_support[i] != usize::MAX, add(of.1, load), of.2 + norm(load));
+        let of = root(&mut up, i as u32);
+        up[i] = of;
+        *held.entry(of).or_default() |= model.node_support[i] != usize::MAX;
     }
-    pieces.len() > 1 && pieces.values().any(|(held, sum, size)| !held && norm(*sum) > 1e-6 * size)
+    (up, held)
+}
+
+/// Whether the part is in pieces and nothing holds one of them: that one rings at no rate at all.
+pub(crate) fn loose(model: &Model) -> bool {
+    let held = pieces(model).1;
+    held.len() > 1 && held.values().any(|held| !held)
+}
+
+/// Whether a piece of the mesh that touches no other and that nothing holds has a load on it:
+/// nothing can balance that, so there is no answer to look for.
+fn adrift(model: &Model, f: &[f64]) -> bool {
+    let (of, held) = pieces(model);
+    // Of each piece: the sum of its loads and of their sizes.
+    let mut loads: std::collections::BTreeMap<u32, (P3, f64)> = Default::default();
+    for (of, f) in of.iter().zip(f.chunks_exact(3)) {
+        let load = [f[0], f[1], f[2]];
+        let to = loads.entry(*of).or_default();
+        *to = (add(to.0, load), to.1 + norm(load));
+    }
+    held.len() > 1 && loads.iter().any(|(of, (sum, size))| !held[of] && norm(*sum) > 1e-6 * size)
 }
 
 /// A solve stopped by `deadline` says so (`timed_out`): callers refuse it rather than use it.
@@ -2966,11 +3076,11 @@ pub(crate) fn solve_system(model: &Model, f: &[f64], u: &mut [f64], tol: f64, de
     }
     // (a quarter of the tolerance: the multigrid's last residual is smooth, so it adds up over
     // a held face; this keeps the reactions balancing the loads as closely as before)
-    let rep = model.system.solve(f, u, &CgOptions { tol: tol * 0.25, max_iter: 2_000, deadline, threads: 0 }, false);
+    let rep = model.system().solve(f, u, &CgOptions { tol: tol * 0.25, max_iter: 2_000, deadline, threads: 0 }, false);
     if rep.converged || rep.timed_out {
         return rep;
     }
-    let mut r2 = model.system.solve(f, u, &CgOptions { tol, max_iter: 50_000, deadline, threads: 0 }, true);
+    let mut r2 = model.system().solve(f, u, &CgOptions { tol, max_iter: 50_000, deadline, threads: 0 }, true);
     r2.iterations += rep.iterations;
     r2
 }
@@ -3506,7 +3616,7 @@ fn estimate_next(old: &SizeGrid, new: &SizeGrid, last_tets: usize) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -3579,9 +3689,23 @@ mod tests {
         k
     }
 
-    /// The equations and their solution against the elements' own stiffness, one after another.
+    /// Summed over many points at once, an element is as stiff as point by point.
     #[test]
-    fn the_system_is_the_sum_of_its_elements() {
+    fn many_points_are_as_stiff_as_one_by_one() {
+        let (mesh, _, _) = bar();
+        let c = tensor_of(&Elastic::transversely_isotropic(2100.0, 0.35, 1500.0, 0.3, 600.0, [0.0, 0.6, 0.8], 1.0).stiffness());
+        for e in (0..mesh.tets.len()).filter(|&e| mesh.curved[e]).step_by(17) {
+            let x = mesh.tets[e].map(|i| mesh.nodes[i as usize]);
+            let walls = 0x9669_1234_8001_ffff_u64.rotate_left(e as u32 % 64);
+            let (a, b) = (tet10_stiffness_many(&x, &c, crate::infill::wall_points(walls)), tet10_stiffness_over(&x, &c, crate::infill::wall_points(walls)));
+            let most = b.iter().flatten().fold(0.0f64, |m, v| m.max(v.abs()));
+            assert!(a.iter().flatten().zip(b.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-12 * most));
+        }
+    }
+
+    /// A bar, curved towards one end; its material's stiffness; and what its nodes are free to do.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn bar() -> (QuadMesh, [[[[f64; 3]; 3]; 3]; 3], Vec<[f64; 9]>) {
         let (v, t) = tetmesh::box_surface([0.0; 3], [30.0, 10.0, 6.0]);
         let mesh = tetmesh::tetrahedralize(&v, &t, &SizeGrid::uniform([0.0; 3], [30.0, 10.0, 6.0], 2.5, 12), &TetMeshOptions::default()).unwrap();
         let mut mesh = QuadMesh::from_linear(&mesh);
@@ -3597,7 +3721,6 @@ mod tests {
         }
         mesh.curved = mesh.tets.iter().map(|t| t[4..].iter().any(|&m| mesh.nodes[m as usize][0] > 20.0)).collect();
         assert!(mesh.curved.contains(&true) && mesh.curved.contains(&false));
-        let n = mesh.nodes.len();
         let c = tensor_of(&Elastic::isotropic(2100.0, 0.35, 1.0).stiffness());
         // One end held, and the other free to slide along x and across a slanted plane.
         let free: Vec<[f64; 9]> = mesh.nodes.iter().map(|p| match p[0] {
@@ -3605,6 +3728,43 @@ mod tests {
             x if x > 30.0 - 1e-9 => [1.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.5, 0.5],
             _ => [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         }).collect();
+        (mesh, c, free)
+    }
+
+    /// The equations of [`bar`].
+    pub(crate) fn bent_bar(worth: f64, threads: usize) -> System {
+        let (mesh, c, free) = bar();
+        System::new(&Elements { nodes: mesh.nodes.len(), tets: &mesh.tets, blocks: &|e| stiffness(&mesh, e, &c), free: &free, at: &mesh.nodes, worth, kin: None }, threads)
+    }
+
+    /// What the equations of one mesh share changes nothing in them, however stiff each is and
+    /// however it is held.
+    #[test]
+    fn equations_that_share_a_mesh_are_as_made_alone() {
+        let (mesh, c, free) = bar();
+        let n = mesh.nodes.len();
+        let load: Vec<f64> = (0..3 * n).map(|i| ((i * 7919) % 13) as f64 - 6.0).collect();
+        let other: Vec<[f64; 9]> = free.iter().enumerate().map(|(i, p)| if i % 50 == 0 { [0.0; 9] } else { *p }).collect();
+        for worth in [worth::ONCE, 0.0] {
+            let kin = crate::multigrid::Kin::default();
+            for (k, held) in [(1.0, &free), (3.7, &free), (1.0, &other)] {
+                let bits = |kin: Option<&crate::multigrid::Kin>| {
+                    let blocks = |e: usize| { let mut s = stiffness(&mesh, e, &c); s.quadratic.iter_mut().flatten().chain(s.linear.iter_mut().flatten()).for_each(|x| *x *= k); s };
+                    let system = System::new(&Elements { nodes: n, tets: &mesh.tets, blocks: &blocks, free: held, at: &mesh.nodes, worth, kin }, 4);
+                    let mut x = vec![0.0; 3 * n];
+                    assert!(system.solve(&load, &mut x, &CgOptions { tol: 1e-8, threads: 4, ..Default::default() }, false).converged);
+                    x.iter().map(|v| v.to_bits()).collect::<Vec<u64>>()
+                };
+                assert!(bits(Some(&kin)) == bits(None), "{k}");
+            }
+        }
+    }
+
+    /// The equations and their solution against the elements' own stiffness, one after another.
+    #[test]
+    fn the_system_is_the_sum_of_its_elements() {
+        let (mesh, c, free) = bar();
+        let n = mesh.nodes.len();
         let held = |x: &[f64]| -> Vec<f64> { (0..n).flat_map(|i| { let p = free[i]; let x = &x[3 * i..3 * i + 3]; (0..3).map(move |r| p[3 * r] * x[0] + p[3 * r + 1] * x[1] + p[3 * r + 2] * x[2]).collect::<Vec<f64>>() }).collect() };
         let sum = |x: &[f64]| -> Vec<f64> {
             let (x, mut y) = (held(x), vec![0.0; 3 * n]);
@@ -3623,7 +3783,7 @@ mod tests {
         let far = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max) / b.iter().fold(0.0, |m: f64, b| m.max(b.abs()));
         let load = held(&(0..3 * n).map(|i| ((i * 7919) % 13) as f64 - 6.0).collect::<Vec<f64>>());
         for threads in [1, 4] {
-            let system = System::new(&Elements { nodes: n, tets: &mesh.tets, blocks: &|e| stiffness(&mesh, e, &c), free: &free, at: &mesh.nodes }, threads);
+            let system = System::new(&Elements { nodes: n, tets: &mesh.tets, blocks: &|e| stiffness(&mesh, e, &c), free: &free, at: &mesh.nodes, worth: worth::ONCE, kin: None }, threads);
             let mut y = vec![0.0; 3 * n];
             system.mul(&load, &mut y);
             assert!(far(&held(&y), &sum(&load)) < 1e-12, "{}", far(&held(&y), &sum(&load)));

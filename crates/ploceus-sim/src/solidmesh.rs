@@ -154,10 +154,18 @@ impl SolidMesh {
     /// `(x0 + i * cell, y0 + j * cell)`. Each column gets its sorted, de-duplicated crossing
     /// heights. A column through an edge or vertex can get an odd count; callers decide.
     pub fn column_crossings(&self, x0: f64, y0: f64, cell: f64, nx: usize, ny: usize) -> Vec<Vec<f64>> {
-        let mut hits: Vec<Vec<f64>> = vec![Vec::new(); nx * ny];
+        let (start, z) = self.crossings(x0, y0, cell, nx, ny);
+        start.windows(2).map(|w| z[w[0]..w[1]].to_vec()).collect()
+    }
+
+    /// [`Self::column_crossings`], all in one list: where each column's start (and the end), and
+    /// the heights.
+    pub fn crossings(&self, x0: f64, y0: f64, cell: f64, nx: usize, ny: usize) -> (Vec<usize>, Vec<f64>) {
+        let mut start = vec![0; nx * ny + 1];
         if nx == 0 || ny == 0 {
-            return hits;
+            return (start, Vec::new());
         }
+        let mut hits: Vec<(u32, f64)> = Vec::with_capacity(2 * nx * ny);
         for t in &self.triangles {
             let [a, b, c] = t.map(|i| self.positions[i as usize]);
             let det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
@@ -182,15 +190,34 @@ impl SolidMesh {
                     if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
                         continue;
                     }
-                    hits[j * nx + i].push(a.z + u * (b.z - a.z) + v * (c.z - a.z));
+                    hits.push(((j * nx + i) as u32, a.z + u * (b.z - a.z) + v * (c.z - a.z)));
                 }
             }
         }
-        for h in &mut hits {
-            h.sort_by(f64::total_cmp);
-            h.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+        hits.iter().for_each(|h| start[h.0 as usize + 1] += 1);
+        (0..nx * ny).for_each(|k| start[k + 1] += start[k]);
+        let (mut next, mut z) = (start.clone(), vec![0.0; hits.len()]);
+        for (k, h) in hits {
+            z[next[k as usize]] = h;
+            next[k as usize] += 1;
         }
-        hits
+        // Each column's in order, once each.
+        let (mut to, mut from) = (0, 0);
+        for k in 0..nx * ny {
+            let end = start[k + 1];
+            z[from..end].sort_by(f64::total_cmp);
+            let first = to;
+            for i in from..end {
+                if to == first || (z[i] - z[to - 1]).abs() >= 1e-7 {
+                    z[to] = z[i];
+                    to += 1;
+                }
+            }
+            from = end;
+            start[k + 1] = to;
+        }
+        z.truncate(to);
+        (start, z)
     }
 }
 

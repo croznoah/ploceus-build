@@ -793,20 +793,23 @@ fn overlap(a: &Body, b: &Body) -> Option<(f64, Vec3, Body)> {
     (mp.volume > 1e-2).then_some((mp.volume, mp.centroid, common))
 }
 
-/// What two bodies whose meshes meet share, as `overlap`, with how deep the catch is across the
-/// motion there (`catch_depth`); an error where the kernel could not tell.
-#[allow(clippy::type_complexity)]
-fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Result<Option<(f64, Vec3, f64, Body)>, ()> {
+/// What two bodies whose meshes meet share: its volume, its centre and itself; an error where the
+/// kernel could not tell.
+fn shared(a: &Body, b: &Body) -> Result<Option<(f64, Vec3, Body)>, ()> {
     let common = match boolean(a, b, BoolOp::Intersect) {
         Ok(common) => common,
         Err(e) if e.is(ploceus_kernel::FaultKind::Empty) => return Ok(None),
         Err(_) => return Err(()),
     };
     let mp = mass_props(&common);
-    if mp.volume <= 1e-2 {
-        return Ok(None);
-    }
-    let (vol, c) = (mp.volume, mp.centroid);
+    Ok((mp.volume > 1e-2).then_some((mp.volume, mp.centroid, common)))
+}
+
+/// What two bodies whose meshes meet share, as `overlap`, with how deep the catch is across the
+/// motion there (`catch_depth`); an error where the kernel could not tell.
+#[allow(clippy::type_complexity)]
+fn overlap_moving(a: &Body, b: &Body, j: &Joint) -> Result<Option<(f64, Vec3, f64, Body)>, ()> {
+    let Some((vol, c, common)) = shared(a, b)? else { return Ok(None) };
     let d = match j.kind {
         JointKind::Slide => j.axis,
         JointKind::Hinge => j.axis.cross(c - j.point),
@@ -1010,7 +1013,11 @@ impl<'s> Pairs<'s> {
     }
     /// What the sides share at step `k`, exactly.
     fn exact(&self, k: usize, j: &Joint, pa: &Frame, pb: &Frame) -> Option<Step> {
-        let whole = || overlap_moving(&posed(self.sides.0.solid.joined(), pa), &posed(self.sides.1.solid.joined(), pb), j).ok().flatten().map(Step::Exact);
+        self.first(k, pa, pb, |a, b| overlap_moving(a, b, j)).map(Step::Exact)
+    }
+    /// What `share` says of the sides at step `k`, pair by pair, or as joined.
+    fn first<T>(&self, k: usize, pa: &Frame, pb: &Frame, share: impl Fn(&Body, &Body) -> Result<Option<T>, ()>) -> Option<T> {
+        let whole = || share(&posed(self.sides.0.solid.joined(), pa), &posed(self.sides.1.solid.joined(), pb)).ok().flatten();
         let mut found = None;
         // (Two pairs that plainly share something: the joined solids are asked in the end.)
         if self.at(k).nth(1).is_some() && self.at(k).filter(|&p| self.shares(p, pa, pb)).nth(1).is_some() {
@@ -1018,9 +1025,9 @@ impl<'s> Pairs<'s> {
         }
         for p in self.at(k) {
             let (x, y) = self.each[p];
-            match overlap_moving(&posed(x.solid.own, pa), &posed(y.solid.own, pb), j) {
+            match share(&posed(x.solid.own, pa), &posed(y.solid.own, pb)) {
                 Ok(Some(_)) if found.is_some() => return whole(),
-                Ok(Some(hit)) => found = Some(Step::Exact(hit)),
+                Ok(Some(hit)) => found = Some(hit),
                 Ok(None) => {}
                 // (One that failed may do better as one solid.)
                 Err(()) if self.each.len() > 1 => return whole(),
@@ -1158,12 +1165,19 @@ fn runs(vals: &[f64], j: &Joint, a: Swept, pose_a: &(dyn Fn(f64) -> Frame + Sync
 }
 
 /// Whether the mover placed at each pose overlaps the one that stays.
-fn meets_at(j: &Joint, mover: Swept, still: Swept, poses: &[Frame]) -> Vec<bool> {
+fn meets_at(mover: Swept, still: Swept, poses: &[Frame]) -> Vec<bool> {
     let key = |p: &Frame| Fp::new("meets").key(mover.solid.key()).key(still.solid.key()).of(p).end();
     crate::cache::memo_all(poses, key, |p| {
         let pairs = Pairs::new(&[0.0], mover, &|_| *p, still, &|_| Frame::WORLD);
-        pairs.threads(0, p, &Frame::WORLD).is_some() || pairs.exact(0, j, p, &Frame::WORLD).is_some()
+        pairs.threads(0, p, &Frame::WORLD).is_some() || pairs.first(0, p, &Frame::WORLD, shared).is_some()
     })
+}
+
+/// The first of those poses at which it does. (Most that are stopped are at the first, and how
+/// they meet further in is not asked.)
+fn first_met(mover: Swept, still: Swept, poses: &[Frame]) -> Option<usize> {
+    let (one, rest) = poses.split_at(1);
+    if meets_at(mover, still, one)[0] { Some(0) } else { meets_at(mover, still, rest).iter().position(|h| *h).map(|k| k + 1) }
 }
 
 /// Frame `b` as it is in `a`'s own coordinates.
@@ -1797,7 +1811,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             };
             // Find where it first touches, between the last free step and the first hit.
             if ka > 0 {
-                a = first_touch(vals[ka - 1], a, |at| meets_at(j, mover, still, &at.iter().map(|&m| j.pose(m)).collect::<Vec<_>>()));
+                a = first_touch(vals[ka - 1], a, |at| meets_at(mover, still, &at.iter().map(|&m| j.pose(m)).collect::<Vec<_>>()));
             }
             hits.push((name.clone(), a, b, w, c, thin, format!("{at}{why_not_snap}")));
         }
@@ -1952,7 +1966,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                 continue;
             }
             let (still, at_vals) = (Swept { solid: ob, name }, own_turns[n].as_ref().unwrap_or(&vals));
-            let a = if ka > 0 { first_touch(at_vals[ka - 1], at_vals[ka], |at| meets_at(fj, follower, still, &at.iter().map(|&v| pose_f(v)).collect::<Vec<_>>())) } else { at_vals[ka] };
+            let a = if ka > 0 { first_touch(at_vals[ka - 1], at_vals[ka], |at| meets_at(follower, still, &at.iter().map(|&v| pose_f(v)).collect::<Vec<_>>())) } else { at_vals[ka] };
             let b = if kb + 1 == at_vals.len() { r1 } else { at_vals[kb] };
             hits.push((format!("{} (following {})", name, fj.part), a, b, w, c, thin, at));
         }
@@ -2024,12 +2038,11 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
             let past: &[f64] = if j.turns() { &[2.0, 8.0, 20.0] } else { &[0.5, 2.0, 5.0] };
             // What stops it past an end: itself, or what it moves (a rack's door against its
             // frame, a gripper's two fingers against each other).
-            let how_far = |hit: Vec<bool>| hit.iter().position(|h| *h).map(|k| past[k]);
             let stop = |end: f64, sign: f64| -> Option<(String, f64)> {
                 let at: Vec<f64> = past.iter().map(|&x| end + sign * x).collect();
                 let own_poses: Vec<Frame> = at.iter().map(|&v| j.pose(v)).collect();
                 let mover = Swept { solid, name: &j.part };
-                if let Some((name, by)) = others.iter().find_map(|(name, ob)| Some((name, how_far(meets_at(j, mover, Swept { solid: ob, name }, &own_poses).to_vec())?))) {
+                if let Some((name, by)) = others.iter().find_map(|(name, ob)| Some((name, first_met(mover, Swept { solid: ob, name }, &own_poses).map(|k| past[k])?))) {
                     return Some((format!("`{}` meets `{name}`", j.part), by));
                 }
                 if own.is_some() {
@@ -2038,7 +2051,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                 for (n, (fj, ..)) in followers.iter().enumerate() {
                     let f = Swept { solid: follower_solid(n), name: &fj.part };
                     let f_poses: Vec<Frame> = at.iter().map(|&v| poses(v)[n]).collect();
-                    if let Some((name, by)) = others.iter().find_map(|(name, ob)| Some((name, how_far(meets_at(fj, f, Swept { solid: ob, name }, &f_poses).to_vec())?))) {
+                    if let Some((name, by)) = others.iter().find_map(|(name, ob)| Some((name, first_met(f, Swept { solid: ob, name }, &f_poses).map(|k| past[k])?))) {
                         return Some((format!("`{}` meets `{name}`", fj.part), by));
                     }
                     for (o, (oj, ..)) in followers[..n].iter().enumerate() {
@@ -2048,7 +2061,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                         }
                         // Where the second is, seen from the first.
                         let rel: Vec<Frame> = at.iter().map(|&v| { let p = poses(v); seen_from(&p[o], &p[n]) }).collect();
-                        if let Some(by) = how_far(meets_at(fj, f, Swept { solid: follower_solid(o), name: &oj.part }, &rel).to_vec()) {
+                        if let Some(by) = first_met(f, Swept { solid: follower_solid(o), name: &oj.part }, &rel).map(|k| past[k]) {
                             return Some((format!("`{}` meets `{}`", fj.part, oj.part), by));
                         }
                     }
@@ -2056,7 +2069,7 @@ fn along(ev: &mut Ev, model: &mut Model, joints: &[Joint], loops: &[crate::loops
                 None
             };
             let at_ends: Vec<(String, Option<(String, f64)>)> = if partial {
-                [(r0, -1.0), (r1, 1.0)].into_iter().map(|(e, sg)| (format!("{}{u}", trim(r2(e))), stop(e, sg))).collect()
+                ploceus_kernel::par::map(&[(r0, -1.0), (r1, 1.0)], |&(e, sg)| (format!("{}{u}", trim(r2(e))), stop(e, sg)))
             } else {
                 Vec::new()
             };

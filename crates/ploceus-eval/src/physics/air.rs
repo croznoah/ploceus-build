@@ -151,13 +151,13 @@ fn close_walls(g: &Grid, solid: &[bool], r: usize) -> Vec<bool> {
             }
         }
         let sg = Grid { n: { let mut n = [1usize; 3]; n[0] = g.n[a]; n[1] = g.n[b]; n }, lo: g.lo, cell: g.cell };
-        for s in 0..g.n[axis] {
+        let all: Vec<usize> = (0..g.n[axis]).collect();
+        let closed = ploceus_kernel::par::map(&all, |&s| {
             let slice: Vec<bool> = (0..g.n[b]).flat_map(|jb| (0..g.n[a]).map(move |ia| (ia, jb))).map(|(ia, jb)| solid[at(s, ia, jb)]).collect();
             let count = slice.iter().filter(|x| **x).count();
-            if (count as f64) < 0.4 * outline as f64 || count == 0 {
-                continue;
-            }
-            let closed = close_octagon(&sg, &slice, r);
+            ((count as f64) >= 0.4 * outline as f64 && count != 0).then(|| close_octagon(&sg, &slice, r))
+        });
+        for (s, closed) in closed.iter().enumerate().filter_map(|(s, c)| Some((s, c.as_ref()?))) {
             for jb in 0..g.n[b] {
                 for ia in 0..g.n[a] {
                     if closed[jb * g.n[a] + ia] {
@@ -180,28 +180,35 @@ fn close_octagon(g: &Grid, set: &[bool], r: usize) -> Vec<bool> {
     let k = (r as f64 / 1.0824).round() as usize;
     let a = (0.414 * k as f64).round() as usize;
     let b = k - a.min(k);
+    let nx = g.n[0];
     let diamond = |x: Vec<bool>, steps: usize, dilate: bool| -> Vec<bool> {
         let mut cur = x;
+        let mut next = cur.clone();
         for _ in 0..steps {
-            let mut next = cur.clone();
-            for j in 0..g.n[1] {
-                for i in 0..g.n[0] {
-                    let c = j * g.n[0] + i;
-                    if cur[c] == dilate {
-                        continue;
-                    }
-                    let nb = [(i > 0).then(|| c - 1), (i + 1 < g.n[0]).then(|| c + 1), (j > 0).then(|| c - g.n[0]), (j + 1 < g.n[1]).then(|| c + g.n[0])];
-                    if nb.into_iter().flatten().any(|d| cur[d] == dilate) {
-                        next[c] = dilate;
-                    }
-                }
+            next.copy_from_slice(&cur);
+            // Each cell with the ones beside it: whole rows moved over by one, and up and down.
+            for (to, from) in next.chunks_exact_mut(nx).zip(cur.chunks_exact(nx)) {
+                merge(&mut to[1..], &from[..nx - 1], dilate);
+                merge(&mut to[..nx - 1], &from[1..], dilate);
             }
-            cur = next;
+            merge(&mut next[nx..], &cur[..cur.len() - nx], dilate);
+            let up = cur.len() - nx;
+            merge(&mut next[..up], &cur[nx..], dilate);
+            std::mem::swap(&mut cur, &mut next);
         }
         cur
     };
     let dilated = diamond(grow(g, set, a, true), b, true);
     grow(g, &diamond(dilated, b, false), a, false)
+}
+
+/// Add the cells of `from` to `to`, or (eroding) leave only those in both.
+fn merge(to: &mut [bool], from: &[bool], dilate: bool) {
+    if dilate {
+        to.iter_mut().zip(from).for_each(|(x, y)| *x |= *y);
+    } else {
+        to.iter_mut().zip(from).for_each(|(x, y)| *x &= *y);
+    }
 }
 
 /// Dilate (or erode) a voxel set by `r` cells with a cube, axis by axis.
@@ -221,19 +228,8 @@ fn grow(g: &Grid, set: &[bool], r: usize, dilate: bool) -> Vec<bool> {
             let shift = step * stride;
             for (src, dst) in cur.chunks_exact(size).zip(next.chunks_exact_mut(size)) {
                 dst.copy_from_slice(src);
-                let merge = |to: &mut [bool], from: &[bool]| {
-                    if dilate {
-                        for (x, y) in to.iter_mut().zip(from) {
-                            *x |= *y;
-                        }
-                    } else {
-                        for (x, y) in to.iter_mut().zip(from) {
-                            *x &= *y;
-                        }
-                    }
-                };
-                merge(&mut dst[shift..], &src[..size - shift]);
-                merge(&mut dst[..size - shift], &src[shift..]);
+                merge(&mut dst[shift..], &src[..size - shift], dilate);
+                merge(&mut dst[..size - shift], &src[shift..], dilate);
             }
             std::mem::swap(&mut cur, &mut next);
             w += step;

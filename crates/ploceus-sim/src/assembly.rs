@@ -19,7 +19,7 @@
 //! joints are added on the side, one product at a time.
 
 use crate::fea::{self, FeaError, FeaProblem, FeaResult, Model, shape_values};
-use crate::multigrid::{Element, Elements, System, upper_index};
+use crate::multigrid::{Elements, Kin, Link, System, upper_index};
 use crate::sparse::{CgOptions, CgReport};
 use crate::tetmesh::{P3, SizeGrid, closest_on_tri, norm};
 use std::time::{Duration, Instant};
@@ -406,12 +406,8 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
     let tensors: Vec<_> = models.iter().map(|m| fea::tensor_of(&m.d)).collect();
     let part_of = |e: usize| first_tet.partition_point(|&f| f <= e) - 1;
     // Each node's element, for what is held to it.
-    let mut home = vec![(u32::MAX, 0u8); n];
-    for (e, t) in tets.iter().enumerate() {
-        for (k, &v) in t.iter().enumerate() {
-            home[v as usize] = (e as u32, k as u8);
-        }
-    }
+    let mut home = vec![u32::MAX; n];
+    tets.iter().enumerate().for_each(|(e, t)| t.iter().for_each(|&v| home[v as usize] = e as u32));
     // Something very soft holds all of it, so that a loose part shows by how far it goes.
     let soft: Vec<f64> = (0..models.len())
         .flat_map(|i| {
@@ -421,10 +417,10 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             std::iter::repeat_n(k / m as f64, m)
         })
         .collect();
-    let blocks = crate::pool::runs(tets.len(), 64, |e| {
+    let blocks = |e: usize| {
         let i = part_of(e);
-        Box::new(fea::stiffness(&models[i].mesh, e - first_tet[i], &tensors[i]))
-    });
+        fea::stiffness(&models[i].mesh, e - first_tet[i], &tensors[i])
+    };
     // What rests on something outside: those nodes and their springs, and which way is in.
     let rests: Vec<(u32, [f64; 9], P3)> = made
         .iter()
@@ -450,6 +446,29 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             .collect()
     };
 
+    // (Every spot that may press at all, so one order does for every round.)
+    let kin = Kin::of(points.iter().map(|p| p.c.iter().map(|c| c.0).collect()).chain(rods.iter().map(|r| r.nodes.iter().map(|n| n.0).collect())).collect());
+    let mut system = System::new(
+        &Elements {
+            nodes: n,
+            tets: &tets,
+            blocks: &|e| {
+                let mut el = blocks(e);
+                for (k, &v) in tets[e].iter().enumerate().filter(|v| home[*v.1 as usize] == e as u32) {
+                    let to = &mut el.quadratic[upper_index(10, k, k)];
+                    (0..3).for_each(|t| to[4 * t] += soft[v as usize]);
+                }
+                el
+            },
+            free: &proj,
+            at: &nodes,
+            worth: crate::multigrid::worth::AGAIN,
+            kin: Some(&kin),
+        },
+        0,
+    );
+    // What was linked and resting in the round before.
+    let mut linked: (Vec<Link>, Vec<bool>) = Default::default();
     let mut u = vec![0.0; dim];
     let (mut rounds, mut iterations) = (0, 0);
     // How far the part that moved farthest went last round, over its own size.
@@ -470,73 +489,20 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         for round in 0..60 {
             rounds += 1;
             let by = firm[0];
-            // The joints' own springs, each node's part of them within its element.
-            let mut at: std::collections::HashMap<u32, Vec<(u8, [f64; 9])>> = Default::default();
-            let mut lump = vec![[0.0; 9]; n];
             let springs: Vec<([f64; 9], P3)> = points.iter().filter(|p| p.on).map(|p| (p.spring().map(|x| by * x), p.n)).collect();
-            for (p, (s, _)) in points.iter().filter(|p| p.on).zip(&springs) {
-                let all: f64 = p.c.iter().map(|c| c.1.abs()).sum();
-                for &(v, c) in &p.c {
-                    (0..9).for_each(|t| lump[v as usize][t] += c.abs() * all * s[t]);
-                }
+            let links: Vec<Link> = points
+                .iter()
+                .filter(|p| p.on)
+                .zip(&springs)
+                .map(|(p, s)| Link { nodes: p.c.to_vec(), spring: s.0 })
+                .chain(rods.iter().map(|r| Link { nodes: r.nodes.clone(), spring: Rod { along: if loaded { r.along } else { 0.0 }, nodes: Vec::new(), ..*r }.spring() }))
+                .collect();
+            let held: Vec<(u32, [f64; 9])> = rests.iter().zip(&resting).filter(|r| *r.1).map(|(r, _)| (r.0, r.1)).collect();
+            if rounds == 1 || links != linked.0 || resting != linked.1 {
+                system.relink(&links, &held);
+                linked = (links, resting.clone());
             }
-            for r in &rods {
-                let s = Rod { along: if loaded { r.along } else { 0.0 }, nodes: Vec::new(), ..*r }.spring();
-                for &(v, c) in &r.nodes {
-                    (0..9).for_each(|t| lump[v as usize][t] += 2.0 * c.abs() * s[t]);
-                }
-            }
-            for v in 0..n {
-                let mut m = lump[v];
-                (0..3).for_each(|k| m[4 * k] += soft[v]);
-                at.entry(home[v].0).or_default().push((home[v].1, m));
-            }
-            for (r, _) in rests.iter().zip(&resting).filter(|r| *r.1) {
-                at.entry(home[r.0 as usize].0).or_default().push((home[r.0 as usize].1, r.1));
-            }
-            let system = System::new(
-                &Elements {
-                    nodes: n,
-                    tets: &tets,
-                    blocks: &|e| {
-                        let b = &blocks[e];
-                        let mut el = Element { quadratic: b.quadratic, linear: b.linear, curved: b.curved, share: b.share };
-                        if let Some(own) = at.get(&(e as u32)) {
-                            el.curved = true;
-                            for (k, m) in own {
-                                let to = &mut el.quadratic[upper_index(10, *k as usize, *k as usize)];
-                                (0..9).for_each(|t| to[t] += m[t]);
-                            }
-                        }
-                        el
-                    },
-                    free: &proj,
-                    at: &nodes,
-                },
-                0,
-            );
-            // The rest of the joints: from node to node, less what is in there already.
             let on: Vec<&Point> = points.iter().filter(|p| p.on).collect();
-            let more = |x: &[f64], y: &mut [f64]| {
-                for (p, (s, _)) in on.iter().zip(&springs) {
-                    let f = times(s, p.apart(x));
-                    for &(v, c) in &p.c {
-                        (0..3).for_each(|k| y[3 * v as usize + k] += c * f[k]);
-                    }
-                }
-                for r in &rods {
-                    let s = Rod { along: if loaded { r.along } else { 0.0 }, nodes: Vec::new(), ..*r }.spring();
-                    let f = times(&s, r.apart(x));
-                    for &(v, c) in &r.nodes {
-                        (0..3).for_each(|k| y[3 * v as usize + k] += c * f[k]);
-                    }
-                }
-                for v in 0..n {
-                    let f = times(&lump[v], [x[3 * v], x[3 * v + 1], x[3 * v + 2]]);
-                    (0..3).for_each(|k| y[3 * v + k] -= f[k]);
-                }
-                crate::modal::sparse_project(&proj, y);
-            };
             let mut b = if loaded { load.clone() } else { vec![0.0; dim] };
             for (p, (s, _)) in on.iter().zip(&springs) {
                 if p.gap != 0.0 {
@@ -559,7 +525,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             let size = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
             let rough = if loaded && tightened { (0.2 * size(&load) / size(&b).max(1e-300)).clamp(1e-6, 1e-3) } else { 1e-3 };
             let tol = if settling { rough } else if loaded { 1e-6 } else { 1e-5 };
-            cg = system.solve_with(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, Some(&more));
+            cg = system.solve(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false);
             iterations += cg.iterations;
             if cg.timed_out || Instant::now() > deadline {
                 return Err(out_of_time("solving for how the parts press on each other"));

@@ -123,17 +123,16 @@ pub(crate) fn check(cx: &Cx, name: &str, args: &[ploceus_lang::ast::Arg]) -> Res
 /// The `water:` facts: every part that keeps water after a rinse, basin by basin.
 pub(crate) fn facts(cx: &Cx) -> Vec<String> {
     let mut out = Vec::new();
-    for (i, p) in cx.ev.parts.iter().enumerate() {
-        if p.reference || p.water.is_none() || p.body.is_none() {
-            continue;
-        }
-        let Some(m) = cx.mesh(i) else { continue };
-        let r = analyse_at(&m, on_counter(cx, i), facts_cell(&m));
+    let all: Vec<_> = cx.ev.parts.iter().enumerate().filter(|(_, p)| !p.reference && p.water.is_some() && p.body.is_some()).filter_map(|(i, _)| Some((i, cx.mesh(i)?, on_counter(cx, i)))).collect();
+    let each: Vec<(&ploceus_kernel::Mesh, bool)> = all.iter().map(|x| (&*x.1, x.2)).collect();
+    let found = ploceus_kernel::par::map(&each, |(m, on)| analyse_at(m, *on, facts_cell(m)));
+    for (&(i, ..), r) in all.iter().zip(&found) {
+        let p = &cx.ev.parts[i];
         if r.basins.is_empty() {
             continue;
         }
         let total: f64 = r.basins.iter().map(|b| b.volume).sum();
-        let mut s = format!("water: `{}` fills with up to {} ml in {} basin(s), {} ml stays after draining: {}", p.name, trim((total / 10.0).round() / 100.0), r.basins.len(), trim((r.left / 10.0).round() / 100.0), describe(cx, i, &r).join("; "));
+        let mut s = format!("water: `{}` fills with up to {} ml in {} basin(s), {} ml stays after draining: {}", p.name, trim((total / 10.0).round() / 100.0), r.basins.len(), trim((r.left / 10.0).round() / 100.0), describe(cx, i, r).join("; "));
         if let Some(run) = r.runoff.iter().max_by(|a, b| a.share.total_cmp(&b.share)) {
             s += &format!("; most rain ({}%) leaves {} near {}", trim((run.share * 100.0).round()), if run.under { "underneath" } else { "over the edge" }, pt((run.lo + run.hi) * 0.5));
         }

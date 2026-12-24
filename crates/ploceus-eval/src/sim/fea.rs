@@ -317,7 +317,7 @@ impl Endurance {
 pub fn holds(model: &crate::Model, part: &str, r: &ploceus_sim::fea::FeaResult) -> Option<Vec<f32>> {
     let pm = model.parts.iter().find(|p| p.name == part)?;
     let m = material(model, pm).ok()?;
-    Some(r.stress.iter().zip(&r.von_mises).map(|(s, v)| (m.takes(s, *v) / m.m.yield_xy) as f32).collect())
+    Some(ploceus_kernel::par::each(64, r.stress.len(), |i| (m.takes(&r.stress[i], r.von_mises[i]) / m.m.yield_xy) as f32))
 }
 
 /// Solve one case for interactive inspection. Summary caches omit nodal values,
@@ -1068,9 +1068,13 @@ pub(crate) fn principal_dir(s: &[f64; 6]) -> Vec3 {
     // largest-magnitude principal stress dominant.
     let m = [[s[0], s[5], s[4]], [s[5], s[1], s[3]], [s[4], s[3], s[2]]];
     let mut x = v3(1.0, 0.7, 0.3);
-    for _ in 0..60 {
+    const STEPS: usize = 60;
+    for k in 1..=STEPS {
         let y = v3(m[0][0] * x.x + m[0][1] * x.y + m[0][2] * x.z, m[1][0] * x.x + m[1][1] * x.y + m[1][2] * x.z, m[2][0] * x.x + m[2][1] * x.y + m[2][2] * x.z);
         match y.try_normalized() {
+            // (Settled to the last bit, or turning over each time: the rest only does the same.)
+            Some(n) if n == x => return n,
+            Some(n) if n == -x => return if (STEPS - k) % 2 == 0 { n } else { x },
             Some(n) => x = n,
             None => return Vec3::X,
         }
@@ -1244,6 +1248,25 @@ mod tests {
         assert!(refused(key, "one", s(3)).is_none());
         assert!(refused(key, "two", s(2)).is_none());
         OUT.lock().unwrap().retain(|o| o.key != key);
+    }
+
+    #[test]
+    fn a_direction_that_has_settled_is_where_sixty_steps_end() {
+        let all = |s: &[f64; 6]| {
+            let m = [v3(s[0], s[5], s[4]), v3(s[5], s[1], s[3]), v3(s[4], s[3], s[2])];
+            (0..60).try_fold(v3(1.0, 0.7, 0.3), |x, _| v3(m[0].dot(x), m[1].dot(x), m[2].dot(x)).try_normalized()).unwrap_or(Vec3::X)
+        };
+        let mut x = 7u64;
+        let mut next = || { x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (x >> 40) as f64 / 8388608.0 - 1.0 };
+        for k in 0..3000 {
+            let mut s: [f64; 6] = std::array::from_fn(|_| 20.0 * next());
+            // (Pulled one way only, pressed alike all round, and nothing at all.)
+            if k % 5 == 0 { s[k % 6] *= 100.0 }
+            if k % 7 == 0 { s = [s[0], s[0], s[0], 0.0, 0.0, 0.0] }
+            if k % 11 == 0 { s = [0.0, 0.0, -s[2].abs(), 0.0, 0.0, 0.0] }
+            let (a, b) = (principal_dir(&s), all(&s));
+            assert!([a.x - b.x, a.y - b.y, a.z - b.z].iter().all(|d| *d == 0.0), "{s:?}: {a:?} {b:?}");
+        }
     }
 
     #[test]

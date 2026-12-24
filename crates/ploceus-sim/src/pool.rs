@@ -38,6 +38,24 @@ pub(crate) fn once<R>(key: [u64; 2], find: impl Fn() -> Option<R>, make: impl Fn
     out.into_inner().expect("found or made")
 }
 
+/// How many processors there are of the fastest kind (all, where they are alike or nobody can say).
+pub(crate) fn strong() -> usize {
+    static MANY: OnceLock<usize> = OnceLock::new();
+    *MANY.get_or_init(|| {
+        let all = std::thread::available_parallelism().map_or(1, |n| n.get());
+        #[cfg(target_os = "macos")]
+        {
+            let (mut n, mut size) = (0i32, size_of::<i32>());
+            // Safety: the name ends in a nought, and the answer has room for what it is said to have.
+            let ok = unsafe { libc::sysctlbyname(c"hw.perflevel0.logicalcpu".as_ptr(), (&raw mut n).cast(), &mut size, std::ptr::null_mut(), 0) };
+            if ok == 0 && n > 0 {
+                return all.min(n as usize);
+            }
+        }
+        all
+    })
+}
+
 /// `(0..n).map(f).collect()`.
 pub fn map<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
     let Some((run, _)) = RUN.get().filter(|_| n > 1) else { return (0..n).map(f).collect() };

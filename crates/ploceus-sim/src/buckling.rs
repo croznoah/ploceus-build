@@ -141,7 +141,9 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
     let static_result = fea::solve(&sp)?;
     // the same size field gives the same mesh (the mesher is deterministic): rebuild the
     // model for its matrices and reuse the static stresses
-    let (model, _) = fea::build_model(&sp, &size, Some(deadline), sp.options.max_tets, false)?;
+    let (mut model, _) = fea::build_model(&sp, &size, Some(deadline), sp.options.max_tets, false)?;
+    // (Solved for one step after another.)
+    model.worth = crate::multigrid::worth::OFTEN;
     let n = model.mesh.nodes.len();
     let same_mesh = model.mesh.nodes == static_result.mesh.nodes && model.mesh.tets == static_result.mesh.tets;
     let (u, es) = if same_mesh {
@@ -160,7 +162,7 @@ pub fn buckling(problem: &FeaProblem, opts: &BucklingOptions) -> Result<Buckling
     let kg = geometric_stiffness(&model, &es);
     let dim = 3 * n;
     let threads = model.threads;
-    let k = &model.system;
+    let k = model.system();
     let mut notes = Vec::new();
 
     // -K_G x

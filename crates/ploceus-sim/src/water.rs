@@ -198,23 +198,35 @@ struct Columns {
     cell: f64,
     x0: f64,
     y0: f64,
-    air: Vec<Vec<(f64, f64)>>,
+    /// Every column's, one column after another; where each starts (and the end); and the column
+    /// each is in.
+    air: Vec<(f64, f64)>,
     start: Vec<usize>,
+    of: Vec<u32>,
 }
 
 impl Columns {
     fn nodes(&self) -> usize {
-        self.start.last().map_or(0, |s| s + self.air.last().map_or(0, |c| c.len()))
+        self.air.len()
     }
     fn cell_of(&self, node: usize) -> usize {
-        self.start.partition_point(|&s| s <= node) - 1
+        self.of[node] as usize
+    }
+    fn at(&self, k: usize) -> &[(f64, f64)] {
+        &self.air[self.start[k]..self.start[k + 1]]
     }
     fn xy(&self, k: usize) -> (f64, f64) {
         (self.x0 + (k % self.nx) as f64 * self.cell, self.y0 + (k / self.nx) as f64 * self.cell)
     }
     fn sky(&self, k: usize) -> usize {
-        self.start[k] + self.air[k].len() - 1
+        self.start[k + 1] - 1
     }
+}
+
+/// The columns beside column `k` of a map `nx` by `ny`.
+fn beside(k: usize, nx: usize, ny: usize) -> impl Iterator<Item = usize> {
+    let (i, j) = (k % nx, k / nx);
+    [(i > 0, k.wrapping_sub(1)), (i + 1 < nx, k + 1), (j > 0, k.wrapping_sub(nx)), (j + 1 < ny, k + nx)].into_iter().filter(|x| x.0).map(|x| x.1)
 }
 
 struct Flood {
@@ -228,45 +240,37 @@ struct Flood {
 /// Priority flood from every way out through air the columns share.
 fn flood(c: &Columns) -> Flood {
     let n = c.nodes();
-    let key = |v: f64| Reverse((v.max(-1e9) * 1e6) as i64);
+    // The lowest first; of those as low, the last node (height and node in one number).
+    let key = |v: f64, node: usize| Reverse((((v.max(-1e9) * 1e6) as i64 as u64 ^ 1 << 63) as u128) << 64 | !node as u64 as u128);
     let mut level = vec![f64::NAN; n];
     let mut parent = vec![usize::MAX; n];
     let mut order = Vec::with_capacity(n);
-    let mut heap = BinaryHeap::new();
+    let mut first = Vec::new();
     let (nx, ny) = (c.nx, c.ny);
     for k in 0..nx * ny {
         let rim = k % nx == 0 || k / nx == 0 || k % nx == nx - 1 || k / nx == ny - 1;
-        for (i, &(base, _)) in c.air[k].iter().enumerate() {
+        for (i, &(base, _)) in c.at(k).iter().enumerate() {
             if rim || base == f64::NEG_INFINITY {
                 level[c.start[k] + i] = base;
-                heap.push((key(base), c.start[k] + i));
+                first.push(key(base, c.start[k] + i));
             }
         }
     }
-    let mut done = vec![false; n];
-    while let Some((_, a)) = heap.pop() {
-        if done[a] {
-            continue;
-        }
-        done[a] = true;
+    // (Each is put in once: when it gets its level.)
+    let mut heap = BinaryHeap::from(first);
+    while let Some(Reverse(top)) = heap.pop() {
+        let a = !(top as u64) as usize;
         order.push(a);
-        let k = c.cell_of(a);
-        let (ba, ca) = c.air[k][a - c.start[k]];
-        let (i, j) = (k % nx, k / nx);
-        for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
-            let (x, y) = (i as i64 + di, j as i64 + dj);
-            if x < 0 || y < 0 || x >= nx as i64 || y >= ny as i64 {
-                continue;
-            }
-            let q = y as usize * nx + x as usize;
-            for (m, &(bb, cb)) in c.air[q].iter().enumerate() {
+        let (ba, ca) = c.air[a];
+        for q in beside(c.cell_of(a), nx, ny) {
+            for (m, &(bb, cb)) in c.at(q).iter().enumerate() {
                 let b = c.start[q] + m;
                 if !level[b].is_nan() || ca.min(cb) - ba.max(bb) < 0.3 {
                     continue;
                 }
                 level[b] = level[a].max(ba.max(bb));
                 parent[b] = a;
-                heap.push((key(level[b]), b));
+                heap.push(key(level[b], b));
             }
         }
     }
@@ -284,40 +288,47 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
     let (nx, ny) = (((hi.x - lo.x) / cell).ceil() as usize + 4, ((hi.y - lo.y) / cell).ceil() as usize + 4);
     // Column centres a little off round numbers, so they do not fall exactly on a wall.
     let (x0, y0) = (lo.x + (-1.5 + 0.0371) * cell, lo.y + (-1.5 + 0.0619) * cell);
-    let hits = m.column_crossings(x0, y0, cell, nx, ny);
+    let (from, zs) = m.crossings(x0, y0, cell, nx, ny);
+    let hits = |k: usize| -> &[f64] { &zs[from[k]..from[k + 1]] };
     let under = if opts.on_counter { lo.z } else { f64::NEG_INFINITY };
-    let column_air = |h: &Vec<f64>| -> Vec<(f64, f64)> {
-        if h.is_empty() {
-            return vec![(under, SKY)];
+    // The map with the air of each column from `put`.
+    let columns = |put: &dyn Fn(usize, &mut Vec<(f64, f64)>)| -> Columns {
+        let (mut air, mut start, mut of) = (Vec::with_capacity(2 * nx * ny), Vec::with_capacity(nx * ny + 1), Vec::with_capacity(2 * nx * ny));
+        start.push(0);
+        for k in 0..nx * ny {
+            put(k, &mut air);
+            of.resize(air.len(), k as u32);
+            start.push(air.len());
         }
-        let zs: Vec<f64> = if h.len() % 2 == 0 { h.clone() } else { vec![h[0], h[h.len() - 1]] };
-        let mut col = vec![(under, zs[0])];
-        for p in zs[1..zs.len() - 1].chunks(2) {
-            col.push((p[0], p[1]));
-        }
-        col.push((zs[zs.len() - 1], SKY));
-        col
+        Columns { nx, ny, cell, x0, y0, air, start, of }
     };
-    let open_air: Vec<Vec<(f64, f64)>> = hits.iter().map(column_air).collect();
+    let column_air = |k: usize, col: &mut Vec<(f64, f64)>| {
+        let h = hits(k);
+        let [first, .., last] = h else {
+            // (Nothing there, or one crossing: solid to nothing.)
+            match h {
+                [] => col.push((under, SKY)),
+                _ => col.extend([(under, h[0]), (h[0], SKY)]),
+            }
+            return;
+        };
+        col.push((under, *first));
+        if h.len() % 2 == 0 {
+            col.extend(h[1..h.len() - 1].chunks(2).map(|p| (p[0], p[1])));
+        }
+        col.push((*last, SKY));
+    };
 
     // Holes straight through: empty columns walled in by the part (not joined to the map's
     // edge through other empty columns). Each joined group is one hole.
-    let is_empty = |k: usize| hits[k].is_empty();
+    let is_empty = |k: usize| from[k] == from[k + 1];
     let mut hole_id = vec![usize::MAX; nx * ny];
     let mut outside = vec![false; nx * ny];
     let mut stack: Vec<usize> = (0..nx * ny).filter(|&k| (k % nx == 0 || k / nx == 0 || k % nx == nx - 1 || k / nx == ny - 1) && is_empty(k)).collect();
     for &k in &stack {
         outside[k] = true;
     }
-    let nb = |k: usize| -> Vec<usize> {
-        let (i, j) = (k % nx, k / nx);
-        let mut v = Vec::with_capacity(4);
-        if i > 0 { v.push(k - 1) }
-        if i + 1 < nx { v.push(k + 1) }
-        if j > 0 { v.push(k - nx) }
-        if j + 1 < ny { v.push(k + nx) }
-        v
-    };
+    let nb = |k: usize| beside(k, nx, ny);
     while let Some(k) = stack.pop() {
         for q in nb(k) {
             if is_empty(q) && !outside[q] {
@@ -350,30 +361,24 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
     for (h, cells) in holes.iter().enumerate() {
         for &k in cells {
             for q in nb(k) {
-                if let Some(&top) = hits[q].last() {
+                if let Some(&top) = hits(q).last() {
                     plug[h] = plug[h].min(top);
                 }
             }
         }
     }
-    let mut plugged_air = open_air.clone();
-    for (h, cells) in holes.iter().enumerate() {
-        for &k in cells {
-            plugged_air[k] = vec![(plug[h], SKY)];
-        }
-    }
-    let starts = |air: &Vec<Vec<(f64, f64)>>| -> Vec<usize> { air.iter().scan(0, |n, c| { let s = *n; *n += c.len(); Some(s) }).collect() };
-    let plugged = Columns { nx, ny, cell, x0, y0, start: starts(&plugged_air), air: plugged_air };
-    let open = Columns { nx, ny, cell, x0, y0, start: starts(&open_air), air: open_air };
-    let fa = flood(&plugged);
-    let fb = flood(&open);
+    let open = columns(&column_air);
+    // (With no hole through it, both are one.)
+    let shut = (!holes.is_empty()).then(|| columns(&|k, col| if hole_id[k] != usize::MAX { col.push((plug[hole_id[k]], SKY)) } else { column_air(k, col) }));
+    let plugged = shut.as_ref().unwrap_or(&open);
+    let mut floods = crate::pool::map(1 + shut.is_some() as usize, |i| flood(if i == 0 { &open } else { plugged }));
+    let own = shut.is_some().then(|| floods.pop().expect("two"));
+    let fb = floods.pop().expect("one at least");
+    let fa = own.as_ref().unwrap_or(&fb);
 
     // Depth of standing water in a node: up to its level, or to the ceiling over it (under a
     // can's shoulder, in its spout).
-    let ends = |c: &Columns, s: usize| -> (f64, f64) {
-        let k = c.cell_of(s);
-        c.air[k][s - c.start[k]]
-    };
+    let ends = |c: &Columns, s: usize| -> (f64, f64) { c.air[s] };
     let depth = |c: &Columns, f: &Flood, s: usize| -> f64 {
         let (base, top) = ends(c, s);
         if f.level[s].is_nan() || base == f64::NEG_INFINITY { 0.0 } else { (f.level[s].min(top) - base).max(0.0) }
@@ -383,8 +388,8 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
         let k = plugged.cell_of(s);
         if hole_id[k] != usize::MAX { open.sky(k) } else { open.start[k] + s - plugged.start[k] }
     };
-    let on_part = |k: usize| !hits[k].is_empty() || hole_id[k] != usize::MAX;
-    let wet: Vec<bool> = (0..plugged.nodes()).map(|s| on_part(plugged.cell_of(s)) && depth(&plugged, &fa, s) > opts.min_depth).collect();
+    let on_part = |k: usize| !is_empty(k) || hole_id[k] != usize::MAX;
+    let wet: Vec<bool> = (0..plugged.nodes()).map(|s| on_part(plugged.cell_of(s)) && depth(plugged, fa, s) > opts.min_depth).collect();
     // Basins: joined wet air.
     let mut basin_of = vec![usize::MAX; plugged.nodes()];
     let mut groups: Vec<Vec<usize>> = Vec::new();
@@ -395,9 +400,9 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
             basin_of[k] = id;
             let mut i = 0;
             while i < cells.len() {
-                let (ba, ca) = ends(&plugged, cells[i]);
+                let (ba, ca) = ends(plugged, cells[i]);
                 for c in nb(plugged.cell_of(cells[i])) {
-                    for (m, &(bb, cb)) in plugged.air[c].iter().enumerate() {
+                    for (m, &(bb, cb)) in plugged.at(c).iter().enumerate() {
                         let q = plugged.start[c] + m;
                         if wet[q] && basin_of[q] == usize::MAX && ca.min(cb) - ba.max(bb) >= 0.3 {
                             basin_of[q] = id;
@@ -423,8 +428,8 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
         let (mut blo, mut bhi) = (v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
         let mut floors = Vec::with_capacity(cells.len());
         for &k in cells {
-            let d = depth(&plugged, &fa, k);
-            let (base, top) = ends(&plugged, k);
+            let d = depth(plugged, fa, k);
+            let (base, top) = ends(plugged, k);
             let (x, y) = plugged.xy(plugged.cell_of(k));
             volume += d * a_cell;
             if d > deepest {
@@ -468,7 +473,7 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
                 }
                 if on_part(k) {
                     let (x, y) = plugged.xy(k);
-                    last_on_part = v3(x, y, plugged.air[k][node - plugged.start[k]].0.max(lo.z));
+                    last_on_part = v3(x, y, plugged.air[node].0.max(lo.z));
                 }
                 if fa.parent[node] == usize::MAX {
                     // A way out in a column of the part is the air under it; else off its edge.
@@ -512,7 +517,7 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
         let mut by_tension = 0.0;
         let mut end_level = f64::NEG_INFINITY;
         for &k in cells {
-            let (base, top) = ends(&plugged, k);
+            let (base, top) = ends(plugged, k);
             let full = fa.level[k].min(top);
             let open_d = depth(&open, &fb, opened(k));
             let open_level = if open_d > opts.min_depth { base + open_d } else { base };
@@ -577,9 +582,9 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
         let leaves = on_part(k) && (p == usize::MAX || !on_part(open.cell_of(p)));
         if leaves && flow[a] > 0.0 {
             let (x, y) = open.xy(k);
-            let base = open.air[k][a - open.start[k]].0;
+            let base = open.air[a].0;
             let under = a != open.sky(k) || hole_id[k] != usize::MAX;
-            let z = if base.is_finite() { base } else { hits[k].first().copied().unwrap_or(lo.z) };
+            let z = if base.is_finite() { base } else { hits(k).first().copied().unwrap_or(lo.z) };
             exits.push((v3(x, y, z), flow[a], under));
         } else if p != usize::MAX {
             flow[p] += flow[a];
@@ -629,7 +634,7 @@ pub fn analyse(mesh: &SolidMesh, opts: &WaterOptions) -> WaterResult {
             runoff.push(Runoff { at: to_world(g.0 / g.1), lo: to_world(g.2), hi: to_world(g.3), share: g.1 / rain, under: g.4 });
         }
     }
-    if hits.iter().any(|h| h.len() % 2 == 1) {
+    if (0..nx * ny).any(|k| hits(k).len() % 2 == 1) {
         notes.push("some columns crossed the surface an odd number of times (an edge or an open mesh); they were read as solid between".into());
     }
     WaterResult { basins, left: total_left, runoff, cell, notes }

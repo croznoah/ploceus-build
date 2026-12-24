@@ -161,6 +161,16 @@ pub(crate) struct Ways {
     pub cut: bool,
 }
 
+/// The steps [`Ringing::ways`] has taken: each one's direction, that times the mass, and what ties
+/// them to each other.
+#[derive(Default)]
+pub(crate) struct Steps {
+    vs: Vec<Vec<f64>>,
+    mvs: Vec<Vec<f64>>,
+    alpha: Vec<f64>,
+    beta: Vec<f64>,
+}
+
 /// What rings: the mesh held as it is, and all that moves.
 pub(crate) struct Ringing {
     pub model: fea::Model,
@@ -184,8 +194,13 @@ impl Ringing {
         if p.loads.is_empty() {
             p.loads.push(fea::Load::Gravity { g: [0.0, 0.0, -1.0] });
         }
-        let (model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets, false)?;
+        let (mut model, _) = fea::build_model(&p, &size, Some(deadline), p.options.max_tets, false)?;
+        if fea::loose(&model) {
+            return Err(FeaError::NotHeld { free: vec!["a piece of it is joined to nothing that is held".into()] });
+        }
         let extra = on_nodes(&model.mesh, carried);
+        // (Solved for one step after another.)
+        model.worth = crate::multigrid::worth::OFTEN;
         Ok(Ringing { model, size, extra, density: problem.material.density })
     }
     pub fn mass(&self) -> Mass<'_> {
@@ -194,48 +209,61 @@ impl Ringing {
     /// The slowest ways it rings: each one's `1 / w^2` (kg mm/N) and how it moves, `x M x` being
     /// 1 kg mm2; and the steps it took. At least `want` of them, and on until one is at `reach` Hz
     /// or there are `most`; when time runs out first, those it is already sure of (none: an error).
-    pub fn ways(&self, mass: &Mass, want: usize, most: usize, reach: f64, max_steps: usize, tolerance: f64, deadline: Instant) -> Result<Ways, FeaError> {
+    /// `on`: the steps taken already, for fewer of the same.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ways(&self, mass: &Mass, want: usize, most: usize, reach: f64, max_steps: usize, tolerance: f64, deadline: Instant, on: Option<Steps>) -> Result<(Ways, Steps), FeaError> {
         let start = Instant::now();
         let (model, budget) = (&self.model, deadline.saturating_duration_since(start));
         let dim = 3 * model.mesh.nodes.len();
-        let mut v: Vec<f64> = (0..dim).map(|i| ((i * 2654435761) % 1999) as f64 / 1999.0 - 0.3).collect();
-        sparse_project(&model.proj, &mut v);
-        let mut mv = vec![0.0; dim];
-        let (mut vs, mut mvs): (Vec<Vec<f64>>, Vec<Vec<f64>>) = Default::default();
-        let (mut alpha, mut beta): (Vec<f64>, Vec<f64>) = Default::default();
         let mut found: Vec<(f64, Vec<f64>)> = Vec::new();
-        mass.mul(&v, &mut mv);
-        let b = sparse::dot(&v, &mv).sqrt();
-        v.iter_mut().chain(&mut mv).for_each(|x| *x /= b);
-        vs.push(v);
-        mvs.push(mv);
+        let Steps { mut vs, mut mvs, mut alpha, mut beta } = on.unwrap_or_else(|| {
+            let mut v: Vec<f64> = (0..dim).map(|i| ((i * 2654435761) % 1999) as f64 / 1999.0 - 0.3).collect();
+            sparse_project(&model.proj, &mut v);
+            let mut mv = vec![0.0; dim];
+            mass.mul(&v, &mut mv);
+            let b = sparse::dot(&v, &mv).sqrt();
+            v.iter_mut().chain(&mut mv).for_each(|x| *x /= b);
+            Steps { vs: vec![v], mvs: vec![mv], ..Default::default() }
+        });
         let (mut want, most) = (want.max(1), most.max(want).max(1));
-        let mut done = false;
+        let (mut done, mut took) = (false, 0);
         // The slowest ways it is sure of so far, should time run out.
         let mut settled: Vec<(f64, Vec<f64>)> = Vec::new();
         for j in 0..max_steps.min(dim) {
-            let mut rhs = mvs[j].clone();
-            sparse_project(&model.proj, &mut rhs);
-            let mut w = vec![0.0; dim];
-            // (A step this near to exact leaves a frequency right to five figures.)
-            let rep = model.system.solve(&rhs, &mut w, &sparse::CgOptions { tol: 1e-5, max_iter: 2000, deadline: Some(deadline), threads: model.threads }, false);
-            if rep.timed_out && !rep.converged || Instant::now() > deadline {
-                break;
-            }
-            sparse_project(&model.proj, &mut w);
-            let a = sparse::dot(&w, &mvs[j]);
-            for _ in 0..2 {
-                let hs = crate::pool::map(vs.len(), |i| sparse::dot(&w, &mvs[i]));
-                for (h, v) in hs.iter().zip(&vs) {
-                    w.iter_mut().zip(v).for_each(|(w, v)| *w -= h * v);
+            // (Unless whoever wanted fewer has taken it already.)
+            if alpha.len() == j {
+                let mut rhs = mvs[j].clone();
+                sparse_project(&model.proj, &mut rhs);
+                let mut w = vec![0.0; dim];
+                // (A step this near to exact leaves a frequency right to five figures.)
+                let rep = model.system().solve_often(&rhs, &mut w, &sparse::CgOptions { tol: 1e-5, max_iter: 2000, deadline: Some(deadline), threads: model.threads });
+                if rep.timed_out && !rep.converged || Instant::now() > deadline {
+                    break;
                 }
+                sparse_project(&model.proj, &mut w);
+                alpha.push(sparse::dot(&w, &mvs[j]));
+                for _ in 0..2 {
+                    let hs = crate::pool::map(vs.len(), |i| sparse::dot(&w, &mvs[i]));
+                    // (Some rows at a time, each less one direction after another.)
+                    const ROWS: usize = 4096;
+                    let rows: Vec<std::sync::Mutex<&mut [f64]>> = w.chunks_mut(ROWS).map(std::sync::Mutex::new).collect();
+                    crate::pool::map(rows.len(), |k| {
+                        let mut w = rows[k].lock().unwrap_or_else(|e| e.into_inner());
+                        for (h, v) in hs.iter().zip(&vs) {
+                            w.iter_mut().zip(&v[k * ROWS..]).for_each(|(w, v)| *w -= h * v);
+                        }
+                    });
+                }
+                let mut mw = vec![0.0; dim];
+                mass.mul(&w, &mut mw);
+                let b = sparse::dot(&w, &mw).max(0.0).sqrt();
+                beta.push(b);
+                w.iter_mut().chain(&mut mw).for_each(|x| *x /= b.max(1e-300));
+                vs.push(w);
+                mvs.push(mw);
             }
-            alpha.push(a);
-            let mut mw = vec![0.0; dim];
-            mass.mul(&w, &mut mw);
-            let b = sparse::dot(&w, &mw).max(0.0).sqrt();
-            let m = alpha.len();
-            let (vals, vecs) = sparse::tridiag_eigen(&alpha, &beta);
+            let (m, a, b) = (j + 1, alpha[j], beta[j]);
+            let (vals, vecs) = sparse::tridiag_eigen(&alpha[..m], &beta[..j]);
             let mut by: Vec<usize> = (0..m).filter(|&i| vals[i] > 0.0).collect();
             by.sort_by(|&x, &y| vals[y].total_cmp(&vals[x]));
             // (A frequency is off by half of what its square is; and by that error squared.)
@@ -247,13 +275,11 @@ impl Ringing {
             if all || b <= 1e-12 * a.abs().max(1e-300) {
                 found = by.iter().take(want).map(|&i| (vals[i], vecs[i].clone())).collect();
                 done = !found.is_empty();
+                took = m;
                 break;
             }
             settled = by.iter().take_while(|&&i| sure(i)).map(|&i| (vals[i], vecs[i].clone())).collect();
-            beta.push(b);
-            w.iter_mut().chain(&mut mw).for_each(|x| *x /= b);
-            vs.push(w);
-            mvs.push(mw);
+            took = m;
         }
         if !done {
             found = settled;
@@ -268,7 +294,7 @@ impl Ringing {
             }
             (found[k].0, x)
         });
-        Ok(Ways { found: ways, steps: alpha.len(), cut: !done })
+        Ok((Ways { found: ways, steps: took, cut: !done }, Steps { vs, mvs, alpha, beta }))
     }
 }
 
@@ -287,7 +313,7 @@ pub fn modes(problem: &FeaProblem, opts: &ModalOptions) -> Result<ModalResult, F
     if !(total > 0.0) {
         return Err(FeaError::NoLoads);
     }
-    let ways = r.ways(&mass, opts.modes, opts.modes, 0.0, opts.max_steps, opts.tolerance, deadline)?;
+    let (ways, _) = r.ways(&mass, opts.modes, opts.modes, 0.0, opts.max_steps, opts.tolerance, deadline, None)?;
     drop(mass);
     Ok(told(&r, &ways, start.elapsed()))
 }

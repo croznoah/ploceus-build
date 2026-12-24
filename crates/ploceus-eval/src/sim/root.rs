@@ -12,7 +12,7 @@ use super::section::slice;
 use super::{SimMat, fmt_pt, g};
 use crate::loads::LoadCase;
 use ploceus_geom::Vec3;
-use ploceus_kernel::Mesh;
+use ploceus_kernel::{Mesh, par::each};
 
 /// The most loaded one-piece section past the supports.
 #[derive(Clone, Debug)]
@@ -96,23 +96,22 @@ fn along(mesh: &Mesh, mat: &SimMat, sups: &[&[Vec3; 3]], pf: &[super::beam::PF],
         Some(_) => {
             let k = 200;
             let ds = (smax - s0) / k as f64;
-            (0..k)
-                .map(|i| {
-                    let s = s0 + (i as f64 + 0.5) * ds;
-                    let sl = slice(mesh, cs, e, u, v, s, mat.core.as_ref());
-                    (sl.mass * ds * mat.density(), if sl.area > 0.0 { sl.centroid } else { cs + e * s })
-                })
-                .collect()
+            each(8, k, |i| {
+                let s = s0 + (i as f64 + 0.5) * ds;
+                let sl = slice(mesh, cs, e, u, v, s, mat.core.as_ref());
+                (sl.mass * ds * mat.density(), if sl.area > 0.0 { sl.centroid } else { cs + e * s })
+            })
         }
         None => Vec::new(),
     };
     let ds_w = (smax - s0) / 200.0;
     let mut best: Option<Bound> = None;
-    for k in 0..STATIONS {
-        // The first just inside the last of the supports: where a peg held by its outside comes
-        // out of its hole, all the load is still in the peg, and past it in what the peg is on.
-        let s = if k == 0 { s0 - 1e-3 } else { s0 + (s1 - s0) * k as f64 / STATIONS as f64 };
-        let sl = slice(mesh, cs, e, u, v, s, mat.core.as_ref());
+    // The first just inside the last of the supports: where a peg held by its outside comes
+    // out of its hole, all the load is still in the peg, and past it in what the peg is on.
+    let at = |k: usize| if k == 0 { s0 - 1e-3 } else { s0 + (s1 - s0) * k as f64 / STATIONS as f64 };
+    let cuts = each(4, STATIONS, |k| slice(mesh, cs, e, u, v, at(k), mat.core.as_ref()));
+    for (k, sl) in cuts.into_iter().enumerate() {
+        let s = at(k);
         if sl.area <= 0.0 || sl.pieces != 1 {
             continue;
         }

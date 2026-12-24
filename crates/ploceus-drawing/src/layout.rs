@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::cover::{self, Cover};
+use ploceus_kernel::par::map;
 
 /// A view on the way to the sheet, drawn with its outline's top left corner at (0, 0).
 struct Group<'a> {
@@ -254,7 +255,8 @@ impl Builder {
             }
             out
         };
-        let cost = |pick: &[usize]| -> f64 {
+        // (Every part of it adds: past `most`, how much no longer matters.)
+        let cost = |pick: &[usize], most: f64| -> f64 {
             let at = lay(pick);
             let mut sum = 0.0;
             for (i, (a, z, top)) in at.iter().enumerate() {
@@ -262,6 +264,9 @@ impl Builder {
                 let (dx, dy) = (z.0 - a.0, z.1 - a.1);
                 let l = dx.dhypot(dy).max(1e-9);
                 sum += l + q.worse;
+                if sum >= most {
+                    return f64::INFINITY;
+                }
                 // A leader comes from outside, and does not lie along a centre line or stand on end.
                 if (dx * q.away.0 + dy * q.away.1) / l < q.least {
                     sum += 200.0;
@@ -290,13 +295,13 @@ impl Builder {
         };
         // Each in turn put where it is best, from a few beginnings.
         let settle = |mut pick: Vec<usize>| {
-            let mut best = cost(&pick);
+            let mut best = cost(&pick, f64::INFINITY);
             for _ in 0..8 {
                 let was = best;
                 for i in 0..calls.len() {
                     for o in 0..options[i].len() {
                         let old = std::mem::replace(&mut pick[i], o);
-                        let c = cost(&pick);
+                        let c = cost(&pick, best);
                         if c < best - 1e-9 { best = c } else { pick[i] = old }
                     }
                 }
@@ -306,8 +311,8 @@ impl Builder {
             }
             (best, pick)
         };
-        let begin = [4usize, 1, 7].into_iter().map(|k| settle(vec![k; calls.len()]));
-        let (_, pick) = begin.min_by(|a, b| a.0.total_cmp(&b.0)).expect("there are three");
+        let begin = map(&[4usize, 1, 7], |&k| settle(vec![k; calls.len()]));
+        let (_, pick) = begin.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).expect("there are three");
         for (i, (a, z, top)) in lay(&pick).into_iter().enumerate() {
             let q = &calls[i].spots[options[i][pick[i]].0];
             let (rows, wide, _) = &sizes[i];
@@ -473,12 +478,12 @@ pub fn drawing(model: &Model, part: &PartModel, opts: &Options) -> Vec<Doc> {
     let sheet = Paper::of(opts.sheet);
     let turn = turned_to(&prep, &rounds, (sheet.region.x1 - sheet.region.x0, sheet.region.y1 - sheet.region.y0));
     let view = |kind| View { kind, turn };
-    let [front, top, right, iso] = [ViewKind::Front, ViewKind::Top, ViewKind::Right, ViewKind::Iso].map(|k| (view(k), project(&prep, view(k), k != ViewKind::Iso)));
+    let seen = map(&[ViewKind::Front, ViewKind::Top, ViewKind::Right, ViewKind::Iso], |&k| (view(k), project(&prep, view(k), k != ViewKind::Iso)));
+    let Ok([front, top, right, iso]) = <[(View, Proj); 4]>::try_from(seen) else { unreachable!("four asked for") };
     // A view with the same lines as the front one says nothing new, unless a hole faces it.
     let faced = |v: &View| rounds.iter().any(|rd| v.sees(rd) && rd.coverage >= 0.45);
     let twin = |v: &(View, Proj)| !faced(&v.0) && same_lines(&v.1, &front.1, prep.diag);
     let shown: Vec<&(View, Proj)> = if twin(&right) { vec![&front, &top] } else if twin(&top) { vec![&front, &right] } else { vec![&front, &top, &right] };
-
     let mut job = Job { model, part, opts, prep: &prep, rounds: &rounds, shown, iso: &iso, paper: sheet, cover: None, aims: Vec::new(), stands: Vec::new() };
     let cover = Cover::of(&prep, part, &rounds, turn, &|rd| job.called(rd), &|rd| job.is_turned(rd), &|rd| job.shown.iter().any(|v| v.0.sees(rd) && job.whole(v.0, rd.centre())));
     job.aims = job.shown.iter().map(|v| cover.aims(&prep, v.0)).collect();
