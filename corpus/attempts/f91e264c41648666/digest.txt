@@ -1,0 +1,33 @@
+koi_tealight_dish: Shallow dish: a koi and a lotus leaf circle a glass tea light like yin and yang
+built in 983 ms, 2 parts, 1 error, 1 warning
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0323 dish.yang, W0520 glass (each with its fix under `problems` at the end)
+
+part glass (reference): 41 x 41 x 24 mm (x -20.5..20.5, y -20.5..20.5, z 4..28), 9,106.7 mm³, 5 faces
+  cup     cylinder d41 h24 at …         +31,686.1 mm³  [x -20.5..20.5, y -20.5..20.5, z 4..28]
+  hollow  cylinder d37 h21 on cup.top   −22,579.4 mm³  [x -18.5..18.5, y -18.5..18.5, z 7..28]
+
+part dish (PETG): 140 x 140 x 16.301 mm (x -70..70, y -70..70, z 0..16.301), 91,586.4 mm³, 11 faces, keeps 104.9 ml of water standing after a rinse (10 mm deep)
+  bowl  revolve polygon 9 points (2 smooth)                +61,698.5 mm³  [x -70..70, y -70..70, z 0..14]
+  yang  polygon(…, …, …, h: step + 1)                     FAILED (see problems)
+  ring  cylinder d47.2 h6.5 at …                           +10,498.4 mm³  [x -23.6..23.6, y -23.6..23.6, z 4..10]
+  koi   loft ellipse 9x7 to ellipse 17x12 to ellipse 23x15 to ellipse 25x16 to ellipse 19x14 to ellipse 11x11 to ellipse 6x8 (smooth) along spline path through 13 points (115.68 mm long) at …     +19,389.4 mm³  [x -55.43..17.75, y -27.22..54.9, z 3.97..16.3]
+note[N0202] bill of materials: make dish (116.3 g PETG, 91.6 cm³); not made here (reference) glass
+note[N0610] print: `dish` (2634.9 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: auto` to it (or a `printer { }` block) to have the printing checked
+note[N0604] print: `dish` lies on its -z side as modelled: 140 x 140 x 16.3 mm, 11297.2 mm² on the bed; needs support under 5 faces (2634.9 mm²): `bowl.side(2)` overhangs at 56 deg from upright (50 prints), 2506.9 mm² at [x -65.4..65.4, y -65.4..65.4, z 0..4.3]; `koi.side` overhangs at 86 deg from upright (50 prints), 125.1 mm² at [x -53.9..17.3, y -26.9..53.3, z 3.9..8.3]; `koi.side` starts in mid-air: nothing … [more: --detail N0604]
+note[N0602] material: `dish` PETG 116.3 g solid, about 116.3 g printed, 38.08 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0702] water: `dish` fills with up to 103.27 ml in 1 basin(s), 103.27 ml stays after draining: basin 1 on `dish.bowl.side(8)`: 103.27 ml, 9.9 mm deep, lowest at (-4, 33.3, 4); overflows at (-33.2, 59, 13.9) off the part near (-67, 15.8, 13.9) over `dish.bowl.side(4)`; no drain: it holds it all (a drain hole at (-4, 33.3, 4) or a floor sloping to an edge empties it); most rain (100%) leaves over the edge near … [more: --detail N0702]
+
+problems
+error[E0323] dish.yang: expected a length, got a list
+  --> design.weave:37:22
+   |  yang = add polygon([for i in 0..24: [half_r * cos(i * 7.5 - 90), half_r * sin(i * 7.5 - 90)]],
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+warning[W0520] parts `glass` and `dish` overlap: 4695.896 mm³ of both, within x -20.5..20.5, y -20.5..20.5, z 4..10
+  --> design.weave:31:6
+   |  part dish material PETG color "#4f8f8b" {
+   |       ^^^^
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `dish.yang` failing: fix that first, then look at this again
+end: 1 error, 1 warning; first error[E0323] dish.yang; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 293 ms)

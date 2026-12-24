@@ -1,0 +1,18 @@
+built in 4881 ms, 2 parts, 1 error, 1 warning; 5 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 dish.soft_leaf, W0530 dish (each with its fix under `problems` at the end)
+part glass (reference): 41 x 41 x 24 mm (x -20.5..20.5, y -20.5..20.5, z 4.8..28.8), 9,106.7 mm³, 5 faces
+part dish (PETG, printed): 140 x 140 x 19.783 mm (x -70..70, y -70..70, z 0..19.783), 108,432 mm³, 407 faces, keeps 87.7 ml of water standing after a rinse (10 mm deep), 1 hole or loop through
+  pass  temperature(dish) <= 65 degC  (temperature is 54.6 °C at (-4.7, 10.4, 4.7) (mean 27.6 °C) with `heat 4 W in glass.cup`, in a 25 °C room [tier: steady conduction on 16888 cells of 1.89 mm (cached by geometry and heat); still air and radiation 
+  pass  keeps_shape(dish)  (`dish` (PETG, unloaded) at 55 °C with its own heat, in a 25 °C room: PASS, 25 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 16888 cells of 1.89 mm (cac
+  pass  single_solid(dish)  [C0101]
+  pass  gap(glass, dish) >= 0  (gap(glass, dish) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(glass, dish)`, and the play where they should not touch with `clearance(glass, dish) >= …`)  [C0202]
+  pass  width(dish) <= 150 mm  (width(dish) is 140 mm)  [C0204]
+error[E0520] dish.soft_leaf: a fillet of 0.6 mm does not fit on the edge between leaf.top and leaf.side: the edge bends tighter than that near (38.27, 39.06, 9.40)
+warning[W0530] `dish` has a wall 0.37 mm thick between `fin_i.side(6)` and `ray_i2.side(1)` near (-21.4, 24.3, 8) (3 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, 
+end: 1 error, 1 warning; 5 checks pass; first error[E0520] dish.soft_leaf; fix: use a smaller fillet, or widen the bend; all of them, with fixes, under `problems` above
+wrote d.png (4 views, drawn on the CPU in 165 ms)
+problems: E0520 dish.soft_leaf, W0530 dish (each with its fix under `problems` at the end)
+  FAIL  temperature(dish) <= 65 degC  (temperature is 82.4 °C at (0.3, 0.2, 3) (mean 29.3 °C) with `heat 4 W in glass.cup`, in a 25 °C room [tier: steady conduction on 16841 cells of 2.01 mm (cached by geometry and heat); still air and radiation take 7.6 W/m²K off its surfaces, 5.9 between walls 14 
+  FAIL  keeps_shape(dish)  (`dish` (PETG, unloaded) at 82 °C with its own heat, in a 25 °C room: FAIL, 2 °C over its glass transition (80 °C); it softens and warps out of shape. Materials with 10 °C margin: Photopolymer resin (14 °C), ASA (18 °C), ABS (23 °C), Nylon PA12 (58 °C) [tier: reduced (heat
+end: 1 error, 1 warning; 2 of 5 checks FAILED; first error[E0520] dish.soft_leaf; fix: use a smaller fillet, or widen the bend; all of them, with fixes, under `problems` above

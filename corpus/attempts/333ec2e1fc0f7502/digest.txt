@@ -1,0 +1,96 @@
+53:  axles  = cut hole(d: 14 + 2 * fit, depth: 70, print: teardrop) at [{x: -wheel_x, y: -35, z: axle_z}, {x: wheel_x, y
+106:  bore    = cut hole(d: pin_d + 2 * fit, depth: 2 * out, print: teardrop) at {x: ax, y: yc - out, z: az} along +y
+142:  bore_c = cut hole(d: pin_d + 2 * fit, depth: arm, print: teardrop) at {x: bx, y: yc - arm / 2, z: cz} along +y
+155:  bore   = cut hole(d: pin_d + 2 * fit, depth: 2 * out, print: teardrop) at {x: bx, y: yc - out, z: cz} along +y
+ploceus: fine FEA of `stick` in case push took 5.1 s (69,047 tetrahedra)
+ploceus: fine FEA of `cab` in case stop took 5.3 s (37,592 tetrahedra)
+ploceus: fine FEA of `chassis` in case stand gave no result (7.5 s)
+ploceus: fine FEA of `boom` in case press gave no result (7.4 s)
+checks
+  pass  single_solid(chassis, cab, boom, stick, bucket, king_pin, pin1, axle1, wheel_l1)  [C0101]
+  pass  min_wall(cab, boom, stick, bucket) >= 2  (min_wall(cab, boom, stick, bucket) is 2.171 mm in `boom` (thinnest of 4 parts; `cab` 3.5 mm, `stick` 2.19 mm, `bucket` 3.5 mm), between `hubs.side[2]` and `stop_b.side(6)` near (175.2, -3.8, 171.6))  [C0201]
+  pass  safety_factor(chassis, case: stand) >= 2  (safety_factor(chassis, case: stand) is 28.4 (against PETG yield 31 MPa in the peak's direction; peak 1.09 MPa at (32.8, -2.6, 45.2)) in case stand [FEA: 93,076 quadratic tets, 2646 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 … [more: --detail all]
+  pass  safety_factor(cab, case: stop) >= 2  (safety_factor(cab, case: stop) is 6.24 (against PETG yield 41.2 MPa in the peak's direction; peak 6.61 MPa at (42, -1.6, 84.6), where `cheeks.side(-y)[2]` meets `peg.side`) in case stop [FEA: 37,592 quadratic tets, 4767 ms; fine FEA: the quick one could … [more: --detail all]
+  skip  safety_factor(boom, case: press) >= 2  (it is not a clean beam, plate or pressure vessel (it is held by `boom.bore_a`, round or many-sided faces (holes, pins, a whole outline): a beam needs a flat end); and FEA did not run: FEA of `boom` did not finish within its budget (4.8 s, stopped solving the first mesh; it had 39.2 s of processor time in 7.2 s, 1.0 s of it waiting for a core, the machine's load 3 on 8 cores: the machine was not busy: the run is too large for thi
+  pass  safety_factor(stick, case: push) >= 2  (safety_factor(stick, case: push) is 14.8 (against PETG yield 43.6 MPa in the peak's direction; peak 2.95 MPa at (145.9, -33.2, 144.7), where `e1.face` meets `body.round(6)`) in case push [FEA: 69,047 quadratic tets, 4992 ms; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(bucket, case: pry) >= 2  (safety_factor(bucket, case: pry) is 15.4 (against PETG yield 43.1 MPa in the peak's direction; peak 2.8 MPa at (137.8, -34.4, 70.6), where `lugs.top[2]` meets `lugs.round(6)[2]`) in case pry [FEA: 36,672 quadratic tets, 2753 ms; fine FEA: the quick … [more: --detail all]
+note[N0300] motion: `cab` hinge about +z through (0, 0, 60), 0..360°: moves freely, hits nothing
+note[N0300] motion: `boom` hinge about +y through (42, 0, 104), -15..30° on `cab`: see W0570
+note[N0300] motion: `stick` hinge about +y through (160, 0, 186), -75..0° on `boom`: see W0570
+note[N0300] motion: `bucket` hinge about +y through (160, 0, 84), -45..45° on `stick`: see W0570
+note[N0300] motion: `axle1` hinge about +y through (-48, 0, 28), 0..360°: moves freely, hits nothing
+note[N0300] motion: `axle2` hinge about +y through (48, 0, 28), 0..360°: moves freely, hits nothing
+note[N0313] several joints at their ends at once: with `boom` at 30°, `stick` at 0°, `bucket` at 45°, `chassis` meets `bucket`, `axle2` meets `bucket`, … [more: --detail N0313]
+note[N0102] stands on the table (z 0.2) on: `wheel_l1.body` within x -51.3..-44.7, y 34.5..51.5; `wheel_r1.body` within x -51.3..-44.7, y -51.5..-34.5; … [more: --detail N0102]
+note[N0202] bill of materials: make chassis (335.6 g PETG, 264.3 cm³), king_pin (26.2 g PETG, 20.7 cm³), axle1 (15.8 g PETG, 12.4 cm³), axle2 (15.8 g PETG, … [more: --detail N0202]
+note[N0604] print: `chassis` lies on its -z side as modelled: 124 x 66 x 46 mm, 5869.6 mm² on the bed; needs no support. The same, each at its own place: `king_pin`, `axle1`, `axle2`
+note[N0604] print: `wheel_l1` lies on its -y side (`print: -y`): 55.6 x 55.6 x 20 mm, 2081.7 mm² on the bed; needs no support. The same, each at its own place: `wheel_l2`, `pin1`, `pin2`, `pin3`
+note[N0604] print: `wheel_r1` lies on its +y side (`print: +y`): 55.6 x 55.6 x 20 mm, 2081.7 mm² on the bed; needs no support (the same for `wheel_r2`)
+note[N0604] print: `cab` lies on its -z side as modelled: 128 x 84 x 90 mm, 9866.1 mm² on the bed; needs support under 3 faces (115.5 mm²): `sink.side` a d21 … [more: --detail N0604]
+note[N0604] print: `boom` lies on its -y side (`print: -y`): 162 x 126 x 24 mm, 5278.5 mm² on the bed; needs support under 48 faces (561.1 mm²): … [more: --detail N0604]
+note[N0604] print: `stick` lies on its +x side (`print: +x`): 40.8 x 146 x 44 mm, 3289.4 mm² on the bed; needs support under 4 faces (240.8 mm²): `bore_b.bore` … [more: --detail N0604]
+note[N0604] print: `bucket` lies on its +x side (`print: +x`): 60 x 100 x 65.5 mm, 2750.4 mm² on the bed; needs support under 2 faces (78.9 mm²): `sink.side` a … [more: --detail N0604]
+note[N0602] material: `chassis` PETG 335.6 g solid, about 132.7 g printed, 43.45 m of filament; `king_pin` PETG 26.2 g solid, about 16.8 g printed, 5.51 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `chassis`, `king_pin`, `wheel_l1`, `boom`; plate 2: … [more: --detail N0603]
+note[N0600] structural: `chassis` case stand, FEA: 93,076 quadratic tets, 2646 ms: deflection 0.0255 mm at (-1, -18.7, 58.7) toward (0.005, -0.094, -0.996); … [more: --detail N0600]
+note[N0600] structural: `cab` case stop, FEA: 37,592 quadratic tets, 4767 ms: deflection 0.184 mm at (42, -4.4, 92.6) toward (-1, -0.002, 0.018); stress 6.61 … [more: --detail N0600]
+note[N0600] structural: `boom` case press: not a clean beam, plate or pressure vessel (it is held by `boom.bore_a`, round or many-sided faces (holes, pins, a … [more: --detail N0600]
+note[N0600] structural: `stick` case push, FEA: 69,047 quadratic tets, 4992 ms: deflection 0.438 mm at (169.1, -2, 62) toward (0.997, -0.001, 0.072); stress … [more: --detail N0600]
+note[N0600] structural: `bucket` case pry, FEA: 36,672 quadratic tets, 2753 ms: deflection 0.243 mm at (116.5, -14, 6) toward (-0.768, -0.065, 0.637); stress … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case stand: 1 load, 1 support; the loads add up to 245.166 N toward -z
+    force 245.166 N over chassis.table.top (2,555.7 mm², 1 face) toward -z on `chassis`
+    fixed chassis.axles on `chassis` (6,451.3 mm², 4 faces, facing several ways)
+  case stop: 1 load, 1 support; the loads add up to 400 N toward -x
+    force 400 N over cab.peg.side (70.4 mm², 1 face) toward -x on `cab`
+    fixed cab.floor.bottom on `cab` (9,867.1 mm², 1 face, facing -z)
+  case press: 1 load, 1 support; the loads add up to 60 N toward -z
+    force 60 N over boom.bore_b (1,251.6 mm², 1 face) toward -z on `boom`
+    fixed boom.bore_a on `boom` (1,251.6 mm², 1 face, facing several ways)
+  case push: 1 load, 1 support; the loads add up to 60 N toward +x
+    force 60 N over stick.bore_c (1,337.1 mm², 2 faces) toward +x on `stick`
+    fixed stick.bore_b on `stick` (599.7 mm², 1 face, facing several ways)
+  case pry: 1 load, 1 support; the loads add up to 60 N toward -x
+    force 60 N over bucket.teeth.side (286.4 mm², 1 face) toward -x on `bucket`
+    fixed bucket.bore on `bucket` (657.5 mm², 2 faces, facing +x)
+
+problems
+error[E0520] cab.c_edge: a chamfer of 1.5 mm does not fit on the edge between f_low.face and floor.side(+y): `f_low` already cut into f_low.face along this edge, leaving it only 1.41 mm wide there
+   = fix: `f_low` and this chamfer both cut into f_low.face and together need more than it is wide: make one of them smaller, or make f_low.face wider
+   = kernel: chamfer, blend-size (face-too-narrow): f_low.face (plane), floor.side(+y) (plane), edge 25 (line); size 1.5; width 1.4142; largest 1.4142
+warning[W0577] `king_pin` and `chassis` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -21..21, y -21..21, z 14.8..60). They can only be printed together, already assembled, and as modelled that print fails: they come within 0.28 mm of each other near (-0.51, -9.13, 39), and under 0.3 mm the gap fuses; `king_pin` starts 0.8 mm above the bed, with 57 mm² of its underside over air (nothing within 1 mm under it): it p
+   = fix: make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say s
+warning[W0577] `axle1` and `chassis` are locked together (and `axle2` the same way: one `accept` covers them): neither comes off the other in a straight line along x, y or z (they interlock around x -56.2..-39.8, y -33..33, z 23..35). They can only be printed together, already assembled, and as modelled that print fails: `axle1` starts 9 mm above the bed, with 842 mm² of its underside over air (nothing within 1 mm under it): it prints on air. Moved toward +y it stops after 16
+   = fix: make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say s
+warning[W0577] `wheel_l1` and `axle1` are locked together (and `wheel_l2` the same way: one `accept` covers them): neither comes off the other in a straight line along x, y or z (they interlock around x -56.2..-39.8, y 33.5..52.4, z 23..35). They can only be printed together, already assembled, and as modelled that print fails: they come within 0.28 mm of each other near (-42.34, 47.5, 23.65), and under 0.3 mm the gap fuses; printed together they lie the same way, but `axle1`
+   = fix: make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say s
+warning[W0577] `wheel_r1` and `axle1` are locked together (and `wheel_r2` the same way: one `accept` covers them): neither comes off the other in a straight line along x, y or z (they interlock around x -56.2..-39.8, y -52.4..-33.5, z 23..35). They can only be printed together, already assembled, and as modelled that print fails: they come within 0.28 mm of each other near (-42.34, -47.5, 23.65), and under 0.3 mm the gap fuses; printed together they lie the same way, but `axl
+   = fix: make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say s
+warning[W0577] `cab` and `king_pin` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -21..21, y -21..21, z 60..74.6). They can only be printed together, already assembled, and as modelled that print fails: they come within 0.28 mm of each other near (9.01, -1.53, 60.72), and under 0.3 mm the gap fuses; 57 mm² of `king_pin`'s underside lies flat over `cab` across 0.6 mm and fuses to it; `cab` starts 45.2 mm above the 
+   = fix: make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as it prints). If they print better lying on another side, say s
+   = may only come from `cab.c_edge` failing: fix that first, then look at this again
+warning[W0751] boom: `boom` lying on its -y side needs support under 561.1 mm²: `clicks_a.side[10]` overhangs at 85 deg from upright (50 prints), 11.7 mm² at [x 51.3..54.8, y -26..-25.4, z 91.2..95]; `clicks_a.side[11]` overhangs at 85 deg from upright (50 prints), 11.7 mm² at [x 48.1..51.6, y -26..-25.4, z 88.7..92.6]; `clicks_a.side[12]` overhangs at 85 deg from upright (50 prints), 11.7 mm² at [x 44.4..47.9, y -26..-25.4, z 87.2..91]; and 45 more
+   = fix: print it on its +y side, `part boom print: +y {` (not tried in time, so build it to check) (0 mm² of support there), or chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0751] stick: `stick` lying on its +x side needs support under 24.4 mm²: `peg.side` overhangs at 84 deg from upright (50 prints), 16.7 mm² at [x 162.5..164, y -4.4..-1.6, z 167.5..173.7]; `in_c.side(-x)` a flat underside sticking out 3 mm over nothing (held at one end only, so it is no bridge), 7.7 mm² at [x 155.6, y -5..-2, z 62.1..64.7] (`in_c.side(-x)` faces +x)
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] stick: `stick` lying on its +x side has round holes lying level that are too big to bridge: `bore_b.bore` a d16.6 hole lying level: its top arc sags past 10 mm, 144.5 mm² at [x 151.7..154, y -34.4..1.9, z 180.3..191.7]; `sink.side` a d21 hole lying level: its top arc sags past 10 mm, 71.9 mm² at [x 149.5..153.1, y 1.9..6.4, z 178.1..193.9]
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0751] bucket: `bucket` lying on its +x side needs support under 16.7 mm²: `peg.side` overhangs at 84 deg from upright (50 prints), 16.7 mm² at [x 162.5..164, y -4.4..-1.6, z 65.5..71.7]
+warning[W0753] bucket: `bucket` lying on its +x side has round holes lying level that are too big to bridge: `sink.side` a d21 hole lying level: its top arc sags past 10 mm, 62.2 … [more: --detail bucket]
+warning[W0570] boom: `boom` runs into `cab` from -13.79° (free up to there) to -1.23°, free again after (1.1 mm³ at most): `boom.clicks_a`, `boom.beam` against `cab.bump`, … [more: --detail boom]
+warning[W0570] stick: `stick` runs into `boom` from -73.79° (free up to there) to -62.5°, free again after (1.07 mm³ at most): `stick.bump`, `stick.slot` against `boom.clicks_b`, … [more: --detail stick]
+warning[W0570] bucket: `bucket` runs into `stick` from -43.79° (free up to there) to -32.5°, free again after (1.1 mm³ at most): `bucket.bump`, `bucket.lugs` against … [more: --detail bucket]
+summarised: the full digest is 46683 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 13 warnings; 6 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] cab.c_edge; fix: `f_low` and this chamfer both cut into f_low.face and together need more than it is wide: make one of them smaller, or make f_low.face wider; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 76 ms)
+=======
+note[N0300] motion: `cab` hinge about +z through (0, 0, 60), 0..360°: moves freely, hits nothing
+note[N0300] motion: `boom` hinge about +y through (42, 0, 104), -15..30° on `cab`: moves freely, hits nothing on the way; stopped at -15° (`boom` meets `cab`); … [more: --detail N0300]
+note[N0300] motion: `stick` hinge about +y through (160, 0, 186), -75..0° on `boom`: moves freely, hits nothing on the way; stopped at -75° (`stick` meets … [more: --detail N0300]
+note[N0300] motion: `bucket` hinge about +y through (160, 0, 84), -45..45° on `stick`: moves freely, hits nothing on the way; stopped at -45° (`bucket` meets `stick`) and 45° (`bucket` meets `stick`)
+note[N0300] motion: `axle1` hinge about +y through (-48, 0, 28), 0..360°: moves freely, hits nothing
+note[N0300] motion: `axle2` hinge about +y through (48, 0, 28), 0..360°: moves freely, hits nothing
+note[N0313] several joints at their ends at once: with `boom` at 30°, `stick` at 0°, `bucket` at 45°, `chassis` meets `bucket`, `axle2` meets `bucket`, … [more: --detail N0313]
+error[E0520] cab.c_edge: a chamfer of 1.5 mm does not fit on the edge between f_low.face and floor.side(+y): `f_low` already cut into f_low.face along this edge, leaving it only 1.41 mm wide there

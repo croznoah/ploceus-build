@@ -403,8 +403,33 @@ fn in_braces(text: &str, name: &str, n: &str) -> String {
     out + rest
 }
 
-/// Whether `i % 5 != 0` holds.
+/// Whether `i % 5 != 0` holds, or several such with `and` and `or` (`and` first).
 fn holds(t: &[Token], consts: &HashMap<String, f64>) -> Option<bool> {
+    for (word, stops) in [("or", true), ("and", false)] {
+        let mut depth = 0;
+        let mut at = None;
+        for (k, x) in t.iter().enumerate() {
+            match &x.tok {
+                Tok::Sym("(") => depth += 1,
+                Tok::Sym(")") => depth -= 1,
+                Tok::Ident(w) if depth == 0 && w == word => {
+                    at = Some(k);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if let Some(k) = at {
+            let (a, b) = (holds(&t[..k], consts)?, holds(&t[k + 1..], consts)?);
+            return Some(if stops { a || b } else { a && b });
+        }
+    }
+    // (All of it in brackets.)
+    if let [Token { tok: Tok::Sym("("), .. }, inner @ .., Token { tok: Tok::Sym(")"), .. }] = t
+        && inner.iter().any(|x| matches!(x.tok, Tok::Sym("<" | "<=" | ">" | ">=" | "==" | "!=")))
+    {
+        return holds(inner, consts);
+    }
     let k = t.iter().position(|x| matches!(x.tok, Tok::Sym("<" | "<=" | ">" | ">=" | "==" | "!=")))?;
     let (a, b) = (value(&t[..k], consts)?, value(&t[k + 1..], consts)?);
     let same = (a - b).abs() < 1e-9;

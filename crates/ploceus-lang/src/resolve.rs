@@ -98,6 +98,7 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
                     check_expr(lo, &values, &globals, &mut diags, None);
                     check_expr(hi, &values, &globals, &mut diags, None);
                 }
+                p.choices.iter().for_each(|c| check_expr(c, &values, &globals, &mut diags, None));
                 define(&mut values, &globals, &p.name, &mut diags, &used);
             }
             Item::Let { name, value, .. } => {
@@ -170,7 +171,7 @@ pub fn resolve_with(file: &File, outside: &Outside) -> Vec<Diag> {
             Item::Loads { lines, .. } => {
                 for l in lines {
                     // `ambient car`: a bare word is an environment preset, checked by the evaluator.
-                    if let Some(v) = l.value.as_ref().filter(|v| !(l.kind.name == "ambient" && matches!(v.kind, ExprKind::Name(_)))) {
+                    if let Some(v) = l.value.as_ref().filter(|v| !(matches!(l.kind.name.as_str(), "ambient" | "contact") && matches!(v.kind, ExprKind::Name(_)))) {
                         check_expr(v, &values, &globals, &mut diags, None);
                     }
                     for c in &l.clauses {

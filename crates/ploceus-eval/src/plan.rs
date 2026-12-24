@@ -849,7 +849,9 @@ pub(crate) fn check_assembles(ev: &Ev, args: &[Arg]) -> Result<(Option<bool>, St
     let names: Vec<String> = args
         .iter()
         .filter(|a| a.name.is_none())
-        .map(|a| match &a.value.kind {
+        // `assembles(knob, [base, keeper])`: the list is what it goes past.
+        .flat_map(|a| if let ExprKind::List(l) = &a.value.kind { l.iter().collect() } else { vec![&a.value] })
+        .map(|e| match &e.kind {
             ExprKind::Name(n) => Ok(n.clone()),
             _ => Err("`assembles` takes parts: `assembles(pcb, box)` (the part that goes in first)".to_string()),
         })

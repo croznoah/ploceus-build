@@ -80,6 +80,8 @@ struct Axis {
     name: String,
     values: Vec<f64>,
     range: (f64, f64),
+    /// Only these values, none between them (`param belt = 9 in [9, 15]`).
+    fixed: bool,
 }
 
 fn axis(src: &str, s: &str) -> Result<Axis, String> {
@@ -100,9 +102,17 @@ fn axis(src: &str, s: &str) -> Result<Axis, String> {
             .collect();
         // Also check that the name is a parameter with a literal default.
         set(src, name, start)?;
-        return Ok(Axis { name: name.into(), range: (start.min(end), start.max(end)), values: points });
+        return Ok(Axis { name: name.into(), range: (start.min(end), start.max(end)), fixed: false, values: points });
     }
     let p = parameter(src, s)?;
+    if let (false, ExprKind::Num { unit, .. }) = (p.choices.is_empty(), &p.value.kind) {
+        let mut values: Vec<f64> = p.choices.iter().filter_map(|c| if let ExprKind::Num { value, unit: u } = &c.kind { (u == unit).then_some(*value) } else { None }).collect();
+        if values.len() == p.choices.len() {
+            values.sort_by(f64::total_cmp);
+            // (Only the values listed: no size between two of them is tried.)
+            return Ok(Axis { name: s.into(), range: (values[0], values[values.len() - 1]), fixed: true, values });
+        }
+    }
     if let (Some((a, b)), ExprKind::Num { value, unit }) = (p.range, p.value.kind)
         && let (ExprKind::Num { value: lo, unit: u }, ExprKind::Num { value: hi, unit: w }) = (a.kind, b.kind)
         && u == unit
@@ -113,7 +123,7 @@ fn axis(src: &str, s: &str) -> Result<Axis, String> {
         values.push(value);
         values.sort_by(f64::total_cmp);
         values.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-        return Ok(Axis { name: s.into(), values, range: (lo, hi) });
+        return Ok(Axis { name: s.into(), values, range: (lo, hi), fixed: false });
     }
     Err(format!("use {s}=start:end:step or declare a literal range with the default's unit (`param {s} = 3 in 2..6`)"))
 }
@@ -550,6 +560,9 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
     // Stage 3: refine each parameter by bisection towards its lighter neighbour that failed.
     let mut refined = 0usize;
     for ax in 0..n_axes {
+        if r.axes[ax].fixed {
+            continue;
+        }
         let vals = r.axes[ax].values.clone();
         let here = best.values[ax];
         let pos = vals.iter().position(|v| (*v - here).abs() < 1e-9);
@@ -616,7 +629,14 @@ pub fn run(src: &str, args: &[String], out: &mut String) -> Result<(), String> {
                 break;
             }
             let mut v = best.values.clone();
-            v[ax] = (v[ax] + dir * step).clamp(r.axes[ax].range.0, r.axes[ax].range.1);
+            v[ax] = if r.axes[ax].fixed {
+                // The next value listed that way.
+                let vals = &r.axes[ax].values;
+                let i = vals.iter().position(|x| (x - v[ax]).abs() < 1e-9).unwrap_or(0) as isize + dir as isize;
+                usize::try_from(i).ok().and_then(|i| vals.get(i).copied()).unwrap_or(v[ax])
+            } else {
+                (v[ax] + dir * step).clamp(r.axes[ax].range.0, r.axes[ax].range.1)
+            };
             if (v[ax] - best.values[ax]).abs() < 1e-12 {
                 continue;
             }

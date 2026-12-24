@@ -3538,7 +3538,7 @@ impl Ev {
                     Some((x, dir)) => d.fix(format!("did you mean `{}.{x}`? (it faces {dir})", fs.feature)),
                     None => match role_hint(role, &known) {
                         Some(x) => d.fix(format!("did you mean `{}.{x}`?", fs.feature)),
-                        None => d.fix(format!("its faces are: {}", faces_and_ways(&fi.instances[0].faces))),
+                        None => d.fix(format!("its faces are: {}", faces_and_ways(&left(pm.body.as_ref(), &fs.feature, &fi.instances)))),
                     },
                 }));
             }
@@ -3618,7 +3618,7 @@ impl Ev {
                     Some((x, dir)) => d.fix(format!("did you mean `{feat}.{x}`? (it faces {dir})")),
                     None => match role_hint(role, &known) {
                         Some(x) => d.fix(format!("did you mean `{feat}.{x}`?")),
-                        None => d.fix(format!("its faces are: {}", faces_and_ways(&fi.instances[0].faces))),
+                        None => d.fix(format!("its faces are: {}", faces_and_ways(&left(body, base, &fi.instances)))),
                     },
                 }));
             }
@@ -3891,6 +3891,13 @@ fn axis_role_hint(role: &str, faces: &[(String, Option<FacePlace>)]) -> Option<(
 }
 
 /// The faces a feature has, each flat one with the way it points when its name does not say.
+/// The faces a feature was made with that the part still has (all of them, if it has none).
+fn left(body: Option<&Body>, feature: &str, made: &[Inst]) -> Vec<(String, Option<FacePlace>)> {
+    let there = |r: &str| body.is_some_and(|b| made.iter().any(|i| b.has_tag(&Tag { feature: feature.to_string(), role: r.to_string(), instance: i.number })));
+    let left: Vec<_> = made[0].faces.iter().filter(|(r, _)| there(r)).cloned().collect();
+    if left.is_empty() { made[0].faces.clone() } else { left }
+}
+
 fn faces_and_ways(faces: &[(String, Option<FacePlace>)]) -> String {
     let said = |(r, fp): &(String, Option<FacePlace>)| match fp {
         Some(p) if !r.contains(&format!("({})", lean_name(p.frame.z))) => format!("{r} (faces {})", lean_name(p.frame.z)),

@@ -1,0 +1,15 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0104 (each with its fix under `problems` at the end)
+
+problems
+error[E0104] a parameter range is written lo..hi
+  --> design.weave:6:20
+   |  param waves = 9 in [9, 15]         // a multiple of 3, so each spoke meets the inside of a wave
+   |                     ^^^^^^^
+   = fix: e.g. `in 2..6`
+end: 1 error, 0 warnings; first error[E0104] a parameter range is written lo..hi; fix: e.g. `in 2..6`; all of them, with fixes, under `problems` above
+nothing to render
+   |  param waves = 9 in [9, 15]         // a multiple of 3, so each spoke meets the inside of a wave
+   |                     ^^^^^^^
+   = fix: e.g. `in 2..6`

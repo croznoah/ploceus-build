@@ -1,0 +1,69 @@
+lamp_shade: Wavy desk lamp shade for an E27 lampholder with shade ring
+built in 2772 ms, 2 parts, 2 errors, 5 warnings; 3 of 7 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 shade.hollow, E0641 shade.hub.bottom, W0530 shade, W0670 shade, W0510 shade.hub, W0510 shade.spokes and 1 more (each with its fix under `problems` at the end)
+
+part shade (PLA): 157.775 x 157.775 x 180 mm (x -78.887..78.887, y -78.887..78.887, z 0..180), 2,284,656 mm³, 5 faces
+  hollow  shell                                             FAILED (see problems)
+  (4 more features built; --detail shade lists them)
+
+part bulb (reference): 60 x 60 x 138 mm (x -30..30, y -30..30, z -30..108), 228,616 mm³, 8 faces
+  holder  cylinder d40 h45 at …           +56,548.7 mm³  [x -20..20, y -20..20, z -30..15]
+  neck    cone d30/58 h45 on holder.top     +70,733 mm³  [x -29..29, y -29..29, z 15..60]
+  globe   sphere d60 at …                  +101,335 mm³  [x -30..30, y -30..30, z 60..108]
+
+checks
+  pass  single_solid(shade)  [C0101]
+  FAIL  min_wall(shade) >= 1.5  (min_wall(shade) is 0.001 mm, between `skin.side` and `skin.top` near (-61.2, -12.2, 180))  [C0201]
+  pass  height(shade.skin) >= 179  (height(shade.skin) is 180 mm)  [C0206]
+  FAIL  gap(shade, bulb) >= 0.5  (gap(shade, bulb) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(shade, bulb)`, and the play where they should not touch with `clearance(shade, bulb) >= …`)  [C0202]
+  pass  fits_bed(shade, bed: size(220, 220, 250))  [C0102]
+  skip  safety_factor(shade) >= 2  (nothing holds `shade` where it is loaded: add the faces it is held by, `fixed shade.<feature>.<face>`)  [C0303]
+  FAIL  temperature(shade) <= 50 degC  (temperature is 128.7 °C at (0, 0, 5.9) (mean 34.7 °C) with `heat 9 W in bulb`, in a 30 °C room [tier: steady conduction on 24788 cells of 4.78 mm (cached by geometry and heat); still air and radiation take 7.8 W/m²K off its surfaces; 0.6 W pass from part to part by radiation alone (warm air rising from one onto another is not counted); assumes `bulb` like a circuit board without its copper (0.3 W/m/K): a `material` on it says better (`aluminium`, or one of your own: a board with copper planes has `conductivity: 10 W/m/K` or more), parts that touch lie dry on each other (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4)])  [C0400]
+note[N0202] bill of materials: make shade (2833 g PLA, 2284.7 cm³); not made here (reference) bulb
+note[N0610] print: `shade` (2933.4 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `shade` lies on its -z side as modelled: 157.8 x 157.8 x 180 mm, 16040 mm² on the bed; needs support under 2 faces (2933.4 mm²): `skin.side` … [more: --detail N0604]
+note[N0602] material: `shade` PLA 2833 g solid, about 2833 g printed, 949.85 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0705] simulations: 1 check simulated after the build (0 pass, 1 fail); each says which tier answered it
+note[N0700] heat: 9 W, in a 30 °C room; hottest 163.9 °C in `bulb` at (0, 0, -8.5) (`shade` up to 128.7 °C, `bulb` up to 163.9 °C); `shade` reaches 128.7 °C, … [more: --detail N0700]
+note[N0700] heat: note: `shade` have walls thinner than a 4.78 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 10 N toward -z
+    force 10 N over shade.skin.top (12,271.8 mm², 1 face) toward -z on `shade`
+
+problems
+error[E0520] shade.hollow: the walls (1.6 mm) are thicker than half of a wall of the part somewhere: its inside would cross itself (seen near (78.887, 78.887, 180))
+  --> design.weave:19:3
+   |  hollow = shell skin.bottom, skin.top wall
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell
+   = kernel: shell, validate (folds); thickness 1.6; past 0.0674; the inside crosses itself and reaches outside the part; at (78.887, 78.887, 180)
+error[E0641] `shade.hub.bottom`: `shade.hub` has no face `bottom` left in the finished part (cut away, or it ran out of the part) (`shade.hub.bottom` faces -z)
+  --> design.weave:38:7
+   |  fixed shade.hub.bottom
+   |        ^^^^^^^^^^^^^^^^
+   = fix: name a face that is still there (the digest lists each feature)
+   = may only come from `shade.hollow` failing: fix that first, then look at this again
+warning[W0530] `shade` has a wall 0 mm thick between `skin.side` and `skin.top` near (-61.2, -12.2, 180) (1651 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:16:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+   = may only come from `shade.hollow` failing: fix that first, then look at this again
+warning[W0670] shade: `shade` is 2.833 kg of solid PLA as modelled, and 78% of it is more than 5 mm from any surface: weight no wall needs. With 3 mm walls it would be about 360.708 g; printed solid it takes that much filament and time (with 15% infill, about 547.587 g)
+  --> design.weave:16:6
+   = fix: hollow it: add `void = shell 3` (not tried in time, so build it to check) as the last line of `shade` (a sealed hollow; `shell <face> 3` leaves it open there), or if the weight is wanted (a base that must not tip), say so with `check mass(shade) >= 2.55 kg` (not tried in time, so build it to check)
+   = may only come from `shade.hollow` failing: fix that first, then look at this again
+warning[W0510] shade.hub: `hub` does not change the part
+  --> design.weave:20:3
+   = fix: the added shape lies inside the body
+   = may only come from `shade.hollow` failing: fix that first, then look at this again
+warning[W0510] shade.spokes: `spokes` does not change the part
+  --> design.weave:21:3
+   = fix: the added shape lies inside the body
+   = may only come from `shade.hollow` failing: fix that first, then look at this again
+warning[W0520] parts `shade` and `bulb` overlap: 185891.179 mm³ of both, within x -30..30, y -30..30, z 4..108
+  --> design.weave:26:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+   = may only come from `shade.hollow` failing: fix that first, then look at this again
+summarised: the full digest is 8921 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 5 warnings; 3 of 7 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0520] shade.hollow; fix: make the walls thinner than half the thinnest wall, or shell first and cut the pockets and holes that come close to the outside after the shell; all of them, with fixes, under `problems` above

@@ -1,0 +1,89 @@
+vent_crank: Roof vent crank for a 6 mm square shaft, M4 grub screw, 5 N·m
+built in 37 ms, 3 parts, 5 errors, 3 warnings; 1 of 9 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0520 crank.root, E0515 crank.pin, E0641 crank.socket.walls, E0640 load, W0544 shaft, W0751 knob and 1 more (each with its fix under `problems` at the end)
+
+part shaft (reference): 6 x 6 x 14 mm (x -3..3, y -3..3, z 3..17), 504 mm³, 6 faces
+  bar  box 6x6x14 at …          +504 mm³  [x -3..3, y -3..3, z 3..17]
+
+part crank (pacf): 84 x 28 x 16.5 mm (x -14..70, y -14..14, z 0..16.5), 22,589.2 mm³, 35 faces, keeps 0.5 ml of water standing after a rinse (5.2 mm deep), 2 holes or loops through
+  root      fillet                                            FAILED (see problems)
+  pin       hole d5.5 (M5 clearance)                          FAILED (see problems)
+  (10 more features built; --detail crank lists them)
+
+part knob (pacf, printed): 22 x 22 x 28 mm (x 49..71, y -11..11, z -28.4..-0.4), 9,492.6 mm³, 8 faces, 1 hole or loop through
+  (4 more features built; --detail knob lists them)
+
+checks
+  pass  single_solid(crank, knob)  [C0101]
+  pass  min_wall(crank) >= 1.6  (min_wall(crank) is 3 mm, between `hub.bottom` and `socket.floor` near (1, -1, 1.5))  [C0201]
+  skip  safety_factor(crank) >= 3  (nothing loads `crank`: add what pushes on it and what holds it, `load 20 N at crank.<feature>.top toward -z` and `fixed crank.<feature>.<face>`)  [C0303]
+  skip  deflection(crank) <= 1 mm  (nothing loads `crank`: add what pushes on it and what holds it, `load 20 N at crank.<feature>.top toward -z` and `fixed crank.<feature>.<face>`)  [C0301]
+  skip  heat_safety(crank) >= 2  (nothing holds `crank`: add the faces it is held by, `fixed crank.<feature>.<face>`)  [C0432]
+  pass  crank.material.yield / crush >= 2  (crank.material.yield / crush is 2.322 mm^-3)  [C0001]
+  pass  assembles(shaft, crank)  (`shaft` goes into place past `crank` in 1 move: in from +z (13.5 mm along -z). (Out: out toward +z (clear after 13.5 mm); searched 1 poses in 0 ms))  [C0110]
+  pass  gap(knob, crank) >= 0.3  (gap(knob, crank) is 0.4 mm at the closest, near (68, 0, -0.2), between `knob.grip` and `crank.hub`)  [C0202]
+  FAIL  printable(crank, knob)  (`knob` on its +z side needs 134.2 mm² of support: `ends.face` overhangs at 83 deg from upright (50 prints), 134.2 mm² at [x 49.9..70.1, y -10.1..10.1, z -1.3..-0.4])  [C0108]
+note[N0300] motion: `crank` hinge about +z through (0, 0, 0), 0..360°: moves freely, hits nothing
+note[N0300] motion: `knob` hinge about +z through (60, 0, 0), 0..360° on `crank`: moves freely, hits nothing
+note[N0201] hardware: 1x M4x10 cup point set screw at `crank.grub`
+note[N0201] hardware: M5x35 socket head screw screws into captive nuts in `crank.trap`: the nut's middle is 32.2 mm below the hole's face and the screw passes 0.5 mm beyond it
+note[N0201] hardware: 1x M5x35 socket head screw at `knob.head`: length not checked (`knob.head` is a plain d9.5 hole, much wider than an M5; cut it `hole(M5 … [more: --detail N0201]
+note[N0202] bill of materials: make crank (26 g PA-CF, 22.6 cm³), knob (10.9 g PA-CF, 9.5 cm³); buy M4x10 cup point set screw (onto the shaft), M5x35 socket … [more: --detail N0202]
+note[N0110] gaps between parts: `shaft` touches `crank` over x -3..3, y -3..3, z 3; `crank` to `knob` 0.4 mm at the closest, near (60, -7.3, -0.2); 1 other pair more than 10 mm apart
+note[N0604] print: `crank` lies on its -z side as modelled: 84 x 28 x 16.5 mm, 1603.5 mm² on the bed; needs no support
+note[N0604] print: `knob` lies on its +z side (`print: +z`): 22 x 22 x 28 mm, 176.9 mm² on the bed; needs support under 1 face (134.2 mm²): `ends.face` … [more: --detail N0604]
+note[N0602] material: `crank` PA-CF 26 g solid, about 26 g printed, 9.39 m of filament; `knob` PA-CF 10.9 g solid, about 10.9 g printed, 3.95 m of filament; in … [more: --detail N0602]
+note[N0705] simulations: 1 check simulated after the build (0 pass, 0 fail), not answered: `heat_safety(crank) >= 2`; each says which tier answered it
+note[N0702] water: `crank` fills with up to 0.55 ml in 3 basin(s), 0.55 ml stays after draining: basin 1 on `crank.trap.floor`: 0.31 ml, 5.2 mm deep, lowest at … [more: --detail N0702]
+note[N0703] balance: `crank` with `shaft`, `knob` (37.519 g) turns about the z axis through (0, 0, 0): centre of mass (33.7, 0, 0.8) at 33.7 mm from the axis, … [more: --detail N0703]
+note[N0703] balance: `knob` (10.917 g) runs true: its centre of mass is on its axis, inertia 697 g·mm² about it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material pacf (as the parts say); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case wind: 0 loads, 0 supports
+  case knob_push: 0 loads, 0 supports
+
+problems
+error[E0520] crank.root: a fillet of 2.5 mm does not fit on the edge between arm.top and hub.side: arm.top is only 1.44 mm wide there
+  --> design.weave:33:3
+   |  root   = fillet edges(hub.side, arm.top) 2.5
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `root   = fillet edges(hub.side, arm.top) 1.4` (tried: it builds): the largest of 1.9, 1.4, 1.25, 0.75 that does. Or: the largest fillet that fits there is just under 1.44 mm
+   = kernel: fillet, blend-size (face-too-narrow): arm.top (plane), hub.side (cylinder), edge 2 (circle); size 2.5; width 1.4404; largest 1.4404
+error[E0515] crank.pin: `tip.bottom` is the face `tip` stands on, so it is inside the part (`tip.bottom` faces -z)
+  --> design.weave:40:38
+   |  pin    = cut hole(M5 clearance) on tip.bottom at {x: throw, y: 0} through
+   |                                     ^^^^^^^^^^
+   = fix: `tip.top` is its far end; to work on the face below it, use the face `tip` was placed on (`tip.top` faces +z)
+   = may only come from `crank.root` failing: fix that first, then look at this again
+error[E0641] `crank.socket.walls`: `crank.socket` has no face `walls`
+  --> design.weave:60:7
+   |  fixed crank.socket.walls
+   |        ^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: crank.socket.floor, crank.socket.side(+x), crank.socket.side(+y), crank.socket.side(-x), crank.socket.side(-y)
+   = may only come from `crank.root` failing: fix that first, then look at this again
+error[E0640] `load` takes a force (N, kN) or a weight (g, kg), got a torque or energy (N*mm, N*m, J) (a torque: `torque 2 N*m on shaft.end around +z`)
+  --> design.weave:61:22
+   |  loadcase wind { load hand on crank.pin.bore toward +y }
+   |                       ^^^^
+   = fix: e.g. `load 20 N at hook.tip toward -z`, or a weight: `load 2 kg on shelf.top`
+error[E0640] `load` takes a force (N, kN) or a weight (g, kg), got a torque or energy (N*mm, N*m, J) (a torque: `torque 2 N*m on shaft.end around +z`)
+  --> design.weave:62:27
+   |  loadcase knob_push { load hand on crank.tip.side toward +y height 15 mm }
+   |                            ^^^^
+   = fix: e.g. `load 20 N at hook.tip toward -z`, or a weight: `load 2 kg on shelf.top`
+warning[W0544] shaft: `shaft` sits in `crank` with its top only 0.7 mm above the rim and 0.2 mm beside it at the closest: fingers cannot get beside it to lift it out (a fingertip needs about 15 mm of room beside it, or it standing 10 mm above the wall, on two opposite sides)
+  --> design.weave:25:6
+   = fix: cut a finger notch into two opposite walls, down past its top; or make the hollow shallower so it stands up out of it; or give it room beside it. If something holds it in on purpose (a lid, screws), this does not apply
+   = may only come from `crank.root` failing: fix that first, then look at this again
+warning[W0751] knob: `knob` lying on its +z side needs support under 134.2 mm²: `ends.face` overhangs at 83 deg from upright (50 prints), 134.2 mm² at [x 49.9..70.1, y -10.1..10.1, z -1.3..-0.4]
+  --> design.weave:44:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0685] knob.head: the M5x35 socket head screw screws at `knob.head` do not pass through their nuts in `crank.trap`: they end 0.5 mm past the nut's far face, and should stand 1.3 mm out of it so the thread takes the nut's whole height
+  --> design.weave:58:1
+   = fix: use M5x40: replace the line with `hardware M5x40 socket head screw x1 at knob.head nut: crank.trap "knob axle"` (tried: it builds)
+   = may only come from `crank.root` failing: fix that first, then look at this again
+summarised: the full digest is 11329 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 5 errors, 3 warnings; 1 of 9 checks FAILED; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0520] crank.root; fix: `root   = fillet edges(hub.side, arm.top) 1.4` (tried: it builds): the largest of 1.9, 1.4, 1.25, 0.75 that does. Or: the largest fillet that fits there is just…; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 48 ms)

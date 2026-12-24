@@ -42,8 +42,8 @@ MEMORY_LIMIT_GB = 4
 SHELL_TOOL = {
     "name": "shell",
     "description": (
-        "Run Bash/Python in a working copy of the design folder. Only .weave files outside ideas/ are saved; "
-        "other files persist as scratch. `ploceus` CLI is in PATH; topic docs are at $PLOCEUS_DOCS/ploceus-*/SKILL.md. "
+        "Run Bash/Python in a working copy of the design folder. Only .weave files outside ideas/ and scratch/ are saved; "
+        "other files persist while you work. Test designs go in scratch/ (/tmp is shared with other agents). `ploceus` CLI is in PATH; topic docs are at $PLOCEUS_DOCS/ploceus-*/SKILL.md. "
         "Pass `image` (relative PNG path, or array of up to 3) to inspect rendered images in the tool result. "
         f"Each call is limited to {WALL_LIMIT} s wall clock, {CPU_LIMIT} s CPU (all threads of a process count) and {MEMORY_LIMIT_GB} GB of memory, "
         "and is killed past any of them; background jobs (`&`, `nohup`, `sleep` loops) are killed when the call returns, "
@@ -97,7 +97,7 @@ def files(root):
         parent = Path(folder)
         dirs[:] = [
             n for n in dirs
-            if not n.startswith(".") and n not in ("node_modules", "target", "ideas")
+            if not n.startswith(".") and n not in ("node_modules", "target", "ideas", "scratch")
             and not (parent / n).is_symlink()
         ]
         for n in sorted(names):
@@ -542,6 +542,8 @@ class Session:
         self.attachments = self.state / "attachments"
         self.mirror = self.state / "work"
         self.mirror.mkdir(exist_ok=True)
+        # For test designs: other agents work at the same time, so not `/tmp`.
+        (self.mirror / "scratch").mkdir(exist_ok=True)
         # The command that runs now and the file its output goes to, for `running`.
         self.now = self.state / "running.json"
         # When the user last stopped the agent, for `stopped`.
@@ -710,6 +712,7 @@ class Bridge:
                 original[f] = target.read_bytes()
 
         copy_refs(s.root, s.mirror)
+        (s.mirror / "scratch").mkdir(exist_ok=True)  # (a command may have removed it)
         self.calls += 1
         began = time.time()
         with self.log(args["command"]) as log:

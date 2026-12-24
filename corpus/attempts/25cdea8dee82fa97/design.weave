@@ -1,0 +1,75 @@
+design vent_crank "Roof vent crank for a 6 mm square shaft, M4 grub screw, 5 N·m"
+
+// Modelled as used: the shaft hangs down from the ceiling into the top of the hub.
+param shaft_af = 6 mm in 4..10 @user          // square shaft, across flats
+param shaft_l = 14 mm in 10..30 @user         // how far it sticks out
+param side_gap = 0.1 in 0..0.3             // socket clearance, each side
+param throw = 60 mm in 40..90 @user           // shaft middle to knob middle
+param turn_torque = 5000 N*mm in 1000 N*mm..8000 N*mm @user
+param hub_d = 28 in 24..40
+param arm_t = 12 in 10..16
+param knob_d = 22 in 16..30
+
+let cap = 3 mm                              // closed end under the shaft tip
+let hub_h = cap + shaft_l - 0.5            // stays 0.5 mm off the ceiling trim
+let grip_l = hub_h - 0.6 - cap             // shaft length really gripped, less the lead-in
+let grub_z = 10
+let nut_x = shaft_af/2 + 3.4               // inner face of the M4 nut
+let hand = turn_torque / throw             // push at the knob
+// Corner pressure of a square shaft turning in a square socket (falls to zero mid-face)
+let crush = 3 * turn_torque / (shaft_af * shaft_af * grip_l)
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250) }
+mounted on ceiling
+
+part shaft reference {
+  bar = box(shaft_af, shaft_af, h: shaft_l) at {x: 0, y: 0, z: cap}
+}
+
+part crank material pacf color "#2f3437" {
+  hub    = cylinder(d: hub_d, h: hub_h)
+  arm    = add polygon([0, -11], [throw, -10], [throw, 10], [0, 11], h: arm_t) at {x: 0, y: 0, z: 0}
+  tip    = add cylinder(d: 20, h: arm_t) at {x: throw, y: 0, z: 0}
+  root   = fillet edges(hub.side, arm.top) 1.3
+  rim    = chamfer edges(hub.top, hub.side) 1
+  foot   = chamfer edges(hub.bottom) 0.8
+  socket = cut box(shaft_af + 2*side_gap, shaft_af + 2*side_gap, h: hub_h) at {x: 0, y: 0, z: cap}
+  lead   = chamfer edges(hub.top, socket) 0.6
+  nut_slot = cut box(x: 3.5, y: 7.3, z: 20) at {x: -(nut_x + 1.75), y: 0, z: grub_z - 4.1}
+  grub   = cut hole(M4 clearance) on hub.side at {angle: 180, z: grub_z} through wall
+  pin    = cut hole(M5 clearance) on tip.top at {x: throw, y: 0} through
+  trap   = cut hex(M5 lock nut) on tip.top at {x: throw, y: 0}
+}
+
+part knob material pacf color "#d9772b" print: flipped {
+  grip = cylinder(d: knob_d, h: 28) at {x: throw, y: 0, z: -28.4}
+  ends = fillet edges(grip.bottom) 3
+  neck = chamfer edges(grip.top) 1.5
+  bore = cut hole(d: 5.4) on grip.bottom at {x: throw, y: 0} through
+  head = cut hole(d: 9.5, depth: 6.4) on grip.bottom at {x: throw, y: 0}
+}
+
+assembly {
+  crank hinge +z at {x: 0, y: 0, z: 0} continuous "wind the vent"
+  shaft with crank
+  knob  hinge +z at {x: throw, y: 0, z: 0} on crank continuous "spins in the fingers"
+}
+
+hardware M4x10 cup point set screw x1 at crank.grub nut: crank.nut_slot "onto the shaft"
+hardware M5x35 socket head screw x1 at knob.head nut: crank.trap "knob axle"
+
+fixed crank.socket.side(+x), crank.socket.side(-x), crank.socket.side(+y), crank.socket.side(-y)
+loadcase wind { load hand on crank.pin.bore toward +y }
+loadcase knob_push { load hand on crank.hub.bottom within x 50..70 toward +y height 15 mm }
+accept W0544 shaft "the shaft belongs to the roof vent; the crank pulls off it once the grub screw is loose"
+ambient 50 degC                            // caravan roof in the sun
+
+check single_solid(crank, knob)
+check min_wall(crank) >= 1.6
+check safety_factor(crank) >= 3
+check deflection(crank) <= 1 mm
+check heat_safety(crank) >= 2
+check crank.material.yield / crush >= 2
+check assembles(shaft, crank)
+check gap(knob, crank) >= 0.3
+check printable(crank, knob)

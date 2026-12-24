@@ -108,12 +108,13 @@ impl View {
     }
 }
 
-/// A plane that cuts the parts open: the half toward the iso viewer (+x, -y or +z of the
-/// plane) is taken away.
+/// A plane that cuts the parts open: the half nearer to the viewer is taken away.
 #[derive(Clone, Copy, Debug)]
 pub struct Section {
     pub axis: usize,
     pub at: f64,
+    /// Which half goes: what lies above `at` along the axis, or below.
+    pub above: bool,
 }
 
 impl Section {
@@ -125,19 +126,21 @@ impl Section {
             "z" => 2,
             _ => return None,
         };
-        Some(Section { axis, at: v.trim().parse().ok()? })
+        Some(Section { axis, at: v.trim().parse().ok()?, above: axis != 1 })
     }
     fn removed(&self, p: Vec3) -> bool {
         let c = [p.x, p.y, p.z][self.axis];
-        match self.axis {
-            1 => c < self.at,
-            _ => c > self.at,
-        }
+        if self.above { c > self.at } else { c < self.at }
+    }
+    /// With the half taken away that is nearer to who looks along `dir`: the other way round, the
+    /// cut would face away.
+    fn facing(self, dir: Vec3) -> Section {
+        let along = [dir.x, dir.y, dir.z][self.axis];
+        if along.abs() < 1e-6 { self } else { Section { above: along < 0.0, ..self } }
     }
     pub fn label(&self) -> String {
         let name = ["X", "Y", "Z"][self.axis];
-        let side = ["+X", "-Y", "+Z"][self.axis];
-        format!("SECTION {name}={} ({side} HALF REMOVED, CUT MATERIAL RED)", num(self.at))
+        format!("SECTION {name}={} (NEARER HALF REMOVED, CUT MATERIAL RED)", num(self.at))
     }
 }
 
@@ -627,8 +630,8 @@ fn plan(parts: &[Part], prep: &[Prepared], j: &Job) -> (Frame, Camera, Area, (Ve
         }
     }
 
-    let section = opts.section;
-    f.clip = section.map(|s| ploceus_render::Clip { axis: s.axis, at: s.at, above: s.axis != 1 });
+    let section = opts.section.map(|s| s.facing(dir));
+    f.clip = section.map(|s| ploceus_render::Clip { axis: s.axis, at: s.at, above: s.above });
     let any_hot = !opts.highlight.is_empty();
     let bias = 0.004 * cam.span.0.max(cam.span.1);
     let ghosts = ghosted(parts);
@@ -1048,7 +1051,7 @@ pub fn review(parts: &[Part]) -> Image {
     let silhouette = Options { style: Style::Silhouette, ..studio.clone() };
     let engineering = Options { style: Style::Engineering, ..studio.clone() };
     let (lo, hi) = sorted[0].body.bounds().unwrap_or_default();
-    let cut = Options { section: Some(Section { axis: 0, at: (lo.x + hi.x) * 0.5 }), ..engineering.clone() };
+    let cut = Options { section: Some(Section { axis: 0, at: (lo.x + hi.x) * 0.5, above: true }), ..engineering.clone() };
     let job = |px, py, pw, ph, view, opts: &Options, parts: std::ops::Range<usize>| Job { px, py, pw, ph, view, opts: opts.clone(), single: true, parts };
     let jobs = vec![
         job(0, 0, 560, 400, View::Iso, &studio, 0..n),
@@ -1165,7 +1168,7 @@ mod tests {
         let parts: Vec<Part> = m.parts.iter().filter_map(|p| Some(Part { name: &p.name, body: p.body.as_ref()?, reference: p.reference, color: Part::rgb(p.color.as_deref()), bought: false })).collect();
         let sheet = [View::Iso, View::Front, View::Right, View::Top];
         let mut cut = opts(Style::Engineering);
-        cut.section = Some(Section { axis: 1, at: 0.0 });
+        cut.section = Some(Section { axis: 1, at: 0.0, above: false });
         for (o, views) in [(opts(Style::Engineering), &sheet[..]), (opts(Style::Studio), &sheet[..]), (cut, &sheet[1..2]), (opts(Style::Silhouette), &sheet[..])] {
             let t = std::time::Instant::now();
             let cpu = ploceus_render::with_backend(ploceus_render::Backend::Cpu, || render(&parts, views, &o));

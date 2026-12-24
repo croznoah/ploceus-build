@@ -73,7 +73,7 @@ fn a_level_hole_too_big_to_bridge_takes_a_teardrop() {
     let m = evaluate(src);
     let w = m.diags.iter().find(|d| d.code == "W0753").expect("W0753");
     let fix = w.fix.clone().unwrap();
-    assert!(fix.contains("add `print: teardrop` to `h = cut hole(…)`"), "{fix}");
+    assert!(fix.contains("`h = cut hole(…, print: teardrop)`"), "{fix}");
     let fixed = src.replace("hole(d: 12)", "hole(d: 12, print: teardrop)");
     let m = evaluate(&fixed);
     assert_eq!(m.errors(), 0, "{}", digest(&m, &fixed, "t.weave"));

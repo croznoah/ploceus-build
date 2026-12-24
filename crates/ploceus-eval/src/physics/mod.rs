@@ -51,7 +51,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// Load-line kinds read here instead of by `loads`.
-pub(crate) const LINES: &[&str] = &["heat", "ambient", "fan"];
+pub(crate) const LINES: &[&str] = &["heat", "ambient", "fan", "contact"];
 
 pub(crate) fn is_sim_line(kind: &str) -> bool {
     LINES.contains(&kind)
@@ -156,6 +156,8 @@ pub(crate) struct Climate {
     pub sources: Vec<Source>,
     pub held: Vec<Held>,
     pub fans: Vec<FanLine>,
+    /// What is between two parts that touch (`contact` lines), and the line.
+    pub contacts: Vec<(usize, usize, ploceus_sim::thermal::Joint, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -586,6 +588,7 @@ fn climates(ev: &Ev, file: &File, cx_diags: &mut Vec<Diag>, cx: &Cx) -> Vec<(Str
                 shared.sources.extend(mine.sources);
                 shared.held.extend(mine.held);
                 shared.fans.extend(mine.fans);
+                shared.contacts.extend(mine.contacts);
             }
             Some(c) => cases.push((c.name.clone(), mine)),
         }
@@ -603,6 +606,7 @@ fn climates(ev: &Ev, file: &File, cx_diags: &mut Vec<Diag>, cx: &Cx) -> Vec<(Str
         all.sources.extend(c.sources);
         all.held.extend(c.held);
         all.fans.extend(c.fans);
+        all.contacts.extend(c.contacts);
         out.push((n, all));
     }
     if out.iter().all(|(_, c)| c.is_empty()) {

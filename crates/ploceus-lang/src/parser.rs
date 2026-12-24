@@ -13,8 +13,8 @@ pub const CATALOG_FIELDS: &[&str] = &["kind", "words", "group", "hole", "depth",
 /// Words after a load line's value: where it acts and which way.
 /// What a corner's radius is called: `[34, 20, r: 14]`.
 const CORNER: &[&str] = &["r", "radius", "fillet"];
-const LOAD_KINDS: &[&str] = &["load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan"];
-const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in", "within", "height"];
+const LOAD_KINDS: &[&str] = &["load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "contact"];
+const LOAD_WORDS: &[&str] = &["at", "on", "toward", "around", "cycles", "for", "in", "within", "height", "between"];
 /// Words the parser reads that do nothing yet: not offered in fix lines.
 const UNBUILT: &[&str] = &["joint"];
 /// Words that start a clause only in an `assembly` line: the joints beyond hinge and slide
@@ -85,6 +85,7 @@ fn values_first(items: Vec<Item>) -> Vec<Item> {
                         names(a, &mut out);
                         names(b, &mut out);
                     });
+                    p.choices.iter().for_each(|c| names(c, &mut out));
                 }
                 _ => {}
             }
@@ -218,6 +219,26 @@ struct Parser {
 
 type PResult<T> = Result<T, Diag>;
 
+/// `if when then yes else no`.
+fn either(when: Expr, yes: Expr, no: Expr) -> Expr {
+    let span = when.span.to(yes.span).to(no.span);
+    let args = [when, yes, no].into_iter().map(|value| Arg { name: None, value }).collect();
+    Expr { kind: ExprKind::Call { callee: Box::new(Expr { kind: ExprKind::Name("if".into()), span }), args }, span }
+}
+
+/// For an operation written without a name (`fillet body.top.edges 2`): the line to write.
+fn named_line(op: &str) -> Option<String> {
+    let name = match op {
+        "fillet" => "soft",
+        "chamfer" => "bevel",
+        "shell" => "hollow",
+        "cut" => "opening",
+        "add" | "intersect" => "more",
+        _ => return None,
+    };
+    Some(format!("a line of its own starts with a name: `{name} = {op} …`"))
+}
+
 impl Parser {
     // ---- token access ----
 
@@ -275,6 +296,14 @@ impl Parser {
     fn is_sym(&mut self, s: &str) -> bool {
         matches!(self.peek(), Tok::Sym(x) if *x == s)
     }
+    fn eat_word(&mut self, w: &str) -> bool {
+        let is = self.is_word(w);
+        if is {
+            self.bump();
+        }
+        is
+    }
+
     fn is_word(&mut self, w: &str) -> bool {
         matches!(self.peek(), Tok::Ident(x) if x == w)
     }
@@ -460,7 +489,7 @@ impl Parser {
             // `material walnut { … }`, `material my_alloy from al6061 { yield: 310 MPa }`.
             "material" if matches!(self.peek2(), Tok::Ident(_) | Tok::Str(_)) => self.settings()?,
             // `heat`, `ambient` and `fan` are the thermal and airflow lines (ploceus-eval `sim`).
-            "load" | "pressure" | "torque" | "fixed" | "rests" | "gravity" | "heat" | "ambient" | "fan" => {
+            "load" | "pressure" | "torque" | "fixed" | "rests" | "gravity" | "heat" | "ambient" | "fan" | "contact" => {
                 let line = self.load_line()?;
                 Item::Loads { case: None, span: line.span, lines: vec![line] }
             }
@@ -533,6 +562,7 @@ impl Parser {
         let name = self.ident("a parameter name")?;
         self.expect_sym("=", "after the parameter name")?;
         let value = self.additive()?;
+        let mut choices = Vec::new();
         let range = if self.is_word("in") {
             self.bump();
             let r = self.expr()?;
@@ -549,14 +579,21 @@ impl Parser {
                     }
                     Some((lo, hi))
                 }
-                _ => return Err(Diag::error("E0104", "a parameter range is written lo..hi", r.span).fix("e.g. `in 2..6`")),
+                ExprKind::List(mut items) if !items.is_empty() => {
+                    if let ExprKind::Num { unit: Some(u), .. } = &value.kind {
+                        items.iter_mut().filter(|e| plain(e)).for_each(|e| in_unit(e, u));
+                    }
+                    choices = items;
+                    None
+                }
+                _ => return Err(Diag::error("E0104", "a parameter range is written lo..hi", r.span).fix("e.g. `in 2..6`, or the only values it may have, `in [9, 15]`")),
             }
         } else {
             None
         };
         let source = self.opt_source()?;
         let doc = self.opt_str();
-        Ok(Param { name, value, range, source, doc, span: start.to(self.prev_span()) })
+        Ok(Param { name, value, range, choices, source, doc, span: start.to(self.prev_span()) })
     }
 
     fn part(&mut self) -> PResult<Part> {
@@ -596,7 +633,7 @@ impl Parser {
                 modifiers.push((Ident { name: "print".into(), span: key.span }, Some(Ident { name: "+z".into(), span: key.span })));
                 continue;
             }
-            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "made" | "grain" | "print" | "dropped" | "soft" | "color" | "colour" | "endless") {
+            if !matches!(key.name.as_str(), "reference" | "fixed" | "material" | "made" | "grain" | "print" | "dropped" | "soft" | "color" | "colour" | "endless" | "weighs") {
                 return Err(Diag::error("E0108", format!("`{}` is not something a part can be", key.name), key.span)
                     .fix("after the part's name come only `reference` (a bought object), `fixed` (immovable world geometry like a desk or wall), `material al6061`, `made: machined` (or sheet, cut, moulded, cast, printed), `grain: x` (wood), `print: -y` (the side on the bed, when not its bottom) and `dropped` (moved to where it comes to rest), `soft` (it gives way where others press into it: a rubber tube, a gasket, a spring arm) and `color \"#e8823a\"` (how it is drawn) and `endless: y` (a reference that goes on past the model along y, like a cable bundle or a rail): `part phone reference dropped {`, `part box material PETG color \"#e8823a\" {`"));
             }
@@ -618,6 +655,20 @@ impl Parser {
                 };
                 let key = Ident { name: "color".into(), span: key.span };
                 modifiers.push((key, Some(Ident { name: hex, span: at })));
+                continue;
+            } else if key.name == "weighs" {
+                // `part tv reference weighs 9 kg`: what the real one weighs. (Kept in grams.)
+                self.eat_sym(":");
+                let at = self.span();
+                let grams = match self.peek() {
+                    Tok::Num(x, Some(u)) => crate::units::quantity(*x, u).filter(|q| q.1 == crate::units::Dim::MASS && q.0 > 0.0).map(|q| q.0 * 1e6),
+                    _ => None,
+                };
+                let Some(grams) = grams else {
+                    return Err(Diag::error("E0108", "`weighs` takes a weight written out", at).fix(format!("`part {} reference weighs 9 kg {{` (g, kg, lb or oz)", name.name)));
+                };
+                self.bump();
+                modifiers.push((key, Some(Ident { name: format!("{grams}"), span: at })));
                 continue;
             } else if key.name == "print" {
                 // `print: -y`: the side of the part that lies on the bed.
@@ -943,6 +994,9 @@ impl Parser {
         }
         if !self.is_sym("=") {
             let d = self.unexpected("`=` after the feature name");
+            if let Some(f) = named_line(&name.name) {
+                return Err(d.fix(f));
+            }
             return Err(d.fix(format!("every feature line is `{} = <shape or operation> …`", name.name)));
         }
         self.bump();
@@ -1095,7 +1149,9 @@ impl Parser {
                 let mut d = Diag::error("E0106", format!("`{w}` is not a clause"), span);
                 // Sizes go inside the shape's parentheses, not after it.
                 const SIZES: &[&str] = &["depth", "h", "height", "d", "r", "w", "t", "thickness", "width", "length"];
-                d = if self.in_hardware && (w.contains("nut") || matches!(w.as_str(), "lock" | "nylock" | "nyloc")) {
+                d = if let (false, Some(f)) = (self.in_hardware || self.in_assembly, named_line(&w)) {
+                    d.fix(f)
+                } else if self.in_hardware && (w.contains("nut") || matches!(w.as_str(), "lock" | "nylock" | "nyloc")) {
                     d.fix("a nut on the bolt's end is `nut: lock` (or `plain`, `thin`, `flange`, `wing`, `cap`), its size the bolt's; a nut in a pocket is named by the pocket, `nut: base.traps`")
                 } else if w == "around" {
                     d.fix("copies turned about an axis are written `repeat 6 around z` (6 in all, about the part's z axis); on a round face, `on hub.side at around(6)`")
@@ -1426,6 +1482,7 @@ impl Parser {
                         "heat" => "heat 2 W in board, or heat 60 degC on base.bottom",
                         "ambient" => "ambient 35 degC, or ambient car",
                         "fan" => "fan 40 mm on box.grille",
+                        "contact" => "contact paste between chip, sink",
                         _ => "load 20 N at hook.tip toward -z",
                     };
                     return Err(self.unexpected("how much").fix(format!("e.g. `{ex}`")));
@@ -1483,9 +1540,9 @@ impl Parser {
             }
             let mut value = self.additive()?;
             // `load 2 kg on tray.floor, tray.lip`: one load over all of them.
-            if self.is_sym(",") && kw.name == "on" {
+            if (self.is_sym(",") || self.is_word("and")) && (kw.name == "on" || kw.name == "between") {
                 let mut items = vec![value];
-                while self.eat_sym(",") {
+                while self.eat_sym(",") || kw.name == "between" && self.eat_word("and") {
                     items.push(self.additive()?);
                 }
                 let span = items[0].span.to(items[items.len() - 1].span);
@@ -1525,7 +1582,7 @@ impl Parser {
                 if !matches!(self.peek(), Tok::Ident(w) if LOAD_KINDS.contains(&w.as_str())) {
                     let found = describe(self.peek());
                     let span = self.span();
-                    return Err(Diag::error("E0110", format!("a load case holds load lines, found {found}"), span).fix("each line is one of: load, pressure, torque, fixed, gravity, heat, ambient, fan"));
+                    return Err(Diag::error("E0110", format!("a load case holds load lines, found {found}"), span).fix("each line is one of: load, pressure, torque, fixed, gravity, heat, ambient, fan, contact"));
                 }
                 let l = self.load_line()?;
                 if !matches!(self.peek(), Tok::Ident(w) if LOAD_KINDS.contains(&w.as_str())) {
@@ -1714,6 +1771,47 @@ impl Parser {
             return Ok(Expr { kind: ExprKind::Range { lo: Box::new(lo), hi: Box::new(hi) }, span });
         }
         Ok(lo)
+    }
+
+    /// What an `if` asks: `a > 2`, or several with `and` and `or` (`and` first). Each is made of
+    /// `if`s: `a or b` is `if a then a else b`, so the second is worked out only when it counts.
+    fn condition(&mut self) -> PResult<Expr> {
+        let mut lhs = self.condition_all()?;
+        while self.eat_word("or") {
+            let rhs = self.condition_all()?;
+            lhs = either(lhs.clone(), lhs, rhs);
+        }
+        Ok(lhs)
+    }
+
+    fn condition_all(&mut self) -> PResult<Expr> {
+        let mut lhs = self.condition_one()?;
+        while self.eat_word("and") {
+            let rhs = self.condition_one()?;
+            lhs = either(lhs.clone(), rhs, lhs);
+        }
+        Ok(lhs)
+    }
+
+    /// One comparison, or several in brackets.
+    fn condition_one(&mut self) -> PResult<Expr> {
+        if self.is_sym("(") {
+            let from = self.pos;
+            self.bump();
+            self.depth += 1;
+            let inner = self.condition();
+            self.depth -= 1;
+            // (Else the bracket is part of a sum: `(a + 1) * 2 > b`.)
+            if let Ok(e) = inner
+                && matches!(&e.kind, ExprKind::Call { .. } | ExprKind::Binary { op: BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne, .. })
+                && self.eat_sym(")")
+                && (matches!(self.peek(), Tok::Ident(w) if matches!(w.as_str(), "then" | "or" | "and")) || self.is_sym(":") || self.is_sym(")"))
+            {
+                return Ok(e);
+            }
+            self.pos = from;
+        }
+        self.expr()
     }
 
     fn comparison(&mut self) -> PResult<Expr> {
@@ -1938,7 +2036,7 @@ impl Parser {
         // `if i % 5 != 0: …`: only those of them.
         let when = if self.is_word("if") {
             let at = self.bump().span;
-            Some((self.expr()?, at))
+            Some((self.condition()?, at))
         } else {
             None
         };
@@ -1975,7 +2073,7 @@ impl Parser {
             // `if i == 1 then 4 else 2`: one value or the other.
             Tok::Ident(w) if w == "if" && !matches!(self.peek2(), Tok::Sym(":" | "," | ")" | "=")) => {
                 self.bump();
-                let when = self.expr()?;
+                let when = self.condition()?;
                 let word = |p: &mut Self, w: &str| -> PResult<()> {
                     if !matches!(p.peek(), Tok::Ident(x) if x == w) {
                         return Err(p.unexpected(&format!("`{w}`")).fix("one value or the other is `if a > b then 4 else 2`, both always written; for more than two, another `if` after `else`"));
@@ -2036,6 +2134,9 @@ impl Parser {
                 let mut fields = Vec::new();
                 while !self.is_sym("}") {
                     let k = self.ident("a coordinate name like x, y, z")?;
+                    if self.is_sym("}") && fields.is_empty() {
+                        return Err(self.unexpected("`:` after the coordinate name").fix(format!("a value is written by its name, without braces: `{0}`, or `{0} W` to give a plain number its unit", k.name)));
+                    }
                     self.expect_sym(":", "after the coordinate name")?;
                     fields.push((k, self.expr()?));
                     if !self.eat_sym(",") {

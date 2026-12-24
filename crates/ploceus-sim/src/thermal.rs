@@ -87,6 +87,24 @@ pub enum Boundary {
     Still { region: Region, air_c: f64 },
 }
 
+/// A part flat and thinner than a cell.
+struct Film {
+    axis: usize,
+    /// m.
+    t: f64,
+    /// Its middle in each column of cells that way (not a number where it is not), mm.
+    mid: Vec<f64>,
+}
+
+/// What stands in heat's way between two parts that lie on each other.
+#[derive(Clone, Copy, Debug)]
+pub enum Joint {
+    /// For each square metre, m² K/W.
+    Each(f64),
+    /// All of it together, K/W.
+    Whole(f64),
+}
+
 #[derive(Clone, Debug)]
 pub struct ThermalSetup {
     pub parts: Vec<ThermalPart>,
@@ -99,6 +117,8 @@ pub struct ThermalSetup {
     pub still: bool,
     /// What stands in heat's way where two parts lie on each other, m² K/W: 0 for one piece.
     pub contact: f64,
+    /// Pairs of parts (by index) with something else between them.
+    pub joints: Vec<(usize, usize, Joint)>,
     /// Film coefficient from walls to the air sealed inside an enclosure, W/(m²·K).
     pub h_inside: f64,
     /// Air exchange of each enclosed pocket with the room, W/K (= mass flow × cp; from
@@ -110,7 +130,7 @@ pub struct ThermalSetup {
 
 impl ThermalSetup {
     pub fn new(parts: Vec<ThermalPart>, ambient_c: f64) -> Self {
-        ThermalSetup { parts, sources: Vec::new(), ambient_c, h_outside: 8.0, still: false, contact: 0.0, h_inside: 4.0, vent_w_per_k: 0.0, boundaries: Vec::new() }
+        ThermalSetup { parts, sources: Vec::new(), ambient_c, h_outside: 8.0, still: false, contact: 0.0, joints: Vec::new(), h_inside: 4.0, vent_w_per_k: 0.0, boundaries: Vec::new() }
     }
 }
 
@@ -317,6 +337,13 @@ pub enum Course {
     Cools,
 }
 
+/// Air that hardly moves, W/mK, and what a cubic metre of it takes to warm by a degree, J.
+const STILL_AIR: f64 = 0.026;
+const AIR: f64 = 1.19 * 1006.0;
+/// A gap between two parts this narrow, mm, has air that hardly moves; nearer than the other, they touch.
+const NARROW: f64 = 3.0;
+const TOUCHES: f64 = 0.05;
+
 /// Solve steady conduction for the setup.
 pub fn solve(setup: &ThermalSetup, opts: &ThermalOptions) -> Result<ThermalResult, ThermalError> {
     run(setup, opts, None).map(|r| r.0)
@@ -357,7 +384,11 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         Some(c) => c,
         None => {
             let mut c = (thinnest / 4.0).max(0.1);
-            while grid_cells(c) > opts.max_cells as f64 {
+            // (Of what stands far apart most of the grid is air, which costs little: finer, while
+            // the parts have no more cells than one that fills its box.)
+            let solid = |c: f64| setup.parts.iter().zip(&thick).map(|(p, t)| p.mesh.area() / 2.0 * t.max(c) / c.powi(3)).sum::<f64>();
+            let most = opts.max_cells as f64;
+            while grid_cells(c) > most && (grid_cells(c) > 6.0 * most || solid(c) > most / 6.0) {
                 c *= 1.06;
             }
             c
@@ -365,7 +396,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     };
     let thin: Vec<String> = setup.parts.iter().zip(&thick).filter(|(_, t)| **t < 2.0 * cell).map(|(p, t)| format!("`{}` (~{:.1} mm)", p.name, t)).collect();
     if !thin.is_empty() {
-        notes.push(format!("{} get under 2 cells across at {:.2} mm cells: temperatures through their thickness are averaged (peaks may read low); raise max_cells for detail", thin.join(", "), cell));
+        notes.push(format!("{} get under 2 cells across at {:.2} mm cells: temperatures through their thickness are averaged (peaks may read low)", thin.join(", "), cell));
     }
     let lo = lo - v3(cell, cell, cell);
     let n = [(ext.x / cell).ceil() as usize + 2, (ext.y / cell).ceil() as usize + 2, (ext.z / cell).ceil() as usize + 2];
@@ -380,6 +411,16 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     let mut owner = vec![EMPTY; nx * ny * nz];
     let mut fill = vec![1.0f64; nx * ny * nz];
     let mut thickened = vec![false; setup.parts.len()];
+    // Parts flat and thinner than a cell (paste, a pad, a sheet): which way each is thin, how much,
+    // and the columns of cells that way that it crosses, with the middle of it in each.
+    let mut films: Vec<Option<Film>> = setup.parts.iter().zip(&thick).map(|(p, thick)| {
+        let (a, b) = p.mesh.bounds()?;
+        let e = b - a;
+        let (axis, t) = [e.x, e.y, e.z].into_iter().enumerate().min_by(|a, b| a.1.total_cmp(&b.1))?;
+        (t < cell && *thick > 0.7 * t).then(|| Film { axis, t: t * 1e-3, mid: vec![f64::NAN; n[(axis + 1) % 3] * n[(axis + 2) % 3]] })
+    }).collect();
+    // Where a part begins and ends in its first and last cell along each axis, mm.
+    let mut ends = vec![[[f32::NAN; 2]; 3]; owner.len()];
     // How far each cell of a part with infill is from its surface, along each axis.
     let mut deep = vec![[f32::INFINITY; 3]; if setup.parts.iter().any(|p| p.core.is_some()) { owner.len() } else { 0 }];
     for (pi, p) in setup.parts.iter().enumerate() {
@@ -395,6 +436,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             for jb in 0..nb {
                 for ia in 0..na {
                     for (za, zb) in solid_intervals(&cols[jb * na + ia]) {
+                        if let Some(f) = films[pi].as_mut().filter(|f| f.axis == axis) {
+                            f.mid[jb * na + ia] = (za + zb) / 2.0;
+                        }
                         let at = |h: usize| {
                             let mut g = [0usize; 3];
                             g[a] = ia;
@@ -412,6 +456,12 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                                         owner[c] = pi as u16;
                                         fill[c] = 1.0;
                                     }
+                                }
+                            }
+                            for (k, to, end) in [(k0, 0, za), (k1, 1, zb)] {
+                                let c = at((k as usize).min(nh - 1));
+                                if owner[c] == pi as u16 {
+                                    ends[c][axis][to] = (end - lo_h) as f32;
                                 }
                             }
                             if p.core.is_some() {
@@ -438,13 +488,16 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
                         } else if owner[c] == pi as u16 && fill[c] < 1.0 {
                             fill[c] = fill[c].max(((zb - za) / cell).clamp(0.05, 1.0));
                         }
+                        if owner[c] == pi as u16 {
+                            ends[c][axis] = [(za - lo_h) as f32, (zb - lo_h) as f32];
+                        }
                     }
                 }
             }
         }
     }
-    // How much of a cell's room is plastic, to warm.
-    let mut full = if course.is_some() { fill.clone() } else { Vec::new() };
+    // How much of a cell's room is plastic, to warm and to make heat.
+    let mut full = fill.clone();
     // Infill conducts less than the walls round it: a cell by the share of it each is.
     for (c, d) in deep.iter().enumerate() {
         let Some((core, k)) = setup.parts.get(owner[c] as usize).and_then(|p| Some((p.core?, p.k))) else { continue };
@@ -457,9 +510,7 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         let wall = core.wall(n.map(|x| x / l));
         let solid = ((wall - 1.0 / l) / cell + 0.5).clamp(0.0, 1.0);
         fill[c] *= solid + (1.0 - solid) * infill_conductivity(core.fill, k) / k;
-        if let Some(f) = full.get_mut(c) {
-            *f *= solid + (1.0 - solid) * core.fill;
-        }
+        full[c] *= solid + (1.0 - solid) * core.fill;
     }
     let thick_names: Vec<String> = setup.parts.iter().zip(&thickened).filter(|(_, t)| **t).map(|(p, _)| format!("`{}`", p.name)).collect();
     if !thick_names.is_empty() {
@@ -471,9 +522,83 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     }
     for (pi, p) in setup.parts.iter().enumerate() {
         if !owner.iter().any(|&o| o == pi as u16) {
+            if films[pi].is_some() {
+                notes.push(format!("`{}` is thinner than a {:.2} mm cell: counted as what is between the parts on either side of it", p.name, cell));
+                continue;
+            }
             notes.push(format!("`{}` is thinner than a {:.2} mm cell everywhere (or hidden inside an earlier part) and was left out", p.name, cell));
         }
     }
+
+    // A wall is a whole number of cells here, and seldom one in the part: which way each cell's part
+    // is thinnest there, and how thick it is that way over the cells it has.
+    let steps = [1, nx, nx * ny];
+    let mut slim = vec![(0u8, 1.0f32); owner.len()];
+    {
+        let mut least = vec![f32::INFINITY; owner.len()];
+        for c in 0..ends.len() {
+            for (axis, by) in steps.into_iter().enumerate() {
+                let from = ends[c][axis][0];
+                if owner[c] == EMPTY || from.is_nan() {
+                    continue;
+                }
+                let run = (0..n[axis]).map(|m| c + m * by).take_while(|&d| owner.get(d) == Some(&owner[c]));
+                let Some(m) = run.clone().position(|d| !ends[d][axis][1].is_nan()) else { continue };
+                let long = ends[c + m * by][axis][1] - from;
+                // (One that no cell's middle falls in counts by `fill`.)
+                if m == 0 && fill[c] < 1.0 {
+                    continue;
+                }
+                for d in run.take(m + 1).filter(|_| long > 0.0) {
+                    if long < least[d] {
+                        (least[d], slim[d]) = (long, (axis as u8, (long / ((m + 1) as f32 * cell as f32)).clamp(0.2, 2.0)));
+                    }
+                }
+            }
+        }
+    }
+    full.iter_mut().zip(&slim).for_each(|(f, s)| *f *= f64::from(s.1));
+
+    // A narrow gap between two parts: the air in it hardly moves, so it passes heat across by its
+    // own width (and by what the two radiate), however the cells happen to fall. Cells that lie in
+    // one are air that conducts (`fill`, W/mK, for a part of 1 W/mK).
+    let across = |o: u16, p: u16, gap: f64| {
+        let (a, b) = (setup.parts[o as usize].emissivity, setup.parts[p as usize].emissivity);
+        let glow = if a > 0.0 && b > 0.0 { 4.0 * SIGMA * (setup.ambient_c + 293.15).powi(3) / (1.0 / a + 1.0 / b - 1.0) } else { 0.0 };
+        STILL_AIR + glow * gap * 1e-3
+    };
+    let mut gaps: Vec<(usize, f64, f64)> = Vec::new();
+    for c in (0..ends.len()).filter(|&c| owner[c] != EMPTY) {
+        for (axis, by) in steps.into_iter().enumerate() {
+            let from = f64::from(ends[c][axis][1]);
+            if from.is_nan() || owner.get(c + by) != Some(&EMPTY) {
+                continue;
+            }
+            let most = (NARROW / cell).ceil() as usize + 1;
+            let Some(m) = (1..=most).find(|m| owner.get(c + (m + 1) * by).is_none_or(|o| *o != EMPTY)) else { continue };
+            let d = c + (m + 1) * by;
+            let Some(&p) = owner.get(d).filter(|o| **o != owner[c]) else { continue };
+            let gap = f64::from(ends[d][axis][0]) - from;
+            if gap > 0.0 && gap <= NARROW {
+                let k = across(owner[c], p, gap) * m as f64 * cell / gap;
+                gaps.extend((1..=m).map(|i| (c + i * by, gap, k)));
+            }
+        }
+    }
+    gaps.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    gaps.dedup_by_key(|g| g.0);
+    let real = setup.parts.len();
+    let aired: ThermalSetup;
+    let setup = if gaps.is_empty() {
+        setup
+    } else {
+        for &(c, _, k) in &gaps {
+            (owner[c], fill[c], slim[c]) = (real as u16, k, (0, 1.0));
+        }
+        films.push(None);
+        aired = ThermalSetup { parts: setup.parts.iter().cloned().chain([ThermalPart { name: "air".into(), k: 1.0, emissivity: 0.0, core: None, holds: AIR, ..setup.parts[0].clone() }]).collect(), ..setup.clone() };
+        &aired
+    };
 
     // Air: flood from the grid's boundary is the room; what it cannot reach is sealed
     // inside an enclosure, one air node per pocket.
@@ -525,8 +650,9 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             let part = setup.parts.get(s.part).map_or("?".to_string(), |p| p.name.clone());
             return Err(ThermalError::SourceMissesPart { source: s.name.clone(), part });
         }
+        let all: f64 = hit.iter().map(|&u| full[cells_of[u]]).sum();
         for &u in &hit {
-            q[u] += s.watts / hit.len() as f64;
+            q[u] += s.watts * full[cells_of[u]] / all;
         }
         watts_in += s.watts;
     }
@@ -535,6 +661,65 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     let dx = cell * 1e-3;
     let area = dx * dx;
     let k_of = |u: usize| setup.parts[owner[cells_of[u]] as usize].k * fill[cells_of[u]];
+    // From a cell's middle to its side, m² K/W: across a film, only half of the film.
+    let half = |u: usize, dir: usize| {
+        let o = owner[cells_of[u]] as usize;
+        match &films[o] {
+            Some(f) if f.axis == dir / 2 => f.t / (2.0 * setup.parts[o].k),
+            _ => {
+                let (axis, by) = slim[cells_of[u]];
+                let by = f64::from(by);
+                dx * if axis as usize == dir / 2 { by } else { 1.0 / by } / (2.0 * k_of(u))
+            }
+        }
+    };
+    // Soft and thin, it lies close on what is beside it.
+    let close: Vec<bool> = films.iter().zip(&setup.parts).map(|(f, p)| f.as_ref().is_some_and(|f| f.t <= 0.5e-3 && p.k < 20.0)).collect();
+    // How much of each pair with a joint of its own touches.
+    let pair = |a: u16, b: u16| setup.joints.iter().rposition(|j| (j.0, j.1) == (a as usize, b as usize) || (j.1, j.0) == (a as usize, b as usize));
+    let mut touch = vec![0.0f64; setup.joints.len()];
+    if !setup.joints.is_empty() {
+        for &c in &cells_of {
+            for by in [1, nx, nx * ny] {
+                if let Some(o) = owner.get(c + by).filter(|o| **o != EMPTY && **o != owner[c]).and_then(|&o| pair(owner[c], o)) {
+                    touch[o] += area;
+                }
+            }
+        }
+        for (_, (a, b, _)) in touch.iter().zip(&setup.joints).filter(|(t, _)| **t == 0.0) {
+            notes.push(format!("`{}` and `{}` do not touch, so their `contact` carries nothing", setup.parts[*a].name, setup.parts[*b].name));
+        }
+    }
+    // What is between two cells of different parts, m² K/W. (`c` the lower of the two.)
+    let between = |c: usize, d: usize, dir: usize| {
+        let (o, p) = (owner[c], owner[d]);
+        if o as usize == real || p as usize == real {
+            return 0.0;
+        }
+        if let Some(j) = pair(o, p) {
+            return match setup.joints[j].2 {
+                Joint::Each(r) => r,
+                Joint::Whole(r) => r * touch[j],
+            };
+        }
+        if close[o as usize] || close[p as usize] {
+            return 0.0;
+        }
+        let at = [c % nx, (c / nx) % ny, c / (nx * ny)];
+        let axis = dir / 2;
+        let side = [lo.x, lo.y, lo.z][axis] + (at[axis] + 1) as f64 * cell;
+        let there = |f: &Film| f.axis == axis && (f.mid[at[(axis + 2) % 3] * n[(axis + 1) % 3] + at[(axis + 1) % 3]] - side).abs() <= cell;
+        // A film too thin for cells of its own, between them.
+        let film = films.iter().enumerate().find(|(i, f)| *i != o as usize && *i != p as usize && f.as_ref().is_some_and(there));
+        match film {
+            Some((i, Some(f))) => f.t / setup.parts[i].k + if close[i] { 0.0 } else { 2.0 * setup.contact },
+            // (Side by side in the grid, and a gap too narrow for a cell between them.)
+            _ => match f64::from(ends[d][axis][0]) - f64::from(ends[c][axis][1]) {
+                gap if gap > TOUCHES => setup.contact.max(gap * 1e-3 / across(o, p, gap)),
+                _ => setup.contact,
+            },
+        }
+    };
     // Outside faces: (unknown, face centre, half-cell resistance per area, emissivity).
     struct Face {
         u: u32,
@@ -567,20 +752,23 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             for (u, to) in (piece * SOME..).zip(to.iter_mut()) {
                 *to = ([u as u32; 6], [0.0; 6]);
                 let c = cells_of[u];
-                let ku = k_of(u);
                 for (dir, by) in ways.into_iter().enumerate() {
                     let d = c.wrapping_add_signed(by);
                     if owner[d] != EMPTY {
                         let v = unknown[d] as usize;
-                        let joint = if owner[d] == owner[c] { 0.0 } else { setup.contact };
                         // (The same from both sides, to the last bit.)
-                        let (p, q) = if v > u { (ku, k_of(v)) } else { (k_of(v), ku) };
-                        (to.0[dir], to.1[dir]) = (v as u32, area / (dx / (2.0 * p) + joint + dx / (2.0 * q)));
+                        let (a, b) = (u.min(v), u.max(v));
+                        let joint = if owner[d] == owner[c] { 0.0 } else { between(c.min(d), c.max(d), dir) };
+                        (to.0[dir], to.1[dir]) = (v as u32, area / (half(a, dir) + joint + half(b, dir)));
+                        continue;
+                    }
+                    // (Air at the rim of a gap.)
+                    if owner[c] as usize == real {
                         continue;
                     }
                     let off = || [v3(-0.5, 0.0, 0.0), v3(0.5, 0.0, 0.0), v3(0.0, -0.5, 0.0), v3(0.0, 0.5, 0.0), v3(0.0, 0.0, -0.5), v3(0.0, 0.0, 0.5)][dir] * cell;
                     let eps = setup.parts[owner[c] as usize].emissivity;
-                    let r_half = dx / (2.0 * ku);
+                    let r_half = half(u, dir);
                     if air[d] != Regions::ROOM {
                         faces.push(Face { u: u as u32, at: (d, dir), r_half, kind: FaceKind::Cavity(air[d]), eps });
                         continue;
@@ -862,9 +1050,10 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
     }
 
     // Peaks per part.
-    let mut parts: Vec<PartTemp> = setup.parts.iter().map(|p| PartTemp { name: p.name.clone(), max_c: f64::NEG_INFINITY, at: Vec3::ZERO, mean_c: 0.0, cells: 0 }).collect();
-    let mut field = Vec::with_capacity(n_solid);
-    for u in 0..n_solid {
+    let mut parts: Vec<PartTemp> = setup.parts[..real].iter().map(|p| PartTemp { name: p.name.clone(), max_c: f64::NEG_INFINITY, at: Vec3::ZERO, mean_c: 0.0, cells: 0 }).collect();
+    let of_parts: Vec<usize> = (0..n_solid).filter(|&u| (owner[cells_of[u]] as usize) < real).collect();
+    let mut field = Vec::with_capacity(of_parts.len());
+    for &u in &of_parts {
         let o = owner[cells_of[u]] as usize;
         let p = at_of(u);
         let pt = &mut parts[o];
@@ -875,6 +1064,23 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         pt.mean_c += t[u];
         pt.cells += 1;
         field.push((p, o as u16, t[u]));
+    }
+    // (A film too thin for cells of its own is as warm as what it lies on.)
+    for (p, f) in parts.iter_mut().zip(&films).filter(|(p, _)| p.cells == 0) {
+        let Some(f) = f else { continue };
+        let (a, b) = ((f.axis + 1) % 3, (f.axis + 2) % 3);
+        for (k, &mid) in f.mid.iter().enumerate().filter(|(_, m)| m.is_finite()) {
+            let mut g = [0usize; 3];
+            (g[a], g[b]) = (k % n[a], k / n[a]);
+            g[f.axis] = (((mid - [lo.x, lo.y, lo.z][f.axis]) / cell).floor().max(0.0) as usize).min(n[f.axis] - 1);
+            let u = unknown[idx(g[0], g[1], g[2])];
+            let Some(&warm) = t.get(u as usize) else { continue };
+            if warm > p.max_c {
+                (p.max_c, p.at) = (warm, centre(g[0], g[1], g[2]));
+            }
+            p.mean_c += warm;
+            p.cells += 1;
+        }
     }
     for p in &mut parts {
         if p.cells > 0 {
@@ -893,7 +1099,6 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
         Some(course) => {
             // Per unknown, J/K.
             let volume = dx.powi(3);
-            const AIR: f64 = 1.19 * 1006.0;
             let holds: Vec<f64> = (0..n_solid).map(|u| volume * full[cells_of[u]] * setup.parts[owner[cells_of[u]] as usize].holds).chain(cavities.iter().map(|c| c.volume * 1e-9 * AIR)).collect();
             let hot = t.clone();
             let (mut now, q) = match course {
@@ -905,16 +1110,16 @@ fn run(setup: &ThermalSetup, opts: &ThermalOptions, course: Option<Course>) -> R
             let scale = holds.iter().sum::<f64>() / sinks_out.iter().map(|s| s.1).sum::<f64>().max(1e-12);
             let gamma = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
             let peaks = |t: &[f64]| {
-                let mut top: Vec<usize> = vec![usize::MAX; setup.parts.len()];
-                for u in 0..n_solid {
+                let mut top: Vec<usize> = vec![usize::MAX; real];
+                for (i, &u) in of_parts.iter().enumerate() {
                     let k = &mut top[owner[cells_of[u]] as usize];
-                    if *k == usize::MAX || t[u] > t[*k] {
-                        *k = u;
+                    if *k == usize::MAX || t[u] > t[of_parts[*k]] {
+                        *k = i;
                     }
                 }
                 top
             };
-            let frame = |t: &[f64]| t[..n_solid].iter().map(|&t| t as f32).collect::<Vec<f32>>();
+            let frame = |t: &[f64]| of_parts.iter().map(|&u| t[u] as f32).collect::<Vec<f32>>();
             let (mut times, mut frames, mut tops) = (vec![0.0], vec![frame(&now)], vec![peaks(&now)]);
             let (mut time, mut step, mut settled) = (0.0f64, scale / 1024.0, false);
             let mut rate = vec![0.0; n_unk];

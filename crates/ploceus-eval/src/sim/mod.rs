@@ -1179,7 +1179,7 @@ fn cases_of<'a>(ev: &Ev, cases: &'a [LoadCase], i: usize, args: &[Arg]) -> Resul
             ExprKind::Str(s) => s.clone(),
             _ => return Err("`case` names a load case: `case: lean`".into()),
         };
-        let c = cases.iter().find(|c| c.name == want).ok_or_else(|| format!("no load case `{want}`; the cases are {}", cases.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+        let c = cases.iter().find(|c| c.name == want).ok_or_else(|| crate::loads::no_case(&want, cases))?;
         if !loads_it(c) || !held(c) {
             return Err(format!("load case `{want}` does not both load and hold `{p}`"));
         }

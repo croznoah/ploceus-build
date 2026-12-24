@@ -161,18 +161,21 @@ fn analytic_surface(sp: &SplineSurface, tol: f64) -> Option<Surface> {
     let ((u0, u1), (v0, v1)) = (sp.domain_u(), sp.domain_v());
     let (nu, nv) = (16, 8);
     let grid: Vec<Vec3> = (0..=nu).flat_map(|i| (0..=nv).map(move |j| (u0 + (u1 - u0) * i as f64 / nu as f64, v0 + (v1 - v0) * j as f64 / nv as f64))).map(|(u, v)| sp.eval(u, v)).collect();
-    let fits = |s: &Surface| {
-        grid.iter().all(|&p| {
-            let uv = s.project(p);
-            s.eval(uv.x, uv.y).distance(p) < tol
-        })
+    let on = |s: &Surface, p: Vec3| {
+        let uv = s.project(p);
+        s.eval(uv.x, uv.y).distance(p) < tol
     };
+    // (Within every span too: the grid's points may all lie on the crests of a waved side.)
+    let (us, vs) = (within_spans(u0, u1, &sp.breaks(true, u0, u1)), within_spans(v0, v1, &sp.breaks(false, v0, v1)));
+    let throughout = |on: &dyn Fn(Vec3) -> bool| us.iter().all(|&u| vs.iter().all(|&v| on(sp.eval(u, v))));
+    let fits = |s: &Surface| grid.iter().all(|&p| on(s, p)) && throughout(&|p| on(s, p));
     // A plane: the grid's widest triangle.
     let p0 = grid[0];
     let far = *grid.iter().max_by(|a, b| a.distance(p0).total_cmp(&b.distance(p0)))?;
     let third = *grid.iter().max_by(|a, b| (far - p0).cross(**a - p0).length().total_cmp(&(far - p0).cross(**b - p0).length()))?;
     if let Some(n) = (far - p0).cross(third - p0).try_normalized() {
-        if grid.iter().all(|&p| (p - p0).dot(n).abs() < tol) {
+        let flat = |p: Vec3| (p - p0).dot(n).abs() < tol;
+        if grid.iter().all(|&p| flat(p)) && throughout(&flat) {
             return Some(Surface::Plane { frame: Frame::from_normal(p0, n) });
         }
     }
@@ -195,17 +198,27 @@ fn analytic_surface(sp: &SplineSurface, tol: f64) -> Option<Surface> {
     fits(&s).then_some(s)
 }
 
+/// Values inside each span of `a..b` (its ends at `breaks`), unevenly placed, so that no
+/// repeating shape has all of them on its crests.
+pub(crate) fn within_spans(a: f64, b: f64, breaks: &[f64]) -> Vec<f64> {
+    let mut ends = vec![a];
+    ends.extend(breaks);
+    ends.push(b);
+    ends.windows(2).flat_map(|w| [0.23, 0.61].map(|f| w[0] + (w[1] - w[0]) * f)).collect()
+}
+
 /// The line or circle a spline curve is exactly over `t0..t1`, with the new range.
 fn analytic_curve(sc: &SplineCurve, t0: f64, t1: f64, closed: bool, tol: f64) -> Option<(Curve, f64, f64)> {
     let pts: Vec<Vec3> = (0..=12).map(|k| sc.eval(t0 + (t1 - t0) * k as f64 / 12.0)).collect();
     let (a, z) = (pts[0], pts[12]);
+    let throughout = |on: &dyn Fn(Vec3) -> bool| pts.iter().all(|&p| on(p)) && within_spans(t0, t1, &sc.breaks(t0, t1)).into_iter().all(|t| on(sc.eval(t)));
     if !closed && let Some(dir) = (z - a).try_normalized() {
-        if pts.iter().all(|&p| (p - a).cross(dir).length() < tol) {
+        if throughout(&|p| (p - a).cross(dir).length() < tol) {
             return Some((Curve::Line { origin: a, dir }, 0.0, a.distance(z)));
         }
     }
     let (c, mut n, r) = circle_through(a, pts[4], pts[8])?;
-    if !pts.iter().all(|&p| (p.distance(c) - r).abs() < tol && (p - c).dot(n).abs() < tol) {
+    if !throughout(&|p| (p.distance(c) - r).abs() < tol && (p - c).dot(n).abs() < tol) {
         return None;
     }
     if (a - c).cross(sc.deriv(t0)).dot(n) < 0.0 {

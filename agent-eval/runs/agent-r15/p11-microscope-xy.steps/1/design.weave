@@ -1,0 +1,182 @@
+design microscope_xy "Mechanical XY stage for a microscope: 40 x 25 mm, coaxial knobs"
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+// z = 0 is the top of the microscope's own plate, (0, 0) the light axis, -y the user.
+param stage_w  = 130 in 125..135      // your stage plate, square
+param stage_t  = 6 in 3..12           // its thickness (only drawn; the clamp screws need 4 or more)
+param slide_l  = 76 in 75..77
+param slide_w  = 26 in 25..27
+param light_d  = 30 in 20..34
+param travel_x = 40 in 20..40
+param travel_y = 25 in 15..25
+param run      = 0.25 in 0.15..0.4    // sliding gap a side
+param preload  = 1.6 in 1..2.5        // how far the slide bends the finger
+
+let half = stage_w / 2
+let m = 1                             // gear module
+let n = 14                            // teeth of both pinions
+let rp = m * n / 2
+let ax = half + 23                    // knob axis, moves in y with the carriage
+let ay = 22
+let top = 4                           // base top: the slide glides on it
+let low = -10                         // underside of the thick right side
+let deck = top + 3.2                  // top of the carriage plate
+let hx = travel_x / 2
+let hy = travel_y / 2
+let sl = slide_l / 2
+let sw = slide_w / 2
+let tl = 50                           // carriage tongue length
+let slot_l = tl + travel_y + 0.4
+let slot_x0 = ax - 12 - run
+let rail_y = 40
+let rail_x1 = ax + 4
+let pin_x = rail_x1 + hx + 1.6        // stop pin in the X slide
+let bar_h = 7.6                       // height of the X slide
+let bolts = [[ax - 8.5, 2], [ax + 0.5, 2], [ax - 8.5, 40], [ax + 0.5, 40]]
+
+let dove(g) = polygon([-3 - g, 0], [3 + g, 0], [5.3 + g, 4 + g], [-5.3 - g, 4 + g])
+
+part stage reference color "#50555c" {
+  plate = box(stage_w, stage_w, h: stage_t) at {x: 0, y: 0, z: -stage_t}
+  light = cut hole(d: 36) on plate.top at {x: 0, y: 0} through
+}
+
+part glass reference color "#a8d8ea" {
+  body = box(slide_l, slide_w, h: 1) at {x: 0, y: 0, z: top}
+}
+
+part base material PETG flipped color "#2f3640" {
+  plate = box(x: stage_w + 13, y: stage_w + 5, z: top) at {x: -0.5, y: -2.5, z: 0}
+  left  = add box(x: 5.5, y: stage_w + 5, z: 11) at {x: -half - 4.25, y: -2.5, z: -7}
+  front = add box(x: stage_w + 7, y: 4.7, z: 11) at {x: -3.5, y: -half - 2.65, z: -7}
+  side  = add box(x: 38.7, y: 92, z: top - low) at {x: half + 0.3 + 19.35, y: half - 46, z: low}
+  light = cut hole(d: light_d, depth: 10) on plate.top at {x: 0, y: 0} through
+  slot_y = cut box(x: ax + rp + 1.25 - slot_x0, y: slot_l, z: 30) at {x: (ax + rp + 1.25 + slot_x0) / 2, y: ay, z: -20}
+  teeth = add rack(teeth: 24, module: m, h: top - low, back: 3) at {x: ax + rp, y: ay, z: low} spin 90
+  trim  = intersect rounded_box(half * 2 + 46.25, stage_w + 5, h: 40, r: 4) at {x: 15.875, y: -2.5, z: -20}
+  clamps = cut hole(M4 tap) on left.side(-x) at {y: -40, z: -3}, {y: 40, z: -3} through 6
+  rim   = chamfer edges(plate.top, light) 0.6
+  foot  = chamfer edges(plate.top, slot_y) 0.4
+}
+
+part carriage material PETG color "#e8a13a" {
+  arm   = box(x: ax + 16, y: 14.4, z: deck - top - 0.1) at {x: (ax + 12) / 2, y: 42.8, z: top}
+  head  = add box(x: 29.5, y: 55, z: deck - top - 0.1) at {x: ax - 0.75, y: 22.5, z: top}
+  pad   = add rounded_box(29.5, 12, h: 7, r: 2) at {x: ax - 0.75, y: 1, z: top}
+  rail  = add dove(0)(h: rail_x1) at {x: 0, y: rail_y, z: deck - 0.1} along +x     // 0.1 running gap under the X slide
+  bore  = cut hole(d: 7.5, depth: 4) on head.top at {x: ax, y: ay} through
+  taps  = cut hole(M3 tap) on head.bottom at [for p in bolts: {x: p[1], y: p[2]}] through
+}
+
+part tongue material PETG color "#c98324" {
+  body = box(x: 17.6, y: tl, z: top - low + 0.2) at {x: ax - 3.2, y: ay, z: low - 0.2}
+  gearbay = cut cylinder(d: 2 * rp + 2.6, h: 30) at {x: ax, y: ay, z: -20}
+  holes = cut hole(M3 clearance) on body.bottom at [for p in bolts: {x: p[1], y: p[2]}] through
+}
+
+part keeper material PETG flipped color "#c98324" {
+  body = rounded_box(35, tl, h: 4, r: 3) at {x: half + 19, y: ay, z: low - 4.2}
+  bore = cut hole(d: 2 * rp + 2.5) on body.top at {x: ax, y: ay} through
+  screws = cut hole(M3 countersunk) on body.bottom at [for p in bolts: {x: p[1], y: p[2]}] through
+}
+
+part xslide material PETG flipped color "#e9e4d8" {
+  bar   = box(x: pin_x + 47.9, y: 19.25, z: bar_h) at {x: (pin_x - 39.1) / 2, y: 39.875, z: deck}
+  ledge = add box(x: 90.5, y: 6, z: bar_h) at {x: 1.75, y: 29, z: deck}
+  teeth = add rack(teeth: 16, module: m, h: bar_h, back: 3) at {x: ax, y: ay + rp, z: deck} spin 180
+  groove = cut dove(run)(h: 160) at {x: -hx, y: rail_y, z: deck} along +x
+  taps  = cut hole(M3 tap, depth: 5.2) on ledge.bottom at {x: -39, y: 30.4}, {x: -14, y: 30.4}, {x: 16, y: 30.4}, {x: 41, y: 30.4}
+  stop  = cut hole(M3 tap, depth: 17) on bar.side(+y) at {x: pin_x, z: deck + 3.2}
+}
+
+part holder soft material PETG color "#d8574a" {
+  back  = box(x: 90.5, y: 9.2, z: 2.8) at {x: 1.75, y: 30.6, z: deck - 2.8}
+  jaw   = add polygon([-sl - 5.5, 28], [-sl - 5.5, -sw - 3.5], [-sl + 3, -sw - 3.5], [-sl + 3, -sw - 0.6], [-sl, -sw - 0.6], [-sl, sw], [-sl + 6, sw], [-sl + 6, 28], h: 2.8) at {x: 0, y: 0, z: deck - 2.8}
+  stop  = add box(x: 5, y: 28 - sw, z: 2.8) at {x: sl - 4.5, y: (28 + sw) / 2, z: deck - 2.8}
+  finger = add stroke([45.2, 28], [45.2 - preload, -sw - 1], w: 2.2, h: 2.8) at {x: 0, y: 0, z: deck - 2.8}
+  nose  = add polygon([sl - 2.5 - preload, -sw - 2.5], [sl + 3 - preload, -sw + 3], [46.2 - preload, -sw + 3], [46.2 - preload, -sw - 11, r: 1.5], [42.8 - preload, -sw - 11, r: 1.5], [42.8 - preload, -sw - 4], [sl - 2.5 - preload, -sw - 4], h: 2.8) at {x: 0, y: 0, z: deck - 2.8}
+  screws = cut hole(M3 countersunk) on back.bottom at {x: -39, y: 30.4}, {x: -14, y: 30.4}, {x: 16, y: 30.4}, {x: 41, y: 30.4} through
+}
+
+part yknob material PETG color "#3d7ea6" {
+  grip  = cylinder(d: 42, h: 13) at {x: ax, y: ay, z: -28}
+  neck  = add cylinder(d: 16, h: 17.6) at {x: ax, y: ay, z: -28}
+  g     = add gear(teeth: n, module: m, h: 14, backlash: 0.15) at {x: ax, y: ay, z: low - 0.4}
+  bore  = cut hole(d: 7.5) on grip.bottom at {x: ax, y: ay} through
+  flutes = cut cylinder(d: 4, h: 40) at [for i in 0..23: {x: ax + 22 * cos(i * 15), y: ay + 22 * sin(i * 15), z: -30}]
+}
+
+part xknob material PETG color "#7fb3d1" {
+  grip  = cylinder(d: 32, h: 14) at {x: ax, y: ay, z: -42.4}
+  shaft = add cylinder(d: 7, h: 48.4) at {x: ax, y: ay, z: -42.4}
+  key   = add hex(af: 6, h: 6.4) at {x: ax, y: ay, z: 6}
+  flutes = cut cylinder(d: 4, h: 20) at [for i in 0..17: {x: ax + 17 * cos(i * 20), y: ay + 17 * sin(i * 20), z: -45}]
+  tap   = cut hole(M3 tap, depth: 39) on key.top
+}
+
+part xpinion material PETG flipped color "#7fb3d1" {
+  g   = gear(teeth: n, module: m, h: 8, backlash: 0.15) at {x: ax, y: ay, z: deck + 0.2} spin 12.86
+  key = cut hex(af: 6.25, h: 5) at {x: ax, y: ay, z: deck + 0.2}
+  hole = cut hole(M3 clearance) on g.top through
+}
+
+assembly {
+  carriage slide +y range [-hy, hy] "Y: upper knob"
+  tongue   with carriage
+  keeper   with carriage
+  yknob    hinge +z at {x: ax, y: ay, z: 0} on carriage follows carriage ratio -180 / (pi * rp)
+  xknob    hinge +z at {x: ax, y: ay, z: 0} on carriage continuous "X: lower knob"
+  xpinion  with xknob
+  xslide   slide +x on carriage gear xpinion range [-hx, hx]
+  holder   with xslide
+  glass    with xslide
+}
+
+hardware M3x25 countersunk x4 at keeper.screws "keeper and tongue to carriage"
+hardware M3x8 countersunk x4 at holder.screws "slide holder"
+hardware M3x16 socket x1 at xslide.stop "X end stop"
+hardware M3x35 socket x1 at xpinion.hole "clamps the X pinion to its shaft"
+hardware M4x10 set screw x2 at base.clamps "grip the stage plate"
+
+check meshes(xpinion.g, xslide.teeth)
+check meshes(yknob.g, base.teeth)
+check width(base.light) == light_d
+check single_solid(base)
+check single_solid(holder)
+check single_solid(xslide)
+// Assembly, bench first: holder screwed to the X slide, X slide pushed onto the rail from the left, stop screw in;
+// that unit laid on the base, tongue and keeper from below; then the Y knob, the X knob, the X pinion and its screw.
+check assembles(xslide, carriage)
+check assembles(holder, carriage)
+check assembles(carriage, base)
+check assembles(xslide, base)
+check assembles(holder, base)
+check assembles(tongue, base)
+check assembles(keeper, base)
+check assembles(yknob, base)
+check assembles(yknob, tongue)
+check assembles(yknob, keeper)
+check assembles(xknob, yknob)
+check assembles(xknob, carriage)
+check assembles(xpinion, xslide)
+check assembles(xpinion, xknob)
+
+// a hand on the knobs: 20 N down on the overhang, 10 N sideways on the lower knob
+fixed base.clamps
+rests base.plate.bottom
+load 20 N on base.side.bottom toward -z
+fixed xknob.shaft.side within z -14..4     // the bore of the Y knob, itself held in the keeper
+load 10 N on xknob.grip.side toward +x
+fixed carriage.taps
+load 10 N on carriage.arm.top within x -2..10
+// the finger opened by hand, past its rest position
+fixed holder.screws
+load 3.5 mm on holder.nose.side(3) toward +x
+check safety_factor(base, ignore: [teeth, foot, rim]) >= 2
+check safety_factor(xknob) >= 2
+check safety_factor(carriage) >= 2
+check flex_strain(holder) <= 0.02
+accept W0755 "slicer elephant-foot compensation 0.2 mm"
+accept W0519 carriage.taps "screw holes, nothing has to pass"
+accept W0582 "5.2 mm of thread; the holder only carries the slide"
+

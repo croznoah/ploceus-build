@@ -1,0 +1,44 @@
+design lamp_shade "Wavy desk lamp shade for an E27 lampholder with shade ring"
+
+// The shade sits on the lampholder's shoulder; the holder's own shade ring clamps the hub.
+param height = 180 in 140..200
+param r_foot = 70 in 60..85        // mean radius at the foot
+param waves = 12 in 8..16
+param wave = 4.5 in 2..6           // wave height, middle to crest
+param twist = 30 in 0..45          // how far the waves turn from foot to rim, degrees
+param wall = 1.6 in 1.2..2.4
+param holder_d = 42 in 28..46      // hole for the lampholder: MEASURE yours
+param hub_t = 3 in 2.4..5
+
+// One wavy outline: mean radius r, turned by a degrees, 6 points per wave
+let wavy(r, a) = spline([for i in 0..(waves*6 - 1): [(r + wave*cos(i*60))*cos(i*60/waves + a), (r + wave*cos(i*60))*sin(i*60/waves + a)]])
+
+part shade material PLA color "#f7f5ef" {
+  skin = loft(wavy(r_foot, 0), wavy(r_foot + 5, twist*0.25), wavy(r_foot + 1, twist*0.5), wavy(r_foot - 9, twist*0.75), wavy(r_foot - 12, twist),
+              at: [0, height*0.25, height*0.5, height*0.75, height])
+  hollow = shell skin.bottom, skin.top wall
+  hub    = add cylinder(d: holder_d + 16, h: hub_t) at {x: 0, y: 0, z: 0}
+  spokes = add box(r_foot - wave - holder_d/2 - 3, 9, h: hub_t) at {x: (r_foot - wave + holder_d/2 + 3)/2, y: 0, z: 0} repeat 4 around z
+  seat   = cut cylinder(d: holder_d, depth: hub_t + 2) at {x: 0, y: 0, z: -1}
+}
+
+// 60 mm LED bulb in its holder, upright
+part bulb reference {
+  holder = cylinder(d: holder_d - 2, h: 45) at {x: 0, y: 0, z: -30}
+  neck   = add cone(30, 58, h: 45) on holder.top
+  globe  = add sphere(d: 60) at {x: 0, y: 0, z: 78}
+}
+
+check single_solid(shade)
+check min_wall(shade) >= 1.5
+check height(shade.skin) >= 179
+check gap(shade, bulb) >= 0.5
+check fits_bed(shade, bed: size(220, 220, 250))
+
+fixed shade.hub.bottom
+load 10 N on shade.skin.top
+check safety_factor(shade) >= 2
+
+heat 9 W in bulb
+ambient 30 degC
+check temperature(shade) <= 50 degC

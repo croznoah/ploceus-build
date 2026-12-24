@@ -216,6 +216,8 @@ pub struct PartModel {
     pub of: Option<material::Of>,
     /// `color "#e8823a"`: how the part is drawn, as `#rrggbb`; none draws it in the default.
     pub color: Option<String>,
+    /// What the real one weighs, where the design says (`weighs 9 kg`), g.
+    pub weighs: Option<f64>,
     pub body: Option<Body>,
     pub features: Vec<FeatureReport>,
     pub(crate) feats: Vec<FeatInfo>,
@@ -261,6 +263,7 @@ impl PartModel {
             made,
             grain,
             color: value("color"),
+            weighs: value("weighs").and_then(|g| g.parse().ok()),
             body: None,
             features: Vec::new(),
             feats: Vec::new(),
@@ -681,6 +684,7 @@ pub(crate) fn build(src: &str, dir: Option<&std::path::Path>, variant: Option<&v
         }
     }
     model.diags = ev.diags;
+    plan.name_the_file(&mut model.diags);
     model.part_files = ev.part_unit.iter().map(|&u| plan.units[u].file).collect();
     model.parts = ev.parts.into_vec();
     // Every variant, built and checked like the design (each on its own thread).
@@ -2051,7 +2055,11 @@ fn on_the_table(ev: &mut Ev, file: &File) -> Option<Note> {
             format!("{k}{n} within x {}..{}, y {}..{}", r(lo.x), r(hi.x), r(lo.y), r(hi.y))
         })
         .collect();
-    Some(Note::new("N0102", format!("stands on the table (z {}) on: {}", r(ground), list.join("; "))))
+    // (A guide on a stone, a clip on a shelf: what it stands on is modelled, and lower.)
+    let (lo, hi) = touch.iter().fold((touch[0].2, touch[0].3), |b, t| (b.0.min(t.2), b.1.max(t.3)));
+    let under = ev.parts.iter().enumerate().filter(|(_, p)| p.reference).filter_map(|(i, p)| Some((p, ev.parts.bounds(i)?))).find(|(_, (a, b))| a.z < ground - 0.1 && b.z > ground - 0.1 && a.x < hi.x && b.x > lo.x && a.y < hi.y && b.y > lo.y);
+    let on = under.map_or("the table".to_string(), |(p, _)| format!("`{}`", p.name));
+    Some(Note::new("N0102", format!("stands on {on} (z {}) on: {}", r(ground), list.join("; "))))
 }
 
 /// The way a cable takes from the end of a plug out of the design: a cable (4 mm) moved on a
@@ -2439,7 +2447,8 @@ fn blocked_openings(ev: &mut Ev, file: &File) {
             continue;
         }
         for r in &pm.features {
-            if r.status != Status::Ok || !r.summary.contains(" through") || pm.screws.iter().any(|s| s.0 == r.name) {
+            // (A tapped hole is for a screw.)
+            if r.status != Status::Ok || !r.summary.contains(" through") || r.summary.contains(" tap") || pm.screws.iter().any(|s| s.0 == r.name) {
                 continue;
             }
             let Some(fi) = pm.feats.iter().find(|f| f.name == r.name) else { continue };

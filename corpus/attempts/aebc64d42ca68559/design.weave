@@ -1,0 +1,225 @@
+design excavator "Toy excavator for a 4 year old: big pins, click joints, hidden stops"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 25, walls: 4 }
+
+// ---- sizes to change ----
+param gap_side = 0.4 in 0.3..0.6     // each side of a moving joint
+param click = 0.5 in 0..0.8          // how far the click bump sits in its dimple; 0 = joints swing free
+param fit = 0.3 in 0.2..0.5          // round each pin and axle, per side
+param wheel_d = 56 in 50..56
+
+// ---- where the joints are (side view: x forward, z up) ----
+let yc = -14                         // middle of the arm, beside the cabin
+let ax = 42                          // boom on cab
+let az = 104
+let bx = 174                         // stick on boom, bucket on stick
+let bz = 176
+let cz = 78
+let hub = 22                         // hub radius
+let arm = 24                         // boom and stick-end thickness
+let half = arm / 2 + gap_side        // half of each fork's slot
+let cheek = 8
+let out = half + cheek               // half of each fork's width
+let ring = 15.4                        // radius of stop pegs and clicks
+let pin_d = 16
+let ledge = 4.5                      // the pin's barbs sit this deep in the far cheek
+let axle_z = 28
+let wheel_x = 54
+let frame = 72                       // chassis width
+let track = frame / 2 + 1.5           // inner face of a wheel
+let rod_l = 2 * (track + 14.5)        // axle between its barbs
+
+// ---- the same joint, three times: cuts for the inner part, bumps for the fork ----
+let bump_r = 3
+let groove(x, z, a0, a1) = stroke([for i in 0..8: [x + ring * cos(a0 + (a1 - a0) * i / 8), z + ring * sin(a0 + (a1 - a0) * i / 8)]], w: 8.8, h: 3, round: true)
+let way_in(h) = box(8.8, 3, h: h)    // lets the stop peg slide in when the joint is put together
+
+// Head 38 mm across: no pin fits a small-parts cylinder (31.7 mm)
+component joint_pin(d, stack, sunk) {
+  head  = cylinder(d: 38, h: 5)
+  rim   = chamfer head.bottom.edges 1.2
+  rim2  = fillet head.top.edges 1
+  shank = add cylinder(d: d, h: stack - sunk + 0.8) on head.top
+  barb  = add cone(d + 2, d - 1, h: 3.6) on shank.top
+  core  = cut hole(d: 8, depth: 32) on barb.top
+  slit  = cut box(3, 30, h: 30) at {x: 0, y: 0, z: 5 + stack - sunk + 0.8 + 3.6 - 30}
+  slit2 = cut box(30, 3, h: 30) at {x: 0, y: 0, z: 5 + stack - sunk + 0.8 + 3.6 - 30}
+}
+
+part chassis material PETG color "#3a3f45" {
+  body   = rounded_box(136, frame, h: 36, r: 10) at {x: 0, y: 0, z: 14}
+  low    = chamfer body.bottom.edges 1.5
+  high   = chamfer body.top.edges 2
+  table  = add cylinder(d: 66, h: 10) at {x: 0, y: 0, z: 50}
+  boss   = add cone(28, 26, h: 1) on body.side(+y) at [{x: -wheel_x, z: axle_z}, {x: wheel_x, z: axle_z}] mirror y
+  axles  = cut hole(d: 14 + 2 * fit, depth: 100, print: teardrop) at [{x: -wheel_x, y: -50, z: axle_z}, {x: wheel_x, y: -50, z: axle_z}] along +y
+  king   = cut cylinder(d: 18 + 2 * fit, h: 50) at {x: 0, y: 0, z: 12}
+  recess = cut cylinder(d: 43, h: 4.6) at {x: 0, y: 0, z: 14}
+  seat   = cut cone(43, 18.6, h: 12.2) at {x: 0, y: 0, z: 18.6}
+}
+
+// Pushed up from below, clicks for good inside the cab
+part king_pin material PETG color "#3a3f45" {
+  head  = cylinder(d: 42, h: 3.4) at {x: 0, y: 0, z: 14.8}
+  neck  = add cone(42, 18, h: 12) at {x: 0, y: 0, z: 18.2}
+  shank = add cylinder(d: 18, h: 40.4) at {x: 0, y: 0, z: 30.2}
+  barb  = add cone(20.4, 17, h: 4) at {x: 0, y: 0, z: 70.6}
+  core  = cut hole(d: 9, depth: 38) on barb.top
+  slit  = cut box(3, 30, h: 36) at {x: 0, y: 0, z: 39}
+  slit2 = cut box(30, 3, h: 36) at {x: 0, y: 0, z: 39}
+}
+
+for i, sx in [-1, 1] {
+  part axle[i] material PETG color "#3a3f45" {
+    rod   = cylinder(d: 14, h: rod_l) at {x: sx * wheel_x, y: -rod_l / 2, z: axle_z} along +y
+    barb  = add cone(16.4, 13, h: 4.4) on rod.top
+    barb2 = add cone(16.4, 13, h: 4.4) on rod.bottom
+    flat  = cut box(20, 130, h: 5) at {x: sx * wheel_x, y: 0, z: axle_z - 10}
+    trim  = cut box(20, 7, h: 5) at {x: sx * wheel_x, y: rod_l / 2 + 2.5, z: axle_z + 5} mirror y
+    slit  = cut box(3.4, 32, h: 20) at [{x: sx * wheel_x, y: -rod_l / 2 + 8, z: axle_z - 10}, {x: sx * wheel_x, y: rod_l / 2 - 8, z: axle_z - 10}]
+  }
+}
+
+component roller(d) {                // stands on its inner face
+  tyre  = cylinder(d: d, h: 20)
+  e1    = chamfer tyre.top.edges 2
+  e2    = chamfer tyre.bottom.edges 1
+  tread = cut cylinder(d: 8, h: 30) at circle(12, d: d + 4)
+  dish  = cut tube(od: 40, id: 30, h: 2) on tyre.top
+  bore  = cut cylinder(d: 14 + 2 * fit, h: 24) at {x: 0, y: 0, z: -2}
+  sink  = cut cylinder(d: 21, h: 7) at {x: 0, y: 0, z: 14}
+}
+for i, sx in [-1, 1] {
+  part wheel_l[i] material PETG color "#23262a" print: -y { body = roller(wheel_d) at {x: sx * wheel_x, y: track, z: axle_z} along +y }
+  part wheel_r[i] material PETG color "#23262a" print: +y { body = roller(wheel_d) at {x: sx * wheel_x, y: -track, z: axle_z} along -y }
+}
+
+part cab material PETG color "#f5b301" {
+  floor   = rounded_box(138, 84, h: 20, r: 16) at {x: -3, y: 0, z: 60}
+  f_low   = chamfer floor.bottom.edges 1
+  f_top   = chamfer floor.top.edges 2
+  house   = add rounded_box(89, 84, h: 30, r: 16) at {x: -27.5, y: 0, z: 76}
+  h_top   = fillet house.top.edges 4
+  cabin   = add polygon([-24, 78], [34, 78], [34, 112], [22, 150, r: 8], [-24, 150, r: 8], h: 31) at {x: 0, y: 42, z: 0} along -y
+  c_edge  = chamfer edges(cabin.bottom, [cabin.side(2), cabin.side(3), cabin.side(4)]) 1.5
+  c_edge2 = chamfer edges(cabin.top, [cabin.side(3), cabin.side(4)]) 1.5
+  win_l   = cut polygon([-16, 108, r: 4], [27, 108, r: 4], [16.5, 142, r: 5], [-16, 142, r: 5], h: 1.6) at {x: 0, y: 42.1, z: 0} along -y
+  cheeks  = add box(2 * hub, cheek, h: az - 78) at [{x: ax, y: yc - half - cheek / 2, z: 78}, {x: ax, y: yc + half + cheek / 2, z: 78}]
+  tops    = add cylinder(d: 2 * hub, h: cheek) at [{x: ax, y: yc - out, z: az}, {x: ax, y: yc + half, z: az}] along +y
+  bore    = cut hole(d: pin_d + 2 * fit, depth: 2 * out, print: teardrop) at {x: ax, y: yc - out, z: az} along +y
+  sink    = cut hole(d: 21, depth: ledge, print: teardrop) at {x: ax, y: yc + out - ledge, z: az} along +y
+  peg     = add cylinder(d: 8, h: gap_side + 2.4 + 1) at {x: ax, y: yc + half + 1, z: az - ring} along -y
+  bump    = add sphere(d: 2 * bump_r) at {x: ax, y: yc - arm / 2 + click - bump_r, z: az + ring}
+  king    = cut cylinder(d: 18 + 2 * fit, h: 10.5) at {x: 0, y: 0, z: 59.8}
+  catch   = cut cylinder(d: 23, h: 6) at {x: 0, y: 0, z: 70}
+  roof    = cut cone(23, 1, h: 11) at {x: 0, y: 0, z: 76}
+  grille  = cut box(4, 5, h: 14) at [for i in 0..4: {x: -72, y: (i - 2) * 10, z: 82}]
+  win_f   = cut rounded_box(22, 26, h: 1.6, r: 4) on cabin.side(3)
+}
+
+part boom material PETG color "#f5b301" print: +y {
+  beam   = stroke([ax, az], [68, 170], [bx, bz], w: 30, r: 26, h: arm) at {x: 0, y: yc + arm / 2, z: 0} along -y
+  hubs   = add cylinder(d: 2 * hub, h: arm) at [{x: ax, y: yc + arm / 2, z: az}, {x: bx, y: yc + arm / 2, z: bz}] along -y
+  e1     = chamfer beam.top.edges 1.2
+  e2     = chamfer beam.bottom.edges 1.2
+  bore_a = cut hole(d: pin_d + 2 * fit, depth: arm) at {x: ax, y: yc - arm / 2, z: az} along +y
+  bore_b = cut hole(d: pin_d + 2 * fit, depth: arm) at {x: bx, y: yc - arm / 2, z: bz} along +y
+  stop_a = cut groove(ax, az, 255, 300) at {x: 0, y: yc + arm / 2, z: 0} along -y
+  stop_b = cut groove(bx, bz, 270, 315) at {x: 0, y: yc + arm / 2, z: 0} along -y
+  in_a   = cut way_in(10) at {x: ax, y: yc + arm / 2 - 1.5, z: az - ring - 10}
+  in_b   = cut way_in(10) at {x: bx, y: yc + arm / 2 - 1.5, z: bz - ring - 10}
+  clicks_a = cut sphere(d: 2 * bump_r + 0.3) at [for i in 0..23: {x: ax + ring * sin(i * 15), y: yc - arm / 2 + click - bump_r, z: az + ring * cos(i * 15)}]
+  clicks_b = cut sphere(d: 2 * bump_r + 0.3) at [for i in 0..23: {x: bx + ring * sin(i * 15), y: yc - arm / 2 + click - bump_r, z: bz + ring * cos(i * 15)}]
+}
+
+part stick material PETG color "#f5b301" print: +x {
+  body   = polygon([bx + hub, cz - 9.1], [bx + hub, bz + 9.1], [bx + 9.1, bz + hub], [bx - hub, bz + hub, r: 20], [bx - hub, bz - 28, r: 8], [bx - 8, bz - 42, r: 8], [bx - 8, cz + 42, r: 8], [bx - hub, cz + 28, r: 8], [bx - hub, cz - hub, r: 20], [bx + 9.1, cz - hub], h: 2 * out) at {x: 0, y: yc + out, z: 0} along -y
+  e1     = chamfer body.top.edges 1.2
+  e2     = chamfer body.bottom.edges 1.2
+  slot   = cut box(60, 2 * half, h: 60) at {x: bx, y: yc, z: bz - hub - 2}
+  sides  = cut box(60, 10, h: 60) at [{x: bx, y: yc - arm / 2 - 5, z: cz + 26 - 60}, {x: bx, y: yc + arm / 2 + 5, z: cz + 26 - 60}]
+  bore_b = cut hole(d: pin_d + 2 * fit, depth: 2 * out, print: teardrop) at {x: bx, y: yc - out, z: bz} along +y
+  sink   = cut hole(d: 21, depth: ledge, print: teardrop) at {x: bx, y: yc + out - ledge, z: bz} along +y
+  peg    = add cylinder(d: 8, h: gap_side + 2.4 + 1) at {x: bx, y: yc + half + 1, z: bz - ring} along -y
+  bump   = add sphere(d: 2 * bump_r) at {x: bx, y: yc - arm / 2 + click - bump_r, z: bz + ring}
+  bore_c = cut hole(d: pin_d + 2 * fit, depth: arm, print: teardrop) at {x: bx, y: yc - arm / 2, z: cz} along +y
+  stop_c = cut groove(bx, cz, 240, 315) at {x: 0, y: yc + arm / 2, z: 0} along -y
+  in_c   = cut way_in(10) at {x: bx, y: yc + arm / 2 - 1.5, z: cz - ring - 10}
+  clicks_c = cut sphere(d: 2 * bump_r + 0.3) at [for i in 0..23: {x: bx + ring * sin(i * 15), y: yc - arm / 2 + click - bump_r, z: cz + ring * cos(i * 15)}]
+}
+
+part bucket material PETG color "#3a3f45" print: +x {
+  shell_ = polygon([bx - 32, cz - 68], [bx + 8, cz - 68, r: 12], [bx + hub, cz - 54], [bx + hub, cz - 26], [bx - 28, cz - 26], h: 60) at {x: 0, y: yc + 30, z: 0} along -y
+  e1     = chamfer shell_.top.edges 1.2
+  e2     = chamfer shell_.bottom.edges 1.2
+  teeth  = add cylinder(d: 15, h: 3.2) at [{x: bx - 32, y: yc - 21, z: cz - 68}, {x: bx - 32, y: yc, z: cz - 68}, {x: bx - 32, y: yc + 21, z: cz - 68}]
+  scoop  = cut polygon([bx - 60, cz - 64.8], [bx + 6.8, cz - 64.8, r: 9], [bx + hub - 3.2, cz - 52.8, r: 9], [bx + hub - 3.2, cz - 30], [bx - 60, cz - 30], h: 53.6) at {x: 0, y: yc + 26.8, z: 0} along -y
+  lugs   = add polygon([bx - 26, cz - 27], [bx + hub, cz - 27], [bx + hub, cz + 9.1], [bx + 9.1, cz + hub], [bx - hub, cz + hub, r: 20], [bx - hub, cz - 14, r: 8], h: cheek) at [{x: 0, y: yc + out, z: 0}, {x: 0, y: yc - half, z: 0}] along -y
+  bore   = cut hole(d: pin_d + 2 * fit, depth: 2 * out, print: teardrop) at {x: bx, y: yc - out, z: cz} along +y
+  sink   = cut hole(d: 21, depth: ledge, print: teardrop) at {x: bx, y: yc + out - ledge, z: cz} along +y
+  peg    = add cylinder(d: 8, h: gap_side + 2.4 + 1) at {x: bx, y: yc + half + 1, z: cz - ring} along -y
+  bump   = add sphere(d: 2 * bump_r) at {x: bx, y: yc - arm / 2 + click - bump_r, z: cz + ring}
+}
+
+for i, p in [[ax, az], [bx, bz], [bx, cz]] {
+  part pin[i] material PETG color "#3a3f45" print: -y {
+    body = joint_pin(pin_d, 2 * out, ledge) at {x: p[1], y: yc - out - 5.4, z: p[2]} along +y
+  }
+}
+
+assembly {
+  cab      hinge +z at {x: 0, y: 0, z: 60} continuous "turn the cab"
+  king_pin with cab
+  boom     hinge +y at {x: ax, z: az} range [-15, 30] on cab "boom up and down"
+  pin1     with cab
+  stick    hinge +y at {x: bx, z: bz} range [-45, 0] on boom "stick out and in"
+  pin2     with stick
+  bucket   hinge +y at {x: bx, z: cz} range [-45, 30] on stick "dump and scoop"
+  pin3     with bucket
+  for i, sx in [-1, 1] {
+    axle[i]    hinge +y at {x: sx * wheel_x, z: axle_z} continuous "roll"
+    wheel_l[i] with axle[i]
+    wheel_r[i] with axle[i]
+  }
+}
+
+// ---- reported, and meant so ----
+accept W0577 king_pin "split tip squeezes through the cab floor and springs open in the cavity above"
+accept W0577 axle1 "goes through the bare chassis; the wheels snap on after it"
+accept W0670 cab "on purpose: this is the counterweight that keeps the arm from tipping it"
+accept W0577 wheel_l1 "snaps over the split end of the axle"
+accept W0577 wheel_r1 "snaps over the split end of the axle"
+accept W0577 cab "snaps onto the king pin"
+accept W0570 boom "the click bump rides from dimple to dimple, 0.5 mm deep"
+accept W0570 stick "the click bump rides from dimple to dimple, 0.5 mm deep"
+accept W0570 bucket "the click bump rides from dimple to dimple, 0.5 mm deep"
+accept W0751 cab "stop peg: 8 mm thick, only 2.8 mm out"
+accept W0751 stick "stop peg: 8 mm thick, only 2.8 mm out"
+accept W0751 bucket "stop peg: 8 mm thick, only 2.8 mm out"
+accept W0752 cab "window recess, 1.6 mm deep: any sag is only cosmetic"
+
+check single_solid(chassis, cab, boom, stick, bucket, king_pin, pin1, axle1, wheel_l1)
+check min_wall(cab, boom, stick, bucket) >= 2
+
+// ---- a child leaning on it ----
+loadcase stand { fixed chassis.axles
+                 load 25 kg on chassis.table.top }
+loadcase stop { fixed cab.floor.bottom
+                load 400 N on cab.peg.side toward -x }
+loadcase press { fixed boom.bore_a
+                 load 60 N on boom.bore_b toward -z }
+loadcase push { fixed stick.bore_b
+                load 60 N on stick.bore_c toward +x }
+loadcase pry { fixed bucket.bore
+               load 60 N on bucket.teeth.side toward -x }
+check safety_factor(chassis, case: stand) >= 2
+check safety_factor(cab, case: stop) >= 2
+check safety_factor(boom, case: press, ignore: [clicks_a, clicks_b, e1, e2, in_a, in_b]) >= 2
+check safety_factor(stick, case: push) >= 2
+check safety_factor(bucket, case: pry) >= 2
+loadcase snap { fixed axle2.rod.side within y -20..20
+                load 0.9 mm on axle2.barb.side toward +x within x 54.5..70 }
+loadcase snap_pin { fixed pin1.body.head
+                    load 0.7 mm on pin1.body.barb.side toward [1, 0, 1] within x 43.6..60, z 105.6..120 }
+check flex_strain(axle2, case: snap) <= 0.02
+check flex_strain(pin1, case: snap_pin) <= 0.015

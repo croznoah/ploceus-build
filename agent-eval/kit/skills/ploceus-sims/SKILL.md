@@ -26,9 +26,12 @@ Heat (top level, or inside a `loadcase name { ... }`):
   heat 0.5 W on board.top     on faces; `at {x, y, z}` for a spot
   heat 60 degC on cup.base    a face held at a temperature (a hot drink, a heated bed)
   fan 40 mm on case.back toward -y   a fan over a vent (blowing in unless `toward` points out)
+  contact paste between chip, sink   what is between two parts that touch: paste, pad, glue or dry
+                              (dry without a line); from a data sheet, `contact 0.3 K/W between relay, sink`
   Reference parts named *fan* over a vent count as fans too. Without a fan the air is still: it rises
-  past warm faces, and heat leaves by it and by glow (bare metal glows little: painted or anodised
-  sheds more). Parts that only touch pass heat through a dry joint; a pad or paste is a part of its own.
+  past warm faces, and heat leaves by it and by glow. Bare metal glows little; a finish sheds more: a line of
+  its own at the top level, `material black from al6061 { finish: anodised }` (painted, blackened, polished …,
+  or `emissivity: 0.85`), then `part sink material black {`.
   A board with no material counts as bare board (0.3 W/m/K); one with copper planes spreads heat far
   better: give it `material copper_board from g10 { conductivity: 10 W/m/K }`.
 
@@ -175,6 +178,7 @@ Sizing by simulation (`ploceus optimize`, `ploceus sweep`; any check constrains 
 ```
 
 - A bought metal thing (a heatsink, an aluminium plate) is its own part with its metal: `part sink reference material aluminium { … }`. A reference part with no material conducts like a circuit board, so a heatsink drawn as part of the board does nothing.
+- An air gap between two parts counts at its true width, however thin: 0.2 mm of air under a chip holds back as much heat as 1.5 mm of plastic. Close it, or say what fills it with a `contact` line.
 - Parts that face each other across air also glow at each other (a hot barrel and the sheet round it), which the build counts: a shield between them is a part like any other, bare metal takes and gives little.
 - Give the heat where it is made (`heat 2.5 W on board.chip.top`), not to the whole board, when a chip runs hot.
 

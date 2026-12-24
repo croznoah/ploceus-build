@@ -1,0 +1,59 @@
+design remote_holder "Stick-on holder for two TV remotes, side of a couch table"
+
+param a_w = 48 in 30..70      // big remote, width
+param a_t = 22 in 10..35      // big remote, thickness
+param b_w = 40 in 30..70      // small remote, width
+param b_t = 18 in 10..35      // small remote, thickness
+param remote_l = 200 in 120..260
+param play = 1.5 in 0.8..3    // free room on every side of a remote
+param wall = 2.4 in 1.6..4
+param back = 3 in 2.4..5      // plate that takes the tape
+param floor_t = 3 in 2..5
+param high = 90 in 60..130
+
+let aw = a_w + 2*play
+let at_ = a_t + 2*play
+let bw = b_w + 2*play
+let bt = b_t + 2*play
+let total = aw + bw + 3*wall
+let ax = -total/2 + wall + aw/2
+let bx = total/2 - wall - bw/2
+let ay = -back - at_/2        // the table is at y = 0, the front is -y
+let by = -back - bt/2
+let da = back + at_ + wall
+let db = back + bt + wall
+
+mounted on wall
+
+part holder material PETG {
+  body = box(aw + 2*wall, da, h: high) at {x: ax, y: -da/2, z: 0}
+  small = add box(bw + 2*wall, db, h: high) at {x: bx, y: -db/2, z: 0}
+  fillet edges(body.side(-y), body.side(-x)) 5
+  fillet edges(body.side(-y), body.side(+x)) 3
+  fillet edges(small.side(-y), small.side(+x)) 5
+  pocket_a = cut rounded_box(aw, at_, h: high, r: 3) at {x: ax, y: ay, z: floor_t}
+  pocket_b = cut rounded_box(bw, bt, h: high, r: 3) at {x: bx, y: by, z: floor_t}
+  // crumbs fall out, and a finger can push the remote up
+  drain_a = cut slot(26, 12) at {x: ax, y: ay, z: -1} through
+  drain_b = cut slot(22, 10) at {x: bx, y: by, z: -1} through
+  lead_a = chamfer edges(body.top, pocket_a) 0.8
+  lead_b = chamfer edges(body.top, pocket_b) 0.8
+}
+
+part remote_a reference {
+  shell = rounded_box(a_w, a_t, h: remote_l, r: 4) at {x: ax, y: ay, z: floor_t}
+}
+part remote_b reference {
+  shell = rounded_box(b_w, b_t, h: remote_l, r: 4) at {x: bx, y: by, z: floor_t}
+}
+
+// someone leans on the front rim
+fixed holder.body.side(+y)
+load 30 N on holder.body.side(-y) within z 75..90
+loadcase press_down { load 40 N on holder.body.top }
+check safety_factor(holder) >= 2
+check deflection(holder) <= 1 mm
+check single_solid(holder)
+check min_wall(holder) >= 1.6
+check gap(holder, remote_b) >= 0
+check fits_bed(holder, bed: size(220, 220, 250))

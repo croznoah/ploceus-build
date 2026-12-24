@@ -1045,3 +1045,33 @@ Open: emissivity and finish of a material of one's own, thin paste as a resistan
 pinned hinges; the force of a clip round a bar; stock angle with a cut list; a mirrored copy of a part; two flex checks share their
 time without saying so; of two very detailed parts one strength check may need a second build. Every agent writes to the same `/tmp`
 in the harness: one overwrote another's file once.
+
+## Agent round r15 (agent-r15, Opus 5.6 medium, 2026-12-24): 14/14 pass
+
+Mean 268 s, median 261 s, slowest 624 s (a glazed koi dish with a heat check); $13.53, about $0.97 each. Every design judged from four
+views: 14 good. Several designers doubted a number the build gave them, and three times they were right.
+
+Fixed after it, wrong answers first (`round_fifteen.rs`, `files.rs`):
+
+- **A loose rod in a bore took 240,000 N** from a shelf of books: the coarse mesh of the hole pinched it. Gaps between parts are now
+  measured on the true surfaces: 193 N, as by hand, and the build went from 41 s to 5 s.
+- **A support whose feature had failed became no support**, without a word. A load or support line that cannot be read now leaves the
+  check unanswered and says which line.
+- **Temperatures hung on the grid**: a dish read 55 °C or 82 °C as it was made 6 mm wider, since a thin air gap counted as one cell or
+  none. Gaps and thin walls count at their true width now: 71 to 75 °C at every size, as on fine grids.
+  The koi dish of this round passed its own limit of 65 °C on the old answer (63.8 °C); it reads 76 °C under the tealight now, so that
+  pass was wrong.
+- **A loft of 12 waves lost 16% of its volume**: its ends were taken for circles.
+- **A face held together with its level neighbour** (a flexure's hub and its arms) held everything: W0641 says so.
+- A section seen from the other side showed nothing cut; the half nearer to the viewer is now taken away.
+- `require force / volume <= 20` passed: a leftover unit is not compared with a plain number any more.
+
+New in the language (LANGUAGE_LOG.md): `param belt = 9 mm in [9, 15]`, a list of parts in `assembles`, and before the round `contact`,
+`finish:`, `weighs`, `and` / `or`.
+
+Messages that sent designers the wrong way, rewritten: an unnamed `fillet` line, `heat {param} W`, names of an included file (add `use`),
+W0519 on tapped holes, W0581, W0753, W0577 for a bayonet, `tight:` with nothing to tighten, "stands on the table" for a guide on a stone.
+
+Open: joints that move in steps (press, turn, lift) and an assembly order given by the designer; named resting positions; `made: turned`;
+infill for one part; a wood screw's fix without `csk:`; sides offered that a cut has removed (partly done); heads drawn sunk without a
+warning; N0591 "no longer needed" when the motion check did not finish; a drill point in blind tapped holes.

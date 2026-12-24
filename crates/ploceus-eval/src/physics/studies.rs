@@ -593,7 +593,9 @@ impl Asked<'_, '_> {
             let name = |k: usize| format!("`{}`", self.cx.ev.parts[t.parts[k]].name);
             let r = &t.result;
             let me = t.parts.iter().position(|&p| p == self.i).ok_or("it is not among the parts solved")?;
-            let screws = if t.screws.is_empty() { String::new() } else {
+            let screws = if t.screws.is_empty() {
+                if tight.is_some() { "; no screw tightened: `tight:` pulls on screws whose heads press on one of these parts, and there is none (a set screw or a stud has no head)".into() } else { String::new() }
+            } else {
                 let top = r.bolts.iter().map(|b| b.tension).fold(0.0, f64::max);
                 format!("; {} screw{} tightened to {} N{}, pulled with up to {} N", t.screws.len(), if t.screws.len() == 1 { "" } else { "s" }, g(t.screws.iter().map(|s| s.3).fold(0.0, f64::max)), if tight.is_some() { "" } else { " (assumed: snug in plastic; `tight: 300 N` to say)" }, g(top))
             };
@@ -621,6 +623,8 @@ impl Asked<'_, '_> {
                 }
                 (n, _) => {
                     let (safety, stress, at, why) = &t.strength[me];
+                    // (Asked of one part: which of the others gives first.)
+                    let weaker = t.strength.iter().enumerate().filter(|(k, x)| *k != me && !r.loose.contains(k) && x.0 < 0.95 * safety).min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map_or(String::new(), |(k, x)| format!("; {} is nearer its limit, at {}: check it too", name(k), g(x.0)));
                     let welded = self.shop.welds.iter().any(|w| w.parts.0 == t.parts[me] || w.parts.1 == t.parts[me]);
                     let how = || if welded { "thicken it there, a gusset or a plate at the joint, or a shorter reach" } else { "spread the load over more screws or a larger washer, thicken it round them, or add a rib" }.to_string();
                     if n == "assembly_stress" {
@@ -628,7 +632,7 @@ impl Asked<'_, '_> {
                         more(v, Dim::PRESSURE, format!(" at {}{}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), self.fix(v, |_| how())))
                     } else {
                         let v = if off { 0.0 } else { *safety };
-                        more(v, Dim::NONE, format!(" at {}{} ({why}; peak {} MPa){loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), g(*stress), self.fix(v, |_| how())))
+                        more(v, Dim::NONE, format!(" at {}{} ({why}; peak {} MPa){weaker}{loose}{}{tier}", pt(*at), crate::sim::whereabouts(&self.cx.ev.parts[t.parts[me]], c, *at), g(*stress), self.fix(v, |_| how())))
                     }
                 }
             })

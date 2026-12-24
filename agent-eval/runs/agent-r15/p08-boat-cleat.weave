@@ -1,0 +1,77 @@
+design cam_cleat_plate "Bent stainless plate: cam cleat and lined fairlead for 6 mm rope, four M6 through the deck"
+// x runs along the rope, from the cleat (0) to the fairlead (+x). y is sideways.
+
+param t = 5 mm in 4..6               // sheet
+param width = 96 in 80..120
+param cleat_pitch = 38 in 25..45     // MEASURE: between the cam cleat's two screw holes
+param rope_h = 16 in 8..25           // MEASURE: rope centre above the underside of the cleat
+param deck_t = 12 in 4..40           // MEASURE: deck
+param pull = 800                     // N
+
+let bend_r = t                       // inside radius
+let eye_d = 13                       // hole in the sheet for the liner
+let eye_z = t + bend_r + 2.5*t + bend_r + eye_d/2     // as low as the bend allows
+let x_back = -42
+let x_face = 64                      // outer face of the upright
+let top_z = eye_z + 18
+let by = width/2 - 14
+let bx = x_face - t - bend_r - 2.5*t - bend_r - 3.5   // front bolts, clear of the bend
+let bolts = [[-28, -by], [-28, by], [bx, -by], [bx, by]]
+let taps = [[0, -cleat_pitch/2], [0, cleat_pitch/2]]
+let cleat_z = 3*t                    // on two packers of the same sheet
+
+part plate material ss316 made: sheet {
+  body = stroke([x_back, t/2], [x_face - t/2, t/2], [x_face - t/2, top_z], w: t, r: bend_r + t/2, h: width) at {x: 0, y: width/2, z: 0} along -y
+  trim_l = cut polygon([-width/2 - 1, 4.5*t], [-width/2, 4.5*t], [-16, top_z], [-16, top_z + 1], [-width/2 - 1, top_z + 1], h: 20) at {x: x_face - 15, y: 0, z: 0} along +x
+  trim_r = cut polygon([width/2 + 1, 4.5*t], [width/2, 4.5*t], [16, top_z], [16, top_z + 1], [width/2 + 1, top_z + 1], h: 20) at {x: x_face - 15, y: 0, z: 0} along +x
+  eye = cut hole(d: eye_d) on body.side(+x) at {y: 0, z: eye_z} through 6
+  bolt_holes = cut hole(M6 clearance) at [for p in bolts: {x: p[1], y: p[2], z: t}] along -z through 8
+  cleat_taps = cut hole(M5 tap) at [for p in taps: {x: p[1], y: p[2], z: t}] along -z through 8
+  back_r = fillet edges(body.side(start), [body.top, body.bottom]) 10
+  top_r = fillet edges(body.side(end), [trim_l, trim_r]) 8
+  low_r = fillet edges(body.top, trim_l), edges(body.bottom, trim_r) 8
+}
+
+for i in 1..2 {
+  part packer[i] material ss316 made: cut {
+    body = rounded_box(30, cleat_pitch + 28, h: t, r: 5) at {x: 0, y: 0, z: i*t}
+    holes = cut hole(M5 clearance) on body.top at [for p in taps: {x: p[1], y: p[2]}] through
+  }
+}
+
+part liner material POM made: machined color "#222222" {
+  body = revolve(polygon([4, -6, r: 1.5], [6.4, -6], [6.4, 0], [12, 0], [12, 7, r: 1.5], [4, 7, r: 6])) at {x: x_face, y: 0, z: eye_z} along +x
+}
+
+part cleat reference {               // stand-in for the bought cam cleat
+  base = rounded_box(30, cleat_pitch + 28, h: 5, r: 5) at {x: 0, y: 0, z: cleat_z}
+  cams = add cylinder(d: 26, h: 15) at [for p in taps: {x: p[1], y: p[2], z: cleat_z + 5}]
+  screws = cut hole(M5 clearance) at [for p in taps: {x: p[1], y: p[2], z: cleat_z + 20}] along -z through 30
+}
+part deck reference {
+  body = box(180, 160, h: deck_t) at {x: 0, y: 0, z: -deck_t}
+  holes = cut hole(M6 clearance) on body.top at [for p in bolts: {x: p[1], y: p[2]}] through
+}
+
+hardware M6x35 button x4 at plate.bolt_holes nut: lock washer: both "deck bolts, A4"
+hardware M5x35 socket x2 at cleat.screws "cleat screws, A4"
+
+fixed plate.bolt_holes
+rests plate.body.side(1)              // the underside, on the deck
+// Rope turned 90 degrees at the fairlead: pulls sideways, and just as hard back toward the cleat
+load pull N on plate.eye.bore toward +y
+load pull N on plate.eye.bore toward -x
+load pull N on plate.cleat_taps toward +x
+loadcase up {                        // the same, the rope also rising 30 degrees from the deck
+  load pull*0.5 N on plate.eye.bore toward +z
+  load pull*0.87 N on plate.eye.bore toward +y
+  load pull N on plate.eye.bore toward -x
+  load pull N on plate.cleat_taps toward +x
+}
+check stress(plate, case: main) <= 205 / 1.5
+check stress(plate, case: up) <= 205 / 1.25      // 205 MPa: least yield of 316 sheet, lower than the library's figure
+check deflection(plate) <= 1 mm
+check makeable(packer1, packer2, liner)      // plate: its bend and holes are checked by the build too; only the drilled pilots are accepted below
+check single_solid(plate)
+check gap(liner, plate) >= 0
+accept W0769 plate.cleat_taps "4.2 mm pilots in 5 mm sheet: drilled, then tapped M5"

@@ -81,6 +81,7 @@ pub fn blank(class: Class) -> Material {
         bend: None,
         neutral: None,
         creeps_cold: false,
+        emissivity: None,
     }
 }
 

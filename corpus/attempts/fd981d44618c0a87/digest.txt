@@ -1,0 +1,40 @@
+built in 19 ms, 1 part, 1 error, 0 warnings, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  skip  safety_factor(foot) >= 2  (nothing loads `foot`: add what pushes on it and what holds it, `load 20 N at foot.<feature>.top toward -z` and `fixed foot.<feature>.<face>`)  [C0303]
+  skip  deflection(foot) <= 5 mm  (nothing loads `foot`: add what pushes on it and what holds it, `load 20 N at foot.<feature>.top toward -z` and `fixed foot.<feature>.<face>`)  [C0301]
+error[E0640] `height` is how far the middle of a weight is from the face it sits on, and this is no weight
+   = fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put
+end: 1 error, 0 warnings; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0640] height; fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put; all of them, with fixes, under `problems` above
+== s/r_foot = 70/r_foot = 60/
+end: 0 errors, 0 warnings; 7 checks pass
+== s/r_foot = 70/r_foot = 85/
+end: 0 errors, 0 warnings; 7 checks pass
+== s/wave = 5/wave = 2/
+end: 0 errors, 0 warnings; 7 checks pass
+== s/wave = 5/wave = 6/
+end: 0 errors, 0 warnings; 7 checks pass
+== s/twist = 30/twist = 45/
+end: 0 errors, 0 warnings; 7 checks pass
+== s/height = 180/height = 140/
+built in 1318 ms, 3 parts, 0 errors, 0 warnings; 2 of 7 checks FAILED
+  FAIL  min_wall(shade) >= 1.5  (min_wall(shade) is 1.483 mm, between `skin.side` and `hollow.side` near (58.4, 33, 84.2))  [C0201]
+  FAIL  height(shade.skin) >= 179  (height(shade.skin) is 140 mm)  [C0206]
+end: 0 errors, 0 warnings; 2 of 7 checks FAILED; first FAIL min_wall(shade) >= 1.5 (under `checks` above)
+== s/wall = 1.6/wall = 2.4/
+end: 0 errors, 0 warnings; 7 checks pass
+built in 733 ms, 3 parts, 0 errors, 0 warnings; 7 checks pass
+part shade (PLA, printed): 158.236 x 157.011 x 180 mm (x -79.42..78.816, y -80.053..76.958, z 0..180), 142,974 mm³, 21 faces, keeps 2492.8 ml of water standing after a rinse (180 mm deep), 4 holes or loops through
+part holder (reference): 40 x 40 x 45 mm (x -20..20, y -20..20, z -30..15), 56,548.7 mm³, 3 faces
+part bulb (reference): 60 x 60 x 93 mm (x -30..30, y -30..30, z 15..108), 172,068 mm³, 6 faces
+  pass  single_solid(shade)  [C0101]
+  pass  min_wall(shade) >= 1.5  (min_wall(shade) is 1.529 mm, between `skin.side` and `hollow.side` near (69.3, -7.7, 108.4))  [C0201]
+  pass  height(shade.skin) >= 179  (height(shade.skin) is 180 mm)  [C0206]
+  pass  gap(shade, bulb) >= 10  (gap(shade, bulb) is 12.52 mm at the closest, near (-15.2, 9.7, 9.5), between `shade.hub` and `bulb.neck`)  [C0202]
+  pass  gap(shade, holder) >= 0.5  (gap(shade, holder) is 1 mm at the closest, near (-20.5, 0.9, 0.3), between `shade.seat` and `holder.shell_`)  [C0202]
+  pass  fits_bed(shade, bed: size(220, 220, 250))  [C0102]
+  pass  temperature(shade) <= 50 degC  (temperature is 34.9 °C at (-11.1, 17.8, 1.4) (mean 31.6 °C) with `heat 9 W in bulb`, in a 30 °C room [tier: steady conduction on 10240 cells of 3.69 mm (cached by geometry and heat); still air and radiation take 7.9 W/m²K off its surfaces; 2.5 W pass from … [more: --detail all]
+note[N0604] print: `shade` lies on its -z side (picked by `print: auto`; as modelled it would need 0 mm² of support): 158.2 x 157 x 180 mm, 3063 mm² on the bed; needs no support
+note[N0602] material: `shade` PLA 177.3 g solid, about 177.3 g printed, 59.44 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0700] heat: 9 W, in a 30 °C room; hottest 93.3 °C in `bulb` at (-0.1, -0.7, 67.8) (`shade` up to 34.9 °C, `holder` up to 50.1 °C, `bulb` up to 93.3 °C); sealed air 0 ml at 61.1 °C; sealed air 0 ml at 61.5 °C [tier: steady conduction on 10240 cells of 3.69 mm (cached by geometry and heat); still air and radiation take 7.9 W/m²K off its surfaces; 2.5 W pass from part to part by radiation alone (warm air rising … [more: --detail N0700]
+end: 0 errors, 0 warnings; 7 checks pass

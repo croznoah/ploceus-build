@@ -1,0 +1,102 @@
+design pillbox "Round medicine box with a press-and-turn lid: three lugs held up in notches by a printed spring"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param d_out  = 80 in 76..90       // outside diameter
+param height = 50 in 46..70       // total height, shut
+param wall   = 2.4 in 2..3
+param gap    = 0.4 in 0.3..0.5    // lid to neck, per side
+param catch  = 2.5 in 2..2.8      // how deep each lug sits up in its notch
+param turn   = 45                 // degrees from shut to open
+param arm_w  = 8 in 5..11         // width of the spring arms at the tips: wider is a harder press
+
+// ---- radii
+let ro     = d_out / 2
+let r_skin = ro - 3.4             // inside of the lid's skirt
+let r_fl   = r_skin - gap         // outside of the neck and its ledge
+let r_neck = r_fl - 2.2           // bottom of the channel the lugs run in
+let r_tip  = r_neck + gap         // inner end of the lugs
+let r_in   = r_neck - wall        // opening
+let r_cav  = ro - wall
+// ---- heights, shut
+let travel = catch + 0.6          // the skirt meets the shoulder here
+let z_lid  = height - 3           // underside of the lid's plate
+let z_hub  = z_lid - 5            // the spring is screwed on here
+let t_arm  = 1.8
+let preload = 0.7                 // the spring is bent this far when shut
+let z_rim  = z_hub - t_arm + preload
+let z_lug  = z_rim - 2.8 - r_fl   // sloped holding faces: z = r + z_lug (45 degrees, prints without support)
+let z_skirt = r_tip + z_lug - 2.5 // lower edge of skirt and lugs
+let z_sh   = z_skirt - travel     // the body's shoulder
+let z_cone = z_sh - 7
+let lug_a  = 16                   // degrees
+let slack  = 0.75                 // degrees each side
+let half   = lug_a / 2 + slack
+let shut   = [-90, 30, 150]
+
+part body material PETG color "#e9e4d8" {
+  outer  = revolve(polygon([0, 0], [ro - 1.2, 0], [ro, 1.2], [ro, z_sh], [r_fl, z_sh], [r_fl, z_rim - 0.6], [r_fl - 0.6, z_rim], [0, z_rim]))
+  cavity = cut revolve(polygon([0, wall], [r_cav - 2, wall], [r_cav, wall + 2], [r_cav, z_cone], [r_in, z_cone + r_cav - r_in], [r_in, z_rim + 1], [0, z_rim + 1])) at {x: 0, y: 0, z: 0}
+  for i in 1..3 {
+    channel[i] = cut revolve(polygon([r_neck, z_sh], [ro, z_sh], [ro, ro + z_lug - catch], [r_neck, r_neck + z_lug - catch]), angle: turn + 2 * half, start: shut[i] - half) at {x: 0, y: 0, z: 0}
+    notch[i]   = cut revolve(polygon([r_neck, z_sh], [ro, z_sh], [ro, ro + z_lug], [r_neck, r_neck + z_lug]), angle: 2 * half, start: shut[i] - half) at {x: 0, y: 0, z: 0}
+    entry[i]   = cut revolve(polygon([r_neck, z_sh], [ro, z_sh], [ro, z_rim + 1], [r_neck, z_rim + 1]), angle: 2 * half, start: shut[i] + turn - half) at {x: 0, y: 0, z: 0}
+    t_shut[i]  = cut text("SHUT", size: 7, bold: true, spacing: 0.4, depth: 0.6) on outer.side(3) at {angle: shut[i], z: 18}
+    t_open[i]  = cut text("OPEN", size: 7, bold: true, spacing: 0.4, depth: 0.6) on outer.side(3) at {angle: shut[i] + turn, z: 18}
+    m_shut[i]  = cut box(1.6, 5, h: 0.6) on outer.side(3) at {angle: shut[i], z: z_sh - 4.5}
+    m_open[i]  = cut box(1.6, 5, h: 0.6) on outer.side(3) at {angle: shut[i] + turn, z: z_sh - 4.5}
+  }
+}
+
+part lid material PETG print: flipped color "#3f7f93" {
+  shell = revolve(polygon([0, z_lid], [r_skin, z_lid], [r_skin, z_skirt], [ro - 0.6, z_skirt], [ro, z_skirt + 0.6], [ro, height - 1.2], [ro - 1.2, height], [0, height]))
+  for i in 1..3 {
+    lug[i] = add revolve(polygon([r_tip, z_skirt], [r_skin + 1, z_skirt], [r_skin + 1, r_skin + 1 + z_lug], [r_tip, r_tip + z_lug]), angle: lug_a, start: shut[i] - lug_a / 2) at {x: 0, y: 0, z: 0}
+    mark[i] = cut box(1.6, 7, h: 0.8) on shell.side(5) at {angle: shut[i], z: z_skirt + 5}
+  }
+  boss  = add cylinder(d: 17, h: z_lid - z_hub) at {x: 0, y: 0, z: z_hub}
+  pegs  = add cylinder(d: 2.6, h: 1.4) on boss.bottom at circle(3, d: 11.8, start: 90)
+  screw = cut hole(M3 tap, depth: 6.4) on boss.bottom
+  grips = cut cylinder(d: 6, h: height) at circle(24, d: d_out + 4, start: 7.5)
+  words = cut text("PRESS\n& TURN", size: 9, depth: 0.6) on shell.top
+  arrow = cut revolve(polygon([ro - 9, height - 0.6], [ro - 6, height - 0.6], [ro - 6, height + 1], [ro - 9, height + 1]), angle: 70, start: 50) at {x: 0, y: 0, z: 0} repeat 2 around z
+  head  = cut polygon([(ro - 11) * cos(119.5), (ro - 11) * sin(119.5)], [(ro - 4) * cos(119.5), (ro - 4) * sin(119.5)], [(ro - 7.5) * cos(133), (ro - 7.5) * sin(133)], h: 2) at {x: 0, y: 0, z: height - 0.6} repeat 2 around z
+}
+
+part spring soft material PETG print: flipped color "#e0a030" {
+  hub  = cylinder(d: 20, h: t_arm) at {x: 0, y: 0, z: z_hub - t_arm}
+  arms = add polygon([0, -arm_w * 0.75], [9, -arm_w * 0.75], [r_skin - 1.2, -arm_w / 2, r: 1.5], [r_skin - 1.2, arm_w / 2, r: 1.5], [9, arm_w * 0.75], [0, arm_w * 0.75], h: t_arm) at {x: 0, y: 0, z: z_hub - t_arm} spin -90 repeat 3 around z
+  hole = cut hole(M3 clearance) on hub.bottom through
+  keys = cut hole(d: 3) on hub.bottom at circle(3, d: 11.8, start: 90) through
+}
+
+assembly {
+  lid slide -z range [0, catch + 0.4] "press down"
+  spring with lid
+}
+hardware M3x8 pan x1 at spring.hole "holds the spring in the lid"
+
+check single_solid(body)
+check single_solid(lid)
+check single_solid(spring)
+check min_wall(body) >= 1.6
+check min_wall(lid) >= 1.6
+check volume(body.cavity) >= 100 ml
+check top(lid) <= height
+check gap(lid, body, pose: "lid=max") >= 0.1        // pressed right down, the lugs hang free and the lid can turn
+accept W0577 lid "comes off by pressing, turning 45 degrees and lifting; the parts are printed separately"
+
+// ---- strength: a child pulling and twisting the shut lid, and the spring at the bottom of the press
+loadcase pull_lid  { fixed lid.shell.top
+  load 150 N on lid.lug1.side(3), lid.lug2.side(3), lid.lug3.side(3) toward -z }
+loadcase pull_body { fixed body.outer.bottom
+  load 150 N on body.notch1.side(3), body.notch2.side(3), body.notch3.side(3) toward +z }
+loadcase twist     { fixed lid.shell.top
+  load 40 N on lid.lug1.end toward -x }
+loadcase press     { fixed spring.hub.top within y -8.5..25
+  load 8.5 N on spring.arms.bottom within y -34..-31 toward +z }
+check safety_factor(lid, case: pull_lid, fine: true) >= 2
+check safety_factor(body, case: pull_body, fine: true) >= 2
+check safety_factor(lid, case: twist, fine: true) >= 2
+check flex_strain(spring, case: press) <= 0.02
+check flex(spring, case: press) >= preload + travel   // one arm: three take about 25 N together

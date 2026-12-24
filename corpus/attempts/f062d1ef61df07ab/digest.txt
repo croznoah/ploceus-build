@@ -1,0 +1,37 @@
+== steel300
+2:built in 672 ms, 3 parts, 3 errors, 0 warnings; 7 checks pass
+3:partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+19:  pass  assembly_safety(plate) >= 1.5  (assembly_safety is 484 at (175.7, -8, 22.7), on `bar.side(-y)` (against Steel S355 yield 355 MPa; peak 0.733 MPa) [3 parts solved together: `plate` on `rod1` welded, `plate` on `rod2` welded; 15960 quadratic tets, 5 rounds] [case main])  [C0439]
+20:  pass  weld_safety(rod1) >= 1.5  (weld_safety is 488 at (-200, -8, 10): weld rod1 to plate, fillet 5 mm (throat 3.5 mm), 38 mm long, passes on 1.97 N: stressed to 0.857 MPa across its throat, where the code allows 418 [EN 1993-1-8, its own 1.25 in it, for loads as given: it asks for 1.35 to 1.5 on those; Steel S355; the parts solved as one piece where they are welded, 15960 quadratic tets] [case main])  [C0445]
+21:  pass  weld_safety(rod2) >= 1.5  (weld_safety is 488 at (200, -8, 10): weld rod2 to plate, fillet 5 mm (throat 3.5 mm), 38 mm long, passes on 1.97 N: stressed to 0.857 MPa across its throat, where the code allows 418 [EN 1993-1-8, its own 1.25 in it, for loads as given: it asks for 1.35 to 1.5 on those; Steel S355; the parts solved as one piece where they are welded, 15960 quadratic tets] [case main])  [C0445]
+31:note[N0600] structural: `plate` case main: held in part by something that only pushes (`rests`), so no fast answer; FEA runs when a check reads it (`check stress(plate) <= plate.material.yield / 2`); Steel S355 machined, as strong every way
+32:note[N0600] structural: `plate` case leaning: held in part by something that only pushes (`rests`), so no fast answer; FEA runs when a check reads it (`check stress(plate) <= plate.material.yield / 2`); Steel S355 machined, as strong every way
+33:note[N0705] simulations: 3 checks simulated after the build (3 pass, 0 fail); each says which tier answered it
+37:  case main: 0 loads, 2 supports; the loads add up to 13.357 N toward -z
+41:  case leaning: 0 loads, 2 supports; the loads add up to 13.357 N toward -z
+51:error[E0319] cannot use `+` on a mass (g, kg) and a density (g/cm3, kg/m3)
+55:error[E0319] cannot use `+` on a mass (g, kg) and a density (g/cm3, kg/m3)
+59:error[E0641] one `load` line loads one part, and these faces are of two
+63:   = fix: write a line for each part, with its share of the load
+64:end: 3 errors, 0 warnings; 7 checks pass; first error[E0319] +; all of them, with fixes, under `problems` above
+== full300
+2:built in 1848 ms, 4 parts, 3 errors, 1 warning; 8 checks pass
+3:partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+27:  pass  assembly_safety(plate) >= 1.5  (assembly_safety is 14.1 at (-200.8, -8, 13.1), on `bar.side(-y)` (against Steel S355 yield 355 MPa; peak 25.2 MPa) [4 parts solved together: `plate` on `rod1` welded, `plate` on `rod2` welded, `rod1` on `shelf` pressed with 297965 N, not slipping, `rod2` on `shelf` pressed with 298382 N, not slipping; 27554 quadratic tets, 2 rounds]; its walls are thin for its size, so its elements are up to 4 times as wide as a wall is thick: what goes through a joint is good to about 2%, the stress in the parts to about 10% [case main])  [C0439]
+28:  pass  weld_safety(rod1) >= 1.5  (weld_safety is 7.88 at (-194.1, -8, 17.2): weld rod1 to plate, fillet 5 mm (throat 3.5 mm), 38 mm long, passes on 240 N: stressed to 53 MPa across its throat, where the code allows 418 [EN 1993-1-8, its own 1.25 in it, for loads as given: it asks for 1.35 to 1.5 on those; Steel S355; the parts solved as one piece where they are welded, 27554 quadratic tets] [case main])  [C0445]
+29:  pass  weld_safety(rod2) >= 1.5  (weld_safety is 11 at (194.5, -8, 13.7): weld rod2 to plate, fillet 5 mm (throat 3.5 mm), 38 mm long, passes on 241 N: stressed to 37.9 MPa across its throat, where the code allows 418 [EN 1993-1-8, its own 1.25 in it, for loads as given: it asks for 1.35 to 1.5 on those; Steel S355; the parts solved as one piece where they are welded, 27554 quadratic tets] [case main])  [C0445]
+43:note[N0760] making: `shelf`, machined, of Oak: held 3 ways up, cut from +y, -y, -z; a cutter reaches every face, no sharp inside corners, walls 1.5 mm or more; to look at: 2 holes deeper than 10 times its width: `bores.side[1]` is 12.5 mm wide and 250 mm deep (`made: machined` on the part makes these warnings)
+44:note[N0600] structural: `plate` case main: held in part by something that only pushes (`rests`), so no fast answer; FEA runs when a check reads it (`check stress(plate) <= plate.material.yield / 2`); Steel S355 machined, as strong every way
+45:note[N0600] structural: `plate` case leaning: held in part by something that only pushes (`rests`), so no fast answer; FEA runs when a check reads it (`check stress(plate) <= plate.material.yield / 2`); Steel S355 machined, as strong every way
+46:note[N0705] simulations: 3 checks simulated after the build (3 pass, 0 fail); each says which tier answered it
+50:  case main: 0 loads, 2 supports; the loads add up to 69.096 N toward -z
+54:  case leaning: 0 loads, 2 supports; the loads add up to 69.096 N toward -z
+64:error[E0641] one `load` line loads one part, and these faces are of two
+68:   = fix: write a line for each part, with its share of the load
+69:error[E0641] one `load` line loads one part, and these faces are of two
+73:   = fix: write a line for each part, with its share of the load
+74:error[E0641] one `load` line loads one part, and these faces are of two
+78:   = fix: write a line for each part, with its share of the load
+79:warning[W0519] shelf.sets: `shelf.sets` (2 of 2) comes out flat against `rod1`, `rod2`: as assembled, nothing gets through it (water, air, a cable)
+83:   = fix: leave a way out past it: raise the part on feet or ribs, cut a matching hole or channel in the part it sits against, or move the opening clear of it
+84:end: 3 errors, 1 warning; 8 checks pass; first error[E0641] load; fix: write a line for each part, with its share of the load; all of them, with fixes, under `problems` above

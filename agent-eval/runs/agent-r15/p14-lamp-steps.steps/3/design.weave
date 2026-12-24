@@ -1,0 +1,187 @@
+design pendant_shade "Two matching wavy pendant shades for E27 lampholders, 180 and 120 mm, each hung from its cable by a grip in the cap"
+
+// Load path: cable > grip in the cap > cap > 3 screws > shade hub > lampholder and bulb.
+// The wires hang slack between the grip and the lampholder and carry nothing.
+param height = 180 in 160..200     // the shade alone; the cap adds 63 mm
+param r_foot = 70 in 66..85        // mean radius at the open lower end
+let waves = 9                      // fixed: one spoke meets the inside of every third wave
+param wave = 5 in 2..6             // wave height, middle to crest
+param twist = 30 in 0..45          // how far the waves turn from end to end, degrees
+// The small one: same waves, same slant, same cap, jaw and holder
+param small_height = 120 in 115..140
+param small_foot = 62 in 60..70
+param small_wave = 4.2 in 2..5
+param wall = 1.6 in 1.6..2.4
+param holder_d = 42 in 28..44      // hole for the lampholder: MEASURE yours
+param hub_t = 4 in 3..5
+param cable_d = 6.5 in 5.5..7.5    // round pendant cable: MEASURE yours
+
+// One wavy outline: mean radius r, turned by a degrees, 6 points per wave, set in by t square to the wave
+let rad(r, w, i) = r - w*cos(i*60)
+let slope(w, i) = w*waves*sin(i*60)
+let nrm(r, w, i) = sqrt(pow(rad(r, w, i), 2) + pow(slope(w, i), 2))
+let out(r, w, i, t) = rad(r, w, i)*(1 - t/nrm(r, w, i))
+let across(r, w, i, t) = t*slope(w, i)/nrm(r, w, i)
+let wavy(r, w, a, t) = spline([for i in 0..(waves*6 - 1): [out(r, w, i, t)*cos(i*60/waves + a) - across(r, w, i, t)*sin(i*60/waves + a), out(r, w, i, t)*sin(i*60/waves + a) + across(r, w, i, t)*cos(i*60/waves + a)]])
+// The whole skin: height h, foot radius r, wave w, turn a, k scales the belly and the taper
+let body(h, r, w, a, k, t) = loft(wavy(r, w, 0, t), wavy(r + 5*k, w, a*0.25, t), wavy(r + k, w, a*0.5, t), wavy(r - 9*k, w, a*0.75, t), wavy(r - 12*k, w, a, t),
+                                  at: [0, h*0.25, h*0.5, h*0.75, h])
+
+// The narrow end is up. The waves have turned by `twist` there, so the spokes do too.
+let r_top = r_foot - 12
+let spoke_out = r_top - wave - 0.6
+let bolt = 34                                       // cap screws, radius
+let bolts = [for k in 0..2: [bolt*cos(twist + 60 + k*120), bolt*sin(twist + 60 + k*120)]]
+let zs = height + 52                                // grip screws
+let grip_x = 8.5
+
+// The small lamp stands beside the large one; its cap is the same part, so its screws are at the same angles
+let sx = 180
+let small_k = 10/12
+let small_twist = twist*small_height/height         // the waves lean as in the large one
+let small_out = small_foot - 12*small_k - small_wave - 0.6
+let small_bolts = [for p in bolts: [sx + p[1], p[2]]]
+let small_zs = small_height + 52
+
+mounted on ceiling
+printer { nozzle: 0.4, layer: 0.2 }
+
+part shade material PLA print: flipped color "#f7f5ef" {
+  skin   = body(height, r_foot, wave, twist, 1, 0)
+  hollow = cut body(height, r_foot, wave, twist, 1, wall) at {x: 0, y: 0, z: 0}
+  hub    = add cylinder(d: 2*bolt + 10, h: hub_t) at {x: 0, y: 0, z: height - hub_t}
+  spokes = add box(spoke_out - bolt, 10, h: hub_t) at {x: (spoke_out + bolt)/2*cos(twist), y: (spoke_out + bolt)/2*sin(twist), z: height - hub_t} spin twist repeat 3 around z
+  seat   = cut cylinder(d: holder_d, depth: hub_t + 2) at {x: 0, y: 0, z: height - hub_t - 1}
+  screws = cut hole(M3 clearance) on hub.bottom at bolts through
+}
+
+part cap material PLA print: flipped color "#f7f5ef" {
+  bell   = revolve(polygon([0, 0], [39, 0], [39, 8], spline([31, 17], [27.8, 30]), [22.5, 63], [0, 63])) at {x: 0, y: 0, z: height}
+  room   = cut revolve(polygon([0, 0], [25, 0], [25, 32], [22.5, 45], [0, 45])) at {x: 0, y: 0, z: height}
+  slot_  = cut box(26.6, 15.5, h: 15) at {x: 0, y: 6.75, z: height + 44}     // the loose jaw's place
+  way    = cut cylinder(d: cable_d + 0.4, h: 22) at {x: 0, y: 0, z: height + 43}
+  bite   = add box(cable_d + 2, 1.6, h: 1.6) at {x: 0, y: -cable_d/2 - 0.1, z: zs - 0.8}
+  heads  = cut cylinder(d: 6.4, h: 20) at [{x: -grip_x, y: -33, z: zs}, {x: grip_x, y: -33, z: zs}] along +y
+  bolts_ = cut hole(M3 clearance, depth: 16) at [{x: -grip_x, y: -13, z: zs}, {x: grip_x, y: -13, z: zs}] along +y
+  taps   = cut hole(M3 tap, depth: 9.5) on bell.bottom at bolts
+  mouth  = fillet edges(bell.top, way) 1.2
+  soft_  = fillet edges(bell.top, bell.side(3)) 1.5
+}
+
+part jaw material PLA print: -y color "#f7f5ef" {
+  block  = box(26, 10, h: 13) at {x: 0, y: 6, z: zs - 6.5}
+  groove = cut cylinder(d: cable_d, h: 15) at {x: 0, y: 0, z: zs - 7.5}
+  bites  = add box(cable_d + 2, 1.6, h: 1.6) at [{x: 0, y: cable_d/2 + 0.1, z: zs - 4.8}, {x: 0, y: cable_d/2 + 0.1, z: zs + 3.2}]
+  holes  = cut cylinder(d: 3.4, h: 12) at [{x: -grip_x, y: 0, z: zs}, {x: grip_x, y: 0, z: zs}] along +y
+  traps  = cut hex(M3 nut) on block.side(+y) at [{x: -grip_x, z: zs}, {x: grip_x, z: zs}] spin 30
+  foot   = chamfer edges(block.side(-y), [block, groove]) 0.4
+}
+
+// Bought: lampholder with its shade ring, 60 mm LED bulb, round cable
+part holder reference {
+  lower  = cylinder(d: holder_d - 2, h: 30) at {x: 0, y: 0, z: height - 30}
+  collar = add cylinder(d: holder_d + 5, h: 3) at {x: 0, y: 0, z: height}
+  upper  = add cylinder(d: holder_d - 4, h: 35) at {x: 0, y: 0, z: height}
+}
+part ring reference {
+  ring_  = tube(od: holder_d + 13, id: holder_d - 1.8, h: 6) at {x: 0, y: 0, z: height - hub_t - 6}
+}
+part bulb reference {
+  globe  = sphere(d: 60) at {x: 0, y: 0, z: height - 93}
+  neck   = add cone(58, 30, h: 45) at {x: 0, y: 0, z: height - 75}
+}
+part cable reference soft color "#dddddd" {
+  cord = cylinder(d: cable_d, h: 100) at {x: 0, y: 0, z: height + 35}
+}
+
+// ---- The small one ----
+part shade_small material PLA print: flipped color "#f7f5ef" {
+  skin   = body(small_height, small_foot, small_wave, small_twist, small_k, 0) at {x: sx, y: 0, z: 0}
+  hollow = cut body(small_height, small_foot, small_wave, small_twist, small_k, wall) at {x: sx, y: 0, z: 0}
+  hub    = add cylinder(d: 2*bolt + 10, h: hub_t) at {x: sx, y: 0, z: small_height - hub_t}
+  spokes = add box(small_out - bolt, 10, h: hub_t) at {x: sx + (small_out + bolt)/2*cos(small_twist), y: (small_out + bolt)/2*sin(small_twist), z: small_height - hub_t} spin small_twist repeat 3 around {x: sx, y: 0}
+  seat   = cut cylinder(d: holder_d, depth: hub_t + 2) at {x: sx, y: 0, z: small_height - hub_t - 1}
+  screws = cut hole(M3 clearance) on hub.bottom at small_bolts through
+}
+
+part cap_small material PLA print: flipped color "#f7f5ef" {
+  bell   = revolve(polygon([0, 0], [39, 0], [39, 8], spline([31, 17], [27.8, 30]), [22.5, 63], [0, 63])) at {x: sx, y: 0, z: small_height}
+  room   = cut revolve(polygon([0, 0], [25, 0], [25, 32], [22.5, 45], [0, 45])) at {x: sx, y: 0, z: small_height}
+  slot_  = cut box(26.6, 15.5, h: 15) at {x: sx, y: 6.75, z: small_height + 44}     // the loose jaw's place
+  way    = cut cylinder(d: cable_d + 0.4, h: 22) at {x: sx, y: 0, z: small_height + 43}
+  bite   = add box(cable_d + 2, 1.6, h: 1.6) at {x: sx, y: -cable_d/2 - 0.1, z: small_zs - 0.8}
+  heads  = cut cylinder(d: 6.4, h: 20) at [{x: sx - grip_x, y: -33, z: small_zs}, {x: sx + grip_x, y: -33, z: small_zs}] along +y
+  bolts_ = cut hole(M3 clearance, depth: 16) at [{x: sx - grip_x, y: -13, z: small_zs}, {x: sx + grip_x, y: -13, z: small_zs}] along +y
+  taps   = cut hole(M3 tap, depth: 9.5) on bell.bottom at small_bolts
+  mouth  = fillet edges(bell.top, way) 1.2
+  soft_  = fillet edges(bell.top, bell.side(3)) 1.5
+}
+
+part jaw_small material PLA print: -y color "#f7f5ef" {
+  block  = box(26, 10, h: 13) at {x: sx, y: 6, z: small_zs - 6.5}
+  groove = cut cylinder(d: cable_d, h: 15) at {x: sx, y: 0, z: small_zs - 7.5}
+  bites  = add box(cable_d + 2, 1.6, h: 1.6) at [{x: sx, y: cable_d/2 + 0.1, z: small_zs - 4.8}, {x: sx, y: cable_d/2 + 0.1, z: small_zs + 3.2}]
+  holes  = cut cylinder(d: 3.4, h: 12) at [{x: sx - grip_x, y: 0, z: small_zs}, {x: sx + grip_x, y: 0, z: small_zs}] along +y
+  traps  = cut hex(M3 nut) on block.side(+y) at [{x: sx - grip_x, z: small_zs}, {x: sx + grip_x, z: small_zs}] spin 30
+  foot   = chamfer edges(block.side(-y), [block, groove]) 0.4
+}
+
+// Bought: the same lampholder and cable, 45 mm golf-ball LED bulb
+part holder_small reference {
+  lower  = cylinder(d: holder_d - 2, h: 30) at {x: sx, y: 0, z: small_height - 30}
+  collar = add cylinder(d: holder_d + 5, h: 3) at {x: sx, y: 0, z: small_height}
+  upper  = add cylinder(d: holder_d - 4, h: 35) at {x: sx, y: 0, z: small_height}
+}
+part ring_small reference {
+  ring_  = tube(od: holder_d + 13, id: holder_d - 1.8, h: 6) at {x: sx, y: 0, z: small_height - hub_t - 6}
+}
+part bulb_small reference {
+  globe  = sphere(d: 45) at {x: sx, y: 0, z: small_height - 62.5}
+  neck   = add cone(43, 28, h: 26) at {x: sx, y: 0, z: small_height - 56}
+}
+part cable_small reference soft color "#dddddd" {
+  cord = cylinder(d: cable_d, h: 100) at {x: sx, y: 0, z: small_height + 35}
+}
+
+hardware M3x12 pan x3 at shade.screws "shade to cap, from below"
+hardware M3x25 socket x2 at cap.bolts_ nut: jaw.traps "cable grip"
+hardware M3x12 pan x3 at shade_small.screws "small shade to cap, from below"
+hardware M3x25 socket x2 at cap_small.bolts_ nut: jaw_small.traps "small lamp's cable grip"
+
+check single_solid(shade)
+check single_solid(cap)
+check single_solid(jaw)
+check min_wall(shade) >= 1.5
+check min_wall(cap) >= 1.6
+check gap(shade, bulb) >= 10
+check gap(cap, bulb) >= 20
+check fits_bed(shade, bed: size(220, 220, 250))
+
+check single_solid(shade_small)
+check single_solid(cap_small)
+check single_solid(jaw_small)
+check min_wall(shade_small) >= 1.5
+check height(shade_small.skin) >= 119
+check gap(shade_small, bulb_small) >= 10
+check gap(cap_small, bulb_small) >= 20
+
+// 60 N: the pull a cord anchorage is tested with, over ten times the lamp's weight
+// held by the rib alone, as if the cable did not grip anywhere else
+fixed cap.bite
+load 60 N on cap.bell.bottom toward -z
+check safety_factor(cap) >= 2      // cap_small is the same part
+
+heat 9 W in bulb
+heat 5 W in bulb_small
+ambient 30 degC
+check temperature(shade) <= 50 degC
+check temperature(cap) <= 50 degC
+check keeps_shape(shade)
+check keeps_shape(cap)
+check temperature(shade_small) <= 50 degC
+check temperature(cap_small) <= 50 degC
+check keeps_shape(shade_small)
+check keeps_shape(cap_small)
+
+accept W0518 jaw.bites "the ribs bite into the cable on purpose"
+accept W0518 jaw_small.bites "the ribs bite into the cable on purpose"

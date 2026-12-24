@@ -119,15 +119,26 @@ fn seg_of(b: &Body, c: CoedgeId, fr: &Frame) -> Option<Seg> {
 /// A spline segment that is exactly a line or a circular arc (a swept outline's cap carries
 /// its lines and arcs as rational splines) as that line or arc; anything else as it is.
 pub(crate) fn recognised(s: Seg) -> Seg {
-    let Seg::Spline { role, .. } = &s else { return s };
+    let Seg::Spline { role, curve, t0, t1 } = &s else { return s };
     let pts = s.sample(24);
+    // (Within every span too: the samples may all lie on the crests of a waved outline.)
+    let between: Vec<Vec2> = crate::splines::within_spans(*t0, *t1, &{
+        let mut b = curve.breaks(*t0, *t1);
+        if t0 > t1 {
+            b.reverse();
+        }
+        b
+    })
+    .into_iter()
+    .map(|t| { let p = curve.eval(t); v2(p.x, p.y) })
+    .collect();
     let (a, b) = (pts[0], pts[24]);
     let chord = a.distance(b);
     if chord < 1e-9 {
         return s;
     }
     let ab = (b - a) * (1.0 / chord);
-    if pts.iter().all(|p| (*p - a).cross(ab).abs() < 1e-9) {
+    if pts.iter().chain(&between).all(|p| (*p - a).cross(ab).abs() < 1e-9) {
         return Seg::Line { a, b, role: role.clone() };
     }
     // The circle through the ends and the middle.
@@ -140,7 +151,7 @@ pub(crate) fn recognised(s: Seg) -> Seg {
     let (l1, l2) = (d1.dot(d1), d2.dot(d2));
     let c = a + v2(d2.y * l1 - d1.y * l2, d1.x * l2 - d2.x * l1) * (1.0 / den);
     let r = c.distance(a);
-    if pts.iter().any(|p| (p.distance(c) - r).abs() > 1e-9) {
+    if pts.iter().chain(&between).any(|p| (p.distance(c) - r).abs() > 1e-9) {
         return s;
     }
     let ang = |p: Vec2| (p - c).y.datan2((p - c).x);

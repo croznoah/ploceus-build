@@ -1,0 +1,53 @@
+bee_entrance: roll-over entrance reducer: one long face is summer, the next one is winter
+built in 5216 ms, 2 parts, 1 error, 0 warnings; 9 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0515 right.label (each with its fix under `problems` at the end)
+
+part left (PETG, printed): 196.5 x 19.2 x 19.2 mm (x -185.5..11, y -9.6..9.6, z 0..19.2), 40,132.9 mm³, 117 faces, 1 hole or loop through
+  (11 features built; --detail left lists them)
+
+part right (PETG, printed): 185.5 x 19.2 x 19.2 mm (x 0..185.5, y -9.6..9.6, z 0..19.2), 38,727.9 mm³, 37 faces, 1 hole or loop through
+  bar     box 183.5x19.2x19.2 at …                           +67,645.4 mm³  [x 0..183.5, y -9.6..9.6, z 0..19.2]
+  summer  box x130 y21.2 z9 at …                               −19,968 mm³  [x 17..147, y -9.6..9.6, z 0..8]
+  grip    box x24 y16.8 z16.8 at …                            −6,298.6 mm³  [x 153.1..177.1, y -9.6..6.6, z 0..16.2]
+  finger  box x26 y4.5 z4.5 at …                                  +486 mm³  [x 153.1..177.1, y -9.6..-5.1, z 0..4.5]
+  slit    box x2 y16.8 z21.2 at …                               −645.1 mm³  [x 180.1..182.1, y -9.6..7.2, z 0..19.2]
+  nub     cone d10/3 h2 at … along +x                            +72.8 mm³  [x 183.5..185.5, y -9.1..0.9, z 4.6..14.6]
+  socket  polygon 4 points h19.2 at …                         −2,582.8 mm³  [x 0..11.15, y -6.95..6.95, z 0..19.2]
+  label   text "WINTER" size 9 h0.6                         FAILED (see problems)
+  gusset  chamfer 4.6 on 2 edges                                 +95.2 mm³
+  foot    chamfer 0.6 on 9 edges (6 along `bar`, 3 along `socket`)       −77.1 mm³
+
+checks
+  pass  single_solid(left)  [C0101]
+  pass  single_solid(right)  [C0101]
+  pass  min_wall(left) >= 1.2  (min_wall(left) is 1.4 mm, between `bar.side(-x)` and `slit.side(-x)` near (-182.8, -1.1, 17.2))  [C0201]
+  pass  min_wall(right) >= 1.2  (min_wall(right) is 1.4 mm, between `bar.side(+x)` and `slit.side(+x)` near (182.8, 6.7, 9.4))  [C0201]
+  pass  fits_bed(left, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(right, bed: size(220, 220, 250))  [C0102]
+  pass  safety_factor(left, case: pull_left) >= 2  (safety_factor(left, case: pull_left) is 2.14 (against yield 45 MPa along the part, by beam bending: the section through (0, 0, 9.6) (9.93 x 19.2 mm, 190 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 21 MPa at (0, … [more: --detail all]
+  pass  safety_factor(right, case: pull_right) >= 2  (safety_factor(right, case: pull_right) is 4.94 (against yield 44.9 MPa along the part, by beam bending: the section through (17.3, -1.2, 11.2) (19.2 x 19.2 mm, 277 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak … [more: --detail all]
+  pass  flex_strain(left, case: squeeze) <= 0.02  (flex_strain is 0.009, an estimate: time ran out with 65% of the load on, heading for about 0.908% of stretch (if it does not fold before) [2 steps; 26031 quadratic tets]; PETG printed on its +z side (`print: +z`); assumes solid, as the design gives … [more: --detail all]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case pull_left: 1 load, 2 supports; the loads add up to 40 N toward -y
+    force 40 N over left.finger.side(+y) (129.2 mm², 1 face) toward -y on `left`
+    fixed left.tongue on `left` (667.8 mm², 3 faces, facing +x)
+    fixed right.socket on `right` (678.9 mm², 3 faces, facing -x)
+  case pull_right: 1 load, 2 supports; the loads add up to 40 N toward -y
+    force 40 N over right.finger.side(+y) (129.2 mm², 1 face) toward -y on `right`
+    fixed left.tongue on `left` (667.8 mm², 3 faces, facing +x)
+    fixed right.socket on `right` (678.9 mm², 3 faces, facing -x)
+  case squeeze: 1 load, 2 supports; the loads add up to 13.684 N toward +x
+    force 13.684 N (what pushing it 1 mm takes) over left.nub.top (7.1 mm², 1 face) toward +x on `left`
+    fixed left.tongue on `left` (667.8 mm², 3 faces, facing +x)
+    fixed right.socket on `right` (678.9 mm², 3 faces, facing -x)
+
+problems
+error[E0515] right.label: `summer.floor` is where the cut comes out of the part, so there is no face there (`summer.floor` faces +z)
+  --> design.weave:44:51
+   |  label  = cut text("WINTER", size: 9, h: 0.6) on summer.floor at {x: open_x, y: 0}
+   |                                                  ^^^^^^^^^^^^
+   = fix: did you mean `summer.opening` (not tried in time, so build it to check)? (the cut's closed end) (`summer.opening` faces -z)
+summarised: the full digest is 10225 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 9 checks pass; first error[E0515] right.label; fix: did you mean `summer.opening` (not tried in time, so build it to check)? (the cut's closed end) (`summer.opening` faces -z); all of them, with fixes, under `problems` above

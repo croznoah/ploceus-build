@@ -1,0 +1,52 @@
+design lamp_shade "Wavy desk lamp shade for an E27 lampholder with shade ring"
+
+// The shade sits on the lampholder's shoulder; the holder's own shade ring clamps the hub.
+param height = 180 in 140..200
+param r_foot = 70 in 60..85        // mean radius at the foot
+let waves = 9                       // fixed: one spoke meets the inside of every third wave (12 does not build)
+param wave = 5 in 2..6           // wave height, middle to crest
+param twist = 30 in 0..45          // how far the waves turn from foot to rim, degrees
+param wall = 1.6 in 1.2..2.4
+param holder_d = 42 in 28..46      // hole for the lampholder: MEASURE yours
+param hub_t = 4 in 2.4..5
+
+// One wavy outline: mean radius r, turned by a degrees, 6 points per wave, set in by t square to the wave
+let rad(r, i) = r - wave*cos(i*60)
+let slope(i) = wave*waves*sin(i*60)
+let nrm(r, i) = sqrt(pow(rad(r, i), 2) + pow(slope(i), 2))
+let out(r, i, t) = rad(r, i)*(1 - t/nrm(r, i))
+let across(r, i, t) = t*slope(i)/nrm(r, i)
+let wavy(r, a, t) = spline([for i in 0..(waves*6 - 1): [out(r, i, t)*cos(i*60/waves + a) - across(r, i, t)*sin(i*60/waves + a), out(r, i, t)*sin(i*60/waves + a) + across(r, i, t)*cos(i*60/waves + a)]])
+let body(t) = loft(wavy(r_foot, 0, t), wavy(r_foot + 5, twist*0.25, t), wavy(r_foot + 1, twist*0.5, t), wavy(r_foot - 9, twist*0.75, t), wavy(r_foot - 12, twist, t),
+                   at: [0, height*0.25, height*0.5, height*0.75, height])
+
+printer { nozzle: 0.4, layer: 0.2 }
+
+part shade material PLA print: auto color "#f7f5ef" {
+  skin   = body(0)
+  hollow = cut body(wall) at {x: 0, y: 0, z: 0}
+  hub    = add cylinder(d: holder_d + 16, h: hub_t) at {x: 0, y: 0, z: 0}
+  spokes = add box(r_foot - wave - 0.6 - holder_d/2 - 3, 10, h: hub_t) at {x: (r_foot - wave - 0.6 + holder_d/2 + 3)/2, y: 0, z: 0} repeat 3 around z
+  seat   = cut cylinder(d: holder_d, depth: hub_t + 2) at {x: 0, y: 0, z: -1}
+}
+
+// The lampholder and a 60 mm LED bulb, upright
+part holder reference {
+  shell_ = cylinder(d: holder_d - 2, h: 45) at {x: 0, y: 0, z: -30}
+}
+part bulb reference {
+  neck   = cone(30, 58, h: 45) at {x: 0, y: 0, z: 15}
+  globe  = add sphere(d: 60) at {x: 0, y: 0, z: 78}
+}
+
+check single_solid(shade)
+check min_wall(shade) >= 1.5
+check height(shade.skin) >= 179
+check gap(shade, bulb) >= 10
+check gap(shade, holder) >= 0.5
+check fits_bed(shade, bed: size(220, 220, 250))
+
+
+heat 9 W in bulb
+ambient 30 degC
+check temperature(shade) <= 50 degC

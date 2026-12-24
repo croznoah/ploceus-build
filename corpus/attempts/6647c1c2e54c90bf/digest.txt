@@ -1,0 +1,74 @@
+tamper: Espresso tamper: turned stainless base, printed handle
+built in 1782 ms, 2 parts, 1 error, 1 warning; 1 of 6 checks FAILED; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0646 base.body.side(2), W0553 (each with its fix under `problems` at the end)
+
+part base (ss304, machined): 58 x 58 x 30 mm (x -29..29, y -29..29, z 0..30), 39,335 mm³, 12 faces
+  body    revolve polygon 10 points (2 smooth)   +37,968.3 mm³  [x -29..29, y -29..29, z 0..22]
+  spigot  cylinder d16 h8 on body.top             +1,608.5 mm³  [x -8..8, y -8..8, z 22..30]
+  lead    chamfer 0.5 on 1 edge                       −6.2 mm³
+  tap     hole d5 (M6 tap) on spigot.top            −235.6 mm³  [x -2.5..2.5, y -2.5..2.5, z 18..30]
+
+part handle (PETG, printed): 42.013 x 42.013 x 68 mm (x -21.006..21.006, y -21.006..21.006, z 22..90), 54,529.5 mm³, 11 faces, stays on `base` as modelled and under the loads of cases `main`, `lean`, settling 2.07 mm
+  body    revolve polygon 9 points (4 smooth)                +57,447.7 mm³  [x -21.01..21.01, y -21.01..21.01, z 22..90]
+  socket  hole d16.3 on body.bottom                           −1,752.8 mm³  [x -8.15..8.15, y -8.15..8.15, z 22..30.4]
+  roof    cone d16.3/9 h3.65 on socket.floor (facing -z), also opens through socket.bore      −471.5 mm³  [x -8.15..8.15, y -8.15..8.15, z 30.4..34.05]
+  insert  hole d8 (Heat-set insert M6x12.7) on roof.floor (facing -z)      −688.6 mm³  [x -4..4, y -4..4, z 34.05..47.75]
+  crown   fillet 8 on 1 edge                                      −5.3 mm³
+
+checks
+  pass  single_solid(base)  [C0101]
+  pass  single_solid(handle)  [C0101]
+  pass  min_wall(handle) >= 3  (min_wall(handle) is 5.375 mm, between `body.side(3)` and `socket.bore` near (9.2, -5.7, 31.3))  [C0201]
+  FAIL  assembly_safety(handle) >= 2  (assembly_safety is 0.998 at (-13.4, 5.6, 22), where `body.side(2)` meets `body.bottom` (against PETG yield 34.3 MPa; peak 34.4 MPa); fix: spread the load over more screws or a larger washer, thicken it round them, or add a rib [2 parts solved together: `base` on `handle` pressed with 1529 N, 24% of that slipping; 11344 quadratic tets, 5 rounds]; its walls are thin for its size, so its elements are up to 4 times as wide as a wall is thick: what goes through a joint is good to about 2%, the stress in the parts to about 10% [case main])  [C0439]
+  pass  makeable(base)  (`base` can be machined: held 2 ways up, cut from +z, -z)  [C0109]
+  pass  height(handle) <= 80  (height(handle) is 68 mm)  [C0206]
+  look  looks("a barista's tamper: smooth waisted handle flowing into a polished base")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0112] outline: `handle` front fills 89% of its hull, 0.62 wide per tall, 2 notches (left 6% of the hull, 19% deep; right 5% of the hull, 18% deep), 0 holes; right fills 89% of its hull, 0.62 wide per tall, 2 notches (bottom-left 6% of the hull, 18% deep; right 5% of the hull, 18% deep), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes. The outline is what reads at a glance: compare … [more: --detail N0112]
+note[N0112] outline: `base` front fills 89% of its hull, 1.92 wide per tall, 4 notches (left 4% of the hull, 22% deep; right 3% of the hull, 22% deep; top-left 2% of the hull, 12% deep; top-right 2% of the hull, 12% deep), 0 holes; right fills 88% of its hull, 1.92 wide per tall, 2 notches (top-left 6% of the hull, 35% deep; top-right 6% of the hull, 35% deep), 0 holes; top fills 98% of its hull, 1.00 wide per tall, … [more: --detail N0112]
+note[N0201] hardware: 1x M6x12.7 heat set insert at `handle.insert`
+note[N0201] hardware: 1x M6x25 set screw at `base.tap`: 25 mm long, standing 14 mm out of the face, its tip 1 mm short of `base`, 11 mm of thread held
+note[N0202] bill of materials: make base (314.7 g Stainless 304, 39.3 cm³), handle (69.3 g PETG, 54.5 cm³); buy M6x12.7 heat set insert, M6x25 set screw
+note[N0110] gaps between parts: `base` touches `handle` over x -14.6..14.6, y -14.6..14.6, z 22
+note[N0604] print: `handle` lies on its -z side (`print: -z`): 42 x 42 x 68 mm, 459.6 mm² on the bed; needs no support; bridges `insert.floor` 8 mm (within the 15 mm it spans)
+note[N0602] material: `handle` PETG 69.3 g solid, about 69.3 g printed, 22.67 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0760] making: `base`, machined, of Stainless 304: held 2 ways up, cut from +z, -z; a cutter reaches every face, no sharp inside corners, 1 hole a drill makes, walls 0.8 mm or more
+note[N0705] simulations: 1 check simulated after the build (0 pass, 1 fail); each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 300 N toward -z
+    force 300 N over handle.body.top (138.5 mm², 1 face) toward -z on `handle`
+    fixed base.body.bottom on `base` (2,587.7 mm², 1 face, facing -z)
+  case lean: 1 load, 1 support; the loads add up to 60 N toward +x
+    force 60 N over handle.body.top (138.5 mm², 1 face) toward +x on `handle`, along the face: it drags on it and does not push into it
+    fixed base.body.bottom on `base` (2,587.7 mm², 1 face, facing -z)
+
+precision (on the drawing)
+  base.body.bottom: Ra 0.8
+
+problems
+error[E0646] `base.body.side(2)` has no one size across: only something round does
+  --> design.weave:38:1
+   |  tolerance base.body.side(2) limits [-0.1, 0]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for a length write `tolerance distance(base.body.side(2), <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:51:7
+   |  check looks("a barista's tamper: smooth waisted handle flowing into a polished base")
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+end: 1 error, 1 warning; 1 of 6 checks FAILED; first error[E0646] base.body.side(2); fix: for a length write `tolerance distance(base.body.side(2), <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatnes…; all of them, with fixes, under `problems` above
+tamper: Espresso tamper: turned stainless base, printed handle
+built in 161 ms, 2 parts, 1 error, 1 warning; 1 of 6 checks FAILED; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  assembly_safety(handle) >= 2  (assembly_safety is 0.998 at (-13.4, 5.6, 22), where `body.side(2)` meets `body.bottom` (against PETG yield 34.3 MPa; peak 34.4 MPa); fix: spread the load over more screws or a larger washer, thicken it round them, or add a rib [2 parts solved together: `base` on `handle` pressed with 1529 N, 24% of that slipping; 11344 quadratic tets, 5 rounds]; its walls are thin for its size, so its elements are up to 4 times as wide as a wall is thick: what goes through a joint is good to about 2%, the stress in the parts to about 10% [case main])  [C0439]
+error[E0646] `base.body.side(2)` has no one size across: only something round does
+  --> design.weave:38:1
+   |  tolerance base.body.side(2) limits [-0.1, 0]
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: for a length write `tolerance distance(base.body.side(2), <the face across from it>) 0.05`, `width(…)`, `depth(…)` or `height(…)`; for the face itself, `flatness 0.05`
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+Form (advisory) handle: 54.5 cm³ solid, 45.4% of axis-aligned box, volume centroid 59% up, largest planar face 461 mm². Approx. silhouette fill front/right/top 77/77/79%. Outline (the silhouette's shape): front fills 89% of its hull, 0.62 wide per tall, 2 notches (left 5% of the hull, 18% deep; right 5% of the hull, 18% deep), 0 holes; right fills 89% of its hull, 0.62 wide per tall, 2 notches (left 5% of the hull, 18% deep; right 5% of the hull, 18% deep), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+Form (advisory) base: 39.3 cm³ solid, 39.0% of axis-aligned box, volume centroid 29% up, largest planar face 2588 mm². Approx. silhouette fill front/right/top 65/65/78%. Outline (the silhouette's shape): front fills 88% of its hull, 1.93 wide per tall, 2 notches (left 6% of the hull, 35% deep; right 6% of the hull, 35% deep), 0 holes; right fills 87% of its hull, 1.93 wide per tall, 2 notches (top-left 6% of the hull, 35% deep; top-right 6% of the hull, 35% deep), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (2 views, drawn on the CPU in 53 ms)
+wrote b.png (1 view, drawn on the CPU in 67 ms)

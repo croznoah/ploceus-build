@@ -1,0 +1,30 @@
+nothing to render
+built in 3 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0103 yin, E0101 } (each with its fix under `problems` at the end)
+
+problems
+error[E0103] `yin` does not start an item
+  --> design.weave:103:3
+   |  yin   = cut box(rim_r, dish_d, h: 20) at {x: 0 - rim_r / 2, y: 0, z: floor_t}
+   |  ^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+  --> design.weave:104:1
+   |  }
+   |  ^
+   = fix: nothing is open here: remove this `}`, or the earlier one that closed the block too soon
+end: 2 errors, 0 warnings; first error[E0103] yin; fix: features go inside a part { … } block; top-level values use `let` or `param`; all of them, with fixes, under `problems` above
+built in 5 ms, 0 parts, 2 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0103] `yin` does not start an item
+  --> design.weave:103:3
+   |  yin   = cut box(rim_r, dish_d, h: 20) at {x: 0 - rim_r / 2, y: 0, z: floor_t}
+   |  ^^^
+   = fix: features go inside a part { … } block; top-level values use `let` or `param`
+error[E0101] expected an item (design, param, let, part, assembly, check, require, hardware), found `}`
+  --> design.weave:104:1
+   |  }
+   |  ^
+   = fix: nothing is open here: remove this `}`, or the earlier one that closed the block too soon
+nothing to render

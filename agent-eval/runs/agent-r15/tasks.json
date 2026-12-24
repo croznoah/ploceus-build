@@ -1,0 +1,102 @@
+[
+ {
+  "id": "p01-tamper",
+  "kind": "easy",
+  "steps": [
+   "A tamper for my espresso machine, 58 mm basket. I'll turn the base from stainless and print the handle."
+  ]
+ },
+ {
+  "id": "p02-remote",
+  "kind": "easy",
+  "steps": [
+   "Holder for two TV remotes that sticks to the side of the couch table. The remotes are 48 x 22 and 40 x 18 mm, about 200 long."
+  ]
+ },
+ {
+  "id": "p03-window-crank",
+  "kind": "medium",
+  "steps": [
+   "The crank handle on my caravan roof vent snapped. It goes on a 6 mm square shaft that sticks out 14 mm, needs an M4 grub screw to hold it, and I need about 5 N\u00b7m at the shaft without it breaking again. PETG or nylon."
+  ]
+ },
+ {
+  "id": "p04-bee-entrance",
+  "kind": "easy",
+  "steps": [
+   "Entrance reducer for my beehive: slot in the hive is 370 mm wide and 20 mm high. I want to be able to switch between a wide opening for summer and a small one for winter, without tools."
+  ]
+ },
+ {
+  "id": "p05-stirling-stand",
+  "kind": "hard",
+  "steps": [
+   "A desk model of a V-twin engine that I can crank by hand: crankshaft, two con rods, two pistons in open cylinders at 90 degrees, so you see them go up and down. Printed, about 120 mm tall, and it must really turn."
+  ]
+ },
+ {
+  "id": "p06-led-grow",
+  "kind": "medium",
+  "steps": [
+   "Heatsink bracket for a 30 W COB LED, 28 x 28 mm, two M3 holes 23 mm apart diagonal. It hangs above my seedlings in a 30 degree tent, no fan. LED base must stay under 85 \u00b0C. I can mill aluminium and get it anodised."
+  ]
+ },
+ {
+  "id": "p07-koi",
+  "kind": "creative",
+  "steps": [
+   "A koi fish swimming around a tea light, seen from above like a yin yang with its lotus leaf. Shallow dish, about 140 mm across, glass tea light cup 41 mm diameter goes in the middle."
+  ]
+ },
+ {
+  "id": "p08-boat-cleat",
+  "kind": "medium",
+  "steps": [
+   "Fairlead and cam cleat plate for my dinghy, 6 mm rope, pulls up to 800 N sideways. Stainless sheet, laser cut and bent, bolted through the deck with four M6. Give me the flat pattern."
+  ]
+ },
+ {
+  "id": "p09-pillbox-lock",
+  "kind": "hard",
+  "steps": [
+   "A small box for my grandmother's medicine that children cannot open: you have to press on the lid and turn it. About 80 mm round, 50 mm high, printed."
+  ]
+ },
+ {
+  "id": "p10-shelf-params",
+  "kind": "medium",
+  "steps": [
+   "Parametric floating shelf bracket hidden inside a 32 mm thick oak shelf, for 200 to 300 mm deep shelves, two 12 mm steel rods welded to a wall plate. Shelf 800 wide carries 25 kg of books. Set it up for 200, 250 and 300 mm depth."
+  ]
+ },
+ {
+  "id": "p11-microscope-xy",
+  "kind": "hard",
+  "steps": [
+   "Mechanical XY stage for my microscope to move slides 40 x 25 mm: two knobs on one axis if you can, otherwise one on each side. Slides are 76 x 26 x 1 mm, held by a spring finger. Hole for the light 30 mm. It must sit on my 130 x 130 mm stage plate."
+  ]
+ },
+ {
+  "id": "p12-toy-excavator",
+  "kind": "hard",
+  "steps": [
+   "Toy excavator for my 4 year old: boom, stick and bucket that move, turning cab, wheels or tracks that roll. No small parts, nothing pinching fingers, printed without support as far as possible."
+  ]
+ },
+ {
+  "id": "p13-knife-guide",
+  "kind": "medium",
+  "steps": [
+   "An angle guide to sharpen my kitchen knives on a 200 x 70 x 25 mm whetstone, for 15 and 20 degrees."
+  ]
+ },
+ {
+  "id": "p14-lamp-steps",
+  "kind": "multi",
+  "steps": [
+   "A desk lamp shade for an E27 bulb, wavy, about 180 mm high, white PLA.",
+   "Nice. Make it a pendant instead: hang it from its cable, with a cable grip so the cable carries the weight, and say how warm it gets inside with a 9 W LED bulb.",
+   "Can you give me a smaller one, 120 mm, that matches, in the same file?"
+  ]
+ }
+]

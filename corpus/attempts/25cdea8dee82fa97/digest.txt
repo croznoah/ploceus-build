@@ -1,0 +1,76 @@
+vent_crank: Roof vent crank for a 6 mm square shaft, M4 grub screw, 5 N·m
+built in 1500 ms, 3 parts, 1 error, 0 warnings (1 accepted); 9 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0640 height (each with its fix under `problems` at the end)
+
+part shaft (reference): 6 x 6 x 14 mm (x -3..3, y -3..3, z 3..17), 504 mm³, 6 faces
+  bar  box 6x6x14 at …          +504 mm³  [x -3..3, y -3..3, z 3..17]
+
+part crank (pacf): 84 x 28 x 16.5 mm (x -14..70, y -14..14, z 0..16.5), 22,483.9 mm³, 37 faces, keeps 0.6 ml of water standing after a rinse (13.5 mm deep), 2 holes or loops through
+  (12 features built; --detail crank lists them)
+
+part knob (pacf, printed): 22 x 22 x 28 mm (x 49..71, y -11..11, z -28.4..-0.4), 9,495.8 mm³, 8 faces, 1 hole or loop through
+  grip  cylinder d22 h28 at …                              +10,643.7 mm³  [x 49..71, y -11..11, z -28.4..-0.4]
+  ends  fillet 3 on 1 edge                                    −125.4 mm³
+  neck  chamfer 1.5 on 1 edge                                  −74.2 mm³
+  bore  hole d5.4 on grip.bottom at … through                 −641.3 mm³  [x 57.3..62.7, y -2.7..2.7, z -28.4..-0.4]
+  head  hole d9.5 on grip.bottom at …, also opens through bore.bore        −307.1 mm³  [x 55.25..64.75, y -4.75..4.75, z -28.4..-22]
+
+checks
+  pass  single_solid(crank, knob)  [C0101]
+  pass  min_wall(crank) >= 1.6  (min_wall(crank) is 3 mm, between `hub.bottom` and `socket.floor` near (1, -1, 1.5))  [C0201]
+  pass  safety_factor(crank) >= 3  (safety_factor(crank) is 16.1 (against PA-CF yield 75 MPa in the peak's direction; peak 4.65 MPa at (2.4, -3.1, 4), on `socket.side(-y)`, at a face that is held) in case wind [FEA: 20,119 quadratic tets, 915 ms; it is not a clean beam, plate or pressure vessel (it … [more: --detail all]
+  pass  deflection(crank) <= 1 mm  (deflection(crank) is 0.148 mm at (70, 0, 0.8) in case wind [FEA: 20,119 quadratic tets, 915 ms; it is not a clean beam, plate or pressure vessel (it is held in 4 places that are not one flat end or two opposite ends)]; assumes solid, as the design gives no infill … [more: --detail all]
+  pass  heat_safety(crank) >= 2  (heat_safety is 6.53 at (3.1, -2.4, 3), all of it in a 50 °C room and loaded: stressed to 6.61 MPa there, where at 50 °C it still takes 43.2 MPa [grown from 23 °C, held faces fixed; softer and weaker while warm, as its heat-deflection temperatures say; 20567 … [more: --detail all]
+  pass  crank.material.yield / crush >= 2  (crank.material.yield / crush is 2.322)  [C0001]
+  pass  assembles(shaft, crank)  (`shaft` goes into place past `crank` in 1 move: in from +z (13.5 mm along -z). (Out: out toward +z (clear after 13.5 mm); searched 1 poses in 0 ms))  [C0110]
+  pass  gap(knob, crank) >= 0.3  (gap(knob, crank) is 0.4 mm at the closest, near (56.7, 8.9, -0.2), between `knob.grip` and `crank.hub`)  [C0202]
+  pass  printable(crank, knob)  (`crank` on its -z side needs no support, `knob` on its +z side needs no support)  [C0108]
+note[N0300] motion: `crank` hinge about +z through (0, 0, 0), 0..360°: moves freely, hits nothing
+note[N0300] motion: `knob` hinge about +z through (60, 0, 0), 0..360° on `crank`: moves freely, hits nothing
+note[N0200] screws: M4 through `crank.grub` x1 first bite into `crank` 7.6 mm below the hole's face
+note[N0200] screws: M5 through `crank.pin` x1 go into nothing in the design (as screws into a wall should)
+note[N0201] hardware: 1x M4x10 cup point set screw at `crank.grub`
+note[N0201] hardware: M5x35 socket head screw screws into captive nuts in `crank.trap`: the nut's middle is 31.2 mm below the hole's face and the screw passes 1.5 mm beyond it
+note[N0201] hardware: 1x M5x35 socket head screw at `knob.head`: length not checked (`knob.head` is a plain d9.5 hole, much wider than an M5; cut it `hole(M5 … [more: --detail N0201]
+note[N0202] bill of materials: make crank (25.9 g PA-CF, 22.5 cm³), knob (10.9 g PA-CF, 9.5 cm³); buy M4x10 cup point set screw (onto the shaft), M5x35 socket … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `crank`: 2 (2 slanted [x 10.8..60, y -10.8..-10, z 12] [x 10.8..60, y 10..10.8, z 12])
+note[N0110] gaps between parts: `shaft` touches `crank` over x -3..3, y -3..3, z 3; `crank` to `knob` 0.4 mm at the closest, near (60, -9.2, -0.2); 1 other pair more than 10 mm apart
+note[N0602] material: `crank` PA-CF 25.9 g solid, about 25.9 g printed, 9.35 m of filament; `knob` PA-CF 10.9 g solid, about 10.9 g printed, 3.95 m of … [more: --detail N0602]
+note[N0600] structural: `crank` case wind, FEA: 20,119 quadratic tets, 915 ms: deflection 0.148 mm at (70, 0, 0.8) toward (0, 1, 0.002); stress 4.65 MPa at … [more: --detail N0600]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+note[N0702] water: `crank` fills with up to 0.9 ml in 3 basin(s), 0.9 ml stays after draining: basin 1 on `crank.trap.floor`: 0.31 ml, 5.2 mm deep, lowest at … [more: --detail N0702]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material pacf (as the parts say); walls under 0.8 mm are flagged
+note[N0590] accepted W0544 `shaft` ("the shaft belongs to the roof vent; the crank pulls off it once the grub screw is loose"): `shaft` sits in `crank` with … [more: --detail N0590]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case wind: 1 load, 4 supports; the loads add up to 83.333 N toward +y
+    force 83.333 N over crank.pin.bore (117.5 mm², 1 face) toward +y on `crank`
+    fixed crank.socket.side(+x) on `crank` (80 mm², 1 face, facing -x)
+    fixed crank.socket.side(-x) on `crank` (80 mm², 1 face, facing +x)
+    fixed crank.socket.side(+y) on `crank` (80 mm², 1 face, facing -y)
+    fixed crank.socket.side(-y) on `crank` (80 mm², 1 face, facing +y)
+  case knob_push: 0 loads, 4 supports
+    fixed crank.socket.side(+x) on `crank` (80 mm², 1 face, facing -x)
+    fixed crank.socket.side(-x) on `crank` (80 mm², 1 face, facing +x)
+    fixed crank.socket.side(+y) on `crank` (80 mm², 1 face, facing -y)
+    fixed crank.socket.side(-y) on `crank` (80 mm², 1 face, facing +y)
+
+problems
+error[E0640] `height` is how far the middle of a weight is from the face it sits on, and this is no weight
+  --> design.weave:63:85
+   |  loadcase knob_push { load hand on crank.hub.bottom within x 50..70 toward +y height 15 mm }
+   |                                                                                      ^^^^^
+   = fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put
+summarised: the full digest is 10030 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 0 warnings; 9 checks pass; first error[E0640] height; fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 118 ms)
+vent_crank: Roof vent crank for a 6 mm square shaft, M4 grub screw, 5 N·m
+built in 54 ms, 3 parts, 1 error, 0 warnings (1 accepted); 9 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0640] `height` is how far the middle of a weight is from the face it sits on, and this is no weight
+  --> design.weave:63:85
+   |  loadcase knob_push { load hand on crank.hub.bottom within x 50..70 toward +y height 15 mm }
+   |                                                                                      ^^^^^
+   = fix: give it in kg or g: `load 1.2 kg on deck.top height 35 mm`; a force acts where it is put
+wrote sec.png (1 view, drawn on the CPU in 88 ms)

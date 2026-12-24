@@ -72,6 +72,8 @@ impl Dim {
     pub const PER_KELVIN: Dim = d(0, 0, 0, -1, 0);
     /// W/(m·K), stored as N/(s·K): thermal conductivity.
     pub const CONDUCTIVITY: Dim = d(1, 1, -3, -1, 0);
+    /// K/W, stored as K·s/(N·mm): how much hotter one side of a joint gets for each watt through it.
+    pub const HEAT_JOINT: Dim = d(-2, -1, 3, 1, 0);
     /// J/(kg·K), stored as mm²/(s²·K): specific heat.
     pub const SPECIFIC_HEAT: Dim = d(2, 0, -2, -1, 0);
     /// mm³/s: a volume flow (air through a vent, water through a drain).
@@ -188,8 +190,16 @@ const KINDS: &[(Dim, &str, &str)] = &[
     (Dim::PER_KELVIN, "a thermal expansion", "1/K"),
     (Dim::CONDUCTIVITY, "a thermal conductivity", "W/m/K"),
     (Dim::SPECIFIC_HEAT, "a specific heat", "J/kg/K"),
+    (Dim::HEAT_JOINT, "a thermal resistance", "K/W"),
     (Dim::FLOW, "a volume flow", "m3/h, ml/s"),
 ];
+
+impl Dim {
+    /// Whether it is a kind of quantity with a name (a length, a force), not a leftover like mm^-3.
+    pub fn named(self) -> bool {
+        self.is_none() || KINDS.iter().any(|k| k.0 == self)
+    }
+}
 
 impl fmt::Display for Dim {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -359,6 +369,7 @@ fn display_unit(dim: Dim) -> (&'static str, f64) {
         _ if dim == Dim::PER_KELVIN => ("1/K", 1.0),
         _ if dim == Dim::CONDUCTIVITY => ("W/m/K", 1.0),
         _ if dim == Dim::SPECIFIC_HEAT => ("J/kg/K", 1e6),
+        _ if dim == Dim::HEAT_JOINT => ("K/W", 1e-3),
         _ if dim == Dim::FLOW => ("m³/h", 1e9 / 3600.0),
         _ => ("", 1.0),
     }

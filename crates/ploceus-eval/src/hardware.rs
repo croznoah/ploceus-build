@@ -890,7 +890,13 @@ pub(crate) fn check_lines(ev: &mut Ev, file: &File, model: &mut Model) -> Vec<Bo
                             // No screw is that short: the hole more likely runs the other way.
                             format!("the head is at ({}, {}, {}), where the hole starts, and the screw points {}: if that is the wrong side, start the hole at its other end; else make the hole in `{n}` deeper", trim(r1(fr.origin.x)), trim(r1(fr.origin.y)), trim(r1(fr.origin.z)), crate::checks::heading(dir))
                         } else {
-                            format!("use a {} mm screw, or make the hole in `{n}` deeper", (f - seat).floor().max(1.0))
+                            // (No hole to deepen: solid from where the screw comes to it.)
+                            let solid = ev.parts.iter().find(|q| q.name == *n).and_then(|q| q.body.as_ref()).is_some_and(|b| spans(b, start + side_of(&fr, d), dir).first().is_some_and(|s| (s.0 - f).abs() < 0.05));
+                            if solid && *n != pm.name {
+                                format!("`{n}` is solid there: if the screw goes on through it, cut its hole in `{n}` too; if it ends there, use a {} mm screw", (f - seat).floor().max(1.0))
+                            } else {
+                                format!("use a {} mm screw, or make the hole in `{n}` deeper", (f - seat).floor().max(1.0))
+                            }
                         }),
                 );
             }

@@ -1,0 +1,112 @@
+design koi_tealight_dish "Shallow dish: a koi and a lotus leaf circle a glass tea light like yin and yang"
+
+param dish_d = 140 in 136..150          // across the rim
+param dish_h = 14 in 13..18
+param cup_d = 41 in 38..42              // glass tea light cup, outside
+param cup_gap = 0.5 in 0.3..0.8         // room all round the glass
+param cup_h = 24 in 16..40              // glass height, assumed
+param floor_t = 4 in 3.6..5
+param step = 1.4 in 0.8..2              // the leaf's half stands this much higher
+
+let rim_r = dish_d / 2
+let lobe = (rim_r - 10) / 2             // the two small circles of the yin yang
+let leaf_top = floor_t + step + 3.4
+let seat_r = cup_d / 2 + cup_gap
+let pad = 0.8                           // the glass stands this far off the floor
+let koi_z = floor_t + 4.3               // middle of the koi's body
+
+// Koi and leaf follow one spiral, half a turn apart: t = 0 head, t = 1 tail,
+// s = distance outward from its middle line.
+let ang(t) = 68 + 142 * t
+let rad(t) = rim_r - 26.5 + 9 * t * t
+let kx(t, s: 0) = (rad(t) + s) * cos(ang(t))
+let ky(t, s: 0) = (rad(t) + s) * sin(ang(t))
+let lx(t, s: 0) = 0 - (rad(t) + s) * cos(ang(t))
+let ly(t, s: 0) = 0 - (rad(t) + s) * sin(ang(t))
+
+// Koi width and height at t (.2 to .82), through the loft's own sections
+let c1(t) = (t - 0.36) * (t - 0.6) * (t - 0.82) / (0 - 0.03968)
+let c2(t) = (t - 0.2) * (t - 0.6) * (t - 0.82) / 0.017664
+let c3(t) = (t - 0.2) * (t - 0.36) * (t - 0.82) / (0 - 0.02112)
+let c4(t) = (t - 0.2) * (t - 0.36) * (t - 0.6) / 0.062744
+let kw(t) = 23 * c1(t) + 25 * c2(t) + 19 * c3(t) + 11 * c4(t)
+let kh(t) = 15 * c1(t) + 16 * c2(t) + 14 * c3(t) + 11 * c4(t)
+
+// scale i (0 to 8) of row j (0 to 3)
+let sf(j) = [-58, -26, 26, 58][j + 1]
+let st(i, j) = 0.27 + i * 0.062 + (if j == 1 or j == 2 then 0.031 else 0)
+let ss(i, j) = (kw(st(i, j)) / 2 - 2.4) * sin(sf(j))
+
+part glass reference color "#cfe6ea" {
+  cup    = cylinder(d: cup_d, h: cup_h) at {x: 0, y: 0, z: floor_t + pad}
+  hollow = cut cylinder(d: cup_d - 4, depth: cup_h - 3) on cup.top
+}
+
+part dish material PETG print: -z color "#4f8f8b" {
+  bowl = revolve(polygon([0, 0], [rim_r - 9, 0], spline([rim_r - 4, 5.5]), [rim_r, dish_h - 1.2], [rim_r - 1.2, dish_h],
+                 [rim_r - 2.2, dish_h], spline([rim_r - 6, floor_t + 3.4]), [rim_r - 11, floor_t], [0, floor_t]))
+
+  // the S of the yin yang: the leaf's half is a step higher than the koi's
+  yang  = add polygon([for i in 0..24: [(rim_r - 6.5) * cos(i * 7.5 - 90), (rim_r - 6.5) * sin(i * 7.5 - 90)]], h: step + 1) at {x: 0, y: 0, z: floor_t - 1}
+  yin   = cut cylinder(r: lobe, h: 5) at {x: 0, y: lobe, z: floor_t}
+  yang2 = add cylinder(r: lobe, h: step + 1) at {x: 0, y: 0 - lobe, z: floor_t - 1}
+
+  // the lotus leaf, its tail curling after the koi
+  leaf = add polygon([lx(0.1), ly(0.1)], [lx(-0.02, 4), ly(-0.02, 4)],
+           spline([lx(0, 10), ly(0, 10)], [lx(0.05, 14), ly(0.05, 14)], [lx(0.13, 16.8), ly(0.13, 16.8)], [lx(0.22, 15.6), ly(0.22, 15.6)],
+                  [lx(0.31, 16.2), ly(0.31, 16.2)], [lx(0.4, 13.6), ly(0.4, 13.6)], [lx(0.5, 13.4), ly(0.5, 13.4)], [lx(0.6, 10.2), ly(0.6, 10.2)],
+                  [lx(0.7, 9), ly(0.7, 9)], [lx(0.84, 5), ly(0.84, 5)], [lx(0.98, 2.6), ly(0.98, 2.6)]),
+           [lx(1.12, 0.8), ly(1.12, 0.8)], [lx(1.12, -0.8), ly(1.12, -0.8)],
+           spline([lx(0.98, -2.6), ly(0.98, -2.6)], [lx(0.84, -5), ly(0.84, -5)], [lx(0.7, -9), ly(0.7, -9)], [lx(0.6, -10.2), ly(0.6, -10.2)],
+                  [lx(0.5, -13.4), ly(0.5, -13.4)], [lx(0.4, -13.6), ly(0.4, -13.6)], [lx(0.31, -16.2), ly(0.31, -16.2)], [lx(0.22, -15.6), ly(0.22, -15.6)],
+                  [lx(0.13, -16.8), ly(0.13, -16.8)], [lx(0.05, -14), ly(0.05, -14)], [lx(0, -10), ly(0, -10)]),
+           [lx(-0.02, -4), ly(-0.02, -4)], h: leaf_top - floor_t + 1) at {x: 0, y: 0, z: floor_t - 1}
+  soft_leaf = fillet leaf.top.edges 1.2
+  midrib = add stroke([lx(0.13), ly(0.13)], spline([lx(0.3), ly(0.3)], [lx(0.5), ly(0.5)], [lx(0.7), ly(0.7)], [lx(0.88), ly(0.88)]), [lx(1.02), ly(1.02)], w: 1.8, h: 1.6) at {x: 0, y: 0, z: leaf_top - 0.8}
+  for i, v in [[0.15, 0.04, 11.5], [0.17, 0.17, 13], [0.28, 0.35, 12.3], [0.4, 0.49, 10.5], [0.52, 0.62, 7.6], [0.65, 0.75, 5.2]], k in [1, 2] {
+    vein[i][k] = add stroke([lx(v[1]), ly(v[1])], spline([lx((v[1] + v[2]) / 2 - 0.015, (3 - 2 * k) * v[3] * 0.55), ly((v[1] + v[2]) / 2 - 0.015, (3 - 2 * k) * v[3] * 0.55)]),
+                   [lx(v[2], (3 - 2 * k) * v[3]), ly(v[2], (3 - 2 * k) * v[3])], w: 1.3, h: 1.4) at {x: 0, y: 0, z: leaf_top - 0.8}
+  }
+  dew = add ellipsoid(7, 7, h: 6) at {x: lx(0.14), y: ly(0.14), z: leaf_top}
+
+  // koi: fins first, then the body over their roots
+  fin_h = add polygon([kx(0.2, 6), ky(0.2, 6)], spline([kx(0.27, 14), ky(0.27, 14)], [kx(0.36, 16), ky(0.36, 16)], [kx(0.42, 15), ky(0.42, 15)]), [kx(0.36, 7), ky(0.36, 7)], h: 5) at {x: 0, y: 0, z: floor_t - 1}
+  fin_i = add polygon([kx(0.2, -6), ky(0.2, -6)], spline([kx(0.27, -14), ky(0.27, -14)], [kx(0.37, -17.5), ky(0.37, -17.5)], [kx(0.45, -17), ky(0.45, -17)]), [kx(0.38, -7), ky(0.38, -7)], h: 5) at {x: 0, y: 0, z: floor_t - 1}
+  fin_p = add polygon([kx(0.6, 5), ky(0.6, 5)], spline([kx(0.67, 11), ky(0.67, 11)], [kx(0.73, 11.5), ky(0.73, 11.5)]), [kx(0.72, 4), ky(0.72, 4)], h: 4) at {x: 0, y: 0, z: floor_t - 1}
+  fin_q = add polygon([kx(0.6, -5), ky(0.6, -5)], spline([kx(0.67, -12), ky(0.67, -12)], [kx(0.74, -13), ky(0.74, -13)]), [kx(0.72, -4), ky(0.72, -4)], h: 4) at {x: 0, y: 0, z: floor_t - 1}
+  tail = add polygon([kx(0.93, 2.5), ky(0.93, 2.5)], spline([kx(1.03, 5), ky(1.03, 5)], [kx(1.12, 6), ky(1.12, 6)]), [kx(1.25, 2), ky(1.25, 2)],
+                     spline([kx(1.17, 0), ky(1.17, 0)]), [kx(1.1, -2), ky(1.1, -2)], spline([kx(1.15, -7), ky(1.15, -7)]), [kx(1.2, -14), ky(1.2, -14)],
+                     spline([kx(1.1, -11), ky(1.1, -11)], [kx(1.02, -6), ky(1.02, -6)]), [kx(0.93, -2.5), ky(0.93, -2.5)], h: 6) at {x: 0, y: 0, z: floor_t - 1}
+  for i, r in [[0.24, 0.35, 5, 14.6], [0.28, 0.375, 5, 14.2], [0.24, 0.35, -5, -15.6], [0.28, 0.385, -5, -15.8]]:
+    ray[i] = cut stroke([kx(r[1], r[3]), ky(r[1], r[3])], [kx(r[2], r[4]), ky(r[2], r[4])], w: 0.9, h: 3) at {x: 0, y: 0, z: floor_t + 3.3}
+  for i, r in [[1.2, 3, 1.5], [1.13, 3.4, 1], [1.14, -9.6, -1.6], [1.13, -5.6, -0.6]]:
+    tail_ray[i] = cut stroke([kx(0.99, r[3]), ky(0.99, r[3])], spline([kx(1.06, (r[2] + r[3]) / 2), ky(1.06, (r[2] + r[3]) / 2)]), [kx(r[1], r[2]), ky(r[1], r[2])], w: 0.9, h: 3) at {x: 0, y: 0, z: floor_t + 4.2}
+
+  koi = add loft(ellipse(9, 7), ellipse(17, 12), ellipse(23, 15), ellipse(25, 16), ellipse(19, 14), ellipse(11, 11), ellipse(6, 8),
+                 along: path([for i in 0..12: [kx(i / 12), ky(i / 12), 0]], smooth: true),
+                 at: [0, 0.07, 0.2, 0.36, 0.6, 0.82, 1]) at {x: 0, y: 0, z: koi_z}
+  snout = add ellipsoid(9.4, 9.4, h: 7.4) at {x: kx(0), y: ky(0), z: koi_z}
+  cheeks = add ellipsoid(12, 12, h: 11) at [for s in [-6.6, 6.6]: {x: kx(0.12, s), y: ky(0.12, s), z: koi_z + 0.4}]
+  eyes  = add sphere(d: 3.6) at [for s in [-6.6, 6.6]: {x: kx(0.06, s), y: ky(0.06, s), z: koi_z + 4}]
+  spot  = add ellipsoid(7.5, 7.5, h: 5) at {x: kx(0.13), y: ky(0.13), z: koi_z + 5.4}
+  dorsal = add loft(ellipse(1.6, 4), ellipse(2.4, 10), ellipse(2.4, 9), ellipse(1.6, 4),
+                 along: path([for i in 0..8: [kx(0.3 + i * 0.05), ky(0.3 + i * 0.05), 0]], smooth: true), at: [0, 0.3, 0.6, 1]) at {x: 0, y: 0, z: koi_z + 6}
+  // scales: low round bumps in staggered rows down both flanks
+  scales = add sphere(d: 6) at [for i in 0..8, j in 0..3: {x: kx(st(i, j), ss(i, j)), y: ky(st(i, j), ss(i, j)), z: koi_z + (kh(st(i, j)) / 2 - 2.4) * cos(sf(j))}]
+
+  // seat for the glass: a ring and three pads that keep the hot base off the floor
+  ring  = add cylinder(r: seat_r + 2.6, h: 6.5) at {x: 0, y: 0, z: floor_t - 0.5}
+  soft_ring = fillet ring.top.edges 1
+  seat  = cut cylinder(r: seat_r, h: 20) at {x: 0, y: 0, z: floor_t}
+  pads  = add cylinder(d: 6, h: pad + 1) at [for i in 0..2: {x: 14 * cos(i * 120), y: 14 * sin(i * 120), z: floor_t - 1}]
+}
+  yin   = cut box(rim_r, dish_d, h: 20) at {x: 0 - rim_r / 2, y: 0, z: floor_t}
+}
+
+heat 4 W in glass.cup                   // share of a tea light's heat that goes into the glass
+ambient 25 degC
+check temperature(dish) <= 65 degC
+check keeps_shape(dish)
+check single_solid(dish)
+check gap(glass, dish) >= 0
+check width(dish) <= 150 mm

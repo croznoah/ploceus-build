@@ -665,7 +665,7 @@ pub(crate) fn finish(ev: &mut Ev, file: &File, model: &mut Model, meshes: &[Opti
                             if drops.len() == holes.len() {
                                 let mut names = drops.clone();
                                 names.dedup();
-                                format!("give {} a 45 degree point on top: add `print: teardrop` to {} (no support under its roof), or turn the part so the hole stands upright", if names.len() == 1 { "the hole" } else { "the holes" }, names.iter().map(|n| format!("`{n} = cut hole(…)`")).collect::<Vec<_>>().join(", "))
+                                format!("give {} a 45 degree point on top: add `print: teardrop` inside the brackets of {} (no support under its roof), or turn the part so the hole stands upright", if names.len() == 1 { "the hole" } else { "the holes" }, names.iter().map(|n| format!("`{n} = cut hole(…, print: teardrop)`")).collect::<Vec<_>>().join(", "))
                             } else {
                                 format!("turn the part so the hole stands upright, or make it {} mm or less", trim(s.max_hole))
                             }

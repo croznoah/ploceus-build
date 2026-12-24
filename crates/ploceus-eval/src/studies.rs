@@ -134,7 +134,7 @@ impl<'a> Shop<'a> {
         if let Some(n) = named
             && !self.loads.iter().any(|c| c.name == n)
         {
-            return Err(format!("no load case `{n}`; the cases are {}", self.loads.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")));
+            return Err(crate::loads::no_case(n, self.loads));
         }
         let of = |c: &&LoadCase| named.is_none_or(|n| c.name == n);
         let held: Vec<&LoadCase> = self.loads.iter().filter(of).filter(|c| c.supports.iter().any(|s| s.part == part)).collect();

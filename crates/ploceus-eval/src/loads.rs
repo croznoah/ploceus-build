@@ -730,7 +730,16 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
                 Some(Resolved::Supports(s)) => case.supports.extend(s),
                 // A case's own `gravity` replaces the shared one.
                 Some(Resolved::Gravity(g)) => case.gravity = Some(g),
-                None => {}
+                // (Solved without it, a check would hold for loads the design does not have.)
+                None => {
+                    let what: Vec<String> = std::iter::once(l.kind.name.clone()).chain(l.value.as_ref().map(crate::expr::render)).chain(l.clauses.iter().filter(|c| matches!(c.kw.name.as_str(), "on" | "at")).filter_map(|c| c.value.as_ref()).map(crate::expr::render)).collect();
+                    case.refused.get_or_insert_with(|| format!("the line `{}` of case {name} could not be read, so nothing is solved without it: see `problems`", what.join(" ")));
+                }
+            }
+        }
+        for s in &case.supports {
+            if let Some(d) = one_with_more(ev, s, &case.loads).filter(|d| !diags.iter().any(|x: &Diag| x.code == d.code && x.span == d.span)) {
+                diags.push(d);
             }
         }
         // Nothing holds the parts: a solver has nothing to push against.
@@ -785,6 +794,74 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
         out.push(case);
     }
     (out, diags)
+}
+
+/// The load cases a check may name, for a message about one that is not there.
+pub(crate) fn no_case(want: &str, cases: &[LoadCase]) -> String {
+    if cases.is_empty() {
+        return format!("no load case `{want}`: this file has no loads (those of a file it includes stay in that file: write them here)");
+    }
+    format!("no load case `{want}`; the cases are {}", cases.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", "))
+}
+
+/// A held face that is one with a neighbour level with it, where that holds much more than was
+/// named, or a part of the design that is loaded.
+fn one_with_more(ev: &Ev, s: &Support, loads: &[Load]) -> Option<Diag> {
+    if !s.faces.within.is_empty() {
+        return None;
+    }
+    let pm = ev.parts.iter().find(|p| p.name == s.part)?;
+    let body = pm.body.as_ref()?;
+    let mut others: Vec<&str> = Vec::new();
+    let mut own: Vec<&str> = Vec::new();
+    let mut faces = s.faces.face_of.clone();
+    faces.sort_unstable();
+    faces.dedup();
+    for &k in &faces {
+        let f = &body.faces[k];
+        own.push(&f.tag.feature);
+        others.extend(f.merged.iter().map(|t| t.feature.as_str()));
+    }
+    others.retain(|o| !own.contains(o));
+    others.sort_unstable();
+    others.dedup();
+    if others.is_empty() {
+        return None;
+    }
+    let boxes: Vec<(Vec3, Vec3)> = pm.features.iter().filter(|f| own.contains(&f.name.as_str())).flat_map(|f| crate::copy_boxes(pm, f)).map(|b| b.1).collect();
+    if boxes.is_empty() {
+        return None;
+    }
+    let inside = |p: Vec3| boxes.iter().any(|(lo, hi)| (0..3).all(|k| along(p, k) >= along(*lo, k) - 0.01 && along(p, k) <= along(*hi, k) + 0.01));
+    let (mut mine, mut all) = (0.0, 0.0);
+    for (t, a) in s.faces.triangles.iter().zip(&s.faces.areas) {
+        // (By pieces: a flat face has triangles that reach right across it.)
+        const N: usize = 6;
+        let mut hit = 0;
+        for i in 0..N {
+            for j in 0..N - i {
+                let (u, v) = ((i as f64 + 1.0 / 3.0) / N as f64, (j as f64 + 1.0 / 3.0) / N as f64);
+                hit += inside(t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v) as usize;
+            }
+        }
+        mine += a * hit as f64 / (N * (N + 1) / 2) as f64;
+        all += a;
+    }
+    let more = 1.0 - mine / f64::max(all, 1e-12);
+    let names: Vec<&str> = loads.iter().filter(|l| l.part == s.part).filter_map(|l| l.faces.as_ref()).flat_map(|f| &f.names).filter_map(|n| n.split('.').next()).collect();
+    let on = |f: &[&str]| names.iter().any(|n| f.contains(n));
+    // (Loaded on what it names, it is most likely held there all over, as a plate taped to a wall is.)
+    if !on(&others) && on(&own) || more < if on(&others) { 0.1 } else { 0.5 } {
+        return None;
+    }
+    let (lo, hi) = boxes.iter().fold(boxes[0], |b, x| (b.0.min(x.0), b.1.max(x.1)));
+    let n = s.faces.normal;
+    let ways: Vec<String> = [("x", 0), ("y", 1), ("z", 2)].iter().filter(|w| along(n, w.1).abs() < 0.9).map(|(w, k)| format!("{w} {}..{}", trim((along(lo, *k) * 100.0).round() / 100.0), trim((along(hi, *k) * 100.0).round() / 100.0))).collect();
+    let with: Vec<String> = others.iter().map(|o| format!("`{o}`")).collect();
+    Some(
+        Diag::warning("W0641", format!("`{}` holds more than it names: that face is level with {} and one with it, so {}% of what is held is not `{}`, and nothing there can bend", s.what, with.join(", "), (100.0 * more).round(), own[0]), s.span)
+            .fix(format!("hold only its own stretch, `{} {} within {}`, or a face that is not level with the rest", if s.pushes { "rests" } else { "fixed" }, s.what, ways.join(", "))),
+    )
 }
 
 /// Whether the design has load lines outside any `loadcase` other than `fixed` and `gravity`
@@ -877,6 +954,8 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
             };
             let mut out = Vec::new();
             let mut errs = Vec::new();
+            // (Faces of something that failed: said there, and this line holds less than it says.)
+            let mut lost = false;
             for e in items {
                 match r.spot(e) {
                     Ok(Spot::Faces(i, faces)) => match part_of(i, faces, &crate::expr::render(e), r) {
@@ -884,10 +963,13 @@ fn resolve_line(r: &mut Resolver, l: &LoadLine) -> Result<Resolved, Vec<Diag>> {
                         Err(d) => errs.extend(d),
                     },
                     Ok(Spot::Point(..)) => errs.push(Diag::error("E0641", format!("`{kind}` holds faces, not a point"), e.span).fix("name the faces it is held by: `fixed wall.back`")),
-                    Err(d) => errs.extend(d),
+                    Err(d) => {
+                        lost = true;
+                        errs.extend(d);
+                    }
                 }
             }
-            if errs.is_empty() { Ok(Resolved::Supports(out)) } else { Err(errs) }
+            if errs.is_empty() && !lost { Ok(Resolved::Supports(out)) } else { Err(errs) }
         }
         "gravity" => {
             let mut g = 1.0;

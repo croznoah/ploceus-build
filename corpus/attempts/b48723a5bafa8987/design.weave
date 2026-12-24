@@ -1,0 +1,59 @@
+design bee_entrance "roll-over entrance reducer: one long face is summer, the next one is winter"
+
+param slot_w = 370 in 250..420      // slot in the hive, width
+param slot_h = 20 in 16..25         // slot in the hive, height
+param play = 0.8 in 0.4..1.5        // bar is this much lower than the slot
+param bee_h = 8 in 7..9             // opening height: drones pass, mice do not
+param summer_w = 130 in 60..136     // one of the two summer openings
+param winter_w = 40 in 10..80       // winter opening
+param bump = 2 in 1..3              // spring bump at each end
+
+let s = slot_h - play               // square bar, so it fits either way up
+let half = slot_w / 2 - 1.5         // stiff length of one half
+let leaf = 1.4                      // spring leaf thickness
+let rod = 4.5                       // finger bar
+let grip_w = 24
+let grip_x = half - leaf - 2 - 3 - grip_w / 2
+let post = 17                       // solid middle, beside the joint
+let open_x = post + summer_w / 2
+let key(g) = polygon([-1, -3 - g], [9 + g, -5.5 - g], [9 + g, 5.5 + g], [-1, 3 + g], h: s)
+
+// Summer position: front is -y, wide openings at the bottom, winter notch at the back.
+part left material PETG print: flipped {
+  bar    = box(half, s, h: s) at {x: -half / 2, y: 0, z: 0}
+  summer = cut box(x: summer_w, y: s + 2, z: bee_h + 1) at {x: -open_x, y: 0, z: -1}
+  winter = cut box(x: winter_w, y: bee_h + 1, z: s + 2) at {x: -open_x, y: s / 2 - bee_h / 2 + 0.5, z: -1}
+  grip   = cut box(x: grip_w, y: s - 2.4, z: s - 2.4) at {x: -grip_x, y: -1.2 - 0.6, z: -0.6}
+  finger = add box(x: grip_w + 2, y: rod, z: rod) at {x: -grip_x, y: -s / 2 + rod / 2, z: 0}
+  slit   = cut box(x: 2, y: s - 2.4, z: s + 2) at {x: -half + leaf + 1, y: -1.2, z: -1}
+  nub    = add cone(10, 3, h: bump) at {x: -half, y: -s / 2 + 5.5, z: s / 2} along -x
+  tongue = add key(0) at {x: 0, y: 0, z: 0}
+  label  = cut text("SUMMER", size: 7, h: 0.6) on bar.side(-y) at {x: -open_x, z: (s + bee_h) / 2}
+}
+
+part right material PETG print: flipped {
+  bar    = box(half, s, h: s) at {x: half / 2, y: 0, z: 0}
+  summer = cut box(x: summer_w, y: s + 2, z: bee_h + 1) at {x: open_x, y: 0, z: -1}
+  grip   = cut box(x: grip_w, y: s - 2.4, z: s - 2.4) at {x: grip_x, y: -1.2 - 0.6, z: -0.6}
+  finger = add box(x: grip_w + 2, y: rod, z: rod) at {x: grip_x, y: -s / 2 + rod / 2, z: 0}
+  slit   = cut box(x: 2, y: s - 2.4, z: s + 2) at {x: half - leaf - 1, y: -1.2, z: -1}
+  nub    = add cone(10, 3, h: bump) at {x: half, y: -s / 2 + 5.5, z: s / 2} along +x
+  socket = cut key(0.12) at {x: 0, y: 0, z: 0}
+  label  = cut text("WINTER", size: 9, h: 0.6) on summer.top at {x: open_x, y: 0}
+}
+
+assembly {
+  left  hinge -x at {y: 0, z: s / 2} range [0, 90] "roll to winter"
+  right with left
+}
+
+check single_solid(left)
+check single_solid(right)
+check min_wall(left) >= 1.2
+check min_wall(right) >= 1.2
+check fits_bed(left, bed: size(220, 220, 250))
+check fits_bed(right, bed: size(220, 220, 250))
+
+fixed left.tongue
+loadcase pull { load 40 N on left.finger.side(+y) }
+check safety_factor(left, case: pull) >= 2

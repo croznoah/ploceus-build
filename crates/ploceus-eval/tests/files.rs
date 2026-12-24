@@ -322,3 +322,21 @@ fn included_parts_are_simulated_where_they_stand() {
         assert!((x - y).abs() < 0.02 * x, "{x} and {y}\n{}\n{}", a.1, b.1);
     }
 }
+
+/// `include` brings the parts only: a param, `let` or function of that file used here says so.
+#[test]
+fn a_name_of_an_included_file_says_which_line_brings_it() {
+    let d = Dir::new(
+        "named",
+        &[
+            ("d.weave", "param w = 40\nlet r = w / 4\nlet twice(x) = 2 * x\npart block material PLA {\n  body = box(w, w, h: 20)\n}\n"),
+            ("a.weave", "include \"d.weave\"\npart cap material PLA {\n  body = cylinder(r: r, h: 6) on block.body.top\n}\npart cap2 material PLA {\n  body = cylinder(r: 4, h: twice(3)) at {x: 50}\n}\n"),
+            ("b.weave", "use \"d.weave\"\ninclude \"d.weave\"\npart cap material PLA {\n  body = cylinder(r: r, h: twice(3)) on block.body.top\n}\n"),
+        ],
+    );
+    let (m, r) = d.build("a.weave");
+    let fixes: Vec<_> = m.diags.iter().filter_map(|d| d.fix.as_deref()).filter(|f| f.contains("add `use \"d.weave\"`")).collect();
+    assert_eq!(fixes.len(), 2, "{r}");
+    let (m, r) = d.build("b.weave");
+    assert_eq!(m.errors(), 0, "{r}");
+}

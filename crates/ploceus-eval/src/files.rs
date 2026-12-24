@@ -152,6 +152,36 @@ impl Plan {
         p
     }
 
+    /// For a name (or function) unknown in a file and defined in one it includes: that `include`
+    /// brings parts, and which line brings the rest.
+    pub fn name_the_file(&self, diags: &mut [Diag]) {
+        let base = |s: Span| self.sources.file_of(s).map(|f| f.base);
+        for d in diags.iter_mut().filter(|d| matches!(d.code, "E0206" | "E0316" | "E0323")) {
+            // (`r: r` with no such name is read as a word: "expected a length, got the words `r`".)
+            let named = if d.code == "E0323" { d.message.rsplit_once("got the words `").map(|x| x.1.trim_end_matches('`')) } else { d.message.split('`').nth(1) };
+            let Some(n) = named.map(str::to_string) else { continue };
+            // (A function is written out where it is used, so the parsed file has none.)
+            let makes = |u: &Unit| u.file.and_then(|k| self.sources.files.get(k)).is_some_and(|f| f.text.lines().any(|l| l.trim_start().strip_prefix("let ").is_some_and(|l| l.trim_start().starts_with(&format!("{n}(")))));
+            let has = |f: &File| f.items.iter().any(|i| match i {
+                Item::Param(p) => p.name.name == n,
+                Item::Let { name, .. } => name.name == n,
+                _ => false,
+            });
+            let from = self.units.iter().find_map(|u| {
+                u.ast.items.iter().find_map(|i| match i {
+                    Item::Include { path, span, .. } if base(*span) == base(d.span) => match u.children.get(&span.start) {
+                        Some(&(Child::Unit(c) | Child::Same(c))) if has(&self.units[c].ast) || makes(&self.units[c]) => Some(path.clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+            });
+            if let Some(path) = from {
+                d.fix = Some(format!("`{n}` is defined in `{path}`, and `include` brings only its parts: add `use \"{path}\"` for its params, lets and functions"));
+            }
+        }
+    }
+
     /// The folders of the files it includes, other than its own folder, each once.
     pub fn dirs(&self) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
@@ -624,6 +654,7 @@ fn rename_file(f: &mut File, map: &HashMap<String, String>) {
                     rename_expr(a, map);
                     rename_expr(b, map);
                 }
+                p.choices.iter_mut().for_each(|c| rename_expr(c, map));
             }
             Item::Let { value, .. } => rename_expr(value, map),
             Item::Check { expr, .. } | Item::Require { expr, .. } => rename_expr(expr, map),
@@ -840,6 +871,7 @@ impl Ev {
                     .fix(format!("use a value in {}..{}, or widen the range if this is intended", t(a), t(b))),
             );
         }
+        self.one_of(p, &v, at);
         let r = ParamReport { name: p.name.name.clone(), value: v.show(), source: p.source.clone() };
         self.vars.insert(p.name.name.clone(), v);
         Some(r)
@@ -860,7 +892,7 @@ impl Ev {
             span: at,
         };
         let probe = Feature { name: Ident { name: "placed".into(), span: at }, op: FeatureOp::Shape { mode: Mode::Base, shape, clauses: clauses.to_vec() }, span: at };
-        let mut pm = PartModel { name: "include".into(), reference: true, fixed: false, material: None, made: None, grain: None, of: None, color: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), moved: Vec::new() };
+        let mut pm = PartModel { name: "include".into(), reference: true, fixed: false, material: None, made: None, grain: None, of: None, color: None, weighs: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), moved: Vec::new() };
         let mark = self.diags.len();
         self.run_feature(&mut pm, "include", &probe);
         let diags = self.diags.split_off(mark);

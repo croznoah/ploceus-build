@@ -1,0 +1,58 @@
+design name "Hanging heatsink bracket for a 30 W COB LED"
+mounted on ceiling
+
+// The LED
+param led_w = 28 in 15..40            // square COB, side
+param led_t = 1.6 in 0.8..4           // COB board thickness
+param hole_apart = 23 in 15..40       // straight line between the two M3 holes, corner to corner
+param led_heat = 30 in 5..40          // W, all of the input taken as heat
+// The heatsink
+param fins = 13 in 7..19
+param fin_t = 3 in 2..5
+param gap_w = 8 in 6..14              // an 8 mm end mill, one pass per slot
+param fin_h = 32 in 15..45
+param base_t = 8 in 7..14
+param length = 140 in 80..200
+param ear_t = 5 in 4..8               // the two outer fins, which carry the wires
+
+let pitch = fin_t + gap_w
+let width = (fins - 2) * fin_t + (fins - 1) * gap_w + 2 * ear_t
+let tall = base_t + fin_h
+let h1 = hole_apart / 2 * cos(45)
+let hang_y = length / 2 - 12
+let hang_z = tall - 8
+
+material anodised_al from al6061 { finish: anodised }
+
+part sink material anodised_al made: machined {
+  body  = box(width, length, h: tall)
+  slots = cut box(gap_w, length + 2, h: fin_h + 1) at [for i in 0..fins-2: {x: (i - (fins - 2) / 2) * pitch, y: 0, z: base_t}]
+  led_holes = cut hole(M3 tap, depth: 6) on body.bottom at [[h1, h1], [-h1, -h1]]
+  hang_r = cut hole(d: 5) on body.side(+x) at [{y: hang_y, z: hang_z}, {y: -hang_y, z: hang_z}] through ear_t + 1
+  hang_l = cut hole(d: 5) on body.side(-x) at [{y: hang_y, z: hang_z}, {y: -hang_y, z: hang_z}] through ear_t + 1
+  wire  = cut hole(d: 6) on body.bottom at {x: pitch / 2, y: length / 2 - 14} through
+  soft_wire = chamfer edges(body.bottom, wire) 0.8
+  soft  = chamfer edges(body.bottom, body) 1
+}
+
+part led reference material aluminium {
+  board = box(led_w, led_w, h: led_t) at {x: 0, y: 0, z: -led_t}
+  les   = add cylinder(d: 17, h: 0.6) on board.bottom
+  holes = cut hole(M3 clearance) on board.bottom at [[h1, h1], [-h1, -h1]] through
+}
+
+hardware M3x6 socket head screw x2 at led.holes "LED screws"
+
+// Heat
+ambient 30 degC
+heat {led_heat} W on led.les
+contact paste between led, sink
+check temperature(led) <= 85 degC
+
+// Hanging: a 5 kg tug on top of its own weight
+gravity
+fixed sink.hang_r, sink.hang_l
+load 50 N on sink.body.bottom toward -z
+check safety_factor(sink) >= 3
+check single_solid(sink)
+check min_wall(sink) >= 2

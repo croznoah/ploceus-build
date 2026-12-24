@@ -1,0 +1,23 @@
+~/Documents/ploceus-agent-tests/rounds/agent-r15/kit/skills/ploceus-errors/SKILL.md:59:| W0750–W0754 | lying the way it prints (with a `printer` block or `print:` on any part; N0610 names parts judged as modelled): an island in mid-air, faces past 50 degrees or ledges more than four lines wide that need support (45 is a safe slope to draw), a bridge longer than the material spans, a l
+~/Documents/ploceus-agent-tests/rounds/agent-r15/kit/skills/ploceus-errors/SKILL.md:61:| W0757, W0758 | `print: auto` picked another side than the part is modelled on: a fit hole sized lying one way prints the other way, or a teardrop hole pointed +z no longer has its point on top | write the side it picked (`part bar print: -y {`) so the holes are made for it |
+~/Documents/ploceus-agent-tests/rounds/agent-r15/kit/skills/ploceus-shapes/SKILL.md:62:`hole(d: 5, print: teardrop)` gives the hole a 45-degree point on the side that is up as the part prints (`diamond`: a square on its corner), so its roof needs no support; `print: auto` does that only where the hole lies within 45 degrees of level, and keeps upright holes round. Up is +z, or away fr
+built in 1 ms, 0 parts, 4 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0106 print (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `print` is not a clause
+  --> design.weave:53:129
+   |  axles  = cut hole(d: 14 + 2 * fit, depth: 70) at [{x: -wheel_x, y: -35, z: axle_z}, {x: wheel_x, y: -35, z: axle_z}] along +y print: teardrop
+   |                                                                                                                                ^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `print` is not a clause
+  --> design.weave:106:98
+   |  bore    = cut hole(d: pin_d + 2 * fit, depth: 2 * out) at {x: ax, y: yc - out, z: az} along +y print: teardrop
+   |                                                                                                 ^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between
+error[E0106] `print` is not a clause
+  --> design.weave:142:97
+   |  bore_c = cut hole(d: pin_d + 2 * fit, depth: arm) at {x: bx, y: yc - arm / 2, z: cz} along +y print: teardrop
+   |                                                                                                ^^^^^
+   = fix: clauses are: on, in, at, through, up_to, tilt, spin, toward, along, repeat, mirror, draft, align, to, nut, hinge, slide, range, with, follows, ratio, continuity, wrap, between

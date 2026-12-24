@@ -36,13 +36,14 @@ fn err(msg: impl Into<String>, span: ploceus_lang::Span, fix: impl Into<String>)
     Diag::error("E0670", msg, span).fix(fix)
 }
 
-/// Read one `heat`, `ambient` or `fan` line into the case's climate.
+/// Read one `heat`, `ambient`, `contact` or `fan` line into the case's climate.
 pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Diag> {
     let kind = l.kind.name.as_str();
     let clause = |k: &str| l.clauses.iter().find(|x| x.kw.name == k).and_then(|x| x.value.as_ref());
     let allowed: &[&str] = match kind {
         "ambient" => &[],
         "heat" => &["in", "on", "at"],
+        "contact" => &["between"],
         _ => &["on", "toward"],
     };
     if let Some(x) = l.clauses.iter().find(|x| !allowed.contains(&x.kw.name.as_str())) {
@@ -76,6 +77,29 @@ pub(crate) fn read_line(cx: &Cx, l: &LoadLine, c: &mut Climate) -> Result<(), Di
             }
             let t = cx.num(value, Dim::TEMPERATURE, "ambient").map_err(|m| err(m, value.span, "e.g. `ambient 35 degC`, or a preset: `ambient car`"))?;
             c.ambient = Some((t - ZERO_C, format!("in a {} °C room", trim(t - ZERO_C))));
+            Ok(())
+        }
+        // `contact paste between chip, sink`, `contact 0.3 K/W between relay, sink`.
+        "contact" => {
+            let eg = "`contact paste between chip, sink` (or `pad`, `glue`, `dry`), or what its data sheet says: `contact 0.3 K/W between relay, sink`";
+            let joint = match &value.kind {
+                ExprKind::Name(n) if let Some(k) = KNOWN_CONTACTS.iter().find(|k| k.0 == n) => thermal::Joint::Each(k.1),
+                _ => match cx.eval(value) {
+                    Ok(Value::Num(x, Some(d))) if d == Dim::HEAT_JOINT && x > 0.0 => thermal::Joint::Whole(x * 1000.0),
+                    Ok(v) => return Err(err(format!("`contact` takes what is between two parts, got {}", v.describe()), value.span, eg)),
+                    Err(m) => return Err(err(m, value.span, eg)),
+                },
+            };
+            let two = match clause("between").map(|e| &e.kind) {
+                Some(ExprKind::List(v)) if v.len() == 2 => v,
+                _ => return Err(err("`contact` is between two parts", l.kind.span, eg)),
+            };
+            let part = |e: &ploceus_lang::ast::Expr| cx.part_arg(e).map_err(|m| err(m, e.span, eg));
+            let (a, b) = (part(&two[0])?, part(&two[1])?);
+            if a == b {
+                return Err(err("`contact` is between two parts, this is one", two[1].span, eg));
+            }
+            c.contacts.push((a, b, joint, text));
             Ok(())
         }
         "heat" => {
@@ -229,7 +253,7 @@ pub(crate) fn hash_setup(s: &ThermalSetup, opts: &ThermalOptions) -> u64 {
         }
         p.mesh.triangles.hash(&mut h);
     }
-    format!("{:?}{:?}{:?}", s.sources, s.boundaries, (s.ambient_c, s.h_outside, s.still, s.contact, s.h_inside, s.vent_w_per_k)).hash(&mut h);
+    format!("{:?}{:?}{:?}", s.sources, s.boundaries, (s.ambient_c, s.h_outside, s.still, s.contact, &s.joints, s.h_inside, s.vent_w_per_k)).hash(&mut h);
     format!("{:?}", (opts.cell, opts.max_cells, opts.tol)).hash(&mut h);
     h.finish()
 }
@@ -257,9 +281,23 @@ pub(crate) fn run(cx: &Cx, case: &str, c: &Climate) -> std::rc::Rc<Res<HeatRun>>
 /// What stands in heat's way between two flat faces pressed on each other without paste, m² K/W.
 const DRY: f64 = 1e-4;
 
+/// What two parts are joined with, and how much of heat's way it is, m² K/W.
+const KNOWN_CONTACTS: &[(&str, f64)] = &[
+    // (0.1 mm of 3 W/m/K, and the last of the air.)
+    ("paste", 4e-5),
+    // (1 mm of a soft pad of 3 W/m/K.)
+    ("pad", 3.5e-4),
+    // (0.1 mm of epoxy.)
+    ("glue", 4e-4),
+    ("dry", DRY),
+];
+
 /// How well a surface of it radiates, clean and unpainted, against a black one.
 fn radiates(m: &crate::material::Material) -> f64 {
     use ploceus_sim::material::Class;
+    if let Some(e) = m.emissivity {
+        return e;
+    }
     match m.class {
         Class::Aluminium | Class::Metal => 0.1,
         Class::Stainless => 0.2,
@@ -296,7 +334,7 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
             }
             holds = holds_of(p)?;
             emissivity = radiates(super::made_of(p)?.0);
-            if emissivity < 0.5 {
+            if emissivity < 0.5 && super::made_of(p)?.0.emissivity.is_none() {
                 bare.push(format!("`{}`", p.name));
             }
             tm.k
@@ -315,11 +353,16 @@ fn solve(cx: &Cx, case: &str, c: &Climate) -> Res<HeatRun> {
     let mut setup = ThermalSetup::new(parts, amb_c);
     setup.still = true;
     setup.contact = DRY;
+    for (a, b, joint, text) in &c.contacts {
+        let at = |p: usize| index.iter().position(|&i| i == p).ok_or_else(|| format!("`{text}`: `{}` is not in the heat solve (a fixed reference part)", cx.ev.parts[p].name));
+        setup.joints.push((at(*a)?, at(*b)?, *joint));
+    }
     if setup.parts.len() > 1 {
-        assumed.push("parts that touch lie dry on each other (1 cm² of joint: 1 °C per watt; paste: 0.2)".into());
+        let but = if c.contacts.is_empty() { "" } else { " but for the `contact` lines" };
+        assumed.push(format!("parts that touch lie dry on each other{but} (1 cm² of joint: 1 °C per watt; `contact paste between a, b`: 0.4)"));
     }
     if !bare.is_empty() {
-        assumed.push(format!("bare metal, which radiates next to nothing (painted or anodised it runs cooler): {}", bare.join(", ")));
+        assumed.push(format!("bare metal, which radiates next to nothing (painted or anodised it runs cooler: `material black from al6061 {{ finish: anodised }}`): {}", bare.join(", ")));
     }
     for s in &c.sources {
         let part = index.iter().position(|&i| i == s.part).ok_or_else(|| format!("`{}` puts heat into `{}`, which is not in the heat solve (a fixed reference part)", s.text, cx.ev.parts[s.part].name))?;

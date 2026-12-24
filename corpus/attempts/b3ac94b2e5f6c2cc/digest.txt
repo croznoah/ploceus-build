@@ -1,0 +1,69 @@
+  seat  = cut cylinder(r: seat_r, h: 20) at {x: 0, y: 0, z: floor_t}
+  pads  = add cylinder(d: 6, h: pad + 1) at [for i in 0..2: {x: 14 * cos(i * 120), y: 14 * sin(i * 120), z: floor_t - 1}]
+}
+  yin   = cut box(rim_r, dish_d, h: 20) at {x: 0 - rim_r / 2, y: 0, z: floor_t}
+}
+
+  ring  = add cylinder(r: seat_r + 2.6, h: 6.5) at {x: 0, y: 0, z: floor_t - 0.5}
+  soft_ring = fillet ring.top.edges 1
+  seat  = cut cylinder(r: seat_r, h: 20) at {x: 0, y: 0, z: floor_t}
+  pads  = add cylinder(d: 6, h: pad + 1) at [for i in 0..2: {x: 14 * cos(i * 120), y: 14 * sin(i * 120), z: floor_t - 1}]
+}
+
+heat 4 W in glass.cup                   // share of a tea light's heat that goes into the glass
+ambient 25 degC
+check temperature(dish) <= 65 degC
+koi_tealight_dish: Shallow dish: a koi and a lotus leaf circle a glass tea light like yin and yang
+built in 4396 ms, 2 parts, 1 error, 4 warnings; 5 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 dish.soft_leaf, W0530 dish, W0750 dish, W0751 dish, W0599 dish.tail (each with its fix under `problems` at the end)
+
+part glass (reference): 41 x 41 x 24 mm (x -20.5..20.5, y -20.5..20.5, z 4.8..28.8), 9,106.7 mm³, 5 faces
+  (2 features built; --detail glass lists them)
+
+part dish (PETG, printed): 140 x 140 x 19.483 mm (x -70..70, y -70..70, z 0..19.483), 103,882 mm³, 266 faces, keeps 92.2 ml of water standing after a rinse (10 mm deep)
+  soft_leaf  fillet                                            not built yet (see problems)
+  (43 more features built; --detail dish lists them)
+
+checks
+  pass  temperature(dish) <= 65 degC  (temperature is 54.6 °C at (-4.7, 10.4, 4.7) (mean 27.6 °C) with `heat 4 W in glass.cup`, in a 25 °C room [tier: steady conduction on 16673 cells of 1.89 mm (cached by geometry and heat); still air and radiation take 7.7 W/m²K off its surfaces, 6.4 between … [more: --detail all]
+  pass  keeps_shape(dish)  (`dish` (PETG, unloaded) at 55 °C with its own heat, in a 25 °C room: PASS, 25 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 16673 cells of 1.89 mm (cached by geometry and heat); still air and … [more: --detail all]
+  pass  single_solid(dish)  [C0101]
+  pass  gap(glass, dish) >= 0  (gap(glass, dish) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(glass, dish)`, and the play where they should not touch with `clearance(glass, dish) >= …`)  [C0202]
+  pass  width(dish) <= 150 mm  (width(dish) is 140 mm)  [C0204]
+note[N0112] outline: `dish` front fills 89% of its hull, 7.08 wide per tall, 2 notches (top 8% of the hull, 31% deep; top-left 2% of the hull, 15% deep), 0 … [more: --detail N0112]
+note[N0202] bill of materials: make dish (131.9 g PETG, 103.9 cm³); not made here (reference) glass
+note[N0110] gaps between parts: `glass` touches `dish` in 3 places: [x -10..-4, y -15.1..-9.1, z 4.8], [x -10..-4, y 9.1..15.1, z 4.8], [x 11..17, y -3..3, z 4.8]
+note[N0604] print: `dish` lies on its -z side (`print: -z`): 140 x 140 x 19.5 mm, 11677.2 mm² on the bed; needs support under 6 faces (123.8 mm²): `koi.side` … [more: --detail N0604]
+note[N0602] material: `dish` PETG 131.9 g solid, about 131.9 g printed, 43.19 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+note[N0700] heat: 4 W, in a 25 °C room; hottest 73.2 °C in `glass` at (-0.9, 1, 6.6) (`glass` up to 73.2 °C, `dish` up to 54.6 °C) [tier: steady conduction on … [more: --detail N0700]
+note[N0700] heat: note: `glass` (~2.2 mm) get under 2 cells across at 1.89 mm cells: temperatures through their thickness are averaged (peaks may read low); raise max_cells for detail
+note[N0700] heat: note: `dish` have walls thinner than a 1.89 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0702] water: `dish` fills with up to 90.68 ml in 1 basin(s), 90.68 ml stays after draining: basin 1 on `dish.bowl.side(8)`: 90.68 ml, 9.9 mm deep, lowest … [more: --detail N0702]
+
+problems
+error[E0904] dish.soft_leaf: a fillet along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (37.88, 40.68, 8.80), where leaf.side(2) and leaf.side(14) meet
+  --> design.weave:64:22
+   |  soft_leaf = fillet leaf.top.edges 1.2
+   |                     ^^^^^^^^^^^^^^
+   = fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round it whole; or leave these edges sharp
+   = kernel: fillet, blend-terminate (sharp-curved-corner): leaf.side(2) (spline), leaf.side(14) (plane); at (37.884, 40.682, 8.8)
+warning[W0530] `dish` has a wall 0.23 mm thick between `tail.side(1)` and `tail.side(4)` near (-25.2, -53.9, 6.9) (18 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:45:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0750] dish: `dish` lying on its -z side has 2 islands that start in mid-air and fail without support: `koi.side` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 8.1, y 37.3, z 3.9]; `snout.side` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 16.4, y 40, z 4.6]
+  --> design.weave:45:6
+   = fix: join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall
+warning[W0751] dish: `dish` lying on its -z side needs support under 121.8 mm²: `koi.side` overhangs at 87 deg from upright (50 prints), 67.1 mm² at [x -53.9..17.1, y -18.4..53.3, z 3.9..16.3]; `snout.side` overhangs at 87 deg from upright (50 prints), 27.4 mm² at [x 14.8..19.9, y 36.5..43.9, z 4.6..6.3]; `cheeks.side[1]` overhangs at 60 deg from upright (50 prints), 13.8 mm² at [x 0.3..7.5, y 32.3..36.6, z 4..5.3]; 
+  --> design.weave:45:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0599] the design is a figure (`dish.tail`, `dish.snout`, `dish.cheeks`, `dish.eyes`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:77:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body material PLA color "galaxy black" {`)
+summarised: the full digest is 13628 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 5 checks pass; first error[E0904] dish.soft_leaf; fix: give the outline's corners a radius (`rect(40, 40, r: 4)`) so it runs on smoothly (a point of a `polygon` or `stroke` takes one: `[34, 20, r: 4]`), then round i…; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 143 ms)
+wrote b.png (1 view, drawn on the CPU in 141 ms)
+Form (advisory) dish: 103.9 cm³ solid, 27.2% of axis-aligned box, volume centroid 26% up, largest planar face 11690 mm². Approx. silhouette fill front/right/top 75/74/79%. Outline (the silhouette's shape): front fills 90% of its hull, 7.09 wide per tall, 2 notches (top 8% of the hull, 27% deep; top-left 2% of the hull, 18% deep), 0 holes; right fills 89% of its hull, 7.09 wide per tall, 2 notches (top 8% of the hull, 27% deep; top-right 2% of the hull, 21% deep), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote c.png (1 view, drawn on the CPU in 294 ms)

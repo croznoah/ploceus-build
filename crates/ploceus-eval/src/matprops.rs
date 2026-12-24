@@ -84,6 +84,9 @@ pub(crate) fn design_material(span: ploceus_lang::diag::Span) -> Result<Value, c
 /// material was assumed (something only referred to that does not say).
 pub(crate) fn mass(p: &crate::PartModel) -> Option<(f64, String, bool)> {
     let volume = p.mass_props()?.volume;
+    if let Some(g) = p.weighs {
+        return crate::material::mass_of(p).map(|(_, name)| (g * 1e-6, name.to_string(), false));
+    }
     let o = crate::material::of(p)?;
     Some((volume * o.row.density * 1e-9, o.row.name.to_string(), o.assumed))
 }

@@ -1,0 +1,87 @@
+.:
+total 0
+drwxr-xr-x. 1 user user 14 Dec 24 13:19 .
+drwx------. 1 user user 98 Dec 24 13:20 ..
+drwxr-xr-x. 1 user user  0 Dec 24 13:19 scratch
+3:description: Every Ploceus shape (box, plate, rounded_box, cylinder, cone, sphere, dome, gear, tube, slot, hole, pocket, text), its arguments, screw holes (clearance, tap, countersunk, counterbore), and the face names each shape gets. Load before using a shape you have not used yet or when a face name is rejected.
+31:| `text("PLOCEUS", size: , h: )` | lettering on a flat face: `add` embosses it `h` high, `cut` engraves it `depth:` deep (below) | `top` (`floor` when cut), `side`, `bottom` (`opening`) |
+38:## Text
+40:`label = add text("PLOCEUS", size: 8, h: 0.6) on lid.top` or `name = cut text("v2", size: 5, depth: 0.6) on base.bottom at {x: 0, y: -10}`. A value goes in braces: `text("{gap} mm", …)` with `param gap = 0.3` reads 0.3 mm. `size` is the height of the capitals, centred on the point it is placed at; `align: left` or `right` puts the start or end of the text there instead (default `center`). Options: `bold: true`, `spacing: 0.3` (extra mm between letters), `font: "fonts/Mono.ttf"` (a TrueType file next to the design; Figtree is built in). Several lines: `text("MARTA\nBAG", size: 8)`, each 1.6 × `size` below the last. `fit: 50` instead of `size:` makes it as large as goes in 50 mm of width (with `size:` too: no larger than that). W0603 says when it runs off its face. The digest gives the way it reads ("reads toward +x, its top toward +y"). The letters read the right way round looking at the face, its x axis to the right (on a `bottom` or `side`, turn them with `spin 180` if they come out upside down). On a round or ball face it is wrapped round the face (see ploceus-sculpt); on a spline revolve's side it is rolled round the axis as on a cylinder, on other free-form faces (a loft's side) projected onto it, lengths kept out from its point; E0663 says when it is too big or deep for the face's bend there, with a size that fits. Keep strokes and gaps at 0.8 mm or more (W0600 says where they are thinner): about `size: 6` for plain text, 5 for bold, engraved or embossed 0.4 to 1 mm.
+bee_entrance: roll-over entrance reducer: one long face is summer, the next one is winter
+built in 1841 ms, 2 parts, 1 error, 4 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0514 right.label, W0752 left, W0755 left, W0600 left.label, W0755 right (each with its fix under `problems` at the end)
+
+part left (PETG, printed): 194.5 x 19.2 x 19.2 mm (x -185.5..9, y -9.6..9.6, z 0..19.2), 39,164.4 mm³, 106 faces, 1 hole or loop through
+  (9 more features built; --detail left lists them)
+
+part right (PETG, printed): 185.5 x 19.2 x 19.2 mm (x 0..185.5, y -9.6..9.6, z 0..19.2), 39,718.9 mm³, 26 faces, 1 hole or loop through
+  bar     box 183.5x19.2x19.2 at …        +67,645.4 mm³  [x 0..183.5, y -9.6..9.6, z 0..19.2]
+  summer  box x130 y21.2 z9 at …            −19,968 mm³  [x 17..147, y -9.6..9.6, z 0..8]
+  grip    box x24 y16.8 z16.8 at …         −6,298.6 mm³  [x 153.1..177.1, y -9.6..6.6, z 0..16.2]
+  finger  box x26 y4.5 z4.5 at …               +486 mm³  [x 153.1..177.1, y -9.6..-5.1, z 0..4.5]
+  slit    box x2 y16.8 z21.2 at …            −645.1 mm³  [x 180.1..182.1, y -9.6..7.2, z 0..19.2]
+  nub     cone d10/3 h2 at … along +x         +72.8 mm³  [x 183.5..185.5, y -9.1..0.9, z 4.6..14.6]
+  socket  polygon 4 points h19.2 at …      −1,573.7 mm³  [x 0..9.12, y -5.62..5.62, z 0..19.2]
+  label   text "WINTER" size 9 h0.6      FAILED (see problems)
+
+checks
+  pass  single_solid(left)  [C0101]
+  pass  single_solid(right)  [C0101]
+  pass  min_wall(left) >= 1.2  (min_wall(left) is 1.4 mm, between `bar.side(-x)` and `slit.side(-x)` near (-182.8, 6.7, 9.6))  [C0201]
+  pass  min_wall(right) >= 1.2  (min_wall(right) is 1.4 mm, between `bar.side(+x)` and `slit.side(+x)` near (182.8, -1.1, 1.6))  [C0201]
+  pass  fits_bed(left, bed: size(220, 220, 250))  [C0102]
+  pass  fits_bed(right, bed: size(220, 220, 250))  [C0102]
+  FAIL  safety_factor(left, case: pull) >= 2  (safety_factor(left, case: pull) is 0.921 (against yield 45 MPa along the part, by beam bending: the section through (0, 0, 9.6) (6.5 x 19.2 mm, 125 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 48.9 MPa at (0, -3.3, 0), where `tongue.side(1)` meets `bar.bottom`, at a face that is held) in case pull [FEA: 49,186 quadratic tets, 1773 ms; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `left` about 1.48× deeper in the direction it bends near (0, -3.3, 0) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+note[N0300] motion: `left` hinge about -x through (0, 0, 9.6), 0..90°: moves freely, hits nothing; nothing stops it at 0° or 90°: it swings on past either, so … [more: --detail N0300]
+note[N0102] stands on the table (z 0) on: `left.bar` within x -183.5..9, y -9.6..9.6; `left.summer` within x -147..-17, y -9.6..9.6; `left.grip` within x … [more: --detail N0102]
+note[N0202] bill of materials: make left (49.7 g PETG, 39.2 cm³), right (50.4 g PETG, 39.7 cm³)
+note[N0110] gaps between parts: `left` touches `right` in 2 places: [x 0, y -9.6..-3.4, z 0..19.2], [x 0, y 3.4..9.6, z 0..19.2]
+note[N0604] print: `left` lies on its +z side (`print: +z`): 194.5 x 19.2 x 19.2 mm, 3248.4 mm² on the bed; needs support under 1 face (108 mm²): `finger.top` … [more: --detail N0604]
+note[N0604] print: `right` lies on its +z side (`print: +z`): 185.5 x 19.2 x 19.2 mm, 3407.6 mm² on the bed; needs support under 1 face (108 mm²): `finger.top` … [more: --detail N0604]
+note[N0602] material: `left` PETG 49.7 g solid, about 49.7 g printed, 16.28 m of filament; `right` PETG 50.4 g solid, about 50.4 g printed, 16.51 m of … [more: --detail N0602]
+note[N0600] structural: `left` case pull, FEA: 49,186 quadratic tets, 1773 ms: deflection 13.5 mm at (-183.5, 9.6, 0) toward (-0.093, -0.995, -0.025); stress … [more: --detail N0600]
+note[N0703] balance: `left` with `right` (100.182 g) turns about the x axis through (0, 0, 9.6): centre of mass (3.8, -0.1, 12.4) at 2.8 mm from the axis, … [more: --detail N0703]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case pull: 1 load, 1 support; the loads add up to 40 N toward -y
+    force 40 N over left.finger.side(+y) (108 mm², 1 face) toward -y on `left`
+    fixed left.tongue on `left` (567.4 mm², 3 faces, facing +x)
+
+problems
+error[E0514] right.label: `summer` has no face `top`
+  --> design.weave:42:51
+   |  label  = cut text("WINTER", size: 9, h: 0.6) on summer.top at {x: open_x, y: 0}
+   |                                                  ^^^^^^^^^^
+   = fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), floor (faces +z), opening (faces -z)
+warning[W0752] left: `left` lying on its +z side bridges too far: `finger.top` a flat underside bridging 24 mm, more than the 15 mm the material spans, 108 mm² at [x -177.1..-153.1, y -9.6..-5.1, z 4.5] (`finger.top` faces +z)
+  --> design.weave:22:6
+   = fix: narrow the opening to 15 mm or less, or add a rib across it
+warning[W0755] left: the sharp bottom edges of `left` on the bed (`bar.top`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `tongue` edge 0.09 mm from `right` at (9, -5.5, 19.2), `bar` edge 0.12 mm from `right` at (0, -3.3, 19.2); at the nearest the flare closes the gap, so the fit binds (`bar.top` faces +z)
+  --> design.weave:22:6
+   = fix: chamfer the bottom edges: `foot = chamfer edges(bar.top, [tongue, bar]) 0.4` (not tried in time, so build it to check) as the part's last line
+   = may only come from `right.label` failing: fix that first, then look at this again
+warning[W0600] left.label: text "SUMMER" at size 7 has strokes down to 0.75 mm (2.4 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:31:16
+   = fix: make it size: 8 or more (47 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes)
+warning[W0755] right: the sharp bottom edge of `right` on the bed (`bar.top`) flares out about 0.2 mm in the first layer (elephant foot), and `left` is 0.09 mm beside it at (8.2, 5.4, 19.2): the flare closes the gap there, so the fit binds (`bar.top` faces +z)
+  --> design.weave:34:6
+   = fix: chamfer the bottom edge: `foot = chamfer edges(bar.top, socket) 0.4` (not tried in time, so build it to check) as the part's last line
+   = may only come from `right.label` failing: fix that first, then look at this again
+summarised: the full digest is 9504 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 4 warnings; 1 of 7 checks FAILED; first error[E0514] right.label; fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), floor (faces +z), opening (faces -z); all of them, with fixes, under `problems` above
+bee_entrance: roll-over entrance reducer: one long face is summer, the next one is winter
+built in 89 ms, 2 parts, 1 error, 4 warnings; 1 of 7 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  safety_factor(left, case: pull) >= 2  (safety_factor(left, case: pull) is 0.921 (against yield 45 MPa along the part, by beam bending: the section through (0, 0, 9.6) (6.5 x 19.2 mm, 125 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 48.9 MPa at (0, -3.3, 0), where `tongue.side(1)` meets `bar.bottom`, at a face that is held) in case pull [FEA: 49,186 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes solid, as the design gives no infill (a sparse print is much weaker); fix: make `left` about 1.48× deeper in the direction it bends near (0, -3.3, 0) (stress goes as 1/depth²), or shorten the span, or add a rib along it)  [C0303]
+error[E0514] right.label: `summer` has no face `top`
+  --> design.weave:42:51
+   |  label  = cut text("WINTER", size: 9, h: 0.6) on summer.top at {x: open_x, y: 0}
+   |                                                  ^^^^^^^^^^
+   = fix: its faces are: side(-y) (faces +y), side(+x) (faces -x), side(+y) (faces -y), side(-x) (faces +x), floor (faces +z), opening (faces -z)
+warning[W0752] left: `left` lying on its +z side bridges too far: `finger.top` a flat underside bridging 24 mm, more than the 15 mm the material spans, 108 mm² at [x -177.1..-153.1, y -9.6..-5.1, z 4.5] (`finger.top` faces +z)
+warning[W0755] left: the sharp bottom edges of `left` on the bed (`bar.top`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `tongue` edge 0.09 mm from `right` at (9, -5.5, 19.2), `bar` edge 0.12 mm from `right` at (0, -3.3, 19.2); at the nearest the flare closes the gap, so the fit binds (`bar.top` faces +z)
+warning[W0600] left.label: text "SUMMER" at size 7 has strokes down to 0.75 mm (2.4 mm from its left end): under 0.8 mm will not print cleanly
+warning[W0755] right: the sharp bottom edge of `right` on the bed (`bar.top`) flares out about 0.2 mm in the first layer (elephant foot), and `left` is 0.09 mm beside it at (8.2, 5.4, 19.2): the flare closes the gap there, so the fit binds (`bar.top` faces +z)
+wrote a.png (4 views, drawn on the CPU in 72 ms)
+wrote b.png (4 views, drawn on the CPU in 64 ms)

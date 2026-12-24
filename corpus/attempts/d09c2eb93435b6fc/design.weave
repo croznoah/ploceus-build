@@ -1,0 +1,53 @@
+design tamper "Espresso tamper: turned stainless base, printed handle"
+
+param base_d   = 58.0 in 57.0..58.8   // measure your basket's bore, take off 0.3 to 0.5
+param edge_h   = 9 in 7..14           // straight side, keeps it square in the basket
+param base_h   = 22 in 18..28         // tamping face to the shoulder the handle sits on
+param handle_h = 68 in 55..85
+param knob_d   = 42 in 36..50
+param neck_d   = 30 in 28..34         // where handle meets base
+param waist_d  = 26 in 25..30
+
+let spigot_d = 16
+let spigot_h = 4
+let r = base_d / 2
+let rn = neck_d / 2
+let top_z = base_h + handle_h
+let seat = base_h + spigot_h + 0.4    // roof of the handle's socket, where the insert starts
+
+part base material ss304 made: machined {
+  body = revolve(polygon([0, 0], [r - 0.3, 0], [r, 0.3], [r, edge_h - 0.8], [r - 0.8, edge_h],
+    spline([rn + 5, edge_h + 3.5], [rn + 1, base_h - 5]), [rn, base_h - 1], [rn, base_h], [0, base_h]))
+  spigot = add cylinder(d: spigot_d, h: spigot_h) on body.top
+  lead = chamfer spigot.top.edges 0.5
+  tap = cut hole(M6 tap, depth: 12) on spigot.top
+}
+
+part handle material PETG {
+  body = revolve(polygon([0, base_h], [rn - 0.4, base_h], [rn, base_h + 0.4],
+    spline([waist_d/2, base_h + handle_h*0.27], [knob_d/2 - 3.2, base_h + handle_h*0.58], [knob_d/2, base_h + handle_h*0.77], [knob_d/2 - 5.5, top_z - 3.6]),
+    [8, top_z], [0, top_z]))
+  socket = cut hole(d: spigot_d + 0.3, depth: spigot_h + 0.4) on body.bottom
+  seat   = cut hole(M6x12.7 heat set insert) on socket.floor
+}
+
+part stud reference {
+  body = std.set_screw("M6", length: 20) at {x: 0, y: 0, z: base_h + spigot_h + 9}
+}
+hardware M6x12.7 heat set insert x1 at handle.seat
+
+tolerance base.body.side(+x) limits [-0.1, 0]
+finish base.body.bottom Ra 0.8
+
+fixed base.body.bottom
+load 300 N on handle.body.top
+loadcase lean { load 60 N on handle.body.top toward +x }
+
+check single_solid(base)
+check single_solid(handle)
+check min_wall(handle) >= 3
+check assembly_safety(handle) >= 2
+check safety_factor(handle) >= 2
+check makeable(base)
+check height(base) + height(handle) <= 100
+check looks("a barista's tamper: smooth waisted handle flowing into a polished base")

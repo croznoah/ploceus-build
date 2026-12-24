@@ -1,0 +1,28 @@
+checks
+  pass  temperature(dish) <= 65 degC  (temperature is 54.6 °C at (-4.7, 10.4, 4.7) (mean 27.6 °C) with `heat 4 W in glass.cup`, in a 25 °C room [tier: steady conduction on 16884 cells of 1.89 mm (cached by geometry and heat); still air and radiation take 7.8 W/m²K off its surfaces, 6.5 between … [more: --detail all]
+  pass  keeps_shape(dish)  (`dish` (PETG, unloaded) at 55 °C with its own heat, in a 25 °C room: PASS, 25 °C below its glass transition (80 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 16884 cells of 1.89 mm (cached by geometry and heat); still air and … [more: --detail all]
+  pass  single_solid(dish)  [C0101]
+  pass  gap(glass, dish) >= 0  (gap(glass, dish) is 0 mm (they touch): if they are meant to touch there (a lid on its rim), check `seated(glass, dish)`, and the play where they should not touch with `clearance(glass, dish) >= …`)  [C0202]
+  pass  width(dish) <= 150 mm  (width(dish) is 140 mm)  [C0204]
+  look  looks("top: a round dish split by an S curve; a koi with fins, scales and forked tail curls round one half, a veined lotus leaf with a notch and curling tail round the other, the glass in the middle; side: low dish, the koi's back just over the rim, the glass above it")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0202] bill of materials: make dish (137.7 g PETG, 108.4 cm³); not made here (reference) glass
+note[N0604] print: `dish` lies on its -z side (`print: -z`): 140 x 140 x 19.8 mm, 11677.2 mm² on the bed; needs support under 1 face (1 mm²): `koi.side` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x 8.3, y 35, z 3.9]
+note[N0602] material: `dish` PETG 137.7 g solid, about 137.7 g printed, 45.08 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+
+problems
+error[E0520] dish.soft_leaf: a fillet of 0.6 mm does not fit on the edge between leaf.top and leaf.side: no ball fits near (36.96, 40.66, 9.40)
+  --> design.weave:57:3
+   |  soft_leaf = fillet leaf.top.edges 0.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: use a smaller fillet
+   = kernel: fillet, blend-trace; size 0.6
+warning[W0530] `dish` has a wall 0.57 mm thick between `ray1.side(3)` and `ray2.side(1)` near (-33.9, 49, 9) (11 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:45:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+   = may only come from `dish.soft_leaf` failing: fix that first, then look at this again
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:107:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 13061 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 2 warnings; 5 checks pass; first error[E0520] dish.soft_leaf; fix: use a smaller fillet; all of them, with fixes, under `problems` above
+wrote d.png (4 views, drawn on the CPU in 179 ms)

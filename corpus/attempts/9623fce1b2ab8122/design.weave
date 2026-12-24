@@ -1,0 +1,82 @@
+design shelf_bracket "Hidden floating shelf bracket: 2 rods welded to a wall plate, inside a 32 mm oak shelf"
+mounted on wall
+
+// ---- what you set ----
+param depth     = 250 in 200..300        // shelf depth, wall to front edge
+param shelf_w   = 800 in 700..900
+param shelf_t   = 32 in 32..45
+param books     = 25 kg in 5 kg..25 kg
+param lean      = 100 N in 0 N..150 N    // a hand on the front edge, on top of the books
+// ---- steel ----
+param rod_d     = 12 in 12..16
+param rod_pitch = 400 in 300..500        // between the two rods
+param plate_l   = 600 in 500..660
+param plate_h   = 25 in 20..26           // 25 x 8 flat bar
+param plate_t   = 8 in 6..10
+param weld_leg  = 5 in 4..6
+param front_cover = 40 in 30..60         // oak left in front of the rod ends
+param screw_near = 30 in 25..40          // wall screws, either side of each rod
+param screw_far  = 75 in 55..90
+param screw_up   = 3 in 0..3             // above the plate's middle: longer lever, less pull
+// ---- fits in the oak ----
+param rod_fit   = 0.5 in 0.3..1          // on the diameter
+param groove_fit = 0.5 in 0.3..1         // round the plate, each side
+
+let rod_l  = depth - plate_t - front_cover
+let mid    = shelf_t / 2
+let rods   = [-rod_pitch/2, rod_pitch/2]
+let screw_x = [-rod_pitch/2 - screw_far, -rod_pitch/2 - screw_near, -rod_pitch/2 + screw_near, -rod_pitch/2 + screw_far, rod_pitch/2 - screw_far, rod_pitch/2 - screw_near, rod_pitch/2 + screw_near, rod_pitch/2 + screw_far]
+let set_y  = -45                         // set screws, from the wall
+
+// The wall is the plane y = 0; the front of the shelf looks toward -y.
+part plate material s355 made: machined color "#5b6168" {
+  bar    = box(plate_l, plate_t, h: plate_h) at {x: 0, y: -plate_t/2, z: mid - plate_h/2}
+  screws = cut hole(6 wood screw countersunk) on bar.side(-y) at [for x in screw_x: {x: x, z: mid + screw_up}] through
+  ends   = fillet edges(bar.side(-x), bar.top), edges(bar.side(-x), bar.bottom), edges(bar.side(+x), bar.top), edges(bar.side(+x), bar.bottom) 6
+}
+
+for i, rx in rods {
+  part rod[i] material s355 made: machined color "#8b929a" {
+    bar  = cylinder(d: rod_d, h: rod_l) at {x: rx, y: -plate_t, z: mid} along -y
+    lead = chamfer bar.top.edges 1.5
+  }
+}
+
+part shelf material oak grain: x color "#c79a5e" {
+  board  = box(shelf_w, depth, h: shelf_t) at {x: 0, y: -depth/2, z: 0}
+  groove = cut rounded_box(plate_l + 2*groove_fit, plate_h + 2*groove_fit, h: plate_t + groove_fit, r: 6) at {x: 0, y: 0, z: mid} along -y
+  weld_room = cut cylinder(d: rod_d + 2*weld_leg + 2, h: plate_t + weld_leg + 2) at [for x in rods: {x: x, y: 0, z: mid}] along -y
+  bores  = cut cylinder(d: rod_d + rod_fit, h: plate_t + rod_l + 5) at [for x in rods: {x: x, y: 0, z: mid}] along -y
+  sets   = cut hole(M5 tap) on board.bottom at [for x in rods: {x: x, y: set_y}] depth (mid)
+  soft   = fillet edges(board.side(-y), board.top), edges(board.side(-y), board.bottom) 2
+}
+
+assembly {
+  shelf slide -y range [0, 280] "pull the shelf off the rods"
+}
+weld rod1 to plate fillet 5 mm
+weld rod2 to plate fillet 5 mm
+hardware 6x80 wood screw x8 at plate.screws "into wall plugs"
+hardware M5x10 set screw x2 at shelf.sets "up against the rods"
+
+fixed plate.screws
+rests plate.bar.side(+y)
+gravity
+load books on shelf.board.top
+loadcase leaning {
+  load books on shelf.board.top
+  load lean on shelf.board.top within y -depth..(-depth + 40)
+}
+
+variant depth_200 { depth: 200 }
+variant depth_250 { depth: 250 }
+variant depth_300 { depth: 300 }
+
+check single_solid(plate, rod1, rod2, shelf)
+check assembly_safety(plate) >= 1.5
+check weld_safety(rod1) >= 1.5
+check weld_safety(rod2) >= 1.5
+check min_wall(shelf) >= 2.5
+check makeable(plate, rod1, rod2)
+require rod_l >= depth * 0.7
+require (shelf_t - plate_h)/2 - groove_fit >= 2.5

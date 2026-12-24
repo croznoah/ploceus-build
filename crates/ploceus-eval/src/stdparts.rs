@@ -289,7 +289,7 @@ impl Ev {
             name: p.name.name.clone(),
             reference: p.modifiers.iter().any(|(k, _)| k.name == "reference"),
             fixed: p.modifiers.iter().any(|(k, _)| k.name == "fixed"),
-            material: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), made: crate::material::said(p).0, grain: crate::material::said(p).1, of: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| crate::material::settle(&v.as_ref()?.name, crate::material::said(p).0, false)), color: p.modifiers.iter().find(|(k, _)| k.name == "color").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())),
+            material: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), made: crate::material::said(p).0, grain: crate::material::said(p).1, of: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| crate::material::settle(&v.as_ref()?.name, crate::material::said(p).0, false)), color: p.modifiers.iter().find(|(k, _)| k.name == "color").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), weighs: p.modifiers.iter().find(|(k, _)| k.name == "weighs").and_then(|(_, v)| v.as_ref()?.name.parse().ok()),
             body: None,
             features: Vec::new(),
             feats: Vec::new(),
@@ -408,7 +408,7 @@ impl Ev {
         // stands in.
         let probe_shape = Expr { kind: ExprKind::Call { callee: Box::new(Expr { kind: ExprKind::Name("box".into()), span: s }), args: ["", "", "h"].iter().map(|k| Arg { name: (!k.is_empty()).then(|| ploceus_lang::ast::Ident { name: k.to_string(), span: s }), value: Expr { kind: ExprKind::Num { value: 1.0, unit: None }, span: s } }).collect() }, span: s };
         let probe = Feature { name: first.name.clone(), op: FeatureOp::Shape { mode: Mode::Base, shape: probe_shape, clauses: clauses.to_vec() }, span: first.span };
-        let mut ppm = PartModel { name: p.name.name.clone(), reference: true, fixed: false, material: None, made: None, grain: None, of: None, color: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), moved: Vec::new() };
+        let mut ppm = PartModel { name: p.name.name.clone(), reference: true, fixed: false, material: None, made: None, grain: None, of: None, color: None, weighs: None, body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), moved: Vec::new() };
         let mark = self.diags.len();
         self.run_feature(&mut ppm, &p.name.name, &probe);
         let probe_diags = self.diags.split_off(mark);
@@ -449,7 +449,7 @@ impl Ev {
             self.vars.insert(k.name.clone(), v);
         }
         self.size_values(&c, size.as_deref());
-        let mut pm = PartModel { name: p.name.name.clone(), reference: p.modifiers.iter().any(|(k, _)| k.name == "reference"), fixed: p.modifiers.iter().any(|(k, _)| k.name == "fixed"), material: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), made: crate::material::said(p).0, grain: crate::material::said(p).1, of: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| crate::material::settle(&v.as_ref()?.name, crate::material::said(p).0, false)), color: p.modifiers.iter().find(|(k, _)| k.name == "color").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), moved: Vec::new() };
+        let mut pm = PartModel { name: p.name.name.clone(), reference: p.modifiers.iter().any(|(k, _)| k.name == "reference"), fixed: p.modifiers.iter().any(|(k, _)| k.name == "fixed"), material: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), made: crate::material::said(p).0, grain: crate::material::said(p).1, of: p.modifiers.iter().find(|(k, _)| k.name == "material").and_then(|(_, v)| crate::material::settle(&v.as_ref()?.name, crate::material::said(p).0, false)), color: p.modifiers.iter().find(|(k, _)| k.name == "color").and_then(|(_, v)| v.as_ref().map(|v| v.name.clone())), weighs: p.modifiers.iter().find(|(k, _)| k.name == "weighs").and_then(|(_, v)| v.as_ref()?.name.parse().ok()), body: None, features: Vec::new(), feats: Vec::new(), failed: Vec::new(), screws: Vec::new(), last_extent: None, last_volume: None, added: Vec::new(), threads: Vec::new(), water: None, settles: None, measured: std::sync::OnceLock::new(), mechs: Vec::new(), moved: Vec::new() };
         let mark = self.diags.len();
         for f in &feats {
             self.run_feature(&mut pm, &p.name.name, f);

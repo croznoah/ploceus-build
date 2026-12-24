@@ -1,0 +1,57 @@
+design knife_angle_guide "Two end caps for a 200 x 70 x 25 mm whetstone: ramps that set a knife to 15 or 20 degrees"
+
+param stone_l = 200 in 150..230    // measure your stone: these set the fit
+param stone_w = 70 in 45..90
+param stone_h = 25 in 15..40
+param play = 0.4 in 0.2..1         // gap per side round the stone
+param wall = 3 in 2..5
+param ramp_l = 40 in 30..50        // level length of each ramp
+param toe = 1.2 in 0.8..2          // thickness of the ramp's low end
+param skirt = 12 in 8..14          // how far the caps reach down the stone
+
+let end_x = stone_l/2 + play + wall
+let full_w = stone_w + 2*play + 2*wall
+let toe_x = end_x - ramp_l
+let low = stone_h - skirt
+let rise(a) = toe + ramp_l * tan(a)
+
+// Side view of a cap. s = -1: left end of the stone, 1: right end.
+// The ramp's plane, carried on past the toe, meets the stone toe/tan(a) further in: the knife edge lands there.
+let cap(s, a) = polygon([s*end_x, low], [s*toe_x, low, r: 4], [s*toe_x, stone_h + toe], [s*end_x, stone_h + rise(a), r: 1.5])
+
+part stone reference {
+  block = box(stone_l, stone_w, h: stone_h)
+}
+
+part guide15 material PETG color "#2f6f8f" print: -x {
+  body = cap(-1, 15)(h: full_w) at {x: 0, y: full_w/2, z: 0} along -y
+  seat = cut box(stone_l + 2*play, stone_w + 2*play, h: stone_h) at {x: 0, y: 0, z: 0}
+  mark = cut text("15°", size: 14, depth: 0.6) on body.side(3)
+  lead = chamfer edges(body.side(1), seat) 1
+}
+
+part guide20 material PETG color "#c8692b" print: +x {
+  body = cap(1, 20)(h: full_w) at {x: 0, y: full_w/2, z: 0} along -y
+  seat = cut box(stone_l + 2*play, stone_w + 2*play, h: stone_h) at {x: 0, y: 0, z: 0}
+  mark = cut text("20°", size: 14, depth: 0.6) on body.side(3)
+  lead = chamfer edges(body.side(1), seat) 1
+}
+
+check single_solid(guide15)
+check single_solid(guide20)
+check min_wall(guide15) >= 1
+check min_wall(guide20) >= 1
+
+// A hand leaning on the ramps, and a skirt pried outward by a stone that is a tight fit
+fixed guide15.seat.opening
+fixed guide20.seat.opening
+loadcase lean {
+  load 100 N on guide15.body.side(3)
+  load 100 N on guide20.body.side(3)
+}
+loadcase pry {
+  load 30 N on guide15.seat.side(+y)
+  load 30 N on guide20.seat.side(+y)
+}
+check safety_factor(guide15) >= 2
+check safety_factor(guide20) >= 2

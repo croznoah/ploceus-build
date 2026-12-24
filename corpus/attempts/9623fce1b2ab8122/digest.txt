@@ -1,0 +1,38 @@
+Wood insert M5x10-040
+  size:      diameter 5, pitch 0.8, outside 8.7, length 10, hole min 7.2, hole max 8.1 mm
+  source:    https://www.fastenerdata.co.uk//pdf/TAPPEXBROCHURE2017.pdf
+  note:      where the maker gives no outside size it is drawn at the hole size
+  buy it:    hardware M5x10-040 wood insert x1 at part.hole
+  its hole:  cut hole(M5x10-040 wood insert) on body.top
+  model it:  part it reference { body = std.wood_insert("M5x10-040") }
+  it fills:  x -4.35..4.35, y -4.35..4.35, z -10..0, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z -10..0), ring (z -6.2..-5), bore (z -10..0)
+  sizes:     M2.5x8-040, M3x8-040, M3.5x8.5-040, M4x9-040, M5x10-040, M6x12-040, M8x16-040, M3x9-240, M4x11-240, M5x12-240, M6x16-240, M8x20-240, M3x9.525-EZ400, M4x9.525-EZ400, M5x12.7-EZ400, M6x12.7-EZ400, M8x15.875-EZ400, M10x15.875-EZ400, #4-40x9.525-EZ400, #6-32x9.525-EZ400, #8-32x9.525-EZ400, #10-24x12.7-EZ400, #10-32x12.7-EZ400, 1/4-20x12.7-EZ400, 1/4-20x19.05-EZ400, 5/16-18x15.875-EZ400, 3/8-16x15.875-EZ400, M4x10-EZ800407, M4x10-EZ900407F, M6x13-EZ800610, … (63 in all: --all)
+Set screw, flat point M5
+  size:      diameter 5, pitch 0.8, point d 3.5, drive 2.5, drive depth 3, short depth 2, short l 5, length 8 mm
+  source:    ISO 4026:2003 Table 1, https://cdn.standards.iteh.ai/samples/36431/f53ced64ab1946679bd80f0a0e6cac63/ISO-4026-2003.pdf
+  buy it:    hardware M5x8 set screw x1 at part.hole
+  model it:  part it reference { body = std.set_screw("M5") }
+  it fills:  x -2.5..2.5, y -2.5..2.5, z -8..0, standing on the origin as it comes (`along` says where its +z goes)
+  features:  body (z -8..0), socket (z -2..0), point
+  sizes:     M1.6, M2, M2.5, M3, M4, M5, M6, M8, M10, M12, M16, M20
+Chipboard screw, countersunk 6x80
+  size:      diameter 6, core 3.9, neck 4.4, thread p 2.6, head d 12, head h 4.4, length 80 mm
+  source:    ETA-11/0190 of 23 July 2018 (Wuerth self-tapping screws), annex 9 drawings, carbon steel; https://www.dibt.de/pdf_storage/2018/ETA-11!0190(8.06.03-125!17)e.pdf
+  buy it:    hardware 6x80 wood screw x1 at part.hole
+built in 0 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 depth (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `depth` is not a clause
+  --> design.weave:50:82
+   |  sets   = cut hole(M5 tap) on board.bottom at [for x in rods: {x: x, y: set_y}] depth (mid)
+   |                                                                                 ^^^^^
+   = fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`
+end: 1 error, 0 warnings; first error[E0106] depth; fix: sizes go inside the shape's parentheses: `cut box(20, 10, depth: 5) on …`, `hole(d: 3, depth: 6)`; all of them, with fixes, under `problems` above
+nothing to render
+
+real	0m0.003s
+user	0m0.001s
+sys	0m0.002s

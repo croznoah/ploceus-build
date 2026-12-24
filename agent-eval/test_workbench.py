@@ -95,7 +95,7 @@ class WorkbenchTests(unittest.TestCase):
 test ! -e secret.txt
 test -z "$CLAUDE_CODE_OAUTH_TOKEN"
 test -f "$PLOCEUS_DOCS"/ploceus-assembly/SKILL.md
-python3 -c 'print("hello")' | tr a-z A-Z > scratch
+python3 -c 'print("hello")' | tr a-z A-Z > scratch/said
 cat >design.weave <<'END'
 {BOX}
 END
@@ -117,7 +117,9 @@ ploceus render design.weave a.png --view iso --max-dim 672x476 --then b.png --vi
             self.assertEqual(w % 28, 0)
             self.assertEqual(h % 28, 0)
         self.assertFalse((self.root / "scratch").exists())
-        self.assertIn("HELLO", self.b.shell({"command": "cat scratch"})[0]["text"])
+        self.assertNotIn("Saved", self.b.shell({"command": "cp design.weave scratch/try.weave"})[0]["text"])
+        self.assertFalse((self.root / "scratch").exists())
+        self.assertIn("HELLO", self.b.shell({"command": "cat scratch/said"})[0]["text"])
         self.assertEqual(self.s.check(), [])
         # Identical second build collapses unchanged part feature lists.
         # (The render printed the short digest, without them.)

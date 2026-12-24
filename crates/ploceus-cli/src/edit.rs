@@ -359,7 +359,7 @@ fn find(src: &str, file: &File, target: &str) -> Result<Target, String> {
     }
 }
 
-const LINE_KINDS: &[&str] = &["check", "require", "hardware", "weld", "datum", "tolerance", "finish", "load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "use", "include"];
+const LINE_KINDS: &[&str] = &["check", "require", "hardware", "weld", "datum", "tolerance", "finish", "load", "pressure", "torque", "fixed", "rests", "gravity", "heat", "ambient", "fan", "contact", "use", "include"];
 
 fn not_found(target: &str, all: &[Target]) -> String {
     let names: Vec<String> = all
@@ -746,6 +746,7 @@ fn each_expr<'a>(file: &'a File, f: &mut dyn FnMut(&'a Expr, &Scope<'a>)) {
                     walk(lo, &s, f);
                     walk(hi, &s, f);
                 }
+                p.choices.iter().for_each(|c| walk(c, &s, f));
             }
             Item::Let { value, .. } => walk(value, &Scope::Top("a let"), f),
             Item::Part(p) => {

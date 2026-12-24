@@ -1,0 +1,54 @@
+design tamper "Espresso tamper: turned stainless base, printed handle"
+
+param base_d   = 58.0 in 57.0..58.8   // measure your basket's bore, take off 0.3 to 0.5
+param edge_h   = 9 in 7..10           // straight side, keeps it square in the basket
+param base_h   = 22 in 20..28         // tamping face to the shoulder the handle sits on
+param handle_h = 68 in 60..80
+param knob_d   = 42 in 38..48
+param neck_d   = 30 in 30..34         // where handle meets base
+param waist_d  = 26 in 25..30
+
+let spigot_d = 16
+let spigot_h = 8
+let r = base_d / 2
+let rn = neck_d / 2
+let top_z = base_h + handle_h
+
+part base material ss304 made: machined {
+  body = revolve(polygon([0, 0], [r - 0.3, 0], [r, 0.3], [r, edge_h - 0.8], [r - 0.8, edge_h],
+    spline([rn + 5, edge_h + 3.5], [rn + 1, base_h - 5]), [rn, base_h - 1], [rn, base_h], [0, base_h]))
+  spigot = add cylinder(d: spigot_d, h: spigot_h) on body.top
+  lead = chamfer spigot.top.edges 0.5
+  tap = cut hole(M6 tap, depth: 12) on spigot.top
+}
+
+part handle material PETG print: handle.body.bottom {
+  body = revolve(polygon([0, base_h], [rn, base_h],
+    spline([waist_d/2, base_h + handle_h*0.27], [knob_d/2 - 3.2, base_h + handle_h*0.58], [knob_d/2, base_h + handle_h*0.77], [knob_d/2 * 0.866, top_z - 7.8], [knob_d/4, top_z - 2.1], [7, top_z - 0.8]),
+    [4, top_z], [0, top_z]))
+  socket = cut hole(d: spigot_d + 0.3, depth: spigot_h + 0.4) on body.bottom
+  roof   = cut cone(spigot_d + 0.3, 9, h: 3.65) on socket.floor    // 45 degrees: prints without support
+  insert = cut hole(M6x12.7 heat set insert) on roof.floor
+}
+
+hardware M6x12.7 heat set insert x1 at handle.insert
+hardware M6x25 set screw x1 at base.tap depth: -14
+
+tolerance base.body.side(3) limits [-0.1, 0]
+finish base.body.bottom Ra 0.8
+
+fixed base.body.bottom
+fixed handle.body.bottom
+load 300 N on handle.body.top
+loadcase lean { load 60 N on handle.body.top toward +x }
+
+check single_solid(base)
+check single_solid(handle)
+check min_wall(handle) >= 3
+// The build does not tension a set screw, so the joint itself is not checked here: the handle is
+// taken as clamped to the base, true while the stud pulls 500 N or more (firm by hand gives about 1500).
+check safety_factor(handle) >= 2
+check pullout(handle.insert) >= 1500 N
+check makeable(base)
+check height(handle) <= 80
+check looks("a barista's tamper: smooth waisted handle flowing into a polished base", seen: "iso: round knob narrowing to a waist, on a wide flat disc; front: knob and waist in one smooth curve, meeting the base neck at the same width, base sweeping out to a short straight rim")

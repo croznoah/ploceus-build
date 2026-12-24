@@ -75,6 +75,8 @@ pub struct Param {
     pub name: Ident,
     pub value: Expr,
     pub range: Option<(Expr, Expr)>,
+    /// `in [9, 15]`: the only values it may have.
+    pub choices: Vec<Expr>,
     /// Where the number came from: `@user`, `@"ISO 4032"`.
     pub source: Option<String>,
     pub doc: Option<String>,

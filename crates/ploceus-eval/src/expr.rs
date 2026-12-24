@@ -38,9 +38,28 @@ impl Ev {
                     );
                 }
         }
+        self.one_of(p, &v, p.value.span);
         let r = ParamReport { name: p.name.name.clone(), value: v.show(), source: p.source.clone() };
         self.vars.insert(p.name.name.clone(), v);
         Some(r)
+    }
+
+    /// `param belt = 9 in [9, 15]`: a value that is none of those is an error, said at `at`.
+    pub(crate) fn one_of(&mut self, p: &Param, v: &Value, at: Span) {
+        if p.choices.is_empty() {
+            return;
+        }
+        let may: Vec<Value> = p.choices.iter().filter_map(|c| self.eval(c, None, false).ok()).collect();
+        let same = |c: &Value| match (c, v) {
+            (Value::Num(a, _), Value::Num(b, _)) => (a - b).abs() <= 1e-9 * a.abs().max(1.0),
+            (Value::Str(a), Value::Str(b)) => a == b,
+            _ => false,
+        };
+        // (One that does not read has its own error.)
+        if may.len() == p.choices.len() && !may.iter().any(same) {
+            let list = may.iter().map(|c| c.show()).collect::<Vec<_>>().join(", ");
+            self.diags.push(Diag::error("E0401", format!("`{}` = {} is not one of its values: {list}", p.name.name, v.show()), at).fix(format!("use one of {list}, or add it to the list if this is intended")));
+        }
     }
 
     /// `check`, taken from the rebuild cache when nothing it reads has changed. `written`: its
@@ -1871,6 +1890,13 @@ fn row_from_face(fv: Value, fs: Span) -> R<(Value, f64)> {
 /// temperatures, g for masses: see `units::bare`).
 fn unify(x: f64, dx: Option<Dim>, y: f64, dy: Option<Dim>, op: BinOp, s: Span) -> R<(f64, f64, Option<Dim>)> {
     let bare = ploceus_lang::units::bare;
+    // `force / volume <= 20`: 20 of what? A unit was left out, or is one too many. (0 is 0 of anything.)
+    if let ((Some(d), None) | (None, Some(d)), false) = ((dx, dy), matches!(op, BinOp::Add | BinOp::Sub))
+        && !d.named()
+        && (if dx.is_none() { x } else { y }) != 0.0
+    {
+        return Err(Fail::D(Diag::error("E0319", format!("cannot use `{}` on {d} and a plain number", op.symbol()), s).fix("one side has a unit too many, or lacks one: a plain number that stands for a length, a force or a pressure is written with its unit where it is defined (`param pull = 20 N`)")));
+    }
     match (dx, dy) {
         (None, None) => Ok((x, y, None)),
         // A bare number added to a temperature is a difference (`20 degC + 5`), not a temperature.

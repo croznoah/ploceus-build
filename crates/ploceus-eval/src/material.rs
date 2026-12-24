@@ -141,9 +141,13 @@ pub fn is_printed(pm: &PartModel) -> bool {
 pub const ASSUMED: &str = "PLA (assumed)";
 
 /// Mass of a part in grams, from its body's exact volume, and the material's plain name.
-/// `None` for a part with no material, or one we do not know, or that did not build.
+/// `None` for a part with no material, or one we do not know, or that did not build. (One that
+/// says what the real thing weighs weighs that.)
 pub fn mass_of(part: &PartModel) -> Option<(f64, &'static str)> {
     let volume = part.mass_props()?.volume; // mm³
+    if let Some(g) = part.weighs {
+        return Some((g, of(part).filter(|o| !o.assumed).map_or("weight as given", |o| o.row.name)));
+    }
     let o = of(part)?;
     Some((volume * o.row.density / 1000.0, if o.assumed { ASSUMED } else { o.row.name }))
 }
@@ -163,7 +167,7 @@ pub fn weight_of(part: &PartModel) -> Option<Weight> {
     let (grams, material) = mass_of(part)?;
     let at = part.mass_props()?.centroid;
     let solid = Weight { grams, at, material };
-    if part.reference || !is_printed(part) || crate::infill::has_core(part) {
+    if part.reference || part.weighs.is_some() || !is_printed(part) || crate::infill::has_core(part) {
         return Some(solid);
     }
     Some(crate::printing::shell_of(part).map_or(solid, |s| Weight { grams: grams * s.share, at: s.at, material }))
@@ -186,12 +190,26 @@ const KEYS: &[(&str, &str)] = &[
     ("expansion", "23.6e-6"),
     ("conductivity", "167 W/m/K"),
     ("specific_heat", "896 J/kg/K"),
+    ("emissivity", "0.85"),
+    ("finish", "anodised"),
     ("friction", "0.4"),
     ("bend", "1.5"),
     ("k_factor", "0.42"),
     ("kind", "aluminium"),
     ("made", "machined"),
     ("from", "al6061"),
+];
+
+/// Finishes, and how well each radiates against a black surface (textbook tables; it is the coat
+/// that radiates, whatever is under it).
+const FINISHES: &[(&[&str], f64)] = &[
+    (&["anodised", "anodized"], 0.85),
+    (&["painted", "powder_coated", "coated", "enamelled"], 0.9),
+    (&["blackened", "black_oxide", "blued"], 0.8),
+    (&["rusty", "oxidised", "oxidized"], 0.7),
+    (&["galvanised", "galvanized"], 0.25),
+    (&["plated", "chromed"], 0.1),
+    (&["polished"], 0.05),
 ];
 
 fn class_named(w: &str) -> Option<Class> {
@@ -316,6 +334,13 @@ fn one(ev: &Ev, own: &[&'static Material], name: &Ident, fields: &[(Ident, Expr)
                 }
                 continue;
             }
+            "finish" => {
+                match word(e).as_deref().and_then(|w| FINISHES.iter().find(|f| f.0.contains(&w))) {
+                    Some(f) => m.emissivity = Some(f.1),
+                    None => diags.push(err("that is not a finish Ploceus knows".into(), e.span, format!("one of {}, or how well it radiates: `emissivity: 0.85`", FINISHES.iter().map(|f| f.0[0]).collect::<Vec<_>>().join(", ")))),
+                }
+                continue;
+            }
             _ => {}
         }
         let v = match ev.eval(e, None, true) {
@@ -356,6 +381,7 @@ fn one(ev: &Ev, own: &[&'static Material], name: &Ident, fields: &[(Ident, Expr)
             "expansion" | "bend" => x >= 0.0,
             "friction" => (0.0..3.0).contains(&x),
             "k_factor" => (0.0..=0.5).contains(&x),
+            "emissivity" => x > 0.0 && x <= 1.0,
             _ => x > 0.0,
         };
         if !fits {
@@ -376,6 +402,7 @@ fn one(ev: &Ev, own: &[&'static Material], name: &Ident, fields: &[(Ident, Expr)
     set(&mut m.thermal_conductivity, "conductivity");
     set(&mut m.specific_heat, "specific_heat");
     set(&mut m.friction, "friction");
+    m.emissivity = get("emissivity").or(m.emissivity);
     if let Some(b) = get("bend") {
         m.bend = Some(b);
     }

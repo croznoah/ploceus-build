@@ -1,0 +1,57 @@
+(12.9, (9, 0, 30), 'arm 36134 base 33696 ratio 0.93')
+ploceus: fine FEA of `bucket` in case pry took 3.2 s (36,368 tetrahedra)
+ploceus: fine FEA of `stick` in case push took 3.6 s (65,741 tetrahedra)
+excavator: Toy excavator for a 4 year old: big pins, click joints, hidden stops
+built in 5884 ms, 15 parts, 1 error, 1 warning (13 accepted); 8 checks pass, 1 not run
+checks
+  pass  single_solid(chassis, cab, boom, stick, bucket, king_pin, pin1, axle1, wheel_l1)  [C0101]
+  pass  min_wall(cab, boom, stick, bucket) >= 2  (min_wall(cab, boom, stick, bucket) is 2.191 mm in `boom` (thinnest of 4 parts; `cab` 3.5 mm, `stick` 2.19 mm, `bucket` 3.11 mm), between `hubs.side[1]` and `stop_a.side(7)` near (48.7, -3.8, 84.2))  [C0201]
+  pass  safety_factor(chassis, case: stand) >= 2  (safety_factor(chassis, case: stand) is 30.6 (against PETG yield 30.8 MPa in the peak's direction; peak 1.01 MPa at (35.5, 2.8, 45.6)) in case stand [FEA: 87,372 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes 4 … [more: --detail all]
+  pass  safety_factor(cab, case: stop) >= 2  (safety_factor(cab, case: stop) is 6.67 (against PETG yield 42.9 MPa in the peak's direction; peak 6.44 MPa at (42, -3, 84.6), on `peg.side`) in case stop [FEA: 41,143 quadratic tets, from the cache; fine FEA: the quick one could not answer]; assumes 4 … [more: --detail all]
+  pass  safety_factor(boom, case: press, ignore: …) >= 2  (safety_factor(boom, case: press, ignore: …) is 4.95 (against PETG yield 45 MPa in the peak's direction; peak 9.09 MPa at (53.7, -16.5, 108)) in case press [FEA: 10,001 quadratic tets, 812 ms; it is not a clean beam, plate or pressure vessel … [more: --detail all]
+  pass  safety_factor(stick, case: push) >= 2  (safety_factor(stick, case: push) is 12.2 (against PETG yield 41.4 MPa in the peak's direction; peak 3.4 MPa at (165.7, -33.2, 132.9), where `e1.face` meets `body.round(6)`) in case push [FEA: 65,741 quadratic tets, 3400 ms; fine FEA: the quick one … [more: --detail all]
+  pass  safety_factor(bucket, case: pry) >= 2  (safety_factor(bucket, case: pry) is 16.8 (against PETG yield 44.5 MPa in the peak's direction; peak 2.65 MPa at (166.7, -31.1, 69.7)) in case pry [FEA: 36,368 quadratic tets, 3215 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) … [more: --detail all]
+  pass  flex_strain(axle2, case: snap) <= 0.02  (flex_strain is 0.005 (0.522% at (55.7, 32.5, 24.4); PETG takes 2% over and over), pushed `axle2.barb.side` 0.9 mm with 15.5 N [followed in 3 steps as it turns, with its stiffness as when straight; 5637 quadratic tets]; PETG taken as printed as … [more: --detail all]
+note[N0300] motion: `cab` hinge about +z through (0, 0, 60), 0..360°: moves freely, hits nothing
+note[N0300] motion: `boom` hinge about +y through (42, 0, 104), -15..30° on `cab`: see W0570
+note[N0300] motion: `stick` hinge about +y through (174, 0, 176), -45..0° on `boom`: see W0570
+note[N0300] motion: `bucket` hinge about +y through (174, 0, 78), -45..30° on `stick`: see W0570
+note[N0300] motion: `axle1` hinge about +y through (-54, 0, 28), 0..360°: moves freely, hits nothing
+note[N0300] motion: `axle2` hinge about +y through (54, 0, 28), 0..360°: moves freely, hits nothing
+note[N0313] several joints at their ends at once: with `boom` at 30°, `stick` at 0°, `bucket` at 30°, `chassis` meets `bucket`, `wheel_r2` meets `bucket`. Each … [more: --detail N0313]
+note[N0202] bill of materials: make chassis (424.3 g PETG, 334.1 cm³), king_pin (26.2 g PETG, 20.7 cm³), axle1 (17.2 g PETG, 13.5 cm³), axle2 (17.2 g PETG, … [more: --detail N0202]
+note[N0604] print: `cab` lies on its -z side as modelled: 138 x 84 x 90 mm, 10686.1 mm² on the bed; needs support under 2 faces (54.1 mm²): `win_l.side(3)` a … [more: --detail N0604]
+note[N0604] print: `boom` lies on its +y side (`print: +y`): 176 x 116 x 24 mm, 5657 mm² on the bed; needs support under 1 face (189.4 mm²): `stop_b.floor` a … [more: --detail N0604]
+note[N0604] print: `stick` lies on its +x side (`print: +x`): 40.8 x 142 x 44 mm, 3135.8 mm² on the bed; needs support under 2 faces (24.4 mm²): `peg.side` … [more: --detail N0604]
+note[N0604] print: `bucket` lies on its +x side (`print: +x`): 60 x 90 x 61.5 mm, 2174.4 mm² on the bed; needs support under 1 face (16.7 mm²): `peg.side` … [more: --detail N0604]
+note[N0602] material: `chassis` PETG 424.3 g solid, about 161.2 g printed, 52.78 m of filament; `king_pin` PETG 26.2 g solid, about 16.8 g printed, 5.51 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 3 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `wheel_l1`, `cab`, `boom`; plate 2: `chassis`, … [more: --detail N0603]
+note[N0705] simulations: 2 checks simulated after the build (1 pass, 0 fail), not answered: `flex_strain(pin1, case: snap_pin) <= 0.015`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+
+problems
+error[E0641] `pin1.body.head`: `pin1.body` has no face `head`
+warning[W0751] boom: `boom` lying on its +y side needs support under 189.4 mm²: `stop_b.floor` a flat underside sticking out 4.8 mm over nothing (held at one end only, so it is no bridge), 189.4 mm² at [x 169.6..189.3, y -5, z 154..169.5] (`stop_b.floor` faces +y)
+summarised: the full digest is 37006 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 8 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] pin1.body.head; fix: its faces are: pin1.body.barb.bottom, pin1.body.barb.side, pin1.body.barb.top, pin1.body.bottom, pin1.body.core.bore, pin1.body.core.floor, pin1.body.rim.face, …; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 151 ms)
+=======
+note[N0300] motion: `cab` hinge about +z through (0, 0, 60), 0..360°: moves freely, hits nothing
+note[N0300] motion: `boom` hinge about +y through (42, 0, 104), -15..30° on `cab`: moves freely, hits nothing on the way; stopped at -15° (`boom` meets `cab`) and 30° (`boom` meets `cab`)
+note[N0300] motion: `stick` hinge about +y through (174, 0, 176), -45..0° on `boom`: moves freely, hits nothing on the way; stopped at -45° (`stick` meets … [more: --detail N0300]
+note[N0300] motion: `bucket` hinge about +y through (174, 0, 78), -45..30° on `stick`: moves freely, hits nothing on the way; stopped at -45° (`bucket` meets `stick`) and 30° (`bucket` meets `stick`)
+note[N0300] motion: `axle1` hinge about +y through (-54, 0, 28), 0..360°: moves freely, hits nothing
+note[N0300] motion: `axle2` hinge about +y through (54, 0, 28), 0..360°: moves freely, hits nothing
+note[N0313] several joints at their ends at once: with `boom` at 30°, `stick` at 0°, `bucket` at 30°, `chassis` meets `bucket`, `wheel_r2` meets `bucket`. Each … [more: --detail N0313]
+note[N0591] `accept W0570 boom` is no longer needed: this build has no such warning
+note[N0591] `accept W0570 stick` is no longer needed: this build has no such warning
+note[N0591] `accept W0570 bucket` is no longer needed: this build has no such warning
+note[N0313] several joints at their ends at once: with `boom` at 30°, `stick` at 0°, `bucket` at 30°, `chassis` meets `bucket`, `wheel_r2` meets `bucket`. Each moves freely on its own; if they can get there together, limit a range or make room
+note[N0703] balance: `cab` with `king_pin`, `pin1`, `boom`, `stick`, `pin2`, `bucket`, `pin3` (528.997 g) turns about the z axis through (0, 0, 60): centre of mass (71.9, -6.2, 99.5) at 72.1 mm from t
+note[N0703] balance: `boom` with `stick`, `pin2`, `bucket`, `pin3` (258.921 g) turns about the y axis through (42, 0, 104): centre of mass (149.4, -14.8, 112.9) at 107.8 mm from the axis, inertia 4300
+note[N0703] balance: `stick` with `pin2`, `bucket`, `pin3` (175.112 g) turns about the y axis through (174, 0, 176): centre of mass (173.5, -15.1, 93.9) at 82.1 mm from the axis, inertia 1686242 g·mm²
+note[N0703] balance: `bucket` with `pin3` (82.64 g) turns about the y axis through (174, 0, 78): centre of mass (171.6, -15.2, 50) at 28.1 mm from the axis, inertia 138382 g·mm² about it; gravity turn
+note[N0703] balance: `axle1` with `wheel_l1`, `wheel_r1` (63.411 g) turns about the y axis through (-54, 0, 28): centre of mass (-54, 0, 28.1) at 0.1 mm from the axis, inertia 21038 g·mm² about it; it
+note[N0703] balance: `axle2` with `wheel_l2`, `wheel_r2` (63.411 g) turns about the y axis through (54, 0, 28): centre of mass (54, 0, 28.1) at 0.1 mm from the axis, inertia 21038 g·mm² about it; it s
+in all PETG 809.6 g, 265.05 m (printed with 4 walls, 4 top a

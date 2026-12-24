@@ -10,6 +10,7 @@ design name "one-line description"        // optional, first
 
 param height = 18 in 10..40                // adjustable value; range is checked on every build
 param width  = 60mm                        // a range is optional
+param belt   = 9 mm in [9, 15]             // or the only values it may have
 param angle  = 30deg
 let outer = size(width + 2*wall, 40)       // derived value; cannot be changed directly
 let holes = corners(width - 8, 32)
@@ -66,7 +67,7 @@ Write items in this order: `design`, `printer`, `param`, `let`, `part`, then loa
 - Materials as values: `material(PETG).yield`, `box.material.softening`, or plain `material` (the printer's): `density`, `E`, `yield`, `poisson`, `softening` (heat-deflection temperature), `glass_transition`, `expansion`, `conductivity`, `specific_heat`. Typical datasheet values, along the layers. `check material.softening - 10 K >= 60 degC`.
 - Arithmetic: `+ - * /` and parentheses, e.g. `board_l + 2*wall + 6`.
 - Functions: `min(a, b)`, `max(a, b)`, `abs(x)`, `round_down(x)`, `round_up(x)` (to a whole number; `floor` and `ceil` are the same), `sqrt(x)`, `pow(x, 3)`, `sin(x)`, `cos(x)`, `tan(x)`, `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)`, `pi`.
-- One value or another: `param depth = if lid > 3 then 12 else 8`, anywhere a value goes (`if a > b then x else if … then … else y`); only the one taken is worked out.
+- One value or another: `param depth = if lid > 3 then 12 else 8`, anywhere a value goes (`if a > b then x else if … then … else y`); only the one taken is worked out. Several at once: `if a > b and b > 2 or c == 1` (`and` before `or`; brackets work), in a `for … if …` too.
 - How high a face lies: `body.top.z` (`.x`, `.y` on faces across those axes; a level face only), as in `at {z: base.top.z + 4}`.
 - Points from a formula: `[for i in 0..8: [i * 5, 3 * sin(i * 45)]]` is a list with one item for each whole number, **both ends included** (here 9 points). Two at once, for a field of points: `[for i in 0..2, j in 0..3: {x: i * 20, y: j * 15}]`. It works wherever a list does, and mixes with written items: `polygon([[0, 0], for i in 0..8: [i * 5, 10 + sin(i * 45)], [40, 0]], h: 4)`, `at [for i in 0..5: {x: i * 8, y: i * i}]`. For a closed outline round a circle stop one short: `spline([for i in 0..23: [20 * cos(i * 15), 20 * sin(i * 15)]], h: 5)`. The ends can be params (`0..n`). To go backwards, subtract: `for i in 0..n: [n - i, 0]`. To leave some out: `[for i in 0..8 if i != 4: {x: i * 10}]`. Use this instead of working coordinates out elsewhere and pasting them, so the params still change the shape.
 - **The same lines for each number**: `for i in 1..8 { … }` round whole lines writes them once per number (both ends included; a single line can follow a colon: `for i in 1..3: rib[i] = add …`), at the top level, inside a part and inside `assembly`. A name with the number in brackets is one name for each: `part blade[i] material PETG { … }` makes `blade1` to `blade8`, and `blade[3]` names one of them anywhere. `for i in 1..8 if i % 3 != 0 {` leaves some out. Two counters at once: `for i in 1..3, j in 1..4: key[i][j] = cut …` makes `key1_1` to `key3_4`. A name cannot hold a number below 0: count from 0 and subtract in the sums. In quotes, `"{i}"` is the number and `"{i * 5}"` a sum:
@@ -108,7 +109,7 @@ How each part prints is a `print:` note: the side on the bed (as modelled, `part
 fixed bracket.screws                         // held: screwed, glued or clamped there (several: a, b)
 rests bracket.plate.side(+y)                 // lies against a wall or table, which only pushes back
 load 1.25 mm on clip.lip toward +x             // pushed that far (a snap arm, a clip opened): the build finds the force and says it
-load 30 N on bar.body.side(+z) within x 80..100   // only that stretch of the faces (also after `fixed`, `rests`, `pressure`; `within x 0..40, z 10..20`)
+load 30 N on bar.body.side(+z) within x 80..100   // only that stretch of the faces (also after `fixed`, `rests`, `pressure`; `within x 0..40, z 10..20`); a face is held over all of it, so say `within` where only part of it is glued or clamped
 load 20 N at hook.tip toward -z              // a force at a point or a face's middle (`along -z` is the same); one place a line
 load 5 N at {x: 9, y: 0, z: 4} on pinion toward -x   // at a point of one part, where others are near it (a gear's tooth)
 load 2 kg on shelf.top                       // a weight, spread over the face, down

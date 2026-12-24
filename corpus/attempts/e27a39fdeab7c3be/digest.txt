@@ -1,0 +1,43 @@
+total 0
+drwxr-xr-x. 1 user user 14 Dec 24 13:19 .
+drwx------. 1 user user 98 Dec 24 13:19 ..
+drwxr-xr-x. 1 user user  0 Dec 24 13:19 scratch
+built in 0 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0101 = (each with its fix under `problems` at the end)
+
+problems
+error[E0101] expected `=` after the feature name, found `edges`
+  --> design.weave:31:10
+   |  fillet edges(body.side(-y), body.side(-x)) 5
+   |         ^^^^^
+   = fix: every feature line is `fillet = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `edges`
+  --> design.weave:32:10
+   |  fillet edges(body.side(-y), body.side(+x)) 3
+   |         ^^^^^
+   = fix: every feature line is `fillet = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `edges`
+  --> design.weave:33:10
+   |  fillet edges(small.side(-y), small.side(+x)) 5
+   |         ^^^^^
+   = fix: every feature line is `fillet = <shape or operation> …`
+end: 3 errors, 0 warnings; first error[E0101] =; fix: every feature line is `fillet = <shape or operation> …`; all of them, with fixes, under `problems` above
+built in 0 ms, 0 parts, 3 errors, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0101] expected `=` after the feature name, found `edges`
+  --> design.weave:31:10
+   |  fillet edges(body.side(-y), body.side(-x)) 5
+   |         ^^^^^
+   = fix: every feature line is `fillet = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `edges`
+  --> design.weave:32:10
+   |  fillet edges(body.side(-y), body.side(+x)) 3
+   |         ^^^^^
+   = fix: every feature line is `fillet = <shape or operation> …`
+error[E0101] expected `=` after the feature name, found `edges`
+  --> design.weave:33:10
+   |  fillet edges(small.side(-y), small.side(+x)) 5
+   |         ^^^^^
+   = fix: every feature line is `fillet = <shape or operation> …`
+nothing to render

@@ -1,0 +1,145 @@
+design v_twin "Hand-cranked 90 degree V-twin desk model"
+
+param total_h = 120 in 110..150        // table to the highest fin
+param throw = 13 in 10..14             // crank radius: the stroke is twice this
+param rod_l = 50 in 48..56             // pin to pin
+param bore = 26
+param slide_gap = 0.3 in 0.2..0.5      // piston to bore, each side
+param pin_d = 10                       // crankpin
+param shaft_d = 12
+param turn_gap = 0.4 in 0.3..0.6       // on the diameter of every turning pin
+
+// ---- along each cylinder: s from the crank axis, t across it
+let c = cos(45)
+let bar_lo = 27                        // foot of the barrels
+let bar_hi = rod_l + throw + 11        // top of the barrels
+let fin_r = bore/2 + 7
+let zc = total_h - (bar_hi + fin_r) * c    // height of the crank axis
+let sg = [-1, 1]
+let X(i, s, t) = sg[i] * s * c + t * c
+let Z(i, s, t) = zc + s * c - sg[i] * t * c
+let band(i, s1, s2, t) = polygon([X(i, s1, -t), Z(i, s1, -t)], [X(i, s2, -t), Z(i, s2, -t)], [X(i, s2, t), Z(i, s2, t)], [X(i, s1, t), Z(i, s1, t)])
+// built with the crankpin straight up: both pistons at the same height
+let s0 = throw * c + sqrt(rod_l * rod_l - throw * throw / 2)
+
+// ---- front to back: the back plate's front is y = 0
+let plate_t = 10
+let web_t = 11
+let rod_t = 6
+let web_y = -0.2 - web_t                                   // front of the rear web
+let yc = [web_y - 0.3 - rod_t/2, web_y - 0.6 - 1.5*rod_t]  // middle of each rod and cylinder
+let front_y = web_y - 0.9 - 2*rod_t                        // back of the front web
+let front_t = 7
+let key_l = 4
+let base_t = 10
+let sink = 3
+let hub_y = plate_t + 0.2
+
+let web_shape = polygon([-23, zc - 23], [23, zc - 23], [23, zc - 1, r: 2], [9, zc + 8, r: 5], [9, zc + 23], [-9, zc + 23], [-9, zc + 8, r: 5], [-23, zc - 1, r: 2])
+
+part base material PLA color "#3a3f47" {
+  slab = rounded_box(134, 84, h: base_t, r: 8) at {x: 0, y: -8, z: 0}
+  seat = cut box(80.4, 44.4, h: sink) at {x: 0, y: -12, z: base_t - sink}
+  screws = cut hole(M3 countersunk) on slab.bottom at [{x: -30, y: -12}, {x: 30, y: -12}] through
+  name = cut text("V-TWIN", size: 9, depth: 0.8) on slab.top at {x: 0, y: -42}
+  soft = chamfer edges(slab.top, slab) 1.2
+}
+
+part frame material PLA color "#8d959e" print: +y {
+  disc = cylinder(d: 66, h: plate_t) at {x: 0, y: plate_t, z: zc} along -y
+  foot = add box(80, 44, h: 12) at {x: 0, y: -12, z: base_t - sink}
+  post = add polygon([-40, base_t], [40, base_t], [32, zc], [-32, zc], h: plate_t) at {y: plate_t} along -y
+  for i in 1..2 {
+    arm[i] = add band(i, 0, bar_hi, fin_r)(h: plate_t) at {y: plate_t} along -y
+    back[i] = add band(i, bar_lo, bar_hi, bore/2 + 3)(h: -yc[i] + 1) at {y: 1} along -y
+    barrel[i] = add cylinder(d: bore + 6, h: bar_hi - bar_lo) at {x: X(i, bar_lo, 0), y: yc[i], z: Z(i, bar_lo, 0)} along [sg[i], 0, 1]
+  }
+  for i in 1..2, k in 0..7 {
+    finback[i][k + 1] = add band(i, bar_hi - 2 - 5.4*k, bar_hi - 5.4*k, fin_r)(h: -yc[i] + 1) at {y: 1} along -y
+    fin[i][k + 1] = add cylinder(d: 2*fin_r, h: 2) at {x: X(i, bar_hi - 2 - 5.4*k, 0), y: yc[i], z: Z(i, bar_hi - 2 - 5.4*k, 0)} along [sg[i], 0, 1]
+  }
+  for i in 1..2 {
+    cyl[i] = cut cylinder(d: bore, h: bar_hi - bar_lo + 4) at {x: X(i, bar_lo - 2, 0), y: yc[i], z: Z(i, bar_lo - 2, 0)} along [sg[i], 0, 1]
+    window[i] = cut band(i, bar_lo - 2, bar_hi + 2, 9)(h: 30) at {y: yc[i]} along -y
+  }
+  // lower half of a crankcase round the webs
+  rim = add polygon([-33, zc - 4], [-33, zc - 33], [33, zc - 33], [33, zc - 4], h: 12) at {y: 0.5} along -y
+  room = cut cylinder(d: 56, h: 40) at {x: 0, y: 0, z: zc} along -y
+  bearing = cut hole(d: shaft_d + turn_gap) at {x: 0, y: 0, z: zc} along +y through
+  taps = cut hole(M3 tap printed, depth: 10) on foot.bottom at [{x: -30, y: -12}, {x: 30, y: -12}]
+}
+
+part crankshaft material PLA color "#c9ced4" print: -y {
+  web = cylinder(d: 44, h: web_t) at {x: 0, y: -0.2, z: zc} along -y
+  shape = intersect web_shape(h: web_t + 2) at {y: 0.8} along -y
+  shaft = add cylinder(d: shaft_d, h: hub_y + 5.4) at {x: 0, y: -0.4, z: zc} along +y
+  flat = cut box(x: 20, y: 10, z: 10) at {x: 0, y: hub_y + 5, z: zc + 4}
+  socket = cut cylinder(d: pin_d + 0.2, h: key_l + 0.3) at {x: 0, y: web_y, z: zc + throw} along +y
+  key = add box(x: 9, y: key_l + 0.3, z: 2) at {x: 0, y: web_y + (key_l + 0.3)/2, z: zc + throw + 3.7}
+  tap = cut hole(M3 tap printed) at {x: 0, y: web_y, z: zc + throw} along +y through
+  end_tap = cut hole(M3 tap printed, depth: 10) on shaft.top
+}
+
+part crankpin material PLA color "#c9ced4" print: -y {
+  web = cylinder(d: 44, h: front_t) at {x: 0, y: front_y, z: zc} along -y
+  shape = intersect web_shape(h: front_t + 2) at {y: front_y + 1} along -y
+  pin = add cylinder(d: pin_d, h: web_y - front_y + key_l + 0.2) at {x: 0, y: front_y - 0.2, z: zc + throw} along +y
+  flat = cut box(x: 12, y: 10, z: 4) at {x: 0, y: web_y + 5, z: zc + throw + 3.6}
+  screw = cut hole(M3 countersunk) on web.top at {x: 0, z: zc + throw} through
+}
+
+for i in 1..2 {
+  part piston[i] material PLA color "#e0a03a" print: [sg[i], 0, 1] {
+    body = cylinder(d: bore - 2*slide_gap, h: 19) at {x: X(i, s0 - 9, 0), y: yc[i], z: Z(i, s0 - 9, 0)} along [sg[i], 0, 1]
+    rings = cut tube(od: bore + 4, id: bore - 2*slide_gap - 1.6, h: 1) at [for q in [4, 7]: {x: X(i, s0 + q - 0.5, 0), y: yc[i], z: Z(i, s0 + q - 0.5, 0)}] along [sg[i], 0, 1]
+    slot = cut band(i, s0 - 10, s0 + 6.6, 7.6)(h: rod_t + 0.8) at {y: yc[i] + rod_t/2 + 0.4} along -y
+    eye = cut cylinder(d: 5.1, h: 23) at {x: X(i, s0, 0), y: yc[i] + 13, z: Z(i, s0, 0)} along -y   // blind: the front stays shut
+  }
+  part wrist[i] material PLA color "#c9ced4" {
+    pin = cylinder(d: 5, h: 21.5) at {x: X(i, s0, 0), y: yc[i] + 11.7, z: Z(i, s0, 0)} along -y
+  }
+  part rod[i] material PLA color "#b8433a" print: -y {
+    shank = stroke([0, zc + throw], [X(i, s0, 0), Z(i, s0, 0)], w: 8, h: rod_t) at {y: yc[i] + rod_t/2} along -y
+    big = add cylinder(d: 17, h: rod_t) at {x: 0, y: yc[i] + rod_t/2, z: zc + throw} along -y
+    small = add cylinder(d: 12, h: rod_t) at {x: X(i, s0, 0), y: yc[i] + rod_t/2, z: Z(i, s0, 0)} along -y
+    big_eye = cut hole(d: pin_d + turn_gap) at {x: 0, y: yc[i], z: zc + throw} along -y through
+    small_eye = cut hole(d: 5 + turn_gap) at {x: X(i, s0, 0), y: yc[i], z: Z(i, s0, 0)} along -y through
+  }
+}
+
+part handle material PLA color "#b8433a" print: -y {
+  arm = stroke([0, zc], [22, zc], w: 18, h: 9, round: true) at {y: hub_y + 9} along -y
+  knob = add cylinder(d: 12, h: 24.2) at {x: 22, y: hub_y + 8.8, z: zc} along +y
+  socket = cut cylinder(d: shaft_d + 0.2, h: 5) at {x: 0, y: hub_y, z: zc} along +y
+  key = add box(x: 11, y: 5, z: 3) at {x: 0, y: hub_y + 2.5, z: zc + 4.1}
+  screw = cut hole(M3 countersunk) on arm.bottom at {x: 0, z: zc} through
+  soft = fillet knob.top.edges 3
+}
+
+assembly {
+  crankshaft hinge +y at {x: 0, z: zc} continuous "turn the handle"
+  crankpin with crankshaft
+  handle with crankshaft
+  for i in 1..2 {
+    rod[i] hinge +y at {x: 0, z: zc + throw} on crankshaft
+    piston[i] slide [sg[i], 0, 1]
+    rod[i] hinge +y at {x: X(i, s0, 0), z: Z(i, s0, 0)} on piston[i]
+    wrist[i] with piston[i]
+  }
+}
+
+hardware M3x16 countersunk x2 at base.screws "from below into the frame"
+hardware M3x30 countersunk x1 at crankpin.screw "through the crankpin"
+hardware M3x12 countersunk x1 at handle.screw "handle to shaft"
+
+fixed crankshaft.shaft.side
+load 20 N on handle.knob.side(+z)
+check assembly_safety(handle) >= 2
+check single_solid(base, frame, crankshaft, crankpin, piston[1], piston[2], rod[1], rod[2], handle)
+check min_wall(base, frame, crankshaft, crankpin, rod[1], rod[2], handle) >= 1.4
+check height(frame) <= total_h
+check top(frame) >= total_h - 1
+check top(frame) <= total_h + 1
+check cycle(crankshaft)
+check assembly_order()
+check fits_bed(frame, base, bed: size(220, 220, 250))

@@ -264,6 +264,8 @@ pub struct Material {
     pub neutral: Option<f64>,
     /// A metal that creeps in a warm room (zinc).
     pub creeps_cold: bool,
+    /// How well its surface radiates against a black one, where the design says (its finish).
+    pub emissivity: Option<f64>,
 }
 
 /// What the printed plastics have in common.
@@ -306,6 +308,7 @@ const PRINTED: Material = Material {
     bend: None,
     neutral: None,
     creeps_cold: false,
+    emissivity: None,
 };
 
 const SRC_STD: &str = "mechanical [DS]; thermal, Poisson, friction [HB]; fatigue and creep [LIT]; snap strains [DG]";

@@ -55,6 +55,12 @@ Status: **done** = built, tried and working · **planned** = not written yet
 | Nut and washers on a bolt (round 14) | `hardware M8x50 hex bolt x1 at fork.hole nut: lock washer: both`. Also `plain`, `thin`, `flange`, `wing`, `cap`; `washer: nut`, `head` or `[large, nut]` | Three designs bolted right through; the nut was not drawn, bought or checked, and the bolt "bit into nothing". Now the length and the room for the nut are checked | done |
 | O-rings that follow their groove (round 14) | `hardware 68x3 o ring x1 at body.groove`, for a groove of any outline, round a shaft or in a bore. Says how far it is pressed, stretched and how full the groove is; W0594 when it does not seal, with the size that does | A sealed case's ring was drawn round, sticking out through the walls of its rounded groove, with no warning | done |
 | Set screws where they press (round 14) | `hardware M5x10 set screw x1 at hub.tap` goes in until its tip meets the shaft; `depth: 3` puts it 3 mm below the face | It always sat level with the face, so its length and thread went unchecked | done |
+| What is between two parts (before round 15) | `contact paste between chip, sink` (`pad`, `glue`, `dry`), or a data sheet's `contact 0.3 K/W between relay, sink` | Paste drawn as a part 0.1 mm thick was left out of the heat solve, and there was no line for a joint | done |
+| Finish of a material (before round 15) | `material black from al6061 { finish: anodised }` (painted, blackened, polished, …), or `emissivity: 0.85` | An anodised heatsink was worked out as bare metal, which runs hotter | done |
+| Weight of a bought thing (before round 15) | `part tv reference weighs 9 kg {` | A TV's weight had to be faked with a solid block of another material | done |
+| Several conditions (before round 15) | `if a > 2 and b < 3 or c == 1 then … else …`, and in `for … if …` | Two `if`s had to be put inside each other | done |
+| A param with a list of values (round 15) | `param belt = 9 mm in [9, 15]`, also for words: `param screw_size = "M4" in ["M4", "M5"]` | A range lets through sizes nobody sells | done |
+| Several parts in one `assembles` check (round 15) | `check assembles(knob, [base, keeper])` | A list of parts was refused | done |
 
 ## Shorter or more natural ways to write things
 
@@ -195,3 +201,8 @@ Before that:
 | Strength of perforated plates | An answer, if a rough one, for a deck with many holes |
 | Does it float | A check for boats, soap dishes and bath toys |
 | How many to print | A part printed several times, said once |
+| A joint that moves in steps | Press, turn, lift (a bayonet, a cam lock): the motion check follows only one move at a time. Asked for in round 15 |
+| Named resting positions | `position winter { … }`: parts taken out, turned and put back, each position checked like the first |
+| An assembly order given by the designer | Steps to check, where now one is searched for |
+| Turned parts | `made: turned`, checked against what a lathe can cut |
+| Infill for one part | A sparse and a solid part in one design |

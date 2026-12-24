@@ -1,0 +1,100 @@
+v_twin: Hand-cranked 90 degree V-twin desk model
+built in 1975 ms, 11 parts, 1 error, 6 warnings; 1 of 9 checks FAILED, 1 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 handle.knob.side(+z), W0600 base.name, W0755 frame, W0526 frame.foot, W0519 crankshaft.tap, W0751 wrist1 and 1 more (each with its fix under `problems` at the end)
+
+part base (PLA): 134 x 84 x 10 mm (x -67..67, y -50..34, z 0..10), 100,752 mm³, 79 faces, keeps 10.9 ml of water standing after a rinse (10 mm deep), 2 holes or loops through
+  (5 more features built; --detail base lists them)
+
+part frame (PLA, printed): 132.936 x 48.661 x 113 mm (x -66.468..66.468, y -38.661..10, z 7..120), 172,044 mm³, 229 faces, 1 hole or loop through
+  (49 more features built; --detail frame lists them)
+
+part crankshaft (PLA, printed): 43.994 x 26.4 x 44 mm (x -21.997..21.997, y -11.2..15.2, z 31.532..75.532), 14,981.3 mm³, 20 faces, 1 hole or loop through
+  (8 more features built; --detail crankshaft lists them)
+
+part crankpin (PLA, printed): 43.994 x 23.9 x 44 mm (x -21.997..21.997, y -31.1..-7.2, z 31.532..75.532), 9,795.3 mm³, 16 faces, 1 hole or loop through
+  (5 more features built; --detail crankpin lists them)
+
+part piston1 (PLA, printed): 31.396 x 25.4 x 31.396 mm (x -57.304..-25.908, y -27.2..-1.8, z 79.44..110.836), 7,567.9 mm³, 19 faces, 1 hole or loop through
+  (4 features built; --detail piston1 lists them)
+
+part wrist1 (PLA): 5 x 21.5 x 5 mm (x -43.753..-38.753, y -24.3..-2.8, z 92.285..97.285), 422.2 mm³, 3 faces
+  pin  cylinder d5 h21.5 at … along -y        +422.2 mm³  [x -43.75..-38.75, y -24.3..-2.8, z 92.28..97.28]
+
+part rod1 (PLA, printed): 55.753 x 6 x 42.753 mm (x -47.253..8.5, y -17.5..-11.5, z 58.032..100.785), 3,136 mm³, 8 faces, 2 holes or loops through
+  (5 features built; --detail rod1 lists them)
+
+part piston2 (PLA, printed): the same as `piston1`, at x 25.91..57.3, y -33.5..-8.1, z 79.44..110.84
+
+part wrist2 (PLA): the same as `wrist1`, at x 38.75..43.75, y -30.6..-9.1, z 92.28..97.28
+
+part rod2 (PLA, printed): the same as `rod1`, at x -8.5..47.25, y -23.8..-17.8, z 58.03..100.78
+
+part handle (PLA, printed): 40 x 33 x 18 mm (x -9..31, y 10.2..43.2, z 44.532..62.532), 7,931.2 mm³, 16 faces, 1 hole or loop through
+  (6 features built; --detail handle lists them)
+
+checks
+  skip  assembly_safety(handle) >= 2  (nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face>`)  [C0439]
+  pass  single_solid(base, frame, crankshaft, crankpin, piston1, piston2, rod1, rod2, handle)  [C0101]
+  pass  min_wall(base, frame, crankshaft, crankpin, rod1, rod2, handle) >= 1.4  (min_wall(base, frame, crankshaft, crankpin, rod1, rod2, handle) is 1.9 mm in `crankpin` (thinnest of 7 parts; `base` 3.3 mm, `frame` 2 mm, `crankshaft` 2.7 mm, `rod1` 3.3 mm, `rod2` 3.3 mm, `handle` 2.9 mm), between … [more: --detail all]
+  pass  height(frame) <= total_h  (height(frame) is 113 mm)  [C0206]
+  pass  top(frame) >= total_h - 1  (top(frame) is 120 mm)  [C0207]
+  pass  top(frame) <= total_h + 1  (top(frame) is 120 mm)  [C0207]
+  pass  cycle(crankshaft)  (mechanism: 7 joints, 1 free motion; driven by `crankshaft`; `crankshaft` turns all the way round; `rod1` ranges -360° to 0°; `piston1` ranges -21.34 mm to 4.66 mm; turns back at -21.34 mm at `crankshaft` = 135°, 4.66 mm at `crankshaft` = 315° (toggle positions: driven … [more: --detail all]
+  FAIL  assembly_order()  (`frame`, `crankshaft`, `piston1`, `wrist1`, `rod1`, `piston2`, `wrist2`, `rod2` cannot be put together in any order found, by themselves or some of them first as one piece (1259 ms): `wrist1` finds no way out past the rest; `wrist2` finds no way out past the rest; `rod2` finds no way out past the rest within its share of the budget; `rod1` finds no way out past the rest within its share of the budget; `piston2` finds no way out past the rest; `piston1` finds no way out past the rest; `crankshaft` finds no way out past the rest within its share of the budget. Open a way in for one of them, or change which part holds which)  [C0111]
+  pass  fits_bed(frame, base, bed: size(220, 220, 250))  [C0102]
+note[N0311] mechanism: closed loop `crankshaft`, `rod1`, `piston1`, `rod2`, `piston2` (closed by the second line joining `rod2` to `piston2` and `rod1` to … [more: --detail N0311]
+note[N0655] comes apart: `rod1` comes off `frame` in two moves: toward -x 1.2 mm, then toward -y (it goes on the other way round: toward +y, then toward +x 1.2 mm)
+note[N0655] comes apart: `rod2` comes off `frame` in two moves: toward +x 1.2 mm, then toward -y (it goes on the other way round: toward +y, then toward -x 1.2 mm)
+note[N0102] stands on the table (z 0) on: `base.slab` within x -67..67, y -50..34; `base.screws` (2 copies) within x -33.1..33.2, y -15.1..-8.9
+note[N0201] hardware: 2x M3x16 countersunk at `base.screws`: 16 mm long from the face (head sunk in); thread 9 mm into `frame`
+note[N0201] hardware: 1x M3x30 countersunk at `crankpin.screw`: 30 mm long from the face (head sunk in); thread 5.8 mm into `crankshaft`
+note[N0201] hardware: 1x M3x12 countersunk at `handle.screw`: 12 mm long from the face (head sunk in); thread 8 mm into `crankshaft`
+note[N0202] bill of materials: make base (124.9 g PLA, 100.8 cm³), frame (213.3 g PLA, 172 cm³), crankshaft (18.6 g PLA, 15 cm³), crankpin (12.1 g PLA, 9.8 … [more: --detail N0202]
+note[N0110] gaps between parts: `base` touches `frame` over x -40..40, y -34..10, z 7; `frame` to `crankshaft` 0.19 mm at the closest, near (4.5, 9.3, 57.6); … [more: --detail N0110]
+note[N0610] print: `wrist1` (72.1 mm²), `wrist2` (72.1 mm²) have no `print:`, so they are judged lying as modelled (-z down), where they need support: add `print: auto` to each to have a side picked, or `print: <side>`
+note[N0604] print: `base` lies on its -z side as modelled: 134 x 84 x 10 mm, 11138.4 mm² on the bed; needs no support
+note[N0604] print: `frame` lies on its +y side (`print: +y`): 132.9 x 113 x 48.7 mm, 8436.2 mm² on the bed; needs no support
+note[N0604] print: `crankshaft` lies on its -y side (`print: -y`): 44 x 44 x 26.4 mm, 1170 mm² on the bed; needs no support; bridges `socket.floor` 9.8 mm (within the 20 mm it spans)
+note[N0604] print: `crankpin` lies on its -y side (`print: -y`): 44 x 44 x 23.9 mm, 1213.5 mm² on the bed; needs no support
+note[N0604] print: `piston1` lies on its body.top side (`print: body.top`): 25.4 x 25.4 x 19 mm, 504.1 mm² on the bed; needs no support (the same for `piston2`)
+note[N0604] print: `wrist1` lies on its -z side as modelled: 5 x 21.5 x 5 mm, 0 mm² on the bed; needs support under 1 face (72.1 mm²): `pin.side` overhangs at … [more: --detail N0604]
+note[N0604] print: `rod1` lies on its -y side (`print: -y`): 55.7 x 42.7 x 6 mm, 521.7 mm² on the bed; needs no support (the same for `rod2`)
+note[N0604] print: `wrist2` lies on its -z side as modelled: 5 x 21.5 x 5 mm, 0 mm² on the bed; needs support under 1 face (72.1 mm²): `pin.side` overhangs at … [more: --detail N0604]
+note[N0604] print: `handle` lies on its -y side (`print: -y`): 40 x 18 x 33 mm, 545.3 mm² on the bed; needs no support; bridges `socket.floor` 10.8 mm (within the 20 mm it spans)
+note[N0602] material: `base` PLA 124.9 g solid, about 124.9 g printed, 41.89 m of filament; `frame` PLA 213.3 g solid, about 213.3 g printed, 71.53 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `base`, `frame`, `crankshaft`, `crankpin`, … [more: --detail N0603]
+note[N0705] simulations: 2 checks simulated after the build (1 pass, 0 fail), not answered: `assembly_safety(handle) >= 2`; each says which tier answered it
+note[N0702] water: `base` fills with up to 10.76 ml in 7 basin(s), 10.76 ml stays after draining: basin 1 on `base.name.floor`: 0.02 ml, 0.8 mm deep, lowest at … [more: --detail N0702]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 1 support
+    fixed crankshaft.shaft.side on `crankshaft` (530.1 mm², 1 face, facing -z)
+
+problems
+error[E0641] `handle.knob.side(+z)`: `handle.knob` has no face `side(+z)`
+  --> design.weave:136:14
+   |  load 20 N on handle.knob.side(+z)
+   |               ^^^^^^^^^^^^^^^^^^^^
+   = fix: a round side is one face: write `handle.knob.side`, and for a load the way it pushes, `load … on handle.knob.side toward -z`
+warning[W0600] base.name: text "V-TWIN" at size 9 has gaps down to 0.41 mm (21.3 mm from its left end): under 0.8 mm will not print cleanly
+  --> design.weave:44:14
+   = fix: make it size: 18 or more (92 mm wide then; `\n` in the words starts a new line), or `bold: true` (thicker strokes); `spacing: 0.4` opens the gaps between letters
+warning[W0755] 5 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `frame` (0.17 mm from `crankshaft`), `crankshaft` (0.06 mm from `crankpin`), `rod1` (0.17 mm from `crankpin`), `rod2` (0.2 mm from `crankpin`), `handle` (0.06 mm from `crankshaft`)
+  --> design.weave:48:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot2 = chamfer edges(disc.bottom, bearing) 0.4` in `frame`; `foot = chamfer edges(web.top, [key, socket]) 0.4` in `crankshaft`; `foot = chamfer edges(shank.top, [small_eye, big_eye]) 0.4` in `rod1`, `rod2`; `foot = chamfer edges(arm.top, [key, socket]) 0.4` in `handle`
+warning[W0526] frame.foot: `foot` stops 1.54 mm short of `disc` near (-0.6, 10, 19.8) without touching it
+  --> design.weave:50:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0519] crankshaft.tap: `crankshaft.tap` comes out flat against `frame`: as assembled, nothing gets through it (water, air, a cable)
+  --> design.weave:72:6
+   = fix: leave a way out past it: raise the part on feet or ribs, cut a matching hole or channel in the part it sits against, or move the opening clear of it
+warning[W0751] wrist1: `wrist1` lying on its -z side needs support under 72.1 mm²: `pin.side` overhangs at 80 deg from upright (50 prints), 72.1 mm² at [x -43.1..-39.2, y -24.3..-2.8, z 92.3..93.4]
+  --> design.weave:98:8
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0582] crankpin.screw: the M3x30 countersunk screws bite only 5.8 mm into `crankshaft`: in plastic a screw wants about twice its diameter (6 mm) of thread
+  --> design.weave:132:1
+   = fix: use a longer screw, a deeper boss under the hole, a heat-set insert, or take it through and put a nut on the far side (a nut trap holds it: `cut hex(M3 nut) on …`)
+summarised: the full digest is 23690 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 6 warnings; 1 of 9 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] handle.knob.side(+z); fix: a round side is one face: write `handle.knob.side`, and for a load the way it pushes, `load … on handle.knob.side toward -z`; all of them, with fixes, under `problems` above
+wrote out.png (4 views, drawn on the CPU in 207 ms)

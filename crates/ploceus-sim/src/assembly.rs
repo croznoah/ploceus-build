@@ -21,7 +21,7 @@
 use crate::fea::{self, FeaError, FeaProblem, FeaResult, Model, shape_values};
 use crate::multigrid::{Each, Elements, Kin, Link, System, upper_index, worth};
 use crate::sparse::{CgOptions, CgReport};
-use crate::tetmesh::{P3, SizeGrid, closest_on_tri, norm};
+use crate::tetmesh::{P3, SizeGrid, TriIndex, closest_on_tri, norm};
 use std::time::{Duration, Instant};
 
 /// Two parts whose faces meet.
@@ -291,6 +291,43 @@ fn across(joint: usize, a: &Model, b: &Model, from: (u32, u32), k: f64, reach: f
     if Instant::now() > deadline { Err(()) } else { Ok(found.into_iter().flatten().collect()) }
 }
 
+/// How far the faces are apart at `points`, by the parts' own surfaces: a hole meshed with few
+/// elements is a polygon, whose flats would press on a pin that lies loose in it.
+fn true_gaps(points: &mut [Point], a: &FeaProblem, b: &FeaProblem) {
+    if points.iter().all(|p| p.gap == 0.0) {
+        return;
+    }
+    let (own, other) = (TriIndex::new(&a.vertices, &a.triangles), TriIndex::new(&b.vertices, &b.triangles));
+    // The surface's point nearest `p`, of the faces that look `way`, and its facet's normal.
+    let foot = |i: &TriIndex, of: &FeaProblem, p: P3, way: P3| -> Option<(P3, P3)> {
+        let t = i.nearest_by(p, |t| if dot(i.normals[t as usize], way) > 0.5 { 0.0 } else { 1e3 }).0;
+        let n = i.normals[t as usize];
+        if dot(n, way) <= 0.5 {
+            return None;
+        }
+        let [x, y, z] = i.t[t as usize].map(|v| i.v[v as usize]);
+        let flat = closest_on_tri(p, x, y, z);
+        let exact = of.options.surface.as_ref().and_then(|s| s.0.project(s.0.face_of(t), p));
+        // (No farther from its facet than a coarse one lies off the surface.)
+        Some((exact.filter(|e| norm(sub(*e, closest_on_tri(*e, x, y, z))) < 1.5).unwrap_or(flat), n))
+    };
+    let gaps = crate::pool::runs(points.len(), 64, |i| {
+        let p = &points[i];
+        let gap = (p.gap != 0.0).then(|| {
+            let (at, _) = foot(&own, a, p.at, p.n.map(|x| -x))?;
+            let (q, n) = foot(&other, b, at, p.n)?;
+            let d = sub(at, q);
+            Some(norm(d).copysign(dot(d, n)))
+        });
+        vec![gap.flatten()]
+    });
+    for (p, gap) in points.iter_mut().zip(gaps.into_iter().flatten()) {
+        if let Some(g) = gap {
+            p.gap = if g.abs() <= ON { 0.0 } else { g };
+        }
+    }
+}
+
 /// The nodes round a screw's head or thread, each with its share.
 fn round(m: &Model, near: impl Fn(P3, P3) -> bool, at: P3) -> Vec<(u32, f64)> {
     let mut out: std::collections::BTreeMap<u32, f64> = Default::default();
@@ -379,6 +416,9 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
         let (a, b) = if mean(models[a]) <= mean(models[b]) { (a, b) } else { (b, a) };
         let k = FIRM * stiff[a].min(stiff[b]);
         let mut found = across(j, models[a], models[b], (from[a], from[b]), k, if joint.glued { opts.reach.min(0.3) } else { opts.reach }, deadline).map_err(|_| out_of_time("finding where the parts meet"))?;
+        if !joint.glued {
+            true_gaps(&mut found, &bodies[a], &bodies[b]);
+        }
         for p in &mut found {
             p.on = joint.glued || p.gap <= ON;
             p.grip = if joint.glued { 1.0 } else { joint.friction };

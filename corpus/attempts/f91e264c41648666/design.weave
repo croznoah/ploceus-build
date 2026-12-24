@@ -1,0 +1,49 @@
+design koi_tealight_dish "Shallow dish: a koi and a lotus leaf circle a glass tea light like yin and yang"
+
+param dish_d = 140 in 130..150          // across the rim
+param dish_h = 14 in 12..18
+param cup_d = 41 in 38..44              // glass tea light cup, outside
+param cup_gap = 0.5 in 0.3..1           // room all round the glass
+param cup_h = 24 in 16..40              // glass height, assumed
+param floor_t = 4 in 3.2..5
+param step = 1.4 in 0.8..2              // the leaf's half stands this much higher
+param koi_w = 25 in 21..27              // koi across the shoulders
+
+let rim_r = dish_d / 2
+let half_r = rim_r - 7                  // the yin yang ends under the wall
+let water = floor_t + step              // upper level, under the leaf
+let ring_r = cup_d / 2 + cup_gap + 2.6
+
+// Koi and leaf follow the same spiral, half a turn apart. t = 0 is the head, 1 the tail.
+let ang(t) = 68 + 142 * t
+let rad(t) = 43.5 + 9 * t * t
+// a point at t, moved s outward from the middle line
+let kx(t, s: 0) = (rad(t) + s) * cos(ang(t))
+let ky(t, s: 0) = (rad(t) + s) * sin(ang(t))
+let lx(t, s: 0) = 0 - (rad(t) + s) * cos(ang(t))
+let ly(t, s: 0) = 0 - (rad(t) + s) * sin(ang(t))
+
+part glass reference color "#cfe6ea" {
+  cup = cylinder(d: cup_d, h: cup_h) at {x: 0, y: 0, z: floor_t}
+  hollow = cut cylinder(d: cup_d - 4, depth: cup_h - 3) on cup.top
+}
+
+part dish material PETG color "#4f8f8b" {
+  // the dish
+  bowl = revolve(polygon([0, 0], [rim_r - 10, 0], spline([rim_r - 4, 5]), [rim_r, dish_h - 1.2], [rim_r - 1.2, dish_h],
+                 [rim_r - 2.2, dish_h], spline([rim_r - 5, floor_t + 3.6]), [rim_r - 11, floor_t], [0, floor_t]))
+
+  // the S: leaf half higher, koi half lower
+  yang = add polygon([for i in 0..24: [half_r * cos(i * 7.5 - 90), half_r * sin(i * 7.5 - 90)]],
+                     [for i in 1..15: [half_r / 2 * cos(90 - i * 12), half_r / 2 + half_r / 2 * sin(90 - i * 12)]],
+                     [for i in 1..14: [half_r / 2 * cos(90 + i * 12), half_r / 2 * sin(90 + i * 12) - half_r / 2]],
+                     h: step + 1) at {x: 0, y: 0, z: floor_t - 1}
+
+  // seat for the glass
+  ring = add cylinder(r: ring_r, h: 6.5) at {x: 0, y: 0, z: floor_t - 0.5}
+
+  // koi
+  koi = add loft(ellipse(9, 7), ellipse(17, 12), ellipse(koi_w - 2, 15), ellipse(koi_w, 16), ellipse(koi_w - 6, 14), ellipse(11, 11), ellipse(6, 8),
+                 along: path([for i in 0..12: [kx(i / 12), ky(i / 12), 0]], smooth: true),
+                 at: [0, 0.07, 0.2, 0.36, 0.6, 0.82, 1]) at {x: 0, y: 0, z: 8.3}
+}
