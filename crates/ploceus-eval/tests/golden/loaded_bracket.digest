@@ -12,7 +12,7 @@ part bracket (PETG): 50 x 65 x 61 mm (x -25..25, y -2.5..62.5, z 0..61), 37,641 
 checks
   pass  mass(bracket) <= 60 g  (mass(bracket) is 47.804 g (PETG, solid as modelled))  [C0213]
   pass  fits_bed(bracket)  (on the 256 x 256 x 256 mm printer bed)  [C0102]
-  pass  material.softening - 15 K >= 50 degC  [C0001]
+  pass  material.softening - 15 K >= 50 degC  (material.softening - 15 K is 55 °C)  [C0001]
   pass  width(bracket) <= 100  (width(bracket) is 50 mm)  [C0204]
 note[N0604] print: `bracket` lies on its -z side as modelled: 50 x 65 x 61 mm, 250 mm² on the bed; needs support under 1 face (1800 mm²): `arm.side(-z)` a flat underside sticking out 60 mm over nothing (held at one end only, so it is no bridge), 1800 mm² at [x -15..15, y 2.5..62.5, z 39]; the load path from `bracket.plate.side(-y)` to `bracket.arm.side(+z)` crosses the layers, where a printed part is about half as strong: lying on its -x side (`print: -x`) the layers run along it, where it needs 760 mm² of support
 note[N0602] material: `bracket` PETG 47.8 g solid, about 47.8 g printed, 15.65 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)

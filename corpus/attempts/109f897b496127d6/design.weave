@@ -1,0 +1,71 @@
+design penguin_bookend "Chubby penguin that leans its cheek and flipper on the books, hollow for sand, screw plug underneath"
+
+// It faces -y (out of the shelf); the books stand on its +x side, against the plane x = books_x.
+param lean = 14 in 8..16          // degrees toward the books
+param wall = 3.2 in 2.8..4        // sand-tight walls
+param plug_d = 30 in 26..32       // thread of the filling hole
+let books_x = 55
+let bz = 44                       // middle of the belly
+let hr = 38                       // head radius
+let hx = 75 * sin(lean)           // middle of the head
+let hz = bz + 75 * cos(lean)
+// a point of the head seen from the front: u to the side, v up, leaning with it
+let fx(u, v) = hx + u * cos(lean) + v * sin(lean)
+let fz(u, v) = hz - u * sin(lean) + v * cos(lean)
+
+part penguin material PLA color "#39465c" print: -z {
+  belly   = ellipsoid(100, 92, h: 136) at {x: 0, y: 0, z: bz} tilt lean toward +x
+  head    = add sphere(d: 2*hr) at {x: hx, y: 0, z: hz}
+  scarf   = add revolve(circle(d: 15) at {x: 29, y: 0}) at {x: 56 * sin(lean), y: 0, z: bz + 56 * cos(lean)} tilt lean toward +x
+  knot    = add ellipsoid(15, 15, h: 34) at {x: -7, y: -36, z: 84} tilt 14 toward -y
+  bib     = add ellipsoid(66, 60, h: 84) at {x: -1, y: -19, z: bz - 4} tilt lean toward +x
+  mask    = add sphere(d: 44) at {x: fx(-6, 0.5), y: -17.6, z: fz(-6, 0.5)}, {x: fx(6, 0.5), y: -17.6, z: fz(6, 0.5)}
+  eyes    = add sphere(d: 10) at {x: fx(-12.5, 3), y: -35.8, z: fz(-12.5, 3)}, {x: fx(12.5, 3), y: -35.8, z: fz(12.5, 3)}
+  beak    = add ellipsoid(15, 20, h: 11) at {x: fx(0, -5), y: -39, z: fz(0, -5)} tilt lean toward +x
+  tuft    = add ellipsoid(7, 8, h: 20) at {x: fx(0, 36), y: 0, z: fz(0, 36)} tilt lean toward +x
+  wave    = add ellipsoid(15, 30, h: 64) at {x: -50, y: 0, z: 80} tilt 38 toward -x
+  prop    = add ellipsoid(17, 32, h: 64) at {x: 49, y: 0, z: 68}
+  tail    = add ellipsoid(30, 34, h: 26) at {x: -4, y: 36, z: 5}
+  feet    = add ellipsoid(34, 46, h: 26) at {x: -23, y: -36, z: 2}, {x: 17, y: -36, z: 2}
+  toes    = cut box(1.8, 14, h: 30) at [for x in [-28.5, -17.5, 11.5, 22.5]: {x: x, y: -56, z: -5}]
+  stand   = cut box(300, 300, h: 100) at {x: 0, y: 0, z: -100}
+  rest    = cut box(60, 300, h: 300) at {x: books_x + 30, y: 0, z: -20}     // flat on the books
+  // hollow: the roof in the head is a 45 degree cone, so it prints without support inside
+  sand    = cut ellipsoid(100 - 2*wall, 92 - 2*wall, h: 136 - 2*wall) at {x: 0, y: 0, z: bz} tilt lean toward +x
+  let ir = hr - wall
+  sand_top = cut revolve(polygon([0, -ir*0.7], [ir*0.714, -ir*0.7], [ir*0.9, -ir*0.436], [ir*0.985, -ir*0.17], [ir*0.985, 0], [6, ir*0.985 - 6], [0, ir*0.985 - 6])) at {x: hx, y: 0, z: hz}
+  floor   = add ellipse(73, 66, h: wall) at {x: -4.9, y: 0, z: 0}
+  collar  = add cylinder(d: plug_d + 16, h: 16) at {x: -4.9, y: 0, z: 0}
+  seat    = cut cone(d1: plug_d + 9, d2: plug_d - 1, h: 5) at {x: -4.9, y: 0, z: 0}
+  mouth   = cut thread(d: plug_d + 0.6, pitch: 3, depth: 18, real: true) at {x: -4.9, y: 0, z: 0}
+}
+
+part books reference color "#c9b79c" {
+  row = box(50, 140, h: 200) at {x: books_x + 25, y: 25, z: 0}
+}
+
+part plug material PLA color "#f2a03d" print: -z {
+  cap    = cone(d1: plug_d + 7.6, d2: plug_d - 0.4, h: 4) at {x: -4.9, y: 0, z: 0.4}
+  screw  = add thread(d: plug_d, pitch: 3, l: 10, real: true, mates: penguin.mouth) on cap.top
+  coin   = cut slot(26, 3, depth: 2.4) on cap.bottom
+}
+
+assembly {
+  plug screw -z at {x: -4.9, y: 0, z: 0} lead 3 range [0, 1800] "unscrew with a coin to fill"
+}
+
+check single_solid(penguin)
+check height(penguin) >= 155
+check height(penguin) <= 165
+check min_wall(penguin) >= 1.6
+check volume(penguin.sand) >= 350 ml
+check tip_angle(penguin) >= 12 deg
+
+// books slumping sideways against the cheek and flipper
+fixed penguin.belly.bottom
+load 40 N on penguin.rest.side(-x) toward -x
+check safety_factor(penguin) >= 3
+
+check looks("front: a chubby penguin leaning to the right, round head on an egg-shaped belly, scarf, two eyes and a beak on a heart-shaped face, one flipper waving, two feet; right: flat cheek and flipper on one upright plane")
+accept W0751 penguin "inner shoulder at 59 deg is out of sight, the thread is self-supporting ridges, the beak is a tiny overhang"
+accept W0751 plug "thread flanks only: 1.5 mm ridges print without support"

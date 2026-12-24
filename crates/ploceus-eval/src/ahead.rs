@@ -266,7 +266,8 @@ const PIECES: [(Phase, &[Phase]); 11] = [
     (Phase::Walls, &[]),
     (Phase::Overlaps, &[]),
     (Phase::Uses, &[]),
-    (Phase::Physics, &[Phase::Loads, Phase::Uses, Phase::Settle]),
+    // (The nuts and screws of the hardware lines hold the parts it solves together.)
+    (Phase::Physics, &[Phase::Hardware, Phase::Loads, Phase::Uses, Phase::Settle]),
     (Phase::Motion, &[]),
     (Phase::Gaps, &[]),
     (Phase::Loops, &[]),

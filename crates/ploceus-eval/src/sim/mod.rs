@@ -51,6 +51,39 @@ const BUDGET: Duration = Duration::from_secs(2);
 const MIN_SHARE: Duration = Duration::from_millis(600);
 /// A fine run, on request.
 pub(crate) const FINE_BUDGET: Duration = Duration::from_secs(20);
+/// The processor time this process may use before the system ends it, s (0: as much as it likes).
+static PROCESSOR: AtomicU64 = AtomicU64::new(0);
+/// What of it is for everything after the simulations: the checks, the digest, the pictures.
+const AFTER: f64 = 8.0;
+
+/// An agent's shell gives each command so much processor time, and all threads count towards it: a
+/// long run must end before that does, or the whole build is lost with it.
+pub fn set_processor_limit(secs: f64) {
+    PROCESSOR.store(secs as u64, Ordering::Relaxed);
+}
+
+/// How long all threads together can still work.
+fn processor_left() -> Duration {
+    let most = PROCESSOR.load(Ordering::Relaxed) as f64;
+    let used = ploceus_sim::budget::processor_used().filter(|_| most > 0.0);
+    // (Solves keep about nine tenths of them busy.)
+    let threads = (0.9 * std::thread::available_parallelism().map_or(1, |n| n.get()) as f64).max(1.0);
+    used.map_or(Duration::MAX, |u| Duration::from_secs_f64(((most - u.as_secs_f64() - AFTER.min(0.2 * most)) / threads).max(0.2)))
+}
+
+/// How long a fine run gets.
+pub(crate) fn fine_budget() -> Duration {
+    FINE_BUDGET.min(processor_left())
+}
+
+/// Why a fine run got less than its time, if so.
+pub(crate) fn short_of_processor() -> String {
+    match PROCESSOR.load(Ordering::Relaxed) {
+        n if n > 0 && processor_left() < FINE_BUDGET => format!("; a command here may use {n} s of processor time, all threads together, and a longer run would have ended the build: put `fine: true` on one check at a time (what is solved is kept for the next build), or ask it of a slice of the part"),
+        _ => String::new(),
+    }
+}
+
 /// All the fine runs of one build that nobody asked for (see [`set_patient`]) together, and each.
 const PATIENCE: Duration = Duration::from_secs(8);
 const PATIENT_RUN: Duration = Duration::from_secs(5);
@@ -439,8 +472,12 @@ impl<'a> Sim<'a> {
             return Some(a.clone());
         }
         let tried = format!("{i} {} patient {buckling}", case.name);
-        let budget = self.patience.min(scaled(PATIENT_RUN));
-        if budget < Duration::from_secs(1) || self.fea.contains_key(&tried) {
+        let budget = self.patience.min(scaled(PATIENT_RUN)).min(processor_left());
+        if self.fea.contains_key(&tried) {
+            return None;
+        }
+        if budget < Duration::from_secs(1) {
+            self.fea.insert(tried, Err(format!("the time a build has for longer runs went on the other cases and parts before case {} of `{}`: build again and it goes on from there (what is solved is kept), or put `fine: true` on this check", case.name, ev.parts[i].name)));
             return None;
         }
         let m = self.mat(ev, i).ok()?;
@@ -483,7 +520,7 @@ impl<'a> Sim<'a> {
             return Err(why.clone());
         }
         // A fair share of what is left, but never so little a run cannot finish its first mesh.
-        let budget = if fine { scaled(FINE_BUDGET) } else { (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(scaled(MIN_SHARE))) };
+        let budget = if fine { scaled(fine_budget()) } else { (self.fea_left / self.pending.max(1) as u32).max(self.fea_left.min(scaled(MIN_SHARE))) };
         let r = if budget < Duration::from_millis(150) && !self.variant && !reduced_only() {
             let by = if self.fea_used_by.is_empty() { String::new() } else { format!(" by FEA of {}", self.fea_used_by.join(", ")) };
             Err(format!("the build's {} s simulation budget was used{by}; {}, or build with `--sim fine`", trim(BUDGET.as_secs_f64()), fea::LONGER))

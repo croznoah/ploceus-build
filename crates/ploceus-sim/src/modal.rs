@@ -44,7 +44,7 @@ pub enum CarriedOn {
 
 impl Default for ModalOptions {
     fn default() -> Self {
-        ModalOptions { modes: 6, max_steps: 80, tolerance: 1e-4, budget: None, carried: Vec::new() }
+        ModalOptions { modes: 6, max_steps: 80, tolerance: 1e-3, budget: None, carried: Vec::new() }
     }
 }
 
@@ -68,6 +68,8 @@ pub struct ModalResult {
     pub mass: f64,
     pub steps: usize,
     pub time: Duration,
+    /// Time ran out before all that were asked for were found: these are the slowest.
+    pub cut: bool,
 }
 
 /// The mean of `N_a N_b` over a straight quadratic tetrahedron.
@@ -190,11 +192,13 @@ pub fn modes(problem: &FeaProblem, opts: &ModalOptions) -> Result<ModalResult, F
     mvs.push(mv);
     let want = opts.modes.max(1);
     let mut done = false;
+    // How many of the slowest are settled already.
+    let mut settled = 0;
     for j in 0..opts.max_steps.min(dim) {
         let mut rhs = mvs[j].clone();
         sparse_project(&model.proj, &mut rhs);
         let mut w = vec![0.0; dim];
-        let rep = model.system.solve(&rhs, &mut w, &sparse::CgOptions { tol: 1e-8, max_iter: 2000, deadline: Some(deadline), threads: model.threads }, false);
+        let rep = model.system.solve(&rhs, &mut w, &sparse::CgOptions { tol: 1e-6, max_iter: 2000, deadline: Some(deadline), threads: model.threads }, false);
         if rep.timed_out && !rep.converged || Instant::now() > deadline {
             break;
         }
@@ -216,8 +220,8 @@ pub fn modes(problem: &FeaProblem, opts: &ModalOptions) -> Result<ModalResult, F
         by.sort_by(|&x, &y| vals[y].total_cmp(&vals[x]));
         found = by.iter().take(want).map(|&i| (vals[i], vecs[i].clone())).collect();
         // (A frequency is off by half of what its square is; and by that error squared.)
-        let sure = found.len() == want && found.iter().all(|(mu, y)| (b * y[m - 1]).abs() <= opts.tolerance.sqrt() * 0.1 * mu);
-        if sure || b <= 1e-12 * a.abs().max(1e-300) {
+        settled = found.iter().take_while(|(mu, y)| (b * y[m - 1]).abs() <= opts.tolerance.sqrt() * 0.1 * mu).count();
+        if settled == want || b <= 1e-12 * a.abs().max(1e-300) {
             done = !found.is_empty();
             break;
         }
@@ -227,6 +231,9 @@ pub fn modes(problem: &FeaProblem, opts: &ModalOptions) -> Result<ModalResult, F
         mvs.push(mw);
     }
     if !done {
+        found.truncate(settled);
+    }
+    if found.is_empty() {
         return Err(FeaError::OutOfTime { stage: format!("after {} Lanczos steps", alpha.len()), budget, used: None });
     }
     let modes = found
@@ -248,7 +255,7 @@ pub fn modes(problem: &FeaProblem, opts: &ModalOptions) -> Result<ModalResult, F
             Mode { hz: (1.0 / (1e-3 * mu)).sqrt() / std::f64::consts::TAU, peak: (at, model.mesh.nodes[at]), shape, share }
         })
         .collect();
-    Ok(ModalResult { modes, mass: total, steps: alpha.len(), time: start.elapsed(), mesh: model.mesh })
+    Ok(ModalResult { modes, mass: total, steps: alpha.len(), time: start.elapsed(), cut: !done, mesh: model.mesh })
 }
 
 /// How far a part swings at a shaking of `hz`, of how far a still push as strong would move it: one

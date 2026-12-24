@@ -1,0 +1,75 @@
+design dashcam_mount "Dashcam holder, taped to a 30 degree windscreen, for a very hot car"
+// +y = front of the car, +x = right side, +z = up. The camera sits level on the shelf, under the tape pad.
+
+param glass_angle = 30 in 24..36        // windscreen from horizontal
+param cam_w = 70 in 40..90
+param cam_h = 45 in 30..60
+param cam_d = 28 in 20..40
+param tape = 40 in 40..50               // VHB pad, square
+param tape_t = 1.1 in 0.5..2
+param shelf_t = 5 in 4..6               // 3/8 in screw: 9.5 - 5 = 4.5 mm into the camera
+param plate_t = 5 in 4..8
+param spine_t = 9 in 5..10
+param spine_w = 16 in 12..44            // stands to one side, so most of the screen stays clear
+param air = 5 in 3..10                  // air gap behind the camera
+param pad_y = -2.5 in -8..4               // pad middle, straight above the centre of mass
+
+let w = tape + 4
+let c = cos(glass_angle)
+let s = sin(glass_angle)
+let t = s / c
+let zu = shelf_t + cam_h + 3 + (cam_d/2) * t      // underside of the plate at y = 0
+let zt = zu + plate_t / c                          // its glass side at y = 0
+let y1 = -cam_d/2 - air                            // spine, camera side
+let y0 = y1 - spine_t
+let half = w / 2
+let fy = pad_y + half * c                          // front end of the plate, glass side
+let fz = zt - fy * t
+
+mounted on ceiling
+ambient car_dashboard
+
+part camera reference color "#30343a" {
+  body   = rounded_box(cam_w, cam_d, h: cam_h, r: 3) at {x: 0, y: 0, z: shelf_t}
+  lens   = add cylinder(d: 20, h: 3) on body.side(+y)
+  thread = cut hole(d: 6.35, depth: 6) on body.bottom
+}
+part vhb reference color "#b02020" {
+  pad = polygon([pad_y - tape/2*c, zt - (pad_y - tape/2*c)*t], [pad_y + tape/2*c, zt - (pad_y + tape/2*c)*t], [pad_y + tape/2*c + tape_t*s, zt - (pad_y + tape/2*c)*t + tape_t*c], [pad_y - tape/2*c + tape_t*s, zt - (pad_y - tape/2*c)*t + tape_t*c], h: tape) at {x: -tape/2, y: 0, z: 0} along +x
+}
+part windscreen reference color "#a8d0e0" {
+  let g = tape_t / c
+  pane = polygon([-70, zt + g + 70*t], [60, zt + g - 60*t], [60 + 5*s, zt + g - 60*t + 5*c], [-70 + 5*s, zt + g + 70*t + 5*c], h: 160) at {x: -80, y: 0, z: 0} along +x
+}
+
+part holder material PC color "#e8e8e4" print: -x {
+  frame = polygon([y0, 0, r: 6], [cam_d/2, 0, r: 1.5], [cam_d/2, shelf_t, r: 1.5], [y1, shelf_t, r: 4], [y1, zu - y1*t, r: 5], [fy - plate_t*s, fz - plate_t*c, r: 1.5], [fy, fz, r: 1], [y0, zt - y0*t, r: 3], h: w) at {x: -w/2, y: 0, z: 0} along +x
+  // open towards +x: leaves the spine on the left only
+  window = cut polygon([-w/2 + spine_w, shelf_t + 4, r: 6], [w, shelf_t + 4], [w, zu - y1*t - 4], [-w/2 + spine_w, zu - y1*t - 4, r: 6], h: 40) at {x: 0, y: -cam_d/2 - 1, z: 0} along -y
+  screw = cut hole(1/4-20 clearance, depth: shelf_t) on frame.side(1) at {x: 0, y: 0}
+  foot = chamfer edges(frame.bottom, frame) 0.4
+}
+
+hardware 1/4-20x0.375in inch button head screw x1 at holder.screw "camera screw"
+
+// frame.side(7) is the taped face, side(3) the shelf top, side(1) the shelf underside
+fixed holder.frame.side(7)
+gravity
+heat 2.5 W in camera                    // recording, on top of the hot cabin
+load 140 g on holder.frame.side(3) for: 1 year
+loadcase pothole { load 7 N on holder.frame.side(3) toward -z }       // camera at 5 g
+loadcase braking { load 7 N on holder.frame.side(3) toward +y }       // camera at 5 g
+loadcase hand { load 20 N on holder.frame.side(3) toward -z }         // pushing buttons, plugging in
+loadcase hand_side { load 20 N on holder.frame.side(3) toward +x }
+
+check single_solid(holder)
+check min_wall(holder) >= 4
+check printable(holder)
+check gap(camera, windscreen) >= 5
+check keeps_shape(holder, in: car_dashboard)
+check temperature(holder) <= 105 degC
+check heat_safety(holder) >= 2
+check heat_safety(holder, case: hand) >= 2
+check stress(holder, case: main) <= 2 MPa      // all day, every day: far below where PC creeps
+check safety_factor(holder) >= 3
+check natural_frequency(holder, case: main, fine: true) >= 40 Hz

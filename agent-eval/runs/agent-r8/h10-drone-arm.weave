@@ -1,0 +1,71 @@
+design quad_arm "ultralight quadcopter arm: hollow, triangular lattice tube"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 220), material: PETG }
+mounted on ceiling                  // bolted up under the body, nothing stands on a table
+
+param reach = 130 in 120..140       // centre of the 16 x 16 pattern to motor centre
+param root_h = 22 in 8..24          // depth at the body
+param tip_h = 10 in 3..12            // depth at the motor
+param top_t = 0.8 in 0.8..2.4       // top strip
+param side_t = 1.0 in 0.8..2.4      // lattice walls
+param keel_t = 2.4 in 1..5          // solid keel under the hollow
+param strut = 1.4 in 1..4           // width of the lattice members
+param root_strut = 4.0 in 1..5      // the struts that land on the bolt rows
+param pad_t = 1.6 in 1.2..4           // both bolt pads
+let H = 24                          // height of the flat top face
+let half = 4.8                      // half width on top: clears the M3 heads, 16 mm apart
+param ridge = 1.2 in 1..2.5                     // half width of the keel
+let x0 = -11
+let x1 = reach - 8
+
+// lattice nodes: bays shrink in step with the depth
+param bays = 9 in 4..14
+param even = 1.2 in 1..1.8         // over 1: bays get shorter toward the motor
+let slope = (root_h - tip_h) / (x1 - x0)
+let xv = x1 + tip_h / slope         // where top and keel would meet
+let node(i) = 8 + (x1 - 8) * (i / (bays - 1)) * (even - (even - 1) * i / (bays - 1))   // node 0 on the front bolts
+let keel(x) = H - slope * (xv - x)
+// a triangle drawn in by s on every side: shrunk about its incentre
+let far(p, q) = sqrt((p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]))
+let peri(p, q, r) = far(p, q) + far(q, r) + far(r, p)
+let area2(p, q, r) = abs((q[1] - p[1]) * (r[2] - p[2]) - (r[1] - p[1]) * (q[2] - p[2]))
+let mid(p, q, r, k) = (far(q, r) * p[k] + far(r, p) * q[k] + far(p, q) * r[k]) / peri(p, q, r)
+let shrink(p, q, r, s) = 1 - s * peri(p, q, r) / area2(p, q, r)
+let toward(p, q, r, a, s, k) = mid(p, q, r, k) + (a[k] - mid(p, q, r, k)) * shrink(p, q, r, s)
+let window(p, q, r, s, t) = polygon([toward(p, q, r, p, s, 1), toward(p, q, r, p, s, 2), r: 0.8], [toward(p, q, r, q, s, 1), toward(p, q, r, q, s, 2), r: 0.8], [toward(p, q, r, r, s, 1), toward(p, q, r, r, s, 2), r: 0.8], h: t)
+let top_z = H - 1
+let ph(i) = [node(i), top_z]        // node on the top chord
+let pk(i) = [node(i), keel(node(i)) + keel_t / 2]   // node on the keel
+
+// the hollow: side_t in from the outside at every height, over a solid keel
+let wide(d, up) = ridge + (half - ridge) * up / d - side_t
+let inside(d) = polygon([-wide(d, keel_t), H - d + keel_t], [wide(d, keel_t), H - d + keel_t], [wide(d, d - top_t), H - top_t], [-wide(d, d - top_t), H - top_t])
+
+part arm material PETG print: flipped color "#e8742c" {
+  tube = loft(polygon([-ridge, H - root_h], [ridge, H - root_h], [half, H], [-half, H]), polygon([-ridge, H - tip_h], [ridge, H - tip_h], [half, H], [-half, H]), at: [x0, x1]) at {x: 0, y: 0, z: 0} along +x
+  hollow = cut loft(inside(root_h), inside(tip_h), at: [x0, x1 - 2]) at {x: 0, y: 0, z: 0} along +x
+  bars = add rounded_box(6.6, 22.6, h: pad_t, r: 3.2) at [{x: -8, y: 0, z: H - pad_t}, {x: 8, y: 0, z: H - pad_t}]
+  motor_pad = add cylinder(d: 17, h: pad_t) at {x: reach, y: 0, z: H - pad_t}
+  neck = add polygon([x1 - 8, -half], [reach, -8.5], [reach, 8.5], [x1 - 8, half], h: pad_t) at {x: 0, y: 0, z: H - pad_t}
+  heel = cut polygon([-20, H - pad_t], [x0 + 1, H - pad_t], [-2, H - root_h - 1], [-20, H - root_h - 1], h: 20) at {x: 0, y: 10, z: 0} along -y
+  screws = cut hole(d: 3.4) at [{x: -8, y: -8, z: H}, {x: -8, y: 8, z: H}, {x: 8, y: -8, z: H}, {x: 8, y: 8, z: H}] along -z through
+  motor_screws = cut hole(d: 2.4) at circle(4, d: 12, start: 45, center: {x: reach, y: 0, z: H}) along -z through
+  shaft = cut hole(d: 7) at {x: reach, y: 0, z: H} along -z through
+  // first bay between the two bolt rows, then the rest out to the motor
+  win_root = cut window([-8, top_z], ph(0), [0, keel(0) + keel_t / 2], root_strut / 2, 20) at {x: 0, y: 10, z: 0} along -y
+  win_front = cut window([0, keel(0) + keel_t / 2], pk(0.5), ph(0), root_strut / 2, 20) at {x: 0, y: 10, z: 0} along -y
+  for i in 1..(bays - 1): win_a[i] = cut window([node(i - 1) + max(0, 2 - i) * (root_strut - strut), top_z], ph(i), pk(i - 0.5), strut / 2, 20) at {x: 0, y: 10, z: 0} along -y
+  for i in 1..(bays - 2): win_b[i] = cut window(pk(i - 0.5), pk(i + 0.5), ph(i), strut / 2, 20) at {x: 0, y: 10, z: 0} along -y
+}
+fixed arm.screws
+load 6 N on arm.motor_pad.top toward +z
+
+check single_solid(arm)
+check min_wall(arm) >= 0.8
+check mass(arm) <= 5 g
+check fits_bed(arm, bed: size(220, 220, 220))
+accept W0751 arm "keel edges of the windows are bridges of 12 mm or less, held at both ends; no support needed"
+
+// Strength: the lattice is too fine for the built-in FEA, so no strength check stands here.
+// It was solved separately (voxel FEA of the exported STL, solid PETG, E 2.0 GPa, yield 45 MPa).
+// Solve again after changing reach, struts, walls or depth.

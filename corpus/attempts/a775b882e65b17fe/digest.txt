@@ -1,0 +1,59 @@
+| countersink d | 4.4 | 5.5 | 6.3 | 9.4 | 10.4 | 12.6 | 17.3 | 20.0 |
+| counterbore d x depth | 4.4x2.2 | 5.5x2.8 | 6.5x3.3 | 8x4.4 | 9.5x5.4 | 11x6.4 | 14x8.6 | 17.5x10.7 |
+
+Own sizes: `hole(d: 3.4, csk: 7)` or `hole(d: 3.4, cbore: 6, cbore_depth: 3)`. A countersink or counterbore is cut on the face the hole is placed on.
+
+## Holes printed sideways
+
+`hole(d: 5, print: teardrop)` gives the hole a 45-degree point on the side that is up as the part prints (`diamond`: a square on its corner), so its roof needs no support; `print: auto` does that only where the hole lies within 45 degrees of level, and keeps upright holes round. Up is +z, or away from the part's `print:` side. The digest line says what each copy became. Plain holes only (E0650).
+
+## Ribs, gussets and bosses
+
+`rib()` (or `gusset`) fills the inside corner between two faces, the one it stands on first: `ribs = add rib() between base.top and wall.side(-y)`. Left out, its size is worked out from the corner and printed in its digest line; or give `size: 12` (or `[along the floor, up the wall]`) and `t: 3`. `n: 3` spreads several along the corner, or `at {x: -12}, {x: 12}` / `at row(…)` places them; `root: 1` rounds its foot. Faces: `slope`, its flat sides `side(±x)` (by the way they face). Between two walls facing each other (`between cavity.side(-x) and cavity.side(+x)`) a `web` (or `rib`) spans the gap instead, as tall as the walls share (`size:` its height). `boss(d: 8, h: 10, root: 1.5)` is a post rounded into the face it stands on. `root: auto` on a boss, rib or web picks the usual root (a quarter of a boss's diameter, at most a third of its height; a quarter of a rib's thickness; smaller whe
+
+## Modes
+
+- First feature: no keyword; it makes the body.
+ploceus: fine FEA of `boom` in case click took 4.8 s (120,610 tetrahedra)
+ploceus: fine FEA of `boom` in case click took 3.9 s (120,610 tetrahedra)
+ploceus: fine FEA of `boom` in case click took 3.2 s (120,610 tetrahedra)
+ploceus: fine FEA of `boom` in case click took 3.2 s (120,610 tetrahedra)
+ploceus: fine FEA of `hook` in case hang took 4.5 s (41,525 tetrahedra)
+ploceus: fine FEA of `hook` in case hang took 4 s (41,525 tetrahedra)
+  pass  safety_factor(axle1, case: stand) >= 2  (safety_factor(axle1, case: stand) is 3.58 (against the layer bond: 8.93 MPa of tension across the layers, PETG holds 32 MPa; peak 9.63 MPa at (-51.7, 29.6, 17.8)) in case stand [FEA: 14,651 quadratic tets, 535 ms; it is not a clean beam, plate or … [more: --detail all]
+  pass  safety_factor(crank, case: wind) >= 2  (safety_factor(crank, case: wind) is 3.2 (against PETG yield 44.9 MPa in the peak's direction; peak 14 MPa at (-64, 29.6, 101.2)) in case wind [FEA: 10,143 quadratic tets, 332 ms; it is not a clean beam, plate or pressure vessel (it is held by … [more: --detail all]
+  pass  safety_factor(hook, case: hang) >= 2  (safety_factor(hook, case: hang) is 5.61 (against PETG yield 45 MPa in the peak's direction; peak 8.01 MPa at (106.9, -4.5, 68.4)) in case hang [FEA: 41,525 quadratic tets, 4392 ms; fine FEA: the quick one could not answer]; assumes 4 walls (1.8 mm) and … [more: --detail all]
+  pass  tip_angle(chassis, with: …, pose: "turret=90") >= 12 deg  (tip_angle is 34.549 deg for `chassis` + `wheel1` + `wheel2` + `wheel3` + `wheel4` + `turret` + `boom` + `crank` + `drum` + `hook` + `kingpin` + `boom_pin` posed turret=90: centre of mass (-12.2, 6.9, 53.1) (452.058 g total), centre … [more: --detail all]
+  pass  single_solid(chassis, turret, boom, drum, crank, kingpin, hook, boom_pin, axle1, wheel1)  [C0101]
+  pass  min_wall(turret) >= 1.6  (min_wall(turret) is 3.732 mm, between `ledge.side(4)` and `clicks.side(51)` near (-76.2, 17.8, 95.6))  [C0201]
+  pass  min_wall(drum) >= 1.6  (min_wall(drum) is 1.701 mm, between `rim.side` and `knot.side` near (-58.1, -18.8, 118.1))  [C0201]
+  pass  min_wall(boom) >= 1.6  (min_wall(boom) is 2.822 mm, between `beam.side(2)` and `truss.round(2)[3]` near (87.6, -8.2, 86.1))  [C0201]
+  pass  gap(boom, chassis) >= 1.5  (gap(boom, chassis) is 4.476 mm at the closest, near (33, 7.9, 81.2), between `boom.beam` and `chassis.cab`)  [C0202]
+  look  looks("a chunky toy crane truck. side: low cab with windows in front, tall rounded crane house behind it, boom reaching out over the cab with a hook, two big wheels, crank; front: round headlights, grille, windscreen")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+note[N0306] wheels: `wheel1`, `wheel2`, `wheel3`, `wheel4` turn on level axes and carry it on the floor (z = 0); nothing else reaches it
+note[N0311] mechanism: driven by `boom` from 0° to 60°; `axle1` ranges 0° to 0°; `axle2` ranges 0° to 0°; `wheel1` ranges 0° to 0°; `wheel2` ranges 0° to 0°; … [more: --detail N0311]
+note[N0300] motion: `axle1`, `wheel1`, `wheel2`, each: hinge about +y through (-56, 0, 22), 0..360°: moves freely, hits nothing
+note[N0300] motion: `axle2`, `wheel3`, `wheel4`, each: hinge about +y through (56, 0, 22), 0..360°: moves freely, hits nothing
+--
+error[E0641] the point (108, 0, 99) is 2.9 mm from the nearest part, `boom` (its surface is nearest at (105.8, -1.2, 97.5))
+  --> design.weave:158:50
+   |  loadcase tug     { fixed boom.bore; load 40 N at {x: px + reach, y: 0, z: pz + 7} on boom toward -z }
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: a load acts on a part: put the point on its surface, or name a face (`boom.<feature>.<face>`)
+warning[W0751] chassis: `chassis` lying on its -z side needs support under 3 mm²: `shield.corner(-x+y)` overhangs at 60 deg from upright (50 prints), 1.5 mm² at [x 68..69.2, y 20..21.4, z 72.6..73.7]; `shield.corner(+x+y)` overhangs at 60 deg from upright (50 prints), 1.5 mm² at [x 68..69.2, y -21.4..-20, z 72.6..73.7]
+  --> design.weave:31:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0753] turret: `turret` lying on its -z side has round holes lying level that are too big to bridge: `boom_seats.side[1]` a d20 hole lying level: its top arc sags past 10 mm, 78.4 mm² at [x -23.1..-8.9, y 25..30, z 99.1..102]; `boom_seats.side[2]` a d20 hole lying level: its top arc sags past 10 mm, 78.4 mm² at [x -23.1..-8.9, y -30..-25, z 99.1..102]; `drum_seat.side` a d20 hole lying level: its top arc sags past 10 mm, 78.4 mm² at [x -65.1..-50.9, y -30..-25, z 109.1..112]
+  --> design.weave:65:6
+   = fix: turn the part so the hole stands upright, or make it 10 mm or less
+warning[W0755] kingpin: the sharp bottom edge of `kingpin` on the bed (`flats.side(-y)`) flares out about 0.2 mm in the first layer (elephant foot), and `chassis` is 0.18 mm beside it at (-23.5, -7, 21.2): the flare closes the gap there, so the fit binds (`flats.side(-y)` faces +y)
+  --> design.weave:85:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `chassis` about 0.12 mm further off, or where it sits in a hole, open the hole by about 0.4 mm across
+warning[W0755] drum: the sharp bottom edge of `drum` on the bed (`disc.bottom`) flares out about 0.2 mm in the first layer (elephant foot), and `crank` is 0.14 mm beside it at (-54.5, 19.5, 106.3): the flare closes the gap there, so the fit binds (`disc.bottom` faces +y)
+  --> design.weave:113:6
+   = fix: chamfer the bottom edge with the earlier chamfer on `disc.bottom`, in one line (a second chamfer meets it at the corners): `foot = chamfer edges(disc.bottom, [nose3, nose2, nose1, key]) 0.4` (not tried in time, so build it to check) in place of `foot`'s line (`disc.bottom` faces +y)
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:176:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 33464 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 5 warnings; 9 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0641] boom; fix: a load acts on a part: put the point on its surface, or name a face (`boom.<feature>.<face>`); all of them, with fixes, under `problems` above

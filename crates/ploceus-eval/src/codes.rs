@@ -292,6 +292,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0722", "a closed loop that cannot be put together as built, cannot move, or is left loose by its driver"),
     ("W0730", "a screw that ends inside the stack it passes through with nothing to bite into (no thread, nut or part): it holds nothing"),
     ("W0731", "a cut (before or after the hole) that breaks into, or leaves under 1 mm of, the wall of a hole a bolt, screw or hinge goes through"),
+    ("W0645", "`…` is pushed on and held still at once: … of this load goes straight into what holds it and strains nothing"),
     ("W0644", "a sharp inside corner where a loaded part's section steps concentrates stress (Kt): the fillet that brings it down"),
     // Added with the round-diagnostics work.
     ("E0700", "a round of … leaves a wall … mm thick between … and … near …: a fin or slit, refused"),

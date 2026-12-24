@@ -110,6 +110,7 @@ impl Asked<'_, '_> {
     }
 
     fn asks(&self, case: &LoadCase, ask: Ask) {
+        crate::kept::about(&format!("{ask:?}"));
         *self.asking.borrow_mut() = Some((case.name.clone(), ask));
     }
 
@@ -119,7 +120,18 @@ impl Asked<'_, '_> {
         let low_is_bad = if self.limit.is_some() { !self.less } else { low_is_bad };
         let mut worst: Option<Found> = None;
         for c in cases {
-            let mut x = f(c)?;
+            let about = format!("{} {} {:?} {} {} {} {c:?}", self.name, self.part, self.limit.map(f64::to_bits), self.less, self.fine, self.inside());
+            let mut x = crate::kept::answered(&about, || f(c), |x| (x.value, &x.detail), |value, detail| {
+                let dim = match self.name {
+                    "natural_frequency" => Dim::FREQUENCY,
+                    "heat_stress" | "assembly_stress" => Dim::PRESSURE,
+                    "heat_deflection" | "flex" | "joint_gap" => Dim::LENGTH,
+                    "flex_force" => Dim::FORCE,
+                    _ => Dim::NONE,
+                };
+                let ask = self.asking.borrow().as_ref().expect("said before it is solved").1.clone();
+                Found { value, dim, detail, case: String::new(), ask }
+            })?;
             x.detail += &format!(" [case {}]", c.name);
             x.case = c.name.clone();
             if worst.as_ref().is_none_or(|w| if low_is_bad { x.value < w.value } else { x.value > w.value }) {
@@ -158,6 +170,9 @@ impl Asked<'_, '_> {
         self.worst(&cases, true, |c| {
             self.asks(c, Ask::Rings(at.as_ref().map(|a| a.0)));
             let v = studies::ring(self.shop, self.part, &c.name, self.fine)?;
+            if v.quick || v.result.cut {
+                crate::kept::passing();
+            }
             let first = v.result.modes.first().ok_or("no way it rings was found")?;
             let all: Vec<String> = v.result.modes.iter().map(|m| g(m.hz)).collect();
             let with = if v.carried.is_empty() {
@@ -165,7 +180,16 @@ impl Asked<'_, '_> {
             } else {
                 format!(", {} g with {} on it", g(1000.0 * v.result.mass), v.carried.iter().map(|(w, kg)| format!("{} g at `{w}`", g(1000.0 * kg))).collect::<Vec<_>>().join(" and "))
             };
-            let tier = format!(" [its slowest ways to ring: {} Hz; {} quadratic tets]{}", all.join(", "), v.result.mesh.tets.len(), self.inside());
+            let short = match (v.quick, v.result.cut) {
+                (true, _) => "; the longer run did not finish, so this is the quick one's",
+                (_, true) => "; time ran out before the next ones",
+                _ => "",
+            };
+            let tier = format!(" [its slowest ways to ring: {} Hz; {} quadratic tets{short}]{}", all.join(", "), v.result.mesh.tets.len(), self.inside());
+            // (One it did not get to may be nearer.)
+            if let Some((hz, said)) = at.as_ref().filter(|a| v.result.cut && v.result.modes.last().is_some_and(|m| m.hz < a.0)) {
+                return Err(format!("How it rings of `{}` did not finish within its budget: it rings at {} Hz, and the ones near {said} ({} Hz) were not reached; {}", self.part, all.join(", "), g(*hz), crate::sim::fea::LONGER));
+            }
             Ok(match &at {
                 None => Found {
                     value: first.hz,
@@ -224,6 +248,7 @@ impl Asked<'_, '_> {
         let cases = self.shop.cases(self.part, self.case, false)?;
         self.worst(&cases, self.name == "heat_safety", |c| {
             let (warm, how, by) = self.warm(c)?;
+            crate::kept::about(&how);
             let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Hot(by.clone()) };
             self.asks(c, Ask::Hot(by.clone()));
             let r = studies::warm_stress(self.shop, self.part, &c.name, &warm, self.fine)?;
@@ -271,6 +296,9 @@ impl Asked<'_, '_> {
             };
             let force: f64 = r.steps.last().map_or(0.0, |s| s.force.iter().sum());
             let pushed = if b.pushed.is_empty() { String::new() } else { format!(", pushed {} with {} N", b.pushed.iter().map(|(w, by)| format!("`{w}` {} mm", g(*by))).collect::<Vec<_>>().join(" and "), g(force)) };
+            if r.cut {
+                return self.heading(&b);
+            }
             let gave = r.reached < 0.999;
             let gives = if gave { format!("; it gives way (folds or snaps through) at {}% of its load", g((100.0 * r.reached).round())) } else { String::new() };
             let tier = format!(
@@ -291,6 +319,50 @@ impl Asked<'_, '_> {
                 _ => more(or_all(force), Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", g(100.0 * strain), self.fix(or_all(force), |l| format!("make the arm about {}× as thick (force goes as thickness³), or longer", g((l / force).dcbrt()))))),
             })
         })
+    }
+
+    /// Where it was heading when time ran out: said, and judged by only when that is well clear of
+    /// the limit and most of the load was on.
+    fn heading(&self, b: &studies::Bent) -> Res<Found> {
+        crate::kept::passing();
+        let r = &b.result;
+        let of = |s: &ploceus_sim::nonlinear::Step| match self.name {
+            "flex" => s.moved,
+            "flex_strain" => s.strain,
+            _ => s.force.iter().sum(),
+        };
+        // (Through nothing and the last two steps: `a x + b x²`.)
+        let on: Vec<(f64, f64)> = r.steps.iter().filter(|s| s.load > 0.0).map(|s| (s.load, of(s))).collect();
+        let (x, y) = *on.last().ok_or("nothing was found in its time")?;
+        let line = y / x;
+        let by_two = on.len().checked_sub(2).map(|k| on[k]).map(|(x0, y0)| {
+            let b = (y / x - y0 / x0) / (x - x0);
+            y / x - b * x + b
+        });
+        let mut value = by_two.filter(|v| *v > 0.0).unwrap_or(line);
+        // (The most it is stretched, off its sharp corners, goes with the rest.)
+        if self.name == "flex_strain" && y > 0.0 {
+            value *= b.stretched.0 / y;
+        }
+        let off = 0.3f64.max(by_two.map_or(0.5, |v| (v / line - 1.0).abs()));
+        let shown = match self.name {
+            "flex" => format!("{} mm", g(value)),
+            "flex_strain" => format!("{}% of stretch", g(100.0 * value)),
+            _ => format!("{} N", g(value)),
+        };
+        let so_far = format!("time ran out with {}% of the load on, heading for about {shown}", g((100.0 * r.reached).round()));
+        let clear = self.limit.is_none_or(|l| (value - l).abs() > off * l.abs());
+        if r.reached < 0.6 || !clear {
+            let why = if clear { "too early to judge by" } else { "too close to the limit to judge by" };
+            let more = if self.fine { String::new() } else { format!("; {}", crate::sim::fea::LONGER) };
+            return Err(format!("How it bends of `{}` did not finish within its budget: {so_far}, {why}{more}", self.part));
+        }
+        let dim = match self.name {
+            "flex" => Dim::LENGTH,
+            "flex_strain" => Dim::NONE,
+            _ => Dim::FORCE,
+        };
+        Ok(Found { value, dim, case: String::new(), ask: Ask::Bends, detail: format!(", an estimate: {so_far} (if it does not fold before) [{} steps; {} quadratic tets]{}", on.len(), r.mesh.tets.len(), self.inside()) })
     }
 
     // ---- Together

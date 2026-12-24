@@ -82,6 +82,8 @@ pub struct LargeResult {
     pub steps: Vec<Step>,
     /// How much of the load it took: under 1, it gave way (folded or snapped through) there.
     pub reached: f64,
+    /// Time ran out there instead: what is on is found, the rest is not.
+    pub cut: bool,
     pub displacement: Vec<P3>,
     /// At the end, per node: the true (Cauchy) stress, MPa, its von Mises size, and the most it is
     /// stretched.
@@ -165,6 +167,10 @@ fn respond(law: Law, d: &[[f64; 6]; 6], f: &M3) -> Option<([f64; 6], [[f64; 6]; 
         }
     }
 }
+
+/// What a part rests on takes its first bit softly, mm: a node that comes to touch then does not
+/// turn the balance over at once.
+const GIVE: f64 = 0.002;
 
 struct Body<'a> {
     model: &'a Model,
@@ -301,9 +307,13 @@ impl Body<'_> {
             ks.extend(p.stiff);
         }
         // What only pushes back on what goes into it.
-        for (v, s) in self.touching(u) {
-            let x = [u[3 * v], u[3 * v + 1], u[3 * v + 2]];
-            (0..3).for_each(|i| f[3 * v + i] += (0..3).map(|j| s[3 * i + j] * x[j]).sum::<f64>());
+        for (v, s) in &self.model.springs {
+            let v = *v as usize;
+            let (n, x) = self.into(v, u);
+            if x > 0.0 {
+                let g = if x < 2.0 * GIVE { x * x / (4.0 * GIVE) } else { x - GIVE };
+                (0..3).for_each(|i| f[3 * v + i] += g * (0..3).map(|j| s[3 * i + j] * n[j]).sum::<f64>());
+            }
         }
         Some((f, ks))
     }
@@ -325,6 +335,20 @@ impl Body<'_> {
                 std::array::from_fn(|i| s[i] + (0..6).map(|k| d[i][k] * de[k]).sum::<f64>())
             })
         })
+    }
+
+    /// Which way a node goes into what it rests on, and how far it is in.
+    fn into(&self, v: usize, u: &[f64]) -> (P3, f64) {
+        let n = self.rests.get(&(v as u32)).copied().unwrap_or([0.0; 3]);
+        (n, (0..3).map(|k| u[3 * v + k] * n[k]).sum())
+    }
+
+    /// The nodes that press on what they rest on, each with how it holds a little further on.
+    fn pressing(&self, u: &[f64]) -> Vec<(usize, [f64; 9])> {
+        self.model.springs.iter().filter_map(|(v, s)| {
+            let x = self.into(*v as usize, u).1;
+            (x > 0.0).then(|| (*v as usize, s.map(|k| k * (x / (2.0 * GIVE)).clamp(1e-3, 1.0))))
+        }).collect()
     }
 
     /// The nodes that press on what they rest on, each with what holds it.
@@ -470,8 +494,8 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
         }
         handles.push(own);
     }
-    let elements = |ks: &[Box<[[f64; 9]; 55]>], u: &[f64]| {
-        let mut sprung: std::collections::HashMap<u32, [f64; 9]> = body.touching(u).map(|(v, s)| (v as u32, s)).collect();
+    let elements = |ks: &[Box<[[f64; 9]; 55]>], u: &[f64], touching: &[(usize, [f64; 9])]| {
+        let mut sprung: std::collections::HashMap<u32, [f64; 9]> = touching.iter().map(|(v, s)| (*v as u32, *s)).collect();
         let mut at: std::collections::HashMap<u32, Vec<(usize, [f64; 9])>> = Default::default();
         for (e, t) in mesh.tets.iter().enumerate() {
             if sprung.is_empty() {
@@ -520,10 +544,62 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
     // The tangent where it stands.
     let mut tangent = body.all(&u, true, None).expect("nothing has moved yet").1;
     let out_of_time = |load: f64| FeaError::OutOfTime { stage: format!("with {:.0}% of the load on", 100.0 * load), budget, used: None };
+    // What rests on something touches nowhere yet when nothing has moved: found first with all as
+    // stiff as it is there. (That is as far off for twice the load, so it also says how much of it
+    // the first step may take.)
+    let mut ahead: Option<(f64, Vec<f64>)> = None;
+    if !body.rests.is_empty() && even.is_empty() && set.iter().all(|x| *x == 0.0) {
+        let mut push = outside(1.0, &u);
+        crate::modal::sparse_project(&model.proj, &mut push);
+        let mut on: Vec<(usize, [f64; 9])> = model.springs.iter().map(|s| (s.0 as usize, s.1)).collect();
+        for _ in 0..5 {
+            let mut x = vec![0.0; dim];
+            let rep = elements(&tangent, &u, &on).solve(&push, &mut x, &sparse::CgOptions { tol: 1e-2, max_iter: 600, deadline: Some(deadline), threads: model.threads }, false);
+            if rep.timed_out {
+                return Err(out_of_time(0.0));
+            }
+            if !rep.converged {
+                break;
+            }
+            let next: Vec<(usize, [f64; 9])> = body.touching(&x).collect();
+            let same = next.len() == on.len() && next.iter().zip(&on).all(|(a, b)| a.0 == b.0);
+            on = next;
+            ahead = Some((1.0, x));
+            if same {
+                break;
+            }
+        }
+        if let Some((_, x)) = &ahead {
+            let small: Vec<f64> = x.iter().map(|v| 1e-3 * v).collect();
+            let strain = 1e3 * body.strains(&small).iter().flatten().copied().fold(0.0, f64::max);
+            step = step.min(0.04 / strain.max(1e-9)).max(0.01);
+        }
+    }
+    // Where it was before the last step.
+    let mut before: Option<(f64, Vec<f64>, Vec<f64>)> = None;
+    let mut cut = false;
     while load < 1.0 - 1e-9 {
+        // (A step takes about as long as the one before.)
+        if load > 0.0 && Instant::now() > deadline {
+            cut = true;
+            break;
+        }
         let to = (load + step).min(1.0);
         let mut at = u.clone();
         let mut with = pushes.clone();
+        // It goes on about as it went: a start nearer the answer than where it is now.
+        let mut guessed = false;
+        let guess = match (&before, &ahead) {
+            (Some((l, b, w)), _) => {
+                let k = (to - load) / (load - l);
+                Some((u.iter().zip(b).map(|(u, b)| u + k * (u - b)).collect::<Vec<f64>>(), pushes.iter().zip(w).map(|(p, w)| p + k * (p - w)).collect::<Vec<f64>>()))
+            }
+            (None, Some((l, x))) if load == 0.0 => Some((x.iter().map(|x| to / l * x).collect(), with.clone())),
+            _ => None,
+        };
+        if let Some((a, w)) = guess.filter(|g| body.all(&g.0, false, None).is_some()) {
+            (at, with, guessed) = (a, w, true);
+        }
         let mut ks = std::mem::take(&mut tangent);
         let mut settled = None;
         // A thin part's stiffness goes by the stress in it; that of a step just taken, which stretches
@@ -533,11 +609,12 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
         let mut carried: Option<Vec<[[f64; 6]; 4]>> = None;
         let mut last = f64::INFINITY;
         // The moved faces go first, everything else with them as stiff as it is now.
-        let mut jump: Vec<f64> = set.iter().map(|s| (to - load) * s).collect();
+        let mut jump: Vec<f64> = if guessed { vec![0.0; dim] } else { set.iter().map(|s| (to - load) * s).collect() };
         let jumps = jump.iter().any(|x| *x != 0.0);
         for round in 0..14 {
             if Instant::now() > deadline {
-                return Err(out_of_time(load));
+                cut = true;
+                break;
             }
             let (inside, _) = body.all(&at, false, None).expect("checked before it was taken");
             let mut push = outside(to, &at);
@@ -556,7 +633,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
             if std::env::var_os("PLOCEUS_SIM_DEBUG").is_some() {
                 eprintln!("    bend: load {to:.4} round {round}: off by {off:.2e} at {:?}", start.elapsed());
             }
-            if off < 1e-4 && there && !moving {
+            if off < if to < 1.0 { 1e-3 } else { 3e-4 } && there && !moving {
                 settled = Some(round);
                 break;
             }
@@ -564,11 +641,11 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
                 break;
             }
             last = off;
-            if round > 0 {
+            if round > 0 || guessed {
                 let Some((_, k)) = body.all(&at, true, carried.as_deref()) else { break };
                 ks = k;
             }
-            if round > 0 || load == 0.0 {
+            if round > 0 || guessed || load == 0.0 {
                 body.press_stiffness(&at, to, &mut ks);
             }
             if moving {
@@ -577,7 +654,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
                 r.iter_mut().zip(&kx).for_each(|(r, k)| *r -= k);
             }
             crate::modal::sparse_project(&model.proj, &mut r);
-            let sys = elements(&ks, &at);
+            let sys = elements(&ks, &at, &body.pressing(&at));
             let mut dx = vec![0.0; dim];
             newton += 1;
             let how = sparse::CgOptions { tol: (0.1 * off).clamp(1e-6, 1e-3), max_iter: 600, deadline: Some(deadline), threads: model.threads };
@@ -599,7 +676,8 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
                 eprintln!("    bend: solved {rep:?}");
             }
             if rep.timed_out {
-                return Err(out_of_time(load));
+                cut = true;
+                break;
             }
             if !rep.converged {
                 break;
@@ -639,19 +717,31 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
             carried = Some(body.carry(&at, &dx));
             at = next;
         }
+        if cut && settled.is_none() {
+            if load == 0.0 {
+                // (What it has: how far it would go if it stayed as stiff as it starts.)
+                let far = ahead.as_ref().map(|a| a.1.chunks(3).map(|x| norm([x[0], x[1], x[2]])).fold(0.0, f64::max));
+                return Err(match far {
+                    Some(mm) => FeaError::OutOfTime { stage: format!("before it could follow how it turns; were it as stiff all the way as at first, it would move {mm:.1} mm"), budget, used: None },
+                    None => out_of_time(load),
+                });
+            }
+            break;
+        }
         let Some(rounds) = settled else {
             step *= 0.5;
             if step < 1.0 / 128.0 {
                 break;
             }
+            // (Not on as it went, then: it is folding.)
+            before = None;
             tangent = body.all(&u, true, None).expect("it was there before").1;
             if load > 0.0 {
                 body.press_stiffness(&u, load, &mut tangent);
             }
             continue;
         };
-        u = at;
-        pushes = with;
+        before = Some((load, std::mem::replace(&mut u, at), std::mem::replace(&mut pushes, with)));
         load = to;
         let (inside, k) = body.all(&u, true, None).expect("it is in balance");
         tangent = k;
@@ -697,7 +787,7 @@ pub fn bend(problem: &FeaProblem, opts: &LargeOptions) -> Result<LargeResult, Fe
         Peak { value: v(i), at: mesh.nodes[i] }
     };
     let (max_displacement, max_von_mises, max_strain) = (peak(&|i| norm(displacement[i])), peak(&|i| von_mises[i]), peak(&|i| strain[i]));
-    Ok(LargeResult { steps: done, reached: load, displacement, stress, von_mises, strain, max_displacement, max_von_mises, max_strain, newton_steps: newton, time: start.elapsed(), mesh: model.mesh })
+    Ok(LargeResult { steps: done, reached: load, cut, displacement, stress, von_mises, strain, max_displacement, max_von_mises, max_strain, newton_steps: newton, time: start.elapsed(), mesh: model.mesh })
 }
 
 impl Body<'_> {

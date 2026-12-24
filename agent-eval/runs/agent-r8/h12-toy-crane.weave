@@ -1,0 +1,190 @@
+design crane_truck "Toy crane truck for a 4 year old: rolls, turns, luffs, winds, no screws"
+// Every joint is a split pin that snaps in once; its barbs end up sunk in a recess.
+// Any part that could ever work loose is too big for the 31.7 mm small-parts cylinder.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 25, walls: 4 }
+
+param play  = 0.3 in 0.2..0.5     // pin to bore, per side
+param barb  = 1.2 in 1.0..1.5     // how far a pin's barbs stick out
+param reach = 124 in 110..135     // boom pivot to string hole
+
+let cx = -32                      // turntable axis
+let deck = 46
+let hw = 30                       // half width of truck body and turret
+let ax = 56                       // axles at +-ax
+let wr = 22                       // wheel radius
+let wo = 45                       // wheels' outer faces
+let px = cx + 16                  // boom pivot
+let pz = 92
+let dx = cx - 26                  // winch axis
+let dz = 102
+let R = 6                         // axles, boom pin, crank shaft
+let flat = 8.4                    // pins are cut flat to print lying down
+let rec = 5                       // depth of the recess that hides head and barbs
+
+// Click notches: a full toothed disc, cut out of the turret
+let boom_teeth(w) = polygon([for i in 0..35, j in 0..2: [[19.7, 21.2, 19.7][j+1] * cos(i*10 + [-4.2, 0, 4.2][j+1]), [19.7, 21.2, 19.7][j+1] * sin(i*10 + [-4.2, 0, 4.2][j+1])]], h: w)
+let drum_teeth(w) = polygon([for i in 0..29, j in 0..2: [[17.4, 18.7, 17.4][j+1] * cos(i*12 + 6 + [-4.3, 0, 4.3][j+1]), [17.4, 18.7, 17.4][j+1] * sin(i*12 + 6 + [-4.3, 0, 4.3][j+1])]], h: w)
+// Pin along its axis: head from 0, shoulder at 3.5, barbs' holding face at 3.5 + l
+let snap_pin(l) = revolve([0, 0], [8.5, 0], [9.5, 1], [9.5, 3.5], [R, 3.5], [R, 3.5 + l], [R + barb, 3.5 + l], [R + barb, 4.5 + l], [R - 1.2, 8 + l], [0, 8 + l])
+
+part chassis material PETG color "#d62828" {
+  body = rounded_box(168, 2*hw, h: deck - 10, r: 8) at {x: -4, y: 0, z: 10}
+  cab  = add polygon([28, 0], [77, 0], [77, 14, r: 4], [66, 33, r: 6], [28, 33, r: 5], h: 55) at {x: 0, y: 27.5, z: deck - 0.01} along -y
+  doors = cut polygon([32, 13, r: 2], [46, 13, r: 2], [46, 27, r: 2], [32, 27, r: 2], h: 1.6) at [{x: 0, y: -25.9, z: deck}, {x: 0, y: 27.5, z: deck}] along -y
+  wins  = cut polygon([50, 13, r: 2], [65.5, 13, r: 2], [59, 27, r: 2], [50, 27, r: 2], h: 1.6) at [{x: 0, y: -25.9, z: deck}, {x: 0, y: 27.5, z: deck}] along -y
+  shield = cut box(44, 11, h: 3) at {x: 71.9 + 1.5, y: 0, z: deck + 23 + 0.9} along [-19, 0, -11]
+  lamps = add cone(d1: 12, d2: 8, h: 2) at [{x: 79.9, y: -15, z: 36}, {x: 79.9, y: 15, z: 36}] along +x
+  grille = cut box(x: 1.5, y: 13, z: 2) at [for i in 0..2: {x: 79.3, y: 0, z: 31 + i*4}]
+  axles = cut hole(d: 2*(R + play), depth: 80, print: teardrop) at [{x: -ax, y: -40, z: wr}, {x: ax, y: -40, z: wr}] along +y
+  king = cut revolve([0, 0], [17.5, 0], [17.6, 5.2], [10.4, 12.4], [10.4, 40], [0, 40]) at {x: cx, y: 0, z: 10}
+  soft = chamfer edges(body.bottom, body) 0.6
+}
+
+for i in 1..4 {
+  let sx = [-1, -1, 1, 1][i]
+  let sy = [-1, 1, -1, 1][i]
+  part wheel[i] material PETG color "#2b2d42" print: wheel[i].tyre.bottom {
+    tyre = cylinder(d: 2*wr, h: 14) at {x: sx*ax, y: sy*(wo - 14), z: wr} along {x: 0, y: sy, z: 0}
+    rim  = cut tube(od: 36, id: 27, h: 2) at {x: sx*ax, y: sy*(wo - 2), z: wr} along {x: 0, y: sy, z: 0}
+    bore = cut cylinder(d: 2*(R + play), h: 14) at {x: sx*ax, y: sy*(wo - 14), z: wr} along {x: 0, y: sy, z: 0}
+    seat = cut cylinder(d: 20, h: rec) at {x: sx*ax, y: sy*(wo - rec), z: wr} along {x: 0, y: sy, z: 0}
+    soft = chamfer edges([tyre.top, tyre.bottom], tyre.side) 1.5
+  }
+}
+for i in 1..2 {
+  let ex = [-ax, ax][i]
+  part axle[i] material PETG color "#adb5bd" {
+    body  = snap_pin(2*(wo - rec) + 0.6) at {x: ex, y: -wo + rec - 3.8, z: wr} along +y
+    flats = intersect box(24, 120, h: flat) at {x: ex, y: 0, z: wr - flat/2}
+    split = cut box(3.2, 40, h: 20) at {x: ex, y: 38, z: wr - 10}
+  }
+}
+
+// ---- turret: prints standing, every hollow opens upward or closes at 45 degrees
+part turret material PETG color "#ffb703" {
+  floor  = polygon([cx - 48, -hw, r: 3], [cx + 42, -hw, r: 3], [cx + 42, hw, r: 3], [cx - 48, hw, r: 3], h: 6) at {x: 0, y: 0, z: deck}
+  cheeks = add polygon([cx - 44, deck + 2], [cx + 39, deck + 2], [cx + 39, 74, r: 10], [cx + 32, 107, r: 10], [cx - 8, 119, r: 14], [cx - 44, 119, r: 14], h: 10) at [{x: 0, y: hw, z: 0}, {x: 0, y: -20, z: 0}] along -y
+  pads   = add box(38, 40, h: 54) at {x: cx + 21, y: 0, z: 51}
+  block  = add box(32, 40, h: 20) at {x: cx, y: 0, z: 51}
+  back   = add box(16, 20, h: 55) at {x: px - 18, y: 0, z: 51}
+  bay    = cut polygon([px - 10.1, pz + 30], [px - 10.1, pz], [px + 14, pz - 9.2], [px + 40, pz - 9.2], [px + 40, pz + 30], h: 20) at {x: 0, y: 10, z: 0} along -y
+  teeth  = cut boom_teeth(20) at {x: px, y: 10, z: pz} along -y
+  gap_up = cut polygon([px - 40, pz - 0.5], [px - 20.7, pz - 0.5], [px, pz + 20.2], [px, pz + 40], [px - 40, pz + 40], h: 20) at {x: 0, y: 10, z: 0} along -y
+  stop   = add polygon([px - 26, pz - 2], [px - 21.6, pz], [px - 11.8, pz + 9.8], [px - 16.6, pz + 13.9], [px - 26, pz + 13.9], h: 20.4) at {x: 0, y: 10.2, z: 0} along -y
+  ledge  = add polygon([dx - 20, deck + 2], [dx + 22, deck + 2], [dx + 22, dz - 7], [dx - 20, dz - 7], h: 7) at {x: 0, y: 20.5, z: 0} along -y
+  clicks = cut drum_teeth(6.5) at {x: dx, y: 20, z: dz} along -y
+  boom_bore  = cut hole(d: 2*(R + play), depth: 70, print: teardrop) at {x: px, y: -35, z: pz} along +y
+  boom_seats = cut cylinder(d: 20, h: rec) at [{x: px, y: hw - rec, z: pz}, {x: px, y: -hw, z: pz}] along +y
+  drum_bore  = cut hole(d: 2*(R + play), depth: 70, print: teardrop) at {x: dx, y: -35, z: dz} along +y
+  drum_seat  = cut cylinder(d: 20, h: rec) at {x: dx, y: -hw, z: dz} along +y
+  // the kingpin's barbs open in here and can never be reached again
+  king = cut revolve([0, 0], [10.6, 0], [10.6, 6], [12.5, 6], [12.5, 13], [4, 21.5], [0, 21.5]) at {x: cx, y: 0, z: deck}
+  foot = chamfer edges(floor.bottom, king) 0.6
+}
+
+part kingpin material PETG color "#adb5bd" print: -y {
+  body  = revolve([0, 0], [16, 0], [17, 1], [17, 4], [10, 11], [10, 41], [11.7, 41], [11.7, 42.2], [8, 46.5], [0, 46.5]) at {x: cx, y: 0, z: 11.2}
+  flats = intersect box(40, 14, h: 60) at {x: cx, y: 0, z: 0}
+  split = cut box(10, 20, h: 40) at {x: cx, y: 0, z: 26}
+}
+
+part boom material PETG soft color "#ffb703" print: -y {   // `soft`: its click arm bends over the notches
+  hub   = cylinder(r: 11.5, h: 19) at {x: px, y: -9.5, z: pz} along +y
+  beam  = add polygon([0, -9], [28, -9], [reach - 6, -7], [reach + 9, -7, r: 6], [reach + 9, 7, r: 6], [reach - 6, 7], [28, 9], [0, 9], h: 19) at {x: px, y: 9.5, z: pz} along -y
+  heel  = add polygon([2, 6], [3.72, 19.1, r: 1], [10, 18, r: 4], [30, 8], h: 19) at {x: px, y: 9.5, z: pz} along -y
+  lug   = add polygon([3, -8], [4.79, -17.87], [9.25, -16.02], [14.1, -11.8], [16.2, -8], h: 19) at {x: px, y: 9.5, z: pz} along -y
+  arm   = add stroke([for k in 0..14: [px + 17*cos(290 - k*8), pz + 17*sin(290 - k*8)]], w: 2.4, h: 19) at {x: 0, y: 9.5, z: 0} along -y
+  nose  = add polygon([-18, -2.9], [-20.6, -0.4], [-20.6, 0.4], [-18, 2.9], [-17, 2.9], [-17, -2.9], h: 19) at {x: px, y: 9.5, z: pz} along -y
+  bore  = cut cylinder(d: 2*(R + play), h: 40) at {x: px, y: -20, z: pz} along +y
+  eye   = cut cylinder(d: 5, h: 40) at {x: px + reach, y: 0, z: pz - 20}
+  foot  = chamfer edges(hub.bottom, [nose, beam]) 0.4
+  mouth = chamfer edges(eye, beam) 1.5
+  truss = cut polygon([34, -4.5, r: 1], [54, -4.5, r: 1], [44, 5, r: 1], h: 2) at [for i in 0..2: {x: px + i*26, y: -7.5, z: pz}] along -y
+  truss2 = cut polygon([34, -4.5, r: 1], [54, -4.5, r: 1], [44, 5, r: 1], h: 2) at [for i in 0..2: {x: px + i*26, y: 9.5, z: pz}] along -y
+}
+
+part boom_pin material PETG color "#adb5bd" {
+  body  = snap_pin(50.6) at {x: px, y: -28.8, z: pz} along +y
+  flats = intersect box(24, 120, h: flat) at {x: px, y: 0, z: pz - flat/2}
+  split = cut box(3.2, 40, h: 20) at {x: px, y: 21, z: pz - 10}
+}
+
+// ---- winch: the drum's three click arms ride the notches under it
+part drum material PETG soft color "#219ebc" print: +y {
+  disc = cylinder(r: 12, h: 5) at {x: dx, y: 19.5, z: dz} along -y
+  core = add cylinder(r: 9.5, h: 39) at {x: dx, y: 19.5, z: dz} along -y
+  far  = add cone(d1: 19, d2: 34, h: 7.5) at {x: dx, y: -10, z: dz} along -y
+  rim  = add cylinder(r: 17, h: 2) at {x: dx, y: -17.5, z: dz} along -y
+  for i in 0..2 {
+    arm[i+1]  = add stroke([10*cos(i*120 - 60 - 5), 10*sin(i*120 - 60 - 5)], [15*cos(i*120 - 60), 15*sin(i*120 - 60)], for k in 1..10: [15*cos(i*120 - 60 + k*9), 15*sin(i*120 - 60 + k*9)], w: 1.6, h: 5) at {x: dx, y: 19.5, z: dz} along -y
+    nose[i+1] = add polygon([14.7*cos(i*120 - 60 + 77), 14.7*sin(i*120 - 60 + 77)], [15.6*cos(i*120 - 60 + 77), 15.6*sin(i*120 - 60 + 77)], [18.4*cos(i*120 - 60 + 89), 18.4*sin(i*120 - 60 + 89)], [18.4*cos(i*120 - 60 + 91), 18.4*sin(i*120 - 60 + 91)], [15.6*cos(i*120 - 60 + 103), 15.6*sin(i*120 - 60 + 103)], [14.7*cos(i*120 - 60 + 95), 14.7*sin(i*120 - 60 + 95)], h: 5) at {x: dx, y: 19.5, z: dz} along -y
+  }
+  key    = cut polygon([for k in 0..8: [6.25*cos(-44 + 11*k), 6.25*sin(-44 + 11*k)], for k in 0..8: [6.25*cos(136 + 11*k), 6.25*sin(136 + 11*k)]], h: 60) at {x: dx, y: 30, z: dz} along -y
+  foot   = chamfer edges(disc.bottom, [nose3, nose2, nose1, key]) 0.4
+  string = cut cylinder(d: 3, h: 20) at {x: dx, y: 0, z: dz + 11.8} along -y
+  knot   = cut cylinder(d: 7, h: 4) at {x: dx, y: -15.5, z: dz + 11.8} along -y
+}
+
+part crank material PETG color "#219ebc" {
+  shaft  = cylinder(r: R, h: 55.8) at {x: dx, y: hw + 0.5, z: dz} along -y
+  barbs  = add revolve([0, 0], [R + barb, 0], [R + barb, 1], [R - 1.2, 4.5], [0, 4.5]) at {x: dx, y: -25.3, z: dz} along -y
+  arm    = add slot(44, 16, h: 9) at {x: dx - 14, y: hw + 0.5, z: dz} along +y
+  handle = add cylinder(d: 15, h: 34) at {x: dx - 28, y: hw + 5, z: dz} along +y
+  flats  = intersect box(80, 160, h: flat) at {x: dx, y: 0, z: dz - flat/2}
+  split  = cut box(3.2, 40, h: 20) at {x: dx, y: -22, z: dz - 10}
+  soft   = fillet handle.top.edges 2
+}
+
+part hook material PETG color "#d62828" print: -y {
+  j    = stroke([0, 0], [0, -12], [13, -20], [13, -42], [-13, -42], [-13, -24], w: 10, r: 12, h: 12, round: true) at {x: px + reach, y: 6, z: 56} along -y
+  head = add cylinder(d: 18, h: 12) at {x: px + reach, y: 6, z: 56} along -y
+  eye  = cut cylinder(d: 4, h: 30) at {x: px + reach, y: -10, z: 56} along +y
+  soft = fillet outside 1.5
+}
+
+assembly {
+  for i in 1..2 { axle[i] hinge +y at {x: [-1, 1][i]*ax, z: wr} continuous "roll" }
+  for i in 1..4 { wheel[i] hinge +y at {x: [-1, -1, 1, 1][i]*ax, z: wr} continuous "roll" }
+  turret  hinge +z at {x: cx, y: 0} continuous "turn the crane"
+  kingpin with turret
+  boom    hinge -y at {x: px, z: pz} on turret range [0, 60] "boom up and down, a click every 10 degrees"
+  boom_pin with turret
+  crank   hinge +y at {x: dx, z: dz} on turret continuous "wind the string"
+  drum    with crank
+  hook    hinge +y at {x: px + reach, z: pz} on boom follows boom ratio 1
+}
+
+// ---- what it has to survive
+loadcase squeeze { fixed boom_pin.body within y -29..0; load 0.9 mm at {x: px + R + barb, y: 25.8, z: pz} on boom_pin toward -x }
+loadcase stand   { fixed axle1.body within y -29..29; load 100 N on axle1.body within y 31..40 toward +z }
+loadcase wind    { fixed crank.shaft within y -20..20; load 40 N on crank.handle.side toward +x }
+loadcase hang    { fixed hook.eye; load 50 N at {x: px + reach, y: 0, z: 19} on hook toward -z }
+// 40 N hanging on the hook end bends the beam where it leaves the hub (18 x 19 mm): under a quarter of PETG yield
+require 40 * (reach - 14) / (19 * 18 * 18 / 6) <= 45 / 4
+check flex_strain(boom_pin, case: squeeze) <= 0.02
+check flex_force(boom_pin, case: squeeze) <= 40 N
+// Springy arms as cantilevers, strain 1.5 t y / L^2 (PETG takes 2% over and over)
+require 1.5 * 2.4 * 1.3 / (17 * 100 * pi / 180) * 1 / (17 * 100 * pi / 180) <= 0.015     // boom click arm
+require 1.5 * 1.6 * 1.2 / (15 * 80 * pi / 180) * 1 / (15 * 80 * pi / 180) <= 0.015     // drum click arm
+require 1.5 * 5 * 1.3 / (26 * 26) <= 0.02                                              // kingpin prong
+// The boom goes in from above while raised to 60 degrees.
+check assembles(drum, turret)
+check safety_factor(axle1, case: stand) >= 2
+check safety_factor(crank, case: wind) >= 2
+check safety_factor(hook, case: hang) >= 2
+check tip_angle(chassis, with: [wheel1, wheel2, wheel3, wheel4, turret, boom, crank, drum, hook], pose: "turret=90") >= 12 deg
+
+check single_solid(chassis, turret, boom, drum, crank, kingpin, hook, boom_pin, axle1, wheel1)
+check min_wall(turret) >= 1.6
+check min_wall(drum) >= 1.6
+check min_wall(boom) >= 1.6
+check gap(boom, chassis) >= 1.5
+check looks("a chunky toy crane truck. side: low cab with windows in front, tall rounded crane house behind it, boom reaching out over the cab with a hook, two big wheels, crank; front: round headlights, grille, windscreen", seen: "side: low cab with two windows and sloped screen, tall round-cornered crane house, boom with triangles over the cab, big open hook, two large dark wheels, blue crank; front: two round lamps either side of a three-slot grille, wide windscreen recess")
+accept W0577 axle1 "split pin: its two prongs squeeze 0.9 mm a side to go in, once, then it is locked for good on purpose"
+accept W0577 kingpin "split pin, snapped in once from below, locked for good on purpose"
+accept W0577 boom_pin "split pin, snapped in once, locked for good on purpose"
+accept W0577 crank "split shaft end, snapped in once, locked for good on purpose"
+accept W0753 turret.boom_seats "the hidden recess for pin heads and barbs may sag a little at its crown: 1 mm of room there"
+accept W0753 turret.drum_seat "same recess at the winch: nothing runs on its crown"
+accept W0755 kingpin "that 0.2 mm is the play under the barbs, along the pin; round the pin there is 0.4 mm or more"

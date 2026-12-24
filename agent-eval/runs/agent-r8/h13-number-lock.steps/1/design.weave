@@ -1,0 +1,139 @@
+design number_lock_box "little box with a three-wheel combination lock, code set at assembly"
+
+// The code shown in this model. For the real thing you choose it when you push the hubs into the wheels.
+param code1 = 3 in 0..9
+param code2 = 7 in 0..9
+param code3 = 1 in 0..9
+let code = [code1, code2, code3]
+
+// wheel axis (runs along x), front of the box is y = 0
+let ay = 12
+let az = 22
+let af = 32                  // number wheel, across its flats
+let rc = af/2 / cos(18)      // out to its corners
+let ww = 12                  // wheel width
+let xw = [-15.2, 0, 15.2]    // wheel middles
+let stroke_x = 7.5           // travel of the pull bar
+param pulled = 0 in 0..7.5   // draw the bar this far out (7.5: lid free)
+// body
+let x0 = -34.5
+let x1 = 46
+let back = 80.4
+let top_z = 41
+let cx = (x0 + x1)/2
+let hy = 85                  // hinge axis
+let hz = 38
+let toff = 12.5              // bolt tongue sits this far behind the wheel axis
+
+part body material PETG color "#2f4858" {
+  base  = rounded_box(x1 - x0, back, h: top_z, r: 4) at {x: cx, y: back/2, z: 0}
+  store = cut rounded_box(74.5, 45, h: top_z, r: 2) at {x: 5.75, y: 55.5, z: 2.4}
+  bay   = cut box(74.5, 28.6, h: top_z) at {x: 5.75, y: 16.7, z: 2.4}
+  ribs  = add box(2.4, 25.4, h: 32) at [for x in [-22.8, -7.6, 7.6, 22.8]: {x: x, y: 14.7, z: 2}]
+  clamp = add box(52, 2.35, h: 5) at {x: 0, y: 30.325, z: 2}
+  ends  = add box(1.8, 4, h: 5) at [{x: -25.1, y: 29.5, z: 2}, {x: 25.1, y: 29.5, z: 2}]
+  windows = cut cylinder(d: 2*rc + 1.2, h: ww + 0.8) at [for x in xw: {x: x - ww/2 - 0.4, y: ay, z: az}] along +x
+  drop_in = cut box(ww + 0.8, 4, h: 30) at [for x in xw: {x: x, y: 0.5, z: az}]   // wheels drop in from above
+  bore  = cut cylinder(d: 9.6, h: 60) at {x: -24.5, y: ay, z: az} along +x
+  fin_way = cut polygon([ay, az - 3.8], [ay + 7.9, az - 3.8], [ay + 7.9, az + 3.8], [ay + 4.1, az + 7.6], [ay, az + 3.5], h: 50) at {x: -24.5, y: 0, z: 0} along +x
+  bar_way = cut box(x: 6, y: 21.6, z: 7.9) at {x: 44.5, y: 16.5, z: az - 3.8}
+  mark_l = cut polygon([-28.5, az - 3], [-23.8, az], [-28.5, az + 3], h: 0.8) at {x: 0, y: 0.8, z: 0} along -y
+  mark_r = cut polygon([28.5, az - 3], [28.5, az + 3], [23.8, az], h: 0.8) at {x: 0, y: 0.8, z: 0} along -y
+  knuckles = add polygon([79, 26.3], [87.83, 35.17], [92, 39.3], [92, 40.8], [89.2, 41.5], [85, 41.9], [80, 40.6], [79, 40.6], h: 12) at [{x: -30, y: 0, z: 0}, {x: 30, y: 0, z: 0}] along +x
+  pin_bore = cut cylinder(d: 4.2, h: 80) at {x: -28, y: hy, z: hz} along +x
+}
+
+part lid material PETG print: flipped color "#e9c46a" {
+  plate = rounded_box(x1 - x0, back, h: 3, r: 4) at {x: cx, y: back/2, z: top_z}
+  tab   = add rounded_box(18, 14, h: 3, r: 3) at {x: 33, y: 2, z: top_z}
+  arm   = add polygon([78, 41], [81, 41], [81, 38], [89, 38], [89, 44], [78, 44], h: 47) at {x: -17.5, y: 0, z: 0} along +x
+  knuckle = add cylinder(d: 8, h: 47) at {x: -17.5, y: hy, z: hz} along +x
+  pin_bore = cut cylinder(d: 4.4, h: 60) at {x: -20, y: hy, z: hz} along +x
+  lug_l = add box(4, 14.4, h: top_z - az + 1) at {x: -27.4, y: ay, z: az}
+  gusset = add polygon([29, 41.5], [35.5, 41.5], [35.5, 41], [29.4, 34], [29, 34], h: 9) at {x: 0, y: 29, z: 0} along -y
+  toe_l = add cylinder(d: 14.4, h: 4) at {x: -29.4, y: ay, z: az} along +x
+  lug_r = add box(4, 11.4, h: top_z - az + 2) at {x: 27.5, y: ay + toff, z: az - 1}
+  toe_r = add cylinder(d: 11.4, h: 4) at {x: 25.5, y: ay + toff, z: az - 1} along +x
+  fill  = add box(ww + 0.2, 2.4, h: 11) at [for x in xw: {x: x, y: 1.2, z: 31}]    // closes the drop-in slots
+  round = cut cylinder(d: 2*rc + 1.2, h: 47) at {x: -23.5, y: ay, z: az} along +x
+  eye_l = cut cylinder(d: 8.4, h: 6) at {x: -30.4, y: ay, z: az} along +x
+  eye_r = cut box(x: 6, y: 5.4, z: 7.8) at {x: 27.5, y: ay + toff, z: az - 3.9}
+}
+
+part bar material PETG color "#e76f51" {
+  // flat on the bed: everything is 7 mm thick
+  rod  = cylinder(d: 9, h: 55) at {x: -23.4 + pulled, y: ay, z: az} along +x
+  tip  = add cylinder(d: 7.6, h: 9) at {x: -31 + pulled, y: ay, z: az} along +x
+  lead = chamfer tip.bottom.edges 1
+  flat = intersect box(x: 200, y: 60, z: 7) at {x: 0 + pulled, y: ay, z: az - 3.5}
+  fins = add polygon([-5, 0], [-2, 0], [-2, 6.7], [-2.8, 7.5], [-4.2, 7.5], [-5, 6.7], h: 7) at [for x in xw: {x: x + pulled, y: ay, z: az - 3.5}]
+  slab = add polygon([28, 6], [46.3, 6], [46.3, 4], [50.2, 4, r: 1], [50.2, 10, r: 3], [57, 10, r: 3], [57, 4, r: 1.5], [61, 4, r: 1.5], [61, 29, r: 1.5], [57, 29, r: 1.5], [57, 23, r: 3], [50.2, 23, r: 3], [50.2, 29, r: 1], [46.3, 29], [46.3, 18], [36, 18], [36, 26.8], [25.2, 26.8], [24.4, 26], [24.4, 23], [25.2, 22.2], [30.6, 22.2], [30.6, 18], [28, 18], h: 7) at {x: pulled, y: 0, z: az - 3.5}
+  stop_hole = cut cylinder(d: 4.1, h: 10) at {x: 32.2 + pulled, y: ay, z: az - 4}
+}
+
+part stop_pin material PETG print: flipped color "#f4f1de" {
+  head = cylinder(d: 6.6, h: 6) at {x: 32.2 + pulled, y: ay, z: az + 3.5}
+  peg  = add cylinder(d: 4, h: 6.5) on head.bottom
+  foot = chamfer edges(head.top, head) 0.4
+  lead = chamfer peg.top.edges 0.5
+}
+
+for i in 1..3 {
+  part ring[i] material PETG print: -x color "#f4f1de" {
+    body = polygon(for k in 0..9: [rc*cos(36*k + 18), rc*sin(36*k + 18)], h: ww) at {x: xw[i] - ww/2, y: ay, z: az} along +x
+    soft = chamfer body.top.edges, body.bottom.edges 0.6
+    bore = cut cylinder(d: 21.6, h: ww + 2) at {x: xw[i] - ww/2 - 1, y: ay, z: az} along +x
+    keys = cut polygon([9, -1.7], [12.05, -1.7], [12.05, 1.7], [9, 1.7], h: ww + 2) at {x: xw[i] - ww/2 - 1, y: ay, z: az} along +x repeat 10 around bore.side
+    for k in 0..9: digit[k] = cut text("{k}", size: 6.6, depth: 0.6, bold: true) on body.side((k - code[i] + 14) % 10 + 1)
+    foot = chamfer edges(body.bottom, [keys, bore]) 0.4
+  }
+  part hub[i] material PETG print: +x color "#2a9d8f" {
+    body  = cylinder(d: 21.2, h: ww) at {x: xw[i] - ww/2, y: ay, z: az} along +x
+    teeth = add polygon([9.5, -1.5], [11.8, -1.5], [11.8, 1.5], [9.5, 1.5], h: ww) at {x: xw[i] - ww/2, y: ay, z: az} along +x repeat 10 around body.side
+    cup   = cut cylinder(d: 17.8, h: 5) at {x: xw[i] - ww/2, y: ay, z: az} along +x
+    bore  = cut cylinder(d: 9.6, h: 20) at {x: xw[i] - 10, y: ay, z: az} along +x
+    gate  = cut box(x: 20, y: 8, z: 8) at {x: xw[i], y: ay + 4, z: az - 4}
+    arrow = cut polygon([-9.6, 0], [-6, 2.6], [-6, -2.6], h: 2) at {x: xw[i] + ww/2 - 0.6, y: ay, z: az} along +x
+    foot  = chamfer edges(body.top, [teeth, body]) 0.4
+  }
+}
+
+part spring soft material PETG print: -y color "#8d99ae" {
+  strip  = box(47.8, 1.2, h: 4.4) at {x: 0, y: 28.35, z: 2.5}
+  leaves = add box(9, 1.2, h: 24) at [for x in xw: {x: x, y: 28.35, z: 6}]
+  foot = chamfer edges(strip.side(-y), strip) 0.4
+}
+
+part hinge_pin material PETG color "#8d99ae" {
+  body = cylinder(d: 4, h: 69) at {x: -27.5, y: hy, z: hz} along +x
+  flat = cut box(80, 6, h: 1) at {x: 5, y: hy, z: hz - 2.6}
+  foot = chamfer edges(flat.opening, body) 0.4
+}
+
+assembly {
+  bar slide +x range [0 - pulled, stroke_x - pulled] "pull to open, only on the right code"
+  stop_pin with bar
+  lid hinge -x at {y: hy, z: hz} range [0, 105] "opens once the bar is out"
+  for i in 1..3 {
+    ring[i] hinge +x at {y: ay, z: az} continuous "number wheel"
+    hub[i] with ring[i]
+  }
+}
+check single_solid(body, lid, bar, spring)
+check min_wall(body, lid, bar) >= 1.2
+
+// strength: someone pulls the bar on a wrong code, or lifts the lid by its lip while it is locked
+fixed bar.fins
+load 80 N on bar.slab.side(+x) toward +x
+check safety_factor(bar) >= 2
+fixed lid.eye_l, lid.eye_r
+load 40 N on lid.tab.bottom toward +z
+check safety_factor(lid) >= 2
+check fits_bed(body, lid, bed: size(180, 180, 180))
+fixed spring.strip.side(+y) within z 2..7
+load 8 N on spring.leaves.side(-y) within z 21..23 toward +y   // the three leaves pushed back about 1.1 mm as wheel corners pass
+check safety_factor(spring) >= 1.5
+check deflection(spring) >= 1.1 mm   // so 8 N or less is enough to click past a corner
+accept W0570 lid "running into the bar is the lock: with the bar pulled out (param pulled = 7.5) the lid swings free"
+accept W0526 body.clamp "this gap is the slot the spring strip drops into"
+accept W0752 body.bar_way "the bar needs this width; a 21.6 mm bridge only 3 mm deep, hidden behind the handle, with 0.6 mm spare above the bar"

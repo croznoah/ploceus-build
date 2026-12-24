@@ -73,6 +73,7 @@ mod here {
     pub fn watched<R>(args: &[String], f: impl FnOnce() -> R) -> R {
         let Some(limit) = limit() else { return f() };
         ploceus_kernel::times::follow();
+        ploceus_eval::sim::set_processor_limit(limit);
         // SAFETY: the handler only sets a flag.
         unsafe { libc::signal(libc::SIGTERM, asked as extern "C" fn(libc::c_int) as libc::sighandler_t) };
         let args = args.to_vec();

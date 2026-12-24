@@ -572,6 +572,10 @@ fn dir_text(d: Vec3) -> String {
 }
 
 /// The magnitude of a line, in internal units, or why it is the wrong kind.
+fn corner_bits(t: &[Vec3; 3]) -> [u64; 9] {
+    std::array::from_fn(|k| t[k / 3][k % 3].to_bits())
+}
+
 fn magnitude(kind: &str, v: &Value) -> Result<(f64, bool), String> {
     let Value::Num(x, d) = v else { return Err(format!("`{kind}` needs an amount, got {}", v.describe())) };
     let other = |d: Dim| match d {
@@ -672,6 +676,8 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
     let mut out = Vec::new();
     for (name, lines) in cases {
         let mut case = LoadCase { name: name.clone(), loads: Vec::new(), supports: Vec::new(), gravity: None, refused: None };
+        // (A `fixed` line that could not be read says so itself.)
+        let lost = lines.iter().any(|l| matches!(l.kind.name.as_str(), "fixed" | "rests") && resolved.get(&(*l as *const LoadLine)).is_none_or(|r| r.is_none()));
         for l in lines {
             match resolved.get(&(l as *const LoadLine)).cloned().flatten() {
                 Some(Resolved::Load(x)) => case.loads.push(x),
@@ -684,7 +690,7 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
         // Nothing holds the parts: a solver has nothing to push against.
         // (Standing on something is enough while the loads press it down.)
         let pressed = |s: &Support| case.loads.iter().any(|l| l.part == s.part && l.resultant().dot(s.faces.normal) > 1e-9) || case.gravity.as_ref().is_some_and(|g| g.accel.dot(s.faces.normal) > 0.0);
-        if !case.supports.iter().any(|s| !s.pushes || pressed(s)) && (!case.loads.is_empty() || case.gravity.is_some()) {
+        if !case.supports.iter().any(|s| !s.pushes || pressed(s)) && (!case.loads.is_empty() || case.gravity.is_some()) && !lost {
             let span = named.iter().find(|(n, _, _)| *n == name).map(|x| x.1).or_else(|| shared.first().map(|l| l.span)).unwrap_or_default();
             let parts: Vec<String> = {
                 let mut v: Vec<String> = case.loads.iter().map(|l| l.part.clone()).collect();
@@ -696,6 +702,19 @@ pub(crate) fn read(ev: &Ev, file: &File) -> (Vec<LoadCase>, Vec<Diag>) {
                 Diag::warning("W0640", format!("load case `{name}` has loads but nothing holding the parts still, so deflection and stress cannot be worked out"), span)
                     .fix(format!("add the faces it is held by: `fixed {on}.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests {on}.<feature>.bottom` with loads that press it down")),
             );
+        }
+        // A push on the very faces that are held goes straight into what holds them.
+        for l in case.loads.iter().filter(|l| l.spread) {
+            let Some(f) = &l.faces else { continue };
+            let held: std::collections::HashSet<[u64; 9]> = case.supports.iter().filter(|s| !s.pushes && s.part == l.part).flat_map(|s| s.faces.triangles.iter().map(corner_bits)).collect();
+            let area = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]).length();
+            let (on, all) = f.triangles.iter().fold((0.0, 0.0), |(o, a), t| (o + if held.contains(&corner_bits(t)) { area(t) } else { 0.0 }, a + area(t)));
+            if on > 0.5 * all && !diags.iter().any(|d: &Diag| d.code == "W0645" && d.span == l.span) {
+                diags.push(
+                    Diag::warning("W0645", format!("`{}` is pushed on and held still at once: {} of this load goes straight into what holds it and strains nothing", l.what, if on > 0.99 * all { "all".into() } else { format!("{}%", (100.0 * on / all).round()) }), l.span)
+                        .fix("hold the part where it is screwed, glued or clamped, and load the face something presses on; `loads` in the digest lists which faces each line found"),
+                );
+            }
         }
         out.push(case);
     }

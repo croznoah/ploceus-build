@@ -1,0 +1,49 @@
+penguin_bookend: Chubby penguin that leans its cheek and flipper on the books, hollow for sand, screw plug underneath
+built in 3159 ms, 3 parts, 2 errors, 2 warnings (1 accepted); 6 checks pass, 1 not run; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0321 penguin.scarf, E0641 penguin.belly.bottom, W0640 main, W0553 (each with its fix under `problems` at the end)
+
+part penguin (PLA): 125.569 x 112 x 161.443 mm (x -70.569..55, y -59..53, z 0..161.443), 246,666 mm³, 87 faces
+  scarf     revolve(circle(d: 15), at: …)                     FAILED (see problems)
+  (21 more features built; --detail penguin lists them)
+
+part books (reference): 50 x 140 x 200 mm (x 55..105, y -45..95, z 0..200), 1,400,000 mm³, 6 faces
+  row  box 50x140x200 at …    +1,400,000 mm³  [x 55..105, y -45..95, z 0..200]
+
+part plug (PLA): 37.6 x 37.6 x 14 mm (x -23.7..13.9, y -18.8..18.8, z 0.4..14.4), 9,439.2 mm³, 17 faces
+  (3 features built; --detail plug lists them)
+
+checks
+  pass  single_solid(penguin)  [C0101]
+  pass  height(penguin) >= 155  (height(penguin) is 161.443 mm)  [C0206]
+  pass  height(penguin) <= 165  (height(penguin) is 161.443 mm)  [C0206]
+  pass  min_wall(penguin) >= 1.6  (min_wall(penguin) is 2.46 mm, between `mask.side[2]` and `sand_top.side(3)` near (25.5, -31.3, 100.2))  [C0201]
+  pass  volume(penguin.sand) >= 350 ml  (volume(penguin.sand) is 508282 mm³ (508.3 ml))  [C0203]
+  pass  tip_angle(penguin) >= 12 deg  (tip_angle(penguin) is 20.5 deg)  [C0210]
+  skip  safety_factor(penguin) >= 3  (nothing holds `penguin` where it is loaded: add the faces it is held by, `fixed penguin.<feature>.<face>`)  [C0303]
+  look  looks("front: a chubby penguin leaning to the right, round head on an egg-shaped belly, scarf, two eyes and a beak on a heart-shaped face, one flipper waving, two feet; right: flat cheek and flipper on one upright plane")  (judge it in the picture: write what each view shows as `seen:`)  [C0105]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 40 N toward -x
+    force 40 N over penguin.rest.side(-x) (1,076.1 mm², 1 face) toward -x on `penguin`
+
+problems
+error[E0321] penguin.scarf: `revolve` has no argument `at`
+  --> design.weave:19:39
+   |  scarf   = add revolve(circle(d: 15) at {x: 29, y: 0}) at {x: 56 * sin(lean), y: 0, z: bz + 56 * cos(lean)} tilt lean toward +x
+   |                                      ^^
+   = fix: `revolve` takes angle, start
+error[E0641] `penguin.belly.bottom`: `penguin.belly` has no face `bottom`
+  --> design.weave:65:7
+   |  fixed penguin.belly.bottom
+   |        ^^^^^^^^^^^^^^^^^^^^
+   = fix: its faces are: penguin.belly.side
+   = may only come from `penguin.scarf` failing: fix that first, then look at this again
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:65:1
+   = fix: add the faces it is held by: `fixed penguin.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests penguin.<feature>.bottom` with loads that press it down
+warning[W0553] this look has not been judged: nothing says what the pictures show against it
+  --> design.weave:69:7
+   = fix: render, look at each view, and write what it shows as `seen:` (`check looks("…", seen: "front: …; side: …")`), the plain shapes you see, not the goal again. Where they fall short of the goal, change the design first
+summarised: the full digest is 10714 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 2 warnings; 6 checks pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0321] penguin.scarf; fix: `revolve` takes angle, start; all of them, with fixes, under `problems` above

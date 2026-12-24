@@ -210,6 +210,12 @@ fn paths(part: &str, loads: &[LoadCase]) -> Vec<(Vec3, String, String)> {
         for s in case.supports.iter().filter(|s| s.part == part && s.faces.area > 0.0) {
             for l in case.loads.iter().filter(|l| l.part == part && l.kind != crate::loads::LoadKind::Torque) {
                 if let Some(d) = (l.point - s.faces.centroid).try_normalized() {
+                    // (Pressed straight onto what holds it, the layers are squeezed together.)
+                    let mid = l.faces.as_ref().filter(|_| l.spread).map_or(l.point, |f| f.centroid);
+                    let away = (mid - s.faces.centroid).try_normalized().unwrap_or(d);
+                    if l.resultant().try_normalized().is_some_and(|f| f.dot(away) < -0.95) {
+                        continue;
+                    }
                     out.push((d, format!("`{}`", s.what), l.what.clone()));
                 }
             }

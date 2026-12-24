@@ -1,0 +1,102 @@
+pcb_enclosure: 85 x 56 mm circuit board enclosure with a 40 mm fan
+built in 338 ms, 7 parts, 4 errors, 1 warning; 1 of 15 checks FAILED, 7 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0513 lid.spokes, E0513 lid.across, E0206 box_h, W0521 lid.fan_screws (each with its fix under `problems` at the end)
+
+part pcb (from parts/pcb.weave, reference): 85.25 x 56 x 20 mm (x -42.75..42.5, y -28..28, z 8.4..28.4), 71,189.1 mm³, 24 faces, 4 holes or loops through
+  (4 features built; --detail pcb lists them)
+
+part plug (from parts/pcb.weave, reference): 12 x 12 x 6.5 mm (x -54.75..-42.75, y -6..6, z 8.35..14.85), 827.2 mm³, 6 faces
+  body  slot 12x6.5 on pcb.usb_c.side(-x)      +827.2 mm³  [x -54.75..-42.75, y -6..6, z 8.35..14.85]
+
+part box (from parts/box.weave, PLA): 94.8 x 82.2 x 44.4 mm (x -47.4..47.4, y -41.1..41.1, z 0..44.4), 65,575.3 mm³, 195 faces, 23 holes or loops through
+  (13 features built; --detail box lists them)
+
+part nuts_front (from parts/box.weave, reference, steel): 86.3 x 6.351 x 2.4 mm (x -43.15..43.15, y -37.275..-30.925, z 40.4..42.8), 102.2 mm³, 18 faces, 2 SEPARATE SOLIDS (not joined), 2 holes or loops through
+  (2 features built; --detail nuts_front lists them)
+
+part nuts_back (from parts/box.weave, reference, steel): the same as `nuts_front`, at x -43.15..43.15, y 30.92..37.28, z 40.4..42.8
+
+part lid (from parts/lid.weave, PLA): 94.8 x 82.2 x 5.6 mm (x -47.4..47.4, y -41.1..41.1, z 42.4..48), 26,003.3 mm³, 62 faces, 3 SEPARATE SOLIDS (not joined), 10 holes or loops through
+  spokes      box 36.4x2x3.6                                    FAILED (see problems)
+  across      box 2x36.4x3.6                                    FAILED (see problems)
+  (9 more features built; --detail lid lists them)
+
+part fan (from parts/fan.weave, reference): nothing built
+  frame   box 40x40x10  FAILED (see problems)
+  bore    tube d38/25   skipped: uses `frame`, which failed
+  struts  box 39x2x1.5  FAILED (see problems)
+  holes   hole d4.3     skipped: uses `frame`, which failed
+  (0 more features built; --detail fan lists them)
+
+checks
+  pass  single_solid(box)  [C0101]
+  pass  min_wall(box) >= 1.6  (min_wall(box) is 1.6 mm, between `body.top` and `nuts.floor[2]` near (38.4, -36.7, 43.6))  [C0201]
+  pass  top_clear >= 5  [C0001]
+  FAIL  single_solid(lid)  (lid has 3 solids)  [C0101]
+  pass  min_wall(lid) >= 1.6  (min_wall(lid) is 1.8 mm, between `lip.side(+y)` and `hollow.side(+y)` near (-11.7, 37.5, 43.7))  [C0201]
+  pass  fit >= 0.25  [C0001]
+  pass  fits_bed(box, lid, bed: size(220, 220, 250))  [C0102]
+  pass  gap(pcb, lid) >= 1.5  (gap(pcb, lid) is 15.005 mm at the closest, near (40.2, -23, 35.4), between `pcb.parts` and `lid.lip`)  [C0202]
+  skip  gap(pcb, fan) >= 5  (`fan` did not build)  [C0202]
+  skip  airflow(box) >= 3 m3/h  (not simulated: write it in the design's own file)  [C0403]
+  skip  air_rise(box) <= 10 K  (not simulated: write it in the design's own file)  [C0402]
+  skip  temperature(pcb) <= 70 degC  (not simulated: write it in the design's own file)  [C0400]
+  skip  keeps_shape(box)  (not simulated: write it in the design's own file)  [C0401]
+  skip  keeps_shape(lid)  (not simulated: write it in the design's own file)  [C0401]
+  skip  safety_factor(lid) >= 2  (nothing loads `lid`: add what pushes on it and what holds it, `load 20 N at lid.<feature>.top toward -z` and `fixed lid.<feature>.<face>`)  [C0303]
+note[N0300] motion: `lid` slide along +z, 0..40 mm: moves freely, hits nothing; nothing stops it at 40 mm: it slides on past it, so it stays at an end only if … [more: --detail N0300]
+note[N0200] screws: M3 through `pcb.mount`: `lid` sits over 4 of 4 (34.35 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `lid.fan_screws` x4 first bite into `pcb` 19.6 mm below the hole's face (through 3.6 mm of `lid`, then a 16 mm gap)
+note[N0201] hardware: 4x M3x8 socket_head at `pcb.mount`: 8 mm long from under the head; thread 6.4 mm into `box`
+note[N0201] hardware: M3x14 countersunk screws into captive nuts in `box.nuts` (on their axis; no `nut:` written, `nut: box.nuts` says so): the nut's middle is … [more: --detail N0201]
+note[N0201] hardware: 4x M3x14 countersunk at `lid.screws`: 14 mm long from the face (head sunk in); thread 6.2 mm into `box`, 2.4 mm into `nuts_front`, then the captive nuts in `box.nuts`
+note[N0201] hardware: 4x M3 hex_nut at `box.nuts`: pocket opens -z; screw `box.screws` enters from the opposite side (pulls nut into seat); screw `lid.screws` enters from the opposite side (pulls nut into seat)
+note[N0201] hardware: 4x M3x18 countersunk at `lid.fan_screws`: 18 mm long from the face (head sunk in); bites into nothing in the design
+note[N0202] bill of materials: make box (81.3 g PLA, 65.6 cm³), lid (32.2 g PLA, 26 cm³); buy 4x M3x8 socket_head (PCB to standoffs), 4x M3x14 countersunk (Lid … [more: --detail N0202]
+note[N0110] gaps between parts: `pcb` touches `box` in 4 places: [x -42..-35, y -27.5..-20.5, z 8.4], [x -42..-35, y 20.5..27.5, z 8.4], [x 35..42, y … [more: --detail N0110]
+note[N0610] print: `lid` (6574.9 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `box` lies on its -z side as modelled: 94.8 x 82.2 x 44.4 mm, 7571.3 mm² on the bed; needs no support; bridges `nuts.floor[1]` 5.8 mm, … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -z side as modelled: 94.8 x 82.2 x 5.6 mm, 458.6 mm² on the bed; needs support under 3 faces (6574.9 mm²): `plate.bottom` … [more: --detail N0604]
+note[N0602] material: `box` PLA 81.3 g solid, about 81.3 g printed, 27.26 m of filament; `lid` PLA 32.2 g solid, about 32.2 g printed, 10.81 m of filament; in … [more: --detail N0602]
+
+problems
+error[E0513] lid.spokes: `body` belongs to part `box`
+  --> parts/lid.weave:25:52
+   |  spokes = add box(grille_d + 1, rib, h: lid_t) on box.body.top at {x: 0, y: 0}
+   |                                                   ^^^^^^^^^^^^
+   = fix: only a part's first feature can stand on another part's face (its body then starts there); place this one on a face of `lid`
+   = included at design.weave:10
+error[E0513] lid.across: `body` belongs to part `box`
+  --> parts/lid.weave:26:52
+   |  across = add box(rib, grille_d + 1, h: lid_t) on box.body.top at {x: 0, y: 0}
+   |                                                   ^^^^^^^^^^^^
+   = fix: only a part's first feature can stand on another part's face (its body then starts there); place this one on a face of `lid`
+   = included at design.weave:10
+   = may only come from `lid.spokes` failing: fix that first, then look at this again
+error[E0206] unknown name `box_h`
+  --> parts/fan.weave:6:64
+   |  frame = box(fan_size, fan_size, h: fan_t) at {x: 0, y: 0, z: box_h - fan_t}
+   |                                                               ^^^^^
+   = fix: define it first with `param box_h = …` or `let box_h = …`
+   = included at design.weave:11
+error[E0206] unknown name `box_h`
+  --> parts/fan.weave:8:54
+   |  struts = add box(39, 2, h: 1.5) at {x: 0, y: 0, z: box_h - fan_t}
+   |                                                     ^^^^^
+   = fix: define it first with `param box_h = …` or `let box_h = …`
+   = included at design.weave:11
+warning[W0521] lid.fan_screws: the M3 screws through `lid.fan_screws` cross a 16 mm gap before they reach `pcb`: nothing holds them there
+  --> parts/lid.weave:15:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+   = included at design.weave:10
+   = may only come from `lid.spokes` failing: fix that first, then look at this again
+summarised: the full digest is 12912 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 4 errors, 1 warning; 1 of 15 checks FAILED; 7 checks NOT RUN (`skip` under `checks` says why); first error[E0513] lid.spokes; fix: only a part's first feature can stand on another part's face (its body then starts there); place this one on a face of `lid`; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 195 ms)
+Countersunk socket screw M3x18
+  size:      diameter 3, pitch 0.5, head d 5.54, cone d 6.72, head h 1.86, rim 0.59, drive 2, drive depth 1.1, length 18 mm
+  source:    ISO 10642:2004 Table 1, https://cdn.standards.iteh.ai/samples/34454/32dec7e84d974361b85f744935ab2175/ISO-10642-2004.pdf
+  buy it:    hardware M3x18 countersunk socket screw x1 at part.hole
+  model it:  part it reference { body = std.countersunk_socket_screw("M3", l: 18) }
+  sizes:     M3, M4, M5, M6, M8, M10, M12, M14, M16, M20

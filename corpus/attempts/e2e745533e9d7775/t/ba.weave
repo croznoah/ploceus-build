@@ -1,0 +1,39 @@
+design crane_truck "Toy crane truck for a 4 year old: rolls, turns, luffs, winds, no screws"
+// Every joint is a split pin that snaps in once; its barbs end up sunk in a recess.
+// Any part that could ever work loose is too big for the 31.7 mm small-parts cylinder.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 25, walls: 4 }
+
+param play  = 0.3 in 0.2..0.5     // pin to bore, per side
+param barb  = 1.2 in 1.0..1.5     // how far a pin's barbs stick out
+param reach = 124 in 110..135     // boom pivot to string hole
+
+let cx = -32                      // turntable axis
+let deck = 46
+let hw = 30                       // half width of truck body and turret
+let ax = 56                       // axles at +-ax
+let wr = 22                       // wheel radius
+let wo = 45                       // wheels' outer faces
+let px = cx + 16                  // boom pivot
+let pz = 92
+let dx = cx - 26                  // winch axis
+let dz = 102
+let R = 6                         // axles, boom pin, crank shaft
+let flat = 8.4                    // pins are cut flat to print lying down
+let rec = 5                       // depth of the recess that hides head and barbs
+
+// Click notches: a full toothed disc, cut out of the turret
+let boom_teeth(w) = polygon([for i in 0..35, j in 0..2: [[19.7, 21.2, 19.7][j+1] * cos(i*10 + [-4.2, 0, 4.2][j+1]), [19.7, 21.2, 19.7][j+1] * sin(i*10 + [-4.2, 0, 4.2][j+1])]], h: w)
+let drum_teeth(w) = polygon([for i in 0..29, j in 0..2: [[17.4, 18.7, 17.4][j+1] * cos(i*12 + 6 + [-4.3, 0, 4.3][j+1]), [17.4, 18.7, 17.4][j+1] * sin(i*12 + 6 + [-4.3, 0, 4.3][j+1])]], h: w)
+// Pin along its axis: head from 0, shoulder at 3.5, barbs' holding face at 3.5 + l
+let snap_pin(l) = revolve([0, 0], [8.5, 0], [9.5, 1], [9.5, 3.5], [R, 3.5], [R, 3.5 + l], [R + barb, 3.5 + l], [R + barb, 4.5 + l], [R - 1.2, 8 + l], [0, 8 + l])
+
+part ba material PETG print: -y {
+  lug   = polygon([3, -8], [4.79, -17.87], [9.25, -16.02], [14.1, -11.8], [16.2, -8], h: 5) at {x: px, y: 9.5, z: pz} along -y
+  arm   = add stroke([for k in 0..14: [px + 17*cos(290 - k*8), pz + 17*sin(290 - k*8)]], w: 2.4, h: 5) at {x: 0, y: 9.5, z: 0} along -y
+  root  = fillet edges(arm, lug) 1
+  nose  = add polygon([-18, -2.9], [-20.6, -0.4], [-20.6, 0.4], [-18, 2.9], [-17, 2.9], [-17, -2.9], h: 5) at {x: px, y: 9.5, z: pz} along -y
+}
+loadcase click { fixed ba.lug within x -10.3..3; load 1.3 mm on ba.nose toward +x }
+check flex_strain(ba, case: click, fine: true) <= 0.015
+check flex_force(ba, case: click, fine: true) <= 25 N

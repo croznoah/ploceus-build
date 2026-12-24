@@ -1,0 +1,76 @@
+design sensor_case "Two-part case for the sensor head: lens looks out of the top, battery sits in the screw-on bottom lid"
+
+// Sizes read from sensor_head.step: board 46 x 32 x 1.6 with its underside on z = 0
+param wall = 2.2 in 1.8..4          // side walls
+param front = 2.4 in 1.6..4         // wall round the lens
+param lid_t = 3 in 2.6..5           // lid, deep enough for countersunk heads
+param lens_gap = 0.5 in 0.3..1.5    // all round the lens
+
+let top_z = 22                      // lens ends at 21.6: 0.4 below the front, so it is not scratched
+let rim_z = -15                     // underside of the battery = top of the lid
+let inner = size(49.4, 45.2)
+let outer = size(inner.x + 2*wall, inner.y + 2*wall)
+let lens_at = {x: 9, y: -6}
+let board_holes = [[-19.5, -12.5], [19.5, -12.5], [-19.5, 12.5], [19.5, 12.5]]
+let lid_holes = [[-21.6, -19.6], [21.6, -19.6], [-21.6, 19.6], [21.6, 19.6]]
+
+part head reference {
+  board = import("sensor_head.step", solid: 1)
+  lens = add import("sensor_head.step", solid: 2) at {x: 0, y: 0, z: 0}
+  usb = cut port(6.6, 2.4, depth: 5) on board.facing(+x) at {y: 3, z: 3.25}
+}
+part cell reference {
+  body = import("sensor_head.step", solid: 3)
+}
+
+part body material PETG print: flipped color "#e8e6df" {
+  shell = rounded_box(outer, h: top_z - rim_z, r: 5) at {x: 0, y: 0, z: rim_z}
+  room = cut rounded_box(inner, h: top_z - front - rim_z, r: 2.8) at {x: 0, y: 0, z: rim_z}
+  // the board screws up against these four posts
+  posts = add cylinder(d: 7, h: top_z - 1 - 1.6) at [for p in board_holes: {x: p[1], y: p[2], z: 1.6}]
+  webs = add box(5.6, 8.2, h: top_z - 1 - 1.6) at [for p in board_holes: {x: p[1] * 22.2 / 19.5, y: p[2] * 13.1 / 12.5, z: 1.6}]
+  // full-height corner columns for the lid screws
+  columns = add box(7, 6.6, h: top_z - 1 - rim_z) at [for p in lid_holes: {x: p[1] * 21.7 / 21.6, y: p[2] * 19.7 / 19.6, z: rim_z}]
+  window = cut cylinder(d: 16 + 2*lens_gap, h: 10) at {x: lens_at.x, y: lens_at.y, z: 15}
+  usb_room = cut rounded_box(13.6, 9.4, h: 10, r: 2) at {x: 24.6, y: 3, z: 3.25} along +x
+  board_pilots = cut hole(M3 tap, depth: 9) on posts.bottom at board_holes
+  lid_pilots = cut hole(M3 tap, depth: 10) on columns.bottom at lid_holes
+  flare = chamfer edges(shell.top, window) 0.8
+  front_edge = chamfer edges(shell.top, shell) 1
+}
+
+part lid material PETG color "#3a3f45" {
+  plate = rounded_box(outer, h: lid_t, r: 5) at {x: 0, y: 0, z: rim_z - lid_t}
+  // ribs inside the walls put the lid in place before the screws go in
+  lips = add box(30, 1.6, h: 2.5) on plate.top at [{x: 0, y: inner.y/2 - 1.05}, {x: 0, y: 1.05 - inner.y/2}]
+  // battery tray: four stops along its long sides, a clip at each end
+  stops = add box(8, 1.6, h: 4) on plate.top at corners(22, 26.2)
+  // the clips start 1 mm down in the plate: longer arms bend more easily
+  clip_wells = cut box(4, 10, h: 1) on plate.top at [{x: -18.3, y: 0}, {x: 18.3, y: 0}]
+  clip = add snap_hook(w: 8, overlap: 0.55, t: 1, l: 6.7, release: 50) on clip_wells.floor at {x: -17.8, y: 0} toward +x mirror x
+  screws = cut hole(M3 countersunk) on plate.bottom at lid_holes through
+  bottom_edge = chamfer edges(plate.bottom, plate) 0.6
+}
+
+assembly {
+  lid slide -z range [0, 45] "unscrew and take off the lid"
+  cell with lid
+}
+hardware M3x8 pan x4 at body.board_pilots "board to posts"
+hardware M3x12 countersunk x4 at lid.screws "lid screws"
+
+heat 0.5 W in head
+ambient 35 degC
+fixed lid.plate.bottom
+load 100 N on body.shell.top
+check assembly_safety(body) >= 2
+check temperature(head) <= 70 degC
+check keeps_shape(body)
+check plugs_in(head.usb)
+check visible(head.lens.facing(+z))
+check gap(body, head.lens) >= 0.3
+check single_solid(body)
+check single_solid(lid)
+check min_wall(body) >= 1.6
+check snap_strain(lid.clip) <= 0.03
+check fits_bed(body, bed: size(220, 220, 250))

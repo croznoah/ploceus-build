@@ -556,7 +556,7 @@ impl std::fmt::Display for MeshError {
             MeshError::InsideOut => write!(f, "surface triangles face inwards"),
             MeshError::TooManyElements { estimated, cap, suggested_size } => write!(
                 f,
-                "mesh would need about {estimated} tetrahedra (cap {cap}); use an element size of at least {suggested_size:.3} mm"
+                "mesh would need about {estimated} tetrahedra (cap {cap}; elements of {suggested_size:.3} mm would fit)"
             ),
             MeshError::NotConforming { volume_error, missing } => write!(
                 f,
@@ -3477,7 +3477,7 @@ mod tests {
         assert_eq!(tetrahedralize(&v, &flipped, &SizeGrid::constant(0.5), &TetMeshOptions::default()).unwrap_err(), MeshError::InsideOut);
         let e = tetrahedralize(&v, &t, &SizeGrid::constant(0.001), &TetMeshOptions::default()).unwrap_err();
         assert!(matches!(e, MeshError::TooManyElements { .. }), "{e}");
-        assert!(e.to_string().contains("element size of at least"));
+        assert!(e.to_string().contains("mm would fit"));
     }
 }
 

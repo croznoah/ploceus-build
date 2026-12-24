@@ -1,0 +1,62 @@
+design shelf_bracket "Two-piece 260 mm shelf bracket for 8 kg, bolted with two M5 bolts"
+
+param reach  = 260 in 200..300       // wall to front tip
+param width  = 32 in 28..40          // across the bracket
+param tall   = 165 in 140..175       // wall plate height
+param wall_t = 8 in 6..12            // wall plate thickness
+param arm_h  = 34 in 28..40          // arm depth at the joint
+param lap_a  = 112 in 105..120       // joint starts
+param lap_b  = 172 in 160..176       // joint ends
+let half   = width / 2
+let gap    = 0.3                     // end clearance of the lap
+let under  = tall - arm_h
+let bolt_z = tall - 17
+let bolts  = [[lap_a + 11, bolt_z], [lap_b - 11, bolt_z]]
+let screw_lo = 14
+let screw_hi = tall - 41
+
+mounted on wall
+printer { bed: size(180, 180, 180), infill: 30, walls: 4 }
+
+// Wall piece: plate, brace and rear arm. Prints on its side, so layers run along the load.
+part wall_piece material PETG print: -y color "#3b6ea5" {
+  body    = polygon([0, 0, r: 2], [wall_t, 0, r: 2], [wall_t, 28, r: 8], [lap_a, under, r: 20], [lap_b, under, r: 3], [lap_b, tall], [0, tall], h: width) at {x: 0, y: width, z: 0} along -y
+  window  = cut polygon([wall_t, 49, r: 6], [104, tall - 22, r: 6], [wall_t, tall - 22, r: 6], h: width + 2) at {x: 0, y: width + 1, z: 0} along -y
+  lap     = cut box(x: 80, y: half + 1, z: arm_h + 20) at {x: lap_a + 40, y: half + (half + 1) / 2, z: under - 10}
+  screws  = cut hole(d: 5.5, csk: 10.5, depth: 12) at [{x: wall_t, y: half, z: screw_lo}, {x: wall_t, y: half, z: screw_hi}] along -x
+  driver  = cut cylinder(d: 10, h: 70) at {x: 60, y: half, z: screw_hi} along +x
+  bolt_h  = cut hole(M5 clearance) on body.side(-y) at bolts through
+  nuts    = cut hex(M5 nut, h: 7.6) on body.side(-y) at bolts
+}
+
+// Front piece: half lap behind, full width in front. Prints on its other side.
+part front_piece material PETG print: +y color "#e0a030" {
+  body    = polygon([lap_a + gap, under, r: 3], [lap_b + 6, under, r: 30], [reach, tall - 14, r: 6], [reach, tall, r: 2], [lap_a + gap, tall], h: width) at {x: 0, y: width, z: 0} along -y
+  lap     = cut box(x: 80, y: half + 1, z: arm_h + 20) at {x: lap_b + gap - 40, y: (half - 1) / 2, z: under - 10}
+  joint   = cut hole(M5 clearance, cbore: 10, cbore_depth: 5.5) on body.side(+y) at bolts through
+}
+
+hardware M5x25 socket x2 at front_piece.joint nut: wall_piece.nuts "joint bolts"
+hardware 5x60 wood screw x2 at wall_piece.screws "wall screws, in 8 mm plugs"
+hardware M5 nut x2 at wall_piece.nuts "joint nuts"
+
+fixed wall_piece.screws
+rests wall_piece.body.side(-x)
+load 8 kg on wall_piece.body.side(+z)
+fixed front_piece.joint
+load 3.5 kg on front_piece.body.side(+z)
+loadcase lean {
+  load 150 N on front_piece.body.side(+z) within x 240..260
+  load 501 N on wall_piece.bolt_h.bore[2] toward -z
+  load 351 N on wall_piece.bolt_h.bore[1] toward +z
+}
+
+check single_solid(wall_piece)
+check single_solid(front_piece)
+check fits_bed(wall_piece, bed: size(180, 180, 180))
+check fits_bed(front_piece, bed: size(180, 180, 180))
+check min_wall(wall_piece) >= 2.4
+check min_wall(front_piece) >= 2.4
+check safety_factor(front_piece) >= 3
+check safety_factor(wall_piece) >= 3
+check deflection(front_piece) <= 2 mm

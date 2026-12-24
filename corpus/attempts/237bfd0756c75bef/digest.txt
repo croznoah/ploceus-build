@@ -1,0 +1,40 @@
+built in 1741 ms, 2 parts, 2 errors, 0 warnings; 9 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0304 posts[2] (each with its fix under `problems` at the end)
+
+part wall_piece (PETG): 172 x 32 x 165 mm (x 0..172, y 0..32, z 0..165), 214,856 mm³, 43 faces, 6 holes or loops through
+  body    polygon 7 points h32 at … along -y                  +392,262 mm³  [x 0..172, y 0..32, z 0..165]
+--
+  pass  single_solid(wall_piece)  [C0101]
+  pass  single_solid(front_piece)  [C0101]
+  pass  fits_bed(wall_piece, bed: size(180, 180, 180))  [C0102]
+  pass  fits_bed(front_piece, bed: size(180, 180, 180))  [C0102]
+  pass  min_wall(wall_piece) >= 2.4  (min_wall(wall_piece) is 8 mm, between `body.side(2)` and `body.side(7)` near (4, 8.8, 10))  [C0201]
+  pass  min_wall(front_piece) >= 2.4  (min_wall(front_piece) is 5.703 mm, between `body.side(5)` and `joint.counterbore[1]` near (115.2, 30.2, 147.8))  [C0201]
+  pass  safety_factor(front_piece) >= 3  (safety_factor(front_piece) is 4.28 (against PETG yield 42.9 MPa in the peak's direction; peak 10 MPa at (168.7, 26, 143.7)) in case lean [FEA: 7,160 quadratic tets, 152 ms; it is not a clean beam, plate or pressure vessel (`front_piece.joint` faces several … [more: --detail all]
+  pass  safety_factor(wall_piece) >= 3  (safety_factor(wall_piece) is 8.2 (against PETG yield 44.7 MPa in the peak's direction; peak 5.45 MPa at (3.7, 14.2, 134.1)) in case main [FEA: 22,570 quadratic tets, 1702 ms; it is held in part by something that only pushes (`rests`)]; assumes 4 walls (1.8 … [more: --detail all]
+  pass  deflection(front_piece) <= 2 mm  (deflection(front_piece) is 1.5 mm at (260, 0, 163.4) in case lean [FEA: 7,160 quadratic tets, 152 ms; it is not a clean beam, plate or pressure vessel (`front_piece.joint` faces several ways: a beam needs a flat end)]; assumes 4 walls (1.8 mm) and 4 top and … [more: --detail all]
+note[N0201] hardware: M5x25 socket screws into captive nuts in `wall_piece.nuts`: the nut's middle is 26.8 mm below the hole's face, the head's seat 5.5 mm below it and the screw passes 1.4 mm beyond it
+note[N0201] hardware: 2x M5x25 socket at `front_piece.joint`: 25 mm long from its seat, 5.5 mm down; held by the captive nuts in `wall_piece.nuts`
+note[N0201] hardware: 2x 5x60 wood screw at `wall_piece.screws`
+note[N0201] hardware: 2x M5 nut at `wall_piece.nuts`: pocket opens -y; screw `wall_piece.bolt_h` enters from the same (-y) side; screw `front_piece.joint` enters from the opposite side (pulls nut into seat)
+note[N0202] bill of materials: make wall_piece (272.9 g PETG, 214.9 cm³), front_piece (127.3 g PETG, 100.2 cm³); buy 2x M5x25 socket (joint bolts), 2x M5 nut (captive in `wall_piece.nuts`), 2x 5x60 wood screw (wall screws, in 8 mm plugs), 2x M5 nut (joint nuts)
+--
+note[N0600] structural: `wall_piece` case main, FEA: 22,570 quadratic tets, 1702 ms: deflection 0.229 mm at (172, 0, 165) toward (0.503, -0.051, -0.863); … [more: --detail N0600]
+note[N0600] structural: `front_piece` case main, FEA: 5,696 quadratic tets, 154 ms: deflection 0.141 mm at (260, 0, 163.4) toward (0.155, -0.027, -0.988); … [more: --detail N0600]
+note[N0600] structural: `front_piece` case lean, FEA: 7,160 quadratic tets, 152 ms: deflection 1.5 mm at (260, 0, 163.4) toward (0.166, -0.009, -0.986); stress … [more: --detail N0600]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 180 x 180 x 180 mm, material PETG (as the parts say) (nozzle, layer assumed); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 3 supports; the loads add up to 112.776 N toward -z
+--
+error[E0304] only a feature made several times can be indexed, like `posts[2]`; got face `bolt_h.bore`
+  --> per.weave:50:17
+   |  load 501 N on wall_piece.bolt_h.bore[2] toward -z
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+error[E0304] only a feature made several times can be indexed, like `posts[2]`; got face `bolt_h.bore`
+  --> per.weave:51:17
+   |  load 351 N on wall_piece.bolt_h.bore[1] toward +z
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^
+summarised: the full digest is 8667 characters, over the budget of 8000; shortened: long notes. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 9 checks pass; first error[E0304] posts[2]; all of them, with fixes, under `problems` above

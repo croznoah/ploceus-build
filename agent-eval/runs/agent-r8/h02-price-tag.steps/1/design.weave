@@ -1,0 +1,46 @@
+design price_tag_clip "Clip-on shelf edge holder for a 60 x 40 mm paper card"
+
+param shelf_t = 18 in 15..25       // shelf thickness
+param card_w = 60 in 40..100
+param card_h = 40 in 25..60
+param grip = 1.0 in 0.5..1.5       // how far the lower arm is sprung by the shelf
+let back = 3.0                     // plate behind the card
+let slot_t = 0.8                   // room for the card's thickness
+let lip = 1.6
+let stop = 2                       // closed end the card slides against
+let slot_h = card_h + 0.6
+let len = card_w + 0.5 + stop
+let top_z = shelf_t + 2.2
+let slot_top = top_z - 2
+let slot_bot = slot_top - slot_h
+let front = -(back + slot_t + lip)
+
+part shelf reference color "#c8a878" {
+  board = box(120, 80, h: shelf_t) at {x: 0, y: 40, z: 0}
+}
+
+part clip soft material PETG print: -x color "#f4f4f0" {
+  panel = polygon([front, slot_bot - 2, r: 1], [0, slot_bot - 2, r: 1], [0, top_z], [front, top_z, r: 1], h: len) at {x: -len/2, y: 0, z: 0} along +x
+  top_arm = add polygon([-1, shelf_t], [25, shelf_t], [28, shelf_t + 1], [28, shelf_t + 1.6], [26, top_z], [-1, top_z], h: len) at {x: -len/2, y: 0, z: 0} along +x
+  low_arm = add polygon([-1, -5], [0, -5], [2, -3.1], [27, -3.1], [32, -4.5], [32, -2.5], [26, grip], [23, grip], [18.5, -0.6], [-1, -0.6], h: len) at {x: -len/2, y: 0, z: 0} along +x
+  card_slot = cut box(x: len, y: slot_t, z: slot_h) at {x: stop, y: -back - slot_t/2, z: slot_bot}
+  window = cut box(x: len, y: lip + 1, z: slot_h - 6) at {x: stop, y: front + (lip - 1)/2, z: slot_bot + 3}
+}
+
+part card reference color "#ffe070" {
+  paper = box(x: card_w, y: 0.3, z: card_h) at {x: -len/2 + stop + 0.1 + card_w/2, y: -back - 0.3, z: slot_bot + 0.1}
+}
+
+assembly {
+  card slide +x range [0, 70] "slide the card out sideways"
+}
+
+check single_solid(clip)
+check min_wall(clip) >= 1.5
+
+// 20 N is more than the shelf needs to spring the lower arm by `grip`: the arm tip moves over 1.4 mm (1 mm at the bump)
+fixed clip.top_arm.side(+z)
+load 20 N on clip.low_arm.side(+z) within y 23..26 toward -z
+check safety_factor(clip) >= 2
+check deflection(clip) >= 1.4 mm
+accept W0755 clip "the arm is meant to press on the shelf; a first-layer flare only adds to the grip"

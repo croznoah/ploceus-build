@@ -96,7 +96,7 @@ pub(crate) fn check_code(name: &str) -> Option<&'static str> {
 }
 
 /// The detail a deferred check carries until `run` answers it.
-const DEFERRED: &str = "(simulated after the build)";
+pub(crate) const DEFERRED: &str = "(simulated after the build)";
 
 /// The call a check makes: `name(args)`, alone or compared with a value.
 fn call_of(e: &Expr) -> Option<(&str, &[Arg], Option<(BinOp, &Expr)>)> {

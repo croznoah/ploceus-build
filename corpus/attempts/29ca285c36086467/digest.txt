@@ -1,0 +1,121 @@
+## at {x: 0, y: 0, z: box.body.top.z}
+error[E0308] lid.spokes: face `body.top` has no `.z`
+  --> lid.weave:25:81
+   |  spokes = add box(grille_d + 1, rib, h: lid_t) at {x: 0, y: 0, z: box.body.top.z}
+   |                                                                                ^
+error[E0308] lid.across: face `body.top` has no `.z`
+  --> lid.weave:26:81
+   |  across = add box(rib, grille_d + 1, h: lid_t) at {x: 0, y: 0, z: box.body.top.z}
+   |                                                                                ^
+   = may only come from `lid.spokes` failing: fix that first, then look at this again
+warning[W0521] lid.fan_screws: the M3 screws through `lid.fan_screws` cross a 16 mm gap before they reach `pcb`: nothing holds them there
+  --> lid.weave:15:6
+   |  part lid material PLA print: flipped {
+## at {x: 0, y: 0, z: plate.bottom.z}
+error[E0308] lid.spokes: face `plate.bottom` has no `.z` (`plate.bottom` faces -z)
+  --> lid.weave:25:81
+   |  spokes = add box(grille_d + 1, rib, h: lid_t) at {x: 0, y: 0, z: plate.bottom.z}
+   |                                                                                ^
+error[E0308] lid.across: face `plate.bottom` has no `.z` (`plate.bottom` faces -z)
+  --> lid.weave:26:81
+   |  across = add box(rib, grille_d + 1, h: lid_t) at {x: 0, y: 0, z: plate.bottom.z}
+   |                                                                                ^
+   = may only come from `lid.spokes` failing: fix that first, then look at this again
+warning[W0521] lid.fan_screws: the M3 screws through `lid.fan_screws` cross a 16 mm gap before they reach `pcb`: nothing holds them there
+  --> lid.weave:15:6
+   |  part lid material PLA print: flipped {
+## at {x: 0, y: 0, z: height(box.body)}
+error[E0316] lid.spokes: `height(…)` is a measure: a check compares one measure with a value, and they cannot be added, subtracted or used in a `let`
+  --> lid.weave:25:68
+   |  spokes = add box(grille_d + 1, rib, h: lid_t) at {x: 0, y: 0, z: height(box.body)}
+   |                                                                   ^^^^^^
+   = fix: one `check` line for each, against a number worked out from the params: `check height(…) >= …`
+error[E0316] lid.across: `height(…)` is a measure: a check compares one measure with a value, and they cannot be added, subtracted or used in a `let`
+  --> lid.weave:26:68
+   |  across = add box(rib, grille_d + 1, h: lid_t) at {x: 0, y: 0, z: height(box.body)}
+   |                                                                   ^^^^^^
+   = fix: one `check` line for each, against a number worked out from the params: `check height(…) >= …`
+   = may only come from `lid.spokes` failing: fix that first, then look at this again
+warning[W0521] lid.fan_screws: the M3 screws through `lid.fan_screws` cross a 16 mm gap before they reach `pcb`: nothing holds them there
+## at plate.bottom.center along +z
+error[E0308] lid.spokes: face `plate.bottom` has no `.center` (`plate.bottom` faces -z)
+  --> lid.weave:25:65
+   |  spokes = add box(grille_d + 1, rib, h: lid_t) at plate.bottom.center along +z
+   |                                                                ^^^^^^
+error[E0308] lid.across: face `plate.bottom` has no `.center` (`plate.bottom` faces -z)
+  --> lid.weave:26:65
+   |  across = add box(rib, grille_d + 1, h: lid_t) at plate.bottom.center along +z
+   |                                                                ^^^^^^
+   = may only come from `lid.spokes` failing: fix that first, then look at this again
+warning[W0521] lid.fan_screws: the M3 screws through `lid.fan_screws` cross a 16 mm gap before they reach `pcb`: nothing holds them there
+  --> lid.weave:15:6
+   |  part lid material PLA print: flipped {
+## at plate.bottom along +z
+error[E0517] lid.spokes: `at` takes coordinates or points, got face `plate.bottom` (`plate.bottom` faces -z)
+  --> lid.weave:25:52
+   |  spokes = add box(grille_d + 1, rib, h: lid_t) at plate.bottom along +z
+   |                                                   ^^^^^^^^^^^^
+   = fix: e.g. at {x: 10, y: -5} or at corners(60, 40)
+error[E0517] lid.across: `at` takes coordinates or points, got face `plate.bottom` (`plate.bottom` faces -z)
+  --> lid.weave:26:52
+   |  across = add box(rib, grille_d + 1, h: lid_t) at plate.bottom along +z
+   |                                                   ^^^^^^^^^^^^
+   = fix: e.g. at {x: 10, y: -5} or at corners(60, 40)
+   = may only come from `lid.spokes` failing: fix that first, then look at this again
+warning[W0521] lid.fan_screws: the M3 screws through `lid.fan_screws` cross a 16 mm gap before they reach `pcb`: nothing holds them there
+design.weave
+params.weave
+parts
+checks
+  pass  single_solid(box)  [C0101]
+  pass  min_wall(box) >= 1.6  (min_wall(box) is 1.6 mm, between `body.top` and `nuts.floor[2]` near (38.4, -36.7, 43.6))  [C0201]
+  pass  top_clear >= 5  [C0001]
+  FAIL  single_solid(lid)  (lid has 3 solids)  [C0101]
+  pass  min_wall(lid) >= 1.6  (min_wall(lid) is 1.8 mm, between `lip.side(+y)` and `hollow.side(+y)` near (-11.7, 37.5, 43.7))  [C0201]
+  pass  fit >= 0.25  [C0001]
+  pass  fits_bed(box, lid, bed: size(220, 220, 250))  [C0102]
+  pass  gap(pcb, lid) >= 1.5  (gap(pcb, lid) is 15.005 mm at the closest, near (40.2, -23, 35.4), between `pcb.parts` and `lid.lip`)  [C0202]
+  pass  gap(pcb, fan) >= 5  (gap(pcb, fan) is 6 mm at the closest, near (-19.6, -12, 31.4), between `pcb.parts` and `fan.frame`)  [C0202]
+  skip  airflow(box) >= 3 m3/h  (not simulated: write it in the design's own file)  [C0403]
+  skip  air_rise(box) <= 10 K  (not simulated: write it in the design's own file)  [C0402]
+  skip  temperature(pcb) <= 70 degC  (not simulated: write it in the design's own file)  [C0400]
+  skip  keeps_shape(box)  (not simulated: write it in the design's own file)  [C0401]
+  skip  keeps_shape(lid)  (not simulated: write it in the design's own file)  [C0401]
+  skip  safety_factor(lid) >= 2  (nothing loads `lid`: add what pushes on it and what holds it, `load 20 N at lid.<feature>.top toward -z` and `fixed lid.<feature>.<face>`)  [C0303]
+note[N0300] motion: `lid` slide along +z, 0..40 mm: moves freely, hits nothing; nothing stops it at 40 mm: it slides on past it, so it stays at an end only if … [more: --detail N0300]
+note[N0200] screws: M3 through `pcb.mount`: `lid` sits over 4 of 4 (34.35 mm out), so drive them before it goes on
+note[N0200] screws: M3 through `lid.fan_screws` x4 first bite into `pcb` 19.6 mm below the hole's face (through 3.6 mm of `lid`, then a 16 mm gap)
+note[N0201] hardware: 4x M3x8 socket_head at `pcb.mount`: 8 mm long from under the head; thread 6.4 mm into `box`
+note[N0201] hardware: M3x14 countersunk screws into captive nuts in `box.nuts` (on their axis; no `nut:` written, `nut: box.nuts` says so): the nut's middle is … [more: --detail N0201]
+note[N0201] hardware: 4x M3x14 countersunk at `lid.screws`: 14 mm long from the face (head sunk in); thread 6.2 mm into `box`, 2.4 mm into `nuts_front`, then the captive nuts in `box.nuts`
+note[N0201] hardware: 4x M3 hex_nut at `box.nuts`: pocket opens -z; screw `box.screws` enters from the opposite side (pulls nut into seat); screw `lid.screws` enters from the opposite side (pulls nut into seat)
+note[N0201] hardware: 4x M3x18 countersunk at `lid.fan_screws`: 18 mm long from the face (head sunk in); bites into nothing in the design
+note[N0201] hardware: 4x M3 hex_nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make box (81.3 g PLA, 65.6 cm³), lid (32.2 g PLA, 26 cm³); buy 4x M3x8 socket_head (PCB to standoffs), 4x M3x14 countersunk (Lid … [more: --detail N0202]
+note[N0110] gaps between parts: `pcb` touches `box` in 4 places: [x -42..-35, y -27.5..-20.5, z 8.4], [x -42..-35, y 20.5..27.5, z 8.4], [x 35..42, y … [more: --detail N0110]
+note[N0610] print: `lid` (6574.9 mm²) needs support lying as modelled; nothing says how the design prints yet, so these are notes, not warnings: add `print: … [more: --detail N0610]
+note[N0604] print: `box` lies on its -z side as modelled: 94.8 x 82.2 x 44.4 mm, 7571.3 mm² on the bed; needs no support; bridges `nuts.floor[1]` 5.8 mm, … [more: --detail N0604]
+note[N0604] print: `lid` lies on its -z side as modelled: 94.8 x 82.2 x 5.6 mm, 458.6 mm² on the bed; needs support under 3 faces (6574.9 mm²): `plate.bottom` … [more: --detail N0604]
+note[N0602] material: `box` PLA 81.3 g solid, about 81.3 g printed, 27.26 m of filament; `lid` PLA 32.2 g solid, about 32.2 g printed, 10.81 m of filament; in … [more: --detail N0602]
+
+problems
+error[E0517] lid.spokes: `at` takes coordinates or points, got face `plate.bottom` (`plate.bottom` faces -z)
+  --> parts/lid.weave:25:52
+   |  spokes = add box(grille_d + 1, rib, h: lid_t) at plate.bottom along +z
+   |                                                   ^^^^^^^^^^^^
+   = fix: e.g. at {x: 10, y: -5} or at corners(60, 40)
+   = included at design.weave:10
+error[E0517] lid.across: `at` takes coordinates or points, got face `plate.bottom` (`plate.bottom` faces -z)
+  --> parts/lid.weave:26:52
+   |  across = add box(rib, grille_d + 1, h: lid_t) at plate.bottom along +z
+   |                                                   ^^^^^^^^^^^^
+   = fix: e.g. at {x: 10, y: -5} or at corners(60, 40)
+   = included at design.weave:10
+   = may only come from `lid.spokes` failing: fix that first, then look at this again
+summarised: the full digest is 12050 characters, over the budget of 8000; shortened: long notes, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 0 warnings; 1 of 15 checks FAILED; 6 checks NOT RUN (`skip` under `checks` says why); first error[E0517] lid.spokes; fix: e.g. at {x: 10, y: -5} or at corners(60, 40); all of them, with fixes, under `problems` above
+~/ploceus-agent-tests/rounds/agent-r8/kit/skills/ploceus-components/SKILL.md:60:- Parts in their own files: run `ploceus split design.weave` when the user wants them, or past about ten parts (load `ploceus-files`).
+~/ploceus-agent-tests/rounds/agent-r8/kit/skills/ploceus-files/SKILL.md:71:- **`params.weave` holds only what two or more files share:** the board's size that the box and the lid both follow, the fit clearance, a shared component such as a standard plug. A part's own sizes (its rounding, vent pitch, tab size) are params in its own file. The assembly can still set them per include with `(name: value)`, and an edit to them rebuilds only that part.
+~/ploceus-agent-tests/rounds/agent-r8/kit/skills/ploceus-files/SKILL.md:98:- A problem in a part file is shown at its own file and line, with the `include` line that brought it in: `--> parts/box.weave:9:16` then `= included at design.weave:9`.
+~/ploceus-agent-tests/rounds/agent-r8/kit/skills/ploceus-files/SKILL.md:105:- Keep the assembly short: includes, `assembly`, `hardware`, and the checks across parts. Checks of one part go in its own file.
+~/ploceus-agent-tests/rounds/agent-r8/kit/skills/ploceus-sims/SKILL.md:13:These run after the build, from lines and checks in the design's own file. Every answer

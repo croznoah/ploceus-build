@@ -255,6 +255,19 @@ fn a_bolt_into_a_captive_nut_holds_what_it_goes_through() {
     near(value(&nut), value(&tapped), 0.25, "a nut and a thread");
 }
 
+/// The head of a sunk bolt presses on the floor of its counterbore, not on the rim round it.
+#[test]
+fn a_sunk_bolt_presses_on_the_floor_of_its_counterbore() {
+    let thick = BOLTED.replace("z: 8) at {x: 25, y: 0, z: 10}", "z: 12) at {x: 25, y: 0, z: 10}").replace("M5x20", "M5x25");
+    let c = |src: &str| check(&built(src), "assembly_safety").clone();
+    let flush = c(&thick);
+    let sunk = c(&thick.replace("hole(M5 clearance) on bar.top", "hole(M5 clearance, cbore: 10, cbore_depth: 5) on bar.top"));
+    assert!(sunk.detail.contains("1 screw tightened"), "{}", sunk.detail);
+    // (Weaker, with 7 mm under the head in place of 12, but nowhere near what a rim would give.)
+    let of = value(&sunk) / value(&flush);
+    assert!((0.35..1.0).contains(&of), "{of}: {}", sunk.detail);
+}
+
 const STACKED: &str = "part a { p = box(30, 30, h: 5) }
 part b { p = box(30, 30, h: 5) at {x: 0, y: 0, z: 5} }
 part d { p = box(5, 5, h: 5) at {x: 100, y: 0, z: 0} }
@@ -284,4 +297,35 @@ check flex_force(c) <= 1 N
     let m = built(src);
     assert!(m.checks[0].pass == Some(false) && m.checks[0].detail.contains("[case little]"), "{}", m.checks[0].detail);
     assert!(m.checks[1].pass == Some(false) && m.checks[1].detail.contains("[case far]"), "{}", m.checks[1].detail);
+}
+
+#[test]
+fn an_answer_is_kept_for_the_next_command() {
+    use ploceus_eval::sim::fea::{set_cache_dir, test_turn};
+    let _turn = test_turn(6.0);
+    let dir = std::env::temp_dir().join(format!("ploceus-study-{}", std::process::id()));
+    set_cache_dir(Some(dir.clone()));
+    // (A size no other test has, so nothing of it is in memory.)
+    let src = |l: f64, most: f64| format!("part strip material PLA {{ s = box({l}, 11, h: 4) at {{x: {}, y: 0, z: 0}} }}\nfixed strip.s.side(-x)\ncheck natural_frequency(strip) >= {most} Hz\n", l / 2.0);
+    // (A new comment each time, so no build is served whole from the one before.)
+    let n = std::cell::Cell::new(0);
+    let said = |src: &str| { n.set(n.get() + 1); let m = evaluate(&format!("// {}\n{src}", n.get())); let c = check(&m, "natural_frequency"); (c.pass, c.detail.clone()) };
+    let kept = || std::fs::read_dir(&dir).map_or(Vec::new(), |d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "study")).collect::<Vec<_>>());
+    let first = said(&src(93.0, 40.0));
+    let files = kept();
+    assert_eq!(files.len(), 1, "{first:?}");
+    assert_eq!(said(&src(93.0, 40.0)), first);
+    // It is the file that answers: with another figure in it, that one is said.
+    let text = std::fs::read_to_string(&files[0]).unwrap();
+    std::fs::write(&files[0], format!("{:016x} {}", 7.0f64.to_bits(), text.split_once(' ').unwrap().1)).unwrap();
+    let other = said(&src(93.0, 40.0));
+    // Another shape is another question; a file cut short is none.
+    let longer = said(&src(94.0, 40.0));
+    std::fs::write(&files[0], "12").unwrap();
+    let again = said(&src(93.0, 40.0));
+    set_cache_dir(None);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_ne!(other.0, first.0, "{other:?}");
+    assert_ne!(longer.1, first.1);
+    assert_eq!(again, first);
 }

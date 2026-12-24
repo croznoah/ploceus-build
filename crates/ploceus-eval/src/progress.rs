@@ -151,7 +151,7 @@ pub fn report(why: &str, design: Option<(&str, &str, &DigestOpts)>) -> (String, 
             }
             o += &format!("not looked at, or not to the end: {}\n", not.join(", "));
         }
-        o += "to get further: the next build starts from nothing, so first make what was slow simpler, or take that line out while you work on the rest and build with it once at the end\n";
+        o += "to get further: only finished simulations are kept for the next build, so first make what was slow simpler, or take that line out while you work on the rest and build with it once at the end\n";
     }
     o += "\n";
     for l in &said {
@@ -169,7 +169,7 @@ fn so_far(kept: Option<&Kept>, design: Option<(&str, &str, &DigestOpts)>) -> Str
             let l = match (k.whole, l.strip_prefix("end: "), l.strip_prefix("built in ").and_then(|r| r.split_once(", "))) {
                 (false, Some(r), _) => format!("so far: {r}"),
                 (false, _, Some((_, r))) => format!("so far: {r}"),
-                _ => l.to_string(),
+                _ => l.replace(crate::physics::DEFERRED, "(not simulated: the build was stopped first)"),
             };
             o += &l;
             o.push('\n');

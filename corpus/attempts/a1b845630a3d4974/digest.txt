@@ -1,0 +1,76 @@
+shelf_bracket: Two-piece 260 mm shelf bracket for 8 kg, bolted with two M5 bolts
+built in 16135 ms, 2 parts, 1 error, 3 warnings; 6 checks pass, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0540 wall_piece.screws, W0685 front_piece.heads, W0640 main, W0640 lean (each with its fix under `problems` at the end)
+
+part wall_piece (PETG): 172 x 32 x 165 mm (x 0..172, y 0..32, z 0..165), 215,079 mm³, 40 faces, 4 holes or loops through
+  screws  hole d5.5 csk d10.5                               FAILED (see problems)
+  (6 more features built; --detail wall_piece lists them)
+
+part front_piece (PETG): 147.7 x 32 x 34 mm (x 112.3..260, y 0..32, z 131..165), 100,242 mm³, 19 faces, 2 holes or loops through
+  (4 more features built; --detail front_piece lists them)
+
+checks
+  pass  single_solid(wall_piece)  [C0101]
+  pass  single_solid(front_piece)  [C0101]
+  pass  fits_bed(wall_piece, bed: size(180, 180, 180))  [C0102]
+  pass  fits_bed(front_piece, bed: size(180, 180, 180))  [C0102]
+  pass  min_wall(wall_piece) >= 2.4  (min_wall(wall_piece) is 8 mm, between `body.side(2)` and `body.side(7)` near (4, 21.3, 17.1))  [C0201]
+  pass  min_wall(front_piece) >= 2.4  (min_wall(front_piece) is 5.703 mm, between `body.side(5)` and `heads.side[1]` near (115.2, 30.2, 148.2))  [C0201]
+  skip  assembly_safety(front_piece) >= 3  (How the parts round of `front_piece` could not be worked out: did not finish within its budget (8.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0439]
+  skip  assembly_safety(wall_piece) >= 3  (How the parts round of `front_piece` could not be worked out: did not finish within its budget (8.0 s, stopped solving for how the parts press on each other); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0439]
+  skip  deflection(front_piece) <= 2 mm  (nothing holds `front_piece` where it is loaded: add the faces it is held by, `fixed front_piece.<feature>.<face>`)  [C0301]
+note[N0200] screws: M5 through `wall_piece.bolt_h` x2 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M5 through `front_piece.bolt_h` x2 go into nothing in the design (as screws into a wall should)
+note[N0201] hardware: M5x25 socket screws into captive nuts in `wall_piece.nuts` (on their axis; no `nut:` written, `nut: wall_piece.nuts` says so): the nut's … [more: --detail N0201]
+note[N0201] hardware: 2x M5x25 socket at `front_piece.heads`: length not checked (`front_piece.heads` is a plain d10 hole, much wider than an M5; cut it … [more: --detail N0201]
+note[N0201] hardware: 2x M5 nut at `wall_piece.nuts`: pocket opens -y; screw `wall_piece.bolt_h` enters from the same (-y) side; screw `front_piece.bolt_h` enters from the opposite side (pulls nut into seat)
+note[N0202] bill of materials: make wall_piece (273.2 g PETG, 215.1 cm³), front_piece (127.3 g PETG, 100.2 cm³); buy 2x M5x25 socket (joint bolts), 2x M5 nut (joint nuts)
+note[N0110] gaps between parts: `wall_piece` touches `front_piece` over x 112.3..172, y 16, z 131..165
+note[N0604] print: `wall_piece` lies on its -y side (`print: -y`): 172 x 165 x 32 mm, 7725.1 mm² on the bed; needs support under 1 face (176 mm²): … [more: --detail N0604]
+note[N0604] print: `front_piece` lies on its +y side (`print: +y`): 147.7 x 34 x 32 mm, 4038.6 mm² on the bed; needs no support; bridges `heads.floor[1]` 9.9 mm, `heads.floor[2]` 9.9 mm (within the 15 mm it spans)
+note[N0602] material: `wall_piece` PETG 273.2 g solid, about 273.2 g printed, 89.42 m of filament; `front_piece` PETG 127.3 g solid, about 127.3 g printed, … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 180 x 180 x 180 mm bed, each in its print pose (plate 1: `wall_piece`; plate 2: `front_piece`); export writes one 3MF per plate
+note[N0600] structural: `wall_piece` case main: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 0 fail), not answered: `assembly_safety(front_piece) >= 3`, `assembly_safety(wall_piece) >= 3`; each says which tier answered it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 180 x 180 x 180 mm, material PETG (as the parts say) (nozzle, layer assumed); walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 1 support; the loads add up to 78.453 N toward -z
+    force 44.13 N over wall_piece.body.side(+z) (4,544 mm², 1 face) toward -z on `wall_piece`
+    force 34.323 N over front_piece.body.side(+z) (3,702.4 mm², 1 face) toward -z on `front_piece`
+    rests on wall_piece.body.side(-x) on `wall_piece` (5,216 mm², 1 face, facing -x)
+  case lean: 1 load, 1 support; the loads add up to 150 N toward -z
+    force 150 N over front_piece.body.side(+z) (576 mm², 1 face) toward -z on `front_piece`
+    rests on wall_piece.body.side(-x) on `wall_piece` (5,216 mm², 1 face, facing -x)
+
+problems
+error[E0540] wall_piece.screws: `through wall` needs a face to measure the wall from
+  --> design.weave:26:121
+   |  screws  = cut hole(d: 5.5, csk: 10.5) at [{x: wall_t, y: half, z: screw_lo}, {x: wall_t, y: half, z: screw_hi}] along -x through wall
+   |                                                                                                                        ^^
+   = fix: give `depth:` or use plain `through`
+warning[W0685] front_piece.heads: the M5x25 socket screws at `front_piece.heads` do not pass through their nuts in `wall_piece.nuts` (the nut trap on their axis): they end 0.8 mm past the nut's far face, and should stand 1.3 mm out of it so the thread takes the nut's whole height
+  --> design.weave:40:1
+   = fix: use M5x30, and say which nut it goes into: replace the line with `hardware M5x30 socket x2 at front_piece.heads nut: wall_piece.nuts "joint bolts"` (not tried in time, so build it to check)
+   = may only come from `wall_piece.screws` failing: fix that first, then look at this again
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:43:1
+   = fix: add the faces it is held by: `fixed wall_piece.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests wall_piece.<feature>.bottom` with loads that press it down
+warning[W0640] load case `lean` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> design.weave:47:10
+   = fix: add the faces it is held by: `fixed front_piece.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests front_piece.<feature>.bottom` with loads that press it down
+summarised: the full digest is 9561 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 3 warnings; 6 checks pass; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0540] wall_piece.screws; fix: give `depth:` or use plain `through`; all of them, with fixes, under `problems` above
+shelf_bracket: Two-piece 260 mm shelf bracket for 8 kg, bolted with two M5 bolts
+built in 16345 ms, 2 parts, 1 error, 3 warnings; 6 checks pass, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0540] wall_piece.screws: `through wall` needs a face to measure the wall from
+  --> design.weave:26:121
+   |  screws  = cut hole(d: 5.5, csk: 10.5) at [{x: wall_t, y: half, z: screw_lo}, {x: wall_t, y: half, z: screw_hi}] along -x through wall
+   |                                                                                                                        ^^
+   = fix: give `depth:` or use plain `through`
+warning[W0685] front_piece.heads: the M5x25 socket screws at `front_piece.heads` do not pass through their nuts in `wall_piece.nuts` (the nut trap on their axis): they end 0.8 mm past the nut's far face, and should stand 1.3 mm out of it so the thread takes the nut's whole height
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+warning[W0640] load case `lean` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+wrote a.png (4 views, drawn on the CPU in 75 ms)

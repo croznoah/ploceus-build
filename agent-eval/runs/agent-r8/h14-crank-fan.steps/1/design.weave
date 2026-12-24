@@ -1,0 +1,200 @@
+design crank_fan "Hand-cranked folding table fan, 12:1, air blows toward -y, crank at the back"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG }
+
+param m       = 1 in 1..1.1        // gear module
+param crank_r = 52 in 48..52       // crank throw
+param blades  = 9 in 7..9
+param play    = 0.2 in 0.15..0.3   // running clearance per side
+
+// Gear train: 56:14 x 42:14 = 4 x 3 = 12
+let n1 = 56
+let n2 = 14
+let n3 = 42
+let n4 = 14
+let zf = 140                       // fan axis above the table
+let zi = zf - m * (n3 + n4) / 2    // middle gear
+let zc = zi - m * (n1 + n2) / 2    // crank axis
+let ring_o = 168
+let ring_i = 161.2
+let fan_r = 78
+let zh = zc + crank_r              // knob hinge
+let yh = 29.5
+let px = 58                        // foot pivots
+let py = -5
+let peg = 11.95                    // stop screw, off the pivot both ways
+let lug = ring_o / 2 + 2.5
+let g45 = lug * cos(45)
+let outline = polygon([-21, 164, r: 10], [21, 164, r: 10], [33, 90, r: 20], [33, 44, r: 6], [-33, 44, r: 6], [-33, 90, r: 20])
+let inner = polygon([-18.7, 161.5, r: 7.5], [18.7, 161.5, r: 7.5], [30.5, 90, r: 17.5], [30.5, 46.5, r: 3.5], [-30.5, 46.5, r: 3.5], [-30.5, 90, r: 17.5])
+let box_screws = [[-7.6, 158.6], [7.6, 158.6], [-28, 49], [28, 49]]
+let guard_pts = [[-g45, zf - g45], [g45, zf - g45], [-g45, zf + g45], [g45, zf + g45]]
+
+part body material PETG print: +y color "#f2efe6" {
+  plate  = outline(h: 4) at {x: 0, y: 4, z: 0} along -y
+  ring   = add tube(od: ring_o, id: ring_i, h: 22) at {x: 0, y: 4, z: zf} along -y
+  for i, r in [30, 44, 57, 70]: bars[i] = add tube(od: 2 * r + 2, id: 2 * r - 2, h: 3) at {x: 0, y: 4, z: zf} along -y
+  for i in 0..3: spoke[i + 1] = add box(164, 4, h: 4.5) at {x: 0, y: 4, z: zf} along -y spin i * 45
+  column = add box(x: 74, y: 4, z: 50) at {x: 0, y: 4, z: 37} along -y
+  beam   = add polygon([-76, 4], [-76, -20.5, r: 2], [76, -20.5, r: 2], [76, 4], h: 10) at {x: 0, y: 0, z: 10}
+  ribs   = add box(4, 22, h: 51) at [{x: -35, y: -7, z: 15}, {x: 35, y: -7, z: 15}]
+  struts = add box(4, 22, h: 88) at [{x: -74, y: -7, z: 15}, {x: 74, y: -7, z: 15}]
+  lugs   = add cylinder(d: 9, h: 22) at [for p in guard_pts: {x: p[1], y: 4, z: p[2]}] along -y
+  boss   = add cylinder(d: 28, h: 9) at {x: 0, y: 4, z: zf} along -y
+  lip    = cut cylinder(d: 19, h: 12) at {x: 0, y: 5, z: zf} along -y
+  seat   = cut cylinder(d: 22.1, h: 8) at {x: 0, y: 4, z: zf} along -y
+  bore_i = cut cylinder(d: 8 + 2 * play, h: 3) at {x: 0, y: 4, z: zi} along -y
+  bore_c = cut cylinder(d: 8 + 2 * play, h: 3) at {x: 0, y: 4, z: zc} along -y
+  screws = cut hole(M3 countersunk, depth: 4) at [for p in box_screws: {x: p[1], y: 0, z: p[2]}] along +y
+  guard_taps = cut hole(M3 tap printed, depth: 11) at [for p in guard_pts: {x: p[1], y: -18, z: p[2]}] along +y
+  pivots = cut hole(M4 clearance) on beam.bottom at [[-px, py], [px, py]] through 10
+  stops  = cut hole(M3 tap, depth: 9) on beam.bottom at [[-px + peg, py - peg], [px - peg, py - peg]]
+}
+
+part cover material PETG print: +y color "#2f7f86" {
+  shellbox = outline(h: 17.5) at {x: 0, y: 21.5, z: 0} along -y
+  cavity = cut inner(h: 13.5) at {x: 0, y: 17.5, z: 0} along -y
+  lugs   = add cylinder(d: 9, h: 16) at [for p in box_screws: {x: p[1], y: 20, z: p[2]}] along -y
+  boss   = add cylinder(d: 28, h: 9) at {x: 0, y: 20.5, z: zf} along -y
+  seat   = cut cylinder(d: 22.1, h: 9) at {x: 0, y: 20, z: zf} along -y
+  relief = cut cylinder(d: 15, h: 2) at {x: 0, y: 20.4, z: zf} along -y
+  bore_i = cut cylinder(d: 8 + 2 * play, h: 4) at {x: 0, y: 20.5, z: zi} along -y
+  bore_c = cut cylinder(d: 16 + 2 * play, h: 6) at {x: 0, y: 22, z: zc} along -y
+  taps   = cut hole(M3 tap printed, depth: 11) at [for p in box_screws: {x: p[1], y: 4, z: p[2]}] along +y
+}
+
+part bearings reference {
+  front = tube(od: 22, id: 8, h: 7) at {x: 0, y: -4, z: zf} along +y
+}
+part bearing_rear reference {
+  b = tube(od: 22, id: 8, h: 7) at {x: 0, y: 13, z: zf} along +y
+}
+
+part crank_gear material PETG print: -y color "#f0a030" {
+  g     = gear(teeth: n1, module: m, h: 6, backlash: 0.2) at {x: 0, y: 11, z: zc} along +y
+  rear  = add cylinder(d: 16, h: 5) at {x: 0, y: 17, z: zc} along +y
+  drive = add hex(af: 12, h: 6) at {x: 0, y: 22, z: zc} along +y
+  socket = cut hole(d: 8.05, depth: 7) at {x: 0, y: 11, z: zc} along +y
+  tap   = cut hole(M4 tap printed, depth: 9) on drive.top
+}
+
+part mid_gear material PETG print: -y color "#e2574c" {
+  big   = gear(teeth: n3, module: m, h: 6, backlash: 0.2) at {x: 0, y: 4.5, z: zi} along +y
+  small = add gear(teeth: n2, module: m, h: 6.5) at {x: 0, y: 10.5, z: zi} along +y
+  rear  = add cylinder(d: 8, h: 3.2) at {x: 0, y: 17, z: zi} along +y
+  socket = cut hole(d: 8.05, depth: 5.5) at {x: 0, y: 4.5, z: zi} along +y
+}
+part pin_mid material PETG print: -y {
+  p = cylinder(d: 8, h: 8.6) at {x: 0, y: 1.2, z: zi} along +y
+}
+part pin_crank material PETG print: -y {
+  p = cylinder(d: 8, h: 16.6) at {x: 0, y: 1.2, z: zc} along +y
+}
+
+part fan_shaft material PETG print: +y color "#f0a030" {
+  g      = gear(teeth: n4, module: m, h: 5.9) at {x: 0, y: 4.7, z: zf} along +y spin 12.857
+  collar = add cylinder(d: 11, h: 1.7) at {x: 0, y: 4.7, z: zf} along -y
+  front  = add cylinder(d: 7.95, h: 7) at {x: 0, y: 3, z: zf} along -y
+  drive  = add hex(af: 6.8, h: 5) at {x: 0, y: -4, z: zf} along -y
+  collar2 = add cone(d1: 15.2, d2: 11, h: 2.3) at {x: 0, y: 10.6, z: zf} along +y
+  rear   = add cylinder(d: 7.95, h: 6.7) at {x: 0, y: 12.9, z: zf} along +y
+  tap    = cut hole(M4 tap printed, depth: 18) on drive.top
+}
+
+// One blade section: full 13 mm axial depth at every radius, so it lies flat on the bed
+let sec(p) = polygon([-6.5 / tan(p) - 1.4, 6.5], spline([-1, 0.4]), [6.5 / tan(p) - 1.4, -6.5], [6.5 / tan(p) + 1.4, -6.5], spline([1.8, 0.4]), [-6.5 / tan(p) + 1.4, 6.5])
+
+part fan material PETG print: -y color "#2f9fa8" {
+  hub   = cylinder(d: 36, h: 14.2) at {x: 0, y: -16, z: zf} along +y
+  cup   = cut cylinder(d: 30, h: 13) at {x: 0, y: -12, z: zf} along +y
+  blade = add loft(sec(64), sec(55), sec(48), at: [0, 28, fan_r - 16]) at {x: 0, y: -9.5, z: zf + 16} repeat blades around hub.side
+  post  = add cylinder(d: 14, h: 6) at {x: 0, y: -13, z: zf} along +y
+  tip   = add cylinder(d: 11, h: 9) at {x: 0, y: -13, z: zf} along +y
+  socket = cut hex(af: 7.1, h: 7) at {x: 0, y: -9.3, z: zf} along +y
+  screw = cut hole(d: 4.4, cbore: 7.6, cbore_depth: 4, depth: 8) at {x: 0, y: -16, z: zf} along +y
+}
+
+part guard material PETG print: -y color "#f2efe6" {
+  rim   = tube(od: ring_o, id: ring_i, h: 2.5) at {x: 0, y: -18, z: zf} along -y
+  lugs  = add cylinder(d: 9, h: 2.5) at [for p in guard_pts: {x: p[1], y: -18, z: p[2]}] along -y
+  disc  = add cylinder(d: 36, h: 2.5) at {x: 0, y: -18, z: zf} along -y
+  for i, r in [30, 44, 57, 70]: bars[i] = add tube(od: 2 * r + 2, id: 2 * r - 2, h: 2.5) at {x: 0, y: -18, z: zf} along -y
+  for i in 0..3: spoke[i + 1] = add box(164, 3, h: 2.5) at {x: 0, y: -18, z: zf} along -y spin i * 45
+  screws = cut hole(M3 countersunk, depth: 2.5) at [for p in guard_pts: {x: p[1], y: -20.5, z: p[2]}] along +y
+}
+
+part arm material PETG print: -y color "#2f7f86" {
+  bar    = polygon([-13, zc - 12, r: 11], [13, zc - 12, r: 11], [13, zh + 11, r: 6], [-13, zh + 11, r: 6], h: 12) at {x: 0, y: 34.3, z: 0} along -y
+  window = cut box(x: 16, y: 14, z: crank_r - 3) at {x: 0, y: 35, z: zc + 10.7 + (crank_r - 3) / 2} along -y
+  ledges = add box(x: 3.6, y: 2.6, z: 8) at [{x: -7.2, y: 22.3, z: zh - 8.6}, {x: 7.2, y: 22.3, z: zh - 8.6}] along +y
+  socket = cut hex(af: 12.3, h: 6) at {x: 0, y: 22.3, z: zc} along +y
+  screw  = cut hole(M4 counterbore, depth: 8) at {x: 0, y: 34.3, z: zc} along -y
+  pin    = cut hole(d: 3.3, cbore: 6.2, cbore_depth: 2.5, depth: 26) at {x: -13, y: yh, z: zh} along +x
+  nut    = cut hex(M3 lock nut, h: 2.5) at {x: 10.5, y: yh, z: zh} along +x spin 30
+}
+
+part knuckle material PETG print: -z color "#f0a030" {
+  block = box(x: 15.4, y: 12, z: 9) at {x: 0, y: yh, z: zh} along +y
+  tail  = add box(x: 15.4, y: 6, z: 8.5) at {x: 0, y: yh, z: zh - 0.25} along -y
+  pin   = cut hole(d: 3.4, depth: 20) at {x: -10, y: yh, z: zh} along +x
+  tap   = cut hole(M4 tap printed, depth: 9) on block.top
+}
+
+part grip material PETG print: +y color "#e2574c" {
+  g     = cylinder(d: 14, h: 28) at {x: 0, y: yh + 12.5, z: zh} along +y
+  bore  = cut hole(d: 4.5, cbore: 7.8, cbore_depth: 6.5) on g.top through
+  soft  = fillet edges(g.top, g), edges(g.bottom, g) 1.5
+}
+
+part foot_l material PETG color "#2f7f86" {
+  bar   = rounded_box(18, 82, h: 10, r: 8.5) at {x: -px, y: py + 15}
+  pivot = cut hole(d: 4.5, cbore: 8, cbore_depth: 5.5) on bar.bottom at [[-px, py]] through
+}
+part foot_r material PETG color "#2f7f86" {
+  bar   = rounded_box(18, 82, h: 10, r: 8.5) at {x: px, y: py + 15}
+  pivot = cut hole(d: 4.5, cbore: 8, cbore_depth: 5.5) on bar.bottom at [[px, py]] through
+}
+
+assembly {
+  crank_gear hinge -y at {x: 0, z: zc} continuous "turn the crank"
+  mid_gear   gear crank_gear
+  fan_shaft  gear mid_gear
+  pin_mid    with mid_gear
+  pin_crank  with crank_gear
+  fan        with fan_shaft
+  arm        with crank_gear
+  knuckle    hinge -x at {y: yh, z: zh} on arm range [0, 90] "knob folds into the arm"
+  grip       hinge +y at {x: 0, z: zh} on knuckle
+  foot_l     hinge -z at {x: -px, y: py} range [0, 90] "foot folds under"
+  foot_r     hinge +z at {x: px, y: py} range [0, 90] "foot folds under"
+}
+
+hardware M3x12 countersunk x4 at body.screws "gearbox cover, from the front"
+hardware M3x12 countersunk x4 at guard.screws "front guard"
+hardware M4x20 socket x1 at fan.screw "fan onto its shaft"
+hardware M4x10 socket x1 at arm.screw "crank arm onto its gear"
+hardware M4x30 socket x1 at grip.bore "axle of the knob"
+hardware M3x25 socket x1 at arm.pin nut: arm.nut "knob hinge"
+hardware M4x20 socket x1 at foot_l.pivot "foot pivot, tightened to a stiff swing"
+hardware M4x20 socket x1 at foot_r.pivot "foot pivot, tightened to a stiff swing"
+hardware M4 lock nut x2 "on the foot pivots"
+hardware M3x12 socket x2 at body.stops "foot stops, screwed in until they bottom, head 3 mm proud"
+hardware 608 bearing x2
+
+check meshes(crank_gear.g, mid_gear.small)
+check meshes(mid_gear.big, fan_shaft.g)
+check single_solid(body, cover, fan, guard, arm, knuckle)
+check fits_bed(body)
+check fits_bed(guard)
+check gap(fan, body) >= 0.8
+check gap(fan, guard) >= 1.5
+check depth(fan.blade) <= 14
+
+// A hard shove on the crank (normal cranking takes a few newtons), a hand pressing on the ring
+fixed arm.socket
+loadcase shove { load 40 N on arm.pin toward +x }
+check safety_factor(arm) >= 2
+fixed body.beam.bottom
+loadcase steady { load 40 N on body.ring.outside within z 215..224 toward +y }
+check safety_factor(body) >= 2
+accept W0755 "slicer elephant-foot compensation of 0.2 mm clears all of these"

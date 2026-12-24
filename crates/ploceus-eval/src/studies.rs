@@ -80,7 +80,7 @@ pub fn again() {
 }
 
 fn budget(fine: bool, quick: f64) -> Duration {
-    crate::sim::scaled(if fine { crate::sim::FINE_BUDGET } else { Duration::from_secs_f64(quick) })
+    crate::sim::scaled(if fine { crate::sim::fine_budget() } else { Duration::from_secs_f64(quick) })
 }
 
 /// The parts, their loads and what they are made of, in the build or after it.
@@ -173,7 +173,13 @@ fn key(kind: u64, s: &Setting) -> Key {
 
 /// What went wrong, and that asking for a longer run may put it right.
 fn said(what: &str, part: &str, e: FeaError, fine: bool) -> String {
-    let more = if !fine && matches!(e, FeaError::OutOfTime { .. } | FeaError::Mesh(_)) { format!("; {}", fea::LONGER) } else { String::new() };
+    let more = if !fine && matches!(e, FeaError::OutOfTime { .. } | FeaError::Mesh(_)) { format!("; {}", fea::LONGER) } else if matches!(e, FeaError::OutOfTime { .. }) { crate::sim::short_of_processor() } else { String::new() };
+    // (Past what a longer run meshes too: only a plainer part helps.)
+    if let FeaError::Mesh(ploceus_sim::tetmesh::MeshError::TooManyElements { estimated, .. }) = &e
+        && (fine || *estimated > 60_000)
+    {
+        return format!("{what} of `{part}` could not be worked out: it is too thin or finely curved for its size (about {} small pieces to solve, at most 60,000): ask it of a plain stand-in, a part of its own with the same walls and lengths and without the small rounds, holes and patterns", crate::digest::thousands(*estimated as f64));
+    }
     format!("{what} of `{part}` could not be worked out: {e}{more}")
 }
 
@@ -202,6 +208,8 @@ pub struct Vibration {
     pub result: Arc<ModalResult>,
     /// The weights that sit on it and move with it: where, and kg.
     pub carried: Vec<(String, f64)>,
+    /// The longer run that was asked for did not finish: this is the quick one's answer.
+    pub quick: bool,
 }
 
 /// How a part rings, held as in `case`; weights given as loads (`load 2 kg on …`) go with it.
@@ -211,25 +219,38 @@ pub fn vibration(model: &Model, part: &str, case: &str, fine: bool) -> Res<Vibra
 
 pub(crate) fn ring(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Vibration> {
     static KEPT: Kept<Res<Arc<ModalResult>>> = Kept::new(24);
-    let case = shop.case(case)?;
+    // How it rings depends on what holds it and the weights on it, not on what pushes it.
+    let mut case = shop.case(case)?.clone();
+    case.loads.retain(|l| l.part == part && l.weight && l.kind == LoadKind::Force);
+    (case.gravity, case.refused) = (None, None);
+    let case = &case;
     let time = budget(fine, 6.0);
-    let (_, s) = shop.setting(part, case, if fine { 14_000 } else { 3_000 }, fine, time)?;
+    // (A matter of the whole part: a finer mesh of its curves moves a frequency by under 1%.)
+    let (_, mut s) = shop.setting(part, case, if fine { 6_000 } else { 3_000 }, false, time)?;
+    if fine {
+        s.problem.options.max_tets = 60_000;
+    }
     let mut carried = Vec::new();
     let mut on = Vec::new();
     let mut k = key(20, &s);
-    for l in case.loads.iter().filter(|l| l.part == part && l.weight && l.kind == LoadKind::Force) {
+    for l in &case.loads {
         let kg = l.magnitude / (ploceus_lang::units::G_MM / 1000.0);
         k.num(kg);
         k.point(l.point);
         on.push(Carried { on: match &l.faces { Some(f) if l.spread => CarriedOn::Triangles(s.tris_of(f)), _ => CarriedOn::Point(p3(l.point), 3.0) }, kg });
         carried.push((l.what.clone(), kg));
     }
+    crate::kept::told(&k)?;
     let r = KEPT.get_or_failed(
         k,
         || modal::modes(&s.problem, &ModalOptions { budget: Some(time), carried: on, ..Default::default() }).map(Arc::new).map_err(|e| said("How it rings", part, e, fine)),
-        |r| r.is_ok(),
+        |r| r.as_ref().is_ok_and(|r| !r.cut),
     );
-    Ok(Vibration { result: (*r).clone()?, carried })
+    match (*r).clone() {
+        Ok(result) => Ok(Vibration { result, carried, quick: false }),
+        Err(e) if fine => ring(shop, part, &case.name, false).map(|v| Vibration { quick: true, ..v }).map_err(|_| e),
+        Err(e) => Err(e),
+    }
 }
 
 // ---- Heat over time --------------------------------------------------------------------------
@@ -373,6 +394,7 @@ pub(crate) fn warm_stress(shop: &Shop, part: &str, case: &str, warm: &Warm, fine
             result: r,
         }))
     };
+    crate::kept::told(&k)?;
     (*KEPT.get_or_failed(k, made, |r| r.is_ok())).clone()
 }
 
@@ -397,7 +419,12 @@ pub struct Bent {
 
 /// How a part bends when that is far: followed step by step as it turns, and as the loads do.
 pub fn bending(model: &Model, part: &str, case: &str, fine: bool) -> Res<Bent> {
-    bend(&Shop::of(model), part, case, fine)
+    let b = bend(&Shop::of(model), part, case, fine)?;
+    if b.result.cut {
+        let e = FeaError::OutOfTime { stage: format!("with {:.0}% of the load on", 100.0 * b.result.reached), budget: budget(fine, 5.0), used: None };
+        return Err(said("How it bends", part, e, fine));
+    }
+    Ok(b)
 }
 
 pub(crate) fn bend(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Bent> {
@@ -434,10 +461,11 @@ pub(crate) fn bend(shop: &Shop, part: &str, case: &str, fine: bool) -> Res<Bent>
         return Err(format!("nothing bends `{part}` in case {}: add what pushes on it, a force or how far: `load 1.5 mm on {part}.<feature>.<face> toward +x`", case.name));
     }
     let pushed_on: std::collections::HashSet<u32> = moved.iter().flat_map(|m| m.triangles.iter().copied()).collect();
+    crate::kept::told(&k)?;
     let r = KEPT.get_or_failed(
         k,
         || nonlinear::bend(&s.problem, &LargeOptions { law, moved, budget: Some(time), ..Default::default() }).map(Arc::new).map_err(|e| said("How it bends", part, e, fine)),
-        |r| r.is_ok(),
+        |r| r.as_ref().is_ok_and(|r| !r.cut),
     );
     let result = (*r).clone()?;
     // (Where it is pushed a set way, all along the face, its edges have no finite strain.)
@@ -490,6 +518,23 @@ impl Glued {
     }
 }
 
+/// How far down a hole its screw's head sits: on the floor of its counterbore, or part way down its
+/// countersink. 0: on the face the hole starts at.
+fn seat(body: &ploceus_kernel::Body, hole: &ploceus_geom::Frame, d: f64) -> f64 {
+    const UP: f64 = 0.05;
+    let way = -hole.z;
+    let mut at: Vec<f64> = (0..8)
+        .filter_map(|k| {
+            let a = std::f64::consts::TAU * (k as f64 + 0.3) / 8.0;
+            let from = hole.origin + (hole.x * a.dcos() + hole.y * a.dsin()) * (0.75 * d) - way * UP;
+            ploceus_kernel::ray_hits(body, from, way).into_iter().map(|h| h.0).filter(|t| *t > 0.0).min_by(f64::total_cmp)
+        })
+        .collect();
+    at.sort_by(f64::total_cmp);
+    // (Where the hole breaks out at a side, most of what is round it still counts.)
+    at.get(at.len() / 2).map_or(0.0, |t| (t - UP).max(0.0))
+}
+
 /// `part` with everything it touches or is screwed to, and what that touches, under one case.
 pub fn together(model: &Model, part: &str, case: &str, glued: &Glued, tight: Option<f64>, fine: bool) -> Res<Together> {
     hold(&Shop::of(model), part, case, glued, tight, fine)
@@ -520,12 +565,13 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
         for (feat, size, d, frames) in &p.screws {
             for fr in frames {
                 let way = -fr.z;
+                let sunk = p.body.as_ref().map_or(0.0, |b| seat(b, fr, *d));
                 // A nut on its axis, in another part's pocket or on its far face.
                 if let Some((free, j)) = shop.nut_on(fr.origin, way, *d).filter(|n| n.1 != i && counts(&shop.parts[n.1])) {
                     let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
                     let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
                     let preload = tight.unwrap_or(0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head);
-                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin), way: p3(way), d: *d, free, thread: 0.0, nut: true, preload, e: 200_000.0 };
+                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.5), thread: 0.0, nut: true, preload, e: 200_000.0 };
                     screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
                     continue;
                 }
@@ -547,7 +593,7 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
                     let pull = ploceus_sim::fasteners::self_tapping(&m.m, *d, 0.15 * d, thread).pullout;
                     (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
                 });
-                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin), way: p3(way), d: *d, free, thread, nut: false, preload, e: 200_000.0 };
+                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin + way * sunk), way: p3(way), d: *d, free: (free - sunk).max(0.0), thread, nut: false, preload, e: 200_000.0 };
                 screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
             }
         }
@@ -570,7 +616,7 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
     if members.len() > 12 {
         return Err(format!("{} parts touch each other here, more than are solved at once (12)", members.len()));
     }
-    let time = budget(fine, 8.0);
+    let time = budget(fine, 14.0);
     let tets = (if fine { 24_000 } else { 7_000 } / members.len()).clamp(700, 6_000);
     let mut problems = Vec::new();
     let mut mats = Vec::new();
@@ -583,6 +629,10 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
         }
         if p.fixed && s.problem.supports.is_empty() {
             s.problem.supports.push(Support::fixed("fixed", (0..s.problem.triangles.len() as u32).collect()));
+        }
+        if !fine {
+            // (Quadratic elements up to twice as long as a wall is thick bend as well.)
+            s.problem.options.walls = 2.0;
         }
         notes.extend(s.skipped.iter().cloned());
         key.word(s.key.0);
@@ -613,6 +663,7 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
     screws.retain(|s| members.contains(&s.from) && members.contains(&s.into));
     let bolts: Vec<Bolt> = screws.iter().map(|s| Bolt { parts: (place(s.from), place(s.into)), ..s.bolt.clone() }).collect();
     key.text(&format!("{bolts:?} {fine}"));
+    crate::kept::told(&key)?;
     let r = KEPT.get_or_failed(
         key,
         || assembly::solve(&problems, &joints, &bolts, &AssemblyOptions { budget: time, ..Default::default() }).map(Arc::new).map_err(|e| said("How the parts round", part, e, fine)),

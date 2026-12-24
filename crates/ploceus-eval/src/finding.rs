@@ -236,7 +236,7 @@ pub fn check_code(text: &str) -> &'static str {
         "printed_mass" => "C0215",
         "filament" => "C0216",
         "printable" => "C0108",
-        "min" | "max" | "abs" | "round_down" | "round_up" | "sqrt" => "C0001",
+        "min" | "max" | "abs" | "round_down" | "round_up" | "sqrt" | "pow" => "C0001",
         other => crate::physics::check_code(other).unwrap_or("C0999"),
     }
 }

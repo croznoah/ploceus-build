@@ -1,0 +1,111 @@
+number_lock_box: little box with a three-wheel combination lock, code set at assembly
+built in 11637 ms, 12 parts, 1 error, 15 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0532 bar.lead, W0751 body, W0752 body, W0526 body.clamp, W0755 bar, W0754 stop_pin and 10 more (each with its fix under `problems` at the end)
+
+part body (PETG): 80.5 x 92 x 41.9 mm (x -34.5..46, y 0..92, z 0..41.9), 59,291.6 mm³, 104 faces, keeps 143.3 ml of water standing after a rinse (38.6 mm deep), 9 holes or loops through
+  (14 more features built; --detail body lists them)
+
+part lid (PETG): 80.5 x 94 x 29.2 mm (x -34.5..46, y -5..89, z 14.8..44), 24,587.1 mm³, 37 faces, 3 holes or loops through
+  (11 features built; --detail lid lists them)
+
+part bar (PETG): 92 x 25 x 7 mm (x -31..61, y 4..29, z 18.5..25.5), 7,391.5 mm³, 63 faces, 1 hole or loop through
+  lead       chamfer                           FAILED (see problems)
+  (6 more features built; --detail bar lists them)
+
+part stop_pin (PETG): 5 x 5 x 12.5 mm (x 30.5..35.5, y 9.5..14.5, z 19..31.5), 198.1 mm³, 6 faces
+  (3 more features built; --detail stop_pin lists them)
+
+part ring1 (PETG): 12 x 32 x 33.647 mm (x -21.2..-9.2, y -4..28, z 5.177..38.823), 4,918.2 mm³, 181 faces, 1 hole or loop through
+  (14 more features built; --detail ring1 lists them)
+
+part hub1 (PETG): 12 x 23.6 x 23.372 mm (x -21.2..-9.2, y 0.2..23.8, z 10.314..33.686), 2,709.3 mm³, 54 faces, 1 hole or loop through
+  (6 more features built; --detail hub1 lists them)
+
+part ring2 (PETG): the same as `ring1`, at x -6..6, y -4..28, z 5.18..38.82
+
+part hub2 (PETG): the same as `hub1`, at x -6..6, y 0.2..23.8, z 10.31..33.69
+
+part ring3 (PETG): the same as `ring1`, at x 9.2..21.2, y -4..28, z 5.18..38.82
+
+part hub3 (PETG): the same as `hub1`, at x 9.2..21.2, y 0.2..23.8, z 10.31..33.69
+
+part spring (PETG): 47.8 x 1.2 x 27.5 mm (x -23.9..23.9, y 27.75..28.95, z 2.5..30), 1,000.8 mm³, 18 faces
+  (2 more features built; --detail spring lists them)
+
+part hinge_pin (PETG): 69 x 4 x 4 mm (x -27.5..41.5, y 83..87, z 36..40), 867.1 mm³, 3 faces
+  body  cylinder d4 h69 at … along +x        +867.1 mm³  [x -27.5..41.5, y 83..87, z 36..40]
+
+checks
+  pass  single_solid(body, lid, bar, spring)  [C0101]
+  pass  min_wall(body, lid, bar) >= 1.2  (min_wall(body, lid, bar) is 1.6 mm in `body` (thinnest of 3 parts; `lid` 1.8 mm, `bar` 3 mm), between `bay.side(-y)` and `mark_l.opening` near (-26.9, 1.6, 22))  [C0201]
+note[N0300] motion: `bar` slide along +x, 0..7.5 mm: moves freely, hits nothing; stopped at 0 mm (`bar` meets `body`) and 7.5 mm (`bar` meets `body`)
+note[N0300] motion: `ring1`, `ring2`, `ring3`, each: hinge about +x through (0, 12, 22), 0..360°: see W0570
+note[N0655] comes apart: `bar` comes off `lid` in two moves: toward +x 6.2 mm, then toward -y (it goes on the other way round: toward +y, then toward -x 6.2 mm)
+note[N0202] bill of materials: make body (75.3 g PETG, 59.3 cm³), lid (31.2 g PETG, 24.6 cm³), bar (9.4 g PETG, 7.4 cm³), stop_pin (0.3 g PETG, 0.2 cm³), ring1 … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `ring1`: 10 (10 along x within [x -20.6..-9.8, y -4..28, z 5.2..38.8])
+note[N0111] sharp outside edges running into the rounds on `ring2`: 10 (10 along x within [x -5.4..5.4, y -4..28, z 5.2..38.8])
+note[N0111] sharp outside edges running into the rounds on `ring3`: 10 (10 along x within [x 9.8..20.6, y -4..28, z 5.2..38.8])
+note[N0110] gaps between parts: `body` touches `lid` over x -34.5..46, y 0..80.4, z 41; `body` to `bar` 0.2 mm at the closest, near (46.1, 4, 18.5); `body` to … [more: --detail N0110]
+note[N0610] print: `body` (112.5 mm²), `ring1` (319.2 mm²), `hub1` (309.5 mm²), `ring2` (319.2 mm²), `hub2` (309.5 mm²), `ring3` (319.2 mm²); and 2 more have … [more: --detail N0610]
+note[N0604] print: `body` lies on its -z side as modelled: 80.5 x 92 x 41.9 mm, 6457.9 mm² on the bed; needs support under 2 faces (112.5 mm²): … [more: --detail N0604]
+note[N0604] print: `lid` lies on its +z side (`print: +z`): 80.5 x 94 x 29.2 mm, 6948.1 mm² on the bed; needs no support; bridges `eye_r.floor` 5.4 mm (within the 15 mm it spans)
+note[N0604] print: `bar` lies on its -z side as modelled: 92 x 25 x 7 mm, 918 mm² on the bed; needs no support
+note[N0604] print: `stop_pin` lies on its +z side (`print: +z`): 5 x 5 x 12.5 mm, 19.3 mm² on the bed; needs no support
+note[N0604] print: `ring1` lies on its -z side as modelled: 12 x 32 x 33.6 mm, 0 mm² on the bed; needs support under 8 faces (319.2 mm²): `bore.side` a d21.6 … [more: --detail N0604]
+note[N0604] print: `hub1` lies on its -z side as modelled: 12 x 23.6 x 23.4 mm, 0 mm² on the bed; needs support under 5 faces (309.5 mm²): `body.side` … [more: --detail N0604]
+note[N0604] print: `ring2` lies on its -z side as modelled: 12 x 32 x 33.6 mm, 0 mm² on the bed; needs support under 8 faces (319.2 mm²): `bore.side` a d21.6 … [more: --detail N0604]
+note[N0604] print: `hub2` lies on its -z side as modelled: 12 x 23.6 x 23.4 mm, 0 mm² on the bed; needs support under 5 faces (309.5 mm²): `body.side` … [more: --detail N0604]
+note[N0604] print: `ring3` lies on its -z side as modelled: 12 x 32 x 33.6 mm, 0 mm² on the bed; needs support under 8 faces (319.2 mm²): `bore.side` a d21.6 … [more: --detail N0604]
+note[N0604] print: `hub3` lies on its -z side as modelled: 12 x 23.6 x 23.4 mm, 0 mm² on the bed; needs support under 5 faces (309.5 mm²): `body.side` … [more: --detail N0604]
+note[N0604] print: `spring` lies on its -y side (`print: -y`): 47.8 x 27.5 x 1.2 mm, 834 mm² on the bed; needs no support
+note[N0604] print: `hinge_pin` lies on its -z side as modelled: 69 x 4 x 4 mm, 20.6 mm² on the bed; needs support under 1 face (144 mm²): `body.side` overhangs … [more: --detail N0604]
+note[N0602] material: `body` PETG 75.3 g solid, about 75.3 g printed, 24.65 m of filament; `lid` PETG 31.2 g solid, about 31.2 g printed, 10.22 m of filament; … [more: --detail N0602]
+note[N0702] water: `body` fills with up to 141.87 ml in 2 basin(s), 141.87 ml stays after draining: basin 1 on `body.bay.floor`: 12.37 ml, 6.7 mm deep, lowest … [more: --detail N0702]
+note[N0703] balance: `ring1` with `hub1` (9.687 g) turns about the x axis through (0, 12, 22): centre of mass (-14.9, 11.8, 22) at 0.2 mm from the axis, … [more: --detail N0703]
+note[N0703] balance: `ring2` with `hub2` (9.687 g) turns about the x axis through (0, 12, 22): centre of mass (0.3, 11.8, 22) at 0.2 mm from the axis, inertia … [more: --detail N0703]
+note[N0703] balance: `ring3` with `hub3` (9.687 g) turns about the x axis through (0, 12, 22): centre of mass (15.5, 11.8, 22) at 0.2 mm from the axis, inertia … [more: --detail N0703]
+note[N0593] `spring` is soft and gives way: parts `ring1` and `spring` overlap: 19.444 mm³ of both, within x -19.7..-10.7, y 27.75..28, z 16.457..27.543
+note[N0593] `spring` is soft and gives way: `ring1` runs into `spring` all the way round (30.04 mm³ at most): `ring1.digit6`, `ring1.digit7` against … [more: --detail N0593]
+
+problems
+error[E0532] bar.lead: `tip.top.edges` matches no sharp edges of the part
+  --> design.weave:62:18
+   |  lead = chamfer edges(tip.top) 1
+   |                 ^^^^^^^^^^^^^^
+   = fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet
+warning[W0751] body: `body` lying on its -z side needs support under 47.7 mm²: `fin_way.opening` a flat underside sticking out 5 mm over nothing (held at one end only, so it is no bridge), 47.7 mm² at [x -24..24, y 14.9..19.9, z 25.8] (`fin_way.opening` faces -z)
+  --> design.weave:27:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0752] body: `body` lying on its -z side bridges too far: `bar_way.opening` a flat underside bridging 21.6 mm, more than the 15 mm the material spans, 64.8 mm² at [x 43..46, y 5.7..27.3, z 25.8] (`bar_way.opening` faces -z)
+  --> design.weave:27:6
+   = fix: `bar_way` is the slot `bar` slides along (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and give its roof a 45 degree point, which over 21.6 mm rises 10.8 mm; else support it in the slicer and clear the slot out for `bar` (the material spans 15 mm)
+warning[W0526] body.clamp: `clamp` stops 1.55 mm short of `ribs` near (-23.1, 28.4, 6.7) without touching it
+  --> design.weave:32:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0755] bar: the sharp bottom edge of `bar` on the bed (`flat.floor`) flares out about 0.2 mm in the first layer (elephant foot), and `body` is 0.2 mm beside it at (46.2, 29, 18.5): the flare closes the gap there, so the fit binds (`flat.floor` faces +z)
+  --> design.weave:58:6
+   = fix: a 0.4 to 0.6 mm chamfer on these edges does not clear it (checked on a copy); widen the gap to 0.3 mm or more: move `body` about 0.1 mm further off, or where it sits in a hole, open the hole by about 0.4 mm across
+   = may only come from `bar.lead` failing: fix that first, then look at this again
+warning[W0754] stop_pin: `stop_pin` lying on its +z side stands 12.5 mm tall on 19.3 mm² of bed: too small a foot to stay stuck down
+  --> design.weave:69:6
+   = fix: widen its foot (a flange or a flat on the bottom), or add a brim in the slicer
+warning[W0577] `ring1` and `body` are locked together: neither comes off the other in a straight line along x, y or z (they interlock around x -21.2..-9.2, y 0..28, z 5.18..38.82). They can only be printed together, already assembled, and as modelled that print fails: 20 mm² of `body`'s underside lies flat over `ring1` across 1 mm and fuses to it; `ring1` starts 5.18 mm above the bed, with 230 mm² of its underside ov
+  --> design.weave:76:8
+   = fix: make a way in where it stops: a separate pin pushed in from the end, an open-sided (C-shaped) knuckle that snaps on, or a lip it slides past; or, if they are printed together already assembled (print in place), keep every gap between them at least 0.3 mm, stand every part on the bed (z = 0) or on another's faces sloped 45 degrees or more, and never across a flat gap (a flat face over a 0.3 mm gap fuses as i
+warning[W0750] ring1: `ring1` lying on its -z side has 5 islands that start in mid-air and fail without support: `body.side(6)` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x -15.4, y 0.4, z 10.7]; `body.side(7)` starts in mid-air: nothing under it and no wall to grow from, 1 mm² at [x -15.2, y 9.3, z 6.1]; `body.side(9)` starts in mid-air: nothing under it and no wall to grow from, 1 mm² a
+  --> design.weave:76:8
+   = fix: print it on its -x side, `part ring1 print: -x {` (not tried in time, so build it to check) (0 mm² of support there), or join it to the part below (a rib or post under it), or give it a 45 degree slope down to a wall
+warning[W0751] ring1: `ring1` lying on its -z side needs support under 193 mm²: `body.side(8)` overhangs at 72 deg from upright (50 prints), 99.4 mm² at [x -20.6..-9.8, y 12..21.9, z 5.2..8.4]; `body.side(7)` overhangs at 72 deg from upright (50 prints), 93.6 mm² at [x -20.6..-9.8, y 2.1..12, z 5.2..8.4]
+  --> design.weave:76:8
+   = fix: print it on its -x side, `part ring1 print: -x {` (not tried in time, so build it to check) (0 mm² of support there), or it lies on a round: cut a flat across its -z side, deep enough that the slope beside the flat is 45 degrees or steeper (0.15 of the round's diameter), which also gives it a foot on the bed
+warning[W0753] ring1: `ring1` lying on its -z side has round holes lying level that are too big to bridge: `bore.side` a d21.6 hole lying level: its top arc sags past 10 mm, 121.3 … [more: --detail ring1]
+warning[W0754] ring1: `ring1` lying on its -z side stands 33.6 mm tall on 6.7 mm² of bed: too small a foot to stay stuck down
+warning[W0751] hub1: `hub1` lying on its -z side needs support under 240.9 mm²: `body.side` overhangs at 87 deg from upright (50 prints), 131.2 mm² at [x -21.2..-9.2, y 4.4..19.6, … [more: --detail hub1]
+warning[W0753] hub1: `hub1` lying on its -z side has round holes lying level that are too big to bridge: `cup.side` a d17.8 hole lying level: its top arc sags past 10 mm, 68.6 mm² … [more: --detail hub1]
+warning[W0754] hub1: `hub1` lying on its -z side stands 23.4 mm tall on 8.2 mm² of bed: too small a foot to stay stuck down
+warning[W0755] spring: the sharp bottom edge of `spring` on the bed (`strip.side(-y)`) flares out about 0.2 mm in the first layer (elephant foot), and `body` is 0.1 mm beside it … [more: --detail spring]
+warning[W0751] hinge_pin: `hinge_pin` lying on its -z side needs support under 144 mm²: `body.side` overhangs at 71 deg from upright (50 prints), 144 mm² at [x -27.5..41.5, y 83.5..86.7, z 36.1..36.9]
+summarised: the full digest is 27421 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts, later warnings. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 15 warnings; 2 checks pass; first error[E0532] bar.lead; fix: the faces may not meet, may meet smoothly, or a later feature removed them; `body.top.edges` selects a face's edges, `edges(a, b)` where two meet; all of them, with fixes, under `problems` above
+wrote a.png (4 views, drawn on the CPU in 561 ms)

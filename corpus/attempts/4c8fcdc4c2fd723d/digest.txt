@@ -1,0 +1,142 @@
+crank_fan: Hand-cranked folding table fan, 12:1, air blows toward -y, crank at the back
+built in 3393 ms, 14 parts, 2 errors, 17 warnings; 1 of 8 checks FAILED
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0329 body.spoke2, E0329 guard.spoke2, W0522 body.screws, W0755 body, W0510 body.spoke3, W0527 body.screws and 13 more (each with its fix under `problems` at the end)
+
+part body (PETG): 168 x 24.5 x 214 mm (x -84..84, y -20.5..4, z 10..224), 111,996 mm³, 123 faces, 22 holes or loops through
+  spoke2      box x164 y3 z3                                    FAILED (see problems)
+  spoke4      box x164 y3 z3                                    FAILED (see problems)
+  (21 more features built; --detail body lists them)
+
+part cover (PETG): 66 x 17.5 x 118 mm (x -33..33, y 4..21.5, z 44..162), 34,757.7 mm³, 43 faces, 1 hole or loop through
+  (9 more features built; --detail cover lists them)
+
+part bearings (reference): 22 x 7 x 22 mm (x -11..11, y -4..3, z 129..151), 2,309.1 mm³, 4 faces, 1 hole or loop through
+  front  tube d22/8 at … along +y      +2,309.1 mm³  [x -11..11, y -4..3, z 129..151]
+
+part bearing_rear (reference): 22 x 7 x 22 mm (x -11..11, y 13..20, z 129..151), 2,309.1 mm³, 4 faces, 1 hole or loop through
+  b  tube d22/8 at … along +y      +2,309.1 mm³  [x -11..11, y 13..20, z 129..151]
+
+part crank_gear (PETG): 58 x 26.8 x 58 mm (x -29..29, y 1.2..28, z 48..106), 17,271.3 mm³, 687 faces
+  (5 more features built; --detail crank_gear lists them)
+
+part mid_gear (PETG): 44 x 19 x 43.915 mm (x -22..22, y 1.2..20.2, z 90.043..133.957), 9,422.1 mm³, 595 faces
+  (4 more features built; --detail mid_gear lists them)
+
+part fan_shaft (PETG): 16 x 28.6 x 15.73 mm (x -8..8, y -9..19.6, z 132.135..147.865), 1,955.1 mm³, 103 faces
+  (7 more features built; --detail fan_shaft lists them)
+
+part fan (PETG): 156.159 x 15 x 152.244 mm (x -78.08..78.08, y -16..-1, z 65.756..218), 22,073.8 mm³, 47 faces, 1 hole or loop through
+  (7 more features built; --detail fan lists them)
+
+part guard (PETG): 168 x 2.5 x 168 mm (x -84..84, y -20.5..-18, z 56..224), 13,383.7 mm³, 54 faces, 14 holes or loops through
+  spoke2  box x164 y2.5 z3                              FAILED (see problems)
+  spoke4  box x164 y2.5 z3                              FAILED (see problems)
+  (10 more features built; --detail guard lists them)
+
+part arm (PETG): 26 x 12 x 75 mm (x -13..13, y 22.3..34.3, z 65..140), 12,067.7 mm³, 43 faces, 4 holes or loops through
+  (7 more features built; --detail arm lists them)
+
+part knuckle (PETG): 15.4 x 18 x 9 mm (x -7.7..7.7, y 23.5..41.5, z 124.5..133.5), 2,180.9 mm³, 13 faces, 1 hole or loop through
+  (4 more features built; --detail knuckle lists them)
+
+part grip (PETG): 14 x 28 x 14 mm (x -7..7, y 42..70, z 122..136), 3,596.6 mm³, 10 faces, 1 hole or loop through
+  (3 features built; --detail grip lists them)
+
+part foot_l (PETG): 18 x 82 x 10 mm (x -67..-49, y -31..51, z 0..10), 13,829.6 mm³, 13 faces, 1 hole or loop through
+  (2 features built; --detail foot_l lists them)
+
+part foot_r (PETG): the same as `foot_l`, at x 49..67, y -31..51, z 0..10
+
+checks
+  pass  meshes(crank_gear.g, mid_gear.small)  (`crank_gear.g` meshes with `mid_gear.small`: centre distance 35 mm (standard 35), contact ratio 1.62, backlash about 0.2 mm, ratio 14:56)  [C0150]
+  FAIL  meshes(mid_gear.big, fan_shaft.g)  (`mid_gear.big` does not mesh with `fan_shaft.g`: a tooth of `mid_gear.big` meets a tooth of `fan_shaft.g` where they mesh: turn `fan_shaft.g` 12.86 deg about its axis (`spin 12.86` on its line, added to any spin it has); centre distance 28 mm (standard 28), contact ratio 1.59, backlash about 0.2 mm, ratio 14:42)  [C0150]
+  pass  single_solid(body, cover, fan, guard, arm, knuckle)  [C0101]
+  pass  fits_bed(body)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  fits_bed(guard)  (on the 220 x 220 x 250 mm printer bed)  [C0102]
+  pass  gap(fan, body) >= 0.8  (gap(fan, body) is 0.98 mm at the closest, near (-0.4, -5, 154.5), between `fan.cup` and `body.boss`)  [C0202]
+  pass  gap(fan, guard) >= 1.5  (gap(fan, guard) is 2 mm at the closest, near (-11.6, -17, 152.5), between `fan.hub` and `guard.rim`)  [C0202]
+  pass  depth(fan.blade) <= 14  (depth(fan.blade) is 13 mm (largest of 7 copies, [2]; each copy is measured on its own and must pass))  [C0205]
+note[N0311] mechanism: driven by `crank_gear` from 0° to 360°, round and round; `knuckle` ranges 0° to 0.4°; `grip` ranges 0° to 360°; `foot_l` ranges -0° to … [more: --detail N0311]
+note[N0300] motion: `crank_gear` hinge about -y through (0, 0, 77), 0..360° (with `mid_gear` following at 4x, `fan_shaft` following `mid_gear` at -3x): only its gears run into each other, see W0710
+note[N0300] motion: `knuckle` hinge about -x through (0, 29.5, 129), 0..90° on `crank_gear`: moves freely, hits nothing; stopped at 0° (`knuckle` meets `arm`) and 90° (`knuckle` meets `cover`)
+note[N0300] motion: `grip` hinge about +y through (0, 0, 129), 0..360° on `knuckle`: moves freely, hits nothing
+note[N0300] motion: `foot_l` hinge about -z through (-58, -5, 0), 0..90°: moves freely, hits nothing; nothing stops it at 0° or 90°: it swings on past either, … [more: --detail N0300]
+note[N0300] motion: `foot_r` hinge about +z through (58, -5, 0), 0..90°: moves freely, hits nothing; nothing stops it at 0° or 90°: it swings on past either, … [more: --detail N0300]
+note[N0200] screws: M3 through `body.screws`: `fan` sits over 4 of 4 (8.997 mm out), so drive them before it goes on
+note[N0200] screws: M4 through `body.pivots` x2 go into nothing in the design (as screws into a wall should); driven through `foot_l.pivot`
+note[N0200] screws: M4 through `foot_l.pivot` x1 go into nothing in the design (as screws into a wall should) (the same for `foot_r`)
+note[N0102] stands on the table (z 0) on: `foot_l.bar` within x -67..-49, y -31..51; `foot_l.pivot` within x -62..-54, y -9..-1; `foot_r.bar` within x 49..67, y -31..51; `foot_r.pivot` within x 54..62, y -9..-1
+note[N0201] hardware: 4x M3x12 countersunk at `body.screws`: 12 mm long from the face (head sunk in); thread 8 mm into `cover`
+note[N0201] hardware: 4x M3x12 socket at `guard.screws`: 12 mm long from under the head; thread 9.5 mm into `body`
+note[N0201] hardware: 1x M4x20 socket at `fan.screw`: 20 mm long from under the head; thread 17 mm into `fan_shaft`
+note[N0201] hardware: 1x M4x16 socket at `arm.screw`: 16 mm long from its seat, 4.4 mm down; thread 14.1 mm into `crank_gear`
+note[N0201] hardware: 1x M4x30 socket at `grip.bore`: 30 mm long from under the head; thread 8 mm into `knuckle`
+note[N0201] hardware: M3x25 socket screws into captive nuts in `arm.nut`: the nut's middle is 22.2 mm below the hole's face and the screw passes 1.6 mm beyond it
+note[N0201] hardware: 1x M3x25 socket at `arm.pin`: 25 mm long from under the head; held by the captive nuts in `arm.nut`
+note[N0201] hardware: 1x M4x20 socket at `foot_l.pivot`: 20 mm long from its seat, 4.4 mm down; bites into nothing in the design, its tip 4.4 mm out past the … [more: --detail N0201]
+note[N0201] hardware: 2x M4 lock nut (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0201] hardware: 2x M3x12 socket at `body.stops`: length not checked (`body.stops` is a plain d2.6 hole, narrower than an M3; cut it `hole(M3 tap)` if the … [more: --detail N0201]
+note[N0201] hardware: 2x 608 bearing (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make body (142.2 g PETG, 112 cm³), cover (44.1 g PETG, 34.8 cm³), crank_gear (21.9 g PETG, 17.3 cm³), mid_gear (12 g PETG, 9.4 … [more: --detail N0202]
+note[N0110] gaps between parts: `body` touches `cover` in 2 places: [x -33..33, y 4, z 44..102], [x -17.5..17.5, y 4, z 152.5..162]; `body` touches `bearings` … [more: --detail N0110]
+note[N0650] gears: `crank_gear.g` spur gear 56 teeth, module 1, pressure 20 deg: pitch d 56, tip d 58, root d 53.5, base d 52.62
+note[N0650] gears: `mid_gear.small` spur gear 14 teeth, module 1, pressure 20 deg: pitch d 14, tip d 16, root d 11.5, base d 13.16; under 18 teeth the cutter … [more: --detail N0650]
+note[N0650] gears: `mid_gear.big` spur gear 42 teeth, module 1, pressure 20 deg: pitch d 42, tip d 44, root d 39.5, base d 39.47
+note[N0650] gears: `fan_shaft.g` spur gear 14 teeth, module 1, pressure 20 deg: pitch d 14, tip d 16, root d 11.5, base d 13.16; under 18 teeth the cutter … [more: --detail N0650]
+note[N0604] print: `body` lies on its +y side (`print: +y`): 168 x 214 x 24.5 mm, 12636.2 mm² on the bed; needs support under 3 faces (218.9 mm²): `seat.floor` … [more: --detail N0604]
+note[N0604] print: `cover` lies on its +y side (`print: +y`): 66 x 118 x 17.5 mm, 6455.1 mm² on the bed; needs no support
+note[N0604] print: `crank_gear` lies on its -y side (`print: -y`): 58 x 58 x 26.8 mm, 111.9 mm² on the bed; needs support under 1 face (2311.5 mm²): `g.bottom` … [more: --detail N0604]
+note[N0604] print: `mid_gear` lies on its -y side (`print: -y`): 44 x 43.9 x 19 mm, 49.5 mm² on the bed; needs support under 1 face (1304.8 mm²): `big.bottom` … [more: --detail N0604]
+note[N0604] print: `fan_shaft` lies on its +y side (`print: +y`): 16 x 15.7 x 28.6 mm, 48.9 mm² on the bed; needs support under 1 face (53.1 mm²): `g.top` a … [more: --detail N0604]
+note[N0604] print: `fan` lies on its -y side (`print: -y`): 156.2 x 152.2 x 15 mm, 2156 mm² on the bed; needs support under 7 faces (3624.5 mm²): … [more: --detail N0604]
+note[N0604] print: `guard` lies on its -y side (`print: -y`): 168 x 168 x 2.5 mm, 5347.5 mm² on the bed; needs no support
+note[N0604] print: `arm` lies on its -y side (`print: -y`): 26 x 75 x 12 mm, 1007.8 mm² on the bed; needs support under 2 faces (16.7 mm²): `nut.side(6)` … [more: --detail N0604]
+note[N0604] print: `knuckle` lies on its -z side (`print: -z`): 15.4 x 18 x 9 mm, 184.8 mm² on the bed; needs support under 1 face (92.4 mm²): `tail.side(-z)` … [more: --detail N0604]
+note[N0604] print: `grip` lies on its +y side (`print: +y`): 14 x 14 x 28 mm, 3.4 mm² on the bed; needs no support; bridges `bore.seat` 7.7 mm (within the 15 mm it spans)
+note[N0604] print: `foot_l` lies on its -z side as modelled: 18 x 82 x 10 mm, 1363 mm² on the bed; needs no support; bridges `pivot.seat` 7.9 mm (within the 15 mm it spans) (the same for `foot_r`)
+note[N0602] material: `body` PETG 142.2 g solid, about 142.2 g printed, 46.56 m of filament; `cover` PETG 44.1 g solid, about 44.1 g printed, 14.45 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 4 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `body`; plate 2: `fan_shaft`, `guard`, `arm`, … [more: --detail N0603]
+note[N0703] balance: `crank_gear` with `arm`, `knuckle`, `grip` (44.598 g) turns about the y axis through (0, 0, 77): centre of mass (0, 24.5, 92.8) at 15.8 mm … [more: --detail N0703]
+note[N0703] balance: `mid_gear` (11.966 g) runs true: its centre of mass is on its axis, inertia 2280 g·mm² about it
+note[N0703] balance: `fan_shaft` with `fan` (30.517 g) runs true: its centre of mass is on its axis, inertia 48495 g·mm² about it
+note[N0703] balance: `knuckle` with `grip` (7.337 g) turns about the x axis through (0, 29.5, 129): centre of mass (0, 46.8, 129) at 17.3 mm from the axis, … [more: --detail N0703]
+note[N0703] balance: `grip` (4.568 g) runs true: its centre of mass is on its axis, inertia 126 g·mm² about it
+note[N0703] balance: `foot_l` (17.564 g) turns about the z axis through (-58, -5, 0): centre of mass (-58, 10.3, 5) at 15.3 mm from the axis, inertia 13781 g·mm² about it
+note[N0703] balance: `foot_r` (17.564 g) turns about the z axis through (58, -5, 0): centre of mass (58, 10.3, 5) at 15.3 mm from the axis, inertia 13781 g·mm² about it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+problems
+error[E0329] body.spoke2: a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point (0.707, 0, 0.707)
+  --> design.weave:36:18
+   |  for i in 0..3: spoke[i + 1] = add box(x: 164, y: 3, z: 3) at {x: 0, y: 4, z: zf} along -y spin i * 45
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`
+error[E0329] guard.spoke2: a box sized by axis (`x:`, `y:`, `z:`) must sit square to the axes; here it would point (0.707, 0, 0.707)
+  --> design.weave:114:18
+   |  for i in 0..3: spoke[i + 1] = add box(x: 164, y: 2.5, z: 3) at {x: 0, y: -18, z: zf} along -y spin i * 45
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: give it `w`, `d` and `h` instead (along the face, up the face, out of it), or leave out `tilt` and `spin`
+warning[W0522] body.screws: no straight screwdriver path to `body.screws` (copy 3): `body` itself is in the way 20.45 mm out from the hole
+  --> design.weave:32:6
+   = fix: move the hole where a driver can reach it straight on, or cut an access hole in front of it
+   = may only come from `body.spoke2` failing: fix that first, then look at this again
+warning[W0755] 7 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `body` (0 mm from `cover`), `cover` (0.2 mm from `crank_gear`), `crank_gear` (0.2 mm from `body`), `mid_gear` (0.2 mm from `body`), `fan_shaft` (0.02 mm from `bearing_rear`), `guard` (0.09 mm from `body`), `arm` (0.15 mm from `crank_gear`)
+  --> design.weave:32:6
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(plate.bottom, [bore_i, bore_c, bars3, plate]) 0.4` in `body`; `foot = chamfer edges(shellbox.bottom, bore_c) 0.4` in `cover`; `foot = chamfer edges(front.top, front) 0.4` in `crank_gear`, `mid_gear`; `foot = chamfer edges(rear.top, rear) 0.4` in `fan_shaft`; `foot = chamfer edges(rim.top, rim) 0.5` in `guard`; `foot = chamfer edges(bar.top, socket) 0.4` in `arm`
+   = may only come from `body.spoke2` failing: fix that first, then look at this again
+warning[W0510] body.spoke3: `spoke3` does not change the part
+  --> design.weave:36:18
+   = fix: the added shape lies inside the body
+   = may only come from `body.spoke2` failing: fix that first, then look at this again
+warning[W0527] body.screws: only 0.93 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-15, 0, 160)
+  --> design.weave:46:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+   = may only come from `body.spoke2` failing: fix that first, then look at this again
+warning[W0530] `cover` has a wall 0.68 mm thick between `shellbox.side(2)` and `cavity.side(+x)` near (30.8, 8.5, 98.7) (69 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle, it prints weak, with gaps, or not at all
+  --> design.weave:52:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0523] cover.cavity: pocket `cavity` breaks out through shellbox.side(2), shellbox.round(2), shellbox.round(1), shellbox.side(6): a pocket goes straight down from its face's outline, so where the sides lean in it cuts through them
+  --> design.weave:54:3
+   = fix: to hollow a body following its sides (a tapered cup, a dome), use `shell <open face> <wall>` instead; or use a larger `inset`, or a shallower `depth`
+warning[W0526] cover.boss: `boss` stops 2.91 mm short of `lugs` near (-9.4, 11.

@@ -1,0 +1,61 @@
+design crane_truck "Toy crane truck for a 4 year old: rolls, turns, luffs, winds, no screws"
+// Every joint is a split pin that snaps in once; its barbs end up sunk in a recess.
+// Any part that could ever work loose is too big for the 31.7 mm small-parts cylinder.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 25, walls: 4 }
+
+param play  = 0.3 in 0.2..0.5     // pin to bore, per side
+param barb  = 1.2 in 1.0..1.5     // how far a pin's barbs stick out
+param reach = 124 in 110..135     // boom pivot to string hole
+
+let cx = -32                      // turntable axis
+let deck = 46
+let hw = 30                       // half width of truck body and turret
+let ax = 56                       // axles at +-ax
+let wr = 22                       // wheel radius
+let wo = 45                       // wheels' outer faces
+let px = cx + 16                  // boom pivot
+let pz = 92
+let dx = cx - 26                  // winch axis
+let dz = 102
+let R = 6                         // axles, boom pin, crank shaft
+let flat = 8.4                    // pins are cut flat to print lying down
+let rec = 5                       // depth of the recess that hides head and barbs
+
+// Click notches: a full toothed disc, cut out of the turret
+let boom_teeth(w) = polygon([for i in 0..35, j in 0..2: [[19.7, 21.2, 19.7][j+1] * cos(i*10 + [-4.2, 0, 4.2][j+1]), [19.7, 21.2, 19.7][j+1] * sin(i*10 + [-4.2, 0, 4.2][j+1])]], h: w)
+let drum_teeth(w) = polygon([for i in 0..29, j in 0..2: [[17.4, 18.7, 17.4][j+1] * cos(i*12 + 6 + [-4.3, 0, 4.3][j+1]), [17.4, 18.7, 17.4][j+1] * sin(i*12 + 6 + [-4.3, 0, 4.3][j+1])]], h: w)
+// Pin along its axis: head from 0, shoulder at 3.5, barbs' holding face at 3.5 + l
+let snap_pin(l) = revolve([0, 0], [8.5, 0], [9.5, 1], [9.5, 3.5], [R, 3.5], [R, 3.5 + l], [R + barb, 3.5 + l], [R + barb, 4.5 + l], [R - 1.2, 8 + l], [0, 8 + l])
+
+part turret material PETG color "#ffb703" {
+  floor  = polygon([cx - 48, -hw, r: 3], [cx + 42, -hw, r: 3], [cx + 42, hw, r: 3], [cx - 48, hw, r: 3], h: 6) at {x: 0, y: 0, z: deck}
+  cheeks = add polygon([cx - 44, deck + 2], [cx + 39, deck + 2], [cx + 39, 74, r: 10], [cx + 32, 107, r: 10], [cx - 8, 119, r: 14], [cx - 44, 119, r: 14], h: 10) at [{x: 0, y: hw, z: 0}, {x: 0, y: -20, z: 0}] along -y
+  pads   = add box(38, 40, h: 54) at {x: cx + 21, y: 0, z: 51}
+  block  = add box(32, 40, h: 20) at {x: cx, y: 0, z: 51}
+  back   = add box(16, 20, h: 55) at {x: px - 18, y: 0, z: 51}
+  bay    = cut polygon([px - 10.1, pz + 30], [px - 10.1, pz], [px + 14, pz - 9.2], [px + 40, pz - 9.2], [px + 40, pz + 30], h: 20) at {x: 0, y: 10, z: 0} along -y
+  teeth  = cut boom_teeth(20) at {x: px, y: 10, z: pz} along -y
+  gap_up = cut polygon([px - 40, pz - 0.5], [px - 20.7, pz - 0.5], [px, pz + 20.2], [px, pz + 40], [px - 40, pz + 40], h: 20) at {x: 0, y: 10, z: 0} along -y
+  stop   = add polygon([px - 26, pz - 2], [px - 21.6, pz], [px - 11.8, pz + 9.8], [px - 16.6, pz + 13.9], [px - 26, pz + 13.9], h: 20.4) at {x: 0, y: 10.2, z: 0} along -y
+  ledge  = add polygon([dx - 20, deck + 2], [dx + 22, deck + 2], [dx + 22, dz - 7], [dx - 20, dz - 7], h: 7) at {x: 0, y: 20.5, z: 0} along -y
+  clicks = cut drum_teeth(6.5) at {x: dx, y: 20, z: dz} along -y
+  boom_bore  = cut hole(d: 2*(R + play), depth: 70, print: teardrop) at {x: px, y: -35, z: pz} along +y
+  boom_seats = cut cylinder(d: 20, h: rec) at [{x: px, y: hw - rec, z: pz}, {x: px, y: -hw, z: pz}] along +y
+  drum_bore  = cut hole(d: 2*(R + play), depth: 70, print: teardrop) at {x: dx, y: -35, z: dz} along +y
+  drum_seat  = cut cylinder(d: 20, h: rec) at {x: dx, y: -hw, z: dz} along +y
+  // the kingpin's barbs open in here and can never be reached again
+  king = cut revolve([0, 0], [10.4, 0], [10.4, 6], [12, 6], [12, 13], [4, 21], [0, 21]) at {x: cx, y: 0, z: deck}
+  foot = chamfer edges(floor.bottom, king) 0.6
+}
+part boom material PETG {
+  hub   = cylinder(r: 11.5, h: 19) at {x: px, y: -9.5, z: pz} along +y
+  beam  = add polygon([7.7942, -4.5000], [21.7942, 19.7487], [65.0622, 98.6910], [72.5622, 111.6814, r: 6], [60.4378, 118.6814, r: 6], [52.9378, 105.6910], [6.2058, 28.7487], [-7.7942, 4.5000], h: 19) at {x: px, y: 9.5, z: pz} along -y
+  heel  = add polygon([-4.1962, 4.7321], [-14.6811, 12.7716, r: 1], [-10.5885, 17.6603, r: 4], [8.0718, 29.9808], h: 19) at {x: px, y: 9.5, z: pz} along -y
+  lug   = add polygon([8.4282, -1.4019], [17.8709, -4.7867], [18.4987, 0.0007], [17.2691, 6.3110], [15.0282, 10.0296], h: 19) at {x: px, y: 9.5, z: pz} along -y
+  arm   = add stroke([for k in 0..14: [px + 17*cos(350 - k*8), pz + 17*sin(350 - k*8)]], w: 3, h: 19) at {x: 0, y: 9.5, z: 0} along -y
+  nose  = add polygon([-6.4885, -17.0385], [-9.9536, -18.0401], [-10.6464, -17.6401], [-11.5115, -14.1385], [-11.0115, -13.2724], [-5.9885, -16.1724], h: 19) at {x: px, y: 9.5, z: pz} along -y
+  bore  = cut cylinder(d: 2*(R + play), h: 40) at {x: px, y: -20, z: pz} along +y
+}
+check assembles(boom, turret, budget: 10 s)
+check seated(boom, turret)

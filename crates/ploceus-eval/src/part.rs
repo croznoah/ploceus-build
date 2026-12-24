@@ -440,7 +440,7 @@ impl Ev {
                         let list = roles.iter().map(|r| format!("`{fname}.{r}`")).collect::<Vec<_>>().join(", ");
                         self.diags.push(
                             Diag::warning("W0551", format!("`{name}` goes on {} faces of `{fname}` that face that way ({list}): one copy on each", roles.len()), e.span)
-                                .fix(format!("if it belongs on one of them, name that face (`on {fname}.{}`)", roles[0])),
+                                .fix(format!("if it belongs on one of them, say which by its number in that list: `on {}[1]`", crate::expr::render(e))),
                         );
                     }
                 }
@@ -500,8 +500,9 @@ impl Ev {
         }
 
         // A later feature with no placement at all stands at the origin: rarely meant.
-        // A sweep carries its own 3D path, so it is already placed explicitly.
-        let path_placed = matches!(&sh.kind, ShapeKind::Freeform(spec) if matches!(spec.as_ref(), crate::freeform::Spec::Sweep { .. }));
+        // A sweep carries its own 3D path, so it is already placed explicitly; what a STEP file holds
+        // stands where the file puts it.
+        let path_placed = matches!(&sh.kind, ShapeKind::Freeform(spec) if matches!(spec.as_ref(), crate::freeform::Spec::Sweep { .. } | crate::freeform::Spec::Import(_)));
         if !matches!(mode, Mode::Base) && on.is_none() && at.is_none() && along.is_none() && between.is_none() && !fit && !path_placed {
             self.diags.push(
                 Diag::warning("W0513", format!("`{name}` is not placed: it stands at the part's origin (0, 0, 0)"), span)

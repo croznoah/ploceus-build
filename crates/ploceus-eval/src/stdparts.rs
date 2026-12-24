@@ -361,6 +361,8 @@ impl Ev {
         for (i, a) in args.iter().enumerate() {
             let key = match &a.name {
                 Some(k) if names.contains(&k.name.as_str()) => k.name.clone(),
+                // (`length: 140` and `height: 20`, as in words.)
+                Some(k) if matches!(k.name.as_str(), "length" | "height" | "width") && names.contains(&&k.name[..1]) => k.name[..1].to_string(),
                 Some(k) => {
                     let d = Diag::error("E0582", format!("`std.{name}` has no setting `{}`", k.name), k.span);
                     return Err(if names.is_empty() { d.fix(format!("`std.{name}` takes no settings")) } else { d.fix(format!("its settings are: {}", names.join(", "))) });

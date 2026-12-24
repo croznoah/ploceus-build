@@ -1,0 +1,64 @@
+corner_bumper: Soft TPU bumper for a workbench corner, two screws from below
+built in 10100 ms, 2 parts, 1 error, 0 warnings; 1 of 4 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0641 bumper.body.side(+x) (each with its fix under `problems` at the end)
+
+part bench (reference): 160 x 160 x 38 mm (x -160..0, y -160..0, z 0..38), 972,800 mm³, 6 faces
+  top  box x160 y160 z38 at …      +972,800 mm³  [x -160..0, y -160..0, z 0..38]
+
+part bumper (TPU): 78.4 x 78.4 x 41 mm (x -62..16.4, y -62..16.4, z -4..37), 40,345.3 mm³, 55 faces, keeps 61 ml of water standing after a rinse (41 mm deep), 9 holes or loops through
+  body    polygon 6 points h41 at …            +91,179.1 mm³  [x -62..16.4, y -62..16.4, z -4..37]
+  air     polygon 6 points h43 at …            −65,043.7 mm³  [x -60..14.4, y -60..14.4, z -4..37]
+  ribx1   stroke 2 points w1.6 h41 at …             +891 mm³  [x 2.4..14.4, y -11.59..-3.41, z -4..37]
+  riby1   stroke 2 points w1.6 h41 at …             +891 mm³  [x -11.59..-3.41, y 2.4..14.4, z -4..37]
+  ribx2   stroke 2 points w1.6 h41 at …             +891 mm³  [x 2.4..14.4, y -28.59..-20.41, z -4..37]
+  riby2   stroke 2 points w1.6 h41 at …             +891 mm³  [x -28.59..-20.41, y 2.4..14.4, z -4..37]
+  ribx3   stroke 2 points w1.6 h41 at …             +891 mm³  [x 2.4..14.4, y -45.59..-37.41, z -4..37]
+  riby3   stroke 2 points w1.6 h41 at …             +891 mm³  [x -45.59..-37.41, y 2.4..14.4, z -4..37]
+  tab     polygon 6 points h4 at …              +9,192.8 mm³  [x -60..0, y -60..0, z -4..0]
+  nick    cylinder d3 h43 at …                    −196.2 mm³  [x -1.5..1.5, y -1.5..1.5, z 0..37]
+  screws  hole d4.6 on tab.bottom through x2        −133 mm³  [x -46.3..-15.7, y -46.3..-15.7, z -4..0]
+
+checks
+  pass  single_solid(bumper)  [C0101]
+  FAIL  min_wall(bumper) >= 1.5  (min_wall(bumper) is 0.901 mm, between `air.side(6)` and `nick.side` near (0, 1.9, 24.7))  [C0201]
+  skip  flex(bumper, case: corner) <= 6 mm  (nothing loads `bumper`: add what pushes on it, `load 20 N at bumper.<feature>.top toward -z`)  [C0435]
+  skip  flex(bumper, case: edge) <= 6 mm  (How it bends of `bumper` could not be worked out: did not finish within its budget (5.0 s, stopped with 0% of the load on); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0435]
+note[N0201] hardware: 2x M4 washer at `bumper.screws`
+note[N0201] hardware: 2x 4.2x25 tapping screw at `bumper.screws`
+note[N0202] bill of materials: make bumper (48.8 g TPU, 40.3 cm³); buy 2x M4 washer (under the screw heads), 2x 4.2x25 tapping screw (pan head, up into the bench); not made here (reference) bench
+note[N0110] gaps between parts: `bench` touches `bumper` over x -62..0, y -62..0, z 0..37
+note[N0604] print: `bumper` lies on its -z side as modelled: 78.4 x 78.4 x 41 mm, 3032.8 mm² on the bed; needs no support; the load paths from `bumper.screws`, `bumper.body.side(-x)`, `bumper.body.side(-y)` to `bumper.body.side(+x)` run along the layers (the strong way)
+note[N0602] material: `bumper` TPU 48.8 g solid, about 48.8 g printed, 16.77 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `bumper` case edge: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (14.2, -24.7, 22.8) (22.6 x 76.2 mm, 537 mm²) carries all the load past it to the supports: 0.3 MPa at (9.4, -62, 37) by beam bending, so its peak stress is at least that (safety factor at most 21.9); FEA runs when a check reads it (`check stress(bumper) <= … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 0 fail), not answered: `flex(bumper, case: corner) <= 6 mm`, `flex(bumper, case: edge) <= 6 mm`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case corner: 0 loads, 3 supports
+    fixed bumper.screws on `bumper` (115.6 mm², 1 face, facing several ways)
+    rests on bumper.body.side(-x) on `bumper` (2,631.9 mm², 2 faces, facing -x)
+    rests on bumper.body.side(-y) on `bumper` (2,631.9 mm², 2 faces, facing -y)
+  case edge: 1 load, 3 supports; the loads add up to 100 N toward -x
+    force 100 N over bumper.body.side(+x) (1,230 mm², 1 face) toward -x on `bumper`
+    fixed bumper.screws on `bumper` (115.6 mm², 1 face, facing several ways)
+    rests on bumper.body.side(-x) on `bumper` (2,631.9 mm², 2 faces, facing -x)
+    rests on bumper.body.side(-y) on `bumper` (2,631.9 mm², 2 faces, facing -y)
+
+problems
+error[E0641] nothing of `bumper.body.side(+x)` lies within that stretch of `bumper`
+  --> design.weave:43:61
+   |  loadcase corner { load 100 N on bumper.body.side(+x) within x 8..20, y 2..20 toward {x: -1, y: -1, z: 0} }
+   |                                                              ^^^^^^^^^^^^^^^^
+   = fix: it runs from (16.4, -55, -4) to (16.4, 0, 37)
+end: 1 error, 0 warnings; 1 of 4 checks FAILED; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0641] bumper.body.side(+x); fix: it runs from (16.4, -55, -4) to (16.4, 0, 37); all of them, with fixes, under `problems` above
+wrote look.png (4 views, drawn on the CPU in 72 ms)
+corner_bumper: Soft TPU bumper for a workbench corner, two screws from below
+built in 10074 ms, 2 parts, 1 error, 0 warnings; 1 of 4 checks FAILED, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+  FAIL  min_wall(bumper) >= 1.5  (min_wall(bumper) is 0.901 mm, between `air.side(6)` and `nick.side` near (0, 1.9, 24.7))  [C0201]
+error[E0641] nothing of `bumper.body.side(+x)` lies within that stretch of `bumper`
+  --> design.weave:43:61
+   |  loadcase corner { load 100 N on bumper.body.side(+x) within x 8..20, y 2..20 toward {x: -1, y: -1, z: 0} }
+   |                                                              ^^^^^^^^^^^^^^^^
+   = fix: it runs from (16.4, -55, -4) to (16.4, 0, 37)
+wrote v.png (4 views, drawn on the CPU in 135 ms)

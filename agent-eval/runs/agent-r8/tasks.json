@@ -1,0 +1,103 @@
+[
+ {
+  "id": "h01-wall-spacer",
+  "kind": "basic",
+  "steps": [
+   "spacer to hold a shelf bracket 8mm off the wall so it clears the skirting board, 25mm across, M6 screw goes through the middle"
+  ]
+ },
+ {
+  "id": "h02-price-tag",
+  "kind": "basic",
+  "steps": [
+   "Price tag holder that clips on the front edge of an 18 mm shelf, for a 60 x 40 mm paper card.",
+   "The card should tilt back a bit, about 20 degrees, so people can read it standing. And make the clip less wide than the card, 30 mm or so."
+  ]
+ },
+ {
+  "id": "h03-battery-door",
+  "kind": "basic",
+  "steps": [
+   "I lost the battery cover of my remote. The opening is 62 x 40 mm with slightly rounded corners, cover should be 1.6 thick and flush. There are two slots at one short end for tabs (6 wide, 1.5 high, 12 mm apart edge to edge, centred) and a 10 mm wide catch at the other end in the middle, sitting 1 mm below the inside of the cover."
+  ]
+ },
+ {
+  "id": "h04-corner-bumper",
+  "kind": "medium",
+  "steps": [
+   "Soft TPU bumper for the corner of my workbench, the top is 38 mm thick. When I bump into it with my hip it should squash a few mm and not feel hard. Should stay on with two screws from below."
+  ]
+ },
+ {
+  "id": "h05-spindle-mount",
+  "kind": "medium",
+  "steps": [
+   "I need a mount for a small spindle motor on 2020 aluminium extrusion. Motor is 28 mm diameter, 52 long, 180 g, runs at 9000 rpm. My current one buzzes like crazy at full speed so this one has to be stiff enough. Clamp around the motor, two M5 screws to the extrusion."
+  ]
+ },
+ {
+  "id": "h06-dashcam",
+  "kind": "medium",
+  "steps": [
+   "Dashcam holder for a car that sits in the Arizona sun all day. Camera is 140 g, 70 x 45 x 28 mm, screws on with a 1/4-20 screw in its base. It sticks to the windscreen (30 degrees from horizontal) with a 40 x 40 mm VHB pad."
+  ]
+ },
+ {
+  "id": "h07-split-shelf",
+  "kind": "medium",
+  "steps": [
+   "Shelf bracket, 260 mm deep, for 8 kg of books on one bracket. My printer only does 180 x 180 x 180 so it has to be in two pieces that bolt together with M5 bolts and nuts. Two wall screws."
+  ]
+ },
+ {
+  "id": "h08-sensor-case",
+  "kind": "medium",
+  "steps": [
+   "I attached sensor_head.step, it's a board with a lens and a battery underneath. Make a case for it with a screw-on lid: the lens has to look out and I need to reach the USB port. It should print without supports."
+  ],
+  "start_dir": "~/ploceus-agent-tests/starts/h08"
+ },
+ {
+  "id": "h09-enclosure-fan",
+  "kind": "medium",
+  "steps": [
+   "This is my PCB enclosure. The board gets hot, please add a 40 mm fan to the lid blowing in, and make sure the air can get out again. The board also grows to 85 x 56 (Raspberry Pi size). Keep my file structure."
+  ],
+  "start_dir": "../examples/pcb_enclosure"
+ },
+ {
+  "id": "h10-drone-arm",
+  "kind": "medium",
+  "steps": [
+   "Arm for a small quadcopter, as light as you can make it. 130 mm from the body bolts to the motor centre. Motor has 4 M2 holes on a 12 mm circle and pulls up with 6 N at most, body end is 4 M3 holes 16 x 16 mm. PETG, crash loads don't matter."
+  ]
+ },
+ {
+  "id": "h11-penguin",
+  "kind": "sculpt",
+  "steps": [
+   "A penguin bookend, about 160 mm tall, hollow so I can fill it with sand, with a plug at the bottom. Cute, a bit chubby, and it should lean against the books."
+  ]
+ },
+ {
+  "id": "h12-toy-crane",
+  "kind": "hard",
+  "steps": [
+   "Toy crane truck for my son, he's 4. Real working parts: the wheels roll, the crane turns, the boom goes up and down and stays where you leave it, and there's a little crank that winds up a string with a hook. No screws, everything printed. No small parts that come off."
+  ]
+ },
+ {
+  "id": "h13-number-lock",
+  "kind": "hard",
+  "steps": [
+   "Little box with a combination lock with three number wheels 0-9, all printed. It opens only when all three are right. I'd like to be able to set my own code when I assemble it."
+  ]
+ },
+ {
+  "id": "h14-crank-fan",
+  "kind": "hard",
+  "steps": [
+   "Hand-cranked table fan for the beach: crank turns the fan about 12 times as fast, folds flat enough for a bag, 3D printed except for screws and maybe bearings."
+  ]
+ }
+]

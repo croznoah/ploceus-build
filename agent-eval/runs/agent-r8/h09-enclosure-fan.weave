@@ -1,0 +1,29 @@
+// The 85 x 56 mm PCB enclosure (examples/pcb_enclosure.weave) as an assembly of part files:
+// params.weave holds the shared sizes, parts/ one file per part. Each part file builds on
+// its own (`ploceus build parts/lid.weave` builds the lid with the box and board it fits).
+
+design pcb_enclosure "85 x 56 mm circuit board enclosure with a 40 mm fan"
+use "params.weave"
+
+include "parts/pcb.weave"
+include "parts/box.weave"
+include "parts/fan.weave"
+include "parts/lid.weave"
+
+assembly {
+  lid slide +z range [0, 40]  "Lid removal"
+  fan with lid
+}
+
+hardware M3x8  socket_head  x4 at pcb.mount    "PCB to standoffs"
+hardware M3x14 countersunk  x4 at lid.screws   "Lid to box, into the nuts"
+hardware M3 hex_nut         x4 at box.nuts     "In the boss traps"
+hardware M3x18 countersunk  x4 at lid.fan_screws  "Fan to lid"
+hardware M3 hex_nut         x4                 "Behind the fan"
+
+check fits_bed(box, lid, bed: size(220, 220, 250))
+check gap(pcb, lid) >= 1.5            // the tallest parts clear the lid
+check gap(pcb, fan) >= 5              // room for the air to spread, and for the fan's nuts
+// Overlaps between parts are checked on every build (W0520), so no `no_overlap` line.
+// Support volume and board-to-cavity clearance have no check yet: the gaps note gives the
+// board's distance to the walls and bosses.

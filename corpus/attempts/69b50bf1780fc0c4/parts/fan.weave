@@ -1,0 +1,9 @@
+design fan "40 x 10 mm axial fan (bought, not printed), hung under the lid, blowing down onto the board"
+use "../params.weave"
+include "lid.weave"          // the lid it is screwed to
+
+part fan reference {
+  frame = box(fan_size, fan_size, h: fan_t) on lid.plate.bottom at {x: 0, y: 0}
+  bore  = cut cylinder(d: 38, h: fan_t) on frame.top at {x: 0, y: 0} through   // blades left out
+  holes = cut hole(d: 4.3) on frame.top at corners(fan_pitch, fan_pitch) through
+}

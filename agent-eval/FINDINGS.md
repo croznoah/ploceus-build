@@ -945,3 +945,20 @@ What it turned up, now fixed (`agent_wishes.rs`, `dynamics/mesh.rs`):
 - Suggestions that do not work: a load line with `on` twice, a round face without its direction, a 1 mm screw, a gear chamfer too large for ten teeth, a move for one side of a ring of holes.
 
 Left: a check for ratchets; a clip pushed on a round bar; friction (does a clamp slip); an answer for the strength of a deck with many holes; variants that switch parts on and off; whether a thing floats; `studio` pictures leave out `reference` parts without a word; W0526 on a knuckle that a later web joins; engraved letters listed as basins.
+
+## Agent round r8 (agent-r8, Opus 5.6 medium, 2026-12-23): 14/14 pass
+
+New prompts from a wall spacer to a hand-cranked fan, for the first time with a STEP file to build round, several files, bolted joints and arms that bend far; judged by eye, every designer interviewed. Mean 362 s, median 317 s, slowest 741 s, $14.95 ($1.07 each), against 209 s in r7: the difference is simulations waited for, and builds lost to them.
+
+What it turned up, now fixed (`studies.rs`, `natural_guesses.rs`):
+
+- Wrong answer: `assembly_safety` pressed a sunk bolt's head on the part's outer face, not on the floor of its counterbore. A bolted shelf read 0.25 to 0.43 where it is 2.2 to 5.3, and its designer made the joint heavier for nothing.
+- No answer: most arms and covers that bend far, bolted parts and natural frequencies ran out of time. Of 38 saved versions of the parts that had none, all clips, covers, shelves and cranes now answer within their budget. A run cut short late gives an estimate, or its straight-line figure.
+- Lost builds: an agent's shell gives a command 90 s of processor time on all threads together, and a `fine: true` run could use it up, so the whole build was stopped. Such a run now ends in time to leave a whole digest.
+- Solved again and again: a study's answer lived only as long as its command, so each build and each picture waited for it anew. It is now kept on disk, by all it read and by the program that solved it (6.4 s, then 0.05 s).
+- Several files: functions, lists and loop names did not reach the files that use them, and loads on included parts were not solved.
+- Refused, though it was a fair guess: `pow`, `if … then … else`, `body.top.z`, `x.face[2]`, `along` in a load, `tube(d:)`, `length:`.
+- Said wrongly: "nothing holds the parts" after a `fixed` line with a misspelt face; an imported solid "not placed"; layers "crossed" by a load that presses them together; `fine: true` advised where the fine run has no answer either; leaving out the hollow of a hollow part.
+- New: W0645, a load on the faces that are held.
+
+Left: no strength for thin lattices and hollow figures (130,000 elements and more), nor for TPU pressed far; washers are not counted in a screw's length (W0581); nuts said in two notes; airflow openings listed twice; a check that a bar or bolt blocks a part (`blocked(lid, when: …)`); a spring clip pushed on a bar; a split snap pin; glue and tape as joints; a tilted group of features; areas of one part in another colour; string and cable.

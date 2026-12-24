@@ -10,7 +10,7 @@ pub const BUILTINS: &[&str] = &[
     // shapes
     "box", "block", "plate", "cylinder", "tube", "rounded_box", "rounded_plate", "slot", "pocket", "hole",
     // values and helpers
-    "size", "corners", "grid", "row", "circle", "min", "max", "abs", "round_down", "round_up", "sqrt", "sin", "cos", "tan", "pi",
+    "size", "corners", "grid", "row", "circle", "min", "max", "abs", "round_down", "round_up", "sqrt", "pow", "if", "sin", "cos", "tan", "pi",
     // edge sets: `fillet outside 1.5`; a size: `fillet rib.top full`
     "outside", "full",
     // directions
@@ -333,8 +333,14 @@ fn unknown<'a>(name: &str, span: Span, cands: impl Iterator<Item = &'a str>) -> 
     }
     let cands = cands.into_iter().filter(|c| crate::scope::owner(c).is_none());
     match suggest(name, cands) {
+        _ if matches!(name, "inf" | "infinity" | "infinite" | "endless") => d.fix("for a hinge that turns round and round, write `continuous` in place of its `range`: `axle hinge +y at {…} continuous`"),
         Some(s) => d.fix(format!("did you mean `{s}`?")),
-        None if matches!(name, "inf" | "infinity" | "infinite" | "endless") => d.fix("for a hinge that turns round and round, write `continuous` in place of its `range`: `axle hinge +y at {…} continuous`"),
+        None if matches!(name, "vertical" | "upright" | "horizontal" | "inside" | "inner" | "sharp") => d.fix(match name {
+            "vertical" | "upright" => "if you mean edges: `body.edges(along: z)` are the upright ones of `body`",
+            "horizontal" => "if you mean edges: `body.top.edges` are those round the top of `body`",
+            "sharp" => "if you mean edges: `outside` is all of the part's outer ones, `body.edges` all of one feature's",
+            _ => "if you mean edges: an inside corner is where two features meet, `edges(body, rib)`; the rim of a hole is `hole.edges`",
+        }),
         None => d.fix(format!("define it first with `param {name} = …` or `let {name} = …`")),
     }
 }

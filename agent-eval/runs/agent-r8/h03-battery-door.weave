@@ -1,0 +1,56 @@
+design remote_cover "Snap-in battery cover for a remote, outer face down as it prints"
+
+param open_l = 62 in 40..90        // opening, measured
+param open_w = 40 in 25..60
+param corner = 2 in 0.5..6         // opening corner radius
+param t = 1.6 in 1.2..3            // cover thickness
+param gap_side = 0.25 in 0.1..0.5  // clearance all round
+param slot_w = 6 in 3..12
+param slot_h = 1.5 in 1..3
+param slot_gap = 12 in 4..24       // between the slots, edge to edge
+param slot_z = 0 in 0..2           // from cover inside to near edge of slot
+param tab_l = 2 in 1..4            // reach of tabs into the slots
+param catch_w = 10 in 6..16
+param catch_z = 1 in 0.5..4        // catch below the inside of the cover
+param bite = 0.9 in 0.5..1.5       // hook reach behind the catch
+param spring_h = 7.4 in 5..12      // spring height above the cover inside
+param spring_t = 1.0 in 0.8..1.6
+
+let xe = open_l/2
+let tab_y = (slot_gap + slot_w)/2
+let tab_t = slot_h - 0.3
+let tab_z = t + slot_z + 0.15
+let hook_w = catch_w - 0.6
+let hook_z = t + catch_z + 0.1
+let top_z = t + spring_h
+let leg_x = xe - 2.2               // middle of the hook leg
+let root_x = leg_x - 3.6           // middle of the root leg
+let notch_x = root_x + spring_t/2
+let out_x = leg_x + spring_t/2
+
+part remote reference {
+  shell = box(open_l + 20, open_w + 20, h: 12)
+  opening = cut rounded_box(open_l, open_w, h: 14, r: corner) at {x: 0, y: 0, z: -1}
+  slots = cut box(4, slot_w, h: slot_h) at [{x: -xe - 1.9, y: -tab_y, z: t + slot_z}, {x: -xe - 1.9, y: tab_y, z: t + slot_z}]
+  catch = cut box(4, catch_w, h: 8) at {x: xe + 1.9, y: 0, z: t + catch_z}
+}
+
+part cover material PETG {
+  plate = rounded_box(open_l - 2*gap_side, open_w - 2*gap_side, h: t, r: corner)
+  notch = cut box(x: 10, y: hook_w + 1.2, z: 10) at {x: notch_x + 5, y: 0, z: -1}
+  // tongue 0.15 clear of the slot on both faces, tip tapered so the cover can tilt in
+  tabs = add polygon([-xe + 6, t - 0.4], [-xe + 0.3, t - 0.4], [-xe + 0.3, tab_z], [-xe - tab_l, tab_z], [-xe - tab_l, tab_z + tab_t - 0.4], [-xe - tab_l + 1.5, tab_z + tab_t], [-xe + 5, tab_z + tab_t], [-xe + 6, tab_z + tab_t - 1], h: slot_w - 0.5) at [{x: 0, y: -tab_y + slot_w/2 - 0.25, z: 0}, {x: 0, y: tab_y + slot_w/2 - 0.25, z: 0}] along -y
+  spring = add stroke([root_x, t - 0.8], [root_x, top_z - spring_t/2], [leg_x, top_z - spring_t/2], [leg_x, 0], w: spring_t, r: 1.7, h: hook_w) at {x: 0, y: hook_w/2, z: 0} along -y
+  foot = add polygon([root_x, t - 0.4], [root_x, t + 1.6], [root_x - spring_t/2, t + 1.6], [root_x - spring_t/2 - 1.6, t], [root_x - spring_t/2 - 1.6, t - 0.4], h: hook_w) at {x: 0, y: hook_w/2, z: 0} along -y
+  nose = add polygon([leg_x, 0.8], [out_x, 0.8], [xe - 0.4, 0.8 + xe - 0.4 - out_x], [xe - 0.4, hook_z], [xe + bite, hook_z], [xe + bite, hook_z + 0.5], [out_x, hook_z + 2.8], [leg_x, hook_z + 2.8], h: hook_w) at {x: 0, y: hook_w/2, z: 0} along -y
+}
+
+fixed cover.plate.bottom
+load 1.0 mm on cover.nose toward -x
+check flex_strain(cover, fine: true) <= 0.02
+check single_solid(cover)
+check min_wall(cover) >= 0.8
+check height(cover.plate) == t
+check fits_bed(cover, bed: size(220, 220, 250))
+check gap(cover, remote) >= 0.08
+accept W0577 cover "snap fit: tabs tilt in first, then the spring hook bends 1 mm past the catch"

@@ -10,7 +10,8 @@ description: Heat, fans and vents (`heat 2 W in board`, `ambient 35 degC`, `fan 
 ```text
 SIMULATION: heat, air, water, expansion, shaking, bending, parts together, motion
 
-These run after the build, from lines and checks in the design's own file. Every answer
+These run after the build, from the loads, heat and air in the design's own file
+(in several files: the one with the `include` lines). Every answer
 says which tier gave it (closed form, reduced model, voxel solve, rigid-body run), what it
 assumed and what it skipped. Reduced models run on every build; solves are cached by
 geometry and inputs and kept within a ~2 s budget; runs with momentum happen only for the
@@ -83,7 +84,11 @@ Material to spare (an answer of up to about 6 s):
                                                part, after building it with them and solving it
                                                again. `along: +y` is the way the holes go,
                                                `hole: 8 mm` the smallest worth cutting.
-These take `case: name` and `fine: true` too, and only run for the checks that ask.
+These take `case: name` and `fine: true` too, and only run for the checks that ask. An answer is
+kept: the next build with the same shape, loads and material has it at once. Each costs seconds of
+processor time, `fine: true` up to 20 s on all threads: ask for it on one check at a time.
+A thin lattice, a hollow figure or soft rubber pressed far may have no answer: put the question to a
+plain stand-in part (same walls and lengths, no patterns), or go by the first, straight-line figure.
 
 Water:
   check drain_time(tray) <= 30 s               every basin empties through its drains

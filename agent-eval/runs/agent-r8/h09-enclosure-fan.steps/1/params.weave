@@ -1,0 +1,20 @@
+// The enclosure's shared sizes: only what two or more files read (`use "params.weave"`).
+// Each part's own sizes are params in its own file. Value, range, and where the number came from.
+
+param pcb_l      = 85    in 50..120   @user                            // pcb, box, lid
+param pcb_w      = 56    in 35..100   @user                            // pcb, box, lid
+param comp_h     = 20    in 12..40    @user   "PCB + components height" // pcb, box
+param floor_t    = 2.4   in 1.8..4                                     // pcb (its height), box
+param standoff_h = 6     in 3..10                                      // pcb (its height), box
+param wall       = 2.4   in 1.8..4                                     // box, lid
+param corner_r   = 4     in 2..6                                       // box, lid
+param clear_x    = 2.5   in 2.2..6                                     // box, lid (inner)
+param boss       = 9.2   in 8.6..11   @"ISO 4032 M3 nut + wall"        // box, lid (its lip's notches)
+param top_clear  = 6     in 5..12     "air between the tallest parts and the fan"  // box, lid (box_h)
+param fan_size   = 40    in 40..40    @"40x10 axial fan"               // lid, fan
+param fan_t      = 10    in 10..20    @"40x10 axial fan"               // box (headroom), lid, fan
+param fan_pitch  = 32    in 32..32    @"40x10 axial fan"               // lid (screws), fan
+
+let inner = size(pcb_l + 2*clear_x, pcb_w + 2*boss + 3)                // the box's cavity, the lid's lip
+let lift  = floor_t + standoff_h                                       // underside of the board
+let box_h = lift + comp_h + top_clear + fan_t                          // the box's rim, the lid's underside

@@ -1,0 +1,55 @@
+spindle_mount: Stiff clamp for a 28 mm spindle motor on 2020 extrusion
+built in 14 ms, 4 parts, 1 error, 0 warnings; 1 of 6 checks FAILED, 5 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0341 mount.body (each with its fix under `problems` at the end)
+
+part rail (reference): 140 x 20 x 20 mm (x -70..70, y 22..42, z 10..30), 25,178.9 mm³, 47 faces, 1 hole or loop through
+  body    box 20x20x140                                        +56,000 mm³  [x -70..70, y 22..42, z 10..30]
+  slot_a  polygon 10 points h140 at grid(nx, 1, grid, 1, centre: …)      −7,220.4 mm³  [x -70..70, y 26.5..37.5, z 23.9..30]
+  slot_b  polygon 10 points h140 at grid(1, ny, 1, grid, centre: …)      −7,220.4 mm³  [x -70..70, y 35.9..42, z 14.5..25.5]
+  slot_c  polygon 10 points h140 at grid(nx, 1, grid, 1, centre: …)      −7,220.4 mm³  [x -70..70, y 26.5..37.5, z 10..16.1]
+  slot_d  polygon 10 points h140 at grid(1, ny, 1, grid, centre: …)      −7,220.4 mm³  [x -70..70, y 22..28.1, z 14.5..25.5]
+  bores   hole d4.2 on body.top at grid(nx, ny, grid, grid) through    −1,939.6 mm³  [x -70..70, y 29.9..34.1, z 17.9..22.1]
+
+part nuts (reference): 74 x 5.75 x 7 mm (x -37..37, y 22..27.75, z 16.5..23.5), 731.1 mm³, 22 faces, 2 SEPARATE SOLIDS (not joined), 2 holes or loops through
+  body    box 12x3.5x7 x2                                       +588 mm³  [x -37..37, y 24.25..27.75, z 16.5..23.5]
+  neck    box 12x2.25x5.6 x2                                  +302.4 mm³  [x -37..37, y 22..24.25, z 17.2..22.8]
+  thread  hole d4.2 (M5 tap) on neck.side(-y) through x2      −159.3 mm³  [x -33.1..33.1, y 22..27.75, z 17.9..22.1]
+
+part motor (reference): 28 x 28 x 66 mm (x -14..14, y -14..14, z -20..46), 32,131.7 mm³, 5 faces
+  can    cylinder d28 h52 at …      +32,019.1 mm³  [x -14..14, y -14..14, z -6..46]
+  shaft  cylinder d3.2 h14 at …        +112.6 mm³  [x -1.6..1.6, y -1.6..1.6, z -20..-6]
+
+part mount (PETG): nothing built
+  body    polygon(…, …, …, …, …, …, …, …, …, …, …, …, h: clamp_h)                          FAILED (see problems)
+  bore    cylinder d28.2 h42                                skipped: uses `body`, which failed
+  split   box 2x51x42                                       skipped: uses `body`, which failed
+  screws  hole d5.5 (M5 clearance)                          skipped: uses `body`, which failed
+  pinch   hole d4.5 (M4 clearance)                          skipped: uses `body`, which failed
+  traps   hex af7.3 (M4 nut, 7 across flats)                skipped: uses `body`, which failed
+  lead    chamfer                                           skipped: uses `body`, which failed
+
+checks
+  FAIL  single_solid(mount)  (mount has 0 solids)  [C0101]
+  skip  min_wall(mount) >= 2.4  (`mount` did not build)  [C0201]
+  skip  natural_frequency(mount, fine: true) >= 300 Hz  (`mount` did not build)  [C0433]
+  skip  resonance_gap(mount, at: 9000 rpm, fine: true) >= 0.5  (`mount` did not build)  [C0434]
+  skip  safety_factor(mount, ignore: …) >= 3  (`mount` did not build)  [C0303]
+  skip  deflection(mount, ignore: …) <= 0.1 mm  (`mount` did not build)  [C0301]
+note[N0201] hardware: 2x M5 T-nut for 2020 slot (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make nothing; buy 2x M5x16 socket (into 2020 T-nuts), 2x M4x20 socket (clamp bolts), 2x M5 T-nut for 2020 slot; not made here (reference) rail, nuts, motor
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 0 fail), not answered: `natural_frequency(mount, fine: true) >= 300 Hz`, `resonance_gap(mount, at: 9000 rpm, fine: true) >= 0.5`; each says which tier answered it
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 0 loads, 0 supports
+  case cutting: 0 loads, 0 supports
+  case side: 0 loads, 0 supports
+
+problems
+error[E0341] mount.body: the corner radii at points 4 and 5 do not fit on the 12 mm segment between them
+  --> design.weave:35:11
+   |  body  = polygon([-half, back, r: 2], [-half, back - foot_t, r: 3], [-ro, back - foot_t, r: 3], [-ro, -ro, r: 14], [-ear_x, -ro, r: 3], [-ear_x, ear_end, r: 2],
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / 2)` keeps a radius in step with a side a param sets
+   = downstream: skipped `mount.bore`, `mount.split`, `mount.screws`, `mount.pinch`, `mount.traps`, `mount.lead`; 5 checks not run (`min_wall(mount) >= 2.4`, `natural_frequency(mount, fine: true) >= 300 Hz`, `resonance_gap(mount, at: 9000 rpm, fine: true) >= 0.5`, `safety_factor(mount, ignore: …) >= 3`, `deflection(mount, ignore: …) <= 0.1 mm`); everything else was built, so fixing this line is the whole fix for them
+end: 1 error, 0 warnings; 1 of 6 checks FAILED; 5 checks NOT RUN (`skip` under `checks` says why); first error[E0341] mount.body; fix: make the corner radii smaller or the side between them longer (two radii at the ends of a side need the side at least as long as both together); `min(r, side / …; all of them, with fixes, under `problems` above

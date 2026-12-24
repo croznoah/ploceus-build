@@ -74,7 +74,11 @@ Material to spare (an answer of up to about 6 s):
                                                part, after building it with them and solving it
                                                again. `along: +y` is the way the holes go,
                                                `hole: 8 mm` the smallest worth cutting.
-These take `case: name` and `fine: true` too, and only run for the checks that ask.
+These take `case: name` and `fine: true` too, and only run for the checks that ask. An answer is
+kept: the next build with the same shape, loads and material has it at once. Each costs seconds of
+processor time, `fine: true` up to 20 s on all threads: ask for it on one check at a time.
+A thin lattice, a hollow figure or soft rubber pressed far may have no answer: put the question to a
+plain stand-in part (same walls and lengths, no patterns), or go by the first, straight-line figure.
 
 Water:
   check drain_time(tray) <= 30 s               every basin empties through its drains

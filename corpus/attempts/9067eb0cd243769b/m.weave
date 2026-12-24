@@ -1,0 +1,4 @@
+design m "m"
+part a material TPU { b = box(10,10,h:10) }
+check material(TPU).E <= 1 MPa
+check material(TPU).yield <= 1 MPa

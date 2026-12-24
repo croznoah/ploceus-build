@@ -1,0 +1,23 @@
+design wall_spacer "8 mm stand-off between a shelf bracket and the wall, for an M6 screw"
+
+param standoff = 8 in 3..40      // bracket to wall
+param across = 25 in 16..60      // outside diameter
+
+// Modelled lying on its wall face, which is also how it prints.
+part spacer material PETG {
+  body = cylinder(d: across, h: standoff)
+  bore = cut hole(M6 clearance) on body.top through
+  ease = chamfer edges(body.top, body) 0.6
+  foot = chamfer edges(body.bottom, body) 0.6
+}
+
+// Screw tightened hard: 1000 N clamp squeezed between bracket and wall.
+fixed spacer.body.bottom
+load 1000 N on spacer.body.top along -z
+
+check single_solid(spacer)
+check height(spacer) == standoff
+check width(spacer) == across
+check min_wall(spacer) >= 5
+check safety_factor(spacer) >= 2
+check deflection(spacer) <= 0.1 mm

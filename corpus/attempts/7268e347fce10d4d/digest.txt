@@ -1,0 +1,36 @@
+17:| `cylinder(d: , h: )` or `cylinder(r: , h: )` | `cylinder(6, 4)` means d 6, h 4 | `top`, `bottom`, round `side` |
+18:| `cone(d1, d2, h)` | round, diameter `d1` at the face it is placed on and `d2` at the far end; `d2: 0` makes a pointed tip, with no `top` (`d1: 0` stands it on its point); for a cut, `d2: 0` is a pointed pit and `d1` must be above 0. For `cut`, `depth:` in
+19:| `tube(od: , id: , h: )` or `tube(od: , wall: , h: )` | | `top`, `bottom`, round `outside` and `bore` |
+20:| `slot(l, w, h)` | a stadium: length along x, width along y, round ends | `top`, `bottom`, `side(+y)`, `side(-y)`, round `end(+x)`, `end(-x)` |
+./ploceus-placement/SKILL.md:138:- Directions: +x, -x, +y, -y, +z, -z, any vector (`along [1, 0, 1]`, `along {x: 1, y: 1}`), or a flat face, out of it (`along body.side(+x)`). For a box, `h` runs alon
+3:description: Fillets and chamfers in Ploceus - selecting edges by the faces they bound (`body.top.edges`, `body.edges(along: z)`, `edges(plate.top, holes)`), sizes, what is built, and the faces they
+9:round = fillet body.edges(along: z) 3        // the vertical edges, radius 3
+11:csk   = chamfer edges(plate.top, holes) 0.5  // where the plate's top meets the holes
+33:| `edges(body.top, body)` | the outline of `body.top` only: where it meets `body`'s own faces, not the holes |
+35:| `body.edges` | every edge of every face `body` made, including where those faces meet other features (a block added on `body` adds edges along `body`'s face; the digest's breakdown `(8 along body
+36:| `body.edges(along: z)` | only straight edges parallel to z (also `x`, `y`); works on a face too: `body.side(+x).edges(along: y)` |
+37:| `edges(a, b)` | where a face of `a` meets a face of `b`; each of `a`, `b` is a feature (all its faces), a face, or a list of them: `edges(plate.top, holes)`, `edges(body.top, body.side(-y))`, `ed
+44:The digest says which features the chosen edges run along: `fillet 1 on 9 edges (8 along body, 1 along mount)` means the rim of the hole `mount` was rounded too. If that is not what you meant, sele
+46:Faces made by a fillet belong to the fillet feature, not to `body`. So after `vert = fillet body.edges(along: z) 5`, the outer edge of the top face is `edges(body.top, [body, vert])`: where the top
+57:vert  = fillet body.edges(along: z) 4
+62:- Different sizes in turn: `fillet body.top.edges(along: x) 4` then `fillet body.top.edges(along: y) 2` builds; a later round runs on into the earlier ones. A fillet bigger than the corner it runs 
+65:- Rounds crossing earlier rounds: a groove or slot cut across a rounded edge has a rim that runs over the round; `fillet edges(groove, [body, round]) 0.5` rounds it all the way round. A boss on a p
+73:ramp  = fillet body.top.edges(along: x) 1..4     // radius 1 at the -x end, 4 at the +x end
+74:bevel = chamfer body.top.edges(along: y) 0.5..2  // 0.5 at -y, 2 at +y
+99:corners = fillet body.edges(along: z) 5
+106:`blend a to b <size>` fills the crease where two features meet (a head on a neck, a handle growing out of a body): the fillet of `edges(a, b)`, G2 by default, its section changing along the inters
+126:Fillets roll round the outlines of lofts and sweeps, across the slanted lines where a flat side meets a rounded corner: `fillet outside` on `loft(rect(110, 80, r: 12), rect(100, 70, r: 34), h: 25)
+130:- A fillet along part of such an outline (`taper = fillet edges(body.top, [body.side(-y), body.side(+y)]) 1..4`: the straight middles of the long sides only) stops in a small flat cap where the ou
+142:- A gear's bottom edges: `chamfer edges(g.bottom, g) 0.4` builds (slowly on a helical gear), but give the gear `chamfer: 0.4` instead: exact, fast, and it prints without support. A spur gear's top
+149:Round last, as in any CAD tool. Build the blocks sharp (`box`, not `rounded_box`), join and cut them, then round the joined part's outside edges in one fillet: `round = fillet [body.edges, ledge.e
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0101 (each with its fix under `problems` at the end)
+
+problems
+error[E0101] `part wheel1[…]` is for a part made in a `for`
+  --> design.weave:45:18
+   |  part wheel[i][j] material PETG color "#2b2d42" print: wheel[i][j].tyre.bottom {
+   |               ^
+   = fix: inside `for i in 1..6 { … }` write `part wheel1[i]`; a part of its own is `part wheel11`, and is `wheel11` wherever it is named
+end: 1 error, 0 warnings; first error[E0101] `part wheel1[…]` is for a part made in a `for`; fix: inside `for i in 1..6 { … }` write `part wheel1[i]`; a part of its own is `part wheel11`, and is `wheel11` wherever it is named; all of them, with fixes, under `problems` above

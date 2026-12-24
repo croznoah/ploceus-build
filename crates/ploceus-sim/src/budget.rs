@@ -290,6 +290,11 @@ fn proc_cpu() -> Option<Duration> {
     None
 }
 
+/// The processor time this process has used, on all its threads.
+pub fn processor_used() -> Option<Duration> {
+    proc_cpu()
+}
+
 fn thread_waited() -> Option<Duration> {
     let s = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
     Some(Duration::from_nanos(s.split_whitespace().nth(1)?.parse().ok()?))

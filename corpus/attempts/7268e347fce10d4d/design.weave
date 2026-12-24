@@ -1,0 +1,58 @@
+design crane_truck "Toy crane truck for a 4 year old: rolls, turns, luffs, winds, no screws"
+// Every joint is a split pin that snaps in once; its barbs end up sunk in a recess.
+// Any part that could ever work loose is too big for the 31.7 mm small-parts cylinder.
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 250), material: PETG, infill: 25, walls: 4 }
+
+param play  = 0.3 in 0.2..0.5     // pin to bore, per side
+param barb  = 1.2 in 1.0..1.5     // how far a pin's barbs stick out
+param reach = 124 in 110..135     // boom pivot to string hole
+
+let cx = -32                      // turntable axis
+let deck = 46
+let hw = 30                       // half width of truck body and turret
+let ax = 56                       // axles at +-ax
+let wr = 22                       // wheel radius
+let wo = 45                       // wheels' outer faces
+let px = cx + 16                  // boom pivot
+let pz = 92
+let dx = cx - 26                  // winch axis
+let dz = 102
+let R = 6                         // axles, boom pin, crank shaft
+let flat = 8.4                    // pins are cut flat to print lying down
+let rec = 5                       // depth of the recess that hides head and barbs
+
+// Click notches: a full toothed disc, cut out of the turret
+let boom_teeth(w) = polygon([for i in 0..35, j in 0..2: [[19.7, 21.2, 19.7][j+1] * cos(i*10 + [-4.2, 0, 4.2][j+1]), [19.7, 21.2, 19.7][j+1] * sin(i*10 + [-4.2, 0, 4.2][j+1])]], h: w)
+let drum_teeth(w) = polygon([for i in 0..29, j in 0..2: [[17.4, 18.7, 17.4][j+1] * cos(i*12 + [-4.3, 0, 4.3][j+1]), [17.4, 18.7, 17.4][j+1] * sin(i*12 + [-4.3, 0, 4.3][j+1])]], h: w)
+// Pin along its axis: head from 0, shoulder at 3.5, barbs' holding face at 3.5 + l
+let snap_pin(l) = revolve([0, 0], [8.5, 0], [9.5, 1], [9.5, 3.5], [R, 3.5], [R, 3.5 + l], [R + barb, 3.5 + l], [R + barb, 4.5 + l], [R - 1.2, 8 + l], [0, 8 + l])
+
+part chassis material PETG color "#d62828" {
+  body = rounded_box(168, 2*hw, h: deck - 10, r: 8) at {x: -4, y: 0, z: 10}
+  cab  = add polygon([28, 0], [80, 0], [80, 14, r: 4], [68, 33, r: 6], [28, 33, r: 5], h: 2*hw) at {x: 0, y: hw, z: deck - 0.01} along -y
+  win  = cut polygon([35, 13, r: 2], [68, 13, r: 2], [61, 27, r: 2], [35, 27, r: 2], h: 1.6) at {x: 0, y: -hw + 1.6, z: deck} along -y
+  win2 = cut polygon([35, 13, r: 2], [68, 13, r: 2], [61, 27, r: 2], [35, 27, r: 2], h: 1.6) at {x: 0, y: hw, z: deck} along -y
+  lamps = add cone(d1: 12, d2: 9, h: 2) at [{x: 79.9, y: -19, z: 36}, {x: 79.9, y: 19, z: 36}] along +x
+  grille = cut box(x: 1.5, y: 20, z: 2) at [for i in 0..2: {x: 79.3, y: 0, z: 31 + i*4}]
+  axles = cut cylinder(d: 2*(R + play), h: 80) at [{x: -ax, y: -40, z: wr}, {x: ax, y: -40, z: wr}] along +y
+  king = cut revolve([0, 0], [17.5, 0], [17.5, 4.2], [10 + play, 11.7 - play], [10 + play, 40], [0, 40]) at {x: cx, y: 0, z: 10}
+  soft = chamfer edges(body.bottom, body) 0.6
+}
+
+for i, sx in [-1, 1] {
+  for j, sy in [-1, 1] {
+    part wheel[i][j] material PETG color "#2b2d42" print: wheel[i][j].tyre.bottom {
+      tyre = cylinder(d: 2*wr, h: 14) at {x: sx*ax, y: sy*(wo - 14), z: wr} along {x: 0, y: sy, z: 0}
+      rim  = cut tube(od: 36, id: 26, h: 2) at {x: sx*ax, y: sy*(wo - 2), z: wr} along {x: 0, y: sy, z: 0}
+      bore = cut cylinder(d: 2*(R + play), h: 14) at {x: sx*ax, y: sy*(wo - 14), z: wr} along {x: 0, y: sy, z: 0}
+      seat = cut cylinder(d: 20, h: rec) at {x: sx*ax, y: sy*(wo - rec), z: wr} along {x: 0, y: sy, z: 0}
+      soft = chamfer tyre.top.edges, tyre.bottom.edges 1.5
+    }
+  }
+  part axle[i] material PETG color "#adb5bd" {
+    body  = snap_pin(2*(wo - rec) + 0.6) at {x: sx*ax, y: -wo + rec - 3.8, z: wr} along +y
+    flats = intersect box(24, 120, h: flat) at {x: sx*ax, y: 0, z: wr - flat/2}
+    split = cut slot(60, 3.2, h: 20) at {x: sx*ax, y: 47, z: wr - 10} along +z
+  }
+}

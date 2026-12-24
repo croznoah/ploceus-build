@@ -1,0 +1,83 @@
+sensor_case: Two-part case for the sensor head: lens looks out of the top, battery sits in the screw-on bottom lid
+built in 446 ms, 4 parts, 2 errors, 5 warnings; 1 of 11 checks FAILED, 3 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0577 lid.clip, E0520 lid.bottom_edge, W0513 head.lens, W0545 head.usb, W0551 usb, W0527 lid.screws and 1 more (each with its fix under `problems` at the end)
+
+part head (reference): 47.3 x 32 x 30.1 mm (x -23..24.3, y -16..16, z -8.5..21.6), 6,721 mm³, 39 faces, 4 holes or loops through
+  (3 more features built; --detail head lists them)
+
+part cell (reference): 34 x 24 x 5.5 mm (x -17..17, y -12..12, z -15..-9.5), 4,488 mm³, 6 faces
+  body  import "sensor_head.step" (solid 3 of 3, 6 faces: cell, colour #c9b458)      +4,488 mm³  [x -17..17, y -12..12, z -15..-9.5]
+
+part body (PETG): 53.6 x 46 x 37 mm (x -26.8..26.8, y -23..23, z -15..22), 26,026.5 mm³, 94 faces, 2 holes or loops through
+  (11 features built; --detail body lists them)
+
+part lid (PETG): 53.6 x 46 x 7 mm (x -26.8..26.8, y -23..23, z -18..-11), 7,610.6 mm³, 48 faces, 4 holes or loops through
+  clip         snap_hook(w: 8, overlap: 0.5, t: 1, l: 5.7, release: 50)  FAILED (see problems)
+  bottom_edge  chamfer                                           FAILED (see problems)
+  (4 more features built; --detail lid lists them)
+
+checks
+  skip  safety_factor(body) >= 2  (nothing holds `body` where it is loaded: add the faces it is held by, `fixed body.<feature>.<face>`)  [C0303]
+  pass  temperature(head) <= 70 degC  (temperature is 63.2 °C at (8.4, -5.6, 6.7) (mean 58 °C) with `heat 0.5 W in head`, in a 35 °C room [tier: steady conduction on 38820 cells of 1.05 mm (cached by geometry and heat); assumes `head`, `cell` conduct like a circuit board (0.3 W/m/K), air inside … [more: --detail all]
+  pass  keeps_shape(body)  (`body` (PETG, lightly loaded) at 52 °C with its own heat, in a 35 °C room: PASS, 18 °C below its heat-deflection temperature at 0.45 MPa (70 °C) [tier: reduced (heat-deflection table); own heat from the steady conduction on 38820 cells of 1.05 mm (cached by geometry and … [more: --detail all]
+  FAIL  plugs_in(head.usb)  (`body` is in the way 0.5 mm out from it; it needs y -3.3..9.3, z -1..7.5 clear; `plug_room = cut fit(head.usb)` in `body` makes that room)  [C0103]
+  skip  visible(head.lens.top)  (`head` has no faces from `lens` left to see)  [C0209]
+  pass  gap(body, head.lens) >= 0.3  (gap(body, head.lens) is 0.5 mm at the closest, near (0.8, -5.4, 20.9), between `body.window` and `head.lens`)  [C0202]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 1.95 mm, between `columns.side(+y)[1]` and `lid_pilots.bore[1]` near (-22, -17.4, -11.7))  [C0201]
+  skip  snap_strain(lid.clip) <= 0.03  (`lid.clip` is not a `snap_hook` (it is snap_hook(w: 8, overlap: 0.5, t: 1, l: 5.7, release: 50)))  [C0307]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `lid` slide along -z, 0..45 mm: moves freely, hits nothing; nothing stops it at 45 mm: it slides on past it, so it stays at an end only if … [more: --detail N0300]
+note[N0102] stands on the table (z -18) on: `lid.plate` within x -26.8..26.8, y -23..23; `lid.screws` (4 copies) within x -25.1..25.2, y -22.7..22.7
+note[N0201] hardware: 4x M3x8 pan at `body.board_pilots`: length not checked (`body.board_pilots` is the hole it threads into; put `at` on the clearance hole it goes in through, if one is modelled)
+note[N0201] hardware: 4x M3x12 countersunk at `lid.screws`: 12 mm long from the face (head sunk in); thread 9 mm into `body`
+note[N0202] bill of materials: make body (33.1 g PETG, 26 cm³), lid (9.7 g PETG, 7.6 cm³); buy 4x M3x8 pan (board to posts), 4x M3x12 countersunk (lid screws); not made here (reference) head, cell
+note[N0111] sharp outside edges running into the rounds on `body`: 8 (4 along x [x -25.3..-24.8, y -22, z 21] [x 24.8..25.3, y -22, z 21] [x -25.3..-24.8, y … [more: --detail N0111]
+note[N0110] gaps between parts: `head` touches `body` in 4 places: [x -23..-16, y -16..-9, z 1.6], [x -23..-16, y 9..16, z 1.6], [x 16..23, y -16..-9, z 1.6], … [more: --detail N0110]
+note[N0604] print: `body` lies on its +z side (`print: +z`): 53.6 x 46 x 37 mm, 1986.2 mm² on the bed; needs no support; bridges `usb_room.side(-z)` 9.6 mm (within the 15 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 53.6 x 46 x 7 mm, 2320.4 mm² on the bed; needs no support
+note[N0602] material: `body` PETG 33.1 g solid, about 33.1 g printed, 10.82 m of filament; `lid` PETG 9.7 g solid, about 9.7 g printed, 3.16 m of filament; in … [more: --detail N0602]
+note[N0705] simulations: 2 checks simulated after the build (2 pass, 0 fail); each says which tier answered it
+note[N0700] heat: 0.5 W, in a 35 °C room; hottest 63.2 °C in `head` at (8.4, -5.6, 6.7) (`head` up to 63.2 °C, `cell` up to 43.7 °C, `body` up to 51.9 °C, … [more: --detail N0700]
+note[N0700] heat: note: `head` have walls thinner than a 1.05 mm cell: kept as one cell (so enclosures stay sealed) conducting by the share they fill
+note[N0701] airflow: `body` encloses 54 ml of air with 0.5 W in it, its air 48.9 °C (13.9 K over the room), 0.03 m³/h through it: 0.37 W leaves through the … [more: --detail N0701]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 100 N toward -z
+    force 100 N over body.shell.top (1,984.9 mm², 1 face) toward -z on `body`
+    fixed lid.plate.bottom on `lid` (2,319.5 mm², 1 face, facing -z)
+
+problems
+error[E0577] lid.clip: an arm 1 thick bent 0.5 over 5.7 strains 2.3%, more than a printed part takes over and over (2%)
+  --> design.weave:48:14
+   |  clip = add snap_hook(w: 8, overlap: 0.5, t: 1, l: 5.7, release: 50) on plate.top at {x: -17.8, y: 0} toward +x mirror x
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: make `l` at least 6.2 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller
+error[E0520] lid.bottom_edge: a chamfer of 0.6 mm does not fit on the edge between plate.bottom and plate.corner(+x-y): plate.bottom is only 0.24 mm wide there
+  --> design.weave:50:3
+   |  bottom_edge = chamfer edges(plate.bottom, plate) 0.6
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: `bottom_edge = chamfer edges(plate.bottom, plate) 0.2` (tried: it builds): the largest of 0.45, 0.3, 0.2 that does. Or: the largest chamfer that fits there is just under 0.24 mm
+   = kernel: chamfer, blend-size (face-too-narrow): plate.bottom (plane), plate.corner(+x-y) (cylinder), edge 4 (circle); size 0.6; width 0.2439; largest 0.2439
+   = may only come from `lid.clip` failing: fix that first, then look at this again
+warning[W0513] head.lens: `lens` is not placed: it stands at the part's origin (0, 0, 0)
+  --> design.weave:19:3
+   = fix: place it on a face with `on …` (and `at …`), or give its point with `at {x: …, y: …, z: …}`
+warning[W0545] head.usb: a plug cannot go into `head.usb`: `body` is in the way 0.5 mm out from it (a plug and its cable need about 3 mm round the port and 30 mm straight out of it; it needs y -3.3..9.3, z -1..7.5 clear)
+  --> design.weave:20:3
+   = fix: cut room for the plug in `body`: `plug_room = cut fit(head.usb)` (tried: it builds) as its last line, and leave a way out for its cable; or raise or turn what holds it so the port faces open space
+warning[W0551] `usb` goes on 4 faces of `board` that face that way (`board.face(2)`, `board.face(12)`, `board.face(17)`, `board.face(23)`): one copy on each
+  --> design.weave:20:41
+   = fix: if it belongs on one of them, name that face (`on board.face(2)`)
+warning[W0527] lid.screws: only 0.23 mm of material is left around screw hole `screws` (to the part's edge or another hole), near (-22, -22.9, -18)
+  --> design.weave:49:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+   = may only come from `lid.clip` failing: fix that first, then look at this again
+warning[W0740] `body` is loaded in case `main` (100 N) and screwed to `lid`, with no `fixed` on it, so its strength under this load is not checked yet
+  --> design.weave:63:1
+   = fix: `check assembly_safety(body) >= 2` (not tried in time, so build it to check) solves it together with `lid`, its screws and the faces between them; or add `fixed body.<feature>.<face>` on the face screwed to `lid` (quicker, as if the screws held that face rigidly)
+   = may only come from `lid.clip` failing: fix that first, then look at this again
+summarised: the full digest is 12905 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 2 errors, 5 warnings; 1 of 11 checks FAILED; 3 checks NOT RUN (`skip` under `checks` says why); first error[E0577] lid.clip; fix: make `l` at least 6.2 (or leave it out: it is worked out), or make the arm thinner or the overlap smaller; all of them, with fixes, under `problems` above

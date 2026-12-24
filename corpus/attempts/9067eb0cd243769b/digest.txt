@@ -1,0 +1,24 @@
+built in 510 ms, 2 parts, 1 error, 0 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 bumper.soft (each with its fix under `problems` at the end)
+  soft    chamfer                                           not built yet (see problems)
+  pass  single_solid(bumper)  [C0101]
+  pass  min_wall(bumper) >= 1.5  (min_wall(bumper) is 1.6 mm, between `air.side(6)` and `nick.side` near (0, 1.8, 24.7))  [C0201]
+error[E0904] bumper.soft: too large for these edges, where 0.6 builds: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-47.44, 16.60, 37.00), where air.side(4) and ringy3.outside meet
+   |  soft = chamfer body.top.edges 0.8
+   = fix: `soft = chamfer body.top.edges 0.6` (tried: it builds): the largest of 0.6, 0.4, 0.25 that does. Or: that corner is where `air` and `ringy3` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+end: 1 error, 0 warnings; 2 checks pass; first error[E0904] bumper.soft; fix: `soft = chamfer body.top.edges 0.6` (tried: it builds): the largest of 0.6, 0.4, 0.25 that does. Or: that corner is where `air` and `ringy3` meet, not a point o…; all of them, with fixes, under `problems` above
+corner_bumper: Soft TPU bumper for a workbench corner, two screws from below
+built in 342 ms, 2 parts, 1 error, 0 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] bumper.soft: too large for these edges, where 0.6 builds: a chamfer along an outline that turns a sharp corner between curved side faces is not built yet: the corner is at (-47.44, 16.60, 37.00), where air.side(4) and ringy3.outside meet
+  --> design.weave:38:18
+   |  soft = chamfer body.top.edges 0.8
+   |                 ^^^^^^^^^^^^^^
+   = fix: `soft = chamfer body.top.edges 0.6` (tried: it builds): the largest of 0.6, 0.4, 0.25 that does. Or: that corner is where `air` and `ringy3` meet, not a point of either outline, so no radius on a point rounds it: chamfer only the edges that stop short of it (`edges(face, feature)` picks the edges between two named faces or features), or leave these edges sharp
+   = kernel: chamfer, blend-terminate (sharp-curved-corner): air.side(4) (plane), ringy3.outside (cylinder); at (-47.441, 16.6, 37)
+wrote v.png (4 views, drawn on the CPU in 139 ms)
+built in 3415 ms, 1 part, 0 errors, 0 warnings; 1 check pass
+  pass  flex(bumper, case: edge, fine: true) <= 3 mm  (flex is 1.06 mm at (17.8, -34.8, 4); stretched 4.08% at most, TPU takes 30% over and over [followed in 3 steps as it turns, as rubber; 10106 quadratic tets]; TPU taken as printed as modelled, its -z side down (say `print: auto` or another side … [more: --detail all]
+note[N0705] simulations: 1 check simulated after the build (1 pass, 0 fail); each says which tier answered it
+end: 0 errors, 0 warnings; 1 check pass

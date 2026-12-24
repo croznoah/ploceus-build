@@ -1,0 +1,42 @@
+design quad_arm "ultralight quadcopter arm: hollow, triangular lattice tube"
+
+printer { nozzle: 0.4 mm, layer: 0.2 mm, bed: size(220, 220, 220), material: PETG }
+mounted on ceiling                  // bolted up under the body, nothing stands on a table
+
+param reach = 130 in 100..160       // centre of the 16 x 16 pattern to motor centre
+param root_h = 17 in 8..24          // depth at the body
+param tip_h = 5 in 3..12            // depth at the motor
+param skin = 1.0 in 0.8..2.4        // lattice walls
+param strut = 1.8 in 1..4           // width of the lattice members
+param pad_t = 2 in 1.2..4           // both bolt pads
+let H = 24                          // height of the flat top face
+let half = 4.8                      // half width on top: clears the M3 heads, 16 mm apart
+let ridge = 1.2                     // half width of the keel
+let x0 = -11
+let x1 = reach - 8
+
+// lattice nodes: bays shrink in step with the depth
+let bays = 8
+let slope = (root_h - tip_h) / (x1 - x0)
+let xv = x1 + tip_h / slope         // where top and keel would meet
+let node(i) = xv - (xv - x0 - 1) * ((xv - x1 + 1) / (xv - x0 - 1)) ^ (i / bays)
+let keel(x) = H - slope * (xv - x)
+let ihalf(d) = d
+
+part arm material PETG print: flipped color "#e8742c" {
+  tube = loft(polygon([-ridge, H - root_h], [ridge, H - root_h], [half, H], [-half, H]), polygon([-ridge, H - tip_h], [ridge, H - tip_h], [half, H], [-half, H]), at: [x0, x1]) at {x: 0, y: 0, z: 0} along +x
+  bars = add slot(22.6, 6.6, h: pad_t) at [{x: -8, y: 0, z: H - pad_t}, {x: 8, y: 0, z: H - pad_t}] rotate 90
+  motor_pad = add cylinder(d: 17, h: pad_t) at {x: reach, y: 0, z: H - pad_t}
+  neck = add polygon([x1 - 8, -half], [reach, -8.5], [reach, 8.5], [x1 - 8, half], h: pad_t) at {x: 0, y: 0, z: H - pad_t}
+  hollow = cut loft(polygon([-0.2, H - root_h + 2], [0.2, H - root_h + 2], [half - skin, H - skin], [skin - half, H - skin]), polygon([-0.2, H - tip_h + 2], [0.2, H - tip_h + 2], [half - skin, H - skin], [skin - half, H - skin]), at: [x0 - 1, x1 - 2]) at {x: 0, y: 0, z: 0} along +x
+  screws = cut hole(d: 3.4) at [{x: -8, y: -8, z: H}, {x: -8, y: 8, z: H}, {x: 8, y: -8, z: H}, {x: 8, y: 8, z: H}] along -z through
+  motor_screws = cut hole(d: 2.4) at circle(4, d: 12, start: 45, center: {x: reach, y: 0, z: H}) along -z through
+  shaft = cut hole(d: 7) at {x: reach, y: 0, z: H} along -z through
+}
+fixed arm.screws
+load 6 N on arm.motor_pad.top toward +z
+check single_solid(arm)
+check safety_factor(arm) >= 2
+check deflection(arm) <= 2 mm
+check natural_frequency(arm) >= 60 Hz
+check mass(arm) <= 9 g

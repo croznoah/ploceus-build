@@ -167,7 +167,7 @@ impl Drop for TestTurn {
     }
 }
 
-fn cache_dir() -> Option<PathBuf> {
+pub(crate) fn cache_dir() -> Option<PathBuf> {
     if let Some(d) = DIR.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return d;
     }
@@ -521,11 +521,18 @@ fn spread_line(pm: &crate::PartModel, body: &Body, mesh: &ploceus_kernel::Mesh, 
 
 #[allow(clippy::too_many_arguments)]
 /// What to do about features too fine for the mesh: leave them out of the check, unless the
-/// loads or supports are on them or the part starts from them.
+/// loads or supports are on them or the part starts from them. (Nor the hollow of a part: without
+/// it the part is another one, far stronger.)
 fn plainer_with(pm: &crate::PartModel, case: &LoadCase, faces: &[String]) -> String {
     let used = |f: &str| case.supports.iter().map(|s| (&s.part, &s.faces)).chain(case.loads.iter().filter_map(|l| Some((&l.part, l.faces.as_ref()?)))).any(|(p, x)| *p == pm.name && x.names.iter().any(|n| n.split('.').next().is_some_and(|n| crate::value::split_copy(n).0 == f)));
     let mut out: Vec<&str> = faces.iter().filter_map(|f| f.split('.').nth(1)).filter(|f| pm.features.first().is_none_or(|x| x.name != **f) && !used(f)).collect();
     out.dedup();
+    let whole = pm.features.last().and_then(|f| f.volume).unwrap_or(0.0);
+    let much = |f: &str| pm.features.iter().position(|x| x.name == f).is_some_and(|k| k > 0 && pm.features[k].volume.zip(pm.features[k - 1].volume).is_some_and(|(a, b)| (a - b).abs() > 0.1 * whole));
+    let (large, out): (Vec<&str>, Vec<&str>) = out.into_iter().partition(|f| much(f));
+    if let (Some(f), true) = (large.first(), out.is_empty()) {
+        return format!("`{f}` is too much of the part to leave out, so its strength is not to be had this way: go by a plain stand-in, a part of its own with the same walls and no curves (a box or tube), loaded alike");
+    }
     if out.is_empty() {
         return "a larger radius there (wider facets), or a chamfer, meshes far coarser".into();
     }
@@ -848,7 +855,7 @@ fn run_with(pm: &crate::PartModel, body: &Body, case: &LoadCase, mat: &SimMat, p
             stopped.set((clock.used().busy() == Some(false)).then_some(eff.budget));
         }
         // What to do about a run out of time: a longer run, which is there for the asking.
-        let longer = if eff.fine { String::new() } else { format!("; {LONGER}") };
+        let longer = if eff.fine { super::short_of_processor() } else { format!("; {LONGER}") };
         let r = r.map_err(|e| {
             use ploceus_sim::fea::FeaError;
             use ploceus_sim::tetmesh::MeshError;

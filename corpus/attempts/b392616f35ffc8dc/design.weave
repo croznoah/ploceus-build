@@ -1,0 +1,50 @@
+design corner_bumper "Soft TPU bumper for a workbench corner, two screws from below"
+
+param bench_t = 38 in 20..80 @user "Thickness of the bench top"
+param leg     = 62 in 45..90 "How far it runs along each edge"
+param crush   = 14 in 10..18 "Air behind the skin: the room it can squash into"
+param skin    = 2.4 in 1.6..3 "Outer skin, the part you bump into"
+param ring    = 2.4 in 1.6..3.2 "Wall of the spring rings: thinner is softer, 2.0 much softer"
+param back    = 2.6 in 2.6..4 "Wall against the bench edge"
+param flange  = 4 in 3..6 "Tab under the bench"
+param below   = 1 in 0..3 "How far it stays under the bench surface"
+
+let D = back + crush + skin          // how far it stands out
+let H = flange + bench_t - below
+let base_z = -flange
+let rings = [10, 27, 44]             // ring middles along each edge
+let ro = (crush + 1.6) / 2           // rings sink 0.8 into both walls
+let diag = (D - skin - back * sqrt(2) + 1.6) / 2      // the corner ring, on the diagonal
+let dc = (back * sqrt(2) - 0.8 + diag) / sqrt(2)
+let sx = 16
+let sy = 42
+
+// the bench: its corner is at 0, 0, its underside at z = 0
+part bench reference fixed {
+  top = box(x: 160, y: 160, z: bench_t) at {x: -80, y: -80, z: 0}
+}
+
+part bumper material TPU color "#e8662a" {
+  body = polygon([0, 0], [0, -leg], [D, -leg, r: 7], [D, D, r: D - 0.01], [-leg, D, r: 7], [-leg, 0], h: H) at {x: 0, y: 0, z: base_z}
+  air  = cut polygon([back, back], [back, -leg + skin], [D - skin, -leg + skin, r: 5], [D - skin, D - skin, r: D - skin - 0.01], [-leg + skin, D - skin, r: 5], [-leg + skin, back], h: H + 2) at {x: 0, y: 0, z: base_z - 1}
+  for i, s in rings {
+    ringx[i] = add tube(d: 2 * ro, id: 2 * (ro - ring), h: H) at {x: back + crush / 2, y: -s, z: base_z}
+    ringy[i] = add tube(d: 2 * ro, id: 2 * (ro - ring), h: H) at {x: -s, y: back + crush / 2, z: base_z}
+  }
+  ringc = add tube(d: 2 * diag, id: 2 * (diag - ring), h: H) at {x: dc, y: dc, z: base_z}
+  tab  = add polygon([0.5, 0.5], [0.5, -leg + 2], [-10, -leg + 2, r: 6], [-34, -34, r: 14], [-leg + 2, -10, r: 6], [-leg + 2, 0.5], h: flange) at {x: 0, y: 0, z: base_z}
+  nick = cut cylinder(d: 2, h: bench_t + 5) at {x: 0, y: 0, z: 0}
+  screws = cut hole(d: 4.6) on tab.bottom at [[-sx, -sy], [-sy, -sx]] through
+}
+
+hardware M4 washer x2 at bumper.screws "under the screw heads"
+hardware 4.2x25 tapping screw x2 at bumper.screws "pan head, up into the bench"
+
+fixed bumper.screws
+rests bumper.body.side(-x)
+rests bumper.body.side(-y)
+loadcase corner { load 100 N on bumper.body.side(4) toward [-1, -1, 0] }
+loadcase edge { load 100 N on bumper.body.side(+x) within y -45..-15 toward -x }
+
+check single_solid(bumper)
+check min_wall(bumper) >= 1.5

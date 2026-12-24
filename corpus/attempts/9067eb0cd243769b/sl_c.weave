@@ -1,0 +1,40 @@
+design corner_bumper "Soft TPU bumper for a workbench corner, two screws from below"
+
+param bench_t = 38 in 20..80 @user "Thickness of the bench top"
+param leg     = 62 in 45..90 "How far it runs along each edge"
+param crush   = 14 in 10..18 "Air behind the skin: the room it can squash into"
+param skin    = 2.4 in 1.6..3 "Outer skin, the part you bump into"
+param ring    = 2.4 in 1.6..3.2 "Wall of the spring rings: thinner is softer, 2.0 much softer"
+param back    = 2.6 in 2.6..4 "Wall against the bench edge"
+param flange  = 4 in 3..6 "Tab under the bench"
+param below   = 1 in 0..3 "How far it stays under the bench surface"
+
+let D = back + crush + skin          // how far it stands out
+let H = 4
+let base_z = 0
+let rings = [10, 27, 44]             // ring middles along each edge
+let ro = (crush + 1.6) / 2           // rings sink 0.8 into both walls
+let diag = (D - skin - back * sqrt(2) + 1.6) / 2      // the corner ring, on the diagonal
+let dc = (back * sqrt(2) - 0.8 + diag) / sqrt(2)
+let sx = 16
+let sy = 42
+
+// the bench: its corner is at 0, 0, its underside at z = 0
+
+part bumper material TPU color "#e8662a" {
+  body = polygon([0, 0], [0, -leg], [D, -leg, r: 7], [D, D, r: D - 0.01], [-leg, D, r: 7], [-leg, 0], h: H) at {x: 0, y: 0, z: base_z}
+  air  = cut polygon([back, back], [back, -leg + skin], [D - skin, -leg + skin, r: 5], [D - skin, D - skin, r: D - skin - 0.01], [-leg + skin, D - skin, r: 5], [-leg + skin, back], h: H + 2) at {x: 0, y: 0, z: base_z - 1}
+  for i, s in rings {
+    ringx[i] = add tube(od: 2 * ro, id: 2 * (ro - ring), h: H) at {x: back + crush / 2, y: -s, z: base_z}
+    ringy[i] = add tube(od: 2 * ro, id: 2 * (ro - ring), h: H) at {x: -s, y: back + crush / 2, z: base_z}
+  }
+  ringc = add tube(od: 2 * diag, id: 2 * (diag - ring), h: H) at {x: dc, y: dc, z: base_z}
+}
+
+
+loadcase corner { load 9.76 N on bumper.body.side(4) toward [-1, -1, 0] }
+loadcase edge { load 9.76 N on bumper.body.side(+x) within y -45..-15 toward -x }
+
+
+fixed bumper.body.side(-x), bumper.body.side(-y)
+check flex(bumper, case: corner, fine: true) <= 3 mm

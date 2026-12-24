@@ -1,0 +1,133 @@
+error[E0311] head.usb: `board` has no `.face(…)`
+  --> t.weave:20:47
+   |  usb = cut port(6.6, 2.4, depth: 5) on board.face(23) at {y: 3, z: 3.25}
+   |                                              ^^^^
+   = fix: faces are named like body.top, body.side(+x); points like cavity.corners(inset: 2)
+warning[W0586] lid.clip: the snap hook `lid.clip` strains 1.84% at its root going on, more than PETG takes even once (1.13% with the arm across the layers): it cracks the first time it snaps in
+  --> t.weave:50:3
+   = fix: print the part lying on a side so the arm runs along the layers (`part lid print: -y …`), or make the arm longer (`l: 9`), thinner (`t: 0.5`), or the catch shallower (`overlap: 0.32`)
+summarised: the full digest is 10809 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 9 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0311] head.usb; fix: faces are named like body.top, body.side(+x); points like cavity.corners(inset: 2); all of them, with fixes, under `problems` above
+== on board at {x: 24.3, y: 3, z: 3.25} along +x
+problems: E0512 head.usb, W0586 lid.clip (each with its fix under `problems` at the end)
+
+part head (reference): 47.3 x 32 x 30.1 mm (x -23..24.3, y -16..16, z -8.5..21.6), 6,795.2 mm³, 30 faces, 4 holes or loops through
+  board  import "sensor_head.step" (solid 1 of 3, 26 faces: board, colour #2e7d4f)    +3,575.1 mm³  [x -23..24.3, y -16..16, z -8.5..4.9]
+  lens   import "sensor_head.step" (solid 2 of 3, 5 faces: lens, colour #202225) at …      +3,220.1 mm³  [x 1..17, y -14..2, z 1.6..21.6]
+  usb    port 6.6x2.4 plug 30                              FAILED (see problems)
+
+part cell (reference): 34 x 24 x 5.5 mm (x -17..17, y -12..12, z -15..-9.5), 4,488 mm³, 6 faces
+  body  import "sensor_head.step" (solid 3 of 3, 6 faces: cell, colour #c9b458)      +4,488 mm³  [x -17..17, y -12..12, z -15..-9.5]
+
+part body (PETG): 53.8 x 49.6 x 37 mm (x -26.9..26.9, y -24.8..24.8, z -15..22), 29,110.9 mm³, 78 faces, 2 holes or loops through
+  (11 features built; --detail body lists them)
+
+part lid (PETG): 53.8 x 49.6 x 10.053 mm (x -26.9..26.9, y -24.8..24.8, z -18..-7.947), 8,242.4 mm³, 82 faces, 4 holes or loops through
+--
+  skip  plugs_in(head.usb)  (`head.usb` is not a `port`: write the socket as one where it really is, `usb = cut port(9, 3.2) on <its face>` in `head`, so the build knows a plug goes in there)  [C0103]
+  pass  visible(head.lens.facing(+z))  (100% of it is seen of 199 mm², seen straight on; `>= 90` asks for more than half)  [C0209]
+  pass  gap(body, head.lens) >= 0.3  (gap(body, head.lens) is 0.5 mm at the closest, near (0.8, -5.4, 20.9), between `body.window` and `head.lens`)  [C0202]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 1.95 mm, between `columns.side(+y)[1]` and `lid_pilots.bore[1]` near (-21.6, -17.4, -11.7))  [C0201]
+  pass  snap_strain(lid.clip) <= 0.03  (snap_strain(lid.clip) is 0.0184 (1.84% at the root of a 1 × 6.7 mm arm bent 0.55 mm; PETG allows 0.75% over and over across the layers; 6.58 N to bend it, 6.99 N to push it on, 15.3 N to pull it off; PETG taken as printed as modelled, its -z side down (say … [more: --detail all]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `lid` slide along -z, 0..45 mm: moves freely, hits nothing; nothing stops it at 45 mm: it slides on past it, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not); past 0 mm it runs on 0.5 to 2 mm until `lid` meets `head`
+--
+note[N0604] print: `body` lies on its +z side (`print: +z`): 53.8 x 49.6 x 37 mm, 2181.5 mm² on the bed; needs no support; bridges `usb_room.side(-z)` 9.6 mm (within the 15 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 53.8 x 49.6 x 10.1 mm, 2405.7 mm² on the bed; needs no support
+note[N0602] material: `body` PETG 37 g solid, about 37 g printed, 12.1 m of filament; `lid` PETG 10.5 g solid, about 10.5 g printed, 3.43 m of filament; in all … [more: --detail N0602]
+note[N0705] simulations: 3 checks simulated after the build (2 pass, 0 fail), not answered: `assembly_safety(body) >= 2`; each says which tier answered it
+note[N0700] heat: 0.5 W, in a 35 °C room; hottest 65.6 °C in `head` at (9.3, -5.9, 7) (`head` up to 65.6 °C, `cell` up to 43.3 °C, `body` up to 50.7 °C, `lid` up to 47.3 °C) [tier: steady conduction on 45390 cells of 1.02 mm (cached by geometry and heat); assumes `head`, `cell` conduct like a circuit board (0.3 W/m/K), air inside `body` at 48.4 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)]
+note[N0701] airflow: `body` encloses 56 ml of air with 0.5 W in it, its air 48.4 °C (13.4 K over the room), 0.03 m³/h through it: 0.37 W leaves through the … [more: --detail N0701]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 100 N toward -z
+--
+problems
+error[E0512] head.usb: expected a face like `body.top`, got feature `board`
+  --> t.weave:20:41
+   |  usb = cut port(6.6, 2.4, depth: 5) on board at {x: 24.3, y: 3, z: 3.25} along +x
+   |                                        ^^^^^
+== at {x: 24.3, y: 3, z: 3.25} along +x
+problems: W0510 head.usb, W0545 head.usb, W0586 lid.clip (each with its fix under `problems` at the end)
+
+part head (reference): 47.3 x 32 x 30.1 mm (x -23..24.3, y -16..16, z -8.5..21.6), 6,795.2 mm³, 30 faces, 4 holes or loops through
+  board  import "sensor_head.step" (solid 1 of 3, 26 faces: board, colour #2e7d4f)    +3,575.1 mm³  [x -23..24.3, y -16..16, z -8.5..4.9]
+  lens   import "sensor_head.step" (solid 2 of 3, 5 faces: lens, colour #202225) at …      +3,220.1 mm³  [x 1..17, y -14..2, z 1.6..21.6]
+  usb    port 6.6x2.4 plug 30 at … along +x                        ±0 mm³  [x 24.3..24.3, y -0.3..6.3, z 2.05..4.45]
+
+part cell (reference): 34 x 24 x 5.5 mm (x -17..17, y -12..12, z -15..-9.5), 4,488 mm³, 6 faces
+  body  import "sensor_head.step" (solid 3 of 3, 6 faces: cell, colour #c9b458)      +4,488 mm³  [x -17..17, y -12..12, z -15..-9.5]
+
+part body (PETG): 53.8 x 49.6 x 37 mm (x -26.9..26.9, y -24.8..24.8, z -15..22), 29,110.9 mm³, 78 faces, 2 holes or loops through
+  (11 features built; --detail body lists them)
+
+part lid (PETG): 53.8 x 49.6 x 10.053 mm (x -26.9..26.9, y -24.8..24.8, z -18..-7.947), 8,242.4 mm³, 82 faces, 4 holes or loops through
+--
+  FAIL  plugs_in(head.usb)  (`body` is in the way 0.5 mm out from it; it needs y -3.3..9.3, z -1..7.5 clear; `plug_room = cut fit(head.usb)` in `body` makes that room)  [C0103]
+  pass  visible(head.lens.facing(+z))  (100% of it is seen of 199 mm², seen straight on; `>= 90` asks for more than half)  [C0209]
+  pass  gap(body, head.lens) >= 0.3  (gap(body, head.lens) is 0.5 mm at the closest, near (0.8, -5.4, 20.9), between `body.window` and `head.lens`)  [C0202]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 1.95 mm, between `columns.side(+y)[1]` and `lid_pilots.bore[1]` near (-21.6, -17.4, -11.7))  [C0201]
+  pass  snap_strain(lid.clip) <= 0.03  (snap_strain(lid.clip) is 0.0184 (1.84% at the root of a 1 × 6.7 mm arm bent 0.55 mm; PETG allows 0.75% over and over across the layers; 6.58 N to bend it, 6.99 N to push it on, 15.3 N to pull it off; PETG taken as printed as modelled, its -z side down (say … [more: --detail all]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `lid` slide along -z, 0..45 mm: moves freely, hits nothing; nothing stops it at 45 mm: it slides on past it, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not); past 0 mm it runs on 0.5 to 2 mm until `lid` meets `head`
+--
+note[N0604] print: `body` lies on its +z side (`print: +z`): 53.8 x 49.6 x 37 mm, 2181.5 mm² on the bed; needs no support; bridges `usb_room.side(-z)` 9.6 mm (within the 15 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 53.8 x 49.6 x 10.1 mm, 2405.7 mm² on the bed; needs no support
+note[N0602] material: `body` PETG 37 g solid, about 37 g printed, 12.1 m of filament; `lid` PETG 10.5 g solid, about 10.5 g printed, 3.43 m of filament; in all … [more: --detail N0602]
+note[N0705] simulations: 3 checks simulated after the build (2 pass, 0 fail), not answered: `assembly_safety(body) >= 2`; each says which tier answered it
+note[N0700] heat: 0.5 W, in a 35 °C room; hottest 65.6 °C in `head` at (9.3, -5.9, 7) (`head` up to 65.6 °C, `cell` up to 43.3 °C, `body` up to 50.7 °C, `lid` up to 47.3 °C) [tier: steady conduction on 45390 cells of 1.02 mm (cached by geometry and heat); assumes `head`, `cell` conduct like a circuit board (0.3 W/m/K), air inside `body` at 48.4 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)]
+note[N0701] airflow: `body` encloses 56 ml of air with 0.5 W in it, its air 48.4 °C (13.4 K over the room), 0.03 m³/h through it: 0.37 W leaves through the … [more: --detail N0701]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 100 N toward -z
+--
+problems
+warning[W0510] head.usb: `usb` does not change the part
+  --> t.weave:20:3
+   |  usb = cut port(6.6, 2.4, depth: 5) at {x: 24.3, y: 3, z: 3.25} along +x
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+== on board.facing(+x)[1] at {y: 3, z: 3.25}
+problems: E0304 head.usb, W0586 lid.clip (each with its fix under `problems` at the end)
+
+part head (reference): 47.3 x 32 x 30.1 mm (x -23..24.3, y -16..16, z -8.5..21.6), 6,795.2 mm³, 30 faces, 4 holes or loops through
+  board  import "sensor_head.step" (solid 1 of 3, 26 faces: board, colour #2e7d4f)    +3,575.1 mm³  [x -23..24.3, y -16..16, z -8.5..4.9]
+  lens   import "sensor_head.step" (solid 2 of 3, 5 faces: lens, colour #202225) at …      +3,220.1 mm³  [x 1..17, y -14..2, z 1.6..21.6]
+  usb    port 6.6x2.4 plug 30                              FAILED (see problems)
+
+part cell (reference): 34 x 24 x 5.5 mm (x -17..17, y -12..12, z -15..-9.5), 4,488 mm³, 6 faces
+  body  import "sensor_head.step" (solid 3 of 3, 6 faces: cell, colour #c9b458)      +4,488 mm³  [x -17..17, y -12..12, z -15..-9.5]
+
+part body (PETG): 53.8 x 49.6 x 37 mm (x -26.9..26.9, y -24.8..24.8, z -15..22), 29,110.9 mm³, 78 faces, 2 holes or loops through
+  (11 features built; --detail body lists them)
+
+part lid (PETG): 53.8 x 49.6 x 10.053 mm (x -26.9..26.9, y -24.8..24.8, z -18..-7.947), 8,242.4 mm³, 82 faces, 4 holes or loops through
+--
+  skip  plugs_in(head.usb)  (`head.usb` is not a `port`: write the socket as one where it really is, `usb = cut port(9, 3.2) on <its face>` in `head`, so the build knows a plug goes in there)  [C0103]
+  pass  visible(head.lens.facing(+z))  (100% of it is seen of 199 mm², seen straight on; `>= 90` asks for more than half)  [C0209]
+  pass  gap(body, head.lens) >= 0.3  (gap(body, head.lens) is 0.5 mm at the closest, near (0.8, -5.4, 20.9), between `body.window` and `head.lens`)  [C0202]
+  pass  single_solid(body)  [C0101]
+  pass  single_solid(lid)  [C0101]
+  pass  min_wall(body) >= 1.6  (min_wall(body) is 1.95 mm, between `columns.side(+y)[1]` and `lid_pilots.bore[1]` near (-21.6, -17.4, -11.7))  [C0201]
+  pass  snap_strain(lid.clip) <= 0.03  (snap_strain(lid.clip) is 0.0184 (1.84% at the root of a 1 × 6.7 mm arm bent 0.55 mm; PETG allows 0.75% over and over across the layers; 6.58 N to bend it, 6.99 N to push it on, 15.3 N to pull it off; PETG taken as printed as modelled, its -z side down (say … [more: --detail all]
+  pass  fits_bed(body, bed: size(220, 220, 250))  [C0102]
+note[N0300] motion: `lid` slide along -z, 0..45 mm: moves freely, hits nothing; nothing stops it at 45 mm: it slides on past it, so it stays at an end only if something holds it there (a face it comes to rest against, a detent bump it clicks over, a snug pin; free play does not); past 0 mm it runs on 0.5 to 2 mm until `lid` meets `head`
+--
+note[N0604] print: `body` lies on its +z side (`print: +z`): 53.8 x 49.6 x 37 mm, 2181.5 mm² on the bed; needs no support; bridges `usb_room.side(-z)` 9.6 mm (within the 15 mm it spans)
+note[N0604] print: `lid` lies on its -z side as modelled: 53.8 x 49.6 x 10.1 mm, 2405.7 mm² on the bed; needs no support
+note[N0602] material: `body` PETG 37 g solid, about 37 g printed, 12.1 m of filament; `lid` PETG 10.5 g solid, about 10.5 g printed, 3.43 m of filament; in all … [more: --detail N0602]
+note[N0705] simulations: 3 checks simulated after the build (2 pass, 0 fail), not answered: `assembly_safety(body) >= 2`; each says which tier answered it
+note[N0700] heat: 0.5 W, in a 35 °C room; hottest 65.6 °C in `head` at (9.3, -5.9, 7) (`head` up to 65.6 °C, `cell` up to 43.3 °C, `body` up to 50.7 °C, `lid` up to 47.3 °C) [tier: steady conduction on 45390 cells of 1.02 mm (cached by geometry and heat); assumes `head`, `cell` conduct like a circuit board (0.3 W/m/K), air inside `body` at 48.4 °C from the airflow network, faces inside losing 9 W/m²K to it (convection and radiation)]
+note[N0701] airflow: `body` encloses 56 ml of air with 0.5 W in it, its air 48.4 °C (13.4 K over the room), 0.03 m³/h through it: 0.37 W leaves through the … [more: --detail N0701]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 100 N toward -z
+--
+problems
+error[E0304] head.usb: only a feature made several times can be indexed, like `posts[2]`; got face `board.face(2),face(12),face(17),face(23)`
+  --> t.weave:20:41
+   |  usb = cut port(6.6, 2.4, depth: 5) on board.facing(+x)[1] at {y: 3, z: 3.25}
+   |                                        ^^^^^^^^^^^^^^^^^^^

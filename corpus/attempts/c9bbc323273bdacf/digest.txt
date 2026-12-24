@@ -1,0 +1,32 @@
+checks
+  pass  single_solid(mount)  [C0101]
+  skip  natural_frequency(mount, fine: true) >= 300 Hz  (nothing holds `mount`: add the faces it is held by, `fixed mount.<feature>.<face>`)  [C0433]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 0 supports; the loads add up to 1.765 N toward -z
+    force 1.765 N over mount.bore (3,463.6 mm², 1 face) toward -z on `mount`
+
+problems
+error[E0514] mount.screws: `body` has no face `side(-y)`
+  --> modal.weave:39:38
+   |  screws = cut hole(M5 clearance) on body.side(-y) at [{x: -screw_x, z: clamp_h/2}, {x: screw_x, z: clamp_h/2}] through
+   |                                     ^^^^^^^^^^^^^
+   = fix: did you mean `body.side(2)` (not tried in time, so build it to check)? (it faces -y)
+warning[W0541] `mount` comes loose from `rail`, `nuts`: under its own weight it slides down along `rail.body`
+  --> modal.weave:34:6
+   |  part mount material PETG color "#e07a2f" {
+   |       ^^^^^
+   = fix: nothing grips in the model: a press or crush fit gives no grip force, and friction counts only where its weight presses faces together, so on a vertical rod, post or bundle only shape holds it: a lip, hook or shoulder under it, or a face it sits on. hook it on: a peg needs a lip or a hook behind the board (a straight peg levers out), a shelf on pins needs holes as deep as the pins, a clip needs a lip past the edge it holds. If it is screwed on, model the screw holes (`cut hole(M3 clearance) …`) so the build knows; `check moves(part, load: …)` gives how far it goes
+   = may only come from `mount.screws` failing: fix that first, then look at this again
+warning[W0755] mount: the sharp bottom edges of `mount` on the bed (`body.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `bore` edge 0.09 mm from `motor` at (1.8, -13.9, 0), `split` edge 0.11 mm from `motor` at (-1, -14.1, 0); at the nearest the flare closes the gap, so the fit binds (`body.bottom` faces -z)
+  --> modal.weave:34:6
+   |  part mount material PETG color "#e07a2f" {
+   |       ^^^^^
+   = fix: chamfer the bottom edges: `foot = chamfer edges(body.bottom, [bore, split]) 0.4` (tried: it builds) as the part's last line
+   = may only come from `mount.screws` failing: fix that first, then look at this again
+warning[W0640] load case `main` has loads but nothing holding the parts still, so deflection and stress cannot be worked out
+  --> modal.weave:44:1
+   |  fixed mount.screws                     // only the screws hold it: the rail behind adds more
+   |  ^^^^^^^^^^^^^^^^^^
+   = fix: add the faces it is held by: `fixed mount.<feature>.<face>` (where it is screwed or clamped), or, for something that only stands there, `rests mount.<feature>.bottom` with loads that press it down
+end: 1 error, 3 warnings; 1 check pass; 1 check NOT RUN (`skip` under `checks` says why); first error[E0514] mount.screws; fix: did you mean `body.side(2)` (not tried in time, so build it to check)? (it faces -y); all of them, with fixes, under `problems` above

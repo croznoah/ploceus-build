@@ -1,0 +1,12 @@
+error[E0101] expected `)` to close the parenthesis, found `1`
+  --> design.weave:58:42
+   |  for i in 1..(bays - 1): win_a[i] = cut window([node(i - 1) + (if i == 1 then root_strut - strut else 0), top_z], ph(i), pk(i - 0.5), strut / 2, 20) at {x: 0, y: 10, z: 0} along -y
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: write `)` before this
+end: 1 error, 0 warnings; first error[E0101] ); fix: write `)` before this; all of them, with fixes, under `problems` above
+{'root_strut': 1.8} ['error, 0 warnings', 'error first']
+{} ['error, 0 warnings', 'error first']
+{'root_strut': 4.2} ['error, 0 warnings', 'error first']
+{'ridge': 1.8} ['error, 0 warnings', 'error first']
+{'ridge': 1.8, 'strut': 1.4} ['error, 0 warnings', 'error first']
+{'root_strut': 4.2, 'side_t': 1.4, 'strut': 1.4} ['error, 0 warnings', 'error first']

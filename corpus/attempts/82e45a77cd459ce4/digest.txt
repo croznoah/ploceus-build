@@ -1,0 +1,14 @@
+built in 1 ms, 0 parts, 1 error, 0 warnings
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0106 rotate (each with its fix under `problems` at the end)
+
+problems
+error[E0106] `rotate` is not a clause
+  --> design.weave:30:101
+   |  bars = add slot(22.6, 6.6, h: pad_t) at [{x: -8, y: 0, z: H - pad_t}, {x: 8, y: 0, z: H - pad_t}] rotate 90
+   |                                                                                                    ^^^^^^
+   = fix: turned about the way it faces it is `spin 90`; leaned over it is `tilt 20 toward +x`
+end: 1 error, 0 warnings; first error[E0106] rotate; fix: turned about the way it faces it is `spin 90`; leaned over it is `tilt 20 toward +x`; all of them, with fixes, under `problems` above
+nothing to render
+~/ploceus-agent-tests/rounds/agent-r8/kit/skills/ploceus-outlines/SKILL.md:18:- The same outline twice, or its pocket: `let key = polygon(…)` without a height, then `key(h: 5)`, and `cut key(grow: 0.3, depth: 5)` for the pocket it drops into with 0.3 mm all round (straight and
+~/ploceus-agent-tests/rounds/agent-r8/kit/skills/ploceus-params/SKILL.md:159:- An outline with a name is given its height where it is used: `let key = polygon(…)`, then `body = key(h: 5)` in one part and `nest = cut key(grow: 0.3, depth: 5) on lid.top` in the other: `grow:` mo

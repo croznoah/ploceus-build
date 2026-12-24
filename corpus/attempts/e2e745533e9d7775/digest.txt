@@ -1,0 +1,37 @@
+  pass  flex_strain(ba, case: click, fine: true) <= 0.015  (flex_strain is 0.005 (0.467% at (-16, 4.5, 73.8); PETG takes 2% over and over), pushed `ba.nose` 1.3 mm with 2.41 N [followed in 3 steps as it turns, with its stiffness as when straight; 15786 quadratic tets]; PETG printed on its -y side … [more: --detail all]
+  pass  flex_force(ba, case: click, fine: true) <= 25 N  (flex_force is 2.41 N, pushed `ba.nose` 1.3 mm with 2.41 N; stretched 0.467% at most, PETG takes 2% over and over [followed in 3 steps as it turns, with its stiffness as when straight; 15786 quadratic tets]; PETG printed on its -y side … [more: --detail all]
+note[N0604] print: `ba` lies on its -y side (`print: -y`): 36.8 x 21.1 x 5 mm, 168.4 mm² on the bed; needs no support; the load path from `ba.lug` to `ba.nose` runs along the layers (the strong way)
+note[N0602] material: `ba` PETG 1.1 g solid, about 1.1 g printed, 0.35 m of filament (printed with 4 walls, 4 top and bottom layers and 25% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0600] structural: `ba` case click: not a clean beam, plate or pressure vessel (`ba.lug` faces several ways: a beam needs a flat end), so no fast answer but a bound: the section through (-16.4, 7, 75) (2.4 x 5 mm, 12 mm²) carries all the load past it to the supports: 9.22 MPa at (-16.4, 6, 76.2) by beam bending, so its peak stress is at least that (safety factor at most 4.88); FEA runs when a check reads it … [more: --detail N0600]
+--
+error[E0520] ba.root: a fillet of 1 mm does not fit on the edge between lug.bottom and lug.side(1): lug.bottom is only 0.2 mm wide there
+  --> ba.weave:34:3
+   |  root  = fillet edges(arm, lug) 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+--
+end: 1 error, 0 warnings; 2 checks pass; first error[E0520] ba.root; fix: the largest fillet that fits there is just under 0.2 mm; all of them, with fixes, under `problems` above
+rc 1
+built in 5595 ms, 14 parts, 1 error, 0 warnings (6 accepted); 16 checks pass; 1 look to judge in the picture
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0520 boom.root (each with its fix under `problems` at the end)
+
+part chassis (PETG): 169.9 x 60 x 68.99 mm (x -88..81.9, y -30..30, z 10..78.99), 408,484 mm³, 96 faces, 3 holes or loops through
+--
+error[E0520] boom.root: a fillet of 1 mm does not fit on the edge between hub.top and lug.side(1): hub.top is only 0.2 mm wide there
+  --> design.weave:98:3
+   |  root  = fillet edges(arm, lug) 1
+   |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = fix: the largest fillet that fits there is just under 0.2 mm
+--
+end: 1 error, 0 warnings; 16 checks pass; first error[E0520] boom.root; fix: the largest fillet that fits there is just under 0.2 mm; all of them, with fixes, under `problems` above
+note[N0604] print: `chassis` lies on its -z side as modelled: 169.9 x 60 x 69 mm, 8800.9 mm² on the bed; needs no support; bridges `doors.side(3)[1]` 10 mm, … [more: --detail N0604]
+note[N0604] print: `turret` lies on its -z side as modelled: 90 x 60 x 73 mm, 5000.1 mm² on the bed; needs support under 3 faces (235.2 mm²): … [more: --detail N0604]
+note[N0602] material: `chassis` PETG 518.8 g solid, about 192.1 g printed, 62.9 m of filament; `wheel1` PETG 22.1 g solid, about 12.2 g printed, 4 m of … [more: --detail N0602]
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `chassis`, `wheel1`, `wheel2`, `wheel3`, `wheel4`, … [more: --detail N0603]
+note[N0602] material: `chassis` PETG 518.8 g solid, about 192.1 g printed, 62.9 m of filament; `wheel1` PETG 22.1 g solid, about 12.2 g printed, 4 m of filament; `wheel2` PETG 22.1 g solid, about 12.2 g printed, 4 m of filament; `wheel3` PETG 22.1 g solid, about 12.2 g printed, 4 m of filament; `wheel4` PETG 22.1 g solid, about 12.2 g printed, 4 m of filament; `axle1` PETG 9.7 g solid, about 7.6 g printed, 2.5 m of filament; `axle2` PETG 9.7 g solid, about 7.6 g printed, 2.5 m of filament; `turret` PETG 257.4 g solid, about 125.1 g printed, 40.96 m of filament; and 6 more; in all PETG 463.2 g, 151.65 m (printed with 4 walls, 4 top and bottom layers and 25% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+note[N0603] plates: the parts take 2 plates of the 220 x 220 x 250 mm bed, each in its print pose (plate 1: `chassis`, `wheel1`, `wheel2`, `wheel3`, `wheel4`, … [more: --detail N0603]
+note[N0600] structural: `boom_pin` case squeeze: not a clean beam, plate or pressure vessel (`boom_pin.body` faces several ways: a beam needs a flat end), so … [more: --detail N0600]
+note[N0600] structural: `axle1` case stand, FEA: 14,651 quadratic tets, from the cache: deflection 0.103 mm at (-51.2, 44.8, 22) toward (0.002, 0, 1); stress … [more: --detail N0600]
+note[N0600] structural: `crank` case wind, FEA: 10,143 quadratic tets, from the cache: deflection 1.78 mm at (-92.5, 68.7, 102.5); stress 14 MPa at (-64, 29.6, … [more: --detail N0600]
+note[N0600] structural: `hook` case hang, FEA: 39,934 quadratic tets, from the cache: deflection 0.445 mm at (90, 4.5, 32.7) toward (-0.132, -0.001, -0.991); … [more: --detail N0600]
+note[N0705] simulations: 3 checks simulated after the build (3 pass, 0 fail); each says which tier answered it

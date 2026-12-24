@@ -1,0 +1,158 @@
+Warming up and cooling down (the same heat lines, followed over time from the room's temperature):
+  check temperature(board, after: 10 min) <= 60 degC   its hottest point by then
+  check heating_time(board, to: 60 degC) >= 10 min     until it is that hot (never: passes)
+  check cooling_time(board, to: 40 degC) <= 30 min     until all of it is that cool, heat off, fans on
+
+Heat and strength (parts are fitted at 23 degC, grow as they warm and lose stiffness and strength
+by their heat-deflection temperatures; held faces do not grow):
+  check heat_safety(mount) >= 2                what it still takes where it is warm over the stress
+                                               there, under its loads, warmed by the heat lines
+  check heat_stress(mount, at: 60 degC) <= 10 MPa      all of it at one temperature instead
+  check heat_deflection(mount) <= 0.5 mm
+
+Shaking (needs `fixed`; a weight `load 300 g on arm.top` rides along and slows it):
+  check natural_frequency(arm) >= 80 Hz        the slowest way it rings
+  check resonance_gap(arm, at: 3000 rpm) >= 0.2    nearest way it rings is 20% off a motor's or
+                                               fan's speed (or `at: 50 Hz`)
+
+Bending far, and rubber (snap arms, clips, TPU; the shape is followed as it turns, a soft material
+as rubber, so nothing is straight-line):
+  load 1.5 mm on clip.nose.top toward +x       pushes a face that far (instead of a force)
+  check flex_force(clip) <= 15 N               what that takes
+  check flex_strain(clip) <= 0.02              how much the material is stretched (0.02 = 2%)
+  check flex(bumper) <= 5 mm                   how far it goes under its loads; gives way = fails
+
+Parts together (every part it touches or is screwed to, solved at once: faces press, slip with
+friction and come apart; screws through one part into another are found and tightened):
+  check assembly_safety(arm) >= 2              only one of them needs `fixed`
+  check assembly_stress(base) <= 20 MPa
+  check joint_gap(lid, box) <= 0.1 mm          how far the joint opens under the loads
+  `glued: true` or `glued: [lid, box]` glues them (the answer says how hard the glue is pulled),
+  `tight: 300 N` is each screw's tension (else snug for its size in plastic, said as assumed).
+Plain washer M5
+  size:      diameter 5, inside 5.3, outside 10, thickness 1 mm
+  source:    ISO 7089:2000 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/13666/bd926567c06846afbe5fef5c514ba406/ISO-7089-2000.pdf
+  buy it:    hardware M5 washer x1 at part.hole
+  model it:  part it reference { body = std.washer("M5") }
+  sizes:     M1.6, M2, M2.5, M3, M3.5, M4, M5, M6, M8, M10, M12, M14, M16, M18, M20
+T-slot hammer nut, drop-in M5-slot8-N
+  size:      slot 8, screw 5, width 16.5, body h 4.5, neck h 1.5, length 8 mm
+  source:    Elesa+Ganter Aluminum profiles catalogue 2024; https://www.elesa-ganter.com/siteassets/catalogues/Aluminum_profiles_EN.pdf; GN 51b, p.31
+  buy it:    hardware M5-slot8-N hammer nut x1 at part.hole
+  model it:  part it reference { body = std.hammer_nut("M5-slot8-N") }
+  sizes:     M4-slot6-N, M4-slot8-N, M5-slot8-N, M6-slot8-N, M4-slot10-N, M5-slot10-N, M6-slot10-N, M8-slot10-N
+Socket head cap screw M4x25
+  size:      diameter 4, pitch 0.7, head d 7, head h 4, drive 3, drive depth 2, length 25 mm
+  source:    ISO 4762:2004 Table 1, https://cdn.standards.iteh.ai/samples/34460/06335046afaf46fb8e84d91a3eda001d/ISO-4762-2004.pdf
+  buy it:    hardware M4x25 socket head screw x1 at part.hole
+  model it:  part it reference { body = std.socket_head_screw("M4", l: 25) }
+  sizes:     M1.6, M2, M2.5, M3, M4, M5, M6, M8, M10, M12, M14, M16, M20
+Hex nut M4
+  size:      diameter 4, pitch 0.7, flats 7, height 3.2, corners 7.66 mm
+  source:    ISO 4032:2012 Tables 1 and 2, https://cdn.standards.iteh.ai/samples/61668/93b89b8502a943499386155c44018aaa/ISO-4032-2012.pdf
+  buy it:    hardware M4 hex nut x1 at part.hole
+  its pocket: cut hex(M4 hex nut) on body.top
+  model it:  part it reference { body = std.hex_nut("M4") }
+  sizes:     M1.6, M2, M2.5, M3, M3.5, M4, M5, M6, M8, M10, M12, M14, M16, M18, M20
+ploceus: fine FEA of `mount` in case cutting took 5.8 s (62,176 tetrahedra)
+ploceus: fine FEA of `mount` in case cutting took 5.8 s (62,176 tetrahedra)
+ploceus: fine FEA of `mount` in case side took 3.8 s (62,176 tetrahedra)
+spindle_mount: Stiff clamp for a 28 mm spindle motor on 2020 extrusion
+built in 8917 ms, 3 parts, 3 errors, 3 warnings; 4 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0582 rail.body, E0206 vertical, E0641 mount.foot.side(+y), W0522 mount.pinch, W0755 mount, W0527 mount.pinch (each with its fix under `problems` at the end)
+
+part rail (reference): nothing built
+  body  std.v_slot  FAILED (see problems)
+
+part motor (reference): 28 x 28 x 66 mm (x -14..14, y -14..14, z -20..46), 32,131.7 mm³, 5 faces
+  (2 features built; --detail motor lists them)
+
+part mount (PETG): 78 x 49 x 40 mm (x -39..39, y -28..21, z 0..40), 54,281.5 mm³, 42 faces, 6 holes or loops through
+  round_v  fillet                                            FAILED (see problems)
+  (9 more features built; --detail mount lists them)
+
+checks
+  pass  single_solid(mount)  [C0101]
+  pass  min_wall(mount) >= 2.4  (min_wall(mount) is 3.752 mm, between `ears.side(-y)` and `pinch.bore[1]` near (-4.1, -26.1, 9.9))  [C0201]
+  skip  natural_frequency(mount) >= 300 Hz  (How it rings of `mount` could not be worked out: did not finish within its budget (6.0 s, stopped after 5 Lanczos steps); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0433]
+  skip  resonance_gap(mount, at: 9000 rpm) >= 0.5  (How it rings of `mount` could not be worked out: did not finish within its budget (6.0 s, stopped after 5 Lanczos steps); a run that cannot finish gives no figure rather than a different one; for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets)  [C0434]
+  pass  safety_factor(mount) >= 3  (safety_factor(mount) is 34.2 (against PETG yield 44.8 MPa in the peak's direction; peak 1.31 MPa at (25, 14.4, 20.4)) in case cutting [FEA: 62,176 quadratic tets, 5789 ms; fine FEA: the quick one could not answer]; assumes 5 walls (2.25 mm) and 4 top and bottom … [more: --detail all]
+  pass  deflection(mount) <= 0.1 mm  (deflection(mount) is 0.054 mm at (1, -28, 20) in case cutting [FEA: 62,176 quadratic tets, 5789 ms; fine FEA: the quick one could not answer]; assumes 5 walls (2.25 mm) and 4 top and bottom layers (0.8 mm) round 40% infill)  [C0301]
+note[N0200] screws: M5 through `mount.screws` x2 go into nothing in the design (as screws into a wall should)
+note[N0200] screws: M4 through `mount.pinch`: DRIVER BLOCKED for 2 of 2: straight out of the hole, `mount` is in the way 0.699 mm out (no matter if the head is held there and its nut is what you turn)
+note[N0303] drops: `motor`, let go where it is modelled, does not stay: it falls clear of everything near x 0, y 0 (held by something that is not modelled, like a pole or a wall? Write `part motor reference fixed`)
+note[N0201] hardware: 2x M5x16 socket at `mount.screws`: 16 mm long from under the head; bites into nothing in the design, its tip 6 mm out past the far side of the 10 mm stack it passes through
+note[N0201] hardware: M4x20 socket screws into captive nuts in `mount.traps`: the nut's middle is 16.2 mm below the hole's face and the screw passes 2.2 mm beyond it
+note[N0201] hardware: 2x M4x20 socket at `mount.pinch`: 20 mm long from under the head; held by the captive nuts in `mount.traps`
+note[N0201] hardware: 2x M5 T-nut for 2020 slot (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make mount (68.9 g PETG, 54.3 cm³); buy 2x M5x16 socket (into 2020 T-nuts), 2x M4x20 socket (clamp bolts), 2x M4 nut (captive in … [more: --detail N0202]
+note[N0110] gaps between parts: `motor` to `mount` 0.1 mm at the closest, near (1.1, -14, 12.6)
+note[N0604] print: `mount` lies on its -z side as modelled: 78 x 49 x 40 mm, 1388 mm² on the bed; needs no support; bridges `traps.side(+z)[1]` 4.2 mm, … [more: --detail N0604]
+note[N0602] material: `mount` PETG 68.9 g solid, about 53.9 g printed, 17.66 m of filament (printed with 5 walls, 4 top and bottom layers and 40% infill, 1.75 … [more: --detail N0602]
+note[N0600] structural: `mount` case main, FEA: 28,394 quadratic tets, 2059 ms: deflection 0.00211 mm at (-1, -28, 40) toward (0.179, -0.297, -0.938); stress … [more: --detail N0600]
+note[N0600] structural: `mount` case cutting, FEA: 62,176 quadratic tets, 5789 ms: deflection 0.0542 mm at (1, -28, 20) toward +x tilted 33.6° toward -y; … [more: --detail N0600]
+note[N0600] structural: `mount` case side, FEA: 62,176 quadratic tets, 3801 ms: deflection 0.0304 mm at (1, -28, 20) toward +x tilted 23.1° toward -y; stress … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 0 fail), not answered: `natural_frequency(mount) >= 300 Hz`, `resonance_gap(mount, at: 9000 rpm) >= 0.5`; each says which tier answered it
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 1 support; the loads add up to 1.765 N toward -z
+    force 1.765 N over mount.bore (3,463.6 mm², 1 face) toward -z on `mount`
+    fixed mount.screws on `mount` (345.6 mm², 1 face, facing several ways)
+  case cutting: 1 load, 1 support; the loads add up to 30 N toward -y
+    force 30 N over mount.bore.side (3,463.6 mm², 1 face) toward -y on `mount`
+    fixed mount.screws on `mount` (345.6 mm², 1 face, facing several ways)
+  case side: 1 load, 1 support; the loads add up to 30 N toward +x
+    force 30 N over mount.bore.side (3,463.6 mm², 1 face) toward +x on `mount`
+    fixed mount.screws on `mount` (345.6 mm², 1 face, facing several ways)
+
+problems
+error[E0582] rail.body: `std.v_slot` has no setting `length`
+  --> design.weave:22:29
+   |  body = std.v_slot("2020", length: 140) at {x: -70, y: back + 10, z: clamp_h/2} along +x
+   |                            ^^^^^^
+   = fix: its settings are: l
+error[E0206] unknown name `vertical`
+  --> design.weave:33:20
+   |  round_v = fillet vertical 3
+   |                   ^^^^^^^^
+   = fix: define it first with `param vertical = …` or `let vertical = …`
+error[E0641] `mount.foot.side(+y)`: that face is flush with a neighbour's and is one with it now
+  --> design.weave:45:7
+   |  rests mount.foot.side(+y) within z 10..30
+   |        ^^^^^^^^^^^^^^^^^^^
+   = fix: name the face it is part of, `mount.block.side(+y)`, and the stretch meant with `within`
+warning[W0522] mount.pinch: no straight screwdriver path to `mount.pinch` (copy 1): `mount` itself is in the way 0.699 mm out from the hole
+  --> design.weave:28:6
+   = fix: move the hole where a driver can reach it straight on, or cut an access hole in front of it
+warning[W0755] mount: the sharp bottom edges of `mount` on the bed (`ring.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `bore` edge 0.09 mm from `motor` at (1.8, -13.9, 0), `split` edge 0.11 mm from `motor` at (1, -14.1, 0); at the nearest the flare closes the gap, so the fit binds (`ring.bottom` faces -z)
+  --> design.weave:28:6
+   = fix: chamfer the bottom edges: `foot2 = chamfer edges(ring.bottom, [bore, split]) 0.4` (not tried in time, so build it to check) as the part's last line
+warning[W0527] mount.pinch: only 0.78 mm of material is left around screw hole `pinch` (to the part's edge or another hole), near (-9, -19.4, 10)
+  --> design.weave:37:3
+   = fix: that thin a web cracks when a screw is tightened or the part is knocked: leave 2 mm or more (a larger pad or boss, or move the hole)
+summarised: the full digest is 10599 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 3 errors, 3 warnings; 4 checks pass; 2 checks NOT RUN (`skip` under `checks` says why); first error[E0582] rail.body; fix: its settings are: l; all of them, with fixes, under `problems` above
+spindle_mount: Stiff clamp for a 28 mm spindle motor on 2020 extrusion
+built in 24235 ms, 3 parts, 3 errors, 3 warnings; 4 checks pass, 2 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0582] rail.body: `std.v_slot` has no setting `length`
+  --> design.weave:22:29
+   |  body = std.v_slot("2020", length: 140) at {x: -70, y: back + 10, z: clamp_h/2} along +x
+   |                            ^^^^^^
+   = fix: its settings are: l
+error[E0206] unknown name `vertical`
+  --> design.weave:33:20
+   |  round_v = fillet vertical 3
+   |                   ^^^^^^^^
+   = fix: define it first with `param vertical = …` or `let vertical = …`
+error[E0641] `mount.foot.side(+y)`: that face is flush with a neighbour's and is one with it now
+  --> design.weave:45:7
+   |  rests mount.foot.side(+y) within z 10..30
+   |        ^^^^^^^^^^^^^^^^^^^
+   = fix: name the face it is part of, `mount.block.side(+y)`, and the stretch meant with `within`
+warning[W0522] mount.pinch: no straight screwdriver path to `mount.pinch` (copy 1): `mount` itself is in the way 0.699 mm out from the hole
+warning[W0755] mount: the sharp bottom edges of `mount` on the bed (`ring.bottom`) flare out about 0.2 mm in the first layer (elephant foot), and 2 edges have another part beside them closer than 0.3 mm: `bore` edge 0.09 mm from `motor` at (1.8, -13.9, 0), `split` edge 0.11 mm from `motor` at (1, -14.1, 0); at the nearest the flare closes the gap, so the fit binds (`ring.bottom` faces -z)
+warning[W0527] mount.pinch: only 0.78 mm of material is left around screw hole `pinch` (to the part's edge or another hole), near (-9, -19.4, 10)
+wrote a.png (4 views, drawn on the CPU in 148 ms)

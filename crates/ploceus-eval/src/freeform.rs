@@ -240,7 +240,7 @@ pub(crate) fn call(n: &str, a: &mut Args, s: Span) -> R<Value> {
             let l = match given_l {
                 Some(l) if l + 1e-9 < need => {
                     return Err(Fail::D(
-                        Diag::error("E0577", format!("an arm {} thick bent {} over {} strains {}%, more than a printed part takes over and over (2%)", trim(t), trim(overlap), trim(l), trim((1.5 * t * overlap / (l * l) * 1000.0).round() / 10.0)), s)
+                        Diag::error("E0577", format!("an arm {} thick bent {} over {} strains {}%, more than any printed part takes over and over (2%; PLA, or an arm across the layers, takes less: the build says)", trim(t), trim(overlap), trim(l), trim((1.5 * t * overlap / (l * l) * 1000.0).round() / 10.0)), s)
                             .fix(format!("make `l` at least {} (or leave it out: it is worked out), or make the arm thinner or the overlap smaller", trim((need * 10.0).ceil() / 10.0))),
                     ));
                 }

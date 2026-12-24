@@ -1,0 +1,107 @@
+corner_bumper: Soft TPU bumper for a workbench corner, two screws from below
+built in 91 ms, 2 parts, 3 errors, 0 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0321 bumper.ringx1, E0321 bumper.ringy1, E0321 bumper.ringc (each with its fix under `problems` at the end)
+
+part bench (reference): 160 x 160 x 38 mm (x -160..0, y -160..0, z 0..38), 972,800 mm³, 6 faces
+  top  box x160 y160 z38 at …      +972,800 mm³  [x -160..0, y -160..0, z 0..38]
+
+part bumper (TPU): 81 x 81 x 41 mm (x -62..19, y -62..19, z -4..37), 39,754.4 mm³, 31 faces, keeps 74.9 ml of water standing after a rinse (41 mm deep), 3 holes or loops through
+  body    polygon 6 points h41 at …                         +107,361 mm³  [x -62..19, y -62..19, z -4..37]
+  air     polygon 6 points h43 at …                          −76,580 mm³  [x -59.6..16.6, y -59.6..16.6, z -4..37]
+  ringx1  tube(d: 2 * ro, id: 2 * (ro - ring), h: H)      FAILED (see problems)
+  ringy1  tube(d: 2 * ro, id: 2 * (ro - ring), h: H)      FAILED (see problems)
+  ringx2  tube(d: 2 * ro, id: 2 * (ro - ring), h: H)      FAILED (see problems)
+  ringy2  tube(d: 2 * ro, id: 2 * (ro - ring), h: H)      FAILED (see problems)
+  ringx3  tube(d: 2 * ro, id: 2 * (ro - ring), h: H)      FAILED (see problems)
+  ringy3  tube(d: 2 * ro, id: 2 * (ro - ring), h: H)      FAILED (see problems)
+  ringc   tube(d: 2 * diag, id: 2 * (diag - ring), h: H)  FAILED (see problems)
+  tab     polygon 6 points h4 at …                          +9,192.8 mm³  [x -60..0, y -60..0, z -4..0]
+  nick    cylinder d2 h43 at …                                 −87.2 mm³  [x -1..1, y -1..1, z 0..37]
+  screws  hole d4.6 on tab.bottom through x2                    −133 mm³  [x -44.3..-13.7, y -44.3..-13.7, z -4..0]
+
+checks
+  pass  single_solid(bumper)  [C0101]
+  pass  min_wall(bumper) >= 1.5  (min_wall(bumper) is 1.6 mm, between `air.side(6)` and `nick.side` near (0, 1.8, 24.7))  [C0201]
+note[N0201] hardware: 2x M4 washer at `bumper.screws`
+note[N0201] hardware: 2x 4.2x25 tapping screw at `bumper.screws`
+note[N0202] bill of materials: make bumper (48.1 g TPU, 39.8 cm³); buy 2x M4 washer (under the screw heads), 2x 4.2x25 tapping screw (pan head, up into the bench); not made here (reference) bench
+note[N0110] gaps between parts: `bench` touches `bumper` over x -62..0, y -62..0, z 0..37
+note[N0604] print: `bumper` lies on its -z side as modelled: 81 x 81 x 41 mm, 3015.6 mm² on the bed; needs no support; the load paths from `bumper.screws`, `bumper.body.side(-x)`, `bumper.body.side(-y)` to `bumper.body.side(+x)` run along the layers (the strong way)
+note[N0602] material: `bumper` TPU 48.1 g solid, about 48.1 g printed, 16.53 m of filament (printed solid, 1.75 mm filament: `printer { infill: 20, walls: 3 }` for a sparse inside; no print time, that needs a slicer)
+note[N0600] structural: `bumper` case corner: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (-23.5, 17, 20.8) (25 x 78.2 mm, 563 mm²) carries all the load past it to the supports: 0.327 MPa at (-62, 12, 37) by beam bending, so its peak stress is at least that (safety factor at most 20.1); FEA runs when a check reads it (`check stress(bumper) <= … [more: --detail N0600]
+note[N0600] structural: `bumper` case edge: held in part by something that only pushes (`rests`), so no fast answer but a bound: the section through (17.3, -26.1, 25.1) (19.6 x 75 mm, 525 mm²) carries all the load past it to the supports: 0.429 MPa at (12, -62, 37) by beam bending, so its peak stress is at least that (safety factor at most 15.4); FEA runs when a check reads it (`check stress(bumper) <= … [more: --detail N0600]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case corner: 1 load, 3 supports; the loads add up to 100 N toward -x tilted 45° toward -y
+    force 100 N over bumper.body.side(4) (2,255.4 mm², 1 face) toward -x tilted 45° toward -y on `bumper`
+    fixed bumper.screws on `bumper` (115.6 mm², 1 face, facing several ways)
+    rests on bumper.body.side(-x) on `bumper` (2,757 mm², 2 faces, facing -x)
+    rests on bumper.body.side(-y) on `bumper` (2,757 mm², 2 faces, facing -y)
+  case edge: 1 load, 3 supports; the loads add up to 100 N toward -x
+    force 100 N over bumper.body.side(+x) (1,230 mm², 1 face) toward -x on `bumper`
+    fixed bumper.screws on `bumper` (115.6 mm², 1 face, facing several ways)
+    rests on bumper.body.side(-x) on `bumper` (2,757 mm², 2 faces, facing -x)
+    rests on bumper.body.side(-y) on `bumper` (2,757 mm², 2 faces, facing -y)
+
+problems
+error[E0321] bumper.ringx1: `tube` has no argument `d`
+  --> design.weave:31:25
+   |  ringx[i] = add tube(d: 2 * ro, id: 2 * (ro - ring), h: H) at {x: back + crush / 2, y: -s, z: base_z}
+   |                      ^
+   = fix: did you mean `od:` (tried: it builds)?
+error[E0321] bumper.ringy1: `tube` has no argument `d`
+  --> design.weave:32:25
+   |  ringy[i] = add tube(d: 2 * ro, id: 2 * (ro - ring), h: H) at {x: -s, y: back + crush / 2, z: base_z}
+   |                      ^
+   = fix: did you mean `od:` (tried: it builds)?
+   = may only come from `bumper.ringx1` failing: fix that first, then look at this again
+error[E0321] bumper.ringc: `tube` has no argument `d`
+  --> design.weave:34:20
+   |  ringc = add tube(d: 2 * diag, id: 2 * (diag - ring), h: H) at {x: dc, y: dc, z: base_z}
+   |                   ^
+   = fix: did you mean `od:` (tried: it builds)?
+   = may only come from `bumper.ringx1` failing: fix that first, then look at this again
+end: 3 errors, 0 warnings; 2 checks pass; first error[E0321] bumper.ringx1; fix: did you mean `od:` (tried: it builds)?; all of them, with fixes, under `problems` above
+corner_bumper: Soft TPU bumper for a workbench corner, two screws from below
+built in 85 ms, 2 parts, 3 errors, 0 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0321] bumper.ringx1: `tube` has no argument `d`
+  --> design.weave:31:25
+   |  ringx[i] = add tube(d: 2 * ro, id: 2 * (ro - ring), h: H) at {x: back + crush / 2, y: -s, z: base_z}
+   |                      ^
+   = fix: did you mean `od:` (tried: it builds)?
+error[E0321] bumper.ringy1: `tube` has no argument `d`
+  --> design.weave:32:25
+   |  ringy[i] = add tube(d: 2 * ro, id: 2 * (ro - ring), h: H) at {x: -s, y: back + crush / 2, z: base_z}
+   |                      ^
+   = fix: did you mean `od:` (tried: it builds)?
+   = may only come from `bumper.ringx1` failing: fix that first, then look at this again
+error[E0321] bumper.ringc: `tube` has no argument `d`
+  --> design.weave:34:20
+   |  ringc = add tube(d: 2 * diag, id: 2 * (diag - ring), h: H) at {x: dc, y: dc, z: base_z}
+   |                   ^
+   = fix: did you mean `od:` (tried: it builds)?
+   = may only come from `bumper.ringx1` failing: fix that first, then look at this again
+wrote v.png (4 views, drawn on the CPU in 122 ms)
+corner_bumper: Soft TPU bumper for a workbench corner, two screws from below
+built in 103 ms, 2 parts, 3 errors, 0 warnings; 2 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+error[E0321] bumper.ringx1: `tube` has no argument `d`
+  --> design.weave:31:25
+   |  ringx[i] = add tube(d: 2 * ro, id: 2 * (ro - ring), h: H) at {x: back + crush / 2, y: -s, z: base_z}
+   |                      ^
+   = fix: did you mean `od:` (tried: it builds)?
+error[E0321] bumper.ringy1: `tube` has no argument `d`
+  --> design.weave:32:25
+   |  ringy[i] = add tube(d: 2 * ro, id: 2 * (ro - ring), h: H) at {x: -s, y: back + crush / 2, z: base_z}
+   |                      ^
+   = fix: did you mean `od:` (tried: it builds)?
+   = may only come from `bumper.ringx1` failing: fix that first, then look at this again
+error[E0321] bumper.ringc: `tube` has no argument `d`
+  --> design.weave:34:20
+   |  ringc = add tube(d: 2 * diag, id: 2 * (diag - ring), h: H) at {x: dc, y: dc, z: base_z}
+   |                   ^
+   = fix: did you mean `od:` (tried: it builds)?
+   = may only come from `bumper.ringx1` failing: fix that first, then look at this again
+wrote s.png (2 views, drawn on the CPU in 101 ms)

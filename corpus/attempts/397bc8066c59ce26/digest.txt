@@ -1,0 +1,168 @@
+a feature blended into itself, `continuity` other than G1/G2, or on a chamfer or a shape. A G2 blend that cannot be built says whether the G1 one builds there.
+110:`fillet <face> full` replaces a whole flat face with the round that touches it and both sides across it: a rib's top becomes a half round, a slot's flat end a round end. The radius comes from the width (half of it where the sides are square to the face; a drafted rib's sides give the circle touching all three), so there is no size to give.
+114:soft = fillet rib.top full                       // half round, radius 2, along the rib
+116:ends = fillet [slot.side(+x), slot.side(-x)] full // round ends, radius 4
+121:- Refused (E0544): a chamfer, `along`, a face with more or fewer than four sides (`body.top` with a rib on it), sides that do not reach the round's radius past the face (a 40 mm wide top on 10 mm deep sides), and a face whose two sides go opposite ways (a rib's side, between its top and the floor). For those, fillet the edges.
+122:- The digest gives the radius: `fillet full, radius 2, on 1 face`. The new faces are `<name>.face`.
+126:Fillets roll round the outlines of lofts and sweeps, across the slanted lines where a flat side meets a rounded corner: `fillet outside` on `loft(rect(110, 80, r: 12), rect(100, 70, r: 34), h: 25)` or on `loft(rect(40, 40, r: 4), circle(d: 30), h: 25)` rounds every outline edge, and `fillet edges(handle, body) 3` rounds the root of a handle swept from `rect(12, 8, r: 3)`.
+130:- A fillet along part of such an outline (`taper = fillet edges(body.top, [body.side(-y), body.side(+y)]) 1..4`: the straight middles of the long sides only) stops in a small flat cap where the outline runs on. The digest says how much it covers: `fillet 1..4 on 2 edges (32 mm each, part of the `body.top` outline: 294 mm round)`. If the user meant the whole long side, rounded corners included, that is not it.
+131:- A later fillet of the rest (`fillet body.top.edges 1`, or `fillet outside 1`) runs on to those caps. Where the sizes match (the taper's 1 mm end against a 1 mm round) the two meet with no step and the cap is gone. Where they differ (the taper's 4 mm end against 1 mm) the cap stays as a visible step: warning W0533 (`rest` meets `taper` in a visible step at 2 ends), and the digest notes it. A step is a defect, not a style: to taper an outline with no step, replace both with one fillet whose size follows position, `fillet body.top.edges 1..4 along x` (above); or give the rest the size it meets.
+133:- A chamfer along part of such an outline is refused (E0904, `the rest of the outline could not be bevelled after it`): chamfers do not run round these outlines. Use a fillet.
+137:Each of these gives E0904 or E0520 naming the edge; `fillet outside` leaves them sharp and lists them in W0524. Use the workaround, or leave them sharp and tell the user.
+139:- A loft or sweep outline with sharp corners where its sides are curved, in some cases (E0904: `an outline that turns a sharp corner between curved side faces`, naming the corner). Built: the square end of `loft(rect(40, 40), circle(d: 30), h: 25)` picked on its own (`fillet body.bottom.edges 2`): the rounds meet in a mitre at each corner and the creases up the sides stay sharp. Not built: `fillet outside` on such a loft (it cannot round the creases, and leaves the outline sharp with them, W0524); an outline whose corner is the tip of a cone-shaped side (`loft(rect(60, 40), rect(40, 30, r: 10), h: 25)` at its bottom corners); a smooth outline crossing such creases (the top of that loft); a handle swept from a plain `rect(12, 8)`. Pick the sharp-cornered outline on its own, or give the outline's corners a radius: `rect(40, 40, r: 4)` (on a convex outline at least twice the fillet), `rect(12, 8, r: 1)`. Sharp corners between flat sides, as in `loft(rect(40, 40), rect(30, 30), h: 20)`, round fine.
+142:- A gear's bottom edges: `chamfer edges(g.bottom, g) 0.4` builds (slowly on a helical gear), but give the gear `chamfer: 0.4` instead: exact, fast, and it prints without support. A spur gear's top or bottom outline takes a fillet (`fillet g.top.edges 0.4`); a helical gear's does not (E0904): use its `chamfer:`.
+ploceus: fine FEA of `mount` in case main gave no result (7.2 s)
+ploceus: fine FEA of `mount` in case main gave no result (13.6 s)
+ploceus: fine FEA of `mount` in case main gave no result (20.1 s)
+spindle_mount: Stiff clamp for a 28 mm spindle motor on 2020 extrusion
+built in 20227 ms, 3 parts, 1 error, 1 warning; 2 checks pass, 4 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0206 inside, W0521 mount.screws (each with its fix under `problems` at the end)
+
+part rail (reference): 140 x 20 x 20 mm (x -70..70, y 22..42, z 10..30), 25,178.9 mm³, 47 faces, 1 hole or loop through
+  (6 features built; --detail rail lists them)
+
+part motor (reference): 28 x 28 x 66 mm (x -14..14, y -14..14, z -20..46), 32,131.7 mm³, 5 faces
+  (2 features built; --detail motor lists them)
+
+part mount (PETG): 78 x 54 x 40 mm (x -39..39, y -32..22, z 0..40), 59,849.6 mm³, 42 faces, 6 holes or loops through
+  soft    fillet                                            FAILED (see problems)
+  (10 more features built; --detail mount lists them)
+
+checks
+  pass  single_solid(mount)  [C0101]
+  pass  min_wall(mount) >= 2.4  (min_wall(mount) is 3.752 mm, between `ears.side(-y)` and `pinch.bore[1]` near (-2.5, -30.1, 10.1))  [C0201]
+  skip  natural_frequency(mount, fine: true) >= 300 Hz  (How it rings of `mount` could not be worked out: did not finish within its budget (20.0 s, stopped after 2 Lanczos steps); a run that cannot finish gives no figure rather than a different one)  [C0433]
+  skip  resonance_gap(mount, at: 9000 rpm, fine: true) >= 0.5  (How it rings of `mount` could not be worked out: did not finish within its budget (20.0 s, stopped after 2 Lanczos steps); a run that cannot finish gives no figure rather than a different one)  [C0434]
+  skip  safety_factor(mount) >= 3  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `mount` did not finish within its budget (4.3 s, stopped solving the first mesh; it had 27.1 s of processor time in 6.4 s, 2.0 s of it waiting for a core, the machine's load 17 on 8 cores: the machine was busy, so it may finish on a quieter build); a run that cannot finish gives no figure rather than a different one)  [C0303]
+  skip  deflection(mount) <= 0.1 mm  (it is held in part by something that only pushes (`rests`); and FEA did not run: FEA of `mount` did not finish within its budget (4.3 s, stopped solving the first mesh; it had 27.1 s of processor time in 6.4 s, 2.0 s of it waiting for a core, the machine's load 17 on 8 cores: the machine was busy, so it may finish on a quieter build); a run that cannot finish gives no figure rather than a different one)  [C0301]
+note[N0200] screws: M5 through `mount.screws` x2 first bite into `rail` 16.1 mm below the hole's face (through 10 mm of `mount`, then a 6.1 mm gap)
+note[N0201] hardware: 2x M5x16 socket at `mount.screws`: 16 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: M4x20 socket screws into captive nuts in `mount.traps`: the nut's middle is 16.2 mm below the hole's face and the screw passes 2.2 mm beyond it
+note[N0201] hardware: 2x M4x20 socket at `mount.pinch`: 20 mm long from under the head; held by the captive nuts in `mount.traps`
+note[N0201] hardware: 2x M5 T-nut for 2020 slot (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make mount (76 g PETG, 59.8 cm³); buy 2x M5x16 socket (into 2020 T-nuts), 2x M4x20 socket (clamp bolts), 2x M4 nut (captive in … [more: --detail N0202]
+note[N0111] sharp outside edges running into the rounds on `mount`: 6 (2 along x [x 1.4..9, y -32, z 0] [x -9..-1.4, y -32, z 0]; 4 along z [x -1, y -32, z … [more: --detail N0111]
+note[N0110] gaps between parts: `rail` touches `mount` in 2 places: [x -39..39, y 22, z 10..16.9], [x -39..39, y 22, z 23.1..30]; `motor` to `mount` 0.1 mm at the closest, near (1.1, -14, 2.8)
+note[N0604] print: `mount` lies on its -z side as modelled: 78 x 54 x 40 mm, 1478.6 mm² on the bed; needs no support; bridges `traps.side(+z)[1]` 4.2 mm, … [more: --detail N0604]
+note[N0602] material: `mount` PETG 76 g solid, about 58.2 g printed, 19.05 m of filament (printed with 5 walls, 4 top and bottom layers and 40% infill, 1.75 mm … [more: --detail N0602]
+note[N0600] structural: `mount` case main: held in part by something that only pushes (`rests`), so no fast answer; FEA runs when a check reads it (`check … [more: --detail N0600]
+note[N0600] structural: `mount` case cutting: held in part by something that only pushes (`rests`), so no fast answer; FEA runs when a check reads it (`check … [more: --detail N0600]
+note[N0600] structural: `mount` case side: held in part by something that only pushes (`rests`), so no fast answer; FEA runs when a check reads it (`check … [more: --detail N0600]
+note[N0705] simulations: 2 checks simulated after the build (0 pass, 0 fail), not answered: `natural_frequency(mount, fine: true) >= 300 Hz`, … [more: --detail N0705]
+note[N0103] printer: nozzle 0.4 mm, layer 0.2 mm, bed 220 x 220 x 250 mm, material PETG; walls under 0.8 mm are flagged
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 1.765 N toward -z
+    force 1.765 N over mount.bore (3,429 mm², 1 face) toward -z on `mount`
+    fixed mount.screws on `mount` (345.6 mm², 1 face, facing several ways)
+    rests on mount.block.side(+y) on `mount` (1,512.5 mm², 1 face, facing +y)
+  case cutting: 1 load, 2 supports; the loads add up to 30 N toward -y
+    force 30 N over mount.bore.side (3,429 mm², 1 face) toward -y on `mount`
+    fixed mount.screws on `mount` (345.6 mm², 1 face, facing several ways)
+    rests on mount.block.side(+y) on `mount` (1,512.5 mm², 1 face, facing +y)
+  case side: 1 load, 2 supports; the loads add up to 30 N toward +x
+    force 30 N over mount.bore.side (3,429 mm², 1 face) toward +x on `mount`
+    fixed mount.screws on `mount` (345.6 mm², 1 face, facing several ways)
+    rests on mount.block.side(+y) on `mount` (1,512.5 mm², 1 face, facing +y)
+
+problems
+error[E0206] unknown name `inside`
+  --> design.weave:33:18
+   |  soft  = fillet inside 3
+   |                 ^^^^^^
+   = fix: define it first with `param inside = …` or `let inside = …`
+warning[W0521] mount.screws: the M5 screws through `mount.screws` cross a 6.1 mm gap before they reach `rail`: nothing holds them there
+  --> design.weave:28:6
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+summarised: the full digest is 9824 characters, over the budget of 8000; shortened: feature tables, long notes, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 1 warning; 2 checks pass; 4 checks NOT RUN (`skip` under `checks` says why); first error[E0206] inside; fix: define it first with `param inside = …` or `let inside = …`; all of them, with fixes, under `problems` above
+ploceus: fine FEA of `mount` in case main took 4.4 s (33,553 tetrahedra)
+ploceus: fine FEA of `mount` in case main took 4.4 s (33,553 tetrahedra)
+ploceus: fine FEA of `mount` in case cutting gave no result (6.3 s)
+ploceus: fine FEA of `mount` in case cutting gave no result (12.4 s)
+NOT FINISHED: stopped after 88 s of processor time (21 s on the clock): the limit here is 90 s, and every thread counts towards it. Below is what was known by then; what is missing was not looked at
+running when it stopped: check: safety_factor(mount) >= 3 (21.3 s so far); strength of `mount` in load case cutting (16.9 s so far)
+not looked at, or not to the end: strength, heat, water and movement, which way faces point
+to get further: the next build starts from nothing, so first make what was slow simpler, or take that line out while you work on the rest and build with it once at the end
+
+spindle_mount: Stiff clamp for a 28 mm spindle motor on 2020 extrusion
+so far: 3 parts, 2 errors, 1 warning; 2 checks pass, 4 not run
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the errors first
+problems: E0206 inside, E0206 mount.soft, W0521 mount.screws (each with its fix under `problems` at the end)
+
+part rail (reference): 140 x 20 x 20 mm (x -70..70, y 22..42, z 10..30), 25,178.9 mm³, 47 faces, 1 hole or loop through
+  body    box 20x20x140                                        +56,000 mm³  [x -70..70, y 22..42, z 10..30]
+  slot_a  polygon 10 points h140 at grid(nx, 1, grid, 1, centre: …)      −7,220.4 mm³  [x -70..70, y 26.5..37.5, z 23.9..30]
+  slot_b  polygon 10 points h140 at grid(1, ny, 1, grid, centre: …)      −7,220.4 mm³  [x -70..70, y 35.9..42, z 14.5..25.5]
+  slot_c  polygon 10 points h140 at grid(nx, 1, grid, 1, centre: …)      −7,220.4 mm³  [x -70..70, y 26.5..37.5, z 10..16.1]
+  slot_d  polygon 10 points h140 at grid(1, ny, 1, grid, centre: …)      −7,220.4 mm³  [x -70..70, y 22..28.1, z 14.5..25.5]
+  bores   hole d4.2 on body.top at grid(nx, ny, grid, grid) through    −1,939.6 mm³  [x -70..70, y 29.9..34.1, z 17.9..22.1]
+
+part motor (reference): 28 x 28 x 66 mm (x -14..14, y -14..14, z -20..46), 32,131.7 mm³, 5 faces
+  can    cylinder d28 h52 at …      +32,019.1 mm³  [x -14..14, y -14..14, z -6..46]
+  shaft  cylinder d3.2 h14 at …        +112.6 mm³  [x -1.6..1.6, y -1.6..1.6, z -20..-6]
+
+part mount (PETG): 78 x 54 x 40 mm (x -39..39, y -32..22, z 0..40), 59,849.6 mm³, 42 faces, 6 holes or loops through
+  ring    cylinder d42 h40                                   +55,417.7 mm³  [x -21..21, y -21..21, z 0..40]
+  block   box 42x22x40 at …                                   +9,251.2 mm³  [x -21..21, y 0..22, z 0..40]
+  foot    box 78x10x40 at …                                    +14,400 mm³  [x -39..39, y 12..22, z 0..40]
+  ears    box 18x32x40 at …                                   +8,396.5 mm³  [x -9..9, y -32..-18.97, z 0..40]
+  soft    fillet                                            FAILED (see problems)
+  bore    cylinder d28.2 h42 at …                            −24,983.2 mm³  [x -14.1..14.1, y -14.1..14.1, z 0..40]
+  split   box 2x41x42 at …                                    −1,432.9 mm³  [x -1..1, y -32..-14.06, z 0..40]
+  screws  hole d5.5 (M5 clearance) on foot.side(-y) through x2      −475.2 mm³  [x -33.75..33.75, y 12..22, z 17.25..22.75]
+  pinch   hole d4.5 (M4 clearance) on ears.side(+x) through x2, cuts 2 separate pieces of material (its faces meet ears.side(-x), split.side(-x), split.side(+x), ears.side(+x))      −508.9 mm³  [x -9..9, y -28.25..-23.75, z 7.75..32.25]
+  traps   hex af7.3 (M4 nut, 7 across flats) on ears.side(-x) x2, also opens through pinch.bore[1], pinch.bore[2]      −205.7 mm³  [x -9..-5.6, y -30.21..-21.79, z 6.35..33.65]
+  lead    chamfer 0.4 on 4 edges (2 along `split`, 2 along `bore`)        −9.8 mm³
+
+checks
+  pass  single_solid(mount)  [C0101]
+  pass  min_wall(mount) >= 2.4  (min_wall(mount) is 3.752 mm, between `ears.side(-y)` and `pinch.bore[1]` near (-2.5, -30.1, 10.1))  [C0201]
+  skip  natural_frequency(mount, fine: true) >= 300 Hz  ((simulated after the build))  [C0433]
+  skip  resonance_gap(mount, at: 9000 rpm, fine: true) >= 0.5  ((simulated after the build))  [C0434]
+  skip  safety_factor(mount) >= 3  (not worked out: the build stopped before it came to the loads)  [C0303]
+  skip  deflection(mount) <= 0.1 mm  (not worked out: the build stopped before it came to the loads)  [C0301]
+note[N0200] screws: M5 through `mount.screws` x2 first bite into `rail` 16.1 mm below the hole's face (through 10 mm of `mount`, then a 6.1 mm gap)
+note[N0201] hardware: 2x M5x16 socket at `mount.screws`: 16 mm long from under the head; bites into nothing in the design
+note[N0201] hardware: M4x20 socket screws into captive nuts in `mount.traps`: the nut's middle is 16.2 mm below the hole's face and the screw passes 2.2 mm beyond it
+note[N0201] hardware: 2x M4x20 socket at `mount.pinch`: 20 mm long from under the head; held by the captive nuts in `mount.traps`
+note[N0201] hardware: 2x M5 T-nut for 2020 slot (not placed: add `at part.holes` to check it against the holes it goes in)
+note[N0202] bill of materials: make mount (76 g PETG, 59.8 cm³); buy 2x M5x16 socket (into 2020 T-nuts), 2x M4x20 socket (clamp bolts), 2x M4 nut (captive in `mount.traps`), 2x M5 T-nut for 2020 slot; not made here (reference) rail, motor
+note[N0111] sharp outside edges running into the rounds on `mount`: 6 (2 along x [x 1.4..9, y -32, z 0] [x -9..-1.4, y -32, z 0]; 4 along z [x -1, y -32, z 0.4..40] [x 1, y -32, z 0.4..40] [x 1, y -14.1, z 0.4..40] [x -1, y -14.1, z 0.4..40])
+note[N0110] gaps between parts: `rail` touches `mount` in 2 places: [x -39..39, y 22, z 10..16.9], [x -39..39, y 22, z 23.1..30]; `motor` to `mount` 0.1 mm at the closest, near (1.1, -14, 2.8)
+note[N0604] print: `mount` lies on its -z side as modelled: 78 x 54 x 40 mm, 1478.6 mm² on the bed; needs no support; bridges `traps.side(+z)[1]` 4.2 mm, `traps.side(+z)[2]` 4.2 mm (within the 15 mm it spans); the load paths from `mount.screws`, `mount.block.side(+y)` to `mount.bore.side` run along the layers (the strong way)
+note[N0602] material: `mount` PETG 76 g solid, about 58.2 g printed, 19.05 m of filament (printed with 5 walls, 4 top and bottom layers and 40% infill, 1.75 mm filament: `printer { infill: 20, walls: 3 }` to change; no print time, that needs a slicer)
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 1 load, 2 supports; the loads add up to 1.765 N toward -z
+    force 1.765 N over mount.bore (3,429 mm², 1 face) toward -z on `mount`
+    fixed mount.screws on `mount` (345.6 mm², 1 face, facing several ways)
+    rests on mount.block.side(+y) on `mount` (1,512.5 mm², 1 face, facing +y)
+  case cutting: 1 load, 2 supports; the loads add up to 30 N toward -y
+    force 30 N over mount.bore.side (3,429 mm², 1 face) toward -y on `mount`
+    fixed mount.screws on `mount` (345.6 mm², 1 face, facing several ways)
+    rests on mount.block.side(+y) on `mount` (1,512.5 mm², 1 face, facing +y)
+  case side: 1 load, 2 supports; the loads add up to 30 N toward +x
+    force 30 N over mount.bore.side (3,429 mm², 1 face) toward +x on `mount`
+    fixed mount.screws on `mount` (345.6 mm², 1 face, facing several ways)
+    rests on mount.block.side(+y) on `mount` (1,512.5 mm², 1 face, facing +y)
+
+problems
+error[E0206] unknown name `inside`
+  --> design.weave:33:18
+   |  soft  = fillet inside 3
+   |                 ^^^^^^
+   = fix: define it first with `param inside = …` or `let inside = …`
+error[E0206] mount.soft: unknown name `inside`
+  --> design.weave:33:18
+   |  soft  = fillet inside 3
+   |                 ^^^^^^
+   = fix: features can only use features defined above them
+warning[W0521] mount.screws: the M5 screws through `mount.screws` cross a 6.1 mm gap before they reach `rail`: nothing holds them there
+  --> design.weave:28:6
+   |  part mount material PETG color "#e07a2f" {
+   |       ^^^^^
+   = fix: bring the material the screw threads into up to the hole: a post or boss under each hole reaching the part's underside, with a tap hole in it
+   = may only come from `mount.soft` failing: fix that first, then look at this again
+so far: 2 errors, 1 warning; 2 checks pass; 4 checks NOT RUN (`skip` under `checks` says why); first error[E0206] inside; fix: define it first with `param inside = …` or `let inside = …`; all of them, with fixes, under `problems` above

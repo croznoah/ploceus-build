@@ -84,7 +84,10 @@ impl<V> Kept<V> {
     /// As [`Kept::get`], but one that is not to be kept is not made again for half a minute either:
     /// a build asks for the same answer several times over, and one that ran out of time would
     /// take all of that time each time.
-    pub(crate) fn get_or_failed(&self, key: Key, make: impl FnOnce() -> V, whole: impl Fn(&V) -> bool) -> Arc<V> {
+    pub(crate) fn get_or_failed(&self, key: Key, make: impl FnOnce() -> V, whole: impl Fn(&V) -> bool) -> Arc<V>
+    where
+        V: Clone,
+    {
         if ploceus_kernel::pair_cache::is_cold() {
             return Arc::new(make());
         }
@@ -98,11 +101,17 @@ impl<V> Kept<V> {
         if let Some(v) = lately() {
             return v;
         }
-        let v = self.get(key, make, &whole);
-        if !whole(&v) {
-            self.short.lock().unwrap().insert(k, (std::time::Instant::now(), tries, v.clone()));
-        }
-        v
+        self.get(key, || {
+            // (Another may have made it, in vain, while this one waited for it.)
+            if let Some(v) = lately() {
+                return (*v).clone();
+            }
+            let v = make();
+            if !whole(&v) {
+                self.short.lock().unwrap().insert(k, (std::time::Instant::now(), tries, Arc::new(v.clone())));
+            }
+            v
+        }, &whole)
     }
 
     /// The result kept for `key`, or `make()`: then kept if `whole` says it is one to keep (not
@@ -126,6 +135,112 @@ impl<V> Kept<V> {
     }
 }
 
+/// What a check made of a study, kept on disk for the next command: solving it takes seconds, and
+/// every `build` and `render` is a new process. The check says what it asks ([`answered`]); the
+/// study, once it knows everything it is about to read, looks whether that was answered before
+/// ([`told`]). Only the same program answers: another build of it may solve or say it otherwise.
+struct Asking {
+    about: Key,
+    /// The study's own key, once it came to it.
+    file: Option<std::path::PathBuf>,
+}
+
+thread_local! {
+    static ASKING: std::cell::RefCell<Option<Asking>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Begins the "error" that carries a kept answer out of a study.
+const TOLD: &str = "\u{1}told ";
+
+/// `ask()`'s answer (a number and what is said of it), or the one kept from an earlier command.
+/// `about`: all that goes into the answer besides what the study reads.
+pub(crate) fn answered<T>(about: &str, ask: impl FnOnce() -> Result<T, String>, parts: impl Fn(&T) -> (f64, &str), again: impl FnOnce(f64, String) -> T) -> Result<T, String> {
+    let mut k = Key::new(0x7374_7564);
+    k.word(program());
+    k.text(about);
+    // (Waiting for another thread's solve may run other checks on this one.)
+    let before = ASKING.replace(Some(Asking { about: k, file: None }));
+    let r = ask();
+    let file = ASKING.replace(before).and_then(|a| a.file);
+    match r {
+        Err(e) => match e.strip_prefix(TOLD).and_then(read) {
+            Some((x, said)) => Ok(again(x, said)),
+            None => Err(e),
+        },
+        Ok(t) => {
+            if let Some(f) = file {
+                let (x, said) = parts(&t);
+                // (Whole or not at all: another command may be reading it.)
+                let part = f.with_extension(format!("part{}", std::process::id()));
+                let _ = f.parent().map(std::fs::create_dir_all);
+                if std::fs::write(&part, format!("{:016x} {said}", x.to_bits())).is_ok() {
+                    let _ = std::fs::rename(&part, &f);
+                }
+            }
+            Ok(t)
+        }
+    }
+}
+
+fn read(s: &str) -> Option<(f64, String)> {
+    let (bits, said) = s.split_once(' ')?;
+    Some((f64::from_bits(u64::from_str_radix(bits, 16).ok()?), said.to_string()))
+}
+
+/// More that goes into the answer being asked for.
+pub(crate) fn about(what: &str) {
+    ASKING.with_borrow_mut(|a| {
+        if let Some(a) = a {
+            a.about.text(what);
+        }
+    });
+}
+
+/// Called by a study that is about to solve what `key` stands for: the "error" to leave with when
+/// this was answered before.
+pub(crate) fn told(key: &Key) -> Result<(), String> {
+    if ploceus_kernel::pair_cache::is_cold() {
+        return Ok(());
+    }
+    let Some(dir) = crate::sim::fea::cache_dir() else { return Ok(()) };
+    ASKING.with_borrow_mut(|a| {
+        let Some(a) = a else { return Ok(()) };
+        let mut k = a.about;
+        k.word(key.0);
+        k.word(key.1);
+        let f = dir.join(format!("{:016x}{:016x}.study", k.0, k.1));
+        if let Ok(s) = std::fs::read_to_string(&f)
+            && read(&s).is_some()
+        {
+            return Err(format!("{TOLD}{s}"));
+        }
+        a.file = Some(f);
+        Ok(())
+    })
+}
+
+/// The answer being made is not one to keep (its time ran out part way).
+pub(crate) fn passing() {
+    ASKING.with_borrow_mut(|a| {
+        if let Some(a) = a {
+            a.file = None;
+        }
+    });
+}
+
+/// This build of the program: its size, and when it was made.
+fn program() -> u64 {
+    static IT: LazyLock<u64> = LazyLock::new(|| {
+        let mut k = Key::new(1);
+        if let Some(m) = std::env::current_exe().ok().and_then(|p| std::fs::metadata(p).ok()) {
+            k.word(m.len());
+            k.word(m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64));
+        }
+        k.0 ^ k.1
+    });
+    *IT
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,5 +254,22 @@ mod tests {
         assert_eq!((ask(None), ask(Some(1))), (None, None));
         again();
         assert_eq!((ask(Some(2)), ask(Some(3))), (Some(2), Some(2)));
+    }
+
+    #[test]
+    fn who_waited_for_what_ran_out_does_not_make_it_again() {
+        static KEPT: Kept<Option<u8>> = Kept::new(4);
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let ask = || {
+            let mut key = Key::new(1);
+            key.word(8);
+            KEPT.get_or_failed(key, || {
+                MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                std::thread::sleep(std::time::Duration::from_millis(80));
+                None
+            }, |r| r.is_some());
+        };
+        std::thread::scope(|s| (0..3).for_each(|_| { s.spawn(ask); }));
+        assert_eq!(MADE.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 }

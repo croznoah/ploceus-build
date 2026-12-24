@@ -1,0 +1,74 @@
+penguin_bookend: Chubby penguin that leans its cheek and flipper on the books, hollow for sand, screw plug underneath
+built in 6270 ms, 2 parts, 1 error, 5 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+problems: E0904 penguin.neck, W0751 penguin, W0599 penguin.belly, W0520 penguin, W0751 plug, W0570 plug (each with its fix under `problems` at the end)
+
+part penguin (PLA): 125.569 x 112 x 161.443 mm (x -70.569..55, y -59..53, z 0..161.443), 242,652 mm³, 84 faces
+  neck      fillet                                            not built yet (see problems)
+  (20 more features built; --detail penguin lists them)
+
+part plug (PLA): 37.6 x 37.6 x 14 mm (x -23.7..13.9, y -18.8..18.8, z 0.4..14.4), 9,439.2 mm³, 17 faces
+  cap    cone d37.6/29.6 h4 at …                           +3,563.5 mm³  [x -23.7..13.9, y -18.8..18.8, z 0.4..4.4]
+  screw  thread d30 pitch 3 (modelled helix) on cap.top    +6,058.3 mm³  [x -19.9..10.1, y -15..15, z 4.4..14.4]
+  coin   slot 26x3 on cap.bottom                             −182.6 mm³  [x -17.9..8.1, y -1.5..1.5, z 0.4..2.8]
+
+checks
+  pass  single_solid(penguin)  [C0101]
+  pass  height(penguin) >= 155  (height(penguin) is 161.443 mm)  [C0206]
+  pass  height(penguin) <= 165  (height(penguin) is 161.443 mm)  [C0206]
+  pass  min_wall(penguin) >= 1.6  (min_wall(penguin) is 2.586 mm, between `rest.side(-x)` and `sand_top.side(4)` near (53.7, -0.8, 114.8))  [C0201]
+  pass  volume(penguin.sand) >= 350 ml  (volume(penguin.sand) is 508282 mm³ (508.3 ml))  [C0203]
+  pass  tip_angle(penguin) >= 12 deg  (tip_angle(penguin) is 20.4 deg)  [C0210]
+note[N0311] mechanism: driven by `plug` from 0° to 1800°; `plug` advances 15 mm along -z over that (3 mm a turn)
+note[N0300] motion: `plug` screw about -z through (-4.9, 0, 0), 0..1800° at 3 mm a turn (15 mm along): see W0570
+note[N0112] outline: `penguin` front fills 86% of its hull, 0.78 wide per tall, 2 notches (top-left 9% of the hull, 40% deep; left 3% of the hull, 18% deep), 0 … [more: --detail N0112]
+note[N0112] outline: `plug` front fills 90% of its hull, 2.65 wide per tall, 2 notches (left 5% of the hull, 14% deep; right 4% of the hull, 13% deep), 0 … [more: --detail N0112]
+note[N0102] stands on the table (z 0) on: `penguin.belly` within x -43.1..33.4, y -34.7..32.8; `penguin.tail` within x -17.8..9.8, y 32.2..51.7; `penguin.feet` … [more: --detail N0102]
+note[N0202] bill of materials: make penguin (300.9 g PLA, 242.7 cm³), plug (11.7 g PLA, 9.4 cm³)
+note[N0101] hollows open to the top with nothing modelled in them: `penguin.sand_top` 68.6 x 68.6 x 52.6 mm. If one holds something, compare its real size with … [more: --detail N0101]
+note[N0604] print: `penguin` lies on its -z side (`print: -z`): 125.6 x 112 x 161.4 mm, 4985.6 mm² on the bed; needs support under 5 faces (1555.6 mm²): … [more: --detail N0604]
+note[N0604] print: `plug` lies on its -z side (`print: -z`): 37.6 x 37.6 x 14 mm, 1030.6 mm² on the bed; needs support under 1 face (389.2 mm²): … [more: --detail N0604]
+note[N0602] material: `penguin` PLA 300.9 g solid, about 300.9 g printed, 100.88 m of filament; `plug` PLA 11.7 g solid, about 11.7 g printed, 3.92 m of … [more: --detail N0602]
+
+problems
+error[E0904] penguin.neck: a fillet running on smoothly from the edge between head.side and belly.side to the edge between head.side and belly.side is not built yet: the faces curve differently where they meet, near (-2.16, 26.15, 98.12)
+  --> design.weave:19:20
+   |  neck    = fillet edges(belly, head) 14
+   |                   ^^^^^^^^^^^^^^^^^^
+   = fix: round these edges in separate fillets, or leave one of them sharp
+   = kernel: fillet, blend-trace (not-built): head.side (sphere), belly.side (spline), head.side (sphere), belly.side (spline); at (-2.158, 26.152, 98.119)
+warning[W0751] penguin: `penguin` lying on its -z side needs support under 1555.6 mm²: `mouth.flank(-)` overhangs at 61 deg from upright (50 prints), 681.8 mm² at [x -20.2..10.4, y -15.3..15.3, z 4..16]; `sand.side` overhangs at 59 deg from upright (50 prints), 598.3 mm² at [x -25.6..-0.7, y -24.2..24.2, z 92.1..101.9]; `beak.side` overhangs at 87 deg from upright (50 prints), 151.4 mm² at [x 10.3..24.2, y -49..-36.5, z 106.2..110]
+  --> design.weave:16:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0599] the design is a figure (`penguin.belly`, `penguin.eyes`, `penguin.beak`, `penguin.tail`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+  --> design.weave:17:3
+   = fix: write the look as the plain shapes someone would see in each view, `check looks("front: …; side: …")`; render it in studio style (and silhouette, for the outline), and once you have looked, add what each view shows as `seen:`. Give parts a real filament colour where colour is part of the look (`part body color "galaxy black" {`)
+warning[W0520] parts `penguin` and `plug` overlap: 24.376 mm³ of both, within x -20.1..10.3, y -15.2..15.2, z 4..4.4
+  --> design.weave:42:6
+   = fix: parts are placed where they are assembled: move one, or make room for the other (clearance, a pocket, turning it with `spin`); a part that is meant to be squeezed there (a gasket, a rubber tube) is written `part tube reference soft {`
+warning[W0751] plug: `plug` lying on its -z side needs support under 389.2 mm²: `screw.flank(+)` overhangs at 62 deg from upright (50 prints), 389.2 mm² at [x -19.9..10.1, y -15..15, z 4.8..12.7]
+  --> design.weave:42:6
+   = fix: chamfer the edge under it at 45 degrees (`chamfer <edges> <size>`) or make the face slope 45 degrees or steeper
+warning[W0570] plug: `plug` runs into `penguin` from 0° to 31.75°, free again after (23.88 mm³ at most): `plug.cap` against `penguin.mouth`, `penguin.collar` within [x -20.09..10.29, y -15.19..15.19, z 4..4.39]; not a snap: they are in contact from the start of its range (0°), so there is no free side before a catch
+  --> design.weave:49:3
+   = fix: if `penguin` is fixed to `plug` (screwed to it, sitting in it) and moves with it, say so in the assembly: `penguin with plug`. Otherwise make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+summarised: the full digest is 10966 characters, over the budget of 8000; shortened: long notes, warning excerpts, feature tables. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 5 warnings; 6 checks pass; first error[E0904] penguin.neck; fix: round these edges in separate fillets, or leave one of them sharp; all of them, with fixes, under `problems` above
+penguin_bookend: Chubby penguin that leans its cheek and flipper on the books, hollow for sand, screw plug underneath
+built in 13922 ms, 2 parts, 1 error, 5 warnings; 6 checks pass
+partial: what failed, and what was built from it, is missing below, so the sizes, checks and warnings describe part of the design. Fix the error first
+error[E0904] penguin.neck: a fillet running on smoothly from the edge between head.side and belly.side to the edge between head.side and belly.side is not built yet: the faces curve differently where they meet, near (-2.16, 26.15, 98.12)
+  --> design.weave:19:20
+   |  neck    = fillet edges(belly, head) 14
+   |                   ^^^^^^^^^^^^^^^^^^
+   = fix: round these edges in separate fillets, or leave one of them sharp
+   = kernel: fillet, blend-trace (not-built): head.side (sphere), belly.side (spline), head.side (sphere), belly.side (spline); at (-2.158, 26.152, 98.119)
+warning[W0751] penguin: `penguin` lying on its -z side needs support under 1555.6 mm²: `mouth.flank(-)` overhangs at 61 deg from upright (50 prints), 681.8 mm² at [x -20.2..10.4, y -15.3..15.3, z 4..16]; `sand.side` overhangs at 59 deg from upright (50 prints), 598.3 mm² at [x -25.6..-0.7, y -24.2..24.2, z 92.1..101.9]; `beak.side` overhangs at 87 deg from upright (50 prints), 151.4 mm² at [x 10.3..24.2, y -49..-36.5, z 106.2..110]
+warning[W0599] the design is a figure (`penguin.belly`, `penguin.eyes`, `penguin.beak`, `penguin.tail`): how it looks is part of what it must do, but no `check looks(…)` says what it is, so nothing holds the design to it
+warning[W0520] parts `penguin` and `plug` overlap: 24.376 mm³ of both, within x -20.1..10.3, y -15.2..15.2, z 4..4.4
+warning[W0751] plug: `plug` lying on its -z side needs support under 389.2 mm²: `screw.flank(+)` overhangs at 62 deg from upright (50 prints), 389.2 mm² at [x -19.9..10.1, y -15..15, z 4.8..12.7]
+warning[W0570] plug: `plug` runs into `penguin` from 0° to 31.75°, free again after (23.88 mm³ at most): `plug.cap` against `penguin.mouth`, `penguin.collar` within [x -20.09..10.29, y -15.19..15.19, z 4..4.39]; not a snap: they are in contact from the start of its range (0°), so there is no free side before a catch
+Form (advisory) penguin: 242.7 cm³ solid, 10.7% of axis-aligned box, volume centroid 46% up, largest planar face 4992 mm². Approx. silhouette fill front/right/top 67/69/65%. Outline (the silhouette's shape): front fills 86% of its hull, 0.78 wide per tall, 2 notches (top-left 9% of the hull, 42% deep; left 3% of the hull, 18% deep), 0 holes; right fills 87% of its hull, 0.69 wide per tall, 2 notches (left 8% of the hull, 25% deep; right 3% of the hull, 19% deep), 0 holes; top fills 91% of its hull, 1.12 wide per tall, 2 notches (bottom-left 3% of the hull, 24% deep; bottom 2% of the hull, 10% deep), 0 holes.
+Form (advisory) plug: 9.4 cm³ solid, 47.7% of axis-aligned box, volume centroid 46% up, largest planar face 1034 mm². Approx. silhouette fill front/right/top 78/78/78%. Outline (the silhouette's shape): front fills 90% of its hull, 2.66 wide per tall, 2 notches (left 5% of the hull, 14% deep; right 4% of the hull, 14% deep), 0 holes; right fills 90% of its hull, 2.66 wide per tall, 2 notches (left 5% of the hull, 14% deep; right 4% of the hull, 13% deep), 0 holes; top fills 99% of its hull, 1.00 wide per tall, no notches, 0 holes.
+wrote a.png (4 views, drawn on the CPU in 189 ms)
+wrote s.png (1 view, drawn on the CPU in 246 ms)

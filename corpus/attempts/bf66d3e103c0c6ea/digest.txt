@@ -1,0 +1,50 @@
+checks
+  pass  single_solid(body, lid, bar, spring)  [C0101]
+  FAIL  min_wall(body, lid, bar) >= 1.2  (min_wall(body, lid, bar) is 0.105 mm in `lid` (thinnest of 3 parts; `body` 1.6 mm, `bar` 3 mm), between `toe_r.side` and `round.side` near (28.2, 28.9, 17.4))  [C0201]
+  pass  safety_factor(bar) >= 2  (safety_factor(bar) is 5.23 (against yield 45 MPa along the part, by beam bending: the section through (14.1, 12, 22) (7 x 9 mm, 55.4 mm²) carries all the load, more than FEA shows beside the sharp edge there; peak 8.61 MPa at (14, 16.5, 22)) in case main [FEA: … [more: --detail all]
+  skip  safety_factor(lid) >= 2  (nothing holds `lid` where it is loaded: add the faces it is held by, `fixed lid.<feature>.<face>`)  [C0303]
+  pass  fits_bed(body, lid, bed: size(180, 180, 180))  [C0102]
+note[N0300] motion: `bar` slide along +x, 0..7.5 mm: moves freely, hits nothing; stopped at 0 mm (`bar` meets `body`) and 7.5 mm (`bar` meets `body`)
+note[N0300] motion: `lid` hinge about -x through (0, 85, 38), 0..105°: see W0570
+note[N0300] motion: `ring1`, `ring2`, `ring3`, each: hinge about +x through (0, 12, 22), 0..360°: see W0570
+note[N0202] bill of materials: make body (74.4 g PETG, 58.6 cm³), lid (31.1 g PETG, 24.5 cm³), bar (9.4 g PETG, 7.4 cm³), stop_pin (0.4 g PETG, 0.3 cm³), ring1 … [more: --detail N0202]
+note[N0610] print: `body` (64.8 mm²) has no `print:`, so it is judged lying as modelled (-z down), where it needs support: add `print: auto` to it to have a side picked, or `print: <side>`
+note[N0600] structural: `bar` case main, FEA: 10,189 quadratic tets, 507 ms: deflection 0.716 mm at (60.9, 28.1, 18.5) toward (0.427, -0.904, 0.002); stress … [more: --detail N0600]
+note[N0593] `spring` is soft and gives way: parts `ring1` and `spring` overlap: 18.932 mm³ of both, within x -19.7..-10.7, y 27.75..28, z 16.457..27.543
+note[N0593] `spring` is soft and gives way: `ring1` runs into `spring` all the way round (29.96 mm³ at most): `ring1.digit0`, `ring1.digit1` against … [more: --detail N0593]
+
+loads (solved on every build by the reduced models: the `structural:` notes; checks run FEA)
+  case main: 2 loads, 1 support; the loads add up to 89.443 N toward +x tilted 26.6° toward +z
+    force 80 N over bar.slab.side(+x) (243.6 mm², 4 faces) toward +x on `bar`
+    force 40 N over lid.tab.bottom (248.1 mm², 1 face) toward +z on `lid`
+    fixed bar.fins on `bar` (190.6 mm², 15 faces, facing +y)
+
+problems
+error[E0641] `lid.eye_r`: `lid.eye_r` has no faces left in the finished part (a later feature removed them)
+  --> design.weave:123:18
+   |  fixed lid.eye_l, lid.eye_r
+   |                   ^^^^^^^^^
+   = fix: name a face that is still there (the digest lists each feature)
+warning[W0752] body: `body` lying on its -z side bridges too far: `bar_way.opening` a flat underside bridging 21.6 mm, more than the 15 mm the material spans, 64.8 mm² at [x 43..46, y 5.7..27.3, z 26.1] (`bar_way.opening` faces -z)
+  --> design.weave:28:6
+   = fix: `bar_way` is the slot `bar` slides along (its slide joint), so narrowing it or a rib across it would stop it: keep the slot and give its roof a 45 degree point, which over 21.6 mm rises 10.8 mm; else support it in the slicer and clear the slot out for `bar` (the material spans 15 mm)
+warning[W0526] body.clamp: `clamp` stops 1.75 mm short of `ribs` near (-23.1, 28.3, 6.7) without touching it
+  --> design.weave:33:3
+   = fix: if it should join there, close the gap: check the coordinates against the digest's [x … y … z …] ranges (a part's first feature is centred on 0), or place it `on` that feature's face. If the gap is on purpose (a slot for a slat, a card, a panel), model what goes in it as a `reference` part written above this part: a gap with it inside is not warned about
+warning[W0530] `lid` has a wall 0.11 mm thick between `toe_r.side` and `round.side` near (28.2, 28.9, 17.4) (26 mm² of it under 0.8 mm): thinner than two lines of a 0.4 mm nozzle (assumed: no `printer { nozzle: … }`), it prints weak, with gaps, or not at all
+  --> design.weave:46:6
+   = fix: make it 1.2 mm or more (three lines), or solid if it need not be a wall
+warning[W0510] lid.eye_r: `eye_r` does not change the part
+  --> design.weave:59:3
+   = fix: the cutter misses the body: it cuts x 24.5..30.5, y 21.8..27.2, z 18.1..25.9, and the part is at x -34.5..46, y -5..89, z 14.8..44. Check `on`/`at` and the depth
+warning[W0755] 8 parts have a sharp bottom edge in a close fit, where the first layer flares out about 0.2 mm (elephant foot) and binds: `ring1` (0.2 mm from `hub1`), `hub1` (0.2 mm from `ring1`), `ring2` (0.2 mm from `hub2`), `hub2` (0.2 mm from `ring2`), `ring3` (0.2 mm from `hub3`), `hub3` (0.2 mm from `ring3`), `spring` (0.1 mm from `body`), `hinge_pin` (0.18 mm from `body`)
+  --> design.weave:80:8
+   = fix: nothing is wrong with the fits themselves. Either set the slicer's elephant foot compensation to 0.2 mm, which clears all of them, and keep this with `accept W0755 "slicer compensates the first layer"`; or chamfer each bottom edge: `foot = chamfer edges(body.bottom, [keys, bore]) 0.4` in `ring1`, `ring2`, `ring3`; `foot = chamfer edges(body.top, [teeth, body]) 0.4` in `hub1`, `hub2`, `hub3`; `foot = chamfer edges(strip.side(-y), strip) 0.4` in `spring`; `foot = chamfer edges(flat.opening, body) 0.4` in `hinge_pin`
+warning[W0570] lid: `lid` runs into `bar` from 0.32° (free up to there) to 8.09°, free again after (95.31 mm³ at most): `lid.toe_l`, `lid.eye_l` against `bar.tip`, `bar.flat` within [x -29.4..-25.4, y 8.2..15.8, z 19.25..24.48]; free on both sides, but too big to be a snap: 4 mm the way it moves, where a catch is 2 mm at most
+  --> design.weave:110:3
+   = fix: make room for the motion (clearance, a chamfer or rounded edge where it swings past, the hinge axis further out), or limit `range`; if one of the two is meant to bend or squash there (a spring arm, a rubber tube), say so with `soft` after its part name
+warning[W0740] `lid` is loaded in case `main` (40 N) and moves on a joint: the solver does not carry loads across joints and there is no `fixed` on it, so its strength under this load is not checked
+  --> design.weave:124:1
+   = fix: add `fixed lid.<feature>.<face>` where the joint carries it (its stress is then solved)
+summarised: the full digest is 27897 characters, over the budget of 8000; shortened: long notes, feature tables, warning excerpts. Ask for the rest with --detail <part | part.feature | code | notes | all> (the `build` tool's `detail`)
+end: 1 error, 7 warnings; 1 of 5 checks FAILED; 1 check NOT RUN (`skip` under `checks` says why); first error[E0641] lid.eye_r; fix: name a face that is still there (the digest lists each feature); all of them, with fixes, under `problems` above

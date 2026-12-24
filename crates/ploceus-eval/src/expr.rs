@@ -12,7 +12,7 @@ use ploceus_lang::units::{Dim, trim};
 use std::f64::consts::PI;
 
 pub const SHAPES: &[&str] = &["box", "block", "plate", "rounded_box", "rounded_plate", "cylinder", "cone", "tube", "slot", "port", "hole", "pocket", "polygon", "stroke", "revolve", "gear", "sphere", "ellipsoid", "dome", "hex", "cutout", "fit", "rib", "gusset", "web", "boss"];
-const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "round_down", "round_up", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
+const FUNCS: &[&str] = &["size", "corners", "row", "grid", "circle", "around", "edges", "min", "max", "abs", "round_down", "round_up", "sqrt", "pow", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "material", "law", "clearance"];
 
 pub(crate) type R<T> = Result<T, Fail>;
 
@@ -303,7 +303,17 @@ impl Ev {
                         return CheckReport { text, pass: None, detail: format!("`{n}` is not a measure: checks measure {}", crate::checks::MEASURES.join(", ")), look: None };
                     }
         match self.eval(e, None, false) {
-            Ok(Value::Bool(b)) => CheckReport { text, pass: Some(b), detail: String::new(), look: None },
+            Ok(Value::Bool(b)) => {
+                // (`material(PETG).E >= 9 GPa`: what it is, not only that it is less.)
+                let is = match &e.kind {
+                    ExprKind::Binary { lhs, .. } if !matches!(lhs.kind, ExprKind::Num { .. }) => match self.eval(lhs, None, false) {
+                        Ok(v @ Value::Num(..)) => format!("{} is {}", check_text(lhs), v.show()),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                };
+                CheckReport { text, pass: Some(b), detail: is, look: None }
+            }
             Ok(v) => CheckReport { text, pass: None, detail: format!("a check must be true/false, got {}", v.describe()), look: None },
             // A misspelt name: the check says what was meant, as the error would.
             Err(Fail::D(d)) => {
@@ -592,6 +602,19 @@ impl Ev {
                 k => Err(Fail::D(Diag::error("E0304", format!("this list has {} item{}, so there is no item {}", items.len(), if items.len() == 1 { "" } else { "s" }, k.show()), s).fix(format!("items are counted from 1: `[1]` to `[{}]`", items.len())))),
             };
         }
+        // `holes.bore[2]` is copy 2's: `holes[2].bore`. `board.facing(+x)[2]`: one of several faces.
+        if let (Value::Faces(pr, name, roles), Value::Num(v, None)) = (&b, &k)
+            && v.fract() == 0.0
+            && *v >= 1.0
+        {
+            let copies = self.feat_info(*pr, name, cur).map_or(0, |fi| fi.instances.len());
+            if roles.len() == 1 && crate::value::split_copy(name).1.is_none() && copies > 1 && *v <= copies as f64 {
+                return Ok(Value::Faces(*pr, format!("{name}[{}]", *v as u32), roles.clone()));
+            }
+            if roles.len() > 1 && *v <= roles.len() as f64 {
+                return Ok(Value::Faces(*pr, name.clone(), vec![roles[*v as usize - 1].clone()]));
+            }
+        }
         let Value::Feature(pr, name) = b else {
             return Err(err("E0304", format!("only a feature made several times can be indexed, like `posts[2]`; got {}", b.describe()), s));
         };
@@ -608,6 +631,23 @@ impl Ev {
             other => return Err(err("E0304", format!("a copy is picked by a whole number from 1, like `{name}[2]`; got {}", other.describe()), s)),
         };
         Ok(Value::Feature(pr, format!("{name}[{k}]")))
+    }
+
+    /// Which way a flat face looks, and a point on it, when all it names lies in one plane.
+    fn level_of(&self, pr: PartRef, name: &str, roles: &[String], cur: Option<&PartModel>) -> Option<(ploceus_geom::Vec3, ploceus_geom::Vec3)> {
+        let fi = self.feat_info(pr, name, cur)?;
+        let copy = crate::value::split_copy(name).1;
+        let mut found: Option<(ploceus_geom::Vec3, ploceus_geom::Vec3)> = None;
+        for i in fi.instances.iter().filter(|i| copy.is_none_or(|c| i.number == c || fi.instances.len() == 1)) {
+            for (_, p) in i.faces.iter().filter(|x| roles.contains(&x.0)) {
+                let p = p.as_ref()?.frame;
+                match found {
+                    Some((n, o)) if n.dot(p.z) < 1.0 - 1e-9 || (p.origin - o).dot(n).abs() > 1e-6 => return None,
+                    _ => found = Some((p.z, p.origin)),
+                }
+            }
+        }
+        found
     }
 
     fn field(&self, b: Value, f: &str, s: Span, cur: Option<&PartModel>) -> R<Value> {
@@ -641,6 +681,22 @@ impl Ev {
             Value::Faces(pr, name, roles) => {
                 if f == "edges" {
                     return Ok(Value::Edges(vec![EdgeSel { a: face_sel(&Value::Faces(pr, name, roles), s)?, b: None, along: None, planes: vec![] }]));
+                }
+                // `body.top.z`: how high a level face lies.
+                if matches!(f, "x" | "y" | "z")
+                    && let Some(at) = self.level_of(pr, &name, &roles, cur)
+                {
+                    let k = axis(f);
+                    return match at {
+                        (n, p) if n[k].abs() > 1.0 - 1e-9 => Ok(Value::Num(p[k], Some(Dim::LENGTH))),
+                        (n, _) => {
+                            let e = err("E0308", format!("`{name}.{}` lies at no one {f}: it runs along it", roles.join(",")), s);
+                            Err(match ["x", "y", "z"].iter().find(|a| n[axis(a)].abs() > 1.0 - 1e-9) {
+                                Some(a) => e.with_fix(&format!("it lies at one {a}: `{name}.{}.{a}`; its middle is `{name}.center.{f}`", roles.join(","))),
+                                None => e,
+                            })
+                        }
+                    };
                 }
                 // `posts.bore.floor`: one face of a component's inner feature.
                 if let Some((pre, _)) = roles.first().and_then(|r| r.split_once('.'))
@@ -905,6 +961,13 @@ impl Ev {
     fn call(&self, n: &str, ns: Span, args: &[Arg], s: Span, cur: Option<&PartModel>) -> R<Value> {
         if let Some(Value::Shape(sh)) = self.vars.get(n) {
             return self.named_shape(n, sh, args, s, cur);
+        }
+        // `if a > b then 4 else 2`: only the one that counts is worked out.
+        if let ("if", [when, yes, no]) = (n, args) {
+            return match self.eval(&when.value, cur, false)? {
+                Value::Bool(b) => self.eval(if b { &yes.value } else { &no.value }, cur, false),
+                v => Err(Fail::D(Diag::error("E0314", format!("`if` asks whether something is so, got {}", v.describe()), when.value.span).fix("compare two values: `if width > 40 then 3 else 2`"))),
+            };
         }
         // `clearance(slide)`: the gap a side for a fit class with this printer.
         if n == "clearance" && !self.components.contains_key(n) {
@@ -1213,6 +1276,31 @@ impl Ev {
                 a.finish(&[])?;
                 Value::Num(r, Some(Dim::ANGLE))
             }
+            "pow" => {
+                let (v, sp) = a.take(None, Some(0)).ok_or_else(|| err("E0314", "`pow` needs a value and its power: `pow(x, 3)`", s))?;
+                let (by, bs) = a.take(None, Some(1)).ok_or_else(|| err("E0314", "`pow` needs a power: `pow(x, 3)`", s))?;
+                a.finish(&[])?;
+                let Value::Num(x, d) = v else { return Err(err("E0314", format!("`pow` takes a number, got {}", v.describe()), sp)) };
+                let Value::Num(p, _) = by.clone() else { return Err(err("E0314", format!("a power is a number, got {}", by.describe()), bs)) };
+                if !matches!(by, Value::Num(_, None | Some(Dim::NONE))) {
+                    return Err(err("E0314", format!("a power is a plain number, got {}", by.describe()), bs));
+                }
+                let whole = p.fract() == 0.0 && p.abs() <= 12.0;
+                if (x < 0.0 && !whole) || (x == 0.0 && p < 0.0) {
+                    return Err(err("E0315", format!("{} to the power {} is not a number", trim(x), trim(p)), s));
+                }
+                let r = if whole {
+                    let r = (0..p.abs() as u32).fold(1.0, |r, _| r * x);
+                    if p < 0.0 { 1.0 / r } else { r }
+                } else if x == 0.0 { 0.0 } else { x.dpowf(p) };
+                // (An area is a length squared; what is raised by halves has no such name.)
+                let d = match d.filter(|d| !d.is_none()) {
+                    None => d,
+                    Some(k) if whole && (1.0..=4.0).contains(&p) && k != Dim::TEMPERATURE => Some((1..p as u32).fold(k, |r, _| r.times(k))),
+                    Some(k) => return Err(Fail::D(Diag::error("E0315", format!("{k} to the power {} is not a quantity", trim(p)), sp).fix("divide it by one of its kind first: `pow(width / 10 mm, 0.5)`"))),
+                };
+                Value::Num(r, d)
+            }
             "abs" | "round_down" | "round_up" | "sqrt" | "sin" | "cos" | "tan" => {
                 let (v, sp) = a.take(None, Some(0)).ok_or_else(|| err("E0314", format!("`{n}` needs a value"), s))?;
                 a.finish(&[])?;
@@ -1456,6 +1544,9 @@ pub(crate) fn render(e: &Expr) -> String {
         ExprKind::Str(s) => format!("\"{s}\""),
         ExprKind::Bool(b) => b.to_string(),
         ExprKind::Field { base, field } => format!("{}.{}", render(base), field.name),
+        ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Name(n) if n == "if") && args.len() == 3 => {
+            format!("(if {} then {} else {})", render(&args[0].value), render(&args[1].value), render(&args[2].value))
+        }
         ExprKind::Call { callee, args } => format!(
             "{}({})",
             render(callee),
@@ -1841,7 +1932,7 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
         "rounded_box" => &["w", "d", "h", "r"],
         "rounded_plate" => &["w", "d", "t", "r"],
         "cylinder" => &["d", "r", "h"],
-        "tube" => &["od", "id", "wall", "h"],
+        "tube" => &["od", "d", "id", "wall", "h"],
         "slot" => &["l", "w", "h", "depth"],
         "port" => &["w", "h", "depth", "plug"],
         "hole" => &["d", "depth", "csk", "cbore", "cbore_depth", "flat", "print", "fit"],
@@ -1945,7 +2036,10 @@ fn shape(n: &str, a: &mut Args, s: Span, own: &[crate::catalog::Entry]) -> R<Sha
             Shape { kind: ShapeKind::Prism(Profile::circle(positive(r, "radius")?, "side")), h, desc: format!("cylinder d{}{}", trim(2.0 * r), h.map(|h| format!(" h{}", trim(h))).unwrap_or_default()) }
         }
         "tube" => {
-            let od = a.req_len("od", Some(0))?;
+            let od = match a.len("d", None)? {
+                Some(d) => d,
+                None => a.req_len("od", Some(0))?,
+            };
             let id = match (a.len("id", Some(1))?, a.len("wall", None)?) {
                 (Some(id), _) => id,
                 (None, Some(w)) => od - 2.0 * w,

@@ -341,6 +341,9 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
     });
     let made = made.into_iter().collect::<Result<Vec<_>, _>>()?;
     let models: Vec<&Model> = made.iter().map(|m| &m.0).collect();
+    if dbg {
+        eprintln!("  assembly: {:?} tets at {:?}", models.iter().map(|m| m.mesh.tets.len()).collect::<Vec<_>>(), start.elapsed());
+    }
     let mut from = vec![0u32];
     let mut first_tet = vec![0usize];
     for m in &models {
@@ -547,7 +550,12 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             }
             crate::modal::sparse_project(&proj, &mut b);
             let settling = firm.len() > 1 || last > 0.02;
-            cg = system.solve_with(&b, &mut u, &CgOptions { tol: if settling { 1e-3 } else { 1e-6 }, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, Some(&more));
+            // (What the loads change is little beside how hard the screws pull: it goes by the
+            // loads. How the screws alone settle is only where that starts from.)
+            let size = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let rough = if loaded && tightened { (0.2 * size(&load) / size(&b).max(1e-300)).clamp(1e-6, 1e-3) } else { 1e-3 };
+            let tol = if settling { rough } else if loaded { 1e-6 } else { 1e-5 };
+            cg = system.solve_with(&b, &mut u, &CgOptions { tol, max_iter: 3000, deadline: Some(deadline), threads: 0 }, false, Some(&more));
             iterations += cg.iterations;
             if cg.timed_out || Instant::now() > deadline {
                 return Err(out_of_time("solving for how the parts press on each other"));
@@ -593,7 +601,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
                 break;
             }
             went = goes;
-            if last < if firm.len() > 1 { 0.05 } else { 0.004 } {
+            if last < if firm.len() > 1 { 0.05 } else if loaded { 0.008 } else { 0.012 } {
                 if firm.len() > 1 {
                     firm = &firm[1..];
                 } else if !settling {

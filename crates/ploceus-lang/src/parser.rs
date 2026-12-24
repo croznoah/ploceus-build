@@ -1375,7 +1375,9 @@ impl Parser {
             if LOAD_KINDS.contains(&w.as_str()) {
                 break;
             }
-            if !LOAD_WORDS.contains(&w.as_str()) {
+            // (`load 20 N on hook.tip along -z`, as features say which way they go.)
+            let which_way = w == "along";
+            if !LOAD_WORDS.contains(&w.as_str()) && !which_way {
                 let span = self.span();
                 let d = Diag::error("E0110", format!("`{w}` does not go in a load line"), span);
                 return Err(match suggest(&w, LOAD_WORDS.iter().copied()) {
@@ -1383,7 +1385,10 @@ impl Parser {
                     None => d.fix("a load line is `load 20 N at hook.tip toward -z`: `at` a point or face, `on` faces it spreads over, `toward` a direction, `around` an axis (torque), `cycles: 10000` times it comes and goes, `for: 1 year` it stays on"),
                 });
             }
-            let kw = self.ident("at, on, toward or around")?;
+            let mut kw = self.ident("at, on, toward or around")?;
+            if which_way {
+                kw.name = if kind.name == "torque" { "around" } else { "toward" }.into();
+            }
             self.eat_sym(":");
             if self.at_line_end() {
                 return Err(self.unexpected(&format!("a value after `{}`", kw.name)));
@@ -1404,6 +1409,9 @@ impl Parser {
                 continue;
             }
             let value = self.additive()?;
+            if self.is_sym(",") && matches!(kw.name.as_str(), "on" | "at") {
+                return Err(self.unexpected("the end of this load line").fix(format!("one line loads one face: write a `{}` line for each, with its share of the load", kind.name)));
+            }
             clauses.push(Clause { kw, value: Some(value) });
         }
         let label = self.opt_str();
@@ -1696,7 +1704,7 @@ impl Parser {
         self.peek();
         let from = self.pos;
         let start = self.span();
-        if matches!(self.t[from].tok, Tok::Ident(_) | Tok::Num(_, None)) {
+        if matches!(&self.t[from].tok, Tok::Ident(w) if w != "if") || matches!(self.t[from].tok, Tok::Num(_, None)) {
             let first = self.spec_word();
             // `40x10` alone: a number is not followed at once by a name in a value.
             let size = matches!((&self.t[from].tok, &self.t[from + 1].tok), (Tok::Num(..), Tok::Ident(_))) && self.pos > from + 1;
@@ -1759,6 +1767,25 @@ impl Parser {
             Tok::Str(s) => {
                 self.bump();
                 Ok(Expr { kind: ExprKind::Str(s), span })
+            }
+            // `if i == 1 then 4 else 2`: one value or the other.
+            Tok::Ident(w) if w == "if" && !matches!(self.peek2(), Tok::Sym(":" | "," | ")" | "=")) => {
+                self.bump();
+                let when = self.expr()?;
+                let word = |p: &mut Self, w: &str| -> PResult<()> {
+                    if !matches!(p.peek(), Tok::Ident(x) if x == w) {
+                        return Err(p.unexpected(&format!("`{w}`")).fix("one value or the other is `if a > b then 4 else 2`, both always written; for more than two, another `if` after `else`"));
+                    }
+                    p.bump();
+                    Ok(())
+                };
+                word(self, "then")?;
+                let yes = self.additive()?;
+                word(self, "else")?;
+                let no = self.additive()?;
+                let whole = span.to(no.span);
+                let args = [when, yes, no].into_iter().map(|value| Arg { name: None, value }).collect();
+                Ok(Expr { kind: ExprKind::Call { callee: Box::new(Expr { kind: ExprKind::Name("if".into()), span }), args }, span: whole })
             }
             Tok::Ident(w) => {
                 self.bump();
