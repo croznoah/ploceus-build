@@ -291,7 +291,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("W0766", "a sheet part has bends with no radius, or tighter than its material takes without cracking"),
     ("W0767", "a sheet part has legs too short for the die to hold, or holes so near a bend they are pulled out of round"),
     ("W0768", "a part cut out of sheet is not flat, or has pockets and slopes that need machining after"),
-    ("W0769", "a sheet part has holes or strips too narrow for how thick it is"),
+    ("W0769", "a sheet part has holes, strips or gear teeth too narrow for how thick it is"),
     ("W0770", "a moulded or cast part has walls straight along the way the mould opens: with no draft they stick"),
     ("W0771", "a moulded or cast part has walls too thin to fill, too thick to cool without sinking, or uneven"),
     ("W0773", "a tolerance or surface finish finer than the way the part is made holds without another step"),

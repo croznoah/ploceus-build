@@ -1,6 +1,6 @@
 //! Machined parts: what round cutters coming straight in from a few sides can and cannot leave.
 
-use super::shape::{Shape, Spot};
+use super::shape::{Of, Shape, Spot};
 use super::{Report, mm, plural, rules, thin, up};
 use crate::material::Material;
 use ploceus_geom::Vec3;
@@ -17,7 +17,9 @@ pub fn look(s: &Shape, m: &Material, r: &mut Report) {
     holes(s, r);
     walls(s, m, r);
     let n = r.setups.len();
+    let teeth = if s.kinds.iter().any(|k| matches!(k, Of::Tooth { .. })) { ", its teeth on a gear cutter" } else { "" };
     r.takes = if n == 0 { "no side a cutter reaches it from".into() } else { format!("held {}, cut from {}", if n == 1 { "once".to_string() } else { format!("{n} ways up") }, r.setups.iter().map(|d| way(*d)).collect::<Vec<_>>().join(", ")) };
+    r.takes += teeth;
 }
 
 /// A direction as a design writes it, or its numbers.
@@ -59,8 +61,9 @@ fn reach(s: &Shape, r: &mut Report) -> Vec<FaceId> {
         let sees = |i: usize| seen(s, &s.spots[i], *d) && (bores.get(&s.spots[i].face).is_some_and(|a| a.dot(*d).abs() > 0.999) || !down_a_slot(s, &s.spots[i], *d));
         of.iter().copied().zip(ploceus_kernel::par::each(64, of.len(), |k| sees(of[k]))).filter(|x| x.1).map(|x| x.0).collect()
     };
-    let mut left: Vec<usize> = (0..s.spots.len()).collect();
-    let total: f64 = s.spots.iter().map(|t| t.area).sum();
+    // (A gear's teeth are cut on their own machine, from the outside or down the bore.)
+    let mut left: Vec<usize> = (0..s.spots.len()).filter(|&i| !s.tooth(s.spots[i].face)).collect();
+    let total: f64 = left.iter().map(|&i| s.spots[i].area).sum();
     // The six square ways first; the slanted ones only for what those miss.
     for (slant, dirs) in [(false, &ways[..6]), (true, &ways[6..])] {
         // Slanted, only square onto a face or down a hole the others miss.
@@ -87,7 +90,13 @@ fn reach(s: &Shape, r: &mut Report) -> Vec<FaceId> {
             can.iter_mut().for_each(|v| v.retain(|&i| !has[i]));
         }
     }
-    let lost = by_face(s, &left);
+    let mut lost = by_face(s, &left);
+    lost.retain(|x| !s.broached_face(x.0));
+    // The sides of an open vee go with the pointed cutter that leaves its bottom.
+    if !lost.is_empty() {
+        let vees: Vec<_> = s.sharp_inside().into_iter().filter(|c| s.vee(c)).collect();
+        lost.retain(|x| !vees.iter().any(|c| c.faces.contains(&x.0) && s.on(x.0).all(|t| s.clear(t.p + t.n * 0.02, (c.n[0] + c.n[1]).normalized()))));
+    }
     if lost.is_empty() {
         r.ok("a cutter reaches every face");
     } else {
@@ -145,6 +154,8 @@ fn sharp(s: &Shape, r: &mut Report, lost: &[FaceId]) {
             // that stands along it.
             !(0..2).any(|k| c.n[1 - k].dot(c.n[k]) > -0.02 && s.clear(from, c.n[k]))
         })
+        // Nor does a corner need rounding that a pointed cutter or a broach leaves in one pass.
+        .filter(|c| !s.vee(c) && !s.straight(c.edge).is_some_and(|a| s.broached(c.p + (c.n[0] + c.n[1]).normalized() * 0.05, a)))
         .collect();
     if bad.is_empty() {
         r.ok("no sharp inside corners");
@@ -175,6 +186,7 @@ fn deep(s: &Shape, r: &mut Report, lost: &[FaceId]) {
             let mine: Vec<&Spot> = s.on(c.face).collect();
             !ways.iter().filter(|d| d.dot(c.axis).abs() < 0.02).any(|d| mine.iter().filter(|t| seen(s, t, *d)).count() * 10 >= mine.len() * 9)
         })
+        .filter(|c| !s.broached_face(c.face))
         .map(|c| (c.length / (2.0 * c.r), c.r, c.mid))
         .collect();
     if bad.is_empty() {

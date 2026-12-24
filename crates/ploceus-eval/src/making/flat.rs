@@ -1,8 +1,8 @@
 //! Parts out of sheet: bent on a press, or only cut out flat.
 
 use super::cutter::names;
-use super::shape::{Corner, Round, Shape};
-use super::{Report, mm, plural, rules, thin};
+use super::shape::{Corner, Of, Round, Shape};
+use super::{Report, mm, plural, rules, thin, up};
 use crate::material::Material;
 use ploceus_geom::{Surface, Vec3};
 use ploceus_kernel::{EdgeId, FaceId};
@@ -196,13 +196,25 @@ fn small(s: &Shape, t: f64, hole: f64, web: f64, r: &mut Report) {
     if let Some(h) = tiny.first() {
         r.add("W0769", "Holes too small for the sheet", &tiny.iter().map(|h| h.mid).collect::<Vec<_>>(), format!("{} narrower than {} mm sheet allows: `{}` is {} mm wide", plural(tiny.len(), "hole"), mm(t), s.label(h.face), mm(2.0 * h.r)), format!("{} mm or more, or drill it afterwards", mm(hole * t)));
     }
+    // Teeth taper: they are as thick as half-way up them.
+    let fine: Vec<(f64, f64, Vec3)> = {
+        let mut v: Vec<(f64, f64, Vec3)> = s.spots.iter().enumerate().filter(|x| s.kinds[x.1.face.ix()] == Of::Tooth { straight: true } && s.label(x.1.face).contains("flank")).filter_map(|(i, x)| s.through()[i].map(|d| (d, x.area, x.p))).collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    };
+    let half: f64 = 0.5 * fine.iter().map(|x| x.1).sum::<f64>();
+    let mut sum = 0.0;
+    let tooth = fine.iter().find(|x| { sum += x.1; sum >= half }).filter(|x| x.0 < 0.95 * web * t);
+    if let Some((k, _, at)) = tooth {
+        r.add("W0769", "Teeth too fine for the sheet", &[*at], format!("teeth {} mm thick, cut out of {} mm sheet: they burn away or come out ragged", mm(*k), mm(t)), format!("a module of {} mm or more, sheet of {} mm or less, or `made: machined`", mm(up(web * t * 2.0 / std::f64::consts::PI)), mm((k / web * 10.0).floor() / 10.0)));
+    }
     let w = thin(s, web * t);
     if let Some((k, at, face)) = w.first() {
         let mut spots = vec![*at];
         spots.extend(w.iter().skip(1).map(|x| x.1));
         r.add("W0769", "Strips too narrow", &spots, format!("a strip {} mm wide is left at `{face}` in {} mm sheet: it warps or burns away", mm(*k), mm(t)), format!("{} mm or more", mm(web * t)));
     }
-    if tiny.is_empty() && w.is_empty() {
+    if tiny.is_empty() && w.is_empty() && tooth.is_none() {
         r.ok("holes and strips wide enough");
     }
 }

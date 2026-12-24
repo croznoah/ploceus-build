@@ -1,5 +1,6 @@
 //! A part's faces, edges and thickness, as the ways of making it ask about them.
 
+use super::{Mark, Marked};
 use ploceus_kernel::par::each;
 use crate::checks::Bvh;
 use ploceus_geom::math::Math;
@@ -44,10 +45,23 @@ pub struct Round {
     pub hollow: bool,
 }
 
+/// What a face is of, where that is more than the body of the part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Of {
+    Body,
+    /// Not judged at all: a thread, or lettering.
+    Skip,
+    /// The teeth of a gear, rack or worm: a gear cutter makes the gaps between them, and in a
+    /// mould they are short and lean by themselves. `straight`: they run along one direction.
+    Tooth { straight: bool },
+    /// A knurl, dimples or bumps: relief on a face, not a wall.
+    Texture,
+}
+
 pub struct Shape<'a> {
     pub b: &'a Body,
-    /// Features whose faces are not judged (threads).
-    pub skip: Vec<String>,
+    /// What each face is of.
+    pub kinds: Vec<Of>,
     pub spots: Vec<Spot>,
     pub rounds: Vec<Round>,
     /// Each face's spots, by their places in `spots`.
@@ -59,7 +73,8 @@ pub struct Shape<'a> {
 }
 
 impl<'a> Shape<'a> {
-    pub fn new(b: &'a Body, skip: Vec<String>) -> Shape<'a> {
+    pub(super) fn new(b: &'a Body, marks: &[Mark]) -> Shape<'a> {
+        let kinds = kinds(b, marks);
         let mesh = ploceus_kernel::tessellate(b, &MeshParams { chord_tol: 0.03, max_angle: 0.2 });
         let mut spots: Vec<Spot> = Vec::new();
         let corners = |t: &[u32; 3]| t.map(|k| mesh.positions[k as usize]);
@@ -69,7 +84,7 @@ impl<'a> Shape<'a> {
             let [p, q, r] = corners(t);
             let n = (q - p).cross(r - p);
             let area = 0.5 * n.length();
-            if area < 1e-9 || skip.contains(&b.faces[f.ix()].tag.feature) {
+            if area < 1e-9 || kinds[f.ix()] == Of::Skip {
                 continue;
             }
             let (n, k) = (n.normalized(), ((area / each).ceil() as usize).clamp(1, 400));
@@ -92,7 +107,7 @@ impl<'a> Shape<'a> {
         spots.iter().enumerate().for_each(|(i, s)| of[s.face.ix()].push(i as u32));
         let whole = mesh.clone();
         let (near, rays) = ploceus_kernel::par::both(|| crate::TriTree::new(&whole), || Bvh::new(mesh));
-        let mut s = Shape { b, skip, spots, rounds: Vec::new(), of, through: Default::default(), rays, near };
+        let mut s = Shape { b, kinds, spots, rounds: Vec::new(), of, through: Default::default(), rays, near };
         s.rounds = s.find_rounds();
         s
     }
@@ -103,7 +118,17 @@ impl<'a> Shape<'a> {
     }
 
     pub fn skipped(&self, f: FaceId) -> bool {
-        self.skip.contains(&self.b.faces[f.ix()].tag.feature)
+        self.kinds[f.ix()] == Of::Skip
+    }
+
+    /// Whether `f` is of a gear's teeth.
+    pub fn tooth(&self, f: FaceId) -> bool {
+        matches!(self.kinds[f.ix()], Of::Tooth { .. })
+    }
+
+    /// Whether `f` is of the body of the part: not of its teeth, nor of a texture on it.
+    pub fn body(&self, f: FaceId) -> bool {
+        self.kinds[f.ix()] == Of::Body
     }
 
     /// Which way face `f` looks at `p` (a point on it).
@@ -180,7 +205,7 @@ impl<'a> Shape<'a> {
             let e = EdgeId(i as u32);
             let f = self.b.edge_faces(e);
             let [f1, f2] = f[..] else { continue };
-            if f1 == f2 || self.skipped(f1) || self.skipped(f2) || ploceus_kernel::edge_is_smooth(self.b, e) {
+            if f1 == f2 || self.skipped(f1) || self.skipped(f2) || self.tooth(f1) && self.tooth(f2) || ploceus_kernel::edge_is_smooth(self.b, e) {
                 continue;
             }
             let ed = &self.b.edges[i];
@@ -197,12 +222,69 @@ impl<'a> Shape<'a> {
         out
     }
 
+    /// Whether a tool that runs right along the line through `p` (just off the skin) leaves it as
+    /// it is, however sharp: nothing stands past either end.
+    fn runs_out(&self, p: Vec3, along: Vec3) -> bool {
+        self.clear(p, along) && self.clear(p, -along)
+    }
+
+    /// Whether a pointed cutter leaves the corner: it is straight, runs out at both ends, and lies
+    /// open between its two faces (a vee, a serration, a tooth somebody drew).
+    pub fn vee(&self, c: &Corner) -> bool {
+        let (Some(a), out) = (self.straight(c.edge), (c.n[0] + c.n[1]).normalized()) else { return false };
+        let from = c.p + out * 0.05;
+        // (The sharpest such cutters are about 25° across.)
+        c.n[0].dot(c.n[1]) > -0.906 && self.clear(from, out) && self.runs_out(from, a)
+    }
+
+    /// Whether `p`, just off the skin, is in a groove down the side of a hole, that a broach pulled
+    /// through the hole along `a` leaves: a keyway, a spline, the flat of a D.
+    pub fn broached(&self, p: Vec3, a: Vec3) -> bool {
+        self.rounds.iter().any(|h| {
+            let v = p - h.mid;
+            let z = v.dot(h.axis);
+            let radial = v - h.axis * z;
+            let far = radial.length();
+            // (Most of the hole is still there, and the groove is shallow beside it.)
+            h.hollow && h.turn > 0.4 * std::f64::consts::TAU && h.axis.cross(a).length() < 1e-3 && z.abs() < 0.5 * h.length && far < 1.5 * h.r && far > 1e-6 && self.far(p, -radial / far).is_none_or(|x| x > far) && self.runs_out(p, h.axis)
+        })
+    }
+
+    /// Whether all of face `f` is left by a broach.
+    pub fn broached_face(&self, f: FaceId) -> bool {
+        let ways: Vec<Vec3> = self.rounds.iter().filter(|h| h.hollow).map(|h| h.axis).collect();
+        ways.iter().any(|a| self.on(f).all(|t| t.n.dot(*a).abs() < 0.02 && self.broached(t.p + t.n * 0.02, *a)))
+    }
+
+    /// The faces a texture is on, by face.
+    pub fn textured(&self) -> Vec<bool> {
+        let of = |f: FaceId| self.kinds[f.ix()] == Of::Texture;
+        let mut out = vec![false; self.kinds.len()];
+        if self.kinds.contains(&Of::Texture) {
+            for i in 0..self.b.edges.len() {
+                let f = self.b.edge_faces(EdgeId(i as u32));
+                if f.iter().any(|f| of(*f)) {
+                    f.iter().filter(|f| !of(**f)).for_each(|f| out[f.ix()] = true);
+                }
+            }
+        }
+        out
+    }
+
+    /// Which way an edge runs, where it is straight.
+    pub fn straight(&self, e: EdgeId) -> Option<Vec3> {
+        let ed = &self.b.edges[e.ix()];
+        let (p, m, q) = (ed.curve.eval(ed.t0), ed.curve.eval(0.5 * (ed.t0 + ed.t1)), ed.curve.eval(ed.t1));
+        let l = q.distance(p);
+        (l > 1e-6 && (m - p).cross(q - p).length() / l < 1e-3).then(|| (q - p) / l)
+    }
+
     fn find_rounds(&self) -> Vec<Round> {
         let mut out: Vec<Round> = Vec::new();
         for i in 0..self.b.faces.len() {
             let f = FaceId(i as u32);
             let Surface::Cylinder { frame, radius } = self.b.surface_of(f) else { continue };
-            if self.skipped(f) {
+            if !self.body(f) {
                 continue;
             }
             let (o, a) = (frame.origin, frame.z.normalized());
@@ -250,7 +332,9 @@ impl<'a> Shape<'a> {
         };
         for i in 0..self.b.faces.len() {
             let f = FaceId(i as u32);
-            if let Surface::Plane { .. } = self.b.surface_of(f) {
+            if let Surface::Plane { .. } = self.b.surface_of(f)
+                && self.body(f)
+            {
                 if let Some(s) = self.on(f).next() {
                     let area: f64 = self.on(f).map(|s| s.area).sum();
                     put(&mut out, s.n, area);
@@ -267,6 +351,74 @@ impl<'a> Shape<'a> {
         own.sort_by(|a, b| b.1.total_cmp(&a.1));
         out.into_iter().chain(own.into_iter().take(24)).map(|x| x.0).collect()
     }
+}
+
+/// What each face of `b` is of. Teeth are told by the names a gear gives its faces, not by the line
+/// that made it: a gear inside a component, copied or mirrored is one too.
+fn kinds(b: &Body, marks: &[Mark]) -> Vec<Of> {
+    // A face by what made it, and its own name there ("c", "g." and "flank" of `c.g.flank`).
+    let parts = |i: usize| -> (&str, &str, &str) {
+        let t = &b.faces[i].tag;
+        let role = t.role.split('(').next().unwrap_or(&t.role);
+        let at = role.rfind('.').map_or(0, |k| k + 1);
+        (&t.feature, &role[..at], &role[at..])
+    };
+    let n = b.faces.len();
+    let marked: Vec<Option<Marked>> = (0..n).map(|i| { let p = parts(i); marks.iter().find(|m| m.of(p.0, p.1)).map(|m| m.kind) }).collect();
+    // What has flanks with tips or roots is a gear.
+    let mut has: std::collections::HashMap<(&str, &str), (bool, bool)> = Default::default();
+    for (f, at, own) in (0..n).filter(|&i| marked[i].is_none()).map(parts) {
+        let e = has.entry((f, at)).or_default();
+        e.0 |= own == "flank";
+        e.1 |= matches!(own, "tip" | "root");
+    }
+    let gear = |i: usize| -> bool {
+        let (f, at, own) = parts(i);
+        marked[i].is_none() && has.get(&(f, at)) == Some(&(true, true)) && matches!(own, "flank" | "tip" | "root" | "chamfer" | "runout")
+    };
+    let mut teeth: Vec<bool> = (0..n).map(gear).collect();
+    // The rounds and chamfers of their edges go with them.
+    if teeth.contains(&true) {
+        let blend = |i: usize| matches!(parts(i).2, "face" | "ball" | "chamfer");
+        let mut next: Vec<usize> = (0..n).filter(|&i| teeth[i]).collect();
+        while let Some(i) = next.pop() {
+            for g in b.edges_of_face(FaceId(i as u32)).into_iter().flat_map(|e| b.edge_faces(e)).map(|g| g.ix()) {
+                if !teeth[g] && blend(g) {
+                    teeth[g] = true;
+                    next.push(g);
+                }
+            }
+        }
+    }
+    // Straight: every flank of the gear runs along one direction.
+    let along = |i: usize| -> Option<Vec3> {
+        match b.surface_of(FaceId(i as u32)) {
+            Surface::Cylinder { frame, .. } => Some(frame.z.normalized()),
+            _ => None,
+        }
+    };
+    let flat = |i: usize| matches!(b.surface_of(FaceId(i as u32)), Surface::Plane { .. });
+    let mut straight: std::collections::HashMap<(&str, &str), bool> = Default::default();
+    for (key, _) in has.iter().filter(|x| *x.1 == (true, true)) {
+        let own: Vec<usize> = (0..n).filter(|&i| gear(i) && { let p = parts(i); (p.0, p.1) == *key && !matches!(p.2, "chamfer" | "runout") }).collect();
+        let axis = own.iter().find_map(|&i| along(i));
+        straight.insert(*key, own.iter().all(|&i| match (along(i), axis) {
+            (Some(a), Some(x)) => a.cross(x).length() < 1e-3,
+            _ => flat(i),
+        }));
+    }
+    let of_one = straight.values().all(|s| *s);
+    (0..n)
+        .map(|i| {
+            let p = parts(i);
+            match marked[i] {
+                _ if teeth[i] => Of::Tooth { straight: straight.get(&(p.0, p.1)).copied().unwrap_or(of_one) },
+                Some(Marked::Skip) => Of::Skip,
+                Some(Marked::Texture) => Of::Texture,
+                None => Of::Body,
+            }
+        })
+        .collect()
 }
 
 /// The angle a face that looks along `n` leans from the direction `a`, degrees.
