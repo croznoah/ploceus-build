@@ -87,18 +87,20 @@ fn budget(fine: bool, quick: f64) -> Duration {
 pub(crate) struct Shop<'a> {
     pub parts: &'a [PartModel],
     pub loads: &'a [LoadCase],
+    pub hardware: &'a [crate::hardware::Line],
     pub mat: Box<dyn Fn(&PartModel) -> Res<SimMat> + 'a>,
 }
 
 impl<'a> Shop<'a> {
     pub fn of(model: &'a Model) -> Shop<'a> {
-        Shop { parts: &model.parts, loads: &model.loads, mat: Box::new(move |pm| fea::material(model, pm)) }
+        Shop { parts: &model.parts, loads: &model.loads, hardware: &model.hardware, mat: Box::new(move |pm| fea::material(model, pm)) }
     }
     /// While the design is still being built.
     pub fn building(ev: &'a crate::Ev, model: &'a Model) -> Shop<'a> {
         Shop {
             parts: &ev.parts,
             loads: &model.loads,
+            hardware: &model.hardware,
             mat: Box::new(|pm| {
                 let (side, how) = crate::printing::side_for(pm, &crate::printing::loads(), None);
                 crate::sim::mat::of(pm, &crate::printer::current(), &side, how)
@@ -127,6 +129,26 @@ impl<'a> Shop<'a> {
             (true, false) => Ok(both),
             _ => Ok(held),
         }
+    }
+    /// The nut the design's hardware lines put on a screw's axis: how far along the screw its
+    /// near face is, and the part it lies against.
+    fn nut_on(&self, head: Vec3, way: Vec3, d: f64) -> Option<(f64, usize)> {
+        let (_, h) = crate::catalog::nut_for(d)?;
+        let own = self.hardware.iter().filter(|l| l.kind.contains("nut")).flat_map(|l| &l.placed);
+        self.hardware
+            .iter()
+            .filter_map(|l| l.nuts.as_ref())
+            .flat_map(|n| &n.1)
+            .chain(own)
+            .filter(|(_, f)| f.z.dot(way).abs() > 0.99)
+            .filter_map(|(part, f)| {
+                let off = f.origin - head;
+                let t = off.dot(way);
+                let near = if f.z.dot(way) > 0.0 { t } else { t - h };
+                let j = self.parts.iter().position(|p| p.name == *part)?;
+                ((off - way * t).length() < 0.5 && near > 0.5 && near < 150.0).then_some((near, j))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
     }
     fn case(&self, name: &str) -> Res<&'a LoadCase> {
         self.loads.iter().find(|c| c.name == name).ok_or_else(|| format!("no load case `{name}`"))
@@ -498,6 +520,15 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
         for (feat, size, d, frames) in &p.screws {
             for fr in frames {
                 let way = -fr.z;
+                // A nut on its axis, in another part's pocket or on its far face.
+                if let Some((free, j)) = shop.nut_on(fr.origin, way, *d).filter(|n| n.1 != i && counts(&shop.parts[n.1])) {
+                    let (Ok(own), Ok(m)) = ((shop.mat)(p), (shop.mat)(&shop.parts[j])) else { continue };
+                    let head = std::f64::consts::FRAC_PI_4 * ((1.8 * d).powi(2) - (1.1 * d).powi(2));
+                    let preload = tight.unwrap_or(0.2 * own.m.yield_xy.min(m.m.yield_xy).min(60.0) * head);
+                    let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin), way: p3(way), d: *d, free, thread: 0.0, nut: true, preload, e: 200_000.0 };
+                    screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
+                    continue;
+                }
                 let start = fr.origin + (fr.x * 0.95 + fr.y * 0.31) * (0.5 * d + 0.03) - way * 0.01;
                 let hit = shop.parts.iter().enumerate().filter(|(j, q)| *j != i && counts(q)).filter_map(|(j, q)| {
                     let b = q.body.as_ref()?;
@@ -516,7 +547,7 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
                     let pull = ploceus_sim::fasteners::self_tapping(&m.m, *d, 0.15 * d, thread).pullout;
                     (0.2 * own.m.yield_xy.min(60.0) * head).min(pull / 3.0)
                 });
-                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin), way: p3(way), d: *d, free, thread, preload, e: 200_000.0 };
+                let bolt = Bolt { name: format!("{}.{feat}", p.name), parts: (i, j), head: p3(fr.origin), way: p3(way), d: *d, free, thread, nut: false, preload, e: 200_000.0 };
                 screws.push(Screw { from: i, into: j, size: size.clone(), bolt });
             }
         }
@@ -572,6 +603,11 @@ pub(crate) fn hold(shop: &Shop, part: &str, case: &str, glued: &Glued, tight: Op
                 joints.push(Joint { parts: (a, b), glued: glue, friction: mats[a].m.friction.min(mats[b].m.friction).clamp(0.05, 0.6) });
             }
         }
+    }
+    if let Glued::These(v) = glued
+        && let Some(p) = v.iter().find(|p| !joints.iter().any(|j| j.glued && [j.parts.0, j.parts.1].iter().any(|&k| shop.parts[members[k]].name == **p)))
+    {
+        return Err(format!("`glued:` names `{p}`, which touches none of the others it names here: glue parts that lie against each other"));
     }
     key.text(&format!("{joints:?}"));
     screws.retain(|s| members.contains(&s.from) && members.contains(&s.into));

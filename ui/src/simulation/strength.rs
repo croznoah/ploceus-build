@@ -122,8 +122,7 @@ fn design_checks(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, a: &a
         return;
     }
     let checks = &frame.build.checks;
-    let said = |text: &str| text.starts_with("safety_factor(") || text.starts_with("deflection(");
-    let open = sim.checks_open.unwrap_or_else(|| a.checks.iter().any(|&i| checks[i].pass == Some(false) && !said(&checks[i].text)));
+    let open = sim.checks_open.unwrap_or_else(|| a.checks.iter().any(|&i| checks[i].pass == Some(false) && !answers::plain(&checks[i].text)));
     if section(ui, t, icons::LIST_CHECKS, "Checks in the design", None, open) {
         sim.checks_open = Some(!open);
     }

@@ -47,6 +47,8 @@ pub struct Bolt {
     /// How far it goes before its thread holds, and how far its thread goes in.
     pub free: f64,
     pub thread: f64,
+    /// It goes through both, and a nut `free` along it pulls on the second part's face there.
+    pub nut: bool,
     /// What it is tightened to, N.
     pub preload: f64,
     /// Its material's modulus, MPa.
@@ -329,7 +331,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
                 size.refine_ball(b.head, 1.2 * b.d, fine);
             }
             if b.parts.1 == i {
-                size.refine_ball(std::array::from_fn(|k| b.head[k] + b.way[k] * (b.free + 0.5 * b.thread)), 0.5 * b.thread + 0.5 * b.d, fine);
+                size.refine_ball(std::array::from_fn(|k| b.head[k] + b.way[k] * (b.free + 0.5 * b.thread)), if b.nut { 1.2 * b.d } else { 0.5 * b.thread + 0.5 * b.d }, fine);
             }
         }
         size.limit_gradation(0.6);
@@ -381,7 +383,7 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             };
             let head = round(models[i], |c, n| { let (t, r) = off(c); t.abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) < -0.7 }, b.head);
             let hold: P3 = std::array::from_fn(|k| b.head[k] + b.way[k] * (b.free + 0.5 * b.thread));
-            let thread = round(models[j], |c, n| { let (t, r) = off(c); t > b.free - 0.1 && t < b.free + b.thread && r < 0.8 * b.d && dot(n, b.way).abs() < 0.5 }, hold);
+            let thread = if b.nut { round(models[j], |c, n| { let (t, r) = off(c); (t - b.free).abs() < 0.3 * b.d && r < 1.1 * b.d && dot(n, b.way) > 0.7 }, hold) } else { round(models[j], |c, n| { let (t, r) = off(c); t > b.free - 0.1 && t < b.free + b.thread && r < 0.8 * b.d && dot(n, b.way).abs() < 0.5 }, hold) };
             let nodes = thread.into_iter().map(|(v, w)| (from[j] + v, w)).chain(head.into_iter().map(|(v, w)| (from[i] + v, -w))).collect();
             // The rod between, about half way into the thread; sideways as much as the plastic
             // round it gives way.
@@ -600,7 +602,9 @@ pub fn solve(bodies: &[FeaProblem], joints: &[Joint], bolts: &[Bolt], opts: &Ass
             }
         }
     }
-    if !cg.converged {
+    // (One that nothing holds has no place to settle in: that it goes, more than half its own size,
+    // is the answer.)
+    if !cg.converged && gone(&u).is_empty() {
         return Err(out_of_time("solving for how the parts press on each other (it did not settle)"));
     }
 

@@ -90,7 +90,7 @@ pub fn read(path: &Path) -> Read {
         }
         slot
     };
-    slot.get_or_init(|| {
+    let got = slot.get_or_init(|| {
         let bytes = std::fs::read(path).map_err(unread)?;
         ploceus_kernel::step_read::read_step(&String::from_utf8_lossy(&bytes)).map(Arc::new).map_err(|e| {
             use ploceus_kernel::FaultKind as K;
@@ -106,8 +106,13 @@ pub fn read(path: &Path) -> Read {
                 fault: Some(e),
             }
         })
-    })
-    .clone()
+    });
+    // Not kept: a file that could not be opened (it may be let be read later, with the same
+    // size and time), or one that the build's time ran out on.
+    if got.as_ref().is_err_and(|e| e.fault.is_none()) || got.is_err() && ploceus_kernel::budget::spent() {
+        FILES.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, s)| !Arc::ptr_eq(s, &slot));
+    }
+    got.clone()
 }
 
 fn hex(c: [f64; 3]) -> String {
@@ -249,9 +254,14 @@ pub(crate) fn call(base_dir: Option<&Path>, a: &mut Args, s: Span) -> R<Value> {
     Ok(Value::Shape(Box::new(Shape { kind: ShapeKind::Freeform(Arc::new(Spec::Import(Arc::new(spec)))), h: None, desc })))
 }
 
-/// The STEP file a part starts from (`body = import("robot.step", solid: 3)`), as written.
+/// The STEP file a part is all of (`body = import("robot.step", solid: 3)`), as written: none
+/// when the design puts it elsewhere, or cuts it or adds to it.
 pub(crate) fn file_of(p: &Part) -> Option<&str> {
-    let FeatureOp::Shape { shape, .. } = &p.features.first()?.op else { return None };
+    let [f] = p.features.as_slice() else { return None };
+    let FeatureOp::Shape { shape, clauses, .. } = &f.op else { return None };
+    if !clauses.is_empty() {
+        return None;
+    }
     let ExprKind::Call { callee, args } = &shape.kind else { return None };
     if !matches!(&callee.kind, ExprKind::Name(n) if n == "import") {
         return None;

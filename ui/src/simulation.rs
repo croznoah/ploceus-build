@@ -124,6 +124,8 @@ struct Sim {
     /// The check whose study the page shows, else which of those that fit the design, and whether
     /// that is given longer to run.
     subject: Option<usize>,
+    /// The text of the last build shown, as its revision.
+    built_of: String,
     offer: usize,
     longer: bool,
     /// The page and the build (its text) that were built again by themselves, as a check there had
@@ -571,6 +573,11 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
         sim.build = Some(doc.builds_done);
         sim.archive = runs::Archive::open(&doc.path, &b.revision);
         sim.selected = None;
+        // (A new text may order its checks another way, and what fails in it comes first.)
+        if sim.built_of != b.revision {
+            sim.built_of = b.revision.clone();
+            sim.subject = None;
+        }
         sim.probe = None;
         sim.edit = None;
         sim.pick = None;
@@ -621,7 +628,7 @@ pub fn show(app: &mut App, ui: &mut Ui, rect: Rect) {
             // (Settled, unless the check picked or the one that fails is about time.)
             let asks = sim.subject.filter(|i| a.checks.contains(i)).or_else(|| a.checks.iter().copied().find(|&i| b.checks[i].pass == Some(false)));
             let course = sim.course.unwrap_or_else(|| asks.and_then(|i| answers::over_time(&b.checks[i].text)));
-            Some(Source::Heat(answers::hot_case(&b, heat, a)?, course))
+            Some(Source::Heat(answers::hot_case(&b, heat, a, sim.subject)?, course))
         }),
         Page::Group(g) if g.studied() => summary.get(g).and_then(|a| study::asked(&b, a, sim.subject, sim.offer, sim.longer)).map(Source::Study),
         _ => None,

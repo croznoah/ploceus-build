@@ -1156,6 +1156,10 @@ impl eframe::App for App {
             self.editor.chat.strengths(now, |design| {
                 let busy = docs.get(&design).is_some_and(|d| d.building().is_some());
                 let p = projects.iter().find(|p| p.id == design).filter(|_| !busy)?;
+                // (A last build with errors has no answers: the ones shown are of the one before.)
+                if docs.get(&design).and_then(|d| d.latest.as_ref()).is_some_and(|b| b.errors > 0) {
+                    return Some(Vec::new());
+                }
                 Some(crate::simulation::held(p.model))
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(250));

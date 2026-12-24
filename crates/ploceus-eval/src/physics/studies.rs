@@ -1,6 +1,7 @@
 //! The checks on `crate::studies`: how a part rings, what heat does to its strength, how it bends
 //! a long way, how parts hold together, and what it has to spare.
 
+use std::cell::RefCell;
 use super::{Answer, Climate, Cx, Res, heat, named, positional, pt};
 use crate::loads::LoadCase;
 use crate::sim::g;
@@ -60,7 +61,7 @@ pub(crate) fn check(cx: &Cx, text: &str, name: &str, args: &[Arg], limit: Option
         _ => None,
     };
     let case = case_name(args)?;
-    let a = Asked { cx, shop: &shop, name, args, part: &part, i, fine, case: case.as_deref(), limit, less };
+    let a = Asked { cx, shop: &shop, name, args, part: &part, i, fine, case: case.as_deref(), limit, less, asking: RefCell::new(None) };
     let f = match name {
         "natural_frequency" | "resonance_gap" => a.rings(),
         "heat_stress" | "heat_deflection" | "heat_safety" => a.hot(),
@@ -69,6 +70,10 @@ pub(crate) fn check(cx: &Cx, text: &str, name: &str, args: &[Arg], limit: Option
         _ => a.holds(),
     }
     .map_err(|e| {
+        // (The app gives one that ran out of time another go, and needs to know what it asked.)
+        if let Some((case, ask)) = a.asking.take().filter(|_| e.contains("did not finish within its budget")) {
+            cx.studied.borrow_mut().push(Studied { check: text.into(), part: part.clone(), case, fine, ask });
+        }
         // The line that asks for the longer run.
         e.replace(crate::sim::fea::LONGER, "for a run of up to 20 s (cached once done), put `fine: true` in the check's brackets")
     })?;
@@ -95,6 +100,8 @@ struct Asked<'a, 'b> {
     case: Option<&'a str>,
     limit: Option<f64>,
     less: bool,
+    /// What is being solved now: the case, and what of it.
+    asking: RefCell<Option<(String, Ask)>>,
 }
 
 impl Asked<'_, '_> {
@@ -102,8 +109,14 @@ impl Asked<'_, '_> {
         named(self.args, k)
     }
 
+    fn asks(&self, case: &LoadCase, ask: Ask) {
+        *self.asking.borrow_mut() = Some((case.name.clone(), ask));
+    }
+
     /// The worst of the cases.
     fn worst(&self, cases: &[&LoadCase], low_is_bad: bool, f: impl Fn(&LoadCase) -> Res<Found>) -> Res<Found> {
+        // (`flex_force(clip) >= 5 N`: the case with the least is the one to judge.)
+        let low_is_bad = if self.limit.is_some() { !self.less } else { low_is_bad };
         let mut worst: Option<Found> = None;
         for c in cases {
             let mut x = f(c)?;
@@ -143,6 +156,7 @@ impl Asked<'_, '_> {
         };
         let cases = self.shop.cases(self.part, self.case, false)?;
         self.worst(&cases, true, |c| {
+            self.asks(c, Ask::Rings(at.as_ref().map(|a| a.0)));
             let v = studies::ring(self.shop, self.part, &c.name, self.fine)?;
             let first = v.result.modes.first().ok_or("no way it rings was found")?;
             let all: Vec<String> = v.result.modes.iter().map(|m| g(m.hz)).collect();
@@ -211,6 +225,7 @@ impl Asked<'_, '_> {
         self.worst(&cases, self.name == "heat_safety", |c| {
             let (warm, how, by) = self.warm(c)?;
             let more = |value, dim, detail| Found { value, dim, detail, case: String::new(), ask: Ask::Hot(by.clone()) };
+            self.asks(c, Ask::Hot(by.clone()));
             let r = studies::warm_stress(self.shop, self.part, &c.name, &warm, self.fine)?;
             let peak = r.result.max_von_mises_away_from_sharp_edges.unwrap_or(r.result.max_von_mises);
             let far = r.result.max_displacement;
@@ -243,6 +258,7 @@ impl Asked<'_, '_> {
             return Err(format!("`flex_force` is what it takes to push `{0}` a set way: say how far, `load 1.5 mm on {0}.<feature>.<face> toward +x`", self.part));
         }
         self.worst(&cases, false, |c| {
+            self.asks(c, Ask::Bends);
             let b = studies::bend(self.shop, self.part, &c.name, self.fine)?;
             let r = &b.result;
             let at = |p: [f64; 3]| pt(Vec3 { x: p[0], y: p[1], z: p[2] });
@@ -270,6 +286,8 @@ impl Asked<'_, '_> {
             Ok(match self.name {
                 "flex" => more(or_all(r.max_displacement.value), Dim::LENGTH, format!(" at {}{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", at(r.max_displacement.at), g(100.0 * strain), self.fix(or_all(r.max_displacement.value), |_| "make it thicker where it bends (it bends as 1/thickness³) or shorter".into()))),
                 "flex_strain" => more(or_all(strain), Dim::NONE, format!(" ({}% at {}; {takes}){pushed}{gives}{}{tier}", g(100.0 * strain), pt(b.stretched.1), self.fix(or_all(strain), |_| "make the bending arm longer or thinner, or round its root".into()))),
+                // (Asked to hold at least so much: what it held up to where it gave way.)
+                _ if gave && self.limit.is_some() && !self.less => more(force, Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{tier}", g(100.0 * strain))),
                 _ => more(or_all(force), Dim::FORCE, format!("{pushed}; stretched {}% at most, {takes}{gives}{}{tier}", g(100.0 * strain), self.fix(or_all(force), |l| format!("make the arm about {}× as thick (force goes as thickness³), or longer", g((l / force).dcbrt()))))),
             })
         })
@@ -307,6 +325,7 @@ impl Asked<'_, '_> {
             return Err("nothing is held and loaded: `fixed base.<feature>.<face>` and `load 20 N on lid.<feature>.<face>`".into());
         }
         self.worst(&cases, self.name == "assembly_safety", |c| {
+            self.asks(c, Ask::Holds { glued: glued.clone(), tight, between: other.map(|o| self.cx.ev.parts[o].name.clone()) });
             let t = studies::hold(self.shop, self.part, &c.name, &glued, tight, self.fine)?;
             let name = |k: usize| format!("`{}`", self.cx.ev.parts[t.parts[k]].name);
             let r = &t.result;
@@ -374,6 +393,7 @@ impl Asked<'_, '_> {
             });
         }
         let cases = self.shop.cases(self.part, self.case, true)?;
+        self.asks(cases[0], Ask::Spares { want: want.clone(), cases: cases.iter().map(|c| c.name.clone()).collect(), holes: Vec::new(), lines: Vec::new(), tried: Err(String::new()) });
         let mut s = studies::lighter(self.shop, self.part, &cases, &want, self.fine)?;
         let kept = s.result.kept;
         let tried = match self.cx.file {

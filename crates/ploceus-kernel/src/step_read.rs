@@ -84,7 +84,12 @@ struct Parser<'a> {
     s: &'a str,
     b: &'a [u8],
     i: usize,
+    /// How many lists it is inside.
+    deep: usize,
 }
+
+/// Lists inside lists, at most: a real file has about four.
+const DEEPEST: usize = 64;
 
 impl<'a> Parser<'a> {
     fn ws(&mut self) {
@@ -129,12 +134,17 @@ impl<'a> Parser<'a> {
             self.i += 1;
             return Ok(out);
         }
+        self.deep += 1;
+        if self.deep > DEEPEST {
+            return Err(format!("lists more than {DEEPEST} deep at byte {} of the file", self.i));
+        }
         loop {
             out.push(self.value()?);
             match self.peek() {
                 b',' => self.i += 1,
                 b')' => {
                     self.i += 1;
+                    self.deep -= 1;
                     return Ok(out);
                 }
                 c => return Err(format!("unexpected `{}` at byte {} of the file", c as char, self.i)),
@@ -170,6 +180,9 @@ impl<'a> Parser<'a> {
                 while self.i < self.b.len() && self.b[self.i] != b'"' {
                     self.i += 1;
                 }
+                if self.i == self.b.len() {
+                    return Err("the file ends inside a value".into());
+                }
                 self.i += 1;
                 Ok(P::Null)
             }
@@ -178,6 +191,9 @@ impl<'a> Parser<'a> {
                 let st = self.i;
                 while self.i < self.b.len() && self.b[self.i] != b'.' {
                     self.i += 1;
+                }
+                if self.i == self.b.len() {
+                    return Err("the file ends inside a value".into());
                 }
                 self.i += 1;
                 Ok(P::Enum(&self.s[st..self.i - 1]))
@@ -210,7 +226,7 @@ fn parse(s: &str) -> Result<HashMap<u32, Ent<'_>>, String> {
     if !head.starts_with("ISO-10303-21") {
         return Err("this is not a STEP file (it does not start with ISO-10303-21)".into());
     }
-    let mut p = Parser { s, b: s.as_bytes(), i: 0 };
+    let mut p = Parser { s, b: s.as_bytes(), i: 0, deep: 0 };
     let mut out = HashMap::new();
     let mut from = 0;
     while let Some(k) = s[from..].find("DATA") {
@@ -369,8 +385,10 @@ fn decode_step_str(raw: &str) -> String {
                 i += 1;
             }
         } else if bytes[i] == b'\\' && raw[i..].starts_with("\\S\\") && i + 3 < bytes.len() {
-            out.push((bytes[i + 3].wrapping_add(128)) as char);
-            i += 4;
+            // (A letter past ASCII there is not what the standard means: kept as it is.)
+            let c = raw[i + 3..].chars().next().unwrap();
+            out.push(if c.is_ascii() { (c as u8 + 128) as char } else { c });
+            i += 3 + c.len_utf8();
         } else {
             let ch = raw[i..].chars().next().unwrap();
             out.push(ch);
@@ -1251,7 +1269,10 @@ impl<'a, 'b> Reader<'a, 'b> {
             }
         }
         let mut up_g: HashMap<u32, Vec<(u32, Frame)>> = HashMap::new();
-        for (child, ps) in &up {
+        // (In the file's order: the copies' names and numbers follow it.)
+        let mut in_order: Vec<_> = up.iter().collect();
+        in_order.sort_by_key(|x| *x.0);
+        for (child, ps) in in_order {
             let c = find(&mut group, *child);
             for (parent, t) in ps {
                 let pr = find(&mut group, *parent);
@@ -1283,7 +1304,8 @@ impl<'a, 'b> Reader<'a, 'b> {
         for &rid in &ids {
             let Some((items, ctx)) = rep_items.get(&rid).cloned() else { continue };
             let named = product.get(&find(&mut group, rid)).cloned();
-            let breps: Vec<u32> = items.iter().copied().filter(|i| is_solid(self, i) && (named.is_some() || !of_product.contains(i))).collect();
+            let placed = up.contains_key(&find(&mut group, rid));
+            let breps: Vec<u32> = items.iter().copied().filter(|i| is_solid(self, i) && (named.is_some() || placed || !of_product.contains(i))).collect();
             if breps.is_empty() {
                 continue;
             }
@@ -1640,7 +1662,8 @@ impl<'a, 'b> Reader<'a, 'b> {
                     if as_written.is_none() {
                         as_written = Some((done, self.heals.borrow().clone()));
                     }
-                    if wrong.is_empty() {
+                    // (None left to turn over, or turned over already: no other try would differ.)
+                    if wrong.iter().all(|f| turned.contains(f)) {
                         break;
                     }
                     for f in &wrong {
@@ -3298,6 +3321,9 @@ fn expand(mults: &[P], knots: &[P]) -> R<Vec<f64>> {
     for (m, k) in mults.iter().zip(knots) {
         let m = Reader::num(m)? as usize;
         let k = Reader::num(k)?;
+        if m > 64 {
+            return err(format!("a B-spline's knot is given {m} times over: more than its degree allows"));
+        }
         out.extend(std::iter::repeat_n(k, m));
     }
     Ok(out)
@@ -3912,6 +3938,18 @@ mod tests {
         let r = Reader::new(&e);
         assert_eq!(r.point(1).unwrap(), v3(1.0, 25.0, -3.0));
         assert!(matches!(e[&3].parts[0].1[4], P::Typed("LENGTH_MEASURE", _)));
+    }
+
+    #[test]
+    fn a_broken_file_is_refused_not_a_crash() {
+        let of = |data: &str| parse(&format!("ISO-10303-21;\nDATA;\n{data}")).map(|_| ());
+        assert!(of(&format!("#1=FOO({}", "(".repeat(200_000))).is_err());
+        assert!(of("#1=FOO(.MILL").is_err());
+        assert!(of("#1=FOO(\"0AF").is_err());
+        assert!(of("#1=FOO('abc").is_err());
+        assert!(expand(&[P::Num(1e10)], &[P::Num(0.0)]).is_err());
+        assert_eq!(decode_step_str("caf\\S\\i"), "caf\u{e9}");
+        assert_eq!(decode_step_str("a\\S\\\u{e9}b"), "a\u{e9}b");
     }
 
     #[test]

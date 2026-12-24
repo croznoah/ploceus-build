@@ -233,3 +233,55 @@ fn warming_ends_where_the_settled_heat_does() {
     let (settled, late) = (of("temperature(motor)"), of("temperature(motor, after"));
     assert!((settled - late).abs() < 0.3 && settled > 45.0, "{settled} {late}");
 }
+
+const BOLTED: &str = "part base material PETG { plate = box(60, 40, h: 10)
+  hole = cut hole(M5 clearance) on plate.top at {x: 0, y: 0} through
+  trap = cut hex(M5 nut) on plate.bottom at {x: 0, y: 0} }
+part arm material PETG { bar = box(x: 90, y: 20, z: 8) at {x: 25, y: 0, z: 10}
+  hole = cut hole(M5 clearance) on bar.top at {x: 0, y: 0} through }
+hardware M5x20 socket x1 at arm.hole nut: base.trap
+fixed base.plate.side(-x)
+load 20 N on arm.bar.side(+x) toward +z
+check assembly_safety(arm) >= 1
+";
+
+#[test]
+fn a_bolt_into_a_captive_nut_holds_what_it_goes_through() {
+    let c = |src: &str| check(&built(src), "assembly_safety").clone();
+    let nut = c(BOLTED);
+    assert!(nut.pass == Some(true) && nut.detail.contains("1 screw tightened"), "{}", nut.detail);
+    // About as well as the same bolt in a tapped hole.
+    let tapped = c(&BOLTED.replace("hole(M5 clearance) on plate.top", "hole(M5 tap) on plate.top").replace("  trap = cut hex(M5 nut) on plate.bottom at {x: 0, y: 0} }", "}").replace(" nut: base.trap", ""));
+    near(value(&nut), value(&tapped), 0.25, "a nut and a thread");
+}
+
+const STACKED: &str = "part a { p = box(30, 30, h: 5) }
+part b { p = box(30, 30, h: 5) at {x: 0, y: 0, z: 5} }
+part d { p = box(5, 5, h: 5) at {x: 100, y: 0, z: 0} }
+fixed a.p.bottom
+load 20 N on b.p.top toward +z
+";
+
+#[test]
+fn a_part_pulled_straight_off_comes_loose_and_glue_joins_what_touches() {
+    let m = built(&format!("{STACKED}check assembly_safety(b) >= 1\ncheck assembly_safety(b, glued: [a, d]) >= 1\ncheck assembly_safety(b, glued: [a, b]) >= 1\n"));
+    let c: Vec<_> = m.checks.iter().collect();
+    assert!(c[0].pass == Some(false) && c[0].detail.contains("`b` comes loose"), "{}", c[0].detail);
+    assert!(c[1].pass.is_none() && c[1].detail.contains("which touches none of the others"), "{}", c[1].detail);
+    assert_eq!(c[2].pass, Some(true), "{}", c[2].detail);
+}
+
+#[test]
+fn a_least_force_is_judged_in_the_case_that_has_the_least() {
+    let src = "part c material PETG { root = box(x: 6, y: 10, z: 10) at {x: -3, y: 0, z: 0}
+  arm = add box(x: 40, y: 10, z: 1.6) at {x: 20, y: 0, z: 0} }
+fixed c.root.side(-x)
+loadcase little { load 1 mm on c.arm.side(+x) toward -z }
+loadcase far { load 4 mm on c.arm.side(+x) toward -z }
+check flex_force(c) >= 1 N
+check flex_force(c) <= 1 N
+";
+    let m = built(src);
+    assert!(m.checks[0].pass == Some(false) && m.checks[0].detail.contains("[case little]"), "{}", m.checks[0].detail);
+    assert!(m.checks[1].pass == Some(false) && m.checks[1].detail.contains("[case far]"), "{}", m.checks[1].detail);
+}

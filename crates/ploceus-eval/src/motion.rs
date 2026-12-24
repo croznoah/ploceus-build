@@ -2613,8 +2613,10 @@ pub(crate) fn locked(ev: &mut Ev, file: &File, snapped: &[(String, String)]) -> 
             if gap > 0.5 {
                 continue;
             }
+            // (Of one `include`: a second copy of the file is where the design puts it.)
             if let Some(f) = from[i]
                 && from[j] == Some(f)
+                && ev.part_unit.get(i) == ev.part_unit.get(j)
             {
                 *left_out.entry(f).or_default() += 1;
                 continue;

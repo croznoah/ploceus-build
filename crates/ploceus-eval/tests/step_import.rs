@@ -275,3 +275,25 @@ fn an_included_file_is_read_as_it_is_now() {
     assert_eq!(m.diags.iter().filter(|d| d.severity == ploceus_lang::Severity::Error).map(|d| d.code).collect::<Vec<_>>(), ["E0610"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Two rings through each other are in one file; two copies of the file are where the design
+/// puts them, and there it is for the build to say whether they come apart.
+#[test]
+fn only_parts_of_one_include_are_taken_as_the_file_has_them() {
+    let dir = std::env::temp_dir().join(format!("ploceus-step-pairs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let rings = ploceus_eval::evaluate("part a { r = box(40, 40, h: 5) \n gap = cut box(26, 26) on r.top through }\npart b { r = box(x: 40, y: 5, z: 40) at {x: 20, y: 0, z: -17.5}\n gap = cut box(x: 26, y: 5, z: 26) at {x: 20, y: 0, z: -10.5} }\n");
+    let parts: Vec<StepPart> = rings.parts.iter().map(|p| StepPart { name: &p.name, body: p.body.as_ref().unwrap(), colour: None }).collect();
+    std::fs::write(dir.join("rings.step"), step_string("rings", &parts)).unwrap();
+    std::fs::write(dir.join("ring.step"), step_string("ring", &parts[..1])).unwrap();
+    let said = |src: &str| {
+        let m = ploceus_eval::evaluate_in(src, Some(&dir));
+        assert_eq!(m.parts.len(), 2, "{:?}", m.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        (m.notes.iter().any(|n| n.code == "N0309"), m.diags.iter().map(|d| d.code).chain(m.notes.iter().map(|n| n.code)).collect::<Vec<_>>())
+    };
+    let one = said("include \"rings.step\" as x\n");
+    let two = said("include \"ring.step\" as x\ninclude \"ring.step\" as y at {x: 20, z: 2.5} spin {x: 90}\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(one.0, "{:?}", one.1);
+    assert!(!two.0, "{:?}", two.1);
+}

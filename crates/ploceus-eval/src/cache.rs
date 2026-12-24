@@ -211,7 +211,7 @@ pub(crate) fn get_model(k: Key) -> Option<Model> {
 pub(crate) fn put_model(k: Key, model: &Model) {
     // A line refused for running out of time is not remembered: the next build tries again.
     // (Nor is a check that did.)
-    let late = |c: &CheckReport| c.pass.is_none() && c.detail.contains("did not finish within its budget");
+    let late = |c: &CheckReport| c.pass.is_none() && (c.detail.contains("did not finish within its budget") || c.detail.contains("simulation budget was used"));
     if crate::validate::timed_out() || model.checks.iter().any(late) {
         return;
     }

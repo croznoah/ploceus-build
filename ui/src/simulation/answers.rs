@@ -392,7 +392,13 @@ fn unanswered(c: &Check) -> bool {
 
 /// The build stopped solving it to stay quick: asked again it goes on from what is solved.
 pub fn out_of_time(c: &Check) -> bool {
-    c.pass.is_none() && c.detail.contains("budget")
+    c.pass.is_none() && ran_out(&c.detail)
+}
+
+/// Whether a refusal says that time ran out, so that another go may do. (One that is too large
+/// for the quick solve stays so: it says to ask for the finer one.)
+pub fn ran_out(why: &str) -> bool {
+    (why.contains("did not finish within its budget") || why.contains("simulation budget was used")) && !why.contains("machine was not busy")
 }
 
 /// Why a check has no answer, in a few words.
@@ -540,13 +546,13 @@ pub fn over_time(text: &str) -> Option<ploceus_eval::studies::Course> {
 }
 
 /// The case whose heat the page shows: the one a check fails in, or the first one checked.
-pub fn hot_case(b: &Build, heat: &[ploceus_eval::physics::HeatMap], a: &Answer) -> Option<String> {
+pub fn hot_case(b: &Build, heat: &[ploceus_eval::physics::HeatMap], a: &Answer, picked: Option<usize>) -> Option<String> {
     let of = |&i: &usize| {
         let said = b.checks[i].text.split_once("case:").map_or("main", |(_, r)| r.trim().split([',', ')']).next().unwrap_or_default().trim());
         heat.iter().find(|m| m.case == said)
     };
     let bad = a.checks.iter().filter(|&&i| b.checks[i].pass == Some(false));
-    bad.chain(&a.checks).find_map(of).or(heat.first()).map(|m| m.case.clone())
+    picked.iter().filter(|i| a.checks.contains(i)).chain(bad).chain(&a.checks).find_map(of).or(heat.first()).map(|m| m.case.clone())
 }
 
 /// What the design's fatigue checks ask, as the colours on that page show it: the one that fails,
@@ -878,6 +884,7 @@ pub fn case(b: &Build, part: &str, case: &str, several: bool) -> Case {
     let (safety, moved) = (a.map(|a| a.safety), a.map(|a| a.deflection));
     let status = match safety {
         None => Status::NotTested,
+        _ if fails(b, part, case) => Status::Fail,
         Some(f) if f < need.unwrap_or(1.) || moved.zip(most).is_some_and(|(m, most)| m > most) => Status::Fail,
         Some(f) if need.is_none() && f < THIN_MARGIN => Status::Warning,
         Some(_) => Status::Pass,
@@ -900,6 +907,28 @@ pub fn case(b: &Build, part: &str, case: &str, several: bool) -> Case {
 
 pub fn case_name(case: &str) -> String {
     if case == "main" { "Main load".into() } else { runs::pretty(case) }
+}
+
+/// Whether a check of the design's on this part's strength fails in this load case, however its
+/// limit is written.
+fn fails(b: &Build, part: &str, case: &str) -> bool {
+    b.checks.iter().filter(|c| c.pass == Some(false)).any(|c| {
+        let text = c.text.trim();
+        let Some((name, args)) = text.split_once('(') else { return false };
+        if group_of(text) != Group::Strength || name.contains(char::is_whitespace) {
+            return false;
+        }
+        let first = args.split([',', ')']).next().unwrap_or_default().trim();
+        let word = |s: &str| s.trim_start().split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or_default().to_string();
+        // The case it asks about, else the one it did worst in.
+        let of = args.split_once("case:").or_else(|| c.detail.split_once(" in case ")).or_else(|| c.detail.split_once("[case ")).map(|x| word(x.1));
+        first == part && of.is_none_or(|n| n == case)
+    })
+}
+
+/// A check whose limit the load cases show by themselves (see [`asked`]).
+pub fn plain(text: &str) -> bool {
+    (text.starts_with("safety_factor(") || text.starts_with("deflection(")) && !text.contains("at:") && limit(text).and_then(|l| quantity(l.1)).is_some_and(|q| matches!(q.1.as_str(), "" | "mm"))
 }
 
 /// The limit the design's checks set on `measure` of a part in a load case: the strictest one
@@ -1416,6 +1445,18 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         let strict = of("check safety_factor(hook, case: coat) >= 50\ncheck deflection(hook) <= 100 mm\ncheck deflection(hook, at: hook.arm.top) <= 90 mm\n");
         assert_eq!((strict[0].2, strict[0].3, strict[0].4), (Some(50.), Some(100.), Status::Fail));
         assert_eq!((strict[1].2, strict[1].3), (None, Some(100.)));
+        // One that fails fails its case, though its limit is no plain number for the whole part.
+        assert!(free.iter().all(|c| c.4 != Status::Fail));
+        for line in ["check deflection(hook, at: hook.arm.top) <= 0.001 mm\n", "check deflection(hook) <= 0.0001 cm\n", "param most = 0.001 mm\ncheck deflection(hook) <= most\n"] {
+            assert!(of(line).iter().any(|c| c.4 == Status::Fail), "{line}");
+        }
+    }
+
+    #[test]
+    fn only_time_running_out_is_worth_another_go() {
+        assert!(ran_out("FEA did not finish within its budget (4.0 s, stopped solving)") && ran_out("the build's 12 s simulation budget was used by FEA of arm"));
+        assert!(!ran_out("FEA would need more than 60,000 tetrahedra (the part is thin for its size), past what solves in the build's budget; ask for it with `fine: true` on the check"));
+        assert!(!ran_out("did not finish within its budget (4 s; it had 3.9 s: the machine was not busy: the run is too large for this budget)"));
     }
 
     #[test]
@@ -1471,7 +1512,7 @@ loadcase heavy_pull { load 12 N at hook.arm.top toward -z }
         let b = built(include_str!("../../../examples/fan_case.weave"));
         let reads: Vec<_> = b.checks.iter().map(|c| read(c, &b)).collect();
         let heat = &b.analysis.as_ref().unwrap().heat;
-        let case = hot_case(&b, heat, summary(&b, &reads).get(Group::Heat).unwrap()).unwrap();
+        let case = hot_case(&b, heat, summary(&b, &reads).get(Group::Heat).unwrap(), None).unwrap();
         let map = heat.iter().find(|m| m.case == case).unwrap();
         let f = field::Field::heat(&b, map).unwrap();
         let hottest = map.result.parts.iter().map(|p| p.max_c).fold(f64::MIN, f64::max);

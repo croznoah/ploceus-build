@@ -266,13 +266,13 @@ fn late(sim: &Sim, frame: &Frame<'_>, g: Group) -> Option<bool> {
     if a.checks.is_empty() {
         return failed.then_some(false);
     }
-    let own = g.studied() && sim.study.error.is_none();
+    let own = g.studied() && sim.study.error.is_none() && sim.source.is_some();
     of.all(|i| answers::out_of_time(&frame.build.checks[i])).then_some(frame.building || own)
 }
 
 /// A run's error says that it ran out of time.
 fn slow(e: &str) -> bool {
-    e.contains("budget") || e.contains("longer run")
+    answers::ran_out(e)
 }
 
 /// What a page's button asks for: to put right what is wrong, to explain what is there, or to
@@ -455,7 +455,7 @@ fn other(ui: &mut Ui, t: &Theme, sim: &mut Sim, frame: &Frame<'_>, g: Group, log
         _ if late == Some(true) => ("Solving it again…", Status::NotTested),
         _ if late == Some(false) => ("Ran out of time", Status::Warning),
         // (The build ran out of time for the check, and this page did not.)
-        Some(f) if g.studied() && a.checks.iter().all(|&i| answers::out_of_time(&b.checks[i])) => (f.title.as_str(), if f.bad { Status::Warning } else { Status::Measured }),
+        Some(f) if g.studied() && sim.subject.filter(|i| a.checks.contains(i)).map_or_else(|| a.checks.iter().all(|&i| answers::out_of_time(&b.checks[i])), |i| answers::out_of_time(&b.checks[i])) => (f.title.as_str(), if f.bad { Status::Warning } else { Status::Measured }),
         _ if picked.is_some() => picked.as_ref().map(|p| (p.0.as_str(), p.1)).unwrap_or((a.title.as_str(), a.status)),
         Some(f) if g.studied() && a.checks.is_empty() => (f.title.as_str(), if f.bad { Status::Warning } else { Status::Measured }),
         None if working && a.checks.is_empty() => ("Working it out…", Status::NotTested),
